@@ -3,9 +3,7 @@
 #include <stddef.h>
 
 #include "base/message.h"
-#include "compiler/mir/mir_layout.h"
-#include "compiler/mir/mir_print.h"
-#include "compiler/mir/mir_verify.h"
+#include "compiler/mir/mir_internal.h"
 
 typedef struct MvtCx {
   const MirVerifyCx *v;

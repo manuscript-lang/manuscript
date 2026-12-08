@@ -1,5 +1,6 @@
 /* compiler/mir/mir_cgu.c: see mir_cgu.h. */
 #include "compiler/mir/mir_cgu.h"
+#include "compiler/mir/mir_internal.h"
 
 #include <stdio.h>
 
@@ -8,19 +9,8 @@
 #include "base/parallel.h"
 #include "base/sha256.h"
 #include "base/sort.h"
-#include "base/strbuild.h"
 
-enum { GLUE_SHARDS = 8, TABLE_ID_HEX = 16 };
-
-static int64_t cmp_span(MsSpan a, MsSpan b) {
-  const size_t min = a.len < b.len ? a.len : b.len;
-  for (size_t i = 0; i < min; i++) {
-    if (a.ptr[i] != b.ptr[i]) {
-      return a.ptr[i] < b.ptr[i] ? -1 : 1;
-    }
-  }
-  return a.len < b.len ? -1 : (a.len > b.len ? 1 : 0);
-}
+enum { GLUE_SHARDS = 8, TABLE_ID_HEX = 16, SORT_FUNC = 0, SORT_EXTERN = 1, SORT_DATA = 2 };
 
 typedef struct IdSpan {
   uint32_t id;
@@ -32,43 +22,20 @@ static int64_t cmp_id_span(uint8_t *env, const uint8_t *a, const uint8_t *b) {
   IdSpan left, right;
   __builtin_memcpy(&left, a, sizeof left);
   __builtin_memcpy(&right, b, sizeof right);
-  const int64_t c = cmp_span(left.key, right.key);
-  if (c != 0) return c;
-  return left.id < right.id ? -1 : (left.id > right.id ? 1 : 0);
+  const int64_t c = ms_span_compare(left.key, right.key);
+  return c != 0 ? c : (int64_t)left.id - (int64_t)right.id;
 }
 
-static uint32_t *sort_ids_by_func_name(MsArena *arena, const MirModule *module, const uint32_t *ids, uint32_t count) {
+static uint32_t *sort_ids_by_name(MsArena *arena, const MirModule *module, const MirData *data, int kind,
+                                  const uint32_t *ids, uint32_t count) {
   uint32_t *out = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)count + 1);
   if (count == 0) return out;
   IdSpan *pairs = ms_alloc((size_t)count * sizeof *pairs);
   for (uint32_t i = 0; i < count; i++) {
-    pairs[i] = (IdSpan){.id = ids[i], .key = ms_names_span(&module->names, module->funcs.ptr[ids[i]].name)};
-  }
-  ms_sort((uint8_t *)pairs, count, sizeof *pairs, cmp_id_span, NULL);
-  for (uint32_t i = 0; i < count; i++) out[i] = pairs[i].id;
-  ms_free(pairs);
-  return out;
-}
-
-static uint32_t *sort_ids_by_extern_name(MsArena *arena, const MirModule *module, const uint32_t *ids, uint32_t count) {
-  uint32_t *out = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)count + 1);
-  if (count == 0) return out;
-  IdSpan *pairs = ms_alloc((size_t)count * sizeof *pairs);
-  for (uint32_t i = 0; i < count; i++) {
-    pairs[i] = (IdSpan){.id = ids[i], .key = ms_names_span(&module->names, module->externs.ptr[ids[i]].name)};
-  }
-  ms_sort((uint8_t *)pairs, count, sizeof *pairs, cmp_id_span, NULL);
-  for (uint32_t i = 0; i < count; i++) out[i] = pairs[i].id;
-  ms_free(pairs);
-  return out;
-}
-
-static uint32_t *sort_ids_by_data_name(MsArena *arena, const MirData *data, const uint32_t *ids, uint32_t count) {
-  uint32_t *out = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)count + 1);
-  if (count == 0) return out;
-  IdSpan *pairs = ms_alloc((size_t)count * sizeof *pairs);
-  for (uint32_t i = 0; i < count; i++) {
-    pairs[i] = (IdSpan){.id = ids[i], .key = data->syms.ptr[ids[i]].name};
+    const MsSpan key = kind == SORT_FUNC   ? ms_names_span(&module->names, module->funcs.ptr[ids[i]].name)
+                     : kind == SORT_EXTERN ? ms_names_span(&module->names, module->externs.ptr[ids[i]].name)
+                                           : data->syms.ptr[ids[i]].name;
+    pairs[i] = (IdSpan){.id = ids[i], .key = key};
   }
   ms_sort((uint8_t *)pairs, count, sizeof *pairs, cmp_id_span, NULL);
   for (uint32_t i = 0; i < count; i++) out[i] = pairs[i].id;
@@ -117,6 +84,12 @@ static inline void sparse_mark(SparseSet *s, uint32_t id, uint32_t gen) {
   }
 }
 
+static void mark_id_entry(SparseSet *set, const MirIdList *ids, int64_t idx, uint32_t gen) {
+  if (idx >= 0 && (size_t)idx < ids->len && ids->ptr[idx] != MIR_NONE) {
+    sparse_mark(set, ids->ptr[idx], gen);
+  }
+}
+
 typedef struct CguScratch {
   MsArena arena;
   uint32_t gen;
@@ -152,6 +125,38 @@ static void cgu_scratch_free(CguScratch *sc) {
   sc->ready = false;
 }
 
+static void build_table_info(MsArena *arena, const MirModule *module, const uint32_t *funcs, uint32_t nfuncs,
+                             const uint32_t *file_map, const MirTableInfo *full_tables, MirTableInfo *out) {
+  const uint32_t nfiles = (uint32_t)module->files.len;
+  uint32_t inlined = 0;
+  for (uint32_t i = 0; i < nfuncs; i++) {
+    inlined += (uint32_t)module->funcs.ptr[funcs != NULL ? funcs[i] : i].scopes.len;
+  }
+  out->nscopes = inlined + nfuncs;
+  out->display = MS_ARENA_NEW_ARRAY(arena, MsSpan, (size_t)nfuncs + 1);
+  out->scopes = MS_ARENA_NEW_ARRAY(arena, MirScope, (size_t)out->nscopes + 1);
+  uint32_t base = 0;
+  for (uint32_t i = 0; i < nfuncs; i++) {
+    const uint32_t gfi = funcs != NULL ? funcs[i] : i;
+    const MirFunc *fn = &module->funcs.ptr[gfi];
+    const MsName shown = fn->display != MS_NAME_EMPTY ? fn->display : fn->name;
+    out->display[i] = full_tables != NULL ? full_tables->display[gfi]
+                                          : ms_arena_copy(arena, ms_names_span(&module->names, shown));
+    for (uint32_t s = 0; s < fn->scopes.len; s++) {
+      MirScope entry = fn->scopes.ptr[s];
+      if (file_map != NULL) {
+        entry.file = entry.file < nfiles ? file_map[entry.file] : MIR_NONE;
+      }
+      entry.parent = entry.parent == 0 ? 0 : base + entry.parent;
+      out->scopes[base + s] = entry;
+    }
+    base += (uint32_t)fn->scopes.len;
+    const uint32_t file =
+        file_map != NULL ? (fn->loc.file < nfiles ? file_map[fn->loc.file] : MIR_NONE) : fn->loc.file;
+    out->scopes[inlined + i] = (MirScope){.name = shown, .file = file, .parent = 0, .call_line = 0};
+  }
+}
+
 /* Scans one CGU's owned functions (and MirData relocs if `defines_data`) to populate its exact referenced
  * external functions, externs, static-data symbols, unit-local file list, and unit-local MirTableInfo. */
 static void finalize_cgu(MsArena *arena, const MirModule *module, const MirData *data,
@@ -176,7 +181,7 @@ static void finalize_cgu(MsArena *arena, const MirModule *module, const MirData 
     return;
   }
 
-  cgu->funcs = sort_ids_by_func_name(arena, module, cgu->funcs, cgu->nfuncs);
+  cgu->funcs = sort_ids_by_name(arena, module, data, SORT_FUNC, cgu->funcs, cgu->nfuncs);
 
   cgu_scratch_ensure(sc, nfuncs, nexterns, ndata, nfiles);
   const uint32_t gen = ++sc->gen;
@@ -224,21 +229,13 @@ static void finalize_cgu(MsArena *arena, const MirModule *module, const MirData 
           sparse_mark(&sc->ref_ext, inst->imm.a, gen);
           break;
         case MOP_StrLit:
-          if (data != NULL && inst->imm.a < data->strings.len && data->strings.ptr[inst->imm.a] != MIR_NONE) {
-            sparse_mark(&sc->ref_dat, data->strings.ptr[inst->imm.a], gen);
-          }
+          if (data != NULL) mark_id_entry(&sc->ref_dat, &data->strings, inst->imm.a, gen);
           break;
         case MOP_BytesLit:
-          if (data != NULL && inst->imm.i >= 0 && (size_t)inst->imm.i < data->blobs.len &&
-              data->blobs.ptr[inst->imm.i] != MIR_NONE) {
-            sparse_mark(&sc->ref_dat, data->blobs.ptr[inst->imm.i], gen);
-          }
+          if (data != NULL) mark_id_entry(&sc->ref_dat, &data->blobs, inst->imm.i, gen);
           break;
         case MOP_ListConstView:
-          if (data != NULL && inst->imm.i >= 0 && (size_t)inst->imm.i < data->list_consts.len &&
-              data->list_consts.ptr[inst->imm.i] != MIR_NONE) {
-            sparse_mark(&sc->ref_dat, data->list_consts.ptr[inst->imm.i], gen);
-          }
+          if (data != NULL) mark_id_entry(&sc->ref_dat, &data->list_consts, inst->imm.i, gen);
           break;
         case MOP_AltNew:
         case MOP_AltView:
@@ -250,19 +247,13 @@ static void finalize_cgu(MsArena *arena, const MirModule *module, const MirData 
         case MOP_IfaceNew:
         case MOP_IfaceBorrow:
         case MOP_IfaceIs:
-          if (data != NULL && inst->imm.a < data->vtables.len) {
-            sparse_mark(&sc->ref_dat, data->vtables.ptr[inst->imm.a], gen);
-          }
+          if (data != NULL) mark_id_entry(&sc->ref_dat, &data->vtables, inst->imm.a, gen);
           break;
         case MOP_TypeDesc:
-          if (data != NULL) {
-            const MirRef ref = mir_data_desc(data, (MirTy)inst->imm.a);
-            if (ref.kind == MREF_DATA) sparse_mark(&sc->ref_dat, ref.index, gen);
-          }
-          break;
         case MOP_Shape:
           if (data != NULL) {
-            const MirRef ref = mir_data_shape(data, (MirTy)inst->imm.a);
+            const MirRef ref = inst->op == MOP_TypeDesc ? mir_data_desc(data, (MirTy)inst->imm.a)
+                                                        : mir_data_shape(data, (MirTy)inst->imm.a);
             if (ref.kind == MREF_DATA) sparse_mark(&sc->ref_dat, ref.index, gen);
           }
           break;
@@ -279,16 +270,16 @@ static void finalize_cgu(MsArena *arena, const MirModule *module, const MirData 
     const uint32_t fi = sc->ref_fn.list[i];
     if (sc->owned_stamp[fi] != gen) sc->ext_fn_buf[ext_fn_count++] = fi;
   }
-  cgu->ref_funcs = sort_ids_by_func_name(arena, module, sc->ext_fn_buf, ext_fn_count);
+  cgu->ref_funcs = sort_ids_by_name(arena, module, data, SORT_FUNC, sc->ext_fn_buf, ext_fn_count);
   cgu->nref_funcs = ext_fn_count;
 
   /* Collect & sort extern refs. */
-  cgu->ref_externs = sort_ids_by_extern_name(arena, module, sc->ref_ext.list, sc->ref_ext.count);
+  cgu->ref_externs = sort_ids_by_name(arena, module, data, SORT_EXTERN, sc->ref_ext.list, sc->ref_ext.count);
   cgu->nref_externs = sc->ref_ext.count;
 
   /* Collect & sort external data refs (empty when defines_data is true). */
   if (!cgu->defines_data) {
-    cgu->ref_data = sort_ids_by_data_name(arena, data, sc->ref_dat.list, sc->ref_dat.count);
+    cgu->ref_data = sort_ids_by_name(arena, module, data, SORT_DATA, sc->ref_dat.list, sc->ref_dat.count);
     cgu->nref_data = sc->ref_dat.count;
   } else {
     cgu->ref_data = MS_ARENA_NEW_ARRAY(arena, uint32_t, 1);
@@ -315,31 +306,8 @@ static void finalize_cgu(MsArena *arena, const MirModule *module, const MirData 
   }
   ms_free(fpairs);
 
-  /* Build unit-local MirTableInfo with local file IDs and local scope numbering. */
   if (full_tables != NULL) {
-    uint32_t inlined = 0;
-    for (uint32_t li = 0; li < cgu->nfuncs; li++) {
-      inlined += (uint32_t)module->funcs.ptr[cgu->funcs[li]].scopes.len;
-    }
-    cgu->tables.nscopes = inlined + cgu->nfuncs;
-    cgu->tables.display = MS_ARENA_NEW_ARRAY(arena, MsSpan, (size_t)cgu->nfuncs + 1);
-    cgu->tables.scopes = MS_ARENA_NEW_ARRAY(arena, MirScope, (size_t)cgu->tables.nscopes + 1);
-    uint32_t base = 0;
-    for (uint32_t li = 0; li < cgu->nfuncs; li++) {
-      const uint32_t gfi = cgu->funcs[li];
-      const MirFunc *fn = &module->funcs.ptr[gfi];
-      cgu->tables.display[li] = full_tables->display[gfi];
-      for (uint32_t s = 0; s < fn->scopes.len; s++) {
-        MirScope entry = fn->scopes.ptr[s];
-        entry.file = entry.file < nfiles ? cgu->file_map[entry.file] : MIR_NONE;
-        entry.parent = entry.parent == 0 ? 0 : base + entry.parent;
-        cgu->tables.scopes[base + s] = entry;
-      }
-      base += (uint32_t)fn->scopes.len;
-      const MsName shown = fn->display != MS_NAME_EMPTY ? fn->display : fn->name;
-      const uint32_t local_f = fn->loc.file < nfiles ? cgu->file_map[fn->loc.file] : MIR_NONE;
-      cgu->tables.scopes[inlined + li] = (MirScope){.name = shown, .file = local_f, .parent = 0, .call_line = 0};
-    }
+    build_table_info(arena, module, cgu->funcs, cgu->nfuncs, cgu->file_map, full_tables, &cgu->tables);
   }
 }
 
@@ -497,4 +465,155 @@ void mir_cgu_plan_free(MirCguPlan *plan) {
   plan->cgus = NULL;
   plan->ncgus = 0;
   plan->multi = false;
+}
+
+/* ---- fault tables blob and scalar debug info ---- */
+
+enum { TABLE_HEADER = 80, TABLE_SCOPE = 16, TABLE_FUNC = 24, TABLE_LINE = 16, TABLE_ABI_VERSION = 3 };
+
+static size_t align8(size_t n) { return (n + 7) / 8 * 8; }
+
+static uint32_t intern_table_str(MsStrBuild *strings, MsSpan text) {
+  const uint32_t at = (uint32_t)ms_strbuild_length(strings);
+  ms_strbuild_append(strings, text);
+  ms_strbuild_append_byte(strings, 0);
+  return at;
+}
+
+static uint32_t file_offset(const uint32_t *files, size_t nfiles, uint32_t file) {
+  return file < nfiles ? files[file] : UINT32_MAX;
+}
+
+typedef struct TableLayout {
+  size_t funcs_at, lines_at, line_scopes_at, scopes_at, strings_at;
+} TableLayout;
+
+typedef struct TableCx {
+  const uint32_t *files;
+  size_t nfiles;
+  uint8_t *blob;
+  TableLayout layout;
+} TableCx;
+
+static void put_scopes(const TableCx *cx, const MirScope *scopes, uint32_t nscopes, const uint32_t *names) {
+  for (uint32_t index = 0; index < nscopes; index++) {
+    const size_t at = cx->layout.scopes_at + (size_t)index * TABLE_SCOPE;
+    mir_put_le32(cx->blob + at, names[index]);
+    mir_put_le32(cx->blob + at + 4, file_offset(cx->files, cx->nfiles, scopes[index].file));
+    mir_put_le32(cx->blob + at + 8, scopes[index].parent);
+    mir_put_le32(cx->blob + at + 12, scopes[index].call_line);
+  }
+}
+
+static void put_functions(const TableCx *cx, const MirFuncTable *funcs, uint32_t nfuncs, const uint32_t *names,
+                          MirTables *out) {
+  size_t npc = 0;
+  size_t line_at = cx->layout.lines_at;
+  for (uint32_t index = 0; index < nfuncs; index++) {
+    const MirFuncTable *func = &funcs[index];
+    const size_t at = cx->layout.funcs_at + (size_t)index * TABLE_FUNC;
+    out->pcs[npc++] = (MirTablePc){at, index, 0};
+    mir_put_le32(cx->blob + at + 8, func->size);
+    mir_put_le32(cx->blob + at + 12, names[index]);
+    mir_put_le32(cx->blob + at + 16, file_offset(cx->files, cx->nfiles, func->file));
+    mir_put_le32(cx->blob + at + 20, func->line);
+    for (uint32_t range = 0; range < func->nranges; range++) {
+      const MirCodeRange *entry = &func->ranges[range];
+      out->pcs[npc++] = (MirTablePc){line_at, index, entry->off};
+      mir_put_le32(cx->blob + line_at + 8, entry->line);
+      mir_put_le32(cx->blob + line_at + 12, file_offset(cx->files, cx->nfiles, entry->file));
+      mir_put_le32(cx->blob + cx->layout.line_scopes_at + (line_at - cx->layout.lines_at) / TABLE_LINE * 4,
+                   entry->scope);
+      line_at += TABLE_LINE;
+    }
+  }
+}
+
+static void intern_names(MsArena *arena, const MirModule *module, const MsSpan *file_list, size_t nfiles,
+                         const MirFuncTable *funcs, uint32_t nfuncs, const MirScope *scopes, uint32_t nscopes,
+                         MsStrBuild *strings, uint32_t **files, uint32_t **names, uint32_t **scope_names) {
+  *files = MS_ARENA_NEW_ARRAY(arena, uint32_t, nfiles + 1);
+  *names = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)nfuncs + 1);
+  *scope_names = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)nscopes + 1);
+  for (size_t index = 0; index < nfiles; index++) {
+    (*files)[index] = intern_table_str(strings, file_list[index]);
+  }
+  for (uint32_t index = 0; index < nfuncs; index++) {
+    (*names)[index] = intern_table_str(strings, funcs[index].name);
+  }
+  for (uint32_t index = 0; index < nscopes; index++) {
+    (*scope_names)[index] = intern_table_str(strings, ms_names_span(&module->names, scopes[index].name));
+  }
+}
+
+void mir_fault_tables_files(MsArena *arena, const MirModule *module, const MsSpan *file_list, size_t nfiles,
+                            const MirFuncTable *funcs, uint32_t nfuncs, const MirScope *scopes, uint32_t nscopes,
+                            MirTables *out) {
+  MsStrBuild strings = ms_strbuild_new();
+  uint32_t *files = NULL, *names = NULL, *scope_names = NULL;
+  intern_names(arena, module, file_list, nfiles, funcs, nfuncs, scopes, nscopes, &strings, &files, &names, &scope_names);
+  size_t nlines = 0;
+  for (uint32_t index = 0; index < nfuncs; index++) {
+    nlines += funcs[index].nranges;
+  }
+  TableLayout layout = {.funcs_at = TABLE_HEADER};
+  layout.lines_at = layout.funcs_at + (size_t)nfuncs * TABLE_FUNC;
+  layout.line_scopes_at = layout.lines_at + nlines * TABLE_LINE;
+  layout.scopes_at = align8(layout.line_scopes_at + nlines * 4);
+  layout.strings_at = layout.scopes_at + (size_t)nscopes * TABLE_SCOPE;
+  const size_t text = ms_strbuild_length(&strings);
+  out->size = layout.strings_at + text;
+  out->blob = MS_ARENA_NEW_ARRAY(arena, uint8_t, out->size);
+  const TableCx cx = {.files = files, .nfiles = nfiles, .blob = out->blob, .layout = layout};
+  mir_put_le32(out->blob, TABLE_ABI_VERSION);
+  mir_put_le64(out->blob + 16, nfuncs);
+  mir_put_le64(out->blob + 32, nlines);
+  mir_put_le64(out->blob + 48, text);
+  mir_put_le64(out->blob + 72, nscopes);
+  put_scopes(&cx, scopes, nscopes, scope_names);
+  if (text > 0) {
+    __builtin_memcpy(out->blob + layout.strings_at, ms_strbuild_span(&strings).ptr, text);
+  }
+  out->npcs = nfuncs + nlines;
+  out->pcs = MS_ARENA_NEW_ARRAY(arena, MirTablePc, out->npcs);
+  put_functions(&cx, funcs, nfuncs, names, out);
+  const MirTablePointer pointers[MIR_TABLE_POINTERS] = {{8, layout.funcs_at},
+                                                        {24, layout.lines_at},
+                                                        {40, layout.strings_at},
+                                                        {56, layout.line_scopes_at},
+                                                        {64, layout.scopes_at}};
+  __builtin_memcpy(out->pointers, pointers, sizeof pointers);
+  ms_strbuild_free(&strings);
+}
+
+void mir_table_info(MsArena *arena, const MirModule *module, MirTableInfo *out) {
+  build_table_info(arena, module, NULL, (uint32_t)module->funcs.len, NULL, NULL, out);
+}
+
+enum { DW_BOOLEAN = 2, DW_FLOAT = 4, DW_SIGNED = 5, DW_UNSIGNED = 7 };
+
+typedef struct ScalarInfo {
+  uint32_t kind;
+  const char *name;
+  uint32_t bits, encoding;
+} ScalarInfo;
+
+static const ScalarInfo debug_scalars[] = {
+    {MK_BOOL, "Bool", 8, DW_BOOLEAN},     {MK_INT, "Int", 64, DW_SIGNED},       {MK_FLOAT, "Float", 64, DW_FLOAT},
+    {MK_INT8, "Int8", 8, DW_SIGNED},      {MK_INT16, "Int16", 16, DW_SIGNED},   {MK_INT32, "Int32", 32, DW_SIGNED},
+    {MK_FLOAT32, "Float32", 32, DW_FLOAT}, {MK_UINT8, "UInt8", 8, DW_UNSIGNED}, {MK_UINT16, "UInt16", 16, DW_UNSIGNED},
+    {MK_UINT32, "UInt32", 32, DW_UNSIGNED}, {MK_UINT64, "UInt64", 64, DW_UNSIGNED},
+};
+
+bool mir_debug_scalar(const MirModule *module, MirTy ty, const char **name, uint32_t *bits, uint32_t *encoding) {
+  const uint32_t kind = mir_ty_data(module, ty)->kind;
+  for (size_t at = 0; at < sizeof debug_scalars / sizeof debug_scalars[0]; at++) {
+    if (debug_scalars[at].kind == kind) {
+      *name = debug_scalars[at].name;
+      *bits = debug_scalars[at].bits;
+      *encoding = debug_scalars[at].encoding;
+      return true;
+    }
+  }
+  return false;
 }

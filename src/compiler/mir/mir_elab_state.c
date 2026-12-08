@@ -46,29 +46,27 @@ void el_push(ElCx *cx, ElState *state, MirValue value, ElSt kind) {
   }
 }
 
-bool el_position_of(const ElState *state, MirValue value, uint32_t *position) {
-  uint64_t found = 0;
-  if (!posmap_get(&state->at, value, &found)) {
+bool el_lookup(const ElState *state, MirValue value, uint32_t *position, ElSt *kind) {
+  uint64_t pos = 0, entry = 0;
+  if (!posmap_get(&state->at, value, &pos)) {
     return false;
   }
-  *position = (uint32_t)found;
-  return true;
-}
-
-bool el_get(const ElState *state, MirValue value, ElSt *kind) {
-  uint32_t position = 0;
-  uint64_t entry = 0;
-  if (!el_position_of(state, value, &position) || !posmap_get(&state->seq, position, &entry)) {
-    return false;
+  if (kind != NULL) {
+    if (!posmap_get(&state->seq, (uint32_t)pos, &entry)) {
+      return false;
+    }
+    *kind = (ElSt)entry;
   }
-  *kind = (ElSt)entry;
+  if (position != NULL) {
+    *position = (uint32_t)pos;
+  }
   return true;
 }
 
 static void el_set(ElCx *cx, ElState *state, MirValue value, ElSt kind) {
   uint32_t position = 0;
   ElSt old = 0;
-  if (!el_position_of(state, value, &position) || (el_get(state, value, &old) && old == kind)) {
+  if (!el_lookup(state, value, &position, &old) || old == kind) {
     return;
   }
   state->tainted = true;
@@ -82,7 +80,7 @@ static void el_set(ElCx *cx, ElState *state, MirValue value, ElSt kind) {
 
 void el_remove(ElCx *cx, ElState *state, MirValue value) {
   uint32_t position = 0;
-  if (!el_position_of(state, value, &position)) {
+  if (!el_lookup(state, value, &position, NULL)) {
     return;
   }
   if (!state->tainted && state->tip != NULL && state->tip->v == value) {
@@ -106,11 +104,11 @@ ElOwner *el_owners(ElCx *cx, const ElState *state, uint32_t *count) {
 }
 
 int64_t el_owner_by_position(uint8_t *env, const uint8_t *x, const uint8_t *y) {
-  (void)env;
   ElOwner a, b;
   __builtin_memcpy(&a, x, sizeof a);
   __builtin_memcpy(&b, y, sizeof b);
-  return (int64_t)a.pos - (int64_t)b.pos;
+  const int64_t diff = (int64_t)a.pos - (int64_t)b.pos;
+  return env != NULL ? -diff : diff;
 }
 
 ElOwner *el_odd(ElCx *cx, const ElState *state, uint32_t *count) {
@@ -120,7 +118,7 @@ ElOwner *el_odd(ElCx *cx, const ElState *state, uint32_t *count) {
   uint32_t kept = 0;
   for (uint32_t index = 0; index < total; index++) {
     ElOwner owner = {0, values[index], 0};
-    if (el_position_of(state, owner.v, &owner.pos) && el_get(state, owner.v, &owner.st)) {
+    if (el_lookup(state, owner.v, &owner.pos, &owner.st)) {
       out[kept++] = owner;
     }
   }
@@ -140,8 +138,8 @@ bool el_is_slot_owner(const ElCx *cx, MirValue value) {
 /* ---- transfer ---- */
 
 static void finish_owner(ElCx *cx, ElState *state, MirValue value) {
-  const bool tracked = (el_tagged(cx, value) && cx->tag_kind[value] >= 2) || mh_has(&cx->disown_moves, value) ||
-                       mh_has(&cx->reowned, value);
+  const bool tracked = (el_tagged(cx, value) && cx->tag_kind[value] >= 2) ||
+                       el_vflag(cx, value, EL_F_DISOWN_MOVE | EL_F_REOWNED);
   if (tracked) {
     el_set(cx, state, value, EL_MOVED);
   } else {
@@ -159,7 +157,7 @@ static bool el_consume_value(ElCx *cx, ElState *state, MirValue value) {
     return true;
   }
   if (kind == EL_MOVED) {
-    return mh_has(&cx->disown_moves, value) || el_fail(cx, "%%%u is consumed after it was moved", value);
+    return el_vflag(cx, value, EL_F_DISOWN_MOVE) || el_fail(cx, "%%%u is consumed after it was moved", value);
   }
   if (kind == EL_MAYBE || kind == EL_CLOSED_OR_MOVED) {
     return el_fail(cx, "%%%u is consumed but moved on some path", value);
@@ -187,7 +185,7 @@ static bool apply_disown(ElCx *cx, ElState *state, MirValue value) {
     }
     return el_fail(cx, "slot owner %%%u moved out of in an unsupported state %s", value, kind_name(kind));
   }
-  if (mh_has(&cx->disown_moves, value) && el_get(state, value, &kind) && kind == EL_LIVE) {
+  if (el_vflag(cx, value, EL_F_DISOWN_MOVE) && el_get(state, value, &kind) && kind == EL_LIVE) {
     el_set(cx, state, value, EL_MOVED);
   } else {
     el_remove(cx, state, value);
@@ -197,8 +195,7 @@ static bool apply_disown(ElCx *cx, ElState *state, MirValue value) {
 
 static bool apply_unpin(ElCx *cx, ElState *state, MirValue value) {
   ElSt kind = 0;
-  if ((mh_has(&cx->param_owned, value) || mh_has(&cx->unpin_live, value)) && el_get(state, value, &kind) &&
-      kind == EL_LIVE) {
+  if (el_vflag(cx, value, EL_F_PARAM_OWNED | EL_F_UNPIN_LIVE) && el_get(state, value, &kind) && kind == EL_LIVE) {
     return true;
   }
   return apply_disown(cx, state, value);
@@ -238,7 +235,7 @@ static bool apply_take(ElCx *cx, ElState *state, const MirInst *inst) {
     next = el_part(cx, alt, cs, bit);
   } else if (el_is_part(current) && el_part_of(cx, current)->alt == alt && el_part_of(cx, current)->cs == cs) {
     next = el_part(cx, alt, cs, el_part_of(cx, current)->mask | bit);
-  } else if (!(current == EL_MOVED && mh_has(&cx->disown_moves, value))) {
+  } else if (!(current == EL_MOVED && el_vflag(cx, value, EL_F_DISOWN_MOVE))) {
     return el_fail(cx, "alt.take on %%%u in an unsupported state", value);
   }
   el_set(cx, state, value, next);
@@ -267,7 +264,7 @@ static bool apply_own(ElCx *cx, ElState *state, const MirInst *inst) {
   ElSt kind = 0;
   if (!el_get(state, value, &kind)) {
     el_push(cx, state, value, EL_LIVE);
-  } else if (kind == EL_MOVED && (el_is_slot_owner(cx, value) || mh_has(&cx->disown_moves, value))) {
+  } else if (kind == EL_MOVED && (el_is_slot_owner(cx, value) || el_vflag(cx, value, EL_F_DISOWN_MOVE))) {
     el_set(cx, state, value, EL_LIVE);
   }
   return true;
@@ -283,9 +280,8 @@ static void apply_scope_end(ElCx *cx, ElState *state, const MirInst *inst) {
     return;
   }
   if (state->seq.len < cx->owners[scope].len) {
-    uint64_t stack[64];
-    uint64_t *entries = state->seq.len <= MS_COUNT_OF(stack) ? stack : posmap_values(cx->ma, &state->seq);
-    const uint32_t nentries = entries == stack ? posmap_values_into(&state->seq, stack) : state->seq.len;
+    uint64_t stack[64], *entries = NULL;
+    const uint32_t nentries = el_seq_entries(cx, state, stack, MS_COUNT_OF(stack), &entries);
     for (uint32_t i = nentries; i-- > 0;) {
       const MirValue v = (MirValue)(entries[i] >> 32);
       if (el_tagged(cx, v) && cx->tag_scope[v] == (int64_t)scope) {
@@ -350,7 +346,7 @@ static bool el_edge_state(ElCx *cx, const ElState *state, const MirTarget *targe
       continue;
     }
     ElSt kind = 0;
-    if (el_get(out, arg, &kind) && kind == EL_MOVED && !mh_has(&cx->disown_moves, arg)) {
+    if (el_get(out, arg, &kind) && kind == EL_MOVED && !el_vflag(cx, arg, EL_F_DISOWN_MOVE)) {
       el_set(cx, out, dest->params.ptr[index].value, EL_MOVED);
       continue;
     }

@@ -165,8 +165,8 @@ static void c_imm(Codec *c, MirImm *imm) {
   c_i64(c, &imm->i);
 }
 
-static void c_values(Codec *c, MirValue **values, uint32_t *count) {
-  C_ARRAY(c, *values, *count, MirValue);
+static void c_values(Codec *c, uint32_t **values, uint32_t *count) {
+  C_ARRAY(c, *values, *count, uint32_t);
   for (uint32_t i = 0; i < *count && !c->bad; i++) {
     c_u32(c, &(*values)[i]);
   }
@@ -232,10 +232,6 @@ static void c_named_value(Codec *c, MirNamedValue *named) {
   c_u32(c, &named->scope);
 }
 
-static void c_ty_slot(Codec *c, MirTy *type) {
-  c_u32(c, type);
-}
-
 static void c_func_flags(Codec *c, MirFunc *f) {
   c_bool(c, &f->ret_borrowed);
   c_bool(c, &f->ret_view);
@@ -286,10 +282,7 @@ static void c_func_arrays(Codec *c, MirFunc *f) {
     c_i64(c, &f->facts[i].lo);
     c_i64(c, &f->facts[i].hi);
   }
-  C_ARRAY(c, f->captures, f->ncaptures, MirTy);
-  for (uint32_t i = 0; i < f->ncaptures && !c->bad; i++) {
-    c_u32(c, &f->captures[i]);
-  }
+  c_values(c, &f->captures, &f->ncaptures);
 }
 
 static void c_func(Codec *c, MirFunc *f) {
@@ -301,7 +294,7 @@ static void c_func(Codec *c, MirFunc *f) {
   c_loc(c, &f->loc);
   C_LIST(c, f->scopes, MirScope, mir_scope_list_push, c_scope);
   C_LIST(c, f->names, MirNamedValue, mir_named_value_list_push, c_named_value);
-  C_LIST(c, f->values, MirTy, mir_tylist_push, c_ty_slot);
+  C_LIST(c, f->values, MirTy, mir_tylist_push, c_u32);
   C_LIST(c, f->blocks, MirBlockData, mir_block_list_push, c_block);
 }
 
@@ -363,10 +356,7 @@ static void c_iface_def(Codec *c, MirIfaceDef *iface) {
   for (uint32_t i = 0; i < iface->nmethods && !c->bad; i++) {
     MirMethodSig *method = &iface->methods[i];
     c_u32(c, &method->name);
-    C_ARRAY(c, method->params, method->nparams, MirTy);
-    for (uint32_t k = 0; k < method->nparams && !c->bad; k++) {
-      c_u32(c, &method->params[k]);
-    }
+    c_values(c, &method->params, &method->nparams);
     c_u64(c, &method->owned);
     c_bool(c, &method->consumes);
     c_bool(c, &method->ret_borrowed);
@@ -377,10 +367,7 @@ static void c_iface_def(Codec *c, MirIfaceDef *iface) {
 static void c_vtable(Codec *c, MirVtable *vtable) {
   c_u32(c, &vtable->name);
   c_u32(c, &vtable->iface);
-  C_ARRAY(c, vtable->methods, vtable->nmethods, uint32_t);
-  for (uint32_t i = 0; i < vtable->nmethods && !c->bad; i++) {
-    c_u32(c, &vtable->methods[i]);
-  }
+  c_values(c, &vtable->methods, &vtable->nmethods);
   c_u32(c, &vtable->data_ty);
   c_u32(c, &vtable->close_drop);
 }
@@ -475,24 +462,8 @@ static void c_module_tables(Codec *c, MirModule *m) {
   C_LIST(c, m->desc_glue, MirDescGlue, mir_desc_glue_list_push, c_desc_glue);
   C_LIST(c, m->blobs, MsSpan, ms_span_list_push, c_span);
   C_LIST(c, m->list_consts, MirListConst, mir_list_const_list_push, c_list_const);
-  uint32_t nvalues = (uint32_t)m->list_const_values.len;
-  c_count(c, &nvalues);
-  for (uint32_t i = 0; i < nvalues && !c->bad; i++) {
-    int64_t value = c->writing ? m->list_const_values.ptr[i] : 0;
-    c_i64(c, &value);
-    if (!c->writing) {
-      mir_int64list_push(&m->list_const_values, value);
-    }
-  }
-  uint32_t nmasks = (uint32_t)m->field_masks.len;
-  c_count(c, &nmasks);
-  for (uint32_t i = 0; i < nmasks && !c->bad; i++) {
-    uint32_t word = c->writing ? m->field_masks.ptr[i] : 0;
-    c_u32(c, &word);
-    if (!c->writing) {
-      mir_idlist_push(&m->field_masks, word);
-    }
-  }
+  C_LIST(c, m->list_const_values, int64_t, mir_int64list_push, c_i64);
+  C_LIST(c, m->field_masks, uint32_t, mir_idlist_push, c_u32);
   C_LIST(c, m->externs, MirExtern, mir_extern_list_push, c_extern);
   C_LIST(c, m->funcs, MirFunc, mir_func_list_push, c_func);
   c_u32(c, &m->entry);

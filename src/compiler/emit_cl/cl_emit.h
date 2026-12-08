@@ -11,7 +11,6 @@
 #include "compiler/mir/mir.h"
 #include "compiler/mir/mir_cgu.h"
 #include "compiler/mir/mir_data.h"
-#include "compiler/mir/mir_tables.h"
 
 typedef struct ClOptions {
   bool export_all; /* every function gets an external symbol (needed when fault tables name them) */

@@ -1,7 +1,7 @@
 /* compiler/lower/lower_text.c: interpolated text. The pieces are evaluated left to right and joined by one call with
  * the role `MR_STRING_JOIN`, any number of pieces, an integer piece passed as an Int; `mir_expand` replaces it with the
  * length sum, the allocation and the copies. */
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 #include "compiler/natives/native_sigs.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_pass.h"
@@ -16,40 +16,26 @@ typedef struct TextPiece {
 
 static MirValue call_join(LowerFn *fn, const char *prefix, uint32_t count, const MirTy *params, uint32_t nparams,
                           const MirValue *args, MirRole role) {
-  MsStrBuild name = ms_strbuild_new();
-  if (count == 0) {
-    ms_strbuild_printf(&name, "%s", prefix);
-  } else {
-    ms_strbuild_printf(&name, "%s%u", prefix, count);
-  }
-  /* Each pattern of integer and string pieces is its own signature of the one runtime function. */
+  const MsName name = count == 0 ? mir_name(fn->cx->module, ms_span_of_text(prefix))
+                                 : lower_fmt_name(fn->cx, "%s%u", prefix, count);
   MirParam *wanted = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirParam, (size_t)nparams + 1);
   for (uint32_t at = 0; at < nparams; at++) {
     wanted[at] = (MirParam){params[at], (uint8_t)MM_BORROW};
   }
-  const MirExtern def = {.name = mir_name(fn->cx->module, ms_strbuild_span(&name)),
-                         .params = wanted,
-                         .nparams = nparams,
-                         .ret = MIR_STR,
-                         .fresh = true,
-                         .leaf = true,
-                         .role = (uint8_t)role};
+  const MirExtern def = {.name = name, .params = wanted, .nparams = nparams, .ret = MIR_STR,
+                         .fresh = true, .leaf = true, .role = (uint8_t)role};
   const uint32_t ext = mir_extern_intern(fn->cx->module, &def);
-  ms_strbuild_free(&name);
   const MirValue result = mir_b_call_rt(&fn->b, ext, args, nparams);
   fn_own_result(fn, result);
   return result;
 }
 
-/* `left + right` on two Strings: the concat the string-growing pass recognises by its role. */
 MirValue fn_string_concat(LowerFn *fn, MirValue left, MirValue right) {
   const MirTy params[2] = {MIR_STR, MIR_STR};
   const MirValue args[2] = {left, right};
   return call_join(fn, "msrt_string_concat", 0, params, 2, args, MR_STRING_CONCAT);
 }
 
-/* Joins the pieces in one call that `mir_expand` writes out: the sum of the lengths, one allocation, a copy of each
- * piece, and each Int written in decimal. Two strings stay a concat, which the append pass also recognises. */
 static MirValue join_pieces(LowerFn *fn, const TextPiece *pieces, uint32_t count) {
   if (count == 1 && pieces[0].is_int) {
     const MirTy param = MIR_INT;
@@ -68,31 +54,19 @@ static MirValue join_pieces(LowerFn *fn, const TextPiece *pieces, uint32_t count
     values[index] = pieces[index].value;
     wide[index] = pieces[index].is_int ? MIR_INT : MIR_STR;
   }
-  if (count == 2 && !ints) {
-    return call_join(fn, "msrt_string_concat", 0, wide, 2, values, MR_STRING_CONCAT);
-  }
-  return call_join(fn, "msrt_string_join", 0, wide, count, values, MR_STRING_JOIN);
+  return count == 2 && !ints ? call_join(fn, "msrt_string_concat", 0, wide, 2, values, MR_STRING_CONCAT)
+                             : call_join(fn, "msrt_string_join", 0, wide, count, values, MR_STRING_JOIN);
 }
 
-/* Any other value is written by the runtime's walker over the value's shape table: the value goes into a stack
- * slot (a borrow, so nothing is dropped) and the walker reads it through the table. */
 static MirValue value_shown_as(LowerFn *fn, MirValue value, MirTy ty, const char *function, MirTy ret) {
   const MirValue slot = mir_b_slot_with(&fn->b, ty, value, false);
-  const MirValue table = fn_shape(fn, ty);
-  return fn_rt_cstr2(fn, function, table, slot, ret);
+  return fn_rt_cstr2(fn, function, fn_shape(fn, ty), slot, ret);
 }
 
-static MirValue value_shown(LowerFn *fn, MirValue value, MirTy ty, const char *function) {
-  return value_shown_as(fn, value, ty, function, MIR_STR);
-}
-
-/* A bench body's last value goes to the runtime's sink, which the compiler cannot see into: the work that computed
- * it stays in the program. */
 void fn_bench_sink(LowerFn *fn, MirValue value) {
   (void)value_shown_as(fn, value, mir_b_ty(&fn->b, value), "msstd_bench_sink", MIR_VOID);
 }
 
-/* An interface value is written by its payload's type: the vtable carries a text slot after the declared methods. */
 MirValue fn_value_text(LowerFn *fn, MirValue value, MirTy ty) {
   const MirTyData *data = mir_ty_data(fn->cx->module, ty);
   if (data->kind == MK_IFACE) {
@@ -100,8 +74,6 @@ MirValue fn_value_text(LowerFn *fn, MirValue value, MirTy ty) {
                     (MirImm){.tag = MI_METHOD, .a = data->id, .b = fn->cx->module->ifaces.ptr[data->id].nmethods - 1},
                     MIR_STR);
   }
-  /* A scalar is written by its own runtime function: the shape walker would build the text three times over. A
-   * narrow integer widens to an Int first, as its text is the same. */
   const bool narrow = ty == MIR_INT8 || ty == MIR_INT16 || ty == MIR_INT32 || ty == MIR_UINT8 || ty == MIR_UINT16 ||
                       ty == MIR_UINT32;
   const char *scalar = ty == MIR_FLOAT ? "msrt_float_to_string"
@@ -111,18 +83,16 @@ MirValue fn_value_text(LowerFn *fn, MirValue value, MirTy ty) {
                        : narrow            ? "msrt_int_to_string"
                                            : NULL;
   if (scalar != NULL) {
-    MirValue operand = value;
-    if (ty == MIR_FLOAT32 || narrow) {
-      operand = fn_emit1(fn, MOP_Conv, value, mir_imm_none(), narrow ? MIR_INT : MIR_FLOAT);
-    }
+    const MirValue operand = (ty == MIR_FLOAT32 || narrow)
+                                 ? fn_emit1(fn, MOP_Conv, value, mir_imm_none(), narrow ? MIR_INT : MIR_FLOAT)
+                                 : value;
     return fn_rt_cstr1(fn, scalar, operand, MIR_STR);
   }
-  return value_shown(fn, value, ty, "msstd_value_text");
+  return value_shown_as(fn, value, ty, "msstd_value_text", MIR_STR);
 }
 
-/* The quoted form a fault message shows (a String in quotes). */
 MirValue fn_value_repr(LowerFn *fn, MirValue value, MirTy ty) {
-  return value_shown(fn, value, ty, "msstd_test_repr");
+  return value_shown_as(fn, value, ty, "msstd_test_repr", MIR_STR);
 }
 
 static bool piece_of(LowerFn *fn, const MsTextPart *part, TextPiece *out) {
@@ -136,13 +106,12 @@ static bool piece_of(LowerFn *fn, const MsTextPart *part, TextPiece *out) {
     return false;
   }
   const MirTy ty = mir_b_ty(&fn->b, value);
-  const MsTy source = fn_subst(fn, ms_facts_type(fn->facts, part->expr->id));
-  if (ty == MIR_INT || ty == MIR_STR) { /* a String is its own text: written in place, never copied */
+  if (ty == MIR_INT || ty == MIR_STR) {
     *out = (TextPiece){value, ty == MIR_INT, ty == MIR_STR};
     return true;
   }
-  const uint32_t own = lower_named_method(fn->cx, source, MS_HOOK_TO_STRING);
-  if (own != MIR_NONE && fn->cx->module->funcs.ptr[own].ret == MIR_STR) { /* a type with its own text-valued `to_string` is written by it */
+  const uint32_t own = lower_named_method(fn->cx, fn_node_checked(fn, part->expr->id), MS_HOOK_TO_STRING);
+  if (own != MIR_NONE && fn->cx->module->funcs.ptr[own].ret == MIR_STR) {
     const MirValue text = mir_b_call1(&fn->b, own, value);
     fn_own_result(fn, text);
     *out = (TextPiece){text, false, false};
@@ -176,16 +145,10 @@ MirValue fn_text(LowerFn *fn, const MsExpr *expr) {
   return lower_text_pieces(fn, expr, MIR_NONE);
 }
 
-/* `prefix + f"..."`: joins `prefix` and the interpolated pieces in one `MR_STRING_JOIN`, so `s += f"..."`
- * fuses directly into `MR_STRING_JOIN_GROW` without materializing a temporary string. */
 MirValue fn_text_append(LowerFn *fn, MirValue prefix, const MsExpr *expr) {
   return lower_text_pieces(fn, expr, prefix);
 }
 
-/* An interface operation the type has no method for, done by the runtime's walker over the type's shape
- * (`msstd_value_<operation>`, when the runtime has one): the operands go into stack slots, borrowed, and the
- * walker reads them through the shape table of the first. MIR_NONE when there is no such walker. `equals` is the
- * comparison `==` makes. */
 MirValue fn_value_operation(LowerFn *fn, MsSpan operation, const MirValue *args, uint32_t nargs, MirTy ret) {
   if (nargs == 0 || nargs > 4) {
     return MIR_NONE;
@@ -198,22 +161,16 @@ MirValue fn_value_operation(LowerFn *fn, MsSpan operation, const MirValue *args,
     return fn_value_text(fn, args[0], receiver);
   }
   if (nargs == 1 && ms_span_is_text(operation, "to_string") && receiver == MIR_STR) {
-    /* the text of a String is a copy of it; as a plain clone, `copyelim` can drop it where only a read follows */
     return fn_clone(fn, args[0], MIR_STR);
   }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "msstd_value_");
-  ms_strbuild_append(&text, operation);
-  const MsName name = mir_name(fn->cx->module, ms_strbuild_span(&text));
-  ms_strbuild_free(&text);
+  const MsName name = lower_fmt_name(fn->cx, "msstd_value_%.*s", (int)operation.len, (const char *)operation.ptr);
   if (ms_native_sig_find(ms_names_span(&fn->cx->module->names, name)) == NULL) {
     return MIR_NONE;
   }
-  const MirTy ty = mir_b_ty(&fn->b, args[0]);
   MirValue operands[5];
-  operands[0] = fn_shape(fn, ty);
+  operands[0] = fn_shape(fn, receiver);
   for (uint32_t at = 0; at < nargs; at++) {
-    operands[at + 1] = mir_b_slot_with(&fn->b, ty, args[at], false);
+    operands[at + 1] = mir_b_slot_with(&fn->b, receiver, args[at], false);
   }
   return fn_runtime_call(fn, name, operands, nargs + 1, ret);
 }
@@ -245,18 +202,7 @@ static bool object_op(MsBinaryOp op, ObjectOp *out) {
 }
 
 static MsName object_function(LowerFn *fn, MsName type, const char *word) {
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "msstd_");
-  const MsSpan type_name = ms_names_span(&fn->cx->module->names, type);
-  for (size_t at = 0; at < type_name.len; at++) {
-    const uint8_t byte = type_name.ptr[at];
-    ms_strbuild_append_byte(&text, byte >= 'A' && byte <= 'Z' ? (uint8_t)(byte - 'A' + 'a') : byte);
-  }
-  ms_strbuild_append_byte(&text, '_');
-  ms_strbuild_append_text(&text, word);
-  const MsName name = mir_name(fn->cx->module, ms_strbuild_span(&text));
-  ms_strbuild_free(&text);
-  return name;
+  return lower_rt_type_op_name(fn->cx, "msstd_", ms_names_span(&fn->cx->module->names, type), ms_span_of_text(word));
 }
 
 static bool object_function_declared(const LowerFn *fn, MsName name) {

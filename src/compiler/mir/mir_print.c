@@ -1,13 +1,27 @@
 /* compiler/mir/mir_print.c: the MIR module, type, and function text form (`ms build --emit mir`). */
-#include "compiler/mir/mir_print.h"
+#include "compiler/mir/mir.h"
 
 #include "base/fmt.h"
+#include "base/strbuild.h"
 
 static void put(MsStrBuild *out, const char *text) { ms_strbuild_append_text(out, text); }
 static void put_sep(MsStrBuild *out, size_t index) { put(out, index > 0 ? ", " : ""); }
 static void put_uint(MsStrBuild *out, uint64_t value) { ms_strbuild_append_u64(out, value); }
 static void put_name(const MirModule *module, MsStrBuild *out, MsName name) {
   ms_strbuild_append(out, ms_names_span(&module->names, name));
+}
+static void put_func_name(const MirModule *module, MsStrBuild *out, uint32_t func) {
+  put(out, "@");
+  put_name(module, out, module->funcs.ptr[func].name);
+}
+static void put_param_decl(const MirModule *module, MsStrBuild *out, const MirParam *param) {
+  put(out, param->mode == MM_MOVE ? "move " : "");
+  mir_print_ty(module, param->ty, out);
+}
+static void fill_none_list(MirIdList *list, size_t count) {
+  if (count > 0) {
+    __builtin_memset(mir_idlist_extend(list, count), 0xFF, count * sizeof(uint32_t));
+  }
 }
 
 /* ---- types, quotes, floats, roles, conditions ---- */
@@ -71,7 +85,7 @@ void mir_print_ty(const MirModule *module, MirTy type, MsStrBuild *out) {
   }
 }
 
-void mir_print_quoted(MsStrBuild *out, MsSpan text) {
+static void mir_print_quoted(MsStrBuild *out, MsSpan text) {
   ms_strbuild_append_byte(out, '"');
   for (size_t index = 0; index < text.len; index++) {
     const uint8_t byte = text.ptr[index];
@@ -92,7 +106,7 @@ void mir_print_quoted(MsStrBuild *out, MsSpan text) {
   ms_strbuild_append_byte(out, '"');
 }
 
-MsSpan mir_cc_name(MirCc cc) {
+static MsSpan mir_cc_name(MirCc cc) {
   static const char *const names[] = {"eq", "ne", "lt", "le", "gt", "ge", "ult", "ule", "ugt", "uge"};
   return ms_span_of_text(names[cc]);
 }
@@ -115,12 +129,12 @@ static const char *const role_names[] = {
     [MR_STRING_SCALAR_TEXT] = "string_scalar_text", [MR_STRING_TO_BYTES] = "string_to_bytes",
     [MR_LIST_SORT_IN_PLACE] = "list_sort_in_place", [MR_BYTES_RESERVE] = "bytes_reserve"};
 
-MsSpan mir_role_name(MirRole role) {
+static MsSpan mir_role_name(MirRole role) {
   const char *name = (size_t)role < MS_COUNT_OF(role_names) ? role_names[role] : NULL;
   return name != NULL ? ms_span_of_text(name) : (MsSpan){0};
 }
 
-void mir_print_float(MsStrBuild *out, double value) {
+static void mir_print_float(MsStrBuild *out, double value) {
   uint8_t text[64];
   size_t length = 0;
   if (!ms_fmt_float(value, text, sizeof text, &length)) {
@@ -220,7 +234,7 @@ static void put_pair(PrintCx *cx, MsName first, MsName second) {
 static void put_imm_declared(PrintCx *cx, const MirImm *imm) {
   const MirModule *module = cx->module;
   switch ((MirImmTag)imm->tag) {
-  case MI_FUNC: put(cx->out, "@"); put_name(module, cx->out, module->funcs.ptr[imm->a].name); return;
+  case MI_FUNC: put_func_name(module, cx->out, imm->a); return;
   case MI_EXT: put(cx->out, "@"); put_name(module, cx->out, module->externs.ptr[imm->a].name); return;
   case MI_TYPE: put_name(module, cx->out, module->type_defs.ptr[imm->a].name); return;
   case MI_FIELD: put_pair(cx, module->type_defs.ptr[imm->a].name, module->type_defs.ptr[imm->a].fields[imm->b].name); return;
@@ -313,8 +327,7 @@ static void put_header(PrintCx *cx) {
     put_sep(cx->out, i);
     put_value(cx, func->blocks.ptr[0].params.ptr[i].value);
     put(cx->out, ": ");
-    put(cx->out, func->params[i].mode == MM_MOVE ? "move " : "");
-    mir_print_ty(cx->module, func->params[i].ty, cx->out);
+    put_param_decl(cx->module, cx->out, &func->params[i]);
   }
   put(cx->out, ") -> ");
   mir_print_ty(cx->module, func->ret, cx->out);
@@ -336,21 +349,21 @@ static void put_header(PrintCx *cx) {
     put(cx->out, " capture_closers(");
     for (uint32_t i = 0; i < func->ncapture_closers; i++) {
       put_sep(cx->out, i);
-      ms_strbuild_printf(cx->out, "%u @", func->capture_closers[i].capture);
-      put_name(cx->module, cx->out, cx->module->funcs.ptr[func->capture_closers[i].func].name);
+      ms_strbuild_printf(cx->out, "%u ", func->capture_closers[i].capture);
+      put_func_name(cx->module, cx->out, func->capture_closers[i].func);
     }
     put(cx->out, ")");
   }
   if (func->has_slot_result) {
-    put(cx->out, " slot_result(@");
-    put_name(cx->module, cx->out, cx->module->funcs.ptr[func->slot_result].name);
+    put(cx->out, " slot_result(");
+    put_func_name(cx->module, cx->out, func->slot_result);
     put(cx->out, ")");
   }
   if (func->has_close_exit) {
-    put(cx->out, " close_exit(@");
-    put_name(cx->module, cx->out, cx->module->funcs.ptr[func->close_exit[0]].name);
-    put(cx->out, ", @");
-    put_name(cx->module, cx->out, cx->module->funcs.ptr[func->close_exit[1]].name);
+    put(cx->out, " close_exit(");
+    put_func_name(cx->module, cx->out, func->close_exit[0]);
+    put(cx->out, ", ");
+    put_func_name(cx->module, cx->out, func->close_exit[1]);
     put(cx->out, ")");
   }
   put(cx->out, func->ret_borrowed ? " ret_borrowed" : "");
@@ -404,10 +417,7 @@ static void put_block(PrintCx *cx, size_t index) {
 
 void mir_print_func(const MirModule *module, const MirFunc *func, MsStrBuild *out) {
   PrintCx cx = {module, func, {0}, out};
-  mir_idlist_reserve(&cx.numbers, func->values.len);
-  for (size_t i = 0; i < func->values.len; i++) {
-    mir_idlist_push(&cx.numbers, MIR_NONE);
-  }
+  fill_none_list(&cx.numbers, func->values.len);
   uint32_t next = 0;
   for (size_t b = 0; b < func->blocks.len; b++) {
     const MirBlockData *block = &func->blocks.ptr[b];
@@ -444,10 +454,7 @@ void mir_print_func(const MirModule *module, const MirFunc *func, MsStrBuild *ou
   }
   if (func->nexact > 0) {
     MirIdList by_number = {0};
-    mir_idlist_reserve(&by_number, func->values.len);
-    for (size_t i = 0; i < func->values.len; i++) {
-      mir_idlist_push(&by_number, MIR_NONE);
-    }
+    fill_none_list(&by_number, func->values.len);
     for (uint32_t value = 0; value < func->values.len; value++) {
       if (cx.numbers.ptr[value] != MIR_NONE) {
         by_number.ptr[cx.numbers.ptr[value]] = value;
@@ -567,8 +574,7 @@ void mir_print_module(const MirModule *module, MsStrBuild *out) {
     ms_strbuild_append_byte(out, '(');
     for (uint32_t p = 0; p < external->nparams; p++) {
       put_sep(out, p);
-      put(out, external->params[p].mode == MM_MOVE ? "move " : "");
-      mir_print_ty(module, external->params[p].ty, out);
+      put_param_decl(module, out, &external->params[p]);
     }
     put(out, ") -> ");
     mir_print_ty(module, external->ret, out);
@@ -594,8 +600,8 @@ void mir_print_module(const MirModule *module, MsStrBuild *out) {
     mir_print_ty(module, vtable->data_ty, out);
     put(out, " { ");
     for (uint32_t m = 0; m < vtable->nmethods; m++) {
-      put(out, m > 0 ? ", @" : "@");
-      put_name(module, out, module->funcs.ptr[vtable->methods[m]].name);
+      put(out, m > 0 ? ", " : "");
+      put_func_name(module, out, vtable->methods[m]);
     }
     put(out, " }\n");
   }
@@ -603,15 +609,15 @@ void mir_print_module(const MirModule *module, MsStrBuild *out) {
     const MirDescGlue *glue = &module->desc_glue.ptr[index];
     put(out, "desc_glue ");
     mir_print_ty(module, glue->ty, out);
-    put(out, " @");
-    put_name(module, out, module->funcs.ptr[glue->eq].name);
-    put(out, " @");
-    put_name(module, out, module->funcs.ptr[glue->hash].name);
+    put(out, " ");
+    put_func_name(module, out, glue->eq);
+    put(out, " ");
+    put_func_name(module, out, glue->hash);
     ms_strbuild_append_byte(out, '\n');
   }
   if (module->entry != MIR_NONE) {
-    put(out, "entry @");
-    put_name(module, out, module->funcs.ptr[module->entry].name);
+    put(out, "entry ");
+    put_func_name(module, out, module->entry);
     ms_strbuild_append_byte(out, '\n');
   }
   for (size_t index = 0; index < module->funcs.len; index++) {

@@ -9,8 +9,7 @@
 #define MS_COMPILER_MIR_MIR_DATA_H
 
 #include "base/map.h"
-#include "compiler/mir/mir_desc.h"
-#include "compiler/mir/mir_glue.h"
+#include "compiler/mir/mir.h"
 
 /* What an address points at. */
 typedef enum MirRefKind { MREF_DATA, MREF_FUNC, MREF_RUNTIME } MirRefKind;
@@ -60,9 +59,7 @@ typedef struct MirData {
   MirDescMap shapes;      /* every type a `shape` names, with its ShapeTable symbol */
 } MirData;
 
-/* The data of `module`: one symbol per global and vtable, one per constant a function uses, and one per
- * descriptor any function names (and any inner descriptor those name). */
-void mir_data_build(MirModule *module, const MirGlue *glue, MirData *out);
+/* Builds descriptors, vtables, and constants inside mir_pipeline_finish; freed with mir_data_free. */
 void mir_data_free(MirData *data);
 
 /* Replaces sequential static-data symbol names with content-hashed canonical names; call after mir_name_symbols. */

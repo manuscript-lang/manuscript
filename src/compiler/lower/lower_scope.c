@@ -1,14 +1,53 @@
 /* compiler/lower/lower_scope.c: ownership scopes. Lowering marks where each owned value belongs (`scope.own`)
  * and where each scope ends (`scope.end`); drop elaboration (mir_elab) turns the markers into drops, closes and
  * drop flags on the paths that still hold the value. */
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include "base/alloc.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_pass.h"
 #include "compiler/own/own.h"
 #include "compiler/syntax/walk.h"
+
+MsName lower_fmt_name(Lower *cx, const char *fmt, ...) {
+  char stack[256];
+  va_list ap, ap2;
+  va_start(ap, fmt);
+  va_copy(ap2, ap);
+  const int need = vsnprintf(stack, sizeof stack, fmt, ap);
+  va_end(ap);
+  if (need < 0) {
+    va_end(ap2);
+    return mir_name(cx->module, ms_span_of_text(""));
+  }
+  if ((size_t)need < sizeof stack) {
+    va_end(ap2);
+    return mir_name(cx->module, ms_span_of((const uint8_t *)stack, (size_t)need));
+  }
+  char *heap = ms_alloc((size_t)need + 1);
+  (void)vsnprintf(heap, (size_t)need + 1, fmt, ap2);
+  va_end(ap2);
+  const MsName name = mir_name(cx->module, ms_span_of((const uint8_t *)heap, (size_t)need));
+  ms_free(heap);
+  return name;
+}
+
+MsName lower_rt_type_op_name(Lower *cx, const char *prefix, MsSpan type_span, MsSpan op) {
+  MsStrBuild text = ms_strbuild_new();
+  ms_strbuild_append_text(&text, prefix);
+  for (size_t i = 0; i < type_span.len; i++) {
+    const uint8_t ch = type_span.ptr[i];
+    ms_strbuild_append_byte(&text, (uint8_t)(ch >= 'A' && ch <= 'Z' ? ch - 'A' + 'a' : ch));
+  }
+  ms_strbuild_append_byte(&text, '_');
+  ms_strbuild_append(&text, op);
+  const MsName name = mir_name(cx->module, ms_strbuild_span(&text));
+  ms_strbuild_free(&text);
+  return name;
+}
 
 /* Doubles `*items` (arena memory, so the old block is simply left) until it holds one more element than `used`. */
 void *fn_grow(LowerFn *fn, void *items, uint32_t *cap, uint32_t used, size_t size) {
@@ -29,8 +68,7 @@ void *fn_grow(LowerFn *fn, void *items, uint32_t *cap, uint32_t used, size_t siz
 }
 
 void fn_loop_push(LowerFn *fn, MirBlock break_to, MirBlock continue_to) {
-  fn->loops = fn_grow(fn, fn->loops, &fn->loops_cap, fn->nloops, sizeof(LowerLoop));
-  fn->loops[fn->nloops++] = (LowerLoop){break_to, continue_to, fn->nopen};
+  FN_PUSH(fn, fn->loops, fn->nloops, fn->loops_cap, ((LowerLoop){break_to, continue_to, fn->nopen}));
 }
 
 uint32_t fn_scope(const LowerFn *fn) {
@@ -64,7 +102,7 @@ static void own_vars(LowerFn *fn, uint32_t scope) {
     if (fn->owned_vars[at - 1].moved == 0 && !fn->owned_vars[at - 1].leaves) {
       fn_own(fn, scope, value);
     } else {
-      fn_disown(fn, value); /* an exit before the move owned it: the settle after the scope ends takes over */
+      mir_b_disown(&fn->b, value); /* an exit before the move owned it: the settle after the scope ends takes over */
     }
   }
 }
@@ -117,9 +155,9 @@ bool fn_scope_own_var(LowerFn *fn, MirVar var, MsTy leaves) {
 }
 
 bool fn_scope_own_var_in(LowerFn *fn, uint32_t scope, MirVar var, MsTy leaves) {
-  fn->owned_vars = fn_grow(fn, fn->owned_vars, &fn->owned_vars_cap, fn->nowned_vars, sizeof(LowerOwnedVar));
-  LowerOwnedVar *entry = &fn->owned_vars[fn->nowned_vars++];
-  *entry = (LowerOwnedVar){.scope = scope, .seq = ++fn->own_seq, .var = var, .checked = leaves, .leaves = leaves != MS_TY_NONE, .pinned = MIR_NONE};
+  const LowerOwnedVar init = {.scope = scope, .seq = ++fn->own_seq, .var = var, .checked = leaves, .leaves = leaves != MS_TY_NONE, .pinned = MIR_NONE};
+  FN_PUSH(fn, fn->owned_vars, fn->nowned_vars, fn->owned_vars_cap, init);
+  LowerOwnedVar *entry = &fn->owned_vars[fn->nowned_vars - 1];
   const MirTy record = fn_record_ty(fn, fn->b.vars.ptr[var].ty);
   if (record != MIR_VOID) {
     entry->mask = mir_b_declare_var(&fn->b, MIR_INT, MM_MOVE);
@@ -420,12 +458,9 @@ uint32_t lower_ptr_reserve(Lower *cx, const char *what, uint32_t nparams, MirTy 
   for (uint32_t at = 0; at < nparams; at++) {
     params[at] = (MirParam){MIR_PTR, (uint8_t)MM_BORROW};
   }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_printf(&text, "%s.%zu", what, (size_t)cx->module->funcs.len);
-  const MsName name = mir_name(cx->module, ms_strbuild_span(&text));
-  ms_strbuild_free(&text);
   MirFunc func;
-  mir_func_init(cx->module, &func, name, params, nparams, ret);
+  mir_func_init(cx->module, &func, lower_fmt_name(cx, "%s.%zu", what, (size_t)cx->module->funcs.len), params, nparams,
+                ret);
   func.linkage = ML_INTERNAL;
   return mir_add_func(cx->module, &func);
 }
@@ -486,25 +521,16 @@ uint32_t lower_rt_extern(Lower *cx, const char *name, const MirParam *params, ui
 }
 
 uint32_t lower_drop_thunk(Lower *cx, const char *prefix, MirTy ty) {
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_printf(&text, "%s.%u", prefix, (unsigned)ty);
-  const MsName name = mir_name(cx->module, ms_strbuild_span(&text));
-  ms_strbuild_free(&text);
+  const MsName name = lower_fmt_name(cx, "%s.%u", prefix, (unsigned)ty);
   const uint32_t found = mir_func_by_name(cx->module, name);
   if (found != MIR_NONE) {
     return found;
   }
-  const MirParam param = {MIR_PTR, (uint8_t)MM_BORROW};
   MirBuilder b;
-  mir_b_init(&b, cx->module, name, &param, 1, MIR_VOID);
-  b.func.linkage = ML_INTERNAL;
-  MirValue slot = MIR_NONE;
-  mir_b_params(&b, &slot, 1);
-  const MirValue value = mir_b_take(&b, slot, ty);
-  mir_b_drop(&b, value);
+  const MirValue slot = lower_b_thunk_begin(cx, &b, name, MIR_PTR, MM_BORROW, MIR_VOID);
+  mir_b_drop(&b, mir_b_take(&b, slot, ty));
   mir_b_ret(&b, mir_b_unit(&b));
-  uint32_t id = MIR_NONE;
-  return mir_b_finish(&b, &id) ? id : MIR_NONE;
+  return lower_b_finish(&b);
 }
 
 LowerFn lower_fn_begin(Lower *cx, uint32_t module_index, const MirFunc *reserved, MirFuncKind kind, uint32_t nvars,
@@ -544,8 +570,7 @@ void fn_bind_var_param(LowerFn *fn, MirVar *var_out, MirValue addr, MirTy ty) {
   const MirValue held = mir_b_load_or_take(&fn->b, addr, ty, owns);
   *var_out = mir_b_declare_var(&fn->b, ty, owns ? MM_MOVE : MM_BORROW);
   mir_b_def_var(&fn->b, *var_out, held);
-  fn->var_params = fn_grow(fn, fn->var_params, &fn->var_params_cap, fn->nvar_params, sizeof(LowerVarParam));
-  fn->var_params[fn->nvar_params++] = (LowerVarParam){*var_out, addr, ty};
+  FN_PUSH(fn, fn->var_params, fn->nvar_params, fn->var_params_cap, ((LowerVarParam){*var_out, addr, ty}));
 }
 
 /* ---- unwind / fault sites (`msrt_unwinding`, `fn_unwind_exit`) ---- */
@@ -671,13 +696,9 @@ void fn_fault_site(LowerFn *fn, MirValue result) {
     return;
   }
   const MirValue site = mir_b_emit1(&fn->b, MOP_FaultSite, result, mir_imm_none(), MIR_BOOL);
-  const MirBlock leave = mir_b_new_block(&fn->b);
-  const MirBlock next = mir_b_new_block(&fn->b);
-  mir_b_cond(&fn->b, site, leave, next);
-  mir_b_enter(&fn->b, leave);
-  fn->b.func.blocks.ptr[leave].cold = true;
+  const MirBlock next = lower_branch_fail(&fn->b, site, true, true);
   fn_unwind_exit(fn);
-  mir_b_enter(&fn->b, next);
+  mir_b_switch_to(&fn->b, next);
 }
 
 MirValue fn_checked_emit(LowerFn *fn, MirOp op, const MirValue *args, uint32_t nargs, MirImm imm, MirTy ty) {
@@ -686,7 +707,46 @@ MirValue fn_checked_emit(LowerFn *fn, MirOp op, const MirValue *args, uint32_t n
   return result;
 }
 
-/* ---- per-body local assignment scan ---- */
+/* ---- per-body local scans ---- */
+
+static void walk_fn_body(const LowerFn *fn, const MsVisitor *visitor) {
+  if (fn->func != NULL) {
+    ms_walk_block(visitor, fn->func->body);
+  } else if (fn->lambda != NULL) {
+    ms_walk_block(visitor, fn->lambda->expr->u.lambda.body);
+  }
+}
+
+typedef struct NarrowedScan {
+  const LowerFn *fn;
+  uint32_t local;
+  bool found;
+} NarrowedScan;
+
+static void narrowed_expr(void *ctx, const MsExpr *expr) {
+  NarrowedScan *scan = ctx;
+  if (expr->kind != MS_E_NAME || scan->found) {
+    return;
+  }
+  const MsRef *ref = ms_facts_ref(scan->fn->facts, expr->id);
+  if (ref == NULL || ref->kind != MS_REF_LOCAL || ref->local != scan->local) {
+    return;
+  }
+  const MsConversion *list = scan->fn->facts->conversions.ptr, *last = ms_facts_conversion(scan->fn->facts, expr->id);
+  for (size_t idx = last != NULL ? (size_t)(last - list) + 1 : 0; idx-- > 0 && list[idx].node == expr->id;) {
+    scan->found |= list[idx].kind == MS_CONV_NARROW;
+  }
+}
+
+bool fn_narrowed_local(const LowerFn *fn, uint32_t local, MirTy ty) {
+  if (mir_ty_data(fn->cx->module, ty)->kind != MK_OPT) {
+    return false;
+  }
+  NarrowedScan scan = {.fn = fn, .local = local};
+  const MsVisitor visitor = {.ctx = &scan, .expr = narrowed_expr};
+  walk_fn_body(fn, &visitor);
+  return scan.found;
+}
 
 static bool pos_after(MsPos a, MsPos b) {
   return a.line > b.line || (a.line == b.line && a.column > b.column);
@@ -728,11 +788,7 @@ static void ensure_var_scan(LowerFn *fn) {
   fn->var_stores_owned = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, bool, fn->var_scan_len);
   fn->var_last_store = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MsPos, fn->var_scan_len);
   const MsVisitor visitor = {.ctx = fn, .stmt = note_store};
-  if (fn->func != NULL) {
-    ms_walk_block(&visitor, fn->func->body);
-  } else if (fn->lambda != NULL) {
-    ms_walk_block(&visitor, fn->lambda->expr->u.lambda.body);
-  }
+  walk_fn_body(fn, &visitor);
 }
 
 bool fn_var_stores_owned(LowerFn *fn, uint32_t local) {

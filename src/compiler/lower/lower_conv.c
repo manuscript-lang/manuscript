@@ -2,7 +2,7 @@
  * implements (a vtable of the type's methods, made on first use), and the other conversions. */
 #include "base/fatal.h"
 #include "compiler/check/hooks.h"
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_layout.h"
 
@@ -156,8 +156,7 @@ static uint32_t method_thunk(Lower *cx, uint32_t method, MirTy data_ty, MsName n
     (void)mir_b_emit1(&b, MOP_Free, block, mir_imm_none(), MIR_NONE);
   }
   mir_b_ret(&b, result);
-  uint32_t id = MIR_NONE;
-  return mir_b_finish(&b, &id) ? id : MIR_NONE;
+  return lower_b_finish(&b);
 }
 
 /* The interface-callable form of an operation a standard type implements natively (`compare` of an Int): it reads the
@@ -195,8 +194,7 @@ static uint32_t native_thunk(Lower *cx, MsTy receiver, MsName operation, const M
   }
   fn_scope_unwind(&fn, 0);
   mir_b_ret(&fn.b, result);
-  uint32_t id = MIR_NONE;
-  return mir_b_finish(&fn.b, &id) ? id : MIR_NONE;
+  return lower_b_finish(&fn.b);
 }
 
 static uint32_t build_vtable(Lower *cx, const LowerSubst *subst, MsTy receiver, MsTy iface, MsName name) {
@@ -211,44 +209,33 @@ static uint32_t build_vtable(Lower *cx, const LowerSubst *subst, MsTy receiver, 
     return MIR_NONE;
   }
   const MirTy iface_ty = lower_type(cx, subst, iface);
+  const uint32_t iface_id = mir_ty_data(cx->module, iface_ty)->id;
+  const MirTy recv_ty = lower_type(cx, subst, receiver);
   /* Added before its methods are built: a method taking `Self` checks its argument against this vtable. */
-  const MirVtable vtable = {name, mir_ty_data(cx->module, iface_ty)->id, methods, (uint32_t)def->operations.len + 1,
-                            lower_type(cx, subst, receiver), 0};
+  const MirVtable vtable = {name, iface_id, methods, (uint32_t)def->operations.len + 1, recv_ty, 0};
   const uint32_t own = mir_add_vtable(cx->module, &vtable);
   for (size_t index = 0; index <= def->operations.len; index++) { /* the last slot is the payload's text */
     const MsName operation = index < def->operations.len ? def->operations.ptr[index].name : text_name;
     const MsMethodEntry *entry = resolve_operation(cx, receiver, operation);
+    const MirMethodSig *sig = &cx->module->ifaces.ptr[iface_id].methods[index];
     if (entry == NULL || !ms_func_has_body(&entry->source->func)) { /* the runtime implements it: no body to call */
-      MsStrBuild text = ms_strbuild_new();
-      ms_strbuild_append(&text, ms_names_span(&cx->module->names, name));
-      ms_strbuild_printf(&text, ".native.%zu", index);
-      const MsName thunk = mir_name(cx->module, ms_strbuild_span(&text));
-      ms_strbuild_free(&text);
-      const MirIfaceDef *shape = &cx->module->ifaces.ptr[mir_ty_data(cx->module, iface_ty)->id];
-      methods[index] = native_thunk(cx, receiver, operation, &shape->methods[index],
-                                    lower_type(cx, subst, receiver), thunk, iface_ty, own);
-      if (methods[index] == MIR_NONE) {
-        return MIR_NONE;
+      const MsSpan base_name = ms_names_span(&cx->module->names, name);
+      const MsName thunk = lower_fmt_name(cx, "%.*s.native.%zu", (int)base_name.len, (const char *)base_name.ptr, index);
+      methods[index] = native_thunk(cx, receiver, operation, sig, recv_ty, thunk, iface_ty, own);
+    } else {
+      methods[index] = method_function(cx, entry, receiver, NULL, 0, MS_TY_NONE);
+      if (methods[index] != MIR_NONE) {
+        const MsSpan mname = ms_names_span(&cx->module->names, cx->module->funcs.ptr[methods[index]].name);
+        const MsName thunk = lower_fmt_name(cx, "%.*s.vt", (int)mname.len, (const char *)mname.ptr);
+        methods[index] = method_thunk(cx, methods[index], recv_ty, thunk, entry->source->mutating, sig, own);
       }
-      continue;
-    }
-    methods[index] = entry != NULL ? method_function(cx, entry, receiver, NULL, 0, MS_TY_NONE) : MIR_NONE;
-    if (methods[index] != MIR_NONE) {
-      MsStrBuild text = ms_strbuild_new();
-      ms_strbuild_append(&text, ms_names_span(&cx->module->names, cx->module->funcs.ptr[methods[index]].name));
-      ms_strbuild_append_text(&text, ".vt");
-      const MsName thunk = mir_name(cx->module, ms_strbuild_span(&text));
-      ms_strbuild_free(&text);
-      methods[index] = method_thunk(cx, methods[index], lower_type(cx, subst, receiver), thunk, entry->source->mutating,
-                                  &cx->module->ifaces.ptr[mir_ty_data(cx->module, iface_ty)->id].methods[index], own);
     }
     if (methods[index] == MIR_NONE) {
       return MIR_NONE;
     }
   }
   /* An owned interface value whose payload is a resource closes it where it drops: the vtable's drop slot closes. */
-  const uint32_t closer = lower_vtable_close_drop(cx, receiver,
-                                                  lower_type(cx, subst, receiver));
+  const uint32_t closer = lower_vtable_close_drop(cx, receiver, recv_ty);
   if (closer != MIR_NONE) {
     cx->module->vtables.ptr[own].close_drop = closer + 1;
   }
@@ -365,7 +352,7 @@ static MirValue apply_conversion(LowerFn *fn, const MsExpr *expr, const MsConver
   if (conversion->kind == MS_CONV_NARROW) {
     /* A nullable local read where `v != null` holds: the payload of the same value, a view while the binding keeps it. */
     const MirTy payload = fn_type(fn, conversion->to);
-    const bool last_use = fn->read_moves && expr->kind == MS_E_NAME && fn->facts->last != NULL && fn->facts->last[expr->id] != 0;
+    const bool last_use = fn->read_moves && expr->kind == MS_E_NAME && fn_is_last(fn, expr->id);
     /* A parameter taken by borrow is the caller's: its payload is only viewed. */
     const MsRef *name_ref = expr->kind == MS_E_NAME ? ms_facts_ref(fn->facts, expr->id) : NULL;
     const uint32_t param_at = name_ref != NULL ? name_ref->local + (fn->lambda != NULL ? 1u : 0u) : 0;

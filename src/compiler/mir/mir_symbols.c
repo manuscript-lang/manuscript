@@ -2,9 +2,8 @@
  *
  * Function and static-data symbols must not depend on global discovery or lowering counters so that editing one
  * `.ms` file leaves every symbol referenced by unaffected files unchanged (enabling per-file `.o` cache hits). */
-#include "compiler/mir/mir_data.h"
-#include "compiler/mir/mir_print.h"
-#include "compiler/mir/mir_tables.h"
+#include "compiler/mir/mir_cgu.h"
+#include "compiler/mir/mir_internal.h"
 
 #include "base/alloc.h"
 #include "base/arena.h"
@@ -47,17 +46,13 @@ static void hash_u8(MsSha256 *ctx, uint8_t value) {
 
 static void hash_u32(MsSha256 *ctx, uint32_t value) {
   uint8_t buf[4];
-  for (unsigned i = 0; i < 4; i++) {
-    buf[i] = (uint8_t)(value >> (8 * i));
-  }
+  mir_put_le32(buf, value);
   ms_sha256_update(ctx, ms_span_of(buf, sizeof buf));
 }
 
 static void hash_u64(MsSha256 *ctx, uint64_t value) {
   uint8_t buf[8];
-  for (unsigned i = 0; i < 8; i++) {
-    buf[i] = (uint8_t)(value >> (8 * i));
-  }
+  mir_put_le64(buf, value);
   ms_sha256_update(ctx, ms_span_of(buf, sizeof buf));
 }
 
@@ -141,11 +136,7 @@ static void canonical_stem(MsSpan raw, bool synthesized, MsStrBuild *out, bool *
     size_t last_dot = cur.len;
     while (last_dot > 0 && cur.ptr[last_dot - 1] != '.') last_dot--;
     if (last_dot > 1 && is_all_digits(cur.ptr + last_dot, cur.len - last_dot)) {
-      MsStrBuild trimmed = ms_strbuild_new();
-      ms_strbuild_append(&trimmed, ms_span_of(cur.ptr, last_dot - 1));
-      ms_strbuild_clear(out);
-      ms_strbuild_append(out, ms_strbuild_span(&trimmed));
-      ms_strbuild_free(&trimmed);
+      out->bytes.len = last_dot - 1;
       *generated = true;
     }
   }
@@ -256,6 +247,7 @@ static void hash_normalized_body(MsSha256 *ctx, const MirModule *module, const M
         hash_ty(ctx, tc, (MirTy)inst->imm.a);
         break;
       case MI_TYPE:
+      case MI_FIELD:
         if (inst->imm.a < module->type_defs.len) {
           hash_span(ctx, ms_names_span(&module->names, module->type_defs.ptr[inst->imm.a].name));
         }
@@ -275,13 +267,6 @@ static void hash_normalized_body(MsSha256 *ctx, const MirModule *module, const M
             hash_u32(ctx, module->field_masks.ptr[inst->imm.b + w]);
           }
         }
-        break;
-      case MI_FIELD:
-        if (inst->imm.a < module->type_defs.len) {
-          hash_span(ctx, ms_names_span(&module->names, module->type_defs.ptr[inst->imm.a].name));
-        }
-        hash_u32(ctx, inst->imm.b);
-        hash_u32(ctx, inst->imm.c);
         break;
       case MI_CASE:
       case MI_ALTFIELD:
@@ -336,7 +321,7 @@ static int64_t cmp_func_cand(uint8_t *env, const uint8_t *a, const uint8_t *b) {
       return left.digest[i] < right.digest[i] ? -1 : 1;
     }
   }
-  return left.index < right.index ? -1 : (left.index > right.index ? 1 : 0);
+  return (int64_t)left.index - (int64_t)right.index;
 }
 
 static void compute_func_digest(const MirModule *module, const MirFunc *func, MsSpan stem, bool include_body,
@@ -357,6 +342,21 @@ static void compute_func_digest(const MirModule *module, const MirFunc *func, Ms
   uint8_t full[MS_SHA256_HEX_LEN];
   ms_sha256_finish_hex(&ctx, full);
   __builtin_memcpy(out, full, FUNC_HASH_HEX);
+}
+
+static MsSpan intern_unique_sym(MsNames *used, MsStrBuild *candidate, MsSpan prefix, char sep, MsSpan digest) {
+  for (uint32_t disambig = 0;; disambig++) {
+    ms_strbuild_clear(candidate);
+    ms_strbuild_append(candidate, prefix);
+    if (sep != 0) ms_strbuild_append_byte(candidate, (uint8_t)sep);
+    ms_strbuild_append(candidate, digest);
+    if (disambig > 0) ms_strbuild_printf(candidate, ".%u", disambig);
+    MsName existing = 0;
+    if (!ms_names_find(used, ms_strbuild_span(candidate), &existing)) {
+      (void)ms_names_intern(used, ms_strbuild_span(candidate));
+      return ms_strbuild_span(candidate);
+    }
+  }
 }
 
 typedef struct NameSymPool {
@@ -451,22 +451,9 @@ void mir_name_symbols(MirModule *module) {
 
   for (uint32_t k = 0; k < ninternal; k++) {
     const uint32_t fi = cands[k].index;
-    MirFunc *func = &module->funcs.ptr[fi];
-    for (uint32_t disambig = 0;; disambig++) {
-      ms_strbuild_clear(&candidate);
-      ms_strbuild_append(&candidate, ms_strbuild_span(&stems[fi]));
-      ms_strbuild_append_byte(&candidate, '.');
-      ms_strbuild_append(&candidate, ms_span_of(cands[k].digest, FUNC_HASH_HEX));
-      if (disambig > 0) {
-        ms_strbuild_printf(&candidate, ".%u", disambig);
-      }
-      MsName existing = 0;
-      if (!ms_names_find(&used, ms_strbuild_span(&candidate), &existing)) {
-        (void)ms_names_intern(&used, ms_strbuild_span(&candidate));
-        func->name = mir_name(module, ms_strbuild_span(&candidate));
-        break;
-      }
-    }
+    const MsSpan sym_name = intern_unique_sym(&used, &candidate, ms_strbuild_span(&stems[fi]), '.',
+                                              ms_span_of(cands[k].digest, FUNC_HASH_HEX));
+    module->funcs.ptr[fi].name = mir_name(module, sym_name);
   }
 
   for (uint32_t index = 0; index < nfuncs; index++) {
@@ -479,6 +466,22 @@ void mir_name_symbols(MirModule *module) {
   ms_strbuild_free(&candidate);
   ms_strbuild_free(&rehash_scratch);
   ty_name_cache_free(&tc);
+}
+
+static void append_map_provenance(const MirModule *module, const MirDescMap *map, size_t nsyms, const char *prefix,
+                                  MsStrBuild *prov, MsStrBuild *scratch) {
+  size_t cursor = 0;
+  MirTy key = 0;
+  MirRef *val = NULL;
+  while (mir_desc_map_next(map, &cursor, &key, &val)) {
+    if (val->kind == MREF_DATA && val->index < nsyms) {
+      ms_strbuild_clear(scratch);
+      mir_print_ty(module, mir_ty_unscoped(key), scratch);
+      ms_strbuild_append_text(&prov[val->index], prefix);
+      ms_strbuild_append(&prov[val->index], ms_strbuild_span(scratch));
+      ms_strbuild_append_byte(&prov[val->index], ';');
+    }
+  }
 }
 
 /* Builds a canonical semantic provenance tag for each `MirDataSym` (desc type name, shape type name,
@@ -505,28 +508,8 @@ static void build_data_provenance(const MirModule *module, const MirData *data, 
       ms_strbuild_append_byte(&prov[sym], ';');
     }
   }
-  size_t cursor = 0;
-  MirTy key = 0;
-  MirRef *val = NULL;
-  while (mir_desc_map_next(&data->descs, &cursor, &key, &val)) {
-    if (val->kind == MREF_DATA && val->index < data->syms.len) {
-      ms_strbuild_clear(&scratch);
-      mir_print_ty(module, mir_ty_unscoped(key), &scratch);
-      ms_strbuild_append_text(&prov[val->index], "desc:");
-      ms_strbuild_append(&prov[val->index], ms_strbuild_span(&scratch));
-      ms_strbuild_append_byte(&prov[val->index], ';');
-    }
-  }
-  cursor = 0;
-  while (mir_desc_map_next(&data->shapes, &cursor, &key, &val)) {
-    if (val->kind == MREF_DATA && val->index < data->syms.len) {
-      ms_strbuild_clear(&scratch);
-      mir_print_ty(module, mir_ty_unscoped(key), &scratch);
-      ms_strbuild_append_text(&prov[val->index], "shape:");
-      ms_strbuild_append(&prov[val->index], ms_strbuild_span(&scratch));
-      ms_strbuild_append_byte(&prov[val->index], ';');
-    }
-  }
+  append_map_provenance(module, &data->descs, data->syms.len, "desc:", prov, &scratch);
+  append_map_provenance(module, &data->shapes, data->syms.len, "shape:", prov, &scratch);
   ms_strbuild_free(&scratch);
 }
 
@@ -599,8 +582,7 @@ static int64_t cmp_data_order(uint8_t *env, const uint8_t *a, const uint8_t *b) 
   __builtin_memcpy(&left, a, sizeof left);
   __builtin_memcpy(&right, b, sizeof right);
   const int64_t c = ms_span_compare(left.name, right.name);
-  if (c != 0) return c;
-  return left.old_idx < right.old_idx ? -1 : (left.old_idx > right.old_idx ? 1 : 0);
+  return c != 0 ? c : (int64_t)left.old_idx - (int64_t)right.old_idx;
 }
 
 static void remap_id_list(MirIdList *list, const uint32_t *old_to_new, size_t count) {
@@ -703,22 +685,10 @@ void mir_data_name_symbols(MirModule *module, MirData *data) {
   MsNames used;
   ms_names_init(&used);
   MsStrBuild candidate = ms_strbuild_new();
+  const MsSpan prefix = ms_span_of_text("ms.d.");
   for (size_t i = 0; i < count; i++) {
-    MirDataSym *sym = &data->syms.ptr[i];
-    for (uint32_t disambig = 0;; disambig++) {
-      ms_strbuild_clear(&candidate);
-      ms_strbuild_append_text(&candidate, "ms.d.");
-      ms_strbuild_append(&candidate, ms_span_of(cur[i], DATA_HASH_HEX));
-      if (disambig > 0) {
-        ms_strbuild_printf(&candidate, ".%u", disambig);
-      }
-      MsName existing = 0;
-      if (!ms_names_find(&used, ms_strbuild_span(&candidate), &existing)) {
-        (void)ms_names_intern(&used, ms_strbuild_span(&candidate));
-        sym->name = ms_arena_copy(&module->arena, ms_strbuild_span(&candidate));
-        break;
-      }
-    }
+    data->syms.ptr[i].name =
+        ms_arena_copy(&module->arena, intern_unique_sym(&used, &candidate, prefix, 0, ms_span_of(cur[i], DATA_HASH_HEX)));
   }
 
   sort_data_syms(data);

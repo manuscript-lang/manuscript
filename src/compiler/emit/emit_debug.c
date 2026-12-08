@@ -2,7 +2,6 @@
 
 #include <string.h>
 #include "base/alloc.h"
-#include "compiler/mir/mir_tables.h"
 #include <stdio.h>
 
 /* Scans assembly `llc` writes for the program, finds each function and the source places `.loc` marks inside it,

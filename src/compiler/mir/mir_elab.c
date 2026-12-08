@@ -1,6 +1,5 @@
 /* compiler/mir/mir_elab.c: drop elaboration: scope markers, move-state dataflow driver, and flag params. */
 #include "compiler/mir/mir_elab.h"
-#include "compiler/mir/mir_print.h"
 #include <stdio.h>
 
 #include "base/env.h"
@@ -71,7 +70,7 @@ static void own_implicit(const ElCx *cx, MirModule *module, MirFunc *func, const
       if (inst.op == MOP_ScopeBegin) {
         current = (int64_t)inst.imm.a;
       } else if (inst.op == MOP_ScopeEnd) {
-        current = inst.imm.a < cx->nscopes && cx->has_parent[inst.imm.a] ? cx->parent[inst.imm.a] : -1;
+        current = el_parent_scope(cx, (int64_t)inst.imm.a);
       }
       MirMode mode = MM_BORROW;
       if (current < 0 || inst.res == MIR_NONE || mir_bits_test(&named, inst.res) ||
@@ -115,14 +114,13 @@ static void read_scopes(ElCx *cx, const MirFunc *func) {
   }
   cx->nscopes = top;
   cx->owners = MS_ARENA_NEW_ARRAY(cx->ma, MirIdList, (size_t)top + 1);
-  cx->parent = MS_ARENA_NEW_ARRAY(cx->ma, int64_t, (size_t)top + 1);
-  cx->has_parent = MS_ARENA_NEW_ARRAY(cx->ma, bool, (size_t)top + 1);
+  cx->parent = MS_ARENA_NEW_ARRAY_UNINIT(cx->ma, int64_t, (size_t)top + 1);
+  __builtin_memset(cx->parent, 0xFF, ((size_t)top + 1) * sizeof *cx->parent);
   for (size_t b = 0; b < func->blocks.len; b++) {
     const MirInstList *insts = &func->blocks.ptr[b].insts;
     for (size_t i = 0; i < insts->len; i++) {
       if (insts->ptr[i].op == MOP_ScopeBegin) {
         cx->parent[insts->ptr[i].imm.a] = (int64_t)insts->ptr[i].imm.b - 1;
-        cx->has_parent[insts->ptr[i].imm.a] = true;
       }
     }
   }
@@ -135,12 +133,10 @@ static void el_tags_free(ElCx *cx) {
 }
 
 static bool is_ancestor(const ElCx *cx, int64_t outer, int64_t inner) {
-  int64_t current = (uint64_t)inner < cx->nscopes && cx->has_parent[inner] ? cx->parent[inner] : -1;
-  while (current >= 0) {
+  for (int64_t current = el_parent_scope(cx, inner); current >= 0; current = el_parent_scope(cx, current)) {
     if (current == outer) {
       return true;
     }
-    current = (uint64_t)current < cx->nscopes && cx->has_parent[current] ? cx->parent[current] : -1;
   }
   return false;
 }
@@ -352,10 +348,10 @@ static void prune_undominated_drops(ElCx *cx) {
 
 /* ---- flags ---- */
 
-static void collect_flags(ElCx *cx, const ElState *entry, const bool *has, uint32_t nblocks, bool make_ckeys,
-                          MirHash *flagged, MirHash *ckeys) {
+static void collect_flags(ElCx *cx, const ElState *entry, const bool *has, uint32_t nblocks, MirHash *flagged,
+                          MirHash *ckeys) {
   *flagged = (MirHash){0};
-  if (make_ckeys) {
+  if (ckeys != NULL) {
     *ckeys = (MirHash){0};
   }
   for (uint32_t b = 0; b < nblocks; b++) {
@@ -365,7 +361,8 @@ static void collect_flags(ElCx *cx, const ElState *entry, const bool *has, uint3
       if (odd[i].st == EL_MAYBE || odd[i].st == EL_CLOSED_OR_MOVED) {
         (void)mh_put(cx->ma, flagged, odd[i].v, 0);
       }
-      if (make_ckeys && (odd[i].st == EL_MAYBE_CLOSED || odd[i].st == EL_CLOSED_OR_MOVED) && !mh_has(ckeys, odd[i].v)) {
+      if (ckeys != NULL && (odd[i].st == EL_MAYBE_CLOSED || odd[i].st == EL_CLOSED_OR_MOVED) &&
+          !mh_has(ckeys, odd[i].v)) {
         (void)mh_put(cx->ma, ckeys, odd[i].v, mir_new_value((MirFunc *)(uintptr_t)cx->f, MIR_BOOL));
       }
     }
@@ -400,7 +397,7 @@ static void build_flag_params(ElCx *cx, MirFunc *func, const MirHash *flagged, c
     uint32_t found = 0;
     for (uint32_t i = 0; i < all.n; i++) {
       ElOwner owner = {0, (MirValue)candidates[i], 0};
-      if (el_position_of(&entry[block], owner.v, &owner.pos) && el_get(&entry[block], owner.v, &owner.st)) {
+      if (el_lookup(&entry[block], owner.v, &owner.pos, &owner.st)) {
         live[found++] = owner;
       }
     }
@@ -423,48 +420,45 @@ static void build_flag_params(ElCx *cx, MirFunc *func, const MirHash *flagged, c
 
 static bool block_states(ElCx *cx, const MirBlock *order, uint32_t norder, ElState *entry, bool *has,
                          MirHash *flagged) {
-  MirHash seen = {0}, unpinned = {0};
+  cx->vflags = MS_ARENA_NEW_ARRAY(cx->ma, uint8_t, (size_t)cx->nvalues0 + 1);
+  bool any_unpinned = false;
   for (size_t b = 0; b < cx->f->blocks.len; b++) {
     uint32_t nparams = 0;
     const MirValue *params = el_own_params(cx, (uint32_t)b, &nparams);
     for (uint32_t i = 0; i < nparams; i++) {
-      (void)mh_put(cx->ma, &cx->param_owned, params[i], 0);
+      el_set_vflag(cx, params[i], EL_F_PARAM_OWNED);
     }
     const MirInstList *insts = &cx->f->blocks.ptr[b].insts;
     for (size_t i = 0; i < insts->len; i++) {
-      if (insts->ptr[i].op == MOP_ScopeOwn && !mh_put(cx->ma, &seen, insts->ptr[i].args[0], 0)) {
-        (void)mh_put(cx->ma, &cx->reowned, insts->ptr[i].args[0], 0);
-      } else if (insts->ptr[i].op == MOP_ScopeUnpin) {
-        (void)mh_put(cx->ma, &unpinned, insts->ptr[i].args[0], 0);
+      const MirInst *inst = &insts->ptr[i];
+      if (inst->op == MOP_ScopeOwn) {
+        const MirValue v = inst->args[0];
+        el_set_vflag(cx, v, el_vflag(cx, v, EL_F_SEEN) ? EL_F_REOWNED : EL_F_SEEN);
+      } else if (inst->op == MOP_ScopeUnpin) {
+        el_set_vflag(cx, inst->args[0], EL_F_UNPINNED);
+        any_unpinned = true;
       }
     }
   }
-  for (size_t b = 0; unpinned.n > 0 && b < cx->f->blocks.len; b++) {
+  for (size_t b = 0; any_unpinned && b < cx->f->blocks.len; b++) {
     const MirInstList *insts = &cx->f->blocks.ptr[b].insts;
     for (size_t i = 0; i < insts->len; i++) {
       MirMode mode = MM_BORROW;
-      if (insts->ptr[i].res != MIR_NONE && mh_has(&unpinned, insts->ptr[i].res) &&
+      if (insts->ptr[i].res != MIR_NONE && el_vflag(cx, insts->ptr[i].res, EL_F_UNPINNED) &&
           mir_result_mode(cx->m, cx->f, &insts->ptr[i], &mode) && mode == MM_MOVE) {
-        (void)mh_put(cx->ma, &cx->unpin_live, insts->ptr[i].res, 0);
+        el_set_vflag(cx, insts->ptr[i].res, EL_F_UNPIN_LIVE);
       }
     }
   }
   if (!el_analyze(cx, order, norder, entry, has)) {
     return false;
   }
-  MirHash ckeys_unused = {0};
-  collect_flags(cx, entry, has, (uint32_t)cx->f->blocks.len, false, flagged, &ckeys_unused);
+  collect_flags(cx, entry, has, (uint32_t)cx->f->blocks.len, flagged, NULL);
   const uint64_t *keys = mh_keys(cx->ma, flagged);
   for (uint32_t i = 0; i < flagged->n; i++) {
-    (void)mh_put(cx->ma, &cx->disown_moves, keys[i], 0);
+    el_set_vflag(cx, (MirValue)keys[i], EL_F_DISOWN_MOVE);
   }
-  if (cx->disown_moves.n > 0) {
-    if (!el_analyze(cx, order, norder, entry, has)) {
-      return false;
-    }
-    collect_flags(cx, entry, has, (uint32_t)cx->f->blocks.len, false, flagged, &ckeys_unused);
-  }
-  return true;
+  return flagged->n == 0 || el_analyze(cx, order, norder, entry, has);
 }
 
 static bool function_blocks(ElCx *cx, MirModule *module, MirFunc *func, const MirBlock *order, uint32_t norder) {
@@ -475,7 +469,7 @@ static bool function_blocks(ElCx *cx, MirModule *module, MirFunc *func, const Mi
   if (!block_states(cx, order, norder, entry, has, &flagged)) {
     return false;
   }
-  collect_flags(cx, entry, has, (uint32_t)nblocks, true, &flagged, &ckeys);
+  collect_flags(cx, entry, has, (uint32_t)nblocks, &flagged, &ckeys);
   ElFparams *fparams = MS_ARENA_NEW_ARRAY(cx->ma, ElFparams, nblocks + 1);
   build_flag_params(cx, func, &flagged, &ckeys, order, norder, entry, has, fparams);
   const bool ok = el_emit_blocks(cx, module, func, order, norder, entry, has, flagged, ckeys, fparams);
@@ -528,57 +522,38 @@ static void append_elab_error(const MirModule *module, const MirFunc *func, MsSt
   ms_strbuild_append(out, ms_strbuild_span(message));
 }
 
-static bool run_one(MirModule *module, uint32_t index, const ElCx *shared, MsArena *scratch, bool dump_on,
-                    MsStrBuild *error) {
+static bool elaborate_one(const ElCx *shared, MirModule *module, MsArena *scratch, MirFunc *func, bool dump_on,
+                          MsStrBuild *error) {
   MsStrBuild message = ms_strbuild_new();
   ElCx cx = *shared;
   cx.ma = scratch;
   cx.m = module;
   cx.error = &message;
-  MirFunc func = module->funcs.ptr[index];
-  MirFunc stand_in = mir_func_stand_in(module, &func);
-  module->funcs.ptr[index] = stand_in;
-  const bool ok = elaborate_function(&cx, module, &func);
-  module->funcs.ptr[index] = func;
-  mir_func_release(&stand_in);
+  const bool ok = elaborate_function(&cx, module, func);
   if (!ok) {
-    append_elab_error(module, &func, &message, error, dump_on);
+    append_elab_error(module, func, &message, error, dump_on);
   }
   ms_strbuild_free(&message);
   ms_arena_reset(scratch);
   return ok;
 }
 
-static bool is_raw(const MirFunc *func) {
-  for (size_t b = 0; b < func->blocks.len; b++) {
-    const MirInstList *insts = &func->blocks.ptr[b].insts;
-    for (size_t i = 0; i < insts->len; i++) {
-      const MirOp op = (MirOp)insts->ptr[i].op;
-      if (op == MOP_ScopeBegin || op == MOP_ScopeOwn || op == MOP_ScopeEnd || op == MOP_ScopeDisown ||
-          op == MOP_ScopeUnpin || op == MOP_ScopeMark) {
-        return true;
-      }
-    }
-  }
-  return false;
+static bool run_one(MirModule *module, uint32_t index, const ElCx *shared, MsArena *scratch, bool dump_on,
+                    MsStrBuild *error) {
+  MirFunc func = module->funcs.ptr[index];
+  MirFunc stand_in = mir_func_stand_in(module, &func);
+  module->funcs.ptr[index] = stand_in;
+  const bool ok = elaborate_one(shared, module, scratch, &func, dump_on, error);
+  module->funcs.ptr[index] = func;
+  mir_func_release(&stand_in);
+  return ok;
 }
 
 static uint32_t scan_raw(const MirModule *module, uint32_t *raw_ids, bool *closes) {
   uint32_t nraw = 0;
   for (size_t index = 0; index < module->funcs.len; index++) {
-    const MirFunc *func = &module->funcs.ptr[index];
-    if (!is_raw(func)) {
-      continue;
-    }
-    raw_ids[nraw++] = (uint32_t)index;
-    for (size_t b = 0; !*closes && b < func->blocks.len; b++) {
-      const MirInstList *insts = &func->blocks.ptr[b].insts;
-      for (size_t i = 0; i < insts->len; i++) {
-        if (insts->ptr[i].op == MOP_ScopeOwn && insts->ptr[i].imm.b >= 2) {
-          *closes = true;
-          break;
-        }
-      }
+    if (mir_func_is_raw(&module->funcs.ptr[index], *closes ? NULL : closes)) {
+      raw_ids[nraw++] = (uint32_t)index;
     }
   }
   return nraw;
@@ -603,20 +578,9 @@ static void elab_worker(void *context, size_t worker, size_t idx) {
     pool->scratches[worker] = ms_arena_new();
     pool->started[worker] = true;
   }
-  MirModule *view = &pool->views[worker];
-  MsArena *scratch = &pool->scratches[worker];
-  MsStrBuild message = ms_strbuild_new();
-  ElCx cx = *pool->shared;
-  cx.ma = scratch;
-  cx.m = view;
-  cx.error = &message;
-  const bool ok = elaborate_function(&cx, view, &pool->work[idx]);
-  pool->oks[idx] = ok;
-  if (!ok) {
-    append_elab_error(view, &pool->work[idx], &message, &pool->errors[idx], false);
-  }
-  ms_strbuild_free(&message);
-  ms_arena_reset(scratch);
+  pool->oks[idx] =
+      elaborate_one(pool->shared, &pool->views[worker], &pool->scratches[worker], &pool->work[idx], false,
+                    &pool->errors[idx]);
 }
 
 bool mir_elaborate(MirModule *module, MsStrBuild *error) {

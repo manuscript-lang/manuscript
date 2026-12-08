@@ -109,7 +109,7 @@ test('all compiler keywords have scopes; contextual and retired words stay ident
 
 test('compiler symbolic tokens and compound assignments have operator or punctuation scopes', () => {
   const tokens = fs.readFileSync(path.join(root, 'src/compiler/syntax/token.h'), 'utf8');
-  const symbols = [...tokens.matchAll(/X\(\w+, "([^"\w\s]+)"\)/g)].map(match => match[1]);
+  const symbols = [...tokens.matchAll(/X\(\w+, "([^"\w\s]+)",/g)].map(match => match[1]);
   assert.ok(symbols.length >= 25, 'Read the current compiler symbol inventory');
   for (const symbol of [...symbols, '+=', '-=', '*=', '/=', '%=']) {
     assertScopes(symbol, [[symbol, /^[()[\]{}:,.]$/.test(symbol) ? 'p' : 'o']]);

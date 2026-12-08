@@ -11,7 +11,58 @@
 #include "base/arena.h"
 #include "compiler/mir/mir.h"
 #include "compiler/mir/mir_data.h"
-#include "compiler/mir/mir_tables.h"
+
+/* ---- fault tables (runtime MsTables) & canonical symbols ---- */
+
+typedef struct MirCodeRange {
+  uint32_t off, file, line, scope;
+} MirCodeRange;
+
+typedef struct MirFuncTable {
+  MsSpan name;
+  uint32_t file; /* MIR_NONE when unknown */
+  uint32_t line;
+  uint32_t size; /* bytes of code */
+  const MirCodeRange *ranges;
+  uint32_t nranges;
+} MirFuncTable;
+
+typedef struct MirTablePointer {
+  size_t at, to;
+} MirTablePointer;
+
+typedef struct MirTablePc {
+  size_t at, func;
+  uint32_t off;
+} MirTablePc;
+
+#define MIR_TABLE_POINTERS 5
+
+typedef struct MirTables {
+  uint8_t *blob;
+  size_t size;
+  MirTablePointer pointers[MIR_TABLE_POINTERS];
+  MirTablePc *pcs;
+  size_t npcs;
+} MirTables;
+
+void mir_fault_tables_files(MsArena *arena, const MirModule *module, const MsSpan *files, size_t nfiles,
+                            const MirFuncTable *funcs, uint32_t nfuncs, const MirScope *scopes, uint32_t nscopes,
+                            MirTables *out);
+
+#define MIR_ENTRY_SYMBOL "ms_entry"
+
+typedef struct MirTableInfo {
+  MsSpan *display;   /* per function: the name a trace shows (before mir_name_symbols) */
+  MirScope *scopes;  /* the module-wide scope list: every function's scopes, then one per function body */
+  uint32_t nscopes;
+} MirTableInfo;
+
+void mir_table_info(MsArena *arena, const MirModule *module, MirTableInfo *out);
+void mir_name_symbols(MirModule *module);
+bool mir_debug_scalar(const MirModule *module, MirTy ty, const char **name, uint32_t *bits, uint32_t *encoding);
+
+/* ---- per-file Codegen Units (CGUs) ---- */
 
 typedef struct MirCgu {
   MsSpan tag;            /* logical CGU identity (`__ms_common`, `__ms_glue_0`..`7`, or file path) */

@@ -13,7 +13,6 @@
 #include "compiler/mir/mir.h"
 #include "compiler/mir/mir_cgu.h"
 #include "compiler/mir/mir_data.h"
-#include "compiler/mir/mir_tables.h"
 #include "compiler/mir/mir_layout.h"
 
 #define CLX_DIRECT_BYTES 16

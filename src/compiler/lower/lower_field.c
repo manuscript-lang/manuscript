@@ -1,7 +1,8 @@
 /* compiler/lower/lower_field.c: a field of an owning local taken out and stored back for a native that changes it in place. */
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 #include "compiler/mir/mir_layout.h"
 #include "compiler/mir/mir_analysis.h"
+#include "compiler/own/own.h"
 
 /* A field of an owning local or parameter, taken without a copy for a native that changes it in place: `record` is the
  * record, taken out of its variable, and `field` the field's value, which shares its storage with the record until
@@ -233,15 +234,9 @@ bool fn_element_field_address(LowerFn *fn, const MsExpr *place, MirValue *addr) 
   return true;
 }
 
-/* Stores `field`, the changed value of the field `fn_take_field` took, back: the old ones share its storage, so they
- * are not dropped. */
-bool fn_put_field(LowerFn *fn, const MsExpr *place, MirValue record, MirValue field) {
-  return fn_put_field_chain(fn, place, record, field, NULL, true);
-}
-
 /* The same, and `*updated_record` is the root record with the field changed: a later field of the same root is put
  * into that, not into the record the first one replaced; only the last of them stores the record (`store`). */
-bool fn_put_field_chain(LowerFn *fn, const MsExpr *place, MirValue record, MirValue field, MirValue *updated_record, bool store) {
+static bool fn_put_field_chain(LowerFn *fn, const MsExpr *place, MirValue record, MirValue field, MirValue *updated_record, bool store) {
   const MsExpr *fields[FIELD_PATH_MAX];
   const MsExpr *root = NULL;
   uint32_t count = 0;
@@ -265,8 +260,14 @@ bool fn_put_field_chain(LowerFn *fn, const MsExpr *place, MirValue record, MirVa
   return !store || fn_put_place(fn, root, updated);
 }
 
+/* Stores `field`, the changed value of the field `fn_take_field` took, back: the old ones share its storage, so they
+ * are not dropped. */
+bool fn_put_field(LowerFn *fn, const MsExpr *place, MirValue record, MirValue field) {
+  return fn_put_field_chain(fn, place, record, field, NULL, true);
+}
+
 /* The field `place` of the root record `record`, which an earlier field of the same root already took out of its variable. */
-bool fn_read_field(LowerFn *fn, const MsExpr *place, MirValue record, MirValue *field) {
+static bool fn_read_field(LowerFn *fn, const MsExpr *place, MirValue record, MirValue *field) {
   const MsExpr *fields[FIELD_PATH_MAX];
   const MsExpr *root = NULL;
   uint32_t count = 0;
@@ -279,7 +280,7 @@ bool fn_read_field(LowerFn *fn, const MsExpr *place, MirValue record, MirValue *
 }
 
 /* Whether the field paths `a` and `b` start at the same variable. */
-bool fn_same_field_root(LowerFn *fn, const MsExpr *a, const MsExpr *b) {
+static bool fn_same_field_root(LowerFn *fn, const MsExpr *a, const MsExpr *b) {
   const MsExpr *fields[FIELD_PATH_MAX];
   const MsExpr *root_a = NULL;
   const MsExpr *root_b = NULL;
@@ -382,8 +383,8 @@ bool fn_read_field_in_place(LowerFn *fn, const MsExpr *expr, MirValue *value) {
   if (!fn_field_address(fn, expr, &address)) {
     return false;
   }
-  const MirTy ty = fn_type(fn, ms_facts_type(fn->facts, expr->id));
-  *value = fn_load(fn, address, ty);
+  const MirTy ty = fn_node_ty(fn, expr->id);
+  *value = mir_b_load(&fn->b, address, ty);
   if (fn->placing_member != expr && ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE && mir_needs_drop(fn->cx->module, ty)) {
     *value = fn_move_out(fn, *value, ty);
     fn_field_hole(fn, address, ty);
@@ -397,7 +398,7 @@ bool fn_read_field_in_place(LowerFn *fn, const MsExpr *expr, MirValue *value) {
  * `fn_field_hole` leaves, so a later assignment to the field drops nothing the new owner holds. False, with nothing
  * emitted, when `expr` is no such field. */
 bool fn_take_field_out(LowerFn *fn, const MsExpr *expr, MirValue *value) {
-  const MirTy ty = fn_type(fn, ms_facts_type(fn->facts, expr->id));
+  const MirTy ty = fn_node_ty(fn, expr->id);
   if (fn->placing_member == expr || ms_facts_use(fn->facts, expr->id) != MS_USE_MOVE || !mir_needs_drop(fn->cx->module, ty)) {
     return false;
   }
@@ -560,102 +561,6 @@ void fn_drop_and_store(LowerFn *fn, MirValue address, MirTy ty, MirValue value) 
   mir_b_store_or_put(&fn->b, address, value, owns);
 }
 
-void fn_fault_missing_key(LowerFn *fn, MirValue key, MirTy key_ty) {
-  const MirValue missing = mir_b_load(&fn->b, key, key_ty);
-  const MirValue text = fn_value_repr(fn, missing, key_ty);
-  const MirValue prefix_lit = mir_b_str_cstr(&fn->b, "map key not found: ");
-  const MirValue message = fn_rt_cstr2(fn, "msrt_string_concat", prefix_lit, text, MIR_STR);
-  (void)fn_rt_cstr1(fn, "msrt_panic", message, MIR_VOID);
-  fn_unwind_exit(fn);
-}
-
-static MirValue map_get_ptr(LowerFn *fn, MirValue map, const MirTyData *data, const MsExpr *key_expr, MirValue *key_out) {
-  const MirValue key = fn_operand_slot(fn, key_expr, true);
-  if (key == MIR_NONE) {
-    return MIR_NONE;
-  }
-  if (key_out != NULL) {
-    *key_out = key;
-  }
-  const MirValue probe[4] = {map, mir_b_type_desc(&fn->b, data->args[0]), mir_b_type_desc(&fn->b, data->args[1]), key};
-  return fn_runtime_call(fn, fn_rt_name(fn, "msrt_map_get_ptr"), probe, 4, MIR_PTR);
-}
-
-MirValue fn_map_index(LowerFn *fn, MirValue map, const MsExpr *key_expr, MirTy ty, LowerWant want) {
-  const MirTyData *data = mir_ty_data(fn->cx->module, ty);
-  if (want == LW_BORROW) {
-    MirValue key = MIR_NONE;
-    const MirValue address = map_get_ptr(fn, map, data, key_expr, &key);
-    if (address == MIR_NONE) {
-      return MIR_NONE;
-    }
-    const MirValue absent = mir_b_ptr_is_null(&fn->b, address);
-    const MirBlock found = mir_b_new_block(&fn->b);
-    const MirBlock missing = mir_b_new_block(&fn->b);
-    mir_b_cond_enter(&fn->b, absent, missing, found);
-    fn_fault_missing_key(fn, key, data->args[0]);
-    mir_b_switch_to(&fn->b, found);
-    return mir_b_load(&fn->b, address, data->args[1]);
-  }
-  const MirValue key = fn_operand_slot(fn, key_expr, true);
-  if (key == MIR_NONE) {
-    return MIR_NONE;
-  }
-  const MirValue key_desc = mir_b_type_desc(&fn->b, data->args[0]);
-  const MirValue value_desc = mir_b_type_desc(&fn->b, data->args[1]);
-  const MirValue out = mir_b_slot(&fn->b, data->args[1]);
-  const MirValue operands[5] = {map, key_desc, value_desc, key, out};
-  const MirValue found = fn_runtime_call(fn, fn_rt_name(fn, "msrt_map_get"), operands, 5, MIR_BOOL);
-  const bool owns_value = mir_needs_drop(fn->cx->module, data->args[1]);
-  const MirBlock hit = mir_b_new_block(&fn->b);
-  const MirBlock miss = mir_b_new_block(&fn->b);
-  mir_b_cond_seal(&fn->b, found, hit, miss);
-  mir_b_switch_to(&fn->b, miss);
-  fn_fault_missing_key(fn, key, data->args[0]);
-  mir_b_switch_to(&fn->b, hit);
-  return fn_load_or_take(fn, out, data->args[1], owns_value);
-}
-
-MirValue fn_entry_address(LowerFn *fn, MirValue container, const MsExpr *key_expr, MirTy *entry_ty) {
-  const MirTy ty = mir_b_ty(&fn->b, container);
-  const MirTyData *data = mir_ty_data(fn->cx->module, ty);
-  if (data->kind == MK_OBJ && data->obj_class == MIR_OBJ_COLLECTION && data->nargs >= 2) {
-    const MirValue address = map_get_ptr(fn, container, data, key_expr, NULL);
-    if (address == MIR_NONE) {
-      return MIR_NONE;
-    }
-    *entry_ty = data->args[1];
-    return address;
-  }
-  if (data->kind != MK_LIST) {
-    (void)fn_fail(fn, "only a list or a map can be probed");
-    return MIR_NONE;
-  }
-  const MirValue at = fn_expr(fn, key_expr, LW_BORROW);
-  if (at == MIR_NONE) {
-    return MIR_NONE;
-  }
-  const MirValue zero = mir_b_iconst(&fn->b, 0);
-  const MirValue length = mir_b_list_len(&fn->b, container);
-  const MirValue not_negative = mir_b_icmp(&fn->b, MCC_GE, at, zero);
-  const MirValue below = mir_b_icmp(&fn->b, MCC_LT, at, length);
-  const MirValue inside = mir_b_select(&fn->b, not_negative, below, mir_b_bconst(&fn->b, false));
-  const MirBlock hit = mir_b_new_block(&fn->b);
-  const MirBlock miss = mir_b_new_block(&fn->b);
-  const MirBlock join = mir_b_new_block(&fn->b);
-  const MirValue address = mir_b_add_block_param(&fn->b, join, MIR_PTR, MM_BORROW);
-  mir_b_cond(&fn->b, inside, hit, miss);
-  mir_b_enter(&fn->b, hit);
-  const MirValue found = mir_b_emit2(&fn->b, MOP_ListAddrU, container, at, mir_imm_none(), MIR_PTR);
-  mir_b_br(&fn->b, join, &found, 1);
-  mir_b_enter(&fn->b, miss);
-  const MirValue absent = mir_b_ptr_null(&fn->b);
-  mir_b_br(&fn->b, join, &absent, 1);
-  mir_b_enter(&fn->b, join);
-  *entry_ty = data->elem;
-  return address;
-}
-
 bool fn_set_element(LowerFn *fn, const MsExpr *container, const MsExpr *key, MirValue value) {
   MsTyTable *types = &fn->cx->program->types;
   const MsTy owner = ms_ty_subst(types, ms_facts_type(fn->facts, container->id), fn->subst.vars, fn->subst.args, fn->subst.count);
@@ -706,4 +611,268 @@ bool fn_set_element(LowerFn *fn, const MsExpr *container, const MsExpr *key, Mir
     mir_b_jmp_enter(&fn->b, join);
   }
   return !fn->failed;
+}
+
+bool lists_in_place(LowerFn *fn, const MsExpr *expr) {
+  MsExpr *container = NULL;
+  MsExpr *key = NULL;
+  if (expr->kind == MS_E_NAME) {
+    return true;
+  }
+  if (expr->kind == MS_E_MEMBER) {
+    return lists_in_place(fn, expr->u.member.left);
+  }
+  if (!ms_expr_index(expr, &container, &key)) {
+    return false;
+  }
+  MsTyTable *types = &fn->cx->program->types;
+  return ms_ty_is(types, fn_subst(fn, ms_facts_type(fn->facts, container->id)), MS_BUILTIN_List) &&
+         lists_in_place(fn, container);
+}
+
+bool fn_list_element_addr(LowerFn *fn, const MsExpr *place, MirValue *addr) {
+  MsExpr *container = NULL;
+  MsExpr *key = NULL;
+  *addr = MIR_NONE;
+  if (!ms_expr_index(place, &container, &key) || !fn_is_list(fn, container)) {
+    return false;
+  }
+  if (!lists_in_place(fn, container)) {
+    MirTy element_ty = MIR_VOID;
+    return fn_place_changeable(fn, container) && fn_place_address(fn, place, addr, &element_ty);
+  }
+  const MirValue list = fn_expr(fn, container, LW_BORROW);
+  if (list == MIR_NONE) {
+    return false;
+  }
+  const MirValue at = fn_expr(fn, key, LW_BORROW);
+  if (at != MIR_NONE) {
+    *addr = fn_checked_emit2(fn, MOP_ListAddr, list, at, mir_imm_none(), MIR_PTR);
+  }
+  return true;
+}
+
+bool fn_entry_read_parts(LowerFn *fn, const MsExpr *place, MsExpr **container, MsExpr **key) {
+  return ms_own_entry_read_parts(fn->cx->program, fn->facts, place, container, key);
+}
+
+bool fn_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr, MirTy *ty) {
+  MsExpr *container = NULL;
+  MsExpr *key = NULL;
+  if (!fn_entry_read_parts(fn, place, &container, &key) || !(fn_place_changeable(fn, container) || lists_in_place(fn, container))) {
+    return false;
+  }
+  MirValue holder = MIR_NONE;
+  MsExpr *outer = NULL;
+  MsExpr *outer_key = NULL;
+  if (ms_expr_index(container, &outer, &outer_key)) {
+    MirValue held = MIR_NONE;
+    MirTy held_ty = MIR_VOID;
+    if (!fn_place_address(fn, container, &held, &held_ty)) {
+      return false;
+    }
+    holder = mir_b_load(&fn->b, held, held_ty);
+  } else {
+    holder = fn_expr(fn, container, LW_BORROW);
+  }
+  if (holder == MIR_NONE) {
+    return false;
+  }
+  const MirTyData *data = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, holder));
+  if (data->kind == MK_LIST) {
+    const MirValue at = fn_expr(fn, key, LW_BORROW);
+    if (at == MIR_NONE) {
+      return false;
+    }
+    *addr = fn_checked_emit2(fn, MOP_ListAddr, holder, at, mir_imm_none(), MIR_PTR);
+    *ty = data->elem;
+    return true;
+  }
+  const MirValue address = fn_entry_address(fn, holder, key, ty);
+  if (address == MIR_NONE) {
+    return false;
+  }
+  const MirBlock hit = lower_branch_fail(&fn->b, mir_b_ptr_is_null(&fn->b, address), true, false);
+  const MirValue key_slot = fn_operand_slot(fn, key, true);
+  fn_fault_missing_key(fn, key_slot, mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, holder))->args[0]);
+  mir_b_switch_to(&fn->b, hit);
+  *addr = address;
+  return true;
+}
+
+bool fn_mutable_place_address(LowerFn *fn, const MsExpr *place, bool include_closing_local,
+                              bool include_element_field, MirValue *addr) {
+  *addr = MIR_NONE;
+  if (place == NULL) {
+    return false;
+  }
+  if (fn_list_element_addr(fn, place, addr)) {
+    return true;
+  }
+  MirTy entry_ty = MIR_VOID;
+  if (include_closing_local && fn_closing_local(fn, place, addr, &entry_ty)) {
+    return true;
+  }
+  if (place->kind == MS_E_MEMBER &&
+      (fn_field_address(fn, place, addr) || (include_element_field && fn_element_field_address(fn, place, addr)))) {
+    return true;
+  }
+  MsExpr *container = NULL;
+  MsExpr *key = NULL;
+  return ms_expr_index(place, &container, &key) && !fn_is_list(fn, container) &&
+         fn_place_address(fn, place, addr, &entry_ty);
+}
+
+/* ---- var argument slots and writebacks ---- */
+
+void fn_presolve_keys(LowerFn *fn, const MsExpr *place) {
+  while (place->kind == MS_E_MEMBER || (place->kind == MS_E_UNARY && place->op == MS_U_TRY)) {
+    place = place->kind == MS_E_MEMBER ? place->u.member.left : place->u.bin.left;
+  }
+  MsExpr *container = NULL, *key = NULL;
+  if (!ms_expr_index(place, &container, &key)) {
+    return;
+  }
+  fn_presolve_keys(fn, container);
+  const MsTy ty = fn_node_checked(fn, key->id);
+  if (ty == MS_TY_NONE || fn->npresolved == MS_COUNT_OF(fn->presolved)) {
+    return;
+  }
+  const MirValue value = fn_expr(fn, key, LW_BORROW);
+  if (value == MIR_NONE) {
+    return;
+  }
+  fn->presolved[fn->npresolved].expr = key;
+  fn->presolved[fn->npresolved++].value = value;
+  MirValue element = MIR_NONE; /* a list element that is not there faults now, before a later argument runs */
+  (void)fn_list_element_addr(fn, place, &element);
+}
+
+/* Moves the value of `place` into a new slot and returns the slot's address for a `var` argument. */
+MirValue fn_var_slot(LowerFn *fn, const MsExpr *place, VarSlot *out, const VarSlot *earlier, uint32_t nearlier) {
+  MirValue owned;
+  if (place->kind == MS_E_UNARY && place->op == MS_U_TRY && fn_try_place_changeable(fn, place->u.bin.left)) {
+    return fn_try_var_slot(fn, place, out);
+  }
+  MirValue element;
+  const MsRef *named = place->kind == MS_E_NAME ? ms_facts_ref(fn->facts, place->id) : NULL;
+  if (named != NULL && named->kind == MS_REF_PARAM && fn->param_vars == NULL && fn->default_base != MIR_NONE &&
+      fn->default_call == NULL) {
+    /* A field default passes an earlier field of the record under construction on as `var`: the callee changes it in place. */
+    const MirTyData *data = mir_ty_data(fn->cx->module, fn->default_record_ty);
+    if (data->kind != MK_TYPE || named->local >= fn->cx->module->type_defs.ptr[data->id].nfields) {
+      (void)fn_fail(fn, "a field default reads a field its record does not have");
+      return MIR_NONE;
+    }
+    element = mir_b_ptr_field(&fn->b, fn->default_base, data->id, named->local);
+    *out = (VarSlot){NULL, element, MIR_VOID, MIR_NONE, true, MIR_NONE, MIR_NONE, NULL};
+    return element;
+  }
+  if (fn_default_var_slot(fn, place, &element)) { /* a default passing on a `var` parameter of its own call */
+    *out = (VarSlot){NULL, element, MIR_VOID, MIR_NONE, true, MIR_NONE, MIR_NONE, NULL};
+    return element;
+  }
+  if (fn_mutable_place_address(fn, place, true, true, &element)) {
+    *out = (VarSlot){place, element, MIR_NONE, MIR_NONE, true, MIR_NONE, MIR_NONE, NULL};
+    return element;
+  }
+  MsExpr *indexed = NULL, *index_key = NULL;
+  /* `xs[i]` with a name for `i` parses as a type application, so ask for the index form, not the node kind. */
+  const bool is_place = place->kind == MS_E_NAME || place->kind == MS_E_MEMBER || ms_expr_index(place, &indexed, &index_key);
+  MirValue record = MIR_NONE;
+  bool shared = false;
+  if (is_place) {
+    /* Another field of a variable an earlier argument already took: it is read from that record, which goes back once. */
+    for (uint32_t at = 0; at < nearlier && !shared; at++) {
+      if (earlier[at].record != MIR_NONE && earlier[at].place != NULL && fn_same_field_root(fn, earlier[at].place, place) &&
+          fn_read_field(fn, place, earlier[at].record, &owned)) {
+        record = earlier[at].record;
+        shared = true;
+      }
+    }
+    if (!shared && !fn_take_field(fn, place, &record, &owned) && !fn_take_place(fn, place, &owned)) {
+      return MIR_NONE;
+    }
+  } else {
+    /* A temporary: the callee changes it and what is left is dropped after the call. */
+    owned = fn_expr(fn, place, LW_MOVE);
+    const MsTy checked = fn_node_checked(fn, place->id);
+    if (owned != MIR_NONE && fn->temps && checked != MS_TY_NONE) {
+      const MirValue kept = fn_pending_own(fn, checked, owned);
+      if (kept != MIR_NONE) {
+        *out = (VarSlot){NULL, kept, mir_b_ty(&fn->b, owned), MIR_NONE, true, MIR_NONE, MIR_NONE, NULL};
+        return kept;
+      }
+    }
+    if (owned != MIR_NONE && mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, owned))) {
+      mir_b_disown(&fn->b, owned);
+    }
+  }
+  if (owned == MIR_NONE) {
+    return MIR_NONE;
+  }
+  if (shared && mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, owned))) {
+    /* The field leaves the record an earlier argument took; `fn_put_field_chain` fills it again. */
+    owned = mir_b_move_out(&fn->b, owned, mir_b_ty(&fn->b, owned));
+  }
+  const MirTy ty = mir_b_ty(&fn->b, owned);
+  const MirValue slot = mir_b_slot_with(&fn->b, ty, owned, mir_needs_drop(fn->cx->module, ty));
+  *out = (VarSlot){is_place ? place : NULL, slot, ty, record, false, MIR_NONE, MIR_NONE, NULL};
+  return slot;
+}
+
+/* Stores slot `at`'s value into its place. A field's record carries the change on to the later fields of the same root. */
+static bool put_back(LowerFn *fn, VarSlot *slots, uint32_t count, uint32_t at, MirValue value) {
+  if (slots[at].record == MIR_NONE) {
+    return fn_put_place(fn, slots[at].place, value);
+  }
+  const MirValue old = slots[at].record;
+  MirValue record = old;
+  bool shared = false; /* a later field of the same record changes it again: the record is stored once, by the last */
+  for (uint32_t later = at + 1; later < count; later++) {
+    shared = shared || slots[later].record == old;
+  }
+  if (!fn_put_field_chain(fn, slots[at].place, old, value, &record, !shared)) {
+    return false;
+  }
+  for (uint32_t later = at + 1; later < count; later++) {
+    if (slots[later].record == old) {
+      slots[later].record = record;
+    }
+  }
+  return true;
+}
+
+/* After the call: slot `at`'s value goes back into the place it came from. */
+static bool slot_back(LowerFn *fn, VarSlot *slots, uint32_t count, uint32_t at) {
+  if (slots[at].in_place) {
+    return true;
+  }
+  const MirValue updated = mir_b_load_or_take(&fn->b, slots[at].slot, slots[at].ty,
+                                              mir_needs_drop(fn->cx->module, slots[at].ty));
+  if (slots[at].optional != MIR_NONE) {
+    const MirValue wrapped = fn_opt_some(fn, updated, slots[at].optional);
+    if (slots[at].home != MIR_NONE) {
+      mir_b_store_or_put(&fn->b, slots[at].home, wrapped, mir_needs_drop(fn->cx->module, slots[at].optional));
+      return true;
+    }
+    return put_back(fn, slots, count, at, wrapped);
+  }
+  if (slots[at].place == NULL) {
+    if (mir_needs_drop(fn->cx->module, slots[at].ty)) {
+      mir_b_drop(&fn->b, updated);
+    }
+    return true;
+  }
+  return put_back(fn, slots, count, at, updated);
+}
+
+bool fn_var_slots_back(LowerFn *fn, VarSlot *slots, uint32_t count) {
+  for (uint32_t at = 0; at < count; at++) {
+    if (!slot_back(fn, slots, count, at) ||
+        (slots[at].outer != NULL && !fn_var_slots_back(fn, slots[at].outer, 1))) {
+      return false;
+    }
+  }
+  return true;
 }

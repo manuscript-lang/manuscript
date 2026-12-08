@@ -1,7 +1,7 @@
 /* compiler/lower/lower_default.c: argument defaults of a call, and record field defaults. A field written `port: Int = 8080` has a function
  * `fn(out, record) Void` that builds the default in place at `out`; the shape table of the type names it, so a
  * parse that finds no member builds the default as a call of the type does. */
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 #include "compiler/lower/lower.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/natives/native_sigs.h"
@@ -127,7 +127,7 @@ static CallerDefault caller_default(const LowerFn *fn, uint32_t module, const Ms
   if (expr->kind != MS_E_CALL) {
     return CALLER_NONE;
   }
-  const MsCall *call = fn_find_call(&cx->program->modules.ptr[module].facts, expr->id);
+  const MsCall *call = ms_facts_call(&cx->program->modules.ptr[module].facts, expr->id);
   if (call == NULL || call->arg_count != 0) {
     return CALLER_NONE;
   }
@@ -156,12 +156,32 @@ static MirValue caller_position(LowerFn *fn, CallerDefault kind) {
   } else {
     ms_strbuild_printf(&text, "%.*s:%u:%u", (int)file.len, (const char *)file.ptr, here.line, here.col);
   }
-  const MirValue literal = fn_str_lit(fn, ms_strbuild_span(&text));
+  const MirValue literal = mir_b_str_lit(&fn->b, ms_strbuild_span(&text));
   ms_strbuild_free(&text);
   return literal;
 }
 
 static MirValue default_argument(LowerFn *fn, const MsCall *call, const MsCallArg *arg, MirTy expected);
+
+static void fn_locals_fresh(LowerFn *fn, uint32_t nvars) {
+  fn->nvars = nvars;
+  fn->vars = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirVar, (size_t)nvars + 1);
+  fn->local_owns = NULL;
+  fn->shared = NULL;
+  fn->holds_value = NULL;
+  fn_init_closing(fn);
+}
+
+static void fn_locals_restore(LowerFn *fn, const LowerFnLocals *saved) {
+  fn->vars = saved->vars;
+  fn->local_owns = saved->local_owns;
+  fn->closing = saved->closing;
+  fn->closing_var = saved->closing_var;
+  fn->shared = saved->shared;
+  fn->holds_value = saved->holds_value;
+  fn->closing_types = saved->closing_types;
+  fn->nvars = saved->nvars;
+}
 
 LowerOuterEnv fn_env_capture(const LowerFn *fn) {
   return (LowerOuterEnv){fn->facts, fn->module_index, fn->file, fn->subst, fn_locals_save(fn), fn->default_call, fn->default_args,
@@ -182,8 +202,7 @@ void fn_env_install(LowerFn *fn, const LowerOuterEnv *env) {
 
 /* A default argument is written in the callee's module: its names and types come from that module's facts. */
 MirValue fn_default_argument(LowerFn *fn, const MsCall *call, const MsCallArg *arg, MirTy expected, const LowerOuterEnv *outer) {
-  fn->outer = fn_grow(fn, fn->outer, &fn->outer_cap, fn->nouter, sizeof(LowerOuterEnv));
-  fn->outer[fn->nouter++] = *outer; /* what the caller's writebacks put their values back in */
+  FN_PUSH(fn, fn->outer, fn->nouter, fn->outer_cap, *outer); /* what the caller's writebacks put their values back in */
   const MirValue value = default_argument(fn, call, arg, expected);
   fn->nouter--;
   return value;

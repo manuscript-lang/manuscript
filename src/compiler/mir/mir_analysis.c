@@ -1,6 +1,5 @@
 /* compiler/mir/mir_analysis.c: ownership modes, CFG traversals, dominators, value sets, ranges, frame analysis, and editing helpers. */
-#include "compiler/mir/mir_analysis.h"
-#include "compiler/mir/mir_pass.h"
+#include "compiler/mir/mir_internal.h"
 
 #include "base/fatal.h"
 #include "base/strbuild.h"
@@ -559,48 +558,6 @@ static void clear_term_uses(const MirBlockData *block, bool *framed) {
   }
 }
 
-typedef bool (*MarkFn)(const MirModule *module, const MirInst *inst);
-
-static bool mark_results(const MirModule *module, const MirFunc *func, bool *framed, MarkFn wanted) {
-  bool any = false;
-  for (size_t block = 0; block < func->blocks.len; block++) {
-    const MirInstList *insts = &func->blocks.ptr[block].insts;
-    for (size_t index = 0; index < insts->len; index++) {
-      if (insts->ptr[index].res != MIR_NONE && wanted(module, &insts->ptr[index])) {
-        framed[insts->ptr[index].res] = true;
-        any = true;
-      }
-    }
-  }
-  return any;
-}
-
-static bool is_iface_borrow(const MirModule *module, const MirInst *inst) {
-  (void)module;
-  return inst->op == MOP_IfaceBorrow;
-}
-
-static bool is_closing_nothing_closure(const MirModule *module, const MirInst *inst) {
-  return inst->op == MOP_ClosureNew && inst->imm.tag == MI_FUNC &&
-         module->funcs.ptr[inst->imm.a].ncapture_closers == 0;
-}
-
-bool *mir_framed_iface_borrows(MsArena *arena, const MirModule *module, const MirFunc *func) {
-  bool *framed = MS_ARENA_NEW_ARRAY(arena, bool, func->values.len + 1);
-  if (!mark_results(module, func, framed, is_iface_borrow)) return NULL;
-  for (size_t block = 0; block < func->blocks.len; block++) {
-    const MirBlockData *data = &func->blocks.ptr[block];
-    for (size_t index = 0; index < data->insts.len; index++) {
-      const MirInst *inst = &data->insts.ptr[index];
-      const bool plain = inst->op == MOP_Drop || ((inst->op == MOP_Call || inst->op == MOP_CallMethod) &&
-                                                  !mir_result_views(module, func, inst));
-      for (uint32_t arg = 0; !plain && arg < inst->nargs; arg++) framed[inst->args[arg]] = false;
-    }
-    clear_term_uses(data, framed);
-  }
-  return framed;
-}
-
 static bool borrows_argument(const MirModule *module, const MirInst *inst, uint32_t index) {
   if (inst->op == MOP_Call && inst->imm.tag == MI_FUNC) {
     const MirFunc *callee = &module->funcs.ptr[inst->imm.a];
@@ -613,22 +570,48 @@ static bool borrows_argument(const MirModule *module, const MirInst *inst, uint3
   return inst->op == MOP_CallInd && index == 0;
 }
 
-bool *mir_framed_closures(MsArena *arena, const MirModule *module, const MirFunc *func) {
+static bool *framed_values(MsArena *arena, const MirModule *module, const MirFunc *func, bool closures) {
   bool *framed = MS_ARENA_NEW_ARRAY(arena, bool, func->values.len + 1);
-  if (!mark_results(module, func, framed, is_closing_nothing_closure)) return NULL;
+  bool any = false;
+  for (size_t block = 0; block < func->blocks.len; block++) {
+    const MirInstList *insts = &func->blocks.ptr[block].insts;
+    for (size_t index = 0; index < insts->len; index++) {
+      const MirInst *inst = &insts->ptr[index];
+      const bool want = closures ? (inst->op == MOP_ClosureNew && inst->imm.tag == MI_FUNC &&
+                                    module->funcs.ptr[inst->imm.a].ncapture_closers == 0)
+                                 : inst->op == MOP_IfaceBorrow;
+      if (inst->res != MIR_NONE && want) {
+        framed[inst->res] = true;
+        any = true;
+      }
+    }
+  }
+  if (!any) return NULL;
   for (size_t block = 0; block < func->blocks.len; block++) {
     const MirBlockData *data = &func->blocks.ptr[block];
     for (size_t index = 0; index < data->insts.len; index++) {
       const MirInst *inst = &data->insts.ptr[index];
-      const bool plain_call =
-          (inst->op == MOP_Call || inst->op == MOP_CallRt || inst->op == MOP_CallInd) && !mir_result_views(module, func, inst);
+      if (inst->op == MOP_Drop) continue;
+      const bool call = closures ? (inst->op == MOP_Call || inst->op == MOP_CallRt || inst->op == MOP_CallInd)
+                                 : (inst->op == MOP_Call || inst->op == MOP_CallMethod);
+      const bool plain_call = call && !mir_result_views(module, func, inst);
       for (uint32_t arg = 0; arg < inst->nargs; arg++) {
-        if (inst->op != MOP_Drop && !(plain_call && borrows_argument(module, inst, arg))) framed[inst->args[arg]] = false;
+        if (!(plain_call && (!closures || borrows_argument(module, inst, arg)))) {
+          framed[inst->args[arg]] = false;
+        }
       }
     }
     clear_term_uses(data, framed);
   }
   return framed;
+}
+
+bool *mir_framed_iface_borrows(MsArena *arena, const MirModule *module, const MirFunc *func) {
+  return framed_values(arena, module, func, false);
+}
+
+bool *mir_framed_closures(MsArena *arena, const MirModule *module, const MirFunc *func) {
+  return framed_values(arena, module, func, true);
 }
 
 /* ---- editing helpers ---- */
@@ -693,6 +676,24 @@ uint32_t mir_entry_insert_at(const MirFunc *func) {
   return entry->len > 0 && entry->ptr[0].op == MOP_DepthEnter ? 1u : 0u;
 }
 
+bool mir_func_is_raw(const MirFunc *func, bool *closes) {
+  bool raw = false;
+  for (size_t b = 0; b < func->blocks.len; b++) {
+    const MirInstList *insts = &func->blocks.ptr[b].insts;
+    for (size_t i = 0; i < insts->len; i++) {
+      const MirOp op = (MirOp)insts->ptr[i].op;
+      if (op == MOP_ScopeBegin || op == MOP_ScopeOwn || op == MOP_ScopeEnd ||
+          op == MOP_ScopeDisown || op == MOP_ScopeUnpin || op == MOP_ScopeMark) {
+        raw = true;
+        if (closes == NULL) return true;
+        if (op == MOP_ScopeOwn && insts->ptr[i].imm.b >= 2) *closes = true;
+        if (*closes) return true;
+      }
+    }
+  }
+  return raw;
+}
+
 static void free_block_lists(MirBlockData *block) {
   mir_block_param_list_free(&block->params);
   mir_inst_list_free(&block->insts);
@@ -706,14 +707,20 @@ void mir_func_release(MirFunc *func) {
   mir_tylist_free(&func->values);
 }
 
+#define CLONE_LIST(dst, src, T)                                                                            \
+  do {                                                                                                     \
+    if ((src).len > 0) {                                                                                   \
+      __builtin_memcpy(ms_list_extend((MsList *)&(dst), sizeof(T), (src).len), (src).ptr,                  \
+                       (src).len * sizeof(T));                                                             \
+    }                                                                                                      \
+  } while (0)
+
 static void clone_block(const MirBlockData *from, MirBlockData *to) {
   *to = *from;
   to->params = (MirBlockParamList){0};
   to->insts = (MirInstList){0};
-  mir_block_param_list_reserve(&to->params, from->params.len);
-  for (size_t index = 0; index < from->params.len; index++) mir_block_param_list_push(&to->params, from->params.ptr[index]);
-  mir_inst_list_reserve(&to->insts, from->insts.len);
-  for (size_t index = 0; index < from->insts.len; index++) mir_inst_list_push(&to->insts, from->insts.ptr[index]);
+  CLONE_LIST(to->params, from->params, MirBlockParam);
+  CLONE_LIST(to->insts, from->insts, MirInst);
 }
 
 void mir_func_clone(const MirFunc *func, MirFunc *out) {
@@ -722,9 +729,9 @@ void mir_func_clone(const MirFunc *func, MirFunc *out) {
   out->names = (MirNamedValueList){0};
   out->values = (MirTyList){0};
   out->blocks = (MirBlockList){0};
-  for (size_t index = 0; index < func->scopes.len; index++) mir_scope_list_push(&out->scopes, func->scopes.ptr[index]);
-  for (size_t index = 0; index < func->names.len; index++) mir_named_value_list_push(&out->names, func->names.ptr[index]);
-  for (size_t index = 0; index < func->values.len; index++) mir_tylist_push(&out->values, func->values.ptr[index]);
+  CLONE_LIST(out->scopes, func->scopes, MirScope);
+  CLONE_LIST(out->names, func->names, MirNamedValue);
+  CLONE_LIST(out->values, func->values, MirTy);
   for (size_t index = 0; index < func->blocks.len; index++) {
     MirBlockData copy;
     clone_block(&func->blocks.ptr[index], &copy);

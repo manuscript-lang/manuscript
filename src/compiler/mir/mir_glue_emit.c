@@ -1,7 +1,6 @@
 /* compiler/mir/mir_glue_emit.c: emits drop, clone, slot, block, closure, deep-recursion wrappers, and JSON
  * tree constructor glue functions. */
-#include "compiler/mir/mir_glue_internal.h"
-#include "compiler/mir/mir_json_tree.h"
+#include "compiler/mir/mir_internal.h"
 
 static const MirParam ptr_param = {MIR_PTR, MM_BORROW};
 
@@ -63,20 +62,24 @@ static void emit_tail_branch(MirBuilder *b, MirValue tail_val, bool optional, Mi
   mir_b_jmp(b, done);
 }
 
-static MirBlock *case_switch(MirBuilder *b, uint32_t ncases, MirValue tag) {
-  MirBlock *blocks = MS_ARENA_NEW_ARRAY(&b->module->arena, MirBlock, ncases);
-  MirCase *cases = MS_ARENA_NEW_ARRAY(&b->module->arena, MirCase, ncases);
-  for (uint32_t index = 0; index < ncases; index++) {
+static MirBlock *case_switch_arms(MirBuilder *b, MirValue tag, const uint32_t *arms, uint32_t narms, MirBlock fallback) {
+  MirBlock *blocks = MS_ARENA_NEW_ARRAY(&b->module->arena, MirBlock, narms);
+  MirCase *cases = MS_ARENA_NEW_ARRAY(&b->module->arena, MirCase, narms);
+  for (uint32_t index = 0; index < narms; index++) {
     blocks[index] = mir_b_new_block(b);
+    cases[index] = (MirCase){(int64_t)(arms != NULL ? arms[index] : index), {blocks[index], NULL, 0}};
   }
-  const MirBlock fallback = mir_b_new_block(b);
-  for (uint32_t index = 0; index < ncases; index++) {
-    cases[index] = (MirCase){(int64_t)index, {blocks[index], NULL, 0}};
+  const MirBlock unreachable = fallback == MIR_NONE ? mir_b_new_block(b) : MIR_NONE;
+  mir_b_switch(b, tag, cases, narms, unreachable != MIR_NONE ? unreachable : fallback);
+  if (unreachable != MIR_NONE) {
+    mir_b_switch_to(b, unreachable);
+    mir_b_unreachable(b);
   }
-  mir_b_switch(b, tag, cases, ncases, fallback);
-  mir_b_switch_to(b, fallback);
-  mir_b_unreachable(b);
   return blocks;
+}
+
+static MirValue gl_alloc(MirBuilder *b, uint32_t alloc_ext, int64_t size) {
+  return mir_b_call_rt1(b, alloc_ext, mir_b_iconst(b, size > 1 ? size : 1));
 }
 
 /* ---- drop glue ---- */
@@ -159,8 +162,7 @@ static uint32_t drop_obj(const GlCx *cx) {
   MirBuilder b;
   MirValue value;
   gl_begin(&b, cx->module, cx->name, &cx->param, 1, MIR_VOID, &value);
-  const MirValue slot = mir_b_slot(&b, cx->ty);
-  mir_b_put(&b, slot, value);
+  const MirValue slot = mir_b_slot_with(&b, cx->ty, value, true);
   const MirValue first = mir_b_load(&b, slot, MIR_INT);
   const MirBlock run = mir_b_new_block(&b);
   const MirBlock done = mir_b_new_block(&b);
@@ -237,13 +239,7 @@ static uint32_t drop_alt(const GlCx *cx) {
     mir_b_ret(&b, MIR_NONE);
     return mirgl_finish(&b);
   }
-  MirBlock *blocks = MS_ARENA_NEW_ARRAY(&module->arena, MirBlock, narms);
-  MirCase *cases = MS_ARENA_NEW_ARRAY(&module->arena, MirCase, narms);
-  for (uint32_t index = 0; index < narms; index++) {
-    blocks[index] = mir_b_new_block(&b);
-    cases[index] = (MirCase){(int64_t)arms[index], {blocks[index], NULL, 0}};
-  }
-  mir_b_switch(&b, mir_b_alt_tag(&b, value), cases, narms, done);
+  MirBlock *blocks = case_switch_arms(&b, mir_b_alt_tag(&b, value), arms, narms, done);
   for (uint32_t index = 0; index < narms; index++) {
     const uint32_t c = arms[index];
     mir_b_switch_to(&b, blocks[index]);
@@ -264,11 +260,10 @@ static uint32_t drop_alt(const GlCx *cx) {
   return mirgl_finish(&b);
 }
 
-uint32_t mirgl_make_drop(MirModule *module, MirGlue *glue, MirLayouts *layouts, MirTy ty) {
+uint32_t mirgl_make_drop(MirModule *module, MirLayouts *layouts, MirTy ty, bool recursive) {
   const MirTyData *data = mir_ty_data(module, ty);
-  const MsName name = mirgl_name(module, module->funcs.len, mirgl_recurses(module, ty) ? "drop_body" : "drop");
-  const GlCx cx = {.module = module, .glue = glue, .layouts = layouts, .name = name, .param = {ty, MM_MOVE},
-                   .ty = ty, .data = data};
+  const MsName name = mirgl_name(module, module->funcs.len, recursive ? "drop_body" : "drop");
+  const GlCx cx = {.module = module, .layouts = layouts, .name = name, .param = {ty, MM_MOVE}, .ty = ty, .data = data};
   switch ((MirTyKind)data->kind) {
   case MK_TYPE: return drop_type(&cx);
   case MK_ALT: return drop_alt(&cx);
@@ -340,18 +335,21 @@ static uint32_t clone_list(const GlCx *cx) {
   return mirgl_finish(&b);
 }
 
+static MirValue emit_slot_copy_call(MirBuilder *b, MirTy ty, MirValue value, uint32_t rt_fn, MirValue first_arg) {
+  const MirValue src = mir_b_slot_with(b, ty, value, false);
+  const MirValue dst = mir_b_slot(b, ty);
+  const MirValue args[3] = {first_arg, src, dst};
+  (void)mir_b_call_rt(b, rt_fn, args, 3);
+  return mir_b_take(b, dst, ty);
+}
+
 static uint32_t clone_obj(const GlCx *cx) {
   const MirTy three_ptrs[3] = {MIR_PTR, MIR_PTR, MIR_PTR};
   const uint32_t copy = mirgl_extern(cx->module, "msrt_slot_copy", three_ptrs, 3, MIR_VOID, false);
   MirBuilder b;
   MirValue value;
   gl_begin(&b, cx->module, cx->name, &cx->param, 1, cx->ty, &value);
-  const MirValue src = mir_b_slot(&b, cx->ty);
-  mir_b_store(&b, src, value);
-  const MirValue dst = mir_b_slot(&b, cx->ty);
-  const MirValue args[3] = {mir_b_type_desc(&b, cx->ty), src, dst};
-  (void)mir_b_call_rt(&b, copy, args, 3);
-  mir_b_ret(&b, mir_b_take(&b, dst, cx->ty));
+  mir_b_ret(&b, emit_slot_copy_call(&b, cx->ty, value, copy, mir_b_type_desc(&b, cx->ty)));
   return mirgl_finish(&b);
 }
 
@@ -375,28 +373,19 @@ static uint32_t clone_alt(const GlCx *cx) {
   MirBuilder b;
   MirValue first;
   gl_begin(&b, module, cx->name, &cx->param, 1, cx->ty, &first);
-  if (!any_chain) {
-    MirBlock *blocks = case_switch(&b, ncases, mir_b_alt_tag(&b, first));
-    for (uint32_t index = 0; index < ncases; index++) {
-      mir_b_switch_to(&b, blocks[index]);
-      const uint32_t nfields = def->cases[index].nfields;
-      MirValue *fields = MS_ARENA_NEW_ARRAY(&module->arena, MirValue, nfields);
-      for (uint32_t field = 0; field < nfields; field++) {
-        const MirTy fty = def->cases[index].fields[field].ty;
-        fields[field] = mir_b_clone(&b, mir_b_alt_get(&b, first, alt, index, field, fty), fty);
-      }
-      mir_b_ret(&b, gl_alt_new(&b, alt, index, fields, nfields, cx->ty));
-    }
-    return mirgl_finish(&b);
+  MirBlock head = MIR_NONE, exit = MIR_NONE;
+  MirValue src = first, dst = MIR_NONE, result = MIR_NONE;
+  if (any_chain) {
+    head = mir_b_new_block(&b);
+    exit = mir_b_new_block(&b);
+    src = mir_b_add_block_param(&b, head, cx->ty, MM_BORROW);
+    dst = mir_b_add_block_param(&b, head, MIR_PTR, MM_BORROW);
+    result = mir_b_slot(&b, cx->ty);
+    const MirValue entry_args[2] = {first, result};
+    mir_b_br(&b, head, entry_args, 2);
+    mir_b_switch_to(&b, head);
   }
-  const MirBlock head = mir_b_new_block(&b), exit = mir_b_new_block(&b);
-  const MirValue src = mir_b_add_block_param(&b, head, cx->ty, MM_BORROW);
-  const MirValue dst = mir_b_add_block_param(&b, head, MIR_PTR, MM_BORROW);
-  const MirValue result = mir_b_slot(&b, cx->ty);
-  const MirValue entry_args[2] = {first, result};
-  mir_b_br(&b, head, entry_args, 2);
-  mir_b_switch_to(&b, head);
-  MirBlock *blocks = case_switch(&b, ncases, mir_b_alt_tag(&b, src));
+  MirBlock *blocks = case_switch_arms(&b, mir_b_alt_tag(&b, src), NULL, ncases, MIR_NONE);
   for (uint32_t index = 0; index < ncases; index++) {
     mir_b_switch_to(&b, blocks[index]);
     const uint32_t nfields = def->cases[index].nfields;
@@ -405,29 +394,34 @@ static uint32_t clone_alt(const GlCx *cx) {
     for (uint32_t field = 0; field < nfields; field++) {
       const MirTy fty = def->cases[index].fields[field].ty;
       const MirValue value = mir_b_alt_get(&b, src, alt, index, field, fty);
-      const bool is_tail = tails[index].some && tails[index].field == field;
+      const bool is_tail = any_chain && tails[index].some && tails[index].field == field;
       tail_value = is_tail ? value : tail_value;
       fields[field] = is_tail ? value : mir_b_clone(&b, value, fty);
     }
-    mir_b_put(&b, dst, gl_alt_new(&b, alt, index, fields, nfields, cx->ty));
-    if (tail_value == MIR_NONE) {
-      mir_b_jmp(&b, exit);
+    const MirValue built = gl_alt_new(&b, alt, index, fields, nfields, cx->ty);
+    if (!any_chain) {
+      mir_b_ret(&b, built);
     } else {
-      const MirValue dst_ptr = mirgl_ptr_at(&b, mir_b_load(&b, dst, MIR_PTR), tails[index].offset);
-      emit_tail_branch(&b, tail_value, tails[index].optional, cx->ty, head, exit, &dst_ptr, 1);
+      mir_b_put(&b, dst, built);
+      if (tail_value == MIR_NONE) {
+        mir_b_jmp(&b, exit);
+      } else {
+        const MirValue dst_ptr = mirgl_ptr_at(&b, mir_b_load(&b, dst, MIR_PTR), tails[index].offset);
+        emit_tail_branch(&b, tail_value, tails[index].optional, cx->ty, head, exit, &dst_ptr, 1);
+      }
     }
   }
-  mir_b_switch_to(&b, exit);
-  mir_b_ret(&b, mir_b_take(&b, result, cx->ty));
+  if (any_chain) {
+    mir_b_switch_to(&b, exit);
+    mir_b_ret(&b, mir_b_take(&b, result, cx->ty));
+  }
   return mirgl_finish(&b);
 }
 
-uint32_t mirgl_make_clone(MirModule *module, MirGlue *glue, MirLayouts *layouts, MirTy ty) {
+uint32_t mirgl_make_clone(MirModule *module, MirGlue *glue, MirLayouts *layouts, MirTy ty, bool recursive) {
   const MirTyData *data = mir_ty_data(module, ty);
-  const MsName name = mirgl_name(module, mirgl_count(glue, MG_CLONE),
-                                 mirgl_recurses(module, ty) ? "clone_body" : "clone");
-  const GlCx cx = {.module = module, .glue = glue, .layouts = layouts, .name = name, .param = {ty, MM_BORROW},
-                   .ty = ty, .data = data};
+  const MsName name = mirgl_name(module, mirgl_count(glue, MG_CLONE), recursive ? "clone_body" : "clone");
+  const GlCx cx = {.module = module, .layouts = layouts, .name = name, .param = {ty, MM_BORROW}, .ty = ty, .data = data};
   switch ((MirTyKind)data->kind) {
   case MK_TYPE: return clone_type(&cx);
   case MK_ALT: return clone_alt(&cx);
@@ -480,7 +474,7 @@ uint32_t mirgl_make_block_clone(MirModule *module, MirLayouts *layouts, MirTy ty
   MirValue block;
   gl_begin(&b, module, mirgl_name(module, module->funcs.len, "block_clone"), &ptr_param, 1, MIR_PTR, &block);
   const MirValue copy = mir_b_clone(&b, mir_b_load(&b, block, ty), ty);
-  const MirValue fresh = mir_b_call_rt1(&b, alloc, mir_b_iconst(&b, size > 1 ? size : 1));
+  const MirValue fresh = gl_alloc(&b, alloc, size);
   mir_b_put(&b, fresh, copy);
   mir_b_ret(&b, fresh);
   return mirgl_finish(&b);
@@ -499,16 +493,15 @@ uint32_t mirgl_make_block_clone_deny(MirModule *module) {
 }
 
 static uint32_t slot_glue(MirModule *module, MirGlue *glue, MirGlueKind kind, MirTy ty) {
-  uint32_t func = mir_glue_find(glue, kind, ty, 0, 0);
+  uint32_t func = mir_glue_find(glue, kind, ty, 0);
   if (func == MIR_NONE) {
     func = kind == MG_SLOT_DROP ? mirgl_make_slot_drop(module, ty) : mirgl_make_slot_copy(module, ty);
-    mirgl_record(glue, kind, ty, 0, 0, func);
+    mirgl_record(glue, kind, ty, 0, func);
   }
   return func;
 }
 
 uint32_t mirgl_wrap_deep_drop(MirModule *module, MirGlue *glue, MirLayouts *layouts, MirTy ty, uint32_t body) {
-  mir_idlist_push(&glue->bodies, body);
   const uint32_t slot_drop = slot_glue(module, glue, MG_SLOT_DROP, ty);
   const MirTy int_param = MIR_INT, two_ptrs[2] = {MIR_PTR, MIR_PTR};
   const uint32_t enter = mirgl_extern(module, "msrt_drop_enter", NULL, 0, MIR_INT, false);
@@ -528,8 +521,7 @@ uint32_t mirgl_wrap_deep_drop(MirModule *module, MirGlue *glue, MirLayouts *layo
   const MirValue zero = mir_b_iconst(&b, 0);
   mir_b_cond(&b, mir_b_icmp(&b, MCC_NE, defer_it, zero), park, run);
   mir_b_switch_to(&b, park);
-  const int64_t size = mir_type_mem(layouts, ty).size;
-  const MirValue block = mir_b_call_rt1(&b, alloc, mir_b_iconst(&b, size > 1 ? size : 1));
+  const MirValue block = gl_alloc(&b, alloc, mir_type_mem(layouts, ty).size);
   mir_b_put(&b, block, value);
   (void)mir_b_call_rt2(&b, defer, mir_b_emit0(&b, MOP_FuncAddr, mir_imm_func(slot_drop), MIR_PTR), block);
   mir_b_ret(&b, MIR_NONE);
@@ -544,9 +536,7 @@ uint32_t mirgl_wrap_deep_drop(MirModule *module, MirGlue *glue, MirLayouts *layo
   return mirgl_finish(&b);
 }
 
-uint32_t mirgl_wrap_deep_clone(MirModule *module, MirGlue *glue, MirLayouts *layouts, MirTy ty, uint32_t body) {
-  (void)layouts;
-  mir_idlist_push(&glue->bodies, body);
+uint32_t mirgl_wrap_deep_clone(MirModule *module, MirGlue *glue, MirTy ty, uint32_t body) {
   const uint32_t slot_copy = slot_glue(module, glue, MG_SLOT_COPY, ty);
   const MirTy three_ptrs[3] = {MIR_PTR, MIR_PTR, MIR_PTR};
   const uint32_t grown = mirgl_extern(module, "msrt_slot_copy_grown", three_ptrs, 3, MIR_VOID, false);
@@ -557,12 +547,7 @@ uint32_t mirgl_wrap_deep_clone(MirModule *module, MirGlue *glue, MirLayouts *lay
   const MirBlock grow = mir_b_new_block(&b), run = mir_b_new_block(&b);
   mir_b_cond(&b, mir_b_emit0(&b, MOP_StackNear, mir_imm_int(0), MIR_BOOL), grow, run);
   mir_b_switch_to(&b, grow);
-  const MirValue src = mir_b_slot(&b, ty);
-  mir_b_store(&b, src, value);
-  const MirValue dst = mir_b_slot(&b, ty);
-  const MirValue args[3] = {mir_b_emit0(&b, MOP_FuncAddr, mir_imm_func(slot_copy), MIR_PTR), src, dst};
-  (void)mir_b_call_rt(&b, grown, args, 3);
-  mir_b_ret(&b, mir_b_take(&b, dst, ty));
+  mir_b_ret(&b, emit_slot_copy_call(&b, ty, value, grown, mir_b_emit0(&b, MOP_FuncAddr, mir_imm_func(slot_copy), MIR_PTR)));
   mir_b_switch_to(&b, run);
   mir_b_ret(&b, mir_b_emit1(&b, MOP_Call, value, mir_imm_func(body), ty));
   return mirgl_finish(&b);
@@ -629,7 +614,7 @@ uint32_t mirgl_make_closure_drop(MirModule *module, MirLayouts *layouts, uint32_
 uint32_t mirgl_make_closure_clone(MirModule *module, MirGlue *glue, MirLayouts *layouts, uint32_t closure) {
   uint32_t count = 0, size = 0;
   const Capture *captures = captures_of(module, layouts, closure, &count, &size);
-  const uint32_t drop = mir_glue_find(glue, MG_CLOSURE_DROP, MIR_VOID, closure, 0);
+  const uint32_t drop = mir_glue_find(glue, MG_CLOSURE_DROP, MIR_VOID, closure);
   const MirTy int_param = MIR_INT;
   const uint32_t alloc = mirgl_extern(module, "msrt_alloc", &int_param, 1, MIR_PTR, true);
   MirBuilder b;
@@ -640,7 +625,7 @@ uint32_t mirgl_make_closure_clone(MirModule *module, MirGlue *glue, MirLayouts *
     const MirValue at = mirgl_ptr_at(&b, src, captures[index].offset);
     copies[index] = mir_b_clone(&b, mir_b_load(&b, at, captures[index].ty), captures[index].ty);
   }
-  const MirValue object = mir_b_call_rt1(&b, alloc, mir_b_iconst(&b, size));
+  const MirValue object = gl_alloc(&b, alloc, size);
   const int64_t words[2] = {0, MIRGL_CLOSURE_CODE_OFFSET};
   for (uint32_t index = 0; index < 2; index++) {
     const MirValue word = mir_b_load(&b, mirgl_ptr_at(&b, src, words[index]), MIR_PTR);

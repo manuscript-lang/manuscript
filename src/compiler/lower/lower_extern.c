@@ -2,11 +2,258 @@
  * operands: a status and an out slot (`T!`), the shape table of the value it reads, or the descriptor and address
  * of a generic value. The extern's `ms-sig` header says which. */
 #include "abi/status.h"
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 #include "compiler/check/effects_directives.h"
-#include "compiler/mir/mir_json_tree.h"
 #include "compiler/natives/native_sigs.h"
 #include "compiler/mir/mir_analysis.h"
+
+/* ---- native signature marshaling & thunks ---- */
+
+static MirTy collection_arg(const MirTyData *data, uint32_t index) {
+  return data->kind == MK_LIST ? (index == 0 ? data->elem : MIR_NONE)
+                               : (index < data->nargs ? data->args[index] : MIR_NONE);
+}
+
+static bool is_collection(const LowerFn *fn, MirTy type) {
+  const MirTyData *data = mir_ty_data(fn->cx->module, type);
+  return data->kind == MK_LIST || mir_ty_is_map_or_set(fn->cx->module, type);
+}
+
+void fn_note_value_type(LowerFn *fn, const MirValue *args, uint32_t nargs) {
+  fn->native_value_ty = MIR_NONE;
+  for (uint32_t at = 0; at < nargs; at++) {
+    const MirTy type = mir_b_ty(&fn->b, args[at]);
+    if (is_collection(fn, type)) {
+      const MirTyData *data = mir_ty_data(fn->cx->module, type);
+      fn->native_value_ty = collection_arg(data, data->kind == MK_LIST ? 0 : 1);
+      return;
+    }
+  }
+}
+
+static bool descriptor_argument(LowerFn *fn, uint8_t kind, const MirValue *args, uint32_t nargs, MirValue *out) {
+  for (uint32_t at = 0; at < nargs; at++) {
+    const MirTy type = mir_b_ty(&fn->b, args[at]);
+    if (!is_collection(fn, type)) {
+      continue;
+    }
+    const MirTy element = collection_arg(mir_ty_data(fn->cx->module, type), kind == NS_VAL_DESC ? 1 : 0);
+    if (element == MIR_NONE) {
+      return false;
+    }
+    *out = mir_b_type_desc(&fn->b, element);
+    return true;
+  }
+  return false;
+}
+
+bool fn_is_result_kind(uint8_t kind) {
+  return kind == NS_VEC_MUT || kind == NS_STR_MUT || kind == NS_MAP_MUT || kind == NS_ADDR_MUT ||
+         kind == NS_OUT_SCALAR;
+}
+
+static bool spilled_by_address(LowerFn *fn, MirValue value) {
+  const MirTy ty = mir_b_ty(&fn->b, value);
+  const MirTyData *data = mir_ty_data(fn->cx->module, ty);
+  const MirTyKind kind = (MirTyKind)data->kind;
+  return kind == MK_FN || kind == MK_IFACE || (kind == MK_OPT && !mir_needs_drop(fn->cx->module, ty)) ||
+         (kind == MK_OBJ && data->obj_class == MIR_OBJ_HANDLE);
+}
+
+MirValue fn_move_out_of_scope(LowerFn *fn, MirValue value) {
+  if (!fn_fresh_owner(fn, value)) {
+    value = fn_implicit_clone(fn, value, false);
+  }
+  mir_b_disown(&fn->b, value);
+  return value;
+}
+
+static MirValue spill_scalar(LowerFn *fn, MirValue value, bool moved) {
+  const MirTy ty = mir_b_ty(&fn->b, value);
+  if (!mir_is_scalar(fn->cx->module, ty) && !spilled_by_address(fn, value)) {
+    return value;
+  }
+  const MirValue slot = mir_b_slot(&fn->b, ty);
+  (void)fn_emit2(fn, moved && mir_needs_drop(fn->cx->module, ty) ? MOP_Put : MOP_Store, slot, value, mir_imm_none(), MIR_NONE);
+  return slot;
+}
+
+static bool is_plain_enum(const MirModule *module, MirTy ty) {
+  const MirTyData *data = mir_ty_data(module, ty);
+  if (data->kind != MK_ALT) {
+    return false;
+  }
+  const MirAltDef *alt = &module->alts.ptr[data->id];
+  for (uint32_t index = 0; index < alt->ncases; index++) {
+    if (alt->cases[index].nfields > 0) {
+      return false;
+    }
+  }
+  return alt->ncases > 0;
+}
+
+MirValue fn_native_scalar(LowerFn *fn, MirValue operand) {
+  const MirTy ty = mir_b_ty(&fn->b, operand);
+  const MirTyData *data = mir_ty_data(fn->cx->module, ty);
+  const MirTypeDef *def = data->kind == MK_TYPE ? &fn->cx->module->type_defs.ptr[data->id] : NULL;
+  if (def != NULL && def->nfields == 1 && def->fields[0].ty == MIR_INT) {
+    return mir_b_type_get(&fn->b, operand, data->id, 0, MIR_INT);
+  }
+  return is_plain_enum(fn->cx->module, ty) ? mir_b_alt_tag(&fn->b, operand) : operand;
+}
+
+static bool has_raw_pair(LowerFn *fn, MirValue optional, MirValue *out) {
+  const MirTyData *data = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, optional));
+  if (data->kind != MK_OPT) {
+    return false;
+  }
+  if (data->elem == MIR_STR) {
+    out[0] = mir_b_opt_is_some(&fn->b, optional);
+    out[1] = mir_b_slot_with(&fn->b, MIR_STR, mir_b_opt_get(&fn->b, optional, MIR_STR), false);
+    return true;
+  }
+  const MirTyData *elem = mir_ty_data(fn->cx->module, data->elem);
+  const MirTypeDef *def = elem->kind == MK_TYPE ? &fn->cx->module->type_defs.ptr[elem->id] : NULL;
+  const bool wrapped = def != NULL && def->nfields == 1 && def->fields[0].ty == MIR_INT;
+  if (data->elem != MIR_INT && !wrapped && !is_plain_enum(fn->cx->module, data->elem)) {
+    return false;
+  }
+  const MirValue present = mir_b_opt_is_some(&fn->b, optional);
+  MirValue payload = mir_b_opt_get(&fn->b, optional, data->elem);
+  if (wrapped) {
+    payload = mir_b_type_get(&fn->b, payload, elem->id, 0, MIR_INT);
+  } else if (data->elem != MIR_INT) {
+    payload = fn_emit1(fn, MOP_AltTag, payload, mir_imm_none(), MIR_INT);
+  }
+  out[0] = present;
+  out[1] = mir_b_select(&fn->b, present, payload, mir_b_iconst(&fn->b, 0));
+  return true;
+}
+
+static uint32_t sort_thunk(LowerFn *fn, MirTy elem, MirTy closure) {
+  const MirParam params[3] = {{closure, MM_BORROW}, {MIR_PTR, MM_BORROW}, {MIR_PTR, MM_BORROW}};
+  MirBuilder b;
+  mir_b_init(&b, fn->cx->module, mir_name(fn->cx->module, ms_span_of_text("sort.cmp")), params, 3, MIR_INT);
+  mir_b_func(&b)->sort = MSORT_GENERIC;
+  MirValue args[3];
+  mir_b_params(&b, args, 3);
+  const MirValue a = mir_b_load(&b, args[1], elem), c = mir_b_load(&b, args[2], elem);
+  mir_b_ret(&b, mir_b_emit3(&b, MOP_CallInd, args[0], a, c, mir_imm_none(), MIR_INT));
+  return lower_b_finish(&b);
+}
+
+static uint32_t update_thunk(LowerFn *fn, MirTy value, MirTy closure) {
+  const MirParam params[2] = {{closure, MM_BORROW}, {MIR_PTR, MM_BORROW}};
+  MirBuilder b;
+  mir_b_init(&b, fn->cx->module, mir_name(fn->cx->module, ms_span_of_text("sort.cmp.update")), params, 2, MIR_VOID);
+  mir_b_func(&b)->sort = MSORT_GENERIC;
+  MirValue args[2];
+  mir_b_params(&b, args, 2);
+  const MirValue old = mir_b_load(&b, args[1], value);
+  const MirValue next = mir_b_emit2(&b, MOP_CallInd, args[0], old, mir_imm_none(), value);
+  const bool owns = mir_needs_drop(fn->cx->module, value);
+  if (owns) {
+    const MirParam drop_params[2] = {{MIR_PTR, MM_BORROW}, {MIR_PTR, MM_BORROW}};
+    const MirValue desc = mir_b_type_desc(&b, value);
+    (void)mir_b_call_rt2(&b, lower_rt_extern(fn->cx, "msrt_slot_drop", drop_params, 2, MIR_VOID, false), desc, args[1]);
+  }
+  mir_b_store_or_put(&b, args[1], next, owns);
+  mir_b_ret(&b, mir_b_unit(&b));
+  return lower_b_finish(&b);
+}
+
+bool fn_signature_arguments(LowerFn *fn, const MsNativeSig *sig, const MirValue *args, uint32_t nargs,
+                            MirTy ret, MirValue *out, uint32_t *count) {
+  uint32_t params = sig->count;
+  if (ret != MIR_VOID && params > 0 && fn_is_result_kind(sig->kinds[params - 1])) {
+    params--;
+  }
+  uint32_t next = 0, used = 0;
+  fn->native_moves = 0;
+  for (uint32_t at = 0; at < params; at++) {
+    const uint8_t kind = sig->kinds[at];
+    if (kind == NS_ELEM_DESC || kind == NS_KEY_DESC || kind == NS_VAL_DESC) {
+      if (!descriptor_argument(fn, kind, args, nargs, &out[used++])) {
+        return false;
+      }
+    } else if (kind == NS_CMP_FN && next < nargs && next > 0 && at + 1 < params) {
+      const MirTy recv_ty = mir_b_ty(&fn->b, args[0]);
+      const MirTyData *receiver = mir_ty_data(fn->cx->module, recv_ty);
+      const MirTy closure = mir_b_ty(&fn->b, args[next]);
+      const bool map = mir_ty_is_map_or_set(fn->cx->module, recv_ty) && receiver->nargs >= 2;
+      const uint32_t thunk = receiver->kind == MK_LIST ? sort_thunk(fn, receiver->elem, closure)
+                             : map                     ? update_thunk(fn, receiver->args[1], closure)
+                                                       : MIR_NONE;
+      if (thunk == MIR_NONE) {
+        return false;
+      }
+      fn->update_thunk = map ? thunk : MIR_NONE;
+      fn->update_map = map ? recv_ty : MIR_NONE;
+      out[used++] = fn_emit0(fn, MOP_FuncAddr, mir_imm_func(thunk), MIR_PTR);
+      out[used++] = args[next++];
+      at++;
+    } else if (kind == NS_HAS_RAW && next < nargs) {
+      if (!has_raw_pair(fn, args[next++], &out[used])) {
+        return false;
+      }
+      used += 2;
+      at++;
+    } else if (next < nargs) {
+      const bool declared = next > 0 && next < 32 && (fn->native_arg_moves >> next & 1u) != 0;
+      if ((declared || (kind == NS_ADDR_MUT && at > 0)) && used < 32 &&
+          mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, args[next]))) {
+        fn->native_moves |= 1u << used;
+      }
+      MirValue operand = args[next++];
+      const bool taken = used < 32 && (fn->native_moves >> used & 1u) != 0;
+      if (taken && spilled_by_address(fn, operand)) {
+        operand = fn_move_out_of_scope(fn, operand);
+      }
+      out[used++] = kind == NS_ADDR_IN || kind == NS_ADDR_MUT ? spill_scalar(fn, operand, taken)
+                    : kind == NS_VALUE                         ? fn_native_scalar(fn, operand)
+                                                               : operand;
+    } else {
+      return false;
+    }
+  }
+  *count = used;
+  return next == nargs;
+}
+
+MirValue fn_scalar_result_slot(LowerFn *fn, const MsNativeSig *sig, MirTy ret) {
+  const bool scalar = ret == MIR_INT || ret == MIR_BOOL || ret == MIR_FLOAT || ret == MIR_FLOAT32;
+  const MirTyData *data = mir_ty_data(fn->cx->module, ret);
+  const bool optional = data->kind == MK_OPT && sig->status;
+  const bool whole_value = optional && fn->native_value_ty == ret;
+  const uint8_t last = sig->count > 0 ? sig->kinds[sig->count - 1] : NS_VALUE;
+  const bool text = optional && data->elem == MIR_STR && last == NS_STR_MUT;
+  const bool whole = data->kind == MK_OPT && !sig->status && sig->count > 0 && last == NS_ADDR_MUT;
+  const bool listed = optional && last == NS_VEC_MUT && data->elem != MIR_STR;
+  if (!(scalar || optional || whole) || (last != NS_ADDR_MUT && last != NS_OUT_SCALAR && !text && !listed)) {
+    return MIR_NONE;
+  }
+  const MirValue slot = mir_b_slot(&fn->b, optional && !whole_value ? data->elem : ret);
+  if (text) {
+    mir_b_store(&fn->b, slot, mir_b_str_cstr(&fn->b, ""));
+  }
+  return slot;
+}
+
+MirValue fn_optional_from_status(LowerFn *fn, MsName name, MirValue *wanted, uint32_t count, MirTy ret, MirValue slot) {
+  const uint32_t external = fn_runtime_extern(fn, name, wanted, count, MIR_UINT8);
+  const MirValue status = mir_b_call_rt(&fn->b, external, wanted, count);
+  const MirValue zero = mir_b_emit0(&fn->b, MOP_IConst, mir_imm_int(0), MIR_UINT8);
+  const MirValue present = mir_b_icmp(&fn->b, MCC_NE, status, zero);
+  const LowerPick pick = lower_pick_begin(&fn->b, present, ret, MM_MOVE);
+  const bool whole = fn->native_value_ty == ret;
+  const MirTy payload = whole ? ret : mir_ty_data(fn->cx->module, ret)->elem;
+  const MirValue value = mir_b_load_or_take(&fn->b, slot, payload, mir_needs_drop(fn->cx->module, payload));
+  const MirValue some = whole ? value : mir_b_opt_some(&fn->b, value, ret);
+  lower_pick_else(&fn->b, &pick, some);
+  const MirValue result = lower_pick_end(&fn->b, &pick, mir_b_opt_none(&fn->b, ret));
+  fn_own_if_drop(fn, result);
+  return result;
+}
 
 /* ---- externs that return `T!` ---- */
 
@@ -120,7 +367,7 @@ bool fn_optional_extern_call(LowerFn *fn, MsName name, uint32_t module, const Mi
   for (uint32_t at = 0; at < nargs; at++) {
     wanted[at] = fn_native_scalar(fn, args[at]);
   }
-  const MirValue slot = fn_slot(fn, data->elem);
+  const MirValue slot = mir_b_slot(&fn->b, data->elem);
   wanted[nargs] = slot;
   fn->native_value_ty = MIR_NONE;
   *out = fn_optional_from_status(fn, name, wanted, nargs + 1, ret, slot);
@@ -193,14 +440,14 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
     if (kind == NS_SHAPE) {
       shape_at = count++;
     } else if (kind == NS_ELEM_DESC || kind == NS_KEY_DESC || kind == NS_VAL_DESC) {
-      if (!fn_descriptor_argument(fn, kind, args, nargs, &wanted[count++])) {
+      if (!descriptor_argument(fn, kind, args, nargs, &wanted[count++])) {
         return false;
       }
     } else if (kind == NS_HAS_RAW && source < nargs) {
       const MirValue operand = args[source++];
       const MirTyData *record = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, operand));
       if (record->kind != MK_TYPE) {
-        if (!fn_has_raw_pair(fn, operand, &wanted[count])) {
+        if (!has_raw_pair(fn, operand, &wanted[count])) {
           return false;
         }
         count += 2;
@@ -214,7 +461,7 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
           return false;
         }
         const MirValue value = mir_b_type_get(&fn->b, operand, record->id, field, def->fields[field].ty);
-        if (!fn_has_raw_pair(fn, value, &wanted[count])) {
+        if (!has_raw_pair(fn, value, &wanted[count])) {
           return false;
         }
         count += 2;
@@ -230,7 +477,7 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
       }
       wanted[count++] = mir_b_slot_with(&fn->b, ty, operand, false);
     } else if (kind == NS_VALUE_DESC && tree_ctor != MIR_NONE) {
-      wanted[count++] = fn_type_desc(fn, payload_ty);
+      wanted[count++] = mir_b_type_desc(&fn->b, payload_ty);
     } else if (kind == NS_TREE_CTOR && tree_ctor != MIR_NONE) {
       wanted[count++] = fn_emit0(fn, MOP_FuncAddr, mir_imm_func(tree_ctor), MIR_PTR);
     } else if (kind == NS_VALUE_DESC) {
@@ -310,12 +557,9 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
   const MirValue failure = build_result(fn, alt, 1, error, ret);
   mir_b_br(&fn->b, join, &failure, 1);
   mir_b_enter(&fn->b, join);
-  if (mir_needs_drop(fn->cx->module, ret)) {
-    fn_own(fn, fn_scope(fn), result);
-  }
+  fn_own_if_drop(fn, result);
   if (sig != NULL && sig->borrows) {
-    fn->native_views = fn_grow(fn, fn->native_views, &fn->cnative_views, fn->nnative_views, sizeof(MirValue));
-    fn->native_views[fn->nnative_views++] = result;
+    FN_PUSH(fn, fn->native_views, fn->nnative_views, fn->cnative_views, result);
   }
   *out = result;
   return true;
@@ -451,7 +695,7 @@ static MirRole probe_role(const MirModule *module, MsSpan name, MirTy first) {
   const bool map = ms_span_is_text(name, "msrt_map_contains") || ms_span_is_text(name, "msrt_map_get") ||
                    ms_span_is_text(name, "msrt_map_get_ptr");
   const MirTyData *data = mir_ty_data(module, first);
-  if ((!set && !map) || data->kind != MK_OBJ || data->obj_class != MIR_OBJ_COLLECTION || data->nargs < (set ? 1u : 2u)) {
+  if ((!set && !map) || !mir_ty_is_map_or_set(module, first) || data->nargs < (set ? 1u : 2u)) {
     return MR_NONE;
   }
   if (set) {

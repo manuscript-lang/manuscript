@@ -3,8 +3,7 @@
  * selected test indices and the results path, and calls `run_plain_file` with the file's tests as closures that
  * return `Void!`, and their global indices. A file with a `make_fixture` factory calls `run_fixture_file` instead: its
  * tests take the fixture as a `var` parameter, and the fixture type's hook methods become closures. */
-#include "base/message.h"
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 #include "compiler/lower/lower.h"
 #include "compiler/mir/mir_analysis.h"
 
@@ -28,11 +27,10 @@ static MsSymbolId module_symbol(const MsCheckProgram *program, const char *modul
   }
   for (uint32_t index = program->user_modules; index < program->modules.len; index++) {
     const MsModuleInfo *info = &program->modules.ptr[index];
-    if (!ms_span_ends_with_text(ms_names_span(program->names, info->file), module)) {
-      continue;
+    if (ms_span_ends_with_text(ms_names_span(program->names, info->file), module)) {
+      const MsSymbolId *found = ms_scope_get(&info->scope, id);
+      return found != NULL ? *found : 0;
     }
-    const MsSymbolId *found = ms_scope_get(&info->scope, id);
-    return found != NULL ? *found : 0;
   }
   return 0;
 }
@@ -82,8 +80,8 @@ static uint32_t lower_test(TestRun *run, uint32_t module_index, const MsDecl *de
   }
   /* A fault trace names the block as it is written: `test adds two numbers`, `bench sort`. */
   cx->module->funcs.ptr[slot].runs_once = !decl->u.test.bench;
-  cx->module->funcs.ptr[slot].display = mir_name(
-      cx->module, ms_message_format(&cx->module->arena, decl->u.test.bench ? "bench %S" : "test %S", decl->u.test.name, (MsSpan){0}));
+  cx->module->funcs.ptr[slot].display = lower_fmt_name(cx, decl->u.test.bench ? "bench %.*s" : "test %.*s",
+                                                       (int)decl->u.test.name.len, (const char *)decl->u.test.name.ptr);
   return slot;
 }
 
@@ -136,16 +134,38 @@ static uint32_t bench_closure(TestRun *run, uint32_t module_index, uint32_t body
   return lower_fn_finish(&fn, slot, true, MFK_CLOSURE, ML_INTERNAL, "a test function could not be built") ? slot : MIR_NONE;
 }
 
-static void runner_items(LowerFn *fn, const uint32_t *tests, uint32_t count, uint32_t first_index, MirTy test_fn,
-                         MirValue **closures_out, MirValue **indices_out) {
-  MirValue *closures = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirValue, (size_t)count + 1);
-  MirValue *indices = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirValue, (size_t)count + 1);
+static uint32_t *lower_test_list(TestRun *run, uint32_t module_index, const MsDecl **decls, uint32_t count,
+                                 MirTy test_fn, MsTy fixture) {
+  uint32_t *tests = MS_ARENA_NEW_ARRAY(&run->cx->module->arena, uint32_t, (size_t)count + 1);
   for (uint32_t index = 0; index < count; index++) {
-    closures[index] = closure_value(fn, tests[index], test_fn);
-    indices[index] = mir_b_iconst(&fn->b, (int64_t)first_index + index);
+    tests[index] = lower_test(run, module_index, decls[index], test_fn, fixture);
+    if (tests[index] != MIR_NONE && run->bench) {
+      tests[index] = bench_closure(run, module_index, tests[index], test_fn, fixture, decls[index]->u.test.per);
+    }
+    if (tests[index] == MIR_NONE) {
+      return NULL;
+    }
   }
-  *closures_out = closures;
-  *indices_out = indices;
+  return tests;
+}
+
+static LowerFn runner_begin(TestRun *run, uint32_t module_index, const uint32_t *tests, uint32_t count,
+                            uint32_t first_index, MirTy test_fn, uint32_t *slot_out, MirValue params[3],
+                            MirTy closures_ty, MirTy indices_ty, MirValue lists_out[2]) {
+  Lower *cx = run->cx;
+  *slot_out = lower_closure_func(cx, run->runner_fn, NULL, 0);
+  const MirFunc reserved = cx->module->funcs.ptr[*slot_out];
+  LowerFn fn = lower_fn_begin(cx, module_index, &reserved, MFK_CLOSURE, 0, false);
+  mir_b_params(&fn.b, params, 3);
+  MirValue *closures = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)count + 1);
+  MirValue *indices = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)count + 1);
+  for (uint32_t index = 0; index < count; index++) {
+    closures[index] = closure_value(&fn, tests[index], test_fn);
+    indices[index] = mir_b_iconst(&fn.b, (int64_t)first_index + index);
+  }
+  lists_out[0] = list_of(&fn, closures, count, closures_ty);
+  lists_out[1] = list_of(&fn, indices, count, indices_ty);
+  return fn;
 }
 
 static uint32_t runner_finish(LowerFn *fn, uint32_t slot, uint32_t driver, const MirValue *args, uint32_t nargs) {
@@ -159,16 +179,12 @@ static uint32_t runner_finish(LowerFn *fn, uint32_t slot, uint32_t driver, const
 /* The runner closure of one file: `run_plain_file(file, tests, indices, selected, results)`. */
 static uint32_t lower_runner(TestRun *run, uint32_t module_index, uint32_t file, const uint32_t *tests,
                              uint32_t count, uint32_t first_index) {
-  Lower *cx = run->cx;
-  const uint32_t slot = lower_closure_func(cx, run->runner_fn, NULL, 0);
-  const MirFunc reserved = cx->module->funcs.ptr[slot];
-  const MirParam *plain = cx->module->funcs.ptr[run->plain].params;
-  LowerFn fn = lower_fn_begin(cx, module_index, &reserved, MFK_CLOSURE, 0, false);
-  MirValue params[3], *closures = NULL, *indices = NULL;
-  mir_b_params(&fn.b, params, 3);
-  runner_items(&fn, tests, count, first_index, run->test_fn, &closures, &indices);
-  const MirValue args[5] = {mir_b_iconst(&fn.b, file), list_of(&fn, closures, count, plain[1].ty),
-                            list_of(&fn, indices, count, plain[2].ty), params[1], params[2]};
+  uint32_t slot = MIR_NONE;
+  MirValue params[3], lists[2];
+  const MirParam *plain = run->cx->module->funcs.ptr[run->plain].params;
+  LowerFn fn = runner_begin(run, module_index, tests, count, first_index, run->test_fn, &slot, params, plain[1].ty,
+                            plain[2].ty, lists);
+  const MirValue args[5] = {mir_b_iconst(&fn.b, file), lists[0], lists[1], params[1], params[2]};
   return runner_finish(&fn, slot, run->plain, args, 5);
 }
 
@@ -212,15 +228,9 @@ static uint32_t lower_fixture_runner(TestRun *run, uint32_t module_index, uint32
   }
   const MirParam *run_params = cx->module->funcs.ptr[fixture_run].params;
   const MirTy test_fn = mir_ty_data(cx->module, run_params[6].ty)->elem;
-  uint32_t *tests = MS_ARENA_NEW_ARRAY(&cx->module->arena, uint32_t, (size_t)count + 1);
-  for (uint32_t index = 0; index < count; index++) {
-    tests[index] = lower_test(run, module_index, decls[index], test_fn, fixture);
-    if (tests[index] != MIR_NONE && run->bench) {
-      tests[index] = bench_closure(run, module_index, tests[index], test_fn, fixture, decls[index]->u.test.per);
-    }
-    if (tests[index] == MIR_NONE) {
-      return MIR_NONE;
-    }
+  const uint32_t *tests = lower_test_list(run, module_index, decls, count, test_fn, fixture);
+  if (tests == NULL) {
+    return MIR_NONE;
   }
   uint32_t hooks[4];
   for (uint32_t index = 0; index < 4; index++) {
@@ -237,18 +247,16 @@ static uint32_t lower_fixture_runner(TestRun *run, uint32_t module_index, uint32
   if (make == MIR_NONE) {
     return MIR_NONE;
   }
-  const uint32_t slot = lower_closure_func(cx, run->runner_fn, NULL, 0);
-  const MirFunc reserved = cx->module->funcs.ptr[slot];
-  LowerFn fn = lower_fn_begin(cx, module_index, &reserved, MFK_CLOSURE, 0, false);
-  MirValue params[3], *closures = NULL, *indices = NULL;
-  mir_b_params(&fn.b, params, 3);
-  runner_items(&fn, tests, count, first_index, test_fn, &closures, &indices);
+  uint32_t slot = MIR_NONE;
+  MirValue params[3], lists[2];
+  LowerFn fn = runner_begin(run, module_index, tests, count, first_index, test_fn, &slot, params, run_params[6].ty,
+                            run_params[7].ty, lists);
   MirValue args[10] = {mir_b_iconst(&fn.b, file), closure_value(&fn, make, run_params[1].ty)};
   for (uint32_t index = 0; index < 4; index++) {
     args[2 + index] = closure_value(&fn, hooks[index], run_params[2 + index].ty);
   }
-  args[6] = list_of(&fn, closures, count, run_params[6].ty);
-  args[7] = list_of(&fn, indices, count, run_params[7].ty);
+  args[6] = lists[0];
+  args[7] = lists[1];
   args[8] = params[1];
   args[9] = params[2];
   return runner_finish(&fn, slot, fixture_run, args, 10);
@@ -274,17 +282,8 @@ static bool lower_file_tests(TestRun *run, uint32_t module_index, uint32_t *runn
   if (factory != 0) {
     runner = lower_fixture_runner(run, module_index, *nrunners, factory, decls, count, first);
   } else {
-    uint32_t *tests = MS_ARENA_NEW_ARRAY(&run->cx->module->arena, uint32_t, (size_t)count + 1);
-    for (uint32_t index = 0; index < count; index++) {
-      tests[index] = lower_test(run, module_index, decls[index], run->test_fn, MS_TY_NONE);
-      if (tests[index] != MIR_NONE && run->bench) {
-        tests[index] = bench_closure(run, module_index, tests[index], run->test_fn, MS_TY_NONE, decls[index]->u.test.per);
-      }
-      if (tests[index] == MIR_NONE) {
-        return false;
-      }
-    }
-    runner = lower_runner(run, module_index, *nrunners, tests, count, first);
+    const uint32_t *tests = lower_test_list(run, module_index, decls, count, run->test_fn, MS_TY_NONE);
+    runner = tests != NULL ? lower_runner(run, module_index, *nrunners, tests, count, first) : MIR_NONE;
   }
   runners[(*nrunners)++] = runner;
   return runner != MIR_NONE;

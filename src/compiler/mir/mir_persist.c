@@ -1,8 +1,8 @@
-/* compiler/mir/mir_persist.c: see mir_persist.h. */
-#include "compiler/mir/mir_persist.h"
+/* compiler/mir/mir_persist.c: persistent sets, maps of dense keys, and open-addressed uint64 hash maps. */
+#include "compiler/mir/mir_internal.h"
 
 #include "base/alloc.h"
-#include "compiler/mir/mir.h"
+#include "base/sort.h"
 
 enum {
   PS_LEAF_BITS = 6,
@@ -31,8 +31,6 @@ static PNode *ps_new(MsArena *a, const PNode *like) {
   PNode *n = MS_ARENA_NEW(a, PNode);
   if (like != NULL) {
     *n = *like;
-  } else {
-    __builtin_memset(n, 0, sizeof *n);
   }
   return n;
 }
@@ -140,24 +138,21 @@ static bool ps_same(const PNode *x, const PNode *y) {
   return true;
 }
 
+static bool ps_descend(const PNode **node, uint32_t *height, uint32_t target) {
+  while (*height > target && *node != NULL) {
+    if (!ps_only_zero(*node)) {
+      return false;
+    }
+    *node = (*node)->u.kids[0];
+    (*height)--;
+  }
+  return true;
+}
+
 bool owner_equal(const OwnerSet *x, const OwnerSet *y) {
   const PNode *rx = x->root, *ry = y->root;
   uint32_t hx = x->height, hy = y->height;
-  while (hx > hy && rx != NULL) {
-    if (!ps_only_zero(rx)) {
-      return false;
-    }
-    rx = rx->u.kids[0];
-    hx--;
-  }
-  while (hy > hx && ry != NULL) {
-    if (!ps_only_zero(ry)) {
-      return false;
-    }
-    ry = ry->u.kids[0];
-    hy--;
-  }
-  return ps_same(rx, ry);
+  return ps_descend(&rx, &hx, hy) && ps_descend(&ry, &hy, hx) && ps_same(rx, ry);
 }
 
 uint32_t owner_first(const OwnerSet *s) {
@@ -178,35 +173,13 @@ uint32_t owner_first(const OwnerSet *s) {
   return n != NULL ? (uint32_t)(base + (uint64_t)__builtin_ctzll(n->u.word)) : MIR_NONE;
 }
 
-typedef struct PsVec {
-  MirIdList list;
-} PsVec;
-
-static void ps_push(PsVec *vec, uint32_t value) {
-  mir_idlist_push(&vec->list, value);
-}
-
-/* The collected values in the arena, then the scratch list is released. */
-static uint32_t *ps_finish(MsArena *arena, PsVec *vec, uint32_t *count) {
-  uint32_t *out = MS_ARENA_NEW_ARRAY(arena, uint32_t, vec->list.len + 1);
-  if (vec->list.len > 0) {
-    __builtin_memcpy(out, vec->list.ptr, sizeof(uint32_t) * vec->list.len);
-  }
-  *count = (uint32_t)vec->list.len;
-  mir_idlist_free(&vec->list);
-  return out;
-}
-
-static void ps_push_bits(PsVec *out, uint64_t bits, uint64_t base) {
-  while (bits != 0) {
-    ps_push(out, (uint32_t)(base + (uint64_t)__builtin_ctzll(bits)));
-    bits &= bits - 1;
-  }
-}
-
-static void ps_collect(const PNode *node, uint32_t height, uint64_t base, PsVec *out) {
+static void ps_collect(const PNode *node, uint32_t height, uint64_t base, MirIdList *out) {
   if (node->leaf) {
-    ps_push_bits(out, node->u.word, base);
+    uint64_t bits = node->u.word;
+    while (bits != 0) {
+      mir_idlist_push(out, (uint32_t)(base + (uint64_t)__builtin_ctzll(bits)));
+      bits &= bits - 1;
+    }
     return;
   }
   const uint64_t span = ps_capacity(height - 1);
@@ -218,11 +191,17 @@ static void ps_collect(const PNode *node, uint32_t height, uint64_t base, PsVec 
 }
 
 uint32_t *owner_to_vec(MsArena *a, const OwnerSet *s, uint32_t *n) {
-  PsVec out = {{0}};
+  MirIdList list = {0};
   if (s->root != NULL) {
-    ps_collect(s->root, s->height, 0, &out);
+    ps_collect(s->root, s->height, 0, &list);
   }
-  return ps_finish(a, &out, n);
+  uint32_t *out = MS_ARENA_NEW_ARRAY(a, uint32_t, list.len + 1);
+  if (list.len > 0) {
+    __builtin_memcpy(out, list.ptr, sizeof(uint32_t) * list.len);
+  }
+  *n = (uint32_t)list.len;
+  mir_idlist_free(&list);
+  return out;
 }
 
 /* ---- PosMap ---- */
@@ -248,8 +227,6 @@ static PMapNode *pm_new(MsArena *a, const PMapNode *like) {
   PMapNode *n = MS_ARENA_NEW(a, PMapNode);
   if (like != NULL) {
     *n = *like;
-  } else {
-    __builtin_memset(n, 0, sizeof *n);
   }
   return n;
 }
@@ -449,4 +426,95 @@ bool posmap_same_values(const PosMap *x, const PosMap *y) {
     ms_free(b);
   }
   return same;
+}
+
+/* ---- open-addressed uint64 map ---- */
+
+static uint32_t slot_of(uint64_t key, uint32_t mask) {
+  key ^= key >> 33;
+  key *= UINT64_C(0xff51afd7ed558ccd);
+  key ^= key >> 33;
+  return (uint32_t)key & mask;
+}
+
+static uint32_t find(const MirHash *map, uint64_t key) {
+  uint32_t index = slot_of(key, map->cap - 1);
+  while (map->used[index] != 0 && map->key[index] != key) {
+    index = (index + 1) & (map->cap - 1);
+  }
+  return index;
+}
+
+bool mh_get(const MirHash *map, uint64_t key, uint64_t *value) {
+  if (map->cap == 0) {
+    return false;
+  }
+  const uint32_t index = find(map, key);
+  if (map->used[index] == 0) {
+    return false;
+  }
+  if (value != NULL) {
+    *value = map->val[index];
+  }
+  return true;
+}
+
+static void allocate(MsArena *arena, MirHash *map, uint32_t cap) {
+  map->key = MS_ARENA_NEW_ARRAY(arena, uint64_t, cap);
+  map->val = MS_ARENA_NEW_ARRAY(arena, uint64_t, cap);
+  map->used = MS_ARENA_NEW_ARRAY(arena, uint8_t, cap);
+  map->cap = cap;
+  map->n = 0;
+}
+
+static void grow(MsArena *arena, MirHash *map) {
+  const MirHash old = *map;
+  allocate(arena, map, old.cap != 0 ? old.cap * 2 : 16);
+  for (uint32_t index = 0; index < old.cap; index++) {
+    if (old.used[index] == 0) {
+      continue;
+    }
+    const uint32_t at = find(map, old.key[index]);
+    map->used[at] = 1;
+    map->key[at] = old.key[index];
+    map->val[at] = old.val[index];
+    map->n++;
+  }
+}
+
+bool mh_put(MsArena *arena, MirHash *map, uint64_t key, uint64_t value) {
+  if (map->cap == 0 || (map->n + 1) * 2 > map->cap) {
+    grow(arena, map);
+  }
+  const uint32_t index = find(map, key);
+  const bool fresh = map->used[index] == 0;
+  if (fresh) {
+    map->used[index] = 1;
+    map->key[index] = key;
+    map->n++;
+  }
+  map->val[index] = value;
+  return fresh;
+}
+
+static int64_t compare_keys(uint8_t *env, const uint8_t *x, const uint8_t *y) {
+  (void)env;
+  uint64_t a = 0, b = 0;
+  __builtin_memcpy(&a, x, sizeof a);
+  __builtin_memcpy(&b, y, sizeof b);
+  return a < b ? -1 : (a > b ? 1 : 0);
+}
+
+uint64_t *mh_keys(MsArena *arena, const MirHash *map) {
+  uint64_t *out = MS_ARENA_NEW_ARRAY(arena, uint64_t, (size_t)map->n + 1);
+  uint32_t count = 0;
+  for (uint32_t index = 0; index < map->cap; index++) {
+    if (map->used[index] != 0) {
+      out[count++] = map->key[index];
+    }
+  }
+  if (count > 1) {
+    ms_sort((uint8_t *)out, count, sizeof *out, compare_keys, NULL);
+  }
+  return out;
 }

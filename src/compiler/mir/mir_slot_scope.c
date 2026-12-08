@@ -52,13 +52,6 @@ static bool is_cell_value(const Scan *scan, uint32_t object) {
   return scan->values != NULL && scan->values[object];
 }
 
-static void term_use(void *context, MirValue value) {
-  const Scan *scan = context;
-  if (scan->owner[value] != MIR_NONE && !is_cell_value(scan, scan->owner[value])) {
-    scan->bad[scan->owner[value]] = true;
-  }
-}
-
 /* Marks each slot instruction and each wanted value as its own owner; false when there is none. */
 static bool find_slots(const MirFunc *func, const bool *values, uint32_t *owner) {
   bool any = false;
@@ -199,16 +192,31 @@ static void conflict_with(const Walk *walk, uint32_t object, const uint64_t *set
   }
 }
 
-typedef struct TermLive {
-  const Walk *walk;
-  uint64_t *set;
-} TermLive;
+static void visit_term_val(const uint32_t *owner, const uint32_t *ordinal, uint64_t *set, const Scan *scan,
+                           MirValue val) {
+  const uint32_t o = owner[val];
+  if (o == MIR_NONE) {
+    return;
+  }
+  if (set != NULL) {
+    set_bit(set, ordinal[o]);
+  }
+  if (scan != NULL && !is_cell_value(scan, o)) {
+    scan->bad[o] = true;
+  }
+}
 
-static void term_live(void *context, MirValue value) {
-  TermLive *use = context;
-  const uint32_t owner = use->walk->owner[value];
-  if (owner != MIR_NONE) {
-    set_bit(use->set, use->walk->ordinal[owner]);
+static void visit_term_values(const uint32_t *owner, const uint32_t *ordinal, uint64_t *set, const Scan *scan,
+                              const MirTerm *term) {
+  if ((term->kind == MT_CONDBR || term->kind == MT_SWITCH || term->kind == MT_RET) && term->value != MIR_NONE) {
+    visit_term_val(owner, ordinal, set, scan, term->value);
+  }
+  const uint32_t ntargets = mir_term_ntargets(term);
+  for (uint32_t i = 0; i < ntargets; i++) {
+    const MirTarget *target = mir_term_target_const(term, i);
+    for (uint32_t a = 0; a < target->nargs; a++) {
+      visit_term_val(owner, ordinal, set, scan, target->args[a]);
+    }
   }
 }
 
@@ -253,8 +261,7 @@ static void walk_block(Walk *walk, uint32_t block, uint64_t *set) {
   for (uint32_t word = 0; word < walk->words; word++) {
     set[word] = row(walk->live->out, walk->live, block)[word];
   }
-  TermLive term = {walk, set};
-  mir_term_each_value(&data->term, term_live, &term);
+  visit_term_values(walk->owner, walk->ordinal, set, NULL, &data->term);
   for (size_t index = data->insts.len; index-- > 0;) {
     const MirInst *inst = &data->insts.ptr[index];
     if (inst->res != MIR_NONE && walk->owner[inst->res] == inst->res) {
@@ -262,8 +269,7 @@ static void walk_block(Walk *walk, uint32_t block, uint64_t *set) {
       conflict_with(walk, object, set);
       /* A callee writes its result while it reads its arguments; any other operation reads what it needs before it
        * writes, so a value may take the place of the one it replaces. */
-      const bool call = inst->op == MOP_Call || inst->op == MOP_CallInd || inst->op == MOP_CallMethod ||
-                        inst->op == MOP_CallRt;
+      const bool call = mir_op_is_call((MirOp)inst->op);
       for (uint32_t arg = 0; call && arg < inst->nargs; arg++) {
         const uint32_t owner = walk->owner[inst->args[arg]];
         if (owner != MIR_NONE) {
@@ -298,17 +304,8 @@ bool mir_cell_conflicts(MsArena *arena, const MirModule *module, const MirFunc *
     return false;
   }
   bool *bad = MS_ARENA_NEW_ARRAY(arena, bool, count);
-  for (size_t value = 0; value < count; value++) {
-    bad[value] = false;
-  }
   bool *wide = MS_ARENA_NEW_ARRAY(arena, bool, count);
-  for (size_t value = 0; value < count; value++) {
-    wide[value] = false;
-  }
   bool *fixed = MS_ARENA_NEW_ARRAY(arena, bool, count);
-  for (size_t value = 0; value < count; value++) {
-    fixed[value] = false;
-  }
   for (size_t block = 0; block < func->blocks.len; block++) {
     const MirInstList *insts = &func->blocks.ptr[block].insts;
     for (size_t index = 0; index < insts->len; index++) {
@@ -335,7 +332,7 @@ bool mir_cell_conflicts(MsArena *arena, const MirModule *module, const MirFunc *
       const MirInst *inst = &data->insts.ptr[index];
       scan_inst(module, &scan, inst);
     }
-    mir_term_each_value(&data->term, term_use, &scan);
+    visit_term_values(scan.owner, NULL, NULL, &scan, &data->term);
   }
   Live live = {.words = (nobjects + 63) / 64};
   if ((live.words + 1) * (func->blocks.len + nobjects + 1) > MAX_LIVE_WORDS) {
@@ -346,9 +343,7 @@ bool mir_cell_conflicts(MsArena *arena, const MirModule *module, const MirFunc *
   live.out = MS_ARENA_NEW_ARRAY(arena, uint64_t, cells);
   live.gen = MS_ARENA_NEW_ARRAY(arena, uint64_t, cells);
   live.kill = MS_ARENA_NEW_ARRAY(arena, uint64_t, cells);
-  for (size_t cell = 0; cell < cells; cell++) {
-    live.in[cell] = live.out[cell] = live.gen[cell] = live.kill[cell] = 0;
-  }
+  uint64_t *term_set = MS_ARENA_NEW_ARRAY(arena, uint64_t, live.words + 1);
   for (size_t block = 0; block < func->blocks.len; block++) {
     uint64_t *gen = row(live.gen, &live, block);
     uint64_t *kill = row(live.kill, &live, block);
@@ -372,13 +367,8 @@ bool mir_cell_conflicts(MsArena *arena, const MirModule *module, const MirFunc *
         set_bit(kill, ordinal[inst->res]);
       }
     }
-    uint64_t *term_set = MS_ARENA_NEW_ARRAY(arena, uint64_t, live.words + 1);
-    for (uint32_t word = 0; word < live.words; word++) {
-      term_set[word] = 0;
-    }
-    Walk shallow = {func, owner, ordinal, &live, live.words, NULL, NULL, 0};
-    TermLive collect = {&shallow, term_set};
-    mir_term_each_value(&data->term, term_live, &collect);
+    __builtin_memset(term_set, 0, sizeof(uint64_t) * live.words);
+    visit_term_values(owner, ordinal, term_set, NULL, &data->term);
     for (uint32_t word = 0; word < live.words; word++) {
       gen[word] |= term_set[word] & ~kill[word];
     }
@@ -388,10 +378,10 @@ bool mir_cell_conflicts(MsArena *arena, const MirModule *module, const MirFunc *
   for (bool changed = true; changed;) {
     changed = false;
     for (size_t block = func->blocks.len; block-- > 0;) {
-      MirTerm *term = (MirTerm *)&func->blocks.ptr[block].term;
+      const MirTerm *term = &func->blocks.ptr[block].term;
       uint64_t *out = row(live.out, &live, block);
       for (uint32_t target = 0; target < mir_term_ntargets(term); target++) {
-        const uint64_t *next = row(live.in, &live, mir_term_target(term, target)->block);
+        const uint64_t *next = row(live.in, &live, mir_term_target_const(term, target)->block);
         for (uint32_t word = 0; word < live.words; word++) {
           out[word] |= next[word];
         }
@@ -407,9 +397,6 @@ bool mir_cell_conflicts(MsArena *arena, const MirModule *module, const MirFunc *
     }
   }
   uint64_t *rows = MS_ARENA_NEW_ARRAY(arena, uint64_t, (size_t)nobjects * live.words + 1);
-  for (size_t word = 0; word < (size_t)nobjects * live.words + 1; word++) {
-    rows[word] = 0;
-  }
   uint32_t operands = 0;
   for (uint32_t block = 0; want_deaths && block < func->blocks.len; block++) {
     for (size_t index = 0; index < func->blocks.ptr[block].insts.len; index++) {
