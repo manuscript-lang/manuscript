@@ -1,7 +1,7 @@
 // ms: allow_effect ffi
 
 import (
-	Bytes from "@std/bytes.ms",
+	Bytes, BytesBuilder from "@std/bytes.ms",
 	CChar,
 	CInt,
 	CSize,
@@ -10,8 +10,8 @@ import (
 	ConstPtr,
 	Ptr,
 	bytes_ptr,
-	c_size from "@std/c.ms",
-	panic from "@std/core.ms",
+	c_size,
+	const_pointer_to from "@std/c.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 )
@@ -69,8 +69,6 @@ extern type GzHeader {
 extern fn malloc(size CSize) Ptr[Void]?
 
 extern fn calloc(count, size CSize) Ptr[Void]?
-
-extern fn realloc(ptr Ptr[Void]?, size CSize) Ptr[Void]?
 
 extern fn free(ptr Ptr[Void]?) Void
 
@@ -168,8 +166,16 @@ fn copy_input_slice(in_buf Ptr[UInt8], data Bytes, in_off, in_step Int) Void {
 	}
 }
 
+// Stores a stream or header struct into the C allocation `dst` points at.
+fn store_stream(dst Ptr[ZStream], value ZStream) Void {
+	void memcpy(dst, const_pointer_to(value), to_csize(c_size[ZStream]()))
+}
+
+fn store_header(dst Ptr[GzHeader], value GzHeader) Void {
+	void memcpy(dst, const_pointer_to(value), to_csize(c_size[GzHeader]()))
+}
+
 export type ZlibEncoder {
-	out_cap Int
 	active, finished Bool
 	strm Ptr[ZStream]?
 	head Ptr[GzHeader]?
@@ -206,14 +212,12 @@ fn var ZlibEncoder.encode_bytes(data Bytes, flush_code Int) Bytes {
 
 	strm := self.strm
 	in_buf := self.in_buf
-	out0 := self.out_buf
-	if strm == null or in_buf == null or out0 == null { return Bytes([]) }
+	out_buf := self.out_buf
+	if strm == null or in_buf == null or out_buf == null { return Bytes([]) }
 
-	var out_buf = out0
+	var acc = BytesBuilder()
 	in_len := data.length()
 	var in_off = 0
-	var produced_total = 0
-	var cap = self.out_cap
 
 	while true {
 		in_rem := in_len - in_off
@@ -225,29 +229,20 @@ fn var ZlibEncoder.encode_bytes(data Bytes, flush_code Int) Bytes {
 		var s_in = strm.read()
 		s_in.next_in = if in_step == 0 { null } else { in_buf.as_const() }
 		s_in.avail_in = to_cuint(in_step)
-		strm.write(s_in)
+		store_stream(strm, s_in)
 
 		while true {
-			if cap - produced_total == 0 {
-				new_cap := cap * 2
-				grown := realloc(out_buf, to_csize(new_cap))
-				if grown == null { panic("zlib: out of memory") }
-				out_buf = grown
-				self.out_buf = out_buf
-				self.out_cap = new_cap
-				cap = new_cap
-			}
-
-			avail := cap - produced_total
-			out_step := if avail > OUTPUT_CALL_MAX { OUTPUT_CALL_MAX } else { avail }
 			var s = strm.read()
-			s.next_out = out_buf.at(produced_total)
-			s.avail_out = to_cuint(out_step)
-			strm.write(s)
+			s.next_out = out_buf
+			s.avail_out = to_cuint(OUTPUT_CHUNK)
+			store_stream(strm, s)
 			void deflate(strm, to_cint(flush))
 
 			s2 := strm.read()
-			produced_total += out_step - s2.avail_out.to_int()
+			produced := OUTPUT_CHUNK - s2.avail_out.to_int()
+			if produced > 0 {
+				acc.append_bytes(msrt_bytes_from_ptr(out_buf.as_const(), produced))
+			}
 			if s2.avail_out.to_int() != 0 { break }
 		}
 
@@ -255,9 +250,7 @@ fn var ZlibEncoder.encode_bytes(data Bytes, flush_code Int) Bytes {
 		if last { break }
 	}
 
-	if produced_total == 0 { return Bytes([]) }
-
-	return msrt_bytes_from_ptr(out_buf.as_const(), produced_total)
+	return acc.build()
 }
 
 fn var ZlibEncoder.push(data Bytes) Bytes {
@@ -275,7 +268,6 @@ fn var ZlibEncoder.end() Bytes {
 
 export fn zlib_encoder_inactive() ZlibEncoder {
 	return ZlibEncoder(
-		out_cap: 0,
 		active: false,
 		finished: true,
 		strm: null,
@@ -325,12 +317,11 @@ export fn zlib_encoder_new(format, level Int) ZlibEncoder! {
 		hptr Ptr[GzHeader] := head_raw
 		var h = hptr.read()
 		h.os = to_cint(UNKNOWN_OS)
-		hptr.write(h)
+		store_header(hptr, h)
 		head = hptr
 	}
 
 	var enc = ZlibEncoder(
-		out_cap: OUTPUT_CHUNK,
 		active: false,
 		finished: false,
 		strm: strm,
@@ -370,14 +361,13 @@ export fn zlib_compress(data Bytes, format, level Int, max_bytes Int?) Bytes! {
 	var enc = zlib_encoder_new(format, level)?
 	strm := enc.strm
 	in_buf := enc.in_buf
-	out0 := enc.out_buf
-	if strm == null or in_buf == null or out0 == null { return error(failed()) }
+	out_buf := enc.out_buf
+	if strm == null or in_buf == null or out_buf == null { return error(failed()) }
 
-	var out_buf = out0
+	var acc = BytesBuilder()
 	in_len := data.length()
 	var in_off = 0
 	var total = 0
-	var cap = enc.out_cap
 
 	while true {
 		in_rem := in_len - in_off
@@ -389,30 +379,21 @@ export fn zlib_compress(data Bytes, format, level Int, max_bytes Int?) Bytes! {
 		var s_in = strm.read()
 		s_in.next_in = if in_step == 0 { null } else { in_buf.as_const() }
 		s_in.avail_in = to_cuint(in_step)
-		strm.write(s_in)
+		store_stream(strm, s_in)
 
 		while true {
-			if cap - total == 0 {
-				new_cap := cap * 2
-				grown := realloc(out_buf, to_csize(new_cap))
-				if grown == null { return error(failed()) }
-
-				out_buf = grown
-				enc.out_buf = out_buf
-				enc.out_cap = new_cap
-				cap = new_cap
-			}
-
-			avail := cap - total
-			out_step := if avail > OUTPUT_CALL_MAX { OUTPUT_CALL_MAX } else { avail }
 			var s = strm.read()
-			s.next_out = out_buf.at(total)
-			s.avail_out = to_cuint(out_step)
-			strm.write(s)
+			s.next_out = out_buf
+			s.avail_out = to_cuint(OUTPUT_CHUNK)
+			store_stream(strm, s)
 			void deflate(strm, to_cint(flush))
 
 			s2 := strm.read()
-			total += out_step - s2.avail_out.to_int()
+			produced := OUTPUT_CHUNK - s2.avail_out.to_int()
+			total += produced
+			if produced > 0 {
+				acc.append_bytes(msrt_bytes_from_ptr(out_buf.as_const(), produced))
+			}
 
 			if max_bytes != null {
 				limit := max_bytes
@@ -426,13 +407,10 @@ export fn zlib_compress(data Bytes, format, level Int, max_bytes Int?) Bytes! {
 		if last { break }
 	}
 
-	if total == 0 { return ok(Bytes([])) }
-
-	return ok(msrt_bytes_from_ptr(out_buf.as_const(), total))
+	return ok(acc.build())
 }
 
 export type ZlibDecoder {
-	out_cap Int
 	has_max Bool
 	max_bytes, total Int
 	gzip, ended, done Bool
@@ -481,14 +459,12 @@ fn var ZlibDecoder.step(data Bytes, eof Bool) Bytes! {
 
 	strm := self.strm
 	in_buf := self.in_buf
-	out0 := self.out_buf
-	if strm == null or in_buf == null or out0 == null { return error(failed()) }
+	out_buf := self.out_buf
+	if strm == null or in_buf == null or out_buf == null { return error(failed()) }
 
-	var out_buf = out0
+	var acc = BytesBuilder()
 	in_len := data.length()
 	var in_off = 0
-	var produced_total = 0
-	var cap = self.out_cap
 
 	while true {
 		if self.done or (self.ended and not self.gzip) {
@@ -513,33 +489,24 @@ fn var ZlibDecoder.step(data Bytes, eof Bool) Bytes! {
 		var s_in = strm.read()
 		s_in.next_in = if in_step == 0 { null } else { in_buf.as_const() }
 		s_in.avail_in = to_cuint(in_step)
-		strm.write(s_in)
+		store_stream(strm, s_in)
 
 		var last_code = Z_OK
 		var avail_in_after = 0
 
 		while true {
-			if cap - produced_total == 0 {
-				new_cap := cap * 2
-				grown := realloc(out_buf, to_csize(new_cap))
-				if grown == null { return error(failed()) }
-
-				out_buf = grown
-				self.out_buf = out_buf
-				self.out_cap = new_cap
-				cap = new_cap
-			}
-
-			out_step := self.room_for(cap - produced_total)
+			out_step := self.room_for(OUTPUT_CHUNK)
 			var s = strm.read()
-			s.next_out = out_buf.at(produced_total)
+			s.next_out = out_buf
 			s.avail_out = to_cuint(out_step)
-			strm.write(s)
+			store_stream(strm, s)
 
 			code := inflate(strm, to_cint(Z_NO_FLUSH)).to_int()
 			s2 := strm.read()
 			produced := out_step - s2.avail_out.to_int()
-			produced_total += produced
+			if produced > 0 {
+				acc.append_bytes(msrt_bytes_from_ptr(out_buf.as_const(), produced))
+			}
 
 			if self.total > I64_MAX - produced {
 				self.total = I64_MAX
@@ -581,9 +548,7 @@ fn var ZlibDecoder.step(data Bytes, eof Bool) Bytes! {
 		}
 	}
 
-	if produced_total == 0 { return ok(Bytes([])) }
-
-	return ok(msrt_bytes_from_ptr(out_buf.as_const(), produced_total))
+	return ok(acc.build())
 }
 
 fn var ZlibDecoder.push(data Bytes) Bytes! {
@@ -596,7 +561,6 @@ fn var ZlibDecoder.end() Bytes! {
 
 export fn zlib_decoder_inactive() ZlibDecoder {
 	return ZlibDecoder(
-		out_cap: 0,
 		has_max: false,
 		max_bytes: 0,
 		total: 0,
@@ -642,7 +606,6 @@ export fn zlib_decoder_new(format Int, max_bytes Int?) ZlibDecoder! {
 	}
 
 	var dec = ZlibDecoder(
-		out_cap: OUTPUT_CHUNK,
 		has_max: max_bytes != null,
 		max_bytes: limit,
 		total: 0,
