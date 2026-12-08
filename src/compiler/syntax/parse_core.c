@@ -1,5 +1,4 @@
-/* Owns the parser state helpers: failures, token access, scratch lists, token descriptions and node
- * construction. */
+/* Owns parser state primitives, failures, descriptions, AST constructors, and operator/keyword tables. */
 #include "compiler/syntax/parse_internal.h"
 
 const char PARSE_HIDDEN_ITEM[] = "for item";
@@ -7,10 +6,9 @@ const char PARSE_HIDDEN_ITEM[] = "for item";
 static const char IS_HINT[] = "; there is no 'is' operator: write '==' to compare values, or 'match value { ... }' "
                               "to test which alternative a "
                               "value is";
-/* After a postfix `?`, a value means the writer meant a conditional. */
 static const char TERNARY_HINT[] = "; there is no 'c ? a : b': a postfix '?' passes an error or null on; choose with if c { a } else { b }";
 
-/* ---- failure ---- */
+/* ---- failure and scratch helpers ---- */
 
 MsDiag *parse_diag(Parser *p, MsPos pos, MsSpan message) {
   *p->diag = (MsDiag){.pos = pos, .message = message};
@@ -48,73 +46,6 @@ MsSpan parse_fmt_(Parser *p, const char *format, ...) {
   return message;
 }
 
-MsToken parse_peek(const Parser *p) {
-  return p->tokens[p->at];
-}
-
-MsTok parse_kind(const Parser *p) {
-  return (MsTok)p->tokens[p->at].kind;
-}
-
-/* Token n ahead of the current one, clamped to the final Eof. */
-MsToken parse_ahead(const Parser *p, size_t n) {
-  size_t index = p->at + n;
-  return p->tokens[index < p->ntokens ? index : p->ntokens - 1];
-}
-
-MsToken parse_previous(const Parser *p) {
-  return p->tokens[p->at - 1];
-}
-
-MsSpan parse_text(const Parser *p, MsToken t) {
-  return ms_span_of(p->source.ptr + t.lo, t.hi - t.lo);
-}
-
-bool parse_text_is(const Parser *p, MsToken t, const char *word) {
-  return ms_span_is_text(parse_text(p, t), word);
-}
-
-MsName parse_sym(Parser *p, MsToken t) {
-  return ms_names_intern(p->names, parse_text(p, t));
-}
-
-MsName parse_intern(Parser *p, const char *text) {
-  return ms_names_intern(p->names, ms_span_of_text(text));
-}
-
-bool parse_take(Parser *p, MsTok k) {
-  if (parse_kind(p) == k) {
-    p->at++;
-    return true;
-  }
-  return false;
-}
-
-MsToken parse_next(Parser *p) {
-  MsToken t = parse_peek(p);
-  p->at++;
-  return t;
-}
-
-uint32_t parse_new_id(Parser *p) {
-  return p->next_id++;
-}
-
-/* ---- scratch lists ---- */
-
-size_t parse_mark(Parser *p) {
-  return p->scratch->len;
-}
-
-void parse_push(Parser *p, const void *item, size_t size) {
-  __builtin_memcpy(scratch_list_extend(p->scratch, size), item, size);
-}
-
-void parse_push_ptr(Parser *p, const void *ptr) {
-  parse_push(p, &ptr, sizeof ptr);
-}
-
-/* Copies the items pushed since `m` into the arena and drops them from the scratch stack. */
 void *parse_finish(Parser *p, size_t m, uint32_t *len, size_t size, size_t align) {
   size_t bytes = p->scratch->len - m;
   *len = (uint32_t)(bytes / size);
@@ -126,31 +57,18 @@ void *parse_finish(Parser *p, size_t m, uint32_t *len, size_t size, size_t align
   return out;
 }
 
-/* ---- the shared byte stack ---- */
-
 void parse_bytes_append(Parser *p, MsSpan text) {
   if (text.len != 0) {
     __builtin_memcpy(scratch_list_extend(p->bytes, text.len), text.ptr, text.len);
   }
 }
 
-void parse_bytes_byte(Parser *p, uint8_t byte) {
-  scratch_list_push(p->bytes, byte);
-}
-
-/* The bytes pushed since `mark`; valid until the next push. */
-MsSpan parse_bytes_since(const Parser *p, size_t mark) {
-  return ms_span_of(p->bytes->ptr + mark, p->bytes->len - mark);
-}
-
-/* Moves the bytes pushed since `mark` into the arena and drops them from the stack. */
 MsSpan parse_bytes_take(Parser *p, size_t mark) {
   MsSpan text = ms_arena_copy(p->arena, parse_bytes_since(p, mark));
   p->bytes->len = mark;
   return text;
 }
 
-/* The name `prefix` followed by the decimal `number`. */
 MsName parse_numbered_name(Parser *p, const char *prefix, uint32_t number) {
   return ms_names_intern(p->names, ms_message_format(p->arena, "%s%u", prefix, number));
 }
@@ -204,7 +122,6 @@ static bool kind_is(const char *kind, const char *spelling) {
   return ms_span_is_text(ms_span_of_text(kind), spelling);
 }
 
-/* The hint for a name expected where `found` stands. */
 static MsSpan need_name_hint(Parser *p, MsToken found) {
   MsSpan found_text = parse_text(p, found);
   MsTok fk = (MsTok)found.kind;
@@ -220,15 +137,12 @@ static MsSpan need_name_hint(Parser *p, MsToken found) {
                            "bindings need a real name such as item, unused or ignored");
   }
   const char *fs = ms_tok_str(fk);
-  if (ms_span_is_text(found_text, fs) && found_text.len > 0 &&
-      ((found_text.ptr[0] >= 'a' && found_text.ptr[0] <= 'z') ||
-       (found_text.ptr[0] >= 'A' && found_text.ptr[0] <= 'Z'))) {
+  if (ms_span_is_text(found_text, fs) && found_text.len > 0 && ms_ascii_is_alpha(found_text.ptr[0])) {
     return parse_fmt(p, "; '%S' is a reserved word and cannot be used as a name", found_text);
   }
   return ms_span_of_text("");
 }
 
-/* The expected-token hint; `kind` is the expected kind's spelling. */
 static MsSpan need_hint(Parser *p, const char *kd, MsToken found) {
   MsSpan found_text = parse_text(p, found);
   MsTok fk = (MsTok)found.kind;
@@ -297,7 +211,6 @@ void parse_fail(Parser *p, MsToken t, MsSpan message) {
   }
 }
 
-/* Fails on `first` with a replacement of the range first.pos..last.end. */
 void parse_fail_fix_range(Parser *p, MsToken first, MsToken last, MsSpan message, MsSpan replacement) {
   MsDiag *d = parse_diag(p, first.pos, message);
   if (last.end.line > 0) {
@@ -314,8 +227,6 @@ void parse_fail_fix(Parser *p, MsToken t, MsSpan message, MsSpan replacement) {
   parse_fail_fix_range(p, t, t, message, replacement);
 }
 
-/* A symbolic operator can touch either operand; its word replacement needs separation wherever it
- * would otherwise join an identifier or number. */
 void parse_fail_word_operator(Parser *p, MsToken first, MsToken last, MsSpan message, const char *word) {
   MsStrBuild builder = ms_strbuild_new();
   if (first.lo > 0 && ms_ascii_is_ident(p->source.ptr[first.lo - 1])) {
@@ -330,7 +241,6 @@ void parse_fail_word_operator(Parser *p, MsToken first, MsToken last, MsSpan mes
   parse_fail_fix_range(p, first, last, message, replacement);
 }
 
-/* Reports `&&` or `||` written for the word operators `and` and `or`, and returns whether it did. */
 bool parse_doubled_operator(Parser *p, MsToken first) {
   if (first.kind != MS_T_Amp && first.kind != MS_T_Pipe) {
     return false;
@@ -369,7 +279,6 @@ MS_NODISCARD bool parse_need(Parser *p, MsTok k) {
   return parse_need_token(p, k, &ignored);
 }
 
-/* Consumes the contextual word `from` that ends an import's names. */
 MS_NODISCARD bool parse_need_from(Parser *p) {
   MsToken t = parse_peek(p);
   if (t.kind == MS_T_Name && parse_text_is(p, t, "from")) {
@@ -377,15 +286,12 @@ MS_NODISCARD bool parse_need_from(Parser *p) {
     return true;
   }
   MsSpan dt = parse_describe(p, t);
-  MsSpan hint = need_hint(p, "from", t);
-  parse_fail(p, t, parse_fmt(p, "expected 'from', found %S%S", dt, hint));
+  parse_fail(p, t, parse_fmt(p, "expected 'from', found %S%S", dt, need_hint(p, "from", t)));
   return false;
 }
 
-/* A legacy `case` prefix, including the spaces before a following name on the same line. */
 bool parse_legacy_case_prefix(const Parser *p, MsToken *out) {
-  MsToken prefix = parse_peek(p);
-  MsToken nx = parse_ahead(p, 1);
+  MsToken prefix = parse_peek(p), nx = parse_ahead(p, 1);
   if (prefix.kind != MS_T_Name || !parse_text_is(p, prefix, "case") || nx.kind != MS_T_Name ||
       prefix.pos.line != nx.pos.line) {
     return false;
@@ -412,7 +318,6 @@ MS_NODISCARD bool parse_link(Parser *p, size_t *links) {
   return true;
 }
 
-/* Counts one level of nesting; the caller decrements depth when it is done. */
 MS_NODISCARD bool parse_enter(Parser *p) {
   p->depth++;
   if (p->depth > MS_MAX_NESTING) {
@@ -421,47 +326,37 @@ MS_NODISCARD bool parse_enter(Parser *p) {
       return false;
     }
     parse_fail(p, parse_peek(p),
-               parse_fmt(p,
-                         "nesting exceeds %u levels; split the expression, type, or block into named parts",
+               parse_fmt(p, "nesting exceeds %u levels; split the expression, type, or block into named parts",
                          MS_MAX_NESTING));
     return false;
   }
   return true;
 }
 
-/* The advice after "expected end of statement" for the token `t` that followed it. */
 static const char *end_hint(Parser *p, MsToken t) {
   bool prev_new = p->at > 0 && parse_text_is(p, parse_previous(p), "new");
   MsSpan prev_word = p->at > 0 ? parse_text(p, parse_previous(p)) : ms_span_of_text("");
-  const char *hint;
-  if (ms_span_is_text(prev_word, "def") && t.kind == MS_T_Name) {
-    hint = "; there is no 'def': declare a function with 'fn name(a Int) Int { ... }'";
-  } else if (ms_span_is_text(prev_word, "lambda")) {
-    hint = "; there is no 'lambda': write an anonymous function as 'x => x + 1'";
-  } else if (ms_span_is_text(prev_word, "elif")) {
-    hint = "; there is no 'elif': write 'else if <condition> { ... }' for a further branch";
-  } else if (t.kind == MS_T_Name && parse_text_is(p, t, "is")) {
-    hint = IS_HINT;
-  } else if (t.kind == MS_T_Name && prev_new) {
-    hint = "; there is no 'new': construct a value by calling the type, Name(field: value)";
-  } else if (t.kind == MS_T_If) {
-    hint = "; there is no inline conditional expression 'a if c else b': write 'if c { a } else { b }', or use an "
-           "if statement";
-  } else if (p->at > 0 && parse_previous(p).kind == MS_T_Question) {
-    hint = TERNARY_HINT;
-  } else if (t.kind == MS_T_Question) {
-    hint = "; '?' after a Result call propagates its error, and is not '?\?' or 'c ? a : b': test an "
-           "nullable with 'if v != null { ... }' or give it a default with 'v or default', chain with 'a?.b', and "
-           "write a conditional as 'if c { a } else { b }'";
-  } else if (t.kind == MS_T_Comma) {
-    hint = "; commas separate items only inside (), [] or {}: put each field, case, or statement on its own "
-           "line";
-  } else if (t.kind == MS_T_LBrace) {
-    hint = "; a '{' here would be a map literal; a block opens after a header, as in if c { ... }";
-  } else {
-    hint = "; put one statement per line, and join operands with an operator or a comma inside brackets";
-  }
-  return hint;
+  if (ms_span_is_text(prev_word, "def") && t.kind == MS_T_Name)
+    return "; there is no 'def': declare a function with 'fn name(a Int) Int { ... }'";
+  if (ms_span_is_text(prev_word, "lambda"))
+    return "; there is no 'lambda': write an anonymous function as 'x => x + 1'";
+  if (ms_span_is_text(prev_word, "elif"))
+    return "; there is no 'elif': write 'else if <condition> { ... }' for a further branch";
+  if (t.kind == MS_T_Name && parse_text_is(p, t, "is"))
+    return IS_HINT;
+  if (t.kind == MS_T_Name && prev_new)
+    return "; there is no 'new': construct a value by calling the type, Name(field: value)";
+  if (t.kind == MS_T_If)
+    return "; there is no inline conditional expression 'a if c else b': write 'if c { a } else { b }', or use an if statement";
+  if (p->at > 0 && parse_previous(p).kind == MS_T_Question)
+    return TERNARY_HINT;
+  if (t.kind == MS_T_Question)
+    return "; '?' after a Result call propagates its error, and is not '?\?' or 'c ? a : b': test an nullable with 'if v != null { ... }' or give it a default with 'v or default', chain with 'a?.b', and write a conditional as 'if c { a } else { b }'";
+  if (t.kind == MS_T_Comma)
+    return "; commas separate items only inside (), [] or {}: put each field, case, or statement on its own line";
+  if (t.kind == MS_T_LBrace)
+    return "; a '{' here would be a map literal; a block opens after a header, as in if c { ... }";
+  return "; put one statement per line, and join operands with an operator or a comma inside brackets";
 }
 
 MS_NODISCARD bool parse_end(Parser *p) {
@@ -505,54 +400,12 @@ MS_NODISCARD bool parse_end(Parser *p) {
     parse_fail(p, t, ms_span_of_text("there is no '->'; a closure is written x => x + 1"));
     return false;
   }
-  const char *hint = end_hint(p, t);
-  MsSpan dt = parse_describe(p, t);
-  parse_fail(p, t, parse_fmt(p, "expected end of statement, found %S%s", dt, hint));
+  parse_fail(p, t, parse_fmt(p, "expected end of statement, found %S%s", parse_describe(p, t), end_hint(p, t)));
   return false;
 }
 
-MS_NODISCARD bool parse_push_typ(Parser *p) {
-  MsTypeRef *element = NULL;
-  if (!parse_typ(p, &element))
-    return false;
-  parse_push_ptr(p, element);
-  return true;
-}
+/* ---- node construction and balanced delimiter lookahead ---- */
 
-MS_NODISCARD bool parse_push_named_type(Parser *p) {
-  MsTypeRef *element = NULL;
-  if (!parse_named_type(p, &element))
-    return false;
-  parse_push_ptr(p, element);
-  return true;
-}
-
-MS_NODISCARD bool parse_push_pattern(Parser *p) {
-  MsPattern *element = NULL;
-  if (!parse_pattern(p, &element))
-    return false;
-  parse_push_ptr(p, element);
-  return true;
-}
-
-MS_NODISCARD bool parse_push_expression(Parser *p, int min) {
-  MsExpr *element = NULL;
-  if (!parse_expression(p, min, &element))
-    return false;
-  parse_push_ptr(p, element);
-  return true;
-}
-
-MS_NODISCARD bool parse_push_binding(Parser *p, bool is_mutable, const MsPos *group, MsPos pos) {
-  MsStmt *element = NULL;
-  if (!parse_binding(p, is_mutable, group, pos, &element))
-    return false;
-  parse_push_ptr(p, element);
-  return true;
-}
-/* ---- node construction ---- */
-
-/* An expression ending at the previous token. */
 MsExpr *parse_mk(Parser *p, MsPos pos, MsExprKind k) {
   MsExpr *e = MS_ARENA_NEW(p->arena, MsExpr);
   e->id = parse_new_id(p);
@@ -604,4 +457,183 @@ MsParam *parse_mk_param(Parser *p, MsPos pos, MsName name, MsTypeRef *ty, MsExpr
   m->is_mutable = is_mutable;
   m->moving = moving;
   return m;
+}
+
+bool parse_balanced_followed_by(const Parser *p, size_t open_at, MsTok next_kind) {
+  size_t depth = 0;
+  for (size_t i = open_at; i < p->ntokens; i++) {
+    MsTok k = (MsTok)p->tokens[i].kind;
+    if (k == MS_T_LParen || k == MS_T_LBracket || k == MS_T_LBrace) {
+      depth++;
+    } else if (k == MS_T_RParen || k == MS_T_RBracket || k == MS_T_RBrace) {
+      if (depth == 0) {
+        return false;
+      }
+      if (--depth == 0) {
+        return i + 1 < p->ntokens && p->tokens[i + 1].kind == next_kind;
+      }
+    } else if (k == MS_T_Newline || k == MS_T_Eof) {
+      return false;
+    }
+  }
+  return false;
+}
+
+/* ---- type-bracket map, operator table, and foreign declaration table ---- */
+
+static bool type_token(MsTok k) {
+  switch (k) {
+  case MS_T_Name:
+  case MS_T_Dot:
+  case MS_T_LBracket:
+  case MS_T_RBracket:
+  case MS_T_Comma:
+  case MS_T_Question:
+  case MS_T_Bang:
+  case MS_T_Fn:
+  case MS_T_Var:
+  case MS_T_LParen:
+  case MS_T_RParen:
+    return true;
+  default:
+    return false;
+  }
+}
+
+typedef struct OpenBracket {
+  size_t at;
+  bool ok;
+} OpenBracket;
+
+MS_LIST_DEFINE(OpenList, open_list, OpenBracket)
+
+uint64_t *parse_compute_type_brackets(MsArena *arena, const MsToken *tokens, size_t count) {
+  size_t words = (count + 63) / 64;
+  uint64_t *bits = MS_ARENA_NEW_ARRAY(arena, uint64_t, words ? words : 1);
+  OpenList open = {0};
+  for (size_t at = 0; at < count; at++) {
+    MsTok kind = (MsTok)tokens[at].kind;
+    if (kind == MS_T_LBracket) {
+      open_list_push(&open, (OpenBracket){at, true});
+    } else if (kind == MS_T_RBracket) {
+      OpenBracket closed;
+      if (open_list_pop(&open, &closed)) {
+        if (closed.ok) {
+          bits[closed.at / 64] |= (uint64_t)1 << (closed.at % 64);
+        }
+        if (open.len != 0) {
+          open_list_last(&open)->ok &= closed.ok;
+        }
+      }
+    } else if (!type_token(kind) && open.len != 0) {
+      open_list_last(&open)->ok = false;
+    }
+  }
+  open_list_free(&open);
+  return bits;
+}
+
+typedef struct BinOpInfo {
+  MsTok tok;
+  uint8_t prec;
+  bool arith;
+  const char *str;
+} BinOpInfo;
+
+static const BinOpInfo BIN_OPS[] = {
+    [MS_B_OR] = {MS_T_Or, 1, false, "or"},         [MS_B_AND] = {MS_T_And, 2, false, "and"},
+    [MS_B_EQ] = {MS_T_EqEq, 4, false, "=="},       [MS_B_NE] = {MS_T_NotEq, 4, false, "!="},
+    [MS_B_LT] = {MS_T_Lt, 4, false, "<"},          [MS_B_GT] = {MS_T_Gt, 4, false, ">"},
+    [MS_B_LE] = {MS_T_Le, 4, false, "<="},         [MS_B_GE] = {MS_T_Ge, 4, false, ">="},
+    [MS_B_ADD] = {MS_T_Plus, 10, true, "+"},       [MS_B_SUB] = {MS_T_Minus, 10, true, "-"},
+    [MS_B_MUL] = {MS_T_Star, 11, true, "*"},       [MS_B_DIV] = {MS_T_Slash, 11, true, "/"},
+    [MS_B_REM] = {MS_T_Percent, 11, true, "%"},    [MS_B_BITAND] = {MS_T_Amp, 8, true, "&"},
+    [MS_B_BITOR] = {MS_T_Pipe, 6, true, "|"},      [MS_B_BITXOR] = {MS_T_Caret, 7, true, "^"},
+    [MS_B_SHL] = {MS_T_Shl, 9, true, "<<"},        [MS_B_SHR] = {MS_T_Shr, 9, true, ">>"},
+    [MS_B_USHR] = {MS_T_Ushr, 9, true, ">>>"},
+};
+
+bool parse_binary_op(MsTok k, MsBinaryOp *op) {
+  for (size_t i = 0; i < MS_COUNT_OF(BIN_OPS); i++) {
+    if (BIN_OPS[i].tok == k) {
+      *op = (MsBinaryOp)i;
+      return true;
+    }
+  }
+  return false;
+}
+
+bool parse_arith_op(MsTok k, MsBinaryOp *op) {
+  MsBinaryOp tmp;
+  if (parse_binary_op(k, &tmp) && BIN_OPS[tmp].arith) {
+    *op = tmp;
+    return true;
+  }
+  return false;
+}
+
+const char *ms_unary_str(MsUnaryOp op) {
+  static const char *const s[] = {"not", "-", "+", "try", "~"};
+  return op < MS_COUNT_OF(s) ? s[op] : "try";
+}
+
+const char *ms_binary_str(MsBinaryOp op) {
+  return BIN_OPS[op].str;
+}
+
+int ms_binary_precedence(MsBinaryOp op) {
+  return BIN_OPS[op].prec;
+}
+
+bool parse_foreign_declaration(Parser *p, MsToken t, MsSpan *message, const char **replacement) {
+  if (t.kind == MS_T_Var) {
+    *message = ms_span_of_text("module level holds only constants (NAME := value); keep mutable state in a "
+                               "'var' inside a fn, or in a field of a type");
+    *replacement = NULL;
+    return true;
+  }
+  if (t.kind != MS_T_Name) {
+    return false;
+  }
+  static const struct {
+    const char *words[9];
+    const char *rep;
+    const char *advice;
+  } rules[] = {
+      {{"function", "def", "func", "fun", "sub"},
+       "fn",
+       "declare a function as 'fn name(a Int) Int { ... }' with the result type after the parameters"},
+      {{"class", "struct", "record", "data"},
+       "type",
+       "declare a type with 'type Name { ... }' and 'field Type' lines, then add methods as 'fn Name.method(...)' after it"},
+      {{"union", "variant", "sealed"},
+       "enum",
+       "declare an enum with 'enum Name { ... }' and one 'Variant' or 'Variant(field Type)' line each"},
+      {{"trait", "protocol", "abstract"},
+       "interface",
+       "declare a contract with 'interface Name { ... }' and method signatures, then give a type methods that match it, 'fn Type.operation(...)'"},
+      {{"const", "val", "final", "let"},
+       NULL,
+       "write 'NAME := value' (or 'NAME: Type := value') for a module constant"},
+      {{"pub", "public"},
+       "export",
+       "write 'export' before the declaration to make it visible to other modules"},
+      {{"use", "require", "include", "using", "from"},
+       "import",
+       "imports read: import name from \"path.ms\""},
+      {{"static", "private", "internal", "async", "extern", "package", "namespace", "module"},
+       NULL,
+       "there is no such modifier; top level holds only import, fn, type, enum, interface, and test, constants (NAME := value), optionally prefixed by export"},
+  };
+  MsSpan w = parse_text(p, t);
+  for (size_t i = 0; i < MS_COUNT_OF(rules); i++) {
+    for (size_t j = 0; rules[i].words[j] != NULL; j++) {
+      if (ms_span_is_text(w, rules[i].words[j])) {
+        *message = parse_fmt(p, "'%S' is not a Manuscript declaration keyword; %s", w, rules[i].advice);
+        *replacement = rules[i].rep;
+        return true;
+      }
+    }
+  }
+  return false;
 }

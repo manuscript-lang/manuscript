@@ -19,12 +19,8 @@ MS_NODISCARD static bool pattern_list(Parser *p, MsToken t, MsPattern **out) {
     for (;;) {
       if (!parse_push_pattern(p))
         return false;
-      if (!parse_take(p, MS_T_Comma)) {
+      if (parse_list_stop(p, MS_T_RBracket))
         break;
-      }
-      if (parse_kind(p) == MS_T_RBracket) {
-        break;
-      }
     }
     if (!parse_need(p, MS_T_RBracket))
       return false;
@@ -53,12 +49,8 @@ MS_NODISCARD static bool pattern_fields(Parser *p, MsToken t, MsPattern **out) {
     }
     MsPatternField f = {name.pos, parse_sym(p, name), child};
     parse_push(p, &f, sizeof f);
-    if (!parse_take(p, MS_T_Comma)) {
+    if (parse_list_stop(p, MS_T_RBrace))
       break;
-    }
-    if (parse_kind(p) == MS_T_RBrace) {
-      break;
-    }
   }
   if (!parse_need(p, MS_T_RBrace))
     return false;
@@ -194,32 +186,8 @@ bool parse_binding_ahead(const Parser *p) {
     }
     return typed_binding_ahead(p);
   case MS_T_LBracket:
-  case MS_T_LBrace: {
-    size_t depth = 0;
-    for (size_t i = p->at; i < p->ntokens; i++) {
-      switch (p->tokens[i].kind) {
-      case MS_T_LParen:
-      case MS_T_LBracket:
-      case MS_T_LBrace:
-        depth++;
-        break;
-      case MS_T_RParen:
-      case MS_T_RBracket:
-      case MS_T_RBrace:
-        depth--;
-        if (depth == 0) {
-          return i + 1 < p->ntokens && p->tokens[i + 1].kind == MS_T_ColonAssign;
-        }
-        break;
-      case MS_T_Newline:
-      case MS_T_Eof:
-        return false;
-      default:
-        break;
-      }
-    }
-    return false;
-  }
+  case MS_T_LBrace:
+    return parse_balanced_followed_by(p, p->at, MS_T_ColonAssign);
   default:
     return false;
   }
@@ -564,6 +532,18 @@ static MsExpr *mk_binary_at(Parser *p, MsToken op, MsBinaryOp bop, MsExpr *left,
   return e;
 }
 
+MS_NODISCARD static bool compound_rhs(Parser *p, MsToken op, MsExpr *copy, MsBinaryOp *bop_out, MsExpr **value_out) {
+  p->at += 2;
+  MsBinaryOp bop;
+  parse_arith_op((MsTok)op.kind, &bop);
+  MsExpr *right = NULL;
+  if (!parse_expression(p, 0, &right))
+    return false;
+  *bop_out = bop;
+  *value_out = mk_binary_at(p, op, bop, copy, right);
+  return true;
+}
+
 /* `target op= value` as the assignment `target = target op value`. */
 MS_NODISCARD bool parse_compound(Parser *p, MsToken start, MsExpr *e, MsStmt *st) {
   MsToken op = parse_peek(p);
@@ -572,13 +552,10 @@ MS_NODISCARD bool parse_compound(Parser *p, MsToken start, MsExpr *e, MsStmt *st
   MsExpr *copy = plain ? parse_clone_chain(p, e) : NULL;
   MsExpr *l = NULL, *ix = NULL;
   MsBinaryOp bop;
+  MsExpr *value = NULL;
   if (copy != NULL && ms_expr_index(e, &l, &ix)) {
-    p->at += 2;
-    parse_arith_op((MsTok)op.kind, &bop);
-    MsExpr *right = NULL;
-    if (!parse_expression(p, 0, &right))
+    if (!compound_rhs(p, op, copy, &bop, &value))
       return false;
-    MsExpr *value = mk_binary_at(p, op, bop, copy, right);
     st->kind = MS_S_CALL;
     st->u.expr = parse_index_set(p, e->pos, l, ix, value, true);
     return true;
@@ -596,12 +573,8 @@ MS_NODISCARD bool parse_compound(Parser *p, MsToken start, MsExpr *e, MsStmt *st
     d->end = equal.end;
     return false;
   }
-  p->at += 2;
-  parse_arith_op((MsTok)op.kind, &bop);
-  MsExpr *right = NULL;
-  if (!parse_expression(p, 0, &right))
+  if (!compound_rhs(p, op, copy, &bop, &value))
     return false;
-  MsExpr *value = mk_binary_at(p, op, bop, copy, right);
   st->kind = MS_S_ASSIGN;
   st->u.assign.has_compound = true;
   st->u.assign.compound = (uint8_t)bop;

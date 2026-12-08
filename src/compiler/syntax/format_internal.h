@@ -48,7 +48,6 @@ MS_LIST_DEFINE(SpanList, span_list, MsSpan)
 MS_LIST_DEFINE(RangeList, range_list, MsByteRange)
 MS_LIST_DEFINE(U32List, u32_list, uint32_t)
 MS_LIST_DEFINE(TokenList, token_list, MsToken)
-MS_LIST_DEFINE(FlagList, flag_list, bool)
 MS_LIST_DEFINE(IndexList, index_list, size_t)
 
 /* ---- text ---- */
@@ -71,17 +70,6 @@ static inline bool fmt_starts(MsSpan s, const char *prefix) {
 
 static inline bool fmt_ends(MsSpan s, const char *suffix) {
   return ms_span_ends_with_text(s, suffix);
-}
-
-/* Bytewise order: negative, zero or positive. */
-static inline int fmt_compare(MsSpan a, MsSpan b) {
-  size_t common = a.len < b.len ? a.len : b.len;
-  for (size_t index = 0; index < common; index++) {
-    if (a.ptr[index] != b.ptr[index]) {
-      return a.ptr[index] < b.ptr[index] ? -1 : 1;
-    }
-  }
-  return a.len == b.len ? 0 : (a.len < b.len ? -1 : 1);
 }
 
 /* The offset of the first `needle` in `hay` (an empty needle matches at 0), or FMT_NONE. */
@@ -240,13 +228,21 @@ static inline bool fmt_is_comparison(MsTok k) {
   return k == MS_T_EqEq || k == MS_T_NotEq || k == MS_T_Lt || k == MS_T_Gt || k == MS_T_Le || k == MS_T_Ge;
 }
 
+/* Defined in parse_core.c (parse_internal.h). */
+bool parse_binary_op(MsTok k, MsBinaryOp *op);
+bool parse_arith_op(MsTok k, MsBinaryOp *op);
+
 static inline bool fmt_is_arith(MsTok k) {
-  return k == MS_T_Plus || k == MS_T_Minus || k == MS_T_Star || k == MS_T_Slash || k == MS_T_Percent ||
-         k == MS_T_Amp || k == MS_T_Pipe || k == MS_T_Caret || k == MS_T_Shl || k == MS_T_Shr || k == MS_T_Ushr;
+  MsBinaryOp op;
+  return parse_arith_op(k, &op);
 }
 
 static inline bool fmt_is_open(MsTok k) {
   return k == MS_T_LParen || k == MS_T_LBracket || k == MS_T_LBrace;
+}
+
+static inline bool fmt_is_close(MsTok k) {
+  return k == MS_T_RParen || k == MS_T_RBracket || k == MS_T_RBrace;
 }
 
 /* Whether a space separates `tokens[at - 1]` and `tokens[at]` on one line of code. */
@@ -288,16 +284,12 @@ static inline bool fmt_lex(Fmt *f, MsSpan source, MsLexed *lexed) {
 
 /* ---- syntax helpers shared by the passes ---- */
 
-/* The statements of a lambda body without the bindings the parser made for destructured parameters. */
-MsStmts fmt_written_body(const MsExpr *lambda);
 /* A lambda whose body is a suite of several statements. */
 bool fmt_block_lambda(const MsExpr *e);
 /* The statement's value expression, or NULL. */
 const MsExpr *fmt_statement_value(const MsStmt *s);
 /* A lambda or a written match, seen through prefix operators. */
 bool fmt_suite_expression(const MsExpr *e);
-/* A written `match`, not the Bool match an `if` expression stands for. */
-bool fmt_is_written_match(const MsExpr *e);
 /* Whether the parser made this binding for a destructuring `for` or lambda parameter. */
 bool fmt_is_destructure_head(const MsStmt *s);
 
@@ -312,31 +304,23 @@ MS_LIST_DEFINE(EditList, edit_list, FmtEdit)
 
 /* The source with source-ordered, nonoverlapping edits applied. */
 MsSpan fmt_apply_edits(Fmt *f, MsSpan source, const FmtEdit *edits, size_t count);
-/* Drops the `Error` of each written `T!Error`: `T!` already means that. False when there is none. */
-bool fmt_drop_default_error(Fmt *f, const MsModule *module, MsSpan text, MsSpan *out);
+/* Sorts `edits` by start offset, drops overlapping later edits, applies them and frees `*edits`. */
+bool fmt_sort_and_apply_edits(Fmt *f, MsSpan source, EditList *edits, MsSpan *out);
 
-/* ---- passes ---- */
+/* ---- passes & shared helpers ---- */
 
-/* Statement compaction (format_compact.c): the compacted source, or false when nothing changes. */
-bool fmt_compact(Fmt *f, const MsModule *module, MsSpan source, MsSpan *out);
-/* Expression layout (format_layout.c). False with f->diag filled when the text stops parsing. */
-bool fmt_expression_layout(Fmt *f, MsSpan source, MsSpan *out);
-
-/* ---- shared by the formatter files ---- */
-
-bool fmt_lines(Fmt *f, MsSpan source, MsSpan *out);
-bool fmt_once(Fmt *f, MsSpan source, MsSpan *out);
-MsSpan fmt_normalize(Fmt *f, MsSpan text);
 size_t fmt_split_lines(MsSpan text, SpanList *lines);
-MsSpan fmt_join_lines(Fmt *f, const MsSpan *lines, size_t count);
+bool fmt_compact(Fmt *f, const MsModule *module, MsSpan source, MsSpan *out);
+bool fmt_normalize_blocks(Fmt *f, MsSpan text, const MsToken *tokens, size_t ntokens, MsSpan *out);
+/* Joins neighbouring fields, parameters and payload names that share a type: `width, height Int`. */
+bool fmt_group_names(Fmt *f, MsSpan text, const MsToken *tokens, size_t ntokens, MsSpan *out);
 int fmt_import_section(MsSpan path);
 bool fmt_group_imports(Fmt *f, MsSpan source, const MsToken *tokens, size_t ntokens, MsSpan *out);
 bool fmt_wrap_import(Fmt *f, const MsToken *parts, size_t nparts, MsSpan flat, MsSpan source, MsSpan *out);
 void fmt_wrap_comments(Fmt *f, const MsSpan *lines, size_t count, SpanList *out);
-bool fmt_normalize_blocks(Fmt *f, MsSpan text, const MsToken *tokens, size_t ntokens, MsSpan *out);
-/* Joins neighbouring fields, parameters and payload names that share a type: `width, height Int`. */
-bool fmt_group_names(Fmt *f, MsSpan text, const MsToken *tokens, size_t ntokens, MsSpan *out);
 bool fmt_align_suite_headers(Fmt *f, const MsSpan *lines, size_t nlines, const MsToken *tokens,
                              size_t ntokens, SpanList *out);
+bool fmt_group_statement_expressions(Fmt *f, MsSpan source, bool strip, MsSpan *out);
+bool fmt_expression_layout(Fmt *f, MsSpan source, MsSpan *out);
 
 #endif

@@ -3,7 +3,7 @@
 ms1 reports many parse errors in one run, so an agent fixes them in one pass instead of one round trip each. The parser has a panic state: the first error after a resync is reported and later ones are dropped until the parser resyncs.
 
 - **Statement resync.** A block (and a `match` arm list) skips a failed statement to the next newline outside brackets, or to the `}` that closes the block, and goes on. A block that recovered a statement marks the statements around it, so the same mistake is not reported again by the enclosing expression.
-- **Declaration resync.** A failed declaration is skipped to the next column-0 line that starts a declaration, or to any column-0 line once the brackets opened since the declaration began are closed. This is C's chunk rule (`partial_lines.c`), not a guess.
+- **Declaration resync.** A failed declaration is skipped to the next column-0 line that starts a declaration, or to any column-0 line once the brackets opened since the declaration began are closed. This is C's chunk rule (`partial.c`), not a guess.
 - **Lexer.** A lexical error becomes one invalid token and skips the rest of its line, one error per line. The brackets in the skipped part still open and close as tokens. A declaration keyword at column 0 inside open brackets cuts them off; the lexer reports them at the end of the file. The parser stays quiet at an invalid token.
 - **What a chunk reports** (`Parser.reported_diags`) follows C: all its errors when each one sits in an indented line below the chunk's first line (C can drop that statement and retry), otherwise only the first, which is its first lexical error. A file with no column-0 line reports one error. Parse errors inside a statement a lexical error drops are not reported.
 
