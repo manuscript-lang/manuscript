@@ -564,13 +564,13 @@ uint8_t msrt_list_join_fast(const MsList *v, const MsTypeDesc *d, const MsString
 
 /* ---- sorting ---- */
 
-void msrt_list_sort_in_place(MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env) {
+void msrt_list_sort(MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env) {
   if (v->len >= 2) ms_sort_checked(v->ptr, v->len, d->size, cmp, env, ms_unwinding);
 }
 
 void msrt_list_sorted(const MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env, MsList *out) {
   ms_list_clone_desc(v, d, out);
-  msrt_list_sort_in_place(out, d, cmp, env);
+  msrt_list_sort(out, d, cmp, env);
 }
 
 static bool differences_overflow(const MsList *list) {
@@ -588,7 +588,7 @@ static bool differences_overflow(const MsList *list) {
 void msrt_list_sorted_by_difference(const MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env,
                                     int64_t desc, MsList *out) {
   ms_list_clone_desc(v, d, out);
-  if (out->len >= 2 && differences_overflow(out)) msrt_list_sort_in_place(out, d, cmp, env);
+  if (out->len >= 2 && differences_overflow(out)) msrt_list_sort(out, d, cmp, env);
   else msrt_list_sort_ints(out, desc);
 }
 

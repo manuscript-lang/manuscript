@@ -36,6 +36,8 @@ typedef struct MsCache {
   MsString compiler_id; /* 16 lowercase hex chars */
   uint64_t max_bytes;
   bool writable;
+  bool locked; /* holds a shared lock on `<gen_dir>/.lock` until close, so pruning leaves this generation alone */
+  int lock_fd; /* the descriptor of that lock; meaningful only while `locked` */
 } MsCache;
 
 /* Cache mode from `MS_CACHE`: unset/on -> ON, `off`/`0` -> OFF, `verify` -> VERIFY. */

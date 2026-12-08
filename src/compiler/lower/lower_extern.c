@@ -132,34 +132,39 @@ static bool has_raw_pair(LowerFn *fn, MirValue optional, MirValue *out) {
   return true;
 }
 
-static uint32_t sort_thunk(LowerFn *fn, MirTy elem, MirTy closure) {
-  const MirParam params[3] = {{closure, MM_BORROW}, {MIR_PTR, MM_BORROW}, {MIR_PTR, MM_BORROW}};
+/* The C callback of a closure a native takes (`fn(V) V`, `fn(T, T) Int`): `cb(env, &p1, ..., &pn)`. Each argument arrives by
+ * address and is loaded for the call. A closure that answers its own first parameter's type (`fn(V) V`) replaces the value
+ * at `&p1` in place and the callback returns nothing; any other result is the callback's return. */
+uint32_t fn_closure_thunk(LowerFn *fn, MirTy closure, bool replaces) {
+  const MirTyData *type = mir_ty_data(fn->cx->module, closure);
+  const uint32_t nparams = type->nargs;
+  if (type->kind != MK_FN || nparams == 0 || nparams > 3) {
+    return MIR_NONE;
+  }
+  const MirTy result = replaces ? type->args[0] : type->elem;
+  MirParam params[4] = {{closure, MM_BORROW}, {MIR_PTR, MM_BORROW}, {MIR_PTR, MM_BORROW}, {MIR_PTR, MM_BORROW}};
   MirBuilder b;
-  mir_b_init(&b, fn->cx->module, mir_name(fn->cx->module, ms_span_of_text("sort.cmp")), params, 3, MIR_INT);
+  mir_b_init(&b, fn->cx->module, mir_name(fn->cx->module, ms_span_of_text(replaces ? "sort.cmp.update" : "sort.cmp")), params,
+             nparams + 1, replaces ? MIR_VOID : result);
   mir_b_func(&b)->sort = MSORT_GENERIC;
-  MirValue args[3];
-  mir_b_params(&b, args, 3);
-  const MirValue a = mir_b_load(&b, args[1], elem), c = mir_b_load(&b, args[2], elem);
-  mir_b_ret(&b, mir_b_emit3(&b, MOP_CallInd, args[0], a, c, mir_imm_none(), MIR_INT));
-  return lower_b_finish(&b);
-}
-
-static uint32_t update_thunk(LowerFn *fn, MirTy value, MirTy closure) {
-  const MirParam params[2] = {{closure, MM_BORROW}, {MIR_PTR, MM_BORROW}};
-  MirBuilder b;
-  mir_b_init(&b, fn->cx->module, mir_name(fn->cx->module, ms_span_of_text("sort.cmp.update")), params, 2, MIR_VOID);
-  mir_b_func(&b)->sort = MSORT_GENERIC;
-  MirValue args[2];
-  mir_b_params(&b, args, 2);
-  const MirValue old = mir_b_load(&b, args[1], value);
-  const MirValue next = mir_b_emit2(&b, MOP_CallInd, args[0], old, mir_imm_none(), value);
-  const bool owns = mir_needs_drop(fn->cx->module, value);
+  MirValue args[4];
+  mir_b_params(&b, args, nparams + 1);
+  MirValue call[4] = {args[0]};
+  for (uint32_t at = 0; at < nparams; at++) {
+    call[at + 1] = mir_b_load(&b, args[at + 1], type->args[at]);
+  }
+  const MirValue answer = mir_b_emit(&b, MOP_CallInd, call, nparams + 1, mir_imm_none(), type->elem);
+  if (!replaces) {
+    mir_b_ret(&b, answer);
+    return lower_b_finish(&b);
+  }
+  const bool owns = mir_needs_drop(fn->cx->module, result);
   if (owns) {
     const MirParam drop_params[2] = {{MIR_PTR, MM_BORROW}, {MIR_PTR, MM_BORROW}};
-    const MirValue desc = mir_b_type_desc(&b, value);
+    const MirValue desc = mir_b_type_desc(&b, result);
     (void)mir_b_call_rt2(&b, lower_rt_extern(fn->cx, "msrt_slot_drop", drop_params, 2, MIR_VOID, false), desc, args[1]);
   }
-  mir_b_store_or_put(&b, args[1], next, owns);
+  mir_b_store_or_put(&b, args[1], answer, owns);
   mir_b_ret(&b, mir_b_unit(&b));
   return lower_b_finish(&b);
 }
@@ -183,9 +188,7 @@ bool fn_signature_arguments(LowerFn *fn, const MsNativeSig *sig, const MirValue 
       const MirTyData *receiver = mir_ty_data(fn->cx->module, recv_ty);
       const MirTy closure = mir_b_ty(&fn->b, args[next]);
       const bool map = mir_ty_is_map_or_set(fn->cx->module, recv_ty) && receiver->nargs >= 2;
-      const uint32_t thunk = receiver->kind == MK_LIST ? sort_thunk(fn, receiver->elem, closure)
-                             : map                     ? update_thunk(fn, receiver->args[1], closure)
-                                                       : MIR_NONE;
+      const uint32_t thunk = receiver->kind == MK_LIST || map ? fn_closure_thunk(fn, closure, map) : MIR_NONE;
       if (thunk == MIR_NONE) {
         return false;
       }
@@ -664,7 +667,7 @@ static MirRole string_role(MsSpan name) {
   } table[] = {{"msrt_bytesbuilder_append", MR_BYTES_APPEND},
                {"msrt_bytes_concat", MR_BYTES_CONCAT},
                {"msrt_list_sorted", MR_LIST_SORTED},
-               {"msrt_list_sort_in_place", MR_LIST_SORT_IN_PLACE},
+               {"msrt_list_sort", MR_LIST_SORT_IN_PLACE},
                {"msrt_bytes_read_word", MR_BYTES_READ_WORD},
                {"msrt_bytes_index_of_byte", MR_BYTES_INDEX_OF_BYTE},
                {"msrt_string_parse_int", MR_STRING_PARSE_INT},
