@@ -59,7 +59,8 @@ static bool ic_alias_sweep(const MirFunc *f, const OptIncoming *in, MirValue *al
       }
     }
   }
-  return grew || opt_propagate_param_vals(f, in, alias);
+  grew |= opt_propagate_param_vals(f, in, alias);
+  return grew;
 }
 
 static MirValue *ic_aliases(MsArena *arena, const MirFunc *f, const IcKnown *roots) {

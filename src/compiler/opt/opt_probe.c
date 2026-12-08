@@ -142,6 +142,7 @@ static MirValue pb_text_matches(MirBuilder *b, MirModule *m, MirValue slot, MirV
 
 static MirValue pb_find(MirBuilder *b, MirModule *m, const PbShape *shape, MirValue map, MirValue key, MirValue text) {
   const MirBlock go = mir_b_new_block(b), hit = mir_b_new_block(b), miss = mir_b_new_block(b);
+  const MirVar out = ob_var(b, MIR_PTR, mir_b_ptr_null(b));
   mir_b_cond_seal(b, ob_icmp_k(b, MCC_EQ, ob_load(b, map, PB_LEN, MIR_INT), 0), miss, go);
   mir_b_switch_to(b, go);
   const MirValue k = shape->text ? text : ob_load(b, key, 0, MIR_INT);
@@ -169,7 +170,6 @@ static MirValue pb_find(MirBuilder *b, MirModule *m, const PbShape *shape, MirVa
   mir_b_def_var(b, pos, ob_and(b, ob_int(b, MOP_IAdd, at, 1), mask));
   mir_b_jmp(b, header);
   mir_b_seal_block(b, header);
-  const MirVar out = ob_var(b, MIR_PTR, mir_b_ptr_null(b));
   const MirBlock done = mir_b_new_block(b);
   mir_b_switch_to(b, miss);
   mir_b_jmp(b, done);

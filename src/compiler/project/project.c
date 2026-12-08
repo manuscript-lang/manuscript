@@ -145,7 +145,7 @@ bool ms_project_real_parent(MsArena *arena, MsSpan absolute, MsSpan *dir, MsProj
   const MsSpan target = parent.len == 0 ? ms_span_of_text("/") : parent;
   if (!ms_project_real_path(arena, target, dir, NULL)) {
     if (error != NULL) {
-      ms_project_error_path(error, "lstat", ms_arena_copy(arena, parent), errno);
+      ms_project_error_path(error, "lstat", ms_arena_copy(arena, target), errno);
     }
     return false;
   }
