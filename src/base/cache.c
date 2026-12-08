@@ -76,6 +76,7 @@ static bool stat_info(MsSpan path, uint64_t *size_out, int64_t *mtime_ns_out, bo
   return ok;
 }
 
+static const int64_t STALE_GENERATION_NS = INT64_C(3600) * INT64_C(1000000000);
 static const int64_t TOUCH_INTERVAL_NS = INT64_C(60) * INT64_C(1000000000);
 
 static void touch_if_stale(MsSpan path, int64_t mtime_ns) {
@@ -655,8 +656,18 @@ static void prune_generations(const MsCache *cache) {
   const size_t keep_others = MS_CACHE_KEEP_GENERATIONS > 1 ? MS_CACHE_KEEP_GENERATIONS - 1 : 0;
   if (count > keep_others) {
     ms_sort((uint8_t *)gens, count, sizeof *gens, compare_oldest_first, NULL);
+    int64_t now_ns = 0;
+    uv_timespec64_t now;
+    if (uv_clock_gettime(UV_CLOCK_REALTIME, &now) == 0) {
+      now_ns = (int64_t)now.tv_sec * INT64_C(1000000000) + (int64_t)now.tv_nsec;
+    }
     for (size_t i = 0; i < count - keep_others; i++) {
-      ms_path_remove_tree(ms_string_span(&gens[i].path));
+      /* A generation another compiler used within the hour is live: its processes are still storing and linking
+       * objects there, and removing it under them fails their link. Only idle ones go. */
+      const bool idle = now_ns > 0 && gens[i].mtime_ns <= now_ns && (uint64_t)now_ns - (uint64_t)gens[i].mtime_ns >= (uint64_t)STALE_GENERATION_NS;
+      if (idle) {
+        ms_path_remove_tree(ms_string_span(&gens[i].path));
+      }
     }
   }
   for (size_t i = 0; i < count; i++) {
