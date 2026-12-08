@@ -8,23 +8,81 @@
 #include "base/sha256.h"
 #include "base/sort.h"
 
-/* ---- SHA-256 primitives & source-range default/const hashing ---- */
+/* ---- shared module id, sorted hashing, and cache finish helpers ---- */
 
-static inline void hash_u8(MsSha256 *h, uint8_t v) { ms_sha256_update(h, ms_span_of(&v, 1)); }
-
-static inline void hash_u32(MsSha256 *h, uint32_t v) {
-  const uint8_t raw[4] = {(uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16), (uint8_t)(v >> 24)};
-  ms_sha256_update(h, ms_span_of(raw, 4));
+void ms_check_build_mod_id_scope(const MsCheckProgram *program, MsScope *out) {
+  for (uint32_t m = 0; m < program->modules.len; m++) ms_scope_put(out, program->modules.ptr[m].id, m);
 }
 
-static inline void hash_span(MsSha256 *h, MsSpan s) {
-  hash_u32(h, (uint32_t)s.len);
-  if (s.len > 0) ms_sha256_update(h, s);
+bool ms_check_find_module_by_id(const MsCheckProgram *program, const MsScope *by_id, MsSpan id_span,
+                                uint32_t *out_module) {
+  MsName id = 0;
+  if (!ms_names_find(program->names, id_span, &id)) return false;
+  const uint32_t *found = ms_scope_get(by_id, id);
+  if (found == NULL || *found >= program->modules.len) return false;
+  *out_module = *found;
+  return true;
 }
+
+static int64_t compare_mod_id(uint8_t *env, const uint8_t *left, const uint8_t *right) {
+  (void)env;
+  MsModIdItem a, b;
+  __builtin_memcpy(&a, left, sizeof a);
+  __builtin_memcpy(&b, right, sizeof b);
+  return ms_span_compare(a.id, b.id);
+}
+
+void ms_check_hash_sorted_mods(MsSha256 *h, MsModIdItem *items, size_t n, const uint8_t (*hashes)[64]) {
+  if (n > 1) ms_sort((uint8_t *)items, n, sizeof *items, compare_mod_id, NULL);
+  ms_sha256_u32(h, (uint32_t)n);
+  for (size_t i = 0; i < n; i++) {
+    ms_sha256_span(h, items[i].id);
+    if (hashes != NULL) ms_sha256_update(h, ms_span_of(hashes[items[i].module], MS_SHA256_HEX_LEN));
+  }
+}
+
+void ms_check_cache_finish(MsCache *store, const char *label, uint32_t hits, uint32_t misses,
+                           const uint8_t (*keys)[32], const bool *eligible, uint32_t nuser, bool defer_prune,
+                           MsStrBuild *keep_keys_out, bool *any_stored_out, bool stored_now) {
+  const bool stored = stored_now || (any_stored_out != NULL && *any_stored_out);
+  if (any_stored_out != NULL && stored_now) *any_stored_out = true;
+  if (keep_keys_out != NULL) {
+    for (uint32_t m = 0; m < nuser; m++) {
+      if (eligible[m]) ms_strbuild_append(keep_keys_out, ms_span_of(keys[m], MS_CACHE_KEY_LEN));
+    }
+  }
+  if (!defer_prune && stored && store != NULL && store->writable) {
+    if (keep_keys_out != NULL) {
+      const MsSpan all = ms_strbuild_span(keep_keys_out);
+      const size_t nkeys = all.len / MS_CACHE_KEY_LEN;
+      MsSpan *keep = ms_alloc((nkeys + 1) * sizeof *keep);
+      for (size_t i = 0; i < nkeys; i++) keep[i] = ms_span_of(all.ptr + i * MS_CACHE_KEY_LEN, MS_CACHE_KEY_LEN);
+      ms_cache_prune(store, keep, nkeys);
+      ms_free(keep);
+    } else {
+      MsSpan *keep = ms_alloc(((size_t)nuser + 1) * sizeof *keep);
+      size_t nkeys = 0;
+      for (uint32_t m = 0; m < nuser; m++) {
+        if (eligible[m]) keep[nkeys++] = ms_span_of(keys[m], MS_CACHE_KEY_LEN);
+      }
+      ms_cache_prune(store, keep, nkeys);
+      ms_free(keep);
+    }
+  }
+  if (ms_build_times_enabled() && (hits > 0 || misses > 0)) {
+    (void)fprintf(stderr, "%s cache: %u hit, %u miss\n", label, hits, misses);
+  }
+}
+
+bool ms_mod_find_by_id(const MsModIndex *index, const MsCheckProgram *program, MsSpan id_span, uint32_t *out_module) {
+  return ms_check_find_module_by_id(program, &index->mod_by_id, id_span, out_module);
+}
+
+/* ---- source-range default/const hashing ---- */
 
 static inline void hash_name(MsSha256 *h, const MsNames *names, MsName n) {
-  if (n == MS_NAME_EMPTY) { hash_u32(h, 0); return; }
-  hash_span(h, ms_names_span(names, n));
+  if (n == MS_NAME_EMPTY) { ms_sha256_u32(h, 0); return; }
+  ms_sha256_span(h, ms_names_span(names, n));
 }
 
 static uint8_t param_flags_byte(const MsParam *p) {
@@ -34,15 +92,15 @@ static uint8_t param_flags_byte(const MsParam *p) {
 
 static void hash_source_range(MsSha256 *h, MsSpan src, uint32_t start, uint32_t end, bool *bad) {
   if (start > end || end > src.len) { *bad = true; return; }
-  hash_span(h, ms_span_of(src.ptr + start, (size_t)(end - start)));
+  ms_sha256_span(h, ms_span_of(src.ptr + start, (size_t)(end - start)));
 }
 
 static void hash_params_defaults(MsSha256 *h, const MsNames *names, MsSpan src, MsParams params, bool *bad) {
-  hash_u32(h, params.len);
+  ms_sha256_u32(h, params.len);
   for (uint32_t i = 0; i < params.len; i++) {
     const MsParam *p = params.ptr[i];
     hash_name(h, names, p->name);
-    hash_u8(h, param_flags_byte(p));
+    ms_sha256_u8(h, param_flags_byte(p));
     if (p->def != NULL) hash_source_range(h, src, p->pos.offset, p->def->end.offset, bad);
   }
 }
@@ -56,16 +114,16 @@ typedef struct TyHashMemo {
 } TyHashMemo;
 
 static void hash_ty(MsSha256 *h, TyHashMemo *memo, const MsModIndex *index, const MsCheckProgram *program, MsTy ty) {
-  if (ty == MS_TY_NONE || ty >= memo->len) { hash_u8(h, 0); return; }
+  if (ty == MS_TY_NONE || ty >= memo->len) { ms_sha256_u8(h, 0); return; }
   if (memo->state[ty] == 2) { ms_sha256_update(h, ms_span_of(memo->digests[ty], MS_SHA256_HEX_LEN)); return; }
-  if (memo->state[ty] == 1) { hash_u8(h, 0xFFu); return; }
+  if (memo->state[ty] == 1) { ms_sha256_u8(h, 0xFFu); return; }
   memo->state[ty] = 1;
   MsSha256 sub;
   ms_sha256_init(&sub);
   const MsTyTable *types = &program->types;
   const MsTyRow *row = ms_ty_row(types, ty);
-  hash_u8(&sub, (uint8_t)(row->kind + 1));
-  hash_u8(&sub, row->builtin);
+  ms_sha256_u8(&sub, (uint8_t)(row->kind + 1));
+  ms_sha256_u8(&sub, row->builtin);
   switch ((MsTyKind)row->kind) {
   case MS_TY_INVALID:
   case MS_TY_PRIMITIVE:
@@ -73,38 +131,38 @@ static void hash_ty(MsSha256 *h, TyHashMemo *memo, const MsModIndex *index, cons
   case MS_TY_VARIABLE:
     if (ty < index->var_addr_len && index->var_addrs[ty].origin != MS_VAR_NONE) {
       const MsVarAddr *va = &index->var_addrs[ty];
-      hash_u8(&sub, va->origin);
+      ms_sha256_u8(&sub, va->origin);
       hash_name(&sub, program->names, program->modules.ptr[va->module].id);
       hash_name(&sub, program->names, va->name);
-      hash_u32(&sub, va->sub);
-      hash_u32(&sub, va->var_idx);
+      ms_sha256_u32(&sub, va->sub);
+      ms_sha256_u32(&sub, va->var_idx);
     } else {
       hash_name(&sub, program->names, row->name);
     }
     break;
   case MS_TY_FUNCTION:
-    hash_u8(&sub, row->result_ref ? 1 : 0);
+    ms_sha256_u8(&sub, row->result_ref ? 1 : 0);
     hash_ty(&sub, memo, index, program, row->result);
-    hash_u32(&sub, row->param_count);
+    ms_sha256_u32(&sub, row->param_count);
     for (uint32_t i = 0; i < row->param_count; i++) {
       const MsTyParam *p = &ms_ty_params(types, ty)[i];
       hash_name(&sub, program->names, p->name);
-      hash_u8(&sub, p->flags);
+      ms_sha256_u8(&sub, p->flags);
       hash_ty(&sub, memo, index, program, p->ty);
     }
     break;
   case MS_TY_TYPE: case MS_TY_ALTERNATIVE: case MS_TY_CONTRACT: case MS_TY_NATIVE:
     if (row->def != 0) {
       const MsSymbol *sym = &program->symbols.ptr[ms_defs_get(&program->defs, row->def)->symbol];
-      hash_u8(&sub, 1);
+      ms_sha256_u8(&sub, 1);
       hash_name(&sub, program->names, program->modules.ptr[sym->module].id);
       hash_name(&sub, program->names, sym->name);
     } else {
-      hash_u8(&sub, 0);
+      ms_sha256_u8(&sub, 0);
       hash_name(&sub, program->names, row->name);
       hash_name(&sub, program->names, row->id);
     }
-    hash_u32(&sub, row->arg_count);
+    ms_sha256_u32(&sub, row->arg_count);
     for (uint32_t i = 0; i < row->arg_count; i++) hash_ty(&sub, memo, index, program, ms_ty_args(types, ty)[i]);
     break;
   }
@@ -113,29 +171,24 @@ static void hash_ty(MsSha256 *h, TyHashMemo *memo, const MsModIndex *index, cons
   ms_sha256_update(h, ms_span_of(memo->digests[ty], MS_SHA256_HEX_LEN));
 }
 
-static void hash_var_record(MsSha256 *h, TyHashMemo *memo, const MsModIndex *index, const MsCheckProgram *program,
-                            MsTy var_ty) {
-  const MsTyRow *row = ms_ty_row(&program->types, var_ty);
-  hash_name(h, program->names, row->name);
-  const MsTyVariable *rec =
-      row->kind == MS_TY_VARIABLE && row->def != 0 && row->def < program->types.variables.len
-          ? &program->types.variables.ptr[row->def]
-          : NULL;
-  if (rec == NULL) { hash_u32(h, 0); hash_u8(h, 0); return; }
-  hash_u32(h, (uint32_t)rec->bounds.len);
-  for (size_t i = 0; i < rec->bounds.len; i++) hash_ty(h, memo, index, program, rec->bounds.ptr[i]);
-  hash_ty(h, memo, index, program, rec->default_ty);
-}
-
 static void hash_vars(MsSha256 *h, TyHashMemo *memo, const MsModIndex *index, const MsCheckProgram *program,
                       const MsTy *vars, uint32_t n) {
-  hash_u32(h, n);
-  for (uint32_t v = 0; v < n; v++) hash_var_record(h, memo, index, program, vars[v]);
+  ms_sha256_u32(h, n);
+  for (uint32_t v = 0; v < n; v++) {
+    const MsTyRow *row = ms_ty_row(&program->types, vars[v]);
+    hash_name(h, program->names, row->name);
+    const MsTyVariable *rec = row->kind == MS_TY_VARIABLE && row->def != 0 && row->def < program->types.variables.len
+                                  ? &program->types.variables.ptr[row->def] : NULL;
+    if (rec == NULL) { ms_sha256_u32(h, 0); ms_sha256_u8(h, 0); continue; }
+    ms_sha256_u32(h, (uint32_t)rec->bounds.len);
+    for (size_t i = 0; i < rec->bounds.len; i++) hash_ty(h, memo, index, program, rec->bounds.ptr[i]);
+    hash_ty(h, memo, index, program, rec->default_ty);
+  }
 }
 
 static void hash_fields(MsSha256 *h, TyHashMemo *memo, const MsModIndex *index, const MsCheckProgram *program,
                         MsTyParamList fields) {
-  hash_u32(h, (uint32_t)fields.len);
+  ms_sha256_u32(h, (uint32_t)fields.len);
   for (size_t f = 0; f < fields.len; f++) {
     hash_name(h, program->names, fields.ptr[f].name);
     hash_ty(h, memo, index, program, fields.ptr[f].ty);
@@ -144,15 +197,6 @@ static void hash_fields(MsSha256 *h, TyHashMemo *memo, const MsModIndex *index, 
 
 /* ---- index building ---- */
 
-bool ms_mod_find_by_id(const MsModIndex *index, const MsCheckProgram *program, MsSpan id_span, uint32_t *out_module) {
-  MsName id = 0;
-  if (!ms_names_find(program->names, id_span, &id)) return false;
-  const uint32_t *found = ms_scope_get(&index->mod_by_id, id);
-  if (found == NULL || *found >= program->modules.len) return false;
-  *out_module = *found;
-  return true;
-}
-
 static uint64_t node_target_key(uint32_t module, uint32_t node) { return ((uint64_t)module << 32) | (uint64_t)node; }
 
 static int64_t compare_node_target(uint8_t *env, const uint8_t *left, const uint8_t *right) {
@@ -160,8 +204,7 @@ static int64_t compare_node_target(uint8_t *env, const uint8_t *left, const uint
   MsNodeTarget a, b;
   __builtin_memcpy(&a, left, sizeof a);
   __builtin_memcpy(&b, right, sizeof b);
-  if (a.key != b.key) return a.key < b.key ? -1 : 1;
-  return (int64_t)a.tag - (int64_t)b.tag;
+  return a.key != b.key ? (a.key < b.key ? -1 : 1) : (int64_t)a.tag - (int64_t)b.tag;
 }
 
 const MsNodeTarget *ms_mod_find_node_target(const MsModIndex *index, uint32_t module, uint32_t node,
@@ -191,52 +234,6 @@ static void push_param_defs(NodeTargetList *list, uint32_t mod, uint8_t tag, MsN
   }
 }
 
-static void collect_node_targets(MsModIndex *idx, const MsCheckProgram *program) {
-  NodeTargetList list = {0};
-  for (uint32_t m = 0; m < idx->module_count; m++) {
-    const MsModuleInfo *info = &program->modules.ptr[m];
-    const MsModule *tree = info->tree;
-    for (MsSymbolId sid = info->symbols_from; sid < info->symbols_to; sid++) {
-      const MsSymbol *sym = &program->symbols.ptr[sid];
-      if (sym->module != m || sym->def == 0) continue;
-      const MsDef *def = ms_defs_get(&program->defs, sym->def);
-      for (uint32_t op = 0; op < def->operations.len; op++) {
-        node_target_list_push(&list, (MsNodeTarget){
-            .key = node_target_key(def->operations.ptr[op].decl.file, def->operations.ptr[op].decl.node),
-            .tag = MS_MOD_NREF_IFACE_OP, .name = sym->name, .a = op});
-      }
-    }
-    for (uint32_t d = 0; d < tree->ndecls; d++) {
-      const MsDecl *decl = tree->decls[d];
-      if (decl->kind == MS_D_FN) {
-        push_param_defs(&list, m, MS_MOD_NREF_DEF_FN_PARAM, decl->u.fn.name, 0, false, decl->u.fn.params);
-      } else if (decl->kind == MS_D_TYPE) {
-        push_param_defs(&list, m, MS_MOD_NREF_DEF_TYPE_FIELD, decl->u.type.name, 0, false, decl->u.type.fields);
-      } else if (decl->kind == MS_D_ENUM) {
-        for (uint32_t c = 0; c < decl->u.enumeration.cases.len; c++) {
-          push_param_defs(&list, m, MS_MOD_NREF_DEF_CASE_FIELD, decl->u.enumeration.name, c, true,
-                          decl->u.enumeration.cases.ptr[c]->fields);
-        }
-      } else if (decl->kind == MS_D_INTERFACE) {
-        for (uint32_t op = 0; op < decl->u.iface.methods.len; op++) {
-          push_param_defs(&list, m, MS_MOD_NREF_DEF_OP_PARAM, decl->u.iface.name, op, true,
-                          decl->u.iface.methods.ptr[op]->func.params);
-        }
-      }
-    }
-  }
-  for (uint32_t gi = 0; gi < idx->method_count; gi++) {
-    const MsMethodEntry *entry = &program->methods.ptr[gi];
-    if (entry->source != NULL) {
-      push_param_defs(&list, entry->module, MS_MOD_NREF_DEF_METHOD_PARAM, 0, idx->method_ordinal[gi], true,
-                      entry->source->func.params);
-    }
-  }
-  if (list.len > 1) ms_sort((uint8_t *)list.ptr, list.len, sizeof *list.ptr, compare_node_target, NULL);
-  idx->node_targets = list.ptr;
-  idx->node_target_len = list.len;
-}
-
 static void register_vars(MsModIndex *idx, const MsTy *vars, size_t n, MsVarAddr base) {
   for (size_t v = 0; v < n; v++) {
     const MsTy ty = vars[v];
@@ -252,7 +249,7 @@ static void index_build(MsModIndex *idx, MsCheckProgram *program) {
                       .method_count = (uint32_t)program->methods.len,
                       .var_addr_len = program->types.rows.len};
   (void)ms_check_decl_symbol(program, 0, 0);
-  for (uint32_t m = 0; m < idx->module_count; m++) ms_scope_put(&idx->mod_by_id, program->modules.ptr[m].id, m);
+  ms_check_build_mod_id_scope(program, &idx->mod_by_id);
 
   idx->fn_name = ms_names_intern(program->names, ms_span_of_text("fn"));
   const MsName inv_name = ms_names_intern(program->names, ms_span_of_text("<invalid>"));
@@ -268,8 +265,7 @@ static void index_build(MsModIndex *idx, MsCheckProgram *program) {
   idx->mod_method_offsets = ms_alloc_zeroed(((size_t)idx->module_count + 1) * sizeof *idx->mod_method_offsets);
   idx->mod_methods = ms_alloc_zeroed(((size_t)idx->method_count + 1) * sizeof *idx->mod_methods);
   for (uint32_t i = 0; i < idx->method_count; i++) {
-    const uint32_t m = program->methods.ptr[i].module;
-    if (m < idx->module_count) idx->mod_method_offsets[m + 1]++;
+    if (program->methods.ptr[i].module < idx->module_count) idx->mod_method_offsets[program->methods.ptr[i].module + 1]++;
   }
   for (uint32_t m = 0; m < idx->module_count; m++) idx->mod_method_offsets[m + 1] += idx->mod_method_offsets[m];
   uint32_t *cursor = ms_alloc_zeroed(((size_t)idx->module_count + 1) * sizeof *cursor);
@@ -295,21 +291,55 @@ static void index_build(MsModIndex *idx, MsCheckProgram *program) {
       }
     }
   }
+  NodeTargetList list = {0};
+  for (uint32_t m = 0; m < idx->module_count; m++) {
+    const MsModuleInfo *info = &program->modules.ptr[m];
+    const MsModule *tree = info->tree;
+    for (MsSymbolId sid = info->symbols_from; sid < info->symbols_to; sid++) {
+      const MsSymbol *sym = &program->symbols.ptr[sid];
+      if (sym->module != m || sym->def == 0) continue;
+      const MsDef *def = ms_defs_get(&program->defs, sym->def);
+      for (uint32_t op = 0; op < def->operations.len; op++) {
+        node_target_list_push(&list, (MsNodeTarget){
+            .key = node_target_key(def->operations.ptr[op].decl.file, def->operations.ptr[op].decl.node),
+            .tag = MS_MOD_NREF_IFACE_OP, .name = sym->name, .a = op});
+      }
+    }
+    for (uint32_t d = 0; d < tree->ndecls; d++) {
+      const MsDecl *decl = tree->decls[d];
+      if (decl->kind == MS_D_FN) push_param_defs(&list, m, MS_MOD_NREF_DEF_FN_PARAM, decl->u.fn.name, 0, false, decl->u.fn.params);
+      else if (decl->kind == MS_D_TYPE) push_param_defs(&list, m, MS_MOD_NREF_DEF_TYPE_FIELD, decl->u.type.name, 0, false, decl->u.type.fields);
+      else if (decl->kind == MS_D_ENUM) {
+        for (uint32_t c = 0; c < decl->u.enumeration.cases.len; c++) {
+          push_param_defs(&list, m, MS_MOD_NREF_DEF_CASE_FIELD, decl->u.enumeration.name, c, true,
+                          decl->u.enumeration.cases.ptr[c]->fields);
+        }
+      } else if (decl->kind == MS_D_INTERFACE) {
+        for (uint32_t op = 0; op < decl->u.iface.methods.len; op++) {
+          push_param_defs(&list, m, MS_MOD_NREF_DEF_OP_PARAM, decl->u.iface.name, op, true,
+                          decl->u.iface.methods.ptr[op]->func.params);
+        }
+      }
+    }
+  }
   for (uint32_t gi = 0; gi < idx->method_count; gi++) {
     const MsMethodEntry *entry = &program->methods.ptr[gi];
     register_vars(idx, entry->variables.ptr, entry->variables.len,
                   (MsVarAddr){.origin = MS_VAR_METHOD, .module = entry->module, .sub = idx->method_ordinal[gi]});
+    if (entry->source != NULL) {
+      push_param_defs(&list, entry->module, MS_MOD_NREF_DEF_METHOD_PARAM, 0, idx->method_ordinal[gi], true,
+                      entry->source->func.params);
+    }
   }
-  collect_node_targets(idx, program);
+  if (list.len > 1) ms_sort((uint8_t *)list.ptr, list.len, sizeof *list.ptr, compare_node_target, NULL);
+  idx->node_targets = list.ptr;
+  idx->node_target_len = list.len;
 }
 
 static void index_free(MsModIndex *idx) {
   ms_scope_free(&idx->mod_by_id);
-  ms_free(idx->method_ordinal);
-  ms_free(idx->mod_method_offsets);
-  ms_free(idx->mod_methods);
-  ms_free(idx->var_addrs);
-  ms_free(idx->node_targets);
+  ms_free(idx->method_ordinal); ms_free(idx->mod_method_offsets); ms_free(idx->mod_methods);
+  ms_free(idx->var_addrs); ms_free(idx->node_targets);
   *idx = (MsModIndex){0};
 }
 
@@ -320,31 +350,21 @@ static bool dfs_cycle(const MsCheckProgram *program, uint32_t m, uint8_t *color)
   const MsModuleInfo *info = &program->modules.ptr[m];
   for (uint32_t i = 0; info->targets != NULL && i < info->tree->nimports; i++) {
     const int32_t t = info->targets[i];
-    if (t < 0 || (uint32_t)t >= program->user_modules) continue;
-    if (color[t] == 1 || (color[t] == 0 && dfs_cycle(program, (uint32_t)t, color))) return true;
+    if (t >= 0 && (uint32_t)t < program->user_modules &&
+        (color[t] == 1 || (color[t] == 0 && dfs_cycle(program, (uint32_t)t, color)))) return true;
   }
   color[m] = 2;
   return false;
 }
 
-static bool has_import_cycle(const MsCheckProgram *program) {
-  uint8_t *color = ms_alloc_zeroed(((size_t)program->user_modules + 1) * sizeof *color);
-  bool cycle = false;
-  for (uint32_t m = 0; m < program->user_modules && !cycle; m++) {
-    if (color[m] == 0) cycle = dfs_cycle(program, m, color);
-  }
-  ms_free(color);
-  return cycle;
-}
-
 static void hash_effects(MsSha256 *h, const MsModuleInfo *info) {
-  hash_u32(h, (uint32_t)info->package_effect_count);
-  for (size_t e = 0; e < info->package_effect_count; e++) hash_span(h, info->package_effects[e]);
+  ms_sha256_u32(h, (uint32_t)info->package_effect_count);
+  for (size_t e = 0; e < info->package_effect_count; e++) ms_sha256_span(h, info->package_effects[e]);
 }
 
 static void hash_imports(MsSha256 *h, const MsCheckProgram *program, const MsModuleInfo *info, bool with_names) {
   const MsModule *tree = info->tree;
-  hash_u32(h, tree->nimports);
+  ms_sha256_u32(h, tree->nimports);
   for (uint32_t i = 0; i < tree->nimports; i++) {
     if (with_names) {
       hash_name(h, program->names, tree->imports[i].local);
@@ -352,11 +372,11 @@ static void hash_imports(MsSha256 *h, const MsCheckProgram *program, const MsMod
     }
     const int32_t t = info->targets != NULL ? info->targets[i] : -1;
     if (t >= 0 && (uint32_t)t < program->modules.len) {
-      if (with_names) hash_u8(h, 1);
+      if (with_names) ms_sha256_u8(h, 1);
       hash_name(h, program->names, program->modules.ptr[t].id);
     } else {
-      if (with_names) hash_u8(h, 0);
-      hash_span(h, tree->imports[i].path);
+      if (with_names) ms_sha256_u8(h, 0);
+      ms_sha256_span(h, tree->imports[i].path);
     }
   }
 }
@@ -367,10 +387,9 @@ static void hash_module_api(TyHashMemo *memo, const MsModIndex *index, const MsC
   const MsModuleInfo *info = &program->modules.ptr[m];
   const MsModule *tree = info->tree;
   MsSha256 h, g;
-  ms_sha256_init(&h);
-  ms_sha256_init(&g);
+  ms_sha256_init(&h); ms_sha256_init(&g);
   hash_name(&h, program->names, info->id);
-  hash_u8(&h, info->from_package ? 1 : 0);
+  ms_sha256_u8(&h, info->from_package ? 1 : 0);
   hash_effects(&h, info);
   hash_imports(&h, program, info, true);
 
@@ -379,27 +398,26 @@ static void hash_module_api(TyHashMemo *memo, const MsModIndex *index, const MsC
     const MsSymbol *sym = &program->symbols.ptr[sid];
     reachable += (sym->exported || sym->def != 0 || sym->kind != MS_SYMBOL_FN) ? 1u : 0u;
   }
-  hash_u32(&h, reachable);
+  ms_sha256_u32(&h, reachable);
   for (MsSymbolId sid = info->symbols_from; sid < info->symbols_to; sid++) {
     const MsSymbol *sym = &program->symbols.ptr[sid];
     if (!sym->exported && sym->def == 0 && sym->kind == MS_SYMBOL_FN) continue;
     hash_name(&h, program->names, sym->name);
-    hash_u8(&h, (uint8_t)sym->kind);
-    hash_u8(&h, (uint8_t)sym->native);
-    hash_u8(&h, sym->exported ? 1 : 0);
+    ms_sha256_u8(&h, (uint8_t)sym->kind); ms_sha256_u8(&h, (uint8_t)sym->native);
+    ms_sha256_u8(&h, sym->exported ? 1 : 0);
     hash_ty(&h, memo, index, program, sym->ty);
     hash_vars(&h, memo, index, program, sym->var_count > 0 ? program->symbol_vars.ptr + sym->var_at : NULL, sym->var_count);
-    hash_u8(&h, sym->def != 0 ? 1 : 0);
+    ms_sha256_u8(&h, sym->def != 0 ? 1 : 0);
     if (sym->def != 0) {
       const MsDef *def = ms_defs_get(&program->defs, sym->def);
-      hash_u8(&h, (uint8_t)def->kind);
+      ms_sha256_u8(&h, (uint8_t)def->kind);
       hash_fields(&h, memo, index, program, def->fields);
-      hash_u32(&h, (uint32_t)def->cases.len);
+      ms_sha256_u32(&h, (uint32_t)def->cases.len);
       for (size_t c = 0; c < def->cases.len; c++) {
         hash_name(&h, program->names, def->cases.ptr[c].name);
         hash_fields(&h, memo, index, program, def->cases.ptr[c].fields);
       }
-      hash_u32(&h, (uint32_t)def->operations.len);
+      ms_sha256_u32(&h, (uint32_t)def->operations.len);
       for (size_t op = 0; op < def->operations.len; op++) {
         const MsOperation *o = &def->operations.ptr[op];
         hash_name(&h, program->names, o->name);
@@ -414,29 +432,27 @@ static void hash_module_api(TyHashMemo *memo, const MsModIndex *index, const MsC
     const bool type_level = decl->kind == MS_D_TYPE || decl->kind == MS_D_ENUM || decl->kind == MS_D_INTERFACE;
     if (decl->kind != MS_D_IMPL && !type_level && decl->kind != MS_D_CONST && !decl->is_exported) continue;
     MsSha256 *t = decl->kind == MS_D_IMPL ? &g : &h;
-    hash_u8(t, decl->kind);
-    hash_u8(t, decl->is_exported ? 1 : 0);
+    ms_sha256_u8(t, decl->kind); ms_sha256_u8(t, decl->is_exported ? 1 : 0);
     switch ((MsDeclKind)decl->kind) {
     case MS_D_FN:
       hash_name(t, program->names, decl->u.fn.name);
-      hash_u8(t, (uint8_t)((decl->u.fn.external ? 1u : 0u) | (decl->u.fn.bodiless ? 2u : 0u)));
+      ms_sha256_u8(t, (uint8_t)((decl->u.fn.external ? 1u : 0u) | (decl->u.fn.bodiless ? 2u : 0u)));
       hash_params_defaults(t, program->names, info->source, decl->u.fn.params, overflow);
       break;
     case MS_D_CONST:
       hash_name(t, program->names, decl->u.konst.name);
-      if (decl->u.konst.value != NULL) {
-        hash_source_range(t, info->source, decl->pos.offset, decl->u.konst.value->end.offset, overflow);
-      } else { *overflow = true; }
+      if (decl->u.konst.value != NULL) hash_source_range(t, info->source, decl->pos.offset, decl->u.konst.value->end.offset, overflow);
+      else *overflow = true;
       break;
     case MS_D_TYPE:
       hash_name(t, program->names, decl->u.type.name);
-      hash_u8(t, (uint8_t)((decl->u.type.external ? 1u : 0u) | (decl->u.type.opaque ? 2u : 0u)));
+      ms_sha256_u8(t, (uint8_t)((decl->u.type.external ? 1u : 0u) | (decl->u.type.opaque ? 2u : 0u)));
       hash_params_defaults(t, program->names, info->source, decl->u.type.fields, overflow);
       break;
     case MS_D_ENUM:
       hash_name(t, program->names, decl->u.enumeration.name);
-      hash_u8(t, decl->u.enumeration.opaque ? 1 : 0);
-      hash_u32(t, decl->u.enumeration.cases.len);
+      ms_sha256_u8(t, decl->u.enumeration.opaque ? 1 : 0);
+      ms_sha256_u32(t, decl->u.enumeration.cases.len);
       for (uint32_t c = 0; c < decl->u.enumeration.cases.len; c++) {
         hash_name(t, program->names, decl->u.enumeration.cases.ptr[c]->name);
         hash_params_defaults(t, program->names, info->source, decl->u.enumeration.cases.ptr[c]->fields, overflow);
@@ -444,23 +460,23 @@ static void hash_module_api(TyHashMemo *memo, const MsModIndex *index, const MsC
       break;
     case MS_D_INTERFACE:
       hash_name(t, program->names, decl->u.iface.name);
-      hash_u32(t, decl->u.iface.methods.len);
+      ms_sha256_u32(t, decl->u.iface.methods.len);
       for (uint32_t op = 0; op < decl->u.iface.methods.len; op++) {
         const MsMethod *meth = decl->u.iface.methods.ptr[op];
         hash_name(t, program->names, meth->func.name);
-        hash_u8(t, (uint8_t)((meth->mutating ? 1u : 0u) | (meth->consuming ? 2u : 0u) | (meth->holding ? 4u : 0u)));
+        ms_sha256_u8(t, (uint8_t)((meth->mutating ? 1u : 0u) | (meth->consuming ? 2u : 0u) | (meth->holding ? 4u : 0u)));
         hash_params_defaults(t, program->names, info->source, meth->func.params, overflow);
       }
       break;
     case MS_D_IMPL:
-      hash_u32(t, decl->u.impl.methods.len);
+      ms_sha256_u32(t, decl->u.impl.methods.len);
       for (uint32_t mi = 0; mi < decl->u.impl.methods.len; mi++) {
         const MsMethod *meth = decl->u.impl.methods.ptr[mi];
         const bool empty_body = meth->func.body.len == 0 && !meth->func.deferred;
         hash_name(t, program->names, meth->func.name);
-        hash_u8(t, (uint8_t)((meth->mutating ? 1u : 0u) | (meth->consuming ? 2u : 0u) | (meth->holding ? 4u : 0u) |
-                              (meth->func.external ? 8u : 0u) | (meth->func.bodiless ? 16u : 0u) |
-                              (empty_body ? 32u : 0u)));
+        ms_sha256_u8(t, (uint8_t)((meth->mutating ? 1u : 0u) | (meth->consuming ? 2u : 0u) | (meth->holding ? 4u : 0u) |
+                                  (meth->func.external ? 8u : 0u) | (meth->func.bodiless ? 16u : 0u) |
+                                  (empty_body ? 32u : 0u)));
         hash_params_defaults(t, program->names, info->source, meth->func.params, overflow);
       }
       break;
@@ -469,43 +485,30 @@ static void hash_module_api(TyHashMemo *memo, const MsModIndex *index, const MsC
   }
 
   const uint32_t mfrom = index->mod_method_offsets[m], mto = index->mod_method_offsets[m + 1];
-  hash_u32(&g, mto - mfrom);
+  ms_sha256_u32(&g, mto - mfrom);
   for (uint32_t mi = mfrom; mi < mto; mi++) {
     const MsMethodEntry *entry = &program->methods.ptr[index->mod_methods[mi]];
     hash_name(&g, program->names, entry->name);
     hash_ty(&g, memo, index, program, entry->receiver);
     hash_ty(&g, memo, index, program, entry->ty);
-    hash_u32(&g, entry->shared);
+    ms_sha256_u32(&g, entry->shared);
     hash_vars(&g, memo, index, program, entry->variables.ptr, (uint32_t)entry->variables.len);
   }
   ms_sha256_finish_hex(&h, out_pub);
   ms_sha256_finish_hex(&g, out_glob);
 }
 
-typedef struct ModIdItem { uint32_t module; MsSpan id; } ModIdItem;
-
-static int64_t compare_mod_id(uint8_t *env, const uint8_t *left, const uint8_t *right) {
-  (void)env;
-  ModIdItem a, b;
-  __builtin_memcpy(&a, left, sizeof a);
-  __builtin_memcpy(&b, right, sizeof b);
-  return ms_span_compare(a.id, b.id);
-}
-
-static void hash_sorted_mods(MsSha256 *h, ModIdItem *items, size_t n, uint8_t (*hashes)[MS_SHA256_HEX_LEN]) {
-  if (n > 1) ms_sort((uint8_t *)items, n, sizeof *items, compare_mod_id, NULL);
-  hash_u32(h, (uint32_t)n);
-  for (size_t i = 0; i < n; i++) {
-    hash_span(h, items[i].id);
-    if (hashes != NULL) ms_sha256_update(h, ms_span_of(hashes[items[i].module], MS_SHA256_HEX_LEN));
-  }
-}
-
 void ms_mod_cache_begin(MsModCache *mc, MsCheckProgram *program, MsCache *store, bool disabled) {
   *mc = (MsModCache){.store = store, .user_modules = program->user_modules};
   if (disabled || store == NULL || store->mode == MS_CACHE_OFF || program->all_std || program->user_modules == 0) return;
   for (uint32_t m = 0; m < program->user_modules; m++) { if (program->modules.ptr[m].missing) return; }
-  if (has_import_cycle(program)) return;
+  uint8_t *color = ms_alloc_zeroed(((size_t)program->user_modules + 1) * sizeof *color);
+  bool cycle = false;
+  for (uint32_t m = 0; m < program->user_modules && !cycle; m++) {
+    if (color[m] == 0) cycle = dfs_cycle(program, m, color);
+  }
+  ms_free(color);
+  if (cycle) return;
 
   index_build(&mc->index, program);
   mc->keys = ms_alloc_zeroed((size_t)program->user_modules * sizeof *mc->keys);
@@ -523,14 +526,13 @@ void ms_mod_cache_begin(MsModCache *mc, MsCheckProgram *program, MsCache *store,
   memo.state = ms_alloc_zeroed((memo.len + 1) * sizeof *memo.state);
   uint8_t (*api_hashes)[MS_SHA256_HEX_LEN] = ms_alloc((size_t)program->user_modules * sizeof *api_hashes);
   uint8_t (*glob_hashes)[MS_SHA256_HEX_LEN] = ms_alloc((size_t)program->user_modules * sizeof *glob_hashes);
-  ModIdItem *order = ms_alloc(program->modules.len * sizeof *order);
+  MsModIdItem *order = ms_alloc(program->modules.len * sizeof *order);
   bool overflow = false;
   for (uint32_t m = 0; m < program->user_modules && !overflow; m++) {
     hash_module_api(&memo, &mc->index, program, m, api_hashes[m], glob_hashes[m], &overflow);
-    order[m] = (ModIdItem){.module = m, .id = ms_names_span(program->names, program->modules.ptr[m].id)};
+    order[m] = (MsModIdItem){.module = m, .id = ms_names_span(program->names, program->modules.ptr[m].id)};
   }
-  ms_free(memo.digests);
-  ms_free(memo.state);
+  ms_free(memo.digests); ms_free(memo.state);
   if (overflow) {
     ms_free(order); ms_free(api_hashes); ms_free(glob_hashes);
     index_free(&mc->index); ms_free(mc->keys); ms_free(mc->eligible);
@@ -540,22 +542,21 @@ void ms_mod_cache_begin(MsModCache *mc, MsCheckProgram *program, MsCache *store,
 
   MsSha256 prog_api;
   ms_sha256_init(&prog_api);
-  hash_sorted_mods(&prog_api, order, program->user_modules, glob_hashes);
+  ms_check_hash_sorted_mods(&prog_api, order, program->user_modules, (const uint8_t (*)[64])glob_hashes);
   const size_t std_count = program->modules.len - program->user_modules;
   for (size_t i = 0; i < std_count; i++) {
     const uint32_t m = program->user_modules + (uint32_t)i;
-    order[i] = (ModIdItem){.module = m, .id = ms_names_span(program->names, program->modules.ptr[m].id)};
+    order[i] = (MsModIdItem){.module = m, .id = ms_names_span(program->names, program->modules.ptr[m].id)};
   }
-  hash_sorted_mods(&prog_api, order, std_count, NULL);
+  ms_check_hash_sorted_mods(&prog_api, order, std_count, NULL);
   uint8_t program_api_hash[MS_SHA256_HEX_LEN];
   ms_sha256_finish_hex(&prog_api, program_api_hash);
-  ms_free(order);
-  ms_free(glob_hashes);
+  ms_free(order); ms_free(glob_hashes);
 
   const uint32_t nuser = program->user_modules;
   uint32_t *stack = ms_alloc(((size_t)nuser + 1) * sizeof *stack);
   uint32_t *seen = ms_alloc_zeroed(((size_t)nuser + 1) * sizeof *seen);
-  ModIdItem *by_id = ms_alloc(((size_t)nuser + 1) * sizeof *by_id);
+  MsModIdItem *by_id = ms_alloc(((size_t)nuser + 1) * sizeof *by_id);
 
   for (uint32_t m = 0; m < nuser; m++) {
     if (!mc->eligible[m]) continue;
@@ -563,12 +564,12 @@ void ms_mod_cache_begin(MsModCache *mc, MsCheckProgram *program, MsCache *store,
     MsSha256 key_in;
     ms_sha256_init(&key_in);
     ms_sha256_update(&key_in, ms_span_of_text("MSMD_KEY_V5"));
-    hash_span(&key_in, ms_string_span(&store->compiler_id));
+    ms_sha256_span(&key_in, ms_string_span(&store->compiler_id));
     ms_sha256_update(&key_in, ms_span_of(program_api_hash, MS_SHA256_HEX_LEN));
-    hash_u8(&key_in, program->lazy_std ? 1 : 0);
+    ms_sha256_u8(&key_in, program->lazy_std ? 1 : 0);
     hash_name(&key_in, program->names, info->id);
-    hash_span(&key_in, info->source);
-    hash_u8(&key_in, info->from_package ? 1 : 0);
+    ms_sha256_span(&key_in, info->source);
+    ms_sha256_u8(&key_in, info->from_package ? 1 : 0);
     uint32_t nclosure = 0, top = 0;
     seen[m] = m + 1;
     stack[top++] = m;
@@ -578,11 +579,11 @@ void ms_mod_cache_begin(MsModCache *mc, MsCheckProgram *program, MsCache *store,
         const int32_t t = cur->targets[i];
         if (t < 0 || (uint32_t)t >= nuser || seen[t] == m + 1) continue;
         seen[t] = m + 1;
-        by_id[nclosure++] = (ModIdItem){.module = (uint32_t)t, .id = ms_names_span(program->names, program->modules.ptr[t].id)};
+        by_id[nclosure++] = (MsModIdItem){.module = (uint32_t)t, .id = ms_names_span(program->names, program->modules.ptr[t].id)};
         stack[top++] = (uint32_t)t;
       }
     }
-    hash_sorted_mods(&key_in, by_id, nclosure, api_hashes);
+    ms_check_hash_sorted_mods(&key_in, by_id, nclosure, (const uint8_t (*)[64])api_hashes);
     hash_effects(&key_in, info);
     hash_imports(&key_in, program, info, false);
     uint8_t full_hex[MS_SHA256_HEX_LEN];
@@ -625,28 +626,8 @@ void ms_mod_cache_save(MsModCache *mc, MsCheckProgram *program, uint32_t module,
 
 void ms_mod_cache_end(MsModCache *mc, bool defer_prune, MsStrBuild *keep_keys_out, bool *any_stored_out) {
   if (mc->active) {
-    if (any_stored_out != NULL && mc->misses > 0) {
-      *any_stored_out = true;
-    }
-    if (keep_keys_out != NULL) {
-      for (uint32_t m = 0; m < mc->user_modules; m++) {
-        if (mc->eligible[m]) {
-          ms_strbuild_append(keep_keys_out, ms_span_of(mc->keys[m], MS_CACHE_KEY_LEN));
-        }
-      }
-    }
-    if (!defer_prune && mc->misses > 0 && mc->store != NULL && mc->store->writable) {
-      MsSpan *keep = ms_alloc(((size_t)mc->user_modules + 1) * sizeof *keep);
-      size_t keep_count = 0;
-      for (uint32_t m = 0; m < mc->user_modules; m++) {
-        if (mc->eligible[m]) keep[keep_count++] = ms_span_of(mc->keys[m], MS_CACHE_KEY_LEN);
-      }
-      ms_cache_prune(mc->store, keep, keep_count);
-      ms_free(keep);
-    }
-    if (ms_build_times_enabled() && (mc->hits > 0 || mc->misses > 0)) {
-      (void)fprintf(stderr, "mod cache: %u hit, %u miss\n", mc->hits, mc->misses);
-    }
+    ms_check_cache_finish(mc->store, "mod", mc->hits, mc->misses, (const uint8_t (*)[32])mc->keys, mc->eligible,
+                          mc->user_modules, defer_prune, keep_keys_out, any_stored_out, mc->misses > 0);
     index_free(&mc->index);
     ms_free(mc->keys);
     ms_free(mc->eligible);

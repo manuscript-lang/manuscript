@@ -1,7 +1,6 @@
 /* compiler/check/import_fix.c: source edits for import removal, redundant label removal, and `var` rewrites. */
 #include "compiler/check/check_internal.h"
-#include "compiler/check/drop_labels.h"
-#include "compiler/check/mutate_fix.h"
+#include "compiler/check/scope_walk.h"
 
 #include "base/chars.h"
 #include "base/list.h"

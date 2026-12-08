@@ -1,7 +1,7 @@
 /* compiler/check/names.c: near-miss suggestions, name resolution over function bodies, and unknown-name hints. */
 #include "abi/prelude.h"
-#include "compiler/check/names.h"
 #include "compiler/check/check_internal.h"
+#include "compiler/check/scope_walk.h"
 
 #include "base/chars.h"
 #include "base/sort.h"

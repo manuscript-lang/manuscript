@@ -73,9 +73,14 @@ bool ms_check_standard_operation(MsCheckProgram *program, MsName name, MsTy rece
 void ms_check_native_names(MsCheckProgram *program, MsTy receiver, MsSpanList *out);
 
 /* Matches `pattern` against `actual`, binding each of the `count` variables `vars[i]` to `bound[i]` (a slot
- * that holds MS_TY_NONE is free). A function type's parameter modes must agree. */
-MS_NODISCARD bool ms_check_unify(const MsTyTable *types, MsTy pattern, MsTy actual, const MsTy *vars, size_t count,
-                                 MsTy *bound);
+ * that holds MS_TY_NONE is free). Strict mode (`tolerant == false`) enforces parameter mode agreement. */
+MS_NODISCARD bool ms_check_unify_ext(const MsTyTable *types, MsTy pattern, MsTy actual, const MsTy *vars, size_t count,
+                                     MsTy *bound, bool tolerant);
+
+static inline MS_NODISCARD bool ms_check_unify(const MsTyTable *types, MsTy pattern, MsTy actual, const MsTy *vars,
+                                               size_t count, MsTy *bound) {
+  return ms_check_unify_ext(types, pattern, actual, vars, count, bound, false);
+}
 
 /* Whether `receiver` satisfies `contract`: it is the contract, a type variable bounded by it, a member of a
  * type set, a built-in comparable, or supplies every operation by its own methods. */
@@ -97,8 +102,5 @@ const MsOperation *ms_check_find_operation(const MsCheckProgram *program, MsTy c
  * interface's type arguments are bound. */
 const MsMethod *ms_check_operation_declaration(const MsCheckProgram *program, MsTy contract, const MsOperation *operation);
 MsTy ms_check_operation_type(MsCheckProgram *program, MsTy contract, const MsOperation *operation, MsTy implementor);
-
-/* `ty` with each occurrence of `from` replaced by `to` (`Self` read as the implementing type). */
-MsTy ms_check_replace_type(MsTyTable *types, MsTy ty, MsTy from, MsTy to);
 
 #endif

@@ -516,63 +516,8 @@ static bool unify_argument(const MsTyTable *types, MsTy pattern, MsTy actual, co
   if (unify_commit(types, pattern, actual, vars, count, bound)) {
     return true;
   }
-  /* A variable another argument bound to `U?` takes a `U` (it converts), and one bound to `U` widens to `U?`. */
-  for (size_t index = 0; index < count; index++) {
-    if (vars[index] != pattern || bound[index] == MS_TY_NONE) {
-      continue;
-    }
-    if (ms_ty_is(types, bound[index], MS_BUILTIN_Nullable) && ms_ty_arg_count(types, bound[index]) == 1 &&
-        ms_ty_args(types, bound[index])[0] == actual) {
-      return true;
-    }
-    if (ms_ty_is(types, actual, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, actual) == 1 &&
-        ms_ty_args(types, actual)[0] == bound[index]) {
-      bound[index] = actual;
-      return true;
-    }
-  }
-  return ms_ty_is(types, pattern, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, pattern) == 1 &&
-         unify_commit(types, ms_ty_args(types, pattern)[0], actual, vars, count, bound);
-}
-
-/* Whether `actual` fits `pattern` where a part that failed to resolve (invalid) fits anything. */
-static bool unify_tolerant(const MsTyTable *types, MsTy pattern, MsTy actual, const MsTy *vars, size_t count,
-                           MsTy *bound) {
-  if (ms_ty_is_invalid(types, actual) || ms_ty_is_invalid(types, pattern)) {
-    return true;
-  }
-  for (size_t index = 0; index < count; index++) {
-    if (vars[index] != pattern) {
-      continue;
-    }
-    if (bound[index] == MS_TY_NONE) {
-      bound[index] = actual;
-      return true;
-    }
-    return bound[index] == actual || ms_ty_is_invalid(types, bound[index]);
-  }
-  if (!ms_ty_has_variable(types, pattern)) {
-    return pattern == actual;
-  }
-  const MsTyRow *want = ms_ty_row(types, pattern);
-  const MsTyRow *have = ms_ty_row(types, actual);
-  if (want->id != have->id || want->kind != have->kind || want->arg_count != have->arg_count ||
-      want->param_count != have->param_count) {
-    return false;
-  }
-  for (uint32_t index = 0; index < want->arg_count; index++) {
-    if (!unify_tolerant(types, ms_ty_args(types, pattern)[index], ms_ty_args(types, actual)[index], vars, count, bound)) {
-      return false;
-    }
-  }
-  for (uint32_t index = 0; index < want->param_count; index++) {
-    if (!unify_tolerant(types, ms_ty_params(types, pattern)[index].ty, ms_ty_params(types, actual)[index].ty, vars,
-                        count, bound)) {
-      return false;
-    }
-  }
-  return want->kind != MS_TY_FUNCTION || want->result == MS_TY_NONE || have->result == MS_TY_NONE ||
-         unify_tolerant(types, want->result, have->result, vars, count, bound);
+  const MsTy inner = ms_ty_unwrap_nullable(types, pattern);
+  return inner != MS_TY_NONE && unify_commit(types, inner, actual, vars, count, bound);
 }
 
 static void conflict(MsInstance *out, size_t param, const MsTy *bound, size_t count) {
@@ -686,11 +631,11 @@ static bool infer(MsCheckProgram *program, MsTy callee, const MsTy *variables, s
       ms_ty_list_push(&fresh, MS_TY_NONE);
     }
     bool alone = unify_argument(types, pattern, actual, variables, nvars, fresh.ptr);
-    if (!alone && ms_ty_kind(types, actual) == MS_TY_FUNCTION && holds_invalid(types, actual, 6)) { /* a callback with an unresolved slot conflicts where its resolved parts do not fit */
+    if (!alone && ms_ty_kind(types, actual) == MS_TY_FUNCTION && ms_ty_has_invalid(types, actual)) { /* a callback with an unresolved slot conflicts where its resolved parts do not fit */
       for (size_t at = 0; at < nvars; at++) {
         fresh.ptr[at] = MS_TY_NONE;
       }
-      alone = !unify_tolerant(types, pattern, actual, variables, nvars, fresh.ptr);
+      alone = !ms_check_unify_ext(types, pattern, actual, variables, nvars, fresh.ptr, true);
     }
     ms_ty_list_free(&fresh);
     if (alone) {

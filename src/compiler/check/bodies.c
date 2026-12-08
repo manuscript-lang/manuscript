@@ -125,12 +125,13 @@ static MsTy element_type(Body *body, MsTy iterable, MsTy *stream_result) {
   if (found.len != 0) {
     MsTy result = ms_ty_result(types, found.ptr[0].ty);
     MsTy raw_result = MS_TY_NONE;
-    if (ms_ty_is(types, result, MS_BUILTIN_Result) && ms_ty_arg_count(types, result) == 2) {
+    const MsTy ok = ms_ty_unwrap_result(types, result, NULL);
+    if (ok != MS_TY_NONE) {
       raw_result = result;
-      result = ms_ty_args(types, result)[0]; /* a stream's `next` may fail: the loop reads the items of its ok value */
+      result = ok; /* a stream's `next` may fail: the loop reads the items of its ok value */
     }
-    if (ms_ty_is(types, result, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, result) == 1) {
-      element = ms_ty_args(types, result)[0];
+    element = ms_ty_unwrap_nullable(types, result);
+    if (element != MS_TY_NONE) {
       *stream_result = raw_result;
     }
   }
@@ -177,7 +178,7 @@ static void bind_pattern_from(Body *body, const MsPattern *pattern, MsTy ty, boo
     body_set_ref(body, pattern->id, body_local_ref(body, local));
     return;
   }
-  const bool known = ty != MS_TY_NONE && !holds_invalid(&body->program->types, ty, 6);
+  const bool known = !ms_ty_has_invalid(types, ty);
   if (pattern->kind == MS_P_LIST) {
     const bool list = ms_ty_is(types, ty, MS_BUILTIN_List) && ms_ty_arg_count(types, ty) == 1;
     if (!list) {
@@ -222,8 +223,7 @@ static void bind_fields(Body *body, const MsPattern *pattern, MsTy ty, bool is_v
     MsTy field_ty = MS_TY_NONE;
     uint32_t at = 0;
     const bool found = ty != MS_TY_NONE && body_field(body, ty, field->name, &field_ty, &at);
-    if (!found && def != NULL && ty != MS_TY_NONE && !holds_invalid(&body->program->types, ty, 6) &&
-        !body->quiet) {
+    if (!found && def != NULL && !ms_ty_has_invalid(&body->program->types, ty) && !body->quiet) {
       MsSpanList names = {0};
       for (size_t each = 0; each < def->fields.len; each++) {
         ms_span_list_push(&names, ms_names_span(body->program->names, def->fields.ptr[each].name));
@@ -319,13 +319,6 @@ static void stmt_assign(Body *body, const MsStmt *stmt) {
   (void)body_expect(body, stmt->u.assign.value, target, (MsSpan){0});
 }
 
-/* The payload an `if x := expr { ... }` binding takes from the tested value. */
-static MsTy payload_type(const Body *body, MsTy tested) {
-  const MsTyTable *types = &body->program->types;
-  const bool wraps = ms_ty_is(types, tested, MS_BUILTIN_Nullable) || ms_ty_is(types, tested, MS_BUILTIN_Result);
-  return wraps && ms_ty_arg_count(types, tested) >= 1 ? ms_ty_args(types, tested)[0] : tested;
-}
-
 static void stmt_if(Body *body, const MsStmt *stmt) {
   body->borrowing_probe = stmt->u.branch.binding != NULL && stmt->u.branch.is_mutable ? stmt->u.branch.cond : NULL;
   const MsTy cond = stmt->u.branch.binding != NULL
@@ -334,17 +327,17 @@ static void stmt_if(Body *body, const MsStmt *stmt) {
   const size_t mark = body_scope_mark(body);
   if (stmt->u.branch.binding != NULL) {
     const MsTyTable *types = &body->program->types;
-    const bool wraps = cond != MS_TY_NONE && ((ms_ty_is(types, cond, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, cond) == 1) ||
-                                              (ms_ty_is(types, cond, MS_BUILTIN_Result) && ms_ty_arg_count(types, cond) == 2));
-    if (cond != MS_TY_NONE && !wraps && !holds_invalid(types, cond, 6) && !body->quiet) {
+    const MsTy opt = ms_ty_unwrap_nullable(types, cond);
+    const MsTy payload = opt != MS_TY_NONE ? opt : ms_ty_unwrap_result(types, cond, NULL);
+    if (!ms_ty_has_invalid(types, cond) && payload == MS_TY_NONE && !body->quiet) {
       ms_check_reportf(body->program, body->module, stmt->u.branch.cond->pos, MS_CHECK_TYPE,
                        "an if binding requires a nullable or Result, found %T; use 'if' for a Bool condition or 'match' for other alternatives",
                        cond);
     }
-    if (cond != MS_TY_NONE && ms_ty_is(types, cond, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, cond) == 1) {
+    if (opt != MS_TY_NONE) {
       body_report_if_unwrap(body, stmt);
     }
-    bind_pattern(body, stmt->u.branch.binding, wraps ? payload_type(body, cond) : MS_TY_NONE, stmt->u.branch.is_mutable);
+    bind_pattern(body, stmt->u.branch.binding, payload, stmt->u.branch.is_mutable);
   }
   const size_t narrow = body_narrow_mark(body);
   const bool plain = stmt->u.branch.binding == NULL;
@@ -372,7 +365,7 @@ static void stmt_for(Body *body, const MsStmt *stmt) {
   const MsTy iterable = body_expr(body, stmt->u.each.iter, MS_TY_NONE);
   MsTy stream_result = MS_TY_NONE;
   const MsTy element = element_type(body, iterable, &stream_result);
-  if (element == MS_TY_NONE && iterable != MS_TY_NONE && !holds_invalid(&body->program->types, iterable, 6) &&
+  if (element == MS_TY_NONE && !ms_ty_has_invalid(&body->program->types, iterable) &&
       ms_ty_kind(&body->program->types, iterable) != MS_TY_VARIABLE && !body->quiet) {
     ms_check_reportf(body->program, body->module, stmt->pos, MS_CHECK_TYPE,
                      "for requires List, Set, Map, a ReadStream, or an Iterator, found %T; iterate a collection, e.g. a list literal [1, 2, 3], or implement ReadStream with "
@@ -396,7 +389,7 @@ static bool uninferred_call(const Body *body, const MsExpr *expr) {
     call = body->facts->calls.ptr[at - 1].node == expr->id ? &body->facts->calls.ptr[at - 1] : NULL; /* not yet sorted */
   }
   for (uint32_t index = 0; call != NULL && index < call->type_arg_count; index++) {
-    if (holds_invalid(&body->program->types, call->type_args[index], 6)) {
+    if (ms_ty_has_invalid(&body->program->types, call->type_args[index])) {
       return true;
     }
   }
@@ -424,9 +417,8 @@ static void statement(Body *body, const MsStmt *stmt) {
       /* a later return that is fully known settles the variables an earlier one left open */
       const MsTyTable *types = &body->program->types;
       const bool open_before = body->returned_expr != NULL &&
-                               (body->returned == MS_TY_NONE || body_has_foreign_variable(body, body->returned) ||
-                                holds_invalid(types, body->returned, 6));
-      const bool known_now = returned != MS_TY_NONE && !body_has_foreign_variable(body, returned) && !holds_invalid(types, returned, 6);
+                               (ms_ty_has_invalid(types, body->returned) || body_has_foreign_variable(body, body->returned));
+      const bool known_now = !ms_ty_has_invalid(types, returned) && !body_has_foreign_variable(body, returned);
       const bool settles = open_before && known_now;
       if (settles && uninferred_call(body, body->returned_expr)) { /* the earlier return is read again with what the later one fixed */
         (void)body_expr(body, body->returned_expr, returned);

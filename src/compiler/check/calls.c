@@ -106,11 +106,11 @@ static void result_hint(Body *body, const Target *target, MsTy expected, MsTy *h
   const MsTyTable *types = &body->program->types;
   const size_t count = target->vars.len;
   const MsTy result = target->sig == MS_TY_NONE ? MS_TY_NONE : ms_ty_result(types, target->sig);
-  if (expected != MS_TY_NONE && result != MS_TY_NONE && ms_ty_is(types, expected, MS_BUILTIN_Nullable) &&
-      ms_ty_arg_count(types, expected) == 1 && !ms_ty_is(types, result, MS_BUILTIN_Nullable)) {
-    expected = ms_ty_args(types, expected)[0]; /* a value wrapped as an optional is typed as its payload */
+  const MsTy inner = expected != MS_TY_NONE ? ms_ty_unwrap_nullable(types, expected) : MS_TY_NONE;
+  if (inner != MS_TY_NONE && result != MS_TY_NONE && !ms_ty_is(types, result, MS_BUILTIN_Nullable)) {
+    expected = inner; /* a value wrapped as an optional is typed as its payload */
   }
-  if (body->c_call_arg && expected != MS_TY_NONE && externs_is_raw_ptr(types, expected) &&
+  if (body->c_call_arg && expected != MS_TY_NONE && body_is_raw_ptr(types, expected) &&
       ms_ty_is(types, ms_ty_args(types, expected)[0], MS_BUILTIN_Void)) {
     return; /* a C `void*` parameter takes a pointer to anything: it says nothing about the pointee */
   }
@@ -219,7 +219,7 @@ static bool head_differs(const MsTyTable *types, MsTy pattern, MsTy actual) {
  * the parameter's type and what the argument is (a callback gets its result named). */
 static bool report_shape_mismatch(Body *body, const Target *target, const MsExpr *value, MsTy param, MsTy actual) {
   const MsTyTable *types = &body->program->types;
-  if (!mentions_vars(types, param, &target->vars) || body_is_none_name(body, value) || holds_invalid(types, actual, 6)) {
+  if (!mentions_vars(types, param, &target->vars) || body_is_none_name(body, value) || ms_ty_has_invalid(types, actual)) {
     return false;
   }
   const bool fn_res = is_function(types, param) && is_function(types, actual) &&
@@ -275,8 +275,9 @@ static MsTy hint_for(const Target *target, MsTy variable, const MsTy *hint) {
 /* Whether a function parameter's own parameter types still mention variables nothing has fixed. */
 static bool function_params_open(Body *body, const Target *target, MsTy param, const MsTy *bound) {
   const MsTyTable *types = &body->program->types;
-  if (ms_ty_is(types, param, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, param) == 1) {
-    param = ms_ty_args(types, param)[0];
+  const MsTy unwrapped = ms_ty_unwrap_nullable(types, param);
+  if (unwrapped != MS_TY_NONE) {
+    param = unwrapped;
   }
   if (!is_function(types, param)) {
     return false;
@@ -507,8 +508,8 @@ static void wrap_to_expected(Body *body, const MsExpr *call, MsTy sig, const MsT
     if (value != NULL && unapplied(body, ms_facts_type(body->facts, value->id))) {
       body_set_type(body, value->id, param); /* `none` takes the type its target gives it */
     }
-    if (matched->slot[index] >= 0 && arg_tys[index] != MS_TY_NONE && ms_ty_is(types, param, MS_BUILTIN_Nullable) &&
-        ms_ty_arg_count(types, param) == 1 && ms_ty_args(types, param)[0] == arg_tys[index]) {
+    if (matched->slot[index] >= 0 && arg_tys[index] != MS_TY_NONE &&
+        ms_ty_unwrap_nullable(types, param) == arg_tys[index]) {
       body_convert(body, call->u.call.args.ptr[matched->slot[index]].value, arg_tys[index], param);
     }
   }
@@ -522,7 +523,7 @@ static void settle_typed(Body *body, const Target *target, const MsTyList *args)
   MsTy to[16];
   size_t count = 0;
   for (size_t at = 0; at < target->vars.len && at < args->len && at < 16; at++) {
-    if (args->ptr[at] != MS_TY_NONE && !holds_invalid(types, args->ptr[at], 6) &&
+    if (!ms_ty_has_invalid(types, args->ptr[at]) &&
         body_has_foreign_variable(body, target->vars.ptr[at])) { /* not the enclosing function's own variable */
       from[count] = target->vars.ptr[at];
       to[count++] = args->ptr[at];
@@ -559,7 +560,7 @@ static MsTy finish_call(Body *body, const MsExpr *call, Target *target, const Ms
   if (body->program->diagnostics.len > diagnostics_before && body_only_callback_diagnostics(body->program, diagnostics_before)) {
     /* a callback that could not be typed gives the call no evidence about its type arguments */
     for (size_t index = 0; index < matched->count; index++) {
-      ms_ty_list_push(&typed, holds_invalid(&body->program->types, arg_tys[index], 6) ? MS_TY_NONE : arg_tys[index]);
+      ms_ty_list_push(&typed, ms_ty_has_invalid(&body->program->types, arg_tys[index]) ? MS_TY_NONE : arg_tys[index]);
     }
     arg_tys = typed.ptr;
   }
@@ -687,10 +688,8 @@ MsTy body_call(Body *body, const MsExpr *expr, MsTy expected) {
         result != MS_TY_NONE && ms_ty_is(&body->program->types, result, MS_BUILTIN_Result) &&
         !ms_ty_has_variable(&body->program->types, expected)) {
       const MsTyTable *types = &body->program->types;
-      MsTy plain = expected;
-      if (ms_ty_is(types, plain, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, plain) == 1) {
-        plain = ms_ty_args(types, plain)[0];
-      }
+      const MsTy unwrapped = ms_ty_unwrap_nullable(types, expected);
+      const MsTy plain = unwrapped != MS_TY_NONE ? unwrapped : expected;
       result = ms_ty_is(types, plain, MS_BUILTIN_Result) ? plain : result;
     }
   } else if (body_report_call_fallback(body, expr, &target)) {
