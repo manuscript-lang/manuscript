@@ -126,7 +126,7 @@ export extern type NgH2State {
 }
 
 export type H2SendChunk {
-	len UInt
+	len Int
 	ok Bool
 	ptr ConstPtr[UInt8]?
 }
@@ -327,7 +327,7 @@ fn copy_c_bytes(src ConstPtr[UInt8], n Int) Ptr[UInt8]? {
 	return dst
 }
 
-fn copy_bytes_slice_to_c(hold b Bytes, off UInt, n UInt) Ptr[UInt8]? {
+fn copy_bytes_slice_to_c(hold b Bytes, off, n Int) Ptr[UInt8]? {
 	alloc_sz := if n > 0 { n } else { 1 }
 	raw := malloc(csize(alloc_sz))
 	if raw == null { return null }
@@ -786,7 +786,7 @@ fn cb_read_body(
 
 	if head != null {
 		var ch = head.read()
-		cap UInt := length.to_int() or 0
+		cap := length.to_int() or 0
 
 		if ch.len <= cap {
 			take := ch.len
@@ -1017,13 +1017,13 @@ export fn h2_window_available(st Ptr[NgH2State], stream_id Int) Int {
 	return if sw < cw { sw } else { cw }
 }
 
-fn lower_bytes_copy(hold src Bytes, off, len UInt) Bytes {
+fn lower_bytes_copy(hold src Bytes, off, len Int) Bytes {
 	if len <= 0 { return Bytes([0]) }
 
 	var out = BytesBuilder()
 	out.reserve(len)
 
-	var i UInt = 0
+	var i = 0
 
 	while i < len {
 		out.append(to_u8(header_ascii_lower(src[off + i].to_int())))
@@ -1063,12 +1063,12 @@ export fn h2_submit_head(
 	if has_hdrs {
 		gc := hdrs.groups.length() / 4
 		bv := hdrs.blob.view(0, hdrs.blob.length())
-		var g UInt = 0
+		var g = 0
 
 		while g < gc {
 			gb := g * 4
-			noff UInt := hdrs.groups[gb]
-			nlen UInt := hdrs.groups[gb + 1]
+			noff := hdrs.groups[gb]
+			nlen := hdrs.groups[gb + 1]
 			vfirst := hdrs.groups[gb + 2]
 			vcount := hdrs.groups[gb + 3]
 			lname := lower_bytes_copy(bv, noff, nlen)
@@ -1076,8 +1076,8 @@ export fn h2_submit_head(
 
 			while v < vcount {
 				vi := (vfirst + v) * 2
-				vo UInt := hdrs.vals[vi]
-				vl UInt := hdrs.vals[vi + 1]
+				vo := hdrs.vals[vi]
+				vl := hdrs.vals[vi + 1]
 				vbytes := if vl > 0 {
 					bv.view(vo, vo + vl).clone()
 				} else {
@@ -1116,7 +1116,7 @@ export fn h2_submit_head(
 
 	dummy_ptr := dummy.view(0, 1).data()
 	var nva = nva_res.get()
-	var j UInt = 0
+	var j = 0
 
 	while j < nv_count {
 		nlen := name_keep[j].length()
@@ -1184,11 +1184,11 @@ export fn h2_write_data(st Ptr[NgH2State], stream_id Int, hold data Bytes) Bool 
 
 	len := data.length()
 	var out = node.read()
-	var off UInt = 0
+	var off = 0
 
 	while off < len {
 		rem := len - off
-		take UInt := if rem > H2_CHUNK_MAX { H2_CHUNK_MAX } else { rem }
+		take := if rem > H2_CHUNK_MAX { H2_CHUNK_MAX } else { rem }
 		dp := copy_bytes_slice_to_c(data, off, take)
 		if dp == null { return false }
 

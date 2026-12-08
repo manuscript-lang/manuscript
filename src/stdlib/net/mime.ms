@@ -302,7 +302,7 @@ fn disposition_params(text String) Map[String, String] {
 	cs := text.chars()
 	var params = Map[String, String]()
 	count := cs.length()
-	var at UInt = 0
+	var at = 0
 	while at < count and cs[at] != ";" { at += 1 }
 
 	while at < count {
@@ -328,7 +328,7 @@ fn disposition_params(text String) Map[String, String] {
 			var closed = false
 
 			while at < count and not closed {
-				var end UInt = at + 1
+				var end = at + 1
 				while end < count and (cs[end] == " " or cs[end] == "\t") { end += 1 }
 
 				if cs[at] == "\"" and (end >= count or cs[end] == ";") {
@@ -421,7 +421,7 @@ export fn multipart_boundary(content_type String) String? {
 // headers has arrived, or -1 if more bytes are needed.
 fn find_part_data_start(section Bytes) Int {
 	crlf := "\r\n".view_bytes()
-	var padding UInt = 0
+	var padding = 0
 
 	while padding < section.length() {
 		byte := section.get(padding)
@@ -453,7 +453,7 @@ fn make_part_with_body(section Bytes, move body Bytes?) Part! {
 	crlf := "\r\n".view_bytes()
 
 	// RFC 2046 permits transport-added SP/HT before this delimiter line's CRLF.
-	var padding UInt = 0
+	var padding = 0
 
 	while padding < section.length() {
 		byte := section.get(padding)
@@ -540,9 +540,9 @@ export fn parse_multipart(body Bytes, boundary String) List[Part]! {
 type MultipartParts {
 	delimiter, buffer, head_bytes Bytes
 	pending BytesBuilder
-	pending_size UInt
+	pending_size Int
 	in_part, done Bool
-	max_part_bytes UInt?
+	max_part_bytes Int?
 }
 
 fn var MultipartParts.step(move value Bytes, var out List[Part]) Void! {
@@ -578,7 +578,7 @@ fn var MultipartParts.step(move value Bytes, var out List[Part]) Void! {
 		self.buffer = "".to_bytes()
 	}
 
-	var pos UInt = 0
+	var pos = 0
 	total := cur.length()
 
 	while true {
@@ -615,7 +615,7 @@ fn var MultipartParts.step(move value Bytes, var out List[Part]) Void! {
 				break
 			}
 
-			limit UInt := self.max_part_bytes
+			limit := self.max_part_bytes
 
 			if limit != null {
 				if self.pending_size + rem.length() - delim_len > limit {
@@ -630,7 +630,7 @@ fn var MultipartParts.step(move value Bytes, var out List[Part]) Void! {
 
 			if stop > 0 {
 				if self.head_bytes.is_empty() and self.pending_size == 0 {
-					data_start UInt := find_part_data_start(rem.view(0, stop))
+					data_start := find_part_data_start(rem.view(0, stop))
 
 					if data_start > 0 {
 						self.head_bytes = rem.view(0, data_start).clone()
@@ -656,7 +656,7 @@ fn var MultipartParts.step(move value Bytes, var out List[Part]) Void! {
 		end := at
 
 		if self.in_part {
-			limit UInt := self.max_part_bytes
+			limit := self.max_part_bytes
 
 			if limit != null {
 				if self.pending_size + end > limit {

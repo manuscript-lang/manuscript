@@ -269,7 +269,7 @@ fn var MemoryTree.remove(path String, recursive Bool = false) Void! {
 }
 
 // Reads a file held in this tree.
-fn MemoryTree.read(path String, max_bytes UInt?) Bytes! {
+fn MemoryTree.read(path String, max_bytes Int?) Bytes! {
 	inside := clean(path)?
 	if self.directories.contains(
 		inside
@@ -344,7 +344,7 @@ export type EmbeddedTree {
 }
 
 // Returns a copy of one file; the other files are not touched.
-fn EmbeddedTree.read(path String, max_bytes UInt?) Bytes! {
+fn EmbeddedTree.read(path String, max_bytes Int?) Bytes! {
 	inside := clean(path)?
 	if self.directories.contains(
 		inside
@@ -435,7 +435,7 @@ number of entries found, returning `EOVERFLOW` rather than a partial list.
 export fn walk(
 	tree FileTree,
 	root String = "",
-	max_entries UInt? = null,
+	max_entries Int? = null,
 ) List[WalkEntry]! {
 	start := clean(root)?
 	var found = List[WalkEntry]()

@@ -14,9 +14,9 @@ fn invalid_glob() Error {
 	return Error("invalid input", kind: "EINVAL")
 }
 
-fn slice_bytes(data Bytes, start, end UInt) Bytes {
-	clamped UInt := if end < data.length() { end } else { data.length() }
-	if start >= clamped { return Bytes([]) }
+fn slice_bytes(data Bytes, start, end Int) Bytes {
+	clamped := if end < data.length() { end } else { data.length() }
+	if start < 0 or start >= clamped { return Bytes([]) }
 
 	return data.view(start, clamped).clone()
 }
@@ -31,7 +31,7 @@ fn slash_bytes(text String, windows Bool) Bytes {
 
 	len := raw.length()
 	var found_backslash = false
-	var i UInt = 0
+	var i = 0
 
 	while i < len {
 		if raw[i] == 92 {
@@ -104,7 +104,7 @@ fn find_open_brace(pattern Bytes, from Int) Int {
 	return -1
 }
 
-fn find_close_brace(pattern Bytes, open Int) UInt? {
+fn find_close_brace(pattern Bytes, open Int) Int? {
 	var depth = 1
 	var scan = BraceScan()
 
@@ -127,7 +127,7 @@ fn split_brace_parts(inside Bytes) List[Bytes] {
 	var parts = List[Bytes]()
 	var scan = BraceScan()
 	var nested = 0
-	var start UInt = 0
+	var start = 0
 	len := inside.length()
 
 	for i in 0..len {
@@ -160,8 +160,8 @@ fn contains_dots(inside Bytes) Bool {
 
 fn split_dots(inside Bytes) List[Bytes] {
 	var fields = List[Bytes]()
-	var start UInt = 0
-	var i UInt = 0
+	var start = 0
+	var i = 0
 	len := inside.length()
 
 	while i <= len {
@@ -189,7 +189,7 @@ fn parse_uint64_int(text Bytes) ParsedInt64? {
 	len := text.length()
 	if len == 0 { return null }
 
-	var i UInt = 0
+	var i = 0
 	var negative = false
 
 	if text[0] == 43 or text[0] == 45 {
@@ -237,13 +237,13 @@ type RangeSpec {
 	low, high Int
 	step UInt64
 	alphabetic Bool
-	width UInt
+	width Int
 }
 
-fn pad_width(endpoint Bytes, current UInt) UInt {
+fn pad_width(endpoint Bytes, current Int) Int {
 	len := endpoint.length()
-	skip UInt := if len != 0 and endpoint[0] == 45 { 1 } else { 0 }
-	tail UInt := len - skip
+	skip := if len != 0 and endpoint[0] == 45 { 1 } else { 0 }
+	tail := len - skip
 	if tail > 1 and endpoint[skip] == 48 and tail > current { return tail }
 
 	return current
@@ -292,7 +292,7 @@ fn parse_range(fields List[Bytes]) RangeSpec? {
 	span UInt64 := diff.to_uint64() or 0
 	if span / step > (MAX_BRACE_RANGE.to_uint64() or 0) { return null }
 
-	var width UInt = 0
+	var width = 0
 	width = pad_width(first, width)
 	width = pad_width(second, width)
 	return RangeSpec(
@@ -322,11 +322,11 @@ fn format_range_element(spec RangeSpec, n Int) Bytes {
 		out.append(48)
 	}
 
-	var idx = digits.length()
+	var idx = digits.length() - 1
 
-	while idx > 0 {
-		idx -= 1
+	while idx >= 0 {
 		out.append(digits[idx])
+		idx -= 1
 	}
 
 	return out.build()
@@ -357,7 +357,7 @@ fn expand_alternative(
 	out.extend(expanded)
 }
 
-fn expand_range(pattern Bytes, open UInt, close UInt, depth Int) List[Bytes]! {
+fn expand_range(pattern Bytes, open, close, depth Int) List[Bytes]! {
 	inside := slice_bytes(pattern, open + 1, close)
 	fields := split_dots(inside)
 	if fields.length() < 2 or fields.length() > 3 { return error(invalid_glob()) }
@@ -384,7 +384,7 @@ fn expand_range(pattern Bytes, open UInt, close UInt, depth Int) List[Bytes]! {
 	}
 }
 
-fn expand_parts(pattern Bytes, open UInt, close UInt, depth Int, parts List[Bytes]) List[Bytes]! {
+fn expand_parts(pattern Bytes, open, close, depth Int, parts List[Bytes]) List[Bytes]! {
 	prefix := slice_bytes(pattern, 0, open)
 	suffix := slice_bytes(pattern, close + 1, pattern.length())
 	var out = List[Bytes]()
@@ -403,7 +403,7 @@ fn expand_braces(pattern Bytes, depth Int) List[Bytes]! {
 		open := find_open_brace(pattern, from)
 		if open < 0 { return ok([pattern.clone()]) }
 
-		close UInt := find_close_brace(pattern, open)
+		close := find_close_brace(pattern, open)
 		if close == null { return error(invalid_glob()) }
 
 		inside := slice_bytes(pattern, open + 1, close)
@@ -654,11 +654,11 @@ fn decode_chars(text Bytes) List[Int] {
 	if len == 0 { return [] }
 
 	var out = List[Int]()
-	var i UInt = 0
+	var i = 0
 
 	while i < len {
 		lead := text[i]
-		width UInt := utf8_width(lead)
+		width := utf8_width(lead)
 
 		if width == 1 {
 			out.append(lead.to_int())
@@ -669,7 +669,7 @@ fn decode_chars(text Bytes) List[Int] {
 		mask := 0xFF >>> (width + 1)
 		var c = lead.to_int() & mask
 		var valid = i + width <= len
-		var k UInt = 1
+		var k = 1
 
 		while valid and k < width {
 			b := text[i + k]
@@ -692,12 +692,12 @@ fn decode_chars(text Bytes) List[Int] {
 
 // ---- Position bitset matcher ----
 
-fn positions_new(n UInt) Positions {
+fn positions_new(n Int) Positions {
 	words := n / 64 + 1
 	if words <= 2 { return Positions(words: words) }
 
 	var extra = List[Int]()
-	var i UInt = 2
+	var i = 2
 
 	while i < words {
 		extra.append(0)
@@ -713,7 +713,7 @@ type Positions {
 	words Int = 0
 }
 
-fn Positions.get_word(w UInt) Int {
+fn Positions.get_word(w Int) Int {
 	if w == 0 { return self.word0 }
 	if w == 1 { return self.word1 }
 
@@ -742,7 +742,7 @@ fn var Positions.clear() Void {
 	}
 }
 
-fn var Positions.insert(i UInt) Void {
+fn var Positions.insert(i Int) Void {
 	w := i / 64
 
 	if w < self.words {
@@ -752,7 +752,7 @@ fn var Positions.insert(i UInt) Void {
 }
 
 fn var Positions.remove(i Int) Void {
-	w UInt := i / 64
+	w := i / 64
 
 	if w < self.words {
 		mask := (1 << (i % 64)) ^ (-1)
@@ -760,7 +760,7 @@ fn var Positions.remove(i Int) Void {
 	}
 }
 
-fn Positions.has(i UInt) Bool {
+fn Positions.has(i Int) Bool {
 	w := i / 64
 	if w >= self.words { return false }
 
@@ -821,7 +821,7 @@ fn class_matches(atom GlobAtom, c Int) Bool {
 fn step_character(
 	value List[Int],
 	start,
-	len UInt,
+	len Int,
 	atom GlobAtom,
 	from Positions,
 	var next Positions,
@@ -842,10 +842,10 @@ fn step_character(
 fn repeat_group(
 	value List[Int],
 	start,
-	len UInt,
+	len Int,
 	atom GlobAtom,
 	accepted Positions,
-	at UInt,
+	at Int,
 	var next Positions,
 ) Void {
 	var seen = positions_new(len)
@@ -887,7 +887,7 @@ fn repeat_group(
 fn step_group(
 	value List[Int],
 	start,
-	len UInt,
+	len Int,
 	atom GlobAtom,
 	from Positions,
 	var next Positions,
@@ -926,7 +926,7 @@ fn step_group(
 fn step_atom(
 	value List[Int],
 	start,
-	len UInt,
+	len Int,
 	atom GlobAtom,
 	from Positions,
 	var next Positions,
@@ -950,9 +950,9 @@ fn step_atom(
 fn seq_ends(
 	value List[Int],
 	start,
-	len UInt,
+	len Int,
 	seq GlobSeq,
-	from_pos UInt,
+	from_pos Int,
 	var out Positions,
 ) Void {
 	var first = positions_new(len)
@@ -984,7 +984,7 @@ fn seq_ends(
 	}
 }
 
-fn matches_whole(value List[Int], start, len UInt, seq GlobSeq) Bool {
+fn matches_whole(value List[Int], start, len Int, seq GlobSeq) Bool {
 	var ends = positions_new(len)
 	seq_ends(value, start, len, seq, 0, ends)
 	return ends.has(len)
@@ -1028,7 +1028,7 @@ fn parse_segment(text Bytes) GlobSegment! {
 
 fn parse_alternative(text Bytes) GlobAlternative! {
 	var segments = List[GlobSegment]()
-	var start UInt = 0
+	var start = 0
 	len := text.length()
 
 	for i in 0..(len + 1) {
@@ -1084,7 +1084,7 @@ fn split_parts(text Bytes) PathParts {
 	return PathParts(chars: chars, starts: starts, ends: ends)
 }
 
-fn part_is_dotted(parts PathParts, j UInt) Bool {
+fn part_is_dotted(parts PathParts, j Int) Bool {
 	start := parts.starts[j - 1]
 	return start < parts.ends[j - 1] and parts.chars[start] == 46
 }
@@ -1112,7 +1112,7 @@ fn step_segment(
 			previous.has(j - 1)
 			and (not part_is_dotted(parts, j) or segment.leading_dot)
 		)
-		from UInt := parts.starts[j - 1]
+		from := parts.starts[j - 1]
 		if (
 			open
 			and matches_whole(

@@ -88,7 +88,7 @@ fn var JpegWriter.put(code, size Int) Void {
 	self.count += size
 
 	while self.count >= 8 {
-		b UInt := (self.acc >>> (self.count - 8)) & 255
+		b := (self.acc >>> (self.count - 8)) & 255
 		self.out.append(byte(b))
 		if b == 255 { self.out.append(byte(0)) }
 		self.count -= 8
@@ -118,7 +118,7 @@ fn bit_length(value Int) Int {
 
 // Forward DCT and quantization of the 8x8 block at (x0, y0); returns 64 levels in
 // jpeg_zigzag order.
-fn jpeg_forward(plane List[Int], stride, x0, y0 UInt, quant List[Int]) List[Int] {
+fn jpeg_forward(plane List[Int], stride, x0, y0 Int, quant List[Int]) List[Int] {
 	// The matrix is symmetric: row 7 - k is row k with the sign of odd columns flipped.
 	// So a column's sum over eight inputs is a sum over four sums (even columns) or
 	// four differences (odd columns) of mirrored inputs, half the multiplications.
@@ -216,19 +216,19 @@ fn jpeg_emit(var w JpegWriter, levels List[Int], previous Int, dc, ac JpegCodes)
 	if run > 0 { w.put(ac.code[0], ac.size[0]) }
 }
 
-fn put16_be(var out BytesBuilder, value UInt) Void {
+fn put16_be(var out BytesBuilder, value Int) Void {
 	out.append(byte((value >>> 8) & 255))
 	out.append(byte(value & 255))
 }
 
-fn jpeg_marker(var out BytesBuilder, marker UInt, body Bytes) Void {
+fn jpeg_marker(var out BytesBuilder, marker Int, body Bytes) Void {
 	out.append(byte(255))
 	out.append(byte(marker))
 	put16_be(out, body.length() + 2)
 	out.append_bytes(body)
 }
 
-fn jpeg_dht(var out BytesBuilder, class_id UInt, counts, values List[Int]) Void {
+fn jpeg_dht(var out BytesBuilder, class_id Int, counts, values List[Int]) Void {
 	var body = BytesBuilder()
 	body.append(byte(class_id))
 	for c in counts {
@@ -258,7 +258,7 @@ fn jpeg_scaled(base List[Int], quality Int) List[Int] {
 export fn jpeg_encode(
 	width,
 	height,
-	channels UInt,
+	channels Int,
 	pixels List[UInt8],
 	quality Int,
 	quarter Bool,
@@ -289,7 +289,7 @@ export fn jpeg_encode(
 
 	color := channels == 3
 	sub := color and quarter
-	unit_size UInt := if sub { 16 } else { 8 }
+	unit_size := if sub { 16 } else { 8 }
 	mcus_x := (width + unit_size - 1) / unit_size
 	mcus_y := (height + unit_size - 1) / unit_size
 	pw := mcus_x * unit_size
@@ -302,7 +302,7 @@ export fn jpeg_encode(
 	n := channels
 
 	for y in 0..ph {
-		sy UInt := min_of(y, height - 1)
+		sy := min_of(y, height - 1)
 
 		for x in 0..pw {
 			at := (sy * width + min_of(x, width - 1)) * n

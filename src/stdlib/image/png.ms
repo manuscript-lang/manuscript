@@ -19,7 +19,7 @@ CHUNK_TRNS := 1951551059
 CHUNK_IDAT := 1229209940
 CHUNK_IEND := 1229278788
 
-fn be32(data Bytes, at UInt) UInt {
+fn be32(data Bytes, at Int) Int {
 	return (
 		data.get(at).to_int() * 16777216
 		+ data.get(at + 1).to_int() * 65536
@@ -53,8 +53,8 @@ fn png_channels(color Int) Int {
 
 // The total filtered byte count of the image, summed over its passes: each row adds
 // one filter byte to its packed pixel bytes.
-fn png_raw_size(width, height, bits_per_pixel Int, interlaced Bool) UInt {
-	var total UInt = 0
+fn png_raw_size(width, height, bits_per_pixel Int, interlaced Bool) Int {
+	var total = 0
 
 	for pass in png_passes(interlaced) {
 		pw := (width - pass[0] + pass[2] - 1) / pass[2]
@@ -98,19 +98,19 @@ export fn decode_png(data Bytes, max_pixels Int?) Raster! {
 		).to_int() != magic[i] { return error(bad("not a PNG signature")) }
 	}
 
-	var width UInt = 0
-	var height UInt = 0
+	var width = 0
+	var height = 0
 	var depth = 0
 	var color = 0
 	var interlaced = false
-	var palette UInt = List[Int]()
-	var transparency UInt = List[Int]()
+	var palette = List[Int]()
+	var transparency = List[Int]()
 	var have_header = false
 	var have_end = false
 	var idat = BytesBuilder()
 	var idat_seen = false
 	var idat_closed = false
-	var at UInt = 8
+	var at = 8
 
 	while at < data.length() and not have_end {
 		if data.length() - at < 12 { return error(bad("truncated PNG chunk")) }
@@ -121,7 +121,7 @@ export fn decode_png(data Bytes, max_pixels Int?) Raster! {
 		}
 
 		kind := be32(data, at + 4)
-		body UInt := at + 8
+		body := at + 8
 		if (
 			be32(data, body + length) != crc32(
 				data.view(at + 4, body + length)
@@ -228,7 +228,7 @@ export fn decode_png(data Bytes, max_pixels Int?) Raster! {
 
 	samples := png_channels(color)
 	bits_per_pixel := samples * depth
-	expected UInt := png_raw_size(width, height, bits_per_pixel, interlaced)
+	expected := png_raw_size(width, height, bits_per_pixel, interlaced)
 
 	// The inflate budget is the size the header implies, so a bomb stops at that bound.
 	raw := decompress(idat.build(), CompressionFormat.Zlib, expected)?
@@ -242,30 +242,30 @@ export fn decode_png(data Bytes, max_pixels Int?) Raster! {
 
 	// Output layout. A tRNS chunk adds alpha to gray, RGB and indexed images.
 	keyed := not transparency.is_empty()
-	var m UInt = 4
+	var m = 4
 	if color == 0 { m = if keyed { 2 } else { 1 } }
 	if color == 2 { m = if keyed { 4 } else { 3 } }
 	if color == 3 { m = if keyed { 4 } else { 3 } }
 	if color == 4 { m = 2 }
 
 	var pixels = zeroed(count * m)
-	step UInt := if bits_per_pixel < 8 { 1 } else { bits_per_pixel / 8 }
-	top UInt := (1 << depth) - 1
-	var pos UInt = 0
+	step := if bits_per_pixel < 8 { 1 } else { bits_per_pixel / 8 }
+	top := (1 << depth) - 1
+	var pos = 0
 
 	for pass in png_passes(interlaced) {
 		pw := (width - pass[0] + pass[2] - 1) / pass[2]
 		ph := (height - pass[1] + pass[3] - 1) / pass[3]
 		if pw < 1 or ph < 1 { continue }
 
-		row_bytes UInt := (pw * bits_per_pixel + 7) / 8
+		row_bytes := (pw * bits_per_pixel + 7) / 8
 		var prev = [0].repeated(row_bytes)
 
 		for row in 0..ph {
 			filter := raw.get(pos).to_int()
 			if filter > 4 { return error(bad(f"PNG filter type {filter}")) }
 
-			var cur UInt = [0].repeated(row_bytes)
+			var cur = [0].repeated(row_bytes)
 
 			for i in 0..row_bytes {
 				x := raw.get(pos + 1 + i).to_int()
@@ -289,13 +289,13 @@ export fn decode_png(data Bytes, max_pixels Int?) Raster! {
 
 			pos += 1 + row_bytes
 
-			y UInt := pass[1] + row * pass[3]
+			y := pass[1] + row * pass[3]
 
 			for px in 0..pw {
-				out UInt := (y * width + pass[0] + px * pass[2]) * m
+				out := (y * width + pass[0] + px * pass[2]) * m
 
 				if color == 3 or color == 0 {
-					var v UInt = 0
+					var v = 0
 
 					if depth == 16 {
 						v = cur[px * 2] * 256 + cur[px * 2 + 1]
@@ -332,7 +332,7 @@ export fn decode_png(data Bytes, max_pixels Int?) Raster! {
 						pixels[out] = byte(level)
 
 						if keyed {
-							key UInt := if transparency.length() >= 2 {
+							key := if transparency.length() >= 2 {
 								transparency[0] * 256 + transparency[1]
 							} else {
 								-1
@@ -381,7 +381,7 @@ export fn decode_png(data Bytes, max_pixels Int?) Raster! {
 	return ok(Raster(width, height, m, pixels))
 }
 
-fn put_be32(var out BytesBuilder, value UInt) Void {
+fn put_be32(var out BytesBuilder, value Int) Void {
 	out.append(byte((value >>> 24) & 255))
 	out.append(byte((value >>> 16) & 255))
 	out.append(byte((value >>> 8) & 255))
@@ -405,7 +405,7 @@ fn residual_cost(residual Int) Int {
 // Appends the row filtered with type `filter` to `out` and returns the sum of its
 // residuals' costs. Each type has its own loops: the first `step` bytes have no left
 // neighbour.
-fn filter_with(row, prev List[Int], step UInt, filter Int, var out List[Int]) Int {
+fn filter_with(row, prev List[Int], step, filter Int, var out List[Int]) Int {
 	n := row.length()
 	first := if step < n { step } else { n }
 	var cost = 0
@@ -479,7 +479,7 @@ fn filter_with(row, prev List[Int], step UInt, filter Int, var out List[Int]) In
 
 // Filters one row with the type whose residuals have the smallest absolute sum (the
 // usual heuristic).
-fn filter_row(row, prev List[Int], step UInt) List[Int] {
+fn filter_row(row, prev List[Int], step Int) List[Int] {
 	var best = List[Int]()
 	var best_cost = -1
 
@@ -501,19 +501,19 @@ fn filter_row(row, prev List[Int], step UInt) List[Int] {
 // Encodes pixels as an 8-bit PNG, choosing a filter for each row. `channels` 1, 2, 3
 // and 4 write gray, gray with alpha, RGB and RGBA. A dimension past 2^31 - 1 returns
 // EOVERFLOW.
-export fn encode_png(width, height, channels UInt, pixels List[UInt8]) Bytes! {
+export fn encode_png(width, height, channels Int, pixels List[UInt8]) Bytes! {
 	if width > 2147483647 or height > 2147483647 {
 		return error(too_big("PNG dimensions too large"))
 	}
 
 	n := channels
-	var color UInt = 6
+	var color = 6
 	if n == 1 { color = 0 }
 	if n == 2 { color = 4 }
 	if n == 3 { color = 2 }
 
 	var raw = BytesBuilder()
-	row_bytes UInt := width * n
+	row_bytes := width * n
 	var prev = [0].repeated(row_bytes)
 
 	for y in 0..height {

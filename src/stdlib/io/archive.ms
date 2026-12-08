@@ -327,16 +327,16 @@ fn tar_size(block Bytes) Int {
 // extended header, or -1.
 fn pax_size(data Bytes) Int {
 	var found = -1
-	var pos UInt = 0
+	var pos = 0
 
 	while pos < data.length() {
 		space := data.index_of_byte(32, pos)
 		if space == null { break }
 
-		var length UInt = 0
+		var length = 0
 
 		for i in pos..space {
-			digit UInt := data.get_or(i, 0).to_int()
+			digit := data.get_or(i, 0).to_int()
 			if digit < 48 or digit > 57 or i - pos > 9 { return found }
 
 			length = length * 10 + digit - 48
@@ -344,7 +344,7 @@ fn pax_size(data Bytes) Int {
 
 		if length < 5 or pos + length > data.length() { break }
 
-		end UInt := pos + length - 1
+		end := pos + length - 1
 		eq := data.index_of_byte(61, space + 1)
 
 		if (eq != null) and eq < end {
@@ -411,8 +411,8 @@ fn TarEntries.check_size(size Int) Void! {
 // Internal: the byte length of the member at the start of the buffer, or 0 while its
 // end has not arrived. Once the input has ended (`ended`), a final member whose data is
 // complete but whose padding is short counts as whole, as `unpack` accepts it.
-fn TarEntries.member_length(ended Bool) UInt! {
-	var at UInt = 0
+fn TarEntries.member_length(ended Bool) Int! {
+	var at = 0
 
 	// A PAX `size` record replaces the size field of the header that follows it.
 	var override = -1
@@ -423,7 +423,7 @@ fn TarEntries.member_length(ended Bool) UInt! {
 		block := self.buffer.slice(at, at + 512)?
 		flag := block.get_or(156, 0).to_int()
 		var size = tar_size(block)
-		var padded UInt = 0
+		var padded = 0
 		if size < 0 { return error(Error("invalid archive", kind: "EBADMSG")) }
 
 		// 'x', 'g', 'L' and 'K' carry data for the header that follows them.
@@ -451,7 +451,7 @@ fn TarEntries.member_length(ended Bool) UInt! {
 		at += padded
 
 		if self.buffer.length() < at {
-			slack UInt := if padded > 0 { padded - size } else { 0 }
+			slack := if padded > 0 { padded - size } else { 0 }
 			if ended and not extension and self.buffer.length() >= at - slack {
 				return ok(self.buffer.length())
 			}
@@ -462,7 +462,7 @@ fn TarEntries.member_length(ended Bool) UInt! {
 		if not extension { return ok(at) }
 
 		if flag == 120 {
-			start UInt := at - padded
+			start := at - padded
 			records := self.buffer.slice(start, start + size)?
 			found := pax_size(records)
 			if found >= 0 { override = found }
@@ -507,7 +507,7 @@ fn var TarEntries.drain(var out List[ArchiveEntry], ended Bool) Void! {
 			break
 		}
 
-		length UInt := self.member_length(ended)?
+		length := self.member_length(ended)?
 		if length == 0 { break }
 
 		var member = self.buffer.slice(0, length)?

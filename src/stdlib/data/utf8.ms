@@ -16,7 +16,7 @@ No normalization or replacement is applied.
 // incomplete sequences are invalid.
 export fn is_valid(data Bytes) Bool {
 	n := data.length()
-	var at UInt = 0
+	var at = 0
 
 	while at < n {
 		lead := data.get(at).to_int()
@@ -101,7 +101,7 @@ fn second_high(lead Int) Int {
 
 // Decodes the scalar starting at start using only bytes before stop.
 // Returns the scalar, INCOMPLETE when the bytes seen are a proper prefix, or INVALID.
-fn decode_at(data Bytes, start, stop UInt) Int {
+fn decode_at(data Bytes, start, stop Int) Int {
 	if start >= stop { return INCOMPLETE }
 
 	lead := data.get(start).to_int()
@@ -139,7 +139,7 @@ fn scalar_width(value Int) Int {
 
 // Finds the scalar that ends at stop by trying each possible start, shortest suffix
 // first.
-fn decode_ending(data Bytes, stop UInt) Int {
+fn decode_ending(data Bytes, stop Int) Int {
 	var incomplete = stop == 0
 
 	for width in 1..(min(stop, 4) + 1) {

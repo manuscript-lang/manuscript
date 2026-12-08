@@ -38,9 +38,9 @@ type Decoder {
 	// Internal: bytes of the line being assembled.
 	line BytesBuilder
 	// Internal: length of the line being assembled.
-	line_bytes UInt
+	line_bytes Int
 	// Internal: bytes counted against the event budget.
-	event_bytes UInt
+	event_bytes Int
 	// Internal: True when the previous byte was CR, so an immediately following LF is
 	// part of the same ending.
 	carriage Bool
@@ -71,7 +71,7 @@ fn var Decoder.step(move value Bytes, var out List[SseEvent]) Void! {
 
 	chunk := value
 	total := chunk.length()
-	var start UInt = 0
+	var start = 0
 	var lf = chunk.index_of_byte(10, 0) or total
 	var cr = chunk.index_of_byte(13, 0) or total
 
@@ -229,8 +229,8 @@ fn positive(limit Int?) Bool {
 	return true
 }
 
-fn exceeds(value UInt, limit UInt?) Bool {
-	maximum UInt := limit
+fn exceeds(value Int, limit Int?) Bool {
+	maximum := limit
 	if maximum != null { return value > maximum }
 
 	return false
@@ -242,7 +242,7 @@ fn complete(
 	var decoder Decoder,
 	chunk Bytes,
 	start,
-	end UInt,
+	end Int,
 	var events List[SseEvent],
 ) Void! {
 	if decoder.line_bytes == 0 {
@@ -263,7 +263,7 @@ fn end_line(
 	var decoder Decoder,
 	bytes Bytes,
 	start,
-	end UInt,
+	end Int,
 	var events List[SseEvent],
 ) Void! {
 	var from = start

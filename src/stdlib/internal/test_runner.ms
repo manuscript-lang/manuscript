@@ -56,7 +56,7 @@ export fn run_test_files(files List[fn(List[Int], String) Void]) Int {
 fn run_range(
 	files List[fn(List[Int], String) Void],
 	low,
-	high UInt,
+	high Int,
 	selected List[Int],
 	results String,
 ) Void {
@@ -79,7 +79,7 @@ fn run_range(
 // Runs one file's tests in a promise, so a fault ends only that file.
 fn run_file(
 	files List[fn(List[Int], String) Void],
-	position UInt,
+	position Int,
 	selected List[Int],
 	results String,
 ) Void {
@@ -101,7 +101,7 @@ fn run_file(
 // Runs file `position` with its standard output, and its promises', going to `capture`.
 fn run_captured(
 	files List[fn(List[Int], String) Void],
-	position UInt,
+	position Int,
 	selected List[Int],
 	results String,
 	capture Int,

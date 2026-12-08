@@ -770,7 +770,7 @@ fn var Parser.read_cdata() Bool {
 
 // The raw-text element whose name is the current tag name, or `RAW_NONE`.
 fn Parser.raw_text_tag() Int {
-	start UInt := self.data_start
+	start := self.data_start
 	length := self.data_end - start
 	c := lower_byte(self.byte_at(start))
 	if c == 105 and self.name_is(
@@ -832,7 +832,7 @@ fn Parser.raw_text_tag() Int {
 
 // Whether the `length` bytes at `start` equal the lower-case `word`, ignoring ASCII
 // case.
-fn Parser.name_is(start UInt, length Int, word String) Bool {
+fn Parser.name_is(start, length Int, word String) Bool {
 	if length != word.length() { return false }
 	return bytes_equal_fold(self.src, start, word.view_bytes())
 }
@@ -853,7 +853,7 @@ fn var Parser.read_start_tag() Int {
 
 // Records the pending attribute spans as the next attribute of the tag.
 fn var Parser.push_attr() Void {
-	n UInt := self.attr_n
+	n := self.attr_n
 
 	if n < self.attr_ks.length() {
 		self.attr_ks[n] = self.pk_s
@@ -1203,7 +1203,7 @@ fn Parser.tok_name() String {
 	return self.tok_data.clone()
 }
 
-fn var Parser.alloc(kind, atom Int, data String) UInt {
+fn var Parser.alloc(kind, atom Int, data String) Int {
 	id := self.kind.length()
 	self.kind.append(kind)
 	self.atom.append(atom)
@@ -1220,7 +1220,7 @@ fn var Parser.alloc(kind, atom Int, data String) UInt {
 }
 
 // Links `child` before `old` under `parent`; `old` of -1 appends.
-fn var Parser.insert_before(parent UInt, child UInt, old Int) Void {
+fn var Parser.insert_before(parent, child, old Int) Void {
 	var before = self.last[parent]
 	var after = -1
 
@@ -1246,11 +1246,11 @@ fn var Parser.insert_before(parent UInt, child UInt, old Int) Void {
 	self.next[child] = after
 }
 
-fn var Parser.append_child(parent, child UInt) Void {
+fn var Parser.append_child(parent, child Int) Void {
 	self.insert_before(parent, child, -1)
 }
 
-fn var Parser.remove_child(parent UInt, child UInt) Void {
+fn var Parser.remove_child(parent, child Int) Void {
 	before := self.prev[child]
 	after := self.next[child]
 	if self.first[parent] == child { self.first[parent] = after }
@@ -1262,21 +1262,21 @@ fn var Parser.remove_child(parent UInt, child UInt) Void {
 	self.next[child] = -1
 }
 
-fn var Parser.detach(child UInt) Void {
+fn var Parser.detach(child Int) Void {
 	p := self.parent[child]
 	if p >= 0 { self.remove_child(p, child) }
 }
 
-fn var Parser.reparent_children(dst UInt, src UInt) Void {
+fn var Parser.reparent_children(dst, src Int) Void {
 	while self.first[src] >= 0 {
-		child UInt := self.first[src]
+		child := self.first[src]
 		self.remove_child(src, child)
 		self.append_child(dst, child)
 	}
 }
 
 // A copy of the node's type, atom, name and attributes (not its namespace).
-fn var Parser.clone_node(n Int) UInt {
+fn var Parser.clone_node(n Int) Int {
 	id := self.alloc(self.kind[n], self.atom[n], self.data[n].clone())
 	start := self.attr_start[n]
 	count := self.attr_count[n]
@@ -1300,7 +1300,7 @@ fn Parser.oe_top() Int {
 	return self.oe[n - 1]
 }
 
-fn Parser.top() UInt {
+fn Parser.top() Int {
 	n := self.oe.length()
 	if n == 0 { return 1 }
 
@@ -1319,7 +1319,7 @@ fn Parser.oe_top_atom() Int {
 }
 
 // Computes the scope marks of open element `i` from the entry below it.
-fn var Parser.mark(i UInt) Void {
+fn var Parser.mark(i Int) Void {
 	n := self.oe[i]
 	html := self.ns[n] == NS_HTML
 	a := self.atom[n]
@@ -1345,7 +1345,7 @@ fn var Parser.mark(i UInt) Void {
 	}
 }
 
-fn var Parser.oe_remark(start UInt) Void {
+fn var Parser.oe_remark(start Int) Void {
 	while self.oe_p.length() > start {
 		self.oe_p.pop()
 		self.oe_stop.pop()
@@ -1356,7 +1356,7 @@ fn var Parser.oe_remark(start UInt) Void {
 	}
 }
 
-fn var Parser.oe_push(n UInt) Void {
+fn var Parser.oe_push(n Int) Void {
 	self.oe.append(n)
 	self.mark(self.oe.length() - 1)
 }
@@ -1369,7 +1369,7 @@ fn var Parser.oe_pop() Int {
 	return self.oe.pop() or (-1)
 }
 
-fn var Parser.oe_truncate(len UInt) Void {
+fn var Parser.oe_truncate(len Int) Void {
 	while self.oe.length() > len {
 		self.oe.pop()
 		self.oe_p.pop()
@@ -1377,12 +1377,12 @@ fn var Parser.oe_truncate(len UInt) Void {
 	}
 }
 
-fn var Parser.oe_insert(at, n UInt) Void {
+fn var Parser.oe_insert(at, n Int) Void {
 	self.oe.insert(at, n)
 	self.oe_remark(at)
 }
 
-fn var Parser.oe_set(i, n UInt) Void {
+fn var Parser.oe_set(i, n Int) Void {
 	self.oe[i] = n
 	self.oe_remark(i)
 }
@@ -1398,24 +1398,24 @@ fn var Parser.oe_remove(n Int) Void {
 
 // The position of the last occurrence of `n` in the open elements, or -1.
 fn Parser.oe_index(n Int) Int {
-	var i = self.oe.length()
+	var i = self.oe.length() - 1
 
-	while i > 0 {
-		i -= 1
+	while i >= 0 {
 		if self.oe[i] == n { return i }
 
+		i -= 1
 	}
 
 	return -1
 }
 
 fn Parser.afe_index(n Int) Int {
-	var i = self.afe.length()
+	var i = self.afe.length() - 1
 
-	while i > 0 {
-		i -= 1
+	while i >= 0 {
 		if self.afe[i] == n { return i }
 
+		i -= 1
 	}
 
 	return -1
@@ -1461,10 +1461,9 @@ fn Parser.scope_index(s, m1, m2, m3 Int) Int {
 		return -1
 	}
 
-	var i = self.oe.length()
+	var i = self.oe.length() - 1
 
-	while i > 0 {
-		i -= 1
+	while i >= 0 {
 		n := self.oe[i]
 		a := self.atom[n]
 		v := self.ns[n]
@@ -1485,6 +1484,7 @@ fn Parser.scope_index(s, m1, m2, m3 Int) Int {
 
 		if s <= SCOPE_BUTTON and stop_atom(v, a) { return -1 }
 
+		i -= 1
 	}
 
 	return -1
@@ -1503,10 +1503,9 @@ fn Parser.element_in_scope(s, m1, m2, m3 Int) Bool {
 }
 
 fn var Parser.clear_stack_to_context(s Int) Void {
-	var i = self.oe.length()
+	var i = self.oe.length() - 1
 
-	while i > 0 {
-		i -= 1
+	while i >= 0 {
 		a := self.atom[self.oe[i]]
 		var hit = false
 
@@ -1529,6 +1528,7 @@ fn var Parser.clear_stack_to_context(s Int) Void {
 			return
 		}
 
+		i -= 1
 	}
 }
 
@@ -1557,7 +1557,7 @@ fn var Parser.generate_implied_end_tags(skip_atom Int) Void {
 	self.oe_truncate(i)
 }
 
-fn var Parser.add_child(n UInt) Void {
+fn var Parser.add_child(n Int) Void {
 	if self.should_foster_parent() {
 		self.foster_parent(n)
 	} else {
@@ -1574,18 +1574,18 @@ fn Parser.should_foster_parent() Bool {
 }
 
 fn Parser.oe_last_atom(atom Int) Int {
-	var i = self.oe.length()
+	var i = self.oe.length() - 1
 
-	while i > 0 {
-		i -= 1
+	while i >= 0 {
 		if self.atom[self.oe[i]] == atom { return i }
 
+		i -= 1
 	}
 
 	return -1
 }
 
-fn var Parser.foster_parent(n UInt) Void {
+fn var Parser.foster_parent(n Int) Void {
 	table_i := self.oe_last_atom(A_TABLE)
 	template_j := self.oe_last_atom(A_TEMPLATE)
 
@@ -1650,7 +1650,7 @@ fn var Parser.append_doc_comment() Void {
 }
 
 // Copies the current token's attributes onto node `id`, which has none yet.
-fn var Parser.set_token_attributes(id UInt) Void {
+fn var Parser.set_token_attributes(id Int) Void {
 	self.attr_start[id] = self.akey.length()
 
 	for i in 0..self.tok_n {
@@ -1762,10 +1762,9 @@ fn var Parser.reconstruct_active_formatting_elements() Void {
 }
 
 fn var Parser.reset_insertion_mode() Void {
-	var i = self.oe.length()
+	var i = self.oe.length() - 1
 
-	while i > 0 {
-		i -= 1
+	while i >= 0 {
 		n := self.oe[i]
 		last := i == 0
 		a := self.atom[n]
@@ -1873,11 +1872,12 @@ fn var Parser.reset_insertion_mode() Void {
 			return
 		}
 
+		i -= 1
 	}
 }
 
 // Adds the current token's attributes that node `dst` lacks, after its own.
-fn var Parser.copy_attributes(dst UInt) Void {
+fn var Parser.copy_attributes(dst Int) Void {
 	if self.tok_n == 0 { return }
 
 	count := self.attr_count[dst]
@@ -1936,7 +1936,7 @@ fn var Parser.pop_p() Void {
 
 // Splits leading whitespace off a text token and adds it; true when nothing remains.
 fn var Parser.add_leading_whitespace() Bool {
-	d UInt := self.tok_data.clone()
+	d := self.tok_data.clone()
 	cut := trim_left_len(d)
 
 	if cut > 0 {
@@ -2133,10 +2133,9 @@ fn var Parser.in_head_im() Bool {
 
 			self.generate_implied_end_tags(-1)
 
-			var i = self.oe.length()
+			var i = self.oe.length() - 1
 
-			while i > 0 {
-				i -= 1
+			while i >= 0 {
 				n := self.oe[i]
 
 				if self.ns[n] == NS_HTML and self.atom[n] == A_TEMPLATE {
@@ -2144,6 +2143,7 @@ fn var Parser.in_head_im() Bool {
 					break
 				}
 
+				i -= 1
 			}
 
 			self.clear_active_formatting_elements()
@@ -2275,7 +2275,7 @@ fn var Parser.in_body_start_tag() Bool {
 		if self.oe_contains(A_TEMPLATE) { return true }
 
 		if self.oe.length() >= 2 {
-			body UInt := self.oe[1]
+			body := self.oe[1]
 
 			if self.kind[body] == K_ELEMENT and self.atom[body] == A_BODY {
 				self.frameset_ok = false
@@ -2291,7 +2291,7 @@ fn var Parser.in_body_start_tag() Bool {
 			return true
 		}
 
-		body UInt := self.oe[1]
+		body := self.oe[1]
 		self.detach(body)
 		self.oe_truncate(1)
 		self.add_element()
@@ -2482,10 +2482,9 @@ fn var Parser.in_body_start_tag() Bool {
 // The `li` / `dd` / `dt` loop of the start-tag rules: closes an open item of the same
 // kind.
 fn var Parser.close_list_item(a1, a2 Int) Void {
-	var i = self.oe.length()
+	var i = self.oe.length() - 1
 
-	while i > 0 {
-		i -= 1
+	while i >= 0 {
 		node := self.oe[i]
 		a := self.atom[node]
 
@@ -2497,6 +2496,7 @@ fn var Parser.close_list_item(a1, a2 Int) Void {
 			or a == A_P
 			or not self.is_special_element(node)
 		) {
+			i -= 1
 			continue
 		}
 
@@ -2590,10 +2590,9 @@ fn var Parser.in_body_end_tag_formatting(tag_atom Int, tag_name String) Void {
 
 	for _round in 0..8 {
 		var formatting = -1
-		var j = self.afe.length()
+		var j = self.afe.length() - 1
 
-		while j > 0 {
-			j -= 1
+		while j >= 0 {
 			n := self.afe[j]
 			if self.kind[n] == K_MARKER { break }
 
@@ -2602,6 +2601,7 @@ fn var Parser.in_body_end_tag_formatting(tag_atom Int, tag_name String) Void {
 				break
 			}
 
+			j -= 1
 		}
 
 		if formatting < 0 {
@@ -2642,9 +2642,9 @@ fn var Parser.in_body_end_tag_formatting(tag_atom Int, tag_name String) Void {
 			return
 		}
 
-		common_ancestor UInt := self.oe[fe_index - 1]
+		common_ancestor := self.oe[fe_index - 1]
 		var bookmark = self.afe_index(formatting)
-		var last_node UInt = furthest
+		var last_node = furthest
 		var node = -1
 		var x = self.oe_index(furthest)
 		var steps = 0
@@ -2705,16 +2705,15 @@ fn var Parser.in_body_end_tag_formatting(tag_atom Int, tag_name String) Void {
 		self.oe_remove(formatting)
 
 		fi := self.oe_index(furthest)
-		place UInt := if fi >= 0 { fi + 1 } else { 0 }
+		place := if fi >= 0 { fi + 1 } else { 0 }
 		self.oe_insert(place, clone)
 	}
 }
 
 fn var Parser.in_body_end_tag_other(tag_atom Int, tag_name String) Void {
-	var i = self.oe.length()
+	var i = self.oe.length() - 1
 
-	while i > 0 {
-		i -= 1
+	while i >= 0 {
 		n := self.oe[i]
 
 		if self.atom[n] == tag_atom and (tag_atom != 0 or self.data[n] == tag_name) {
@@ -2724,6 +2723,7 @@ fn var Parser.in_body_end_tag_other(tag_atom Int, tag_name String) Void {
 
 		if self.is_special_element(n) { break }
 
+		i -= 1
 	}
 }
 
@@ -3327,15 +3327,15 @@ fn var Parser.in_select_in_table_im() Bool {
 				return true
 			}
 
-			var i = self.oe.length()
+			var i = self.oe.length() - 1
 
-			while i > 0 {
-				i -= 1
+			while i >= 0 {
 				if self.atom[self.oe[i]] == A_SELECT {
 					self.oe_truncate(i)
 					break
 				}
 
+				i -= 1
 			}
 
 			self.reset_insertion_mode()
@@ -3407,10 +3407,9 @@ fn var Parser.in_template_im() Bool {
 
 		self.generate_implied_end_tags(-1)
 
-		var i = self.oe.length()
+		var i = self.oe.length() - 1
 
-		while i > 0 {
-			i -= 1
+		while i >= 0 {
 			n := self.oe[i]
 
 			if self.ns[n] == NS_HTML and self.atom[n] == A_TEMPLATE {
@@ -3418,6 +3417,7 @@ fn var Parser.in_template_im() Bool {
 				break
 			}
 
+			i -= 1
 		}
 
 		self.clear_active_formatting_elements()
@@ -3642,10 +3642,9 @@ fn var Parser.parse_foreign_content() Bool {
 		if self.tok_atom == A_FONT and self.tok_font_has_style_attribute() { breakout = true }
 
 		if breakout {
-			var i = self.oe.length()
+			var i = self.oe.length() - 1
 
-			while i > 0 {
-				i -= 1
+			while i >= 0 {
 				n := self.oe[i]
 
 				if (
@@ -3657,6 +3656,7 @@ fn var Parser.parse_foreign_content() Bool {
 					break
 				}
 
+				i -= 1
 			}
 
 			return false
@@ -3688,10 +3688,9 @@ fn var Parser.parse_foreign_content() Bool {
 			self.has_self_closing = false
 		}
 	} else if self.tok_ty == T_END {
-		var i = self.oe.length()
+		var i = self.oe.length() - 1
 
-		while i > 0 {
-			i -= 1
+		while i >= 0 {
 			n := self.oe[i]
 			if self.ns[n] == NS_HTML {
 				return self.run_im(self.im)
@@ -3702,6 +3701,7 @@ fn var Parser.parse_foreign_content() Bool {
 				break
 			}
 
+			i -= 1
 		}
 
 		return true
@@ -3813,7 +3813,7 @@ fn var Parser.add_doctype(text String) Bool {
 	b := text.view_bytes()
 	size := b.length()
 	var quirks = false
-	var space UInt = 0
+	var space = 0
 	while space < size and not is_html_whitespace(b.get(space).to_int()) {
 		space += 1
 	}
@@ -3824,7 +3824,7 @@ fn var Parser.add_doctype(text String) Bool {
 	node := self.alloc(K_DOCTYPE, 0, go_lower(name))
 	self.append_child(1, node)
 
-	var pos UInt = space
+	var pos = space
 	while pos < size and is_html_whitespace(b.get(pos).to_int()) {
 		pos += 1
 	}
@@ -3851,7 +3851,7 @@ fn var Parser.add_doctype(text String) Bool {
 
 		var end = size
 		var next = size
-		var scan UInt = pos
+		var scan = pos
 
 		while scan < size {
 			if b.get(scan).to_int() == quote {
@@ -3953,7 +3953,7 @@ fn lower_byte(c Int) Int {
 }
 
 // Whether the bytes of `data` at `at` equal the lower-case `name`, ignoring ASCII case.
-fn bytes_equal_fold(data Bytes, at UInt, name Bytes) Bool {
+fn bytes_equal_fold(data Bytes, at Int, name Bytes) Bool {
 	for i in 0..name.length() {
 		if lower_byte(data.get(at + i).to_int()) != name.get(
 			i
@@ -3965,7 +3965,7 @@ fn bytes_equal_fold(data Bytes, at UInt, name Bytes) Bool {
 // ---- tokenizer ----
 
 // Whether `src[start, end)` has a byte that is an ASCII capital or at least 128.
-fn needs_ascii_lowering(src Bytes, start, end UInt) Bool {
+fn needs_ascii_lowering(src Bytes, start, end Int) Bool {
 	for i in start..end {
 		b := src.get(i).to_int()
 		if (b >= 65 and b <= 90) or b >= 128 { return true }
@@ -3976,7 +3976,7 @@ fn needs_ascii_lowering(src Bytes, start, end UInt) Bool {
 
 // The text of `src[start, end)` with ASCII capitals lower-cased (other scalars
 // unchanged).
-fn lowered_text(src Bytes, start UInt, end UInt) String {
+fn lowered_text(src Bytes, start, end Int) String {
 	text := src.decode_utf8_range(start, end) or ""
 	if not needs_ascii_lowering(src, start, end) { return text }
 
@@ -3997,7 +3997,7 @@ fn lowered_text(src Bytes, start UInt, end UInt) String {
 
 // The atom of the lower-cased name `src[start, end)`, or 0 when it is not a known tag
 // name.
-fn atom_of_range(src Bytes, start UInt, end UInt) Int {
+fn atom_of_range(src Bytes, start, end Int) Int {
 	length := end - start
 	if length <= 0 { return 0 }
 
@@ -4063,9 +4063,9 @@ fn ascii_equal_fold(a, b String) Bool {
 }
 
 // The first byte that is not HTML whitespace, or the length of the text.
-fn trim_left_len(text String) UInt {
+fn trim_left_len(text String) Int {
 	b := text.view_bytes()
-	var i UInt = 0
+	var i = 0
 	while i < b.length() and is_space(b.get(i).to_int()) {
 		i += 1
 	}
@@ -4170,7 +4170,7 @@ fn is_html_whitespace(b Int) Bool {
 }
 
 // Whether `pos` is the start of a UTF-8 scalar (or the end) in `b`.
-fn valid_boundary(b Bytes, pos UInt) Bool {
+fn valid_boundary(b Bytes, pos Int) Bool {
 	if pos >= b.length() { return true }
 	return b.get(pos).to_int() < 128 or b.get(pos).to_int() >= 192
 }
@@ -4242,7 +4242,7 @@ A_UL := 359
 A_XMP := 369
 
 // Atom for a lower-case name packed as length then up to six bytes, or 0.
-fn atom_short(key UInt) Int {
+fn atom_short(key Int) Int {
 	match key {
 		353 => return 1
 		18813706866 => return 2

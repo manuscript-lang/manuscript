@@ -24,7 +24,7 @@ fn var BitSet.add(index Int) Void! {
 		)
 	}
 
-	word UInt := index / 64
+	word := index / 64
 	while self.words.length() <= word {
 		self.words.append(0)
 	}
@@ -35,7 +35,7 @@ fn var BitSet.add(index Int) Void! {
 fn var BitSet.remove(index Int) Void {
 	if index < 0 or index / 64 >= self.words.length() { return }
 
-	word UInt := index / 64
+	word := index / 64
 	self.words.set(word, self.words[word] & (~(1 << (index % 64))))
 	trim(self)
 }
@@ -65,7 +65,7 @@ fn var BitSet.clear() Void {
 // such member.
 fn BitSet.next(from Int = 0) Int? {
 	start := from.max(0)
-	var word UInt = start / 64
+	var word = start / 64
 	if word >= self.words.length() { return null }
 
 	var bits = self.words[word] & ((-1) << (start % 64))
@@ -88,7 +88,7 @@ fn BitSet.values() List[Int] {
 		var bits = self.words[word]
 
 		while bits != 0 {
-			low UInt := trailing_zeros(bits)
+			low := trailing_zeros(bits)
 			out.append(word * 64 + low)
 			bits = bits & (~(1 << low))
 		}

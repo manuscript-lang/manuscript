@@ -167,14 +167,14 @@ fn canonical_header_name(raw Bytes) String {
 	return out.build().decode_utf8() or ""
 }
 
-fn slice_bytes(data Bytes, start UInt, end UInt) Bytes {
+fn slice_bytes(data Bytes, start, end Int) Bytes {
 	if sliced := data.slice(start, end) { return sliced }
 	return Bytes([])
 }
 
 fn trim_ows(data Bytes) Bytes {
 	n := data.length()
-	var start UInt = 0
+	var start = 0
 
 	while start < n {
 		b := data.get(start).to_int()
@@ -281,7 +281,7 @@ type ParsedHead {
 	fields List[RawField]
 }
 
-fn decode_u32_be(b Bytes, at UInt) UInt {
+fn decode_u32_be(b Bytes, at Int) Int {
 	return (
 		(b.get(at).to_int() * 16777216)
 		+ (b.get(at + 1).to_int() * 65536)
@@ -293,10 +293,10 @@ fn decode_u32_be(b Bytes, at UInt) UInt {
 fn decode_head(raw Bytes) ParsedHead! {
 	var records List[Bytes] = []
 	n := raw.length()
-	var at UInt = 0
+	var at = 0
 
 	while at + 4 <= n {
-		rlen UInt := decode_u32_be(raw, at)
+		rlen := decode_u32_be(raw, at)
 		at += 4
 		if at + rlen > n { return error(Error("malformed response head", kind: "EIO")) }
 
@@ -315,7 +315,7 @@ fn decode_head(raw Bytes) ParsedHead! {
 
 	status_line := records[0]
 	sn := status_line.length()
-	var space UInt = 0
+	var space = 0
 	while space < sn and status_line.get(space).to_int() != 32 {
 		space += 1
 	}
@@ -324,7 +324,7 @@ fn decode_head(raw Bytes) ParsedHead! {
 	ver_text := ver_bytes.decode_utf8() or ""
 	protocol := if ver_text == "HTTP/2" { "HTTP/2.0" } else { ver_text }
 	var status = 0
-	var digits UInt = 0
+	var digits = 0
 
 	while space + 1 + digits < sn {
 		d := status_line.get(space + 1 + digits).to_int()
@@ -348,7 +348,7 @@ fn decode_head(raw Bytes) ParsedHead! {
 	}
 
 	var fields List[RawField] = []
-	var i UInt = 1
+	var i = 1
 
 	while i < records.length() {
 		line := records[i]
@@ -449,7 +449,7 @@ fn finish_headers(fields List[RawField], strip_gzip Bool) HttpHeaders! {
 
 		canon := canonical_header_name(f.name)
 		var found = false
-		var gi UInt = 0
+		var gi = 0
 
 		while gi < groups.length() {
 			if groups[gi].name == canon {
@@ -624,7 +624,7 @@ fn CurlBody.read_all_gzip(var dec ZlibDecoder) Bytes! {
 fn CurlBody.read_all() Bytes! {
 	if self.closed { return error(closed_error()) }
 
-	max UInt := self.max_response_bytes
+	max := self.max_response_bytes
 
 	if self.gzip {
 		made := zlib_decoder_new(0, max)
@@ -646,7 +646,7 @@ fn CurlBody.read_all() Bytes! {
 	}
 
 	var out = BytesBuilder()
-	var total UInt = 0
+	var total = 0
 
 	while true {
 		chunk := msstd_curl_transfer_read(self.transfer, BODY_CHUNK)?
@@ -675,7 +675,7 @@ fn var CurlBodyReader.emit_pending_slice() Bytes {
 	n := self.pending.length()
 	rem := n - self.pending_pos
 	take := if rem < BODY_CHUNK { rem } else { BODY_CHUNK }
-	end UInt := self.pending_pos + take
+	end := self.pending_pos + take
 	slice := slice_bytes(self.pending, self.pending_pos, end)
 	self.pending_pos = end
 
@@ -752,10 +752,10 @@ fn var CurlBodyReader.next_chunk() Bytes?! {
 			continue
 		}
 
-		max UInt := self.body.max_response_bytes
+		max := self.body.max_response_bytes
 
 		if max != null and chunk.length() > max - self.total {
-			keep UInt := max - self.total
+			keep := max - self.total
 			self.total = max
 			self.overflow = true
 			msstd_curl_transfer_close(self.body.transfer)

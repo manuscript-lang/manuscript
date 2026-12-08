@@ -15,18 +15,18 @@ import (
 type Lines {
 	input ReadStream[Bytes]
 	data Bytes
-	start UInt
+	start Int
 	ended Bool
 	pending BytesBuilder
-	pending_size UInt
+	pending_size Int
 	pending_cr Bool
-	max_bytes UInt?
+	max_bytes Int?
 }
 
 // Internal: fails with `EOVERFLOW` when a line of `size` bytes is longer than the
 // limit.
-fn Lines.check(size UInt) Void! {
-	limit UInt := self.max_bytes
+fn Lines.check(size Int) Void! {
+	limit := self.max_bytes
 	if limit != null {
 		if size > limit { return error(Error("limit exceeded", kind: "EOVERFLOW")) }
 	}
@@ -35,7 +35,7 @@ fn Lines.check(size UInt) Void! {
 // Internal: decodes the held bytes in `[start, stop)` as one line. Bytes that are not
 // UTF-8 fail with `EBADMSG` rather than becoming an empty line. The range is decoded
 // in place, without first copying the line into a `Bytes`.
-fn Lines.decode(start, stop UInt) String! {
+fn Lines.decode(start, stop Int) String! {
 	text := self.data.decode_utf8_range(start, stop)
 	if text != null { return ok(text) }
 
@@ -44,7 +44,7 @@ fn Lines.decode(start, stop UInt) String! {
 
 // Internal: joins only a completed line. Incomplete chunks are appended directly into
 // `pending` without intermediate slice/clone copies.
-fn var Lines.take(stop UInt, terminated Bool) String! {
+fn var Lines.take(stop Int, terminated Bool) String! {
 	if self.pending_size == 0 {
 		var end = stop
 		if terminated and end > self.start and self.data.get_or(end - 1, 0) == 13 {
@@ -52,7 +52,7 @@ fn var Lines.take(stop UInt, terminated Bool) String! {
 		}
 		self.check(end - self.start)?
 
-		from UInt := self.start
+		from := self.start
 		self.start = if terminated { stop + 1 } else { stop }
 		return self.decode(from, end)
 	}
@@ -93,7 +93,7 @@ fn var Lines.next() String?! {
 			}
 			self.check(stop - self.start)?
 
-			from UInt := self.start
+			from := self.start
 			self.start = end + 1
 			return ok(self.decode(from, stop)?)
 		}

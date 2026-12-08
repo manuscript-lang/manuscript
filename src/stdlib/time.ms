@@ -762,7 +762,7 @@ export fn parse_duration(text String) Duration! {
 	size := data.length()
 	if size == 0 { return error(Error("invalid data", kind: "EBADMSG")) }
 
-	var pos UInt = 0
+	var pos = 0
 	negative := data.get(0).to_int() == 45
 	if negative or data.get(
 		0

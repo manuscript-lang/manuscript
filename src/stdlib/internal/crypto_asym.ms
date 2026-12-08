@@ -372,15 +372,15 @@ fn bytes_match_25519_spki(der Bytes, last_oid Int) Bool {
 
 // ---- DER & key parsing ----
 
-fn first_element(der Bytes) UInt {
+fn first_element(der Bytes) Int {
 	n := der.length()
 	if n < 2 or der.get(
 		0
 	).to_int() != V_ASN1_SEQUENCE { return 0 }
 
-	b1 UInt := der.get(1).to_int()
-	var len UInt = 0
-	var hdr UInt = 2
+	b1 := der.get(1).to_int()
+	var len = 0
+	var hdr = 2
 
 	if b1 < 0x80 {
 		len = b1
@@ -404,7 +404,7 @@ type DerTlv {
 	tag, content_start, content_len, next Int
 }
 
-fn read_der_tlv(bytes Bytes, start UInt, limit UInt) DerTlv {
+fn read_der_tlv(bytes Bytes, start, limit Int) DerTlv {
 	bad := DerTlv(ok: false, tag: 0, content_start: 0, content_len: 0, next: 0)
 	if start + 2 > limit { return bad }
 
@@ -413,12 +413,12 @@ fn read_der_tlv(bytes Bytes, start UInt, limit UInt) DerTlv {
 
 	b1 := bytes.get(start + 1).to_int()
 	var len = 0
-	var hdr UInt = 2
+	var hdr = 2
 
 	if b1 < 0x80 {
 		len = b1
 	} else {
-		k UInt := b1 % 128
+		k := b1 % 128
 		if k < 1 or k > 4 or start + 2 + k > limit { return bad }
 
 		for i in 0..k {
@@ -474,7 +474,7 @@ fn ec_kind(key Ptr[EvpPkey]) Int {
 	return kind
 }
 
-fn der_equal(enc Ptr[UInt8]?, enc_len Int, der Bytes, len UInt, clear Bool) Bool {
+fn der_equal(enc Ptr[UInt8]?, enc_len Int, der Bytes, len Int, clear Bool) Bool {
 	enc_nn := enc
 	if enc_nn == null { return false }
 
@@ -597,7 +597,7 @@ fn ec_pair_from_scalar(d ConstPtr[Bignum], curve Int, name_cstr String) Ptr[EvpP
 	return key
 }
 
-fn ec_private_scalar(inner ConstPtr[UInt8], inner_len UInt) Ptr[Bignum]? {
+fn ec_private_scalar(inner ConstPtr[UInt8], inner_len Int) Ptr[Bignum]? {
 	if inner_len <= 0 { return null }
 
 	ibytes := msrt_bytes_from_ptr(inner, inner_len)
@@ -606,7 +606,7 @@ fn ec_private_scalar(inner ConstPtr[UInt8], inner_len UInt) Ptr[Bignum]? {
 	seq := read_der_tlv(ibytes, 0, inner_len)
 	if not seq.ok or seq.tag != V_ASN1_SEQUENCE { return null }
 
-	seq_end UInt := seq.content_start + seq.content_len
+	seq_end := seq.content_start + seq.content_len
 	ver := read_der_tlv(ibytes, seq.content_start, seq_end)
 	if (
 		not ver.ok
@@ -639,7 +639,7 @@ fn ec_private_scalar(inner ConstPtr[UInt8], inner_len UInt) Ptr[Bignum]? {
 	)
 }
 
-fn parse_ec_private(inner ConstPtr[UInt8], inner_len UInt, curve Int) ParsedKey {
+fn parse_ec_private(inner ConstPtr[UInt8], inner_len, curve Int) ParsedKey {
 	bad := ParsedKey(key: null, kind: K_NONE)
 	name_cstr := curve_name_cstr(curve)
 	if name_cstr == null { return bad }
@@ -663,7 +663,7 @@ fn parse_ec_private(inner ConstPtr[UInt8], inner_len UInt, curve Int) ParsedKey 
 	return ParsedKey(kind: curve_kind(curve), key: k0)
 }
 
-fn rsa_private_valid(key Ptr[EvpPkey], der Bytes, len UInt) Bool {
+fn rsa_private_valid(key Ptr[EvpPkey], der Bytes, len Int) Bool {
 	check := EVP_PKEY_CTX_new(key, null)
 	valid := check != null and EVP_PKEY_check(check) == 1
 	EVP_PKEY_CTX_free(check)
@@ -685,7 +685,7 @@ type ParsedKey {
 
 fn parse_private(v Bytes) ParsedKey {
 	bad := ParsedKey(key: null, kind: K_NONE)
-	len UInt := first_element(v)
+	len := first_element(v)
 	if len == 0 { return bad }
 
 	if len == 48 {
@@ -848,7 +848,7 @@ fn export_pkcs8(key Ptr[EvpPkey]) Bytes! {
 	if info == null { return error(crypto_invalid_input()) }
 
 	var der Ptr[UInt8]? = null
-	n UInt := i2d_PKCS8_PRIV_KEY_INFO(info, pointer_to(der)).to_int()
+	n := i2d_PKCS8_PRIV_KEY_INFO(info, pointer_to(der)).to_int()
 	PKCS8_PRIV_KEY_INFO_free(info)
 
 	der_nn := der
@@ -981,7 +981,7 @@ export fn crypto_public_key_der(private_key Bytes) Bytes! {
 	}
 
 	var der Ptr[UInt8]? = null
-	n UInt := i2d_PUBKEY(key, pointer_to(der)).to_int()
+	n := i2d_PUBKEY(key, pointer_to(der)).to_int()
 	EVP_PKEY_free(key)
 
 	der_nn := der
@@ -1504,7 +1504,7 @@ export fn crypto_rsa_decrypt(
 		return error(crypto_auth_failed())
 	}
 
-	n_int UInt := n.to_int() or 0
+	n_int := n.to_int() or 0
 	u8 Ptr[UInt8] := buf
 	out := msrt_bytes_from_ptr(u8.as_const(), n_int)
 	OPENSSL_cleanse(buf, n)

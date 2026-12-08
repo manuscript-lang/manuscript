@@ -51,7 +51,7 @@ export enum ColorMode {
 }
 
 // Returns the number of byte channels per pixel in this color mode.
-fn ColorMode.channels() UInt {
+fn ColorMode.channels() Int {
 	match self {
 		Gray => return 1
 		GrayAlpha => return 2
@@ -73,9 +73,9 @@ export enum ImageFormat {
 // `img := new_image(2, 2, ColorMode.Rgb).get(); img.pixel(0, 0)` is opaque black.
 export type Image {
 	// Columns, at least 1.
-	width UInt
+	width Int
 	// Rows, at least 1.
-	height UInt
+	height Int
 	// The channel layout of `pixels`.
 	mode ColorMode
 	// `width * height * channels` bytes, row-major.
@@ -83,7 +83,7 @@ export type Image {
 }
 
 // Returns the number of byte channels per pixel.
-fn Image.channel_count() UInt {
+fn Image.channel_count() Int {
 	return self.mode.channels()
 }
 
@@ -120,8 +120,8 @@ fn var Image.set_pixel(x, y Int, color Rgba) Bool {
 	if x < 0 or y < 0 or x >= self.width or y >= self.height { return false }
 
 	n := self.mode.channels()
-	at UInt := (y * self.width + x) * n
-	luma UInt := (color.red * 299 + color.green * 587 + color.blue * 114) / 1000
+	at := (y * self.width + x) * n
+	luma := (color.red * 299 + color.green * 587 + color.blue * 114) / 1000
 
 	match self.mode {
 		Gray => {
@@ -223,7 +223,7 @@ fn Image.rotate90() Image {
 
 // Returns the image rotated a half turn.
 fn Image.rotate180() Image {
-	n UInt := self.mode.channels()
+	n := self.mode.channels()
 	if not rotation_shape(self, n) { return self.flip_horizontal().flip_vertical() }
 
 	var out = List[UInt8](reserve: self.pixels.length())
@@ -243,7 +243,7 @@ fn Image.rotate180() Image {
 // Returns the image rotated three quarter turns clockwise, which is one quarter turn
 // counter-clockwise; the result is `height` wide and `width` tall.
 fn Image.rotate270() Image {
-	n UInt := self.mode.channels()
+	n := self.mode.channels()
 	if not rotation_shape(self, n) {
 		return self.rotate90().flip_horizontal().flip_vertical()
 	}
@@ -270,13 +270,13 @@ fn Image.convert(target ColorMode) Image {
 		return Image(self.width, self.height, self.mode, self.pixels.clone())
 	}
 
-	count UInt := self.width * self.height
+	count := self.width * self.height
 	m := target.channels()
 	var out = List[UInt8](reserve: count * m)
 
 	for i in 0..count {
 		c := self.pixel(i % self.width, i / self.width) or Rgba(0, 0, 0, 255)
-		luma UInt := (c.red * 299 + c.green * 587 + c.blue * 114) / 1000
+		luma := (c.red * 299 + c.green * 587 + c.blue * 114) / 1000
 
 		match target {
 			Gray => {
@@ -308,7 +308,7 @@ fn Image.convert(target ColorMode) Image {
 // 2^30 hard ceiling returns EOVERFLOW.
 fn Image.resize(
 	width,
-	height UInt,
+	height Int,
 	method Resampling = Resampling.Bilinear,
 	max_pixels Int? = null,
 ) Image! {
@@ -316,7 +316,7 @@ fn Image.resize(
 		return error(Error("image: dimensions must be positive", kind: "EINVAL"))
 	}
 
-	count UInt := pixel_count(width, height, max_pixels)?
+	count := pixel_count(width, height, max_pixels)?
 	n := self.mode.channels()
 	var out = List[UInt8](reserve: count * n)
 
@@ -335,10 +335,10 @@ fn Image.resize(
 					// Sample centers, in 1/256ths, clamped to the source.
 					fx := max_of(0, ((2 * x + 1) * self.width * 128) / width - 128)
 					fy := max_of(0, ((2 * y + 1) * self.height * 128) / height - 128)
-					x0 UInt := min_of(fx / 256, self.width - 1)
-					y0 UInt := min_of(fy / 256, self.height - 1)
-					x1 UInt := min_of(x0 + 1, self.width - 1)
-					y1 UInt := min_of(y0 + 1, self.height - 1)
+					x0 := min_of(fx / 256, self.width - 1)
+					y0 := min_of(fy / 256, self.height - 1)
+					x1 := min_of(x0 + 1, self.width - 1)
+					y1 := min_of(y0 + 1, self.height - 1)
 					wx := if x0 == x1 { 0 } else { fx % 256 }
 					wy := if y0 == y1 { 0 } else { fy % 256 }
 
@@ -412,7 +412,7 @@ fn Image.encode_jpeg(options JpegOptions = JpegOptions()) Bytes! {
 
 // Reports whether `image` has consistent dimensions for a rotation. Public fields allow
 // malformed images, so the check divides instead of multiplying unchecked sizes.
-fn rotation_shape(image Image, channels UInt) Bool {
+fn rotation_shape(image Image, channels Int) Bool {
 	if image.width < 1 or image.height < 1 { return false }
 	if image.pixels.length() % channels != 0 { return false }
 
@@ -423,13 +423,13 @@ fn rotation_shape(image Image, channels UInt) Bool {
 // One RGBA sample, each channel 0 to 255.
 export type Rgba {
 	// Red level, 0 to 255; writes clamp.
-	red UInt
+	red Int
 	// Green level, 0 to 255; writes clamp.
-	green UInt
+	green Int
 	// Blue level, 0 to 255; writes clamp.
-	blue UInt
+	blue Int
 	// Opacity, 0 transparent to 255 opaque (the default).
-	alpha UInt = 255
+	alpha Int = 255
 }
 
 // Chroma resolution of an encoded JPEG.
@@ -458,9 +458,9 @@ export type Rect {
 	// Row of the top edge, counted from 0.
 	y Int
 	// Columns covered; at least 1.
-	width UInt
+	width Int
 	// Rows covered; at least 1.
-	height UInt
+	height Int
 }
 
 // How `resize` samples the source.
@@ -472,12 +472,12 @@ export enum Resampling {
 // Creates an opaque black image: alpha modes are fully opaque. A non-positive size
 // returns EINVAL, and a pixel count past `max_pixels` or the 2^30 hard ceiling returns
 // EOVERFLOW.
-export fn new_image(width UInt, height UInt, mode ColorMode, max_pixels Int? = null) Image! {
+export fn new_image(width, height Int, mode ColorMode, max_pixels Int? = null) Image! {
 	if width < 1 or height < 1 {
 		return error(Error("image: dimensions must be positive", kind: "EINVAL"))
 	}
 
-	count UInt := pixel_count(width, height, max_pixels)?
+	count := pixel_count(width, height, max_pixels)?
 	n := mode.channels()
 	var pixels = zeroed(count * n)
 	if mode == ColorMode.GrayAlpha or mode == ColorMode.Rgba {

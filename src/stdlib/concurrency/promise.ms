@@ -327,7 +327,7 @@ fn first_failure[T](
 	set Int,
 	pending List[Promise[T]],
 	taken List[Bool],
-	head UInt,
+	head Int,
 ) Error {
 	var at = msrt_group_poll(set)
 
@@ -379,7 +379,7 @@ export fn wait_all[T](move promises List[Promise[T]]) List[T]! {
 	// that never waits costs nothing for watching. When the next promise is not
 	// finished, block until any promise finishes and take it. The set reports each
 	// finished promise once.
-	var head UInt = 0
+	var head = 0
 	var tried = -1
 	var mode = 0
 

@@ -257,7 +257,7 @@ fn use_identity(ssl_ctx Ptr[Void], cert_pem, key_pem String) Bool {
 }
 
 fn encode_alpn(names List[String]) Bytes? {
-	var total UInt = 0
+	var total = 0
 	var out = BytesBuilder()
 
 	for name in names {
@@ -371,7 +371,7 @@ export fn tls_build_ctx(server Bool, options TlsOptions) Ptr[Void]? {
 
 fn cert_der(cert Ptr[Void]) Bytes? {
 	var der Ptr[UInt8]? = null
-	n UInt := i2d_X509(cert, pointer_to(der)).to_int()
+	n := i2d_X509(cert, pointer_to(der)).to_int()
 	der_nn := der
 
 	if n <= 0 or der_nn == null {

@@ -224,7 +224,7 @@ fn unescape(text Bytes, mode Int) Bytes? {
 	}
 
 	var rewrite = false
-	var i UInt = 0
+	var i = 0
 
 	while i < size {
 		c := text.get(i).to_int()
@@ -282,13 +282,13 @@ fn unescape(text Bytes, mode Int) Bytes? {
 }
 
 // The bytes `data[start..stop]`.
-fn sub(data Bytes, start, stop UInt) Bytes {
-	if start > stop or stop > data.length() { return empty() }
+fn sub(data Bytes, start, stop Int) Bytes {
+	if start < 0 or start > stop or stop > data.length() { return empty() }
 	return data.view(start, stop).clone()
 }
 
 // One `key=value` part of a query as a decoded entry, or null when it is malformed.
-fn query_entry(data Bytes, start, stop UInt) QueryEntry? {
+fn query_entry(data Bytes, start, stop Int) QueryEntry? {
 	found := data.index_of_byte(61, start) or stop
 	split := if found < stop { found } else { stop }
 	key := unescape(data.view(start, split), 5)
@@ -340,12 +340,12 @@ fn is_alpha(c Int) Bool {
 
 // The index of the last `byte` in `data`, or -1.
 fn last_index(data Bytes, byte Int) Int {
-	var i = data.length()
+	var i = data.length() - 1
 
-	while i > 0 {
-		i -= 1
+	while i >= 0 {
 		if data.get(i).to_int() == byte { return i }
 
+		i -= 1
 	}
 
 	return -1
@@ -452,8 +452,8 @@ fn valid_encoded(text Bytes, mode Int) Bool {
 
 // The host with its zone unescaped by the zone rules; `close` is the index of the last
 // `]`.
-fn parse_bracketed_host(host Bytes, close UInt) Bytes? {
-	var i UInt = 0
+fn parse_bracketed_host(host Bytes, close Int) Bytes? {
+	var i = 0
 
 	while i + 3 <= close {
 		if (
@@ -550,7 +550,7 @@ fn set_fragment(var url Parts, fragment Bytes) Bool {
 
 // The part after the scheme and query: the authority, then the path.
 fn parse_hierarchy(rest Bytes, var url Parts) Bool {
-	var path_start UInt = 0
+	var path_start = 0
 
 	if (
 		starts_with(rest, "//")
@@ -579,7 +579,7 @@ fn is_star(data Bytes) Bool {
 }
 
 // 1 for ".", 2 for "..", else 0.
-fn dot_count_range(data Bytes, start, end UInt) UInt {
+fn dot_count_range(data Bytes, start, end Int) Int {
 	n := end - start
 	if n == 0 or n > 2 { return 0 }
 
@@ -611,7 +611,7 @@ fn parse_inner(raw Bytes, var url Parts) Bool {
 	size := scheme_length(raw)
 	if size < 0 { return false }
 
-	start UInt := if size > 0 { size + 1 } else { 0 }
+	start := if size > 0 { size + 1 } else { 0 }
 	var stop = raw.length()
 	url.scheme = lower_ascii(raw.view(0, size))
 
@@ -774,7 +774,7 @@ fn resolve_path(base, reference Bytes) Bytes {
 
 	var starts List[Int] = []
 	var ends List[Int] = []
-	var pos UInt = 0
+	var pos = 0
 	var last_dots = 0
 	var more = true
 
@@ -801,7 +801,7 @@ fn resolve_path(base, reference Bytes) Bytes {
 		pos = seg_end + 1
 	}
 
-	first_seg UInt := if not starts.is_empty() and ends[0] == starts[0] { 1 } else { 0 }
+	first_seg := if not starts.is_empty() and ends[0] == starts[0] { 1 } else { 0 }
 	var out = BytesBuilder()
 	out.append(47)
 
@@ -931,7 +931,7 @@ fn valid_query(query Bytes) Bool {
 }
 
 // The width of the UTF-8 sequence a lead byte starts, or 0.
-fn sequence_width(lead Int) UInt {
+fn sequence_width(lead Int) Int {
 	if lead >= 194 and lead <= 223 { return 2 }
 	if lead >= 224 and lead <= 239 { return 3 }
 	if lead >= 240 and lead <= 244 { return 4 }
@@ -943,11 +943,11 @@ fn sequence_width(lead Int) UInt {
 // U+FFFD, and each scalar takes its first lowercase scalar.
 fn go_lower(data Bytes) Bytes {
 	var out = BytesBuilder()
-	var i UInt = 0
+	var i = 0
 
 	while i < data.length() {
 		c := data.get(i).to_int()
-		var width UInt = if c < 128 { 1 } else { sequence_width(c) }
+		var width = if c < 128 { 1 } else { sequence_width(c) }
 		scalar := if width > 1 and i + width <= data.length() {
 			data.decode_utf8_range(i, i + width)
 		} else {
@@ -1088,8 +1088,8 @@ fn reads_back_plain(u Parts) Bool {
 		and all_bytes(u.scheme, false)
 	)
 	split := split_host_port(u.host)
-	host_at UInt := split.name_at
-	host_stop UInt := split.name_stop
+	host_at := split.name_at
+	host_stop := split.name_stop
 	plain_host := (
 		not starts_with(u.host, "[")
 		and all_bytes(u.host.view(host_at, host_stop), true)
@@ -1134,7 +1134,7 @@ export fn decode_component(text String) String! {
 
 	data := text.view_bytes()
 	var out = BytesBuilder()
-	var i UInt = 0
+	var i = 0
 
 	while i < data.length() {
 		byte := data.get(i)
@@ -1162,7 +1162,7 @@ export fn decode_component(text String) String! {
 export fn encode_component(text String) String {
 	data := text.view_bytes()
 	n := data.length()
-	var first UInt = 0
+	var first = 0
 
 	while first < n {
 		c := data.get(first).to_int()
@@ -1229,7 +1229,7 @@ export fn parse_query(text String, max_entries Int? = null) List[QueryEntry]! {
 
 	data := text.view_bytes()
 	var entries = List[QueryEntry]()
-	var start UInt = 0
+	var start = 0
 
 	while start < data.length() {
 		stop := data.index_of_byte(38, start) or data.length()

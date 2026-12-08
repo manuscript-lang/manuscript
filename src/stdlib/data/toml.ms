@@ -87,30 +87,30 @@ enum Node {
 	TableArray(slot Int)
 }
 
-fn new_table(var reader Reader, explicit, dotted Bool) UInt {
+fn new_table(var reader Reader, explicit, dotted Bool) Int {
 	reader.tables.append(Table(explicit: explicit, dotted: dotted, sealed: false))
 	reader.entries.append(Map[String, Node]())
 	return reader.tables.length() - 1
 }
 
-fn flags(hold reader Reader, id UInt) &Table {
+fn flags(hold reader Reader, id Int) &Table {
 	return reader.tables[id]
 }
 
-fn store_flags(var reader Reader, id UInt, move flags Table) Void {
+fn store_flags(var reader Reader, id Int, move flags Table) Void {
 	reader.tables.set(id, flags)
 }
 
-fn lookup(hold reader Reader, id UInt, hold key String) &Node? {
+fn lookup(hold reader Reader, id Int, hold key String) &Node? {
 	return reader.entries[id].get(key)
 }
 
 // Adds an entry to the table's map in place.
-fn put(var reader Reader, id UInt, move key String, move node Node) Void {
+fn put(var reader Reader, id Int, move key String, move node Node) Void {
 	reader.entries[id].add(key, node)
 }
 
-fn put_array(var reader Reader, id UInt, key String, first UInt) Void {
+fn put_array(var reader Reader, id Int, key String, first Int) Void {
 	reader.arrays.append([first])
 	put(reader, id, key.clone(), Node.TableArray(reader.arrays.length() - 1))
 }
@@ -138,7 +138,7 @@ fn byte_at(data Bytes, pos Int) Int {
 }
 
 // The cursor as its own value, which stays valid while the reader moves.
-fn cursor(reader Reader) UInt {
+fn cursor(reader Reader) Int {
 	return reader.pos
 }
 
@@ -196,7 +196,7 @@ fn invalid(reader Reader, reason String) Error {
 }
 
 // The text between two byte offsets of the document.
-fn slice_text(reader Reader, start UInt, end UInt) String {
+fn slice_text(reader Reader, start, end Int) String {
 	return reader.data.decode_utf8_range(start, end) or ""
 }
 
@@ -235,7 +235,7 @@ fn allocate(var reader Reader) Void! {
 	}
 }
 
-fn budget(reader Reader, depth UInt) Void! {
+fn budget(reader Reader, depth Int) Void! {
 	if not within(depth, reader.options.max_depth) {
 		return error(Error("TOML limit exceeded", kind: "EOVERFLOW"))
 	}
@@ -440,7 +440,7 @@ fn key_path(var reader Reader) List[String]! {
 	}
 }
 
-fn child(var reader Reader, parent UInt, key String, dotted Bool) Result[Int, Error] {
+fn child(var reader Reader, parent Int, key String, dotted Bool) Result[Int, Error] {
 	if flags(reader, parent).sealed {
 		return error(invalid(reader, "inline table is closed"))
 	}
@@ -494,9 +494,9 @@ fn child(var reader Reader, parent UInt, key String, dotted Bool) Result[Int, Er
 
 fn append_table(
 	var reader Reader,
-	parent UInt,
+	parent Int,
 	key String,
-	next UInt,
+	next Int,
 ) Result[Void, Error] {
 	existing := lookup(reader, parent, key).clone()
 	node := existing
@@ -515,12 +515,12 @@ fn append_table(
 	put_array(reader, parent, key, next)
 }
 
-fn assign(var reader Reader, parent UInt, keys List[String], move value Node) Result[
+fn assign(var reader Reader, parent Int, keys List[String], move value Node) Result[
 	Void,
 	Error,
 ] {
-	var current UInt = parent
-	var index UInt = 0
+	var current = parent
+	var index = 0
 
 	while index < keys.length() - 1 {
 		current = child(
@@ -541,7 +541,7 @@ fn assign(var reader Reader, parent UInt, keys List[String], move value Node) Re
 }
 
 // Adds a key that must not exist yet to an open table.
-fn assign_one(var reader Reader, parent UInt, key String, move value Node) Result[
+fn assign_one(var reader Reader, parent Int, key String, move value Node) Result[
 	Void,
 	Error,
 ] {
@@ -581,7 +581,7 @@ fn simple_key(var reader Reader) String? {
 }
 
 // Reads `keys = value` into the table, where `depth` is the nesting depth of the table.
-fn key_value(var reader Reader, table, depth UInt) Void! {
+fn key_value(var reader Reader, table, depth Int) Void! {
 	key := simple_key(reader)
 
 	if key != null {
@@ -854,8 +854,8 @@ fn token_end(b Int) Bool {
 }
 
 // The byte offset after `count` scalars from the cursor.
-fn scalar_offset(reader Reader, count Int) UInt {
-	var pos UInt = cursor(reader)
+fn scalar_offset(reader Reader, count Int) Int {
+	var pos = cursor(reader)
 	var left = count
 
 	while left > 0 and pos < reader.data.length() {
@@ -867,7 +867,7 @@ fn scalar_offset(reader Reader, count Int) UInt {
 	return pos
 }
 
-fn read_value(var reader Reader, depth UInt) Node! {
+fn read_value(var reader Reader, depth Int) Node! {
 	allocate(reader)?
 	budget(reader, depth)?
 	space(reader, multiline: false)
@@ -927,7 +927,7 @@ fn read_value(var reader Reader, depth UInt) Node! {
 	while not token_end(byte_at(reader.data, end)) { end += 1 }
 
 	// Short plain decimal integers, the common scalar, skip the general classifier.
-	sign UInt := if c == 45 or c == 43 { 1 } else { 0 }
+	sign := if c == 45 or c == 43 { 1 } else { 0 }
 	width := end - start - sign
 
 	if (
@@ -936,7 +936,7 @@ fn read_value(var reader Reader, depth UInt) Node! {
 		and (reader.data.get(start + sign).to_int() != 48 or width == 1)
 	) {
 		var number = 0
-		var index UInt = start + sign
+		var index = start + sign
 
 		while index < end {
 			digit := reader.data.get(index).to_int() - 48
@@ -1095,7 +1095,7 @@ export fn parse(text String, options TomlOptions = TomlOptions()) TomlValue! {
 
 	root := new_table(reader, explicit: true, dotted: false)
 	var current = root
-	var current_depth UInt = 1
+	var current_depth = 1
 
 	while true {
 		space(reader, multiline: true)
@@ -1118,7 +1118,7 @@ export fn parse(text String, options TomlOptions = TomlOptions()) TomlValue! {
 			) { return error(invalid(reader, "expected closing table bracket")) }
 
 			var parent = root
-			var index UInt = 0
+			var index = 0
 
 			while index < keys.length() - 1 {
 				parent = child(

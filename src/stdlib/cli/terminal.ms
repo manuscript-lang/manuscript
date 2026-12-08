@@ -250,11 +250,11 @@ fn csi_key(params String, last Int) TerminalEvent? {
 	return null
 }
 
-fn parsed(kind, used UInt) Parsed {
+fn parsed(kind, used Int) Parsed {
 	return Parsed(kind: kind, event: null, used: used)
 }
 
-fn decoded(move event TerminalEvent, used UInt) Parsed {
+fn decoded(move event TerminalEvent, used Int) Parsed {
 	return Parsed(kind: 1, event: event, used: used)
 }
 
@@ -270,7 +270,7 @@ fn concat_all(parts List[String]) String {
 
 	while level.length() > 1 {
 		var next = List[String](reserve: level.length() / 2 + 1)
-		var i UInt = 0
+		var i = 0
 
 		while i + 1 < level.length() {
 			next.append(level[i] + level[i + 1])
@@ -287,9 +287,9 @@ fn concat_all(parts List[String]) String {
 }
 
 // Reads the CSI sequence starting at `at` (`ESC [`).
-fn csi_at(buf List[String], at UInt) Parsed {
-	start UInt := at + 2
-	var j UInt = start
+fn csi_at(buf List[String], at Int) Parsed {
+	start := at + 2
+	var j = start
 
 	while j < buf.length() {
 		c := code_of(buf[j])
@@ -315,7 +315,7 @@ fn csi_at(buf List[String], at UInt) Parsed {
 }
 
 // Reads the escape sequence starting at `at`, which holds ESC.
-fn escape_at(buf List[String], at UInt) Parsed {
+fn escape_at(buf List[String], at Int) Parsed {
 	if at + 1 >= buf.length() { return parsed(0, 0) }
 
 	c := code_of(buf[at + 1])
@@ -343,7 +343,7 @@ max_paste := 16777216
 // Paste text with CRLF and lone CR line breaks turned into LF.
 fn normalise_paste(body List[String]) String {
 	var out = List[String](reserve: body.length())
-	var i UInt = 0
+	var i = 0
 
 	while i < body.length() {
 		c := body[i].clone()
@@ -399,11 +399,11 @@ fn var TerminalDecoder.flush() List[TerminalEvent] {
 // Takes pasted characters from `buf` at `at`; returns where ordinary input resumes.
 fn var TerminalDecoder.take_paste(
 	buf List[String],
-	at UInt,
+	at Int,
 	var out List[TerminalEvent],
-) UInt {
+) Int {
 	old := self.paste.length()
-	var taken UInt = at
+	var taken = at
 
 	while taken < buf.length() {
 		self.paste.append(buf[taken].clone())
@@ -415,7 +415,7 @@ fn var TerminalDecoder.take_paste(
 	last := self.paste.length() - end_marker.length()
 
 	while j <= last {
-		var k UInt = 0
+		var k = 0
 		while k < end_marker.length() and self.paste[j + k] == end_marker[k] { k += 1 }
 
 		if k == end_marker.length() {
@@ -443,7 +443,7 @@ fn var TerminalDecoder.decode(text String) List[TerminalEvent] {
 
 	var out = List[TerminalEvent]()
 	var run = List[String]()
-	var i UInt = 0
+	var i = 0
 
 	while i < buf.length() {
 		b := code_of(buf[i])
@@ -529,7 +529,7 @@ type TerminalEvents {
 	handle RawHandle
 	decoder TerminalDecoder
 	queue List[TerminalEvent]
-	head UInt = 0
+	head Int = 0
 	size TerminalSize?
 }
 

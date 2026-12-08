@@ -117,7 +117,7 @@ fn io_error(msg String) Error {
 	return Error(msg.clone(), kind: "EIO")
 }
 
-fn dns_type_of_kind(kind DnsKind) UInt {
+fn dns_type_of_kind(kind DnsKind) Int {
 	if kind == DnsKind.A { return DNS_A }
 	if kind == DnsKind.AAAA { return DNS_AAAA }
 	if kind == DnsKind.CNAME { return DNS_CNAME }
@@ -129,16 +129,16 @@ fn dns_type_of_kind(kind DnsKind) UInt {
 	return DNS_SRV
 }
 
-fn get_u16(b Bytes, at UInt) UInt {
+fn get_u16(b Bytes, at Int) Int {
 	return b.get(at).to_int() * 256 + b.get(at + 1).to_int()
 }
 
-fn append_u16(var out BytesBuilder, v UInt) Void {
+fn append_u16(var out BytesBuilder, v Int) Void {
 	out.append(((v / 256) % 256).to_uint8() or 0)
 	out.append((v % 256).to_uint8() or 0)
 }
 
-fn build_query(id UInt, name String, qtype UInt) Bytes? {
+fn build_query(id Int, name String, qtype Int) Bytes? {
 	raw := name.view_bytes()
 	var length = raw.length()
 	if length > 0 and raw.get(
@@ -155,10 +155,10 @@ fn build_query(id UInt, name String, qtype UInt) Bytes? {
 	append_u16(out, 0)
 	append_u16(out, 0)
 
-	var start UInt = 0
+	var start = 0
 
 	while length > 0 and start <= length {
-		var end UInt = start
+		var end = start
 		while end < length and raw.get(end).to_int() != 46 {
 			end += 1
 		}
@@ -179,21 +179,21 @@ fn build_query(id UInt, name String, qtype UInt) Bytes? {
 
 type ReadNameResult {
 	text String
-	next UInt
+	next Int
 }
 
-fn read_name(msg Bytes, start UInt) ReadNameResult? {
+fn read_name(msg Bytes, start Int) ReadNameResult? {
 	var out = BytesBuilder()
-	var at UInt = start
-	var end UInt = 0
-	var used UInt = 0
+	var at = start
+	var end = 0
+	var used = 0
 	var hops = 0
 	n := msg.length()
 
 	while true {
 		if at >= n { return null }
 
-		label UInt := msg.get(at).to_int()
+		label := msg.get(at).to_int()
 
 		if label == 0 {
 			at += 1
@@ -235,7 +235,7 @@ fn lossy_utf8(raw Bytes) String {
 	if valid != null { return valid }
 
 	var out = BytesBuilder()
-	var at UInt = 0
+	var at = 0
 	n := raw.length()
 
 	while at < n {
@@ -288,10 +288,10 @@ fn bad_record(kind DnsKind) ReadRecordOutcome {
 	)
 }
 
-fn read_record(msg Bytes, qtype UInt, kind DnsKind, data UInt, length UInt) ReadRecordOutcome {
+fn read_record(msg Bytes, qtype Int, kind DnsKind, data, length Int) ReadRecordOutcome {
 	if qtype == DNS_A or qtype == DNS_AAAA {
 		v6 := qtype == DNS_AAAA
-		want UInt := if v6 { 16 } else { 4 }
+		want := if v6 { 16 } else { 4 }
 		if length != want { return skip_record(kind) }
 
 		addr := ip_text(ParsedIp(v6: v6, bytes: msg.view(data, data + length).clone()))
@@ -369,10 +369,10 @@ fn read_record(msg Bytes, qtype UInt, kind DnsKind, data UInt, length UInt) Read
 
 	// TXT: length-prefixed chunks, joined then decoded as lossy UTF-8.
 	var joined = BytesBuilder()
-	var i UInt = 0
+	var i = 0
 
 	while i < length {
-		piece UInt := msg.get(data + i).to_int()
+		piece := msg.get(data + i).to_int()
 		if i + 1 + piece > length { return bad_record(kind) }
 
 		joined.append_bytes(msg.view(data + i + 1, data + i + 1 + piece))
@@ -399,7 +399,7 @@ type DnsAnswer {
 	records List[DnsRecord]
 }
 
-fn parse_response(msg Bytes, qtype UInt, kind DnsKind) DnsAnswer? {
+fn parse_response(msg Bytes, qtype Int, kind DnsKind) DnsAnswer? {
 	n := msg.length()
 	if n < DNS_HEADER { return null }
 
@@ -411,7 +411,7 @@ fn parse_response(msg Bytes, qtype UInt, kind DnsKind) DnsAnswer? {
 	rcode := flags % 16
 	questions := get_u16(msg, 4)
 	answers := get_u16(msg, 6)
-	var at UInt = DNS_HEADER
+	var at = DNS_HEADER
 
 	for _q in 0..questions {
 		skipped := read_name(msg, at)
@@ -426,10 +426,10 @@ fn parse_response(msg Bytes, qtype UInt, kind DnsKind) DnsAnswer? {
 		named := read_name(msg, at)
 		if named == null or named.next + 10 > n { return null }
 
-		next UInt := named.next
+		next := named.next
 		record_type := get_u16(msg, next)
-		length UInt := get_u16(msg, next + 8)
-		data UInt := next + 10
+		length := get_u16(msg, next + 8)
+		data := next + 10
 		if data + length > n { return null }
 
 		at = data + length
@@ -494,22 +494,22 @@ fn is_blank(b Int) Bool {
 
 type WordResult {
 	word Bytes
-	next UInt
+	next Int
 }
 
-fn next_word(line Bytes, start UInt) WordResult? {
-	var at UInt = start
+fn next_word(line Bytes, start Int) WordResult? {
+	var at = start
 	n := line.length()
 	while at < n and is_blank(line.get(at).to_int()) { at += 1 }
 	if at >= n { return null }
 
-	wstart UInt := at
+	wstart := at
 	while at < n and not is_blank(line.get(at).to_int()) { at += 1 }
 	return WordResult(word: line.view(wstart, at).clone(), next: at)
 }
 
 fn add_server(var servers List[String], address Bytes) Void {
-	var zone UInt = 0
+	var zone = 0
 	n := address.length()
 	while zone < n and address.get(
 		zone
@@ -522,9 +522,9 @@ fn add_server(var servers List[String], address Bytes) Void {
 	servers.append(join_host_port(host_str, 53))
 }
 
-fn read_options_ndots(line Bytes, start UInt, cur_ndots Int) Int {
+fn read_options_ndots(line Bytes, start, cur_ndots Int) Int {
 	var ndots = cur_ndots
-	var at UInt = start
+	var at = start
 	prefix := "ndots:".view_bytes()
 
 	while true {
@@ -559,10 +559,10 @@ fn parse_resolv_conf(text Bytes) DnsConfig {
 	var search List[String] = []
 	var ndots = 1
 	n := text.length()
-	var line_start UInt = 0
+	var line_start = 0
 
 	while line_start < n {
-		var line_end UInt = line_start
+		var line_end = line_start
 		while line_end < n and text.get(
 			line_end
 		).to_int() != 10 { line_end += 1 }
@@ -581,7 +581,7 @@ fn parse_resolv_conf(text Bytes) DnsConfig {
 		} else if key == "search".view_bytes() or key == "domain".view_bytes() {
 			search = []
 
-			var at UInt = k.next
+			var at = k.next
 
 			while true {
 				w := next_word(line, at)
@@ -627,7 +627,7 @@ fn turn_ns(deadline Int) Int {
 	return DNS_ATTEMPT_NS
 }
 
-fn random_u16() UInt {
+fn random_u16() Int {
 	raw := malloc(to_csize(2))
 	if raw == null { return 0 }
 
@@ -691,7 +691,7 @@ fn exchange_udp(
 	}
 }
 
-fn read_exact(conn NativeConnection, count UInt, deadline Int) Bytes! {
+fn read_exact(conn NativeConnection, count, deadline Int) Bytes! {
 	var out = BytesBuilder()
 
 	while out.length() < count {
@@ -736,7 +736,7 @@ fn ask_server(
 	dns_net NativeNetwork,
 	server,
 	name String,
-	qtype UInt,
+	qtype Int,
 	kind DnsKind,
 	deadline Int,
 ) DnsAnswer! {
@@ -768,7 +768,7 @@ fn ask_servers(
 	dns_net NativeNetwork,
 	servers List[String],
 	name String,
-	qtype UInt,
+	qtype Int,
 	kind DnsKind,
 	deadline Int,
 ) AskServersOutcome! {
@@ -827,7 +827,7 @@ fn candidate_names(name String, config DnsConfig) List[String] {
 }
 
 fn dns_resolve(server, name String, kind DnsKind, timeout_ns Int) List[DnsRecord]! {
-	qtype UInt := dns_type_of_kind(kind)
+	qtype := dns_type_of_kind(kind)
 	budget := if timeout_ns < 0 { DNS_DEFAULT_TIMEOUT_NS } else { timeout_ns }
 	deadline := ms_sys_monotonic_ns() + budget
 	var config = DnsConfig(servers: [], search: [], ndots: 1)

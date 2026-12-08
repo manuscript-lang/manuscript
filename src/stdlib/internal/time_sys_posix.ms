@@ -51,7 +51,7 @@ export fn sys_localtime_link() Bytes? {
 	raw := malloc(to_csize(4096))
 	if raw == null { return null }
 
-	n UInt := readlink(bytes_ptr("/etc/localtime\u{0000}".view_bytes()), raw, to_csize(4095)).to_int()
+	n := readlink(bytes_ptr("/etc/localtime\u{0000}".view_bytes()), raw, to_csize(4095)).to_int()
 
 	if n <= 0 {
 		free(raw)
@@ -89,7 +89,7 @@ export fn sys_localtime_file() Bytes {
 	var failed = false
 
 	while true {
-		n UInt := fread(raw, to_csize(1), to_csize(4096), fp).to_int() or 0
+		n := fread(raw, to_csize(1), to_csize(4096), fp).to_int() or 0
 		if n > 0 {
 			out.append_bytes(msrt_bytes_from_ptr(u8.as_const(), n))
 		}

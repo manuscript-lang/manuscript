@@ -90,10 +90,7 @@ fn Bytes.get_or(index UInt, default UInt8) UInt8 {
 
 // Returns the first matching byte offset or `null`; empty `value` matches at zero.
 fn Bytes.index_of(value Bytes) UInt? {
-	at := msrt_bytes_find(self, value)
-	if at < 0 { return null }
-
-	return at
+	return msrt_bytes_find(self, value).to_uint64()
 }
 
 // Returns the first offset at or after `start` holding the byte `value`, or `null`.
@@ -105,10 +102,7 @@ fn Bytes.index_of_byte(value UInt8, start UInt = 0) UInt? {
 // Returns the last matching byte offset or `null`; empty `value` matches at
 // length().
 fn Bytes.last_index_of(value Bytes) UInt? {
-	at := msrt_bytes_rfind(self, value)
-	if at < 0 { return null }
-
-	return at
+	return msrt_bytes_rfind(self, value).to_uint64()
 }
 
 // Tests whether the receiver begins with these bytes.
@@ -273,7 +267,7 @@ fn Bytes.uint64_le(at UInt) UInt64! {
 // Reads an unsigned 64-bit big-endian integer from eight bytes at `at`, including
 // the full UInt64 range. Negative offsets or missing bytes return an `Error` of
 // kind `ERANGE`.
-fn Bytes.uint64_be(at Int) UInt64! {
+fn Bytes.uint64_be(at UInt) UInt64! {
 	return read_uint64(self, at, false)
 }
 
@@ -282,8 +276,8 @@ Reads an unsigned base-128 integer, least-significant group first, starting at b
 Reads at most ten bytes, and the tenth must be 0 or 1. Accepts nonminimal encodings and ignores trailing bytes.
 An offset outside 0 <= at <= length() returns `ERANGE`; input that ends before the encoding does returns `EBADMSG`.
 */
-fn Bytes.uvarint(at Int) VarintRead[UInt64]! {
-	if at < 0 or at > self.length() {
+fn Bytes.uvarint(at UInt) VarintRead[UInt64]! {
+	if at > self.length() {
 		return error(Error("invalid varint offset", kind: "ERANGE"))
 	}
 
@@ -291,17 +285,18 @@ fn Bytes.uvarint(at Int) VarintRead[UInt64]! {
 	var word = 0
 
 	for i in 0..10 {
-		if i >= remaining {
+		step := i.to_uint64() or 0
+		if step >= remaining {
 			return error(Error("incomplete varint", kind: "EBADMSG"))
 		}
 
-		byte := self.get(at + i).to_int()
+		byte := self.get(at + step).to_int()
 		if i == 9 and byte > 1 {
 			return error(Error("varint overflows 64 bits", kind: "ERANGE"))
 		}
 
 		word = word | ((byte & 127) << (i * 7))
-		if byte < 128 { return ok(VarintRead(unsigned_word(word), at + i + 1)) }
+		if byte < 128 { return ok(VarintRead(unsigned_word(word), at + step + 1)) }
 	}
 
 	return error(Error("varint overflows 64 bits", kind: "ERANGE"))
@@ -310,7 +305,7 @@ fn Bytes.uvarint(at Int) VarintRead[UInt64]! {
 // Reads a signed 64-bit zigzag integer: the encoded values 0, 1, 2, 3 decode to 0,
 // -1, 1, -2. Offsets, the ten-byte bound, nonminimal encodings and errors are the
 // same as for `uvarint`.
-fn Bytes.varint(at Int) VarintRead[Int]! {
+fn Bytes.varint(at UInt) VarintRead[Int]! {
 	raw := self.uvarint(at)?
 	half := (raw.value / 2).to_int() or 0
 	if raw.value % 2 == 1 { return ok(VarintRead(-half - 1, raw.next_offset)) }
@@ -458,12 +453,12 @@ fn var BytesBuilder.append_uint32_be(value UInt32) Void {
 }
 
 // Appends a signed 64-bit little-endian integer.
-fn var BytesBuilder.append_int64_le(value UInt) Void {
+fn var BytesBuilder.append_int64_le(value Int) Void {
 	put_word(self, value, 8, true)
 }
 
 // Appends a signed 64-bit big-endian integer.
-fn var BytesBuilder.append_int64_be(value UInt) Void {
+fn var BytesBuilder.append_int64_be(value Int) Void {
 	put_word(self, value, 8, false)
 }
 
@@ -528,14 +523,15 @@ export type VarintRead[T] {
 	value T
 	// The first byte after the encoding, relative to the receiver, including for a
 	// slice.
-	next_offset Int
+	next_offset UInt
 }
 
 // Appends the low `width` bytes of `value` in the requested byte order.
-fn put_word(var out BytesBuilder, value, width Int, little Bool) Void {
+fn put_word(var out BytesBuilder, value Int, width UInt, little Bool) Void {
 	for i in 0..width {
 		place := if little { i } else { width - 1 - i }
-		out.append(((value >> (8 * place)) & 255).to_uint8() or 0)
+		shift := (8 * place).to_int() or 0
+		out.append(((value >> shift) & 255).to_uint8() or 0)
 	}
 }
 
@@ -553,8 +549,8 @@ fn unsigned_word(raw Int) UInt64 {
 }
 
 // Reads the full word and preserves its unsigned upper half.
-fn read_uint64(data Bytes, at Int, little Bool) UInt64! {
-	if at < 0 or at > data.length() - 8 {
+fn read_uint64(data Bytes, at UInt, little Bool) UInt64! {
+	if at > data.length() - 8 {
 		return error(Error("out of range", kind: "ERANGE"))
 	}
 	return ok(unsigned_word(msrt_bytes_read_word(data, at, 8, little)?))

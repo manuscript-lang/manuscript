@@ -11,8 +11,8 @@ fn is_space(b Int) Bool {
 
 // Reads one header integer at `start`, skipping whitespace and `#` comments; returns
 // `[value, next offset]`.
-fn ppm_number(data Bytes, start UInt) List[Int]! {
-	var at UInt = start
+fn ppm_number(data Bytes, start Int) List[Int]! {
+	var at = start
 
 	while at < data.length() {
 		b := data.get(at).to_int()
@@ -59,25 +59,25 @@ export fn decode_ppm(data Bytes, max_pixels Int?) Raster! {
 		return error(bad("not a binary PGM or PPM"))
 	}
 
-	n UInt := if kind == 54 { 3 } else { 1 }
-	wide UInt := ppm_number(data, 2)?
-	tall UInt := ppm_number(data, wide[1])?
-	peak UInt := ppm_number(data, tall[1])?
-	width UInt := wide[0]
-	height UInt := tall[0]
-	maxval UInt := peak[0]
+	n := if kind == 54 { 3 } else { 1 }
+	wide := ppm_number(data, 2)?
+	tall := ppm_number(data, wide[1])?
+	peak := ppm_number(data, tall[1])?
+	width := wide[0]
+	height := tall[0]
+	maxval := peak[0]
 	if maxval < 1 or maxval > 65535 {
 		return error(bad(f"PNM maxval {maxval} out of range"))
 	}
 
 	// Exactly one whitespace byte separates the header from the raster.
-	start UInt := peak[1] + 1
+	start := peak[1] + 1
 	if peak[1] >= data.length() or not is_space(data.get(peak[1]).to_int()) {
 		return error(bad("missing separator after PNM header"))
 	}
 
 	count := pixel_count(width, height, max_pixels)?
-	sample UInt := if maxval > 255 { 2 } else { 1 }
+	sample := if maxval > 255 { 2 } else { 1 }
 
 	// The raster must be present in full before anything is allocated.
 	if count > (data.length() - start) / (n * sample) {
@@ -88,10 +88,10 @@ export fn decode_ppm(data Bytes, max_pixels Int?) Raster! {
 	var pixels = List[UInt8](reserve: total)
 
 	for i in 0..total {
-		at UInt := start + i * sample
+		at := start + i * sample
 
 		// Two-byte samples are big-endian.
-		var raw UInt = data.get(at).to_int()
+		var raw = data.get(at).to_int()
 		if sample == 2 {
 			raw = raw * 256 + data.get(at + 1).to_int()
 		}
@@ -108,7 +108,7 @@ export fn decode_ppm(data Bytes, max_pixels Int?) Raster! {
 
 // Encodes gray or RGB pixels as 8-bit binary P5 or P6. Pixels with alpha (an even
 // `channels`) return EINVAL.
-export fn encode_ppm(width, height, channels UInt, pixels List[UInt8]) Bytes! {
+export fn encode_ppm(width, height, channels Int, pixels List[UInt8]) Bytes! {
 	if channels % 2 == 0 {
 		return error(
 			Error(

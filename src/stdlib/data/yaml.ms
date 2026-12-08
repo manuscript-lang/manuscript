@@ -108,7 +108,7 @@ type Flow {
 	column Int = 1
 	// Byte offsets where stripped comments terminate an already-started plain leaf.
 	stops List[Int] = []
-	next_stop UInt = 0
+	next_stop Int = 0
 	// A `!!str` or `!` tag on the next plain leaf keeps its text a string.
 	force_string Bool = false
 }
@@ -219,7 +219,7 @@ fn count(var context Context, depth Int) Void! {
 	}
 }
 
-fn source_line(context Context, row UInt) UInt {
+fn source_line(context Context, row Int) Int {
 	if context.split_line >= 0 and row > context.split_line { return row }
 	return row + 1
 }
@@ -245,7 +245,7 @@ fn yaml_invalid(line, column Int, reason String) Error {
 }
 
 // An error for syntax this configuration parser does not support.
-fn yaml_unsupported(line UInt, reason String) Error {
+fn yaml_unsupported(line Int, reason String) Error {
 	return Error(
 		f"YAML {line}: {reason}",
 		kind: "ENOTSUP",
@@ -1408,7 +1408,7 @@ fn scan_structure_part(text, target String, var state StructureState) StructureS
 	var node_start = state.node_start
 	var json_node = state.json_node
 	var tag = state.tag
-	var index UInt = 0
+	var index = 0
 
 	while index < chars.length() {
 		if tag {
@@ -1607,11 +1607,11 @@ fn classify(var context Context, data Bytes) Void {
 	context.col = []
 
 	total := data.length()
-	var pos UInt = 0
+	var pos = 0
 
 	while context.simple.length() < context.lines.length() {
 		end := data.index_of_byte(10, pos) or total
-		var at UInt = pos
+		var at = pos
 		while at < end and data.get(at) == 32 { at += 1 }
 
 		indent_width := at - pos
@@ -1902,8 +1902,8 @@ fn block_string(
 	if explicit > 0 and base >= 0 { content_indent = base + explicit }
 	if explicit == 0 { content_indent = base + explicit }
 
-	scan_start UInt := context.index
-	var probe UInt = scan_start
+	scan_start := context.index
+	var probe = scan_start
 
 	if explicit == 0 {
 		var blank_indent = base + 1
@@ -1965,7 +1965,7 @@ fn block_string(
 	}
 
 	var builder = ""
-	var index UInt = 0
+	var index = 0
 	var content = false
 
 	while index < parts.length() {
@@ -1982,7 +1982,7 @@ fn block_string(
 			and not part.starts_with("\t")
 			and index + 1 < parts.length()
 		) {
-			var next_index UInt = index + 1
+			var next_index = index + 1
 			while next_index < parts.length() and parts[next_index] == "" {
 				next_index += 1
 			}
@@ -2036,8 +2036,8 @@ fn block_string(
 // Whether a plain scalar may continue on a following line: false when the next
 // non-blank line is already known to sit at or left of `base`.
 fn may_continue(context Context, base Int) Bool {
-	first UInt := context.index
-	var probe UInt = first
+	first := context.index
+	var probe = first
 
 	while probe < context.lines.length() {
 		if context.blank[probe] {
@@ -2057,8 +2057,8 @@ fn plain_continuation(var context Context, remainder String, base Int) String! {
 	var joined = ""
 	joined += remainder
 
-	scan_start UInt := context.index
-	var probe UInt = scan_start
+	scan_start := context.index
+	var probe = scan_start
 	var blanks = 0
 
 	while probe < context.lines.length() {
@@ -2260,13 +2260,13 @@ fn pad(width Int) String {
 }
 
 // Columns of the nested sequence levels opened by consecutive compact `- ` indicators.
-fn nested_columns(line String, base UInt) List[Int] {
+fn nested_columns(line String, base Int) List[Int] {
 	chars := line.split("")
 	var columns List[Int] = []
-	var marker UInt = base
+	var marker = base
 
 	while chars.get_or(marker, "") == "-" {
-		var next UInt = marker + 1
+		var next = marker + 1
 		while chars.get_or(
 			next,
 			"",

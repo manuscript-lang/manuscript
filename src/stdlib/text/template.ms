@@ -182,7 +182,7 @@ FILTERS := [
 MAX_DEPTH := 64
 
 // How many arguments each filter takes besides its input, checked when compiling.
-fn filter_arity(name String) UInt {
+fn filter_arity(name String) Int {
 	if name == "replace" { return 2 }
 	if name == "join" or name == "default" or name == "contains" or name == "truncate" {
 		return 1
@@ -260,7 +260,7 @@ fn tokenize(source String) List[Token]! {
 	// delimiter.
 	pieces := source.split("{{")
 	var literal = pieces[0].clone()
-	var index UInt = 1
+	var index = 1
 	var line = 1
 	var trim_next = false
 
@@ -360,7 +360,7 @@ fn is_digit(c String) Bool {
 fn lex(text String, line Int) List[Tok]! {
 	var toks = List[Tok]()
 	chars := text.chars()
-	var i UInt = 0
+	var i = 0
 
 	while i < chars.length() {
 		c := chars[i]
@@ -563,7 +563,7 @@ fn var ExprParser.filtered() TemplateExpr! {
 			self.at += 1
 		}
 
-		wanted UInt := filter_arity(name.text)
+		wanted := filter_arity(name.text)
 		if args.length() - 1 != wanted {
 			return error(
 				self.fail(
@@ -642,7 +642,7 @@ type BlockEnd {
 
 type Builder {
 	tokens List[Token]
-	at UInt
+	at Int
 	html Bool
 }
 
@@ -834,10 +834,9 @@ fn var Run.write(text String) Void! {
 }
 
 fn Run.lookup(parts List[String]) JsonValue? {
-	var i = self.frames.length()
+	var i = self.frames.length() - 1
 
-	while i > 0 {
-		i -= 1
+	while i >= 0 {
 		found := self.frames[i].get(parts[0])
 
 		if found != null {
@@ -845,6 +844,7 @@ fn Run.lookup(parts List[String]) JsonValue? {
 			return descend(found, parts)
 		}
 
+		i -= 1
 	}
 
 	return null
@@ -1025,7 +1025,7 @@ fn member(value JsonValue, key String) JsonValue? {
 	return null
 }
 
-fn loop_info(index, length UInt) JsonValue {
+fn loop_info(index, length Int) JsonValue {
 	var fields = Map[String, JsonValue]()
 	fields.add("index", JsonValue.NumberValue(f"{index}"))
 	fields.add("first", JsonValue.BoolValue(index == 0))
@@ -1063,7 +1063,7 @@ fn bind_row(
 	first,
 	second String,
 	keys List[String],
-	i UInt,
+	i Int,
 ) Void {
 	if keys.is_empty() {
 		item := items.pop() or JsonValue.Null
@@ -1100,7 +1100,7 @@ type ExactNumber {
 
 fn unsigned_digits(text String) String {
 	chars := text.chars()
-	var first UInt = 0
+	var first = 0
 	while first < chars.length() and chars[first] == "0" { first += 1 }
 	return if first == chars.length() {
 		"0"
@@ -1118,14 +1118,14 @@ fn magnitude_compare(a, b String) Int {
 fn magnitude_sum(a, b String, subtract Bool) String {
 	left := a.chars()
 	right := b.chars()
-	var i = left.length()
-	var j = right.length()
+	var i = left.length() - 1
+	var j = right.length() - 1
 	var carry = 0
 	var out = ""
 
-	while i > 0 or j > 0 {
-		x := if i > 0 { (left[i - 1].parse_int() or 0) } else { 0 }
-		y := if j > 0 { (right[j - 1].parse_int() or 0) } else { 0 }
+	while i >= 0 or j >= 0 {
+		x := if i >= 0 { (left[i].parse_int() or 0) } else { 0 }
+		y := if j >= 0 { (right[j].parse_int() or 0) } else { 0 }
 		var digit = x + (if subtract { -y } else { y }) + carry
 		carry = 0
 
@@ -1138,8 +1138,8 @@ fn magnitude_sum(a, b String, subtract Bool) String {
 		}
 
 		out += f"{digit}"
-		if i > 0 { i -= 1 }
-		if j > 0 { j -= 1 }
+		i -= 1
+		j -= 1
 	}
 
 	if carry > 0 { out += "1" }
@@ -1201,7 +1201,7 @@ fn exact_number(text String) ExactNumber? {
 	if chars.is_empty() { return null }
 
 	negative := chars.get(0) == 45
-	var at UInt = if negative { 1 } else { 0 }
+	var at = if negative { 1 } else { 0 }
 	if at == chars.length() { return null }
 
 	start := at
@@ -1246,8 +1246,8 @@ fn exact_number(text String) ExactNumber? {
 		exponent = text.view(exponent_start, text.length()).clone()
 	}
 
-	var first UInt = start
-	var leading_zeros UInt = 0
+	var first = start
+	var leading_zeros = 0
 
 	while first < coefficient_end {
 		byte := chars.get(first)
@@ -1443,7 +1443,7 @@ fn invalid(name, reason String) Error {
 	return invalid_filter_error(name: name, reason: reason)
 }
 
-fn arg_text(name String, args List[JsonValue], at UInt) String! {
+fn arg_text(name String, args List[JsonValue], at Int) String! {
 	if at >= args.length() { return error(invalid(name.clone(), "missing argument")) }
 	return ok(to_text(args[at]))
 }
@@ -1512,7 +1512,7 @@ fn truncated(text String, limit Int) String {
 	return f"{text.view(0, end)}..."
 }
 
-fn length_of(value JsonValue) UInt {
+fn length_of(value JsonValue) Int {
 	list := value.as_list()
 	if list != null { return list.length() }
 

@@ -429,7 +429,7 @@ export fn crypto_derive_key(
 	password,
 	salt Bytes,
 	iterations,
-	length UInt,
+	length Int,
 ) Bytes! {
 	md := md_of(alg_index(alg))
 	if md == null { return error(crypto_unsupported()) }
@@ -464,7 +464,7 @@ export fn crypto_derive_key(
 	return ok(out)
 }
 
-export fn crypto_hkdf(alg HashAlgorithm, secret, salt, info Bytes, length UInt) Bytes! {
+export fn crypto_hkdf(alg HashAlgorithm, secret, salt, info Bytes, length Int) Bytes! {
 	idx := alg_index(alg)
 	md := md_of(idx)
 	name := md_name_cstr(idx)
@@ -528,7 +528,7 @@ export fn crypto_hkdf(alg HashAlgorithm, secret, salt, info Bytes, length UInt) 
 	block_u8 Ptr[UInt8] := block_raw
 	var prev_block = Bytes([])
 	var out = BytesBuilder()
-	var made UInt = 0
+	var made = 0
 	var counter = 1
 	var expand_ok = true
 
@@ -560,11 +560,11 @@ export fn crypto_hkdf(alg HashAlgorithm, secret, salt, info Bytes, length UInt) 
 			) != null
 		)
 
-		n_int UInt := n.to_int() or 0
+		n_int := n.to_int() or 0
 		prev_block = msrt_bytes_from_ptr(block_u8.as_const(), n_int)
 
-		rem UInt := length - made
-		take UInt := if rem < n_int { rem } else { n_int }
+		rem := length - made
+		take := if rem < n_int { rem } else { n_int }
 
 		if take > 0 {
 			out.append_bytes(prev_block.view(0, take))
@@ -632,7 +632,7 @@ fn var CryptoHasher.finish() Bytes {
 	buf := malloc(to_csize(EVP_MAX_MD_SIZE))
 	if buf == null { return Bytes([]) }
 
-	var n UInt = 0
+	var n = 0
 	md_cur := self.md_cur
 	md_init := self.md_init
 
@@ -754,21 +754,21 @@ fn aes_key_ok(key Bytes) Bool {
 	return klen == 16 or klen == 24 or klen == 32
 }
 
-fn aes_gcm_cipher(key_len UInt) Ptr[EvpCipher]? {
+fn aes_gcm_cipher(key_len Int) Ptr[EvpCipher]? {
 	if key_len == 16 { return EVP_aes_128_gcm() }
 	if key_len == 24 { return EVP_aes_192_gcm() }
 
 	return EVP_aes_256_gcm()
 }
 
-fn aes_ctr_cipher(key_len UInt) Ptr[EvpCipher]? {
+fn aes_ctr_cipher(key_len Int) Ptr[EvpCipher]? {
 	if key_len == 16 { return EVP_aes_128_ctr() }
 	if key_len == 24 { return EVP_aes_192_ctr() }
 
 	return EVP_aes_256_ctr()
 }
 
-fn aes_cbc_cipher(key_len UInt) Ptr[EvpCipher]? {
+fn aes_cbc_cipher(key_len Int) Ptr[EvpCipher]? {
 	if key_len == 16 { return EVP_aes_128_cbc() }
 	if key_len == 24 { return EVP_aes_192_cbc() }
 
@@ -955,7 +955,7 @@ export fn crypto_aes_ctr(key, iv, data Bytes) Bytes! {
 	if data.is_empty() { return ok(Bytes([])) }
 
 	data_len := data.length()
-	chunk_cap UInt := if data_len > AES_CHUNK_MAX { AES_CHUNK_MAX } else { data_len }
+	chunk_cap := if data_len > AES_CHUNK_MAX { AES_CHUNK_MAX } else { data_len }
 	cipher := aes_ctr_cipher(key.length())
 	ctx := EVP_CIPHER_CTX_new()
 	buf := malloc(to_csize(chunk_cap))
@@ -1003,11 +1003,11 @@ export fn crypto_aes_ctr(key, iv, data Bytes) Bytes! {
 	}
 
 	var out = BytesBuilder()
-	var at UInt = 0
+	var at = 0
 
 	while is_ok and at < data_len {
 		rem := data_len - at
-		take UInt := if rem > AES_CHUNK_MAX { AES_CHUNK_MAX } else { rem }
+		take := if rem > AES_CHUNK_MAX { AES_CHUNK_MAX } else { rem }
 		is_ok = (
 			EVP_EncryptUpdate(
 				ctx,
@@ -1018,7 +1018,7 @@ export fn crypto_aes_ctr(key, iv, data Bytes) Bytes! {
 			) != 0
 		)
 
-		got UInt := n.to_int()
+		got := n.to_int()
 		if is_ok and got > 0 {
 			out.append_bytes(msrt_bytes_from_ptr(u8.as_const(), got))
 		}
@@ -1059,11 +1059,11 @@ export fn crypto_aes_cbc_encrypt(key, iv, data Bytes) Bytes! {
 			bytes_ptr(iv),
 		) != 0
 	)
-	var at UInt = 0
+	var at = 0
 
 	while is_ok and at < data_len {
 		rem := data_len - at
-		take UInt := if rem > AES_CHUNK_MAX { AES_CHUNK_MAX } else { rem }
+		take := if rem > AES_CHUNK_MAX { AES_CHUNK_MAX } else { rem }
 		ret := EVP_EncryptUpdate(
 			ctx,
 			buf,
@@ -1073,7 +1073,7 @@ export fn crypto_aes_cbc_encrypt(key, iv, data Bytes) Bytes! {
 		)
 		is_ok = ret != 0
 
-		got UInt := n.to_int()
+		got := n.to_int()
 		if is_ok and got > 0 {
 			out.append_bytes(msrt_bytes_from_ptr(u8.as_const(), got))
 		}
@@ -1083,7 +1083,7 @@ export fn crypto_aes_cbc_encrypt(key, iv, data Bytes) Bytes! {
 	if is_ok {
 		is_ok = EVP_EncryptFinal_ex(ctx, buf, pointer_to(n)) != 0
 
-		got UInt := n.to_int()
+		got := n.to_int()
 		if is_ok and got > 0 {
 			out.append_bytes(msrt_bytes_from_ptr(u8.as_const(), got))
 		}
@@ -1129,11 +1129,11 @@ export fn crypto_aes_cbc_decrypt(key, iv, data Bytes) Bytes! {
 		void EVP_CIPHER_CTX_set_padding(ctx, 0)
 	}
 
-	var at UInt = 0
+	var at = 0
 
 	while is_ok and at < data_len {
 		rem := data_len - at
-		take UInt := if rem > AES_CHUNK_MAX { AES_CHUNK_MAX } else { rem }
+		take := if rem > AES_CHUNK_MAX { AES_CHUNK_MAX } else { rem }
 		ret := EVP_DecryptUpdate(
 			ctx,
 			buf,
@@ -1143,7 +1143,7 @@ export fn crypto_aes_cbc_decrypt(key, iv, data Bytes) Bytes! {
 		)
 		is_ok = ret != 0
 
-		got UInt := n.to_int()
+		got := n.to_int()
 		if is_ok and got > 0 {
 			out.append_bytes(msrt_bytes_from_ptr(u8.as_const(), got))
 		}
@@ -1153,7 +1153,7 @@ export fn crypto_aes_cbc_decrypt(key, iv, data Bytes) Bytes! {
 	if is_ok {
 		is_ok = EVP_DecryptFinal_ex(ctx, buf, pointer_to(n)) != 0
 
-		got UInt := n.to_int()
+		got := n.to_int()
 		if is_ok and got > 0 {
 			out.append_bytes(msrt_bytes_from_ptr(u8.as_const(), got))
 		}
@@ -1167,9 +1167,9 @@ export fn crypto_aes_cbc_decrypt(key, iv, data Bytes) Bytes! {
 	plain := out.build()
 	if plain.length() != data_len { return error(crypto_auth_failed()) }
 
-	pad UInt := plain.get(data_len - 1).to_int()
+	pad := plain.get(data_len - 1).to_int()
 	var good = pad != 0 and pad <= 16 and pad <= data_len
-	var i UInt = 0
+	var i = 0
 
 	while good and i < pad {
 		if plain.get(data_len - 1 - i).to_int() != pad { good = false }

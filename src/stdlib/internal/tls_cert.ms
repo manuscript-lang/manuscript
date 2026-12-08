@@ -149,7 +149,7 @@ fn is_ascii_space(b Int) Bool {
 
 fn ascii_trim_view(s Bytes) Bytes {
 	n := s.length()
-	var start UInt = 0
+	var start = 0
 	while start < n and is_ascii_space(s.get(start).to_int()) { start += 1 }
 
 	var stop = n
@@ -157,9 +157,9 @@ fn ascii_trim_view(s Bytes) Bytes {
 	return s.view(start, stop).clone()
 }
 
-fn find_newline(s Bytes, at UInt) UInt {
+fn find_newline(s Bytes, at Int) Int {
 	n := s.length()
-	var i UInt = at
+	var i = at
 
 	while i < n {
 		if s.get(i).to_int() == 10 { return i }
@@ -174,7 +174,7 @@ fn pem_certificates(pem String, max Int) List[Bytes]! {
 	var ders List[Bytes] = []
 	raw := ascii_trim_view(pem.view_bytes())
 	n := raw.length()
-	var at UInt = 0
+	var at = 0
 	begin_marker := "-----BEGIN CERTIFICATE-----".view_bytes()
 	end_marker := "-----END CERTIFICATE-----".view_bytes()
 
@@ -318,11 +318,11 @@ fn append_unknown_attribute(var out BytesBuilder, extra DnExtra) Void {
 
 		header.append((0x80 + digits.length()).to_uint8() or 0)
 
-		var k = digits.length()
+		var k = digits.length() - 1
 
-		while k > 0 {
-			k -= 1
+		while k >= 0 {
 			header.append(digits[k])
+			k -= 1
 		}
 	}
 
@@ -404,7 +404,7 @@ fn dn_text(name ConstPtr[Void]?) String {
 
 		void OBJ_obj2txt(oid_buf, to_cint(80), obj, to_cint(1))
 
-		olen UInt := strlen(oid_buf.as_const()).to_int() or 0
+		olen := strlen(oid_buf.as_const()).to_int() or 0
 		oid_bytes := msrt_bytes_from_ptr(oid_buf.as_const(), olen)
 		oid := oid_bytes.decode_utf8() or ""
 		g := group_index_for_oid(oid)
@@ -454,11 +454,10 @@ fn dn_text(name ConstPtr[Void]?) String {
 	}
 
 	var out = BytesBuilder()
-	var idx = rdns.length()
+	var idx = rdns.length() - 1
 	var first = true
 
-	while idx > 0 {
-		idx -= 1
+	while idx >= 0 {
 		if not first { out.append(44) }
 		first = false
 
@@ -475,6 +474,8 @@ fn dn_text(name ConstPtr[Void]?) String {
 				escape_value(out, rdn.values[j])
 			}
 		}
+
+		idx -= 1
 	}
 
 	return out.drain_string() or ""
@@ -522,7 +523,7 @@ fn dns_names_of(cert ConstPtr[Void]) List[String] {
 		dname := g.ptr
 		if dname == null { continue }
 
-		len UInt := ASN1_STRING_length(dname.as_const()).to_int()
+		len := ASN1_STRING_length(dname.as_const()).to_int()
 		dptr := ASN1_STRING_get0_data(dname.as_const())
 
 		if len > 0 and dptr != null {

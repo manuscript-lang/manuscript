@@ -291,7 +291,7 @@ export enum Parsed {
 }
 
 // The command reached by following `path` from `from` on, or null for an unknown word.
-fn node_at(hold node Command, path List[String], from UInt) &Command? {
+fn node_at(hold node Command, path List[String], from Int) &Command? {
 	if from >= path.length() { return node }
 
 	next := node.child(path[from])
@@ -306,7 +306,7 @@ fn node_at(hold node Command, path List[String], from UInt) &Command? {
 fn help_at(
 	node Command,
 	words List[String],
-	from UInt,
+	from Int,
 	names List[String],
 	inherited List[Flag],
 ) String! {
@@ -536,7 +536,7 @@ fn check_schema(node Command, inherited List[Flag], path List[String]) Void! {
 	}
 
 	var optional_seen = false
-	var index UInt = 0
+	var index = 0
 
 	for arg in node.args {
 		if arg.name.is_empty() or names.contains(arg.name) {
@@ -646,7 +646,7 @@ fn walk(root Command, argv List[String]) Parsed! {
 fn walk_from(
 	node Command,
 	argv List[String],
-	start UInt,
+	start Int,
 	path List[String],
 	inherited List[Flag],
 	given Map[String, List[String]],
@@ -655,7 +655,7 @@ fn walk_from(
 	var values = given.clone()
 	var words List[String] = []
 	var literal = false
-	var index UInt = start
+	var index = start
 
 	while index < argv.length() {
 		token := argv[index].clone()
@@ -770,7 +770,7 @@ fn bind(
 	var values Map[String, List[String]],
 	path List[String],
 ) Void! {
-	var next UInt = 0
+	var next = 0
 
 	for arg in node.args {
 		if arg.rest {

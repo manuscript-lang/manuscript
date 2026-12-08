@@ -83,7 +83,7 @@ fn ascii_upper(b Int) Int {
 fn ascii_equal_ci(a, b Bytes) Bool {
 	if a.length() != b.length() { return false }
 
-	var i UInt = 0
+	var i = 0
 	n := a.length()
 
 	while i < n {
@@ -131,7 +131,7 @@ export fn ws_valid_token(text Bytes) Bool {
 	n := text.length()
 	if n == 0 { return false }
 
-	var i UInt = 0
+	var i = 0
 
 	while i < n {
 		if not is_token_octet(text.get(i).to_int()) { return false }
@@ -143,7 +143,7 @@ export fn ws_valid_token(text Bytes) Bool {
 }
 
 export fn ws_valid_header_value(value Bytes) Bool {
-	var i UInt = 0
+	var i = 0
 	n := value.length()
 
 	while i < n {
@@ -160,7 +160,7 @@ fn canonical_header_name(name Bytes) String {
 	n := name.length()
 	var out = BytesBuilder()
 	var upper = true
-	var i UInt = 0
+	var i = 0
 
 	while i < n {
 		b := name.get(i).to_int()
@@ -193,7 +193,7 @@ fn is_authority_byte(b Int) Bool {
 }
 
 fn valid_authority(value Bytes) Bool {
-	var i UInt = 0
+	var i = 0
 	n := value.length()
 
 	while i < n {
@@ -238,7 +238,7 @@ fn valid_challenge_key(text Bytes) Bool {
 		return false
 	}
 
-	var i UInt = 0
+	var i = 0
 
 	while i < 22 {
 		b := text.get(i).to_int()
@@ -257,7 +257,7 @@ fn valid_challenge_key(text Bytes) Bool {
 	return true
 }
 
-fn skip_space_at(s Bytes, start UInt) UInt {
+fn skip_space_at(s Bytes, start Int) Int {
 	var i = start
 	n := s.length()
 	while i < n and (s.get(i).to_int() == 32 or s.get(i).to_int() == 9) {
@@ -266,7 +266,7 @@ fn skip_space_at(s Bytes, start UInt) UInt {
 	return i
 }
 
-fn next_token_end(s Bytes, start UInt) UInt {
+fn next_token_end(s Bytes, start Int) Int {
 	var i = start
 	n := s.length()
 	while i < n and is_token_octet(s.get(i).to_int()) {
@@ -275,7 +275,7 @@ fn next_token_end(s Bytes, start UInt) UInt {
 	return i
 }
 
-fn skip_token_or_quoted(s Bytes, start UInt) UInt {
+fn skip_token_or_quoted(s Bytes, start Int) Int {
 	n := s.length()
 	if start >= n or s.get(start).to_int() != 34 { return next_token_end(s, start) }
 
@@ -301,7 +301,7 @@ fn skip_token_or_quoted(s Bytes, start UInt) UInt {
 
 fn line_has_token(line, value Bytes) Bool {
 	n := line.length()
-	var pos UInt = 0
+	var pos = 0
 
 	while true {
 		tstart := skip_space_at(line, pos)
@@ -335,7 +335,7 @@ type DeflateOffer {
 fn find_deflate_in_line(line Bytes, offer DeflateOffer) DeflateOffer {
 	var out = offer
 	n := line.length()
-	var pos UInt = 0
+	var pos = 0
 
 	while true {
 		nstart := skip_space_at(line, pos)
@@ -432,8 +432,8 @@ fn select_subprotocol(fields HttpHeaders, offered List[String]) String {
 
 	for proto in offered {
 		pbytes := proto.view_bytes()
-		var start UInt = 0
-		var j UInt = 0
+		var start = 0
+		var j = 0
 
 		while j <= n {
 			if j == n or line.get(j).to_int() == 44 {
@@ -681,7 +681,7 @@ fn curl_part(url Ptr[Void], which, flags Int) String {
 	p := ptr
 	if p == null { return "" }
 
-	len UInt := strlen(p.as_const()).to_int() or 0
+	len := strlen(p.as_const()).to_int() or 0
 	raw := msrt_bytes_from_ptr(p.as_const(), len)
 	curl_free(p)
 	return raw.decode_utf8() or ""
@@ -690,7 +690,7 @@ fn curl_part(url Ptr[Void], which, flags Int) String {
 fn ascii_lower_str(text String) String {
 	b := text.view_bytes()
 	var out = BytesBuilder()
-	var i UInt = 0
+	var i = 0
 	n := b.length()
 
 	while i < n {
@@ -711,7 +711,7 @@ export fn ws_parse_url(url String) ParsedWsUrl? {
 	ws := starts_with_ci(raw, "ws:".view_bytes())
 	if not ws and not wss { return null }
 
-	skip UInt := if wss { 3 } else { 2 }
+	skip := if wss { 3 } else { 2 }
 	var http_url = BytesBuilder()
 	http_url.append_bytes((if wss { "https" } else { "http" }).view_bytes())
 	http_url.append_bytes(raw.view(skip, raw.length()))
@@ -808,7 +808,7 @@ type SendField {
 
 fn clean_header_value(value Bytes) Bytes {
 	var out = BytesBuilder()
-	var i UInt = 0
+	var i = 0
 	n := value.length()
 
 	while i < n {
@@ -823,7 +823,7 @@ fn clean_header_value(value Bytes) Bytes {
 
 fn join_subprotocols(subprotocols List[String]) Bytes {
 	var out = BytesBuilder()
-	var i UInt = 0
+	var i = 0
 
 	while i < subprotocols.length() {
 		if i > 0 { out.append_bytes(", ".view_bytes()) }
@@ -890,7 +890,7 @@ export fn ws_build_client_request(
 	}
 
 	// Insertion sort pairs by name bytewise (stable).
-	var i UInt = 1
+	var i = 1
 
 	while i < pairs.length() {
 		moved := pairs[i].clone()
@@ -929,9 +929,9 @@ export type ParsedHead {
 	used Int
 }
 
-fn find_crlf(buf Bytes, start UInt) UInt? {
+fn find_crlf(buf Bytes, start Int) Int? {
 	n := buf.length()
-	var i UInt = start
+	var i = start
 
 	while i + 1 < n {
 		if buf.get(i).to_int() == 13 and buf.get(
@@ -954,7 +954,7 @@ fn parse_status_line(line Bytes) Int? {
 	}
 
 	var value = 0
-	var i UInt = 9
+	var i = 9
 
 	while i < 12 {
 		b := line.get(i).to_int()
@@ -969,8 +969,8 @@ fn parse_status_line(line Bytes) Int? {
 	return value
 }
 
-export fn ws_parse_response_head(buf Bytes, limit UInt) ParsedHead {
-	first_crlf UInt := find_crlf(buf, 0)
+export fn ws_parse_response_head(buf Bytes, limit Int) ParsedHead {
+	first_crlf := find_crlf(buf, 0)
 	if first_crlf == null {
 		return ParsedHead(
 			kind: if buf.length() > limit { 2 } else { 0 },
@@ -986,10 +986,10 @@ export fn ws_parse_response_head(buf Bytes, limit UInt) ParsedHead {
 	}
 
 	var parsed = headers()
-	var pos UInt = first_crlf + 2
+	var pos = first_crlf + 2
 
 	while true {
-		crlf UInt := find_crlf(buf, pos)
+		crlf := find_crlf(buf, pos)
 		if crlf == null { break }
 		if crlf == pos {
 			return ParsedHead(kind: 1, status: status, fields: parsed, used: crlf + 2)

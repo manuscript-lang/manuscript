@@ -99,7 +99,7 @@ export fn unquote(text String) String! {
 	}
 
 	var out = List[Int]()
-	var i UInt = 1
+	var i = 1
 	end := cs.length() - 1
 
 	while i < end {
@@ -126,7 +126,7 @@ export fn unquote(text String) String! {
 			} else if e == 34 or e == 92 or e == 123 or e == 125 {
 				out.append(e)
 			} else if e == 117 and i < end and cs[i] == 123 {
-				var j UInt = i + 1
+				var j = i + 1
 				var hex = List[Int]()
 
 				while j < end and cs[j] != 125 {
@@ -175,14 +175,14 @@ type ScalarSource {
 	// The UTF-8 text, encoded once by `scalars`.
 	bytes Bytes
 	// Byte offset of the next scalar, always on a scalar boundary.
-	at UInt
+	at Int
 }
 
 // The next scalar as a one-scalar String, or null at the end.
 fn var ScalarSource.next() String?! {
 	if self.at >= self.bytes.length() { return ok(null) }
 
-	stop UInt := self.at + scalar_width(self.bytes.get(self.at).to_int())
+	stop := self.at + scalar_width(self.bytes.get(self.at).to_int())
 	scalar := self.bytes.decode_utf8_range(self.at, stop)
 	self.at = stop
 	return ok(scalar)

@@ -318,7 +318,7 @@ fn insert(var routes List[Route], route Route) Void! {
 
 // Rewrites a route moved out of a mounted router: its pattern under `base`, the mounted
 // router's middleware group `own` outermost, and its own groups moved up by `offset`.
-fn remount(var route Route, base String, own, offset UInt) Void! {
+fn remount(var route Route, base String, own, offset Int) Void! {
 	tail := if route.pattern == "/" { "" } else { route.pattern.clone() }
 	pattern := if not (base + tail).is_empty() { base + tail } else { "/" }
 	route.segments = parse_pattern(pattern.clone())?
@@ -448,7 +448,7 @@ fn lookup(routes List[Route], method String, parts List[String]) Lookup {
 	var fallback = false
 	var params = RouteParams(names: [], values: [])
 	var allow List[String] = []
-	var index UInt = 0
+	var index = 0
 
 	while index < routes.length() {
 		route := routes[index]
@@ -575,7 +575,7 @@ fn dispatch(
 // Runs `middleware` from `at` on, then `last`.
 fn chain(
 	middleware List[fn(var HttpExchange, fn(var HttpExchange) Void!) Void!],
-	at UInt,
+	at Int,
 	var exchange HttpExchange,
 	last fn(var HttpExchange) Void!
 ) Void! {
@@ -590,7 +590,7 @@ fn chain(
 fn chain_groups(
 	groups List[List[fn(var HttpExchange, fn(var HttpExchange) Void!) Void!]],
 	around List[Int],
-	at UInt,
+	at Int,
 	var exchange HttpExchange,
 	last fn(var HttpExchange) Void!
 ) Void! {
@@ -655,7 +655,7 @@ fn allow_text(methods List[String]) String {
 
 // What an in-process handler has sent so far.
 type TestState {
-	status UInt
+	status Int
 	sent, complete, closed Bool
 	head HttpHeaders
 	body BytesBuilder
@@ -693,10 +693,10 @@ fn TestExchange.query() String {
 }
 
 fn var TestExchange.read(max_bytes Int?) Bytes?! {
-	requested UInt := max_bytes or 65536
+	requested := max_bytes or 65536
 	if requested <= 0 { return error(Error("invalid input", kind: "EINVAL")) }
 
-	max UInt := if requested > 65536 { 65536 } else { requested }
+	max := if requested > 65536 { 65536 } else { requested }
 	var guard = hold[TestState](self.state)
 	if guard.items[0].closed {
 		return error(Error("resource is closed", kind: "EBADF"))
@@ -710,7 +710,7 @@ fn var TestExchange.read(max_bytes Int?) Bytes?! {
 	if bytes != null {
 		if bytes.length() == 0 { return ok(null) }
 
-		n UInt := if max < bytes.length() { max } else { bytes.length() }
+		n := if max < bytes.length() { max } else { bytes.length() }
 		if n < bytes.length() {
 			guard.items[0].unread = bytes.slice(n, bytes.length()).get()
 		}
@@ -720,7 +720,7 @@ fn var TestExchange.read(max_bytes Int?) Bytes?! {
 	return ok(null)
 }
 
-fn var TestExchange.send_headers(status UInt, headers HttpHeaders) Void! {
+fn var TestExchange.send_headers(status Int, headers HttpHeaders) Void! {
 	if status < 200 or status > 599 {
 		return error(Error("invalid input", kind: "EINVAL"))
 	}
@@ -745,7 +745,7 @@ fn var TestExchange.send_headers(status UInt, headers HttpHeaders) Void! {
 	guard.items[0].sent = true
 }
 
-fn var TestExchange.send(status UInt, headers HttpHeaders, body Bytes) Void! {
+fn var TestExchange.send(status Int, headers HttpHeaders, body Bytes) Void! {
 	self.send_headers(status, headers)?
 
 	var guard = hold[TestState](self.state)
@@ -799,7 +799,7 @@ fn finished(state Int) HttpResponse! {
 }
 
 // Whether a response with this status may carry a body.
-fn has_body(status UInt) Bool {
+fn has_body(status Int) Bool {
 	return status >= 200 and status != 204 and status != 304
 }
 
@@ -818,17 +818,17 @@ type Tap {
 
 // The body bytes the exchange transmits: null for HEAD or a status that forbids a
 // body.
-fn Tap.sent_length(status, length UInt) UInt {
+fn Tap.sent_length(status, length Int) Int {
 	if self.inner.method() == HttpMethod.Head or not has_body(status) { return 0 }
 	return length
 }
 
 // The status the response headers went out with, or 200 before any are sent.
-fn Tap.status_so_far() UInt {
+fn Tap.status_so_far() Int {
 	state := self.state
 
 	if state != null {
-		seen UInt := snapshot(state).status
+		seen := snapshot(state).status
 		if seen != 0 { return seen }
 	}
 
@@ -863,12 +863,12 @@ fn var Tap.read(max_bytes Int?) Bytes?! {
 	return self.inner.read(max_bytes)
 }
 
-fn var Tap.send_headers(status UInt, headers HttpHeaders) Void! {
+fn var Tap.send_headers(status Int, headers HttpHeaders) Void! {
 	self.inner.send_headers(status, with_extra(headers, self.extra))?
 	counted(status, 0, self.state)
 }
 
-fn var Tap.send(status UInt, headers HttpHeaders, body Bytes) Void! {
+fn var Tap.send(status Int, headers HttpHeaders, body Bytes) Void! {
 	self.inner.send(status, with_extra(headers, self.extra), body)?
 	counted(status, self.sent_length(status, body.length()), self.state)
 }
@@ -882,7 +882,7 @@ fn var Tap.upgrade(
 }
 
 fn var Tap.write(data String) Void! {
-	sent UInt := data.length()
+	sent := data.length()
 	self.inner.write(data)?
 	counted(0, self.sent_length(self.status_so_far(), sent), self.state)
 }
@@ -913,7 +913,7 @@ export fn with_request_headers(
 	exchange = new_tap(exchange, headers(), request)
 }
 
-fn counted(status, bytes UInt, slot Int?) Void {
+fn counted(status, bytes Int, slot Int?) Void {
 	state := slot
 
 	if state != null {

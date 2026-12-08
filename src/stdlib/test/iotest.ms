@@ -15,7 +15,7 @@ helpers in `@std/io/streams.ms`, so `from_bytes(data) | one_byte` is a reader th
 type OneByte {
 	input ReadStream[Bytes]
 	held Bytes
-	offset UInt
+	offset Int
 }
 
 fn var OneByte.next() Bytes?! {
@@ -28,7 +28,7 @@ fn var OneByte.next() Bytes?! {
 		self.offset = 0
 	}
 
-	start UInt := self.offset
+	start := self.offset
 	self.offset = start + 1
 	return ok(self.held.slice(start, start + 1)?)
 }
@@ -98,7 +98,7 @@ fn var FailingSink.write(move value Bytes) Void! {
 	}
 
 	// Like a full disk: the prefix that fits is written, then the write fails.
-	prefix UInt := self.remaining
+	prefix := self.remaining
 	self.remaining = 0
 	if prefix > 0 {
 		self.output.write(value.slice(0, prefix)?)?
@@ -150,7 +150,7 @@ export fn check_reader(
 	}
 
 	var again = make()
-	var total UInt = 0
+	var total = 0
 
 	while true {
 		chunk := again.next()
