@@ -76,11 +76,11 @@ test "a failing later operand closes the incoming resource" {
 	expect_equal(events(log)?, "2,1,")?
 }
 
-test "set with a negative named index closes the old entry then stores" {
-	temp := temporary("list-negative-named-")?
+test "set with a named last index closes the old entry then stores" {
+	temp := temporary("list-last-named-")?
 	log := f"{temp.path()}/log"
 	var items = [Item(1, log.clone()), Item(2, log.clone())]
-	items.set(value: Item(3, log.clone()), index: -1)
+	items.set(value: Item(3, log.clone()), index: items.length() - 1)
 	expect_equal(events(log)?, "2,")?
 	expect_equal(items.length(), 2)?
 }

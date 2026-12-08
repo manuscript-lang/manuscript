@@ -582,17 +582,16 @@ static void rg_edit_list_access(const RgSite *s) {
   if (!rg_get(fa, s->inst->args[1], s->env, &i)) {
     return;
   }
-  const bool nn = rg_nonneg(fa, s->inst->args[1], s->env);
-  const bool inside = nn && (rg_below_len(fa, s->inst->args[1], s->inst->args[0], s->env) ||
-                rg_access_before(fa, s->inst->args[1], s->inst->args[0], s->bi, s->ii));
+  const MirValue index_value = s->inst->args[1], list = s->inst->args[0];
+  const bool inside = rg_nonneg(fa, index_value, s->env) &&
+                      (rg_below_len(fa, index_value, list, s->env) ||
+                       rg_access_before(fa, index_value, list, s->bi, s->ii));
   if (op == MOP_ListAddr) {
     if (inside) {
       rg_edit_op(fa, s->out, s->bi, s->ii, MOP_ListAddrU);
     }
   } else if (inside) {
     rg_edit_op(fa, s->out, s->bi, s->ii, MOP_ListGetU);
-  } else if (nn && op == MOP_ListGet) {
-    rg_edit_op(fa, s->out, s->bi, s->ii, MOP_ListGetNn);
   }
 }
 
@@ -622,7 +621,7 @@ static void rg_edit_inst(const RgSite *s) {
   case MOP_SDivChk: case MOP_SRemChk:
     rg_edit_div(s);
     break;
-  case MOP_ListGet: case MOP_ListGetNn: case MOP_ListAddr:
+  case MOP_ListGet: case MOP_ListAddr:
     rg_edit_list_access(s);
     break;
   case MOP_ICmp:

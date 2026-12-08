@@ -119,7 +119,7 @@ static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_AltTag] = R1(0, MT_ALT, MT_INT), [MOP_AltGet] = R_C, [MOP_AltUnbox] = R_C, [MOP_AltTake] = R_C,
   [MOP_AltRelease] = R_C, [MOP_Free] = R1(0, MT_ANY, MT_NO_RES), [MOP_ListNew] = R1(0, MT_INT, MT_LIST),
   [MOP_ListLit] = R_C, [MOP_ListConstView] = R_C, [MOP_ListLen] = R1(0, MT_SEQ, MT_INT),
-  [MOP_ListGet] = R2(0, MT_SEQ, MT_INT, MT_ELEM), [MOP_ListGetNn] = R2(0, MT_SEQ, MT_INT, MT_ELEM),
+  [MOP_ListGet] = R2(0, MT_SEQ, MT_INT, MT_ELEM),
   [MOP_ListGetU] = R2(0, MT_SEQ, MT_INT, MT_ELEM), [MOP_ListTake] = R2(0, MT_SEQ, MT_INT, MT_ELEM),
   [MOP_ListSetU] = R3(0, MT_LIST, MT_INT, MT_ELEM, MT_SAME0), [MOP_ListPush] = R2(0, MT_LIST, MT_ELEM, MT_SAME0),
   [MOP_ListDropLast] = R1(0, MT_LIST, MT_SAME0), [MOP_ListRelease] = R2(0, MT_LIST, MT_INT, MT_NO_RES),

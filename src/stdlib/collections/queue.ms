@@ -62,13 +62,10 @@ fn Queue[T].length() Int {
 	return self.items.length() - self.head
 }
 
-// Returns the value `index` places after the oldest, or `null` when out of range;
-// negative indexes count from the newest, as `xs[i]` does.
+// Returns the value `index` places after the oldest, or `null` when out of range.
 fn hold Queue[T].get(index Int) &T? {
-	at := if index < 0 { index + self.length() } else { index }
-	if at < 0 or at >= self.length() { return null }
-
-	return self.items[self.head + at]
+	if index < 0 or index >= self.length() { return null }
+	return self.items[self.head + index]
 }
 
 // Internal: orders two values: negative when `left` dequeues first, zero when equal

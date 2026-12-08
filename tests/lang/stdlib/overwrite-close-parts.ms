@@ -41,9 +41,9 @@ fn replaces_element(move log String) Int {
 	return xs.length()
 }
 
-fn replaces_from_end(move log String) Int {
+fn replaces_last(move log String) Int {
 	var xs = [track(log.clone(), 1), track(log.clone(), 2)]
-	xs.set(-1, track(log, 3))
+	xs.set(xs.length() - 1, track(log, 3))
 	return xs.length()
 }
 
@@ -67,10 +67,10 @@ test "set closes the element it replaces" {
 	expect_equal(closed(log), "1,2,3,")?
 }
 
-test "set with a negative index closes the element counted from the end" {
+test "set at the last index closes the last element" {
 	temporary := expect_ok(temporary("manuscript-overwrite-"))?
 	log := f"{temporary.path()}/log"
-	expect_equal(replaces_from_end(log.clone()), 2)?
+	expect_equal(replaces_last(log.clone()), 2)?
 	expect_equal(closed(log), "2,3,1,")?
 }
 

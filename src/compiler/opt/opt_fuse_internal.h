@@ -58,7 +58,7 @@ static inline bool fuse_is_op(const MirInst *i, MirOp op) {
 }
 
 static inline bool fuse_is_list_get(const MirInst *i) {
-  return i->op == MOP_ListGet || i->op == MOP_ListGetNn || i->op == MOP_ListGetU;
+  return i->op == MOP_ListGet || i->op == MOP_ListGetU;
 }
 
 static inline const MirInst *fuse_def_inst(const FuseCtx *c, MirValue v) {

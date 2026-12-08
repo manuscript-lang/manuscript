@@ -14,9 +14,9 @@ test "a closure writes elements of a captured list" {
 	expect_equal(out, [5, 6, 7])?
 }
 
-test "a negative index counts from the end" {
+test "the last index is written through the length" {
 	var out List[Int] = [0, 0, 0]
-	each(1, r => out[-1] = 9)
+	each(1, r => out[out.length() - 1] = 9)
 	expect_equal(out, [0, 0, 9])?
 }
 

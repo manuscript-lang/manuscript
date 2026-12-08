@@ -10,7 +10,7 @@ type Entry {
 test "replace returns the old element and stores the new one" {
 	var names = ["a", "b", "c"]
 	expect_equal(names.replace(1, "x"), "b")?
-	expect_equal(names.replace(-1, "z"), "c")?
+	expect_equal(names.replace(2, "z"), "c")?
 	expect_equal(names, ["a", "x", "z"])?
 }
 
@@ -33,7 +33,7 @@ test "swap exchanges two elements" {
 	var items = ["a", "b", "c", "d"]
 	items.swap(0, 3)
 	expect_equal(items, ["d", "b", "c", "a"])?
-	items.swap(-2, 1)
+	items.swap(2, 1)
 	expect_equal(items, ["d", "c", "b", "a"])?
 	items.swap(2, 2)
 	expect_equal(items, ["d", "c", "b", "a"])?
@@ -52,17 +52,17 @@ test "replace takes a scalar optional slot" {
 	expect_equal(slots, [1, null])?
 }
 
-test "swap exchanges scalars, counting negative indexes from the end" {
+test "swap exchanges scalars" {
 	var numbers = [1, 2, 3, 4]
 	numbers.swap(0, 3)
 	expect_equal(numbers, [4, 2, 3, 1])?
-	numbers.swap(-3, -2)
+	numbers.swap(1, 2)
 	expect_equal(numbers, [4, 3, 2, 1])?
 	numbers.swap(1, 1)
 	expect_equal(numbers, [4, 3, 2, 1])?
 
 	var flags = [true, false]
-	flags.swap(0, -1)
+	flags.swap(0, 1)
 	expect_equal(flags, [false, true])?
 }
 
@@ -74,7 +74,7 @@ test "swap exchanges plain records and optional scalars in line" {
 	var points = [Point(x: 1, y: 2), Point(x: 3, y: 4), Point(x: 5, y: 6)]
 	points.swap(0, 2)
 	points.swap(1, 1)
-	points.swap(-2, 0)
+	points.swap(1, 0)
 	expect_equal(points, [Point(x: 3, y: 4), Point(x: 5, y: 6), Point(x: 1, y: 2)])?
 
 	var slots List[Int?] = [1, null, 3]
@@ -91,9 +91,9 @@ test "swap faults on an index outside the list and leaves the list unchanged" {
 	expect_equal(numbers, [1, 2, 3])?
 }
 
-test "replace stores plain records and scalars in line, counting negative indexes from the end" {
+test "replace stores plain records and scalars in line" {
 	var points = [Point(x: 1, y: 2), Point(x: 3, y: 4)]
-	expect_equal(points.replace(-1, Point(x: 5, y: 6)), Point(x: 3, y: 4))?
+	expect_equal(points.replace(1, Point(x: 5, y: 6)), Point(x: 3, y: 4))?
 	expect_equal(points.replace(0, Point(x: 7, y: 8)), Point(x: 1, y: 2))?
 	expect_equal(points, [Point(x: 7, y: 8), Point(x: 5, y: 6)])?
 }
@@ -101,7 +101,7 @@ test "replace stores plain records and scalars in line, counting negative indexe
 test "replace of a plain value faults on an index outside the list and leaves the list unchanged" {
 	var numbers = [1, 2, 3]
 	void expect_fault(() => void numbers.replace(3, 9))?
-	void expect_fault(() => void numbers.replace(-4, 9))?
+	void expect_fault(() => void numbers.replace(-1, 9))?
 	expect_equal(numbers, [1, 2, 3])?
 }
 

@@ -29,7 +29,7 @@ test "primitive storage retains generic record nullable and independent copies" 
 	values.append(17)
 	expect_equal(values.length(), 3)?
 	expect_equal(record.values.length(), 4098)?
-	expect_equal(values[-1], 17)?
+	expect_equal(values[values.length() - 1], 17)?
 	expect_equal(values[0], 9223372036854775807)?
 	expect_equal((wrapped or panic("called get() on null"))[0], 9223372036854775807)?
 
@@ -83,7 +83,7 @@ test "stable sort and strict Result slice preserve separate storage" {
 	sorted.set(0, 99)
 	expect_equal(values[0], 7)?
 
-	if slice := values.slice(-2, 6) {
+	if slice := values.slice(4, 6) {
 		var copy = slice.clone()
 		copy.set(0, 12)
 		expect_false(not (copy == [12, 5] and values[4] == 2))?

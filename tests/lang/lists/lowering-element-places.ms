@@ -70,7 +70,8 @@ test "an eager list get default is released on every path" {
 	xs := [[1, 2], [3]]
 	expect_equal(xs.get_or(0, [9, 9]), [1, 2])?
 	expect_equal(xs.get_or(5, [9, 9]), [9, 9])?
-	expect_equal(xs.get_or(-1, [9, 9]), [3])?
+	expect_equal(xs.get_or(-1, [9, 9]), [9, 9])?
+	expect_equal(xs.get_or(1, [9, 9]), [3])?
 
 	words := "a,b".split(",")
 	expect_equal(words.get_or(1, "z" + "z"), "b")?

@@ -59,14 +59,15 @@ test "ordered priority queue defaults to natural order and honors capacity" {
 	expect_equal(queue.dequeue(), null)?
 }
 
-test "get reads by position and counts negative indexes from the end" {
+test "get reads by position and answers null for a negative index" {
 	var queue = Queue[String]()
 	queue.enqueue("a")
 	queue.enqueue("b")
 	queue.enqueue("c")
 	expect_equal(queue.dequeue(), "a")?
 	expect_equal(queue.get(0), "b")?
-	expect_equal(queue.get(-1), "c")?
+	expect_equal(queue.get(-1), null)?
+	expect_equal(queue.get(1), "c")?
 	expect_equal(queue.get(2), null)?
 
 	var words = PriorityQueue[String]()

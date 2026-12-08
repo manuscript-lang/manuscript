@@ -236,8 +236,7 @@ static bool habit_after_payload(Body *body, MsTy receiver, MsSpan name, const Ms
     return true;
   }
   if (ms_ty_is(types, receiver, MS_BUILTIN_List) && ms_span_is_text(name, "get")) {
-    ms_strbuild_append_text(out, "; a List has no `get`, write xs[i] (negative indexes count from the end and an "
-                                 "index out of range faults), or xs.get_or(i, default) for a fallback");
+    ms_strbuild_append_text(out, "; a List has no `get`, write xs[i] (an index out of range faults), or xs.get_or(i, default) for a fallback");
     return true;
   }
   if (ms_ty_is(types, receiver, MS_BUILTIN_Map) && ms_span_is_text(name, "set")) {

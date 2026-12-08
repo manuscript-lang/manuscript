@@ -47,12 +47,12 @@ test "repeat is plain text and clamps nonpositive counts" {
 
 test "bytes copy slice search and UTF8 validation" {
 	data := Bytes([0, 1, 255, 1])
-	expect_equal(data.get(-1), 1)?
+	expect_equal(data.get(3), 1)?
 	expect_equal(data.get_or(4, default: 7), 7)?
 	expect_equal(data.index_of(Bytes([1])), 1)?
 	expect_equal(data.last_index_of(Bytes([1])), 3)?
 	expect_equal(data.slice(1, 3).get(), Bytes([1, 255]))?
-	expect_equal(data.slice(-3, -1).get(), Bytes([1, 255]))?
+	expect_equal(data.slice(-3, -1).is_error(), true)?
 
 	byte_range Bytes! := error(Error("value out of range", kind: "ERANGE"))
 	expect_equal(data.slice(1, 10), byte_range)?

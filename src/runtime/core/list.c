@@ -140,7 +140,7 @@ void msrt_list_reserve(MsList *v, const MsTypeDesc *d, int64_t extra) {
 
 /* ---- reads ---- */
 
-/* The element at a possibly negative index, borrowed; `default_value` (may be NULL) when out of range. */
+/* The element at `index`, borrowed; `default_value` (may be NULL) when out of range. */
 const uint8_t *msrt_list_at(const MsList *v, const MsTypeDesc *d, int64_t index,
                             const uint8_t *default_value) {
   size_t position = 0;

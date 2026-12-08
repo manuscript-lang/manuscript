@@ -5,10 +5,10 @@ import expect_equal from "@std/test/test.ms"
 test "insert and remove shift the tail for every element kind" {
 	var numbers = [1, 2, 3]
 	numbers.insert(0, 0)
-	numbers.insert(-1, 9)
+	numbers.insert(numbers.length() - 1, 9)
 	numbers.insert(5, 4)
 	numbers.remove(1)
-	numbers.remove(-1)
+	numbers.remove(numbers.length() - 1)
 	expect_equal(numbers, [0, 2, 9, 3])?
 
 	var words = ["a", "b"]

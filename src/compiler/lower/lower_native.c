@@ -551,7 +551,6 @@ static MirValue call_changing(LowerFn *fn, const MsExpr *place, MsName name, Mir
   return result;
 }
 
-/* `list.get(index)`: the element, a negative index counting from the end; an index out of range faults. */
 /* `String.scalar_at(offset)`: the scalar at a byte offset is the byte itself when it is ASCII, so that case is read
  * in line; any other offset (inside a multibyte scalar, out of range, or a default to answer) calls the runtime. */
 static MirValue scalar_at_inline(LowerFn *fn, MsName name, const MsNativeSig *sig, const MirValue *args, MirValue *wanted,
