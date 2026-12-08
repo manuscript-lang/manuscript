@@ -67,8 +67,8 @@ void msrt_list_take(const MsList *v, const MsTypeDesc *d, int64_t count, MsList 
   ms_list_clone_desc(&head, d, out);
 }
 
-/* `drop(count)`, named `drop_n` because msrt_list_drop releases a value. */
-void msrt_list_drop_n(const MsList *v, const MsTypeDesc *d, int64_t count, MsList *out) {
+/* `drop(count)` (the method `List.drop`; msrt_list_release frees a list). */
+void msrt_list_drop(const MsList *v, const MsTypeDesc *d, int64_t count, MsList *out) {
   const size_t skipped = split_count(count, v->len);
   const MsList rest = msrt_list_view_of(v, d, skipped, v->len - skipped);
   ms_list_clone_desc(&rest, d, out);
@@ -109,7 +109,7 @@ void msrt_list_concat(const MsList *a, const MsTypeDesc *d, const MsList *b, MsL
 
 /* `repeated(count)`: the elements `count` times over, in order. Plain elements copy once and double in
  * place, so a long fill is a few bulk copies. */
-void msrt_list_repeat(const MsList *v, const MsTypeDesc *d, int64_t count, MsList *out) {
+void msrt_list_repeated(const MsList *v, const MsTypeDesc *d, int64_t count, MsList *out) {
   const size_t rounds = count > 0 ? (size_t)count : 0;
   size_t total = 0;
   if (!ms_size_mul(v->len, rounds, &total)) {

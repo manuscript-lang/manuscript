@@ -16,8 +16,8 @@ typedef int64_t (*MsCompareFn)(uint8_t *env, const uint8_t *a, const uint8_t *b)
 void msrt_list_new(MsList *out);
 /* ms-sig: msrt_list_with_capacity(d: ElemDesc, cap: i64, out: *mut VecVal) @end */
 void msrt_list_with_capacity(const MsTypeDesc *d, int64_t cap, MsList *out);
-/* ms-sig: msrt_list_drop(v: *mut VecVal, d: ElemDesc) @end */
-void msrt_list_drop(MsList *v, const MsTypeDesc *d);
+/* ms-sig: msrt_list_release(v: *mut VecVal, d: ElemDesc) @end */
+void msrt_list_release(MsList *v, const MsTypeDesc *d);
 /* ms-sig: msrt_list_copy(v: *const VecVal, d: ElemDesc, out: *mut VecVal) @method=List.clone */
 void msrt_list_copy(const MsList *v, const MsTypeDesc *d, MsList *out);
 /* `List.chunks(size)`: consecutive copies of `size` elements, the last possibly shorter; empty for a `size` of
@@ -50,11 +50,7 @@ void msrt_list_append(MsList *v, const MsTypeDesc *d, const uint8_t *e);
  * */
 const uint8_t *msrt_list_at(const MsList *v, const MsTypeDesc *d, int64_t index,
                             const uint8_t *default_value);
-/* ms-sig: msrt_list_index_of(v: *const VecVal, d: ElemDesc, probe: *const u8, out: *mut i64) -> u8
- * */
 uint8_t msrt_list_index_of(const MsList *v, const MsTypeDesc *d, const uint8_t *probe, int64_t *out);
-/* ms-sig: msrt_list_last_index_of(v: *const VecVal, d: ElemDesc, probe: *const u8, out: *mut i64) -> u8
- * */
 uint8_t msrt_list_last_index_of(const MsList *v, const MsTypeDesc *d, const uint8_t *probe, int64_t *out);
 uint8_t msrt_list_contains(const MsList *v, const MsTypeDesc *d, const uint8_t *probe);
 void msrt_list_prepend(MsList *v, const MsTypeDesc *d, const uint8_t *e);
@@ -73,7 +69,6 @@ void msrt_list_remove_take(MsList *v, const MsTypeDesc *d, int64_t index, MsList
 void msrt_list_swap(MsList *v, const MsTypeDesc *d, int64_t i, int64_t j);
 void msrt_list_remove(MsList *v, const MsTypeDesc *d, int64_t index);
 void msrt_list_reverse(MsList *v, const MsTypeDesc *d);
-/* ms-sig: msrt_list_reversed(v: *const VecVal, d: ElemDesc, out: *mut VecVal) @end */
 void msrt_list_reversed(const MsList *v, const MsTypeDesc *d, MsList *out);
 /* ms-sig: msrt_list_splice(v: *mut VecVal, d: ElemDesc, start: i64, count: i64, replacement: *mut VecVal)
  * @keeps @checks=msrt_list_check_splice @end */
@@ -106,20 +101,15 @@ uint8_t msrt_list_slice(const MsList *v, const MsTypeDesc *d, int64_t start, int
 uint8_t msrt_list_slice_view(const MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out,
                              MsString *err);
 void msrt_list_take(const MsList *v, const MsTypeDesc *d, int64_t count, MsList *out);
-/* ms-sig: msrt_list_drop_n(v: *const VecVal, d: ElemDesc, count: i64, out: *mut VecVal)
- * @method=List.drop */
-void msrt_list_drop_n(const MsList *v, const MsTypeDesc *d, int64_t count, MsList *out);
+void msrt_list_drop(const MsList *v, const MsTypeDesc *d, int64_t count, MsList *out);
 void msrt_list_concat(const MsList *a, const MsTypeDesc *d, const MsList *b, MsList *out);
-/* ms-sig: msrt_list_repeat(v: *const VecVal, d: ElemDesc, count: i64, out: *mut VecVal)
- * @method=List.repeated */
-void msrt_list_repeat(const MsList *v, const MsTypeDesc *d, int64_t count, MsList *out);
+void msrt_list_repeated(const MsList *v, const MsTypeDesc *d, int64_t count, MsList *out);
 void msrt_list_extend(MsList *v, const MsTypeDesc *d, const MsList *other);
 /* ms-sig: msrt_list_distinct(v: *const VecVal, d: ElemDesc, out: *mut VecVal) @end */
 void msrt_list_distinct(const MsList *v, const MsTypeDesc *d, MsList *out);
 /* ms-sig: msrt_list_join_fast(v: *const VecVal, d: ElemDesc, sep: *const StrVal, out: *mut StrVal) -> u8
  * */
 uint8_t msrt_list_join_fast(const MsList *v, const MsTypeDesc *d, const MsString *sep, MsString *out);
-/* ms-sig: msrt_list_to_set(v: *const VecVal, d: ElemDesc, out: *mut MapVal) @end */
 void msrt_list_to_set(const MsList *v, const MsTypeDesc *d, MsMap *out);
 /* ms-sig: msrt_list_sort_in_place(v: *mut VecVal, d: ElemDesc, cmp: CmpFn, env: *mut u8) @method=List.sort */
 void msrt_list_sort_in_place(MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env);
@@ -132,7 +122,6 @@ void msrt_list_sorted(const MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uin
  * out: *mut VecVal) */
 void msrt_list_sorted_by_difference(const MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env,
                                     int64_t desc, MsList *out);
-/* ms-sig: msrt_hash_list(v: *const VecVal, d: ElemDesc) -> i64 @end */
 int64_t msrt_hash_list(const MsList *v, const MsTypeDesc *d);
 
 /* ms-sig: msrt_post_destructure(names: i64, elements: i64) -> void @end */

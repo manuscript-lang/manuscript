@@ -185,6 +185,22 @@ extern fn msrt_native_failed(status UInt8) Void
 // The compiler passes the descriptor of `T` after `list`, and `probe` by address.
 export extern fn msrt_list_contains[T](hold list List[T], probe T) Bool
 
+// The first position of `probe` in `list`, or null. The compiler passes the descriptor
+// of
+// `T` after `list`, and `probe` by address.
+extern fn msrt_list_index_of[T](hold list List[T], probe T) Int?
+
+// The last position of `probe` in `list`, or null; passed like `msrt_list_index_of`.
+extern fn msrt_list_last_index_of[T](hold list List[T], probe T) Int?
+
+// `list` repeated `count` times, as the method `repeated`. The compiler passes the
+// descriptor of `T` after `list`.
+extern fn msrt_list_repeated[T](hold list List[T], count Int) List[T]
+
+// `list` without its first `count` elements, as the method `drop`; passed like
+// `msrt_list_repeated`.
+extern fn msrt_list_drop[T](hold list List[T], count Int) List[T]
+
 // The first `count` elements of `list` as a copy. The compiler passes the descriptor of
 // `T` after `list`; a result that is not a scalar is written through a trailing out
 // pointer.

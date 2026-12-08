@@ -29,7 +29,7 @@ void msrt_list_with_capacity(const MsTypeDesc *d, int64_t cap, MsList *out) {
   *out = list;
 }
 
-void msrt_list_drop(MsList *v, const MsTypeDesc *d) {
+void msrt_list_release(MsList *v, const MsTypeDesc *d) {
   ms_list_drop_desc(v, d);
 }
 
