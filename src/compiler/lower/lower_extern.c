@@ -4,7 +4,6 @@
 #include "abi/status.h"
 #include "compiler/lower/lower_fn.h"
 #include "compiler/check/effects_directives.h"
-#include "compiler/mir/mir_json_tree.h"
 #include "compiler/natives/native_sigs.h"
 #include "compiler/mir/mir_analysis.h"
 

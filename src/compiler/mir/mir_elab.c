@@ -1,6 +1,5 @@
 /* compiler/mir/mir_elab.c: drop elaboration: scope markers, move-state dataflow driver, and flag params. */
 #include "compiler/mir/mir_elab.h"
-#include "compiler/mir/mir_print.h"
 #include <stdio.h>
 
 #include "base/env.h"

@@ -4,7 +4,6 @@
 #include "base/sort.h"
 #include "base/strbuild.h"
 #include "compiler/mir/mir_analysis.h"
-#include "compiler/mir/mir_print.h"
 
 MS_LIST_DEFINE(MirLeafList, mir_leaf_list, MirLeaf)
 
@@ -31,6 +30,9 @@ static int64_t cmp_box_key(uint8_t *env, const uint8_t *a, const uint8_t *b) {
   }
   return left.id < right.id ? -1 : (left.id > right.id ? 1 : 0);
 }
+
+static bool mir_boxing_alt(MirBoxing *boxing, uint32_t alt);
+static bool mir_boxing_opt(MirBoxing *boxing, MirTy inner);
 
 /* Pre-populates recursive boxing decisions in canonical alphabetical order so mutual recursion breaks identically. */
 static void precompute_boxing(MirBoxing *boxing) {
@@ -79,14 +81,14 @@ static void precompute_boxing(MirBoxing *boxing) {
   ms_arena_free(&tmp);
 }
 
-void mir_boxing_init(MirBoxing *boxing, const MirModule *module) {
+static void mir_boxing_init(MirBoxing *boxing, const MirModule *module) {
   *boxing = (MirBoxing){.module = module, .arena = ms_arena_new()};
   boxing->alts = MS_ARENA_NEW_ARRAY(&boxing->arena, uint8_t, module->alts.len + 1);
   boxing->opts = MS_ARENA_NEW_ARRAY(&boxing->arena, uint8_t, module->types.kinds.len + 1);
   precompute_boxing(boxing);
 }
 
-void mir_boxing_free(MirBoxing *boxing) {
+static void mir_boxing_free(MirBoxing *boxing) {
   ms_arena_free(&boxing->arena);
   *boxing = (MirBoxing){0};
 }
@@ -151,7 +153,7 @@ static bool contains_itself(MirBoxing *boxing, MirTy target) {
   return found;
 }
 
-bool mir_boxing_alt(MirBoxing *boxing, uint32_t alt) {
+static bool mir_boxing_alt(MirBoxing *boxing, uint32_t alt) {
   if (alt >= boxing->module->alts.len) {
     return false;
   }
@@ -166,7 +168,7 @@ bool mir_boxing_alt(MirBoxing *boxing, uint32_t alt) {
   return boxed;
 }
 
-bool mir_boxing_opt(MirBoxing *boxing, MirTy inner) {
+static bool mir_boxing_opt(MirBoxing *boxing, MirTy inner) {
   if (inner >= boxing->module->types.kinds.len) {
     return false;
   }

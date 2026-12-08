@@ -1,7 +1,8 @@
 /* compiler/mir/mir_print.c: the MIR module, type, and function text form (`ms build --emit mir`). */
-#include "compiler/mir/mir_print.h"
+#include "compiler/mir/mir.h"
 
 #include "base/fmt.h"
+#include "base/strbuild.h"
 
 static void put(MsStrBuild *out, const char *text) { ms_strbuild_append_text(out, text); }
 static void put_sep(MsStrBuild *out, size_t index) { put(out, index > 0 ? ", " : ""); }
@@ -71,7 +72,7 @@ void mir_print_ty(const MirModule *module, MirTy type, MsStrBuild *out) {
   }
 }
 
-void mir_print_quoted(MsStrBuild *out, MsSpan text) {
+static void mir_print_quoted(MsStrBuild *out, MsSpan text) {
   ms_strbuild_append_byte(out, '"');
   for (size_t index = 0; index < text.len; index++) {
     const uint8_t byte = text.ptr[index];
@@ -92,7 +93,7 @@ void mir_print_quoted(MsStrBuild *out, MsSpan text) {
   ms_strbuild_append_byte(out, '"');
 }
 
-MsSpan mir_cc_name(MirCc cc) {
+static MsSpan mir_cc_name(MirCc cc) {
   static const char *const names[] = {"eq", "ne", "lt", "le", "gt", "ge", "ult", "ule", "ugt", "uge"};
   return ms_span_of_text(names[cc]);
 }
@@ -115,12 +116,12 @@ static const char *const role_names[] = {
     [MR_STRING_SCALAR_TEXT] = "string_scalar_text", [MR_STRING_TO_BYTES] = "string_to_bytes",
     [MR_LIST_SORT_IN_PLACE] = "list_sort_in_place", [MR_BYTES_RESERVE] = "bytes_reserve"};
 
-MsSpan mir_role_name(MirRole role) {
+static MsSpan mir_role_name(MirRole role) {
   const char *name = (size_t)role < MS_COUNT_OF(role_names) ? role_names[role] : NULL;
   return name != NULL ? ms_span_of_text(name) : (MsSpan){0};
 }
 
-void mir_print_float(MsStrBuild *out, double value) {
+static void mir_print_float(MsStrBuild *out, double value) {
   uint8_t text[64];
   size_t length = 0;
   if (!ms_fmt_float(value, text, sizeof text, &length)) {

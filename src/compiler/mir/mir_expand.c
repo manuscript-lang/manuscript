@@ -8,11 +8,7 @@
  *
  * Fault blocks and the block that grows a list are marked cold: a back end lays them out of line and treats the
  * branch to them as unlikely. */
-#include "compiler/mir/mir_expand.h"
-
-#include "compiler/mir/mir_analysis.h"
-#include "compiler/mir/mir_layout.h"
-#include "compiler/mir/mir_pass.h"
+#include "compiler/mir/mir_internal.h"
 
 static bool is_join(const MirModule *module, const MirInst *inst) {
   if (inst->op != MOP_CallRt || inst->imm.tag != MI_EXT) {

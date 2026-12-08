@@ -3,8 +3,7 @@
  * collection shapes their descriptors, and the three-word table that points at both. The runtime's generic
  * natives (the text form of a value, `repr`, JSON) walk the value through that table. */
 #include "abi/shape.h"
-#include "compiler/mir/mir_data_internal.h"
-#include "compiler/mir/mir_json_tree.h"
+#include "compiler/mir/mir_internal.h"
 
 MS_LIST_DEFINE(ShapeList, shape_list, MsShape)
 MS_LIST_DEFINE(MemberList, member_list, MsShapeMember)

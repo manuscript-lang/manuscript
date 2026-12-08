@@ -8,15 +8,13 @@
  * it from the live set; a borrowing position takes either, but an owned value must still be live.
  * The live set must be the same on every edge into a block and empty at `ret`. */
 
-#include "compiler/mir/mir_verify_internal.h"
+#include "compiler/mir/mir_internal.h"
 
 #include <stdarg.h>
 #include <stdatomic.h>
 
 #include "base/message.h"
 #include "base/parallel.h"
-#include "compiler/mir/mir_layout.h"
-#include "compiler/mir/mir_print.h"
 
 /* ---- errors ---- */
 

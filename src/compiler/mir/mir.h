@@ -20,6 +20,8 @@
 
 #define MIR_NONE UINT32_MAX /* no value, no function, unknown file */
 
+typedef struct MsStrBuild MsStrBuild;
+
 typedef uint32_t MirTy; /* an id in the module's type table; the high bits hold an implementation scope */
 typedef uint32_t MirValue;
 typedef uint32_t MirBlock;
@@ -658,5 +660,16 @@ static inline MirImm mir_imm_typemask(uint32_t def, uint32_t mask) {
 static inline MirImm mir_imm_str(uint32_t id) { return (MirImm){.tag = MI_STR, .a = id}; }
 static inline MirImm mir_imm_func(uint32_t func) { return (MirImm){.tag = MI_FUNC, .a = func}; }
 static inline MirImm mir_imm_idx(uint32_t idx) { return (MirImm){.tag = MI_IDX, .a = idx}; }
+
+/* ---- JSON tree constructor thunk (mir_glue_emit.c) ---- */
+
+bool mir_json_tree_shape(const MirModule *module, MirTy ty);
+uint32_t mir_json_tree_ctor(MirModule *module, MirTy ty);
+
+/* ---- text dump format (mir_print.c) ---- */
+
+void mir_print_module(const MirModule *module, MsStrBuild *out);
+void mir_print_func(const MirModule *module, const MirFunc *func, MsStrBuild *out);
+void mir_print_ty(const MirModule *module, MirTy type, MsStrBuild *out);
 
 #endif

@@ -8,7 +8,7 @@ writes one or more LLVM modules, and hands them to `compiler/llvm/llvm_inproc.c`
 - `emit_ops.c`: arithmetic, compares, checked operations that split a block into pieces, and cancellation tests.
 - `emit_passes.c`: 32-bit narrowing optimization and dead pure register elimination.
 - `emit_call.c`, `emit_c_call.c`: calls of MIR functions, runtime functions, and C-ABI structs/variadics.
-- `emit_func.c`, `emit.c`: terminators and phis, one function, module/CGU driver, declarations, purity hints, C `main`, and object generation (shared symbol naming and fault-table metadata live in `compiler/mir/mir_tables.c`).
+- `emit_func.c`, `emit.c`: terminators and phis, one function, module/CGU driver, declarations, purity hints, C `main`, and object generation (shared symbol naming and fault-table metadata live in `compiler/mir/mir_cgu.c` / `mir_symbols.c`).
 
 - `emit_values.c`, `emit_containers.c`: records and one-block `if`, alternatives and optionals, unchecked list operations, string bytes/data, closures, interfaces, and vtables.
 - `emit_wide.c`, `emit_copies.c`: stack cells for values above `wide_leaves` and copy-forwarding across registers/pointers.

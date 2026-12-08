@@ -1,6 +1,5 @@
 #include "compiler/emit/emit_cx.h"
 
-#include "compiler/mir/mir_tables.h"
 #include "compiler/mir/mir_analysis.h"
 #include "base/file.h"
 #include "compiler/llvm/llvm_inproc.h"

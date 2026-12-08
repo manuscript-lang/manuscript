@@ -15,8 +15,6 @@
 #include "compiler/emit_cl/cranelift_inproc.h"
 #include "compiler/lower/lower.h"
 #include "compiler/mir/mir_pipeline.h"
-#include "compiler/mir/mir_verify.h"
-#include "compiler/mir/mir_print.h"
 #include "compiler/opt/opt.h"
 
 /* Last: on Windows uv.h brings in windows.h, whose MK_ALT macro would break the MIR header. */
@@ -34,17 +32,9 @@ static bool lower_module(MsCheckProgram *program, uint32_t entry_module, bool te
 static bool run_passes(MirModule *module, const BackendOptions *options, MirData *data, MsStrBuild *why) {
   const MirPipelineOptions pipeline = {.verify = options->verify, .verify_final = options->verify_final, .checks = !options->unchecked,
                                        .count_ops = options->count_ops};
-  if (!mir_pipeline_prepare(module, &pipeline, why)) {
-    return false;
-  }
-  MirGlue glue = {0};
-  const bool ok = (!options->optimize || mir_optimize(module, options->compact, options->verify, why)) &&
-                  mir_pipeline_finish(module, &pipeline, &glue, why);
-  if (ok) {
-    mir_pipeline_backend(module, &glue, data);
-  }
-  mir_glue_free(&glue);
-  return ok;
+  return mir_pipeline_prepare(module, &pipeline, why) &&
+         (!options->optimize || mir_optimize(module, options->compact, options->verify, why)) &&
+         mir_pipeline_finish(module, &pipeline, data, why);
 }
 
 typedef struct ClPool {

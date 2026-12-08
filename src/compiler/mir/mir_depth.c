@@ -11,11 +11,7 @@
  * Runs last, after `unwind`: the check must stay the first instruction of the entry block while the
  * other passes look for it. */
 
-#include "compiler/mir/mir_depth.h"
-
-#include "compiler/mir/mir_analysis.h"
-#include "compiler/mir/mir_layout.h"
-#include "compiler/mir/mir_pass.h"
+#include "compiler/mir/mir_internal.h"
 
 typedef struct DpRuntime { uint32_t alloc, free, grow; } DpRuntime;
 

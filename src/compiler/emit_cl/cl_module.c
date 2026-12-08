@@ -4,7 +4,6 @@
 #include <stdlib.h>
 #include "base/alloc.h"
 #include <string.h>
-#include "compiler/mir/mir_tables.h"
 
 static const char *clx_c_name(MsStrBuild *text, MsSpan name);
 static void clx_define_data(ClModule *mod);

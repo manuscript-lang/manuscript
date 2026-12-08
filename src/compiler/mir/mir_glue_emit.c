@@ -1,7 +1,6 @@
 /* compiler/mir/mir_glue_emit.c: emits drop, clone, slot, block, closure, deep-recursion wrappers, and JSON
  * tree constructor glue functions. */
-#include "compiler/mir/mir_glue_internal.h"
-#include "compiler/mir/mir_json_tree.h"
+#include "compiler/mir/mir_internal.h"
 
 static const MirParam ptr_param = {MIR_PTR, MM_BORROW};
 

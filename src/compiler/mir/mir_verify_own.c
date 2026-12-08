@@ -8,8 +8,7 @@
  * and empty at `ret`. */
 #include <stdarg.h>
 
-#include "compiler/mir/mir_persist.h"
-#include "compiler/mir/mir_verify_internal.h"
+#include "compiler/mir/mir_internal.h"
 #include "base/message.h"
 
 /* `%a, %b, ...` for the values in exactly one of the two sets, ascending. */

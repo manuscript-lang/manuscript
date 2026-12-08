@@ -2,7 +2,6 @@
 #include "compiler/lower/lower_fn.h"
 #include "compiler/lower/lower.h"
 #include "compiler/mir/mir_analysis.h"
-#include "compiler/mir/mir_json_tree.h"
 
 static bool has_glue(const Lower *cx, MirTy ty) {
   for (size_t index = 0; index < cx->glues.len; index++) {

@@ -2,13 +2,7 @@
 #ifndef MS_COMPILER_MIR_MIR_ELAB_H
 #define MS_COMPILER_MIR_MIR_ELAB_H
 
-#include "base/strbuild.h"
-#include "compiler/mir/mir_analysis.h"
-#include "compiler/mir/mir_hash.h"
-#include "compiler/mir/mir_pass.h"
-#include "compiler/mir/mir_persist.h"
-
-bool mir_elaborate(MirModule *module, MsStrBuild *error);
+#include "compiler/mir/mir_internal.h"
 
 enum {
   EL_LIVE,

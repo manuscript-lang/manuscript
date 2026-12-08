@@ -1,8 +1,8 @@
 ms_library(ms_mir compiler/mir
   SOURCES
-    mir_pipeline.c mir_verify.c mir_verify_own.c mir_verify_types.c mir_depth.c mir_c_abi.c
-    mir_elab.c mir_elab_state.c mir_elab_emit.c mir_hash.c mir_persist.c mir_print.c mir_lower_ops.c
-    mir_expand.c mir_tables.c mir_data.c mir_desc.c mir_glue.c mir_glue_emit.c mir_analysis.c
+    mir_verify.c mir_verify_own.c mir_verify_types.c mir_depth.c mir_c_abi.c
+    mir_elab.c mir_elab_state.c mir_elab_emit.c mir_persist.c mir_print.c mir_lower_ops.c
+    mir_expand.c mir_data.c mir_glue.c mir_glue_emit.c mir_analysis.c
     mir_builder.c mir_layout.c mir_module.c mir_codec.c mir_pass.c mir_shape_table.c mir_slot_scope.c
     mir_symbols.c mir_cgu.c
   LINK ms_base)

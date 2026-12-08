@@ -2,9 +2,8 @@
  *
  * Function and static-data symbols must not depend on global discovery or lowering counters so that editing one
  * `.ms` file leaves every symbol referenced by unaffected files unchanged (enabling per-file `.o` cache hits). */
-#include "compiler/mir/mir_data.h"
-#include "compiler/mir/mir_print.h"
-#include "compiler/mir/mir_tables.h"
+#include "compiler/mir/mir_cgu.h"
+#include "compiler/mir/mir_internal.h"
 
 #include "base/alloc.h"
 #include "base/arena.h"

@@ -1,10 +1,6 @@
 /* compiler/mir/mir_glue.c: the glue pass, demand analysis, type queries, and table/helper utilities. */
-#include "compiler/mir/mir_glue_internal.h"
-
+#include "compiler/mir/mir_internal.h"
 #include "base/strbuild.h"
-#include "compiler/mir/mir_data_internal.h"
-#include "compiler/mir/mir_desc.h"
-#include "compiler/mir/mir_expand.h"
 
 /* ---- the table of what was made ---- */
 
