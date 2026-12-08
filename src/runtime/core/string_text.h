@@ -10,9 +10,9 @@
 
 void msrt_string_upper(const MsString *s, MsString *out);
 void msrt_string_lower(const MsString *s, MsString *out);
-/* ms-sig: msrt_string_upper_take(s: *mut StrVal, out: *mut StrVal) @leaf @end */
+/* ms-sig: msrt_string_upper_take(s: *mut StrVal, out: *mut StrVal) @end */
 void msrt_string_upper_take(MsString *s, MsString *out);
-/* ms-sig: msrt_string_lower_take(s: *mut StrVal, out: *mut StrVal) @leaf @end */
+/* ms-sig: msrt_string_lower_take(s: *mut StrVal, out: *mut StrVal) @end */
 void msrt_string_lower_take(MsString *s, MsString *out);
 /* ms-sig: msrt_string_normalize(s: *const StrVal, form: *const StrVal, has_max: HasRaw, max: i64, out: *mut
  * StrVal) -> u8 @end */

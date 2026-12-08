@@ -26,7 +26,7 @@ void msrt_bytes_split(const MsList *b, const MsList *sep, MsList *out);
 /* ms-repr: BytesBuilder bytes_buffer */
 void msrt_bytes_join(const MsList *parts, MsList *out);
 void msrt_bytes_from_ints(const MsList *values, MsList *out);
-/* ms-sig: msrt_bytes_append(b: *mut VecVal, value: i64) @method=BytesBuilder.append @leaf @end */
+/* ms-sig: msrt_bytes_append(b: *mut VecVal, value: i64) @method=BytesBuilder.append @end */
 void msrt_bytes_append(MsList *b, int64_t value);
 /* ms-sig: msrt_bytes_extend(b: *mut VecVal, values: *const VecVal)
  * @method=BytesBuilder.append_bytes */
@@ -37,7 +37,7 @@ uint8_t msrt_bytes_read_word(const MsList *b, int64_t at, int64_t width, uint8_t
 uint8_t msrt_bytes_decode_utf8(const MsList *b, MsString *out);
 /* The Bytes dies at the call: the string reuses its buffer, and invalid input frees it. */
 /* ms-sig: msrt_bytes_decode_utf8_take(b: *mut VecVal, out: *mut StrVal) -> u8
- * @method=Bytes.into_string,BytesBuilder.drain_string @leaf @end */
+ * @method=Bytes.into_string,BytesBuilder.drain_string @end */
 uint8_t msrt_bytes_decode_utf8_take(MsList *b, MsString *out);
 uint8_t msrt_bytes_decode_utf8_range(const MsList *b, int64_t start, int64_t end, MsString *out);
 
