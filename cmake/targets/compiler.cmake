@@ -48,8 +48,7 @@ add_custom_command(
   COMMENT "Indexing bundled function bodies")
 ms_library(ms_project compiler/project
   SOURCES
-    discover.c edit.c embed.c files.c lock.c load.c manifest.c manifest_packages.c project.c package.c resolve.c
-    attach.c attach_effects.c semver.c solve.c solve_choose.c toml.c workspace.c ${std_embedded} ${std_bodies}
+    attach.c load.c lock.c manifest.c project.c resolve.c solve.c toml.c ${std_embedded} ${std_bodies}
   LINK ms_syntax ms_base)
 
 ms_library(ms_llvm compiler/llvm
@@ -80,17 +79,9 @@ ms_library(ms_cranelift_shim compiler/emit_cl
     cranelift_inproc.c cranelift_shim.c
   LINK ms_base)
 
-# One linker per OS family.
-if(WIN32)
-  set(link_os link_windows.c)
-elseif(APPLE)
-  set(link_os link_macos.c macho.c sdk_stubs.c)
-else()
-  set(link_os link_linux.c glibc_stubs.c glibc_table.c)
-endif()
 ms_library(ms_link compiler/link
   SOURCES
-    link.c link_job.c ${link_os}
+    link.c link_hosts.c
   LINK ms_llvm ms_base)
 
 ms_library(ms_check compiler/check
@@ -105,8 +96,7 @@ ms_library(ms_check compiler/check
 
 ms_library(ms_own compiler/own
   SOURCES
-    class.c own.c own_util.c unused.c changes.c borrows.c borrows_judge.c look_stores.c uses.c escapes.c moves.c
-    closers.c taken.c result_borrows.c look_fields.c entry.c live.c overlaps.c relays.c
+    borrows.c closers.c escapes.c live.c look_stores.c moves.c overlaps.c own.c result_borrows.c uses.c
   LINK ms_base ms_syntax ms_project ms_check ms_native_sigs)
 
 ms_library(ms_opt compiler/opt

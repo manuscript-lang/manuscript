@@ -1,14 +1,7 @@
-/* compiler/own/moves.c: a moved value used again (see moves.h). */
-#include "compiler/own/look_fields.h"
-#include "compiler/own/moves.h"
-#include "compiler/own/taken.h"
-
+/* compiler/own/moves.c: a moved value used again (see own_internal.h). */
 #include "base/alloc.h"
 #include "compiler/check/methods.h"
-#include "compiler/own/class.h"
-#include "compiler/own/entry.h"
 #include "compiler/own/own_internal.h"
-#include "compiler/own/result_borrows.h"
 
 enum {
   BF_VAR = 1u << 0,

@@ -1,13 +1,49 @@
-/* compiler/own/own.h: the ownership check, the entry point of the own layer.
- *
- * Runs after the checker over the same program: reports move and borrow diagnostics through
- * ms_check_report (type phase) and fills each module's `uses` fact column. The driver calls it after
- * ms_check_graph. */
+/* compiler/own/own.h: ownership checking entry point and lowering query API. */
 #ifndef MS_COMPILER_OWN_OWN_H
 #define MS_COMPILER_OWN_OWN_H
 
+#include <stdbool.h>
+
 #include "compiler/check/program.h"
+#include "compiler/syntax/ast.h"
 
 void ms_own_check(MsCheckProgram *program);
+
+/* ---- closers & generic moves ---- */
+
+bool ms_own_closer_of(MsCheckProgram *program, MsTy ty, MsCloser *out);
+bool ms_own_moves_instance(MsCheckProgram *program, uint32_t module, MsNode node, const MsFunc *func, const MsTy *vars,
+                           const MsTy *args, uint32_t count, MsPos *at, MsName *who);
+
+/* ---- entry reads, look fields & parameter modes ---- */
+
+MsTy ms_own_read_type(const MsFacts *facts, const MsExpr *expr);
+bool ms_own_call_never(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *expr);
+bool ms_own_entry_read_parts(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *place, MsExpr **container,
+                             MsExpr **key);
+bool ms_own_probe_parts(const MsCheckProgram *program, const MsFacts *facts, const MsStmt *stmt, MsExpr **container,
+                        MsExpr **key);
+
+bool ms_own_look_field(const MsCheckProgram *program, const MsCall *call, uint32_t index);
+bool ms_own_look_carrier(const MsCheckProgram *program, const MsCall *call, uint32_t index);
+bool ms_own_look_member(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *member);
+bool ms_own_look_record(const MsCheckProgram *program, MsTy ty);
+
+uint64_t ms_own_taken_mask(const MsCheckProgram *program, uint32_t module, MsNode node);
+bool ms_own_call_takes(const MsCheckProgram *program, const MsCall *call, uint32_t index);
+
+/* ---- result borrows & callee lookup ---- */
+
+#define MS_RESULT_BORROWED UINT64_C(0x8000000000000000)
+
+typedef enum MsNativeGet { MS_NATIVE_GET_NONE, MS_NATIVE_GET_LIST, MS_NATIVE_GET_MAP, MS_NATIVE_GET_PAYLOAD } MsNativeGet;
+
+uint64_t ms_own_result_borrow_mask(const MsCheckProgram *program, uint32_t module, MsNode node);
+bool ms_own_written_ok_is_ref(const MsCheckProgram *program, const MsTypeRef *result);
+bool ms_own_declared_ref_result(const MsCheckProgram *program, const MsRef *callee);
+bool ms_own_result_is_borrowed(const MsCheckProgram *program, uint32_t module, MsNode node);
+bool ms_own_call_borrows(const MsCheckProgram *program, const MsCall *call, uint32_t position);
+MsNativeGet ms_own_native_get(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *call);
+const MsFunc *ms_own_find_func(const MsCheckProgram *program, const MsRef *ref);
 
 #endif

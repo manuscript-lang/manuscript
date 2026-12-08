@@ -11,12 +11,8 @@
 #include "base/file.h"
 #include "base/message.h"
 #include "base/path.h"
-#include "compiler/project/edit.h"
-#include "compiler/project/lock.h"
+#include "compiler/project/manifest.h"
 #include "compiler/project/project.h"
-#include "compiler/project/semver.h"
-#include "compiler/project/solve.h"
-#include "compiler/project/workspace.h"
 #include "cli/package_fetch.h"
 
 MS_LIST_DEFINE(SpanList, span_list, MsSpan)

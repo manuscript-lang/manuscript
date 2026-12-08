@@ -4,8 +4,7 @@
 #include "compiler/lower/lower_fn.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_layout.h"
-#include "compiler/own/entry.h"
-#include "compiler/own/result_borrows.h"
+#include "compiler/own/own.h"
 
 enum { OK_CASE = 0, ERR_CASE = 1 };
 

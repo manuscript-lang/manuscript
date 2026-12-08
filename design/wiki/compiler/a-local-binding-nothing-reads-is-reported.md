@@ -8,4 +8,4 @@ beside `local_names` and swapped with it for lambdas, because lambda locals rest
 A read inside the binding's own assignment value (`t = f(t)`) only "feeds" it and gets the
 longer message. A name starting with `_` is exempt; names in a lambda's default values count
 as read. Not yet covered: destructuring, narrowing `if x := ...` and match payload bindings,
-and the "string writes {x} but is not an f-string" variant (C: `own/unused.c`).
+and the "string writes {x} but is not an f-string" variant (C: `own/look_stores.c`).

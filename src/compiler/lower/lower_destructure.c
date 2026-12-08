@@ -1,7 +1,6 @@
 /* compiler/lower/lower_destructure.c: the names of a record or list pattern bind to the parts of a value. */
 #include "compiler/check/properties.h"
 #include "compiler/lower/lower_fn.h"
-#include "compiler/own/closers.h"
 #include "compiler/mir/mir_analysis.h"
 
 /* Binds the names of `pattern` to the parts of `value`: a record pattern reads fields, a list pattern reads

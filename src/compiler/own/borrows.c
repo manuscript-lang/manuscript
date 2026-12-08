@@ -1,13 +1,8 @@
-/* compiler/own/borrows.c: a source changed while a binding borrowing it is still used (see borrows.h). */
-#include "compiler/own/look_fields.h"
-#include "compiler/own/result_borrows.h"
+/* compiler/own/borrows.c: a source changed while a binding borrowing it is still used (see own_internal.h). */
 #include "compiler/own/own_internal.h"
 
 #include "compiler/check/methods.h"
 #include "compiler/check/properties.h"
-#include "compiler/own/class.h"
-#include "compiler/own/entry.h"
-#include "compiler/own/taken.h"
 #include "compiler/syntax/walk.h"
 
 

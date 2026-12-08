@@ -7,7 +7,7 @@
  * statement node. */
 #include "compiler/lower/lower_fn.h"
 #include "compiler/mir/mir_analysis.h"
-#include "compiler/own/result_borrows.h"
+#include "compiler/own/own.h"
 #include "compiler/syntax/walk.h"
 
 /* What the loop iterates and how it reaches each element. */

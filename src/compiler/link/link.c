@@ -1,13 +1,83 @@
-/* Owns the steps every host's link shares: prepare, run lld, finish (see link.h). What differs per host is
- * in link_linux.c, link_macos.c and link_windows.c. */
+/* Owns the shared link workflow (`link_executable`), command-line builder helpers, and symbol advice
+ * (see link.h). Host-specific logic lives in link_hosts.c. */
 #include "compiler/link/link.h"
 
 #include "base/alloc.h"
 #include "base/clock.h"
 #include "base/fatal.h"
 #include "base/file.h"
+#include "base/path.h"
 #include "base/process.h"
+#include "base/search.h"
 #include "compiler/link/link_job.h"
+
+void link_job_push(LinkJob *job, MsSpan argument) {
+  link_arg_list_push(&job->args, ms_string_from_span(argument));
+}
+
+void link_job_push_text(LinkJob *job, const char *literal) {
+  link_job_push(job, ms_span_of_text(literal));
+}
+
+void link_job_push_all(LinkJob *job, const char *const *literals, size_t count) {
+  for (size_t index = 0; index < count; index++) {
+    link_job_push_text(job, literals[index]);
+  }
+}
+
+void link_job_push_in(LinkJob *job, MsSpan directory, const char *name) {
+  MsStrBuild path = ms_strbuild_new();
+  ms_path_append_joined(&path, directory, ms_span_of_text(name));
+  link_job_push(job, ms_strbuild_span(&path));
+  ms_strbuild_free(&path);
+}
+
+MsString link_suffix(MsSpan base, const char *suffix) {
+  MsStrBuild out = ms_strbuild_new();
+  ms_strbuild_append(&out, base);
+  ms_strbuild_append_text(&out, suffix);
+  return ms_strbuild_finish(&out);
+}
+
+static bool is_runtime_symbol(MsSpan name) {
+  return ms_span_starts_with_text(name, "msrt_") || ms_span_starts_with_text(name, "msstd_");
+}
+
+/* The text after each `undefined symbol: ` marker, up to the end of its line without trailing spaces. */
+static bool next_undefined(MsSpan *rest, MsSpan *name) {
+  const MsSpan marker = ms_span_of_text("undefined symbol: ");
+  size_t at = ms_find(rest->ptr, rest->len, marker.ptr, marker.len);
+  if (at == SIZE_MAX) {
+    return false;
+  }
+  size_t start = at + marker.len;
+  size_t end = start;
+  while (end < rest->len && rest->ptr[end] != '\n' && rest->ptr[end] != '\r') {
+    end++;
+  }
+  *name = ms_span_of(rest->ptr + start, end - start);
+  while (name->len > 0 && name->ptr[name->len - 1] == ' ') {
+    name->len--;
+  }
+  *rest = ms_span_of(rest->ptr + end, rest->len - end);
+  return true;
+}
+
+static void link_foreign_advice(MsSpan detail, MsStrBuild *out) {
+  MsSpan rest = detail;
+  MsSpan name = ms_span_of(NULL, 0);
+  while (next_undefined(&rest, &name)) {
+    if (is_runtime_symbol(name)) {
+      continue;
+    }
+    ms_strbuild_append(out, name);
+    ms_strbuild_append_text(out, " is not part of the Manuscript runtime; if an extern fn declares it, pass the "
+                                "object or static library that defines it with --link <file>");
+    return;
+  }
+  ms_strbuild_append_text(out, "A missing symbol or library usually means the Manuscript runtime does not match this "
+                              "compiler, not a mistake in your source; reinstall ms");
+}
 
 static void job_free(LinkJob *job) {
   for (size_t index = 0; index < job->args.len; index++) {
@@ -64,12 +134,8 @@ static bool run_lld(LinkJob *job, MsStrBuild *why) {
   size_t argc = 0;
 
   if (use_rsp && job->args.len >= 4) {
-    /* lld's top-level dispatcher inspects `-flavor <kind>` before handing `@file` to the flavor driver. */
     const size_t prefix = ms_span_is_text(ms_string_span(&job->args.ptr[1]), "-flavor") ? 3 : 1;
-    MsStrBuild path = ms_strbuild_new();
-    ms_strbuild_append(&path, job->request->output);
-    ms_strbuild_append_text(&path, ".link.rsp");
-    rsp_path = ms_strbuild_finish(&path);
+    rsp_path = link_suffix(job->request->output, ".link.rsp");
     MsStrBuild body = ms_strbuild_new();
     for (size_t index = prefix; index < job->args.len; index++) {
       append_rsp_arg(&body, ms_string_span(&job->args.ptr[index]));
@@ -104,17 +170,15 @@ static bool run_lld(LinkJob *job, MsStrBuild *why) {
     argc = job->args.len;
   }
 
-  MsStrBuild log_path = ms_strbuild_new();
-  ms_strbuild_append(&log_path, job->request->output);
-  ms_strbuild_append_text(&log_path, ".link.log");
-  MsString log = ms_strbuild_finish(&log_path);
+  MsString log = link_suffix(job->request->output, ".link.log");
   MsProcessSpec spec = {.argv = argv, .argc = argc, .directory = ms_span_of(NULL, 0),
                         .log_path = ms_string_span(&log)};
   MsStrBuild detail = ms_strbuild_new();
   bool ok = ms_process_run_logged(ms_span_of_text("the bundled linker"), &spec, &detail);
   if (!ok) {
     ms_strbuild_append_text(why, "linking failed; the linker output follows. ");
-    link_host_advice(ms_strbuild_span(&detail), job->options->musl, why);
+    link_foreign_advice(ms_strbuild_span(&detail), why);
+    link_host_advice(job->options->musl, why);
     ms_strbuild_append_text(why, ":\n");
     ms_strbuild_append(why, ms_strbuild_span(&detail));
   }

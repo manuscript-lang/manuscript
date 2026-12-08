@@ -5,7 +5,7 @@
 #include "compiler/check/properties.h"
 #include "compiler/lower/lower_fn.h"
 #include "compiler/mir/mir_analysis.h"
-#include "compiler/own/closers.h"
+#include "compiler/own/own.h"
 
 enum { MAX_PARTS = 32, OK_CASE = 0, ERROR_CASE = 1 };
 

@@ -37,7 +37,7 @@ endif()
 add_test(NAME c_abi_run COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DCC=${CMAKE_C_COMPILER}
   -DSOURCE=${CMAKE_SOURCE_DIR}/tests/checks/c-abi -DWORK=${CMAKE_BINARY_DIR}/src/cli/c-abi -P ${CMAKE_SOURCE_DIR}/cmake/CAbiRun.cmake)
 
-# A project's `[link]` files go into the executable (src/compiler/project/manifest_packages.c).
+# A project's `[link]` files go into the executable (src/compiler/project/manifest.c).
 add_test(NAME c_link_run COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DCC=${CMAKE_C_COMPILER}
   -DSOURCE=${CMAKE_SOURCE_DIR}/tests/checks/c-link -DWORK=${CMAKE_BINARY_DIR}/src/cli/c-link -P ${CMAKE_SOURCE_DIR}/cmake/CLinkRun.cmake)
 

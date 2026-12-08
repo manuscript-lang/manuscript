@@ -7,7 +7,7 @@
 #include <string.h>
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_pass.h"
-#include "compiler/own/result_borrows.h"
+#include "compiler/own/own.h"
 #include "compiler/syntax/walk.h"
 
 /* Doubles `*items` (arena memory, so the old block is simply left) until it holds one more element than `used`. */

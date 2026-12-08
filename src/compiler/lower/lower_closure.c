@@ -8,7 +8,7 @@
 #include "base/message.h"
 #include "compiler/lower/lower_fn.h"
 #include "compiler/mir/mir_analysis.h"
-#include "compiler/own/closers.h"
+#include "compiler/own/own.h"
 #include "compiler/syntax/walk.h"
 
 /* ---- making the closure ---- */

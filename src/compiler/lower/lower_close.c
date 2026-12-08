@@ -8,7 +8,7 @@
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_pass.h"
 #include "compiler/check/properties.h"
-#include "compiler/own/closers.h"
+#include "compiler/own/own.h"
 
 enum { OK_CASE = 0, ERR_CASE = 1 };
 static const char *const NO_ERROR_MESSAGE = "a resource could not be closed: its close returned an error";
