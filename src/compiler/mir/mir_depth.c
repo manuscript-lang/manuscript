@@ -1,28 +1,14 @@
-/* depth: lowers `depth.enter`, the stack-depth check of a recursive function, to ordinary
- * operations. 
- *
- * The check runs first in the function: when the stack pointer is below the task's limit
- * (`stack.low`), the function runs again on a new stack segment. Its entry parameters are stored in
- * a heap block, `task.grow` calls the function's grow shim there with the block, and the function
- * returns what that run left in the block. The shim is a small function of its own that loads the
- * parameters, calls the function and stores the result. Backends see only `stack.low`, memory
- * operations and calls.
- *
- * Runs last, after `unwind`: the check must stay the first instruction of the entry block while the
- * other passes look for it. */
+/* mir_depth.c: stack-depth guards for recursive/large-frame functions and stack cell/slot liveness & conflicts. */
 
 #include "compiler/mir/mir_internal.h"
 
 typedef struct DpRuntime { uint32_t alloc, free, grow; } DpRuntime;
 
-/* Where each entry parameter and the result sit in the block, and the block's size. */
 typedef struct DpCells {
   int64_t *params;
   int64_t result, size;
 } DpCells;
 
-/* Appends instructions to a block of `f`; the instructions carry no location: the check is not
- * source code, and a position on its call would add a frame to the stack trace of an overflow. */
 typedef struct DpEmit {
   MirModule *m;
   MirFunc *f;
@@ -37,7 +23,6 @@ static MirValue dp_int(DpEmit *e, int64_t n) {
   return dp_op(e, MOP_IConst, NULL, 0, mir_imm_int(n), MIR_INT);
 }
 
-/* The address `off` bytes into `base`. */
 static MirValue dp_at(DpEmit *e, MirValue base, int64_t off) {
   if (off == 0) {
     return base;
@@ -50,14 +35,22 @@ static MirValue dp_call(DpEmit *e, uint32_t ext, const MirValue *args, uint32_t 
   return dp_op(e, MOP_CallRt, args, nargs, mir_imm_ext(ext), ret);
 }
 
+static uint32_t dp_rt_extern(MirModule *m, const char *name, const MirTy *params, uint32_t nparams, MirTy ret,
+                             bool fresh) {
+  const uint32_t ext = mir_extern_get(m, ms_span_of_text(name), params, nparams, ret, false, MR_NONE);
+  if (fresh) {
+    m->externs.ptr[ext].fresh = true;
+  }
+  return ext;
+}
+
 static DpCells dp_cells(MirModule *m, MirLayouts *lay, const MirFunc *f) {
   DpCells c = {.params = MS_ARENA_NEW_ARRAY(&m->arena, int64_t, f->nparams ? f->nparams : 1)};
   int64_t off = 0;
   for (uint32_t i = 0; i <= f->nparams; i++) {
     const MirTy ty = i < f->nparams ? f->params[i].ty : f->ret;
     const MirMemLayout mem = mir_type_mem(lay, ty);
-    const int64_t align = mem.align;
-    off = (off + align - 1) / align * align;
+    off = (off + mem.align - 1) / mem.align * mem.align;
     if (i < f->nparams) {
       c.params[i] = off;
     } else {
@@ -69,7 +62,6 @@ static DpCells dp_cells(MirModule *m, MirLayouts *lay, const MirFunc *f) {
   return c;
 }
 
-/* The shim: `fn(block)` loads the parameters, runs the function and stores its result. */
 static uint32_t dp_shim(MirModule *m, uint32_t fi, const DpCells *cells) {
   const MirFunc *f = &m->funcs.ptr[fi];
   const MirParam ptr = {MIR_PTR, MM_BORROW};
@@ -87,7 +79,6 @@ static uint32_t dp_shim(MirModule *m, uint32_t fi, const DpCells *cells) {
   const MirValue result = dp_op(&e, MOP_Call, args, f->nparams, mir_imm_func(fi), f->ret);
   if (f->ret != MIR_VOID) {
     const MirValue put[2] = {dp_at(&e, block, cells->result), result};
-    /* A borrowed result stays a borrow on both sides of the block. */
     dp_op(&e, f->ret_borrowed ? MOP_Store : MOP_Put, put, 2, mir_imm_none(), MIR_NONE);
   }
   const MirValue done = dp_op(&e, MOP_VoidConst, NULL, 0, mir_imm_none(), MIR_VOID);
@@ -96,10 +87,8 @@ static uint32_t dp_shim(MirModule *m, uint32_t fi, const DpCells *cells) {
   return mir_add_func(m, &shim);
 }
 
-/* The grow path: allocate the block, store the parameters, run the shim on a new stack segment and
- * return what it left. */
 static void dp_grow_path(DpEmit *e, const DpRuntime *rt, uint32_t shim_id, const DpCells *cells,
-            const MirBlockParam *entry_params, MirBlock grow) {
+                         const MirBlockParam *entry_params, MirBlock grow) {
   const MirFunc *f = e->f;
   const bool ret_borrowed = f->ret_borrowed;
   const MirTy ret = f->ret;
@@ -126,7 +115,6 @@ static void dp_grow_path(DpEmit *e, const DpRuntime *rt, uint32_t shim_id, const
   e->f->blocks.ptr[grow].term_loc = MIR_LOC_NONE;
 }
 
-/* Puts `depth.enter` first in `func`; false when it is already there. */
 static bool dp_insert_enter(MirFunc *func) {
   MirBlockData *entry = &func->blocks.ptr[0];
   if (entry->insts.len > 0 && entry->insts.ptr[0].op == MOP_DepthEnter) {
@@ -137,18 +125,15 @@ static bool dp_insert_enter(MirFunc *func) {
   return true;
 }
 
-/* Frames above this many bytes (by the bound below, before elaboration) get the stack check. */
 #define DP_LARGE_FRAME 8192
+#define DP_STUB_FRAME 16384
 
-/* The bytes a value of `ty` takes in the frame of a call it crosses, or 0 when it passes in registers. */
 static int64_t dp_by_address(MirLayouts *lay, MirTy ty) {
   const uint32_t size = mir_type_mem(lay, ty).size;
   return size > 16 ? (int64_t)size : 0;
 }
 
-/* A bound on the frame of `f` once compiled: its slots, and a word for every value, since the fast register
- * allocator spills each value that lives across a block. The check leaves this much room below the limit, so a frame
- * that does not fit grows a segment instead of running into the guard page. */
+/* Bound on compiled frame size: slots, spilled values across blocks, and >2-word call args/results. */
 static int64_t dp_frame_bound(MirLayouts *lay, const MirFunc *f) {
   int64_t bytes = 8 * (int64_t)f->values.len;
   for (size_t block = 0; block < f->blocks.len; block++) {
@@ -158,8 +143,6 @@ static int64_t dp_frame_bound(MirLayouts *lay, const MirFunc *f) {
       if (inst->op == MOP_Slot) {
         bytes += inst->imm.tag == MI_INT ? inst->imm.i : (int64_t)mir_type_mem(lay, inst->imm.a).size;
       } else if (mir_op_is_call((MirOp)inst->op)) {
-        /* A value of more than two words crosses a call by address: the emitter keeps a copy of each argument and an
-         * area for the result in the frame. */
         for (uint32_t arg = 0; arg < inst->nargs; arg++) {
           bytes += dp_by_address(lay, mir_value_ty(f, inst->args[arg]));
         }
@@ -178,12 +161,10 @@ static void dp_attach_check(MirModule *m, MirFunc *f, int64_t bound, MirLoc loc,
   f->blocks.ptr[0].insts.ptr[0].loc = loc;
   f->blocks.ptr[0].term = (MirTerm){.kind = MT_CONDBR, .value = low, .a = {.block = grow}, .b = {.block = cont}};
   f->blocks.ptr[0].term_loc = MIR_LOC_NONE;
-  /* The rare path: the backends lay it out of line. */
   f->blocks.ptr[grow].cold = true;
   dp_grow_path(&e, rt, shim_id, cells, params, grow);
 }
 
-/* The check, then the grow path out of line. */
 static void dp_expand(MirModule *m, MirLayouts *lay, uint32_t fi, int64_t bound, const DpRuntime *rt) {
   const DpCells cells = dp_cells(m, lay, &m->funcs.ptr[fi]);
   const uint32_t shim_id = dp_shim(m, fi, &cells);
@@ -196,7 +177,7 @@ static void dp_expand(MirModule *m, MirLayouts *lay, uint32_t fi, int64_t bound,
   MirLoc entry_loc = MIR_LOC_NONE;
   for (uint32_t i = 1; i < entry.insts.len; i++) {
     if (mir_loc_none(entry_loc) && !mir_loc_none(entry.insts.ptr[i].loc) &&
-      entry.insts.ptr[i].loc.line != 0) {
+        entry.insts.ptr[i].loc.line != 0) {
       entry_loc = entry.insts.ptr[i].loc;
     }
     mir_inst_list_push(&cb->insts, entry.insts.ptr[i]);
@@ -208,13 +189,6 @@ static void dp_expand(MirModule *m, MirLayouts *lay, uint32_t fi, int64_t bound,
   dp_attach_check(m, f, bound, entry_loc, grow, cont, rt, shim_id, &cells, entry.params.ptr);
 }
 
-/* Frames above this many bytes (by the bound) put the check in a small function of its own: a frame that big, once
- * allocated, may already sit below the guard page, and the grow path could not run in it. The function keeps its place
- * and becomes the check; its body moves to `<name>.body`. */
-#define DP_STUB_FRAME 16384
-
-/* `f` becomes the check and the grow path; its code, minus `depth.enter`, is the new function `<name>.body` that the
- * check calls when the stack has room. */
 static void dp_split(MirModule *m, MirLayouts *lay, uint32_t fi, int64_t bound, const DpRuntime *rt) {
   const DpCells cells = dp_cells(m, lay, &m->funcs.ptr[fi]);
   const uint32_t shim_id = dp_shim(m, fi, &cells);
@@ -267,8 +241,6 @@ bool mir_depth_lower(MirModule *m) {
   int64_t *bounds = MS_ARENA_NEW_ARRAY(&scratch, int64_t, m->funcs.len ? m->funcs.len : 1);
   for (uint32_t fi = 0; fi < m->funcs.len; fi++) {
     MirFunc *f = &m->funcs.ptr[fi];
-    /* A function with a large frame checks too, recursive or not: the check of the recursive function above it leaves
-     * only the headroom, and a callee whose frame is larger would step over the guard page. */
     const int64_t bound = f->blocks.len > 0 ? dp_frame_bound(&lay, f) : 0;
     if (f->blocks.len > 0 && bound > DP_LARGE_FRAME) {
       (void)dp_insert_enter(f);
@@ -285,9 +257,9 @@ bool mir_depth_lower(MirModule *m) {
   }
   const MirTy int_param = MIR_INT, ptr_param = MIR_PTR, two_ptrs[2] = {MIR_PTR, MIR_PTR};
   const DpRuntime rt = {
-    .alloc = mirgl_extern(m, "msrt_alloc", &int_param, 1, MIR_PTR, true),
-    .free = mirgl_extern(m, "msrt_free", &ptr_param, 1, MIR_VOID, false),
-    .grow = mirgl_extern(m, "msrt_task_grow", two_ptrs, 2, MIR_VOID, false),
+    .alloc = dp_rt_extern(m, "msrt_alloc", &int_param, 1, MIR_PTR, true),
+    .free = dp_rt_extern(m, "msrt_free", &ptr_param, 1, MIR_VOID, false),
+    .grow = dp_rt_extern(m, "msrt_task_grow", two_ptrs, 2, MIR_VOID, false),
   };
   for (uint32_t k = 0; k < ntodo; k++) {
     if (m->funcs.ptr[todo[k]].kind == MFK_NORMAL && bounds[k] > DP_STUB_FRAME) {
@@ -301,12 +273,7 @@ bool mir_depth_lower(MirModule *m) {
   return true;
 }
 
-/* ---- marking recursive functions ---- */
-
-/* Where a walk over a function's direct calls stopped: the next instruction to look at. */
-typedef struct DpCursor {
-  uint32_t block, inst;
-} DpCursor;
+typedef struct DpCursor { uint32_t block, inst; } DpCursor;
 
 typedef struct DpGraph {
   const MirModule *m;
@@ -316,8 +283,6 @@ typedef struct DpGraph {
   uint32_t counter;
 } DpGraph;
 
-/* The next function `func` calls directly from `*cursor` on, or UINT32_MAX when there is none. Each call resumes
- * where the last one stopped, so a function of n calls is read once. */
 static uint32_t dp_next_callee(const MirFunc *func, DpCursor *cursor) {
   for (; cursor->block < func->blocks.len; cursor->block++, cursor->inst = 0) {
     const MirInstList *insts = &func->blocks.ptr[cursor->block].insts;
@@ -331,8 +296,6 @@ static uint32_t dp_next_callee(const MirFunc *func, DpCursor *cursor) {
   return UINT32_MAX;
 }
 
-/* Whether the function runs code that can reach any function through a pointer: it then may recurse
- * through one. */
 static bool dp_calls_indirectly(const MirModule *m, const MirFunc *func) {
   for (uint32_t b = 0; b < func->blocks.len; b++) {
     const MirInstList *insts = &func->blocks.ptr[b].insts;
@@ -350,16 +313,13 @@ static bool dp_calls_indirectly(const MirModule *m, const MirFunc *func) {
   return false;
 }
 
-/* Tarjan's strongly connected components over direct calls, without recursion of its own: a function in a
- * component of two or more, or calling itself, is recursive. */
 static void dp_scc(DpGraph *g, uint32_t root) {
-  uint32_t depth = 0, top = 0;
+  uint32_t depth = 1, top = 0;
   g->frame_func[0] = root;
   g->frame_next[0] = (DpCursor){0};
   g->index[root] = g->low[root] = ++g->counter;
   g->stack[top++] = root;
   g->on_stack[root] = true;
-  depth = 1;
   while (depth > 0) {
     const uint32_t f = g->frame_func[depth - 1];
     const uint32_t callee = dp_next_callee(&g->m->funcs.ptr[f], &g->frame_next[depth - 1]);
@@ -421,8 +381,6 @@ bool mir_depth_mark(MirModule *m) {
       dp_scc(&g, f);
     }
   }
-  /* The runtime calls a descriptor's equality and hash functions back, so a value that reaches itself recurses
-   * through them without a direct call between them. */
   for (size_t k = 0; k < m->desc_glue.len; k++) {
     g.recursive[m->desc_glue.ptr[k].eq] = true;
     g.recursive[m->desc_glue.ptr[k].hash] = true;
@@ -437,4 +395,369 @@ bool mir_depth_mark(MirModule *m) {
   }
   ms_arena_free(&scratch);
   return changed;
+}
+
+/* ---- stack slot & held-cell liveness and interference ---- */
+
+typedef enum Access { ACCESS_READ, ACCESS_WRITE, ACCESS_DERIVE, ACCESS_ESCAPE } Access;
+
+bool mir_extern_pins_argument(const MirExtern *external) {
+  return external->role == MR_BORROWS_ARGUMENT || external->role == MR_VIEW_RESULT;
+}
+
+static Access access_of(const MirModule *module, const MirInst *inst, uint32_t arg) {
+  switch ((MirOp)inst->op) {
+  case MOP_Load: case MOP_Take: case MOP_PtrLoadU: return arg == 0 ? ACCESS_READ : ACCESS_ESCAPE;
+  case MOP_Store: case MOP_Put: case MOP_PtrStoreU: return arg == 0 ? ACCESS_WRITE : ACCESS_ESCAPE;
+  case MOP_PtrField: case MOP_PtrAdd: return arg == 0 ? ACCESS_DERIVE : ACCESS_ESCAPE;
+  case MOP_MemCopy: return arg == 0 ? ACCESS_WRITE : ACCESS_READ;
+  case MOP_Call: case MOP_CallInd: case MOP_CallMethod: return ACCESS_WRITE;
+  case MOP_CallRt:
+    return inst->imm.tag == MI_EXT && !mir_extern_pins_argument(&module->externs.ptr[inst->imm.a])
+               ? ACCESS_WRITE : ACCESS_ESCAPE;
+  default: return ACCESS_ESCAPE;
+  }
+}
+
+typedef struct Scan {
+  uint32_t *owner;
+  bool *bad, *wide;
+  const bool *values, *fixed;
+} Scan;
+
+static bool is_cell_value(const Scan *scan, uint32_t object) {
+  return scan->values != NULL && scan->values[object];
+}
+
+static bool find_slots(const MirFunc *func, const bool *values, uint32_t *owner) {
+  bool any = false;
+  for (size_t value = 0; value < func->values.len; value++) {
+    owner[value] = values != NULL && values[value] ? (uint32_t)value : MIR_NONE;
+    any = any || owner[value] != MIR_NONE;
+  }
+  for (size_t block = 0; block < func->blocks.len; block++) {
+    const MirInstList *insts = &func->blocks.ptr[block].insts;
+    for (size_t index = 0; index < insts->len; index++) {
+      const MirInst *inst = &insts->ptr[index];
+      if (((inst->op == MOP_Slot && inst->imm.tag == MI_TY) || inst->op == MOP_StrData) &&
+          inst->res != MIR_NONE) {
+        owner[inst->res] = inst->res;
+        any = true;
+      }
+    }
+  }
+  return any;
+}
+
+static void derive_owners(const MirModule *module, const MirFunc *func, Scan *scan) {
+  uint32_t *owner = scan->owner;
+  for (bool grew = true; grew;) {
+    grew = false;
+    for (size_t block = 0; block < func->blocks.len; block++) {
+      const MirInstList *insts = &func->blocks.ptr[block].insts;
+      for (size_t index = 0; index < insts->len; index++) {
+        const MirInst *inst = &insts->ptr[index];
+        if (inst->res == MIR_NONE || inst->nargs == 0 || owner[inst->res] != MIR_NONE) {
+          continue;
+        }
+        if ((MirOp)inst->op == MOP_Select && inst->nargs == 3) {
+          const uint32_t first = owner[inst->args[1]], second = owner[inst->args[2]];
+          if (first == MIR_NONE && second == MIR_NONE) {
+            continue;
+          }
+          if (first != MIR_NONE && second != MIR_NONE && first != second) {
+            scan->bad[first] = scan->bad[second] = true;
+          }
+          owner[inst->res] = first != MIR_NONE ? first : second;
+          grew = true;
+        } else if (owner[inst->args[0]] != MIR_NONE && access_of(module, inst, 0) == ACCESS_DERIVE) {
+          owner[inst->res] = owner[inst->args[0]];
+          grew = true;
+        }
+      }
+    }
+  }
+}
+
+static void scan_inst(const MirModule *module, const Scan *scan, const MirInst *inst) {
+  const bool select = (MirOp)inst->op == MOP_Select && inst->nargs == 3;
+  for (uint32_t index = 0; index < inst->nargs; index++) {
+    const uint32_t slot = scan->owner[inst->args[index]];
+    if (slot == MIR_NONE || is_cell_value(scan, slot)) {
+      continue;
+    }
+    if (select && index > 0) {
+      scan->wide[slot] = true;
+      continue;
+    }
+    const Access how = access_of(module, inst, index);
+    switch ((MirOp)inst->op) {
+    case MOP_Load: case MOP_Take: case MOP_Store: case MOP_Put: case MOP_PtrField: case MOP_MemCopy: break;
+    case MOP_PtrAdd:
+      if (index == 0 && inst->nargs == 2 && scan->fixed[inst->args[1]]) {
+        break;
+      }
+      scan->wide[slot] = true;
+      break;
+    default: scan->wide[slot] = true;
+    }
+    if ((how == ACCESS_DERIVE && index > 0) || how == ACCESS_ESCAPE) {
+      scan->bad[slot] = true;
+    }
+  }
+}
+
+typedef struct Live {
+  uint32_t words;
+  uint64_t *in, *out, *gen, *kill;
+} Live;
+
+static uint64_t *row(uint64_t *rows, const Live *live, size_t block) { return rows + block * live->words; }
+static void set_bit(uint64_t *bits, uint32_t number) { bits[number / 64] |= (uint64_t)1 << (number % 64); }
+static bool has_bit(const uint64_t *bits, uint32_t number) { return (bits[number / 64] >> (number % 64) & 1) != 0; }
+
+#define MAX_LIVE_WORDS ((size_t)1 << 22)
+
+typedef struct Walk {
+  const MirFunc *func;
+  const uint32_t *owner, *ordinal;
+  const Live *live;
+  uint32_t words;
+  uint64_t *conflict;
+  MirCellDeath *deaths;
+  uint32_t ndeaths;
+} Walk;
+
+static void add_conflict(const Walk *walk, uint32_t a, uint32_t b) {
+  if (a != b) {
+    set_bit(walk->conflict + (size_t)a * walk->words, b);
+    set_bit(walk->conflict + (size_t)b * walk->words, a);
+  }
+}
+
+static void conflict_with(const Walk *walk, uint32_t object, const uint64_t *set) {
+  for (uint32_t word = 0; word < walk->words; word++) {
+    for (uint64_t bits = set[word]; bits != 0; bits &= bits - 1) {
+      add_conflict(walk, object, word * 64 + (uint32_t)__builtin_ctzll(bits));
+    }
+  }
+}
+
+static void visit_term_val(const uint32_t *owner, const uint32_t *ordinal, uint64_t *set, const Scan *scan,
+                           MirValue val) {
+  const uint32_t o = owner[val];
+  if (o == MIR_NONE) {
+    return;
+  }
+  if (set != NULL) {
+    set_bit(set, ordinal[o]);
+  }
+  if (scan != NULL && !is_cell_value(scan, o)) {
+    scan->bad[o] = true;
+  }
+}
+
+static void visit_term_values(const uint32_t *owner, const uint32_t *ordinal, uint64_t *set, const Scan *scan,
+                              const MirTerm *term) {
+  if ((term->kind == MT_CONDBR || term->kind == MT_SWITCH || term->kind == MT_RET) && term->value != MIR_NONE) {
+    visit_term_val(owner, ordinal, set, scan, term->value);
+  }
+  const uint32_t ntargets = mir_term_ntargets(term);
+  for (uint32_t i = 0; i < ntargets; i++) {
+    const MirTarget *target = mir_term_target_const(term, i);
+    for (uint32_t a = 0; a < target->nargs; a++) {
+      visit_term_val(owner, ordinal, set, scan, target->args[a]);
+    }
+  }
+}
+
+static void walk_edges(const Walk *walk, uint32_t block, uint64_t *scratch) {
+  const MirBlockData *data = &walk->func->blocks.ptr[block];
+  for (uint32_t target = 0; target < mir_term_ntargets(&data->term); target++) {
+    const MirTarget *edge = mir_term_target_const(&data->term, target);
+    const MirBlockData *next = &walk->func->blocks.ptr[edge->block];
+    for (uint32_t word = 0; word < walk->words; word++) {
+      scratch[word] = row(walk->live->in, walk->live, edge->block)[word];
+    }
+    for (uint32_t param = 0; param < next->params.len; param++) {
+      const MirValue value = next->params.ptr[param].value;
+      if (walk->owner[value] == value) {
+        set_bit(scratch, walk->ordinal[value]);
+      }
+    }
+    for (uint32_t param = 0; param < next->params.len; param++) {
+      const MirValue value = next->params.ptr[param].value;
+      if (walk->owner[value] != value) {
+        continue;
+      }
+      const uint32_t object = walk->ordinal[value];
+      conflict_with(walk, object, scratch);
+      for (uint32_t arg = 0; arg < edge->nargs; arg++) {
+        const uint32_t owner = walk->owner[edge->args[arg]];
+        if (owner != MIR_NONE && arg != param) {
+          add_conflict(walk, object, walk->ordinal[owner]);
+        }
+      }
+    }
+  }
+}
+
+static void walk_block(Walk *walk, uint32_t block, uint64_t *set) {
+  const MirBlockData *data = &walk->func->blocks.ptr[block];
+  for (uint32_t word = 0; word < walk->words; word++) {
+    set[word] = row(walk->live->out, walk->live, block)[word];
+  }
+  visit_term_values(walk->owner, walk->ordinal, set, NULL, &data->term);
+  for (size_t index = data->insts.len; index-- > 0;) {
+    const MirInst *inst = &data->insts.ptr[index];
+    if (inst->res != MIR_NONE && walk->owner[inst->res] == inst->res) {
+      const uint32_t object = walk->ordinal[inst->res];
+      conflict_with(walk, object, set);
+      const bool call = mir_op_is_call((MirOp)inst->op);
+      for (uint32_t arg = 0; call && arg < inst->nargs; arg++) {
+        const uint32_t owner = walk->owner[inst->args[arg]];
+        if (owner != MIR_NONE) {
+          add_conflict(walk, object, walk->ordinal[owner]);
+        }
+      }
+      set[object / 64] &= ~((uint64_t)1 << (object % 64));
+    }
+    for (uint32_t arg = 0; arg < inst->nargs; arg++) {
+      const uint32_t owner = walk->owner[inst->args[arg]];
+      if (owner != MIR_NONE) {
+        if (walk->deaths != NULL && !has_bit(set, walk->ordinal[owner])) {
+          walk->deaths[walk->ndeaths++] = (MirCellDeath){block, (uint32_t)index, walk->ordinal[owner]};
+        }
+        set_bit(set, walk->ordinal[owner]);
+      }
+    }
+  }
+  for (uint32_t param = 0; param < data->params.len; param++) {
+    const MirValue value = data->params.ptr[param].value;
+    if (walk->owner[value] == value) {
+      conflict_with(walk, walk->ordinal[value], set);
+    }
+  }
+}
+
+bool mir_cell_conflicts(MsArena *arena, const MirModule *module, const MirFunc *func, const bool *values,
+                        bool want_deaths, MirCellMap *map) {
+  const size_t count = func->values.len + 1;
+  uint32_t *owner = MS_ARENA_NEW_ARRAY(arena, uint32_t, count);
+  if (!find_slots(func, values, owner)) {
+    return false;
+  }
+  bool *bad = MS_ARENA_NEW_ARRAY(arena, bool, count);
+  bool *wide = MS_ARENA_NEW_ARRAY(arena, bool, count);
+  bool *fixed = MS_ARENA_NEW_ARRAY(arena, bool, count);
+  for (size_t block = 0; block < func->blocks.len; block++) {
+    const MirInstList *insts = &func->blocks.ptr[block].insts;
+    for (size_t index = 0; index < insts->len; index++) {
+      if (insts->ptr[index].op == MOP_IConst && insts->ptr[index].res != MIR_NONE) {
+        fixed[insts->ptr[index].res] = true;
+      }
+    }
+  }
+  Scan scan = {owner, bad, wide, values, fixed};
+  derive_owners(module, func, &scan);
+  uint32_t *ordinal = MS_ARENA_NEW_ARRAY(arena, uint32_t, count);
+  uint32_t *object_value = MS_ARENA_NEW_ARRAY(arena, uint32_t, count);
+  uint32_t nobjects = 0;
+  for (size_t value = 0; value < func->values.len; value++) {
+    ordinal[value] = MIR_NONE;
+    if (owner[value] == value) {
+      ordinal[value] = nobjects;
+      object_value[nobjects++] = (uint32_t)value;
+    }
+  }
+  for (size_t block = 0; block < func->blocks.len; block++) {
+    const MirBlockData *data = &func->blocks.ptr[block];
+    for (size_t index = 0; index < data->insts.len; index++) {
+      scan_inst(module, &scan, &data->insts.ptr[index]);
+    }
+    visit_term_values(scan.owner, NULL, NULL, &scan, &data->term);
+  }
+  Live live = {.words = (nobjects + 63) / 64};
+  if ((live.words + 1) * (func->blocks.len + nobjects + 1) > MAX_LIVE_WORDS) {
+    return false;
+  }
+  const size_t cells = live.words * func->blocks.len + 1;
+  live.in = MS_ARENA_NEW_ARRAY(arena, uint64_t, cells);
+  live.out = MS_ARENA_NEW_ARRAY(arena, uint64_t, cells);
+  live.gen = MS_ARENA_NEW_ARRAY(arena, uint64_t, cells);
+  live.kill = MS_ARENA_NEW_ARRAY(arena, uint64_t, cells);
+  uint64_t *term_set = MS_ARENA_NEW_ARRAY(arena, uint64_t, live.words + 1);
+  for (size_t block = 0; block < func->blocks.len; block++) {
+    uint64_t *gen = row(live.gen, &live, block), *kill = row(live.kill, &live, block);
+    const MirBlockData *data = &func->blocks.ptr[block];
+    for (uint32_t param = 0; param < data->params.len; param++) {
+      const MirValue value = data->params.ptr[param].value;
+      if (owner[value] == value) {
+        set_bit(kill, ordinal[value]);
+      }
+    }
+    for (size_t index = 0; index < data->insts.len; index++) {
+      const MirInst *inst = &data->insts.ptr[index];
+      for (uint32_t arg = 0; arg < inst->nargs; arg++) {
+        const uint32_t object = owner[inst->args[arg]];
+        if (object != MIR_NONE && !has_bit(kill, ordinal[object])) {
+          set_bit(gen, ordinal[object]);
+        }
+      }
+      if (inst->res != MIR_NONE && owner[inst->res] == inst->res) {
+        set_bit(kill, ordinal[inst->res]);
+      }
+    }
+    __builtin_memset(term_set, 0, sizeof(uint64_t) * live.words);
+    visit_term_values(owner, ordinal, term_set, NULL, &data->term);
+    for (uint32_t word = 0; word < live.words; word++) {
+      gen[word] |= term_set[word] & ~kill[word];
+    }
+  }
+  for (bool changed = true; changed;) {
+    changed = false;
+    for (size_t block = func->blocks.len; block-- > 0;) {
+      const MirTerm *term = &func->blocks.ptr[block].term;
+      uint64_t *out = row(live.out, &live, block);
+      for (uint32_t target = 0; target < mir_term_ntargets(term); target++) {
+        const uint64_t *next = row(live.in, &live, mir_term_target_const(term, target)->block);
+        for (uint32_t word = 0; word < live.words; word++) {
+          out[word] |= next[word];
+        }
+      }
+      uint64_t *in = row(live.in, &live, block);
+      const uint64_t *gen = row(live.gen, &live, block), *kill = row(live.kill, &live, block);
+      for (uint32_t word = 0; word < live.words; word++) {
+        const uint64_t updated = gen[word] | (out[word] & ~kill[word]);
+        changed = changed || updated != in[word];
+        in[word] = updated;
+      }
+    }
+  }
+  uint64_t *rows = MS_ARENA_NEW_ARRAY(arena, uint64_t, (size_t)nobjects * live.words + 1);
+  uint32_t operands = 0;
+  for (uint32_t block = 0; want_deaths && block < func->blocks.len; block++) {
+    for (size_t index = 0; index < func->blocks.ptr[block].insts.len; index++) {
+      operands += func->blocks.ptr[block].insts.ptr[index].nargs;
+    }
+  }
+  MirCellDeath *deaths = want_deaths ? MS_ARENA_NEW_ARRAY(arena, MirCellDeath, (size_t)operands + 1) : NULL;
+  Walk walk = {func, owner, ordinal, &live, live.words, rows, deaths, 0};
+  uint64_t *set = MS_ARENA_NEW_ARRAY(arena, uint64_t, live.words + 1);
+  uint64_t *scratch = MS_ARENA_NEW_ARRAY(arena, uint64_t, live.words + 1);
+  for (uint32_t block = 0; block < func->blocks.len; block++) {
+    walk_block(&walk, block, set);
+    walk_edges(&walk, block, scratch);
+  }
+  bool *keep = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)nobjects + 1);
+  bool *promotable = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)nobjects + 1);
+  for (uint32_t object = 0; object < nobjects; object++) {
+    const uint32_t value = object_value[object];
+    keep[object] = !bad[value];
+    promotable[object] = !wide[value] && !bad[value] && !is_cell_value(&scan, value);
+  }
+  *map = (MirCellMap){.nobjects = nobjects, .words = live.words, .value = object_value, .ordinal = ordinal,
+                      .conflict = rows, .shareable = keep, .promotable = promotable, .deaths = deaths,
+                      .ndeaths = walk.ndeaths};
+  return true;
 }

@@ -658,7 +658,7 @@ static inline MirImm mir_imm_str(uint32_t id) { return (MirImm){.tag = MI_STR, .
 static inline MirImm mir_imm_func(uint32_t func) { return (MirImm){.tag = MI_FUNC, .a = func}; }
 static inline MirImm mir_imm_idx(uint32_t idx) { return (MirImm){.tag = MI_IDX, .a = idx}; }
 
-/* ---- JSON tree constructor thunk (mir_glue_emit.c) ---- */
+/* ---- JSON tree constructor thunk (mir_glue.c) ---- */
 
 bool mir_json_tree_shape(const MirModule *module, MirTy ty);
 uint32_t mir_json_tree_ctor(MirModule *module, MirTy ty);

@@ -2,7 +2,7 @@
 
 # LLVM resolves interface calls only from vtables it can read
 
-Verified: when vtables lived in another object (the Rust Cranelift object), LLVM saw them as `external global i8` and kept every interface call indirect, even right after `iface.new` in the same function (one `Source` over a list: 4.3 ns per item through the interface, 1.8 concrete). The C emitter writes the vtables into the LLVM module itself (`src/compiler/emit/emit_containers.c`), so the call folds to a direct call and inlines (1.8 ns; a two-stage `Source` chain 12 to 2.7 ns). Addresses and `iface.is` are unchanged.
+Verified: when vtables lived in another object (the Rust Cranelift object), LLVM saw them as `external global i8` and kept every interface call indirect, even right after `iface.new` in the same function (one `Source` over a list: 4.3 ns per item through the interface, 1.8 concrete). The C emitter writes the vtables into the LLVM module itself (`src/compiler/emit/emit.c`), so the call folds to a direct call and inlines (1.8 ns; a two-stage `Source` chain 12 to 2.7 ns). Addresses and `iface.is` are unchanged.
 
 A value LLVM cannot trace (pulled from a runtime cell, or stored in a heap box across a loop) stays indirect; keep hot interface values in locals and fields, not runtime tables.
 
@@ -11,5 +11,5 @@ Because the C emitter marks user functions `noinline` in LLVM IR to preserve fau
 See [bench/perf/iface](../../../bench/perf/iface/README.md) and [bench/perf/streams](../../../bench/perf/streams/README.md).
 
 Apply when: changing how vtables reach LLVM, how `opt_inline` devirtualises or specialises interface calls, or chasing the cost of an interface call in a release build.
-Evidence: `src/compiler/emit/emit_containers.c`, `src/compiler/opt/opt_inline_iface.c`, [iface](../../../bench/perf/iface/README.md), [streams](../../../bench/perf/streams/README.md).
+Evidence: `src/compiler/emit/emit.c`, `src/compiler/emit/emit_wide.c`, `src/compiler/opt/opt_inline_iface.c`, [iface](../../../bench/perf/iface/README.md), [streams](../../../bench/perf/streams/README.md).
 Verify: `make conform`; `bench/perf/iface`; `bench/perf/streams`.

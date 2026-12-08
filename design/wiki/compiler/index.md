@@ -12,7 +12,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Runtime fast paths are generated MIR with a runtime twin](runtime-fast-paths-are-generated-mir-with-a-runtime-twin.md): `opt_strfast`, `opt_viewfast`, `opt_bytesfast`, and `opt_probe` inline common paths by role.
 - [Strings record their spare room in the length word](strings-record-their-spare-room-in-the-length-word.md): bits 31..60 hold spare capacity for in-place `opt_appendfast` appends.
 - [Name lookups in a function are indexed, not scanned](name-lookups-in-a-function-are-indexed-not-scanned.md): per-name scope index keeps large-function checking fast.
-- [Debug suffixes hid lines from the copy-forwarding pass](debug-suffixes-hid-lines-from-the-copy-forwarding-pass.md): `emit_copies.c` strips/restores `, !dbg` when matching instructions.
+- [Debug suffixes hid lines from the copy-forwarding pass](debug-suffixes-hid-lines-from-the-copy-forwarding-pass.md): `emit_passes.c` strips/restores `, !dbg` when matching instructions.
 - [Fallible native calls share one error builder](fallible-native-calls-share-one-error-builder.md): status-to-`Error` conversion shares one helper instead of per-call inlining.
 - [Callback adapters do not change generic type identity](callback-adapters-do-not-change-generic-type-identity.md): reader conversion applies at callable boundaries while preserving nested callback modes.
 - [The region cell address must not assume an aligned frame address](the-region-cell-address-must-not-assume-an-aligned-frame-address.md): Windows x64 8-byte alignment trap on frame cell masks.
