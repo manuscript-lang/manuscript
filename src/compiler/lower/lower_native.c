@@ -577,7 +577,8 @@ typedef struct DeclaredCall {
  * the arguments of the C call the declaration implies. A parameter whose type is a type variable passes by address, the
  * descriptor of the first list's element (a map's key and value, a set's element) follows that collection, a `var` first parameter is the receiver the native writes
  * in place, a scalar result is the C return, and any other result is written through a trailing out pointer. */
-static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, uint32_t argc, MirTy ret, DeclaredCall *out) {
+static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, uint32_t argc, MirTy ret, MirTy type_arg,
+                               DeclaredCall *out) {
   MsCheckProgram *program = fn->cx->program;
   const MsSymbol *symbol = declared_native(fn, name);
   if (symbol != NULL) {
@@ -636,7 +637,7 @@ static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, u
     const MirTyData *result = mir_ty_data(fn->cx->module, ret);
     /* `pop` of a list of `T?` answers `T?`, not `T??`, and `take[T]` of a nullable `T` answers `T`: the payload is the whole value. */
     const bool whole = (result->kind == MK_OPT && list_elem != MIR_NONE && ret == list_elem) ||
-                       (fn->native_value_ty == ret && symbol->decl->u.fn.type_params.len > 0);
+                       (type_arg == ret && symbol->decl->u.fn.type_params.len > 0);
     const bool optional = result->kind == MK_OPT || whole;
     const MirTy payload = whole ? ret : result->elem;
     if (!described && optional && symbol->decl->u.fn.type_params.len > 0) {
@@ -651,11 +652,12 @@ static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, u
 
 /* A direct call of a generic `extern fn` the standard library declares (`msrt_list_distinct[T](values List[T])`): built
  * from the declaration like a method call of the same native, so a type variable never reaches a C signature. */
-bool fn_declared_generic_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out) {
+bool fn_declared_generic_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t argc, MirTy ret, MirTy type_arg,
+                              MirValue *out) {
   const MsSymbol *symbol = declared_native(fn, name);
   DeclaredCall declared;
   if (symbol == NULL || symbol->decl->u.fn.type_params.len == 0 || ms_native_sig_find(ms_names_span(&fn->cx->module->names, name)) != NULL ||
-      !declared_arguments(fn, name, args, argc, ret, &declared)) {
+      !declared_arguments(fn, name, args, argc, ret, type_arg, &declared)) {
     return false;
   }
   *out = call_native(fn, name, declared.wanted, declared.count, ret, declared.result_slot);
@@ -745,7 +747,7 @@ static bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owne
       return false;
     }
     DeclaredCall declared;
-    if (declared_arguments(fn, name, args, argc, ret, &declared)) {
+    if (declared_arguments(fn, name, args, argc, ret, MIR_NONE, &declared)) {
       *out = dispatch_call(fn, place, slot, owner, name, args, argc, declared.wanted, declared.count, ret, declared.result_slot, /* the back end writes a non-scalar result through the out pointer */
                            declared.mutating);
       return *out != MIR_NONE;

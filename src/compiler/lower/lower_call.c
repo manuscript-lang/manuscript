@@ -590,9 +590,8 @@ static MirValue call_runtime(LowerFn *fn, const MsExpr *expr, const MsCall *call
   for (uint32_t index = 0; index < call->arg_count && index < 32; index++) {
     fn->native_arg_moves |= (call->args[index].flags & MS_PARAM_MOVE) != 0 ? 1u << index : 0;
   }
-  fn->native_value_ty = call->type_arg_count > 0 && fn_type(fn, call->type_args[0]) == ret ? ret : MIR_NONE; /* `T?` of a nullable `T` is `T` */
-  const bool declared = fn_declared_generic_call(fn, name, args, call->arg_count, ret, &checked);
-  fn->native_value_ty = MIR_NONE;
+  const bool declared = fn_declared_generic_call(fn, name, args, call->arg_count, ret,
+                                                 call->type_arg_count > 0 ? fn_type(fn, call->type_args[0]) : MIR_NONE, &checked);
   fn->native_arg_moves = 0;
   if (declared) {
     return checked;
