@@ -265,7 +265,7 @@ static MirValue scalar_result_slot(LowerFn *fn, const MsNativeSig *sig, MirTy re
 
 
 /* A native that answers whether it filled the payload slot `slot`: the nullable holds the payload, or is none. */
-static MirValue optional_from_status(LowerFn *fn, MsName name, MirValue *wanted, uint32_t count, MirTy ret, MirValue slot) {
+MirValue fn_optional_from_status(LowerFn *fn, MsName name, MirValue *wanted, uint32_t count, MirTy ret, MirValue slot) {
   const uint32_t external = fn_runtime_extern(fn, name, wanted, count, MIR_UINT8);
   const MirValue status = mir_b_call_rt(&fn->b, external, wanted, count);
   const MirValue zero = mir_b_emit0(&fn->b, MOP_IConst, mir_imm_int(0), MIR_UINT8);
@@ -302,7 +302,7 @@ static MirValue call_native(LowerFn *fn, MsName name, MirValue *wanted, uint32_t
   const MirTyData *data = mir_ty_data(fn->cx->module, ret);
   const MsNativeSig *answers = ms_native_sig_find(ms_names_span(&fn->cx->module->names, name));
   if (data->kind == MK_OPT && (answers == NULL || answers->status)) {
-    return optional_from_status(fn, name, wanted, count, ret, slot);
+    return fn_optional_from_status(fn, name, wanted, count, ret, slot);
   }
   (void)fn_runtime_call(fn, name, wanted, count, MIR_VOID);
   return fn_load_or_take(fn, slot, ret, mir_needs_drop(fn->cx->module, ret));

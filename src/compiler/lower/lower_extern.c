@@ -116,6 +116,26 @@ static uint8_t derived_kind(LowerFn *fn, MirValue operand) {
   return def->nfields > 0 ? NS_HAS_RAW : NS_VALUE;
 }
 
+bool fn_optional_extern_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *args, uint32_t nargs, MirTy ret, MirValue *out) {
+  uint32_t alt = 0;
+  MirTy payload = MIR_VOID;
+  const MirTyData *data = mir_ty_data(fn->cx->module, ret);
+  if (ms_native_sig_find(ms_names_span(&fn->cx->module->names, name)) != NULL || module >= fn->cx->program->modules.len ||
+      ms_check_is_user_module(fn->cx->program, module) || data->kind != MK_OPT || mir_ty_data(fn->cx->module, data->elem)->kind == MK_PTR || result_alt(fn, ret, &alt, &payload) ||
+      nargs + 1 > NS_MAX_PARAMS) {
+    return false;
+  }
+  MirValue wanted[NS_MAX_PARAMS];
+  for (uint32_t at = 0; at < nargs; at++) {
+    wanted[at] = fn_native_scalar(fn, args[at]);
+  }
+  const MirValue slot = fn_slot(fn, data->elem);
+  wanted[nargs] = slot;
+  fn->native_value_ty = MIR_NONE;
+  *out = fn_optional_from_status(fn, name, wanted, nargs + 1, ret, slot);
+  return true;
+}
+
 bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *args, uint32_t nargs, MirTy ret,
                     MirValue *out) {
   uint32_t alt = 0;
