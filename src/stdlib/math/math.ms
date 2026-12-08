@@ -58,15 +58,18 @@ import (
 	msstd_bigint_bit_xor,
 	msstd_bigint_compare,
 	msstd_bigint_divide,
+	msstd_bigint_equal,
 	msstd_bigint_from_int,
 	msstd_bigint_gcd,
 	msstd_bigint_inverse_mod,
 	msstd_bigint_lcm,
+	msstd_bigint_modulo,
 	msstd_bigint_multiply,
 	msstd_bigint_negate,
 	msstd_bigint_parse,
 	msstd_bigint_pow,
 	msstd_bigint_pow_mod,
+	msstd_bigint_quotient,
 	msstd_bigint_remainder,
 	msstd_bigint_shift_left,
 	msstd_bigint_shift_right,
@@ -803,6 +806,23 @@ fn BigInt.divide(other BigInt) BigInt! {
 // A zero divisor returns EINVAL.
 fn BigInt.remainder(other BigInt) BigInt! {
 	return msstd_bigint_remainder(self, other)
+}
+
+// Returns the quotient truncated toward zero; the `/` operator. A zero divisor is a
+// programming fault; use `divide` to receive an error instead.
+fn BigInt.quotient(other BigInt) BigInt {
+	return msstd_bigint_quotient(self, other)
+}
+
+// Returns the remainder whose sign follows the dividend; the `%` operator. A zero
+// divisor is a programming fault; use `remainder` to receive an error instead.
+fn BigInt.modulo(other BigInt) BigInt {
+	return msstd_bigint_modulo(self, other)
+}
+
+// Reports whether both values are equal; the `==` operator.
+fn BigInt.equal(other BigInt) Bool {
+	return msstd_bigint_equal(self, other)
 }
 
 // Returns -1 when this value is less than `other`, 0 when equal, and 1 when
