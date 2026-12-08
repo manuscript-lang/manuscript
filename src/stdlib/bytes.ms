@@ -143,6 +143,7 @@ fn Bytes.data() ConstPtr[UInt8] { ... }
 fn Bytes.reversed() Bytes {
 	n := self.length()
 	var out = BytesBuilder()
+	out.reserve(n)
 	for at in 0..n {
 		out.append(self[n - 1 - at])
 	}
