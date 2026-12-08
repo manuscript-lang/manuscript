@@ -13,15 +13,11 @@ typedef int64_t (*MsCompareFn)(uint8_t *env, const uint8_t *a, const uint8_t *b)
 
 /* ms-sig: msrt_list_copy(v: *const VecVal, d: ElemDesc, out: *mut VecVal) @method=List.clone */
 void msrt_list_copy(const MsList *v, const MsTypeDesc *d, MsList *out);
-/* ms-sig: msrt_list_shadow(v: *const VecVal, d: ElemDesc, out: *mut VecVal) @end */
 void msrt_list_shadow(const MsList *v, const MsTypeDesc *d, MsList *out);
-/* ms-sig: msrt_list_free_raw(v: *mut VecVal) @end */
 void msrt_list_free_raw(MsList *v);
 void msrt_list_sort_commit(MsList *v, MsList *items, const MsTypeDesc *d);
-/* ms-sig: msrt_list_length(v: *const VecVal) -> i64 @end */
 /* ms-op: msrt_list_length list_len */
 int64_t msrt_list_length(const MsList *v);
-/* ms-sig: msrt_list_is_empty(v: *const VecVal) -> u8 @end */
 /* ms-op: msrt_list_is_empty list_is_empty */
 uint8_t msrt_list_is_empty(const MsList *v);
 void msrt_list_append(MsList *v, const MsTypeDesc *d, const uint8_t *e);
@@ -59,8 +55,6 @@ void msrt_list_check_fill(int64_t length, int64_t start, int64_t end);
 void msrt_list_check_splice(int64_t length, int64_t start, int64_t count);
 
 void msrt_list_copy_within(MsList *v, const MsTypeDesc *d, int64_t target, int64_t start, int64_t end);
-/* ms-sig: msrt_list_slice(v: *const VecVal, d: ElemDesc, start: i64, end: i64, out: *mut VecVal, err:
- * ErrSlot) -> u8 @end */
 uint8_t msrt_list_slice(const MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out,
                         MsString *err);
 /* ms-sig: msrt_list_slice_view(v: *const VecVal, d: ElemDesc, start: i64, end: i64, out: *mut VecVal, err:
@@ -78,7 +72,6 @@ void msrt_list_sorted(const MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uin
 void msrt_list_sorted_by_difference(const MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env,
                                     int64_t desc, MsList *out);
 
-/* ms-sig: msrt_post_destructure(names: i64, elements: i64) -> void @end */
 void msrt_post_destructure(int64_t names, int64_t elements);
 
 void msrt_post_index(int64_t index, int64_t length);
