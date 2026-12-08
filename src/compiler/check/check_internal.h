@@ -110,10 +110,7 @@ static inline uint32_t ms_reach_target(const MsReachGraph *graph, MsName callee)
 uint32_t ms_reach_path(MsReachGraph *graph, uint32_t start, uint32_t bit, MsArena *arena,
                        const uint32_t **path);
 
-/* ---- exports.h ---- */
-/* compiler/check/exports.h: a public declaration may not expose a private type of its own module. */
-
-
+/* ---- declare.c ---- */
 void ms_check_exports(MsCheckProgram *program, uint32_t module);
 
 /* ---- facts_build.h ---- */
@@ -130,26 +127,12 @@ void ms_facts_add_conversion(MsFacts *facts, const MsConversion *conversion);
 /* Sorts the sparse tables by node so the lookups can search them. */
 void ms_facts_finish(MsFacts *facts);
 
-/* ---- fallthrough.h ---- */
-/* compiler/check/fallthrough.h: the reachable-fallthrough pass.
- *
- * A function whose result is not Void (or Void!) must end every path with `return`. The walk follows the
- * statement rules of the oracle: return, break and continue do not fall through; an `if` falls through when
- * either branch does; a `while true` only when its body breaks; a match when an arm does. A call statement may
- * be a call that never returns, which the pass cannot tell before call resolution, so a path through one is
- * "maybe" and is not reported. */
-
-
-/* Reports `decl` when it is a function of a user module whose body can fall off its end, in the type phase. Runs
- * right after the declaration's body is checked, so the diagnostics come in the oracle's order. */
+/* ---- scope_walk.c ---- */
+/* scope-walk passes: reachable-fallthrough, mutability, return-statement, and shadowing. */
 void ms_check_fallthrough(MsCheckProgram *program, uint32_t module, const MsDecl *decl);
-
-/* Printing of a written result type (fallthrough_type.c); false when its display is not certain yet. */
-bool ms_fall_type_text(const MsCheckProgram *program, uint32_t module, const MsFunc *func, const MsTypeRef *type,
-                       MsStrBuild *out);
-
-/* True for `Void` and `Void!`, which may end without a `return`. */
-bool ms_fall_is_unit(const MsCheckProgram *program, const MsTypeRef *type);
+void ms_check_mutation(MsCheckProgram *program, uint32_t module, MsSpan source);
+void ms_check_returns(MsCheckProgram *program, uint32_t module);
+void ms_check_shadowing(MsCheckProgram *program, uint32_t module);
 
 /* ---- import_fix.h ---- */
 /* compiler/check/import_fix.h: the edit that removes one redundant binding from an import statement.
@@ -337,83 +320,14 @@ MS_NODISCARD bool ms_mod_encode(const MsModIndex *index, const MsCheckProgram *p
                                 size_t diags_from, size_t ownership_from, MsStrBuild *out);
 MS_NODISCARD bool ms_mod_decode(const MsModIndex *index, MsCheckProgram *program, uint32_t module, MsSpan bytes);
 
-/* ---- mutate.h ---- */
-/* compiler/check/mutate.h: the mutability pass, assignments to names that cannot be assigned.
- *
- * A syntax-only walk with lexical scopes: an assignment to a binding declared without `var` reports "cannot
- * assign immutable binding" with an edit that rewrites the declaration to `var`; an assignment to a
- * declaration of the module (a constant, function or type) reports that it is not a binding. A name found
- * nowhere is left to the name checker. */
-
-
-/* Checks module `module`, whose source text is `source`, and reports through ms_check_report in the type
- * phase. */
-void ms_check_mutation(MsCheckProgram *program, uint32_t module, MsSpan source);
-
-/* ---- names_habit.h ---- */
-/* compiler/check/names_habit.h: hints for names borrowed from other languages. */
-
-
-/* When `name` is a known habit, appends its hint (without the leading "; ") and sets `*edit` to the spelling
- * that replaces it, or NULL. */
-bool ms_name_habit(MsSpan name, MsStrBuild *hint, const char **edit);
-
-/* ---- names_hint.h ---- */
-/* compiler/check/names_hint.h: the diagnostic for a name that means nothing.
- *
- * "unknown binding NAME" followed by the hint the oracle gives: a habit from another language, a field of the
- * receiver, a standard module to import, a near spelling, or the generic declare-it advice. The diagnostic
- * carries the one edit the hint names, when it names exactly one. */
-
-
-/* Reports that the name read at `pos` is unknown, in the resolution phase. */
-void ms_unknown_name_report(MsCheckProgram *program, uint32_t module, MsPos pos, MsName name,
-                            const MsBindingList *scope, const MsScopeSite *site);
-
-/* ---- returns.h ---- */
-/* compiler/check/returns.h: the return-statement pass.
- *
- * A bare `return` ends a function whose result is Void or Void!; in any other function it is an error that
- * names the result type. Lambdas return to their own result type and are not entered. */
-
-
-void ms_check_returns(MsCheckProgram *program, uint32_t module);
-
-/* ---- shadow.h ---- */
-/* compiler/check/shadow.h: a binding that hides one of an enclosing scope.
- *
- * A `:=` or `var` binding, loop variable, narrowed name, match payload or lambda parameter named like a binding
- * of an enclosing block of the same function (a parameter included) is reported: "binding x shadows an outer
- * binding of the same name". Names starting with `_` and `self` may be reused. Bindings of one scope and the
- * parameters among themselves are not compared. */
-
-
-void ms_check_shadowing(MsCheckProgram *program, uint32_t module);
-
-/* ---- std_exports.h ---- */
-/* compiler/check/std_exports.h: which bundled standard module exports a name.
- *
- * Backs the "add: import NAME from MODULE" hint of an unknown name. The first exporter in name order wins
- * (internal ones excluded); the first call parses them all and indexes their exports for the process. */
-
-
+/* ---- imports.c ---- */
 /* The first module, as `@std/<file>`, that exports `name` (a type, when `types_only`); appended to `out`. False when none does. */
 bool ms_std_exporter(MsCheckProgram *program, MsSpan name, bool types_only, MsStrBuild *out);
 
-/* ---- suggest.h ---- */
-/* compiler/check/suggest.h: near-miss suggestions and name lists for diagnostics.
- *
- * The same rules as the oracle: a name is a near miss of a candidate when the edit distance is at most a
- * third of its length (rounded down), or rounded up when one name extends or truncates the other. */
-
-
-/* The candidate most similar to `name`, or false when none is near enough to be a plausible misspelling. */
+/* ---- names.c ---- */
+/* Near-miss suggestions and name lists for diagnostics. */
 bool ms_suggest_closest(MsSpan name, const MsSpanList *candidates, MsSpan *best);
-
-/* Appends `; did you mean 'x'?` for a near miss; false (nothing appended) when there is none. */
 bool ms_suggest_did_you_mean(MsStrBuild *out, MsSpan name, const MsSpanList *candidates);
-
-/* Appends the names sorted and de-duplicated, at most `limit` of them, then `, ...` when more were left out. */
 void ms_suggest_list(MsStrBuild *out, const MsSpanList *names, size_t limit);
 
 /* ---- declare.c ---- */
