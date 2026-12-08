@@ -605,13 +605,7 @@ static void bind_params(LowerFn *fn, const LowerTarget *target) {
       continue;
     }
     if ((params[index].flags & MS_PARAM_VAR) != 0) {
-      const MirTy ty = fn_type(fn, params[index].ty);
-      const bool owns = mir_needs_drop(fn->cx->module, ty);
-      const MirValue held = mir_b_load_or_take(&fn->b, values[index], ty, owns);
-      fn->param_vars[index] = mir_b_declare_var(&fn->b, ty, owns ? MM_MOVE : MM_BORROW);
-      mir_b_def_var(&fn->b, fn->param_vars[index], held);
-      fn->var_params = fn_grow(fn, fn->var_params, &fn->var_params_cap, fn->nvar_params, sizeof(LowerVarParam));
-      fn->var_params[fn->nvar_params++] = (LowerVarParam){fn->param_vars[index], values[index], ty};
+      fn_bind_var_param(fn, &fn->param_vars[index], values[index], fn_type(fn, params[index].ty));
       continue;
     }
     const MirTy ty = mir_b_ty(&fn->b, values[index]);

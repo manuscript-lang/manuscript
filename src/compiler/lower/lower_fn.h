@@ -222,9 +222,15 @@ void fn_env_install(LowerFn *fn, const LowerOuterEnv *env);
 
 /* ---- scopes (lower_scope.c) ---- */
 
-/* A function in the first module's facts for the reserved MIR function `reserved`, with its outermost scope open: the
- * start of a generated function (glue, hooks) that has no source of its own. */
-LowerFn fn_begin_reserved(Lower *cx, const MirFunc *reserved);
+/* A function in module `module_index`'s facts for reserved MIR function `reserved`, with its outermost scope open. */
+LowerFn lower_fn_begin(Lower *cx, uint32_t module_index, const MirFunc *reserved, MirFuncKind kind, uint32_t nvars,
+                       bool init_closing);
+bool lower_fn_finish(LowerFn *fn, uint32_t slot, bool ok, MirFuncKind kind, MirLinkage linkage, const char *err);
+void fn_bind_var_param(LowerFn *fn, MirVar *var_out, MirValue addr, MirTy ty);
+/* Convenience wrapper for generated functions without source variables in module 0 (`glue`, `hooks`). */
+static inline LowerFn fn_begin_reserved(Lower *cx, const MirFunc *reserved) {
+  return lower_fn_begin(cx, 0, reserved, MFK_NORMAL, 16, false);
+}
 /* Opens a scope inside the current one and returns its id. */
 uint32_t fn_scope_begin(LowerFn *fn);
 /* Closes the innermost scope: its owners are dropped or closed where it ends. */

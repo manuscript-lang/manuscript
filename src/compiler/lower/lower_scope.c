@@ -412,16 +412,135 @@ bool fn_fresh_owner(LowerFn *fn, MirValue value) {
   return false;
 }
 
-LowerFn fn_begin_reserved(Lower *cx, const MirFunc *reserved) {
+uint32_t lower_ptr_reserve(Lower *cx, const char *what, uint32_t nparams, MirTy ret) {
+  MirParam *params = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, (size_t)nparams + 1);
+  for (uint32_t at = 0; at < nparams; at++) {
+    params[at] = (MirParam){MIR_PTR, (uint8_t)MM_BORROW};
+  }
+  MsStrBuild text = ms_strbuild_new();
+  ms_strbuild_printf(&text, "%s.%zu", what, (size_t)cx->module->funcs.len);
+  const MsName name = mir_name(cx->module, ms_strbuild_span(&text));
+  ms_strbuild_free(&text);
+  MirFunc func;
+  mir_func_init(cx->module, &func, name, params, nparams, ret);
+  func.linkage = ML_INTERNAL;
+  return mir_add_func(cx->module, &func);
+}
+
+bool lower_install_built(Lower *cx, uint32_t slot, MirBuilder *b, bool ok, MirFuncKind kind, MirLinkage linkage) {
+  MirFunc built = {0};
+  if (!mir_b_into_func(b, &built) || !ok) {
+    mir_func_release(&built);
+    return false;
+  }
+  MirFunc *target = &cx->module->funcs.ptr[slot];
+  built.linkage = (uint8_t)linkage;
+  built.kind = (uint8_t)kind;
+  built.ret_borrowed = target->ret_borrowed;
+  built.keeps_scoped = built.keeps_scoped || target->keeps_scoped;
+  built.ret_view = built.ret_view || target->ret_view;
+  if (built.display == MS_NAME_EMPTY) {
+    built.display = target->display;
+  }
+  if (!built.closer) {
+    built.closer = target->closer;
+  }
+  if (built.captures == NULL && target->captures != NULL) {
+    built.captures = target->captures;
+    built.ncaptures = target->ncaptures;
+  }
+  built.scoped = built.scoped || target->scoped;
+  if (built.capture_closers == NULL && target->capture_closers != NULL) {
+    built.capture_closers = target->capture_closers;
+    built.ncapture_closers = target->ncapture_closers;
+  }
+  mir_func_release(target);
+  *target = built;
+  return true;
+}
+
+LowerSubst lower_subst_copy(MsArena *arena, LowerSubst subst) {
+  if (subst.count == 0) {
+    return subst;
+  }
+  MsTy *vars = MS_ARENA_NEW_ARRAY(arena, MsTy, subst.count * 2 + 1);
+  for (size_t index = 0; index < subst.count; index++) {
+    vars[index] = subst.vars[index];
+    vars[subst.count + index] = subst.args[index];
+  }
+  return (LowerSubst){vars, vars + subst.count, subst.count};
+}
+
+uint32_t lower_rt_extern(Lower *cx, const char *name, const MirParam *params, uint32_t count, MirTy ret, bool leaf) {
+  MirParam small[8];
+  MirParam *copy = count == 0 ? NULL : count <= 8 ? small : MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, count);
+  for (uint32_t index = 0; index < count; index++) {
+    copy[index] = params[index];
+  }
+  const MirExtern def = {
+      .name = mir_name(cx->module, ms_span_of_text(name)), .params = copy, .nparams = count, .ret = ret, .leaf = leaf};
+  return mir_extern_intern(cx->module, &def);
+}
+
+uint32_t lower_drop_thunk(Lower *cx, const char *prefix, MirTy ty) {
+  MsStrBuild text = ms_strbuild_new();
+  ms_strbuild_printf(&text, "%s.%u", prefix, (unsigned)ty);
+  const MsName name = mir_name(cx->module, ms_strbuild_span(&text));
+  ms_strbuild_free(&text);
+  const uint32_t found = mir_func_by_name(cx->module, name);
+  if (found != MIR_NONE) {
+    return found;
+  }
+  const MirParam param = {MIR_PTR, (uint8_t)MM_BORROW};
+  MirBuilder b;
+  mir_b_init(&b, cx->module, name, &param, 1, MIR_VOID);
+  b.func.linkage = ML_INTERNAL;
+  MirValue slot = MIR_NONE;
+  mir_b_params(&b, &slot, 1);
+  const MirValue value = mir_b_take(&b, slot, ty);
+  mir_b_drop(&b, value);
+  mir_b_ret(&b, mir_b_unit(&b));
+  uint32_t id = MIR_NONE;
+  return mir_b_finish(&b, &id) ? id : MIR_NONE;
+}
+
+LowerFn lower_fn_begin(Lower *cx, uint32_t module_index, const MirFunc *reserved, MirFuncKind kind, uint32_t nvars,
+                       bool init_closing) {
   LowerFn fn = {.cx = cx,
-                .facts = &cx->program->modules.ptr[0].facts,
-                .module_index = 0,
-                .file = lower_file(cx, 0),
-                .ret = reserved->ret};
+                .facts = &cx->program->modules.ptr[module_index].facts,
+                .module_index = module_index,
+                .file = lower_file(cx, module_index),
+                .ret = reserved->ret,
+                .nvars = nvars};
   mir_b_init(&fn.b, cx->module, reserved->name, reserved->params, reserved->nparams, reserved->ret);
+  fn.b.func.kind = (uint8_t)kind;
+  fn.b.func.ret_borrowed = reserved->ret_borrowed;
+  fn.b.func.captures = reserved->captures;
+  fn.b.func.ncaptures = reserved->ncaptures;
   fn.b.func.loc = (MirLoc){fn.file, 0, 0, 0};
   (void)fn_scope_begin(&fn);
-  fn.nvars = 16;
-  fn.vars = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirVar, (size_t)fn.nvars + 1);
+  if (nvars != 0 || init_closing) {
+    fn.vars = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirVar, (size_t)nvars + 1);
+  }
+  if (init_closing) {
+    fn.local_owns = MS_ARENA_NEW_ARRAY(&cx->module->arena, uint8_t, (size_t)nvars + 1);
+    fn_init_closing(&fn);
+  }
   return fn;
+}
+
+bool lower_fn_finish(LowerFn *fn, uint32_t slot, bool ok, MirFuncKind kind, MirLinkage linkage, const char *err) {
+  if (!lower_install_built(fn->cx, slot, &fn->b, ok && !fn->failed, kind, linkage)) {
+    return !fn->failed && err != NULL ? lower_fail(fn->cx, "%s", err) : false;
+  }
+  return true;
+}
+
+void fn_bind_var_param(LowerFn *fn, MirVar *var_out, MirValue addr, MirTy ty) {
+  const bool owns = mir_needs_drop(fn->cx->module, ty);
+  const MirValue held = mir_b_load_or_take(&fn->b, addr, ty, owns);
+  *var_out = mir_b_declare_var(&fn->b, ty, owns ? MM_MOVE : MM_BORROW);
+  mir_b_def_var(&fn->b, *var_out, held);
+  fn->var_params = fn_grow(fn, fn->var_params, &fn->var_params_cap, fn->nvar_params, sizeof(LowerVarParam));
+  fn->var_params[fn->nvar_params++] = (LowerVarParam){*var_out, addr, ty};
 }
