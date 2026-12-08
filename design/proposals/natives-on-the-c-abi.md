@@ -4,7 +4,7 @@
 
 - **Status**: Proposed, 2026-12-07, main `7226245a`. Skeptical review: two passes; both asked for fixes (builtin methods, inline ops, twins, counts, handle/addr/ErrSlot rows, `@checks`, stage order), applied here.
 - **Authors**: Claude, for Chinmay
-- **Implementation**: stage 1 (scalar natives) is PR 8499, merged; the rest is not yet implemented.
+- **Implementation**: stage 1 (scalar natives) is PR 8499, merged. Stage 2 progress on 2026-12-08: BigInt (#8563), Decimal (#8565), 19 declared handle and promise rows (#8567) and 5 runtime internals (#8568) dropped; see Progress below.
 - **Direction** (Chinmay, 2026-12-07): "we dont need any special casing to call runtime functions, we can pass in structs and c args easily. if we cant represent runtime calls in C ABI we've failed."
 
 ## Summary
@@ -85,3 +85,17 @@ Each stage keeps instruction counts equal or lower on `bench/perf/` plus a list-
 
 - Does reading `&T`, `var` and the no-`!` leaf default lose speed against the flags? Recommendation: measure in stage 2; they carry the same facts, so none is expected.
 - `@inline` (3) may be leftover. Recommendation: audit in stage 3 and drop what no longer changes code.
+
+## Progress (2026-12-08, main `b9344cb9`)
+
+Chinmay confirmed the direction: everything is expressed as the ordinary C ABI, with no new keyword.
+
+- Rows left: 194. Only 25 have an `extern fn` in `src/stdlib`; the other 169 are builtin methods (`String`, `Bytes`, `List`, `Map`, `Set`, pipes) that lowering names as `msrt_<type>_<operation>` and the checker types through `src/stdlib/core/intrinsics.ms`.
+- A row can be deleted when its call is a plain C call: no flag and no descriptor, or a declaration that already carries the flag's fact. Tried and kept: BigInt operators needed `quotient`, `modulo` and `equal` externs, because operator lowering finds `msstd_<type>_<word>` by name. A Decimal literal and `parse_decimal` must share one declaration (`msstd_decimal_parse(text String, var value Decimal) UInt8`): two shapes under one name made Cranelift on arm64 assert. Tried and reverted: `msstd_http_serving_new` (closure plus error slot; fails `leak_check`) and `msrt_uint_to_string_radix` (found by name from `Int.to_string(radix)`).
+- Derivations that need a compiler change, in the order they unblock rows:
+  1. `@borrows` (12): read the `&T` result of the interface method in `intrinsics.ms` (`hold fn trim() &String`) through `ms_own_result_borrow_mask`, in `own.c` (4 sites), `lower_extern.c` and `lower_native.c`.
+  2. `@keeps` (12) and `NS_*_MUT`: read a `var` receiver from the same declaration.
+  3. `@leaf` (20): cannot be inferred (a native that faults or parks is not leaf). It is written as the existing `// ms: <word>` comment directive above the declaration, as `// ms: data` is on types, so no keyword is added.
+  4. Descriptors (92 rows): the call builder appends the element, key and value descriptor of the receiver type after the value it describes, as the C prototype lists them; it needs no table because the builtin method's receiver type names them.
+  5. `@checks` (6), `@inline` (6), `@op` (2), `@twin` (1): named lowering of builtin operations, selected by the method binding.
+- The table, `ms_native_sig_find`, `native_sig.c`, `native_sigs.h` and `EmbedNativeSigs.cmake` are deleted in the last PR. Done when `grep -rn "ms_native_sig\|ms-sig\|native_sigs" src cmake` finds nothing.
