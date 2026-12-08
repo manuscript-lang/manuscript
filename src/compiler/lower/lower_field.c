@@ -2,6 +2,7 @@
 #include "compiler/lower/lower_fn.h"
 #include "compiler/mir/mir_layout.h"
 #include "compiler/mir/mir_analysis.h"
+#include "compiler/own/own.h"
 
 /* A field of an owning local or parameter, taken without a copy for a native that changes it in place: `record` is the
  * record, taken out of its variable, and `field` the field's value, which shares its storage with the record until
@@ -691,4 +692,114 @@ bool fn_set_element(LowerFn *fn, const MsExpr *container, const MsExpr *key, Mir
     mir_b_jmp_enter(&fn->b, join);
   }
   return !fn->failed;
+}
+
+bool lists_in_place(LowerFn *fn, const MsExpr *expr) {
+  MsExpr *container = NULL;
+  MsExpr *key = NULL;
+  if (expr->kind == MS_E_NAME) {
+    return true;
+  }
+  if (expr->kind == MS_E_MEMBER) {
+    return lists_in_place(fn, expr->u.member.left);
+  }
+  if (!ms_expr_index(expr, &container, &key)) {
+    return false;
+  }
+  MsTyTable *types = &fn->cx->program->types;
+  return ms_ty_is(types, fn_subst(fn, ms_facts_type(fn->facts, container->id)), MS_BUILTIN_List) &&
+         lists_in_place(fn, container);
+}
+
+bool fn_list_element_addr(LowerFn *fn, const MsExpr *place, MirValue *addr) {
+  MsExpr *container = NULL;
+  MsExpr *key = NULL;
+  *addr = MIR_NONE;
+  if (!ms_expr_index(place, &container, &key) || !fn_is_list(fn, container)) {
+    return false;
+  }
+  if (!lists_in_place(fn, container)) {
+    MirTy element_ty = MIR_VOID;
+    return fn_place_changeable(fn, container) && fn_place_address(fn, place, addr, &element_ty);
+  }
+  const MirValue list = fn_expr(fn, container, LW_BORROW);
+  if (list == MIR_NONE) {
+    return false;
+  }
+  const MirValue at = fn_expr(fn, key, LW_BORROW);
+  if (at != MIR_NONE) {
+    *addr = fn_checked_emit2(fn, MOP_ListAddr, list, at, mir_imm_none(), MIR_PTR);
+  }
+  return true;
+}
+
+bool fn_entry_read_parts(LowerFn *fn, const MsExpr *place, MsExpr **container, MsExpr **key) {
+  return ms_own_entry_read_parts(fn->cx->program, fn->facts, place, container, key);
+}
+
+bool fn_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr, MirTy *ty) {
+  MsExpr *container = NULL;
+  MsExpr *key = NULL;
+  if (!fn_entry_read_parts(fn, place, &container, &key) || !(fn_place_changeable(fn, container) || lists_in_place(fn, container))) {
+    return false;
+  }
+  MirValue holder = MIR_NONE;
+  MsExpr *outer = NULL;
+  MsExpr *outer_key = NULL;
+  if (ms_expr_index(container, &outer, &outer_key)) {
+    MirValue held = MIR_NONE;
+    MirTy held_ty = MIR_VOID;
+    if (!fn_place_address(fn, container, &held, &held_ty)) {
+      return false;
+    }
+    holder = mir_b_load(&fn->b, held, held_ty);
+  } else {
+    holder = fn_expr(fn, container, LW_BORROW);
+  }
+  if (holder == MIR_NONE) {
+    return false;
+  }
+  const MirTyData *data = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, holder));
+  if (data->kind == MK_LIST) {
+    const MirValue at = fn_expr(fn, key, LW_BORROW);
+    if (at == MIR_NONE) {
+      return false;
+    }
+    *addr = fn_checked_emit2(fn, MOP_ListAddr, holder, at, mir_imm_none(), MIR_PTR);
+    *ty = data->elem;
+    return true;
+  }
+  const MirValue address = fn_entry_address(fn, holder, key, ty);
+  if (address == MIR_NONE) {
+    return false;
+  }
+  const MirBlock hit = lower_branch_fail(&fn->b, mir_b_ptr_is_null(&fn->b, address), true, false);
+  const MirValue key_slot = fn_operand_slot(fn, key, true);
+  fn_fault_missing_key(fn, key_slot, mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, holder))->args[0]);
+  mir_b_switch_to(&fn->b, hit);
+  *addr = address;
+  return true;
+}
+
+bool fn_mutable_place_address(LowerFn *fn, const MsExpr *place, bool include_closing_local,
+                              bool include_element_field, MirValue *addr) {
+  *addr = MIR_NONE;
+  if (place == NULL) {
+    return false;
+  }
+  if (fn_list_element_addr(fn, place, addr)) {
+    return true;
+  }
+  MirTy entry_ty = MIR_VOID;
+  if (include_closing_local && fn_closing_local(fn, place, addr, &entry_ty)) {
+    return true;
+  }
+  if (place->kind == MS_E_MEMBER &&
+      (fn_field_address(fn, place, addr) || (include_element_field && fn_element_field_address(fn, place, addr)))) {
+    return true;
+  }
+  MsExpr *container = NULL;
+  MsExpr *key = NULL;
+  return ms_expr_index(place, &container, &key) && !fn_is_list(fn, container) &&
+         fn_place_address(fn, place, addr, &entry_ty);
 }

@@ -472,14 +472,11 @@ bool fn_call_never(const LowerFn *fn, const MsExpr *expr);
 MirValue fn_runtime_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret);
 /* A new empty map or set of type `ty`: a pure, fresh runtime call, so an unused one is removed. */
 MirValue fn_empty_map(LowerFn *fn, MirTy ty);
-bool fn_has_raw_pair(LowerFn *fn, MirValue optional, MirValue *out);
 bool fn_signature_extern_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret, MirValue *out);
 MirRole fn_native_role(const MirModule *module, MsSpan name, MirTy first);
 struct MsNativeSig;
 MirTwin fn_native_twin(const struct MsNativeSig *sig);
 bool fn_native_takes_dying(const struct MsNativeSig *sig);
-/* `Map.update`'s runtime call as an in-line probe plus a call of the change thunk (lower_native_list.c). False when it does not apply. */
-bool fn_update_in_line(LowerFn *fn, MsName name, const MirValue *wanted, uint32_t count);
 uint32_t fn_runtime_extern(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret);
 /* A standard operation of the type `owner` as its runtime native; false when the runtime has none by that name. */
 bool fn_native_on(LowerFn *fn, const MsExpr *place, MsTy owner, MsSpan operation, uint32_t argc, const MirValue *args,
@@ -491,25 +488,11 @@ bool fn_native_through(LowerFn *fn, MirValue slot, MsTy owner, MsSpan operation,
 /* Whether the native `operation` of `owner` writes its receiver in place. */
 bool fn_native_changes_receiver(LowerFn *fn, MsTy owner, MsSpan operation, MirTy ret);
 
-/* lower_native_list.c: natives on lists that edit an element in place or close what they replace. `native_on` is the
- * dispatcher that calls them; `lists_in_place` says whether borrowing a list expression gives it where it lies. */
-bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSpan operation, uint32_t argc,
-               const MirValue *args, MirTy ret, MirValue *out);
 bool lists_in_place(LowerFn *fn, const MsExpr *expr);
 /* An operand in a slot of its own, for a native that reads or takes it by address; `lookup` only borrows it. */
 MirValue fn_operand_slot(LowerFn *fn, const MsExpr *expr, bool lookup);
-uint32_t fn_sort_thunk(LowerFn *fn, MirTy elem, MirTy closure);
-/* The thunk the runtime `Map.update` calls for a `change` closure over values of type `value`. */
-uint32_t fn_update_thunk(LowerFn *fn, MirTy value, MirTy closure);
-bool fn_list_append(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue *args, MirValue *out);
-bool fn_list_pop(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue *args, MirTy ret, MirValue *out);
-bool fn_list_swap(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue *args, MirValue *out);
-void fn_native_precheck(LowerFn *fn, const struct MsNativeSig *sig, MsTy owner, uint32_t argc, const MirValue *args);
-bool fn_list_set(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue *args, MirTy ret, MirValue *out);
 bool fn_mutable_place_address(LowerFn *fn, const MsExpr *place, bool include_closing_local,
                               bool include_element_field, MirValue *addr);
-bool fn_native_closing_take(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSpan operation, uint32_t argc,
-                              const MirValue *args, MirValue *out);
 /* `left op right` over two values of one standard type (lower_expr.c). */
 MirValue fn_compare_values(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right);
 bool fn_record_operator(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right, MirCc cc, MirValue *answer);
@@ -536,11 +519,11 @@ MirValue fn_native_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
 bool fn_object_negate(LowerFn *fn, MirValue operand, MirValue *out);
 bool fn_object_binary(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right, MirValue *out);
 
-/* A call of the runtime function `name` that returns a Result from a status: the native returns a u8 status and
- * writes the ok payload (and the failure's text) through trailing addresses. False when `name` has no such
- * signature, and nothing was emitted. */
-/* The runtime's descriptor operand of kind `kind` (NS_ELEM_DESC...) for the collection among `args`. */
-bool fn_descriptor_argument(LowerFn *fn, uint8_t kind, const MirValue *args, uint32_t nargs, MirValue *out);
+void fn_note_value_type(LowerFn *fn, const MirValue *args, uint32_t nargs);
+bool fn_is_result_kind(uint8_t kind);
+bool fn_signature_arguments(LowerFn *fn, const struct MsNativeSig *sig, const MirValue *args, uint32_t nargs,
+                            MirTy ret, MirValue *out, uint32_t *count);
+MirValue fn_scalar_result_slot(LowerFn *fn, const struct MsNativeSig *sig, MirTy ret);
 /* `list.group_by(key)` expanded inline; false when the receiver is not a list or the result not a map of lists. */
 bool fn_list_group_by(LowerFn *fn, const MirValue *args, MirTy ret, MirValue *out);
 /* A native declared `@op=<name>` as the few MIR instructions it stands for (lower_scalar_ops.c); false, with nothing

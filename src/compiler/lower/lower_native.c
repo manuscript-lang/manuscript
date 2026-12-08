@@ -19,263 +19,13 @@ static MsName runtime_name(LowerFn *fn, MsTy receiver, MsSpan operation) {
   return lower_rt_type_op_name(fn->cx, "msrt_", receiver_type_span(fn, receiver), operation);
 }
 
-/* The `index`th type argument of a collection type (a map's key, value; a set's element), or MIR_NONE. */
-static MirTy collection_arg(const LowerFn *fn, const MirTyData *data, uint32_t index) {
-  if (data->kind == MK_LIST) {
-    return index == 0 ? data->elem : MIR_NONE;
-  }
-  (void)fn;
-  return index < data->nargs ? data->args[index] : MIR_NONE;
-}
-
-/* Whether `type` is a list, a map or a set: what the descriptor parameters of a native describe. */
-static bool is_collection(const LowerFn *fn, MirTy type) {
-  const MirTyData *data = mir_ty_data(fn->cx->module, type);
-  return data->kind == MK_LIST || mir_ty_is_map_or_set(fn->cx->module, type);
-}
-
-/* Notes the element or value type of the first collection among `args`: a native that answers `T?` for a nullable `T`
- * (`T??` is `T?`) then hands back the stored value itself, not a value inside an optional. */
-static void note_value_type(LowerFn *fn, const MirValue *args, uint32_t nargs) {
-  fn->native_value_ty = MIR_NONE;
-  for (uint32_t at = 0; at < nargs; at++) {
-    const MirTy type = mir_b_ty(&fn->b, args[at]);
-    if (!is_collection(fn, type)) {
-      continue;
-    }
-    const MirTyData *data = mir_ty_data(fn->cx->module, type);
-    fn->native_value_ty = collection_arg(fn, data, data->kind == MK_LIST ? 0 : 1);
-    return;
-  }
-}
-
-/* The descriptor argument `kind` asks for, from the first collection among `args`; false when there is none. */
-bool fn_descriptor_argument(LowerFn *fn, uint8_t kind, const MirValue *args, uint32_t nargs, MirValue *out) {
-  for (uint32_t at = 0; at < nargs; at++) {
-    const MirTy type = mir_b_ty(&fn->b, args[at]);
-    if (!is_collection(fn, type)) {
-      continue;
-    }
-    const MirTyData *data = mir_ty_data(fn->cx->module, type);
-    const MirTy element = collection_arg(fn, data, kind == NS_VAL_DESC ? 1 : 0);
-    if (element == MIR_NONE) {
-      return false;
-    }
-    *out = mir_b_type_desc(&fn->b, element);
-    return true;
-  }
-  return false;
-}
-
-static bool is_result_kind(uint8_t kind) {
-  return kind == NS_VEC_MUT || kind == NS_STR_MUT || kind == NS_MAP_MUT || kind == NS_ADDR_MUT ||
-         kind == NS_OUT_SCALAR;
-}
-
-/* Whether `value` is a closure, an interface, a handle or an optional of plain data, which a native is given by address
- * though its leaves would pass by value. */
-static bool spilled_by_address(LowerFn *fn, MirValue value) {
-  const MirTy ty = mir_b_ty(&fn->b, value);
-  const MirTyData *data = mir_ty_data(fn->cx->module, ty);
-  const MirTyKind kind = (MirTyKind)data->kind;
-  return kind == MK_FN || kind == MK_IFACE || (kind == MK_OPT && !mir_needs_drop(fn->cx->module, ty)) ||
-         (kind == MK_OBJ && data->obj_class == MIR_OBJ_HANDLE);
-}
-
-/* `value` as an owned copy the scope no longer owns, because a native takes it from its address. */
-MirValue fn_move_out_of_scope(LowerFn *fn, MirValue value) {
-  const bool fresh = fn_fresh_owner(fn, value);
-  if (!fresh) {
-    value = fn_implicit_clone(fn, value, false);
-  }
-  mir_b_disown(&fn->b, value);
-  return value;
-}
-
-/* A scalar operand a native reads through an address (`e: *const u8`): it goes into a stack slot. */
-static MirValue spill_scalar(LowerFn *fn, MirValue value, bool moved) {
-  const MirTy ty = mir_b_ty(&fn->b, value);
-  /* A closure or interface value is a pointer the runtime copies by address, as it does a scalar. */
-  if (!mir_is_scalar(fn->cx->module, ty) && !spilled_by_address(fn, value)) {
-    return value;
-  }
-  const MirValue slot = mir_b_slot(&fn->b, ty);
-  /* An owned operand the native takes goes into the slot as a move: the slot holds it from here. */
-  (void)fn_emit2(fn, moved && mir_needs_drop(fn->cx->module, ty) ? MOP_Put : MOP_Store, slot, value, mir_imm_none(), MIR_NONE);
-  return slot;
-}
-
-/* Whether `ty` is an enum whose cases carry no data: it is passed as its case index. */
-static bool is_plain_enum(const MirModule *module, MirTy ty) {
-  const MirTyData *data = mir_ty_data(module, ty);
-  if (data->kind != MK_ALT) {
-    return false;
-  }
-  const MirAltDef *alt = &module->alts.ptr[data->id];
-  for (uint32_t index = 0; index < alt->ncases; index++) {
-    if (alt->cases[index].nfields > 0) {
-      return false;
-    }
-  }
-  return alt->ncases > 0;
-}
-
-/* A plain enum or a record of one Int (`Duration`) handed to a native that takes a number: its case index, or
- * that Int. */
-MirValue fn_native_scalar(LowerFn *fn, MirValue operand) {
-  const MirTy ty = mir_b_ty(&fn->b, operand);
-  const MirTyData *data = mir_ty_data(fn->cx->module, ty);
-  const MirTypeDef *def = data->kind == MK_TYPE ? &fn->cx->module->type_defs.ptr[data->id] : NULL;
-  if (def != NULL && def->nfields == 1 && def->fields[0].ty == MIR_INT) {
-    return mir_b_type_get(&fn->b, operand, data->id, 0, MIR_INT);
-  }
-  if (!is_plain_enum(fn->cx->module, ty)) {
-    return operand;
-  }
-  return mir_b_alt_tag(&fn->b, operand);
-}
-
-/* An `Int?` or optional plain enum operand as the two parameters of a `HasRaw` pair: whether it holds a value,
- * and the value (the case index for an enum; 0 when none). False when the operand is neither. */
-bool fn_has_raw_pair(LowerFn *fn, MirValue optional, MirValue *out) {
-  const MirTyData *data = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, optional));
-  if (data->kind == MK_OPT && data->elem == MIR_STR) {
-    /* A `String?`: whether it holds a value, and the address of the text (read only when it does). */
-    const MirValue held = mir_b_opt_is_some(&fn->b, optional);
-    const MirValue text = mir_b_opt_get(&fn->b, optional, MIR_STR);
-    const MirValue slot = mir_b_slot_with(&fn->b, MIR_STR, text, false);
-    out[0] = held;
-    out[1] = slot;
-    return true;
-  }
-  if (data->kind != MK_OPT) {
-    return false;
-  }
-  /* An optional record of one Int (`Duration?`) passes that Int. */
-  const MirTyData *elem = mir_ty_data(fn->cx->module, data->elem);
-  const MirTypeDef *def = elem->kind == MK_TYPE ? &fn->cx->module->type_defs.ptr[elem->id] : NULL;
-  const bool wrapped = def != NULL && def->nfields == 1 && def->fields[0].ty == MIR_INT;
-  if (data->elem != MIR_INT && !wrapped && !is_plain_enum(fn->cx->module, data->elem)) {
-    return false;
-  }
-  const MirValue present = mir_b_opt_is_some(&fn->b, optional);
-  MirValue payload = mir_b_opt_get(&fn->b, optional, data->elem);
-  if (wrapped) {
-    payload = mir_b_type_get(&fn->b, payload, elem->id, 0, MIR_INT);
-  } else if (data->elem != MIR_INT) {
-    payload = fn_emit1(fn, MOP_AltTag, payload, mir_imm_none(), MIR_INT);
-  }
-  out[0] = present;
-  out[1] = mir_b_select(&fn->b, present, payload, mir_b_iconst(&fn->b, 0));
-  return true;
-}
-
-/* The operands the runtime function `sig` wants for a call with the source operands `args`: the descriptors
- * its signature names are added after the collection they describe, and the trailing result parameter is the
- * call's result. False when the source operands do not fit the signature. */
-static bool signature_arguments(LowerFn *fn, const MsNativeSig *sig, const MirValue *args, uint32_t nargs,
-                                MirTy ret, MirValue *out, uint32_t *count) {
-  uint32_t params = sig->count;
-  if (ret != MIR_VOID && params > 0 && is_result_kind(sig->kinds[params - 1])) {
-    params--;
-  }
-  uint32_t next = 0;
-  uint32_t used = 0;
-  fn->native_moves = 0;
-  for (uint32_t at = 0; at < params; at++) {
-    const uint8_t kind = sig->kinds[at];
-    if (kind == NS_ELEM_DESC || kind == NS_KEY_DESC || kind == NS_VAL_DESC) {
-      if (!fn_descriptor_argument(fn, kind, args, nargs, &out[used++])) {
-        return false;
-      }
-    } else if (kind == NS_CMP_FN && next < nargs && next > 0 && at + 1 < params) {
-      const MirTyData *receiver = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, args[0]));
-      const MirTy closure = mir_b_ty(&fn->b, args[next]);
-      const bool map = mir_ty_is_map_or_set(fn->cx->module, mir_b_ty(&fn->b, args[0])) && receiver->nargs >= 2;
-      const uint32_t thunk = receiver->kind == MK_LIST ? fn_sort_thunk(fn, receiver->elem, closure)
-                             : map                     ? fn_update_thunk(fn, receiver->args[1], closure)
-                                                       : MIR_NONE;
-      if (thunk == MIR_NONE) {
-        return false;
-      }
-      fn->update_thunk = map ? thunk : MIR_NONE;
-      fn->update_map = map ? mir_b_ty(&fn->b, args[0]) : MIR_NONE;
-      out[used++] = fn_emit0(fn, MOP_FuncAddr, mir_imm_func(thunk), MIR_PTR);
-      out[used++] = args[next++];
-      at++; /* the environment parameter is the closure the thunk calls */
-    } else if (kind == NS_HAS_RAW && next < nargs) {
-      if (!fn_has_raw_pair(fn, args[next++], &out[used])) {
-        return false;
-      }
-      used += 2;
-      at++; /* the payload parameter is the second half of the pair */
-    } else if (next < nargs) {
-      /* The runtime takes an owned operand it is given by address (`msrt_map_add`'s key and value). */
-      const bool declared = next > 0 && next < 32 && (fn->native_arg_moves >> next & 1u) != 0;
-      if ((declared || (kind == NS_ADDR_MUT && at > 0)) && used < 32 &&
-          mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, args[next]))) {
-        fn->native_moves |= 1u << used;
-      }
-      MirValue operand = args[next];
-      if ((fn->native_moves >> used & 1u) != 0 && spilled_by_address(fn, operand)) {
-        operand = fn_move_out_of_scope(fn, operand);
-      }
-      const bool taken = used < 32 && (fn->native_moves >> used & 1u) != 0;
-      out[used++] = kind == NS_ADDR_IN || kind == NS_ADDR_MUT ? spill_scalar(fn, operand, taken)
-                    : kind == NS_VALUE                         ? fn_native_scalar(fn, operand)
-                                                               : operand;
-      next++;
-    } else {
-      return false;
-    }
-  }
-  *count = used;
-  return next == nargs;
-}
-
-/* A scalar result a native writes through its trailing `*mut u8` parameter: the call gets a slot of the result's
- * type in place of the result, returned here, and the value is loaded from it once the call is made. */
-static MirValue scalar_result_slot(LowerFn *fn, const MsNativeSig *sig, MirTy ret) {
-  const bool scalar = ret == MIR_INT || ret == MIR_BOOL || ret == MIR_FLOAT || ret == MIR_FLOAT32;
-  const MirTyData *data = mir_ty_data(fn->cx->module, ret);
-  const bool optional = data->kind == MK_OPT && sig->status; /* answers whether it filled the slot */
-  const bool whole_value = optional && fn->native_value_ty == ret; /* a nullable value: the slot holds all of it */
-  const uint8_t last = sig->count > 0 ? sig->kinds[sig->count - 1] : NS_VALUE;
-  const bool text = optional && data->elem == MIR_STR && last == NS_STR_MUT; /* `to_string_radix`: a flag and a String */
-  /* An optional that is the whole value (`replace` on a list of optionals): the native writes all of it. */
-  const bool whole = data->kind == MK_OPT && !sig->status && sig->count > 0 && last == NS_ADDR_MUT;
-  const bool listed = optional && last == NS_VEC_MUT && data->elem != MIR_STR; /* `find_span`: a flag and a list */
-  if (!(scalar || optional || whole) || (last != NS_ADDR_MUT && last != NS_OUT_SCALAR && !text && !listed)) {
-    return MIR_NONE;
-  }
-  const MirValue slot = mir_b_slot(&fn->b, optional && !whole_value ? data->elem : ret);
-  if (text) { /* the runtime writes the String over an empty one */
-    mir_b_store(&fn->b, slot, mir_b_str_cstr(&fn->b, ""));
-  }
-  return slot;
-}
-
-
-/* A native that answers whether it filled the payload slot `slot`: the nullable holds the payload, or is none. */
-MirValue fn_optional_from_status(LowerFn *fn, MsName name, MirValue *wanted, uint32_t count, MirTy ret, MirValue slot) {
-  const uint32_t external = fn_runtime_extern(fn, name, wanted, count, MIR_UINT8);
-  const MirValue status = mir_b_call_rt(&fn->b, external, wanted, count);
-  const MirValue zero = mir_b_emit0(&fn->b, MOP_IConst, mir_imm_int(0), MIR_UINT8);
-  const MirValue present = mir_b_icmp(&fn->b, MCC_NE, status, zero);
-  const LowerPick pick = lower_pick_begin(&fn->b, present, ret, MM_MOVE);
-  const bool whole = fn->native_value_ty == ret;
-  const MirTy payload = whole ? ret : mir_ty_data(fn->cx->module, ret)->elem;
-  const MirValue value = mir_b_load_or_take(&fn->b, slot, payload, mir_needs_drop(fn->cx->module, payload));
-  const MirValue some = whole ? value : mir_b_opt_some(&fn->b, value, ret);
-  lower_pick_else(&fn->b, &pick, some);
-  const MirValue result = lower_pick_end(&fn->b, &pick, mir_b_opt_none(&fn->b, ret));
-  fn_own_if_drop(fn, result);
-  return result;
-}
+static bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSpan operation, uint32_t argc,
+                      const MirValue *args, MirTy ret, MirValue *out);
+static bool update_in_line(LowerFn *fn, MsName name, const MirValue *wanted, uint32_t count);
 
 /* Calls `name` with `wanted`, through a result slot when `slot` is set. */
 static MirValue call_native(LowerFn *fn, MsName name, MirValue *wanted, uint32_t count, MirTy ret, MirValue slot) {
-  if (slot == MIR_NONE && ret == MIR_VOID && fn_update_in_line(fn, name, wanted, count)) {
+  if (slot == MIR_NONE && ret == MIR_VOID && update_in_line(fn, name, wanted, count)) {
     return mir_b_unit(&fn->b);
   }
   if (slot == MIR_NONE) {
@@ -358,132 +108,277 @@ MirValue fn_operand_slot(LowerFn *fn, const MsExpr *expr, bool lookup) {
   return mir_b_slot_with(&fn->b, ty, value, owns);
 }
 
-/* Whether `expr` names a list through variables, fields and list elements only: borrowing it gives the list
- * where it lies, not a copy (a map element is read out as a copy). */
-bool lists_in_place(LowerFn *fn, const MsExpr *expr) {
-  MsExpr *container = NULL;
-  MsExpr *key = NULL;
-  if (expr->kind == MS_E_NAME) {
-    return true;
-  }
-  if (expr->kind == MS_E_MEMBER) {
-    return lists_in_place(fn, expr->u.member.left);
-  }
-  if (!ms_expr_index(expr, &container, &key)) {
-    return false;
-  }
-  MsTyTable *types = &fn->cx->program->types;
-  const MsTy owner = ms_ty_subst(types, ms_facts_type(fn->facts, container->id), fn->subst.vars, fn->subst.args, fn->subst.count);
-  return ms_ty_is(types, owner, MS_BUILTIN_List) && lists_in_place(fn, container);
-}
-
 /* `place?` where `place` can be changed: the method changes the optional's payload in place. */
 static bool is_try_place(LowerFn *fn, const MsExpr *place) {
   return place != NULL && place->kind == MS_E_UNARY && place->op == MS_U_TRY && fn_try_place_changeable(fn, place->u.bin.left);
 }
 
-/* `xs[i]` of a list held in place: whether `place` is one, and then `*addr` is the element's address (MIR_NONE
- * when the list or the index has no value). A method that changes the element does so where it lies. */
-bool fn_list_element_addr(LowerFn *fn, const MsExpr *place, MirValue *addr) {
-  MsExpr *container = NULL;
-  MsExpr *key = NULL;
-  *addr = MIR_NONE;
-  if (!ms_expr_index(place, &container, &key) || !fn_is_list(fn, container)) {
+static bool list_changeable(LowerFn *fn, const MsExpr *place, MirValue slot) {
+  if (slot != MIR_NONE) {
+    return true;
+  }
+  MsExpr *container = NULL, *key = NULL;
+  if (place != NULL && ms_expr_index(place, &container, &key) && fn_is_list(fn, container) && lists_in_place(fn, container)) {
     return false;
   }
-  if (!lists_in_place(fn, container)) { /* a list in a map entry or below one: its element lies at the entry's address */
-    MirTy element_ty = MIR_VOID;
-    return fn_place_changeable(fn, container) && fn_place_address(fn, place, addr, &element_ty);
+  return place != NULL && fn_place_changeable(fn, place);
+}
+
+static bool list_prepare(LowerFn *fn, const MsExpr *place, MirValue *slot) {
+  if (*slot == MIR_NONE) {
+    MirValue field = MIR_NONE;
+    if (fn_mutable_place_address(fn, place, false, true, &field)) {
+      *slot = field;
+    }
   }
-  const MirValue list = fn_expr(fn, container, LW_BORROW);
-  if (list == MIR_NONE) {
-    return false;
+  return list_changeable(fn, place, *slot);
+}
+
+static bool list_take(LowerFn *fn, const MsExpr *place, MirValue slot, MirTy list_ty, MirValue *owned, MirValue *record) {
+  *record = MIR_NONE;
+  if (slot != MIR_NONE) {
+    *owned = mir_b_take(&fn->b, slot, list_ty);
+    return true;
   }
-  const MirValue at = fn_expr(fn, key, LW_BORROW);
-  if (at != MIR_NONE) {
-    *addr = fn_checked_emit2(fn, MOP_ListAddr, list, at, mir_imm_none(), MIR_PTR);
+  return fn_take_field(fn, place, record, owned) || fn_take_place(fn, place, owned);
+}
+
+static bool list_begin(LowerFn *fn, const MsExpr *place, MirValue *slot, MirTy list_ty, MirValue *owned, MirValue *record) {
+  return list_prepare(fn, place, slot) && list_take(fn, place, *slot, list_ty, owned, record);
+}
+
+static bool list_put(LowerFn *fn, const MsExpr *place, MirValue slot, MirValue record, MirValue updated) {
+  if (record != MIR_NONE) {
+    return fn_put_field(fn, place, record, updated);
   }
+  if (slot == MIR_NONE) {
+    return fn_put_place(fn, place, updated);
+  }
+  mir_b_put(&fn->b, slot, updated);
   return true;
 }
 
-/* The address of the element or entry `place` (`xs[i]`, `m[k]`, `m[a][b]`) names, found once: a list index out of range or a
- * missing map key faults as a read does. A map in an element is reached through the address of its element, so the entry
- * lies where the owner holds it. `*ty` is the element's type. False when `place` is not such an index of a changeable place. */
-/* The container and key of an entry read written as an index (`m[k]`), as `m.get(k).get()`, or as `xs.get(i)`. */
-bool fn_entry_read_parts(LowerFn *fn, const MsExpr *place, MsExpr **container, MsExpr **key) {
-  return ms_own_entry_read_parts(fn->cx->program, fn->facts, place, container, key);
+static bool list_append(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue *args, MirValue *out) {
+  const MirTy list_ty = mir_b_ty(&fn->b, args[0]);
+  const MirTyData *list = mir_ty_data(fn->cx->module, list_ty);
+  MirValue owned, record;
+  if (list->kind != MK_LIST || mir_b_ty(&fn->b, args[1]) != list->elem ||
+      !list_begin(fn, place, &slot, list_ty, &owned, &record)) {
+    return false;
+  }
+  const MirValue updated = mir_b_emit2(&fn->b, MOP_ListPush, owned, args[1], mir_imm_none(), list_ty);
+  *out = mir_b_unit(&fn->b);
+  return list_put(fn, place, slot, record, updated);
 }
 
-bool fn_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr, MirTy *ty) {
-  MsExpr *container = NULL;
-  MsExpr *key = NULL;
-  /* A container named through variables, fields and list elements lies where its owner holds it, `var` or not: the checker
-   * lets a callee change an entry only where the receiver is `var`. */
-  if (!fn_entry_read_parts(fn, place, &container, &key) || !(fn_place_changeable(fn, container) || lists_in_place(fn, container))) {
+static bool list_pop(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue *args, MirTy ret, MirValue *out) {
+  const MirTy list_ty = mir_b_ty(&fn->b, args[0]);
+  const MirTyData *list = mir_ty_data(fn->cx->module, list_ty);
+  const MirTyData *result = mir_ty_data(fn->cx->module, ret);
+  MirValue owned, record;
+  if (list->kind != MK_LIST || result->kind != MK_OPT || result->elem != list->elem ||
+      !list_begin(fn, place, &slot, list_ty, &owned, &record)) {
     return false;
   }
-  MirValue holder = MIR_NONE;
-  MsExpr *outer = NULL;
-  MsExpr *outer_key = NULL;
-  if (ms_expr_index(container, &outer, &outer_key)) {
-    MirValue held = MIR_NONE;
-    MirTy held_ty = MIR_VOID;
-    if (!fn_place_address(fn, container, &held, &held_ty)) {
-      return false;
-    }
-    holder = mir_b_load(&fn->b, held, held_ty);
-  } else {
-    holder = fn_expr(fn, container, LW_BORROW);
-  }
-  if (holder == MIR_NONE) {
+  const MirBlock some = mir_b_new_block(&fn->b), none = mir_b_new_block(&fn->b), join = mir_b_new_block(&fn->b);
+  const MirValue answer = mir_b_add_block_param(&fn->b, join, ret, MM_MOVE);
+  const MirValue length = mir_b_list_len(&fn->b, owned);
+  mir_b_cond_enter(&fn->b, mir_b_icmp(&fn->b, MCC_GT, length, mir_b_iconst(&fn->b, 0)), some, none);
+  const MirValue index = mir_b_binop(&fn->b, MOP_ISub, length, mir_b_iconst(&fn->b, 1));
+  const MirValue item = mir_b_emit2(&fn->b, MOP_ListTake, owned, index, mir_imm_none(), list->elem);
+  const MirValue shorter = mir_b_emit1(&fn->b, MOP_ListDropLast, owned, mir_imm_int(1), list_ty);
+  if (!list_put(fn, place, slot, record, shorter)) {
     return false;
   }
-  const MirTyData *data = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, holder));
-  if (data->kind == MK_LIST) {
-    const MirValue at = fn_expr(fn, key, LW_BORROW);
-    if (at == MIR_NONE) {
-      return false;
-    }
-    *addr = fn_checked_emit2(fn, MOP_ListAddr, holder, at, mir_imm_none(), MIR_PTR);
-    *ty = data->elem;
-    return true;
-  }
-  const MirValue address = fn_entry_address(fn, holder, key, ty);
-  if (address == MIR_NONE) {
+  const MirValue found = mir_b_opt_some(&fn->b, item, ret);
+  mir_b_br(&fn->b, join, &found, 1);
+  mir_b_switch_to(&fn->b, none);
+  if (!list_put(fn, place, slot, record, owned)) {
     return false;
   }
-  const MirValue absent = mir_b_ptr_is_null(&fn->b, address);
-  const MirBlock miss = mir_b_new_block(&fn->b);
-  const MirBlock hit = mir_b_new_block(&fn->b);
-  mir_b_cond_enter(&fn->b, absent, miss, hit);
-  const MirValue key_slot = fn_operand_slot(fn, key, true); /* the key again, for the fault text only */
-  fn_fault_missing_key(fn, key_slot, mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, holder))->args[0]);
+  const MirValue missing = mir_b_opt_none(&fn->b, ret);
+  mir_b_br(&fn->b, join, &missing, 1);
+  mir_b_enter(&fn->b, join);
+  fn_own_if_drop(fn, answer);
+  *out = answer;
+  return true;
+}
+
+static MirValue checked_index(LowerFn *fn, MirValue index, MirValue length, int64_t kind) {
+  const MirValue inside = mir_b_emit2(&fn->b, MOP_ICmp, index, length, mir_imm_cc(MCC_ULT), MIR_BOOL);
+  const MirBlock hit = lower_branch_fail(&fn->b, inside, false, false);
+  (void)fn_rt_cstr3(fn, "msrt_post_list_index", mir_b_iconst(&fn->b, kind), index, length, MIR_VOID);
+  fn_unwind_exit(fn);
   mir_b_switch_to(&fn->b, hit);
-  *addr = address;
+  return index;
+}
+
+static void native_precheck(LowerFn *fn, const MsNativeSig *sig, MsTy owner, uint32_t argc, const MirValue *args) {
+  MsTyTable *types = &fn->cx->program->types;
+  if (sig == NULL || sig->checks == NULL || argc < 2 || !ms_ty_is(types, owner, MS_BUILTIN_List) ||
+      !mir_needs_drop(fn->cx->module, mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, args[0]))->elem)) {
+    return;
+  }
+  MirValue checked[4];
+  uint32_t count = 0;
+  checked[count++] = mir_b_list_len(&fn->b, args[0]);
+  for (uint32_t at = 1; at < argc && count < 4; at++) {
+    if (mir_b_ty(&fn->b, args[at]) == MIR_INT) {
+      checked[count++] = args[at];
+    }
+  }
+  (void)fn_runtime_call(fn, fn_rt_name(fn, sig->checks), checked, count, MIR_VOID);
+  LowerTaken taken[LOWER_MAX_ARGS];
+  uint32_t ntaken = 0;
+  const MirInstList *insts = &fn->b.func.blocks.ptr[fn->b.cur].insts;
+  for (uint32_t at = 1; at < argc && ntaken < LOWER_MAX_ARGS; at++) {
+    for (size_t index = insts->len; index > 0; index--) {
+      const MirInst *inst = &insts->ptr[index - 1];
+      if (inst->res == args[at]) {
+        if ((MirOp)inst->op == MOP_Take) {
+          taken[ntaken++] = (LowerTaken){.slot = inst->args[0], .value = args[at]};
+        }
+        break;
+      }
+    }
+  }
+  fn_unwind_site_forgetting(fn, MIR_NONE, taken, ntaken);
+}
+
+static bool list_set(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue *args, MirTy ret, MirValue *out) {
+  const MirTy list_ty = mir_b_ty(&fn->b, args[0]);
+  const MirTyData *list = mir_ty_data(fn->cx->module, list_ty);
+  const bool replace = ret != MIR_VOID;
+  if (list->kind != MK_LIST || mir_needs_drop(fn->cx->module, list->elem) || mir_b_ty(&fn->b, args[2]) != list->elem ||
+      (replace && ret != list->elem) || !list_prepare(fn, place, &slot)) {
+    return false;
+  }
+  const MirValue at = checked_index(fn, args[1], mir_b_list_len(&fn->b, args[0]), replace ? 4 : 2);
+  MirValue owned, record;
+  if (!list_take(fn, place, slot, list_ty, &owned, &record)) {
+    return false;
+  }
+  *out = replace ? mir_b_emit2(&fn->b, MOP_ListGetU, owned, at, mir_imm_none(), list->elem) : mir_b_unit(&fn->b);
+  const MirValue updated = mir_b_emit3(&fn->b, MOP_ListSetU, owned, at, args[2], mir_imm_none(), list_ty);
+  return list_put(fn, place, slot, record, updated);
+}
+
+static bool list_swap(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue *args, MirValue *out) {
+  const MirTy list_ty = mir_b_ty(&fn->b, args[0]);
+  const MirTyData *list = mir_ty_data(fn->cx->module, list_ty);
+  if (list->kind != MK_LIST || mir_needs_drop(fn->cx->module, list->elem) || !list_prepare(fn, place, &slot)) {
+    return false;
+  }
+  const MirValue length = mir_b_list_len(&fn->b, args[0]);
+  const MirValue first = checked_index(fn, args[1], length, 3);
+  const MirValue second = checked_index(fn, args[2], length, 3);
+  MirValue owned, record;
+  if (!list_take(fn, place, slot, list_ty, &owned, &record)) {
+    return false;
+  }
+  const MirValue a = mir_b_emit2(&fn->b, MOP_ListGetU, owned, first, mir_imm_none(), list->elem);
+  const MirValue b = mir_b_emit2(&fn->b, MOP_ListGetU, owned, second, mir_imm_none(), list->elem);
+  const MirValue half = mir_b_emit3(&fn->b, MOP_ListSetU, owned, first, b, mir_imm_none(), list_ty);
+  const MirValue updated = mir_b_emit3(&fn->b, MOP_ListSetU, half, second, a, mir_imm_none(), list_ty);
+  *out = mir_b_unit(&fn->b);
+  return list_put(fn, place, slot, record, updated);
+}
+
+static MsTy list_of(LowerFn *fn, MsTy elem) {
+  MsTyTable *types = &fn->cx->program->types;
+  for (size_t at = 1; at < types->rows.len; at++) {
+    const MsTyRow *row = &types->rows.ptr[at];
+    if (row->builtin == MS_BUILTIN_List && row->arg_count == 1) {
+      const MsTyDesc desc = {.name = row->name, .id = row->id, .kind = (MsTyKind)row->kind, .builtin = MS_BUILTIN_List,
+                             .def = row->def, .args = &elem, .arg_count = 1};
+      return ms_ty_intern(types, &desc);
+    }
+  }
+  return MS_TY_NONE;
+}
+
+static bool native_closing_take(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSpan operation, uint32_t argc,
+                                const MirValue *args, MirValue *out) {
+  static const struct {
+    bool is_list;
+    const char *op;
+    uint32_t argc;
+    const char *take_op;
+    bool single_elem;
+  } ops[] = {{true, "set", 3, "replace", true},
+             {true, "remove", 2, "remove_take", false},
+             {true, "splice", 4, "splice_take", false},
+             {false, "remove", 2, "remove_take", false},
+             {false, "add", 3, "add_take", false},
+             {false, "clear", 1, "clear_take", false}};
+  MsTyTable *types = &fn->cx->program->types;
+  const bool is_list = ms_ty_is(types, owner, MS_BUILTIN_List);
+  const bool is_map = ms_ty_is(types, owner, MS_BUILTIN_Map);
+  if ((!is_list && (!is_map || ms_ty_arg_count(types, owner) != 2)) || fn->closing == NULL) {
+    return false;
+  }
+  uint32_t match = MS_COUNT_OF(ops);
+  for (uint32_t at = 0; at < MS_COUNT_OF(ops); at++) {
+    if (ops[at].is_list == is_list && ops[at].argc == argc && ms_span_is_text(operation, ops[at].op)) {
+      match = at;
+      break;
+    }
+  }
+  if (match == MS_COUNT_OF(ops)) {
+    return false;
+  }
+  const MsTy elem = fn_subst(fn, ms_ty_args(types, owner)[is_list ? 0 : 1]);
+  if (!fn_temp_closes(fn, elem)) {
+    return false;
+  }
+  const MsTy removed = ops[match].single_elem ? elem : (is_list ? owner : list_of(fn, elem));
+  if (removed == MS_TY_NONE) {
+    return false;
+  }
+  const MirTy taken_ty = ops[match].single_elem ? mir_b_ty(&fn->b, args[2]) : fn_type(fn, fn_subst(fn, removed));
+  MirValue taken = MIR_NONE;
+  if (!native_on(fn, place, slot, owner, ms_span_of_text(ops[match].take_op), argc, args, taken_ty, &taken) || taken == MIR_NONE) {
+    return false;
+  }
+  fn_unwind_site(fn, taken);
+  if (!fn_close_replaced(fn, removed, taken)) {
+    return false;
+  }
+  *out = mir_b_unit(&fn->b);
   return true;
 }
 
-bool fn_mutable_place_address(LowerFn *fn, const MsExpr *place, bool include_closing_local,
-                              bool include_element_field, MirValue *addr) {
-  *addr = MIR_NONE;
-  if (place == NULL) {
+static bool update_in_line(LowerFn *fn, MsName name, const MirValue *wanted, uint32_t count) {
+  const uint32_t thunk = fn->update_thunk;
+  const MirTy map_ty = fn->update_map;
+  fn->update_thunk = MIR_NONE;
+  if (thunk == MIR_NONE || count != 7 || !ms_span_is_text(ms_names_span(&fn->cx->module->names, name), "msrt_map_update") ||
+      mir_b_ty(&fn->b, wanted[0]) != MIR_PTR) {
     return false;
   }
-  if (fn_list_element_addr(fn, place, addr)) {
-    return true;
+  const MsSpan probe_text = ms_span_of_text("msrt_map_get_ptr");
+  const MirRole role = fn_native_role(fn->cx->module, probe_text, map_ty);
+  if (role == MR_NONE || mir_needs_drop(fn->cx->module, mir_ty_data(fn->cx->module, map_ty)->args[1])) {
+    return false;
   }
-  MirTy entry_ty = MIR_VOID;
-  if (include_closing_local && fn_closing_local(fn, place, addr, &entry_ty)) {
-    return true;
+  MirParam *params = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirParam, 4);
+  for (uint32_t at = 0; at < 4; at++) {
+    params[at] = (MirParam){mir_b_ty(&fn->b, wanted[at]), MM_BORROW};
   }
-  if (place->kind == MS_E_MEMBER &&
-      (fn_field_address(fn, place, addr) || (include_element_field && fn_element_field_address(fn, place, addr)))) {
-    return true;
-  }
-  MsExpr *container = NULL;
-  MsExpr *key = NULL;
-  return ms_expr_index(place, &container, &key) && !fn_is_list(fn, container) &&
-         fn_place_address(fn, place, addr, &entry_ty);
+  const MirExtern def = {.name = mir_name(fn->cx->module, probe_text), .params = params, .nparams = 4, .ret = MIR_PTR,
+                         .role = (uint8_t)role};
+  const MirValue probe_args[4] = {wanted[0], wanted[1], wanted[2], wanted[3]};
+  const MirValue entry = mir_b_call_rt(&fn->b, mir_extern_intern(fn->cx->module, &def), probe_args, 4);
+  const MirValue absent = mir_b_ptr_is_null(&fn->b, entry);
+  const MirBlock miss = mir_b_new_block(&fn->b), hit = mir_b_new_block(&fn->b), join = mir_b_new_block(&fn->b);
+  mir_b_cond(&fn->b, absent, miss, hit);
+  mir_b_enter(&fn->b, hit);
+  (void)mir_b_call2(&fn->b, thunk, wanted[6], entry);
+  mir_b_jmp(&fn->b, join);
+  mir_b_enter(&fn->b, miss);
+  (void)fn_runtime_call(fn, name, wanted, count, MIR_VOID);
+  mir_b_jmp_enter(&fn->b, join);
+  return true;
 }
 
 /* A native that changes its receiver (`var` list or string): the receiver's value moves into a slot, the native
@@ -550,21 +445,16 @@ static MirValue scalar_at_inline(LowerFn *fn, MsName name, const MsNativeSig *si
   const MirValue ascii = mir_b_icmp(&fn->b, MCC_LT, byte, mir_b_iconst(&fn->b, 128));
   mir_b_br_if(&fn->b, ascii, join, &byte, 1, slow, NULL, 0);
   mir_b_enter(&fn->b, slow);
-  const MirValue other = call_native(fn, name, wanted, count, ret, scalar_result_slot(fn, sig, ret));
+  const MirValue other = call_native(fn, name, wanted, count, ret, fn_scalar_result_slot(fn, sig, ret));
   mir_b_br(&fn->b, join, &other, 1);
   mir_b_enter(&fn->b, join);
   return result;
 }
 
-/* Whether the operation is declared on a type variable (`v.to_string()` with a bound): the native has no name of
- * its own, the concrete receiver of the instance decides. */
 static bool generic_receiver(const LowerFn *fn, const MsCall *call) {
-  const MsTyTable *types = &fn->cx->program->types;
-  return ms_ty_kind(types, call->callee.owner) != MS_TY_NATIVE && ms_builtin_name(ms_ty_builtin(types, call->callee.owner))[0] == 0;
+  return !fn_is_standard_ty(fn->cx, call->callee.owner);
 }
 
-/* The standard form of a bodiless operation every value has (intrinsics.ms), read from its signature: an operation
- * that returns the receiver's own type is the structural copy, one that returns String is the text of the value. */
 static bool standard_form(LowerFn *fn, const MirValue *args, uint32_t count, MirTy ret, MirValue *out) {
   if (count != 1) {
     return false;
@@ -581,14 +471,10 @@ static bool standard_form(LowerFn *fn, const MirValue *args, uint32_t count, Mir
   return false;
 }
 
-/* `to_string` and `clone` on a value whose type the instance knows: the type's own method when it has one,
- * else the standard form (text through the shape, a structural copy). */
 static MirValue bound_native(LowerFn *fn, const MsExpr *callee, const MsCall *call, const MirValue *args, MirTy ret) {
   const MsSpan operation = ms_names_span(fn->cx->program->names, callee->u.member.name);
-  const MsTy receiver = ms_ty_subst(&fn->cx->program->types, fn_read_type(fn, callee->u.member.left),
-                                    fn->subst.vars, fn->subst.args, fn->subst.count);
+  const MsTy receiver = fn_subst(fn, fn_read_type(fn, callee->u.member.left));
   const uint32_t method = lower_operation_method(fn->cx, receiver, callee->u.member.name, NULL, 0, MS_TY_NONE);
-  /* A method of another arity or result type (`to_string(prefix)` beside the operation `to_string()`) is not the operation. */
   if (method != MIR_NONE && fn->cx->module->funcs.ptr[method].ret == ret && fn->cx->module->funcs.ptr[method].nparams == call->arg_count) {
     const MirValue result = mir_b_call(&fn->b, method, args, call->arg_count);
     fn_own_result(fn, result);
@@ -608,40 +494,32 @@ static MirValue bound_native(LowerFn *fn, const MsExpr *callee, const MsCall *ca
 
 MirValue fn_builtin_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, const MirValue *args, MirTy ret) {
   const MsSymbolId id = fn_symbol_at(fn->cx, call->callee.decl);
-  if (fn_is_c_function(fn, id)) {
-    return fn_c_function(fn, id, expr, call, args, call->arg_count, ret);
-  }
-  return fn_builtin_named(fn, id, call->arg_count, args, ret);
+  return fn_is_c_function(fn, id) ? fn_c_function(fn, id, expr, call, args, call->arg_count, ret)
+                                  : fn_builtin_named(fn, id, call->arg_count, args, ret);
 }
 
 MirValue fn_builtin_named(LowerFn *fn, MsSymbolId id, uint32_t arg_count, const MirValue *args, MirTy ret) {
   if (fn_is_c_function(fn, id)) {
     return fn_c_function(fn, id, NULL, NULL, args, arg_count, ret);
   }
-  const MsSymbol *symbol = &fn->cx->program->symbols.ptr[id];
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "msrt_");
-  ms_strbuild_append(&text, ms_names_span(fn->cx->program->names, symbol->name));
-  const MsName name = mir_name(fn->cx->module, ms_strbuild_span(&text));
-  ms_strbuild_free(&text);
+  const MsSpan sname = ms_names_span(fn->cx->program->names, fn->cx->program->symbols.ptr[id].name);
+  const MsName name = lower_fmt_name(fn->cx, "msrt_%.*s", (int)sname.len, (const char *)sname.ptr);
   const MsNativeSig *sig = ms_native_sig_find(ms_names_span(&fn->cx->module->names, name));
-  note_value_type(fn, args, arg_count);
+  fn_note_value_type(fn, args, arg_count);
   MirValue expanded;
-  /* The runtime cannot read a record of the program's own type, so building a map from entries is expanded here. */
-  if (sig == NULL && arg_count == 1 && ms_span_is_text(ms_names_span(fn->cx->program->names, symbol->name), "map_from_entries") &&
+  if (sig == NULL && arg_count == 1 && ms_span_is_text(sname, "map_from_entries") &&
       fn_map_from_entries(fn, args, ret, &expanded)) {
     return expanded;
   }
   MirValue wanted[NS_MAX_PARAMS];
   uint32_t count = 0;
   if (sig != NULL && arg_count <= NS_MAX_PARAMS &&
-      signature_arguments(fn, sig, args, arg_count, ret, wanted, &count)) {
-    return call_native(fn, name, wanted, count, ret, scalar_result_slot(fn, sig, ret));
+      fn_signature_arguments(fn, sig, args, arg_count, ret, wanted, &count)) {
+    return call_native(fn, name, wanted, count, ret, fn_scalar_result_slot(fn, sig, ret));
   }
   return fn_runtime_call(fn, name, args, arg_count, ret);
 }
 
-/* The runtime signature of `operation` on `owner`, and the runtime function's name. */
 static const MsNativeSig *native_sig_of(LowerFn *fn, MsTy owner, MsSpan operation, MsName *name) {
   const MsTyTable *types = &fn->cx->program->types;
   if (ms_span_is_text(operation, "to_string_radix")) {
@@ -654,7 +532,6 @@ static const MsNativeSig *native_sig_of(LowerFn *fn, MsTy owner, MsSpan operatio
       return ms_native_sig_find(ms_span_of_text(target));
     }
   }
-  /* A standard type with no builtin id (an extern type such as BytesBuilder) is named by its declaration. */
   const MsNativeSig *named = ms_native_sig_find_method(receiver_type_span(fn, owner), operation);
   *name = named != NULL ? mir_name(fn->cx->module, ms_span_of_text(named->name)) : runtime_name(fn, owner, operation);
   return named != NULL ? named : ms_native_sig_find(ms_names_span(&fn->cx->module->names, *name));
@@ -666,24 +543,17 @@ bool fn_native_changes_receiver(LowerFn *fn, MsTy owner, MsSpan operation, MirTy
   return sig != NULL && mutates_receiver(sig, ret);
 }
 
-/* `slot` is the address of the receiver's storage when the receiver is not a place of this function (a bound
- * method value): a native that changes its receiver writes through it. */
-bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSpan operation, uint32_t argc,
+static bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSpan operation, uint32_t argc,
                       const MirValue *args, MirTy ret, MirValue *out) {
-  /* `String.split` is declared `hold ... List[&String]`: its pieces view the receiver in place, so none is copied; the
-   * checker keeps the pieces from outliving the receiver, a temporary included. */
   if (ms_span_is_text(operation, "split") && argc == 2 && slot == MIR_NONE &&
       ms_ty_is(&fn->cx->program->types, owner, MS_BUILTIN_String)) {
     operation = ms_span_of_text("split_view");
   }
-  /* `List.slice` is declared `&List[T]!`: its result views the elements in place, so no element is copied. */
   if (ms_span_is_text(operation, "slice") && ms_ty_is(&fn->cx->program->types, owner, MS_BUILTIN_List)) {
     operation = ms_span_of_text("slice_view");
   }
-  if (fn_native_closing_take(fn, place, slot, owner, operation, argc, args, out)) {
-    return true;
-  }
-  if (fn_inline_scalar_method(fn, operation, args, argc, ret, out)) {
+  if (native_closing_take(fn, place, slot, owner, operation, argc, args, out) ||
+      fn_inline_scalar_method(fn, operation, args, argc, ret, out)) {
     return true;
   }
   MirValue wide_args[2];
@@ -697,15 +567,14 @@ bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSp
     }
   }
   MsName name;
-  note_value_type(fn, args, argc);
+  fn_note_value_type(fn, args, argc);
   const MsNativeSig *sig = native_sig_of(fn, owner, operation, &name);
-  fn_native_precheck(fn, sig, owner, argc, args);
+  native_precheck(fn, sig, owner, argc, args);
   const char *op = ms_native_op_find(ms_names_span(&fn->cx->module->names, name));
   if (op != NULL && fn_inline_scalar_op(fn, op, args, argc, ret, out)) {
     return true;
   }
   if (op != NULL && sig == NULL) {
-    /* A scalar native with no signature row: the operands are the C parameters, so the call is the fallback. */
     *out = fn_runtime_call(fn, name, args, argc, ret);
     return *out != MIR_NONE;
   }
@@ -713,31 +582,28 @@ bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSp
     return true;
   }
   if (sig == NULL) {
-    /* An operation every value has (`to_string`) is done by the walker over its shape. */
     if (argc == 0) {
       return false;
     }
-    /* A scalar with no runtime function of its own for the operation (its hash) is walked by its shape like any value;
-     * when no walker exists for the operation the caller finds the scalar's own form. */
     *out = fn_value_operation(fn, operation, args, argc, ret);
     return *out != MIR_NONE;
   }
   if (sig->inline_op != NULL) {
     const MsSpan inline_op = ms_span_of_text(sig->inline_op);
-    if ((ms_span_is_text(inline_op, "list_set") && argc == 3 && fn_list_set(fn, place, slot, args, ret, out)) ||
-        (ms_span_is_text(inline_op, "list_swap") && argc == 3 && fn_list_swap(fn, place, slot, args, out)) ||
-        (ms_span_is_text(inline_op, "list_append") && argc == 2 && fn_list_append(fn, place, slot, args, out)) ||
-        (ms_span_is_text(inline_op, "list_pop") && argc == 1 && fn_list_pop(fn, place, slot, args, ret, out))) {
+    if ((ms_span_is_text(inline_op, "list_set") && argc == 3 && list_set(fn, place, slot, args, ret, out)) ||
+        (ms_span_is_text(inline_op, "list_swap") && argc == 3 && list_swap(fn, place, slot, args, out)) ||
+        (ms_span_is_text(inline_op, "list_append") && argc == 2 && list_append(fn, place, slot, args, out)) ||
+        (ms_span_is_text(inline_op, "list_pop") && argc == 1 && list_pop(fn, place, slot, args, ret, out))) {
       return true;
     }
   }
   if (sig->status && mir_ty_data(fn->cx->module, ret)->kind == MK_ALT && slot == MIR_NONE &&
       fn_status_call(fn, name, UINT32_MAX, args, argc, ret, out)) {
-    return true; /* a `T!` operation: the runtime answers a status, the error is built from it */
+    return true;
   }
   MirValue wanted[NS_MAX_PARAMS];
   uint32_t count = 0;
-  if (argc <= NS_MAX_PARAMS && signature_arguments(fn, sig, args, argc, ret, wanted, &count)) {
+  if (argc <= NS_MAX_PARAMS && fn_signature_arguments(fn, sig, args, argc, ret, wanted, &count)) {
     if (sig->inline_op != NULL && ms_span_is_text(ms_span_of_text(sig->inline_op), "scalar_at") && argc >= 2 &&
         ret == MIR_INT && mir_b_ty(&fn->b, args[0]) == MIR_STR) {
       *out = scalar_at_inline(fn, name, sig, args, wanted, count, ret);
@@ -745,26 +611,24 @@ bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSp
     }
     if (slot != MIR_NONE && mutates_receiver(sig, ret)) {
       wanted[0] = slot;
-      *out = call_native(fn, name, wanted, count, ret, scalar_result_slot(fn, sig, ret));
+      *out = call_native(fn, name, wanted, count, ret, fn_scalar_result_slot(fn, sig, ret));
     } else if (mutates_receiver(sig, ret) && (fn_place_changeable(fn, place) || is_try_place(fn, place))) {
-      *out = call_changing(fn, place, name, wanted, count, ret, scalar_result_slot(fn, sig, ret));
+      *out = call_changing(fn, place, name, wanted, count, ret, fn_scalar_result_slot(fn, sig, ret));
     } else if (mutates_receiver(sig, ret) && argc > 0 && wanted[0] == args[0] && fn_fresh_owner(fn, args[0])) {
-      /* A temporary receiver (`[0].append(9)`): the native may regrow it through its slot, so the temporary's owner
-       * becomes the value the slot holds afterwards. */
       const MirTy ty = mir_b_ty(&fn->b, args[0]);
       const MirValue owned = fn_temp_closes(fn, owner) ? fn_pending_own(fn, owner, args[0]) : MIR_NONE;
-      if (owned != MIR_NONE) { /* a list of resources: its slot closes them where the scope ends, a fault included */
+      if (owned != MIR_NONE) {
         wanted[0] = owned;
-        *out = call_native(fn, name, wanted, count, ret, scalar_result_slot(fn, sig, ret));
+        *out = call_native(fn, name, wanted, count, ret, fn_scalar_result_slot(fn, sig, ret));
       } else {
         const MirValue held = mir_b_slot_with(&fn->b, ty, args[0], true);
         mir_b_disown(&fn->b, args[0]);
         wanted[0] = held;
-        *out = call_native(fn, name, wanted, count, ret, scalar_result_slot(fn, sig, ret));
+        *out = call_native(fn, name, wanted, count, ret, fn_scalar_result_slot(fn, sig, ret));
         fn_own(fn, fn_scope(fn), mir_b_take(&fn->b, held, ty));
       }
     } else {
-      *out = call_native(fn, name, wanted, count, ret, scalar_result_slot(fn, sig, ret));
+      *out = call_native(fn, name, wanted, count, ret, fn_scalar_result_slot(fn, sig, ret));
     }
     return true;
   }
@@ -782,9 +646,6 @@ bool fn_native_through(LowerFn *fn, MirValue slot, MsTy owner, MsSpan operation,
   return native_on(fn, NULL, slot, owner, operation, argc, args, ret, out);
 }
 
-/* An extern function a standard-library body calls by its runtime name (`msrt_list_distinct(self)`): when its
- * signature names element, key or value descriptors, or a trailing result, the operands are built as for the
- * method it implements. False when the signature needs none of that. */
 bool fn_signature_extern_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret, MirValue *out) {
   const MsNativeSig *sig = ms_native_sig_find(ms_names_span(&fn->cx->module->names, name));
   if (sig == NULL || nargs > NS_MAX_PARAMS) {
@@ -796,17 +657,14 @@ bool fn_signature_extern_call(LowerFn *fn, MsName name, const MirValue *args, ui
   }
   MirValue wanted[NS_MAX_PARAMS];
   uint32_t count = 0;
-  /* A trailing result parameter the plain call would leave out. */
-  described = described || (sig->count == nargs + 1 && is_result_kind(sig->kinds[sig->count - 1]) && ret != MIR_VOID);
-  if (!described || !signature_arguments(fn, sig, args, nargs, ret, wanted, &count)) {
+  described = described || (sig->count == nargs + 1 && fn_is_result_kind(sig->kinds[sig->count - 1]) && ret != MIR_VOID);
+  if (!described || !fn_signature_arguments(fn, sig, args, nargs, ret, wanted, &count)) {
     return false;
   }
-  *out = call_native(fn, name, wanted, count, ret, scalar_result_slot(fn, sig, ret));
+  *out = call_native(fn, name, wanted, count, ret, fn_scalar_result_slot(fn, sig, ret));
   return true;
 }
 
-/* Whether `operation` is one the checker gives every value of the receiver type (`ValueOperations`,
- * `CloneOperations` of intrinsics.ms): it has no runtime function of its own. */
 static bool is_universal_operation(const LowerFn *fn, MsTy receiver, MsSpan operation) {
   MsCheckProgram *program = fn->cx->program;
   MsMethodMatchList found = {0};
@@ -826,19 +684,17 @@ MirValue fn_native_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
     (void)fn_fail(fn, "a standard operation is called through a receiver");
     return MIR_NONE;
   }
-  /* The declaration names the operation: a written `xs[i] = v` is a call of `set`, not of a member `[]=`. */
   const MsTyTable *declared_types = &fn->cx->program->types;
   const MsMethodEntry *declared = fn_method_entry(fn->cx, call->callee.decl.module, call->callee.decl.node);
-  /* An interface operation's declaration is not a method: only an entry of the callee's own type names the call. */
   if (declared != NULL && ms_ty_row(declared_types, declared->receiver)->name != ms_ty_row(declared_types, call->callee.owner)->name) {
     declared = NULL;
   }
   const MsSpan operation = declared != NULL ? ms_names_span(fn->cx->program->names, declared->source->func.name)
                                             : ms_names_span(fn->cx->program->names, callee->u.member.name);
-  const MsTy read = ms_ty_subst(&fn->cx->program->types, fn_read_type(fn, callee->u.member.left), fn->subst.vars, fn->subst.args, fn->subst.count);
+  const MsTy read = fn_subst(fn, fn_read_type(fn, callee->u.member.left));
   if (ms_ty_is(declared_types, read, MS_BUILTIN_Ptr) || ms_ty_is(declared_types, read, MS_BUILTIN_ConstPtr) ||
       ms_ty_is(declared_types, read, MS_BUILTIN_CFn)) {
-    return fn_ptr_operation(fn, operation, args, call->arg_count, ret); /* a C pointer's own instructions */
+    return fn_ptr_operation(fn, operation, args, call->arg_count, ret);
   }
   if (fn_is_c_memory(fn, read) && ms_span_is_text(operation, "get") && call->arg_count == 2) {
     return fn_c_memory_get(fn, args[0], args[1], ret);
@@ -849,7 +705,6 @@ MirValue fn_native_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
   if (ms_span_is_text(operation, "pointer") && fn_is_c_pointer_owner(fn, read)) {
     return fn_c_pointer_method(fn, read, args, call->arg_count);
   }
-  /* A copy is the language's own `clone`, which the optimizer sees through (a copy of a last use becomes a move). */
   if (call->arg_count == 1 && ret == mir_b_ty(&fn->b, args[0]) && ms_span_is_text(operation, "clone") &&
       mir_needs_drop(fn->cx->module, ret)) {
     return fn_emit(fn, MOP_Clone, args, 1, (MirImm){0}, ret);
@@ -857,14 +712,10 @@ MirValue fn_native_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
   MsTy owner = call->callee.owner;
   const bool via_bound = generic_receiver(fn, call);
   if (via_bound) {
-    /* The instance knows the receiver: a standard type's operation is that type's own native. */
-    const MsTy receiver = ms_ty_subst(&fn->cx->program->types, fn_read_type(fn, callee->u.member.left),
-                                      fn->subst.vars, fn->subst.args, fn->subst.count);
-    const MsTyTable *table = &fn->cx->program->types;
-    if (ms_ty_kind(table, receiver) != MS_TY_NATIVE && ms_builtin_name(ms_ty_builtin(table, receiver))[0] == 0) {
+    if (!fn_is_standard_ty(fn->cx, read)) {
       return bound_native(fn, callee, call, args, ret);
     }
-    owner = receiver;
+    owner = read;
   }
   /* `read_all(..).get().decode_utf8()`: the receiver is a view of the payload of a Result that dies with the statement.
    * A native with a `_take` twin gets the payload itself, so the call can reuse its storage (`opt_bytetake`). */

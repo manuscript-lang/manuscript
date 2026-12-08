@@ -3,6 +3,7 @@
 #include "compiler/lower/lower_fn.h"
 
 #include "base/alloc.h"
+#include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_c_abi.h"
 
 static bool is_nullable_c_ptr(const MirModule *m, MirTy ty) {
@@ -273,6 +274,21 @@ MirValue fn_c_pointer_method(LowerFn *fn, MsTy owner, const MirValue *args, uint
   return joined;
 }
 
+static MirValue c_ptr_at(LowerFn *fn, MirValue base, MirValue index, MirTy elem_ty, uint32_t *size_out) {
+  const uint32_t bytes = c_element_size(fn, elem_ty);
+  if (size_out != NULL) {
+    *size_out = bytes;
+    if (bytes == 0) {
+      return MIR_NONE;
+    }
+  }
+  const MirValue stride = fn_emit(fn, MOP_IConst, NULL, 0, (MirImm){.tag = MI_INT, .i = (int64_t)bytes}, MIR_INT);
+  const MirValue mul[2] = {index, stride};
+  const MirValue offset = fn_emit(fn, MOP_IMul, mul, 2, (MirImm){0}, MIR_INT);
+  const MirValue moved[2] = {base, offset};
+  return fn_emit(fn, MOP_PtrAdd, moved, 2, (MirImm){0}, MIR_PTR);
+}
+
 /* The address of element `index` of `memory`, a `CMemory[T]` (fields `len` and `raw`), after its bounds check. The
  * check is `bounds.chk`, so it is the compiler's own: a build without checks leaves it out. */
 static MirValue c_memory_at(LowerFn *fn, MirValue memory, MirValue index, MirTy elem_ty) {
@@ -286,11 +302,7 @@ static MirValue c_memory_at(LowerFn *fn, MirValue memory, MirValue index, MirTy 
   const MirValue raw = fn_emit(fn, MOP_TypeGet, &memory, 1, (MirImm){.tag = MI_FIELD, .a = data->id, .b = 1}, def->fields[1].ty);
   const MirValue checked = fn_checked_emit2(fn, MOP_BoundsChk, index, length, mir_imm_none(), MIR_INT);
   const MirValue base = fn_emit(fn, MOP_OptGet, &raw, 1, (MirImm){0}, MIR_PTR);
-  const MirValue size = fn_emit(fn, MOP_IConst, NULL, 0, (MirImm){.tag = MI_INT, .i = (int64_t)c_element_size(fn, elem_ty)}, MIR_INT);
-  const MirValue scaled[2] = {checked, size};
-  const MirValue offset = fn_emit(fn, MOP_IMul, scaled, 2, (MirImm){0}, MIR_INT);
-  const MirValue moved[2] = {base, offset};
-  return fn_emit(fn, MOP_PtrAdd, moved, 2, (MirImm){0}, MIR_PTR);
+  return c_ptr_at(fn, base, checked, elem_ty, NULL);
 }
 
 MirValue fn_c_memory_get(LowerFn *fn, MirValue memory, MirValue index, MirTy elem_ty) {
@@ -330,16 +342,13 @@ MirValue fn_c_function(LowerFn *fn, MsSymbolId id, const MsExpr *expr, const MsC
   }
   if (ms_span_is_text(name, "const_ptr_at") && argc == 2 && call != NULL &&
       call->type_arg_count >= 1) {
-    const uint32_t bytes = c_element_size(fn, fn_type(fn, call->type_args[0]));
+    uint32_t bytes = 0;
+    const MirValue shifted = c_ptr_at(fn, args[0], args[1], fn_type(fn, call->type_args[0]), &bytes);
     if (bytes == 0) {
       (void)fn_fail(fn, "`%.*s` needs a C value or C struct", (int)name.len, (const char *)name.ptr);
       return MIR_NONE;
     }
-    const MirValue size = fn_emit(fn, MOP_IConst, NULL, 0, (MirImm){.tag = MI_INT, .i = (int64_t)bytes}, MIR_INT);
-    const MirValue scaled[2] = {args[1], size};
-    const MirValue offset = fn_emit(fn, MOP_IMul, scaled, 2, (MirImm){0}, MIR_INT);
-    const MirValue moved[2] = {args[0], offset};
-    return fn_emit(fn, MOP_PtrAdd, moved, 2, (MirImm){0}, MIR_PTR);
+    return shifted;
   }
   if ((ms_span_is_text(name, "bytes_ptr") || ms_span_is_text(name, "list_ptr")) && argc == 1) {
     return list_or_bytes_data_ptr(fn, args[0]);
@@ -439,21 +448,13 @@ static void c_array_bounds_check(LowerFn *fn, MirValue idx, uint32_t len) {
   (void)fn_checked_emit2(fn, MOP_BoundsChk, idx, limit, mir_imm_none(), MIR_INT);
 }
 
-static MirValue c_array_elem_ptr(LowerFn *fn, MirValue slot, MirValue idx, MirTy elem_ty) {
-  const MirValue stride = fn_emit(fn, MOP_IConst, NULL, 0, (MirImm){.tag = MI_INT, .i = (int64_t)c_element_size(fn, elem_ty)}, MIR_INT);
-  const MirValue mul[2] = {idx, stride};
-  const MirValue offset = fn_emit(fn, MOP_IMul, mul, 2, (MirImm){0}, MIR_INT);
-  const MirValue add[2] = {slot, offset};
-  return fn_emit(fn, MOP_PtrAdd, add, 2, (MirImm){0}, MIR_PTR);
-}
-
 MirValue fn_c_array_get(LowerFn *fn, MirValue arr, MirValue idx, MirTy arr_ty, uint32_t len, MirTy elem_ty) {
   c_array_bounds_check(fn, idx, len);
   const MirValue slot = c_layout_slot(fn, arr_ty);
   if (!c_store_val(fn, slot, arr, arr_ty)) {
     return MIR_NONE;
   }
-  return c_load_val(fn, c_array_elem_ptr(fn, slot, idx, elem_ty), elem_ty);
+  return c_load_val(fn, c_ptr_at(fn, slot, idx, elem_ty, NULL), elem_ty);
 }
 
 MirValue fn_c_array_set(LowerFn *fn, MirValue arr, MirValue idx, MirValue val, MirTy arr_ty, uint32_t len, MirTy elem_ty) {
@@ -462,7 +463,7 @@ MirValue fn_c_array_set(LowerFn *fn, MirValue arr, MirValue idx, MirValue val, M
   if (!c_store_val(fn, slot, arr, arr_ty)) {
     return MIR_NONE;
   }
-  if (!c_store_val(fn, c_array_elem_ptr(fn, slot, idx, elem_ty), val, elem_ty)) {
+  if (!c_store_val(fn, c_ptr_at(fn, slot, idx, elem_ty, NULL), val, elem_ty)) {
     return MIR_NONE;
   }
   return c_load_val(fn, slot, arr_ty);
@@ -564,5 +565,146 @@ bool fn_c_errno_info(const LowerFn *fn, MsTy ty, MsTy *inner_out, bool *is_last_
     *is_last_error = is_last;
   }
   return true;
+}
+
+/* ---- CFn[F]: C function pointers ---- */
+
+static MirTy c_entry_word(MirTy ty) {
+  switch (ty) {
+  case MIR_BOOL: case MIR_INT8: case MIR_INT16: case MIR_INT32: case MIR_UINT8: case MIR_UINT16: case MIR_UINT32:
+    return MIR_INT;
+  case MIR_FLOAT32:
+    return MIR_FLOAT;
+  default:
+    return ty;
+  }
+}
+
+static MirValue c_entry_low_bits(MirBuilder *b, MirValue word, uint32_t bits, bool is_signed) {
+  if (!is_signed) {
+    return mir_b_binop(b, MOP_And, word, mir_b_iconst(b, (int64_t)((UINT64_C(1) << bits) - 1)));
+  }
+  const MirValue shift = mir_b_iconst(b, (int64_t)(64 - bits));
+  return mir_b_binop(b, MOP_Sshr, mir_b_binop(b, MOP_Shl, word, shift), shift);
+}
+
+static MirValue c_entry_rebuild(MirBuilder *b, MirValue word, MirTy ty) {
+  if (ty == MIR_FLOAT32) {
+    const MirValue bits = mir_b_emit1(b, MOP_FBits, word, mir_imm_int(64), MIR_INT);
+    return mir_b_emit1(b, MOP_BitsF, bits, mir_imm_int(32), MIR_FLOAT32);
+  }
+  if (ty == MIR_BOOL) {
+    const MirValue low = c_entry_low_bits(b, word, 8, false);
+    return mir_b_emit2(b, MOP_ICmp, low, mir_b_iconst(b, 0), mir_imm_cc(MCC_NE), MIR_BOOL);
+  }
+  const uint32_t bits = fn_c_value_size(ty) * 8u;
+  if (bits == 0 || bits == 64) {
+    return word;
+  }
+  const bool is_signed = ty == MIR_INT8 || ty == MIR_INT16 || ty == MIR_INT32;
+  return mir_b_emit1(b, MOP_Conv, c_entry_low_bits(b, word, bits, is_signed), mir_imm_none(), ty);
+}
+
+static MirValue c_entry_result(MirBuilder *b, MirValue value, MirTy ty) {
+  if (ty == MIR_BOOL) {
+    return mir_b_emit1(b, MOP_B2I, value, mir_imm_none(), MIR_INT);
+  }
+  if (ty == MIR_FLOAT32) {
+    const MirValue bits = mir_b_emit1(b, MOP_FBits, value, mir_imm_int(32), MIR_INT);
+    return mir_b_emit1(b, MOP_BitsF, bits, mir_imm_int(64), MIR_FLOAT);
+  }
+  return c_entry_word(ty) == ty ? value : mir_b_emit1(b, MOP_Conv, value, mir_imm_none(), MIR_INT);
+}
+
+static uint32_t callback_entry(LowerFn *fn, uint32_t callee) {
+  MirModule *module = fn->cx->module;
+  const MirFunc target = module->funcs.ptr[callee];
+  const MsSpan callee_name = ms_names_span(&module->names, target.name);
+  const MsName name = lower_fmt_name(fn->cx, "cfn.%.*s", (int)callee_name.len, (const char *)callee_name.ptr);
+  const uint32_t existing = mir_func_by_name(module, name);
+  if (existing != MIR_NONE) {
+    return existing;
+  }
+  MirParam *wide = MS_ARENA_NEW_ARRAY(&module->arena, MirParam, (size_t)target.nparams + 1);
+  for (uint32_t i = 0; i < target.nparams; i++) {
+    wide[i] = target.params[i];
+    wide[i].ty = c_entry_word(target.params[i].ty);
+  }
+  MirBuilder b;
+  mir_b_init(&b, module, name, wide, target.nparams, c_entry_word(target.ret));
+  MirValue *args = MS_ARENA_NEW_ARRAY(&module->arena, MirValue, (size_t)target.nparams + 1);
+  mir_b_params(&b, args, target.nparams);
+  for (uint32_t i = 0; i < target.nparams; i++) {
+    args[i] = c_entry_rebuild(&b, args[i], target.params[i].ty);
+  }
+  const uint32_t guard = mir_extern_get(module, ms_span_of_text("msrt_c_callback_enter"), NULL, 0, MIR_VOID, false, MR_NONE);
+  (void)mir_b_call_rt(&b, guard, NULL, 0);
+  const MirValue result = mir_b_call(&b, callee, args, target.nparams);
+  mir_b_ret(&b, target.ret == MIR_VOID ? MIR_NONE : c_entry_result(&b, result, target.ret));
+  const uint32_t id = lower_b_finish(&b);
+  if (id == MIR_NONE) {
+    (void)fn_fail(fn, "a function handed to C could not be built");
+    return MIR_NONE;
+  }
+  module->funcs.ptr[id].linkage = ML_INTERNAL;
+  return id;
+}
+
+MirValue fn_c_callback_address(LowerFn *fn, const MsExpr *expr) {
+  const MsExpr *named = expr->u.call.args.len == 1 ? expr->u.call.args.ptr[0].value : NULL;
+  const MsRef *ref = named != NULL && named->kind == MS_E_NAME ? ms_facts_ref(fn->facts, named->id) : NULL;
+  if (ref == NULL || ref->kind != MS_REF_FUNCTION) {
+    (void)fn_fail(fn, "`c_fn` needs the name of a top-level function");
+    return MIR_NONE;
+  }
+  const MsSymbolId id = fn_symbol_at(fn->cx, ref->decl);
+  const LowerTarget target = lower_symbol_target(fn->cx, id);
+  if (id == 0 || target.nvariables != 0) {
+    (void)fn_fail(fn, "`c_fn` needs a function with no type parameters");
+    return MIR_NONE;
+  }
+  const uint32_t callee = lower_instance(fn->cx, &target, NULL, 0, &fn->subst);
+  const uint32_t entry = callee == MIR_NONE ? MIR_NONE : callback_entry(fn, callee);
+  return entry == MIR_NONE ? MIR_NONE : fn_emit0(fn, MOP_FuncAddr, mir_imm_func(entry), MIR_PTR);
+}
+
+bool fn_is_c_function_pointer(LowerFn *fn, const MsExpr *callee) {
+  return ms_ty_is(&fn->cx->program->types, fn_subst(fn, fn_read_type(fn, callee)), MS_BUILTIN_CFn);
+}
+
+MirValue fn_call_c_function_pointer(LowerFn *fn, const MsExpr *expr) {
+  MsTyTable *types = &fn->cx->program->types;
+  const MsExpr *callee = expr->u.call.callee;
+  const MsTy checked = fn_subst(fn, fn_read_type(fn, callee));
+  const MsTy signature = ms_ty_arg_count(types, checked) == 1 ? ms_ty_args(types, checked)[0] : MS_TY_NONE;
+  const uint32_t count = signature == MS_TY_NONE ? 0 : (uint32_t)ms_ty_param_count(types, signature);
+  if (signature == MS_TY_NONE || ms_ty_kind(types, signature) != MS_TY_FUNCTION || expr->u.call.args.len != count) {
+    (void)fn_fail(fn, "a call through a C function pointer does not match its type");
+    return MIR_NONE;
+  }
+  MirParam *params = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirParam, (size_t)count + 1);
+  MirValue *args = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirValue, (size_t)count + 1);
+  const uint32_t cwb_mark = fn->nc_writebacks;
+  params[0] = (MirParam){MIR_PTR, MM_BORROW};
+  args[0] = fn_expr(fn, callee, LW_BORROW);
+  if (args[0] == MIR_NONE) {
+    return MIR_NONE;
+  }
+  for (uint32_t index = 0; index < count; index++) {
+    const MsTy param = fn_subst(fn, ms_ty_params(types, signature)[index].ty);
+    params[index + 1] = (MirParam){fn_type(fn, param), MM_BORROW};
+    args[index + 1] = fn_expr(fn, expr->u.call.args.ptr[index].value, LW_BORROW);
+    if (args[index + 1] == MIR_NONE) {
+      fn->nc_writebacks = cwb_mark;
+      return MIR_NONE;
+    }
+  }
+  const MsTy result = fn_subst(fn, ms_ty_result(types, signature));
+  const MirTy ret = result == MS_TY_NONE ? MIR_VOID : fn_type(fn, result);
+  const MirExtern def = {.name = mir_name(fn->cx->module, ms_span_of_text("cfn.call")),
+                         .params = params, .nparams = count + 1, .ret = ret, .c_abi = true, .indirect = true};
+  mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
+  const MirValue answer = mir_b_call_rt(&fn->b, mir_extern_intern(fn->cx->module, &def), args, count + 1);
+  return fn_c_writebacks_finish(fn, cwb_mark) ? answer : MIR_NONE;
 }
 
