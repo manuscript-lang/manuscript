@@ -108,24 +108,24 @@ static uint32_t bf_build_append(MirModule *m, uint32_t slow_ext, const MirExtern
   mir_b_params(&b, ps, 2);
   const bool typed = e->params[1].ty == MIR_UINT8;
   const MirValue byte = e->params[1].ty == MIR_INT ? ps[1] : mir_b_emit1(&b, MOP_Conv, ps[1], mir_imm_none(), MIR_INT);
-  MirValue len = reserved ? MIR_NONE : ob_load(&b, ps[0], 8, MIR_INT);
+  MirValue len = reserved ? MIR_NONE : ob_load_header(&b, ps[0], 8, MIR_INT);
   MirBlock slow = MIR_NONE;
   if (!reserved || !typed) {
     MirValue ok = typed ? MIR_NONE : ob_icmp_k(&b, MCC_ULE, byte, 255);
     if (!reserved) {
-      const MirValue has_room = mir_b_icmp(&b, MCC_ULT, len, ob_load(&b, ps[0], 16, MIR_INT));
+      const MirValue has_room = mir_b_icmp(&b, MCC_ULT, len, ob_load_header(&b, ps[0], 16, MIR_INT));
       ok = typed ? has_room : ob_and(&b, ok, has_room);
     }
     const MirBlock fast = mir_b_new_block(&b);
     slow = mir_b_new_block(&b);
     mir_b_cond_enter(&b, ok, fast, slow);
   }
-  const MirValue data = ob_load(&b, ps[0], 0, MIR_PTR);
+  const MirValue data = ob_load_header(&b, ps[0], 0, MIR_PTR);
   if (reserved) {
-    len = ob_load(&b, ps[0], 8, MIR_INT);
+    len = ob_load_header(&b, ps[0], 8, MIR_INT);
   }
   ob_storeu(&b, ob_past(&b, data, len), byte, 1);
-  mir_b_store(&b, ob_add(&b, ps[0], 8), ob_int(&b, MOP_IAdd, len, 1));
+  ob_store_header(&b, ob_add(&b, ps[0], 8), ob_int(&b, MOP_IAdd, len, 1));
   mir_b_ret(&b, MIR_NONE);
   if (slow != MIR_NONE) {
     mir_b_switch_to(&b, slow);

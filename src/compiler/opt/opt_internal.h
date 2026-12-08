@@ -257,6 +257,20 @@ static inline MirValue ob_load(MirBuilder *b, MirValue base, int64_t at, MirTy t
   return mir_b_load(b, ob_add(b, base, at), ty);
 }
 
+/* A load or store of a field of a list or bytes header through a pointer. The emitter tags it as header memory, which no
+ * element store aliases, so a loop that stores bytes keeps the length and data pointer in registers. */
+static inline MirValue ob_load_header(MirBuilder *b, MirValue base, int64_t at, MirTy ty) {
+  MirImm imm = mir_imm_ty(ty);
+  imm.b = 2;
+  return mir_b_emit1(b, MOP_Load, ob_add(b, base, at), imm, ty);
+}
+
+static inline void ob_store_header(MirBuilder *b, MirValue addr, MirValue v) {
+  MirImm imm = mir_imm_none();
+  imm.b = 2;
+  (void)mir_b_emit2(b, MOP_Store, addr, v, imm, MIR_NONE);
+}
+
 static inline MirValue ob_loadu(MirBuilder *b, MirValue p, int64_t width) {
   return mir_b_emit1(b, MOP_PtrLoadU, p, (MirImm){.tag = MI_INT, .i = width}, MIR_INT);
 }
