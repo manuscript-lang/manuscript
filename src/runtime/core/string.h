@@ -18,14 +18,14 @@ void msrt_string_append(const MsString *a, const MsString *b, MsString *out);
 void msrt_string_reserve(MsString *s, int64_t bytes);
 void msrt_string_repeat(const MsString *s, int64_t count, MsString *out);
 void msrt_string_reverse(const MsString *a, MsString *out);
-/* ms-sig: msrt_string_trim(s: *const StrVal, out: *mut StrVal) @borrows @leaf */
+/* ms-sig: msrt_string_trim(s: *const StrVal, out: *mut StrVal) @leaf */
 void msrt_string_trim(const MsString *s, MsString *out);
-/* ms-sig: msrt_string_trim_start(s: *const StrVal, out: *mut StrVal) @borrows @leaf */
+/* ms-sig: msrt_string_trim_start(s: *const StrVal, out: *mut StrVal) @leaf */
 void msrt_string_trim_start(const MsString *s, MsString *out);
-/* ms-sig: msrt_string_trim_end(s: *const StrVal, out: *mut StrVal) @borrows @leaf */
+/* ms-sig: msrt_string_trim_end(s: *const StrVal, out: *mut StrVal) @leaf */
 void msrt_string_trim_end(const MsString *s, MsString *out);
 void msrt_string_slice(const MsString *s, int64_t start, int64_t end, MsString *out);
-/* ms-sig: msrt_string_view(s: *const StrVal, start: i64, end: i64, out: *mut StrVal) @borrows
+/* ms-sig: msrt_string_view(s: *const StrVal, start: i64, end: i64, out: *mut StrVal)
  * */
 void msrt_string_view(const MsString *s, int64_t start, int64_t end, MsString *out);
 int64_t msrt_string_hash(const MsString *s);
@@ -66,7 +66,7 @@ uint8_t msrt_string_from_scalars(const MsList *values, MsString *out);
 void msrt_string_to_bytes(const MsString *s, MsList *out);
 /* ms-sig: msrt_string_into_bytes(s: *mut StrVal, out: *mut VecVal) @leaf @end */
 void msrt_string_into_bytes(MsString *s, MsList *out);
-/* ms-sig: msrt_string_view_bytes(s: *const StrVal, out: *mut VecVal) @borrows @end */
+/* ms-sig: msrt_string_view_bytes(s: *const StrVal, out: *mut VecVal) @end */
 void msrt_string_view_bytes(const MsString *s, MsList *out);
 /* ms-sig: msrt_string_index_any(s: *const StrVal, set: *const StrVal, out: *mut i64) -> u8
  * @leaf @end */

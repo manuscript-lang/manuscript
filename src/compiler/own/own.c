@@ -363,36 +363,17 @@ static bool external_function_is_fresh(const MsCheckProgram *program, const MsCa
 }
 
 static bool native_result_is_fresh(const MsCheckProgram *program, const MsCall *call) {
-  MsTy receiver = MS_TY_NONE;
-  MsName name = 0;
   const MsFunc *func = ms_own_find_func(program, &call->callee);
   const MsMethodEntry *method = ms_check_method_at(program, call->callee.decl.module, call->callee.decl.node);
-  if (method != NULL) {
-    receiver = method->receiver;
-    name = method->name;
-  }
-  if (func != NULL && receiver == MS_TY_NONE && func->external) {
+  if (method == NULL && func != NULL && func->external) {
     return external_function_is_fresh(program, call, func);
   }
-  if (func != NULL && receiver == MS_TY_NONE) {
-    const MsCallArg *first = call->arg_count > 0 ? &call->args[0] : NULL;
-    if (first != NULL && first->node.node != 0 && first->node.module < program->modules.len) {
-      receiver = ms_facts_type(&program->modules.ptr[first->node.module].facts, first->node.node);
-      name = func->name;
-    }
-  }
-  if (receiver == MS_TY_NONE) {
+  const bool receiver_known = method != NULL || (func != NULL && call->arg_count > 0 && call->args[0].node.node != 0 &&
+                                                 call->args[0].node.module < program->modules.len);
+  if (!receiver_known) {
     return false;
   }
-  const MsCallArg *first = call->arg_count > 0 ? &call->args[0] : NULL;
-  if (first != NULL && first->source == MS_ARG_WRITTEN && first->node.node != 0 && first->node.module < program->modules.len) {
-    const MsTy actual = ms_facts_type(&program->modules.ptr[first->node.module].facts, first->node.node);
-    receiver = actual != MS_TY_NONE ? actual : receiver;
-  }
-  const char *type_name = ms_builtin_name(ms_ty_builtin(&program->types, receiver));
-  const MsSpan operation = ms_names_span(program->names, name);
-  const MsNativeSig *sig = ms_native_sig_find_method(ms_span_of_text(type_name), operation);
-  return sig == NULL || !sig->borrows;
+  return !ms_ty_result_ref(&program->types, call->callee_ty);
 }
 
 static const MsMethod *find_method(const MsCheckProgram *program, const MsRef *ref) {
