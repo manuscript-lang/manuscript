@@ -1,11 +1,8 @@
-/* compiler/mir/mir_elab_state.c: the move-state dataflow of drop elaboration: the state of the owners in
- * scope, its transfer function over one instruction, the join of two states, and the fixpoint. */
+/* compiler/mir/mir_elab_state.c: the move-state dataflow of drop elaboration. */
 #include "base/sort.h"
 #include "compiler/mir/mir_elab.h"
 
 /* ---- states ---- */
-
-bool el_tagged(const ElCx *cx, MirValue value);
 
 static ElSt el_part(ElCx *cx, uint32_t alt, uint32_t cs, uint32_t mask) {
   for (uint32_t index = 0; index < cx->nparts; index++) {
@@ -27,21 +24,10 @@ static ElSt el_part(ElCx *cx, uint32_t alt, uint32_t cs, uint32_t mask) {
   return EL_PLAIN_KINDS + cx->nparts++;
 }
 
-bool el_is_part(ElSt state) {
-  return state >= EL_PLAIN_KINDS;
-}
-
-const ElPart *el_part_of(const ElCx *cx, ElSt state) {
-  return &cx->parts[state - EL_PLAIN_KINDS];
-}
-
-static bool el_is_odd(ElSt state) {
-  return state == EL_MAYBE || state == EL_MAYBE_CLOSED || state == EL_CLOSED_OR_MOVED;
-}
-
-static uint64_t pack(MirValue value, ElSt kind) {
-  return (uint64_t)value << 32 | kind;
-}
+bool el_is_part(ElSt state) { return state >= EL_PLAIN_KINDS; }
+const ElPart *el_part_of(const ElCx *cx, ElSt state) { return &cx->parts[state - EL_PLAIN_KINDS]; }
+static bool el_is_odd(ElSt s) { return s == EL_MAYBE || s == EL_MAYBE_CLOSED || s == EL_CLOSED_OR_MOVED; }
+static uint64_t pack(MirValue value, ElSt kind) { return (uint64_t)value << 32 | kind; }
 
 void el_push(ElCx *cx, ElState *state, MirValue value, ElSt kind) {
   if (kind == EL_LIVE && el_tagged(cx, value) && cx->tag_kind[value] == 0 && !state->tainted) {
@@ -100,7 +86,7 @@ void el_remove(ElCx *cx, ElState *state, MirValue value) {
     return;
   }
   if (!state->tainted && state->tip != NULL && state->tip->v == value) {
-    state->tip = (ElNode *)(uintptr_t)state->tip->next; /* the newest owner leaves: the list is a stack */
+    state->tip = (ElNode *)(uintptr_t)state->tip->next;
   } else {
     state->tainted = true;
   }
@@ -119,7 +105,6 @@ ElOwner *el_owners(ElCx *cx, const ElState *state, uint32_t *count) {
   return out;
 }
 
-/* Orders owners by definition position, for ms_sort. */
 int64_t el_owner_by_position(uint8_t *env, const uint8_t *x, const uint8_t *y) {
   (void)env;
   ElOwner a, b;
@@ -146,16 +131,7 @@ ElOwner *el_odd(ElCx *cx, const ElState *state, uint32_t *count) {
   return out;
 }
 
-/* Equal states are the common join: the shared trees say so without reading an entry. */
-static bool el_state_equal(const ElState *x, const ElState *y) {
-  return posmap_same_values(&x->seq, &y->seq);
-}
-
-/* ---- tags ---- */
-
-bool el_tagged(const ElCx *cx, MirValue value) {
-  return value < cx->nvalues0 && cx->tag_scope[value] >= 0;
-}
+bool el_tagged(const ElCx *cx, MirValue value) { return value < cx->nvalues0 && cx->tag_scope[value] >= 0; }
 
 bool el_is_slot_owner(const ElCx *cx, MirValue value) {
   return mir_value_ty(cx->f, value) == MIR_PTR && el_tagged(cx, value) && cx->tag_kind[value] >= 2;
@@ -163,10 +139,6 @@ bool el_is_slot_owner(const ElCx *cx, MirValue value) {
 
 /* ---- transfer ---- */
 
-/* The owner `value` left the scope's hands on this path. A slot owner or a disowned owner stays tracked as
- * moved: its cleanup entry or the exits after it still act on it, and so does an owner a scope registers again at a later
- * exit (a variable's value), which must not be owned anew once it moved. Any other owner needs nothing from here
- * on, so its entry goes: keeping one per moved temporary made every block's state grow with the function. */
 static void finish_owner(ElCx *cx, ElState *state, MirValue value) {
   const bool tracked = (el_tagged(cx, value) && cx->tag_kind[value] >= 2) || mh_has(&cx->disown_moves, value) ||
                        mh_has(&cx->reowned, value);
@@ -187,7 +159,6 @@ static bool el_consume_value(ElCx *cx, ElState *state, MirValue value) {
     return true;
   }
   if (kind == EL_MOVED) {
-    /* Disowned, then consumed by the op that takes it. */
     return mh_has(&cx->disown_moves, value) || el_fail(cx, "%%%u is consumed after it was moved", value);
   }
   if (kind == EL_MAYBE || kind == EL_CLOSED_OR_MOVED) {
@@ -207,8 +178,6 @@ static const char *kind_name(ElSt kind) {
 static bool apply_disown(ElCx *cx, ElState *state, MirValue value) {
   ElSt kind = 0;
   if (el_is_slot_owner(cx, value)) {
-    /* A memory slot owner whose value moved out stays tracked: its entry is cancelled and the scope end
-     * closes nothing for it on this path. */
     if (!el_get(state, value, &kind) || kind == EL_MOVED) {
       return true;
     }
@@ -218,8 +187,6 @@ static bool apply_disown(ElCx *cx, ElState *state, MirValue value) {
     }
     return el_fail(cx, "slot owner %%%u moved out of in an unsupported state %s", value, kind_name(kind));
   }
-  /* A flagged owner stays tracked as moved: the op that consumes it after the disown, and the exits after
-   * it, see the flag turn false. */
   if (mh_has(&cx->disown_moves, value) && el_get(state, value, &kind) && kind == EL_LIVE) {
     el_set(cx, state, value, EL_MOVED);
   } else {
@@ -228,11 +195,10 @@ static bool apply_disown(ElCx *cx, ElState *state, MirValue value) {
   return true;
 }
 
-/* A variable's value pinned to a scope for a close failure goes back to its variable. An owning block parameter is
- * owned by the block it enters, not by the pin, so it stays owned: joins see it the same on every path. */
 static bool apply_unpin(ElCx *cx, ElState *state, MirValue value) {
   ElSt kind = 0;
-  if ((mh_has(&cx->param_owned, value) || mh_has(&cx->unpin_live, value)) && el_get(state, value, &kind) && kind == EL_LIVE) {
+  if ((mh_has(&cx->param_owned, value) || mh_has(&cx->unpin_live, value)) && el_get(state, value, &kind) &&
+      kind == EL_LIVE) {
     return true;
   }
   return apply_disown(cx, state, value);
@@ -250,7 +216,6 @@ static bool apply_mark(ElCx *cx, ElState *state, const MirInst *inst) {
     el_set(cx, state, value, next);
     return true;
   }
-  /* A refill stores a new value in a slot whose value moved out. */
   if (refill && (kind == EL_MOVED || kind == EL_MAYBE || kind == EL_CLOSED_OR_MOVED)) {
     el_set(cx, state, value, EL_LIVE);
     return true;
@@ -258,7 +223,6 @@ static bool apply_mark(ElCx *cx, ElState *state, const MirInst *inst) {
   return el_fail(cx, "slot owner %%%u closed by hand after a move", value);
 }
 
-/* `alt.take` of a payload field out of an owner marks it partially moved. */
 static bool apply_take(ElCx *cx, ElState *state, const MirInst *inst) {
   ElSt current = 0;
   if (inst->op != MOP_AltTake) {
@@ -275,7 +239,6 @@ static bool apply_take(ElCx *cx, ElState *state, const MirInst *inst) {
   } else if (el_is_part(current) && el_part_of(cx, current)->alt == alt && el_part_of(cx, current)->cs == cs) {
     next = el_part(cx, alt, cs, el_part_of(cx, current)->mask | bit);
   } else if (!(current == EL_MOVED && mh_has(&cx->disown_moves, value))) {
-    /* (Disowned ahead of the take: the value already left the scope, so it stays moved.) */
     return el_fail(cx, "alt.take on %%%u in an unsupported state", value);
   }
   el_set(cx, state, value, next);
@@ -300,9 +263,6 @@ static bool consume_args(ElCx *cx, ElState *state, const MirInst *inst) {
 }
 
 static bool apply_own(ElCx *cx, ElState *state, const MirInst *inst) {
-  /* A disowned view that moves into another local is owned again by that local's scope; a slot owner handed
-   * on to an enclosing scope holds its value again. A flagged owner a disown left tracked as moved is live again
-   * the same way: a failing close between a statement's temporary and its binding must still release it. */
   const MirValue value = inst->args[0];
   ElSt kind = 0;
   if (!el_get(state, value, &kind)) {
@@ -334,7 +294,7 @@ static void apply_scope_end(ElCx *cx, ElState *state, const MirInst *inst) {
     }
     return;
   }
-  for (size_t index = cx->owners[scope].len; index-- > 0;) { /* the newest owner first: the list of the state is a stack */
+  for (size_t index = cx->owners[scope].len; index-- > 0;) {
     el_remove(cx, state, cx->owners[scope].ptr[index]);
   }
 }
@@ -342,21 +302,13 @@ static void apply_scope_end(ElCx *cx, ElState *state, const MirInst *inst) {
 bool el_apply(ElCx *cx, ElState *state, const MirInst *inst) {
   ElSt kind = 0;
   switch ((MirOp)inst->op) {
-  case MOP_ScopeDisown:
-    return apply_disown(cx, state, inst->args[0]);
-  case MOP_ScopeUnpin:
-    return apply_unpin(cx, state, inst->args[0]);
-  case MOP_ScopeMark:
-    return apply_mark(cx, state, inst);
-  case MOP_ScopeOwn:
-    return apply_own(cx, state, inst);
-  case MOP_ScopeEnd:
-    apply_scope_end(cx, state, inst);
-    return true;
-  default:
-    break;
+  case MOP_ScopeDisown: return apply_disown(cx, state, inst->args[0]);
+  case MOP_ScopeUnpin: return apply_unpin(cx, state, inst->args[0]);
+  case MOP_ScopeMark: return apply_mark(cx, state, inst);
+  case MOP_ScopeOwn: return apply_own(cx, state, inst);
+  case MOP_ScopeEnd: apply_scope_end(cx, state, inst); return true;
+  default: break;
   }
-  /* Lowering releases what an `alt.take` left behind itself: that finishes the owner. */
   if (inst->op == MOP_AltRelease && el_get(state, inst->args[0], &kind) && el_is_part(kind)) {
     finish_owner(cx, state, inst->args[0]);
     return true;
@@ -388,23 +340,21 @@ MirValue *el_own_params(const ElCx *cx, uint32_t block, uint32_t *count) {
   return list;
 }
 
-/* The state flowing along the edge `target`: the arguments of owning parameters are consumed. */
 static bool el_edge_state(ElCx *cx, const ElState *state, const MirTarget *target, ElState *out) {
   const MirBlockData *dest = &cx->f->blocks.ptr[target->block];
   *out = *state;
   const size_t count = target->nargs < dest->params.len ? target->nargs : dest->params.len;
   for (size_t index = 0; index < count; index++) {
+    const MirValue arg = target->args[index];
+    if (dest->params.ptr[index].mode != MM_MOVE || !mir_needs_drop(cx->m, mir_value_ty(cx->f, arg))) {
+      continue;
+    }
     ElSt kind = 0;
-    if (dest->params.ptr[index].mode == MM_MOVE && mir_needs_drop(cx->m, mir_value_ty(cx->f, target->args[index])) &&
-        el_get(out, target->args[index], &kind) && kind == EL_MOVED && !mh_has(&cx->disown_moves, target->args[index])) {
-      /* A variable that was moved out earlier travels on as a parameter (a loop carries it to the exits that
-       * settle it): the parameter is moved too, and nothing in the destination closes it. */
+    if (el_get(out, arg, &kind) && kind == EL_MOVED && !mh_has(&cx->disown_moves, arg)) {
       el_set(cx, out, dest->params.ptr[index].value, EL_MOVED);
       continue;
     }
-    if (dest->params.ptr[index].mode == MM_MOVE &&
-        mir_needs_drop(cx->m, mir_value_ty(cx->f, target->args[index])) &&
-        !el_consume_value(cx, out, target->args[index])) {
+    if (!el_consume_value(cx, out, arg)) {
       (void)ms_strbuild_printf(cx->error, " (on the edge to b%u arg %zu)", (unsigned)target->block, index);
       return false;
     }
@@ -412,15 +362,9 @@ static bool el_edge_state(ElCx *cx, const ElState *state, const MirTarget *targe
   return true;
 }
 
-static bool held_or_closed(ElSt kind) {
-  return kind == EL_LIVE || kind == EL_CLOSED || kind == EL_MAYBE_CLOSED;
-}
+static bool held_or_closed(ElSt k) { return k == EL_LIVE || k == EL_CLOSED || k == EL_MAYBE_CLOSED; }
+static bool hand_closed(ElSt k) { return k == EL_CLOSED || k == EL_MAYBE_CLOSED || k == EL_CLOSED_OR_MOVED; }
 
-static bool hand_closed(ElSt kind) {
-  return kind == EL_CLOSED || kind == EL_MAYBE_CLOSED || kind == EL_CLOSED_OR_MOVED;
-}
-
-/* The state of an owner both paths hold, or false when they cannot be joined. */
 static bool join_one(ElCx *cx, MirValue value, ElSt a, ElSt b, ElSt *out) {
   if (a == b) {
     *out = a;
@@ -428,16 +372,14 @@ static bool join_one(ElCx *cx, MirValue value, ElSt a, ElSt b, ElSt *out) {
     *out = EL_MAYBE_CLOSED;
   } else if (el_is_part(a) || el_is_part(b)) {
     return el_fail(cx, "%%%u is partially moved on only some paths", value);
-  } else if (hand_closed(a) || hand_closed(b)) {
-    *out = EL_CLOSED_OR_MOVED;
   } else {
-    *out = EL_MAYBE;
+    *out = (hand_closed(a) || hand_closed(b)) ? EL_CLOSED_OR_MOVED : EL_MAYBE;
   }
   return true;
 }
 
 static bool el_merge(ElCx *cx, const ElState *old, const ElState *next, ElState *out) {
-  if (el_state_equal(old, next)) {
+  if (posmap_same_values(&old->seq, &next->seq)) {
     *out = *old;
     return true;
   }
@@ -447,7 +389,6 @@ static bool el_merge(ElCx *cx, const ElState *old, const ElState *next, ElState 
   for (uint32_t index = 0; index < count; index++) {
     ElSt other = EL_LIVE, joined = EL_LIVE;
     if (!el_get(next, mine[index].v, &other)) {
-      /* Gone on the other path: consumed or disowned there, so moved. */
       if (mine[index].st == EL_LIVE || mine[index].st == EL_MAYBE) {
         el_push(cx, out, mine[index].v, EL_MAYBE);
       }
@@ -469,19 +410,16 @@ static bool el_merge(ElCx *cx, const ElState *old, const ElState *next, ElState 
 
 /* ---- the fixpoint ---- */
 
-/* The state at the end of block `block` from its entry state. */
 static bool walk_block(ElCx *cx, uint32_t block, ElState *state) {
   uint32_t nparams = 0;
   const MirValue *params = el_own_params(cx, block, &nparams);
   for (uint32_t index = 0; index < nparams; index++) {
     ElSt kind = 0;
-    if (!el_get(state, params[index], &kind)) { /* an edge may have brought it in as moved */
+    if (!el_get(state, params[index], &kind)) {
       el_push(cx, state, params[index], EL_LIVE);
     }
   }
   const MirBlockData *data = &cx->f->blocks.ptr[block];
-  /* A block that returns leaves its state behind: nothing reads the owners the last scope end releases, so an exit does
-   * not pay for releasing them (a function of n calls has n exits of n owners). */
   size_t last_end = data->insts.len;
   for (size_t index = data->insts.len; index-- > 0 && last_end == data->insts.len;) {
     last_end = data->insts.ptr[index].op == MOP_ScopeEnd ? index : last_end;
@@ -489,17 +427,13 @@ static bool walk_block(ElCx *cx, uint32_t block, ElState *state) {
   const bool leaves = data->term.kind == MT_RET &&
                       (data->term.value == MIR_NONE || !mir_needs_drop(cx->m, mir_value_ty(cx->f, data->term.value)));
   for (size_t index = 0; index < data->insts.len; index++) {
-    if (leaves && index == last_end) {
-      continue;
-    }
-    if (!el_apply(cx, state, &data->insts.ptr[index])) {
+    if (!(leaves && index == last_end) && !el_apply(cx, state, &data->insts.ptr[index])) {
       return false;
     }
   }
   return data->term.kind != MT_RET || data->term.value == MIR_NONE || el_consume_value(cx, state, data->term.value);
 }
 
-/* Merges the state leaving `block` into each successor; sets `*changed` when one entry state changed. */
 static bool flow_edges(ElCx *cx, uint32_t block, const ElState *state, ElState *entry, bool *has, bool *dirty,
                        bool *changed) {
   const MirTerm *term = &cx->f->blocks.ptr[block].term;
@@ -514,7 +448,7 @@ static bool flow_edges(ElCx *cx, uint32_t block, const ElState *state, ElState *
     if (seen && !el_merge(cx, &entry[target->block], &next, &merged)) {
       return false;
     }
-    if (!seen || !el_state_equal(&entry[target->block], &merged)) {
+    if (!seen || !posmap_same_values(&entry[target->block].seq, &merged.seq)) {
       entry[target->block] = merged;
       has[target->block] = true;
       dirty[target->block] = true;
@@ -531,8 +465,6 @@ bool el_analyze(ElCx *cx, const MirBlock *order, uint32_t norder, ElState *entry
   entry[0] = (ElState){0};
   has[0] = true;
   dirty[0] = true;
-  /* A block's outgoing states depend only on its entry state, so a pass revisits just the blocks whose entry
-   * changed since they were last walked. */
   for (uint64_t round = 0; round <= 4 * (uint64_t)nblocks + 4; round++) {
     bool changed = false;
     for (uint32_t k = 0; k < norder; k++) {
