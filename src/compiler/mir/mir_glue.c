@@ -7,6 +7,7 @@
 /* What this round makes. */
 typedef struct GlPlan {
   MirTyList drops, clones, slots, blocks;
+  bool block_clone_deny;
   MirIdList heap_drops, framed_drops, closure_clones; /* closure function ids */
 } GlPlan;
 
@@ -46,6 +47,8 @@ static void plan_types(const MirModule *module, const MirGlue *glue, const GlDem
       mir_tylist_push(&plan->blocks, ty);
     }
   }
+  plan->block_clone_deny =
+      demand->block_clone_deny && mir_glue_find(glue, MG_BLOCK_CLONE_DENY, MIR_VOID, 0, 0) == MIR_NONE;
   mir_layouts_free(&layouts);
 }
 
@@ -68,7 +71,8 @@ static void plan_closures(const MirGlue *glue, const GlDemand *demand, GlPlan *p
 
 static uint32_t plan_size(const GlPlan *plan) {
   return (uint32_t)(plan->drops.len + plan->clones.len + plan->slots.len + plan->blocks.len +
-                    plan->heap_drops.len + plan->framed_drops.len + plan->closure_clones.len);
+                    (uint32_t)plan->block_clone_deny + plan->heap_drops.len + plan->framed_drops.len +
+                    plan->closure_clones.len);
 }
 
 /* ---- building ---- */
@@ -104,6 +108,9 @@ static void build_addressed(MirModule *module, MirGlue *glue, const GlPlan *plan
     const MirTy ty = plan->blocks.ptr[index];
     mirgl_record(glue, MG_BLOCK_DROP, ty, 0, 0, mirgl_make_block_drop(module, ty));
     mirgl_record(glue, MG_BLOCK_CLONE, ty, 0, 0, mirgl_make_block_clone(module, ty));
+  }
+  if (plan->block_clone_deny) {
+    mirgl_record(glue, MG_BLOCK_CLONE_DENY, MIR_VOID, 0, 0, mirgl_make_block_clone_deny(module));
   }
 }
 

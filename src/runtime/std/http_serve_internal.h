@@ -46,6 +46,9 @@ struct MsServeWorker {
 /* Wakes the task closing `worker` (if it parks) to look again: a connection ended or went idle. */
 void ms_serve_worker_notify(MsServeWorker *worker);
 
+/* Current Unix wall-clock seconds for HTTP Date headers and WebSocket rejections. */
+int64_t ms_serve_realtime_seconds(void);
+
 /* How the answer to a request has progressed. The phases only move forward; UPGRADED and REJECTED end the HTTP
  * exchange (a WebSocket upgrade accepted or refused). */
 typedef enum {

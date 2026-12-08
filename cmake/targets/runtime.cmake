@@ -70,8 +70,7 @@ ms_library(ms_std_data runtime/std
     encoding.c
   LINK ms_base ms_values ms_std_text)
 
-# @std/time: durations, instants, clocks, RFC 3339 text, calendar fields, the host zone setting and the zone database
-# (tzdata.bin, built by tools/tzdata/pack.py).
+# @std/time: embedded zone database (tzdata.bin, built by tools/tzdata/pack.py).
 set(tzdata_c ${MS_GEN}/tzdata.c)
 add_custom_command(
   OUTPUT ${tzdata_c}
@@ -81,21 +80,13 @@ add_custom_command(
   COMMENT "Embedding tzdata.bin")
 ms_library(ms_std_time runtime/std
   SOURCES
-    time.c time_civil.c time_clock.c time_system.c time_text.c time_zone.c ${tzdata_c}
+    ${tzdata_c}
   LINK ms_base)
 
-
-# @std/random: operating system entropy through libcrypto, and the version-7 UUID stamp sequence.
+# @std/random: atomic version-7 UUID stamp sequence.
 ms_library(ms_std_random runtime/std
   SOURCES
-    random.c
-  LINK ms_base openssl_crypto)
-
-# @std/crypto: digests, HMAC, key derivation, AES, Ed25519, ECDSA, ECDH and RSA on libcrypto.
-ms_library(ms_std_crypto runtime/std
-  SOURCES
-    crypto.c crypto_asym.c
-  LINK ms_base ms_values openssl_crypto)
+    random.c)
 
 # @std/os/path: glob compilation and matching, with brace expansion.
 ms_library(ms_std_path runtime/std
@@ -136,7 +127,7 @@ ms_library(ms_std_ws runtime/std
   SOURCES
     ws_abi.c ws_dial.c http_network.c http_serve_conn.c http_serve_steal.c http_serve_exchange.c http_serve_h2.c
     http_serve_h2_exchange.c http_serve_abi.c
-  LINK ms_base ms_values ms_core ms_std_net ms_std_sockets)
+  LINK ms_base ms_values ms_core uv ms_std_net ms_std_sockets)
 
 # @std/fs natives that work on paths: whole files, metadata, listing, directories, removal, links, attributes.
 ms_library(ms_std_fs runtime/std
@@ -152,10 +143,10 @@ ms_library(ms_std_net runtime/std
     http_client_abi.c http_client_send.c http_engine.c http_exchange.c http_redirect.c http_url.c http_headers.c
     http_sniff.c http_sync.c http_target.c net.c net_addr.c net_ip.c ws_decode.c ws_frame.c ws_handshake.c
     ws_session.c ws_receive.c tls_cert.c tls_dn.c tls_pem.c
-  LINK ms_base ms_values ms_std_time ms_std_random ms_std_data ms_std_crypto ms_sys uv llhttp curl nghttp2 zlib openssl_crypto)
+  LINK ms_base ms_values ms_std_data ms_sys uv llhttp curl nghttp2 zlib openssl_crypto)
 
 # The libcrypto users compile against OpenSSL's generated headers, so they wait for its build.
-foreach(target ms_std_random ms_std_crypto ms_std_bignum ms_std_net)
+foreach(target ms_std_bignum ms_std_net)
   add_dependencies(${target} openssl_build)
 endforeach()
 
@@ -181,7 +172,7 @@ add_test(NAME std_psl COMMAND http_psl_unit)
 # Everything a program links, in one name.
 add_library(ms_runtime INTERFACE)
 target_link_libraries(ms_runtime INTERFACE ms_abi ms_sys ms_io ms_core ms_entry ms_values ms_std_text ms_std_data
-  ms_std_time m ms_std_random ms_std_crypto ms_std_path ms_std_bignum ms_std_system
+  ms_std_time m ms_std_random openssl_crypto ms_std_path ms_std_bignum ms_std_system
   ms_std_net ms_std_sockets ms_std_ws ms_std_process ms_std_fs zlib)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND MS_LIBC STREQUAL "glibc")
   # The process entry, the stat family and aarch64 pthread_atfork that glibc 2.28 lacks; for program links, never for ms itself.

@@ -11,6 +11,7 @@ typedef struct GlDemand {
   MirBits drops, clones;
   MirBits slots;  /* the types whose descriptors point at slot drop and copy functions */
   MirBits blocks; /* the data types of interface vtables: payload blocks get drop and clone functions */
+  bool block_clone_deny;
   MirBits heap_drops, framed_drops, closure_clones;
 } GlDemand;
 

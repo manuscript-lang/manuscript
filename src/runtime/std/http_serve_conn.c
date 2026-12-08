@@ -3,11 +3,11 @@
 #define _POSIX_C_SOURCE 200809L /* libuv's headers need the POSIX types under -std=c17 */
 
 #include <stdio.h>
+#include <uv.h>
 
 #include "base/alloc.h"
 #include "runtime/core/unwind.h"
 #include "runtime/std/http_serve_internal.h"
-#include "runtime/std/time_internal.h"
 
 enum { HEAD_CAP = 1 << 30, DRAIN_WINDOW_NS = 500000000, DRAIN_BYTES = 1 << 20 };
 #define HANDSHAKE_NS ((int64_t)10000000000)
@@ -85,13 +85,19 @@ bool ms_serve_body_allowed(int64_t status) {
   return !(status >= 100 && status < 200) && status != 204 && status != 304;
 }
 
+int64_t ms_serve_realtime_seconds(void) {
+  uv_timespec64_t now = {0};
+  (void)uv_clock_gettime(UV_CLOCK_REALTIME, &now);
+  return now.tv_sec;
+}
+
 static void date_line(MsStrBuild *out) {
   static _Thread_local struct {
     int64_t second;
     char line[48]; /* "Date: Thu, 01 Jan 1970 00:00:00 GMT\r\n" */
     size_t len;
   } cache = {.second = INT64_MIN};
-  const int64_t now = ms_clock_realtime().seconds;
+  const int64_t now = ms_serve_realtime_seconds();
   if (now != cache.second) {
     MsStrBuild built = ms_strbuild_new();
     ms_strbuild_append_text(&built, "Date: ");

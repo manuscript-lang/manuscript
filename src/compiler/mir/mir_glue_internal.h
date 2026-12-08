@@ -109,6 +109,7 @@ uint32_t mirgl_make_slot_drop(MirModule *module, MirTy ty);
 uint32_t mirgl_make_slot_copy(MirModule *module, MirTy ty);
 uint32_t mirgl_make_block_drop(MirModule *module, MirTy ty);
 uint32_t mirgl_make_block_clone(MirModule *module, MirTy ty);
+uint32_t mirgl_make_block_clone_deny(MirModule *module);
 uint32_t mirgl_wrap_deep_drop(MirModule *module, MirGlue *glue, MirTy ty, uint32_t body);
 uint32_t mirgl_wrap_deep_clone(MirModule *module, MirGlue *glue, MirTy ty, uint32_t body);
 

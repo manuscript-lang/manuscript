@@ -155,7 +155,9 @@ static void build_vtables(DataCx *cx) {
     for (uint32_t method = 0; method < vtable->nmethods; method++) {
       sym.relocs[sym.nrelocs++] = func_reloc((method + 1) * 8, vtable->methods[method]);
     }
-    const uint32_t clone = mir_glue_find(cx->glue, MG_BLOCK_CLONE, data_ty, 0, 0);
+    const uint32_t clone = vtable->close_drop != 0
+                               ? mir_glue_find(cx->glue, MG_BLOCK_CLONE_DENY, MIR_VOID, 0, 0)
+                               : mir_glue_find(cx->glue, MG_BLOCK_CLONE, data_ty, 0, 0);
     sym.relocs[sym.nrelocs++] = func_reloc((vtable->nmethods + 1) * 8, clone);
     mir_idlist_push(&cx->data->vtables, mird_add_sym(cx, &sym));
   }

@@ -13,7 +13,7 @@
 #include "base/chars.h"
 #include "base/ostext.h"
 #include "runtime/std/http_client_internal.h"
-#include "runtime/std/time_internal.h"
+#include "runtime/sys/sys.h"
 
 typedef enum MsGunzipStatus {
   MS_GUNZIP_OK,
@@ -558,7 +558,7 @@ static void configure(MsHttpResponse *response, const HttpHop *hop) {
     curl_easy_setopt(easy, CURLOPT_COOKIEFILE, "");
   }
   if (response->has_deadline) {
-    const int64_t left = (response->deadline_ns - ms_clock_monotonic_since_start()) / 1000000;
+    const int64_t left = (response->deadline_ns - ms_sys_monotonic_ns()) / 1000000;
     curl_easy_setopt(easy, CURLOPT_TIMEOUT_MS, (long)(left < 1 ? 1 : left));
   }
   set_tls(response->client, easy);
@@ -600,7 +600,7 @@ MsHttpResponse *ms_http_response_new(MsHttpClient *client, const MsHttpRequest *
   response->address_allowed = request->address_allowed;
   response->context = request->context;
   if (request->has_timeout) {
-    response->deadline_ns = ms_clock_monotonic_since_start() + request->timeout_ns;
+    response->deadline_ns = ms_sys_monotonic_ns() + request->timeout_ns;
   }
   response->protocol = ms_string_empty();
   response->url = ms_string_empty();

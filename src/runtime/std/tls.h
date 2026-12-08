@@ -8,7 +8,11 @@
 #include "base/bytes.h"
 #include "base/string.h"
 #include "runtime/std/http_headers.h"
-#include "runtime/std/time.h"
+
+typedef struct MsTimestamp {
+  int64_t seconds;
+  int64_t nanos;
+} MsTimestamp;
 
 /* ---- PEM (tls_pem.c) ---- */
 
