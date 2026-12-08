@@ -54,7 +54,7 @@ Every level links with `--gc-sections` (`-dead_strip` on macOS), which drops run
 
 `ReleaseFast` is `Release` without two kinds of check. Both become wrong answers instead of faults, so use it for programs you have already tested.
 
-Bounds checks of lists, `Bytes`, and strings are gone. Reading `xs[i]` with `i` outside the list reads whatever memory is there, and a write corrupts it:
+Bounds checks of lists, `Bytes`, `CMemory`, and fixed-size C arrays are gone. Reading `xs[i]` with `i` outside the list reads whatever memory is there, and a write corrupts it:
 
 ```text
 fn get(xs List[Int], i Int) Int {
@@ -70,4 +70,4 @@ fn main() Void {
 
 `Int` and `UInt64` add, subtract, multiply, and negate wrap around instead of faulting: `9223372036854775807 + 1` is `-9223372036854775808`. Sized integers (`Int8` to `UInt32`) keep their overflow check.
 
-Still checked: division by zero, `null` use, `panic`, and the checks the standard library writes by hand.
+Still checked: division by zero, `null` use, and `panic`.

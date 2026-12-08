@@ -633,6 +633,10 @@ static bool is_c_module_type(const Body *body, MsTy ty, const char *name) {
          ms_span_is_text(ms_names_span(body->program->names, sym->name), name);
 }
 
+bool body_is_c_memory(const Body *body, MsTy ty) {
+  return is_c_module_type(body, ty, "CMemory");
+}
+
 /* A type C promotes variadic arguments to: 32- and 64-bit integers, Float64, or a C pointer. */
 static bool c_variadic_type(const Body *body, MsTy ty) {
   static const char *const ALLOWED[] = {"Int", "Int32", "Int64", "UInt32", "UInt64", "Float", "Float64"};
