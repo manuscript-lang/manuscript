@@ -6,7 +6,7 @@
 #include "base/desc.h"
 #include "base/search.h"
 #include "base/utf8.h"
-#include "runtime/core/index_fault.h"
+#include "runtime/core/list.h"
 
 #define SPLIT_FRAME_TEXT_MAX 128
 #define SPLIT_FRAME_PIECES 8

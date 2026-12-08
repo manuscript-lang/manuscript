@@ -1,5 +1,4 @@
-/* runtime/core/num.h: the number natives (num.c, num_text.c): comparison, bit casts, conversions, parsing,
- * to_string of the scalar types and the precision forms of Float. */
+/* runtime/core/num.h: the number natives (num.c): conversions, parsing, to_string, and precision formatting. */
 #ifndef MS_RUNTIME_CORE_NUM_H
 #define MS_RUNTIME_CORE_NUM_H
 
