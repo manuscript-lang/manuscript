@@ -542,10 +542,11 @@ bool fn_native_changes_receiver(LowerFn *fn, MsTy owner, MsSpan operation, MirTy
   return sig != NULL && mutates_receiver(sig, ret);
 }
 
-/* A native the standard library declares as a generic `extern fn` (`msrt_list_contains[T](hold list List[T], probe T)`):
- * called with the C ABI the declaration implies. A parameter whose type is a type variable passes by address, and the
- * descriptor of the list's element follows the first parameter, as the C prototype lists them. */
-static bool declared_generic_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out) {
+/* A native the standard library declares as an `extern fn` (`msrt_list_take[T](hold list List[T], count Int) List[T]`):
+ * called with the C ABI the declaration implies. A parameter whose type is a type variable passes by address, the
+ * descriptor of the first list's element follows that list, a scalar result is the C return, and any other result is
+ * written through a trailing out pointer. */
+static bool declared_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out) {
   const MsSpan wanted = ms_names_span(&fn->cx->module->names, name);
   MsCheckProgram *program = fn->cx->program;
   for (size_t at = 0; at < program->symbols.len; at++) {
@@ -555,21 +556,33 @@ static bool declared_generic_call(LowerFn *fn, MsName name, const MirValue *args
       continue;
     }
     const MsTyParam *params = ms_ty_params(&program->types, symbol->ty);
-    const MirTyData *list = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, args[0]));
-    if (ms_ty_param_count(&program->types, symbol->ty) != argc || argc == 0 || list->kind != MK_LIST || argc > 7) {
+    if (ms_ty_param_count(&program->types, symbol->ty) != argc || argc == 0 || argc > 6) {
       return false;
     }
     MirValue call[8];
     uint32_t count = 0;
+    bool described = false;
     for (uint32_t index = 0; index < argc; index++) {
       const bool by_address = ms_ty_variable(&program->types, params[index].ty) != NULL;
       call[count++] = by_address ? mir_b_slot_with(&fn->b, mir_b_ty(&fn->b, args[index]), args[index], false) : args[index];
-      if (index == 0) {
-        call[count++] = mir_b_type_desc(&fn->b, list->elem);
+      const MirTyData *kind = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, args[index]));
+      if (!described && kind->kind == MK_LIST) {
+        call[count++] = mir_b_type_desc(&fn->b, kind->elem);
+        described = true;
       }
     }
-    *out = fn_runtime_call(fn, name, call, count, ret);
-    return *out != MIR_NONE;
+    if (!described) {
+      return false;
+    }
+    if (ret == MIR_VOID || mir_is_scalar(fn->cx->module, ret)) {
+      *out = fn_runtime_call(fn, name, call, count, ret);
+      return *out != MIR_NONE;
+    }
+    const MirValue slot = mir_b_slot(&fn->b, ret);
+    call[count++] = slot;
+    (void)fn_runtime_call(fn, name, call, count, MIR_VOID);
+    *out = fn_load_or_take(fn, slot, ret, mir_needs_drop(fn->cx->module, ret));
+    return true;
   }
   return false;
 }
@@ -612,7 +625,7 @@ static bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owne
     if (argc == 0) {
       return false;
     }
-    if (declared_generic_call(fn, name, args, argc, ret, out)) {
+    if (declared_call(fn, name, args, argc, ret, out)) {
       return true;
     }
     *out = fn_value_operation(fn, operation, args, argc, ret);
