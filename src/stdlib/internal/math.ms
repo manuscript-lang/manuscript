@@ -53,6 +53,15 @@ export extern fn msstd_bigint_divide(hold value, other BigInt) BigInt!
 
 export extern fn msstd_bigint_remainder(hold value, other BigInt) BigInt!
 
+// The `/` of two BigInts: the truncating quotient. A zero divisor faults, as `divide` reports it.
+export extern fn msstd_bigint_quotient(hold value, other BigInt) BigInt
+
+// The `%` of two BigInts: the remainder with the dividend's sign. A zero divisor faults.
+export extern fn msstd_bigint_modulo(hold value, other BigInt) BigInt
+
+// The `==` of two BigInts.
+export extern fn msstd_bigint_equal(hold value, other BigInt) Bool
+
 export extern fn msstd_bigint_compare(hold value, other BigInt) Int
 
 export extern fn msstd_bigint_bit_and(hold value, other BigInt) BigInt

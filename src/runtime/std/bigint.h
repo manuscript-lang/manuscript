@@ -24,19 +24,13 @@ MsBigCell *msstd_bigint_lcm(const MsBigCell *a, const MsBigCell *other);
 uint8_t msstd_bigint_sqrt(const MsBigCell *a, MsBigCell **out);
 uint8_t msstd_bigint_pow_mod(const MsBigCell *a, const MsBigCell *exponent, const MsBigCell *modulus,
                              MsBigCell **out);
-/* ms-sig: msstd_bigint_inverse_mod(handle a: *const ObjCell<Big>, handle modulus: *const ObjCell<Big>, out:
- * *mut *mut ObjCell<Big>) -> u8 @end */
 uint8_t msstd_bigint_inverse_mod(const MsBigCell *a, const MsBigCell *modulus, MsBigCell **out);
 MsBigCell *msstd_bigint_bit_and(const MsBigCell *a, const MsBigCell *other);
 MsBigCell *msstd_bigint_bit_or(const MsBigCell *a, const MsBigCell *other);
 MsBigCell *msstd_bigint_bit_xor(const MsBigCell *a, const MsBigCell *other);
 uint8_t msstd_bigint_divide(const MsBigCell *a, const MsBigCell *other, MsBigCell **out);
 uint8_t msstd_bigint_remainder(const MsBigCell *a, const MsBigCell *other, MsBigCell **out);
-/* ms-sig: msstd_bigint_quotient(handle a: *const ObjCell<Big>, handle other: *const ObjCell<Big>) -> *mut
- * ObjCell<Big> @end */
 MsBigCell *msstd_bigint_quotient(const MsBigCell *a, const MsBigCell *other);
-/* ms-sig: msstd_bigint_modulo(handle a: *const ObjCell<Big>, handle other: *const ObjCell<Big>) -> *mut
- * ObjCell<Big> @end */
 MsBigCell *msstd_bigint_modulo(const MsBigCell *a, const MsBigCell *other);
 int64_t msstd_bigint_compare(const MsBigCell *a, const MsBigCell *other);
 MsBigCell *msstd_bigint_bit_not(const MsBigCell *a);
@@ -49,11 +43,8 @@ uint8_t msstd_bigint_shift_right(const MsBigCell *a, int64_t count, MsBigCell **
 double msstd_bigint_to_float(const MsBigCell *a);
 uint8_t msstd_bigint_to_int(const MsBigCell *a, int64_t *out);
 /* `BigInt.to_string()`: the decimal digits. */
-/* ms-sig: msrt_bigint_to_string(handle a: *const ObjCell<Big>, out: *mut StrVal) @end */
 void msrt_bigint_to_string(const MsBigCell *a, MsString *out);
 void msstd_bigint_to_string_radix(const MsBigCell *a, int64_t radix, MsString *out);
-/* ms-sig: msstd_bigint_equal(handle a: *const ObjCell<Big>, handle other: *const ObjCell<Big>) -> u8
- * @end */
 uint8_t msstd_bigint_equal(const MsBigCell *a, const MsBigCell *other);
 /* Equal values hash alike: the sign and the magnitude's digits (the value-shape walk's hash, not a Manuscript API). */
 uint64_t ms_bigint_hash(const MsBigCell *a);
