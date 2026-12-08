@@ -1,6 +1,5 @@
-/* opt_strfuse.c: string/bytes grow-in-place (`opt_strfuse`), inline string append (`opt_appendfast`), and
- * derived-result storage reuse (`opt_bytetake`). */
-#include "base/safe.h"
+/* opt_strfuse.c: string/bytes grow-in-place (`opt_strfuse`), Bytes fast paths (`opt_bytesfast`),
+ * capacity-reserved builder append (`opt_pushreserve`), and derived-result storage reuse (`opt_bytetake`). */
 #include "compiler/opt/opt_internal.h"
 
 /* ---- opt_strfuse ---- */
@@ -12,11 +11,11 @@ typedef struct FuseSite {
 } FuseSite;
 
 static bool twin_position(const MirModule *m, const MirFunc *f, const MirInst *inst, bool *join, bool *bytes) {
-  if (inst->op != MOP_CallRt || inst->imm.tag != MI_EXT || inst->nargs == 0) {
+  const MirRole role = opt_ext_role(m, inst);
+  if (role == MR_NONE || inst->nargs == 0) {
     return false;
   }
   const MirTy first = mir_value_ty(f, inst->args[0]);
-  const uint8_t role = m->externs.ptr[inst->imm.a].role;
   *bytes = first == MIR_BYTES && role == MR_BYTES_CONCAT;
   if (*bytes) {
     return true;
@@ -33,11 +32,9 @@ static uint32_t count_uses(const MirInst *inst, MirValue v) {
   return n;
 }
 
-static bool disturbs(const MirInst *inst, MirValue s) { return inst->op != MOP_Load && opt_inst_uses(inst, s); }
-
 static bool blocks_disturb(const MirBlockData *blk, uint32_t from, uint32_t to, MirValue s) {
   for (uint32_t i = from; i < to && i < blk->insts.len; i++) {
-    if (disturbs(&blk->insts.ptr[i], s)) {
+    if (blk->insts.ptr[i].op != MOP_Load && opt_inst_uses(&blk->insts.ptr[i], s)) {
       return true;
     }
   }
@@ -65,14 +62,8 @@ static bool slot_untouched(MsArena *arena, const MirFunc *f, const MirPreds *pre
 
 static bool may_write_field(const MirModule *m, const MirFunc *f, const MirInst *inst) {
   switch ((MirOp)inst->op) {
-  case MOP_Put:
-  case MOP_Store:
-  case MOP_Take:
-  case MOP_Call:
-  case MOP_CallInd:
-  case MOP_CallMethod:
-  case MOP_ListPush:
-  case MOP_PtrStoreU:
+  case MOP_Put: case MOP_Store: case MOP_Take: case MOP_Call: case MOP_CallInd:
+  case MOP_CallMethod: case MOP_ListPush: case MOP_PtrStoreU:
     return true;
   case MOP_CallRt:
     if (inst->imm.tag != MI_EXT || !m->externs.ptr[inst->imm.a].leaf) {
@@ -141,9 +132,9 @@ static bool lift_slot_take(MirModule *m, MirFunc *f, const MirPreds *preds, MirB
     }
     if (lb == b) {
       bool clear = true;
-      for (uint32_t x = li + 1; x < j; x++) {
-        clear &= !opt_inst_uses(&blk->insts.ptr[x], a) && !opt_inst_uses(&blk->insts.ptr[x], slot) &&
-                 (!field_take || !may_write_field(m, f, &blk->insts.ptr[x]));
+      for (uint32_t x = li + 1; x < j && clear; x++) {
+        clear = !opt_inst_uses(&blk->insts.ptr[x], a) && !opt_inst_uses(&blk->insts.ptr[x], slot) &&
+                (!field_take || !may_write_field(m, f, &blk->insts.ptr[x]));
       }
       if (!clear) {
         continue;
@@ -180,28 +171,10 @@ static bool lift_slot_take(MirModule *m, MirFunc *f, const MirPreds *preds, MirB
   return false;
 }
 
-static bool lift_slot_takes(MirModule *m, MirFunc *f) {
-  bool changed = false;
-  MsArena arena = ms_arena_new();
-  const uint32_t *uses = mir_use_counts(&arena, f);
-  const MirPreds preds = mir_preds(&arena, f);
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    while (lift_slot_take(m, f, &preds, b, uses, &arena)) {
-      changed = true;
-      uses = mir_use_counts(&arena, f);
-    }
-  }
-  ms_arena_free(&arena);
-  return changed;
-}
-
 static uint32_t find_fuse_sites(MsArena *arena, const MirModule *m, const MirFunc *f, FuseSite **out) {
   const MirBits owned = mir_owned_values(arena, m, f, false);
-  uint32_t *next_block = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, f->values.len + 1);
+  uint32_t *next_block = opt_new_u32_none(arena, f->values.len + 1);
   uint32_t *next_index = MS_ARENA_NEW_ARRAY(arena, uint32_t, f->values.len + 1);
-  if (f->values.len > 0) {
-    __builtin_memset(next_block, 0xFF, f->values.len * sizeof *next_block);
-  }
   uint32_t count = 0;
   FuseSite *sites = MS_ARENA_NEW_ARRAY(arena, FuseSite, mir_inst_count(f) + 1);
   for (uint32_t b = 0; b < f->blocks.len; b++) {
@@ -231,40 +204,41 @@ static uint32_t fuse_extern(MirModule *m, const MirFunc *f, const MirInst *inst,
   for (uint32_t k = 0; k < inst->nargs; k++) {
     params[k] = (MirParam){mir_value_ty(f, inst->args[k]), k == 0 ? MM_MOVE : MM_BORROW};
   }
-  MirExtern def = {0};
   const char *name = s->bytes ? "msrt_bytes_concat_grow" : s->join ? "msrt_string_join_grow" : "msrt_string_append";
-  def.name = mir_name(m, ms_span_of_text(name));
-  def.params = params;
-  def.nparams = inst->nargs;
-  def.ret = s->bytes ? MIR_BYTES : MIR_STR;
-  def.fresh = true;
-  def.leaf = true;
-  def.role = s->bytes ? MR_BYTES_CONCAT_GROW : s->join ? MR_STRING_JOIN_GROW : MR_STRING_APPEND;
+  MirExtern def = {
+    .name = mir_name(m, ms_span_of_text(name)),
+    .params = params,
+    .nparams = inst->nargs,
+    .ret = s->bytes ? MIR_BYTES : MIR_STR,
+    .fresh = true,
+    .leaf = true,
+    .role = s->bytes ? MR_BYTES_CONCAT_GROW : s->join ? MR_STRING_JOIN_GROW : MR_STRING_APPEND,
+  };
   return mir_extern_intern(m, &def);
-}
-
-static bool has_twin_call(const MirModule *m, const MirFunc *f) {
-  bool join = false, bytes = false;
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    const MirBlockData *blk = &f->blocks.ptr[b];
-    for (uint32_t i = 0; i < blk->insts.len; i++) {
-      if (twin_position(m, f, &blk->insts.ptr[i], &join, &bytes)) {
-        return true;
-      }
-    }
-  }
-  return false;
 }
 
 bool opt_strfuse(MirModule *m) {
   bool changed = false;
   for (uint32_t fi = 0; fi < m->funcs.len; fi++) {
     MirFunc *f = &m->funcs.ptr[fi];
-    if (!has_twin_call(m, f)) {
+    bool has_twin = false, join = false, bytes = false;
+    for (uint32_t b = 0; b < f->blocks.len && !has_twin; b++) {
+      for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len && !has_twin; i++) {
+        has_twin = twin_position(m, f, &f->blocks.ptr[b].insts.ptr[i], &join, &bytes);
+      }
+    }
+    if (!has_twin) {
       continue;
     }
-    changed |= lift_slot_takes(m, f);
     MsArena arena = ms_arena_new();
+    const MirPreds preds = mir_preds(&arena, f);
+    const uint32_t *uses = mir_use_counts(&arena, f);
+    for (uint32_t b = 0; b < f->blocks.len; b++) {
+      while (lift_slot_take(m, f, &preds, b, uses, &arena)) {
+        changed = true;
+        uses = mir_use_counts(&arena, f);
+      }
+    }
     FuseSite *sites = NULL;
     const uint32_t count = find_fuse_sites(&arena, m, f, &sites);
     bool **dead = count > 0 ? opt_dead_flags(&arena, f) : NULL;
@@ -282,152 +256,513 @@ bool opt_strfuse(MirModule *m) {
   return changed;
 }
 
-/* ---- opt_appendfast ---- */
+/* ---- opt_bytesfast ---- */
 
-enum { AF_MAX_PIECE = 16 };
+enum { BF_LEN = 8, BF_WINDOW = 16, BF_ERANGE = 2 };
 
-static void af_copy_ends(MirBuilder *b, MirValue src, MirValue dst, MirValue n, int64_t width, MirBlock done) {
-  const MirValue back = ob_int(b, MOP_ISub, n, width);
-  const MirValue src_hi = ob_past(b, src, back), dst_hi = ob_past(b, dst, back);
-  const MirValue lo = ob_loadu(b, src, width), hi = ob_loadu(b, src_hi, width);
-  ob_storeu(b, dst, lo, width);
-  ob_storeu(b, dst_hi, hi, width);
-  mir_b_jmp(b, done);
-}
-
-static void af_copy_small(MirBuilder *b, MirValue src, MirValue dst, MirValue n, MirBlock done) {
-  const MirValue half = ob_int(b, MOP_Ushr, n, 1), last = ob_int(b, MOP_ISub, n, 1);
-  const MirValue src_mid = ob_past(b, src, half), src_last = ob_past(b, src, last);
-  const MirValue dst_mid = ob_past(b, dst, half), dst_last = ob_past(b, dst, last);
-  const MirValue x0 = ob_loadu(b, src, 1), x1 = ob_loadu(b, src_mid, 1), x2 = ob_loadu(b, src_last, 1);
-  ob_storeu(b, dst, x0, 1);
-  ob_storeu(b, dst_mid, x1, 1);
-  ob_storeu(b, dst_last, x2, 1);
-  mir_b_jmp(b, done);
-}
-
-static void opt_copy_short(MirBuilder *b, MirValue src, MirValue dst, MirValue n) {
-  const MirBlock big = mir_b_new_block(b), rest = mir_b_new_block(b), mid = mir_b_new_block(b);
-  const MirBlock small = mir_b_new_block(b), done = mir_b_new_block(b);
-  mir_b_cond_enter(b, ob_icmp_k(b, MCC_GE, n, 8), big, rest);
-  af_copy_ends(b, src, dst, n, 8, done);
-  mir_b_switch_to(b, rest);
-  mir_b_cond_enter(b, ob_icmp_k(b, MCC_GE, n, 4), mid, small);
-  af_copy_ends(b, src, dst, n, 4, done);
-  mir_b_switch_to(b, small);
-  af_copy_small(b, src, dst, n, done);
-  mir_b_enter(b, done);
-}
-
-typedef struct AfWords {
-  MirValue slot_a, slot_b, aw0, aw1, bw0, bw1, zero, one;
-} AfWords;
-
-static void af_spill(MirBuilder *b, MirValue a, MirValue piece, AfWords *w) {
-  w->slot_a = mir_b_slot_with(b, MIR_STR, a, true);
-  w->slot_b = mir_b_slot_with(b, MIR_STR, piece, false);
-  w->aw0 = ob_load(b, w->slot_a, 0, MIR_INT);
-  w->aw1 = ob_load(b, w->slot_a, 8, MIR_INT);
-  w->bw0 = ob_load(b, w->slot_b, 0, MIR_INT);
-  w->bw1 = ob_load(b, w->slot_b, 8, MIR_INT);
-  w->zero = mir_b_iconst(b, 0);
-  w->one = mir_b_iconst(b, 1);
-}
-
-static MirValue af_ascii(MirBuilder *b, const AfWords *w, MirValue inline_piece) {
-  const MirValue a_flag = ob_int(b, MOP_And, w->aw1, OPT_STR_ASCII);
-  const MirValue b_flag = ob_int(b, MOP_And, w->bw1, OPT_STR_ASCII);
-  const MirValue a_plain = mir_b_icmp(b, MCC_EQ, a_flag, w->zero);
-  const MirValue b_flagged = mir_b_icmp(b, MCC_NE, b_flag, w->zero);
-  const MirValue high0 = ob_int(b, MOP_And, w->bw0, (int64_t)UINT64_C(0x8080808080808080));
-  const MirValue high1 = ob_int(b, MOP_And, w->bw1, INT64_C(0x0080808080808080));
-  const MirValue bits_ascii = mir_b_icmp(b, MCC_EQ, ob_or(b, high0, high1), w->zero);
-  return ob_or(b, a_plain, mir_b_select(b, inline_piece, bits_ascii, b_flagged));
-}
-
-static MirValue af_condition(MirBuilder *b, const AfWords *w, MirValue *la, MirValue *lb, MirValue *inline_piece) {
-  const MirValue owned = mir_b_icmp(b, MCC_EQ, ob_str_tag(b, w->aw1), w->zero);
-  *la = ob_str_flat_len(b, w->aw1);
-  *inline_piece = ob_str_is_inline(b, w->bw1);
-  *lb = mir_b_select(b, *inline_piece, ob_str_inline_len(b, w->bw1), ob_str_flat_len(b, w->bw1));
-  MirValue spare = ob_int(b, MOP_And, ob_int(b, MOP_Ushr, w->aw1, OPT_STR_SPARE_SHIFT), OPT_STR_SPARE_FIELD);
-  const MirValue end = mir_b_binop(b, MOP_IAdd, w->aw0, *la);
-  const MirValue apart =
-      ob_or(b, *inline_piece, ob_or(b, mir_b_icmp(b, MCC_LT, w->bw0, w->aw0), mir_b_icmp(b, MCC_GT, w->bw0, end)));
-  const MirValue conds[7] = {owned,
-                             mir_b_icmp(b, MCC_GT, *la, w->zero),
-                             mir_b_icmp(b, MCC_GT, *lb, w->zero),
-                             ob_icmp_k(b, MCC_LE, *lb, AF_MAX_PIECE),
-                             mir_b_icmp(b, MCC_GE, spare, *lb),
-                             apart,
-                             af_ascii(b, w, *inline_piece)};
-  return ob_all(b, conds, 7);
-}
-
-static uint32_t af_build(MirModule *m, uint32_t slow) {
-  const MirParam params[2] = {{MIR_STR, MM_MOVE}, {MIR_STR, MM_BORROW}};
+static uint32_t bf_build_read_word(MirModule *m, uint32_t slow_ext, const MirExtern *e) {
   MirBuilder b;
-  mir_b_init_fast_path(&b, m, mir_name(m, ms_span_of_text("string_append_fast")), params, 2, MIR_STR);
-  MirValue ps[2];
-  mir_b_params(&b, ps, 2);
-  const MirBlock fast = mir_b_new_block(&b), slow_block = mir_b_new_block(&b);
-  AfWords w = {0};
-  af_spill(&b, ps[0], ps[1], &w);
-  MirValue la = MIR_NONE, lb = MIR_NONE, inline_piece = MIR_NONE;
-  const MirValue ok = af_condition(&b, &w, &la, &lb, &inline_piece);
-  mir_b_cond_enter(&b, ok, fast, slow_block);
-  const MirValue text = ob_load(&b, w.slot_a, 0, MIR_PTR);
-  const MirValue flat_from = ob_load(&b, w.slot_b, 0, MIR_PTR);
-  const MirValue from = mir_b_select(&b, inline_piece, w.slot_b, flat_from);
-  opt_copy_short(&b, from, ob_past(&b, text, la), lb);
-  const MirValue grown = mir_b_binop(&b, MOP_IAdd, w.aw1, lb);
-  const MirValue tagged = mir_b_binop(&b, MOP_ISub, grown, ob_int(&b, MOP_Shl, lb, OPT_STR_SPARE_SHIFT));
-  mir_b_store(&b, ob_add(&b, w.slot_a, 8), tagged);
-  mir_b_ret(&b, mir_b_take(&b, w.slot_a, MIR_STR));
-  mir_b_switch_to(&b, slow_block);
-  const MirValue taken[2] = {mir_b_take(&b, w.slot_a, MIR_STR), ps[1]};
-  mir_b_ret(&b, mir_b_call_rt(&b, slow, taken, 2));
+  mir_b_init_fast_path(&b, m, mir_name(m, ms_span_of_text("bytes_read_word")), e->params, 5, e->ret);
+  MirValue ps[5];
+  mir_b_params(&b, ps, 5);
+  const MirValue bytes = ps[0], at = ps[1], width = ps[2], little = ps[3], out = ps[4];
+  const MirBlock check = mir_b_new_block(&b), fast = mir_b_new_block(&b), slow = mir_b_new_block(&b);
+  const MirBlock fail = mir_b_new_block(&b), store = mir_b_new_block(&b);
+  const MirValue loaded = mir_b_add_block_param(&b, store, MIR_INT, MM_BORROW);
+  const MirValue vec = ob_mem_slot(&b, bytes, e->params[0].ty), len = ob_load(&b, vec, BF_LEN, MIR_INT);
+  const MirValue zero = mir_b_iconst(&b, 0), rest = mir_b_binop(&b, MOP_ISub, len, at);
+  const MirValue ok[3] = {mir_b_icmp(&b, MCC_GE, at, zero), mir_b_icmp(&b, MCC_LE, at, len),
+                          mir_b_icmp(&b, MCC_GE, rest, width)};
+  mir_b_cond_enter(&b, ob_all(&b, ok, 3), check, fail);
+  mir_b_cond_enter(&b, ob_or(&b, little, ob_icmp_k(&b, MCC_EQ, width, 1)), fast, slow);
+  const MirValue p = ob_past(&b, ob_load(&b, vec, 0, MIR_PTR), at);
+  static const int64_t widths[4] = {1, 2, 4, 8};
+  MirBlock cases[4];
+  MirCase switch_cases[4];
+  for (uint32_t i = 0; i < 4; i++) {
+    cases[i] = mir_b_new_block(&b);
+    switch_cases[i] = (MirCase){widths[i], {cases[i], NULL, 0}};
+  }
+  mir_b_switch(&b, width, switch_cases, 4, slow);
+  for (uint32_t i = 0; i < 4; i++) {
+    mir_b_enter(&b, cases[i]);
+    const MirValue x = ob_loadu(&b, p, widths[i]);
+    mir_b_br(&b, store, &x, 1);
+  }
+  mir_b_enter(&b, store);
+  mir_b_store(&b, out, loaded);
+  mir_b_ret(&b, ob_flag(&b, e->ret, 0));
+  mir_b_switch_to(&b, slow);
+  mir_b_ret(&b, mir_b_call_rt(&b, slow_ext, ps, 5));
+  mir_b_switch_to(&b, fail);
+  mir_b_ret(&b, ob_flag(&b, e->ret, BF_ERANGE));
   return ob_finish(&b);
 }
 
-static uint32_t af_first_site(const MirModule *m) {
-  for (uint32_t fi = 0; fi < m->funcs.len; fi++) {
-    const MirFunc *f = &m->funcs.ptr[fi];
-    for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
-      for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
-        const MirInst *inst = &f->blocks.ptr[bi].insts.ptr[ii];
-        if (inst->op == MOP_CallRt && m->externs.ptr[inst->imm.a].role == MR_STRING_APPEND) {
-          return inst->imm.a;
+static void bf_probe(MirBuilder *b, MirValue p, MirValue repeated, MirValue from, int64_t off, MirBlock hit,
+                     MirBlock miss, const MirValue *miss_args, uint32_t nmiss) {
+  const int64_t low7 = 0x7f7f7f7f7f7f7f7fLL, high = (int64_t)0x8080808080808080ULL;
+  const MirValue x = mir_b_binop(b, MOP_Xor, ob_loadu(b, ob_add(b, p, off), 8), repeated);
+  MirValue y = ob_int(b, MOP_IAdd, ob_int(b, MOP_And, x, low7), low7);
+  y = ob_int(b, MOP_And, ob_or(b, y, x), high);
+  const MirValue t = ob_int(b, MOP_Xor, y, high);
+  const MirValue tz = mir_b_emit1(b, MOP_Ctz, t, mir_imm_none(), MIR_INT);
+  const MirValue found_at = mir_b_binop(b, MOP_IAdd, from, ob_int(b, MOP_IAdd, ob_int(b, MOP_Ushr, tz, 3), off));
+  mir_b_br_if(b, ob_icmp_k(b, MCC_EQ, t, 0), miss, miss_args, nmiss, hit, &found_at, 1);
+}
+
+static uint32_t bf_build_index_of_byte(MirModule *m, uint32_t slow_ext, const MirExtern *e) {
+  MirBuilder b;
+  mir_b_init_fast_path(&b, m, mir_name(m, ms_span_of_text("bytes_index_of_byte")), e->params, 4, e->ret);
+  MirValue ps[4];
+  mir_b_params(&b, ps, 4);
+  const MirValue bytes = ps[0], start = ps[2], out = ps[3];
+  const MirBlock window = mir_b_new_block(&b), second = mir_b_new_block(&b), slow = mir_b_new_block(&b);
+  const MirBlock found = mir_b_new_block(&b);
+  const MirValue at = mir_b_add_block_param(&b, found, MIR_INT, MM_BORROW);
+  const MirValue resume = mir_b_add_block_param(&b, slow, MIR_INT, MM_BORROW);
+  const MirValue value = e->params[1].ty != MIR_INT ? mir_b_emit1(&b, MOP_Conv, ps[1], mir_imm_none(), MIR_INT) : ps[1];
+  const MirValue vec = ob_mem_slot(&b, bytes, e->params[0].ty), len = ob_load(&b, vec, BF_LEN, MIR_INT);
+  const MirValue zero = mir_b_iconst(&b, 0), from = mir_b_select(&b, mir_b_icmp(&b, MCC_LT, start, zero), zero, start);
+  const MirValue conds[3] = {ob_icmp_k(&b, MCC_GE, mir_b_binop(&b, MOP_ISub, len, from), BF_WINDOW),
+                             mir_b_icmp(&b, MCC_GE, value, zero), ob_icmp_k(&b, MCC_LE, value, 255)};
+  mir_b_br_if(&b, ob_all(&b, conds, 3), window, NULL, 0, slow, &start, 1);
+  mir_b_enter(&b, window);
+  const MirValue p = ob_past(&b, ob_load(&b, vec, 0, MIR_PTR), from);
+  const MirValue repeated = ob_int(&b, MOP_IMul, value, 0x0101010101010101LL);
+  const MirValue after = ob_int(&b, MOP_IAdd, from, BF_WINDOW);
+  bf_probe(&b, p, repeated, from, 0, found, second, NULL, 0);
+  mir_b_enter(&b, second);
+  bf_probe(&b, p, repeated, from, 8, found, slow, &after, 1);
+  mir_b_enter(&b, found);
+  mir_b_store(&b, out, at);
+  mir_b_ret(&b, ob_flag(&b, e->ret, 1));
+  mir_b_enter(&b, slow);
+  const MirValue args[4] = {bytes, ps[1], resume, out};
+  mir_b_ret(&b, mir_b_call_rt(&b, slow_ext, args, 4));
+  return ob_finish(&b);
+}
+
+static uint32_t bf_build_append(MirModule *m, uint32_t slow_ext, const MirExtern *e, bool reserved) {
+  MirBuilder b;
+  mir_b_init_fast_path(&b, m, mir_name(m, ms_span_of_text(reserved ? "bytes_append_reserved" : "bytes_append")),
+                       e->params, 2, e->ret);
+  MirValue ps[2];
+  mir_b_params(&b, ps, 2);
+  const bool typed = e->params[1].ty == MIR_UINT8;
+  const MirValue byte = e->params[1].ty == MIR_INT ? ps[1] : mir_b_emit1(&b, MOP_Conv, ps[1], mir_imm_none(), MIR_INT);
+  MirValue len = reserved ? MIR_NONE : ob_load_header(&b, ps[0], 8, MIR_INT);
+  MirBlock slow = MIR_NONE;
+  if (!reserved || !typed) {
+    MirValue ok = typed ? MIR_NONE : ob_icmp_k(&b, MCC_ULE, byte, 255);
+    if (!reserved) {
+      const MirValue has_room = mir_b_icmp(&b, MCC_ULT, len, ob_load_header(&b, ps[0], 16, MIR_INT));
+      ok = typed ? has_room : ob_and(&b, ok, has_room);
+    }
+    slow = mir_b_new_block(&b);
+    mir_b_cond_enter(&b, ok, mir_b_new_block(&b), slow);
+  }
+  const MirValue data = ob_load_header(&b, ps[0], 0, MIR_PTR);
+  if (reserved) {
+    len = ob_load_header(&b, ps[0], 8, MIR_INT);
+  }
+  ob_storeu(&b, ob_past(&b, data, len), byte, 1);
+  ob_store_header(&b, ob_add(&b, ps[0], 8), ob_int(&b, MOP_IAdd, len, 1));
+  mir_b_ret(&b, MIR_NONE);
+  if (slow != MIR_NONE) {
+    mir_b_switch_to(&b, slow);
+    (void)mir_b_call_rt(&b, slow_ext, ps, 2);
+    mir_b_ret(&b, MIR_NONE);
+  }
+  return ob_finish(&b);
+}
+
+static bool bf_shape(const MirExtern *e) {
+  const bool p0_bytes = e->nparams > 0 && (e->params[0].ty == MIR_BYTES || e->params[0].ty == MIR_PTR);
+  const bool p1_int = e->nparams > 1 && (e->params[1].ty == MIR_INT || e->params[1].ty == MIR_UINT8);
+  if (e->role == MR_BYTES_READ_WORD) {
+    return e->nparams == 5 && (e->ret == MIR_INT || e->ret == MIR_UINT8) && p0_bytes &&
+           e->params[1].ty == MIR_INT && e->params[2].ty == MIR_INT && e->params[3].ty == MIR_BOOL && e->params[4].ty == MIR_PTR;
+  }
+  if (e->role == MR_BYTES_INDEX_OF_BYTE) {
+    return e->nparams == 4 && (e->ret == MIR_BOOL || e->ret == MIR_UINT8) && p0_bytes && p1_int &&
+           e->params[2].ty == MIR_INT && e->params[3].ty == MIR_PTR;
+  }
+  return e->role == MR_BYTES_APPEND && e->nparams == 2 && e->ret == MIR_VOID && e->params[0].ty == MIR_PTR && p1_int;
+}
+
+bool opt_bytesfast(MirModule *m) {
+  const uint32_t original = (uint32_t)m->funcs.len;
+  OptCache helpers = {0};
+  bool changed = false;
+  for (uint32_t fi = 0; fi < original; fi++) {
+    for (uint32_t bi = 0; bi < m->funcs.ptr[fi].blocks.len; bi++) {
+      for (uint32_t ii = 0; ii < m->funcs.ptr[fi].blocks.ptr[bi].insts.len; ii++) {
+        MirInst *inst = &m->funcs.ptr[fi].blocks.ptr[bi].insts.ptr[ii];
+        if (inst->op != MOP_CallRt || !bf_shape(&m->externs.ptr[inst->imm.a])) {
+          continue;
         }
+        const MirExtern *e = &m->externs.ptr[inst->imm.a];
+        const uint8_t role = e->role;
+        const uint64_t key[3] = {role, e->params[0].ty, e->params[1].ty};
+        uint32_t helper = opt_cache_get(&helpers, key, 3);
+        if (helper == MIR_NONE) {
+          helper = role == MR_BYTES_READ_WORD  ? bf_build_read_word(m, inst->imm.a, e)
+                   : role == MR_BYTES_APPEND ? bf_build_append(m, inst->imm.a, e, false)
+                                             : bf_build_index_of_byte(m, inst->imm.a, e);
+          if (helper == MIR_NONE) {
+            continue;
+          }
+          opt_cache_put(&m->arena, &helpers, key, 3, helper);
+          inst = &m->funcs.ptr[fi].blocks.ptr[bi].insts.ptr[ii];
+        }
+        inst->op = MOP_Call;
+        inst->imm = (MirImm){.tag = MI_FUNC, .a = helper};
+        changed = true;
       }
     }
   }
-  return MIR_NONE;
+  return changed;
 }
 
-bool opt_appendfast(MirModule *m) {
-  const uint32_t slow = af_first_site(m);
-  if (slow == MIR_NONE) {
+/* ---- opt_pushreserve ---- */
+
+typedef struct PrCtx {
+  MirModule *m;
+  MirFunc *f;
+  MsArena *arena;
+  MirPreds preds;
+  MirBlock *idom;
+  uint32_t nb;
+  const MirInst **def;
+  MirBlock *def_block;
+  bool **bodies;
+  uint32_t nbodies, cbodies;
+} PrCtx;
+
+typedef struct PrLoop {
+  MirBlock header, latch, entry, exit;
+  bool *body;
+  MirValue counter, bound;
+} PrLoop;
+
+typedef struct PrRoom {
+  MirValue key, count;
+  MirBlock origin;
+} PrRoom;
+
+typedef struct PrRooms {
+  PrRoom *v;
+  uint32_t n, cap;
+} PrRooms;
+
+static bool pr_defined_in(const PrCtx *c, MirValue v, const bool *set) {
+  return v < c->f->values.len && c->def_block[v] != MIR_NONE && set[c->def_block[v]];
+}
+
+static bool pr_is_const(const PrCtx *c, MirValue v, int64_t n) {
+  return v < c->f->values.len && opt_is_ic_eq(c->def, v, n);
+}
+
+static bool pr_param_index(const MirFunc *f, MirBlock block, MirValue v, uint32_t *index) {
+  const MirBlockData *b = &f->blocks.ptr[block];
+  for (uint32_t i = 0; i < b->params.len; i++) {
+    if (b->params.ptr[i].value == v) {
+      *index = i;
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool pr_counted(PrCtx *c, MirBlock header, MirBlock latch, PrLoop *loop) {
+  const MirFunc *f = c->f;
+  const MirTerm *ht = &f->blocks.ptr[header].term;
+  const MirInst *cmp = ht->kind == MT_CONDBR && ht->value < f->values.len ? c->def[ht->value] : NULL;
+  uint32_t ci = 0;
+  if (cmp == NULL || cmp->op != MOP_ICmp || cmp->imm.tag != MI_CC || cmp->imm.a != (uint32_t)MCC_LT ||
+      c->def_block[ht->value] != header || !pr_param_index(f, header, cmp->args[0], &ci)) {
     return false;
   }
-  const uint32_t original = (uint32_t)m->funcs.len;
-  const uint32_t helper = af_build(m, slow);
-  if (helper == MIR_NONE) {
+  loop->header = header;
+  loop->latch = latch;
+  loop->body = opt_loop_body(c->arena, c->f, &c->preds, header, &latch, 1);
+  loop->counter = cmp->args[0];
+  loop->bound = cmp->args[1];
+  loop->exit = ht->b.block;
+  uint32_t into = 0;
+  if (!loop->body[ht->a.block] || loop->body[loop->exit] || pr_defined_in(c, loop->bound, loop->body) ||
+      pr_param_index(f, header, loop->bound, &into)) {
     return false;
   }
-  for (uint32_t fi = 0; fi < original; fi++) {
-    MirFunc *f = &m->funcs.ptr[fi];
-    for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
-      for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
-        MirInst *inst = &f->blocks.ptr[bi].insts.ptr[ii];
-        if (inst->op == MOP_CallRt && m->externs.ptr[inst->imm.a].role == MR_STRING_APPEND) {
-          inst->op = MOP_Call;
-          inst->imm = (MirImm){.tag = MI_FUNC, .a = helper};
-        }
+  loop->entry = MIR_NONE;
+  for (uint32_t i = 0; i < mir_preds_count(&c->preds, header); i++) {
+    const MirBlock p = mir_pred(&c->preds, header, i);
+    if (p == latch) {
+      continue;
+    }
+    if (loop->entry != MIR_NONE) {
+      return false;
+    }
+    loop->entry = p;
+  }
+  if (loop->entry == MIR_NONE || loop->body[loop->entry]) {
+    return false;
+  }
+  const MirTerm *et = &f->blocks.ptr[loop->entry].term, *lt = &f->blocks.ptr[latch].term;
+  if (et->kind != MT_BR || et->a.block != header || ci >= et->a.nargs || !pr_is_const(c, et->a.args[ci], 0) ||
+      lt->kind != MT_BR || lt->a.block != header || ci >= lt->a.nargs || lt->a.args[ci] >= f->values.len) {
+    return false;
+  }
+  const MirInst *step = c->def[lt->a.args[ci]];
+  return step != NULL && (step->op == MOP_IAdd || step->op == MOP_IAddChk) && step->nargs == 2 &&
+         ((step->args[0] == loop->counter && pr_is_const(c, step->args[1], 1)) ||
+          (step->args[1] == loop->counter && pr_is_const(c, step->args[0], 1)));
+}
+
+static bool pr_runs_to_the_end(const PrCtx *c, const PrLoop *loop) {
+  for (MirBlock b = 0; b < c->nb; b++) {
+    if (!loop->body[b]) {
+      continue;
+    }
+    const MirTerm *t = &c->f->blocks.ptr[b].term;
+    for (uint32_t i = 0; i < mir_term_ntargets(t); i++) {
+      const MirBlock to = mir_term_target_const(t, i)->block;
+      const MirBlockData *tb = &c->f->blocks.ptr[to];
+      const MirInst *d = t->kind == MT_CONDBR && i == 0 && t->value < c->f->values.len ? c->def[t->value] : NULL;
+      const bool fault = tb->term.kind == MT_FAULT || tb->term.kind == MT_UNREACHABLE ||
+                         (d != NULL && (d->op == MOP_FaultSite || opt_ext_role(c->m, d) == MR_UNWINDING));
+      if ((!loop->body[to] && !(b == loop->header && to == loop->exit) && !fault) ||
+          (loop->body[to] && to != loop->header && mir_dominates(c->idom, to, b)) ||
+          (to == loop->header && b != loop->latch)) {
+        return false;
       }
     }
   }
   return true;
+}
+
+static const PrRoom *pr_room_find(const PrRooms *r, MirValue key) {
+  for (uint32_t i = 0; i < r->n; i++) {
+    if (r->v[i].key == key) {
+      return &r->v[i];
+    }
+  }
+  return NULL;
+}
+
+static void pr_room_erase(PrRooms *r, MirValue key) {
+  for (uint32_t i = 0; i < r->n; i++) {
+    if (r->v[i].key == key) {
+      r->v[i] = r->v[--r->n];
+      return;
+    }
+  }
+}
+
+static void pr_room_set(MsArena *a, PrRooms *r, MirValue key, MirValue count, MirBlock origin) {
+  pr_room_erase(r, key);
+  OPT_PUSH(a, r->v, r->n, r->cap, PrRoom, ((PrRoom){key, count, origin}));
+}
+
+static MirValue pr_room_before(PrCtx *c, const PrLoop *loop, MirValue slot, MirBlock *origin) {
+  MirBlock *chain = NULL;
+  uint32_t depth = 0, cap = 0;
+  for (MirBlock b = loop->entry;; b = c->idom[b]) {
+    OPT_PUSH(c->arena, chain, depth, cap, MirBlock, b);
+    if (c->idom[b] == b) {
+      break;
+    }
+  }
+  PrRooms rooms = {0};
+  for (uint32_t ci = depth; ci-- > 0;) {
+    const MirBlockData *blk = &c->f->blocks.ptr[chain[ci]];
+    for (uint32_t i = 0; i < blk->insts.len; i++) {
+      const MirInst *inst = &blk->insts.ptr[i];
+      const PrRoom *held = inst->nargs > 0 ? pr_room_find(&rooms, inst->args[0]) : NULL;
+      if ((inst->op == MOP_Take || inst->op == MOP_Load) && inst->res != MIR_NONE) {
+        if (held != NULL) {
+          pr_room_set(c->arena, &rooms, inst->res, held->count, held->origin);
+          if (inst->op == MOP_Take) {
+            pr_room_erase(&rooms, inst->args[0]);
+          }
+        }
+      } else if ((inst->op == MOP_Put || inst->op == MOP_Store) && inst->nargs == 2) {
+        const PrRoom *value = pr_room_find(&rooms, inst->args[1]);
+        if (value != NULL) {
+          pr_room_set(c->arena, &rooms, inst->args[0], value->count, value->origin);
+        } else {
+          pr_room_erase(&rooms, inst->args[0]);
+        }
+      } else if (opt_ext_role(c->m, inst) == MR_BYTES_RESERVE && inst->nargs == 2) {
+        pr_room_set(c->arena, &rooms, inst->args[0], inst->args[1], chain[ci]);
+      } else {
+        for (uint32_t a = 0; a < inst->nargs; a++) {
+          pr_room_erase(&rooms, inst->args[a]);
+        }
+      }
+    }
+  }
+  const PrRoom *room = pr_room_find(&rooms, slot);
+  *origin = room == NULL ? MIR_NONE : room->origin;
+  return room == NULL ? MIR_NONE : room->count;
+}
+
+static bool pr_loop_uses_only(const PrCtx *c, const PrLoop *loop, MirValue slot, const MirInst *append) {
+  for (MirBlock b = 0; b < c->nb; b++) {
+    if (!loop->body[b]) {
+      continue;
+    }
+    const MirBlockData *blk = &c->f->blocks.ptr[b];
+    for (uint32_t i = 0; i < blk->insts.len; i++) {
+      const MirInst *inst = &blk->insts.ptr[i];
+      for (uint32_t a = 0; a < inst->nargs; a++) {
+        if (inst->args[a] == slot && !(inst == append && a == 0)) {
+          return false;
+        }
+      }
+    }
+    if (opt_term_uses(&blk->term, slot)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+static bool pr_uses_off_path(const PrCtx *c, const PrLoop *loop, const bool *between, MirValue slot) {
+  for (MirBlock b = 0; b < c->nb; b++) {
+    if (!between[b] || mir_dominates(c->idom, b, loop->entry)) {
+      continue;
+    }
+    const MirBlockData *blk = &c->f->blocks.ptr[b];
+    for (uint32_t i = 0; i < blk->insts.len; i++) {
+      if (opt_inst_uses(&blk->insts.ptr[i], slot)) {
+        return true;
+      }
+    }
+    if (opt_term_uses(&blk->term, slot)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool pr_function(MirModule *m, uint32_t fi, OptCache *helpers) {
+  MirFunc *f = &m->funcs.ptr[fi];
+  if (f->blocks.len < 3) {
+    return false;
+  }
+  MsArena arena = ms_arena_new();
+  const OptDom dom = opt_dom_build(&arena, f);
+  PrCtx c = {.m = m, .f = f, .arena = &arena, .preds = dom.preds, .idom = dom.idom, .nb = (uint32_t)f->blocks.len};
+  opt_defs(&arena, f, &c.def, &c.def_block);
+  for (uint32_t oi = 0; oi < dom.reachable; oi++) {
+    const MirBlock u = dom.order[oi];
+    const MirTerm *t = &f->blocks.ptr[u].term;
+    for (uint32_t i = 0; i < mir_term_ntargets(t); i++) {
+      const MirBlock v = mir_term_target_const(t, i)->block;
+      if (mir_dominates(c.idom, v, u)) {
+        bool *body = opt_loop_body(&arena, f, &c.preds, v, &u, 1);
+        OPT_PUSH(&arena, c.bodies, c.nbodies, c.cbodies, bool *, body);
+      }
+    }
+  }
+  bool changed = false;
+  for (uint32_t oi = 0; oi < dom.reachable; oi++) {
+    const MirBlock latch = dom.order[oi];
+    const MirTerm *t = &f->blocks.ptr[latch].term;
+    if (t->kind != MT_BR || !mir_dominates(c.idom, t->a.block, latch)) {
+      continue;
+    }
+    PrLoop loop;
+    if (!pr_counted(&c, t->a.block, latch, &loop) || !pr_runs_to_the_end(&c, &loop)) {
+      continue;
+    }
+    const MirInst *append = NULL;
+    MirBlock append_block = MIR_NONE;
+    uint32_t appends = 0;
+    for (MirBlock b = 0; b < c.nb; b++) {
+      for (uint32_t i = 0; loop.body[b] && i < f->blocks.ptr[b].insts.len; i++) {
+        const MirInst *inst = &f->blocks.ptr[b].insts.ptr[i];
+        if (opt_ext_role(m, inst) == MR_BYTES_APPEND) {
+          append = inst;
+          append_block = b;
+          appends++;
+        }
+      }
+    }
+    const MirExtern *e = append == NULL ? NULL : &m->externs.ptr[append->imm.a];
+    if (appends != 1 || e->nparams != 2 || e->params[0].ty != MIR_PTR || append->nargs != 2) {
+      continue;
+    }
+    const MirValue slot = append->args[0];
+    const MirInst *slot_def = slot < f->values.len ? c.def[slot] : NULL;
+    if (slot_def == NULL || slot_def->op != MOP_Slot || pr_defined_in(&c, slot, loop.body) ||
+        !pr_loop_uses_only(&c, &loop, slot, append)) {
+      continue;
+    }
+    MirBlock origin = MIR_NONE;
+    const MirValue room = pr_room_before(&c, &loop, slot, &origin);
+    if (room == MIR_NONE && mir_dominates(c.idom, append_block, latch)) {
+      const MirTy params[2] = {MIR_PTR, MIR_INT};
+      const uint32_t ext =
+          mir_extern_get(m, ms_span_of_text("msrt_bytesbuilder_reserve"), params, 2, MIR_VOID, false, MR_BYTES_RESERVE);
+      MirBlockData *entry = &f->blocks.ptr[loop.entry];
+      const MirValue args[2] = {slot, loop.bound};
+      const MirInst call = opt_inst_make(m, MOP_CallRt, args, 2, mir_imm_ext(ext), mir_new_value(f, MIR_VOID),
+                                         entry->insts.len > 0 ? entry->insts.ptr[entry->insts.len - 1].loc : (MirLoc){0});
+      mir_block_insert(entry, (uint32_t)entry->insts.len, &call);
+      changed = true;
+      break;
+    }
+    if (room != loop.bound || origin == MIR_NONE) {
+      continue;
+    }
+    bool again = false;
+    for (uint32_t k = 0; k < c.nbodies && !again; k++) {
+      again = c.bodies[k][loop.entry] && !c.bodies[k][origin];
+    }
+    const bool *between = origin == loop.entry ? NULL : opt_blocks_between(&arena, f, &c.preds, origin, loop.entry);
+    if (again || (between != NULL && pr_uses_off_path(&c, &loop, between, slot))) {
+      continue;
+    }
+    const uint64_t key[2] = {append->imm.a, e->params[1].ty};
+    uint32_t helper = opt_cache_get(helpers, key, 2);
+    if (helper == MIR_NONE) {
+      helper = bf_build_append(m, append->imm.a, e, true);
+      if (helper == MIR_NONE) {
+        continue;
+      }
+      opt_cache_put(&m->arena, helpers, key, 2, helper);
+      f = &m->funcs.ptr[fi];
+    }
+    for (MirBlock b = 0; b < c.nb && !changed; b++) {
+      for (uint32_t i = 0; loop.body[b] && i < f->blocks.ptr[b].insts.len; i++) {
+        MirInst *inst = &f->blocks.ptr[b].insts.ptr[i];
+        if (opt_ext_role(m, inst) == MR_BYTES_APPEND) {
+          inst->op = MOP_Call;
+          inst->imm = (MirImm){.tag = MI_FUNC, .a = helper};
+          changed = true;
+          break;
+        }
+      }
+    }
+    break;
+  }
+  ms_arena_free(&arena);
+  return changed;
+}
+
+bool opt_pushreserve(MirModule *m) {
+  const uint32_t original = (uint32_t)m->funcs.len;
+  OptCache helpers = {0};
+  bool changed = false;
+  for (uint32_t fi = 0; fi < original; fi++) {
+    while (pr_function(m, fi, &helpers)) {
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 /* ---- opt_bytetake ---- */
@@ -441,17 +776,6 @@ typedef struct DropAt {
   MirBlock block;
   uint32_t index;
 } DropAt;
-
-static uint32_t take_twin(MirModule *m, uint32_t ext) {
-  MirExtern def = m->externs.ptr[ext];
-  def.name = mir_name_suffixed(m, def.name, ms_span_of_text("_take"));
-  MirParam *params = MS_ARENA_NEW_ARRAY(&m->arena, MirParam, def.nparams);
-  __builtin_memcpy(params, def.params, sizeof(MirParam) * def.nparams);
-  params[0].mode = MM_MOVE;
-  def.params = params;
-  def.role = MR_NONE;
-  return mir_extern_intern(m, &def);
-}
 
 static void mark_reached(const MirFunc *f, MirBlock from, bool *reached, MirBlock *stack) {
   size_t top = 0;
@@ -474,9 +798,7 @@ static uint32_t find_take_sites(MsArena *arena, const MirModule *m, const MirFun
   for (uint32_t b = 0; b < f->blocks.len && !has_candidate; b++) {
     const MirInstList *insts = &f->blocks.ptr[b].insts;
     for (uint32_t i = 0; i < insts->len && !has_candidate; i++) {
-      const MirInst *call = &insts->ptr[i];
-      has_candidate = call->op == MOP_CallRt && call->imm.tag == MI_EXT && call->nargs != 0 &&
-                      m->externs.ptr[call->imm.a].role == MR_TAKES_DYING;
+      has_candidate = insts->ptr[i].nargs != 0 && opt_ext_role(m, &insts->ptr[i]) == MR_TAKES_DYING;
     }
   }
   if (!has_candidate) {
@@ -497,15 +819,14 @@ static uint32_t find_take_sites(MsArena *arena, const MirModule *m, const MirFun
     const MirInstList *insts = &f->blocks.ptr[b].insts;
     for (uint32_t i = 0; i < insts->len; i++) {
       const MirInst *call = &insts->ptr[i];
-      if (call->op != MOP_CallRt || call->imm.tag != MI_EXT || call->nargs == 0 ||
-          m->externs.ptr[call->imm.a].role != MR_TAKES_DYING || !mir_bits_test(&owned, call->args[0]) ||
-          tree.idom[b] == MIR_NONE) {
+      if (call->nargs == 0 || opt_ext_role(m, call) != MR_TAKES_DYING ||
+          !mir_bits_test(&owned, call->args[0]) || tree.idom[b] == MIR_NONE) {
         continue;
       }
       const MirValue v = call->args[0];
       bool ok = true;
-      for (uint32_t k = 1; k < call->nargs; k++) {
-        ok = ok && call->args[k] != v;
+      for (uint32_t k = 1; k < call->nargs && ok; k++) {
+        ok = call->args[k] != v;
       }
       __builtin_memset(reached, 0, f->blocks.len);
       mark_reached(f, b, reached, stack);
@@ -553,7 +874,14 @@ bool opt_bytetake(MirModule *m) {
     if (count > 0) {
       bool **dead = opt_dead_flags(&arena, f);
       for (uint32_t s = 0; s < count; s++) {
-        f->blocks.ptr[sites[s].block].insts.ptr[sites[s].call].imm.a = take_twin(m, sites[s].ext);
+        MirExtern def = m->externs.ptr[sites[s].ext];
+        def.name = mir_name_suffixed(m, def.name, ms_span_of_text("_take"));
+        MirParam *params = MS_ARENA_NEW_ARRAY(&m->arena, MirParam, def.nparams);
+        __builtin_memcpy(params, def.params, sizeof(MirParam) * def.nparams);
+        params[0].mode = MM_MOVE;
+        def.params = params;
+        def.role = MR_NONE;
+        f->blocks.ptr[sites[s].block].insts.ptr[sites[s].call].imm.a = mir_extern_intern(m, &def);
         for (uint32_t d = sites[s].first_drop; d < sites[s].first_drop + sites[s].ndrops; d++) {
           dead[drops[d].block][drops[d].index] = true;
         }

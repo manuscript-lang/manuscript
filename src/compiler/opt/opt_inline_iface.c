@@ -1,64 +1,67 @@
-/* The interface half of `inline`: value-origin tracing (`opt_inline_origin`), interface
- * devirtualisation (`opt_inline_ifaces`), and interface-argument specialisation
- * (`opt_inline_specialize_iface_args`). */
+/* The interface half of `inline`: field scanning (`opt_inline_field_scan`), origin tracing
+ * (`opt_inline_origin`), interface devirtualisation (`opt_inline_ifaces`), and interface-arg
+ * specialisation (`opt_inline_specialize_iface_args`). */
 #include "compiler/opt/opt_internal.h"
 
-/* ---- whole-module constant interface fields ---- */
+/* ---- whole-module constant closure / interface fields ---- */
 
-static bool ii_notes_fields(const MirInst *in) {
-  return in->op == MOP_TypeSet || in->op == MOP_PtrField || in->op == MOP_TypeNew;
+static bool ii_unwrap_op(uint8_t op) {
+  return op == MOP_Clone || op == MOP_MoveOut || op == MOP_IfaceOwn;
 }
 
-static uint32_t ii_def_vtable(const MirInst *const *defs, MirValue v) {
-  while (defs[v] != NULL &&
-         (defs[v]->op == MOP_Clone || defs[v]->op == MOP_MoveOut || defs[v]->op == MOP_IfaceOwn)) {
+static uint32_t ii_field_val(const MirInst *const *defs, MirValue v, bool closure) {
+  while (defs[v] != NULL && (closure ? defs[v]->op == MOP_Clone : ii_unwrap_op(defs[v]->op))) {
     v = defs[v]->args[0];
   }
   const MirInst *d = defs[v];
-  return d != NULL && (d->op == MOP_IfaceNew || d->op == MOP_IfaceBorrow) && d->imm.tag == MI_VTABLE
-           ? d->imm.a
-           : MIR_NONE;
+  if (d == NULL) {
+    return MIR_NONE;
+  }
+  if (closure) {
+    return d->op == MOP_ClosureNew && d->imm.tag == MI_FUNC && d->nargs == 0 ? d->imm.a : MIR_NONE;
+  }
+  return (d->op == MOP_IfaceNew || d->op == MOP_IfaceBorrow) && d->imm.tag == MI_VTABLE ? d->imm.a : MIR_NONE;
 }
 
-static void ii_fields_scan(OptFieldTab *t, MsArena *arena, const MirModule *m, const MirFunc *f) {
-  bool notes = false;
-  for (uint32_t b = 0; b < f->blocks.len && !notes; b++) {
-    for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len && !notes; i++) {
-      notes = ii_notes_fields(&f->blocks.ptr[b].insts.ptr[i]);
+OptFieldTab opt_inline_field_scan(MsArena *arena, const MirModule *m, uint32_t nfuncs, bool closure) {
+  OptFieldTab t = opt_field_tab_new(arena, opt_fields_bound(m));
+  const MirTyKind want = closure ? MK_FN : MK_IFACE;
+  for (uint32_t fi = 0; fi < nfuncs; fi++) {
+    const MirFunc *f = &m->funcs.ptr[fi];
+    bool notes = false;
+    for (uint32_t b = 0; b < f->blocks.len && !notes; b++) {
+      for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len && !notes; i++) {
+        const uint8_t op = f->blocks.ptr[b].insts.ptr[i].op;
+        notes = op == MOP_TypeSet || op == MOP_PtrField || op == MOP_TypeNew;
+      }
     }
-  }
-  if (!notes) {
-    return;
-  }
-  const MirInst **defs = NULL;
-  opt_defs(arena, f, &defs, NULL);
-  const bool *non_load = opt_non_load_uses(arena, f);
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
-      const MirInst *in = &f->blocks.ptr[b].insts.ptr[i];
-      if (in->op == MOP_TypeSet && in->imm.tag == MI_FIELD) {
-        opt_field_tab_note(t, in->imm.a, in->imm.b, MIR_NONE, true);
-      } else if (in->op == MOP_PtrField && in->imm.tag == MI_FIELD && in->res != MIR_NONE &&
-                 non_load[in->res]) {
-        opt_field_tab_note(t, in->imm.a, in->imm.b, MIR_NONE, true);
-      } else if (in->op == MOP_TypeNew && in->imm.tag == MI_TYPE) {
-        for (uint32_t k = 0; k < in->nargs; k++) {
-          if (mir_ty_data(m, mir_value_ty(f, in->args[k]))->kind == MK_IFACE) {
-            opt_field_tab_note(t, in->imm.a, k, ii_def_vtable(defs, in->args[k]), false);
+    if (!notes) {
+      continue;
+    }
+    const MirInst **defs = NULL;
+    opt_defs(arena, f, &defs, NULL);
+    const bool *non_load = opt_non_load_uses(arena, f);
+    for (uint32_t b = 0; b < f->blocks.len; b++) {
+      const MirBlockData *blk = &f->blocks.ptr[b];
+      for (uint32_t i = 0; i < blk->insts.len; i++) {
+        const MirInst *in = &blk->insts.ptr[i];
+        if ((in->op == MOP_TypeSet || (in->op == MOP_PtrField && in->res != MIR_NONE && non_load[in->res])) &&
+            in->imm.tag == MI_FIELD) {
+          opt_field_tab_note(&t, in->imm.a, in->imm.b, MIR_NONE, true);
+        } else if (in->op == MOP_TypeNew && in->imm.tag == MI_TYPE) {
+          for (uint32_t k = 0; k < in->nargs; k++) {
+            if (mir_ty_data(m, mir_value_ty(f, in->args[k]))->kind == want) {
+              opt_field_tab_note(&t, in->imm.a, k, ii_field_val(defs, in->args[k], closure), false);
+            }
           }
         }
       }
     }
   }
+  return t;
 }
 
 /* ---- per-function SSA value origin tracing ---- */
-
-static void ii_mark_non_edge_term(const MirTerm *t, bool *flags) {
-  if ((t->kind == MT_RET || t->kind == MT_CONDBR || t->kind == MT_SWITCH) && t->value != MIR_NONE) {
-    flags[t->value] = true;
-  }
-}
 
 MirValue *opt_inline_origin(MsArena *arena, const MirModule *m, const MirFunc *f) {
   (void)m;
@@ -71,6 +74,8 @@ MirValue *opt_inline_origin(MsArena *arena, const MirModule *m, const MirFunc *f
   opt_defs(arena, f, &defs, NULL);
   bool *ptr_mutated = MS_ARENA_NEW_ARRAY(arena, bool, nv + 1);
   bool *box_escaped = MS_ARENA_NEW_ARRAY(arena, bool, nv + 1);
+  const MirInst **mut_fields = NULL;
+  uint32_t nmut_fields = 0, cmut_fields = 0;
 
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     const MirBlockData *blk = &f->blocks.ptr[b];
@@ -80,10 +85,9 @@ MirValue *opt_inline_origin(MsArena *arena, const MirModule *m, const MirFunc *f
       const bool slot_op = in->op == MOP_Put || in->op == MOP_Store || in->op == MOP_Take;
       for (uint32_t a = 0; a < in->nargs; a++) {
         const MirValue v = in->args[a];
-        if ((a == 0 && read_or_proj) || (a == 0 && slot_op && defs[v] != NULL && defs[v]->op == MOP_Slot)) {
-          continue;
+        if (!((a == 0 && read_or_proj) || (a == 0 && slot_op && defs[v] != NULL && defs[v]->op == MOP_Slot))) {
+          ptr_mutated[v] = true;
         }
-        ptr_mutated[v] = true;
       }
       if (in->op == MOP_Call || in->op == MOP_CallRt || in->op == MOP_CallInd ||
           in->op == MOP_CallMethod || in->op == MOP_TypeSet) {
@@ -92,13 +96,15 @@ MirValue *opt_inline_origin(MsArena *arena, const MirModule *m, const MirFunc *f
         }
       }
     }
-    ii_mark_non_edge_term(&blk->term, ptr_mutated);
-    ii_mark_non_edge_term(&blk->term, box_escaped);
+    const MirTerm *t = &blk->term;
+    if ((t->kind == MT_RET || t->kind == MT_CONDBR || t->kind == MT_SWITCH) && t->value != MIR_NONE) {
+      ptr_mutated[t->value] = true;
+      box_escaped[t->value] = true;
+    }
   }
 
   const OptIncoming incoming = opt_incoming_args(arena, f);
-  bool prop = true;
-  while (prop) {
+  for (bool prop = true; prop;) {
     prop = false;
     for (uint32_t b = 1; b < f->blocks.len; b++) {
       for (uint32_t j = 0; j < f->blocks.ptr[b].params.len; j++) {
@@ -119,8 +125,7 @@ MirValue *opt_inline_origin(MsArena *arena, const MirModule *m, const MirFunc *f
           box_escaped[in->args[0]] = true;
           prop = true;
         }
-        if ((in->op == MOP_Clone || in->op == MOP_MoveOut || in->op == MOP_IfaceOwn) &&
-            in->res != MIR_NONE && box_escaped[in->res] && !box_escaped[in->args[0]]) {
+        if (ii_unwrap_op(in->op) && in->res != MIR_NONE && box_escaped[in->res] && !box_escaped[in->args[0]]) {
           box_escaped[in->args[0]] = true;
           prop = true;
         }
@@ -133,30 +138,18 @@ MirValue *opt_inline_origin(MsArena *arena, const MirModule *m, const MirFunc *f
     }
   }
 
-  MirValue *slot_val = MS_ARENA_NEW_ARRAY(arena, MirValue, nv + 1);
-  uint8_t *slot_state = MS_ARENA_NEW_ARRAY(arena, uint8_t, nv + 1);
-  uint32_t nmut_fields = 0;
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
       const MirInst *w = &f->blocks.ptr[b].insts.ptr[i];
-      nmut_fields += (w->op == MOP_PtrField && w->imm.tag == MI_FIELD && w->res != MIR_NONE && ptr_mutated[w->res]);
-    }
-  }
-  const MirInst **mut_fields = nmut_fields != 0 ? MS_ARENA_NEW_ARRAY(arena, const MirInst *, nmut_fields) : NULL;
-  if (nmut_fields != 0) {
-    uint32_t at = 0;
-    for (uint32_t b = 0; b < f->blocks.len; b++) {
-      for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
-        const MirInst *w = &f->blocks.ptr[b].insts.ptr[i];
-        if (w->op == MOP_PtrField && w->imm.tag == MI_FIELD && w->res != MIR_NONE && ptr_mutated[w->res]) {
-          mut_fields[at++] = w;
-        }
+      if (w->op == MOP_PtrField && w->imm.tag == MI_FIELD && w->res != MIR_NONE && ptr_mutated[w->res]) {
+        OPT_PUSH(arena, mut_fields, nmut_fields, cmut_fields, const MirInst *, w);
       }
     }
   }
 
-  bool grew = true;
-  while (grew) {
+  MirValue *slot_val = MS_ARENA_NEW_ARRAY(arena, MirValue, nv + 1);
+  uint8_t *slot_state = MS_ARENA_NEW_ARRAY(arena, uint8_t, nv + 1);
+  for (bool grew = true; grew;) {
     grew = false;
     __builtin_memset(slot_state, 0, nv + 1);
     for (uint32_t b = 0; b < f->blocks.len; b++) {
@@ -191,7 +184,7 @@ MirValue *opt_inline_origin(MsArena *arena, const MirModule *m, const MirFunc *f
           continue;
         }
         MirValue next = origin[in->res];
-        if (in->op == MOP_Clone || in->op == MOP_MoveOut || in->op == MOP_IfaceOwn) {
+        if (ii_unwrap_op(in->op)) {
           next = origin[in->args[0]];
         } else if (in->op == MOP_TypeGet && in->imm.tag == MI_FIELD && in->nargs == 1) {
           const MirInst *src = defs[origin[in->args[0]]];
@@ -234,26 +227,8 @@ MirValue *opt_inline_origin(MsArena *arena, const MirModule *m, const MirFunc *f
     for (uint32_t b = 1; b < f->blocks.len; b++) {
       for (uint32_t j = 0; j < f->blocks.ptr[b].params.len; j++) {
         const MirValue p = f->blocks.ptr[b].params.ptr[j].value;
-        const uint32_t row = incoming.base[b] + j;
-        if (incoming.off[row] == incoming.off[row + 1]) {
-          continue;
-        }
         MirValue common = MIR_NONE;
-        bool ok = true;
-        for (uint32_t a = incoming.off[row]; a < incoming.off[row + 1]; a++) {
-          const MirValue arg = incoming.args[a];
-          if (arg == p) {
-            continue;
-          }
-          const MirValue o = origin[arg];
-          if (common == MIR_NONE) {
-            common = o;
-          } else if (common != o) {
-            ok = false;
-            break;
-          }
-        }
-        if (ok && common != MIR_NONE && origin[p] != common) {
+        if (opt_param_single_val(&incoming, incoming.base[b] + j, p, origin, &common) && origin[p] != common) {
           origin[p] = common;
           grew = true;
         }
@@ -269,8 +244,7 @@ static uint32_t *ii_known_vtables(MsArena *arena, const MirModule *m, const MirF
                                   const OptFieldTab *fields, uint32_t seed_param_idx,
                                   uint32_t seed_field, uint32_t seed_vt) {
   const uint32_t nv = (uint32_t)f->values.len;
-  uint32_t *vt = MS_ARENA_NEW_ARRAY(arena, uint32_t, nv + 1);
-  __builtin_memset(vt, 0xff, sizeof(uint32_t) * (nv + 1));
+  uint32_t *vt = opt_new_u32_none(arena, nv + 1);
   const MirValue *origin = opt_inline_origin(arena, m, f);
   const MirInst **defs = NULL;
   opt_defs(arena, f, &defs, NULL);
@@ -297,29 +271,24 @@ static uint32_t *ii_known_vtables(MsArena *arena, const MirModule *m, const MirF
       if (in->res == MIR_NONE || vt[in->res] != MIR_NONE) {
         continue;
       }
-      if (in->op == MOP_TypeGet && in->imm.tag == MI_FIELD) {
-        if (seed_param_val != MIR_NONE && seed_field != MIR_NONE && in->imm.b == seed_field &&
-            origin[in->args[0]] == seed_param_val) {
+      const MirInst *src = in;
+      bool field_read = in->op == MOP_TypeGet && in->imm.tag == MI_FIELD;
+      if (!field_read && in->op == MOP_Load && in->nargs == 1) {
+        src = defs[in->args[0]];
+        field_read = src != NULL && src->op == MOP_PtrField && src->imm.tag == MI_FIELD && src->imm.c == 0;
+      }
+      if (field_read) {
+        if (seed_param_val != MIR_NONE && seed_field != MIR_NONE && src->imm.b == seed_field &&
+            (src == in || !non_load[src->res]) && origin[src->args[0]] == seed_param_val) {
           vt[in->res] = seed_vt;
         } else if (fields != NULL) {
-          vt[in->res] = opt_field_tab_get(fields, in->imm.a, in->imm.b);
-        }
-      } else if (in->op == MOP_Load && in->nargs == 1) {
-        const MirInst *p = defs[in->args[0]];
-        if (p != NULL && p->op == MOP_PtrField && p->imm.tag == MI_FIELD && p->imm.c == 0) {
-          if (seed_param_val != MIR_NONE && seed_field != MIR_NONE && p->imm.b == seed_field &&
-              !non_load[p->res] && origin[p->args[0]] == seed_param_val) {
-            vt[in->res] = seed_vt;
-          } else if (fields != NULL) {
-            vt[in->res] = opt_field_tab_get(fields, p->imm.a, p->imm.b);
-          }
+          vt[in->res] = opt_field_tab_get(fields, src->imm.a, src->imm.b);
         }
       }
     }
   }
   const OptIncoming incoming = opt_incoming_args(arena, f);
-  bool grew = true;
-  while (grew) {
+  for (bool grew = true; grew;) {
     grew = false;
     for (uint32_t v = 0; v < nv; v++) {
       if (vt[v] == MIR_NONE && vt[origin[v]] != MIR_NONE) {
@@ -330,8 +299,7 @@ static uint32_t *ii_known_vtables(MsArena *arena, const MirModule *m, const MirF
     for (uint32_t b = 0; b < f->blocks.len; b++) {
       for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
         const MirInst *in = &f->blocks.ptr[b].insts.ptr[i];
-        if ((in->op == MOP_Clone || in->op == MOP_MoveOut || in->op == MOP_IfaceOwn) &&
-            in->res != MIR_NONE && vt[in->res] == MIR_NONE && vt[in->args[0]] != MIR_NONE) {
+        if (ii_unwrap_op(in->op) && in->res != MIR_NONE && vt[in->res] == MIR_NONE && vt[in->args[0]] != MIR_NONE) {
           vt[in->res] = vt[in->args[0]];
           grew = true;
         }
@@ -395,24 +363,17 @@ static bool ii_devirt_func(MirModule *m, uint32_t fi, const OptFieldTab *fields,
       }
       const MirValue recv = in->args[0];
       const MirLoc loc = in->loc;
-      MirValue *new_args = MS_ARENA_NEW_ARRAY(&m->arena, MirValue, (size_t)in->nargs + 1);
       const MirValue data = mir_new_value(f, MIR_PTR);
-      new_args[0] = data;
-      for (uint32_t a = 1; a < in->nargs; a++) {
-        new_args[a] = in->args[a];
-      }
       in->op = MOP_Call;
       in->imm = (MirImm){.tag = MI_FUNC, .a = callee_id};
-      in->args = new_args;
+      in->args = opt_splice_vals(m, in->args, in->nargs, 0, &data, 1);
       const MirInst get_data = opt_inst_make(m, MOP_IfaceData, &recv, 1, (MirImm){0}, data, loc);
       mir_block_insert(&f->blocks.ptr[b], i, &get_data);
       if (consumes) {
         const MirInst drop_recv = opt_inst_make(m, MOP_Forget, &recv, 1, (MirImm){0}, MIR_NONE, loc);
         mir_block_insert(&f->blocks.ptr[b], i + 1, &drop_recv);
-        i += 2;
-      } else {
-        i += 1;
       }
+      i += consumes ? 2u : 1u;
       changed = true;
     }
   }
@@ -425,10 +386,7 @@ bool opt_inline_ifaces(MirModule *m) {
     return false;
   }
   MsArena arena = ms_arena_new();
-  OptFieldTab fields = opt_field_tab_new(&arena, opt_fields_bound(m));
-  for (uint32_t fi = 0; fi < m->funcs.len; fi++) {
-    ii_fields_scan(&fields, &arena, m, &m->funcs.ptr[fi]);
-  }
+  const OptFieldTab fields = opt_inline_field_scan(&arena, m, (uint32_t)m->funcs.len, false);
   bool changed = false;
   for (uint32_t fi = 0; fi < m->funcs.len; fi++) {
     changed |= ii_devirt_func(m, fi, &fields, MIR_NONE, MIR_NONE, MIR_NONE);
@@ -452,6 +410,32 @@ static bool ii_calls_candidate(const MirFunc *f, uint32_t fi, const bool *candid
   return false;
 }
 
+static bool ii_pick_iface_arg(const MirModule *m, const MirFunc *caller, const MirInst *call, const MirFunc *callee,
+                              const uint32_t *vt, const MirValue *origin, const MirInst *const *defs,
+                              uint32_t *param_out, uint32_t *field_out, uint32_t *vt_out) {
+  for (uint32_t a = 0; a < call->nargs && a < callee->nparams; a++) {
+    const MirTyKind kind = mir_ty_data(m, callee->params[a].ty)->kind;
+    if (kind == MK_IFACE && vt[call->args[a]] != MIR_NONE) {
+      *param_out = a;
+      *vt_out = vt[call->args[a]];
+      return true;
+    }
+    if (kind != MK_TYPE) {
+      continue;
+    }
+    const MirInst *src = defs[origin[call->args[a]]];
+    for (uint32_t k = 0; src != NULL && src->op == MOP_TypeNew && k < src->nargs; k++) {
+      if (mir_ty_data(m, mir_value_ty(caller, src->args[k]))->kind == MK_IFACE && vt[src->args[k]] != MIR_NONE) {
+        *param_out = a;
+        *field_out = k;
+        *vt_out = vt[src->args[k]];
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 bool opt_inline_specialize_iface_args(MirModule *m) {
   if (m->vtables.len == 0) {
     return false;
@@ -460,10 +444,7 @@ bool opt_inline_specialize_iface_args(MirModule *m) {
   const OptInlineGraph g = opt_inline_direct_graph(&arena, m);
   const bool *cyc = opt_inline_cyclic(&arena, &g);
   const uint32_t orig_count = (uint32_t)m->funcs.len;
-  OptFieldTab fields = opt_field_tab_new(&arena, opt_fields_bound(m));
-  for (uint32_t fi = 0; fi < orig_count; fi++) {
-    ii_fields_scan(&fields, &arena, m, &m->funcs.ptr[fi]);
-  }
+  const OptFieldTab fields = opt_inline_field_scan(&arena, m, orig_count, false);
   OptCache made = {0};
   uint32_t spent = 0;
   bool changed = false;
@@ -478,52 +459,25 @@ bool opt_inline_specialize_iface_args(MirModule *m) {
     if (!ii_calls_candidate(&m->funcs.ptr[fi], fi, candidate, orig_count)) {
       continue;
     }
-    const MirFunc *caller = &m->funcs.ptr[fi];
-    const uint32_t *vt = ii_known_vtables(&arena, m, caller, &fields, MIR_NONE, MIR_NONE, MIR_NONE);
-    const MirValue *origin = opt_inline_origin(&arena, m, caller);
+    const uint32_t *vt = ii_known_vtables(&arena, m, &m->funcs.ptr[fi], &fields, MIR_NONE, MIR_NONE, MIR_NONE);
+    const MirValue *origin = opt_inline_origin(&arena, m, &m->funcs.ptr[fi]);
     const MirInst **defs = NULL;
-    opt_defs(&arena, caller, &defs, NULL);
+    opt_defs(&arena, &m->funcs.ptr[fi], &defs, NULL);
     for (uint32_t b = 0; b < m->funcs.ptr[fi].blocks.len; b++) {
       for (uint32_t i = 0; i < m->funcs.ptr[fi].blocks.ptr[b].insts.len; i++) {
         MirInst *call = &m->funcs.ptr[fi].blocks.ptr[b].insts.ptr[i];
-        if (call->op != MOP_Call || call->imm.tag != MI_FUNC) {
+        if (call->op != MOP_Call || call->imm.tag != MI_FUNC || call->imm.a == fi || call->imm.a >= orig_count ||
+            !candidate[call->imm.a]) {
           continue;
         }
         const uint32_t ci = call->imm.a;
-        if (ci == fi || ci >= orig_count || !candidate[ci]) {
-          continue;
-        }
         const MirFunc *callee = &m->funcs.ptr[ci];
-        const uint32_t size = mir_inst_count(callee);
         uint32_t picked_param = MIR_NONE, picked_field = MIR_NONE, picked_vt = MIR_NONE;
-        for (uint32_t a = 0; a < call->nargs && a < callee->nparams; a++) {
-          const MirTyKind kind = mir_ty_data(m, callee->params[a].ty)->kind;
-          if (kind == MK_IFACE && vt[call->args[a]] != MIR_NONE) {
-            picked_param = a;
-            picked_vt = vt[call->args[a]];
-            break;
-          }
-          if (kind == MK_TYPE) {
-            const MirInst *src = defs[origin[call->args[a]]];
-            if (src != NULL && src->op == MOP_TypeNew) {
-              for (uint32_t k = 0; k < src->nargs; k++) {
-                if (mir_ty_data(m, mir_value_ty(&m->funcs.ptr[fi], src->args[k]))->kind == MK_IFACE &&
-                    vt[src->args[k]] != MIR_NONE) {
-                  picked_param = a;
-                  picked_field = k;
-                  picked_vt = vt[src->args[k]];
-                  break;
-                }
-              }
-              if (picked_param != MIR_NONE) {
-                break;
-              }
-            }
-          }
-        }
-        if (picked_param == MIR_NONE) {
+        if (!ii_pick_iface_arg(m, &m->funcs.ptr[fi], call, callee, vt, origin, defs, &picked_param, &picked_field,
+                               &picked_vt)) {
           continue;
         }
+        const uint32_t size = mir_inst_count(callee);
         const uint64_t key[4] = {ci, picked_vt, picked_param, picked_field};
         uint32_t copy_id = opt_cache_get(&made, key, 4);
         if (copy_id == MIR_NONE) {
