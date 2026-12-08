@@ -526,6 +526,7 @@ bool fn_object_negate(LowerFn *fn, MirValue operand, MirValue *out);
 bool fn_object_binary(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right, MirValue *out);
 void fn_note_value_type(LowerFn *fn, const MirValue *args, uint32_t nargs);
 bool fn_is_result_kind(uint8_t kind);
+MirValue fn_spill_operand(LowerFn *fn, MirValue value, bool moved);
 bool fn_signature_arguments(LowerFn *fn, const struct MsNativeSig *sig, const MirValue *args, uint32_t nargs, MirTy ret, MirValue *out, uint32_t *count);
 MirValue fn_scalar_result_slot(LowerFn *fn, const struct MsNativeSig *sig, MirTy ret);
 bool fn_list_group_by(LowerFn *fn, const MirValue *args, MirTy ret, MirValue *out);

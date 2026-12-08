@@ -201,6 +201,27 @@ export extern fn msrt_list_windows[T](hold list List[T], size Int) List[List[T]]
 // `list` followed by `other`, as a copy.
 export extern fn msrt_list_concat[T](hold list, other List[T]) List[T]
 
+// Reverses `list` in place.
+export extern fn msrt_list_reverse[T](var list List[T]) Void
+
+// Appends copies of the elements of `other` to `list`.
+export extern fn msrt_list_extend[T](var list List[T], hold other List[T]) Void
+
+// Puts `value` first in `list`, which takes it.
+export extern fn msrt_list_prepend[T](var list List[T], move value T) Void
+
+// Removes the element of `list` at `index`.
+export extern fn msrt_list_remove[T](var list List[T], index Int) Void
+
+// Keeps the first `length` elements of `list`.
+export extern fn msrt_list_truncate[T](var list List[T], length Int) Void
+
+// Removes the elements of `list` from `start` up to `end` and returns them.
+export extern fn msrt_list_drain[T](var list List[T], start, end Int) List[T]
+
+// Copies the elements from `start` up to `end` over `list` from `target` on.
+export extern fn msrt_list_copy_within[T](var list List[T], target, start, end Int) Void
+
 /*
 Writes `value` as text, followed by `end` (a newline unless given), to standard output. `print(chunk, end: "")` streams text without a newline.
 A type that declares its own `to_string()` prints that text, also when nested in a list or map; other records print structurally.
