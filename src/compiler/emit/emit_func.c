@@ -412,6 +412,7 @@ bool emit_function(EmitCx *cx, uint32_t index) {
   emit_plan_narrow(cx, &scratch);
   cx->pool = emit_slot_pool(&scratch, cx, held);
   emit_wide_alias(cx);
+  cx->body_line = cx->debug != NULL ? mir_func_body_line(func) : 0;
   uint32_t subprogram = cx->debug != NULL ? emit_debug_subprogram(cx, index) : 0;
   MsStrBuild *module_out = cx->out, body = ms_strbuild_new();
   cx->out = &body;

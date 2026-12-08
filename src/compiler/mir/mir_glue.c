@@ -796,6 +796,7 @@ static void collect_demand(MsArena *arena, const MirModule *module, MirLayouts *
   }
   while (keys.len > 0) {
     const MirTy key = keys.ptr[--keys.len];
+    if (mir_ty_scope(key) == MIR_FORGOTTEN_SCOPE) { continue; }
     const MirTy uk = mir_ty_unscoped(key);
     if (uk >= ntypes || mir_bits_test(&seen, uk)) { continue; }
     mir_bits_set(&seen, uk);

@@ -137,7 +137,7 @@ static void tag_text(MsStrBuild *out, size_t from, uint32_t node) {
 void emit_debug_place(EmitCx *cx, size_t from, MirLoc loc) {
   if (cx->debug == NULL || ms_strbuild_length(cx->out) == from) return;
   bool known = !mir_loc_none(loc) && loc.line != 0;
-  uint32_t line = known ? loc.line : (cx->body_line != 0 ? cx->body_line : (cx->body_line = mir_func_body_line(cx->func)));
+  uint32_t line = known ? loc.line : cx->body_line;
   uint32_t scope = known && loc.scope != 0 ? cx->scope_base + loc.scope : cx->body_scope;
   const uint32_t file = known && loc.file != MIR_NONE ? loc.file : cx->debug->func_file;
   tag_text(cx->out, from, location_node(cx->debug, line, scope, scope_node(cx, file)));

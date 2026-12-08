@@ -46,22 +46,26 @@ const bool *emit_wide_plan(EmitCx *cx, MsArena *arena) {
       const MirValue v = data->params.ptr[p].value;
       if (wide[v]) { plan->held[v] = true; plan->incoming[v] = b == 0; cells[v] = b != 0; }
     }
+  }
+  for (uint32_t b = 0; b < func->blocks.len; b++) {
+    const MirBlockData *data = &func->blocks.ptr[b];
     for (uint32_t i = 0; i < data->insts.len; i++) {
       const MirInst *inst = &data->insts.ptr[i];
       for (uint32_t arg = 0; arg < inst->nargs; arg++) {
         const MirValue v = inst->args[arg];
-        if (wide[v]) plan->held[v] = cells[v] = true;
+        if (wide[v] && !plan->held[v]) plan->held[v] = cells[v] = true;
       }
     }
     const MirTerm *term = &data->term;
     if ((term->kind == MT_RET || term->kind == MT_CONDBR || term->kind == MT_SWITCH) &&
-        term->value != MIR_NONE && wide[term->value]) {
+        term->value != MIR_NONE && wide[term->value] && !plan->held[term->value]) {
       plan->held[term->value] = cells[term->value] = true;
     }
     for (uint32_t t = 0; t < mir_term_ntargets(term); t++) {
       const MirTarget *edge = mir_term_target_const(term, t);
       for (uint32_t arg = 0; arg < edge->nargs; arg++) {
-        if (wide[edge->args[arg]]) plan->held[edge->args[arg]] = cells[edge->args[arg]] = true;
+        const MirValue v = edge->args[arg];
+        if (wide[v] && !plan->held[v]) plan->held[v] = cells[v] = true;
       }
     }
   }
@@ -218,9 +222,10 @@ bool emit_wide_move_leaves(EmitCx *cx, MirValue dst, uint32_t to, MirValue src, 
     if (from == 0 && count == sleaves.len && cx->is_opt_none != NULL && cx->is_opt_none[src]) {
       ms_strbuild_printf(cx->out, "  store i8 0, ptr %s\n", emit_address(cx, dcell, doff[to]).text);
     } else if (!(shared && plan->base[dst] + doff[to] == plan->base[src] + soff[from])) {
+      const EmitAddr target = emit_address(cx, dcell, doff[to]);
+      const EmitAddr source = emit_address(cx, scell, soff[from]);
       ms_strbuild_printf(cx->out, "  call void @llvm.%s.p0.p0.i64(ptr %s, ptr %s, i64 %u, i1 false)\n",
-                         shared ? "memmove" : "memcpy", emit_address(cx, dcell, doff[to]).text,
-                         emit_address(cx, scell, soff[from]).text, size);
+                         shared ? "memmove" : "memcpy", target.text, source.text, size);
     }
     plan->moved = dst;
     plan->moved_first = to;

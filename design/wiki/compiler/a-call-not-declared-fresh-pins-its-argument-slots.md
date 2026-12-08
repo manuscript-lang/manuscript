@@ -9,4 +9,4 @@ Cost measured on four programs (json, codecs, regex-search, image-codecs, `objdu
 A runtime function that keeps a pointer argument after it returns (a task argument) is flagged `retains` on its MIR extern; `MirExtern.retains` pins its slots, and the lifetime scan has no name list any more. The five views (`String.view`, three `trim` views, `Bytes.view`) now declare `@borrows`. Frame total over fifteen benchmarks changed by +112 bytes; instruction counts within 1%.
 
 Apply when: adding a runtime function that returns text, bytes or a list, or a view of its argument, or one that stores a pointer it was given.
-Evidence: `mir_extern_pins_argument` (`src/compiler/mir/mir_pass.h`) and `mir_slot_scope.c`; the corpus passes with `make poison-check`. Direction and next stages: `design/proposals/mir-owns-slot-lifetimes.md`.
+Evidence: `mir_extern_pins_argument` (`src/compiler/mir/mir_pass.h`) and `mir_depth.c`; the corpus passes with `make poison-check`. Direction and next stages: `design/proposals/mir-owns-slot-lifetimes.md`.

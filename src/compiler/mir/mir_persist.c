@@ -365,30 +365,47 @@ typedef struct Codec {
 
 static void c_fail(Codec *c, const char *why) {
   if (!c->bad) { c->bad = true; c->why = why; }
+  c->r.ok = false;
 }
 static void c_wire_chk(Codec *c, const char *why) { if (!c->r.ok) c_fail(c, why); }
 
 static void c_u64(Codec *c, uint64_t *v) {
-  if (c->writing) ms_wire_u64(c->out, *v);
-  else { *v = ms_wire_get_u64(&c->r); c_wire_chk(c, "the bytes end inside a number"); }
+  if (c->writing) {
+    uint64_t x = *v;
+    do {
+      uint8_t byte = (uint8_t)(x & 0x7fu);
+      x >>= 7;
+      if (x != 0) byte |= 0x80u;
+      ms_wire_u8(c->out, byte);
+    } while (x != 0);
+    return;
+  }
+  uint64_t result = 0;
+  uint32_t shift = 0;
+  for (;;) {
+    if (c->bad || !c->r.ok) { *v = 0; return; }
+    const uint8_t byte = ms_wire_get_u8(&c->r);
+    if (!c->r.ok) { c_fail(c, "the bytes end inside a number"); *v = 0; return; }
+    if (shift >= 64 || (shift == 63 && byte > 1)) { c_fail(c, "a number is too wide"); *v = 0; return; }
+    result |= (uint64_t)(byte & 0x7fu) << shift;
+    if ((byte & 0x80u) == 0) { *v = result; return; }
+    shift += 7;
+  }
 }
 static void c_u32(Codec *c, uint32_t *v) {
   if (c->writing) ms_wire_vu32(c->out, *v);
   else { *v = ms_wire_get_vu32(&c->r); c_wire_chk(c, "the bytes end inside a number"); }
 }
 static void c_i64(Codec *c, int64_t *v) {
-  if (c->writing) {
-    const uint64_t uv = (uint64_t)*v;
-    ms_wire_u64(c->out, (uv << 1) ^ (0ULL - (uv >> 63)));
-  } else {
-    const uint64_t zz = ms_wire_get_u64(&c->r);
-    c_wire_chk(c, "the bytes end inside a number");
-    *v = (int64_t)((zz >> 1) ^ (0ULL - (zz & 1)));
-  }
+  uint64_t u = 0;
+  if (c->writing) { const uint64_t s = (uint64_t)*v; u = (s << 1) ^ (0ULL - (s >> 63)); }
+  c_u64(c, &u);
+  if (!c->writing) *v = (int64_t)((u >> 1) ^ (0ULL - (u & 1)));
 }
 static void c_u8(Codec *c, uint8_t *v) {
-  if (c->writing) ms_wire_u8(c->out, *v);
-  else { *v = ms_wire_get_u8(&c->r); c_wire_chk(c, "the bytes end inside a byte"); }
+  uint32_t x = *v;
+  c_u32(c, &x);
+  *v = (uint8_t)x;
 }
 static void c_bool(Codec *c, bool *v) {
   uint8_t b = *v ? 1 : 0;
@@ -397,7 +414,7 @@ static void c_bool(Codec *c, bool *v) {
 }
 static void c_count(Codec *c, uint32_t *count) {
   c_u32(c, count);
-  if (!c->writing && !c->bad && !ms_wire_rem_allows(&c->r, *count, 1)) {
+  if (!c->writing && (c->bad || !ms_wire_rem_allows(&c->r, *count, 1))) {
     c_fail(c, "a count is larger than the bytes left");
     *count = 0;
   }
