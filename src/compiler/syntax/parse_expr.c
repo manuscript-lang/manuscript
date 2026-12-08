@@ -405,9 +405,8 @@ MS_NODISCARD static bool payload_bindings(Parser *p) {
                                  "separate match or helper function"));
       return false;
     }
-    if (!parse_take(p, MS_T_Comma) || parse_kind(p) == MS_T_RParen) {
+    if (parse_list_stop(p, MS_T_RParen))
       break;
-    }
   }
   return parse_need(p, MS_T_RParen);
 }

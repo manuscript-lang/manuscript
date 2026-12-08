@@ -64,12 +64,8 @@ MS_NODISCARD bool parse_type_args(Parser *p, MsTypeRefs *out) {
   for (;;) {
     if (!parse_push_typ(p))
       return false;
-    if (!parse_take(p, MS_T_Comma)) {
+    if (parse_list_stop(p, MS_T_RBracket))
       break;
-    }
-    if (parse_kind(p) == MS_T_RBracket) {
-      break;
-    }
   }
   if (!parse_need(p, MS_T_RBracket))
     return false;
@@ -169,6 +165,36 @@ bool parse_take_hold(Parser *p, const MsTok *nexts, size_t n) {
   return take_word(p, "hold", nexts, n);
 }
 
+MS_NODISCARD bool parse_param_modes(Parser *p, bool allow_fn, bool method_msg, bool *moving, bool *is_mutable,
+                                    bool *holding) {
+  static const MsTok move_toks[] = {MS_T_Var, MS_T_Name, MS_T_Fn};
+  static const MsTok hold_toks[] = {MS_T_Name, MS_T_Fn};
+  bool m = parse_take_move(p, move_toks, allow_fn ? 3 : 2);
+  bool v = parse_take(p, MS_T_Var);
+  if (m && v) {
+    parse_fail(p, parse_previous(p),
+               ms_span_of_text(method_msg
+                                   ? "a method either takes its receiver with `move` or changes it with `var`, not both"
+                                   : "a parameter is either `move` (the callee takes it) or `var` (the callee "
+                                     "changes it in place), not both"));
+    return false;
+  }
+  bool h = parse_take_hold(p, hold_toks, allow_fn ? 2 : 1);
+  if (h && m) {
+    parse_fail(p, parse_previous(p),
+               ms_span_of_text(method_msg
+                                   ? "a method either takes its receiver with `move` or lets the result keep using it "
+                                     "with `hold`, not both"
+                                   : "a parameter is either `move` (the callee takes it) or `hold` (the result keeps "
+                                     "using it), not both"));
+    return false;
+  }
+  *moving = m;
+  *is_mutable = v;
+  *holding = h;
+  return true;
+}
+
 /* `fn(T, var U) R`, after `first`, the `fn` token. */
 MS_NODISCARD static bool fn_type(Parser *p, MsToken first, MsTypeRef **out) {
   MsParams params = {NULL, 0};
@@ -180,21 +206,9 @@ MS_NODISCARD static bool fn_type(Parser *p, MsToken first, MsTypeRef **out) {
     uint32_t count = 0;
     for (;;) {
       /* `fn(var List[Int]) Void`: a parameter the function changes in place. */
-      bool moving = parse_take_move(p, (const MsTok[]){MS_T_Var, MS_T_Name, MS_T_Fn}, 3);
-      bool is_mutable = parse_take(p, MS_T_Var);
-      if (moving && is_mutable) {
-        parse_fail(p, parse_previous(p),
-                   ms_span_of_text("a parameter is either `move` (the callee takes it) or `var` (the "
-                                   "callee changes it in place), not both"));
+      bool moving = false, is_mutable = false, holding = false;
+      if (!parse_param_modes(p, true, false, &moving, &is_mutable, &holding))
         return false;
-      }
-      bool holding = parse_take_hold(p, (const MsTok[]){MS_T_Name, MS_T_Fn}, 2);
-      if (holding && moving) {
-        parse_fail(p, parse_previous(p),
-                   ms_span_of_text("a parameter is either `move` (the callee takes it) or `hold` (the result "
-                                   "keeps using it), not both"));
-        return false;
-      }
       MsTypeRef *ty = NULL;
       if (!parse_typ(p, &ty))
         return false;
@@ -202,12 +216,8 @@ MS_NODISCARD static bool fn_type(Parser *p, MsToken first, MsTypeRef **out) {
       fp->holding = holding;
       parse_push_ptr(p, fp);
       count++;
-      if (!parse_take(p, MS_T_Comma)) {
+      if (parse_list_stop(p, MS_T_RParen))
         break;
-      }
-      if (parse_kind(p) == MS_T_RParen) {
-        break;
-      }
     }
     if (!parse_need(p, MS_T_RParen))
       return false;
@@ -358,12 +368,8 @@ MS_NODISCARD bool parse_type_params(Parser *p, MsTypeParams *out) {
     tp->bounds = bounds;
     tp->def = def;
     parse_push_ptr(p, tp);
-    if (!parse_take(p, MS_T_Comma)) {
+    if (parse_list_stop(p, MS_T_RBracket))
       break;
-    }
-    if (parse_kind(p) == MS_T_RBracket) {
-      break;
-    }
   }
   if (!parse_need(p, MS_T_RBracket))
     return false;
@@ -448,21 +454,9 @@ MS_NODISCARD bool parse_group_names(Parser *p, MsToken *names, size_t *n) {
 }
 
 MS_NODISCARD static bool parameter(Parser *p, bool defaults, bool inferred) {
-  bool moving = parse_take_move(p, (const MsTok[]){MS_T_Var, MS_T_Name}, 2);
-  bool is_mutable = parse_take(p, MS_T_Var);
-  if (moving && is_mutable) {
-    parse_fail(p, parse_previous(p),
-               ms_span_of_text("a parameter is either `move` (the callee takes it) or `var` (the callee "
-                               "changes it in place), not both"));
+  bool moving = false, is_mutable = false, holding = false;
+  if (!parse_param_modes(p, false, false, &moving, &is_mutable, &holding))
     return false;
-  }
-  bool holding = parse_take_hold(p, (const MsTok[]){MS_T_Name}, 1);
-  if (holding && moving) {
-    parse_fail(p, parse_previous(p),
-               ms_span_of_text("a parameter is either `move` (the callee takes it) or `hold` (the result keeps "
-                               "using it), not both"));
-    return false;
-  }
   MsToken name = {0};
   if (!parse_member_name(p, &name))
     return false;
@@ -558,12 +552,8 @@ MS_NODISCARD bool parse_parameters_variadic(Parser *p, bool defaults, bool infer
     }
     if (!parameter(p, defaults, inferred))
       return false;
-    if (!parse_take(p, MS_T_Comma)) {
+    if (parse_list_stop(p, MS_T_RParen))
       break;
-    }
-    if (parse_kind(p) == MS_T_RParen) {
-      break;
-    }
   }
   if (!parse_need(p, MS_T_RParen))
     return false;

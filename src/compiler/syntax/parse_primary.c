@@ -229,12 +229,8 @@ MS_NODISCARD bool parse_call_arguments(Parser *p, Args *out) {
       return false;
     MsArg a = {pos, has_name, name, value};
     parse_push(p, &a, sizeof a);
-    if (!parse_take(p, MS_T_Comma)) {
+    if (parse_list_stop(p, MS_T_RParen))
       break;
-    }
-    if (parse_kind(p) == MS_T_RParen) {
-      break;
-    }
   }
   if (!parse_need(p, MS_T_RParen))
     return false;
@@ -250,9 +246,8 @@ MS_NODISCARD static bool list_literal(Parser *p, MsToken t, MsExpr **out) {
     for (;;) {
       if (!parse_push_expression(p, 0))
         return false;
-      if (!parse_take(p, MS_T_Comma) || parse_kind(p) == MS_T_RBracket) {
+      if (parse_list_stop(p, MS_T_RBracket))
         break;
-      }
     }
     if (!parse_need(p, MS_T_RBracket))
       return false;
@@ -308,9 +303,8 @@ MS_NODISCARD static bool map_literal(Parser *p, MsToken t, MsExpr **out) {
     for (;;) {
       if (!map_entry(p))
         return false;
-      if (!parse_take(p, MS_T_Comma) || parse_kind(p) == MS_T_RBrace) {
+      if (parse_list_stop(p, MS_T_RBrace))
         break;
-      }
     }
     if (!parse_need(p, MS_T_RBrace))
       return false;
@@ -531,28 +525,10 @@ MS_NODISCARD static bool simple_primary(Parser *p, MsToken t, MsExpr **out) {
   }
 }
 
-/* After a `(`: whether its matching `)` is followed by `=>`, which makes the group a parameter list. */
-static bool paren_closure_ahead(const Parser *p) {
-  size_t depth = 1;
-  for (size_t i = p->at; i < p->ntokens; i++) {
-    MsTok k = (MsTok)p->tokens[i].kind;
-    if (k == MS_T_LParen || k == MS_T_LBracket || k == MS_T_LBrace) {
-      depth++;
-    } else if (k == MS_T_RParen || k == MS_T_RBracket || k == MS_T_RBrace) {
-      if (--depth == 0) {
-        return i + 1 < p->ntokens && p->tokens[i + 1].kind == MS_T_FatArrow;
-      }
-    } else if (k == MS_T_Newline || k == MS_T_Eof) {
-      return false;
-    }
-  }
-  return false;
-}
-
 MS_NODISCARD static bool primary_operand(Parser *p, MsToken t, MsExpr **out) {
   switch (t.kind) {
   case MS_T_LParen:
-    if (paren_closure_ahead(p)) {
+    if (parse_balanced_followed_by(p, p->at - 1, MS_T_FatArrow)) {
       p->at--;
       return lambda_expression(p, t, LAMBDA_ARROW, out);
     }
