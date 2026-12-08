@@ -354,6 +354,12 @@ static void type_args(Body *body, const Target *target, const MsExpr *call, cons
     MsStrBuild context = ms_strbuild_new();
     body_argument_context(body, target, index, &context);
     MsTy wanted = expected_param(body, target, param, bound);
+    if (adopts_late(target, param, arg->value)) {
+      /* A literal adopts a number type another argument fixed; beside any other type it stands alone, and the mismatch is
+       * reported on that argument. */
+      const MsBuiltin fixed = ms_ty_builtin(types, wanted);
+      wanted = ms_builtin_is_int(fixed) || ms_builtin_is_float(fixed) ? wanted : param;
+    }
     bool open = mentions_vars(types, wanted, &target->vars);
     bool by_hint = false; /* only the call's expected result closes the parameter: a function argument is judged later */
     if (open && (!is_own_variable(target, wanted) || (target->constructor && ms_ty_is(types, ms_ty_result(types, target->sig), MS_BUILTIN_Result) && hint_for(target, wanted, hint) != MS_TY_NONE))) {

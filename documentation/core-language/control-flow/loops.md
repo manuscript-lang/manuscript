@@ -22,7 +22,7 @@ fn sum(values List[Int]) Int {
 
 ## Counting loops
 
-`start..end` includes `start`, excludes `end`, and counts up by one; it needs no import. The bounds are `Int` values. Arithmetic binds first, so `0..n + 1` means `0..(n + 1)`; ranges cannot be chained. A `for` over `start..end` counts directly without allocating a list.
+`start..end` includes `start`, excludes `end`, and counts up by one; it needs no import. Both bounds are integers of one type, and a literal bound takes the other bound's type: `0..count` counts `UInt` values when `count` is a `UInt`, so `-1..count` is rejected (the literal is below zero) and an `Int` variable beside a `UInt` bound needs a conversion. `Int` and `UInt` ranges count directly; other integer types build the list. Arithmetic binds first, so `0..n + 1` means `0..(n + 1)`; ranges cannot be chained. A `for` over `start..end` counts directly without allocating a list.
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
