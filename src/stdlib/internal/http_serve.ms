@@ -1848,17 +1848,14 @@ fn serve_h1_conn(rt_conn Ptr[Void]) Void {
 	)
 
 	var init_out = BytesBuilder()
-	init_out.reserve(8192)
 	msstd_serve_slot_swap_bb(slots, SLOT_OUT_BUF, init_out)
 
 	var init_blob = BytesBuilder()
-	init_blob.reserve(8192)
-
 	var rh = H1RawHdrs(
 		blob: init_blob,
-		groups: h1_make_ints(256),
+		groups: h1_make_ints(64),
 		gc: 0,
-		vals: h1_make_ints(128),
+		vals: h1_make_ints(32),
 		vc: 0,
 	)
 
