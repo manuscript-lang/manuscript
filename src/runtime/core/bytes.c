@@ -83,12 +83,8 @@ uint8_t msrt_bytes_last_index_of(const MsBytes *b, const MsBytes *v, int64_t *ou
   return 1;
 }
 
-uint8_t msrt_bytes_starts_with(const MsBytes *b, const MsBytes *v) {
-  return v->len <= b->len && (v->len == 0 || __builtin_memcmp(b->ptr, v->ptr, v->len) == 0);
-}
-
-uint8_t msrt_bytes_ends_with(const MsBytes *b, const MsBytes *v) {
-  return v->len <= b->len && (v->len == 0 || __builtin_memcmp(b->ptr + b->len - v->len, v->ptr, v->len) == 0);
+const uint8_t *msrt_bytes_data(const MsBytes *b) {
+  return b->ptr;
 }
 
 /* ---- reads and views ---- */

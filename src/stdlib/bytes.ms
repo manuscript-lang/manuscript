@@ -1,4 +1,7 @@
 import (
+	ConstPtr from "@std/c.ms",
+
+	memcmp,
 	msrt_bits_bit_and,
 	msrt_bits_shift_right,
 	msrt_bytes_join,
@@ -85,10 +88,24 @@ fn Bytes.index_of_byte(value UInt8, start Int = 0) Int? { ... }
 fn Bytes.last_index_of(value Bytes) Int? { ... }
 
 // Tests whether the receiver begins with these bytes.
-fn Bytes.starts_with(prefix Bytes) Bool { ... }
+// ms: allow_effect ffi
+fn Bytes.starts_with(prefix Bytes) Bool {
+	n := prefix.length()
+	return n <= self.length() and memcmp(self.data(), prefix.data(), n) == 0
+}
 
 // Tests whether the receiver ends with these bytes.
-fn Bytes.ends_with(suffix Bytes) Bool { ... }
+// ms: allow_effect ffi
+fn Bytes.ends_with(suffix Bytes) Bool {
+	n := suffix.length()
+	return (
+		n <= self.length()
+		and memcmp(self.data().at(self.length() - n), suffix.data(), n) == 0
+	)
+}
+
+// The first byte's address, valid while the receiver is alive and unchanged.
+fn Bytes.data() ConstPtr[UInt8] { ... }
 
 // Returns a reversed copy without changing the receiver.
 fn Bytes.reversed() Bytes { ... }
