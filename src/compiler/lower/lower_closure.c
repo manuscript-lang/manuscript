@@ -20,10 +20,7 @@ uint32_t lower_closure_func(Lower *cx, MirTy fn_ty, const LowerCapture *captures
   for (uint32_t index = 0; index < data->nargs; index++) {
     params[index + 1] = (MirParam){data->args[index], (uint8_t)(mir_owns(data->owned, index) ? MM_MOVE : MM_BORROW)};
   }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_printf(&text, "closure.%zu", (size_t)cx->module->funcs.len);
-  const MsName name = mir_name(cx->module, ms_strbuild_span(&text));
-  ms_strbuild_free(&text);
+  const MsName name = lower_fmt_name(cx, "closure.%zu", (size_t)cx->module->funcs.len);
   MirFunc func;
   mir_func_init(cx->module, &func, name, params, data->nargs + 1, data->elem);
   func.kind = MFK_CLOSURE;
@@ -78,8 +75,7 @@ static bool capture_owned(LowerFn *fn, const LowerCapture *capture) {
   if (capture->use == NULL) {
     return false;
   }
-  const MsTy concrete = ms_ty_subst(&fn->cx->program->types, ms_facts_type(fn->facts, capture->use->id), fn->subst.vars,
-                                    fn->subst.args, fn->subst.count);
+  const MsTy concrete = fn_subst(fn, ms_facts_type(fn->facts, capture->use->id));
   MsCloser closer;
   return ms_own_closer_of(fn->cx->program, concrete, &closer) && (closer.flags & MS_CLOSER_DROP) == 0 &&
          ((closer.flags & MS_CLOSER_PARTS) == 0 || lower_parts_supported(fn->cx, concrete));
@@ -498,8 +494,7 @@ MirValue fn_function_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
   const LowerTarget target = lower_symbol_target(cx, id);
   MsTy bound[16] = {0};
   if (target.nvariables != 0) {
-    const MsTy actual = ms_ty_subst(&cx->program->types, ms_facts_type(fn->facts, expr->id), fn->subst.vars, fn->subst.args,
-                                    fn->subst.count);
+    const MsTy actual = fn_subst(fn, ms_facts_type(fn->facts, expr->id));
     if (target.nvariables > 16 || !ms_check_unify(&cx->program->types, target.ty, actual, target.variables,
                                                   target.nvariables, bound)) {
       (void)fn_fail(fn, "a generic function's type arguments could not be found from its use as a value");
@@ -638,8 +633,7 @@ static void bound_builder_params(Lower *cx, MirBuilder *b, const MirFunc *reserv
 static MirValue bound_native_method(LowerFn *fn, const MsExpr *expr, MirTy fn_ty) {
   Lower *cx = fn->cx;
   const MirTyData *data = mir_ty_data(cx->module, fn_ty);
-  const MsTy owner = ms_ty_subst(&cx->program->types, ms_facts_type(fn->facts, expr->u.member.left->id), fn->subst.vars,
-                                 fn->subst.args, fn->subst.count);
+  const MsTy owner = fn_subst(fn, ms_facts_type(fn->facts, expr->u.member.left->id));
   const MsSpan operation = ms_names_span(cx->program->names, expr->u.member.name);
   const bool changes = fn_native_changes_receiver(fn, owner, operation, data->elem);
   MirValue receiver = MIR_NONE;
@@ -796,8 +790,7 @@ MirValue fn_bound_method(LowerFn *fn, const MsExpr *expr, const MsRef *ref, cons
       (void)fn_fail(fn, "a method's type arguments could not be found from its use as a value");
       return MIR_NONE;
     }
-    const MsTy actual = ms_ty_subst(&cx->program->types, ms_facts_type(fn->facts, expr->u.member.left->id), fn->subst.vars,
-                                    fn->subst.args, fn->subst.count);
+    const MsTy actual = fn_subst(fn, ms_facts_type(fn->facts, expr->u.member.left->id));
     (void)ms_check_unify(&cx->program->types, target.receiver, actual, target.variables, target.nvariables, bound);
     type_args = bound;
     ntype_args = target.nvariables;
@@ -807,7 +800,7 @@ MirValue fn_bound_method(LowerFn *fn, const MsExpr *expr, const MsRef *ref, cons
     /* What a default of the method reads its variables as, once a call through the value leaves the parameter out. */
     MsTy *concrete = MS_ARENA_NEW_ARRAY(&cx->program->arena, MsTy, ntype_args);
     for (uint32_t at = 0; at < ntype_args; at++) {
-      concrete[at] = ms_ty_subst(&cx->program->types, bound[at], fn->subst.vars, fn->subst.args, fn->subst.count);
+      concrete[at] = fn_subst(fn, bound[at]);
     }
     fn->last_vars = (LowerSubst){target.variables, concrete, ntype_args};
   }

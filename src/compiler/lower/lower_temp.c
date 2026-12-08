@@ -90,11 +90,13 @@ static bool callee_has_body(LowerFn *fn, const MsCall *call) {
   return callee != NULL && !callee->bodiless && !callee->external;
 }
 
+static bool fn_call_answers_argument(LowerFn *fn, const MsExpr *expr);
+
 /* The type the borrowed argument `index` (written as `written`) has once the callee gets it: the nullable it is
  * converted to, else its own. False when the argument is not a borrowed call result, or the call may hand a part of it
  * on in its result (it then owns what it took). */
 static bool temp_type(LowerFn *fn, const MsExpr *expr, uint32_t index, const MsExpr *written, MsTy *checked) {
-  const MsCall *call = fn_find_call(fn->facts, expr->id);
+  const MsCall *call = ms_facts_call(fn->facts, expr->id);
   MsTyTable *types = &fn->cx->program->types;
   if (call == NULL || (written->kind != MS_E_CALL && !(written->kind == MS_E_LIST && callee_has_body(fn, call))) ||
       fn_arg_moves(fn, expr, call, index, written) || callee_consumes(fn, call, index) ||
@@ -225,8 +227,8 @@ MirValue fn_closing_temporary(LowerFn *fn, const MsExpr *expr, uint32_t index, c
       !fn_owns_result(fn, value)) {
     return value;
   }
-  const MsCall *call = fn_find_call(fn->facts, expr->id);
-  const MsTy result = fn_subst(fn, ms_facts_type(fn->facts, expr->id));
+  const MsCall *call = ms_facts_call(fn->facts, expr->id);
+  const MsTy result = fn_node_checked(fn, expr->id);
   if (fn->temps_keep && fn->bind_scope != 0 && call != NULL && ms_check_holds_resource(fn->cx->program, result) &&
       ms_own_call_borrows(fn->cx->program, call, index)) {
     return fn_own_temporary_in(fn, fn->bind_scope - 1, checked, value);
@@ -286,10 +288,10 @@ static void scan_enter(void *ctx, const MsExpr *expr) {
   }
   scan->found |= expr->kind == MS_E_MEMBER && scan->skip == 0 && member_temp_type(scan->fn, expr, &member);
   scan->found |= expr->kind == MS_E_INDEX && scan->skip == 0 && index_temp_type(scan->fn, expr, &member);
-  const MsCall *call = expr->kind == MS_E_CALL && scan->skip == 0 ? fn_find_call(scan->fn->facts, expr->id) : NULL;
+  const MsCall *call = expr->kind == MS_E_CALL && scan->skip == 0 ? ms_facts_call(scan->fn->facts, expr->id) : NULL;
   const MsExpr *callee = call != NULL ? fn_call_callee(expr) : NULL;
   if (callee != NULL && callee->kind == MS_E_MEMBER && callee->u.member.left->kind == MS_E_LIST) {
-    const MsTy listed = fn_subst(scan->fn, ms_facts_type(scan->fn->facts, callee->u.member.left->id));
+    const MsTy listed = fn_node_checked(scan->fn, callee->u.member.left->id);
     scan->receiver |= listed != MS_TY_NONE && fn_temp_closes(scan->fn, listed);
   }
   scan->found |= callee != NULL && callee->kind == MS_E_MEMBER && drops_resources(scan->fn, callee);
@@ -308,7 +310,7 @@ static void scan_leave(void *ctx, const MsExpr *expr) {
 }
 
 static bool call_answers_owner(LowerFn *fn, const MsExpr *value) {
-  const MsCall *call = value->kind == MS_E_CALL ? fn_find_call(fn->facts, value->id) : NULL;
+  const MsCall *call = value->kind == MS_E_CALL ? ms_facts_call(fn->facts, value->id) : NULL;
   if (call == NULL || (call->callee.kind != MS_REF_FUNCTION && call->callee.kind != MS_REF_METHOD)) {
     return false;
   }
@@ -318,7 +320,7 @@ static bool call_answers_owner(LowerFn *fn, const MsExpr *value) {
 }
 
 static bool builds_plain_case(LowerFn *fn, const MsExpr *value) {
-  const MsCall *call = value->kind == MS_E_CALL ? fn_find_call(fn->facts, value->id) : NULL;
+  const MsCall *call = value->kind == MS_E_CALL ? ms_facts_call(fn->facts, value->id) : NULL;
   if (call == NULL || call->callee.kind != MS_REF_CASE) {
     return false;
   }
@@ -485,7 +487,7 @@ static bool answers_argument(LowerFn *fn, const MsCall *call, bool *whole, bool 
   return *whole || *payload;
 }
 
-bool fn_call_answers_argument(LowerFn *fn, const MsExpr *expr) {
+static bool fn_call_answers_argument(LowerFn *fn, const MsExpr *expr) {
   bool whole = false;
   bool payload = false;
   uint32_t local = 0;

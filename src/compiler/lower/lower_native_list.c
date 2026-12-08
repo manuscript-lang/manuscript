@@ -264,7 +264,7 @@ bool fn_native_closing_take(LowerFn *fn, const MsExpr *place, MirValue slot, MsT
     return false;
   }
   const MirTy taken_ty = ops[match].single_elem ? mir_b_ty(&fn->b, args[2])
-                                                : fn_type(fn, ms_ty_subst(types, removed, fn->subst.vars, fn->subst.args, fn->subst.count));
+                                                : fn_type(fn, fn_subst(fn, removed));
   MirValue taken = MIR_NONE;
   if (!native_on(fn, place, slot, owner, ms_span_of_text(ops[match].take_op), argc, args, taken_ty, &taken) || taken == MIR_NONE) {
     return false;
@@ -290,8 +290,7 @@ uint32_t fn_sort_thunk(LowerFn *fn, MirTy elem, MirTy closure) {
   const MirValue a = mir_b_load(&b, args[1], elem);
   const MirValue c = mir_b_load(&b, args[2], elem);
   mir_b_ret(&b, mir_b_emit3(&b, MOP_CallInd, args[0], a, c, mir_imm_none(), MIR_INT));
-  uint32_t id = MIR_NONE;
-  return mir_b_finish(&b, &id) ? id : MIR_NONE;
+  return lower_b_finish(&b);
 }
 
 /* `fn(change, ptr) -> void` for the runtime `Map.update`: reads the value in the slot, calls the source `change` on it,
@@ -315,8 +314,7 @@ uint32_t fn_update_thunk(LowerFn *fn, MirTy value, MirTy closure) {
   }
   mir_b_store_or_put(&b, args[1], next, owns);
   mir_b_ret(&b, mir_b_unit(&b));
-  uint32_t id = MIR_NONE;
-  return mir_b_finish(&b, &id) ? id : MIR_NONE;
+  return lower_b_finish(&b);
 }
 
 /* `Map.update` on a map the optimiser can probe (`opt_probe`): the entry of a present key is found in line and its value

@@ -382,8 +382,8 @@ bool fn_read_field_in_place(LowerFn *fn, const MsExpr *expr, MirValue *value) {
   if (!fn_field_address(fn, expr, &address)) {
     return false;
   }
-  const MirTy ty = fn_type(fn, ms_facts_type(fn->facts, expr->id));
-  *value = fn_load(fn, address, ty);
+  const MirTy ty = fn_node_ty(fn, expr->id);
+  *value = mir_b_load(&fn->b, address, ty);
   if (fn->placing_member != expr && ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE && mir_needs_drop(fn->cx->module, ty)) {
     *value = fn_move_out(fn, *value, ty);
     fn_field_hole(fn, address, ty);
@@ -397,7 +397,7 @@ bool fn_read_field_in_place(LowerFn *fn, const MsExpr *expr, MirValue *value) {
  * `fn_field_hole` leaves, so a later assignment to the field drops nothing the new owner holds. False, with nothing
  * emitted, when `expr` is no such field. */
 bool fn_take_field_out(LowerFn *fn, const MsExpr *expr, MirValue *value) {
-  const MirTy ty = fn_type(fn, ms_facts_type(fn->facts, expr->id));
+  const MirTy ty = fn_node_ty(fn, expr->id);
   if (fn->placing_member == expr || ms_facts_use(fn->facts, expr->id) != MS_USE_MOVE || !mir_needs_drop(fn->cx->module, ty)) {
     return false;
   }
@@ -589,10 +589,7 @@ MirValue fn_map_index(LowerFn *fn, MirValue map, const MsExpr *key_expr, MirTy t
     if (address == MIR_NONE) {
       return MIR_NONE;
     }
-    const MirValue absent = mir_b_ptr_is_null(&fn->b, address);
-    const MirBlock found = mir_b_new_block(&fn->b);
-    const MirBlock missing = mir_b_new_block(&fn->b);
-    mir_b_cond_enter(&fn->b, absent, missing, found);
+    const MirBlock found = lower_branch_fail(&fn->b, mir_b_ptr_is_null(&fn->b, address), true, false);
     fn_fault_missing_key(fn, key, data->args[0]);
     mir_b_switch_to(&fn->b, found);
     return mir_b_load(&fn->b, address, data->args[1]);
@@ -607,10 +604,7 @@ MirValue fn_map_index(LowerFn *fn, MirValue map, const MsExpr *key_expr, MirTy t
   const MirValue operands[5] = {map, key_desc, value_desc, key, out};
   const MirValue found = fn_runtime_call(fn, fn_rt_name(fn, "msrt_map_get"), operands, 5, MIR_BOOL);
   const bool owns_value = mir_needs_drop(fn->cx->module, data->args[1]);
-  const MirBlock hit = mir_b_new_block(&fn->b);
-  const MirBlock miss = mir_b_new_block(&fn->b);
-  mir_b_cond_seal(&fn->b, found, hit, miss);
-  mir_b_switch_to(&fn->b, miss);
+  const MirBlock hit = lower_branch_fail(&fn->b, found, false, false);
   fn_fault_missing_key(fn, key, data->args[0]);
   mir_b_switch_to(&fn->b, hit);
   return fn_load_or_take(fn, out, data->args[1], owns_value);
@@ -619,7 +613,7 @@ MirValue fn_map_index(LowerFn *fn, MirValue map, const MsExpr *key_expr, MirTy t
 MirValue fn_entry_address(LowerFn *fn, MirValue container, const MsExpr *key_expr, MirTy *entry_ty) {
   const MirTy ty = mir_b_ty(&fn->b, container);
   const MirTyData *data = mir_ty_data(fn->cx->module, ty);
-  if (data->kind == MK_OBJ && data->obj_class == MIR_OBJ_COLLECTION && data->nargs >= 2) {
+  if (mir_ty_is_map_or_set(fn->cx->module, ty) && data->nargs >= 2) {
     const MirValue address = map_get_ptr(fn, container, data, key_expr, NULL);
     if (address == MIR_NONE) {
       return MIR_NONE;
@@ -640,20 +634,11 @@ MirValue fn_entry_address(LowerFn *fn, MirValue container, const MsExpr *key_exp
   const MirValue not_negative = mir_b_icmp(&fn->b, MCC_GE, at, zero);
   const MirValue below = mir_b_icmp(&fn->b, MCC_LT, at, length);
   const MirValue inside = mir_b_select(&fn->b, not_negative, below, mir_b_bconst(&fn->b, false));
-  const MirBlock hit = mir_b_new_block(&fn->b);
-  const MirBlock miss = mir_b_new_block(&fn->b);
-  const MirBlock join = mir_b_new_block(&fn->b);
-  const MirValue address = mir_b_add_block_param(&fn->b, join, MIR_PTR, MM_BORROW);
-  mir_b_cond(&fn->b, inside, hit, miss);
-  mir_b_enter(&fn->b, hit);
+  LowerPick pick = lower_pick_begin(&fn->b, inside, MIR_PTR, MM_BORROW);
   const MirValue found = mir_b_emit2(&fn->b, MOP_ListAddrU, container, at, mir_imm_none(), MIR_PTR);
-  mir_b_br(&fn->b, join, &found, 1);
-  mir_b_enter(&fn->b, miss);
-  const MirValue absent = mir_b_ptr_null(&fn->b);
-  mir_b_br(&fn->b, join, &absent, 1);
-  mir_b_enter(&fn->b, join);
+  lower_pick_else(&fn->b, &pick, found);
   *entry_ty = data->elem;
-  return address;
+  return lower_pick_end(&fn->b, &pick, mir_b_ptr_null(&fn->b));
 }
 
 bool fn_set_element(LowerFn *fn, const MsExpr *container, const MsExpr *key, MirValue value) {

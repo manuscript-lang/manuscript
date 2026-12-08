@@ -251,7 +251,7 @@ MirValue fn_call_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
   }
   /* The arguments as the call wrote them, in the function type's parameter order: labels may reorder them. The
    * checker's call fact says which written argument fills each parameter; without one they are positional. */
-  const MsCall *fact = fn_find_call(fn->facts, expr->id);
+  const MsCall *fact = ms_facts_call(fn->facts, expr->id);
   const bool facts = fact != NULL && fact->arg_count == data->nargs;
   const MsExpr *written_args[16] = {0};
   for (uint32_t index = 0; index < data->nargs; index++) {
@@ -331,7 +331,7 @@ MirValue fn_call_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
     }
     if (written == NULL) {
       /* A parameter the call leaves out is none. */
-      args[index + 1] = param_ty == MIR_VOID ? mir_b_unit(&fn->b) : fn_opt_none(fn, param_ty);
+      args[index + 1] = param_ty == MIR_VOID ? mir_b_unit(&fn->b) : mir_b_opt_none(&fn->b, param_ty);
       continue;
     }
     if (mir_param_is_var(data->owned, index)) {
@@ -354,12 +354,10 @@ MirValue fn_call_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
         /* A fault in a later argument (`f(open(), g()?)`) closes what an earlier one already built. A value converted to
          * the nullable the parameter takes closes as that nullable. */
         MsTyTable *types = &fn->cx->program->types;
-        MsTy checked = ms_ty_subst(types, fn_read_type(fn, written), fn->subst.vars, fn->subst.args,
-                                   fn->subst.count);
+        MsTy checked = fn_subst(fn, fn_read_type(fn, written));
         const size_t declared = facts ? ms_ty_param_count(types, fact->callee_ty) : 0;
         if (declared != 0 && index + declared >= fact->arg_count && fn_type(fn, checked) != mir_b_ty(&fn->b, args[index + 1])) {
-          checked = ms_ty_subst(types, ms_ty_params(types, fact->callee_ty)[index + declared - fact->arg_count].ty,
-                                fn->subst.vars, fn->subst.args, fn->subst.count);
+          checked = fn_subst(fn, ms_ty_params(types, fact->callee_ty)[index + declared - fact->arg_count].ty);
         }
         pending[index] = fn_pending_own(fn, checked, args[index + 1]);
       }

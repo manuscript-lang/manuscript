@@ -139,21 +139,10 @@ MirValue fn_map_entry_view(LowerFn *fn, const MsExpr *call) {
     return MIR_NONE;
   }
   const MirTy opt_ty = fn_type(fn, ms_facts_type(fn->facts, call->id));
-  const MirValue absent = mir_b_ptr_is_null(&fn->b, address);
-  const MirBlock hit = mir_b_new_block(&fn->b);
-  const MirBlock miss = mir_b_new_block(&fn->b);
-  const MirBlock join = mir_b_new_block(&fn->b);
-  const MirValue result = mir_b_add_block_param(&fn->b, join, opt_ty, MM_BORROW);
-  mir_b_cond_seal(&fn->b, absent, miss, hit);
-  mir_b_switch_to(&fn->b, hit);
+  LowerPick pick = lower_pick_begin(&fn->b, mir_b_ptr_is_null(&fn->b, address), opt_ty, MM_BORROW);
+  lower_pick_else(&fn->b, &pick, mir_b_opt_none(&fn->b, opt_ty));
   const MirValue entry = mir_b_load(&fn->b, address, entry_ty);
-  const MirValue some = wraps ? mir_b_opt_view(&fn->b, entry, opt_ty) : entry;
-  mir_b_br(&fn->b, join, &some, 1);
-  mir_b_switch_to(&fn->b, miss);
-  const MirValue none = mir_b_opt_none(&fn->b, opt_ty);
-  mir_b_br(&fn->b, join, &none, 1);
-  mir_b_enter(&fn->b, join);
-  return result;
+  return lower_pick_end(&fn->b, &pick, wraps ? mir_b_opt_view(&fn->b, entry, opt_ty) : entry);
 }
 
 /* `{a, b} := value`: the parts go to their names, taken out of the value when it is given up. */
@@ -337,7 +326,7 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
       return fn_fail(fn, "a local binding is outside the function's locals");
     }
     fn->vars[local] = mir_b_declare_var(&fn->b, ty, MM_MOVE) + 1;
-    fn_disown(fn, value);
+    mir_b_disown(&fn->b, value);
     mir_b_def_var(&fn->b, fn->vars[local] - 1, value);
     /* The name outlives the statement's own scope (`bind_scope`), which ends right after it. */
     const uint32_t owner_scope = fn->bind_scope != 0 ? fn->bind_scope - 1 : fn_scope(fn);
@@ -430,7 +419,7 @@ bool fn_closing_local(const LowerFn *fn, const MsExpr *place, MirValue *slot, Mi
 /* Whether `expr` is a List (an index into one is an element place; a Map's entry is read out as a copy). */
 bool fn_is_list(LowerFn *fn, const MsExpr *expr) {
   MsTyTable *types = &fn->cx->program->types;
-  const MsTy owner = ms_ty_subst(types, ms_facts_type(fn->facts, expr->id), fn->subst.vars, fn->subst.args, fn->subst.count);
+  const MsTy owner = fn_node_checked(fn, expr->id);
   return ms_ty_is(types, owner, MS_BUILTIN_List);
 }
 
@@ -510,7 +499,7 @@ static bool set_member(LowerFn *fn, const MsExpr *place, MirValue value) {
 bool fn_put_place(LowerFn *fn, const MsExpr *place, MirValue value) {
   uint32_t position;
   if (fn_default_param_place(fn, place, &position)) {
-    fn_disown(fn, value);
+    mir_b_disown(&fn->b, value);
     fn->default_args[position] = value;
     return true;
   }
@@ -559,7 +548,7 @@ static bool update_map_entry(LowerFn *fn, const MsExpr *place, MirValue value, b
     return false;
   }
   const MirTyData *data = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, map));
-  if (data->kind != MK_OBJ || data->obj_class != MIR_OBJ_COLLECTION || data->nargs < 2) {
+  if (!mir_ty_is_map_or_set(fn->cx->module, mir_b_ty(&fn->b, map)) || data->nargs < 2) {
     return true;
   }
   MirTy entry_ty = MIR_VOID;
@@ -638,7 +627,7 @@ static bool lower_assign(LowerFn *fn, const MsStmt *stmt) {
         fn->cell_old_at = 0;
         return false;
       }
-      fn_disown(fn, value);
+      mir_b_disown(&fn->b, value);
       fn_cell_takes_back(fn, ref, assigned, value);
       return !fn->failed;
     }
@@ -673,7 +662,7 @@ static bool lower_assign(LowerFn *fn, const MsStmt *stmt) {
   }
   if (var_owns(fn, var)) {
     const MirValue old = mir_b_use_var(&fn->b, var);
-    fn_disown(fn, value);
+    mir_b_disown(&fn->b, value);
     bool handed_on = false; /* `x = f(x)` moved the old value into the new one */
     for (uint32_t at = 0; at < fn->nmoved_names; at++) {
       handed_on |= fn->moved_names[at] == old;
@@ -682,9 +671,7 @@ static bool lower_assign(LowerFn *fn, const MsStmt *stmt) {
     const MsTy checked = ms_facts_type(fn->facts, target_id);
     if (handed_on) {
       /* nothing is left to release */
-    } else if (checked != MS_TY_NONE && ms_own_closer_of(fn->cx->program, ms_ty_subst(&fn->cx->program->types, checked, fn->subst.vars,
-                                                                                         fn->subst.args, fn->subst.count),
-                                                         &(MsCloser){0})) {
+    } else if (checked != MS_TY_NONE && ms_own_closer_of(fn->cx->program, fn_subst(fn, checked), &(MsCloser){0})) {
       if (!fn_close_replaced(fn, checked, old)) { /* a resource the assignment replaces closes, it is not dropped */
         return false;
       }
@@ -765,11 +752,7 @@ static bool lower_return(LowerFn *fn, const MsStmt *stmt) {
 static bool lower_block(LowerFn *fn, MsStmts stmts) {
   (void)fn_scope_begin(fn);
   const bool ok = fn_stmts(fn, stmts);
-  if (!fn->terminated) {
-    fn_scope_end(fn);
-  } else {
-    fn->nopen--;
-  }
+  fn_scope_finish(fn);
   return ok;
 }
 
@@ -796,7 +779,7 @@ static bool lower_if(LowerFn *fn, const MsStmt *stmt) {
     MirValue tested = fn_expr(fn, stmt->u.branch.cond, owns && !from_call ? LW_MOVE : LW_BORROW);
     if (scoped) {
       fn->temps = false;
-      if (fn->terminated) { fn->nopen--; } else { fn_scope_end(fn); }
+      fn_scope_finish(fn);
     }
     if (owns && from_call && tested != MIR_NONE && fn_is_borrowed_view(fn, tested)) {
       /* A call that answers a part of something else is a view, unless it answers a temporary the binding can take. */
@@ -835,11 +818,7 @@ static bool lower_if(LowerFn *fn, const MsStmt *stmt) {
   if (probes) {
     fn_probe_end(fn, !fn->terminated);
   }
-  if (!fn->terminated) {
-    fn_scope_end(fn);
-  } else {
-    fn->nopen--;
-  }
+  fn_scope_finish(fn);
   const bool then_ended = fn->terminated;
   if (!then_ended) {
     mir_b_jmp(&fn->b, join);
@@ -899,11 +878,6 @@ static bool lower_jump(LowerFn *fn, bool is_break) {
 }
 
 /* An expression statement discards its value; a fresh resource that value holds closes with the scope. */
-static MsTy discarded_type(LowerFn *fn, const MsExpr *expr) {
-  return ms_ty_subst(&fn->cx->program->types, ms_facts_type(fn->facts, expr->id), fn->subst.vars, fn->subst.args,
-                     fn->subst.count);
-}
-
 static bool lower_call_stmt(LowerFn *fn, const MsStmt *stmt) {
   const MsExpr *expr = stmt->u.expr;
   const MirValue value = fn_expr(fn, expr, LW_BORROW);
@@ -913,7 +887,7 @@ static bool lower_call_stmt(LowerFn *fn, const MsStmt *stmt) {
   if (stmt == fn->sink_stmt && mir_b_ty(&fn->b, value) != MIR_VOID) {
     fn_bench_sink(fn, value);
   }
-  const MsTy checked = discarded_type(fn, expr);
+  const MsTy checked = fn_node_checked(fn, expr->id);
   const bool owned = (!mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, value)) && !fn_is_borrowed_view(fn, value)) ||
                      fn_fresh_owner(fn, value); /* the cheap test first: the owner search can scan the function */
   if (expr->kind == MS_E_CALL && checked != MS_TY_NONE && owned && fn_temp_closes(fn, checked)) {
@@ -942,8 +916,10 @@ static bool lower_stmt(LowerFn *fn, const MsStmt *stmt) {
 
 /* A statement whose calls borrow temporary resources lowers in a scope of its own: they close where it ends. */
 static bool lower_scoped(LowerFn *fn, const MsStmt *stmt) {
-  const bool discards = stmt->kind == MS_S_CALL && stmt->u.expr->kind == MS_E_CALL && fn->closing != NULL &&
-                        discarded_type(fn, stmt->u.expr) != MS_TY_NONE && fn_temp_closes(fn, discarded_type(fn, stmt->u.expr));
+  const MsTy disc = stmt->kind == MS_S_CALL && stmt->u.expr->kind == MS_E_CALL && fn->closing != NULL
+                        ? fn_node_checked(fn, stmt->u.expr->id)
+                        : MS_TY_NONE;
+  const bool discards = disc != MS_TY_NONE && fn_temp_closes(fn, disc);
   if (fn->temps || !(discards || fn_stmt_has_temporary(fn, stmt))) {
     return lower_stmt(fn, stmt);
   }
@@ -955,11 +931,7 @@ static bool lower_scoped(LowerFn *fn, const MsStmt *stmt) {
   fn->temps = false;
   fn->temps_keep = false;
   fn->bind_scope = 0;
-  if (!fn->terminated) {
-    fn_scope_end(fn);
-  } else {
-    fn->nopen--;
-  }
+  fn_scope_finish(fn);
   return ok;
 }
 

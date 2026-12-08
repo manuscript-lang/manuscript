@@ -623,7 +623,7 @@ static void bind_params(LowerFn *fn, const LowerTarget *target) {
     }
     if ((params[index].flags & MS_PARAM_MOVE) != 0 && mir_ty_data(fn->cx->module, ty)->kind == MK_TYPE &&
         mir_needs_drop(fn->cx->module, ty) && index < LOWER_MAX_CLOSING_PARAMS && cell_param(fn, target, index) &&
-        !(checked != MS_TY_NONE && ms_own_closer_of(fn->cx->program, ms_ty_subst(&fn->cx->program->types, checked, fn->subst.vars, fn->subst.args, fn->subst.count), &(MsCloser){0}))) {
+        !(checked != MS_TY_NONE && ms_own_closer_of(fn->cx->program, fn_subst(fn, checked), &(MsCloser){0}))) {
       /* A record parameter the body assigns fields of lives in a slot its scope owns, like a local. */
       fn->param_vars[index] = mir_b_declare_var(&fn->b, ty, MM_BORROW);
       if (fn_own_param(fn, index, checked, values[index], fn->param_vars[index], false)) {

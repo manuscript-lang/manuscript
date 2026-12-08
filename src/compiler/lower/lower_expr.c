@@ -81,16 +81,13 @@ static MirValue lower_decimal(LowerFn *fn, MsSpan text, MirTy ty) {
       ms_strbuild_append_byte(&digits, byte);
     }
   }
-  const MirValue literal = fn_str_lit(fn, ms_strbuild_span(&digits));
+  const MirValue literal = mir_b_str_lit(&fn->b, ms_strbuild_span(&digits));
   ms_strbuild_free(&digits);
-  const MirValue slot = fn_slot(fn, ty);
-  MirParam *params = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirParam, 2);
-  params[0] = (MirParam){MIR_STR, (uint8_t)MM_BORROW};
-  params[1] = (MirParam){MIR_PTR, (uint8_t)MM_BORROW};
-  const MirExtern def = {.name = fn_rt_name(fn, "msstd_decimal_parse"),
-                         .params = params, .nparams = 2, .ret = MIR_UINT8};
-  (void)mir_b_call_rt2(&fn->b, mir_extern_intern(fn->cx->module, &def), literal, slot);
-  return fn_load(fn, slot, ty);
+  const MirValue slot = mir_b_slot(&fn->b, ty);
+  const MirParam params[2] = {{MIR_STR, (uint8_t)MM_BORROW}, {MIR_PTR, (uint8_t)MM_BORROW}};
+  const uint32_t ext = lower_rt_extern(fn->cx, "msstd_decimal_parse", params, 2, MIR_UINT8, false);
+  (void)mir_b_call_rt2(&fn->b, ext, literal, slot);
+  return mir_b_load(&fn->b, slot, ty);
 }
 
 static MirValue lower_number(LowerFn *fn, const MsExpr *expr) {
@@ -120,7 +117,7 @@ static MirValue lower_text(LowerFn *fn, const MsExpr *expr) {
     return fn_text(fn, expr);
   }
   const MsSpan text = expr->u.text.len == 0 ? ms_span_of_text("") : expr->u.text.ptr[0].lit;
-  return fn_str_lit(fn, text); /* a text literal is a String, whether or not the checker typed it (a match arm's path) */
+  return mir_b_str_lit(&fn->b, text); /* a text literal is a String, whether or not the checker typed it (a match arm's path) */
 }
 
 MirVar fn_local(LowerFn *fn, uint32_t local, MirTy ty) {
@@ -223,7 +220,7 @@ MirValue fn_name_ref(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
       (void)fn_fail(fn, "a name read outside a function has no value");
       return MIR_NONE;
     }
-    const MirValue record = fn_load(fn, fn->default_base, fn->default_record_ty);
+    const MirValue record = mir_b_load(&fn->b, fn->default_base, fn->default_record_ty);
     const MirTyData *data = mir_ty_data(fn->cx->module, fn->default_record_ty);
     if (data->kind != MK_TYPE || ref->local >= fn->cx->module->type_defs.ptr[data->id].nfields) {
       (void)fn_fail(fn, "a field default reads a field its record does not have");
@@ -248,7 +245,7 @@ MirValue fn_name_ref(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
   if (checked == MS_TY_NONE && fn->hint != MIR_VOID && mir_ty_data(fn->cx->module, fn->hint)->kind == MK_OPT &&
       (ref == NULL || ref->kind == MS_REF_NONE || ref->kind == MS_REF_CASE)) {
     /* A default value the checker did not type: `none` for an optional parameter or field. */
-    return fn_opt_none(fn, fn->hint);
+    return mir_b_opt_none(&fn->b, fn->hint);
   }
   if (checked == MS_TY_NONE || (ref != NULL && ref->kind != MS_REF_NONE && ref->kind != MS_REF_CASE)) {
     (void)fn_fail(fn, "a name does not refer to a parameter, a local or a function (at %u:%u, reference kind %d, type %s)", expr->pos.line,
@@ -258,7 +255,7 @@ MirValue fn_name_ref(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
   const MirTy ty = fn_type(fn, checked);
   const MirTyData *data = mir_ty_data(fn->cx->module, ty);
   if (data->kind == MK_OPT && (ref == NULL || ref->kind == MS_REF_NONE || ref->kind == MS_REF_CASE)) {
-    return fn_opt_none(fn, ty); /* `none`: owned only where taken, below */
+    return mir_b_opt_none(&fn->b, ty); /* `none`: owned only where taken, below */
   }
   if (data->kind == MK_ALT && ref != NULL && ref->kind == MS_REF_CASE) {
     return fn_emit0(fn, MOP_AltNew, mir_imm_case(data->id, ref->index), ty); /* a case with no fields */
@@ -277,7 +274,7 @@ static MirValue source_constant(LowerFn *fn, const MsExpr *expr) {
   if (!ms_span_is_text(text, "__FILE__")) {
     return MIR_NONE;
   }
-  return fn_str_lit(fn, ms_names_span(fn->cx->program->names, fn->cx->program->modules.ptr[fn->module_index].file));
+  return mir_b_str_lit(&fn->b, ms_names_span(fn->cx->program->names, fn->cx->program->modules.ptr[fn->module_index].file));
 }
 
 static MirValue lower_name(LowerFn *fn, const MsExpr *expr) {
@@ -317,9 +314,8 @@ static MirValue lower_member(LowerFn *fn, const MsExpr *expr) {
   /* A field moves out of a narrowed local: the payload is taken whole, and the rest closes with it. */
   const MsExpr *left = expr->u.member.left;
   const bool narrowed = left->kind == MS_E_NAME && fn_read_type(fn, left) != ms_facts_type(fn->facts, left->id);
-  const MsTy member_ty = ms_ty_subst(&fn->cx->program->types, ms_facts_type(fn->facts, expr->id), fn->subst.vars, fn->subst.args,
-                                    fn->subst.count);
-  const bool last_use = fn->facts->last != NULL && fn->facts->last[expr->id] != 0;
+  const MsTy member_ty = fn_node_checked(fn, expr->id);
+  const bool last_use = fn_is_last(fn, expr->id);
   const bool leaves = narrowed && last_use && fn->placing_member != expr && taking && ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE &&
                       (mir_needs_drop(fn->cx->module, fn_type(fn, member_ty)) || ms_check_holds_resource(fn->cx->program, member_ty)) &&
                       !fn_scope_var_masked(fn, left); /* a masked variable hands the field on and keeps the rest */
@@ -342,12 +338,12 @@ static MirValue lower_member(LowerFn *fn, const MsExpr *expr) {
     return MIR_NONE;
   }
   if (fn->cx->module->type_defs.ptr[data->id].c_union) {
-    return fn_c_union_get(fn, base, fn_type(fn, ms_facts_type(fn->facts, expr->id)));
+    return fn_c_union_get(fn, base, fn_node_ty(fn, expr->id));
   }
   const MirTy read_ty = late.kind == MS_REF_FIELD ? fn->cx->module->type_defs.ptr[data->id].fields[ref->index].ty
-                                                   : fn_type(fn, ms_facts_type(fn->facts, expr->id));
+                                                   : fn_node_ty(fn, expr->id);
   const MirValue field = fn_emit1(fn, MOP_TypeGet, base, mir_imm_field(data->id, ref->index), read_ty);
-  const bool taken_at_last = taking && ((fn->facts->last != NULL && fn->facts->last[expr->id] != 0) ||
+  const bool taken_at_last = taking && (fn_is_last(fn, expr->id) ||
                                         expr->u.member.left->kind == MS_E_CALL || expr->u.member.left->kind == MS_E_BINARY);
   const bool moves = fn->placing_member != expr && (ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE || taken_at_last) &&
                      (leaves || mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, field)) || ms_check_holds_resource(fn->cx->program, member_ty));
@@ -359,7 +355,7 @@ static MirValue lower_member(LowerFn *fn, const MsExpr *expr) {
     return mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, field)) ? fn_move_out(fn, field, mir_b_ty(&fn->b, field)) : field;
   }
   const bool last_field = moves && expr->u.member.left->kind == MS_E_NAME &&
-                          (leaves || (fn->facts->last != NULL && fn->facts->last[expr->id] != 0));
+                          (leaves || fn_is_last(fn, expr->id));
   if (moves && (expr->u.member.left->kind == MS_E_CALL || expr->u.member.left->kind == MS_E_BINARY || last_field) &&
       (plain || fresh)) {
     /* The field leaves a temporary that dies with the statement, or a name at its last use: the rest of the record is
@@ -746,12 +742,12 @@ static MirValue expr_value(LowerFn *fn, const MsExpr *expr, LowerWant want) {
 /* Whether a read of `expr` leaves the binding: the checker's move, or an owner's last read (own/moves.c). */
 bool fn_leaves_binding(const LowerFn *fn, const MsExpr *expr) {
   return ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE || fn->narrow_take == expr ||
-         (expr->kind == MS_E_NAME && fn->facts->last != NULL && expr->id < fn->facts->node_count && fn->facts->last[expr->id] != 0);
+         (expr->kind == MS_E_NAME && fn_is_last(fn, expr->id));
 }
 
 /* A field read at its record's last use, where the consumer takes ownership: it leaves the record. */
 static bool field_leaves(const LowerFn *fn, const MsExpr *expr) {
-  return expr->kind == MS_E_MEMBER && ((fn->facts->last != NULL && expr->id < fn->facts->node_count && fn->facts->last[expr->id] != 0) ||
+  return expr->kind == MS_E_MEMBER && (fn_is_last(fn, expr->id) ||
                                        expr->u.member.left->kind == MS_E_CALL);
 }
 
@@ -771,7 +767,7 @@ static bool native_answers_view(const LowerFn *fn, const MsExpr *expr, MirValue 
 
 /* Whether `expr` names a parameter taken by borrow: it is the caller's, never the callee's to give away. A `var`
  * parameter the body owns while it runs (it is refilled before the caller sees it) may hand its value on. */
-bool fn_names_borrowed_param(LowerFn *fn, const MsExpr *expr) {
+static bool fn_names_borrowed_param(LowerFn *fn, const MsExpr *expr) {
   const MsRef *ref = ms_facts_ref(fn->facts, expr->id);
   const uint32_t param_at = ref != NULL ? ref->local + (fn->lambda != NULL ? 1u : 0u) : 0; /* a closure's first parameter is its environment */
   MirVar param_var = 0;
@@ -835,8 +831,7 @@ static MirValue take_ownership(LowerFn *fn, const MsExpr *expr, MirValue value, 
     /* A resource with nothing to drop still leaves its field when a bind takes it: the refill must not close it again. */
     if (want == LW_MOVE && place && value != MIR_NONE && expr->kind == MS_E_MEMBER && fn->moving_field == expr &&
         fn_temp_closes(fn, ms_facts_type(fn->facts, expr->id))) {
-      fn->moved_fields = fn_grow(fn, fn->moved_fields, &fn->moved_fields_cap, fn->nmoved_fields, sizeof(const MsExpr *));
-      fn->moved_fields[fn->nmoved_fields++] = expr;
+      FN_PUSH(fn, fn->moved_fields, fn->nmoved_fields, fn->moved_fields_cap, expr);
     }
     return value;
   }
@@ -846,10 +841,7 @@ static MirValue take_ownership(LowerFn *fn, const MsExpr *expr, MirValue value, 
   /* A field of a `var` binding stays in the record the binding puts back whole, so reading it as a move would free it
    * twice; it is copied. */
   MirVar root_var;
-  const MsExpr *root = expr;
-  while (root->kind == MS_E_MEMBER) {
-    root = root->u.member.left;
-  }
+  const MsExpr *root = fn_member_root(expr);
   const MsRef *root_ref = root->kind == MS_E_NAME ? ms_facts_ref(fn->facts, root->id) : NULL;
   const bool moved_param = root_ref != NULL && root_ref->kind == MS_REF_PARAM &&
                            root_ref->local + (fn->lambda != NULL ? 1u : 0u) < fn->b.func.nparams &&
@@ -873,8 +865,7 @@ static MirValue take_ownership(LowerFn *fn, const MsExpr *expr, MirValue value, 
   }
   if (in_var_record && fn->moving_field == expr && !borrowed_param) {
     /* `old := self.f` followed by `self.f = g`: the field leaves the record and the assignment drops nothing. */
-    fn->moved_fields = fn_grow(fn, fn->moved_fields, &fn->moved_fields_cap, fn->nmoved_fields, sizeof(const MsExpr *));
-    fn->moved_fields[fn->nmoved_fields++] = expr;
+    FN_PUSH(fn, fn->moved_fields, fn->nmoved_fields, fn->moved_fields_cap, expr);
     MirBlock def_blk = MIR_NONE;
     const MirInst *def = mir_b_def_inst(&fn->b, value, &def_blk);
     if (def != NULL && def_blk == fn->b.cur && def->op == MOP_MoveOut) {
@@ -884,8 +875,7 @@ static MirValue take_ownership(LowerFn *fn, const MsExpr *expr, MirValue value, 
   }
   if (!borrowed_param && !borrowed_root && !in_var_record && !view_local && !var_param && fn_leaves_binding(fn, expr)) {
     if (expr->kind == MS_E_NAME) {
-      fn->moved_names = fn_grow(fn, fn->moved_names, &fn->moved_names_cap, fn->nmoved_names, sizeof(MirValue));
-      fn->moved_names[fn->nmoved_names++] = value;
+      FN_PUSH(fn, fn->moved_names, fn->nmoved_names, fn->moved_names_cap, value);
     }
     return value;
   }

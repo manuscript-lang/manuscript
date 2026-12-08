@@ -306,7 +306,7 @@ static bool int_radix_text(LowerFn *fn, const MirValue *args, uint32_t argc, int
   }
   const MirValue val = ty == MIR_INT || ty == MIR_UINT64 ? args[0] : emit1(fn, MOP_Conv, args[0], MIR_INT);
   const MirValue radix = mir_b_iconst(&fn->b, radix_val);
-  const MirValue slot = fn_slot(fn, MIR_STR);
+  const MirValue slot = mir_b_slot(&fn->b, MIR_STR);
   const char *name = ty == MIR_UINT64 ? "msrt_uint_to_string_radix" : "msrt_int_to_string_radix";
   const MirValue call_args[3] = {val, radix, slot};
   const uint32_t ext = fn_runtime_extern(fn, fn_rt_name(fn, name), call_args, 3, MIR_UINT8);

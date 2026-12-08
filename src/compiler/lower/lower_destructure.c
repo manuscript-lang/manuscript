@@ -29,7 +29,7 @@ bool fn_bind_parts(LowerFn *fn, const MsPattern *pattern, MirValue value, bool o
       }
       const MirValue copy = part_owned ? value : fn_clone(fn, value, ty); /* a taken part is already the name's */
       fn->vars[ref->local] = mir_b_declare_var(&fn->b, ty, MM_MOVE) + 1;
-      fn_disown(fn, copy);
+      mir_b_disown(&fn->b, copy);
       mir_b_def_var(&fn->b, fn->vars[ref->local] - 1, copy);
       return fn_scope_own_var(fn, fn->vars[ref->local] - 1, MS_TY_NONE) && !fn->failed;
     }
@@ -53,11 +53,7 @@ bool fn_bind_parts(LowerFn *fn, const MsPattern *pattern, MirValue value, bool o
     /* The pattern binds as many names as the list has elements: any other length is a fault. */
     const MirValue length = mir_b_list_len(&fn->b, value);
     const MirValue names = mir_b_iconst(&fn->b, (int64_t)pattern->u.list.len);
-    const MirBlock good = mir_b_new_block(&fn->b);
-    const MirBlock bad = mir_b_new_block(&fn->b);
-    mir_b_cond(&fn->b, mir_b_icmp(&fn->b, MCC_EQ, length, names), good, bad);
-    mir_b_seal_block(&fn->b, good);
-    mir_b_enter(&fn->b, bad);
+    const MirBlock good = lower_branch_fail(&fn->b, mir_b_icmp(&fn->b, MCC_EQ, length, names), false, true);
     (void)fn_rt_cstr2(fn, "msrt_post_destructure", names, length, MIR_VOID);
     fn_unwind_exit(fn); /* the posted fault leaves by the exit that closes what is owned here */
     mir_b_switch_to(&fn->b, good);

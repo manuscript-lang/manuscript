@@ -156,8 +156,7 @@ static uint32_t method_thunk(Lower *cx, uint32_t method, MirTy data_ty, MsName n
     (void)mir_b_emit1(&b, MOP_Free, block, mir_imm_none(), MIR_NONE);
   }
   mir_b_ret(&b, result);
-  uint32_t id = MIR_NONE;
-  return mir_b_finish(&b, &id) ? id : MIR_NONE;
+  return lower_b_finish(&b);
 }
 
 /* The interface-callable form of an operation a standard type implements natively (`compare` of an Int): it reads the
@@ -195,8 +194,7 @@ static uint32_t native_thunk(Lower *cx, MsTy receiver, MsName operation, const M
   }
   fn_scope_unwind(&fn, 0);
   mir_b_ret(&fn.b, result);
-  uint32_t id = MIR_NONE;
-  return mir_b_finish(&fn.b, &id) ? id : MIR_NONE;
+  return lower_b_finish(&fn.b);
 }
 
 static uint32_t build_vtable(Lower *cx, const LowerSubst *subst, MsTy receiver, MsTy iface, MsName name) {

@@ -91,6 +91,16 @@ static MirField *lower_fields(Lower *cx, MsTy ty, const MsDef *def, const MsTyPa
   return out;
 }
 
+void lower_set_uniform_fields(MirModule *m, uint32_t def_id, const char *fname, MirTy fty, uint32_t count) {
+  MirField *fields = MS_ARENA_NEW_ARRAY(&m->arena, MirField, (size_t)count + 1);
+  const MsName name = mir_name(m, ms_span_of_text(fname));
+  for (uint32_t i = 0; i < count; i++) {
+    fields[i] = (MirField){name, fty, 0, false};
+  }
+  m->type_defs.ptr[def_id].fields = fields;
+  m->type_defs.ptr[def_id].nfields = count;
+}
+
 static MirTy lower_record(Lower *cx, MsTy ty) {
   const MsDef *def = ms_defs_get(&cx->program->defs, ms_ty_row(&cx->program->types, ty)->def);
   const uint32_t id = mir_add_type(cx->module, mir_type_name(cx, ty));
@@ -98,15 +108,8 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
   lower_ty_map_put(&cx->types, ty, result); /* a recursive field finds the type under construction */
   lower_source_list_push(&cx->sources, (LowerSource){result, ty});
   if (def->c_array_len > 0) {
-    const MirTy elem = lower_type(cx, NULL, def->c_array_elem);
-    MirField *fields = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirField, (size_t)def->c_array_len + 1);
-    const uint32_t elem_name = mir_name(cx->module, ms_span_of_text("e"));
-    for (uint32_t i = 0; i < def->c_array_len; i++) {
-      fields[i] = (MirField){elem_name, elem, 0, false};
-    }
     cx->module->type_defs.ptr[id].c_struct = true;
-    cx->module->type_defs.ptr[id].fields = fields;
-    cx->module->type_defs.ptr[id].nfields = def->c_array_len;
+    lower_set_uniform_fields(cx->module, id, "e", lower_type(cx, NULL, def->c_array_elem), def->c_array_len);
     return result;
   }
   MirField *fields = lower_fields(cx, ty, def, def->fields.ptr, def->fields.len);
@@ -124,16 +127,9 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
     const uint32_t word_size = max_align >= 8 ? 8 : max_align >= 4 ? 4 : max_align >= 2 ? 2 : 1;
     const MirTy word_ty = word_size == 8 ? MIR_UINT64 : word_size == 4 ? MIR_UINT32 : word_size == 2 ? MIR_UINT16 : MIR_UINT8;
     const uint32_t total = (max_size + word_size - 1) / word_size * word_size;
-    const uint32_t nwords = total / word_size;
-    MirField *words = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirField, (size_t)nwords + 1);
-    const MsName wname = mir_name(cx->module, ms_span_of_text("w"));
-    for (uint32_t w = 0; w < nwords; w++) {
-      words[w] = (MirField){wname, word_ty, 0, false};
-    }
     cx->module->type_defs.ptr[id].c_struct = true;
     cx->module->type_defs.ptr[id].c_union = true;
-    cx->module->type_defs.ptr[id].fields = words;
-    cx->module->type_defs.ptr[id].nfields = nwords;
+    lower_set_uniform_fields(cx->module, id, "w", word_ty, total / word_size);
     return result;
   }
   if (decl != NULL && decl->kind == MS_D_TYPE && decl->u.type.fields.len == def->fields.len) {
@@ -247,13 +243,7 @@ static uint32_t inline_repr_size(MsSpan repr) {
 static MirTy lower_inline(Lower *cx, MsTy ty, uint32_t size) {
   const MsTyTable *table = &cx->program->types;
   const uint32_t id = mir_add_type(cx->module, mir_name(cx->module, ms_names_span(cx->program->names, ms_ty_row(table, ty)->name)));
-  const uint32_t words = size / 8;
-  MirField *fields = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirField, (size_t)words + 1);
-  for (uint32_t at = 0; at < words; at++) {
-    fields[at] = (MirField){mir_name(cx->module, ms_span_of_text("word")), MIR_INT, 0, false};
-  }
-  cx->module->type_defs.ptr[id].fields = fields;
-  cx->module->type_defs.ptr[id].nfields = words;
+  lower_set_uniform_fields(cx->module, id, "word", MIR_INT, size / 8);
   cx->module->type_defs.ptr[id].native = true;
   cx->module->type_defs.ptr[id].decimal = ms_ty_is(table, ty, MS_BUILTIN_Decimal);
   lower_source_list_push(&cx->sources, (LowerSource){mir_ty_type(cx->module, id), ty}); /* its own `to_string` is found from it */

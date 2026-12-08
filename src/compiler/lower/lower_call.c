@@ -8,20 +8,6 @@
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_c_abi.h"
 
-const MsCall *fn_find_call(const MsFacts *facts, MsNode node) {
-  size_t lo = 0;
-  size_t hi = facts->calls.len;
-  while (lo < hi) {
-    const size_t mid = lo + (hi - lo) / 2;
-    if (facts->calls.ptr[mid].node < node) {
-      lo = mid + 1;
-    } else {
-      hi = mid;
-    }
-  }
-  return lo < facts->calls.len && facts->calls.ptr[lo].node == node ? &facts->calls.ptr[lo] : NULL;
-}
-
 /* The symbol a function reference names: the symbol declared by that node of that module. */
 MsSymbolId fn_symbol_at(const Lower *cx, MsNodeRef decl) {
   return ms_check_decl_symbol(cx->program, decl.module, decl.node);
@@ -56,12 +42,10 @@ static bool native_takes_place(LowerFn *fn, const MsExpr *expr, const MsCall *ca
       fn_call_callee(expr)->kind != MS_E_MEMBER || written != fn_call_callee(expr)->u.member.left) {
     return false;
   }
-  const MsTyTable *table = &fn->cx->program->types;
   const MsTy receiver = fn_read_type(fn, written);
-  const bool standard = ms_ty_kind(table, receiver) == MS_TY_NATIVE || ms_builtin_name(ms_ty_builtin(table, receiver))[0] != 0;
-  return standard && fn_place_changeable(fn, written) &&
+  return fn_is_standard_ty(fn->cx, receiver) && fn_place_changeable(fn, written) &&
          fn_native_changes_receiver(fn, receiver, ms_names_span(fn->cx->program->names, fn_call_callee(expr)->u.member.name),
-                                    fn_type(fn, ms_facts_type(fn->facts, expr->id)));
+                                    fn_node_ty(fn, expr->id));
 }
 
 /* Whether the call hands argument `index` (written as `written`) to its callee, rather than borrowing it. */
@@ -126,7 +110,7 @@ static MirValue arg_default(LowerFn *fn, const MsCall *call, const MsCallArg *ar
   fn->default_has_self = outer_has_self;
   if (owning_constructor(call) && value != MIR_NONE) {
     /* A default resource waits in a closing slot too: a later default that faults closes it. */
-    const MsTy ty = ms_ty_subst(&fn->cx->program->types, param->ty, fn->subst.vars, fn->subst.args, fn->subst.count);
+    const MsTy ty = fn_subst(fn, param->ty);
     *pending = fn_pending_own(fn, ty, value);
   }
   return value;
@@ -138,7 +122,7 @@ static MirValue arg_missing(LowerFn *fn, const MsExpr *expr, const MsCall *call,
   MirValue value = fn_missing_value(fn, expr->pos);
   if (value != MIR_NONE && (param->flags & MS_PARAM_LIFTED) != 0) {
     const MirTy opt = mir_ty_opt(fn->cx->module, mir_b_ty(&fn->b, value)); /* an omittable parameter is passed as an optional */
-    value = fn_opt_some(fn, value, opt);
+    value = mir_b_opt_some(&fn->b, value, opt);
   }
   return value;
 }
@@ -160,7 +144,7 @@ static MirValue arg_omitted(LowerFn *fn, const MsCall *call, uint32_t index) {
   if ((param->flags & MS_PARAM_LIFTED) != 0 && ty != MIR_VOID && mir_ty_data(fn->cx->module, ty)->kind != MK_OPT) {
     ty = mir_ty_opt(fn->cx->module, ty); /* an omittable parameter is passed as an optional */
   }
-  return ty == MIR_VOID ? mir_b_unit(&fn->b) : fn_opt_none(fn, ty);
+  return ty == MIR_VOID ? mir_b_unit(&fn->b) : mir_b_opt_none(&fn->b, ty);
 }
 
 static bool lower_args(LowerFn *fn, const MsExpr *expr, const MsCall *call, MirValue *out, VarSlot *slots,
@@ -253,24 +237,20 @@ static bool lower_args(LowerFn *fn, const MsExpr *expr, const MsCall *call, MirV
           written->kind == MS_E_LIST && out[index] != MIR_NONE && fn_fresh_owner(fn, out[index])) {
         /* The receiver closes after the arguments that follow it, so its slot is registered first: a fault in the call
          * closes the incoming operands before it. */
-        const MsTy checked = ms_ty_subst(&fn->cx->program->types, fn_read_type(fn, written), fn->subst.vars,
-                                         fn->subst.args, fn->subst.count);
+        const MsTy checked = fn_subst(fn, fn_read_type(fn, written));
         receiver_slot = fn_pending_own(fn, checked, out[index]);
         if (receiver_slot != MIR_NONE) {
-          out[index] = fn_load(fn, receiver_slot, mir_b_ty(&fn->b, out[index]));
+          out[index] = mir_b_load(&fn->b, receiver_slot, mir_b_ty(&fn->b, out[index]));
         }
       }
       if (want == LW_MOVE && out[index] != MIR_NONE && written != NULL &&
           (written->kind == MS_E_CALL || written->kind == MS_E_LIST || (written->kind == MS_E_NAME && ms_facts_use(fn->facts, written->id) == MS_USE_MOVE)) &&
           (step + 1 < call->arg_count || held_across(call, native))) {
-        MsTy checked = ms_ty_subst(&fn->cx->program->types, fn_read_type(fn, written), fn->subst.vars,
-                                   fn->subst.args, fn->subst.count);
+        MsTy checked = fn_subst(fn, fn_read_type(fn, written));
         const size_t params = ms_ty_param_count(&fn->cx->program->types, call->callee_ty);
         if (params != 0 && index + params >= call->arg_count && fn_type(fn, checked) != mir_b_ty(&fn->b, out[index])) {
           /* A value converted to the nullable the parameter takes closes as that nullable. */
-          checked = ms_ty_subst(&fn->cx->program->types,
-                                ms_ty_params(&fn->cx->program->types, call->callee_ty)[index + params - call->arg_count].ty,
-                                fn->subst.vars, fn->subst.args, fn->subst.count);
+          checked = fn_subst(fn, ms_ty_params(&fn->cx->program->types, call->callee_ty)[index + params - call->arg_count].ty);
         }
         pending[index] = fn_pending_own(fn, checked, out[index]);
       }
@@ -393,16 +373,14 @@ static MirValue call_bound_operation(LowerFn *fn, const MsExpr *expr, const MsCa
     (void)fn_fail(fn, "an interface operation needs an interface receiver");
     return MIR_NONE;
   }
-  const MsTy receiver = ms_ty_subst(&fn->cx->program->types, fn_read_type(fn, callee->u.member.left),
-                                    fn->subst.vars, fn->subst.args, fn->subst.count);
+  const MsTy receiver = fn_subst(fn, fn_read_type(fn, callee->u.member.left));
   MsTy written[16] = {0};
   const uint32_t nwritten = expr->u.call.args.len < 16 ? (uint32_t)expr->u.call.args.len : 16;
   for (uint32_t at = 0; at < nwritten; at++) {
-    written[at] = ms_ty_subst(&fn->cx->program->types, fn_read_type(fn, expr->u.call.args.ptr[at].value),
-                              fn->subst.vars, fn->subst.args, fn->subst.count);
+    written[at] = fn_subst(fn, fn_read_type(fn, expr->u.call.args.ptr[at].value));
   }
   const uint32_t method = lower_operation_method(fn->cx, receiver, callee->u.member.name, written, nwritten,
-                                              ms_ty_subst(&fn->cx->program->types, call->callee_ty, fn->subst.vars, fn->subst.args, fn->subst.count));
+                                                 fn_subst(fn, call->callee_ty));
   if (method != MIR_NONE && fn->cx->module->funcs.ptr[method].nparams == call->arg_count) { /* the operation's own arity */
     const MirValue result = mir_b_call(&fn->b, method, args, call->arg_count);
     fn_own_result(fn, result);
@@ -419,7 +397,7 @@ static MirValue call_bound_operation(LowerFn *fn, const MsExpr *expr, const MsCa
   }
   const MsTyTable *table = &fn->cx->program->types;
   MirValue native;
-  if ((ms_ty_kind(table, receiver) == MS_TY_NATIVE || ms_builtin_name(ms_ty_builtin(table, receiver))[0] != 0) &&
+  if (fn_is_standard_ty(fn->cx, receiver) &&
       fn_native_on(fn, callee->u.member.left, receiver, operation, call->arg_count, args, ret, &native)) {
     return native; /* the instance's receiver is a standard type: its own native */
   }
@@ -427,8 +405,7 @@ static MirValue call_bound_operation(LowerFn *fn, const MsExpr *expr, const MsCa
   if (structural != MIR_NONE) {
     return structural;
   }
-  const bool standard = ms_ty_kind(table, receiver) == MS_TY_NATIVE || ms_builtin_name(ms_ty_builtin(table, receiver))[0] != 0;
-  if (standard && (call->arg_count != 1 || ret != mir_b_ty(&fn->b, args[0]))) {
+  if (fn_is_standard_ty(fn->cx, receiver) && (call->arg_count != 1 || ret != mir_b_ty(&fn->b, args[0]))) {
     return fn_native_call(fn, expr, call, args, ret); /* the runtime's `msrt_<type>_<operation>` of that receiver */
   }
   if (call->arg_count != 1 || ret != mir_b_ty(&fn->b, args[0])) {
@@ -441,8 +418,7 @@ static MirValue call_bound_operation(LowerFn *fn, const MsExpr *expr, const MsCa
 /* The operation is named by the member written; the checker's index does not say which one it is. */
 uint32_t fn_operation_index(LowerFn *fn, const MsExpr *callee, uint32_t index) {
   if (callee->kind == MS_E_MEMBER) {
-    const MsTy receiver = ms_ty_subst(&fn->cx->program->types, fn_read_type(fn, callee->u.member.left),
-                                      fn->subst.vars, fn->subst.args, fn->subst.count);
+    const MsTy receiver = fn_subst(fn, fn_read_type(fn, callee->u.member.left));
     const MsTyRow *row = ms_ty_row(&fn->cx->program->types, receiver);
     const MsDef *def = row->def != 0 ? ms_defs_get(&fn->cx->program->defs, row->def) : NULL;
     for (uint32_t at = 0; def != NULL && at < def->operations.len; at++) {
@@ -485,8 +461,8 @@ static MirValue construct(LowerFn *fn, const MsExpr *expr, const MsCall *call, c
     /* `List[T](reserve: n)`: the optional reserve is the starting capacity, none reserves nothing. */
     MirValue capacity = mir_b_iconst(&fn->b, 0);
     if (call->arg_count == 1 && mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, args[0]))->kind == MK_OPT) {
-      const MirValue present = fn_opt_is_some(fn, args[0]);
-      const MirValue wanted = fn_opt_get(fn, args[0], MIR_INT);
+      const MirValue present = mir_b_opt_is_some(&fn->b, args[0]);
+      const MirValue wanted = mir_b_opt_get(&fn->b, args[0], MIR_INT);
       capacity = mir_b_select(&fn->b, present, wanted, capacity);
       /* a negative reserve reserves nothing */
       capacity = mir_b_select(&fn->b, mir_b_icmp(&fn->b, MCC_LT, capacity, mir_b_iconst(&fn->b, 0)),
@@ -507,7 +483,7 @@ static MirValue construct(LowerFn *fn, const MsExpr *expr, const MsCall *call, c
     if (values == MIR_NONE) {
       return MIR_NONE;
     }
-    const MirValue slot = fn_slot(fn, ty);
+    const MirValue slot = mir_b_slot(&fn->b, ty);
     const MirTyData *list = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, values));
     const char *native = list->kind == MK_LIST && list->elem == MIR_UINT8 ? "msrt_bytes_copy" : "msrt_bytes_from_ints";
     (void)fn_rt_cstr2(fn, native, values, slot, MIR_VOID);
@@ -519,11 +495,11 @@ static MirValue construct(LowerFn *fn, const MsExpr *expr, const MsCall *call, c
     const MirValue empty = mir_b_emit0(&fn->b, MOP_BytesLit, mir_imm_int((int64_t)fn->cx->module->blobs.len - 1), MIR_BYTES);
     return fn_clone(fn, empty, MIR_BYTES);
   }
-  if (data->kind == MK_OBJ && data->obj_class == MIR_OBJ_COLLECTION && data->nargs == 1 && written != NULL && !empty_list) {
+  if (mir_ty_is_map_or_set(fn->cx->module, ty) && data->nargs == 1 && written != NULL && !empty_list) {
     const MirValue values = fn_expr(fn, written, LW_BORROW);
     return values == MIR_NONE ? MIR_NONE : fn_set_from_list(fn, values, ty);
   }
-  if (data->kind == MK_OBJ && data->obj_class == MIR_OBJ_COLLECTION) {
+  if (mir_ty_is_map_or_set(fn->cx->module, ty)) {
     return fn_empty_map(fn, ty);
   }
   if (data->kind != MK_TYPE) {
@@ -628,8 +604,7 @@ static MirValue call_runtime(LowerFn *fn, const MsExpr *expr, const MsCall *call
   if (fn_optional_extern_call(fn, name, fn->cx->program->symbols.ptr[id].module, args, call->arg_count, ret, &checked)) {
     return checked;
   }
-  if (fn_shape_extern_call(fn, name, args, call->arg_count, ret, &checked) ||
-      fn_value_extern_call(fn, name, args, call->arg_count, ret,
+  if (fn_value_extern_call(fn, name, args, call->arg_count, ret,
                            call->type_arg_count > 0 ? fn_type(fn, call->type_args[0]) : MIR_NONE, &checked) ||
       fn_signature_extern_call(fn, name, args, call->arg_count, ret, &checked)) {
     return checked;
@@ -640,10 +615,9 @@ static MirValue call_runtime(LowerFn *fn, const MsExpr *expr, const MsCall *call
     const MirTy inner_ret = fn_type(fn, errno_inner);
     const uint32_t external = runtime_function(fn, &fn->cx->program->symbols.ptr[id], inner_ret, call->callee_ty);
     const MirValue raw = mir_b_call_rt(&fn->b, external, args, call->arg_count);
-    const char *err_sym = is_last_error ? "msrt_c_last_error" : "msrt_c_errno";
-    const MirTy err_ty = is_last_error ? MIR_UINT32 : MIR_INT32;
-    const MirExtern err_def = {.name = fn_rt_name(fn, err_sym), .ret = err_ty, .role = MR_NONE};
-    const uint32_t err_ext = mir_extern_intern(fn->cx->module, &err_def);
+    const uint32_t err_ext = mir_extern_get(fn->cx->module,
+                                            ms_span_of_text(is_last_error ? "msrt_c_last_error" : "msrt_c_errno"),
+                                            NULL, 0, is_last_error ? MIR_UINT32 : MIR_INT32, false, MR_NONE);
     const MirValue code = mir_b_call_rt(&fn->b, err_ext, NULL, 0);
     return fn_emit2(fn, MOP_TypeNew, raw, code, mir_imm_type(mir_ty_data(fn->cx->module, ret)->id), ret);
   }
@@ -727,7 +701,7 @@ typedef struct CallBufs {
 
 static MirValue call_body(LowerFn *fn, const MsExpr *expr, CallBufs *bufs) {
   MirValue *held = bufs->held;
-  const MsCall *call = fn_find_call(fn->facts, expr->id);
+  const MsCall *call = ms_facts_call(fn->facts, expr->id);
   if (call == NULL && expr->u.call.callee->kind == MS_E_MEMBER) {
     const MsSpan mname = ms_names_span(fn->cx->program->names, expr->u.call.callee->u.member.name);
     uint32_t c_len = 0;
@@ -827,7 +801,7 @@ static MirValue call_body(LowerFn *fn, const MsExpr *expr, CallBufs *bufs) {
   if (target.variables != NULL) {
     /* A method's variables are the receiver form's and its own: bind them against the instantiated signature. */
     /* The call's type is written in the caller's variables; the receiver below is already in its instance's types. */
-    const MsTy callee_ty = ms_ty_subst(&fn->cx->program->types, call->callee_ty, fn->subst.vars, fn->subst.args, fn->subst.count);
+    const MsTy callee_ty = fn_subst(fn, call->callee_ty);
     if (target.nvariables > 16 || !ms_check_unify(&fn->cx->program->types, target.ty, callee_ty, target.variables,
                                                   target.nvariables, bound)) {
       (void)fn_fail(fn, "a method's type arguments could not be found from its call");
@@ -836,8 +810,7 @@ static MirValue call_body(LowerFn *fn, const MsExpr *expr, CallBufs *bufs) {
     /* The receiver form binds the variables the signature does not mention (`List[T].join(separator)`). */
     const MsExpr *callee = fn_call_callee(expr);
     if (call->callee.kind == MS_REF_METHOD && target.receiver != MS_TY_NONE && callee->kind == MS_E_MEMBER) {
-      const MsTy actual = ms_ty_subst(&fn->cx->program->types, fn_read_type(fn, callee->u.member.left),
-                                      fn->subst.vars, fn->subst.args, fn->subst.count);
+      const MsTy actual = fn_subst(fn, fn_read_type(fn, callee->u.member.left));
       (void)ms_check_unify(&fn->cx->program->types, target.receiver, actual, target.variables, target.nvariables, bound);
     }
     type_args = bound;
@@ -857,7 +830,7 @@ static MirValue call_body(LowerFn *fn, const MsExpr *expr, CallBufs *bufs) {
 }
 
 static MirValue call_expr(LowerFn *fn, const MsExpr *expr) {
-  const MsCall *found = fn_find_call(fn->facts, expr->id);
+  const MsCall *found = ms_facts_call(fn->facts, expr->id);
   const uint32_t count = found != NULL && found->arg_count > LOWER_MAX_ARGS ? found->arg_count : LOWER_MAX_ARGS;
   MirValue args_small[LOWER_MAX_ARGS], held_small[LOWER_MAX_ARGS];
   VarSlot slots_small[LOWER_MAX_ARGS];
@@ -878,7 +851,7 @@ static MirValue call_expr(LowerFn *fn, const MsExpr *expr) {
   fn->call_exit = NULL;
   MirValue joined = MIR_NONE;
   if (exits) {
-    exit.ret = fn_type(fn, ms_facts_type(fn->facts, expr->id));
+    exit.ret = fn_node_ty(fn, expr->id);
     exit.join = mir_b_new_block(&fn->b);
     joined = mir_b_add_block_param(&fn->b, exit.join, exit.ret, MM_MOVE);
     (void)fn_scope_begin(fn);
@@ -913,16 +886,12 @@ static MirValue call_expr(LowerFn *fn, const MsExpr *expr) {
     (void)fn_fail(fn, "a call whose default uses `?` must return a Result");
     return MIR_NONE;
   }
-  if (mir_needs_drop(fn->cx->module, exit.ret)) {
-    mir_b_disown(&fn->b, result);
-  }
+  fn_disown_if_drop(fn, result);
   fn_scope_unwind(fn, exit.keep);
   mir_b_br(&fn->b, exit.join, &result, 1);
   mir_b_enter(&fn->b, exit.join);
   fn_scope_pop(fn);
-  if (mir_needs_drop(fn->cx->module, exit.ret)) {
-    fn_own(fn, fn_scope(fn), joined);
-  }
+  fn_own_if_drop(fn, joined);
   return joined;
 }
 

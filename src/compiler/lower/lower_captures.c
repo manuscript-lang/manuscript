@@ -108,8 +108,7 @@ static void push_name(Scan *scan, const MsExpr *name, const MsRef *ref) {
 static void scan_expr(void *ctx, const MsExpr *expr) {
   Scan *scan = ctx;
   if (expr->kind == MS_E_LAMBDA && expr != scan->root) {
-    scan->inner = fn_grow(scan->fn, scan->inner, &scan->cinner, scan->ninner, sizeof(const MsExpr *));
-    scan->inner[scan->ninner++] = expr;
+    FN_PUSH(scan->fn, scan->inner, scan->ninner, scan->cinner, expr);
   } else if (expr->kind == MS_E_MATCH) {
     for (uint32_t index = 0; index < expr->u.match.arms.len; index++) {
       const MsArm *arm = expr->u.match.arms.ptr[index];
@@ -121,7 +120,7 @@ static void scan_expr(void *ctx, const MsExpr *expr) {
   } else if (expr->kind == MS_E_NAME) {
     push_name(scan, expr, ms_facts_ref(scan->fn->facts, expr->id));
   } else if (expr->kind == MS_E_CALL && expr->u.call.callee->kind == MS_E_NAME) {
-    const MsCall *call = fn_find_call(scan->fn->facts, expr->id);
+    const MsCall *call = ms_facts_call(scan->fn->facts, expr->id);
     if (call != NULL && (call->callee.kind == MS_REF_PARAM || call->callee.kind == MS_REF_LOCAL)) {
       push_name(scan, expr->u.call.callee, &call->callee);
     }
@@ -186,7 +185,7 @@ static void scan_var_args(void *ctx, const MsExpr *expr) {
   if (expr->kind != MS_E_CALL) {
     return;
   }
-  const MsCall *call = fn_find_call(scan->fn->facts, expr->id);
+  const MsCall *call = ms_facts_call(scan->fn->facts, expr->id);
   for (uint32_t index = 0; call != NULL && index < call->arg_count; index++) {
     if ((call->args[index].flags & MS_PARAM_VAR) == 0 || call->args[index].source != MS_ARG_WRITTEN) {
       continue;
@@ -256,8 +255,7 @@ static void find_shared_method(SharedScan *scan, const MsExpr *expr) {
     const MsExpr *typed = scan->applied != NULL && scan->applied->u.apply.left == expr ? scan->applied : expr;
     const MirTy fn_ty = fn_type(fn, ms_facts_type(fn->facts, typed->id));
     const MirTyData *data = mir_ty_data(fn->cx->module, fn_ty);
-    const MsTy owner = ms_ty_subst(&fn->cx->program->types, ms_facts_type(fn->facts, left->id), fn->subst.vars, fn->subst.args,
-                                   fn->subst.count);
+    const MsTy owner = fn_subst(fn, ms_facts_type(fn->facts, left->id));
     changes = data->kind == MK_FN &&
               fn_native_changes_receiver(fn, owner, ms_names_span(fn->cx->program->names, expr->u.member.name), data->elem);
   }

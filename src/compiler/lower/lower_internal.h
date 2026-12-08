@@ -6,6 +6,8 @@
 #include "compiler/check/hooks.h"
 #include "compiler/check/properties.h"
 #include "compiler/mir/mir_builder.h"
+#include "compiler/mir/mir_layout.h"
+#include "compiler/mir/mir_pass.h"
 
 MS_MAP_DEFINE(LowerTyMap, lower_ty_map, uint32_t, uint32_t, ms_hash_u32_key, ms_equal_u32_key)
 
@@ -191,5 +193,8 @@ void lower_type_text(Lower *cx, const LowerSubst *subst, MsTy ty, MsStrBuild *ou
 /* What a fault trace calls a function: its declared name, behind the receiver type's name for a method
  * (`Cell.bump`), without type arguments. `receiver` is MS_TY_NONE for a function. */
 MsName lower_trace_name(Lower *cx, MsTy receiver, MsName name);
+MsName lower_fmt_name(Lower *cx, const char *fmt, ...) MS_PRINTF(2, 3);
+MsName lower_rt_type_op_name(Lower *cx, const char *prefix, MsSpan type_span, MsSpan op);
+void lower_set_uniform_fields(MirModule *m, uint32_t def_id, const char *fname, MirTy fty, uint32_t count);
 
 #endif

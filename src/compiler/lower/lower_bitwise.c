@@ -37,10 +37,7 @@ static MirValue as_type(LowerFn *fn, MirValue count, MirTy ty) {
 
 /* Faults with the count when it is negative; a shift by a negative count has no meaning. */
 static bool check_count(LowerFn *fn, MirValue count) {
-  const MirBlock fault = mir_b_new_block(&fn->b);
-  const MirBlock ok = mir_b_new_block(&fn->b);
-  mir_b_cond_enter(&fn->b, mir_b_icmp(&fn->b, MCC_LT, count, mir_b_iconst(&fn->b, 0)), fault, ok);
-  fn->b.func.blocks.ptr[fault].cold = true;
+  const MirBlock ok = lower_branch_fail(&fn->b, mir_b_icmp(&fn->b, MCC_LT, count, mir_b_iconst(&fn->b, 0)), true, true);
   const MirValue text = fn_value_repr(fn, count, MIR_INT);
   if (text == MIR_NONE) {
     return false;

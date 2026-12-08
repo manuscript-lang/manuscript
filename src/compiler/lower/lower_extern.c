@@ -119,7 +119,7 @@ bool fn_optional_extern_call(LowerFn *fn, MsName name, uint32_t module, const Mi
   for (uint32_t at = 0; at < nargs; at++) {
     wanted[at] = fn_native_scalar(fn, args[at]);
   }
-  const MirValue slot = fn_slot(fn, data->elem);
+  const MirValue slot = mir_b_slot(&fn->b, data->elem);
   wanted[nargs] = slot;
   fn->native_value_ty = MIR_NONE;
   *out = fn_optional_from_status(fn, name, wanted, nargs + 1, ret, slot);
@@ -229,7 +229,7 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
       }
       wanted[count++] = mir_b_slot_with(&fn->b, ty, operand, false);
     } else if (kind == NS_VALUE_DESC && tree_ctor != MIR_NONE) {
-      wanted[count++] = fn_type_desc(fn, payload_ty);
+      wanted[count++] = mir_b_type_desc(&fn->b, payload_ty);
     } else if (kind == NS_TREE_CTOR && tree_ctor != MIR_NONE) {
       wanted[count++] = fn_emit0(fn, MOP_FuncAddr, mir_imm_func(tree_ctor), MIR_PTR);
     } else if (kind == NS_VALUE_DESC) {
@@ -309,12 +309,9 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
   const MirValue failure = build_result(fn, alt, 1, error, ret);
   mir_b_br(&fn->b, join, &failure, 1);
   mir_b_enter(&fn->b, join);
-  if (mir_needs_drop(fn->cx->module, ret)) {
-    fn_own(fn, fn_scope(fn), result);
-  }
+  fn_own_if_drop(fn, result);
   if (sig != NULL && sig->borrows) {
-    fn->native_views = fn_grow(fn, fn->native_views, &fn->cnative_views, fn->nnative_views, sizeof(MirValue));
-    fn->native_views[fn->nnative_views++] = result;
+    FN_PUSH(fn, fn->native_views, fn->nnative_views, fn->cnative_views, result);
   }
   *out = result;
   return true;
@@ -450,7 +447,7 @@ static MirRole probe_role(const MirModule *module, MsSpan name, MirTy first) {
   const bool map = ms_span_is_text(name, "msrt_map_contains") || ms_span_is_text(name, "msrt_map_get") ||
                    ms_span_is_text(name, "msrt_map_get_ptr");
   const MirTyData *data = mir_ty_data(module, first);
-  if ((!set && !map) || data->kind != MK_OBJ || data->obj_class != MIR_OBJ_COLLECTION || data->nargs < (set ? 1u : 2u)) {
+  if ((!set && !map) || !mir_ty_is_map_or_set(module, first) || data->nargs < (set ? 1u : 2u)) {
     return MR_NONE;
   }
   if (set) {

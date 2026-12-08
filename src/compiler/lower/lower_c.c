@@ -11,7 +11,7 @@ static bool is_nullable_c_ptr(const MirModule *m, MirTy ty) {
 }
 
 /* The size in memory of a scalar C value, or 0 for a type that has no scalar C form. */
-uint32_t fn_c_value_size(MirTy ty) {
+static uint32_t fn_c_value_size(MirTy ty) {
   switch (ty) {
   case MIR_INT:
   case MIR_UINT64:
@@ -158,20 +158,15 @@ static bool c_store_val(LowerFn *fn, MirValue ptr, MirValue val, MirTy ty) {
 /* Allocates a zeroed stack slot large enough for the C layout of `ty`. */
 static MirValue c_layout_slot(LowerFn *fn, MirTy ty) {
   if (c_scalar_size(fn->cx->module, ty) != 0) {
-    return fn_emit(fn, MOP_Slot, NULL, 0, (MirImm){.tag = MI_TY, .a = ty}, MIR_PTR);
+    return mir_b_slot(&fn->b, ty);
   }
   const uint32_t bytes = c_element_size(fn, ty);
   const uint32_t words = bytes == 0 ? 1 : (bytes + 7) / 8;
   MirModule *m = fn->cx->module;
   const uint32_t id = mir_add_type(m, mir_name(m, ms_span_of_text("__c_slot")));
-  MirField *fields = MS_ARENA_NEW_ARRAY(&m->arena, MirField, (size_t)words + 1);
-  for (uint32_t i = 0; i < words; i++) {
-    fields[i] = (MirField){mir_name(m, ms_span_of_text("w")), MIR_INT, 0, false};
-  }
-  m->type_defs.ptr[id].fields = fields;
-  m->type_defs.ptr[id].nfields = words;
+  lower_set_uniform_fields(m, id, "w", MIR_INT, words);
   m->type_defs.ptr[id].native = true;
-  return fn_emit(fn, MOP_Slot, NULL, 0, (MirImm){.tag = MI_TY, .a = mir_ty_type(m, id)}, MIR_PTR);
+  return mir_b_slot(&fn->b, mir_ty_type(m, id));
 }
 
 /* Returns `raw` when non-null, or aligned non-null sentinel `16` when null. */
@@ -387,7 +382,7 @@ bool fn_c_writebacks_finish(LowerFn *fn, uint32_t mark) {
 
 bool fn_c_array_info(const LowerFn *fn, MsTy ty, uint32_t *len, MsTy *elem) {
   MsTyTable *types = &fn->cx->program->types;
-  const MsTy sub = ms_ty_subst(types, ty, fn->subst.vars, fn->subst.args, fn->subst.count);
+  const MsTy sub = fn_subst(fn, ty);
   if (sub == MS_TY_NONE || ms_ty_kind(types, sub) != MS_TY_TYPE) {
     return false;
   }

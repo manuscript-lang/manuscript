@@ -16,18 +16,7 @@ static MsSpan receiver_type_span(const LowerFn *fn, MsTy receiver) {
 }
 
 static MsName runtime_name(LowerFn *fn, MsTy receiver, MsSpan operation) {
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "msrt_");
-  const MsSpan type_span = receiver_type_span(fn, receiver);
-  for (size_t i = 0; i < type_span.len; i++) {
-    const uint8_t ch = type_span.ptr[i];
-    ms_strbuild_append_byte(&text, (uint8_t)(ch >= 'A' && ch <= 'Z' ? ch - 'A' + 'a' : ch));
-  }
-  ms_strbuild_append_byte(&text, '_');
-  ms_strbuild_append(&text, operation);
-  const MsName name = mir_name(fn->cx->module, ms_strbuild_span(&text));
-  ms_strbuild_free(&text);
-  return name;
+  return lower_rt_type_op_name(fn->cx, "msrt_", receiver_type_span(fn, receiver), operation);
 }
 
 /* The `index`th type argument of a collection type (a map's key, value; a set's element), or MIR_NONE. */
@@ -42,7 +31,7 @@ static MirTy collection_arg(const LowerFn *fn, const MirTyData *data, uint32_t i
 /* Whether `type` is a list, a map or a set: what the descriptor parameters of a native describe. */
 static bool is_collection(const LowerFn *fn, MirTy type) {
   const MirTyData *data = mir_ty_data(fn->cx->module, type);
-  return data->kind == MK_LIST || (data->kind == MK_OBJ && data->obj_class == MIR_OBJ_COLLECTION);
+  return data->kind == MK_LIST || mir_ty_is_map_or_set(fn->cx->module, type);
 }
 
 /* Notes the element or value type of the first collection among `args`: a native that answers `T?` for a nullable `T`
@@ -72,7 +61,7 @@ bool fn_descriptor_argument(LowerFn *fn, uint8_t kind, const MirValue *args, uin
     if (element == MIR_NONE) {
       return false;
     }
-    *out = fn_type_desc(fn, element);
+    *out = mir_b_type_desc(&fn->b, element);
     return true;
   }
   return false;
@@ -110,7 +99,7 @@ static MirValue spill_scalar(LowerFn *fn, MirValue value, bool moved) {
   if (!mir_is_scalar(fn->cx->module, ty) && !spilled_by_address(fn, value)) {
     return value;
   }
-  const MirValue slot = fn_slot(fn, ty);
+  const MirValue slot = mir_b_slot(&fn->b, ty);
   /* An owned operand the native takes goes into the slot as a move: the slot holds it from here. */
   (void)fn_emit2(fn, moved && mir_needs_drop(fn->cx->module, ty) ? MOP_Put : MOP_Store, slot, value, mir_imm_none(), MIR_NONE);
   return slot;
@@ -152,8 +141,8 @@ bool fn_has_raw_pair(LowerFn *fn, MirValue optional, MirValue *out) {
   const MirTyData *data = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, optional));
   if (data->kind == MK_OPT && data->elem == MIR_STR) {
     /* A `String?`: whether it holds a value, and the address of the text (read only when it does). */
-    const MirValue held = fn_opt_is_some(fn, optional);
-    const MirValue text = fn_opt_get(fn, optional, MIR_STR);
+    const MirValue held = mir_b_opt_is_some(&fn->b, optional);
+    const MirValue text = mir_b_opt_get(&fn->b, optional, MIR_STR);
     const MirValue slot = mir_b_slot_with(&fn->b, MIR_STR, text, false);
     out[0] = held;
     out[1] = slot;
@@ -169,8 +158,8 @@ bool fn_has_raw_pair(LowerFn *fn, MirValue optional, MirValue *out) {
   if (data->elem != MIR_INT && !wrapped && !is_plain_enum(fn->cx->module, data->elem)) {
     return false;
   }
-  const MirValue present = fn_opt_is_some(fn, optional);
-  MirValue payload = fn_opt_get(fn, optional, data->elem);
+  const MirValue present = mir_b_opt_is_some(&fn->b, optional);
+  MirValue payload = mir_b_opt_get(&fn->b, optional, data->elem);
   if (wrapped) {
     payload = mir_b_type_get(&fn->b, payload, elem->id, 0, MIR_INT);
   } else if (data->elem != MIR_INT) {
@@ -202,7 +191,7 @@ static bool signature_arguments(LowerFn *fn, const MsNativeSig *sig, const MirVa
     } else if (kind == NS_CMP_FN && next < nargs && next > 0 && at + 1 < params) {
       const MirTyData *receiver = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, args[0]));
       const MirTy closure = mir_b_ty(&fn->b, args[next]);
-      const bool map = receiver->kind == MK_OBJ && receiver->obj_class == MIR_OBJ_COLLECTION && receiver->nargs >= 2;
+      const bool map = mir_ty_is_map_or_set(fn->cx->module, mir_b_ty(&fn->b, args[0])) && receiver->nargs >= 2;
       const uint32_t thunk = receiver->kind == MK_LIST ? fn_sort_thunk(fn, receiver->elem, closure)
                              : map                     ? fn_update_thunk(fn, receiver->args[1], closure)
                                                        : MIR_NONE;
@@ -259,7 +248,7 @@ static MirValue scalar_result_slot(LowerFn *fn, const MsNativeSig *sig, MirTy re
   if (!(scalar || optional || whole) || (last != NS_ADDR_MUT && last != NS_OUT_SCALAR && !text && !listed)) {
     return MIR_NONE;
   }
-  const MirValue slot = fn_slot(fn, optional && !whole_value ? data->elem : ret);
+  const MirValue slot = mir_b_slot(&fn->b, optional && !whole_value ? data->elem : ret);
   if (text) { /* the runtime writes the String over an empty one */
     mir_b_store(&fn->b, slot, mir_b_str_cstr(&fn->b, ""));
   }
@@ -273,23 +262,14 @@ MirValue fn_optional_from_status(LowerFn *fn, MsName name, MirValue *wanted, uin
   const MirValue status = mir_b_call_rt(&fn->b, external, wanted, count);
   const MirValue zero = mir_b_emit0(&fn->b, MOP_IConst, mir_imm_int(0), MIR_UINT8);
   const MirValue present = mir_b_icmp(&fn->b, MCC_NE, status, zero);
-  const MirBlock some_block = mir_b_new_block(&fn->b);
-  const MirBlock none_block = mir_b_new_block(&fn->b);
-  const MirBlock join = mir_b_new_block(&fn->b);
-  const MirValue result = mir_b_add_block_param(&fn->b, join, ret, MM_MOVE);
-  mir_b_cond_enter(&fn->b, present, some_block, none_block);
+  const LowerPick pick = lower_pick_begin(&fn->b, present, ret, MM_MOVE);
   const bool whole = fn->native_value_ty == ret;
   const MirTy payload = whole ? ret : mir_ty_data(fn->cx->module, ret)->elem;
   const MirValue value = mir_b_load_or_take(&fn->b, slot, payload, mir_needs_drop(fn->cx->module, payload));
   const MirValue some = whole ? value : mir_b_opt_some(&fn->b, value, ret);
-  mir_b_br(&fn->b, join, &some, 1);
-  mir_b_switch_to(&fn->b, none_block);
-  const MirValue none = mir_b_opt_none(&fn->b, ret);
-  mir_b_br(&fn->b, join, &none, 1);
-  mir_b_enter(&fn->b, join);
-  if (mir_needs_drop(fn->cx->module, ret)) {
-    fn_own(fn, fn_scope(fn), result);
-  }
+  lower_pick_else(&fn->b, &pick, some);
+  const MirValue result = lower_pick_end(&fn->b, &pick, mir_b_opt_none(&fn->b, ret));
+  fn_own_if_drop(fn, result);
   return result;
 }
 

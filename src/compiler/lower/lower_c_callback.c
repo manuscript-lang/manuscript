@@ -96,12 +96,12 @@ static uint32_t callback_entry(LowerFn *fn, uint32_t callee) {
   for (uint32_t i = 0; i < target.nparams; i++) {
     args[i] = c_entry_rebuild(&b, args[i], target.params[i].ty);
   }
-  const MirExtern guard = {.name = mir_name(module, ms_span_of_text("msrt_c_callback_enter")), .ret = MIR_VOID};
-  (void)mir_b_call_rt(&b, mir_extern_intern(module, &guard), NULL, 0);
+  const uint32_t guard = mir_extern_get(module, ms_span_of_text("msrt_c_callback_enter"), NULL, 0, MIR_VOID, false, MR_NONE);
+  (void)mir_b_call_rt(&b, guard, NULL, 0);
   const MirValue result = mir_b_call(&b, callee, args, target.nparams);
   mir_b_ret(&b, target.ret == MIR_VOID ? MIR_NONE : c_entry_result(&b, result, target.ret));
-  uint32_t id = MIR_NONE;
-  if (!mir_b_finish(&b, &id)) {
+  const uint32_t id = lower_b_finish(&b);
+  if (id == MIR_NONE) {
     (void)fn_fail(fn, "a function handed to C could not be built");
     return MIR_NONE;
   }
@@ -131,15 +131,14 @@ MirValue fn_c_callback_address(LowerFn *fn, const MsExpr *expr) {
 }
 
 bool fn_is_c_function_pointer(LowerFn *fn, const MsExpr *callee) {
-  const MsTy checked = ms_ty_subst(&fn->cx->program->types, fn_read_type(fn, callee), fn->subst.vars, fn->subst.args,
-                                   fn->subst.count);
+  const MsTy checked = fn_subst(fn, fn_read_type(fn, callee));
   return ms_ty_is(&fn->cx->program->types, checked, MS_BUILTIN_CFn);
 }
 
 MirValue fn_call_c_function_pointer(LowerFn *fn, const MsExpr *expr) {
   MsTyTable *types = &fn->cx->program->types;
   const MsExpr *callee = expr->u.call.callee;
-  const MsTy checked = ms_ty_subst(types, fn_read_type(fn, callee), fn->subst.vars, fn->subst.args, fn->subst.count);
+  const MsTy checked = fn_subst(fn, fn_read_type(fn, callee));
   const MsTy signature = ms_ty_arg_count(types, checked) == 1 ? ms_ty_args(types, checked)[0] : MS_TY_NONE;
   const uint32_t count = signature == MS_TY_NONE ? 0 : (uint32_t)ms_ty_param_count(types, signature);
   if (signature == MS_TY_NONE || ms_ty_kind(types, signature) != MS_TY_FUNCTION || expr->u.call.args.len != count) {
@@ -155,8 +154,7 @@ MirValue fn_call_c_function_pointer(LowerFn *fn, const MsExpr *expr) {
     return MIR_NONE;
   }
   for (uint32_t index = 0; index < count; index++) {
-    const MsTy param = ms_ty_subst(types, ms_ty_params(types, signature)[index].ty, fn->subst.vars, fn->subst.args,
-                                   fn->subst.count);
+    const MsTy param = fn_subst(fn, ms_ty_params(types, signature)[index].ty);
     params[index + 1] = (MirParam){fn_type(fn, param), MM_BORROW};
     args[index + 1] = fn_expr(fn, expr->u.call.args.ptr[index].value, LW_BORROW);
     if (args[index + 1] == MIR_NONE) {
@@ -164,7 +162,7 @@ MirValue fn_call_c_function_pointer(LowerFn *fn, const MsExpr *expr) {
       return MIR_NONE;
     }
   }
-  const MsTy result = ms_ty_subst(types, ms_ty_result(types, signature), fn->subst.vars, fn->subst.args, fn->subst.count);
+  const MsTy result = fn_subst(fn, ms_ty_result(types, signature));
   const MirTy ret = result == MS_TY_NONE ? MIR_VOID : fn_type(fn, result);
   const MirExtern def = {.name = mir_name(fn->cx->module, ms_span_of_text("cfn.call")),
                          .params = params,

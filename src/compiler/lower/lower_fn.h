@@ -190,7 +190,6 @@ typedef struct LowerFn {
   uint32_t loops_cap;
   const LowerLambda *lambda; /* the lambda whose body this is, or NULL */
   MirVar *cap_vars;           /* a lambda body: the variable holding each capture */
-  uint32_t local_count; /* the current block ended in a return: the statements after it are unreachable */
   bool var_scan_done;   /* lower_scope.c: body assignments indexed once on first query */
   uint32_t var_scan_len;
   bool *var_stores_owned; /* by local id: assigned a value other than a borrowing call's result */
@@ -378,10 +377,6 @@ static inline const MsExpr *fn_call_callee(const MsExpr *call) {
              ? callee->u.apply.left
              : callee;
 }
-static inline bool fn_shape_extern_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret,
-                                        MirValue *out) {
-  (void)fn; (void)name; (void)args; (void)nargs; (void)ret; (void)out; return false;
-}
 bool fn_value_extern_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret, MirTy first_type_arg,
                           MirValue *out);
 enum { LOWER_MAX_ARGS = 64 }; /* the most arguments a call lowers: a record constructor takes one per field */
@@ -564,7 +559,6 @@ bool fn_map_from_entries(LowerFn *fn, const MirValue *args, MirTy ret, MirValue 
 /* The runtime function of `operation` on `owner` called with `args`, or the value itself for a conversion to its own type. */
 MirValue fn_native_default(LowerFn *fn, MsTy owner, MsSpan operation, uint32_t argc, const MirValue *args, MirTy ret);
 /* The operations of @std/c.ms (lower_c.c): `Ptr[T]`/`ConstPtr[T]` methods and the bodiless functions of the module. */
-uint32_t fn_c_value_size(MirTy ty);
 bool fn_is_c_function(LowerFn *fn, MsSymbolId id);
 bool fn_is_c_pointer_owner(LowerFn *fn, MsTy owner);
 MirValue fn_c_function(LowerFn *fn, MsSymbolId id, const MsExpr *expr, const MsCall *call, const MirValue *args,
@@ -614,7 +608,6 @@ MirValue fn_bitwise_not(LowerFn *fn, MirValue operand);
 /* Unary operators, `try`, and the Result of a failable function (lower_result.c). */
 MirValue fn_string_concat(LowerFn *fn, MirValue left, MirValue right);
 MirValue fn_unary(LowerFn *fn, const MsExpr *expr, LowerWant want);
-MirValue fn_try(LowerFn *fn, const MsExpr *expr, LowerWant want);
 /* Returns the error of the failed Result `value` from the function, as `?` does. */
 bool fn_return_error(LowerFn *fn, MirValue value);
 /* `value` (MIR_NONE for a Void ok) as the function's Result; other functions' values pass through. */
@@ -675,7 +668,6 @@ const MsMethodEntry *fn_method_entry(const Lower *cx, uint32_t module, MsNode no
 MirValue fn_function_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref);
 MirValue fn_bound_method(LowerFn *fn, const MsExpr *expr, const MsRef *ref, const MsExpr *typed);
 MirValue fn_name_ref(LowerFn *fn, const MsExpr *expr, const MsRef *ref);
-const MsCall *fn_find_call(const MsFacts *facts, MsNode node);
 /* A parameter name inside a lambda body that is one of its captures: its value in `out`. */
 bool fn_lambda_name(LowerFn *fn, const MsExpr *expr, const MsRef *ref, MirValue *out);
 /* Lowers the bodies of the lambdas made so far; `*progressed` is set when it lowered any. */
@@ -693,12 +685,9 @@ bool fn_iflet_owns(LowerFn *fn, const MsStmt *stmt);
 MirValue fn_take_payload(LowerFn *fn, MirValue value, MirTy *ty);
 /* The value a call's new owner takes from a dying temporary the call answers (`id(make())`, `make().get()`), or MIR_NONE. */
 MirValue fn_take_from_temporary(LowerFn *fn, const MsExpr *call, MirValue value);
-/* Whether the callee of `call` hands one of its arguments on whole (or a payload of its receiver), so a dying temporary there may become the answer. */
-bool fn_call_answers_argument(LowerFn *fn, const MsExpr *call);
 bool fn_view_keeps_resource(LowerFn *fn, const MsExpr *call, MsTy bound);
 /* Whether a read of `expr` leaves the binding: the checker's move, or an owner's last read. */
 bool fn_leaves_binding(const LowerFn *fn, const MsExpr *expr);
-bool fn_names_borrowed_param(LowerFn *fn, const MsExpr *expr);
 bool fn_names_borrowed_place(LowerFn *fn, const MsExpr *expr);
 bool fn_probe_parts(const LowerFn *fn, const MsStmt *stmt, MsExpr **left, MsExpr **index);
 bool fn_probe_begin(LowerFn *fn, const MsStmt *stmt, MirValue *cond, MirValue *address, MirTy *ty);
@@ -735,18 +724,9 @@ static inline MirValue fn_checked_emit2(LowerFn *fn, MirOp op, MirValue a, MirVa
 static inline MirValue fn_clone(LowerFn *fn, MirValue v, MirTy ty) { return fn_emit1(fn, MOP_Clone, v, mir_imm_none(), ty); }
 static inline MirValue fn_move_out(LowerFn *fn, MirValue v, MirTy ty) { return fn_emit1(fn, MOP_MoveOut, v, mir_imm_none(), ty); }
 static inline MirValue fn_opt_some(LowerFn *fn, MirValue v, MirTy opt) { return fn_emit1(fn, MOP_OptSome, v, mir_imm_none(), opt); }
-static inline MirValue fn_opt_none(LowerFn *fn, MirTy opt) { return fn_emit0(fn, MOP_OptNone, mir_imm_none(), opt); }
-static inline MirValue fn_opt_is_some(LowerFn *fn, MirValue opt) { return fn_emit1(fn, MOP_OptIsSome, opt, mir_imm_none(), MIR_BOOL); }
-static inline MirValue fn_opt_get(LowerFn *fn, MirValue opt, MirTy elem) { return fn_emit1(fn, MOP_OptGet, opt, mir_imm_none(), elem); }
-static inline MirValue fn_slot(LowerFn *fn, MirTy ty) { return fn_emit0(fn, MOP_Slot, mir_imm_ty(ty), MIR_PTR); }
-static inline MirValue fn_load(LowerFn *fn, MirValue a, MirTy ty) { return fn_emit1(fn, MOP_Load, a, mir_imm_ty(ty), ty); }
 static inline MirValue fn_take(LowerFn *fn, MirValue a, MirTy ty) { return fn_emit1(fn, MOP_Take, a, mir_imm_ty(ty), ty); }
 static inline MirValue fn_load_or_take(LowerFn *fn, MirValue a, MirTy ty, bool owns) {
   return fn_emit1(fn, owns ? MOP_Take : MOP_Load, a, mir_imm_ty(ty), ty);
-}
-static inline MirValue fn_type_desc(LowerFn *fn, MirTy ty) { return fn_emit0(fn, MOP_TypeDesc, mir_imm_ty(ty), MIR_PTR); }
-static inline MirValue fn_str_lit(LowerFn *fn, MsSpan text) {
-  return fn_emit0(fn, MOP_StrLit, mir_imm_str(mir_add_string(fn->cx->module, text)), MIR_STR);
 }
 static inline MsName fn_rt_name(LowerFn *fn, const char *text) { return mir_name(fn->cx->module, ms_span_of_text(text)); }
 static inline MirValue fn_rt_cstr1(LowerFn *fn, const char *text, MirValue a, MirTy ret) {
@@ -765,11 +745,83 @@ static inline void fn_enter(LowerFn *fn, MirBlock blk) { mir_b_enter(&fn->b, blk
 static inline MsTy fn_subst(const LowerFn *fn, MsTy ty) {
   return ms_ty_subst(&fn->cx->program->types, ty, fn->subst.vars, fn->subst.args, fn->subst.count);
 }
-static inline void fn_disown(LowerFn *fn, MirValue value) { mir_b_disown(&fn->b, value); }
 static inline void fn_own_if_drop(LowerFn *fn, MirValue value) {
   if (mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, value))) {
     fn_own(fn, fn_scope(fn), value);
   }
+}
+static inline void fn_scope_finish(LowerFn *fn) {
+  if (fn->terminated) { fn->nopen--; } else { fn_scope_end(fn); }
+}
+static inline void fn_disown_if_drop(LowerFn *fn, MirValue value) {
+  if (mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, value))) {
+    mir_b_disown(&fn->b, value);
+  }
+}
+static inline bool fn_is_last(const LowerFn *fn, MsNode id) {
+  return fn->facts->last != NULL && fn->facts->last[id] != 0;
+}
+static inline MsTy fn_node_checked(const LowerFn *fn, MsNode id) {
+  return fn_subst(fn, ms_facts_type(fn->facts, id));
+}
+static inline MirTy fn_node_ty(LowerFn *fn, MsNode id) {
+  return fn_type(fn, ms_facts_type(fn->facts, id));
+}
+static inline const MsExpr *fn_member_root(const MsExpr *expr) {
+  while (expr->kind == MS_E_MEMBER) { expr = expr->u.member.left; }
+  return expr;
+}
+static inline bool fn_is_standard_ty(const Lower *cx, MsTy ty) {
+  const MsTyTable *types = &cx->program->types;
+  return ms_ty_kind(types, ty) == MS_TY_NATIVE || ms_builtin_name(ms_ty_builtin(types, ty))[0] != '\0';
+}
+#define FN_PUSH(fn, arr, count, cap, value) \
+  do { \
+    (arr) = fn_grow((fn), (arr), &(cap), (count), sizeof *(arr)); \
+    (arr)[(count)++] = (value); \
+  } while (0)
+static inline uint32_t lower_b_finish(MirBuilder *b) {
+  uint32_t id = MIR_NONE;
+  return mir_b_finish(b, &id) ? id : MIR_NONE;
+}
+static inline MirValue lower_b_thunk_begin(Lower *cx, MirBuilder *b, MsName name, MirTy ty, MirMode mode, MirTy ret) {
+  const MirParam param = {ty, (uint8_t)mode};
+  mir_b_init(b, cx->module, name, &param, 1, ret);
+  b->func.linkage = ML_INTERNAL;
+  MirValue arg = MIR_NONE;
+  mir_b_params(b, &arg, 1);
+  return arg;
+}
+typedef struct LowerPick {
+  MirBlock alt, join;
+  MirValue result;
+} LowerPick;
+static inline LowerPick lower_pick_begin(MirBuilder *b, MirValue cond, MirTy ty, MirMode mode) {
+  const MirBlock then_blk = mir_b_new_block(b);
+  const MirBlock alt_blk = mir_b_new_block(b);
+  const MirBlock join_blk = mir_b_new_block(b);
+  const MirValue result = mir_b_add_block_param(b, join_blk, ty, mode);
+  mir_b_cond_enter(b, cond, then_blk, alt_blk);
+  return (LowerPick){alt_blk, join_blk, result};
+}
+static inline void lower_pick_else(MirBuilder *b, const LowerPick *pick, MirValue then_val) {
+  mir_b_br(b, pick->join, &then_val, 1);
+  mir_b_switch_to(b, pick->alt);
+}
+static inline MirValue lower_pick_end(MirBuilder *b, const LowerPick *pick, MirValue else_val) {
+  mir_b_br(b, pick->join, &else_val, 1);
+  mir_b_enter(b, pick->join);
+  return pick->result;
+}
+static inline MirBlock lower_branch_fail(MirBuilder *b, MirValue cond, bool fail_when_true, bool cold) {
+  const MirBlock fail = mir_b_new_block(b);
+  const MirBlock pass = mir_b_new_block(b);
+  mir_b_cond_seal(b, cond, fail_when_true ? fail : pass, fail_when_true ? pass : fail);
+  if (cold) {
+    b->func.blocks.ptr[fail].cold = true;
+  }
+  mir_b_switch_to(b, fail);
+  return pass;
 }
 
 #endif

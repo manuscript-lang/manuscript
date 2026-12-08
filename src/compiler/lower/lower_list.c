@@ -109,7 +109,7 @@ MirValue fn_index(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   const MirValue list = fn_closing_indexed(fn, expr, read);
   const MirTy container = mir_b_ty(&fn->b, list);
   const MirTyData *data = mir_ty_data(fn->cx->module, container);
-  if (data->kind == MK_OBJ && data->obj_class == MIR_OBJ_COLLECTION && data->nargs >= 2) {
+  if (mir_ty_is_map_or_set(fn->cx->module, container) && data->nargs >= 2) {
     mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
     return fn_map_index(fn, list, index, container, want);
   }
@@ -299,11 +299,11 @@ bool fn_map_from_entries(LowerFn *fn, const MirValue *args, MirTy ret, MirValue 
 MirValue fn_map_literal(LowerFn *fn, const MsExpr *expr) {
   MirTy ty = fn_type(fn, ms_facts_type(fn->facts, expr->id));
   const MirTyData *data = mir_ty_data(fn->cx->module, ty);
-  if (fn->hint != MIR_VOID && (data->kind != MK_OBJ || data->obj_class != MIR_OBJ_COLLECTION || data->nargs < 2)) {
+  if (fn->hint != MIR_VOID && (!mir_ty_is_map_or_set(fn->cx->module, ty) || data->nargs < 2)) {
     ty = fn->hint; /* the checker left the literal's type open: the parameter it fills gives it */
     data = mir_ty_data(fn->cx->module, ty);
   }
-  if (data->kind != MK_OBJ || data->obj_class != MIR_OBJ_COLLECTION || data->nargs < 2) {
+  if (!mir_ty_is_map_or_set(fn->cx->module, ty) || data->nargs < 2) {
     (void)fn_fail(fn, "a map literal is not typed as a map");
     return MIR_NONE;
   }

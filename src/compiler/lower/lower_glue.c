@@ -74,20 +74,10 @@ static MirValue hash_record(LowerFn *fn, MirValue value, MirTy ty) {
 /* Whether it holds a value, then that value. */
 static MirValue hash_opt(LowerFn *fn, MirValue value, MirTy ty) {
   const MirTy payload = mir_ty_data(fn->cx->module, ty)->elem;
-  const MirValue some = mir_b_opt_is_some(&fn->b, value);
-  const MirBlock join = mir_b_new_block(&fn->b);
-  const MirValue result = mir_b_add_block_param(&fn->b, join, MIR_INT, MM_BORROW);
-  const MirBlock present = mir_b_new_block(&fn->b);
-  const MirBlock absent = mir_b_new_block(&fn->b);
-  mir_b_cond_enter(&fn->b, some, present, absent);
+  LowerPick pick = lower_pick_begin(&fn->b, mir_b_opt_is_some(&fn->b, value), MIR_INT, MM_BORROW);
   const MirValue item = mir_b_opt_get(&fn->b, value, payload);
-  const MirValue full = combine(fn, mir_b_iconst(&fn->b, 1), hash_value(fn, item));
-  mir_b_br(&fn->b, join, &full, 1);
-  mir_b_switch_to(&fn->b, absent);
-  const MirValue none = mir_b_iconst(&fn->b, 0);
-  mir_b_br(&fn->b, join, &none, 1);
-  mir_b_enter(&fn->b, join);
-  return result;
+  lower_pick_else(&fn->b, &pick, combine(fn, mir_b_iconst(&fn->b, 1), hash_value(fn, item)));
+  return lower_pick_end(&fn->b, &pick, mir_b_iconst(&fn->b, 0));
 }
 
 /* The case index, then the fields of that case. */

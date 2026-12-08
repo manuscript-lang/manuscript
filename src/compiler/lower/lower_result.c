@@ -57,9 +57,7 @@ MirValue fn_view_as_plain(LowerFn *fn, MirValue result, MirTy plain) {
     return result;
   }
   const MirValue read = mir_b_emit1(&fn->b, MOP_AltPlain, result, mir_imm_none(), plain);
-  fn->viewed = fn_grow(fn, fn->viewed, &fn->cviewed, fn->nviewed, sizeof(*fn->viewed));
-  fn->viewed[fn->nviewed].plain = read;
-  fn->viewed[fn->nviewed++].owner = result;
+  FN_PUSH(fn, fn->viewed, fn->nviewed, fn->cviewed, ((struct LowerViewed){read, result}));
   return read;
 }
 
@@ -151,11 +149,7 @@ static MirValue try_optional(LowerFn *fn, const MsExpr *expr, MirValue value) {
     return fn_fail(fn, "`?` on a nullable needs a function that returns a nullable or nothing") ? MIR_NONE : MIR_NONE;
   }
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
-  const MirValue present = mir_b_opt_is_some(&fn->b, value);
-  const MirBlock some_block = mir_b_new_block(&fn->b);
-  const MirBlock none_block = mir_b_new_block(&fn->b);
-  mir_b_cond_seal(&fn->b, present, some_block, none_block);
-  mir_b_switch_to(&fn->b, none_block);
+  const MirBlock some_block = lower_branch_fail(&fn->b, mir_b_opt_is_some(&fn->b, value), false, false);
   return_absent(fn, ret);
   mir_b_switch_to(&fn->b, some_block);
   const MirTy payload = mir_ty_data(fn->cx->module, opt_ty)->elem;
@@ -166,7 +160,7 @@ static MirValue try_optional(LowerFn *fn, const MsExpr *expr, MirValue value) {
  * child): the payload is the heap block itself, so the method changes it where it lies. Nothing is taken, unboxed,
  * freed or allocated again, and nothing is put back. False (with nothing emitted) for any other optional. */
 static bool try_boxed_payload(LowerFn *fn, const MsExpr *expr, const MsExpr *place, MirValue home, VarSlot *out) {
-  const MirTy opt_ty = fn_type(fn, ms_facts_type(fn->facts, place->id));
+  const MirTy opt_ty = fn_node_ty(fn, place->id);
   const MirTyData *opt = mir_ty_data(fn->cx->module, opt_ty);
   const MirTyData *ret = mir_ty_data(fn->cx->module, fn->ret);
   if (opt->kind != MK_OPT || !mir_ty_opt_boxed(fn->cx->module, opt->elem) || home == MIR_NONE ||
@@ -175,11 +169,7 @@ static bool try_boxed_payload(LowerFn *fn, const MsExpr *expr, const MsExpr *pla
   }
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
   const MirValue held = mir_b_load(&fn->b, home, opt_ty);
-  const MirValue present = mir_b_opt_is_some(&fn->b, held);
-  const MirBlock some_block = mir_b_new_block(&fn->b);
-  const MirBlock none_block = mir_b_new_block(&fn->b);
-  mir_b_cond_seal(&fn->b, present, some_block, none_block);
-  mir_b_switch_to(&fn->b, none_block);
+  const MirBlock some_block = lower_branch_fail(&fn->b, mir_b_opt_is_some(&fn->b, held), false, false);
   return_absent(fn, ret);
   mir_b_switch_to(&fn->b, some_block);
   const MirValue slot = mir_b_emit1(&fn->b, MOP_Conv, held, mir_imm_none(), MIR_PTR);
@@ -208,7 +198,7 @@ MirValue fn_try_var_slot(LowerFn *fn, const MsExpr *expr, VarSlot *out) {
       return MIR_NONE;
     }
     home = mir_b_ptr_field(&fn->b, payload, owner->id, field->index);
-    const MirTy element = fn_type(fn, ms_facts_type(fn->facts, place->id));
+    const MirTy element = fn_node_ty(fn, place->id);
     taken = mir_b_take(&fn->b, home, element);
   } else if (fn_field_address(fn, place, &home) && try_boxed_payload(fn, expr, place, home, out)) {
     return out->slot;
@@ -216,7 +206,7 @@ MirValue fn_try_var_slot(LowerFn *fn, const MsExpr *expr, VarSlot *out) {
     if (home == MIR_NONE) {
       return MIR_NONE;
     }
-    const MirTy element = fn_type(fn, ms_facts_type(fn->facts, place->id));
+    const MirTy element = fn_node_ty(fn, place->id);
     taken = mir_b_take(&fn->b, home, element);
   } else if (!fn_take_field(fn, place, &record, &taken) && !fn_take_place(fn, place, &taken)) {
     return MIR_NONE;
@@ -230,11 +220,7 @@ MirValue fn_try_var_slot(LowerFn *fn, const MsExpr *expr, VarSlot *out) {
     return fn_fail(fn, "`?` on a nullable needs a function that returns a nullable or nothing") ? MIR_NONE : MIR_NONE;
   }
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
-  const MirValue present = mir_b_opt_is_some(&fn->b, taken);
-  const MirBlock some_block = mir_b_new_block(&fn->b);
-  const MirBlock none_block = mir_b_new_block(&fn->b);
-  mir_b_cond_seal(&fn->b, present, some_block, none_block);
-  mir_b_switch_to(&fn->b, none_block);
+  const MirBlock some_block = lower_branch_fail(&fn->b, mir_b_opt_is_some(&fn->b, taken), false, false);
   if (home != MIR_NONE) {
     mir_b_store_or_put(&fn->b, home, taken, mir_needs_drop(fn->cx->module, opt_ty));
     if (outer != NULL && !fn_var_slots_back(fn, outer, 1)) { /* `a`'s payload goes back before the function returns */
@@ -322,11 +308,11 @@ bool fn_return_error(LowerFn *fn, MirValue value) {
   return relay_error(fn, err, ret_alt, ret, borrows_out, leaves);
 }
 
-MirValue fn_try(LowerFn *fn, const MsExpr *expr, LowerWant want) {
+static MirValue fn_try(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   /* A narrowed name at its last use hands its payload to the `?`: its new owner closes it. */
   const MsExpr *operand = expr->u.bin.left;
-  const bool hands_on = want == LW_MOVE && operand->kind == MS_E_NAME && fn->facts->last != NULL &&
-                        fn->facts->last[operand->id] != 0 && fn_read_type(fn, operand) != ms_facts_type(fn->facts, operand->id);
+  const bool hands_on = want == LW_MOVE && operand->kind == MS_E_NAME && fn_is_last(fn, operand->id) &&
+                        fn_read_type(fn, operand) != ms_facts_type(fn->facts, operand->id);
   MirValue value = fn_expr(fn, operand, hands_on ? LW_MOVE : LW_BORROW);
   uint32_t alt = 0;
   if (value == MIR_NONE) {
@@ -353,10 +339,7 @@ MirValue fn_try(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
   const MirValue tag = mir_b_alt_tag(&fn->b, value);
   const MirValue is_ok = mir_b_icmp(&fn->b, MCC_EQ, tag, mir_b_iconst(&fn->b, OK_CASE));
-  const MirBlock ok_block = mir_b_new_block(&fn->b);
-  const MirBlock err_block = mir_b_new_block(&fn->b);
-  mir_b_cond_seal(&fn->b, is_ok, ok_block, err_block);
-  mir_b_switch_to(&fn->b, err_block);
+  const MirBlock ok_block = lower_branch_fail(&fn->b, is_ok, false, false);
   if (!fn_return_error(fn, value)) {
     return MIR_NONE;
   }
@@ -549,7 +532,7 @@ MirValue fn_lower_or_null(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   MirValue other = fn_expr(fn, expr->u.bin.right, LW_MOVE);
   fn->temps = saved_temps;
   if (fn->terminated) {
-    fn->nopen--;
+    fn_scope_finish(fn);
     fn->terminated = false;
     mir_b_enter(&fn->b, join);
     const MirValue only = mir_b_use_var(&fn->b, result);
@@ -564,11 +547,9 @@ MirValue fn_lower_or_null(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   if (mir_b_ty(&fn->b, other) != result_ty) {
     other = mir_b_opt_some(&fn->b, other, result_ty);
   }
-  if (mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, other))) {
-    mir_b_disown(&fn->b, other);
-  }
+  fn_disown_if_drop(fn, other);
   mir_b_def_var(&fn->b, result, other);
-  fn_scope_end(fn);
+  fn_scope_finish(fn);
   mir_b_jmp_enter(&fn->b, join);
   const MirValue joined = mir_b_use_var(&fn->b, result);
   fn_own_if_drop(fn, joined);
@@ -630,7 +611,7 @@ bool fn_iflet_owns(LowerFn *fn, const MsStmt *stmt) {
   const bool tried_call = cond->kind == MS_E_UNARY && cond->op == MS_U_TRY && cond->u.bin.left->kind == MS_E_CALL;
   const bool fresh = cond->kind == MS_E_CALL || tried_call ||
                      (cond->kind == MS_E_NAME && (ms_facts_use(fn->facts, cond->id) == MS_USE_MOVE ||
-                                                  (fn->facts->last != NULL && fn->facts->last[cond->id] != 0)));
+                                                  fn_is_last(fn, cond->id)));
   const bool writes_back = stmt->u.branch.is_mutable && cond->kind != MS_E_CALL;
   return fresh && !writes_back && stmt->u.branch.binding->kind == MS_P_NAME;
 }
@@ -732,14 +713,14 @@ bool fn_probe_bind(LowerFn *fn, const MsStmt *stmt, MirValue address, MirTy ty) 
   const MirVar var = fn_local(fn, ref->local, ty);
   const MirValue value = mir_b_load_or_take(&fn->b, address, ty, mir_needs_drop(fn->cx->module, ty));
   mir_b_def_var(&fn->b, var, value);
-  fn->writebacks = fn_grow(fn, fn->writebacks, &fn->writebacks_cap, fn->nwritebacks, sizeof(LowerWriteback));
-  fn->writebacks[fn->nwritebacks++] = (LowerWriteback){.var = var, .address = address, .ty = ty, .depth = fn->nopen, .env = fn->nouter};
+  FN_PUSH(fn, fn->writebacks, fn->nwritebacks, fn->writebacks_cap,
+          ((LowerWriteback){.var = var, .address = address, .ty = ty, .depth = fn->nopen, .env = fn->nouter}));
   return !fn->failed;
 }
 
 bool fn_lend_writeback(LowerFn *fn, VarSlot *lent) {
-  fn->writebacks = fn_grow(fn, fn->writebacks, &fn->writebacks_cap, fn->nwritebacks, sizeof(LowerWriteback));
-  fn->writebacks[fn->nwritebacks++] = (LowerWriteback){.depth = fn->nopen, .env = fn->nouter, .lent = lent};
+  FN_PUSH(fn, fn->writebacks, fn->nwritebacks, fn->writebacks_cap,
+          ((LowerWriteback){.depth = fn->nopen, .env = fn->nouter, .lent = lent}));
   return true;
 }
 

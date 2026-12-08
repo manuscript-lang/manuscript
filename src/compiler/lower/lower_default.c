@@ -127,7 +127,7 @@ static CallerDefault caller_default(const LowerFn *fn, uint32_t module, const Ms
   if (expr->kind != MS_E_CALL) {
     return CALLER_NONE;
   }
-  const MsCall *call = fn_find_call(&cx->program->modules.ptr[module].facts, expr->id);
+  const MsCall *call = ms_facts_call(&cx->program->modules.ptr[module].facts, expr->id);
   if (call == NULL || call->arg_count != 0) {
     return CALLER_NONE;
   }
@@ -156,7 +156,7 @@ static MirValue caller_position(LowerFn *fn, CallerDefault kind) {
   } else {
     ms_strbuild_printf(&text, "%.*s:%u:%u", (int)file.len, (const char *)file.ptr, here.line, here.col);
   }
-  const MirValue literal = fn_str_lit(fn, ms_strbuild_span(&text));
+  const MirValue literal = mir_b_str_lit(&fn->b, ms_strbuild_span(&text));
   ms_strbuild_free(&text);
   return literal;
 }
@@ -182,8 +182,7 @@ void fn_env_install(LowerFn *fn, const LowerOuterEnv *env) {
 
 /* A default argument is written in the callee's module: its names and types come from that module's facts. */
 MirValue fn_default_argument(LowerFn *fn, const MsCall *call, const MsCallArg *arg, MirTy expected, const LowerOuterEnv *outer) {
-  fn->outer = fn_grow(fn, fn->outer, &fn->outer_cap, fn->nouter, sizeof(LowerOuterEnv));
-  fn->outer[fn->nouter++] = *outer; /* what the caller's writebacks put their values back in */
+  FN_PUSH(fn, fn->outer, fn->nouter, fn->outer_cap, *outer); /* what the caller's writebacks put their values back in */
   const MirValue value = default_argument(fn, call, arg, expected);
   fn->nouter--;
   return value;

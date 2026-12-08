@@ -192,11 +192,7 @@ static void emit_alt(Lower *cx, MirBuilder *b, MirValue holder, MsTy ty) {
 }
 
 static void emit_optional(Lower *cx, MirBuilder *b, MirValue holder, MsTy inner) {
-  const MirValue some = mir_b_opt_is_some(b, holder);
-  const MirBlock yes = mir_b_new_block(b);
-  const MirBlock no = mir_b_new_block(b);
-  mir_b_cond_seal(b, some, yes, no);
-  mir_b_switch_to(b, no);
+  const MirBlock yes = lower_branch_fail(b, mir_b_opt_is_some(b, holder), false, false);
   mir_b_drop_if_owned(b, holder);
   mir_b_ret(b, mir_b_unit(b));
   mir_b_switch_to(b, yes);
@@ -314,24 +310,15 @@ static void emit_map(Lower *cx, MirBuilder *b, MirValue holder, MsTy value_ty) {
 }
 
 static MsName helper_name(Lower *cx, MsTy ty) {
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_printf(&text, "close.parts.%u", (unsigned)ty);
-  const MsName name = mir_name(cx->module, ms_strbuild_span(&text));
-  ms_strbuild_free(&text);
-  return name;
+  return lower_fmt_name(cx, "close.parts.%u", (unsigned)ty);
 }
 
 /* A function that does nothing yet, so a holder that holds itself can call the helper being built. */
 static uint32_t declare(Lower *cx, MsName name, MirTy mt) {
-  const MirParam param = {mt, (uint8_t)MM_MOVE};
   MirBuilder b;
-  mir_b_init(&b, cx->module, name, &param, 1, MIR_VOID);
-  b.func.linkage = ML_INTERNAL;
-  MirValue holder = MIR_NONE;
-  mir_b_params(&b, &holder, 1);
+  (void)lower_b_thunk_begin(cx, &b, name, mt, MM_MOVE, MIR_VOID);
   mir_b_ret(&b, mir_b_unit(&b));
-  uint32_t id = MIR_NONE;
-  return mir_b_finish(&b, &id) ? id : MIR_NONE;
+  return lower_b_finish(&b);
 }
 
 static uint32_t helper_for(Lower *cx, MsTy ty) {
@@ -343,12 +330,8 @@ static uint32_t helper_for(Lower *cx, MsTy ty) {
   const LowerSubst none = {0};
   const MirTy mt = lower_type(cx, &none, ty);
   const uint32_t id = declare(cx, name, mt);
-  const MirParam param = {mt, (uint8_t)MM_MOVE};
   MirBuilder b;
-  mir_b_init(&b, cx->module, name, &param, 1, MIR_VOID);
-  b.func.linkage = ML_INTERNAL;
-  MirValue holder = MIR_NONE;
-  mir_b_params(&b, &holder, 1);
+  const MirValue holder = lower_b_thunk_begin(cx, &b, name, mt, MM_MOVE, MIR_VOID);
   const MsTyTable *types = &cx->program->types;
   if (is_one_of(cx->program, ty, MS_BUILTIN_Nullable)) {
     emit_optional(cx, &b, holder, ms_ty_args(types, ty)[0]);
@@ -363,12 +346,7 @@ static uint32_t helper_for(Lower *cx, MsTy ty) {
   } else {
     emit_record(cx, &b, holder, ty, mt);
   }
-  MirFunc built = {0};
-  if (!mir_b_into_func(&b, &built)) {
-    return MIR_NONE;
-  }
-  cx->module->funcs.ptr[id] = built;
-  return id;
+  return lower_install_built(cx, id, &b, true, MFK_NORMAL, ML_INTERNAL) ? id : MIR_NONE;
 }
 
 uint32_t lower_close_parts(Lower *cx, MsTy ty) {
@@ -395,23 +373,15 @@ uint32_t lower_close_iface(Lower *cx, MsTy ty) {
     return MIR_NONE;
   }
   const uint32_t op = close_operation(cx, def);
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_printf(&text, "close.iface.%u", (unsigned)mt);
-  const MsName name = mir_name(cx->module, ms_strbuild_span(&text));
-  ms_strbuild_free(&text);
+  const MsName name = lower_fmt_name(cx, "close.iface.%u", (unsigned)mt);
   const uint32_t found = mir_func_by_name(cx->module, name);
   if (found != MIR_NONE) {
     return found;
   }
   const MirTy ret = lower_type(cx, &none, ms_ty_result(&cx->program->types, def->operations.ptr[op].ty));
-  const MirParam param = {mt, (uint8_t)MM_MOVE};
   MirBuilder b;
-  mir_b_init(&b, cx->module, name, &param, 1, ret);
-  b.func.linkage = ML_INTERNAL;
-  MirValue value = MIR_NONE;
-  mir_b_params(&b, &value, 1);
+  const MirValue value = lower_b_thunk_begin(cx, &b, name, mt, MM_MOVE, ret);
   const MirImm method = {.tag = MI_METHOD, .a = mir_ty_data(cx->module, mt)->id, .b = op};
   mir_b_ret(&b, mir_b_emit1(&b, MOP_CallMethod, value, method, ret));
-  uint32_t id = MIR_NONE;
-  return mir_b_finish(&b, &id) ? id : MIR_NONE;
+  return lower_b_finish(&b);
 }

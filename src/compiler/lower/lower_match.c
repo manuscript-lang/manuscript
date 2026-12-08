@@ -231,19 +231,18 @@ static bool lower_arm(LowerFn *fn, Match *match, const MsArm *arm) {
     const MirValue value = fn_expr(fn, arm->value, match->borrows ? LW_BORROW : LW_MOVE);
     ok = ok && value != MIR_NONE;
     if (match->has_result && value != MIR_NONE) {
-      if (!match->borrows && mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, value))) {
-        mir_b_disown(&fn->b, value);
+      if (!match->borrows) {
+        fn_disown_if_drop(fn, value);
       }
       mir_b_def_var(&fn->b, match->result, value);
     }
   }
-  if (fn->terminated) {
-    fn->nopen--;
-    return ok;
+  const bool active = !fn->terminated;
+  fn_scope_finish(fn);
+  if (active) {
+    mir_b_jmp(&fn->b, match->join);
+    match->joined = true;
   }
-  fn_scope_end(fn);
-  mir_b_jmp(&fn->b, match->join);
-  match->joined = true;
   return ok;
 }
 
@@ -360,25 +359,25 @@ MirValue fn_match(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   const bool takes = tried->kind == MS_E_UNARY && tried->op == MS_U_TRY && tried->u.bin.left->kind == MS_E_CALL;
   /* A narrowed optional name read for the last time hands its payload to the arms, as it does to `?`: reading it in
    * place would give the arms a borrow of a payload they then take apart. */
-  const bool hands_on = tried->kind == MS_E_NAME && fn->facts->last != NULL && fn->facts->last[tried->id] != 0 &&
+  const bool hands_on = tried->kind == MS_E_NAME && fn_is_last(fn, tried->id) &&
                         fn_read_type(fn, tried) != ms_facts_type(fn->facts, tried->id);
   Match match = {.scrutinee = fn_expr(fn, expr->u.match.scrutinee, takes || hands_on ? LW_MOVE : LW_BORROW)};
   if (match.scrutinee == MIR_NONE) {
     return MIR_NONE;
   }
   const MirInst *made = takes ? fn_just_made(fn, match.scrutinee) : NULL;
-  if (made != NULL && made->op == MOP_AltTake && mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, match.scrutinee))) {
-    fn_own(fn, fn_scope(fn), match.scrutinee);
+  if (made != NULL && made->op == MOP_AltTake) {
+    fn_own_if_drop(fn, match.scrutinee);
   }
   match.ty = mir_b_ty(&fn->b, match.scrutinee);
   match.checked = ms_facts_type(fn->facts, expr->u.match.scrutinee->id);
   if (match.checked != MS_TY_NONE) { /* inside a generic instance the scrutinee's type names its variables: use the instance's */
-    match.checked = ms_ty_subst(&fn->cx->program->types, match.checked, fn->subst.vars, fn->subst.args, fn->subst.count);
+    match.checked = fn_subst(fn, match.checked);
   }
   match.kind = mir_ty_data(fn->cx->module, match.ty)->kind;
   const MsExpr *subject = expr->u.match.scrutinee;
   /* An owner read for the last time (the checker marks it) gives its payloads to the arms: what an arm hands on moves, it is not a copy. */
-  const bool last_owner = subject->kind == MS_E_NAME && fn->facts->last != NULL && fn->facts->last[subject->id] != 0;
+  const bool last_owner = subject->kind == MS_E_NAME && fn_is_last(fn, subject->id);
   /* A move consumes by the checked type; an owner's last read leaves a resource to the slot it is taken from (below). */
   match.consumed = (match.kind == MK_ALT || match.kind == MK_OPT) &&
                    ((subject->kind == MS_E_NAME &&
@@ -388,7 +387,7 @@ MirValue fn_match(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   match.owned_resource = !match.consumed && subject->kind == MS_E_NAME && ms_facts_use(fn->facts, subject->id) == MS_USE_MOVE &&
                          (match.kind == MK_ALT || match.kind == MK_OPT);
   if (!match.consumed && subject->kind == MS_E_NAME && (match.kind == MK_ALT || match.kind == MK_OPT) &&
-      fn->facts->last != NULL && fn->facts->last[subject->id] != 0 && match.checked != MS_TY_NONE &&
+      fn_is_last(fn, subject->id) && match.checked != MS_TY_NONE &&
       ms_check_holds_resource(fn->cx->program, match.checked) && lower_part_close(fn->cx, match.checked) != MIR_NONE) {
     match.last_ref = ms_facts_ref(fn->facts, subject->id);
   }
@@ -450,8 +449,8 @@ MirValue fn_match(LowerFn *fn, const MsExpr *expr, LowerWant want) {
     return mir_b_unit(&fn->b);
   }
   const MirValue joined = mir_b_use_var(&fn->b, match.result);
-  if (!match.borrows && mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, joined))) {
-    fn_own(fn, fn_scope(fn), joined); /* the arms' values met in one owner: the enclosing scope drops it, or the one who takes it */
+  if (!match.borrows) {
+    fn_own_if_drop(fn, joined); /* the arms' values met in one owner: the enclosing scope drops it, or the one who takes it */
   }
   return joined;
 }
