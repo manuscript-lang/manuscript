@@ -189,7 +189,6 @@ bool opt_lastuse_func(MirModule *m, MirFunc *f);
 bool opt_range_func(MirModule *m, MirFunc *f);
 bool opt_entry_ranges(MirModule *m);
 bool opt_simplify_func(MirModule *m, MirFunc *f);
-uint32_t opt_sortgen_drift(MirModule *m, uint32_t g, MirTy elem);
 bool opt_sortgen(MirModule *m);
 bool opt_viewfast(MirModule *m);
 bool opt_strfast(MirModule *m);
@@ -202,12 +201,9 @@ bool opt_exit_drops(MirModule *m);
 bool opt_fieldload(MirModule *m);
 bool opt_inline(MirModule *m);
 
-/* ---- simplify sub-passes ---- */
+/* ---- simplify fold sub-pass ---- */
 
 bool opt_simplify_fold(MirModule *m, MirFunc *f);
-bool opt_simplify_phis_func(MirModule *m, MirFunc *f);
-bool opt_simplify_branches(MirModule *m, MirFunc *f);
-bool opt_simplify_cse(MirModule *m, MirFunc *f);
 
 /* ---- inliner ---- */
 

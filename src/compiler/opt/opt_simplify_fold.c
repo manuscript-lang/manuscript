@@ -6,91 +6,63 @@
 
 enum { SFK_NONE, SFK_INT, SFK_FLOAT, SFK_BOOL };
 
-typedef struct SfK {
-  uint8_t kind;
+typedef struct SfVal {
+  uint8_t kind, op;
+  bool has_def;
+  MirValue a0, a1;
   int64_t bits;
-} SfK;
-
-typedef struct SfDef {
-  uint8_t op;
-  uint32_t nargs;
-  const MirValue *args;
-  MirValue inl[4];
-  MirImm imm;
-} SfDef;
+} SfVal;
 
 typedef struct SfEnv {
   MirModule *m;
   MirFunc *f;
   MsArena *arena;
-  SfK *consts;
-  SfDef *defs;
-  uint8_t *known, *defined;
+  SfVal *vals;
   uint32_t cap;
 } SfEnv;
 
+typedef struct SfFold {
+  SfEnv *env;
+  OptSubst *subst;
+  bool changed;
+} SfFold;
+
 static void sf_env_fit(SfEnv *e) {
-  if (e->f->values.len <= e->cap && e->consts != NULL) {
+  if (e->f->values.len <= e->cap && e->vals != NULL) {
     return;
   }
   const uint32_t cap = (uint32_t)(e->f->values.len + e->f->values.len / 2 + 8);
-  SfK *consts = MS_ARENA_NEW_ARRAY_UNINIT(e->arena, SfK, cap);
-  SfDef *defs = MS_ARENA_NEW_ARRAY_UNINIT(e->arena, SfDef, cap);
-  uint8_t *known = MS_ARENA_NEW_ARRAY(e->arena, uint8_t, cap);
-  uint8_t *defined = MS_ARENA_NEW_ARRAY(e->arena, uint8_t, cap);
-  for (uint32_t v = 0; v < e->cap && e->consts != NULL; v++) {
-    known[v] = e->known[v];
-    defined[v] = e->defined[v];
-    if (known[v]) {
-      consts[v] = e->consts[v];
-    }
-    if (defined[v]) {
-      defs[v] = e->defs[v];
-      defs[v].args = e->defs[v].args == e->defs[v].inl ? defs[v].inl : e->defs[v].args;
-    }
+  SfVal *vals = MS_ARENA_NEW_ARRAY(e->arena, SfVal, cap);
+  if (e->cap > 0 && e->vals != NULL) {
+    __builtin_memcpy(vals, e->vals, sizeof *vals * e->cap);
   }
-  e->consts = consts;
-  e->defs = defs;
-  e->known = known;
-  e->defined = defined;
+  e->vals = vals;
   e->cap = cap;
 }
 
-static SfK sf_const(const SfEnv *e, MirValue v) {
-  return v < e->cap && e->known[v] ? e->consts[v] : (SfK){SFK_NONE, 0};
-}
-
-static void sf_set_const(SfEnv *e, MirValue v, SfK k) {
+static void sf_set_const(SfEnv *e, MirValue v, uint8_t kind, int64_t bits) {
   sf_env_fit(e);
-  e->consts[v] = k;
-  e->known[v] = 1;
+  e->vals[v].kind = kind;
+  e->vals[v].bits = bits;
 }
 
-static void sf_set_def(SfEnv *e, MirValue r, uint8_t op, const MirValue *args, uint32_t nargs,
-                       MirImm imm) {
+static void sf_set_def(SfEnv *e, MirValue r, uint8_t op, MirValue a0, MirValue a1) {
   sf_env_fit(e);
-  SfDef *d = &e->defs[r];
-  e->defined[r] = 1;
-  d->op = op;
-  d->nargs = nargs;
-  MirValue *own = nargs <= 4 ? d->inl : MS_ARENA_NEW_ARRAY(e->arena, MirValue, nargs);
-  d->args = own;
-  if (nargs > 0) {
-    __builtin_memcpy(own, args, sizeof(MirValue) * nargs);
-  }
-  d->imm = imm;
+  e->vals[r].has_def = true;
+  e->vals[r].op = op;
+  e->vals[r].a0 = a0;
+  e->vals[r].a1 = a1;
 }
 
-static const SfDef *sf_def(const SfEnv *e, MirValue v) {
-  return v < e->cap && e->defined[v] ? &e->defs[v] : NULL;
+static const SfVal *sf_def(const SfEnv *e, MirValue v) {
+  return v < e->cap && e->vals[v].has_def ? &e->vals[v] : NULL;
 }
 
 static bool sf_ci(const SfEnv *e, MirValue v, int64_t *out) {
-  const SfK k = sf_const(e, v);
-  if (k.kind != SFK_INT && k.kind != SFK_BOOL) {
+  if (v >= e->cap || (e->vals[v].kind != SFK_INT && e->vals[v].kind != SFK_BOOL)) {
     return false;
   }
-  *out = k.bits;
+  *out = e->vals[v].bits;
   return true;
 }
 
@@ -100,11 +72,10 @@ static bool sf_ci_is(const SfEnv *e, MirValue v, int64_t want) {
 }
 
 static bool sf_cf(const SfEnv *e, MirValue v, double *out) {
-  const SfK k = sf_const(e, v);
-  if (k.kind != SFK_FLOAT) {
+  if (v >= e->cap || e->vals[v].kind != SFK_FLOAT) {
     return false;
   }
-  const uint64_t bits = (uint64_t)k.bits;
+  const uint64_t bits = (uint64_t)e->vals[v].bits;
   __builtin_memcpy(out, &bits, sizeof *out);
   return true;
 }
@@ -115,14 +86,13 @@ static MirValue sf_mk_const(SfEnv *e, OptInstVec *out, MirTy ty, int64_t v, MirL
   const MirValue r = mir_new_value(e->f, ty);
   const MirInst inst = opt_inst_make(e->m, MOP_IConst, NULL, 0, mir_imm_int(v), r, loc);
   opt_inst_vec_push(e->arena, out, &inst);
-  sf_set_const(e, r, (SfK){SFK_INT, v});
-  sf_set_def(e, r, MOP_IConst, NULL, 0, mir_imm_int(v));
+  sf_set_const(e, r, SFK_INT, v);
+  sf_set_def(e, r, MOP_IConst, MIR_NONE, MIR_NONE);
   return r;
 }
 
 /* ---- evaluation ---- */
 
-/* Whether folded `r` of `inst` lies inside the sized type of a checked operation. */
 static bool sf_in_type(const SfEnv *e, const MirInst *inst, int64_t r) {
   int64_t lo = 0, hi = 0;
   return !mir_sized_result_range(e->m, e->f, inst, &lo, &hi) || (r >= lo && r <= hi);
@@ -172,313 +142,252 @@ static bool sf_eval_cc_float(uint32_t cc, double a, double b) {
   case MCC_LE: return a <= b;
   case MCC_GT: return a > b;
   case MCC_GE: return a >= b;
-  default: break;
+  default: return false;
   }
-  return false;
 }
 
 /* ---- rules ---- */
 
-typedef enum SfActKind { SF_KEEP, SF_CONST, SF_ALIAS, SF_REWRITE } SfActKind;
+static bool sf_set_const_inst(SfFold *fold, MirInst *inst, uint8_t kind, int64_t bits) {
+  const MirOp op = kind == SFK_FLOAT ? MOP_FConst : kind == SFK_BOOL ? MOP_BConst : MOP_IConst;
+  const MirImm imm = kind == SFK_FLOAT ? (MirImm){.tag = MI_FLOAT, .i = bits}
+                   : kind == SFK_BOOL  ? (MirImm){.tag = MI_BOOL, .a = bits != 0}
+                                       : mir_imm_int(bits);
+  fold->changed |= inst->op != op || !opt_imm_eq(&inst->imm, &imm);
+  inst->op = (uint8_t)op;
+  inst->imm = imm;
+  inst->nargs = 0;
+  sf_set_const(fold->env, inst->res, kind, bits);
+  return true;
+}
 
-typedef struct SfAct {
-  uint8_t kind;
-  SfK k;
-  MirValue alias;
-  uint8_t op;
-  MirValue args[2];
-  uint32_t nargs;
-  MirImm imm;
-} SfAct;
+static bool sf_set_int(SfFold *fold, MirInst *inst, int64_t x) { return sf_set_const_inst(fold, inst, SFK_INT, x); }
+static bool sf_set_bool(SfFold *fold, MirInst *inst, bool b) { return sf_set_const_inst(fold, inst, SFK_BOOL, b); }
 
-static SfAct sf_keep(void) { return (SfAct){.kind = SF_KEEP}; }
-static SfAct sf_const_int(int64_t x) { return (SfAct){.kind = SF_CONST, .k = {SFK_INT, x}}; }
-static SfAct sf_const_bool(bool x) { return (SfAct){.kind = SF_CONST, .k = {SFK_BOOL, x}}; }
-static SfAct sf_const_float(double x) {
+static bool sf_set_float(SfFold *fold, MirInst *inst, double r) {
+  const bool narrow = inst->res != MIR_NONE && fold->env->f->values.ptr[inst->res] == MIR_FLOAT32;
+  const double v = narrow ? (double)(float)r : r;
   int64_t bits = 0;
-  __builtin_memcpy(&bits, &x, sizeof bits);
-  return (SfAct){.kind = SF_CONST, .k = {SFK_FLOAT, bits}};
-}
-static SfAct sf_alias(MirValue v) { return (SfAct){.kind = SF_ALIAS, .alias = v}; }
-static SfAct sf_rewrite1(MirOp op, MirValue a) {
-  return (SfAct){.kind = SF_REWRITE, .op = (uint8_t)op, .args = {a, 0}, .nargs = 1};
-}
-static SfAct sf_rewrite2(MirOp op, MirValue a, MirValue b, MirImm imm) {
-  return (SfAct){.kind = SF_REWRITE, .op = (uint8_t)op, .args = {a, b}, .nargs = 2, .imm = imm};
-}
-static SfAct sf_zero_of(bool is_bool) { return is_bool ? sf_const_bool(false) : sf_const_int(0); }
-static SfAct sf_const_result(const SfEnv *e, const MirInst *inst, bool ok, int64_t r) {
-  return ok && sf_in_type(e, inst, r) ? sf_const_int(r) : sf_keep();
+  __builtin_memcpy(&bits, &v, sizeof bits);
+  return sf_set_const_inst(fold, inst, SFK_FLOAT, bits);
 }
 
-static SfAct sf_arith_rule(SfEnv *e, OptInstVec *out, const MirInst *inst) {
+static bool sf_alias_to(SfFold *fold, const MirInst *inst, MirValue v) {
+  opt_subst_set(fold->subst, inst->res, opt_subst_resolve(fold->subst, v));
+  fold->changed = true;
+  return false;
+}
+
+static bool sf_set_op(SfFold *fold, MirInst *inst, MirOp op, MirValue a0, MirValue a1, uint32_t nargs, MirImm imm) {
+  const MirValue args[2] = {a0, a1};
+  inst->op = (uint8_t)op;
+  inst->args = mir_args_copy(fold->env->m, args, nargs);
+  inst->nargs = nargs;
+  inst->imm = imm;
+  fold->changed = true;
+  return true;
+}
+
+static bool sf_arith_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
+  SfEnv *e = fold->env;
   const MirValue x = inst->args[0], y = inst->args[1];
   int64_t p = 0, q = 0;
   if (sf_ci(e, x, &p) && sf_ci(e, y, &q)) {
     int64_t r = 0;
-    const bool ok = sf_int_op((MirOp)inst->op, p, q, &r);
-    return sf_const_result(e, inst, ok, r);
+    return sf_int_op((MirOp)inst->op, p, q, &r) && sf_in_type(e, inst, r) ? sf_set_int(fold, inst, r) : true;
   }
-  switch ((MirOp)inst->op) {
-  case MOP_IAdd: case MOP_IAddChk:
-    if (sf_ci_is(e, y, 0)) { return sf_alias(x); }
-    return sf_ci_is(e, x, 0) ? sf_alias(y) : sf_keep();
-  case MOP_ISub: case MOP_ISubChk:
-    if (sf_ci_is(e, y, 0)) { return sf_alias(x); }
-    return x == y ? sf_const_int(0) : sf_keep();
-  default:
-    break;
+  if (inst->op == MOP_IAdd || inst->op == MOP_IAddChk) {
+    return sf_ci_is(e, y, 0) ? sf_alias_to(fold, inst, x) : true;
   }
-  if (sf_ci_is(e, y, 1)) { return sf_alias(x); }
-  if (sf_ci_is(e, x, 1)) { return sf_alias(y); }
-  if (sf_ci_is(e, y, 0) || sf_ci_is(e, x, 0)) { return sf_const_int(0); }
+  if (inst->op == MOP_ISub || inst->op == MOP_ISubChk) {
+    if (sf_ci_is(e, y, 0)) { return sf_alias_to(fold, inst, x); }
+    return x == y ? sf_set_int(fold, inst, 0) : true;
+  }
+  if (sf_ci_is(e, y, 1)) { return sf_alias_to(fold, inst, x); }
+  if (sf_ci_is(e, y, 0)) { return sf_set_int(fold, inst, 0); }
   int64_t c = 0;
   if (inst->op == MOP_IMul && sf_ci(e, y, &c) && sf_is_pow2(c)) {
     const MirValue k = sf_mk_const(e, out, e->f->values.ptr[x], __builtin_ctzll((uint64_t)c), inst->loc);
-    return sf_rewrite2(MOP_Shl, x, k, (MirImm){0});
+    return sf_set_op(fold, inst, MOP_Shl, x, k, 2, (MirImm){0});
   }
-  return sf_keep();
+  return true;
 }
 
-static SfAct sf_neg_rule(const SfEnv *e, const MirInst *inst) {
+static bool sf_neg_rule(SfFold *fold, MirInst *inst) {
+  SfEnv *e = fold->env;
   const MirValue x = inst->args[0];
   int64_t p = 0;
   if (sf_ci(e, x, &p)) {
-    bool ok = true;
-    int64_t r = 0;
-    if (inst->op == MOP_INeg) {
-      r = (int64_t)(0 - (uint64_t)p);
-    } else {
-      ok = p != INT64_MIN;
-      r = ok ? -p : 0;
-    }
-    return sf_const_result(e, inst, ok, r);
+    const bool ok = inst->op == MOP_INeg || p != INT64_MIN;
+    const int64_t r = ok ? (int64_t)(0 - (uint64_t)p) : 0;
+    return ok && sf_in_type(e, inst, r) ? sf_set_int(fold, inst, r) : true;
   }
-  const SfDef *d = sf_def(e, x);
-  return inst->op == MOP_INeg && d != NULL && d->op == MOP_INeg ? sf_alias(d->args[0]) : sf_keep();
+  const SfVal *d = sf_def(e, x);
+  return inst->op == MOP_INeg && d != NULL && d->op == MOP_INeg ? sf_alias_to(fold, inst, d->a0) : true;
 }
 
-static SfAct sf_div_rule(const SfEnv *e, const MirInst *inst) {
+static bool sf_div_rule(SfFold *fold, MirInst *inst) {
+  SfEnv *e = fold->env;
   const MirValue x = inst->args[0], y = inst->args[1];
   const bool div = inst->op == MOP_SDiv || inst->op == MOP_SDivChk;
-  const bool chk = inst->op == MOP_SDivChk || inst->op == MOP_SRemChk;
   int64_t p = 0, q = 0;
   if (sf_ci(e, x, &p) && sf_ci(e, y, &q)) {
     int64_t r = 0;
-    const bool ok = sf_int_op((MirOp)inst->op, p, q, &r);
-    return sf_const_result(e, inst, ok, r);
+    return sf_int_op((MirOp)inst->op, p, q, &r) && sf_in_type(e, inst, r) ? sf_set_int(fold, inst, r) : true;
   }
-  if (!sf_ci(e, y, &q)) {
-    return sf_keep();
-  }
-  if (q == -1 && inst->op == MOP_SRemChk) {
-    return sf_const_int(0);
-  }
-  if (q == 1) {
-    return div ? sf_alias(x) : sf_const_int(0);
-  }
-  return q != 0 && q != -1 && chk ? sf_rewrite2(div ? MOP_SDiv : MOP_SRem, x, y, (MirImm){0}) : sf_keep();
+  if (!sf_ci(e, y, &q)) { return true; }
+  if (q == -1 && inst->op == MOP_SRemChk) { return sf_set_int(fold, inst, 0); }
+  if (q == 1) { return div ? sf_alias_to(fold, inst, x) : sf_set_int(fold, inst, 0); }
+  return q != 0 && q != -1 && (inst->op == MOP_SDivChk || inst->op == MOP_SRemChk)
+             ? sf_set_op(fold, inst, div ? MOP_SDiv : MOP_SRem, x, y, 2, (MirImm){0})
+             : true;
 }
 
-static SfAct sf_bit_rule(const SfEnv *e, const MirInst *inst, bool is_bool) {
+static bool sf_bit_rule(SfFold *fold, MirInst *inst, bool is_bool) {
+  SfEnv *e = fold->env;
   const MirValue x = inst->args[0], y = inst->args[1];
   int64_t p = 0, q = 0;
   if (sf_ci(e, x, &p) && sf_ci(e, y, &q)) {
     const int64_t r = inst->op == MOP_And ? (p & q) : inst->op == MOP_Or ? (p | q) : (p ^ q);
-    return is_bool ? sf_const_bool((r & 1) == 1) : sf_const_int(r);
+    return is_bool ? sf_set_bool(fold, inst, (r & 1) == 1) : sf_set_int(fold, inst, r);
   }
   if (x == y) {
-    return inst->op == MOP_Xor ? sf_zero_of(is_bool) : sf_alias(x);
+    return inst->op == MOP_Xor ? sf_set_const_inst(fold, inst, is_bool ? SFK_BOOL : SFK_INT, 0)
+                               : sf_alias_to(fold, inst, x);
   }
   const int64_t ones = is_bool ? 1 : -1;
-  if (!sf_ci(e, y, &q)) {
-    return sf_keep();
+  if (!sf_ci(e, y, &q)) { return true; }
+  if (inst->op == MOP_And && q == 0) { return sf_set_const_inst(fold, inst, is_bool ? SFK_BOOL : SFK_INT, 0); }
+  if ((inst->op == MOP_And && q == ones) || ((inst->op == MOP_Or || inst->op == MOP_Xor) && q == 0)) {
+    return sf_alias_to(fold, inst, x);
   }
-  if (inst->op == MOP_And && q == 0) { return sf_zero_of(is_bool); }
-  if (inst->op == MOP_And && q == ones) { return sf_alias(x); }
-  if ((inst->op == MOP_Or || inst->op == MOP_Xor) && q == 0) { return sf_alias(x); }
-  if (inst->op == MOP_Xor && q == 1 && is_bool) { return sf_rewrite1(MOP_Not, x); }
-  if (inst->op == MOP_Or && q == ones) { return is_bool ? sf_const_bool(true) : sf_const_int(-1); }
-  return sf_keep();
+  if (inst->op == MOP_Xor && q == 1 && is_bool) { return sf_set_op(fold, inst, MOP_Not, x, 0, 1, (MirImm){0}); }
+  if (inst->op == MOP_Or && q == ones) { return is_bool ? sf_set_bool(fold, inst, true) : sf_set_int(fold, inst, -1); }
+  return true;
 }
 
-static SfAct sf_shift_rule(const SfEnv *e, const MirInst *inst) {
-  int64_t p = 0, q = 0;
-  if (sf_ci(e, inst->args[0], &p) && sf_ci(e, inst->args[1], &q)) {
-    int64_t r = 0;
-    return sf_int_op((MirOp)inst->op, p, q, &r) ? sf_const_int(r) : sf_keep();
-  }
-  return sf_ci(e, inst->args[1], &q) && (q & 63) == 0 ? sf_alias(inst->args[0]) : sf_keep();
-}
-
-/* `(x % 2^k) ==/!= 0` tests the low bits of x. */
-static SfAct sf_rem_test(SfEnv *e, OptInstVec *out, const MirInst *inst, MirValue x, MirValue y) {
-  const SfDef *d = sf_def(e, x);
-  int64_t c = 0;
-  if (d == NULL || (d->op != MOP_SRem && d->op != MOP_SRemChk) || d->nargs < 2 ||
-      !sf_ci(e, d->args[1], &c) || !sf_is_pow2(c)) {
-    return sf_keep();
-  }
-  const MirValue operand = d->args[0];
-  const MirTy ty = e->f->values.ptr[operand];
-  const MirValue mask = sf_mk_const(e, out, ty, c - 1, inst->loc);
-  const MirValue r = mir_new_value(e->f, ty);
-  const MirValue and_args[2] = {operand, mask};
-  const MirInst and_inst = opt_inst_make(e->m, MOP_And, and_args, 2, (MirImm){0}, r, inst->loc);
-  opt_inst_vec_push(e->arena, out, &and_inst);
-  sf_set_def(e, r, MOP_And, and_args, 2, (MirImm){0});
-  return sf_rewrite2(MOP_ICmp, r, y, inst->imm);
-}
-
-static SfAct sf_icmp_rule(SfEnv *e, OptInstVec *out, const MirInst *inst) {
-  if (inst->imm.tag != MI_CC) {
-    return sf_keep();
-  }
+static bool sf_icmp_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
+  SfEnv *e = fold->env;
+  if (inst->imm.tag != MI_CC) { return true; }
   const uint32_t cc = inst->imm.a;
   const MirValue x = inst->args[0], y = inst->args[1];
   int64_t p = 0, q = 0;
-  if (sf_ci(e, x, &p) && sf_ci(e, y, &q)) {
-    return sf_const_bool(mir_cc_holds((MirCc)cc, p, q));
-  }
+  if (sf_ci(e, x, &p) && sf_ci(e, y, &q)) { return sf_set_bool(fold, inst, mir_cc_holds((MirCc)cc, p, q)); }
   if (x == y) {
-    return sf_const_bool(cc == MCC_EQ || cc == MCC_LE || cc == MCC_GE || cc == MCC_ULE || cc == MCC_UGE);
+    return sf_set_bool(fold, inst, cc == MCC_EQ || cc == MCC_LE || cc == MCC_GE || cc == MCC_ULE || cc == MCC_UGE);
   }
   if ((cc == MCC_EQ || cc == MCC_NE) && sf_ci_is(e, y, 0)) {
-    return sf_rem_test(e, out, inst, x, y);
+    const SfVal *d = sf_def(e, x);
+    int64_t c = 0;
+    if (d != NULL && (d->op == MOP_SRem || d->op == MOP_SRemChk) && sf_ci(e, d->a1, &c) && sf_is_pow2(c)) {
+      const MirTy ty = e->f->values.ptr[d->a0];
+      const MirValue mask = sf_mk_const(e, out, ty, c - 1, inst->loc), r = mir_new_value(e->f, ty);
+      const MirValue and_args[2] = {d->a0, mask};
+      const MirInst and_inst = opt_inst_make(e->m, MOP_And, and_args, 2, (MirImm){0}, r, inst->loc);
+      opt_inst_vec_push(e->arena, out, &and_inst);
+      sf_set_def(e, r, MOP_And, d->a0, mask);
+      return sf_set_op(fold, inst, MOP_ICmp, r, y, 2, inst->imm);
+    }
   }
-  return sf_keep();
+  return true;
 }
 
-static SfAct sf_const_float_of(const SfEnv *e, const MirInst *inst, double r) {
-  const bool narrow = inst->res != MIR_NONE && e->f->values.ptr[inst->res] == MIR_FLOAT32;
-  return sf_const_float(narrow ? (double)(float)r : r);
-}
-
-static SfAct sf_float_rule(const SfEnv *e, const MirInst *inst) {
+static bool sf_float_rule(SfFold *fold, MirInst *inst) {
+  const SfEnv *e = fold->env;
   double p = 0, q = 0;
   if (inst->op == MOP_FAdd || inst->op == MOP_FSub || inst->op == MOP_FMul || inst->op == MOP_FDiv) {
-    if (!sf_cf(e, inst->args[0], &p) || !sf_cf(e, inst->args[1], &q)) {
-      return sf_keep();
-    }
-    const double r = inst->op == MOP_FAdd ? p + q : inst->op == MOP_FSub ? p - q :
-                     inst->op == MOP_FMul ? p * q : p / q;
-    return sf_const_float_of(e, inst, r);
+    if (!sf_cf(e, inst->args[0], &p) || !sf_cf(e, inst->args[1], &q)) { return true; }
+    return sf_set_float(fold, inst,
+                        inst->op == MOP_FAdd ? p + q : inst->op == MOP_FSub ? p - q :
+                        inst->op == MOP_FMul ? p * q : p / q);
   }
-  if (!sf_cf(e, inst->args[0], &p)) {
-    return sf_keep();
-  }
-  double r = fabs(p);
-  if (inst->op == MOP_FNeg) { r = -p; }
-  else if (inst->op == MOP_FSqrt) { r = sqrt(p); }
-  else if (inst->op == MOP_FFloor) { r = floor(p); }
-  else if (inst->op == MOP_FCeil) { r = ceil(p); }
-  else if (inst->op == MOP_FTrunc) { r = trunc(p); }
-  return sf_const_float_of(e, inst, r);
+  if (!sf_cf(e, inst->args[0], &p)) { return true; }
+  return sf_set_float(fold, inst,
+                      inst->op == MOP_FNeg ? -p : inst->op == MOP_FSqrt ? sqrt(p) :
+                      inst->op == MOP_FFloor ? floor(p) : inst->op == MOP_FCeil ? ceil(p) :
+                      inst->op == MOP_FTrunc ? trunc(p) : fabs(p));
 }
 
-static bool sf_scalar_payload(MirTy t) {
-  return t == MIR_INT || t == MIR_BOOL || t == MIR_FLOAT || t == MIR_VOID || t == MIR_PTR;
-}
-
-static SfAct sf_optional_rule(const SfEnv *e, const MirInst *inst) {
-  const SfDef *d = sf_def(e, inst->args[0]);
-  if (inst->op == MOP_OptIsSome) {
-    if (d != NULL && (d->op == MOP_OptSome || d->op == MOP_OptView)) { return sf_const_bool(true); }
-    if (d != NULL && d->op == MOP_OptNone) { return sf_const_bool(false); }
-    return sf_keep();
-  }
-  if (inst->op == MOP_OptGet && d != NULL && d->op == MOP_OptView) {
-    return sf_alias(d->args[0]);
-  }
-  if (d == NULL || d->op != MOP_OptSome) {
-    return sf_keep();
-  }
-  return sf_scalar_payload(e->f->values.ptr[d->args[0]]) ? sf_alias(d->args[0]) : sf_keep();
-}
-
-static SfAct sf_rule(SfEnv *e, OptInstVec *out, const MirInst *inst) {
+static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
+  SfEnv *e = fold->env;
   const bool is_bool = inst->res != MIR_NONE && e->f->values.ptr[inst->res] == MIR_BOOL;
-  int64_t p = 0;
+  int64_t p = 0, q = 0;
   switch ((MirOp)inst->op) {
-  case MOP_IAdd: case MOP_ISub: case MOP_IMul: case MOP_IAddChk: case MOP_ISubChk:
-  case MOP_IMulChk:
-    return sf_arith_rule(e, out, inst);
+  case MOP_IAdd: case MOP_ISub: case MOP_IMul: case MOP_IAddChk: case MOP_ISubChk: case MOP_IMulChk:
+    return sf_arith_rule(fold, out, inst);
   case MOP_INeg: case MOP_INegChk:
-    return sf_neg_rule(e, inst);
+    return sf_neg_rule(fold, inst);
   case MOP_SDiv: case MOP_SRem: case MOP_SDivChk: case MOP_SRemChk:
-    return sf_div_rule(e, inst);
+    return sf_div_rule(fold, inst);
   case MOP_And: case MOP_Or: case MOP_Xor:
-    return sf_bit_rule(e, inst, is_bool);
-  case MOP_Shl: case MOP_Sshr: case MOP_Ushr: case MOP_Rotl: case MOP_Rotr:
-    return sf_shift_rule(e, inst);
+    return sf_bit_rule(fold, inst, is_bool);
+  case MOP_Shl: case MOP_Sshr: case MOP_Ushr: case MOP_Rotl: case MOP_Rotr: {
+    int64_t r = 0;
+    if (sf_ci(e, inst->args[0], &p) && sf_ci(e, inst->args[1], &q)) {
+      return sf_int_op((MirOp)inst->op, p, q, &r) ? sf_set_int(fold, inst, r) : true;
+    }
+    return sf_ci(e, inst->args[1], &q) && (q & 63) == 0 ? sf_alias_to(fold, inst, inst->args[0]) : true;
+  }
   case MOP_Not: {
-    if (sf_ci(e, inst->args[0], &p)) { return sf_const_bool(p == 0); }
-    const SfDef *d = sf_def(e, inst->args[0]);
-    return d != NULL && d->op == MOP_Not ? sf_alias(d->args[0]) : sf_keep();
+    if (sf_ci(e, inst->args[0], &p)) { return sf_set_bool(fold, inst, p == 0); }
+    const SfVal *d = sf_def(e, inst->args[0]);
+    return d != NULL && d->op == MOP_Not ? sf_alias_to(fold, inst, d->a0) : true;
   }
   case MOP_ICmp:
-    return sf_icmp_rule(e, out, inst);
+    return sf_icmp_rule(fold, out, inst);
   case MOP_FCmp: {
     double a = 0, b = 0;
-    if (inst->imm.tag != MI_CC || !sf_cf(e, inst->args[0], &a) || !sf_cf(e, inst->args[1], &b)) {
-      return sf_keep();
+    if (inst->imm.tag == MI_CC && sf_cf(e, inst->args[0], &a) && sf_cf(e, inst->args[1], &b)) {
+      return sf_set_bool(fold, inst, sf_eval_cc_float(inst->imm.a, a, b));
     }
-    return sf_const_bool(sf_eval_cc_float(inst->imm.a, a, b));
+    return true;
   }
   case MOP_Select: {
     const MirValue c = inst->args[0], t = inst->args[1], el = inst->args[2];
-    if (sf_ci(e, c, &p)) { return sf_alias(p != 0 ? t : el); }
-    if (t == el) { return sf_alias(t); }
-    if (is_bool && sf_ci_is(e, t, 1) && sf_ci_is(e, el, 0)) { return sf_alias(c); }
-    if (is_bool && sf_ci_is(e, t, 0) && sf_ci_is(e, el, 1)) { return sf_rewrite1(MOP_Not, c); }
-    return sf_keep();
+    if (sf_ci(e, c, &p)) { return sf_alias_to(fold, inst, p != 0 ? t : el); }
+    if (t == el) { return sf_alias_to(fold, inst, t); }
+    if (is_bool && sf_ci_is(e, t, 1) && sf_ci_is(e, el, 0)) { return sf_alias_to(fold, inst, c); }
+    if (is_bool && sf_ci_is(e, t, 0) && sf_ci_is(e, el, 1)) {
+      return sf_set_op(fold, inst, MOP_Not, c, 0, 1, (MirImm){0});
+    }
+    return true;
   }
-  case MOP_I2F: {
-    if (!sf_ci(e, inst->args[0], &p)) { return sf_keep(); }
-    const bool narrow = inst->res != MIR_NONE && e->f->values.ptr[inst->res] == MIR_FLOAT32;
-    return sf_const_float(narrow ? (double)(float)p : (double)p);
-  }
+  case MOP_I2F:
+    return sf_ci(e, inst->args[0], &p) ? sf_set_float(fold, inst, (double)p) : true;
   case MOP_B2I:
-    return sf_ci(e, inst->args[0], &p) ? sf_const_int(p) : sf_keep();
-  case MOP_OptIsSome: case MOP_OptGet:
-    return sf_optional_rule(e, inst);
+    return sf_ci(e, inst->args[0], &p) ? sf_set_int(fold, inst, p) : true;
+  case MOP_OptIsSome: case MOP_OptGet: {
+    const SfVal *d = sf_def(e, inst->args[0]);
+    if (inst->op == MOP_OptIsSome) {
+      if (d != NULL && (d->op == MOP_OptSome || d->op == MOP_OptView)) { return sf_set_bool(fold, inst, true); }
+      return d != NULL && d->op == MOP_OptNone ? sf_set_bool(fold, inst, false) : true;
+    }
+    if (d != NULL && d->op == MOP_OptView) { return sf_alias_to(fold, inst, d->a0); }
+    if (d != NULL && d->op == MOP_OptSome) {
+      const MirTy pt = e->f->values.ptr[d->a0];
+      if (pt == MIR_INT || pt == MIR_BOOL || pt == MIR_FLOAT || pt == MIR_VOID || pt == MIR_PTR) {
+        return sf_alias_to(fold, inst, d->a0);
+      }
+    }
+    return true;
+  }
   case MOP_FAdd: case MOP_FSub: case MOP_FMul: case MOP_FDiv: case MOP_FNeg: case MOP_FSqrt:
   case MOP_FAbs: case MOP_FFloor: case MOP_FCeil: case MOP_FTrunc:
-    return sf_float_rule(e, inst);
+    return sf_float_rule(fold, inst);
   case MOP_FaultSite: {
-    const SfDef *def = sf_def(e, inst->args[0]);
-    return def != NULL && (mir_op_info[def->op].effects & MIR_E_FAULTS) == 0 ? sf_const_bool(false) : sf_keep();
+    const SfVal *d = sf_def(e, inst->args[0]);
+    return d != NULL && (mir_op_info[d->op].effects & MIR_E_FAULTS) == 0 ? sf_set_bool(fold, inst, false) : true;
   }
   default:
-    return sf_keep();
+    return true;
   }
 }
 
 /* ---- folding ---- */
 
-static void sf_note_def(SfEnv *e, const MirInst *i) {
-  const MirValue r = i->res;
-  if (i->op == MOP_IConst && i->imm.tag == MI_INT) {
-    sf_set_const(e, r, (SfK){SFK_INT, i->imm.i});
-  } else if (i->op == MOP_FConst && i->imm.tag == MI_FLOAT) {
-    sf_set_const(e, r, (SfK){SFK_FLOAT, i->imm.i});
-  } else if (i->op == MOP_BConst && i->imm.tag == MI_BOOL) {
-    sf_set_const(e, r, (SfK){SFK_BOOL, i->imm.a != 0});
-  }
-  sf_set_def(e, r, i->op, i->args, i->nargs, i->imm);
-}
-
-typedef struct SfFold {
-  SfEnv *env;
-  OptSubst *subst;
-  bool changed;
-} SfFold;
-
-static void sf_resolve_use(void *ctx, MirValue *v) { *v = opt_subst_resolve(ctx, *v); }
-
 static bool sf_canonical_order(const SfEnv *e, MirInst *inst) {
-  if (inst->nargs != 2 || sf_const(e, inst->args[0]).kind == SFK_NONE ||
-      sf_const(e, inst->args[1]).kind != SFK_NONE) {
+  if (inst->nargs != 2 || inst->args[0] >= e->cap || e->vals[inst->args[0]].kind == SFK_NONE ||
+      (inst->args[1] < e->cap && e->vals[inst->args[1]].kind != SFK_NONE)) {
     return false;
   }
   const bool commutes = opt_op_commutative(inst->op, &inst->imm);
@@ -494,59 +403,19 @@ static bool sf_canonical_order(const SfEnv *e, MirInst *inst) {
   return true;
 }
 
-static bool sf_apply(SfFold *fold, const SfAct *act, MirInst *inst) {
-  SfEnv *e = fold->env;
-  switch ((SfActKind)act->kind) {
-  case SF_KEEP:
-    return true;
-  case SF_ALIAS:
-    opt_subst_set(fold->subst, inst->res, opt_subst_resolve(fold->subst, act->alias));
-    fold->changed = true;
+static bool sf_fold_inst(SfFold *fold, OptInstVec *out, MirInst *inst) {
+  fold->changed |= sf_canonical_order(fold->env, inst);
+  if (!sf_rule(fold, out, inst)) {
     return false;
-  case SF_CONST: {
-    MirOp op = MOP_IConst;
-    MirImm imm = mir_imm_int(act->k.bits);
-    if (act->k.kind == SFK_FLOAT) {
-      op = MOP_FConst;
-      imm = (MirImm){.tag = MI_FLOAT, .i = act->k.bits};
-    } else if (act->k.kind == SFK_BOOL) {
-      op = MOP_BConst;
-      imm = (MirImm){.tag = MI_BOOL, .a = act->k.bits != 0};
-    }
-    const bool unchanged = inst->op == op && opt_imm_eq(&inst->imm, &imm);
-    inst->op = (uint8_t)op;
-    inst->imm = imm;
-    inst->nargs = 0;
-    sf_set_const(e, inst->res, act->k);
-    fold->changed |= !unchanged;
-    return true;
   }
-  case SF_REWRITE:
-    inst->op = act->op;
-    inst->args = mir_args_copy(e->m, act->args, act->nargs);
-    inst->nargs = act->nargs;
-    inst->imm = act->imm;
-    fold->changed = true;
-    return true;
+  if (inst->res != MIR_NONE) {
+    sf_set_def(fold->env, inst->res, inst->op, inst->nargs > 0 ? inst->args[0] : MIR_NONE,
+               inst->nargs > 1 ? inst->args[1] : MIR_NONE);
   }
   return true;
 }
 
-static bool sf_fold_inst(SfFold *fold, OptInstVec *out, MirInst *inst, bool resolved) {
-  SfEnv *e = fold->env;
-  const bool canonical = sf_canonical_order(e, inst);
-  fold->changed |= canonical;
-  const SfAct act = sf_rule(e, out, inst);
-  if (!sf_apply(fold, &act, inst)) {
-    return false;
-  }
-  if (inst->res != MIR_NONE && (resolved || canonical || act.kind != SF_KEEP)) {
-    sf_set_def(e, inst->res, inst->op, inst->args, inst->nargs, inst->imm);
-  }
-  return true;
-}
-
-static bool sf_fold_term(SfFold *fold, MirBlockData *b) {
+static bool sf_fold_term(const SfFold *fold, MirBlockData *b) {
   MirModule *m = fold->env->m;
   MirTerm *t = &b->term;
   int64_t c = 0;
@@ -580,9 +449,12 @@ bool opt_simplify_fold(MirModule *m, MirFunc *f) {
   sf_env_fit(&env);
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
-      if (f->blocks.ptr[bi].insts.ptr[ii].res != MIR_NONE) {
-        sf_note_def(&env, &f->blocks.ptr[bi].insts.ptr[ii]);
-      }
+      const MirInst *i = &f->blocks.ptr[bi].insts.ptr[ii];
+      if (i->res == MIR_NONE) { continue; }
+      if (i->op == MOP_IConst && i->imm.tag == MI_INT) { sf_set_const(&env, i->res, SFK_INT, i->imm.i); }
+      else if (i->op == MOP_FConst && i->imm.tag == MI_FLOAT) { sf_set_const(&env, i->res, SFK_FLOAT, i->imm.i); }
+      else if (i->op == MOP_BConst && i->imm.tag == MI_BOOL) { sf_set_const(&env, i->res, SFK_BOOL, i->imm.a != 0); }
+      sf_set_def(&env, i->res, i->op, i->nargs > 0 ? i->args[0] : MIR_NONE, i->nargs > 1 ? i->args[1] : MIR_NONE);
     }
   }
   OptSubst subst = opt_subst_new(&arena, (uint32_t)f->values.len);
@@ -593,34 +465,23 @@ bool opt_simplify_fold(MirModule *m, MirFunc *f) {
     bool copied = false;
     for (uint32_t ii = 0; ii < blk->insts.len; ii++) {
       MirInst inst = blk->insts.ptr[ii];
-      bool resolved = false;
       if (subst.count > 0) {
         for (uint32_t k = 0; k < inst.nargs; k++) {
-          const MirValue r = opt_subst_resolve(&subst, inst.args[k]);
-          if (r != inst.args[k]) {
-            inst.args[k] = r;
-            resolved = true;
-          }
+          inst.args[k] = opt_subst_resolve(&subst, inst.args[k]);
         }
       }
       if (!copied) {
         OptInstVec extra = {0};
-        const bool keep = sf_fold_inst(&fold, &extra, &inst, resolved);
+        const bool keep = sf_fold_inst(&fold, &extra, &inst);
         if (keep && extra.n == 0) {
           blk->insts.ptr[ii] = inst;
         } else {
           copied = true;
-          for (uint32_t j = 0; j < ii; j++) {
-            opt_inst_vec_push(&arena, &out, &blk->insts.ptr[j]);
-          }
-          for (uint32_t j = 0; j < extra.n; j++) {
-            opt_inst_vec_push(&arena, &out, &extra.v[j]);
-          }
-          if (keep) {
-            opt_inst_vec_push(&arena, &out, &inst);
-          }
+          for (uint32_t j = 0; j < ii; j++) { opt_inst_vec_push(&arena, &out, &blk->insts.ptr[j]); }
+          for (uint32_t j = 0; j < extra.n; j++) { opt_inst_vec_push(&arena, &out, &extra.v[j]); }
+          if (keep) { opt_inst_vec_push(&arena, &out, &inst); }
         }
-      } else if (sf_fold_inst(&fold, &out, &inst, resolved)) {
+      } else if (sf_fold_inst(&fold, &out, &inst)) {
         opt_inst_vec_push(&arena, &out, &inst);
       }
     }
@@ -628,7 +489,7 @@ bool opt_simplify_fold(MirModule *m, MirFunc *f) {
       opt_block_set_insts(blk, out.v, out.n);
     }
     if (subst.count > 0) {
-      mir_term_each_use(&blk->term, sf_resolve_use, &subst);
+      opt_subst_term(&blk->term, &subst);
     }
     fold.changed |= sf_fold_term(&fold, blk);
   }
