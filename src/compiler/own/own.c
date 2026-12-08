@@ -344,7 +344,7 @@ static const MsMethod *find_iface_method(const MsCheckProgram *program, const Ms
     if (decl->kind != MS_D_INTERFACE) {
       continue;
     }
-    if (decl->id == ref->decl.node && ref->index < decl->u.iface.methods.len) {
+    if (ref->kind == MS_REF_OPERATION && decl->id == ref->decl.node && ref->index < decl->u.iface.methods.len) {
       return decl->u.iface.methods.ptr[ref->index];
     }
     for (uint32_t at = 0; at < decl->u.iface.methods.len; at++) {
@@ -456,9 +456,6 @@ const MsFunc *ms_own_find_func(const MsCheckProgram *program, const MsRef *ref) 
           return &sym->decl->u.fn;
         }
       }
-    }
-    if (ref->kind != MS_REF_OPERATION) {
-      return NULL;
     }
   }
   if (ref->decl.module >= program->modules.len) {
