@@ -102,7 +102,7 @@ static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_IMul] = R_I2, [MOP_INeg] = R1(0, MT_ANY_INT, MT_SAME0), [MOP_IAddChk] = R_I2, [MOP_ISubChk] = R_I2,
   [MOP_IMulChk] = R_I2, [MOP_UAddChk] = R_I2, [MOP_USubChk] = R_I2, [MOP_UMulChk] = R_I2,
   [MOP_INegChk] = R1(0, MT_ANY_INT, MT_SAME0), [MOP_SDivChk] = R_I2, [MOP_SRemChk] = R_I2, [MOP_UDivChk] = R_I2,
-  [MOP_URemChk] = R_I2, [MOP_SDiv] = R_I2, [MOP_SRem] = R_I2, [MOP_NarrowChk] = R_C,
+  [MOP_URemChk] = R_I2, [MOP_SDiv] = R_I2, [MOP_SRem] = R_I2, [MOP_NarrowChk] = R_C, [MOP_BoundsChk] = R_I2,
   [MOP_F32Round] = R1(0, MT_FLOAT32, MT_FLOAT32), [MOP_Conv] = R_C, [MOP_INarrowOpt] = R1(0, MT_ANY_INT, MT_OPT_ANY_INT),
   [MOP_And] = R2(0, MT_INT_OR_BOOL, MT_SAME0, MT_SAME0), [MOP_Or] = R2(0, MT_INT_OR_BOOL, MT_SAME0, MT_SAME0),
   [MOP_Xor] = R2(0, MT_INT_OR_BOOL, MT_SAME0, MT_SAME0), [MOP_Shl] = R_I2, [MOP_Sshr] = R_I2, [MOP_Ushr] = R_I2,

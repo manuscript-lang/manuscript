@@ -323,20 +323,10 @@ export fn c_wstr(text String) CWStr! {
 	return ok(CWStr(units))
 }
 
-// The pointer `index` elements past `p`, as `p + index` in C, with no bounds. Private
-// to this module: callers reach memory through `CMemory` and `ConstPtr.copy`.
-// ms: effect ffi
-fn ptr_at[T](p Ptr[T], index Int) Ptr[T] { ... }
-
 // The read-only pointer `index` elements past `p`, with no bounds. Private to this
 // module.
 // ms: effect ffi
 fn const_ptr_at[T](p ConstPtr[T], index Int) ConstPtr[T] { ... }
-
-// Writes `value` at the address `p`, unaligned. Private to this module: callers write
-// through `CMemory` or let a C function do the write.
-// ms: effect ffi
-fn ptr_write[T](p Ptr[T], value T) Void { ... }
 
 extern fn calloc(count, size UInt64) Ptr[Void]?
 
@@ -358,35 +348,13 @@ fn CMemory[T].length() Int {
 	return self.len
 }
 
-// Reads the element at `index`, faulting if `index` is out of bounds.
-fn CMemory[T].get(index Int) T {
-	if index < 0 or index >= self.len {
-		panic(f"CMemory index {index} out of bounds for length {self.len}")
-	}
+// Reads the element at `index`; `memory[index]` is the same read. Faults if `index`
+// is out of bounds; a negative index is out of bounds.
+fn CMemory[T].get(index Int) T { ... }
 
-	p := self.raw
-	if p != null {
-		return ptr_at(p, index).read()
-	}
-
-	panic("CMemory buffer is empty")
-}
-
-// Writes `value` at `index`, faulting if `index` is out of bounds.
-fn var CMemory[T].set(index Int, value T) Void {
-	if index < 0 or index >= self.len {
-		panic(f"CMemory index {index} out of bounds for length {self.len}")
-	}
-
-	p := self.raw
-
-	if p != null {
-		ptr_write(ptr_at(p, index), value)
-		return
-	}
-
-	panic("CMemory buffer is empty")
-}
+// Writes `value` at `index`; `memory[index] = value` is the same write. Faults if
+// `index` is out of bounds.
+fn var CMemory[T].set(index Int, value T) Void { ... }
 
 // Copies the raw bytes of this buffer into a new `Bytes` value.
 fn CMemory[T].to_bytes() Bytes {

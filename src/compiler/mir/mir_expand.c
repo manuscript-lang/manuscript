@@ -26,7 +26,7 @@ static bool is_join(const MirModule *module, const MirInst *inst) {
 static bool expands(const MirModule *module, const MirInst *inst) {
   const MirOp op = (MirOp)inst->op;
   return is_join(module, inst) || op == MOP_ListGet || op == MOP_ListGetNn || op == MOP_ListAddr ||
-         op == MOP_ListPush;
+         op == MOP_ListPush || op == MOP_BoundsChk;
 }
 
 static bool wraps_index(MirOp op) { return op == MOP_ListGet || op == MOP_ListAddr; }
@@ -36,7 +36,7 @@ static uint32_t continuations(MirOp op, bool checks) {
     return 2;
   }
   return (op == MOP_CallRt || !checks) ? 0
-         : (op == MOP_ListGet || op == MOP_ListGetNn || op == MOP_ListAddr) ? 1 : 0;
+         : (op == MOP_ListGet || op == MOP_ListGetNn || op == MOP_ListAddr || op == MOP_BoundsChk) ? 1 : 0;
 }
 
 typedef struct Expander {
@@ -230,6 +230,33 @@ static void expand_wrapping_access(Expander *e, const MirInst *inst, const MirIn
   mir_block_param_list_push(&ready.params, (MirBlockParam){param, MM_MOVE});
   mir_inst_list_push(&ready.insts, unchecked_inst(e, inst, param));
   *cur = ready;
+}
+
+/* `bounds.chk index, length`: the compare of the index against the length as an unsigned number (a negative index is
+ * a large one), a fault when it fails, and the index passed on. With the checks off only the pass-on is left. */
+static void expand_bounds(Expander *e, const MirInst *inst, MirBlockData *cur) {
+  const MirLoc loc = inst->loc;
+  const MirValue index = inst->args[0], length = inst->args[1];
+  MirValue *pass_args = mir_args_copy(e->module, &index, 1);
+  const MirInst pass = mir_inst(MOP_Conv, mir_imm_none(), inst->res, loc, pass_args, 1);
+  if (e->checks) {
+    const MirValue ok = emit_cmp(e, cur, MOP_UICmp, MCC_LT, index, length, loc);
+    const MirInst *site = site_of(e, inst);
+    if (site != NULL) {
+      const MirTy ints[2] = {MIR_INT, MIR_INT};
+      const MirValue report[2] = {index, length};
+      const MirBlock good_at = e->next++, join_at = e->next++;
+      const MirBlock to_bad =
+          push_exit_bad(e, inst, join_at, post_fn(e, &e->post_index, "msrt_post_index", ints, 2), report, 2);
+      cur->term = (MirTerm){.kind = MT_CONDBR, .value = ok, .a = {.block = good_at}, .b = {.block = to_bad}};
+      mir_block_list_push(&e->out, *cur);
+      push_exit_good(e, inst, pass, join_at);
+      *cur = make_exit_join(e, inst, site);
+      return;
+    }
+    guard(e, cur, ok, index_fault_block(e, index, length, loc));
+  }
+  mir_inst_list_push(&cur->insts, pass);
 }
 
 static void expand_access(Expander *e, const MirInst *inst, MirBlockData *cur) {
@@ -497,6 +524,8 @@ static void expand_func(Expander *e) {
         expand_join(e, inst, &cur);
       } else if (inst->op == MOP_ListPush) {
         expand_push(e, inst, &cur);
+      } else if (inst->op == MOP_BoundsChk) {
+        expand_bounds(e, inst, &cur);
       } else if (expands(e->module, inst)) {
         expand_access(e, inst, &cur);
       } else {

@@ -143,8 +143,6 @@ bool lower_glue_bodies(Lower *cx, bool *progressed);
 void lower_init(Lower *cx, MsCheckProgram *program, MirModule *module, MsStrBuild *error);
 bool lower_pending(Lower *cx);
 void lower_release(Lower *cx);
-/* The process entry: `main` wrapped to return the exit status (lower_entry.c). */
-uint32_t lower_entry_status(Lower *cx, uint32_t main_func);
 /* The target of a module-level function symbol. */
 LowerTarget lower_symbol_target(const Lower *cx, MsSymbolId symbol);
 
@@ -168,6 +166,16 @@ uint32_t lower_vtable(Lower *cx, const LowerSubst *subst, MsTy receiver, MsTy if
 
 /* A closure of type `fn_ty` without captures whose body calls the MIR function `callee` (MIR_NONE on failure). */
 uint32_t lower_forwarding_closure(Lower *cx, MirTy fn_ty, uint32_t callee);
+/* Reserves an internal MIR function `<what>.<idx>` taking `nparams` borrowed `MIR_PTR` parameters returning `ret`. */
+uint32_t lower_ptr_reserve(Lower *cx, const char *what, uint32_t nparams, MirTy ret);
+/* Installs `b` into reserved `slot` on `ok`; releases `built` and returns false on failure. */
+bool lower_install_built(Lower *cx, uint32_t slot, MirBuilder *b, bool ok, MirFuncKind kind, MirLinkage linkage);
+/* Arena copy of `subst` on `arena` (when non-empty). */
+LowerSubst lower_subst_copy(MsArena *arena, LowerSubst subst);
+/* Interns a runtime extern with copied parameter slice. */
+uint32_t lower_rt_extern(Lower *cx, const char *name, const MirParam *params, uint32_t count, MirTy ret, bool leaf);
+/* `fn(slot: ptr)` taking `ty` out of the slot and dropping it (`<prefix>.<ty>`). */
+uint32_t lower_drop_thunk(Lower *cx, const char *prefix, MirTy ty);
 
 /* The MIR file id of checker module `module`. */
 uint32_t lower_file(Lower *cx, uint32_t module);

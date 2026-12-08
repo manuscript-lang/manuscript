@@ -271,15 +271,6 @@ static void emit_result(Lower *cx, MirBuilder *b, MirValue holder, MsTy ok_ty, M
   emit_result_case(cx, b, holder, alt, OK_CASE, ok_ty);
 }
 
-static uint32_t map_extern(Lower *cx, const char *name, const MirParam *params, uint32_t count, MirTy ret) {
-  MirParam *own = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, count);
-  for (uint32_t index = 0; index < count; index++) {
-    own[index] = params[index];
-  }
-  const MirExtern def = {.name = mir_name(cx->module, ms_span_of_text(name)), .params = own, .nparams = count, .ret = ret};
-  return mir_extern_intern(cx->module, &def);
-}
-
 /* The values of a map close last slot first; the map and its keys are freed once the values are gone. */
 static void emit_map(Lower *cx, MirBuilder *b, MirValue holder, MsTy value_ty) {
   const MirTy map = mir_b_ty(b, holder);
@@ -288,9 +279,9 @@ static void emit_map(Lower *cx, MirBuilder *b, MirValue holder, MsTy value_ty) {
   const uint32_t close = part_close(cx, value_ty);
   const MirParam on_map = {map, (uint8_t)MM_BORROW}, ptr = {MIR_PTR, (uint8_t)MM_BORROW}, num = {MIR_INT, (uint8_t)MM_BORROW};
   const MirParam entry_params[] = {on_map, ptr, ptr, num, ptr, ptr};
-  const uint32_t count_fn = map_extern(cx, "msrt_map_slot_count", &on_map, 1, MIR_INT);
-  const uint32_t entry_fn = map_extern(cx, "msrt_map_entry_ptrs", entry_params, 6, MIR_BOOL);
-  const uint32_t drop_fn = map_extern(cx, "msrt_map_drop", entry_params, 3, MIR_VOID);
+  const uint32_t count_fn = lower_rt_extern(cx, "msrt_map_slot_count", &on_map, 1, MIR_INT, false);
+  const uint32_t entry_fn = lower_rt_extern(cx, "msrt_map_entry_ptrs", entry_params, 6, MIR_BOOL, false);
+  const uint32_t drop_fn = lower_rt_extern(cx, "msrt_map_drop", entry_params, 3, MIR_VOID, false);
   const MirValue kd = mir_b_type_desc(b, key_ty);
   const MirValue vd = mir_b_type_desc(b, val_ty);
   const MirValue kp = mir_b_slot(b, MIR_PTR);

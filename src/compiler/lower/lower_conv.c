@@ -101,6 +101,22 @@ static void vtable_name(Lower *cx, const LowerSubst *subst, MsTy receiver, MsTy 
 
 enum { LOWER_THUNK_PARAMS = 33 };
 
+static void unwrap_iface_self(MirBuilder *b, MirValue *args, uint32_t at, MirTy target_ty, uint32_t own, MirTy ret) {
+  const MirValue same = mir_b_emit1(b, MOP_IfaceIs, args[at], (MirImm){.tag = MI_VTABLE, .a = own}, MIR_BOOL);
+  const MirBlock yes = mir_b_new_block(b);
+  const MirBlock no = mir_b_new_block(b);
+  mir_b_br_if(b, same, yes, NULL, 0, no, NULL, 0);
+  mir_b_enter(b, no);
+  if (ret == MIR_BOOL) {
+    mir_b_ret(b, mir_b_bconst(b, false));
+  } else {
+    mir_b_unreachable(b);
+  }
+  mir_b_enter(b, yes);
+  const MirValue data = mir_b_emit1(b, MOP_IfaceData, args[at], mir_imm_none(), MIR_PTR);
+  args[at] = mir_b_load(b, data, target_ty);
+}
+
 /* The interface-callable form of a method: it takes the address of the stored data first, reads the receiver
  * from it, and calls `method` with it (a `var` receiver is passed on as that address). A parameter the interface
  * declares as an interface value (`other: Self`) arrives as one: it is unwrapped when it holds `own` (this
@@ -131,22 +147,9 @@ static uint32_t method_thunk(Lower *cx, uint32_t method, MirTy data_ty, MsName n
     args[0] = mir_b_load_or_take(&b, args[0], data_ty, target.params[0].mode == MM_MOVE);
   }
   for (uint32_t index = 1; index < target.nparams && index <= sig->nparams; index++) {
-    if (params[index].ty == target.params[index].ty) {
-      continue;
+    if (params[index].ty != target.params[index].ty) {
+      unwrap_iface_self(&b, args, index, target.params[index].ty, own, target.ret);
     }
-    const MirValue same = mir_b_emit1(&b, MOP_IfaceIs, args[index], (MirImm){.tag = MI_VTABLE, .a = own}, MIR_BOOL);
-    const MirBlock yes = mir_b_new_block(&b);
-    const MirBlock no = mir_b_new_block(&b);
-    mir_b_br_if(&b, same, yes, NULL, 0, no, NULL, 0);
-    mir_b_enter(&b, no);
-    if (target.ret == MIR_BOOL) {
-      mir_b_ret(&b, mir_b_bconst(&b, false));
-    } else {
-      mir_b_unreachable(&b);
-    }
-    mir_b_enter(&b, yes);
-    const MirValue data = mir_b_emit1(&b, MOP_IfaceData, args[index], mir_imm_none(), MIR_PTR);
-    args[index] = mir_b_load(&b, data, target.params[index].ty);
   }
   const MirValue result = mir_b_call(&b, method, args, target.nparams);
   if (!changes_receiver && target.params[0].mode == MM_MOVE) { /* the method consumed the payload: its block goes too */
@@ -167,37 +170,16 @@ static uint32_t native_thunk(Lower *cx, MsTy receiver, MsName operation, const M
   for (uint32_t index = 0; index < sig->nparams; index++) {
     params[index + 1] = (MirParam){sig->params[index], (uint8_t)(mir_owns(sig->owned, index) ? MM_MOVE : MM_BORROW)};
   }
-  LowerFn fn = {.cx = cx, .facts = &cx->program->modules.ptr[0].facts, .module_index = 0, .file = lower_file(cx, 0),
-                .ret = sig->ret};
-  mir_b_init(&fn.b, cx->module, name, params, nparams, sig->ret);
-  fn.b.func.kind = MFK_METHOD;
+  const MirFunc stub = {.name = name, .params = params, .nparams = nparams, .ret = sig->ret};
+  LowerFn fn = lower_fn_begin(cx, 0, &stub, MFK_METHOD, 16, false);
   fn.b.func.linkage = ML_INTERNAL;
-  fn.b.func.loc = (MirLoc){fn.file, 0, 0, 0};
-  (void)fn_scope_begin(&fn);
-  fn.nvars = 16;
-  fn.vars = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirVar, (size_t)fn.nvars + 1);
   MirValue args[LOWER_THUNK_PARAMS] = {MIR_NONE};
   mir_b_params(&fn.b, args, nparams);
   args[0] = mir_b_load(&fn.b, args[0], data_ty);
   for (uint32_t index = 1; index < nparams; index++) {
-    if (params[index].ty != iface_ty) {
-      continue;
+    if (params[index].ty == iface_ty) {
+      unwrap_iface_self(&fn.b, args, index, data_ty, own, sig->ret);
     }
-    /* An argument the interface declares as itself (`other: Self`) arrives as an interface value: it is unwrapped
-     * when it holds this vtable's type, and otherwise the operation has no answer (`false`). */
-    const MirValue same = mir_b_emit1(&fn.b, MOP_IfaceIs, args[index], (MirImm){.tag = MI_VTABLE, .a = own}, MIR_BOOL);
-    const MirBlock yes = mir_b_new_block(&fn.b);
-    const MirBlock no = mir_b_new_block(&fn.b);
-    mir_b_br_if(&fn.b, same, yes, NULL, 0, no, NULL, 0);
-    mir_b_enter(&fn.b, no);
-    if (sig->ret == MIR_BOOL) {
-      mir_b_ret(&fn.b, mir_b_bconst(&fn.b, false));
-    } else {
-      mir_b_unreachable(&fn.b);
-    }
-    mir_b_enter(&fn.b, yes);
-    const MirValue data = mir_b_emit1(&fn.b, MOP_IfaceData, args[index], mir_imm_none(), MIR_PTR);
-    args[index] = mir_b_load(&fn.b, data, data_ty);
   }
   MirValue result = MIR_NONE;
   const bool done = fn_native_on(&fn, NULL, receiver, ms_names_span(cx->program->names, operation), nparams, args,

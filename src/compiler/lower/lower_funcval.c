@@ -204,13 +204,8 @@ MirValue fn_adapt_function(LowerFn *fn, MirValue value, MirTy to_ty, MsTy to_che
   const LowerCapture capture = {.kind = MS_REF_LOCAL, .ty = from_ty};
   const uint32_t slot = lower_closure_func(cx, to_ty, &capture, 1);
   const MirFunc reserved = cx->module->funcs.ptr[slot];
-  LowerFn inner = {.cx = cx, .facts = fn->facts, .module_index = fn->module_index, .file = fn->file,
-                   .ret = reserved.ret, .returns_borrow = reserved.ret_borrowed};
-  mir_b_init(&inner.b, cx->module, reserved.name, reserved.params, reserved.nparams, reserved.ret);
-  inner.b.func.ret_borrowed = reserved.ret_borrowed;
-  inner.b.func.loc = (MirLoc){inner.file, 0, 0, 0};
-  (void)fn_scope_begin(&inner);
-  fn_init_closing(&inner);
+  LowerFn inner = lower_fn_begin(cx, fn->module_index, &reserved, MFK_CLOSURE, 0, true);
+  inner.returns_borrow = reserved.ret_borrowed;
   MirValue *values = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)reserved.nparams + 1);
   mir_b_params(&inner.b, values, reserved.nparams);
   MirValue *args = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)reserved.nparams + 1);
@@ -227,18 +222,10 @@ MirValue fn_adapt_function(LowerFn *fn, MirValue value, MirTy to_ty, MsTy to_che
   }
   fn_scope_unwind(&inner, 0);
   mir_b_ret(&inner.b, reserved.ret == MIR_VOID ? MIR_NONE : result);
-  MirFunc built;
-  if (inner.failed || !mir_b_into_func(&inner.b, &built)) {
+  if (!lower_fn_finish(&inner, slot, true, MFK_CLOSURE, ML_INTERNAL, NULL)) {
     (void)fn_fail(fn, "a function value could not be adapted");
     return MIR_NONE;
   }
-  built.linkage = ML_INTERNAL;
-  built.kind = MFK_CLOSURE;
-  built.ret_borrowed = reserved.ret_borrowed;
-  built.captures = reserved.captures;
-  built.ncaptures = reserved.ncaptures;
-  mir_func_release(&cx->module->funcs.ptr[slot]);
-  cx->module->funcs.ptr[slot] = built;
   return fn_emit1(fn, MOP_ClosureNew, held, mir_imm_func(slot), to_ty);
 }
 

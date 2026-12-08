@@ -4,10 +4,6 @@
 #include "compiler/own/closers.h"
 #include "compiler/mir/mir_analysis.h"
 
-void fn_disown(LowerFn *fn, MirValue value) {
-  mir_b_disown(&fn->b, value);
-}
-
 /* Binds the names of `pattern` to the parts of `value`: a record pattern reads fields, a list pattern reads
  * elements. The parts are borrowed from `value`, which the binding's source keeps alive. */
 bool fn_bind_parts(LowerFn *fn, const MsPattern *pattern, MirValue value, bool owned, const MirVar *owner,
@@ -173,7 +169,7 @@ static uint32_t close_left_fields(LowerFn *fn, MirValue value, MsTy record, uint
                                   MirValue flag, uint32_t flag_shift, const LowerPartMoves *parts) {
   const MirModule *module = fn->cx->module;
   const MirTyData *data = mir_ty_data(module, mir_b_ty(&fn->b, value));
-  record = record != MS_TY_NONE ? ms_ty_subst(&fn->cx->program->types, record, fn->subst.vars, fn->subst.args, fn->subst.count) : record;
+  record = record != MS_TY_NONE ? fn_subst(fn, record) : record;
   const MsDef *def = data->kind == MK_TYPE && record != MS_TY_NONE ? ms_check_def_of(fn->cx->program, record) : NULL;
   const MirTypeDef *fields = def != NULL ? &module->type_defs.ptr[data->id] : NULL;
   for (uint32_t at = 0; def != NULL && at < fields->nfields && at < def->fields.len && at < 32; at++) {
@@ -187,24 +183,23 @@ static uint32_t close_left_fields(LowerFn *fn, MirValue value, MsTy record, uint
     if ((taken & bit) != 0 || (!closes && !partial && !(conditional && mir_needs_drop(module, ty)))) {
       continue;
     }
+    MirBlock join = MIR_NONE;
     if (conditional) {
       const MirValue kept = mir_b_icmp(&fn->b, MCC_EQ,
                                        mir_b_binop(&fn->b, MOP_And, flag, mir_b_iconst(&fn->b, (int64_t)((uint64_t)bit << flag_shift))),
                                        mir_b_iconst(&fn->b, 0));
       const MirBlock hold = mir_b_new_block(&fn->b);
-      const MirBlock join = mir_b_new_block(&fn->b);
+      join = mir_b_new_block(&fn->b);
       mir_b_cond(&fn->b, kept, hold, join);
       mir_b_enter(&fn->b, hold);
-      if (partial) {
-        settle_partial_field(fn, value, data->id, index, ty, parts);
-      } else {
-        settle_field(fn, value, data->id, index, left, ty, closes);
-      }
-      mir_b_jmp_enter(&fn->b, join);
-    } else if (partial) {
+    }
+    if (partial) {
       settle_partial_field(fn, value, data->id, index, ty, parts);
     } else {
       settle_field(fn, value, data->id, index, left, ty, closes);
+    }
+    if (conditional) {
+      mir_b_jmp_enter(&fn->b, join);
     }
     taken |= bit;
     if (owner != NULL) {
