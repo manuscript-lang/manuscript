@@ -1,6 +1,6 @@
 /* syntax/format_group.c: statement grouping: wrapping the expressions of one statement. */
 #include "base/sort.h"
-#include "compiler/syntax/format_layout.h"
+#include "compiler/syntax/format_internal.h"
 #include "compiler/syntax/walk.h"
 
 /* ---- statement grouping ---- */
@@ -112,7 +112,7 @@ static void group_unwrap_chain(Grouper *g, size_t start) {
     const MsTok k = (MsTok)tokens[i].kind;
     if (fmt_is_open(k)) {
       depth++;
-    } else if (k == MS_T_RParen || k == MS_T_RBracket || k == MS_T_RBrace) {
+    } else if (fmt_is_close(k)) {
       depth--;
     } else if (k == MS_T_Dot && depth == 0) {
       dots++;
@@ -330,7 +330,7 @@ static int64_t fmt_edit_order(uint8_t *env, const uint8_t *a, const uint8_t *b) 
   if (x->to != y->to) {
     return x->to < y->to ? -1 : 1;
   }
-  return fmt_compare(x->text, y->text);
+  return ms_span_compare(x->text, y->text);
 }
 
 static int64_t insert_order(uint8_t *env, const uint8_t *a, const uint8_t *b) {
@@ -354,7 +354,7 @@ static void group_match_pairs(Grouper *g, MsArena *scratch) {
     const MsTok k = (MsTok)g->tokens[i].kind;
     if (fmt_is_open(k)) {
       index_list_push(&stack, i);
-    } else if ((k == MS_T_RParen || k == MS_T_RBracket || k == MS_T_RBrace) && stack.len != 0) {
+    } else if (fmt_is_close(k) && stack.len != 0) {
       g->pairs[(*index_list_last(&stack))] = (uint32_t)i;
       index_list_truncate(&stack, stack.len - 1);
     }
@@ -377,13 +377,13 @@ static MsSpan group_apply_inserts(Fmt *f, MsSpan source, Grouper *g) {
     MsStrBuild text = {0};
     while (end < count && ops[end].offset == ops[i].offset) {
       if (ops[end].close) {
-        ms_strbuild_append(&text, ms_span_of((const uint8_t *)(ops[end].text.ptr), ops[end].text.len));
+        fmt_put(&text, ops[end].text);
       }
       end++;
     }
     for (size_t k = i; k < end; k++) {
       if (!ops[k].close) {
-        ms_strbuild_append(&text, ms_span_of((const uint8_t *)(ops[k].text.ptr), ops[k].text.len));
+        fmt_put(&text, ops[k].text);
       }
     }
     edits[nedits++] = (FmtEdit){ops[i].offset, ops[i].offset, fmt_take(f, &text)};
@@ -438,6 +438,3 @@ bool fmt_group_statement_expressions(Fmt *f, MsSpan source, bool strip, MsSpan *
   ms_arena_free(&scratch);
   return true;
 }
-
-/* A grouped import is laid out one clause per line by `group_imports`; the item layout would
- * split inside a clause. */

@@ -9,6 +9,7 @@ Layer L2: source text to syntax tree and back. Allowed includes: see `src/layers
 | `parse*.c`, `parse.h` | the parser (`ms_parse`) |
 | `format*.c`, `format.h` | the formatter (`ms_format`): line passes, imports, comments, expression layout, compaction |
 | `walk.c/.h` | tree visitor and `ms_expr_start` |
-| `diag_codes.c`, `diag.h`, `diag_json.c/.h`, `message.c/.h` | stable diagnostic codes, JSON text of diagnostics, message building |
+| `diag.c/.h`, `diag_json.h` | stable diagnostic codes and JSON text of diagnostics |
+| `partial.c` | partial line chunking and declaration recovery |
 
 Gate: `ms run tools/conform-run.ms -- --phase parse` (the `fmt <entry> --check --json` and `fmt <entry>` commands).
