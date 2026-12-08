@@ -2,7 +2,6 @@
  * records the operand conversions the lowering needs, and reports an operand whose type has no such operator. */
 #include "base/wide.h"
 #include "compiler/check/body.h"
-#include "compiler/check/call_internal.h"
 #include "compiler/syntax/walk.h"
 
 #include <math.h>

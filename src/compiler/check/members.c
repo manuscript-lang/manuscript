@@ -6,7 +6,6 @@
 #include "compiler/syntax/parse.h"
 #include "compiler/check/body.h"
 #include "compiler/check/check_internal.h"
-#include "compiler/check/call_internal.h"
 #include "compiler/check/methods.h"
 
 /* The fields, operations and methods of `receiver`. */

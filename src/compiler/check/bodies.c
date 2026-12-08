@@ -7,9 +7,7 @@
  * locals of each function. */
 #include "compiler/check/body.h"
 #include "base/alloc.h"
-#include "compiler/check/call_internal.h"
 #include "compiler/syntax/walk.h"
-#include "compiler/check/methods.h"
 #include "compiler/check/check_internal.h"
 
 void body_set_type(Body *body, MsNode node, MsTy ty) {

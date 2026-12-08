@@ -2,7 +2,7 @@
 
 # A bundled `extern fn` must match its `ms-sig` operand for operand
 
-Decided: the checker compares every bundled `extern fn` with the `ms-sig:` comment of the runtime native it calls (`externs_check_native_sig`, `src/compiler/check/externs_native.c`). Each declared parameter has a class: string, list or bytes, map or set, presence flag (an optional), record (the runtime takes its fields as several parameters) or other value. The declared classes must be a prefix of the prototype's; what follows is the runtime's own (descriptors, result, error string). A mismatch is a type error in the std module.
+Decided: the checker compares every bundled `extern fn` with the `ms-sig:` comment of the runtime native it calls (`externs_check_native_sig`, `src/compiler/check/externs.c`). Each declared parameter has a class: string, list or bytes, map or set, presence flag (an optional), record (the runtime takes its fields as several parameters) or other value. The declared classes must be a prefix of the prototype's; what follows is the runtime's own (descriptors, result, error string). A mismatch is a type error in the std module.
 
 Apply when: adding or changing a native, its `.ms` declaration or its `ms-sig:`; change both together.
 Evidence: the check found `msstd_fs_file_read_lines` declared `Int?` but taking plain `i64`, so a call without limits did not pass "none"; it now takes presence flags like its siblings (`tests/lang/stdlib/fs-read-lines-defaults.ms`).

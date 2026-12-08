@@ -592,10 +592,6 @@ bool body_opaque_deniedf(Body *body, MsPos pos, MsTy ty, const char *fmt, ...) {
   return true;
 }
 
-bool body_opaque_denied(Body *body, MsPos pos, MsTy ty, MsSpan what) {
-  return body_opaque_deniedf(body, pos, ty, "%S", what);
-}
-
 /* ---- `?` and discarded Result checks ---- */
 
 static void check_result_enclosing(Body *body, MsPos pos, MsTy operand, MsTy enclosing, bool is_for_stream,

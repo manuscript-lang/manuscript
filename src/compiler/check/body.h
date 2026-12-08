@@ -115,12 +115,6 @@ MsTy body_primitive(Body *body, MsBuiltin builtin);
 
 MsTy body_expr(Body *body, const MsExpr *expr, MsTy expected);
 
-/* Whether the body's module reports diagnostics: the program's own modules, and the bundled standard modules when
- * the program asks for them to be checked too. */
-static inline bool body_reports(const Body *body) {
-  (void)body;
-  return true;
-}
 /* The type of a standard prelude or imported function, constant or type, when `name` denotes one. */
 const MsSymbol *body_find_symbol(const Body *body, MsName name);
 
@@ -178,7 +172,6 @@ void body_check_for_stream(Body *body, MsPos pos, MsTy next_result);
 void body_check_pending_try(Body *body, size_t start, MsTy result);
 void body_check_call_statement(Body *body, const MsStmt *stmt, MsTy value);
 /* Reports `what` when `ty` is an opaque type declared in another module; true when it did. */
-bool body_opaque_denied(Body *body, MsPos pos, MsTy ty, MsSpan what);
 bool body_opaque_deniedf(Body *body, MsPos pos, MsTy ty, const char *fmt, ...);
 size_t body_narrow_mark(const Body *body);
 void body_narrow_reset(Body *body, size_t mark);
@@ -188,9 +181,84 @@ bool body_block_exits(const Body *body, MsStmts stmts);
 void body_note_narrowing(Body *body, const MsExpr *expr, MsTy read);
 bool body_use_is_narrowed(const Body *body, const MsExpr *expr);
 
-/* ---- calls.c ---- */
+/* ---- calls.c / call_target.c / call_report.c ---- */
+
+typedef struct Target {
+  MsRef ref;
+  MsTy sig;               /* the function type called, receiver already bound */
+  MsTyList vars;          /* owned: the type variables to infer, in declaration order */
+  const MsParams *ast;    /* the declared parameters (for defaults), or NULL */
+  uint32_t ast_module;
+  const MsParams *names;  /* a declaration that only names the parameters (an operation's): it adds no defaults */
+  const MsExpr *receiver; /* the written receiver of a method call */
+  uint8_t receiver_flags; /* MS_PARAM_VAR or MS_PARAM_MOVE: how the method takes its receiver */
+  MsStrBuild name_text;   /* owned: the callee as written, `values.map` */
+  MsSpan name;
+  MsTyList explicit_args; /* owned: written type arguments */
+  MsTyList outer_vars;    /* owned: a method's receiver variables, which its type defaults may name */
+  MsTyList outer_args;    /* owned: the receiver's type arguments for outer_vars */
+  size_t nargs;           /* the written argument count, to choose between methods of one name */
+  bool c_fn;              /* the callee is a `CFn[F]`: `sig` is `F`, and the callee keeps its own type */
+  bool constructor;       /* a type's or case's constructor, or the prelude's ok, error or some: inference failures use its wording */
+  MsTy nominal;           /* the type a constructor or case builds, else MS_TY_NONE */
+  bool builtin;           /* a built-in type's constructor: its arguments are not matched to declared fields */
+  size_t calls_mark;      /* where the facts' calls stood then */
+  size_t journal;         /* where the body's journal of typed nodes stood when the call began */
+} Target;
+
+/* How a written argument was matched. */
+typedef enum ArgState { ARG_MATCHED, ARG_EXTRA, ARG_UNKNOWN, ARG_DUPLICATE } ArgState;
+
+typedef struct Matched {
+  int32_t *slot;    /* the argument written for each parameter, or -1 */
+  uint8_t *state;   /* ArgState of each written argument */
+  size_t count;
+  const MsTy *bound; /* the type arguments the arguments fixed so far, MS_TY_NONE for the rest; NULL when none */
+} Matched;
+
+typedef struct MsInstance {
+  MsTy ty;          /* the callee's function type with the arguments substituted */
+  MsTyList args;    /* owned: one type per variable, in declaration order */
+  MsString message; /* owned: the diagnostic when instantiation failed, else empty */
+  MsTyList unbound; /* owned: the variables no argument or expected type determined, when that is why it failed */
+  size_t conflict;  /* the parameter whose argument disagreed with the others, or SIZE_MAX; `args` then holds the types so far */
+} MsInstance;
 
 MsTy body_call(Body *body, const MsExpr *expr, MsTy expected);
+
+bool body_resolve_target(Body *body, const MsExpr *callee, MsTy expected, Target *target);
+void body_target_free(Target *target);
+MsTy body_call_function_type(Body *body, const MsTyParamList *params, MsTy result, bool result_ref);
+void body_deny_opaque_build(Body *body, const MsExpr *call, const Target *target);
+void ms_instance_free(MsInstance *instance);
+MS_NODISCARD bool ms_check_instantiate(MsCheckProgram *program, MsTy callee, const MsTy *variables, size_t nvars,
+                                       MsSpan name, const MsTy *explicit_args, size_t nexplicit,
+                                       const MsTy *arg_tys, size_t nargs, const size_t *order, MsTy expected_result,
+                                       MsInstance *out);
+void ms_check_missing_message(MsCheckProgram *program, MsSpan name, const MsTy *vars, size_t count, const MsTy *bound,
+                              MsInstance *out);
+
+MsName target_param_name(const Body *body, const Target *target, size_t index);
+bool target_positional(const Body *body, const Target *target, size_t index);
+void body_report_arguments(Body *body, const Target *target, const MsExpr *call, const Matched *matched);
+bool body_param_omittable(const Body *body, const MsParam *param);
+void body_argument_context(Body *body, const Target *target, size_t index, MsStrBuild *context);
+bool body_only_callback_diagnostics(const MsCheckProgram *program, size_t before);
+void body_report_own_variables(Body *body, const MsExpr *call, const Target *target, const MsInstance *instance,
+                               size_t before);
+void body_report_conflict(Body *body, const MsExpr *call, const Target *target, const MsInstance *instance,
+                          const MsTy *arg_tys, const Matched *matched, size_t before);
+bool body_report_inference_failure(Body *body, const MsExpr *call, const Target *target, const MsInstance *instance,
+                                   const MsTy *written, const Matched *matched, MsTy expected,
+                                   size_t diagnostics_before, MsTy *partial);
+bool body_report_optional_some(Body *body, const MsExpr *call, const Target *target);
+bool body_report_call_fallback(Body *body, const MsExpr *call, const Target *target);
+void body_reject_nullable_method(Body *body, const MsExpr *call, const Target *target);
+const char *body_removed_nullable_method(MsSpan name);
+void body_fix_removed_nullable_call(Body *body, const MsExpr *call);
+bool body_present_get(Body *body, const MsExpr *call, MsTy *result);
+bool body_redundant_or(Body *body, const MsExpr *expr);
+void body_report_if_unwrap(Body *body, const MsStmt *stmt);
 
 /* ---- exprs_ops.c ---- */
 
@@ -215,37 +283,31 @@ void body_report_unknown_member(Body *body, const MsExpr *member, MsTy receiver)
 void body_report_uninferred_case(Body *body, const MsExpr *expr, MsTy owner);
 void body_report_unknown_case(Body *body, MsPos pos, MsName name, MsTy owner, bool call);
 
-/* externs.c: the signature of a user `extern fn`. */
+/* ---- externs.c / externs_struct.c ---- */
+
 void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty);
-/* A call of a variadic `extern fn`: widens `target->sig` with one positional parameter per argument written past the
- * declared ones, typed by the argument (bare literals and types C does not pass through `...` are reported). */
-struct Target;
-void body_extend_variadic(Body *body, const MsExpr *call, struct Target *target);
-/* A `Ptr[T]`/`ConstPtr[T]` get, set or step (`at`) needs a C value or C struct (externs.c). */
+void body_extend_variadic(Body *body, const MsExpr *call, Target *target);
 void body_check_ptr_access(Body *body, const MsExpr *callee, MsTy receiver);
-/* The root call inside an `extern fn` argument (peeling a chained `.as_const`), and call checks for
- * @std/c.ms operations (`pointer_to`, `const_pointer_to`, `bytes_ptr`, `list_ptr`). */
-bool body_void_pointer_assignable(const Body *body, MsTy actual, MsTy expected); /* C's `void*` rule */
-bool body_is_c_call(const Body *body, MsRef ref, bool c_fn); /* the callee reads its arguments as C does */
+bool body_void_pointer_assignable(const Body *body, MsTy actual, MsTy expected);
+bool body_is_c_call(const Body *body, MsRef ref, bool c_fn);
 const MsExpr *body_c_ptr_arg_root(const Body *body, MsRef ref, const MsExpr *expr, bool c_fn);
 void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, const MsTy *arg_tys, size_t arg_count,
                        const MsTy *type_args, size_t type_arg_count);
-/* A bodiless function of @std/c.ms (`pointer_to`, ...), and the error for naming one, or a bodiless `Ptr` operation,
- * as a value: they compile to instructions and have no function to point at. */
 bool body_is_c_function(const Body *body, const MsSymbol *symbol);
 void body_report_c_value(Body *body, MsPos pos, MsSpan name);
-/* A C pointer (`Ptr[T]`, `ConstPtr[T]`, or an `extern type` the program declares) named as a constructor: only C makes one. */
 void body_check_c_construct(Body *body, MsPos pos, MsTy ty);
-/* Reports each parameter and the result of function type `fn_ty` that C cannot pass, for the operation `name`. */
 void body_check_c_signature(Body *body, MsPos pos, const char *name, MsTy fn_ty);
-/* The function type a value of type `ty` is called through: `F` of a `CFn[F]` (checking that C can pass `F`'s
- * parameters and result), else `ty` itself. */
 MsTy body_call_signature(Body *body, MsPos pos, MsTy ty, bool *c_fn);
 
-/* A C struct: an `extern type` with fields. Its fields must be C values or C structs, and it crosses an `extern fn` by
- * value, laid out as C lays out its fields. */
+bool externs_is_raw_ptr(const MsTyTable *types, MsTy ty);
+bool externs_c_value(const Body *body, MsTy ty);
+void externs_type_name(Body *body, MsStrBuild *out, MsTy ty);
+void externs_check_nested_ptr(Body *body, MsPos pos, MsTy ty);
+void externs_report(Body *body, MsPos pos, MsStrBuild text);
+
 bool body_is_c_struct(const Body *body, MsTy ty);
 void body_check_c_struct(Body *body, const MsDecl *decl, const MsSymbol *symbol);
+void body_check_c_struct_bytes(Body *body, MsPos pos, MsName fn_name, MsTy ty, const char *what, MsSpan param_name);
 bool body_c_array_info(const Body *body, MsTy ty, uint32_t *len, MsTy *elem);
 bool body_is_c_memory(const Body *body, MsTy ty);
 MsTy body_c_array_list_literal(Body *body, const MsExpr *expr, MsTy expected);

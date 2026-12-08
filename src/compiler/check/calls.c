@@ -5,8 +5,7 @@
  * position), typed against the parameter types as far as inference has bound them, and the call's type
  * arguments come from ms_check_instantiate. The MsCall fact lists one argument per parameter, the receiver
  * first for a method: written, defaulted, or omitted. */
-#include "compiler/check/call_internal.h"
-#include "compiler/check/externs_shared.h"
+#include "compiler/check/body.h"
 #include "compiler/syntax/walk.h"
 
 #include <string.h>
@@ -178,17 +177,6 @@ static bool is_function(const MsTyTable *types, MsTy ty) {
   return ms_ty_kind(types, ty) == MS_TY_FUNCTION;
 }
 
-/* `argument 'name' of callee`, the context of a mismatch in one argument; empty when the callee has no name. */
-static void argument_context(Body *body, const Target *target, size_t index, MsStrBuild *context) {
-  if (target->name.len == 0) {
-    return;
-  }
-  ms_strbuild_append_text(context, "argument '");
-  ms_strbuild_append(context, ms_names_span(body->program->names, target_param_name(body, target, index)));
-  ms_strbuild_append_text(context, "' of ");
-  ms_strbuild_append(context, target->name);
-}
-
 static void append_count(MsStrBuild *text, size_t count) {
   ms_strbuild_printf(text, "%zu parameter%s", count, count == 1 ? "" : "s");
 }
@@ -201,7 +189,7 @@ static bool report_callback_arity(Body *body, const Target *target, const MsExpr
       ms_ty_param_count(types, param) == ms_ty_param_count(types, actual)) {
     return false;
   }
-  if (body_reports(body) && !body->quiet) {
+  if (!body->quiet) {
     const size_t have = ms_ty_param_count(types, actual);
     const size_t want = ms_ty_param_count(types, param);
     MsStrBuild text = ms_strbuild_new();
@@ -243,7 +231,7 @@ static bool report_shape_mismatch(Body *body, const Target *target, const MsExpr
   if (!fn_res && !bad_shape) {
     return false;
   }
-  if (body_reports(body) && !body->quiet) {
+  if (!body->quiet) {
     if (fn_res) {
       const MsTy wanted = ms_ty_result(types, param);
       ms_check_reportf(body->program, body->module, value->pos, MS_CHECK_TYPE,
@@ -336,12 +324,7 @@ static void type_args(Body *body, const Target *target, const MsExpr *call, cons
     }
     typed[written] = true;
     MsStrBuild context = ms_strbuild_new();
-    if (target->name.len != 0) {
-      ms_strbuild_append_text(&context, "argument '");
-      ms_strbuild_append(&context, ms_names_span(body->program->names, target_param_name(body, target, index)));
-      ms_strbuild_append_text(&context, "' of ");
-      ms_strbuild_append(&context, target->name);
-    }
+    body_argument_context(body, target, index, &context);
     MsTy wanted = expected_param(body, target, param, bound);
     bool open = mentions_vars(types, wanted, &target->vars);
     bool by_hint = false; /* only the call's expected result closes the parameter: a function argument is judged later */
@@ -406,7 +389,7 @@ static void type_args(Body *body, const Target *target, const MsExpr *call, cons
         known[at] = bound[at] != MS_TY_NONE ? bound[at] : hint[at];
       }
       const MsTy final = expected_param(body, target, param, known);
-      if (is_empty_literal(value) && mentions_vars(types, final, &target->vars) && body_reports(body) && !body->quiet) {
+      if (is_empty_literal(value) && mentions_vars(types, final, &target->vars) && !body->quiet) {
         body_report_empty_literal(body, value);
       }
       if (arg_tys[index] == final && mentions_vars(types, final, &target->vars) && value->kind == MS_E_MEMBER) {
@@ -428,7 +411,7 @@ static void type_args(Body *body, const Target *target, const MsExpr *call, cons
           ms_ty_param_count(types, final) != ms_ty_param_count(types, arg_tys[index]) &&
           !mentions_vars(types, final, &target->vars)) {
         MsStrBuild context = ms_strbuild_new();
-        argument_context(body, target, index, &context);
+        body_argument_context(body, target, index, &context);
         body_check_assignable(body, value, arg_tys[index], final, ms_strbuild_span(&context));
         ms_strbuild_free(&context);
       } else if (arg_tys[index] != MS_TY_NONE) {
@@ -531,109 +514,6 @@ static void wrap_to_expected(Body *body, const MsExpr *call, MsTy sig, const MsT
   }
 }
 
-/* Whether every diagnostic since `before` is an uninferred callback parameter or an argument or type the call could
- * not read, which the call's own failure explains. */
-static bool only_callback_diagnostics(const MsCheckProgram *program, size_t before) {
-  for (size_t index = before; index < program->diagnostics.len; index++) {
-    const MsSpan message = ms_string_span(&program->diagnostics.ptr[index].message);
-    if (!ms_span_starts_with_text(message, "cannot infer callback parameter") &&
-        !ms_span_starts_with_text(message, "unknown argument ") &&
-        !ms_span_starts_with_text(message, "unknown type ")) {
-      return false;
-    }
-  }
-  return true;
-}
-
-/* An instantiation failure worth reporting: a type argument no argument determines, while every argument typed. */
-static bool uninferable(const Body *body, const MsInstance *instance, const MsTy *arg_tys, const Matched *matched,
-                        size_t before, MsTy callee) {
-  const size_t count = matched->count;
-  const MsSpan message = ms_string_span(&instance->message);
-  const MsTyTable *types = &body->program->types;
-  size_t found = 0;
-  const bool unmet_bound = ms_span_find(message, ms_span_of_text(" does not satisfy "), &found) ||
-                           ms_span_find(message, ms_span_of_text(" is not a member of the type set "), &found);
-  if (!body_reports(body) || body->quiet ||
-      !(unmet_bound || ms_span_starts_with_text(message, "cannot infer type argument")) ||
-      !only_callback_diagnostics(body->program, before) || holds_invalid(types, body->result, 6) ||
-      holds_invalid(types, callee, 6)) {
-    return false;
-  }
-  if (body->program->diagnostics.len > before) {
-    return true; /* the callbacks that could not be typed explain every untyped argument */
-  }
-  for (size_t index = 0; index < count; index++) {
-    if (matched->slot[index] >= 0 && holds_invalid(types, arg_tys[index], 6)) { /* an omitted argument has no type */
-      return false;
-    }
-  }
-  return true;
-}
-
-/* A constructor names each variable it could not infer; any other callee gets the one message. */
-static void report_uninferred(Body *body, const MsExpr *call, const Target *target, const MsInstance *instance) {
-  if (!target->constructor || instance->unbound.len == 0) { /* a constructor names each variable it left unbound */
-    ms_check_report(body->program, body->module, call->pos, MS_CHECK_TYPE,
-                    ms_string_from_span(ms_string_span(&instance->message)));
-    return;
-  }
-  for (size_t index = 0; index < instance->unbound.len; index++) {
-    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
-                     "cannot infer constructor type argument %N; write the type arguments, e.g. Box[Int](...), or annotate the binding",
-                     ms_ty_row(&body->program->types, instance->unbound.ptr[index])->name);
-  }
-}
-
-/* A callback that fixes nothing leaves a variable bound to itself: the callee's own, not the enclosing function's. */
-static void report_own_variables(Body *body, const MsExpr *call, const Target *target, const MsInstance *instance,
-                                 size_t before) {
-  MsTyList bound = {0};
-  bool missing = false;
-  for (size_t at = 0; at < target->vars.len && at < instance->args.len; at++) {
-    const MsTy arg = instance->args.ptr[at];
-    const bool own = arg == target->vars.ptr[at] && body_has_foreign_variable(body, arg);
-    ms_ty_list_push(&bound, own ? MS_TY_NONE : arg);
-    missing = missing || own;
-  }
-  if (missing && body_reports(body) && !body->quiet && body->program->diagnostics.len == before) { /* an argument's own error is the cause */
-    MsInstance failed = {0};
-    ms_check_missing_message(body->program, target->name, target->vars.ptr, bound.len, bound.ptr, &failed);
-    report_uninferred(body, call, target, &failed);
-    ms_instance_free(&failed);
-  }
-  ms_ty_list_free(&bound);
-}
-
-/* Arguments that imply different types for one variable: the one written later is the one that disagrees. */
-static void report_conflict(Body *body, const MsExpr *call, const Target *target, const MsInstance *instance,
-                            const MsTy *arg_tys, const Matched *matched, size_t before) {
-  const int32_t slot = matched->slot[instance->conflict];
-  if (!body_reports(body) || body->quiet || slot < 0) {
-    return;
-  }
-  const MsArg *arg = &call->u.call.args.ptr[slot];
-  const MsTy param = ms_ty_params(&body->program->types, target->sig)[instance->conflict].ty;
-  bool bare = false; /* a number for a bare variable waits for the other arguments, so it only mismatches */
-  for (size_t at = 0; at < target->vars.len; at++) {
-    bare = bare || target->vars.ptr[at] == param;
-  }
-  if (!(bare && arg->value->kind == MS_E_NUMBER)) {
-    ms_check_report(body->program, body->module, arg->pos, MS_CHECK_TYPE,
-                    ms_string_from_span(ms_string_span(&instance->message)));
-  }
-  for (size_t index = before; index < body->program->diagnostics.len; index++) { /* the argument already failed its type */
-    if (body->program->diagnostics.ptr[index].pos.offset == arg->value->pos.offset) {
-      return;
-    }
-  }
-  const MsTy wanted = ms_ty_subst(&body->program->types, param, target->vars.ptr, instance->args.ptr, target->vars.len);
-  MsStrBuild context = ms_strbuild_new();
-  argument_context(body, target, instance->conflict, &context);
-  body_check_assignable(body, arg->value, arg_tys[instance->conflict], wanted, ms_strbuild_span(&context));
-  ms_strbuild_free(&context);
-}
-
 /* The nodes typed while the callee's variables were open (a callback's first `return error(...)`) name them: now that
  * the call has its type arguments, they take them. */
 static void settle_typed(Body *body, const Target *target, const MsTyList *args) {
@@ -676,7 +556,7 @@ static MsTy finish_call(Body *body, const MsExpr *call, Target *target, const Ms
   MsTy partial = MS_TY_NONE; /* a constructor that left a variable unbound still has the parts the arguments fixed */
   MsTyList typed = {0};
   const MsTy *written = arg_tys; /* the arguments' own types, before any is held back from inference */
-  if (body->program->diagnostics.len > diagnostics_before && only_callback_diagnostics(body->program, diagnostics_before)) {
+  if (body->program->diagnostics.len > diagnostics_before && body_only_callback_diagnostics(body->program, diagnostics_before)) {
     /* a callback that could not be typed gives the call no evidence about its type arguments */
     for (size_t index = 0; index < matched->count; index++) {
       ms_ty_list_push(&typed, holds_invalid(&body->program->types, arg_tys[index], 6) ? MS_TY_NONE : arg_tys[index]);
@@ -720,29 +600,17 @@ static MsTy finish_call(Body *body, const MsExpr *call, Target *target, const Ms
         }
         instance.ty = ms_ty_subst(&body->program->types, target->sig, target->vars.ptr, instance.args.ptr, instance.args.len);
       }
-      report_own_variables(body, call, target, &instance, diagnostics_before);
+      body_report_own_variables(body, call, target, &instance, diagnostics_before);
       sig = instance.ty;
       settle_typed(body, target, &instance.args);
       wrap_to_expected(body, call, sig, arg_tys, matched);
     } else {
       instantiated = false;
       if (instance.conflict != SIZE_MAX) {
-        report_conflict(body, call, target, &instance, arg_tys, matched, diagnostics_before);
-      } else if ((expected == MS_TY_NONE || !holds_invalid(&body->program->types, expected, 6)) && uninferable(body, &instance, written, matched, diagnostics_before, target->sig)) {
-        report_uninferred(body, call, target, &instance);
-        if (target->constructor && instance.unbound.len != 0 && instance.args.len == target->vars.len) {
-          /* what the arguments did fix stays: `ok(1)` is a Result whose error type is the invalid marker */
-          partial = ms_ty_result(&body->program->types, ms_ty_subst(&body->program->types, target->sig, target->vars.ptr,
-                                                                    instance.args.ptr, instance.args.len));
-        }
-        /* the call's failure comes before the callbacks it could not type */
-        MsCheckDiagList *list = &body->program->diagnostics;
-        if (list->len > diagnostics_before + 1) {
-          const MsCheckDiag last = list->ptr[list->len - 1];
-          memmove(list->ptr + diagnostics_before + 1, list->ptr + diagnostics_before,
-                  (list->len - 1 - diagnostics_before) * sizeof last);
-          list->ptr[diagnostics_before] = last;
-        }
+        body_report_conflict(body, call, target, &instance, arg_tys, matched, diagnostics_before);
+      } else {
+        (void)body_report_inference_failure(body, call, target, &instance, written, matched, expected,
+                                            diagnostics_before, &partial);
       }
     }
   }
@@ -768,119 +636,6 @@ static void append_callee_name(const Body *body, MsStrBuild *out, const MsExpr *
   }
 }
 
-/* `Int("1")`: a primitive type is built from a literal or a standard function, not called. */
-static bool report_builtin_constructor(Body *body, const MsExpr *call) {
-  const MsExpr *callee = call->u.call.callee;
-  if (callee->kind != MS_E_NAME || body_find_local(body, callee->u.sym) != NULL) {
-    return false;
-  }
-  if (body_find_symbol(body, callee->u.sym) != NULL ||
-      ms_builtin_primitive(ms_names_span(body->program->names, callee->u.sym)) == MS_BUILTIN_NONE) {
-    return false;
-  }
-  const MsSpan name = ms_names_span(body->program->names, callee->u.sym);
-  for (size_t index = 0; index < body->program->diagnostics.len; index++) { /* a declaration reusing the name is rejected */
-    const MsCheckDiag *diag = &body->program->diagnostics.ptr[index];
-    const MsSpan message = ms_string_span(&diag->message);
-    MsStrBuild reused = ms_strbuild_new();
-    ms_check_appendf(body->program, &reused, "duplicate or intrinsic name %S;", name);
-    const bool match = diag->module == body->module && ms_span_starts_with(message, ms_strbuild_span(&reused));
-    ms_strbuild_free(&reused);
-    if (match) {
-      return true;
-    }
-  }
-  if (body_reports(body) && !body->quiet) {
-    const char *extra = ms_span_is_text(name, "String")
-                          ? "; make text with interpolation f\"{value}\" or value.to_string()"
-                          : ms_span_is_text(name, "Int")
-                                ? "; parse text with text.parse_int() (Int?); Float has truncate_to_int()"
-                                : ms_span_is_text(name, "Float")
-                                      ? "; convert an Int with value.to_float(); parse text with parse_float (import parse_float from \"@std/math/math.ms\")"
-                                      : "";
-    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
-                     "this type has no source constructor: %S is built in; write a literal or call a standard function that returns it%s",
-                     name, extra);
-  }
-  return true;
-}
-
-/* A call whose callee is a value that is not a function. */
-static void report_not_callable(Body *body, const MsExpr *call, const Target *target) {
-  for (uint32_t index = 0; index < call->u.call.args.len; index++) {
-    (void)body_expr(body, call->u.call.args.ptr[index].value, MS_TY_NONE);
-  }
-  if (!body_reports(body) || body->quiet) {
-    return;
-  }
-  ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
-                   "%S is not a function (it has type %T); only functions and methods can be called, so remove the (...) or call a function instead",
-                   target->name.len != 0 ? target->name : ms_span_of_text("callee"), target->sig);
-}
-
-/* `I(value)` where I is an interface: the value already passes wherever I is expected. Reports and answers true. */
-static bool report_interface_build(Body *body, const MsExpr *call, const Target *target) {
-  MsTyTable *types = &body->program->types;
-  if (target->nominal == MS_TY_NONE || ms_ty_kind(types, target->nominal) != MS_TY_CONTRACT) {
-    return false;
-  }
-  for (uint32_t index = 0; index < call->u.call.args.len; index++) {
-    (void)body_expr(body, call->u.call.args.ptr[index].value, MS_TY_NONE);
-  }
-  if (body_reports(body) && !body->quiet) {
-    const MsDef *def = body_def(body, target->nominal);
-    MsTy shown = target->nominal;
-    if (def != NULL && target->explicit_args.len == def->variables.len && def->variables.len != 0) {
-      shown = ms_ty_subst(types, target->nominal, def->variables.ptr, target->explicit_args.ptr, def->variables.len);
-    }
-    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
-                     "%T is an interface and cannot be constructed; a type whose methods match %T passes wherever %T is expected, so pass the value directly",
-                     shown, shown, shown);
-  }
-  return true;
-}
-
-/* `A()` where A is a constant: the parentheses are the mistake. Reports it and answers true. */
-static bool report_constant_call(Body *body, const MsExpr *call) {
-  const MsExpr *callee = call->u.call.callee;
-  const MsSymbol *symbol = callee->kind == MS_E_NAME && body_find_local(body, callee->u.sym) == NULL
-                               ? body_find_symbol(body, callee->u.sym)
-                               : NULL;
-  if (symbol == NULL || symbol->decl == NULL || symbol->decl->kind != MS_D_CONST) {
-    return false;
-  }
-  for (uint32_t index = 0; index < call->u.call.args.len; index++) {
-    (void)body_expr(body, call->u.call.args.ptr[index].value, MS_TY_NONE);
-  }
-  if (body_reports(body) && !body->quiet) {
-    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
-                     "%N is a constant, not a function; remove the parentheses and write %N",
-                     callee->u.sym, callee->u.sym);
-  }
-  return true;
-}
-
-/* `some(value)`: a nullable has no `some` constructor; a plain value converts where a `T?` is expected. The
- * arguments are read so their own errors still show. */
-static bool report_optional_some(Body *body, const MsExpr *call, const Target *target) {
-  const MsExpr *callee = call->u.call.callee;
-  if (target->ref.kind != MS_REF_CASE || callee->kind != MS_E_NAME ||
-      !ms_span_is_text(ms_names_span(body->program->names, callee->u.sym), "some") ||
-      !ms_ty_is(&body->program->types, target->ref.owner, MS_BUILTIN_Nullable)) {
-    return false;
-  }
-  for (uint32_t index = 0; index < call->u.call.args.len; index++) {
-    (void)body_expr(body, call->u.call.args.ptr[index].value, MS_TY_NONE);
-  }
-  if (body_reports(body) && !body->quiet) {
-    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
-                     "there is no some(...); a plain value converts where a T? is "
-                     "expected, so pass it directly, or annotate the binding, e.g. "
-                     "x Int? := 5");
-  }
-  return true;
-}
-
 MsTy body_call(Body *body, const MsExpr *expr, MsTy expected) {
   Target target = {0};
   MsTy result = MS_TY_NONE;
@@ -894,7 +649,7 @@ MsTy body_call(Body *body, const MsExpr *expr, MsTy expected) {
   target.name = ms_strbuild_span(&target.name_text);
   target.nargs = expr->u.call.args.len;
   if (body_resolve_target(body, callee, expected, &target)) {
-    if (report_optional_some(body, expr, &target)) {
+    if (body_report_optional_some(body, expr, &target)) {
       body_target_free(&target);
       return MS_TY_NONE;
     }
@@ -938,15 +693,8 @@ MsTy body_call(Body *body, const MsExpr *expr, MsTy expected) {
       }
       result = ms_ty_is(types, plain, MS_BUILTIN_Result) ? plain : result;
     }
-  } else if (target.sig != MS_TY_NONE && !ms_ty_is_invalid(&body->program->types, target.sig) &&
-             ms_ty_kind(&body->program->types, target.sig) != MS_TY_FUNCTION) {
-    report_not_callable(body, expr, &target);
-  } else if (report_interface_build(body, expr, &target)) {
-    /* an interface is not constructed: reported, and the arguments are read */
-  } else if (report_constant_call(body, expr)) {
-    /* a constant is not called: reported, and the arguments are read */
-  } else if (report_builtin_constructor(body, expr)) {
-    /* a built-in type has no source constructor: reported, and the arguments are left alone */
+  } else if (body_report_call_fallback(body, expr, &target)) {
+    /* fallback diagnostic reported */
   } else {
     body_fix_removed_nullable_call(body, expr);
     const bool quiet = body->quiet; /* an unknown callee gives its arguments no context to report against */

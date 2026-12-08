@@ -5,7 +5,6 @@
  * an expected interface, or when either side is still open or invalid (an inference gap or an error already
  * reported). The message carries the oracle's hint and, where the oracle offers one, a repairing edit. */
 #include "compiler/check/body.h"
-#include "compiler/check/externs_shared.h"
 #include "compiler/check/methods.h"
 #include "compiler/syntax/walk.h"
 
