@@ -259,7 +259,7 @@ static int build_type_rule(MsArena *arena, MsInvocation *invocation, const MsRaw
   const bool debug = ms_span_is_text(invocation->command, "run") || ms_span_is_text(invocation->command, "test");
   const MsBuildType fallback = debug ? MS_BUILD_DEBUG : MS_BUILD_RELEASE;
   if (!ms_build_type_parse(raw->build_type_name, fallback, &invocation->build_type)) {
-    return ms_usage_error(arena, ms_message_format(arena, "unknown build type %S; expected Debug, Release, or MinSizeRel",
+    return ms_usage_error(arena, ms_message_format(arena, "unknown build type %S; expected Debug, Release, MinSizeRel, or ReleaseFast",
                                                    ms_invocation_quote(arena, raw->build_type_name), (MsSpan){0}));
   }
   return 0;

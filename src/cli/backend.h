@@ -15,6 +15,7 @@ typedef struct BackendOptions {
   bool verify_final; /* verify it once, when the passes are done (cheaper than `verify`) */
   bool tests;    /* start at the test entry (ms_lower_tests) instead of `main` */
   bool bench;    /* with `tests`: the program's `bench` blocks run as the tests (ms_lower_benches) */
+  bool unchecked; /* leave out the bounds checks of lists, bytes and strings (ReleaseFast) */
   bool count_ops; /* each block counts its operations (`ms bench --ops`) */
   uint32_t wide_leaves; /* a value of more leaves than this lives in a stack cell; 0 for never */
   bool poison_slots;    /* EmitOptions.poison_slots */

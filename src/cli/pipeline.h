@@ -8,7 +8,7 @@
 #include "compiler/check/program.h"
 #include "compiler/project/project.h"
 
-typedef enum MsBuildType { MS_BUILD_DEBUG, MS_BUILD_RELEASE, MS_BUILD_MINSIZEREL } MsBuildType;
+typedef enum MsBuildType { MS_BUILD_DEBUG, MS_BUILD_RELEASE, MS_BUILD_MINSIZEREL, MS_BUILD_RELEASEFAST } MsBuildType;
 
 typedef struct MsLinkRequest {
   MsCheckProgram *program; /* checked, without diagnostics */

@@ -28,7 +28,7 @@ Options:
   --list              List selected benches without running them
   --fail-fast         Stop after the first failed bench
   --repeat <count>     Run the selected benches count times
-  --build-type <level>  Debug, Release, or MinSizeRel (case-insensitive); benchmark with the default Release
+  --build-type <level>  Debug, Release, MinSizeRel, or ReleaseFast (case-insensitive); benchmark with the default Release
   --link <file>         Link an object or static library that defines `extern fn` symbols (repeatable)
   --static              Linux: link a static musl executable instead of the system glibc
   -h, --help  Show this help without executing the command

@@ -146,7 +146,7 @@ static int timeout_or_filter(Parser *p, MsSpan flag, bool inline_value, MsSpan i
 static int build_type_option(Parser *p, bool inline_value, MsSpan inline_text) {
   MsSpan value = {0};
   if (!required_value(p, inline_value, inline_text, &value)) {
-    return usage(p, "--build-type requires a build type; use Debug, Release, or MinSizeRel", (MsSpan){0}, (MsSpan){0});
+    return usage(p, "--build-type requires a build type; use Debug, Release, MinSizeRel, or ReleaseFast", (MsSpan){0}, (MsSpan){0});
   }
   if (p->raw.build_type_name.len > 0) {
     return usage(p, "--build-type may only be specified once; remove the duplicate flag", (MsSpan){0}, (MsSpan){0});

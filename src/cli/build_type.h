@@ -4,7 +4,7 @@
 
 #include "cli/pipeline.h"
 
-/* "Debug", "Release" or "MinSizeRel". */
+/* "Debug", "Release", "MinSizeRel" or "ReleaseFast". */
 const char *ms_build_type_name(MsBuildType type);
 
 /* The level `name` spells, ignoring case; an empty name is `fallback`. False for any other name. */
