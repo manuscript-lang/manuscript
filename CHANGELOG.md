@@ -7,5 +7,6 @@ Versions are dates: `2026.12.0` is the first release of December 2026. From that
 First public release.
 
 - Install from the [getting started](documentation/learn/getting-started.md) page, or build the development compiler with `make build` (CMake, Ninja, and clang). The binary is `.artifacts/build/ci/src/cli/ms`.
+- Bitwise operators `& | ^ ~ << >> >>>` work on every integer type; there are no `bit_and` or `shift_left` functions, and `|` is bitwise or, not a pipe. Shifts take an `Int` count, a negative count faults, and 64 or more gives 0 (or -1 for `>>` of a negative value).
 - `ms init`, `ms run`, `ms check`, `ms fmt`, `ms test`, `ms build`, and `ms map` are the commands a new project uses.
 - One `ms` binary holds the compiler, standard library, and runtime. `ms build` writes a native executable.
