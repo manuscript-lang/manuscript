@@ -207,4 +207,11 @@ bool mir_opt_has_flag(MirLayouts *layouts, MirTy opt);
 /* Whether values of `ty` have the string layout: `String`, and `String?`. */
 bool mir_is_str_like(const MirLayouts *layouts, MirTy ty);
 
+/* Layout queries shared by emit and emit_cl. */
+uint32_t mir_slot_bytes(MirLayouts *layouts, MirTy ty);
+bool mir_rt_scalar_option(MirLayouts *layouts, MirTy ty);
+bool mir_func_emit_ok(MirLayouts *layouts, const MirFunc *func, const char **why);
+bool mir_record_field_span(MirLayouts *layouts, MirTy ty, uint32_t field, uint32_t *start, uint32_t *count);
+uint32_t *mir_block_offsets(MsArena *arena, const MirShape *shape);
+
 #endif
