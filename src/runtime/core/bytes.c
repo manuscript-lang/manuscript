@@ -123,7 +123,7 @@ void msrt_bytesbuilder_reserve(MsBytes *b, int64_t extra) {
   }
 }
 
-/* `set(index, value)`: overwrites one appended byte; negative indexes count from the end. */
+/* `set(index, value)`: overwrites one appended byte. */
 void msrt_bytesbuilder_set(MsBytes *b, int64_t index, int64_t value) {
   size_t position = 0;
   if (!ms_resolve_index(b->len, index, &position)) {

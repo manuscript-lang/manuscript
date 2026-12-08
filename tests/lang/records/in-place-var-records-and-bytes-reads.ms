@@ -55,14 +55,14 @@ fn replace_whole(var c Cursor) Void {
 	c = Cursor("abc".to_bytes(), 1, 3, "swapped", [], false)
 }
 
-test "bytes reads index, wrap negative and use defaults" {
+test "bytes reads index and use defaults" {
 	b := "hello".to_bytes()
 	expect_equal(b[0].to_int(), 104)?
-	expect_equal(b[-1].to_int(), 111)?
+	expect_equal(b[4].to_int(), 111)?
 	expect_equal(b.get_or(1, 7).to_int(), 101)?
 	expect_equal(b.get_or(9, 7).to_int(), 7)?
 	expect_equal(b.get_or(-9, 3).to_int(), 3)?
-	expect_equal(b.get_or(-5, 3).to_int(), 104)?
+	expect_equal(b.get_or(0, 3).to_int(), 104)?
 	expect_equal(b[2], 108)?
 }
 

@@ -75,7 +75,7 @@ fn checked_expansion() Void! {
 test "list methods mutate explicit clones and remain typed" {
 	original := [3, 1, 2, 1]
 	alias := original.clone()
-	expect_equal(original[-1], 1)?
+	expect_equal(original[original.length() - 1], 1)?
 
 	absent Int? := null
 	expect_equal(original.get_or(index: -9223372036854775808, default: -1), -1)?
@@ -100,7 +100,7 @@ test "list methods mutate explicit clones and remain typed" {
 	expect_equal(chain_1, [0, 3, 1, 2, 1])?
 
 	var chain_2 = original.clone()
-	chain_2.set(index: -1, value: 9)
+	chain_2.set(index: 3, value: 9)
 	expect_equal(chain_2, [3, 1, 2, 9])?
 
 	var chain_3 = original.clone()
@@ -329,7 +329,7 @@ test "string methods use Unicode scalars" {
 
 test "bytes have analogous immutable operations" {
 	data := Bytes([1, 2, 3, 2])
-	expect_equal(data.get(index: -1), 2)?
+	expect_equal(data.get(index: 3), 2)?
 
 	missing Int? := null
 	expect_equal(data.get_or(index: -9223372036854775808, default: 255), 255)?
@@ -341,7 +341,7 @@ test "bytes have analogous immutable operations" {
 	expect_true(data.ends_with(suffix: Bytes([3, 2])))?
 	expect_equal(data.slice(start: 1, end: 3).get(), Bytes([2, 3]))?
 	expect_equal(data.reversed(), Bytes([2, 3, 2, 1]))?
-	expect_equal(data.with_value(index: -1, value: 255), Bytes([1, 2, 3, 255]))?
+	expect_equal(data.with_value(index: 3, value: 255), Bytes([1, 2, 3, 255]))?
 	expect_true(Bytes([]).is_empty())?
 	expect_true(not data.is_empty())?
 	expect_equal(data, Bytes([1, 2, 3, 2]))?

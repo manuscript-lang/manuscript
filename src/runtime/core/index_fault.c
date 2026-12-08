@@ -21,10 +21,10 @@ void msrt_post_collection_index(const char *operation, int64_t length, int64_t i
     ms_strbuild_append_text(&message, ": index has no valid value for an empty collection, found ");
   } else {
     ms_strbuild_append_text(&message, ": index must be between ");
-    ms_strbuild_append_i64(&message, -length);
+    ms_strbuild_append_i64(&message, 0);
     ms_strbuild_append_text(&message, " and ");
     ms_strbuild_append_i64(&message, length - 1);
-    ms_strbuild_append_text(&message, " (negative indexes count from the end), found ");
+    ms_strbuild_append_text(&message, ", found ");
   }
   ms_strbuild_append_i64(&message, index);
   ms_fault_post_built(MS_FAULT_KIND_INDEX_OUT_OF_RANGE, &message);
@@ -58,10 +58,10 @@ void msrt_post_list_index(int64_t operation, int64_t index, int64_t length) {
   MsStrBuild message = ms_strbuild_new();
   ms_strbuild_append_text(&message, name);
   ms_strbuild_append_text(&message, ": index must be between ");
-  ms_strbuild_append_i64(&message, -length);
+  ms_strbuild_append_i64(&message, 0);
   ms_strbuild_append_text(&message, " and ");
   ms_strbuild_append_i64(&message, highest);
-  ms_strbuild_append_text(&message, " (negative indexes count from the end), found ");
+  ms_strbuild_append_text(&message, ", found ");
   ms_strbuild_append_i64(&message, index);
   ms_fault_post_built(MS_FAULT_KIND_INDEX_OUT_OF_RANGE, &message);
 }

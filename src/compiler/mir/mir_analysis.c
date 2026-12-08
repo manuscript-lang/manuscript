@@ -11,7 +11,7 @@ static uint32_t block_count(const MirFunc *func) { return (uint32_t)func->blocks
 
 static bool result_is_borrow(const MirModule *module, const MirFunc *func, const MirInst *inst) {
   switch ((MirOp)inst->op) {
-  case MOP_TypeGet: case MOP_AltGet: case MOP_ListGet: case MOP_ListGetNn: case MOP_ListGetU:
+  case MOP_TypeGet: case MOP_AltGet: case MOP_ListGet: case MOP_ListGetU:
   case MOP_OptGet: case MOP_ClosureCap: case MOP_Load: case MOP_StrLit:
   case MOP_BytesLit: case MOP_ListConstView: case MOP_OptView: case MOP_OptViewAt:
   case MOP_AltPlain: case MOP_OptNone:

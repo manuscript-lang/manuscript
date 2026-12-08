@@ -59,7 +59,7 @@ fn Bytes.split(separator Bytes) List[Bytes] {
 }
 
 /*
-Selects [start, end) in bytes; negative bounds are relative to the end.
+Selects [start, end) in bytes.
 Bounds outside 0 <= start <= end <= length() return an `Error` of kind `ERANGE`.
 The result is a new copy; `view` borrows instead.
 */
@@ -68,27 +68,23 @@ fn Bytes.slice(start, end Int) Bytes! {
 }
 
 /*
-Borrows [start, end) of the receiver without copying; negative bounds are relative to the end.
+Borrows [start, end) of the receiver without copying.
 Bounds outside 0 <= start <= end <= length() raise a fault. Like `xs[i]`, the result borrows
 the receiver, which cannot change while the view is used; `.clone()` keeps the bytes.
 */
 fn hold Bytes.view(start, end Int) &Bytes { ... }
 
-// Returns an unsigned byte; negative indexes are relative to the end. An
+// Returns an unsigned byte. An
 // out-of-range index raises a fault.
 fn Bytes.get(index Int) UInt8 {
 	return self[index]
 }
 
-// Returns an unsigned byte, or `default` when the index is out of range; negative
-// indexes are relative to the end.
+// Returns an unsigned byte, or `default` when the index is out of range.
 fn Bytes.get_or(index Int, default UInt8) UInt8 {
-	count := self.length()
-	position := if index < 0 { count + index } else { index }
-	if position >= 0 and position < count {
-		return self[position]
+	if index >= 0 and index < self.length() {
+		return self[index]
 	}
-
 	return default
 }
 
@@ -149,7 +145,7 @@ fn Bytes.reversed() Bytes {
 	return out.build()
 }
 
-// Returns a copy with one byte replaced; negative indexes are relative to the end.
+// Returns a copy with one byte replaced.
 // An out-of-range index faults.
 fn Bytes.with_value(index Int, value UInt8) Bytes {
 	return msrt_bytes_with_value(self, index, value.to_int())
@@ -398,19 +394,19 @@ fn var BytesBuilder.reserve(extra Int) Void {
 	msrt_bytesbuilder_reserve(self, extra)
 }
 
-// Borrows [start, end) of the appended bytes without copying; negative bounds are
-// relative to the end. Bounds outside 0 <= start <= end <= length() fault. The builder
+// Borrows [start, end) of the appended bytes without copying.
+// Bounds outside 0 <= start <= end <= length() fault. The builder
 // cannot change while the view is used.
 fn hold BytesBuilder.view(start, end Int) &Bytes { ... }
 
-// Returns the appended byte at `index`; negative indexes are relative to the end. An
+// Returns the appended byte at `index`. An
 // out-of-range index faults.
 fn BytesBuilder.get(index Int) UInt8 {
 	return self.view(0, self.length())[index]
 }
 
 // Overwrites the appended byte at `index` in place, for patching a length prefix or
-// header after the content is written. Negative indexes are relative to the end; an
+// header after the content is written. An
 // out-of-range index faults.
 fn var BytesBuilder.set(index Int, value UInt8) Void {
 	msrt_bytesbuilder_set(self, index, value.to_int())

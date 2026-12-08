@@ -34,7 +34,7 @@ test "view borrows a range without copying" {
 	middle := data.view(1, 4)
 	expect_equal(middle.length(), 3)?
 	expect_equal(middle[0], 2)?
-	expect_equal(data.view(-2, 5).clone(), Bytes([4, 5]))?
+	expect_equal(data.view(3, 5).clone(), Bytes([4, 5]))?
 	expect_equal(data.view(2, 2).length(), 0)?
 
 	kept := middle.clone()

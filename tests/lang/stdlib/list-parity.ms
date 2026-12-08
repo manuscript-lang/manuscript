@@ -31,9 +31,9 @@ test "List insert mutates in place" {
 	values.insert(0, 0)
 	values.insert(5, 5)
 	expect_equal(values, [0, 1, 2, 3, 4, 5])?
-	values.insert(-1, 9)
+	values.insert(values.length() - 1, 9)
 	expect_equal(values, [0, 1, 2, 3, 4, 9, 5])?
-	values.insert(-7, 8)
+	values.insert(0, 8)
 	expect_equal(values, [8, 0, 1, 2, 3, 4, 9, 5])?
 
 	var empty List[String] = []

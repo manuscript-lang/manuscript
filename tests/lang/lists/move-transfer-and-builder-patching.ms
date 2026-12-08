@@ -53,7 +53,7 @@ test "builder length, clear, reserve, get, set and view" {
 	out.set(0, 2)
 	expect_equal(out.length(), 6)?
 	expect_equal(out.get(0), 2)?
-	expect_equal(out.get(-1), 105)?
+	expect_equal(out.get(out.length() - 1), 105)?
 	expect_equal(out.view(4, 6).decode_utf8() or "", "hi")?
 	out.clear()
 	expect_equal(out.length(), 0)?

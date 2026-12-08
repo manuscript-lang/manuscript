@@ -207,7 +207,7 @@ void body_check_constant_index(Body *body, const MsExpr *expr, const MsExpr *lis
     return;
   }
   const Wide length = (Wide)list->u.list.len;
-  if (value < length && value >= -length) {
+  if (value < length && value >= 0) {
     return;
   }
   MsStrBuild text = ms_strbuild_new();

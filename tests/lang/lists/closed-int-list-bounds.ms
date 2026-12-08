@@ -34,11 +34,11 @@ fn self_overflow() Int {
 	var i = 0
 
 	while i < 2 {
-		values.append(values[-1] + 9223372036854775807)
+		values.append(values[values.length() - 1] + 9223372036854775807)
 		i += 1
 	}
 
-	return values[-1]
+	return values[values.length() - 1]
 }
 
 fn peer_overflow() Int {
@@ -47,12 +47,12 @@ fn peer_overflow() Int {
 	var i = 0
 
 	while i < 2 {
-		values.append(peer[-1])
-		peer.append(values[-1] + 1)
+		values.append(peer[peer.length() - 1])
+		peer.append(values[values.length() - 1] + 1)
 		i += 1
 	}
 
-	return peer[-1]
+	return peer[peer.length() - 1]
 }
 
 fn prefix_overflow() Int {
@@ -107,7 +107,7 @@ test "closed list reads preserve defaults and evaluation order" {
 			10,
 		)?
 	)
-	expect_equal(values.get_or(-1, effect(visits, 8)), 20)?
+	expect_equal(values.get_or(values.length() - 1, effect(visits, 8)), 20)?
 	expect_equal(values.get_or(3, effect(visits, 9)), 9)?
 	expect_equal(visits, [7, 0, 8, 9])?
 }

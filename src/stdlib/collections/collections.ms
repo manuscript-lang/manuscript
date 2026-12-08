@@ -10,14 +10,9 @@ export type List[T] {
 	reserve Int?
 }
 
-// Returns an element, or `default` when the index is out of range; negative indexes
-// are relative to the end.
+// Returns an element, or `default` when the index is out of range.
 fn hold List[T].get_or(index Int, hold default T) &T {
-	count := self.length()
-	offset := if index < 0 { count } else { 0 }
-	position := index + offset
-	if position >= 0 and position < count { return self[position] }
-
+	if index >= 0 and index < self.length() { return self[index] }
 	return default
 }
 
@@ -30,7 +25,7 @@ fn hold List[T].first() &T? {
 // Returns the last element, or `null` when the list is empty.
 fn hold List[T].last() &T? {
 	if self.is_empty() { return null }
-	return self[-1]
+	return self[self.length() - 1]
 }
 
 // Reports whether the list has no elements.
@@ -40,29 +35,27 @@ fn List[T].is_empty() Bool { ... }
 // later.
 fn var List[T].prepend(move value T) Void { ... }
 
-// Inserts `value` before `index` in place; negative indexes count from the end.
-// Requires -length() <= index <= length(). An index of length() appends; any other
-// invalid index faults.
+// Inserts `value` before `index` in place. Requires 0 <= index <= length(). An index
+// of length() appends; any other index faults.
 fn var List[T].insert(index Int, move value T) Void { ... }
 
 // Removes and returns the last element in place, or `null` for an empty list.
 fn var List[T].pop() T? { ... }
 
-// Replaces an element in place; negative indexes count from the end.
-// Invalid indexes fault.
+// Replaces an element in place. An index outside 0 <= index < length() faults.
 fn var List[T].set(index Int, move value T) Void { ... }
 
 // Stores `value` at `index` in place and returns the element that was there. Both
-// move without copying. Negative indexes count from the end; invalid indexes fault.
+// move without copying. An index outside 0 <= index < length() faults.
 fn var List[T].replace(index Int, move value T) T { ... }
 
 // Exchanges the elements at `i` and `j` in place without copying them; equal indexes
-// change nothing. Negative indexes count from the end; invalid indexes fault.
+// change nothing. An index outside 0 <= index < length() faults.
 fn var List[T].swap(i, j Int) Void { ... }
 
 /*
-Removes the element at `index` in place; negative indexes count from the end.
-Invalid indexes fault.
+Removes the element at `index` in place. An index outside 0 <= index < length()
+faults.
 Later elements shift down. Values left in spare backing capacity are not cleared.
 */
 fn var List[T].remove(index Int) Void { ... }
@@ -234,8 +227,7 @@ fn List[T Clonable].clone() List[T] { ... }
 
 // Returns the elements in [start, end) as a view of this list: it keeps the list
 // unchangeable until its last use, and nothing is copied. Use `.clone()` to keep it.
-// Negative bounds are relative to the end; bounds outside 0 <= start <= end <=
-// length() return an `Error` of kind `ERANGE`.
+// Bounds outside 0 <= start <= end <= length() return an `Error` of kind `ERANGE`.
 fn hold List[T].slice(start, end Int) &List[T]! { ... }
 
 // Returns a new list with copies of the first `count` elements, or of all of them
@@ -335,8 +327,8 @@ fn hold List[T].find_last(predicate fn(T) Bool) &T? {
 }
 
 // Sets the elements in [start, end) to copies of `value` in place. Bounds must
-// satisfy 0 <= start <= end <= length(); a negative or larger bound faults instead
-// of counting from the end. An empty range changes nothing.
+// satisfy 0 <= start <= end <= length(); a negative or larger bound faults.
+// An empty range changes nothing.
 fn var List[T Clonable].fill(move value T, start, end Int) Void { ... }
 
 // Copies the elements in [start, end) to begin at index `target`, in place. The

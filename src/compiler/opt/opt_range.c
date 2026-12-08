@@ -7,8 +7,7 @@
  *    interval fits in `i64`;
  *  - `sdiv.chk`/`srem.chk` become `sdiv`/`srem` when the divisor is provably nonzero and not `-1`
  *    (or the dividend is provably not `i64::MIN`);
- *  - `list.get` becomes `list.get.nn` when the index is provably non-negative, and `list.get.u` when
- *    it is also provably below the length;
+ *  - `list.get` becomes `list.get.u` when the index is provably non-negative and below the length;
  *  - `icmp` with a decided result becomes `bconst`, a `br_if` on a decided condition becomes `br`,
  *    and `switch` cases outside the scrutinee's interval are dropped.
  *
@@ -169,7 +168,7 @@ static void rg_init_squares(RgFa *fa) {
 
 static bool rg_is_element_access(MirOp op) {
   switch (op) {
-  case MOP_ListGet: case MOP_ListGetNn: case MOP_ListGetU:
+  case MOP_ListGet: case MOP_ListGetU:
   case MOP_ListSetU: case MOP_ListAddr: case MOP_ListAddrU:
     return true;
   default:
@@ -607,7 +606,7 @@ static bool rg_has_work(const MirFunc *f) {
       switch ((MirOp)blk->insts.ptr[ii].op) {
       case MOP_ListLen: case MOP_IAddChk: case MOP_ISubChk: case MOP_IMulChk:
       case MOP_UAddChk: case MOP_USubChk: case MOP_UMulChk: case MOP_INegChk:
-      case MOP_SDivChk: case MOP_SRemChk: case MOP_ListGet: case MOP_ListGetNn:
+      case MOP_SDivChk: case MOP_SRemChk: case MOP_ListGet:
       case MOP_ListAddr: case MOP_ICmp:
         return true;
       default:

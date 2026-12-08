@@ -136,13 +136,10 @@ fn Deque[T].length() Int {
 	return self.size
 }
 
-// Returns the value at `index` counted from the front, or `null` when out of range;
-// negative indexes count from the back, as `xs[i]` does.
+// Returns the value at `index` counted from the front, or `null` when out of range.
 fn hold Deque[T].get(index Int) &T? {
-	at := if index < 0 { index + self.size } else { index }
-	if at < 0 or at >= self.size { return null }
-
-	return self.slots[slot_of(self, at)]
+	if index < 0 or index >= self.size { return null }
+	return self.slots[slot_of(self, index)]
 }
 
 // Doubles the ring buffer. A full buffer holds the values from `start` to the end,

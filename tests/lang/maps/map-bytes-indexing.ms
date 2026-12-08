@@ -42,8 +42,8 @@ test "bytes index" {
 	data := "abc".to_bytes()
 	expect_equal(data[0], 97)?
 	expect_equal(data[2], 99)?
-	expect_equal(data[-1], 99)?
-	expect_equal(data[-3], 97)?
+	expect_equal(data[data.length() - 1], 99)?
+	expect_equal(data[data.length() - 3], 97)?
 }
 // expect-exit: 0
 // expect-tests: passed=4 failed=0

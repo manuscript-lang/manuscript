@@ -50,7 +50,7 @@ When constant operands make a fault certain, `ms check` reports an error instead
 
 - Integer `+ - * / %` over literals whose result leaves the operand type's range (`9223372036854775807 + 1`).
 - Integer `/` or `%` by a constant zero (`n / 0`, `n % (2 - 2)`).
-- A constant index outside a list literal (`[1, 2][2]`; negative indexes count from the end, so `[1, 2][-3]` is outside too).
+- A constant index outside a list literal (`[1, 2][2]` or `[1, 2][-1]`).
 
 Only literals and arithmetic over literals are folded. Values that arrive through bindings, parameters, or calls are checked at run time. To demonstrate a fault in a test, make the operand a runtime value.
 

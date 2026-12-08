@@ -113,7 +113,7 @@ static SvPlan plan_of(const MirModule *m, const MirFunc *f, MirBlock blk_index, 
         first_only = false; /* a read of an element that is not known to be the first */
         continue;
       }
-      if ((inst->op == MOP_ListGet || inst->op == MOP_ListGetNn) && inst->nargs == 2 && inst->args[0] == l &&
+      if (inst->op == MOP_ListGet && inst->nargs == 2 && inst->args[0] == l &&
           inst->args[1] != l) {
         const bool here = b == blk_index && i > call && only_computes(blk, call + 1, i);
         const bool past_site = after != MIR_NONE && b == after && only_computes(blk, 0, i);

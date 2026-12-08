@@ -43,7 +43,7 @@ fn node_at(hold xs List[Node], i Int) &Node? {
 test "get and a map entry of recursive nodes borrow in place" {
 	xs := chain()
 	expect_equal(value_of(node_at(xs, 1)), 3)?
-	expect_equal(value_of(node_at(xs, -1)), 3)?
+	expect_equal(value_of(node_at(xs, 1)), 3)?
 
 	m Map[String, Node] := {"a": xs[0].clone()}
 	expect_equal(value_of(m.get("a")), 1)?

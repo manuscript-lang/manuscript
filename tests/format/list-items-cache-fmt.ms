@@ -19,13 +19,13 @@ test "indexed loops over a list read and write through the shared storage" {
 	expect_equal(flags, [true, true, false, true, false, true])?
 }
 
-test "negative indexes inside a cached loop count from the end" {
+test "an index counted back from the length inside a cached loop" {
 	values := [10, 20, 30]
 	var total = 0
 	var i = 1
 
 	while i <= 3 {
-		total += values[-i]
+		total += values[values.length() - i]
 		i += 1
 	}
 
