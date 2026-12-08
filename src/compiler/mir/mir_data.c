@@ -23,7 +23,8 @@ uint32_t mird_add_sym(DataCx *cx, const MirDataSym *sym) {
 MsSpan mird_name(DataCx *cx, const char *kind, uint32_t n) {
   char buf[64];
   const int len = snprintf(buf, sizeof buf, "ms.%s.%u", kind, n);
-  return ms_arena_copy(&cx->module->arena, ms_span_of((const uint8_t *)buf, len > 0 ? (size_t)len : 0));
+  const size_t nbytes = len > 0 ? ((size_t)len < sizeof buf ? (size_t)len : sizeof buf - 1) : 0;
+  return ms_arena_copy(&cx->module->arena, ms_span_of((const uint8_t *)buf, nbytes));
 }
 
 /* ---- constants ---- */
@@ -220,7 +221,8 @@ static void visit_unit(DataCx *cx, const MirFunc *func, const MirInst *inst) {
   mir_put_le64(bytes, case_index);
   char buf[64];
   const int len = snprintf(buf, sizeof buf, "ms.unit.%u.%u", alt, case_index);
-  const MirDataSym sym = {.name = ms_arena_copy(&cx->module->arena, ms_span_of((const uint8_t *)buf, len > 0 ? (size_t)len : 0)),
+  const size_t nbytes = len > 0 ? ((size_t)len < sizeof buf ? (size_t)len : sizeof buf - 1) : 0;
+  const MirDataSym sym = {.name = ms_arena_copy(&cx->module->arena, ms_span_of((const uint8_t *)buf, nbytes)),
                           .size = size, .align = 8, .bytes = ms_span_of(bytes, size)};
   mir_unit_list_push(&cx->data->units, (MirUnit){alt, case_index, mird_add_sym(cx, &sym)});
 }

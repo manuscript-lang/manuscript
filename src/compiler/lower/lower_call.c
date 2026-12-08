@@ -224,7 +224,7 @@ static bool lower_args(LowerFn *fn, const MsExpr *expr, const MsCall *call, MirV
       }
       if (index == 0 && native && call->callee.kind == MS_REF_NATIVE && call->arg_count > 1 && want == LW_BORROW && written != NULL &&
           written->kind == MS_E_LIST && out[index] != MIR_NONE && fn_fresh_owner(fn, out[index])) {
-        receiver_slot = fn_pending_own(fn, fn_node_checked(fn, written->id), out[index]);
+        receiver_slot = fn_pending_own(fn, fn_subst(fn, fn_read_type(fn, written)), out[index]);
         if (receiver_slot != MIR_NONE) {
           out[index] = mir_b_load(&fn->b, receiver_slot, mir_b_ty(&fn->b, out[index]));
         }
@@ -232,7 +232,7 @@ static bool lower_args(LowerFn *fn, const MsExpr *expr, const MsCall *call, MirV
       if (want == LW_MOVE && out[index] != MIR_NONE && written != NULL &&
           (written->kind == MS_E_CALL || written->kind == MS_E_LIST || (written->kind == MS_E_NAME && ms_facts_use(fn->facts, written->id) == MS_USE_MOVE)) &&
           (step + 1 < call->arg_count || held_across(call, native))) {
-        MsTy checked = fn_node_checked(fn, written->id);
+        MsTy checked = fn_subst(fn, fn_read_type(fn, written));
         if (in_params && fn_type(fn, checked) != mir_b_ty(&fn->b, out[index])) {
           checked = fn_subst(fn, param_ms_ty);
         }

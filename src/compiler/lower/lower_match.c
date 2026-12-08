@@ -386,9 +386,10 @@ MirValue fn_match(LowerFn *fn, const MsExpr *expr, LowerWant want) {
     return MIR_NONE;
   }
   if (!match.joined) {
+    const MirValue unit = mir_b_unit(&fn->b);
     mir_b_unreachable(&fn->b);
     fn->terminated = true;
-    return mir_b_unit(&fn->b);
+    return unit;
   }
   if (!match.has_result) {
     return mir_b_unit(&fn->b);
