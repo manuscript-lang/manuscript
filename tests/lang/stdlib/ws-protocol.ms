@@ -8,12 +8,6 @@ import (
 	panic from "@std/core.ms",
 	base64_encode from "@std/data/encoding.ms",
 	CompressionFormat, decompress from "@std/io/archive.ms",
-	bit_and,
-	bit_not,
-	bit_or,
-	bit_xor,
-	shift_left,
-	shift_right_unsigned from "@std/math/math.ms",
 	HttpExchange, HttpServerOptions from "@std/net/http.ms",
 	Connection, Listener, connect, listen, serve, web_socket from "@std/net/net.ms",
 	WebSocketKind, WebSocketMessage, WebSocketOptions from "@std/net/websocket.ms",
@@ -29,20 +23,20 @@ fn write_bytes_flush(var connection Connection, data Bytes) Void! {
 }
 
 fn u32(v Int) Int {
-	return bit_and(v, 4294967295)
+	return v & 4294967295
 }
 
 fn rol32(v, n Int) Int {
 	x := u32(v)
-	return u32(bit_or(shift_left(x, n), shift_right_unsigned(x, 32 - n)))
+	return u32((x << n) | (x >>> (32 - n)))
 }
 
 fn append_u32_be(var out BytesBuilder, v Int) Void {
 	x := u32(v)
-	out.append(shift_right_unsigned(x, 24).to_uint8() or 0)
-	out.append(bit_and(shift_right_unsigned(x, 16), 255).to_uint8() or 0)
-	out.append(bit_and(shift_right_unsigned(x, 8), 255).to_uint8() or 0)
-	out.append(bit_and(x, 255).to_uint8() or 0)
+	out.append((x >>> 24).to_uint8() or 0)
+	out.append(((x >>> 16) & 255).to_uint8() or 0)
+	out.append(((x >>> 8) & 255).to_uint8() or 0)
+	out.append((x & 255).to_uint8() or 0)
 }
 
 fn sha1_bytes(msg Bytes) Bytes {
@@ -54,7 +48,7 @@ fn sha1_bytes(msg Bytes) Bytes {
 	}
 
 	bit_len := msg.length() * 8
-	append_u32_be(padded, shift_right_unsigned(bit_len, 32))
+	append_u32_be(padded, bit_len >>> 32)
 	append_u32_be(padded, u32(bit_len))
 
 	data := padded.build()
@@ -79,13 +73,7 @@ fn sha1_bytes(msg Bytes) Bytes {
 		}
 
 		for i in 16..80 {
-			w[i] = rol32(
-				bit_xor(
-					bit_xor(w[i - 3], w[i - 8]),
-					bit_xor(w[i - 14], w[i - 16]),
-				),
-				1,
-			)
+			w[i] = rol32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1)
 		}
 
 		var a = h0
@@ -99,16 +87,16 @@ fn sha1_bytes(msg Bytes) Bytes {
 			var k = 0
 
 			if i < 20 {
-				f = bit_or(bit_and(b, c), bit_and(u32(bit_not(b)), d))
+				f = (b & c) | (u32(~b) & d)
 				k = 1518500249
 			} else if i < 40 {
-				f = bit_xor(bit_xor(b, c), d)
+				f = b ^ c ^ d
 				k = 1859775393
 			} else if i < 60 {
-				f = bit_or(bit_or(bit_and(b, c), bit_and(b, d)), bit_and(c, d))
+				f = (b & c) | (b & d) | (c & d)
 				k = 2400959708
 			} else {
-				f = bit_xor(bit_xor(b, c), d)
+				f = b ^ c ^ d
 				k = 3395469782
 			}
 
@@ -272,12 +260,7 @@ fn read_client_frame(var conn Connection, var buf BytesBuilder) RawFrame! {
 
 	var dec = BytesBuilder()
 	for i in 0..plen {
-		dec.append(
-			bit_xor(
-				raw.get(i).to_int(),
-				key.get(i % 4).to_int(),
-			).to_uint8() or 0
-		)
+		dec.append((raw.get(i).to_int() ^ key.get(i % 4).to_int()).to_uint8() or 0)
 	}
 	return ok(
 		RawFrame(

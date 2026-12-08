@@ -20,7 +20,6 @@ import (
 	serve_exchange_take_leftover,
 	serve_exchange_upgrade_flags,
 	serve_exchange_ws_shared from "@std/internal/http_serve.ms",
-	msrt_bits_bit_xor from "@std/internal/math.ms",
 	NativeConnection,
 	NativeNetwork,
 	msstd_net_connection_alias,
@@ -486,7 +485,7 @@ fn var WsDecoder.append_masked(take Int, to_control Bool) Void {
 		} else {
 			self.key3
 		}
-		x := msrt_bits_bit_xor(self.byte_at(i), kb).to_uint8() or 0
+		x := (self.byte_at(i) ^ kb).to_uint8() or 0
 
 		if to_control {
 			self.control.append(x)
@@ -963,7 +962,7 @@ fn append_frame(
 		} else {
 			k3
 		}
-		out.append(msrt_bits_bit_xor(payload.get(i).to_int(), kb).to_uint8() or 0)
+		out.append((payload.get(i).to_int() ^ kb).to_uint8() or 0)
 		i += 1
 	}
 }
