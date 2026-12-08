@@ -2,7 +2,7 @@
 #include "cli/fmt_labels.h"
 
 #include "base/message.h"
-#include "compiler/check/drop_labels.h"
+#include "compiler/check/program.h"
 #include "tooling/checked_input.h"
 
 /* The message for source that does not check: its first problem and how many there are. */

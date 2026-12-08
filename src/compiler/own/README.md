@@ -14,4 +14,4 @@ Consolidated modules:
 - `overlaps.c`: call operand overlap checks and borrowed error relay checks.
 - `look_stores.c`: `&T` store lifetime checks, immutable binding change checks, and unused local diagnostics.
 - `closers.c`: `Closeable` scope-exit closer facts (`closers`).
-
+- `own_cache.c`: incremental per-module `.msown` ownership cache.

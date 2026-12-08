@@ -484,8 +484,7 @@ static MsTy none_widened(Body *body, MsExpr *const *entries, size_t count) {
   body->quiet = true;
   const MsTy value = body_expr(body, typed, MS_TY_NONE);
   body->quiet = quiet;
-  if (value == MS_TY_NONE || holds_invalid(&body->program->types, value, 6) ||
-      ms_ty_is(&body->program->types, value, MS_BUILTIN_Nullable)) {
+  if (ms_ty_has_invalid(&body->program->types, value) || ms_ty_is(&body->program->types, value, MS_BUILTIN_Nullable)) {
     return MS_TY_NONE;
   }
   return body_std_type(body, "Nullable", &value, 1);
@@ -667,7 +666,7 @@ static MsTy index_expr(Body *body, const MsExpr *expr) {
   }
   const MsTyTable *types = &body->program->types;
   const MsTy receiver = body_expr(body, left, MS_TY_NONE);
-  if ((receiver == MS_TY_NONE || ms_ty_is_invalid(types, receiver)) && index->kind == MS_E_NAME) {
+  if (ms_ty_is_invalid(types, receiver) && index->kind == MS_E_NAME) {
     return MS_TY_NONE; /* an unresolved receiver was reported; its bracket argument is probably a type argument */
   }
   const bool map = ms_ty_is(types, receiver, MS_BUILTIN_Map) && ms_ty_arg_count(types, receiver) == 2;
@@ -693,8 +692,7 @@ static MsTy index_expr(Body *body, const MsExpr *expr) {
   if (ms_ty_is(types, receiver, MS_BUILTIN_Bytes)) {
     return body_primitive(body, MS_BUILTIN_UInt8);
   }
-  if (receiver != MS_TY_NONE && !ms_ty_is_invalid(types, receiver) &&
-      !body->quiet) {
+  if (!ms_ty_is_invalid(types, receiver) && !body->quiet) {
     ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE, "%s",
                      ms_ty_is(types, receiver, MS_BUILTIN_String)
                          ? "indexing a String by integer is not supported; use for c in s.chars(), s.scalar_at(offset, "
@@ -762,9 +760,9 @@ static void report_uninferred_callback(Body *body, const MsParam *param) {
  * written result, the expected one, or the first returned value's type. */
 static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
   const MsTyTable *types = &body->program->types;
-  if (expected != MS_TY_NONE && ms_ty_is(types, expected, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, expected) == 1 &&
-      ms_ty_kind(types, ms_ty_args(types, expected)[0]) == MS_TY_FUNCTION) {
-    expected = ms_ty_args(types, expected)[0]; /* a function literal where an optional function is wanted */
+  const MsTy opt_fn = ms_ty_unwrap_nullable(types, expected);
+  if (opt_fn != MS_TY_NONE && ms_ty_kind(types, opt_fn) == MS_TY_FUNCTION) {
+    expected = opt_fn; /* a function literal where an optional function is wanted */
   }
   bool shaped = expected != MS_TY_NONE && ms_ty_kind(types, expected) == MS_TY_FUNCTION;
   bool miscounted = false;

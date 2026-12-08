@@ -2,8 +2,6 @@
 #include "base/alloc.h"
 #include "compiler/own/own_internal.h"
 
-#include "compiler/check/mutate_fix.h"
-#include "compiler/check/names.h"
 #include "compiler/check/properties.h"
 #include "compiler/check/scope_walk.h"
 

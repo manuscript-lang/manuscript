@@ -159,10 +159,6 @@ void body_check_assignable(Body *body, const MsExpr *expr, MsTy actual, MsTy exp
 void body_convert(Body *body, const MsExpr *expr, MsTy actual, MsTy expected);
 /* Reports binary operands that cannot share one type (`Int + String`, `Int + Int?`); false when they can. */
 bool body_report_operand_mismatch(Body *body, const MsExpr *expr, MsTy left, MsTy right);
-static inline bool holds_invalid(const MsTyTable *types, MsTy ty, int depth) {
-  (void)depth;
-  return ms_ty_has_invalid(types, ty);
-}
 
 /* ---- match.c ---- */
 

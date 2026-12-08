@@ -7,21 +7,12 @@
 
 #include <stdarg.h>
 
-static bool is_nullable_type(const Body *body, MsTy ty) {
-  const MsTyTable *types = &body->program->types;
-  return ty != MS_TY_NONE && ms_ty_is(types, ty, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, ty) == 1;
-}
-
 /* The case an arm path names (`Case` or `Type.Case`) in the scrutinee's enum. */
 static const MsTyCase *arm_case(Body *body, const MsExpr *path, MsTy scrutinee, uint32_t *index) {
-  if (path == NULL) {
+  if (path == NULL || (path->kind != MS_E_MEMBER && path->kind != MS_E_NAME)) {
     return NULL;
   }
-  const MsName name = path->kind == MS_E_MEMBER ? path->u.member.name : path->u.sym;
-  if (path->kind != MS_E_MEMBER && path->kind != MS_E_NAME) {
-    return NULL;
-  }
-  return body_case_of(body, scrutinee, name, index);
+  return body_case_of(body, scrutinee, path->kind == MS_E_MEMBER ? path->u.member.name : path->u.sym, index);
 }
 
 /* The payload field type of `kase` under the scrutinee's arguments. */
@@ -38,12 +29,8 @@ static MsTy payload(Body *body, MsTy scrutinee, const MsTyCase *kase, uint32_t a
                      ms_ty_args(&body->program->types, scrutinee), row->arg_count);
 }
 
-/* `value:` on an optional names the payload. */
 static MsTy bare_payload(const Body *body, const MsArm *arm, MsTy scrutinee) {
-  const MsTyTable *types = &body->program->types;
-  return arm->bare && ms_ty_is(types, scrutinee, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, scrutinee) == 1
-             ? ms_ty_args(types, scrutinee)[0]
-             : MS_TY_NONE;
+  return arm->bare ? ms_ty_unwrap_nullable(&body->program->types, scrutinee) : MS_TY_NONE;
 }
 
 /* What the arms of one `match` have shown so far: the diagnostics that need every earlier arm. */
@@ -542,8 +529,8 @@ MsTy body_match(Body *body, const MsExpr *expr, MsTy expected) {
     const MsTy value = arm_value(body, expr->u.match.arms.ptr[index], &kept[index], result == MS_TY_NONE ? expected : result, &state);
     body->defer_uninferred = outer_defer;
     waited[index] = body->uninferred != uninferred;
-    const bool complete = value != MS_TY_NONE && !holds_invalid(types, value, 6) && !body_has_foreign_variable(body, value);
-    if (complete && any_open && (result == MS_TY_NONE || holds_invalid(types, result, 6))) {
+    const bool complete = !ms_ty_has_invalid(types, value) && !body_has_foreign_variable(body, value);
+    if (complete && any_open && ms_ty_has_invalid(types, result)) {
       /* a later arm completes what an earlier one left open (`none: []`, `value: [value]`): they are read again with it */
       for (uint32_t before = 0; before < index; before++) {
         if (open[before]) {
@@ -597,8 +584,8 @@ bool body_opaque_deniedf(Body *body, MsPos pos, MsTy ty, const char *fmt, ...) {
 static void check_result_enclosing(Body *body, MsPos pos, MsTy operand, MsTy enclosing, bool is_for_stream,
                                    bool in_lambda) {
   const MsTyTable *types = &body->program->types;
-  const bool returns_result = ms_ty_is(types, enclosing, MS_BUILTIN_Result) && ms_ty_arg_count(types, enclosing) == 2;
-  if (!returns_result) {
+  MsTy returned = MS_TY_NONE;
+  if (ms_ty_unwrap_result(types, enclosing, &returned) == MS_TY_NONE) {
     if (is_for_stream && in_lambda) {
       ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
                        "iterating a ReadStream inside a lambda propagates errors from the lambda, whose result is %T; "
@@ -620,7 +607,6 @@ static void check_result_enclosing(Body *body, MsPos pos, MsTy operand, MsTy enc
     }
     return;
   }
-  const MsTy returned = ms_ty_args(types, enclosing)[1];
   const MsTy failed = ms_ty_args(types, operand)[1];
   if (returned == failed || ms_ty_is_invalid(types, returned) || (in_lambda && ms_ty_is_invalid(types, failed))) {
     return;
@@ -649,8 +635,8 @@ void body_check_try(Body *body, const MsExpr *expr, MsTy operand) {
     return;
   }
   const MsTyTable *types = &body->program->types;
-  const bool optional = is_nullable_type(body, operand);
-  const bool result = ms_ty_is(types, operand, MS_BUILTIN_Result) && ms_ty_arg_count(types, operand) == 2;
+  const bool optional = ms_ty_unwrap_nullable(types, operand) != MS_TY_NONE;
+  const bool result = ms_ty_unwrap_result(types, operand, NULL) != MS_TY_NONE;
   const MsTy enclosing = body->result;
   if (!optional && !result) {
     ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
@@ -692,7 +678,7 @@ void body_check_pending_try(Body *body, size_t start, MsTy result) {
   const bool returns_void = ms_ty_is(types, result, MS_BUILTIN_Void);
   for (size_t i = start; i < body->pending_tries.len; i++) {
     const MsPendingTry entry = body->pending_tries.ptr[i];
-    if (!entry.is_for_stream && is_nullable_type(body, entry.operand)) {
+    if (!entry.is_for_stream && ms_ty_unwrap_nullable(types, entry.operand) != MS_TY_NONE) {
       if (!returns_optional && !returns_void) {
         report_optional_try(body, entry.pos, result);
       }
@@ -748,13 +734,13 @@ void body_narrow_reset(Body *body, size_t mark) {
 /* Narrows the local `name` when it is an immutable nullable that is not narrowed yet. */
 static void narrow_local(Body *body, const MsExpr *name) {
   const MsLocal *found = body_find_local(body, name->u.sym);
-  if (found == NULL || found->is_var || found->rejected || found->narrowed != MS_TY_NONE ||
-      !is_nullable_type(body, found->ty)) {
+  const MsTy inner = found != NULL ? ms_ty_unwrap_nullable(&body->program->types, found->ty) : MS_TY_NONE;
+  if (found == NULL || found->is_var || found->rejected || found->narrowed != MS_TY_NONE || inner == MS_TY_NONE) {
     return;
   }
   const size_t index = (size_t)(found - body->locals.ptr);
   body_narrow_list_push(&body->narrowed, (BodyNarrow){.local = index, .previous = found->narrowed});
-  body->locals.ptr[index].narrowed = ms_ty_args(&body->program->types, found->ty)[0];
+  body->locals.ptr[index].narrowed = inner;
 }
 
 /* Narrows what `cond` being `truth` tells: `v != null` true and `v == null` false, through `and` (true), `or` (false)
