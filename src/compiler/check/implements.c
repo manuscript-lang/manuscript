@@ -482,6 +482,37 @@ static void add_primitive(MsCheckProgram *program, MsTy receiver, MsName name, M
   ms_ty_list_free(&shared);
 }
 
+/* A type variable bounded by a type set has the operations of every standard interface whose own type set holds all the
+ * variable's members (`T Numeric` of integers calls `to_float`), so generic code can use what the members share. */
+static void add_variable_operations(MsCheckProgram *program, MsTy variable, MsName name, MsMethodMatchList *out) {
+  MsTyTable *types = &program->types;
+  MsPropertyMemo *memo = &program->properties;
+  if (memo->shared_stamp != program->symbols.len + 1) {
+    collect_shared_sets(program);
+  }
+  const MsTyVariable *record = ms_ty_variable(types, variable);
+  for (size_t at = 0; record != NULL && at < record->bounds.len; at++) {
+    const MsTy members = record->bounds.ptr[at];
+    if (!ms_ty_is(types, members, MS_BUILTIN_TypeSet) || ms_ty_arg_count(types, members) == 0) {
+      continue;
+    }
+    for (size_t index = 0; index + 1 < memo->shared_sets.len; index += 2) {
+      const MsTy shared = memo->shared_sets.ptr[index + 1];
+      bool holds_all = true;
+      for (size_t member = 0; holds_all && member < ms_ty_arg_count(types, members); member++) {
+        bool found = false;
+        for (size_t other = 0; !found && other < ms_ty_arg_count(types, shared); other++) {
+          found = ms_ty_args(types, shared)[other] == ms_ty_args(types, members)[member];
+        }
+        holds_all = found;
+      }
+      if (holds_all && add_contract_operation(program, memo->shared_sets.ptr[index], variable, name, out)) {
+        return;
+      }
+    }
+  }
+}
+
 void ms_check_find_native(MsCheckProgram *program, MsTy receiver, MsName name, MsMethodMatchList *out) {
   const MsTyKind kind = ms_ty_kind(&program->types, receiver);
   if (is_name(program, name, "to_string")) {
@@ -497,6 +528,8 @@ void ms_check_find_native(MsCheckProgram *program, MsTy receiver, MsName name, M
     }
   } else if (kind == MS_TY_PRIMITIVE && out->len == 0) {
     add_primitive(program, receiver, name, out);
+  } else if (kind == MS_TY_VARIABLE && out->len == 0) {
+    add_variable_operations(program, receiver, name, out);
   }
   /* A value with the structural property has the operation that names it, without an implementation. */
   const bool hash = is_name(program, name, "hash");

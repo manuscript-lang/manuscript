@@ -8,7 +8,7 @@
 
 ## Status
 
-Approved by Chinmay, 2026-12-08: a `UInt` alias, generic ranges, UInt indexing, literals adopting the other side, `var i = 0` staying `Int` with no back-inference, UInt underflow faulting. Stage 1 implemented on this branch. Skeptical review: an independent reviewer found no rule breaks and one perf concern, handled below.
+Approved by Chinmay, 2026-12-08: a `UInt` alias, generic ranges, UInt indexing, literals adopting the other side, `var i = 0` staying `Int` with no back-inference, UInt underflow faulting. Stage 1 implemented on this branch. Skeptical review: an independent reviewer found no rule breaks and one perf concern, fixed below.
 
 ## Problem
 
@@ -47,6 +47,7 @@ for i in start..n { }    // error: expected Int, found UInt64 (in argument 'end'
 | --- | --- | --- |
 | `check/builtins.def`, `resolve.c`, `abi/prelude.h`, `tooling/guide.c` | `UInt` name | `uint-ranges-and-literals` |
 | `check/calls.c`, `call_report.c`, `exprs_ops.c` | late literals, generic bounds, diagnostics | `range-bound-signedness`, `range-operator-type` |
+| `check/implements.c` | type-set variables call shared operations | `type-set-shared-operations` |
 | `lower/lower_for.c` | typed counter loops | `uint-ranges-and-literals` |
 | `stdlib/collections/collections.ms` | generic `range` | same |
 
@@ -68,12 +69,12 @@ for i in start..n { }    // error: expected Int, found UInt64 (in argument 'end'
 ## Measured
 
 - Instruction counts (`make perf-counts`, same machine, `623dae47` against this change): 22 programs within 0.33% (guard-image +0.33%, guard-http-request-small +0.25%, the rest under 0.1%). Counter loops over `Int` lower to the same MIR.
-- Materialized ranges lose their `reserve` hint: a generic `range` cannot turn `end - start` into an `Int` (type-set bounds expose no conversion; `end - start` can overflow Int8 to Int32 spans). `(0..2_000_000).map(...)` x20 went from 0.085 s to 0.135 s. Counter loops are unaffected. Follow-up: let a variable bounded by a type set call the operations its members share (`to_float`, `to_int`), then restore the hint.
+- A generic `range` must size its list without converting `end - start` to `Int` (it can overflow Int8 to Int32 spans). A variable bounded by a type set now calls the operations the interfaces shared by all its members declare (`add_variable_operations` in `implements.c`), so `range` estimates with `to_float`. `callgrind` on `(0..2_000_000).map(...)` x20: 761,343,672 instructions for the generic range and for a hand-written `Int` loop with `reserve`; the loss is gone.
 
 ## Review
 
 - Do nothing: stage 1 alone changes no length type; it exists so stage 2 can land without a checker change. Its value is that `UInt` counters and ranges already work (`for i in 0..n`).
-- The reviewer checked `UINT64_MAX` bounds, empty and reversed ranges, `Int` ranges with literal bounds, file sizes and nested `match`: no defects. It asked for a measurement of the `reserve` loss (above) and a fix to a displaced doc comment (fixed).
+- The reviewer checked `UINT64_MAX` bounds, empty and reversed ranges, `Int` ranges with literal bounds, file sizes and nested `match`: no defects. It asked for a measurement of the `reserve` loss and a fix to a displaced doc comment (fixed).
 
 ## Open questions
 
