@@ -522,13 +522,20 @@ static void settle(Escapes *pass, uint32_t module, Pass *scan) {
           ms_ty_kind(&pass->program->types, ty) != MS_TY_FUNCTION) {
         continue;
       }
-      const uint64_t key = kept_key(module, callable->id, callable->first + index);
-      if (state->kept[param->id] && !is_kept(pass, module, callable->id, callable->first + index)) {
+      const uint32_t pos = callable->first + index;
+      const uint64_t key = kept_key(module, callable->id, pos);
+      if (state->kept[param->id] && !is_kept(pass, module, callable->id, pos)) {
         kept_map_put(&pass->kept, key, true);
+        if (pos < 64 && facts->escape_kept != NULL && callable->id < facts->node_count) {
+          facts->escape_kept[callable->id] |= UINT64_C(1) << pos;
+        }
         pass->changed = true;
       }
-      if (state->held[param->id] && !is_held(pass, module, callable->id, callable->first + index)) {
+      if (state->held[param->id] && !is_held(pass, module, callable->id, pos)) {
         kept_map_put(&pass->held, key, true);
+        if (pos < 64 && facts->escape_held != NULL && callable->id < facts->node_count) {
+          facts->escape_held[callable->id] |= UINT64_C(1) << pos;
+        }
         pass->changed = true;
       }
       if (state->held[param->id] && index < 64 && facts->taken != NULL && callable->id < facts->node_count) {
@@ -566,6 +573,23 @@ static void report_kept_fn_params(const Escapes *pass, uint32_t module) {
   }
 }
 
+static void seed_cached_escapes(Escapes *pass, uint32_t module, const MsFacts *facts) {
+  for (uint32_t node = 0; node < facts->node_count; node++) {
+    uint64_t km = facts->escape_kept != NULL ? facts->escape_kept[node] : 0;
+    while (km != 0) {
+      const uint32_t pos = (uint32_t)__builtin_ctzll(km);
+      kept_map_put(&pass->kept, kept_key(module, node, pos), true);
+      km &= km - 1;
+    }
+    uint64_t hm = facts->escape_held != NULL ? facts->escape_held[node] : 0;
+    while (hm != 0) {
+      const uint32_t pos = (uint32_t)__builtin_ctzll(hm);
+      kept_map_put(&pass->held, kept_key(module, node, pos), true);
+      hm &= hm - 1;
+    }
+  }
+}
+
 void ms_own_escapes(MsCheckProgram *program) {
   const size_t count = program->modules.len;
   MsArena arena = ms_arena_new();
@@ -575,6 +599,10 @@ void ms_own_escapes(MsCheckProgram *program) {
     MsFacts *facts = facts_of(&pass, (uint32_t)module);
     pass.modules[module] = (Module){0};
     scans[module] = (Pass){.facts = facts};
+    if (program->modules.ptr[module].own_cached) {
+      seed_cached_escapes(&pass, (uint32_t)module, facts);
+      continue;
+    }
     if (facts->uses == NULL) {
       continue;
     }
@@ -762,6 +790,9 @@ static void take_callable(void *ctx, const MsOwnCallable *c) {
 bool ms_own_taken(MsCheckProgram *program) {
   TakenCtx tc = {.program = program};
   for (uint32_t module = 0; module < program->modules.len; module++) {
+    if (program->modules.ptr[module].own_cached) {
+      continue;
+    }
     tc.facts = &program->modules.ptr[module].facts;
     if (tc.facts->taken != NULL) {
       ms_own_module_callables(program->modules.ptr[module].tree, MS_OWN_CALL_DEFERRED, take_callable, &tc);

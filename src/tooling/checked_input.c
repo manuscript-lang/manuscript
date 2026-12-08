@@ -196,14 +196,20 @@ bool ms_checked_input_finish_check(MsArena *arena, MsCheckedInput *checked, MsIn
       .cache = cache,
       .mod_cache = mod_cache.mode != MS_CACHE_OFF ? &mod_cache : NULL,
       .no_mod_cache = checked->all_std || recover,
-      .defer_mod_prune = checked->defer_cache_prune,
-      .mod_keep_keys = checked->defer_cache_prune ? &checked->mod_keep_keys : NULL,
+      .defer_mod_prune = true,
+      .mod_keep_keys = mod_cache.mode != MS_CACHE_OFF ? &checked->mod_keep_keys : NULL,
       .mod_any_stored = &checked->mod_any_stored,
   };
   ms_check_graph_with(&checked->program, &checked->names, graph, &check_options);
-  ms_cache_close(&mod_cache);
   ms_build_time_step(report, "  check", &mark);
-  ms_own_check(&checked->program);
+  const MsOwnCacheOptions own_options = {
+      .cache = mod_cache.mode != MS_CACHE_OFF ? &mod_cache : NULL,
+      .defer_prune = checked->defer_cache_prune,
+      .keep_keys = mod_cache.mode != MS_CACHE_OFF ? &checked->mod_keep_keys : NULL,
+      .any_stored = &checked->mod_any_stored,
+  };
+  ms_own_check_cached(&checked->program, &own_options);
+  ms_cache_close(&mod_cache);
   ms_build_time_step(report, "  own", &mark);
   ms_build_time_step(report, "frontend", &total_mark);
   checked->checked = true;

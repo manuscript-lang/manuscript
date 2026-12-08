@@ -640,7 +640,7 @@ void ms_own_mixed_returns(MsCheckProgram *program, MsClassifier *classes) {
   MsTy **all_written = all_written_types(program);
   const MsName self_name = ms_names_intern(program->names, ms_span_of_text("self"));
   for (uint32_t module = 0; module < program->user_modules && module < program->modules.len; module++) {
-    if (!ms_check_is_user_module(program, module)) {
+    if (!ms_check_is_user_module(program, module) || program->modules.ptr[module].own_cached) {
       continue;
     }
     MsFacts *facts = &program->modules.ptr[module].facts;
@@ -679,6 +679,9 @@ void ms_own_result_borrows(MsCheckProgram *program) {
   MsTy **written = all_written_types(program);
   const MsName self_name = ms_names_intern(program->names, ms_span_of_text("self"));
   for (uint32_t module = 0; module < program->modules.len; module++) {
+    if (program->modules.ptr[module].own_cached) {
+      continue;
+    }
     MsFacts *facts = &program->modules.ptr[module].facts;
     const MsModule *tree = program->modules.ptr[module].tree;
     if (facts->result_borrows == NULL) {

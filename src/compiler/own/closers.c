@@ -505,6 +505,9 @@ static void on_callable(void *ctx, const MsOwnCallable *c) {
 void ms_own_closers(MsCheckProgram *program, MsClassifier *classes) {
   Closers pass = {.program = program, .classes = classes, .close = ms_names_intern(program->names, ms_span_of_text("close"))};
   for (uint32_t module = 0; module < program->modules.len; module++) {
+    if (program->modules.ptr[module].own_cached) {
+      continue;
+    }
     pass.facts = &program->modules.ptr[module].facts;
     pass.module = module;
     ms_own_module_callables(program->modules.ptr[module].tree, MS_OWN_CALL_TESTS, on_callable, &pass);

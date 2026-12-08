@@ -9,7 +9,7 @@
 ## Summary
 
 - Problem: the build cache bloats disk (+32.2 MB per edit from whole-module MIR blobs), slows cold builds (+0.4 s) and real edits (+1.0 s), wastes 1.7 s on CGU hashing on 0 misses, evicts active `.o` files during mid-build pruning, misses `MS_OPT_OFF` in `.mslink`, and skips `.mslink` in `ms test`/`ms bench`.
-- Change: remove the 32 MB whole-module MIR dump, LZ4-compress `.msmod` entries, unify deferred `O(1)` pruning across `check` and `pipeline`, add sound output stamps for unchanged `ms build`, wire length-prefixed `mslink-v2` into `ms test`/`ms bench`, and eliminate quadratic/single-threaded bottlenecks in `load`, `mir_symbols`, `mir_cgu`, and `cache_keys`.
+- Change: remove the 32 MB whole-module MIR dump and redundant LZ4 layer, add per-module topological-wave ownership caching (`own_cache.c`) with early cutoff, unify deferred `O(1)` pruning across `check`, `own`, and `pipeline`, add sound output stamps for unchanged `ms build`, wire length-prefixed `mslink-v2` into `ms test`/`ms bench`, and eliminate quadratic/single-threaded bottlenecks in `load`, `mir_symbols`, `mir_cgu`, and `cache_keys`.
 - Decision requested: none (private cache under `.ms-cache/`; zero language, ABI, or compiled-program behavior changes).
 
 ## Motivation
@@ -24,8 +24,10 @@ Measured on `tools/ms1/cli/ms.toml` (278 modules, ~160k lines, `ci` preset, 2-co
 
 ## Detailed design
 
-1. **In-house LZ4 block compression (`src/base/lz4.{h,c}`)**: self-contained pure C (~315 lines), zero external dependencies. Frame: 4-byte magic (`"MSZ1"`), 4-byte LE uncompressed length, 1-byte flags (bit 0 = compressed; raw passthrough if compressed >= raw). Strictly bounds-checked decoder; corrupt/truncated inputs fail cleanly without over-allocation. Used transparently for `.msmod` in `base/cache.c` (already read into RAM; shrinks `ms1` `mod/` from 5 MB to ~2 MB with zero extra file I/O). `.o` files stay uncompressed so `lld` links zero-copy from page cache.
-2. **Remove whole-module `optimize_cached()` (`src/cli/backend.c`)**: call `mir_optimize` directly. Keep `mir_codec.c` intact for future per-function MIR caching once cross-function analyses are explicit inputs.
+1. **Remove whole-module `optimize_cached()` (`src/cli/backend.c`)**: call `mir_optimize` directly (drops `ms1` `mod/` after 3 edits from 99 MB to ~5 MB without needing a custom compression layer). Keep `mir_codec.c` intact for future per-function MIR caching once cross-function analyses are explicit inputs. `.o` files stay uncompressed so `lld` links zero-copy from page cache.
+2. **Per-module incremental ownership cache & canonical `close.parts` display name (`src/compiler/own/own_cache.c`, `src/compiler/lower/lower_parts.c`, `src/compiler/mir/mir_pipeline.c`)**:
+   - Run `ms_own_check_cached` in topological dependency waves over the combined import + cross-module call graph (running any cross-module `impl` call cycle together in one wave). Key each module's cached ownership facts `(uses, last, taken, result_borrows, escape_kept, escape_held, closers)` by `SHA-256("ms-own-v1", mod_key[m], sorted transitive deps' own_summary)` where `own_summary` hashes `(taken, result_borrows, escape_kept, escape_held, callee_may_hold_error)`. Early cutoff keeps downstream modules cached on body edits that preserve ownership summaries; any diagnostic falls back to a full uncached `ms_own_check` for identical error reporting.
+   - Keep unique `close.parts.<MsTy>` internal names in `lower_parts.c` (preserving nominal cycle identity) while setting `b.func.display = "close.parts"` so `Debug -> Release -> MS_CACHE=verify` agrees and 1-line body edits hit the 4.44 MB `__ms_common` CGU. Add fixed-point `mark_ret_views()` in `mir_pipeline.c` to propagate `ret_view` onto `@borrows` wrappers.
 3. **Unified, deferred, `O(1)` pruning (`src/base/cache.{h,c}`, `mod_cache.c`, `checked_input.c`, `pipeline.c`)**:
    - Remove `ms_cache_prune` from `ms_mod_cache_end`. Return/append the active `.msmod` keys and `any_stored` flag onto `MsCheckedInput`.
    - Linking commands (`build`, `run`, `test`, `bench`) pass `checked.mod_keep_keys` into `MsLinkRequest` so `ms_pipeline_link` runs `ms_cache_prune` **once** after linking with `mod + obj + link` keys all pinned together (and only when `any_stored` is true). Non-linking commands (`ms check`, `ms check-all`) prune once after `check` only when `mod_any_stored` is true.
@@ -45,19 +47,21 @@ Measured on `tools/ms1/cli/ms.toml` (278 modules, ~160k lines, `ci` preset, 2-co
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `src/base/lz4.{h,c}`, `lz4_unit.c` | LZ4 block codec + roundtrip/corrupt tests | `base_lz4` (`ctest`) |
-| `src/base/cache.{h,c}`, `cache_unit.c` | LZ4 `.msmod`, output stamp I/O, `O(1)` prune, stale `.tmp` cleanup | `base_cache` (`ctest`) |
+| `src/base/cache.{h,c}`, `cache_unit.c` | output stamp I/O, `O(1)` prune, stale `.tmp` cleanup | `base_cache` (`ctest`) |
 | `src/compiler/project/load.c` | `O(1)` loaded map + import-resolve cache | `ctest`, `conform` |
-| `src/compiler/check/mod_cache.c`, `src/tooling/checked_input.{h,c}` | defer prune; carry `mod_keep_keys` + `mod_any_stored` on `MsCheckedInput` | `cache_run` |
+| `src/compiler/check/mod_cache.c`, `src/compiler/check/facts.{h,c}`, `src/tooling/checked_input.{h,c}` | expose `mod_key`, `escape_kept`/`escape_held`, defer prune; wire `ms_own_check_cached` | `cache_run` |
+| `src/compiler/own/own_cache.c`, `own.h`, `*.c` | per-module topological-wave ownership cache with early cutoff on `(taken, result_borrows, escape_kept, escape_held)` | `cache_run`, `MS_CACHE=verify`, `conform` |
+| `src/compiler/lower/lower_parts.c` | canonical `"close.parts"` display name (preserving unique `close.parts.<MsTy>` identity) | `cache_run`, `MS_CACHE=verify`, `conform` |
+| `src/compiler/mir/mir_pipeline.c` | `mark_ret_views()` propagating `ret_view` onto `@borrows` wrappers | `conform` |
 | `src/compiler/mir/mir_symbols.c`, `mir_cgu.c` | memoized `mir_print_ty`, sorted `data->syms`, per-worker arenas & sparse marks, `ms_parallel_for` | `ctest`, `MS_CACHE=verify` |
 | `src/cli/link_manifest.{h,c}`, `cache_keys.{h,c}`, `backend.c`, `pipeline.c`, `build_command.c`, `run_command.c`, `test_command.c`, `bench_command.c` | remove `optimize_cached`, `MS_OPT_OFF` in key, `mslink-v2`, output stamp, parallel CGU keys, unified prune | `cache_run`, `MS_CACHE=verify`, `make verify`, `make conform` |
 
 ## Alternatives considered
 
-- **Do nothing**: keeps +32.2 MB/edit disk bloat, 1.7 s wasted CGU hashing, 698 ms unchanged `ms build`, 549 ms unchanged `ms test`, `MS_OPT_OFF` stale-cache bug, and mid-build `.o` eviction.
-- **Compress `.o` files to `.oz`**: shrinks `ms1` `obj/` ~3.5x on disk, but forces every incremental edit, `ms run`, `ms test`, and `ms bench` to create, write, and unlink 304 `.o` files (120 MB) to real disk, regressing incremental link latency (especially on Windows NTFS). Keeping `.o` zero-copy while deleting the 32 MB/edit MIR dump and compressing `.msmod` cuts disk bloat cleanly with zero link-time regression.
+- **Do nothing**: keeps +32.2 MB/edit disk bloat, 1.7 s wasted CGU hashing, 698 ms unchanged `ms build`, 549 ms unchanged `ms test`, 1,093 ms whole-program `own` on every edit, `MS_OPT_OFF` stale-cache bug, and mid-build `.o` eviction.
+- **Compress `.o` files to `.oz` or `.msmod` with LZ4**: `.oz` forces every incremental edit, `ms run`, `ms test`, and `ms bench` to create, write, and unlink 304 `.o` files (120 MB) to real disk; LZ4 on `.msmod` added ~450 lines for only 0.7 MB savings on `ms1` once the 32 MB MIR dump was deleted.
+- **Skip MIR optimization passes in Debug**: regresses Debug allocation counts enforced by `count-check` (e.g. `field_string_append.ms`, `xml_stringify.ms`). Keeping the full optimizer preserves Debug allocation contracts.
 - **Cache linked executables in `.ms-cache/`**: avoids `lld` on `ms run`/`ms test`, but duplicates ~25 MB executables per edit. Output stamps give 0 ms `lld` on unchanged `ms build` at ~100 bytes disk cost.
-- **Use `zlib` instead of in-house LZ4**: `ms_base` does not link `zlib` and `zlib` decompresses ~10x slower than LZ4.
 
 ## Measured results
 
@@ -65,11 +69,12 @@ Measured on the same 2-core Linux VM (`ci` preset, `MS_BUILD_TIMES=1`):
 
 | Workload | Before (`71b13cba`) | After | Speedup / Savings |
 | --- | --- | --- | --- |
-| `ms1` Cold Debug (`MS_CACHE=on`) | 29,587 ms (157 MB) | 24,191 ms (124 MB) | -5.4 s (-18%), -33 MB |
+| `ms1` Warm unchanged `ms check` (285 modules) | 1,775 ms (`own` 1,093 ms) | **773 ms** (`own` **60 ms**, 285/285 hit) | **2.3× faster (`own` 18.3× faster)** |
+| `ms1` 1-line leaf edit `ms check` (`main.ms`) | 1,813 ms (`own` 1,106 ms) | **789 ms** (`own` **86 ms**, 284/285 hit) | **2.3× faster (`own` 12.8× faster)** |
+| `ms1` 1-line interior edit `ms check` (`lexer.ms`) | ~1,813 ms (`own` ~1,106 ms) | **833 ms** (`own` **87 ms**, 284/285 hit, early cutoff) | **2.2× faster (`own` 12.7× faster)** |
 | `ms1` Warm unchanged `ms build` (same `-o`) | 698 ms | 99 ms (`load` 67 ms + `link-cache` 32 ms) | **7.0× faster** |
 | `ms1` Warm unchanged `ms build` (`-o` deleted) | 698 ms | 337 ms (`load` 67 ms + `lld` 237 ms) | **2.1× faster** |
-| `ms1` 1-line body edit in `main()` | 16,792 ms | 12,606 ms (`load` 72 ms, `opt` 7.3 s, `emit` 1.9 s) | **-4.2 s (-25%)** |
-| `ms1` Disk after cold + 3 edits | 228 MB (`mod/` 99 MB) | 141 MB (`mod/` 4.3 MB) | **-87 MB (-38%; `mod/` 23× smaller)** |
+| `ms1` Disk (`mod/` + `own/` across 285 modules) | 99 MB (after 3 edits) | **8.2 MB** | **12× smaller** |
 | `tools/ms1/syntax` warm unchanged `ms test` | 549 ms | 94 ms | **5.8× faster** |
 | `tools/repo-check.ms` warm unchanged Debug `ms build` | 92 ms | 1.8 ms | **51× faster** |
 | `tools/repo-check.ms` warm unchanged Release `ms build` | 90 ms | 1.7 ms | **53× faster** |

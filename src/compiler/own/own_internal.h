@@ -211,6 +211,7 @@ void ms_own_escapes(MsCheckProgram *program);
 void ms_own_look_stores(MsCheckProgram *program);
 void ms_own_overlaps(MsCheckProgram *program, MsClassifier *classes);
 void ms_own_relays(MsCheckProgram *program, MsClassifier *classes);
+void ms_own_module_error_holds(const MsCheckProgram *program, uint32_t module, uint8_t *out_bits, uint32_t node_count);
 void ms_own_unused(MsCheckProgram *program);
 void ms_own_closers(MsCheckProgram *program, MsClassifier *classes);
 void ms_own_moves(MsCheckProgram *program, MsClassifier *classes);

@@ -725,6 +725,9 @@ static void mark_module(Uses *pass, const MsModule *tree) {
 
 static void run_uses(MsCheckProgram *program, MsClassifier *classes, bool report, const MsUsesSeen *seen) {
   for (uint32_t module = 0; module < program->modules.len; module++) {
+    if (program->modules.ptr[module].own_cached) {
+      continue;
+    }
     Uses pass = {.program = program, .module = module, .report = report, .seen = seen, .classes = classes, .facts = &program->modules.ptr[module].facts,
                  .names = program->names, .assigned = UINT32_MAX};
     if (pass.facts->uses == NULL) {
@@ -764,6 +767,9 @@ static MsUsesSeen *take_seen(MsCheckProgram *program, MsUsesSeen *old) {
   seen->count = program->modules.len;
   seen->modules = calloc(seen->count + 1, sizeof *seen->modules);
   for (size_t module = 0; seen->modules != NULL && module < seen->count; module++) {
+    if (program->modules.ptr[module].own_cached) {
+      continue;
+    }
     const MsFacts *facts = &program->modules.ptr[module].facts;
     SeenModule *mine = &seen->modules[module];
     mine->count = facts->uses == NULL ? 0 : facts->node_count;
@@ -792,11 +798,13 @@ void ms_own_uses_report(MsCheckProgram *program, MsClassifier *classes) {
   /* The borrowed-result masks exist only now, so the walk runs again with them; what it marks is already settled. */
   size_t total = 0;
   for (uint32_t module = 0; module < program->modules.len; module++) {
+    if (program->modules.ptr[module].own_cached) continue;
     total += program->modules.ptr[module].facts.uses == NULL ? 0 : program->modules.ptr[module].facts.node_count;
   }
   uint8_t *saved = malloc(total == 0 ? 1 : total);
   size_t at = 0;
   for (uint32_t module = 0; saved != NULL && module < program->modules.len; module++) {
+    if (program->modules.ptr[module].own_cached) continue;
     const MsFacts *facts = &program->modules.ptr[module].facts;
     if (facts->uses != NULL) {
       memcpy(saved + at, facts->uses, facts->node_count);
@@ -809,6 +817,7 @@ void ms_own_uses_report(MsCheckProgram *program, MsClassifier *classes) {
   run_uses(program, classes, true, NULL);
   at = 0;
   for (uint32_t module = 0; module < program->modules.len; module++) {
+    if (program->modules.ptr[module].own_cached) continue;
     const MsFacts *facts = &program->modules.ptr[module].facts;
     if (facts->uses != NULL) {
       memcpy(facts->uses, saved + at, facts->node_count);

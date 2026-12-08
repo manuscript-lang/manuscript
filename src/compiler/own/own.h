@@ -4,10 +4,19 @@
 
 #include <stdbool.h>
 
+#include "base/cache.h"
 #include "compiler/check/program.h"
 #include "compiler/syntax/ast.h"
 
+typedef struct MsOwnCacheOptions {
+  MsCache *cache;
+  bool defer_prune;
+  MsStrBuild *keep_keys; /* optional: appended with MS_CACHE_KEY_LEN chunks */
+  bool *any_stored;      /* optional: set true when any entry is stored */
+} MsOwnCacheOptions;
+
 void ms_own_check(MsCheckProgram *program);
+void ms_own_check_cached(MsCheckProgram *program, const MsOwnCacheOptions *options);
 
 /* ---- closers & generic moves ---- */
 
