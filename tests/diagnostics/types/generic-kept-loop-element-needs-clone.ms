@@ -24,4 +24,4 @@ fn main() Void {
 	print(last(["a"]) or "-")
 	print(largest([1, 2]))
 }
-// expect-error: MS3000 10:16 `x` is a view of another value, not an owner, and cannot be moved here; take the owner with `move`, or pass `x.clone()`
+// expect-error: MS3000 10:16 `x` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place; `x.clone()` is the last resort

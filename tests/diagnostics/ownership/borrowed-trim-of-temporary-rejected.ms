@@ -15,4 +15,4 @@ fn firsts(lines List[String]) List[String] {
 fn main() Void {
 	print(firsts([" a ", " b "]).length())
 }
-// expect-error: MS3000 9:49 `line.slice(..).trim(..)` borrows a temporary value that is gone when this statement ends; store `.clone()` of it
+// expect-error: MS3000 9:49 `line.slice(..).trim(..)` borrows a temporary value that is gone when this statement ends; bind the owner to a name first and borrow from that name, or build the value you keep directly

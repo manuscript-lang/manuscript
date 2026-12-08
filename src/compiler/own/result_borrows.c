@@ -524,7 +524,7 @@ static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc
       param_name = ms_names_span(pass->program->names, params.ptr[index]->name);
     }
     ms_own_reportf(pass->program, module, pos,
-                   "the result is a part of `%S`, so the signature must say `hold` for it; write `hold` before it, or return a `.clone()`",
+                   "the result is a part of `%S`, so the signature must say `hold` for it; write `hold` before it and `&` before the result type so the caller borrows it, or build a new value",
                    param_name);
     return;
   }
@@ -532,7 +532,7 @@ static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc
       !holds_interface(&pass->program->types, written_type(pass, func->result))) {
     ms_own_reportf(pass->program, module, pos,
                    "the result is a part of a `hold` argument but its type is an owned value; write `&` before the "
-                   "result type to return the part, or return a `.clone()`");
+                   "result type to return the part as a borrow, or build a new value");
     return;
   }
   if ((declared & MS_RESULT_BORROWED) != 0 && used == 0 && !reached.all.owned) {
@@ -562,7 +562,7 @@ static bool report_mixed(Pass *pass, uint32_t module, MsNode node, MsParams para
   }
   ms_own_reportf(pass->program, module, reached.fresh->pos,
                  "this function returns a reference into its arguments at %u:%u but a new value here; return "
-                 "`.clone()` of the part there, or build a new value on every path",
+                 "a new value on every path, or a borrow on every path (`&` result)",
                  reached.borrowed->pos.line, reached.borrowed->pos.column);
   if (node < pass->facts->node_count) {
     pass->facts->result_borrows[node] = 0; /* callers see an owner, so one mistake is reported once */
@@ -610,8 +610,7 @@ static void report_lambda(void *ctx, const MsExpr *expr) {
   used &= ~handed & ~MS_RESULT_BORROWED;
   if ((used & CAPTURED) != 0) {
     ms_own_reportf(pass->program, pass->self_module, expr->pos,
-                   "the closure's result is a part of a value it captures, but a closure returns a new value; return a "
-                   "`.clone()` of the part");
+                   "the closure's result is a part of a value it captures, but a closure returns a new value; build one from the part, or use the part in place without returning it");
     return;
   }
   for (uint32_t index = 0; index < params.len && index < 63; index++) {
@@ -620,8 +619,8 @@ static void report_lambda(void *ctx, const MsExpr *expr) {
     }
     ms_own_reportf(pass->program, pass->self_module, expr->pos,
                    returns_ref
-                       ? "the closure's result is a part of `%N`, which is not marked `hold`; mark the parameter `hold` or return a `.clone()` of the part"
-                       : "the closure's result is a part of `%N`, but a closure returns a new value; return a `.clone()` of the part",
+                       ? "the closure's result is a part of `%N`, which is not marked `hold`; mark the parameter `hold` so the result borrows it"
+                       : "the closure's result is a part of `%N`, but a closure returns a new value; build one from the part, or use the part in place",
                    params.ptr[index]->name);
     return;
   }

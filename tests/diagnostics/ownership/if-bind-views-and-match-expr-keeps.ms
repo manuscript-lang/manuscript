@@ -36,6 +36,6 @@ fn mixed_match_expr(flag Bool) String {
 	}
 	return res
 }
-// expect-error: MS3000 34:20 `first` returns a reference into `xs`, which this position would keep; store `.clone()` of it, or use it in place
-// expect-error: MS3000 18:25 `s` is a view of another value, not an owner, and cannot be moved here; take the owner with `move`, or pass `s.clone()`
-// expect-error: MS3000 26:16 `s` is a view of another value, not an owner, and cannot be moved here; take the owner with `move`, or pass `s.clone()`
+// expect-error: MS3000 34:20 `first` returns a reference into `xs`, which this position would keep; use it in place, `move` the owner instead, or store `.clone()` of it only as a last resort
+// expect-error: MS3000 18:25 `s` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place; `s.clone()` is the last resort
+// expect-error: MS3000 26:16 `s` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place; `s.clone()` is the last resort

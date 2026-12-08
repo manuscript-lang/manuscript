@@ -6,4 +6,4 @@ fn later() fn() Promise[Int] {
 	xs := [1, 2, 3]
 	return () => promise(() => ok(xs.length()))
 }
-// expect-error: MS3000 7:26 this closure outlives the statement but captures `xs`, which is borrowed, not owned; bind `own := xs.clone()` before the closure and capture `own` instead
+// expect-error: MS3000 7:26 this closure outlives the statement but captures `xs`, which is borrowed, not owned; keep the closure local so it borrows, or take the parameter by `move`; bind `own := xs.clone()` only as a last resort

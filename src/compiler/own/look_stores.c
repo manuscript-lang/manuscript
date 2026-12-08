@@ -510,13 +510,12 @@ static void judge(Stores *pass) {
     if (store->holder_param || (holder != NULL && outlives(pass, store, source, holder))) {
       ms_own_reportf(pass->program, pass->module, store->at,
                      "this stores a value that looks at `%N` (bound at %u:%u) in a place that is used after `%N` ends; declare "
-                     "the owner before the place that holds the view, or store `.clone()` of the part you need",
+                     "the owner before the place that holds the view, or end the holder's use before the owner ends",
                      source->name, source->at.line, source->at.column, source->name);
     } else if (drop_order) {
       ms_own_reportf(pass->program, pass->module, store->at,
                      "this stores a value that looks at `%N` (bound at %u:%u) in a `Closeable` value declared earlier in the "
-                     "same block, so `%N` would drop before `close()` runs; declare `%N` before the `Closeable` holder, or "
-                     "store `.clone()` of the part you need",
+                     "same block, so `%N` would drop before `close()` runs; declare `%N` before the `Closeable` holder",
                      source->name, source->at.line, source->at.column, source->name, source->name);
     }
   }

@@ -24,7 +24,7 @@ fn mutate_while_used(m Map[String, Int]) Int {
 	table["x"] = 1
 	return names.length()
 }
-// expect-error: MS3000 10:32 `slice` borrows `xs`, which this position would keep; store `.clone()` of it, or use it in place
-// expect-error: MS3000 14:14 `keys` borrows `m`, which this position would keep; store `.clone()` of it, or use it in place
-// expect-error: MS3000 18:14 `values` borrows `m`, which this position would keep; store `.clone()` of it, or use it in place
-// expect-error: MS3000 24:5 cannot change `table` while `names` borrows it (binding of a part of it, at 23:5); finish using `names` before this, or give `names` its own value by ending its initializer with `.clone()`
+// expect-error: MS3000 10:32 `slice` borrows `xs`, which this position would keep; use it in place, `move` the owner instead, or store `.clone()` of it only as a last resort
+// expect-error: MS3000 14:14 `keys` borrows `m`, which this position would keep; use it in place, `move` the owner instead, or store `.clone()` of it only as a last resort
+// expect-error: MS3000 18:14 `values` borrows `m`, which this position would keep; use it in place, `move` the owner instead, or store `.clone()` of it only as a last resort
+// expect-error: MS3000 24:5 cannot change `table` while `names` borrows it (binding of a part of it, at 23:5); finish using `names` before this, or reorder so the change comes after its last use; end its initializer with `.clone()` only if it needs its own value
