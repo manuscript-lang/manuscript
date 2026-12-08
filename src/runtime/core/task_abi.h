@@ -8,7 +8,6 @@
 int64_t msrt_task_read_limit(int64_t timeout_ns);
 int64_t msrt_task_read_whole(int64_t on);
 void msrt_task_read_limit_restore(int64_t previous);
-/* ms-sig: msrt_task_grow(shim: unsafe extern "C-unwind" fn(*mut u8), block: *mut u8) */
 void msrt_task_grow(void (*shim)(void *), void *block);
 
 #endif
