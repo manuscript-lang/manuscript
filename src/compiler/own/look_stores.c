@@ -1,4 +1,5 @@
 /* compiler/own/look_stores.c: reports a look stored where it outlives the value it looks at. */
+#include "base/alloc.h"
 #include "compiler/own/own_internal.h"
 
 #include "compiler/check/mutate_fix.h"
@@ -27,27 +28,18 @@ typedef struct OwnBinding {
 
 MS_LIST_DEFINE(OwnScopeList, own_scope_list, OwnScope)
 MS_LIST_DEFINE(OwnBindingList, own_binding_list, OwnBinding)
-MS_MAP_DEFINE(OwnBindMap, own_bind_map, uint32_t, uint32_t, ms_hash_u32_key, ms_equal_u32_key)
 
 typedef struct OwnScopes {
   OwnScopeList scopes;
   OwnBindingList bindings;
-  OwnBindMap by_binding;
+  int32_t *by_binding;
+  uint32_t by_binding_cap;
+  MsBindIdList bound_ids;
 } OwnScopes;
 
-typedef struct Link {
-  uint32_t holder, source;
-} Link;
-
-typedef struct Use {
-  uint32_t binding, offset;
-} Use;
-
-typedef struct Store {
-  uint32_t holder, source, start, end;
-  bool holder_param;
-  MsPos at;
-} Store;
+typedef struct Link { uint32_t holder, source; } Link;
+typedef struct Use { uint32_t binding, offset; } Use;
+typedef struct Store { uint32_t holder, source, start, end; bool holder_param; MsPos at; } Store;
 
 MS_LIST_DEFINE(LinkList, link_list, Link)
 MS_LIST_DEFINE(UseList, use_list, Use)
@@ -58,127 +50,121 @@ typedef struct Stores {
   uint32_t module;
   MsFacts *facts;
   OwnScopes scopes;
+  uint32_t current;
   LinkList links;
   LinkList aliases;
   UseList uses;
   StoreList stores;
 } Stores;
 
-/* ---- lexical scope tree & binding collection ---- */
-
-typedef struct ScopeWalk {
-  MsCheckProgram *program;
-  const MsFacts *facts;
-  OwnScopes *out;
-  uint32_t current;
-} ScopeWalk;
-
-static uint32_t push_scope(ScopeWalk *sc, uint32_t parent, uint32_t lo, uint32_t hi, bool is_loop) {
-  const uint32_t id = (uint32_t)sc->out->scopes.len + 1;
-  uint32_t loop_scope = is_loop ? id : (parent != 0 ? sc->out->scopes.ptr[parent - 1].loop_scope : 0);
-  own_scope_list_push(&sc->out->scopes, (OwnScope){.parent = parent, .loop_scope = loop_scope, .lo = lo, .hi = hi});
-  sc->current = id;
+static uint32_t push_scope(Stores *pass, uint32_t parent, uint32_t lo, uint32_t hi, bool is_loop) {
+  const uint32_t id = (uint32_t)pass->scopes.scopes.len + 1;
+  const uint32_t loop_scope = is_loop ? id : (parent != 0 ? pass->scopes.scopes.ptr[parent - 1].loop_scope : 0);
+  own_scope_list_push(&pass->scopes.scopes, (OwnScope){.parent = parent, .loop_scope = loop_scope, .lo = lo, .hi = hi});
+  pass->current = id;
   return id;
 }
 
-static void pop_scope(ScopeWalk *sc, uint32_t saved) {
-  const uint32_t hi = sc->current != 0 ? sc->out->scopes.ptr[sc->current - 1].hi : 0;
-  sc->current = saved;
-  if (saved != 0 && hi > sc->out->scopes.ptr[saved - 1].hi) {
-    sc->out->scopes.ptr[saved - 1].hi = hi;
+static void pop_scope(Stores *pass, uint32_t saved) {
+  const uint32_t hi = pass->current != 0 ? pass->scopes.scopes.ptr[pass->current - 1].hi : 0;
+  pass->current = saved;
+  if (saved != 0 && hi > pass->scopes.scopes.ptr[saved - 1].hi) {
+    pass->scopes.scopes.ptr[saved - 1].hi = hi;
   }
 }
 
-static void record_binding(ScopeWalk *sc, uint32_t binding, uint32_t scope, MsPos at, MsName name, MsNode ty_node,
+static void record_binding(Stores *pass, uint32_t binding, uint32_t scope, MsPos at, MsName name, MsNode ty_node,
                            bool is_param) {
-  if (own_bind_map_get(&sc->out->by_binding, binding) != NULL) {
+  if (binding >= pass->scopes.by_binding_cap || pass->scopes.by_binding[binding] >= 0) {
     return;
   }
-  const MsTy ty = ms_facts_type(sc->facts, ty_node);
-  const bool closeable = ty != MS_TY_NONE && ms_check_holds_resource(sc->program, ty);
-  const uint32_t decl_index = scope != 0 ? sc->out->scopes.ptr[scope - 1].decl_count++ : 0;
-  const uint32_t slot = (uint32_t)sc->out->bindings.len;
-  own_binding_list_push(&sc->out->bindings, (OwnBinding){.scope = scope, .decl_index = decl_index, .at = at,
-                                                         .name = name, .is_closeable = closeable, .is_param = is_param});
-  own_bind_map_put(&sc->out->by_binding, binding, slot);
+  const MsTy ty = ms_facts_type(pass->facts, ty_node);
+  const bool closeable = ty != MS_TY_NONE && ms_check_holds_resource(pass->program, ty);
+  const uint32_t decl_index = scope != 0 ? pass->scopes.scopes.ptr[scope - 1].decl_count++ : 0;
+  pass->scopes.by_binding[binding] = (int32_t)pass->scopes.bindings.len;
+  ms_bind_id_list_push(&pass->scopes.bound_ids, binding);
+  own_binding_list_push(&pass->scopes.bindings, (OwnBinding){.scope = scope, .decl_index = decl_index, .at = at,
+                                                             .name = name, .is_closeable = closeable, .is_param = is_param});
 }
 
 static void scope_on_pattern(void *ctx, const MsPattern *name) {
-  ScopeWalk *sc = ctx;
+  Stores *pass = ctx;
   uint32_t binding = 0;
-  if (ms_bind_of(sc->facts, name->id, &binding)) {
-    record_binding(sc, binding, sc->current, name->pos, name->u.name, name->id, false);
+  if (ms_bind_of(pass->facts, name->id, &binding)) {
+    record_binding(pass, binding, pass->current, name->pos, name->u.name, name->id, false);
   }
 }
 
-static void scope_on_expr(void *ctx, const MsExpr *expr) {
-  ScopeWalk *sc = ctx;
-  if (sc->current != 0 && expr->end.offset > sc->out->scopes.ptr[sc->current - 1].hi) {
-    sc->out->scopes.ptr[sc->current - 1].hi = expr->end.offset;
-  }
-}
+static void visit_stmt(void *ctx, const MsStmt *stmt);
+static void visit_expr(void *ctx, const MsExpr *expr);
+static MsVisitor fused_visitor(Stores *pass);
 
-static MsVisitor scope_visitor(ScopeWalk *sc);
+static void walk_on_expr(void *ctx, const MsExpr *expr) {
+  Stores *pass = ctx;
+  if (pass->current != 0 && expr->end.offset > pass->scopes.scopes.ptr[pass->current - 1].hi) {
+    pass->scopes.scopes.ptr[pass->current - 1].hi = expr->end.offset;
+  }
+  visit_expr(ctx, expr);
+}
 
 static bool scope_enter_expr(void *ctx, const MsExpr *expr) {
-  ScopeWalk *sc = ctx;
-  MsVisitor v = scope_visitor(sc);
+  Stores *pass = ctx;
+  MsVisitor v = fused_visitor(pass);
   if (expr->kind == MS_E_LAMBDA) {
-    const uint32_t saved = sc->current;
-    (void)push_scope(sc, saved, expr->pos.offset, expr->end.offset, false);
+    const uint32_t saved = pass->current;
+    (void)push_scope(pass, saved, expr->pos.offset, expr->end.offset, false);
     for (uint32_t i = 0; i < expr->u.lambda.params.len; i++) {
       const MsParam *p = expr->u.lambda.params.ptr[i];
       uint32_t binding = 0;
-      if (ms_bind_of(sc->facts, p->id, &binding)) {
-        record_binding(sc, binding, sc->current, p->pos, p->name, p->id, true);
+      if (ms_bind_of(pass->facts, p->id, &binding)) {
+        record_binding(pass, binding, pass->current, p->pos, p->name, p->id, true);
       }
     }
     ms_walk_block(&v, expr->u.lambda.body);
-    pop_scope(sc, saved);
+    pop_scope(pass, saved);
     return true;
   }
   if (expr->kind == MS_E_MATCH) {
     ms_walk_expr(&v, expr->u.match.scrutinee);
     for (uint32_t i = 0; i < expr->u.match.arms.len; i++) {
       const MsArm *arm = expr->u.match.arms.ptr[i];
-      const uint32_t saved = sc->current;
-      (void)push_scope(sc, saved, arm->pos.offset, arm->value != NULL ? arm->value->end.offset : 0, false);
+      const uint32_t saved = pass->current;
+      (void)push_scope(pass, saved, arm->pos.offset, arm->value != NULL ? arm->value->end.offset : 0, false);
       for (uint32_t at = 0; at < arm->bindings.len; at++) {
-        record_binding(sc, arm->bindings.ptr[at].id, sc->current, arm->pos, arm->bindings.ptr[at].name,
+        record_binding(pass, arm->bindings.ptr[at].id, pass->current, arm->pos, arm->bindings.ptr[at].name,
                        arm->bindings.ptr[at].id, false);
       }
       ms_walk_block(&v, arm->body);
-      if (arm->value != NULL) {
-        ms_walk_expr(&v, arm->value);
-      }
-      pop_scope(sc, saved);
+      if (arm->value != NULL) ms_walk_expr(&v, arm->value);
+      pop_scope(pass, saved);
     }
+    walk_on_expr(pass, expr);
     return true;
   }
   return false;
 }
 
 static bool scope_enter_stmt(void *ctx, const MsStmt *stmt) {
-  ScopeWalk *sc = ctx;
-  MsVisitor v = scope_visitor(sc);
+  Stores *pass = ctx;
+  MsVisitor v = fused_visitor(pass);
   if (stmt->kind == MS_S_BIND) {
-    if (stmt->u.bind.value != NULL) {
-      ms_walk_expr(&v, stmt->u.bind.value);
-    }
-    ms_walk_pattern(stmt->u.bind.pattern, scope_on_pattern, sc);
+    visit_stmt(pass, stmt);
+    if (stmt->u.bind.value != NULL) ms_walk_expr(&v, stmt->u.bind.value);
+    ms_walk_pattern(stmt->u.bind.pattern, scope_on_pattern, pass);
     return true;
   }
   if (stmt->kind == MS_S_IF) {
+    visit_stmt(pass, stmt);
     ms_walk_expr(&v, stmt->u.branch.cond);
-    const uint32_t saved = sc->current;
-    (void)push_scope(sc, saved, stmt->pos.offset, 0, false);
-    ms_walk_pattern(stmt->u.branch.binding, scope_on_pattern, sc);
+    const uint32_t saved = pass->current;
+    (void)push_scope(pass, saved, stmt->pos.offset, 0, false);
+    ms_walk_pattern(stmt->u.branch.binding, scope_on_pattern, pass);
     ms_walk_block(&v, stmt->u.branch.body);
-    pop_scope(sc, saved);
+    pop_scope(pass, saved);
     if (stmt->u.branch.else_body.len != 0) {
-      (void)push_scope(sc, saved, stmt->u.branch.else_body.ptr[0]->pos.offset, 0, false);
+      (void)push_scope(pass, saved, stmt->u.branch.else_body.ptr[0]->pos.offset, 0, false);
       ms_walk_block(&v, stmt->u.branch.else_body);
-      pop_scope(sc, saved);
+      pop_scope(pass, saved);
     }
     return true;
   }
@@ -186,41 +172,42 @@ static bool scope_enter_stmt(void *ctx, const MsStmt *stmt) {
     const MsExpr *head = stmt->kind == MS_S_WHILE ? stmt->u.loop.cond : stmt->u.each.iter;
     const MsStmts body = stmt->kind == MS_S_WHILE ? stmt->u.loop.body : stmt->u.each.body;
     ms_walk_expr(&v, head);
-    const uint32_t saved = sc->current;
-    (void)push_scope(sc, saved, stmt->pos.offset, 0, true);
-    if (stmt->kind == MS_S_FOR) {
-      record_binding(sc, stmt->id, sc->current, stmt->pos, stmt->u.each.name, stmt->id, false);
-    }
+    const uint32_t saved = pass->current;
+    (void)push_scope(pass, saved, stmt->pos.offset, 0, true);
+    if (stmt->kind == MS_S_FOR) record_binding(pass, stmt->id, pass->current, stmt->pos, stmt->u.each.name, stmt->id, false);
+    visit_stmt(pass, stmt);
     ms_walk_block(&v, body);
-    pop_scope(sc, saved);
+    pop_scope(pass, saved);
     return true;
   }
   return false;
 }
 
-static MsVisitor scope_visitor(ScopeWalk *sc) {
-  return (MsVisitor){.ctx = sc, .expr = scope_on_expr, .enter_stmt = scope_enter_stmt, .enter_expr = scope_enter_expr};
+static MsVisitor fused_visitor(Stores *pass) {
+  return (MsVisitor){.ctx = pass, .stmt = visit_stmt, .expr = walk_on_expr,
+                     .enter_stmt = scope_enter_stmt, .enter_expr = scope_enter_expr};
 }
 
 static void scope_callable(void *ctx, const MsOwnCallable *c) {
-  ScopeWalk *sc = ctx;
+  Stores *pass = ctx;
   const uint32_t lo = c->method != NULL ? c->method->pos.offset : c->decl->pos.offset;
-  (void)push_scope(sc, 0, lo, 0, false);
+  (void)push_scope(pass, 0, lo, 0, false);
   for (uint32_t i = 0; i < c->params.len; i++) {
     const MsParam *p = c->params.ptr[i];
     uint32_t binding = 0;
-    if (ms_bind_of(sc->facts, p->id, &binding)) {
-      record_binding(sc, binding, sc->current, p->pos, p->name, p->id, true);
+    if (ms_bind_of(pass->facts, p->id, &binding)) {
+      record_binding(pass, binding, pass->current, p->pos, p->name, p->id, true);
     }
   }
-  const MsVisitor v = scope_visitor(sc);
+  const MsVisitor v = fused_visitor(pass);
   ms_walk_block(&v, c->body);
-  sc->current = 0;
+  pass->current = 0;
 }
 
 static const OwnBinding *scopes_binding(const OwnScopes *scopes, uint32_t binding) {
-  const uint32_t *slot = own_bind_map_get(&scopes->by_binding, binding);
-  return slot != NULL ? &scopes->bindings.ptr[*slot] : NULL;
+  if (binding >= scopes->by_binding_cap) return NULL;
+  const int32_t slot = scopes->by_binding[binding];
+  return slot >= 0 ? &scopes->bindings.ptr[slot] : NULL;
 }
 
 static const OwnScope *scopes_scope(const OwnScopes *scopes, uint32_t id) {
@@ -229,9 +216,7 @@ static const OwnScope *scopes_scope(const OwnScopes *scopes, uint32_t id) {
 
 static bool scopes_contains(const OwnScopes *scopes, uint32_t ancestor, uint32_t descendant) {
   for (uint32_t cur = descendant; cur != 0; cur = scopes->scopes.ptr[cur - 1].parent) {
-    if (cur == ancestor) {
-      return true;
-    }
+    if (cur == ancestor) return true;
   }
   return false;
 }
@@ -240,9 +225,7 @@ static bool scopes_contains(const OwnScopes *scopes, uint32_t ancestor, uint32_t
 
 static bool param_binding(const Stores *pass, MsNode node, uint32_t binding) {
   const MsRef *ref = ms_facts_ref(pass->facts, node);
-  if (ref != NULL && ref->kind == MS_REF_PARAM) {
-    return true;
-  }
+  if (ref != NULL && ref->kind == MS_REF_PARAM) return true;
   const OwnBinding *info = scopes_binding(&pass->scopes, binding);
   return info != NULL && info->is_param;
 }
@@ -522,8 +505,10 @@ static void judge(Stores *pass) {
   }
   own_scope_list_clear(&pass->scopes.scopes);
   own_binding_list_clear(&pass->scopes.bindings);
-  own_bind_map_free(&pass->scopes.by_binding);
-  pass->scopes.by_binding = (OwnBindMap){0};
+  for (size_t i = 0; i < pass->scopes.bound_ids.len; i++) {
+    pass->scopes.by_binding[pass->scopes.bound_ids.ptr[i]] = -1;
+  }
+  pass->scopes.bound_ids.len = 0;
   link_list_clear(&pass->links);
   link_list_clear(&pass->aliases);
   use_list_clear(&pass->uses);
@@ -538,18 +523,23 @@ void ms_own_look_stores(MsCheckProgram *program) {
     if (program->modules.ptr[module].own_cached) {
       continue;
     }
-    Stores pass = {.program = program, .module = module, .facts = &program->modules.ptr[module].facts};
+    MsFacts *facts = &program->modules.ptr[module].facts;
+    int32_t *by_binding = ms_alloc(((size_t)facts->node_count + 1) * sizeof *by_binding);
+    for (uint32_t n = 0; n <= facts->node_count; n++) by_binding[n] = -1;
+    Stores pass = {.program = program, .module = module, .facts = facts,
+                   .scopes = {.by_binding = by_binding, .by_binding_cap = facts->node_count}};
     const MsModule *tree = program->modules.ptr[module].tree;
-    const MsVisitor visitor = {.ctx = &pass, .stmt = visit_stmt, .expr = visit_expr};
+    const MsVisitor visitor = fused_visitor(&pass);
     for (uint32_t index = 0; index < tree->ndecls; index++) {
-      ScopeWalk sc = {.program = program, .facts = pass.facts, .out = &pass.scopes};
-      (void)ms_own_decl_callables(tree->decls[index], MS_OWN_CALL_TESTS, scope_callable, &sc);
-      ms_walk_decl(&visitor, tree->decls[index]);
+      if (!ms_own_decl_callables(tree->decls[index], MS_OWN_CALL_TESTS, scope_callable, &pass)) {
+        ms_walk_decl(&visitor, tree->decls[index]);
+      }
       judge(&pass);
     }
     own_scope_list_free(&pass.scopes.scopes);
     own_binding_list_free(&pass.scopes.bindings);
-    own_bind_map_free(&pass.scopes.by_binding);
+    ms_bind_id_list_free(&pass.scopes.bound_ids);
+    ms_free(by_binding);
     link_list_free(&pass.links);
     link_list_free(&pass.aliases);
     use_list_free(&pass.uses);

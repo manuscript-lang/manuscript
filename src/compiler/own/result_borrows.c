@@ -334,17 +334,22 @@ static uint64_t function_positions(const Pass *pass, MsParams params) {
   return mask;
 }
 
-static Reached reached_by(Pass *pass, MsParams params, MsStmts body, MsTy result) {
+static ExprPtrList collect_returns(Pass *pass, MsParams params, MsStmts body) {
   pass->views.len = 0;
   pass->depth = 0;
   ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = view_stmt, .expr = view_expr}, params, body);
   Returns returns = {0};
   const MsVisitor visitor = {.ctx = &returns, .stmt = collect_return, .expr = enter_lambda, .leave_expr = leave_lambda};
   ms_walk_block(&visitor, body);
-  Reached out = {.all = NEUTRAL, .known = returns.values.len != 0};
+  return returns.values;
+}
+
+static Reached reached_by(Pass *pass, MsParams params, MsStmts body, MsTy result) {
+  ExprPtrList values = collect_returns(pass, params, body);
+  Reached out = {.all = NEUTRAL, .known = values.len != 0};
   ReachList reaches = {0};
-  for (size_t index = 0; out.known && index < returns.values.len; index++) {
-    const Reach r = classify(pass, returns.values.ptr[index]);
+  for (size_t index = 0; out.known && index < values.len; index++) {
+    const Reach r = classify(pass, values.ptr[index]);
     reach_list_push(&reaches, r);
     out.all = join(out.all, r);
     out.mixed = out.mixed || (r.owned && r.mask != 0);
@@ -353,25 +358,25 @@ static Reached reached_by(Pass *pass, MsParams params, MsStmts body, MsTy result
   /* An interface result is a view every path builds; a value converted on the way out (a type as its interface, a value as
    * its nullable) is a new value, not a reference. */
   const bool view_result = result != MS_TY_NONE && ms_ty_kind(&pass->program->types, result) == MS_TY_CONTRACT;
-  for (size_t fresh = 0; out.known && !view_result && fresh < returns.values.len && out.fresh == NULL; fresh++) {
+  for (size_t fresh = 0; out.known && !view_result && fresh < values.len && out.fresh == NULL; fresh++) {
     if (!reaches.ptr[fresh].owned || reaches.ptr[fresh].mask != 0) {
       continue;
     }
-    for (size_t borrowed = 0; borrowed < returns.values.len; borrowed++) {
-      const MsTy shown = ms_facts_type(pass->facts, returns.values.ptr[borrowed]->id);
+    for (size_t borrowed = 0; borrowed < values.len; borrowed++) {
+      const MsTy shown = ms_facts_type(pass->facts, values.ptr[borrowed]->id);
       if (result != MS_TY_NONE && shown != result) {
         continue;
       }
       if ((reaches.ptr[borrowed].mask & ~owned_params) != 0 &&
-          (case_of(pass, returns.values.ptr[fresh]) & case_of(pass, returns.values.ptr[borrowed])) != 0) {
-        out.fresh = returns.values.ptr[fresh];
-        out.borrowed = returns.values.ptr[borrowed];
+          (case_of(pass, values.ptr[fresh]) & case_of(pass, values.ptr[borrowed])) != 0) {
+        out.fresh = values.ptr[fresh];
+        out.borrowed = values.ptr[borrowed];
         break;
       }
     }
   }
   reach_list_free(&reaches);
-  expr_ptr_list_free(&returns.values);
+  expr_ptr_list_free(&values);
   return out;
 }
 
@@ -394,34 +399,11 @@ static bool ref_result(const Pass *pass, const MsTypeRef *t) {
   return t->args.len >= 1 && (named_as(pass, t, "Nullable") || named_as(pass, t, "Result")) && ref_result(pass, t->args.ptr[0]);
 }
 
-static bool mentions(const MsTypeRef *t, MsName name) {
-  if (t == NULL) {
-    return false;
-  }
-  if (t->kind == MS_TYPE_FN) {
-    for (uint32_t index = 0; index < t->params.len; index++) {
-      if (mentions(t->params.ptr[index]->ty, name)) {
-        return true;
-      }
-    }
-    return mentions(t->result, name);
-  }
-  if (t->kind == MS_TYPE_ARRAY) {
-    return mentions(t->result, name);
-  }
-  for (uint32_t index = 0; index < t->args.len; index++) {
-    if (mentions(t->args.ptr[index], name)) {
-      return true;
-    }
-  }
-  return t->name == name;
-}
-
 /* Whether a type parameter of the receiver also builds the result: a receiver handed over (`move`) carries what it
  * borrows into the result, as `Nullable[&List]`'s payload stays a part of the list. */
 static bool receiver_flows(const MsFunc *func, const MsMethod *method) {
   for (uint32_t index = 0; index < method->receiver_args.len; index++) {
-    if (mentions(func->result, method->receiver_args.ptr[index]->name)) {
+    if (ms_own_writes_name(func->result, method->receiver_args.ptr[index]->name)) {
       return true;
     }
   }
@@ -559,19 +541,14 @@ static void report_lambda(void *ctx, const MsExpr *expr) {
   const MsBindIdList outer_captures = pass->captures;
   pass->lambda = expr;
   pass->captures = ms_bind_captures(pass->facts, expr);
-  pass->views.len = 0;
-  pass->depth = 0;
-  ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = view_stmt, .expr = view_expr}, params, expr->u.lambda.body);
-  Returns returns = {0};
-  ms_walk_block(&(MsVisitor){.ctx = &returns, .stmt = collect_return, .expr = enter_lambda, .leave_expr = leave_lambda},
-                expr->u.lambda.body);
+  ExprPtrList values = collect_returns(pass, params, expr->u.lambda.body);
   uint64_t used = 0;
-  for (size_t index = 0; index < returns.values.len; index++) {
-    const MsExpr *value = returns.values.ptr[index];
+  for (size_t index = 0; index < values.len; index++) {
+    const MsExpr *value = values.ptr[index];
     /* a call's borrowed result (`line.trim()`) has its own report, which names the view */
     used |= value->kind == MS_E_CALL ? 0 : classify(pass, value).mask;
   }
-  expr_ptr_list_free(&returns.values);
+  expr_ptr_list_free(&values);
   ms_bind_id_list_free(&pass->captures);
   pass->lambda = outer;
   pass->captures = outer_captures;
@@ -636,29 +613,6 @@ static void mixed_callable(void *ctx, const MsOwnCallable *c) {
   }
 }
 
-void ms_own_mixed_returns(MsCheckProgram *program, MsClassifier *classes) {
-  MsTy **all_written = all_written_types(program);
-  const MsName self_name = ms_names_intern(program->names, ms_span_of_text("self"));
-  for (uint32_t module = 0; module < program->user_modules && module < program->modules.len; module++) {
-    if (!ms_check_is_user_module(program, module) || program->modules.ptr[module].own_cached) {
-      continue;
-    }
-    MsFacts *facts = &program->modules.ptr[module].facts;
-    const MsModule *tree = program->modules.ptr[module].tree;
-    Pass pass = {.program = program, .classes = classes, .facts = facts, .self_module = module,
-                 .self_name = self_name, .written = all_written[module]};
-    for (uint32_t index = 0; facts->result_borrows != NULL && index < tree->ndecls; index++) {
-      const MsDecl *decl = tree->decls[index];
-      pass.method = false;
-      pass.call_views = true;
-      ms_walk_decl(&(MsVisitor){.ctx = &pass, .expr = report_lambda}, decl);
-      (void)ms_own_decl_callables(decl, MS_OWN_CALL_DEFERRED, mixed_callable, &pass);
-    }
-    view_list_free(&pass.views);
-  }
-  free_all_written_types(program, all_written);
-}
-
 static void store(MsFacts *facts, MsNode node, uint64_t mask) {
   if (node < facts->node_count) {
     facts->result_borrows[node] = mask;
@@ -675,20 +629,33 @@ static void result_borrow_callable(void *ctx, const MsOwnCallable *c) {
   store(&pass->program->modules.ptr[pass->self_module].facts, c->node, declared_mask(pass, c->func, c->method));
 }
 
-void ms_own_result_borrows(MsCheckProgram *program) {
+void ms_own_result_borrows(MsCheckProgram *program, MsClassifier *classes, bool check_mixed) {
   MsTy **written = all_written_types(program);
   const MsName self_name = ms_names_intern(program->names, ms_span_of_text("self"));
   for (uint32_t module = 0; module < program->modules.len; module++) {
-    if (program->modules.ptr[module].own_cached) {
+    if (program->modules.ptr[module].own_cached || program->modules.ptr[module].facts.result_borrows == NULL) {
       continue;
     }
-    MsFacts *facts = &program->modules.ptr[module].facts;
-    const MsModule *tree = program->modules.ptr[module].tree;
-    if (facts->result_borrows == NULL) {
-      continue;
-    }
-    Pass pass = {.program = program, .facts = facts, .self_module = module,
-                 .self_name = self_name, .written = written[module]};
-    ms_own_module_callables(tree, MS_OWN_CALL_DEFERRED, result_borrow_callable, &pass);
+    Pass pass = {.program = program, .facts = &program->modules.ptr[module].facts,
+                 .self_module = module, .self_name = self_name, .written = written[module]};
+    ms_own_module_callables(program->modules.ptr[module].tree, MS_OWN_CALL_DEFERRED, result_borrow_callable, &pass);
   }
+  for (uint32_t module = 0; check_mixed && module < program->user_modules && module < program->modules.len; module++) {
+    if (!ms_check_is_user_module(program, module) || program->modules.ptr[module].own_cached ||
+        program->modules.ptr[module].facts.result_borrows == NULL) {
+      continue;
+    }
+    const MsModule *tree = program->modules.ptr[module].tree;
+    Pass pass = {.program = program, .classes = classes, .facts = &program->modules.ptr[module].facts,
+                 .self_module = module, .self_name = self_name, .written = written[module]};
+    for (uint32_t index = 0; index < tree->ndecls; index++) {
+      const MsDecl *decl = tree->decls[index];
+      pass.method = false;
+      pass.call_views = true;
+      ms_walk_decl(&(MsVisitor){.ctx = &pass, .expr = report_lambda}, decl);
+      (void)ms_own_decl_callables(decl, MS_OWN_CALL_DEFERRED, mixed_callable, &pass);
+    }
+    view_list_free(&pass.views);
+  }
+  free_all_written_types(program, written);
 }

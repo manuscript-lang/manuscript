@@ -23,28 +23,12 @@ static bool is_last_read(const Closers *pass, const MsExpr *expr) {
          expr->id < pass->facts->node_count && pass->facts->last[expr->id] != 0;
 }
 
-/* The `close()` method `ty` implements, or NULL. */
-static const MsMethodEntry *close_method(Closers *pass, MsTy ty) {
-  MsMethodMatchList found = {0};
-  ms_check_find_method(pass->program, ty, pass->close, &found);
-  const MsMethodEntry *entry = NULL;
-  for (size_t index = 0; entry == NULL && index < found.len; index++) {
-    const MsMethodEntry *candidate = found.ptr[index].entry;
-    if (candidate != NULL && candidate->source->func.params.len == 0 && !candidate->source->func.external) {
-      entry = candidate;
-    }
-  }
-  ms_method_match_list_free(&found);
-  return entry;
-}
-
 static uint16_t flags_of(const MsMethodEntry *entry) {
   return (uint16_t)((entry->source->consuming ? MS_CLOSER_CONSUMES : 0) |
                     (entry->source->mutating ? MS_CLOSER_WRITES_BACK : 0));
 }
 
 bool ms_own_closer_of(MsCheckProgram *program, MsTy ty, MsCloser *out) {
-  Closers pass = {.program = program, .close = ms_names_intern(program->names, ms_span_of_text("close"))};
   if (ty == MS_TY_NONE) {
     return false;
   }
@@ -58,7 +42,7 @@ bool ms_own_closer_of(MsCheckProgram *program, MsTy ty, MsCloser *out) {
     *out = (MsCloser){.flags = MS_CLOSER_PARTS | MS_CLOSER_CONSUMES};
     return ms_check_holds_resource(program, ty);
   }
-  const MsMethodEntry *entry = close_method(&pass, ty);
+  const MsMethodEntry *entry = ms_own_close_method(program, ty, ms_names_intern(program->names, ms_span_of_text("close")));
   if (entry == NULL) {
     return false;
   }
