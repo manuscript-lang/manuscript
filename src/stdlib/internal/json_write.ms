@@ -16,6 +16,11 @@ MAX_DEPTH := 200000
 STRING_MAX_LENGTH := 2147483647
 WRITTEN := 0
 NO_FORM := -1
+PUSHED := 1
+FRAME_LIST := 0
+FRAME_SET := 1
+FRAME_MAP := 2
+FRAME_MEMBERS := 3
 SH_VOID := 0
 SH_BOOL := 1
 SH_INT := 2
@@ -200,8 +205,10 @@ fn w_newline(var w JsonWriter, level Int) Void {
 }
 
 fn w_open(var w JsonWriter, opener Int) Void {
+	if w.status != MS_STATUS_OK { return }
+
 	if w.base_depth + w.levels.length() >= JSON_DEPTH_CEILING {
-		w_fail(w, MS_STATUS_LIMIT_EXCEEDED)
+		w_fail(w, MS_STATUS_INVALID_DATA)
 		return
 	}
 
@@ -210,6 +217,8 @@ fn w_open(var w JsonWriter, opener Int) Void {
 }
 
 fn w_close(var w JsonWriter, closer Int) Void {
+	if w.status != MS_STATUS_OK { return }
+
 	top := w.levels.pop()
 
 	if top == null {
@@ -223,7 +232,7 @@ fn w_close(var w JsonWriter, closer Int) Void {
 
 fn w_separate(var w JsonWriter) Void {
 	n := w.levels.length()
-	if n == 0 { return }
+	if w.status != MS_STATUS_OK or n == 0 { return }
 
 	top := w.levels[n - 1]
 	prev := top.count
@@ -349,6 +358,8 @@ fn w_quoted(var w JsonWriter, text String, with_colon Bool) Void {
 }
 
 fn w_key(var w JsonWriter, key String) Void {
+	if w.status != MS_STATUS_OK { return }
+
 	w_separate(w)
 	w_quoted(w, key, true)
 	if w.width > 0 { w_byte(w, 32) }
@@ -476,92 +487,39 @@ fn is_keyable(
 	return is_plain_alt(table, k_kind, k_first, k_count, mem_buf)
 }
 
-fn encode_item(
-	var w JsonWriter,
-	table ConstPtr[Void],
-	shape_idx Int,
-	slot ConstPtr[Void],
-	depth Int,
-	var sh_buf,
-	mem_buf List[UInt32],
-	var map_buf List[Int],
-) Void {
-	w_separate(w)
-
-	if (
-		encode(
-			w,
-			table,
-			shape_idx,
-			slot,
-			depth + 1,
-			sh_buf,
-			mem_buf,
-			map_buf,
-		) == NO_FORM
-	) {
-		w_undo(w)
-		w_separate(w)
-		w_put(w, "null")
-	}
+type EncodeFrame {
+	kind, index, count, first, stride, key_off, val_off, elem_shape, val_shape, k_kind, depth Int
+	k_plain, close_twice Bool
+	ptr ConstPtr[Void]
 }
 
-fn encode_member(
-	var w JsonWriter,
-	table ConstPtr[Void],
-	mem_idx Int,
-	base ConstPtr[Void],
-	depth Int,
-	var sh_buf,
-	mem_buf List[UInt32],
-	var map_buf List[Int],
-) Void {
-	msstd_sh_member(table, mem_idx, list_ptr(mem_buf))
-
-	f_name := mem_buf[0].to_int()
-	var f_shape = mem_buf[1].to_int()
-	f_off := member_offset(mem_buf[2])
-	var f_slot = msstd_sh_ptr_add(base, f_off)
-	msstd_sh_shape(table, f_shape, list_ptr(sh_buf))
-
-	w0 := sh_buf[0].to_int()
-	s_kind := w0 & 255
-	s_flags := (w0 >>> 8) & 255
-	s_elem := sh_buf[5].to_int()
-
-	if s_kind == SH_OPTIONAL and (s_flags & SH_FLAG_JSON_FORM) == 0 {
-		resolved := msstd_sh_resolve(table, f_shape, f_slot)
-		some := msstd_sh_some(table, f_shape, resolved)
-		if some == null { return }
-
-		f_slot = some
-		f_shape = s_elem
-	}
-
-	w_key(w, msstd_sh_str_at(table, f_name))
-	if (
-		encode(
-			w,
-			table,
-			f_shape,
-			f_slot,
-			depth + 1,
-			sh_buf,
-			mem_buf,
-			map_buf,
-		) == NO_FORM
-	) { w_undo(w) }
+fn frame_with_index(f EncodeFrame, next Int) EncodeFrame {
+	return EncodeFrame(
+		kind: f.kind,
+		index: next,
+		count: f.count,
+		first: f.first,
+		stride: f.stride,
+		key_off: f.key_off,
+		val_off: f.val_off,
+		elem_shape: f.elem_shape,
+		val_shape: f.val_shape,
+		k_kind: f.k_kind,
+		depth: f.depth,
+		k_plain: f.k_plain,
+		close_twice: f.close_twice,
+		ptr: f.ptr,
+	)
 }
 
-fn encode_list(
+fn open_list(
 	var w JsonWriter,
 	table ConstPtr[Void],
+	var frames List[EncodeFrame],
 	list_shape Int,
 	value ConstPtr[Void],
 	depth Int,
-	var sh_buf,
-	mem_buf List[UInt32],
-	var map_buf List[Int],
+	var sh_buf List[UInt32],
 ) Int {
 	msstd_sh_shape(table, list_shape, list_ptr(sh_buf))
 
@@ -572,38 +530,42 @@ fn encode_list(
 	var n = 0
 	ptr := msstd_sh_list_view(value, pointer_to(n))
 	w_open(w, 91)
+	if w.status != MS_STATUS_OK { return WRITTEN }
 
-	if ptr != null and n > 0 {
-		var i = 0
-
-		while i < n {
-			encode_item(
-				w,
-				table,
-				elem_idx,
-				msstd_sh_ptr_add(ptr, i * elem_size),
-				depth,
-				sh_buf,
-				mem_buf,
-				map_buf,
-			)
-			i += 1
-		}
+	if ptr == null or n <= 0 {
+		w_close(w, 93)
+		return WRITTEN
 	}
 
-	w_close(w, 93)
-	return WRITTEN
+	frames.append(
+		EncodeFrame(
+			kind: FRAME_LIST,
+			index: 0,
+			count: n,
+			first: 0,
+			stride: elem_size,
+			key_off: 0,
+			val_off: 0,
+			elem_shape: elem_idx,
+			val_shape: 0,
+			k_kind: 0,
+			depth: depth,
+			k_plain: false,
+			close_twice: false,
+			ptr: ptr,
+		)
+	)
+	return PUSHED
 }
 
-fn encode_set(
+fn open_set(
 	var w JsonWriter,
 	table ConstPtr[Void],
+	var frames List[EncodeFrame],
 	set_shape,
 	elem_idx Int,
 	value ConstPtr[Void],
 	depth Int,
-	var sh_buf,
-	mem_buf List[UInt32],
 	var map_buf List[Int],
 ) Int {
 	slots := msstd_sh_map_view(table, set_shape, value, list_ptr(map_buf))
@@ -611,35 +573,38 @@ fn encode_set(
 	stride := map_buf[1]
 	key_off := map_buf[2]
 	w_open(w, 91)
+	if w.status != MS_STATUS_OK { return WRITTEN }
 
-	if slots != null and used > 0 {
-		var i = 0
-
-		while i < used {
-			entry := msstd_sh_ptr_add(slots, i * stride)
-			if msstd_sh_map_live(entry) != 0 {
-				encode_item(
-					w,
-					table,
-					elem_idx,
-					msstd_sh_ptr_add(entry, key_off),
-					depth,
-					sh_buf,
-					mem_buf,
-					map_buf,
-				)
-			}
-			i += 1
-		}
+	if slots == null or used <= 0 {
+		w_close(w, 93)
+		return WRITTEN
 	}
 
-	w_close(w, 93)
-	return WRITTEN
+	frames.append(
+		EncodeFrame(
+			kind: FRAME_SET,
+			index: 0,
+			count: used,
+			first: 0,
+			stride: stride,
+			key_off: key_off,
+			val_off: 0,
+			elem_shape: elem_idx,
+			val_shape: 0,
+			k_kind: 0,
+			depth: depth,
+			k_plain: false,
+			close_twice: false,
+			ptr: slots,
+		)
+	)
+	return PUSHED
 }
 
-fn encode_map(
+fn open_map(
 	var w JsonWriter,
 	table ConstPtr[Void],
+	var frames List[EncodeFrame],
 	map_shape Int,
 	value ConstPtr[Void],
 	depth Int,
@@ -666,318 +631,318 @@ fn encode_map(
 	key_off := map_buf[2]
 	val_off := map_buf[3]
 	w_open(w, 123)
+	if w.status != MS_STATUS_OK { return WRITTEN }
 
-	if slots != null and used > 0 {
-		var i = 0
+	if slots == null or used <= 0 {
+		w_close(w, 125)
+		return WRITTEN
+	}
 
-		while i < used {
-			entry := msstd_sh_ptr_add(slots, i * stride)
+	frames.append(
+		EncodeFrame(
+			kind: FRAME_MAP,
+			index: 0,
+			count: used,
+			first: 0,
+			stride: stride,
+			key_off: key_off,
+			val_off: val_off,
+			elem_shape: elem_idx,
+			val_shape: val_idx,
+			k_kind: k_kind,
+			depth: depth,
+			k_plain: k_plain,
+			close_twice: false,
+			ptr: slots,
+		)
+	)
+	return PUSHED
+}
 
-			if msstd_sh_map_live(entry) != 0 {
-				key_ptr := msstd_sh_ptr_add(entry, key_off)
-				var k_str = ""
+fn encode_value(
+	var w JsonWriter,
+	table ConstPtr[Void],
+	var frames List[EncodeFrame],
+	start_shape Int,
+	start_slot ConstPtr[Void],
+	start_depth Int,
+	var sh_buf,
+	mem_buf List[UInt32],
+	var map_buf List[Int],
+) Int {
+	var shape_idx = start_shape
+	var slot = start_slot
+	var depth = start_depth
 
-				if k_kind == SH_STRING {
-					k_str = msstd_sh_read_str(key_ptr)
-				} else if k_plain {
-					k_val := msstd_sh_resolve(table, elem_idx, key_ptr)
-					case_idx := msstd_sh_active_case(table, elem_idx, k_val)
-					msstd_sh_member(table, case_idx, list_ptr(mem_buf))
-					k_str = msstd_sh_str_at(table, mem_buf[0].to_int())
+	while true {
+		if w.status != MS_STATUS_OK { return WRITTEN }
+		if depth >= MAX_DEPTH { return no_form(w) }
+
+		msstd_sh_shape(table, shape_idx, list_ptr(sh_buf))
+
+		w0 := sh_buf[0].to_int()
+		s_kind := w0 & 255
+		s_flags := (w0 >>> 8) & 255
+		s_size := sh_buf[1].to_int()
+		s_first := sh_buf[3].to_int()
+		s_elem := sh_buf[5].to_int()
+
+		if (s_flags & SH_FLAG_JSON_FORM) != 0 {
+			rem := if w.status == MS_STATUS_OK { w.limit - w.out.length() } else { 0 }
+			var rc CInt = 0
+			var st UInt8 = 0
+			var lost UInt8 = 0
+			frag := msstd_sh_json_hook(
+				table,
+				shape_idx,
+				slot,
+				rem,
+				w.width,
+				w.base_depth + w.levels.length(),
+				if w.html_safe { 1 } else { 0 },
+				pointer_to(rc),
+				pointer_to(st),
+				pointer_to(lost),
+			)
+
+			if rc >= 0 {
+				if lost != 0 { w.lost = true }
+				if st != 0 { w_fail(w, st.to_int()) }
+				if rc != 0 { return no_form(w) }
+
+				if st == 0 { w_put(w, frag) }
+				return WRITTEN
+			}
+		}
+
+		if (s_flags & SH_FLAG_JSON_TREE) != 0 and s_kind == SH_ALTERNATIVE {
+			base := msstd_sh_resolve(table, shape_idx, slot)
+			which_idx := msstd_sh_active_case(table, shape_idx, base)
+			case_num := which_idx - s_first
+
+			if case_num == 0 {
+				w_put(w, "null")
+				return WRITTEN
+			}
+
+			msstd_sh_member(table, which_idx, list_ptr(mem_buf))
+
+			which_first := mem_buf[4].to_int()
+			msstd_sh_member(table, which_first, list_ptr(mem_buf))
+
+			f_shape := mem_buf[1].to_int()
+			f_off := member_offset(mem_buf[2])
+			payload := msstd_sh_ptr_add(base, f_off)
+
+			if case_num == 1 {
+				w_put(w, if msstd_sh_read_u8(payload) != 0 { "true" } else { "false" })
+				return WRITTEN
+			}
+
+			if case_num == 2 {
+				w_number_text(w, msstd_sh_read_str(payload))
+				return WRITTEN
+			}
+
+			if case_num == 3 {
+				w_quoted(w, msstd_sh_read_str(payload), false)
+				return WRITTEN
+			}
+
+			if case_num == 4 {
+				return open_list(w, table, frames, f_shape, payload, depth, sh_buf)
+			}
+			if case_num == 5 {
+				return open_map(
+					w,
+					table,
+					frames,
+					f_shape,
+					payload,
+					depth,
+					sh_buf,
+					mem_buf,
+					map_buf,
+				)
+			}
+
+			shape_idx = f_shape
+			slot = payload
+			depth += 1
+			continue
+		}
+
+		value := msstd_sh_resolve(table, shape_idx, slot)
+
+		if s_kind == SH_BOOL {
+			w_put(w, if msstd_sh_read_u8(value) != 0 { "true" } else { "false" })
+			return WRITTEN
+		}
+
+		if s_kind == SH_UINT {
+			v := msstd_sh_read_u64(table, shape_idx, value)
+			w_put(
+				w,
+				if s_size == 8 {
+					v.to_string()
 				} else {
-					k_str = msstd_sh_text_at(table, elem_idx, key_ptr)
+					(v.to_int() or 0).to_string()
 				}
-
-				w_key(w, k_str)
-				if (
-					encode(
-						w,
-						table,
-						val_idx,
-						msstd_sh_ptr_add(entry, val_off),
-						depth + 1,
-						sh_buf,
-						mem_buf,
-						map_buf,
-					) == NO_FORM
-				) { w_undo(w) }
-			}
-
-			i += 1
-		}
-	}
-
-	w_close(w, 125)
-	return WRITTEN
-}
-
-fn encode_tree(
-	var w JsonWriter,
-	table ConstPtr[Void],
-	shape_idx,
-	s_first Int,
-	slot ConstPtr[Void],
-	depth Int,
-	var sh_buf,
-	mem_buf List[UInt32],
-	var map_buf List[Int],
-) Int {
-	if depth >= MAX_DEPTH { return no_form(w) }
-
-	base := msstd_sh_resolve(table, shape_idx, slot)
-	which_idx := msstd_sh_active_case(table, shape_idx, base)
-	case_num := which_idx - s_first
-
-	if case_num == 0 {
-		w_put(w, "null")
-		return WRITTEN
-	}
-
-	msstd_sh_member(table, which_idx, list_ptr(mem_buf))
-
-	which_first := mem_buf[4].to_int()
-	msstd_sh_member(table, which_first, list_ptr(mem_buf))
-
-	f_shape := mem_buf[1].to_int()
-	f_off := member_offset(mem_buf[2])
-	payload := msstd_sh_ptr_add(base, f_off)
-
-	if case_num == 1 {
-		w_put(w, if msstd_sh_read_u8(payload) != 0 { "true" } else { "false" })
-		return WRITTEN
-	}
-
-	if case_num == 2 {
-		w_number_text(w, msstd_sh_read_str(payload))
-		return WRITTEN
-	}
-
-	if case_num == 3 {
-		w_quoted(w, msstd_sh_read_str(payload), false)
-		return WRITTEN
-	}
-
-	if case_num == 4 {
-		return encode_list(w, table, f_shape, payload, depth, sh_buf, mem_buf, map_buf)
-	}
-	if case_num == 5 {
-		return encode_map(w, table, f_shape, payload, depth, sh_buf, mem_buf, map_buf)
-	}
-
-	return encode(w, table, f_shape, payload, depth + 1, sh_buf, mem_buf, map_buf)
-}
-
-fn encode(
-	var w JsonWriter,
-	table ConstPtr[Void],
-	shape_idx Int,
-	slot ConstPtr[Void],
-	depth Int,
-	var sh_buf,
-	mem_buf List[UInt32],
-	var map_buf List[Int],
-) Int {
-	if depth >= MAX_DEPTH { return no_form(w) }
-
-	msstd_sh_shape(table, shape_idx, list_ptr(sh_buf))
-
-	w0 := sh_buf[0].to_int()
-	s_kind := w0 & 255
-	s_flags := (w0 >>> 8) & 255
-	s_size := sh_buf[1].to_int()
-	s_first := sh_buf[3].to_int()
-	s_elem := sh_buf[5].to_int()
-
-	if (s_flags & SH_FLAG_JSON_FORM) != 0 {
-		rem := if w.status == MS_STATUS_OK { w.limit - w.out.length() } else { 0 }
-		var rc CInt = 0
-		var st UInt8 = 0
-		var lost UInt8 = 0
-		frag := msstd_sh_json_hook(
-			table,
-			shape_idx,
-			slot,
-			rem,
-			w.width,
-			w.base_depth + w.levels.length(),
-			if w.html_safe { 1 } else { 0 },
-			pointer_to(rc),
-			pointer_to(st),
-			pointer_to(lost),
-		)
-
-		if rc >= 0 {
-			if lost != 0 { w.lost = true }
-			if st != 0 { w_fail(w, st.to_int()) }
-			if rc != 0 { return no_form(w) }
-
-			if st == 0 { w_put(w, frag) }
+			)
 			return WRITTEN
 		}
-	}
 
-	if (s_flags & SH_FLAG_JSON_TREE) != 0 and s_kind == SH_ALTERNATIVE {
-		return encode_tree(
-			w,
-			table,
-			shape_idx,
-			s_first,
-			slot,
-			depth,
-			sh_buf,
-			mem_buf,
-			map_buf,
-		)
-	}
+		if s_kind == SH_INT {
+			w_put(w, msstd_sh_read_i64(table, shape_idx, value).to_string())
+			return WRITTEN
+		}
 
-	value := msstd_sh_resolve(table, shape_idx, slot)
-
-	if s_kind == SH_BOOL {
-		w_put(w, if msstd_sh_read_u8(value) != 0 { "true" } else { "false" })
-		return WRITTEN
-	}
-
-	if s_kind == SH_UINT {
-		v := msstd_sh_read_u64(table, shape_idx, value)
-		w_put(
-			w,
-			if s_size == 8 {
-				v.to_string()
+		if s_kind == SH_FLOAT {
+			if s_size == 4 {
+				fv := msstd_sh_read_f32(value)
+				w_put(w, if not fv.is_finite() { "null" } else { fv.to_string() })
 			} else {
-				(v.to_int() or 0).to_string()
+				dv := msstd_sh_read_f64(value)
+				w_put(w, if not dv.is_finite() { "null" } else { dv.to_string() })
 			}
-		)
-		return WRITTEN
-	}
 
-	if s_kind == SH_INT {
-		w_put(w, msstd_sh_read_i64(table, shape_idx, value).to_string())
-		return WRITTEN
-	}
-
-	if s_kind == SH_FLOAT {
-		if s_size == 4 {
-			fv := msstd_sh_read_f32(value)
-			w_put(w, if not fv.is_finite() { "null" } else { fv.to_string() })
-		} else {
-			dv := msstd_sh_read_f64(value)
-			w_put(w, if not dv.is_finite() { "null" } else { dv.to_string() })
-		}
-
-		return WRITTEN
-	}
-
-	if s_kind == SH_STRING {
-		w_quoted(w, msstd_sh_read_str(value), false)
-		return WRITTEN
-	}
-
-	if s_kind == SH_BYTES {
-		w_quoted(w, base64_encode(msstd_sh_read_bytes(value)), false)
-		return WRITTEN
-	}
-
-	if s_kind == SH_LIST {
-		return encode_list(w, table, shape_idx, value, depth, sh_buf, mem_buf, map_buf)
-	}
-	if s_kind == SH_SET {
-		return encode_set(
-			w,
-			table,
-			shape_idx,
-			s_elem,
-			value,
-			depth,
-			sh_buf,
-			mem_buf,
-			map_buf,
-		)
-	}
-	if s_kind == SH_MAP {
-		return encode_map(w, table, shape_idx, value, depth, sh_buf, mem_buf, map_buf)
-	}
-
-	if s_kind == SH_OPTIONAL {
-		some := msstd_sh_some(table, shape_idx, value)
-
-		if some == null {
-			w_put(w, "null")
 			return WRITTEN
 		}
 
-		return encode(w, table, s_elem, some, depth + 1, sh_buf, mem_buf, map_buf)
-	}
+		if s_kind == SH_STRING {
+			w_quoted(w, msstd_sh_read_str(value), false)
+			return WRITTEN
+		}
 
-	if s_kind == SH_RECORD {
-		rec_first := s_first
-		rec_count := sh_buf[4].to_int()
-		w_open(w, 123)
+		if s_kind == SH_BYTES {
+			w_quoted(w, base64_encode(msstd_sh_read_bytes(value)), false)
+			return WRITTEN
+		}
 
-		var i = 0
-
-		while i < rec_count {
-			encode_member(
+		if s_kind == SH_LIST {
+			return open_list(w, table, frames, shape_idx, value, depth, sh_buf)
+		}
+		if s_kind == SH_SET {
+			return open_set(w, table, frames, shape_idx, s_elem, value, depth, map_buf)
+		}
+		if s_kind == SH_MAP {
+			return open_map(
 				w,
 				table,
-				rec_first + i,
+				frames,
+				shape_idx,
 				value,
 				depth,
 				sh_buf,
 				mem_buf,
 				map_buf,
 			)
-			i += 1
 		}
 
-		w_close(w, 125)
-		return WRITTEN
-	}
+		if s_kind == SH_OPTIONAL {
+			some := msstd_sh_some(table, shape_idx, value)
 
-	if s_kind == SH_ALTERNATIVE {
-		case_idx := msstd_sh_active_case(table, shape_idx, value)
-		msstd_sh_member(table, case_idx, list_ptr(mem_buf))
+			if some == null {
+				w_put(w, "null")
+				return WRITTEN
+			}
 
-		c_name := mem_buf[0].to_int()
-		c_first := mem_buf[4].to_int()
-		c_count := mem_buf[5].to_int()
-		cname := msstd_sh_str_at(table, c_name)
+			shape_idx = s_elem
+			slot = some
+			depth += 1
+			continue
+		}
 
-		if c_count == 0 {
-			w_quoted(w, cname, false)
+		if s_kind == SH_RECORD {
+			rec_first := s_first
+			rec_count := sh_buf[4].to_int()
+			w_open(w, 123)
+			if w.status != MS_STATUS_OK { return WRITTEN }
+
+			if rec_count <= 0 {
+				w_close(w, 125)
+				return WRITTEN
+			}
+
+			frames.append(
+				EncodeFrame(
+					kind: FRAME_MEMBERS,
+					index: 0,
+					count: rec_count,
+					first: rec_first,
+					stride: 0,
+					key_off: 0,
+					val_off: 0,
+					elem_shape: 0,
+					val_shape: 0,
+					k_kind: 0,
+					depth: depth,
+					k_plain: false,
+					close_twice: false,
+					ptr: value,
+				)
+			)
+			return PUSHED
+		}
+
+		if s_kind == SH_ALTERNATIVE {
+			case_idx := msstd_sh_active_case(table, shape_idx, value)
+			msstd_sh_member(table, case_idx, list_ptr(mem_buf))
+
+			c_name := mem_buf[0].to_int()
+			c_first := mem_buf[4].to_int()
+			c_count := mem_buf[5].to_int()
+			cname := msstd_sh_str_at(table, c_name)
+
+			if c_count == 0 {
+				w_quoted(w, cname, false)
+				return WRITTEN
+			}
+
+			w_open(w, 123)
+			if w.status != MS_STATUS_OK { return WRITTEN }
+
+			w_key(w, cname)
+			w_open(w, 123)
+			if w.status != MS_STATUS_OK { return WRITTEN }
+
+			frames.append(
+				EncodeFrame(
+					kind: FRAME_MEMBERS,
+					index: 0,
+					count: c_count,
+					first: c_first,
+					stride: 0,
+					key_off: 0,
+					val_off: 0,
+					elem_shape: 0,
+					val_shape: 0,
+					k_kind: 0,
+					depth: depth,
+					k_plain: false,
+					close_twice: true,
+					ptr: value,
+				)
+			)
+			return PUSHED
+		}
+
+		if s_kind == SH_BIGINT or s_kind == SH_DECIMAL {
+			w_number_text(w, msstd_sh_text_at(table, shape_idx, value))
 			return WRITTEN
 		}
 
-		w_open(w, 123)
-		w_key(w, cname)
-		w_open(w, 123)
+		if s_kind == SH_OBJECT {
+			var found CInt = 0
+			txt := msstd_sh_object_text(table, shape_idx, value, pointer_to(found))
+			if found == 0 { return no_form(w) }
 
-		var i = 0
-
-		while i < c_count {
-			encode_member(w, table, c_first + i, value, depth, sh_buf, mem_buf, map_buf)
-			i += 1
+			w_quoted(w, txt, false)
+			return WRITTEN
 		}
 
-		w_close(w, 125)
-		w_close(w, 125)
-		return WRITTEN
+		return no_form(w)
 	}
-
-	if s_kind == SH_BIGINT or s_kind == SH_DECIMAL {
-		w_number_text(w, msstd_sh_text_at(table, shape_idx, value))
-		return WRITTEN
-	}
-
-	if s_kind == SH_OBJECT {
-		var found CInt = 0
-		txt := msstd_sh_object_text(table, shape_idx, value, pointer_to(found))
-		if found == 0 { return no_form(w) }
-
-		w_quoted(w, txt, false)
-		return WRITTEN
-	}
-
-	return no_form(w)
 }
 
 fn cb_json_write(
@@ -1032,9 +997,11 @@ fn cb_json_write(
 	var sh_buf List[UInt32] = [0, 0, 0, 0, 0, 0, 0, 0]
 	var mem_buf List[UInt32] = [0, 0, 0, 0, 0, 0, 0, 0]
 	var map_buf List[Int] = [0, 0, 0, 0]
-	written := encode(
+	var frames = List[EncodeFrame]()
+	root_res := encode_value(
 		w,
 		table,
+		frames,
 		msstd_sh_root(table),
 		value,
 		0,
@@ -1042,6 +1009,198 @@ fn cb_json_write(
 		mem_buf,
 		map_buf,
 	)
+	written := if root_res == NO_FORM { NO_FORM } else { WRITTEN }
+
+	while w.status == MS_STATUS_OK {
+		top := frames.pop()
+		if top == null { break }
+
+		f := top
+
+		if f.kind == FRAME_LIST {
+			if f.index >= f.count {
+				w_close(w, 93)
+				continue
+			}
+
+			item_slot := msstd_sh_ptr_add(f.ptr, f.index * f.stride)
+			elem_shape := f.elem_shape
+			child_depth := f.depth + 1
+			frames.append(frame_with_index(f, f.index + 1))
+			w_separate(w)
+
+			if (
+				encode_value(
+					w,
+					table,
+					frames,
+					elem_shape,
+					item_slot,
+					child_depth,
+					sh_buf,
+					mem_buf,
+					map_buf,
+				) == NO_FORM
+			) {
+				w_undo(w)
+				w_separate(w)
+				w_put(w, "null")
+			}
+		} else if f.kind == FRAME_SET {
+			var idx = f.index
+			var live_slot = f.ptr
+
+			while idx < f.count {
+				entry := msstd_sh_ptr_add(f.ptr, idx * f.stride)
+
+				if msstd_sh_map_live(entry) != 0 {
+					live_slot = msstd_sh_ptr_add(entry, f.key_off)
+					break
+				}
+
+				idx += 1
+			}
+
+			if idx >= f.count {
+				w_close(w, 93)
+				continue
+			}
+
+			elem_shape := f.elem_shape
+			child_depth := f.depth + 1
+			frames.append(frame_with_index(f, idx + 1))
+			w_separate(w)
+
+			if (
+				encode_value(
+					w,
+					table,
+					frames,
+					elem_shape,
+					live_slot,
+					child_depth,
+					sh_buf,
+					mem_buf,
+					map_buf,
+				) == NO_FORM
+			) {
+				w_undo(w)
+				w_separate(w)
+				w_put(w, "null")
+			}
+		} else if f.kind == FRAME_MAP {
+			var idx = f.index
+			var live_entry = f.ptr
+
+			while idx < f.count {
+				entry := msstd_sh_ptr_add(f.ptr, idx * f.stride)
+
+				if msstd_sh_map_live(entry) != 0 {
+					live_entry = entry
+					break
+				}
+
+				idx += 1
+			}
+
+			if idx >= f.count {
+				w_close(w, 125)
+				continue
+			}
+
+			key_ptr := msstd_sh_ptr_add(live_entry, f.key_off)
+			var k_str = ""
+
+			if f.k_kind == SH_STRING {
+				k_str = msstd_sh_read_str(key_ptr)
+			} else if f.k_plain {
+				k_val := msstd_sh_resolve(table, f.elem_shape, key_ptr)
+				case_idx := msstd_sh_active_case(table, f.elem_shape, k_val)
+				msstd_sh_member(table, case_idx, list_ptr(mem_buf))
+				k_str = msstd_sh_str_at(table, mem_buf[0].to_int())
+			} else {
+				k_str = msstd_sh_text_at(table, f.elem_shape, key_ptr)
+			}
+
+			val_shape := f.val_shape
+			val_slot := msstd_sh_ptr_add(live_entry, f.val_off)
+			child_depth := f.depth + 1
+			frames.append(frame_with_index(f, idx + 1))
+			w_key(w, k_str)
+			if (
+				encode_value(
+					w,
+					table,
+					frames,
+					val_shape,
+					val_slot,
+					child_depth,
+					sh_buf,
+					mem_buf,
+					map_buf,
+				) == NO_FORM
+			) { w_undo(w) }
+		} else {
+			var idx = f.index
+			var f_shape = 0
+			var f_slot = f.ptr
+			var f_name = 0
+			var found = false
+
+			while idx < f.count {
+				msstd_sh_member(table, f.first + idx, list_ptr(mem_buf))
+				f_name = mem_buf[0].to_int()
+				f_shape = mem_buf[1].to_int()
+				f_slot = msstd_sh_ptr_add(f.ptr, member_offset(mem_buf[2]))
+				msstd_sh_shape(table, f_shape, list_ptr(sh_buf))
+
+				w0 := sh_buf[0].to_int()
+				s_kind := w0 & 255
+				s_flags := (w0 >>> 8) & 255
+				s_elem := sh_buf[5].to_int()
+
+				if s_kind == SH_OPTIONAL and (s_flags & SH_FLAG_JSON_FORM) == 0 {
+					resolved := msstd_sh_resolve(table, f_shape, f_slot)
+					some := msstd_sh_some(table, f_shape, resolved)
+
+					if some == null {
+						idx += 1
+						continue
+					}
+
+					f_slot = some
+					f_shape = s_elem
+				}
+
+				found = true
+				break
+			}
+
+			if not found {
+				w_close(w, 125)
+				if f.close_twice { w_close(w, 125) }
+				continue
+			}
+
+			child_depth := f.depth + 1
+			frames.append(frame_with_index(f, idx + 1))
+			w_key(w, msstd_sh_str_at(table, f_name))
+			if (
+				encode_value(
+					w,
+					table,
+					frames,
+					f_shape,
+					f_slot,
+					child_depth,
+					sh_buf,
+					mem_buf,
+					map_buf,
+				) == NO_FORM
+			) { w_undo(w) }
+		}
+	}
+
 	msstd_sh_set_u8(lost_out, if w.lost { 1 } else { 0 })
 	msstd_sh_set_u8(written_out, if written == WRITTEN { 1 } else { 0 })
 

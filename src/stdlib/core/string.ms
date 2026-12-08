@@ -111,6 +111,20 @@ export enum NormalizationForm {
 	Nfkd
 }
 
+// Normalizes `text` to this form, with the same budget and errors as
+// `String.normalize`. When `max_bytes` is omitted or `null` the output is not
+// bounded; a supplied bound counts UTF-8 bytes.
+fn NormalizationForm.normalize(text String, max_bytes Int?) String! {
+	kind := match self {
+		Nfc => 0
+		Nfd => 1
+		Nfkc => 2
+		Nfkd => 3
+	}
+
+	return msrt_string_normalize_kind(text, kind, max_bytes)
+}
+
 // Normalizes the text to `form` (`"NFC"`, `"NFD"`, `"NFKC"`, `"NFKD"`).
 fn String.normalize(form String, max_bytes Int?) String! {
 	var kind = 0
@@ -126,20 +140,6 @@ fn String.normalize(form String, max_bytes Int?) String! {
 	}
 
 	return msrt_string_normalize_kind(self, kind, max_bytes)
-}
-
-// Normalizes `text` to this form, with the same budget and errors as
-// `String.normalize`. When `max_bytes` is omitted or `null` the output is not
-// bounded; a supplied bound counts UTF-8 bytes.
-fn NormalizationForm.normalize(text String, max_bytes Int?) String! {
-	kind := match self {
-		Nfc => 0
-		Nfd => 1
-		Nfkc => 2
-		Nfkd => 3
-	}
-
-	return msrt_string_normalize_kind(text, kind, max_bytes)
 }
 
 // Builds text from Unicode scalar values. Invalid scalars return `EINVAL`.

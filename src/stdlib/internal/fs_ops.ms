@@ -1,5 +1,6 @@
 import (
 	Bytes from "@std/bytes.ms",
+	ReadStream from "@std/io/io.ms",
 	BigInt, big_int_of_int from "@std/math/math.ms",
 	DirectoryEntry, FileEvent, FileInfo, FileKind, RawWatcher from "@std/os/fs.ms",
 	normalize from "@std/os/path.ms",
@@ -754,7 +755,7 @@ fn snapshot_diff(before, now List[SnapEntry]) List[FileEvent] {
 	return out
 }
 
-export type PollWatchSource {
+type PollWatchSource {
 	root String
 	recursive Bool
 	interval_ns, max_entries Int
@@ -810,7 +811,7 @@ export fn fs_watch_poll(
 	recursive Bool,
 	interval Duration,
 	max_entries Int?,
-) PollWatchSource! {
+) ReadStream[FileEvent]! {
 	ns := interval.to_nanoseconds()
 	if max_entries != null and max_entries < 0 { return error(invalid_fs()) }
 	if ns <= 0 or path.is_empty() or path.view_bytes().index_of_byte(0) != null {
@@ -824,15 +825,17 @@ export fn fs_watch_poll(
 	}
 
 	return ok(
-		PollWatchSource(
-			root: path.clone(),
-			recursive: recursive,
-			interval_ns: ns,
-			max_entries: limit,
-			before: snap_res.get(),
-			pending: [],
-			gone: false,
-			closed: false,
+		ReadStream[FileEvent](
+			PollWatchSource(
+				root: path.clone(),
+				recursive: recursive,
+				interval_ns: ns,
+				max_entries: limit,
+				before: snap_res.get(),
+				pending: [],
+				gone: false,
+				closed: false,
+			)
 		)
 	)
 }

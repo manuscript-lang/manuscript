@@ -1213,9 +1213,7 @@ export fn watch(
 		if (options.max_events != null) or (options.overflow != null) {
 			return error(invalid_input())
 		}
-
-		source := fs_watch_poll(path, recursive, interval, options.max_entries)?
-		return ok(ReadStream[FileEvent](source))
+		return fs_watch_poll(path, recursive, interval, options.max_entries)
 	}
 
 	return ok(
