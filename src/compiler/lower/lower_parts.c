@@ -327,6 +327,7 @@ static uint32_t declare(Lower *cx, MsName name, MirTy mt) {
   MirBuilder b;
   mir_b_init(&b, cx->module, name, &param, 1, MIR_VOID);
   b.func.linkage = ML_INTERNAL;
+  b.func.display = mir_name(cx->module, ms_span_of_text("close.parts"));
   MirValue holder = MIR_NONE;
   mir_b_params(&b, &holder, 1);
   mir_b_ret(&b, mir_b_unit(&b));
@@ -347,6 +348,7 @@ static uint32_t helper_for(Lower *cx, MsTy ty) {
   MirBuilder b;
   mir_b_init(&b, cx->module, name, &param, 1, MIR_VOID);
   b.func.linkage = ML_INTERNAL;
+  b.func.display = mir_name(cx->module, ms_span_of_text("close.parts"));
   MirValue holder = MIR_NONE;
   mir_b_params(&b, &holder, 1);
   const MsTyTable *types = &cx->program->types;

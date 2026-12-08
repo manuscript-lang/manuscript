@@ -535,6 +535,9 @@ void ms_own_look_stores(MsCheckProgram *program) {
     return;
   }
   for (uint32_t module = 0; module < (uint32_t)program->modules.len; module++) {
+    if (program->modules.ptr[module].own_cached) {
+      continue;
+    }
     Stores pass = {.program = program, .module = module, .facts = &program->modules.ptr[module].facts};
     const MsModule *tree = program->modules.ptr[module].tree;
     const MsVisitor visitor = {.ctx = &pass, .stmt = visit_stmt, .expr = visit_expr};
@@ -671,6 +674,9 @@ void ms_own_changes(MsCheckProgram *program) {
     return;
   }
   for (uint32_t module = 0; module < program->modules.len; module++) {
+    if (program->modules.ptr[module].own_cached) {
+      continue;
+    }
     Changes pass = {.program = program, .module = module, .source = program->modules.ptr[module].source};
     const MsScopeVisitor visitor = {.context = &pass, .expr = changes_visit_expr, .store = changes_visit_store};
     ms_scope_walk_module(program->modules.ptr[module].tree, &visitor, program->names);
@@ -846,7 +852,7 @@ void ms_own_unused(MsCheckProgram *program) {
     return;
   }
   for (uint32_t module = 0; module < program->user_modules; module++) {
-    if (!ms_check_is_user_module(program, module)) {
+    if (!ms_check_is_user_module(program, module) || program->modules.ptr[module].own_cached) {
       continue;
     }
     unused_check_module(program, module);

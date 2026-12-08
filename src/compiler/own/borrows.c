@@ -837,6 +837,9 @@ void ms_own_borrows(MsCheckProgram *program, MsClassifier *classes) {
     return;
   }
   for (uint32_t module = 0; module < (uint32_t)program->modules.len; module++) {
+    if (program->modules.ptr[module].own_cached) {
+      continue;
+    }
     Borrows pass = {.program = program, .classes = classes, .module = module,
                     .facts = &program->modules.ptr[module].facts, .source = program->modules.ptr[module].source};
     const MsModule *tree = program->modules.ptr[module].tree;

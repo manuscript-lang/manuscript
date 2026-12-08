@@ -588,6 +588,8 @@ void ms_mod_cache_begin(MsModCache *mc, MsCheckProgram *program, MsCache *store,
     uint8_t full_hex[MS_SHA256_HEX_LEN];
     ms_sha256_finish_hex(&key_in, full_hex);
     __builtin_memcpy(mc->keys[m], full_hex, MS_CACHE_KEY_LEN);
+    __builtin_memcpy(program->modules.ptr[m].mod_key, full_hex, MS_CACHE_KEY_LEN);
+    program->modules.ptr[m].has_mod_key = true;
   }
   ms_free(stack); ms_free(seen); ms_free(by_id); ms_free(api_hashes);
   mc->active = true;

@@ -74,7 +74,7 @@ endfunction()
 set(ENV{MS_CACHE} "on")
 unset(ENV{MS_UNITS})
 run_checked("debug cold" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/dbg1${exe_suffix}")
-if(NOT LAST_ERR MATCHES "cache: 0 hit, [2-9][0-9]* miss")
+if(NOT LAST_ERR MATCHES "cache: 0 hit, ([2-9]|[1-9][0-9]+) miss")
   message(FATAL_ERROR "expected multi-CGU cold Debug miss, got stderr:\n${LAST_ERR}")
 endif()
 if(NOT LAST_ERR MATCHES "mod cache: 0 hit, 4 miss")
@@ -85,7 +85,7 @@ if(NOT EXISTS "${WORK}/.ms-cache")
 endif()
 
 run_checked("debug warm" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/dbg2${exe_suffix}")
-if(NOT LAST_ERR MATCHES "link cache: hit \\([2-9][0-9]* objs\\)")
+if(NOT LAST_ERR MATCHES "link cache: hit \\(([2-9]|[1-9][0-9]+) objs\\)")
   message(FATAL_ERROR "expected warm Debug link cache hit, got stderr:\n${LAST_ERR}")
 endif()
 if(LAST_ERR MATCHES "ms build:   check" OR LAST_ERR MATCHES "ms build: codegen")
@@ -100,7 +100,7 @@ check_fault_trace("debug fault trace" "${WORK}/dbg2${exe_suffix}")
 
 # ms run also hits the warm .mslink cache.
 run_checked("debug ms run warm" "${MS_C}" run "${WORK}/ms.toml" --build-type Debug)
-if(NOT LAST_ERR MATCHES "link cache: hit \\([2-9][0-9]* objs\\)")
+if(NOT LAST_ERR MATCHES "link cache: hit \\(([2-9]|[1-9][0-9]+) objs\\)")
   message(FATAL_ERROR "expected ms run warm link cache hit, got stderr:\n${LAST_ERR}")
 endif()
 if(NOT LAST_OUT MATCHES "55,37,56")
@@ -119,7 +119,7 @@ endif()
 # Mutating the output file invalidates the output stamp and re-links from cached .o files.
 file(WRITE "${WORK}/dbg2${exe_suffix}" "tampered")
 run_checked("debug output tamper relink" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/dbg2${exe_suffix}")
-if(NOT LAST_ERR MATCHES "link cache: hit \\([2-9][0-9]* objs\\)")
+if(NOT LAST_ERR MATCHES "link cache: hit \\(([2-9]|[1-9][0-9]+) objs\\)")
   message(FATAL_ERROR "expected tampered output to miss stamp and relink from cached objs, got stderr:\n${LAST_ERR}")
 endif()
 run_checked("debug repaired run" "${WORK}/dbg2${exe_suffix}")
@@ -166,11 +166,11 @@ foreach(lf IN LISTS link_files)
   file(WRITE "${lf}" "CORRUPT_MSLINK_BYTES")
 endforeach()
 run_checked("corrupt mslink recovery" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/dbg2b${exe_suffix}")
-if(NOT LAST_ERR MATCHES "cache: [2-9][0-9]* hit, 0 miss" OR NOT LAST_ERR MATCHES "mod cache: 4 hit, 0 miss")
+if(NOT LAST_ERR MATCHES "cache: ([2-9]|[1-9][0-9]+) hit, 0 miss" OR NOT LAST_ERR MATCHES "mod cache: 4 hit, 0 miss")
   message(FATAL_ERROR "expected corrupt .mslink to fall back to warm .msmod + .o hits, got stderr:\n${LAST_ERR}")
 endif()
 run_checked("healed mslink warm" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/dbg2c${exe_suffix}")
-if(NOT LAST_ERR MATCHES "link cache: hit \\([2-9][0-9]* objs\\)")
+if(NOT LAST_ERR MATCHES "link cache: hit \\(([2-9]|[1-9][0-9]+) objs\\)")
   message(FATAL_ERROR "expected healed .mslink to hit, got stderr:\n${LAST_ERR}")
 endif()
 
@@ -199,12 +199,12 @@ run_checked("debug verify" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug 
 set(ENV{MS_CACHE} "on")
 set(ENV{MS_UNITS} "2")
 run_checked("release cold" "${MS_C}" build "${WORK}/ms.toml" --build-type Release -o "${WORK}/rel1${exe_suffix}")
-if(NOT LAST_ERR MATCHES "cache: 0 hit, [2-9][0-9]* miss")
+if(NOT LAST_ERR MATCHES "cache: 0 hit, ([2-9]|[1-9][0-9]+) miss")
   message(FATAL_ERROR "expected multi-CGU cold Release miss, got stderr:\n${LAST_ERR}")
 endif()
 
 run_checked("release warm" "${MS_C}" build "${WORK}/ms.toml" --build-type Release -o "${WORK}/rel2${exe_suffix}")
-if(NOT LAST_ERR MATCHES "link cache: hit \\([2-9][0-9]* objs\\)")
+if(NOT LAST_ERR MATCHES "link cache: hit \\(([2-9]|[1-9][0-9]+) objs\\)")
   message(FATAL_ERROR "expected warm Release link cache hit, got stderr:\n${LAST_ERR}")
 endif()
 run_checked("release run" "${WORK}/rel2${exe_suffix}")
@@ -227,7 +227,7 @@ run_checked("release missing obj fallback" "${MS_C}" build "${WORK}/ms.toml" --b
 if(LAST_ERR MATCHES "link cache: hit")
   message(FATAL_ERROR "expected .mslink miss after removing a referenced .o, got stderr:\n${LAST_ERR}")
 endif()
-if(NOT LAST_ERR MATCHES "cache: [2-9][0-9]* hit, 1 miss")
+if(NOT LAST_ERR MATCHES "cache: ([2-9]|[1-9][0-9]+) hit, 1 miss")
   message(FATAL_ERROR "expected only 1 object miss after deleting one .o, got stderr:\n${LAST_ERR}")
 endif()
 
@@ -271,9 +271,15 @@ run_checked("corrupt msmod recovery" "${MS_C}" check --only types "${WORK}/ms.to
 if(NOT LAST_ERR MATCHES "mod cache: 0 hit, 4 miss")
   message(FATAL_ERROR "expected corrupt .msmod to miss and fall back (0 hit, 4 miss), got stderr:\n${LAST_ERR}")
 endif()
+if(NOT LAST_ERR MATCHES "own cache: 0 hit, 4 miss")
+  message(FATAL_ERROR "expected corrupt own cache entries to miss and fall back (0 hit, 4 miss), got stderr:\n${LAST_ERR}")
+endif()
 run_checked("healed msmod warm" "${MS_C}" check --only types "${WORK}/ms.toml")
 if(NOT LAST_ERR MATCHES "mod cache: 4 hit, 0 miss")
   message(FATAL_ERROR "expected healed .msmod to hit (4 hit, 0 miss), got stderr:\n${LAST_ERR}")
+endif()
+if(NOT LAST_ERR MATCHES "own cache: 4 hit, 0 miss")
+  message(FATAL_ERROR "expected healed own cache entries to hit (4 hit, 0 miss), got stderr:\n${LAST_ERR}")
 endif()
 
 # Signature change in c.ms (adds a default parameter) must invalidate the modules that import c.ms (main.ms) and no others: a.ms and b.ms do not read it.
@@ -306,12 +312,15 @@ if(NOT LAST_ERR MATCHES "mod cache: 2 hit, 2 miss")
   message(FATAL_ERROR "expected interface receiver-flag edit to invalidate mod cache (2 hit, 2 miss: c.ms and its importer main.ms), got stderr:\n${LAST_ERR}")
 endif()
 
-# A private function added to c.ms changes no API: only c.ms itself is checked again, main.ms (its importer) hits.
+# A private function added to c.ms changes no API or ownership summary: only c.ms itself is checked again, main.ms hits both mod and own caches.
 file(READ "${WORK}/src/c.ms" c_text)
 file(WRITE "${WORK}/src/c.ms" "${c_text}\nfn private_probe() Int {\n  return 1\n}\n")
 run_checked("private function keeps importers cached" "${MS_C}" check --only types "${WORK}/ms.toml")
 if(NOT LAST_ERR MATCHES "mod cache: 3 hit, 1 miss")
   message(FATAL_ERROR "expected a private function to leave the importer cached (3 hit, 1 miss), got stderr:\n${LAST_ERR}")
+endif()
+if(NOT LAST_ERR MATCHES "own cache: 3 hit, 1 miss")
+  message(FATAL_ERROR "expected a private function to leave the importer own-cached (3 hit, 1 miss), got stderr:\n${LAST_ERR}")
 endif()
 
 # An exported constant's type comes from its initializer, which may name a private constant: editing the private one
@@ -330,8 +339,31 @@ if(const_status EQUAL 0)
   message(FATAL_ERROR "expected a type error after a private constant changed type under an exported constant, got success (stale mod cache hit)\n${const_out}${const_err}")
 endif()
 
+# A body-only edit that changes a callee's ownership summary (borrowing -> taking a parameter) must invalidate the
+# importer's `.msown` cache even though the callee's type signature is unchanged.
+set(OWN_WORK "${WORK}/own_probe")
+file(MAKE_DIRECTORY "${OWN_WORK}/src")
+file(WRITE "${OWN_WORK}/ms.toml" "[project]\nname = \"own_probe\"\nsource = \"src\"\nentry = \"src/main.ms\"\n")
+file(WRITE "${OWN_WORK}/src/b.ms"
+  "export fn use_list(xs List[Int]) Int {\n  return xs.length()\n}\n")
+file(WRITE "${OWN_WORK}/src/main.ms"
+  "import use_list from \"./b.ms\"\n"
+  "fn main() Void {\n  xs := [1, 2, 3]\n  a := use_list(xs)\n  b := xs.length()\n  print(f\"{a + b}\")\n}\n")
+run_checked("own summary cold" "${MS_C}" check --only types "${OWN_WORK}/ms.toml")
+run_checked("own summary warm" "${MS_C}" check --only types "${OWN_WORK}/ms.toml")
+if(NOT LAST_ERR MATCHES "own cache: 2 hit, 0 miss")
+  message(FATAL_ERROR "expected warm own_probe to hit own cache (2 hit, 0 miss), got stderr:\n${LAST_ERR}")
+endif()
+file(WRITE "${OWN_WORK}/src/b.ms"
+  "export fn use_list(xs List[Int]) Int {\n  bag := [xs]\n  return bag.length()\n}\n")
+execute_process(COMMAND "${MS_C}" check --only types "${OWN_WORK}/ms.toml" WORKING_DIRECTORY "${OWN_WORK}"
+  RESULT_VARIABLE own_status OUTPUT_VARIABLE own_out ERROR_VARIABLE own_err)
+if(own_status EQUAL 0)
+  message(FATAL_ERROR "expected an ownership error after callee started taking xs, got success (stale own cache hit)\n${own_out}${own_err}")
+endif()
+
 set(ENV{MS_CACHE} "verify")
-run_checked("mod cache verify after edits" "${MS_C}" check --only types "${WORK}/ms.toml")
+run_checked("mod and own cache verify after edits" "${MS_C}" check --only types "${WORK}/ms.toml")
 
 # Restore c.ms for clean/off tests below.
 file(WRITE "${WORK}/src/c.ms"
@@ -382,7 +414,7 @@ if(NOT EXISTS "${WORK}/shared-ci-cache")
   message(FATAL_ERROR "expected MANUSCRIPT_CACHE_DIR ${WORK}/shared-ci-cache to be populated")
 endif()
 run_checked("override warm" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/ov2${exe_suffix}")
-if(NOT LAST_ERR MATCHES "link cache: hit \\([2-9][0-9]* objs\\)")
+if(NOT LAST_ERR MATCHES "link cache: hit \\(([2-9]|[1-9][0-9]+) objs\\)")
   message(FATAL_ERROR "expected warm link cache hit under MANUSCRIPT_CACHE_DIR, got stderr:\n${LAST_ERR}")
 endif()
 run_checked("override clean" "${MS_C}" clean "${WORK}/ms.toml")

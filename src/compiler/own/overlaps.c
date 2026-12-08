@@ -482,6 +482,9 @@ static void visit_expr(void *context, const MsExpr *expr) {
 void ms_own_overlaps(MsCheckProgram *program, MsClassifier *classes) {
   MsArena arena = ms_arena_new();
   for (uint32_t module = 0; module < (uint32_t)program->modules.len; module++) {
+    if (program->modules.ptr[module].own_cached) {
+      continue;
+    }
     Overlaps pass = {.program = program, .classes = classes, .arena = &arena, .module = module,
                      .facts = &program->modules.ptr[module].facts, .source = program->modules.ptr[module].source};
     const MsModule *tree = program->modules.ptr[module].tree;
@@ -618,24 +621,29 @@ static void scan_expr(void *ctx, const MsExpr *expr) {
   }
 }
 
-static bool callee_may_hold_error(const MsCheckProgram *program, ErrorMemoList *memo, const MsCall *call) {
-  const MsFunc *func = call->callee.kind == MS_REF_FUNCTION || call->callee.kind == MS_REF_METHOD ? ms_own_find_func(program, &call->callee) : NULL;
-  if (func == NULL || func->external || func->bodiless || call->callee.decl.module >= program->modules.len) {
+static bool callee_may_hold_error_func(const MsCheckProgram *program, ErrorMemoList *memo, uint32_t module,
+                                       MsNode node, const MsFunc *func) {
+  if (func == NULL || func->external || func->bodiless || module >= program->modules.len) {
     return false;
   }
-  const uint64_t key = ((uint64_t)call->callee.decl.module << 32) | call->callee.decl.node;
+  const uint64_t key = ((uint64_t)module << 32) | node;
   ErrorMemoEntry *entry = memo_find(memo, key);
   if (entry != NULL) {
     return entry->state == 3;
   }
   const size_t slot = memo->len;
   error_memo_list_push(memo, (ErrorMemoEntry){.key = key, .state = 1});
-  ErrorScan scan = {.program = program, .facts = &program->modules.ptr[call->callee.decl.module].facts,
-                    .params = func->params, .memo = memo, .found = false};
+  ErrorScan scan = {.program = program, .facts = &program->modules.ptr[module].facts, .params = func->params,
+                    .memo = memo, .found = false};
   const MsVisitor visitor = {.ctx = &scan, .stmt = scan_stmt, .expr = scan_expr};
   ms_walk_callable(&visitor, func->params, func->body);
   memo->ptr[slot].state = scan.found ? 3 : 2;
   return scan.found;
+}
+
+static bool callee_may_hold_error(const MsCheckProgram *program, ErrorMemoList *memo, const MsCall *call) {
+  const MsFunc *func = call->callee.kind == MS_REF_FUNCTION || call->callee.kind == MS_REF_METHOD ? ms_own_find_func(program, &call->callee) : NULL;
+  return callee_may_hold_error_func(program, memo, call->callee.decl.module, call->callee.decl.node, func);
 }
 
 static bool borrows_a_place(const Relays *pass, const MsExpr *call_expr) {
@@ -742,7 +750,7 @@ static void relay_callable(void *ctx, const MsOwnCallable *c) {
 void ms_own_relays(MsCheckProgram *program, MsClassifier *classes) {
   ErrorMemoList memo = {0};
   for (uint32_t module = 0; module < program->user_modules && module < (uint32_t)program->modules.len; module++) {
-    if (!ms_check_is_user_module(program, module)) {
+    if (!ms_check_is_user_module(program, module) || program->modules.ptr[module].own_cached) {
       continue;
     }
     Relays pass = {.program = program, .classes = classes, .module = module,
@@ -756,5 +764,39 @@ void ms_own_relays(MsCheckProgram *program, MsClassifier *classes) {
     }
     ms_bind_id_list_free(&pass.views);
   }
+  error_memo_list_free(&memo);
+}
+
+typedef struct ErrorHoldCtx {
+  const MsCheckProgram *program;
+  ErrorMemoList *memo;
+  uint32_t module;
+  uint8_t *out_bits;
+  uint32_t node_count;
+} ErrorHoldCtx;
+
+static void record_error_hold(void *ctx, const MsOwnCallable *c) {
+  ErrorHoldCtx *eh = ctx;
+  if (c->func == NULL || c->node >= eh->node_count) {
+    return;
+  }
+  if (callee_may_hold_error_func(eh->program, eh->memo, eh->module, c->node, c->func)) {
+    eh->out_bits[c->node] = 1;
+  }
+}
+
+void ms_own_module_error_holds(const MsCheckProgram *program, uint32_t module, uint8_t *out_bits, uint32_t node_count) {
+  if (module >= program->modules.len || program->modules.ptr[module].tree == NULL) {
+    return;
+  }
+  ErrorMemoList memo = {0};
+  ErrorHoldCtx ctx = {
+      .program = program,
+      .memo = &memo,
+      .module = module,
+      .out_bits = out_bits,
+      .node_count = node_count,
+  };
+  ms_own_module_callables(program->modules.ptr[module].tree, 0, record_error_hold, &ctx);
   error_memo_list_free(&memo);
 }
