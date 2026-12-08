@@ -742,7 +742,3 @@ bool fn_native_takes_dying(const struct MsNativeSig *sig) {
          taker->kinds[0] == (sig->kinds[0] == NS_VEC_IN ? NS_VEC_MUT : NS_STR_MUT);
 }
 
-MirTwin fn_native_twin(const struct MsNativeSig *sig) {
-  return sig != NULL && sig->twin != NULL && ms_span_is_text(ms_span_of_text(sig->twin), "split_view") ? MTW_SPLIT_VIEW
-                                                                                                       : MTW_NONE;
-}

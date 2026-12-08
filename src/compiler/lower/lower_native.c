@@ -50,10 +50,8 @@ static uint32_t runtime_extern(LowerFn *fn, MsName name, const MirValue *args, u
   fn->native_moves = 0;
   const MsSpan text = ms_names_span(&fn->cx->module->names, name);
   const MsNativeSig *sig = ms_native_sig_find(text);
-  const bool views = fn->native_borrows || (sig != NULL && sig->borrows);
-  fn->native_borrows = false;
+  const bool views = (fn->native_view_of != 0 && name == fn->native_view_of) || (sig != NULL && sig->borrows);
   const MirExtern def = {.name = name, .params = params, .nparams = nargs, .ret = ret,
-                         .twin = (uint8_t)fn_native_twin(sig),
                          .fresh = !views && mir_needs_drop(fn->cx->module, ret), .pure = pure,
                          .views = views,
                          .role = (uint8_t)(views ? MR_VIEW_RESULT
@@ -578,10 +576,6 @@ static bool declared_generic_call(LowerFn *fn, MsName name, const MirValue *args
 
 static bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSpan operation, uint32_t argc,
                       const MirValue *args, MirTy ret, MirValue *out) {
-  if (ms_span_is_text(operation, "split") && argc == 2 && slot == MIR_NONE &&
-      ms_ty_is(&fn->cx->program->types, owner, MS_BUILTIN_String)) {
-    operation = ms_span_of_text("split_view");
-  }
   if (ms_span_is_text(operation, "slice") && ms_ty_is(&fn->cx->program->types, owner, MS_BUILTIN_List)) {
     operation = ms_span_of_text("slice_view");
   }
@@ -769,7 +763,7 @@ MirValue fn_native_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
     }
   }
   MirValue result;
-  fn->native_borrows = ms_ty_result_ref(&fn->cx->program->types, call->callee_ty);
+  fn->native_view_of = ms_own_result_is_view(fn->cx->program, call) ? runtime_name(fn, owner, operation) : 0;
   fn->native_arg_moves = 0; /* the operands the declaration takes (`move value: T`) */
   for (uint32_t index = 1; index < call->arg_count && index < 32; index++) {
     fn->native_arg_moves |= (call->args[index].flags & MS_PARAM_MOVE) != 0 ? 1u << index : 0;
@@ -794,16 +788,19 @@ MirValue fn_native_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
   const bool done = taken || through != MIR_NONE ? fn_native_through(fn, through, owner, operation, call->arg_count, args, ret, &result)
                           : fn_native_on(fn, receiver, owner, operation, call->arg_count, args, ret, &result);
   fn->native_arg_moves = 0;
-  fn->native_borrows = false;
   if (done) {
+    fn->native_view_of = 0;
     return result;
   }
   const bool universal = via_bound || (ms_native_sig_find(ms_names_span(&fn->cx->module->names, runtime_name(fn, owner, operation))) == NULL &&
                                        is_universal_operation(fn, owner, operation));
   if (universal && standard_form(fn, args, call->arg_count, ret, &result)) {
+    fn->native_view_of = 0;
     return result; /* the operation every value has, with no runtime function of its own */
   }
-  return fn_native_default(fn, owner, operation, call->arg_count, args, ret);
+  result = fn_native_default(fn, owner, operation, call->arg_count, args, ret);
+  fn->native_view_of = 0;
+  return result;
 }
 
 MirValue fn_native_default(LowerFn *fn, MsTy owner, MsSpan operation, uint32_t argc, const MirValue *args, MirTy ret) {

@@ -18,14 +18,12 @@
 /* Pieces the frame buffer of msrt_string_split_view_into holds. */
 #define SPLIT_FRAME_PIECES 8
 
-/* How a piece is made: a copy (owned or inline), or a view of the text (for texts that outlive it). */
-typedef enum PieceMode { PIECE_COPY, PIECE_VIEW } PieceMode;
-
-static MS_ALWAYS_INLINE MsString make_piece(PieceMode mode, MsSpan bytes) {
+/* A piece is a view of the text; a short one is its two words, copied. */
+static MS_ALWAYS_INLINE MsString make_piece(MsSpan bytes) {
   if (bytes.len <= MS_STRING_INLINE_MAX) {
     return ms_string_make_inline(bytes); /* a short piece is its two words, copied or not */
   }
-  return mode == PIECE_VIEW ? ms_string_view(bytes) : msrt_string_make(bytes);
+  return ms_string_view(bytes);
 }
 
 static MsSpan between(MsSpan text, size_t start, size_t end) {
@@ -35,11 +33,11 @@ static MsSpan between(MsSpan text, size_t start, size_t end) {
 /* ---- split ---- */
 
 /* Split after each scalar: the piece count is known, so the list is sized once. */
-static void split_scalars(MsSpan text, MsStringList *list, PieceMode mode) {
+static void split_scalars(MsSpan text, MsStringList *list) {
   ms_string_list_reserve(list, ms_utf8_count(text.ptr, text.len));
   for (size_t offset = 0; offset < text.len;) {
     const size_t width = ms_utf8_decode(text.ptr + offset, text.len - offset).width;
-    ms_string_list_push(list, make_piece(mode, between(text, offset, offset + width)));
+    ms_string_list_push(list, make_piece(between(text, offset, offset + width)));
     offset += width;
   }
 }
@@ -57,7 +55,7 @@ static MS_ALWAYS_INLINE uint64_t byte_mask_8(const uint8_t *p, uint64_t pattern)
 
 /* Split at a one-byte separator, scanning eight bytes at a time so every separator in a word is found from its mask
  * without a search call per piece. */
-static void split_at_byte(MsSpan text, uint8_t separator, MsStringList *list, PieceMode mode) {
+static void split_at_byte(MsSpan text, uint8_t separator, MsStringList *list) {
   if (text.len <= SPLIT_COUNT_TEXT_MAX) {
     ms_string_list_reserve(list, ms_count(text.ptr, text.len, &separator, 1) + 1);
   }
@@ -79,15 +77,15 @@ static void split_at_byte(MsSpan text, uint8_t separator, MsStringList *list, Pi
     }
     for (; mask != 0; mask &= mask - 1) {
       const size_t end = at + (size_t)__builtin_ctzll(mask) / 8;
-      ms_string_list_push(list, make_piece(mode, between(text, start, end)));
+      ms_string_list_push(list, make_piece(between(text, start, end)));
       start = end + 1;
     }
   }
-  ms_string_list_push(list, make_piece(mode, between(text, start, text.len)));
+  ms_string_list_push(list, make_piece(between(text, start, text.len)));
 }
 
 /* Split at a separator of two or more bytes. */
-static void split_at_pattern(MsSpan text, MsSpan separator, MsStringList *list, PieceMode mode) {
+static void split_at_pattern(MsSpan text, MsSpan separator, MsStringList *list) {
   const MsNeedle needle = ms_needle_for(separator, text.len);
   if (text.len <= SPLIT_COUNT_TEXT_MAX) {
     ms_string_list_reserve(list, ms_count(text.ptr, text.len, separator.ptr, separator.len) + 1);
@@ -96,34 +94,30 @@ static void split_at_pattern(MsSpan text, MsSpan separator, MsStringList *list, 
   for (;;) {
     const size_t hit = ms_needle_find(&needle, between(text, piece_start, text.len));
     if (hit == SIZE_MAX) {
-      ms_string_list_push(list, make_piece(mode, between(text, piece_start, text.len)));
+      ms_string_list_push(list, make_piece(between(text, piece_start, text.len)));
       return;
     }
-    ms_string_list_push(list, make_piece(mode, between(text, piece_start, piece_start + hit)));
+    ms_string_list_push(list, make_piece(between(text, piece_start, piece_start + hit)));
     piece_start += hit + separator.len;
   }
 }
 
-static void split_into(const MsString *s, const MsString *sep, MsList *out, PieceMode mode) {
+static void split_into(const MsString *s, const MsString *sep, MsList *out) {
   const MsSpan text = msrt_text(s);
   const MsSpan separator = msrt_text(sep);
   MsStringList list = {0};
   if (separator.len == 0) {
-    split_scalars(text, &list, mode);
+    split_scalars(text, &list);
   } else if (separator.len == 1) {
-    split_at_byte(text, separator.ptr[0], &list, mode);
+    split_at_byte(text, separator.ptr[0], &list);
   } else {
-    split_at_pattern(text, separator, &list, mode);
+    split_at_pattern(text, separator, &list);
   }
   *out = *ms_string_list_erased(&list);
 }
 
 void msrt_string_split(const MsString *s, const MsString *sep, MsList *out) {
-  split_into(s, sep, out, PIECE_COPY);
-}
-
-void msrt_string_split_view(const MsString *s, const MsString *sep, MsList *out) {
-  split_into(s, sep, out, PIECE_VIEW);
+  split_into(s, sep, out);
 }
 
 /* Splits at a one-byte separator into `buffer` (room for SPLIT_FRAME_PIECES); false when it fills up. The text is
@@ -151,14 +145,14 @@ static bool split_into_buffer(MsSpan text, uint8_t separator, MsString *buffer, 
       if (pieces == SPLIT_FRAME_PIECES) {
         return false;
       }
-      buffer[pieces++] = make_piece(PIECE_VIEW, between(text, start, end));
+      buffer[pieces++] = make_piece(between(text, start, end));
       start = end + 1;
     }
   }
   if (pieces == SPLIT_FRAME_PIECES) {
     return false;
   }
-  buffer[pieces++] = make_piece(PIECE_VIEW, between(text, start, text.len));
+  buffer[pieces++] = make_piece(between(text, start, text.len));
   *count = pieces;
   return true;
 }
@@ -175,7 +169,7 @@ void msrt_string_split_view_into(const MsString *s, const MsString *sep, MsStrin
     *out = (MsList){.ptr = (uint8_t *)(void *)buffer, .len = count, .cap = 0};
     return;
   }
-  split_into(s, sep, out, PIECE_VIEW);
+  split_into(s, sep, out);
 }
 
 /* text.split(separator)[0], a view of text, found without building the list. Faults like an index of an empty
@@ -187,7 +181,7 @@ void msrt_string_split_first(const MsString *s, const MsString *sep, MsString *o
   if (separator.len == 0) {
     if (text.len == 0) {
       msrt_post_index(0, 0);
-      *out = make_piece(PIECE_VIEW, between(text, 0, 0)); /* the caller leaves */
+      *out = make_piece(between(text, 0, 0)); /* the caller leaves */
       return;
     }
     end = ms_utf8_decode(text.ptr, text.len).width;
@@ -198,7 +192,7 @@ void msrt_string_split_first(const MsString *s, const MsString *sep, MsString *o
       end = text.len;
     }
   }
-  *out = make_piece(PIECE_VIEW, between(text, 0, end));
+  *out = make_piece(between(text, 0, end));
 }
 
 /* ---- one piece of a split ---- */
@@ -220,7 +214,7 @@ void msrt_string_split_at(const MsString *s, const MsString *sep, int64_t at, Ms
     const size_t hit = ms_needle_find(&needle, rest);
     end = hit == SIZE_MAX ? rest.len : hit;
   }
-  *out = make_piece(PIECE_VIEW, between(rest, 0, end));
+  *out = make_piece(between(rest, 0, end));
 }
 
 /* ---- replace ---- */

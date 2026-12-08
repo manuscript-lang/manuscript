@@ -583,9 +583,13 @@ static MirValue call_runtime(LowerFn *fn, const MsExpr *expr, const MsCall *call
   if (fn_optional_extern_call(fn, name, sym->module, args, call->arg_count, ret, &checked)) {
     return checked;
   }
-  if (fn_value_extern_call(fn, name, args, call->arg_count, ret,
+  fn->native_view_of = ms_own_declared_view_result(fn->cx->program, &call->callee) ? name : 0; /* the declaration says `&` */
+  const bool described =
+      fn_value_extern_call(fn, name, args, call->arg_count, ret,
                            call->type_arg_count > 0 ? fn_type(fn, call->type_args[0]) : MIR_NONE, &checked) ||
-      fn_signature_extern_call(fn, name, args, call->arg_count, ret, &checked)) {
+      fn_signature_extern_call(fn, name, args, call->arg_count, ret, &checked);
+  fn->native_view_of = 0;
+  if (described) {
     return checked;
   }
   MsTy errno_inner = MS_TY_NONE;

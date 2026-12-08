@@ -461,10 +461,6 @@ typedef enum MirRole {
   MR_POSTS_FAULT /* posts a fault: the block then leaves by its exit, and each post keeps its own location */
 } MirRole;
 
-/* The family of borrowing twins an extern declares: other runtime functions that answer the same call without
- * building its result (`opt_splitview`). */
-typedef enum MirTwin { MTW_NONE, MTW_SPLIT_VIEW } MirTwin;
-
 typedef struct MirExtern {
   MsName name;
   MirParam *params; /* in the module arena */
@@ -477,7 +473,6 @@ typedef struct MirExtern {
   bool indirect; /* a call through a `CFn`: parameter 0 is the address called, the rest are the C function's */
   bool c_abi; /* a C function the program declares: a record of C values passes by value as a C struct (mir_c_abi.h) */
   uint8_t role; /* a MirRole */
-  uint8_t twin; /* a MirTwin */
 } MirExtern;
 
 MS_LIST_DEFINE(MirExternList, mir_extern_list, MirExtern)
