@@ -95,7 +95,7 @@ typedef enum MsExprKind {
   MS_E_MATCH
 } MsExprKind;
 
-typedef enum MsUnaryOp { MS_U_NOT, MS_U_NEG, MS_U_PLUS, MS_U_TRY } MsUnaryOp;
+typedef enum MsUnaryOp { MS_U_NOT, MS_U_NEG, MS_U_PLUS, MS_U_TRY, MS_U_BITNOT } MsUnaryOp;
 typedef enum MsBinaryOp {
   MS_B_OR,
   MS_B_AND,
@@ -109,7 +109,13 @@ typedef enum MsBinaryOp {
   MS_B_SUB,
   MS_B_MUL,
   MS_B_DIV,
-  MS_B_REM
+  MS_B_REM,
+  MS_B_BITAND,
+  MS_B_BITOR,
+  MS_B_BITXOR,
+  MS_B_SHL,
+  MS_B_SHR,
+  MS_B_USHR
 } MsBinaryOp;
 
 const char *ms_unary_str(MsUnaryOp op);

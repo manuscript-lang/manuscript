@@ -7,11 +7,7 @@ import (
 	Pair from "@std/collections/collections.ms",
 	panic from "@std/core.ms",
 	stderr from "@std/io/io.ms",
-	bit_xor,
-	max_int,
-	shift_right_unsigned,
-	wrapping_add,
-	wrapping_multiply from "@std/math/math.ms",
+	max_int, wrapping_add, wrapping_multiply from "@std/math/math.ms",
 	environment from "@std/os/env.ms",
 	secure_int from "@std/random.ms",
 	expect_fault, fail from "@std/test/test.ms",
@@ -52,9 +48,9 @@ fn var Source.next_bits() Int {
 	self.state = wrapping_add(self.state, -7046029254386353131)
 
 	var z = self.state
-	z = wrapping_multiply(bit_xor(z, shift_right_unsigned(z, 30)), -4658895280553007687)
-	z = wrapping_multiply(bit_xor(z, shift_right_unsigned(z, 27)), -7723592293110705685)
-	return bit_xor(z, shift_right_unsigned(z, 31))
+	z = wrapping_multiply(z ^ (z >>> 30), -4658895280553007687)
+	z = wrapping_multiply(z ^ (z >>> 27), -7723592293110705685)
+	return z ^ (z >>> 31)
 }
 
 // Returns a source that generates fresh input from `seed`.
@@ -85,8 +81,8 @@ export fn draw(move source Source, max Int) Drawn[Int] {
 		s.choices[s.pos] = value
 	} else if s.fresh {
 		bits := s.next_bits()
-		positive := shift_right_unsigned(bits, 1)
-		edge := shift_right_unsigned(bits, 59) % 16
+		positive := bits >>> 1
+		edge := (bits >>> 59) % 16
 
 		if edge == 0 {
 			value = 0

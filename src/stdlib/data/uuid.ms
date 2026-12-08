@@ -5,7 +5,6 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	HashAlgorithm from "@std/crypto/crypto.ms",
 	hex_decode, hex_encode from "@std/data/encoding.ms",
-	bit_and, bit_or, shift_right_unsigned from "@std/math/math.ms",
 	random_bytes from "@std/random.ms",
 	now from "@std/time.ms",
 
@@ -57,19 +56,14 @@ export fn uuid_v7() String! {
 		millis,
 		noise.get(0).to_int() * 256 + noise.get(1).to_int(),
 	)
-	time := shift_right_unsigned(stamp, 12)
-	sequence := bit_and(stamp, 4095)
+	time := stamp >>> 12
+	sequence := stamp & 4095
 	var raw = BytesBuilder()
 	for place in 0..6 {
-		raw.append(
-			bit_and(
-				shift_right_unsigned(time, 8 * (5 - place)),
-				255,
-			).to_uint8() or 0
-		)
+		raw.append(((time >>> (8 * (5 - place))) & 255).to_uint8() or 0)
 	}
-	raw.append(shift_right_unsigned(sequence, 8).to_uint8() or 0)
-	raw.append(bit_and(sequence, 255).to_uint8() or 0)
+	raw.append((sequence >>> 8).to_uint8() or 0)
+	raw.append((sequence & 255).to_uint8() or 0)
 	for place in 2..10 {
 		raw.append(noise.get(place))
 	}
@@ -83,8 +77,8 @@ export fn uuid_version(text String) Int? {
 	raw := uuid_to_bytes(text)
 
 	if bytes := raw {
-		version := shift_right_unsigned(bytes.get(6).to_int(), 4)
-		variant := shift_right_unsigned(bytes.get(8).to_int(), 6)
+		version := bytes.get(6).to_int() >>> 4
+		variant := bytes.get(8).to_int() >>> 6
 		if variant == 2 and version >= 1 and version <= 8 { return version }
 	}
 
@@ -117,8 +111,8 @@ fn format_uuid(source Bytes, version Int) String {
 
 	for place in 0..16 {
 		var byte = source.get(place).to_int()
-		if place == 6 { byte = bit_or(bit_and(byte, 15), version * 16) }
-		if place == 8 { byte = bit_or(bit_and(byte, 63), 128) }
+		if place == 6 { byte = ((byte & 15) | (version * 16)) }
+		if place == 8 { byte = ((byte & 63) | 128) }
 		raw.append(byte.to_uint8() or 0)
 	}
 

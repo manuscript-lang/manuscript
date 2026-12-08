@@ -11,11 +11,7 @@
 // The output of every generated program is recorded from the oracle, so the generators
 // only have to produce programs the oracle accepts or rejects the same way every time.
 import (
-	bit_xor,
-	shift_right_unsigned,
-	wrapping_add,
-	wrapping_multiply,
-	wrapping_subtract from "@std/math/math.ms",
+	wrapping_add, wrapping_multiply, wrapping_subtract from "@std/math/math.ms",
 
 	sorted_unique from "./tags.ms",
 )
@@ -55,16 +51,16 @@ export type Rng {
 }
 
 export fn rng_new(seed Int) Rng {
-	return Rng(state: bit_xor(wrapping_multiply(seed, GOLDEN), SEED_XOR))
+	return Rng(state: (wrapping_multiply(seed, GOLDEN) ^ SEED_XOR))
 }
 
 fn next_u64(var rng Rng) Int {
 	rng.state = wrapping_add(rng.state, GOLDEN)
 
 	z := rng.state
-	a := wrapping_multiply(bit_xor(z, shift_right_unsigned(z, 30)), MIX_ONE)
-	b := wrapping_multiply(bit_xor(a, shift_right_unsigned(a, 27)), MIX_TWO)
-	return bit_xor(b, shift_right_unsigned(b, 31))
+	a := wrapping_multiply(z ^ (z >>> 30), MIX_ONE)
+	b := wrapping_multiply(a ^ (a >>> 27), MIX_TWO)
+	return b ^ (b >>> 31)
 }
 
 // A value in 0..n of the unsigned stream.
@@ -74,7 +70,7 @@ export fn below(var rng Rng, n Int) Int {
 	if z >= 0 { return z % bound }
 
 	// z as unsigned is 2 * (z >> 1) + (z & 1), which does not fit an Int.
-	half := shift_right_unsigned(z, 1)
+	half := z >>> 1
 	low := z - wrapping_multiply(half, 2)
 	return (2 * (half % bound) + low) % bound
 }
@@ -820,7 +816,7 @@ export fn program(seed Int) Generated {
 // A program with one injected type error; checking it must fail the same way every
 // time.
 export fn type_error(seed Int) Generated {
-	var g = gen_new(bit_xor(seed, 0x5eed))
+	var g = gen_new(seed ^ 0x5eed)
 	count := 2 + below(g.rng, 6)
 	for _index in 0..count { statement(g) }
 
@@ -842,12 +838,12 @@ fn without_first(line, text String) String {
 
 // A valid program mutated at the text level; the oracle decides how it fails.
 export fn syntax_error(seed Int) Generated {
-	var g = gen_new(bit_xor(seed, 0xbad))
+	var g = gen_new(seed ^ 0xbad)
 	count := 2 + below(g.rng, 5)
 	for _index in 0..count { statement(g) }
 
 	valid := assemble(g, seed)
-	var rng = rng_new(bit_xor(seed, 0xf00d))
+	var rng = rng_new(seed ^ 0xf00d)
 	var lines = valid.source.split("\n")
 	lines.pop()
 

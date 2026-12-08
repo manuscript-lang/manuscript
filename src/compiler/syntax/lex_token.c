@@ -55,9 +55,9 @@ static int two_char_kind(uint8_t first, int second) {
   case '!':
     return second == '=' ? MS_T_NotEq : -1;
   case '<':
-    return second == '=' ? MS_T_Le : -1;
+    return second == '=' ? MS_T_Le : second == '<' ? MS_T_Shl : -1;
   case '>':
-    return second == '=' ? MS_T_Ge : -1;
+    return second == '=' ? MS_T_Ge : second == '>' ? MS_T_Shr : -1;
   default:
     return -1;
   }
@@ -129,6 +129,10 @@ static MsTok single_char_kind(uint8_t b) {
     return MS_T_Amp;
   case '|':
     return MS_T_Pipe;
+  case '^':
+    return MS_T_Caret;
+  case '~':
+    return MS_T_Tilde;
   default:
     return MS_T_Eof;
   }
@@ -215,6 +219,11 @@ static bool brace_is_map(const Scanner *s) {
   case MS_T_In:
   case MS_T_Pipe:
   case MS_T_Amp:
+  case MS_T_Caret:
+  case MS_T_Tilde:
+  case MS_T_Shl:
+  case MS_T_Shr:
+  case MS_T_Ushr:
     return true;
   default:
     return false;
@@ -261,6 +270,9 @@ static bool close_delimiter(Scanner *s, uint8_t b) {
 static bool scan_symbol(Scanner *s, MsPos pos, uint8_t b) {
   if (b == '.' && lex_peek(s, s->offset + 1) == '.' && lex_peek(s, s->offset + 2) == '.') {
     return scan_operator_token(s, pos, 3, MS_T_Ellipsis);
+  }
+  if (b == '>' && lex_peek(s, s->offset + 1) == '>' && lex_peek(s, s->offset + 2) == '>') {
+    return scan_operator_token(s, pos, 3, MS_T_Ushr);
   }
   int two = two_char_kind(b, lex_peek(s, s->offset + 1));
   if (two >= 0) {

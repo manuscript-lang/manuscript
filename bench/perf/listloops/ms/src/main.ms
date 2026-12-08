@@ -1,6 +1,5 @@
 import (
 	stdout from "@std/io/io.ms",
-	bit_and from "@std/math/math.ms",
 	monotonic from "@std/time.ms",
 )
 
@@ -63,7 +62,7 @@ fn k_wrap32(code List[UInt32], n Int) Int {
 	var acc = 0
 	for round in 0..4 {
 		for i in 0..n {
-			acc = bit_and(acc + code[i].to_int() * 31 + round, 0xFFFF_FFFF)
+			acc = (acc + code[i].to_int() * 31 + round) & 0xFFFF_FFFF
 		}
 	}
 	return acc
@@ -94,7 +93,7 @@ fn main() Void {
 		i1.append(k % 11)
 		i2.append(k % 13)
 		io.append(0)
-		u1.append(bit_and(k * 2654435761, 0xFFFF_FFFF).to_uint32() or 0)
+		u1.append(((k * 2654435761) & 0xFFFF_FFFF).to_uint32() or 0)
 	}
 
 	reps := 100000

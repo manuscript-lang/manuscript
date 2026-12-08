@@ -1,7 +1,7 @@
 // ms: allow_effect std.clock.read
 
 import (
-	ceil, leading_zeros, shift_left, shift_right from "@std/math/math.ms",
+	ceil, leading_zeros from "@std/math/math.ms",
 	Duration, monotonic from "@std/time.ms",
 )
 
@@ -141,7 +141,7 @@ fn bucket_of(value Int) Int {
 	if value < EXACT { return value }
 
 	shift := 64 - leading_zeros(value) - 6
-	return EXACT + (shift - 1) * 32 + (shift_right(value, shift) - 32)
+	return EXACT + (shift - 1) * 32 + ((value >> shift) - 32)
 }
 
 // The largest value that falls in bucket `index`.
@@ -150,6 +150,6 @@ fn bucket_top(index Int) Int {
 
 	offset := index - EXACT
 	shift := offset / 32 + 1
-	low := shift_left(offset % 32 + 32, shift)
-	return low + (shift_left(1, shift) - 1)
+	low := (offset % 32 + 32) << shift
+	return low + ((1 << shift) - 1)
 }

@@ -4,7 +4,6 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	CLastError, CSize, ConstPtr, Ptr, list_ptr, pointer_to from "@std/c.ms",
 	FileTime, GetSystemTimePreciseAsFileTime from "@std/c/win32.ms",
-	bit_and, bit_or, shift_left from "@std/math/math.ms",
 	Timestamp from "@std/time.ms",
 )
 
@@ -57,7 +56,7 @@ fn utf16_list_to_utf8(units List[UInt16], offset, max_units Int) Bytes {
 
 				if low >= 0xDC00 and low <= 0xDFFF {
 					i += 1
-					cp = 0x10000 + shift_left(unit - 0xD800, 10) + (low - 0xDC00)
+					cp = 0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00)
 				} else {
 					cp = 0xFFFD
 				}
@@ -94,11 +93,8 @@ export fn sys_wall_clock_now() Timestamp {
 	GetSystemTimePreciseAsFileTime(pointer_to(ft))
 
 	ticks := (
-		bit_or(
-			shift_left(ft.high.to_int(), 32),
-			bit_and(ft.low.to_int(), 0xFFFFFFFF),
-		)
-		- 116444736000000000
+		(ft.high.to_int() << 32)
+		| (ft.low.to_int() & 0xFFFFFFFF) - 116444736000000000
 	)
 	seconds := floor_div(ticks, 10000000)
 	nanos := floor_mod(ticks, 10000000) * 100

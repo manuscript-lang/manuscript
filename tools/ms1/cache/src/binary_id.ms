@@ -9,7 +9,6 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	sha256 from "@std/crypto/crypto.ms",
-	bit_and, shift_right from "@std/math/math.ms",
 	FileHandle, OpenMode, open, read_file from "@std/os/fs.ms",
 	process_info from "@std/os/process.ms",
 )
@@ -36,8 +35,8 @@ export fn bytes_to_hex(data Bytes) String {
 
 	for i in 0..data.length() {
 		b := data.get(i).to_int()
-		out.append(hex_nibble(shift_right(b, 4)))
-		out.append(hex_nibble(bit_and(b, 15)))
+		out.append(hex_nibble(b >> 4))
+		out.append(hex_nibble(b & 15))
 	}
 
 	return out.build().decode_utf8() or ""

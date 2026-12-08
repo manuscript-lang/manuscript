@@ -23,20 +23,6 @@ MsName target_param_name(const Body *body, const Target *target, size_t index) {
                                                    : ms_ty_params(&body->program->types, target->sig)[index].name;
 }
 
-/* Whether the callee is a local or parameter declared with a written function type, whose parameters carry no labels. */
-static bool written_fn_value(const Body *body, const Target *target) {
-  if (target->ref.kind != MS_REF_LOCAL && target->ref.kind != MS_REF_PARAM) {
-    return false;
-  }
-  for (size_t index = 0; index < body->locals.len; index++) {
-    const MsLocal *local = &body->locals.ptr[index];
-    if (local->site == target->ref.decl.node && local->kind == target->ref.kind) {
-      return local->written_fn;
-    }
-  }
-  return false;
-}
-
 bool target_positional(const Body *body, const Target *target, size_t index) {
   /* A lambda or method value keeps its parameters' names (the local's `ast`); any other function value has none. */
   const bool value = target->ast == NULL && target->names == NULL && (target->ref.kind == MS_REF_LOCAL || target->ref.kind == MS_REF_PARAM ||
@@ -237,13 +223,14 @@ void body_report_arguments(Body *body, const Target *target, const MsExpr *call,
     }
   }
   const MsTyTable *types = &body->program->types;
-  const bool written = written_fn_value(body, target);
   for (size_t index = 0; index < matched->count; index++) {
     const MsTyParam *param = &ms_ty_params(types, target->sig)[index];
     const MsTyKind kind = ms_ty_kind(types, param->ty);
-    /* a label that names the parameter counts as supplying it even when the label is rejected (function values) */
+    /* a label that names the parameter counts as supplying it even when the label is rejected; a function value's
+     * parameters have no names (the type keeps whichever signature it was first built from), so no label names one */
     bool named = false;
-    for (uint32_t at = 0; !written && at < call->u.call.args.len; at++) {
+    const bool positional = target_positional(body, target, index);
+    for (uint32_t at = 0; !positional && at < call->u.call.args.len; at++) {
       named = call->u.call.args.ptr[at].has_name && call->u.call.args.ptr[at].name == target_param_name(body, target, index);
       if (named) {
         break;

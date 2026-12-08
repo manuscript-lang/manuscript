@@ -1,9 +1,6 @@
 // 64-bit little-endian Mach-O object and BSD archive symbol & __debug_info scanner
 // (mirrors src/compiler/link/macho.c).
-import (
-	Bytes from "@std/bytes.ms",
-	bit_and from "@std/math/math.ms",
-)
+import Bytes from "@std/bytes.ms"
 
 export type MachoSymbols {
 	defined List[String]
@@ -74,11 +71,7 @@ fn note_symbol(
 
 	// Global iff (type & N_STAB(0xe0)) == 0 && (type & (N_EXT(0x01) | N_PEXT(0x10))) ==
 	// N_EXT
-	is_global := (
-		bit_and(sym_type, 224) == 0
-		and bit_and(sym_type, 17) == 1
-		and name < string_size
-	)
+	is_global := ((sym_type & 224) == 0 and (sym_type & 17) == 1 and name < string_size)
 	if not is_global { return }
 
 	var length = 0
@@ -91,7 +84,7 @@ fn note_symbol(
 	if sym == null { return }
 
 	// Undefined iff (type & N_TYPE(0x0e)) == 0 && n_value == 0
-	is_undef := bit_and(sym_type, 14) == 0 and is_zero_u64(data, base + entry + 8)
+	is_undef := (sym_type & 14) == 0 and is_zero_u64(data, base + entry + 8)
 
 	if is_undef {
 		out.undefined.append(sym.clone())

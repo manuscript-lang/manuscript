@@ -40,16 +40,10 @@ import (
 	tan as libm_tan,
 	tanh as libm_tanh from "@std/internal/libm.ms",
 	ms_wide_divide,
-	msrt_bits_bit_and,
-	msrt_bits_bit_or,
-	msrt_bits_bit_xor,
 	msrt_bits_count_ones,
 	msrt_bits_leading_zeros,
 	msrt_bits_rotate_left,
 	msrt_bits_rotate_right,
-	msrt_bits_shift_left,
-	msrt_bits_shift_right,
-	msrt_bits_shift_right_unsigned,
 	msrt_bits_trailing_zeros,
 	msrt_bits_wrapping_add,
 	msrt_bits_wrapping_multiply,
@@ -539,60 +533,6 @@ export fn parse_int(text String, radix Int = 10) Int! {
 	return msrt_numbers_parse_int(text, radix)
 }
 
-// Returns the bitwise AND of two integers.
-export fn bit_and(left, right Int) Int {
-	return msrt_bits_bit_and(left, right)
-}
-
-// Returns the bitwise OR of two integers.
-export fn bit_or(left, right Int) Int {
-	return msrt_bits_bit_or(left, right)
-}
-
-// Returns the bitwise exclusive OR of two integers.
-export fn bit_xor(left, right Int) Int {
-	return msrt_bits_bit_xor(left, right)
-}
-
-// Returns the bitwise complement, so every bit of the two's-complement value flips.
-export fn bit_not(value Int) Int {
-	return msrt_bits_bit_xor(value, -1)
-}
-
-// Shifts bits toward the high end, discarding bits shifted out. A `count` of 64 or more
-// shifts every bit out and gives 0. A negative `count` faults.
-export fn shift_left(value, count Int) Int {
-	check_shift_count("shift_left", count)
-	if count > 63 { return 0 }
-
-	return msrt_bits_shift_left(value, count)
-}
-
-// Shifts bits toward the low end, filling with the sign bit. A `count` of 64 or more
-// gives 0 for a value that is not negative and -1 for a negative one. A negative
-// `count` faults.
-export fn shift_right(value, count Int) Int {
-	check_shift_count("shift_right", count)
-	if count > 63 { return if value < 0 { -1 } else { 0 } }
-
-	return msrt_bits_shift_right(value, count)
-}
-
-// Shifts bits toward the low end, filling with zeros. A `count` of 64 or more gives 0.
-// A negative `count` faults.
-export fn shift_right_unsigned(value, count Int) Int {
-	check_shift_count("shift_right_unsigned", count)
-	if count > 63 { return 0 }
-
-	return msrt_bits_shift_right_unsigned(value, count)
-}
-
-fn check_shift_count(operation String, count Int) Void {
-	if count < 0 {
-		panic(f"{operation}: count must not be negative, found {count}")
-	}
-}
-
 // Rotates the 64-bit pattern toward the high end; any `count` is reduced modulo 64.
 export fn rotate_left(value, count Int) Int {
 	return msrt_bits_rotate_left(value, count)
@@ -622,45 +562,21 @@ export fn trailing_zeros(value Int) Int {
 // `value`.
 export fn reverse_bits(value Int) Int {
 	x := reverse_bytes(value)
-	nibbles := msrt_bits_bit_or(
-		msrt_bits_bit_and(
-			msrt_bits_shift_right_unsigned(x, 4),
-			0x0F0F0F0F0F0F0F0F,
-		),
-		msrt_bits_shift_left(msrt_bits_bit_and(x, 0x0F0F0F0F0F0F0F0F), 4),
+	nibbles := ((x >>> 4) & 0x0F0F0F0F0F0F0F0F) | ((x & 0x0F0F0F0F0F0F0F0F) << 4)
+	pairs := (
+		((nibbles >>> 2) & 0x3333333333333333)
+		| ((nibbles & 0x3333333333333333) << 2)
 	)
-	pairs := msrt_bits_bit_or(
-		msrt_bits_bit_and(
-			msrt_bits_shift_right_unsigned(nibbles, 2),
-			0x3333333333333333,
-		),
-		msrt_bits_shift_left(msrt_bits_bit_and(nibbles, 0x3333333333333333), 2),
-	)
-	return msrt_bits_bit_or(
-		msrt_bits_bit_and(
-			msrt_bits_shift_right_unsigned(pairs, 1),
-			0x5555555555555555,
-		),
-		msrt_bits_shift_left(msrt_bits_bit_and(pairs, 0x5555555555555555), 1),
-	)
+	return ((pairs >>> 1) & 0x5555555555555555) | ((pairs & 0x5555555555555555) << 1)
 }
 
 // Reverses the eight bytes of the 64-bit pattern, keeping bit order within each byte;
 // independent of host byte order.
 export fn reverse_bytes(value Int) Int {
-	bytes := msrt_bits_bit_or(
-		msrt_bits_bit_and(
-			msrt_bits_shift_right_unsigned(value, 8),
-			0x00FF00FF00FF00FF,
-		),
-		msrt_bits_shift_left(msrt_bits_bit_and(value, 0x00FF00FF00FF00FF), 8),
-	)
-	halves := msrt_bits_bit_or(
-		msrt_bits_bit_and(
-			msrt_bits_shift_right_unsigned(bytes, 16),
-			0x0000FFFF0000FFFF,
-		),
-		msrt_bits_shift_left(msrt_bits_bit_and(bytes, 0x0000FFFF0000FFFF), 16),
+	bytes := ((value >>> 8) & 0x00FF00FF00FF00FF) | ((value & 0x00FF00FF00FF00FF) << 8)
+	halves := (
+		((bytes >>> 16) & 0x0000FFFF0000FFFF)
+		| ((bytes & 0x0000FFFF0000FFFF) << 16)
 	)
 	return msrt_bits_rotate_left(halves, 32)
 }
@@ -942,7 +858,7 @@ fn BigInt.bit_xor(other BigInt) BigInt {
 }
 
 // Returns the bitwise complement using infinite-width two's-complement semantics,
-// so `bit_not(x)` equals `-x - 1`.
+// so the complement of `x` equals `-x - 1`.
 fn BigInt.bit_not() BigInt {
 	return msstd_bigint_bit_not(self)
 }

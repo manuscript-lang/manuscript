@@ -1,11 +1,6 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	msrt_bits_bit_and,
-	msrt_bits_bit_or,
-	msrt_bits_bit_xor,
-	msrt_bits_shift_left,
-	msrt_bits_shift_right_unsigned,
 	msrt_bits_trailing_zeros from "@std/internal/math.ms",
 )
 
@@ -671,18 +666,15 @@ fn decode_chars(text Bytes) List[Int] {
 			continue
 		}
 
-		mask := msrt_bits_shift_right_unsigned(0xFF, width + 1)
-		var c = msrt_bits_bit_and(lead.to_int(), mask)
+		mask := 0xFF >>> (width + 1)
+		var c = lead.to_int() & mask
 		var valid = i + width <= len
 		var k = 1
 
 		while valid and k < width {
 			b := text[i + k]
 			valid = b >= 0x80 and b <= 0xBF
-			c = msrt_bits_bit_or(
-				msrt_bits_shift_left(c, 6),
-				msrt_bits_bit_and(b.to_int(), 0x3F),
-			)
+			c = (c << 6) | (b.to_int() & 0x3F)
 			k += 1
 		}
 
@@ -754,8 +746,8 @@ fn var Positions.insert(i Int) Void {
 	w := i / 64
 
 	if w < self.words {
-		bit := msrt_bits_shift_left(1, i % 64)
-		self.set_word(w, msrt_bits_bit_or(self.get_word(w), bit))
+		bit := 1 << (i % 64)
+		self.set_word(w, self.get_word(w) | bit)
 	}
 }
 
@@ -763,8 +755,8 @@ fn var Positions.remove(i Int) Void {
 	w := i / 64
 
 	if w < self.words {
-		mask := msrt_bits_bit_xor(msrt_bits_shift_left(1, i % 64), -1)
-		self.set_word(w, msrt_bits_bit_and(self.get_word(w), mask))
+		mask := (1 << (i % 64)) ^ (-1)
+		self.set_word(w, self.get_word(w) & mask)
 	}
 }
 
@@ -772,8 +764,8 @@ fn Positions.has(i Int) Bool {
 	w := i / 64
 	if w >= self.words { return false }
 
-	shifted := msrt_bits_shift_right_unsigned(self.get_word(w), i % 64)
-	return msrt_bits_bit_and(shifted, 1) == 1
+	shifted := self.get_word(w) >>> (i % 64)
+	return (shifted & 1) == 1
 }
 
 fn Positions.first() Int {
@@ -792,10 +784,10 @@ fn Positions.first() Int {
 
 fn var Positions.merge(other Positions) Void {
 	if self.words > 0 and other.words > 0 {
-		self.word0 = msrt_bits_bit_or(self.word0, other.word0)
+		self.word0 = self.word0 | other.word0
 	}
 	if self.words > 1 and other.words > 1 {
-		self.word1 = msrt_bits_bit_or(self.word1, other.word1)
+		self.word1 = self.word1 | other.word1
 	}
 
 	limit := if self.extra.length() < other.extra.length() {
@@ -804,7 +796,7 @@ fn var Positions.merge(other Positions) Void {
 		other.extra.length()
 	}
 	for i in 0..limit {
-		self.extra[i] = msrt_bits_bit_or(self.extra[i], other.extra[i])
+		self.extra[i] = self.extra[i] | other.extra[i]
 	}
 }
 

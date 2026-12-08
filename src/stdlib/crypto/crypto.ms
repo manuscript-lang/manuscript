@@ -13,7 +13,6 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	panic from "@std/core.ms",
 	ReadStream from "@std/io/io.ms",
-	bit_and, bit_not, bit_or, bit_xor, shift_right from "@std/math/math.ms",
 
 	CryptoHasher,
 	crypto_aes_cbc_decrypt,
@@ -76,13 +75,13 @@ export fn constant_time_select(choice, left, right Int) Int {
 	}
 
 	mask := -choice
-	return bit_or(bit_and(mask, left), bit_and(bit_not(mask), right))
+	return (mask & left) | ((~mask) & right)
 }
 
 // Returns 1 if `left <= right` and 0 otherwise, without branching on the values.
 // Both must be in 0 through 2^62 or the result is unspecified.
 export fn constant_time_less_or_equal(left, right Int) Int {
-	return 1 + shift_right(right - left, 63)
+	return 1 + ((right - left) >> 63)
 }
 
 // Returns the byte-wise exclusive OR of two equal-length byte strings. Strings of
@@ -95,9 +94,9 @@ export fn xor_bytes(left, right Bytes) Bytes! {
 	var out = BytesBuilder()
 	for index in 0..left.length() {
 		out.append(
-			bit_xor(
-				left.get(index).to_int(),
-				right.get(index).to_int(),
+			(
+				left.get(index).to_int()
+				^ right.get(index).to_int()
 			).to_uint8() or 0
 		)
 	}

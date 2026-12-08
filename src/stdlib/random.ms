@@ -6,16 +6,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	panic from "@std/core.ms",
 	base64_encode from "@std/data/encoding.ms",
-	bit_and,
-	bit_xor,
-	cos,
-	log,
-	max_int,
-	shift_left,
-	shift_right_unsigned,
-	sqrt,
-	wrapping_add,
-	wrapping_multiply from "@std/math/math.ms",
+	cos, log, max_int, sqrt, wrapping_add, wrapping_multiply from "@std/math/math.ms",
 	now from "@std/time.ms",
 
 	draw_choice,
@@ -46,12 +37,7 @@ export fn ulid() String! {
 	noise := random_bytes(10)?
 	var raw = BytesBuilder()
 	for place in 0..6 {
-		raw.append(
-			bit_and(
-				shift_right_unsigned(millis, 8 * (5 - place)),
-				255,
-			).to_uint8() or 0
-		)
+		raw.append(((millis >>> (8 * (5 - place))) & 255).to_uint8() or 0)
 	}
 	raw.append_bytes(noise)
 
@@ -67,10 +53,10 @@ export fn ulid() String! {
 		held += 8
 
 		while held >= 5 {
-			digit := bit_and(shift_right_unsigned(pending, held - 5), 31)
+			digit := (pending >>> (held - 5)) & 31
 			out.append(alphabet.get(digit))
 			held -= 5
-			pending = bit_and(pending, shift_left(1, held) - 1)
+			pending = pending & ((1 << held) - 1)
 		}
 	}
 
@@ -238,9 +224,9 @@ fn var SeededRandom.next_bits() Int {
 	self.state = wrapping_add(self.state, -7046029254386353131)
 
 	var z = self.state
-	z = wrapping_multiply(bit_xor(z, shift_right_unsigned(z, 30)), -4658895280553007687)
-	z = wrapping_multiply(bit_xor(z, shift_right_unsigned(z, 27)), -7723592293110705685)
-	return bit_xor(z, shift_right_unsigned(z, 31))
+	z = wrapping_multiply(z ^ (z >>> 30), -4658895280553007687)
+	z = wrapping_multiply(z ^ (z >>> 27), -7723592293110705685)
+	return z ^ (z >>> 31)
 }
 
 // Returns an Int at least `min` and below `max_exclusive`, uniformly. A `min` not
@@ -259,7 +245,7 @@ fn var SeededRandom.int(min, max_exclusive Int) Int {
 	span := max_exclusive - min
 
 	while true {
-		bits := shift_right_unsigned(self.next_bits(), 1)
+		bits := self.next_bits() >>> 1
 		rest := bits % span
 
 		// Redraw the few values past the last whole multiple of `span`, so null is
@@ -270,7 +256,7 @@ fn var SeededRandom.int(min, max_exclusive Int) Int {
 
 // Returns a Float at least 0.0 and below 1.0 with 53 random bits.
 fn var SeededRandom.float() Float {
-	bits := shift_right_unsigned(self.next_bits(), 11)
+	bits := self.next_bits() >>> 11
 	return bits.to_float() / 9007199254740992.0
 }
 

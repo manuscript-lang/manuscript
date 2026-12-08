@@ -145,7 +145,7 @@ static bool reindent(Fmt *f, MsSpan text, const MsToken *tokens, size_t ntokens,
     const bool at_block = stack.len == 0 || stack.ptr[stack.len - 1] == 1;
     if (first && line >= 1 && line <= nlines) {
       const int64_t orig = (int64_t)fmt_indent_of(lines.ptr[line - 1]);
-      const bool continues = k == MS_T_Dot || k == MS_T_Pipe;
+      const bool continues = k == MS_T_Dot;
       if (at_block && !continues) {
         int64_t base = 0;
         if (blocks.len > 0) {

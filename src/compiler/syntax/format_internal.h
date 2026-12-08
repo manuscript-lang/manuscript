@@ -18,7 +18,7 @@
 #include "base/message.h"
 #include "compiler/syntax/parse.h"
 
-enum { FMT_WIDTH = 88, FMT_FLOW_WIDTH = 50 };
+enum { FMT_WIDTH = 88 };
 #define FMT_NONE SIZE_MAX
 
 /* One formatting run: where result strings live, the names the parser interns, and the first syntax error. */
@@ -241,7 +241,8 @@ static inline bool fmt_is_comparison(MsTok k) {
 }
 
 static inline bool fmt_is_arith(MsTok k) {
-  return k == MS_T_Plus || k == MS_T_Minus || k == MS_T_Star || k == MS_T_Slash || k == MS_T_Percent;
+  return k == MS_T_Plus || k == MS_T_Minus || k == MS_T_Star || k == MS_T_Slash || k == MS_T_Percent ||
+         k == MS_T_Amp || k == MS_T_Pipe || k == MS_T_Caret || k == MS_T_Shl || k == MS_T_Shr || k == MS_T_Ushr;
 }
 
 static inline bool fmt_is_open(MsTok k) {

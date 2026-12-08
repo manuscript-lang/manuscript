@@ -3,7 +3,7 @@
 
 /* ---- layout helpers ---- */
 
-/* Whether the next code line begins with '.' or '|', which continues the statement on the current
+/* Whether the next code line begins with '.', which continues the statement on the current
  * line. Blank and comment-only lines are skipped. */
 bool lex_continues_next(const Scanner *s) {
   size_t n = s->n;
@@ -46,8 +46,6 @@ bool lex_continues_next(const Scanner *s) {
         j++;
       }
       i = j + 1;
-    } else if (c == '|') {
-      return true;
     } else if (c == '.') {
       return j + 1 < n && !ms_ascii_is_digit(s->src[j + 1]) && s->src[j + 1] != '.';
     } else {
@@ -69,9 +67,6 @@ const char *lex_character_hint(uint8_t b) {
     return "; text uses double quotes with {expression} interpolation";
   case '#':
     return "; comments start with '//' (or '/* */' for a block)";
-  case '^':
-  case '~':
-    return "; " MS_NO_BITWISE_HINT;
   case '$':
   case '@':
   case '\\':

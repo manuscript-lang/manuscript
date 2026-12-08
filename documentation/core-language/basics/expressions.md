@@ -14,9 +14,13 @@ Rows are ordered from highest to lowest precedence.
 | Form | Associativity and restriction |
 | --- | --- |
 | Member access `.`, type application or list indexing `[...]`, call `(...)`, propagation `?` | Left to right; brackets specialize declarations or index lists |
-| Prefix `+`, `-` | Right to left |
+| Prefix `+`, `-`, `~` | Right to left |
 | `*`, `/`, `%` | Left to right |
 | `+`, `-` | Left to right |
+| `<<`, `>>`, `>>>` | Left to right; integers only, the count is an `Int` |
+| `&` | Left to right; integers only |
+| `^` | Left to right; integers only |
+| `\|` | Left to right; integers only |
 | Range `..` | Non-chainable; Int bounds, excludes the end; see [loops](../control-flow/loops.md) |
 | `<`, `<=`, `>`, `>=`, `==`, `!=` | One comparison of either kind; cannot be chained or mixed without parentheses |
 | `not` | Right to left; its operand includes comparisons |
@@ -30,10 +34,14 @@ OrExpression  = AndExpression, { "or", AndExpression } ;
 AndExpression = NotExpression, { "and", NotExpression } ;
 NotExpression = "not", NotExpression | Comparison ;
 Comparison    = Range, [ ("<" | "<=" | ">" | ">=" | "==" | "!="), Range ] ;
-Range         = Sum, [ "..", Sum ] ;
+Range         = BitOr, [ "..", BitOr ] ;
+BitOr         = BitXor, { "|", BitXor } ;
+BitXor        = BitAnd, { "^", BitAnd } ;
+BitAnd        = Shift, { "&", Shift } ;
+Shift         = Sum, { ("<<" | ">>" | ">>>"), Sum } ;
 Sum           = Product, { ("+" | "-"), Product } ;
 Product       = Prefix, { ("*" | "/" | "%"), Prefix } ;
-Prefix        = ("+" | "-"), Prefix | Postfix ;
+Prefix        = ("+" | "-" | "~"), Prefix | Postfix ;
 Postfix       = Primary, { ".", Name | TypeArguments | "[", Expression, "]" | CallArguments | "?" } ;
 CallArguments = "(", [ Argument, { ",", Argument }, [ "," ] ], ")" ;
 Argument      = [ Name, ":" ], [ "var" ], Expression ;
@@ -52,6 +60,7 @@ MatchExpression = "match", Expression, ":", NEWLINE, INDENT,
 
 - `a < b == c`, `a == b == c`, and `a < b < c` are syntax errors; `(a < b) == flag` is ordinary Bool equality.
 - `not a == b` means `not (a == b)`.
+- `flags & mask == 0` means `(flags & mask) == 0`: the bitwise operators bind tighter than comparison, unlike C. See [bitwise operators](numbers-and-booleans.md#bitwise-operators).
 - `read()? + 1` means `(read()?) + 1`; write `(expression)?` to propagate a larger expression.
 - Brackets after a generic declaration supply types (`identity[Int]`, `Box[String]`); after a list value they look up: `values[index]` returns a `T`, accepts negative indexes, and faults when the index is out of range. `values[index] = x` and `values[index] += x` are the `set` mutator (`values.set(index, x)`); the receiver must be a `var`. Slicing is unsupported.
 - Calls take positional arguments and optional labels ([call rules](../functions/declarations-and-calls.md#argument-names)). Single-payload constructors may omit the label: `Box(3)`, `ok(3)`. An interface is never constructed; see [interface conversion](../types/contracts.md#interface-conversion).
@@ -137,4 +146,4 @@ fn invalid(value Int, ratio Float) Bool {
 }
 ```
 
-Not expressions: assignment (a [statement](grammar.md#statements-and-patterns)), bitwise operators, exponentiation, tuples, and general expression-valued blocks. Conditional expressions use `if condition { a } else { b }`; see [conditionals](../control-flow/conditionals.md#if-as-an-expression).
+Not expressions: assignment (a [statement](grammar.md#statements-and-patterns)), exponentiation, tuples, and general expression-valued blocks. Conditional expressions use `if condition { a } else { b }`; see [conditionals](../control-flow/conditionals.md#if-as-an-expression).

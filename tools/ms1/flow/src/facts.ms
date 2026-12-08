@@ -7,8 +7,6 @@
 // Consumers replay a block's events with `step` and `back_step`; nothing here emits a
 // diagnostic or a drop.
 import (
-	bit_and, bit_or, shift_left from "@std/math/math.ms",
-
 	EXIT_BLOCK,
 	Event,
 	FE_BIND,
@@ -547,10 +545,10 @@ fn refills(flow Flow, preds List[List[Int]]) List[List[Int]] {
 		for event in flow.blocks[b].events {
 			if event.kind == FE_BIND or event.kind == FE_LOOK {
 				p := event.into.to_int()
-				gen[b][p / 64] = bit_or(gen[b][p / 64], shift_left(1, p % 64))
+				gen[b][p / 64] = gen[b][p / 64] | (1 << (p % 64))
 			} else if event.kind == FE_SET or event.kind == FE_DEF {
 				p := event.place.to_int()
-				gen[b][p / 64] = bit_or(gen[b][p / 64], shift_left(1, p % 64))
+				gen[b][p / 64] = gen[b][p / 64] | (1 << (p % 64))
 			}
 		}
 	}
@@ -588,14 +586,14 @@ fn refills(flow Flow, preds List[List[Int]]) List[List[Int]] {
 		for next in flow.blocks[b].succs {
 			src := filled[next]
 			for w in 0..words {
-				row[w] = bit_and(row[w], src[w])
+				row[w] = row[w] & src[w]
 			}
 		}
 
 		var diff = false
 
 		for w in 0..words {
-			nv := bit_or(row[w], gen[b][w])
+			nv := row[w] | gen[b][w]
 
 			if nv != filled[b][w] {
 				filled[b][w] = nv
@@ -650,11 +648,11 @@ fn refilled_after(
 	while at != NO_PLACE {
 		idx := at.to_int()
 		w := idx / 64
-		mask := shift_left(1, idx % 64)
+		mask := 1 << (idx % 64)
 		var all_set = true
 
 		for next in succs {
-			if bit_and(filled[next][w], mask) == 0 {
+			if (filled[next][w] & mask) == 0 {
 				all_set = false
 				break
 			}

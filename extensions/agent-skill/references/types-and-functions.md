@@ -54,4 +54,4 @@ A generic type takes its parameter after the name and its methods repeat it: `ty
 
 Required fields and parameters come before optional (defaulted) ones. A function without a result type is an error: write `Void`. Functions are called as `f(x)`, never `x.f()`; only methods declared with a receiver use dot syntax. Bool and enums have no `compare`: order them with a small rank function. Enums read and write JSON as the case name (`"High"`).
 
-`List[Txn]` does not convert to `List[Auditable]` (lists are invariant): write `fn report[T Auditable](items List[T])`. There are no bit operators (`&` is not `and`); `bit_and`, `bit_or`, `bit_xor` and `shift_left` come from `@std/math/math.ms`. A String from character codes is `from_scalars(List[Int])?` (a Result) in `@std/string.ms`; upper-casing is `upper()`.
+`List[Txn]` does not convert to `List[Auditable]` (lists are invariant): write `fn report[T Auditable](items List[T])`. Integers have bit operators `& | ^ ~ << >> >>>` (`&` is not `and`; there is no `&&` or `||`). A String from character codes is `from_scalars(List[Int])?` (a Result) in `@std/string.ms`; upper-casing is `upper()`.

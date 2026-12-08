@@ -12,7 +12,7 @@ Element-wise loops over `List[T]` (`for i in 0..n: out[i] = ...`) in GFLOPS (one
 | `clamp` | `out[i]` is `a[i]` clamped to 0 and 1 |
 | `conv` | `out[i] = a[i].to_float() * 0.5` from `Int` to `Float` |
 | `dot32` | a `Float32` dot product (a strict-order reduction) |
-| `wrap32` | a rolling sum over `UInt32` words wrapped at 32 bits with `bit_and(acc + word.to_int() * 31 + round, 0xFFFF_FFFF)`, four rounds (C twin: `uint32_t`) |
+| `wrap32` | a rolling sum over `UInt32` words wrapped at 32 bits with `(acc + word.to_int() * 31 + round) & 0xFFFF_FFFF`, four rounds (C twin: `uint32_t`) |
 
 Run `ms run bench/perf/tools/listloops.ms -- 7` (best of N). Compare only runs from the same machine.
 

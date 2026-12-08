@@ -6,10 +6,6 @@ import (
 	msstd_encoding_base64_decode,
 	msstd_encoding_base64_decode_unpadded,
 	msstd_encoding_base64_encode from "@std/internal/encoding.ms",
-	msrt_bits_bit_and,
-	msrt_bits_bit_or,
-	msrt_bits_shift_left,
-	msrt_bits_shift_right_unsigned from "@std/internal/math.ms",
 )
 
 /*
@@ -115,12 +111,7 @@ export fn ascii85_decode(text String, max_bytes Int?) Bytes! {
 			d3 := ASCII85_VALUES[data.get(i + 3).to_int()]
 			d4 := ASCII85_VALUES[data.get(i + 4).to_int()]
 
-			if (
-				msrt_bits_bit_or(
-					msrt_bits_bit_or(d0, d1),
-					msrt_bits_bit_or(msrt_bits_bit_or(d2, d3), d4),
-				) < 128
-			) {
+			if ((d0 | d1 | (d2 | d3 | d4)) < 128) {
 				group := (
 					(
 						(
@@ -137,26 +128,10 @@ export fn ascii85_decode(text String, max_bytes Int?) Bytes! {
 				if group > 4294967295 { return invalid_data() }
 				if 4 > room - made { return limit_exceeded() }
 
-				out.append(msrt_bits_shift_right_unsigned(group, 24).to_uint8() or 0)
-				out.append(
-					msrt_bits_bit_and(
-						msrt_bits_shift_right_unsigned(
-							group,
-							16,
-						),
-						255,
-					).to_uint8() or 0
-				)
-				out.append(
-					msrt_bits_bit_and(
-						msrt_bits_shift_right_unsigned(
-							group,
-							8,
-						),
-						255,
-					).to_uint8() or 0
-				)
-				out.append(msrt_bits_bit_and(group, 255).to_uint8() or 0)
+				out.append((group >>> 24).to_uint8() or 0)
+				out.append(((group >>> 16) & 255).to_uint8() or 0)
+				out.append(((group >>> 8) & 255).to_uint8() or 0)
+				out.append((group & 255).to_uint8() or 0)
 				made += 4
 				i += 5
 				continue
@@ -207,29 +182,14 @@ export fn ascii85_decode(text String, max_bytes Int?) Bytes! {
 
 // Appends the first `count` bytes of the 32-bit `word`, most significant first.
 fn put_group(var out BytesBuilder, word, count Int) Void {
-	out.append(
-		msrt_bits_bit_and(
-			msrt_bits_shift_right_unsigned(word, 24),
-			255,
-		).to_uint8() or 0
-	)
+	out.append(((word >>> 24) & 255).to_uint8() or 0)
 	if count > 1 {
-		out.append(
-			msrt_bits_bit_and(
-				msrt_bits_shift_right_unsigned(word, 16),
-				255,
-			).to_uint8() or 0
-		)
+		out.append(((word >>> 16) & 255).to_uint8() or 0)
 	}
 	if count > 2 {
-		out.append(
-			msrt_bits_bit_and(
-				msrt_bits_shift_right_unsigned(word, 8),
-				255,
-			).to_uint8() or 0
-		)
+		out.append(((word >>> 8) & 255).to_uint8() or 0)
 	}
-	if count > 3 { out.append(msrt_bits_bit_and(word, 255).to_uint8() or 0) }
+	if count > 3 { out.append((word & 255).to_uint8() or 0) }
 }
 
 // Alphabet and padding for `base32_encode` and `base32_decode`.
@@ -258,17 +218,7 @@ export fn base32_encode(data Bytes, options Base32Options = Base32Options()) Str
 		)
 		at += 5
 		for k in 0..8 {
-			out.append(
-				symbols[
-					msrt_bits_bit_and(
-						msrt_bits_shift_right_unsigned(
-							word,
-							35 - 5 * k,
-						),
-						31,
-					)
-				]
-			)
+			out.append(symbols[(word >>> (35 - 5 * k)) & 31])
 		}
 	}
 
@@ -277,40 +227,20 @@ export fn base32_encode(data Bytes, options Base32Options = Base32Options()) Str
 	var held = 0
 
 	for i in at..size {
-		accumulator = msrt_bits_bit_or(
-			msrt_bits_shift_left(accumulator, 8),
-			data.get(i).to_int(),
-		)
+		accumulator = (accumulator << 8) | data.get(i).to_int()
 		held += 8
 
 		while held >= 5 {
 			held -= 5
-			out.append(
-				symbols[
-					msrt_bits_bit_and(
-						msrt_bits_shift_right_unsigned(
-							accumulator,
-							held,
-						),
-						31,
-					)
-				]
-			)
+			out.append(symbols[(accumulator >>> held) & 31])
 			written += 1
 		}
 
-		accumulator = msrt_bits_bit_and(accumulator, msrt_bits_shift_left(1, held) - 1)
+		accumulator = accumulator & ((1 << held) - 1)
 	}
 
 	if held > 0 {
-		out.append(
-			symbols[
-				msrt_bits_bit_and(
-					msrt_bits_shift_left(accumulator, 5 - held),
-					31,
-				)
-			]
-		)
+		out.append(symbols[(accumulator << (5 - held)) & 31])
 		written += 1
 	}
 
@@ -379,18 +309,7 @@ export fn base32_decode(
 		d5 := values[data.get(at + 5).to_int()]
 		d6 := values[data.get(at + 6).to_int()]
 		d7 := values[data.get(at + 7).to_int()]
-		if (
-			msrt_bits_bit_or(
-				msrt_bits_bit_or(
-					msrt_bits_bit_or(d0, d1),
-					msrt_bits_bit_or(d2, d3),
-				),
-				msrt_bits_bit_or(
-					msrt_bits_bit_or(d4, d5),
-					msrt_bits_bit_or(d6, d7),
-				),
-			) > 31
-		) {
+		if ((d0 | d1 | (d2 | d3) | (d4 | d5 | (d6 | d7))) > 31) {
 			return invalid_data()
 		}
 
@@ -408,15 +327,7 @@ export fn base32_decode(
 		)
 		at += 8
 		for k in 0..5 {
-			out.append(
-				msrt_bits_bit_and(
-					msrt_bits_shift_right_unsigned(
-						word,
-						32 - 8 * k,
-					),
-					255,
-				).to_uint8() or 0
-			)
+			out.append(((word >>> (32 - 8 * k)) & 255).to_uint8() or 0)
 		}
 	}
 
@@ -427,24 +338,13 @@ export fn base32_decode(
 		digit := values[data.get(i).to_int()]
 		if digit == 255 { return invalid_data() }
 
-		accumulator = msrt_bits_bit_or(msrt_bits_shift_left(accumulator, 5), digit)
+		accumulator = (accumulator << 5) | digit
 		held += 5
 
 		if held >= 8 {
 			held -= 8
-			out.append(
-				msrt_bits_bit_and(
-					msrt_bits_shift_right_unsigned(
-						accumulator,
-						held,
-					),
-					255,
-				).to_uint8() or 0
-			)
-			accumulator = msrt_bits_bit_and(
-				accumulator,
-				msrt_bits_shift_left(1, held) - 1,
-			)
+			out.append(((accumulator >>> held) & 255).to_uint8() or 0)
+			accumulator = accumulator & ((1 << held) - 1)
 		}
 	}
 
@@ -502,7 +402,7 @@ export fn hex_decode(text String, max_bytes Int?) Bytes! {
 	for i in 0..half {
 		high := HEX_VALUES[data.get(2 * i).to_int()]
 		low := HEX_VALUES[data.get(2 * i + 1).to_int()]
-		if msrt_bits_bit_or(high, low) > 15 { return invalid_data() }
+		if (high | low) > 15 { return invalid_data() }
 
 		if i == 0 { out = msrt_bytes_builder_with_capacity(half) }
 		out.append((masked(high) * 16 + masked(low)).to_uint8() or 0)
@@ -645,7 +545,7 @@ fn is_ascii_bytes(data Bytes) Bool {
 
 	while i + 8 <= n {
 		word := msrt_bytes_read_word(data, i, 8, true).get_or(0)
-		if msrt_bits_bit_and(word, -9187201950435737472) != 0 { return false }
+		if (word & (-9187201950435737472)) != 0 { return false }
 
 		i += 8
 	}
@@ -713,7 +613,7 @@ export fn ascii_decode(data Bytes) String! {
 // A table value known to be a digit, with its range visible to the checker of
 // arithmetic.
 fn masked(digit Int) Int {
-	return msrt_bits_bit_and(digit, 127)
+	return digit & 127
 }
 
 fn is_negative(max_bytes Int?) Bool {

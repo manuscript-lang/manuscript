@@ -118,8 +118,8 @@ static void group_unwrap_chain(Grouper *g, size_t start) {
       dots++;
     } else if (k == MS_T_Newline || k == MS_T_BlockOpen || k == MS_T_BlockClose || k == MS_T_Fn || k == MS_T_If ||
                k == MS_T_Else ||
-               // an operator or flow step: the parentheses decide the grouping
-               (depth == 0 && (k == MS_T_Pipe || k == MS_T_And || k == MS_T_Or || fmt_is_comparison(k) ||
+               // an operator: the parentheses decide the grouping
+               (depth == 0 && (k == MS_T_And || k == MS_T_Or || fmt_is_comparison(k) ||
                                fmt_is_arith(k)))) {
       return;
     }
@@ -139,7 +139,7 @@ MS_LIST_DEFINE(CallList, call_list, Call)
 /* What a value expression is made of, at its top level. */
 typedef struct WrapScan {
   size_t end;
-  int booleans, dots, operators, pipes;
+  int booleans, dots, operators;
   CallList calls; /* the calls whose arguments could break */
 } WrapScan;
 
@@ -166,16 +166,7 @@ static bool group_scan(Grouper *g, size_t start, uint32_t limit, WrapScan *scan)
     if (kind == MS_T_And || kind == MS_T_Or) {
       scan->booleans++;
     } else if (kind == MS_T_Dot) {
-      // A line starting with `.` after a flow step applies to the whole flow, which
-      // `| .name` spells out as a stage of its own.
-      if (scan->pipes > 0 && at > start && tokens[at].pos.line != tokens[at - 1].pos.line &&
-          tokens[at - 1].kind != MS_T_Pipe) {
-        group_insert(g, tokens[at].lo, false, ms_span_of_text("| "));
-        scan->pipes++;
-      }
       scan->dots++;
-    } else if (kind == MS_T_Pipe) {
-      scan->pipes++;
     } else if (fmt_is_arith(kind) || fmt_is_comparison(kind)) {
       scan->operators++;
     }
@@ -223,7 +214,7 @@ static void group_wrap(Grouper *g, size_t start, uint32_t limit) {
     return;
   }
   const size_t end = scan.end;
-  const int operators = scan.booleans + scan.operators + scan.pipes;
+  const int operators = scan.booleans + scan.operators;
   const MsSpan flat = group_flat(g, start, end);
   const size_t column = tokens[start].pos.column - 1;
   size_t width = column + fmt_chars(flat);
@@ -232,8 +223,7 @@ static void group_wrap(Grouper *g, size_t start, uint32_t limit) {
   }
   const bool hugs = operators == 0 && group_hugs(g, start, column, &scan.calls);
   call_list_free(&scan.calls);
-  if ((scan.pipes >= 2 && width > FMT_FLOW_WIDTH) ||
-      (width > FMT_WIDTH && !hugs && (operators > 0 || scan.dots >= 2))) {
+  if (width > FMT_WIDTH && !hugs && (operators > 0 || scan.dots >= 2)) {
     group_insert(g, tokens[start].lo, false, ms_span_of_text("("));
     group_insert(g, tokens[end - 1].hi, true, ms_span_of_text(")"));
   }

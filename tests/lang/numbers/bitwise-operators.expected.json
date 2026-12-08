@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "phase": "run",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 0,
+    "stdout": "and 48\n\nor 252\n\nxor 204\n\nnot -241\n\nprecedence 29\n\nmask test 1\n\nshl 1024\n\nshl 63 -9223372036854775808\n\nshl 64 0\n\nshl 200 0\n\nsar -4\n\nsar 64 -1\n\nsar positive 64 0\n\nshr 15\n\nshr 0 -16\n\nshr 64 0\n\nvariable count 8\n\ncompound 271\n\nUInt8 shl 144\n\nUInt8 not 55\n\nUInt8 shr 25\n\nUInt8 shr 9 0\n\nInt8 shl 56\n\nInt8 sar -25\n\nInt8 not 99\n\nInt8 shr 127\n\nUInt64 shr 15\n\nUInt64 and 255\n\nUInt64 not 0\n\n",
+    "stderr": ""
+  }
+}

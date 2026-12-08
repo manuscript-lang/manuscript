@@ -9,7 +9,6 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Promise, promise from "@std/concurrency/promise.ms",
 	sha256 from "@std/crypto/crypto.ms",
-	bit_and, shift_right from "@std/math/math.ms",
 	working_directory from "@std/os/env.ms",
 	canonicalize, exists, list, read_file, stat from "@std/os/fs.ms",
 	dirname, join, normalize from "@std/os/path.ms",
@@ -76,8 +75,8 @@ export fn ast_mod_cache_key(compiler_id, source String) String {
 
 	for i in 0..16 {
 		byte := digest.get(i).to_int()
-		hex.append(hex_nibble(shift_right(byte, 4)))
-		hex.append(hex_nibble(bit_and(byte, 15)))
+		hex.append(hex_nibble(byte >> 4))
+		hex.append(hex_nibble(byte & 15))
 	}
 
 	return hex.build().decode_utf8() or ""

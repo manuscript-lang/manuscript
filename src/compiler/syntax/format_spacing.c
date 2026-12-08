@@ -267,19 +267,21 @@ static bool minus_is_unary(const MsToken *tokens, size_t at) {
 bool fmt_token_space(const MsToken *tokens, size_t at) {
   const MsTok current = (MsTok)tokens[at].kind;
   const MsTok previous = (MsTok)tokens[at - 1].kind;
-  if (current == MS_T_Dot && previous == MS_T_Pipe) {
-    return true;
-  }
   if (previous == MS_T_Bang && current == MS_T_Name && tokens[at].lo == tokens[at - 1].hi) {
     return false;
+  }
+  if (current == MS_T_Assign && fmt_is_arith(previous) &&
+      tokens[at - 1].end.offset == tokens[at].pos.offset) {
+    return false; // the two tokens of a compound assignment such as +=
+  }
+  if (previous == MS_T_Amp && at == 1) {
+    return tokens[at].lo > tokens[at - 1].hi; /* a line that starts with `&` continues an expression: `& (x - 1)` is a mask, `&x` a reference */
   }
   if (previous == MS_T_Amp && at >= 2) {
     /* `Hashable & Clonable` joins two bounds and keeps its spaces; `&T` after a name (`items &List[T]`) is a
      * reference mark and touches its type. The source spacing tells them apart. */
-    const MsTok before = (MsTok)tokens[at - 2].kind;
-    const bool joins = (before == MS_T_Name || before == MS_T_RBracket) &&
-                       (tokens[at].lo > tokens[at - 1].hi || tokens[at - 1].lo == tokens[at - 2].hi);
-    return joins;
+    return !minus_is_unary(tokens, at) &&
+           (tokens[at].lo > tokens[at - 1].hi || tokens[at - 1].lo == tokens[at - 2].hi);
   }
 
   if (current == MS_T_DotDot || previous == MS_T_DotDot || previous == MS_T_Amp) {
@@ -301,10 +303,6 @@ bool fmt_token_space(const MsToken *tokens, size_t at) {
   if (previous == MS_T_LParen || previous == MS_T_LBracket || previous == MS_T_LBrace ||
       previous == MS_T_Dot) {
     return false;
-  }
-  if (current == MS_T_Assign && fmt_is_arith(previous) &&
-      tokens[at - 1].end.offset == tokens[at].pos.offset) {
-    return false; // the two tokens of a compound assignment such as +=
   }
   if (current == MS_T_LParen && (previous == MS_T_Name || previous == MS_T_RParen ||
                                  previous == MS_T_RBracket || previous == MS_T_Fn)) {
@@ -333,7 +331,7 @@ bool fmt_token_space(const MsToken *tokens, size_t at) {
     }
     return false;
   }
-  if (previous == MS_T_Minus && minus_is_unary(tokens, at)) {
+  if ((previous == MS_T_Minus || previous == MS_T_Tilde) && minus_is_unary(tokens, at)) {
     return false;
   }
   return true;

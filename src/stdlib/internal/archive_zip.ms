@@ -6,8 +6,6 @@ import (
 	decode_first from "@std/data/utf8.ms",
 
 	zlib_compress, zlib_decompress from "@std/internal/compress.ms",
-	msrt_bits_bit_and,
-	msrt_bits_shift_right,
 	msrt_bits_wrapping_add from "@std/internal/math.ms",
 )
 
@@ -365,10 +363,7 @@ export fn zip_kind(file ZipFile) ZipKind {
 	creator := file.creator / 256
 
 	if creator == CREATOR_UNIX or creator == CREATOR_MAC {
-		mode_masked := msrt_bits_bit_and(
-			msrt_bits_shift_right(file.attrs.to_int(), 16),
-			61440,
-		)
+		mode_masked := (file.attrs.to_int() >> 16) & 61440
 
 		if (
 			mode_masked == 24576
@@ -386,7 +381,7 @@ export fn zip_kind(file ZipFile) ZipKind {
 		or creator == CREATOR_VFAT
 		or creator == CREATOR_FAT
 	) {
-		is_dir = msrt_bits_bit_and(file.attrs.to_int(), 16) != 0
+		is_dir = (file.attrs.to_int() & 16) != 0
 	}
 
 	if not file.name.is_empty() and file.name.get(
@@ -446,7 +441,7 @@ fn member_bytes(file ZipFile, move stored Bytes) Bytes! {
 }
 
 fn crc_ok(file ZipFile, data Bytes, body Int, sum UInt32) Bool {
-	if msrt_bits_bit_and(file.flags, 8) == 0 {
+	if (file.flags & 8) == 0 {
 		return sum == file.crc32
 	}
 
@@ -502,13 +497,13 @@ export fn zip_read(file ZipFile, data Bytes) Bytes! {
 // ---- writing ----
 
 fn put16(var out BytesBuilder, v Int) Void {
-	out.append(msrt_bits_bit_and(v, 255).to_uint8() or 0)
-	out.append(msrt_bits_bit_and(msrt_bits_shift_right(v, 8), 255).to_uint8() or 0)
+	out.append((v & 255).to_uint8() or 0)
+	out.append(((v >> 8) & 255).to_uint8() or 0)
 }
 
 fn put32_int(var out BytesBuilder, v Int) Void {
-	put16(out, msrt_bits_bit_and(v, 65535))
-	put16(out, msrt_bits_bit_and(msrt_bits_shift_right(v, 16), 65535))
+	put16(out, v & 65535)
+	put16(out, (v >> 16) & 65535)
 }
 
 fn put32_u32(var out BytesBuilder, v UInt32) Void {

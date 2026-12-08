@@ -18,10 +18,6 @@ export extern fn msrt_float32_from_bits(bits Int) Float
 
 export extern fn msrt_float32_to_bits(value Float) Int
 
-export extern fn msrt_bits_bit_and(left, right Int) Int
-
-export extern fn msrt_bits_shift_right(value, count Int) Int
-
 export extern fn msrt_bytes_join(parts List[Bytes]) Bytes
 
 // The C library's byte comparison: zero when the first `count` bytes of both are equal.

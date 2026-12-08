@@ -1,13 +1,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	panic from "@std/core.ms",
-	bit_and,
-	bit_or,
-	bit_xor,
-	rotate_right,
-	shift_left,
-	shift_right_unsigned,
-	wrapping_add from "@std/math/math.ms",
+	rotate_right, wrapping_add from "@std/math/math.ms",
 )
 
 /*
@@ -29,7 +23,7 @@ export fn blake2b(data Bytes, key Bytes = Bytes([]), length Int = 64) Bytes {
 		6620516959819538809,
 	]
 	var h = iv.clone()
-	h.set(0, bit_xor(h[0], 16842752 + key.length() * 256 + length))
+	h.set(0, h[0] ^ (16842752 + key.length() * 256 + length))
 
 	message := padded(key, data, 128)
 	blocks := message.length() / 128
@@ -55,9 +49,9 @@ export fn blake2b(data Bytes, key Bytes = Bytes([]), length Int = 64) Bytes {
 		for index in 0..8 {
 			v.append(iv[index])
 		}
-		v.set(12, bit_xor(v[12], counted))
+		v.set(12, v[12] ^ counted)
 		if last {
-			v.set(14, bit_xor(v[14], -1))
+			v.set(14, v[14] ^ (-1))
 		}
 
 		for round in 0..12 {
@@ -87,13 +81,13 @@ export fn blake2b(data Bytes, key Bytes = Bytes([]), length Int = 64) Bytes {
 				var vc = v[c]
 				var vd = v[d]
 				va = wrapping_add(wrapping_add(va, vb), x)
-				vd = rotate_right(bit_xor(vd, va), 32)
+				vd = rotate_right(vd ^ va, 32)
 				vc = wrapping_add(vc, vd)
-				vb = rotate_right(bit_xor(vb, vc), 24)
+				vb = rotate_right(vb ^ vc, 24)
 				va = wrapping_add(wrapping_add(va, vb), y)
-				vd = rotate_right(bit_xor(vd, va), 16)
+				vd = rotate_right(vd ^ va, 16)
 				vc = wrapping_add(vc, vd)
-				vb = rotate_right(bit_xor(vb, vc), 63)
+				vb = rotate_right(vb ^ vc, 63)
 				v.set(a, va)
 				v.set(b, vb)
 				v.set(c, vc)
@@ -102,7 +96,7 @@ export fn blake2b(data Bytes, key Bytes = Bytes([]), length Int = 64) Bytes {
 		}
 
 		for index in 0..8 {
-			h.set(index, bit_xor(bit_xor(h[index], v[index]), v[index + 8]))
+			h.set(index, h[index] ^ v[index] ^ v[index + 8])
 		}
 	}
 
@@ -110,12 +104,7 @@ export fn blake2b(data Bytes, key Bytes = Bytes([]), length Int = 64) Bytes {
 
 	for index in 0..length {
 		w := h[index / 8]
-		out.append(
-			bit_and(
-				shift_right_unsigned(w, 8 * (index % 8)),
-				255,
-			).to_uint8() or 0
-		)
+		out.append(((w >>> (8 * (index % 8))) & 255).to_uint8() or 0)
 	}
 
 	return out.build()
@@ -123,13 +112,7 @@ export fn blake2b(data Bytes, key Bytes = Bytes([]), length Int = 64) Bytes {
 
 // Rotates a 32-bit word toward the low end.
 fn rotr32(value, count Int) Int {
-	return bit_and(
-		bit_or(
-			shift_right_unsigned(value, count),
-			shift_left(value, 32 - count),
-		),
-		4294967295,
-	)
+	return ((value >>> count) | (value << (32 - count))) & 4294967295
 }
 
 /*
@@ -145,7 +128,7 @@ export fn blake2s(data Bytes, key Bytes = Bytes([]), length Int = 32) Bytes {
 		528734635, 1541459225
 	]
 	var h = iv.clone()
-	h.set(0, bit_xor(h[0], 16842752 + key.length() * 256 + length))
+	h.set(0, h[0] ^ (16842752 + key.length() * 256 + length))
 
 	message := padded(key, data, 64)
 	blocks := message.length() / 64
@@ -163,10 +146,10 @@ export fn blake2s(data Bytes, key Bytes = Bytes([]), length Int = 32) Bytes {
 		for index in 0..8 {
 			v.append(iv[index])
 		}
-		v.set(12, bit_xor(v[12], bit_and(counted, 4294967295)))
-		v.set(13, bit_xor(v[13], shift_right_unsigned(counted, 32)))
+		v.set(12, v[12] ^ (counted & 4294967295))
+		v.set(13, v[13] ^ (counted >>> 32))
 		if last {
-			v.set(14, bit_xor(v[14], 4294967295))
+			v.set(14, v[14] ^ 4294967295)
 		}
 
 		for round in 0..10 {
@@ -190,14 +173,14 @@ export fn blake2s(data Bytes, key Bytes = Bytes([]), length Int = 32) Bytes {
 				var vb = v[b]
 				var vc = v[c]
 				var vd = v[d]
-				va = bit_and(va + vb + x, 4294967295)
-				vd = rotr32(bit_xor(vd, va), 16)
-				vc = bit_and(vc + vd, 4294967295)
-				vb = rotr32(bit_xor(vb, vc), 12)
-				va = bit_and(va + vb + y, 4294967295)
-				vd = rotr32(bit_xor(vd, va), 8)
-				vc = bit_and(vc + vd, 4294967295)
-				vb = rotr32(bit_xor(vb, vc), 7)
+				va = (va + vb + x) & 4294967295
+				vd = rotr32(vd ^ va, 16)
+				vc = (vc + vd) & 4294967295
+				vb = rotr32(vb ^ vc, 12)
+				va = (va + vb + y) & 4294967295
+				vd = rotr32(vd ^ va, 8)
+				vc = (vc + vd) & 4294967295
+				vb = rotr32(vb ^ vc, 7)
 				v.set(a, va)
 				v.set(b, vb)
 				v.set(c, vc)
@@ -206,7 +189,7 @@ export fn blake2s(data Bytes, key Bytes = Bytes([]), length Int = 32) Bytes {
 		}
 
 		for index in 0..8 {
-			h.set(index, bit_xor(bit_xor(h[index], v[index]), v[index + 8]))
+			h.set(index, h[index] ^ v[index] ^ v[index + 8])
 		}
 	}
 
@@ -214,12 +197,7 @@ export fn blake2s(data Bytes, key Bytes = Bytes([]), length Int = 32) Bytes {
 
 	for index in 0..length {
 		w := h[index / 4]
-		out.append(
-			bit_and(
-				shift_right_unsigned(w, 8 * (index % 4)),
-				255,
-			).to_uint8() or 0
-		)
+		out.append(((w >>> (8 * (index % 4))) & 255).to_uint8() or 0)
 	}
 
 	return out.build()
@@ -250,7 +228,7 @@ fn word(data Bytes, at, width Int) Int {
 	for offset in 0..width {
 		index := at + offset
 		if index < data.length() {
-			value = bit_or(value, shift_left(data.get(index).to_int(), 8 * offset))
+			value = value | (data.get(index).to_int() << (8 * offset))
 		}
 	}
 

@@ -35,5 +35,6 @@ export fn main() Int {
 // expect-error: MS3003 19:14 missing argument _1: Int in call to numbered; add '_1: <Int>'
 // expect-error: MS3003 20:14 missing argument _1: Int in call to numbered; add '_1: <Int>'
 // expect-error: MS3004 22:20 unknown argument value; function values take positional arguments (Int), so pass them without labels
+// expect-error: MS3003 22:15 missing argument 1: Int in call to copy; pass it positionally, without a label
 // expect-error: MS3004 24:22 unknown argument value; function values take positional arguments (Int), so pass them without labels
 // expect-error: MS3003 24:12 missing argument 1: Int in call to transform; pass it positionally, without a label

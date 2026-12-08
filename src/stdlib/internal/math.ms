@@ -23,18 +23,6 @@ export extern fn msstd_math_sqrt(value Float) Float
 
 export extern fn msstd_math_truncate(value Float) Float
 
-export extern fn msrt_bits_bit_and(left, right Int) Int
-
-export extern fn msrt_bits_bit_or(left, right Int) Int
-
-export extern fn msrt_bits_bit_xor(left, right Int) Int
-
-export extern fn msrt_bits_shift_left(value, count Int) Int
-
-export extern fn msrt_bits_shift_right(value, count Int) Int
-
-export extern fn msrt_bits_shift_right_unsigned(value, count Int) Int
-
 export extern fn msrt_bits_rotate_left(value, count Int) Int
 
 export extern fn msrt_bits_rotate_right(value, count Int) Int
