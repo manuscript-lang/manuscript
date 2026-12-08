@@ -51,12 +51,5 @@ void msrt_set_clear(MsMap *m, const MsTypeDesc *kd);
 void msrt_set_reserve(MsMap *m, const MsTypeDesc *kd, int64_t n);
 void msrt_set_values(const MsMap *m, const MsTypeDesc *kd, MsList *out);
 void msrt_set_add_copy(MsMap *m, const MsTypeDesc *kd, const uint8_t *key);
-void msrt_set_union(const MsMap *a, const MsTypeDesc *kd, const MsMap *b, MsMap *out);
-void msrt_set_intersection(const MsMap *a, const MsTypeDesc *kd, const MsMap *b, MsMap *out);
-void msrt_set_difference(const MsMap *a, const MsTypeDesc *kd, const MsMap *b, MsMap *out);
-void msrt_set_symmetric_difference(const MsMap *a, const MsTypeDesc *kd, const MsMap *b, MsMap *out);
-uint8_t msrt_set_is_subset_of(const MsMap *a, const MsTypeDesc *kd, const MsMap *b);
-uint8_t msrt_set_is_superset_of(const MsMap *a, const MsTypeDesc *kd, const MsMap *b);
-uint8_t msrt_set_is_disjoint_from(const MsMap *a, const MsTypeDesc *kd, const MsMap *b);
 
 #endif

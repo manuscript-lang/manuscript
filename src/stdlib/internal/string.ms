@@ -23,6 +23,79 @@ type ScalarSet {
 	wide List[Int]
 }
 
+export fn string_reverse_impl(hold text String) String {
+	raw := text.view_bytes()
+	n := raw.length()
+	if n <= 1 { return text.clone() }
+
+	var out = BytesBuilder()
+	out.reserve(n)
+
+	if n == text.scalar_length() {
+		var i = n - 1
+
+		while i >= 0 {
+			out.append(raw[i])
+			i -= 1
+		}
+	} else {
+		var end = n
+
+		while end > 0 {
+			var start = end - 1
+			while start > 0 and end - start < 4 and (raw[start].to_int() & 0xC0) == 0x80 {
+				start -= 1
+			}
+			out.append_bytes(raw.view(start, end))
+			end = start
+		}
+	}
+
+	return out.drain_string() or ""
+}
+
+export fn string_scalar_values_impl(hold text String) List[Int] {
+	raw := text.view_bytes()
+	n := raw.length()
+	var out = List[Int](reserve: text.scalar_length())
+	var at = 0
+
+	while at < n {
+		b := raw[at].to_int()
+
+		if b < 0x80 {
+			out.append(b)
+			at += 1
+		} else {
+			r := decode_rune(raw, at, n)
+			out.append(r.rune)
+			at += r.width
+		}
+	}
+
+	return out
+}
+
+export fn string_replace_first_impl(hold text, old, rep String) String {
+	if old.is_empty() {
+		if text.length() + rep.length() > 1073741824 { panic("limit exceeded") }
+		return rep + text
+	}
+
+	at := text.index_of(old)
+	if at == null { return text.clone() }
+
+	total := text.length() - old.length() + rep.length()
+	if total > 1073741824 { panic("limit exceeded") }
+
+	var out = ""
+	out.reserve(total)
+	out += text.view(0, at)
+	out += rep
+	out += text.view(at + old.length(), text.length())
+	return out
+}
+
 fn decode_rune(bytes Bytes, at, n Int) Utf8Rune {
 	b0 := bytes[at].to_int()
 	if b0 < 0x80 { return Utf8Rune(b0, 1) }

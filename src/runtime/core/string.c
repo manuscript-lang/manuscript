@@ -233,61 +233,27 @@ void msrt_string_reserve(MsString *s, int64_t bytes) {
   if (ascii) msrt_string_mark_ascii(s);
 }
 
-static void fill_repeated(uint8_t *dst, size_t length, MsSpan pat) {
-  if (pat.len == 1) { __builtin_memset(dst, pat.ptr[0], length); return; }
-  size_t filled = pat.len < length ? pat.len : length;
-  __builtin_memcpy(dst, pat.ptr, filled);
-  while (filled < length) {
-    const size_t step = filled < length - filled ? filled : length - filled;
-    __builtin_memcpy(dst + filled, dst, step);
-    filled += step;
-  }
-}
-
 void msrt_string_repeat(const MsString *s, int64_t count, MsString *out) {
   const MsSpan text = msrt_text(s);
   if (count <= 0 || text.len == 0) { *out = ms_string_empty(); return; }
   if ((uint64_t)count > MSRT_STRING_LIMIT / text.len) { msrt_string_limit_post(); return; }
   const size_t total = text.len * (size_t)count;
-  if (text.len == 1 && total <= MS_STRING_INLINE_MAX) {
-    const uint64_t bc = UINT64_C(0x0101010101010101) * text.ptr[0];
-    const size_t low_len = total < 8 ? total : 8, high_len = total - low_len;
-    const uint64_t low_mask = low_len == 8 ? ~UINT64_C(0) : (UINT64_C(1) << (low_len * 8)) - 1;
-    out->low_bits = bc & low_mask;
-    out->tagged = (bc & ((UINT64_C(1) << (high_len * 8)) - 1)) | ((uint64_t)total << MS_STRING_INLINE_SHIFT) |
-                  (UINT64_C(1) << MS_STRING_TAG_SHIFT);
-    return;
-  }
   uint8_t small[MS_STRING_INLINE_MAX + 1];
   MsString res = ms_string_empty();
   uint8_t *dst = total <= MS_STRING_INLINE_MAX ? small : msrt_string_block_post(total, &res);
   if (dst == NULL) { *out = res; return; }
-  fill_repeated(dst, total, text);
-  if (total <= MS_STRING_INLINE_MAX) { *out = msrt_string_make(ms_span_of(small, total)); return; }
-  if (msrt_string_is_known_ascii(s)) msrt_string_mark_ascii(&res);
-  *out = res;
-}
-
-void msrt_string_reverse(const MsString *a, MsString *out) {
-  const MsSpan text = msrt_text(a);
-  const bool ascii = msrt_string_is_known_ascii(a);
-  uint8_t small[MS_STRING_INLINE_MAX + 1];
-  MsString res = ms_string_empty();
-  uint8_t *dst = text.len <= MS_STRING_INLINE_MAX ? small : msrt_string_block_post(text.len, &res);
-  if (dst == NULL) { *out = res; return; }
-  if (ascii) {
-    for (size_t i = 0; i < text.len; i++) dst[i] = text.ptr[text.len - 1 - i];
+  if (text.len == 1) {
+    __builtin_memset(dst, text.ptr[0], total);
   } else {
-    for (size_t end = text.len; end > 0;) {
-      size_t start = end - 1;
-      while (start > 0 && end - start < 4 && ms_utf8_is_continuation(text.ptr[start])) start--;
-      __builtin_memcpy(dst, text.ptr + start, end - start);
-      dst += end - start;
-      end = start;
+    __builtin_memcpy(dst, text.ptr, text.len);
+    for (size_t filled = text.len; filled < total;) {
+      const size_t step = filled < total - filled ? filled : total - filled;
+      __builtin_memcpy(dst + filled, dst, step);
+      filled += step;
     }
   }
-  if (text.len <= MS_STRING_INLINE_MAX) { *out = msrt_string_make(ms_span_of(small, text.len)); return; }
-  if (ascii) msrt_string_mark_ascii(&res);
+  if (total <= MS_STRING_INLINE_MAX) { *out = msrt_string_make(ms_span_of(small, total)); return; }
+  if (msrt_string_is_known_ascii(s)) msrt_string_mark_ascii(&res);
   *out = res;
 }
 
@@ -334,36 +300,19 @@ uint8_t msrt_string_last_index_of(const MsString *a, const MsString *v, int64_t 
 /* ---- trim, slice & view ---- */
 
 static void trim_view(const MsString *s, bool at_start, bool at_end, MsString *out) {
-  const MsSpan text = msrt_text(s);
-  size_t begin = 0, end = text.len;
-  while (at_start && begin < end) {
-    if (text.ptr[begin] < 0x80) {
-      if (!ms_ascii_is_space(text.ptr[begin])) break;
-      begin++;
-    } else {
-      const MsRune r = ms_utf8_decode(text.ptr + begin, end - begin);
-      if (!ms_utf8_is_space(r.rune)) break;
-      begin += r.width;
-    }
+  const MsSpan t = msrt_text(s);
+  size_t b = 0, e = t.len;
+  while (at_start && b < e) {
+    if (t.ptr[b] < 0x80) { if (!ms_ascii_is_space(t.ptr[b])) break; b++; }
+    else { const MsRune r = ms_utf8_decode(t.ptr + b, e - b); if (!ms_utf8_is_space(r.rune)) break; b += r.width; }
   }
-  while (at_end && end > begin) {
-    if (text.ptr[end - 1] < 0x80) {
-      if (!ms_ascii_is_space(text.ptr[end - 1])) break;
-      end--;
-    } else {
-      const MsRune r = ms_utf8_decode_last(text.ptr + begin, end - begin);
-      if (!ms_utf8_is_space(r.rune)) break;
-      end -= r.width;
-    }
+  while (at_end && e > b) {
+    if (t.ptr[e - 1] < 0x80) { if (!ms_ascii_is_space(t.ptr[e - 1])) break; e--; }
+    else { const MsRune r = ms_utf8_decode_last(t.ptr + b, e - b); if (!ms_utf8_is_space(r.rune)) break; e -= r.width; }
   }
-  if (begin == end) {
-    *out = ms_string_empty();
-  } else if (end - begin == text.len && !msrt_string_owns(s)) {
-    *out = *s;
-  } else {
-    *out = msrt_string_view_of(ms_span_of(text.ptr + begin, end - begin));
-    if (msrt_string_is_known_ascii(s)) msrt_string_mark_ascii(out);
-  }
+  if (b == e) *out = ms_string_empty();
+  else if (e - b == t.len && !msrt_string_owns(s)) *out = *s;
+  else { *out = msrt_string_view_of(ms_span_of(t.ptr + b, e - b)); if (msrt_string_is_known_ascii(s)) msrt_string_mark_ascii(out); }
 }
 
 void msrt_string_trim(const MsString *s, MsString *out) { trim_view(s, true, true, out); }
@@ -504,19 +453,6 @@ void msrt_string_fields(const MsString *s, MsList *out) {
     ms_string_list_push(&list, msrt_string_view_of(ms_span_of(text.ptr + start, at - start)));
   }
   *out = *ms_string_list_erased(&list);
-}
-
-void msrt_string_scalar_values(const MsString *s, MsList *out) {
-  const MsSpan text = msrt_text(s);
-  MsList values = {0};
-  ms_list_reserve(&values, sizeof(int64_t), ms_utf8_count(text.ptr, text.len));
-  for (size_t at = 0; at < text.len;) {
-    const MsRune r = ms_utf8_decode(text.ptr + at, text.len - at);
-    const int64_t value = (int64_t)r.rune;
-    ms_list_push(&values, sizeof value, &value);
-    at += r.width;
-  }
-  *out = values;
 }
 
 void msrt_string_to_bytes(const MsString *s, MsList *out) { *out = ms_bytes_from_span(msrt_text(s)); }

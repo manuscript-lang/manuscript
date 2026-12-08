@@ -27,7 +27,6 @@ void msrt_list_replace(MsList *v, const MsTypeDesc *d, int64_t index, uint8_t *e
 void msrt_list_remove_take(MsList *v, const MsTypeDesc *d, int64_t index, MsList *taken);
 void msrt_list_swap(MsList *v, const MsTypeDesc *d, int64_t i, int64_t j);
 void msrt_list_remove(MsList *v, const MsTypeDesc *d, int64_t index);
-void msrt_list_reverse(MsList *v, const MsTypeDesc *d);
 void msrt_list_splice(MsList *v, const MsTypeDesc *d, int64_t start, int64_t count, MsList *replacement);
 /* ms-sig: msrt_list_splice_take(v: *mut VecVal, d: ElemDesc, start: i64, count: i64, replacement: *mut VecVal,
  * out: *mut VecVal) @keeps @checks=msrt_list_splice_check */
@@ -35,24 +34,18 @@ void msrt_list_splice_take(MsList *v, const MsTypeDesc *d, int64_t start, int64_
                            MsList *taken);
 void msrt_list_drain(MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out);
 void msrt_list_truncate(MsList *v, const MsTypeDesc *d, int64_t length);
-void msrt_list_fill(MsList *v, const MsTypeDesc *d, uint8_t *value, int64_t start, int64_t end);
 
 void msrt_list_set_check(int64_t length, int64_t index);
 void msrt_list_replace_check(int64_t length, int64_t index);
 void msrt_list_insert_check(int64_t length, int64_t index);
-void msrt_list_fill_check(int64_t length, int64_t start, int64_t end);
 void msrt_list_splice_check(int64_t length, int64_t start, int64_t count);
 
-void msrt_list_copy_within(MsList *v, const MsTypeDesc *d, int64_t target, int64_t start, int64_t end);
 uint8_t msrt_list_slice(const MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out,
                         MsString *err);
 /* ms-sig: msrt_list_slice_view(v: *const VecVal, d: ElemDesc, start: i64, end: i64, out: *mut VecVal, err:
  * ErrSlot) -> u8 @borrows @end */
 uint8_t msrt_list_slice_view(const MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out,
                              MsString *err);
-void msrt_list_concat(const MsList *a, const MsTypeDesc *d, const MsList *b, MsList *out);
-void msrt_list_repeated(const MsList *v, const MsTypeDesc *d, int64_t count, MsList *out);
-void msrt_list_extend(MsList *v, const MsTypeDesc *d, const MsList *other);
 void msrt_list_distinct(const MsList *v, const MsTypeDesc *d, MsList *out);
 uint8_t msrt_list_join_fast(const MsList *v, const MsTypeDesc *d, const MsString *sep, MsString *out);
 void msrt_list_sort(MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env);

@@ -6,7 +6,10 @@ import (
 	msrt_string_index_any,
 	msrt_string_normalize_kind,
 	msrt_string_reserve,
-	msrt_string_trim_chars from "@std/internal/string.ms",
+	msrt_string_trim_chars,
+	string_replace_first_impl,
+	string_reverse_impl,
+	string_scalar_values_impl from "@std/internal/string.ms",
 	unicode_display_width, unicode_is_alphanumeric from "@std/internal/unicode.ms",
 )
 
@@ -590,4 +593,21 @@ fn String.replace_each(pairs Map[String, String]) String {
 
 fn is_word_scalar(c String) Bool {
 	return unicode_is_alphanumeric(c.scalar_at(0, -1)) or c == "'"
+}
+
+// Reverses the order of Unicode scalars, so a combining sequence or grapheme
+// cluster can come out reordered.
+fn String.reverse() String {
+	return string_reverse_impl(self)
+}
+
+// Returns each Unicode scalar value as an integer.
+fn String.scalar_values() List[Int] {
+	return string_scalar_values_impl(self)
+}
+
+// Replaces the first occurrence of `old`; text without a match is unchanged. An
+// empty `old` matches at the start, so `new` is inserted there.
+fn String.replace_first(old, new String) String {
+	return string_replace_first_impl(self, old, new)
 }

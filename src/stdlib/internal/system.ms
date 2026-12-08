@@ -1,4 +1,8 @@
+// ms: allow_effect ffi
+
 import (
+	Bytes from "@std/bytes.ms",
+	CChar, CInt, CSize, CUInt, ConstPtr, Ptr, c_memory, pointer_to from "@std/c.ms",
 	CpuInfo,
 	MemoryUsage,
 	NetworkInterface,
@@ -20,13 +24,43 @@ extern fn msstd_sys_platform_bits() Int
 
 extern fn msstd_sys_cpu_count() Int
 
-extern fn msstd_sys_query_text(kind Int) String!
+extern fn msstd_sys_uname_field(kind Int) String!
 
 extern fn msstd_system_network_interfaces_raw() List[NetworkInterface]!
 
-extern fn msstd_process_memory_stat(constrained Int) Int
+extern fn uv_err_name(err CInt) ConstPtr[CChar]
 
-extern fn msstd_process_uptime() Int
+extern fn uv_uptime(uptime Ptr[Float]) CInt
+
+extern fn uv_loadavg(avg Ptr[Float]) Void
+
+extern fn uv_get_free_memory() UInt64
+
+extern fn uv_get_total_memory() UInt64
+
+extern fn uv_get_constrained_memory() UInt64
+
+extern fn uv_get_available_memory() UInt64
+
+extern fn uv_available_parallelism() CUInt
+
+extern fn uv_resident_set_memory(rss Ptr[CSize]) CInt
+
+extern fn uv_os_gethostname(buf Ptr[UInt8], size Ptr[CSize]) CInt
+
+extern fn uv_os_homedir(buf Ptr[UInt8], size Ptr[CSize]) CInt
+
+extern fn ms_process_heap_stats(used, committed Ptr[Int]) Void
+
+extern fn ms_core_operations() Int
+
+extern fn ms_alloc_counts(allocs, bytes Ptr[Int]) Void
+
+extern fn ms_sys_monotonic_ns() Int
+
+extern fn msrt_start_nanos() Int
+
+export extern fn msstd_uv_fail(rc Int, op, name String) Void!
 
 export extern fn msstd_system_constants() Map[String, Int]
 
@@ -34,7 +68,70 @@ export extern fn msstd_system_user_info() UserInfo!
 
 export extern fn msstd_system_cpus() List[CpuInfo]!
 
-export extern fn msstd_system_metrics() MetricsSnapshot!
+export fn msstd_uv_is_err(rc CInt, name String) Bool {
+	return (uv_err_name(rc).decode_utf8() or "") == name
+}
+
+export fn decode_utf8_or_enotsup(raw Bytes) String! {
+	text := raw.decode_utf8()
+	if text != null { return ok(text) }
+
+	return error(Error("unsupported", kind: "ENOTSUP"))
+}
+
+fn clamp_i64(v UInt64) Int {
+	return v.to_int() or 9223372036854775807
+}
+
+fn query_uv_text(homedir Bool) String! {
+	var sz CSize = 1024
+	var buf = c_memory[UInt8](1024)?
+	var rc = if homedir {
+		uv_os_homedir(buf.pointer(), pointer_to(sz))
+	} else {
+		uv_os_gethostname(buf.pointer(), pointer_to(sz))
+	}
+
+	if rc < 0 and msstd_uv_is_err(rc, "ENOBUFS") {
+		need := sz.to_int() or 2048
+		buf = c_memory[UInt8](need)?
+		sz = need.to_uint64() or 2048
+		rc = if homedir {
+			uv_os_homedir(buf.pointer(), pointer_to(sz))
+		} else {
+			uv_os_gethostname(buf.pointer(), pointer_to(sz))
+		}
+	}
+
+	if rc < 0 { msstd_uv_fail(rc.to_int(), "sys", "")? }
+
+	raw := buf.to_bytes()
+	end := raw.index_of_byte(0) or raw.length()
+	return decode_utf8_or_enotsup(raw.slice(0, end)?)
+}
+
+export fn msstd_system_metrics() MetricsSnapshot! {
+	var up = 0.0
+	rc := uv_uptime(pointer_to(up))
+	if rc < 0 { msstd_uv_fail(rc.to_int(), "uptime", "")? }
+
+	loads := c_memory[Float](3)?
+	uv_loadavg(loads.pointer())
+
+	fm := clamp_i64(uv_get_free_memory())
+	return ok(
+		MetricsSnapshot(
+			total_memory: clamp_i64(uv_get_total_memory()),
+			free_memory: fm,
+			available_memory: fm,
+			uptime_nanos: (up * 1000000000.0).truncate_to_int() or 0,
+			load_1: loads[0],
+			load_5: loads[1],
+			load_15: loads[2],
+			available_parallelism: uv_available_parallelism().to_int(),
+		)
+	)
+}
 
 export fn msstd_system_network_interfaces() List[NetworkInterface]! {
 	var items = msstd_system_network_interfaces_raw()?
@@ -91,37 +188,74 @@ export fn msstd_system_info() SystemInfo {
 }
 
 export fn msstd_system_hostname() String! {
-	return msstd_sys_query_text(0)
+	return query_uv_text(false)
 }
 
 export fn msstd_system_home_directory() String! {
-	return msstd_sys_query_text(1)
+	return query_uv_text(true)
 }
 
 export fn msstd_system_os_release() String! {
-	return msstd_sys_query_text(2)
+	return msstd_sys_uname_field(2)
 }
 
 export fn msstd_system_os_version() String! {
-	return msstd_sys_query_text(3)
+	return msstd_sys_uname_field(3)
 }
 
 export fn msstd_system_machine() String! {
-	return msstd_sys_query_text(4)
+	return msstd_sys_uname_field(4)
 }
 
 export fn msstd_process_available_memory() Int! {
-	return ok(msstd_process_memory_stat(0))
+	return ok(uv_get_available_memory().to_int() or 0)
 }
 
 export fn msstd_process_constrained_memory() Int! {
-	return ok(msstd_process_memory_stat(1))
+	return ok(uv_get_constrained_memory().to_int() or 0)
 }
 
 export fn msstd_process_elapsed() Duration! {
-	return ok(Duration(nanos: msstd_process_uptime()))
+	now := ms_sys_monotonic_ns()
+	org := msrt_start_nanos()
+	return ok(Duration(nanos: if org == 0 { 0 } else { now - org }))
 }
 
-export extern fn msstd_process_memory_usage() MemoryUsage!
+export fn msstd_process_memory_usage() MemoryUsage! {
+	var resident CSize = 0
+	code := uv_resident_set_memory(pointer_to(resident))
+	if code != 0 { msstd_uv_fail(code.to_int(), "resident memory", "")? }
 
-export extern fn msstd_process_runtime_counts() RuntimeCounts!
+	var used = 0
+	var committed = 0
+	ms_process_heap_stats(pointer_to(used), pointer_to(committed))
+
+	total := resident.to_int() or 0
+	ext := if total > committed { total - committed } else { 0 }
+	return ok(
+		MemoryUsage(
+			heap_used: used,
+			heap_total: committed,
+			heap_system: committed,
+			external: ext,
+			resident: total,
+		)
+	)
+}
+
+export fn msstd_process_runtime_counts() RuntimeCounts! {
+	var allocs = 0
+	var bytes = 0
+	ms_alloc_counts(pointer_to(allocs), pointer_to(bytes))
+	return ok(
+		RuntimeCounts(
+			allocations: allocs,
+			allocated_bytes: bytes,
+			list_copies: 0,
+			list_copy_bytes: 0,
+			string_clones: 0,
+			string_clone_bytes: 0,
+			operations: ms_core_operations(),
+		)
+	)
+}

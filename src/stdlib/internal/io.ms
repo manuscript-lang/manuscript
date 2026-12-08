@@ -1,9 +1,12 @@
+// ms: allow_effect ffi
+
 import (
 	Bytes from "@std/bytes.ms",
+	CInt from "@std/c.ms",
 
 	msstd_process_environment_is_set,
 	msstd_process_environment_map from "@std/internal/env.ms",
-	msstd_system_os from "@std/internal/system.ms",
+	msstd_system_os, msstd_uv_fail from "@std/internal/system.ms",
 )
 
 // The runtime handle behind a `RawTerminal`.
@@ -22,7 +25,22 @@ export type NativeTerminalSize {
 
 extern fn msstd_terminal_tty_bits() Int
 
-export extern fn msstd_io_redirect_null(which Int) Void!
+extern fn ms_stdout_flush() Void
+
+extern fn ms_sys_fs_redirect_null(which CInt) CInt
+
+export fn msstd_io_redirect_null(which Int) Void! {
+	if which < 0 or which >= 3 {
+		return error(Error("invalid input", kind: "EINVAL"))
+	}
+
+	ms_stdout_flush()
+
+	code := ms_sys_fs_redirect_null(which.to_int32() or 0)
+	if code != 0 {
+		msstd_uv_fail(code.to_int(), "redirect", "standard stream")?
+	}
+}
 
 export extern fn msstd_io_stdout_status(flush Bool) Void!
 

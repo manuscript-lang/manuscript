@@ -224,8 +224,9 @@ void msrt_map_values(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd,
 
 /* ---- set natives ---- */
 
-static void add_copy(MsMap *m, const MsTypeDesc *kd, const uint8_t *key, bool check) {
-  if (check && (ms_map_has(m, kd, NULL, key) || ms_unwinding())) return;
+void msrt_set_add_copy(MsMap *m, const MsTypeDesc *kd, const uint8_t *key) {
+  kd = ms_map_key_desc(m, kd);
+  if (ms_map_has(m, kd, NULL, key) || ms_unwinding()) return;
   MsrtScratch copy;
   msrt_scratch_open(&copy, kd->size);
   ms_slot_copy(kd, key, copy.ptr);
@@ -233,7 +234,6 @@ static void add_copy(MsMap *m, const MsTypeDesc *kd, const uint8_t *key, bool ch
   msrt_scratch_close(&copy);
 }
 
-void msrt_set_add_copy(MsMap *m, const MsTypeDesc *kd, const uint8_t *key) { add_copy(m, ms_map_key_desc(m, kd), key, true); }
 int64_t msrt_set_length(const MsMap *m, const MsTypeDesc *kd) {
   (void)kd;
   return (int64_t)m->len;
@@ -247,77 +247,4 @@ void msrt_set_values(const MsMap *m, const MsTypeDesc *kd, MsList *out) { msrt_m
 void msrt_set_add(MsMap *m, const MsTypeDesc *kd, uint8_t *key) {
   kd = ms_map_key_desc(m, kd);
   if (!ms_map_insert_if_absent(m, kd, NULL, key, NULL)) ms_slot_drop(kd, key);
-}
-
-typedef struct Membership {
-  const MsMap *other;
-  const MsTypeDesc *other_kd;
-  bool wanted;
-} Membership;
-
-static bool has_membership(const Membership *test, const uint8_t *key) {
-  return ms_map_has(test->other, test->other_kd, NULL, key) == test->wanted;
-}
-
-static void copy_matching(const MsMap *a, const MsTypeDesc *kd, const Membership *test, bool check, MsMap *out) {
-  size_t cursor = 0;
-  const uint8_t *key = NULL, *unused = NULL;
-  while (ms_map_next(a, kd, NULL, &cursor, &key, &unused)) {
-    if (has_membership(test, key)) add_copy(out, kd, key, check);
-  }
-}
-
-static bool all_keys_have(const MsMap *a, const MsTypeDesc *a_kd, const Membership *test) {
-  size_t cursor = 0;
-  const uint8_t *key = NULL, *unused = NULL;
-  while (ms_map_next(a, a_kd, NULL, &cursor, &key, &unused)) {
-    if (!has_membership(test, key)) return false;
-  }
-  return true;
-}
-
-void msrt_set_union(const MsMap *a, const MsTypeDesc *kd, const MsMap *b, MsMap *out) {
-  kd = ms_map_key_desc(a, kd);
-  ms_map_clone(a, kd, NULL, out);
-  size_t cursor = 0;
-  const uint8_t *key = NULL, *unused = NULL;
-  while (ms_map_next(b, kd, NULL, &cursor, &key, &unused)) add_copy(out, kd, key, true);
-}
-
-void msrt_set_intersection(const MsMap *a, const MsTypeDesc *kd, const MsMap *b, MsMap *out) {
-  *out = (MsMap){.desc = a->desc};
-  if (b->len == 0) return;
-  const Membership test = {.other = b, .other_kd = ms_map_key_desc(b, kd), .wanted = true};
-  copy_matching(a, ms_map_key_desc(a, kd), &test, false, out);
-}
-
-void msrt_set_difference(const MsMap *a, const MsTypeDesc *kd, const MsMap *b, MsMap *out) {
-  *out = (MsMap){.desc = a->desc};
-  const Membership test = {.other = b, .other_kd = ms_map_key_desc(b, kd), .wanted = false};
-  copy_matching(a, ms_map_key_desc(a, kd), &test, false, out);
-}
-
-void msrt_set_symmetric_difference(const MsMap *a, const MsTypeDesc *kd, const MsMap *b, MsMap *out) {
-  const MsTypeDesc *left_kd = ms_map_key_desc(a, kd);
-  msrt_set_difference(a, kd, b, out);
-  const Membership test = {.other = a, .other_kd = left_kd, .wanted = false};
-  copy_matching(b, left_kd, &test, true, out);
-}
-
-uint8_t msrt_set_is_subset_of(const MsMap *a, const MsTypeDesc *kd, const MsMap *b) {
-  if (a->len > b->len) return 0;
-  const Membership test = {.other = b, .other_kd = ms_map_key_desc(b, kd), .wanted = true};
-  return all_keys_have(a, ms_map_key_desc(a, kd), &test);
-}
-
-uint8_t msrt_set_is_superset_of(const MsMap *a, const MsTypeDesc *kd, const MsMap *b) {
-  return msrt_set_is_subset_of(b, ms_map_key_desc(a, kd), a);
-}
-
-uint8_t msrt_set_is_disjoint_from(const MsMap *a, const MsTypeDesc *kd, const MsMap *b) {
-  if (a->len == 0 || b->len == 0) return 1;
-  const MsMap *small = a->len <= b->len ? a : b;
-  const MsMap *large = a->len <= b->len ? b : a;
-  const Membership test = {.other = large, .other_kd = ms_map_key_desc(large, kd), .wanted = false};
-  return all_keys_have(small, ms_map_key_desc(small, kd), &test);
 }

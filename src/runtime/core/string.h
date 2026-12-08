@@ -51,7 +51,6 @@ void msrt_string_concat(const MsString *a, const MsString *b, MsString *out);
 void msrt_string_append(const MsString *a, const MsString *b, MsString *out);
 void msrt_string_reserve(MsString *s, int64_t bytes);
 void msrt_string_repeat(const MsString *s, int64_t count, MsString *out);
-void msrt_string_reverse(const MsString *a, MsString *out);
 
 uint8_t *msrt_string_open(size_t total, MsString *out);
 uint8_t *msrt_string_extend(MsJoinFrame *frame, size_t extra);
@@ -78,7 +77,6 @@ void msrt_string_scalar_text(const MsString *s, int64_t at, MsString *out);
 void msrt_string_chars(const MsString *s, MsList *out);
 void msrt_string_lines(const MsString *s, MsList *out);
 void msrt_string_fields(const MsString *s, MsList *out);
-void msrt_string_scalar_values(const MsString *s, MsList *out);
 void msrt_string_to_bytes(const MsString *s, MsList *out);
 /* ms-sig: msrt_string_into_bytes(s: *mut StrVal, out: *mut VecVal) @end */
 void msrt_string_into_bytes(MsString *s, MsList *out);
@@ -103,10 +101,6 @@ void msrt_string_split_view_into(const MsString *s, const MsString *sep, MsStrin
 void msrt_string_split_first(const MsString *s, const MsString *sep, MsString *out);
 void msrt_string_split_at(const MsString *s, const MsString *sep, int64_t at, MsString *out);
 void msrt_string_replace(const MsString *s, const MsString *old, const MsString *replacement, MsString *out);
-void msrt_string_replace_first(const MsString *s, const MsString *old, const MsString *replacement,
-                               MsString *out);
-/* ms-sig: msrt_string_replace_take(s: *mut StrVal, old: *const StrVal, new: *const StrVal, out: *mut StrVal)
- * @end */
 /* ms-sig: msrt_string_replace_take(s: *mut StrVal, old: *const StrVal, new: *const StrVal, out: *mut StrVal)
  * @end */
 void msrt_string_replace_take(MsString *s, const MsString *old, const MsString *replacement, MsString *out);

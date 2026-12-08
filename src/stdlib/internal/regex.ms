@@ -37,8 +37,6 @@ extern fn ms_re_step(
 
 extern fn ms_re_copy_slots(re Regex, data Ptr[Void], slots Ptr[Int]) Void
 
-extern fn msstd_re_slice(text String, start, end Int) String
-
 type ScratchGuard {
 	re, data Ptr[Void]?
 }
@@ -580,7 +578,7 @@ export fn re_find_all(re Regex, text String, max_matches Int?) List[String]! {
 		if rc < 0 { return engine_error(rc) }
 		if out.length() == limit { return limit_exceeded() }
 
-		out.append(msstd_re_slice(text, s, e))
+		out.append(text.slice(s, e))
 	}
 
 	return ok(out)
@@ -668,11 +666,11 @@ export fn re_split(re Regex, text String, max_pieces Int?) List[String]! {
 		if rc < 0 { return engine_error(rc) }
 		if out.length() == match_limit { return limit_exceeded() }
 
-		out.append(msstd_re_slice(text, piece_start, s))
+		out.append(text.slice(piece_start, s))
 		piece_start = e
 	}
 
-	out.append(msstd_re_slice(text, piece_start, len))
+	out.append(text.slice(piece_start, len))
 	return ok(out)
 }
 
@@ -707,7 +705,7 @@ export fn re_captures(re Regex, text String) List[String] {
 	for g in 0..pair_count {
 		gs := slots[g * 2]
 		ge := slots[g * 2 + 1]
-		out.append(if gs < 0 { "" } else { msstd_re_slice(text, gs, ge) })
+		out.append(if gs < 0 { "" } else { text.slice(gs, ge) })
 	}
 
 	return out
@@ -759,7 +757,7 @@ export fn re_captures_all(re Regex, text String, max_matches Int?) List[List[Str
 		for g in 0..pair_count {
 			gs := slots[g * 2]
 			ge := slots[g * 2 + 1]
-			row.append(if gs < 0 { "" } else { msstd_re_slice(text, gs, ge) })
+			row.append(if gs < 0 { "" } else { text.slice(gs, ge) })
 		}
 
 		out.append(row)
@@ -805,7 +803,7 @@ export fn re_named_capture_pairs(re Regex, text String) List[String] {
 		if name.is_empty() { continue }
 
 		out.append(name)
-		out.append(msstd_re_slice(text, gs, ge))
+		out.append(text.slice(gs, ge))
 	}
 
 	return out
