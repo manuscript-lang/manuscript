@@ -136,7 +136,7 @@ MirValue mir_b_bconst(MirBuilder *builder, bool value);
 MirValue mir_b_unit(MirBuilder *builder);
 MirValue mir_b_binop(MirBuilder *builder, MirOp op, MirValue left, MirValue right); /* typed like `left` */
 
-/* `icmp`; an ordered comparison of UInt64 operands is the unsigned `uicmp`. */
+/* `icmp`; ordered comparison of UInt64 operands uses `MCC_ULT..MCC_UGE`. */
 MirValue mir_b_icmp(MirBuilder *builder, MirCc cc, MirValue left, MirValue right);
 MirValue mir_b_select(MirBuilder *builder, MirValue cond, MirValue then, MirValue otherwise);
 MirValue mir_b_list_new(MirBuilder *builder, MirTy elem, MirValue capacity);
@@ -249,8 +249,12 @@ static inline MirValue mir_b_not(MirBuilder *b, MirValue v) { return mir_b_emit1
 static inline MirValue mir_b_ptr_field(MirBuilder *b, MirValue a, uint32_t def, uint32_t f) {
   return mir_b_emit1(b, MOP_PtrField, a, mir_imm_field(def, f), MIR_PTR);
 }
-static inline MirValue mir_b_ptr_null(MirBuilder *b) { return mir_b_emit0(b, MOP_PtrNull, mir_imm_none(), MIR_PTR); }
-static inline MirValue mir_b_ptr_is_null(MirBuilder *b, MirValue a) { return mir_b_emit1(b, MOP_PtrIsNull, a, mir_imm_none(), MIR_BOOL); }
+static inline MirValue mir_b_ptr_null(MirBuilder *b) { return mir_b_emit0(b, MOP_IConst, mir_imm_int(0), MIR_PTR); }
+static inline MirValue mir_b_ptr_is_null(MirBuilder *b, MirValue a) { return mir_b_icmp(b, MCC_EQ, a, mir_b_ptr_null(b)); }
+static inline MirValue mir_b_str_byte(MirBuilder *b, MirValue s, MirValue at) {
+  const MirValue data = mir_b_emit1(b, MOP_StrData, s, mir_imm_none(), MIR_PTR);
+  return mir_b_emit1(b, MOP_PtrLoadU, mir_b_emit2(b, MOP_PtrAdd, data, at, mir_imm_none(), MIR_PTR), mir_imm_int(1), MIR_INT);
+}
 static inline MirValue mir_b_closure_cap(MirBuilder *b, MirValue env, uint32_t i, MirTy ty) {
   return mir_b_emit1(b, MOP_ClosureCap, env, mir_imm_idx(i), ty);
 }

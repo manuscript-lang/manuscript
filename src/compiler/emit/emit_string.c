@@ -24,36 +24,16 @@ static void string_bytes(EmitCx *cx, const MirInst *inst) {
                      (unsigned long long)MS_STRING_LENGTH_MASK, inst->res, number, number, number);
 }
 
-/* `str.byte`: byte `i`. An inline string's bytes are its two words, so they are first written to a frame slot
- * and read from there; any other string is read at its address. */
-static void string_byte(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
-  uint32_t number = cx->next++;
-  MirValue text = inst->args[0];
-  uint32_t block = site->block;
-  uint32_t index = site->index;
-  ms_strbuild_printf(cx->out,
-                     "  store i64 %%v%u, ptr %%y%u_%u\n  %%o%ua = getelementptr i8, ptr %%y%u_%u, i64 8\n"
-                     "  store i64 %%v%u.1, ptr %%o%ua\n",
-                     text, block, index, number, block, index, text, number);
-  string_is_inline(cx, number, text);
-  ms_strbuild_printf(cx->out,
-                     "  %%o%uy = ptrtoint ptr %%y%u_%u to i64\n  %%o%ub = select i1 %%o%ui, i64 %%o%uy, i64 %%v%u\n"
-                     "  %%o%ua2 = add i64 %%o%ub, %%v%u\n  %%o%up = inttoptr i64 %%o%ua2 to ptr\n"
-                     "  %%o%uq = load i8, ptr %%o%up\n  %%v%u = zext i8 %%o%uq to i64\n",
-                     number, block, index, number, number, number, text, number, number, inst->args[1], number,
-                     number, number, number, inst->res, number);
-}
-
 /* `str.data`: the address of the bytes. An inline string's bytes are its two words, written to a frame slot first:
  * a shared cell when the address is never kept, else a slot of its own. */
-static void string_data(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
+static void string_data(EmitCx *cx, const MirInst *inst) {
   uint32_t number = cx->next++;
   MirValue text = inst->args[0];
   char base[32];
   if (cx->pool != NULL && cx->pool[inst->res] != UINT32_MAX) {
     emit_register_name(base, sizeof base, "cell", cx->pool[inst->res]);
   } else {
-    emit_text_name(base, sizeof base, "y", site->block, "_", site->index);
+    emit_text_name(base, sizeof base, "y", cx->cur_block, "_", cx->cur_index);
   }
   ms_strbuild_printf(cx->out,
                      "  store i64 %%v%u, ptr %s\n  %%o%ua = getelementptr i8, ptr %s, i64 8\n"
@@ -72,44 +52,6 @@ static void memory_copy(EmitCx *cx, const MirInst *inst) {
                      "  %%o%ud = inttoptr i64 %%v%u to ptr\n  %%o%us = inttoptr i64 %%v%u to ptr\n"
                      "  call void @llvm.memcpy.p0.p0.i64(ptr %%o%ud, ptr %%o%us, i64 %%v%u, i1 false)\n",
                      number, inst->args[0], number, inst->args[1], number, number, inst->args[2]);
-}
-
-/* `bytes.push`: appends byte `v` to the builder at the address in the first operand when it is a byte and there
- * is room; the result says whether it did. The store is a block of its own. */
-static void bytes_push(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
-  MsStrBuild *out = cx->out;
-  uint32_t number = cx->next++;
-  MirValue builder = inst->args[0];
-  MirValue byte = inst->args[1];
-  const char *type = emit_value_register_type(cx, byte);
-  bool is_bit = type[0] == 'i' && type[1] == '1' && type[2] == 0;
-  ms_strbuild_printf(out,
-                     "  %%o%ul = add i64 %%v%u, 8\n  %%o%ulp = inttoptr i64 %%o%ul to ptr\n"
-                     "  %%o%unl = load i64, ptr %%o%ulp\n  %%o%uc = add i64 %%v%u, 16\n"
-                     "  %%o%ucq = inttoptr i64 %%o%uc to ptr\n  %%o%ucp = load i64, ptr %%o%ucq\n",
-                     number, builder, number, number, number, number, number, builder, number, number, number,
-                     number);
-  ms_strbuild_printf(out,
-                     "  %%o%uby = icmp ule %s %%v%u, 255\n  %%o%urm = icmp ult i64 %%o%unl, %%o%ucp\n"
-                     "  %%v%u = and i1 %%o%uby, %%o%urm\n",
-                     number, type, byte, number, number, number, inst->res, number, number);
-  ms_strbuild_printf(out, "  br i1 %%v%u, label %%ls%u, label %%", inst->res, number);
-  *site->part += 1;
-  emit_label(out, site->block, *site->part);
-  ms_strbuild_printf(out, "\nls%u:\n  %%o%udp = inttoptr i64 %%v%u to ptr\n  %%o%ud = load i64, ptr %%o%udp\n", number,
-                     number, builder, number, number);
-  ms_strbuild_printf(out,
-                     "  %%o%ua = add i64 %%o%ud, %%o%unl\n  %%o%uap = inttoptr i64 %%o%ua to ptr\n"
-                     "  %%o%ubt = %s %s %%v%u to i8\n",
-                     number, number, number, number, number, number, is_bit ? "bitcast" : "trunc", type, byte);
-  ms_strbuild_printf(out,
-                     "  store i8 %%o%ubt, ptr %%o%uap\n  %%o%uu = add i64 %%o%unl, 1\n"
-                     "  store i64 %%o%uu, ptr %%o%ulp\n  br label %%",
-                     number, number, number, number, number, number);
-  emit_label(out, site->block, *site->part);
-  ms_strbuild_append_byte(out, '\n');
-  emit_label(out, site->block, *site->part);
-  ms_strbuild_append_text(out, ":\n");
 }
 
 /* `bytes`, `list.const.view`: constant data, borrowed (capacity 0, nothing frees it). */
@@ -140,17 +82,14 @@ static bool const_data(EmitCx *cx, const MirInst *inst) {
   return true;
 }
 
-bool emit_string_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled) {
+bool emit_string_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   switch ((MirOp)inst->op) {
   case MOP_StrBytes:
     string_bytes(cx, inst);
     return true;
-  case MOP_StrByte:
-    string_byte(cx, inst, site);
-    return true;
   case MOP_StrData:
-    string_data(cx, inst, site);
+    string_data(cx, inst);
     return true;
   case MOP_MemCopy:
     memory_copy(cx, inst);
@@ -158,13 +97,6 @@ bool emit_string_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool 
   case MOP_BytesLit:
   case MOP_ListConstView:
     return const_data(cx, inst);
-  case MOP_OptViewAt:
-  case MOP_OptAddr:
-    emit_copy_leaf(cx, inst->res, 0, inst->args[0], 0);
-    return true;
-  case MOP_BytesPush:
-    bytes_push(cx, inst, site);
-    return true;
   default:
     *handled = false;
     return true;

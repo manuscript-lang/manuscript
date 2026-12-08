@@ -171,7 +171,6 @@ bool clx_record_op(ClCx *cx, const MirInst *inst, bool *handled) {
     }
     return true;
   case MOP_TypeSet:
-  case MOP_TypeFill:
     if (is_indirect_record(cx, clx_value_type(cx, inst->args[0]))) {
       indirect_set(cx, inst);
     } else {

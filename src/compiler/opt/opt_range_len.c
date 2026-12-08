@@ -346,7 +346,7 @@ static bool rl_type_ops(RgLen *c, const MirInst *i) {
   case MOP_TypeNew:
     rl_type_new(c, i);
     return true;
-  case MOP_TypeFill: case MOP_TypeSet:
+  case MOP_TypeSet:
     rl_type_set(c, i);
     return true;
   case MOP_Clone:
@@ -371,7 +371,7 @@ static bool rl_type_ops(RgLen *c, const MirInst *i) {
 static bool rl_keeps_length(MirOp op) {
   switch (op) {
   case MOP_ListSetU: case MOP_MoveOut:
-  case MOP_Clone: case MOP_OptSome: case MOP_OptView: case MOP_OptViewAt: case MOP_OptGet:
+  case MOP_Clone: case MOP_OptSome: case MOP_OptView: case MOP_Conv: case MOP_OptGet:
   case MOP_OptUnbox:
     return true;
   default:

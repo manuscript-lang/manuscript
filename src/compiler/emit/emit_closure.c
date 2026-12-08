@@ -13,7 +13,7 @@ void emit_offset_pointer(EmitCx *cx, const char *base, uint32_t offset, char *ou
 }
 
 /* `call.ind`: the code word of the closure in the first operand, called with the closure first. */
-static void call_indirect(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
+static void call_indirect(EmitCx *cx, const MirInst *inst) {
   char env[24];
   char code_at[24];
   char callee[24];
@@ -22,7 +22,7 @@ static void call_indirect(EmitCx *cx, const MirInst *inst, const EmitSite *site)
   uint32_t number = cx->next++;
   ms_strbuild_printf(cx->out, "  %%k%u = load ptr, ptr %s\n", number, code_at);
   emit_register_name(callee, sizeof callee, "k", number);
-  emit_call_to(cx, inst, site, callee, NULL);
+  emit_call_to(cx, inst, callee, NULL);
 }
 
 /* Stores `@func` at `offset` of the closure object `object`. */
@@ -35,7 +35,7 @@ static void store_entry(EmitCx *cx, const char *object, uint32_t offset, uint32_
 }
 
 /* `closure.new`: a frame slot or a heap block, the three header entries, then the captures. */
-static bool closure_new(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
+static bool closure_new(EmitCx *cx, const MirInst *inst) {
   uint32_t code = inst->imm.a;
   bool framed = cx->framed != NULL && cx->framed[inst->res];
   MirClosureLayout layout = mir_closure_layout(cx->layouts, &cx->module->funcs.ptr[code]);
@@ -51,7 +51,7 @@ static bool closure_new(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
   }
   char object[24];
   if (framed) {
-    emit_text_name(object, sizeof object, "o", site->block, "_", site->index);
+    emit_text_name(object, sizeof object, "o", cx->cur_block, "_", cx->cur_index);
     ms_strbuild_printf(cx->out, "  %%v%u = ptrtoint ptr %s to i64\n", inst->res, object);
   } else {
     ms_strbuild_printf(cx->out, "  %%v%u = call i64 @msrt_alloc(i64 %u)\n", inst->res, layout.size);
@@ -96,7 +96,7 @@ static bool closure_capture(EmitCx *cx, const MirInst *inst) {
   return true;
 }
 
-bool emit_closure_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled) {
+bool emit_closure_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   switch ((MirOp)inst->op) {
   case MOP_FuncAddr:
@@ -105,12 +105,12 @@ bool emit_closure_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool
     ms_strbuild_append_text(cx->out, " to i64\n");
     return true;
   case MOP_ClosureNew:
-    return closure_new(cx, inst, site);
+    return closure_new(cx, inst);
   case MOP_ClosureCap:
   case MOP_ClosureCapAddr:
     return closure_capture(cx, inst);
   case MOP_CallInd:
-    call_indirect(cx, inst, site);
+    call_indirect(cx, inst);
     return true;
   default:
     *handled = false;

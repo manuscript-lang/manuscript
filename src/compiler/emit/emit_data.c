@@ -66,8 +66,7 @@ static bool string_literal(EmitCx *cx, const MirInst *inst) {
   return true;
 }
 
-bool emit_data_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled) {
-  (void)site;
+bool emit_data_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   switch ((MirOp)inst->op) {
   case MOP_TypeDesc:

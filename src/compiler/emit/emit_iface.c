@@ -27,7 +27,7 @@ static bool vtable_word(EmitCx *cx, uint32_t vtable, char *out, size_t capacity)
 
 /* `iface.new` boxes the operand on the heap (owned); `iface.borrow` keeps it in the frame when nothing outlives
  * it (view) and on the heap otherwise (boxed, freed with the value). */
-static bool iface_new(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
+static bool iface_new(EmitCx *cx, const MirInst *inst) {
   MirTy type = emit_value_type(cx, inst->args[0]);
   bool framed = inst->op == MOP_IfaceBorrow && cx->borrowed != NULL && cx->borrowed[inst->res];
   uint32_t tag = TAG_OWNED;
@@ -38,7 +38,7 @@ static bool iface_new(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
   }
   if (framed) {
     tag = TAG_VIEW;
-    emit_text_name(object, sizeof object, "i", site->block, "_", site->index);
+    emit_text_name(object, sizeof object, "i", cx->cur_block, "_", cx->cur_index);
     ms_strbuild_printf(cx->out, "  %%v%u = ptrtoint ptr %s to i64\n", inst->res, object);
   } else {
     tag = inst->op == MOP_IfaceNew ? TAG_OWNED : TAG_BOX;
@@ -73,7 +73,7 @@ static void iface_own(EmitCx *cx, const MirInst *inst) {
 }
 
 /* `call.method`: the code word of the method's slot, called with the data address first. */
-static void call_method(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
+static void call_method(EmitCx *cx, const MirInst *inst) {
   char table[24];
   char slot[24];
   char lead[24];
@@ -91,7 +91,7 @@ static void call_method(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
   lead[2] = '4';
   lead[3] = ' ';
   emit_register_name(lead + 4, sizeof lead - 4, "v", inst->args[0]);
-  emit_call_to(cx, inst, site, callee, lead);
+  emit_call_to(cx, inst, callee, lead);
 }
 
 /* `iface.destroy`: calls the payload drop in slot 0 with the data address. */
@@ -124,18 +124,18 @@ static bool iface_clone(EmitCx *cx, const MirInst *inst) {
   return true;
 }
 
-bool emit_iface_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled) {
+bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   char table[24];
   switch ((MirOp)inst->op) {
   case MOP_IfaceNew:
   case MOP_IfaceBorrow:
-    return iface_new(cx, inst, site);
+    return iface_new(cx, inst);
   case MOP_IfaceOwn:
     iface_own(cx, inst);
     return true;
   case MOP_CallMethod:
-    call_method(cx, inst, site);
+    call_method(cx, inst);
     return true;
   case MOP_IfaceData:
     ms_strbuild_printf(cx->out, "  %%v%u = add i64 %%v%u, 0\n", inst->res, inst->args[0]);

@@ -214,7 +214,7 @@ static void pointer_store(ClCx *cx, const MirInst *inst, uint32_t bits) {
   cl_store_trunc(cx->fb, bits, CL_NOTRAP, clx_arg(cx, inst, 1), base, 0);
 }
 
-/* `ptr.null`, `ptr.is_null`, `ptr.add`, `ptr.loadu`, `ptr.storeu`, `free`; false when `inst` is none. */
+/* `ptr.add`, `ptr.loadu`, `ptr.storeu`, `free`; false when `inst` is none. */
 static bool pointer_op(ClCx *cx, const MirInst *inst) {
   cl_fn *f = cx->fb;
   const uint32_t bits = access_bits(inst->imm.tag == MI_INT ? inst->imm.i : 8);
@@ -226,12 +226,6 @@ static bool pointer_op(ClCx *cx, const MirInst *inst) {
     cl_call(f, clx_runtime_func(cx->mod, "msrt_free", 1, false), (cl_val[]){clx_arg(cx, inst, 0)}, 1, NULL);
     return true;
   }
-  case MOP_PtrNull:
-    clx_set(cx, inst->res, 0, clx_const(cx, 0));
-    return true;
-  case MOP_PtrIsNull:
-    clx_set(cx, inst->res, 0, cl_icmp(f, CL_EQ, clx_arg(cx, inst, 0), clx_const(cx, 0)));
-    return true;
   case MOP_PtrAdd:
     clx_set(cx, inst->res, 0, cl_iadd(f, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1)));
     return true;

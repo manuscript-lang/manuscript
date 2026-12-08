@@ -261,8 +261,7 @@ static bool emit_ptr_field(EmitCx *cx, const MirInst *inst) {
   return true;
 }
 
-bool emit_memory_inst(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled) {
-  (void)site;
+bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   switch ((MirOp)inst->op) {
   case MOP_Slot:

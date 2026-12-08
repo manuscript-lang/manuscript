@@ -1,6 +1,5 @@
 /* Owns records: inline records as runs of leaves, and records behind a pointer as heap blocks the way the
- * runtime lays them out. Reading, building or freeing a collection field branches, which ends the current
- * piece of the block (emit_record_pieces). */
+ * runtime lays them out. Reading, building or freeing a collection field branches, ending the current piece. */
 #include "compiler/emit/emit_cx.h"
 
 #include "base/alloc.h"
@@ -10,26 +9,26 @@
 
 /* ---- the one-block `if` ---- */
 
-static EmitIf emit_if_begin(EmitCx *cx, const char *condition, const EmitSite *site) {
-  EmitIf branch = {.id = cx->next++, .head = *site->part, .join = ++*site->part};
+static EmitIf emit_if_begin(EmitCx *cx, const char *condition) {
+  EmitIf branch = {.id = cx->next++, .head = cx->cur_part, .join = ++cx->cur_part};
   ms_strbuild_printf(cx->out, "  br i1 %s, label %%i%u, label %%", condition, branch.id);
-  emit_label(cx->out, site->block, branch.join);
+  emit_label(cx->out, cx->cur_block, branch.join);
   ms_strbuild_printf(cx->out, "\ni%u:\n", branch.id);
   return branch;
 }
 
-static void emit_if_end(EmitCx *cx, const EmitIf *branch, const EmitSite *site) {
+static void emit_if_end(EmitCx *cx, const EmitIf *branch) {
   ms_strbuild_append_text(cx->out, "  br label %");
-  emit_label(cx->out, site->block, branch->join);
+  emit_label(cx->out, cx->cur_block, branch->join);
   ms_strbuild_append_byte(cx->out, '\n');
-  emit_label(cx->out, site->block, branch->join);
+  emit_label(cx->out, cx->cur_block, branch->join);
   ms_strbuild_append_text(cx->out, ":\n");
 }
 
 /* `<dst> = phi i64 [0, %head], [<value>, %i<id>]`: a word that is zero when the side was skipped. */
-static void emit_if_phi(EmitCx *cx, const EmitIf *branch, const EmitSite *site, const char *dst, const char *value) {
+static void emit_if_phi(EmitCx *cx, const EmitIf *branch, const char *dst, const char *value) {
   ms_strbuild_printf(cx->out, "  %s = phi i64 [0, %%", dst);
-  emit_label(cx->out, site->block, branch->head);
+  emit_label(cx->out, cx->cur_block, branch->head);
   ms_strbuild_printf(cx->out, "], [%s, %%i%u]\n", value, branch->id);
 }
 
@@ -237,14 +236,14 @@ static void store_field(EmitCx *cx, const MirRecordBlock *block, const char *bas
 
 /* The header block of a map or set value: null when its first and last words are zero (the empty collection),
  * else a fresh block holding the words. Leaves the address in `%h<id>`. */
-static uint32_t header_store(EmitCx *cx, MirValue value, const EmitSite *site) {
+static uint32_t header_store(EmitCx *cx, MirValue value) {
   MsStrBuild *out = cx->out;
   uint32_t number = cx->next++;
   ms_strbuild_printf(out, "  %%u%u = or i64 %%v%u, %%v%u.%u\n  %%u%ub = icmp ne i64 %%u%u, 0\n", number, value, value,
                      MIR_MAP_WORDS - 1, number, number);
   char condition[24];
   emit_text_name(condition, sizeof condition, "u", number, "b", MIR_NONE);
-  EmitIf branch = emit_if_begin(cx, condition, site);
+  EmitIf branch = emit_if_begin(cx, condition);
   ms_strbuild_printf(out, "  %%q%u = call i64 @msrt_alloc(i64 %u)\n  %%p%u = inttoptr i64 %%q%u to ptr\n", branch.id,
                      MIR_MAP_WORDS * 8, branch.id, branch.id);
   char base[24];
@@ -255,17 +254,17 @@ static uint32_t header_store(EmitCx *cx, MirValue value, const EmitSite *site) {
     emit_name(cx, out, value, word);
     ms_strbuild_printf(out, ", ptr %s\n", at.text);
   }
-  emit_if_end(cx, &branch, site);
+  emit_if_end(cx, &branch);
   char header[24];
   char made[24];
   emit_register_name(header, sizeof header, "h", branch.id);
   emit_register_name(made, sizeof made, "q", branch.id);
-  emit_if_phi(cx, &branch, site, header, made);
+  emit_if_phi(cx, &branch, header, made);
   return branch.id;
 }
 
 /* `type.new`: a heap block holding the fields. */
-static void indirect_new(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
+static void indirect_new(EmitCx *cx, const MirInst *inst) {
   MirRecordBlock block = mir_record_block(cx->layouts, mir_ty_data(cx->module, emit_value_type(cx, inst->res))->id);
   ms_strbuild_printf(cx->out, "  %%v%u = call i64 @msrt_alloc(i64 %u)\n", inst->res, block.size > 0 ? block.size : 1);
   char base[24];
@@ -275,15 +274,14 @@ static void indirect_new(EmitCx *cx, const MirInst *inst, const EmitSite *site) 
       store_field(cx, &block, base, field, inst->args[field]);
       continue;
     }
-    uint32_t header = header_store(cx, inst->args[field], site);
+    uint32_t header = header_store(cx, inst->args[field]);
     const EmitAddr at = emit_address(cx, base, block.offsets[block.starts[field]]);
     ms_strbuild_printf(cx->out, "  store i64 %%h%u, ptr %s\n", header, at.text);
   }
 }
 
 /* `type.get` of a collection field: read through its header, or all zero when that is null. */
-static void indirect_get_collection(EmitCx *cx, const MirInst *inst, const MirRecordBlock *block, const char *base,
-                                    const EmitSite *site) {
+static void indirect_get_collection(EmitCx *cx, const MirInst *inst, const MirRecordBlock *block, const char *base) {
   MsStrBuild *out = cx->out;
   uint32_t field = inst->imm.b;
   uint32_t number = cx->next++;
@@ -292,7 +290,7 @@ static void indirect_get_collection(EmitCx *cx, const MirInst *inst, const MirRe
                      number);
   char condition[24];
   emit_text_name(condition, sizeof condition, "g", number, "b", MIR_NONE);
-  EmitIf branch = emit_if_begin(cx, condition, site);
+  EmitIf branch = emit_if_begin(cx, condition);
   ms_strbuild_printf(out, "  %%gp%u = inttoptr i64 %%g%u to ptr\n", number, number);
   char header[24];
   emit_register_name(header, sizeof header, "gp", number);
@@ -300,25 +298,25 @@ static void indirect_get_collection(EmitCx *cx, const MirInst *inst, const MirRe
     const EmitAddr at = emit_address(cx, header, word * 8);
     ms_strbuild_printf(out, "  %%w%u_%u = load i64, ptr %s\n", branch.id, word, at.text);
   }
-  emit_if_end(cx, &branch, site);
+  emit_if_end(cx, &branch);
   for (uint32_t word = 0; word < MIR_MAP_WORDS; word++) {
     char destination[24];
     char loaded[24];
     emit_text_name(destination, sizeof destination, "v", inst->res, word == 0 ? NULL : ".", word == 0 ? MIR_NONE : word);
     emit_text_name(loaded, sizeof loaded, "w", branch.id, "_", word);
-    emit_if_phi(cx, &branch, site, destination, loaded);
+    emit_if_phi(cx, &branch, destination, loaded);
   }
 }
 
 /* `type.get`: the leaves of one field, loaded from the block. */
-static void indirect_get(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
+static void indirect_get(EmitCx *cx, const MirInst *inst) {
   MirRecordBlock block =
       mir_record_block(cx->layouts, mir_ty_data(cx->module, emit_value_type(cx, inst->args[0]))->id);
   char base[24];
   emit_pointer(cx, inst->args[0], base, sizeof base);
   uint32_t field = inst->imm.b;
   if (block.boxed[field]) {
-    indirect_get_collection(cx, inst, &block, base, site);
+    indirect_get_collection(cx, inst, &block, base);
     return;
   }
   uint32_t count = (uint32_t)emit_leaves(cx, block.def->fields[field].ty).len;
@@ -332,21 +330,21 @@ static void indirect_get(EmitCx *cx, const MirInst *inst, const EmitSite *site) 
 }
 
 /* The branch that frees the header block behind the collection field at `slot`, when it is not null. */
-static void free_header(EmitCx *cx, EmitAddr slot, const EmitSite *site) {
+static void free_header(EmitCx *cx, EmitAddr slot) {
   uint32_t number = cx->next++;
   ms_strbuild_printf(cx->out, "  %%g%u = load i64, ptr %s\n  %%g%ub = icmp ne i64 %%g%u, 0\n", number, slot.text, number,
                      number);
   char condition[24];
   emit_text_name(condition, sizeof condition, "g", number, "b", MIR_NONE);
-  EmitIf branch = emit_if_begin(cx, condition, site);
-  ms_strbuild_printf(cx->out, "  call void @msrt_free(i64 %%g%u)\n", number);
-  emit_if_end(cx, &branch, site);
+  EmitIf branch = emit_if_begin(cx, condition);
+  ms_strbuild_printf(cx->out, "  %%gf%u = inttoptr i64 %%g%u to ptr\n  call void @msrt_free(ptr %%gf%u)\n", number,
+                     number, number);
+  emit_if_end(cx, &branch);
 }
 
-/* `type.set`, `type.fill`: the new field value replaces the old in place, and the result is the same pointer. A
- * collection field frees its old header first. The old value's own drop is a separate `drop` that lowering puts
- * before a `type.set`, which it turns into `type.fill`. */
-static void indirect_set(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
+/* `type.set`: the new field value replaces the old in place, and the result is the same pointer. A collection field
+ * frees its old header first. The old value's own drop is a separate `drop` that lowering emits before it. */
+static void indirect_set(EmitCx *cx, const MirInst *inst) {
   MirRecordBlock block =
       mir_record_block(cx->layouts, mir_ty_data(cx->module, emit_value_type(cx, inst->args[0]))->id);
   char base[24];
@@ -354,8 +352,8 @@ static void indirect_set(EmitCx *cx, const MirInst *inst, const EmitSite *site) 
   uint32_t field = inst->imm.b;
   if (block.boxed[field]) {
     const EmitAddr slot = emit_address(cx, base, block.offsets[block.starts[field]]);
-    free_header(cx, slot, site);
-    uint32_t header = header_store(cx, inst->args[1], site);
+    free_header(cx, slot);
+    uint32_t header = header_store(cx, inst->args[1]);
     ms_strbuild_printf(cx->out, "  store i64 %%h%u, ptr %s\n", header, slot.text);
   } else {
     store_field(cx, &block, base, field, inst->args[1]);
@@ -364,71 +362,38 @@ static void indirect_set(EmitCx *cx, const MirInst *inst, const EmitSite *site) 
 }
 
 /* `free` of a collection field: the header block behind the field of the record block, if any. */
-static void free_field(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
+static void free_field(EmitCx *cx, const MirInst *inst) {
   MirRecordBlock block = mir_record_block(cx->layouts, inst->imm.a);
   char base[24];
   emit_pointer(cx, inst->args[0], base, sizeof base);
-  free_header(cx, emit_address(cx, base, block.offsets[block.starts[inst->imm.b]]), site);
+  free_header(cx, emit_address(cx, base, block.offsets[block.starts[inst->imm.b]]));
 }
 
-uint32_t emit_record_pieces(const MirModule *module, const MirFunc *func, const MirInst *inst) {
-  if (inst->op == MOP_Free && inst->imm.tag != MI_NONE) {
-    return 1;
-  }
-  MirTy subject = MIR_NONE;
-  if (inst->op == MOP_TypeNew) {
-    subject = func->values.ptr[inst->res];
-  } else if (inst->nargs > 0) {
-    subject = func->values.ptr[inst->args[0]];
-  }
-  if (subject == MIR_NONE || mir_ty_data(module, subject)->kind != MK_TYPE ||
-      !module->type_defs.ptr[mir_ty_data(module, subject)->id].indirect) {
-    return 0;
-  }
-  const MirTypeDef *def = &module->type_defs.ptr[mir_ty_data(module, subject)->id];
-  uint32_t boxed = 0;
-  switch ((MirOp)inst->op) {
-  case MOP_TypeNew:
-    for (uint32_t field = 0; field < def->nfields; field++) {
-      boxed += mir_ty_is_map_or_set(module, def->fields[field].ty) ? 1u : 0u;
-    }
-    return boxed;
-  case MOP_TypeGet:
-    return mir_ty_is_map_or_set(module, def->fields[inst->imm.b].ty) ? 1u : 0u;
-  case MOP_TypeSet:
-  case MOP_TypeFill:
-    return mir_ty_is_map_or_set(module, def->fields[inst->imm.b].ty) ? 2u : 0u;
-  default:
-    return 0;
-  }
-}
-
-bool emit_record_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled) {
+bool emit_record_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   switch ((MirOp)inst->op) {
   case MOP_TypeNew:
     if (is_indirect_record(cx, emit_value_type(cx, inst->res))) {
-      indirect_new(cx, inst, site);
+      indirect_new(cx, inst);
     } else {
       record_new(cx, inst);
     }
     return true;
   case MOP_TypeGet:
     if (is_indirect_record(cx, emit_value_type(cx, inst->args[0]))) {
-      indirect_get(cx, inst, site);
+      indirect_get(cx, inst);
       return true;
     }
     return record_get(cx, inst);
   case MOP_TypeSet:
-  case MOP_TypeFill:
     if (is_indirect_record(cx, emit_value_type(cx, inst->args[0]))) {
-      indirect_set(cx, inst, site);
+      indirect_set(cx, inst);
       return true;
     }
     return record_set(cx, inst);
   case MOP_Free:
     if (inst->imm.tag != MI_NONE) {
-      free_field(cx, inst, site);
+      free_field(cx, inst);
       return true;
     }
     break;

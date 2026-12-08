@@ -417,14 +417,13 @@ static MirValue float_binary(LowerFn *fn, const BinaryOps *ops, MirValue left, M
     (void)fn_fail(fn, "this operator is not defined on Float");
     return MIR_NONE;
   }
-  const MirValue result = fn_emit2(fn, op, left, right, mir_imm_none(), ty);
-  return ty == MIR_FLOAT32 ? fn_emit1(fn, MOP_F32Round, result, mir_imm_none(), ty) : result;
+  return fn_emit2(fn, op, left, right, mir_imm_none(), ty);
 }
 
 /* A UInt64 operation: the checked forms fault when the result leaves the range, and ordering is unsigned. */
 static MirValue unsigned_binary(LowerFn *fn, const BinaryOps *ops, MirValue left, MirValue right) {
   if (ops->compare) {
-    return fn_emit2(fn, MOP_UICmp, left, right, mir_imm_cc(ops->cc), MIR_BOOL);
+    return fn_emit2(fn, MOP_ICmp, left, right, mir_imm_cc(mir_cc_unsigned(ops->cc)), MIR_BOOL);
   }
   MirOp op = MOP_UAddChk;
   if (ops->op == MOP_ISubChk) {

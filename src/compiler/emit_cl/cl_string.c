@@ -40,39 +40,9 @@ static cl_val text_cell(ClCx *cx) {
   return cl_stack_addr(cx->fb, cl_stack_slot(cx->fb, 16, 3), 0);
 }
 
-/* `str.byte`: byte `i`. The cell is used at once, so every `str.byte` could share one. */
-static void string_byte(ClCx *cx, const MirInst *inst) {
-  cl_fn *f = cx->fb;
-  const cl_val base = text_address(cx, inst->args[0], text_cell(cx));
-  clx_set(cx, inst->res, 0,
-         cl_load_ext(f, 8, 0, CL_I64, CL_NOTRAP, cl_iadd(f, base, clx_arg(cx, inst, 1)), 0));
-}
-
 /* `str.data`: the address of the bytes, in a cell of the frame of its own: the address may be kept. */
 static void string_data(ClCx *cx, const MirInst *inst) {
   clx_set(cx, inst->res, 0, text_address(cx, inst->args[0], text_cell(cx)));
-}
-
-/* `bytes.push`: appends byte `v` to the builder at the address in the first operand when it is a byte and there is
- * room; the result says whether it did. */
-static void bytes_push(ClCx *cx, const MirInst *inst) {
-  cl_fn *f = cx->fb;
-  const cl_val builder = clx_arg(cx, inst, 0);
-  cl_val byte = clx_arg(cx, inst, 1);
-  if (clx_value_reg_type(cx, inst->args[1]) == CL_I8) {
-    byte = cl_cast(f, CL_UEXTEND, CL_I64, byte);
-  }
-  const cl_val length = cl_load(f, CL_I64, CL_NOTRAP, builder, 8);
-  const cl_val capacity = cl_load(f, CL_I64, CL_NOTRAP, builder, 16);
-  const cl_val fits = cl_band(f, cl_icmp(f, CL_ULE, byte, clx_const(cx, 255)),
-                                    cl_icmp(f, CL_ULT, length, capacity));
-  clx_set(cx, inst->res, 0, fits);
-  const ClIf branch = clx_if_begin(cx, fits, 0);
-  cl_val data = cl_load(f, CL_I64, CL_NOTRAP, builder, 0);
-  cl_store_trunc(f, 8, CL_NOTRAP, byte, cl_iadd(f, data, length), 0);
-  cl_store(f, CL_NOTRAP, cl_iadd(f, length, clx_const(cx, 1)), builder, 8);
-  cl_val joined[CLX_IF_WORDS];
-  clx_if_end(cx, &branch, NULL, joined);
 }
 
 /* `bytes`, `list.const.view`: constant data, borrowed (capacity 0, nothing frees it). */
@@ -104,9 +74,6 @@ bool clx_string_op(ClCx *cx, const MirInst *inst, bool *handled) {
   case MOP_StrBytes:
     string_bytes(cx, inst);
     return true;
-  case MOP_StrByte:
-    string_byte(cx, inst);
-    return true;
   case MOP_StrData:
     string_data(cx, inst);
     return true;
@@ -116,13 +83,6 @@ bool clx_string_op(ClCx *cx, const MirInst *inst, bool *handled) {
   case MOP_BytesLit:
   case MOP_ListConstView:
     return const_data(cx, inst);
-  case MOP_OptViewAt:
-  case MOP_OptAddr:
-    clx_copy_leaf(cx, inst->res, 0, inst->args[0], 0);
-    return true;
-  case MOP_BytesPush:
-    bytes_push(cx, inst);
-    return true;
   default:
     *handled = false;
     return true;

@@ -305,8 +305,7 @@ static void opt_get(EmitCx *cx, const MirInst *inst) {
   }
 }
 
-bool emit_option_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled) {
-  (void)site;
+bool emit_option_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   switch ((MirOp)inst->op) {
   case MOP_AltNew:

@@ -46,6 +46,7 @@ typedef struct EmitCx {
   const MirCgu *cgu;       /* optional: non-NULL when emitting a single self-contained CGU */
   bool multi;              /* non-exported functions use `hidden` linkage so other CGUs can call them */
   uint32_t next;           /* counter for generated register names */
+  uint32_t cur_block, cur_index, cur_part; /* active emission cursor and block piece */
   const char *why;         /* the reason an instruction cannot be written; static text */
   const bool *framed;      /* per value: a closure object kept in the frame; NULL when none */
   const uint32_t *pool;    /* per value: the shared cell a one-block `slot` lives in, UINT32_MAX for any other value; NULL when none */
@@ -135,15 +136,9 @@ void emit_text_name(char *out, size_t capacity, const char *prefix, uint32_t num
 
 /* ---- operations by family; each sets `*handled` and returns false only when `cx->why` is set ---- */
 
-typedef struct EmitSite {
-  uint32_t block;
-  uint32_t index;
-  uint32_t *part; /* the current piece of the block */
-} EmitSite;
-
-bool emit_memory_inst(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled);
-bool emit_scalar_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled);
-bool emit_checked_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled);
+bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled);
+bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled);
+bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled);
 /* Whether the runtime takes a value of `type` as its scalar leaves; anything else crosses by address. */
 bool emit_rt_direct(EmitCx *cx, MirTy type);
 /* Whether the runtime returns `type` (an `opt<scalar>`) as a `u8` flag, the payload through a trailing out pointer. */
@@ -175,31 +170,25 @@ bool emit_c_declare(EmitCx *cx, const MirExtern *def);
 /* A call of C function `inst` names when it passes a struct; `*done` is false (nothing written) otherwise. */
 bool emit_c_call(EmitCx *cx, const MirInst *inst, uint32_t block, uint32_t index, bool *done);
 /* `typedesc`, `str`, `global.get`, `global.set`: the operations that name static data. */
-bool emit_data_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled);
+bool emit_data_op(EmitCx *cx, const MirInst *inst, bool *handled);
 /* One definition per data symbol (`define`), or a declaration of it where another module defines it, preceded by a
  * declaration of each runtime symbol it names. */
 void emit_define_data(EmitCx *cx, bool define);
 /* A call of the code at register `callee` (NULL: the MIR function `inst` names), `lead` first when given. */
-void emit_call_to(EmitCx *cx, const MirInst *inst, const EmitSite *site, const char *callee, const char *lead);
+void emit_call_to(EmitCx *cx, const MirInst *inst, const char *callee, const char *lead);
 /* Writes `%q<n> = getelementptr i8, ptr <base>, i64 offset` and names it in `out`. */
 void emit_offset_pointer(EmitCx *cx, const char *base, uint32_t offset, char *out, size_t capacity);
-/* Closures and function addresses, interfaces, and the cancellation poll. */
-bool emit_closure_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled);
-bool emit_iface_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled);
-bool emit_call_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled);
-bool emit_record_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled);
-bool emit_option_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled);
-bool emit_list_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled);
-bool emit_string_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled);
-bool emit_task_op(EmitCx *cx, const MirInst *inst, bool *handled);
-/* How many pieces `inst` ends: one per check or branch it writes. */
-uint32_t emit_pieces(const MirModule *module, const MirFunc *func, const MirInst *inst);
-bool emit_call_splits(const MirModule *module, const MirInst *inst);
-uint32_t emit_record_pieces(const MirModule *module, const MirFunc *func, const MirInst *inst);
+/* Closures, function addresses, interfaces, records, options, lists, strings, calls. */
+bool emit_closure_op(EmitCx *cx, const MirInst *inst, bool *handled);
+bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled);
+bool emit_call_op(EmitCx *cx, const MirInst *inst, bool *handled);
+bool emit_record_op(EmitCx *cx, const MirInst *inst, bool *handled);
+bool emit_option_op(EmitCx *cx, const MirInst *inst, bool *handled);
+bool emit_list_op(EmitCx *cx, const MirInst *inst, bool *handled);
+bool emit_string_op(EmitCx *cx, const MirInst *inst, bool *handled);
 /* Ends the current piece with a check: when `condition` holds the program calls `fault` (with the `i64`
  * values `args`) and does not return; otherwise it continues in a new piece. */
-void emit_fault_if(EmitCx *cx, const EmitSite *site, const char *condition, const char *fault,
-                   const MirValue *args, uint32_t arg_count);
+void emit_fault_if(EmitCx *cx, const char *condition, const char *fault, const MirValue *args, uint32_t arg_count);
 void emit_frame_slots(EmitCx *cx);
 void emit_unwinding_address(EmitCx *cx);
 /* Gives each slot confined to its own block the cell of its rank among that block's confined slots, so blocks share

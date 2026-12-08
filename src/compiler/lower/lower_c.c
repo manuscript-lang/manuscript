@@ -176,8 +176,8 @@ static MirValue c_layout_slot(LowerFn *fn, MirTy ty) {
 
 /* Returns `raw` when non-null, or aligned non-null sentinel `16` when null. */
 static MirValue non_null_sentinel(LowerFn *fn, MirValue raw) {
-  const MirValue is_null = fn_emit(fn, MOP_PtrIsNull, &raw, 1, (MirImm){0}, MIR_BOOL);
-  const MirValue null_p = fn_emit(fn, MOP_PtrNull, NULL, 0, (MirImm){0}, MIR_PTR);
+  const MirValue is_null = mir_b_ptr_is_null(&fn->b, raw);
+  const MirValue null_p = mir_b_ptr_null(&fn->b);
   const MirValue step = fn_emit(fn, MOP_IConst, NULL, 0, (MirImm){.tag = MI_INT, .i = 16}, MIR_INT);
   const MirValue add[2] = {null_p, step};
   const MirValue sentinel = fn_emit(fn, MOP_PtrAdd, add, 2, (MirImm){0}, MIR_PTR);
@@ -268,7 +268,7 @@ MirValue fn_c_pointer_method(LowerFn *fn, MsTy owner, const MirValue *args, uint
   const MirValue raw = fn_emit(fn, MOP_OptGet, &f0, 1, (MirImm){0}, MIR_PTR);
   mir_b_br(&fn->b, b_join, &raw, 1);
   mir_b_switch_to(&fn->b, b_none);
-  const MirValue null_p = fn_emit(fn, MOP_PtrNull, NULL, 0, (MirImm){0}, MIR_PTR);
+  const MirValue null_p = mir_b_ptr_null(&fn->b);
   const MirValue step = fn_emit(fn, MOP_IConst, NULL, 0, (MirImm){.tag = MI_INT, .i = 16}, MIR_INT);
   const MirValue add[2] = {null_p, step};
   const MirValue sentinel = fn_emit(fn, MOP_PtrAdd, add, 2, (MirImm){0}, MIR_PTR);

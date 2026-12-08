@@ -210,22 +210,17 @@ static bool unary_inst(EmitCx *cx, const MirInst *inst) {
   }
 }
 
-static const char *condition_name(MirCc cc, bool is_unsigned, bool is_float) {
-  static const char *const signed_names[] = {"eq", "ne", "slt", "sle", "sgt", "sge"};
-  static const char *const unsigned_names[] = {"eq", "ne", "ult", "ule", "ugt", "uge"};
+static const char *condition_name(MirCc cc, bool is_float) {
+  static const char *const int_names[] = {"eq", "ne", "slt", "sle", "sgt", "sge", "ult", "ule", "ugt", "uge"};
   static const char *const float_names[] = {"oeq", "une", "olt", "ole", "ogt", "oge"};
-  if (is_float) {
-    return float_names[cc];
-  }
-  return is_unsigned ? unsigned_names[cc] : signed_names[cc];
+  return is_float ? float_names[cc] : int_names[cc];
 }
 
 static void compare_inst(EmitCx *cx, const MirInst *inst) {
   bool is_float = inst->op == MOP_FCmp;
   const char *type = is_float ? "double" : emit_value_register_type(cx, inst->args[0]);
   ms_strbuild_printf(cx->out, "  %%v%u = %s %s %s %%v%u, %%v%u\n", inst->res, is_float ? "fcmp" : "icmp",
-                     condition_name((MirCc)inst->imm.a, inst->op == MOP_UICmp, is_float), type, inst->args[0],
-                     inst->args[1]);
+                     condition_name((MirCc)inst->imm.a, is_float), type, inst->args[0], inst->args[1]);
 }
 
 /* A constant. The float's bits go through an integer and a cast, so no decimal text can round it. */
@@ -244,14 +239,10 @@ static void constant_inst(EmitCx *cx, const MirInst *inst) {
   }
 }
 
-/* `conv`, `f32.round`: a Float32 result of a double takes one rounding; anything else copies its leaves. */
+/* `conv`: a Float32 result of a double takes one rounding; anything else copies its leaves. */
 static void conversion_inst(EmitCx *cx, const MirInst *inst) {
   char source[24];
   emit_register_name(source, sizeof source, "v", inst->args[0]);
-  if (inst->op == MOP_F32Round) {
-    round_to_float32(cx, inst->res, source);
-    return;
-  }
   MsSpan out = emit_value_leaves(cx, inst->res);
   bool round = out.len == 1 && out.ptr[0] == MIR_LEAF_F32 &&
                emit_value_leaves(cx, inst->args[0]).ptr[0] == MIR_LEAF_F64;
@@ -264,8 +255,17 @@ static void conversion_inst(EmitCx *cx, const MirInst *inst) {
   }
 }
 
-bool emit_scalar_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled) {
-  (void)site;
+static void undef(EmitCx *cx, const MirInst *inst) {
+  if (emit_wide_zero(cx, inst->res)) {
+    return;
+  }
+  MsSpan leaves = emit_value_leaves(cx, inst->res);
+  for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
+    emit_zero_leaf(cx, inst->res, leaf, leaves.ptr[leaf]);
+  }
+}
+
+bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   if (emit_narrow_inst(cx, inst)) {
     return true;
@@ -285,13 +285,14 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool 
     constant_inst(cx, inst);
     return true;
   case MOP_ICmp:
-  case MOP_UICmp:
   case MOP_FCmp:
     compare_inst(cx, inst);
     return true;
   case MOP_Conv:
-  case MOP_F32Round:
     conversion_inst(cx, inst);
+    return true;
+  case MOP_Undef:
+    undef(cx, inst);
     return true;
   case MOP_VoidConst:
     return true; /* nothing to write */

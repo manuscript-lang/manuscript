@@ -74,6 +74,8 @@ bool rg_decide(const RgFa *fa, MirCc cc, MirValue a, MirValue b, RgItv x, RgItv 
   case MCC_NE:
     *result = ne_true;
     return ne_true || eq_true;
+  default:
+    break;
   }
   return false;
 }

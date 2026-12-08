@@ -21,7 +21,7 @@ bool mir_extern_pins_argument(const MirExtern *external) {
 /* How an instruction touches the slot behind its operand `arg`. */
 static Access access_of(const MirModule *module, const MirInst *inst, uint32_t arg) {
   switch ((MirOp)inst->op) {
-  case MOP_Load: case MOP_Take: case MOP_PtrLoadU: case MOP_BytesPush:
+  case MOP_Load: case MOP_Take: case MOP_PtrLoadU:
     return arg == 0 ? ACCESS_READ : ACCESS_ESCAPE;
   case MOP_Store: case MOP_Put: case MOP_PtrStoreU:
     return arg == 0 ? ACCESS_WRITE : ACCESS_ESCAPE;

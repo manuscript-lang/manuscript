@@ -161,10 +161,9 @@ static bool unary_inst(ClCx *cx, const MirInst *inst) {
   return true;
 }
 
-static cl_icmp_cc int_condition(MirCc cc, bool is_unsigned) {
-  static const cl_icmp_cc signed_names[] = {CL_EQ, CL_NE, CL_SLT, CL_SLE, CL_SGT, CL_SGE};
-  static const cl_icmp_cc unsigned_names[] = {CL_EQ, CL_NE, CL_ULT, CL_ULE, CL_UGT, CL_UGE};
-  return is_unsigned ? unsigned_names[cc] : signed_names[cc];
+static cl_icmp_cc int_condition(MirCc cc) {
+  static const cl_icmp_cc names[] = {CL_EQ, CL_NE, CL_SLT, CL_SLE, CL_SGT, CL_SGE, CL_ULT, CL_ULE, CL_UGT, CL_UGE};
+  return names[cc];
 }
 
 /* Ordered, except `!=`, which is also true for an unordered pair. */
@@ -179,7 +178,7 @@ static void compare_inst(ClCx *cx, const MirInst *inst) {
   if (inst->op == MOP_FCmp) {
     v = cl_fcmp(cx->fb, float_condition(cc), clx_arg(cx, inst, 0), clx_arg(cx, inst, 1));
   } else {
-    v = cl_icmp(cx->fb, int_condition(cc, inst->op == MOP_UICmp), clx_arg(cx, inst, 0), clx_arg(cx, inst, 1));
+    v = cl_icmp(cx->fb, int_condition(cc), clx_arg(cx, inst, 0), clx_arg(cx, inst, 1));
   }
   clx_set(cx, inst->res, 0, v);
 }
@@ -204,12 +203,8 @@ static void constant_inst(ClCx *cx, const MirInst *inst) {
   }
 }
 
-/* `conv`, `f32.round`: a Float32 result of a double takes one rounding; anything else copies its leaves. */
+/* `conv`: a Float32 result of a double takes one rounding; anything else copies its leaves. */
 static void conversion_inst(ClCx *cx, const MirInst *inst) {
-  if (inst->op == MOP_F32Round) {
-    clx_set(cx, inst->res, 0, round_to_float32(cx, clx_arg(cx, inst, 0)));
-    return;
-  }
   MsSpan out = clx_value_leaves(cx, inst->res);
   const bool round = out.len == 1 && out.ptr[0] == MIR_LEAF_F32 &&
                      clx_value_leaves(cx, inst->args[0]).ptr[0] == MIR_LEAF_F64;
@@ -240,12 +235,10 @@ bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
     constant_inst(cx, inst);
     return true;
   case MOP_ICmp:
-  case MOP_UICmp:
   case MOP_FCmp:
     compare_inst(cx, inst);
     return true;
   case MOP_Conv:
-  case MOP_F32Round:
     conversion_inst(cx, inst);
     return true;
   case MOP_Undef: {

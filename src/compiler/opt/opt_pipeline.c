@@ -444,7 +444,7 @@ uint32_t opt_fields_bound(const MirModule *m) {
     for (uint32_t b = 0; b < f->blocks.len; b++) {
       for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
         const MirInst *in = &f->blocks.ptr[b].insts.ptr[i];
-        if (in->op == MOP_TypeSet || in->op == MOP_TypeFill || in->op == MOP_PtrField || in->op == MOP_TypeNew) {
+        if (in->op == MOP_TypeSet || in->op == MOP_PtrField || in->op == MOP_TypeNew) {
           n += in->nargs + 1;
         }
       }

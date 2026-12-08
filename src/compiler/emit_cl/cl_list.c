@@ -66,7 +66,6 @@ static void list_write(ClCx *cx, const MirInst *inst, uint32_t size) {
   cl_fn *f = cx->fb;
   switch ((MirOp)inst->op) {
   case MOP_ListSetU:
-  case MOP_ListFillU:
     copy_list(cx, inst, inst->args[0]);
     clx_copy_leaf(cx, inst->res, MIR_LIST_LEN_LEAF, inst->args[0], MIR_LIST_LEN_LEAF);
     clx_leaves_at(cx, inst->args[2], element_base(cx, inst->args[0], clx_get(cx, inst->args[1], 0), size), false);
@@ -106,7 +105,6 @@ bool clx_list_op(ClCx *cx, const MirInst *inst, bool *handled) {
     list_lit(cx, inst, mir_list_elem_size(cx->layouts, clx_value_type(cx, inst->res)));
     return true;
   case MOP_ListSetU:
-  case MOP_ListFillU:
   case MOP_ListPushU:
   case MOP_ListDropLast:
   case MOP_ListGrow:

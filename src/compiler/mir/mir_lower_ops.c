@@ -85,7 +85,6 @@ static void lower_list_drops(LowerCx *cx, MirFunc *func) {
         }
         changed = true;
       }
-      inst.op = set ? MOP_ListFillU : inst.op;
       mir_inst_list_push(&out, inst);
     }
     if (changed) {
@@ -187,7 +186,6 @@ static void expand_clones_and_sets(LowerCx *cx, MirFunc *func) {
         const MirTy field_ty = cx->module->type_defs.ptr[data->id].fields[inst.imm.b].ty;
         const MirValue old = add(cx, func, &out, MOP_TypeGet, inst.args, 1, inst.imm, field_ty, inst.loc);
         (void)add(cx, func, &out, MOP_Drop, &old, 1, mir_imm_none(), MIR_NONE, inst.loc);
-        inst.op = MOP_TypeFill;
         changed = true;
       }
       mir_inst_list_push(&out, inst);

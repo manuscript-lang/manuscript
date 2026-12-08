@@ -110,7 +110,7 @@ bool fn_list_pop(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue
 static MirValue checked_index(LowerFn *fn, MirValue index, MirValue length, int64_t kind) {
   const MirBlock hit = mir_b_new_block(&fn->b);
   const MirBlock miss = mir_b_new_block(&fn->b);
-  const MirValue inside = mir_b_emit2(&fn->b, MOP_UICmp, index, length, mir_imm_cc(MCC_LT), MIR_BOOL);
+  const MirValue inside = mir_b_emit2(&fn->b, MOP_ICmp, index, length, mir_imm_cc(MCC_ULT), MIR_BOOL);
   mir_b_br_if(&fn->b, inside, hit, NULL, 0, miss, NULL, 0);
   mir_b_seal_block(&fn->b, hit);
   mir_b_enter(&fn->b, miss);

@@ -615,10 +615,10 @@ static void rg_refine_ucmp(RgFa *fa, MirCc cc, MirValue a, MirValue b, RgEnv *en
   if (!rg_get(fa, a, env, &ia) || !rg_get(fa, b, env, &ib)) {
     return;
   }
-  if (cc == MCC_LT && ib.lo >= 0) { rg_env_narrow(env, a, 0, (RgWide)ib.hi - 1); }
-  else if (cc == MCC_LE && ib.lo >= 0) { rg_env_narrow(env, a, 0, ib.hi); }
-  else if (cc == MCC_GT && ia.lo >= 0) { rg_env_narrow(env, b, 0, (RgWide)ia.hi - 1); }
-  else if (cc == MCC_GE && ia.lo >= 0) { rg_env_narrow(env, b, 0, ia.hi); }
+  if (cc == MCC_ULT && ib.lo >= 0) { rg_env_narrow(env, a, 0, (RgWide)ib.hi - 1); }
+  else if (cc == MCC_ULE && ib.lo >= 0) { rg_env_narrow(env, a, 0, ib.hi); }
+  else if (cc == MCC_UGT && ia.lo >= 0) { rg_env_narrow(env, b, 0, (RgWide)ia.hi - 1); }
+  else if (cc == MCC_UGE && ia.lo >= 0) { rg_env_narrow(env, b, 0, ia.hi); }
 }
 
 static bool rg_narrow_step(const RgFa *fa, MirValue *v, RgWide *lo, RgWide *hi, RgEnv *env) {
@@ -702,6 +702,8 @@ static void rg_refine_cmp(RgFa *fa, MirCc cc, MirValue a, MirValue b, RgEnv *env
     rg_refine_ne(fa, env, a, ia, ib);
     rg_refine_ne(fa, env, b, ib, ia);
     break;
+  default:
+    break;
   }
 }
 
@@ -717,6 +719,10 @@ void rg_refine_cond(RgFa *fa, MirValue cond, bool truth, RgEnv *env) {
   case MOP_ICmp:
     if (inst->imm.tag == MI_CC) {
       const MirCc cc = (MirCc)inst->imm.a;
+      if (cc >= MCC_ULT) {
+        rg_refine_ucmp(fa, truth ? cc : mir_cc_negated(cc), inst->args[0], inst->args[1], env);
+        break;
+      }
       int64_t k = 0;
       if (rg_constant(fa, inst->args[1], &k)) {
         rg_refine_select(fa, inst->args[0], cc, k, truth, env, 4);
@@ -726,12 +732,6 @@ void rg_refine_cond(RgFa *fa, MirValue cond, bool truth, RgEnv *env) {
     break;
   case MOP_Select:
     rg_refine_select_cond(fa, inst, truth, env);
-    break;
-  case MOP_UICmp:
-    if (inst->imm.tag == MI_CC) {
-      const MirCc cc = (MirCc)inst->imm.a;
-      rg_refine_ucmp(fa, truth ? cc : mir_cc_negated(cc), inst->args[0], inst->args[1], env);
-    }
     break;
   case MOP_Not:
     rg_refine_cond(fa, inst->args[0], !truth, env);

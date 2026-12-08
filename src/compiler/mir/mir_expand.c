@@ -187,7 +187,7 @@ static void expand_bounds(Expander *e, const MirInst *inst, MirBlockData *cur) {
   MirValue *pass_args = mir_args_copy(e->module, &index, 1);
   const MirInst pass = mir_inst(MOP_Conv, mir_imm_none(), inst->res, loc, pass_args, 1);
   if (e->checks) {
-    const MirValue ok = emit_cmp(e, cur, MOP_UICmp, MCC_LT, index, length, loc);
+    const MirValue ok = emit_cmp(e, cur, MOP_ICmp, MCC_ULT, index, length, loc);
     const MirInst *site = site_of(e, inst);
     if (site != NULL) {
       const MirTy ints[2] = {MIR_INT, MIR_INT};
@@ -212,7 +212,7 @@ static void expand_access(Expander *e, const MirInst *inst, MirBlockData *cur) {
   MirValue len = MIR_NONE;
   if (e->checks) {
     len = emit(e, cur, MOP_ListLen, &list, 1, mir_imm_none(), MIR_INT, loc);
-    const MirValue ok = emit_cmp(e, cur, MOP_UICmp, MCC_LT, index, len, loc);
+    const MirValue ok = emit_cmp(e, cur, MOP_ICmp, MCC_ULT, index, len, loc);
     const MirInst *site = site_of(e, inst);
     if (site != NULL) {
       const MirTy ints[2] = {MIR_INT, MIR_INT};

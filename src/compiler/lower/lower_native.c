@@ -559,14 +559,14 @@ static MirValue call_changing(LowerFn *fn, const MsExpr *place, MsName name, Mir
 static MirValue scalar_at_inline(LowerFn *fn, MsName name, const MsNativeSig *sig, const MirValue *args, MirValue *wanted,
                                  uint32_t count, MirTy ret) {
   const MirValue length = mir_b_emit1(&fn->b, MOP_StrBytes, args[0], mir_imm_none(), MIR_INT);
-  const MirValue inside = mir_b_emit2(&fn->b, MOP_UICmp, args[1], length, mir_imm_cc(MCC_LT), MIR_BOOL);
+  const MirValue inside = mir_b_emit2(&fn->b, MOP_ICmp, args[1], length, mir_imm_cc(MCC_ULT), MIR_BOOL);
   const MirBlock probe = mir_b_new_block(&fn->b);
   const MirBlock slow = mir_b_new_block(&fn->b);
   const MirBlock join = mir_b_new_block(&fn->b);
   const MirValue result = mir_b_add_block_param(&fn->b, join, MIR_INT, MM_BORROW);
   mir_b_br_if(&fn->b, inside, probe, NULL, 0, slow, NULL, 0);
   mir_b_enter(&fn->b, probe);
-  const MirValue byte = mir_b_emit2(&fn->b, MOP_StrByte, args[0], args[1], mir_imm_none(), MIR_INT);
+  const MirValue byte = mir_b_str_byte(&fn->b, args[0], args[1]);
   const MirValue ascii = mir_b_icmp(&fn->b, MCC_LT, byte, mir_b_iconst(&fn->b, 128));
   mir_b_br_if(&fn->b, ascii, join, &byte, 1, slow, NULL, 0);
   mir_b_enter(&fn->b, slow);

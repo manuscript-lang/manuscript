@@ -57,24 +57,24 @@ static void store_element(EmitCx *cx, MirValue list, MirValue element, const cha
 
 /* `list.new`: a block of `capacity` elements, none for capacity 0 (the null pointer owns nothing). The
  * allocation is a block of its own and the rest of the instruction continues in a new piece. */
-static void list_new(EmitCx *cx, const MirInst *inst, uint32_t size, const EmitSite *site) {
+static void list_new(EmitCx *cx, const MirInst *inst, uint32_t size) {
   MsStrBuild *out = cx->out;
   uint32_t number = cx->next++;
   ms_strbuild_printf(out, "  %%o%ub = mul i64 %%v%u, %u\n  %%o%us = icmp ne i64 %%v%u, 0\n", number, inst->args[0],
                      size > 0 ? size : 1, number, inst->args[0]);
   /* The piece that holds the branch is named by the previous part; the join is the next one. */
-  uint32_t from = *site->part;
-  *site->part += 1;
+  uint32_t from = cx->cur_part;
+  cx->cur_part += 1;
   ms_strbuild_printf(out, "  br i1 %%o%us, label %%ln%u, label %%", number, number);
-  emit_label(out, site->block, *site->part);
+  emit_label(out, cx->cur_block, cx->cur_part);
   ms_strbuild_printf(out, "\nln%u:\n  %%o%up = call i64 @msrt_alloc(i64 %%o%ub)\n  br label %%", number, number,
                      number);
-  emit_label(out, site->block, *site->part);
+  emit_label(out, cx->cur_block, cx->cur_part);
   ms_strbuild_append_byte(out, '\n');
-  emit_label(out, site->block, *site->part);
+  emit_label(out, cx->cur_block, cx->cur_part);
   ms_strbuild_append_text(out, ":\n");
   ms_strbuild_printf(out, "  %%v%u = phi i64 [ %%o%up, %%ln%u ], [ 0, %%", inst->res, number, number);
-  emit_label(out, site->block, from);
+  emit_label(out, cx->cur_block, from);
   ms_strbuild_append_text(out, " ]\n");
   ms_strbuild_printf(out, "  %%v%u.%u = add i64 0, 0\n", inst->res, MIR_LIST_LEN_LEAF);
   emit_copy_leaf(cx, inst->res, MIR_LIST_CAP_LEAF, inst->args[0], 0);
@@ -118,7 +118,6 @@ static void list_write(EmitCx *cx, const MirInst *inst, uint32_t size) {
   char index[24];
   switch ((MirOp)inst->op) {
   case MOP_ListSetU:
-  case MOP_ListFillU:
     emit_register_name(index, sizeof index, "v", inst->args[1]);
     element_base(cx, inst->args[0], index, size, base, sizeof base);
     copy_list(cx, inst, inst->args[0]);
@@ -167,17 +166,16 @@ static void list_read(EmitCx *cx, const MirInst *inst) {
   cx->tbaa = NULL;
 }
 
-bool emit_list_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled) {
+bool emit_list_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   switch ((MirOp)inst->op) {
   case MOP_ListNew:
-    list_new(cx, inst, mir_list_elem_size(cx->layouts, emit_value_type(cx, inst->res)), site);
+    list_new(cx, inst, mir_list_elem_size(cx->layouts, emit_value_type(cx, inst->res)));
     return true;
   case MOP_ListLit:
     list_lit(cx, inst, mir_list_elem_size(cx->layouts, emit_value_type(cx, inst->res)));
     return true;
   case MOP_ListSetU:
-  case MOP_ListFillU:
   case MOP_ListPushU:
   case MOP_ListDropLast:
   case MOP_ListGrow:

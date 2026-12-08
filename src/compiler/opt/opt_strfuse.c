@@ -72,7 +72,7 @@ static bool may_write_field(const MirModule *m, const MirFunc *f, const MirInst 
   case MOP_CallInd:
   case MOP_CallMethod:
   case MOP_ListPush:
-  case MOP_BytesPush:
+  case MOP_PtrStoreU:
     return true;
   case MOP_CallRt:
     if (inst->imm.tag != MI_EXT || !m->externs.ptr[inst->imm.a].leaf) {

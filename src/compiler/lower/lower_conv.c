@@ -358,7 +358,7 @@ static MirValue apply_conversion(LowerFn *fn, const MsExpr *expr, const MsConver
     /* A view of a value something else owns: `opt.view` is borrowed, so dropping it closes nothing. A boxed nullable
      * views the payload where it lies: a list element's own cell, or a cell the value is put in. */
     if (mir_ty_opt_boxed(fn->cx->module, mir_b_ty(&fn->b, value))) {
-      return mir_b_emit1(&fn->b, MOP_OptViewAt, value_cell(fn, value), mir_imm_none(), to);
+      return mir_b_emit1(&fn->b, MOP_Conv, value_cell(fn, value), mir_imm_none(), to);
     }
     return mir_b_opt_view(&fn->b, value, to);
   }

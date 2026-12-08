@@ -34,41 +34,38 @@ static void emit_poison_fills(EmitCx *cx, uint32_t block, uint32_t index) {
   }
 }
 
-static bool emit_instruction(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
+static bool emit_instruction(EmitCx *cx, const MirInst *inst) {
   bool handled = false;
-  bool ok = emit_scalar_op(cx, inst, site, &handled);
+  bool ok = emit_scalar_op(cx, inst, &handled);
   if (!handled) {
-    ok = emit_checked_op(cx, inst, site, &handled);
+    ok = emit_checked_op(cx, inst, &handled);
   }
   if (!handled) {
-    ok = emit_memory_inst(cx, inst, site, &handled);
+    ok = emit_memory_inst(cx, inst, &handled);
   }
   if (!handled) {
-    ok = emit_closure_op(cx, inst, site, &handled);
+    ok = emit_closure_op(cx, inst, &handled);
   }
   if (!handled) {
-    ok = emit_iface_op(cx, inst, site, &handled);
+    ok = emit_iface_op(cx, inst, &handled);
   }
   if (!handled) {
-    ok = emit_task_op(cx, inst, &handled);
+    ok = emit_string_op(cx, inst, &handled);
   }
   if (!handled) {
-    ok = emit_string_op(cx, inst, site, &handled);
+    ok = emit_list_op(cx, inst, &handled);
   }
   if (!handled) {
-    ok = emit_list_op(cx, inst, site, &handled);
+    ok = emit_option_op(cx, inst, &handled);
   }
   if (!handled) {
-    ok = emit_option_op(cx, inst, site, &handled);
+    ok = emit_record_op(cx, inst, &handled);
   }
   if (!handled) {
-    ok = emit_record_op(cx, inst, site, &handled);
+    ok = emit_data_op(cx, inst, &handled);
   }
   if (!handled) {
-    ok = emit_data_op(cx, inst, site, &handled);
-  }
-  if (!handled) {
-    ok = emit_call_op(cx, inst, site, &handled);
+    ok = emit_call_op(cx, inst, &handled);
   }
   if (!handled) {
     cx->why = mir_op_info[inst->op].name;
@@ -89,7 +86,7 @@ static bool emit_instruction(EmitCx *cx, const MirInst *inst, const EmitSite *si
                      number, inst->res, (long long)lo, number, inst->res, (long long)hi, number, number, number);
   char bad[24];
   emit_text_name(bad, sizeof bad, "l", number, "s", MIR_NONE);
-  emit_fault_if(cx, site, bad, "msrt_post_int_range", NULL, 0);
+  emit_fault_if(cx, bad, "msrt_post_int_range", NULL, 0);
   return true;
 }
 
@@ -171,7 +168,7 @@ static void emit_entry(EmitCx *cx) {
 
 /* One block: its label, then its instructions. Each instruction is written first into a builder of its own, since the
  * loads of the held values it reads come before it. */
-static bool emit_block(EmitCx *cx, uint32_t block, const uint32_t *last) {
+static bool emit_block(EmitCx *cx, uint32_t block, size_t *phi_pos, uint32_t *last) {
   const MirBlockData *data = &cx->func->blocks.ptr[block];
   MsStrBuild *module_out = cx->out;
   ms_strbuild_printf(cx->out, "b%u:\n", block);
@@ -179,27 +176,28 @@ static bool emit_block(EmitCx *cx, uint32_t block, const uint32_t *last) {
   if (block == 0) {
     emit_entry(cx);
   } else {
-    emit_phis(cx, block, last);
+    phi_pos[block] = data->params.len > 0 ? ms_strbuild_length(cx->out) : SIZE_MAX;
     emit_block_facts(cx, block);
   }
   MsStrBuild text = ms_strbuild_new();
   MsStrBuild piece = ms_strbuild_new();
   bool ok = true;
-  uint32_t part = 0;
+  cx->cur_block = block;
+  cx->cur_part = 0;
   for (uint32_t index = 0; ok && index <= data->insts.len; index++) {
     const bool last_one = index == data->insts.len;
     const MirInst *inst = last_one ? NULL : &data->insts.ptr[index];
     emit_wide_start(cx, last_one ? MIR_NONE : inst->res);
     ms_strbuild_clear(&piece);
     cx->out = &piece;
+    cx->cur_index = index;
     if (last_one) {
       ok = emit_terminator(cx, &data->term, block);
       if (ok) {
         emit_edge_blocks(cx, &data->term, block);
       }
     } else {
-      EmitSite site = {block, index, &part};
-      ok = emit_instruction(cx, inst, &site);
+      ok = emit_instruction(cx, inst);
       if (ok) {
         emit_wide_store(cx, inst->res);
         emit_poison_fills(cx, block, index);
@@ -213,6 +211,7 @@ static bool emit_block(EmitCx *cx, uint32_t block, const uint32_t *last) {
       emit_debug_place(cx, from, last_one ? data->term_loc : inst->loc);
     }
   }
+  last[block] = cx->cur_part;
   cx->out = module_out;
   if (ok) {
     ms_strbuild_append(module_out, ms_strbuild_span(&text));
@@ -345,19 +344,6 @@ void emit_function_decl(EmitCx *cx, uint32_t index) {
   ms_strbuild_append_byte(out, '\n');
 }
 
-/* The pieces each block splits into: its checked operations each end one, and the last piece is what the
- * successors' phis name. Fills `last` with the count per block. */
-static void count_pieces(const EmitCx *cx, uint32_t *last) {
-  const MirFunc *func = cx->func;
-  for (uint32_t block = 0; block < func->blocks.len; block++) {
-    const MirBlockData *data = &func->blocks.ptr[block];
-    last[block] = 0;
-    for (uint32_t index = 0; index < data->insts.len; index++) {
-      last[block] += emit_pieces(cx->module, func, &data->insts.ptr[index]);
-    }
-  }
-}
-
 /* Writes function `index`. The body is written first into a builder of its own, because the header is written
  * after the instructions have set the state it reads. */
 bool emit_function(EmitCx *cx, uint32_t index) {
@@ -365,12 +351,16 @@ bool emit_function(EmitCx *cx, uint32_t index) {
   if (!types_ok(cx)) {
     return false;
   }
-  size_t bytes = 0;
-  if (!ms_size_mul(func->blocks.len + 1, sizeof(uint32_t), &bytes)) {
+  size_t pos_bytes = 0, last_bytes = 0;
+  if (!ms_size_mul(func->blocks.len + 1, sizeof(size_t), &pos_bytes) ||
+      !ms_size_mul(func->blocks.len + 1, sizeof(uint32_t), &last_bytes)) {
     ms_fatal(MS_FATAL_OVERFLOW, "block count");
   }
-  uint32_t *last = ms_alloc_zeroed(bytes);
-  count_pieces(cx, last);
+  size_t *phi_pos = ms_alloc(pos_bytes);
+  for (size_t b = 0; b <= func->blocks.len; b++) {
+    phi_pos[b] = SIZE_MAX;
+  }
+  uint32_t *last = ms_alloc_zeroed(last_bytes);
   MsArena scratch = {0};
   cx->framed = mir_framed_closures(&scratch, cx->module, func);
   cx->borrowed = mir_framed_iface_borrows(&scratch, cx->module, func);
@@ -412,17 +402,44 @@ bool emit_function(EmitCx *cx, uint32_t index) {
   cx->out = &body;
   bool ok = true;
   for (uint32_t block = 0; ok && block < func->blocks.len; block++) {
-    ok = cx->forward[block] != MIR_NONE || emit_block(cx, block, last);
+    ok = cx->forward[block] != MIR_NONE || emit_block(cx, block, phi_pos, last);
   }
-  cx->out = module_out;
   if (ok) {
+    bool any_phi = false;
+    for (uint32_t block = 1; block < func->blocks.len; block++) {
+      if (phi_pos[block] != SIZE_MAX) {
+        any_phi = true;
+        break;
+      }
+    }
+    if (any_phi) {
+      MsStrBuild spliced = ms_strbuild_new();
+      const MsSpan raw = ms_strbuild_span(&body);
+      size_t cursor = 0;
+      cx->out = &spliced;
+      for (uint32_t block = 1; block < func->blocks.len; block++) {
+        if (phi_pos[block] == SIZE_MAX) {
+          continue;
+        }
+        ms_strbuild_append(&spliced, ms_span_of(raw.ptr + cursor, phi_pos[block] - cursor));
+        emit_phis(cx, block, last);
+        cursor = phi_pos[block];
+      }
+      ms_strbuild_append(&spliced, ms_span_of(raw.ptr + cursor, raw.len - cursor));
+      ms_strbuild_free(&body);
+      body = spliced;
+    }
+    cx->out = module_out;
     emit_forward_copies(&body);
     emit_drop_dead_definitions(&body);
     emit_header(cx, index, subprogram);
     ms_strbuild_append(module_out, ms_strbuild_span(&body));
     ms_strbuild_append_text(module_out, "}\n\n");
+  } else {
+    cx->out = module_out;
   }
   ms_strbuild_free(&body);
+  ms_free(phi_pos);
   ms_free(last);
   ms_arena_free(&scratch);
   cx->framed = NULL;
