@@ -579,3 +579,26 @@ fn put_uint64(var out BytesBuilder, value UInt64, little Bool) Void {
 	put_word(out, high, 4, false)
 	put_word(out, low, 4, false)
 }
+
+// Borrows `[start, end)` of `bytes`; a bound outside the bytes faults.
+extern fn msrt_bytes_view(hold bytes Bytes, start, end Int) &Bytes
+
+// Borrows `[start, end)` of the appended bytes of `builder`; a bound outside them
+// faults.
+extern fn msrt_bytesbuilder_view(hold builder BytesBuilder, start, end Int) &Bytes
+
+// Appends one byte to `builder`.
+extern fn msrt_bytesbuilder_append(var builder BytesBuilder, value UInt8) Void
+
+// Appends the bytes of `values` to `builder`.
+extern fn msrt_bytesbuilder_append_bytes(
+	var builder BytesBuilder,
+	hold values Bytes,
+) Void
+
+// The appended bytes of `builder`, which is left empty.
+extern fn msrt_bytesbuilder_build(var builder BytesBuilder) Bytes
+
+// The appended bytes of `builder`, which is left empty; the same as
+// `msrt_bytesbuilder_build`.
+extern fn msrt_bytesbuilder_drain(var builder BytesBuilder) Bytes
