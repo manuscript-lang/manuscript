@@ -8,13 +8,15 @@ Bracketed paste and the extended keyboard protocols are on while the `RawTermina
 Styling and width helpers are in `@std/cli/style.ms`; the diffed redraw is in `@std/cli/screen.ms`.
 */
 import (
+	Bytes from "@std/bytes.ms",
 	ReadStream from "@std/io/io.ms",
 
+	lossy_utf8 from "@std/internal/fs_tree.ms",
 	NativeRawTerminal,
 	msstd_terminal_capabilities,
 	msstd_terminal_raw_mode,
 	msstd_terminal_raw_terminal_close,
-	msstd_terminal_raw_terminal_read,
+	msstd_terminal_raw_terminal_read_bytes,
 	msstd_terminal_raw_terminal_set_restore,
 	msstd_terminal_raw_terminal_share,
 	msstd_terminal_raw_terminal_size,
@@ -524,13 +526,42 @@ fn resized(now TerminalSize, before TerminalSize?) Bool {
 	return false
 }
 
-// Reads text from a raw terminal's native handle and decodes it into events.
+fn scalar_width(lead UInt8) Int {
+	b := lead.to_int()
+	if (b & 248) == 240 { return 4 }
+	if (b & 240) == 224 { return 3 }
+	if (b & 224) == 192 { return 2 }
+
+	return 1
+}
+
+fn incomplete_tail(raw Bytes) Int {
+	n := raw.length()
+	limit := if n < 3 { n } else { 3 }
+	var back = 1
+
+	while back <= limit {
+		byte := raw[n - back]
+
+		if (byte.to_int() & 192) != 128 {
+			if scalar_width(byte) > back { return back }
+			return 0
+		}
+
+		back += 1
+	}
+
+	return 0
+}
+
+// Reads bytes from a raw terminal's native handle and decodes them into events.
 type TerminalEvents {
 	handle RawHandle
 	decoder TerminalDecoder
 	queue List[TerminalEvent]
 	head Int = 0
 	size TerminalSize?
+	carry Bytes = "".to_bytes()
 }
 
 fn var TerminalEvents.next() TerminalEvent?! {
@@ -562,10 +593,24 @@ fn var TerminalEvents.next() TerminalEvent?! {
 		}
 
 		waiting := self.decoder.partial()
-		text := msstd_terminal_raw_terminal_read(self.handle.native, waiting)?
+		raw := msstd_terminal_raw_terminal_read_bytes(self.handle.native, waiting)?
 
-		if text != null {
-			self.queue.extend(self.decoder.decode(text))
+		if raw != null {
+			all := if self.carry.is_empty() {
+				raw
+			} else {
+				self.carry.concat(raw)
+			}
+			tail := incomplete_tail(all)
+			complete := all.length() - tail
+			text := lossy_utf8(all.view(0, complete).clone())
+			self.carry = all.view(complete, all.length()).clone()
+
+			if not text.is_empty() {
+				self.queue.extend(self.decoder.decode(text))
+			} else if waiting {
+				self.queue.extend(self.decoder.flush())
+			}
 		} else if waiting {
 			// A quiet pause resolves a lone escape into the Escape key.
 			self.queue.extend(self.decoder.flush())
@@ -610,6 +655,7 @@ fn RawTerminal.events() ReadStream[TerminalEvent] {
 			List[TerminalEvent](),
 			0,
 			read_size(self.handle.native),
+			"".to_bytes(),
 		)
 	)
 }

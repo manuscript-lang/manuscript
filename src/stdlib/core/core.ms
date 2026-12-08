@@ -696,7 +696,11 @@ extern fn msrt_uint_to_string_radix(value UInt64, radix Int) String?
 extern fn msrt_map_reserve[K Hashable, V](var map Map[K, V], extra Int) Void
 
 // Stores `value` under `key` only when the key is absent; the map takes both.
-extern fn msrt_map_add_default[K Hashable, V](var map Map[K, V], move key K, move value V) Void
+extern fn msrt_map_add_default[K Hashable, V](
+	var map Map[K, V],
+	move key K,
+	move value V,
+) Void
 
 // Removes every entry.
 extern fn msrt_map_clear[K Hashable, V](var map Map[K, V]) Void
@@ -729,7 +733,11 @@ extern fn msrt_map_merge[K Hashable, V](var map Map[K, V], hold other Map[K, V])
 // the caller can close them.
 extern fn msrt_map_remove_take[K Hashable, V](var map Map[K, V], key K) List[V]
 
-extern fn msrt_map_add_take[K Hashable, V](var map Map[K, V], move key K, move value V) List[V]
+extern fn msrt_map_add_take[K Hashable, V](
+	var map Map[K, V],
+	move key K,
+	move value V,
+) List[V]
 
 extern fn msrt_map_clear_take[K Hashable, V](var map Map[K, V]) List[V]
 

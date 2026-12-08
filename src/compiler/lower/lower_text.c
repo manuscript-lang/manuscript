@@ -205,21 +205,41 @@ static MsName object_function(LowerFn *fn, MsName type, const char *word) {
   return lower_rt_type_op_name(fn->cx, "msstd_", ms_names_span(&fn->cx->module->names, type), ms_span_of_text(word));
 }
 
-static bool object_function_declared(const LowerFn *fn, MsName name) {
+typedef struct ObjectTarget {
+  bool external;
+  MsName name;
+  MsSymbolId symbol;
+} ObjectTarget;
+
+static bool object_function_target(const LowerFn *fn, MsName name, ObjectTarget *out) {
   const MsSpan wanted = ms_names_span(&fn->cx->module->names, name);
   if (ms_native_sig_find(wanted) != NULL) {
+    *out = (ObjectTarget){.external = true, .name = name, .symbol = 0};
     return true;
   }
   const MsSymbolList *symbols = &fn->cx->program->symbols;
-  for (size_t at = 0; at < symbols->len; at++) {
-    const MsSymbol *symbol = &symbols->ptr[at];
-    if (symbol->decl != NULL && symbol->decl->kind == MS_D_FN && symbol->decl->u.fn.external &&
+  for (MsSymbolId id = 1; id < symbols->len; id++) {
+    const MsSymbol *symbol = &symbols->ptr[id];
+    if (symbol->decl != NULL && symbol->decl->kind == MS_D_FN &&
         !ms_check_is_user_module(fn->cx->program, symbol->module) &&
         ms_span_equal(ms_names_span(fn->cx->program->names, symbol->name), wanted)) {
+      *out = (ObjectTarget){.external = symbol->decl->u.fn.external, .name = name, .symbol = id};
       return true;
     }
   }
   return false;
+}
+
+static MirValue call_object_target(LowerFn *fn, const ObjectTarget *target, const MirValue *operands,
+                                   uint32_t nargs, MirTy ret) {
+  if (target->external) {
+    return fn_runtime_call(fn, target->name, operands, nargs, ret);
+  }
+  const LowerTarget lt = lower_symbol_target(fn->cx, target->symbol);
+  const uint32_t callee = lower_instance(fn->cx, &lt, NULL, 0, &fn->subst);
+  const MirValue result = mir_b_call(&fn->b, callee, operands, nargs);
+  fn_own_result(fn, result);
+  return result;
 }
 
 static bool value_type_name(const LowerFn *fn, MirTy type, MsName *name) {
@@ -240,11 +260,11 @@ bool fn_object_negate(LowerFn *fn, MirValue operand, MirValue *out) {
   if (!value_type_name(fn, mir_b_ty(&fn->b, operand), &type)) {
     return false;
   }
-  const MsName name = object_function(fn, type, "negate");
-  if (!object_function_declared(fn, name)) {
+  ObjectTarget target;
+  if (!object_function_target(fn, object_function(fn, type, "negate"), &target)) {
     return false;
   }
-  *out = fn_runtime_call(fn, name, &operand, 1, mir_b_ty(&fn->b, operand));
+  *out = call_object_target(fn, &target, &operand, 1, mir_b_ty(&fn->b, operand));
   return true;
 }
 
@@ -254,13 +274,9 @@ bool fn_object_binary(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right,
   if (!value_type_name(fn, mir_b_ty(&fn->b, left), &type) || !object_op(op, &info)) {
     return false;
   }
-  MsName name = object_function(fn, type, info.word);
-  if (!object_function_declared(fn, name)) {
-    if (info.fallback == NULL) {
-      return false;
-    }
-    name = object_function(fn, type, info.fallback);
-    if (!object_function_declared(fn, name)) {
+  ObjectTarget target;
+  if (!object_function_target(fn, object_function(fn, type, info.word), &target)) {
+    if (info.fallback == NULL || !object_function_target(fn, object_function(fn, type, info.fallback), &target)) {
       return false;
     }
     if (op == MS_B_EQ || op == MS_B_NE) {
@@ -270,7 +286,7 @@ bool fn_object_binary(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right,
   const MirValue operands[2] = {left, right};
   const bool equality = !info.compare && (op == MS_B_EQ || op == MS_B_NE);
   const MirTy ret = info.compare ? MIR_INT : (equality ? MIR_BOOL : mir_b_ty(&fn->b, left));
-  const MirValue result = fn_runtime_call(fn, name, operands, 2, ret);
+  const MirValue result = call_object_target(fn, &target, operands, 2, ret);
   if (result == MIR_NONE) {
     *out = MIR_NONE;
   } else if (info.compare) {

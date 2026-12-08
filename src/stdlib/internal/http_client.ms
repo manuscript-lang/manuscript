@@ -281,22 +281,13 @@ type ParsedHead {
 	fields List[RawField]
 }
 
-fn decode_u32_be(b Bytes, at Int) Int {
-	return (
-		(b.get(at).to_int() * 16777216)
-		+ (b.get(at + 1).to_int() * 65536)
-		+ (b.get(at + 2).to_int() * 256)
-		+ b.get(at + 3).to_int()
-	)
-}
-
 fn decode_head(raw Bytes) ParsedHead! {
 	var records List[Bytes] = []
 	n := raw.length()
 	var at = 0
 
 	while at + 4 <= n {
-		rlen := decode_u32_be(raw, at)
+		rlen := raw.uint32_be(at).get_or(0).to_int()
 		at += 4
 		if at + rlen > n { return error(Error("malformed response head", kind: "EIO")) }
 

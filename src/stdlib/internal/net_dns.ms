@@ -130,12 +130,11 @@ fn dns_type_of_kind(kind DnsKind) Int {
 }
 
 fn get_u16(b Bytes, at Int) Int {
-	return b.get(at).to_int() * 256 + b.get(at + 1).to_int()
+	return b.uint16_be(at).get_or(0).to_int()
 }
 
 fn append_u16(var out BytesBuilder, v Int) Void {
-	out.append(((v / 256) % 256).to_uint8() or 0)
-	out.append((v % 256).to_uint8() or 0)
+	out.append_uint16_be(v.to_uint16() or 0)
 }
 
 fn build_query(id Int, name String, qtype Int) Bytes? {

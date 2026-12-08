@@ -1,15 +1,23 @@
-/* runtime/core/map.h: the map and set natives. Every function takes the address of the map value, the
- * descriptor of its key type and (for a map) of its value type; a set passes NULL for the value type. A map
- * keeps the key descriptor of the module that created it (`MsMap.desc`), so `kd` only serves a map that was
- * made without one. A function that stores a key or value takes ownership of the slot it is given; a name
- * ending in `_borrowed` borrows the key. The table itself is base/map.h. */
+/* runtime/core/map.h: the map, set, and slot natives. */
 #ifndef MS_RUNTIME_CORE_MAP_H
 #define MS_RUNTIME_CORE_MAP_H
 
+#include "base/desc.h"
 #include "base/map.h"
 
 /* ms-repr: Map collection */
 /* ms-repr: Set collection */
+
+/* ms-sig: msrt_slot_drop(d: *const TypeDesc, slot: *mut u8) @end */
+void msrt_slot_drop(const MsTypeDesc *d, uint8_t *slot);
+/* ms-sig: msrt_slot_copy(d: *const TypeDesc, src: *const u8, dst: *mut u8) @end */
+void msrt_slot_copy(const MsTypeDesc *d, const uint8_t *src, uint8_t *dst);
+/* ms-sig: msrt_slot_eq(d: *const TypeDesc, a: *const u8, b: *const u8) -> u8 @end */
+uint8_t msrt_slot_eq(const MsTypeDesc *d, const uint8_t *a, const uint8_t *b);
+/* ms-sig: msrt_slot_hash(d: *const TypeDesc, slot: *const u8) -> i64 @end */
+int64_t msrt_slot_hash(const MsTypeDesc *d, const uint8_t *slot);
+/* ms-sig: msrt_hash_combine(a: i64, b: i64) -> i64 @end */
+int64_t msrt_hash_combine(int64_t a, int64_t b);
 
 void msrt_map_new(MsMap *out);
 void msrt_map_stamp(MsMap *m, const MsTypeDesc *kd);
@@ -23,7 +31,6 @@ uint8_t msrt_map_entry_ptrs(const MsMap *m, const MsTypeDesc *kd, const MsTypeDe
 
 void msrt_map_add(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint8_t *key, uint8_t *val);
 void msrt_map_add_default(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint8_t *key, uint8_t *val);
-/* Replaces the value in a map slot: the generated `update.step` thunk of an `update` call, run with the closure. */
 typedef void (*MsUpdateFn)(uint8_t *env, uint8_t *slot);
 /* ms-sig: msrt_map_update(m: *mut MapVal, kd: KeyDesc, vd: ValDesc, key: *const u8, initial: *mut u8, step: CmpFn, env: *mut u8) @method=Map.update */
 void msrt_map_update(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const uint8_t *key, uint8_t *initial,

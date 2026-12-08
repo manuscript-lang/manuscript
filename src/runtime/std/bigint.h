@@ -1,7 +1,4 @@
-/* runtime/std/bigint.h: the @std/math BigInt natives (src/runtime/std/bigint.c). A BigInt is a runtime object
- * holding a MsBig (src/runtime/std/bignum.h); every call borrows its BigInt arguments and returns new
- * objects, so values are immutable. Failures are the MS_STATUS_* codes of ms-rt-abi; an out pointer is
- * written only on success. */
+/* runtime/std/bigint.h: Slim OpenSSL BIGNUM-backed BigInt cell and FFI bridge. */
 #ifndef MS_RUNTIME_STD_BIGINT_H
 #define MS_RUNTIME_STD_BIGINT_H
 
@@ -11,42 +8,18 @@
 
 typedef struct MsBigCell MsBigCell;
 /* ms-repr: BigInt value */
-MsBigCell *msstd_bigint_from_int(int64_t value);
-MsBigCell *msstd_bigint_from_u64(int64_t value);
-MsBigCell *msstd_bigint_from_seconds_nanos(int64_t seconds, int64_t nanoseconds);
-uint8_t msstd_bigint_parse(const MsString *text, int64_t radix, uint8_t has_max, int64_t max,
-                           MsBigCell **out);
-MsBigCell *msstd_bigint_add(const MsBigCell *a, const MsBigCell *other);
-MsBigCell *msstd_bigint_subtract(const MsBigCell *a, const MsBigCell *other);
-MsBigCell *msstd_bigint_multiply(const MsBigCell *a, const MsBigCell *other);
-MsBigCell *msstd_bigint_gcd(const MsBigCell *a, const MsBigCell *other);
-MsBigCell *msstd_bigint_lcm(const MsBigCell *a, const MsBigCell *other);
-uint8_t msstd_bigint_sqrt(const MsBigCell *a, MsBigCell **out);
-uint8_t msstd_bigint_pow_mod(const MsBigCell *a, const MsBigCell *exponent, const MsBigCell *modulus,
-                             MsBigCell **out);
-uint8_t msstd_bigint_inverse_mod(const MsBigCell *a, const MsBigCell *modulus, MsBigCell **out);
-MsBigCell *msstd_bigint_bit_and(const MsBigCell *a, const MsBigCell *other);
-MsBigCell *msstd_bigint_bit_or(const MsBigCell *a, const MsBigCell *other);
-MsBigCell *msstd_bigint_bit_xor(const MsBigCell *a, const MsBigCell *other);
-uint8_t msstd_bigint_divide(const MsBigCell *a, const MsBigCell *other, MsBigCell **out);
-uint8_t msstd_bigint_remainder(const MsBigCell *a, const MsBigCell *other, MsBigCell **out);
-MsBigCell *msstd_bigint_quotient(const MsBigCell *a, const MsBigCell *other);
-MsBigCell *msstd_bigint_modulo(const MsBigCell *a, const MsBigCell *other);
-int64_t msstd_bigint_compare(const MsBigCell *a, const MsBigCell *other);
-MsBigCell *msstd_bigint_bit_not(const MsBigCell *a);
-MsBigCell *msstd_bigint_negate(const MsBigCell *a);
-MsBigCell *msstd_bigint_abs(const MsBigCell *a);
-int64_t msstd_bigint_sign(const MsBigCell *a);
-uint8_t msstd_bigint_pow(const MsBigCell *a, int64_t exponent, MsBigCell **out);
-uint8_t msstd_bigint_shift_left(const MsBigCell *a, int64_t count, MsBigCell **out);
-uint8_t msstd_bigint_shift_right(const MsBigCell *a, int64_t count, MsBigCell **out);
-double msstd_bigint_to_float(const MsBigCell *a);
-uint8_t msstd_bigint_to_int(const MsBigCell *a, int64_t *out);
-/* `BigInt.to_string()`: the decimal digits. */
+
+void *ms_big_bn_dup(const MsBigCell *a);
+
+const void *msstd_big_bn(const MsBigCell *a);
+MsBigCell *msstd_big_wrap(void *bn);
+void *msstd_bn_ctx(void);
+void msstd_bn_must(int32_t ok);
+uint8_t msstd_bn_is_no_inverse(void);
+
+uint8_t msstd_bigint_equal(const MsBigCell *a, const MsBigCell *b);
 void msrt_bigint_to_string(const MsBigCell *a, MsString *out);
-void msstd_bigint_to_string_radix(const MsBigCell *a, int64_t radix, MsString *out);
-uint8_t msstd_bigint_equal(const MsBigCell *a, const MsBigCell *other);
-/* Equal values hash alike: the sign and the magnitude's digits (the value-shape walk's hash, not a Manuscript API). */
 uint64_t ms_bigint_hash(const MsBigCell *a);
+uint8_t ms_bigint_parse_dec(const MsString *text, MsBigCell **out);
 
 #endif

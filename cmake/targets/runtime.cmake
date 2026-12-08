@@ -44,10 +44,7 @@ add_custom_command(
 # Value natives of the runtime core: strings, bytes, lists, maps, numbers and text formatting.
 ms_library(ms_values runtime/core
   SOURCES
-    bytes.c bytes_text.c index_fault.c list.c list_derive.c list_edit.c list_fault.c
-    map.c num.c num_text.c set.c slot.c sort.c sort_ints.c string_case.c
-    string_cut.c string_lists.c string_join.c string_make.c string_normalize.c string_quote.c string_query.c
-    string_split.c ${ucd_c}
+    bytes.c list.c map.c num.c string.c string_split.c ${ucd_c}
   LINK ms_base)
 
 # The process entry: msrt_start, the arguments, the exit and stop hooks.
@@ -60,14 +57,13 @@ ms_library(ms_entry runtime/entry
 # Natives of the standard library modules, built on base and the vendored libraries.
 ms_library(ms_std_text runtime/std
   SOURCES
-    regex_abi.c regex_engine.c regex_replace.c regex_scan.c regex_screen.c regex_text.c shape_equal.c shape_text.c
+    regex_rt.c shape.c
   LINK ms_base ms_values pcre2)
 
-# @std/data: json (scanner, document handle, tree builder, writer), encoding and html.
+# @std/data: json (scanner, reader, writer) and base64.
 ms_library(ms_std_data runtime/std
   SOURCES
-    json_doc.c json_scalar.c json_scan.c json_tree.c json_write.c shape_json_write.c shape_json_read.c
-    encoding.c
+    json_read.c json_write.c
   LINK ms_base ms_values ms_std_text)
 
 # @std/time: embedded zone database (tzdata.bin, built by tools/tzdata/pack.py).
@@ -88,29 +84,22 @@ ms_library(ms_std_random runtime/std
   SOURCES
     random.c)
 
-# @std/math BigInt and Decimal: arbitrary-precision integers on libcrypto's BIGNUM, with an NTT multiply for wide products.
+# @std/math BigInt and Decimal: arbitrary-precision integers on libcrypto's BIGNUM.
 ms_library(ms_std_bignum runtime/std
   SOURCES
-    bignum.c bignum_ntt.c bignum_text.c bigint.c decimal.c decimal_text.c
+    bigint.c decimal.c
   LINK ms_base ms_values ms_std_text openssl_crypto m)
 
-# @std/os/system and the process environment: host names, users, CPUs, memory, priorities and network interfaces, one libuv call each (no event loop).
-ms_library(ms_std_system runtime/std
-  SOURCES
-    system.c process_env.c
-  LINK ms_base ms_values uv)
-
-# @std/process natives that need the scheduler or the OS beyond libuv: ids, groups, title, usage, signal watchers.
+# @std/os/system, environment, child processes, signals, and process queries.
 ms_library(ms_std_process runtime/std
   SOURCES
-    fail.c process.c process_memory.c signals.c command.c child.c run.c spawn.c
+    fail.c system.c process_memory.c proc.c
   LINK ms_base ms_values ms_sys ms_io ms_core ms_entry ms_std_fs uv)
 
-# @std/fs natives that work on paths: whole files, metadata, listing, directories, removal, links, attributes.
+# @std/fs, descriptor streams, and raw terminal natives.
 ms_library(ms_std_fs runtime/std
   SOURCES
-    fs_job.c fs_read.c fs_stat.c fs_ops.c fs_dir.c stream.c file.c fs_watch.c io.c
-    streams.c terminal.c terminal_read.c
+    fs.c fs_watch.c streams.c terminal.c
   LINK ms_base ms_sys ms_io ms_core uv ms_std_process)
 
 # @std/net: consolidated libuv/OpenSSL/curl/HTTP-server runtime bridge.
@@ -149,7 +138,7 @@ add_test(NAME std_psl COMMAND http_psl_unit)
 # Everything a program links, in one name.
 add_library(ms_runtime INTERFACE)
 target_link_libraries(ms_runtime INTERFACE ms_abi ms_sys ms_io ms_core ms_entry ms_values ms_std_text ms_std_data
-  ms_std_time m ms_std_random openssl_crypto ms_std_bignum ms_std_system
+  ms_std_time m ms_std_random openssl_crypto ms_std_bignum
   ms_std_net ms_std_process ms_std_fs zlib)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND MS_LIBC STREQUAL "glibc")
   # The process entry, the stat family and aarch64 pthread_atfork that glibc 2.28 lacks; for program links, never for ms itself.

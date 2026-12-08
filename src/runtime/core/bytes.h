@@ -1,5 +1,4 @@
-/* runtime/core/bytes.h: Bytes values, the byte builder and the string builder. A Bytes value is an MsList of
- * one-byte elements; a result that can fail reports through the status protocol (abi/status.h). */
+/* runtime/core/bytes.h: Bytes and BytesBuilder runtime natives. */
 #ifndef MS_RUNTIME_CORE_BYTES_H
 #define MS_RUNTIME_CORE_BYTES_H
 
@@ -7,24 +6,22 @@
 #include "base/bytes.h"
 #include "base/string.h"
 
+/* ms-repr: Bytes bytes_buffer */
+/* ms-repr: BytesBuilder bytes_buffer */
 /* ms-op: msrt_bytes_length list_len */
 /* ms-op: msrt_bytes_is_empty list_is_empty */
+/* ms-op: msrt_bytesbuilder_length list_len */
+
 const uint8_t *msrt_bytes_data(const MsList *b);
 int64_t msrt_bytes_find(const MsList *b, const MsList *v);
 int64_t msrt_bytes_rfind(const MsList *b, const MsList *v);
 void msrt_bytes_copy(const MsList *b, MsList *out);
 uint8_t msrt_bytes_index_of_byte(const MsList *b, int64_t value, int64_t start, int64_t *out);
-uint8_t msrt_bytes_slice(const MsList *b, int64_t start, int64_t end, MsList *out);
 /* ms-sig: msrt_bytes_view(b: *const VecVal, start: i64, end: i64, out: *mut VecVal)
  * @method=BytesBuilder.view */
 void msrt_bytes_view(const MsList *b, int64_t start, int64_t end, MsList *out);
-void msrt_bytes_with_value(const MsList *b, int64_t index, int64_t value, MsList *out);
 void msrt_bytes_concat(const MsList *a, const MsList *b, MsList *out);
 void msrt_bytes_concat_grow(MsList *a, const MsList *b, MsList *out);
-void msrt_bytes_split(const MsList *b, const MsList *sep, MsList *out);
-/* ms-repr: Bytes bytes_buffer */
-/* ms-repr: BytesBuilder bytes_buffer */
-void msrt_bytes_join(const MsList *parts, MsList *out);
 void msrt_bytes_from_ints(const MsList *values, MsList *out);
 /* ms-sig: msrt_bytes_append(b: *mut VecVal, value: i64) @method=BytesBuilder.append @end */
 void msrt_bytes_append(MsList *b, int64_t value);
@@ -33,25 +30,17 @@ void msrt_bytes_append(MsList *b, int64_t value);
 void msrt_bytes_extend(MsList *b, const MsList *values);
 void msrt_bytes_builder_with_capacity(int64_t capacity, MsList *out);
 uint8_t msrt_bytes_read_word(const MsList *b, int64_t at, int64_t width, uint8_t little, int64_t *out);
-
 uint8_t msrt_bytes_decode_utf8(const MsList *b, MsString *out);
-/* The Bytes dies at the call: the string reuses its buffer, and invalid input frees it. */
 /* ms-sig: msrt_bytes_decode_utf8_take(b: *mut VecVal, out: *mut StrVal) -> u8
  * @method=Bytes.into_string,BytesBuilder.drain_string @end */
 uint8_t msrt_bytes_decode_utf8_take(MsList *b, MsString *out);
 uint8_t msrt_bytes_decode_utf8_range(const MsList *b, int64_t start, int64_t end, MsString *out);
-
-/* The bytes of a BytesBuilder moved out: `build` and `drain` consume or reset the builder. */
 /* ms-sig: msrt_bytesbuilder_build(b: *mut VecVal, out: *mut VecVal)
  * @method=BytesBuilder.build,BytesBuilder.drain */
 void msrt_bytesbuilder_build(MsList *b, MsList *out);
-
-/* ms-op: msrt_bytesbuilder_length list_len */
 void msrt_bytesbuilder_clear(MsList *b);
 void msrt_bytesbuilder_reserve(MsList *b, int64_t extra);
 void msrt_bytesbuilder_set(MsList *b, int64_t index, int64_t value);
-
-/* Copies `len` bytes from `src` into fresh Bytes (empty when `len <= 0`). */
 void msrt_bytes_from_ptr(const uint8_t *src, int64_t len, MsList *out);
 
 #endif

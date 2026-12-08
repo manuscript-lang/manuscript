@@ -410,18 +410,18 @@ fn var WsDecoder.step_header() WsPollResult? {
 	var length = short_len
 
 	if short_len == 126 {
-		length = self.byte_at(2) * 256 + self.byte_at(3)
+		length = (
+			self
+			.input
+			.view(self.start + 2, self.start + 4)
+			.uint16_be(0)
+			.get_or(0)
+		).to_int()
 	} else if short_len == 127 {
-		if self.byte_at(2) >= 128 { return self.fail_limit() }
+		wide := self.input.view(self.start + 2, self.start + 10).int64_be(0).get_or(-1)
+		if wide < 0 { return self.fail_limit() }
 
-		length = 0
-
-		var i = 0
-
-		while i < 8 {
-			length = length * 256 + self.byte_at(2 + i)
-			i += 1
-		}
+		length = wide
 	}
 
 	if (short_len == 126 and length < 126) or (short_len == 127 and length < 65536) {
@@ -521,7 +521,7 @@ fn var WsDecoder.control_event() WsPollResult {
 			return self.fail_text("close payload has one byte")
 		}
 
-		code := payload.get(0).to_int() * 256 + payload.get(1).to_int()
+		code := payload.uint16_be(0).get_or(0).to_int()
 		if not valid_received_close_code(code) {
 			return self.fail_text(f"bad close code {code}")
 		}
@@ -896,8 +896,7 @@ fn ws_format_close(code Int, reason Bytes) Bytes {
 	if code == WS_CLOSE_NO_STATUS { return Bytes([]) }
 
 	var out = BytesBuilder()
-	out.append((code / 256 % 256).to_uint8() or 0)
-	out.append((code % 256).to_uint8() or 0)
+	out.append_uint16_be(code.to_uint16() or 0)
 	out.append_bytes(reason)
 	return out.build()
 }
@@ -932,8 +931,7 @@ fn append_frame(
 		out.append((mask_bit + plen).to_uint8() or 0)
 	} else if plen <= 65535 {
 		out.append((mask_bit + 126).to_uint8() or 0)
-		out.append((plen / 256 % 256).to_uint8() or 0)
-		out.append((plen % 256).to_uint8() or 0)
+		out.append_uint16_be(plen.to_uint16() or 0)
 	} else {
 		out.append((mask_bit + 127).to_uint8() or 0)
 		out.append_int64_be(plen)
