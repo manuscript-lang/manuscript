@@ -10,41 +10,41 @@ import (
 
 	msstd_process_working_directory from "@std/internal/env.ms",
 	msstd_fs_canonicalize,
-	msstd_fs_chmod,
-	msstd_fs_create_directory,
-	msstd_fs_create_link,
-	msstd_fs_file_chmod,
 	msstd_fs_file_clone_into,
-	msstd_fs_file_stat,
-	msstd_fs_open,
 	msstd_fs_read_link,
-	msstd_fs_remove,
-	msstd_fs_scandir,
 	msstd_fs_set_times,
-	msstd_fs_stat,
 	msstd_io_close,
 	msstd_io_read,
 	msstd_io_write_bytes from "@std/internal/fs.ms",
+	fs_chmod,
+	fs_create_directory,
+	fs_create_link,
+	fs_file_chmod,
+	fs_file_stat,
+	fs_open_raw,
+	fs_remove,
+	fs_scandir_names,
+	fs_stat from "@std/internal/fs_ops.ms",
 	CompiledGlob, compile_glob_raw, match_glob_raw from "@std/internal/path_glob.ms",
 	path_host_windows from "@std/internal/path_host.ms",
 )
 
 FS_MAX_DEPTH := 1024
 COPY_CHUNK_BYTES := 65536
-LIMIT_UNBOUNDED := 9223372036854775807
+export LIMIT_UNBOUNDED := 9223372036854775807
 PREFIX_NONE := 0
 PREFIX_DISK := 1
 PREFIX_OTHER := 2
 
-fn invalid_fs() Error {
+export fn invalid_fs() Error {
 	return Error("invalid input", kind: "EINVAL")
 }
 
-fn overflow_fs() Error {
+export fn overflow_fs() Error {
 	return Error("limit exceeded", kind: "EOVERFLOW")
 }
 
-fn exists_fs() Error {
+export fn exists_fs() Error {
 	return Error("already exists", kind: "EEXIST")
 }
 
@@ -74,7 +74,7 @@ fn fs_words(kind String) String {
 	return "-"
 }
 
-fn wrap_fs_error(cause Error, detail String) Error {
+export fn wrap_fs_error(cause Error, detail String) Error {
 	kind := cause.kind.clone() or ""
 	if kind == "EIO" or kind.is_empty() or detail.is_empty() { return cause.clone() }
 
@@ -84,7 +84,7 @@ fn wrap_fs_error(cause Error, detail String) Error {
 	return Error(f"{words}: {detail}", kind: kind)
 }
 
-fn lossy_utf8(raw Bytes) String {
+export fn lossy_utf8(raw Bytes) String {
 	valid := raw.decode_utf8()
 	if valid != null { return valid }
 
@@ -109,7 +109,7 @@ fn lossy_utf8(raw Bytes) String {
 	return out.drain_string() or ""
 }
 
-fn valid_fs_bytes(raw Bytes) Bool {
+export fn valid_fs_bytes(raw Bytes) Bool {
 	return not raw.is_empty() and raw.index_of_byte(0) == null
 }
 
@@ -245,7 +245,7 @@ fn prefix_is_absolute(p ParsedPrefix, windows Bool) Bool {
 	return p.kind != PREFIX_NONE and (p.physical_root or p.implicit_root)
 }
 
-fn bytes_is_absolute(path Bytes) Bool {
+export fn bytes_is_absolute(path Bytes) Bool {
 	windows := path_host_windows()
 	return prefix_is_absolute(parse_prefix(path, windows), windows)
 }
@@ -332,15 +332,15 @@ fn clean_elements(path Bytes, drop Int) Bytes {
 	return out.build()
 }
 
-fn bytes_clean(path Bytes) Bytes {
+export fn bytes_clean(path Bytes) Bytes {
 	return clean_elements(path, 0)
 }
 
-fn bytes_dirname(path Bytes) Bytes {
+export fn bytes_dirname(path Bytes) Bytes {
 	return clean_elements(path, 1)
 }
 
-fn bytes_basename(path Bytes) Bytes {
+export fn bytes_basename(path Bytes) Bytes {
 	windows := path_host_windows()
 	p := parse_prefix(path, windows)
 	elems := collect_raw_elements(path, p.body, windows, p.verbatim)
@@ -373,7 +373,7 @@ fn bytes_to_slashes(path Bytes) Bytes {
 	return out.build()
 }
 
-fn bytes_join(first, second Bytes) Bytes {
+export fn bytes_join(first, second Bytes) Bytes {
 	if first.is_empty() {
 		if second.is_empty() { return Bytes([]) }
 		return bytes_clean(second)
@@ -521,7 +521,7 @@ fn fs_relative_bytes(root, path Bytes) Bytes {
 	return out.build()
 }
 
-fn compare_bytes(a, b Bytes) Int {
+export fn compare_bytes(a, b Bytes) Int {
 	la := a.length()
 	lb := b.length()
 	n := if la < lb { la } else { lb }
@@ -536,7 +536,7 @@ fn compare_bytes(a, b Bytes) Int {
 	return la - lb
 }
 
-fn same_file(a, b FileInfo) Bool {
+export fn same_file(a, b FileInfo) Bool {
 	return a.device == b.device and a.inode == b.inode
 }
 
@@ -680,7 +680,7 @@ fn collect_starts(root Bytes, patterns List[String]) List[Bytes] {
 
 	for pat in patterns {
 		base := pattern_base(root, pat)
-		st := msstd_fs_stat(base, false)
+		st := fs_stat(base, false)
 
 		if info := st {
 			if info.is_directory() {
@@ -733,7 +733,7 @@ type GlobFound {
 }
 
 fn is_target_directory(path Bytes) Bool {
-	st := msstd_fs_stat(path, true)
+	st := fs_stat(path, true)
 	if info := st { return info.is_directory() }
 
 	return false
@@ -754,7 +754,7 @@ fn var GlobWalk.walk_children(
 	depth Int,
 	exclude (fn(PathEntry) Bool)?,
 ) Void! {
-	children := msstd_fs_scandir(path)?
+	children := fs_scandir_names(path)?
 
 	for child in children {
 		child_path := bytes_join(path, child)
@@ -784,7 +784,7 @@ fn var GlobWalk.visit_path(path Bytes, depth Int, exclude (fn(PathEntry) Bool)?)
 
 	self.remaining -= 1
 
-	info := msstd_fs_stat(path, false)?
+	info := fs_stat(path, false)?
 	dir_flag := info.is_directory()
 	sym_flag := info.is_symlink()
 	rel := lossy_utf8(fs_relative_bytes(self.root, path))
@@ -820,7 +820,7 @@ fn var GlobWalk.visit_path(path Bytes, depth Int, exclude (fn(PathEntry) Bool)?)
 	var should_enter = dir_flag
 
 	if sym_flag and self.follow_links {
-		target := msstd_fs_stat(path, true)
+		target := fs_stat(path, true)
 
 		if t_info := target {
 			should_enter = t_info.is_directory()
@@ -913,7 +913,7 @@ export fn fs_glob_entries(
 fn remove_ignoring_missing(path Bytes) Void! {
 	if not valid_fs_bytes(path) { return error(invalid_fs()) }
 
-	res := msstd_fs_remove(path, false)
+	res := fs_remove(path, false)
 
 	if res.is_error() {
 		cause := res.err()
@@ -935,7 +935,7 @@ fn source_canonical(source Bytes, dereference Bool) Bytes! {
 	if not valid_fs_bytes(source) { return error(invalid_fs()) }
 
 	if not dereference {
-		st := msstd_fs_stat(source, false)
+		st := fs_stat(source, false)
 		if info := st {
 			if info.is_symlink() { return canonical_by_parent(source) }
 		}
@@ -966,7 +966,7 @@ fn resolve_destination(destination Bytes) Bytes! {
 	while true {
 		if not valid_fs_bytes(ancestor) { return error(invalid_fs()) }
 
-		st := msstd_fs_stat(ancestor, false)
+		st := fs_stat(ancestor, false)
 		if st.is_ok() { break }
 
 		cause := st.err()
@@ -989,7 +989,7 @@ fn resolve_destination(destination Bytes) Bytes! {
 fn destination_state(destination Bytes) FileInfo?! {
 	if not valid_fs_bytes(destination) { return error(invalid_fs()) }
 
-	st := msstd_fs_stat(destination, false)
+	st := fs_stat(destination, false)
 	if info := st { return ok(info.clone()) }
 
 	cause := st.err()
@@ -1008,7 +1008,7 @@ fn copy_link(source, destination Bytes, exists, verbatim Bool) Void! {
 	}
 
 	if exists { remove_ignoring_missing(destination)? }
-	return msstd_fs_create_link(destination, link)
+	return fs_create_link(destination, link)
 }
 
 type Copier {
@@ -1024,8 +1024,8 @@ fn var Copier.copy_file_bytes(
 	exists Bool,
 	options CopyOptions,
 ) Void! {
-	input := msstd_fs_open(source, "r", 0)?
-	acquired := msstd_fs_file_stat(input)?
+	input := fs_open_raw(source, "r", 0)?
+	acquired := fs_file_stat(input)?
 
 	if not same_file(info, acquired) {
 		void msstd_io_close(input)
@@ -1034,14 +1034,14 @@ fn var Copier.copy_file_bytes(
 
 	if exists { remove_ignoring_missing(destination)? }
 
-	var output = msstd_fs_open(destination, "wx", info.permissions)?
+	var output = fs_open_raw(destination, "wx", info.permissions)?
 	var cloned = false
 
 	if options.clone != CloneMode.Off {
 		cl_res := msstd_fs_file_clone_into(output, input)
 
 		if cl_res.is_ok() {
-			made := msstd_fs_file_stat(output)?
+			made := fs_file_stat(output)?
 
 			if made.size > self.bytes {
 				void msstd_io_close(output)
@@ -1053,14 +1053,14 @@ fn var Copier.copy_file_bytes(
 			cloned = true
 		} else {
 			void msstd_io_close(output)
-			void msstd_fs_remove(destination, false)
+			void fs_remove(destination, false)
 
 			if options.clone == CloneMode.Require {
 				void msstd_io_close(input)
 				return cl_res
 			}
 
-			output = msstd_fs_open(destination, "wx", info.permissions)?
+			output = fs_open_raw(destination, "wx", info.permissions)?
 		}
 	}
 
@@ -1081,12 +1081,12 @@ fn var Copier.copy_file_bytes(
 			self.bytes -= chunk.length()
 		}
 
-		msstd_fs_file_chmod(output, info.permissions)?
+		fs_file_chmod(output, info.permissions)?
 	}
 
 	msstd_io_close(output)?
 	void msstd_io_close(input)
-	msstd_fs_chmod(destination, info.permissions, true)?
+	fs_chmod(destination, info.permissions, true)?
 	if options.preserve_timestamps {
 		msstd_fs_set_times(destination, info.accessed, info.modified, true)?
 	}
@@ -1132,7 +1132,7 @@ fn var Copier.copy_directory(
 	if not exists {
 		if not valid_fs_bytes(destination) { return error(invalid_fs()) }
 
-		msstd_fs_create_directory(destination, false)?
+		fs_create_directory(destination, false)?
 	}
 
 	self.ancestors.append(canon)
@@ -1141,7 +1141,7 @@ fn var Copier.copy_directory(
 	_popped := self.ancestors.pop()
 	if children_res.is_error() { return children_res }
 
-	if not exists { msstd_fs_chmod(destination, info.permissions, true)? }
+	if not exists { fs_chmod(destination, info.permissions, true)? }
 	if options.preserve_timestamps {
 		msstd_fs_set_times(destination, info.accessed, info.modified, true)?
 	}
@@ -1153,7 +1153,7 @@ fn var Copier.copy_children(
 	depth Int,
 	options CopyOptions,
 ) Void! {
-	children := msstd_fs_scandir(source)?
+	children := fs_scandir_names(source)?
 
 	for child in children {
 		from := bytes_join(source, child)
@@ -1178,8 +1178,8 @@ fn var Copier.copy_entry(
 	}
 	if not valid_fs_bytes(source) { return error(invalid_fs()) }
 
-	var info = msstd_fs_stat(source, false)?
-	if options.dereference { info = msstd_fs_stat(source, true)? }
+	var info = fs_stat(source, false)?
+	if options.dereference { info = fs_stat(source, true)? }
 
 	previous := destination_state(destination)?
 	if previous != null {

@@ -9,7 +9,7 @@
 
 #include "runtime/core/fault.h"
 #include "runtime/std/streams.h"
-#include "runtime/std/fs_job.h"
+#include "runtime/std/fs.h"
 
 #include <uv.h>
 

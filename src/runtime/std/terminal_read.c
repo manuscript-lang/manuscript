@@ -9,7 +9,7 @@
 #include "runtime/core/unwind.h"
 #include "runtime/io/pool.h"
 #include "runtime/std/fail.h"
-#include "runtime/std/fs_job.h"
+#include "runtime/std/fs.h"
 #include "runtime/std/terminal_state.h"
 
 enum { READ_CAPACITY = 4096, QUICK_WAIT_MS = 40 };

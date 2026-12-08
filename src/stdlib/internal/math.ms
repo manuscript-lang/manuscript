@@ -62,6 +62,10 @@ export extern fn msstd_bigint_negate(hold value BigInt) BigInt
 
 export extern fn msstd_bigint_from_int(value Int) BigInt
 
+export extern fn msstd_bigint_from_u64(value Int) BigInt
+
+export extern fn msstd_bigint_from_seconds_nanos(seconds, nanoseconds Int) BigInt
+
 export extern fn msrt_bigint_to_string(hold value BigInt) String
 
 export extern fn msstd_big_sign(hold value BigInt) Int

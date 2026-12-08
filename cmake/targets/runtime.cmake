@@ -108,8 +108,7 @@ ms_library(ms_std_process runtime/std
 # @std/fs natives that work on paths: whole files, metadata, listing, directories, removal, links, attributes.
 ms_library(ms_std_fs runtime/std
   SOURCES
-    fs_job.c fs_read.c fs_stat.c fs_ops.c fs_dir.c stream.c file.c fs_watch.c io.c
-    streams.c terminal.c terminal_read.c
+    fs.c fs_watch.c streams.c terminal.c terminal_read.c
   LINK ms_base ms_sys ms_io ms_core uv ms_std_process)
 
 # @std/net: consolidated libuv/OpenSSL/curl/HTTP-server runtime bridge.

@@ -5,7 +5,7 @@
 
 #include "base/alloc.h"
 #include "runtime/core/task.h"
-#include "runtime/std/fs_job.h"
+#include "runtime/std/fs.h"
 
 enum { CHUNK_BYTES = 64 * 1024, EXIT_DELAY_MS = 1000 };
 
