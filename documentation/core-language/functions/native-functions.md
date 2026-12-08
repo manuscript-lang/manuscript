@@ -51,14 +51,14 @@ test "C pointers pass to C as is" {
     numbers := calloc(2, 4)
     expect_true(numbers != null)?
     if numbers != null {
-        numbers.at(1).write(7)
-        expect_equal(numbers.at(1).read(), 7)?
+        expect_equal(numbers.as_const().read(), 0)?
+        expect_equal(numbers.as_const().copy(2).length(), 2)?
         free(numbers)
     }
 }
 ```
 
-`p.read()`, `p.write(value)` (on `Ptr[T]` only), and `p.at(index)` work on C values (sized numbers, `Int`, `Float`, `Bool`, `Ptr?`/`ConstPtr?`) and C structs, using unaligned loads and stores. `p.at(index)` is C's `p + index`, `p.as_const()` widens `Ptr[T]` to `ConstPtr[T]`, and `p.address()` returns the address as `UInt64` (one-way). Inside an `extern fn` call argument, `pointer_to(x)`, `const_pointer_to(x)`, `bytes_ptr(b)`, and `list_ptr(xs)` pass temporary C pointers without allowing them to escape. There is no pointer cast. As in C, a `Ptr[T]` or `ConstPtr[T]` stands for a `void*` parameter (`Ptr[Void]`, `ConstPtr[Void]`) of an `extern fn` call, and a `Ptr[Void]` that C returns converts to a `Ptr[T]` where you declare the type (`typed Ptr[Int32] := raw`). A read-only pointer never becomes mutable.
+A raw pointer is a handle you pass to C, so safe code never steps through or writes into memory by address. `p.read()` reads the one element a pointer points at, and `p.copy(count)` copies `count` elements into a `List`; both work on C values (sized numbers, `Int`, `Float`, `Bool`, `Ptr?`/`ConstPtr?`) and C structs, using unaligned loads, and `count` is your claim about the memory. There is no `write` and no stepping: to write memory, use a `CMemory` (bounds-checked `get` and `set`), or let a C function do the write. `p.at(index)`, C's `p + index`, only offsets a pointer inside an `extern fn` call argument. Wrap C code in a small module of your own and export safe types, so raw pointers stay inside it. `p.as_const()` widens `Ptr[T]` to `ConstPtr[T]`, and `p.address()` returns the address as `UInt64` (one-way). Inside an `extern fn` call argument, `pointer_to(x)`, `const_pointer_to(x)`, `bytes_ptr(b)`, and `list_ptr(xs)` pass temporary C pointers without allowing them to escape. There is no pointer cast. As in C, a `Ptr[T]` or `ConstPtr[T]` stands for a `void*` parameter (`Ptr[Void]`, `ConstPtr[Void]`) of an `extern fn` call, and a `Ptr[Void]` that C returns converts to a `Ptr[T]` where you declare the type (`typed Ptr[Int32] := raw`). A read-only pointer never becomes mutable.
 
 An `extern type` with fields is a C struct: its fields are laid out as C lays them out, in declaration order, and it passes to and from C by value, as the platform's C calling convention says, up to 16 bytes; a bigger one goes through a `Ptr`. Its fields are sized numbers, `Int`, `Float`, `Bool`, `Ptr?`/`ConstPtr?`, and other C structs. C's `div` returns its `div_t` by value:
 

@@ -3,7 +3,13 @@
 // ms: allow_effect ffi
 import (
 	Bytes from "@std/bytes.ms",
-	ConstPtr, Ptr, bytes_ptr, const_pointer_to, list_ptr, pointer_to from "@std/c.ms",
+	ConstPtr,
+	Ptr,
+	bytes_ptr,
+	c_memory,
+	const_pointer_to,
+	list_ptr,
+	pointer_to from "@std/c.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 )
 
@@ -22,8 +28,6 @@ extern fn fputc(value Int32, file Ptr[CFile]) Int32
 extern fn fclose(file Ptr[CFile]) Int32
 
 extern fn calloc(count, size UInt64) Ptr[Int32]?
-
-extern fn malloc(size UInt64) Ptr[Void]?
 
 extern fn free(memory Ptr[Void]?) Void
 
@@ -55,53 +59,40 @@ test "a nullable C handle behind a Ptr narrows and is never freed by Manuscript"
 	expect_true(none == null)?
 }
 
-test "Ptr and ConstPtr read, write, and at" {
+test "ConstPtr reads one element and copies a counted run" {
 	numbers := calloc(4, 4)
 	expect_true(numbers != null)?
 
 	if numbers != null {
-		for index in 0..4 {
-			numbers.at(index).write((index * 10 - 15).to_int32() or 0)
-		}
+		var src List[Int32] = [-15, -5, 5, 15]
+		void memcpy(numbers, list_ptr(src), 16)
 
-		var sum = 0
 		ro := numbers.as_const()
-		for index in 0..4 {
-			sum += ro.at(index).read().to_int()
-		}
-		expect_equal(sum, 0)?
-		expect_equal(ro.at(3).read(), 15)?
-		expect_equal(ro.at(3).at(-2).read(), -5)?
-		expect_equal(ro.at(2).address() - ro.address(), 8)?
+		expect_equal(ro.read(), -15)?
+		expect_equal(ro.copy(4), src)?
+		expect_equal(ro.copy(0).length(), 0)?
+		expect_equal(memcmp(ro.at(2), list_ptr(src).at(2).as_const(), 8), 0)?
 		free(numbers)
 	}
 }
 
-test "Ptr reads and writes Float32 and C structs" {
-	raw := malloc(16)
-	expect_true(raw != null)?
+test "CMemory holds Float32 and C structs" {
+	var floats = c_memory[Float32](2)?
+	floats.set(0, 1.25)
+	floats.set(1, -2.5)
+	expect_equal(floats.get(0), 1.25)?
+	expect_equal(floats.get(1), -2.5)?
 
-	if raw != null {
-		floats Ptr[Float32] := raw
-		floats.write(1.25)
-		floats.at(1).write(-2.5)
-		expect_equal(floats.read(), 1.25)?
-		expect_equal(floats.at(1).read(), -2.5)?
-		expect_equal(floats.at(1).at(-1).read(), 1.25)?
+	var pairs = c_memory[Pair32](2)?
+	pairs.set(0, Pair32(10, -20))
+	pairs.set(1, Pair32(30, 40))
 
-		// C struct read/write/at through Ptr.
-		pairs Ptr[Pair32] := raw
-		pairs.write(Pair32(10, -20))
-		pairs.at(1).write(Pair32(30, 40))
-
-		p0 := pairs.read()
-		p1 := pairs.as_const().at(1).read()
-		expect_equal(p0.a, 10)?
-		expect_equal(p0.b, -20)?
-		expect_equal(p1.a, 30)?
-		expect_equal(p1.b, 40)?
-		free(raw)
-	}
+	p0 := pairs.get(0)
+	p1 := pairs.get(1)
+	expect_equal(p0.a, 10)?
+	expect_equal(p0.b, -20)?
+	expect_equal(p1.a, 30)?
+	expect_equal(p1.b, 40)?
 }
 
 test "pointer_to, const_pointer_to, bytes_ptr, and list_ptr cross C cleanly" {
