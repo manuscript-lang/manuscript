@@ -171,7 +171,6 @@ void rg_fa_free(RgFa *fa);
 /* ---- length origins (opt_range_len.c) ---- */
 
 MirValue *rg_length_origins(MsArena *arena, const MirModule *m, const MirFunc *f);
-void rg_alias_loop_lists(MsArena *scratch, const MirModule *m, const MirFunc *f, MirValue *lengths);
 void rg_counted_lists(const RgFa *fa, MirValue *lenof);
 
 /* ---- proofs (opt_range_prove.c) ---- */

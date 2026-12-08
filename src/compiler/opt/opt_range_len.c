@@ -629,60 +629,6 @@ MirValue *rg_length_origins(MsArena *arena, const MirModule *m, const MirFunc *f
 /* ---- byte lists ---- */
 
 
-/* ---- loop lists ---- */
-
-/* The one value a block parameter receives other than itself: MIR_NONE - 1 once two differ. */
-#define RL_MANY (MIR_NONE - 1)
-
-static void rl_note_source(const MirModule *m, const MirFunc *f, const MirTarget *t,
-             uint32_t *source) {
-  const MirBlockData *to = &f->blocks.ptr[t->block];
-  for (uint32_t j = 0; j < t->nargs && j < to->params.len; j++) {
-    const MirValue p = to->params.ptr[j].value, a = t->args[j];
-    if (a == p || f->values.ptr[a] != f->values.ptr[p] ||
-      mir_ty_data(m, f->values.ptr[a])->kind != MK_LIST) {
-      continue;
-    }
-    if (source[p] == MIR_NONE) {
-      source[p] = a;
-    } else if (source[p] != a) {
-      source[p] = RL_MANY;
-    }
-  }
-}
-
-/* A block parameter that only ever receives one other value (or itself, around a loop) is that
- * value: a list threaded unchanged through a loop keeps the origin of the list it started as,
- * even when that list's own origin is mixed. Only lists matter; `lengths` is the identity for
- * everything else. */
-void rg_alias_loop_lists(MsArena *scratch, const MirModule *m, const MirFunc *f,
-            MirValue *lengths) {
-  uint32_t *source = RG_ZNEW(scratch, uint32_t, f->values.len + 1);
-  __builtin_memset(source, 0xFF, ((size_t)f->values.len + 1) * sizeof *source);
-  for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
-    const MirTerm *term = &f->blocks.ptr[bi].term;
-    for (uint32_t t = 0; t < mir_term_ntargets(term); t++) {
-      rl_note_source(m, f, mir_term_target_const(term, t), source);
-    }
-  }
-  for (uint32_t round = 0; round < 8; round++) {
-    bool changed = false;
-    for (uint32_t p = 0; p < f->values.len; p++) {
-      const uint32_t a = source[p];
-      if (a == MIR_NONE || a == RL_MANY) {
-        continue;
-      }
-      if (lengths[p] == p && lengths[a] != p && lengths[p] != lengths[a]) {
-        lengths[p] = lengths[a];
-        changed = true;
-      }
-    }
-    if (!changed) {
-      break;
-    }
-  }
-}
-
 /* ---- counted lists ---- */
 
 static const MirInst *rcl_def(const RgFa *fa, MirValue v) { return rg_def_inst(fa, v); }
