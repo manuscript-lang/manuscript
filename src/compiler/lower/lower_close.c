@@ -1,361 +1,382 @@
-/* compiler/lower/lower_close.c: resources closed where their scope ends. A local whose type implements Closeable
- * (the `closers` fact) lives in a memory slot owned by its scope (`scope.own S K slot`, K = the close thunk + 2);
- * drop elaboration closes it on every path that still holds it. The thunks take the slot's address, so the same
- * close serves the scope end and an unwinding fault. A fallible close hands its Result to the function's close
- * exit, which returns the error, or faults when the function has no error to return. */
+/* compiler/lower/lower_close.c: scope-end resource closers, part-close helpers, close thunks/exits, and cell slots. */
 #include <stdio.h>
 #include "compiler/lower/lower_internal.h"
-#include "compiler/mir/mir_analysis.h"
-#include "compiler/mir/mir_pass.h"
-#include "compiler/check/properties.h"
-#include "compiler/own/own.h"
 
-enum { OK_CASE = 0, ERR_CASE = 1 };
+enum { MAX_PARTS = 32, OK_CASE = 0, ERR_CASE = 1 };
 static const char *const NO_ERROR_MESSAGE = "a resource could not be closed: its close returned an error";
 
-static MsName named(Lower *cx, const char *base, uint32_t first, uint32_t second) {
-  return lower_fmt_name(cx, "%s.%u.%u", base, first, second);
-}
-
-/* Ends a generated function with a posted fault: the message is posted and an undefined value returned, so the
- * caller finds the fault pending and leaves by its own exit. */
-static void post_fault(MirBuilder *b) {
-  const MirTy one[1] = {MIR_STR};
-  const MirValue message = mir_b_str_cstr(b, NO_ERROR_MESSAGE);
-  const uint32_t post = mir_extern_get(b->module, ms_span_of_text("msrt_panic"), one, 1, MIR_VOID, false, MR_POSTS_FAULT);
-  (void)mir_b_call_rt1(b, post, message);
-}
+typedef struct Part { MirValue value; uint32_t close; } Part;
 
 static void fault_return(MirBuilder *b) {
-  post_fault(b);
-  MirValue undef = MIR_NONE;
-  if (b->func.ret != MIR_VOID) {
-    undef = mir_b_emit0(b, MOP_Undef, mir_imm_none(), b->func.ret);
-  }
-  mir_b_ret(b, undef);
+  const uint32_t post = mir_extern_get(b->module, ms_span_of_text("msrt_panic"), &(const MirTy){MIR_STR}, 1, MIR_VOID, false, MR_POSTS_FAULT);
+  (void)mir_b_call_rt1(b, post, mir_b_str_cstr(b, NO_ERROR_MESSAGE));
+  lower_ret_undef(b, false);
 }
 
-/* ---- close thunks: `fn(slot: ptr)` ---- */
+static bool has_supported_closer(MsCheckProgram *p, MsTy ty) {
+  MsCloser c;
+  return ms_check_closeable(p, ty) && ms_own_closer_of(p, ty, &c) && (c.flags & MS_CLOSER_CONSUMES) != 0 && (c.flags & MS_CLOSER_WRITES_BACK) == 0;
+}
 
-/* `fn(slot)`: closes the value the slot holds. `result` returns the close's own result, else it is dropped. */
-static uint32_t add_thunk(Lower *cx, MsName name, uint32_t method, MirTy ty, bool result) {
-  MirModule *module = cx->module;
-  const MirTy method_ret = module->funcs.ptr[method].ret;
-  MirBuilder b;
-  const MirValue slot = lower_b_thunk_begin(cx, &b, name, MIR_PTR, MM_BORROW, result ? method_ret : MIR_VOID);
-  const MirValue value = mir_b_load_or_take(&b, slot, ty, mir_needs_drop(module, ty));
-  const MirValue closed = mir_b_call1(&b, method, value);
-  if (result) {
-    mir_b_ret(&b, closed);
-  } else {
-    if (closed != MIR_NONE && mir_needs_drop(module, method_ret)) {
-      mir_b_drop(&b, closed);
+static bool is_builtin_arity(const MsCheckProgram *p, MsTy ty, MsBuiltin b, size_t n) {
+  return ms_ty_is(&p->types, ty, b) && ms_ty_arg_count(&p->types, ty) == n;
+}
+
+static bool supported(MsCheckProgram *p, MsTy ty, MsTyList *seen) {
+  if (!ms_check_holds_resource(p, ty)) return true;
+  if (ms_check_closeable(p, ty)) return has_supported_closer(p, ty);
+  for (size_t i = 0; i < seen->len; i++) if (seen->ptr[i] == ty) return true;
+  ms_ty_list_push(seen, ty);
+  const MsTy *args = ms_ty_args(&p->types, ty);
+  if (is_builtin_arity(p, ty, MS_BUILTIN_Nullable, 1) || is_builtin_arity(p, ty, MS_BUILTIN_List, 1)) return supported(p, args[0], seen);
+  if (is_builtin_arity(p, ty, MS_BUILTIN_Result, 2)) return supported(p, args[1], seen) && supported(p, args[0], seen);
+  if (is_builtin_arity(p, ty, MS_BUILTIN_Map, 2)) return !ms_check_holds_resource(p, args[0]) && supported(p, args[1], seen);
+  const MsDef *def = ms_check_def_of(p, ty);
+  if (def != NULL && ms_ty_kind(&p->types, ty) == MS_TY_ALTERNATIVE) {
+    for (size_t k = 0; k < def->cases.len; k++) {
+      if (def->cases.ptr[k].fields.len >= MAX_PARTS) return false;
+      for (size_t f = 0; f < def->cases.ptr[k].fields.len; f++) {
+        if (!supported(p, ms_check_part_type(p, ty, def, def->cases.ptr[k].fields.ptr[f].ty), seen)) return false;
+      }
     }
-    mir_b_ret(&b, mir_b_unit(&b));
+    return true;
   }
+  if (def == NULL || ms_ty_kind(&p->types, ty) != MS_TY_TYPE || def->fields.len >= MAX_PARTS) return false;
+  for (size_t i = 0; i < def->fields.len; i++) if (!supported(p, ms_check_part_type(p, ty, def, def->fields.ptr[i].ty), seen)) return false;
+  return true;
+}
+
+static bool lower_parts_supported(Lower *cx, MsTy ty) {
+  MsTyList seen = {0};
+  const bool ok = supported(cx->program, ty, &seen);
+  ms_ty_list_free(&seen);
+  return ok;
+}
+
+static uint32_t close_iface(Lower *cx, MsTy ty) {
+  const MsDef *def = ms_defs_get(&cx->program->defs, ms_ty_row(&cx->program->types, ty)->def);
+  const LowerSubst none = {0};
+  const MirTy mt = lower_type(cx, &none, ty);
+  const MsName close = ms_names_intern(cx->program->names, ms_span_of_text("close"));
+  uint32_t op = 0;
+  while (def != NULL && op < def->operations.len && def->operations.ptr[op].name != close) op++;
+  if (def == NULL || mir_ty_data(cx->module, mt)->kind != MK_IFACE || op == def->operations.len) return MIR_NONE;
+  const MsName name = lower_fmt_name(cx, "close.iface.%u", (unsigned)mt);
+  const uint32_t found = mir_func_by_name(cx->module, name);
+  if (found != MIR_NONE) return found;
+  const MirTy ret = lower_type(cx, &none, ms_ty_result(&cx->program->types, def->operations.ptr[op].ty));
+  MirBuilder b;
+  const MirValue v = lower_b_thunk_begin(cx, &b, name, mt, MM_MOVE, ret);
+  mir_b_ret(&b, mir_b_emit1(&b, MOP_CallMethod, v, (MirImm){.tag = MI_METHOD, .a = mir_ty_data(cx->module, mt)->id, .b = op}, ret));
   return lower_b_finish(&b);
 }
 
-static bool result_def(const MirModule *module, MirTy ty, const MirAltDef **def) {
-  const MirTyData *data = mir_ty_data(module, ty);
-  if (data->kind != MK_ALT || module->alts.ptr[data->id].std != MSTD_RESULT) {
-    return false;
-  }
-  *def = &module->alts.ptr[data->id];
-  return true;
+static uint32_t part_close(Lower *cx, MsTy ty);
+
+static void close_taken(MirBuilder *b, const Part *parts, uint32_t count) {
+  MirValue results[MAX_PARTS];
+  for (uint32_t i = 0; i < count; i++) results[i] = mir_b_call1(b, parts[i].close, parts[i].value);
+  for (uint32_t i = 0; i < count; i++) lower_close_check(b, results[i]);
+  mir_b_ret(b, mir_b_unit(b));
 }
 
-/* The silent thunk of `method` on `ty` and, for a fallible close, the thunk that returns its Result. */
-static bool close_thunks(Lower *cx, uint32_t method, MirTy ty, uint32_t *silent) {
-  const MsName name = named(cx, "close.slot", method, 0);
-  *silent = mir_func_by_name(cx->module, name);
-  if (*silent != MIR_NONE) {
-    return true;
+static void emit_record(Lower *cx, MirBuilder *b, MirValue holder, MsTy ty, MirTy mt) {
+  const MsDef *def = ms_check_def_of(cx->program, ty);
+  const uint32_t type = mir_ty_data(cx->module, mt)->id, nfields = cx->module->type_defs.ptr[type].nfields;
+  uint32_t single = 0, nwords = 0, *words = lower_mask_words(cx, nfields, &single, &nwords), count = 0;
+  Part parts[MAX_PARTS];
+  bool any_masked = false;
+  for (size_t i = def->fields.len; i > 0; i--) {
+    const uint32_t fi = (uint32_t)(i - 1), close = part_close(cx, ms_check_part_type(cx->program, ty, def, def->fields.ptr[fi].ty));
+    if (close == MIR_NONE) continue;
+    const MirTy fty = cx->module->type_defs.ptr[type].fields[fi].ty;
+    MirValue val = mir_b_type_get(b, holder, type, fi, fty);
+    if (mir_needs_drop(cx->module, fty)) { val = mir_b_move_out(b, val, fty); lower_mask_set(words, fi); any_masked = true; }
+    parts[count++] = (Part){val, close};
   }
-  const MirAltDef *def = NULL;
-  const bool fallible = result_def(cx->module, cx->module->funcs.ptr[method].ret, &def);
-  uint32_t result = MIR_NONE;
-  if (fallible) {
-    result = add_thunk(cx, named(cx, "close.result", method, 0), method, ty, true);
-    if (result == MIR_NONE) {
-      return false;
+  if (any_masked) (void)mir_b_emit1(b, MOP_TypeRelease, holder, mir_type_mask_make(cx->module, type, words, nwords), MIR_NONE);
+  else mir_b_drop_if_owned(b, holder);
+  close_taken(b, parts, count);
+}
+
+static void emit_alt(Lower *cx, MirBuilder *b, MirValue holder, MsTy ty, bool is_result) {
+  const uint32_t alt = mir_ty_data(cx->module, mir_b_ty(b, holder))->id;
+  const MirAltDef *mir_alt = &cx->module->alts.ptr[alt];
+  const MsDef *def = is_result ? NULL : ms_check_def_of(cx->program, ty);
+  const MirValue tag = mir_b_alt_tag(b, holder);
+  const uint32_t ncases = is_result ? 2u : (uint32_t)def->cases.len;
+  for (uint32_t k = 0; k < ncases; k++) {
+    const MirBlock yes = mir_b_new_block(b), no = mir_b_new_block(b);
+    mir_b_cond_enter(b, mir_b_icmp(b, MCC_EQ, tag, mir_b_iconst(b, k)), yes, no);
+    const MirCaseDef *mc = &mir_alt->cases[k];
+    Part parts[MAX_PARTS];
+    uint32_t count = 0, mask = 0;
+    const size_t nf = is_result ? (mc->nfields > 0 ? 1u : 0u) : def->cases.ptr[k].fields.len;
+    for (size_t f = nf; f > 0; f--) {
+      const MsTy pt = is_result ? ms_ty_args(&cx->program->types, ty)[k] : ms_check_part_type(cx->program, ty, def, def->cases.ptr[k].fields.ptr[f - 1].ty);
+      const uint32_t close = part_close(cx, pt);
+      if (close == MIR_NONE) continue;
+      const MirTy fty = mc->fields[f - 1].ty;
+      const bool owns = mir_needs_drop(cx->module, fty);
+      mask |= owns ? 1u << (f - 1) : 0;
+      parts[count++] = (Part){mir_b_alt_load_or_take(b, holder, alt, k, (uint32_t)f - 1, fty, owns), close};
     }
+    if (mask != 0) mir_b_alt_release(b, holder, alt, k, mask); else mir_b_drop_if_owned(b, holder);
+    close_taken(b, parts, count);
+    mir_b_switch_to(b, no);
   }
-  *silent = add_thunk(cx, name, method, ty, false);
-  if (*silent == MIR_NONE) {
-    return false;
-  }
-  if (fallible) {
-    cx->module->funcs.ptr[*silent].has_slot_result = true;
-    cx->module->funcs.ptr[*silent].slot_result = result;
-  }
-  return true;
+  mir_b_drop_if_owned(b, holder);
+  mir_b_ret(b, mir_b_unit(b));
 }
 
-/* ---- close exits: the error edge of a failing close ---- */
-
-/* The error a failed close `Result` carries, as a `Result` of the function's type. The outcome's other parts are
- * released: nothing else holds them. */
-static MirValue convert(MirBuilder *b, MirModule *module, MirValue outcome, uint32_t from, MirTy ret, uint32_t to) {
-  const MirTy error = module->alts.ptr[from].cases[ERR_CASE].fields[0].ty;
-  const bool owns = mir_needs_drop(module, error);
-  const MirValue payload = mir_b_alt_load_or_take(b, outcome, from, ERR_CASE, 0, error, owns);
-  if (owns) {
-    mir_b_alt_release(b, outcome, from, ERR_CASE, 1);
-  }
-  return mir_b_emit1(b, MOP_AltNew, payload, mir_imm_case(to, ERR_CASE), ret);
+static void emit_optional(Lower *cx, MirBuilder *b, MirValue holder, MsTy inner) {
+  const MirBlock yes = lower_branch_fail(b, mir_b_opt_is_some(b, holder), false, false);
+  mir_b_drop_if_owned(b, holder);
+  mir_b_ret(b, mir_b_unit(b));
+  mir_b_switch_to(b, yes);
+  const MirTy payload = mir_ty_data(cx->module, mir_b_ty(b, holder))->elem;
+  close_taken(b, &(const Part){mir_b_opt_unbox(b, holder, payload), part_close(cx, inner)}, 1);
 }
 
-/* The resources a pending result holds close before the close that failed faults; their own errors are lost. */
-static void pending_close(Lower *cx, MirBuilder *b, MsTy checked, MirValue pending) {
-  const uint32_t close = lower_part_close(cx, checked);
-  if (close == MIR_NONE) {
-    mir_b_drop_if_owned(b, pending);
-    return;
-  }
-  mir_b_drop_if_owned(b, mir_b_call1(b, close, pending));
+static void emit_list(Lower *cx, MirBuilder *b, MirValue holder, MsTy elem) {
+  const MirTy list = mir_b_ty(b, holder), elem_ty = mir_ty_data(cx->module, list)->elem;
+  const uint32_t close = part_close(cx, elem);
+  const MirVar rest = mir_b_declare_var(b, list, MM_MOVE);
+  mir_b_def_var(b, rest, holder);
+  const MirBlock header = mir_b_new_block(b), body = mir_b_new_block(b), exit = mir_b_new_block(b);
+  mir_b_jmp(b, header);
+  mir_b_switch_to(b, header);
+  MirValue cur = mir_b_use_var(b, rest);
+  mir_b_cond(b, mir_b_icmp(b, MCC_GT, mir_b_list_len(b, cur), mir_b_iconst(b, 0)), body, exit);
+  mir_b_seal_block(b, exit);
+  mir_b_enter(b, body);
+  cur = mir_b_use_var(b, rest);
+  const MirValue item = mir_b_emit2(b, MOP_ListTake, cur, mir_b_binop(b, MOP_ISub, mir_b_list_len(b, cur), mir_b_iconst(b, 1)), mir_imm_none(), elem_ty);
+  mir_b_def_var(b, rest, mir_b_emit1(b, MOP_ListDropLast, cur, mir_imm_int(1), list));
+  lower_close_check(b, mir_b_call1(b, close, item));
+  mir_b_jmp(b, header);
+  mir_b_seal_block(b, header);
+  mir_b_switch_to(b, exit);
+  (void)mir_b_emit2(b, MOP_ListRelease, mir_b_use_var(b, rest), mir_b_iconst(b, 0), mir_imm_none(), MIR_NONE);
+  mir_b_ret(b, mir_b_unit(b));
 }
 
-/* `fn(move outcome [, move pending]) -> ret`: the function's result for a failed close, `outcome` being the
- * close's `Result`. A function returning a Result with the same error type returns that error (the pending result
- * wins when it already failed); any other function faults, since the close has nowhere to return its error. */
-static uint32_t add_exit(Lower *cx, MirTy ret, MsTy ret_checked, MirTy outcome_ty, bool pending) {
-  MirModule *module = cx->module;
-  /* A pending result that holds a resource closes it before the fault, through the checked type: it is part of the name. */
-  const bool closes_pending = pending && ret_checked != MS_TY_NONE && ms_check_holds_resource(cx->program, ret_checked) &&
-                              lower_parts_supported(cx, ret_checked);
-  const char *kind = pending ? "close.exit.pending" : "close.exit";
-  const MsName name = closes_pending
-                          ? lower_fmt_name(cx, "%s.%u.%u.t%u", kind, (unsigned)ret, (unsigned)outcome_ty, (unsigned)ret_checked)
-                          : lower_fmt_name(cx, "%s.%u.%u", kind, (unsigned)ret, (unsigned)outcome_ty);
-  const uint32_t found = mir_func_by_name(module, name);
-  if (found != MIR_NONE) {
-    return found;
-  }
-  const MirAltDef *from = NULL, *to = NULL;
-  const bool known = result_def(module, outcome_ty, &from) && from->cases[ERR_CASE].nfields > 0;
-  const bool returns = known && result_def(module, ret, &to) && to->cases[ERR_CASE].nfields > 0 &&
-                       to->cases[ERR_CASE].fields[0].ty == from->cases[ERR_CASE].fields[0].ty;
-  const MirParam params[2] = {{outcome_ty, (uint8_t)MM_MOVE}, {ret, (uint8_t)MM_MOVE}};
+static void emit_map(Lower *cx, MirBuilder *b, MirValue holder, MsTy value_ty) {
+  const MirTy map = mir_b_ty(b, holder), key_ty = mir_ty_data(cx->module, map)->args[0], val_ty = mir_ty_data(cx->module, map)->args[1];
+  const uint32_t close = part_close(cx, value_ty);
+  const MirParam on_map = {map, (uint8_t)MM_BORROW}, ptr = {MIR_PTR, (uint8_t)MM_BORROW}, num = {MIR_INT, (uint8_t)MM_BORROW};
+  const MirParam ep[] = {on_map, ptr, ptr, num, ptr, ptr};
+  const uint32_t count_fn = lower_rt_extern(cx, "msrt_map_slot_count", &on_map, 1, MIR_INT, false);
+  const uint32_t entry_fn = lower_rt_extern(cx, "msrt_map_entry_ptrs", ep, 6, MIR_BOOL, false);
+  const uint32_t drop_fn = lower_rt_extern(cx, "msrt_map_drop", ep, 3, MIR_VOID, false);
+  const MirValue kd = mir_b_type_desc(b, key_ty), vd = mir_b_type_desc(b, val_ty), kp = mir_b_slot(b, MIR_PTR), vp = mir_b_slot(b, MIR_PTR);
+  const MirVar index = mir_b_declare_var(b, MIR_INT, MM_BORROW);
+  mir_b_def_var(b, index, mir_b_call_rt1(b, count_fn, holder));
+  const MirBlock header = mir_b_new_block(b), probe = mir_b_new_block(b), body = mir_b_new_block(b), exit = mir_b_new_block(b);
+  mir_b_jmp(b, header);
+  mir_b_switch_to(b, header);
+  mir_b_cond(b, mir_b_icmp(b, MCC_GT, mir_b_use_var(b, index), mir_b_iconst(b, 0)), probe, exit);
+  mir_b_enter(b, probe);
+  const MirValue at = mir_b_binop(b, MOP_ISub, mir_b_use_var(b, index), mir_b_iconst(b, 1));
+  mir_b_def_var(b, index, at);
+  mir_b_cond(b, mir_b_call_rt(b, entry_fn, (const MirValue[]){holder, kd, vd, at, kp, vp}, 6), body, header);
+  mir_b_enter(b, body);
+  lower_close_check(b, mir_b_call1(b, close, mir_b_load_or_take(b, mir_b_load(b, vp, MIR_PTR), val_ty, mir_needs_drop(cx->module, val_ty))));
+  mir_b_jmp(b, header);
+  mir_b_seal_block(b, header);
+  mir_b_enter(b, exit);
+  (void)mir_b_call_rt(b, drop_fn, (const MirValue[]){holder, kd, mir_b_ptr_null(b)}, 3);
+  mir_b_forget(b, holder);
+  mir_b_ret(b, mir_b_unit(b));
+}
+
+static uint32_t close_parts(Lower *cx, MsTy ty) {
+  if (!lower_parts_supported(cx, ty)) return MIR_NONE;
+  const MsName name = lower_fmt_name(cx, "close.parts.%u", (unsigned)ty);
+  const uint32_t found = mir_func_by_name(cx->module, name);
+  if (found != MIR_NONE) return found;
+  const LowerSubst none = {0};
+  const MirTy mt = lower_type(cx, &none, ty);
+  MirBuilder d, b;
+  (void)lower_b_thunk_begin(cx, &d, name, mt, MM_MOVE, MIR_VOID);
+  d.func.display = mir_name(cx->module, ms_span_of_text("close.parts"));
+  mir_b_ret(&d, mir_b_unit(&d));
+  const uint32_t id = lower_b_finish(&d);
+  const MirValue holder = lower_b_thunk_begin(cx, &b, name, mt, MM_MOVE, MIR_VOID);
+  b.func.display = mir_name(cx->module, ms_span_of_text("close.parts"));
+  const MsTyTable *types = &cx->program->types;
+  if (is_builtin_arity(cx->program, ty, MS_BUILTIN_Nullable, 1)) emit_optional(cx, &b, holder, ms_ty_args(types, ty)[0]);
+  else if (is_builtin_arity(cx->program, ty, MS_BUILTIN_List, 1)) emit_list(cx, &b, holder, ms_ty_args(types, ty)[0]);
+  else if (is_builtin_arity(cx->program, ty, MS_BUILTIN_Result, 2) || ms_ty_kind(types, ty) == MS_TY_ALTERNATIVE) emit_alt(cx, &b, holder, ty, is_builtin_arity(cx->program, ty, MS_BUILTIN_Result, 2));
+  else if (is_builtin_arity(cx->program, ty, MS_BUILTIN_Map, 2)) emit_map(cx, &b, holder, ms_ty_args(types, ty)[1]);
+  else emit_record(cx, &b, holder, ty, mt);
+  return lower_install_built(cx, id, &b, true, MFK_NORMAL, ML_INTERNAL) ? id : MIR_NONE;
+}
+
+static uint32_t part_close(Lower *cx, MsTy ty) {
+  if (!ms_check_holds_resource(cx->program, ty)) return MIR_NONE;
+  if (ms_ty_kind(&cx->program->types, ty) == MS_TY_CONTRACT) return close_iface(cx, ty);
+  return ms_check_closeable(cx->program, ty) ? lower_named_method(cx, ty, MS_HOOK_CLOSE) : close_parts(cx, ty);
+}
+
+uint32_t lower_part_close(Lower *cx, MsTy ty) {
+  return lower_parts_supported(cx, ty) || ms_check_closeable(cx->program, ty) ? part_close(cx, ty) : MIR_NONE;
+}
+
+/* ---- close thunks & exits ---- */
+
+enum { THUNK_SILENT = 0, THUNK_RESULT = 1, THUNK_FAULT = 2 };
+
+static uint32_t build_slot_thunk(Lower *cx, const char *kind, uint32_t method, MirTy ty, int mode) {
+  const MsName name = lower_fmt_name(cx, "%s.%u.0", kind, method);
+  const uint32_t found = mir_func_by_name(cx->module, name);
+  if (found != MIR_NONE) return found;
+  const MirTy mret = cx->module->funcs.ptr[method].ret;
   MirBuilder b;
-  mir_b_init(&b, module, name, params, pending ? 2 : 1, ret);
-  b.func.linkage = ML_INTERNAL;
-  MirValue values[2] = {MIR_NONE, MIR_NONE};
-  mir_b_params(&b, values, pending ? 2 : 1);
-  /* A pending failure of another error type still wins: the close error has nowhere to go, but the body's does. */
-  const bool keeps_pending = pending && !returns && result_def(module, ret, &to) && to->cases[ERR_CASE].nfields > 0;
-  if (returns || keeps_pending) {
-    if (pending) {
-      const MirValue tag = mir_b_alt_tag(&b, values[1]);
-      const MirValue is_error = mir_b_icmp(&b, MCC_NE, tag, mir_b_iconst(&b, OK_CASE));
-      const MirBlock keep = mir_b_new_block(&b);
-      const MirBlock replace = mir_b_new_block(&b);
-      mir_b_cond_enter(&b, is_error, keep, replace);
-      mir_b_drop_if_owned(&b, values[0]);
-      mir_b_ret(&b, values[1]);
-      mir_b_switch_to(&b, replace);
-      if (closes_pending) {
-        pending_close(cx, &b, ret_checked, values[1]);
-      } else {
-        mir_b_drop_if_owned(&b, values[1]);
-      }
-    }
-    if (keeps_pending) {
-      mir_b_drop_if_owned(&b, values[0]);
-      fault_return(&b);
-      return lower_b_finish(&b);
-    }
-    mir_b_ret(&b, convert(&b, module, values[0], (uint32_t)(from - module->alts.ptr), ret, (uint32_t)(to - module->alts.ptr)));
-  } else {
-    for (uint32_t at = 0; at < (pending ? 2u : 1u); at++) {
-      if (at == 1 && closes_pending) {
-        pending_close(cx, &b, ret_checked, values[1]);
-      } else {
-        mir_b_drop_if_owned(&b, values[at]);
-      }
-    }
-    fault_return(&b);
-  }
-  return lower_b_finish(&b);
-}
-
-/* The function's close exits, made on its first fallible resource; `outcome_ty` is the close's `Result`. */
-static bool ensure_exits(LowerFn *fn, MirTy outcome_ty) {
-  if (fn->b.func.has_close_exit) {
-    return true;
-  }
-  const uint32_t plain = add_exit(fn->cx, fn->ret, fn->ret_checked, outcome_ty, false);
-  const uint32_t pending = add_exit(fn->cx, fn->ret, fn->ret_checked, outcome_ty, true);
-  if (plain == MIR_NONE || pending == MIR_NONE) {
-    return fn_fail(fn, "the close exit functions were not built");
-  }
-  fn->b.func.has_close_exit = true;
-  fn->b.func.close_exit[0] = plain;
-  fn->b.func.close_exit[1] = pending;
-  return true;
-}
-
-/* After the close of a part returned `result`: a failure posts a fault, and the code goes on closing what it still
- * holds; the fault leaves by the next exit site. The result is dropped. */
-void lower_close_check(MirBuilder *b, MirValue result) {
-  const MirAltDef *def = NULL;
-  if (result == MIR_NONE || !result_def(b->module, mir_b_ty(b, result), &def)) {
-    return;
-  }
-  const MirValue tag = mir_b_alt_tag(b, result);
-  const MirBlock failed = mir_b_new_block(b);
-  const MirBlock ok = mir_b_new_block(b);
-  mir_b_cond(b, mir_b_icmp(b, MCC_NE, tag, mir_b_iconst(b, OK_CASE)), failed, ok);
-  mir_b_enter(b, failed);
-  post_fault(b);
-  mir_b_jmp_enter(b, ok);
-  mir_b_drop_if_owned(b, result);
-}
-
-/* ---- the binding ---- */
-
-/* A `var` slot that only drops serves a `var` that moves: the others keep their value in a variable. */
-/* `in_slot`: the binding is a parameter, whose slot an assignment into it takes from and puts back into. */
-static bool lowerable(uint16_t flags, bool in_slot) {
-  if ((flags & MS_CLOSER_DROP) != 0 && (flags & MS_CLOSER_MOVED) == 0) {
-    return false;
-  }
-  const bool taken = (flags & MS_CLOSER_PARTS) != 0 && (flags & MS_CLOSER_TAKEN) != 0;
-  /* A `var` slot changes in place through its slot; any other closer must not be changed. */
-  const bool changed = !in_slot && (flags & MS_CLOSER_MUTATED) != 0 && (flags & (MS_CLOSER_DROP | MS_CLOSER_VAR)) == 0;
-  return (flags & MS_CLOSER_CONSUMES) != 0 && !taken && !changed &&
-         (flags & (MS_CLOSER_WRITES_BACK | MS_CLOSER_PARTIAL)) == 0;
-}
-
-static bool closer_for(LowerFn *fn, const MsCloser *closer, MsTy checked, bool in_slot) {
-  if (closer == NULL || fn->closing == NULL) {
-    return false;
-  }
-  /* A type that mentions a type variable closes only in the instances whose type does. */
-  const MsTy ty = ms_ty_subst(&fn->cx->program->types, checked, fn->subst.vars, fn->subst.args, fn->subst.count);
-  uint16_t flags = closer->flags;
-  MsCloser instance;
-  if ((flags & MS_CLOSER_GENERIC) != 0) {
-    if (!ms_own_closer_of(fn->cx->program, ty, &instance)) {
-      if ((flags & MS_CLOSER_VAR) == 0) {
-        return false;
-      }
-      /* A `var` of an instance with nothing to close still holds its value in a slot that drops it. */
-      instance = (MsCloser){.flags = MS_CLOSER_DROP | MS_CLOSER_CONSUMES};
-      flags = (uint16_t)(flags & ~MS_CLOSER_VAR);
-    }
-    flags = (uint16_t)((flags & ~MS_CLOSER_GENERIC) | instance.flags);
-  }
-  if ((flags & MS_CLOSER_DROP) != 0 && !mir_needs_drop(fn->cx->module, fn_type(fn, ty))) {
-    return false;
-  }
-  return lowerable(flags, in_slot) && ((flags & MS_CLOSER_PARTS) == 0 || lower_parts_supported(fn->cx, ty));
-}
-
-bool fn_closer_for(LowerFn *fn, const MsCloser *closer, MsTy checked) {
-  return closer_for(fn, closer, checked, false);
-}
-
-bool fn_param_closer_for(LowerFn *fn, const MsCloser *closer, MsTy checked) {
-  return closer_for(fn, closer, checked, true);
-}
-
-/* Puts `value` in a fresh slot owned by the innermost scope and returns the slot; `owns` says it needs a drop. */
-static MirValue own_slot_in(LowerFn *fn, uint32_t scope, MirTy ty, MirValue value, uint32_t silent) {
-  const MirValue slot = mir_b_slot_with(&fn->b, ty, value, mir_needs_drop(fn->cx->module, ty));
-  /* A temporary of a bind statement ends before the name the statement binds, which is registered above it. */
-  const MirImm own = {.tag = MI_SCOPE, .a = scope, .b = silent + 2, .c = fn->bind_scope != 0 && scope + 1 != fn->bind_scope ? 1u : 0u};
-  (void)mir_b_emit1(&fn->b, MOP_ScopeOwn, slot, own, MIR_NONE);
-  for (uint32_t depth = fn->nopen; depth > 0; depth--) {
-    if (fn->open[depth - 1] == scope) {
-      fn->open_closes[depth - 1] = ++fn->own_seq;
-      break;
-    }
-  }
-  return slot;
-}
-
-static MirValue own_slot(LowerFn *fn, MirTy ty, MirValue value, uint32_t silent) {
-  return own_slot_in(fn, fn_scope(fn), ty, value, silent);
-}
-
-/* The silent close thunk for the type `checked` (in the function's terms), with its exits made. A type that is not
- * Closeable closes its parts. */
-static bool prepare_method(LowerFn *fn, MsTy checked, MirTy ty, bool fields_only, uint32_t *silent, uint32_t *method_out) {
-  Lower *cx = fn->cx;
-  const MsTy concrete = ms_ty_subst(&cx->program->types, checked, fn->subst.vars, fn->subst.args, fn->subst.count);
-  MsCloser plain;
-  if (!ms_own_closer_of(cx->program, concrete, &plain)) { /* a `var` that only drops its value */
-    *silent = lower_drop_thunk(cx, "close.drop", ty);
-    return *silent != MIR_NONE || fn_fail(fn, "the drop of a variable could not be lowered");
-  }
-  const bool parts = fields_only || (!ms_check_closeable(cx->program, concrete) && ms_ty_kind(&cx->program->types, concrete) != MS_TY_CONTRACT);
-  const bool iface = ms_ty_kind(&cx->program->types, concrete) == MS_TY_CONTRACT;
-  const uint32_t method = iface ? lower_close_iface(cx, concrete)
-                          : parts ? lower_close_parts(cx, concrete) : lower_named_method(cx, concrete, MS_HOOK_CLOSE);
-  if (method == MIR_NONE || !close_thunks(cx, method, ty, silent)) {
-    return fn_fail(fn, "the close of a resource binding could not be lowered");
-  }
-  if (method_out != NULL) {
-    *method_out = method;
-  }
-  const MirAltDef *def = NULL;
-  if (result_def(cx->module, cx->module->funcs.ptr[method].ret, &def) && !ensure_exits(fn, cx->module->funcs.ptr[method].ret)) {
-    return false;
-  }
-  return true;
-}
-
-static bool prepare(LowerFn *fn, MsTy checked, MirTy ty, bool fields_only, uint32_t *silent) {
-  return prepare_method(fn, checked, ty, fields_only, silent, NULL);
-}
-
-/* `fn(slot)`: closes the value the slot holds; a close that returns an error faults. A pending constructor field or
- * temporary has no caller to take the error. */
-static uint32_t fault_thunk(Lower *cx, uint32_t method, MirTy ty) {
-  MirModule *module = cx->module;
-  const MsName name = named(cx, "close.fault", method, 0);
-  const uint32_t found = mir_func_by_name(module, name);
-  if (found != MIR_NONE) {
-    return found;
-  }
-  const MirTy method_ret = module->funcs.ptr[method].ret;
-  const MirAltDef *def = NULL;
-  MirBuilder b;
-  const MirValue slot = lower_b_thunk_begin(cx, &b, name, MIR_PTR, MM_BORROW, MIR_VOID);
-  const MirValue value = mir_b_load_or_take(&b, slot, ty, mir_needs_drop(module, ty));
-  const MirValue closed = mir_b_call1(&b, method, value);
-  if (closed != MIR_NONE && result_def(module, method_ret, &def)) {
-    const MirValue tag = mir_b_alt_tag(&b, closed);
-    const MirBlock good = lower_branch_fail(&b, mir_b_icmp(&b, MCC_NE, tag, mir_b_iconst(&b, OK_CASE)), true, false);
+  const MirValue slot = lower_b_thunk_begin(cx, &b, name, MIR_PTR, MM_BORROW, mode == THUNK_RESULT ? mret : MIR_VOID);
+  const MirValue closed = mir_b_call1(&b, method, mir_b_load_or_take(&b, slot, ty, mir_needs_drop(cx->module, ty)));
+  if (mode == THUNK_RESULT) { mir_b_ret(&b, closed); return lower_b_finish(&b); }
+  if (mode == THUNK_FAULT && closed != MIR_NONE && lower_result_def(cx->module, mret, NULL)) {
+    const MirBlock good = lower_branch_fail(&b, mir_b_icmp(&b, MCC_NE, mir_b_alt_tag(&b, closed), mir_b_iconst(&b, OK_CASE)), true, false);
     mir_b_drop(&b, closed);
     fault_return(&b);
     mir_b_switch_to(&b, good);
   }
-  if (closed != MIR_NONE && mir_needs_drop(module, method_ret)) {
-    mir_b_drop(&b, closed);
-  }
+  if (closed != MIR_NONE && mir_needs_drop(cx->module, mret)) mir_b_drop(&b, closed);
   mir_b_ret(&b, mir_b_unit(&b));
   return lower_b_finish(&b);
+}
+
+static bool close_thunks(Lower *cx, uint32_t method, MirTy ty, uint32_t *silent) {
+  const MsName name = lower_fmt_name(cx, "close.slot.%u.0", method);
+  if ((*silent = mir_func_by_name(cx->module, name)) != MIR_NONE) return true;
+  const bool fallible = lower_result_def(cx->module, cx->module->funcs.ptr[method].ret, NULL);
+  const uint32_t result = fallible ? build_slot_thunk(cx, "close.result", method, ty, THUNK_RESULT) : MIR_NONE;
+  if (fallible && result == MIR_NONE) return false;
+  *silent = build_slot_thunk(cx, "close.slot", method, ty, THUNK_SILENT);
+  if (*silent == MIR_NONE) return false;
+  if (fallible) { cx->module->funcs.ptr[*silent].has_slot_result = true; cx->module->funcs.ptr[*silent].slot_result = result; }
+  return true;
+}
+
+static void pending_close(Lower *cx, MirBuilder *b, MsTy checked, MirValue pending) {
+  const uint32_t close = lower_part_close(cx, checked);
+  mir_b_drop_if_owned(b, close == MIR_NONE ? pending : mir_b_call1(b, close, pending));
+}
+
+static uint32_t add_exit(Lower *cx, MirTy ret, MsTy ret_checked, MirTy outcome_ty, bool pending) {
+  MirModule *m = cx->module;
+  const bool closes_pending = pending && ret_checked != MS_TY_NONE && ms_check_holds_resource(cx->program, ret_checked) && lower_parts_supported(cx, ret_checked);
+  const char *kind = pending ? "close.exit.pending" : "close.exit";
+  const MsName name = closes_pending ? lower_fmt_name(cx, "%s.%u.%u.t%u", kind, ret, outcome_ty, ret_checked) : lower_fmt_name(cx, "%s.%u.%u", kind, ret, outcome_ty);
+  const uint32_t found = mir_func_by_name(m, name);
+  if (found != MIR_NONE) return found;
+  uint32_t from_id = 0, to_id = 0;
+  const bool known = lower_result_def(m, outcome_ty, &from_id) && m->alts.ptr[from_id].cases[ERR_CASE].nfields > 0;
+  const bool to_is_res = lower_result_def(m, ret, &to_id) && m->alts.ptr[to_id].cases[ERR_CASE].nfields > 0;
+  const bool returns = known && to_is_res && m->alts.ptr[to_id].cases[ERR_CASE].fields[0].ty == m->alts.ptr[from_id].cases[ERR_CASE].fields[0].ty;
+  const bool keeps_pending = pending && !returns && to_is_res;
+  MirBuilder b;
+  mir_b_init(&b, m, name, (const MirParam[]){{outcome_ty, (uint8_t)MM_MOVE}, {ret, (uint8_t)MM_MOVE}}, pending ? 2 : 1, ret);
+  b.func.linkage = ML_INTERNAL;
+  MirValue values[2] = {MIR_NONE, MIR_NONE};
+  mir_b_params(&b, values, pending ? 2 : 1);
+  if (returns || keeps_pending) {
+    if (pending) {
+      const MirBlock replace = lower_branch_fail(&b, mir_b_icmp(&b, MCC_NE, mir_b_alt_tag(&b, values[1]), mir_b_iconst(&b, OK_CASE)), true, false);
+      mir_b_drop_if_owned(&b, values[0]);
+      mir_b_ret(&b, values[1]);
+      mir_b_switch_to(&b, replace);
+      if (closes_pending) pending_close(cx, &b, ret_checked, values[1]); else mir_b_drop_if_owned(&b, values[1]);
+    }
+    if (keeps_pending) { mir_b_drop_if_owned(&b, values[0]); fault_return(&b); return lower_b_finish(&b); }
+    const MirTy ety = m->alts.ptr[from_id].cases[ERR_CASE].fields[0].ty;
+    const bool owns = mir_needs_drop(m, ety);
+    const MirValue payload = mir_b_alt_load_or_take(&b, values[0], from_id, ERR_CASE, 0, ety, owns);
+    if (owns) mir_b_alt_release(&b, values[0], from_id, ERR_CASE, 1);
+    mir_b_ret(&b, mir_b_emit1(&b, MOP_AltNew, payload, mir_imm_case(to_id, ERR_CASE), ret));
+  } else {
+    mir_b_drop_if_owned(&b, values[0]);
+    if (pending) { if (closes_pending) pending_close(cx, &b, ret_checked, values[1]); else mir_b_drop_if_owned(&b, values[1]); }
+    fault_return(&b);
+  }
+  return lower_b_finish(&b);
+}
+
+void lower_close_check(MirBuilder *b, MirValue result) {
+  if (result == MIR_NONE || !lower_result_def(b->module, mir_b_ty(b, result), NULL)) return;
+  const MirBlock ok = lower_branch_fail(b, mir_b_icmp(b, MCC_NE, mir_b_alt_tag(b, result), mir_b_iconst(b, OK_CASE)), true, false);
+  const uint32_t post = mir_extern_get(b->module, ms_span_of_text("msrt_panic"), &(const MirTy){MIR_STR}, 1, MIR_VOID, false, MR_POSTS_FAULT);
+  (void)mir_b_call_rt1(b, post, mir_b_str_cstr(b, NO_ERROR_MESSAGE));
+  mir_b_jmp_enter(b, ok);
+  mir_b_drop_if_owned(b, result);
+}
+
+static bool lowerable(uint16_t flags, bool in_slot) {
+  if ((flags & MS_CLOSER_DROP) != 0 && (flags & MS_CLOSER_MOVED) == 0) return false;
+  const bool taken = (flags & MS_CLOSER_PARTS) != 0 && (flags & MS_CLOSER_TAKEN) != 0;
+  const bool changed = !in_slot && (flags & MS_CLOSER_MUTATED) != 0 && (flags & (MS_CLOSER_DROP | MS_CLOSER_VAR)) == 0;
+  return (flags & MS_CLOSER_CONSUMES) != 0 && !taken && !changed && (flags & (MS_CLOSER_WRITES_BACK | MS_CLOSER_PARTIAL)) == 0;
+}
+
+bool fn_closer_for(LowerFn *fn, const MsCloser *closer, MsTy checked, bool in_slot) {
+  if (closer == NULL || fn->closing == NULL) return false;
+  const MsTy ty = fn_subst(fn, checked);
+  uint16_t flags = closer->flags;
+  MsCloser inst;
+  if ((flags & MS_CLOSER_GENERIC) != 0) {
+    if (!ms_own_closer_of(fn->cx->program, ty, &inst)) {
+      if ((flags & MS_CLOSER_VAR) == 0) return false;
+      inst = (MsCloser){.flags = MS_CLOSER_DROP | MS_CLOSER_CONSUMES};
+      flags = (uint16_t)(flags & ~MS_CLOSER_VAR);
+    }
+    flags = (uint16_t)((flags & ~MS_CLOSER_GENERIC) | inst.flags);
+  }
+  return !((flags & MS_CLOSER_DROP) != 0 && !fn_drops(fn, fn_type(fn, ty))) && lowerable(flags, in_slot) &&
+         ((flags & MS_CLOSER_PARTS) == 0 || lower_parts_supported(fn->cx, ty));
+}
+
+static MirValue own_slot_in(LowerFn *fn, uint32_t scope, MirTy ty, MirValue value, uint32_t silent) {
+  const MirValue slot = mir_b_slot_with(&fn->b, ty, value, fn_drops(fn, ty));
+  const MirImm own = {.tag = MI_SCOPE, .a = scope, .b = silent + 2, .c = fn->bind_scope != 0 && scope + 1 != fn->bind_scope ? 1u : 0u};
+  (void)mir_b_emit1(&fn->b, MOP_ScopeOwn, slot, own, MIR_NONE);
+  for (uint32_t d = fn->nopen; d > 0; d--) if (fn->open[d - 1] == scope) { fn->open_closes[d - 1] = ++fn->own_seq; break; }
+  return slot;
+}
+
+static bool prepare_method(LowerFn *fn, MsTy checked, MirTy ty, bool fields_only, uint32_t *silent, uint32_t *method_out) {
+  Lower *cx = fn->cx;
+  const MsTy concrete = fn_subst(fn, checked);
+  MsCloser plain;
+  if (!ms_own_closer_of(cx->program, concrete, &plain)) {
+    return (*silent = lower_drop_thunk(cx, "close.drop", ty)) != MIR_NONE || fn_fail(fn, "the drop of a variable could not be lowered");
+  }
+  const bool iface = ms_ty_kind(&cx->program->types, concrete) == MS_TY_CONTRACT;
+  const bool parts = fields_only || (!ms_check_closeable(cx->program, concrete) && !iface);
+  const uint32_t method = iface ? close_iface(cx, concrete) : parts ? close_parts(cx, concrete) : lower_named_method(cx, concrete, MS_HOOK_CLOSE);
+  if (method == MIR_NONE || !close_thunks(cx, method, ty, silent)) return fn_fail(fn, "the close of a resource binding could not be lowered");
+  if (method_out != NULL) *method_out = method;
+  const MirTy mret = cx->module->funcs.ptr[method].ret;
+  if (!fn->b.func.has_close_exit && lower_result_def(cx->module, mret, NULL)) {
+    const uint32_t p = add_exit(cx, fn->ret, fn->ret_checked, mret, false), q = add_exit(cx, fn->ret, fn->ret_checked, mret, true);
+    if (p == MIR_NONE || q == MIR_NONE) return fn_fail(fn, "the close exit functions were not built");
+    fn->b.func.has_close_exit = true;
+    fn->b.func.close_exit[0] = p;
+    fn->b.func.close_exit[1] = q;
+  }
+  return true;
 }
 
 uint32_t lower_vtable_close_drop(Lower *cx, MsTy receiver, MirTy data_ty) {
   MsCloser closer;
   if (!ms_own_closer_of(cx->program, receiver, &closer) || !lowerable(closer.flags, false) ||
-      ((closer.flags & MS_CLOSER_PARTS) != 0 && !lower_parts_supported(cx, receiver))) {
-    return MIR_NONE;
-  }
-  LowerFn fn = {.cx = cx, .facts = &cx->program->modules.ptr[0].facts, .module_index = 0, .file = lower_file(cx, 0), .ret = MIR_VOID};
+      ((closer.flags & MS_CLOSER_PARTS) != 0 && !lower_parts_supported(cx, receiver))) return MIR_NONE;
+  LowerFn fn = {.cx = cx, .facts = &cx->program->modules.ptr[0].facts, .file = lower_file(cx, 0), .ret = MIR_VOID};
   uint32_t silent = MIR_NONE;
-  if (!prepare(&fn, receiver, data_ty, false, &silent)) {
-    return MIR_NONE;
-  }
-  const MsName name = lower_fmt_name(cx, "vtable.close.%u", (unsigned)data_ty);
+  if (!prepare_method(&fn, receiver, data_ty, false, &silent, NULL)) return MIR_NONE;
+  const MsName name = lower_fmt_name(cx, "vtable.close.%u", data_ty);
   const uint32_t found = mir_func_by_name(cx->module, name);
-  if (found != MIR_NONE) {
-    return found;
-  }
-  /* The vtable's payload drop of an owned interface value: close the resource the block holds, then free the block. */
+  if (found != MIR_NONE) return found;
   MirBuilder b;
   const MirValue block = lower_b_thunk_begin(cx, &b, name, MIR_PTR, MM_BORROW, MIR_VOID);
   (void)mir_b_call1(&b, silent, block);
@@ -365,24 +386,19 @@ uint32_t lower_vtable_close_drop(Lower *cx, MsTy receiver, MirTy data_ty) {
 }
 
 bool fn_capture_closer(LowerFn *fn, MsTy checked, MirTy ty, uint32_t *silent) {
-  const MsTy concrete = ms_ty_subst(&fn->cx->program->types, checked, fn->subst.vars, fn->subst.args, fn->subst.count);
+  const MsTy concrete = fn_subst(fn, checked);
   MsCloser plain;
   if (!ms_own_closer_of(fn->cx->program, concrete, &plain) || (plain.flags & MS_CLOSER_DROP) != 0 ||
-      ((plain.flags & MS_CLOSER_PARTS) != 0 && !lower_parts_supported(fn->cx, concrete))) {
-    return false;
-  }
-  return prepare(fn, checked, ty, false, silent);
+      ((plain.flags & MS_CLOSER_PARTS) != 0 && !lower_parts_supported(fn->cx, concrete))) return false;
+  return prepare_method(fn, checked, ty, false, silent, NULL);
 }
 
 bool fn_own_param(LowerFn *fn, uint32_t index, MsTy checked, MirValue value, MirVar var, bool fields_only) {
-  const MirTy ty = mir_b_ty(&fn->b, value);
+  const MirTy ty = fn_val_ty(fn, value);
   uint32_t silent = MIR_NONE;
-  if (!prepare(fn, checked, ty, fields_only, &silent)) {
-    return false;
-  }
-  const MirValue slot = own_slot(fn, ty, value, silent);
-  const MirValue view = mir_b_load(&fn->b, slot, ty);
-  mir_b_def_var(&fn->b, var, view);
+  if (!prepare_method(fn, checked, ty, fields_only, &silent, NULL)) return false;
+  const MirValue slot = own_slot_in(fn, fn_scope(fn), ty, value, silent);
+  mir_b_def_var(&fn->b, var, mir_b_load(&fn->b, slot, ty));
   fn->closing[fn->nvars + index] = slot;
   return !fn->failed;
 }
@@ -392,134 +408,86 @@ void fn_init_closing(LowerFn *fn) {
   fn->closing = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirValue, count);
   fn->closing_var = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, bool, count);
   fn->closing_types = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirTy, count);
-  for (size_t at = 0; at < count; at++) {
-    fn->closing[at] = MIR_NONE;
-    fn->closing_var[at] = false;
-    fn->closing_types[at] = MIR_VOID;
-  }
+  for (size_t i = 0; i < count; i++) { fn->closing[i] = MIR_NONE; fn->closing_var[i] = false; fn->closing_types[i] = MIR_VOID; }
 }
 
 bool fn_close_replaced(LowerFn *fn, MsTy checked, MirValue old) {
   uint32_t silent = MIR_NONE;
-  if (!prepare(fn, checked, mir_b_ty(&fn->b, old), false, &silent)) {
-    return false;
-  }
-  (void)own_slot(fn, mir_b_ty(&fn->b, old), old, silent); /* closed where the scope ends */
+  if (!prepare_method(fn, checked, fn_val_ty(fn, old), false, &silent, NULL)) return false;
+  (void)own_slot_in(fn, fn_scope(fn), fn_val_ty(fn, old), old, silent);
   return !fn->failed;
 }
 
-bool fn_bind_closing(LowerFn *fn, uint32_t local, MsTy checked, MirValue value, bool is_var) {
-  return fn_bind_closing_in(fn, fn_scope(fn), local, checked, value, is_var);
+bool fn_discard_replaced(LowerFn *fn, MsTy checked, MirValue old) {
+  MsCloser closer;
+  const MsTy inst = fn_subst_or_none(fn, checked);
+  if (inst != MS_TY_NONE && ms_own_closer_of(fn->cx->program, inst, &closer)) return fn_close_replaced(fn, checked, old);
+  if (fn_val_drops(fn, old)) mir_b_drop(&fn->b, old);
+  return true;
 }
 
 bool fn_bind_closing_in(LowerFn *fn, uint32_t scope, uint32_t local, MsTy checked, MirValue value, bool is_var) {
-  const MirTy ty = mir_b_ty(&fn->b, value);
+  const MirTy ty = fn_val_ty(fn, value);
   MsCloser plain_closer;
   const bool closes = checked != MS_TY_NONE && ms_own_closer_of(fn->cx->program, checked, &plain_closer);
   const bool shared_plain = fn->shared != NULL && local < fn->nvars && fn->shared[local] == LOWER_SHARED && !closes;
-  const bool plain_record = is_var && local < fn->nvars && mir_ty_data(fn->cx->module, ty)->kind == MK_TYPE && !closes;
-  if ((shared_plain || plain_record) && !mir_needs_drop(fn->cx->module, ty)) {
-    /* A variable of plain data that a lambda changes, or a `var` record: a slot nothing closes. */
-    if (shared_plain) {
-      fn->shared[local] = LOWER_SHARED_PLAIN;
-    }
-    const MirValue plain = mir_b_slot_with(&fn->b, ty, value, false);
-    fn->closing[local] = plain;
+  const bool plain_record = is_var && local < fn->nvars && fn_ty_data(fn, ty)->kind == MK_TYPE && !closes;
+  if ((shared_plain || plain_record) && !fn_drops(fn, ty)) {
+    if (shared_plain) fn->shared[local] = LOWER_SHARED_PLAIN;
+    fn->closing[local] = mir_b_slot_with(&fn->b, ty, value, false);
     fn->closing_var[local] = true;
     fn->closing_types[local] = ty;
     return !fn->failed;
   }
   uint32_t silent = MIR_NONE;
-  if (!prepare(fn, checked, ty, false, &silent)) {
-    return false;
-  }
-  if (mir_needs_drop(fn->cx->module, ty)) {
-    mir_b_disown(&fn->b, value);
-  }
+  if (!prepare_method(fn, checked, ty, false, &silent, NULL)) return false;
+  fn_disown_if_drop(fn, value);
   const MirValue slot = own_slot_in(fn, scope, ty, value, silent);
   fn->closing[local] = slot;
   fn->closing_var[local] = is_var;
   fn->closing_types[local] = ty;
-  if (!is_var) {
-    const MirValue view = mir_b_load(&fn->b, slot, ty);
-    mir_b_def_var(&fn->b, fn_local(fn, local, ty), view);
-  }
+  if (!is_var) mir_b_def_var(&fn->b, fn_local(fn, local, ty), mir_b_load(&fn->b, slot, ty));
   return !fn->failed;
 }
 
 bool fn_temp_closes(LowerFn *fn, MsTy checked) {
   MsCloser closer;
-  if (fn->closing == NULL || !ms_own_closer_of(fn->cx->program, checked, &closer)) {
-    return false;
-  }
-  return lowerable(closer.flags, false) && ((closer.flags & MS_CLOSER_PARTS) == 0 || lower_parts_supported(fn->cx, checked));
-}
-
-MirValue fn_own_temporary(LowerFn *fn, MsTy checked, MirValue value) {
-  return fn_own_temporary_in(fn, fn_scope(fn), checked, value);
+  return fn->closing != NULL && ms_own_closer_of(fn->cx->program, checked, &closer) && lowerable(closer.flags, false) &&
+         ((closer.flags & MS_CLOSER_PARTS) == 0 || lower_parts_supported(fn->cx, checked));
 }
 
 MirValue fn_own_temporary_in(LowerFn *fn, uint32_t scope, MsTy checked, MirValue value) {
-  const MirTy ty = mir_b_ty(&fn->b, value);
+  const MirTy ty = fn_val_ty(fn, value);
   uint32_t silent = MIR_NONE;
-  if (!prepare(fn, checked, ty, false, &silent)) {
-    return value;
-  }
-  if (mir_needs_drop(fn->cx->module, ty)) {
-    mir_b_disown(&fn->b, value);
-  }
-  const MirValue slot = own_slot_in(fn, scope, ty, value, silent);
-  return mir_b_load(&fn->b, slot, ty);
+  if (!prepare_method(fn, checked, ty, false, &silent, NULL)) return value;
+  fn_disown_if_drop(fn, value);
+  return mir_b_load(&fn->b, own_slot_in(fn, scope, ty, value, silent), ty);
 }
 
-/* A constructor argument built before the arguments after it: a resource waits in a closing slot, so an early exit or a
- * fault in a later argument closes it. `fn_pending_take` gives it up once the value is built. MIR_NONE when `value` is
- * not a fresh owner of a type that closes. */
 MirValue fn_pending_own(LowerFn *fn, MsTy checked, MirValue value) {
-  const MirTy ty = mir_b_ty(&fn->b, value);
-  uint32_t silent = MIR_NONE;
-  uint32_t method = MIR_NONE;
-  if (!fn_temp_closes(fn, checked) || fn_type(fn, checked) != ty ||
-      (mir_needs_drop(fn->cx->module, ty) && !fn_fresh_owner(fn, value)) ||
-      !prepare_method(fn, checked, ty, false, &silent, &method)) {
-    return MIR_NONE;
-  }
-  if (fn->cx->module->funcs.ptr[silent].has_slot_result) {
-    silent = fault_thunk(fn->cx, method, ty);
-    if (silent == MIR_NONE) {
-      return MIR_NONE;
-    }
-  }
-  if (mir_needs_drop(fn->cx->module, ty)) {
-    mir_b_disown(&fn->b, value);
-  }
-  return own_slot(fn, ty, value, silent);
+  const MirTy ty = fn_val_ty(fn, value);
+  uint32_t silent = MIR_NONE, method = MIR_NONE;
+  if (!fn_temp_closes(fn, checked) || fn_type(fn, checked) != ty || (fn_drops(fn, ty) && !fn_fresh_owner(fn, value)) ||
+      !prepare_method(fn, checked, ty, false, &silent, &method)) return MIR_NONE;
+  if (fn->cx->module->funcs.ptr[silent].has_slot_result &&
+      (silent = build_slot_thunk(fn->cx, "close.fault", method, ty, THUNK_FAULT)) == MIR_NONE) return MIR_NONE;
+  fn_disown_if_drop(fn, value);
+  return own_slot_in(fn, fn_scope(fn), ty, value, silent);
 }
 
 MirValue fn_pending_take(LowerFn *fn, MirValue slot, MirTy ty) {
   mir_b_disown(&fn->b, slot);
-  return fn_load_or_take(fn, slot, ty, mir_needs_drop(fn->cx->module, ty));
+  return fn_load_or_take(fn, slot, ty, fn_drops(fn, ty));
 }
 
-/* The index in `closing` a local reference names, whether or not it has a slot. */
 static uint32_t closing_index(const LowerFn *fn, const MsRef *ref, MsName name) {
-  if (fn->closing == NULL || ref == NULL) {
-    return UINT32_MAX;
-  }
+  if (fn->closing == NULL || ref == NULL) return UINT32_MAX;
   if (ref->kind == MS_REF_PARAM && fn->lambda != NULL) {
-    /* A lambda's own parameters share indices with the captured ones: only a captured name is one of these. */
     const MsParams *own = (const MsParams *)&fn->lambda->expr->u.lambda.params;
-    if (ref->local < own->len && own->ptr[ref->local]->name == name) {
-      return UINT32_MAX;
-    }
+    if (ref->local < own->len && own->ptr[ref->local]->name == name) return UINT32_MAX;
   }
-  uint32_t at = UINT32_MAX;
-  if (ref->kind == MS_REF_LOCAL && ref->local < fn->nvars) {
-    at = ref->local;
-  } else if (ref->kind == MS_REF_PARAM && ref->local < LOWER_MAX_CLOSING_PARAMS) {
-    at = fn->nvars + ref->local; /* a `var` parameter a lambda changes stays in the caller's slot */
-  }
-  return at;
+  if (ref->kind == MS_REF_LOCAL && ref->local < fn->nvars) return ref->local;
+  return ref->kind == MS_REF_PARAM && ref->local < LOWER_MAX_CLOSING_PARAMS ? fn->nvars + ref->local : UINT32_MAX;
 }
 
 uint32_t fn_closing_at(const LowerFn *fn, const MsRef *ref, MsName name) {
@@ -543,15 +511,11 @@ bool fn_cell_gives_up(LowerFn *fn, const MsRef *ref, MsName name, MsTy checked) 
   const uint32_t at = fn_closing_at(fn, ref, name);
   const MirTy ty = at == UINT32_MAX ? MIR_VOID : fn->closing_types[at];
   MsCloser closer;
-  const MsTy instance = checked == MS_TY_NONE ? checked : ms_ty_subst(&fn->cx->program->types, checked, fn->subst.vars,
-                                                                     fn->subst.args, fn->subst.count);
+  const MsTy inst = fn_subst_or_none(fn, checked);
   if (at == UINT32_MAX || ref->kind != MS_REF_LOCAL || (fn->shared != NULL && fn->shared[ref->local] != 0) ||
-      mir_ty_data(fn->cx->module, ty)->kind != MK_TYPE || !mir_needs_drop(fn->cx->module, ty) ||
-      (instance != MS_TY_NONE && ms_own_closer_of(fn->cx->program, instance, &closer))) {
+      fn_ty_data(fn, ty)->kind != MK_TYPE || !fn_drops(fn, ty) || (inst != MS_TY_NONE && ms_own_closer_of(fn->cx->program, inst, &closer))) {
     return false;
   }
-  /* The record leaves its cell for the statement, as an owned variable's value does: what `x = f(x)` hands on moves,
-   * and what it does not is dropped once the new value is known. */
   const MirValue slot = fn->closing[at];
   mir_b_disown(&fn->b, slot);
   fn->cell_old = mir_b_take(&fn->b, slot, ty);
@@ -561,69 +525,37 @@ bool fn_cell_gives_up(LowerFn *fn, const MsRef *ref, MsName name, MsTy checked) 
 }
 
 void fn_cell_takes_back(LowerFn *fn, const MsRef *ref, MsName name, MirValue value) {
-  const uint32_t at = closing_index(fn, ref, name);
-  const MirValue old = fn->cell_old;
-  const MirTy ty = mir_b_ty(&fn->b, old);
+  const MirValue old = fn->cell_old, slot = fn->closing[closing_index(fn, ref, name)];
+  const MirTy ty = fn_val_ty(fn, old);
   fn->cell_old_at = 0;
   mir_b_disown(&fn->b, old);
-  bool handed_on = false; /* `x = f(x)` moved the old value into the new one */
-  for (uint32_t index = 0; index < fn->nmoved_names; index++) {
-    handed_on |= fn->moved_names[index] == old;
-  }
-  if (!handed_on) {
-    mir_b_drop(&fn->b, old);
-  }
-  const MirValue slot = fn->closing[at];
-  (void)mir_b_emit1(&fn->b, MOP_ScopeMark, slot, mir_imm_int(3), MIR_NONE); /* the lent value comes back */
-  mir_b_store_or_put(&fn->b, slot, value, mir_needs_drop(fn->cx->module, ty));
-}
-
-/* The slot of the `var` resource a local reference names, or MIR_NONE. */
-static MirValue var_slot_of(const LowerFn *fn, const MsRef *ref, MsName name) {
-  const uint32_t at = fn_closing_at(fn, ref, name);
-  return at == UINT32_MAX ? MIR_NONE : fn->closing[at];
+  if (!fn_was_moved(fn, old)) mir_b_drop(&fn->b, old);
+  (void)mir_b_emit1(&fn->b, MOP_ScopeMark, slot, mir_imm_int(3), MIR_NONE);
+  mir_b_store_or_put(&fn->b, slot, value, fn_drops(fn, ty));
 }
 
 bool fn_closing_read(LowerFn *fn, const MsRef *ref, MsName name, MirValue *view) {
-  const MirValue slot = var_slot_of(fn, ref, name);
-  if (slot == MIR_NONE) {
-    return false;
-  }
-  const MirTy ty = fn->closing_types[fn_closing_at(fn, ref, name)];
-  *view = mir_b_load(&fn->b, slot, ty);
+  const uint32_t at = fn_closing_at(fn, ref, name);
+  if (at == UINT32_MAX) return false;
+  *view = mir_b_load(&fn->b, fn->closing[at], fn->closing_types[at]);
   return true;
 }
 
 bool fn_closing_assign(LowerFn *fn, const MsRef *ref, MsName name, MsTy checked, MirValue value, bool *done) {
-  const MirValue slot = var_slot_of(fn, ref, name);
-  *done = slot != MIR_NONE;
-  if (slot == MIR_NONE) {
-    return true;
-  }
-  const MirTy ty = mir_b_ty(&fn->b, value);
-  const bool owns = mir_needs_drop(fn->cx->module, ty);
-  MsCloser slot_closer;
-  /* A plain-data cell nothing closes keeps no scope entry to refill; a resource's slot always has one. */
-  const bool scoped = owns || (checked != MS_TY_NONE && ms_own_closer_of(fn->cx->program, ms_ty_subst(&fn->cx->program->types, checked, fn->subst.vars, fn->subst.args, fn->subst.count), &slot_closer));
-  if (owns) {
-    mir_b_disown(&fn->b, value);
-  }
+  const uint32_t at = fn_closing_at(fn, ref, name);
+  *done = at != UINT32_MAX;
+  if (at == UINT32_MAX) return true;
+  const MirValue slot = fn->closing[at];
+  const MirTy ty = fn_val_ty(fn, value);
+  const bool owns = fn_drops(fn, ty);
+  MsCloser sc;
+  const MsTy inst = fn_subst_or_none(fn, checked);
+  const bool scoped = owns || (inst != MS_TY_NONE && ms_own_closer_of(fn->cx->program, inst, &sc));
+  if (owns) mir_b_disown(&fn->b, value);
   const uint8_t kind = fn->shared != NULL && ref->kind == MS_REF_LOCAL ? fn->shared[ref->local] : (ref->kind == MS_REF_PARAM ? LOWER_SHARED_BORROWED : 0);
   if (kind == LOWER_SHARED_BORROWED && owns) {
-    /* The slot belongs to the function that made the closure: what it holds is dropped here. */
-    const MirValue old = mir_b_take(&fn->b, slot, ty);
-    MsCloser closer;
-    const MsTy instance = checked == MS_TY_NONE ? checked : ms_ty_subst(&fn->cx->program->types, checked, fn->subst.vars,
-                                                                       fn->subst.args, fn->subst.count);
-    if (instance != MS_TY_NONE && ms_own_closer_of(fn->cx->program, instance, &closer)) {
-      if (!fn_close_replaced(fn, checked, old)) { /* a resource the assignment replaces closes, it is not dropped */
-        return false;
-      }
-    } else {
-      mir_b_drop(&fn->b, old);
-    }
+    if (!fn_discard_replaced(fn, checked, mir_b_take(&fn->b, slot, ty))) return false;
   } else if (scoped && kind != LOWER_SHARED_PLAIN && kind != LOWER_SHARED_BORROWED) {
-    /* The slot closes what it holds, and holds the new value from here. */
     (void)mir_b_emit1(&fn->b, MOP_ScopeMark, slot, mir_imm_int(2), MIR_NONE);
   }
   mir_b_store_or_put(&fn->b, slot, value, owns);
@@ -631,87 +563,90 @@ bool fn_closing_assign(LowerFn *fn, const MsRef *ref, MsName name, MsTy checked,
 }
 
 bool fn_closing_take(LowerFn *fn, const MsRef *ref, MirValue view, MirValue *taken) {
-  if (fn->closing == NULL || ref == NULL || (ref->kind != MS_REF_LOCAL && ref->kind != MS_REF_PARAM)) {
-    return false;
-  }
-  const uint32_t at = ref->kind == MS_REF_LOCAL ? ref->local : fn->nvars + ref->local;
-  if (at >= fn->nvars + LOWER_MAX_CLOSING_PARAMS || fn->closing[at] == MIR_NONE) {
-    return false;
-  }
-  if (fn->cell_old_at == at + 1) {
-    /* `x = f(x)` already took the value out of the cell: the consumer takes that. */
-    FN_PUSH(fn, fn->moved_names, fn->nmoved_names, fn->moved_names_cap, fn->cell_old);
-    *taken = fn->cell_old;
-    return true;
-  }
-  /* The slot gives its value up: its scope no longer closes it, the consumer owns what is taken. */
-  const MirValue slot = fn->closing[at];
-  const MirTy ty = mir_b_ty(&fn->b, view);
-  mir_b_disown(&fn->b, slot);
-  *taken = fn_load_or_take(fn, slot, ty, mir_needs_drop(fn->cx->module, ty));
+  const uint32_t at = closing_index(fn, ref, ref != NULL && ref->kind == MS_REF_PARAM ? 0 : 0);
+  if (fn->closing == NULL || ref == NULL || (ref->kind != MS_REF_LOCAL && ref->kind != MS_REF_PARAM)) return false;
+  const uint32_t idx = ref->kind == MS_REF_LOCAL ? ref->local : fn->nvars + ref->local;
+  if (idx >= fn->nvars + LOWER_MAX_CLOSING_PARAMS || fn->closing[idx] == MIR_NONE) return false;
+  (void)at;
+  if (fn->cell_old_at == idx + 1) { FN_PUSH(fn, fn->moved_names, fn->nmoved_names, fn->moved_names_cap, fn->cell_old); *taken = fn->cell_old; return true; }
+  mir_b_disown(&fn->b, fn->closing[idx]);
+  *taken = fn_load_or_take(fn, fn->closing[idx], fn_val_ty(fn, view), fn_val_drops(fn, view));
   return true;
 }
 
-bool fn_closing_move(LowerFn *fn, const MsExpr *name, MirValue view, MirValue *taken) {
-  const MsRef *ref = ms_facts_ref(fn->facts, name->id);
-  return ref != NULL && ms_facts_use(fn->facts, name->id) == MS_USE_MOVE && fn_closing_take(fn, ref, view, taken);
+/* ---- residual fields, part closing & destructuring rest ---- */
+
+static void settle_partial(LowerFn *fn, MirValue value, MsTy record, uint32_t taken, const MirVar *owner, uint32_t maybe,
+                           MirValue flag, uint32_t flag_shift, const LowerPartMoves *parts, uint32_t *out);
+
+static void close_part_rec(LowerFn *fn, MirValue val, uint32_t type_id, uint32_t index, MsTy left, MirTy ty,
+                           bool closes, const LowerPartMoves *parts, const MirVar *owner, uint32_t *taken) {
+  MirValue part = mir_b_type_get(&fn->b, val, type_id, index, ty);
+  const bool drops = fn_drops(fn, ty);
+  if (drops) part = fn_move_out(fn, part, ty);
+  if (parts != NULL && (parts->partial & (UINT32_C(1) << index)) != 0 && index < 8) {
+    const uint32_t handed = (uint32_t)(parts->bits >> (index * 8)) & 0xffu;
+    uint32_t sub = handed;
+    settle_partial(fn, part, parts->inner[index], 0, NULL, handed, parts->flag, index * 8, NULL, &sub);
+    if (drops) mir_b_type_release(&fn->b, part, fn_ty_data(fn, ty)->id, sub);
+  } else if (closes) lower_close_check(&fn->b, mir_b_call1(&fn->b, lower_part_close(fn->cx, left), part));
+  else if (drops) mir_b_drop(&fn->b, part);
+  *taken |= UINT32_C(1) << index;
+  if (owner != NULL) fn_scope_var_moved(fn, *owner, index, left); /* unused when called from close_left */
 }
 
-LowerFnLocals fn_locals_save(const LowerFn *fn) {
-  return (LowerFnLocals){fn->vars, fn->local_owns, fn->closing, fn->closing_var, fn->shared, fn->holds_value, fn->closing_types, fn->nvars};
-}
-
-/* The owned value of `base`, a place a part of it is assigned in: an owning local's value is taken out (stored
- * back by `fn_put_place`), a member or element path's value is copied. */
-bool fn_take_place(LowerFn *fn, const MsExpr *base, MirValue *out) {
-  uint32_t position;
-  if (fn_default_param_place(fn, base, &position)) {
-    *out = fn->default_args[position]; /* the value the call passes: the default changes it and `fn_put_place` hands the change back */
-    return true;
-  }
-  MirVar var;
-  if (fn_owned_local(fn, base, &var)) {
-    *out = mir_b_use_var(&fn->b, var);
-    return true;
-  }
-  MirValue slot;
-  MirTy slot_ty;
-  if (fn_closing_local(fn, base, &slot, &slot_ty)) {
-    if (mir_needs_drop(fn->cx->module, slot_ty)) {
-      /* The value is lent out: its owner now is whoever holds it, and the slot closes it again once `fn_put_place`
-       * refills it. A cancellation while it is out must not close the bytes the borrower is changing. */
-      mir_b_disown(&fn->b, slot);
+static void settle_partial(LowerFn *fn, MirValue value, MsTy record, uint32_t taken, const MirVar *owner, uint32_t maybe,
+                           MirValue flag, uint32_t flag_shift, const LowerPartMoves *parts, uint32_t *out) {
+  const MirModule *m = fn->cx->module;
+  const MirTyData *data = fn_ty_data(fn, fn_val_ty(fn, value));
+  record = fn_subst_or_none(fn, record);
+  const MsDef *def = data->kind == MK_TYPE && record != MS_TY_NONE ? ms_check_def_of(fn->cx->program, record) : NULL;
+  const MirTypeDef *fields = def != NULL ? &m->type_defs.ptr[data->id] : NULL;
+  for (uint32_t at = 0; def != NULL && at < fields->nfields && at < def->fields.len && at < 32; at++) {
+    const uint32_t idx = fields->nfields - 1 - at, bit = UINT32_C(1) << idx;
+    const MsTy left = ms_check_part_type(fn->cx->program, record, def, def->fields.ptr[idx].ty);
+    const MirTy ty = fields->fields[idx].ty;
+    const bool cond = (maybe & bit) != 0, partial = parts != NULL && (parts->partial & bit) != 0 && idx < 8;
+    const bool closes = fn_temp_closes(fn, left) && lower_part_close(fn->cx, left) != MIR_NONE;
+    if ((taken & bit) != 0 || (!closes && !partial && !(cond && mir_needs_drop(m, ty)))) continue;
+    MirBlock join = MIR_NONE;
+    if (cond) {
+      const MirValue kept = mir_b_icmp(&fn->b, MCC_EQ, mir_b_binop(&fn->b, MOP_And, flag, mir_b_iconst(&fn->b, (int64_t)((uint64_t)bit << flag_shift))), mir_b_iconst(&fn->b, 0));
+      const MirBlock hold = mir_b_new_block(&fn->b);
+      join = mir_b_new_block(&fn->b);
+      mir_b_cond(&fn->b, kept, hold, join);
+      mir_b_enter(&fn->b, hold);
     }
-    *out = mir_b_load_or_take(&fn->b, slot, slot_ty, mir_needs_drop(fn->cx->module, slot_ty));
-    return true;
+    uint32_t sub_taken = taken;
+    close_part_rec(fn, value, data->id, idx, left, ty, closes, parts, NULL, &sub_taken);
+    if (cond) mir_b_jmp_enter(&fn->b, join);
+    taken |= bit;
+    if (owner != NULL) fn_scope_var_moved(fn, *owner, idx, record);
   }
-  if (fn_closing_param(fn, base, &slot, &var)) {
-    const MirTy ty = fn->b.vars.ptr[var].ty; /* the declared type: reading the variable would carry it through every loop */
-    *out = mir_b_take(&fn->b, slot, ty);
-    return true;
+  *out = taken;
+}
+
+uint32_t fn_close_left_fields(LowerFn *fn, MirValue value, MsTy record, uint32_t taken, const MirVar *owner, uint32_t maybe, MirValue flag, const LowerPartMoves *parts) {
+  uint32_t res = taken;
+  settle_partial(fn, value, record, taken, owner, maybe, flag, 0, parts, &res);
+  return res;
+}
+
+MirImm fn_close_rest(LowerFn *fn, const MsExpr *member, MirValue base, uint32_t type_id, uint32_t moved) {
+  MsCheckProgram *program = fn->cx->program;
+  MsTy owner = fn_node_checked(fn, member->u.member.left->id);
+  if (owner != MS_TY_NONE && ms_ty_is(&program->types, owner, MS_BUILTIN_Nullable)) owner = ms_ty_args(&program->types, owner)[0];
+  const MsDef *def = owner != MS_TY_NONE ? ms_check_def_of(program, owner) : NULL;
+  const MirTypeDef *record = &fn->cx->module->type_defs.ptr[type_id];
+  uint32_t single = 0, nwords = 0, *words = lower_mask_words(fn->cx, record->nfields, &single, &nwords);
+  if (moved < record->nfields) lower_mask_set(words, moved);
+  for (uint32_t at = 0; def != NULL && at < record->nfields && at < def->fields.len; at++) {
+    const MirTy fty = record->fields[at].ty;
+    const MsTy checked = ms_check_part_type(program, owner, def, def->fields.ptr[at].ty);
+    if (at == moved || !fn_temp_closes(fn, checked)) continue;
+    const MirValue field = mir_b_type_get(&fn->b, base, type_id, at, fty);
+    const bool drops = fn_drops(fn, fty);
+    if (fn_pending_own(fn, checked, drops ? fn_move_out(fn, field, fty) : field) != MIR_NONE && drops) lower_mask_set(words, at);
   }
-  MsExpr *index_left = NULL;
-  MsExpr *index_key = NULL;
-  if (base->kind != MS_E_MEMBER && !ms_expr_index(base, &index_left, &index_key)) {
-    return fn_fail(fn, "assignment into this place is not lowered yet (expression kind %d at %u:%u)", (int)base->kind, base->pos.line, base->pos.column);
-  }
-  MirValue element = MIR_NONE;
-  MirTy element_ty = MIR_VOID;
-  if (index_left != NULL && fn_place_address(fn, base, &element, &element_ty) && mir_needs_drop(fn->cx->module, element_ty)) {
-    /* An element of a place held in place leaves its cell for the change, which owns it; the hole it leaves drops as
-     * nothing, and `fn_put_place` fills it again. */
-    *out = mir_b_take(&fn->b, element, element_ty);
-    fn_field_hole(fn, element, element_ty);
-    return true;
-  }
-  const MirValue inner = fn_expr(fn, base, LW_BORROW);
-  if (inner == MIR_NONE) {
-    return false;
-  }
-  *out = fn_implicit_clone(fn, inner, true);
-  if (*out == MIR_NONE) {
-    return false; /* the copy was refused and said why: there is no value to change */
-  }
-  mir_b_disown(&fn->b, *out);
-  return true;
+  return mir_type_mask_make(fn->cx->module, type_id, words, nwords);
 }
