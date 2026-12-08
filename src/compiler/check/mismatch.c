@@ -38,6 +38,9 @@ static bool interface_assignable(const Body *body, MsTy actual, MsTy expected) {
          !has_generic_operation(body, expected) && ms_check_implements(body->program, actual, expected);
 }
 
+static bool body_void_pointer_assignable(const Body *body, MsTy actual, MsTy expected);
+static bool body_reads_where_var_expected(const MsTyTable *types, MsTy actual, MsTy expected);
+
 /* Whether a value of type `actual` may stand where `expected` is required. */
 static bool assignable(const Body *body, MsTy actual, MsTy expected) {
   const MsTyTable *types = &body->program->types;
@@ -429,7 +432,7 @@ void body_report_empty_literal(Body *body, const MsExpr *expr) {
 
 /* C's `void*` rule: a pointer to `Void` is assigned to a pointer to any type, and a pointer to any type stands for
  * `void*` as an argument of a C call. A read-only pointer never becomes mutable. */
-bool body_void_pointer_assignable(const Body *body, MsTy actual, MsTy expected) {
+static bool body_void_pointer_assignable(const Body *body, MsTy actual, MsTy expected) {
   const MsTyTable *types = &body->program->types;
   if (!externs_is_raw_ptr(types, actual) || !externs_is_raw_ptr(types, expected) ||
       (ms_ty_is(types, actual, MS_BUILTIN_ConstPtr) && ms_ty_is(types, expected, MS_BUILTIN_Ptr))) {
@@ -442,7 +445,7 @@ bool body_void_pointer_assignable(const Body *body, MsTy actual, MsTy expected) 
 
 /* Whether `actual` is `expected` except that it reads parameters `expected` may change, take or hold: a plain
  * parameter stands where a `var`, `move` or `hold` one is expected, never the other way round. */
-bool body_reads_where_var_expected(const MsTyTable *types, MsTy actual, MsTy expected) {
+static bool body_reads_where_var_expected(const MsTyTable *types, MsTy actual, MsTy expected) {
   if (ms_ty_kind(types, actual) != MS_TY_FUNCTION || ms_ty_kind(types, expected) != MS_TY_FUNCTION ||
       ms_ty_param_count(types, actual) != ms_ty_param_count(types, expected) ||
       ms_ty_result(types, actual) != ms_ty_result(types, expected) ||

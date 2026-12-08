@@ -267,6 +267,25 @@ static void propagate(MsReachGraph *graph, const Callers *callers, MsArena *aren
   }
 }
 
+static bool ms_effect_matches(MsSpan pattern, MsSpan effect) {
+  if (ms_span_is_text(pattern, "*")) {
+    return true;
+  }
+  if (ms_span_ends_with_text(pattern, ".*")) {
+    const MsSpan prefix = ms_span_of(pattern.ptr, pattern.len - 2);
+    return ms_span_starts_with(effect, prefix) && effect.len > prefix.len && effect.ptr[prefix.len] == '.';
+  }
+  if (ms_span_starts_with_text(pattern, "*.")) {
+    const MsSpan suffix = ms_span_of(pattern.ptr + 2, pattern.len - 2);
+    size_t dot = effect.len;
+    while (dot > 0 && effect.ptr[dot - 1] != '.') {
+      dot--;
+    }
+    return dot > 0 && ms_span_equal(ms_span_of(effect.ptr + dot, effect.len - dot), suffix);
+  }
+  return ms_span_equal(pattern, effect);
+}
+
 static bool permitted(const MsEffectScope *scope, MsSpan effect) {
   if (!scope->present) {
     return true;
@@ -614,23 +633,4 @@ MsDirectives ms_directives_above(MsSpan source, const uint32_t *line_starts, uin
     }
   }
   return found;
-}
-
-bool ms_effect_matches(MsSpan pattern, MsSpan effect) {
-  if (ms_span_is_text(pattern, "*")) {
-    return true;
-  }
-  if (ms_span_ends_with_text(pattern, ".*")) {
-    const MsSpan prefix = ms_span_of(pattern.ptr, pattern.len - 2);
-    return ms_span_starts_with(effect, prefix) && effect.len > prefix.len && effect.ptr[prefix.len] == '.';
-  }
-  if (ms_span_starts_with_text(pattern, "*.")) {
-    const MsSpan suffix = ms_span_of(pattern.ptr + 2, pattern.len - 2);
-    size_t dot = effect.len;
-    while (dot > 0 && effect.ptr[dot - 1] != '.') {
-      dot--;
-    }
-    return dot > 0 && ms_span_equal(ms_span_of(effect.ptr + dot, effect.len - dot), suffix);
-  }
-  return ms_span_equal(pattern, effect);
 }

@@ -37,8 +37,8 @@ static inline size_t ms_method_key_lower_bound(const MsMethodKeyList *keys, uint
   return low;
 }
 
-/* ---- bounds.h ---- */
-/* compiler/check/bounds.h: whether a type argument meets the bounds of its type variable.
+/* ---- implements.c ---- */
+/* compiler/check/implements.c: whether a type argument meets the bounds of its type variable.
  *
  * A variable's bounds are interfaces, standard properties (Equal, Hashable, Clonable, Data), or a type set. A
  * bound may name other variables of the same list (`T: Comparable[U]`); ms_check_bounds_hold_with reads them
@@ -90,8 +90,8 @@ MsSymbolId resolver_prelude_symbol(const MsCheckProgram *program, MsName name);
 MsTy resolver_apply(MsCheckProgram *program, MsTy base, const MsTy *args, size_t count);
 void ms_check_flush_pending_bounds(MsCheckProgram *program);
 
-/* ---- facts_build.h ---- */
-/* compiler/check/facts_build.h: filling a module's MsFacts (facts.h) while its bodies are checked. */
+/* ---- check.c (facts builder) ---- */
+/* facts builder (check.c): filling a module's MsFacts (facts.h) while its bodies are checked. */
 
 
 /* Allocates the node columns of `facts` (all zero) from `arena` for a tree of `node_count` nodes. */
@@ -111,8 +111,8 @@ void ms_check_mutation(MsCheckProgram *program, uint32_t module, MsSpan source);
 void ms_check_returns(MsCheckProgram *program, uint32_t module);
 void ms_check_shadowing(MsCheckProgram *program, uint32_t module);
 
-/* ---- import_fix.h ---- */
-/* compiler/check/import_fix.h: the edit that removes one redundant binding from an import statement.
+/* ---- import_fix.c ---- */
+/* compiler/check/import_fix.c: the edit that removes one redundant binding from an import statement.
  *
  * The edit is exact source surgery that keeps comments, neighbouring bindings and line endings; it does not
  * reformat the file. */
@@ -135,8 +135,8 @@ const MsModule *ms_check_clone_for_deferral(MsCheckProgram *program, const MsMod
 
 void ms_check_lazy_std_free(MsCheckProgram *program);
 
-/* ---- mod_cache.h ---- */
-/* compiler/check/mod_cache.h: per-module `.msmod` frontend fact cache with early cutoff.
+/* ---- mod_cache.c / mod_codec.c ---- */
+/* compiler/check/mod_cache.c: per-module `.msmod` frontend fact cache with early cutoff.
  *
  * Caches the post-body-check, pre-ownership facts of each user module (`MsFacts` body columns, calls,
  * conversions, inferred constant types, body bindings, body type_refs, pending bounds, and body
@@ -145,7 +145,7 @@ void ms_check_lazy_std_free(MsCheckProgram *program);
  * bodies), and a hash of the `impl`s and registered methods of all modules, which every module sees. A private
  * function or constant added anywhere changes no other module's key.
  *
- * Global passes after the body walk (`ms_check_restore_reached`, `ms_check_flush_pending_bounds`,
+ * Global passes after the body walk (`restore_reached`, `ms_check_flush_pending_bounds`,
  * finiteness, fallthrough, diagnostic ordering, and `ms_own_check`) always run globally on the hydrated
  * program, keeping cross-module ownership and lazy-stdlib soundness exact. */
 

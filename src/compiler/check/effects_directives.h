@@ -42,7 +42,4 @@ uint32_t *ms_line_starts(MsArena *arena, MsSpan source, uint32_t *count);
  * `ms_line_starts` of `source`. */
 MsDirectives ms_directives_above(MsSpan source, const uint32_t *line_starts, uint32_t line_count, uint32_t line);
 
-/* Whether `effect` matches `pattern`. */
-bool ms_effect_matches(MsSpan pattern, MsSpan effect);
-
 #endif

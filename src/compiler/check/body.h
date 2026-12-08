@@ -126,17 +126,15 @@ bool body_field(Body *body, MsTy receiver, MsName name, MsTy *ty, uint32_t *inde
 const MsTyCase *body_case_of(Body *body, MsTy owner, MsName name, uint32_t *index);
 /* A visible enum that has a case `name`; `expected` picks the instance when it is that enum. Two visible enums with the case are reported at `at` (when given), and none is found. */
 bool body_find_case(Body *body, MsName name, MsTy expected, const MsPos *at, MsTy *owner, uint32_t *index);
-/* The reference a use of `symbol` records. */
 /* The reference a found method or operation gives its call: a native when the compiler or runtime provides it. */
 MsRef body_method_ref(const MsMethodMatch *match, MsTy receiver);
 MsTy body_bound_method_type(Body *body, const MsMethodMatch *match, MsTy receiver);
-/* The type of a function named as a value: its omittable parameters stay omittable. */
+/* The declared parameters of the lambda, function or method `value` names, or NULL; `module` is where they were written. */
 const MsParams *body_function_names(Body *body, const MsExpr *value, MsTy ty);
 const MsParams *body_function_params(Body *body, const MsExpr *value, MsTy ty, uint32_t *module);
-/* Whether `actual` is `expected` except that it only reads parameters `expected` may change or take. */
-bool body_reads_where_var_expected(const MsTyTable *types, MsTy actual, MsTy expected);
+/* The type of a function named as a value: its omittable parameters stay omittable. */
 MsTy body_lifted_function(Body *body, const MsExpr *value, MsTy ty);
-/* The declared parameters of the lambda, function or method `value` names, or NULL; `module` is where they were written. */
+/* The reference a use of `symbol` records. */
 MsRef body_symbol_ref(const Body *body, const MsSymbol *symbol);
 /* A prelude type (`List`, `Map`, `nullable`, ...) applied to `count` arguments. */
 MsTy body_std_type(Body *body, const char *name, const MsTy *args, size_t count);
@@ -288,7 +286,6 @@ void body_report_unknown_case(Body *body, MsPos pos, MsName name, MsTy owner, bo
 void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty);
 void body_extend_variadic(Body *body, const MsExpr *call, Target *target);
 void body_check_ptr_access(Body *body, const MsExpr *callee, MsTy receiver);
-bool body_void_pointer_assignable(const Body *body, MsTy actual, MsTy expected);
 bool body_is_c_call(const Body *body, MsRef ref, bool c_fn);
 const MsExpr *body_c_ptr_arg_root(const Body *body, MsRef ref, const MsExpr *expr, bool c_fn);
 void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, const MsTy *arg_tys, size_t arg_count,
@@ -297,7 +294,6 @@ bool body_is_c_function(const Body *body, const MsSymbol *symbol);
 void body_report_c_value(Body *body, MsPos pos, MsSpan name);
 void body_check_c_construct(Body *body, MsPos pos, MsTy ty);
 void body_check_c_signature(Body *body, MsPos pos, const char *name, MsTy fn_ty);
-MsTy body_call_signature(Body *body, MsPos pos, MsTy ty, bool *c_fn);
 
 bool externs_is_raw_ptr(const MsTyTable *types, MsTy ty);
 bool externs_c_value(const Body *body, MsTy ty);

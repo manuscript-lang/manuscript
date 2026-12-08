@@ -222,7 +222,7 @@ MsTy body_lifted_function(Body *body, const MsExpr *value, MsTy ty) {
   return result;
 }
 
-MsTy body_call_signature(Body *body, MsPos pos, MsTy ty, bool *c_fn) {
+static MsTy body_call_signature(Body *body, MsPos pos, MsTy ty, bool *c_fn) {
   const MsTyTable *types = &body->program->types;
   if (ty == MS_TY_NONE || !ms_ty_is(types, ty, MS_BUILTIN_CFn) || ms_ty_arg_count(types, ty) != 1) {
     return ty;
