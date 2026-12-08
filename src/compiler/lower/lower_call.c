@@ -590,6 +590,15 @@ static MirValue call_runtime(LowerFn *fn, const MsExpr *expr, const MsCall *call
   if (fn_optional_extern_call(fn, name, sym->module, args, call->arg_count, ret, &checked)) {
     return checked;
   }
+  fn->native_arg_moves = 0;
+  for (uint32_t index = 0; index < call->arg_count && index < 32; index++) {
+    fn->native_arg_moves |= (call->args[index].flags & MS_PARAM_MOVE) != 0 ? 1u << index : 0;
+  }
+  const bool declared = fn_declared_generic_call(fn, name, args, call->arg_count, ret, &checked);
+  fn->native_arg_moves = 0;
+  if (declared) {
+    return checked;
+  }
   fn->native_view_of = ms_own_declared_view_result(fn->cx->program, &call->callee) ? name : 0; /* the declaration says `&` */
   const bool described =
       fn_value_extern_call(fn, name, args, call->arg_count, ret,
