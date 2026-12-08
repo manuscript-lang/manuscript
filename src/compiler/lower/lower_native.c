@@ -636,9 +636,8 @@ static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, u
     out->mutating = (params[0].flags & MS_PARAM_VAR) != 0;
     const MirTyData *result = mir_ty_data(fn->cx->module, ret);
     /* `pop` of a list of `T?` answers `T?`, not `T??`, and `take[T]` of a nullable `T` answers `T`: the payload is the whole value. */
-    const bool whole = (result->kind == MK_OPT && list_elem != MIR_NONE && ret == list_elem) ||
-                       (type_arg == ret && symbol->decl->u.fn.type_params.len > 0);
-    const bool optional = result->kind == MK_OPT || whole;
+    const bool optional = result->kind == MK_OPT;
+    const bool whole = optional && ((list_elem != MIR_NONE && ret == list_elem) || type_arg == ret);
     const MirTy payload = whole ? ret : result->elem;
     if (!described && optional && symbol->decl->u.fn.type_params.len > 0) {
       out->wanted[out->count++] = mir_b_type_desc(&fn->b, payload); /* a descriptor of the payload comes before the out pointer */
