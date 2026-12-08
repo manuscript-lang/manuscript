@@ -101,22 +101,22 @@ b2():
   drop %1 !0:12:20:1
   %4: str = str "\n" !0:12:20:2
   %5: str = clone %4 !0:12:20:2
-  %6: ptr = shape int !1:304:36:3
-  %7: ptr = slot int !1:304:36:3
-  store %7, %3 !1:304:36:3
-  %8: str = call.rt @msstd_value_to_string (%6, %7) !1:304:36:3
-  %9: bool = call.rt @msrt_unwinding () !1:304:36:3
-  br_if %9, b3(), b4() !1:304:36:3
+  %6: ptr = shape int !1:308:36:3
+  %7: ptr = slot int !1:308:36:3
+  store %7, %3 !1:308:36:3
+  %8: str = call.rt @msstd_value_to_string (%6, %7) !1:308:36:3
+  %9: bool = call.rt @msrt_unwinding () !1:308:36:3
+  br_if %9, b3(), b4() !1:308:36:3
 b3():
-  drop %5 !1:304:36:3
-  forget %8 !1:304:36:3
-  br b5() !1:304:36:3
+  drop %5 !1:308:36:3
+  forget %8 !1:308:36:3
+  br b5() !1:308:36:3
 b4():
-  %10: void = call.rt @msrt_io_write_stdout_end (%8, %5) !1:304:5:3
-  drop %5 !1:304:5:3
-  drop %8 !1:304:5:3
-  %11: bool = call.rt @msrt_unwinding () !1:304:5:3
-  br b5() !1:304:5:3
+  %10: void = call.rt @msrt_io_write_stdout_end (%8, %5) !1:308:5:3
+  drop %5 !1:308:5:3
+  drop %8 !1:308:5:3
+  %11: bool = call.rt @msrt_unwinding () !1:308:5:3
+  br b5() !1:308:5:3
 b5():
   %12: int = iconst 0
   ret %12

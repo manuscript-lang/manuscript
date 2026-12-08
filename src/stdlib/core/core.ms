@@ -275,6 +275,10 @@ export extern fn msrt_list_splice[T](
 // not.
 extern fn msrt_list_splice_check(length, start, count Int) Void
 
+// Removes the element of `list` at `index` and returns it in a list of one, for the
+// caller to close.
+export extern fn msrt_list_remove_take[T](var list List[T], index Int) List[T]
+
 // Removes the element of `list` at `index`.
 export extern fn msrt_list_remove[T](var list List[T], index Int) Void
 
