@@ -641,12 +641,3 @@ bool opt_simplify_func(MirModule *m, MirFunc *f) {
   }
   return any;
 }
-
-static bool simplify_one(MirModule *view, MirFunc *f, void *context) {
-  (void)context;
-  return opt_simplify_func(view, f);
-}
-
-bool opt_simplify(MirModule *m) {
-  return opt_for_each_func(m, simplify_one, NULL);
-}

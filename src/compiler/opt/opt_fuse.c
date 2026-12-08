@@ -879,19 +879,16 @@ static bool fuse_function(MirModule *m, MirFunc *f, MsName pause_name, MsName re
   return done;
 }
 
-static bool fuse_one(MirModule *view, MirFunc *f, void *context) {
-  const MsName *names = context;
+static bool fuse_one(MirModule *view, MirFunc *f) {
+  MsName pause_name = MS_NAME_EMPTY, resume_name = MS_NAME_EMPTY;
+  (void)ms_names_find(&view->names, ms_span_of_text("msrt_unwinding_pause"), &pause_name);
+  (void)ms_names_find(&view->names, ms_span_of_text("msrt_unwinding_resume"), &resume_name);
   bool changed = false;
-  while (fuse_function(view, f, names[0], names[1])) {
+  while (fuse_function(view, f, pause_name, resume_name)) {
     changed = true;
     (void)opt_simplify_func(view, f);
   }
   return changed;
 }
 
-bool opt_fuse(MirModule *m) {
-  MsName names[2] = {MS_NAME_EMPTY, MS_NAME_EMPTY};
-  (void)ms_names_find(&m->names, ms_span_of_text("msrt_unwinding_pause"), &names[0]);
-  (void)ms_names_find(&m->names, ms_span_of_text("msrt_unwinding_resume"), &names[1]);
-  return opt_for_each_func(m, fuse_one, names);
-}
+bool opt_fuse(MirModule *m) { return opt_for_each_func(m, fuse_one); }
