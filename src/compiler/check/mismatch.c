@@ -8,6 +8,14 @@
 #include "compiler/check/methods.h"
 #include "compiler/syntax/walk.h"
 
+static bool is_optional(const Body *body, MsTy ty) {
+  return ms_ty_is(&body->program->types, ty, MS_BUILTIN_Nullable) && ms_ty_arg_count(&body->program->types, ty) == 1;
+}
+
+static bool is_result_ty(const Body *body, MsTy ty) {
+  return ms_ty_is(&body->program->types, ty, MS_BUILTIN_Result) && ms_ty_arg_count(&body->program->types, ty) > 0;
+}
+
 /* Whether `ty` is, or holds, an invalid type. */
 bool holds_invalid(const MsTyTable *types, MsTy ty, int depth) {
   (void)depth;
@@ -24,14 +32,17 @@ static bool has_generic_operation(const Body *body, MsTy contract) {
   return false;
 }
 
-static bool interface_assignable(Body *body, MsTy actual, MsTy expected) {
+static bool interface_assignable(const Body *body, MsTy actual, MsTy expected) {
   const MsTyTable *types = &body->program->types;
   return ms_ty_kind(types, expected) == MS_TY_CONTRACT && ms_ty_kind(types, actual) != MS_TY_CONTRACT &&
          !has_generic_operation(body, expected) && ms_check_implements(body->program, actual, expected);
 }
 
+static bool body_void_pointer_assignable(const Body *body, MsTy actual, MsTy expected);
+static bool body_reads_where_var_expected(const MsTyTable *types, MsTy actual, MsTy expected);
+
 /* Whether a value of type `actual` may stand where `expected` is required. */
-static bool assignable(Body *body, MsTy actual, MsTy expected) {
+static bool assignable(const Body *body, MsTy actual, MsTy expected) {
   const MsTyTable *types = &body->program->types;
   if (actual == expected || ms_ty_is(types, actual, MS_BUILTIN_Never) || holds_invalid(types, actual, 6) ||
       holds_invalid(types, expected, 6)) {
@@ -47,8 +58,8 @@ static bool assignable(Body *body, MsTy actual, MsTy expected) {
     return true;
   }
   /* A value wraps once: a plain Int is not an Int??, though an Int? is. */
-  if (ms_ty_is(types, expected, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, expected) == 1 &&
-      (!ms_ty_is(types, ms_ty_args(types, expected)[0], MS_BUILTIN_Nullable) || ms_ty_is(types, actual, MS_BUILTIN_Nullable)) &&
+  if (is_optional(body, expected) &&
+      (!is_optional(body, ms_ty_args(types, expected)[0]) || ms_ty_is(types, actual, MS_BUILTIN_Nullable)) &&
       assignable(body, actual, ms_ty_args(types, expected)[0])) {
     return true;
   }
@@ -70,13 +81,15 @@ static MsTy first_arg(const Body *body, MsTy ty) {
 
 /* ---- hints ---- */
 
+static const char RESULT_UNWRAP_HINT[] =
+    "unwrap it with a trailing '?' inside a function that returns a compatible Result, with 'if value := x', or with '.get()'";
+
 static bool optional_use_hint(const Body *body, MsStrBuild *out, MsTy actual, MsTy expected) {
-  if (!is_builtin(body, actual, MS_BUILTIN_Nullable) || ms_ty_arg_count(&body->program->types, actual) != 1 ||
-      is_builtin(body, expected, MS_BUILTIN_Nullable)) {
+  if (!is_optional(body, actual) || is_optional(body, expected)) {
     return false;
   }
-  show(body, out, actual);
-  ms_strbuild_append_text(out, " may be absent; test it first with 'if x != null', or give a default with 'x or default'");
+  ms_check_appendf(body->program, out,
+                   "%T may be absent; test it first with 'if x != null', or give a default with 'x or default'", actual);
   return true;
 }
 
@@ -91,8 +104,7 @@ static bool number_conversion_hint(const Body *body, MsStrBuild *out, MsTy actua
   } else if (to_int) {
     ms_strbuild_append_text(out, "Float does not convert to Int implicitly; truncate_to_int() returns Int?, so unwrap it, e.g. value.truncate_to_int() or 0");
   } else if (to_text) {
-    show(body, out, actual);
-    ms_strbuild_append_text(out, " does not convert to String implicitly; interpolate it into text, e.g. f\"{value}\"");
+    ms_check_appendf(body->program, out, "%T does not convert to String implicitly; interpolate it into text, e.g. f\"{value}\"", actual);
   }
   return to_float || to_int || to_text;
 }
@@ -102,8 +114,7 @@ static bool wrapping_hint(const Body *body, MsStrBuild *out, MsTy actual, MsTy e
     ms_strbuild_append_text(out, "String does not convert to Error implicitly; make the error with Error(\"message\"), e.g. error(Error(\"message\"))");
     return true;
   }
-  if (is_builtin(body, expected, MS_BUILTIN_Result) && ms_ty_arg_count(&body->program->types, expected) != 0 &&
-      first_arg(body, expected) == actual) {
+  if (is_result_ty(body, expected) && first_arg(body, expected) == actual) {
     ms_strbuild_append_text(out, "wrap the value in ok(...) to return it as a success, e.g. return ok(value); when another argument is a Result call, unwrap that call with ? instead, e.g. expect_equal(f()?, value)?");
     return true;
   }
@@ -125,10 +136,9 @@ static bool promise_use_hint(const Body *body, MsStrBuild *out, MsTy actual, MsT
       is_builtin(body, expected, MS_BUILTIN_Promise)) {
     return false;
   }
-  ms_strbuild_append_text(out, "a call that waits returns a Promise; wait() gives its result, ");
-  show(body, out, first_arg(body, actual));
-  ms_strbuild_append_text(out, "!, so call wait() and unwrap it with a trailing '?' or '.get()' before using it as ");
-  show(body, out, expected);
+  ms_check_appendf(body->program, out,
+                   "a call that waits returns a Promise; wait() gives its result, %T!, so call wait() and unwrap it with a trailing '?' or '.get()' before using it as %T",
+                   first_arg(body, actual), expected);
   return true;
 }
 
@@ -142,9 +152,8 @@ static bool uncalled_function_hint(const Body *body, MsStrBuild *out, MsTy actua
   if (!uncalled_function(body, actual, expected)) {
     return false;
   }
-  ms_strbuild_append_text(out, "this is a method, not a property; call it with parentheses to get its ");
-  show(body, out, expected);
-  ms_strbuild_append_text(out, " result, as in `xs.length()`");
+  ms_check_appendf(body->program, out, "this is a method, not a property; call it with parentheses to get its %T result, as in `xs.length()`",
+                   expected);
   return true;
 }
 
@@ -177,8 +186,8 @@ static void interface_hint(Body *body, MsStrBuild *out, MsTy actual, MsTy expect
 static void append_hints(Body *body, MsStrBuild *out, MsTy actual, MsTy expected) {
   const MsTyTable *types = &body->program->types;
   MsStrBuild hint = ms_strbuild_new();
-  if (is_builtin(body, actual, MS_BUILTIN_Result) && first_arg(body, actual) == expected) {
-    ms_strbuild_append_text(out, "; unwrap it with a trailing '?' inside a function that returns a compatible Result, with 'if value := x', or with '.get()'");
+  if (is_result_ty(body, actual) && first_arg(body, actual) == expected) {
+    ms_check_appendf(body->program, out, "; %s", RESULT_UNWRAP_HINT);
   }
   const bool found = optional_use_hint(body, &hint, actual, expected) || number_conversion_hint(body, &hint, actual, expected) ||
                      wrapping_hint(body, &hint, actual, expected) || promise_use_hint(body, &hint, actual, expected) ||
@@ -210,10 +219,10 @@ static bool all_digits(MsSpan text) {
 }
 
 /* Replaces the written expression with `prefix text suffix`, parenthesised when the suffix is a method call. */
-static bool rewrite(Body *body, const MsExpr *expr, const char *prefix, const char *suffix, bool method) {
+static bool rewrite(Body *body, MsSpan source, const MsExpr *expr, const char *prefix, const char *suffix, bool method) {
   const MsPos start = ms_expr_start(expr);
   MsSpan text = {0};
-  if (expr->end.offset <= start.offset || !ms_span_slice(body->source, start.offset, expr->end.offset, &text)) {
+  if (expr->end.offset <= start.offset || !ms_span_slice(source, start.offset, expr->end.offset, &text)) {
     return false;
   }
   MsStrBuild out = ms_strbuild_new();
@@ -230,7 +239,7 @@ static bool interpolation_fix(Body *body, const MsExpr *expr) {
     return false;
   }
   if (expr->kind == MS_E_NUMBER && all_digits(text)) {
-    return rewrite(body, expr, "\"", "\"", false);
+    return rewrite(body, body->source, expr, "\"", "\"", false);
   }
   for (size_t index = 0; index < text.len; index++) {
     const uint8_t byte = text.ptr[index];
@@ -238,28 +247,39 @@ static bool interpolation_fix(Body *body, const MsExpr *expr) {
       return false;
     }
   }
-  return rewrite(body, expr, "f\"{", "}\"", false);
+  return rewrite(body, body->source, expr, "f\"{", "}\"", false);
+}
+
+static void attach_to_float_fix(Body *body, MsSpan source, const MsExpr *expr, bool fallback_number_to_float) {
+  MsSpan text = {0};
+  const MsPos start = ms_expr_start(expr);
+  if (expr->kind == MS_E_NUMBER) {
+    if (ms_span_slice(source, start.offset, expr->end.offset, &text) && all_digits(text)) {
+      (void)rewrite(body, source, expr, "", ".0", false);
+      return;
+    }
+    if (!fallback_number_to_float) {
+      return;
+    }
+  }
+  (void)rewrite(body, source, expr, "", ".to_float()", true);
 }
 
 static void attach_fix(Body *body, const MsExpr *expr, MsTy actual, MsTy expected) {
   if (promise_wait_fits(body, actual, expected)) {
-    (void)rewrite(body, expr, "", ".wait()", true);
+    (void)rewrite(body, body->source, expr, "", ".wait()", true);
   } else if (uncalled_function(body, actual, expected)) {
     if (body_expr_is_atomic(expr)) {
-      (void)rewrite(body, expr, "", "()", false);
+      (void)rewrite(body, body->source, expr, "", "()", false);
     }
   } else if (is_builtin(body, actual, MS_BUILTIN_Int) && is_builtin(body, expected, MS_BUILTIN_Float)) {
-    MsSpan text = {0};
-    const MsPos start = ms_expr_start(expr);
-    const bool plain = expr->kind == MS_E_NUMBER && ms_span_slice(body->source, start.offset, expr->end.offset, &text) &&
-                       all_digits(text);
-    (void)(plain ? rewrite(body, expr, "", ".0", false) : rewrite(body, expr, "", ".to_float()", true));
+    attach_to_float_fix(body, body->source, expr, true);
   } else if ((is_builtin(body, actual, MS_BUILTIN_Int) || is_builtin(body, actual, MS_BUILTIN_Float) ||
               is_builtin(body, actual, MS_BUILTIN_Bool)) &&
              is_builtin(body, expected, MS_BUILTIN_String)) {
     (void)interpolation_fix(body, expr);
   } else if (is_builtin(body, actual, MS_BUILTIN_String) && is_builtin(body, expected, MS_BUILTIN_Error)) {
-    (void)rewrite(body, expr, "Error(", ")", false);
+    (void)rewrite(body, body->source, expr, "Error(", ")", false);
   }
 }
 
@@ -268,9 +288,8 @@ static void attach_fix(Body *body, const MsExpr *expr, MsTy actual, MsTy expecte
 /* Whether `actual` is the type of a bare `null`: a nullable of its own unbound payload. */
 static bool is_none(const Body *body, MsTy actual) {
   const MsTyTable *types = &body->program->types;
-  if (!ms_ty_is(types, actual, MS_BUILTIN_Nullable) || ms_ty_arg_count(types, actual) != 1 ||
-      ms_ty_kind(types, ms_ty_args(types, actual)[0]) != MS_TY_VARIABLE || !ms_ty_row(types, actual)->open ||
-      ms_ty_row(types, actual)->def == 0) {
+  if (!is_optional(body, actual) || ms_ty_kind(types, ms_ty_args(types, actual)[0]) != MS_TY_VARIABLE ||
+      !ms_ty_row(types, actual)->open || ms_ty_row(types, actual)->def == 0) {
     return false;
   }
   /* the nullable's own variable: a variable of an enclosing generic (`T?` inside `fn f[T]`) names a type */
@@ -283,7 +302,7 @@ bool body_is_none_type(const Body *body, MsTy ty) {
 }
 
 void body_report_uninferred_none(Body *body, MsPos pos) {
-  if (body->quiet || !body_reports(body)) {
+  if (body->quiet) {
     return;
   }
   ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
@@ -375,8 +394,7 @@ static void report_mismatch(Body *body, const MsExpr *expr, MsTy actual, MsTy ex
 }
 
 void body_check_assignable(Body *body, const MsExpr *expr, MsTy actual, MsTy expected, MsSpan context) {
-  if (body->quiet || !body_reports(body) || expected == MS_TY_NONE || actual == MS_TY_NONE ||
-      assignable(body, actual, expected)) {
+  if (body->quiet || expected == MS_TY_NONE || actual == MS_TY_NONE || assignable(body, actual, expected)) {
     return;
   }
   report_mismatch(body, expr, actual, expected, context);
@@ -395,4 +413,203 @@ MsTy body_expect(Body *body, const MsExpr *expr, MsTy expected, MsSpan context) 
     body_check_assignable(body, expr, actual, expected, context);
   }
   return actual;
+}
+
+void body_report_empty_literal(Body *body, const MsExpr *expr) {
+  for (size_t at = 0; at < body->program->diagnostics.len; at++) {
+    if (body->program->diagnostics.ptr[at].phase == MS_CHECK_RESOLUTION &&
+        body->program->diagnostics.ptr[at].module == body->module) {
+      return; /* an annotation that did not resolve is why nothing fixes the type */
+    }
+  }
+  ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE, "%s",
+                   expr->kind == MS_E_LIST
+                       ? "cannot infer list element type; add an annotation, e.g. xs List[Int] := []"
+                       : "cannot infer map key and value types; add an annotation, e.g. m Map[String, Int] := {}");
+}
+
+/* ---- implicit conversions ---- */
+
+/* C's `void*` rule: a pointer to `Void` is assigned to a pointer to any type, and a pointer to any type stands for
+ * `void*` as an argument of a C call. A read-only pointer never becomes mutable. */
+static bool body_void_pointer_assignable(const Body *body, MsTy actual, MsTy expected) {
+  const MsTyTable *types = &body->program->types;
+  if (!externs_is_raw_ptr(types, actual) || !externs_is_raw_ptr(types, expected) ||
+      (ms_ty_is(types, actual, MS_BUILTIN_ConstPtr) && ms_ty_is(types, expected, MS_BUILTIN_Ptr))) {
+    return false;
+  }
+  const MsTy from = ms_ty_args(types, actual)[0];
+  const MsTy to = ms_ty_args(types, expected)[0];
+  return ms_ty_is(types, from, MS_BUILTIN_Void) || (body->c_call_arg && ms_ty_is(types, to, MS_BUILTIN_Void));
+}
+
+/* Whether `actual` is `expected` except that it reads parameters `expected` may change, take or hold: a plain
+ * parameter stands where a `var`, `move` or `hold` one is expected, never the other way round. */
+static bool body_reads_where_var_expected(const MsTyTable *types, MsTy actual, MsTy expected) {
+  if (ms_ty_kind(types, actual) != MS_TY_FUNCTION || ms_ty_kind(types, expected) != MS_TY_FUNCTION ||
+      ms_ty_param_count(types, actual) != ms_ty_param_count(types, expected) ||
+      ms_ty_result(types, actual) != ms_ty_result(types, expected) ||
+      ms_ty_result_ref(types, actual) != ms_ty_result_ref(types, expected)) {
+    return false;
+  }
+  const MsTyParam *a = ms_ty_params(types, actual);
+  const MsTyParam *e = ms_ty_params(types, expected);
+  const uint8_t vm = MS_PARAM_VAR | MS_PARAM_MOVE;
+  const uint8_t modes = vm | MS_PARAM_HOLD;
+  bool differs = false;
+  for (size_t index = 0; index < ms_ty_param_count(types, actual); index++) {
+    const bool borrows = (a[index].flags & vm) == (e[index].flags & vm) || (a[index].flags & vm) == 0;
+    const bool holds_ok = (a[index].flags & MS_PARAM_HOLD) == 0 || (e[index].flags & MS_PARAM_HOLD) != 0;
+    if (a[index].ty != e[index].ty || !borrows || !holds_ok) {
+      return false;
+    }
+    differs = differs || (a[index].flags & modes) != (e[index].flags & modes);
+  }
+  return differs;
+}
+
+static void record_conversion(Body *body, const MsExpr *expr, MsConversionKind kind, MsTy from, MsTy to) {
+  const MsConversion conversion = {expr->id, kind, from, to};
+  ms_facts_add_conversion(body->facts, &conversion);
+}
+
+void body_convert(Body *body, const MsExpr *expr, MsTy actual, MsTy expected) {
+  const MsTyTable *types = &body->program->types;
+  if (actual == MS_TY_NONE || expected == MS_TY_NONE || actual == expected || ms_ty_is_invalid(types, actual) ||
+      ms_ty_is_invalid(types, expected) || ms_ty_is(types, actual, MS_BUILTIN_Never)) {
+    return;
+  }
+  if (is_optional(body, expected)) {
+    const MsTy payload = ms_ty_args(types, expected)[0];
+    if (payload == actual || interface_assignable(body, actual, payload) ||
+        body_void_pointer_assignable(body, actual, payload)) { /* an implementor wraps as its interface first */
+      record_conversion(body, expr, MS_CONV_OPTIONAL_WRAP, actual, expected);
+    }
+    return;
+  }
+  if (interface_assignable(body, actual, expected)) {
+    record_conversion(body, expr, MS_CONV_INTERFACE_VIEW, actual, expected);
+  } else if (ms_ty_kind(types, actual) == MS_TY_FUNCTION && ms_ty_kind(types, expected) == MS_TY_FUNCTION &&
+             ms_ty_shape(&body->program->types, actual) == ms_ty_shape(&body->program->types, expected)) {
+    /* The same function type, but one side lets a call leave parameters out: a function value crosses them as optionals. */
+    record_conversion(body, expr, MS_CONV_FUNCTION_VALUE, actual, expected);
+  } else if (body_reads_where_var_expected(types, actual, expected)) {
+    record_conversion(body, expr, MS_CONV_FUNCTION_VALUE, actual, expected);
+  }
+}
+
+/* ---- binary operand mismatch ---- */
+
+static bool is_simple(const Body *body, MsTy ty) {
+  const MsBuiltin builtin = ms_ty_builtin(&body->program->types, ty);
+  return ms_builtin_is_int(builtin) || ms_builtin_is_float(builtin) || builtin == MS_BUILTIN_BigInt ||
+         builtin == MS_BUILTIN_Decimal || builtin == MS_BUILTIN_Bool || builtin == MS_BUILTIN_String;
+}
+
+static bool odd_beside_simple(const Body *body, MsTy odd, MsTy other) {
+  return is_simple(body, other) &&
+         (is_optional(body, odd) || is_result_ty(body, odd) || ms_ty_kind(&body->program->types, odd) == MS_TY_FUNCTION);
+}
+
+static bool operands_differ(const Body *body, MsBinaryOp op, MsTy left, MsTy right) {
+  if (left == right) {
+    return false;
+  }
+  if (is_simple(body, left) && is_simple(body, right)) {
+    return true;
+  }
+  const bool equality = op == MS_B_EQ || op == MS_B_NE;
+  const MsTyTable *types = &body->program->types;
+  if (equality && is_optional(body, left) && ms_ty_args(types, left)[0] == right) {
+    return false;
+  }
+  if (equality && is_optional(body, right) && ms_ty_args(types, right)[0] == left) {
+    return false;
+  }
+  return odd_beside_simple(body, left, right) || odd_beside_simple(body, right, left);
+}
+
+static bool result_unwrap_hint(const Body *body, MsStrBuild *text, MsTy actual, MsTy other) {
+  if (!is_result_ty(body, actual) || ms_ty_args(&body->program->types, actual)[0] != other) {
+    return false;
+  }
+  ms_strbuild_append_text(text, RESULT_UNWRAP_HINT);
+  return true;
+}
+
+static bool int_float_mix(const Body *body, MsTy a, MsTy b) {
+  return (is_builtin(body, a, MS_BUILTIN_Int) && is_builtin(body, b, MS_BUILTIN_Float)) ||
+         (is_builtin(body, a, MS_BUILTIN_Float) && is_builtin(body, b, MS_BUILTIN_Int));
+}
+
+static bool text_times_int(const Body *body, MsTy a, MsTy b) {
+  return (is_builtin(body, a, MS_BUILTIN_String) && is_builtin(body, b, MS_BUILTIN_Int)) ||
+         (is_builtin(body, a, MS_BUILTIN_Int) && is_builtin(body, b, MS_BUILTIN_String));
+}
+
+static void append_operand_hint(const Body *body, MsStrBuild *text, MsBinaryOp op, MsTy a, MsTy b) {
+  if (uncalled_function(body, a, b) || uncalled_function(body, b, a)) {
+    ms_strbuild_append_text(
+        text, "this is a method, not a property; call it with parentheses, as in `xs.length()`");
+  } else if (optional_use_hint(body, text, a, b) || optional_use_hint(body, text, b, a) ||
+             result_unwrap_hint(body, text, a, b) || result_unwrap_hint(body, text, b, a)) {
+    return;
+  } else if (int_float_mix(body, a, b)) {
+    ms_strbuild_append_text(
+        text, "convert the Int with value.to_float(), or the Float with value.truncate_to_int() (returns Int?)");
+  } else if (op == MS_B_MUL && text_times_int(body, a, b)) {
+    ms_strbuild_append_text(text, "to repeat text write text.repeat(count), which returns a String");
+  } else {
+    ms_strbuild_append_text(text, "convert one side so both have one type (e.g. interpolate into text with "
+                                  "f\"{value}\", or convert between Int and Float)");
+  }
+}
+
+static void attach_parens(Body *body, MsSpan source, const MsExpr *expr) {
+  const MsPos start = ms_expr_start(expr);
+  if (expr->end.offset > start.offset && expr->end.offset <= source.len && body_expr_is_atomic(expr)) {
+    (void)rewrite(body, source, expr, "", "()", false);
+  }
+}
+
+static bool is_compound(const Body *body, const MsExpr *expr) {
+  const MsSpan source = body->program->modules.ptr[body->module].source;
+  const MsBinaryOp op = (MsBinaryOp)expr->op;
+  const bool one = op == MS_B_ADD || op == MS_B_SUB || op == MS_B_MUL || op == MS_B_DIV || op == MS_B_REM ||
+                   op == MS_B_BITAND || op == MS_B_BITOR || op == MS_B_BITXOR;
+  const size_t at = expr->pos.offset + (one ? 1 : 2);
+  return at < source.len && source.ptr[at] == '=';
+}
+
+static void attach_operand_fix(Body *body, const MsExpr *expr, MsTy left, MsTy right) {
+  const MsSpan source = body->program->modules.ptr[body->module].source;
+  if (uncalled_function(body, left, right)) {
+    attach_parens(body, source, expr->u.bin.left);
+  } else if (uncalled_function(body, right, left)) {
+    attach_parens(body, source, expr->u.bin.right);
+  } else if (is_builtin(body, left, MS_BUILTIN_Int) && is_builtin(body, right, MS_BUILTIN_Float)) {
+    if (!is_compound(body, expr)) {
+      attach_to_float_fix(body, source, expr->u.bin.left, false);
+    }
+  } else if (is_builtin(body, left, MS_BUILTIN_Float) && is_builtin(body, right, MS_BUILTIN_Int)) {
+    attach_to_float_fix(body, source, expr->u.bin.right, false);
+  }
+}
+
+bool body_report_operand_mismatch(Body *body, const MsExpr *expr, MsTy left, MsTy right) {
+  const MsBinaryOp op = (MsBinaryOp)expr->op;
+  if (!operands_differ(body, op, left, right)) {
+    return false;
+  }
+  if (body->quiet) {
+    return true;
+  }
+  MsStrBuild text = ms_strbuild_new();
+  ms_check_appendf(body->program, &text,
+                   "operator operands require the same independently known type, found %T %s %T; ",
+                   left, ms_binary_str(op), right);
+  append_operand_hint(body, &text, op, left, right);
+  ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  attach_operand_fix(body, expr, left, right);
+  return true;
 }

@@ -13,7 +13,6 @@
 #define MS_COMPILER_CHECK_BODY_H
 
 #include "compiler/check/check_internal.h"
-#include "compiler/check/resolve_internal.h"
 
 typedef struct MsLocal {
   MsName name;
@@ -80,16 +79,11 @@ typedef struct Body {
   const MsExpr *c_ptr_arg; /* root call allowed to be pointer_to/const_pointer_to/bytes_ptr/list_ptr in current extern arg */
 } Body;
 
-/* ---- test_fixture.c ---- */
-
-/* Checks the module's `make_fixture`, and sets `body->fixture_ty`. */
-void ms_check_test_fixture(Body *body);
-
 /* ---- bodies.c ---- */
 
 /* Types every function, method, test and constant of `module`; fills its facts. */
 void ms_check_bodies(MsCheckProgram *program, uint32_t module, MsSpan source);
-/* Checks one function (`method` NULL) or method of a standard module whose body was set aside (lazy_std.c). */
+/* Checks one function (`method` NULL) or method of a standard module whose body was set aside (check.c). */
 void ms_check_deferred_body(MsCheckProgram *program, uint32_t module, const MsDecl *decl, const MsMethod *method);
 
 void body_block(Body *body, MsStmts stmts); /* a nested scope */
@@ -117,26 +111,10 @@ void body_set_ref(Body *body, MsNode node, MsRef ref);
 /* The primitive type `builtin`. */
 MsTy body_primitive(Body *body, MsBuiltin builtin);
 
-/* ---- narrow.c ---- */
-
-size_t body_narrow_mark(const Body *body);
-void body_narrow_reset(Body *body, size_t mark);
-/* Narrows the nullable locals `cond` being `truth` shows present, until the matching reset. */
-void body_narrow(Body *body, const MsExpr *cond, bool truth);
-bool body_block_exits(const Body *body, MsStmts stmts);
-void body_note_narrowing(Body *body, const MsExpr *expr, MsTy read);
-bool body_use_is_narrowed(const Body *body, const MsExpr *expr);
-
 /* ---- exprs.c ---- */
 
 MsTy body_expr(Body *body, const MsExpr *expr, MsTy expected);
 
-/* Whether the body's module reports diagnostics: the program's own modules, and the bundled standard modules when
- * the program asks for them to be checked too. */
-static inline bool body_reports(const Body *body) {
-  (void)body;
-  return true;
-}
 /* The type of a standard prelude or imported function, constant or type, when `name` denotes one. */
 const MsSymbol *body_find_symbol(const Body *body, MsName name);
 
@@ -148,20 +126,21 @@ bool body_field(Body *body, MsTy receiver, MsName name, MsTy *ty, uint32_t *inde
 const MsTyCase *body_case_of(Body *body, MsTy owner, MsName name, uint32_t *index);
 /* A visible enum that has a case `name`; `expected` picks the instance when it is that enum. Two visible enums with the case are reported at `at` (when given), and none is found. */
 bool body_find_case(Body *body, MsName name, MsTy expected, const MsPos *at, MsTy *owner, uint32_t *index);
-/* The reference a use of `symbol` records. */
 /* The reference a found method or operation gives its call: a native when the compiler or runtime provides it. */
 MsRef body_method_ref(const MsMethodMatch *match, MsTy receiver);
 MsTy body_bound_method_type(Body *body, const MsMethodMatch *match, MsTy receiver);
-/* The type of a function named as a value: its omittable parameters stay omittable. */
+/* The declared parameters of the lambda, function or method `value` names, or NULL; `module` is where they were written. */
 const MsParams *body_function_names(Body *body, const MsExpr *value, MsTy ty);
 const MsParams *body_function_params(Body *body, const MsExpr *value, MsTy ty, uint32_t *module);
-/* Whether `actual` is `expected` except that it only reads parameters `expected` may change or take. */
-bool body_reads_where_var_expected(const MsTyTable *types, MsTy actual, MsTy expected);
+/* The type of a function named as a value: its omittable parameters stay omittable. */
 MsTy body_lifted_function(Body *body, const MsExpr *value, MsTy ty);
-/* The declared parameters of the lambda, function or method `value` names, or NULL; `module` is where they were written. */
+/* The reference a use of `symbol` records. */
 MsRef body_symbol_ref(const Body *body, const MsSymbol *symbol);
 /* A prelude type (`List`, `Map`, `nullable`, ...) applied to `count` arguments. */
 MsTy body_std_type(Body *body, const char *name, const MsTy *args, size_t count);
+void body_resolve_type_args(Body *body, MsTypeRef *const *refs, uint32_t count, MsTyList *out);
+/* Whether `ty` names a type variable the enclosing body does not own: an open variable of a call being inferred. */
+bool body_has_foreign_variable(const Body *body, MsTy ty);
 
 /* ---- mismatch.c ---- */
 
@@ -171,29 +150,113 @@ bool body_expr_is_atomic(const MsExpr *expr);
 /* Whether `ty` is the type of a bare `none` with no target, and the report that it cannot be inferred. */
 bool body_is_none_type(const Body *body, MsTy ty);
 void body_report_uninferred_none(Body *body, MsPos pos);
+void body_report_empty_literal(Body *body, const MsExpr *expr);
 MsTy body_expect(Body *body, const MsExpr *expr, MsTy expected, MsSpan context);
 /* The check alone, for an expression typed by the caller. */
 void body_check_assignable(Body *body, const MsExpr *expr, MsTy actual, MsTy expected, MsSpan context);
+/* Records the implicit conversion (interface view, optional wrap, function value) an expression of type `actual`
+ * needs where `expected` is wanted; nothing when none applies or the types already agree. */
+void body_convert(Body *body, const MsExpr *expr, MsTy actual, MsTy expected);
+/* Reports binary operands that cannot share one type (`Int + String`, `Int + Int?`); false when they can. */
+bool body_report_operand_mismatch(Body *body, const MsExpr *expr, MsTy left, MsTy right);
+/* Whether `ty` is unknown or holds an invalid type, to depth `depth` (mismatch.c). */
+bool holds_invalid(const MsTyTable *types, MsTy ty, int depth);
 
 /* ---- match.c ---- */
 
 MsTy body_match(Body *body, const MsExpr *expr, MsTy expected);
+void body_check_try(Body *body, const MsExpr *expr, MsTy operand);
+void body_check_for_stream(Body *body, MsPos pos, MsTy next_result);
+void body_check_pending_try(Body *body, size_t start, MsTy result);
+void body_check_call_statement(Body *body, const MsStmt *stmt, MsTy value);
+/* Reports `what` when `ty` is an opaque type declared in another module; true when it did. */
+bool body_opaque_deniedf(Body *body, MsPos pos, MsTy ty, const char *fmt, ...);
+size_t body_narrow_mark(const Body *body);
+void body_narrow_reset(Body *body, size_t mark);
+/* Narrows the nullable locals `cond` being `truth` shows present, until the matching reset. */
+void body_narrow(Body *body, const MsExpr *cond, bool truth);
+bool body_block_exits(const Body *body, MsStmts stmts);
+void body_note_narrowing(Body *body, const MsExpr *expr, MsTy read);
+bool body_use_is_narrowed(const Body *body, const MsExpr *expr);
 
-/* Whether `ty` names a type variable the enclosing body does not own: an open variable of a call being inferred. */
-bool body_has_foreign_variable(const Body *body, MsTy ty);
-void body_report_empty_literal(Body *body, const MsExpr *expr);
-void body_report_uninferred_case(Body *body, const MsExpr *expr, MsTy owner);
-void body_report_unknown_case(Body *body, MsPos pos, MsName name, MsTy owner, bool call);
+/* ---- calls.c / call_target.c / call_report.c ---- */
 
-/* ---- calls.c ---- */
+typedef struct Target {
+  MsRef ref;
+  MsTy sig;               /* the function type called, receiver already bound */
+  MsTyList vars;          /* owned: the type variables to infer, in declaration order */
+  const MsParams *ast;    /* the declared parameters (for defaults), or NULL */
+  uint32_t ast_module;
+  const MsParams *names;  /* a declaration that only names the parameters (an operation's): it adds no defaults */
+  const MsExpr *receiver; /* the written receiver of a method call */
+  uint8_t receiver_flags; /* MS_PARAM_VAR or MS_PARAM_MOVE: how the method takes its receiver */
+  MsStrBuild name_text;   /* owned: the callee as written, `values.map` */
+  MsSpan name;
+  MsTyList explicit_args; /* owned: written type arguments */
+  MsTyList outer_vars;    /* owned: a method's receiver variables, which its type defaults may name */
+  MsTyList outer_args;    /* owned: the receiver's type arguments for outer_vars */
+  size_t nargs;           /* the written argument count, to choose between methods of one name */
+  bool c_fn;              /* the callee is a `CFn[F]`: `sig` is `F`, and the callee keeps its own type */
+  bool constructor;       /* a type's or case's constructor, or the prelude's ok, error or some: inference failures use its wording */
+  MsTy nominal;           /* the type a constructor or case builds, else MS_TY_NONE */
+  bool builtin;           /* a built-in type's constructor: its arguments are not matched to declared fields */
+  size_t calls_mark;      /* where the facts' calls stood then */
+  size_t journal;         /* where the body's journal of typed nodes stood when the call began */
+} Target;
+
+/* How a written argument was matched. */
+typedef enum ArgState { ARG_MATCHED, ARG_EXTRA, ARG_UNKNOWN, ARG_DUPLICATE } ArgState;
+
+typedef struct Matched {
+  int32_t *slot;    /* the argument written for each parameter, or -1 */
+  uint8_t *state;   /* ArgState of each written argument */
+  size_t count;
+  const MsTy *bound; /* the type arguments the arguments fixed so far, MS_TY_NONE for the rest; NULL when none */
+} Matched;
+
+typedef struct MsInstance {
+  MsTy ty;          /* the callee's function type with the arguments substituted */
+  MsTyList args;    /* owned: one type per variable, in declaration order */
+  MsString message; /* owned: the diagnostic when instantiation failed, else empty */
+  MsTyList unbound; /* owned: the variables no argument or expected type determined, when that is why it failed */
+  size_t conflict;  /* the parameter whose argument disagreed with the others, or SIZE_MAX; `args` then holds the types so far */
+} MsInstance;
 
 MsTy body_call(Body *body, const MsExpr *expr, MsTy expected);
 
-/* ---- conversions.c ---- */
+bool body_resolve_target(Body *body, const MsExpr *callee, MsTy expected, Target *target);
+void body_target_free(Target *target);
+MsTy body_call_function_type(Body *body, const MsTyParamList *params, MsTy result, bool result_ref);
+void body_deny_opaque_build(Body *body, const MsExpr *call, const Target *target);
+void ms_instance_free(MsInstance *instance);
+MS_NODISCARD bool ms_check_instantiate(MsCheckProgram *program, MsTy callee, const MsTy *variables, size_t nvars,
+                                       MsSpan name, const MsTy *explicit_args, size_t nexplicit,
+                                       const MsTy *arg_tys, size_t nargs, const size_t *order, MsTy expected_result,
+                                       MsInstance *out);
+void ms_check_missing_message(MsCheckProgram *program, MsSpan name, const MsTy *vars, size_t count, const MsTy *bound,
+                              MsInstance *out);
 
-/* Records the implicit conversion (interface view, optional wrap, function value) an expression of type `actual`
- * needs where `expected` is wanted; nothing when none applies or the types already agree. */
-void body_convert(Body *body, const MsExpr *expr, MsTy actual, MsTy expected);
+MsName target_param_name(const Body *body, const Target *target, size_t index);
+bool target_positional(const Body *body, const Target *target, size_t index);
+void body_report_arguments(Body *body, const Target *target, const MsExpr *call, const Matched *matched);
+bool body_param_omittable(const Body *body, const MsParam *param);
+void body_argument_context(Body *body, const Target *target, size_t index, MsStrBuild *context);
+bool body_only_callback_diagnostics(const MsCheckProgram *program, size_t before);
+void body_report_own_variables(Body *body, const MsExpr *call, const Target *target, const MsInstance *instance,
+                               size_t before);
+void body_report_conflict(Body *body, const MsExpr *call, const Target *target, const MsInstance *instance,
+                          const MsTy *arg_tys, const Matched *matched, size_t before);
+bool body_report_inference_failure(Body *body, const MsExpr *call, const Target *target, const MsInstance *instance,
+                                   const MsTy *written, const Matched *matched, MsTy expected,
+                                   size_t diagnostics_before, MsTy *partial);
+bool body_report_optional_some(Body *body, const MsExpr *call, const Target *target);
+bool body_report_call_fallback(Body *body, const MsExpr *call, const Target *target);
+void body_reject_nullable_method(Body *body, const MsExpr *call, const Target *target);
+const char *body_removed_nullable_method(MsSpan name);
+void body_fix_removed_nullable_call(Body *body, const MsExpr *call);
+bool body_present_get(Body *body, const MsExpr *call, MsTy *result);
+bool body_redundant_or(Body *body, const MsExpr *expr);
+void body_report_if_unwrap(Body *body, const MsStmt *stmt);
 
 /* ---- exprs_ops.c ---- */
 
@@ -205,74 +268,45 @@ MsTy body_literal(Body *body, const MsExpr *expr, MsTy expected);
 MsTy body_c_literal_type(Body *body, const MsExpr *expr);
 MsTy body_unary(Body *body, const MsExpr *expr, MsTy expected);
 MsTy body_binary(Body *body, const MsExpr *expr, MsTy expected);
+/* A constant index outside a list literal always faults. */
+void body_check_constant_index(Body *body, const MsExpr *expr, const MsExpr *list, const MsExpr *index);
 
 /* bodies.c: the type of a module constant, computed once. */
 MsTy body_constant_type(const Body *body, const MsSymbol *symbol);
-
-/* ---- exprs_mismatch.c ---- */
-
-/* Reports binary operands that cannot share a type (`Int + String`, `Int + Int?`); false when they can. */
-/* Whether `ty` is unknown or holds an invalid type, to depth `depth` (mismatch.c). */
-bool holds_invalid(const MsTyTable *types, MsTy ty, int depth);
 
 /* members.c: a member the receiver does not have. */
 bool body_report_type_member(Body *body, MsPos pos, MsTy owner, MsName name, bool call);
 bool body_report_primitive_member(Body *body, const MsExpr *left, MsPos pos, MsName name, bool call);
 void body_report_unknown_member(Body *body, const MsExpr *member, MsTy receiver);
+void body_report_uninferred_case(Body *body, const MsExpr *expr, MsTy owner);
+void body_report_unknown_case(Body *body, MsPos pos, MsName name, MsTy owner, bool call);
 
-/* externs.c: the signature of a user `extern fn`. */
+/* ---- externs.c / externs_struct.c ---- */
+
 void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty);
-/* A call of a variadic `extern fn`: widens `target->sig` with one positional parameter per argument written past the
- * declared ones, typed by the argument (bare literals and types C does not pass through `...` are reported). */
-struct Target;
-void body_extend_variadic(Body *body, const MsExpr *call, struct Target *target);
-/* A `Ptr[T]`/`ConstPtr[T]` get, set or step (`at`) needs a C value or C struct (externs.c). */
+void body_extend_variadic(Body *body, const MsExpr *call, Target *target);
 void body_check_ptr_access(Body *body, const MsExpr *callee, MsTy receiver);
-/* The root call inside an `extern fn` argument (peeling a chained `.as_const`), and call checks for
- * @std/c.ms operations (`pointer_to`, `const_pointer_to`, `bytes_ptr`, `list_ptr`). */
-bool body_void_pointer_assignable(const Body *body, MsTy actual, MsTy expected); /* C's `void*` rule */
-bool body_is_c_call(const Body *body, MsRef ref, bool c_fn); /* the callee reads its arguments as C does */
+bool body_is_c_call(const Body *body, MsRef ref, bool c_fn);
 const MsExpr *body_c_ptr_arg_root(const Body *body, MsRef ref, const MsExpr *expr, bool c_fn);
 void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, const MsTy *arg_tys, size_t arg_count,
                        const MsTy *type_args, size_t type_arg_count);
-/* A bodiless function of @std/c.ms (`pointer_to`, ...), and the error for naming one, or a bodiless `Ptr` operation,
- * as a value: they compile to instructions and have no function to point at. */
 bool body_is_c_function(const Body *body, const MsSymbol *symbol);
 void body_report_c_value(Body *body, MsPos pos, MsSpan name);
-/* A C pointer (`Ptr[T]`, `ConstPtr[T]`, or an `extern type` the program declares) named as a constructor: only C makes one. */
 void body_check_c_construct(Body *body, MsPos pos, MsTy ty);
-/* Reports each parameter and the result of function type `fn_ty` that C cannot pass, for the operation `name`. */
 void body_check_c_signature(Body *body, MsPos pos, const char *name, MsTy fn_ty);
-/* The function type a value of type `ty` is called through: `F` of a `CFn[F]` (checking that C can pass `F`'s
- * parameters and result), else `ty` itself. */
-MsTy body_call_signature(Body *body, MsPos pos, MsTy ty, bool *c_fn);
 
-/* A C struct: an `extern type` with fields. Its fields must be C values or C structs, and it crosses an `extern fn` by
- * value, laid out as C lays out its fields. */
+bool externs_is_raw_ptr(const MsTyTable *types, MsTy ty);
+bool externs_c_value(const Body *body, MsTy ty);
+void externs_type_name(Body *body, MsStrBuild *out, MsTy ty);
+void externs_check_nested_ptr(Body *body, MsPos pos, MsTy ty);
+void externs_report(Body *body, MsPos pos, MsStrBuild text);
+
 bool body_is_c_struct(const Body *body, MsTy ty);
 void body_check_c_struct(Body *body, const MsDecl *decl, const MsSymbol *symbol);
+void body_check_c_struct_bytes(Body *body, MsPos pos, MsName fn_name, MsTy ty, const char *what, MsSpan param_name);
 bool body_c_array_info(const Body *body, MsTy ty, uint32_t *len, MsTy *elem);
 bool body_is_c_memory(const Body *body, MsTy ty);
 MsTy body_c_array_list_literal(Body *body, const MsExpr *expr, MsTy expected);
 bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result);
-
-/* operands.c: operands that cannot work whatever their values. */
-void body_check_not(Body *body, const MsExpr *expr, MsTy operand);
-void body_check_literal_range(Body *body, const MsExpr *number, bool negated, MsTy ty);
-/* An Int literal must fit a signed 64-bit integer (a negated one may reach the minimum): a larger one is a BigInt. */
-void body_check_int64_literal(Body *body, const MsExpr *number, bool negated);
-/* A float literal must be finite in its type: binary32 when `ty` is Float32, else binary64. */
-void body_check_float_literal(Body *body, const MsExpr *number, MsTy ty);
-void body_check_try(Body *body, const MsExpr *expr, MsTy operand);
-void body_check_for_stream(Body *body, MsPos pos, MsTy next_result);
-void body_check_pending_try(Body *body, size_t start, MsTy result);
-/* Reports `what` when `ty` is an opaque type declared in another module; true when it did. */
-bool body_opaque_denied(Body *body, MsPos pos, MsTy ty, MsSpan what);
-void body_check_call_statement(Body *body, const MsStmt *stmt, MsTy value);
-void body_check_logical(Body *body, const MsExpr *expr, MsTy left, MsTy right);
-/* A constant index outside a list literal always faults. */
-void body_check_constant_index(Body *body, const MsExpr *expr, const MsExpr *list, const MsExpr *index);
-void body_check_constant_arithmetic(Body *body, const MsExpr *expr, MsTy ty);
-bool body_report_operand_mismatch(Body *body, const MsExpr *expr, MsTy left, MsTy right);
 
 #endif

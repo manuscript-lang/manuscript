@@ -7,7 +7,6 @@
 #include "base/message.h"
 #include "base/sort.h"
 #include "compiler/check/methods.h"
-#include "compiler/check/resolve_internal.h"
 #include "compiler/syntax/walk.h"
 #include "tooling/inspect.h"
 

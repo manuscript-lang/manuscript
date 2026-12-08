@@ -1,9 +1,17 @@
-/* compiler/check/import_fix.c: removing a binding from an import statement (see import_fix.h). */
+/* compiler/check/import_fix.c: source edits for import removal, redundant label removal, and `var` rewrites. */
 #include "compiler/check/check_internal.h"
-#include "base/chars.h"
+#include "compiler/check/drop_labels.h"
+#include "compiler/check/mutate_fix.h"
 
+#include "base/chars.h"
+#include "base/list.h"
+#include "base/message.h"
+#include "base/sort.h"
 #include "base/strbuild.h"
 #include "compiler/syntax/lex.h"
+#include "compiler/syntax/walk.h"
+
+/* ---- import removal edit ---- */
 
 typedef struct FixInput {
   MsSpan source;
@@ -259,4 +267,231 @@ bool ms_import_fix(MsArena *arena, const MsModule *tree, uint32_t index, MsSpan 
     return fix_group(&in, fix);
   }
   return siblings > 1 ? fix_among(&in, fix) : fix_statement(&in, fix);
+}
+
+/* ---- redundant label removal ---- */
+
+enum { MAX_PARAMS = 64 };
+
+typedef struct Cut {
+  size_t from, to;
+} Cut;
+
+MS_LIST_DEFINE(CutList, cut_list, Cut)
+
+typedef struct Scan {
+  const MsCheckProgram *program;
+  const MsFacts *facts;
+  MsSpan source;
+  CutList cuts;
+} Scan;
+
+static int64_t cut_order(uint8_t *env, const uint8_t *a, const uint8_t *b) {
+  (void)env;
+  const Cut *x = (const void *)a;
+  const Cut *y = (const void *)b;
+  return x->from == y->from ? 0 : (x->from < y->from ? -1 : 1);
+}
+
+/* Cuts the label `name` and its colon from the gap [from, to) that precedes the argument's value. A gap with
+ * comments keeps them: only the name, and the colon with the blanks after it, go. */
+static void drop_label(Scan *scan, size_t from, size_t to, size_t name_len) {
+  const MsSpan gap = ms_span_of(scan->source.ptr + from, to - from);
+  bool commented = false;
+  for (size_t i = 0; i + 1 < gap.len; i++) {
+    commented = commented || (gap.ptr[i] == '/' && (gap.ptr[i + 1] == '/' || gap.ptr[i + 1] == '*'));
+  }
+  if (!commented) {
+    cut_list_push(&scan->cuts, (Cut){from, to});
+    return;
+  }
+  size_t colon = name_len;
+  while (colon < gap.len && gap.ptr[colon] != ':') {
+    if (gap.ptr[colon] == '/' && colon + 1 < gap.len && gap.ptr[colon + 1] == '/') {
+      while (colon < gap.len && gap.ptr[colon] != '\n') {
+        colon++;
+      }
+    } else if (gap.ptr[colon] == '/' && colon + 1 < gap.len && gap.ptr[colon + 1] == '*') {
+      colon += 2;
+      while (colon + 1 < gap.len && !(gap.ptr[colon] == '*' && gap.ptr[colon + 1] == '/')) {
+        colon++;
+      }
+      colon += 2;
+    } else {
+      colon++;
+    }
+  }
+  if (colon >= gap.len) {
+    return;
+  }
+  size_t spaces = colon + 1;
+  while (spaces < gap.len && (gap.ptr[spaces] == ' ' || gap.ptr[spaces] == '\t')) {
+    spaces++;
+  }
+  cut_list_push(&scan->cuts, (Cut){from, from + name_len});
+  cut_list_push(&scan->cuts, (Cut){from + colon, from + spaces});
+}
+
+/* The parameter of `call` that the written expression `node` fills, or -1. */
+static int parameter_of(const MsCall *call, MsNode node) {
+  for (uint32_t p = 0; p < call->arg_count; p++) {
+    if (call->args[p].source == MS_ARG_WRITTEN && call->args[p].node.node == node) {
+      return (int)p;
+    }
+  }
+  return -1;
+}
+
+static void scan_call(Scan *scan, const MsExpr *expr, const MsCall *call) {
+  bool supplied[MAX_PARAMS] = {false};
+  for (uint32_t p = 0; p < call->arg_count; p++) {
+    bool written_here = false;
+    for (uint32_t a = 0; a < expr->u.call.args.len; a++) {
+      written_here = written_here || call->args[p].node.node == expr->u.call.args.ptr[a].value->id;
+    }
+    supplied[p] = call->args[p].source == MS_ARG_WRITTEN && !written_here; /* the receiver of a method */
+  }
+  for (uint32_t a = 0; a < expr->u.call.args.len; a++) {
+    const MsArg *arg = &expr->u.call.args.ptr[a];
+    const int p = parameter_of(call, arg->value->id);
+    if (p < 0) {
+      continue;
+    }
+    uint32_t first = 0;
+    while (first < call->arg_count && supplied[first]) {
+      first++;
+    }
+    const MsSpan label = arg->has_name ? ms_names_span(scan->program->names, arg->name) : (MsSpan){0};
+    if (arg->has_name && first == (uint32_t)p && arg->value->kind == MS_E_NAME && arg->value->u.sym == arg->name &&
+        arg->pos.offset < arg->value->pos.offset && arg->value->pos.offset <= scan->source.len) {
+      drop_label(scan, arg->pos.offset, arg->value->pos.offset, label.len);
+    }
+    supplied[p] = true;
+  }
+}
+
+static void on_expr(void *ctx, const MsExpr *expr) {
+  Scan *scan = ctx;
+  if (expr->kind != MS_E_CALL) {
+    return;
+  }
+  const MsCall *call = ms_facts_call(scan->facts, expr->id);
+  if (call == NULL || call->callee.kind == MS_REF_CASE || call->arg_count > MAX_PARAMS) {
+    return;
+  }
+  scan_call(scan, expr, call);
+}
+
+MsSpan ms_drop_redundant_labels(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsSpan source) {
+  const MsModuleInfo *info = &program->modules.ptr[module];
+  Scan scan = {.program = program, .facts = &info->facts, .source = source};
+  const MsVisitor visitor = {.ctx = &scan, .expr = on_expr};
+  for (uint32_t i = 0; i < info->tree->ndecls; i++) {
+    ms_walk_decl(&visitor, info->tree->decls[i]);
+  }
+  if (scan.cuts.len == 0) {
+    cut_list_free(&scan.cuts);
+    return source;
+  }
+  ms_sort((uint8_t *)scan.cuts.ptr, scan.cuts.len, sizeof(Cut), cut_order, NULL);
+  MsStrBuild edited = ms_strbuild_new();
+  size_t cursor = 0;
+  for (size_t i = 0; i < scan.cuts.len; i++) {
+    ms_strbuild_append(&edited, ms_span_of(source.ptr + cursor, scan.cuts.ptr[i].from - cursor));
+    cursor = scan.cuts.ptr[i].to;
+  }
+  ms_strbuild_append(&edited, ms_span_of(source.ptr + cursor, source.len - cursor));
+  const MsSpan result = ms_message_take_builder(arena, &edited);
+  cut_list_free(&scan.cuts);
+  return result;
+}
+
+/* ---- immutable binding `var` edit ---- */
+
+/* The offset of the first `:=` in `line`, or SIZE_MAX. */
+static size_t find_walrus(MsSpan line) {
+  for (size_t index = 0; index + 1 < line.len; index++) {
+    if (line.ptr[index] == ':' && line.ptr[index + 1] == '=') {
+      return index;
+    }
+  }
+  return SIZE_MAX;
+}
+
+static bool has_stop(MsSpan text) {
+  for (size_t index = 0; index < text.len; index++) {
+    if (text.ptr[index] == ',' || text.ptr[index] == ')') {
+      return true;
+    }
+  }
+  return false;
+}
+
+static MsSpan trim_end_spaces(MsSpan text) {
+  size_t end = text.len;
+  while (end > 0 && ms_ascii_is_space(text.ptr[end - 1])) {
+    end--;
+  }
+  return ms_span_of(text.ptr, end);
+}
+
+/* After `name`: how many bytes the edit covers and the text after `var name`. */
+static bool var_rewrite(MsSpan name, MsSpan after, size_t *length, MsStrBuild *text) {
+  size_t spaces = 0;
+  while (spaces < after.len && after.ptr[spaces] == ' ') {
+    spaces++;
+  }
+  const MsSpan rest = ms_span_of(after.ptr + spaces, after.len - spaces);
+  if (ms_span_starts_with_text(rest, ":=")) {
+    *length = name.len + spaces + 2;
+    ms_strbuild_append_text(text, "var ");
+    ms_strbuild_append(text, name);
+    ms_strbuild_append_text(text, " =");
+    return true;
+  }
+  if (rest.len == 0 || rest.ptr[0] != ':') {
+    return false;
+  }
+  size_t line_length = 0;
+  while (line_length < after.len && after.ptr[line_length] != '\n') {
+    line_length++;
+  }
+  const MsSpan line = ms_span_of(after.ptr, line_length);
+  const size_t walrus = find_walrus(line);
+  ms_strbuild_append_text(text, "var ");
+  ms_strbuild_append(text, name);
+  if (walrus == SIZE_MAX || has_stop(ms_span_of(line.ptr, walrus))) {
+    *length = name.len;
+    return true;
+  }
+  ms_strbuild_append(text, trim_end_spaces(ms_span_of(after.ptr, walrus)));
+  ms_strbuild_append_text(text, " =");
+  *length = name.len + walrus + 2;
+  return true;
+}
+
+bool ms_var_fix(MsSpan source, MsPos decl, MsVarFix *fix) {
+  if (decl.offset >= source.len) {
+    return false;
+  }
+  const MsSpan from = ms_span_of(source.ptr + decl.offset, source.len - decl.offset);
+  size_t name_length = 0;
+  while (name_length < from.len && (ms_ascii_is_alnum(from.ptr[name_length]) || from.ptr[name_length] == '_')) {
+    name_length++;
+  }
+  if (name_length == 0) {
+    return false;
+  }
+  MsStrBuild text = ms_strbuild_new();
+  size_t length = 0;
+  const MsSpan name = ms_span_of(from.ptr, name_length);
+  if (!var_rewrite(name, ms_span_of(from.ptr + name_length, from.len - name_length), &length, &text)) {
+    ms_strbuild_free(&text);
+    return false;
+  }
+  fix->pos = decl;
+  fix->end = (MsPos){.offset = decl.offset + (uint32_t)length, .line = decl.line,
+                     .column = decl.column + (uint32_t)length};
+  fix->replacement = ms_strbuild_finish(&text);
+  return true;
 }

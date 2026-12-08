@@ -6,7 +6,6 @@
 #include "compiler/syntax/parse.h"
 #include "compiler/check/body.h"
 #include "compiler/check/check_internal.h"
-#include "compiler/check/call_internal.h"
 #include "compiler/check/methods.h"
 
 /* The fields, operations and methods of `receiver`. */
@@ -70,10 +69,6 @@ static size_t unique_count(const MsSpanList *names) {
   return count;
 }
 
-static void show(const Body *body, MsStrBuild *out, MsTy ty) {
-  ms_ty_show(out, body->program->names, &body->program->types, ty);
-}
-
 /* The hint for an optional or result whose payload has the member: unwrap it first. */
 static bool payload_hint(Body *body, MsTy receiver, MsSpan name, bool field, MsStrBuild *out) {
   const MsTyTable *types = &body->program->types;
@@ -89,15 +84,12 @@ static bool payload_hint(Body *body, MsTy receiver, MsSpan name, bool field, MsS
   if (!has) {
     return false;
   }
-  ms_strbuild_append_text(out, optional ? "; the value is a nullable of " : "; the value is a Result of ");
-  show(body, out, payload);
-  ms_strbuild_append_text(out, ", which has ");
-  ms_strbuild_append(out, name);
+  ms_check_appendf(body->program, out, "; the value is a %s of %T, which has %S",
+                   optional ? "nullable" : "Result", payload, name);
   if (optional && field) { /* only a name narrows */
-    ms_strbuild_append_text(out, ": a field is not narrowed by a null test, so bind it to a name first, as in `x := a.b` then "
-                                 "`if x != null { x.");
-    ms_strbuild_append(out, name);
-    ms_strbuild_append_text(out, " }`, or write `x or default`");
+    ms_check_appendf(body->program, out,
+                     ": a field is not narrowed by a null test, so bind it to a name first, as in `x := a.b` then `if x != null { x.%S }`, or write `x or default`",
+                     name);
     return true;
   }
   ms_strbuild_append_text(out, ": unwrap it first with ");
@@ -123,17 +115,9 @@ static bool habit_before_payload(Body *body, MsTy receiver, MsName id, MsSpan na
   const MsTyTable *types = &body->program->types;
   const MsSymbol *symbol = body_find_symbol(body, id);
   if (symbol != NULL && symbol->kind == MS_SYMBOL_FN) {
-    ms_strbuild_append_text(out, "; ");
-    ms_strbuild_append(out, name);
-    ms_strbuild_append_text(out, " is a function here, not a method of ");
-    show(body, out, receiver);
-    ms_strbuild_append_text(out, ": call it as ");
-    ms_strbuild_append(out, name);
-    ms_strbuild_append_text(out, "(value) with the value as an argument, or declare it as a method with `fn ");
-    show(body, out, receiver);
-    ms_strbuild_append_text(out, ".");
-    ms_strbuild_append(out, name);
-    ms_strbuild_append_text(out, "()`");
+    ms_check_appendf(body->program, out,
+                     "; %S is a function here, not a method of %T: call it as %S(value) with the value as an argument, or declare it as a method with `fn %T.%S()`",
+                     name, receiver, name, receiver, name);
     return true;
   }
   const bool optional = ms_ty_is(types, receiver, MS_BUILTIN_Nullable);
@@ -149,14 +133,13 @@ static bool habit_before_payload(Body *body, MsTy receiver, MsName id, MsSpan na
     fix = "inspect a Result with `if value := x { ... }` or is_error()";
   }
   if (fix != NULL) {
-    ms_strbuild_append_text(out, "; ");
-    ms_strbuild_append_text(out, fix);
+    ms_check_appendf(body->program, out, "; %s", fix);
     return true;
   }
   if (!optional && !result && NAME_IN(name, "is_none", "is_some")) {
-    ms_strbuild_append_text(out, "; a value of type ");
-    show(body, out, receiver);
-    ms_strbuild_append_text(out, " is never null here. xs[i] returns the element and faults when i is out of range: use xs.get_or(i, default) for a fallback, or check i against xs.length() first");
+    ms_check_appendf(body->program, out,
+                     "; a value of type %T is never null here. xs[i] returns the element and faults when i is out of range: use xs.get_or(i, default) for a fallback, or check i against xs.length() first",
+                     receiver);
     return true;
   }
   return false;
@@ -320,19 +303,9 @@ static bool unmet_member_bound(Body *body, MsTy receiver, MsName name, MsStrBuil
         if (ms_check_implements(program, actual, wanted)) {
           continue;
         }
-        ms_strbuild_append_text(out, "; ");
-        ms_strbuild_append(out, ms_names_span(program->names, name));
-        ms_strbuild_append_text(out, " requires ");
-        show(body, out, actual);
-        ms_strbuild_append_text(out, " to be ");
-        show(body, out, wanted);
-        ms_strbuild_append_text(out, "; ");
+        ms_check_appendf(program, out, "; %N requires %T to be %T; ", name, actual, wanted);
         if (ms_ty_kind(types, actual) == MS_TY_VARIABLE) {
-          ms_strbuild_append_text(out, "declare ");
-          show(body, out, actual);
-          ms_strbuild_append_byte(out, ' ');
-          show(body, out, wanted);
-          ms_strbuild_append_text(out, " on the enclosing function");
+          ms_check_appendf(program, out, "declare %T %T on the enclosing function", actual, wanted);
         } else {
           ms_check_unsatisfied_message(program, actual, wanted, "use a type that implements it", out);
         }
@@ -347,34 +320,35 @@ static bool unmet_member_bound(Body *body, MsTy receiver, MsName name, MsStrBuil
 
 void body_report_unknown_member(Body *body, const MsExpr *member, MsTy receiver) {
   const MsTyTable *types = &body->program->types;
-  if (!body_reports(body) || body->quiet || holds_invalid(types, receiver, 6)) {
+  if (body->quiet || holds_invalid(types, receiver, 6)) {
     return;
   }
   const MsSpan name = ms_names_span(body->program->names, member->u.member.name);
-  MsStrBuild reason = ms_strbuild_new(); /* a method whose receiver bound is unmet is explained even if the name is standard */
-  const bool unmet = unmet_member_bound(body, receiver, member->u.member.name, &reason);
-  ms_strbuild_free(&reason);
   if (ms_span_is_text(name, MS_INDEX_SET)) { /* `data[0] = v` on a type with no `set` operation */
     ms_check_reportf(body->program, body->module, member->pos, MS_CHECK_TYPE,
                      "index assignment requires a List[T] or Map[K, V]; Bytes and String are immutable, build a new value instead");
     return;
   }
+  MsStrBuild unmet_msg = ms_strbuild_new(); /* a method whose receiver bound is unmet is explained even if the name is standard */
+  const bool unmet = unmet_member_bound(body, receiver, member->u.member.name, &unmet_msg);
   if ((name.len != 0 && name.ptr[0] == '[') ||
       (!unmet && ms_ty_kind(types, receiver) != MS_TY_PRIMITIVE && ms_check_standard_operation(body->program, member->u.member.name, receiver))) {
+    ms_strbuild_free(&unmet_msg);
     return;
   }
   const char *removed = ms_ty_is(types, receiver, MS_BUILTIN_Nullable) ? body_removed_nullable_method(name) : NULL;
   if (removed != NULL) {
     ms_check_reportf(body->program, body->module, member->pos, MS_CHECK_TYPE,
                      "a nullable has no method `%S`; write `%s`", name, removed);
+    ms_strbuild_free(&unmet_msg);
     return;
   }
   MsStrBuild text = ms_strbuild_new();
   ms_check_appendf(body->program, &text, "unknown or ambiguous member %S on %T", name, receiver);
   MsSpanList names = {0};
   member_names(body, receiver, &names);
-  if (unmet_member_bound(body, receiver, member->u.member.name, &text)) {
-    /* the reason is the whole hint */
+  if (unmet) {
+    ms_strbuild_append(&text, ms_strbuild_span(&unmet_msg));
   } else if (habit_before_payload(body, receiver, member->u.member.name, name, &text)) {
     /* a habit from another language */
   } else if (!payload_hint(body, receiver, name, member->u.member.left->kind == MS_E_MEMBER, &text) && !habit_after_payload(body, receiver, name, &names, &text)) {
@@ -411,6 +385,7 @@ void body_report_unknown_member(Body *body, const MsExpr *member, MsTy receiver)
     }
   }
   ms_span_list_free(&names);
+  ms_strbuild_free(&unmet_msg);
   /* An operation that returns its Result directly has nothing to wait for: drop `.wait()`. */
   const bool wait = ms_ty_is(types, receiver, MS_BUILTIN_Result) && ms_span_is_text(name, "wait");
   if (wait) {
@@ -425,4 +400,88 @@ void body_report_unknown_member(Body *body, const MsExpr *member, MsTy receiver)
     const MsPos to = {(uint32_t)after + 2, member->pos.line, member->pos.column + (uint32_t)name.len + 2};
     ms_check_attach_fix(body->program, from, to, ms_string_from_span(ms_span_of_text("")));
   }
+}
+
+/* ---- type-qualified members (`Type.Case`) ---- */
+
+/* `Type.name` or `Type.name(...)` where the type cannot have the case written: an interface, nullable, or a type with no
+ * cases (the call form says it has no static members). Reports and returns true; false leaves the name to the caller. */
+bool body_report_type_member(Body *body, MsPos pos, MsTy owner, MsName name, bool call) {
+  const MsTyTable *types = &body->program->types;
+  const MsDef *def = body_def(body, owner);
+  const bool optional = ms_ty_is(types, owner, MS_BUILTIN_Nullable);
+  const bool contract = ms_ty_kind(types, owner) == MS_TY_CONTRACT;
+  /* a primitive (`Int.parse`) has no declaration, so no cases or static members either */
+  const bool primitive = def == NULL && ms_builtin_primitive(ms_names_span(body->program->names, ms_ty_row(types, owner)->name)) != MS_BUILTIN_NONE;
+  const bool bare = primitive || (call && def != NULL && def->cases.len == 0 && !contract && !optional);
+  if (!optional && !contract && !bare) {
+    return false;
+  }
+  if (body->quiet) {
+    return true;
+  }
+  if (optional) {
+    ms_check_reportf(body->program, body->module, pos, MS_CHECK_RESOLUTION,
+                     "Nullable has no qualified cases; write null or the plain value where a T? is expected, and put the type on the binding, e.g. x Int? := null");
+  } else if (contract) {
+    ms_check_reportf(body->program, body->module, pos, MS_CHECK_RESOLUTION,
+                     "%T is an interface, not an alternative; declare a concrete type with the methods %T lists, then construct that concrete type",
+                     owner, owner);
+  } else {
+    ms_check_reportf(body->program, body->module, pos, MS_CHECK_RESOLUTION,
+                     "%T has no cases or static members, so `%T.%N%s does not exist; if %N is a module function, import it and call %N(...); if it is a method, call it on a value",
+                     owner, owner, name, call ? "(...)`" : "`", name, name);
+  }
+  return true;
+}
+
+/* `Int.name` or `Int.name(...)`: `left` names a primitive type, which has no cases or static members. Reports and
+ * returns true; false when `left` names no primitive. */
+bool body_report_primitive_member(Body *body, const MsExpr *left, MsPos pos, MsName name, bool call) {
+  const MsBuiltin builtin = ms_builtin_primitive(ms_names_span(body->program->names, left->u.sym));
+  if (builtin == MS_BUILTIN_NONE) {
+    return false;
+  }
+  const MsTy owner = body_primitive(body, builtin);
+  body_set_type(body, left->id, owner);
+  return body_report_type_member(body, pos, owner, name, call);
+}
+
+/* `Type.name` or `Type.name(...)` where the type has no such case: an enum lists its cases, any other type has none to
+ * name. The bare form adds that a case with a payload needs the call. */
+void body_report_unknown_case(Body *body, MsPos pos, MsName name, MsTy owner, bool call) {
+  const MsDef *def = body_def(body, owner);
+  if (body->quiet || (call && (def == NULL || def->cases.len == 0))) {
+    return;
+  }
+  if (def == NULL || def->cases.len == 0) {
+    ms_check_reportf(body->program, body->module, pos, MS_CHECK_RESOLUTION,
+                     "%N has no member %N; a type name is followed only by an enum case",
+                     ms_ty_row(&body->program->types, owner)->name, name);
+    return;
+  }
+  MsSpanList names = {0};
+  for (size_t index = 0; index < def->cases.len; index++) {
+    ms_span_list_push(&names, ms_names_span(body->program->names, def->cases.ptr[index].name));
+  }
+  MsStrBuild text = ms_strbuild_new();
+  ms_check_appendf(body->program, &text, "%s %N of %T; cases: ",
+                   call ? "unknown alternative case" : "unknown or non-nullary alternative case", name, owner);
+  ms_suggest_list(&text, &names, 12);
+  if (!call) {
+    ms_strbuild_append_text(&text, " (cases with payloads need call syntax)");
+  }
+  ms_check_report(body->program, body->module, pos, MS_CHECK_RESOLUTION, ms_strbuild_finish(&text));
+  ms_span_list_free(&names);
+}
+
+/* An unapplied case whose type arguments nothing fixes: reported where the statement ends without them. */
+void body_report_uninferred_case(Body *body, const MsExpr *expr, MsTy owner) {
+  if (body->quiet) {
+    return;
+  }
+  const MsName type_name = ms_ty_row(&body->program->types, owner)->name;
+  ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                   "cannot infer the type arguments of %N for this case; annotate the binding or write them, e.g. %N[Int].%N",
+                   type_name, type_name, expr->u.member.name);
 }

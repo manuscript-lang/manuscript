@@ -7,9 +7,7 @@
  * locals of each function. */
 #include "compiler/check/body.h"
 #include "base/alloc.h"
-#include "compiler/check/call_internal.h"
 #include "compiler/syntax/walk.h"
-#include "compiler/check/methods.h"
 #include "compiler/check/check_internal.h"
 
 void body_set_type(Body *body, MsNode node, MsTy ty) {
@@ -55,11 +53,15 @@ void body_push_local(Body *body, MsLocal local) {
   body->local_latest[local.name] = (uint32_t)body->locals.len;
 }
 
-static void body_free_locals(Body *body) {
+static void body_free(Body *body) {
+  resolver_free(&body->resolver);
   ms_local_list_free(&body->locals);
   ms_free(body->local_latest);
   body->local_latest = NULL;
   body->nlocal_latest = 0;
+  body_narrow_list_free(&body->narrowed);
+  ms_node_journal_free(&body->typed);
+  ms_pending_try_list_free(&body->pending_tries);
 }
 
 MsRef body_local_ref(const Body *body, const MsLocal *local) {
@@ -137,7 +139,7 @@ static MsTy element_type(Body *body, MsTy iterable, MsTy *stream_result) {
 }
 
 static void report_pattern(Body *body, MsPos pos, const char *text) {
-  if (body_reports(body) && !body->quiet) {
+  if (!body->quiet) {
     ms_check_report(body->program, body->module, pos, MS_CHECK_TYPE, ms_string_from_span(ms_span_of_text(text)));
   }
 }
@@ -202,8 +204,7 @@ static void bind_pattern_from(Body *body, const MsPattern *pattern, MsTy ty, boo
 }
 
 static void bind_fields(Body *body, const MsPattern *pattern, MsTy ty, bool is_var) {
-  static const char what[] = "its fields cannot be destructured here";
-  if (ty != MS_TY_NONE && body_opaque_denied(body, pattern->pos, ty, ms_span_of_text(what))) {
+  if (ty != MS_TY_NONE && body_opaque_deniedf(body, pattern->pos, ty, "its fields cannot be destructured here")) {
     /* the opaque type keeps its fields private; the names below still bind */
   }
   const MsDef *def = ty == MS_TY_NONE ? NULL : body_def(body, ty);
@@ -211,7 +212,7 @@ static void bind_fields(Body *body, const MsPattern *pattern, MsTy ty, bool is_v
     const MsPatternField *field = &pattern->u.fields.ptr[index];
     for (uint32_t before = 0; before < index; before++) {
       if (pattern->u.fields.ptr[before].name == field->name) {
-        if (body_reports(body) && !body->quiet) {
+        if (!body->quiet) {
           ms_check_reportf(body->program, body->module, field->pos, MS_CHECK_TYPE,
                            "duplicate type field %N; bind each field once", field->name);
         }
@@ -222,7 +223,7 @@ static void bind_fields(Body *body, const MsPattern *pattern, MsTy ty, bool is_v
     uint32_t at = 0;
     const bool found = ty != MS_TY_NONE && body_field(body, ty, field->name, &field_ty, &at);
     if (!found && def != NULL && ty != MS_TY_NONE && !holds_invalid(&body->program->types, ty, 6) &&
-        body_reports(body) && !body->quiet) {
+        !body->quiet) {
       MsSpanList names = {0};
       for (size_t each = 0; each < def->fields.len; each++) {
         ms_span_list_push(&names, ms_names_span(body->program->names, def->fields.ptr[each].name));
@@ -253,7 +254,7 @@ static void stmt_bind(Body *body, const MsStmt *stmt) {
     body_report_uninferred_none(body, stmt->u.bind.value->pos); /* a binding with no type has no target for none */
   }
   const MsExpr *named = stmt->u.bind.value;
-  if (declared == MS_TY_NONE && named->kind == MS_E_MEMBER && !body->quiet && body_reports(body)) {
+  if (declared == MS_TY_NONE && named->kind == MS_E_MEMBER && !body->quiet) {
     /* A generic method's own type arguments come from a call or from `method[Type]`: a bare value has neither. */
     MsMethodMatchList found = {0};
     ms_check_find_method(body->program, ms_facts_type(body->facts, named->u.member.left->id), named->u.member.name, &found);
@@ -295,8 +296,7 @@ static void stmt_bind(Body *body, const MsStmt *stmt) {
 /* `x.field = ...` needs a field of a type value; a method, a case or an unknown member cannot be assigned. */
 static void check_field_target(Body *body, const MsExpr *target) {
   const MsRef *ref = ms_facts_ref(body->facts, target->id);
-  if (target->kind != MS_E_MEMBER || (ref != NULL && ref->kind == MS_REF_FIELD) ||
-      !body_reports(body) || body->quiet) {
+  if (target->kind != MS_E_MEMBER || (ref != NULL && ref->kind == MS_REF_FIELD) || body->quiet) {
     return;
   }
   ms_check_reportf(body->program, body->module, target->pos, MS_CHECK_TYPE,
@@ -336,7 +336,7 @@ static void stmt_if(Body *body, const MsStmt *stmt) {
     const MsTyTable *types = &body->program->types;
     const bool wraps = cond != MS_TY_NONE && ((ms_ty_is(types, cond, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, cond) == 1) ||
                                               (ms_ty_is(types, cond, MS_BUILTIN_Result) && ms_ty_arg_count(types, cond) == 2));
-    if (cond != MS_TY_NONE && !wraps && !holds_invalid(types, cond, 6) && body_reports(body) && !body->quiet) {
+    if (cond != MS_TY_NONE && !wraps && !holds_invalid(types, cond, 6) && !body->quiet) {
       ms_check_reportf(body->program, body->module, stmt->u.branch.cond->pos, MS_CHECK_TYPE,
                        "an if binding requires a nullable or Result, found %T; use 'if' for a Bool condition or 'match' for other alternatives",
                        cond);
@@ -373,8 +373,7 @@ static void stmt_for(Body *body, const MsStmt *stmt) {
   MsTy stream_result = MS_TY_NONE;
   const MsTy element = element_type(body, iterable, &stream_result);
   if (element == MS_TY_NONE && iterable != MS_TY_NONE && !holds_invalid(&body->program->types, iterable, 6) &&
-      ms_ty_kind(&body->program->types, iterable) != MS_TY_VARIABLE && body_reports(body) &&
-      !body->quiet) {
+      ms_ty_kind(&body->program->types, iterable) != MS_TY_VARIABLE && !body->quiet) {
     ms_check_reportf(body->program, body->module, stmt->pos, MS_CHECK_TYPE,
                      "for requires List, Set, Map, a ReadStream, or an Iterator, found %T; iterate a collection, e.g. a list literal [1, 2, 3], or implement ReadStream with "
                      "'var fn next() T?!' and 'var fn close() Void!', or Iterator with 'var fn next() T?'",
@@ -490,7 +489,7 @@ static void report_optionals_last(Body *body, MsParams params, bool by_type) {
   while (first < params.len && !written_default(params.ptr[first], by_type)) {
     first++;
   }
-  if (first == params.len || !body_reports(body) || body->quiet) {
+  if (first == params.len || body->quiet) {
     return;
   }
   const MsParam *optional = params.ptr[first];
@@ -652,7 +651,7 @@ static void declaration(Body *body, const MsDecl *decl) {
     /* The constants pass reported an initializer it rejects; the oracle then leaves the annotation alone. */
     body->resolver.report = body->resolver.report && !rejected_value(body, decl->u.konst.value);
     const MsTy declared = decl->u.konst.ty != NULL ? resolver_type(&body->resolver, decl->u.konst.ty) : MS_TY_NONE;
-    body->resolver.report = body_reports(body);
+    body->resolver.report = true;
     const bool rejected = rejected_value(body, decl->u.konst.value); /* the constants pass reported its shape */
     body->quiet = rejected;
     const MsTy value = body_expr(body, decl->u.konst.value, declared);
@@ -728,15 +727,58 @@ MsTy body_constant_type(const Body *body, const MsSymbol *symbol) {
   resolver_init(&inner.resolver, program, symbol->module);
   inner.resolver.report = false;
   const MsDecl *decl = symbol->decl;
-  MsTy ty = decl->u.konst.ty != NULL ? resolver_type(&inner.resolver, decl->u.konst.ty) : MS_TY_NONE;
-  ty = ty != MS_TY_NONE ? ty : body_expr(&inner, decl->u.konst.value, MS_TY_NONE);
-  resolver_free(&inner.resolver);
-  body_free_locals(&inner);
-  body_narrow_list_free(&inner.narrowed);
-  ms_node_journal_free(&inner.typed);
-  ms_pending_try_list_free(&inner.pending_tries);
-  own->ty = ty;
-  return ty;
+  const MsTy ty = decl->u.konst.ty != NULL ? resolver_type(&inner.resolver, decl->u.konst.ty) : MS_TY_NONE;
+  const MsTy resolved = ty != MS_TY_NONE ? ty : body_expr(&inner, decl->u.konst.value, MS_TY_NONE);
+  body_free(&inner);
+  own->ty = resolved;
+  return resolved;
+}
+
+static MsName fixture_name(const Body *body, const char *text) {
+  return ms_names_intern(body->program->names, ms_span_of_text(text));
+}
+
+/* The module's `make_fixture` function, or NULL when it declares none. */
+static const MsSymbol *factory_symbol(const Body *body) {
+  const MsSymbolId *found = ms_scope_get(&body->program->modules.ptr[body->module].scope, fixture_name(body, "make_fixture"));
+  return found != NULL ? &body->program->symbols.ptr[*found] : NULL;
+}
+
+/* The interface `TestHooks` of @std/test/test.ms, or MS_TY_NONE when that module is not loaded. */
+static MsTy hooks_type(const Body *body) {
+  const MsCheckProgram *program = body->program;
+  const MsName home = fixture_name(body, "@std/test/test.ms");
+  for (uint32_t index = 0; index < program->modules.len; index++) {
+    const MsSymbolId *found = program->modules.ptr[index].id == home
+                                  ? ms_scope_get(&program->modules.ptr[index].scope, fixture_name(body, "TestHooks"))
+                                  : NULL;
+    if (found != NULL) {
+      return program->symbols.ptr[*found].ty;
+    }
+  }
+  return MS_TY_NONE;
+}
+
+/* Checks the module's `make_fixture`, and sets `body->fixture_ty`. */
+static void check_test_fixture(Body *body) {
+  const MsSymbol *factory = factory_symbol(body);
+  if (factory == NULL || factory->kind != MS_SYMBOL_FN || factory->decl == NULL || factory->ty == MS_TY_NONE) {
+    return;
+  }
+  MsTyTable *types = &body->program->types;
+  if (factory->decl->kind != MS_D_FN || factory->var_count != 0 || ms_ty_param_count(types, factory->ty) != 0) {
+    ms_check_reportf(body->program, body->module, factory->decl->pos, MS_CHECK_TYPE,
+                     "make_fixture must be a nongeneric zero-argument function; declare fn make_fixture() ConcreteFixture");
+    return;
+  }
+  const MsTy result = ms_ty_result(types, factory->ty);
+  const MsTy hooks = hooks_type(body);
+  if (result == MS_TY_NONE || hooks == MS_TY_NONE || !ms_check_shape_optional(body->program, result, hooks)) {
+    ms_check_reportf(body->program, body->module, factory->decl->pos, MS_CHECK_TYPE,
+                     "make_fixture must return a concrete type implementing @std/test/test.ms TestHooks; return your fixture type and declare any of fn var Fixture.before_all(), before_each(), after_each() and after_all() with no arguments returning Void!");
+    return;
+  }
+  body->fixture_ty = result;
 }
 
 static bool has_test(const MsModule *tree) {
@@ -754,7 +796,7 @@ void ms_check_bodies(MsCheckProgram *program, uint32_t module, MsSpan source) {
   Body body = {.program = program, .module = module, .facts = &info->facts, .source = source};
   resolver_init(&body.resolver, program, module);
   if (has_test(info->tree)) {
-    ms_check_test_fixture(&body);
+    check_test_fixture(&body);
   }
   for (uint32_t index = 0; index < info->tree->ndecls; index++) {
     body.typed.len = 0; /* a call settles only nodes of the declaration it is in */
@@ -762,11 +804,7 @@ void ms_check_bodies(MsCheckProgram *program, uint32_t module, MsSpan source) {
     body_scope_reset(&body, 0);
   }
   ms_facts_finish(&info->facts);
-  resolver_free(&body.resolver);
-  body_free_locals(&body);
-  body_narrow_list_free(&body.narrowed);
-  ms_node_journal_free(&body.typed);
-  ms_pending_try_list_free(&body.pending_tries);
+  body_free(&body);
 }
 
 void ms_check_deferred_body(MsCheckProgram *program, uint32_t module, const MsDecl *decl, const MsMethod *method) {
@@ -782,9 +820,5 @@ void ms_check_deferred_body(MsCheckProgram *program, uint32_t module, const MsDe
   }
   body_scope_reset(&body, 0);
   ms_facts_finish(&info->facts);
-  resolver_free(&body.resolver);
-  body_free_locals(&body);
-  body_narrow_list_free(&body.narrowed);
-  ms_node_journal_free(&body.typed);
-  ms_pending_try_list_free(&body.pending_tries);
+  body_free(&body);
 }

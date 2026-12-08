@@ -5,7 +5,7 @@ weight = 91
 
 # Typed intermediate representation
 
-Read checked module state from the checker's HIR structs (`src/compiler/check/check.h`) when adding a lowering or tooling query. HIR is a view over the syntax tree and per-module checker facts, not a separately rebuilt tree. Resolve an operation once in checking, then read that identity rather than inferring it again from a name.
+Read checked module state from the checker's HIR structs (`src/compiler/check/program.h`) when adding a lowering or tooling query. HIR is a view over the syntax tree and per-module checker facts, not a separately rebuilt tree. Resolve an operation once in checking, then read that identity rather than inferring it again from a name.
 
 | Fact | Why it stays explicit |
 | --- | --- |

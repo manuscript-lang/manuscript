@@ -2,6 +2,15 @@
  * typed arm value (or the expected type). */
 #include "compiler/check/body.h"
 #include "compiler/check/check_internal.h"
+#include "compiler/check/properties.h"
+#include "compiler/syntax/walk.h"
+
+#include <stdarg.h>
+
+static bool is_nullable_type(const Body *body, MsTy ty) {
+  const MsTyTable *types = &body->program->types;
+  return ty != MS_TY_NONE && ms_ty_is(types, ty, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, ty) == 1;
+}
 
 /* The case an arm path names (`Case` or `Type.Case`) in the scrutinee's enum. */
 static const MsTyCase *arm_case(Body *body, const MsExpr *path, MsTy scrutinee, uint32_t *index) {
@@ -102,9 +111,7 @@ static bool qualifier_matches(Body *body, const MsExpr *left, MsTy matched) {
     return ms_ty_row(types, symbol->ty)->id == ms_ty_row(types, matched)->id;
   }
   MsTyList args = {0};
-  for (uint32_t index = 0; index < left->u.apply.types.len; index++) {
-    ms_ty_list_push(&args, resolver_type(&body->resolver, left->u.apply.types.ptr[index]));
-  }
+  body_resolve_type_args(body, left->u.apply.types.ptr, left->u.apply.types.len, &args);
   const MsTy qualified = resolver_apply(body->program, symbol->ty, args.ptr, args.len);
   ms_ty_list_free(&args);
   return qualified == matched;
@@ -286,9 +293,7 @@ static void check_contract_arm(Body *body, ArmState *state, const MsArm *arm) {
       arm_message(body, arm, MS_CHECK_TYPE, "concrete type pattern requires explicit type arguments; write e.g. Box[Int]");
     } else if (applied) {
       MsTyList args = {0};
-      for (uint32_t index = 0; index < path->u.apply.types.len; index++) {
-        ms_ty_list_push(&args, resolver_type(&body->resolver, path->u.apply.types.ptr[index]));
-      }
+      body_resolve_type_args(body, path->u.apply.types.ptr, path->u.apply.types.len, &args);
       target = resolver_apply(program, target, args.ptr, args.len);
       ms_ty_list_free(&args);
     }
@@ -412,7 +417,7 @@ static bool unmatchable(const Body *body, MsTy ty) {
 
 /* Reports a scrutinee no match can take; true when it did, and the arms are then left unreported. */
 static bool check_scrutinee(Body *body, const MsExpr *expr, MsTy ty) {
-  if (body->quiet || !body_reports(body) || !unmatchable(body, ty)) {
+  if (body->quiet || !unmatchable(body, ty)) {
     return false;
   }
   ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
@@ -426,7 +431,7 @@ static bool check_scrutinee(Body *body, const MsExpr *expr, MsTy ty) {
 static void check_exhaustive(Body *body, const MsExpr *expr, MsTy scrutinee) {
   const MsDef *def = body_def(body, scrutinee);
   MsCheckProgram *program = body->program;
-  if (body->quiet || !body_reports(body) || def == NULL || def->kind != MS_TY_ALTERNATIVE ||
+  if (body->quiet || def == NULL || def->kind != MS_TY_ALTERNATIVE ||
       ms_ty_kind(&program->types, scrutinee) != MS_TY_ALTERNATIVE) {
     return;
   }
@@ -494,7 +499,7 @@ MsTy body_match(Body *body, const MsExpr *expr, MsTy expected) {
   const MsTyTable *types = &body->program->types;
   const bool alternative = ms_ty_kind(types, scrutinee) == MS_TY_ALTERNATIVE;
   if (alternative) {
-    (void)body_opaque_denied(body, expr->pos, scrutinee, ms_span_of_text("its cases cannot be matched here"));
+    (void)body_opaque_deniedf(body, expr->pos, scrutinee, "its cases cannot be matched here");
   }
   const MsDef *def = alternative ? body_def(body, scrutinee) : NULL;
   ArmState state = {.match = expr, .scrutinee = scrutinee,
@@ -504,7 +509,7 @@ MsTy body_match(Body *body, const MsExpr *expr, MsTy expected) {
                     .case_count = def == NULL ? 0 : (uint32_t)def->cases.len};
   state.discarded = body->statement_match == expr;
   state.contract = ms_ty_kind(types, scrutinee) == MS_TY_CONTRACT;
-  state.report = !body->quiet && body_reports(body) && (state.literal || def != NULL || state.contract);
+  state.report = !body->quiet && (state.literal || def != NULL || state.contract);
   state.seen = MS_ARENA_NEW_ARRAY(&body->program->arena, MsName, expr->u.match.arms.len + 1);
   /* An expected type that still names an open variable guides the arms but is not the result: the arms decide it. */
   MsTy result = expected != MS_TY_NONE && body_has_foreign_variable(body, expected) ? MS_TY_NONE : expected;
@@ -561,4 +566,274 @@ MsTy body_match(Body *body, const MsExpr *expr, MsTy expected) {
   }
   body->quiet = outer_quiet;
   return result;
+}
+
+/* ---- opaque ---- */
+
+bool body_opaque_deniedf(Body *body, MsPos pos, MsTy ty, const char *fmt, ...) {
+  const MsDef *def = body_def(body, ty);
+  if (body->quiet || def == NULL || !ms_check_def_opaque(body->program, def)) {
+    return false;
+  }
+  const MsSymbol *home = &body->program->symbols.ptr[def->symbol];
+  if (home->module == body->module) {
+    return false;
+  }
+  MsStrBuild what = ms_strbuild_new();
+  va_list ap;
+  va_start(ap, fmt);
+  ms_check_appendf_va(body->program, &what, NULL, fmt, &ap);
+  va_end(ap);
+  const MsSpan file = ms_names_span(body->program->names, body->program->modules.ptr[home->module].id);
+  ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+                   "%T is opaque outside %S: %S; use the functions %S exports",
+                   ty, file, ms_strbuild_span(&what), file);
+  ms_strbuild_free(&what);
+  return true;
+}
+
+/* ---- `?` and discarded Result checks ---- */
+
+static void check_result_enclosing(Body *body, MsPos pos, MsTy operand, MsTy enclosing, bool is_for_stream,
+                                   bool in_lambda) {
+  const MsTyTable *types = &body->program->types;
+  const bool returns_result = ms_ty_is(types, enclosing, MS_BUILTIN_Result) && ms_ty_arg_count(types, enclosing) == 2;
+  if (!returns_result) {
+    if (is_for_stream && in_lambda) {
+      ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+                       "iterating a ReadStream inside a lambda propagates errors from the lambda, whose result is %T; "
+                       "write the lambda's result as a Result, or call '.next()' in a loop to handle errors",
+                       enclosing);
+    } else if (is_for_stream) {
+      ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+                       "iterating a ReadStream propagates read errors, so the enclosing function must return Result[T, E]; "
+                       "declare this function to return Result[T, E], or call '.next()' in a loop to handle errors");
+    } else if (in_lambda) {
+      ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+                       "'?' inside a lambda returns from the lambda, whose result is %T; write the lambda's result as a "
+                       "Result, as in `fn(x T) Result[U, E] => ...`, or handle the failure with 'if value := x', 'match' or a loop",
+                       enclosing);
+    } else {
+      ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+                       "'?' requires an enclosing Result; declare this function to return Result[T, E], or use 'if value := x', "
+                       "'.get_or(default)', or '.get()'");
+    }
+    return;
+  }
+  const MsTy returned = ms_ty_args(types, enclosing)[1];
+  const MsTy failed = ms_ty_args(types, operand)[1];
+  if (returned == failed || ms_ty_is_invalid(types, returned) || (in_lambda && ms_ty_is_invalid(types, failed))) {
+    return;
+  }
+  ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+                   is_for_stream
+                       ? "iterating a ReadStream requires the same error type; this function returns %T but the stream fails with %T, "
+                         "so change the return error type or call '.next()' in a loop and translate the error with map_error"
+                       : "'?' requires the same error type; this function returns %T but the operand fails with %T, "
+                         "so change the return error type or translate the error with map_error",
+                   enclosing, failed);
+}
+
+/* `?` on a nullable in a function that returns neither a nullable nor Void; a Result function converts the absence. */
+static void report_optional_try(Body *body, MsPos pos, MsTy result) {
+  ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE, "%s",
+                   ms_ty_is(&body->program->types, result, MS_BUILTIN_Result)
+                       ? "'?' on a nullable leaves the function when the value is absent, but this function returns a "
+                         "Result; turn the absence into an error with 'ok_or(x, Error(\"...\"))?', or use 'if x != null'"
+                       : "'?' on a nullable leaves the function when the value is absent, so the function must return a "
+                         "nullable or Void; declare it to return T?, or use 'if x != null', or 'x or default'");
+}
+
+void body_check_try(Body *body, const MsExpr *expr, MsTy operand) {
+  if (body->quiet || operand == MS_TY_NONE) {
+    return;
+  }
+  const MsTyTable *types = &body->program->types;
+  const bool optional = is_nullable_type(body, operand);
+  const bool result = ms_ty_is(types, operand, MS_BUILTIN_Result) && ms_ty_arg_count(types, operand) == 2;
+  const MsTy enclosing = body->result;
+  if (!optional && !result) {
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                     "'?' requires a Result or a nullable, found %T; apply '?' to a value of type Result[T, E] or T?",
+                     operand);
+    return;
+  }
+  if (enclosing == MS_TY_NONE) {
+    ms_pending_try_list_push(&body->pending_tries, (MsPendingTry){expr->pos, operand, false});
+    return;
+  }
+  if (optional) {
+    if (!ms_ty_is(types, enclosing, MS_BUILTIN_Nullable) && !ms_ty_is(types, enclosing, MS_BUILTIN_Void)) {
+      report_optional_try(body, expr->pos, enclosing);
+    }
+    return;
+  }
+  check_result_enclosing(body, expr->pos, operand, enclosing, false, false);
+}
+
+void body_check_for_stream(Body *body, MsPos pos, MsTy next_result) {
+  if (body->quiet || next_result == MS_TY_NONE) {
+    return;
+  }
+  if (body->result == MS_TY_NONE) {
+    ms_pending_try_list_push(&body->pending_tries, (MsPendingTry){pos, next_result, true});
+    return;
+  }
+  check_result_enclosing(body, pos, next_result, body->result, true, false);
+}
+
+/* A lambda's `?` or ReadStream `for` was typed before the lambda's result was known: the result must carry each failure. */
+void body_check_pending_try(Body *body, size_t start, MsTy result) {
+  if (result == MS_TY_NONE || start >= body->pending_tries.len) {
+    return;
+  }
+  const MsTyTable *types = &body->program->types;
+  const bool returns_optional = ms_ty_is(types, result, MS_BUILTIN_Nullable);
+  const bool returns_void = ms_ty_is(types, result, MS_BUILTIN_Void);
+  for (size_t i = start; i < body->pending_tries.len; i++) {
+    const MsPendingTry entry = body->pending_tries.ptr[i];
+    if (!entry.is_for_stream && is_nullable_type(body, entry.operand)) {
+      if (!returns_optional && !returns_void) {
+        report_optional_try(body, entry.pos, result);
+      }
+      continue;
+    }
+    check_result_enclosing(body, entry.pos, entry.operand, result, entry.is_for_stream, true);
+  }
+}
+
+/* An expression statement discards its value: a `?` must leave Void, and a Result must not be dropped silently. */
+void body_check_call_statement(Body *body, const MsStmt *stmt, MsTy value) {
+  const MsTyTable *types = &body->program->types;
+  if (body->quiet || value == MS_TY_NONE || stmt == body->bench_last || ms_ty_is_invalid(types, value)) {
+    return;
+  }
+  const MsExpr *expr = stmt->u.expr;
+  if (expr->kind == MS_E_UNARY && expr->op == MS_U_TRY) {
+    if (!ms_ty_is(types, value, MS_BUILTIN_Void)) {
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                       "a standalone '?' requires a Void success value, found %T; use 'name := call()?' to keep the value or 'return call()?' to return it",
+                       value);
+    }
+    return;
+  }
+  if (!ms_ty_is(types, value, MS_BUILTIN_Result) || ms_ty_is_invalid(types, ms_ty_args(types, value)[0]) ||
+      ms_ty_is_invalid(types, ms_ty_args(types, value)[1])) {
+    return;
+  }
+  ms_check_reportf(body->program, body->module, stmt->pos, MS_CHECK_TYPE,
+                   "this statement discards %T, so a failure would be lost; write a trailing '?' to propagate it, 'if value := x' "
+                   "or 'match' to handle it, or 'void ...' to drop it on purpose",
+                   value);
+}
+
+/* ---- flow narrowing ---- */
+
+static bool is_null_name(const Body *body, const MsExpr *expr) {
+  return expr->kind == MS_E_NAME && body_find_local(body, expr->u.sym) == NULL &&
+         ms_span_is_text(ms_names_span(body->program->names, expr->u.sym), "null");
+}
+
+size_t body_narrow_mark(const Body *body) {
+  return body->narrowed.len;
+}
+
+void body_narrow_reset(Body *body, size_t mark) {
+  while (body->narrowed.len > mark) {
+    const BodyNarrow *entry = &body->narrowed.ptr[--body->narrowed.len];
+    body->locals.ptr[entry->local].narrowed = entry->previous;
+  }
+}
+
+/* Narrows the local `name` when it is an immutable nullable that is not narrowed yet. */
+static void narrow_local(Body *body, const MsExpr *name) {
+  const MsLocal *found = body_find_local(body, name->u.sym);
+  if (found == NULL || found->is_var || found->rejected || found->narrowed != MS_TY_NONE ||
+      !is_nullable_type(body, found->ty)) {
+    return;
+  }
+  const size_t index = (size_t)(found - body->locals.ptr);
+  body_narrow_list_push(&body->narrowed, (BodyNarrow){.local = index, .previous = found->narrowed});
+  body->locals.ptr[index].narrowed = ms_ty_args(&body->program->types, found->ty)[0];
+}
+
+/* Narrows what `cond` being `truth` tells: `v != null` true and `v == null` false, through `and` (true), `or` (false)
+ * and `not`. */
+void body_narrow(Body *body, const MsExpr *cond, bool truth) {
+  if (cond->kind == MS_E_UNARY && cond->op == MS_U_NOT) {
+    body_narrow(body, cond->u.bin.left, !truth);
+    return;
+  }
+  if (cond->kind != MS_E_BINARY) {
+    return;
+  }
+  const MsBinaryOp op = (MsBinaryOp)cond->op;
+  if ((op == MS_B_AND && truth) || (op == MS_B_OR && !truth)) {
+    body_narrow(body, cond->u.bin.left, truth);
+    body_narrow(body, cond->u.bin.right, truth);
+    return;
+  }
+  if (op != MS_B_EQ && op != MS_B_NE) {
+    return;
+  }
+  const bool present = truth == (op == MS_B_NE);
+  const MsExpr *left = cond->u.bin.left;
+  const MsExpr *right = cond->u.bin.right;
+  const MsExpr *name = is_null_name(body, right) ? left : is_null_name(body, left) ? right : NULL;
+  if (present && name != NULL && name->kind == MS_E_NAME) {
+    narrow_local(body, name);
+  }
+}
+
+/* Whether control cannot leave `stmts` at their end: a return, break, continue, a call that never returns, or an
+ * `if` whose branches both do not. */
+bool body_block_exits(const Body *body, MsStmts stmts) {
+  if (stmts.len == 0) {
+    return false;
+  }
+  const MsStmt *last = stmts.ptr[stmts.len - 1];
+  switch ((MsStmtKind)last->kind) {
+  case MS_S_RETURN:
+  case MS_S_BREAK:
+  case MS_S_CONTINUE:
+    return true;
+  case MS_S_CALL:
+    return last->u.expr != NULL &&
+           ms_ty_is(&body->program->types, ms_facts_type(body->facts, last->u.expr->id), MS_BUILTIN_Never);
+  case MS_S_IF:
+    return last->u.branch.binding == NULL && last->u.branch.else_body.len != 0 &&
+           body_block_exits(body, last->u.branch.body) && body_block_exits(body, last->u.branch.else_body);
+  case MS_S_BIND:
+  case MS_S_ASSIGN:
+  case MS_S_WHILE:
+  case MS_S_FOR:
+    break;
+  }
+  return false;
+}
+
+/* Whether the use `expr` is a narrowed local read as its payload: its fact keeps the stored `T?`, and the call it
+ * receives resolves on `T`. */
+bool body_use_is_narrowed(const Body *body, const MsExpr *expr) {
+  for (size_t at = body->facts->conversions.len; at > 0; at--) {
+    const MsConversion *earlier = &body->facts->conversions.ptr[at - 1];
+    if (earlier->node == expr->id && earlier->kind == MS_CONV_NARROW) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/* Records that the use `expr` of a narrowed local is stored as `T?` and read as `T`. */
+void body_note_narrowing(Body *body, const MsExpr *expr, MsTy read) {
+  const MsLocal *local = body_find_local(body, expr->u.sym);
+  if (local == NULL || local->narrowed == MS_TY_NONE || local->narrowed != read) {
+    return;
+  }
+  body_set_type(body, expr->id, local->ty);
+  if (body_use_is_narrowed(body, expr)) {
+    return;
+  }
+  const MsConversion conversion = {expr->id, MS_CONV_NARROW, local->ty, read};
+  ms_facts_add_conversion(body->facts, &conversion);
 }

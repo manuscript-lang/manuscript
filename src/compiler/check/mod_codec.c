@@ -287,8 +287,19 @@ static const MsMethodEntry *dec_mod_method(Codec *c, uint32_t mod, uint32_t ord)
   return &c->prog_r->methods.ptr[c->index->mod_methods[base + ord]];
 }
 
+static void *codec_buf(void *stack, uint32_t count, size_t elem_sz) {
+  return count == 0 ? NULL : count <= 16 ? stack : ms_alloc((size_t)count * elem_sz);
+}
+
+static void codec_unbuf(void *ptr, void *stack) {
+  if (ptr != stack) ms_free(ptr);
+}
+
+static MsTy fail_ty(Codec *c) { c->ok = false; return MS_TY_NONE; }
+static MsNodeRef fail_nref(Codec *c) { c->ok = false; return (MsNodeRef){0, 0}; }
+
 static MsTy *dec_ty_args(Codec *c, uint32_t my_id, uint32_t acount, MsTy buf[16]) {
-  MsTy *args = acount == 0 ? NULL : acount <= 16 ? buf : ms_alloc((size_t)acount * sizeof *args);
+  MsTy *args = codec_buf(buf, acount, sizeof *args);
   for (uint32_t i = 0; i < acount; i++) {
     const uint32_t aid = get_vu32(c);
     if (!c->ok || aid >= my_id) { c->ok = false; break; }
@@ -307,8 +318,7 @@ static MsTy dec_ty_entry(Codec *c, uint32_t my_id) {
   case MS_MOD_TY_PRIMITIVE: {
     const MsBuiltin b = (MsBuiltin)get_u8(c);
     if (!c->ok || b == MS_BUILTIN_NONE || b >= MS_BUILTIN_COUNT || c->index->primitives[b] == MS_TY_NONE) {
-      c->ok = false;
-      return MS_TY_NONE;
+      return fail_ty(c);
     }
     return c->index->primitives[b];
   }
@@ -316,36 +326,29 @@ static MsTy dec_ty_entry(Codec *c, uint32_t my_id) {
     const uint8_t origin = get_u8(c);
     const uint32_t mod_sid = get_vu32(c), sym_sid = get_vu32(c), sub = get_vu32(c), vidx = get_vu32(c);
     uint32_t mod = 0;
-    if (!c->ok || !dec_mod(c, mod_sid, &mod)) { c->ok = false; return MS_TY_NONE; }
+    if (!c->ok || !dec_mod(c, mod_sid, &mod)) return fail_ty(c);
     if (origin == MS_VAR_SYMBOL) {
       const MsSymbol *sym = find_module_sym(c, mod, sym_sid);
-      if (sym == NULL || vidx >= sym->var_count) { c->ok = false; return MS_TY_NONE; }
-      return prog->symbol_vars.ptr[sym->var_at + vidx];
+      return sym != NULL && vidx < sym->var_count ? prog->symbol_vars.ptr[sym->var_at + vidx] : fail_ty(c);
     }
     if (origin == MS_VAR_IFACE_OP) {
       const MsSymbol *sym = find_module_sym(c, mod, sym_sid);
-      if (sym == NULL || sym->def == 0) { c->ok = false; return MS_TY_NONE; }
+      if (sym == NULL || sym->def == 0) return fail_ty(c);
       const MsDef *def = ms_defs_get(&prog->defs, sym->def);
-      if (sub >= def->operations.len || vidx >= def->operations.ptr[sub].variables.len) {
-        c->ok = false;
-        return MS_TY_NONE;
-      }
+      if (sub >= def->operations.len || vidx >= def->operations.ptr[sub].variables.len) return fail_ty(c);
       return def->operations.ptr[sub].variables.ptr[vidx];
     }
     if (origin == MS_VAR_METHOD) {
       const MsMethodEntry *entry = dec_mod_method(c, mod, sub);
-      if (entry == NULL || vidx >= entry->variables.len) { c->ok = false; return MS_TY_NONE; }
-      return entry->variables.ptr[vidx];
+      return entry != NULL && vidx < entry->variables.len ? entry->variables.ptr[vidx] : fail_ty(c);
     }
-    c->ok = false;
-    return MS_TY_NONE;
+    return fail_ty(c);
   }
   case MS_MOD_TY_FUNCTION: {
     const bool result_ref = get_u8(c) != 0;
     const uint32_t res_id = get_vu32(c), pcount = get_vu32(c);
-    if (!c->ok || res_id >= my_id || pcount > 1024) { c->ok = false; return MS_TY_NONE; }
-    MsTyParam pbuf[16];
-    MsTyParam *params = pcount == 0 ? NULL : pcount <= 16 ? pbuf : ms_alloc((size_t)pcount * sizeof *params);
+    if (!c->ok || res_id >= my_id || pcount > 1024) return fail_ty(c);
+    MsTyParam pbuf[16], *params = codec_buf(pbuf, pcount, sizeof *params);
     for (uint32_t i = 0; i < pcount; i++) {
       const uint32_t n_sid = get_vu32(c), t_id = get_vu32(c);
       const uint8_t flags = get_u8(c);
@@ -358,26 +361,22 @@ static MsTy dec_ty_entry(Codec *c, uint32_t my_id) {
                                                    .kind = MS_TY_FUNCTION, .params = params, .param_count = pcount,
                                                    .result = c->tys[res_id], .result_ref = result_ref});
     }
-    if (params != pbuf) ms_free(params);
+    codec_unbuf(params, pbuf);
     return out;
   }
   case MS_MOD_TY_NOMINAL: {
     uint32_t mod = 0;
     const MsSymbol *sym = dec_mod_sym(c, &mod);
     const uint32_t acount = get_vu32(c);
-    if (!c->ok || sym == NULL || sym->ty == MS_TY_NONE || sym->def == 0 || acount > 256) {
-      c->ok = false;
-      return MS_TY_NONE;
-    }
-    MsTy abuf[16], *args = dec_ty_args(c, my_id, acount, abuf);
-    MsTy out = MS_TY_NONE;
+    if (!c->ok || sym == NULL || sym->ty == MS_TY_NONE || sym->def == 0 || acount > 256) return fail_ty(c);
+    MsTy abuf[16], *args = dec_ty_args(c, my_id, acount, abuf), out = MS_TY_NONE;
     if (c->ok) {
       const MsTyRow base = *ms_ty_row(&prog->types, sym->ty);
       out = ms_ty_intern(&prog->types, &(MsTyDesc){.name = base.name, .id = base.id, .kind = (MsTyKind)base.kind,
                                                    .builtin = (MsBuiltin)base.builtin, .def = base.def,
                                                    .args = args, .arg_count = acount});
     }
-    if (args != abuf) ms_free(args);
+    codec_unbuf(args, abuf);
     return out;
   }
   case MS_MOD_TY_STRUCTURAL: {
@@ -386,25 +385,21 @@ static MsTy dec_ty_entry(Codec *c, uint32_t my_id) {
                          raw_kind == MS_TY_CONTRACT || raw_kind == MS_TY_NATIVE;
     const MsName name = dec_name(c, get_vu32(c)), id = dec_name(c, get_vu32(c));
     const uint32_t acount = get_vu32(c);
-    if (!c->ok || !kind_ok || raw_builtin >= MS_BUILTIN_COUNT || acount > 256) {
-      c->ok = false;
-      return MS_TY_NONE;
-    }
-    MsTy abuf[16], *args = dec_ty_args(c, my_id, acount, abuf);
-    MsTy out = MS_TY_NONE;
+    if (!c->ok || !kind_ok || raw_builtin >= MS_BUILTIN_COUNT || acount > 256) return fail_ty(c);
+    MsTy abuf[16], *args = dec_ty_args(c, my_id, acount, abuf), out = MS_TY_NONE;
     if (c->ok) {
       out = ms_ty_intern(&prog->types, &(MsTyDesc){.name = name, .id = id, .kind = (MsTyKind)raw_kind,
                                                    .builtin = (MsBuiltin)raw_builtin, .args = args, .arg_count = acount});
     }
-    if (args != abuf) ms_free(args);
+    codec_unbuf(args, abuf);
     return out;
   }
-  default: c->ok = false; return MS_TY_NONE;
+  default: return fail_ty(c);
   }
 }
 
 static MsNodeRef dec_param_def(Codec *c, uint32_t mod, MsParams params, uint32_t idx) {
-  if (idx >= params.len || params.ptr[idx]->def == NULL) { c->ok = false; return (MsNodeRef){0, 0}; }
+  if (idx >= params.len || params.ptr[idx]->def == NULL) return fail_nref(c);
   return (MsNodeRef){mod, params.ptr[idx]->def->id};
 }
 
@@ -417,16 +412,13 @@ static MsNodeRef dec_node_ref(Codec *c) {
   case MS_MOD_NREF_NONE: return (MsNodeRef){0, 0};
   case MS_MOD_NREF_LOCAL_NODE: {
     const uint32_t node = get_vu32(c);
-    if (node >= c->prog_r->modules.ptr[c->module].tree->node_count) { c->ok = false; return (MsNodeRef){0, 0}; }
-    return (MsNodeRef){c->module, node};
+    return node < c->prog_r->modules.ptr[c->module].tree->node_count ? (MsNodeRef){c->module, node} : fail_nref(c);
   }
   case MS_MOD_NREF_MODULE_ONLY:
-    if (!dec_mod(c, get_vu32(c), &mod)) return (MsNodeRef){0, 0};
-    return (MsNodeRef){mod, 0};
+    return dec_mod(c, get_vu32(c), &mod) ? (MsNodeRef){mod, 0} : (MsNodeRef){0, 0};
   case MS_MOD_NREF_SYMBOL: {
     const MsSymbol *sym = dec_mod_sym(c, &mod);
-    if (sym == NULL || sym->decl == NULL) { c->ok = false; return (MsNodeRef){0, 0}; }
-    return (MsNodeRef){mod, sym->decl->id};
+    return sym != NULL && sym->decl != NULL ? (MsNodeRef){mod, sym->decl->id} : fail_nref(c);
   }
   case MS_MOD_NREF_METHOD: {
     const uint32_t mod_sid = get_vu32(c), ord = get_vu32(c);
@@ -437,41 +429,42 @@ static MsNodeRef dec_node_ref(Codec *c) {
   case MS_MOD_NREF_IFACE_OP: {
     const MsSymbol *sym = dec_mod_sym(c, &mod);
     const uint32_t op = get_vu32(c);
-    if (!c->ok || sym == NULL || sym->def == 0) { c->ok = false; return (MsNodeRef){0, 0}; }
+    if (!c->ok || sym == NULL || sym->def == 0) return fail_nref(c);
     const MsDef *def = ms_defs_get(&c->prog_r->defs, sym->def);
-    if (op >= def->operations.len) { c->ok = false; return (MsNodeRef){0, 0}; }
-    return (MsNodeRef){def->operations.ptr[op].decl.file, def->operations.ptr[op].decl.node};
+    return op < def->operations.len ? (MsNodeRef){def->operations.ptr[op].decl.file, def->operations.ptr[op].decl.node}
+                                    : fail_nref(c);
   }
   case MS_MOD_NREF_DEF_FN_PARAM: {
     const MsDecl *d = dec_decl_sym(c, &mod, MS_D_FN);
     const uint32_t pidx = get_vu32(c);
-    return (c->ok && d != NULL) ? dec_param_def(c, mod, d->u.fn.params, pidx) : (c->ok = false, (MsNodeRef){0, 0});
+    return c->ok && d != NULL ? dec_param_def(c, mod, d->u.fn.params, pidx) : fail_nref(c);
   }
   case MS_MOD_NREF_DEF_METHOD_PARAM: {
     const uint32_t mod_sid = get_vu32(c), ord = get_vu32(c), pidx = get_vu32(c);
     if (!c->ok || !dec_mod(c, mod_sid, &mod)) return (MsNodeRef){0, 0};
     const MsMethodEntry *entry = dec_mod_method(c, mod, ord);
-    if (entry == NULL || entry->source == NULL) { c->ok = false; return (MsNodeRef){0, 0}; }
-    return dec_param_def(c, mod, entry->source->func.params, pidx);
+    return entry != NULL && entry->source != NULL ? dec_param_def(c, mod, entry->source->func.params, pidx) : fail_nref(c);
   }
   case MS_MOD_NREF_DEF_TYPE_FIELD: {
     const MsDecl *d = dec_decl_sym(c, &mod, MS_D_TYPE);
     const uint32_t fidx = get_vu32(c);
-    return (c->ok && d != NULL) ? dec_param_def(c, mod, d->u.type.fields, fidx) : (c->ok = false, (MsNodeRef){0, 0});
+    return c->ok && d != NULL ? dec_param_def(c, mod, d->u.type.fields, fidx) : fail_nref(c);
   }
   case MS_MOD_NREF_DEF_CASE_FIELD: {
     const MsDecl *d = dec_decl_sym(c, &mod, MS_D_ENUM);
     const uint32_t cidx = get_vu32(c), fidx = get_vu32(c);
-    if (!c->ok || d == NULL || cidx >= d->u.enumeration.cases.len) { c->ok = false; return (MsNodeRef){0, 0}; }
-    return dec_param_def(c, mod, d->u.enumeration.cases.ptr[cidx]->fields, fidx);
+    return c->ok && d != NULL && cidx < d->u.enumeration.cases.len
+               ? dec_param_def(c, mod, d->u.enumeration.cases.ptr[cidx]->fields, fidx)
+               : fail_nref(c);
   }
   case MS_MOD_NREF_DEF_OP_PARAM: {
     const MsDecl *d = dec_decl_sym(c, &mod, MS_D_INTERFACE);
     const uint32_t op = get_vu32(c), pidx = get_vu32(c);
-    if (!c->ok || d == NULL || op >= d->u.iface.methods.len) { c->ok = false; return (MsNodeRef){0, 0}; }
-    return dec_param_def(c, mod, d->u.iface.methods.ptr[op]->func.params, pidx);
+    return c->ok && d != NULL && op < d->u.iface.methods.len
+               ? dec_param_def(c, mod, d->u.iface.methods.ptr[op]->func.params, pidx)
+               : fail_nref(c);
   }
-  default: c->ok = false; return (MsNodeRef){0, 0};
+  default: return fail_nref(c);
   }
 }
 

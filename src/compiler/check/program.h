@@ -138,7 +138,7 @@ typedef struct MsCheckDiag {
 
 MS_LIST_DEFINE(MsCheckDiagList, ms_check_diag_list, MsCheckDiag)
 
-/* A standard function or method whose body lazy_std.c set aside, until something reaches it. A declaration that has
+/* A standard function or method whose body check.c set aside, until something reaches it. A declaration that has
  * no body but default values (a native function, a record type) is listed too, so reaching it reaches what they call. */
 typedef struct MsDeferredBody {
   uint32_t module;
@@ -174,7 +174,7 @@ typedef struct MsCheckProgram {
   uint32_t serial; /* counter behind unique symbol ids */
   const struct MsStdCache *std_cache; /* parsed bundled modules to reuse, or NULL: names then layer over its names */
   bool all_std;   /* load every bundled standard module, not only the imported ones (`ms check --std`) */
-  bool lazy_std;  /* standard bodies are checked only once reached (lazy_std.c) */
+  bool lazy_std;  /* standard bodies are checked only once reached (check.c) */
   MsDeferredBodyList deferred_bodies;
   MsMethodKeyList deferred_index; /* the deferred bodies by (module, node), sorted */
   uint32_t user_modules; /* the first modules are the graph's; the rest are bundled standard modules */
@@ -310,5 +310,8 @@ typedef struct MsCheckOptions {
  * outlive `program`. A program is accepted only when `program->diagnostics` is empty. */
 void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph *graph,
                          const MsCheckOptions *options);
+
+/* The built-in primitive type for `builtin`. */
+MsTy resolver_primitive(MsCheckProgram *program, MsBuiltin builtin);
 
 #endif

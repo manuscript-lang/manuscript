@@ -3,7 +3,7 @@
  * Closing a binding, hashing a map key, showing a value in text, encoding it as JSON, iterating it, applying an
  * operator to records and running a test fixture's hooks all look a method up by name on the value's type. A
  * bundled standard method no checked body names but one of these reaches is still needed, so the lazy standard
- * checker (lazy_std.c) restores these methods for every type a checked body mentions, and lowering looks up
+ * checker (check.c) restores these methods for every type a checked body mentions, and lowering looks up
  * a method through `lower_named_method(cx, type, MsHook)`, so a lookup of a name not in this table does not compile. */
 #ifndef MS_COMPILER_CHECK_HOOKS_H
 #define MS_COMPILER_CHECK_HOOKS_H
