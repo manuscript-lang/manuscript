@@ -54,7 +54,12 @@ void msrt_map_new(MsMap *out) { *out = (MsMap){0}; }
 void msrt_map_stamp(MsMap *m, const MsTypeDesc *kd) { if (m->desc == NULL) m->desc = kd; }
 void msrt_map_drop(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd) { ms_map_drop(m, ms_map_key_desc(m, kd), vd); }
 void msrt_map_clear(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd) { ms_map_drop(m, ms_map_key_desc(m, kd), vd); }
-int64_t msrt_map_length(const MsMap *m) { return (int64_t)m->len; }
+/* The descriptors are part of the generic native call and unused here. */
+int64_t msrt_map_length(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd) {
+  (void)kd;
+  (void)vd;
+  return (int64_t)m->len;
+}
 int64_t msrt_map_slot_count(const MsMap *m) { return (int64_t)m->used; }
 
 void msrt_map_reserve(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, int64_t n) {
@@ -159,7 +164,7 @@ void msrt_map_update(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const
   step(env, entry + layout.value_offset);
 }
 
-void msrt_map_merge(MsMap *m, const MsMap *other, const MsTypeDesc *kd, const MsTypeDesc *vd) {
+void msrt_map_merge(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const MsMap *other) {
   kd = ms_map_key_desc(m, kd);
   if (other->len == 0) return;
   const MsMapLayout layout = ms_map_layout(kd, vd);
@@ -229,7 +234,10 @@ static void add_copy(MsMap *m, const MsTypeDesc *kd, const uint8_t *key, bool ch
 }
 
 void msrt_set_add_copy(MsMap *m, const MsTypeDesc *kd, const uint8_t *key) { add_copy(m, ms_map_key_desc(m, kd), key, true); }
-int64_t msrt_set_length(const MsMap *m) { return msrt_map_length(m); }
+int64_t msrt_set_length(const MsMap *m, const MsTypeDesc *kd) {
+  (void)kd;
+  return (int64_t)m->len;
+}
 uint8_t msrt_set_contains(const MsMap *m, const MsTypeDesc *kd, const uint8_t *key) { return msrt_map_contains(m, kd, NULL, key); }
 void msrt_set_remove(MsMap *m, const MsTypeDesc *kd, const uint8_t *key) { msrt_map_remove(m, kd, NULL, key); }
 void msrt_set_clear(MsMap *m, const MsTypeDesc *kd) { msrt_map_clear(m, kd, NULL); }
@@ -268,7 +276,7 @@ static bool all_keys_have(const MsMap *a, const MsTypeDesc *a_kd, const Membersh
   return true;
 }
 
-void msrt_set_union(const MsMap *a, const MsMap *b, const MsTypeDesc *kd, MsMap *out) {
+void msrt_set_union(const MsMap *a, const MsTypeDesc *kd, const MsMap *b, MsMap *out) {
   kd = ms_map_key_desc(a, kd);
   ms_map_clone(a, kd, NULL, out);
   size_t cursor = 0;
@@ -276,37 +284,37 @@ void msrt_set_union(const MsMap *a, const MsMap *b, const MsTypeDesc *kd, MsMap 
   while (ms_map_next(b, kd, NULL, &cursor, &key, &unused)) add_copy(out, kd, key, true);
 }
 
-void msrt_set_intersection(const MsMap *a, const MsMap *b, const MsTypeDesc *kd, MsMap *out) {
+void msrt_set_intersection(const MsMap *a, const MsTypeDesc *kd, const MsMap *b, MsMap *out) {
   *out = (MsMap){.desc = a->desc};
   if (b->len == 0) return;
   const Membership test = {.other = b, .other_kd = ms_map_key_desc(b, kd), .wanted = true};
   copy_matching(a, ms_map_key_desc(a, kd), &test, false, out);
 }
 
-void msrt_set_difference(const MsMap *a, const MsMap *b, const MsTypeDesc *kd, MsMap *out) {
+void msrt_set_difference(const MsMap *a, const MsTypeDesc *kd, const MsMap *b, MsMap *out) {
   *out = (MsMap){.desc = a->desc};
   const Membership test = {.other = b, .other_kd = ms_map_key_desc(b, kd), .wanted = false};
   copy_matching(a, ms_map_key_desc(a, kd), &test, false, out);
 }
 
-void msrt_set_symmetric_difference(const MsMap *a, const MsMap *b, const MsTypeDesc *kd, MsMap *out) {
+void msrt_set_symmetric_difference(const MsMap *a, const MsTypeDesc *kd, const MsMap *b, MsMap *out) {
   const MsTypeDesc *left_kd = ms_map_key_desc(a, kd);
-  msrt_set_difference(a, b, kd, out);
+  msrt_set_difference(a, kd, b, out);
   const Membership test = {.other = a, .other_kd = left_kd, .wanted = false};
   copy_matching(b, left_kd, &test, true, out);
 }
 
-uint8_t msrt_set_is_subset_of(const MsMap *a, const MsMap *b, const MsTypeDesc *kd) {
+uint8_t msrt_set_is_subset_of(const MsMap *a, const MsTypeDesc *kd, const MsMap *b) {
   if (a->len > b->len) return 0;
   const Membership test = {.other = b, .other_kd = ms_map_key_desc(b, kd), .wanted = true};
   return all_keys_have(a, ms_map_key_desc(a, kd), &test);
 }
 
-uint8_t msrt_set_is_superset_of(const MsMap *a, const MsMap *b, const MsTypeDesc *kd) {
-  return msrt_set_is_subset_of(b, a, ms_map_key_desc(a, kd));
+uint8_t msrt_set_is_superset_of(const MsMap *a, const MsTypeDesc *kd, const MsMap *b) {
+  return msrt_set_is_subset_of(b, ms_map_key_desc(a, kd), a);
 }
 
-uint8_t msrt_set_is_disjoint_from(const MsMap *a, const MsMap *b, const MsTypeDesc *kd) {
+uint8_t msrt_set_is_disjoint_from(const MsMap *a, const MsTypeDesc *kd, const MsMap *b) {
   if (a->len == 0 || b->len == 0) return 1;
   const MsMap *small = a->len <= b->len ? a : b;
   const MsMap *large = a->len <= b->len ? b : a;

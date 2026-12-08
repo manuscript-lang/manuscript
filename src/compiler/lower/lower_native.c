@@ -575,7 +575,7 @@ typedef struct DeclaredCall {
 
 /* A native the standard library declares as an `extern fn` (`msrt_list_take[T](hold list List[T], count Int) List[T]`):
  * the arguments of the C call the declaration implies. A parameter whose type is a type variable passes by address, the
- * descriptor of the first list's element follows that list, a `var` first parameter is the receiver the native writes
+ * descriptor of the first list's element (a map's key and value, a set's element) follows that collection, a `var` first parameter is the receiver the native writes
  * in place, a scalar result is the C return, and any other result is written through a trailing out pointer. */
 static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, uint32_t argc, MirTy ret, DeclaredCall *out) {
   MsCheckProgram *program = fn->cx->program;
@@ -602,9 +602,31 @@ static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, u
       if (moved) {
         fn->native_moves |= 1u << out->count;
       }
-      out->wanted[out->count++] = by_address ? fn_spill_operand(fn, operands[index], moved) : operands[index];
       const MirTyData *kind = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, operands[index]));
-      if (!described && (kind->kind == MK_LIST || by_address) && (kind->kind == MK_LIST || symbol->decl->u.fn.type_params.len > 0)) {
+      if (kind->kind == MK_FN && ms_ty_row(&program->types, params[index].ty)->kind == MS_TY_FUNCTION) { /* a closure parameter: the callback that calls it, then the closure as its environment */
+        const MsTyTable *types = &program->types;
+        const MsTy declared = params[index].ty;
+        const bool replaces = ms_ty_param_count(types, declared) == 1 && ms_ty_params(types, declared)[0].ty == ms_ty_row(types, declared)->result;
+        const uint32_t thunk = fn_closure_thunk(fn, mir_b_ty(&fn->b, operands[index]), replaces);
+        if (thunk == MIR_NONE) {
+          return false;
+        }
+        if (replaces && index > 0 && mir_ty_is_map_or_set(fn->cx->module, mir_b_ty(&fn->b, operands[0]))) {
+          fn->update_thunk = thunk; /* `Map.update` runs the callback in line when the key is present */
+          fn->update_map = mir_b_ty(&fn->b, operands[0]);
+        }
+        out->wanted[out->count++] = fn_emit0(fn, MOP_FuncAddr, mir_imm_func(thunk), MIR_PTR);
+        out->wanted[out->count++] = operands[index];
+        continue;
+      }
+      out->wanted[out->count++] = by_address ? fn_spill_operand(fn, operands[index], moved) : operands[index];
+      if (!described && mir_ty_is_map_or_set(fn->cx->module, mir_b_ty(&fn->b, operands[index])) && kind->nargs > 0) {
+        out->wanted[out->count++] = mir_b_type_desc(&fn->b, kind->args[0]); /* the key (a set's element) */
+        if (kind->nargs > 1) {
+          out->wanted[out->count++] = mir_b_type_desc(&fn->b, kind->args[1]);
+        }
+        described = true;
+      } else if (!described && (kind->kind == MK_LIST || by_address) && (kind->kind == MK_LIST || symbol->decl->u.fn.type_params.len > 0)) {
         out->wanted[out->count++] = mir_b_type_desc(&fn->b, kind->kind == MK_LIST ? kind->elem : mir_b_ty(&fn->b, operands[index]));
         list_elem = kind->kind == MK_LIST ? kind->elem : MIR_NONE;
         described = true;
