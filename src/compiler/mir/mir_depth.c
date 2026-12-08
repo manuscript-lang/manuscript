@@ -333,11 +333,16 @@ static uint32_t dp_next_callee(const MirFunc *func, DpCursor *cursor) {
 
 /* Whether the function runs code that can reach any function through a pointer: it then may recurse
  * through one. */
-static bool dp_calls_indirectly(const MirFunc *func) {
+static bool dp_calls_indirectly(const MirModule *m, const MirFunc *func) {
   for (uint32_t b = 0; b < func->blocks.len; b++) {
     const MirInstList *insts = &func->blocks.ptr[b].insts;
     for (uint32_t i = 0; i < insts->len; i++) {
-      if (insts->ptr[i].op == MOP_CallInd || insts->ptr[i].op == MOP_CallMethod) {
+      const MirInst *inst = &insts->ptr[i];
+      if (inst->op == MOP_CallInd || inst->op == MOP_CallMethod) {
+        return true;
+      }
+      if (inst->op == MOP_Call && inst->imm.tag == MI_FUNC && inst->imm.a < m->funcs.len &&
+          m->funcs.ptr[inst->imm.a].linkage == ML_IMPORT) {
         return true;
       }
     }
@@ -425,7 +430,7 @@ bool mir_depth_mark(MirModule *m) {
   bool changed = false;
   for (uint32_t f = 0; f < count; f++) {
     MirFunc *func = &m->funcs.ptr[f];
-    if (func->blocks.len == 0 || !(g.recursive[f] || dp_calls_indirectly(func))) {
+    if (func->blocks.len == 0 || !(g.recursive[f] || dp_calls_indirectly(m, func))) {
       continue;
     }
     changed = dp_insert_enter(func) || changed;

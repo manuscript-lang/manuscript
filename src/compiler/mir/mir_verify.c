@@ -368,6 +368,7 @@ static void mv_fault_sites(Mv *v) {
 static void mv_run(Mv *v) {
   const MirFunc *f = v->cx.f;
   if (f->blocks.len == 0) {
+    if (f->linkage == ML_IMPORT) return;
     mv_err(v, MIR_NONE, "function has no blocks");
     return;
   }

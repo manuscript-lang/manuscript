@@ -195,6 +195,7 @@ static bool ic_closure_body(MirModule *m, const MirFunc *f, MirFunc *out) {
     return false;
   }
   opt_func_deep_clone(m, f, out);
+  out->linkage = ML_INTERNAL;
   MsArena arena = ms_arena_new();
   OptSubst sub = opt_subst_new(&arena, (uint32_t)f->values.len);
   MirValue *cap = MS_ARENA_NEW_ARRAY(&arena, MirValue, (size_t)f->ncaptures + 1);
@@ -340,6 +341,7 @@ static uint32_t cf_fuse(MirModule *m, uint32_t wi, uint32_t ci, uint32_t k) {
   const MirValue cap = cf_called_capture(w, k);
   MirFunc out;
   opt_func_deep_clone(m, w, &out);
+  out.linkage = ML_INTERNAL;
   MirTy *captures = MS_ARENA_NEW_ARRAY(&m->arena, MirTy, (size_t)w->ncaptures + n);
   for (uint32_t j = 0; j < k; j++) {
     captures[j] = w->captures[j];

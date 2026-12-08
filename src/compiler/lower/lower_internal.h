@@ -115,6 +115,8 @@ typedef struct Lower {
   MirIdList vtables;
   MirIdList hooked;   /* nominal types already walked for shape hooks */
   MirIdList files;    /* checker module index -> MIR file id (MIR_NONE until used) */
+  bool per_file;      /* true in ms_lower_file: externalize cross-module non-generic user functions/methods */
+  uint32_t only_module;
 } Lower;
 
 #define lower_fail(cx, ...) \
@@ -130,6 +132,9 @@ bool lower_glue_bodies(Lower *cx, bool *progressed);
 void lower_init(Lower *cx, MsCheckProgram *program, MirModule *module, MsStrBuild *error);
 bool lower_pending(Lower *cx);
 void lower_release(Lower *cx);
+uint32_t lower_entry_status(Lower *cx, uint32_t entry);
+uint64_t lower_vtable_type_id(const Lower *cx, MsTy iface, MsTy receiver);
+MsName lower_ext_func_name(const Lower *cx, const LowerTarget *target);
 LowerTarget lower_symbol_target(const Lower *cx, MsSymbolId symbol);
 uint32_t lower_instance(Lower *cx, const LowerTarget *target, const MsTy *args, uint32_t nargs, const LowerSubst *caller);
 

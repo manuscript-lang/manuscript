@@ -566,6 +566,12 @@ static void func_loop_step(void *context, size_t worker, size_t fi) {
 
 void opt_parallel_funcs(MirModule *m, size_t grain, void (*step)(void *context, MirModule *view, uint32_t fi),
                         void *context) {
+  if (m->single_thread) {
+    for (uint32_t fi = 0; fi < m->funcs.len; fi++) {
+      step(context, m, fi);
+    }
+    return;
+  }
   MsArena scratch = ms_arena_new();
   FuncLoop *loop = MS_ARENA_NEW(&scratch, FuncLoop);
   loop->module = m;
@@ -597,7 +603,9 @@ typedef struct EachFunc {
 
 static void each_func_step(void *context, MirModule *view, uint32_t fi) {
   EachFunc *each = context;
-  if (each->pass(view, &each->module->funcs.ptr[fi], each->context)) {
+  MirFunc *f = &each->module->funcs.ptr[fi];
+  if (f->blocks.len == 0) return;
+  if (each->pass(view, f, each->context)) {
     atomic_store(&each->changed, true);
   }
 }
@@ -795,12 +803,19 @@ static void run_steps(MirModule *m, const OptStep *steps, size_t count) {
   }
 }
 
-void mir_optimize_config(MsStrBuild *out) { opt_config_append(out); }
-
-bool mir_optimize(MirModule *m, bool compact, bool verify, MsStrBuild *error) {
+void mir_optimize_prepare_env(void) {
   opt_pass_off_load();
   MsString verify_value;
   verify_each_step = ms_env_get("MS_OPT_VERIFY", &verify_value);
+  if (verify_each_step) ms_string_release(&verify_value);
+}
+
+void mir_optimize_config(MsStrBuild *out) { opt_config_append(out); }
+
+bool mir_optimize(MirModule *m, bool compact, bool verify, MsStrBuild *error) {
+  if (!m->single_thread) {
+    mir_optimize_prepare_env();
+  }
   m->drops_cached = true;
   m->inline_base = compact ? OPT_INLINE_COMPACT_THRESHOLD : OPT_INLINE_BASE_THRESHOLD;
   run_steps(m, early_steps, sizeof early_steps / sizeof early_steps[0]);

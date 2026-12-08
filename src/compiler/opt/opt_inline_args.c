@@ -48,6 +48,7 @@ static MirValue *ic_split_param(MirModule *m, MirFunc *f, const MirFunc *g, uint
 
 static void ic_specialized_callee(MirModule *m, uint32_t callee, uint32_t g, uint32_t i, MirFunc *f) {
   opt_func_deep_clone(m, &m->funcs.ptr[callee], f);
+  f->linkage = ML_INTERNAL;
   const MirFunc *code = &m->funcs.ptr[g];
   const MirValue old = f->blocks.ptr[0].params.ptr[i].value;
   const MirTy ty = mir_value_ty(f, old);
@@ -214,6 +215,7 @@ static bool ic_specialized_thunk(MirModule *m, uint32_t thunk, uint32_t g, MirFu
     return false;
   }
   opt_func_deep_clone(m, &m->funcs.ptr[thunk], t);
+  t->linkage = ML_INTERNAL;
   const MsSpan name = ms_names_span(&m->names, code->name);
   MsStrBuild full = ms_strbuild_new();
   ms_strbuild_append_text(&full, "sort.cmp.");

@@ -25,6 +25,7 @@ typedef struct ClModule {
   const MirData *data;
   const MirCgu *cgu;
   bool multi;
+  bool per_file;
   MirLayouts *layouts;
   cl *cl;
   cl_func *funcs;     /* per MIR function */

@@ -82,6 +82,10 @@ static bool emit_hint_pure(EmitCx *cx, EmitHints *hints, uint32_t index) {
   }
   hints->purity[index] = 1;
   const MirFunc *func = &cx->module->funcs.ptr[index];
+  if (func->blocks.len == 0) {
+    hints->purity[index] = 3;
+    return false;
+  }
   bool pure = emit_leaves(cx, func->ret).len <= 1;
   for (uint32_t param = 0; pure && param < func->nparams; param++) {
     pure = !emit_is_indirect(cx, func->params[param].ty);

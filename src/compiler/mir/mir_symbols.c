@@ -408,7 +408,7 @@ void mir_name_symbols(MirModule *module) {
     }
     if (index == module->entry) {
       func->name = mir_name(module, ms_span_of_text(MIR_ENTRY_SYMBOL));
-    } else if (func->linkage == ML_EXPORT) {
+    } else if (func->linkage == ML_EXPORT || func->linkage == ML_IMPORT) {
       (void)ms_names_intern(&used, ms_names_span(&module->names, func->name));
     } else {
       internal_ids[ninternal++] = index;
@@ -418,7 +418,11 @@ void mir_name_symbols(MirModule *module) {
   /* Pass 1: compute canonical stems & primary digests for all internal functions in parallel. */
   NameSymPool pool = {.module = module, .tc = &tc, .internal_ids = internal_ids, .stems = stems, .cands = cands};
   for (size_t w = 0; w < MS_PARALLEL_MAX_WORKERS; w++) pool.scratch[w] = ms_strbuild_new();
-  (void)ms_parallel_for(ninternal, 32, name_sym_worker, &pool);
+  if (module->single_thread) {
+    for (uint32_t i = 0; i < ninternal; i++) name_sym_worker(&pool, 0, i);
+  } else {
+    (void)ms_parallel_for(ninternal, 32, name_sym_worker, &pool);
+  }
   for (size_t w = 0; w < MS_PARALLEL_MAX_WORKERS; w++) ms_strbuild_free(&pool.scratch[w]);
 
   /* Detect any Pass 1 collisions (e.g. closure-specialized callees sharing name+sig) and rehash colliding
