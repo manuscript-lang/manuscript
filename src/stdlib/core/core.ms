@@ -235,6 +235,46 @@ export extern fn msrt_list_append[T](var list List[T], move value T) Void
 // Removes and returns the last element of `list`, or null when it is empty.
 export extern fn msrt_list_pop[T](var list List[T]) T?
 
+// Puts `value` at `index` of `list`, which takes it. A fault leaves `value` with the
+// caller;
+// `msrt_list_insert_check` is called first.
+export extern fn msrt_list_insert[T](var list List[T], index Int, move value T) Void
+
+// Whether `index` can take an insert into a list of `length` elements; faults when not.
+extern fn msrt_list_insert_check(length, index Int) Void
+
+// Replaces the element at `index` of `list` with `value`, which `list` takes.
+export extern fn msrt_list_set[T](var list List[T], index Int, move value T) Void
+
+// Whether `index` is inside a list of `length` elements; faults when not.
+extern fn msrt_list_set_check(length, index Int) Void
+
+// Replaces the element at `index` of `list` with `value` and returns the old element.
+export extern fn msrt_list_replace[T](var list List[T], index Int, move value T) T
+
+// As `msrt_list_set_check`, for `replace`.
+extern fn msrt_list_replace_check(length, index Int) Void
+
+// Sets the elements of `list` in [`start`, `end`) to copies of `value`, which the call
+// consumes.
+export extern fn msrt_list_fill[T](var list List[T], move value T, start, end Int) Void
+
+// Whether [`start`, `end`) is inside a list of `length` elements; faults when not.
+extern fn msrt_list_fill_check(length, start, end Int) Void
+
+// Replaces `count` elements of `list` from `start` with those of `replacement`, which
+// the call consumes.
+export extern fn msrt_list_splice[T](
+	var list List[T],
+	start,
+	count Int,
+	move replacement List[T],
+) Void
+
+// Whether `count` elements fit in a list of `length` elements from `start`; faults when
+// not.
+extern fn msrt_list_splice_check(length, start, count Int) Void
+
 // Removes the element of `list` at `index`.
 export extern fn msrt_list_remove[T](var list List[T], index Int) Void
 

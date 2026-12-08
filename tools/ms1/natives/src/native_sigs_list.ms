@@ -57,7 +57,7 @@ export fn native_sigs_list() List[NativeSig] {
 			false,
 			true,
 			false,
-			"msrt_list_check_replace",
+			"msrt_list_replace_check",
 			"",
 		),
 		NativeSig(
@@ -109,7 +109,7 @@ export fn native_sigs_list() List[NativeSig] {
 			false,
 			true,
 			false,
-			"msrt_list_check_set",
+			"msrt_list_set_check",
 			"",
 		),
 		NativeSig(
@@ -232,7 +232,7 @@ export fn native_sigs_list() List[NativeSig] {
 			false,
 			true,
 			false,
-			"msrt_list_check_splice",
+			"msrt_list_splice_check",
 			"",
 		),
 		NativeSig(
@@ -247,7 +247,7 @@ export fn native_sigs_list() List[NativeSig] {
 			false,
 			true,
 			false,
-			"msrt_list_check_splice",
+			"msrt_list_splice_check",
 			"",
 		),
 		NativeSig(
