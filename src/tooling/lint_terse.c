@@ -209,9 +209,11 @@ static void printed_result(const TerseScan *scan, const MsExpr *e) {
 
 /* A statement `r.get()` on a Result faults on error, so it is `r?` where the function can return one. */
 static void statement_get(const TerseScan *scan, const MsExpr *e) {
+  MsSpan receiver = {0};
   if (e->kind != MS_E_CALL || e->u.call.callee->kind != MS_E_MEMBER || e->u.call.args.len != 0 ||
       !terse_name_is(scan, e->u.call.callee->u.member.name, "get") ||
-      !terse_type_is(scan, e->u.call.callee->u.member.left->id, MS_BUILTIN_Result)) {
+      !terse_type_is(scan, e->u.call.callee->u.member.left->id, MS_BUILTIN_Result) ||
+      !terse_expr_text(scan, e->u.call.callee->u.member.left, &receiver)) {
     return;
   }
   terse_note(scan, "MSL130",
