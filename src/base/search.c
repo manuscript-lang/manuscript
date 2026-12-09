@@ -24,9 +24,7 @@ static inline size_t memchr_short(uint8_t c, const uint8_t *hay, size_t n) {
         return halves[0] != 0 ? at + (size_t)__builtin_ctzll(halves[0]) / 8
                               : at + 8 + (size_t)__builtin_ctzll(halves[1]) / 8;
       }
-      if (at + 16 >= n) {
-        return SIZE_MAX;
-      }
+      if (at + 16 >= n) return SIZE_MAX;
       at = at + 32 <= n ? at + 16 : n - 16;
     }
   }
@@ -34,34 +32,22 @@ static inline size_t memchr_short(uint8_t c, const uint8_t *hay, size_t n) {
   for (; at + 8 <= n; at += 8) {
     uint64_t x = ms_load64(hay + at) ^ pat;
     uint64_t hit = (x - lo) & ~x & hi;
-    if (hit != 0) {
-      return at + (size_t)__builtin_ctzll(hit) / 8;
-    }
+    if (hit != 0) return at + (size_t)__builtin_ctzll(hit) / 8;
   }
-  for (; at < n; at++) {
-    if (hay[at] == c) {
-      return at;
-    }
-  }
+  for (; at < n; at++)
+    if (hay[at] == c) return at;
   return SIZE_MAX;
 }
 
 /* Higher = more common. Branches, not a table: no data relocation or initialiser. */
 static inline unsigned ms_rank(uint8_t b) {
-  if (b == 0 || b == ' ')
-    return 255;
+  if (b == 0 || b == ' ') return 255;
   if (b >= 'a' && b <= 'z')
-    return (b == 'e' || b == 't' || b == 'a' || b == 'o' || b == 'i' || b == 'n' || b == 's' || b == 'r')
-               ? 240
-               : 200;
-  if (b >= '0' && b <= '9')
-    return 180;
-  if (b == '\n' || b == ',' || b == '.' || b == '"' || b == '/' || b == '_' || b == '-' || b == '=')
-    return 170;
-  if (b >= 'A' && b <= 'Z')
-    return 140;
-  if (b >= 0x80)
-    return b == 0xFF ? 230 : 150;
+    return (b == 'e' || b == 't' || b == 'a' || b == 'o' || b == 'i' || b == 'n' || b == 's' || b == 'r') ? 240 : 200;
+  if (b >= '0' && b <= '9') return 180;
+  if (b == '\n' || b == ',' || b == '.' || b == '"' || b == '/' || b == '_' || b == '-' || b == '=') return 170;
+  if (b >= 'A' && b <= 'Z') return 140;
+  if (b >= 0x80) return b == 0xFF ? 230 : 150;
   return 100;
 }
 
@@ -100,18 +86,15 @@ static size_t ms_two_way(const uint8_t *hay, size_t n, const uint8_t *nd, size_t
     size_t memory = 0;
     while (j <= last) {
       i = suffix > memory ? suffix : memory;
-      while (i < m && nd[i] == hay[i + j])
-        i++;
+      while (i < m && nd[i] == hay[i + j]) i++;
       if (i < m) {
         j += i - suffix + 1;
         memory = 0;
         continue;
       }
       i = suffix - 1; /* may wrap to SIZE_MAX; comparisons below are wrap-safe */
-      while (memory < i + 1 && nd[i] == hay[i + j])
-        i--;
-      if (i + 1 < memory + 1)
-        return j;
+      while (memory < i + 1 && nd[i] == hay[i + j]) i--;
+      if (i + 1 < memory + 1) return j;
       j += period;
       memory = m - period;
     }
@@ -119,17 +102,14 @@ static size_t ms_two_way(const uint8_t *hay, size_t n, const uint8_t *nd, size_t
     period = (suffix > m - suffix ? suffix : m - suffix) + 1;
     while (j <= last) {
       i = suffix;
-      while (i < m && nd[i] == hay[i + j])
-        i++;
+      while (i < m && nd[i] == hay[i + j]) i++;
       if (i < m) {
         j += i - suffix + 1;
         continue;
       }
       i = suffix - 1;
-      while (i != SIZE_MAX && nd[i] == hay[i + j])
-        i--;
-      if (i == SIZE_MAX)
-        return j;
+      while (i != SIZE_MAX && nd[i] == hay[i + j]) i--;
+      if (i == SIZE_MAX) return j;
       j += period;
     }
   }
@@ -153,9 +133,7 @@ static inline size_t rare_index(const uint8_t *nd, size_t m) {
 
 /* The Two-Way search of the text from `from` on, for the offset in the whole text or SIZE_MAX. */
 static size_t two_way_from(const uint8_t *hay, size_t n, const uint8_t *nd, size_t m, size_t from) {
-  if (from > n - m) {
-    return SIZE_MAX;
-  }
+  if (from > n - m) return SIZE_MAX;
   const size_t found = ms_two_way(hay + from, n - from, nd, m);
   return found == SIZE_MAX ? SIZE_MAX : found + from;
 }
@@ -184,8 +162,7 @@ static void pair_probe_init(PairProbe *probe, const uint8_t *needle, size_t leng
 
 /* 0xff in lane k when the needle's two bytes sit at start + k; reads 16 bytes at each offset. The lanes leave
  * as two 64-bit halves: GCC on aarch64 crashes on a function that takes or returns a vector. */
-static inline void probe_window(const uint8_t *hay, size_t start, const PairProbe *probe,
-                                uint64_t halves[2]) {
+static inline void probe_window(const uint8_t *hay, size_t start, const PairProbe *probe, uint64_t halves[2]) {
   const MsByteVector rare = *(const MsByteVectorLoad *)(hay + start + probe->rare_offset);
   const MsByteVector last = *(const MsByteVectorLoad *)(hay + start + probe->last_offset);
   const MsByteVector lanes = (rare == probe->rare_byte) & (last == probe->last_byte);
@@ -201,14 +178,11 @@ static inline bool any_candidate(const uint8_t *hay, size_t start, const PairPro
 }
 
 /* The candidate mask of fewer than sixteen starts, one scalar test each: bit 7 of byte k of half k / 8. */
-static void probe_tail(const uint8_t *hay, size_t start, size_t starts, const PairProbe *probe,
-                       uint64_t halves[2]) {
+static void probe_tail(const uint8_t *hay, size_t start, size_t starts, const PairProbe *probe, uint64_t halves[2]) {
   const uint8_t *rare = hay + probe->rare_offset, *last = hay + probe->last_offset;
-  for (size_t k = 0; k < starts; k++) {
-    if (rare[start + k] == probe->rare_value && last[start + k] == probe->last_value) {
+  for (size_t k = 0; k < starts; k++)
+    if (rare[start + k] == probe->rare_value && last[start + k] == probe->last_value)
       halves[k / 8] |= UINT64_C(0x80) << (8 * (k % 8));
-    }
-  }
 }
 
 /* hay holds n >= m >= 2 bytes; r is rare_index(nd, m). Starts are tested sixteen at a time (thirty-two while
@@ -222,12 +196,8 @@ static size_t find_long(const uint8_t *hay, size_t n, const uint8_t *nd, size_t 
   const size_t last_start = n - m;
   size_t start = 0, work = 0;
   while (start <= last_start) {
-    while (start <= last_start && last_start - start >= 31 && !any_candidate(hay, start, &probe)) {
-      start += 32;
-    }
-    if (start > last_start) {
-      break;
-    }
+    while (start <= last_start && last_start - start >= 31 && !any_candidate(hay, start, &probe)) start += 32;
+    if (start > last_start) break;
     uint64_t halves[2] = {0, 0};
     size_t starts = last_start - start + 1;
     if (starts >= 16) {
@@ -241,13 +211,10 @@ static size_t find_long(const uint8_t *hay, size_t n, const uint8_t *nd, size_t 
       while (mask != 0) {
         const size_t candidate = start + 8 * half + (size_t)__builtin_ctzll(mask) / 8;
         mask &= mask - 1;
-        if (__builtin_memcmp(hay + candidate, nd, m) == 0) {
-          return candidate;
-        }
-        work += 4 + m;                      /* a false candidate: the compare, plus the loop's own cost */
-        if ((work >> 2) > candidate + 64) { /* false candidates cost > ~4 units/byte: go linear */
+        if (__builtin_memcmp(hay + candidate, nd, m) == 0) return candidate;
+        work += 4 + m; /* a false candidate: the compare, plus the loop's own cost */
+        if ((work >> 2) > candidate + 64) /* false candidates cost > ~4 units/byte: go linear */
           return two_way_from(hay, n, nd, m, candidate + 1);
-        }
       }
     }
     start += starts;
@@ -258,12 +225,8 @@ static size_t find_long(const uint8_t *hay, size_t n, const uint8_t *nd, size_t 
 /* Short-needle equality without a libc memcmp call for lengths up to 16 bytes. */
 static MS_ALWAYS_INLINE bool bytes_eq(const uint8_t *a, const uint8_t *b, size_t m) {
   if (m <= 16) {
-    if (m >= 8) {
-      return ms_load64(a) == ms_load64(b) && ms_load64(a + m - 8) == ms_load64(b + m - 8);
-    }
-    if (m >= 4) {
-      return ms_load32(a) == ms_load32(b) && ms_load32(a + m - 4) == ms_load32(b + m - 4);
-    }
+    if (m >= 8) return ms_load64(a) == ms_load64(b) && ms_load64(a + m - 8) == ms_load64(b + m - 8);
+    if (m >= 4) return ms_load32(a) == ms_load32(b) && ms_load32(a + m - 4) == ms_load32(b + m - 4);
     if (m >= 2) {
       uint16_t x0, y0, x1, y1;
       __builtin_memcpy(&x0, a, 2);
@@ -282,30 +245,22 @@ static MS_ALWAYS_INLINE bool bytes_eq(const uint8_t *a, const uint8_t *b, size_t
 static inline size_t rare_offset(const uint8_t *needle, size_t m) {
   for (size_t i = m; i > 0; i--) {
     uint8_t b = needle[i - 1];
-    if (!(b == ' ' || b == '/' || b == '.' || b == ',' || b == '-' || b == ':' || b == '_')) {
-      return i - 1;
-    }
+    if (!(b == ' ' || b == '/' || b == '.' || b == ',' || b == '-' || b == ':' || b == '_')) return i - 1;
   }
   return m - 1;
 }
 
 /* find for a short haystack and a non-empty needle (m >= 1) with a chosen pivot offset `k`. */
 static MS_ALWAYS_INLINE size_t find_short_at(const uint8_t *hay, size_t n, const uint8_t *needle, size_t m, size_t k) {
-  if (m > n) {
-    return SIZE_MAX;
-  }
+  if (m > n) return SIZE_MAX;
   size_t last = n - m, i = 0;
   uint8_t pivot = needle[k];
   while (i <= last) {
     /* hay[i + k] is the pivot byte of the candidate start i. */
     size_t step = memchr_short(pivot, hay + i + k, last - i + 1);
-    if (step == SIZE_MAX) {
-      return SIZE_MAX;
-    }
+    if (step == SIZE_MAX) return SIZE_MAX;
     i += step;
-    if (bytes_eq(hay + i, needle, m)) {
-      return i;
-    }
+    if (bytes_eq(hay + i, needle, m)) return i;
     i++;
   }
   return SIZE_MAX;
@@ -342,13 +297,9 @@ MsNeedle ms_needle_for(MsSpan pattern, size_t text_len) {
 /* The search for a one-byte needle: matches are usually a few bytes apart, so the first NEAR bytes are
  * scanned as words before the call to memchr. */
 static MS_ALWAYS_INLINE size_t find_byte(uint8_t byte, const uint8_t *hay, size_t n) {
-  if (n < MS_SHORT_HAY) {
-    return memchr_short(byte, hay, n);
-  }
+  if (n < MS_SHORT_HAY) return memchr_short(byte, hay, n);
   size_t near_hit = memchr_short(byte, hay, NEAR);
-  if (near_hit != SIZE_MAX) {
-    return near_hit;
-  }
+  if (near_hit != SIZE_MAX) return near_hit;
   const uint8_t *hit = __builtin_memchr(hay + NEAR, byte, n - NEAR);
   return hit == NULL ? SIZE_MAX : (size_t)(hit - hay);
 }
@@ -356,18 +307,10 @@ static MS_ALWAYS_INLINE size_t find_byte(uint8_t byte, const uint8_t *hay, size_
 size_t ms_needle_find(const MsNeedle *needle, MsSpan haystack) {
   const uint8_t *pattern = needle->pattern.ptr, *hay = haystack.ptr;
   const size_t m = needle->pattern.len, n = haystack.len;
-  if (m == 1) {
-    return find_byte(pattern[0], hay, n);
-  }
-  if (!needle->prepared) {
-    return ms_find(hay, n, pattern, m);
-  }
-  if (n < m) {
-    return SIZE_MAX;
-  }
-  if (n < MS_SHORT_HAY) {
-    return find_short_at(hay, n, pattern, m, needle->rare_index);
-  }
+  if (m == 1) return find_byte(pattern[0], hay, n);
+  if (!needle->prepared) return ms_find(hay, n, pattern, m);
+  if (n < m) return SIZE_MAX;
+  if (n < MS_SHORT_HAY) return find_short_at(hay, n, pattern, m, needle->rare_index);
   /* A match starting before NEAR ends inside this window. */
   const size_t window = NEAR + m - 1 < n ? NEAR + m - 1 : n;
   size_t found = find_short_at(hay, window, pattern, m, needle->rare_index);
@@ -380,15 +323,11 @@ size_t ms_needle_find(const MsNeedle *needle, MsSpan haystack) {
 
 size_t ms_count(const uint8_t *hay, size_t n, const uint8_t *needle, size_t m) {
   size_t count = 0, pos = 0;
-  if (m == 0) {
-    return 0;
-  }
+  if (m == 0) return 0;
   const MsNeedle prepared = ms_needle_for(ms_span_of(needle, m), n);
   while (n - pos >= m) {
     size_t i = ms_needle_find(&prepared, ms_span_of(hay + pos, n - pos));
-    if (i == SIZE_MAX) {
-      break;
-    }
+    if (i == SIZE_MAX) break;
     count++;
     pos += i + m;
   }
@@ -399,16 +338,9 @@ size_t ms_count(const uint8_t *hay, size_t n, const uint8_t *needle, size_t m) {
  * and each is compared whole. A text that repeats the needle's prefix thousands of times is the slow case
  * (quadratic); forward search has the Two-Way fallback, reverse search has not needed it yet. */
 size_t ms_rfind(const uint8_t *hay, size_t n, const uint8_t *needle, size_t m) {
-  if (m == 0) {
-    return n;
-  }
-  if (m > n) {
-    return SIZE_MAX;
-  }
-  for (size_t at = n - m + 1; at > 0; at--) {
-    if (hay[at - 1] == needle[0] && __builtin_memcmp(hay + at - 1, needle, m) == 0) {
-      return at - 1;
-    }
-  }
+  if (m == 0) return n;
+  if (m > n) return SIZE_MAX;
+  for (size_t at = n - m + 1; at > 0; at--)
+    if (hay[at - 1] == needle[0] && __builtin_memcmp(hay + at - 1, needle, m) == 0) return at - 1;
   return SIZE_MAX;
 }

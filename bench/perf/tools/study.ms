@@ -137,9 +137,7 @@ export fn before_median(summary JsonValue, name, operation String) Float! {
 		c := (row.get("case") or JsonValue.Null).as_string() or ""
 		op := row.get("operation")
 		same_op := (
-			operation == ""
-			or (op == null)
-			or ((op).as_string() or "") == operation
+			operation == "" or (op == null) or ((op).as_string() or "") == operation
 		)
 
 		if c == name and same_op {

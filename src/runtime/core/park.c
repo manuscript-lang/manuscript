@@ -11,8 +11,9 @@ enum {
   PRK_IDLE_TRIM_WARM = 256,
 };
 
-#define PRK_WAITER_PRIVATE ((uint32_t)MS_WAIT_PROMISE)
 #define PRK_WORD_TASK (UINT64_C(1) << 63)
+#define PRK_UNPOLLED_RETRY_NS \
+  (INT64_C(2) * 1000 * 1000) /* how long a stream waits before retrying an unpolled descriptor */
 
 static const char prk_deadlock_message[] =
     "deadlock: every task is waiting and nothing can wake them; a wait has no matching completion, timer, "
@@ -29,9 +30,7 @@ static void prk_sift_up(MsTimerList *heap, size_t index) {
   const MsTimer moving = items[index];
   while (index > 0) {
     const size_t parent = (index - 1) / 2;
-    if (!prk_earlier(moving, items[parent])) {
-      break;
-    }
+    if (!prk_earlier(moving, items[parent])) break;
     items[index] = items[parent];
     index = parent;
   }
@@ -43,15 +42,9 @@ static void prk_sift_down(MsTimerList *heap, size_t index) {
   const MsTimer moving = items[index];
   for (;;) {
     size_t child = 2 * index + 1;
-    if (child >= heap->len) {
-      break;
-    }
-    if (child + 1 < heap->len && prk_earlier(items[child + 1], items[child])) {
-      child++;
-    }
-    if (!prk_earlier(items[child], moving)) {
-      break;
-    }
+    if (child >= heap->len) break;
+    if (child + 1 < heap->len && prk_earlier(items[child + 1], items[child])) child++;
+    if (!prk_earlier(items[child], moving)) break;
     items[index] = items[child];
     index = child;
   }
@@ -68,9 +61,7 @@ bool ms_timers_peek(const MsTimers *timers, MsTimer *out) { return ms_timer_list
 void ms_timers_pop(MsTimers *timers) {
   MsTimerList *const heap = &timers->heap;
   MsTimer last;
-  if (!ms_timer_list_pop(heap, &last) || heap->len == 0) {
-    return;
-  }
+  if (!ms_timer_list_pop(heap, &last) || heap->len == 0) return;
   heap->ptr[0] = last;
   prk_sift_down(heap, 0);
 }
@@ -78,15 +69,10 @@ void ms_timers_pop(MsTimers *timers) {
 void ms_timers_retain(MsTimers *timers, bool (*keep)(void *context, MsTimer timer), void *context) {
   MsTimerList *const heap = &timers->heap;
   size_t kept = 0;
-  for (size_t i = 0; i < heap->len; i++) {
-    if (keep(context, heap->ptr[i])) {
-      heap->ptr[kept++] = heap->ptr[i];
-    }
-  }
+  for (size_t i = 0; i < heap->len; i++)
+    if (keep(context, heap->ptr[i])) heap->ptr[kept++] = heap->ptr[i];
   ms_timer_list_truncate(heap, kept);
-  for (size_t i = kept / 2; i > 0; i--) {
-    prk_sift_down(heap, i - 1);
-  }
+  for (size_t i = kept / 2; i > 0; i--) prk_sift_down(heap, i - 1);
 }
 
 void ms_timers_free(MsTimers *timers) { ms_timer_list_free(&timers->heap); }
@@ -110,9 +96,7 @@ static void prk_node_free(MsSched *sched, MsNode node) {
 
 static MsFdQueue *prk_queue_of(MsSched *sched, int fd) {
   const size_t index = (size_t)fd;
-  while (index >= sched->fd_queues.len) {
-    ms_fd_queue_list_push(&sched->fd_queues, (MsFdQueue){0});
-  }
+  while (index >= sched->fd_queues.len) ms_fd_queue_list_push(&sched->fd_queues, (MsFdQueue){0});
   return &sched->fd_queues.ptr[index];
 }
 
@@ -120,31 +104,28 @@ static void prk_append_node(MsSched *sched, MsFdQueue *queue, MsNode node) {
   MsWaiter *const waiter = &sched->waiters.ptr[node - 1];
   waiter->next = 0;
   waiter->prev = queue->newest;
-  if (queue->newest != 0) {
+  if (queue->newest != 0)
     sched->waiters.ptr[queue->newest - 1].next = node;
-  } else {
+  else
     queue->oldest = node;
-  }
   queue->newest = node;
 }
 
 static void prk_unlink_node(MsSched *sched, MsFdQueue *queue, MsNode node) {
   const MsWaiter waiter = sched->waiters.ptr[node - 1];
-  if (waiter.prev != 0) {
+  if (waiter.prev != 0)
     sched->waiters.ptr[waiter.prev - 1].next = waiter.next;
-  } else {
+  else
     queue->oldest = waiter.next;
-  }
-  if (waiter.next != 0) {
+  if (waiter.next != 0)
     sched->waiters.ptr[waiter.next - 1].prev = waiter.prev;
-  } else {
+  else
     queue->newest = waiter.prev;
-  }
 }
 
 static uint32_t prk_combined_events(const MsSched *sched, const MsFdQueue *queue, uint32_t asked) {
   for (MsNode node = queue->oldest; node != 0; node = sched->waiters.ptr[node - 1].next) {
-    const uint32_t other = sched->waiters.ptr[node - 1].events & ~PRK_WAITER_PRIVATE;
+    const uint32_t other = sched->waiters.ptr[node - 1].events;
     asked = ((asked | other) & ~MS_WAIT_EDGE) | (asked & other & MS_WAIT_EDGE);
   }
   return asked;
@@ -172,9 +153,7 @@ bool ms_park_watch(MsSched *sched, MsTask *task, int fd, uint32_t events, bool *
     *ready_now = true;
     return true;
   }
-  if (armed != MS_POLL_ARMED) {
-    return false;
-  }
+  if (armed != MS_POLL_ARMED) return false;
   const MsNode node = prk_node_alloc(sched);
   sched->waiters.ptr[node - 1] = (MsWaiter){.owner = task->handle, .events = events, .fd = fd};
   prk_append_node(sched, queue, node);
@@ -190,45 +169,14 @@ static void prk_leave_node(MsSched *sched, int fd, MsNode node) {
   prk_unlink_node(sched, queue, node);
   prk_node_free(sched, node);
   sched->fd_waiting--;
-  if (queue->oldest == 0) {
+  if (queue->oldest == 0)
     sched->poll.unwatch(fd);
-  } else {
+  else
     ms_park_rearm(sched, fd);
-  }
-}
-
-int ms_sched_fd_wait_begin(uint64_t id, int fd, uint32_t events) {
-  MsSched *const sched = ms_sched();
-  MsFdQueue *const queue = prk_queue_of(sched, fd);
-  const int armed = sched->poll.watch(fd, prk_combined_events(sched, queue, events));
-  if (armed != MS_POLL_ARMED) {
-    return armed;
-  }
-  const MsNode node = prk_node_alloc(sched);
-  sched->waiters.ptr[node - 1] = (MsWaiter){.owner = id, .events = events | MS_WAIT_PROMISE, .fd = fd};
-  prk_append_node(sched, queue, node);
-  sched->fd_waiting++;
-  return MS_POLL_ARMED;
-}
-
-void ms_sched_fd_wait_end(uint64_t id, int fd) {
-  MsSched *const sched = ms_sched();
-  if (fd < 0 || (size_t)fd >= sched->fd_queues.len) {
-    return;
-  }
-  for (MsNode node = sched->fd_queues.ptr[fd].oldest; node != 0; node = sched->waiters.ptr[node - 1].next) {
-    const MsWaiter *const waiter = &sched->waiters.ptr[node - 1];
-    if (waiter->owner == id && (waiter->events & MS_WAIT_PROMISE) != 0) {
-      prk_leave_node(sched, fd, node);
-      return;
-    }
-  }
 }
 
 void ms_park_wake(MsSched *sched, MsTask *task, uint32_t result) {
-  if (task->state != MS_STATE_WAITING) {
-    return;
-  }
+  if (task->state != MS_STATE_WAITING) return;
   if (task->wait_fd >= 0) {
     prk_leave_node(sched, task->wait_fd, task->wait_node);
     task->wait_node = 0;
@@ -243,87 +191,63 @@ void ms_park_wake(MsSched *sched, MsTask *task, uint32_t result) {
 
 /* ---- timers & expiration ---- */
 
-typedef struct PrkDeadlineCheck {
+typedef struct PrkTimerCheck {
   const MsSched *sched;
-  uint64_t own;
-  int64_t fresh;
-} PrkDeadlineCheck;
+  const MsTimer *fresh; /* the timer being armed, live although its owner's state is not yet written; or NULL */
+} PrkTimerCheck;
 
 static bool prk_timer_live(void *context, MsTimer timer) {
-  const PrkDeadlineCheck *const check = context;
-  if (timer.handle == check->own && timer.deadline == check->fresh) {
+  const PrkTimerCheck *const check = context;
+  const MsTimer *const fresh = check->fresh;
+  if (fresh != NULL && timer.handle == fresh->handle && timer.deadline == fresh->deadline && timer.kind == fresh->kind)
     return true;
-  }
+  if (timer.kind == MS_TIMER_PROMISE) return promise_timer_live(timer.handle, timer.deadline);
   const MsTask *const task = ms_task_lookup(check->sched, timer.handle);
+  if (timer.kind == MS_TIMER_KILL)
+    return task != NULL && task->state != MS_STATE_DONE && task->kill_at == timer.deadline;
   return task != NULL && task->state == MS_STATE_WAITING && task->deadline == timer.deadline;
 }
 
-static bool prk_kill_live(void *context, MsTimer timer) {
-  const MsSched *const sched = context;
-  const MsTask *const task = ms_task_lookup(sched, timer.handle);
-  return task != NULL && task->state != MS_STATE_DONE && task->kill_at == timer.deadline;
-}
-
-static bool prk_external_live(void *context, MsTimer timer) {
-  const MsSched *const sched = context;
-  return sched->hooks.timer_live(timer.handle, timer.deadline);
-}
-
-static void prk_arm_timer(MsTimers *timers, size_t *limit, uint64_t id, int64_t at_ns,
-                          bool (*keep)(void *context, MsTimer timer), void *context) {
-  ms_timers_push(timers, (MsTimer){.deadline = at_ns, .handle = id});
-  if (timers->heap.len > *limit) {
-    ms_timers_retain(timers, keep, context);
-    const size_t doubled = timers->heap.len * 2;
-    *limit = doubled > PRK_MIN_TIMER_LIMIT ? doubled : PRK_MIN_TIMER_LIMIT;
+static void prk_arm_timer(MsSched *sched, MsTimer timer) {
+  ms_timers_push(&sched->timers, timer);
+  if (sched->timers.heap.len > sched->timer_limit) {
+    PrkTimerCheck check = {.sched = sched, .fresh = &timer};
+    ms_timers_retain(&sched->timers, prk_timer_live, &check);
+    const size_t doubled = sched->timers.heap.len * 2;
+    sched->timer_limit = doubled > PRK_MIN_TIMER_LIMIT ? doubled : PRK_MIN_TIMER_LIMIT;
   }
 }
 
 void ms_park_set_deadline(MsSched *sched, MsTask *task, int64_t at_ns) {
   task->deadline = MS_NO_DEADLINE;
   int64_t at = at_ns < 0 ? MS_NO_DEADLINE : at_ns;
-  if (task->read_limit < at) {
-    at = task->read_limit;
-  }
-  if (at == MS_NO_DEADLINE) {
-    return;
-  }
+  if (task->read_limit < at) at = task->read_limit;
+  if (at == MS_NO_DEADLINE) return;
   task->deadline = at;
-  PrkDeadlineCheck check = {.sched = sched, .own = task->handle, .fresh = at};
-  prk_arm_timer(&sched->timers, &sched->timer_limit, task->handle, at, prk_timer_live, &check);
+  prk_arm_timer(sched, (MsTimer){.deadline = at, .handle = task->handle, .kind = MS_TIMER_WAKE});
 }
 
 void ms_park_arm_kill(MsSched *sched, MsTask *task, int64_t at_ns) {
   task->kill_at = at_ns;
-  prk_arm_timer(&sched->kills, &sched->kill_limit, task->handle, at_ns, prk_kill_live, sched);
+  prk_arm_timer(sched, (MsTimer){.deadline = at_ns, .handle = task->handle, .kind = MS_TIMER_KILL});
 }
 
 void ms_sched_arm(uint64_t id, int64_t at_ns) {
-  MsSched *const sched = ms_sched();
-  prk_arm_timer(&sched->external, &sched->external_limit, id, at_ns, prk_external_live, sched);
+  prk_arm_timer(ms_sched(), (MsTimer){.deadline = at_ns, .handle = id, .kind = MS_TIMER_PROMISE});
 }
 
 void ms_park_expire(MsSched *sched, int64_t now) {
   MsTimer due = {0};
-  while (ms_timers_peek(&sched->external, &due) && due.deadline <= now) {
-    ms_timers_pop(&sched->external);
-    if (sched->hooks.timer_live(due.handle, due.deadline)) {
-      sched->hooks.timer_fire(due.handle, due.deadline);
-    }
-  }
-  while (ms_timers_peek(&sched->kills, &due) && due.deadline <= now) {
-    ms_timers_pop(&sched->kills);
-    MsTask *const task = ms_task_lookup(sched, due.handle);
-    if (task != NULL && task->state != MS_STATE_DONE && task->kill_at == due.deadline) {
-      ms_task_cancel(due.handle);
-    }
-  }
+  PrkTimerCheck check = {.sched = sched, .fresh = NULL};
   while (ms_timers_peek(&sched->timers, &due) && due.deadline <= now) {
     ms_timers_pop(&sched->timers);
-    MsTask *const task = ms_task_lookup(sched, due.handle);
-    if (task != NULL && task->state == MS_STATE_WAITING && task->deadline == due.deadline) {
-      ms_park_wake(sched, task, MS_WAIT_TIMEOUT);
-    }
+    if (!prk_timer_live(&check, due)) continue;
+    if (due.kind == MS_TIMER_PROMISE)
+      promise_timer_fire(due.handle, due.deadline);
+    else if (due.kind == MS_TIMER_KILL)
+      ms_task_cancel(due.handle);
+    else
+      ms_park_wake(sched, ms_task_lookup(sched, due.handle), MS_WAIT_TIMEOUT);
   }
 }
 
@@ -353,27 +277,14 @@ static void prk_deliver(MsSched *sched, int fd, uint32_t bits) {
   MsNode node = sched->fd_queues.ptr[fd].oldest;
   while (node != 0) {
     const MsWaiter waiter = sched->waiters.ptr[node - 1];
-    const MsNode this_node = node;
     node = waiter.next;
-    if ((waiter.events & MS_WAIT_PROMISE) != 0) {
-      const uint32_t wanted = bits & (waiter.events | MS_WAIT_HUP) & (MS_WAIT_READ | MS_WAIT_WRITE | MS_WAIT_HUP);
-      const MsFdNotify notify = sched->hooks.fd_ready;
-      if (wanted != 0 && notify != NULL && notify(waiter.owner, wanted)) {
-        prk_leave_node(sched, fd, this_node);
-      }
-      continue;
-    }
     MsTask *const task = ms_task_lookup(sched, waiter.owner);
     if (task != NULL) {
       const uint32_t woken = bits & (task->wait_events | MS_WAIT_HUP);
-      if (woken != 0) {
-        ms_park_wake(sched, task, woken);
-      }
+      if (woken != 0) ms_park_wake(sched, task, woken);
     }
   }
-  if (sched->fd_queues.ptr[fd].oldest != 0) {
-    ms_park_rearm(sched, fd);
-  }
+  if (sched->fd_queues.ptr[fd].oldest != 0) ms_park_rearm(sched, fd);
 }
 
 typedef struct PrkPoll {
@@ -387,11 +298,8 @@ static void prk_poll_here(void *argument) {
   MsPollReady ready[PRK_READY_BATCH];
   const long count = sched->poll.wait(poll->timeout_ns, ready, MS_COUNT_OF(ready));
   ms_watch_turn();
-  for (long i = 0; i < count; i++) {
-    if (ready[i].fd < sched->fd_queues.len) {
-      prk_deliver(sched, (int)ready[i].fd, ready[i].bits);
-    }
-  }
+  for (long i = 0; i < count; i++)
+    if (ready[i].fd < sched->fd_queues.len) prk_deliver(sched, (int)ready[i].fd, ready[i].bits);
 }
 
 /* The poll (libuv's included, about 16 KiB of frames) runs on the scheduler's own slot, not on the parking task's
@@ -416,51 +324,30 @@ void ms_park_poll(MsSched *sched, int64_t timeout_ns) {
 
 /* ---- idle path & mail ---- */
 
-static void prk_next_heap_timeout(MsTimers *timers, int64_t now, bool (*keep)(void *context, MsTimer timer),
-                                  void *context, int64_t *best) {
-  MsTimer top = {0};
-  while (ms_timers_peek(timers, &top)) {
-    if (!keep(context, top)) {
-      ms_timers_pop(timers);
-      continue;
-    }
-    const int64_t until = top.deadline > now ? top.deadline - now : 0;
-    if (*best < 0 || until < *best) {
-      *best = until;
-    }
-    return;
-  }
-}
-
 static int64_t prk_next_timeout(MsSched *sched, int64_t now) {
-  int64_t timeout_ns = -1;
-  PrkDeadlineCheck check = {.sched = sched, .own = 0, .fresh = 0};
-  prk_next_heap_timeout(&sched->timers, now, prk_timer_live, &check, &timeout_ns);
-  prk_next_heap_timeout(&sched->kills, now, prk_kill_live, sched, &timeout_ns);
-  prk_next_heap_timeout(&sched->external, now, prk_external_live, sched, &timeout_ns);
-  return timeout_ns;
+  PrkTimerCheck check = {.sched = sched, .fresh = NULL};
+  MsTimer top = {0};
+  while (ms_timers_peek(&sched->timers, &top)) {
+    if (prk_timer_live(&check, top)) return top.deadline > now ? top.deadline - now : 0;
+    ms_timers_pop(&sched->timers);
+  }
+  return -1;
 }
 
 static void prk_abandon_wait(MsSched *sched) {
   MsTask *const current = sched->current;
-  if (current == NULL || current->state != MS_STATE_WAITING) {
-    return;
-  }
+  if (current == NULL || current->state != MS_STATE_WAITING) return;
   ms_token_abandon(sched, current);
   for (size_t i = 0; i < sched->slots.len; i++) {
     MsTask *const task = sched->slots.ptr[i].task;
-    if (task != NULL && task->joiner == current->handle) {
-      task->joiner = 0;
-    }
+    if (task != NULL && task->joiner == current->handle) task->joiner = 0;
   }
   current->deadline = MS_NO_DEADLINE;
   current->state = MS_STATE_RUNNING;
 }
 
 bool ms_park_drain_mail(MsSched *sched) {
-  if (sched->draining_mail) {
-    return false;
-  }
+  if (sched->draining_mail) return false;
   sched->draining_mail = true;
   MsMail *mail = ms_isolate_take();
   const size_t before = sched->ready_len;
@@ -479,10 +366,8 @@ bool ms_park_drain_mail(MsSched *sched) {
       ms_free(mail);
     } else if (ms_isolate_mail_kind(mail->kind) != NULL) {
       ms_isolate_mail_kind(mail->kind)->handle(mail);
-    } else if (sched->hooks.mail != NULL) {
-      sched->hooks.mail(mail);
     } else {
-      ms_free(mail);
+      promise_mail(mail);
     }
     mail = next;
   }
@@ -493,9 +378,7 @@ bool ms_park_drain_mail(MsSched *sched) {
 void ms_sched_drain_mail(void) { (void)ms_park_drain_mail(ms_sched()); }
 
 bool ms_sched_can_park(void) {
-  if (ms_isolate_self() == MS_NO_ISOLATE) {
-    return false;
-  }
+  if (ms_isolate_self() == MS_NO_ISOLATE) return false;
   const MsSched *const sched = ms_sched();
   return sched->current != NULL && sched->current->state == MS_STATE_RUNNING && sched->poll.wait != NULL &&
          !sched->draining_mail;
@@ -503,42 +386,24 @@ bool ms_sched_can_park(void) {
 
 static void prk_idle_until_ready(MsSched *sched) {
   for (;;) {
-    if (ms_sched_stop_request() != 0 && ms_park_cancel_all(sched)) {
-      return;
-    }
-    const bool timed = sched->timers.heap.len != 0 || sched->kills.heap.len != 0 || sched->external.heap.len != 0;
+    if (ms_sched_stop_request() != 0 && ms_park_cancel_all(sched)) return;
+    const bool timed = sched->timers.heap.len != 0;
     const int64_t now = timed ? ms_sched_now() : 0;
-    if (timed) {
-      ms_park_expire(sched, now);
-    }
-    if (sched->ready_len != 0) {
-      return;
-    }
-    if (ms_isolate_has_mail() && ms_park_drain_mail(sched)) {
-      return;
-    }
+    if (timed) ms_park_expire(sched, now);
+    if (sched->ready_len != 0) return;
+    if (ms_isolate_has_mail() && ms_park_drain_mail(sched)) return;
     int64_t timeout_ns = timed ? prk_next_timeout(sched, now) : -1;
-    if (sched->hooks.idle != NULL) {
-      int64_t wait_ns = -1;
-      if (sched->hooks.idle(&wait_ns)) {
-        return;
-      }
-      if (wait_ns >= 0 && (timeout_ns < 0 || wait_ns < timeout_ns)) {
-        timeout_ns = wait_ns;
-      }
-    }
+    int64_t wait_ns = -1;
+    if (promise_idle_work(&wait_ns)) return;
+    if (wait_ns >= 0 && (timeout_ns < 0 || wait_ns < timeout_ns)) timeout_ns = wait_ns;
     if (timeout_ns < 0 && sched->fd_waiting == 0 && sched->remote_tokens == 0 && !sched->hooks.service) {
       prk_abandon_wait(sched);
       sched->hooks.fault(MS_FAULT_KIND_DEADLOCK, prk_deadlock_message);
     }
     ms_stacks_trim(&sched->stacks, PRK_IDLE_TRIM_WARM);
-    if (sched->hooks.flush_output != NULL) {
-      sched->hooks.flush_output();
-    }
-    if (!ms_isolate_idle_enter()) {
-      continue;
-    }
-    if (sched->hooks.pending != NULL && sched->hooks.pending()) {
+    if (sched->hooks.flush_output != NULL) sched->hooks.flush_output();
+    if (!ms_isolate_idle_enter()) continue;
+    if (promise_work_pending()) {
       ms_isolate_idle_leave();
       continue;
     }
@@ -549,25 +414,17 @@ static void prk_idle_until_ready(MsSched *sched) {
 
 void ms_park_idle(MsSched *sched) {
   prk_idle_until_ready(sched);
-  if (sched->hooks.idle_over != NULL) {
-    sched->hooks.idle_over();
-  }
+  promise_idle_over();
 }
 
 uint32_t ms_task_wait_fd_at(int fd, uint32_t events, int64_t at_ns) {
   MsSched *const sched = ms_sched();
   MsTask *const task = ms_task_running();
-  if (ms_cancel_flag() != 0 || ms_stats_park()) {
-    return MS_WAIT_CANCELLED;
-  }
+  if (ms_cancel_flag() != 0 || ms_stats_park()) return MS_WAIT_CANCELLED;
   if (fd >= 0) {
     bool ready_now = false;
-    if (!ms_park_watch(sched, task, fd, events, &ready_now)) {
-      return MS_WAIT_FAILED;
-    }
-    if (ready_now) {
-      return events & (MS_WAIT_READ | MS_WAIT_WRITE);
-    }
+    if (!ms_park_watch(sched, task, fd, events, &ready_now)) return MS_WAIT_FAILED;
+    if (ready_now) return (events & (MS_WAIT_READ | MS_WAIT_WRITE)) | MS_WAIT_UNPOLLED;
   }
   task->wait_events = events;
   ms_park_set_deadline(sched, task, at_ns);
@@ -582,21 +439,33 @@ uint32_t ms_task_wait_fd(int fd, uint32_t events, int64_t timeout_ns) {
 
 uint32_t ms_task_sleep(int64_t ns) { return ms_task_wait_fd(-1, 0, ns > 0 ? ns : 0); }
 
+/* The descriptor wait of @std/io streams: the ready bits, 0 when the descriptor cannot be watched, -1 when the
+ * task's read limit or an enclosing promise's deadline passed, -2 when the task was cancelled. A descriptor the
+ * poller cannot watch reads as ready after a short sleep, so a stream retrying it never spins. */
+int64_t msrt_fd_wait(int64_t fd, int64_t events) {
+  if (fd < 0) return 0;
+  const uint32_t asked = (uint32_t)events & (MS_WAIT_READ | MS_WAIT_WRITE);
+  const int64_t at = ms_task_defer_deadline();
+  uint32_t got = ms_task_wait_fd_at((int)fd, asked, at);
+  if ((got & MS_WAIT_UNPOLLED) != 0) {
+    const int64_t retry = ms_sched_deadline_after(PRK_UNPOLLED_RETRY_NS);
+    got = ms_task_wait_fd_at(-1, 0, retry < at ? retry : at);
+    if ((got & MS_WAIT_CANCELLED) == 0 && ms_sched_now() < at && !ms_task_read_limit_passed()) return asked;
+  }
+  if ((got & MS_WAIT_CANCELLED) != 0) return -2;
+  if ((got & MS_WAIT_TIMEOUT) != 0) return -1;
+  return (got & MS_WAIT_FAILED) != 0 ? 0 : (int64_t)(got & (MS_WAIT_READ | MS_WAIT_WRITE | MS_WAIT_HUP));
+}
+
 void ms_task_wake_fd(MsTaskHandle handle, int fd) {
   MsSched *const sched = ms_sched_if_any();
-  if (sched == NULL || handle == 0) {
-    return;
-  }
+  if (sched == NULL || handle == 0) return;
   MsTask *const task = ms_task_lookup(sched, handle);
-  if (task != NULL && task->state == MS_STATE_WAITING && task->wait_fd == fd) {
-    ms_park_wake(sched, task, MS_WAIT_READ);
-  }
+  if (task != NULL && task->state == MS_STATE_WAITING && task->wait_fd == fd) ms_park_wake(sched, task, MS_WAIT_READ);
 }
 
 void ms_task_wake_fd_remote(uint32_t isolate, MsTaskHandle handle, int fd) {
-  if (handle == 0 || isolate == MS_NO_ISOLATE) {
-    return;
-  }
+  if (handle == 0 || isolate == MS_NO_ISOLATE) return;
   if (isolate == ms_isolate_self()) {
     ms_task_wake_fd(handle, fd);
     return;
@@ -606,15 +475,11 @@ void ms_task_wake_fd_remote(uint32_t isolate, MsTaskHandle handle, int fd) {
   mail->from = ms_isolate_self();
   mail->a = handle;
   mail->b = (uint64_t)(uint32_t)fd;
-  if (!ms_isolate_post(isolate, mail)) {
-    ms_free(mail);
-  }
+  if (!ms_isolate_post(isolate, mail)) ms_free(mail);
 }
 
 void ms_park_free(MsSched *sched) {
   ms_timers_free(&sched->timers);
-  ms_timers_free(&sched->kills);
-  ms_timers_free(&sched->external);
   ms_fd_queue_list_free(&sched->fd_queues);
   ms_waiter_list_free(&sched->waiters);
 }
@@ -623,9 +488,7 @@ void ms_park_free(MsSched *sched) {
 
 static MsToken *prk_token_find(const MsSched *sched, uint64_t id) {
   const size_t index = (size_t)(id & 0xffffffffu);
-  if (index == 0 || index > sched->tokens.len) {
-    return NULL;
-  }
+  if (index == 0 || index > sched->tokens.len) return NULL;
   MsToken *const token = &sched->tokens.ptr[index - 1];
   const bool current = token->live && token->generation == ((id >> 32) & MS_TOKEN_GENERATION_MASK) &&
                        (id >> MS_TOKEN_ISOLATE_SHIFT) == sched->isolate;
@@ -642,9 +505,7 @@ bool ms_token_is_remote(const MsSched *sched, uint64_t id) {
 }
 
 void ms_token_abandon(MsSched *sched, MsTask *task) {
-  if (task->wait_token == 0) {
-    return;
-  }
+  if (task->wait_token == 0) return;
   if ((task->wait_token & PRK_WORD_TASK) != 0) {
     if (task->wait_remote) {
       task->wait_remote = false;
@@ -654,9 +515,7 @@ void ms_token_abandon(MsSched *sched, MsTask *task) {
     return;
   }
   MsToken *const token = prk_token_find(sched, task->wait_token);
-  if (token != NULL) {
-    token->waiter = 0;
-  }
+  if (token != NULL) token->waiter = 0;
   task->wait_token = 0;
 }
 
@@ -679,28 +538,21 @@ uint64_t ms_token_new(uint32_t flags) {
   token->remote = remote;
   token->waiter = 0;
   token->has_post = false;
-  if (remote) {
-    sched->remote_tokens++;
-  }
-  return (uint64_t)sched->isolate << MS_TOKEN_ISOLATE_SHIFT | (uint64_t)token->generation << 32 |
-         (uint64_t)(index + 1);
+  if (remote) sched->remote_tokens++;
+  return (uint64_t)sched->isolate << MS_TOKEN_ISOLATE_SHIFT | (uint64_t)token->generation << 32 | (uint64_t)(index + 1);
 }
 
 static bool prk_take_post(MsToken *token, uint64_t *value) {
-  if (!token->has_post) {
-    return false;
-  }
-  if (value != NULL) {
-    *value = token->value;
-  }
+  if (!token->has_post) return false;
+  if (value != NULL) *value = token->value;
   token->has_post = false;
   return true;
 }
 
-static bool prk_watch_begin(const MsSched *sched, const MsTask *task, uint64_t word, bool *watched) {
-  *watched = task->watch != NULL && !ms_task_shielded(task) && sched->hooks.park_begin != NULL;
-  if (*watched && sched->hooks.park_begin(word)) {
-    (void)sched->hooks.park_end();
+static bool prk_watch_begin(const MsTask *task, uint64_t word, bool *watched) {
+  *watched = task->watch != NULL && !ms_task_shielded(task);
+  if (*watched && ms_group_park_begin(word)) {
+    (void)ms_group_park_end();
     return true;
   }
   return false;
@@ -710,22 +562,16 @@ MsTokenStatus ms_token_park_at(uint64_t id, int64_t at_ns, uint64_t *value, uint
   MsSched *const sched = ms_sched();
   MsTask *const task = ms_task_running();
   MsToken *token = prk_token_find(sched, id);
-  if (token == NULL) {
-    return MS_TOKEN_NO_SUCH_TOKEN;
-  }
+  if (token == NULL) return MS_TOKEN_NO_SUCH_TOKEN;
   *result = 0;
-  if (prk_take_post(token, value)) {
-    return MS_TOKEN_OK;
-  }
+  if (prk_take_post(token, value)) return MS_TOKEN_OK;
   if (ms_cancel_flag() != 0 || ms_stats_park()) {
     *result = MS_WAIT_CANCELLED;
     return MS_TOKEN_OK;
   }
-  if (token->waiter != 0) {
-    return MS_TOKEN_BUSY;
-  }
+  if (token->waiter != 0) return MS_TOKEN_BUSY;
   bool watched = false;
-  if (prk_watch_begin(sched, task, id, &watched)) {
+  if (prk_watch_begin(task, id, &watched)) {
     *result = MS_WAIT_CANCELLED;
     return MS_TOKEN_OK;
   }
@@ -737,12 +583,8 @@ MsTokenStatus ms_token_park_at(uint64_t id, int64_t at_ns, uint64_t *value, uint
   ms_task_switch_away(sched);
   *result = task->wait_result;
   token = prk_token_find(sched, id);
-  if (*result == 0 && (token == NULL || !prk_take_post(token, value))) {
-    return MS_TOKEN_NO_SUCH_TOKEN;
-  }
-  if (watched && sched->hooks.park_end()) {
-    *result = MS_WAIT_CANCELLED;
-  }
+  if (*result == 0 && (token == NULL || !prk_take_post(token, value))) return MS_TOKEN_NO_SUCH_TOKEN;
+  if (watched && ms_group_park_end()) *result = MS_WAIT_CANCELLED;
   return MS_TOKEN_OK;
 }
 
@@ -755,14 +597,10 @@ uint64_t ms_task_wait_word(void) { return PRK_WORD_TASK | ms_task_running()->han
 uint32_t ms_task_park_word(int64_t at_ns, bool remote) {
   MsSched *const sched = ms_sched();
   MsTask *const task = ms_task_running();
-  if (ms_cancel_flag() != 0 || ms_stats_park()) {
-    return MS_WAIT_CANCELLED;
-  }
+  if (ms_cancel_flag() != 0 || ms_stats_park()) return MS_WAIT_CANCELLED;
   const uint64_t word = PRK_WORD_TASK | task->handle;
   bool watched = false;
-  if (prk_watch_begin(sched, task, word, &watched)) {
-    return MS_WAIT_CANCELLED;
-  }
+  if (prk_watch_begin(task, word, &watched)) return MS_WAIT_CANCELLED;
   task->wait_token = word;
   task->wait_remote = remote;
   sched->remote_tokens += remote ? 1 : 0;
@@ -771,7 +609,7 @@ uint32_t ms_task_park_word(int64_t at_ns, bool remote) {
   task->state = MS_STATE_WAITING;
   ms_task_switch_away(sched);
   const uint32_t result = task->wait_result;
-  return watched && sched->hooks.park_end() ? MS_WAIT_CANCELLED : result;
+  return watched && ms_group_park_end() ? MS_WAIT_CANCELLED : result;
 }
 
 void ms_token_post(uint64_t id, uint64_t value) {
@@ -779,47 +617,32 @@ void ms_token_post(uint64_t id, uint64_t value) {
   (void)ms_task_running();
   if ((id & PRK_WORD_TASK) != 0) {
     MsTask *const parked = ms_task_lookup(sched, id & ~PRK_WORD_TASK);
-    if (parked != NULL && parked->state == MS_STATE_WAITING && parked->wait_token == id) {
-      ms_park_wake(sched, parked, 0);
-    }
+    if (parked != NULL && parked->state == MS_STATE_WAITING && parked->wait_token == id) ms_park_wake(sched, parked, 0);
     return;
   }
   MsToken *const token = prk_token_find(sched, id);
-  if (token == NULL || token->has_post) {
-    return;
-  }
+  if (token == NULL || token->has_post) return;
   token->has_post = true;
   token->value = value;
   if (token->waiter != 0) {
     MsTask *const waiter = ms_task_lookup(sched, token->waiter);
-    if (waiter != NULL) {
-      ms_park_wake(sched, waiter, 0);
-    }
+    if (waiter != NULL) ms_park_wake(sched, waiter, 0);
   }
 }
 
 MsTokenStatus ms_token_free(uint64_t id) {
   MsSched *const sched = ms_sched_if_any();
-  if (sched == NULL) {
-    return MS_TOKEN_OK;
-  }
+  if (sched == NULL) return MS_TOKEN_OK;
   (void)ms_task_running();
   MsToken *const token = prk_token_find(sched, id);
-  if (token == NULL) {
-    return MS_TOKEN_OK;
-  }
-  if (token->waiter != 0) {
-    return MS_TOKEN_WAITED_ON;
-  }
+  if (token == NULL) return MS_TOKEN_OK;
+  if (token->waiter != 0) return MS_TOKEN_WAITED_ON;
   token->live = false;
   token->has_post = false;
-  if (token->remote) {
-    sched->remote_tokens--;
-  }
+  if (token->remote) sched->remote_tokens--;
   token->remote = false;
-  if (token->generation < MS_TOKEN_GENERATION_MASK) {
+  if (token->generation < MS_TOKEN_GENERATION_MASK)
     ms_index_list_push(&sched->free_tokens, (uint32_t)((id & 0xffffffffu) - 1));
-  }
   return MS_TOKEN_OK;
 }
 

@@ -15,33 +15,33 @@ import (
 	ReadStream from "@std/io/io.ms",
 
 	CryptoHasher,
-	crypto_aes_cbc_decrypt,
-	crypto_aes_cbc_encrypt,
-	crypto_aes_ctr,
 	crypto_constant_time_equal,
 	crypto_derive_key,
 	crypto_digest,
 	crypto_hasher_new,
 	crypto_hkdf,
 	crypto_hmac,
-	crypto_hmac_hasher_new,
+	crypto_hmac_hasher_new from "@std/internal/crypto.ms",
+	crypto_aes_cbc_decrypt,
+	crypto_aes_cbc_encrypt,
+	crypto_aes_ctr,
 	crypto_open,
-	crypto_public_key,
-	crypto_seal,
-	crypto_sign,
-	crypto_verify from "@std/internal/crypto.ms",
+	crypto_seal from "@std/internal/crypto_aes.ms",
 	crypto_ecdh_shared_secret,
 	crypto_ecdsa_generate,
 	crypto_ecdsa_sign,
 	crypto_ecdsa_verify,
-	crypto_public_key_der,
+	crypto_public_key_der from "@std/internal/crypto_asym.ms",
+	crypto_public_key,
+	crypto_sign,
+	crypto_verify from "@std/internal/crypto_ed25519.ms",
 	crypto_rsa_decrypt,
 	crypto_rsa_encrypt,
 	crypto_rsa_generate,
 	crypto_rsa_sign,
 	crypto_rsa_sign_pss,
 	crypto_rsa_verify,
-	crypto_rsa_verify_pss from "@std/internal/crypto_asym.ms",
+	crypto_rsa_verify_pss from "@std/internal/crypto_rsa.ms",
 )
 
 type DigestHasher {
@@ -95,8 +95,7 @@ export fn xor_bytes(left, right Bytes) Bytes! {
 	for index in 0..left.length() {
 		out.append(
 			(
-				left.get(index).to_int()
-				^ right.get(index).to_int()
+				left.get(index).to_int() ^ right.get(index).to_int()
 			).to_uint8() or 0
 		)
 	}
@@ -235,10 +234,7 @@ export fn ecdsa_sign(private_key Bytes, hash HashAlgorithm, data Bytes) Bytes! {
 // public key and the same `hash` that signed it. Malformed keys or signatures return
 // `false`.
 export fn ecdsa_verify(
-	public_key Bytes,
-	hash HashAlgorithm,
-	data,
-	signature Bytes,
+	public_key Bytes, hash HashAlgorithm, data, signature Bytes
 ) Bool {
 	return crypto_ecdsa_verify(public_key, hash, data, signature)
 }
@@ -276,10 +272,7 @@ export fn rsa_sign_pss(private_key Bytes, hash HashAlgorithm, data Bytes) Bytes!
 // Reports whether an RSASSA-PSS signature produced with a digest-sized salt is valid
 // for `data` under a PKIX DER RSA public key.
 export fn rsa_verify_pss(
-	public_key Bytes,
-	hash HashAlgorithm,
-	data,
-	signature Bytes,
+	public_key Bytes, hash HashAlgorithm, data, signature Bytes
 ) Bool {
 	return crypto_rsa_verify_pss(public_key, hash, data, signature)
 }

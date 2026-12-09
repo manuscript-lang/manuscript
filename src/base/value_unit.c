@@ -10,12 +10,12 @@
 
 static int failures = 0;
 
-#define CHECK(condition)                                                                                     \
-  do {                                                                                                       \
-    if (!(condition)) {                                                                                      \
-      (void)fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #condition);                                  \
-      failures++;                                                                                            \
-    }                                                                                                        \
+#define CHECK(condition)                                                    \
+  do {                                                                      \
+    if (!(condition)) {                                                     \
+      (void)fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #condition); \
+      failures++;                                                           \
+    }                                                                       \
   } while (0)
 
 MS_LIST_DEFINE(IntList, int_list, int)
@@ -57,9 +57,7 @@ static void test_builder(void) {
 static void test_list(void) {
   IntList list = {0};
   int value = 0;
-  for (int i = 0; i < 100; i++) {
-    int_list_push(&list, i);
-  }
+  for (int i = 0; i < 100; i++) int_list_push(&list, i);
   CHECK(list.len == 100 && *int_list_at(&list, 99) == 99);
   CHECK(int_list_get(&list, 5, &value) && value == 5);
   CHECK(!int_list_get(&list, 100, &value));

@@ -106,11 +106,11 @@ fn solve_line(line String) String {
 		for tok in t.slice(2, t.length()).clone().get_or([]) {
 			p := tok.split(":")
 			if (
-				p.length() != 2
-				or not full_match(NUM, p[0])
-				or not full_match(NUM, p[1])
-				or (p[0].parse_int() or 0) < 1
-			) { return bad }
+				p.length() != 2 or not full_match(NUM, p[0])
+				or not full_match(NUM, p[1]) or (p[0].parse_int() or 0) < 1
+			) {
+				return bad
+			}
 
 			items.append(Thing(p[0].parse_int() or 0, p[1].parse_int() or 0))
 		}
@@ -189,7 +189,7 @@ export fn gen_c14() Void {
 			),
 			mk(
 				"bad-lcs-edit",
-				"lcs a\nlcs a b c\nedit \nedit  b\nedit a  b\nLCS a b\nlcs\n",
+				"lcs a\nlcs a b c\nedit \nedit  b\nedit a  b\nLCS a b\nlcs\n"
 			),
 			mk(
 				"bad-knap",

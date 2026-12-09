@@ -91,10 +91,8 @@ fn source_line(flow Flow, offset UInt32) String {
 
 fn step(flow Flow, kind, label String, at UInt32) ViewNode {
 	return ViewNode(
-		label: label.clone(),
-		kind: kind.clone(),
-		file: flow.file.clone(),
-		line: line_number(flow, at),
+		label: label.clone(), kind: kind.clone(), file: flow.file.clone(),
+		line: line_number(flow, at)
 	)
 }
 
@@ -144,9 +142,7 @@ fn call_step(flow Flow, id UInt32) ViewNode? {
 				cut := (key.last_index_of("#") or -1) + 1
 				label := key.slice(cut, key.length())
 				return ViewNode(
-					label: f"call {label}",
-					kind: "call",
-					reference: key.clone(),
+					label: f"call {label}", kind: "call", reference: key.clone()
 				)
 			}
 		}
@@ -208,10 +204,8 @@ fn events(flow Flow, var seen Seen, id UInt32, var out List[ViewNode]) Void {
 
 	if tag == NK_LAMBDA {
 		var node = step(
-			flow,
-			"closure",
-			f"closure {source_line(flow, ast.span(id).start)}",
-			ast.span(id).start,
+			flow, "closure", f"closure {source_line(flow, ast.span(id).start)}",
+			ast.span(id).start
 		)
 		var inside = List[ViewNode]()
 		events(flow, seen, ast.rhs(id), inside)
@@ -340,10 +334,7 @@ fn statement(flow Flow, var seen Seen, id UInt32, var out List[ViewNode]) Void {
 		events_of(flow, seen, value, out)
 
 		var node = step(
-			flow,
-			if is_loop { "loop" } else { "branch" },
-			source_line(flow, at),
-			at,
+			flow, if is_loop { "loop" } else { "branch" }, source_line(flow, at), at
 		)
 		var then_block = ast.rhs(id)
 		var other UInt32 = 0
@@ -376,14 +367,9 @@ fn statement(flow Flow, var seen Seen, id UInt32, var out List[ViewNode]) Void {
 	}
 
 	if tag == NK_BREAK or tag == NK_CONTINUE {
-		out.append(
-			step(
-				flow,
-				"exit",
-				if tag == NK_CONTINUE { "continue" } else { "break" },
-				at,
-			)
-		)
+		out.append(step(
+			flow, "exit", if tag == NK_CONTINUE { "continue" } else { "break" }, at
+		))
 		return
 	}
 
@@ -428,10 +414,7 @@ fn is_scoped(flow Flow, id UInt32) Bool {
 }
 
 fn body_steps(
-	flow Flow,
-	var seen Seen,
-	list List[UInt32],
-	var out List[ViewNode],
+	flow Flow, var seen Seen, list List[UInt32], var out List[ViewNode]
 ) Void {
 	for i in 0..list.length() {
 		if not is_scoped(flow, list[i]) {
@@ -453,10 +436,7 @@ fn body_steps(
 // Gives each callable of `model` its steps. `paths` names each module of the checked
 // project as the facts do (empty for one outside the project).
 export fn attach_flow(
-	var model MapModel,
-	graph ProjectGraph,
-	hir HirModule,
-	paths List[String],
+	var model MapModel, graph ProjectGraph, hir HirModule, paths List[String]
 ) Void {
 	closers := closer_types(hir)
 	var keys = Map[String, String]()
@@ -470,15 +450,8 @@ export fn attach_flow(
 	if graph.modules.is_empty() { return }
 
 	var flow = Flow(
-		graph.modules[0].ast.clone(),
-		"",
-		"",
-		0,
-		hir.clone(),
-		paths.clone(),
-		closers.clone(),
-		keys.clone(),
-		results.clone(),
+		graph.modules[0].ast.clone(), "", "", 0, hir.clone(), paths.clone(),
+		closers.clone(), keys.clone(), results.clone()
 	)
 
 	for m in 0..graph.modules.length() {
@@ -494,16 +467,17 @@ export fn attach_flow(
 			if (
 				model.facts[i].file != paths[m]
 				or (
-					model.facts[i].kind != "fn"
-					and model.facts[i].kind != "method"
+					model.facts[i].kind != "fn" and model.facts[i].kind != "method"
 					and model.facts[i].kind != "test"
 				)
-			) { continue }
+			) {
+				continue
+			}
 
 			for decl in module.ast.decls {
-				if module.ast.span(
-					decl
-				).start.to_int() != model.facts[i].from { continue }
+				if module.ast.span(decl).start.to_int() != model.facts[i].from {
+					continue
+				}
 
 				var seen = Seen()
 				var out = List[ViewNode]()

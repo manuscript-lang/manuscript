@@ -16,17 +16,15 @@ static int report; /* a copy of the original standard error, which the test clos
 static void fail(int line, const char *condition) {
   char text[256];
   const int length = snprintf(text, sizeof text, "standard_fds_unit.c:%d: %s\n", line, condition);
-  if (length > 0) {
-    (void)write(report, text, (size_t)length);
-  }
+  if (length > 0) (void)write(report, text, (size_t)length);
   failures++;
 }
 
-#define CHECK(condition)                                                                                     \
-  do {                                                                                                       \
-    if (!(condition)) {                                                                                      \
-      fail(__LINE__, #condition);                                                                            \
-    }                                                                                                        \
+#define CHECK(condition)          \
+  do {                            \
+    if (!(condition)) {           \
+      fail(__LINE__, #condition); \
+    }                             \
   } while (0)
 
 static void check_null_device(int fd) {
@@ -37,18 +35,14 @@ static void check_null_device(int fd) {
 
 int main(void) {
   report = fcntl(2, F_DUPFD, 10);
-  if (report < 0) {
-    return 2;
-  }
+  if (report < 0) return 2;
   (void)close(0);
   (void)close(1);
   (void)close(2);
 
   ms_sys_standard_streams_open();
 
-  for (int fd = 0; fd <= 2; fd++) {
-    check_null_device(fd);
-  }
+  for (int fd = 0; fd <= 2; fd++) check_null_device(fd);
   char byte;
   CHECK(read(0, &byte, 1) == 0); /* end of input, not a block on some other descriptor */
   CHECK(write(1, "x", 1) == 1);

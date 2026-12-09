@@ -95,17 +95,13 @@ test "HTML unescape keeps a hexadecimal reference without digits literal" {
 // expect-formatted:
 // expect-formatted: test "HTML unescape recognizes named numeric and multi-scalar references" {
 // expect-formatted: \tcases := [
-// expect-formatted: \t\tEntityCase("", ""),
-// expect-formatted: \t\tEntityCase("plain é🙂", "plain é🙂"),
+// expect-formatted: \t\tEntityCase("", ""), EntityCase("plain é🙂", "plain é🙂"),
 // expect-formatted: \t\tEntityCase("&lt;&gt;&amp;&quot;&apos;", "<>&\\"'"),
 // expect-formatted: \t\tEntityCase("&aacute;&eacute;&copy;", "áé©"),
-// expect-formatted: \t\tEntityCase("&#225;&#xE1;&#XE1;", "ááá"),
-// expect-formatted: \t\tEntityCase("&#x1F680;", "🚀"),
+// expect-formatted: \t\tEntityCase("&#225;&#xE1;&#XE1;", "ááá"), EntityCase("&#x1F680;", "🚀"),
 // expect-formatted: \t\tEntityCase("&NotEqualTilde;", "\\u{2242}\\u{338}"),
-// expect-formatted: \t\tEntityCase("&#101;&#x301;", "e\\u{301}"),
-// expect-formatted: \t\tEntityCase("&#13;&#10;", "\\r\\n"),
-// expect-formatted: \t\tEntityCase("&NewLine;", "\\n"),
-// expect-formatted: \t\tEntityCase("a\\u{0}b", "a\\u{0}b"),
+// expect-formatted: \t\tEntityCase("&#101;&#x301;", "e\\u{301}"), EntityCase("&#13;&#10;", "\\r\\n"),
+// expect-formatted: \t\tEntityCase("&NewLine;", "\\n"), EntityCase("a\\u{0}b", "a\\u{0}b")
 // expect-formatted: \t]
 // expect-formatted: \tfor entity in cases {
 // expect-formatted: \t\tif unescape(entity.encoded) != entity.decoded {

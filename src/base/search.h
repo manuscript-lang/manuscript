@@ -16,15 +16,9 @@ size_t ms_find_big(const uint8_t *hay, size_t n, const uint8_t *needle, size_t m
 /* The first offset of the m bytes at needle in the n bytes at hay (an empty needle matches at 0), or
  * SIZE_MAX. The short-text test is inline so a caller pays one branch. */
 static inline size_t ms_find(const uint8_t *hay, size_t n, const uint8_t *needle, size_t m) {
-  if (m == 0) {
-    return 0;
-  }
-  if (m > n) {
-    return SIZE_MAX;
-  }
-  if (n < MS_SHORT_HAY || (m > 1 && n < MS_MEDIUM_HAY)) {
-    return ms_find_short(hay, n, needle, m);
-  }
+  if (m == 0) return 0;
+  if (m > n) return SIZE_MAX;
+  if (n < MS_SHORT_HAY || (m > 1 && n < MS_MEDIUM_HAY)) return ms_find_short(hay, n, needle, m);
   return ms_find_big(hay, n, needle, m);
 }
 
@@ -36,7 +30,7 @@ size_t ms_rfind(const uint8_t *hay, size_t n, const uint8_t *needle, size_t m);
  * rare byte of a long needle is chosen once. A search of a text under MS_MEDIUM_HAY bytes needs no
  * preparation. */
 typedef struct MsNeedle {
-  MsSpan pattern;    /* borrowed from the caller, who keeps it alive for every search */
+  MsSpan pattern; /* borrowed from the caller, who keeps it alive for every search */
   size_t rare_index; /* index of the rarest byte; meaningful only when `prepared` */
   bool prepared;
 } MsNeedle;

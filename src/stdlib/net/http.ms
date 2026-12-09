@@ -13,10 +13,8 @@ import (
 	Duration from "@std/time.ms",
 
 	NativeHttpClient, msstd_http_client_close from "@std/internal/http.ms",
-	CurlBody,
-	CurlBodyReader,
-	curl_body_reader,
-	http_client_send from "@std/internal/http_client.ms",
+	CurlRequest, http_client_send from "@std/internal/http_client.ms",
+	CurlBody, CurlBodyReader, curl_body_reader from "@std/internal/http_client_body.ms",
 	HeaderStore,
 	header_store_append,
 	header_store_clone,
@@ -35,12 +33,12 @@ import (
 	serve_exchange_read,
 	serve_exchange_send,
 	serve_exchange_send_headers,
-	serve_exchange_write_bytes from "@std/internal/http_serve.ms",
+	serve_exchange_write_bytes from "@std/internal/http_serve_ex.ms",
 	WsExchangeRef,
 	ws_guard_close_now,
 	ws_guard_new,
-	ws_guard_ptr,
-	ws_server_upgrade from "@std/internal/ws.ms",
+	ws_guard_ptr from "@std/internal/ws.ms",
+	WsUpgradeOptions, ws_server_upgrade from "@std/internal/ws_open.ms",
 )
 
 /*
@@ -142,6 +140,18 @@ fn ClientResponse.metadata() HttpResponseMetadata {
 	return self.head.clone()
 }
 
+// The token of the safe and common methods, or an empty string for the rest.
+fn common_token(method HttpMethod) String {
+	match method {
+		Get => return "GET"
+		Head => return "HEAD"
+		Post => return "POST"
+		Put => return "PUT"
+		Patch => return "PATCH"
+		_ => return ""
+	}
+}
+
 // Known HTTP methods, plus extension tokens validated by outgoing operations.
 export enum HttpMethod {
 	// Requests the selected representation.
@@ -173,16 +183,12 @@ export enum HttpMethod {
 // Returns the method token; outgoing requests reject malformed Custom tokens.
 fn HttpMethod.to_string() String {
 	match self {
-		Get => return "GET"
-		Head => return "HEAD"
-		Post => return "POST"
-		Put => return "PUT"
-		Patch => return "PATCH"
 		Delete => return "DELETE"
 		Connect => return "CONNECT"
 		Options => return "OPTIONS"
 		Trace => return "TRACE"
 		Custom(value) => return value.clone()
+		_ => return common_token(self)
 	}
 }
 
@@ -200,61 +206,52 @@ fn move HttpClient.close() Void! {
 }
 
 // Sends the request, with `body` as text or `Bytes`, and returns the response with its
-// body as a stream. `max_response_bytes` bounds the body (null sets no limit) and
-// `timeout` bounds the whole exchange (null waits without limit).
+// body as a stream. `options.max_bytes` bounds the body (null sets no limit) and
+// `options.timeout` bounds the whole exchange (null waits without limit).
 fn HttpClient.request(
-	method HttpMethod,
-	url String,
-	headers HttpHeaders = headers(),
-	body Writable = "",
-	max_response_bytes Int?,
-	timeout Duration?,
+	method HttpMethod, url String, body Writable = "",
+	options RequestOptions = RequestOptions()
 ) StreamingResponse! {
-	raw := self.request_raw(
-		method,
-		url,
-		headers,
-		body.as_bytes(),
-		max_response_bytes,
-		timeout,
-	)?
+	raw := self.request_raw(method, url, body.as_bytes(), options)?
 	return ok(response(raw))
 }
 
 // Sends `body` as `Bytes` and returns the native response, for callers that buffer the
 // whole response body with `RawResponse.read_all`.
 fn HttpClient.request_raw(
-	method HttpMethod,
-	url String,
-	headers HttpHeaders,
-	body Bytes,
-	max_response_bytes Int? = null,
-	timeout Duration? = null,
+	method HttpMethod, url String, body Bytes, options RequestOptions = RequestOptions()
 ) RawResponse! {
-	got := http_client_send(
-		self.native,
-		method.to_string(),
-		url,
-		headers,
-		body,
-		max_response_bytes,
-		timeout,
-	)?
+	request := CurlRequest(
+		method: method.to_string(), max_response_bytes: options.max_bytes,
+		timeout: options.timeout.clone()
+	)
+	got := http_client_send(self.native, url, request, options.headers, body)?
 	return ok(RawResponse(native: got))
 }
 
 // Reads `body` to its end, then sends it as the request body. The upload is buffered,
 // not streamed, so the whole body must fit in memory.
 fn HttpClient.request_stream(
-	method HttpMethod,
-	url String,
-	headers HttpHeaders,
-	move body ReadStream[Bytes],
-	max_response_bytes Int? = null,
-	timeout Duration? = null,
+	method HttpMethod, url String, move body ReadStream[Bytes],
+	options RequestOptions = RequestOptions()
 ) StreamingResponse! {
 	data := read_all(body, null)?
-	return self.request(method, url, headers, data, max_response_bytes, timeout)
+	return self.request(method, url, data, options)
+}
+
+/*
+Per-call settings of a request, from `HttpClient.request` or `@std/net/net.ms` `request`: the headers to send, a bound on the response body, and a time budget.
+*/
+export type RequestOptions {
+	// The header fields to send with the request; empty by default. Transport headers
+	// such as `Host` and `Content-Length` are set by the request itself.
+	headers HttpHeaders = headers()
+	// Largest accepted response body in bytes. A longer body returns EOVERFLOW; null
+	// sets no limit.
+	max_bytes Int? = null
+	// Time budget for the whole request; ETIMEDOUT when it elapses. null waits
+	// indefinitely.
+	timeout Duration? = null
 }
 
 // Connection, redirect, cookie, decompression, and TLS settings for an HTTP client.
@@ -283,12 +280,8 @@ export type HttpClientOptions {
 	// TLS trust and client-certificate settings for `https` requests. The host name is
 	// taken from each URL, so `server_name` is ignored.
 	tls TlsOptions = TlsOptions(
-		server_name: "",
-		roots_pem: "",
-		certificate_pem: "",
-		private_key_pem: "",
-		alpn: [],
-		require_client_certificate: false,
+		server_name: "", roots_pem: "", certificate_pem: "", private_key_pem: "",
+		alpn: [], require_client_certificate: false
 	)
 }
 
@@ -334,9 +327,7 @@ export interface HttpExchange {
 	// must be positive when given. An exchange that already sent headers or upgraded
 	// returns EINVAL, and a request that is not a valid WebSocket upgrade returns EIO.
 	var fn upgrade(
-		allowed_origins,
-		subprotocols List[String] = [],
-		max_message_bytes Int? = null,
+		allowed_origins, subprotocols List[String] = [], max_message_bytes Int? = null
 	) WebSocket!
 	// Writes one chunk of the response body and flushes it.
 	// `send_headers` must come first, and writing beyond `max_response_bytes` returns an
@@ -392,18 +383,13 @@ fn var ServerExchange.send_headers(status Int, headers HttpHeaders) Void! {
 }
 
 fn var ServerExchange.upgrade(
-	allowed_origins,
-	subprotocols List[String],
-	max_message_bytes Int?,
+	allowed_origins, subprotocols List[String], max_message_bytes Int?
 ) WebSocket! {
-	native := ws_server_upgrade(
-		self.addr,
-		self.headers(),
-		allowed_origins,
-		subprotocols,
-		max_message_bytes,
-		self.ws_ref,
-	)?
+	options := WsUpgradeOptions(
+		headers: self.headers(), allowed_origins: allowed_origins.clone(),
+		subprotocols: subprotocols.clone(), max_message_bytes: max_message_bytes
+	)
+	native := ws_server_upgrade(self.addr, self.ws_ref, options)?
 	return ok(web_socket_from(native))
 }
 
@@ -602,9 +588,7 @@ fn response(move raw RawResponse) StreamingResponse {
 	metadata := raw.metadata()
 	return StreamingResponse(
 		metadata: metadata,
-		body: ReadStream[Bytes](
-			ResponseSource(reader: curl_body_reader(raw.native))
-		),
+		body: ReadStream[Bytes](ResponseSource(reader: curl_body_reader(raw.native)))
 	)
 }
 
@@ -642,10 +626,7 @@ fn read_rest(var exchange HttpExchange, move head Bytes, limit Int?) Bytes! {
 }
 
 fn read_more(
-	var exchange HttpExchange,
-	move chunks List[Bytes],
-	total Int,
-	limit Int?,
+	var exchange HttpExchange, move chunks List[Bytes], total Int, limit Int?
 ) Bytes! {
 	var parts = chunks
 	var size = total
@@ -718,12 +699,8 @@ fn serve_buffered(
 ) Void! {
 	body := read_body(exchange)?
 	request := HttpRequest(
-		method: exchange.method(),
-		path: exchange.path(),
-		query: exchange.query(),
-		headers: exchange.headers(),
-		body: body,
-		protocol: exchange.protocol(),
+		method: exchange.method(), path: exchange.path(), query: exchange.query(),
+		headers: exchange.headers(), body: body, protocol: exchange.protocol()
 	)
 	return reply(exchange, handler(request))
 }

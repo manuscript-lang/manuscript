@@ -159,7 +159,7 @@ Each lint rule is a **warning** or an **error**. `ms check --only lint` returns 
 | MSL117 | warning | An integer literal interpolated into text, such as the `{4}` of `f"\\d{4}"`, which interpolates the number 4 instead of writing a regex quantifier. Drop the `f` so braces are plain, or write `\{4\}` |
 | MSL118 | error | A `length()` of a string, list, map or set compared with zero, such as `xs.length() == 0`. Write `xs.is_empty()`, or `not xs.is_empty()` for `!= 0` and `> 0` in a condition. `ms check --only lint --fix` rewrites it |
 | MSL121 | error | `var x = a` followed by `if c { x = b }`, where `a` is a literal or name and `c` does not read `x`. Write `x := if c { b } else { a }`. `ms check --only lint --fix` rewrites it |
-| MSL123 | warning | `for i in 0..xs.length() { ... }` where the body only reads `xs[i]`. Write `for item in xs { ... }` |
+| MSL123 | warning | `for i in 0..xs.length() { ... }` where `xs` is a List and the body only reads `xs[i]`. Write `for item in xs { ... }` |
 | MSL124 | warning | A fresh list or total filled by a loop whose body is one `append` or `+=`. Write `map`, `filter` or `sum` |
 | MSL125 | warning | `for x in xs { out.append(x) }` (or `x.clone()`). Write `out.extend(xs)` |
 | MSL126 | error | `x := e` directly followed by `return x`. Write `return e` |

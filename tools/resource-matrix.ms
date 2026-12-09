@@ -1,3 +1,4 @@
+// ms: allow_effect std.fs.write
 // ms: allow_effect std.console.write
 // ms: allow_effect std.process.run
 
@@ -61,187 +62,68 @@ type Operation {
 	name, setup, receiver, method, arguments, binds, uses String
 }
 
-fn op(move name, setup, receiver, method, arguments, binds, uses String) Operation {
-	return Operation(name, setup, receiver, method, arguments, binds, uses)
-}
+fn setup_of(key String) String {
+	if key == "list" { return "var items = [mk(1)]" }
+	if key == "map" {
+		return "var items = Map[Int, Marker]()\n    items.add(1, mk(1))"
+	}
+	if key == "optional_present" { return "held Marker? := mk(1)" }
+	if key == "optional_absent" { return "held Marker? := null" }
+	if key == "result_ok" { return "held Marker!Error := ok(mk(1))" }
 
-fn list_setup() String => return "var items = [mk(1)]"
-
-fn map_setup() String => return "var items = Map[Int, Marker]()\n    items.add(1, mk(1))"
-
-fn optional_setup(present Bool) String {
-	if present { return "held Marker? := mk(1)" }
-	return "held Marker? := null"
-}
-
-fn result_setup(good Bool) String {
-	if good { return "held Marker!Error := ok(mk(1))" }
 	return "held Marker!Error := error(Error(\"x\"))"
 }
 
+// The operations, one row each: name | setup | receiver | method | arguments | binds |
+// uses.
+OPERATIONS := [
+	"list_append | list | items | append | @V@ |  | ",
+	"list_prepend | list | items | prepend | @V@ |  | ",
+	"list_insert | list | items | insert | 0, @V@ |  | ",
+	"list_set | list | items | set | 0, @V@ |  | ",
+	"list_replace | list | items | replace | 0, @V@ | r := | saw(r)",
+	"list_get_lent | list | items | get | 0 | r := | saw(r)",
+	"list_pop | list | items | pop |  | r := | saw_opt(r)",
+	"list_remove | list | items | remove | 0 |  | ",
+	"list_get | list | items | get_or | 0, @V@ | r := | saw(r)",
+	"result_map | result_ok | held | map | m => m.id | r := | print(f\"{r.is_ok()}\")",
+	"map_add | map | items | add | 1, @V@ |  | ",
+	"map_get | map | items | get | 1 | r := | print(f\"{r.is_some()}\")",
+	"optional_or_else | optional_absent | held | or_else | () => @V@ | r := | saw_opt(r)",
+	"result_and_then | result_ok | held | and_then | m => ok(m) | r := | print(f\"{r.is_ok()}\")",
+	"result_err | result_error | held | err |  | r := | print(r.message)",
+	"optional_get_present | optional_present | held | get_or | @V@ | r := | saw(r)",
+	"optional_get_absent | optional_absent | held | get_or | @V@ | r := | saw(r)",
+	"result_get_ok | result_ok | held | get_or | @V@ | r := | saw(r)",
+	"result_get_error | result_error | held | get_or | @V@ | r := | saw(r)",
+	"optional_get_lent | optional_present | held | get |  | r := | saw(r)",
+	"result_get_lent | result_ok | held | get |  | r := | saw(r)",
+	"result_to_optional | result_ok | held | to_optional |  | r := | saw_opt(r)",
+	"result_error_ok | result_ok | held | error |  | r := | print(f\"{r.is_some()}\")",
+	"result_error_failed | result_error | held | error |  | r := | print(f\"{r.is_some()}\")",
+]
+
 fn operations() List[Operation] {
-	return [
-		op("list_append", list_setup(), "items", "append", "@V@", "", ""),
-		op("list_prepend", list_setup(), "items", "prepend", "@V@", "", ""),
-		op("list_insert", list_setup(), "items", "insert", "0, @V@", "", ""),
-		op("list_set", list_setup(), "items", "set", "0, @V@", "", ""),
-		op(
-			"list_replace",
-			list_setup(),
-			"items",
-			"replace",
-			"0, @V@",
-			"r := ",
-			"saw(r)",
-		),
-		op(
-			"list_get_lent",
-			list_setup(),
-			"items",
-			"get",
-			"0",
-			"r := ",
-			"saw(r)",
-		),
-		op("list_pop", list_setup(), "items", "pop", "", "r := ", "saw_opt(r)"),
-		op("list_remove", list_setup(), "items", "remove", "0", "", ""),
-		op(
-			"list_get",
-			list_setup(),
-			"items",
-			"get_or",
-			"0, @V@",
-			"r := ",
-			"saw(r)",
-		),
-		op(
-			"result_map",
-			result_setup(true),
-			"held",
-			"map",
-			"m => m.id",
-			"r := ",
-			"print(f\"{r.is_ok()}\")",
-		),
-		op("map_add", map_setup(), "items", "add", "1, @V@", "", ""),
-		op(
-			"map_get",
-			map_setup(),
-			"items",
-			"get",
-			"1",
-			"r := ",
-			"print(f\"{r.is_some()}\")",
-		),
-		op(
-			"optional_or_else",
-			optional_setup(false),
-			"held",
-			"or_else",
-			"() => @V@",
-			"r := ",
-			"saw_opt(r)",
-		),
-		op(
-			"result_and_then",
-			result_setup(true),
-			"held",
-			"and_then",
-			"m => ok(m)",
-			"r := ",
-			"print(f\"{r.is_ok()}\")",
-		),
-		op(
-			"result_err",
-			result_setup(false),
-			"held",
-			"err",
-			"",
-			"r := ",
-			"print(r.message)",
-		),
-		op(
-			"optional_get_present",
-			optional_setup(true),
-			"held",
-			"get_or",
-			"@V@",
-			"r := ",
-			"saw(r)",
-		),
-		op(
-			"optional_get_absent",
-			optional_setup(false),
-			"held",
-			"get_or",
-			"@V@",
-			"r := ",
-			"saw(r)",
-		),
-		op(
-			"result_get_ok",
-			result_setup(true),
-			"held",
-			"get_or",
-			"@V@",
-			"r := ",
-			"saw(r)",
-		),
-		op(
-			"result_get_error",
-			result_setup(false),
-			"held",
-			"get_or",
-			"@V@",
-			"r := ",
-			"saw(r)",
-		),
-		op(
-			"optional_get_lent",
-			optional_setup(true),
-			"held",
-			"get",
-			"",
-			"r := ",
-			"saw(r)",
-		),
-		op(
-			"result_get_lent",
-			result_setup(true),
-			"held",
-			"get",
-			"",
-			"r := ",
-			"saw(r)",
-		),
-		op(
-			"result_to_optional",
-			result_setup(true),
-			"held",
-			"to_optional",
-			"",
-			"r := ",
-			"saw_opt(r)",
-		),
-		op(
-			"result_error_ok",
-			result_setup(true),
-			"held",
-			"error",
-			"",
-			"r := ",
-			"print(f\"{r.is_some()}\")",
-		),
-		op(
-			"result_error_failed",
-			result_setup(false),
-			"held",
-			"error",
-			"",
-			"r := ",
-			"print(f\"{r.is_some()}\")",
-		),
-	]
+	return OPERATIONS.map(
+		row => Operation(
+			name: field_of(row, 0),
+			setup: setup_of(field_of(row, 1)),
+			receiver: field_of(row, 2),
+			method: field_of(row, 3),
+			arguments: field_of(row, 4),
+			binds: if field_of(row, 5) == "" {
+				""
+			} else {
+				field_of(row, 5) + " "
+			},
+			uses: field_of(row, 6),
+		)
+	)
+}
+
+// The `index`th `|`-separated field of a table row, trimmed.
+fn field_of(row String, index Int) String {
+	return row.split("|")[index].trim().clone()
 }
 
 // Standard operations that mention a type parameter and need no matrix row, each with
@@ -265,7 +147,7 @@ fn exempt() List[String] {
 		"Set.contains: gap: the matrix has no Hashable resource, so sets are not exercised yet",
 		"Set.difference: gap: the matrix has no Hashable resource, so sets are not exercised yet",
 		"Set.filter: gap: the matrix has no Hashable resource, so sets are not exercised yet",
-		"Set.find: gap: the matrix has no Hashable resource, so sets are not exercised yet"
+		"Set.find: gap: the matrix has no Hashable resource, so sets are not exercised yet",
 	]
 }
 
@@ -286,6 +168,26 @@ fn words(text String) List[String] {
 	return spaced.split(" ").filter(word => word != "").map(word => word.clone())
 }
 
+// The text of a signature outside its callbacks (inside the outermost parentheses, but
+// not inside a nested pair), and its result (after the parameters).
+type Signature {
+	outside, result String
+}
+
+fn signature_parts(text String) Signature {
+	var depth = 0
+	var parts = Signature(outside: "", result: "")
+
+	for c in text.chars() {
+		if c == "(" { depth += 1 }
+		if depth == 0 and c != ")" { parts.result = f"{parts.result}{c}" }
+		if depth == 1 and c != "(" { parts.outside = f"{parts.outside}{c}" }
+		if c == ")" { depth -= 1 }
+	}
+
+	return parts
+}
+
 // Whether the declaration `signature` changes its receiver, or takes or returns one of
 // `names` outside a callback.
 fn mentions_parameter(signature String, names List[String]) Bool {
@@ -294,21 +196,8 @@ fn mentions_parameter(signature String, names List[String]) Bool {
 	parts := signature.split("fn ")
 	if parts.length() < 2 { return false }
 
-	var depth = 0
-	var outside = ""
-	var result = ""
-
-	for c in parts[1].chars() {
-		if c == "(" { depth += 1 }
-		if depth == 0 and c != ")" { result = f"{result}{c}" }
-		if depth == 1 and c != "(" { outside = f"{outside}{c}" }
-		if c == ")" { depth -= 1 }
-	}
-
-	for word in words(f"{outside} {result}") {
-		if names.contains(word) { return true }
-	}
-	return false
+	found := signature_parts(parts[1])
+	return words(f"{found.outside} {found.result}").any(word => names.contains(word))
 }
 
 fn field(entry JsonValue, key String) String {
@@ -330,7 +219,9 @@ fn declared_operations(ms, name String) List[String]! {
 	if all != null {
 		for entry in (all.as_list() or []) {
 			if field(entry, "kind") != "operation" { continue }
-			if not mentions_parameter(field(entry, "type"), names.clone()) { continue }
+			if not mentions_parameter(field(entry, "type"), names.clone()) {
+				continue
+			}
 
 			last := field(entry, "name").split(".")
 			found.append(f"{name}.{last[last.length() - 1]}")
@@ -436,6 +327,119 @@ fn count(lines List[String], prefix String) Map[String, Int] {
 	return counts
 }
 
+// What the matrix has counted.
+type Tally {
+	checked, rejected, failures Int
+}
+
+// One generated program: the ms that checks it, its name and its file.
+type Case {
+	ms, name, file String
+}
+
+// The `call form` and `argument form` combinations every operation is generated in.
+FORMS := [
+	["direct", "temporary"], ["direct", "named"], ["bound", "temporary"],
+	["bound", "named"]
+]
+
+// Whether the checker accepts the program; a rejection is counted, and reported when it
+// is a parse error (this tool's bug) or when `filter` asks to see them.
+fn accepted(var tally Tally, case Case, filter String) Bool {
+	verdict := run(case.ms.clone(), ["check", "--only", "types", case.file.clone()]).wait()
+	if verdict.is_ok() and verdict.get().exit_code == 0 { return true }
+
+	tally.rejected += 1
+
+	why := if verdict.is_ok() { verdict.get().stderr.decode_utf8() or "" } else { "" }
+
+	// Only a checker rule may reject a combination; a program that does not parse is
+	// this tool's bug.
+	if why.contains(": parse:") {
+		tally.failures += 1
+		print(f"generated: {case.name} does not parse: {why}")
+	} else if filter != "" {
+		print(f"rejected {case.name}: {why}")
+	}
+
+	return false
+}
+
+// The ids that the lines print after `prefix`.
+fn ids_after(lines List[String], prefix String) List[String] {
+	return lines.filter(line => line.starts_with(prefix)).map(
+		line => line.slice(prefix.length(), line.length()).clone()
+	)
+}
+
+// Whether the resources made are not each closed exactly once.
+fn unbalanced(made, closed, lines List[String]) Bool {
+	if made.length() != closed.length() { return true }
+
+	made_counts := count(lines, "made-")
+	return made.any(
+		id => (
+			made_counts.get_or(f"made-{id}", 0) != closed.filter(
+				c => c == id
+			).length()
+		)
+	)
+}
+
+// Runs the accepted program in one build type and checks every resource closes once.
+fn run_build(var tally Tally, case Case, build String) Void {
+	tally.checked += 1
+
+	ran := run(
+		case.ms.clone(), ["run", case.file.clone(), "--build-type", build.clone()]
+	).wait()
+
+	if ran.is_error() {
+		tally.failures += 1
+		print(f"run: {case.name} ({build}) could not run {case.ms}")
+		return
+	}
+
+	child := ran.get()
+
+	if child.exit_code != 0 {
+		tally.failures += 1
+
+		why := child.stderr.decode_utf8() or ""
+		print(f"exit: {case.name} ({build}) passed `ms check` but failed: {why}")
+		return
+	}
+
+	lines := (child.stdout.decode_utf8() or "").split("\n").map(line => line.clone())
+	made := ids_after(lines.clone(), "made-")
+	closed := ids_after(lines.clone(), "closed-")
+
+	if unbalanced(made.clone(), closed.clone(), lines) {
+		tally.failures += 1
+		print(
+			f"ownership: {case.name} ({build}) made {made.join(",")} and closed {closed.join(",")}; each resource must close once ({case.file})"
+		)
+	}
+}
+
+// Generates `o` in every form, checks it, and runs what the checker accepts.
+fn check_operation(
+	var tally Tally, ms, scratch String, o Operation, filter String
+) Void {
+	for form in FORMS {
+		name := f"{o.name}_{form[0]}_{form[1]}"
+		if filter != "" and not name.contains(filter) { continue }
+
+		file := f"{scratch}/{name}.ms"
+		void write_file(file, program(o, form[0].clone(), form[1].clone())).wait().get()
+
+		case := Case(ms: ms.clone(), name: name, file: file)
+		if not accepted(tally, case, filter) { continue }
+
+		for build in ["debug", "release"] { run_build(tally, case, build) }
+	}
+}
+
 fn main() Int {
 	root := working_directory().get()
 	ms := tool_ms(root)
@@ -443,141 +447,22 @@ fn main() Int {
 	var filter = ""
 	for a in arguments() { filter = a.clone() }
 
-	var checked = 0
-	var rejected = 0
-	var failures = uncovered(ms.clone(), operations())
-
+	var tally = Tally(
+		checked: 0, rejected: 0, failures: uncovered(ms.clone(), operations())
+	)
 	for o in operations() {
-		for call_form in ["direct", "bound"] {
-			for arg_form in ["temporary", "named"] {
-				name := f"{o.name}_{call_form}_{arg_form}"
-				if filter != "" and not name.contains(
-					filter
-				) { continue }
-
-				file := f"{scratch.path()}/{name}.ms"
-				void write_file(file, program(o, call_form, arg_form)).wait().get()
-
-				verdict := run(ms.clone(), ["check", "--only", "types", file.clone()]).wait()
-
-				if verdict.is_error() or verdict.get().exit_code != 0 {
-					rejected += 1
-
-					why := verdict.get().stderr.decode_utf8() or ""
-
-					// Only a checker rule may reject a combination; a program that does
-					// not parse is this tool's bug.
-					if why.contains(": parse:") {
-						failures += 1
-						(
-							stdout()
-							.write(
-								f"generated: {name} does not parse: {why}\n"
-							)
-							.get()
-						)
-					} else if filter != "" {
-						print(f"rejected {name}: {why}")
-					}
-
-					continue
-				}
-
-				for build in ["debug", "release"] {
-					checked += 1
-
-					ran := run(
-						ms.clone(),
-						[
-							"run",
-							file.clone(),
-							"--build-type",
-							build.clone(),
-						],
-					).wait()
-
-					if ran.is_error() {
-						failures += 1
-						(
-							stdout()
-							.write(
-								f"run: {name} ({build}) could not run {ms}\n"
-							)
-							.get()
-						)
-						continue
-					}
-
-					child := ran.get()
-					lines := (child.stdout.decode_utf8() or "").split("\n")
-
-					if child.exit_code != 0 {
-						failures += 1
-
-						why := child.stderr.decode_utf8() or ""
-						(
-							stdout()
-							.write(
-								f"exit: {name} ({build}) passed `ms check` but failed: {why}\n"
-							)
-							.get()
-						)
-						continue
-					}
-
-					var made = List[String]()
-					var closed = List[String]()
-
-					for line in lines {
-						if line.starts_with("made-") {
-							made.append(line.slice(5, line.length()).clone())
-						}
-						if line.starts_with("closed-") {
-							closed.append(line.slice(7, line.length()).clone())
-						}
-					}
-
-					made_counts := count(lines, "made-")
-					var wrong = made.length() != closed.length()
-
-					for id in made {
-						want := made_counts.get_or(f"made-{id}", 0)
-						var have = 0
-						for c in closed {
-							if c == id { have += 1 }
-						}
-						if want != have { wrong = true }
-					}
-
-					if wrong {
-						failures += 1
-						(
-							stdout()
-							.write(
-								f"ownership: {name} ({build}) made {made.join(",")} and closed {closed.join(",")}; each resource must close once ({file})\n"
-							)
-							.get()
-						)
-					}
-				}
-			}
-		}
+		check_operation(tally, ms.clone(), scratch.path(), o, filter)
 	}
-
-	(
-		stdout()
-		.write(
-			f"matrix: {checked} runs, {rejected} combinations rejected by the checker, {failures} failing\n"
-		)
-		.get()
+	print(
+		f"matrix: {tally.checked} runs, {tally.rejected} combinations rejected by the checker, {tally.failures} failing"
 	)
 
-	if checked == 0 {
+	if tally.checked == 0 {
 		print("no combination ran")
 		return 1
 	}
 
-	if failures > 0 { return 1 }
+	if tally.failures > 0 { return 1 }
 
 	return 0
 }

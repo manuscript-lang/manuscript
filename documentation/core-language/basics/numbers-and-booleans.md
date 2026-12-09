@@ -85,7 +85,7 @@ fn main() Void {
 }
 ```
 
-For rotations and bit counts use `rotate_left`, `rotate_right`, `count_ones`, `leading_zeros`, `trailing_zeros` and `reverse_bits` from `@std/math/math.ms`.
+For rotations and bit counts use `rotate_left`, `rotate_right`, `count_ones`, `leading_zeros`, `trailing_zeros` and `reverse_bits` from `@std/math/bits.ms`.
 
 ## Sized numbers
 

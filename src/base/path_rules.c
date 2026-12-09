@@ -21,7 +21,7 @@ typedef struct Parsed {
   bool verbatim; /* \\?\ : only the backslash separates */
   bool physical_root;
   bool implicit_root; /* UNC, verbatim and device volumes are rooted by themselves */
-  size_t body;        /* where the elements start */
+  size_t body; /* where the elements start */
 } Parsed;
 
 static bool ms_path_is_separator_with(MsPathRules rules, uint8_t byte) {
@@ -29,28 +29,22 @@ static bool ms_path_is_separator_with(MsPathRules rules, uint8_t byte) {
 }
 
 static bool is_sep(const Parsed *parsed, uint8_t byte) {
-  if (parsed->verbatim) {
-    return byte == '\\';
-  }
+  if (parsed->verbatim) return byte == '\\';
   return ms_path_is_separator_with(parsed->rules, byte);
 }
 
-static bool is_ascii_letter(uint8_t byte) {
-  return (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z');
-}
+static bool is_ascii_letter(uint8_t byte) { return (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z'); }
 
 /* The end of the element starting at `at`, looking for either separator unless `verbatim`. */
 static size_t element_end(MsSpan path, size_t at, bool verbatim) {
-  while (at < path.len && !(path.ptr[at] == '\\' || (!verbatim && path.ptr[at] == '/'))) {
-    at++;
-  }
+  while (at < path.len && !(path.ptr[at] == '\\' || (!verbatim && path.ptr[at] == '/'))) at++;
   return at;
 }
 
 /* \\?\UNC\server\share, \\?\C:, \\?\name, \\.\name and \\server\share, with the number of bytes they take. */
 static void parse_windows_prefix(MsSpan path, Parsed *parsed) {
-  const bool two_seps = path.len >= 2 && (path.ptr[0] == '/' || path.ptr[0] == '\\') &&
-                        (path.ptr[1] == '/' || path.ptr[1] == '\\');
+  const bool two_seps =
+      path.len >= 2 && (path.ptr[0] == '/' || path.ptr[0] == '\\') && (path.ptr[1] == '/' || path.ptr[1] == '\\');
   if (two_seps && ms_span_starts_with_text(path, "\\\\?\\")) {
     parsed->verbatim = true;
     parsed->prefix_kind = PREFIX_OTHER;
@@ -96,9 +90,7 @@ static void parse_windows_prefix(MsSpan path, Parsed *parsed) {
 
 static Parsed parse(MsPathRules rules, MsSpan path) {
   Parsed parsed = {.rules = rules, .prefix_kind = PREFIX_NONE};
-  if (rules == MS_PATH_RULES_WINDOWS) {
-    parse_windows_prefix(path, &parsed);
-  }
+  if (rules == MS_PATH_RULES_WINDOWS) parse_windows_prefix(path, &parsed);
   size_t at = parsed.prefix_length;
   if (at < path.len && is_sep(&parsed, path.ptr[at])) {
     parsed.physical_root = true;
@@ -111,9 +103,7 @@ static Parsed parse(MsPathRules rules, MsSpan path) {
 static bool has_root(const Parsed *parsed) { return parsed->physical_root || parsed->implicit_root; }
 
 static bool parsed_is_absolute(MsPathRules rules, const Parsed *parsed) {
-  if (rules == MS_PATH_RULES_UNIX) {
-    return parsed->physical_root;
-  }
+  if (rules == MS_PATH_RULES_UNIX) return parsed->physical_root;
   return parsed->prefix_kind != PREFIX_NONE && has_root(parsed);
 }
 
@@ -134,19 +124,14 @@ typedef struct Element {
 static bool next_element(const Parsed *parsed, MsSpan path, size_t *at, Element *element) {
   size_t i = *at;
   while (i < path.len) {
-    while (i < path.len && is_sep(parsed, path.ptr[i])) {
-      i++;
-    }
+    while (i < path.len && is_sep(parsed, path.ptr[i])) i++;
     const size_t start = i;
-    while (i < path.len && !is_sep(parsed, path.ptr[i])) {
-      i++;
-    }
+    while (i < path.len && !is_sep(parsed, path.ptr[i])) i++;
     const size_t length = i - start;
-    if (length == 0 || (length == 1 && path.ptr[start] == '.')) {
-      continue;
-    }
-    *element = (Element){
-        .start = start, .length = length, .parent = length == 2 && path.ptr[start] == '.' && path.ptr[start + 1] == '.'};
+    if (length == 0 || (length == 1 && path.ptr[start] == '.')) continue;
+    *element = (Element){.start = start,
+                         .length = length,
+                         .parent = length == 2 && path.ptr[start] == '.' && path.ptr[start + 1] == '.'};
     *at = i;
     return true;
   }
@@ -184,9 +169,7 @@ static void clean_elements(MsPathRules rules, MsSpan path, size_t drop, MsStrBui
     const uint8_t byte = path.ptr[at];
     ms_strbuild_append_byte(out, byte == '\\' && !parsed.verbatim ? '/' : byte);
   }
-  if (parsed.physical_root) {
-    ms_strbuild_append_byte(out, sep);
-  }
+  if (parsed.physical_root) ms_strbuild_append_byte(out, sep);
   const size_t floor = ms_strbuild_length(out);
   size_t depth = 0;
   size_t at = parsed.body;
@@ -194,30 +177,20 @@ static void clean_elements(MsPathRules rules, MsSpan path, size_t drop, MsStrBui
   for (size_t index = 0; index < keep && next_element(&parsed, path, &at, &element); index++) {
     if (element.parent && depth > 0) {
       size_t cut = ms_strbuild_length(out);
-      while (cut > floor && out->bytes.ptr[cut - 1] != sep) {
-        cut--;
-      }
+      while (cut > floor && out->bytes.ptr[cut - 1] != sep) cut--;
       /* Back over the separator that precedes the element, but never into the root. */
       out->bytes.len = cut > floor ? cut - 1 : floor;
       depth--;
       continue;
     }
-    if (element.parent && has_root(&parsed)) {
-      continue;
-    }
+    if (element.parent && has_root(&parsed)) continue;
     const size_t length = ms_strbuild_length(out);
     const bool bare_disk = parsed.prefix_kind == PREFIX_DISK && length - base == parsed.prefix_length;
-    if (length > base && out->bytes.ptr[length - 1] != sep && !bare_disk) {
-      ms_strbuild_append_byte(out, sep);
-    }
+    if (length > base && out->bytes.ptr[length - 1] != sep && !bare_disk) ms_strbuild_append_byte(out, sep);
     ms_strbuild_append(out, ms_span_of(path.ptr + element.start, element.length));
-    if (!element.parent) {
-      depth++;
-    }
+    if (!element.parent) depth++;
   }
-  if (ms_strbuild_length(out) == base) {
-    ms_strbuild_append_byte(out, '.');
-  }
+  if (ms_strbuild_length(out) == base) ms_strbuild_append_byte(out, '.');
 }
 
 /* The shortest equivalent path by lexical processing ("." for an empty result): repeated separators and "." go, ".."
@@ -233,24 +206,16 @@ static MsSpan ms_path_base_with(MsPathRules rules, MsSpan path) {
   static const uint8_t dot_text[] = {'.'};
   const Parsed parsed = parse(rules, path);
   Element last = {0};
-  if (last_element(&parsed, path, &last) > 0) {
-    return ms_span_of(path.ptr + last.start, last.length);
-  }
-  if (parsed.physical_root) {
-    return ms_span_of(&separators[parsed.verbatim ? 1 : 0], 1);
-  }
-  if (parsed.prefix_length > 0) {
-    return ms_span_of(path.ptr, parsed.prefix_length);
-  }
+  if (last_element(&parsed, path, &last) > 0) return ms_span_of(path.ptr + last.start, last.length);
+  if (parsed.physical_root) return ms_span_of(&separators[parsed.verbatim ? 1 : 0], 1);
+  if (parsed.prefix_length > 0) return ms_span_of(path.ptr, parsed.prefix_length);
   return ms_span_of(dot_text, 1);
 }
 
 /* Two elements joined and cleaned; an absolute second element replaces the first. */
 static void ms_path_join_with(MsPathRules rules, MsSpan first, MsSpan second, MsStrBuild *out) {
   if (first.len == 0) {
-    if (second.len != 0) {
-      ms_path_clean_with(rules, second, out);
-    }
+    if (second.len != 0) ms_path_clean_with(rules, second, out);
     return;
   }
   if (second.len == 0) {
@@ -274,9 +239,7 @@ static void ms_path_join_with(MsPathRules rules, MsSpan first, MsSpan second, Ms
     const uint8_t last = first.ptr[first.len - 1];
     const bool bare_disk = head.prefix_kind == PREFIX_DISK && first.len == head.prefix_length;
     ms_strbuild_append(&joined, first);
-    if (!bare_disk && !is_sep(&head, last)) {
-      ms_strbuild_append_byte(&joined, separator_of(&head));
-    }
+    if (!bare_disk && !is_sep(&head, last)) ms_strbuild_append_byte(&joined, separator_of(&head));
     ms_strbuild_append(&joined, ms_span_of(second.ptr + tail.prefix_length, second.len - tail.prefix_length));
   }
   ms_path_clean_with(rules, ms_strbuild_span(&joined), out);
@@ -288,8 +251,6 @@ static void ms_path_join_with(MsPathRules rules, MsSpan first, MsSpan second, Ms
 bool ms_path_is_separator(uint8_t byte) { return ms_path_is_separator_with(HOST_RULES, byte); }
 bool ms_path_is_absolute(MsSpan path) { return ms_path_is_absolute_with(HOST_RULES, path); }
 void ms_path_clean(MsStrBuild *out, MsSpan path) { ms_path_clean_with(HOST_RULES, path, out); }
-void ms_path_join(MsSpan first, MsSpan second, MsStrBuild *out) {
-  ms_path_join_with(HOST_RULES, first, second, out);
-}
+void ms_path_join(MsSpan first, MsSpan second, MsStrBuild *out) { ms_path_join_with(HOST_RULES, first, second, out); }
 MsSpan ms_path_base(MsSpan path) { return ms_path_base_with(HOST_RULES, path); }
 void ms_path_dir(MsSpan path, MsStrBuild *out) { ms_path_dir_with(HOST_RULES, path, out); }

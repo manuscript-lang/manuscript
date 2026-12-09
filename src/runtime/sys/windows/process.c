@@ -13,12 +13,37 @@ enum { SLOTS = 32, SIGNAL_INT = 2, SIGNAL_KILL = 9, SIGNAL_TERM = 15, EVENT_KIND
 
 /* ---- identity and groups ---- */
 
-int64_t ms_sys_process_identity(MsSysIdentity which) { (void)which; return -1; }
-int ms_sys_process_groups(int64_t **l, size_t *c) { (void)l; (void)c; return UV_ENOTSUP; }
-int ms_sys_process_set_groups(const int64_t *l, size_t c) { (void)l; (void)c; return UV_ENOTSUP; }
-int ms_sys_process_set_identity(MsSysIdentity w, uint32_t id) { (void)w; (void)id; return UV_ENOTSUP; }
-int ms_sys_process_user_groups(const char *n, int64_t **l, size_t *c) { (void)n; (void)l; (void)c; return UV_ENOTSUP; }
-int ms_sys_process_exec(const char *f, char *const *a, char *const *e) { (void)f; (void)a; (void)e; return UV_ENOTSUP; }
+int64_t ms_sys_process_identity(MsSysIdentity which) {
+  (void)which;
+  return -1;
+}
+int ms_sys_process_groups(int64_t **l, size_t *c) {
+  (void)l;
+  (void)c;
+  return UV_ENOTSUP;
+}
+int ms_sys_process_set_groups(const int64_t *l, size_t c) {
+  (void)l;
+  (void)c;
+  return UV_ENOTSUP;
+}
+int ms_sys_process_set_identity(MsSysIdentity w, uint32_t id) {
+  (void)w;
+  (void)id;
+  return UV_ENOTSUP;
+}
+int ms_sys_process_user_groups(const char *n, int64_t **l, size_t *c) {
+  (void)n;
+  (void)l;
+  (void)c;
+  return UV_ENOTSUP;
+}
+int ms_sys_process_exec(const char *f, char *const *a, char *const *e) {
+  (void)f;
+  (void)a;
+  (void)e;
+  return UV_ENOTSUP;
+}
 bool ms_sys_process_can_exec(void) { return false; }
 
 /* ---- child job-object groups ---- */
@@ -34,7 +59,8 @@ MsSysGroup *ms_sys_group_new(int64_t pid, void *process_handle) {
   MsSysGroup *g = ms_alloc(sizeof *g);
   g->pid = pid;
   g->process = NULL;
-  if (!DuplicateHandle(GetCurrentProcess(), process_handle, GetCurrentProcess(), &g->process, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
+  if (!DuplicateHandle(GetCurrentProcess(), process_handle, GetCurrentProcess(), &g->process, 0, FALSE,
+                       DUPLICATE_SAME_ACCESS)) {
     g->process = NULL;
   }
   g->terminated = false;
@@ -47,7 +73,9 @@ typedef LONG(NTAPI *ProcessControl)(HANDLE);
 
 static int suspend_or_resume(int64_t pid, bool suspend) {
   HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
-  ProcessControl ctrl = ntdll == NULL ? NULL : (ProcessControl)(void *)GetProcAddress(ntdll, suspend ? "NtSuspendProcess" : "NtResumeProcess");
+  ProcessControl ctrl =
+      ntdll == NULL ? NULL
+                    : (ProcessControl)(void *)GetProcAddress(ntdll, suspend ? "NtSuspendProcess" : "NtResumeProcess");
   if (ctrl == NULL) return UV_ENOTSUP;
   HANDLE proc = OpenProcess(PROCESS_SUSPEND_RESUME, FALSE, (DWORD)pid);
   if (proc == NULL) return GetLastError() == ERROR_INVALID_PARAMETER ? UV_ESRCH : UV_EACCES;
@@ -75,7 +103,9 @@ int ms_sys_group_kill_send(MsSysGroup *g, MsSysKill signal) {
   return ms_sys_kill_send(g->pid, signal);
 }
 
-void ms_sys_group_kill(MsSysGroup *g) { if (g->job != NULL) (void)TerminateJobObject(g->job, 1); }
+void ms_sys_group_kill(MsSysGroup *g) {
+  if (g->job != NULL) (void)TerminateJobObject(g->job, 1);
+}
 
 void ms_sys_group_signal(MsSysGroup *g, bool force) {
   (void)force;
@@ -91,9 +121,8 @@ int64_t ms_sys_group_exit_code(const MsSysGroup *g, int64_t status, int signal) 
 int64_t ms_sys_group_peak_resident(const MsSysGroup *g, bool exited) {
   (void)exited;
   PROCESS_MEMORY_COUNTERS counters = {.cb = sizeof counters};
-  if (g->process != NULL && GetProcessMemoryInfo(g->process, &counters, sizeof counters)) {
+  if (g->process != NULL && GetProcessMemoryInfo(g->process, &counters, sizeof counters))
     return (int64_t)counters.PeakWorkingSetSize;
-  }
   return 0;
 }
 
@@ -131,8 +160,10 @@ static void deliver(int signal_number) {
 }
 
 static BOOL WINAPI on_event(DWORD kind) {
-  if (kind == CTRL_C_EVENT || kind == CTRL_BREAK_EVENT) deliver(SIGNAL_INT);
-  else if (kind == CTRL_CLOSE_EVENT || kind == CTRL_LOGOFF_EVENT || kind == CTRL_SHUTDOWN_EVENT) deliver(SIGNAL_TERM);
+  if (kind == CTRL_C_EVENT || kind == CTRL_BREAK_EVENT)
+    deliver(SIGNAL_INT);
+  else if (kind == CTRL_CLOSE_EVENT || kind == CTRL_LOGOFF_EVENT || kind == CTRL_SHUTDOWN_EVENT)
+    deliver(SIGNAL_TERM);
   return FALSE;
 }
 
@@ -156,7 +187,10 @@ int ms_sys_signals_open(uint64_t mask, size_t capacity, MsSysSignalNotify notify
     return uv_translate_sys_error((int)err);
   }
   MsSysSignals *obs = ms_alloc_zeroed(sizeof *obs);
-  obs->slot = slot; obs->mask = mask; obs->notify = notify; obs->context = ctx;
+  obs->slot = slot;
+  obs->mask = mask;
+  obs->notify = notify;
+  obs->context = ctx;
   observer_of[slot] = obs;
   *out = obs;
   return 0;
@@ -178,10 +212,14 @@ size_t ms_sys_signals_take(MsSysSignals *obs, uint8_t *out, size_t cap) {
   return count;
 }
 
-int ms_sys_signals_fd(const MsSysSignals *obs) { (void)obs; return -1; }
+int ms_sys_signals_fd(const MsSysSignals *obs) {
+  (void)obs;
+  return -1;
+}
 
 bool ms_sys_signals_pending(const MsSysSignals *obs) {
-  for (int k = 0; k < EVENT_KINDS; k++) if (atomic_load(&pending[obs->slot][k]) > 0) return true;
+  for (int k = 0; k < EVENT_KINDS; k++)
+    if (atomic_load(&pending[obs->slot][k]) > 0) return true;
   return false;
 }
 
@@ -192,4 +230,7 @@ void ms_sys_signals_stop(MsSysSignals *obs) {
   if (atomic_fetch_sub(&observers, 1) == 1) (void)SetConsoleCtrlHandler(on_event, FALSE);
 }
 
-void ms_sys_signals_destroy(MsSysSignals *obs) { ms_sys_signals_stop(obs); ms_free(obs); }
+void ms_sys_signals_destroy(MsSysSignals *obs) {
+  ms_sys_signals_stop(obs);
+  ms_free(obs);
+}

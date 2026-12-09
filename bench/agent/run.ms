@@ -86,21 +86,14 @@ fn keep_ice(said, ws String, g Grade) Bool {
 	last := read_text(f"{ws}/.bench/build.out")
 	text := f"{said}\n{last}\n{(g.error or "")}"
 	return (
-		text.contains("internal error")
-		or text.contains("internal compiler error")
+		text.contains("internal error") or text.contains("internal compiler error")
 		or text.contains("panicked at")
 	)
 }
 
 fn run_one(
-	ch Challenge,
-	lang Lang,
-	h Harness,
-	timeout_s Int,
-	keep Bool,
-	out_file,
-	tag String,
-	model String?,
+	ch Challenge, lang Lang, h Harness, timeout_s Int, keep Bool, out_file, tag String,
+	model String?
 ) RunRecord {
 	run_id := uuid_v4().get_or("").replace("-", "").view(0, 10).clone()
 	base := temporary_directory("agent-bench-").get()
@@ -119,7 +112,9 @@ fn run_one(
 			f"{ws}/{lang.solution.split("/").take(lang.solution.split("/").length() - 1).join("/")}",
 			recursive: true,
 		).get()
-		if size != null { copy(src, f"{ws}/{lang.solution}", CopyOptions(replace: true)).get() }
+		if size != null {
+			copy(src, f"{ws}/{lang.solution}", CopyOptions(replace: true)).get()
+		}
 	} else {
 		limit := if ch.agent_timeout_s > timeout_s { ch.agent_timeout_s } else { timeout_s }
 		agent = run_agent(h, prompt, ws, limit, transcript, model)
@@ -131,8 +126,7 @@ fn run_one(
 	// challenge tree.
 	said := read_text(transcript)
 	peeked := (
-		said.contains("bench/agent/challenges")
-		or said.contains("hidden/cases.json")
+		said.contains("bench/agent/challenges") or said.contains("hidden/cases.json")
 	)
 	var g = grade(ch, lang, ws)
 	sol := f"{ws}/{lang.solution}"
@@ -154,29 +148,16 @@ fn run_one(
 	rec := RunRecord(
 		toolchain: toolchain.clone(),
 		skill: if skill == "e3b0c44298fc" { "" } else { skill.clone() },
-		run_id: run_id.clone(),
-		ts: now().unix_seconds(),
-		tag: tag.clone(),
-		challenge: ch.id.clone(),
-		category: ch.category.clone(),
-		tier: ch.tier,
-		language: lang.id.clone(),
-		harness: h.name(),
-		model: model.clone(),
-		usage: agent.usage.clone(),
-		wall_s: agent.wall_s,
-		exit_code: agent.exit_code,
-		timed_out: agent.timed_out,
-		builds: log.builds,
+		run_id: run_id.clone(), ts: now().unix_seconds(), tag: tag.clone(),
+		challenge: ch.id.clone(), category: ch.category.clone(), tier: ch.tier,
+		language: lang.id.clone(), harness: h.name(), model: model.clone(),
+		usage: agent.usage.clone(), wall_s: agent.wall_s, exit_code: agent.exit_code,
+		timed_out: agent.timed_out, builds: log.builds,
 		first_build_ok: log.first_build_ok,
-		first_build_fixed_ok: log.first_build_fixed_ok,
-		checks: log.checks,
-		examples_pass: log.examples_pass,
-		build_codes: log.build_codes.clone(),
-		build_errors: log.build_errors.clone(),
-		suspect_peek: peeked,
-		grade: g.clone(),
-		pass: g.pass,
+		first_build_fixed_ok: log.first_build_fixed_ok, checks: log.checks,
+		examples_pass: log.examples_pass, build_codes: log.build_codes.clone(),
+		build_errors: log.build_errors.clone(), suspect_peek: peeked, grade: g.clone(),
+		pass: g.pass
 	)
 	append_file(out_file, dumps_data(rec, 0) + "\n").wait().get()
 
@@ -224,14 +205,7 @@ fn work(items List[Job], harness String, o Options, tag String) Int {
 
 	for item in items {
 		rec := run_one(
-			item.challenge,
-			item.language,
-			h,
-			o.timeout,
-			o.keep,
-			o.out,
-			tag,
-			o.model,
+			item.challenge, item.language, h, o.timeout, o.keep, o.out, tag, o.model
 		)
 		verdict := if rec.pass { "PASS" } else { "FAIL" }
 		line := f"{verdict} {item.challenge.id} {item.language.id} {rec.grade.passed}/{rec.grade.total} turns={rec.usage.turns} cost=${rec.usage.cost_usd.to_fixed(3)} {rec.wall_s}s\n"
@@ -303,16 +277,14 @@ fn cmd_run(opts Options, oracle Bool) Int! {
 	var bad = 0
 	var running List[Promise[Int]] = []
 	for w in 0..jobs {
-		running.append(
-			spawn(
-				todo.entries().filter(e => e.index % jobs == w).map(
-					e => (e.value.clone())
-				),
-				h.name(),
-				o.clone(),
-				tag.clone(),
-			)
-		)
+		running.append(spawn(
+			todo.entries().filter(e => e.index % jobs == w).map(
+				e => (e.value.clone())
+			),
+			h.name(),
+			o.clone(),
+			tag.clone(),
+		))
 	}
 	for n in wait_all(running).get_or([]) { bad += n }
 	if oracle { remove(o.out, recursive: false).to_optional() }
@@ -320,10 +292,7 @@ fn cmd_run(opts Options, oracle Bool) Int! {
 }
 
 fn spawn(
-	move mine List[Job],
-	move me String,
-	move own Options,
-	move label String,
+	move mine List[Job], move me String, move own Options, move label String
 ) Promise[Int] {
 	return promise(() => ok(work(mine, me, own, label)))
 }
@@ -331,9 +300,8 @@ fn spawn(
 fn main() Int {
 	flags := [
 		Flag(
-			"challenges",
-			help: "comma list of ids or prefixes (default all)",
-			default: "",
+			"challenges", help: "comma list of ids or prefixes (default all)",
+			default: ""
 		),
 		Flag("languages", help: "comma list (default all)", default: ""),
 	]
@@ -343,22 +311,15 @@ fn main() Int {
 			Flag("model"),
 			Flag("repeat", FlagKind.Int, default: "1"),
 			Flag(
-				"jobs",
-				FlagKind.Int,
-				help: "runs in parallel",
-				default: "1",
+				"jobs", FlagKind.Int, help: "runs in parallel", default: "1"
 			),
 			Flag(
-				"timeout",
-				FlagKind.Int,
-				help: "agent wall-clock limit, seconds",
-				default: "900",
+				"timeout", FlagKind.Int, help: "agent wall-clock limit, seconds",
+				default: "900"
 			),
 			Flag("keep", FlagKind.Bool, help: "keep workspaces"),
 			Flag(
-				"tag",
-				help: "free-form label stored with each run",
-				default: "",
+				"tag", help: "free-form label stored with each run", default: ""
 			),
 			Flag("out", default: f"{root()}/results/runs.jsonl"),
 		]
@@ -368,21 +329,17 @@ fn main() Int {
 		about: "Agent-effectiveness benchmark runner",
 		children: [
 			command[Options](
-				name: "list",
-				about: "list challenges and languages",
-				run: o => cmd_list(o),
+				name: "list", about: "list challenges and languages",
+				run: o => cmd_list(o)
 			),
 			command[Options](
-				name: "run",
-				about: "run agents on challenges",
-				flags: run_flags,
-				run: o => cmd_run(o, false),
+				name: "run", about: "run agents on challenges", flags: run_flags,
+				run: o => cmd_run(o, false)
 			),
 			command[Options](
 				name: "oracle",
 				about: "run reference solutions through the grader (validates tests)",
-				flags: flags,
-				run: o => cmd_run(o, true),
+				flags: flags, run: o => cmd_run(o, true)
 			),
 		],
 	)

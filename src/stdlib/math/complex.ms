@@ -1,22 +1,111 @@
 import (
-	asinh,
-	atan2,
-	copy_sign,
-	cos,
-	cosh,
-	exp,
-	floor,
-	frexp,
-	hypot,
-	infinity,
-	ldexp,
-	log,
-	log1p,
-	sign_bit,
-	sin,
-	sinh,
-	sqrt
+	asinh, atan2, copy_sign, cos, cosh, exp, floor, frexp, hypot, infinity, ldexp, log,
+	log1p, sign_bit, sin, sinh, sqrt
 ) from "@std/math/math.ms"
+
+// The square root of the cases that need no scaling: an infinite or NaN part, or a zero
+// imaginary part; null otherwise.
+fn sqrt_special(z Complex) Complex? {
+	// An infinite imaginary part gives an infinite root whatever the real part is, even
+	// NaN; otherwise a NaN real part makes the whole root NaN.
+	if not z.im.is_finite() and not z.im.is_nan() {
+		return Complex(re: infinity, im: z.im)
+	}
+	if z.re.is_nan() { return Complex(re: z.re, im: z.re) }
+	if z.im != 0.0 { return null }
+	if z.re >= 0.0 { return Complex(re: sqrt(z.re), im: z.im) }
+
+	return Complex(re: 0.0, im: copy_sign(sqrt(-z.re), z.im))
+}
+
+// asin where a part is infinite.
+fn asin_infinite(z Complex) Complex? {
+	half_pi := 1.5707963267948966
+	if z.re.is_finite() and is_infinite_part(z.im) {
+		return Complex(re: copy_sign(0.0, z.re), im: z.im)
+	}
+	if is_infinite_part(z.re) and z.im.is_finite() {
+		return Complex(re: copy_sign(half_pi, z.re), im: copy_sign(infinity, z.im))
+	}
+	if is_infinite_part(z.re) and is_infinite_part(z.im) {
+		return Complex(re: copy_sign(half_pi / 2.0, z.re), im: z.im)
+	}
+
+	return null
+}
+
+// asin where a part is NaN.
+fn asin_nan(z Complex) Complex? {
+	if z.re == 0.0 and z.im.is_nan() { return Complex(re: z.re, im: z.im) }
+	if is_infinite_part(z.re) and z.im.is_nan() {
+		return Complex(re: z.im, im: -infinity)
+	}
+	if z.re.is_nan() and is_infinite_part(z.im) { return Complex(re: z.re, im: z.im) }
+
+	return null
+}
+
+// acos where a part is infinite.
+fn acos_infinite(z Complex) Complex? {
+	half_pi := 1.5707963267948966
+	if z.re.is_finite() and is_infinite_part(z.im) {
+		return Complex(re: half_pi, im: -z.im)
+	}
+
+	if is_infinite_part(z.re) and z.im.is_finite() {
+		real := if z.re > 0.0 { 0.0 } else { 2.0 * half_pi }
+		return Complex(re: real, im: -copy_sign(infinity, z.im))
+	}
+
+	if is_infinite_part(z.re) and is_infinite_part(z.im) {
+		real := if z.re > 0.0 { half_pi / 2.0 } else { 3.0 * half_pi / 2.0 }
+		return Complex(re: real, im: -z.im)
+	}
+
+	return null
+}
+
+// acos where a part is NaN.
+fn acos_nan(z Complex) Complex? {
+	half_pi := 1.5707963267948966
+	if z.re == 0.0 and z.im.is_nan() { return Complex(re: half_pi, im: z.im) }
+	if is_infinite_part(z.re) and z.im.is_nan() {
+		return Complex(re: z.im, im: infinity)
+	}
+	if z.re.is_nan() and is_infinite_part(z.im) {
+		return Complex(re: z.re, im: -z.im)
+	}
+
+	return null
+}
+
+// atan where the real or imaginary part is infinite and the other is not NaN.
+fn atan_infinite(z Complex) Complex? {
+	half_pi := 1.5707963267948966
+	if is_infinite_part(z.re) and not z.im.is_nan() {
+		return Complex(re: copy_sign(half_pi, z.re), im: copy_sign(0.0, z.im))
+	}
+	if (z.re.is_finite() or z.re.is_nan()) and is_infinite_part(z.im) {
+		return Complex(
+			re: if z.re.is_nan() { z.re } else { copy_sign(half_pi, z.re) },
+			im: copy_sign(0.0, z.im)
+		)
+	}
+
+	return null
+}
+
+// atan where an infinite real part meets a NaN imaginary part, or a NaN real part a
+// zero one.
+fn atan_nan(z Complex) Complex? {
+	half_pi := 1.5707963267948966
+	if is_infinite_part(z.re) and z.im.is_nan() {
+		return Complex(re: copy_sign(half_pi, z.re), im: 0.0)
+	}
+	if z.re.is_nan() and z.im == 0.0 { return Complex(re: z.re, im: z.im) }
+
+	return null
+}
 
 // A complex number with `Float` parts. It is plain data, so `.clone()` gives an
 // independent copy. Arithmetic uses named methods:
@@ -43,7 +132,7 @@ fn Complex.subtract(other Complex) Complex {
 fn Complex.multiply(other Complex) Complex {
 	return Complex(
 		re: self.re * other.re - self.im * other.im,
-		im: self.re * other.im + self.im * other.re,
+		im: self.re * other.im + self.im * other.re
 	)
 }
 
@@ -67,8 +156,7 @@ fn Complex.divide(other Complex) Complex {
 		and sn.is_finite()
 		and sd.is_finite()
 		and (
-			sn.max(sd) > 3.273390607896142e150
-			or sd < 3.054936363499605e-151
+			sn.max(sd) > 3.273390607896142e150 or sd < 3.054936363499605e-151
 			or sn > 0.0 and sn < 3.054936363499605e-151
 		)
 	) {
@@ -84,11 +172,11 @@ fn Complex.divide(other Complex) Complex {
 		quotient := smith_divide(
 			Complex(
 				re: ldexp(self.re, -numerator_exponent),
-				im: ldexp(self.im, -numerator_exponent),
+				im: ldexp(self.im, -numerator_exponent)
 			),
 			Complex(
 				re: ldexp(other.re, -divisor_exponent),
-				im: ldexp(other.im, -divisor_exponent),
+				im: ldexp(other.im, -divisor_exponent)
 			),
 		)
 		shift := numerator_exponent - divisor_exponent
@@ -155,8 +243,7 @@ fn Complex.exp() Complex {
 		var result = Complex(re: cos(self.im), im: sin(self.im))
 		for _step in 0..4 {
 			result = Complex(
-				re: product(result.re, quarter),
-				im: product(result.im, quarter),
+				re: product(result.re, quarter), im: product(result.im, quarter)
 			)
 		}
 		return result
@@ -173,10 +260,8 @@ fn Complex.log() Complex {
 	// log(m) = log(m/2) + ln 2.
 	if not modulus.is_finite() and self.re.is_finite() and self.im.is_finite() {
 		return Complex(
-			re: log(
-				hypot(self.re / 2.0, self.im / 2.0)
-			) + 0.6931471805599453,
-			im: self.phase(),
+			re: log(hypot(self.re / 2.0, self.im / 2.0)) + 0.6931471805599453,
+			im: self.phase()
 		)
 	}
 
@@ -185,17 +270,8 @@ fn Complex.log() Complex {
 
 // Returns the principal square root, with a non-negative real part.
 fn Complex.sqrt() Complex {
-	// An infinite imaginary part gives an infinite root whatever the real part is, even
-	// NaN; otherwise a NaN real part makes the whole root NaN.
-	if not self.im.is_finite() and not self.im.is_nan() {
-		return Complex(re: infinity, im: self.im)
-	}
-	if self.re.is_nan() { return Complex(re: self.re, im: self.re) }
-
-	if self.im == 0.0 {
-		if self.re >= 0.0 { return Complex(re: sqrt(self.re), im: self.im) }
-		return Complex(re: 0.0, im: copy_sign(sqrt(-self.re), self.im))
-	}
+	special := sqrt_special(self)
+	if special != null { return special }
 
 	modulus := self.abs()
 
@@ -224,7 +300,9 @@ fn Complex.sqrt() Complex {
 // `exp(exponent * log(self))`.
 fn Complex.pow(exponent Complex) Complex {
 	if self.re == 0.0 and self.im == 0.0 {
-		if exponent.re == 0.0 and exponent.im == 0.0 { return Complex(re: 1.0, im: 0.0) }
+		if exponent.re == 0.0 and exponent.im == 0.0 {
+			return Complex(re: 1.0, im: 0.0)
+		}
 		if exponent.re > 0.0 { return Complex(re: 0.0, im: 0.0) }
 
 		return Complex(re: infinity, im: 0.0)
@@ -233,14 +311,11 @@ fn Complex.pow(exponent Complex) Complex {
 	// A small integer exponent multiplies out exactly, where log and exp would round:
 	// (-7.25i)^1 is -7.25i, not 4.4e-16-7.25i.
 	if (
-		exponent.im == 0.0
-		and exponent.re.abs() <= 100.0
+		exponent.im == 0.0 and exponent.re.abs() <= 100.0
 		and exponent.re == floor(exponent.re)
 	) {
 		return integer_power(
-			self,
-			exponent.re.abs().truncate_to_int() or 0,
-			exponent.re < 0.0,
+			self, exponent.re.abs().truncate_to_int() or 0, exponent.re < 0.0
 		)
 	}
 
@@ -254,7 +329,7 @@ fn Complex.sin() Complex {
 
 	return Complex(
 		re: hyperbolic_product(sin(self.re), self.im, cosh(self.im)),
-		im: hyperbolic_product(cos(self.re), self.im, sinh(self.im)),
+		im: hyperbolic_product(cos(self.re), self.im, sinh(self.im))
 	)
 }
 
@@ -265,7 +340,7 @@ fn Complex.cos() Complex {
 
 	return Complex(
 		re: hyperbolic_product(cos(self.re), self.im, cosh(self.im)),
-		im: -hyperbolic_product(sin(self.re), self.im, sinh(self.im)),
+		im: -hyperbolic_product(sin(self.re), self.im, sinh(self.im))
 	)
 }
 
@@ -280,7 +355,7 @@ fn Complex.tan() Complex {
 	if self.im.abs() > 40.0 {
 		return Complex(
 			re: 2.0 * sin_double(self.re) * exp(-2.0 * self.im.abs()),
-			im: copy_sign(1.0, self.im),
+			im: copy_sign(1.0, self.im)
 		)
 	}
 
@@ -294,7 +369,7 @@ fn Complex.sinh() Complex {
 
 	return Complex(
 		re: hyperbolic_product(cos(self.im), self.re, sinh(self.re)),
-		im: hyperbolic_product(sin(self.im), self.re, cosh(self.re)),
+		im: hyperbolic_product(sin(self.im), self.re, cosh(self.re))
 	)
 }
 
@@ -305,7 +380,7 @@ fn Complex.cosh() Complex {
 
 	return Complex(
 		re: hyperbolic_product(cos(self.im), self.re, cosh(self.re)),
-		im: hyperbolic_product(sin(self.im), self.re, sinh(self.re)),
+		im: hyperbolic_product(sin(self.im), self.re, sinh(self.re))
 	)
 }
 
@@ -318,7 +393,7 @@ fn Complex.tanh() Complex {
 	if self.re.abs() > 40.0 {
 		return Complex(
 			re: copy_sign(1.0, self.re),
-			im: 2.0 * sin_double(self.im) * exp(-2.0 * self.re.abs()),
+			im: 2.0 * sin_double(self.im) * exp(-2.0 * self.re.abs())
 		)
 	}
 
@@ -336,15 +411,14 @@ fn Complex.asin() Complex {
 	// asinh(Im(conj(a) b)). The parts of 1-z and 1+z are built one by one so a -0
 	// imaginary part keeps its side of the branch cut.
 	if (
-		self.re.is_finite()
-		and self.im.is_finite()
+		self.re.is_finite() and self.im.is_finite()
 		and self.re.abs().max(self.im.abs()) <= 1.0
 	) {
 		low := Complex(re: 1.0 - self.re, im: -self.im).sqrt()
 		high := Complex(re: 1.0 + self.re, im: self.im).sqrt()
 		return Complex(
 			re: atan2(self.re, low.re * high.re - low.im * high.im),
-			im: asinh(low.re * high.im - low.im * high.re),
+			im: asinh(low.re * high.im - low.im * high.re)
 		)
 	}
 
@@ -387,7 +461,7 @@ fn Complex.acos() Complex {
 		high := Complex(re: 1.0 + self.re, im: self.im).sqrt()
 		return Complex(
 			re: 2.0 * atan2(low.re, high.re),
-			im: asinh(high.re * low.im - high.im * low.re),
+			im: asinh(high.re * low.im - high.im * low.re)
 		)
 	}
 
@@ -414,8 +488,7 @@ fn Complex.atan() Complex {
 	// Scaling avoids squares overflowing; near either pole keep the logs,
 	// whose separate magnitudes do not underflow like a squared distance.
 	if (
-		self.re.is_finite()
-		and self.im.is_finite()
+		self.re.is_finite() and self.im.is_finite()
 		and (self.im.abs() < 0.5 or magnitude > 2.0)
 	) {
 		scale := magnitude.max(1.0)
@@ -508,7 +581,9 @@ fn sin_special(z Complex) Complex? {
 fn cos_special(z Complex) Complex? {
 	if z.re == 0.0 and z.im.is_nan() { return Complex(re: z.im, im: 0.0) }
 	if z.re.is_nan() and z.im == 0.0 { return Complex(re: z.re, im: 0.0) }
-	if z.re.is_nan() and is_infinite_part(z.im) { return Complex(re: infinity, im: z.re) }
+	if z.re.is_nan() and is_infinite_part(z.im) {
+		return Complex(re: infinity, im: z.re)
+	}
 
 	return null
 }
@@ -527,7 +602,9 @@ fn tan_special(z Complex) Complex? {
 fn sinh_special(z Complex) Complex? {
 	if z.re == 0.0 and z.im.is_nan() { return Complex(re: z.re, im: z.im) }
 	if z.re.is_nan() and z.im == 0.0 { return Complex(re: z.re, im: z.im) }
-	if is_infinite_part(z.re) and z.im.is_nan() { return Complex(re: infinity, im: z.im) }
+	if is_infinite_part(z.re) and z.im.is_nan() {
+		return Complex(re: infinity, im: z.im)
+	}
 
 	return null
 }
@@ -535,7 +612,9 @@ fn sinh_special(z Complex) Complex? {
 fn cosh_special(z Complex) Complex? {
 	if z.re == 0.0 and z.im.is_nan() { return Complex(re: z.im, im: 0.0) }
 	if z.re.is_nan() and z.im == 0.0 { return Complex(re: z.re, im: 0.0) }
-	if is_infinite_part(z.re) and z.im.is_nan() { return Complex(re: infinity, im: z.im) }
+	if is_infinite_part(z.re) and z.im.is_nan() {
+		return Complex(re: infinity, im: z.im)
+	}
 
 	return null
 }
@@ -552,65 +631,24 @@ fn tanh_special(z Complex) Complex? {
 }
 
 fn asin_special(z Complex) Complex? {
-	half_pi := 1.5707963267948966
-	if z.re.is_finite() and is_infinite_part(z.im) {
-		return Complex(re: copy_sign(0.0, z.re), im: z.im)
-	}
-	if is_infinite_part(z.re) and z.im.is_finite() {
-		return Complex(re: copy_sign(half_pi, z.re), im: copy_sign(infinity, z.im))
-	}
-	if is_infinite_part(z.re) and is_infinite_part(z.im) {
-		return Complex(re: copy_sign(half_pi / 2.0, z.re), im: z.im)
-	}
-	if z.re == 0.0 and z.im.is_nan() { return Complex(re: z.re, im: z.im) }
-	if is_infinite_part(z.re) and z.im.is_nan() {
-		return Complex(re: z.im, im: -infinity)
-	}
-	if z.re.is_nan() and is_infinite_part(z.im) { return Complex(re: z.re, im: z.im) }
+	infinite := asin_infinite(z)
+	if infinite != null { return infinite }
 
-	return null
+	return asin_nan(z)
 }
 
 fn acos_special(z Complex) Complex? {
-	half_pi := 1.5707963267948966
-	if z.re.is_finite() and is_infinite_part(z.im) {
-		return Complex(re: half_pi, im: -z.im)
-	}
+	infinite := acos_infinite(z)
+	if infinite != null { return infinite }
 
-	if is_infinite_part(z.re) and z.im.is_finite() {
-		real := if z.re > 0.0 { 0.0 } else { 2.0 * half_pi }
-		return Complex(re: real, im: -copy_sign(infinity, z.im))
-	}
-
-	if is_infinite_part(z.re) and is_infinite_part(z.im) {
-		real := if z.re > 0.0 { half_pi / 2.0 } else { 3.0 * half_pi / 2.0 }
-		return Complex(re: real, im: -z.im)
-	}
-
-	if z.re == 0.0 and z.im.is_nan() { return Complex(re: half_pi, im: z.im) }
-	if is_infinite_part(z.re) and z.im.is_nan() { return Complex(re: z.im, im: infinity) }
-	if z.re.is_nan() and is_infinite_part(z.im) { return Complex(re: z.re, im: -z.im) }
-
-	return null
+	return acos_nan(z)
 }
 
 fn atan_special(z Complex) Complex? {
-	half_pi := 1.5707963267948966
-	if is_infinite_part(z.re) and not z.im.is_nan() {
-		return Complex(re: copy_sign(half_pi, z.re), im: copy_sign(0.0, z.im))
-	}
-	if (z.re.is_finite() or z.re.is_nan()) and is_infinite_part(z.im) {
-		return Complex(
-			re: if z.re.is_nan() { z.re } else { copy_sign(half_pi, z.re) },
-			im: copy_sign(0.0, z.im),
-		)
-	}
-	if is_infinite_part(z.re) and z.im.is_nan() {
-		return Complex(re: copy_sign(half_pi, z.re), im: 0.0)
-	}
-	if z.re.is_nan() and z.im == 0.0 { return Complex(re: z.re, im: z.im) }
+	infinite := atan_infinite(z)
+	if infinite != null { return infinite }
 
-	return null
+	return atan_nan(z)
 }
 
 // Multiplies two factors where one may be an overflowed (infinite) trig or hyperbolic
@@ -659,7 +697,7 @@ fn smith_divide(numerator, other Complex) Complex {
 		denominator := other.re + other.im * ratio
 		return Complex(
 			re: (numerator.re + numerator.im * ratio) / denominator,
-			im: (numerator.im - numerator.re * ratio) / denominator,
+			im: (numerator.im - numerator.re * ratio) / denominator
 		)
 	}
 
@@ -667,6 +705,6 @@ fn smith_divide(numerator, other Complex) Complex {
 	denominator := other.re * ratio + other.im
 	return Complex(
 		re: (numerator.re * ratio + numerator.im) / denominator,
-		im: (numerator.im * ratio - numerator.re) / denominator,
+		im: (numerator.im * ratio - numerator.re) / denominator
 	)
 }

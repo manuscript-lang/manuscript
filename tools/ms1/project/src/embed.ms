@@ -43,19 +43,15 @@ fn walk_embed_dir(root, relative String, var found List[FoundEntry]) Void! {
 			f"{relative}/{entry.name}"
 		}
 		if entry.symlink {
-			return error(
-				Error(
-					f"embedded {path} is a symbolic link; copy the file into the directory instead, since links are not followed"
-				)
-			)
+			return error(Error(
+				f"embedded {path} is a symbolic link; copy the file into the directory instead, since links are not followed"
+			))
 		}
 
 		source := join([root.clone(), path.clone()])
 		found.append(
 			FoundEntry(
-				path: path.clone(),
-				source: source,
-				directory: entry.directory,
+				path: path.clone(), source: source, directory: entry.directory
 			)
 		)
 		if entry.directory {
@@ -73,11 +69,9 @@ fn check_embed_case(found List[FoundEntry]) Void! {
 		folded := item.path.lower()
 		prev := seen.get(folded)
 		if prev != null {
-			return error(
-				Error(
-					f"embedded {item.path} and {prev} differ only by letter case; rename one so the program behaves the same on every filesystem"
-				)
-			)
+			return error(Error(
+				f"embedded {item.path} and {prev} differ only by letter case; rename one so the program behaves the same on every filesystem"
+			))
 		}
 
 		seen.add(folded, item.path.clone())
@@ -167,18 +161,14 @@ export fn generate_embed_module(name, directory String) String! {
 			too_big := data.length() > MAX_FILE_BYTES
 			total_bytes += data.length()
 			if too_big {
-				return error(
-					Error(
-						f"embedded {item.path} is larger than 16 MiB; keep large data outside the program"
-					)
-				)
+				return error(Error(
+					f"embedded {item.path} is larger than 16 MiB; keep large data outside the program"
+				))
 			}
 			if total_bytes > MAX_TOTAL_BYTES {
-				return error(
-					Error(
-						f"embedded {name} holds more than 64 MiB; keep large data outside the program"
-					)
-				)
+				return error(Error(
+					f"embedded {name} holds more than 64 MiB; keep large data outside the program"
+				))
 			}
 
 			loads.append(

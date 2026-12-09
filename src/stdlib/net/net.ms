@@ -10,11 +10,10 @@ import (
 	HttpClient,
 	HttpClientOptions,
 	HttpExchange,
-	HttpHeaders,
 	HttpMethod,
 	HttpServer,
 	HttpServerOptions,
-	headers,
+	RequestOptions,
 	native_handler from "@std/net/http.ms",
 	DnsKind, DnsRecord from "@std/net/ip.ms",
 	TlsInfo, TlsOptions from "@std/net/tls.ms",
@@ -33,8 +32,10 @@ import (
 	msstd_serve_rt_worker_adopt,
 	msstd_serve_rt_worker_close,
 	msstd_serve_rt_worker_new from "@std/internal/http.ms",
-	http_client_open, http_one_shot_request from "@std/internal/http_client.ms",
-	http_serving_new from "@std/internal/http_serve.ms",
+	CurlRequest,
+	http_client_open,
+	http_one_shot_request from "@std/internal/http_client.ms",
+	ServeConfig, http_serving_new from "@std/internal/http_serve.ms",
 	NativeConnection,
 	NativeDatagramSocket,
 	NativeListener,
@@ -75,7 +76,7 @@ import (
 	tls_info_of,
 	tls_listen,
 	tls_start from "@std/internal/net_tls.ms",
-	ws_dial from "@std/internal/ws.ms",
+	WsDialOptions, ws_dial from "@std/internal/ws_open.ms",
 )
 
 type ConnectionSource {
@@ -165,8 +166,7 @@ fn connection(move native NativeConnection) Connection {
 	return Connection(
 		input: ReadStream[Bytes](ConnectionSource(native)),
 		output: WriteStream[Bytes](ConnectionSink(other)),
-		info: ConnectionInfo(local, peer, tls),
-		native: upgradable,
+		info: ConnectionInfo(local, peer, tls), native: upgradable
 	)
 }
 
@@ -184,9 +184,7 @@ closed; ETIMEDOUT when `timeout` elapses; and EIO when the handshake or verifica
 connection.
 */
 export fn start_tls(
-	var plain Connection,
-	options TlsOptions = TlsOptions(),
-	timeout Duration? = null,
+	var plain Connection, options TlsOptions = TlsOptions(), timeout Duration? = null
 ) Connection! {
 	if options.server_name.is_empty() {
 		return error(Error("invalid input", kind: "EINVAL"))
@@ -201,9 +199,7 @@ export fn start_tls(
 // connection, consuming `plain` as `start_tls` does. `options` must hold a certificate
 // and key, otherwise EINVAL is returned; the other errors match `start_tls`.
 export fn accept_tls(
-	var plain Connection,
-	options TlsOptions = TlsOptions(),
-	timeout Duration? = null,
+	var plain Connection, options TlsOptions = TlsOptions(), timeout Duration? = null
 ) Connection! {
 	upgraded := tls_accept(plain.native, options, timeout)?
 	return ok(connection(upgraded))
@@ -273,8 +269,7 @@ fn datagram_socket(move native NativeDatagramSocket) DatagramSocket {
 	other := msstd_net_datagram_share(native)
 	return DatagramSocket(
 		input: ReadStream[Datagram](DatagramSource(native)),
-		output: WriteStream[Datagram](DatagramSink(other)),
-		address: address,
+		output: WriteStream[Datagram](DatagramSink(other)), address: address
 	)
 }
 
@@ -301,7 +296,7 @@ fn Listener.accept(timeout Duration? = null) Promise[Connection] {
 	owned_timeout := timeout.clone()
 	return promise(
 		() => accepted(native, owned_timeout),
-		options: PromiseOptions(placement: Placement.Here),
+		options: PromiseOptions(placement: Placement.Here)
 	)
 }
 
@@ -314,7 +309,7 @@ fn Listener.accept_pending(timeout Duration? = null) Promise[PendingConnection] 
 	owned_timeout := timeout.clone()
 	return promise(
 		() => accepted_pending(native, owned_timeout),
-		options: PromiseOptions(placement: Placement.Here),
+		options: PromiseOptions(placement: Placement.Here)
 	)
 }
 
@@ -394,9 +389,7 @@ fn Network.close() Void {
 // empty) for `tls.server_name`, with at least TLS 1.2; an empty `server_name` or
 // invalid options return EINVAL. `timeout` bounds the whole attempt.
 fn Network.connect(
-	address String,
-	tls TlsOptions? = null,
-	timeout Duration? = null,
+	address String, tls TlsOptions? = null, timeout Duration? = null
 ) Connection! {
 	options := tls
 
@@ -436,9 +429,7 @@ fn Network.listen(address String) Listener! {
 // accepted connection, within `timeout` when supplied.
 // `options` must hold a certificate and key, otherwise EINVAL is returned.
 fn Network.listen_tls(
-	address String,
-	options TlsOptions,
-	timeout Duration? = null,
+	address String, options TlsOptions, timeout Duration? = null
 ) Listener! {
 	return ok(Listener(native: tls_listen(self.native, address, options)?))
 }
@@ -463,35 +454,25 @@ fn Network.lookup(name String, options DnsOptions = DnsOptions()) List[String]! 
 // returned, not followed, and no cookies or proxy settings apply. A body over
 // `options.max_bytes` returns EOVERFLOW; error statuses are ordinary responses.
 fn Network.request(
-	method HttpMethod,
-	url String,
-	body Writable = "",
-	options RequestOptions = RequestOptions(),
+	method HttpMethod, url String, body Writable = "",
+	options RequestOptions = RequestOptions()
 ) ClientResponse! {
+	request := CurlRequest(
+		method: method.to_string(), max_response_bytes: options.max_bytes,
+		timeout: options.timeout.clone()
+	)
 	return http_one_shot_request(
-		self.native,
-		method.to_string(),
-		url,
-		options.headers,
-		body.as_bytes(),
-		options.max_bytes,
-		options.timeout,
+		self.native, url, request, options.headers, body.as_bytes()
 	)
 }
 
 // Looks up DNS records of one `kind` for `name`; each record carries that kind.
 // `options.max_records` and `options.timeout` apply as for `lookup`.
 fn Network.resolve_dns(
-	name String,
-	kind DnsKind,
-	options DnsOptions = DnsOptions(),
+	name String, kind DnsKind, options DnsOptions = DnsOptions()
 ) List[DnsRecord]! {
 	return net_resolve_dns(
-		self.native,
-		name,
-		kind,
-		options.max_records,
-		options.timeout,
+		self.native, name, kind, options.max_records, options.timeout
 	)
 }
 
@@ -502,9 +483,7 @@ fn Network.resolve_dns(
 // derived restriction can only narrow its parent, and closing the parent closes the
 // child. Invalid host or CIDR text returns EINVAL.
 fn Network.restrict(
-	hosts List[String],
-	cidrs List[String] = [],
-	allow_listen Bool = false,
+	hosts List[String], cidrs List[String] = [], allow_listen Bool = false
 ) Network! {
 	return ok(Network(native: net_restrict(self.native, hosts, cidrs, allow_listen)?))
 }
@@ -514,8 +493,7 @@ fn Network.restrict(
 // `Host`, and `Sec-WebSocket-*` cannot be set. A server that selects a subprotocol
 // that was not offered fails the handshake. Failures are `Error` values.
 fn Network.web_socket(
-	url String,
-	options WebSocketOptions = WebSocketOptions(),
+	url String, options WebSocketOptions = WebSocketOptions()
 ) WebSocket! {
 	to := options.timeout
 	var timeout_ns Int? = null
@@ -523,16 +501,12 @@ fn Network.web_socket(
 		timeout_ns = to.to_nanoseconds()
 	}
 
-	native := ws_dial(
-		self.native,
-		url,
-		options.headers,
-		options.subprotocols,
-		options.tls,
-		options.compression,
-		options.max_message_bytes,
-		timeout_ns,
-	)?
+	dial := WsDialOptions(
+		headers: options.headers.clone(), subprotocols: options.subprotocols.clone(),
+		tls: options.tls.clone(), compression: options.compression,
+		max_message_bytes: options.max_message_bytes, timeout_ns: timeout_ns
+	)
+	native := ws_dial(self.native, url, dial)?
 	return ok(web_socket_from(native))
 }
 
@@ -542,21 +516,6 @@ fn Network.web_socket(
 // address that is not an IP literal with a port returns EINVAL.
 fn Network.with_resolver(address String) Network! {
 	return ok(Network(native: net_with_resolver(self.native, address)?))
-}
-
-/*
-Per-call settings of a buffered `request`: the headers to send, a bound on the response body, and a time budget.
-*/
-export type RequestOptions {
-	// The header fields to send with the request; empty by default. Transport headers
-	// such as `Host` and `Content-Length` are set by the request itself.
-	headers HttpHeaders = headers()
-	// Largest accepted response body in bytes. A longer body returns EOVERFLOW; null
-	// sets no limit.
-	max_bytes Int? = null
-	// Time budget for the whole request; ETIMEDOUT when it elapses. null waits
-	// indefinitely.
-	timeout Duration? = null
 }
 
 // Per-call settings of a DNS query: how many records to accept and a time budget.
@@ -591,16 +550,14 @@ export fn bind_datagram(address String) DatagramSocket! {
 // invalid options give EINVAL. `timeout` bounds the whole attempt.
 // ms: effect std.net.connect
 export fn connect(
-	address String,
-	tls TlsOptions? = null,
-	timeout Duration? = null,
+	address String, tls TlsOptions? = null, timeout Duration? = null
 ) Promise[Connection] {
 	owned_address := address.clone()
 	owned_tls := tls.clone()
 	owned_timeout := timeout.clone()
 	return promise(
 		() => host_network().connect(owned_address, owned_tls, owned_timeout),
-		options: PromiseOptions(placement: Placement.Here),
+		options: PromiseOptions(placement: Placement.Here)
 	)
 }
 
@@ -613,7 +570,7 @@ export fn connect_unix(path String, timeout Duration? = null) Promise[Connection
 	owned_timeout := timeout.clone()
 	return promise(
 		() => host_network().connect_unix(owned_path, owned_timeout),
-		options: PromiseOptions(placement: Placement.Here),
+		options: PromiseOptions(placement: Placement.Here)
 	)
 }
 
@@ -639,9 +596,7 @@ export fn listen(address String) Listener! {
 // `options` must hold a certificate and key, otherwise EINVAL is returned.
 // ms: effect std.net.listen
 export fn listen_tls(
-	address String,
-	options TlsOptions,
-	timeout Duration? = null,
+	address String, options TlsOptions, timeout Duration? = null
 ) Listener! {
 	return host_network().listen_tls(address, options, timeout)
 }
@@ -669,10 +624,8 @@ export fn lookup(name String, options DnsOptions = DnsOptions()) List[String]! {
 // `options.max_bytes` returns EOVERFLOW; error statuses are ordinary responses.
 // ms: effect std.net.connect
 export fn request(
-	method HttpMethod,
-	url String,
-	body Writable = "",
-	options RequestOptions = RequestOptions(),
+	method HttpMethod, url String, body Writable = "",
+	options RequestOptions = RequestOptions()
 ) ClientResponse! {
 	return host_network().request(method, url, body, options)
 }
@@ -681,9 +634,7 @@ export fn request(
 // `options.max_records` and `options.timeout` apply as for `lookup`.
 // ms: effect std.net.connect
 export fn resolve_dns(
-	name String,
-	kind DnsKind,
-	options DnsOptions = DnsOptions(),
+	name String, kind DnsKind, options DnsOptions = DnsOptions()
 ) List[DnsRecord]! {
 	return host_network().resolve_dns(name, kind, options)
 }
@@ -695,9 +646,7 @@ export fn resolve_dns(
 // derived restriction can only narrow its parent, and closing the parent closes the
 // child. Invalid host or CIDR text returns EINVAL.
 export fn restrict(
-	hosts List[String],
-	cidrs List[String] = [],
-	allow_listen Bool = false,
+	hosts List[String], cidrs List[String] = [], allow_listen Bool = false
 ) Network! {
 	return host_network().restrict(hosts, cidrs, allow_listen)
 }
@@ -729,17 +678,13 @@ export fn serve(
 	move handler fn(var HttpExchange) Void!,
 	options HttpServerOptions = HttpServerOptions()
 ) HttpServer! {
-	serving := http_serving_new(
-		address,
-		options.max_requests,
-		options.max_body_bytes,
-		options.max_response_bytes,
-		options.max_header_bytes,
-		options.timeout,
-		options.grace,
-		options.tls,
-		native_handler(handler),
-	)?
+	config := ServeConfig(
+		max_requests: options.max_requests, max_body_bytes: options.max_body_bytes,
+		max_response_bytes: options.max_response_bytes,
+		max_header_bytes: options.max_header_bytes, timeout: options.timeout.clone(),
+		grace: options.grace.clone(), tls: options.tls.clone()
+	)
+	serving := http_serving_new(address, config, native_handler(handler))?
 	bound := msstd_serve_rt_address(serving)
 	listening := ServingHandle(serving: serving)
 
@@ -846,12 +791,11 @@ fn accept_loop(listening ServingHandle, count Int) Void! {
 // captures, so the share of the serving and the pipe belong to the worker for as long
 // as it runs.
 fn start_worker(
-	move spec NativeWorkerSpec,
-	move input Pipe[NativeAccepted],
+	move spec NativeWorkerSpec, move input Pipe[NativeAccepted]
 ) Promise[Void] {
 	return promise(
 		() => serve_worker(spec, input),
-		options: PromiseOptions(placement: Placement.Spread),
+		options: PromiseOptions(placement: Placement.Spread)
 	)
 }
 
@@ -880,8 +824,7 @@ fn serve_worker(spec NativeWorkerSpec, input Pipe[NativeAccepted]) Void! {
 // offered fails the handshake. Failures are `Error` values.
 // ms: effect std.net.connect
 export fn web_socket(
-	url String,
-	options WebSocketOptions = WebSocketOptions(),
+	url String, options WebSocketOptions = WebSocketOptions()
 ) WebSocket! {
 	return host_network().web_socket(url, options)
 }

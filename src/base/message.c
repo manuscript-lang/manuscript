@@ -15,12 +15,8 @@ MsSpan ms_message_take_builder(MsArena *arena, MsStrBuild *builder) {
 
 MsSpan ms_message_join(MsArena *arena, const MsSpan *parts, size_t count) {
   size_t total = 0;
-  for (size_t index = 0; index < count; index++) {
-    total += parts[index].len;
-  }
-  if (total == 0) {
-    return ms_span_of(NULL, 0);
-  }
+  for (size_t index = 0; index < count; index++) total += parts[index].len;
+  if (total == 0) return ms_span_of(NULL, 0);
   uint8_t *dst = ms_arena_alloc(arena, total, 1);
   size_t at = 0;
   for (size_t index = 0; index < count; index++) {
@@ -33,36 +29,20 @@ MsSpan ms_message_join(MsArena *arena, const MsSpan *parts, size_t count) {
 }
 
 MsSpan ms_message_lowered(MsArena *arena, MsSpan text) {
-  if (text.len == 0) {
-    return ms_span_of(NULL, 0);
-  }
+  if (text.len == 0) return ms_span_of(NULL, 0);
   uint8_t *dst = ms_arena_alloc(arena, text.len, 1);
-  for (size_t i = 0; i < text.len; i++) {
-    dst[i] = ms_ascii_to_lower(text.ptr[i]);
-  }
+  for (size_t i = 0; i < text.len; i++) dst[i] = ms_ascii_to_lower(text.ptr[i]);
   return ms_span_of(dst, text.len);
 }
 
 static void append_conversion(MsStrBuild *builder, char conversion, va_list *arguments) {
   switch (conversion) {
-  case 's':
-    ms_strbuild_append_text(builder, va_arg(*arguments, const char *));
-    return;
-  case 'S':
-    ms_strbuild_append(builder, *va_arg(*arguments, const MsSpan *));
-    return;
-  case 'z':
-    ms_strbuild_append_u64(builder, va_arg(*arguments, size_t));
-    return;
-  case 'u':
-    ms_strbuild_append_u64(builder, va_arg(*arguments, unsigned));
-    return;
-  case 'c':
-    ms_strbuild_append_byte(builder, (uint8_t)va_arg(*arguments, int));
-    return;
-  default:
-    ms_strbuild_append_byte(builder, (uint8_t)conversion);
-    return;
+    case 's': ms_strbuild_append_text(builder, va_arg(*arguments, const char *)); return;
+    case 'S': ms_strbuild_append(builder, *va_arg(*arguments, const MsSpan *)); return;
+    case 'z': ms_strbuild_append_u64(builder, va_arg(*arguments, size_t)); return;
+    case 'u': ms_strbuild_append_u64(builder, va_arg(*arguments, unsigned)); return;
+    case 'c': ms_strbuild_append_byte(builder, (uint8_t)va_arg(*arguments, int)); return;
+    default: ms_strbuild_append_byte(builder, (uint8_t)conversion); return;
   }
 }
 

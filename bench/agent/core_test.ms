@@ -44,7 +44,9 @@ test "every challenge is complete" {
 			// Large challenges: Go oracle only, no per-language references.
 			if glob(f"{ch.dir}/oracle", GlobOptions(patterns: ["*.ref"])).get_or(
 				[]
-			).is_empty() { fail(f"{ch.id}: empty oracle")? }
+			).is_empty() {
+				fail(f"{ch.id}: empty oracle")?
+			}
 			continue
 		}
 
@@ -59,7 +61,7 @@ test "every challenge is complete" {
 test "claude code parse" {
 	lines := [
 		"{\"type\": \"assistant\"}",
-		"{\"type\": \"result\", \"num_turns\": 7, \"total_cost_usd\": 0.5, \"usage\": {\"input_tokens\": 10, \"output_tokens\": 20, \"cache_read_input_tokens\": 100, \"cache_creation_input_tokens\": 5}}"
+		"{\"type\": \"result\", \"num_turns\": 7, \"total_cost_usd\": 0.5, \"usage\": {\"input_tokens\": 10, \"output_tokens\": 20, \"cache_read_input_tokens\": 100, \"cache_creation_input_tokens\": 5}}",
 	]
 	u := ClaudeCode().parse(lines.join("\n"))
 	expect_equal(u.tokens_in, 10)?
@@ -102,7 +104,7 @@ test "json layout matches json.dumps" {
 	doc := parse("[{\"a\": \"é\\n\", \"b\": [], \"c\": {}}, 1]").get_or(JsonValue.Null)
 	expect_equal(
 		dumps(doc, 1),
-		"[\n {\n  \"a\": \"\\u00e9\\n\",\n  \"b\": [],\n  \"c\": {}\n },\n 1\n]",
+		"[\n {\n  \"a\": \"\\u00e9\\n\",\n  \"b\": [],\n  \"c\": {}\n },\n 1\n]"
 	)?
 	expect_equal(dumps(doc, 0), "[{\"a\": \"\\u00e9\\n\", \"b\": [], \"c\": {}}, 1]")?
 }

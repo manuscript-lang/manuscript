@@ -46,12 +46,36 @@ bool ms_sys_fault_handler_install(MsSysFaultFn callback) {
 
 /* ---- descriptor and pipe readiness ---- */
 
-bool ms_sys_fd_get_nonblocking(int fd, bool *on) { (void)fd; (void)on; return false; }
-bool ms_sys_fd_set_nonblocking(int fd, bool on) { (void)fd; (void)on; return false; }
-bool ms_sys_fd_wait_readable(int fd, int64_t timeout_ns) { (void)fd; (void)timeout_ns; return false; }
-bool ms_sys_fd_ready(int fd, bool writes, bool *ready) { (void)fd; (void)writes; *ready = true; return false; }
-bool ms_sys_fd_wait_any(MsSysFdWait *entries, size_t count) { (void)entries; (void)count; return false; }
-bool ms_sys_wake_open(int fds[2]) { (void)fds; return false; }
+bool ms_sys_fd_get_nonblocking(int fd, bool *on) {
+  (void)fd;
+  (void)on;
+  return false;
+}
+bool ms_sys_fd_set_nonblocking(int fd, bool on) {
+  (void)fd;
+  (void)on;
+  return false;
+}
+bool ms_sys_fd_wait_readable(int fd, int64_t timeout_ns) {
+  (void)fd;
+  (void)timeout_ns;
+  return false;
+}
+bool ms_sys_fd_ready(int fd, bool writes, bool *ready) {
+  (void)fd;
+  (void)writes;
+  *ready = true;
+  return false;
+}
+bool ms_sys_fd_wait_any(MsSysFdWait *entries, size_t count) {
+  (void)entries;
+  (void)count;
+  return false;
+}
+bool ms_sys_wake_open(int fds[2]) {
+  (void)fds;
+  return false;
+}
 void ms_sys_wake_send(int write_fd) { (void)write_fd; }
 void ms_sys_wake_drain(int read_fd) { (void)read_fd; }
 void ms_sys_wake_close(const int fds[2]) { (void)fds; }
@@ -74,12 +98,17 @@ static double seconds_of(int64_t seconds, int64_t nanos) { return (double)second
 int ms_sys_fs_set_times(const char *path, int64_t as, int64_t an, int64_t ms, int64_t mn, bool follow) {
   uv_fs_t request;
   const double a = seconds_of(as, an), m = seconds_of(ms, mn);
-  const int code = follow ? uv_fs_utime(NULL, &request, path, a, m, NULL) : uv_fs_lutime(NULL, &request, path, a, m, NULL);
+  const int code =
+      follow ? uv_fs_utime(NULL, &request, path, a, m, NULL) : uv_fs_lutime(NULL, &request, path, a, m, NULL);
   uv_fs_req_cleanup(&request);
   return code;
 }
 
-int ms_sys_fs_chmod_link(const char *path, uint32_t mode) { (void)path; (void)mode; return UV_ENOTSUP; }
+int ms_sys_fs_chmod_link(const char *path, uint32_t mode) {
+  (void)path;
+  (void)mode;
+  return UV_ENOTSUP;
+}
 
 int ms_sys_fs_set_times_fd(int fd, int64_t as, int64_t an, int64_t ms, int64_t mn) {
   uv_fs_t request;
@@ -92,12 +121,16 @@ int ms_sys_fs_try_lock(int fd, bool exclusive, bool *taken) {
   const HANDLE handle = (HANDLE)uv_get_osfhandle(fd);
   if (handle == INVALID_HANDLE_VALUE) return UV_EBADF;
   OVERLAPPED range = {0};
-  if (LockFileEx(handle, LOCKFILE_FAIL_IMMEDIATELY | (exclusive ? LOCKFILE_EXCLUSIVE_LOCK : 0), 0, MAXDWORD, MAXDWORD, &range)) {
+  if (LockFileEx(handle, LOCKFILE_FAIL_IMMEDIATELY | (exclusive ? LOCKFILE_EXCLUSIVE_LOCK : 0), 0, MAXDWORD, MAXDWORD,
+                 &range)) {
     *taken = true;
     return 0;
   }
   const DWORD err = GetLastError();
-  if (err == ERROR_LOCK_VIOLATION) { *taken = false; return 0; }
+  if (err == ERROR_LOCK_VIOLATION) {
+    *taken = false;
+    return 0;
+  }
   return uv_translate_sys_error((int)err);
 }
 
@@ -108,8 +141,15 @@ int ms_sys_fs_unlock(int fd) {
   return UnlockFileEx(handle, 0, MAXDWORD, MAXDWORD, &range) ? 0 : uv_translate_sys_error((int)GetLastError());
 }
 
-bool ms_sys_fs_waitable(int fd) { (void)fd; return false; }
-int ms_sys_fs_clone_file(int output, int input) { (void)output; (void)input; return UV_ENOTSUP; }
+bool ms_sys_fs_waitable(int fd) {
+  (void)fd;
+  return false;
+}
+int ms_sys_fs_clone_file(int output, int input) {
+  (void)output;
+  (void)input;
+  return UV_ENOTSUP;
+}
 bool ms_sys_fs_watch_recursive(void) { return true; }
 bool ms_sys_fs_watch_names_self(void) { return false; }
 bool ms_sys_fs_watch_drops_batches(void) { return true; }
@@ -142,8 +182,10 @@ int ms_sys_fs_refine_error(int code, const char *path, size_t length) {
   size_t units = 0;
   for (size_t at = 0; at < length; at++) {
     const unsigned char byte = (unsigned char)path[at];
-    if (byte == '/' || byte == '\\') units = 0;
-    else if ((byte & 0xC0) != 0x80) units += byte >= 0xF0 ? 2 : 1;
+    if (byte == '/' || byte == '\\')
+      units = 0;
+    else if ((byte & 0xC0) != 0x80)
+      units += byte >= 0xF0 ? 2 : 1;
     if (units > COMPONENT_LIMIT) return UV_ENAMETOOLONG;
   }
   return code;
@@ -152,9 +194,8 @@ int ms_sys_fs_refine_error(int code, const char *path, size_t length) {
 static bool names_directory(const char *target, const char *path) {
   const bool rooted = target[0] == '/' || target[0] == '\\' || (target[0] != '\0' && target[1] == ':');
   const char *sep = NULL;
-  for (const char *at = path; *at != '\0'; at++) {
+  for (const char *at = path; *at != '\0'; at++)
     if (*at == '/' || *at == '\\') sep = at;
-  }
   MsStrBuild joined = ms_strbuild_new();
   MsOsText text = {0};
   const char *resolved = target;
@@ -174,7 +215,8 @@ static bool names_directory(const char *target, const char *path) {
 
 int ms_sys_fs_symlink(const char *target, const char *path) {
   uv_fs_t request;
-  const int code = uv_fs_symlink(NULL, &request, target, path, names_directory(target, path) ? UV_FS_SYMLINK_DIR : 0, NULL);
+  const int code =
+      uv_fs_symlink(NULL, &request, target, path, names_directory(target, path) ? UV_FS_SYMLINK_DIR : 0, NULL);
   uv_fs_req_cleanup(&request);
   return code;
 }

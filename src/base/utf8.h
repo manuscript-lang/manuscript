@@ -18,9 +18,7 @@ typedef struct MsRune {
 MsRune ms_utf8_decode_multi(const uint8_t *s, size_t n);
 
 static inline MsRune ms_utf8_decode(const uint8_t *s, size_t n) {
-  if (s[0] < 0x80) {
-    return (MsRune){s[0], 1};
-  }
+  if (s[0] < 0x80) return (MsRune){s[0], 1};
   return ms_utf8_decode_multi(s, n);
 }
 
@@ -58,18 +56,14 @@ static inline size_t ms_utf8_invalid_at(const uint8_t *s, size_t n) {
       }
     }
     const MsRune scalar = ms_utf8_decode(s + at, n - at);
-    if (scalar.rune == MS_RUNE_ERROR && scalar.width == 1) {
-      return at;
-    }
+    if (scalar.rune == MS_RUNE_ERROR && scalar.width == 1) return at;
     at += scalar.width;
   }
   return n;
 }
 
 /* Whether the n bytes at s are well-formed UTF-8. */
-static inline bool ms_utf8_is_valid(const uint8_t *s, size_t n) {
-  return ms_utf8_invalid_at(s, n) == n;
-}
+static inline bool ms_utf8_is_valid(const uint8_t *s, size_t n) { return ms_utf8_invalid_at(s, n) == n; }
 
 /* Whether every byte is ASCII. */
 bool ms_utf8_is_ascii(const uint8_t *s, size_t n);

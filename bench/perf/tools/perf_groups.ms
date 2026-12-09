@@ -25,36 +25,32 @@ export fn parse_groups(text String) List[Group]! {
 	var seen = Set[String]()
 
 	for line in text.split("\n") {
-		if line.trim() == "" or line.starts_with(
-			"#"
-		) { continue }
+		if line.trim() == "" or line.starts_with("#") { continue }
 
 		parts := line.split(" | ")
-		if parts.length() != 5 { return invalid(f"groups.txt: want five fields: {line}") }
+		if parts.length() != 5 {
+			return invalid(f"groups.txt: want five fields: {line}")
+		}
 
 		name := field(parts[0])
 		area := field(parts[1])
 		kind := field(parts[2])
-		if not KINDS.contains(
-			kind
-		) { return invalid(f"groups.txt: unknown kind {kind} for {name}") }
-		if seen.contains(
-			name
-		) { return invalid(f"groups.txt: duplicate group {name}") }
+		if not KINDS.contains(kind) {
+			return invalid(f"groups.txt: unknown kind {kind} for {name}")
+		}
+		if seen.contains(name) {
+			return invalid(f"groups.txt: duplicate group {name}")
+		}
 
 		seen.add(name.clone())
 
 		command := field(parts[3])
 		results := field(parts[4])
-		groups.append(
-			Group(
-				name: name,
-				area: area,
-				kind: kind,
-				command: if command == "-" { "" } else { command },
-				results: if results == "-" { "" } else { results },
-			)
-		)
+		groups.append(Group(
+			name: name, area: area, kind: kind,
+			command: if command == "-" { "" } else { command },
+			results: if results == "-" { "" } else { results }
+		))
 	}
 
 	return ok(groups)
@@ -86,9 +82,7 @@ export fn commands(group Group, binary String, samples Int) List[List[String]] {
 
 // The first path component of a results entry, or "" for none.
 export fn top(path String) String {
-	if path == "" or path.starts_with(
-		"../"
-	) { return "" }
+	if path == "" or path.starts_with("../") { return "" }
 	return path.split("#")[0].split("/")[0].clone()
 }
 
@@ -107,11 +101,7 @@ export fn layout_problems(groups List[Group], entries List[String]) List[String]
 	}
 
 	for entry in entries {
-		if OWN.contains(
-			entry
-		) or known.contains(
-			entry
-		) { continue }
+		if OWN.contains(entry) or known.contains(entry) { continue }
 
 		problems.append(
 			f"{entry} is not a group or a results page of one: add it to groups.txt or delete it"

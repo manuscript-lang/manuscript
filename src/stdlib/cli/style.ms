@@ -105,13 +105,10 @@ fn rgb_to_indexed(red, green, blue Int) Int {
 	gray := clamp((average - 8 + 5) / 10, 0, 23)
 	gray_level := 8 + 10 * gray
 	cube_error := (
-		(levels[r] - red).abs()
-		+ (levels[g] - green).abs()
-		+ (levels[b] - blue).abs()
+		(levels[r] - red).abs() + (levels[g] - green).abs() + (levels[b] - blue).abs()
 	)
 	gray_error := (
-		(gray_level - red).abs()
-		+ (gray_level - green).abs()
+		(gray_level - red).abs() + (gray_level - green).abs()
 		+ (gray_level - blue).abs()
 	)
 	if gray_error < cube_error { return 232 + gray }
@@ -177,37 +174,28 @@ fn color_codes(color Color, base, colors Int) String {
 	}
 }
 
+// The SGR codes for the attributes `style` turns on.
+fn attribute_codes(style Style) List[String] {
+	var codes = List[String]()
+	if style.bold { codes.append("1") }
+	if style.dim { codes.append("2") }
+	if style.italic { codes.append("3") }
+	if style.underline { codes.append("4") }
+	if style.reverse { codes.append("7") }
+	if style.strikethrough { codes.append("9") }
+	return codes
+}
+
 // The escape sequence that starts `style` for a terminal with `colors` colors, or ""
 // when it changes nothing.
 export fn style_start(style Style, colors Int) String {
 	if colors <= 0 { return "" }
 
-	var codes = List[String]()
-	if style.bold {
-		codes.append("1")
-	}
-	if style.dim {
-		codes.append("2")
-	}
-	if style.italic {
-		codes.append("3")
-	}
-	if style.underline {
-		codes.append("4")
-	}
-	if style.reverse {
-		codes.append("7")
-	}
-	if style.strikethrough { codes.append("9") }
-
+	var codes = attribute_codes(style)
 	foreground := color_codes(style.foreground, 30, colors)
 	background := color_codes(style.background, 40, colors)
-	if not foreground.is_empty() {
-		codes.append(foreground)
-	}
-	if not background.is_empty() {
-		codes.append(background)
-	}
+	if not foreground.is_empty() { codes.append(foreground) }
+	if not background.is_empty() { codes.append(background) }
 	if codes.is_empty() { return "" }
 
 	return f"{esc}[{codes.join(";")}m"
@@ -263,50 +251,114 @@ fn char_width(c String) Int {
 	return c.display_width().get_or(1)
 }
 
+// The end of a CSI sequence that starts at `at`, or `at` when it is incomplete.
+fn csi_end(cs List[String], at Int) Int {
+	count := cs.length()
+	var j = at + 2
+	while j < count and "0123456789:;<=>?".contains(cs[j]) {
+		j += 1
+	}
+	while j < count and " !\"#$%&'()*+,-/".contains(cs[j]) {
+		j += 1
+	}
+	if j < count and csi_final.contains(cs[j]) { return j + 1 }
+
+	return at
+}
+
+// The end of an OSC sequence that starts at `at` and ends in BEL or ST, or `at` when it
+// is incomplete.
+fn osc_end(cs List[String], at Int) Int {
+	count := cs.length()
+	var j = at + 2
+
+	while j < count {
+		if cs[j] == "\u{7}" { return j + 1 }
+
+		if cs[j] == esc {
+			if j + 1 < count and cs[j + 1] == "\\" { return j + 2 }
+			return at
+		}
+
+		j += 1
+	}
+
+	return at
+}
+
 // The index just past the escape sequence that starts at `at` in `cs`, or `at` when
 // what follows the escape character is not a complete sequence. The grammar is the one
 // `strip_ansi` removes: CSI, OSC ending in BEL or ST, and two-byte escapes.
 fn escape_end(cs List[String], at Int) Int {
-	count := cs.length()
-	if at + 1 >= count { return at }
+	if at + 1 >= cs.length() { return at }
 
 	kind := cs[at + 1]
-
-	if kind == "[" {
-		var j = at + 2
-		while j < count and "0123456789:;<=>?".contains(cs[j]) {
-			j += 1
-		}
-		while j < count and " !\"#$%&'()*+,-/".contains(cs[j]) {
-			j += 1
-		}
-		if j < count and csi_final.contains(cs[j]) { return j + 1 }
-
-		return at
-	}
-
-	if kind == "]" {
-		var j = at + 2
-
-		while j < count {
-			if cs[j] == "\u{7}" { return j + 1 }
-
-			if cs[j] == esc {
-				if j + 1 < count and cs[j + 1] == "\\" { return j + 2 }
-				return at
-			}
-
-			j += 1
-		}
-
-		return at
-	}
-
+	if kind == "[" { return csi_end(cs, at) }
+	if kind == "]" { return osc_end(cs, at) }
 	if "0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ\\^_`abcdefghijklmnopqrstuvwxyz{|}~".contains(
 		kind
-	) { return (at + 2) }
+	) {
+		return at + 2
+	}
 
 	return at
+}
+
+// The text of `cs` from `at` up to `end`.
+fn joined_chars(cs List[String], at, end Int) String {
+	var text = ""
+	for k in at..end {
+		text += cs[k]
+	}
+	return text
+}
+
+// The style sequences in force after `sequence`: a reset clears them and a color or
+// attribute sequence adds to them.
+fn track_style(active, sequence String) String {
+	if sequence == f"{esc}[0m" or sequence == f"{esc}[m" { return "" }
+	if sequence.starts_with(f"{esc}[") and sequence.ends_with("m") {
+		return active + sequence
+	}
+
+	return active.clone()
+}
+
+// Wraps one line into rows of at most `room` columns, appending them to `out`.
+fn wrap_line(line String, room Int, var out List[String]) Void {
+	cs := line.chars()
+	var row = ""
+	var used = 0
+	var active = ""
+	var at = 0
+
+	while at < cs.length() {
+		c := cs[at]
+		end := if c == esc { escape_end(cs, at) } else { at }
+
+		if end > at {
+			sequence := joined_chars(cs, at, end)
+			row += sequence
+			active = track_style(active, sequence)
+			at = end
+			continue
+		}
+
+		w := char_width(c)
+
+		if used + w > room and used > 0 {
+			if not active.is_empty() { row += f"{esc}[0m" }
+			out.append(row)
+			row = active.clone()
+			used = 0
+		}
+
+		row += c
+		used += w
+		at += 1
+	}
+
+	out.append(row)
 }
 
 /*
@@ -318,60 +370,9 @@ and hyperlinks, are kept whole and count for no columns. A `width` below 1 is tr
 export fn wrap_text(text String, width Int) List[String] {
 	room := if width < 1 { 1 } else { width }
 	var out = List[String]()
-
 	for line in text.split("\n") {
-		cs := line.chars()
-		var row = ""
-		var used = 0
-		var active = ""
-		var at = 0
-
-		while at < cs.length() {
-			c := cs[at]
-
-			if c == esc {
-				end := escape_end(cs, at)
-
-				if end > at {
-					var sequence = ""
-					for k in at..end {
-						sequence += cs[k]
-					}
-					row += sequence
-
-					if sequence == f"{esc}[0m" or sequence == f"{esc}[m" {
-						active = ""
-					} else if (
-						sequence.starts_with(f"{esc}[")
-						and sequence.ends_with("m")
-					) {
-						active += sequence
-					}
-
-					at = end
-					continue
-				}
-			}
-
-			w := char_width(c)
-
-			if used + w > room and used > 0 {
-				if not active.is_empty() {
-					row += f"{esc}[0m"
-				}
-				out.append(row)
-				row = active.clone()
-				used = 0
-			}
-
-			row += c
-			used += w
-			at += 1
-		}
-
-		out.append(row)
+		wrap_line(line, room, out)
 	}
-
 	return out
 }
 
@@ -383,37 +384,25 @@ export fn truncate_text(text String, width Int) String {
 	cs := first_line.chars()
 	var row = ""
 	var used = 0
-	var active = false
+	var active = ""
 	var at = 0
 
 	while at < cs.length() {
 		c := cs[at]
+		end := if c == esc { escape_end(cs, at) } else { at }
 
-		if c == esc {
-			end := escape_end(cs, at)
-
-			if end > at {
-				var sequence = ""
-				for k in at..end {
-					sequence += cs[k]
-				}
-				row += sequence
-
-				if sequence == f"{esc}[0m" or sequence == f"{esc}[m" {
-					active = false
-				} else if sequence.starts_with(f"{esc}[") and sequence.ends_with("m") {
-					active = true
-				}
-
-				at = end
-				continue
-			}
+		if end > at {
+			sequence := joined_chars(cs, at, end)
+			row += sequence
+			active = track_style(active, sequence)
+			at = end
+			continue
 		}
 
 		w := char_width(c)
 
 		if used + w > room and used > 0 {
-			if active { row += f"{esc}[0m" }
+			if not active.is_empty() { row += f"{esc}[0m" }
 			return row
 		}
 

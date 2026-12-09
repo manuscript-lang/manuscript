@@ -72,13 +72,8 @@ fn exercise(path String) Void! {
 
 	var watcher = common_result(
 		result: watch(
-			path: path,
-			recursive: false,
-			options: WatchOptions(
-				max_entries: 4,
-				max_events: 16,
-				overflow: "error",
-			),
+			path: path, recursive: false,
+			options: WatchOptions(max_entries: 4, max_events: 16, overflow: "error")
 		)
 	)?
 	_appended := common_result(result: append_file(path: path, data: "!").wait())?
@@ -91,8 +86,7 @@ fn exercise(path String) Void! {
 		not (
 			common_result(
 				result: paths.resolve(
-					base: "/work",
-					parts: ["a", "../b"],
+					base: "/work", parts: ["a", "../b"]
 				)
 			)? == "/work/b"
 		)

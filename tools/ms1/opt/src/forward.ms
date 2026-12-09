@@ -145,13 +145,8 @@ fn neutralize_to_pure(var f MirFunc, id UInt32) Void {
 }
 
 fn fold_int_op(
-	var f MirFunc,
-	id UInt32,
-	op UInt8,
-	la,
-	rb UInt32,
-	var ints Map[UInt32, Int],
-	var subst List[UInt32],
+	var f MirFunc, id UInt32, op UInt8, la, rb UInt32, var ints Map[UInt32, Int],
+	var subst List[UInt32]
 ) Void {
 	lx := ints.get(la)
 	ry := ints.get(rb)
@@ -215,23 +210,16 @@ fn fold_int_op(
 }
 
 fn fold_cmp_op(
-	var f MirFunc,
-	id UInt32,
-	op UInt8,
-	la,
-	rb UInt32,
-	ints Map[UInt32, Int],
-	var bools Map[UInt32, Int],
+	var f MirFunc, id UInt32, op UInt8, la, rb UInt32, ints Map[UInt32, Int],
+	var bools Map[UInt32, Int]
 ) Void {
 	l_ty := f.tys[la.to_int()]
 	r_ty := f.tys[rb.to_int()]
 
 	// Constant equality/inequality for Int32 (e.g. folded MOP_ENUM_TAG comparisons).
 	if (
-		(op == MOP_CMP_EQ or op == MOP_CMP_NE)
-		and l_ty == MIR_TY_INT32
-		and r_ty == MIR_TY_INT32
-		and f.ops[la.to_int()] == MOP_ICONST
+		(op == MOP_CMP_EQ or op == MOP_CMP_NE) and l_ty == MIR_TY_INT32
+		and r_ty == MIR_TY_INT32 and f.ops[la.to_int()] == MOP_ICONST
 		and f.ops[rb.to_int()] == MOP_ICONST
 	) {
 		xv := f.ints[f.a[la.to_int()].to_int()]
@@ -266,13 +254,8 @@ fn fold_cmp_op(
 }
 
 fn fold_bool_op(
-	var f MirFunc,
-	id UInt32,
-	op UInt8,
-	la,
-	rb UInt32,
-	var bools Map[UInt32, Int],
-	var subst List[UInt32],
+	var f MirFunc, id UInt32, op UInt8, la, rb UInt32, var bools Map[UInt32, Int],
+	var subst List[UInt32]
 ) Void {
 	lx := bools.get(la)
 	ry := bools.get(rb)
@@ -306,15 +289,8 @@ fn fold_bool_op(
 }
 
 fn fold_wrapper_and_agg(
-	var f MirFunc,
-	enums List[MirEnum],
-	id UInt32,
-	op UInt8,
-	la,
-	rb UInt32,
-	var ints,
-	bools Map[UInt32, Int],
-	var subst List[UInt32],
+	var f MirFunc, enums List[MirEnum], id UInt32, op UInt8, la, rb UInt32, var ints,
+	bools Map[UInt32, Int], var subst List[UInt32]
 ) Void {
 	if la == MIR_NONE { return }
 
@@ -342,8 +318,7 @@ fn fold_wrapper_and_agg(
 	}
 
 	if (
-		op == MOP_RES_UNWRAP_OK
-		and a_op == MOP_RES_OK
+		op == MOP_RES_UNWRAP_OK and a_op == MOP_RES_OK
 		and mir_is_result(f.tys[la.to_int()])
 	) {
 		inner := f.a[la.to_int()]
@@ -354,8 +329,7 @@ fn fold_wrapper_and_agg(
 	}
 
 	if (
-		op == MOP_RES_UNWRAP_ERR
-		and a_op == MOP_RES_ERR
+		op == MOP_RES_UNWRAP_ERR and a_op == MOP_RES_ERR
 		and mir_is_result(f.tys[la.to_int()])
 	) {
 		inner := f.a[la.to_int()]
@@ -410,16 +384,9 @@ fn fold_wrapper_and_agg(
 }
 
 fn fold_inst(
-	var f MirFunc,
-	enums List[MirEnum],
-	id UInt32,
-	cur_blk Int,
-	addr_taken List[Bool],
-	var last_store List[UInt32],
-	var last_store_blk List[Int],
-	var ints,
-	bools Map[UInt32, Int],
-	var subst List[UInt32],
+	var f MirFunc, enums List[MirEnum], id UInt32, cur_blk Int, addr_taken List[Bool],
+	var last_store List[UInt32], var last_store_blk List[Int], var ints,
+	bools Map[UInt32, Int], var subst List[UInt32]
 ) Void {
 	rewrite_inst_operands(f, id, subst)
 
@@ -432,9 +399,7 @@ fn fold_inst(
 		loc := la.to_int()
 
 		if (
-			loc < addr_taken.length()
-			and not addr_taken[loc]
-			and rb != MIR_NONE
+			loc < addr_taken.length() and not addr_taken[loc] and rb != MIR_NONE
 			and f.tys[rb.to_int()] != MIR_TY_VOID
 			and f.tys[rb.to_int()] == f.local_types[loc]
 		) {
@@ -523,14 +488,9 @@ fn fold_inst(
 	}
 
 	if (
-		op == MOP_IS_NOT_NULL
-		or op == MOP_NULLABLE_UNWRAP
-		or op == MOP_RES_IS_OK
-		or op == MOP_RES_UNWRAP_OK
-		or op == MOP_RES_UNWRAP_ERR
-		or op == MOP_FIELD_GET
-		or op == MOP_ENUM_TAG
-		or op == MOP_ENUM_FIELD
+		op == MOP_IS_NOT_NULL or op == MOP_NULLABLE_UNWRAP or op == MOP_RES_IS_OK
+		or op == MOP_RES_UNWRAP_OK or op == MOP_RES_UNWRAP_ERR or op == MOP_FIELD_GET
+		or op == MOP_ENUM_TAG or op == MOP_ENUM_FIELD
 	) {
 		fold_wrapper_and_agg(f, enums, id, op, la, rb, ints, bools, subst)
 	}
@@ -571,16 +531,8 @@ export fn forward_fold(var f MirFunc, enums List[MirEnum]) Void {
 	for b in 0..f.blocks.length() {
 		for k in 0..f.blocks[b].insts.length() {
 			fold_inst(
-				f,
-				enums,
-				f.blocks[b].insts[k],
-				b,
-				addr_taken,
-				last_store,
-				last_store_blk,
-				ints,
-				bools,
-				subst,
+				f, enums, f.blocks[b].insts[k], b, addr_taken, last_store,
+				last_store_blk, ints, bools, subst
 			)
 		}
 

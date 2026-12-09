@@ -106,16 +106,6 @@ void opt_block_set_insts(MirBlockData *b, const MirInst *src, uint32_t n) {
   mir_block_set_insts(b, &list);
 }
 
-void opt_block_set_params(MirBlockData *b, const MirBlockParam *src, uint32_t n) {
-  MirBlockParamList list = {0};
-  mir_block_param_list_reserve(&list, n);
-  for (uint32_t i = 0; i < n; i++) {
-    mir_block_param_list_push(&list, src[i]);
-  }
-  mir_block_param_list_free(&b->params);
-  b->params = list;
-}
-
 void opt_block_append(MirBlockData *b, const MirInst *src, uint32_t n) {
   for (uint32_t i = 0; i < n; i++) {
     mir_inst_list_push(&b->insts, src[i]);
@@ -288,21 +278,6 @@ int64_t opt_cmp_u64(uint8_t *env, const uint8_t *a, const uint8_t *b) {
   return (x > y) - (x < y);
 }
 
-MirValue *opt_splice_vals(MirModule *m, const MirValue *old, uint32_t nold, uint32_t at, const MirValue *ins,
-                          uint32_t nins) {
-  MirValue *out = MS_ARENA_NEW_ARRAY(&m->arena, MirValue, (size_t)nold + nins);
-  if (at > 0) {
-    __builtin_memcpy(out, old, sizeof *out * at);
-  }
-  if (nins > 0) {
-    __builtin_memcpy(out + at, ins, sizeof *out * nins);
-  }
-  if (at + 1 < nold) {
-    __builtin_memcpy(out + at + nins, old + at + 1, sizeof *out * (nold - at - 1));
-  }
-  return out;
-}
-
 bool *opt_loop_body(MsArena *a, const MirFunc *f, const MirPreds *preds, MirBlock header, const MirBlock *seeds,
                     uint32_t nseeds) {
   const uint32_t nb = (uint32_t)f->blocks.len;
@@ -426,21 +401,6 @@ bool opt_param_single_val(const OptIncoming *in, uint32_t row, MirValue p, const
   return *out != MIR_NONE;
 }
 
-bool opt_propagate_param_vals(const MirFunc *f, const OptIncoming *in, uint32_t *map) {
-  bool grew = false;
-  for (uint32_t b = 1; b < f->blocks.len; b++) {
-    for (uint32_t j = 0; j < f->blocks.ptr[b].params.len; j++) {
-      const MirValue p = f->blocks.ptr[b].params.ptr[j].value;
-      uint32_t v = MIR_NONE;
-      if (map[p] == MIR_NONE && opt_param_single_val(in, in->base[b] + j, p, map, &v)) {
-        map[p] = v;
-        grew = true;
-      }
-    }
-  }
-  return grew;
-}
-
 void opt_drop_block_params(MirModule *m, MirFunc *f, const uint32_t *base, const bool *drop) {
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     MirBlockData *blk = &f->blocks.ptr[b];
@@ -508,92 +468,6 @@ void opt_cache_put(MsArena *a, OptCache *c, const uint64_t *k, uint32_t nk, uint
 static void mark_term_flag_cb(void *ctx, MirValue v) { ((bool *)ctx)[v] = true; }
 
 void opt_mark_term_values(const MirTerm *t, bool *flags) { mir_term_each_value(t, mark_term_flag_cb, flags); }
-
-bool *opt_non_load_uses(MsArena *arena, const MirFunc *f) {
-  bool *non_load = MS_ARENA_NEW_ARRAY(arena, bool, f->values.len + 1);
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    const MirBlockData *blk = &f->blocks.ptr[b];
-    for (uint32_t i = 0; i < blk->insts.len; i++) {
-      const MirInst *in = &blk->insts.ptr[i];
-      if (in->op == MOP_Load) {
-        continue;
-      }
-      for (uint32_t a = 0; a < in->nargs; a++) {
-        non_load[in->args[a]] = true;
-      }
-    }
-    opt_mark_term_values(&blk->term, non_load);
-  }
-  return non_load;
-}
-
-static uint32_t field_tab_slot(const OptFieldTab *t, uint32_t type, uint32_t field) {
-  uint32_t h = (type * 0x9e3779b1u) ^ (field * 0x85ebca6bu);
-  h ^= h >> 15;
-  uint32_t s = h & t->mask;
-  while (t->used[s] && (t->type[s] != type || t->field[s] != field)) {
-    s = (s + 1) & t->mask;
-  }
-  return s;
-}
-
-OptFieldTab opt_field_tab_new(MsArena *arena, uint32_t bound) {
-  uint32_t cap = 16;
-  while (cap < bound * 2) {
-    cap *= 2;
-  }
-  OptFieldTab t = {.mask = cap - 1};
-  t.used = MS_ARENA_NEW_ARRAY(arena, bool, cap);
-  t.type = MS_ARENA_NEW_ARRAY(arena, uint32_t, cap);
-  t.field = MS_ARENA_NEW_ARRAY(arena, uint32_t, cap);
-  t.val = MS_ARENA_NEW_ARRAY(arena, uint32_t, cap);
-  return t;
-}
-
-void opt_field_tab_note(OptFieldTab *t, uint32_t type, uint32_t field, uint32_t val, bool overwrite) {
-  const uint32_t s = field_tab_slot(t, type, field);
-  if (!t->used[s]) {
-    t->used[s] = true;
-    t->type[s] = type;
-    t->field[s] = field;
-    t->val[s] = val;
-  } else if (overwrite || t->val[s] != val) {
-    t->val[s] = MIR_NONE;
-  }
-}
-
-uint32_t opt_field_tab_get(const OptFieldTab *t, uint32_t type, uint32_t field) {
-  const uint32_t s = field_tab_slot(t, type, field);
-  return t->used[s] ? t->val[s] : MIR_NONE;
-}
-
-uint32_t opt_field_tab_first(OptFieldTab *t, uint32_t type, uint32_t field, uint32_t val) {
-  const uint32_t s = field_tab_slot(t, type, field);
-  if (t->used[s]) {
-    return t->val[s];
-  }
-  t->used[s] = true;
-  t->type[s] = type;
-  t->field[s] = field;
-  t->val[s] = val;
-  return val;
-}
-
-uint32_t opt_fields_bound(const MirModule *m) {
-  uint32_t n = 0;
-  for (uint32_t fi = 0; fi < m->funcs.len; fi++) {
-    const MirFunc *f = &m->funcs.ptr[fi];
-    for (uint32_t b = 0; b < f->blocks.len; b++) {
-      for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
-        const MirInst *in = &f->blocks.ptr[b].insts.ptr[i];
-        if (in->op == MOP_TypeSet || in->op == MOP_PtrField || in->op == MOP_TypeNew) {
-          n += in->nargs + 1;
-        }
-      }
-    }
-  }
-  return n;
-}
 
 /* ---- parallel per-function worker loop and switches ---- */
 

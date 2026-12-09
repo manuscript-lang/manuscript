@@ -6,6 +6,7 @@ import (
 	HttpExchange,
 	HttpMethod,
 	HttpServerOptions,
+	RequestOptions,
 	buffered,
 	headers from "@std/net/http.ms",
 	http_client, serve, web_socket from "@std/net/net.ms",
@@ -17,9 +18,7 @@ import (
 fn echo(var exchange HttpExchange) Void! {
 	if exchange.path() == "/ws" {
 		var socket = exchange.upgrade(
-			allowed_origins: [],
-			subprotocols: ["echo"],
-			max_message_bytes: 1024,
+			allowed_origins: [], subprotocols: ["echo"], max_message_bytes: 1024
 		)?
 
 		match socket.input.next()? {
@@ -43,40 +42,23 @@ fn echo(var exchange HttpExchange) Void! {
 
 fn exercise() Void! {
 	tls := TlsOptions(
-		server_name: "",
-		roots_pem: "",
-		certificate_pem: "",
-		private_key_pem: "",
-		alpn: [],
-		require_client_certificate: false,
+		server_name: "", roots_pem: "", certificate_pem: "", private_key_pem: "",
+		alpn: [], require_client_certificate: false
 	)
 	server_options := HttpServerOptions(
-		max_requests: 8,
-		max_body_bytes: 1024,
-		max_response_bytes: 1024,
-		max_header_bytes: 65536,
-		timeout: 3.seconds(),
-		grace: 0.milliseconds(),
-		tls: null,
+		max_requests: 8, max_body_bytes: 1024, max_response_bytes: 1024,
+		max_header_bytes: 65536, timeout: 3.seconds(), grace: 0.milliseconds(),
+		tls: null
 	)
 	var server = serve(address: "127.0.0.1:0", handler: echo, options: server_options)?
 	client_options := HttpClientOptions(
-		max_redirects: 2,
-		max_idle_connections: 4,
-		max_header_bytes: 65536,
-		idle_timeout: 10.seconds(),
-		decompress: true,
-		cookies: true,
-		tls: tls.clone(),
+		max_redirects: 2, max_idle_connections: 4, max_header_bytes: 65536,
+		idle_timeout: 10.seconds(), decompress: true, cookies: true, tls: tls.clone()
 	)
 	var client = http_client(options: client_options)?
 	var response = client.request(
-		method: HttpMethod.Get,
-		url: f"http://{server.address()}/",
-		headers: headers(),
-		body: "",
-		max_response_bytes: 1024,
-		timeout: 2.seconds(),
+		method: HttpMethod.Get, url: f"http://{server.address()}/",
+		options: RequestOptions(max_bytes: 1024, timeout: 2.seconds())
 	)?
 	expect_equal(response.metadata.status, 200)?
 
@@ -95,16 +77,11 @@ fn exercise() Void! {
 	client.close()?
 
 	websocket_options := WebSocketOptions(
-		headers: headers(),
-		subprotocols: ["echo"],
-		max_message_bytes: 1024,
-		timeout: 2.seconds(),
-		tls: tls,
-		compression: false,
+		headers: headers(), subprotocols: ["echo"], max_message_bytes: 1024,
+		timeout: 2.seconds(), tls: tls, compression: false
 	)
 	var socket = web_socket(
-		url: f"ws://{server.address()}/ws",
-		options: websocket_options,
+		url: f"ws://{server.address()}/ws", options: websocket_options
 	)?
 	expect_equal(socket.subprotocol, "echo")?
 	socket.output.write(

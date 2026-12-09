@@ -29,9 +29,7 @@ fn text_of(path String) String {
 
 fn is_identifier(c String) Bool {
 	return (
-		(c >= "a" and c <= "z")
-		or (c >= "A" and c <= "Z")
-		or (c >= "0" and c <= "9")
+		(c >= "a" and c <= "z") or (c >= "A" and c <= "Z") or (c >= "0" and c <= "9")
 		or c == "_"
 	)
 }
@@ -76,36 +74,48 @@ type Declared {
 	params List[String]
 }
 
+// +1 for an opening bracket, -1 for a closing one, else 0.
+fn bracket_delta(c String) Int {
+	if c == "(" or c == "[" or c == "{" { return 1 }
+	if c == ")" or c == "]" or c == "}" { return -1 }
+
+	return 0
+}
+
+// The text between the parentheses that open `header`, brackets inside it kept.
+fn inside_parens(header String) String {
+	open := header.index_of("(") or (-1)
+	if open < 0 { return "" }
+
+	var depth = 0
+	var inner = ""
+
+	for c in header.slice(open, header.length()).chars() {
+		before := depth
+		depth += bracket_delta(c)
+		if before == 1 and depth == 0 { break }
+
+		if before >= 1 { inner = f"{inner}{c}" }
+	}
+
+	return inner
+}
+
 // The parameters between the parentheses of `header`, split at top-level commas.
 fn parameters(header String) List[String] {
 	var found = List[String]()
-	open := header.index_of("(") or (-1)
-	if open < 0 { return found }
-
 	var depth = 0
 	var current = ""
-	var closed = false
 
-	for c in header.slice(open, header.length()).chars() {
-		if closed { break }
+	for c in inside_parens(header).chars() {
+		depth += bracket_delta(c)
 
-		if c == "(" or c == "[" or c == "{" {
-			depth += 1
-			if depth == 1 { continue }
-		} else if c == ")" or c == "]" or c == "}" {
-			depth -= 1
-
-			if depth == 0 {
-				closed = true
-				continue
-			}
-		} else if c == "," and depth == 1 {
+		if c == "," and depth == 0 {
 			found.append(current.trim().clone())
 			current = ""
-			continue
+		} else {
+			current = f"{current}{c}"
 		}
-
-		current = f"{current}{c}"
 	}
 
 	if current.trim() != "" { found.append(current.trim().clone()) }
@@ -141,31 +151,51 @@ fn header_from(lines List[String], start Int) String {
 	return text.trim().clone()
 }
 
+// Where a function is declared: its line, whether it is exported, and its owner.
+type Site {
+	line Int
+	exported Bool
+	owner String
+}
+
 // The declared name `Type.method` or `name` of a header that starts after `fn `.
-fn declared_of(
-	line Int,
-	exported Bool,
-	after_fn,
-	owner_override,
-	params_from String,
-) Declared {
+fn declared_of(site Site, after_fn, params_from String) Declared {
 	qualified := leading_name(after_fn)
-	var owner = owner_override.clone()
+	var owner = site.owner.clone()
 	var name = qualified.clone()
 	dot := after_fn.index_of(".") or (-1)
 
-	if owner_override == "" and dot > 0 and dot == qualified.length() {
+	if site.owner == "" and dot > 0 and dot == qualified.length() {
 		owner = qualified.clone()
 		name = leading_name(after_fn.slice(dot + 1, after_fn.length()))
 	}
 
 	return Declared(
-		line: line,
-		exported: exported,
-		owner: owner,
-		name: name,
-		params: parameters(params_from),
+		line: site.line, exported: site.exported, owner: owner, name: name,
+		params: parameters(params_from)
 	)
+}
+
+// The method an interface declares on `line` (one tab in), when it is one.
+fn method_of(lines List[String], at Int, owner String, exported Bool) Declared? {
+	rest := without_words(lines[at].trim(), ["var", "move"])
+	if not rest.starts_with("fn ") { return null }
+
+	site := Site(line: at + 1, exported: exported, owner: owner.clone())
+	return declared_of(
+		site, rest.slice(3, rest.length()), header_from(lines.clone(), at)
+	)
+}
+
+// The function a column-0 line declares, `rest` being the line without its modifiers.
+fn function_of(lines List[String], at Int, exported Bool, rest String) Declared? {
+	if not (lines[at].contains("extern fn ") or rest.starts_with("fn ")) { return null }
+
+	after := without_words(
+		rest.slice((rest.index_of("fn ") or 0) + 3, rest.length()), ["var", "move"]
+	)
+	site := Site(line: at + 1, exported: exported, owner: "")
+	return declared_of(site, after, header_from(lines.clone(), at))
 }
 
 // Every function a file declares: free and `fn Type.method` at column 0, and the
@@ -175,61 +205,33 @@ fn declarations(text String) List[Declared] {
 	var found = List[Declared]()
 	var interface_name = ""
 	var interface_exported = false
-	var at = 0
 
-	while at < lines.length() {
+	for at in 0..lines.length() {
 		line := lines[at].clone()
-		trimmed := line.trim()
 
 		if line.starts_with("\t") and interface_name != "" {
-			rest := without_words(trimmed.clone(), ["var", "move"])
-
-			if rest.starts_with("fn ") {
-				after := rest.slice(3, rest.length())
-				found.append(
-					declared_of(
-						at + 1,
-						interface_exported,
-						after,
-						interface_name.clone(),
-						header_from(lines.clone(), at),
-					)
-				)
-			}
-		} else if (
-			line != ""
-			and not line.starts_with("\t")
-			and not line.starts_with("//")
-		) {
-			interface_name = ""
-
-			exported := line.starts_with("export ")
-			rest := without_words(line.clone(), ["export", "opaque", "extern"])
-
-			if rest.starts_with("interface ") {
-				interface_name = leading_name(rest.slice(10, rest.length()))
-				interface_exported = exported
-			} else if line.contains("extern fn ") or rest.starts_with("fn ") {
-				after := without_words(
-					rest.slice(
-						(rest.index_of("fn ") or 0) + 3,
-						rest.length(),
-					),
-					["var", "move"],
-				)
-				found.append(
-					declared_of(
-						at + 1,
-						exported,
-						after,
-						"",
-						header_from(lines.clone(), at),
-					)
-				)
-			}
+			method := method_of(
+				lines.clone(), at, interface_name.clone(), interface_exported
+			)
+			if method != null { found.append(method) }
+			continue
 		}
 
-		at += 1
+		if line == "" or line.starts_with("\t") or line.starts_with("//") { continue }
+
+		interface_name = ""
+
+		exported := line.starts_with("export ")
+		rest := without_words(line.clone(), ["export", "opaque", "extern"])
+
+		if rest.starts_with("interface ") {
+			interface_name = leading_name(rest.slice(10, rest.length()))
+			interface_exported = exported
+			continue
+		}
+
+		function := function_of(lines.clone(), at, exported, rest)
+		if function != null { found.append(function) }
 	}
 
 	return found
@@ -241,9 +243,7 @@ fn type_names(text String, only_exported Bool) List[String] {
 	var found = List[String]()
 
 	for line in text.split("\n") {
-		if line.starts_with(
-			"\t"
-		) or line.starts_with("//") { continue }
+		if line.starts_with("\t") or line.starts_with("//") { continue }
 
 		exported := line.starts_with("export ")
 		if only_exported and not exported { continue }
@@ -270,9 +270,9 @@ fn allow_list(path String) List[String] {
 
 // Findings not on the allow list, and allow-list lines that no longer match anything.
 fn shrinking(allowed, found List[String], list_path, describe String) List[String] {
-	var issues = found.filter(
-		entry => not allowed.contains(entry)
-	).map(entry => f"{entry}: {describe}")
+	var issues = found.filter(entry => not allowed.contains(entry)).map(
+		entry => f"{entry}: {describe}"
+	)
 	for entry in allowed {
 		if not found.contains(entry) {
 			issues.append(
@@ -298,26 +298,21 @@ fn has_default(param String) Bool {
 	return param.contains(" = ")
 }
 
+// Whether a declaration is part of the public surface.
+fn is_visible(d Declared, exported_types List[String]) Bool {
+	if d.owner == "" { return d.exported }
+	return exported_types.contains(d.owner)
+}
+
 fn optional_defaults(
-	path String,
-	declared List[Declared],
-	exported_types List[String],
+	path String, declared List[Declared], exported_types List[String]
 ) List[String] {
 	var found = List[String]()
 
-	for d in declared {
-		visible := if d.owner == "" {
-			d.exported
-		} else {
-			exported_types.contains(d.owner)
-		}
-		if not visible { continue }
-
+	for d in declared.filter(d => is_visible(d, exported_types)) {
 		function := if d.owner == "" { d.name.clone() } else { f"{d.owner}.{d.name}" }
 
-		for param in d.params {
-			if has_default(param.clone()) { continue }
-
+		for param in d.params.filter(param => not has_default(param.clone())) {
 			name := param_name(param.clone())
 			if name == "options" or name == "limits" {
 				found.append(f"{path} {function} {name}")
@@ -329,9 +324,7 @@ fn optional_defaults(
 }
 
 fn stream_names(
-	path String,
-	declared List[Declared],
-	exported_types List[String],
+	path String, declared List[Declared], exported_types List[String]
 ) List[String] {
 	var found = List[String]()
 
@@ -339,12 +332,42 @@ fn stream_names(
 		if d.owner == "" or d.owner == "Iterator" { continue }
 		if not exported_types.contains(d.owner) { continue }
 
-		if banned_methods.contains(
-			d.name
-		) { found.append(f"{path} {d.owner}.{d.name}") }
+		if banned_methods.contains(d.name) {
+			found.append(f"{path} {d.owner}.{d.name}")
+		}
 	}
 
 	return found
+}
+
+// The type, interface or enum a declaration line names, or empty.
+fn named_type(rest String) String {
+	for word in type_words {
+		if rest.starts_with(f"{word} ") {
+			return leading_name(rest.slice(word.length() + 1, rest.length()))
+		}
+	}
+	return ""
+}
+
+// Whether a line cannot start a declaration: blank, indented, a comment or a closer.
+fn is_inner_line(line String) Bool {
+	if line == "" { return true }
+
+	for start in ["\t", "//", ")", "]", "}"] {
+		if line.starts_with(start) { return true }
+	}
+	return false
+}
+
+// The type that a method line `fn Type.name` belongs to, or empty.
+fn method_owner(rest String) String {
+	if not rest.starts_with("fn ") { return "" }
+
+	method := without_words(rest, ["fn", "var", "move", "hold"])
+	owner := leading_name(method.clone())
+	dot := method.index_of(".") or (-1)
+	return if dot > 0 and dot == owner.length() { owner } else { "" }
 }
 
 // Methods that do not follow their type or another method of it.
@@ -352,61 +375,29 @@ fn adjacency(path, text String) List[String] {
 	var issues = List[String]()
 	local := type_names(text, false)
 	var previous = ""
-	var line_number = 0
 	var in_comment = false
 
-	for line in text.split("\n") {
-		line_number += 1
-
-		if in_comment {
-			if line.contains("*/") { in_comment = false }
-			continue
-		}
-
-		if line.starts_with("/*") {
-			in_comment = not line.contains("*/")
-			continue
-		}
-
-		if line == "" or line.starts_with(
-			"\t"
-		) or line.starts_with(
-			"//"
-		) { continue }
-		if line.starts_with(
-			")"
-		) or line.starts_with(
-			"]"
-		) or line.starts_with("}") { continue }
+	for entry in text.split("\n").entries() {
+		line := entry.value.clone()
+		was_comment := in_comment or line.starts_with("/*")
+		in_comment = was_comment and not line.contains("*/")
+		if was_comment or is_inner_line(line) { continue }
 
 		rest := without_words(line.clone(), ["export", "opaque", "extern"])
-		var named = ""
-		for word in type_words {
-			if rest.starts_with(f"{word} ") {
-				named = leading_name(rest.slice(word.length() + 1, rest.length()))
-			}
-		}
+		named := named_type(rest.clone())
 
 		if named != "" {
 			previous = named
 			continue
 		}
 
-		method := without_words(rest.clone(), ["fn", "var", "move", "hold"])
-		owner := leading_name(method.clone())
-		dot := method.index_of(".") or (-1)
-
-		if rest.starts_with("fn ") and dot > 0 and dot == owner.length() {
-			if local.contains(owner) and previous != owner {
-				issues.append(
-					f"{path}:{line_number}: method of `{owner}` must directly follow `{owner}` or another method of it"
-				)
-			}
-			previous = owner.clone()
-			continue
+		owner := method_owner(rest)
+		if owner != "" and local.contains(owner) and previous != owner {
+			issues.append(
+				f"{path}:{entry.index + 1}: method of `{owner}` must directly follow `{owner}` or another method of it"
+			)
 		}
-
-		previous = ""
+		previous = owner
 	}
 
 	return issues
@@ -430,12 +421,48 @@ fn contains_word(text, word String) Bool {
 		if (
 			(before == "" or not is_identifier(before))
 			and (after == "" or not is_identifier(after))
-		) { return true }
+		) {
+			return true
+		}
 
 		from = start + 1
 	}
 
 	return false
+}
+
+// The names an internal file declares with `extern fn`.
+fn extern_names(text String) List[String] {
+	var names = List[String]()
+
+	for line in text.split("\n") {
+		rest := without_words(line.trim(), ["export"])
+		if rest.starts_with("extern fn ") {
+			names.append(leading_name(rest.slice(10, rest.length())))
+		}
+	}
+
+	return names
+}
+
+// Whether `name` is named in a body line of its own file, in another source, or in a
+// test.
+fn extern_used(name, path String, sources, tests Map[String, String]) Bool {
+	for other in sources.keys() {
+		if other != path and contains_word(sources[other].clone(), name) { return true }
+	}
+
+	for body_line in sources[path].split("\n") {
+		trimmed := without_words(body_line.trim(), ["export"])
+		if (
+			not trimmed.starts_with("extern fn ")
+			and contains_word(body_line.clone(), name)
+		) {
+			return true
+		}
+	}
+
+	return tests.keys().any(file => contains_word(tests[file].clone(), name))
 }
 
 // An internal native is live when another standard-library file names it, or a test
@@ -444,59 +471,23 @@ fn contains_word(text, word String) Bool {
 fn internal_externs(sources, tests Map[String, String]) List[String] {
 	var issues = List[String]()
 
-	for path in sources.keys() {
-		if not path.starts_with(
-			"src/stdlib/internal/"
-		) { continue }
+	for path in sources.keys().filter(
+		path => path.starts_with("src/stdlib/internal/")
+	) {
+		for name in extern_names(sources[path].clone()) {
+			if extern_used(name.clone(), path.clone(), sources, tests) { continue }
 
-		for line in sources[path].split("\n") {
-			rest := without_words(line.trim(), ["export"])
-			if not rest.starts_with("extern fn ") { continue }
-
-			name := leading_name(rest.slice(10, rest.length()))
-			var used = false
-			for other in sources.keys() {
-				if (
-					other != path
-					and contains_word(
-						sources[other].clone(),
-						name.clone(),
-					)
-				) { used = true }
-			}
-
-			if not used {
-				for body_line in sources[path].split("\n") {
-					trimmed := without_words(body_line.trim(), ["export"])
-					if (
-						not trimmed.starts_with("extern fn ")
-						and contains_word(
-							body_line.clone(),
-							name.clone(),
-						)
-					) { used = true }
-				}
-			}
-
-			for file in tests.keys() {
-				if contains_word(tests[file].clone(), name.clone()) { used = true }
-			}
-			if not used {
-				issues.append(
-					f"{path}: `extern fn {name}` is not used by any other standard-library file or test; delete it and its native side"
-				)
-			}
+			issues.append(
+				f"{path}: `extern fn {name}` is not used by any other standard-library file or test; delete it and its native side"
+			)
 		}
 	}
 
 	return issues
 }
 
-// Every problem the four rules find in the tracked standard-library declaration files.
-export fn stdlib_issues(files List[String]) List[String] {
-	var sources = Map[String, String]()
-	var tests = Map[String, String]()
-
+// The standard-library sources and the tests that import `@std/internal/`, by path.
+fn read_files(files List[String], var sources, tests Map[String, String]) Void {
 	for path in files {
 		if path.starts_with("src/stdlib/") and path.ends_with(".ms") {
 			sources[path.clone()] = text_of(path.clone())
@@ -507,6 +498,13 @@ export fn stdlib_issues(files List[String]) List[String] {
 			if text.contains("@std/internal/") { tests[path.clone()] = text }
 		}
 	}
+}
+
+// Every problem the four rules find in the tracked standard-library declaration files.
+export fn stdlib_issues(files List[String]) List[String] {
+	var sources = Map[String, String]()
+	var tests = Map[String, String]()
+	read_files(files.clone(), sources, tests)
 
 	var optional_found = List[String]()
 	var stream_found = List[String]()
@@ -522,37 +520,28 @@ export fn stdlib_issues(files List[String]) List[String] {
 		declared := declarations(text.clone())
 		exported_types := type_names(text.clone(), true)
 		if not path.starts_with("src/stdlib/internal/") {
-			optional_found = optional_found.concat(
-				optional_defaults(
-					path.clone(),
-					declared.clone(),
-					exported_types.clone(),
-				)
-			)
+			optional_found.extend(optional_defaults(
+				path.clone(), declared.clone(), exported_types.clone()
+			))
 		}
 		if not stream_modules.contains(path) {
-			stream_found = stream_found.concat(
-				stream_names(path.clone(), declared, exported_types)
-			)
+			stream_found.extend(stream_names(path.clone(), declared, exported_types))
 		}
-		issues = issues.concat(adjacency(path.clone(), text))
+		issues.extend(adjacency(path.clone(), text))
 	}
 
-	issues = issues.concat(
-		shrinking(
-			allow_list("tools/optional-defaults-allowed.txt"),
-			optional_found,
-			"tools/optional-defaults-allowed.txt",
-			"is an options parameter with no default; add `= Options()` so callers never pass it explicitly",
-		)
-	)
-	issues = issues.concat(
-		shrinking(
-			allow_list("tools/stream-names-allowed.txt"),
-			stream_found,
-			"tools/stream-names-allowed.txt",
-			"has a stream-shaped name; return a ReadStream[T] or take a WriteStream[T] instead (see design/proposals/stream-redesign.md)",
-		)
-	)
-	return issues.concat(internal_externs(sources, tests))
+	issues.extend(shrinking(
+		allow_list("tools/optional-defaults-allowed.txt"),
+		optional_found,
+		"tools/optional-defaults-allowed.txt",
+		"is an options parameter with no default; add `= Options()` so callers never pass it explicitly",
+	))
+	issues.extend(shrinking(
+		allow_list("tools/stream-names-allowed.txt"),
+		stream_found,
+		"tools/stream-names-allowed.txt",
+		"has a stream-shaped name; return a ReadStream[T] or take a WriteStream[T] instead (see design/proposals/stream-redesign.md)",
+	))
+	issues.extend(internal_externs(sources, tests))
+	return issues
 }

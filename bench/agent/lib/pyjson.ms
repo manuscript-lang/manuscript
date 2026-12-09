@@ -70,9 +70,7 @@ fn emit(value JsonValue, indent, level Int) String {
 			for entry in members.entries() {
 				parts.append(
 					quote(entry.key) + ": " + emit(
-						entry.value,
-						indent,
-						level + 1,
+						entry.value, indent, level + 1
 					)
 				)
 			}

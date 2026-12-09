@@ -7,7 +7,8 @@ import (
 	Pair from "@std/collections/collections.ms",
 	panic from "@std/core.ms",
 	stderr from "@std/io/io.ms",
-	max_int, wrapping_add, wrapping_multiply from "@std/math/math.ms",
+	wrapping_add, wrapping_multiply from "@std/math/bits.ms",
+	max_int from "@std/math/math.ms",
 	environment from "@std/os/env.ms",
 	secure_int from "@std/random.ms",
 	expect_fault, fail from "@std/test/test.ms",
@@ -294,9 +295,7 @@ fn optional_draw[T](gen Gen[T], move s Source) Drawn[T?] {
 // Generates lists of `min_length` through `max_length` elements, shrinking toward fewer
 // and simpler elements.
 export fn lists[T](
-	move gen Gen[T],
-	min_length Int = 0,
-	max_length Int = 20,
+	move gen Gen[T], min_length Int = 0, max_length Int = 20
 ) Gen[List[T]] {
 	return Gen[List[T]](s => list_draw(gen, min_length, max_length, s))
 }
@@ -333,8 +332,7 @@ fn list_draw[T](gen Gen[T], min_length, max_length Int, move s Source) Drawn[Lis
 // Generates strings of up to `max_length` characters drawn from `alphabet`, shrinking
 // toward shorter text of its first characters. `alphabet` must not be empty.
 export fn strings(
-	alphabet String = "abcdefghijklmnopqrstuvwxyz0123456789 ",
-	max_length Int = 20,
+	alphabet String = "abcdefghijklmnopqrstuvwxyz0123456789 ", max_length Int = 20
 ) Gen[String] {
 	var letters = List[String]()
 	letters.extend(alphabet.chars())
@@ -454,6 +452,57 @@ fn attempt[T](
 	return used
 }
 
+// The state of one shrinking run: the smallest failing choices found so far and the
+// replays spent.
+type Shrinker[T] {
+	best List[Int]
+	spent, budget Int
+	progress Bool
+}
+
+// Replays `candidate` and keeps it when it still fails with simpler choices.
+fn var Shrinker[T].try(gen Gen[T], property fn(T) Void!, candidate List[Int]) Void {
+	self.spent += 1
+
+	used := attempt(gen, property, candidate, self.best)
+	if used == null { return }
+
+	self.best = used
+	self.progress = true
+}
+
+// Whether the replay budget is not yet used up.
+fn Shrinker[T].has_budget() Bool {
+	return self.spent < self.budget
+}
+
+// Tries deleting each span of `size` choices, from the end.
+fn var Shrinker[T].delete_spans(gen Gen[T], property fn(T) Void!, size Int) Void {
+	var start = self.best.length() - size
+
+	while start >= 0 and self.has_budget() {
+		self.try(
+			gen, property, self.best.take(start).concat(self.best.drop(start + size))
+		)
+		start -= 1
+	}
+}
+
+// Tries lowering the choice at `index` to zero, half, and one less.
+fn var Shrinker[T].lower(gen Gen[T], property fn(T) Void!, index Int) Void {
+	current := self.best[index]
+
+	for target in [0, current / 2, current - 1] {
+		if target < 0 or target >= self.best[index] or not self.has_budget() {
+			continue
+		}
+
+		var candidate = self.best.clone()
+		candidate[index] = target
+		self.try(gen, property, candidate)
+	}
+}
+
 // Shrinks failing `choices`: deletes spans, then lowers values, until a full pass makes
 // no progress or `budget` replays run.
 fn shrink[T](
@@ -462,56 +511,34 @@ fn shrink[T](
 	choices List[Int],
 	budget Int
 ) List[Int] {
-	var best = choices.clone()
-	var spent = 0
-	var progress = true
+	var run = Shrinker[T](
+		best: choices.clone(), spent: 0, budget: budget, progress: true
+	)
 
-	while progress and spent < budget {
-		progress = false
-
+	while run.progress and run.has_budget() {
+		run.progress = false
 		for size in [8, 4, 2, 1] {
-			var start = best.length() - size
-
-			while start >= 0 and spent < budget {
-				candidate := best.take(start).concat(best.drop(start + size))
-				spent += 1
-
-				used := attempt(gen, property, candidate, best)
-
-				if used != null {
-					best = used
-					progress = true
-				}
-
-				start -= 1
-			}
+			run.delete_spans(gen, property, size)
 		}
 
 		var index = 0
 
-		while index < best.length() and spent < budget {
-			current := best[index]
-
-			for target in [0, current / 2, current - 1] {
-				if target >= 0 and target < best[index] and spent < budget {
-					var candidate = best.clone()
-					candidate[index] = target
-					spent += 1
-
-					used := attempt(gen, property, candidate, best)
-
-					if used != null {
-						best = used
-						progress = true
-					}
-				}
-			}
-
+		while index < run.best.length() and run.has_budget() {
+			run.lower(gen, property, index)
 			index += 1
 		}
 	}
 
-	return best
+	return run.best
+}
+
+// The first seed of a run: the option, else the command line's, else a fresh random
+// one.
+fn base_seed(options PropertyOptions, config Settings) Int! {
+	given := options.seed or config.seed
+	if given != null { return ok(given) }
+
+	return secure_int(0, max_int)
 }
 
 // Settings for `check`: how many cases to generate (default 100) and an optional fixed
@@ -535,20 +562,7 @@ export fn check[T](
 	options PropertyOptions = PropertyOptions()
 ) Void! {
 	config := settings(options.runs)
-	var chosen = options.seed
-	if chosen == null {
-		chosen = config.seed
-	}
-
-	var base = 0
-	given := chosen
-
-	if given != null {
-		base = given
-	} else {
-		base = secure_int(0, max_int)?
-	}
-
+	base := base_seed(options, config)?
 	fuzzing := config.fuzz_milliseconds > 0
 	if fuzzing {
 		// Printed first so an interrupted run can still be replayed.
@@ -594,30 +608,32 @@ export fn check[T](
 				name,
 				gen,
 				property,
-				outcome.source,
-				message,
-				case_seed,
-				executed,
+				Failure(
+					source: outcome.source.clone(), message: message.clone(),
+					seed: case_seed, executed: executed
+				),
 			)
 		}
 	}
 }
 
-fn report[T](
-	name String,
-	gen Gen[T],
-	property fn(T) Void!,
-	failing Source,
-	message Error,
-	seed,
-	executed Int
-) Void! {
+// A failing generated case: what drew it, why it failed, and where it came from.
+type Failure {
+	source Source
+	message Error
+	seed, executed Int
+}
+
+fn report[T](name String, gen Gen[T], property fn(T) Void!, found Failure) Void! {
+	failing := found.source
+	seed := found.seed
+	executed := found.executed
 	used := failing.choices.take(failing.pos)
 	small := shrink(gen, property, used, 2000)
 	final := replay(gen, property, small)
 	drawn := gen.make(Source(small.clone(), 0, 0, false, false))
 	shown := drawn.value
-	reason := final.failure.clone() or message.clone()
+	reason := final.failure.clone() or found.message.clone()
 
 	// The failure keeps the details of the assertion that failed, which name its source
 	// position.

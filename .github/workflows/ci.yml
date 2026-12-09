@@ -70,6 +70,10 @@ jobs:
       # Each check below reports on its own: a failing test run does not hide the lint, package and repository results.
       - if: ${{ !cancelled() }}
         run: cmake --build --preset ci --target lint
+      # C layout against src/.clang-format (one statement per line, 120 columns). The source is the same on every
+      # platform, so the Linux legs check it with the toolchain's pinned clang-format 18.
+      - if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: cmake --build --preset ci --target format-check
       # The distribution archive, unpacked on its own and used to build a program (the six-platform runs only).
       - if: ${{ !cancelled() && env.PR != 'true' }}
         run: cmake --build --preset ci --target dist-smoke

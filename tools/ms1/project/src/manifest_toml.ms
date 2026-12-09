@@ -64,10 +64,8 @@ export fn error_at(at Pos, why String) Error {
 	return Error(
 		f"{at.line}:{at.column}: {why}",
 		details: {
-			"line": at.line.to_string(),
-			"column": at.column.to_string(),
-			"offset": at.offset.to_string(),
-			"reason": why.clone()
+			"line": at.line.to_string(), "column": at.column.to_string(),
+			"offset": at.offset.to_string(), "reason": why.clone()
 		},
 	)
 }
@@ -124,11 +122,8 @@ fn is_blank(b Int) Bool => b == SPACE or b == TAB
 
 fn is_bare(b Int) Bool {
 	return (
-		(b >= 97 and b <= 122)
-		or (b >= 65 and b <= 90)
-		or (b >= 48 and b <= 57)
-		or b == 95
-		or b == 45
+		(b >= 97 and b <= 122) or (b >= 65 and b <= 90) or (b >= 48 and b <= 57)
+		or b == 95 or b == 45
 	)
 }
 
@@ -155,9 +150,8 @@ fn position_at(var scanner Scanner, offset Int) Pos {
 
 	scanner.cursor = limit
 	return Pos(
-		offset + scanner.bom,
-		scanner.cursor_line,
-		offset - scanner.cursor_line_start + 1,
+		offset + scanner.bom, scanner.cursor_line,
+		offset - scanner.cursor_line_start + 1
 	)
 }
 
@@ -300,15 +294,10 @@ fn table_entry(var scanner Scanner, table Int, key String, key_at Pos) Int {
 		}
 	}
 
-	scanner.document.entries.append(
-		TomlEntry(
-			table: table,
-			key: key.clone(),
-			kind: TomlKind.Table,
-			key_at: key_at.clone(),
-			value_at: key_at.clone(),
-		)
-	)
+	scanner.document.entries.append(TomlEntry(
+		table: table, key: key.clone(), kind: TomlKind.Table, key_at: key_at.clone(),
+		value_at: key_at.clone()
+	))
 	return scanner.document.entries.length() - 1
 }
 
@@ -351,9 +340,7 @@ fn read_header(var scanner Scanner, at, end Int) Void! {
 	if not only_comment(scanner, close + 1, end) {
 		return error(
 			fail(
-				scanner,
-				close + 1,
-				"unexpected content after a table header",
+				scanner, close + 1, "unexpected content after a table header"
 			)
 		)
 	}
@@ -385,16 +372,9 @@ fn read_element(var scanner Scanner, at, closer Int) Element! {
 
 	if first == DOUBLE_QUOTE or first == SINGLE_QUOTE {
 		piece := read_string(scanner, at, line_end_of(scanner, at))?
-		return ok(
-			Element(
-				TomlField(
-					text: piece.text.clone(),
-					is_string: true,
-					at: here,
-				),
-				piece.after,
-			)
-		)
+		return ok(Element(
+			TomlField(text: piece.text.clone(), is_string: true, at: here), piece.after
+		))
 	}
 
 	var i = at
@@ -418,22 +398,14 @@ fn read_element(var scanner Scanner, at, closer Int) Element! {
 	while (
 		stop > at
 		and (
-			is_blank(byte_at(scanner, stop - 1))
-			or byte_at(scanner, stop - 1) == RETURN
+			is_blank(byte_at(scanner, stop - 1)) or byte_at(scanner, stop - 1) == RETURN
 		)
 	) {
 		stop -= 1
 	}
-	return ok(
-		Element(
-			TomlField(
-				text: text_between(scanner, at, stop),
-				is_string: false,
-				at: here,
-			),
-			i,
-		)
-	)
+	return ok(Element(
+		TomlField(text: text_between(scanner, at, stop), is_string: false, at: here), i
+	))
 }
 
 // Reads the array that starts at `at` into `entry`; returns the offset after it.
@@ -487,14 +459,10 @@ fn read_inline_table(var scanner Scanner, at Int, var entry TomlEntry) Int! {
 			return error(fail(scanner, key_start, "duplicate key"))
 		}
 
-		entry.fields.append(
-			TomlField(
-				key: key.text.clone(),
-				text: element.field.text.clone(),
-				is_string: element.field.is_string,
-				at: position_at(scanner, key_start),
-			)
-		)
+		entry.fields.append(TomlField(
+			key: key.text.clone(), text: element.field.text.clone(),
+			is_string: element.field.is_string, at: position_at(scanner, key_start)
+		))
 		i = skip_space(scanner, i, false)
 
 		if i < end and byte_at(scanner, i) == COMMA {
@@ -521,8 +489,7 @@ fn read_value(var scanner Scanner, at, end Int, var entry TomlEntry) Void! {
 
 	if first == DOUBLE_QUOTE or first == SINGLE_QUOTE {
 		if (
-			at + 2 < end
-			and byte_at(scanner, at + 1) == first
+			at + 2 < end and byte_at(scanner, at + 1) == first
 			and byte_at(scanner, at + 2) == first
 		) {
 			return error(fail(scanner, at, "multi-line strings are not supported"))
@@ -566,7 +533,9 @@ fn read_field(var scanner Scanner, index, at, end Int) Void! {
 	}
 
 	value_start := skip_blank(scanner, i + 1, end)
-	if value_start >= end { return error(fail(scanner, value_start, "expected a value")) }
+	if value_start >= end {
+		return error(fail(scanner, value_start, "expected a value"))
+	}
 
 	element := read_element(scanner, value_start, 0)?
 	if not only_comment(scanner, element.after, end) {
@@ -577,10 +546,8 @@ fn read_field(var scanner Scanner, index, at, end Int) Void! {
 	}
 
 	field := TomlField(
-		key: key.text.clone(),
-		text: element.field.text.clone(),
-		is_string: element.field.is_string,
-		at: position_at(scanner, key_start),
+		key: key.text.clone(), text: element.field.text.clone(),
+		is_string: element.field.is_string, at: position_at(scanner, key_start)
 	)
 	scanner.document.entries[index].fields.append(field)
 }
@@ -605,10 +572,8 @@ fn read_assignment(var scanner Scanner, at, end Int) Void! {
 	}
 
 	var entry = TomlEntry(
-		table: table,
-		key: key.text.clone(),
-		key_at: key_at.clone(),
-		value_at: key_at.clone(),
+		table: table, key: key.text.clone(), key_at: key_at.clone(),
+		value_at: key_at.clone()
 	)
 	read_value(scanner, skip_blank(scanner, i + 1, end), end, entry)?
 	if scanner.document.entries.any(
@@ -637,15 +602,8 @@ export fn parse_manifest(text String) TomlDocument! {
 	raw := text.view_bytes()
 	data := raw.slice(bom, raw.length())?
 	var scanner = Scanner(
-		data: data.clone(),
-		bom: bom,
-		at: 0,
-		resume: 0,
-		cursor: 0,
-		cursor_line: 0,
-		cursor_line_start: 0,
-		open: -1,
-		document: TomlDocument(),
+		data: data.clone(), bom: bom, at: 0, resume: 0, cursor: 0, cursor_line: 0,
+		cursor_line_start: 0, open: -1, document: TomlDocument()
 	)
 
 	while scanner.at <= data.length() {
@@ -741,13 +699,12 @@ test "a duplicate key and a stray token are placed" {
 
 	trailing := parse_manifest("[project\nname = \"a\"\n")
 	expect_equal(
-		trailing.err().message,
-		"1:1: invalid ms.toml: unsupported table header",
+		trailing.err().message, "1:1: invalid ms.toml: unsupported table header"
 	)?
 
 	extra := parse_manifest("[project] name\n")
 	expect_equal(
 		extra.err().message,
-		"1:10: invalid ms.toml: unexpected content after a table header",
+		"1:10: invalid ms.toml: unexpected content after a table header"
 	)?
 }

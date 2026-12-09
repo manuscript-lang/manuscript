@@ -8,9 +8,9 @@
 
 static bool result_is_borrow(const MirModule *module, const MirFunc *func, const MirInst *inst) {
   switch ((MirOp)inst->op) {
-  case MOP_TypeGet: case MOP_AltGet: case MOP_ListGet: case MOP_ListGetU:
+  case MOP_TypeGet: case MOP_AltGet: case MOP_ListGet: case MOP_ListGetU: case MOP_ArrayGet:
   case MOP_OptGet: case MOP_ClosureCap: case MOP_Load: case MOP_StrLit:
-  case MOP_BytesLit: case MOP_ListConstView: case MOP_OptView: case MOP_AltPlain: case MOP_OptNone:
+  case MOP_BytesLit: case MOP_ConstView: case MOP_OptView: case MOP_AltPlain: case MOP_OptNone:
     return true;
   case MOP_Conv: return mir_ty_data(module, mir_value_ty(func, inst->res))->kind == MK_OPT;
   case MOP_Undef: return inst->imm.tag == MI_INT && inst->imm.i == 1;
@@ -83,6 +83,9 @@ void mir_arg_modes(const MirModule *module, const MirFunc *func, const MirInst *
   case MOP_Put: case MOP_DropIf:
     one_moved(out, count, 1);
     return;
+  case MOP_ArraySet:
+    one_moved(out, count, 2);
+    return;
   case MOP_Call:
     if (inst->imm.tag == MI_FUNC) { param_modes(module->funcs.ptr[inst->imm.a].params, module->funcs.ptr[inst->imm.a].nparams, out, count); return; }
     fill_modes(out, count, MM_BORROW);
@@ -130,15 +133,6 @@ bool mir_result_views(const MirModule *module, const MirFunc *func, const MirIns
 
 static bool term_has_value(const MirTerm *term) {
   return (term->kind == MT_CONDBR || term->kind == MT_SWITCH || term->kind == MT_RET) && term->value != MIR_NONE;
-}
-
-void mir_term_each_use(MirTerm *term, MirUseFn visit, void *context) {
-  if (term_has_value(term)) visit(context, &term->value);
-  const uint32_t ntargets = mir_term_ntargets(term);
-  for (uint32_t i = 0; i < ntargets; i++) {
-    MirTarget *target = mir_term_target(term, i);
-    for (uint32_t a = 0; a < target->nargs; a++) visit(context, &target->args[a]);
-  }
 }
 
 void mir_term_each_value(const MirTerm *term, MirValueFn visit, void *context) {

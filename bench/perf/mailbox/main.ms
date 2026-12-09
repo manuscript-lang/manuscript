@@ -49,8 +49,7 @@ fn main() Void {
 	print("total " + total.to_string())
 	print(
 		"ns/promise " + (
-			t1.difference(t0).to_nanoseconds()
-			/ (n * rounds)
+			t1.difference(t0).to_nanoseconds() / (n * rounds)
 		).to_string()
 	)
 }

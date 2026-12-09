@@ -3,6 +3,7 @@
 import (
 	CChar, CInt, CSize, ConstPtr, Ptr, c_memory, c_str, pointer_to from "@std/c.ms",
 
+	invalid_input from "@std/internal/errors.ms",
 	decode_utf8_or_enotsup,
 	msstd_uv_fail,
 	msstd_uv_is_err from "@std/internal/system.ms",
@@ -28,7 +29,7 @@ export extern fn msstd_process_environment_map() Map[String, String]!
 
 export fn msstd_process_change_directory(path String) Void! {
 	if path.is_empty() or path.contains("\u{0}") {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	c := c_str(path)?
@@ -36,9 +37,7 @@ export fn msstd_process_change_directory(path String) Void! {
 }
 
 export fn msstd_process_environment_is_set(name String) Bool {
-	if name.contains(
-		"="
-	) or name.contains("\u{0}") { return false }
+	if name.contains("=") or name.contains("\u{0}") { return false }
 
 	if cname := c_str(name) {
 		if buf := c_memory[UInt8](1024) {
@@ -53,21 +52,19 @@ export fn msstd_process_environment_is_set(name String) Bool {
 
 export fn msstd_process_set_environment(name String, value String?) Void! {
 	if name.is_empty() or name.contains("\u{0}") or name.contains("=") {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	cname := c_str(name)?
 
 	if value != null {
 		if value.contains("\u{0}") {
-			return error(Error("invalid input", kind: "EINVAL"))
+			return error(invalid_input())
 		}
 
 		cval := c_str(value)?
 		return msstd_uv_fail(
-			uv_os_setenv(cname.pointer(), cval.pointer()).to_int(),
-			"setenv",
-			name,
+			uv_os_setenv(cname.pointer(), cval.pointer()).to_int(), "setenv", name
 		)
 	}
 

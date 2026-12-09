@@ -395,8 +395,7 @@ export fn mir_is_result(
 
 export fn is_boxed_opt(m MirModule, ty UInt32) Bool {
 	return (
-		ty >= MIR_TY_NULLABLE_BASE
-		and m.boxed_opts.contains(ty - MIR_TY_NULLABLE_BASE)
+		ty >= MIR_TY_NULLABLE_BASE and m.boxed_opts.contains(ty - MIR_TY_NULLABLE_BASE)
 	)
 }
 
@@ -433,28 +432,13 @@ export fn mir_ty_of(ty UInt32) UInt32 {
 }
 
 export fn mir_func_new(
-	move name String,
-	exported Bool,
-	param_count UInt32,
-	move local_types List[UInt32],
-	ret_type UInt32,
+	move name String, exported Bool, param_count UInt32, move local_types List[UInt32],
+	ret_type UInt32
 ) MirFunc {
 	var f = MirFunc(
-		name: name,
-		exported: exported,
-		is_extern: false,
-		param_count: param_count,
-		local_types: local_types,
-		ret_type: mir_ty_of(ret_type),
-		ops: [],
-		tys: [],
-		a: [],
-		b: [],
-		extra: [],
-		spans: [],
-		ints: [],
-		strings: [],
-		blocks: [],
+		name: name, exported: exported, is_extern: false, param_count: param_count,
+		local_types: local_types, ret_type: mir_ty_of(ret_type), ops: [], tys: [],
+		a: [], b: [], extra: [], spans: [], ints: [], strings: [], blocks: []
 	)
 
 	// Reserve index 0 as MIR_NONE.
@@ -631,10 +615,7 @@ export fn block_param_count(f MirFunc, blk UInt32) Int {
 // block parameter and an edge argument have such a type.
 export fn is_register_ty(ty UInt32) Bool {
 	return not (
-		ty == MIR_TY_VOID
-		or ty == MIR_TY_STRING
-		or mir_is_bytes(ty)
-		or ty == MIR_TY_ERROR_VAL
-		or ty >= MIR_TY_STRUCT_BASE
+		ty == MIR_TY_VOID or ty == MIR_TY_STRING or mir_is_bytes(ty)
+		or ty == MIR_TY_ERROR_VAL or ty >= MIR_TY_STRUCT_BASE
 	)
 }

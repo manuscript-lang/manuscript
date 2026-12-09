@@ -16,6 +16,7 @@ import (
 	msstd_decimal_to_float,
 	msstd_decimal_to_string,
 	msstd_decimal_truncate_to_int from "@std/internal/decimal.ms",
+	invalid_input from "@std/internal/errors.ms",
 )
 
 // How a Decimal rounds to a multiple of the requested power of ten.
@@ -95,9 +96,7 @@ fn Decimal.clamp(low, high Decimal) Decimal {
 	if low.compare(high) > 0 {
 		panic("clamp: low must not be greater than high")
 	}
-	if self.compare(
-		low
-	) < 0 { return low }
+	if self.compare(low) < 0 { return low }
 	if self.compare(high) > 0 { return high }
 
 	return self
@@ -147,7 +146,7 @@ Nothing is rounded.
 export fn parse_decimal(text String) Decimal! {
 	var value = msstd_decimal_from_int(0)
 	if msstd_decimal_parse(text, value) != 0 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	return ok(value)

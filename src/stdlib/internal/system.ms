@@ -2,7 +2,15 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	CChar, CInt, CSize, CUInt, ConstPtr, Ptr, c_memory, pointer_to from "@std/c.ms",
+	CChar,
+	CInt,
+	CMemory,
+	CSize,
+	CUInt,
+	ConstPtr,
+	Ptr,
+	c_memory,
+	pointer_to from "@std/c.ms",
 	CpuInfo,
 	MemoryUsage,
 	NetworkInterface,
@@ -83,31 +91,32 @@ fn clamp_i64(v UInt64) Int {
 	return v.to_int() or 9223372036854775807
 }
 
+// Fills `buf` with the home directory or the host name, `sz` holding its capacity in
+// and the length out; returns libuv's status.
+fn fill_uv_text(homedir Bool, buf CMemory[UInt8], var sz CSize) CInt {
+	if homedir { return uv_os_homedir(buf.pointer(), pointer_to(sz)) }
+	return uv_os_gethostname(buf.pointer(), pointer_to(sz))
+}
+
 fn query_uv_text(homedir Bool) String! {
 	var sz CSize = 1024
 	var buf = c_memory[UInt8](1024)?
-	var rc = if homedir {
-		uv_os_homedir(buf.pointer(), pointer_to(sz))
-	} else {
-		uv_os_gethostname(buf.pointer(), pointer_to(sz))
-	}
+	var rc = fill_uv_text(homedir, buf, sz)
 
 	if rc < 0 and msstd_uv_is_err(rc, "ENOBUFS") {
 		need := sz.to_int() or 2048
 		buf = c_memory[UInt8](need)?
 		sz = need.to_uint64() or 2048
-		rc = if homedir {
-			uv_os_homedir(buf.pointer(), pointer_to(sz))
-		} else {
-			uv_os_gethostname(buf.pointer(), pointer_to(sz))
-		}
+		rc = fill_uv_text(homedir, buf, sz)
 	}
 
 	if rc < 0 { msstd_uv_fail(rc.to_int(), "sys", "")? }
+	return decode_utf8_or_enotsup(until_nul(buf.to_bytes())?)
+}
 
-	raw := buf.to_bytes()
+fn until_nul(raw Bytes) Bytes! {
 	end := raw.index_of_byte(0) or raw.length()
-	return decode_utf8_or_enotsup(raw.slice(0, end)?)
+	return raw.slice(0, end)
 }
 
 export fn msstd_system_metrics() MetricsSnapshot! {
@@ -119,18 +128,12 @@ export fn msstd_system_metrics() MetricsSnapshot! {
 	uv_loadavg(loads.pointer())
 
 	fm := clamp_i64(uv_get_free_memory())
-	return ok(
-		MetricsSnapshot(
-			total_memory: clamp_i64(uv_get_total_memory()),
-			free_memory: fm,
-			available_memory: fm,
-			uptime_nanos: (up * 1000000000.0).truncate_to_int() or 0,
-			load_1: loads[0],
-			load_5: loads[1],
-			load_15: loads[2],
-			available_parallelism: uv_available_parallelism().to_int(),
-		)
-	)
+	return ok(MetricsSnapshot(
+		total_memory: clamp_i64(uv_get_total_memory()), free_memory: fm,
+		available_memory: fm, uptime_nanos: (up * 1000000000.0).truncate_to_int() or 0,
+		load_1: loads[0], load_5: loads[1], load_15: loads[2],
+		available_parallelism: uv_available_parallelism().to_int()
+	))
 }
 
 export fn msstd_system_network_interfaces() List[NetworkInterface]! {
@@ -181,9 +184,7 @@ export fn msstd_system_info() SystemInfo {
 	bits := msstd_sys_platform_bits()
 	arch := if (bits & 4) != 0 { "arm64".clone() } else { "amd64".clone() }
 	return SystemInfo(
-		os: os_name_of(bits & 3),
-		architecture: arch,
-		cpu_count: msstd_sys_cpu_count(),
+		os: os_name_of(bits & 3), architecture: arch, cpu_count: msstd_sys_cpu_count()
 	)
 }
 
@@ -232,30 +233,18 @@ export fn msstd_process_memory_usage() MemoryUsage! {
 
 	total := resident.to_int() or 0
 	ext := if total > committed { total - committed } else { 0 }
-	return ok(
-		MemoryUsage(
-			heap_used: used,
-			heap_total: committed,
-			heap_system: committed,
-			external: ext,
-			resident: total,
-		)
-	)
+	return ok(MemoryUsage(
+		heap_used: used, heap_total: committed, heap_system: committed, external: ext,
+		resident: total
+	))
 }
 
 export fn msstd_process_runtime_counts() RuntimeCounts! {
 	var allocs = 0
 	var bytes = 0
 	ms_alloc_counts(pointer_to(allocs), pointer_to(bytes))
-	return ok(
-		RuntimeCounts(
-			allocations: allocs,
-			allocated_bytes: bytes,
-			list_copies: 0,
-			list_copy_bytes: 0,
-			string_clones: 0,
-			string_clone_bytes: 0,
-			operations: ms_core_operations(),
-		)
-	)
+	return ok(RuntimeCounts(
+		allocations: allocs, allocated_bytes: bytes, list_copies: 0, list_copy_bytes: 0,
+		string_clones: 0, string_clone_bytes: 0, operations: ms_core_operations()
+	))
 }

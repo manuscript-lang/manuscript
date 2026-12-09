@@ -76,6 +76,90 @@ static void lower_list_drops(LowerCx *cx, MirFunc *func) {
   }
 }
 
+/* A record owns the storage of its array fields: a block `TypeNew` allocates and moves the array into, and `TypeSet`
+ * overwrites in place (the old elements are already released). The record keeps the block's address, so reading
+ * `record.cells[i]` is the frame array's address arithmetic. */
+static bool hold_array_fields(LowerCx *cx, MirFunc *func, MirInstList *out, MirInst *inst) {
+  const bool set = inst->op == MOP_TypeSet;
+  const MirTy record = set ? mir_value_ty(func, inst->args[0]) : MIR_NONE;
+  const MirTypeDef *def = set ? &cx->module->type_defs.ptr[mir_ty_data(cx->module, record)->id] : &cx->module->type_defs.ptr[inst->imm.a];
+  MirValue *args = NULL;
+  for (uint32_t a = set ? 1 : 0; a < inst->nargs; a++) {
+    const MirTy array = mir_value_ty(func, inst->args[a]);
+    if (mir_ty_data(cx->module, array)->kind != MK_ARRAY) continue;
+    const uint32_t field = set ? inst->imm.b : a;
+    if (field >= def->nfields || def->fields[field].ty != array || def->fields[field].borrowed) continue;
+    if (args == NULL) args = mir_args_copy(cx->module, inst->args, inst->nargs);
+    const uint32_t bytes = mir_type_mem(&cx->layouts, mir_ty_data(cx->module, array)->elem).size * mir_ty_data(cx->module, array)->id;
+    const MirValue size = add(cx, func, out, MOP_IConst, NULL, 0, mir_imm_int(bytes), MIR_INT, inst->loc);
+    MirValue block;
+    if (set) {
+      block = add(cx, func, out, MOP_TypeGet, inst->args, 1, inst->imm, array, inst->loc);
+    } else {
+      const MirTy int_p = MIR_INT;
+      block = add(cx, func, out, MOP_CallRt, &size, 1, mir_imm_ext(rt_extern(cx, &cx->alloc, "msrt_alloc", &int_p, 1, MIR_PTR)), array, inst->loc);
+    }
+    const MirValue copy[3] = {block, inst->args[a], size};
+    (void)add(cx, func, out, MOP_MemCopy, copy, 3, mir_imm_none(), MIR_NONE, inst->loc);
+    (void)add(cx, func, out, MOP_Forget, &inst->args[a], 1, mir_imm_none(), MIR_NONE, inst->loc);
+    args[a] = block;
+  }
+  if (args != NULL) inst->args = args;
+  return args != NULL;
+}
+
+/* An array is the address of its inline storage: an element is at `index * stride`, and a set drops the old one. */
+static void lower_array_ops(LowerCx *cx, MirFunc *func) {
+  for (size_t bi = 0; bi < func->blocks.len; bi++) {
+    MirInstList out = {0};
+    bool changed = false;
+    for (size_t ii = 0; ii < func->blocks.ptr[bi].insts.len; ii++) {
+      const MirInst inst = func->blocks.ptr[bi].insts.ptr[ii];
+      const bool clone = inst.op == MOP_Clone && mir_ty_data(cx->module, mir_value_ty(func, inst.args[0]))->kind == MK_ARRAY;
+      if (inst.op == MOP_TypeNew || inst.op == MOP_TypeSet) {
+        MirInst held = inst;
+        if (hold_array_fields(cx, func, &out, &held)) changed = true;
+        mir_inst_list_push(&out, held);
+        continue;
+      }
+      if (inst.op != MOP_ArrayGet && inst.op != MOP_ArraySet && !clone) { mir_inst_list_push(&out, inst); continue; }
+      const MirTy array = mir_value_ty(func, inst.args[0]);
+      const MirTy elem = mir_ty_data(cx->module, array)->elem;
+      if (clone) {
+        const uint32_t bytes = mir_type_mem(&cx->layouts, elem).size * mir_ty_data(cx->module, array)->id;
+        mir_inst_list_push(&out, mir_inst(MOP_Slot, mir_imm_int(bytes), inst.res, inst.loc, mir_args_copy(cx->module, NULL, 0), 0));
+        const MirValue pair[2] = {inst.args[0], inst.res};
+        if (mir_needs_drop(cx->module, elem)) {
+          const uint32_t glue = mir_glue_find(cx->glue, MG_CLONE, array, 0);
+          mir_inst_list_push(&out, mir_inst(MOP_Call, mir_imm_func(glue), MIR_NONE, inst.loc, mir_args_copy(cx->module, pair, 2), 2));
+        } else {
+          const MirValue size = add(cx, func, &out, MOP_IConst, NULL, 0, mir_imm_int(bytes), MIR_INT, inst.loc);
+          const MirValue args[3] = {inst.res, inst.args[0], size};
+          (void)add(cx, func, &out, MOP_MemCopy, args, 3, mir_imm_none(), MIR_NONE, inst.loc);
+        }
+        changed = true;
+        continue;
+      }
+      const MirValue stride = add(cx, func, &out, MOP_IConst, NULL, 0, mir_imm_int(mir_type_mem(&cx->layouts, elem).size), MIR_INT, inst.loc);
+      const MirValue offset = add_bin(cx, func, &out, MOP_IMul, inst.args[1], stride, mir_imm_none(), MIR_INT, inst.loc);
+      const MirValue at = add_bin(cx, func, &out, MOP_PtrAdd, inst.args[0], offset, mir_imm_none(), MIR_PTR, inst.loc);
+      changed = true;
+      if (inst.op == MOP_ArrayGet) {
+        mir_inst_list_push(&out, mir_inst(MOP_Load, mir_imm_ty(elem), inst.res, inst.loc, mir_args_copy(cx->module, &at, 1), 1));
+        continue;
+      }
+      const bool owns = mir_needs_drop(cx->module, elem);
+      if (owns) {
+        const MirValue old = add(cx, func, &out, MOP_Take, &at, 1, mir_imm_ty(elem), elem, inst.loc);
+        (void)add(cx, func, &out, MOP_Drop, &old, 1, mir_imm_none(), MIR_NONE, inst.loc);
+      }
+      const MirValue stored[2] = {at, inst.args[2]};
+      (void)add(cx, func, &out, owns ? MOP_Put : MOP_Store, stored, 2, mir_imm_none(), MIR_NONE, inst.loc);
+    }
+    commit_block(&func->blocks.ptr[bi], &out, changed);
+  }
+}
+
 static void lower_str_drops(LowerCx *cx, MirFunc *func) {
   MirValue slot = MIR_NONE;
   for (size_t bi = 0; bi < func->blocks.len; bi++) {
@@ -298,6 +382,7 @@ static void lower_closures(LowerCx *cx, MirFunc *func) {
 }
 
 static void lower_function(LowerCx *cx, MirFunc *func) {
+  lower_array_ops(cx, func);
   lower_list_drops(cx, func);
   lower_str_drops(cx, func);
   expand_clones_and_sets(cx, func);
@@ -384,6 +469,7 @@ static bool verified(const MirModule *module, const char *pass, MsStrBuild *erro
 
 bool mir_pipeline_prepare(MirModule *module, const MirPipelineOptions *options, MsStrBuild *error) {
   module->drops_cached = true;
+  mir_array_results(module);
   bool changed;
   do {
     changed = false;
@@ -431,7 +517,6 @@ bool mir_pipeline_finish(MirModule *module, const MirPipelineOptions *options, M
   (void)mir_expand(module, options->checks);
   if ((options->verify || options->verify_final) && !verified(module, "expand", error)) return false;
   MirGlue glue = {0};
-  mir_desc_glue(module);
   mir_glue_run_and_expand(module, &glue);
   (void)mir_depth_lower(module);
   mir_lower_ops(module, &glue);

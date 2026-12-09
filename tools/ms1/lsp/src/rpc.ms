@@ -24,10 +24,7 @@ fn content_length(head String) Int {
 	for line in head.split("\n") {
 		colon := line.index_of(":")
 		if colon == null { continue }
-		if line.slice(
-			0,
-			colon,
-		).trim().lower() != "content-length" { continue }
+		if line.slice(0, colon).trim().lower() != "content-length" { continue }
 		if found >= 0 { return -1 }
 
 		value := line.slice(colon + 1, line.length()).trim()

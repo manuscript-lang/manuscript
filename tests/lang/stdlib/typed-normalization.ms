@@ -22,10 +22,8 @@ test "typed Unicode forms retain normalization and bound dispatch" {
 	expect_equal(NormalizationForm.Nfkd.normalize("ﬁ").get(), "fi")?
 
 	for form in [
-		NormalizationForm.Nfc,
-		NormalizationForm.Nfd,
-		NormalizationForm.Nfkc,
-		NormalizationForm.Nfkd,
+		NormalizationForm.Nfc, NormalizationForm.Nfd, NormalizationForm.Nfkc,
+		NormalizationForm.Nfkd
 	] {
 		spelling := match form {
 			Nfc => "NFC"
@@ -46,12 +44,10 @@ test "typed normalization keeps UTF-8 byte budgets and domain errors" {
 	expect_equal(form.normalize("é", 2).get(), "é")?
 	expect_equal(form.normalize("", 0).get(), "")?
 	expect_equal(
-		form.normalize("é", 1).err(),
-		Error("limit exceeded", kind: "EOVERFLOW"),
+		form.normalize("é", 1).err(), Error("limit exceeded", kind: "EOVERFLOW")
 	)?
 	expect_equal(
-		form.normalize("x", 0).err(),
-		Error("limit exceeded", kind: "EOVERFLOW"),
+		form.normalize("x", 0).err(), Error("limit exceeded", kind: "EOVERFLOW")
 	)?
 	expect_equal(form.normalize("", -1).err(), Error("invalid input", kind: "EINVAL"))?
 	expect_equal("x".normalize("nfc").err(), Error("invalid input", kind: "EINVAL"))?

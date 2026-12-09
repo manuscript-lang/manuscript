@@ -44,10 +44,7 @@ fn handle_hir() HirModule {
 	var hir = hir_module_new()
 	hir.structs = [
 		HirStruct(
-			id: 0,
-			name: "Handle",
-			field_names: ["id"],
-			field_types: [TY_INT],
+			id: 0, name: "Handle", field_names: ["id"], field_types: [TY_INT]
 		)
 	]
 
@@ -57,47 +54,23 @@ fn handle_hir() HirModule {
 	close_ret := hir.add_node(HK_RETURN, TY_VOID, HIR_NONE, 0, span_none())
 	close_ex := hir.push_extra(close_ret)
 	close_body := hir.add_node(HK_BLOCK, TY_VOID, close_ex, 1, span_none())
-	hir.funcs.append(
-		HirFunc(
-			id: 0,
-			name: "Handle__close",
-			exported: false,
-			is_extern: false,
-			purity: PURITY_EFFECTFUL,
-			param_names: ["self"],
-			param_types: [hty],
-			ret_type: TY_VOID,
-			local_names: ["self"],
-			local_types: [hty],
-			local_mut: [false],
-			body: close_body,
-			span: span_none(),
-			param_modes: [1],
-		)
-	)
+	hir.funcs.append(HirFunc(
+		id: 0, name: "Handle__close", exported: false, is_extern: false,
+		purity: PURITY_EFFECTFUL, param_names: ["self"], param_types: [hty],
+		ret_type: TY_VOID, local_names: ["self"], local_types: [hty],
+		local_mut: [false], body: close_body, span: span_none(), param_modes: [1]
+	))
 
 	// func 1: fn ignore(move h Handle) Void
 	ret1 := hir.add_node(HK_RETURN, TY_VOID, HIR_NONE, 0, span_none())
 	ex1 := hir.push_extra(ret1)
 	body1 := hir.add_node(HK_BLOCK, TY_VOID, ex1, 1, span_none())
-	hir.funcs.append(
-		HirFunc(
-			id: 1,
-			name: "ignore",
-			exported: false,
-			is_extern: false,
-			purity: PURITY_EFFECTFUL,
-			param_names: ["h"],
-			param_types: [hty],
-			ret_type: TY_VOID,
-			local_names: ["h"],
-			local_types: [hty],
-			local_mut: [false],
-			body: body1,
-			span: span_none(),
-			param_modes: [1],
-		)
-	)
+	hir.funcs.append(HirFunc(
+		id: 1, name: "ignore", exported: false, is_extern: false,
+		purity: PURITY_EFFECTFUL, param_names: ["h"], param_types: [hty],
+		ret_type: TY_VOID, local_names: ["h"], local_types: [hty], local_mut: [false],
+		body: body1, span: span_none(), param_modes: [1]
+	))
 
 	// func 2: fn replace(var r Handle) Void with a reassignment scope_close on r
 	get_r := hir.add_node(HK_LOCAL_GET, hty, 0, 0, span_none())
@@ -112,25 +85,12 @@ fn handle_hir() HirModule {
 	ex2 := hir.push_extra(close_stmt)
 	_e2 := hir.push_extra(ret2)
 	body2 := hir.add_node(HK_BLOCK, TY_VOID, ex2, 2, span_none())
-	hir.funcs.append(
-		HirFunc(
-			id: 2,
-			name: "replace",
-			exported: false,
-			is_extern: false,
-			purity: PURITY_EFFECTFUL,
-			param_names: ["r"],
-			param_types: [hty],
-			ret_type: TY_VOID,
-			local_names: ["r"],
-			local_types: [hty],
-			local_mut: [true],
-			body: body2,
-			span: span_none(),
-			param_is_var: [true],
-			local_is_ptr: [true],
-		)
-	)
+	hir.funcs.append(HirFunc(
+		id: 2, name: "replace", exported: false, is_extern: false,
+		purity: PURITY_EFFECTFUL, param_names: ["r"], param_types: [hty],
+		ret_type: TY_VOID, local_names: ["r"], local_types: [hty], local_mut: [true],
+		body: body2, span: span_none(), param_is_var: [true], local_is_ptr: [true]
+	))
 	return hir
 }
 
@@ -142,25 +102,16 @@ test "move resource parameter closes on exit drop and close method does not self
 		diags: [],
 		funcs: [
 			FnOwnFacts(
-				fn_id: 0,
-				exit_drops: [DropSite(close_ret, 0, false)],
-				overwrite_drops: [],
-				needs_drop_flag: [],
-				owner_locals: [true],
+				fn_id: 0, exit_drops: [DropSite(close_ret, 0, false)],
+				overwrite_drops: [], needs_drop_flag: [], owner_locals: [true]
 			),
 			FnOwnFacts(
-				fn_id: 1,
-				exit_drops: [DropSite(ret1, 0, false)],
-				overwrite_drops: [],
-				needs_drop_flag: [],
-				owner_locals: [true],
+				fn_id: 1, exit_drops: [DropSite(ret1, 0, false)], overwrite_drops: [],
+				needs_drop_flag: [], owner_locals: [true]
 			),
 			FnOwnFacts(
-				fn_id: 2,
-				exit_drops: [],
-				overwrite_drops: [],
-				needs_drop_flag: [],
-				owner_locals: [false],
+				fn_id: 2, exit_drops: [], overwrite_drops: [], needs_drop_flag: [],
+				owner_locals: [false]
 			),
 		],
 	)
@@ -186,25 +137,16 @@ test "conditional move resource parameter guards close with drop flag branch" {
 		diags: [],
 		funcs: [
 			FnOwnFacts(
-				fn_id: 0,
-				exit_drops: [],
-				overwrite_drops: [],
-				needs_drop_flag: [],
-				owner_locals: [true],
+				fn_id: 0, exit_drops: [], overwrite_drops: [], needs_drop_flag: [],
+				owner_locals: [true]
 			),
 			FnOwnFacts(
-				fn_id: 1,
-				exit_drops: [DropSite(ret1, 0, true)],
-				overwrite_drops: [],
-				needs_drop_flag: [true],
-				owner_locals: [true],
+				fn_id: 1, exit_drops: [DropSite(ret1, 0, true)], overwrite_drops: [],
+				needs_drop_flag: [true], owner_locals: [true]
 			),
 			FnOwnFacts(
-				fn_id: 2,
-				exit_drops: [],
-				overwrite_drops: [],
-				needs_drop_flag: [],
-				owner_locals: [false],
+				fn_id: 2, exit_drops: [], overwrite_drops: [], needs_drop_flag: [],
+				owner_locals: [false]
 			),
 		],
 	)
@@ -226,84 +168,45 @@ test "list and map resource closes emit valid iconst indices and pointer list_fr
 	ret3 := hir.add_node(HK_RETURN, TY_VOID, HIR_NONE, 0, span_none())
 	ex3 := hir.push_extra(ret3)
 	body3 := hir.add_node(HK_BLOCK, TY_VOID, ex3, 1, span_none())
-	hir.funcs.append(
-		HirFunc(
-			id: 3,
-			name: "ignore_list",
-			exported: false,
-			is_extern: false,
-			purity: PURITY_EFFECTFUL,
-			param_names: ["xs"],
-			param_types: [list_ty],
-			ret_type: TY_VOID,
-			local_names: ["xs"],
-			local_types: [list_ty],
-			local_mut: [false],
-			body: body3,
-			span: span_none(),
-			param_modes: [1],
-		)
-	)
+	hir.funcs.append(HirFunc(
+		id: 3, name: "ignore_list", exported: false, is_extern: false,
+		purity: PURITY_EFFECTFUL, param_names: ["xs"], param_types: [list_ty],
+		ret_type: TY_VOID, local_names: ["xs"], local_types: [list_ty],
+		local_mut: [false], body: body3, span: span_none(), param_modes: [1]
+	))
 
 	ret4 := hir.add_node(HK_RETURN, TY_VOID, HIR_NONE, 0, span_none())
 	ex4 := hir.push_extra(ret4)
 	body4 := hir.add_node(HK_BLOCK, TY_VOID, ex4, 1, span_none())
-	hir.funcs.append(
-		HirFunc(
-			id: 4,
-			name: "ignore_map",
-			exported: false,
-			is_extern: false,
-			purity: PURITY_EFFECTFUL,
-			param_names: ["m"],
-			param_types: [map_ty],
-			ret_type: TY_VOID,
-			local_names: ["m"],
-			local_types: [map_ty],
-			local_mut: [false],
-			body: body4,
-			span: span_none(),
-			param_modes: [1],
-		)
-	)
+	hir.funcs.append(HirFunc(
+		id: 4, name: "ignore_map", exported: false, is_extern: false,
+		purity: PURITY_EFFECTFUL, param_names: ["m"], param_types: [map_ty],
+		ret_type: TY_VOID, local_names: ["m"], local_types: [map_ty],
+		local_mut: [false], body: body4, span: span_none(), param_modes: [1]
+	))
 
 	own := OwnResult(
 		diags: [],
 		funcs: [
 			FnOwnFacts(
-				fn_id: 0,
-				exit_drops: [],
-				overwrite_drops: [],
-				needs_drop_flag: [],
-				owner_locals: [true],
+				fn_id: 0, exit_drops: [], overwrite_drops: [], needs_drop_flag: [],
+				owner_locals: [true]
 			),
 			FnOwnFacts(
-				fn_id: 1,
-				exit_drops: [],
-				overwrite_drops: [],
-				needs_drop_flag: [],
-				owner_locals: [true],
+				fn_id: 1, exit_drops: [], overwrite_drops: [], needs_drop_flag: [],
+				owner_locals: [true]
 			),
 			FnOwnFacts(
-				fn_id: 2,
-				exit_drops: [],
-				overwrite_drops: [],
-				needs_drop_flag: [],
-				owner_locals: [false],
+				fn_id: 2, exit_drops: [], overwrite_drops: [], needs_drop_flag: [],
+				owner_locals: [false]
 			),
 			FnOwnFacts(
-				fn_id: 3,
-				exit_drops: [DropSite(ret3, 0, false)],
-				overwrite_drops: [],
-				needs_drop_flag: [],
-				owner_locals: [true],
+				fn_id: 3, exit_drops: [DropSite(ret3, 0, false)], overwrite_drops: [],
+				needs_drop_flag: [], owner_locals: [true]
 			),
 			FnOwnFacts(
-				fn_id: 4,
-				exit_drops: [DropSite(ret4, 0, false)],
-				overwrite_drops: [],
-				needs_drop_flag: [],
-				owner_locals: [true],
+				fn_id: 4, exit_drops: [DropSite(ret4, 0, false)], overwrite_drops: [],
+				needs_drop_flag: [], owner_locals: [true]
 			),
 		],
 	)
@@ -351,55 +254,31 @@ test "statement-end exit_drops emit MOP_DROP after HK_LOCAL_DEF" {
 	ex := hir.push_extra(def_stmt)
 	_e := hir.push_extra(ret_stmt)
 	body := hir.add_node(HK_BLOCK, TY_VOID, ex, 2, span_none())
-	hir.funcs.append(
-		HirFunc(
-			id: 3,
-			name: "drop_after_def",
-			exported: false,
-			is_extern: false,
-			purity: PURITY_TOTAL,
-			param_names: ["s"],
-			param_types: [TY_STRING],
-			ret_type: TY_VOID,
-			local_names: ["s", "n"],
-			local_types: [TY_STRING, TY_INT],
-			local_mut: [false, false],
-			body: body,
-			span: span_none(),
-			param_modes: [1],
-		)
-	)
+	hir.funcs.append(HirFunc(
+		id: 3, name: "drop_after_def", exported: false, is_extern: false,
+		purity: PURITY_TOTAL, param_names: ["s"], param_types: [TY_STRING],
+		ret_type: TY_VOID, local_names: ["s", "n"], local_types: [TY_STRING, TY_INT],
+		local_mut: [false, false], body: body, span: span_none(), param_modes: [1]
+	))
 
 	own := OwnResult(
 		diags: [],
 		funcs: [
 			FnOwnFacts(
-				fn_id: 0,
-				exit_drops: [],
-				overwrite_drops: [],
-				needs_drop_flag: [],
-				owner_locals: [true],
+				fn_id: 0, exit_drops: [], overwrite_drops: [], needs_drop_flag: [],
+				owner_locals: [true]
 			),
 			FnOwnFacts(
-				fn_id: 1,
-				exit_drops: [],
-				overwrite_drops: [],
-				needs_drop_flag: [],
-				owner_locals: [true],
+				fn_id: 1, exit_drops: [], overwrite_drops: [], needs_drop_flag: [],
+				owner_locals: [true]
 			),
 			FnOwnFacts(
-				fn_id: 2,
-				exit_drops: [],
-				overwrite_drops: [],
-				needs_drop_flag: [],
-				owner_locals: [false],
+				fn_id: 2, exit_drops: [], overwrite_drops: [], needs_drop_flag: [],
+				owner_locals: [false]
 			),
 			FnOwnFacts(
-				fn_id: 3,
-				exit_drops: [DropSite(def_stmt, 0, false)],
-				overwrite_drops: [],
-				needs_drop_flag: [],
-				owner_locals: [true, false],
+				fn_id: 3, exit_drops: [DropSite(def_stmt, 0, false)],
+				overwrite_drops: [], needs_drop_flag: [], owner_locals: [true, false]
 			),
 		],
 	)
@@ -412,14 +291,10 @@ test "closed struct local skips move-close field and drops only unclosed fields"
 	var hir = handle_hir()
 	hty := MIR_TY_STRUCT_BASE
 	slot_ty := MIR_TY_STRUCT_BASE + 1
-	hir.structs.append(
-		HirStruct(
-			id: 1,
-			name: "Slot",
-			field_names: ["handle", "label"],
-			field_types: [hty, TY_STRING],
-		)
-	)
+	hir.structs.append(HirStruct(
+		id: 1, name: "Slot", field_names: ["handle", "label"],
+		field_types: [hty, TY_STRING]
+	))
 	hir.ints.append(0)
 
 	noop := hir.add_node(HK_INT_LIT, TY_INT, 0, 0, span_none())
@@ -430,55 +305,31 @@ test "closed struct local skips move-close field and drops only unclosed fields"
 	body3 := hir.add_node(HK_BLOCK, TY_VOID, ex3, 2, span_none())
 	hir.scope_closes.append(close_stmt)
 	hir.scope_close_locals.append(0)
-	hir.funcs.append(
-		HirFunc(
-			id: 3,
-			name: "drop_slot",
-			exported: false,
-			is_extern: false,
-			purity: PURITY_EFFECTFUL,
-			param_names: ["slot"],
-			param_types: [slot_ty],
-			ret_type: TY_VOID,
-			local_names: ["slot"],
-			local_types: [slot_ty],
-			local_mut: [false],
-			body: body3,
-			span: span_none(),
-			param_modes: [1],
-		)
-	)
+	hir.funcs.append(HirFunc(
+		id: 3, name: "drop_slot", exported: false, is_extern: false,
+		purity: PURITY_EFFECTFUL, param_names: ["slot"], param_types: [slot_ty],
+		ret_type: TY_VOID, local_names: ["slot"], local_types: [slot_ty],
+		local_mut: [false], body: body3, span: span_none(), param_modes: [1]
+	))
 
 	own := OwnResult(
 		diags: [],
 		funcs: [
 			FnOwnFacts(
-				fn_id: 0,
-				exit_drops: [],
-				overwrite_drops: [],
-				needs_drop_flag: [],
-				owner_locals: [true],
+				fn_id: 0, exit_drops: [], overwrite_drops: [], needs_drop_flag: [],
+				owner_locals: [true]
 			),
 			FnOwnFacts(
-				fn_id: 1,
-				exit_drops: [],
-				overwrite_drops: [],
-				needs_drop_flag: [],
-				owner_locals: [true],
+				fn_id: 1, exit_drops: [], overwrite_drops: [], needs_drop_flag: [],
+				owner_locals: [true]
 			),
 			FnOwnFacts(
-				fn_id: 2,
-				exit_drops: [],
-				overwrite_drops: [],
-				needs_drop_flag: [],
-				owner_locals: [false],
+				fn_id: 2, exit_drops: [], overwrite_drops: [], needs_drop_flag: [],
+				owner_locals: [false]
 			),
 			FnOwnFacts(
-				fn_id: 3,
-				exit_drops: [DropSite(ret3, 0, false)],
-				overwrite_drops: [],
-				needs_drop_flag: [],
-				owner_locals: [true],
+				fn_id: 3, exit_drops: [DropSite(ret3, 0, false)], overwrite_drops: [],
+				needs_drop_flag: [], owner_locals: [true]
 			),
 		],
 	)

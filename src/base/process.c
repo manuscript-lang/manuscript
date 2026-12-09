@@ -76,9 +76,7 @@ static Arguments arguments_new(const MsProcessSpec *spec) {
 }
 
 static void arguments_free(Arguments *arguments) {
-  for (size_t index = 0; index < arguments->count; index++) {
-    ms_os_text_free(&arguments->texts[index]);
-  }
+  for (size_t index = 0; index < arguments->count; index++) ms_os_text_free(&arguments->texts[index]);
   ms_free(arguments->texts);
   ms_free(arguments->pointers);
 }
@@ -87,18 +85,16 @@ static void arguments_free(Arguments *arguments) {
 typedef struct Environment {
   uv_env_item_t *items; /* the inherited variables, from libuv */
   int count;
-  MsOsText *texts;      /* owned: the spec's own variables */
-  char **pointers;      /* owned: NULL-terminated */
-  char **joined;        /* owned strings for the inherited variables */
+  MsOsText *texts; /* owned: the spec's own variables */
+  char **pointers; /* owned: NULL-terminated */
+  char **joined; /* owned strings for the inherited variables */
   size_t joined_count;
 } Environment;
 
 static bool overridden(const MsProcessSpec *spec, const char *name) {
   for (size_t i = 0; i < spec->envc; i++) {
     size_t length = 0;
-    while (name[length] != 0 && name[length] != '=') {
-      length++;
-    }
+    while (name[length] != 0 && name[length] != '=') length++;
     if (spec->env[i].len > length && spec->env[i].ptr[length] == '=' &&
         __builtin_strncmp((const char *)spec->env[i].ptr, name, length) == 0) {
       return true;
@@ -109,12 +105,8 @@ static bool overridden(const MsProcessSpec *spec, const char *name) {
 
 static bool environment_new(const MsProcessSpec *spec, Environment *environment) {
   *environment = (Environment){0};
-  if (spec->envc == 0) {
-    return true;
-  }
-  if (uv_os_environ(&environment->items, &environment->count) < 0) {
-    return false;
-  }
+  if (spec->envc == 0) return true;
+  if (uv_os_environ(&environment->items, &environment->count) < 0) return false;
   const size_t slots = (size_t)environment->count + spec->envc + 1;
   environment->pointers = ms_alloc(slots * sizeof(char *));
   environment->joined = ms_alloc(((size_t)environment->count + 1) * sizeof(char *));
@@ -127,9 +119,7 @@ static bool environment_new(const MsProcessSpec *spec, Environment *environment)
     entry[name] = '=';
     __builtin_memcpy(entry + name + 1, environment->items[i].value, value + 1);
     environment->joined[environment->joined_count++] = entry;
-    if (!overridden(spec, entry)) {
-      environment->pointers[used++] = entry;
-    }
+    if (!overridden(spec, entry)) environment->pointers[used++] = entry;
   }
   environment->texts = ms_alloc(spec->envc * sizeof(MsOsText));
   for (size_t i = 0; i < spec->envc; i++) {
@@ -141,18 +131,12 @@ static bool environment_new(const MsProcessSpec *spec, Environment *environment)
 }
 
 static void environment_free(Environment *environment, size_t envc) {
-  for (size_t i = 0; i < envc && environment->texts != NULL; i++) {
-    ms_os_text_free(&environment->texts[i]);
-  }
-  for (size_t i = 0; i < environment->joined_count; i++) {
-    ms_free(environment->joined[i]);
-  }
+  for (size_t i = 0; i < envc && environment->texts != NULL; i++) ms_os_text_free(&environment->texts[i]);
+  for (size_t i = 0; i < environment->joined_count; i++) ms_free(environment->joined[i]);
   ms_free(environment->texts);
   ms_free(environment->pointers);
   ms_free(environment->joined);
-  if (environment->items != NULL) {
-    uv_os_free_environ(environment->items, environment->count);
-  }
+  if (environment->items != NULL) uv_os_free_environ(environment->items, environment->count);
 }
 
 static void fail_with(int code, MsStrBuild *error) { ms_strbuild_append_text(error, uv_strerror(code)); }
@@ -181,9 +165,7 @@ static bool executable_in(MsSpan directory, MsSpan name, MsStrBuild *path) {
   const bool found = uv_fs_access(NULL, &request, text.ptr, X_OK, NULL) == 0;
   uv_fs_req_cleanup(&request);
   ms_os_text_free(&text);
-  if (found && path != NULL) {
-    ms_strbuild_append(path, ms_strbuild_span(&candidate));
-  }
+  if (found && path != NULL) ms_strbuild_append(path, ms_strbuild_span(&candidate));
   ms_strbuild_free(&candidate);
   return found;
 }
@@ -201,13 +183,9 @@ static bool find_in_path(MsSpan name, MsStrBuild *path) {
     MsSpan rest = ms_string_span(&search);
     while (!found) {
       size_t end = 0;
-      while (end < rest.len && rest.ptr[end] != separator) {
-        end++;
-      }
+      while (end < rest.len && rest.ptr[end] != separator) end++;
       found = executable_in(ms_span_of(rest.ptr, end), name, path);
-      if (end >= rest.len) {
-        break;
-      }
+      if (end >= rest.len) break;
       rest = ms_span_of(rest.ptr + end + 1, rest.len - end - 1);
     }
   }
@@ -219,11 +197,8 @@ bool ms_process_find(MsSpan name) { return find_in_path(name, NULL); }
 
 /* Whether `name` is a bare program name (no directory part), which the spawn would otherwise look up in PATH itself. */
 static bool is_bare(const char *name) {
-  for (const char *at = name; *at != 0; at++) {
-    if (*at == '/' || *at == '\\') {
-      return false;
-    }
-  }
+  for (const char *at = name; *at != 0; at++)
+    if (*at == '/' || *at == '\\') return false;
   return true;
 }
 
@@ -237,9 +212,10 @@ static bool spawn_and_wait(const MsProcessSpec *spec, const int fds[2], int *exi
   }
   Arguments arguments = arguments_new(spec);
   MsOsText directory = ms_os_text_new(spec->directory);
-  uv_stdio_container_t stdio[3] = {{.flags = spec->inherit ? UV_INHERIT_FD : UV_IGNORE, .data.fd = 0},
-                                   {.flags = UV_INHERIT_FD, .data.fd = spec->inherit ? 1 : fds[0]},
-                                   {.flags = UV_INHERIT_FD, .data.fd = spec->inherit || spec->inherit_error ? 2 : fds[1]}};
+  uv_stdio_container_t stdio[3] = {
+      {.flags = spec->inherit ? UV_INHERIT_FD : UV_IGNORE, .data.fd = 0},
+      {.flags = UV_INHERIT_FD, .data.fd = spec->inherit ? 1 : fds[0]},
+      {.flags = UV_INHERIT_FD, .data.fd = spec->inherit || spec->inherit_error ? 2 : fds[1]}};
   Exit done = {.status = -1, .signal = 0, .spec = spec};
   uv_process_t process = {.data = &done};
   done.process = &process;
@@ -307,31 +283,23 @@ bool ms_process_run(const MsProcessSpec *spec, int *exit_status, MsStrBuild *err
     fds[1] = spec->inherit_error ? -1 : (spec->error_path.len > 0 && fds[0] >= 0 ? open_log(spec->error_path) : fds[0]);
     if (fds[0] < 0 || (fds[1] < 0 && !spec->inherit_error)) {
       fail_at("open", fds[0] < 0 ? spec->log_path : spec->error_path, fds[0] < 0 ? fds[0] : fds[1], error);
-      if (fds[0] >= 0) {
-        (void)ms_file_close_fd(fds[0]);
-      }
+      if (fds[0] >= 0) (void)ms_file_close_fd(fds[0]);
       return false;
     }
   }
   const bool ok = spawn_and_wait(spec, fds, exit_status, error);
   if (!spec->inherit) {
     (void)ms_file_close_fd(fds[0]);
-    if (fds[1] >= 0 && fds[1] != fds[0]) {
-      (void)ms_file_close_fd(fds[1]);
-    }
+    if (fds[1] >= 0 && fds[1] != fds[0]) (void)ms_file_close_fd(fds[1]);
   }
   return ok;
 }
 
 static void append_trimmed_log(MsSpan log_path, MsStrBuild *out) {
   MsBytes text = {0};
-  if (!ms_file_read(log_path, &text)) {
-    return;
-  }
+  if (!ms_file_read(log_path, &text)) return;
   size_t end = text.len;
-  while (end > 0 && (text.ptr[end - 1] == '\n' || text.ptr[end - 1] == '\r' || text.ptr[end - 1] == ' ')) {
-    end--;
-  }
+  while (end > 0 && (text.ptr[end - 1] == '\n' || text.ptr[end - 1] == '\r' || text.ptr[end - 1] == ' ')) end--;
   ms_strbuild_append(out, ms_span_of(text.ptr, end));
   ms_bytes_free(&text);
 }
@@ -348,9 +316,7 @@ bool ms_process_run_logged(MsSpan what, const MsProcessSpec *spec, MsStrBuild *w
     return false;
   }
   ms_strbuild_free(&reason);
-  if (status == 0) {
-    return true;
-  }
+  if (status == 0) return true;
   ms_strbuild_append(why, what);
   ms_strbuild_append_text(why, " failed: ");
   append_trimmed_log(spec->log_path, why);
@@ -360,9 +326,7 @@ bool ms_process_run_logged(MsSpan what, const MsProcessSpec *spec, MsStrBuild *w
 bool ms_process_executable(MsString *out) {
   char buffer[4096];
   size_t size = sizeof buffer;
-  if (uv_exepath(buffer, &size) != 0) {
-    return false;
-  }
+  if (uv_exepath(buffer, &size) != 0) return false;
   ms_path_from_os(buffer, size);
   ms_string_release(out);
   *out = ms_string_from_span(ms_span_of((const uint8_t *)buffer, size));

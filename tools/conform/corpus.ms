@@ -92,25 +92,14 @@ export fn parent_length(path String) Int {
 	return 0
 }
 
-// The header lines of `text`: `// conform: key=value`, up to the first line that is not
-// a comment or blank.
-export fn parse_meta(text String) Meta {
-	var meta = Meta(
-		tags: [],
-		phase: "",
-		phases: [],
-		args: [],
-		timeout: 0,
-		entry: "",
-		origin: "",
-		deterministic: false,
-	)
+// The `key=value` pairs of the `// conform:` header lines of `text`: up to the first
+// line that is neither a comment nor blank.
+fn header_pairs(text String) List[List[String]] {
+	var pairs = List[List[String]]()
 
 	for line in text.split("\n") {
 		trimmed := line.trim()
-		if trimmed == "" or trimmed.starts_with(
-			"#"
-		) { continue }
+		if trimmed == "" or trimmed.starts_with("#") { continue }
 
 		if not trimmed.starts_with("// conform:") {
 			if trimmed.starts_with("//") { continue }
@@ -122,36 +111,57 @@ export fn parse_meta(text String) Meta {
 		at := rest.index_of("=") or (-1)
 		if at < 0 { continue }
 
-		key := rest.slice(0, at).trim()
-		value := rest.slice(at + 1, rest.length()).trim()
-
-		if key == "tags" {
-			for tag in value.split(",") {
-				if tag.trim() != "" {
-					meta.tags.append(tag.trim().clone())
-				}
-			}
-		} else if key == "phase" {
-			meta.phases = value.split(",").map(name => name.trim().clone())
-			meta.phase = meta.phases[0].clone()
-		} else if key == "timeout" {
-			meta.timeout = value.parse_int() or 0
-		} else if key == "entry" {
-			meta.entry = value.clone()
-		} else if key == "origin" {
-			meta.origin = value.clone()
-		} else if key == "deterministic" {
-			meta.deterministic = value == "true"
-		} else if key == "args" {
-			document := parse(value).get_or(JsonValue.Null).as_list()
-			if document != null {
-				for item in document {
-					meta.args.append((item.as_string() or "").clone())
-				}
-			}
-		}
+		pairs.append(
+			[
+				rest.slice(0, at).trim().clone(),
+				rest.slice(at + 1, rest.length()).trim().clone()
+			]
+		)
 	}
 
+	return pairs
+}
+
+// The strings of a JSON list, or none when `value` is not one.
+fn json_strings(value String) List[String] {
+	document := parse(value).get_or(JsonValue.Null).as_list() or []
+	return document.map(item => (item.as_string() or "").clone())
+}
+
+// Reads one header line into `meta`; a key it does not know is ignored.
+fn apply_header(var meta Meta, key, value String) Void {
+	if key == "tags" {
+		meta.tags.extend(
+			value.split(",").map(tag => tag.trim().clone()).filter(
+				tag => (tag != "")
+			)
+		)
+	} else if key == "phase" {
+		meta.phases = value.split(",").map(name => name.trim().clone())
+		meta.phase = meta.phases[0].clone()
+	} else if key == "timeout" {
+		meta.timeout = value.parse_int() or 0
+	} else if key == "entry" {
+		meta.entry = value.clone()
+	} else if key == "origin" {
+		meta.origin = value.clone()
+	} else if key == "deterministic" {
+		meta.deterministic = value == "true"
+	} else if key == "args" {
+		meta.args.extend(json_strings(value))
+	}
+}
+
+// The header lines of `text`: `// conform: key=value`, up to the first line that is not
+// a comment or blank.
+export fn parse_meta(text String) Meta {
+	var meta = Meta(
+		tags: [], phase: "", phases: [], args: [], timeout: 0, entry: "", origin: "",
+		deterministic: false
+	)
+	for pair in header_pairs(text) {
+		apply_header(meta, pair[0].clone(), pair[1].clone())
+	}
 	return meta
 }
 
@@ -168,90 +178,106 @@ export fn read_text(path String) String {
 	return text_of(read_file(path).wait().get_or("".to_bytes()))
 }
 
+// The directories below `root` that hold a `conform.meta`, each ending in `/`.
+export fn project_roots(root String) List[String] {
+	return glob(root, GlobOptions(patterns: within("conform.meta"))).get_or([]).map(
+		entry => entry.path.slice(
+			0, entry.path.length() - "conform.meta".length()
+		).clone()
+	)
+}
+
+// The files below `root` that may hold a fixture, sorted; `support` directories hold
+// shared files.
+fn candidate_files(root String) List[String] {
+	var candidates = glob(root, GlobOptions(patterns: fixture_files())).get_or(
+		[]
+	).filter(
+		entry => not (
+			entry.path.contains("/support/") or entry.path.starts_with("support/")
+		)
+	).map(entry => entry.path.clone())
+	candidates.sort()
+	return candidates
+}
+
+// The fixture of `phase` that `candidate` holds, when `filters` select it and its
+// header lists the phase.
+// The id of the fixture that `candidate` (a `conform.meta` or a `.ms` file) names.
+fn fixture_id(candidate String, is_dir Bool) String {
+	suffix := if is_dir { "/conform.meta" } else { ".ms" }
+	return candidate.slice(0, candidate.length() - suffix.length()).clone()
+}
+
+// A file that belongs to a fixture: `name` inside a project directory, else the id with
+// `suffix` beside the fixture.
+fn companion(root, id String, is_dir Bool, name, suffix String) String {
+	if is_dir { return f"{root}/{id}/{name}" }
+	return f"{root}/{id}{suffix}"
+}
+
+fn fixture_of(root, phase, candidate String, projects, filters List[String]) Fixture? {
+	is_dir := candidate.ends_with("conform.meta")
+	id := fixture_id(candidate, is_dir)
+	if not is_dir and under_project(id, projects) { return null }
+	if not selected(id, filters) { return null }
+
+	path := if is_dir { f"{root}/{id}" } else { f"{root}/{id}.ms" }
+	source := read_text(if is_dir { f"{path}/conform.meta" } else { path.clone() })
+	meta := parse_meta(source)
+	if not meta.phases.contains(phase) { return null }
+
+	sidecar := companion(root, id, is_dir, "expected.json", ".expected.json")
+	recorded := parse(read_text(sidecar)).get_or(JsonValue.Null).get("expected")
+	stdin_path := companion(root, id, is_dir, "conform.stdin", ".stdin")
+	entry := if meta.entry != "" {
+		meta.entry.clone()
+	} else {
+		default_entry(id, path, is_dir)
+	}
+	return Fixture(
+		id: id.clone(),
+		phase: phase.clone(),
+		path: path.clone(),
+		is_dir: is_dir,
+		entry: entry,
+		args: meta.args.clone(),
+		stdin: if access(stdin_path, 0).is_ok() {
+			read_file(stdin_path).wait().get()
+		} else {
+			"".to_bytes()
+		},
+		timeout: meta.timeout,
+		tags: meta.tags.clone(),
+		deterministic: meta.deterministic,
+		sidecar: sidecar.clone(),
+		expected: (recorded or JsonValue.Null).clone(),
+		inline: inline_lines(source),
+		secondary: meta.phase != phase,
+	)
+}
+
+// The entry of a fixture that names none: `ms.toml` of a project, or the file's own
+// name.
+fn default_entry(id, path String, is_dir Bool) String {
+	if not is_dir {
+		return id.slice(parent_length(id) + 1, id.length()) + ".ms"
+	}
+	if access(f"{path}/ms.toml", 0).is_ok() { return "ms.toml" }
+
+	return ""
+}
+
 // The recorded fixtures of `phase` under `root`, in id order. A directory named
 // `support` holds shared files, not fixtures, and nothing below a project directory is
 // a fixture.
 export fn fixtures(root, phase String, filters List[String]) List[Fixture] {
 	var found = List[Fixture]()
-	projects := glob(root, GlobOptions(patterns: within("conform.meta"))).get_or(
-		[]
-	).map(
-		entry => entry.path.slice(
-			0,
-			entry.path.length() - "conform.meta".length(),
-		).clone()
-	)
-	var candidates = List[String]()
+	projects := project_roots(root)
 
-	for entry in glob(root, GlobOptions(patterns: fixture_files())).get_or([]) {
-		if entry.path.contains(
-			"/support/"
-		) or entry.path.starts_with("support/") { continue }
-
-		candidates.append(entry.path.clone())
-	}
-
-	candidates.sort()
-
-	for candidate in candidates {
-		var id = ""
-		var is_dir = false
-
-		if candidate.ends_with("conform.meta") {
-			id = candidate.slice(
-				0,
-				candidate.length() - "/conform.meta".length(),
-			).clone()
-			is_dir = true
-		} else {
-			id = candidate.slice(0, candidate.length() - ".ms".length()).clone()
-			if under_project(id, projects) { continue }
-		}
-
-		if not selected(id, filters) { continue }
-
-		path := if is_dir { f"{root}/{id}" } else { f"{root}/{id}.ms" }
-		source := read_text(if is_dir { f"{path}/conform.meta" } else { path.clone() })
-		var meta = parse_meta(source)
-		if not meta.phases.contains(phase) { continue }
-
-		inline := inline_lines(source)
-		sidecar := if is_dir { f"{path}/expected.json" } else { f"{root}/{id}.expected.json" }
-		var expected = JsonValue.Null
-		recorded := parse(read_text(sidecar)).get_or(JsonValue.Null).get("expected")
-		if recorded != null {
-			expected = recorded.clone()
-		}
-
-		if meta.entry == "" {
-			if is_dir {
-				if access(f"{path}/ms.toml", 0).is_ok() { meta.entry = "ms.toml" }
-			} else {
-				meta.entry = id.slice(parent_length(id) + 1, id.length()) + ".ms"
-			}
-		}
-
-		var stdin = "".to_bytes()
-		stdin_path := if is_dir { f"{path}/conform.stdin" } else { f"{root}/{id}.stdin" }
-		if access(stdin_path, 0).is_ok() { stdin = read_file(stdin_path).wait().get() }
-		found.append(
-			Fixture(
-				id: id.clone(),
-				phase: phase.clone(),
-				path: path.clone(),
-				is_dir: is_dir,
-				entry: meta.entry.clone(),
-				args: meta.args.clone(),
-				stdin: stdin,
-				timeout: meta.timeout,
-				tags: meta.tags.clone(),
-				deterministic: meta.deterministic,
-				sidecar: sidecar.clone(),
-				expected: expected.clone(),
-				inline: inline.clone(),
-				secondary: meta.phase != phase,
-			)
-		)
+	for candidate in candidate_files(root) {
+		loaded := fixture_of(root, phase, candidate, projects, filters)
+		if loaded != null { found.append(loaded) }
 	}
 
 	return found
@@ -271,9 +297,7 @@ export fn under_project(id String, projects List[String]) Bool {
 export fn materialize(fx Fixture, work String) Void {
 	if fx.is_dir {
 		void copy(
-			fx.path.clone(),
-			work.clone(),
-			CopyOptions(recursive: true, replace: true),
+			fx.path.clone(), work.clone(), CopyOptions(recursive: true, replace: true)
 		).get()
 		for name in ["conform.meta", "expected.json", "conform.stdin"] {
 			void remove(f"{work}/{name}")
@@ -286,9 +310,7 @@ export fn materialize(fx Fixture, work String) Void {
 	support := f"{fx.path.slice(0, parent_length(fx.path))}/support"
 	if access(support, 0).is_ok() {
 		void copy(
-			support,
-			f"{work}/support",
-			CopyOptions(recursive: true, replace: true),
+			support, f"{work}/support", CopyOptions(recursive: true, replace: true)
 		).get()
 	}
 }
@@ -320,24 +342,20 @@ export fn candidate_ids(root String) List[String] {
 		[]
 	).map(
 		entry => entry.path.slice(
-			0,
-			entry.path.length() - "conform.meta".length(),
+			0, entry.path.length() - "conform.meta".length()
 		).clone()
 	)
 	var ids = List[String]()
 
 	for entry in glob(root, GlobOptions(patterns: fixture_files())).get_or([]) {
-		if entry.path.contains(
-			"/support/"
-		) or entry.path.starts_with(
-			"support/"
-		) { continue }
+		if entry.path.contains("/support/") or entry.path.starts_with("support/") {
+			continue
+		}
 
 		if entry.path.ends_with("conform.meta") {
 			ids.append(
 				entry.path.slice(
-					0,
-					entry.path.length() - "/conform.meta".length(),
+					0, entry.path.length() - "/conform.meta".length()
 				).clone()
 			)
 			continue

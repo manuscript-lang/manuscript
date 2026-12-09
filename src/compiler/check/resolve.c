@@ -7,19 +7,20 @@
 
 /* ---- prelude & written type resolution ---- */
 
-static const char *const PRELUDE_MODULES[] = {"@std/core.ms", "@std/collections/collections.ms"};
+static const char *const PRELUDE_MODULES[] = {"@std/core.ms", "@std/collections/collections.ms", "@std/collections/map.ms", "@std/collections/set.ms"};
 
 void ms_check_index_prelude(MsCheckProgram *program) {
-  const MsName core_file = ms_names_intern(program->names, ms_span_of_text(PRELUDE_MODULES[0]));
-  const MsName coll_file = ms_names_intern(program->names, ms_span_of_text(PRELUDE_MODULES[1]));
-  const MsModuleInfo *mods[2] = {NULL, NULL};
-  for (uint32_t i = 0; i < program->modules.len; i++) {
-    if (program->modules.ptr[i].id == core_file) mods[0] = &program->modules.ptr[i];
-    else if (program->modules.ptr[i].id == coll_file) mods[1] = &program->modules.ptr[i];
+  const size_t count = MS_COUNT_OF(PRELUDE_MODULES);
+  const MsModuleInfo *mods[4] = {NULL, NULL, NULL, NULL};
+  for (size_t at = 0; at < count; at++) {
+    const MsName file = ms_names_intern(program->names, ms_span_of_text(PRELUDE_MODULES[at]));
+    for (uint32_t i = 0; i < program->modules.len; i++) {
+      if (program->modules.ptr[i].id == file) mods[at] = &program->modules.ptr[i];
+    }
   }
   for (size_t i = 0; i < MS_PRELUDE_TYPE_COUNT; i++) {
     const MsName name = ms_names_intern(program->names, ms_span_of_text(MS_PRELUDE_TYPES[i]));
-    for (size_t at = 0; at < 2; at++) {
+    for (size_t at = 0; at < count; at++) {
       if (mods[at] == NULL) continue;
       const MsSymbolId *sym = ms_scope_get(&mods[at]->scope, name);
       if (sym != NULL) { ms_scope_put(&program->prelude_types, name, *sym); break; }
@@ -363,6 +364,25 @@ void resolver_params(Resolver *resolver, MsParams params, MsTyParamList *out) {
 
 enum { MAX_DECLARED_PARAMS = 32, MAX_FUNCTION_TYPE_PARAMS = 16 };
 
+/* Outside `extern type` an array holds plain values: sized numbers, Float, Bool and other arrays. */
+static bool plain_element(const MsCheckProgram *program, MsTy elem) {
+  const MsBuiltin b = ms_ty_builtin(&program->types, elem);
+  return ms_ty_array(&program->types, elem, NULL, NULL) || ms_builtin_is_int(b) || ms_builtin_is_float(b) || b == MS_BUILTIN_Bool;
+}
+
+/* An array of Strings or records is a pointer to frame storage (or, as a record field, to a block the record owns), so it may not be a type argument. */
+bool ms_check_owned_array(const MsCheckProgram *program, MsTy ty) {
+  MsTy elem = MS_TY_NONE;
+  return ms_ty_array(&program->types, ty, NULL, &elem) && !plain_element(program, elem) && ms_ty_kind(&program->types, elem) != MS_TY_VARIABLE;
+}
+
+static void reject_escaping_array(Resolver *resolver, MsPos pos, MsTy ty, const char *where) {
+  if (resolver->report && ms_check_owned_array(resolver->program, ty)) {
+    ms_check_reportf(resolver->program, resolver->module, pos, MS_CHECK_TYPE,
+                     "%T cannot be %s yet: its storage lives in the frame that made it; pass it as a parameter or use List[T]", ty, where);
+  }
+}
+
 MsTy resolver_function(Resolver *resolver, MsParams params, const MsTypeRef *result) {
   MsCheckProgram *program = resolver->program;
   if (resolver->report && params.len > MAX_DECLARED_PARAMS) {
@@ -382,38 +402,38 @@ MsTy resolver_function(Resolver *resolver, MsParams params, const MsTypeRef *res
 
 static MsTy resolver_array(Resolver *resolver, const MsTypeRef *type) {
   MsCheckProgram *program = resolver->program;
-  if (!resolver->allow_c_array) {
-    if (resolver->report) ms_check_reportf(program, resolver->module, type->pos, MS_CHECK_TYPE, "fixed-size Array[T, N] is only allowed in extern type fields; use List[T] or CMemory[T]");
-    return MS_TY_NONE;
-  }
-  if (type->array_len == 0) {
+  if (type->args.len == 0 && type->array_len == 0) {
     if (resolver->report) ms_check_reportf(program, resolver->module, type->pos, MS_CHECK_TYPE, "fixed-size array length must be positive");
     return MS_TY_NONE;
   }
   const MsTy elem = resolver_type(resolver, type->result);
   if (elem == MS_TY_NONE || ms_ty_is_invalid(&program->types, elem)) return MS_TY_NONE;
-  MsStrBuild buf = ms_strbuild_new();
-  ms_strbuild_append_text(&buf, "Array[");
-  ms_ty_show(&buf, program->names, &program->types, elem);
-  ms_strbuild_printf(&buf, ", %u]", type->array_len);
-  const MsName name = ms_names_intern(program->names, ms_strbuild_span(&buf));
-  ms_strbuild_free(&buf);
-  uint32_t def_id = 0;
-  for (size_t i = 1; i < program->defs.count; i++) {
-    const MsDef *ex = program->defs.by_index[i];
-    if (ex != NULL && ex->c_array_len == type->array_len && ex->c_array_elem == elem) { def_id = (uint32_t)i; break; }
+  MsTy inner = MS_TY_NONE;
+  if (!resolver->allow_c_array && ms_ty_array(&program->types, elem, NULL, &inner) && !plain_element(program, inner)) {
+    if (resolver->report) ms_check_reportf(program, resolver->module, type->pos, MS_CHECK_TYPE, "an array of arrays holds numbers or Bool only; put the inner %T in a record", inner);
+    return MS_TY_NONE;
   }
-  if (def_id == 0) {
-    def_id = ms_defs_add(&program->defs, MS_TY_TYPE, 0);
-    MsDef *d = ms_defs_get(&program->defs, def_id);
-    d->c_array_len = type->array_len; d->c_array_elem = elem;
+  MsTy size = type->args.len != 0 ? resolver_type(resolver, type->args.ptr[0]) : MS_TY_NONE;
+  if (type->args.len == 0) {
+    MsStrBuild digits = ms_strbuild_new();
+    ms_strbuild_printf(&digits, "%u", type->array_len);
+    const MsName number = ms_names_intern(program->names, ms_strbuild_span(&digits));
+    ms_strbuild_free(&digits);
+    size = ms_ty_intern(&program->types, &(MsTyDesc){.name = number, .id = number, .kind = MS_TY_PRIMITIVE, .def = type->array_len});
   }
-  return ms_ty_intern(&program->types, &(MsTyDesc){.name = name, .id = name, .kind = MS_TY_TYPE, .def = def_id});
+  if (size == MS_TY_NONE) return MS_TY_NONE;
+  const MsName array = ms_names_intern(program->names, ms_span_of_text("Array"));
+  const MsTy args[2] = {elem, size};
+  return ms_ty_intern(&program->types, &(MsTyDesc){.name = array, .id = array, .kind = MS_TY_TYPE, .builtin = MS_BUILTIN_Array, .args = args, .arg_count = 2});
 }
 
 MsTy resolver_type(Resolver *resolver, const MsTypeRef *type) {
   const MsTy resolved = type->kind == MS_TYPE_FN ? resolver_function(resolver, type->params, type->result)
                         : type->kind == MS_TYPE_ARRAY ? resolver_array(resolver, type) : named_type(resolver, type);
+  const MsTy *args = ms_ty_args(&resolver->program->types, resolved);
+  for (uint32_t i = 0; resolved != MS_TY_NONE && !ms_ty_array(&resolver->program->types, resolved, NULL, NULL) && i < ms_ty_arg_count(&resolver->program->types, resolved) && i < type->args.len; i++) {
+    reject_escaping_array(resolver, type->args.ptr[i]->pos, args[i], "held by another type");
+  }
   if (resolver->module < resolver->program->user_modules) {
     ms_type_ref_record_list_push(&resolver->program->type_refs, (MsTypeRefRecord){.module = resolver->module, .node = type->id, .ty = resolved});
   }

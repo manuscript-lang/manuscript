@@ -18,9 +18,7 @@ static inline uint64_t ms_hash_fold(uint64_t a, uint64_t b) {
 }
 
 /* The hash of an integer key. */
-static inline uint64_t ms_hash_int(uint64_t value) {
-  return ms_hash_fold(value ^ MS_HASH_K0, MS_HASH_K1);
-}
+static inline uint64_t ms_hash_int(uint64_t value) { return ms_hash_fold(value ^ MS_HASH_K0, MS_HASH_K1); }
 
 /* Avalanche of a 64-bit word: the finishing step of every composite hash. */
 static inline uint64_t ms_hash_mix(uint64_t hash) {
@@ -46,9 +44,7 @@ static inline void ms_hash_words(const uint8_t *p, size_t len, uint64_t *low, ui
   *high = 0;
   if (len >= 8) {
     *low = ms_load64(p);
-    if (len > 8) {
-      *high = ms_load64(p + len - 8) >> ((16 - len) * 8);
-    }
+    if (len > 8) *high = ms_load64(p + len - 8) >> ((16 - len) * 8);
   } else if (len >= 4) {
     *low = (uint64_t)ms_load32(p) | ((uint64_t)ms_load32(p + len - 4) << ((len - 4) * 8));
   } else if (len != 0) {
@@ -68,9 +64,7 @@ static inline uint64_t ms_hash_span(MsSpan span) {
   }
   uint64_t hash = MS_HASH_K0 ^ ((uint64_t)span.len * MS_HASH_K1);
   size_t offset = 0;
-  for (; offset + 8 <= span.len; offset += 8) {
-    hash = ms_hash_fold(hash ^ ms_load64(span.ptr + offset), MS_HASH_K1);
-  }
+  for (; offset + 8 <= span.len; offset += 8) hash = ms_hash_fold(hash ^ ms_load64(span.ptr + offset), MS_HASH_K1);
   /* The last eight bytes, overlapping the words already folded in. */
   return ms_hash_fold(hash ^ ms_load64(span.ptr + span.len - 8), MS_HASH_K0);
 }

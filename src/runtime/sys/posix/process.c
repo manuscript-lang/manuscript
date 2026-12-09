@@ -49,7 +49,11 @@ int ms_sys_process_groups(int64_t **list, size_t *count) {
   if (total < 0) return last_error();
   gid_t *groups = ms_alloc(((size_t)total + 1) * sizeof *groups);
   const int got = getgroups(total, groups);
-  if (got < 0) { const int err = last_error(); ms_free(groups); return err; }
+  if (got < 0) {
+    const int err = last_error();
+    ms_free(groups);
+    return err;
+  }
   int64_t *out = ms_alloc(((size_t)total + 1) * sizeof *out);
   for (int i = 0; i < got; i++) out[i] = (int64_t)groups[i];
   ms_free(groups);
@@ -83,7 +87,11 @@ static int primary_group(const char *name, gid_t *group) {
   char *text = ms_alloc(size);
   struct passwd record, *entry = NULL;
   int status = getpwnam_r(name, &record, text, size, &entry);
-  while (status == ERANGE) { size *= 2; text = ms_realloc(text, size); status = getpwnam_r(name, &record, text, size, &entry); }
+  while (status == ERANGE) {
+    size *= 2;
+    text = ms_realloc(text, size);
+    status = getpwnam_r(name, &record, text, size, &entry);
+  }
   if (status == 0 && entry != NULL) *group = entry->pw_gid;
   ms_free(text);
   if (status != 0) return uv_translate_sys_error(status);
@@ -113,13 +121,15 @@ int ms_sys_process_user_groups(const char *name, int64_t **list, size_t *count) 
 
 /* ---- child groups & exec ---- */
 
-struct MsSysGroup { pid_t pid; };
+struct MsSysGroup {
+  pid_t pid;
+};
 
 static int host_signal(MsSysKill sig) {
   static const int numbers[MS_SYS_KILL_COUNT] = {
-      [MS_SYS_KILL_HANGUP] = SIGHUP, [MS_SYS_KILL_INTERRUPT] = SIGINT, [MS_SYS_KILL_QUIT] = SIGQUIT,
-      [MS_SYS_KILL_TERMINATE] = SIGTERM, [MS_SYS_KILL_KILL] = SIGKILL, [MS_SYS_KILL_STOP] = SIGSTOP,
-      [MS_SYS_KILL_CONTINUE] = SIGCONT, [MS_SYS_KILL_USER1] = SIGUSR1, [MS_SYS_KILL_USER2] = SIGUSR2,
+      [MS_SYS_KILL_HANGUP] = SIGHUP,     [MS_SYS_KILL_INTERRUPT] = SIGINT, [MS_SYS_KILL_QUIT] = SIGQUIT,
+      [MS_SYS_KILL_TERMINATE] = SIGTERM, [MS_SYS_KILL_KILL] = SIGKILL,     [MS_SYS_KILL_STOP] = SIGSTOP,
+      [MS_SYS_KILL_CONTINUE] = SIGCONT,  [MS_SYS_KILL_USER1] = SIGUSR1,    [MS_SYS_KILL_USER2] = SIGUSR2,
   };
   return numbers[sig];
 }
@@ -139,7 +149,10 @@ void ms_sys_group_signal(MsSysGroup *g, bool force) {
 }
 
 void ms_sys_group_kill(MsSysGroup *g) { (void)uv_kill(-(int)g->pid, SIGKILL); }
-int64_t ms_sys_group_exit_code(const MsSysGroup *g, int64_t status, int signal) { (void)g; return signal != 0 ? -1 : status; }
+int64_t ms_sys_group_exit_code(const MsSysGroup *g, int64_t status, int signal) {
+  (void)g;
+  return signal != 0 ? -1 : status;
+}
 
 #ifdef __linux__
 static int64_t high_water_mark(pid_t pid) {
@@ -149,7 +162,10 @@ static int64_t high_water_mark(pid_t pid) {
   if (file == NULL) return 0;
   int64_t kb = 0;
   while (fgets(line, sizeof line, file) != NULL) {
-    if (ms_span_starts_with_text(ms_span_of_text(line), "VmHWM:")) { kb = strtoll(line + 6, NULL, 10); break; }
+    if (ms_span_starts_with_text(ms_span_of_text(line), "VmHWM:")) {
+      kb = strtoll(line + 6, NULL, 10);
+      break;
+    }
   }
   (void)fclose(file);
   return kb * 1024;
@@ -177,12 +193,19 @@ int64_t ms_sys_group_peak_resident(const MsSysGroup *g, bool exited) {
 
 void ms_sys_group_free(MsSysGroup *g) { ms_free(g); }
 
-int ms_sys_process_exec(const char *file, char *const *argv, char *const *env) { (void)execve(file, argv, env); return last_error(); }
+int ms_sys_process_exec(const char *file, char *const *argv, char *const *env) {
+  (void)execve(file, argv, env);
+  return last_error();
+}
 bool ms_sys_process_can_exec(void) { return true; }
 
 /* ---- signal observers ---- */
 
-struct MsSysSignals { int read_fd, slot; uint64_t mask; bool stopped; };
+struct MsSysSignals {
+  int read_fd, slot;
+  uint64_t mask;
+  bool stopped;
+};
 
 static atomic_int write_fd[SLOTS], observers[MS_SYS_SIGNAL_MAX + 1];
 static atomic_uint_least64_t slot_mask[SLOTS];
@@ -190,22 +213,26 @@ static struct sigaction previous[MS_SYS_SIGNAL_MAX + 1];
 static atomic_flag slots_ready = ATOMIC_FLAG_INIT;
 
 static void ensure_slots(void) {
-  if (!atomic_flag_test_and_set(&slots_ready)) {
+  if (!atomic_flag_test_and_set(&slots_ready))
     for (int i = 0; i < SLOTS; i++) atomic_store(&write_fd[i], -1);
-  }
 }
 
 static void on_signal(int sig, siginfo_t *info, void *ctx) {
   const int saved = errno;
   /* Previous handler runs first so SIGINT/SIGTERM stop requests are recorded before the observer wakes. */
   const struct sigaction *before = &previous[sig];
-  if ((before->sa_flags & SA_SIGINFO) != 0) { if (before->sa_sigaction != NULL) before->sa_sigaction(sig, info, ctx); }
-  else if (before->sa_handler != SIG_DFL && before->sa_handler != SIG_IGN) before->sa_handler(sig);
+  if ((before->sa_flags & SA_SIGINFO) != 0) {
+    if (before->sa_sigaction != NULL) before->sa_sigaction(sig, info, ctx);
+  } else if (before->sa_handler != SIG_DFL && before->sa_handler != SIG_IGN)
+    before->sa_handler(sig);
   const uint8_t byte = (uint8_t)sig;
   const uint64_t bit = UINT64_C(1) << (sig - 1);
   for (int i = 0; i < SLOTS; i++) {
     const int fd = atomic_load(&write_fd[i]);
-    if (fd >= 0 && (atomic_load(&slot_mask[i]) & bit) != 0) { const ssize_t w = write(fd, &byte, 1); (void)w; }
+    if (fd >= 0 && (atomic_load(&slot_mask[i]) & bit) != 0) {
+      const ssize_t w = write(fd, &byte, 1);
+      (void)w;
+    }
   }
   errno = saved;
 }
@@ -217,15 +244,18 @@ static int install(int sig) {
 }
 
 static void uninstall_below(uint64_t mask, int before) {
-  for (int s = 1; s < before; s++) {
-    if ((mask & (UINT64_C(1) << (s - 1))) != 0 && atomic_fetch_sub(&observers[s], 1) == 1) (void)sigaction(s, &previous[s], NULL);
-  }
+  for (int s = 1; s < before; s++)
+    if ((mask & (UINT64_C(1) << (s - 1))) != 0 && atomic_fetch_sub(&observers[s], 1) == 1)
+      (void)sigaction(s, &previous[s], NULL);
 }
 
-bool ms_sys_signal_valid(int64_t sig) { return sig >= 1 && sig <= MS_SYS_SIGNAL_MAX && sig != SIGKILL && sig != SIGSTOP; }
+bool ms_sys_signal_valid(int64_t sig) {
+  return sig >= 1 && sig <= MS_SYS_SIGNAL_MAX && sig != SIGKILL && sig != SIGSTOP;
+}
 
 int ms_sys_signals_open(uint64_t mask, size_t capacity, MsSysSignalNotify notify, void *ctx, MsSysSignals **out) {
-  (void)notify; (void)ctx;
+  (void)notify;
+  (void)ctx;
   ensure_slots();
   int fds[2];
   if (!ms_sys_wake_open(fds)) return last_error();
@@ -234,7 +264,11 @@ int ms_sys_signals_open(uint64_t mask, size_t capacity, MsSysSignalNotify notify
     int free_slot = -1;
     if (atomic_compare_exchange_strong(&write_fd[i], &free_slot, fds[1])) slot = i;
   }
-  if (slot < 0) { close(fds[0]); close(fds[1]); return MS_SYS_SIGNALS_FULL; }
+  if (slot < 0) {
+    close(fds[0]);
+    close(fds[1]);
+    return MS_SYS_SIGNALS_FULL;
+  }
 #ifdef F_SETPIPE_SZ
   (void)fcntl(fds[1], F_SETPIPE_SZ, (int)(capacity < PIPE_LIMIT ? capacity : PIPE_LIMIT));
 #else
@@ -247,12 +281,15 @@ int ms_sys_signals_open(uint64_t mask, size_t capacity, MsSysSignalNotify notify
       atomic_fetch_sub(&observers[s], 1);
       uninstall_below(mask, s);
       atomic_store(&write_fd[slot], -1);
-      close(fds[0]); close(fds[1]);
+      close(fds[0]);
+      close(fds[1]);
       return err;
     }
   }
   MsSysSignals *obs = ms_alloc_zeroed(sizeof *obs);
-  obs->read_fd = fds[0]; obs->slot = slot; obs->mask = mask;
+  obs->read_fd = fds[0];
+  obs->slot = slot;
+  obs->mask = mask;
   atomic_store(&slot_mask[slot], mask);
   *out = obs;
   return 0;
@@ -264,7 +301,10 @@ size_t ms_sys_signals_take(MsSysSignals *obs, uint8_t *out, size_t cap) {
 }
 
 int ms_sys_signals_fd(const MsSysSignals *obs) { return obs->read_fd; }
-bool ms_sys_signals_pending(const MsSysSignals *obs) { (void)obs; return false; }
+bool ms_sys_signals_pending(const MsSysSignals *obs) {
+  (void)obs;
+  return false;
+}
 
 void ms_sys_signals_stop(MsSysSignals *obs) {
   if (obs->stopped) return;
@@ -274,6 +314,10 @@ void ms_sys_signals_stop(MsSysSignals *obs) {
   close(atomic_exchange(&write_fd[obs->slot], -1));
 }
 
-void ms_sys_signals_destroy(MsSysSignals *obs) { ms_sys_signals_stop(obs); close(obs->read_fd); ms_free(obs); }
+void ms_sys_signals_destroy(MsSysSignals *obs) {
+  ms_sys_signals_stop(obs);
+  close(obs->read_fd);
+  ms_free(obs);
+}
 void ms_sys_signal_raise(int sig) { (void)sig; }
 bool ms_sys_signal_self_by_raise(void) { return false; }

@@ -5,6 +5,7 @@ import (
 	join_errors from "@std/core.ms",
 	ReadStream, WriteStream from "@std/io/io.ms",
 
+	limit_exceeded from "@std/internal/errors.ms",
 	msrt_task_read_whole from "@std/internal/promises.ms",
 )
 
@@ -85,7 +86,7 @@ export fn collect[T](move input ReadStream[T], max_items Int? = null) List[T]! {
 		limit := max_items
 		if limit != null {
 			if items.length() > limit {
-				return error(Error("limit exceeded", kind: "EOVERFLOW"))
+				return error(limit_exceeded())
 			}
 		}
 	}
@@ -115,7 +116,7 @@ fn read_chunks(move input ReadStream[Bytes], max_bytes Int?) Bytes! {
 		limit := max_bytes
 		if limit != null {
 			if total > limit {
-				return error(Error("limit exceeded", kind: "EOVERFLOW"))
+				return error(limit_exceeded())
 			}
 		}
 
@@ -236,17 +237,11 @@ fn move BufferedSink.close() Void! {
 // and `close` drain pending bytes. A `buffer_bytes` below 1 fails on the first write
 // or flush with `EINVAL`.
 export fn buffered_writer(
-	move output WriteStream[Bytes],
-	buffer_bytes Int = 65536,
+	move output WriteStream[Bytes], buffer_bytes Int = 65536
 ) WriteStream[Bytes] {
-	return WriteStream[Bytes](
-		BufferedSink(
-			output: output,
-			buffer: BytesBuilder(),
-			buffered: 0,
-			limit: buffer_bytes,
-		)
-	)
+	return WriteStream[Bytes](BufferedSink(
+		output: output, buffer: BytesBuilder(), buffered: 0, limit: buffer_bytes
+	))
 }
 
 // Internal: coalesces small incoming byte chunks up to `chunk` bytes.
@@ -297,16 +292,10 @@ fn move BufferedSource.close() Void! {
 // at least `chunk_bytes` long pass through without extra copying. A `chunk_bytes`
 // below 1 fails on the first read with `EINVAL`.
 export fn buffered_reader(
-	move input ReadStream[Bytes],
-	chunk_bytes Int = 65536,
+	move input ReadStream[Bytes], chunk_bytes Int = 65536
 ) ReadStream[Bytes] {
-	return ReadStream[Bytes](
-		BufferedSource(
-			input: input,
-			buffer: BytesBuilder(),
-			buffered: 0,
-			chunk: chunk_bytes,
-			done: false,
-		)
-	)
+	return ReadStream[Bytes](BufferedSource(
+		input: input, buffer: BytesBuilder(), buffered: 0, chunk: chunk_bytes,
+		done: false
+	))
 }

@@ -83,9 +83,7 @@ fn all_digits(text String) Bool {
 // A decimal number without a leading zero that fits in `Int`.
 fn number(part String) Int? {
 	if not all_digits(part) { return null }
-	if part.length() > 1 and part.starts_with(
-		"0"
-	) { return null }
+	if part.length() > 1 and part.starts_with("0") { return null }
 
 	return part.parse_int()
 }
@@ -118,20 +116,12 @@ export fn parse_requirement(text String) Requirement! {
 		pre = cut.after.split(".").clone()
 		for id in pre {
 			if (
-				id.is_empty()
-				or id.contains_any("_.+ ")
-				or (
-					all_digits(id)
-					and id.length() > 1
-					and id.starts_with("0")
-				)
+				id.is_empty() or id.contains_any("_.+ ")
+				or (all_digits(id) and id.length() > 1 and id.starts_with("0"))
 			) {
-				return error(
-					requirement_error(
-						text,
-						"the suffix after - is not a pre-release name",
-					)
-				)
+				return error(requirement_error(
+					text, "the suffix after - is not a pre-release name"
+				))
 			}
 		}
 	}
@@ -153,13 +143,8 @@ export fn parse_requirement(text String) Requirement! {
 	}
 
 	requirement := Requirement(
-		op,
-		values[0],
-		parts.length() > 1,
-		parts.length() > 2,
-		values[1],
-		values[2],
-		pre.clone(),
+		op, values[0], parts.length() > 1, parts.length() > 2, values[1], values[2],
+		pre.clone()
 	)
 	if not pre.is_empty() and not requirement.has_patch {
 		return error(requirement_error(text, "a pre-release needs all three numbers"))
@@ -168,20 +153,14 @@ export fn parse_requirement(text String) Requirement! {
 	// A zero major makes the next number the compatibility boundary, so it must be
 	// there.
 	if requirement.major == 0 and not requirement.has_minor {
-		return error(
-			requirement_error(
-				text,
-				"0 alone covers incompatible releases; write 0.4 or 0.4.1",
-			)
-		)
+		return error(requirement_error(
+			text, "0 alone covers incompatible releases; write 0.4 or 0.4.1"
+		))
 	}
 	if requirement.major == 0 and requirement.minor == 0 and not requirement.has_patch {
-		return error(
-			requirement_error(
-				text,
-				"0.0 alone covers incompatible releases; write 0.0.3",
-			)
-		)
+		return error(requirement_error(
+			text, "0.0 alone covers incompatible releases; write 0.0.3"
+		))
 	}
 
 	return ok(requirement)
@@ -194,25 +173,22 @@ export fn requirement_bucket(requirement Requirement) Bucket {
 	}
 
 	return Bucket(
-		BUCKET_PATCH,
-		if requirement.has_patch { requirement.patch } else { 0 },
+		BUCKET_PATCH, if requirement.has_patch { requirement.patch } else { 0 }
 	)
 }
 
 export fn requirement_matches(requirement Requirement, version Version) Bool {
 	if not version.prerelease.is_empty() and requirement.pre.is_empty() { return false }
 	if not bucket_equal(
-		version_bucket(version.clone()),
-		requirement_bucket(requirement.clone()),
+		version_bucket(version.clone()), requirement_bucket(requirement.clone())
 	) {
 		return false
 	}
 
 	floor := Version(
-		requirement.major,
-		if requirement.has_minor { requirement.minor } else { 0 },
+		requirement.major, if requirement.has_minor { requirement.minor } else { 0 },
 		if requirement.has_patch { requirement.patch } else { 0 },
-		requirement.pre.clone(),
+		requirement.pre.clone()
 	)
 	order := version.compare(floor)
 	if order < 0 { return false }
@@ -230,8 +206,7 @@ export fn requirement_matches(requirement Requirement, version Version) Bool {
 
 	// Inside the bucket, a caret on a fully written 0.0.x is that one version.
 	return (
-		requirement.major != 0
-		or not (requirement.has_minor and requirement.minor == 0)
+		requirement.major != 0 or not (requirement.has_minor and requirement.minor == 0)
 		or order == 0
 	)
 }

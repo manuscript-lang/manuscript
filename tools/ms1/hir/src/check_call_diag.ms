@@ -26,16 +26,10 @@ fn unknown_hint(name, callee String, params List[String]) String {
 }
 
 export fn report_unknown_argument(
-	var cx Checker,
-	move at Span,
-	name,
-	callee String,
-	params List[String],
+	var cx Checker, move at Span, name, callee String, params List[String]
 ) Void {
 	cx.report(
-		at,
-		"MS3004",
-		f"unknown argument {name}{unknown_hint(name, callee, params)}",
+		at, "MS3004", f"unknown argument {name}{unknown_hint(name, callee, params)}"
 	)
 }
 
@@ -70,33 +64,22 @@ export fn report_extra_argument(var cx Checker, ast Ast, node UInt32) Void {
 
 // A parameter of type `shown` that the call at `at` leaves out.
 export fn report_missing_argument(
-	var cx Checker,
-	move at Span,
-	name,
-	shown,
-	callee String,
+	var cx Checker, move at Span, name, shown, callee String
 ) Void {
 	to := if callee.is_empty() { "" } else { f" in call to {callee}" }
 	cx.report(
-		at,
-		"MS3003",
-		f"missing argument {name}: {shown}{to}; add '{name}: <{shown}>'",
+		at, "MS3003", f"missing argument {name}: {shown}{to}; add '{name}: <{shown}>'"
 	)
 }
 
 // A positional parameter (of a function value, which has no names) that the call at
 // `at` leaves out.
 export fn report_missing_positional(
-	var cx Checker,
-	move at Span,
-	index Int,
-	shown,
-	callee String,
+	var cx Checker, move at Span, index Int, shown, callee String
 ) Void {
 	to := if callee.is_empty() { "" } else { f" in call to {callee}" }
 	cx.report(
-		at,
-		"MS3003",
-		f"missing argument {index}: {shown}{to}; pass it positionally, without a label",
+		at, "MS3003",
+		f"missing argument {index}: {shown}{to}; pass it positionally, without a label"
 	)
 }

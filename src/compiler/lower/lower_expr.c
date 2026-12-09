@@ -1,4 +1,5 @@
 /* compiler/lower/lower_expr.c: expressions, literals, arithmetic/equality, `try`, `or`, logicals, Result variants, and unlift. */
+#include "base/decimal_parse.h"
 #include "base/float_parse.h"
 #include "compiler/lower/lower_internal.h"
 #include <stdlib.h>
@@ -38,10 +39,14 @@ static MirValue lower_number(LowerFn *fn, const MsExpr *expr) {
   const MirTy ty = fn_node_ty(fn, expr->id);
   if (text.len > 0 && (text.ptr[text.len - 1] == 'd' || text.ptr[text.len - 1] == 'D') && !mir_is_scalar(fn->cx->module, ty)) {
     MsStrBuild digits = strip_number_text(text, true);
-    const MirValue lit = mir_b_str_lit(&fn->b, ms_strbuild_span(&digits)), slot = mir_b_slot(&fn->b, ty);
+    MsDecimal d = {0};
+    const bool exact = ms_decimal_parse(ms_strbuild_span(&digits), &d);
     ms_strbuild_free(&digits);
-    const uint32_t ext = lower_rt_extern(fn->cx, "msstd_decimal_parse", (const MirParam[]){{MIR_STR, (uint8_t)MM_BORROW}, {MIR_PTR, (uint8_t)MM_BORROW}}, 2, MIR_UINT8, false);
-    (void)mir_b_call_rt2(&fn->b, ext, lit, slot);
+    if (!exact) return fn_fail_val(fn, "a Decimal literal is not exact: more than 34 significant digits or an exponent out of range");
+    /* Folded here, so running the literal builds the value from three words instead of parsing text. */
+    static const MirParam make[] = {{MIR_INT, (uint8_t)MM_BORROW}, {MIR_INT, (uint8_t)MM_BORROW}, {MIR_INT, (uint8_t)MM_BORROW}, {MIR_PTR, (uint8_t)MM_BORROW}};
+    const MirValue slot = mir_b_slot(&fn->b, ty), args[] = {mir_b_iconst(&fn->b, (int64_t)d.low), mir_b_iconst(&fn->b, d.high), mir_b_iconst(&fn->b, d.exponent), slot};
+    (void)mir_b_call_rt(&fn->b, lower_rt_extern(fn->cx, "msstd_decimal_make", make, 4, MIR_VOID, false), args, 4);
     return mir_b_load(&fn->b, slot, ty);
   }
   if (ty == MIR_FLOAT || ty == MIR_FLOAT32) {
@@ -74,7 +79,7 @@ static MirValue lower_constant(LowerFn *fn, const MsRef *ref) {
   fn->facts = &fn->cx->program->modules.ptr[ref->decl.module].facts;
   fn->module_index = ref->decl.module;
   fn->file = lower_file(fn->cx, ref->decl.module);
-  const MirValue view = fn_constant_list_view(fn, decl->u.konst.value);
+  const MirValue view = fn_constant_view(fn, decl->u.konst.value);
   const MirValue val = view != MIR_NONE ? view : fn_expr(fn, decl->u.konst.value, LW_BORROW);
   fn->facts = facts; fn->module_index = mod; fn->file = file;
   return val;
@@ -257,6 +262,10 @@ MirValue fn_compare_values(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue r
   MirValue obj;
   if (fn_object_binary(fn, op, left, right, &obj)) return obj;
   const uint8_t kind = fn_ty_data(fn, operand)->kind;
+  if (kind == MK_ARRAY && (op == MS_B_EQ || op == MS_B_NE)) {
+    const MirValue same = fn_array_equal(fn, left, right, operand);
+    return op == MS_B_NE && same != MIR_NONE ? mir_b_not(&fn->b, same) : same;
+  }
   const bool eq = op == MS_B_EQ || op == MS_B_NE;
   const bool struct_eq = eq && (operand == MIR_VOID || kind == MK_OPT || kind == MK_TYPE || kind == MK_ALT ||
                                 kind == MK_LIST || kind == MK_BYTES || (kind == MK_OBJ && fn_ty_data(fn, operand)->obj_class == MIR_OBJ_COLLECTION));
@@ -689,6 +698,7 @@ static MirValue take_ownership(LowerFn *fn, const MsExpr *expr, MirValue value, 
     }
     return value;
   }
+  if (ref != NULL && ref->kind == MS_REF_CONSTANT && !fn_fresh_owner(fn, value)) return fn_clone(fn, value, fn_val_ty(fn, value)); /* static data is only borrowed; a constant is a fresh value to its owner, so this copy is not hidden */
   MirVar pvar = 0;
   const bool borrowed_param = ref != NULL && ref->kind == MS_REF_PARAM && ref->local + (fn->lambda != NULL ? 1u : 0u) < fn->b.func.nparams &&
                               fn->b.func.params[ref->local + (fn->lambda != NULL ? 1u : 0u)].mode != MM_MOVE && !(expr->kind == MS_E_NAME && fn_owned_local(fn, expr, &pvar));

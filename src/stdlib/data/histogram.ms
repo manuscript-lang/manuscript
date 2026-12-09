@@ -1,7 +1,8 @@
 // ms: allow_effect std.clock.read
 
 import (
-	ceil, leading_zeros from "@std/math/math.ms",
+	leading_zeros from "@std/math/bits.ms",
+	ceil from "@std/math/math.ms",
 	Duration, monotonic from "@std/time.ms",
 )
 

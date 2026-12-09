@@ -113,16 +113,6 @@ static inline bool fmt_failed(Fmt *f) {
   return false;
 }
 
-static inline bool fmt_parse(Fmt *f, MsSpan source, MsModule *module) {
-  FmtParsed *entry = fmt_parsed_entry(f, source);
-  if (!entry->has_module) {
-    if (!ms_parse(&f->memo, f->names, entry->text, &entry->module, &f->diag)) return fmt_failed(f);
-    entry->has_module = true;
-  }
-  *module = entry->module;
-  return true;
-}
-
 static inline bool fmt_lex(Fmt *f, MsSpan source, MsLexed *lexed) {
   FmtParsed *entry = fmt_parsed_entry(f, source);
   if (!entry->has_lexed) {
@@ -130,6 +120,19 @@ static inline bool fmt_lex(Fmt *f, MsSpan source, MsLexed *lexed) {
     entry->has_lexed = true;
   }
   *lexed = entry->lexed;
+  return true;
+}
+
+/* Parses from the entry's tokens, so a text that is both lexed and parsed is lexed once. */
+static inline bool fmt_parse(Fmt *f, MsSpan source, MsModule *module) {
+  MsLexed lexed;
+  if (!fmt_lex(f, source, &lexed)) return false;
+  FmtParsed *entry = fmt_parsed_entry(f, source);
+  if (!entry->has_module) {
+    if (!ms_parse_lexed(&f->memo, f->names, &entry->lexed, &entry->module, &f->diag)) return fmt_failed(f);
+    entry->has_module = true;
+  }
+  *module = entry->module;
   return true;
 }
 

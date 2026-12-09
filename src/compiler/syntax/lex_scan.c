@@ -671,7 +671,10 @@ static bool scan_symbol(Scanner *s, MsPos pos, uint8_t b) {
   };
   size_t len = 1;
   MsTok kind = MS_T_Eof;
-  for (size_t i = 0; i < MS_COUNT_OF(multi); i++) {
+  /* every entry of `multi` continues with one of these bytes, so most symbols skip the scan */
+  const int second = lex_peek(s, s->offset + 1);
+  const bool may_continue = second == '.' || second == '=' || second == '>' || second == '<';
+  for (size_t i = 0; may_continue && i < MS_COUNT_OF(multi); i++) {
     if (b == (uint8_t)multi[i].text[0] && s->offset + multi[i].len <= s->n &&
         __builtin_memcmp(s->src + s->offset, multi[i].text, multi[i].len) == 0) {
       len = multi[i].len;

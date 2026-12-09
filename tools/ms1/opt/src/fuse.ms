@@ -58,31 +58,13 @@ import (
 // a pointer, so running the two loops' iterations interleaved has the same effects.
 fn is_fusable_op(op UInt8) Bool {
 	return (
-		op == MOP_ICONST
-		or op == MOP_BLOCK_PARAM
-		or op == MOP_BCONST
-		or op == MOP_FCONST
-		or op == MOP_LOCAL_LOAD
-		or op == MOP_LOCAL_STORE
-		or op == MOP_LOCAL_ADDR
-		or op == MOP_FIELD_GET
-		or op == MOP_ADD
-		or op == MOP_SUB
-		or op == MOP_MUL
-		or op == MOP_ADD_CHK
-		or op == MOP_SUB_CHK
-		or op == MOP_MUL_CHK
-		or op == MOP_DIV_CHK
-		or op == MOP_MOD_CHK
-		or op == MOP_NEG_CHK
-		or op == MOP_NOT
-		or op == MOP_AND
-		or op == MOP_OR
-		or op == MOP_CAST
-		or op == MOP_LIST_NEW
-		or op == MOP_LIST_LEN
-		or op == MOP_LIST_GET
-		or op == MOP_LIST_APPEND
+		op == MOP_ICONST or op == MOP_BLOCK_PARAM or op == MOP_BCONST
+		or op == MOP_FCONST or op == MOP_LOCAL_LOAD or op == MOP_LOCAL_STORE
+		or op == MOP_LOCAL_ADDR or op == MOP_FIELD_GET or op == MOP_ADD or op == MOP_SUB
+		or op == MOP_MUL or op == MOP_ADD_CHK or op == MOP_SUB_CHK or op == MOP_MUL_CHK
+		or op == MOP_DIV_CHK or op == MOP_MOD_CHK or op == MOP_NEG_CHK or op == MOP_NOT
+		or op == MOP_AND or op == MOP_OR or op == MOP_CAST or op == MOP_LIST_NEW
+		or op == MOP_LIST_LEN or op == MOP_LIST_GET or op == MOP_LIST_APPEND
 		or (op >= MOP_CMP_EQ and op <= MOP_CMP_GE)
 	)
 }
@@ -280,14 +262,17 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 		for id in b.insts {
 			if (
 				f.ops[id.to_int()] == MOP_LOCAL_ADDR
-				and f.a[id.to_int()].to_int() == target
-				and id != addr
-			) { return false }
+				and f.a[id.to_int()].to_int() == target and id != addr
+			) {
+				return false
+			}
 		}
 	}
 
 	init := only_store(facts, target)
-	if init == MIR_NONE or f.ops[f.b[init.to_int()].to_int()] != MOP_LIST_NEW { return false }
+	if init == MIR_NONE or f.ops[f.b[init.to_int()].to_int()] != MOP_LIST_NEW {
+		return false
+	}
 	if facts.loads[target].length() != 1 { return false }
 
 	loaded := facts.loads[target][0]
@@ -355,7 +340,9 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 	}
 
 	if reader_stores.is_empty() or measure == MIR_NONE { return false }
-	if block_of(f, measure) != x or facts.users[measure.to_int()].length() != 1 { return false }
+	if block_of(f, measure) != x or facts.users[measure.to_int()].length() != 1 {
+		return false
+	}
 
 	var rloads = List[UInt32]()
 	for loc in aliases {
@@ -369,7 +356,9 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 	if hrins.length() != np + 1 or np == 0 { return false }
 
 	compare := hrins[np]
-	if f.ops[compare.to_int()] != MOP_CMP_LT or f.b[compare.to_int()] != measure { return false }
+	if f.ops[compare.to_int()] != MOP_CMP_LT or f.b[compare.to_int()] != measure {
+		return false
+	}
 
 	counter := f.a[compare.to_int()]
 	var kc = -1
@@ -380,12 +369,12 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 
 	rterm := f.blocks[hr].term
 	if (
-		rterm == MIR_NONE
-		or f.ops[rterm.to_int()] != MOP_BRIF
-		or f.a[rterm.to_int()] != compare
-		or not edge_args_of(f, rterm, 0).is_empty()
+		rterm == MIR_NONE or f.ops[rterm.to_int()] != MOP_BRIF
+		or f.a[rterm.to_int()] != compare or not edge_args_of(f, rterm, 0).is_empty()
 		or not edge_args_of(f, rterm, 1).is_empty()
-	) { return false }
+	) {
+		return false
+	}
 
 	rex := f.b[rterm.to_int()].to_int()
 	body0 := f.extra[rex].to_int()
@@ -400,7 +389,9 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 	if xargs.length() != np { return false }
 
 	start := xargs[kc]
-	if f.ops[start.to_int()] != MOP_ICONST or f.ints[f.a[start.to_int()].to_int()] != 0 { return false }
+	if f.ops[start.to_int()] != MOP_ICONST or f.ints[f.a[start.to_int()].to_int()] != 0 {
+		return false
+	}
 
 	var latch = -1
 	for p in facts.preds[hr] {
@@ -410,10 +401,11 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 
 	lterm := f.blocks[latch].term
 	if (
-		lterm == MIR_NONE
-		or f.ops[lterm.to_int()] != MOP_JMP
+		lterm == MIR_NONE or f.ops[lterm.to_int()] != MOP_JMP
 		or f.a[lterm.to_int()].to_int() != hr
-	) { return false }
+	) {
+		return false
+	}
 
 	largs := edge_args_of(f, lterm, 0)
 	if largs.length() != np { return false }
@@ -424,7 +416,9 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 	if f.a[bi] != counter { return false }
 
 	one := f.b[bi]
-	if f.ops[one.to_int()] != MOP_ICONST or f.ints[f.a[one.to_int()].to_int()] != 1 { return false }
+	if f.ops[one.to_int()] != MOP_ICONST or f.ints[f.a[one.to_int()].to_int()] != 1 {
+		return false
+	}
 
 	// The step feeds the latch and nothing else: the rewrite leaves the header, and the
 	// counter it steps, unreachable.
@@ -433,7 +427,9 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 	// The counter is read by the header, the step and element reads, and nothing else.
 	for u in facts.users[counter.to_int()] {
 		if u == compare or u == bumped { continue }
-		if f.ops[u.to_int()] != MOP_LIST_GET or f.b[u.to_int()] != counter { return false }
+		if f.ops[u.to_int()] != MOP_LIST_GET or f.b[u.to_int()] != counter {
+			return false
+		}
 		if not rloads.contains(f.a[u.to_int()]) { return false }
 	}
 
@@ -441,7 +437,9 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 	for ld in rloads {
 		for u in facts.users[ld.to_int()] {
 			ui := u.to_int()
-			if f.ops[ui] != MOP_LIST_GET or f.a[ui] != ld or f.b[ui] != counter { return false }
+			if f.ops[ui] != MOP_LIST_GET or f.a[ui] != ld or f.b[ui] != counter {
+				return false
+			}
 		}
 	}
 
@@ -467,10 +465,11 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 
 	if facts.preds[exit].length() != 1 or facts.preds[exit][0] != hr { return false }
 	if (
-		contains_block(body, x)
-		or contains_block(body, hb)
+		contains_block(body, x) or contains_block(body, hb)
 		or contains_block(builder, body0)
-	) { return false }
+	) {
+		return false
+	}
 
 	for b in body {
 		if contains_block(builder, b) or b == pre { return false }
@@ -489,7 +488,9 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 	var reader_all = body.clone()
 	reader_all.append(hr)
 	reader_all.append(x)
-	if not all_fusable(f, builder_all) or not all_fusable(f, reader_all) { return false }
+	if not all_fusable(f, builder_all) or not all_fusable(f, reader_all) {
+		return false
+	}
 
 	// The one append of the builder is this one.
 	for b in builder {
@@ -514,7 +515,9 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 				if facts.users[i].length() != 1 { return false }
 
 				user := facts.users[i][0]
-				if f.ops[user.to_int()] != MOP_LIST_APPEND or f.a[user.to_int()] != id { return false }
+				if f.ops[user.to_int()] != MOP_LIST_APPEND or f.a[user.to_int()] != id {
+					return false
+				}
 
 				t := f.a[i].to_int()
 				ti := only_store(facts, t)
@@ -555,7 +558,9 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 
 	mine := touched(f, facts, builder_all, own)
 	theirs := touched(f, facts, reader_all, own)
-	if overlap(mine.writes, theirs.reads) or overlap(mine.writes, theirs.writes) { return false }
+	if overlap(mine.writes, theirs.reads) or overlap(mine.writes, theirs.writes) {
+		return false
+	}
 	if overlap(theirs.writes, mine.reads) { return false }
 
 	// The elements are plain values.
@@ -584,20 +589,11 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 		pty := f.tys[hrins[k].to_int()]
 		loc := f.add_local(pty)
 		void f.emit(
-			x.to_uint32() or 0,
-			MOP_LOCAL_STORE,
-			MIR_TY_VOID,
-			loc,
-			xargs[k],
-			span_none(),
+			x.to_uint32() or 0, MOP_LOCAL_STORE, MIR_TY_VOID, loc, xargs[k], span_none()
 		)
 		void f.emit(
-			latch.to_uint32() or 0,
-			MOP_LOCAL_STORE,
-			MIR_TY_VOID,
-			loc,
-			largs[k],
-			span_none(),
+			latch.to_uint32() or 0, MOP_LOCAL_STORE, MIR_TY_VOID, loc, largs[k],
+			span_none()
 		)
 
 		bl := f.emit(body0.to_uint32() or 0, MOP_LOCAL_LOAD, pty, loc, 0, span_none())
@@ -640,9 +636,7 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 	var setup = List[UInt32]()
 
 	for id in f.blocks[x].insts {
-		if id == loaded or reader_stores.contains(
-			id
-		) or id == measure { continue }
+		if id == loaded or reader_stores.contains(id) or id == measure { continue }
 
 		setup.append(id)
 	}
@@ -695,9 +689,7 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 
 		for id in f.blocks[b].insts {
 			i := id.to_int()
-			if f.ops[i] == MOP_DROP and aliases.contains(
-				f.a[i].to_int()
-			) { continue }
+			if f.ops[i] == MOP_DROP and aliases.contains(f.a[i].to_int()) { continue }
 
 			left.append(id)
 		}

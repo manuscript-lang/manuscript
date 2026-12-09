@@ -26,7 +26,10 @@ void ms_stats_copies(uint64_t out[4]);
 #else
 static inline bool ms_stats_park(void) { return false; }
 static inline void ms_stats_park_internal(bool on) { (void)on; }
-static inline void ms_stats_copy(int kind, size_t bytes) { (void)kind; (void)bytes; }
+static inline void ms_stats_copy(int kind, size_t bytes) {
+  (void)kind;
+  (void)bytes;
+}
 #endif
 
 MsObj *msrt_obj_clone(MsObj *object);
@@ -65,9 +68,7 @@ static inline void msrt_scratch_open(MsrtScratch *s, size_t size) {
   s->ptr = s->heap ? ms_alloc(size) : (uint8_t *)s->words;
 }
 static inline void msrt_scratch_close(const MsrtScratch *s) {
-  if (s->heap) {
-    ms_free(s->ptr);
-  }
+  if (s->heap) ms_free(s->ptr);
 }
 
 #endif

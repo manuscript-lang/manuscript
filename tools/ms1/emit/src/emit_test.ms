@@ -117,10 +117,8 @@ test "emits nominal struct layout, field access, and method calls" {
 
 	m := MirModule(
 		funcs: [f],
-		structs: [
-			MirStruct(name: "Point", field_types: [MIR_TY_INT, MIR_TY_INT])
-		],
-		uses_runtime: false,
+		structs: [MirStruct(name: "Point", field_types: [MIR_TY_INT, MIR_TY_INT])],
+		uses_runtime: false
 	)
 	ir := emit_llvm_ir(m)
 	expect_true(ir.contains("%struct.Point = type { i64, i64 }"))?
@@ -161,14 +159,10 @@ test "emits %enum.<name> and { i1, T, E } Result IR" {
 	v1 := f.emit(bb, 36, MIR_TY_RESULT_BASE, v0, 0, span_none())
 	f.terminate(bb, MOP_RET, v1, 0, span_none())
 
-	ir := emit_llvm_ir(
-		MirModule(
-			funcs: [f],
-			uses_runtime: false,
-			result_oks: [MIR_TY_INT],
-			result_errs: [MIR_TY_STRING],
-		)
-	)
+	ir := emit_llvm_ir(MirModule(
+		funcs: [f], uses_runtime: false, result_oks: [MIR_TY_INT],
+		result_errs: [MIR_TY_STRING]
+	))
 	expect_true(ir.contains("define { i1, i64, %MsString } @ms_fn_make_ok"))?
 	expect_true(ir.contains("insertvalue { i1, i64, %MsString }"))?
 }
@@ -214,57 +208,38 @@ test "looks up Int and String keyed maps with an inline probe, other keys throug
 	has := f.emit(bb, MOP_MAP_CONTAINS, MIR_TY_BOOL, m, k, span_none())
 	f.terminate(bb, MOP_RET, has, 0, span_none())
 
-	ints := emit_llvm_ir(
-		MirModule(
-			funcs: [f.clone()],
-			uses_runtime: true,
-			map_keys: [MIR_TY_INT],
-			map_vals: [MIR_TY_INT],
-		)
-	)
-	expect_true(
-		ints.contains(
-			"define internal ptr @.probe_int.24.16(ptr %m, ptr %key) alwaysinline"
-		)
-	)?
+	ints := emit_llvm_ir(MirModule(
+		funcs: [f.clone()], uses_runtime: true, map_keys: [MIR_TY_INT],
+		map_vals: [MIR_TY_INT]
+	))
+	expect_true(ints.contains(
+		"define internal ptr @.probe_int.24.16(ptr %m, ptr %key) alwaysinline"
+	))?
 	expect_true(ints.contains("call ptr @.probe_int.24.16"))?
 	expect_true(ints.contains("%k = load i64, ptr %key"))?
 	expect_true(not ints.contains("call i8 @msrt_map_contains"))?
 
-	strs := emit_llvm_ir(
-		MirModule(
-			funcs: [f.clone()],
-			uses_runtime: true,
-			map_keys: [MIR_TY_STRING],
-			map_vals: [MIR_TY_INT],
-		)
-	)
-	expect_true(
-		strs.contains(
-			"define internal ptr @.probe_str.32.24(ptr %m, ptr %key) alwaysinline"
-		)
-	)?
+	strs := emit_llvm_ir(MirModule(
+		funcs: [f.clone()], uses_runtime: true, map_keys: [MIR_TY_STRING],
+		map_vals: [MIR_TY_INT]
+	))
+	expect_true(strs.contains(
+		"define internal ptr @.probe_str.32.24(ptr %m, ptr %key) alwaysinline"
+	))?
 	expect_true(not strs.contains("call i8 @msrt_map_contains"))?
 
-	floats := emit_llvm_ir(
-		MirModule(
-			funcs: [f],
-			uses_runtime: true,
-			map_keys: [MIR_TY_FLOAT64],
-			map_vals: [MIR_TY_INT],
-		)
-	)
+	floats := emit_llvm_ir(MirModule(
+		funcs: [f], uses_runtime: true, map_keys: [MIR_TY_FLOAT64],
+		map_vals: [MIR_TY_INT]
+	))
 	expect_true(not floats.contains(".probe_"))?
 	expect_true(floats.contains("call i8 @msrt_map_contains"))?
 }
 
 test "emits a generic native with the value's address and its type descriptor" {
 	var put = mir_func_new(
-		"msrt_promise_put__M1",
-		false,
-		3,
-		[MIR_TY_INT, MIR_TY_INT, MIR_TY_INT],
-		MIR_TY_VOID,
+		"msrt_promise_put__M1", false, 3, [MIR_TY_INT, MIR_TY_INT, MIR_TY_INT],
+		MIR_TY_VOID
 	)
 	put.is_extern = true
 
@@ -280,13 +255,9 @@ test "emits a generic native with the value's address and its type descriptor" {
 	_call := f.emit(bb, MOP_CALL, MIR_TY_VOID, 1, ex, span_none())
 	f.terminate(bb, MOP_RET, 0, 0, span_none())
 
-	ir := emit_llvm_ir(
-		MirModule(
-			funcs: [f, put],
-			uses_runtime: true,
-			described_natives: described_natives(),
-		)
-	)
+	ir := emit_llvm_ir(MirModule(
+		funcs: [f, put], uses_runtime: true, described_natives: described_natives()
+	))
 	expect_true(ir.contains("declare void @msrt_promise_put(i64, ptr, ptr, i64)"))?
 	expect_true(ir.contains("call void @msrt_promise_put(i64 %v"))?
 	expect_true(ir.contains("ptr @msrt_desc_int, i64 %v"))?
@@ -297,14 +268,10 @@ test "formats stdlib paths as @std/... in LLVM fault metadata" {
 	bb := f.new_block()
 	f.terminate(bb, MOP_RET, 0, 0, span_none())
 
-	ir := emit_llvm_ir(
-		MirModule(
-			funcs: [f],
-			uses_runtime: true,
-			source_files: ["/repo/src/stdlib/math/math.ms"],
-			source_line_starts: [[0]],
-		)
-	)
+	ir := emit_llvm_ir(MirModule(
+		funcs: [f], uses_runtime: true, source_files: ["/repo/src/stdlib/math/math.ms"],
+		source_line_starts: [[0]]
+	))
 	expect_true(ir.contains("@std/math/math.ms"))?
 }
 
@@ -319,13 +286,9 @@ test "sorts sized-int and float lists via msrt_list_sort_in_place with typed com
 	_s1 := f.emit(bb, MOP_LIST_SORT, MIR_TY_VOID, fp, 0, span_none())
 	f.terminate(bb, MOP_RET, 0, 0, span_none())
 
-	ir := emit_llvm_ir(
-		MirModule(
-			funcs: [f],
-			list_elems: [MIR_TY_UINT64, MIR_TY_FLOAT64],
-			uses_runtime: true,
-		)
-	)
+	ir := emit_llvm_ir(MirModule(
+		funcs: [f], list_elems: [MIR_TY_UINT64, MIR_TY_FLOAT64], uses_runtime: true
+	))
 	expect_true(ir.contains("call void @msrt_list_sort_in_place(ptr %v"))?
 	expect_true(ir.contains("ptr @.ms_cmp_u64, ptr null)"))?
 	expect_true(ir.contains("ptr @.ms_cmp_f64, ptr null)"))?
@@ -339,11 +302,8 @@ test "emits MOP_DROP calls and MsTypeDesc drop glue for strings, collections, is
 	list_ty := MIR_TY_LIST_BASE
 	map_ty := MIR_TY_MAP_BASE
 	var f = mir_func_new(
-		"drop_demo",
-		false,
-		0,
-		[MIR_TY_STRING, list_ty, map_ty, word_ty, rec_ty, MIR_TY_BOOL],
-		MIR_TY_VOID,
+		"drop_demo", false, 0,
+		[MIR_TY_STRING, list_ty, map_ty, word_ty, rec_ty, MIR_TY_BOOL], MIR_TY_VOID
 	)
 	bb := f.new_block()
 	_d0 := f.emit(bb, MOP_DROP, MIR_TY_STRING, 0, MIR_NONE, span_none())
@@ -353,41 +313,28 @@ test "emits MOP_DROP calls and MsTypeDesc drop glue for strings, collections, is
 	_d4 := f.emit(bb, MOP_DROP, rec_ty, 4, MIR_NONE, span_none())
 	f.terminate(bb, MOP_RET, 0, 0, span_none())
 
-	ir := emit_llvm_ir(
-		MirModule(
-			funcs: [f],
-			structs: [
-				MirStruct(
-					name: "BigInt",
-					field_types: [MIR_TY_INT],
-					is_word: true,
-				),
-				MirStruct(
-					name: "Holder",
-					field_types: [MIR_TY_STRING, MIR_TY_INT],
-				),
-			],
-			list_elems: [rec_ty],
-			map_keys: [MIR_TY_STRING],
-			map_vals: [word_ty],
-			uses_runtime: true,
-		)
-	)
+	ir := emit_llvm_ir(MirModule(
+		funcs: [f],
+		structs: [
+			MirStruct(name: "BigInt", field_types: [MIR_TY_INT], is_word: true),
+			MirStruct(name: "Holder", field_types: [MIR_TY_STRING, MIR_TY_INT])
+		],
+		list_elems: [rec_ty],
+		map_keys: [MIR_TY_STRING],
+		map_vals: [word_ty],
+		uses_runtime: true,
+	))
 	expect_true(ir.contains("call void @msrt_string_free(ptr %l0)"))?
 	expect_true(ir.contains("call void @msrt_list_drop(ptr %l1, ptr @.desc_struct.1)"))?
-	expect_true(
-		ir.contains(
-			"call void @msrt_map_drop(ptr %l2, ptr @msrt_desc_string, ptr @.desc_struct.0)"
-		)
-	)?
+	expect_true(ir.contains(
+		"call void @msrt_map_drop(ptr %l2, ptr @msrt_desc_string, ptr @.desc_struct.0)"
+	))?
 	expect_true(ir.contains("call void @msrt_obj_drop(ptr %dw_d"))?
 	expect_true(ir.contains("call void @.drop_struct.1(ptr %l4)"))?
 	expect_true(ir.contains("define internal void @.drop_struct.1(ptr %slot)"))?
-	expect_true(
-		ir.contains(
-			"@.desc_struct.0 = private unnamed_addr constant %MsTypeDesc { i32 8, i32 8, i32 5,"
-		)
-	)?
+	expect_true(ir.contains(
+		"@.desc_struct.0 = private unnamed_addr constant %MsTypeDesc { i32 8, i32 8, i32 5,"
+	))?
 	expect_true(ir.contains("ptr @.drop_struct.1, ptr @.copy_struct.1"))?
 }
 
@@ -425,22 +372,16 @@ test "an indexed Int list literal is constant data, not a built list" {
 	ir := emit_llvm_ir(
 		MirModule(funcs: [f], list_elems: [MIR_TY_INT], uses_runtime: true)
 	)
-	expect_true(
-		ir.contains(
-			"@.lc.0.0 = private unnamed_addr constant [3 x i64] [i64 5, i64 -3, i64 7]"
-		)
-	)?
+	expect_true(ir.contains(
+		"@.lc.0.0 = private unnamed_addr constant [3 x i64] [i64 5, i64 -3, i64 7]"
+	))?
 	expect_true(ir.contains("insertvalue %MsList undef, ptr @.lc.0.0, 0"))?
 	expect_true(not ir.contains("msrt_list_append"))?
 }
 
 test "a read-only split keeps its pieces in the frame" {
 	var f = mir_func_new(
-		"split_demo",
-		false,
-		2,
-		[MIR_TY_STRING, MIR_TY_STRING],
-		MIR_TY_INT,
+		"split_demo", false, 2, [MIR_TY_STRING, MIR_TY_STRING], MIR_TY_INT
 	)
 	bb := f.new_block()
 	t := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_STRING, 0, 0, span_none())
@@ -460,11 +401,7 @@ test "a read-only split keeps its pieces in the frame" {
 
 test "split emits owning msrt_string_split" {
 	var f = mir_func_new(
-		"split_owned_demo",
-		false,
-		2,
-		[MIR_TY_STRING, MIR_TY_STRING],
-		MIR_TY_INT,
+		"split_owned_demo", false, 2, [MIR_TY_STRING, MIR_TY_STRING], MIR_TY_INT
 	)
 	bb := f.new_block()
 	t := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_STRING, 0, 0, span_none())
@@ -483,11 +420,7 @@ test "split emits owning msrt_string_split" {
 
 test "scalar_at reads an ASCII byte in line" {
 	var f = mir_func_new(
-		"scalar_demo",
-		false,
-		2,
-		[MIR_TY_STRING, MIR_TY_INT],
-		MIR_TY_INT,
+		"scalar_demo", false, 2, [MIR_TY_STRING, MIR_TY_INT], MIR_TY_INT
 	)
 	bb := f.new_block()
 	t := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_STRING, 0, 0, span_none())
@@ -520,11 +453,7 @@ test "a list that reserves room is built with its capacity" {
 
 test "a lines walk asks the runtime once for a line and the next offset" {
 	var f = mir_func_new(
-		"lines_demo",
-		false,
-		2,
-		[MIR_TY_STRING, MIR_TY_INT],
-		MIR_TY_INT,
+		"lines_demo", false, 2, [MIR_TY_STRING, MIR_TY_INT], MIR_TY_INT
 	)
 	bb := f.new_block()
 	t := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_STRING, 0, 0, span_none())
@@ -553,14 +482,10 @@ test "emits MOP_MAP_ELEM_ADDR and stores entry pointer into pointer-backed var l
 	_st := f.emit(bb, MOP_LOCAL_STORE, MIR_TY_VOID, 1, ep, span_none())
 	f.terminate(bb, MOP_RET, 0, 0, span_none())
 
-	ir := emit_llvm_ir(
-		MirModule(
-			funcs: [f],
-			map_keys: [MIR_TY_INT],
-			map_vals: [MIR_TY_STRING],
-			uses_runtime: true,
-		)
-	)
+	ir := emit_llvm_ir(MirModule(
+		funcs: [f], map_keys: [MIR_TY_INT], map_vals: [MIR_TY_STRING],
+		uses_runtime: true
+	))
 	expect_true(ir.contains("call ptr @.probe_int."))?
 	expect_true(ir.contains("define internal ptr @.probe_int."))?
 	expect_true(ir.contains("store ptr %v"))?
@@ -573,21 +498,14 @@ test "a copy of a boxed enum's case with no fields shares the static block, as t
 	_d := f.emit(bb, MOP_DROP, enum_ty, 0, MIR_NONE, span_none())
 	f.terminate(bb, MOP_RET, 0, 0, span_none())
 
-	ir := emit_llvm_ir(
-		MirModule(
-			funcs: [f],
-			enums: [
-				MirEnum(
-					name: "Chain",
-					flat_field_types: [MIR_TY_STRING, enum_ty],
-					case_flat_offsets: [0, 0],
-					case_names: ["End", "Link"],
-					boxed: true,
-				)
-			],
-			uses_runtime: true,
-		)
-	)
+	ir := emit_llvm_ir(MirModule(
+		funcs: [f],
+		enums: [MirEnum(
+			name: "Chain", flat_field_types: [MIR_TY_STRING, enum_ty],
+			case_flat_offsets: [0, 0], case_names: ["End", "Link"], boxed: true
+		)],
+		uses_runtime: true,
+	))
 	start := ir.index_of("define internal void @.copy_enum.0") or 0
 	body := ir.slice(start, ir.length())
 	unit := body.slice(body.index_of("c0:") or 0, body.index_of("c1:") or 0)
@@ -621,14 +539,10 @@ test "deduplicates ms_loc_ blocks per (file, line, scope) and skips non-faulting
 	_c3 := f.emit(bb, MOP_CALL, MIR_TY_VOID, 0, ex0, sp3)
 	f.terminate(bb, MOP_RET, 0, 0, span_none())
 
-	ir := emit_llvm_ir(
-		MirModule(
-			funcs: [helper, f],
-			uses_runtime: true,
-			source_files: ["demo.ms"],
-			source_line_starts: [[0, 10, 20]],
-		)
-	)
+	ir := emit_llvm_ir(MirModule(
+		funcs: [helper, f], uses_runtime: true, source_files: ["demo.ms"],
+		source_line_starts: [[0, 10, 20]]
+	))
 	expect_true(ir.contains("call void @msrt_string_free("))?
 	expect_true(ir.contains("ms_loc_0:"))?
 	expect_true(ir.contains("ms_loc_1:"))?
@@ -661,29 +575,17 @@ test "opaque or multi-field Decimal extern calls pass by pointer without extract
 	dec_opaque := MIR_TY_STRUCT_BASE
 	dec_inline := MIR_TY_STRUCT_BASE + 1
 	var ext_from = mir_func_new(
-		"msstd_decimal_from_int",
-		false,
-		1,
-		[MIR_TY_INT],
-		dec_opaque,
+		"msstd_decimal_from_int", false, 1, [MIR_TY_INT], dec_opaque
 	)
 	ext_from.is_extern = true
 
 	var ext_str = mir_func_new(
-		"msstd_decimal_to_string",
-		false,
-		1,
-		[dec_opaque],
-		MIR_TY_STRING,
+		"msstd_decimal_to_string", false, 1, [dec_opaque], MIR_TY_STRING
 	)
 	ext_str.is_extern = true
 
 	var ext_cmp = mir_func_new(
-		"msstd_decimal_compare",
-		false,
-		2,
-		[dec_inline, dec_inline],
-		MIR_TY_INT,
+		"msstd_decimal_compare", false, 2, [dec_inline, dec_inline], MIR_TY_INT
 	)
 	ext_cmp.is_extern = true
 
@@ -703,26 +605,17 @@ test "opaque or multi-field Decimal extern calls pass by pointer without extract
 	_c := f.emit(bb, MOP_CALL, MIR_TY_INT, 2, ex2, span_none())
 	f.terminate(bb, MOP_RET, s, 0, span_none())
 
-	ir := emit_llvm_ir(
-		MirModule(
-			funcs: [ext_from, ext_str, ext_cmp, f],
-			structs: [
-				MirStruct(
-					name: "Decimal",
-					field_types: [],
-					is_word: true,
-				),
-				MirStruct(
-					name: "DecimalInline",
-					field_types: [
-						MIR_TY_INT, MIR_TY_INT, MIR_TY_INT
-					],
-					is_word: true,
-				),
-			],
-			uses_runtime: true,
-		)
-	)
+	ir := emit_llvm_ir(MirModule(
+		funcs: [ext_from, ext_str, ext_cmp, f],
+		structs: [
+			MirStruct(name: "Decimal", field_types: [], is_word: true),
+			MirStruct(
+				name: "DecimalInline",
+				field_types: [MIR_TY_INT, MIR_TY_INT, MIR_TY_INT], is_word: true
+			),
+		],
+		uses_runtime: true,
+	))
 	expect_true(not ir.contains("extractvalue %struct.Decimal"))?
 	expect_true(not ir.contains("insertvalue %struct.Decimal"))?
 	expect_true(ir.contains("declare void @msstd_decimal_from_int(i64, ptr)"))?
@@ -745,29 +638,19 @@ test "emits line 0 and NO_FILE in MsLineEntry for synthetic span_none() calls" {
 	_c := shim.emit(sbb, MOP_CALL, MIR_TY_VOID, 0, ex0, span_none())
 	shim.terminate(sbb, MOP_RET, 0, 0, span_none())
 
-	ir := emit_llvm_ir(
-		MirModule(
-			funcs: [target, shim],
-			uses_runtime: true,
-			source_files: ["demo.ms"],
-			source_line_starts: [[0, 10, 20]],
-		)
-	)
-	expect_true(
-		ir.contains(
-			"%MsLineEntry { ptr blockaddress(@ms_fn_forever.grow, %ms_loc_0), i32 0, i32 4294967295 }"
-		)
-	)?
+	ir := emit_llvm_ir(MirModule(
+		funcs: [target, shim], uses_runtime: true, source_files: ["demo.ms"],
+		source_line_starts: [[0, 10, 20]]
+	))
+	expect_true(ir.contains(
+		"%MsLineEntry { ptr blockaddress(@ms_fn_forever.grow, %ms_loc_0), i32 0, i32 4294967295 }"
+	))?
 	expect_true(ir.contains("!DILocation(line: 0, column: 1, scope:"))?
 }
 
 test "attaches MOP_STR_SCALAR_AT line entry to sa_slow trap block" {
 	var f = mir_func_new(
-		"scalar_at_demo",
-		false,
-		2,
-		[MIR_TY_STRING, MIR_TY_INT],
-		MIR_TY_INT,
+		"scalar_at_demo", false, 2, [MIR_TY_STRING, MIR_TY_INT], MIR_TY_INT
 	)
 	f.span = Span(file: 0, start: 2, end: 8)
 
@@ -779,28 +662,17 @@ test "attaches MOP_STR_SCALAR_AT line entry to sa_slow trap block" {
 	_d := f.push_extra(def)
 	_h := f.push_extra(def)
 	r := f.emit(
-		bb,
-		MOP_STR_SCALAR_AT,
-		MIR_TY_INT,
-		t,
-		ex,
-		Span(file: 0, start: 22, end: 28),
+		bb, MOP_STR_SCALAR_AT, MIR_TY_INT, t, ex, Span(file: 0, start: 22, end: 28)
 	)
 	f.terminate(bb, MOP_RET, r, 0, span_none())
 
-	ir := emit_llvm_ir(
-		MirModule(
-			funcs: [f],
-			uses_runtime: true,
-			source_files: ["demo.ms"],
-			source_line_starts: [[0, 10, 20]],
-		)
-	)
-	expect_true(
-		ir.contains(
-			f"%MsLineEntry \{ ptr blockaddress(@ms_fn_scalar_at_demo, %sa_slow{r}), i32 3, i32 "
-		)
-	)?
+	ir := emit_llvm_ir(MirModule(
+		funcs: [f], uses_runtime: true, source_files: ["demo.ms"],
+		source_line_starts: [[0, 10, 20]]
+	))
+	expect_true(ir.contains(
+		f"%MsLineEntry \{ ptr blockaddress(@ms_fn_scalar_at_demo, %sa_slow{r}), i32 3, i32 "
+	))?
 	expect_true(not ir.contains("ms_loc_0:"))?
 }
 
@@ -819,12 +691,7 @@ test "excludes __fnref_ adapters from fault trace tables and inlined scopes" {
 	abb := adapter.new_block()
 	aex := adapter.push_extra(0)
 	_ac := adapter.emit(
-		abb,
-		MOP_CALL,
-		MIR_TY_VOID,
-		0,
-		aex,
-		Span(file: 0, start: 12, end: 17),
+		abb, MOP_CALL, MIR_TY_VOID, 0, aex, Span(file: 0, start: 12, end: 17)
 	)
 	adapter.terminate(abb, MOP_RET, 0, 0, span_none())
 
@@ -835,45 +702,29 @@ test "excludes __fnref_ adapters from fault trace tables and inlined scopes" {
 	apply.span = Span(file: 0, start: 22, end: 27)
 	apply.scopes = [
 		MirScope("__fnref_m0__scale", 0, 0, Span(file: 0, start: 22, end: 27)),
-		MirScope("m0__scale", 0, 1, Span(file: 0, start: 12, end: 17)),
+		MirScope("m0__scale", 0, 1, Span(file: 0, start: 12, end: 17))
 	]
 
 	pbb := apply.new_block()
 	pex := apply.push_extra(0)
 	c1 := apply.emit(
-		pbb,
-		MOP_CALL,
-		MIR_TY_VOID,
-		0,
-		pex,
-		Span(file: 0, start: 12, end: 17),
+		pbb, MOP_CALL, MIR_TY_VOID, 0, pex, Span(file: 0, start: 12, end: 17)
 	)
 	apply.set_scope(c1, 1)
 
 	c2 := apply.emit(
-		pbb,
-		MOP_CALL,
-		MIR_TY_VOID,
-		0,
-		pex,
-		Span(file: 0, start: 32, end: 37),
+		pbb, MOP_CALL, MIR_TY_VOID, 0, pex, Span(file: 0, start: 32, end: 37)
 	)
 	apply.set_scope(c2, 2)
 	apply.terminate(pbb, MOP_RET, 0, 0, span_none())
 
-	ir := emit_llvm_ir(
-		MirModule(
-			funcs: [scale, adapter, apply],
-			uses_runtime: true,
-			source_files: ["demo.ms"],
-			source_line_starts: [[0, 10, 20, 30]],
-		)
-	)
-	expect_true(
-		ir.contains(
-			"%MsFuncEntry { ptr @ms_fn___fnref_m0__scale, i32 0, i32 0, i32 0, i32 0 }"
-		)
-	)?
+	ir := emit_llvm_ir(MirModule(
+		funcs: [scale, adapter, apply], uses_runtime: true, source_files: ["demo.ms"],
+		source_line_starts: [[0, 10, 20, 30]]
+	))
+	expect_true(ir.contains(
+		"%MsFuncEntry { ptr @ms_fn___fnref_m0__scale, i32 0, i32 0, i32 0, i32 0 }"
+	))?
 	expect_true(not ir.contains("blockaddress(@ms_fn___fnref_m0__scale"))?
 	expect_true(not ir.contains(".fnref_"))?
 
@@ -888,16 +739,12 @@ test "excludes __fnref_ adapters from fault trace tables and inlined scopes" {
 			"@.ms_tbl_lscopes = private constant [2 x i32] [i32 0, i32 1]"
 		)
 	)?
-	expect_true(
-		ir.contains(
-			"%MsLineEntry { ptr blockaddress(@ms_fn_apply.spec0, %ms_loc_0), i32 3, i32 "
-		)
-	)?
-	expect_true(
-		ir.contains(
-			"%MsLineEntry { ptr blockaddress(@ms_fn_apply.spec0, %ms_loc_1), i32 4, i32 "
-		)
-	)?
+	expect_true(ir.contains(
+		"%MsLineEntry { ptr blockaddress(@ms_fn_apply.spec0, %ms_loc_0), i32 3, i32 "
+	))?
+	expect_true(ir.contains(
+		"%MsLineEntry { ptr blockaddress(@ms_fn_apply.spec0, %ms_loc_1), i32 4, i32 "
+	))?
 }
 
 test "excludes __bm_ adapters and stack-check stubs from fault trace tables" {
@@ -926,28 +773,17 @@ test "excludes __bm_ adapters and stack-check stubs from fault trace tables" {
 	bmbb := bm.new_block()
 	bmex := bm.push_extra(0)
 	_bmc := bm.emit(
-		bmbb,
-		MOP_CALL,
-		MIR_TY_VOID,
-		0,
-		bmex,
-		Span(file: 0, start: 22, end: 27),
+		bmbb, MOP_CALL, MIR_TY_VOID, 0, bmex, Span(file: 0, start: 22, end: 27)
 	)
 	bm.terminate(bmbb, MOP_RET, 0, 0, span_none())
 
-	ir := emit_llvm_ir(
-		MirModule(
-			funcs: [body, stub, bm],
-			uses_runtime: true,
-			source_files: ["demo.ms"],
-			source_line_starts: [[0, 10, 20, 30]],
-		)
-	)
-	expect_true(
-		ir.contains(
-			"%MsFuncEntry { ptr @ms_fn_m0__fat, i32 1048576, i32 0, i32 0, i32 0 }"
-		)
-	)?
+	ir := emit_llvm_ir(MirModule(
+		funcs: [body, stub, bm], uses_runtime: true, source_files: ["demo.ms"],
+		source_line_starts: [[0, 10, 20, 30]]
+	))
+	expect_true(ir.contains(
+		"%MsFuncEntry { ptr @ms_fn_m0__fat, i32 1048576, i32 0, i32 0, i32 0 }"
+	))?
 	expect_true(not ir.contains("blockaddress(@ms_fn_m0__fat,"))?
 	expect_true(
 		ir.contains(
@@ -965,11 +801,7 @@ test "untags closure env pointers in MOP_MAP_UPDATE and MOP_LIST_SORT_CMP" {
 	step.terminate(sbb, MOP_RET, sv, 0, span_none())
 
 	var cmp = mir_func_new(
-		"cmp",
-		false,
-		3,
-		[MIR_TY_INT, MIR_TY_INT, MIR_TY_INT],
-		MIR_TY_INT,
+		"cmp", false, 3, [MIR_TY_INT, MIR_TY_INT, MIR_TY_INT], MIR_TY_INT
 	)
 	cbb := cmp.new_block()
 	cz := cmp.add_int(0)
@@ -997,15 +829,10 @@ test "untags closure env pointers in MOP_MAP_UPDATE and MOP_LIST_SORT_CMP" {
 	_s2 := f.emit(bb, MOP_LIST_SORT_CMP, MIR_TY_VOID, l_ptr, p_cmp, span_none())
 	f.terminate(bb, MOP_RET, 0, 0, span_none())
 
-	ir := emit_llvm_ir(
-		MirModule(
-			funcs: [step, cmp, f],
-			uses_runtime: true,
-			map_keys: [MIR_TY_INT],
-			map_vals: [MIR_TY_INT],
-			list_elems: [MIR_TY_INT],
-		)
-	)
+	ir := emit_llvm_ir(MirModule(
+		funcs: [step, cmp, f], uses_runtime: true, map_keys: [MIR_TY_INT],
+		map_vals: [MIR_TY_INT], list_elems: [MIR_TY_INT]
+	))
 	expect_true(ir.contains("= and i64 %mepi"))?
 	expect_true(ir.contains("= and i64 %scei"))?
 	expect_true(ir.contains("= and i64 %epi, -2"))?
@@ -1032,23 +859,13 @@ test "emit_llvm_cgus keeps unaffected per-file IR byte-identical across edits an
 
 		bbb := fb.new_block()
 		bv := fb.emit(
-			bbb,
-			MOP_ICONST,
-			MIR_TY_INT,
-			fb.add_int(b_val),
-			0,
-			fb.span.clone(),
+			bbb, MOP_ICONST, MIR_TY_INT, fb.add_int(b_val), 0, fb.span.clone()
 		)
 		ex := fb.push_extra(1)
 		_ea := fb.push_extra(bv)
 		callee_idx := if swap { 1 } else { 0 }
 		res := fb.emit(
-			bbb,
-			MOP_CALL,
-			MIR_TY_INT,
-			callee_idx.to_uint32() or 0,
-			ex,
-			fb.span.clone(),
+			bbb, MOP_CALL, MIR_TY_INT, callee_idx.to_uint32() or 0, ex, fb.span.clone()
 		)
 		fb.terminate(bbb, MOP_RET, res, 0, fb.span.clone())
 
@@ -1059,21 +876,14 @@ test "emit_llvm_cgus keeps unaffected per-file IR byte-identical across edits an
 		mex := fm.push_extra(0)
 		b_idx := if swap { 0 } else { 1 }
 		mv := fm.emit(
-			mbb,
-			MOP_CALL,
-			MIR_TY_INT,
-			b_idx.to_uint32() or 0,
-			mex,
-			fm.span.clone(),
+			mbb, MOP_CALL, MIR_TY_INT, b_idx.to_uint32() or 0, mex, fm.span.clone()
 		)
 		fm.terminate(mbb, MOP_RET, mv, 0, fm.span.clone())
 
 		funcs := if swap { [fb, fa, fm] } else { [fa, fb, fm] }
 		return MirModule(
-			funcs: funcs,
-			uses_runtime: true,
-			source_files: files,
-			source_line_starts: [[0, 12], [0, 12]],
+			funcs: funcs, uses_runtime: true, source_files: files,
+			source_line_starts: [[0, 12], [0, 12]]
 		)
 	}
 
@@ -1087,11 +897,9 @@ test "emit_llvm_cgus keeps unaffected per-file IR byte-identical across edits an
 	expect_true(p2.cgus.length() == 3)?
 	expect_true(o1.cgu_irs.length() == 3)?
 	expect_true(o1.table_symbols.length() == 3)?
-	expect_true(
-		o1.tables_set_ir.contains(
-			"@ms_tables = constant { i32, i32, [3 x ptr] } { i32 4, i32 3,"
-		)
-	)?
+	expect_true(o1.tables_set_ir.contains(
+		"@ms_tables = constant { i32, i32, [3 x ptr] } { i32 4, i32 3,"
+	))?
 
 	// CGU 1 is `src/a.ms` (sorted alphabetically) in both plans, and its LLVM IR
 	// must be byte-for-byte identical despite editing `src/b.ms` and swapping order.
@@ -1121,12 +929,7 @@ test "move-receiver interface vtable thunk frees heap box while borrowed method 
 	var box_peek = mir_func_new("Box__peek", false, 1, [box_ty], MIR_TY_INT)
 	pb := box_peek.new_block()
 	zero := box_peek.emit(
-		pb,
-		MOP_ICONST,
-		MIR_TY_INT,
-		box_peek.add_int(0),
-		0,
-		span_none(),
+		pb, MOP_ICONST, MIR_TY_INT, box_peek.add_int(0), 0, span_none()
 	)
 	box_peek.terminate(pb, MOP_RET, zero, 0, span_none())
 
@@ -1136,26 +939,19 @@ test "move-receiver interface vtable thunk frees heap box while borrowed method 
 	_boxed := caller.emit(bb, MOP_IFACE_BOX, iface_ty, bval, 0, span_none())
 	caller.terminate(bb, MOP_RET, MIR_NONE, 0, span_none())
 
-	ir := emit_llvm_ir(
-		MirModule(
-			funcs: [iface_close, iface_peek, box_close, box_peek, caller],
-			structs: [
-				MirStruct(
-					name: "Sink",
-					field_types: [],
-					is_iface: true,
-					iface_methods: [0, 1],
-				),
-				MirStruct(name: "Box", field_types: [MIR_TY_INT]),
-			],
-			uses_runtime: true,
-		)
-	)
-	expect_true(
-		ir.contains(
-			"call void @ms_fn_Box__close(%struct.Box %sv)\n  call void @msrt_free(ptr %self)\n  ret void"
-		)
-	)?
+	ir := emit_llvm_ir(MirModule(
+		funcs: [iface_close, iface_peek, box_close, box_peek, caller],
+		structs: [
+			MirStruct(
+				name: "Sink", field_types: [], is_iface: true, iface_methods: [0, 1]
+			),
+			MirStruct(name: "Box", field_types: [MIR_TY_INT]),
+		],
+		uses_runtime: true,
+	))
+	expect_true(ir.contains(
+		"call void @ms_fn_Box__close(%struct.Box %sv)\n  call void @msrt_free(ptr %self)\n  ret void"
+	))?
 	expect_true(ir.contains("call i64 @ms_fn_Box__peek(%struct.Box %sv)\n  ret i64 %r"))?
 }
 
@@ -1166,20 +962,13 @@ test "foreign is_word struct does not emit msrt_obj_drop on MOP_DROP" {
 	_d := f.emit(bb, MOP_DROP, foreign_ty, 0, MIR_NONE, span_none())
 	f.terminate(bb, MOP_RET, MIR_NONE, 0, span_none())
 
-	ir := emit_llvm_ir(
-		MirModule(
-			funcs: [f],
-			structs: [
-				MirStruct(
-					name: "CHandle",
-					field_types: [MIR_TY_INT],
-					is_word: true,
-					is_foreign: true,
-				)
-			],
-			uses_runtime: true,
-		)
-	)
+	ir := emit_llvm_ir(MirModule(
+		funcs: [f],
+		structs: [MirStruct(
+			name: "CHandle", field_types: [MIR_TY_INT], is_word: true, is_foreign: true
+		)],
+		uses_runtime: true,
+	))
 	expect_true(not ir.contains("call void @msrt_obj_drop(ptr %dw_d"))?
 }
 
@@ -1215,22 +1004,17 @@ test "emit_llvm_ir indexes boxed vtables across many MOP_IFACE_IS checks" {
 	ret0 := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(0), 0, span_none())
 	f.terminate(bb, MOP_RET, ret0, 0, span_none())
 
-	ir := emit_llvm_ir(
-		MirModule(
-			funcs: [iface_tag, a_tag, f],
-			structs: [
-				MirStruct(
-					name: "Show",
-					field_types: [],
-					is_iface: true,
-					iface_methods: [0],
-				),
-				MirStruct(name: "A", field_types: [MIR_TY_INT]),
-				MirStruct(name: "B", field_types: [MIR_TY_INT]),
-			],
-			uses_runtime: true,
-		)
-	)
+	ir := emit_llvm_ir(MirModule(
+		funcs: [iface_tag, a_tag, f],
+		structs: [
+			MirStruct(
+				name: "Show", field_types: [], is_iface: true, iface_methods: [0]
+			),
+			MirStruct(name: "A", field_types: [MIR_TY_INT]),
+			MirStruct(name: "B", field_types: [MIR_TY_INT]),
+		],
+		uses_runtime: true,
+	))
 	expect_true(ir.contains(f", @.vtable.{a_ty}.0"))?
 	expect_true(ir.contains(" = add i1 false, false"))?
 }

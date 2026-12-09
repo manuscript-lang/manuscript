@@ -34,8 +34,9 @@ import (
 	ReadStream, WriteStream from "@std/io/io.ms",
 	BigInt from "@std/math/math.ms",
 	normalize from "@std/os/path.ms",
-	Duration, Timestamp, milliseconds, monotonic, now, sleep from "@std/time.ms",
+	Duration, Timestamp, milliseconds, monotonic, sleep from "@std/time.ms",
 
+	limit_exceeded from "@std/internal/errors.ms",
 	NativeFile,
 	NativeWatcher,
 	msstd_fs_admit,
@@ -57,6 +58,8 @@ import (
 	msstd_io_close,
 	msstd_io_read,
 	msstd_io_write_bytes from "@std/internal/fs.ms",
+	fs_move_by_copy, fs_replace_atomically from "@std/internal/fs_atomic.ms",
+	fs_copy from "@std/internal/fs_copy.ms",
 	fs_access,
 	fs_chmod,
 	fs_chown,
@@ -77,6 +80,7 @@ import (
 	fs_hard_link,
 	fs_list,
 	fs_open_directory_entries,
+	fs_open_flags,
 	fs_open_raw,
 	fs_remove,
 	fs_rename,
@@ -84,10 +88,11 @@ import (
 	fs_temporary_directory,
 	fs_temporary_remove,
 	fs_temporary_root,
-	fs_truncate,
-	fs_watch_native_checked,
-	fs_watch_poll from "@std/internal/fs_ops.ms",
-	fs_copy, fs_glob_entries from "@std/internal/fs_tree.ms",
+	fs_truncate from "@std/internal/fs_ops.ms",
+	fs_file_reader, fs_file_writer from "@std/internal/fs_streams.ms",
+	fs_ends_with_newline, fs_line_total, fs_split_lines from "@std/internal/fs_text.ms",
+	fs_glob_entries from "@std/internal/fs_tree.ms",
+	fs_watch_native_checked, fs_watch_poll from "@std/internal/fs_watch.ms",
 )
 
 // The name and kind flags for one child returned by a directory listing.
@@ -246,14 +251,14 @@ fn FileHandle.duplicate() FileHandle! {
 // independently and shares the file position.
 fn FileHandle.reader() ReadStream[Bytes]! {
 	own := self.duplicate()?
-	return ok(ReadStream[Bytes](FileSource(own)))
+	return ok(fs_file_reader(own.native))
 }
 
 // Duplicates this handle for chunk writes, as `reader` does for reads; flushing the
 // stream syncs the file.
 fn FileHandle.writer() WriteStream[Bytes]! {
 	own := self.duplicate()?
-	return ok(WriteStream[Bytes](FileSink(own)))
+	return ok(fs_file_writer(own.native))
 }
 
 // Returns the next chunk of at most `max_bytes` (and never more than 64 KiB), or null
@@ -353,9 +358,7 @@ fn FileHandle.lock(exclusive Bool, timeout Duration?) Bool! {
 
 		limit := timeout
 		if limit != null {
-			if monotonic().difference(
-				started
-			).compare(limit) >= 0 { return ok(false) }
+			if monotonic().difference(started).compare(limit) >= 0 { return ok(false) }
 		}
 		sleep(milliseconds(5)).wait()?
 	}
@@ -397,73 +400,11 @@ fn FileHandle.read_lines(max_bytes, max_lines Int?) List[String]! {
 	if text == null { return error(Error("invalid data", kind: "EBADMSG")) }
 
 	raw := text.view_bytes()
-	len := raw.length()
-	var line_count = 0
-	var count_at = 0
-	var terminated = true
-
-	while count_at < len {
-		nl := raw.index_of_byte(10, count_at)
-		line_count += 1
-
-		if nl == null {
-			terminated = false
-			break
-		}
-
-		count_at = nl + 1
+	if max_lines != null and fs_line_total(raw) > max_lines {
+		return error(limit_exceeded())
 	}
 
-	if max_lines != null and line_count > max_lines {
-		return error(Error("limit exceeded", kind: "EOVERFLOW"))
-	}
-
-	var out = List[String]()
-	var start = 0
-
-	while start < len {
-		nl := raw.index_of_byte(10, start)
-		at_newline := nl != null
-		i := nl or len
-		var end = i
-		if (at_newline or terminated) and end > start and raw[end - 1] == 13 {
-			end -= 1
-		}
-		out.append(text.view(start, end).clone())
-		start = i + 1
-	}
-
-	return ok(out)
-}
-
-// Chunks of a file from its current position, until the end.
-type FileSource {
-	file FileHandle
-}
-
-fn var FileSource.next() Bytes?! {
-	return self.file.read(null)
-}
-
-fn move FileSource.close() Void! {
-	return self.file.close()
-}
-
-// Complete writes to a file; `flush` synchronizes it.
-type FileSink {
-	file FileHandle
-}
-
-fn var FileSink.write(move value Bytes) Void! {
-	return self.file.write(value)
-}
-
-fn var FileSink.flush() Void! {
-	return self.file.sync()
-}
-
-fn move FileSink.close() Void! {
-	return self.file.close()
+	return ok(fs_split_lines(text, fs_ends_with_newline(raw)))
 }
 
 fn seek_origin(origin Seek) Int {
@@ -870,7 +811,7 @@ export fn write_file(path String, data Writable, replace Bool = false) Promise[V
 	owned := path.clone()
 	return promise(
 		() => write_held(owned, payload, replace, held),
-		options: PromiseOptions(placement: Placement.Here),
+		options: PromiseOptions(placement: Placement.Here)
 	)
 }
 
@@ -901,7 +842,7 @@ export fn append_file(path String, data Writable) Promise[Void] {
 	owned := path.clone()
 	return promise(
 		() => append_held(owned, payload, held),
-		options: PromiseOptions(placement: Placement.Here),
+		options: PromiseOptions(placement: Placement.Here)
 	)
 }
 
@@ -939,16 +880,10 @@ export fn truncate(path String, size Int) Void! {
 // host lacks it, such as Windows.
 // ms: effect std.fs.write
 export fn set_times(
-	path String,
-	accessed,
-	modified Timestamp,
-	follow_links Bool = true,
+	path String, accessed, modified Timestamp, follow_links Bool = true
 ) Void! {
 	return msstd_fs_set_times(
-		path.view_bytes(),
-		accessed,
-		modified,
-		follow: follow_links,
+		path.view_bytes(), accessed, modified, follow: follow_links
 	)
 }
 
@@ -957,18 +892,6 @@ export fn set_times(
 // ms: effect std.fs.write
 export fn create_hard_link(source, destination String) Void! {
 	return fs_hard_link(source, destination)
-}
-
-// The runtime's mode text: `x` after the first letter makes creation exclusive.
-fn open_flags(mode OpenMode, exclusive Bool) String {
-	match mode {
-		Read => return "r"
-		ReadWrite => return "r+"
-		Write => return if exclusive { "wx" } else { "w" }
-		WriteRead => return if exclusive { "wx+" } else { "w+" }
-		Append => return if exclusive { "ax" } else { "a" }
-		AppendRead => return if exclusive { "ax+" } else { "a+" }
-	}
 }
 
 /*
@@ -986,14 +909,10 @@ file.close()?
 // ms: effect std.fs.read
 // ms: effect std.fs.write
 export fn open(
-	path String,
-	mode OpenMode = OpenMode.Read,
-	options OpenOptions = OpenOptions(),
+	path String, mode OpenMode = OpenMode.Read, options OpenOptions = OpenOptions()
 ) FileHandle! {
 	native := fs_open_raw(
-		path.view_bytes(),
-		open_flags(mode, options.exclusive),
-		options.permissions,
+		path.view_bytes(), fs_open_flags(mode, options.exclusive), options.permissions
 	)?
 	return ok(FileHandle(native: native))
 }
@@ -1007,10 +926,7 @@ export fn open_directory(path String) Directory! {
 	entries := fs_open_directory_entries(path)?
 	return ok(
 		Directory(
-			dir_path: path.clone(),
-			entries: entries,
-			index: 0,
-			closed: false,
+			dir_path: path.clone(), entries: entries, index: 0, closed: false
 		)
 	)
 }
@@ -1027,126 +943,9 @@ export fn write_atomic(path String, data Writable) Promise[Void] {
 	payload := data.as_bytes()
 	owned := path.clone()
 	return promise(
-		() => replace_atomically(owned, payload),
-		options: PromiseOptions(placement: Placement.Here),
+		() => fs_replace_atomically(owned, payload),
+		options: PromiseOptions(placement: Placement.Here)
 	)
-}
-
-// The file a write to `path` replaces: the target of a symbolic link, so the link
-// stays, else `path`. A link that cannot be resolved (a dangling one) is replaced
-// itself.
-fn through_links(path String) String {
-	link := stat(path, follow_links: false)
-	if link.is_error() or not link.get().is_symlink() { return path.clone() }
-
-	return canonicalize(path).get_or(path.clone())
-}
-
-// A sibling name for `path` that stays within the 255-byte file name limit: the file
-// name is cut to 32 characters.
-fn temporary_name(path, stamp String) String {
-	var split = 0
-	slash := path.last_index_of("/")
-	if slash != null { split = slash + 1 }
-
-	slash := path.last_index_of("\\")
-	if slash != null {
-		if slash + 1 > split { split = slash + 1 }
-	}
-
-	directory := path.slice(0, split)
-	name := path.view(split, path.length())
-	return f"{directory}.{leading_scalars(name, 32)}.{stamp}.tmp"
-}
-
-// The first `count` scalars of `text`.
-fn leading_scalars(text String, count Int) String {
-	var end = 0
-	var seen = 0
-
-	for c in text.chars() {
-		if seen == count { break }
-
-		end += c.length()
-		seen += 1
-	}
-
-	return text.view(0, end).clone()
-}
-
-fn replace_atomically(link String, data Bytes) Void! {
-	path := through_links(link)
-	existing := stat(path)
-	var mode = 420
-	if info := existing { mode = info.permissions }
-
-	stamp := now()
-	var attempt = 0
-
-	while attempt < 16 {
-		temporary := temporary_name(
-			path,
-			f"{stamp.unix_seconds()}.{stamp.nanoseconds()}.{attempt}",
-		)
-		attempt += 1
-
-		opened := open(
-			temporary,
-			OpenMode.Write,
-			OpenOptions(exclusive: true, permissions: mode),
-		)
-		if opened.is_ok() {
-			return finish_atomic(
-				opened.get(),
-				temporary,
-				path,
-				data,
-				if existing.is_ok() { mode } else { null },
-			)
-		}
-		if opened.err().kind != "EEXIST" { return error(opened.err().clone()) }
-	}
-
-	return error(already_exists())
-}
-
-// Writes, syncs, closes and renames the temporary file, removing it when any step
-// fails.
-fn finish_atomic(
-	move file FileHandle,
-	temporary,
-	path String,
-	data Bytes,
-	mode Int?,
-) Void! {
-	var out = file
-	var prepared = out.write(data)
-
-	if prepared.is_ok() {
-		permissions := mode
-		if permissions != null {
-			prepared = out.chmod(permissions)
-		}
-	}
-
-	synced := if prepared.is_error() { prepared.clone() } else { out.sync() }
-	closed := out.close()
-
-	if synced.is_error() {
-		_removed := remove(temporary)
-		return synced
-	}
-
-	if closed.is_error() {
-		_removed := remove(temporary)
-		return closed
-	}
-
-	moved := rename(temporary, path)
-	if moved.is_error() {
-		_cleaned := remove(temporary)
-	}
-	return moved
 }
 
 // Moves a file or tree from `source` to `destination`, across filesystems too. It
@@ -1160,28 +959,11 @@ export fn move(source, destination String) Void! {
 	if renamed.is_ok() { return renamed }
 
 	cause := renamed.err()
-	if cause.kind == "EIO" { return move_by_copy(source, destination, cause.clone()) }
-
-	return error(cause.clone())
-}
-
-fn move_by_copy(source, destination String, cause Error) Void! {
-	info := stat(source, follow_links: false)
-	if info.is_error() { return error(cause.clone()) }
-	if stat(destination, follow_links: false).is_ok() { return error(already_exists()) }
-
-	copied := copy(
-		source,
-		destination,
-		CopyOptions(recursive: info.get().is_directory()),
-	)
-
-	if copied.is_error() {
-		_partial := remove(destination, recursive: true)
-		return copied
+	if cause.kind == "EIO" {
+		return fs_move_by_copy(source, destination, cause.clone())
 	}
 
-	return remove(source, recursive: true)
+	return error(cause.clone())
 }
 
 /*
@@ -1204,9 +986,7 @@ watcher.close()?
 */
 // ms: effect std.fs.read
 export fn watch(
-	path String,
-	recursive Bool = false,
-	options WatchOptions = WatchOptions(),
+	path String, recursive Bool = false, options WatchOptions = WatchOptions()
 ) ReadStream[FileEvent]! {
 	interval := options.interval
 
@@ -1217,17 +997,12 @@ export fn watch(
 		return fs_watch_poll(path, recursive, interval, options.max_entries)
 	}
 
-	return ok(
-		watch_stream(
-			fs_watch_native_checked(
-				path,
-				recursive,
-				options.max_entries,
-				options.max_events,
-				options.overflow or "rescan",
-			)?
-		)
-	)
+	return ok(watch_stream(
+		fs_watch_native_checked(
+			path, recursive, options.max_entries, options.max_events,
+			options.overflow or "rescan"
+		)?
+	))
 }
 
 // Creates a new temporary directory that is removed, with its contents, when it is

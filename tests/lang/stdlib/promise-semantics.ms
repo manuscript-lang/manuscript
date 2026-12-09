@@ -186,6 +186,31 @@ test "one Cancel switch cancels every promise made with its signal" {
 	expect_equal(reason.message, "cancelled")?
 }
 
+fn finish_with(options PromiseOptions) Int {
+	done := promise(() => ok(2), options: options)
+	return done.wait().get_or(0)
+}
+
+test "a finished promise leaves its switch, and a promise in its slot is not cancelled" {
+	stop := cancel_switch()
+	options := PromiseOptions(cancel: stop.signal())
+	a := promise(() => ok(forever()), options: options.clone())
+	expect_equal(finish_with(options.clone()), 2)?
+
+	c := promise(() => ok(forever()), options: options.clone())
+	expect_equal(finish_with(options.clone()), 2)?
+
+	fresh := sleep(milliseconds(20))
+	stop.cancel()
+
+	for p in [a, c] {
+		reason := expect_error(p.wait())?
+		expect_equal(reason.message, "cancelled")?
+	}
+
+	expect_ok(fresh.wait())?
+}
+
 test "a promise made with a signal that already fired is cancelled at once" {
 	stop := cancel_switch()
 	stop.cancel()
@@ -316,4 +341,4 @@ test "a wait_all cancelled by a timeout leaves later wait_all calls working" {
 	)
 }
 // expect-exit: 0
-// expect-tests: passed=21 failed=0
+// expect-tests: passed=22 failed=0

@@ -5,7 +5,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	CInt, pointer_to from "@std/c.ms",
 	panic from "@std/core.ms",
-	random_bytes from "@std/random.ms",
+	wrapping_multiply from "@std/math/bits.ms",
 
 	msstd_bigint_abs,
 	msstd_bigint_add,
@@ -22,7 +22,6 @@ import (
 	msstd_bigint_modulo,
 	msstd_bigint_multiply,
 	msstd_bigint_negate,
-	msstd_bigint_parse,
 	msstd_bigint_pow,
 	msstd_bigint_pow_mod,
 	msstd_bigint_quotient,
@@ -33,9 +32,12 @@ import (
 	msstd_bigint_sqrt,
 	msstd_bigint_subtract,
 	msstd_bigint_to_float,
-	msstd_bigint_to_int,
-	msstd_bigint_to_string_radix from "@std/internal/bigint.ms",
+	msstd_bigint_to_int from "@std/internal/bigint.ms",
+	bigint_mod_sqrt, bigint_probable_prime from "@std/internal/bigint_prime.ms",
+	msstd_bigint_parse,
+	msstd_bigint_to_string_radix from "@std/internal/bigint_text.ms",
 	msrt_float_to_bits from "@std/internal/bytes.ms",
+	invalid_data, invalid_input, out_of_range from "@std/internal/errors.ms",
 	acos as libm_acos,
 	acosh as libm_acosh,
 	asin as libm_asin,
@@ -68,15 +70,6 @@ import (
 	sinh as libm_sinh,
 	tan as libm_tan,
 	tanh as libm_tanh from "@std/internal/libm.ms",
-	ms_wide_divide,
-	msrt_bits_count_ones,
-	msrt_bits_leading_zeros,
-	msrt_bits_rotate_left,
-	msrt_bits_rotate_right,
-	msrt_bits_trailing_zeros,
-	msrt_bits_wrapping_add,
-	msrt_bits_wrapping_multiply,
-	msrt_bits_wrapping_subtract,
 	msrt_numbers_parse_float,
 	msstd_bigint_equal,
 	msstd_math_ceil,
@@ -481,8 +474,7 @@ export fn is_integer(value Float) Bool {
 // Float represents integers exactly.
 export fn is_safe_integer(value Float) Bool {
 	return (
-		is_integer(value)
-		and value >= -9007199254740991.0
+		is_integer(value) and value >= -9007199254740991.0
 		and value <= 9007199254740991.0
 	)
 }
@@ -547,266 +539,82 @@ fn radix_prefix(raw Bytes, at, n Int) Int {
 	return 0
 }
 
+// Returns 1 when `raw` starts with a `+` or `-` sign, else 0.
+fn sign_width(raw Bytes) Int {
+	if raw.length() == 0 { return 0 }
+
+	first := raw[0].to_int()
+	if first == 45 or first == 43 { return 1 }
+
+	return 0
+}
+
+fn digits_below(raw Bytes, from, base Int) Bool {
+	var at = from
+
+	while at < raw.length() {
+		if ascii_digit_value(raw[at].to_int()) >= base { return false }
+
+		at += 1
+	}
+
+	return true
+}
+
+fn valid_radix(radix Int) Bool {
+	return radix == 0 or (radix >= 2 and radix <= 36)
+}
+
+fn radix_for(radix, prefixed Int) Int {
+	if radix != 0 { return radix }
+	if prefixed != 0 { return prefixed }
+
+	return 10
+}
+
+// Accumulates the digits as a negative value, which holds every Int including
+// min_int, and reports ERANGE past the limit for the sign.
+fn accumulate_negative(raw Bytes, from, base Int, neg Bool) Int! {
+	limit := if neg { min_int } else { -max_int }
+	cutoff := limit / base
+	cutlim := -(limit % base)
+	var acc = 0
+	var at = from
+
+	while at < raw.length() {
+		d := ascii_digit_value(raw[at].to_int())
+		if acc < cutoff or (acc == cutoff and d > cutlim) {
+			return error(out_of_range())
+		}
+
+		acc = acc * base - d
+		at += 1
+	}
+
+	return ok(acc)
+}
+
 // Parses an integer with an optional sign in a radix from 2 through 36; `_` separators
 // and white space are not accepted. Radix 0 reads a `0x`, `0o` or `0b` prefix and
 // otherwise uses 10. A bad digit is EBADMSG, an overflow ERANGE and an unsupported
 // radix EINVAL.
 export fn parse_int(text String, radix Int = 10) Int! {
-	if radix != 0 and (radix < 2 or radix > 36) {
-		return error(Error("invalid input", kind: "EINVAL"))
-	}
+	if not valid_radix(radix) { return error(invalid_input()) }
 
 	raw := text.view_bytes()
-	n := raw.length()
-	var i = 0
-	var neg = false
-
-	if i < n {
-		c0 := raw[i].to_int()
-
-		if c0 == 45 or c0 == 43 {
-			neg = c0 == 45
-			i += 1
-		}
+	sign := sign_width(raw)
+	neg := sign == 1 and raw[0].to_int() == 45
+	prefixed := if radix == 0 { radix_prefix(raw, sign, raw.length()) } else { 0 }
+	base := radix_for(radix, prefixed)
+	start := if prefixed != 0 { sign + 2 } else { sign }
+	if start >= raw.length() or not digits_below(raw, start, base) {
+		return error(invalid_data())
 	}
 
-	var base = radix
-
-	if radix == 0 {
-		prefixed := radix_prefix(raw, i, n)
-
-		if prefixed != 0 {
-			base = prefixed
-			i += 2
-		} else {
-			base = 10
-		}
-	}
-
-	if i >= n { return error(Error("invalid data", kind: "EBADMSG")) }
-
-	var check = i
-
-	while check < n {
-		if ascii_digit_value(raw[check].to_int()) >= base {
-			return error(Error("invalid data", kind: "EBADMSG"))
-		}
-
-		check += 1
-	}
-
-	limit := if neg { min_int } else { -max_int }
-	cutoff := limit / base
-	cutlim := -(limit % base)
-	var acc = 0
-
-	while i < n {
-		d := ascii_digit_value(raw[i].to_int())
-		if acc < cutoff or (acc == cutoff and d > cutlim) {
-			return error(Error("value out of range", kind: "ERANGE"))
-		}
-
-		acc = acc * base - d
-		i += 1
-	}
-
+	acc := accumulate_negative(raw, start, base, neg)?
 	if neg { return ok(acc) }
 
 	return ok(-acc)
-}
-
-// Rotates the 64-bit pattern toward the high end; any `count` is reduced modulo 64.
-export fn rotate_left(value, count Int) Int {
-	return msrt_bits_rotate_left(value, count)
-}
-
-// Rotates the 64-bit pattern toward the low end; any `count` is reduced modulo 64.
-export fn rotate_right(value, count Int) Int {
-	return msrt_bits_rotate_right(value, count)
-}
-
-// Counts the set bits in the 64-bit pattern.
-export fn count_ones(value Int) Int {
-	return msrt_bits_count_ones(value)
-}
-
-// Counts the zero bits above the highest set bit; zero has 64.
-export fn leading_zeros(value Int) Int {
-	return msrt_bits_leading_zeros(value)
-}
-
-// Counts the zero bits below the lowest set bit; zero has 64.
-export fn trailing_zeros(value Int) Int {
-	return msrt_bits_trailing_zeros(value)
-}
-
-// Reverses all 64 bits of the two's-complement pattern; reversing twice returns
-// `value`.
-export fn reverse_bits(value Int) Int {
-	x := reverse_bytes(value)
-	nibbles := ((x >>> 4) & 0x0F0F0F0F0F0F0F0F) | ((x & 0x0F0F0F0F0F0F0F0F) << 4)
-	pairs := (
-		((nibbles >>> 2) & 0x3333333333333333)
-		| ((nibbles & 0x3333333333333333) << 2)
-	)
-	return ((pairs >>> 1) & 0x5555555555555555) | ((pairs & 0x5555555555555555) << 1)
-}
-
-// Reverses the eight bytes of the 64-bit pattern, keeping bit order within each byte;
-// independent of host byte order.
-export fn reverse_bytes(value Int) Int {
-	bytes := ((value >>> 8) & 0x00FF00FF00FF00FF) | ((value & 0x00FF00FF00FF00FF) << 8)
-	halves := (
-		((bytes >>> 16) & 0x0000FFFF0000FFFF)
-		| ((bytes & 0x0000FFFF0000FFFF) << 16)
-	)
-	return msrt_bits_rotate_left(halves, 32)
-}
-
-// The wrapped sum and output carry from `add_with_carry`; `add_with_carry(1, 2).sum` is
-// 3.
-export type WordSum {
-	// The low 64 bits of left + right + input carry.
-	sum UInt64
-	// True when the unsigned mathematical sum exceeds UInt64's range.
-	carry Bool
-}
-
-// The wrapped difference and output borrow from `subtract_with_borrow`;
-// `subtract_with_borrow(5, 2).difference` is 3.
-export type WordDifference {
-	// The low 64 bits of left - right - input borrow.
-	difference UInt64
-	// True when the unsigned mathematical difference is negative.
-	borrow Bool
-}
-
-// An exact unsigned 128-bit product from `multiply_wide`; `multiply_wide(2, 3)` has
-// high 0 and low 6.
-export type WideProduct {
-	// The upper 64 bits of the product.
-	high UInt64
-	// The lower 64 bits of the product.
-	low UInt64
-}
-
-// A quotient and remainder from `divide_wide`; `divide_wide(0, 7, 3)` gives quotient 2
-// and remainder 1.
-export type WordDivision {
-	// The unsigned quotient, guaranteed to fit in 64 bits.
-	quotient UInt64
-	// The unsigned remainder, smaller than the divisor.
-	remainder UInt64
-}
-
-// Adds two unsigned 64-bit words and an optional input `carry`; returns the wrapped sum
-// and output carry.
-export fn add_with_carry(left, right UInt64, carry Bool = false) WordSum {
-	max_u64 UInt64 := 18446744073709551615
-	var sum UInt64 = 0
-	var carry_out = false
-
-	if left > max_u64 - right {
-		sum = left - (max_u64 - right) - 1
-		carry_out = true
-	} else {
-		sum = left + right
-	}
-
-	if carry {
-		if sum == max_u64 {
-			sum = 0
-			carry_out = true
-		} else {
-			sum += 1
-		}
-	}
-
-	return WordSum(sum: sum, carry: carry_out)
-}
-
-// Subtracts `right` and an optional input `borrow` from `left`; returns the wrapped
-// difference and output borrow.
-export fn subtract_with_borrow(left, right UInt64, borrow Bool = false) WordDifference {
-	max_u64 UInt64 := 18446744073709551615
-	var diff UInt64 = 0
-	var borrow_out = false
-
-	if left < right {
-		diff = max_u64 - (right - left) + 1
-		borrow_out = true
-	} else {
-		diff = left - right
-	}
-
-	if borrow {
-		if diff == 0 {
-			diff = max_u64
-			borrow_out = true
-		} else {
-			diff -= 1
-		}
-	}
-
-	return WordDifference(difference: diff, borrow: borrow_out)
-}
-
-// Multiplies two unsigned 64-bit words exactly, returning the upper and lower 64-bit
-// words.
-export fn multiply_wide(left, right UInt64) WideProduct {
-	half UInt64 := 4294967296
-	a0 := left % half
-	a1 := left / half
-	b0 := right % half
-	b1 := right / half
-	p00 := a0 * b0
-	p01 := a0 * b1
-	p10 := a1 * b0
-	p11 := a1 * b1
-	mid := (p01 % half) + (p10 % half) + (p00 / half)
-	low := (mid % half) * half + (p00 % half)
-	high := p11 + (p01 / half) + (p10 / half) + (mid / half)
-	return WideProduct(high: high, low: low)
-}
-
-// Divides the unsigned 128-bit value high * 2^64 + low by divisor, returning a 64-bit
-// quotient and remainder. A zero divisor returns EINVAL; otherwise high >= divisor
-// returns ERANGE because the quotient cannot fit.
-export fn divide_wide(high, low, divisor UInt64) WordDivision! {
-	if divisor == 0 { return error(Error("invalid input", kind: "EINVAL")) }
-	if high >= divisor {
-		return error(Error("value out of range", kind: "ERANGE"))
-	}
-
-	var rem UInt64 = 0
-	quot := ms_wide_divide(high, low, divisor, pointer_to(rem))
-	return ok(WordDivision(quotient: quot, remainder: rem))
-}
-
-// Returns the remainder of the unsigned 128-bit value high * 2^64 + low divided by
-// divisor. A zero divisor returns EINVAL; any nonzero divisor is valid, even when the
-// quotient would not fit in 64 bits.
-export fn remainder_wide(high, low, divisor UInt64) UInt64! {
-	if divisor == 0 { return error(Error("invalid input", kind: "EINVAL")) }
-
-	var rem UInt64 = 0
-	void ms_wide_divide(high % divisor, low, divisor, pointer_to(rem))
-	return ok(rem)
-}
-
-// Adds with two's-complement wraparound instead of faulting on overflow.
-export fn wrapping_add(left, right Int) Int {
-	return msrt_bits_wrapping_add(left, right)
-}
-
-// Subtracts with two's-complement wraparound instead of faulting on overflow.
-export fn wrapping_subtract(left, right Int) Int {
-	return msrt_bits_wrapping_subtract(left, right)
-}
-
-// Multiplies with two's-complement wraparound instead of faulting on overflow.
-export fn wrapping_multiply(left, right Int) Int {
-	return msrt_bits_wrapping_multiply(left, right)
 }
 
 /*
@@ -870,7 +678,7 @@ fn BigInt.pow_mod(exponent, modulus BigInt) BigInt! {
 // modulus 1 gives zero. Variable-time; unsuitable for secret operands.
 fn BigInt.inverse_mod(modulus BigInt) BigInt?! {
 	if modulus.sign() <= 0 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 	return ok(msstd_bigint_inverse_mod(self, modulus))
 }
@@ -930,9 +738,7 @@ fn hold BigInt.clamp(hold low, high BigInt) &BigInt {
 	if low.compare(high) > 0 {
 		panic("clamp: low must not be greater than high")
 	}
-	if self.compare(
-		low
-	) < 0 { return low }
+	if self.compare(low) < 0 { return low }
 	if self.compare(high) > 0 { return high }
 
 	return self
@@ -1066,7 +872,7 @@ export fn parse_big_int(text String, radix Int = 10, max_digits Int? = null) Big
 // Returns n! for a non-negative n; a negative n returns EINVAL. Work and result size
 // grow quickly with n.
 export fn factorial(n Int) BigInt! {
-	if n < 0 { return error(Error("invalid input", kind: "EINVAL")) }
+	if n < 0 { return error(invalid_input()) }
 	if n < 2 { return ok(msstd_bigint_from_int(1)) }
 
 	return ok(range_product(2, n))
@@ -1091,7 +897,7 @@ fn range_product(low, high Int) BigInt {
 // negative n or k returns EINVAL.
 export fn binomial(n, k Int) BigInt! {
 	if n < 0 or k < 0 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 	if k > n { return ok(msstd_bigint_from_int(0)) }
 
@@ -1099,198 +905,8 @@ export fn binomial(n, k Int) BigInt! {
 	var result = msstd_bigint_from_int(1)
 	for step in 0..choose {
 		result = (
-			result
-			* msstd_bigint_from_int(n - step)
-			/ msstd_bigint_from_int(step + 1)
+			result * msstd_bigint_from_int(n - step) / msstd_bigint_from_int(step + 1)
 		)
 	}
 	return ok(result)
-}
-
-fn bigint_zero() BigInt {
-	return msstd_bigint_from_int(0)
-}
-
-fn bigint_is_even(value BigInt) Bool {
-	return (value % msstd_bigint_from_int(2)).sign() == 0
-}
-
-fn bigint_probable_prime(n BigInt, rounds Int) Bool {
-	if n.compare(msstd_bigint_from_int(2)) < 0 { return false }
-
-	primes := [
-		2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73,
-		79, 83, 89, 97
-	]
-
-	for p in primes {
-		divisor := msstd_bigint_from_int(p)
-		if n.compare(divisor) == 0 { return true }
-		if (n % divisor).sign() == 0 { return false }
-	}
-
-	minus_one := n - msstd_bigint_from_int(1)
-	var odd_part = minus_one.clone()
-	var twos = 0
-
-	while bigint_is_even(odd_part) {
-		odd_part = odd_part.shift_right(1).get_or(bigint_zero())
-		twos += 1
-	}
-
-	fixed := min(rounds, primes.length())
-	for index in 0..fixed {
-		if not bigint_strong_probable(
-			n,
-			msstd_bigint_from_int(primes[index]),
-			odd_part,
-			twos,
-		) {
-			return false
-		}
-	}
-
-	// The first 13 prime bases decide every value below this bound exactly. Above it,
-	// fixed bases can be fooled by a composite built for them, so the requested rounds
-	// are repeated with secret random bases.
-	bound := msstd_bigint_parse("3317044064679887385961981", 10, null).get_or(
-		bigint_zero()
-	)
-	if n.compare(bound) < 0 { return true }
-
-	for _round in 0..rounds {
-		if not bigint_strong_probable(n, bigint_random_base(n), odd_part, twos) {
-			return false
-		}
-	}
-	return true
-}
-
-// One Miller-Rabin round: whether `n` (odd, with n - 1 = odd_part * 2^twos) is a strong
-// probable prime to `base`.
-fn bigint_strong_probable(n, base, odd_part BigInt, twos Int) Bool {
-	one := msstd_bigint_from_int(1)
-	minus_one := n - one
-	var x = base.pow_mod(odd_part, n).get_or(bigint_zero())
-	if x.compare(
-		one
-	) == 0 or x.compare(minus_one) == 0 { return true }
-
-	for _step in 1..twos {
-		x = x * x % n
-		if x.compare(minus_one) == 0 { return true }
-	}
-
-	return false
-}
-
-// A base drawn from operating-system entropy in 2 through n - 2, for n above the
-// deterministic bound.
-fn bigint_random_base(n BigInt) BigInt {
-	size := n.to_hex().length() / 2 + 8
-	data := random_bytes(size)
-	if data.is_error() {
-		panic("is_probable_prime: the operating system entropy source failed")
-	}
-
-	var value = bigint_zero()
-	base := msstd_bigint_from_int(256)
-	for byte in data.get().values() {
-		value = value * base + msstd_bigint_from_int(byte.to_int())
-	}
-
-	span := n - msstd_bigint_from_int(3)
-	return value % span + msstd_bigint_from_int(2)
-}
-
-fn bigint_square_times(value BigInt, times Int, modulus BigInt) BigInt {
-	var result = value % modulus
-	for _round in 0..times {
-		result = result * result % modulus
-	}
-	return result
-}
-
-fn bigint_mod_sqrt(value, modulus BigInt) BigInt?! {
-	one := msstd_bigint_from_int(1)
-	two := msstd_bigint_from_int(2)
-	if modulus.compare(msstd_bigint_from_int(3)) < 0 or bigint_is_even(modulus) {
-		return error(Error("invalid input", kind: "EINVAL"))
-	}
-
-	var target = value % modulus
-	if target.sign() < 0 {
-		target += modulus
-	}
-
-	absent BigInt? := null
-	if target.sign() == 0 { return ok(bigint_zero()) }
-
-	minus_one := modulus - one
-	half := minus_one / two
-	if target.pow_mod(half, modulus).get_or(bigint_zero()).compare(one) != 0 {
-		return ok(absent)
-	}
-
-	var root = bigint_zero()
-
-	if (modulus % msstd_bigint_from_int(4)).compare(msstd_bigint_from_int(3)) == 0 {
-		root = target.pow_mod(
-			(modulus + one) / msstd_bigint_from_int(4),
-			modulus,
-		).get_or(bigint_zero())
-	} else {
-		var odd_part = minus_one.clone()
-		var twos = 0
-
-		while bigint_is_even(odd_part) {
-			odd_part /= two
-			twos += 1
-		}
-
-		var non_residue = two.clone()
-
-		while true {
-			criterion := non_residue.pow_mod(half, modulus)?
-			if criterion.compare(minus_one) == 0 { break }
-
-			// A prime gives only +1 or -1 here; any other value proves compositeness.
-			if criterion.compare(one) != 0 {
-				return error(Error("invalid input", kind: "EINVAL"))
-			}
-
-			non_residue += one
-		}
-
-		var m = twos
-		var c = non_residue.pow_mod(odd_part, modulus).get_or(bigint_zero())
-		var t = target.pow_mod(odd_part, modulus).get_or(bigint_zero())
-		root = target.pow_mod((odd_part + one) / two, modulus).get_or(bigint_zero())
-
-		while t.compare(one) != 0 {
-			var i = 0
-			var probe = t.clone()
-
-			while probe.compare(one) != 0 and i < m {
-				probe = probe * probe % modulus
-				i += 1
-			}
-
-			if i == 0 or i >= m {
-				return error(Error("invalid input", kind: "EINVAL"))
-			}
-
-			b := bigint_square_times(c, m - i - 1, modulus)
-			m = i
-			c = b * b % modulus
-			t = t * c % modulus
-			root = root * b % modulus
-		}
-	}
-
-	if (root * root % modulus).compare(target) != 0 {
-		return error(Error("invalid input", kind: "EINVAL"))
-	}
-
-	return ok(root)
 }

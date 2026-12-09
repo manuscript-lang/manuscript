@@ -22,19 +22,9 @@ export extern fn msstd_http_client_close(handle NativeHttpClient) Void
 export extern fn msstd_http_client_share(handle NativeHttpClient) NativeHttpClient
 
 export extern fn msstd_curl_client_open(
-	net NativeNetwork,
-	limit_redirects Bool,
-	max_redirects Int,
-	limit_idle Bool,
-	max_idle,
-	max_header_bytes Int,
-	expire_idle Bool,
-	idle_timeout_ns Int,
-	decompress,
-	cookies Bool,
-	roots_pem,
-	cert_pem,
-	key_pem String,
+	net NativeNetwork, limit_redirects Bool, max_redirects Int, limit_idle Bool,
+	max_idle, max_header_bytes Int, expire_idle Bool, idle_timeout_ns Int, decompress,
+	cookies Bool, roots_pem, cert_pem, key_pem String
 ) NativeHttpClient!
 
 export extern fn msstd_curl_client_detach(net NativeNetwork, c NativeHttpClient) Void
@@ -42,11 +32,7 @@ export extern fn msstd_curl_client_detach(net NativeNetwork, c NativeHttpClient)
 export extern fn msstd_curl_client_is_closed(c NativeHttpClient) Bool
 
 export extern fn msstd_curl_client_host_allowed(
-	c NativeHttpClient,
-	folded_host String,
-	is_ip,
-	ip_v6 Bool,
-	ip_bytes Bytes,
+	c NativeHttpClient, folded_host String, is_ip, ip_v6 Bool, ip_bytes Bytes
 ) Bool
 
 export extern fn msstd_curl_client_max_redirects(c NativeHttpClient) Int
@@ -54,15 +40,8 @@ export extern fn msstd_curl_client_max_redirects(c NativeHttpClient) Int
 export extern fn msstd_curl_client_decompress(c NativeHttpClient) Bool
 
 export extern fn msstd_curl_transfer_start(
-	c NativeHttpClient,
-	method,
-	url,
-	host String,
-	header_lines List[String],
-	body Bytes,
-	send_body,
-	has_deadline Bool,
-	deadline_ns Int,
+	c NativeHttpClient, method, url, host String, header_lines List[String], body Bytes,
+	send_body, has_deadline Bool, deadline_ns Int
 ) NativeCurlTransfer!
 
 export extern fn msstd_curl_transfer_head(t NativeCurlTransfer) Bytes
@@ -96,8 +75,7 @@ export extern fn msstd_serve_rt_accept(serving NativeServing) NativeAccepted!
 export extern fn msstd_serve_rt_worker_new(spec NativeWorkerSpec) NativeWorker!
 
 export extern fn msstd_serve_rt_worker_adopt(
-	worker NativeWorker,
-	accepted NativeAccepted,
+	worker NativeWorker, accepted NativeAccepted
 ) Void
 
 export extern fn msstd_serve_rt_worker_close(worker NativeWorker) Void
@@ -137,10 +115,7 @@ export extern fn ms_serve_rt_conn_consume(conn Ptr[Void], n Int) Void
 export extern fn ms_serve_rt_conn_fill(conn Ptr[Void], deadline_ns Int) UInt8
 
 export extern fn ms_serve_rt_conn_write_ptr(
-	conn Ptr[Void],
-	ptr ConstPtr[UInt8]?,
-	len,
-	deadline_ns Int,
+	conn Ptr[Void], ptr ConstPtr[UInt8]?, len, deadline_ns Int
 ) UInt8
 
 export extern fn ms_serve_rt_conn_shutdown_write(conn Ptr[Void]) Void
@@ -148,10 +123,7 @@ export extern fn ms_serve_rt_conn_shutdown_write(conn Ptr[Void]) Void
 export extern fn ms_serve_rt_conn_close(conn Ptr[Void]) Void
 
 export extern fn ms_serve_rt_call_handler(
-	conn Ptr[Void],
-	exchange_addr,
-	deadline_ns Int,
-	watch_peer UInt8,
+	conn Ptr[Void], exchange_addr, deadline_ns Int, watch_peer UInt8
 ) Int32
 
 export extern fn ms_serve_slots_new() Ptr[Void]?
@@ -159,21 +131,15 @@ export extern fn ms_serve_slots_new() Ptr[Void]?
 export extern fn ms_serve_slots_free(slots Ptr[Void]?) Void
 
 export extern fn msstd_serve_slot_swap_bb(
-	slots Ptr[Void],
-	idx Int,
-	var val BytesBuilder,
+	slots Ptr[Void], idx Int, var val BytesBuilder
 ) Void
 
 export extern fn msstd_serve_slot_swap_ints(
-	slots Ptr[Void],
-	idx Int,
-	var val List[Int],
+	slots Ptr[Void], idx Int, var val List[Int]
 ) Void
 
 export extern fn msstd_serve_slot_swap_str(
-	slots Ptr[Void],
-	idx Int,
-	var val String,
+	slots Ptr[Void], idx Int, var val String
 ) Void
 
 export extern fn msstd_serve_slot_clone_bb(slots Ptr[Void], idx Int) BytesBuilder
@@ -191,10 +157,7 @@ export extern fn msstd_serve_copy_str(src Ptr[Void], len Int) String
 export extern fn ms_serve_rt_conn_take_h2(conn Ptr[Void]) Ptr[Void]?
 
 export extern fn ms_serve_rt_conn_set_h2_state(
-	conn,
-	session,
-	ng_session Ptr[Void]?,
-	writer_token UInt64,
+	conn, session, ng_session Ptr[Void]?, writer_token UInt64
 ) Void
 
 export extern fn ms_serve_rt_spawn(
@@ -223,12 +186,7 @@ export extern fn ms_serve_h2_set_on_header(
 	callbacks Ptr[Void],
 	cb CFn[
 		fn(
-			Ptr[Void],
-			Int32,
-			ConstPtr[UInt8],
-			CSize,
-			ConstPtr[UInt8],
-			CSize,
+			Ptr[Void], Int32, ConstPtr[UInt8], CSize, ConstPtr[UInt8], CSize
 		) CInt
 	],
 ) Void

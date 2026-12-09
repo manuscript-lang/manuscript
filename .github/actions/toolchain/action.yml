@@ -23,7 +23,7 @@ runs:
       shell: bash
       run: |
         mkdir -p .artifacts/apt/partial
-        sudo apt-get install -y -o Dir::Cache::archives="$PWD/.artifacts/apt" ninja-build ccache lld gdb
+        sudo apt-get install -y -o Dir::Cache::archives="$PWD/.artifacts/apt" ninja-build ccache lld gdb clang-format-18
         # apt wrote the archives as root; the cache action's tar runs as the runner user.
         sudo chown -R "$(id -u):$(id -g)" .artifacts/apt
         rm -f .artifacts/apt/lock

@@ -3,7 +3,7 @@
 
 // Request routing and middleware over `HttpExchange`, implemented in Manuscript.
 import (
-	Bytes, BytesBuilder from "@std/bytes.ms",
+	BytesBuilder from "@std/bytes.ms",
 	panic from "@std/core.ms",
 	uuid_v4 from "@std/data/uuid.ms",
 	Logger from "@std/log.ms",
@@ -15,38 +15,17 @@ import (
 	headers,
 	reply,
 	text from "@std/net/http.ms",
-	WebSocket from "@std/net/websocket.ms",
 	monotonic from "@std/time.ms",
 
-	msrt_pipe_close_reader,
-	msrt_pipe_close_writer,
-	msrt_pipe_new,
-	msrt_pipe_read,
-	msrt_pipe_write,
-	msrt_promise_drop,
-	msrt_promise_take,
-	msrt_promise_wait from "@std/internal/promises.ms",
+	TapState,
+	TestState,
+	finished,
+	new_slot,
+	new_tap,
+	release_slot,
+	snapshot,
+	test_exchange from "@std/internal/router_exchange.ms",
 )
-
-// The value of a slot while one holder works on it; it returns to the slot when the
-// scope ends, however it ends.
-type Held[T] {
-	slot Int
-	// One item while held; moving it out through `pop` returns it to the slot.
-	items List[T]
-	held Bool
-}
-
-fn move Held[T].close() Void! {
-	if self.held {
-		self.held = false
-
-		value := self.items.pop()
-		if value != null {
-			put_slot(self.slot, value)
-		}
-	}
-}
 
 // Owns a slot: the scope that holds it releases the slot however the scope ends.
 type SlotOwner {
@@ -144,11 +123,8 @@ fn var Router.route(
 	return insert(
 		self.routes,
 		Route(
-			method: method.to_string(),
-			pattern: pattern.clone(),
-			segments: segments,
-			around: [],
-			handler: handler,
+			method: method.to_string(), pattern: pattern.clone(), segments: segments,
+			around: [], handler: handler
 		),
 	)
 }
@@ -223,9 +199,7 @@ fn var Router.options(
 // again to mount it elsewhere. An invalid prefix returns `EINVAL`, and a route that
 // duplicates an existing method and pattern shape returns `EEXIST`.
 fn var Router.mount(prefix String, move routes Router) Void! {
-	if prefix.ends_with(
-		"/"
-	) and prefix != "/" { return error(invalid_pattern(prefix)) }
+	if prefix.ends_with("/") and prefix != "/" { return error(invalid_pattern(prefix)) }
 
 	var mounted = routes
 	base := if prefix == "/" { "" } else { prefix.clone() }
@@ -263,10 +237,7 @@ fn var Router.use(
 // answers 204 with the `Allow` of every registered method.
 fn move Router.handler() fn(var HttpExchange) Void! {
 	return fn(var exchange HttpExchange) => dispatch(
-		self.routes,
-		self.middleware,
-		self.groups,
-		exchange,
+		self.routes, self.middleware, self.groups, exchange
 	)
 }
 
@@ -275,20 +246,13 @@ fn move Router.handler() fn(var HttpExchange) Void! {
 // 500. A handler that sends nothing answers 204.
 fn Router.call(request HttpRequest) HttpResponse! {
 	owner := SlotOwner(
-		slot: new_slot(
-			TestState(
-				status: 0,
-				sent: false,
-				complete: false,
-				closed: false,
-				head: headers(),
-				body: BytesBuilder(),
-				unread: request.body.clone(),
-			)
-		)
+		slot: new_slot(TestState(
+			status: 0, sent: false, complete: false, closed: false, head: headers(),
+			body: BytesBuilder(), unread: request.body.clone()
+		))
 	)
 	state := owner.slot
-	var exchange HttpExchange = TestExchange(request: request.clone(), state: state)
+	var exchange = test_exchange(request.clone(), state)
 	ran := dispatch(self.routes, self.middleware, self.groups, exchange)
 	outcome := finished(state)
 	if ran.is_error() { return error(ran.err().clone()) }
@@ -301,16 +265,13 @@ fn insert(var routes List[Route], route Route) Void! {
 	shape := shape_of(route.segments)
 	for existing in routes {
 		if existing.method == route.method and shape_of(existing.segments) == shape {
-			return error(
-				Error(
-					f"router: duplicate route {route.method} {route.pattern}",
-					kind: "EEXIST",
-					details: {
-						"method": route.method.clone(),
-						"pattern": route.pattern.clone()
-					},
-				)
-			)
+			return error(Error(
+				f"router: duplicate route {route.method} {route.pattern}",
+				kind: "EEXIST",
+				details: {
+					"method": route.method.clone(), "pattern": route.pattern.clone()
+				},
+			))
 		}
 	}
 	routes.append(route.clone())
@@ -349,18 +310,15 @@ fn in_order[T](var from List[T]) List[T] {
 
 fn invalid_pattern(pattern String) Error {
 	return Error(
-		f"router: invalid pattern {pattern}",
-		kind: "EINVAL",
-		details: {"pattern": pattern.clone()},
+		f"router: invalid pattern {pattern}", kind: "EINVAL",
+		details: {"pattern": pattern.clone()}
 	)
 }
 
 // Parses `pattern` into segments, rejecting empty or repeated names and a wildcard that
 // is not last.
 fn parse_pattern(pattern String) List[Segment]! {
-	if not pattern.starts_with(
-		"/"
-	) { return error(invalid_pattern(pattern)) }
+	if not pattern.starts_with("/") { return error(invalid_pattern(pattern)) }
 
 	var segments List[Segment] = []
 	var names List[String] = []
@@ -459,10 +417,7 @@ fn lookup(routes List[Route], method String, parts List[String]) Lookup {
 
 			if (
 				serves(route.method, method)
-				and (
-					found == null
-					or (fallback and route.method == method)
-				)
+				and (found == null or (fallback and route.method == method))
 			) {
 				found = index
 				fallback = route.method != method
@@ -600,11 +555,7 @@ fn chain_groups(
 		0,
 		exchange,
 		fn(var next HttpExchange) => chain_groups(
-			groups,
-			around,
-			at + 1,
-			next,
-			last,
+			groups, around, at + 1, next, last
 		)
 	)
 }
@@ -653,292 +604,13 @@ fn allow_text(methods List[String]) String {
 	return all.distinct().sorted().join(", ")
 }
 
-// What an in-process handler has sent so far.
-type TestState {
-	status Int
-	sent, complete, closed Bool
-	head HttpHeaders
-	body BytesBuilder
-	unread Bytes?
-}
-
-type TestExchange {
-	request HttpRequest
-	state Int
-}
-
-fn var TestExchange.close() Void {
-	var guard = hold[TestState](self.state)
-	guard.items[0].closed = true
-}
-
-fn TestExchange.headers() HttpHeaders {
-	return self.request.headers.clone()
-}
-
-fn TestExchange.method() HttpMethod {
-	return self.request.method.clone()
-}
-
-fn TestExchange.path() String {
-	return self.request.path.clone()
-}
-
-fn TestExchange.protocol() String {
-	return self.request.protocol.clone()
-}
-
-fn TestExchange.query() String {
-	return self.request.query.clone()
-}
-
-fn var TestExchange.read(max_bytes Int?) Bytes?! {
-	requested := max_bytes or 65536
-	if requested <= 0 { return error(Error("invalid input", kind: "EINVAL")) }
-
-	max := if requested > 65536 { 65536 } else { requested }
-	var guard = hold[TestState](self.state)
-	if guard.items[0].closed {
-		return error(Error("resource is closed", kind: "EBADF"))
-	}
-
-	chunk := guard.items[0].unread.clone()
-	guard.items[0].unread = null
-
-	bytes := chunk
-
-	if bytes != null {
-		if bytes.length() == 0 { return ok(null) }
-
-		n := if max < bytes.length() { max } else { bytes.length() }
-		if n < bytes.length() {
-			guard.items[0].unread = bytes.slice(n, bytes.length()).get()
-		}
-		return ok(bytes.slice(0, n).get())
-	}
-
-	return ok(null)
-}
-
-fn var TestExchange.send_headers(status Int, headers HttpHeaders) Void! {
-	if status < 200 or status > 599 {
-		return error(Error("invalid input", kind: "EINVAL"))
-	}
-	if headers.contains(
-		"Content-Length"
-	) { return error(Error("invalid input", kind: "EINVAL")) }
-	if headers.contains(
-		"Transfer-Encoding"
-	) { return error(Error("invalid input", kind: "EINVAL")) }
-	if headers.contains(
-		"Connection"
-	) { return error(Error("invalid input", kind: "EINVAL")) }
-
-	var guard = hold[TestState](self.state)
-	if guard.items[0].closed {
-		return error(Error("resource is closed", kind: "EBADF"))
-	}
-	if guard.items[0].sent { return error(Error("invalid input", kind: "EINVAL")) }
-
-	guard.items[0].status = status
-	guard.items[0].head = headers.clone()
-	guard.items[0].sent = true
-}
-
-fn var TestExchange.send(status Int, headers HttpHeaders, body Bytes) Void! {
-	self.send_headers(status, headers)?
-
-	var guard = hold[TestState](self.state)
-	guard.items[0].complete = true
-	if self.request.method.to_string() == "HEAD" or not has_body(status) { return ok() }
-
-	guard.items[0].body.append_bytes(body)
-}
-
-fn var TestExchange.upgrade(
-	allowed_origins,
-	subprotocols List[String],
-	max_message_bytes Int?,
-) WebSocket! {
-	return error(Error("router: WebSocket upgrades need a server", kind: "ENOTSUP"))
-}
-
-fn var TestExchange.write(data String) Void! {
-	return self.write_bytes(data.to_bytes())
-}
-
-fn var TestExchange.write_bytes(data Bytes) Void! {
-	var guard = hold[TestState](self.state)
-	if guard.items[0].closed {
-		return error(Error("resource is closed", kind: "EBADF"))
-	}
-	if not guard.items[0].sent or guard.items[0].complete {
-		return error(Error("invalid input", kind: "EINVAL"))
-	}
-	if not has_body(guard.items[0].status) {
-		return error(Error("invalid input", kind: "EINVAL"))
-	}
-	if self.request.method.to_string() == "HEAD" { return ok() }
-
-	guard.items[0].body.append_bytes(data)
-}
-
-fn finished(state Int) HttpResponse! {
-	var guard = hold[TestState](state)
-	if not guard.items[0].sent {
-		return ok(HttpResponse(status: 204, headers: headers(), body: "".to_bytes()))
-	}
-
-	return ok(
-		HttpResponse(
-			status: guard.items[0].status,
-			headers: guard.items[0].head.clone(),
-			body: guard.items[0].body.drain(),
-		)
-	)
-}
-
-// Whether a response with this status may carry a body.
-fn has_body(status Int) Bool {
-	return status >= 200 and status != 204 and status != 304
-}
-
-// What a wrapped exchange has sent so far.
-type TapState {
-	status, bytes Int
-}
-
-// An exchange that passes everything to `inner`, adds `extra` to the headers of its
-// response, and counts the status and body bytes sent.
-type Tap {
-	inner HttpExchange
-	extra, request HttpHeaders
-	state Int?
-}
-
-// The body bytes the exchange transmits: null for HEAD or a status that forbids a
-// body.
-fn Tap.sent_length(status, length Int) Int {
-	if self.inner.method() == HttpMethod.Head or not has_body(status) { return 0 }
-	return length
-}
-
-// The status the response headers went out with, or 200 before any are sent.
-fn Tap.status_so_far() Int {
-	state := self.state
-
-	if state != null {
-		seen := snapshot(state).status
-		if seen != 0 { return seen }
-	}
-
-	return 200
-}
-
-fn var Tap.close() Void {
-	self.inner.close()
-}
-
-fn Tap.headers() HttpHeaders {
-	return self.request.clone()
-}
-
-fn Tap.method() HttpMethod {
-	return self.inner.method()
-}
-
-fn Tap.path() String {
-	return self.inner.path()
-}
-
-fn Tap.protocol() String {
-	return self.inner.protocol()
-}
-
-fn Tap.query() String {
-	return self.inner.query()
-}
-
-fn var Tap.read(max_bytes Int?) Bytes?! {
-	return self.inner.read(max_bytes)
-}
-
-fn var Tap.send_headers(status Int, headers HttpHeaders) Void! {
-	self.inner.send_headers(status, with_extra(headers, self.extra))?
-	counted(status, 0, self.state)
-}
-
-fn var Tap.send(status Int, headers HttpHeaders, body Bytes) Void! {
-	self.inner.send(status, with_extra(headers, self.extra), body)?
-	counted(status, self.sent_length(status, body.length()), self.state)
-}
-
-fn var Tap.upgrade(
-	allowed_origins,
-	subprotocols List[String],
-	max_message_bytes Int?,
-) WebSocket! {
-	return self.inner.upgrade(allowed_origins, subprotocols, max_message_bytes)
-}
-
-fn var Tap.write(data String) Void! {
-	sent := data.length()
-	self.inner.write(data)?
-	counted(0, self.sent_length(self.status_so_far(), sent), self.state)
-}
-
-fn var Tap.write_bytes(data Bytes) Void! {
-	sent := data.length()
-	self.inner.write_bytes(data)?
-	counted(0, self.sent_length(self.status_so_far(), sent), self.state)
-}
-
-// `state` is a slot counting what is sent, which the caller made and reads afterwards.
-fn new_tap(
-	move inner HttpExchange,
-	move extra,
-	request HttpHeaders,
-	state Int? = null,
-) Tap {
-	return Tap(inner: inner, extra: extra, request: request, state: state)
-}
-
 // Replaces `exchange` with one whose `headers()` reports `request` and everything else
 // passes through. Middleware uses it to hand later layers changed request headers,
 // since a received header set is a copy.
 export fn with_request_headers(
-	var exchange HttpExchange,
-	move request HttpHeaders,
+	var exchange HttpExchange, move request HttpHeaders
 ) Void {
 	exchange = new_tap(exchange, headers(), request)
-}
-
-fn counted(status, bytes Int, slot Int?) Void {
-	state := slot
-
-	if state != null {
-		var guard = hold[TapState](state)
-		if status != 0 { guard.items[0].status = status }
-		guard.items[0].bytes += bytes
-	}
-}
-
-fn snapshot(state Int) TapState {
-	var guard = hold[TapState](state)
-	return TapState(status: guard.items[0].status, bytes: guard.items[0].bytes)
-}
-
-// `sent` plus the `extra` headers it does not already have.
-fn with_extra(sent, extra HttpHeaders) HttpHeaders {
-	var all = sent.clone()
-	for name in extra.names() {
-		if not all.contains(name) {
-			for value in extra.get_all(name) {
-				void all.append(name, value)
-			}
-		}
-	}
-	return all
 }
 
 // Middleware that gives every request an id: the request's own `X-Request-Id` when it
@@ -1025,12 +697,9 @@ fn with_access_log(
 	sent := snapshot(state)
 	status := answered(sent.status, result.is_ok())
 	entry := AccessEntry(
-		method: method,
-		path: path,
-		protocol: protocol,
-		status: status,
+		method: method, path: path, protocol: protocol, status: status,
 		bytes: sent.bytes,
-		duration_ms: monotonic().difference(started).to_milliseconds(),
+		duration_ms: monotonic().difference(started).to_milliseconds()
 	)
 	void logger.info("request", entry)
 	return result
@@ -1041,38 +710,4 @@ fn answered(status Int, succeeded Bool) Int {
 	if succeeded { return 204 }
 
 	return 500
-}
-
-// A value with one holder at a time, kept in a one-message in-memory pipe whose id is
-// the slot: `take_slot` moves it out (waiting while another holder has it) and
-// `put_slot` moves it back. The exchange state below lives in one because middleware
-// replaces the exchange with a wrapper of its own type, so the value that comes back
-// from a handler is not the one that was handed in; the slot is what both sides can
-// reach.
-fn new_slot[T](move value T) Int {
-	pipe := msrt_pipe_new(1)
-	_first := msrt_pipe_write(pipe, value)
-	return pipe
-}
-
-fn take_slot[T](slot Int) T {
-	read := msrt_pipe_read(slot)
-	_code := msrt_promise_wait(read, -1)
-	value := msrt_promise_take[T](read) or panic("called get() on null")
-	msrt_promise_drop(read)
-	return value
-}
-
-fn put_slot[T](slot Int, move value T) Void {
-	_written := msrt_pipe_write(slot, value)
-}
-
-// Ends the pipe of `slot`; call it once, when the last holder is done.
-fn release_slot(slot Int) Void {
-	msrt_pipe_close_writer(slot)
-	msrt_pipe_close_reader(slot)
-}
-
-fn hold[T](slot Int) Held[T] {
-	return Held[T](slot: slot, items: [take_slot[T](slot)], held: true)
 }

@@ -49,16 +49,9 @@ fn slot_of(key_size, size, align Int) Slot {
 // bitwise.
 export fn is_plain_scalar(ty UInt32) Bool {
 	return (
-		ty == MIR_TY_BOOL
-		or ty == MIR_TY_INT
-		or ty == MIR_TY_INT8
-		or ty == MIR_TY_INT16
-		or ty == MIR_TY_INT32
-		or ty == MIR_TY_UINT8
-		or ty == MIR_TY_UINT16
-		or ty == MIR_TY_UINT32
-		or ty == MIR_TY_UINT64
-		or ty == MIR_TY_FLOAT32
+		ty == MIR_TY_BOOL or ty == MIR_TY_INT or ty == MIR_TY_INT8 or ty == MIR_TY_INT16
+		or ty == MIR_TY_INT32 or ty == MIR_TY_UINT8 or ty == MIR_TY_UINT16
+		or ty == MIR_TY_UINT32 or ty == MIR_TY_UINT64 or ty == MIR_TY_FLOAT32
 		or ty == MIR_TY_FLOAT64
 	)
 }
@@ -83,45 +76,68 @@ export fn probe_sym(module MirModule, ty UInt32) String {
 
 // The definition of the probe `sym` names (see `probe_sym`).
 export fn probe_define(sym String) List[String] {
-	if sym.starts_with(
-		"@.probe_str."
-	) { return probe_str_define(sym) }
+	if sym.starts_with("@.probe_str.") { return probe_str_define(sym) }
 
 	parts := sym.split(".")
 	stride := parts[2]
 	value_at := parts[3]
 	return [
 		f"define internal ptr {sym}(ptr %m, ptr %key) alwaysinline nounwind memory(read) \{",
-		"entry:", "  %lenp = getelementptr i8, ptr %m, i64 16",
-		"  %len = load i64, ptr %lenp", "  %empty = icmp eq i64 %len, 0",
-		"  br i1 %empty, label %miss, label %go", "go:", "  %k = load i64, ptr %key",
+		"entry:",
+		"  %lenp = getelementptr i8, ptr %m, i64 16",
+		"  %len = load i64, ptr %lenp",
+		"  %empty = icmp eq i64 %len, 0",
+		"  br i1 %empty, label %miss, label %go",
+		"go:",
+		"  %k = load i64, ptr %key",
 		"  %x = xor i64 %k, -7046029254386353131",
-		"  %lo = mul i64 %x, -49064778989728563", "  %xw = zext i64 %x to i128",
-		"  %wide = mul i128 %xw, 18397679294719823053", "  %hiw = lshr i128 %wide, 64",
-		"  %hi = trunc i128 %hiw to i64", "  %mixed = xor i64 %lo, %hi",
+		"  %lo = mul i64 %x, -49064778989728563",
+		"  %xw = zext i64 %x to i128",
+		"  %wide = mul i128 %xw, 18397679294719823053",
+		"  %hiw = lshr i128 %wide, 64",
+		"  %hi = trunc i128 %hiw to i64",
+		"  %mixed = xor i64 %lo, %hi",
 		"  %h = or i64 %mixed, -9223372036854775808",
 		"  %slotsp = getelementptr i8, ptr %m, i64 0",
 		"  %slots = load ptr, ptr %slotsp",
 		"  %indexp = getelementptr i8, ptr %m, i64 8",
 		"  %index = load ptr, ptr %indexp",
-		"  %maskp = getelementptr i8, ptr %m, i64 40", "  %mask = load i64, ptr %maskp",
-		"  %top = lshr i64 %h, 32", "  %folded = xor i64 %h, %top",
-		"  %start = and i64 %folded, %mask", "  br label %loop", "loop:",
+		"  %maskp = getelementptr i8, ptr %m, i64 40",
+		"  %mask = load i64, ptr %maskp",
+		"  %top = lshr i64 %h, 32",
+		"  %folded = xor i64 %h, %top",
+		"  %start = and i64 %folded, %mask",
+		"  br label %loop",
+		"loop:",
 		"  %pos = phi i64 [ %start, %go ], [ %next, %step ]",
 		"  %wordp = getelementptr i64, ptr %index, i64 %pos",
-		"  %word = load i64, ptr %wordp", "  %free = icmp eq i64 %word, 0",
-		"  br i1 %free, label %miss, label %tagged", "tagged:",
-		"  %diff = xor i64 %word, %h", "  %tag = lshr i64 %diff, 32",
-		"  %same = icmp eq i64 %tag, 0", "  br i1 %same, label %check, label %step",
-		"check:", "  %low = and i64 %word, 4294967295", "  %number = sub i64 %low, 1",
+		"  %word = load i64, ptr %wordp",
+		"  %free = icmp eq i64 %word, 0",
+		"  br i1 %free, label %miss, label %tagged",
+		"tagged:",
+		"  %diff = xor i64 %word, %h",
+		"  %tag = lshr i64 %diff, 32",
+		"  %same = icmp eq i64 %tag, 0",
+		"  br i1 %same, label %check, label %step",
+		"check:",
+		"  %low = and i64 %word, 4294967295",
+		"  %number = sub i64 %low, 1",
 		f"  %offset = mul i64 %number, {stride}",
 		"  %slot = getelementptr i8, ptr %slots, i64 %offset",
 		"  %keyp = getelementptr i8, ptr %slot, i64 8",
-		"  %stored = load i64, ptr %keyp", "  %found = icmp eq i64 %stored, %k",
-		"  br i1 %found, label %hit, label %step", "step:", "  %more = add i64 %pos, 1",
-		"  %next = and i64 %more, %mask", "  br label %loop", "hit:",
-		f"  %value = getelementptr i8, ptr %slot, i64 {value_at}", "  ret ptr %value",
-		"miss:", "  ret ptr null", "}"
+		"  %stored = load i64, ptr %keyp",
+		"  %found = icmp eq i64 %stored, %k",
+		"  br i1 %found, label %hit, label %step",
+		"step:",
+		"  %more = add i64 %pos, 1",
+		"  %next = and i64 %more, %mask",
+		"  br label %loop",
+		"hit:",
+		f"  %value = getelementptr i8, ptr %slot, i64 {value_at}",
+		"  ret ptr %value",
+		"miss:",
+		"  ret ptr null",
+		"}",
 	]
 }
 
@@ -286,11 +302,11 @@ export fn probe_definitions_for(module MirModule, func_indices List[Int]) List[S
 		for i in 0..f.ops.length() {
 			op := f.ops[i]
 			if (
-				op != MOP_MAP_GET
-				and op != MOP_MAP_CONTAINS
-				and op != MOP_MAP_UPDATE
+				op != MOP_MAP_GET and op != MOP_MAP_CONTAINS and op != MOP_MAP_UPDATE
 				and op != MOP_MAP_ELEM_ADDR
-			) { continue }
+			) {
+				continue
+			}
 
 			sym := probe_sym(module, f.tys[f.a[i].to_int()])
 			if not sym.is_empty() { seen.add(sym) }

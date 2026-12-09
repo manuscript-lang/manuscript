@@ -56,7 +56,6 @@ static inline void opt_id_push(MsArena *a, OptIdList *l, uint32_t x) {
 /* ---- IR editing and queries ---- */
 
 void opt_block_set_insts(MirBlockData *b, const MirInst *src, uint32_t n);
-void opt_block_set_params(MirBlockData *b, const MirBlockParam *src, uint32_t n);
 void opt_block_append(MirBlockData *b, const MirInst *src, uint32_t n);
 
 bool **opt_dead_flags(MsArena *arena, const MirFunc *f);
@@ -113,8 +112,6 @@ void opt_block_replace_val(MirBlockData *b, MirValue from, MirValue to);
 bool *opt_blocks_between(MsArena *arena, const MirFunc *f, const MirPreds *preds, MirBlock from, MirBlock to);
 bool *opt_loop_body(MsArena *a, const MirFunc *f, const MirPreds *preds, MirBlock header, const MirBlock *seeds,
                     uint32_t nseeds);
-MirValue *opt_splice_vals(MirModule *m, const MirValue *old, uint32_t nold, uint32_t at, const MirValue *ins,
-                          uint32_t nins);
 
 static inline const MirInst **opt_def_insts(MsArena *arena, const MirFunc *f) {
   const MirInst **insts = NULL;
@@ -136,9 +133,7 @@ typedef struct OptIncoming {
 OptIncoming opt_incoming_args(MsArena *arena, const MirFunc *f);
 bool opt_param_single_val(const OptIncoming *in, uint32_t row, MirValue p, const uint32_t *map, uint32_t *out);
 uint32_t *opt_csr_prefix(MsArena *arena, uint32_t *start, uint32_t n);
-bool opt_propagate_param_vals(const MirFunc *f, const OptIncoming *in, uint32_t *map);
 void opt_drop_block_params(MirModule *m, MirFunc *f, const uint32_t *base, const bool *drop);
-bool *opt_non_load_uses(MsArena *arena, const MirFunc *f);
 
 typedef struct OptDom {
   MirPreds preds;
@@ -161,18 +156,6 @@ typedef struct OptCache {
 
 uint32_t opt_cache_get(const OptCache *c, const uint64_t *k, uint32_t nk);
 void opt_cache_put(MsArena *a, OptCache *c, const uint64_t *k, uint32_t nk, uint32_t val);
-
-typedef struct OptFieldTab {
-  uint32_t mask;
-  bool *used;
-  uint32_t *type, *field, *val;
-} OptFieldTab;
-
-OptFieldTab opt_field_tab_new(MsArena *arena, uint32_t bound);
-void opt_field_tab_note(OptFieldTab *t, uint32_t type, uint32_t field, uint32_t val, bool overwrite);
-uint32_t opt_field_tab_get(const OptFieldTab *t, uint32_t type, uint32_t field);
-uint32_t opt_field_tab_first(OptFieldTab *t, uint32_t type, uint32_t field, uint32_t val);
-uint32_t opt_fields_bound(const MirModule *m);
 
 /* ---- passes ---- */
 

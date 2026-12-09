@@ -34,9 +34,7 @@ fn text_of(path String) String {
 
 fn is_identifier(c String) Bool {
 	return (
-		(c >= "a" and c <= "z")
-		or (c >= "A" and c <= "Z")
-		or (c >= "0" and c <= "9")
+		(c >= "a" and c <= "z") or (c >= "A" and c <= "Z") or (c >= "0" and c <= "9")
 		or c == "_"
 	)
 }
@@ -100,75 +98,95 @@ fn data_names(text String) List[String] {
 	return out
 }
 
-// What `files` (the repository's tracked files) say about native types, set against the
-// schema.
-export fn native_type_issues(files List[String]) List[String] {
-	var issues = List[String]()
-	parsed := parse[NativeSchema](text_of("src/abi/native_types.json"))
+// The native representations (`Name repr` pairs) and the names marked data, from one
+// place.
+type Sets {
+	reprs, data Set[String]
+}
 
-	if parsed.is_error() {
-		issues.append(
-			f"src/abi/native_types.json is not a valid native type schema: {parsed.err().message}"
-		)
-		return issues
-	}
-
-	schema := parsed.get()
-	var comment_reprs = Set[String]()
-	var comment_data = Set[String]()
+// What the sources say: the representations `native_reprs` lists in lower_intrinsics.c,
+// and the `// ms: data` names in the standard library.
+fn comment_sets(files List[String]) Sets {
+	var found = Sets(reprs: Set[String](), data: Set[String]())
 
 	for path in files {
 		if path == "src/compiler/lower/lower_intrinsics.c" {
 			for pair in table_reprs(text_of(path.clone())) {
-				comment_reprs.add(pair)
+				found.reprs.add(pair)
 			}
 		}
 		if path.starts_with("src/stdlib/") and path.ends_with(".ms") {
 			for name in data_names(text_of(path.clone())) {
-				comment_data.add(name)
+				found.data.add(name)
 			}
 		}
 	}
 
-	var schema_reprs = Set[String]()
-	var schema_data = Set[String]()
+	return found
+}
+
+// What the schema says.
+fn schema_sets(schema NativeSchema) Sets {
+	var found = Sets(reprs: Set[String](), data: Set[String]())
 
 	for t in schema.types {
 		if not t.repr.is_empty() {
-			schema_reprs.add(f"{t.name} {t.repr}")
+			found.reprs.add(f"{t.name} {t.repr}")
 		}
 		if t.data {
-			schema_data.add(t.name.clone())
+			found.data.add(t.name.clone())
 		}
 	}
 
-	for pair in schema_reprs.values() {
-		if not comment_reprs.contains(pair) {
-			issues.append(
-				f"src/abi/native_types.json gives `{pair}` but `native_reprs` in src/compiler/lower/lower_intrinsics.c does not list it"
-			)
-		}
-	}
-	for pair in comment_reprs.values() {
-		if not schema_reprs.contains(pair) {
-			issues.append(
-				f"`native_reprs` lists `{pair}` but there is no matching entry in src/abi/native_types.json"
-			)
-		}
-	}
-	for name in schema_data.values() {
-		if not comment_data.contains(name) {
-			issues.append(
-				f"src/abi/native_types.json lists `{name}` as data but no src/stdlib declaration has `// ms: data`"
-			)
-		}
-	}
-	for name in comment_data.values() {
-		if not schema_data.contains(name) {
-			issues.append(
-				f"`{name}` has `// ms: data` in src/stdlib but is not data in src/abi/native_types.json"
-			)
-		}
-	}
+	return found
+}
+
+// The disagreements between the schema and the sources, both ways.
+fn disagreements(schema, comments Sets) List[String] {
+	var issues = schema.reprs.values().filter(
+		pair => not comments.reprs.contains(pair)
+	).map(
+		pair => f"src/abi/native_types.json gives `{pair}` but `native_reprs` in src/compiler/lower/lower_intrinsics.c does not list it"
+	)
+	issues.extend(
+		comments
+		.reprs
+		.values()
+		.filter(pair => not schema.reprs.contains(pair))
+		.map(
+			pair => f"`native_reprs` lists `{pair}` but there is no matching entry in src/abi/native_types.json"
+		)
+	)
+	issues.extend(
+		schema
+		.data
+		.values()
+		.filter(name => not comments.data.contains(name))
+		.map(
+			name => f"src/abi/native_types.json lists `{name}` as data but no src/stdlib declaration has `// ms: data`"
+		)
+	)
+	issues.extend(
+		comments
+		.data
+		.values()
+		.filter(name => not schema.data.contains(name))
+		.map(
+			name => f"`{name}` has `// ms: data` in src/stdlib but is not data in src/abi/native_types.json"
+		)
+	)
 	return issues
+}
+
+// What `files` (the repository's tracked files) say about native types, set against the
+// schema.
+export fn native_type_issues(files List[String]) List[String] {
+	parsed := parse[NativeSchema](text_of("src/abi/native_types.json"))
+	if parsed.is_error() {
+		return [
+			f"src/abi/native_types.json is not a valid native type schema: {parsed.err().message}"
+		]
+	}
+
+	return disagreements(schema_sets(parsed.get()), comment_sets(files))
 }

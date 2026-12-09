@@ -5,6 +5,7 @@ import (
 	CFn, CInt, CSize, ConstPtr, Ptr, bytes_ptr, c_fn from "@std/c.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	to_csize from "@std/internal/c_int.ms",
 )
 
 extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
@@ -146,6 +147,14 @@ fn read_groups(text Bytes, start, limit Int) GroupsResult {
 	return GroupsResult(groups: groups, next: at, ended_v4: false)
 }
 
+// Whether the bytes at `at` are `::`.
+fn is_double_colon(text Bytes, at Int) Bool {
+	return (
+		at + 1 < text.length() and text.get(at).to_int() == 58
+		and text.get(at + 1).to_int() == 58
+	)
+}
+
 fn parse_v6(text Bytes) ParsedIp? {
 	n := text.length()
 	head := read_groups(text, 0, 8)
@@ -157,14 +166,7 @@ fn parse_v6(text Bytes) ParsedIp? {
 	var at = head.next
 
 	if head.groups.length() < 8 {
-		if (
-			head.ended_v4
-			or at + 1 >= n
-			or text.get(at).to_int() != 58
-			or text.get(at + 1).to_int() != 58
-		) {
-			return null
-		}
+		if head.ended_v4 or not is_double_colon(text, at) { return null }
 
 		at += 2
 
@@ -204,9 +206,7 @@ export fn ip_parse(text Bytes) ParsedIp? {
 
 fn is_mapped(b Bytes) Bool {
 	for i in 0..10 {
-		if b.get(
-			i
-		).to_int() != 0 { return false }
+		if b.get(i).to_int() != 0 { return false }
 	}
 	return b.get(10).to_int() == 255 and b.get(11).to_int() == 255
 }
@@ -305,8 +305,7 @@ fn split_bracketed(raw Bytes) HostPort? {
 	host := raw.view(1, close)
 	port := raw.view(close + 2, raw.length())
 	if (
-		port.index_of_byte(58) != null
-		or has_bracket(port)
+		port.index_of_byte(58) != null or has_bracket(port)
 		or host.index_of_byte(91) != null
 	) {
 		return null
@@ -315,22 +314,24 @@ fn split_bracketed(raw Bytes) HostPort? {
 	return HostPort(host: host.decode_utf8() or "", port: port.decode_utf8() or "")
 }
 
+// The index after the last `:` of `raw`, or 0 when it has none.
+fn after_last_colon(raw Bytes) Int {
+	var colon = raw.length()
+	while colon > 0 and raw.get(colon - 1).to_int() != 58 { colon -= 1 }
+	return colon
+}
+
 export fn split_host_port(text String) HostPort? {
 	raw := text.view_bytes()
 	if raw.is_empty() { return null }
-	if raw.get(
-		0
-	).to_int() == 91 { return split_bracketed(raw) }
+	if raw.get(0).to_int() == 91 { return split_bracketed(raw) }
 
-	var colon = raw.length()
-	while colon > 0 and raw.get(
-		colon - 1
-	).to_int() != 58 { colon -= 1 }
+	colon := after_last_colon(raw)
 	if colon == 0 { return null }
 
 	host := raw.view(0, colon - 1)
 	port := raw.view(colon, raw.length())
-	if (host.index_of_byte(58) != null or has_bracket(host) or has_bracket(port)) {
+	if host.index_of_byte(58) != null or has_bracket(host) or has_bracket(port) {
 		return null
 	}
 
@@ -357,14 +358,8 @@ export fn parse_port(text String) Int? {
 }
 
 export fn join_host_port(host String, port Int) String {
-	if host.view_bytes().index_of_byte(
-		58
-	) != null { return f"[{host}]:{port}" }
+	if host.view_bytes().index_of_byte(58) != null { return f"[{host}]:{port}" }
 	return f"{host}:{port}"
-}
-
-fn to_csize(v Int) CSize {
-	return (if v > 0 { v } else { 0 }).to_uint64() or 0
 }
 
 export fn ip_mask(ip ParsedIp, bits Int) ParsedIp {
@@ -472,8 +467,7 @@ export fn unpack_cidr(raw Bytes) ParsedCidr {
 	bits := raw.get(1).to_int()
 	end := if v6 { 18 } else { 6 }
 	return ParsedCidr(
-		addr: ParsedIp(v6: v6, bytes: raw.view(2, end).clone()),
-		bits: bits,
+		addr: ParsedIp(v6: v6, bytes: raw.view(2, end).clone()), bits: bits
 	)
 }
 
@@ -524,9 +518,6 @@ export fn net_ip_register_codecs() Void {
 	if msstd_net_codecs_ready() != 0 { return }
 
 	msstd_net_set_ip_codecs(
-		c_fn(cb_parse_ip),
-		c_fn(cb_parse_cidr),
-		c_fn(cb_text_ip),
-		c_fn(cb_text_cidr),
+		c_fn(cb_parse_ip), c_fn(cb_parse_cidr), c_fn(cb_text_ip), c_fn(cb_text_cidr)
 	)
 }

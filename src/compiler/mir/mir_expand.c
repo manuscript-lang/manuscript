@@ -593,6 +593,10 @@ bool mir_expand_owned(MirModule *module) {
               const MirValue got = mir_block_emit(module, func, &rebuilt, MOP_TypeGet, &value, 1, imm, ty, loc);
               (void)mir_block_emit(module, func, &rebuilt, MOP_Drop, &got, 1, mir_imm_none(), MIR_NONE, loc);
             }
+            if (mir_ty_data(module, ty)->kind == MK_ARRAY && !mir_type_mask_has(module, &inst->imm, f) && !def->fields[f].borrowed) {
+              const MirValue held = mir_block_emit(module, func, &rebuilt, MOP_TypeGet, &value, 1, imm, ty, loc);
+              (void)mir_block_emit(module, func, &rebuilt, MOP_Free, &held, 1, mir_imm_none(), MIR_NONE, loc);
+            }
             if (def->indirect && mir_type_field_boxed(&layouts, ty)) {
               (void)mir_block_emit(module, func, &rebuilt, MOP_Free, &value, 1, imm, MIR_NONE, loc);
             }

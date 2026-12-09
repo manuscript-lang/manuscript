@@ -16,9 +16,7 @@ fn main() Void {
 
 	var hits = 0
 	for i in 0..20000 {
-		if counts.contains(
-			i
-		) { hits += 1 }
+		if counts.contains(i) { hits += 1 }
 	}
 
 	text := "the quick brown fox jumps over the lazy dog ".repeat(200)

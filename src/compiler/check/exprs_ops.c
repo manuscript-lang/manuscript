@@ -1,4 +1,6 @@
 /* compiler/check/exprs_ops.c: literals, text interpolation, constant folding, and unary/binary operators. */
+#include "base/decimal_parse.h"
+#include "base/strbuild.h"
 #include "base/wide.h"
 #include "compiler/check/body.h"
 #include "compiler/syntax/walk.h"
@@ -158,7 +160,7 @@ MsTy body_subscript(Body *body, const MsExpr *index) {
     ms_facts_add_conversion(body->facts, &(MsConversion){index->id, MS_CONV_UINT_INDEX, actual, int_ty});
     return actual;
   }
-  body_check_assignable(body, index, actual, int_ty, (MsSpan){0});
+  body_check_assignable(body, index, actual, int_ty, (Context){0});
   return actual;
 }
 
@@ -224,11 +226,25 @@ static void report_missing_decimal(Body *body, const MsExpr *expr) {
   ms_check_attach_fix(program, start, start, ms_string_from_span(ms_span_of_text("import Decimal from \"@std/math/decimal.ms\"\n")));
 }
 
+/* Whether a `d` literal is an exact Decimal; `_` separators are not part of the value. */
+static bool decimal_exact(MsSpan text) {
+  MsStrBuild digits = ms_strbuild_new();
+  for (size_t i = 0; i < text.len; i++)
+    if (text.ptr[i] != '_') ms_strbuild_append_byte(&digits, text.ptr[i]);
+  MsDecimal value;
+  const bool exact = ms_decimal_parse(ms_strbuild_span(&digits), &value);
+  ms_strbuild_free(&digits);
+  return exact;
+}
+
 static MsTy number_type(Body *body, const MsExpr *expr, MsTy expected, bool negated) {
   expected = unwrap_opt_or_same(&body->program->types, expected);
   const MsSpan text = ms_names_span(body->program->names, expr->u.sym);
   const NumberKind kind = number_kind(text);
   if (kind == NUMBER_DECIMAL) {
+    if (!body->quiet && !decimal_exact(text))
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE, "%s",
+                       "Decimal literal is not exact; use at most 34 significant digits and an exponent within -6176..6144");
     const MsSymbol *dec = body_find_symbol(body, ms_names_intern(body->program->names, ms_span_of_text("Decimal")));
     if (dec != NULL && dec->module >= body->program->user_modules) return dec->ty;
     report_missing_decimal(body, expr);

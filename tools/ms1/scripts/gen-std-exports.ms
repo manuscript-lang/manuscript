@@ -33,17 +33,14 @@ fn collect_std_files(root, rel_dir String, var out List[String]) Void {
 
 	for entry in entries {
 		name := entry.name.clone()
-		if name == "internal" or name.starts_with(
-			"."
-		) { continue }
+		if name == "internal" or name.starts_with(".") { continue }
 
 		rel := if rel_dir.is_empty() { name.clone() } else { f"{rel_dir}/{name}" }
 
 		if entry.directory {
 			collect_std_files(root, rel, out)
 		} else if (
-			name.ends_with(".ms")
-			and not name.ends_with("_test.ms")
+			name.ends_with(".ms") and not name.ends_with("_test.ms")
 			and not is_target_file(name)
 		) {
 			out.append(rel)
@@ -63,9 +60,7 @@ fn is_target_file(name String) Bool {
 
 fn is_ident_ch(b UInt8) Bool {
 	return (
-		(b >= 65 and b <= 90)
-		or (b >= 97 and b <= 122)
-		or (b >= 48 and b <= 57)
+		(b >= 65 and b <= 90) or (b >= 97 and b <= 122) or (b >= 48 and b <= 57)
 		or b == 95
 	)
 }
@@ -92,21 +87,15 @@ fn scan_row(spec, src String) String {
 
 	while pos < n {
 		var end = pos
-		while end < n and bytes.get(
-			end
-		) != 10 { end += 1 }
+		while end < n and bytes.get(end) != 10 { end += 1 }
 
 		if end > pos and bytes.get(pos) == 101 {
 			line := src.view(pos, end).clone()
 
 			if line.starts_with("export ") {
 				var rest_off = 7
-				if line.starts_with(
-					"export opaque "
-				) { rest_off = 14 }
-				if line.starts_with(
-					"export extern "
-				) { rest_off = 14 }
+				if line.starts_with("export opaque ") { rest_off = 14 }
+				if line.starts_with("export extern ") { rest_off = 14 }
 
 				rest := line.view(rest_off, line.length()).clone()
 				var is_ty = false
@@ -126,25 +115,19 @@ fn scan_row(spec, src String) String {
 					cand := scan_ident_at(fn_rest, 0)
 
 					if (
-						not cand.is_empty()
-						and cand != "var"
-						and cand != "move"
+						not cand.is_empty() and cand != "var" and cand != "move"
 						and cand != "hold"
 					) {
 						after := cand.length()
 						is_method := (
 							after < fn_rest.length()
-							and fn_rest.view_bytes().get(
-								after
-							) == 46
+							and fn_rest.view_bytes().get(after) == 46
 						)
 						if not is_method { name = cand }
 					}
 				} else {
 					cand := scan_ident_at(rest, 0)
-					if not cand.is_empty() and rest.contains(
-						":="
-					) { name = cand }
+					if not cand.is_empty() and rest.contains(":=") { name = cand }
 				}
 
 				if not name.is_empty() {
@@ -202,11 +185,9 @@ fn run() Void! {
 
 	if arguments().contains("--check") {
 		if read_text(OUT).get_or("") != text {
-			return error(
-				Error(
-					f"{OUT} is stale; run ms run tools/ms1/scripts/gen-std-exports.ms"
-				)
-			)
+			return error(Error(
+				f"{OUT} is stale; run ms run tools/ms1/scripts/gen-std-exports.ms"
+			))
 		}
 		return ok()
 	}

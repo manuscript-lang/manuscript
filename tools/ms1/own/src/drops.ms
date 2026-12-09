@@ -45,9 +45,7 @@ fn owns(hir HirModule, func HirFunc, flow Flow, facts Facts, local Int) Bool {
 	iface := is_struct_ty(lty) and hir.structs[struct_idx(lty)].is_iface
 	lid := local.to_uint32() or 0
 	owns_view_storage := (
-		iface
-		or flow.owns_self.contains(lid)
-		or flow.err_only_locals.contains(lid)
+		iface or flow.owns_self.contains(lid) or flow.err_only_locals.contains(lid)
 	)
 	fn_local := is_fn_ty(lty) and local >= func.param_names.length()
 	if (
@@ -67,7 +65,9 @@ fn owns(hir HirModule, func HirFunc, flow Flow, facts Facts, local Int) Bool {
 	}
 
 	if local < func.param_names.length() {
-		if local < func.param_is_var.length() and func.param_is_var[local] { return false }
+		if local < func.param_is_var.length() and func.param_is_var[local] {
+			return false
+		}
 		return local < func.param_modes.length() and func.param_modes[local] == 1
 	}
 
@@ -105,11 +105,8 @@ fn find_child(flow Flow, place, field UInt32) UInt32 {
 fn place_key(parent, field UInt32) Int => (parent.to_int() * 65536 + field.to_int())
 
 fn intern_place(
-	var place_parent,
-	place_field List[UInt32],
-	var place_index Map[Int, UInt32],
-	parent,
-	field UInt32,
+	var place_parent, place_field List[UInt32], var place_index Map[Int, UInt32],
+	parent, field UInt32
 ) UInt32 {
 	key := place_key(parent, field)
 	found := place_index.get(key)
@@ -151,9 +148,7 @@ fn is_flagged_place(place_parent List[UInt32], flagged List[Bool], place UInt32)
 // The field index closed by a single field-close block emitted by HIR
 // (`HK_BLOCK([HK_LOCAL_DEF(__cl, HK_FIELD_GET(..., fi)), ...])`), or null.
 fn field_of_close_stmt(hir HirModule, stmt UInt32) UInt32? {
-	if hir.tag(
-		stmt
-	) != HK_BLOCK or hir.rhs(stmt) == 0 { return null }
+	if hir.tag(stmt) != HK_BLOCK or hir.rhs(stmt) == 0 { return null }
 
 	first := hir.extra[hir.lhs(stmt).to_int()]
 	if hir.tag(first) != HK_LOCAL_DEF { return null }
@@ -165,15 +160,8 @@ fn field_of_close_stmt(hir HirModule, stmt UInt32) UInt32? {
 }
 
 fn plan_close_field(
-	hir HirModule,
-	flow Flow,
-	state List[UInt8],
-	field_stmt,
-	parent_place,
-	fi UInt32,
-	var flagged List[Bool],
-	var skips List[UInt32],
-	var conds Map[UInt32, UInt32],
+	hir HirModule, flow Flow, state List[UInt8], field_stmt, parent_place, fi UInt32,
+	var flagged List[Bool], var skips List[UInt32], var conds Map[UInt32, UInt32]
 ) Bool {
 	child := find_child(flow, parent_place, fi)
 
@@ -206,15 +194,7 @@ fn plan_close_field(
 	}
 
 	if not plan_close_children(
-		hir,
-		flow,
-		state,
-		field_stmt,
-		child,
-		1,
-		flagged,
-		skips,
-		conds,
+		hir, flow, state, field_stmt, child, 1, flagged, skips, conds
 	) {
 		skips.append(field_stmt)
 	}
@@ -222,30 +202,15 @@ fn plan_close_field(
 }
 
 fn plan_close_children(
-	hir HirModule,
-	flow Flow,
-	state List[UInt8],
-	stmt,
-	place UInt32,
-	start_idx Int,
-	var flagged List[Bool],
-	var skips List[UInt32],
-	var conds Map[UInt32, UInt32],
+	hir HirModule, flow Flow, state List[UInt8], stmt, place UInt32, start_idx Int,
+	var flagged List[Bool], var skips List[UInt32], var conds Map[UInt32, UInt32]
 ) Bool {
 	tag := hir.tag(stmt)
 
 	if tag == HK_IF {
 		t_blk := hir.extra[hir.rhs(stmt).to_int()]
 		return plan_close_children(
-			hir,
-			flow,
-			state,
-			t_blk,
-			place,
-			0,
-			flagged,
-			skips,
-			conds,
+			hir, flow, state, t_blk, place, 0, flagged, skips, conds
 		)
 	}
 
@@ -255,15 +220,7 @@ fn plan_close_children(
 		fi := field_of_close_stmt(hir, stmt)
 		if fi != null {
 			return plan_close_field(
-				hir,
-				flow,
-				state,
-				stmt,
-				place,
-				fi,
-				flagged,
-				skips,
-				conds,
+				hir, flow, state, stmt, place, fi, flagged, skips, conds
 			)
 		}
 	}
@@ -283,15 +240,7 @@ fn plan_close_children(
 				handled = true
 			}
 		} else if plan_close_children(
-			hir,
-			flow,
-			state,
-			sub,
-			place,
-			0,
-			flagged,
-			skips,
-			conds,
+			hir, flow, state, sub, place, 0, flagged, skips, conds
 		) {
 			handled = true
 		}
@@ -301,14 +250,8 @@ fn plan_close_children(
 }
 
 fn plan_close_place(
-	hir HirModule,
-	flow Flow,
-	state List[UInt8],
-	stmt,
-	place UInt32,
-	var flagged List[Bool],
-	var skips List[UInt32],
-	var conds Map[UInt32, UInt32],
+	hir HirModule, flow Flow, state List[UInt8], stmt, place UInt32,
+	var flagged List[Bool], var skips List[UInt32], var conds Map[UInt32, UInt32]
 ) Void {
 	st := state[place.to_int()]
 
@@ -340,17 +283,13 @@ fn is_move_close_stmt(hir HirModule, stmt UInt32) Bool {
 	} else {
 		stmt
 	}
-	if expr == HIR_NONE or hir.tag(
-		expr
-	) != HK_CALL { return false }
+	if expr == HIR_NONE or hir.tag(expr) != HK_CALL { return false }
 
 	callee := hir.lhs(expr).to_int()
 	if callee >= hir.funcs.length() { return false }
 
 	cf := hir.funcs[callee]
-	if cf.name.starts_with(
-		"__struct_close_"
-	) { return false }
+	if cf.name.starts_with("__struct_close_") { return false }
 
 	return cf.param_is_var.is_empty() or not cf.param_is_var[0]
 }
@@ -364,19 +303,9 @@ fn record_drop(move site DropSite, is_end Bool, var ends, sets List[DropSite]) V
 }
 
 fn plan_drop_place(
-	hir HirModule,
-	flow Flow,
-	state List[UInt8],
-	node,
-	place,
-	ty UInt32,
-	is_end Bool,
-	var place_parent,
-	place_field List[UInt32],
-	var place_index Map[Int, UInt32],
-	var flagged List[Bool],
-	var ends,
-	sets List[DropSite],
+	hir HirModule, flow Flow, state List[UInt8], node, place, ty UInt32, is_end Bool,
+	var place_parent, place_field List[UInt32], var place_index Map[Int, UInt32],
+	var flagged List[Bool], var ends, sets List[DropSite]
 ) Void {
 	st := state[place.to_int()]
 	if st == ST_MOVED or st == ST_UNINIT { return }
@@ -428,19 +357,8 @@ fn plan_drop_place(
 			record_drop(DropSite(node, fp, st == ST_MAYBE), is_end, ends, sets)
 		} else {
 			plan_drop_place(
-				hir,
-				flow,
-				state,
-				node,
-				child,
-				fty,
-				is_end,
-				place_parent,
-				place_field,
-				place_index,
-				flagged,
-				ends,
-				sets,
+				hir, flow, state, node, child, fty, is_end, place_parent, place_field,
+				place_index, flagged, ends, sets
 			)
 		}
 
@@ -491,11 +409,7 @@ fn may_park(hir HirModule, parks List[Bool], node UInt32) Bool {
 }
 
 export fn plan_drops(
-	hir HirModule,
-	func HirFunc,
-	flow Flow,
-	facts Facts,
-	parks List[Bool],
+	hir HirModule, func HirFunc, flow Flow, facts Facts, parks List[Bool]
 ) FnOwnFacts {
 	locals := flow.places.locals
 	owners := (0..locals).map(l => owns(hir, func, flow, facts, l))
@@ -543,20 +457,14 @@ export fn plan_drops(
 						st := state[l]
 						fresh := (
 							st == ST_LIVE
-							and not partly_moved(
-								flow,
-								state,
-								l.to_uint32() or 0,
-							)
+							and not partly_moved(flow, state, l.to_uint32() or 0)
 						)
 
 						if fresh or st == ST_MAYBE {
 							if st == ST_MAYBE { flagged[l] = true }
 							unwinds.append(
 								DropSite(
-									event.node,
-									l.to_uint32() or 0,
-									false,
+									event.node, l.to_uint32() or 0, false
 								)
 							)
 						}
@@ -568,78 +476,44 @@ export fn plan_drops(
 
 			local := flow.places.root(event.place).to_int()
 			is_var_param := (
-				local < func.param_is_var.length()
-				and func.param_is_var[local]
+				local < func.param_is_var.length() and func.param_is_var[local]
 			)
 			held := (
 				event.place.to_int() == local
 				and (
 					owners[local]
 					or (
-						event.kind == FE_SET
-						and is_var_param
-						and not is_copy_type(
-							func.local_types[local]
-						)
+						event.kind == FE_SET and is_var_param
+						and not is_copy_type(func.local_types[local])
 					)
 				)
 			)
 
 			if held and (event.kind == FE_END or event.kind == FE_SET) {
 				plan_drop_place(
-					hir,
-					flow,
-					state,
-					event.node,
-					event.place,
-					func.local_types[local],
-					event.kind == FE_END,
-					place_parent,
-					place_field,
-					place_index,
-					flagged,
-					ends,
-					sets,
+					hir, flow, state, event.node, event.place, func.local_types[local],
+					event.kind == FE_END, place_parent, place_field, place_index,
+					flagged, ends, sets
 				)
 			} else if (
-				event.kind == FE_SET
-				and event.place.to_int() != local
+				event.kind == FE_SET and event.place.to_int() != local
 				and (owners[local] or is_var_param)
 			) {
 				fty := field_place_type(hir, flow, func, event.place)
 				if not is_copy_type(fty) {
 					plan_drop_place(
-						hir,
-						flow,
-						state,
-						event.node,
-						event.place,
-						fty,
-						false,
-						place_parent,
-						place_field,
-						place_index,
-						flagged,
-						ends,
-						sets,
+						hir, flow, state, event.node, event.place, fty, false,
+						place_parent, place_field, place_index, flagged, ends, sets
 					)
 				}
 			}
 
 			if (
-				event.kind == FE_CLOSE
-				and event.place.to_int() == local
+				event.kind == FE_CLOSE and event.place.to_int() == local
 				and not func.name.starts_with("__struct_close_")
 			) {
 				plan_close_place(
-					hir,
-					flow,
-					state,
-					event.node,
-					event.place,
-					flagged,
-					skips,
-					conds,
+					hir, flow, state, event.node, event.place, flagged, skips, conds
 				)
 				if is_move_close_stmt(hir, event.node) {
 					state[local] = ST_MOVED
@@ -648,19 +522,12 @@ export fn plan_drops(
 
 			takes := (
 				event.kind == FE_MOVE
-				or (
-					event.kind == FE_BIND
-					and (facts.taken.get(event.node) or false)
-				)
+				or (event.kind == FE_BIND and (facts.taken.get(event.node) or false))
 			)
 			place_root := flow.places.root(event.place)
 			aliased_owner := owner_of(facts.alias, place_root)
 			move_place := if (
-				takes
-				and (
-					event.kind != FE_MOVE
-					or facts.soft[place_root.to_int()]
-				)
+				takes and (event.kind != FE_MOVE or facts.soft[place_root.to_int()])
 				and aliased_owner != place_root
 				and not flow.kept[aliased_owner.to_int()]
 			) {
@@ -692,40 +559,27 @@ export fn plan_drops(
 	}
 
 	return FnOwnFacts(
-		fn_id: func.id,
-		exit_drops: flag_sites(ends, place_parent, flagged),
+		fn_id: func.id, exit_drops: flag_sites(ends, place_parent, flagged),
 		overwrite_drops: flag_sites(sets, place_parent, flagged),
 		unwind_drops: flag_sites(unwinds, place_parent, flagged),
-		unwind_nodes: unwind_nodes,
-		temp_nodes: temps,
-		copy_nodes: copies,
+		unwind_nodes: unwind_nodes, temp_nodes: temps, copy_nodes: copies,
 		owned_boxes: flow.owned_boxes.clone(),
 		owned_closures: flow.owned_closures.clone(),
-		temp_field_moves: flow.temp_field_moves.clone(),
-		needs_drop_flag: flagged,
-		move_nodes: move_nodes,
-		skip_closes: skips,
-		cond_closes: conds,
-		owner_locals: owners,
-		place_parent: place_parent,
-		place_field: place_field,
-		move_targets: move_targets,
-		err_only_temps: flow.err_only_temps.clone(),
-		err_only_locals: flow.err_only_locals.clone(),
+		temp_field_moves: flow.temp_field_moves.clone(), needs_drop_flag: flagged,
+		move_nodes: move_nodes, skip_closes: skips, cond_closes: conds,
+		owner_locals: owners, place_parent: place_parent, place_field: place_field,
+		move_targets: move_targets, err_only_temps: flow.err_only_temps.clone(),
+		err_only_locals: flow.err_only_locals.clone()
 	)
 }
 
 // A site is conditional when its owner (or an ancestor place) needs a flag anywhere.
 fn flag_sites(
-	sites List[DropSite],
-	place_parent List[UInt32],
-	flagged List[Bool],
+	sites List[DropSite], place_parent List[UInt32], flagged List[Bool]
 ) List[DropSite] {
 	return sites.map(
 		s => DropSite(
-			s.hir_node,
-			s.local_id,
-			is_flagged_place(place_parent, flagged, s.local_id),
+			s.hir_node, s.local_id, is_flagged_place(place_parent, flagged, s.local_id)
 		)
 	)
 }

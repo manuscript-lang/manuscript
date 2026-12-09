@@ -64,25 +64,15 @@ test "huge exponents and non-finite constants are rejected, finite zero is not" 
 		_cause := expect_error(read_cases(text))?
 	}
 
-	cases := expect_ok(
-		read_cases(
-			j(
-				"<'benches':[<'name':'a','status':'passed','stats':<'operations':1,'median_ns':0>>]>"
-			)
-		)
-	)?
+	cases := expect_ok(read_cases(j(
+		"<'benches':[<'name':'a','status':'passed','stats':<'operations':1,'median_ns':0>>]>"
+	)))?
 	expect_equal(
 		(
 			cases[0].stats.clone()
 			or Stats(
-				operations: 0,
-				iterations: null,
-				samples: null,
-				median_ns: -1.0,
-				min_ns: null,
-				max_ns: null,
-				mean_ns: null,
-				stddev_ns: null,
+				operations: 0, iterations: null, samples: null, median_ns: -1.0,
+				min_ns: null, max_ns: null, mean_ns: null, stddev_ns: null
 			)
 		).median_ns,
 		0.0,
@@ -105,17 +95,10 @@ test "a user label cannot collide with a qualified display name" {
 }
 
 test "reads operations and median per case" {
-	sample := expect_ok(
-		parse_sample(
-			document(
-				[
-					bench("a", "passed", "10", "2.5"),
-					bench("b", "passed", "1", "0"),
-				]
-			),
-			null,
-		)
-	)?
+	sample := expect_ok(parse_sample(
+		document([bench("a", "passed", "10", "2.5"), bench("b", "passed", "1", "0")]),
+		null
+	))?
 	expect_equal(sample.operations.get_or("m.ms::a", 0), 10)?
 	expect_equal(sample.medians.get_or("m.ms::a", 0.0), 2.5)?
 	expect_equal(sample.medians.get_or("m.ms::b", 1.0), 0.0)?
@@ -126,19 +109,17 @@ test "qualified case identity" {
 	first := expect_ok(parse_sample(before, null))?
 	other := before.replace("m.ms::a", "other.ms::a")
 	_changed := expect_error(parse_sample(other, first.operations.clone()))?
-	both := expect_ok(
-		parse_sample(
-			document(
-				[
-					bench("a", "passed", "10", "2"),
-					j(
-						"<'name':'other.ms::a','status':'passed','stats':<'operations':10,'median_ns':2>>"
-					),
-				]
-			),
-			null,
-		)
-	)?
+	both := expect_ok(parse_sample(
+		document(
+			[
+				bench("a", "passed", "10", "2"),
+				j(
+					"<'name':'other.ms::a','status':'passed','stats':<'operations':10,'median_ns':2>>"
+				),
+			]
+		),
+		null,
+	))?
 	expect_equal(both.operations.length(), 2)?
 }
 
@@ -147,12 +128,7 @@ test "changed cases or operation counts are rejected" {
 	changes := [
 		document([bench("a", "passed", "11", "2")]),
 		document([bench("b", "passed", "10", "2")]),
-		document(
-			[
-				bench("a", "passed", "10", "2"),
-				bench("b", "passed", "1", "2"),
-			]
-		),
+		document([bench("a", "passed", "10", "2"), bench("b", "passed", "1", "2")])
 	]
 	for text in changes {
 		_cause := expect_error(parse_sample(text, first.operations.clone()))?
@@ -162,14 +138,8 @@ test "changed cases or operation counts are rejected" {
 test "failed, duplicate, empty or uncompiled runs are rejected" {
 	texts := [
 		document([bench("a", "failed", "10", "2")]),
-		document(
-			[
-				bench("a", "passed", "10", "2"),
-				bench("a", "passed", "10", "2"),
-			]
-		),
-		document([]),
-		j("<'benches':[],'diagnostics':[<'message':'does not compile'>]>"),
+		document([bench("a", "passed", "10", "2"), bench("a", "passed", "10", "2")]),
+		document([]), j("<'benches':[],'diagnostics':[<'message':'does not compile'>]>")
 	]
 	for text in texts {
 		_cause := expect_error(parse_sample(text, null))?
@@ -179,7 +149,7 @@ test "failed, duplicate, empty or uncompiled runs are rejected" {
 test "impossible measurements are rejected" {
 	for text in [
 		document([bench("a", "passed", "0", "2")]),
-		document([bench("a", "passed", "10", "-1")]),
+		document([bench("a", "passed", "10", "-1")])
 	] {
 		_cause := expect_error(parse_sample(text, null))?
 	}
@@ -187,10 +157,7 @@ test "impossible measurements are rejected" {
 
 test "a failed producer yields no report" {
 	failed := Ran(
-		true,
-		42,
-		f"{document([bench("a", "passed", "10", "2")])}",
-		"producer detail",
+		true, 42, f"{document([bench("a", "passed", "10", "2")])}", "producer detail"
 	)
 	_cause := expect_error(must("producer", failed))?
 	empty := expect_error(stdlib_table(document([])))?

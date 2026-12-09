@@ -93,7 +93,9 @@ fn run(work String, n Int) Result[String, Error] {
 		if (
 			not entry.name.starts_with("c")
 			or not "01234".contains(entry.name.slice(1, 2))
-		) { continue }
+		) {
+			continue
+		}
 
 		name := entry.name.clone()
 		dir := f"{work}/{name}"
@@ -107,31 +109,25 @@ fn run(work String, n Int) Result[String, Error] {
 		copy(f"{source}/solutions/rust/main.rs.ref", f"{dir}/rs/main.rs")?
 
 		_mod := must(
-			"go mod init",
-			run_in(f"{dir}/go", env("GO", "go"), ["mod", "init", "x"]),
+			"go mod init", run_in(f"{dir}/go", env("GO", "go"), ["mod", "init", "x"])
 		)?
 		_go := must(
 			"go build",
 			run_in(
-				f"{dir}/go",
-				env("GO", "go"),
-				["build", "-buildvcs=false", "-o", "app", "."],
+				f"{dir}/go", env("GO", "go"),
+				["build", "-buildvcs=false", "-o", "app", "."]
 			),
 		)?
 		_rs := must(
 			"rustc",
 			capture(
 				env("RUSTC", "rustc"),
-				["-O", "-o", f"{dir}/rs/app", f"{dir}/rs/main.rs"],
+				["-O", "-o", f"{dir}/rs/app", f"{dir}/rs/main.rs"]
 			),
 		)?
 		_ms := must(
 			"ms build",
-			run_in(
-				f"{dir}/ms",
-				ms_binary(),
-				["build", "ms.toml", "-o", "app"],
-			),
+			run_in(f"{dir}/ms", ms_binary(), ["build", "ms.toml", "-o", "app"])
 		)?
 		input := largest_input(f"{source}/hidden/cases.json")?
 		measured := measure(n, name, v => sample(f"{dir}/{v}/app", [], input))?

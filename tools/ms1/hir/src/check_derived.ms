@@ -38,22 +38,14 @@ export type DeriveBody = fn(var Checker, UInt32, List[UInt32], Span) UInt32
 
 fn leave_fn(var cx Checker) CheckerFn {
 	saved := CheckerFn(
-		locals: cx.locals.clone(),
-		local_names: cx.local_names.clone(),
-		local_sites: cx.local_sites.clone(),
-		local_depths: cx.local_depths.clone(),
-		local_types: cx.local_types.clone(),
-		local_mut: cx.local_mut.clone(),
-		local_temp: cx.local_temp.clone(),
-		local_is_ptr: cx.local_is_ptr.clone(),
-		narrowed: cx.narrowed.clone(),
-		scope_locals: cx.scope_locals.clone(),
-		moved_locals: cx.moved_locals.clone(),
-		current_ret: cx.current_ret,
-		current_purity: cx.current_purity,
-		loop_depth: cx.loop_depth,
-		inferring_ret: cx.inferring_ret,
-		in_lambda: cx.in_lambda,
+		locals: cx.locals.clone(), local_names: cx.local_names.clone(),
+		local_sites: cx.local_sites.clone(), local_depths: cx.local_depths.clone(),
+		local_types: cx.local_types.clone(), local_mut: cx.local_mut.clone(),
+		local_temp: cx.local_temp.clone(), local_is_ptr: cx.local_is_ptr.clone(),
+		narrowed: cx.narrowed.clone(), scope_locals: cx.scope_locals.clone(),
+		moved_locals: cx.moved_locals.clone(), current_ret: cx.current_ret,
+		current_purity: cx.current_purity, loop_depth: cx.loop_depth,
+		inferring_ret: cx.inferring_ret, in_lambda: cx.in_lambda
 	)
 	cx.locals = Map[String, UInt32]()
 	cx.local_names = []
@@ -97,14 +89,8 @@ fn return_to_fn(var cx Checker, move saved CheckerFn) Void {
 // node the call owns); `ret` is its result type, `param_names` name its parameters.
 // `body` writes the function the first time `ty` asks for `kind`.
 export fn derived_call(
-	var cx Checker,
-	kind String,
-	ty,
-	ret UInt32,
-	param_names List[String],
-	body DeriveBody,
-	args List[UInt32],
-	move span Span,
+	var cx Checker, kind String, ty, ret UInt32, param_names List[String],
+	body DeriveBody, args List[UInt32], move span Span
 ) UInt32 {
 	name := f"__derive_{kind}_{ty}"
 	known := cx.method_fns.get(name)
@@ -123,13 +109,8 @@ export fn derived_call(
 }
 
 export fn derive_fn(
-	var cx Checker,
-	name String,
-	ty,
-	ret UInt32,
-	param_names List[String],
-	body DeriveBody,
-	move span Span,
+	var cx Checker, name String, ty, ret UInt32, param_names List[String],
+	body DeriveBody, move span Span
 ) UInt32 {
 	fid := cx.hir.funcs.length().to_uint32() or 0
 	ptypes := param_names.map(_n => ty)
@@ -143,26 +124,13 @@ export fn derive_fn(
 
 	// The entry stands in the module while the body is written, so a type that reaches
 	// itself finds it; the body replaces it below.
-	cx.hir.funcs.append(
-		HirFunc(
-			id: fid,
-			name: name.clone(),
-			exported: false,
-			is_extern: false,
-			purity: PURITY_TOTAL,
-			param_names: param_names.clone(),
-			param_types: ptypes.clone(),
-			ret_type: ret,
-			local_names: [],
-			local_types: [],
-			local_mut: [],
-			body: HIR_NONE,
-			span: span.clone(),
-			param_is_var: pvars.clone(),
-			param_defaults: pdefs.clone(),
-			synthetic: true,
-		)
-	)
+	cx.hir.funcs.append(HirFunc(
+		id: fid, name: name.clone(), exported: false, is_extern: false,
+		purity: PURITY_TOTAL, param_names: param_names.clone(),
+		param_types: ptypes.clone(), ret_type: ret, local_names: [], local_types: [],
+		local_mut: [], body: HIR_NONE, span: span.clone(), param_is_var: pvars.clone(),
+		param_defaults: pdefs.clone(), synthetic: true
+	))
 
 	saved := leave_fn(cx)
 	params := param_names.map(n => cx.declare_local(n, ty, false))
@@ -171,24 +139,12 @@ export fn derive_fn(
 	bex := cx.hir.push_extra(ret_h)
 	blk := cx.hir.add_node(HK_BLOCK, TY_VOID, bex, 1, span.clone())
 	made := HirFunc(
-		id: fid,
-		name: name.clone(),
-		exported: false,
-		is_extern: false,
-		purity: cx.current_purity,
-		param_names: param_names.clone(),
-		param_types: ptypes,
-		ret_type: ret,
-		local_names: cx.local_names.clone(),
-		local_types: cx.local_types.clone(),
-		local_mut: cx.local_mut.clone(),
-		local_temp: cx.local_temp.clone(),
-		body: blk,
-		span: span,
-		param_is_var: pvars,
-		param_defaults: pdefs,
-		local_is_ptr: cx.local_is_ptr.clone(),
-		synthetic: true,
+		id: fid, name: name.clone(), exported: false, is_extern: false,
+		purity: cx.current_purity, param_names: param_names.clone(),
+		param_types: ptypes, ret_type: ret, local_names: cx.local_names.clone(),
+		local_types: cx.local_types.clone(), local_mut: cx.local_mut.clone(),
+		local_temp: cx.local_temp.clone(), body: blk, span: span, param_is_var: pvars,
+		param_defaults: pdefs, local_is_ptr: cx.local_is_ptr.clone(), synthetic: true
 	)
 	return_to_fn(cx, saved)
 	cx.hir.funcs[fid.to_int()] = made

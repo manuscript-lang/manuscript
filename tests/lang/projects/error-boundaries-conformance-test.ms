@@ -23,9 +23,7 @@ test "Error boundaries convert a domain value into each module's own Error" {
 	original.code = 8
 
 	results := [
-		first_result(original),
-		first_propagated(original),
-		relay(first.clone()),
+		first_result(original), first_propagated(original), relay(first.clone())
 	]
 	expected := ["first 8", "first 8", "first 7"]
 

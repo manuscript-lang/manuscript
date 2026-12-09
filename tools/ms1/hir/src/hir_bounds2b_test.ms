@@ -22,23 +22,12 @@ fn test_checker() Checker {
 
 fn add_method(var cx Checker, name String, recv, ret UInt32) UInt32 {
 	fid := cx.hir.funcs.length().to_uint32() or 0
-	cx.hir.funcs.append(
-		HirFunc(
-			id: fid,
-			name: name.clone(),
-			exported: false,
-			is_extern: false,
-			purity: PURITY_TOTAL,
-			param_names: ["self"],
-			param_types: [recv],
-			ret_type: ret,
-			body: 0,
-			local_names: ["self"],
-			local_types: [recv],
-			local_mut: [false],
-			span: Span(0, 0, 0),
-		)
-	)
+	cx.hir.funcs.append(HirFunc(
+		id: fid, name: name.clone(), exported: false, is_extern: false,
+		purity: PURITY_TOTAL, param_names: ["self"], param_types: [recv], ret_type: ret,
+		body: 0, local_names: ["self"], local_types: [recv], local_mut: [false],
+		span: Span(0, 0, 0)
+	))
 	cx.method_fns[name.clone()] = fid
 	return fid
 }
@@ -47,7 +36,7 @@ test "order_diagnostics keeps MS3040 in final-stage emission order" {
 	var ds = [
 		Diagnostic("type", Span(0, 95, 100), "cycle B.a", code: "MS3040"),
 		Diagnostic("type", Span(0, 40, 45), "body err", code: "MS3001"),
-		Diagnostic("type", Span(0, 66, 70), "cycle A.b", code: "MS3040"),
+		Diagnostic("type", Span(0, 66, 70), "cycle A.b", code: "MS3040")
 	]
 	bodies := [0.to_uint32() or 0, 30.to_uint32() or 0, 60.to_uint32() or 0]
 	order_diagnostics(ds, bodies)
@@ -60,16 +49,14 @@ test "order_diagnostics keeps MS3040 in final-stage emission order" {
 test "order_diagnostics preserves MS3040 reverse-offset multi-cycle order" {
 	var ds = [
 		Diagnostic(
-			"type",
-			Span(0, 245, 250),
+			"type", Span(0, 245, 250),
 			"recursive generic applications must preserve their parameters in A.b",
-			code: "MS3040",
+			code: "MS3040"
 		),
 		Diagnostic(
-			"type",
-			Span(0, 216, 221),
+			"type", Span(0, 216, 221),
 			"recursive generic applications must preserve their parameters in B.a",
-			code: "MS3040",
+			code: "MS3040"
 		),
 	]
 	order_diagnostics(ds)
@@ -172,12 +159,7 @@ test "interface_hint reports shape_gap and concrete value advice" {
 	area_op := add_method(cx, "Shape__area", shape_ty, TY_INT)
 	cx.hir.structs.append(
 		HirStruct(
-			shape_sid,
-			"Shape",
-			[],
-			[],
-			is_iface: true,
-			iface_methods: [area_op],
+			shape_sid, "Shape", [], [], is_iface: true, iface_methods: [area_op]
 		)
 	)
 	cx.iface_types[shape_ty] = true
@@ -196,8 +178,7 @@ test "interface_hint reports shape_gap and concrete value advice" {
 	cx.struct_mod_ids.append(0)
 	cx.struct_method_decls.append([])
 	expect_equal(
-		interface_hint(cx, tv_ty, shape_ty),
-		"; use a concrete value implementing Shape",
+		interface_hint(cx, tv_ty, shape_ty), "; use a concrete value implementing Shape"
 	)?
 
 	// Source concrete struct Box missing area()
@@ -222,8 +203,7 @@ test "interface_hint reports shape_gap and concrete value advice" {
 	cx.struct_method_decls.append([])
 	void add_method(cx, "Bad__area", bad_ty, TY_STRING)
 	expect_equal(
-		shape_gap(cx, bad_ty, shape_ty) or "",
-		"area must be declared as fn area() Int",
+		shape_gap(cx, bad_ty, shape_ty) or "", "area must be declared as fn area() Int"
 	)?
 	expect_equal(
 		interface_hint(cx, bad_ty, shape_ty),

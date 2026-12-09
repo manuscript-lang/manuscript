@@ -3,17 +3,16 @@
 // conform: origin=documentation/learn/common-tasks.md:240
 import (
 	stdout from "@std/io/io.ms",
-	HttpMethod, headers from "@std/net/http.ms",
-	RequestOptions, request from "@std/net/net.ms",
+	HttpMethod, RequestOptions, headers from "@std/net/http.ms",
+	request from "@std/net/net.ms",
 	arguments from "@std/os/env.ms",
 )
 
 fn run() Result[Void, Error] {
 	url := ok_or(arguments().first(), Error("invalid input", kind: "EINVAL"))?
 	response := request(
-		HttpMethod.Get,
-		url,
-		options: RequestOptions(headers: headers(), max_bytes: 1048576),
+		HttpMethod.Get, url,
+		options: RequestOptions(headers: headers(), max_bytes: 1048576)
 	)?
 	if response.metadata().status != 200 {
 		return error(Error("invalid data", kind: "EBADMSG"))

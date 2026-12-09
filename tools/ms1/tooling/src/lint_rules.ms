@@ -16,10 +16,8 @@ export fn lint_rules() List[LintRule] {
 			"delete the spaces or tabs at the end of the line; `ms check --only lint --fix` does it",
 		),
 		LintRule(
-			"MSL002",
-			"Missing final newline",
-			false,
-			"end the file with a newline; `ms check --only lint --fix` does it",
+			"MSL002", "Missing final newline", false,
+			"end the file with a newline; `ms check --only lint --fix` does it"
 		),
 		LintRule(
 			"MSL102",
@@ -28,10 +26,8 @@ export fn lint_rules() List[LintRule] {
 			"remove the import or use the name; `ms check --only lint --fix` removes it",
 		),
 		LintRule(
-			"MSL103",
-			"Unreachable statement",
-			false,
-			"delete the statement or the `return`, `break` or `continue` before it",
+			"MSL103", "Unreachable statement", false,
+			"delete the statement or the `return`, `break` or `continue` before it"
 		),
 		LintRule(
 			"MSL106",
@@ -58,22 +54,16 @@ export fn lint_rules() List[LintRule] {
 			"use a trailing `?`, `if value := ... { ... }` with `else { ... }`, or a Result method such as `get_or(default)`, `is_error` or `err`",
 		),
 		LintRule(
-			"MSL110",
-			"get() on a nullable without a default",
-			false,
-			"use `if value := ... { ... }`, or write `get_or(default)`",
+			"MSL110", "get() on a nullable without a default", false,
+			"use `if value := ... { ... }`, or write `get_or(default)`"
 		),
 		LintRule(
-			"MSL111",
-			"Loop that never waits or exits",
-			true,
-			"wait inside the loop (sleep, or wait on a promise or a pipe), or return",
+			"MSL111", "Loop that never waits or exits", true,
+			"wait inside the loop (sleep, or wait on a promise or a pipe), or return"
 		),
 		LintRule(
-			"MSL112",
-			"Unconditional recursion",
-			true,
-			"add a base case that returns before the recursive call",
+			"MSL112", "Unconditional recursion", true,
+			"add a base case that returns before the recursive call"
 		),
 		LintRule(
 			"MSL114",
@@ -106,10 +96,8 @@ export fn lint_rules() List[LintRule] {
 			"write `xs.is_empty()` or `not xs.is_empty()`; `ms check --only lint --fix` does it",
 		),
 		LintRule(
-			"MSL120",
-			"nullable chained after a map get",
-			true,
-			"write `map.get_or(key, default)`; `ms check --only lint --fix` does it",
+			"MSL120", "nullable chained after a map get", true,
+			"write `map.get_or(key, default)`; `ms check --only lint --fix` does it"
 		),
 		LintRule(
 			"MSL121",
@@ -124,46 +112,31 @@ export fn lint_rules() List[LintRule] {
 			"write `for i in start..end { ... }` and drop `i += 1`; `ms check --only lint --fix` does it",
 		),
 		LintRule(
-			"MSL123",
-			"Index loop that only reads xs[i]",
-			false,
-			"write `for item in xs { ... }` and use `item`",
+			"MSL123", "Index loop that only reads xs[i]", false,
+			"write `for item in xs { ... }` and use `item`"
 		),
 		LintRule(
-			"MSL124",
-			"Loop that appends or adds into a fresh accumulator",
-			false,
-			"write `xs.map(x => ...)`, `xs.filter(x => ...)` or `xs.sum()`",
+			"MSL124", "Loop that appends or adds into a fresh accumulator", false,
+			"write `xs.map(x => ...)`, `xs.filter(x => ...)` or `xs.sum()`"
 		),
 		LintRule(
-			"MSL125",
-			"Loop that appends every element",
-			false,
-			"write `out.extend(xs)`",
+			"MSL125", "Loop that appends every element", false, "write `out.extend(xs)`"
 		),
 		LintRule(
-			"MSL126",
-			"Binding returned on the next line",
-			true,
-			"write `return <expression>`",
+			"MSL126", "Binding returned on the next line", true,
+			"write `return <expression>`"
 		),
 		LintRule(
-			"MSL127",
-			"Map entry rebuilt from its own lookup",
-			true,
-			"write `m[k] -= v` (or `+=`, `*=`, `/=`, `%=`)",
+			"MSL127", "Map entry rebuilt from its own lookup", true,
+			"write `m[k] -= v` (or `+=`, `*=`, `/=`, `%=`)"
 		),
 		LintRule(
-			"MSL128",
-			"Final return the end of the function already makes",
-			true,
-			"delete the final `return ok()` (`Void!`) or `return` (`Void`)",
+			"MSL128", "Final return the end of the function already makes", true,
+			"delete the final `return ok()` (`Void!`) or `return` (`Void`)"
 		),
 		LintRule(
-			"MSL129",
-			"Void! outcome ignored with get_or(null)",
-			true,
-			"write `void call()`; `ms check --only lint --fix` does it",
+			"MSL129", "Void! outcome ignored with get_or(null)", true,
+			"write `void call()`; `ms check --only lint --fix` does it"
 		),
 		LintRule(
 			"MSL130",

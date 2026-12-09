@@ -9,17 +9,10 @@ import (
 
 fn check_src(src String) HirModule {
 	graph := ProjectGraph(
-		modules: [
-			Module(
-				id: 0,
-				path: "main.ms",
-				source: src.clone(),
-				ast: parse(0, src),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: false,
-			)
-		],
+		modules: [Module(
+			id: 0, path: "main.ms", source: src.clone(), ast: parse(0, src), deps: [],
+			spec_to_dep: Map[String, UInt32](), is_stdlib: false
+		)],
 		topo_order: [0],
 		path_to_id: Map[String, UInt32](),
 		diags: [],
@@ -101,13 +94,9 @@ test "mismatch hints cover Error from String, null into plain value, and empty c
 		}
 		"""
 	ds_null := diag_lines(src_null)
-	expect_true(
-		ds_null.any(
-			d => d.contains(
-				"null is absent, so it fits only a nullable position"
-			)
-		)
-	)?
+	expect_true(ds_null.any(
+		d => d.contains("null is absent, so it fits only a nullable position")
+	))?
 
 	src_assign := """
 		fn main() Void {
@@ -131,13 +120,11 @@ test "builtin primitive constructors report MS3000 idiom and redeclared Int supp
 		}
 		"""
 	ds_int := diag_lines(src_int)
-	expect_true(
-		ds_int.any(
-			d => d.contains(
-				"MS3000: this type has no source constructor: Int is built in"
-			)
+	expect_true(ds_int.any(
+		d => d.contains(
+			"MS3000: this type has no source constructor: Int is built in"
 		)
-	)?
+	))?
 
 	src_str := """
 		fn main() Void {
@@ -145,13 +132,11 @@ test "builtin primitive constructors report MS3000 idiom and redeclared Int supp
 		}
 		"""
 	ds_str := diag_lines(src_str)
-	expect_true(
-		ds_str.any(
-			d => d.contains(
-				"MS3000: this type has no source constructor: String is built in"
-			)
+	expect_true(ds_str.any(
+		d => d.contains(
+			"MS3000: this type has no source constructor: String is built in"
 		)
-	)?
+	))?
 
 	src_redecl := """
 		type Int {
@@ -189,13 +174,11 @@ test "sized int, uint, uint64, hex int, and float32 literal range diagnostics" {
 			)
 		)
 	)?
-	expect_true(
-		ds.any(
-			d => d.contains(
-				"MS3070: Float literal is outside finite binary32 range"
-			)
+	expect_true(ds.any(
+		d => d.contains(
+			"MS3070: Float literal is outside finite binary32 range"
 		)
-	)?
+	))?
 
 	src_hex := """
 		export fn main() Int {
@@ -204,13 +187,9 @@ test "sized int, uint, uint64, hex int, and float32 literal range diagnostics" {
 		}
 		"""
 	ds_hex := diag_lines(src_hex)
-	expect_true(
-		ds_hex.any(
-			d => d.contains(
-				"MS3070: Int literal is outside signed 64-bit range"
-			)
-		)
-	)?
+	expect_true(ds_hex.any(
+		d => d.contains("MS3070: Int literal is outside signed 64-bit range")
+	))?
 
 	src_u64 := """
 		export fn main() Int {
@@ -222,13 +201,11 @@ test "sized int, uint, uint64, hex int, and float32 literal range diagnostics" {
 		}
 		"""
 	ds_u64 := diag_lines(src_u64)
-	expect_true(
-		ds_u64.any(
-			d => d.contains(
-				"MS3070: literal 18446744073709551616 is out of range for UInt64"
-			)
+	expect_true(ds_u64.any(
+		d => d.contains(
+			"MS3070: literal 18446744073709551616 is out of range for UInt64"
 		)
-	)?
+	))?
 	expect_true(
 		ds_u64.any(
 			d => d.contains("MS3070: literal -1 is out of range for UInt64")
@@ -247,13 +224,11 @@ test "unary plus rejects non-numeric operands and unsigned constant subtraction 
 		}
 		"""
 	ds_pos := diag_lines(src_pos)
-	expect_true(
-		ds_pos.any(
-			d => d.contains(
-				"MS3000: unary + requires a numeric operand, found List[Int]"
-			)
+	expect_true(ds_pos.any(
+		d => d.contains(
+			"MS3000: unary + requires a numeric operand, found List[Int]"
 		)
-	)?
+	))?
 
 	src_sub := """
 		fn main() Void {

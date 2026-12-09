@@ -19,6 +19,7 @@ import (
 	msrt_float32_to_bits,
 	msrt_float_from_bits,
 	msrt_float_to_bits from "@std/internal/bytes.ms",
+	out_of_range from "@std/internal/errors.ms",
 )
 
 // An immutable sequence of bytes, such as `"hello".to_bytes()`. Use `decode_utf8()` to
@@ -98,7 +99,7 @@ The result is a new copy; `view` borrows instead.
 */
 fn Bytes.slice(start, end Int) Bytes! {
 	if start < 0 or end < start or end > self.length() {
-		return error(Error("value out of range", kind: "ERANGE"))
+		return error(out_of_range())
 	}
 	return ok(self.view(start, end).clone())
 }
@@ -161,9 +162,7 @@ fn Bytes.ends_with(suffix Bytes) Bool {
 	return (
 		n <= self.length()
 		and memcmp(
-			self.view(self.length() - n, self.length()).data(),
-			suffix.data(),
-			n,
+			self.view(self.length() - n, self.length()).data(), suffix.data(), n
 		) == 0
 	)
 }
@@ -638,8 +637,7 @@ extern fn msrt_bytesbuilder_append(var builder BytesBuilder, value UInt8) Void
 
 // Appends the bytes of `values` to `builder`.
 extern fn msrt_bytesbuilder_append_bytes(
-	var builder BytesBuilder,
-	hold values Bytes,
+	var builder BytesBuilder, hold values Bytes
 ) Void
 
 // The appended bytes of `builder`, which is left empty.

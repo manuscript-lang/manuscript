@@ -42,12 +42,9 @@ export type Receiver {
 export fn guide_file(path, source String, move ast Ast) GuideFile {
 	lexed := lex(0, source)
 	return GuideFile(
-		path: path.clone(),
-		source: source.clone(),
-		ast: ast,
-		starts: lexed.tokens.starts.clone(),
-		kinds: lexed.tokens.kinds.clone(),
-		lines: source_lines(source),
+		path: path.clone(), source: source.clone(), ast: ast,
+		starts: lexed.tokens.starts.clone(), kinds: lexed.tokens.kinds.clone(),
+		lines: source_lines(source)
 	)
 }
 
@@ -85,9 +82,7 @@ export fn type_text(file GuideFile, node UInt32, recv Receiver) String {
 			}
 			params.append(
 				mode_prefix(mode) + type_text(
-					file,
-					ast.extra[fex + 1 + i],
-					recv,
+					file, ast.extra[fex + 1 + i], recv
 				)
 			)
 		}
@@ -234,9 +229,7 @@ export fn default_text(file GuideFile, name_start, default_node UInt32) String {
 // Whether the written type is optional (`T?`), which makes a parameter or field default
 // to `null`.
 export fn is_optional_type(file GuideFile, node UInt32) Bool {
-	if node == AST_NONE or file.ast.tag(
-		node
-	) != NK_TYPE_REF { return false }
+	if node == AST_NONE or file.ast.tag(node) != NK_TYPE_REF { return false }
 
 	ast := file.ast
 	if ast.lhs(node) == 0 {

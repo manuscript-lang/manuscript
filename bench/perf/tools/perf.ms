@@ -54,9 +54,7 @@ fn select(groups List[Group], names List[String]) List[Group]! {
 
 		for g in groups {
 			if (
-				g.name == name
-				or name == "all"
-				or name == g.area
+				g.name == name or name == "all" or name == g.area
 				or (name == g.kind and name != "probe")
 			) {
 				if g.command != "" { picked.append(g.clone()) }
@@ -79,7 +77,9 @@ fn run_groups(groups List[Group], names List[String], samples Int) Int {
 		return fail("unknown group; `list` shows the names")
 	}
 
-	if picked.is_empty() { return fail("nothing to run: a probe group has no command") }
+	if picked.is_empty() {
+		return fail("nothing to run: a probe group has no command")
+	}
 
 	binary := ms_binary()
 	void set_environment("MS", binary.clone())

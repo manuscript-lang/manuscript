@@ -1,6 +1,7 @@
 import (
 	JsonValue from "@std/data/json.ms",
 
+	invalid_data from "@std/internal/errors.ms",
 	msstd_net_cidr_bytes,
 	msstd_net_cidr_new,
 	msstd_net_ip_bytes,
@@ -121,19 +122,17 @@ export type DnsRecord {
 // `10.1.2.3/8` is `10.0.0.0/8`, and the prefix length has no sign or leading zero.
 export fn parse_cidr(text String) Cidr! {
 	parsed := cidr_parse(text.view_bytes())
-	if parsed == null { return error(Error("invalid data", kind: "EBADMSG")) }
+	if parsed == null { return error(invalid_data()) }
 
-	return ok(
-		msstd_net_cidr_new(
-			pack_addr_bytes(parsed.addr.v6, parsed.bits, parsed.addr.bytes)
-		)
-	)
+	return ok(msstd_net_cidr_new(
+		pack_addr_bytes(parsed.addr.v6, parsed.bits, parsed.addr.bytes)
+	))
 }
 
 // Validates and canonicalizes an IPv4 or IPv6 address.
 export fn parse_ip(text String) IpAddress! {
 	parsed := ip_parse(text.view_bytes())
-	if parsed == null { return error(Error("invalid data", kind: "EBADMSG")) }
+	if parsed == null { return error(invalid_data()) }
 
 	norm := ip_normalize(parsed)
 	return ok(msstd_net_ip_new(pack_addr_bytes(norm.v6, 0, norm.bytes)))

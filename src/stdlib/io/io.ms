@@ -6,6 +6,7 @@ import (
 	adopt from "@std/concurrency/promise.ms",
 	Duration, monotonic from "@std/time.ms",
 
+	resource_closed from "@std/internal/errors.ms",
 	msstd_io_redirect_null, msstd_io_stdout_status from "@std/internal/io.ms",
 	msrt_fd_close,
 	msrt_fd_prep,
@@ -172,7 +173,7 @@ type ClosedSink[T] {
 }
 
 fn var ClosedSink[T].write(move value T) Void! {
-	return error(Error("resource is closed", kind: "EBADF"))
+	return error(resource_closed())
 }
 
 fn var ClosedSink[T].flush() Void! {
@@ -196,6 +197,21 @@ fn prepare_source(var s DescriptorSource) Void {
 	s.nonblock = (mask & 1) != 0
 	s.regular = (mask & 2) != 0
 	s.file_left = left
+}
+
+// What is left of a file of `left` bytes after reading `got`.
+fn remaining(left, got Int) Int {
+	if got < left { return left - got }
+	return 0
+}
+
+// The bytes to ask for in one read: a whole file at once (up to 64 MiB) when the task
+// may read it whole, else 64 KiB.
+fn read_cap(file_left Int) Int {
+	if file_left <= 65536 or not msrt_task_reads_whole() { return 65536 }
+	if file_left < 67108864 { return file_left }
+
+	return 67108864
 }
 
 // Reads chunks from the runtime descriptor `id` (a pipe, socket or file)
@@ -227,33 +243,25 @@ fn var DescriptorSource.next() Bytes?! {
 	prepare_source(self)
 
 	while true {
-		whole := self.file_left > 65536 and msrt_task_reads_whole()
-		cap := if not whole {
-			65536
-		} else if self.file_left < 67108864 {
-			self.file_left
-		} else {
-			67108864
-		}
+		cap := read_cap(self.file_left)
 		check_ready := not self.regular and not self.nonblock
 		var chunk = Bytes()
 		var err = ""
 		kind := msrt_fd_read_step(self.id, cap, check_ready, chunk, err)
 
 		if kind == 0 {
-			got := chunk.length()
-			self.file_left = if got < self.file_left { self.file_left - got } else { 0 }
+			self.file_left = remaining(self.file_left, chunk.length())
 			return ok(chunk)
 		}
 
 		if kind == 1 { return ok(null) }
 		if kind == 3 { return error(Error(err, kind: "EIO")) }
 
-		waited := adopt[Int](msrt_fd_wait(self.id, 1)).wait()
-		if waited.is_error() {
+		waited := msrt_fd_wait(self.id, 1)
+		if waited == 0 { return ok(null) }
+		if waited < 0 {
 			return error(Error("stream: read timed out", kind: "ETIMEDOUT"))
 		}
-		if waited.get() == 0 { return ok(null) }
 	}
 }
 
@@ -283,10 +291,7 @@ fn drain_sink_now(var s DescriptorSink) Bool {
 	while s.out_start < s.out.length() {
 		var step_err = ""
 		w := msrt_fd_write_step(
-			s.id,
-			s.out.view(0, s.out.length()),
-			s.out_start,
-			step_err,
+			s.id, s.out.view(0, s.out.length()), s.out_start, step_err
 		)
 		if w == 0 { return false }
 
@@ -312,7 +317,9 @@ fn flush_sink_pending(var s DescriptorSink) Void! {
 	while s.out_start < s.out.length() {
 		if drain_sink_now(s) { break }
 
-		bits := adopt[Int](msrt_fd_wait(s.id, 2)).wait()?
+		bits := msrt_fd_wait(s.id, 2)
+		if bits == -1 { return error(Error("timed out", kind: "ETIMEDOUT")) }
+		if bits == -2 { return error(Error("cancelled", kind: "ECANCELED")) }
 		if bits == 0 { break }
 	}
 
@@ -362,7 +369,9 @@ fn var DescriptorSink.write(move value Bytes) Void! {
 	self.out.append_bytes(value)
 	if self.out.length() - self.out_start >= 65536 { void drain_sink_now(self) }
 	if not self.err.is_empty() { return error(Error(self.err.clone(), kind: "EIO")) }
-	if self.out.length() - self.out_start > HIGH_WATER { return flush_sink_pending(self) }
+	if self.out.length() - self.out_start > HIGH_WATER {
+		return flush_sink_pending(self)
+	}
 }
 
 // Waits until the queued bytes have been handed to the descriptor; an OS write
@@ -674,8 +683,7 @@ fn move Through[A, B].close() Void! {
 
 // Returns a stream of `transform`'s output over `input`. Closing it closes `input`.
 export fn through[A, B](
-	move input ReadStream[A],
-	move transform Transform[A, B],
+	move input ReadStream[A], move transform Transform[A, B]
 ) ReadStream[B] {
 	return ReadStream[B](Through[A, B](input, transform, [], false))
 }

@@ -62,22 +62,13 @@ test "checks a default that names a function of the declaring module in another 
 	graph := ProjectGraph(
 		modules: [
 			Module(
-				id: 0,
-				path: "lib.ms",
-				source: lib_src.clone(),
-				ast: parse(0, lib_src),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: false,
+				id: 0, path: "lib.ms", source: lib_src.clone(), ast: parse(0, lib_src),
+				deps: [], spec_to_dep: Map[String, UInt32](), is_stdlib: false
 			),
 			Module(
-				id: 1,
-				path: "main.ms",
-				source: main_src.clone(),
-				ast: parse(1, main_src),
-				deps: [0],
-				spec_to_dep: spec_map,
-				is_stdlib: false,
+				id: 1, path: "main.ms", source: main_src.clone(),
+				ast: parse(1, main_src), deps: [0], spec_to_dep: spec_map,
+				is_stdlib: false
 			),
 		],
 		topo_order: [0, 1],
@@ -111,22 +102,13 @@ test "keeps the body of a lambda in a field default" {
 	graph := ProjectGraph(
 		modules: [
 			Module(
-				id: 0,
-				path: "lib.ms",
-				source: lib_src.clone(),
-				ast: parse(0, lib_src),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: false,
+				id: 0, path: "lib.ms", source: lib_src.clone(), ast: parse(0, lib_src),
+				deps: [], spec_to_dep: Map[String, UInt32](), is_stdlib: false
 			),
 			Module(
-				id: 1,
-				path: "main.ms",
-				source: main_src.clone(),
-				ast: parse(1, main_src),
-				deps: [0],
-				spec_to_dep: spec_map,
-				is_stdlib: false,
+				id: 1, path: "main.ms", source: main_src.clone(),
+				ast: parse(1, main_src), deps: [0], spec_to_dep: spec_map,
+				is_stdlib: false
 			),
 		],
 		topo_order: [0, 1],
@@ -243,8 +225,7 @@ test "== on a type with its own equals calls it" {
 		var calls = 0
 		for n in 1..hir.tags.length() {
 			if (
-				hir.tags[n] == HK_CALL
-				and not hir.funcs[hir.a[n].to_int()].synthetic
+				hir.tags[n] == HK_CALL and not hir.funcs[hir.a[n].to_int()].synthetic
 				and hir.spans[n].start >= f.span.start
 				and hir.spans[n].end <= f.span.end
 			) {
@@ -343,32 +324,25 @@ test "only a & result is a borrowed result, not a Result, a nullable or a union"
 
 test "a match over an enum names every case or ends in a catch-all" {
 	head := "enum S {\n\tA\n\tB\n}\n\n"
-	missing := check_ast(
-		parse(
-			0,
-			head
-			+ "fn f(s S) Int {\n\tmatch s {\n\t\tA => return 1\n\t}\n\treturn 0\n}\n",
-		)
-	)
+	missing := check_ast(parse(
+		0,
+		head + "fn f(s S) Int {\n\tmatch s {\n\t\tA => return 1\n\t}\n\treturn 0\n}\n"
+	))
 	expect_equal(missing.diags.length(), 1)?
 	expect_true(missing.diags[0].message.contains("missing cases: B"))?
 
-	every := check_ast(
-		parse(
-			0,
-			head
-			+ "fn f(s S) Int {\n\tmatch s {\n\t\tA => return 1\n\t\tB => return 2\n\t}\n\treturn 0\n}\n",
-		)
-	)
+	every := check_ast(parse(
+		0,
+		head
+		+ "fn f(s S) Int {\n\tmatch s {\n\t\tA => return 1\n\t\tB => return 2\n\t}\n\treturn 0\n}\n",
+	))
 	expect_equal(every.diags.length(), 0)?
 
-	fallback := check_ast(
-		parse(
-			0,
-			head
-			+ "fn f(s S) Int {\n\tmatch s {\n\t\tA => return 1\n\t\t_ => return 2\n\t}\n\treturn 0\n}\n",
-		)
-	)
+	fallback := check_ast(parse(
+		0,
+		head
+		+ "fn f(s S) Int {\n\tmatch s {\n\t\tA => return 1\n\t\t_ => return 2\n\t}\n\treturn 0\n}\n",
+	))
 	expect_equal(fallback.diags.length(), 0)?
 }
 
@@ -393,17 +367,10 @@ test "a generic type instance is shown with its arguments" {
 test "a constant without a written type has its value checked" {
 	src := "X := nope\n"
 	graph := ProjectGraph(
-		modules: [
-			Module(
-				id: 0,
-				path: "main.ms",
-				source: src.clone(),
-				ast: parse(0, src),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: false,
-			)
-		],
+		modules: [Module(
+			id: 0, path: "main.ms", source: src.clone(), ast: parse(0, src), deps: [],
+			spec_to_dep: Map[String, UInt32](), is_stdlib: false
+		)],
 		topo_order: [0],
 		path_to_id: Map[String, UInt32](),
 		diags: [],
@@ -475,7 +442,6 @@ test "an if var entry is put back by a write-back node, not an anonymous pointer
 	"""))
 	expect_equal(hir.diags.length(), 0)?
 	expect_equal(
-		(1..hir.tags.length()).filter(n => hir.tags[n] == HK_WRITEBACK).length(),
-		2,
+		(1..hir.tags.length()).filter(n => hir.tags[n] == HK_WRITEBACK).length(), 2
 	)?
 }

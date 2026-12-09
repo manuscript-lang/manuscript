@@ -21,8 +21,7 @@ fn main() Void {
 
 	sorted := recs.sorted(
 		(
-			a,
-			b,
+			a, b
 		) => if a.score != b.score { b.score - a.score } else { a.name.compare(b.name) }
 	)
 	var check = 0

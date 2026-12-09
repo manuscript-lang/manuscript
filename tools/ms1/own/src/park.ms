@@ -46,30 +46,14 @@ import (
 // and its callers test after the call.
 fn faults_alone(tag UInt8) Bool {
 	return (
-		tag == HK_NEG_CHECKED
-		or tag == HK_ADD_CHECKED
-		or tag == HK_SUB_CHECKED
-		or tag == HK_MUL_CHECKED
-		or tag == HK_DIV_CHECKED
-		or tag == HK_MOD_CHECKED
-		or tag == HK_LIST_GET
-		or tag == HK_LIST_SET
-		or tag == HK_LIST_ELEM_ADDR
-		or tag == HK_MAP_ELEM_ADDR
-		or tag == HK_LIST_INSERT
-		or tag == HK_LIST_REMOVE
-		or tag == HK_LIST_SPLICE
-		or tag == HK_LIST_SORT_CMP
-		or tag == HK_MAP_UPDATE
-		or tag == HK_STR_CONCAT
-		or tag == HK_STR_REPEAT
-		or tag == HK_STR_REPLACE
-		or tag == HK_STR_SPLIT
-		or tag == HK_STR_LOWER
-		or tag == HK_STR_VIEW
-		or tag == HK_STR_SCALAR_AT
-		or tag == HK_BYTES_VIEW
-		or tag == HK_LIST_JOIN
+		tag == HK_NEG_CHECKED or tag == HK_ADD_CHECKED or tag == HK_SUB_CHECKED
+		or tag == HK_MUL_CHECKED or tag == HK_DIV_CHECKED or tag == HK_MOD_CHECKED
+		or tag == HK_LIST_GET or tag == HK_LIST_SET or tag == HK_LIST_ELEM_ADDR
+		or tag == HK_MAP_ELEM_ADDR or tag == HK_LIST_INSERT or tag == HK_LIST_REMOVE
+		or tag == HK_LIST_SPLICE or tag == HK_LIST_SORT_CMP or tag == HK_MAP_UPDATE
+		or tag == HK_STR_CONCAT or tag == HK_STR_REPEAT or tag == HK_STR_REPLACE
+		or tag == HK_STR_SPLIT or tag == HK_STR_LOWER or tag == HK_STR_VIEW
+		or tag == HK_STR_SCALAR_AT or tag == HK_BYTES_VIEW or tag == HK_LIST_JOIN
 		or tag == HK_LIST_REPEAT
 	)
 }

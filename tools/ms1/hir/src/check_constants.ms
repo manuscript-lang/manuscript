@@ -70,10 +70,7 @@ fn Walker.reject(var cx Checker, node UInt32) Void {
 fn Walker.acceptable_all(var cx Checker, from, count Int) Bool {
 	var every = true
 	for i in 0..count {
-		if not self.acceptable(
-			cx,
-			self.ast.extra[from + i],
-		) { every = false }
+		if not self.acceptable(cx, self.ast.extra[from + i]) { every = false }
 	}
 	return every
 }
@@ -83,14 +80,12 @@ fn Walker.acceptable_all(var cx Checker, from, count Int) Bool {
 fn Walker.acceptable(var cx Checker, node UInt32) Bool {
 	tag := self.ast.tag(node)
 	if (
-		tag == NK_INT_LIT
-		or tag == NK_FLOAT_LIT
-		or tag == NK_BOOL_LIT
-		or tag == NK_STR_LIT
-		or tag == NK_FSTR_LIT
-		or tag == NK_NULL_LIT
+		tag == NK_INT_LIT or tag == NK_FLOAT_LIT or tag == NK_BOOL_LIT
+		or tag == NK_STR_LIT or tag == NK_FSTR_LIT or tag == NK_NULL_LIT
 		or tag == NK_VOID_LIT
-	) { return true }
+	) {
+		return true
+	}
 	if tag == NK_UNARY {
 		return self.acceptable(cx, self.ast.rhs(node))
 	}
@@ -124,11 +119,12 @@ fn Walker.acceptable(var cx Checker, node UInt32) Bool {
 			if (
 				kind == null
 				and (
-					self.imported_types.contains(name)
-					or is_prelude_type_name(name)
+					self.imported_types.contains(name) or is_prelude_type_name(name)
 					or is_intrinsic_name(name)
 				)
-			) { return true }
+			) {
+				return true
+			}
 		}
 
 		self.reject(cx, node)
@@ -149,12 +145,8 @@ fn Walker.acceptable(var cx Checker, node UInt32) Bool {
 	}
 
 	if (
-		tag == NK_CALL
-		or tag == NK_CALL_EXPR
-		or tag == NK_INDEX
-		or tag == NK_LAMBDA
-		or tag == NK_MATCH
-		or tag == NK_TYPE_APPLY
+		tag == NK_CALL or tag == NK_CALL_EXPR or tag == NK_INDEX or tag == NK_LAMBDA
+		or tag == NK_MATCH or tag == NK_TYPE_APPLY
 	) {
 		self.reject(cx, node)
 		return false
@@ -169,9 +161,7 @@ fn Walker.references(node UInt32) List[String] {
 
 	if tag == NK_IDENT {
 		name := self.ast.strings.get(self.ast.lhs(node)).clone()
-		return if self.values.contains(
-			name
-		) { [name] } else { [] }
+		return if self.values.contains(name) { [name] } else { [] }
 	}
 
 	if tag == NK_UNARY {
@@ -232,10 +222,8 @@ fn var Walker.visit(var cx Checker, name String) Void {
 
 export fn check_constants(var cx Checker, ast Ast) Void {
 	var walker = Walker(
-		ast: ast.clone(),
-		kinds: Map[String, UInt8](),
-		values: Map[String, UInt32](),
-		decls: Map[String, UInt32](),
+		ast: ast.clone(), kinds: Map[String, UInt8](), values: Map[String, UInt32](),
+		decls: Map[String, UInt32]()
 	)
 
 	for decl in ast.decls {
@@ -274,9 +262,7 @@ export fn check_constants(var cx Checker, ast Ast) Void {
 			continue
 		}
 
-		if ast.lhs(
-			decl
-		) == 0 { continue }
+		if ast.lhs(decl) == 0 { continue }
 		if tag != NK_CONST_DECL and describe(tag).is_empty() { continue }
 
 		name := ast.strings.get(ast.lhs(decl)).clone()
@@ -289,9 +275,7 @@ export fn check_constants(var cx Checker, ast Ast) Void {
 	}
 
 	for decl in ast.decls {
-		if ast.tag(
-			decl
-		) != NK_CONST_DECL or ast.lhs(decl) == 0 { continue }
+		if ast.tag(decl) != NK_CONST_DECL or ast.lhs(decl) == 0 { continue }
 
 		void walker.acceptable(cx, ast.extra[ast.rhs(decl).to_int() + 2])
 	}

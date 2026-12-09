@@ -52,9 +52,8 @@ export fn repr[T](value T) String {
 // `null` when it returns normally.
 export fn catch_fault(operation fn() Void, site String = caller_frame()) String? {
 	result := promise(
-		() => ok(operation()),
-		options: PromiseOptions(placement: Placement.Here),
-		site: site,
+		() => ok(operation()), options: PromiseOptions(placement: Placement.Here),
+		site: site
 	).wait()
 	if not result.is_error() { return null }
 
@@ -87,9 +86,7 @@ export fn expect_equal[T Equal](actual, expected T, site String = caller_site())
 
 // Fails when `actual` and `expected` are equal under `Equal`.
 export fn expect_not_equal[T Equal](
-	actual,
-	expected T,
-	site String = caller_site(),
+	actual, expected T, site String = caller_site()
 ) Void! {
 	if actual != expected { return ok() }
 	return error(failure(f"expected different values, got {repr(actual)}", site))
@@ -99,16 +96,12 @@ export fn expect_not_equal[T Equal](
 // `tolerance`, which must be finite and not negative. NaN fails; identical infinities
 // pass.
 export fn expect_close(
-	actual,
-	expected,
-	tolerance Float,
-	site String = caller_site(),
+	actual, expected, tolerance Float, site String = caller_site()
 ) Void! {
 	if not (tolerance >= 0.0 and tolerance - tolerance == 0.0) {
 		return error(
 			failure(
-				"expect_close: tolerance must be finite and nonnegative",
-				site,
+				"expect_close: tolerance must be finite and nonnegative", site
 			)
 		)
 	}
@@ -120,20 +113,15 @@ export fn expect_close(
 	}
 	if spread <= tolerance { return ok() }
 
-	return error(
-		failure(
-			f"expected {repr(expected)} within {repr(tolerance)}, got {repr(actual)}",
-			site,
-		)
-	)
+	return error(failure(
+		f"expected {repr(expected)} within {repr(tolerance)}, got {repr(actual)}", site
+	))
 }
 
 // Fails unless `actual` contains `expected` as an exact substring, without Unicode
 // normalization.
 export fn expect_contains(actual, expected String, site String = caller_site()) Void! {
-	if actual.contains(
-		expected
-	) { return ok() }
+	if actual.contains(expected) { return ok() }
 	return error(failure(f"expected {repr(actual)} to contain {repr(expected)}", site))
 }
 
@@ -146,7 +134,9 @@ export fn expect_value[T](move actual T?, site String = caller_site()) T! {
 // Fails when a value is present; passes on `null`.
 export fn expect_null[T](actual T?, site String = caller_site()) Void! {
 	value := actual
-	if value != null { return error(failure(f"expected null, got {repr(value)}", site)) }
+	if value != null {
+		return error(failure(f"expected null, got {repr(value)}", site))
+	}
 }
 
 // Fails on an error, showing it; otherwise returns the `ok` payload.
@@ -173,8 +163,7 @@ export fn expect_fault(operation fn() Void, site String = caller_site()) String!
 
 	return error(
 		failure(
-			"expected a programming fault, operation returned normally",
-			site,
+			"expected a programming fault, operation returned normally", site
 		)
 	)
 }

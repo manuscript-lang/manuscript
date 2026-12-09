@@ -35,11 +35,7 @@ fn has_bad_character(name String) Bool {
 
 // Whether Windows can create a file or directory called `name`.
 fn portable_name(name String) Bool {
-	if name.ends_with(
-		"."
-	) or name.ends_with(
-		" "
-	) { return false }
+	if name.ends_with(".") or name.ends_with(" ") { return false }
 	return not has_bad_character(name) and not is_reserved(name)
 }
 
@@ -58,20 +54,16 @@ fn check_entry(key, entry String) String! {
 	cut := entry.split_once("\t")
 	if cut == null { return ok("") }
 	if cut.before.starts_with("120000 ") {
-		return error(
-			Error(
-				f"package {key}: package contains the symbolic link {cut.after}; a package holds regular files only"
-			)
-		)
+		return error(Error(
+			f"package {key}: package contains the symbolic link {cut.after}; a package holds regular files only"
+		))
 	}
 
 	part := unportable_part(cut.after)
 	if part != null {
-		return error(
-			Error(
-				f"package {key}: {cut.after} has the name \"{part}\", which Windows cannot create; rename it"
-			)
-		)
+		return error(Error(
+			f"package {key}: {cut.after} has the name \"{part}\", which Windows cannot create; rename it"
+		))
 	}
 
 	return ok(cut.after.clone())
@@ -90,11 +82,9 @@ export fn reject_unportable(key, directory, protocols String) Void! {
 		lowered := path.lower()
 		earlier := seen.get(lowered)
 		if earlier != null {
-			return error(
-				Error(
-					f"package {key}: {earlier} and {path} differ only by letter case, so one overwrites the other on macOS and Windows; rename one"
-				)
-			)
+			return error(Error(
+				f"package {key}: {earlier} and {path} differ only by letter case, so one overwrites the other on macOS and Windows; rename one"
+			))
 		}
 
 		seen.add(lowered, path)
@@ -109,11 +99,9 @@ fn check_top_level(key, directory String) Void! {
 	)?
 	reserved := entries.find(entry => entry.name.starts_with("@"))
 	if reserved != null {
-		return error(
-			Error(
-				f"package {key} has a top-level \"{reserved.name}\"; rename it, names starting with @ are reserved for packages"
-			)
-		)
+		return error(Error(
+			f"package {key} has a top-level \"{reserved.name}\"; rename it, names starting with @ are reserved for packages"
+		))
 	}
 }
 
@@ -133,11 +121,9 @@ export fn validate_package(key, directory String) Void! {
 		)
 	)?
 	if not manifest.entry.is_empty() {
-		return error(
-			Error(
-				f"package {key} has an entry; a package is a library, so remove entry"
-			)
-		)
+		return error(Error(
+			f"package {key} has an entry; a package is a library, so remove entry"
+		))
 	}
 	if not manifest.embeds.is_empty() {
 		return error(

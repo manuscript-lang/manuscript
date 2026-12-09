@@ -43,89 +43,30 @@ export type Error {
 }
 
 // The runtime reports a failed native as a status number; lowering builds the `Error`
-// from these rows (`// ms: status <number> <kind> <words>`). The message is `<words>`,
+// from the rows of `STATUS_ROWS` (`<number> <kind> <words>`). The message is `<words>`,
 // or `<words>: <text>` when the native explained itself, and `-` words mean the
 // native's own text is the whole message. A module that words a status differently
 // declares `// ms: words <number> <words>` at the top of its file, covering the externs
 // that file declares.
-// ms: status 1 EINVAL invalid input
-// ms: status 2 ERANGE value out of range
-// ms: status 3 EOVERFLOW limit exceeded
-// ms: status 4 EBADMSG invalid data
-// ms: status 5 ENOENT not found
-// ms: status 6 EEXIST already exists
-// ms: status 7 ENOTEMPTY directory not empty
-// ms: status 8 EACCES permission denied
-// ms: status 9 ENOTSUP operation not supported
-// ms: status 10 EBADF resource is closed
-// ms: status 11 EIO -
-// ms: status 12 EAGAIN service unavailable
-// ms: status 13 ETIMEDOUT operation timed out
-// ms: status 14 EOVERFLOW output limit exceeded
-// ms: status 15 ENOTTY not a terminal
-// ms: status 17 EBUSY resource is busy
-// ms: status 18 EAUTH authentication failed
-// ms: status 19 ENAMETOOLONG file name too long
-// ms: status 20 ELOOP too many symbolic links
-// ms: status 21 ENOSPC no space left on device
-// ms: status 22 EROFS read-only file system
-// ms: status 23 EXDEV cross-device link
-// ms: status 24 EMFILE too many open files
+
+STATUS_ROWS := "1 EINVAL invalid input\n2 ERANGE value out of range\n3 EOVERFLOW limit exceeded\n4 EBADMSG invalid data\n5 ENOENT not found\n6 EEXIST already exists\n7 ENOTEMPTY directory not empty\n8 EACCES permission denied\n9 ENOTSUP operation not supported\n10 EBADF resource is closed\n11 EIO -\n12 EAGAIN service unavailable\n13 ETIMEDOUT operation timed out\n14 EOVERFLOW output limit exceeded\n15 ENOTTY not a terminal\n17 EBUSY resource is busy\n18 EAUTH authentication failed\n19 ENAMETOOLONG file name too long\n20 ELOOP too many symbolic links\n21 ENOSPC no space left on device\n22 EROFS read-only file system\n23 EXDEV cross-device link\n24 EMFILE too many open files\n"
+
+// The `<kind> <words>` row of a status; an unknown status is an authentication failure.
+fn status_row(status Int) String {
+	return override_words(STATUS_ROWS, status) or "EAUTH authentication failed"
+}
 
 // The kind of the `Error` a runtime status stands for (see the rows above).
 fn status_kind(status Int) String {
-	if status == 1 { return "EINVAL" }
-	if status == 2 { return "ERANGE" }
-	if status == 3 { return "EOVERFLOW" }
-	if status == 4 { return "EBADMSG" }
-	if status == 5 { return "ENOENT" }
-	if status == 6 { return "EEXIST" }
-	if status == 7 { return "ENOTEMPTY" }
-	if status == 8 { return "EACCES" }
-	if status == 9 { return "ENOTSUP" }
-	if status == 10 { return "EBADF" }
-	if status == 11 { return "EIO" }
-	if status == 12 { return "EAGAIN" }
-	if status == 13 { return "ETIMEDOUT" }
-	if status == 14 { return "EOVERFLOW" }
-	if status == 15 { return "ENOTTY" }
-	if status == 17 { return "EBUSY" }
-	if status == 19 { return "ENAMETOOLONG" }
-	if status == 20 { return "ELOOP" }
-	if status == 21 { return "ENOSPC" }
-	if status == 22 { return "EROFS" }
-	if status == 23 { return "EXDEV" }
-	if status == 24 { return "EMFILE" }
-
-	return "EAUTH"
+	row := status_row(status)
+	return row.split(" ")[0].clone()
 }
 
 // The words of a status; `-` means the native's own text is the whole message.
 fn status_words(status Int) String {
-	if status == 1 { return "invalid input" }
-	if status == 2 { return "value out of range" }
-	if status == 3 { return "limit exceeded" }
-	if status == 4 { return "invalid data" }
-	if status == 5 { return "not found" }
-	if status == 6 { return "already exists" }
-	if status == 7 { return "directory not empty" }
-	if status == 8 { return "permission denied" }
-	if status == 9 { return "operation not supported" }
-	if status == 10 { return "resource is closed" }
-	if status == 11 { return "-" }
-	if status == 12 { return "service unavailable" }
-	if status == 13 { return "operation timed out" }
-	if status == 14 { return "output limit exceeded" }
-	if status == 15 { return "not a terminal" }
-	if status == 17 { return "resource is busy" }
-	if status == 19 { return "file name too long" }
-	if status == 20 { return "too many symbolic links" }
-	if status == 21 { return "no space left on device" }
-	if status == 22 { return "read-only file system" }
-	if status == 23 { return "cross-device link" }
-	if status == 24 { return "too many open files" }
-
-	return "authentication failed"
+	row := status_row(status)
+	words := row.cut_prefix(f"{status_kind(status)} ") or row
+	return words.clone()
 }
 
 // The `Error` of a failed runtime native: `status` is the native's status number,
@@ -217,10 +158,7 @@ extern fn msrt_list_replace_check(length, index Int) Void
 // Replaces `count` elements of `list` from `start` with those of `replacement`, which
 // the call consumes.
 export extern fn msrt_list_splice[T](
-	var list List[T],
-	start,
-	count Int,
-	move replacement List[T],
+	var list List[T], start, count Int, move replacement List[T]
 ) Void
 
 // Whether `count` elements fit in a list of `length` elements from `start`; faults when
@@ -230,10 +168,7 @@ extern fn msrt_list_splice_check(length, start, count Int) Void
 // Removes `count` elements of `list` from `start`, puts those of `replacement` in their
 // place and returns the removed ones in a list, for the caller to close.
 export extern fn msrt_list_splice_take[T](
-	var list List[T],
-	start,
-	count Int,
-	move replacement List[T],
+	var list List[T], start, count Int, move replacement List[T]
 ) List[T]
 
 // Removes the element of `list` at `index` and returns it in a list of one, for the
@@ -741,9 +676,7 @@ extern fn msrt_map_reserve[K Hashable, V](var map Map[K, V], extra Int) Void
 
 // Stores `value` under `key` only when the key is absent; the map takes both.
 extern fn msrt_map_add_default[K Hashable, V](
-	var map Map[K, V],
-	move key K,
-	move value V,
+	var map Map[K, V], move key K, move value V
 ) Void
 
 // Removes every entry.
@@ -788,9 +721,7 @@ extern fn msrt_map_merge[K Hashable, V](var map Map[K, V], hold other Map[K, V])
 extern fn msrt_map_remove_take[K Hashable, V](var map Map[K, V], key K) List[V]
 
 extern fn msrt_map_add_take[K Hashable, V](
-	var map Map[K, V],
-	move key K,
-	move value V,
+	var map Map[K, V], move key K, move value V
 ) List[V]
 
 extern fn msrt_map_clear_take[K Hashable, V](var map Map[K, V]) List[V]

@@ -21,17 +21,13 @@ static const MsFloatFormat binary32_format = {.mantissa_bits = 23, .bias = 127};
 
 /* Floor of a scaled product, by a shift of a signed value: the compilers we build with shift arithmetically.
  */
-static int floor_log10_pow2(int e) {
-  return (int)(((int64_t)e * INT64_C(677859288149821)) >> 51);
-}
+static int floor_log10_pow2(int e) { return (int)(((int64_t)e * INT64_C(677859288149821)) >> 51); }
 
 static int floor_log10_three_quarters_pow2(int e) {
   return (int)(((int64_t)e * INT64_C(677859288149821) - INT64_C(281337023816645)) >> 51);
 }
 
-static int floor_log2_pow10(int e) {
-  return (int)(((int64_t)e * INT64_C(935039633142891)) >> 48);
-}
+static int floor_log2_pow10(int e) { return (int)(((int64_t)e * INT64_C(935039633142891)) >> 48); }
 
 /* g * cp / 2^127 rounded to odd, where g = g1 * 2^63 + g0. */
 static uint64_t round_to_odd(uint64_t g1, uint64_t g0, uint64_t cp) {
@@ -57,13 +53,9 @@ static MsBinaryValue split_binary(uint64_t bits, MsFloatFormat format) {
   const int biased = (int)((bits >> format.mantissa_bits) & 0x7ff); /* the sign bit is already clear */
   const uint64_t fraction = bits & (c_min - 1);
   const int q_min = 1 - format.bias - format.mantissa_bits;
-  if (biased == 0) {
-    return (MsBinaryValue){.q = q_min, .c = fraction, .q_min = q_min, .c_min = c_min};
-  }
-  return (MsBinaryValue){.q = biased - format.bias - format.mantissa_bits,
-                         .c = fraction | c_min,
-                         .q_min = q_min,
-                         .c_min = c_min};
+  if (biased == 0) return (MsBinaryValue){.q = q_min, .c = fraction, .q_min = q_min, .c_min = c_min};
+  return (MsBinaryValue){
+      .q = biased - format.bias - format.mantissa_bits, .c = fraction | c_min, .q_min = q_min, .c_min = c_min};
 }
 
 /* The decimal d * 10^exponent nearest to the value among the shortest ones that round to it (an exact tie
@@ -78,9 +70,7 @@ MS_NODISCARD static bool schubfach(MsBinaryValue value, uint64_t *digits, int *e
   const int k = lower_gap_is_half ? floor_log10_three_quarters_pow2(value.q) : floor_log10_pow2(value.q);
   const int shift = value.q + floor_log2_pow10(-k) + 2;
   const int table_index = k - MS_FLOAT_K_MIN;
-  if (table_index < 0 || (size_t)table_index >= MS_COUNT_OF(ms_float_g) || shift < 0 || shift > 8) {
-    return false;
-  }
+  if (table_index < 0 || (size_t)table_index >= MS_COUNT_OF(ms_float_g) || shift < 0 || shift > 8) return false;
   const uint64_t g1 = ms_float_g[table_index][0];
   const uint64_t g0 = ms_float_g[table_index][1];
   const uint64_t vb = round_to_odd(g1, g0, cb << shift);
@@ -133,16 +123,12 @@ static void digits_of_unsigned(uint64_t value, int exponent_of_last_digit, MsDig
 MS_NODISCARD static bool shortest_digits(uint64_t bits, MsFloatFormat format, MsDigits *out) {
   uint64_t scaled = 0;
   int exponent = 0;
-  if (!schubfach(split_binary(bits, format), &scaled, &exponent)) {
-    return false;
-  }
+  if (!schubfach(split_binary(bits, format), &scaled, &exponent)) return false;
   /* Strip trailing zeros in chunks (8, then 4/2/1 in 32-bit math) so short decimals do not format
    * up to 16 trailing zeros only to discard them. */
   while (scaled >= UINT64_C(100000000)) {
     const uint64_t q = scaled / UINT64_C(100000000);
-    if (scaled - q * UINT64_C(100000000) != 0) {
-      break;
-    }
+    if (scaled - q * UINT64_C(100000000) != 0) break;
     scaled = q;
     exponent += 8;
   }
@@ -175,13 +161,12 @@ MS_NODISCARD static bool shortest_digits(uint64_t bits, MsFloatFormat format, Ms
 void ms_fmt_put_plain(MsFmtSink *sink, MsSpan digits, int exponent) {
   const int point = exponent + 1; /* digits before the decimal point */
   size_t total = 0;
-  if (point <= 0) {
+  if (point <= 0)
     total = (size_t)(2 - point) + digits.len;
-  } else if ((size_t)point >= digits.len) {
+  else if ((size_t)point >= digits.len)
     total = (size_t)point;
-  } else {
+  else
     total = digits.len + 1;
-  }
   if (sink->overflowed || sink->buffer.ptr == NULL || total > sink->buffer.len - sink->length) {
     sink->overflowed = true;
     return;
@@ -191,20 +176,12 @@ void ms_fmt_put_plain(MsFmtSink *sink, MsSpan digits, int exponent) {
     dst[0] = '0';
     dst[1] = '.';
     const size_t zeros = (size_t)-point;
-    if (zeros != 0) {
-      __builtin_memset(dst + 2, '0', zeros);
-    }
-    if (digits.len != 0) {
-      __builtin_memcpy(dst + 2 + zeros, digits.ptr, digits.len);
-    }
+    if (zeros != 0) __builtin_memset(dst + 2, '0', zeros);
+    if (digits.len != 0) __builtin_memcpy(dst + 2 + zeros, digits.ptr, digits.len);
   } else if ((size_t)point >= digits.len) {
-    if (digits.len != 0) {
-      __builtin_memcpy(dst, digits.ptr, digits.len);
-    }
+    if (digits.len != 0) __builtin_memcpy(dst, digits.ptr, digits.len);
     const size_t zeros = (size_t)point - digits.len;
-    if (zeros != 0) {
-      __builtin_memset(dst + digits.len, '0', zeros);
-    }
+    if (zeros != 0) __builtin_memset(dst + digits.len, '0', zeros);
   } else {
     const size_t before = (size_t)point;
     __builtin_memcpy(dst, digits.ptr, before);
@@ -221,27 +198,20 @@ static void sink_put_scientific(MsFmtSink *sink, MsSpan digits, int exponent) {
     ms_fmt_sink_put(sink, ms_span_of(digits.ptr + 1, digits.len - 1));
   }
   ms_fmt_sink_put_byte(sink, 'e');
-  if (exponent >= 0) {
-    ms_fmt_sink_put_byte(sink, '+');
-  }
+  if (exponent >= 0) ms_fmt_sink_put_byte(sink, '+');
   ms_fmt_sink_put_signed(sink, exponent);
 }
 
 /* The digits as the shortest float text, trailing zeros dropped first. */
 static void sink_put_decimal_text(MsFmtSink *sink, const MsDigits *digits, bool negative) {
   size_t length = digits->length;
-  while (length > 1 && digits->text[length - 1] == '0') {
-    length--;
-  }
+  while (length > 1 && digits->text[length - 1] == '0') length--;
   const MsSpan significant = ms_span_of(digits->text, length);
-  if (negative) {
-    ms_fmt_sink_put_byte(sink, '-');
-  }
-  if (digits->exponent >= MS_FMT_PLAIN_EXPONENT_MIN && digits->exponent <= MS_PLAIN_EXPONENT_MAX) {
+  if (negative) ms_fmt_sink_put_byte(sink, '-');
+  if (digits->exponent >= MS_FMT_PLAIN_EXPONENT_MIN && digits->exponent <= MS_PLAIN_EXPONENT_MAX)
     ms_fmt_put_plain(sink, significant, digits->exponent);
-  } else {
+  else
     sink_put_scientific(sink, significant, digits->exponent);
-  }
 }
 
 static uint32_t float_bits(float value) {
@@ -252,13 +222,12 @@ static uint32_t float_bits(float value) {
 
 /* NaN, an infinity or a zero: the values with fixed text, given sign and magnitude bits of a double. */
 static void sink_put_special_bits(MsFmtSink *sink, uint64_t abs_bits, bool negative) {
-  if (abs_bits == 0) {
+  if (abs_bits == 0)
     ms_fmt_sink_put_text(sink, negative ? "-0" : "0");
-  } else if (abs_bits == UINT64_C(0x7ff0000000000000)) {
+  else if (abs_bits == UINT64_C(0x7ff0000000000000))
     ms_fmt_sink_put_text(sink, negative ? "-Infinity" : "Infinity");
-  } else {
+  else
     ms_fmt_sink_put_text(sink, "NaN");
-  }
 }
 
 /* IEEE 754 binary64 encoding of 2^53 (9007199254740992.0): every integral magnitude below this is exact. */
@@ -274,11 +243,10 @@ bool ms_fmt_put_float(MsFmtSink *sink, double value) {
   }
   MsDigits digits;
   const double magnitude = negative ? -value : value;
-  if (abs_bits < MS_EXACT_INTEGER_BITS && magnitude == (double)(int64_t)magnitude) {
+  if (abs_bits < MS_EXACT_INTEGER_BITS && magnitude == (double)(int64_t)magnitude)
     digits_of_unsigned((uint64_t)magnitude, 0, &digits);
-  } else if (!shortest_digits(abs_bits, binary64_format, &digits)) {
+  else if (!shortest_digits(abs_bits, binary64_format, &digits))
     return false;
-  }
   sink_put_decimal_text(sink, &digits, negative);
   return true;
 }
@@ -296,15 +264,12 @@ bool ms_fmt_float32(double value, uint8_t *out, size_t capacity, size_t *length)
   const uint32_t abs_bits = bits & 0x7fffffffu;
   if (abs_bits == 0 || abs_bits >= 0x7f800000u) {
     const uint64_t wide =
-        abs_bits == 0 ? 0
-                      : (abs_bits == 0x7f800000u ? UINT64_C(0x7ff0000000000000) : UINT64_C(0x7ff8000000000000));
+        abs_bits == 0 ? 0 : (abs_bits == 0x7f800000u ? UINT64_C(0x7ff0000000000000) : UINT64_C(0x7ff8000000000000));
     sink_put_special_bits(&sink, wide, negative);
     return ms_fmt_sink_finish(&sink, length);
   }
   MsDigits digits;
-  if (!shortest_digits(abs_bits, binary32_format, &digits)) {
-    return false;
-  }
+  if (!shortest_digits(abs_bits, binary32_format, &digits)) return false;
   sink_put_decimal_text(&sink, &digits, negative);
   return ms_fmt_sink_finish(&sink, length);
 }

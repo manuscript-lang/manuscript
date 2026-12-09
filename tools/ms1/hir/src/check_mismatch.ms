@@ -47,8 +47,7 @@ fn is_error_struct(cx Checker, ty UInt32) Bool {
 
 	sid := struct_idx(ty)
 	return (
-		sid >= 0
-		and sid < cx.hir.structs.length()
+		sid >= 0 and sid < cx.hir.structs.length()
 		and declared_name(cx.hir.structs[sid].name) == "Error"
 	)
 }
@@ -115,9 +114,7 @@ fn has_generic_operation(cx Checker, contract UInt32) Bool {
 
 fn is_source_concrete(cx Checker, ty UInt32) Bool {
 	if is_struct_ty(ty) {
-		if cx.iface_types.contains(
-			ty
-		) or cx.is_free_type_variable(ty) { return false }
+		if cx.iface_types.contains(ty) or cx.is_free_type_variable(ty) { return false }
 
 		sid := struct_idx(ty)
 		if sid < 0 or sid >= cx.struct_decl_nodes.length() { return false }
@@ -125,8 +122,7 @@ fn is_source_concrete(cx Checker, ty UInt32) Bool {
 		base := cx.hir.structs[sid].generic_base
 		base_sid := if base == null { sid } else { (base or 0).to_int() }
 		return (
-			base_sid >= 0
-			and base_sid < cx.struct_decl_nodes.length()
+			base_sid >= 0 and base_sid < cx.struct_decl_nodes.length()
 			and cx.struct_decl_nodes[base_sid] != AST_NONE
 		)
 	}
@@ -182,9 +178,7 @@ export fn shape_gap(cx Checker, receiver, contract UInt32) String? {
 
 			if (
 				have.param_types[pi] != bind_self(
-					op.param_types[pi],
-					contract,
-					receiver,
+					op.param_types[pi], contract, receiver
 				)
 			) {
 				matches = false
@@ -194,12 +188,7 @@ export fn shape_gap(cx Checker, receiver, contract UInt32) String? {
 		if not matches {
 			params := (1..op.param_types.length()).map(
 				pi => type_show(
-					cx.hir,
-					bind_self(
-						op.param_types[pi],
-						contract,
-						receiver,
-					),
+					cx.hir, bind_self(op.param_types[pi], contract, receiver)
 				)
 			)
 			return f"{mname} must be declared as fn {mname}({params.join(", ")}) {type_show(cx.hir, want_ret)}"
@@ -267,8 +256,7 @@ fn hints(cx Checker, actual, expected UInt32) String {
 			exp_file := cx.type_home_file(expected)
 			act_file := cx.type_home_file(actual)
 			if (
-				not exp_file.is_empty()
-				and not act_file.is_empty()
+				not exp_file.is_empty() and not act_file.is_empty()
 				and exp_file != act_file
 			) {
 				extra = f"; these are two different types both named {exp_name}: the expected one is declared in {exp_file}, the found one is declared in {act_file}"
@@ -277,8 +265,7 @@ fn hints(cx Checker, actual, expected UInt32) String {
 	}
 
 	if (
-		cx.iface_types.contains(expected)
-		and not cx.is_free_type_variable(expected)
+		cx.iface_types.contains(expected) and not cx.is_free_type_variable(expected)
 		and actual != TY_ERROR
 	) {
 		return f"{out}{extra}{interface_hint(cx, actual, expected)}"
@@ -290,22 +277,14 @@ fn hints(cx Checker, actual, expected UInt32) String {
 fn is_atomic(ast Ast, node UInt32) Bool {
 	tag := ast.tag(node)
 	return (
-		tag == NK_IDENT
-		or tag == NK_MEMBER
-		or tag == NK_CALL
-		or tag == NK_CALL_EXPR
+		tag == NK_IDENT or tag == NK_MEMBER or tag == NK_CALL or tag == NK_CALL_EXPR
 		or tag == NK_INDEX
 	)
 }
 
 // Reports `expr` of type `actual` where `expected` is wanted, in the named context.
 export fn report_mismatch(
-	var cx Checker,
-	ast Ast,
-	expr,
-	expected,
-	actual UInt32,
-	context String,
+	var cx Checker, ast Ast, expr, expected, actual UInt32, context String
 ) Void {
 	at := cx.hir.diags.length()
 	ctx_part := if context.is_empty() { "" } else { f" (in {context})" }

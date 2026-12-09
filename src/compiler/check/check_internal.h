@@ -78,6 +78,10 @@ void ms_facts_init(MsFacts *facts, MsArena *arena, uint32_t module, uint32_t nod
 void ms_facts_add_call(MsFacts *facts, const MsCall *call);
 void ms_facts_add_conversion(MsFacts *facts, const MsConversion *conversion);
 void ms_facts_finish(MsFacts *facts);
+/* Rebuilds `call_at` for the calls as they stand (sorted, one per node). */
+void ms_facts_index_calls(MsFacts *facts);
+/* Marks in `conversion_bits` the conversions added since the last call (the list sorted by node). */
+void ms_facts_index_conversions(MsFacts *facts);
 const MsModule *ms_check_clone_for_deferral(MsCheckProgram *program, const MsModule *tree);
 void ms_check_lazy_std_free(MsCheckProgram *program);
 

@@ -188,10 +188,7 @@ fn main() Void {
 	b := xs.clone()
 	t = monotonic()
 	report(
-		"source-map",
-		n,
-		t,
-		drain(MapSource(ListSource(b, 0), x => x + 1)).get_or(-1),
+		"source-map", n, t, drain(MapSource(ListSource(b, 0), x => x + 1)).get_or(-1)
 	)
 
 	c := xs.clone()

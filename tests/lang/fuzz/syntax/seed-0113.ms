@@ -18,8 +18,7 @@ export fn main() Int {
 
 	b3 := (
 		"emoji 😀".reverse().reverse() == (
-			(f"{(9 * (-30))}:" + "naïve")
-			+ ("héllo" + "quote\"d")
+			(f"{(9 * (-30))}:" + "naïve") + ("héllo" + "quote\"d")
 		)
 	)
 	say(f"b3 = {b3}")

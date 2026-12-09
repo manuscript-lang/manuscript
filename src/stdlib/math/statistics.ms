@@ -210,29 +210,22 @@ export fn stdev(values List[Float]) Float? {
 	return null
 }
 
-// Preserve ordinary rounding; avoid requiring the squared result to fit for extreme
-// finite inputs.
-fn deviation_from_variance(
-	values List[Float],
-	spread_squared Float,
-	correction Int,
-) Float {
-	ordinary := sqrt(spread_squared)
-	if spread_squared.is_finite() and spread_squared >= 2.2250738585072014e-308 {
-		return ordinary
-	}
-
+// The greatest absolute value, or null when any value is not finite.
+fn greatest_finite_magnitude(values List[Float]) Float? {
 	var scale = 0.0
 
 	for value in values {
-		if not value.is_finite() { return ordinary }
+		if not value.is_finite() { return null }
 
 		scale = scale.max(value.abs())
 	}
 
-	if scale == 0.0 { return 0.0 }
+	return scale
+}
 
-	exponent := frexp(scale).exponent
+// The deviation of `values` after scaling them by 2^-exponent so squares cannot
+// underflow.
+fn scaled_deviation(values List[Float], exponent, correction Int) Float {
 	origin := ldexp(values[0], -exponent)
 	var total = DeviationSum()
 	for value in values {
@@ -247,7 +240,25 @@ fn deviation_from_variance(
 		squares.add(delta * delta)
 	}
 
-	normalized := sqrt(squares.value() / (values.length() - correction).to_float())
+	return sqrt(squares.value() / (values.length() - correction).to_float())
+}
+
+// Preserve ordinary rounding; avoid requiring the squared result to fit for extreme
+// finite inputs.
+fn deviation_from_variance(
+	values List[Float], spread_squared Float, correction Int
+) Float {
+	ordinary := sqrt(spread_squared)
+	if spread_squared.is_finite() and spread_squared >= 2.2250738585072014e-308 {
+		return ordinary
+	}
+
+	scale := greatest_finite_magnitude(values)
+	if scale == null { return ordinary }
+	if scale == 0.0 { return 0.0 }
+
+	exponent := frexp(scale).exponent
+	normalized := scaled_deviation(values, exponent, correction)
 	result := ldexp(normalized, exponent)
 
 	// Population deviation cannot exceed the greatest input magnitude.
@@ -383,13 +394,10 @@ export fn quantiles(values List[Float], parts Int) List[Float] {
 
 	for i in 1..parts {
 		numerator := i * span
-		cuts.append(
-			interpolate_sorted(
-				ordered,
-				numerator / parts,
-				(numerator % parts).to_float() / parts.to_float(),
-			)
-		)
+		cuts.append(interpolate_sorted(
+			ordered, numerator / parts,
+			(numerator % parts).to_float() / parts.to_float()
+		))
 	}
 
 	return cuts
@@ -406,51 +414,60 @@ export fn bin_counts(values List[Float], bins Int) BinCounts? {
 
 	low := values.min() or 0.0
 	high := values.max() or 0.0
-
-	// A range beyond the Float maximum (or an infinite end) is measured in halves so
-	// the width stays finite where it can.
-	halved := not (high - low).is_finite()
-	origin := if halved { low / 2.0 } else { low }
-	width := (if halved { high / 2.0 - origin } else { high - low }) / bins.to_float()
-
-	if (
-		low < high
-		and low.is_finite()
-		and high.is_finite()
-		and width < 2.2250738585072014e-308
-	) {
-		var finite = true
-		for value in values {
-			if not value.is_finite() { finite = false }
-		}
-		if finite {
-			return BinCounts(
-				low: low,
-				high: high,
-				counts: exact_bin_counts(values, low, high, bins),
-			)
-		}
+	if needs_exact_bins(values, low, high, bins) {
+		return BinCounts(
+			low: low, high: high, counts: exact_bin_counts(values, low, high, bins)
+		)
 	}
 
+	return BinCounts(
+		low: low, high: high, counts: float_bin_counts(values, low, high, bins)
+	)
+}
+
+// Whether the bin width is so small it is subnormal, so floating-point binning would
+// lose boundaries: only a finite range of finite values qualifies.
+fn needs_exact_bins(values List[Float], low, high Float, bins Int) Bool {
+	if low >= high or not low.is_finite() or not high.is_finite() { return false }
+
+	// A range beyond the Float maximum is measured in halves so the width stays finite.
+	width := bin_width(low, high, bins)
+	if width >= 2.2250738585072014e-308 { return false }
+
+	return values.all(value => value.is_finite())
+}
+
+// The width of one of `bins` bins over [low, high]; the range is measured in halves
+// when it exceeds the Float maximum or an end is infinite.
+fn bin_width(low, high Float, bins Int) Float {
+	halved := not (high - low).is_finite()
+	if halved { return (high / 2.0 - low / 2.0) / bins.to_float() }
+
+	return (high - low) / bins.to_float()
+}
+
+// The bin of `value` by floating-point arithmetic.
+fn bin_of(value, low, high, width Float, bins Int) Int {
+	if low < high and value >= high { return bins - 1 }
+	if width <= 0.0 or not width.is_finite() { return 0 }
+
+	halved := not (high - low).is_finite()
+	origin := if halved { low / 2.0 } else { low }
+	scaled := if halved { value / 2.0 } else { value }
+	bin := ((scaled - origin) / width).truncate_to_int() or 0
+	return if bin >= bins { bins - 1 } else { bin }
+}
+
+fn float_bin_counts(values List[Float], low, high Float, bins Int) List[Int] {
+	width := bin_width(low, high, bins)
 	var counts = [0].repeated(bins)
 
 	for value in values {
-		var bin = 0
-
-		if low < high and value >= high {
-			bin = bins - 1
-		} else if width > 0.0 and width.is_finite() {
-			scaled := if halved { value / 2.0 } else { value }
-			bin = ((scaled - origin) / width).truncate_to_int() or 0
-		}
-
-		if bin >= bins {
-			bin = bins - 1
-		}
+		bin := bin_of(value, low, high, width, bins)
 		counts.set(bin, counts[bin] + 1)
 	}
 
-	return BinCounts(low: low, high: high, counts: counts)
+	return counts
 }
 
 // A subnormal width loses bin boundaries. Classify exact binary64 inputs instead.
@@ -665,11 +682,10 @@ fn finite_regression(xs, ys List[Float], x_exponent, y_exponent Int) Regression?
 	ratio := xy.value() / xx.value()
 	scaled_slope := ldexp(ratio, y_unit - x_unit)
 	scaled_intercept := (
-		(y.origin - scaled_slope * x.origin)
-		+ (y.center - scaled_slope * x.center)
+		(y.origin - scaled_slope * x.origin) + (y.center - scaled_slope * x.center)
 	)
 	return Regression(
 		slope: ldexp(ratio, y_unit - x_unit + y_exponent - x_exponent),
-		intercept: ldexp(scaled_intercept, y_exponent),
+		intercept: ldexp(scaled_intercept, y_exponent)
 	)
 }

@@ -34,9 +34,7 @@ import (
 fn is_ident_byte(b UInt8) Bool {
 	v := b.to_int()
 	return (
-		(v >= 65 and v <= 90)
-		or (v >= 97 and v <= 122)
-		or (v >= 48 and v <= 57)
+		(v >= 65 and v <= 90) or (v >= 97 and v <= 122) or (v >= 48 and v <= 57)
 		or v == 95
 	)
 }
@@ -82,13 +80,10 @@ export fn extern_decl_span(source String, span Span) Span {
 }
 
 export fn register_project_structs(
-	var cx Checker,
-	graph ProjectGraph,
-	var mod_structs,
-	mod_enums List[Map[String, UInt32]],
-	var mod_consts List[Map[String, Int]],
+	var cx Checker, graph ProjectGraph, var mod_structs,
+	mod_enums List[Map[String, UInt32]], var mod_consts List[Map[String, Int]],
 	var mod_const_types List[Map[String, UInt32]],
-	var mod_const_exprs List[Map[String, ConstDeclRef]],
+	var mod_const_exprs List[Map[String, ConstDeclRef]]
 ) Void {
 	reprs := native_reprs()
 	repr_words := native_repr_words()
@@ -122,37 +117,29 @@ export fn register_project_structs(
 					)
 				} else {
 					mod_const_exprs[mi][cname] = ConstDeclRef(
-						mod_id: mi,
-						expr_node: ast.extra[ex + 2],
-						ty_node: ast.extra[ex + 1],
+						mod_id: mi, expr_node: ast.extra[ex + 2],
+						ty_node: ast.extra[ex + 1]
 					)
 				}
 			} else if (
-				tag == NK_TYPE_DECL
-				or tag == NK_INTERFACE_DECL
-				or tag == NK_EXTERN_TYPE
+				tag == NK_TYPE_DECL or tag == NK_INTERFACE_DECL or tag == NK_EXTERN_TYPE
 			) {
 				sname := ast.strings.get(ast.lhs(decl)).clone()
 
 				if not is_std {
 					check_default_type_param_order(
-						cx,
-						graph.modules[mi].source,
-						ast,
-						decl,
-						0,
+						cx, graph.modules[mi].source, ast, decl, 0
 					)
-					if is_prelude_type_name(sname) or is_intrinsic_name(sname) { continue }
+					if is_prelude_type_name(sname) or is_intrinsic_name(sname) {
+						continue
+					}
 				}
 
 				if (
 					not is_std
 					and (
 						tag == NK_EXTERN_TYPE
-						or (
-							tag == NK_TYPE_DECL
-							and ast.is_extern_decl(decl)
-						)
+						or (tag == NK_TYPE_DECL and ast.is_extern_decl(decl))
 					)
 				) {
 					sp := extern_decl_span(graph.modules[mi].source, ast.span(decl))
@@ -173,17 +160,14 @@ export fn register_project_structs(
 					tag == NK_TYPE_DECL
 					and ast.is_extern_decl(decl)
 					and (
-						ast.extra[
-							ast.rhs(decl).to_int() + 1
-						] > 0
+						ast.extra[ast.rhs(decl).to_int() + 1] > 0
 						or ast.is_union_decl(decl)
 					)
 				)
 				is_opaque_extern := (
 					tag == NK_EXTERN_TYPE
 					or (
-						tag == NK_TYPE_DECL
-						and ast.is_extern_decl(decl)
+						tag == NK_TYPE_DECL and ast.is_extern_decl(decl)
 						and not extern_type_has_fields
 					)
 				)
@@ -194,34 +178,29 @@ export fn register_project_structs(
 				) {
 					sp := extern_decl_span(graph.modules[mi].source, ast.span(decl))
 					cx.report(
-						sp,
-						"MS3000",
-						f"extern union {sname} must have at least one field",
+						sp, "MS3000",
+						f"extern union {sname} must have at least one field"
 					)
 				}
 
-				cx.hir.structs.append(
-					HirStruct(
-						sid,
-						mangled,
-						[],
-						[],
-						is_iface: tag == NK_INTERFACE_DECL,
-						is_data: is_std and data_types.contains(
-							sname
-						),
-						is_opaque: ast.is_opaque(decl),
-						// `CMemory[T]` of @std/c.ms: its bodiless operations are the compiler's.
-						is_c_memory: sname == "CMemory"
-						and is_c_module(graph, mi),
-						// `CFn[F]` of @std/c.ms: a C function pointer.
-						is_c_fn: sname == "CFn" and is_c_module(graph, mi),
-						// An `extern type` with fields is a C struct.
-						is_c_struct: extern_type_has_fields,
-						is_c_packed: ast.is_packed_decl(decl),
-						is_c_union: ast.is_union_decl(decl),
-					)
-				)
+				cx.hir.structs.append(HirStruct(
+					sid,
+					mangled,
+					[],
+					[],
+					is_iface: tag == NK_INTERFACE_DECL,
+					is_data: is_std and data_types.contains(sname),
+					is_opaque: ast.is_opaque(decl),
+					// `CMemory[T]` of @std/c.ms: its bodiless operations are the compiler's.
+					is_c_memory: sname == "CMemory"
+					and is_c_module(graph, mi),
+					// `CFn[F]` of @std/c.ms: a C function pointer.
+					is_c_fn: sname == "CFn" and is_c_module(graph, mi),
+					// An `extern type` with fields is a C struct.
+					is_c_struct: extern_type_has_fields,
+					is_c_packed: ast.is_packed_decl(decl),
+					is_c_union: ast.is_union_decl(decl),
+				))
 
 				if is_opaque_extern {
 					// A user extern type is a C pointer: the standard library's
@@ -265,25 +244,24 @@ export fn register_project_structs(
 				cx.struct_mod_ids.append(mi)
 				cx.struct_method_decls.append([])
 				if (
-					graph.modules[mi].is_stdlib
-					and sname == "Error"
+					graph.modules[mi].is_stdlib and sname == "Error"
 					and cx.hir.error_struct_ty == TY_ERROR
 				) {
 					cx.hir.error_struct_ty = TY_STRUCT_BASE + sid
 				}
-				if tag == NK_INTERFACE_DECL { cx.iface_types[TY_STRUCT_BASE + sid] = true }
+				if tag == NK_INTERFACE_DECL {
+					cx.iface_types[TY_STRUCT_BASE + sid] = true
+				}
 			} else if tag == NK_ENUM_DECL {
 				ename := ast.strings.get(ast.lhs(decl)).clone()
 
 				if not is_std {
 					check_default_type_param_order(
-						cx,
-						graph.modules[mi].source,
-						ast,
-						decl,
-						0,
+						cx, graph.modules[mi].source, ast, decl, 0
 					)
-					if is_prelude_type_name(ename) or is_intrinsic_name(ename) { continue }
+					if is_prelude_type_name(ename) or is_intrinsic_name(ename) {
+						continue
+					}
 				}
 
 				mangled := f"m{mi}__{ename}"
@@ -291,20 +269,11 @@ export fn register_project_structs(
 				mod_enums[mi][ename.clone()] = eid
 				cx.enum_decl_nodes[eid] = decl
 				cx.enum_mod_ids[eid] = mi
-				cx.hir.enums.append(
-					HirEnum(
-						eid,
-						mangled,
-						[],
-						[],
-						[],
-						[],
-						is_data: is_std and data_types.contains(
-							ename
-						),
-						is_opaque: ast.is_opaque(decl),
-					)
-				)
+				cx.hir.enums.append(HirEnum(
+					eid, mangled, [], [], [], [],
+					is_data: is_std and data_types.contains(ename),
+					is_opaque: ast.is_opaque(decl)
+				))
 			}
 		}
 	}
@@ -314,19 +283,10 @@ export fn register_project_structs(
 	)
 	cx.scopes = []
 	for mi in 0..graph.modules.length() {
-		cx.scopes.append(
-			module_scope(
-				cx.hir.error_struct_ty,
-				graph,
-				mi,
-				mod_structs,
-				mod_enums,
-				mod_consts,
-				mod_const_types,
-				mod_const_exprs,
-				mod_aliases,
-			)
-		)
+		cx.scopes.append(module_scope(
+			cx.hir.error_struct_ty, graph, mi, mod_structs, mod_enums, mod_consts,
+			mod_const_types, mod_const_exprs, mod_aliases
+		))
 	}
 	report_finite_types(cx, graph.modules.map(m => not m.is_stdlib))
 
@@ -336,9 +296,7 @@ export fn register_project_structs(
 		si := cx.scopes[mi].structs
 
 		for decl in mod.ast.decls {
-			if mod.ast.tag(
-				decl
-			) != NK_FN_DECL { continue }
+			if mod.ast.tag(decl) != NK_FN_DECL { continue }
 
 			ex := mod.ast.rhs(decl).to_int()
 			pcount := mod.ast.extra[ex + 2].to_int()

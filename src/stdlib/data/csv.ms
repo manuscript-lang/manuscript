@@ -3,6 +3,8 @@
 import (
 	Bytes, join from "@std/bytes.ms",
 	ReadStream, WriteStream, through from "@std/io/io.ms",
+
+	Reader, csv_reader from "@std/internal/csv_reader.ms",
 )
 
 // Delimiter and line ending for parsing or writing CSV, and the row and cell bounds
@@ -19,52 +21,12 @@ export type CsvOptions {
 	max_cells Int? = null
 }
 
-// A malformed-input error at the one-based line and character column of byte offset
-// `at`.
-fn invalid_at(bytes Bytes, at Int, reason String) Error {
-	var line = 1
-	var start = 0
-
-	for i in 0..at {
-		if bytes[i] == 10 {
-			line += 1
-			start = i + 1
-		}
-	}
-
-	before := bytes.decode_utf8_range(start, at) or ""
-	column := before.scalar_length() + 1
-	return Error(
-		f"CSV {line}:{column}: {reason}",
-		kind: "EBADMSG",
-		details: {
-			"line": line.to_string(),
-			"column": column.to_string(),
-			"reason": reason.clone()
-		},
-	)
-}
-
 // A reader over `text`, or the error of invalid options.
 fn open_reader(text String, options CsvOptions) Reader! {
 	valid := check_options(options)
 	if valid.is_error() { return error(valid.err().clone()) }
 
-	bytes := text.to_bytes()
-	total := bytes.length()
-	return ok(
-		Reader(
-			text: text.clone(),
-			bytes: bytes,
-			total: total,
-			delimiter: options.delimiter.scalar_values()[0].to_uint8() or 0,
-			delimiter_text: options.delimiter.clone(),
-			at: 0,
-			quote: -1,
-			delimiter_at: -1,
-			line_at: -1,
-		)
-	)
+	return ok(csv_reader(text, options.delimiter))
 }
 
 // Parses CSV into rows of cells. Empty lines are skipped, and a quoted cell may hold
@@ -89,8 +51,7 @@ export fn parse(text String, options CsvOptions = CsvOptions()) List[List[String
 		row = []
 
 		record := reader.read_record(
-			rows.length(),
-			(r, c, cell) => row.append(cell.clone()),
+			rows.length(), (r, c, cell) => row.append(cell.clone())
 		)
 		if record.is_error() { return error(record.err().clone()) }
 
@@ -156,212 +117,32 @@ fn budget(limit Int?) Int {
 // Delimiter: one ASCII scalar other than quote, CR, LF or NUL. Line ending: LF or CRLF.
 fn check_options(options CsvOptions) Void! {
 	scalars := options.delimiter.scalar_values()
-	if scalars.length() != 1 { return error(Error("CSV: invalid input", kind: "EINVAL")) }
+	if scalars.length() != 1 {
+		return error(Error("CSV: invalid input", kind: "EINVAL"))
+	}
 
 	delimiter := scalars[0]
 	if (
-		delimiter == 0
-		or delimiter >= 128
-		or delimiter == 34
-		or delimiter == 13
+		delimiter == 0 or delimiter >= 128 or delimiter == 34 or delimiter == 13
 		or delimiter == 10
-	) { return error(Error("CSV: invalid input", kind: "EINVAL")) }
+	) {
+		return error(Error("CSV: invalid input", kind: "EINVAL"))
+	}
 	if options.line_ending != "\n" and options.line_ending != "\r\n" {
 		return error(Error("CSV: invalid input", kind: "EINVAL"))
 	}
 }
 
-// The input as bytes with a cursor. The cached offsets are the next quote, delimiter
-// and LF at or after the cursor, or total when there is null; they are searched again
-// only once passed.
-type Reader {
-	text String
-	bytes Bytes
-	total Int
-	delimiter UInt8
-	delimiter_text String
-	at, quote, delimiter_at, line_at Int
+// The next position of one byte value at or after a cursor, searched again only once
+// passed.
+type ByteScan {
+	byte UInt8
+	at Int
 }
 
-fn var Reader.next_quote(from Int) Int {
-	if self.quote < from {
-		self.quote = (self.bytes.index_of_byte(34, from) or self.total)
-	}
-	return self.quote
-}
-
-fn var Reader.next_delimiter(from Int) Int {
-	if self.delimiter_at < from {
-		self.delimiter_at = (
-			self.bytes.index_of_byte(self.delimiter, from)
-			or self.total
-		)
-	}
-	return self.delimiter_at
-}
-
-fn var Reader.next_line(from Int) Int {
-	if self.line_at < from {
-		self.line_at = (self.bytes.index_of_byte(10, from) or self.total)
-	}
-	return self.line_at
-}
-
-// The offset just past the line ending at the cursor, or the cursor when the cursor
-// is not at one.
-fn Reader.line_end_after(at Int) Int {
-	if at >= self.total { return at }
-
-	byte := self.bytes[at]
-	if byte == 10 { return at + 1 }
-	if byte == 13 and at + 1 >= self.total { return at + 1 }
-	if byte == 13 and self.bytes[at + 1] == 10 { return at + 2 }
-
-	return at
-}
-
-// The cells of a line without quotes: the delimiter-separated pieces, with the one call
-// of `f` the whole line shares.
-fn var Reader.read_plain_record(row, line Int, f fn(Int, Int, String) Void) Int {
-	var col = 0
-	var last = line
-	if last > self.at and self.bytes[last - 1] == 13 { last -= 1 }
-
-	var start = self.at
-
-	while true {
-		stop := self.next_delimiter(start)
-		closes := stop >= last
-		f(row, col, self.text.view(start, if closes { last } else { stop }))
-		col += 1
-		if closes { break }
-
-		start = stop + 1
-	}
-
-	self.at = line
-	if line < self.total { self.at = line + 1 }
-	return col
-}
-
-// Reads the next record, skipping empty lines, and hands each cell to `f` as (row,
-// column, cell): a view of the input where the cell is plain, an owned text where
-// quotes were unescaped. Returns the cell count, or null at end of input.
-fn var Reader.read_record(row Int, f fn(Int, Int, String) Void) Int?! {
-	while true {
-		skipped := self.line_end_after(self.at)
-		if skipped == self.at { break }
-
-		self.at = skipped
-	}
-
-	if self.at >= self.total { return ok(null) }
-
-	var col = 0
-
-	// A line without quotes is one record whose cells are the delimiter-separated
-	// pieces.
-	line := self.next_line(self.at)
-	if self.next_quote(self.at) > line { return ok(self.read_plain_record(row, line, f)) }
-
-	while true {
-		var at = self.at.to_int()
-
-		if at < self.total and self.bytes[at] == 34 {
-			at += 1
-
-			start := at
-			var first_escape = -1
-			var multiple_escapes = false
-
-			while true {
-				close := self.next_quote(at)
-				if close >= self.total {
-					return error(
-						invalid_at(
-							self.bytes,
-							self.at.to_int(),
-							"unterminated quoted cell",
-						)
-					)
-				}
-
-				at = close + 1
-
-				if at < self.total and self.bytes[at] == 34 {
-					if first_escape < 0 {
-						first_escape = close
-					} else {
-						multiple_escapes = true
-					}
-
-					at += 1
-					continue
-				}
-
-				break
-			}
-
-			var cell = self.text.view(start, at - 1).clone()
-
-			if first_escape >= 0 and not multiple_escapes {
-				prefix := self.text.view(start, first_escape)
-				suffix := self.text.view(first_escape + 2, at - 1)
-				cell = f"{prefix}\"{suffix}"
-			} else if multiple_escapes {
-				cell = cell.replace("\"\"", "\"")
-			}
-
-			if cell.contains("\r\n") {
-				cell = cell.replace("\r\n", "\n")
-			}
-
-			ended := self.line_end_after(at)
-
-			if at >= self.total or ended > at {
-				f(row, col, cell)
-				self.at = ended
-				return ok(col + 1)
-			}
-
-			if self.bytes[at] != self.delimiter {
-				return error(
-					invalid_at(
-						self.bytes,
-						at,
-						"expected a delimiter or line end after the closing quote",
-					)
-				)
-			}
-
-			f(row, col, cell)
-			col += 1
-			self.at = at + 1
-			continue
-		}
-
-		stop := self.next_delimiter(at)
-		newline := self.next_line(at)
-		end := if newline < stop { newline } else { stop }
-		quote := self.next_quote(at)
-		if quote < end {
-			return error(invalid_at(self.bytes, quote, "quote inside an unquoted cell"))
-		}
-
-		if end < stop or stop >= self.total {
-			// The cell closes the record; drop the CR of a CRLF ending.
-			var last = end
-			if last > at and self.bytes[last - 1] == 13 { last -= 1 }
-			f(row, col, self.text.view(at, last))
-			self.at = end
-			if end < self.total { self.at = end + 1 }
-			return ok(col + 1)
-		}
-
-		f(row, col, self.text.view(at, end))
-		col += 1
-		self.at = end + 1
-	}
+fn var ByteScan.next(data Bytes, from Int) Int {
+	if self.at < from { self.at = data.index_of_byte(self.byte, from) or data.length() }
+	return self.at
 }
 
 // Cuts a byte stream at the line ends outside quotes and parses each complete block of
@@ -389,29 +170,24 @@ fn var CsvRows.boundary(data Bytes) Int {
 	var previous = self.pending_size
 	self.longest = 0
 
-	var quote = data.index_of_byte(34, pos) or total
-	var line = data.index_of_byte(10, pos) or total
+	var quotes = ByteScan(byte: 34, at: -1)
+	var lines = ByteScan(byte: 10, at: -1)
 
 	while pos < total {
+		quote := quotes.next(data, pos)
+
 		if self.quoted {
 			if quote >= total { break }
 
 			self.quoted = false
 			pos = quote + 1
-			quote = data.index_of_byte(34, pos) or total
 			continue
 		}
 
-		if line < pos {
-			line = data.index_of_byte(10, pos) or total
-		}
-		if quote < pos {
-			quote = data.index_of_byte(34, pos) or total
-		}
+		line := lines.next(data, pos)
 
 		if line < quote {
-			size := previous + line - cut
-			if size > self.longest { self.longest = size }
+			self.longest = self.longest.max(previous + line - cut)
 			previous = 0
 			cut = line + 1
 			pos = line + 1
@@ -422,7 +198,6 @@ fn var CsvRows.boundary(data Bytes) Int {
 
 		self.quoted = true
 		pos = quote + 1
-		quote = data.index_of_byte(34, pos) or total
 	}
 
 	return cut
@@ -431,22 +206,25 @@ fn var CsvRows.boundary(data Bytes) Int {
 fn CsvRows.check_size(size Int) Void! {
 	limit := self.max_record_bytes
 	if limit != null {
-		if size > limit { return error(Error("CSV: limit exceeded", kind: "EOVERFLOW")) }
+		if size > limit {
+			return error(Error("CSV: limit exceeded", kind: "EOVERFLOW"))
+		}
 	}
 }
 
-fn var CsvRows.step(move value Bytes, var out List[List[String]]) Void! {
-	cut := self.boundary(value)
+// Holds a block with no record end until its record completes.
+fn var CsvRows.hold(move value Bytes) Void! {
+	size := self.pending_size + value.length()
+	if not value.is_empty() { self.pending.append(value) }
+	self.pending_size = size
+	self.check_size(self.longest)?
+	return self.check_size(size)
+}
+
+// The text of the complete records in `value` up to `cut` (and the pending bytes before
+// it); the rest stays pending.
+fn var CsvRows.take_records(move value Bytes, cut Int) String! {
 	rest := value.length() - cut
-	size := if cut == 0 { self.pending_size + rest } else { rest }
-
-	if cut == 0 {
-		if not value.is_empty() { self.pending.append(value) }
-		self.pending_size = size
-		self.check_size(self.longest)?
-		return self.check_size(size)
-	}
-
 	var data = value
 	var end = cut
 
@@ -462,12 +240,19 @@ fn var CsvRows.step(move value Bytes, var out List[List[String]]) Void! {
 		self.pending.append(data.slice(end, data.length())?)
 	}
 	self.check_size(self.longest)?
-	self.check_size(size)?
+	self.check_size(rest)?
 
 	decoded := data.decode_utf8_range(0, end)
-	if decoded == null { return invalid_text() }
+	if decoded == null { return error(invalid_text()) }
 
-	text := decoded
+	return ok(decoded)
+}
+
+fn var CsvRows.step(move value Bytes, var out List[List[String]]) Void! {
+	cut := self.boundary(value)
+	if cut == 0 { return self.hold(value) }
+
+	text := self.take_records(value, cut)?
 	return write_rows(parse(text, self.options)?, out)
 }
 
@@ -480,14 +265,14 @@ fn var CsvRows.finish(var out List[List[String]]) Void! {
 	self.check_size(data.length())?
 
 	decoded := data.decode_utf8()
-	if decoded == null { return invalid_text() }
+	if decoded == null { return error(invalid_text()) }
 
 	text := decoded
 	return write_rows(parse(text, self.options)?, out)
 }
 
-fn invalid_text() Void! {
-	return error(Error("CSV: invalid UTF-8", kind: "EBADMSG"))
+fn invalid_text() Error {
+	return Error("CSV: invalid UTF-8", kind: "EBADMSG")
 }
 
 fn write_rows(rows List[List[String]], var out List[List[String]]) Void! {
@@ -504,16 +289,15 @@ record; exceeding it fails the read with `EOVERFLOW`. A malformed record fails t
 `EBADMSG`, and invalid `options` with `EINVAL`. Closing the result closes `input`.
 */
 export fn csv_rows(
-	move input ReadStream[Bytes],
-	options CsvOptions = CsvOptions(),
-	max_record_bytes Int? = null,
+	move input ReadStream[Bytes], options CsvOptions = CsvOptions(),
+	max_record_bytes Int? = null
 ) ReadStream[List[String]] {
 	return through[Bytes, List[String]](
 		input,
 		CsvRows(
 			options: CsvOptions(
 				delimiter: options.delimiter.clone(),
-				line_ending: options.line_ending.clone(),
+				line_ending: options.line_ending.clone()
 			),
 			max_record_bytes: max_record_bytes,
 			pending: [],
@@ -529,9 +313,7 @@ export fn csv_rows(
 // line break. Every row, including the last, ends with the line ending. `max_bytes`
 // bounds the output and returns `EOVERFLOW` when exceeded.
 export fn stringify(
-	rows List[List[String]],
-	options CsvOptions = CsvOptions(),
-	max_bytes Int? = null,
+	rows List[List[String]], options CsvOptions = CsvOptions(), max_bytes Int? = null
 ) String! {
 	limit := budget(max_bytes)
 	if limit < 0 { return error(Error("CSV: invalid input", kind: "EINVAL")) }
@@ -540,45 +322,42 @@ export fn stringify(
 	if valid.is_error() { return error(valid.err().clone()) }
 
 	var out = ""
-	var used = 0
 	crlf := options.line_ending == "\r\n"
 	delimiter := options.delimiter.clone()
 	specials := f"\"\r\n{delimiter}"
-	delimiter_size := delimiter.length()
-	ending_size := options.line_ending.length()
 
 	for row in rows {
-		if row.length() == 1 and row[0] == "" {
-			out += "\"\""
-			used += 2
-		} else {
-			var first = true
-
-			for field in row {
-				if not first {
-					out += delimiter
-					used += delimiter_size
-				}
-
-				first = false
-
-				if not needs_quotes(field, specials) {
-					out += field
-					used += field.length()
-				} else {
-					quoted := quote_field(field, crlf)
-					out += quoted
-					used += quoted.length()
-				}
-			}
-		}
-
+		append_row(out, row, delimiter, specials, crlf)
 		out += options.line_ending
-		used += ending_size
-		if used > limit { return error(Error("CSV: limit exceeded", kind: "EOVERFLOW")) }
+		if out.length() > limit {
+			return error(Error("CSV: limit exceeded", kind: "EOVERFLOW"))
+		}
 	}
 
 	return ok(out)
+}
+
+// Appends one row without its line ending. A row of one empty cell is written as `""`
+// so it is not read back as an empty line.
+fn append_row(
+	var out String, row List[String], delimiter, specials String, crlf Bool
+) Void {
+	if row.length() == 1 and row[0] == "" {
+		out += "\"\""
+		return
+	}
+
+	var first = true
+
+	for field in row {
+		if not first { out += delimiter }
+		first = false
+		out += if needs_quotes(field, specials) {
+			quote_field(field, crlf)
+		} else {
+			field.clone()
+		}
+	}
 }
 
 // `specials` is the quote, CR, LF and the one-byte delimiter.
@@ -627,8 +406,7 @@ options' line ending). Invalid `options` fail the first write with `EINVAL`. Wri
 `flush().wait()` uses that sink's completion condition; a pipe may retain up to its capacity of unread values. Closing the result closes `output`.
 */
 export fn csv_writer(
-	move output WriteStream[Bytes],
-	options CsvOptions = CsvOptions(),
+	move output WriteStream[Bytes], options CsvOptions = CsvOptions()
 ) WriteStream[List[String]] {
 	return WriteStream[List[String]](
 		CsvRowsSink(output: output, options: options.clone())

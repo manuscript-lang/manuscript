@@ -22,7 +22,10 @@ bool ms_pool_on_thread(void);
 /* ---- reactor ---- */
 enum { MS_IO_BIT_READ = 1, MS_IO_BIT_WRITE = 2, MS_IO_BIT_HUP = 4, MS_IO_BIT_EDGE = 256 };
 typedef enum MsIoWatch { MS_IO_WATCH_ARMED = 0, MS_IO_WATCH_ALWAYS = 1, MS_IO_WATCH_FAILED = -1 } MsIoWatch;
-typedef struct MsIoReady { uintptr_t fd; uint32_t bits; } MsIoReady;
+typedef struct MsIoReady {
+  uintptr_t fd;
+  uint32_t bits;
+} MsIoReady;
 typedef struct MsIoReactor MsIoReactor;
 
 MS_NODISCARD MS_NONNULL bool ms_io_open(MsIoReactor **reactor);

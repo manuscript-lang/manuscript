@@ -142,7 +142,11 @@ typedef struct MsFacts {
   uint8_t *uses;    /* 5. MsUse of each use of a local */
   uint8_t *last;    /* 5. a field read that moves: 1 when no later use of the name it reads from remains (own/moves.c) */
   MsCallList calls;             /* 3. sorted by node */
+  uint32_t *call_at;            /* 3. owned: per node, its index in `calls` + 1, 0 for none; valid while calls.len == calls_indexed */
+  size_t calls_indexed;
   MsConversionList conversions; /* 4. sorted by node */
+  uint64_t *conversion_bits;    /* 4. owned: one bit per node, set when it has a conversion; valid while conversions.len == conversions_indexed */
+  size_t conversions_indexed;
   MsCloserList closers;         /* 6. sorted by node; filled by the ownership pass (own/closers.c) */
   uint64_t *result_borrows; /* per function or method declaration node: bit i set when the result borrows position i (own/result_borrows.c) */
   uint64_t *taken; /* per function or method declaration node: bit i set when a resource parameter i not declared `move` is handed on by the body, so the callee owns it (own/escapes.c) */

@@ -62,58 +62,64 @@ uintptr_t ms_ctx_initial_sp(uint8_t *top, MsCtxEntry entry) {
  * on the old stack could touch its guard page while the TEB describes another stack. */
 #elif defined(__x86_64__) && defined(_WIN32)
 
-__asm__(".text\n"
-        ".globl ms_ctx_switch\n"
-        ".globl ms_ctx_trampoline\n"
-        ".globl ms_ctx_call_on_stack\n"
-        "ms_ctx_switch:\n"
-        "  push %rbp\n  push %rbx\n  push %rdi\n  push %rsi\n  push %r12\n  push %r13\n  push %r14\n  push %r15\n"
-        "  sub $160, %rsp\n"
-        "  movups %xmm6, 0(%rsp)\n  movups %xmm7, 16(%rsp)\n  movups %xmm8, 32(%rsp)\n"
-        "  movups %xmm9, 48(%rsp)\n  movups %xmm10, 64(%rsp)\n  movups %xmm11, 80(%rsp)\n"
-        "  movups %xmm12, 96(%rsp)\n  movups %xmm13, 112(%rsp)\n  movups %xmm14, 128(%rsp)\n"
-        "  movups %xmm15, 144(%rsp)\n"
-        "  mov %rsp, (%rcx)\n"
-        "  mov %rdx, %rsp\n"
-        "  mov (%r8), %rax\n  mov %rax, %gs:0x08\n"
-        "  mov 8(%r8), %rax\n  mov %rax, %gs:0x10\n"
-        "  mov 16(%r8), %rax\n  mov %rax, %gs:0x1478\n"
-        "  movups 0(%rsp), %xmm6\n  movups 16(%rsp), %xmm7\n  movups 32(%rsp), %xmm8\n"
-        "  movups 48(%rsp), %xmm9\n  movups 64(%rsp), %xmm10\n  movups 80(%rsp), %xmm11\n"
-        "  movups 96(%rsp), %xmm12\n  movups 112(%rsp), %xmm13\n  movups 128(%rsp), %xmm14\n"
-        "  movups 144(%rsp), %xmm15\n"
-        "  add $160, %rsp\n"
-        "  pop %r15\n  pop %r14\n  pop %r13\n  pop %r12\n  pop %rsi\n  pop %rdi\n  pop %rbx\n  pop %rbp\n"
-        "  ret\n"
-        "ms_ctx_trampoline:\n"
-        "  xor %ebp, %ebp\n"
-        "  sub $32, %rsp\n"
-        "  call *%r12\n"
-        "  ud2\n"
-        /* The fifth argument (teb) is the first stack argument: [rbp + 48] once rbp is pushed. */
-        "ms_ctx_call_on_stack:\n"
-        "  push %rbp\n"
-        "  mov %rsp, %rbp\n"
-        "  mov %rsp, (%r9)\n"
-        "  mov %rcx, %rsp\n"
-        "  mov 48(%rbp), %rax\n"
-        "  mov (%rax), %r10\n  mov %r10, %gs:0x08\n"
-        "  mov 8(%rax), %r10\n  mov %r10, %gs:0x10\n"
-        "  mov 16(%rax), %r10\n  mov %r10, %gs:0x1478\n"
-        "  sub $32, %rsp\n"
-        "  mov %r8, %rcx\n"
-        "  call *%rdx\n"
-        "  mov %rbp, %rsp\n"
-        "  mov 48(%rbp), %rax\n"
-        "  mov 24(%rax), %r10\n  mov %r10, %gs:0x08\n"
-        "  mov 32(%rax), %r10\n  mov %r10, %gs:0x10\n"
-        "  mov 40(%rax), %r10\n  mov %r10, %gs:0x1478\n"
-        "  pop %rbp\n"
-        "  ret\n");
+__asm__(
+    ".text\n"
+    ".globl ms_ctx_switch\n"
+    ".globl ms_ctx_trampoline\n"
+    ".globl ms_ctx_call_on_stack\n"
+    "ms_ctx_switch:\n"
+    "  push %rbp\n  push %rbx\n  push %rdi\n  push %rsi\n  push %r12\n  push %r13\n  push %r14\n  push %r15\n"
+    "  sub $160, %rsp\n"
+    "  movups %xmm6, 0(%rsp)\n  movups %xmm7, 16(%rsp)\n  movups %xmm8, 32(%rsp)\n"
+    "  movups %xmm9, 48(%rsp)\n  movups %xmm10, 64(%rsp)\n  movups %xmm11, 80(%rsp)\n"
+    "  movups %xmm12, 96(%rsp)\n  movups %xmm13, 112(%rsp)\n  movups %xmm14, 128(%rsp)\n"
+    "  movups %xmm15, 144(%rsp)\n"
+    "  mov %rsp, (%rcx)\n"
+    "  mov %rdx, %rsp\n"
+    "  mov (%r8), %rax\n  mov %rax, %gs:0x08\n"
+    "  mov 8(%r8), %rax\n  mov %rax, %gs:0x10\n"
+    "  mov 16(%r8), %rax\n  mov %rax, %gs:0x1478\n"
+    "  movups 0(%rsp), %xmm6\n  movups 16(%rsp), %xmm7\n  movups 32(%rsp), %xmm8\n"
+    "  movups 48(%rsp), %xmm9\n  movups 64(%rsp), %xmm10\n  movups 80(%rsp), %xmm11\n"
+    "  movups 96(%rsp), %xmm12\n  movups 112(%rsp), %xmm13\n  movups 128(%rsp), %xmm14\n"
+    "  movups 144(%rsp), %xmm15\n"
+    "  add $160, %rsp\n"
+    "  pop %r15\n  pop %r14\n  pop %r13\n  pop %r12\n  pop %rsi\n  pop %rdi\n  pop %rbx\n  pop %rbp\n"
+    "  ret\n"
+    "ms_ctx_trampoline:\n"
+    "  xor %ebp, %ebp\n"
+    "  sub $32, %rsp\n"
+    "  call *%r12\n"
+    "  ud2\n"
+    /* The fifth argument (teb) is the first stack argument: [rbp + 48] once rbp is pushed. */
+    "ms_ctx_call_on_stack:\n"
+    "  push %rbp\n"
+    "  mov %rsp, %rbp\n"
+    "  mov %rsp, (%r9)\n"
+    "  mov %rcx, %rsp\n"
+    "  mov 48(%rbp), %rax\n"
+    "  mov (%rax), %r10\n  mov %r10, %gs:0x08\n"
+    "  mov 8(%rax), %r10\n  mov %r10, %gs:0x10\n"
+    "  mov 16(%rax), %r10\n  mov %r10, %gs:0x1478\n"
+    "  sub $32, %rsp\n"
+    "  mov %r8, %rcx\n"
+    "  call *%rdx\n"
+    "  mov %rbp, %rsp\n"
+    "  mov 48(%rbp), %rax\n"
+    "  mov 24(%rax), %r10\n  mov %r10, %gs:0x08\n"
+    "  mov 32(%rax), %r10\n  mov %r10, %gs:0x10\n"
+    "  mov 40(%rax), %r10\n  mov %r10, %gs:0x1478\n"
+    "  pop %rbp\n"
+    "  ret\n");
 
 uintptr_t ms_ctx_initial_sp(uint8_t *top, MsCtxEntry entry) {
   extern void ms_ctx_trampoline(void);
-  enum { VECTOR_WORDS = 20, SAVED_WORDS = 8, R12_WORD = VECTOR_WORDS + 3, FRAME_WORDS = VECTOR_WORDS + SAVED_WORDS + 1 };
+  enum {
+    VECTOR_WORDS = 20,
+    SAVED_WORDS = 8,
+    R12_WORD = VECTOR_WORDS + 3,
+    FRAME_WORDS = VECTOR_WORDS + SAVED_WORDS + 1
+  };
   uintptr_t frame[FRAME_WORDS] = {0};
   frame[R12_WORD] = (uintptr_t)entry;
   frame[FRAME_WORDS - 1] = (uintptr_t)ms_ctx_trampoline;
@@ -127,13 +133,13 @@ uintptr_t ms_ctx_initial_sp(uint8_t *top, MsCtxEntry entry) {
 #elif defined(__aarch64__)
 
 #if defined(_WIN32)
-#define MS_A64_INSTALL_X2 \
+#define MS_A64_INSTALL_X2                                                                \
   "  ldr x3, [x2]\n  str x3, [x18, #0x08]\n  ldr x3, [x2, #8]\n  str x3, [x18, #0x10]\n" \
   "  ldr x3, [x2, #16]\n  str x3, [x18, #0x1478]\n"
-#define MS_A64_ENTER_X4 \
+#define MS_A64_ENTER_X4                                                                  \
   "  ldr x9, [x4]\n  str x9, [x18, #0x08]\n  ldr x9, [x4, #8]\n  str x9, [x18, #0x10]\n" \
   "  ldr x9, [x4, #16]\n  str x9, [x18, #0x1478]\n"
-#define MS_A64_LEAVE \
+#define MS_A64_LEAVE                                                                           \
   "  ldr x9, [sp, #16]\n  ldr x10, [x9, #24]\n  str x10, [x18, #0x08]\n  ldr x10, [x9, #32]\n" \
   "  str x10, [x18, #0x10]\n  ldr x10, [x9, #40]\n  str x10, [x18, #0x1478]\n"
 #else
@@ -142,14 +148,14 @@ uintptr_t ms_ctx_initial_sp(uint8_t *top, MsCtxEntry entry) {
 #define MS_A64_LEAVE ""
 #endif
 
-#define MS_A64_SAVE \
-  "  sub sp, sp, #160\n" \
-  "  stp x29, x30, [sp, #0]\n  stp x19, x20, [sp, #16]\n  stp x21, x22, [sp, #32]\n" \
+#define MS_A64_SAVE                                                                   \
+  "  sub sp, sp, #160\n"                                                              \
+  "  stp x29, x30, [sp, #0]\n  stp x19, x20, [sp, #16]\n  stp x21, x22, [sp, #32]\n"  \
   "  stp x23, x24, [sp, #48]\n  stp x25, x26, [sp, #64]\n  stp x27, x28, [sp, #80]\n" \
   "  stp d8, d9, [sp, #96]\n  stp d10, d11, [sp, #112]\n  stp d12, d13, [sp, #128]\n" \
   "  stp d14, d15, [sp, #144]\n"
-#define MS_A64_RESTORE \
-  "  ldp x29, x30, [sp, #0]\n  ldp x19, x20, [sp, #16]\n  ldp x21, x22, [sp, #32]\n" \
+#define MS_A64_RESTORE                                                                \
+  "  ldp x29, x30, [sp, #0]\n  ldp x19, x20, [sp, #16]\n  ldp x21, x22, [sp, #32]\n"  \
   "  ldp x23, x24, [sp, #48]\n  ldp x25, x26, [sp, #64]\n  ldp x27, x28, [sp, #80]\n" \
   "  ldp d8, d9, [sp, #96]\n  ldp d10, d11, [sp, #112]\n  ldp d12, d13, [sp, #128]\n" \
   "  ldp d14, d15, [sp, #144]\n  add sp, sp, #160\n"
@@ -231,16 +237,13 @@ void ms_stack_publish(uint8_t *inside, void *header, uintptr_t limit) {
 }
 
 uintptr_t ms_stack_limit(uintptr_t low, uintptr_t high) {
-  if (low == 0 || high <= low) {
-    return 0;
-  }
+  if (low == 0 || high <= low) return 0;
   uintptr_t start = high - low > STACK_RECURSION_MAX ? high - STACK_RECURSION_MAX : low;
   uintptr_t reserve = (high - start) / 8;
-  if (reserve < STACK_RESERVE_MIN) {
+  if (reserve < STACK_RESERVE_MIN)
     reserve = STACK_RESERVE_MIN;
-  } else if (reserve > STACK_RESERVE_MAX) {
+  else if (reserve > STACK_RESERVE_MAX)
     reserve = STACK_RESERVE_MAX;
-  }
   return start + reserve;
 }
 
@@ -254,9 +257,7 @@ uintptr_t ms_stack_top(const uint8_t *base, size_t length) {
 
 static uint8_t *map_region(MsStacks *stacks) {
   uint8_t *const base = ms_sys_map_region(MS_STACK_REGION);
-  if (base == NULL) {
-    return NULL;
-  }
+  if (base == NULL) return NULL;
   if (!ms_sys_commit(base + MS_STACK_REGION - MS_STACK_PAGE, MS_STACK_PAGE)) {
     ms_sys_unmap(base, MS_STACK_REGION);
     return NULL;
@@ -268,9 +269,7 @@ static uint8_t *map_region(MsStacks *stacks) {
 static uint8_t *take_slot(MsStacks *stacks) {
   if (stacks->carve == stacks->carve_end) {
     uint8_t *const region = map_region(stacks);
-    if (region == NULL) {
-      return NULL;
-    }
+    if (region == NULL) return NULL;
     stacks->carve = region;
     stacks->carve_end = region + MS_STACK_SLOTS_PER_REGION * MS_STACK_SLOT;
   }
@@ -282,20 +281,14 @@ static uint8_t *take_slot(MsStacks *stacks) {
 bool ms_stacks_acquire(MsStacks *stacks, size_t length, uint8_t **base) {
   for (size_t at = stacks->pool.len; at > 0; at--) {
     const size_t index = at - 1;
-    if (stacks->pool.ptr[index].length != length) {
-      continue;
-    }
+    if (stacks->pool.ptr[index].length != length) continue;
     *base = stacks->pool.ptr[index].base;
     stacks->pool.ptr[index] = stacks->pool.ptr[--stacks->pool.len];
-    if (stacks->pool_clean > index) {
-      stacks->pool_clean = index;
-    }
+    if (stacks->pool_clean > index) stacks->pool_clean = index;
     return true;
   }
   uint8_t *const fresh = length == MS_STACK_REGION ? map_region(stacks) : take_slot(stacks);
-  if (fresh == NULL || !ms_sys_guard(fresh, MS_STACK_GUARD)) {
-    return false;
-  }
+  if (fresh == NULL || !ms_sys_guard(fresh, MS_STACK_GUARD)) return false;
   *base = fresh;
   return true;
 }
@@ -311,15 +304,11 @@ void ms_stacks_trim(MsStacks *stacks, size_t warm) {
     const size_t used = (size_t)(ms_stack_top(entry.base, entry.length) - (uintptr_t)entry.base);
     ms_sys_release(entry.base + MS_STACK_GUARD, used - MS_STACK_GUARD);
   }
-  if (stacks->pool_clean < end) {
-    stacks->pool_clean = end;
-  }
+  if (stacks->pool_clean < end) stacks->pool_clean = end;
 }
 
 void ms_stacks_destroy(MsStacks *stacks) {
-  for (size_t i = 0; i < stacks->regions.len; i++) {
-    ms_sys_unmap(stacks->regions.ptr[i], MS_STACK_REGION);
-  }
+  for (size_t i = 0; i < stacks->regions.len; i++) ms_sys_unmap(stacks->regions.ptr[i], MS_STACK_REGION);
   ms_region_list_free(&stacks->regions);
   ms_stack_pool_free(&stacks->pool);
   *stacks = (MsStacks){0};
@@ -332,9 +321,7 @@ bool ms_stack_commit_top(uint8_t *base, size_t length) {
 }
 
 bool ms_stack_prepare(uint8_t *base, size_t length, MsCtxEntry entry, MsStackBounds *bounds) {
-  if (!ms_stack_commit_top(base, length)) {
-    return false;
-  }
+  if (!ms_stack_commit_top(base, length)) return false;
   uint8_t *const top = top_pointer(base, length);
   bounds->low = (uintptr_t)base + MS_STACK_GUARD;
   bounds->high = (uintptr_t)top;
@@ -357,8 +344,9 @@ typedef struct SegmentBounds {
 
 static SegmentBounds segment_bounds(const MsTask *task, uint32_t segment) {
   if (segment == 0) {
-    return (SegmentBounds){
-        .low = (uintptr_t)task->stack + MS_STACK_GUARD, .high = ms_stack_top(task->stack, task->stack_length), .chain = 0};
+    return (SegmentBounds){.low = (uintptr_t)task->stack + MS_STACK_GUARD,
+                           .high = ms_stack_top(task->stack, task->stack_length),
+                           .chain = 0};
   }
   const uintptr_t base = (uintptr_t)task->extra->segments.ptr[segment - 1];
   const uintptr_t top = base + MS_STACK_SLOT - CHAIN_CELL_BYTES;
@@ -373,9 +361,7 @@ static void set_segment_state(MsUnwind *unwind, SegmentBounds bounds) {
 
 void ms_task_publish_limit(void) {
   MsTask *const task = ms_task_running();
-  if (task->stack == NULL) {
-    return;
-  }
+  if (task->stack == NULL) return;
   uint8_t *const base = task->segment == 0 ? task->stack : task->extra->segments.ptr[task->segment - 1];
   ms_stack_publish(base, &task->unwind.hdr, task->unwind.hdr.limit);
 }
@@ -385,23 +371,16 @@ MsTaskStatus ms_task_grow(void (*shim)(void *), void *block) {
   MsTask *const task = ms_task_running();
   MsUnwind *const unwind = &task->unwind;
   const uint32_t k = task->segment + 1;
-  if (task->stack == NULL || task->stack_length == MS_STACK_REGION || k > (uint32_t)MAX_SEGMENTS) {
+  if (task->stack == NULL || task->stack_length == MS_STACK_REGION || k > (uint32_t)MAX_SEGMENTS)
     return MS_TASK_STACK_OVERFLOW;
-  }
-  if (task->extra == NULL) {
-    task->extra = ms_alloc_zeroed(sizeof *task->extra);
-  }
+  if (task->extra == NULL) task->extra = ms_alloc_zeroed(sizeof *task->extra);
   if (task->extra->segments.len < k) {
     uint8_t *seg = NULL;
-    if (!ms_stacks_acquire(&sched->stacks, MS_STACK_SLOT, &seg)) {
-      return MS_TASK_STACK_OVERFLOW;
-    }
+    if (!ms_stacks_acquire(&sched->stacks, MS_STACK_SLOT, &seg)) return MS_TASK_STACK_OVERFLOW;
     ms_segment_list_push(&task->extra->segments, seg);
   }
   uint8_t *const base = task->extra->segments.ptr[k - 1];
-  if (!ms_stack_commit_top(base, MS_STACK_SLOT)) {
-    return MS_TASK_STACK_OVERFLOW;
-  }
+  if (!ms_stack_commit_top(base, MS_STACK_SLOT)) return MS_TASK_STACK_OVERFLOW;
   const SegmentBounds bounds = segment_bounds(task, k);
   const SegmentBounds previous = {.low = unwind->stack_low, .high = unwind->stack_high, .chain = unwind->stack_chain};
   const uintptr_t chain_cell[CHAIN_CELL_WORDS] = {previous.low, previous.high, previous.chain, 0};
@@ -417,13 +396,9 @@ MsTaskStatus ms_task_grow(void (*shim)(void *), void *block) {
   teb[1] = top - MS_STACK_INITIAL_COMMIT;
   teb[2] = (uintptr_t)base;
   ms_ctx_teb_stack(&teb[MS_CTX_TEB_WORDS]);
-  MsTebWords words;
-  __builtin_memcpy(words.words, &teb[MS_CTX_TEB_WORDS], sizeof words.words);
-  ms_teb_list_push(&task->extra->segment_teb, words);
   uintptr_t left_at = 0;
   ms_ctx_call_on_stack(bounds.high, shim, block, &left_at, teb);
   task->segment = k - 1;
-  task->extra->segment_teb.len = k - 1;
   unwind->hdr.limit = outer_limit;
   ms_task_publish_limit();
   set_segment_state(unwind, previous);
@@ -463,8 +438,7 @@ void ms_stack_call(void (*fn)(void *), void *arg) {
   }
   StackCall *call = ms_alloc(sizeof *call);
   *call = (StackCall){.fn = fn, .arg = arg};
-  if (ms_task_grow(run_stack_call, call) != MS_TASK_OK) {
+  if (ms_task_grow(run_stack_call, call) != MS_TASK_OK)
     ms_fault_text(MS_FAULT_KIND_STACK_OVERFLOW, "stack overflow: recursion too deep or stack frames too large");
-  }
   ms_free(call);
 }

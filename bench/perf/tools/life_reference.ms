@@ -19,8 +19,7 @@ fn main() Int {
 						if dx != 0 or dy != 0 {
 							neighbors += cells[
 								(
-									(y + dy + size)
-									% size
+									(y + dy + size) % size
 								) * size + (x + dx + size) % size
 							]
 						}
@@ -30,8 +29,7 @@ fn main() Int {
 				here := cells[y * size + x]
 				next.append(
 					if neighbors == 3 or (
-						neighbors == 2
-						and here == 1
+						neighbors == 2 and here == 1
 					) { 1 } else { 0 }
 				)
 			}

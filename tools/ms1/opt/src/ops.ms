@@ -56,10 +56,7 @@ export fn mark_live(id UInt32, var live List[Bool], var work List[UInt32]) Void 
 
 // Marks every value operand of `id` live directly without allocating a temporary list.
 export fn mark_inst_operands(
-	f MirFunc,
-	id UInt32,
-	var live List[Bool],
-	var work List[UInt32],
+	f MirFunc, id UInt32, var live List[Bool], var work List[UInt32]
 ) Void {
 	if id == MIR_NONE { return }
 
@@ -101,9 +98,7 @@ export fn mark_inst_operands(
 	}
 
 	if (
-		op == MOP_CALL
-		or op == MOP_STRUCT_INIT
-		or op == MOP_STR_JOIN
+		op == MOP_CALL or op == MOP_STRUCT_INIT or op == MOP_STR_JOIN
 		or op == MOP_STR_JOIN_GROW
 	) {
 		ex := rb.to_int()
@@ -203,9 +198,7 @@ export fn count_inst_uses(f MirFunc, id UInt32, var uses List[Int]) Void {
 	}
 
 	if (
-		op == MOP_CALL
-		or op == MOP_STRUCT_INIT
-		or op == MOP_STR_JOIN
+		op == MOP_CALL or op == MOP_STRUCT_INIT or op == MOP_STR_JOIN
 		or op == MOP_STR_JOIN_GROW
 	) {
 		ex := rb.to_int()
@@ -303,9 +296,7 @@ export fn rewrite_inst_operands(var f MirFunc, id UInt32, subst List[UInt32]) Vo
 	}
 
 	if (
-		op == MOP_CALL
-		or op == MOP_STRUCT_INIT
-		or op == MOP_STR_JOIN
+		op == MOP_CALL or op == MOP_STRUCT_INIT or op == MOP_STR_JOIN
 		or op == MOP_STR_JOIN_GROW
 	) {
 		ex := f.b[i].to_int()
@@ -375,12 +366,8 @@ fn remap_val(inst_map List[UInt32], id UInt32) UInt32 {
 }
 
 export fn clone_inst_into(
-	var dst MirFunc,
-	dst_id UInt32,
-	src MirFunc,
-	src_id UInt32,
-	inst_map,
-	local_map List[UInt32],
+	var dst MirFunc, dst_id UInt32, src MirFunc, src_id UInt32, inst_map,
+	local_map List[UInt32]
 ) Void {
 	si := src_id.to_int()
 	di := dst_id.to_int()
@@ -465,9 +452,7 @@ export fn clone_inst_into(
 	}
 
 	if (
-		op == MOP_CALL
-		or op == MOP_STRUCT_INIT
-		or op == MOP_STR_JOIN
+		op == MOP_CALL or op == MOP_STRUCT_INIT or op == MOP_STR_JOIN
 		or op == MOP_STR_JOIN_GROW
 	) {
 		ex := rb.to_int()
@@ -523,8 +508,7 @@ export fn clone_inst_into(
 	if is_unary_val_op(op) {
 		dst.a[di] = remap_val(inst_map, la)
 		dst.b[di] = (
-			if op == MOP_PRINT_STR
-			and rb != 0 { remap_val(inst_map, rb) } else { rb }
+			if op == MOP_PRINT_STR and rb != 0 { remap_val(inst_map, rb) } else { rb }
 		)
 		return
 	}

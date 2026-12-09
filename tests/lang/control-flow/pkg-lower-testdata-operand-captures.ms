@@ -43,16 +43,8 @@ test "multiple captures survive later statement growth" {
 test "pending captures grow beyond the small buffer" {
 	var counter = Counter(0)
 	values := [
-		counter.value,
-		counter.value,
-		counter.value,
-		counter.value,
-		counter.value,
-		counter.value,
-		counter.value,
-		counter.value,
-		counter.value,
-		advance(counter),
+		counter.value, counter.value, counter.value, counter.value, counter.value,
+		counter.value, counter.value, counter.value, counter.value, advance(counter)
 	]
 	if values != [0, 0, 0, 0, 0, 0, 0, 0, 0, 1] {
 		return panic("earlier field reads changed")

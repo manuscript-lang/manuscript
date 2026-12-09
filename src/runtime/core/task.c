@@ -31,8 +31,6 @@ MsSched *ms_sched_create(void) {
   if (ms_thread_sched == NULL) {
     MsSched *const created = ms_alloc_zeroed(sizeof *created);
     created->timer_limit = TSK_MIN_TIMER_LIMIT;
-    created->kill_limit = TSK_MIN_TIMER_LIMIT;
-    created->external_limit = TSK_MIN_TIMER_LIMIT;
     ms_thread_sched = created;
   }
   return ms_thread_sched;
@@ -47,9 +45,7 @@ void ms_sched_set_hooks(const MsSchedHooks *hooks, const MsPollOps *poll) {
 uint32_t ms_sched_attach(MsWakeFn wake, void *argument) {
   MsSched *const sched = ms_sched();
   const uint32_t index = ms_isolate_register(wake, argument);
-  if (index != MS_NO_ISOLATE) {
-    sched->isolate = index;
-  }
+  if (index != MS_NO_ISOLATE) sched->isolate = index;
   return index;
 }
 
@@ -61,9 +57,7 @@ uint8_t ms_sched_stop_request(void) {
 }
 
 static void tsk_raise_cancel(MsTaskHdr *hdr, uint8_t signal) {
-  if (atomic_load(&hdr->shield) != 0) {
-    return;
-  }
+  if (atomic_load(&hdr->shield) != 0) return;
   uint8_t seen = atomic_load(&hdr->cancel);
   while (seen < signal && !atomic_compare_exchange_weak(&hdr->cancel, &seen, signal)) {
   }
@@ -72,52 +66,38 @@ static void tsk_raise_cancel(MsTaskHdr *hdr, uint8_t signal) {
 void ms_sched_publish(MsSched *sched, MsTask *task) {
   atomic_store(&sched->published_hdr, &task->unwind.hdr);
   const uint8_t stop = atomic_load(&sched->stop_request);
-  if (stop != 0) {
-    tsk_raise_cancel(&task->unwind.hdr, stop);
-  }
+  if (stop != 0) tsk_raise_cancel(&task->unwind.hdr, stop);
 }
 
 void ms_sched_set_stop_target(void) { atomic_store(&tsk_stop_target, ms_sched()); }
 
 void ms_sched_clear_stop_target(void) {
   MsSched *const sched = ms_sched_if_any();
-  if (sched != NULL) {
-    atomic_store(&sched->published_hdr, NULL);
-  }
+  if (sched != NULL) atomic_store(&sched->published_hdr, NULL);
   atomic_store(&tsk_stop_target, NULL);
 }
 
 void ms_sched_stop_remote(uint8_t signal) {
   MsSched *const sched = atomic_load(&tsk_stop_target);
-  if (sched == NULL) {
-    return;
-  }
+  if (sched == NULL) return;
   atomic_store(&sched->stop_request, signal);
   MsTaskHdr *const running = atomic_load(&sched->published_hdr);
-  if (running != NULL) {
-    tsk_raise_cancel(running, signal);
-  }
+  if (running != NULL) tsk_raise_cancel(running, signal);
   MsMail *const mail = ms_alloc_zeroed(sizeof *mail);
   mail->kind = MS_MAIL_STOP;
   mail->from = MS_NO_ISOLATE;
   mail->a = signal;
-  if (!ms_isolate_post(sched->isolate, mail)) {
-    ms_free(mail);
-  }
+  if (!ms_isolate_post(sched->isolate, mail)) ms_free(mail);
 }
 
 void ms_sched_stop(uint8_t signal) { atomic_store_explicit(&ms_sched()->stop_request, signal, memory_order_relaxed); }
 
 void ms_task_destroy(MsSched *sched, MsTask *task) {
-  if (task->stack != NULL) {
-    ms_stacks_release(&sched->stacks, task->stack, task->stack_length);
-  }
+  if (task->stack != NULL) ms_stacks_release(&sched->stacks, task->stack, task->stack_length);
   if (task->extra != NULL) {
-    for (size_t i = 0; i < task->extra->segments.len; i++) {
+    for (size_t i = 0; i < task->extra->segments.len; i++)
       ms_stacks_release(&sched->stacks, task->extra->segments.ptr[i], MS_STACK_SLOT);
-    }
     ms_segment_list_free(&task->extra->segments);
-    ms_teb_list_free(&task->extra->segment_teb);
     ms_free(task->extra);
   }
   ms_fault_text_free(&task->message);
@@ -129,9 +109,7 @@ void ms_task_recycle(MsSched *sched, MsTask *task) {
     ms_task_destroy(sched, task);
     return;
   }
-  if (task->stack != NULL) {
-    ms_stacks_release(&sched->stacks, task->stack, task->stack_length);
-  }
+  if (task->stack != NULL) ms_stacks_release(&sched->stacks, task->stack, task->stack_length);
   ms_fault_text_free(&task->message);
   *task = (MsTask){0};
   task->argument = sched->spare_tasks;
@@ -151,23 +129,12 @@ void ms_task_spares_free(MsSched *sched) {
 
 void ms_sched_teardown(void) {
   MsSched *const sched = ms_thread_sched;
-  if (sched == NULL) {
-    return;
-  }
-  if (ms_isolate_self() != MS_NO_ISOLATE) {
-    ms_isolate_unregister(ms_isolate_self(), sched->hooks.discard_mail);
-  }
-  if (sched->hooks.teardown != NULL) {
-    sched->hooks.teardown();
-  }
-  for (size_t i = 0; i < sched->slots.len; i++) {
-    if (sched->slots.ptr[i].task != NULL) {
-      ms_task_destroy(sched, sched->slots.ptr[i].task);
-    }
-  }
-  if (sched->zombie_stack != NULL) {
-    ms_stacks_release(&sched->stacks, sched->zombie_stack, sched->zombie_stack_length);
-  }
+  if (sched == NULL) return;
+  if (ms_isolate_self() != MS_NO_ISOLATE) ms_isolate_unregister(ms_isolate_self(), promise_discard_mail);
+  ms_promises_teardown();
+  for (size_t i = 0; i < sched->slots.len; i++)
+    if (sched->slots.ptr[i].task != NULL) ms_task_destroy(sched, sched->slots.ptr[i].task);
+  if (sched->zombie_stack != NULL) ms_stacks_release(&sched->stacks, sched->zombie_stack, sched->zombie_stack_length);
   ms_task_spares_free(sched);
   ms_park_free(sched);
   ms_token_free_all(sched);
@@ -184,9 +151,7 @@ void ms_sched_teardown(void) {
 
 MsTask *ms_task_lookup(const MsSched *sched, MsTaskHandle handle) {
   const size_t index = (size_t)(handle & 0xffffffffu);
-  if (index == 0 || index > sched->slots.len) {
-    return NULL;
-  }
+  if (index == 0 || index > sched->slots.len) return NULL;
   const MsTaskSlot slot = sched->slots.ptr[index - 1];
   return slot.generation == (uint32_t)(handle >> 32) ? slot.task : NULL;
 }
@@ -196,9 +161,7 @@ static void tsk_take_slot(MsSched *sched, size_t *index, uint32_t *generation) {
     *index = sched->free_slots.ptr[--sched->free_slots.len];
     MsTaskSlot *const slot = &sched->slots.ptr[*index];
     slot->generation = (slot->generation + 1) & 0x7fffffffu;
-    if (slot->generation == 0) {
-      slot->generation = 1;
-    }
+    if (slot->generation == 0) slot->generation = 1;
     *generation = slot->generation;
     return;
   }
@@ -254,9 +217,7 @@ MsTask *ms_task_running_slow(MsSched *sched) {
 
 bool ms_task_stack_overflow_at(uintptr_t address) {
   const MsSched *const sched = ms_sched_if_any();
-  if (sched == NULL || sched->current == NULL) {
-    return false;
-  }
+  if (sched == NULL || sched->current == NULL) return false;
   const uintptr_t low = sched->current->unwind.stack_low;
   return low != 0 && address < low + TSK_GUARD_PAGE && address + TSK_OVERFLOW_REACH >= low;
 }
@@ -268,9 +229,7 @@ static void tsk_ready_room(MsSched *sched) {
     const size_t old_capacity = sched->ready_cap;
     sched->ready_cap = old_capacity == 0 ? TSK_MIN_READY : old_capacity * 2;
     sched->ready = ms_realloc(sched->ready, sched->ready_cap * sizeof *sched->ready);
-    for (size_t i = 0; i < sched->ready_head; i++) {
-      sched->ready[old_capacity + i] = sched->ready[i];
-    }
+    for (size_t i = 0; i < sched->ready_head; i++) sched->ready[old_capacity + i] = sched->ready[i];
   }
 }
 
@@ -288,9 +247,7 @@ static void tsk_enqueue_front(MsSched *sched, MsTask *task) {
 }
 
 static bool tsk_dequeue(MsSched *sched, MsTaskHandle *handle) {
-  if (sched->ready_len == 0) {
-    return false;
-  }
+  if (sched->ready_len == 0) return false;
   *handle = sched->ready[sched->ready_head];
   sched->ready_head = (sched->ready_head + 1) % sched->ready_cap;
   sched->ready_len--;
@@ -312,20 +269,8 @@ static void tsk_reap(MsSched *sched) {
   }
 }
 
-static void tsk_refresh_cancel(MsTask *task) {
-  MsUnwind *const unwind = &task->unwind;
-  uint8_t flag = 0;
-  if (atomic_load_explicit(&unwind->hdr.shield, memory_order_relaxed) == 0) {
-    const uint8_t stop = ms_sched_stop_request();
-    flag = stop > unwind->task_cancel ? stop : unwind->task_cancel;
-  }
-  atomic_store_explicit(&unwind->hdr.cancel, flag, memory_order_relaxed);
-}
-
 static void tsk_publish_region(MsTask *task) {
-  if (task->stack == NULL) {
-    return;
-  }
+  if (task->stack == NULL) return;
   for (uint32_t k = 0; k <= task->segment; k++) {
     uint8_t *const base = k == 0 ? task->stack : task->extra->segments.ptr[k - 1];
     uintptr_t limit = task->unwind.hdr.limit;
@@ -340,26 +285,18 @@ static void tsk_publish_region(MsTask *task) {
 static void tsk_service(MsSched *sched) {
   if (sched->starts_queued) {
     sched->starts_queued = false;
-    if (sched->hooks.start_queued != NULL) {
-      sched->hooks.start_queued();
-    }
+    promise_start_queued();
   }
-  if (ms_sched_stop_request() != 0) {
-    (void)ms_park_cancel_all(sched);
-  }
-  if (sched->kills.heap.len != 0 || sched->timers.heap.len != 0 || sched->external.heap.len != 0) {
-    if (sched->timer_round > sched->ready_len) {
-      sched->timer_round = sched->ready_len;
-    }
+  if (ms_sched_stop_request() != 0) (void)ms_park_cancel_all(sched);
+  if (sched->timers.heap.len != 0) {
+    if (sched->timer_round > sched->ready_len) sched->timer_round = sched->ready_len;
     sched->timer_round = sched->timer_round > 0 ? sched->timer_round - 1 : 0;
     if (sched->timer_round == 0) {
       ms_park_expire(sched, ms_sched_now());
       sched->timer_round = sched->ready_len;
     }
   }
-  if (ms_isolate_has_mail()) {
-    (void)ms_park_drain_mail(sched);
-  }
+  if (ms_isolate_has_mail()) (void)ms_park_drain_mail(sched);
   sched->switches_since_poll++;
   if (sched->fd_waiting != 0 && sched->switches_since_poll >= TSK_POLL_EVERY) {
     sched->switches_since_poll = 0;
@@ -384,15 +321,11 @@ void ms_task_switch_away(MsSched *sched) {
       continue;
     }
     MsTask *const next = ms_task_lookup(sched, handle);
-    if (next == NULL || next->state != MS_STATE_READY) {
-      continue;
-    }
+    if (next == NULL || next->state != MS_STATE_READY) continue;
     next->state = MS_STATE_RUNNING;
-    if (next == current) {
-      return;
-    }
+    if (next == current) return;
     tsk_publish_region(next);
-    tsk_refresh_cancel(next);
+    ms_unwind_refresh_cancel(&next->unwind);
     sched->current = next;
     ms_sched_publish(sched, next);
     ms_ctx_teb_stack(current->teb);
@@ -421,9 +354,8 @@ static void tsk_run_entry(MsSched *sched, MsTask *task) {
   }
   const MsGuardStatus status = ms_guard_call(entry, task->argument, &task->message);
   task->outcome = (uint8_t)status;
-  if (status == MS_GUARD_FAULT && (task->flags & MS_TASK_FLAG_FATAL) != 0 && sched->hooks.task_fault != NULL) {
+  if (status == MS_GUARD_FAULT && (task->flags & MS_TASK_FLAG_FATAL) != 0 && sched->hooks.task_fault != NULL)
     sched->hooks.task_fault(&task->message);
-  }
 }
 
 static void tsk_finish(MsSched *sched, MsTask *task) {
@@ -432,18 +364,15 @@ static void tsk_finish(MsSched *sched, MsTask *task) {
   sched->zombie_stack_length = task->stack_length;
   task->stack = NULL;
   if (task->extra != NULL) {
-    for (size_t i = 0; i < task->extra->segments.len; i++) {
+    for (size_t i = 0; i < task->extra->segments.len; i++)
       ms_stacks_release(&sched->stacks, task->extra->segments.ptr[i], MS_STACK_SLOT);
-    }
     task->extra->segments.len = 0;
   }
   if ((task->flags & MS_TASK_FLAG_DETACHED) != 0) {
     sched->zombie_task = task;
   } else if (task->joiner != 0) {
     MsTask *const joiner = ms_task_lookup(sched, task->joiner);
-    if (joiner != NULL) {
-      ms_park_wake(sched, joiner, 0);
-    }
+    if (joiner != NULL) ms_park_wake(sched, joiner, 0);
   }
   ms_task_switch_away(sched);
 }
@@ -488,23 +417,16 @@ MsTaskHandle ms_task_spawn(MsTaskEntry entry, void *arg, uint32_t flags, size_t 
   task->unwind.stack_low = bounds.low;
   task->unwind.stack_high = bounds.high;
   task->unwind.hdr.limit = ms_stack_limit(bounds.low, bounds.high);
-  if ((flags & MS_SPAWN_DETACHED) != 0) {
-    task->flags |= MS_TASK_FLAG_DETACHED;
-  }
-  if ((flags & MS_SPAWN_FATAL) != 0) {
-    task->flags |= MS_TASK_FLAG_FATAL;
-  }
-  if (born_shielded) {
-    task->flags |= MS_TASK_FLAG_BORN_SHIELDED;
-  }
+  if ((flags & MS_SPAWN_DETACHED) != 0) task->flags |= MS_TASK_FLAG_DETACHED;
+  if ((flags & MS_SPAWN_FATAL) != 0) task->flags |= MS_TASK_FLAG_FATAL;
+  if (born_shielded) task->flags |= MS_TASK_FLAG_BORN_SHIELDED;
   task->teb[0] = bounds.high;
   task->teb[1] = bounds.high - MS_STACK_INITIAL_COMMIT;
   task->teb[2] = (uintptr_t)base;
-  if ((flags & MS_SPAWN_FRONT) != 0) {
+  if ((flags & MS_SPAWN_FRONT) != 0)
     tsk_enqueue_front(sched, task);
-  } else {
+  else
     ms_task_enqueue(sched, task);
-  }
   *status = MS_TASK_OK;
   return task->handle;
 }
@@ -525,18 +447,14 @@ void ms_task_cancel(MsTaskHandle handle) {
   MsSched *const sched = ms_sched();
   MsTask *const current = ms_task_running();
   MsTask *const task = ms_task_lookup(sched, handle);
-  if (task == NULL || task->state == MS_STATE_DONE) {
-    return;
-  }
+  if (task == NULL || task->state == MS_STATE_DONE) return;
   if (task == current) {
     ms_cancel_set_task(1);
   } else {
     task->unwind.task_cancel = 1;
-    tsk_refresh_cancel(task);
+    ms_unwind_refresh_cancel(&task->unwind);
   }
-  if (task->state == MS_STATE_WAITING && !ms_task_shielded(task)) {
-    ms_park_wake(sched, task, MS_WAIT_CANCELLED);
-  }
+  if (task->state == MS_STATE_WAITING && !ms_task_shielded(task)) ms_park_wake(sched, task, MS_WAIT_CANCELLED);
 }
 
 MsTaskStatus ms_task_join(MsTaskHandle handle, uint8_t *outcome, MsFaultText *message) {
@@ -544,18 +462,10 @@ MsTaskStatus ms_task_join(MsTaskHandle handle, uint8_t *outcome, MsFaultText *me
   MsTask *const current = ms_task_running();
   *message = (MsFaultText){0};
   MsTask *const task = ms_task_lookup(sched, handle);
-  if (task == NULL) {
-    return MS_TASK_NO_SUCH_TASK;
-  }
-  if ((task->flags & MS_TASK_FLAG_DETACHED) != 0) {
-    return MS_TASK_DETACHED;
-  }
-  if (task == current) {
-    return MS_TASK_SELF;
-  }
-  if (task->joiner != 0) {
-    return MS_TASK_ALREADY_JOINED;
-  }
+  if (task == NULL) return MS_TASK_NO_SUCH_TASK;
+  if ((task->flags & MS_TASK_FLAG_DETACHED) != 0) return MS_TASK_DETACHED;
+  if (task == current) return MS_TASK_SELF;
+  if (task->joiner != 0) return MS_TASK_ALREADY_JOINED;
   if (task->state != MS_STATE_DONE) {
     if (ms_cancel_flag() != 0) {
       *outcome = TSK_OUTCOME_CANCELLED;
@@ -605,35 +515,24 @@ bool ms_task_read_limit_passed(void) { return ms_task_running()->read_limit <= m
 void ms_task_limit_current_at(int64_t at_ns) {
   MsTask *const task = ms_task_running();
   task->kill_at = MS_NO_DEADLINE;
-  if (at_ns >= 0 && at_ns != MS_NO_DEADLINE) {
-    ms_park_arm_kill(ms_sched(), task, at_ns);
-  }
+  if (at_ns >= 0 && at_ns != MS_NO_DEADLINE) ms_park_arm_kill(ms_sched(), task, at_ns);
 }
 
 static bool tsk_stalled(const MsSched *sched, const MsTask *task) {
-  if (task->state == MS_STATE_DONE) {
-    return true;
-  }
-  if (task->state != MS_STATE_WAITING || task->deadline != MS_NO_DEADLINE || task->kill_at != MS_NO_DEADLINE) {
+  if (task->state == MS_STATE_DONE) return true;
+  if (task->state != MS_STATE_WAITING || task->deadline != MS_NO_DEADLINE || task->kill_at != MS_NO_DEADLINE)
     return false;
-  }
-  if (task->wait_token == 0) {
-    return task->wait_events == 0;
-  }
+  if (task->wait_token == 0) return task->wait_events == 0;
   return !ms_token_is_remote(sched, task->wait_token);
 }
 
 bool ms_task_others_stalled(void) {
   MsSched *const sched = ms_sched();
   const MsTask *const current = ms_task_running();
-  if (sched->live - sched->waiting_roots > TSK_STOPPED_LOOK) {
-    return false;
-  }
+  if (sched->live - sched->waiting_roots > TSK_STOPPED_LOOK) return false;
   for (size_t i = 0; i < sched->slots.len; i++) {
     const MsTask *const task = sched->slots.ptr[i].task;
-    if (task != NULL && task != current && !tsk_stalled(sched, task)) {
-      return false;
-    }
+    if (task != NULL && task != current && !tsk_stalled(sched, task)) return false;
   }
   return true;
 }
@@ -660,9 +559,7 @@ void ms_task_unwind_others(void) {
       tsk_handle_list_free(&handles);
       return;
     }
-    for (size_t i = 0; i < handles.len; i++) {
-      ms_task_cancel(handles.ptr[i]);
-    }
+    for (size_t i = 0; i < handles.len; i++) ms_task_cancel(handles.ptr[i]);
     tsk_handle_list_free(&handles);
     ms_task_yield();
   }
@@ -673,9 +570,7 @@ MsTaskStatus ms_task_run_main(MsTaskEntry entry, void *arg, uint32_t flags, uint
   (void)ms_task_running();
   MsTaskStatus status = MS_TASK_OK;
   const MsTaskHandle handle = ms_task_spawn(entry, arg, flags, MS_TASK_ROOT_STACK, &status);
-  if (handle == 0) {
-    return status;
-  }
+  if (handle == 0) return status;
   sched->main_task = ms_task_lookup(sched, handle);
   ms_shield_enter();
   sched->waiting_roots++;
@@ -698,9 +593,7 @@ MS_ALWAYS_INLINE uint32_t ms_task_started_head(MsTaskHandle handle) {
 
 MS_ALWAYS_INLINE uint32_t ms_task_started_swap(MsTaskHandle handle, uint32_t head) {
   MsTask *const task = tsk_of(handle);
-  if (task == NULL) {
-    return 0;
-  }
+  if (task == NULL) return 0;
   const uint32_t previous = task->started_head;
   task->started_head = head;
   return previous;
@@ -713,9 +606,7 @@ int64_t ms_task_defer_deadline(void) {
 
 int64_t ms_task_set_defer_deadline(int64_t at_ns) {
   MsTask *const task = ms_sched()->current;
-  if (task == NULL) {
-    return MS_NO_DEADLINE;
-  }
+  if (task == NULL) return MS_NO_DEADLINE;
   const int64_t previous = task->defer_at == 0 ? MS_NO_DEADLINE : task->defer_at;
   task->defer_at = at_ns == MS_NO_DEADLINE ? 0 : at_ns;
   return previous;
@@ -725,9 +616,7 @@ void *ms_task_watch(void) { return ms_sched()->current == NULL ? NULL : ms_sched
 
 void *ms_task_set_watch(void *watch) {
   MsTask *const task = ms_sched()->current;
-  if (task == NULL) {
-    return NULL;
-  }
+  if (task == NULL) return NULL;
   void *const previous = task->watch;
   task->watch = watch;
   return previous;
@@ -737,9 +626,7 @@ void *ms_task_taken(void) { return ms_sched()->current == NULL ? NULL : ms_sched
 
 void ms_task_set_taken(void *taken) {
   MsTask *const task = ms_sched()->current;
-  if (task != NULL) {
-    task->taken = taken;
-  }
+  if (task != NULL) task->taken = taken;
 }
 
 void ms_task_on_park(void (*callback)(void *), void *arg) {
@@ -757,7 +644,5 @@ int64_t msrt_task_read_whole(int64_t on) { return ms_task_read_whole(on != 0) ? 
 void msrt_task_read_limit_restore(int64_t previous) { ms_task_read_limit_restore(previous); }
 
 void msrt_task_grow(void (*shim)(void *), void *block) {
-  if (ms_task_grow(shim, block) != MS_TASK_OK) {
-    ms_fault_text(MS_FAULT_KIND_STACK_OVERFLOW, tsk_depth_message);
-  }
+  if (ms_task_grow(shim, block) != MS_TASK_OK) ms_fault_text(MS_FAULT_KIND_STACK_OVERFLOW, tsk_depth_message);
 }

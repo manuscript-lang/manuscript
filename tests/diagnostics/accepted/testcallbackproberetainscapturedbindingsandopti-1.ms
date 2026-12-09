@@ -10,8 +10,7 @@ fn first() Void {
 	_result := apply(
 		value: 1,
 		transform: outer => apply(
-			value: 2,
-			transform: inner => (outer + inner + offset),
+			value: 2, transform: inner => (outer + inner + offset)
 		),
 	)
 	wrap(fn(item Int = 4) => item + offset)

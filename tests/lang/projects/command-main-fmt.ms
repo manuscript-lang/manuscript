@@ -9,13 +9,8 @@ import (
 
 fn exercise() Int! {
 	match run(
-		program: "/bin/printf",
-		arguments: ["hello"],
-		RunOptions(
-			input: "".to_bytes(),
-			max_output_bytes: 64,
-			timeout: 1.seconds(),
-		),
+		program: "/bin/printf", arguments: ["hello"],
+		RunOptions(input: "".to_bytes(), max_output_bytes: 64, timeout: 1.seconds())
 	).wait() {
 		error(_) => {
 			return ok(1)

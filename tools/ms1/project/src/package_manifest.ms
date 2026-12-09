@@ -77,9 +77,7 @@ DEPENDENCY_SHAPE := "write { url = \"https://github.com/acme/pg.git\", version =
 fn quote(text String) String => f"\"{text}\""
 
 fn valid_alias(key String) Bool {
-	if key.length() < 2 or not key.starts_with(
-		"@"
-	) { return false }
+	if key.length() < 2 or not key.starts_with("@") { return false }
 
 	bytes := key.view_bytes()
 
@@ -106,12 +104,7 @@ fn has_control(text String) Bool {
 
 // The elements of a string list, or the message naming what it wants.
 fn string_list(
-	entry TomlEntry,
-	noun,
-	plural,
-	example,
-	sample String,
-	spaces Bool,
+	entry TomlEntry, noun, plural, example, sample String, spaces Bool
 ) List[String]! {
 	shape := f"{plural} are a list of strings: {example}"
 	if entry.kind != TomlKind.Array { return error(Error(shape)) }
@@ -139,9 +132,9 @@ fn string_list(
 			return error(Error(f"invalid {noun} {quote(text)}; {how} {sample}"))
 		}
 
-		if out.contains(
-			text
-		) { return error(Error(f"{noun} {text} is listed twice; remove one")) }
+		if out.contains(text) {
+			return error(Error(f"{noun} {text} is listed twice; remove one"))
+		}
 
 		out.append(text)
 	}
@@ -188,11 +181,8 @@ fn read_git_source(fields Map[String, String], name String) Dependency! {
 
 	if version != null {
 		found = Dependency(
-			name.clone(),
-			url.clone(),
-			SourceKind.Version,
-			"",
-			parse_requirement(version)?,
+			name.clone(), url.clone(), SourceKind.Version, "",
+			parse_requirement(version)?
 		)
 	} else if tag != null {
 		found = Dependency(name.clone(), url.clone(), SourceKind.Tag, tag.clone())
@@ -215,10 +205,8 @@ fn read_git_source(fields Map[String, String], name String) Dependency! {
 }
 
 fn read_dependency(
-	root String,
-	entry TomlEntry,
-	var found List[Dependency],
-	var paths Map[String, String],
+	root String, entry TomlEntry, var found List[Dependency],
+	var paths Map[String, String]
 ) Void! {
 	var fields = Map[String, String]()
 	if entry.kind != TomlKind.Table {
@@ -231,18 +219,13 @@ fn read_dependency(
 		}
 
 		known := (
-			field.key == "url"
-			or field.key == "tag"
-			or field.key == "sha"
-			or field.key == "version"
-			or field.key == "path"
+			field.key == "url" or field.key == "tag" or field.key == "sha"
+			or field.key == "version" or field.key == "path"
 		)
 		if not known {
-			return error(
-				Error(
-					f"unknown field {field.key}; a dependency has url and one of version, tag or sha, or only path"
-				)
-			)
+			return error(Error(
+				f"unknown field {field.key}; a dependency has url and one of version, tag or sha, or only path"
+			))
 		}
 
 		fields.add(field.key.clone(), field.text.clone())
@@ -289,25 +272,18 @@ export fn read_manifest(file String) PackageManifest! {
 
 	for entry in document.entries {
 		if entry.table >= 0 { continue }
-		return error(
-			error_at(
-				entry.key_at,
-				f"invalid manifest assignment; {entry.key} is not a table, so put it under a [project] table header: ms.toml starts with [project] and name = \"app\" and source = \"src\" under it",
-			)
-		)
+		return error(error_at(
+			entry.key_at,
+			f"invalid manifest assignment; {entry.key} is not a table, so put it under a [project] table header: ms.toml starts with [project] and name = \"app\" and source = \"src\" under it",
+		))
 	}
 
 	for table in document.tables {
 		known := (
-			table.name == "project"
-			or table.name == "aliases"
-			or table.name == "embed"
-			or table.name == "dependencies"
-			or table.name == "effects"
-			or table.name == "workspace"
-			or table.name == "link"
-			or table.name == "link.linux"
-			or table.name == "link.macos"
+			table.name == "project" or table.name == "aliases" or table.name == "embed"
+			or table.name == "dependencies" or table.name == "effects"
+			or table.name == "workspace" or table.name == "link"
+			or table.name == "link.linux" or table.name == "link.macos"
 			or table.name == "link.windows"
 		)
 
@@ -317,12 +293,10 @@ export fn read_manifest(file String) PackageManifest! {
 			} else {
 				"ms.toml has no other tables"
 			}
-			return error(
-				error_at(
-					table.at,
-					f"unsupported manifest table [{table.name}]; ms.toml supports only [project], [workspace], [aliases], [embed], [dependencies], [effects] and [link]: {hint}",
-				)
-			)
+			return error(error_at(
+				table.at,
+				f"unsupported manifest table [{table.name}]; ms.toml supports only [project], [workspace], [aliases], [embed], [dependencies], [effects] and [link]: {hint}",
+			))
 		}
 	}
 
@@ -340,45 +314,33 @@ export fn read_manifest(file String) PackageManifest! {
 	for entry in project {
 		if entry.key == "effects" {
 			manifest.effects = string_list(
-				entry,
-				"effect",
-				"effects",
-				"[\"std.net.*\", \"std.fs.read\"]",
-				"\"std.net.*\"",
-				false,
+				entry, "effect", "effects", "[\"std.net.*\", \"std.fs.read\"]",
+				"\"std.net.*\"", false
 			).map_error(why => fail(entry.value_at, "effects", why))?
 			continue
 		}
 
 		known := (
-			entry.key == "name"
-			or entry.key == "source"
-			or entry.key == "entry"
+			entry.key == "name" or entry.key == "source" or entry.key == "entry"
 			or entry.key == "version"
 		)
 		if not known {
-			return error(
-				error_at(
-					entry.key_at,
-					f"unknown project key {entry.key}; [project] accepts name, source, entry, version, and effects",
-				)
-			)
+			return error(error_at(
+				entry.key_at,
+				f"unknown project key {entry.key}; [project] accepts name, source, entry, version, and effects",
+			))
 		}
 		if not entry.is_string {
-			return error(
-				error_at(
-					entry.value_at,
-					f"{entry.key} must be a string; write {entry.key} = \"...\"",
-				)
-			)
+			return error(error_at(
+				entry.value_at,
+				f"{entry.key} must be a string; write {entry.key} = \"...\""
+			))
 		}
 		if has_control(entry.text) {
-			return error(
-				error_at(
-					entry.value_at,
-					f"manifest value for {entry.key} contains a NUL or control character; remove it",
-				)
-			)
+			return error(error_at(
+				entry.value_at,
+				f"manifest value for {entry.key} contains a NUL or control character; remove it",
+			))
 		}
 
 		if entry.key == "version" {
@@ -398,12 +360,10 @@ export fn read_manifest(file String) PackageManifest! {
 
 	for entry in entries_of(document, "embed") {
 		if not valid_alias(entry.key) or entry.key == "@std" {
-			return error(
-				error_at(
-					entry.key_at,
-					f"invalid or reserved embed name {entry.key}; embed names look like @assets (start with @, letters/digits/underscore) and cannot be @std",
-				)
-			)
+			return error(error_at(
+				entry.key_at,
+				f"invalid or reserved embed name {entry.key}; embed names look like @assets (start with @, letters/digits/underscore) and cannot be @std",
+			))
 		}
 
 		manifest.embeds.append(entry.key.clone())
@@ -426,22 +386,16 @@ export fn read_manifest(file String) PackageManifest! {
 	for name in ["link", "link.linux", "link.macos", "link.windows"] {
 		for entry in entries_of(document, name) {
 			if entry.key != "files" {
-				return error(
-					error_at(
-						entry.key_at,
-						f"unknown link key {entry.key}; [link] and [link.linux], [link.macos], [link.windows] accept files",
-					)
-				)
+				return error(error_at(
+					entry.key_at,
+					f"unknown link key {entry.key}; [link] and [link.linux], [link.macos], [link.windows] accept files",
+				))
 			}
 
 			// Only the table of the OS being built for is read; every table is checked.
 			_files := string_list(
-				entry,
-				"file",
-				"files",
-				"[\"native/libgreet.a\"]",
-				"\"native/libgreet.a\"",
-				true,
+				entry, "file", "files", "[\"native/libgreet.a\"]",
+				"\"native/libgreet.a\"", true
 			).map_error(why => fail(entry.value_at, "files", why))?
 		}
 	}
@@ -452,24 +406,18 @@ export fn read_manifest(file String) PackageManifest! {
 		}
 
 		patterns := string_list(
-			entry,
-			"effect",
-			"effects",
-			"[\"std.net.*\", \"std.fs.read\"]",
-			"\"std.net.*\"",
-			false,
+			entry, "effect", "effects", "[\"std.net.*\", \"std.fs.read\"]",
+			"\"std.net.*\"", false
 		).map_error(why => fail(entry.value_at, entry.key, why))?
 		is_dependency := (
 			manifest.dependencies.any(known => known.name == entry.key)
 			or manifest.path_dependencies.get(entry.key) != null
 		)
 		if not is_dependency {
-			return error(
-				error_at(
-					entry.key_at,
-					f"[effects] names {entry.key}, which is not under [dependencies]; remove it or add the dependency",
-				)
-			)
+			return error(error_at(
+				entry.key_at,
+				f"[effects] names {entry.key}, which is not under [dependencies]; remove it or add the dependency",
+			))
 		}
 
 		manifest.allowed_effects.append(AllowedEffects(entry.key.clone(), patterns))
@@ -484,21 +432,14 @@ export fn read_manifest(file String) PackageManifest! {
 
 		for entry in entries_of(document, "workspace") {
 			if entry.key != "members" {
-				return error(
-					error_at(
-						entry.key_at,
-						f"unknown workspace key {entry.key}; [workspace] accepts members",
-					)
-				)
+				return error(error_at(
+					entry.key_at,
+					f"unknown workspace key {entry.key}; [workspace] accepts members"
+				))
 			}
 
 			manifest.members = string_list(
-				entry,
-				"member",
-				"members",
-				"[\"app\", \"libs/*\"]",
-				"\"app\"",
-				true,
+				entry, "member", "members", "[\"app\", \"libs/*\"]", "\"app\"", true
 			).map_error(why => fail(entry.value_at, "members", why))?
 		}
 	}
@@ -515,42 +456,34 @@ export fn read_manifest(file String) PackageManifest! {
 		} else {
 			"source"
 		}
-		return error(
-			error_at(
-				project_at,
-				f"[project] requires name and source; missing: {missing}, e.g. name = \"app\", source = \"src\" (add entry = \"src/main.ms\" for an executable)",
-			)
-		)
+		return error(error_at(
+			project_at,
+			f"[project] requires name and source; missing: {missing}, e.g. name = \"app\", source = \"src\" (add entry = \"src/main.ms\" for an executable)",
+		))
 	}
 
 	source := join([root.clone(), manifest.source.clone()])
 	info := stat(source.clone())
 	if info.is_error() or not info.get().is_directory() {
-		return error(
-			error_at(
-				source_at,
-				f"project source must be an existing directory; {quote(source)} does not exist or is not a directory, so create it or fix source in [project]",
-			)
-		)
+		return error(error_at(
+			source_at,
+			f"project source must be an existing directory; {quote(source)} does not exist or is not a directory, so create it or fix source in [project]",
+		))
 	}
 
 	if not manifest.entry.is_empty() {
 		entry := join([root.clone(), manifest.entry.clone()])
 		if not entry.ends_with(".ms") {
-			return error(
-				error_at(
-					entry_at,
-					"entry requires .ms extension; set entry to a .ms file such as \"src/main.ms\"",
-				)
-			)
+			return error(error_at(
+				entry_at,
+				"entry requires .ms extension; set entry to a .ms file such as \"src/main.ms\"",
+			))
 		}
 		if not exists(entry.clone()).get_or(false) {
-			return error(
-				error_at(
-					entry_at,
-					f"project entry must be an existing regular file; create {entry} or fix entry in [project]",
-				)
-			)
+			return error(error_at(
+				entry_at,
+				f"project entry must be an existing regular file; create {entry} or fix entry in [project]",
+			))
 		}
 	}
 

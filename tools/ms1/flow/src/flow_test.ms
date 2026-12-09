@@ -66,11 +66,7 @@ test "a returned owner is defined, moved, then its scope ends" {
 	}
 """)
 	flow := build(
-		hir,
-		hir.funcs[0],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[0], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
@@ -94,11 +90,7 @@ test "an owner moved on one branch is maybe moved after the join" {
 	}
 """)
 	flow := build(
-		hir,
-		hir.funcs[1],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[1], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 	expect_equal(state_at_exit(flow, local(hir, 1, "s")), ST_MAYBE)?
@@ -116,11 +108,7 @@ test "an owner moved on every path is moved at exit" {
 	}
 """)
 	flow := build(
-		hir,
-		hir.funcs[1],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[1], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(state_at_exit(flow, local(hir, 1, "s")), ST_MOVED)?
 }
@@ -133,11 +121,7 @@ test "an owner never moved stays live" {
 	}
 """)
 	flow := build(
-		hir,
-		hir.funcs[0],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[0], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(state_at_exit(flow, local(hir, 0, "s")), ST_LIVE)?
 }
@@ -157,11 +141,7 @@ test "a field bound and assigned again is a partial move" {
 	}
 """)
 	flow := build(
-		hir,
-		hir.funcs[0],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[0], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
@@ -188,11 +168,7 @@ test "a field read through a narrowed optional aliases the optional's owner" {
 	}
 """)
 	flow := build(
-		hir,
-		hir.funcs[0],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[0], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
@@ -212,11 +188,7 @@ test "binding to xs.first() or default aliases xs as a view" {
 		}
 	""")
 	flow := build(
-		hir,
-		hir.funcs[0],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[0], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
@@ -266,11 +238,7 @@ test "a field ten records deep in a list entry is viewed in place" {
 	}
 """)
 	flow := build(
-		hir,
-		hir.funcs[0],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[0], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
@@ -289,11 +257,7 @@ test "zero-local function has reachable entry block and records FE_TEMP" {
 		}
 	""")
 	flow := build(
-		hir,
-		hir.funcs[1],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[1], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 	expect_equal(flow.places.count(), 0)?
@@ -319,11 +283,7 @@ test "borrowed map get skips FE_TEMP while list literal and list filter emit FE_
 		}
 	""")
 	flow := build(
-		hir,
-		hir.funcs[0],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[0], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
@@ -352,11 +312,7 @@ test "nullable wrap of a field is a view while fresh and mutable bindings own" {
 		}
 	""")
 	flow := build(
-		hir,
-		hir.funcs[1],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[1], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
@@ -391,11 +347,7 @@ test "var-receiver bound method closure builds flow cleanly" {
 	expect_true(run_idx >= 0)?
 
 	flow := build(
-		hir,
-		hir.funcs[run_idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[run_idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 }
@@ -409,11 +361,7 @@ test "ok_or moves an owned nullable local so it is moved at exit" {
 		}
 	""")
 	flow := build(
-		hir,
-		hir.funcs[0],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[0], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
@@ -448,11 +396,7 @@ test "ok_or takes a fresh nullable without FE_TEMP and discarded ok_or emits FE_
 	expect_true(discard_idx >= 0)?
 
 	take_flow := build(
-		hir,
-		hir.funcs[take_idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[take_idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(take_flow.unhandled.length(), 0)?
 
@@ -465,11 +409,8 @@ test "ok_or takes a fresh nullable without FE_TEMP and discarded ok_or emits FE_
 	expect_equal(take_temps, 0)?
 
 	discard_flow := build(
-		hir,
-		hir.funcs[discard_idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[discard_idx], cloned_of(hir), Map[UInt32, List[UInt32]](),
+		HIR_NONE
 	)
 	expect_equal(discard_flow.unhandled.length(), 0)?
 
@@ -494,11 +435,7 @@ test "binding a capturing closure to a local does not emit FE_TEMP" {
 	expect_true(run_idx >= 0)?
 
 	flow := build(
-		hir,
-		hir.funcs[run_idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[run_idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
@@ -525,11 +462,7 @@ test "Map.get binding and nullable-or alias the map as views" {
 	expect_true(run_idx >= 0)?
 
 	flow := build(
-		hir,
-		hir.funcs[run_idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[run_idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
@@ -571,20 +504,12 @@ test "owned interface box and capturing closure populate owned_boxes and owned_c
 	expect_true(named_idx >= 0 and adder_idx >= 0)?
 
 	named_flow := build(
-		hir,
-		hir.funcs[named_idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[named_idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_true(not named_flow.owned_boxes.is_empty())?
 
 	adder_flow := build(
-		hir,
-		hir.funcs[adder_idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[adder_idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_true(not adder_flow.owned_closures.is_empty())?
 }
@@ -599,11 +524,7 @@ test "match on a move parameter takes ownership of payload bindings at last use"
 		}
 	""")
 	flow := build(
-		hir,
-		hir.funcs[0],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[0], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
@@ -628,11 +549,7 @@ test "match on a named local used after the match keeps payload as a view" {
 		}
 	""")
 	flow := build(
-		hir,
-		hir.funcs[0],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[0], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
@@ -666,11 +583,7 @@ test "taking a loop item from a temporary list sets item_after and copies it" {
 	expect_true(esc_idx >= 0)?
 
 	esc_flow := build(
-		hir,
-		hir.funcs[esc_idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[esc_idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(esc_flow.unhandled.length(), 0)?
 
@@ -691,11 +604,7 @@ test "taking a loop item from a temporary list sets item_after and copies it" {
 	expect_true(own_idx >= 0)?
 
 	own_flow := build(
-		hir,
-		hir.funcs[own_idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[own_idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(own_flow.unhandled.length(), 0)?
 
@@ -730,11 +639,7 @@ test "Map.get on resource values aliases the map as a view without FE_TEMP" {
 	expect_true(read_idx >= 0)?
 
 	flow := build(
-		hir,
-		hir.funcs[read_idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[read_idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
@@ -766,11 +671,7 @@ test "closure capturing a borrowed fn param is not marked as owned_closures" {
 	expect_true(wrap_idx >= 0)?
 
 	flow := build(
-		hir,
-		hir.funcs[wrap_idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[wrap_idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 	expect_equal(flow.owned_closures.length(), 0)?
@@ -802,11 +703,7 @@ test "bound method on a fresh resource temporary owns the closure without FE_TEM
 	expect_true(ord_idx >= 0)?
 
 	flow := build(
-		hir,
-		hir.funcs[ord_idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[ord_idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 	expect_equal(flow.owned_closures.length(), 1)?
@@ -846,11 +743,7 @@ test "returning a bound method moves the receiver before its scope close" {
 	expect_true(esc_idx >= 0)?
 
 	flow := build(
-		hir,
-		hir.funcs[esc_idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[esc_idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 	expect_equal(flow.owned_closures.length(), 1)?
@@ -997,11 +890,8 @@ test "taking a non-copy field from a fresh struct temporary marks temp_field_mov
 	expect_true(direct_idx >= 0 and chained_idx >= 0 and read_idx >= 0)?
 
 	direct := build(
-		hir,
-		hir.funcs[direct_idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[direct_idx], cloned_of(hir), Map[UInt32, List[UInt32]](),
+		HIR_NONE
 	)
 	expect_equal(direct.temp_field_moves.length(), 1)?
 
@@ -1014,11 +904,8 @@ test "taking a non-copy field from a fresh struct temporary marks temp_field_mov
 	expect_equal(direct_temps, 0)?
 
 	chained := build(
-		hir,
-		hir.funcs[chained_idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[chained_idx], cloned_of(hir), Map[UInt32, List[UInt32]](),
+		HIR_NONE
 	)
 	expect_equal(chained.temp_field_moves.length(), 2)?
 
@@ -1031,11 +918,7 @@ test "taking a non-copy field from a fresh struct temporary marks temp_field_mov
 	expect_equal(chained_temps, 0)?
 
 	ro := build(
-		hir,
-		hir.funcs[read_idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[read_idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(ro.temp_field_moves.length(), 0)?
 
@@ -1076,11 +959,7 @@ test "returning a narrowed optional across a scope close moves its owner instead
 	expect_true(load_idx >= 0)?
 
 	flow := build(
-		hir,
-		hir.funcs[load_idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[load_idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
@@ -1118,11 +997,7 @@ test "nested list indexing binds as a view of the enclosing list" {
 	expect_true(idx >= 0)?
 
 	flow := build(
-		hir,
-		hir.funcs[idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
@@ -1158,11 +1033,7 @@ test "calling a &-returning method on a field path binds as a view" {
 	expect_true(idx >= 0)?
 
 	flow := build(
-		hir,
-		hir.funcs[idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
@@ -1190,11 +1061,7 @@ test "inline list method on struct field views the field instead of owning it" {
 	expect_true(idx >= 0)?
 
 	flow := build(
-		hir,
-		hir.funcs[idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
@@ -1249,12 +1116,8 @@ test "promise in loop capturing non-copy loop local owns its closure" {
 	}
 
 	flow := build(
-		hir,
-		hir.funcs[idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
-		fn_takes: fn_takes,
+		hir, hir.funcs[idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE,
+		fn_takes: fn_takes
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 	expect_equal(flow.owned_closures.length(), 1)?
@@ -1281,12 +1144,8 @@ test "closure capturing a taken fn param is marked as owned_closures" {
 	fn_takes[wrap_idx][0] = true
 
 	flow := build(
-		hir,
-		hir.funcs[wrap_idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
-		fn_takes: fn_takes,
+		hir, hir.funcs[wrap_idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE,
+		fn_takes: fn_takes
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 	expect_equal(flow.owned_closures.length(), 1)?
@@ -1323,12 +1182,8 @@ test "loop-captured promise closure hoisted into arg block temp is owned" {
 	fn_takes[spawn_idx][0] = true
 
 	flow := build(
-		hir,
-		hir.funcs[main_idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
-		fn_takes: fn_takes,
+		hir, hir.funcs[main_idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE,
+		fn_takes: fn_takes
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 	expect_equal(flow.owned_closures.length(), 1)?
@@ -1363,12 +1218,7 @@ test "flow_context_new and build_with_context match build across multiple functi
 
 	for func in hir.funcs {
 		direct := build(
-			hir,
-			func,
-			cloned_of(hir),
-			mutates,
-			HIR_NONE,
-			fn_takes: fn_takes,
+			hir, func, cloned_of(hir), mutates, HIR_NONE, fn_takes: fn_takes
 		)
 		shared := build_with_context(hir, func, ctx, mutates, HIR_NONE)
 		expect_equal(shared.blocks.length(), direct.blocks.length())?
@@ -1378,7 +1228,7 @@ test "flow_context_new and build_with_context match build across multiple functi
 		for bi in 0..direct.blocks.length() {
 			expect_equal(
 				shared.blocks[bi].events.map(e => e.kind),
-				direct.blocks[bi].events.map(e => e.kind),
+				direct.blocks[bi].events.map(e => e.kind)
 			)?
 		}
 	}
@@ -1405,11 +1255,7 @@ test "a field moved out of a narrowed name leaves its owner" {
 """)
 	fi := 1
 	flow := build(
-		hir,
-		hir.funcs[fi],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[fi], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
@@ -1438,11 +1284,7 @@ test "a field moved out of a name bound by get() leaves its owner" {
 """)
 	fi := 1
 	flow := build(
-		hir,
-		hir.funcs[fi],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[fi], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
@@ -1468,11 +1310,7 @@ test "temporary list for-loop emits FE_TEMP on the iterable list" {
 	expect_true(run_idx >= 0)?
 
 	flow := build(
-		hir,
-		hir.funcs[run_idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[run_idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
@@ -1515,11 +1353,7 @@ test "binding a hold interface call emits FE_TEMP on the boxed receiver" {
 	expect_true(run_idx >= 0)?
 
 	flow := build(
-		hir,
-		hir.funcs[run_idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[run_idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
@@ -1558,11 +1392,7 @@ test "value-returned looking container marks owns_self while still aliasing its 
 	expect_true(run_idx >= 0)?
 
 	flow := build(
-		hir,
-		hir.funcs[run_idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[run_idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
@@ -1598,11 +1428,7 @@ test "borrowed-ok Result temporary and local track err_only drops while ? consum
 	expect_true(run_idx >= 0)?
 
 	flow := build(
-		hir,
-		hir.funcs[run_idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[run_idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
@@ -1640,11 +1466,7 @@ test "a fresh struct temporary is judged by its own close method, not by another
 	expect_true(idx >= 0)?
 
 	flow := build(
-		hir,
-		hir.funcs[idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.temp_field_moves.length(), 1)?
 }
@@ -1685,20 +1507,14 @@ test "moving a loop item of a temporary list into a call copies it" {
 	expect_true(run_idx >= 0)?
 
 	flow := build(
-		hir,
-		hir.funcs[run_idx],
-		cloned_of(hir),
-		Map[UInt32, List[UInt32]](),
-		HIR_NONE,
+		hir, hir.funcs[run_idx], cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
 	var copied = 0
 	for b in flow.blocks {
 		for e in b.events {
-			if e.kind == FE_COPY and hir.tag(
-				e.node
-			) == HK_LOCAL_GET { copied += 1 }
+			if e.kind == FE_COPY and hir.tag(e.node) == HK_LOCAL_GET { copied += 1 }
 		}
 	}
 	expect_equal(copied, 1)?

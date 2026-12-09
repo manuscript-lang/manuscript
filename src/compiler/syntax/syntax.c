@@ -18,8 +18,10 @@ const MsTokMeta ms_tok_meta[MS_T_COUNT] = {
 
 /* MS_T_And..MS_T_While are sorted by first byte (`void` precedes `var`); binary search the first byte, then scan the bucket. */
 MsTok ms_tok_from_word(MsSpan word) {
-  if (word.len > 9 || word.len == 0) {
-    return MS_T_Name;
+  if (word.len > 9 || word.len == 0 ||
+      (word.len > 1 && (word.ptr[0] < (uint8_t)ms_tok_meta[MS_T_And].str[0] ||
+                        word.ptr[0] > (uint8_t)ms_tok_meta[MS_T_While].str[0]))) {
+    return MS_T_Name; /* no keyword starts outside the sorted range's first and last bytes */
   }
   if (word.len == 1 && word.ptr[0] == '_') {
     return MS_T_Underscore;
@@ -273,6 +275,7 @@ static void walk_type(const MsVisitor *v, const MsTypeRef *t) {
     }
   } else if (t->kind == MS_TYPE_ARRAY) {
     walk_type(v, t->result);
+    for (uint32_t i = 0; i < t->args.len; i++) walk_type(v, t->args.ptr[i]);
   } else {
     walk_params(v, t->params, true);
     walk_type(v, t->result);
@@ -369,6 +372,8 @@ void ms_walk_stmt(const MsVisitor *v, const MsStmt *s) {
   }
 }
 
+static void walk_children(const MsVisitor *v, const MsExpr *e);
+
 void ms_walk_expr(const MsVisitor *v, const MsExpr *e) {
   if (v->expr != NULL) {
     v->expr(v->ctx, e);
@@ -376,6 +381,13 @@ void ms_walk_expr(const MsVisitor *v, const MsExpr *e) {
   if (v->enter_expr != NULL && v->enter_expr(v->ctx, e)) {
     return;
   }
+  if (e->kind != MS_E_NUMBER && e->kind != MS_E_BOOL && e->kind != MS_E_VOID && e->kind != MS_E_NAME) walk_children(v, e);
+  if (v->leave_expr != NULL) {
+    v->leave_expr(v->ctx, e);
+  }
+}
+
+__attribute__((noinline)) static void walk_children(const MsVisitor *v, const MsExpr *e) {
   switch ((MsExprKind)e->kind) {
   case MS_E_NUMBER:
   case MS_E_BOOL:
@@ -433,9 +445,6 @@ void ms_walk_expr(const MsVisitor *v, const MsExpr *e) {
       }
     }
     break;
-  }
-  if (v->leave_expr != NULL) {
-    v->leave_expr(v->ctx, e);
   }
 }
 

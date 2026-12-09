@@ -53,9 +53,7 @@ export fn read_cases(output String) List[Bench]! {
 	var seen = Set[String]()
 
 	for bench in doc.benches {
-		if seen.contains(
-			bench.name
-		) { return invalid(f"duplicate case: {bench.name}") }
+		if seen.contains(bench.name) { return invalid(f"duplicate case: {bench.name}") }
 
 		seen.add(bench.name.clone())
 		if bench.status != "passed" {
@@ -65,14 +63,8 @@ export fn read_cases(output String) List[Bench]! {
 		stats := (
 			bench.stats.clone()
 			or Stats(
-				operations: 0,
-				iterations: null,
-				samples: null,
-				median_ns: -1.0,
-				min_ns: null,
-				max_ns: null,
-				mean_ns: null,
-				stddev_ns: null,
+				operations: 0, iterations: null, samples: null, median_ns: -1.0,
+				min_ns: null, max_ns: null, mean_ns: null, stddev_ns: null
 			)
 		)
 		if stats.operations <= 0 { return invalid(f"invalid operations: {bench.name}") }
@@ -83,10 +75,8 @@ export fn read_cases(output String) List[Bench]! {
 			return invalid(f"invalid median_ns: {bench.name}")
 		}
 		if not (
-			valid_optional(stats.min_ns)
-			and valid_optional(stats.max_ns)
-			and valid_optional(stats.mean_ns)
-			and valid_optional(stats.stddev_ns)
+			valid_optional(stats.min_ns) and valid_optional(stats.max_ns)
+			and valid_optional(stats.mean_ns) and valid_optional(stats.stddev_ns)
 		) {
 			return invalid(f"invalid timing: {bench.name}")
 		}
@@ -126,7 +116,7 @@ export fn case_labels(names List[String]) Map[String, String] {
 		s := short.get_or(name, "")
 		labels.add(
 			name.clone(),
-			if counts.get_or(s, 0) == 1 { s.clone() } else { name.clone() },
+			if counts.get_or(s, 0) == 1 { s.clone() } else { name.clone() }
 		)
 		distinct.add(labels.get_or(name, "").clone())
 	}

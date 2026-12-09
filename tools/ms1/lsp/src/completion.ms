@@ -81,33 +81,20 @@ type Completer {
 }
 
 fn var Completer.add(
-	name String,
-	kind Int,
-	detail String,
-	priority Int,
-	insert,
-	docs String,
+	name String, kind Int, detail String, priority Int, insert, docs String
 ) Void {
-	if not name_matches(name, self.prefix) or name.starts_with(
-		MARKER
-	) { return }
+	if not name_matches(name, self.prefix) or name.starts_with(MARKER) { return }
 	if self.seen.contains(name) { return }
 
 	self.seen.add(name.clone())
 
 	rank := f"{priority / 10}{priority % 10}_{name}"
 	snippet := self.snippets and (insert.contains("${") or insert.contains("$0"))
-	self.items.append(
-		Item(
-			label: name.clone(),
-			detail: detail.clone(),
-			documentation: docs.clone(),
-			sort: rank,
-			insert: insert.clone(),
-			kind: kind,
-			format: if snippet { 2 } else { 1 },
-		)
-	)
+	self.items.append(Item(
+		label: name.clone(), detail: detail.clone(), documentation: docs.clone(),
+		sort: rank, insert: insert.clone(), kind: kind,
+		format: if snippet { 2 } else { 1 }
+	))
 }
 
 // The text a callable inserts: with placeholders for the parameters that have no
@@ -115,9 +102,7 @@ fn var Completer.add(
 // Offers `item`, a name another module exports, with the edit that imports it.
 fn var Completer.offer(item Importable, source String) Void {
 	name := item.name
-	if not name_matches(name, self.prefix) or self.seen.contains(
-		name
-	) { return }
+	if not name_matches(name, self.prefix) or self.seen.contains(name) { return }
 	if self.type_context and not item.is_type { return }
 
 	self.seen.add(name.clone())
@@ -125,28 +110,18 @@ fn var Completer.offer(item Importable, source String) Void {
 	insert := if self.snippets { item.call.clone() } else { item.plain.clone() }
 	snippet := self.snippets and (insert.contains("${") or insert.contains("$0"))
 	statement := f"import {name} from \"{item.path}\""
-	self.items.append(
-		Item(
-			label: name.clone(),
-			detail: f"— {item.path}",
-			documentation: item.documentation.clone(),
-			sort: f"04_{name}",
-			insert: insert,
-			kind: item.kind,
-			format: if snippet { 2 } else { 1 },
-			additional: [import_edit(source, statement)],
-		)
-	)
+	self.items.append(Item(
+		label: name.clone(), detail: f"— {item.path}",
+		documentation: item.documentation.clone(), sort: f"04_{name}", insert: insert,
+		kind: item.kind, format: if snippet { 2 } else { 1 },
+		additional: [import_edit(source, statement)]
+	))
 }
 
 // Offers the names the bundled library and the project's other files export, which the
 // document does not import yet.
 fn var Completer.add_offers(
-	path,
-	source String,
-	std StdIndex,
-	docs List[Open],
-	roots List[String],
+	path, source String, std StdIndex, docs List[Open], roots List[String]
 ) Void {
 	for item in std.importable { self.offer(item, source) }
 
@@ -168,22 +143,11 @@ fn var Completer.add_offers(
 }
 
 fn var Completer.add_function(
-	source String,
-	ast Ast,
-	decl UInt32,
-	at Int,
-	name,
-	docs String,
-	priority Int,
+	source String, ast Ast, decl UInt32, at Int, name, docs String, priority Int
 ) Void {
 	insert := if self.snippets { function_snippet(ast, decl, name) } else { name.clone() }
 	self.add(
-		name,
-		KIND_FUNCTION,
-		function_detail(source, at, name),
-		priority,
-		insert,
-		docs,
+		name, KIND_FUNCTION, function_detail(source, at, name), priority, insert, docs
 	)
 }
 
@@ -228,12 +192,8 @@ fn var Completer.add_keywords(source String, start Int, bound List[String]) Void
 
 		if not top and self.snippets {
 			self.add(
-				"if :=",
-				KIND_KEYWORD,
-				"",
-				5,
-				"if ${1:value} := ${2:optional} {\n    $0\n}",
-				"",
+				"if :=", KIND_KEYWORD, "", 5,
+				"if ${1:value} := ${2:optional} {\n    $0\n}", ""
 			)
 		}
 	}
@@ -313,25 +273,18 @@ fn var Completer.add_type(ast Ast, decl UInt32, docs String) Void {
 
 fn is_type_decl(tag UInt8) Bool {
 	return (
-		tag == NK_TYPE_DECL
-		or tag == NK_ENUM_DECL
-		or tag == NK_INTERFACE_DECL
-		or tag == NK_TYPE_ALIAS
-		or tag == NK_EXTERN_TYPE
+		tag == NK_TYPE_DECL or tag == NK_ENUM_DECL or tag == NK_INTERFACE_DECL
+		or tag == NK_TYPE_ALIAS or tag == NK_EXTERN_TYPE
 	)
 }
 
 // The top-level declaration of `ast` whose name is written at `at`.
 fn declared_at(source String, ast Ast, at Int) UInt32 {
 	for decl in ast.decls {
-		if ast.lhs(
-			decl
-		) == 0 { continue }
-		if ast.span(
-			decl
-		).start.to_int() > at or ast.span(
-			decl
-		).end.to_int() <= at { continue }
+		if ast.lhs(decl) == 0 { continue }
+		if ast.span(decl).start.to_int() > at or ast.span(decl).end.to_int() <= at {
+			continue
+		}
 
 		return decl
 	}
@@ -362,12 +315,8 @@ fn var Completer.add_declaration(source String, ast Ast, decl UInt32, at Int) Vo
 }
 
 fn var Completer.add_scope(
-	path,
-	source String,
-	overlay Map[String, String],
-	ast Ast,
-	found List[Occurrence],
-	done Checked?,
+	path, source String, overlay Map[String, String], ast Ast, found List[Occurrence],
+	done Checked?
 ) Void {
 	for hit in found {
 		if hit.kind == OCC_PARAM or hit.kind == OCC_LOCAL {
@@ -394,21 +343,14 @@ fn var Completer.add_scope(
 fn in_type_position(source String, start Int) Bool {
 	var at = start
 	while (
-		at > 0
-		and (
-			source.slice(at - 1, at) == " "
-			or source.slice(at - 1, at) == "\t"
-		)
+		at > 0 and (source.slice(at - 1, at) == " " or source.slice(at - 1, at) == "\t")
 	) {
 		at -= 1
 	}
 	if at == 0 { return false }
 
 	var from = at
-	while from > 0 and source.slice(
-		from - 1,
-		from,
-	) != "\n" { from -= 1 }
+	while from > 0 and source.slice(from - 1, from) != "\n" { from -= 1 }
 
 	line := source.slice(from, at)
 	tokens := lex(0, line).tokens
@@ -421,8 +363,7 @@ fn in_type_position(source String, start Int) Bool {
 
 		words.append(
 			line.slice(
-				tokens.starts[i].to_int(),
-				tokens.ends[i].to_int(),
+				tokens.starts[i].to_int(), tokens.ends[i].to_int()
 			).clone()
 		)
 		last = i
@@ -440,11 +381,7 @@ fn in_type_position(source String, start Int) Bool {
 
 // The members of the value written before the marked member name.
 fn var Completer.add_members(
-	source String,
-	ast Ast,
-	done Checked,
-	std StdIndex,
-	target UInt32,
+	source String, ast Ast, done Checked, std StdIndex, target UInt32
 ) Void {
 	span := ast.span(target)
 	ty := receiver_type(done.hir, done.file, span.start, span.end)
@@ -479,12 +416,7 @@ fn var Completer.add_members(
 		for i in 0..item.field_names.length() {
 			name := item.field_names[i].clone()
 			self.add(
-				name,
-				KIND_FIELD,
-				type_show(done.hir, item.field_types[i]),
-				0,
-				name,
-				"",
+				name, KIND_FIELD, type_show(done.hir, item.field_types[i]), 0, name, ""
 			)
 		}
 	}
@@ -497,9 +429,9 @@ fn var Completer.add_enum_cases(source String, ast Ast, target UInt32) Bool {
 	name := ast.strings.get(ast.lhs(target))
 
 	for decl in ast.decls {
-		if ast.tag(decl) != NK_ENUM_DECL or ast.strings.get(
-			ast.lhs(decl)
-		) != name { continue }
+		if ast.tag(decl) != NK_ENUM_DECL or ast.strings.get(ast.lhs(decl)) != name {
+			continue
+		}
 
 		self.add_cases(source, ast, decl, 0)
 		return true
@@ -532,10 +464,7 @@ fn marked_target(ast Ast) UInt32 {
 // comment, 2 for a string, else 0.
 fn literal_at(source String, offset Int) Int {
 	var from = offset
-	while from > 0 and source.slice(
-		from - 1,
-		from,
-	) != "\n" { from -= 1 }
+	while from > 0 and source.slice(from - 1, from) != "\n" { from -= 1 }
 
 	line := source.slice(from, offset)
 	bytes := line.view_bytes()
@@ -552,9 +481,7 @@ fn literal_at(source String, offset Int) Int {
 
 		if b == 34 { in_string = not in_string }
 		if (
-			not in_string
-			and b == 47
-			and i + 1 < bytes.length()
+			not in_string and b == 47 and i + 1 < bytes.length()
 			and bytes.get(i + 1) == 47
 		) {
 			return 1
@@ -568,14 +495,8 @@ fn literal_at(source String, offset Int) Int {
 
 // The `textDocument/completion` result.
 export fn completion(
-	path,
-	source String,
-	overlay Map[String, String],
-	std StdIndex,
-	position Position,
-	snippets Bool,
-	docs List[Open],
-	roots List[String],
+	path, source String, overlay Map[String, String], std StdIndex, position Position,
+	snippets Bool, docs List[Open], roots List[String]
 ) String {
 	offset := offset_at(source, position, false)
 	if offset == null or literal_at(source, offset) != 0 { return "[]" }
@@ -592,14 +513,11 @@ export fn completion(
 	var c = Completer(
 		snippets: snippets and not call_written,
 		prefix: source.slice(start, offset).clone(),
-		type_context: not member and in_type_position(source, start),
+		type_context: not member and in_type_position(source, start)
 	)
 	suffix := if not c.type_context and not call_written { "()" } else { "" }
 	marked := (
-		source.slice(0, start)
-		+ MARKER
-		+ suffix
-		+ source.slice(end, source.length())
+		source.slice(0, start) + MARKER + suffix + source.slice(end, source.length())
 	)
 	var changed = overlay.clone()
 	changed[path.clone()] = marked.clone()

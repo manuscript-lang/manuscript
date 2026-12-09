@@ -238,7 +238,8 @@ static void check_place_handed_on(Moves *pass, const MsExpr *value) {
     return;
   }
   const bool looks = value->kind == MS_E_MEMBER && ms_own_look_member(pass->program, pass->facts, value);
-  const bool leaves = !element && !looks && value->kind == MS_E_MEMBER && root == value->u.member.left &&
+  const bool array = ms_check_owned_array(pass->program, ty);
+  const bool leaves = !array && !element && !looks && value->kind == MS_E_MEMBER && root == value->u.member.left &&
                       !flag_has(pass, binding, BF_BORROWED | BF_VAR | BF_VARPARAM) && owner_at_last_use(pass, root, false);
   const bool resource = ms_check_holds_resource(pass->program, ty);
   const bool var_kept = flag_has(pass, binding, BF_VAR | BF_VARPARAM) && !owner_at_last_use(pass, root, true);
@@ -256,7 +257,7 @@ static void check_place_handed_on(Moves *pass, const MsExpr *value) {
                                         : "would close it a second time; use it in place"));
   }
   if (!resource || looks) ms_own_appendf(pass->program, &text, "%S.clone()` only if a second owner is truly needed", place_span);
-  if (!element && !looks && !flag_has(pass, binding, BF_BORROWED | BF_PLAINPARAM | BF_VARPARAM)) {
+  if (!array && !element && !looks && !flag_has(pass, binding, BF_BORROWED | BF_PLAINPARAM | BF_VARPARAM)) {
     ms_strbuild_append_text(&text, ", or move it by using the field at the last use of the record");
   }
   ms_check_report(pass->program, pass->module, value->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));

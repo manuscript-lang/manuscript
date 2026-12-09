@@ -39,8 +39,7 @@ fn list_source(f MirFunc, b, w, here Int, ok List[Bool], pos, blk_of List[Int]) 
 	if f.ops[wi] == MOP_LOCAL_LOAD and blk_of[wi] == b {
 		loc := f.a[wi].to_int()
 		if (
-			loc < ok.length()
-			and ok[loc]
+			loc < ok.length() and ok[loc]
 			and not writes_between(f, insts, loc, pos[wi], here)
 		) {
 			return loc
@@ -55,8 +54,7 @@ fn list_source(f MirFunc, b, w, here Int, ok List[Bool], pos, blk_of List[Int]) 
 		if f.ops[id] == MOP_LOCAL_STORE and f.b[id].to_int() == wi {
 			loc := f.a[id].to_int()
 			if (
-				loc < ok.length()
-				and ok[loc]
+				loc < ok.length() and ok[loc]
 				and not writes_between(f, insts, loc, j, here)
 			) {
 				return loc
@@ -72,7 +70,9 @@ fn list_source(f MirFunc, b, w, here Int, ok List[Bool], pos, blk_of List[Int]) 
 // The list local that `n`, a `LIST_LEN` in block `b`, measures at position `here`, or
 // -1.
 fn len_source(f MirFunc, b, n, here Int, ok List[Bool], pos, blk_of List[Int]) Int {
-	if n < 0 or f.ops[n] != MOP_LIST_LEN or blk_of[n] != b or pos[n] >= here { return -1 }
+	if n < 0 or f.ops[n] != MOP_LIST_LEN or blk_of[n] != b or pos[n] >= here {
+		return -1
+	}
 	return list_source(f, b, f.a[n].to_int(), here, ok, pos, blk_of)
 }
 
@@ -80,8 +80,7 @@ fn find_fact(facts List[Fact], is_len Bool, var_loc, list_loc Int) Int {
 	for k in 0..facts.length() {
 		fact := facts[k]
 		if (
-			fact.is_len == is_len
-			and fact.var_loc == var_loc
+			fact.is_len == is_len and fact.var_loc == var_loc
 			and fact.list_loc == list_loc
 		) {
 			return k
@@ -95,17 +94,12 @@ fn find_fact(facts List[Fact], is_len Bool, var_loc, list_loc Int) Int {
 // below-the-length fact at each branch that compares a counter with a length. `tix`
 // names the tracked locals; `ok` the list locals only a store or drop can change.
 export fn scan_list_facts(
-	f MirFunc,
-	tix List[Int],
-	ok List[Bool],
-	blk_of List[Int],
+	f MirFunc, tix List[Int], ok List[Bool], blk_of List[Int]
 ) ListFacts {
 	var lf = ListFacts(
-		facts: List[Fact](),
-		gen_at: [-1].repeated(f.ops.length()),
+		facts: List[Fact](), gen_at: [-1].repeated(f.ops.length()),
 		edge_of: [-1].repeated(f.blocks.length()),
-		need_of: [-1].repeated(f.blocks.length()),
-		list_ok: ok.clone(),
+		need_of: [-1].repeated(f.blocks.length()), list_ok: ok.clone()
 	)
 	if not ok.contains(true) { return lf }
 
@@ -154,14 +148,18 @@ export fn scan_list_facts(
 		if f.ops[small] != MOP_LOCAL_LOAD or blk_of[small] != b { continue }
 
 		c := f.a[small].to_int()
-		if tix[c] < 0 or writes_between(f, f.blocks[b].insts, c, pos[small], end) { continue }
+		if tix[c] < 0 or writes_between(f, f.blocks[b].insts, c, pos[small], end) {
+			continue
+		}
 
 		var need = -1
 		var list = len_source(f, b, big, end, ok, pos, blk_of)
 
 		if list < 0 and f.ops[big] == MOP_LOCAL_LOAD and blk_of[big] == b {
 			ll := f.a[big].to_int()
-			if tix[ll] < 0 or writes_between(f, f.blocks[b].insts, ll, pos[big], end) { continue }
+			if tix[ll] < 0 or writes_between(f, f.blocks[b].insts, ll, pos[big], end) {
+				continue
+			}
 
 			for k in 0..lf.facts.length() {
 				if lf.facts[k].is_len and lf.facts[k].var_loc == ll {
@@ -229,7 +227,9 @@ export fn in_range(f MirFunc, b, ii Int, fr Frame, st, vals List[Interval]) Bool
 	list := f.a[ii].to_int()
 	idx := f.b[ii].to_int()
 	if f.ops[list] != MOP_LOCAL_LOAD or f.ops[idx] != MOP_LOCAL_LOAD { return false }
-	if fr.blk_of[list] != b or fr.blk_of[idx] != b or vals[idx].lo < 0 { return false }
+	if fr.blk_of[list] != b or fr.blk_of[idx] != b or vals[idx].lo < 0 {
+		return false
+	}
 
 	l := f.a[list].to_int()
 	c := f.a[idx].to_int()

@@ -26,8 +26,7 @@ fn is_instance_mark(text String) Bool {
 // values, `__bm_*` for bound method values) that must not appear as its own frame in
 // fault traces.
 export fn is_trace_hidden_adapter(name String) Bool => (
-	name.starts_with("__fnref_")
-	or name.starts_with("__bm_")
+	name.starts_with("__fnref_") or name.starts_with("__bm_")
 )
 
 // The compiler-made functions whose names end in a counter (the function count when a

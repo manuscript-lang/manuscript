@@ -11,13 +11,13 @@
 // Usage: ms run tools/lsp-sweep.ms [-- bytes.ms os/path.ms]
 import (
 	Bytes from "@std/bytes.ms",
-	JsonValue, parse from "@std/data/json.ms",
+	JsonValue from "@std/data/json.ms",
 	arguments, working_directory from "@std/os/env.ms",
 	GlobOptions, glob, read_file from "@std/os/fs.ms",
 	RunOptions, run from "@std/os/process.ms",
 	seconds from "@std/time.ms",
 
-	tool_ms from "./lib.ms",
+	json_frames, lsp_frame, tool_ms from "./lib.ms",
 )
 
 // Identifiers with no hover that the sweep tolerates: none. Raise it never.
@@ -54,98 +54,122 @@ type Probe {
 
 fn is_word_byte(b UInt8) Bool {
 	return (
-		(b >= 97 and b <= 122)
-		or (b >= 65 and b <= 90)
-		or (b >= 48 and b <= 57)
+		(b >= 97 and b <= 122) or (b >= 65 and b <= 90) or (b >= 48 and b <= 57)
 		or b == 95
 	)
 }
 
-// The identifiers written in code on each line, with comments and text literals
-// skipped.
-fn probes_of(module, text String) List[Probe] {
-	skipped := skipped()
+// Where scanning continues after the token at a position, and what it was.
+type Token {
+	end Int
+	word, in_block Bool
+}
+
+// Whether the two bytes at `at` are `first` then `second`.
+fn pair(bytes Bytes, at Int, first, second UInt8) Bool {
+	return (
+		at + 1 < bytes.length() and bytes.get(at) == first
+		and bytes.get(at + 1) == second
+	)
+}
+
+// The index after the text literal that opens at `at`.
+fn string_end(bytes Bytes, at Int) Int {
+	var end = at + 1
+	while end < bytes.length() and bytes.get(end) != 34 {
+		end += if bytes.get(end) == 92 { 2 } else { 1 }
+	}
+	return end + 1
+}
+
+fn word_end(bytes Bytes, at Int) Int {
+	var end = at
+	while end < bytes.length() and is_word_byte(bytes.get(end)) { end += 1 }
+	return end
+}
+
+// The token at `at`: a word (a name unless it starts with a digit), a comment, a text
+// literal, or one other byte. `in_block` says whether a block comment is open after it.
+fn next_token(bytes Bytes, at Int, in_block Bool) Token {
+	if in_block {
+		closes := pair(bytes, at, 42, 47)
+		return Token(
+			end: at + if closes { 2 } else { 1 }, word: false, in_block: not closes
+		)
+	}
+
+	if pair(bytes, at, 47, 47) {
+		return Token(end: bytes.length(), word: false, in_block: false)
+	}
+	if pair(bytes, at, 47, 42) {
+		return Token(end: at + 2, word: false, in_block: true)
+	}
+
+	b := bytes.get(at)
+	if b == 34 {
+		return Token(end: string_end(bytes, at), word: false, in_block: false)
+	}
+	if not is_word_byte(b) { return Token(end: at + 1, word: false, in_block: false) }
+
+	return Token(end: word_end(bytes, at), word: b < 48 or b > 57, in_block: false)
+}
+
+// Whether `word`, ending at `end`, is a name: not a keyword, and not the `f` or `r` of
+// a prefixed text literal.
+fn is_name(word String, bytes Bytes, end Int) Bool {
+	prefix := (
+		(word == "f" or word == "r") and end < bytes.length() and bytes.get(end) == 34
+	)
+	return not prefix and not skipped().contains(word)
+}
+
+// What the scan carries from line to line: an open block comment or `"""` literal.
+type Scan {
+	in_block, in_text Bool
+}
+
+// The identifiers written in code on one line.
+fn line_probes(module, line String, number Int, var scan Scan) List[Probe] {
 	var found = List[Probe]()
-	var in_block = false
-	var in_text = false
-	var line_number = 0
+	bytes := line.to_bytes()
+	if (0..bytes.length()).any(i => bytes.get(i) >= 128) { return found }
 
-	for line in text.split("\n") {
-		line_number += 1
+	var at = 0
 
-		// A text literal over several lines (`"""`) holds words, not names.
-		quotes := line.split("\"\"\"").length() - 1
+	while at < bytes.length() {
+		token := next_token(bytes, at, scan.in_block)
+		scan.in_block = token.in_block
 
-		if in_text or quotes > 0 {
-			if quotes % 2 == 1 { in_text = not in_text }
-			continue
+		word := line.slice(at, token.end)
+		if token.word and is_name(word, bytes, token.end) {
+			found.append(Probe(
+				module: module.clone(), line: number, column: at, word: word.clone()
+			))
 		}
-
-		bytes := line.to_bytes()
-		count := bytes.length()
-		var at = 0
-		var ascii = true
-		for i in 0..count {
-			if bytes.get(
-				i
-			) >= 128 { ascii = false }
-		}
-		if not ascii { continue }
-
-		while at < count {
-			b := bytes.get(at)
-
-			if in_block {
-				if b == 42 and at + 1 < count and bytes.get(at + 1) == 47 {
-					in_block = false
-					at += 2
-				} else {
-					at += 1
-				}
-			} else if b == 47 and at + 1 < count and bytes.get(at + 1) == 47 {
-				at = count
-			} else if b == 47 and at + 1 < count and bytes.get(at + 1) == 42 {
-				in_block = true
-				at += 2
-			} else if b == 34 {
-				at += 1
-				while at < count and bytes.get(at) != 34 {
-					at += if bytes.get(at) == 92 { 2 } else { 1 }
-				}
-				at += 1
-			} else if is_word_byte(b) and not (b >= 48 and b <= 57) {
-				start := at
-				while at < count and is_word_byte(bytes.get(at)) { at += 1 }
-
-				word := line.slice(start, at)
-				is_prefix := (
-					(word == "f" or word == "r")
-					and at < count
-					and bytes.get(at) == 34
-				)
-				if not skipped.contains(word) and not is_prefix {
-					found.append(
-						Probe(
-							module: module.clone(),
-							line: line_number - 1,
-							column: start,
-							word: word.clone(),
-						)
-					)
-				}
-			} else if is_word_byte(b) {
-				while at < count and is_word_byte(bytes.get(at)) { at += 1 }
-			} else {
-				at += 1
-			}
-		}
+		at = token.end
 	}
 
 	return found
 }
 
-fn frame(body String) String {
-	return f"Content-Length: {body.to_bytes().length()}\r\n\r\n{body}"
+// The identifiers written in code, with comments and text literals skipped.
+fn probes_of(module, text String) List[Probe] {
+	var found = List[Probe]()
+	var scan = Scan(in_block: false, in_text: false)
+
+	for entry in text.split("\n").entries() {
+		// A text literal over several lines (`"""`) holds words, not names.
+		quotes := entry.value.split("\"\"\"").length() - 1
+
+		if scan.in_text or quotes > 0 {
+			if quotes % 2 == 1 { scan.in_text = not scan.in_text }
+			continue
+		}
+
+		found.extend(line_probes(module, entry.value, entry.index, scan))
+	}
+
+	return found
 }
 
 fn uri_of(module String) String {
@@ -159,13 +183,9 @@ fn uri_of(module String) String {
 
 fn request(id Int, method, uri String, probe Probe) String {
 	where := (
-		"{\"line\":"
-		+ f"{probe.line}"
-		+ ",\"character\":"
-		+ f"{probe.column}"
-		+ "}"
+		"{\"line\":" + f"{probe.line}" + ",\"character\":" + f"{probe.column}" + "}"
 	)
-	return frame(
+	return lsp_frame(
 		"{\"jsonrpc\":\"2.0\",\"id\":"
 		+ f"{id}"
 		+ ",\"method\":\"textDocument/"
@@ -178,62 +198,44 @@ fn request(id Int, method, uri String, probe Probe) String {
 	)
 }
 
+// The id of a reply, when it is a number.
+fn reply_id(doc JsonValue) Int? {
+	id := doc.get("id")
+	if id == null { return null }
+
+	return id.as_int()
+}
+
 // The replies the server wrote, by request id.
 fn replies_of(output Bytes) Map[Int, JsonValue] {
 	var replies = Map[Int, JsonValue]()
-	var at = 0
-	total := output.length()
-	marker := "\r\n\r\n".to_bytes()
 
-	while at < total {
-		rest := output.view(at, total)
-		head_end := rest.index_of(marker)
-		if head_end == null { break }
-
-		head := rest.view(0, head_end).decode_utf8() or ""
-		colon := head.index_of(":") or 0
-		length := head.slice(colon + 1, head.length()).trim().parse_int() or 0
-		body_start := at + head_end + 4
-		body := output.view(body_start, body_start + length).decode_utf8() or ""
-		at = body_start + length
-
-		if doc := parse(body) {
-			id := doc.get("id")
-
-			if id != null {
-				number := id.as_int()
-				if number != null {
-					replies.add(number, doc.clone())
-				}
-			}
-		}
+	for doc in json_frames(output) {
+		number := reply_id(doc.clone())
+		if number != null { replies.add(number, doc.clone()) }
 	}
 
 	return replies
+}
+
+// The lines of the bundled module `module`, empty when it cannot be read.
+fn source_lines(root, module String) List[String] {
+	for path in [f"{root}/src/stdlib/{module}", f"{root}/src/stdlib/core/{module}"] {
+		bytes := read_file(path).wait()
+		if bytes.is_error() { continue }
+
+		return (bytes.get().decode_utf8() or "").split("\n").map(line => line.clone())
+	}
+
+	return List[String]()
 }
 
 // The text of line `at` of the bundled module a `manuscript-stdlib:` URI names; the
 // module is read once.
 fn line_of(root, uri String, at Int, var sources Map[String, List[String]]) String {
 	module := uri.replace("manuscript-stdlib:///", "")
-
 	if sources.get(module) == null {
-		var lines = List[String]()
-
-		for path in [f"{root}/src/stdlib/{module}", f"{root}/src/stdlib/core/{module}"] {
-			bytes := read_file(path).wait()
-
-			if bytes.is_ok() {
-				lines.extend(
-					(bytes.get().decode_utf8() or "").split(
-						"\n"
-					).map(line => line.clone())
-				)
-				break
-			}
-		}
-
-		sources.add(module.clone(), lines)
+		sources.add(module.clone(), source_lines(root, module.clone()))
 	}
 
 	found := sources.get(module)
@@ -250,56 +252,126 @@ fn modules(root String) List[String] {
 	return files.map(file => file.path.clone())
 }
 
-fn main() Int {
-	root := working_directory().get().clone()
-	swept := modules(root.clone())
-	ms := tool_ms(root.clone())
-	var sources = Map[String, List[String]]()
-	var probes = List[Probe]()
+// The number at `path` below `node`, when there is one.
+fn number_in(node JsonValue, path List[String]) Int? {
+	found := node.get_in(path)
+	if found == null { return null }
 
-	for module in swept {
-		text := (
-			read_file(
-				f"{root}/src/stdlib/{module}"
-			).wait().get().decode_utf8()
-			or ""
-		).clone()
-		lines := text.split("\n").map(line => line.clone())
-		sources.add(module.clone(), lines.clone())
-		probes.extend(probes_of(module, text))
+	return found.as_int()
+}
+
+// Where a definition lands: the module URI, the line and column, and the text there.
+type Landing {
+	name, spelled String
+	line, column Int
+}
+
+fn landing_of(
+	target JsonValue, root String, var sources Map[String, List[String]]
+) Landing? {
+	line := number_in(target, ["range", "start", "line"])
+	from := number_in(target, ["range", "start", "character"])
+	to := number_in(target, ["range", "end", "character"])
+	uri := target.get("uri")
+	if line == null or from == null or to == null or uri == null { return null }
+	if line == 0 and from == 0 { return null }
+
+	name := uri.as_string() or ""
+	text := line_of(root, name.clone(), line, sources)
+	spelled := if from <= to and to <= text.length() {
+		text.slice(from, to).clone()
+	} else {
+		""
+	}
+	return Landing(name: name.clone(), spelled: spelled, line: line, column: from)
+}
+
+// The `WRONG` reports of a definition reply: a jump that lands on other text.
+fn wrong_jumps(
+	probe Probe, jump JsonValue?, root String, var sources Map[String, List[String]]
+) List[String] {
+	var reports = List[String]()
+	if jump == null { return reports }
+
+	targets := jump.get("result")
+	if targets == null { return reports }
+
+	for target in targets.as_list() or [] {
+		landing := landing_of(target, root, sources)
+		if landing == null or landing.spelled == probe.word { continue }
+
+		reports.append(
+			f"WRONG {probe.module}:{probe.line + 1}:{probe.column + 1} {probe.word} jumps to {landing.name}:{landing.line + 1}:{landing.column + 1}"
+		)
 	}
 
+	return reports
+}
+
+fn has_hover(hover JsonValue?) Bool {
+	if hover == null { return false }
+
+	result := hover.get("result")
+	return result != null and not result.is_null()
+}
+
+// The LSP input: initialize, open every module, then a definition and a hover request
+// for every probe (ids 2, 3, 4, ... in order).
+fn lsp_input(root String, swept List[String], probes List[Probe]) String {
 	var parts = List[String]()
-	parts.append(
-		frame(
-			"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"rootUri\":\"file://"
-			+ root
-			+ "\",\"capabilities\":{}}}"
-		)
-	)
+	parts.append(lsp_frame(
+		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"rootUri\":\"file://"
+		+ root
+		+ "\",\"capabilities\":{}}}"
+	))
 	for module in swept {
-		parts.append(
-			frame(
-				"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\""
-				+ uri_of(module)
-				+ "\",\"languageId\":\"manuscript\",\"version\":1,\"text\":\"\"}}}"
-			)
-		)
+		parts.append(lsp_frame(
+			"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\""
+			+ uri_of(module)
+			+ "\",\"languageId\":\"manuscript\",\"version\":1,\"text\":\"\"}}}"
+		))
 	}
 
 	var id = 1
 
 	for probe in probes {
-		id += 1
-		parts.append(request(id, "definition", uri_of(probe.module), probe))
-		id += 1
-		parts.append(request(id, "hover", uri_of(probe.module), probe))
+		parts.append(request(id + 1, "definition", uri_of(probe.module), probe))
+		parts.append(request(id + 2, "hover", uri_of(probe.module), probe))
+		id += 2
 	}
 
+	return parts.join("")
+}
+
+// The probes of every module, whose lines are kept in `sources`.
+fn load_probes(
+	root String, swept List[String], var sources Map[String, List[String]]
+) List[Probe] {
+	var probes = List[Probe]()
+
+	for module in swept {
+		text := (
+			read_file(f"{root}/src/stdlib/{module}").wait().get().decode_utf8() or ""
+		).clone()
+		sources.add(module.clone(), text.split("\n").map(line => line.clone()))
+		probes.extend(probes_of(module, text))
+	}
+
+	return probes
+}
+
+fn main() Int {
+	root := working_directory().get().clone()
+	swept := modules(root.clone())
+	var sources = Map[String, List[String]]()
+	probes := load_probes(root.clone(), swept, sources)
 	finished := run(
-		ms,
+		tool_ms(root.clone()),
 		["lsp"],
-		RunOptions(input: parts.join("").to_bytes(), timeout: seconds(3000)),
+		RunOptions(
+			input: lsp_input(root.clone(), swept, probes.clone()).to_bytes(),
+			timeout: seconds(3000)
+		),
 	).wait()
 
 	if not finished.is_ok() {
@@ -308,81 +380,29 @@ fn main() Int {
 	}
 
 	replies := replies_of(finished.get().stdout)
-	var wrong = 0
+	var wrong = List[String]()
 	var missing = 0
-	var asked = 0
-	var shown = 0
 
 	for index in 0..probes.length() {
-		probe := probes[index]
-		asked += 1
+		probe := probes[index].clone()
+		wrong.extend(wrong_jumps(
+			probe.clone(), replies.get(2 + index * 2), root.clone(), sources
+		))
+		if has_hover(replies.get(3 + index * 2)) { continue }
 
-		jump := replies.get(2 + index * 2)
-		hover := replies.get(3 + index * 2)
-
-		if jump != null {
-			targets := jump.get("result")
-
-			if targets != null {
-				for target in targets.as_list() or [] {
-					start := target.get_in(["range", "start"])
-					end := target.get_in(["range", "end"])
-					uri := target.get("uri")
-					if start == null or end == null or uri == null { continue }
-
-					l := start.get("line")
-					c := start.get("character")
-					e := end.get("character")
-					if l == null or c == null or e == null { continue }
-
-					at_line := l.as_int() or 0
-					from := c.as_int() or 0
-					if at_line == 0 and from == 0 { continue }
-
-					name := uri.as_string() or ""
-					to := e.as_int() or 0
-					text := line_of(root, name, at_line, sources)
-					spelled := if from <= to and to <= text.length() {
-						text.slice(from, to)
-					} else {
-						""
-					}
-
-					if spelled != probe.word {
-						wrong += 1
-
-						if shown < 60 {
-							shown += 1
-							print(
-								f"WRONG {probe.module}:{probe.line + 1}:{probe.column + 1} {probe.word} jumps to {name}:{at_line + 1}:{from + 1}"
-							)
-						}
-					}
-				}
-			}
-		}
-
-		var has_hover = false
-
-		if hover != null {
-			result := hover.get("result")
-			if result != null { has_hover = not result.is_null() }
-		}
-
-		if not has_hover {
-			missing += 1
-			if missing <= shown_limit() {
-				print(
-					f"NO HOVER {probe.module}:{probe.line + 1}:{probe.column + 1} {probe.word}"
-				)
-			}
+		missing += 1
+		if missing <= shown_limit() {
+			print(
+				f"NO HOVER {probe.module}:{probe.line + 1}:{probe.column + 1} {probe.word}"
+			)
 		}
 	}
 
+	for report in wrong.take(60) { print(report) }
 	print(
-		f"lsp-sweep: {asked} identifiers, {wrong} wrong jumps, {missing} without hover (ceiling {ceiling()})"
+		f"lsp-sweep: {probes.length()} identifiers, {wrong.length()} wrong jumps, {missing} without hover (ceiling {ceiling()})"
 	)
-	if wrong > 0 or missing > ceiling() { return 1 }
+	if not wrong.is_empty() or missing > ceiling() { return 1 }
 
 	return 0
 }

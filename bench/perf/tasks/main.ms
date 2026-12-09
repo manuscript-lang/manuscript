@@ -64,32 +64,17 @@ fn main() Void {
 
 	for i in 0..n {
 		if mode == "sleep" {
-			promises.append(
-				promise(
-					() => park_sleep(i),
-					options: PromiseOptions(
-						placement: Placement.Here
-					),
-				)
-			)
+			promises.append(promise(
+				() => park_sleep(i), options: PromiseOptions(placement: Placement.Here)
+			))
 		} else if mode == "deep" {
-			promises.append(
-				promise(
-					() => park_deep(i),
-					options: PromiseOptions(
-						placement: Placement.Here
-					),
-				)
-			)
+			promises.append(promise(
+				() => park_deep(i), options: PromiseOptions(placement: Placement.Here)
+			))
 		} else {
-			promises.append(
-				promise(
-					() => park_read(i),
-					options: PromiseOptions(
-						placement: Placement.Here
-					),
-				)
-			)
+			promises.append(promise(
+				() => park_read(i), options: PromiseOptions(placement: Placement.Here)
+			))
 		}
 	}
 

@@ -43,15 +43,59 @@ static int64_t compare_conversions(uint8_t *env, const uint8_t *a, const uint8_t
   (void)env; return by_node(((const MsConversion *)(const void *)a)->node, ((const MsConversion *)(const void *)b)->node);
 }
 
+/* Sorts the entries added since the last finish (stably) and merges them into the sorted earlier ones, so a module whose
+ * bodies finish one at a time does not re-sort everything it already holds. Returns whether the added entries all
+ * followed the earlier ones, which leaves every earlier entry where it was. */
+static bool merge_added(uint8_t *items, size_t done, size_t count, size_t size, MsSortCompare compare) {
+  uint8_t *added = items + done * size;
+  ms_sort(added, count - done, size, compare, NULL);
+  if (done == 0 || done == count || compare(NULL, added - size, added) <= 0) return true;
+  const size_t tail = count - done;
+  uint8_t *copy = ms_alloc(tail * size);
+  __builtin_memcpy(copy, added, tail * size);
+  size_t l = done, r = tail, out = count;
+  while (r > 0) {
+    const bool left = l > 0 && compare(NULL, items + (l - 1) * size, copy + (r - 1) * size) > 0;
+    const uint8_t *from = left ? items + --l * size : copy + --r * size;
+    __builtin_memmove(items + --out * size, from, size);
+  }
+  ms_free(copy);
+  return false;
+}
+
+void ms_facts_index_conversions(MsFacts *facts) {
+  const size_t words = ((size_t)facts->node_count + 64) / 64;
+  if (facts->conversion_bits == NULL) facts->conversion_bits = ms_alloc_zeroed(words * sizeof *facts->conversion_bits);
+  for (size_t i = facts->conversions_indexed; i < facts->conversions.len; i++) {
+    const MsNode node = facts->conversions.ptr[i].node;
+    if (node < facts->node_count) facts->conversion_bits[node / 64] |= UINT64_C(1) << (node % 64);
+  }
+  facts->conversions_indexed = facts->conversions.len;
+}
+
 void ms_facts_finish(MsFacts *facts) {
-  ms_sort((uint8_t *)(void *)facts->calls.ptr, facts->calls.len, sizeof(MsCall), compare_calls, NULL);
-  size_t kept = 0;
-  for (size_t i = 0; i < facts->calls.len; i++) {
+  const size_t done = facts->call_at != NULL && facts->calls_indexed <= facts->calls.len ? facts->calls_indexed : 0;
+  const bool appended = merge_added((uint8_t *)(void *)facts->calls.ptr, done, facts->calls.len, sizeof(MsCall), compare_calls);
+  const size_t first = appended && done != 0 ? done - 1 : 0; /* the last earlier call may share its node with the first added */
+  size_t kept = first;
+  for (size_t i = kept; i < facts->calls.len; i++) {
     if (i + 1 < facts->calls.len && facts->calls.ptr[i + 1].node == facts->calls.ptr[i].node) continue;
     facts->calls.ptr[kept++] = facts->calls.ptr[i];
   }
   facts->calls.len = kept;
-  ms_sort((uint8_t *)(void *)facts->conversions.ptr, facts->conversions.len, sizeof(MsConversion), compare_conversions, NULL);
+  if (appended && done != 0) {
+    for (size_t i = first; i < kept; i++) {
+      if (facts->calls.ptr[i].node < facts->node_count) facts->call_at[facts->calls.ptr[i].node] = (uint32_t)i + 1;
+    }
+    facts->calls_indexed = kept;
+  } else {
+    ms_facts_index_calls(facts);
+  }
+  const size_t sorted = facts->conversions_indexed <= facts->conversions.len ? facts->conversions_indexed : 0;
+  if (!merge_added((uint8_t *)(void *)facts->conversions.ptr, sorted, facts->conversions.len, sizeof(MsConversion), compare_conversions)) {
+    facts->conversions_indexed = 0;
+  }
+  ms_facts_index_conversions(facts);
 }
 
 #define FIND_BY_NODE(list, node)                                                                             \
@@ -64,8 +108,28 @@ void ms_facts_finish(MsFacts *facts) {
     return lo > 0 && (list)->ptr[lo - 1].node == (node) ? &(list)->ptr[lo - 1] : NULL;                     \
   } while (0)
 
-const MsCall *ms_facts_call(const MsFacts *facts, MsNode node) { FIND_BY_NODE(&facts->calls, node); }
-const MsConversion *ms_facts_conversion(const MsFacts *facts, MsNode node) { FIND_BY_NODE(&facts->conversions, node); }
+void ms_facts_index_calls(MsFacts *facts) {
+  facts->call_at = ms_realloc(facts->call_at, ((size_t)facts->node_count + 1) * sizeof *facts->call_at);
+  __builtin_memset(facts->call_at, 0, ((size_t)facts->node_count + 1) * sizeof *facts->call_at);
+  for (size_t i = 0; i < facts->calls.len; i++) {
+    if (facts->calls.ptr[i].node < facts->node_count) facts->call_at[facts->calls.ptr[i].node] = (uint32_t)i + 1;
+  }
+  facts->calls_indexed = facts->calls.len;
+}
+
+const MsCall *ms_facts_call(const MsFacts *facts, MsNode node) {
+  if (facts->call_at != NULL && facts->calls.len == facts->calls_indexed && node < facts->node_count) {
+    return facts->call_at[node] != 0 ? &facts->calls.ptr[facts->call_at[node] - 1] : NULL;
+  }
+  FIND_BY_NODE(&facts->calls, node);
+}
+const MsConversion *ms_facts_conversion(const MsFacts *facts, MsNode node) {
+  if (facts->conversion_bits != NULL && facts->conversions.len == facts->conversions_indexed && node < facts->node_count &&
+      (facts->conversion_bits[node / 64] >> (node % 64) & 1) == 0) {
+    return NULL;
+  }
+  FIND_BY_NODE(&facts->conversions, node);
+}
 const MsCloser *ms_facts_closer(const MsFacts *facts, MsNode node) { FIND_BY_NODE(&facts->closers, node); }
 
 /* ---- parsed standard-module cache (std_cache.h) ---- */
@@ -178,9 +242,7 @@ static void defer_std_bodies(MsCheckProgram *program) {
   ms_sort((uint8_t *)program->deferred_index.ptr, program->deferred_index.len, sizeof(MsMethodKey), compare_keys, NULL);
 }
 
-enum { HOOK_COUNT = MS_HOOK_COUNT, HEAD_ANY = 0 };
-typedef struct HookTarget { uint64_t head; uint32_t module, node; } HookTarget;
-MS_LIST_DEFINE(HookTargetList, hook_target_list, HookTarget)
+enum { HOOK_COUNT = MS_HOOK_COUNT };
 
 typedef struct Reach {
   MsCheckProgram *program;
@@ -189,24 +251,8 @@ typedef struct Reach {
   uint8_t *typed;
   size_t typed_len, bindings, hook_count;
   MsName hooks[HOOK_COUNT];
-  HookTargetList targets;
   bool any_done;
 } Reach;
-
-static uint64_t head_of(const MsCheckProgram *program, MsTy ty) {
-  const MsTyRow *row = ms_ty_row(&program->types, ty);
-  const bool nominal = row->kind == MS_TY_TYPE || row->kind == MS_TY_ALTERNATIVE || row->kind == MS_TY_NATIVE;
-  if (nominal && row->def != 0) return (uint64_t)row->def << 1;
-  return 1u | (uint64_t)row->kind << 8 | (uint64_t)row->builtin << 24;
-}
-
-static int64_t compare_targets(uint8_t *env, const uint8_t *left, const uint8_t *right) {
-  (void)env;
-  const HookTarget *a = (const HookTarget *)(const void *)left, *b = (const HookTarget *)(const void *)right;
-  if (a->head != b->head) return a->head < b->head ? -1 : 1;
-  if (a->module != b->module) return a->module < b->module ? -1 : 1;
-  return a->node < b->node ? -1 : a->node > b->node;
-}
 
 static void reach_node(Reach *reach, uint32_t module, uint32_t node) {
   if (module < reach->program->user_modules || module >= reach->program->modules.len) return;
@@ -235,6 +281,7 @@ static void reach_node(Reach *reach, uint32_t module, uint32_t node) {
 }
 
 static void reach_target(void *ctx, uint32_t module, uint32_t node) { reach_node(ctx, module, node); }
+static void reach_method(void *ctx, const MsMethodEntry *entry) { reach_node(ctx, entry->module, entry->source->id); }
 
 static void reach_type(Reach *reach, MsTy ty) {
   MsCheckProgram *program = reach->program;
@@ -248,16 +295,9 @@ static void reach_type(Reach *reach, MsTy ty) {
   if (reach->typed[ty] != 0) return;
   reach->typed[ty] = 1;
   if (ms_ty_kind(&program->types, ty) != MS_TY_VARIABLE) {
-    const HookTargetList *targets = &reach->targets;
-    const uint64_t head = head_of(program, ty);
-    size_t low = 0, high = targets->len;
-    while (low < high) {
-      const size_t mid = low + (high - low) / 2;
-      if (targets->ptr[mid].head < head) low = mid + 1; else high = mid;
-    }
-    for (; low < targets->len && targets->ptr[low].head == head; low++) reach_node(reach, targets->ptr[low].module, targets->ptr[low].node);
-    for (size_t at = 0; !reach->any_done && at < targets->len && targets->ptr[at].head == HEAD_ANY; at++) {
-      reach_node(reach, targets->ptr[at].module, targets->ptr[at].node);
+    const uint32_t head = ms_check_method_head(program, ty);
+    for (size_t hook = 0; hook < reach->hook_count; hook++) {
+      ms_check_head_methods(program, reach->hooks[hook], head, !reach->any_done, reach_method, reach);
     }
     reach->any_done = true;
   }
@@ -304,18 +344,6 @@ static void restore_reached(MsCheckProgram *program) {
       }
     }
   }
-  const MsMethodKeyList *named = &program->method_index.by_name;
-  for (size_t hook = 0; hook < reach.hook_count; hook++) {
-    const uint64_t key = reach.hooks[hook];
-    for (size_t at = ms_method_key_lower_bound(named, key); at < named->len && named->ptr[at].key == key; at++) {
-      const MsMethodEntry *entry = &program->methods.ptr[named->ptr[at].entry];
-      if (entry->source == NULL) continue;
-      const bool any = ms_ty_kind(&program->types, entry->receiver) == MS_TY_VARIABLE;
-      hook_target_list_push(&reach.targets, (HookTarget){.head = any ? HEAD_ANY : head_of(program, entry->receiver),
-                                                          .module = entry->module, .node = entry->source->id});
-    }
-  }
-  ms_sort((uint8_t *)reach.targets.ptr, reach.targets.len, sizeof(HookTarget), compare_targets, NULL);
   for (uint32_t m = 0; m < program->user_modules; m++) {
     reach.module = m;
     const MsModule *tree = program->modules.ptr[m].tree;
@@ -345,7 +373,6 @@ static void restore_reached(MsCheckProgram *program) {
     for (; reach.bindings < program->bindings.len; reach.bindings++) reach_type(&reach, program->bindings.ptr[reach.bindings].ty);
   } while (queue.len > 0);
   ms_free(reach.typed);
-  hook_target_list_free(&reach.targets);
   ms_deferred_body_list_free(&queue);
 }
 

@@ -129,8 +129,10 @@ static bool is_c_module_wrapper(const Body *body, MsTy ty, MsTy *inner_out) {
 
 bool body_is_c_struct(const Body *body, MsTy ty) {
   const MsDef *def = body_def(body, ty);
+  uint32_t len = 0;
+  if (ms_ty_array(&body->program->types, ty, &len, NULL)) return len > 0;
   return def != NULL && ms_ty_kind(&body->program->types, ty) == MS_TY_TYPE &&
-         (def->c_array_len > 0 || (def->symbol != 0 && ms_check_decl_is_c_struct(body->program->symbols.ptr[def->symbol].decl)));
+         def->symbol != 0 && ms_check_decl_is_c_struct(body->program->symbols.ptr[def->symbol].decl);
 }
 
 static uint32_t c_size(const Body *body, MsTy ty, uint32_t *align, const Within *up) {
@@ -144,15 +146,17 @@ static uint32_t c_size(const Body *body, MsTy ty, uint32_t *align, const Within 
     return *align;
   }
   const MsDef *def = body_def(body, ty);
-  for (const Within *at = up; at != NULL; at = at->up) if (at->def == def) return 0;
-  const Within here = {def, up};
-  if (def->c_array_len > 0) {
+  uint32_t len = 0;
+  MsTy elem = MS_TY_NONE;
+  if (ms_ty_array(&body->program->types, ty, &len, &elem)) {
     uint32_t ea = 1;
-    const uint32_t eb = c_size(body, def->c_array_elem, &ea, &here);
+    const uint32_t eb = c_size(body, elem, &ea, up);
     if (eb == 0) return 0;
     *align = ea;
-    return eb * def->c_array_len;
+    return eb * len;
   }
+  for (const Within *at = up; at != NULL; at = at->up) if (at->def == def) return 0;
+  const Within here = {def, up};
   const MsDecl *decl = def->symbol != 0 ? body->program->symbols.ptr[def->symbol].decl : NULL;
   const bool is_union = decl != NULL && decl->kind == MS_D_TYPE && decl->u.type.is_union;
   const bool is_packed = decl != NULL && decl->kind == MS_D_TYPE && decl->u.type.packed;
@@ -171,21 +175,18 @@ static uint32_t c_size(const Body *body, MsTy ty, uint32_t *align, const Within 
 
 static bool c_struct_holds(const Body *body, MsTy ty, const MsDef *target, const Within *up) {
   const MsDef *def = body_def(body, ty);
+  MsTy elem = MS_TY_NONE;
+  if (ms_ty_array(&body->program->types, ty, NULL, &elem)) return c_struct_holds(body, elem, target, up);
   if (def == NULL || !body_is_c_struct(body, ty)) return false;
   if (def == target) return true;
   for (const Within *at = up; at != NULL; at = at->up) if (at->def == def) return false;
   const Within here = {def, up};
-  if (def->c_array_len > 0) return c_struct_holds(body, def->c_array_elem, target, &here);
   for (size_t i = 0; i < def->fields.len; i++) if (c_struct_holds(body, def->fields.ptr[i].ty, target, &here)) return true;
   return false;
 }
 
 bool body_c_array_info(const Body *body, MsTy ty, uint32_t *len, MsTy *elem) {
-  const MsDef *def = body_def(body, ty);
-  if (def == NULL || ms_ty_kind(&body->program->types, ty) != MS_TY_TYPE || def->c_array_len == 0) return false;
-  if (len != NULL) *len = def->c_array_len;
-  if (elem != NULL) *elem = def->c_array_elem;
-  return true;
+  return ms_ty_array(&body->program->types, ty, len, elem);
 }
 
 MsTy body_c_array_list_literal(Body *body, const MsExpr *expr, MsTy expected) {
@@ -196,7 +197,7 @@ MsTy body_c_array_list_literal(Body *body, const MsExpr *expr, MsTy expected) {
     ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
                      "fixed-size array %T expects %u elements, found %u", expected, len, expr->u.list.len);
   }
-  for (uint32_t i = 0; i < expr->u.list.len; i++) (void)body_expect(body, expr->u.list.ptr[i], elem, (MsSpan){0});
+  for (uint32_t i = 0; i < expr->u.list.len; i++) (void)body_expect(body, expr->u.list.ptr[i], elem, (Context){0});
   return expected;
 }
 
@@ -239,10 +240,43 @@ bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result) {
     }
   }
   if (call->u.call.args.len >= 2) {
-    (void)body_expect(body, call->u.call.args.ptr[0].value, body_primitive(body, MS_BUILTIN_Int), (MsSpan){0});
-    (void)body_expect(body, call->u.call.args.ptr[1].value, elem, (MsSpan){0});
+    (void)body_expect(body, call->u.call.args.ptr[0].value, body_primitive(body, MS_BUILTIN_Int), (Context){0});
+    (void)body_expect(body, call->u.call.args.ptr[1].value, elem, (Context){0});
   }
   *result = body_primitive(body, MS_BUILTIN_Void);
+  return true;
+}
+
+/* `Array[T, N](fill: v)`: an array of N copies of `v`; the type is written in the call, so no target is resolved. */
+bool body_array_fill(Body *body, const MsExpr *call, MsTy *result) {
+  const MsExpr *callee = call->u.call.callee;
+  if (callee->kind != MS_E_APPLY || callee->u.apply.types.len != 1 || callee->u.apply.types.ptr[0]->kind != MS_TYPE_ARRAY ||
+      callee->u.apply.left->kind != MS_E_NAME) return false;
+  MsTyList args = {0};
+  body_resolve_type_args(body, callee->u.apply.types.ptr, 1, &args);
+  const MsTy array = args.len == 1 ? args.ptr[0] : MS_TY_NONE;
+  ms_ty_list_free(&args);
+  MsTy elem = MS_TY_NONE;
+  *result = MS_TY_NONE;
+  if (array == MS_TY_NONE || !ms_ty_array(&body->program->types, array, NULL, &elem)) return true;
+  const MsArg *given_ptr = call->u.call.args.ptr;
+  const uint32_t given_len = (uint32_t)call->u.call.args.len;
+  const bool shaped = given_len == 1 && given_ptr[0].has_name &&
+                      ms_span_is_text(ms_names_span(body->program->names, given_ptr[0].name), "fill");
+  if (!shaped && !body->quiet) {
+    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE, "%T is built with one argument, `fill: value`", array);
+  }
+  for (uint32_t i = 0; i < given_len; i++) (void)body_expect(body, given_ptr[i].value, elem, (Context){0});
+  if (shaped && !ms_check_property(body->program, elem, MS_PROPERTY_CLONABLE) && !body->quiet) {
+    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE, "fill copies its value into every element, but %T cannot be cloned", elem);
+  }
+  body_set_type(body, callee->id, array);
+  if (shaped) { /* a constructor-like call whose one argument is moved into the array */
+    MsCallArg *arg = MS_ARENA_NEW(&body->program->arena, MsCallArg);
+    *arg = (MsCallArg){.source = MS_ARG_WRITTEN, .node = {body->module, given_ptr[0].value->id}, .label = given_ptr[0].name, .flags = MS_PARAM_MOVE};
+    ms_facts_add_call(body->facts, &(MsCall){.node = call->id, .callee_ty = array, .args = arg, .arg_count = 1, .constructor = true});
+  }
+  *result = array;
   return true;
 }
 

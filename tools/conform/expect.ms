@@ -28,28 +28,26 @@ export fn escaped(text String) String {
 	return text.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r")
 }
 
+// The `expect-fix:` line of an observed diagnostic's fix.
+fn fix_line(fix JsonValue) String {
+	replacement := (fix.get("replacement") or JsonValue.Null).as_string() or ""
+	fix_start := fix.get("position") or JsonValue.Null
+	fix_end := fix.get("end") or fix_start.clone()
+	return f"expect-fix: {span(fix_start, fix_end)} {stringify(JsonValue.StringValue(replacement.clone())).get()}"
+}
+
 // The expectation lines of one observed diagnostic.
 fn diagnostic_lines(one JsonValue) List[String] {
-	var lines = List[String]()
 	code := (one.get("code") or JsonValue.Null).as_string() or ""
 	message := (one.get("message") or JsonValue.Null).as_string() or ""
 	start := one.get("position") or JsonValue.Null
 	end := one.get("end")
 	var where = place(start)
 	if end != null { where = span(start, end) }
-	lines.append(f"expect-error: {code} {where} {escaped(message)}")
 
+	var lines = [f"expect-error: {code} {where} {escaped(message)}"]
 	fix := one.get("fix")
-
-	if fix != null {
-		replacement := (fix.get("replacement") or JsonValue.Null).as_string() or ""
-		fix_start := fix.get("position") or JsonValue.Null
-		fix_end := fix.get("end") or fix_start.clone()
-		lines.append(
-			f"expect-fix: {span(fix_start, fix_end)} {stringify(JsonValue.StringValue(replacement.clone())).get()}"
-		)
-	}
-
+	if fix != null { lines.append(fix_line(fix)) }
 	return lines
 }
 

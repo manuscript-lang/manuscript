@@ -27,9 +27,7 @@ enum {
   PRUNE_TARGET_DEN = 5,
 };
 
-static uint16_t read_u16_le(const uint8_t *p) {
-  return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
-}
+static uint16_t read_u16_le(const uint8_t *p) { return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8)); }
 
 static uint32_t read_u32_le(const uint8_t *p) {
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
@@ -66,9 +64,8 @@ static bool stat_info(MsSpan path, uint64_t *size_out, int64_t *mtime_ns_out, bo
   const bool ok = uv_fs_stat(NULL, &req, name.ptr, NULL) == 0;
   if (ok) {
     if (size_out != NULL) *size_out = (uint64_t)req.statbuf.st_size;
-    if (mtime_ns_out != NULL) {
+    if (mtime_ns_out != NULL)
       *mtime_ns_out = (int64_t)req.statbuf.st_mtim.tv_sec * INT64_C(1000000000) + (int64_t)req.statbuf.st_mtim.tv_nsec;
-    }
     if (is_dir_out != NULL) *is_dir_out = (req.statbuf.st_mode & S_IFMT) == S_IFDIR;
   }
   uv_fs_req_cleanup(&req);
@@ -94,16 +91,13 @@ static void touch_if_stale(MsSpan path, int64_t mtime_ns) {
 static void hash_to_id(MsSpan data, uint8_t out[MS_CACHE_ID_LEN]) {
   uint8_t full[MS_SHA256_HEX_LEN];
   ms_sha256_hex(data, full);
-  for (size_t i = 0; i < MS_CACHE_ID_LEN; i++) {
-    out[i] = full[i];
-  }
+  for (size_t i = 0; i < MS_CACHE_ID_LEN; i++) out[i] = full[i];
 }
 
 /* Extracts ELF64 PT_NOTE NT_GNU_BUILD_ID (type 3, name "GNU\0"). */
 static bool elf64_build_id(int fd, const uint8_t *hdr, size_t n, uint8_t out[MS_CACHE_ID_LEN]) {
-  if (n < 64 || hdr[0] != 0x7f || hdr[1] != 'E' || hdr[2] != 'L' || hdr[3] != 'F' || hdr[4] != 2 || hdr[5] != 1) {
+  if (n < 64 || hdr[0] != 0x7f || hdr[1] != 'E' || hdr[2] != 'L' || hdr[3] != 'F' || hdr[4] != 2 || hdr[5] != 1)
     return false;
-  }
   const uint64_t phoff = read_u64_le(hdr + 32);
   const uint16_t phentsize = read_u16_le(hdr + 54);
   const uint16_t phnum = read_u16_le(hdr + 56);
@@ -183,9 +177,7 @@ static bool macho_build_id(int fd, const uint8_t *hdr, size_t n, uint8_t out[MS_
       size_t count = 0;
       for (uint32_t i = 0; i < nfat; i++) {
         const uint32_t slice_off = read_u32_be(hdr + 8 + (size_t)i * 20 + 8);
-        if (!macho_uuid_bytes(fd, (int64_t)slice_off, all_uuids + count * 16)) {
-          return false;
-        }
+        if (!macho_uuid_bytes(fd, (int64_t)slice_off, all_uuids + count * 16)) return false;
         count++;
       }
       hash_to_id(ms_span_of(all_uuids, count * 16), out);
@@ -246,8 +238,8 @@ bool ms_cache_binary_id(MsSpan path, uint8_t out[MS_CACHE_ID_LEN]) {
   if (fd < 0) return false;
   uint8_t hdr[256];
   const size_t n = read_at(fd, 0, hdr, sizeof hdr);
-  const bool embedded = elf64_build_id(fd, hdr, n, out) || macho_build_id(fd, hdr, n, out) ||
-                        pe_build_id(fd, hdr, n, out);
+  const bool embedded =
+      elf64_build_id(fd, hdr, n, out) || macho_build_id(fd, hdr, n, out) || pe_build_id(fd, hdr, n, out);
   (void)ms_file_close_fd(fd);
   if (embedded) return true;
   MsBytes full = {0};
@@ -262,9 +254,7 @@ MsSpan ms_cache_compiler_id(MsSpan version_fallback) {
   static bool ready;
   if (!ready) {
     MsString exe = ms_string_empty();
-    if (!ms_process_executable(&exe) || !ms_cache_binary_id(ms_string_span(&exe), id)) {
-      hash_to_id(version_fallback, id);
-    }
+    if (!ms_process_executable(&exe) || !ms_cache_binary_id(ms_string_span(&exe), id)) hash_to_id(version_fallback, id);
     ms_string_release(&exe);
     ready = true;
   }
@@ -276,11 +266,10 @@ MsCacheMode ms_cache_mode_from_env(void) {
   MsCacheMode mode = MS_CACHE_ON;
   if (ms_env_get("MS_CACHE", &value)) {
     const MsSpan span = ms_string_span(&value);
-    if (ms_span_is_text(span, "off") || ms_span_is_text(span, "0") || ms_span_is_text(span, "false")) {
+    if (ms_span_is_text(span, "off") || ms_span_is_text(span, "0") || ms_span_is_text(span, "false"))
       mode = MS_CACHE_OFF;
-    } else if (ms_span_is_text(span, "verify")) {
+    else if (ms_span_is_text(span, "verify"))
       mode = MS_CACHE_VERIFY;
-    }
   }
   ms_string_release(&value);
   return mode;
@@ -298,9 +287,7 @@ uint64_t ms_cache_max_bytes_from_env(void) {
         valid = false;
         break;
       }
-      if (parsed < UINT64_C(1000000)) {
-        parsed = parsed * 10 + (uint64_t)(span.ptr[i] - '0');
-      }
+      if (parsed < UINT64_C(1000000)) parsed = parsed * 10 + (uint64_t)(span.ptr[i] - '0');
     }
     if (valid && parsed > 0) mb = parsed;
   }
@@ -309,9 +296,7 @@ uint64_t ms_cache_max_bytes_from_env(void) {
 }
 
 static void append_normalized_path(MsStrBuild *out, MsSpan path) {
-  for (size_t i = 0; i < path.len; i++) {
-    ms_strbuild_append_byte(out, path.ptr[i] == '\\' ? '/' : path.ptr[i]);
-  }
+  for (size_t i = 0; i < path.len; i++) ms_strbuild_append_byte(out, path.ptr[i] == '\\' ? '/' : path.ptr[i]);
 }
 
 void ms_cache_user_dir(MsStrBuild *out) {
@@ -379,9 +364,7 @@ void ms_cache_resolve_root(MsSpan project_root, MsStrBuild *out) {
 void ms_cache_key_hex(MsSpan data, uint8_t out[MS_CACHE_KEY_LEN]) {
   uint8_t full[MS_SHA256_HEX_LEN];
   ms_sha256_hex(data, full);
-  for (size_t i = 0; i < MS_CACHE_KEY_LEN; i++) {
-    out[i] = full[i];
-  }
+  for (size_t i = 0; i < MS_CACHE_KEY_LEN; i++) out[i] = full[i];
 }
 
 /* Takes the lock file of the generation directory `gen`: shared by every compiler using it, exclusive for the one
@@ -404,9 +387,7 @@ void ms_cache_open(MsCache *cache, MsSpan root, MsSpan compiler_id, MsCacheMode 
                      .compiler_id = ms_string_from_span(compiler_id),
                      .max_bytes = max_bytes,
                      .writable = false};
-  if (mode == MS_CACHE_OFF || root.len == 0 || compiler_id.len == 0) {
-    return;
-  }
+  if (mode == MS_CACHE_OFF || root.len == 0 || compiler_id.len == 0) return;
   MsStrBuild gen = ms_strbuild_new();
   ms_path_append_joined(&gen, root, compiler_id);
   cache->gen_dir = ms_strbuild_finish(&gen);
@@ -423,9 +404,8 @@ void ms_cache_open(MsCache *cache, MsSpan root, MsSpan compiler_id, MsCacheMode 
   if (cache->writable) {
     cache->locked = lock_generation(ms_string_span(&cache->gen_dir), false, &cache->lock_fd);
     int64_t mtime_ns = 0;
-    if (stat_info(ms_string_span(&cache->gen_dir), NULL, &mtime_ns, NULL)) {
+    if (stat_info(ms_string_span(&cache->gen_dir), NULL, &mtime_ns, NULL))
       touch_if_stale(ms_string_span(&cache->gen_dir), mtime_ns);
-    }
   }
 }
 
@@ -509,9 +489,7 @@ static bool bucket_store(MsCache *cache, MsSpan dir, MsSpan key, const char *ext
     ms_path_remove(ms_strbuild_span(&tmp_path));
     cache->writable = false;
   }
-  if (ok && path_out != NULL) {
-    ms_strbuild_append(path_out, ms_strbuild_span(&final_path));
-  }
+  if (ok && path_out != NULL) ms_strbuild_append(path_out, ms_strbuild_span(&final_path));
   ms_strbuild_free(&tmp_path);
   ms_strbuild_free(&final_path);
   ms_strbuild_free(&shard);
@@ -677,9 +655,7 @@ static void prune_generations(const MsCache *cache) {
       (void)ms_file_close_fd(fd);
     }
   }
-  for (size_t i = 0; i < count; i++) {
-    ms_string_release(&gens[i].path);
-  }
+  for (size_t i = 0; i < count; i++) ms_string_release(&gens[i].path);
   ms_free(gens);
 }
 
@@ -735,21 +711,20 @@ static void collect_bucket_items(MsSpan bucket_dir, MsSpan ext, MsSpan ext2, int
           MsStrBuild fpath = ms_strbuild_new();
           ms_path_append_joined(&fpath, ms_strbuild_span(&shard_dir), fname);
           int64_t mt = 0;
-          if (now_ns > 0 && stat_info(ms_strbuild_span(&fpath), NULL, &mt, NULL) &&
-              mt < now_ns && (uint64_t)now_ns - (uint64_t)mt >= (uint64_t)STALE_TMP_NS) {
+          if (now_ns > 0 && stat_info(ms_strbuild_span(&fpath), NULL, &mt, NULL) && mt < now_ns &&
+              (uint64_t)now_ns - (uint64_t)mt >= (uint64_t)STALE_TMP_NS) {
             ms_path_remove(ms_strbuild_span(&fpath));
           }
           ms_strbuild_free(&fpath);
           continue;
         }
         size_t match_ext = 0;
-        if (fname.len > ext.len && fname.ptr[0] != '.' && ms_span_ends_with(fname, ext)) {
+        if (fname.len > ext.len && fname.ptr[0] != '.' && ms_span_ends_with(fname, ext))
           match_ext = ext.len;
-        } else if (ext2.len > 0 && fname.len > ext2.len && fname.ptr[0] != '.' && ms_span_ends_with(fname, ext2)) {
+        else if (ext2.len > 0 && fname.len > ext2.len && fname.ptr[0] != '.' && ms_span_ends_with(fname, ext2))
           match_ext = ext2.len;
-        } else {
+        else
           continue;
-        }
         MsStrBuild fpath = ms_strbuild_new();
         ms_path_append_joined(&fpath, ms_strbuild_span(&shard_dir), fname);
         uint64_t sz = 0;
@@ -780,9 +755,8 @@ void ms_cache_prune(const MsCache *cache, const MsSpan *keep_keys, size_t keep_c
   prune_generations(cache);
   int64_t now_ns = 0;
   uv_timespec64_t now;
-  if (uv_clock_gettime(UV_CLOCK_REALTIME, &now) == 0) {
+  if (uv_clock_gettime(UV_CLOCK_REALTIME, &now) == 0)
     now_ns = (int64_t)now.tv_sec * INT64_C(1000000000) + (int64_t)now.tv_nsec;
-  }
   CacheItem *items = NULL;
   size_t count = 0;
   size_t cap = 0;
@@ -817,10 +791,9 @@ bool ms_cache_clean(MsSpan root, bool *existed) {
   const bool present = kind != MS_PATH_MISSING;
   if (existed != NULL) *existed = present;
   if (!present) return true;
-  if (kind == MS_PATH_DIRECTORY) {
+  if (kind == MS_PATH_DIRECTORY)
     ms_path_remove_tree(root);
-  } else {
+  else
     ms_path_remove(root);
-  }
   return ms_path_kind(root) == MS_PATH_MISSING;
 }

@@ -5,7 +5,10 @@
 #include "abi/status.h"
 #include "base/string.h"
 
-typedef struct MsFail { uint8_t status; MsString message; } MsFail;
+typedef struct MsFail {
+  uint8_t status;
+  MsString message;
+} MsFail;
 
 MsFail ms_fail_new(void);
 bool ms_fail_failed(const MsFail *fail);

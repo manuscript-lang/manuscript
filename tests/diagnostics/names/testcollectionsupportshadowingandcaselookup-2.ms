@@ -17,9 +17,9 @@ fn build() List[Int] => List[Int]()
 
 fn text_error(message String) Error => Error(message)
 // expect-error: MS2003 6:5-6:14 redundant prelude import ListEntry; remove ListEntry from this import and use its prelude declaration directly
-// expect-fix: 6:5-6:15 ""
+// expect-fix: 6:1-7:1 ""
 // expect-error: MS2003 7:5-7:13 redundant prelude import MapEntry; remove MapEntry from this import and use its prelude declaration directly
-// expect-fix: 7:5-7:14 ""
+// expect-fix: 7:1-8:1 ""
 // expect-error: MS2003 11:5-11:10 redundant prelude import Error; remove Error from this import and use its prelude declaration directly
 // expect-fix: 11:5-11:12 ""
 // expect-error: MS2002 11:12-11:20 module does not export category; @std/core.ms exports: Callable, Clonable, Closeable, Comparable, Data, Equal, Error, Hashable, Iterator, Nullable, Result, Stringable, ...; namespace imports are unsupported, so import individual exports with 'import Name, OtherName from "@std/core.ms"'

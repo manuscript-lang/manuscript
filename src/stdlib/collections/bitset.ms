@@ -1,4 +1,4 @@
-import count_ones, trailing_zeros from "@std/math/math.ms"
+import count_ones, trailing_zeros from "@std/math/bits.ms"
 
 /*
 A set of small non-negative integers stored one bit each: 8 bytes per 64 candidates, with O(1) add, remove and contains.
@@ -16,12 +16,10 @@ export type BitSet {
 // nothing.
 fn var BitSet.add(index Int) Void! {
 	if index < 0 or index > 1073741823 {
-		return error(
-			Error(
-				f"BitSet: index must be between 0 and 1073741823, found {index}",
-				kind: "EINVAL",
-			)
-		)
+		return error(Error(
+			f"BitSet: index must be between 0 and 1073741823, found {index}",
+			kind: "EINVAL"
+		))
 	}
 
 	word := index / 64

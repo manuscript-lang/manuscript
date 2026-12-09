@@ -19,21 +19,15 @@ static const MsDef *contract_def(const MsCheckProgram *program, MsTy ty) {
   return row->kind == MS_TY_CONTRACT && row->def != 0 ? ms_defs_get(&program->defs, row->def) : NULL;
 }
 
-static bool same_head(const MsCheckProgram *program, MsTy form, MsTy ty) {
-  if (form == ty || ms_ty_kind(&program->types, form) == MS_TY_VARIABLE) return true;
-  const MsDef *fdef = ms_check_def_of(program, form), *tdef = ms_check_def_of(program, ty);
-  if (fdef != NULL || tdef != NULL) return fdef == tdef;
-  return ms_ty_kind(&program->types, form) == ms_ty_kind(&program->types, ty) &&
-         ms_ty_builtin(&program->types, form) == ms_ty_builtin(&program->types, ty);
+typedef struct TargetVisit { MsTargetFn visit; void *ctx; } TargetVisit;
+static void visit_target(void *ctx, const MsMethodEntry *entry) {
+  const TargetVisit *target = ctx;
+  target->visit(target->ctx, entry->module, entry->source->id);
 }
 
 void ms_check_method_targets(const MsCheckProgram *program, MsTy ty, MsName name, MsTargetFn visit, void *ctx) {
   if (ty == MS_TY_NONE || ms_ty_kind(&program->types, ty) == MS_TY_VARIABLE) return;
-  const MsMethodKeyList *named = &program->method_index.by_name;
-  for (size_t low = ms_method_key_lower_bound(named, name); low < named->len && named->ptr[low].key == name; low++) {
-    const MsMethodEntry *entry = &program->methods.ptr[named->ptr[low].entry];
-    if (entry->source != NULL && same_head(program, entry->receiver, ty)) visit(ctx, entry->module, entry->source->id);
-  }
+  ms_check_head_methods(program, name, ms_check_method_head(program, ty), true, visit_target, &(TargetVisit){visit, ctx});
 }
 
 static void implementors(const MsCheckProgram *program, const MsDef *contract, MsTy concrete, MsTargetFn visit, void *ctx) {
@@ -115,6 +109,7 @@ typedef struct Effects {
   MsDirectives *headers; bool *headers_loaded, use_override_pos; MsPos override_pos;
   const MsSpan *names;
   BitRows declared, inner, out;
+  MsName equals, compare, to_string, next, close; /* the methods syntax calls; MS_NAME_EMPTY when no source names one */
 } Effects;
 
 static uint64_t decl_key(uint32_t module, uint32_t node) { return ((uint64_t)module << 32) | node; }
@@ -252,9 +247,12 @@ static void note_target(void *ctx, uint32_t module, uint32_t node) {
   if (found != NULL) edge_list_push(&t->e->edges, (ScanEdge){.node = t->e->holder, .callee = *found, .pos = t->e->use_override_pos ? t->e->override_pos : t->pos});
 }
 static void note_target_user_only(void *ctx, uint32_t module, uint32_t node) { if (ms_check_is_user_module(((Target *)ctx)->e->program, module)) note_target(ctx, module, node); }
-static void note_implicit_method(Effects *e, MsTy ty, const char *method_name, MsPos pos, bool user_only) {
+static MsName implicit_name(const Effects *e, const char *method_name) {
   MsName name = MS_NAME_EMPTY;
-  if (ty != MS_TY_NONE && ms_names_find(e->program->names, ms_span_of_text(method_name), &name)) {
+  return ms_names_find(e->program->names, ms_span_of_text(method_name), &name) ? name : MS_NAME_EMPTY;
+}
+static void note_implicit_method(Effects *e, MsTy ty, MsName name, MsPos pos, bool user_only) {
+  if (ty != MS_TY_NONE && name != MS_NAME_EMPTY) {
     ms_check_method_targets(e->program, ty, name, user_only ? note_target_user_only : note_target, &(Target){e, pos});
   }
 }
@@ -297,13 +295,13 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
       for (uint32_t a = 0; a < call->arg_count; a++) if (call->args[a].source == MS_ARG_DEFAULT) walk_default_arg(e, call->args[a].node, expr->pos);
     }
   } else if (expr->kind == MS_E_BINARY) {
-    if (expr->op == MS_B_EQ || expr->op == MS_B_NE) note_implicit_method(e, ms_facts_type(facts, expr->u.bin.left->id), "equals", expr->pos, false);
+    if (expr->op == MS_B_EQ || expr->op == MS_B_NE) note_implicit_method(e, ms_facts_type(facts, expr->u.bin.left->id), e->equals, expr->pos, false);
     else if (expr->op == MS_B_LT || expr->op == MS_B_LE || expr->op == MS_B_GT || expr->op == MS_B_GE) {
-      note_implicit_method(e, ms_facts_type(facts, expr->u.bin.left->id), "compare", expr->pos, false);
+      note_implicit_method(e, ms_facts_type(facts, expr->u.bin.left->id), e->compare, expr->pos, false);
     }
   } else if (expr->kind == MS_E_TEXT) {
     for (uint32_t i = 0; i < expr->u.text.len; i++) {
-      if (expr->u.text.ptr[i].expr != NULL) note_implicit_method(e, ms_facts_type(facts, expr->u.text.ptr[i].expr->id), "to_string", expr->u.text.ptr[i].expr->pos, false);
+      if (expr->u.text.ptr[i].expr != NULL) note_implicit_method(e, ms_facts_type(facts, expr->u.text.ptr[i].expr->id), e->to_string, expr->u.text.ptr[i].expr->pos, false);
     }
   }
   const MsRef *ref = ms_facts_ref(facts, expr->id);
@@ -318,9 +316,9 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
   Effects *e = ctx;
   const MsFacts *facts = &e->program->modules.ptr[e->module].facts;
   if (stmt->kind == MS_S_FOR && stmt->u.each.iter != NULL && stmt->u.each.iter->id < facts->node_count) {
-    note_implicit_method(e, ms_facts_type(facts, stmt->u.each.iter->id), "next", stmt->pos, false);
+    note_implicit_method(e, ms_facts_type(facts, stmt->u.each.iter->id), e->next, stmt->pos, false);
   } else if (stmt->kind == MS_S_BIND && stmt->u.bind.value != NULL && stmt->u.bind.value->id < facts->node_count) {
-    note_implicit_method(e, ms_facts_type(facts, stmt->u.bind.value->id), "close", stmt->pos, true);
+    note_implicit_method(e, ms_facts_type(facts, stmt->u.bind.value->id), e->close, stmt->pos, true);
   }
 }
 
@@ -544,6 +542,8 @@ static void resolve_effects(Effects *e, MsReach *reach) {
 MsReach ms_check_effects(const MsCheckProgram *program, MsArena *arena) {
   Effects e = {.program = program, .arena = arena};
   add_nodes(&e);
+  e.equals = implicit_name(&e, "equals"); e.compare = implicit_name(&e, "compare"); e.to_string = implicit_name(&e, "to_string");
+  e.next = implicit_name(&e, "next"); e.close = implicit_name(&e, "close");
   const MsVisitor visitor = {.ctx = &e, .expr = visit_expr, .stmt = visit_stmt};
   for (uint32_t node = 0; node < e.nodes.len; node++) {
     e.holder = node; e.module = e.nodes.ptr[node].module;
@@ -551,6 +551,8 @@ MsReach ms_check_effects(const MsCheckProgram *program, MsArena *arena) {
     if (func != NULL) ms_walk_block(&visitor, func->body);
     else if (e.nodes.ptr[node].decl->kind == MS_D_CONST) ms_walk_expr(&visitor, e.nodes.ptr[node].decl->u.konst.value);
   }
+  /* `last_holder[callee]` is the holder + 1 that last took an edge to it, so each holder keeps one edge per callee */
+  uint32_t *last_holder = MS_ARENA_NEW_ARRAY(e.arena, uint32_t, e.nodes.len + 1);
   for (size_t i = 0; i < e.edges.len;) {
     const uint32_t node = e.edges.ptr[i].node;
     size_t end = i;
@@ -558,9 +560,10 @@ MsReach ms_check_effects(const MsCheckProgram *program, MsArena *arena) {
     ReachEdge *edges = MS_ARENA_NEW_ARRAY(e.arena, ReachEdge, end - i);
     uint32_t count = 0;
     for (size_t at = i; at < end; at++) {
-      bool seen = false;
-      for (uint32_t p = 0; p < count && !seen; p++) seen = edges[p].callee == e.edges.ptr[at].callee;
-      if (!seen) edges[count++] = (ReachEdge){.callee = e.edges.ptr[at].callee, .pos = e.edges.ptr[at].pos};
+      const uint32_t callee = e.edges.ptr[at].callee;
+      if (last_holder[callee] == node + 1) continue;
+      last_holder[callee] = node + 1;
+      edges[count++] = (ReachEdge){.callee = callee, .pos = e.edges.ptr[at].pos};
     }
     e.nodes.ptr[node].edges = edges; e.nodes.ptr[node].edge_count = count;
     i = end;

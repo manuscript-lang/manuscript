@@ -314,6 +314,8 @@ static size_t count_in(MsSpan text, MsSpan pattern) {
   return count;
 }
 
+static bool is_range(const TerseScan *scan, const MsExpr *e);
+
 /* `for i in 0..xs.length() { ... }` that only reads `xs[i]` is `for x in xs { ... }`. */
 static void index_loop(const TerseScan *scan, const MsStmt *s) {
   if (s->kind != MS_S_FOR) {
@@ -329,7 +331,11 @@ static void index_loop(const TerseScan *scan, const MsStmt *s) {
   for (size_t i = 0; i < list.len; i++) {
     plain = plain && name_char(list.ptr[i]);
   }
-  if (!plain) {
+  /* Only a List iterates by value; Bytes and other indexables do not. */
+  const MsExpr *iter = s->u.each.iter;
+  const MsExpr *length = is_range(scan, iter) && iter->u.call.args.len == 2 ? iter->u.call.args.ptr[1].value : NULL;
+  if (!plain || length == NULL || length->kind != MS_E_CALL || length->u.call.callee->kind != MS_E_MEMBER ||
+      !terse_type_is(scan, length->u.call.callee->u.member.left->id, MS_BUILTIN_List)) {
     return;
   }
   const MsName name = s->u.each.name;
@@ -348,7 +354,7 @@ static void index_loop(const TerseScan *scan, const MsStmt *s) {
     MsStrBuild message = ms_strbuild_new();
     ms_strbuild_append_text(&message, "Loop over the list directly: `for item in ");
     ms_strbuild_append(&message, list);
-    ms_strbuild_append_text(&message, ":` instead of indexing ");
+    ms_strbuild_append_text(&message, " { ... }` instead of indexing ");
     ms_strbuild_append(&message, list);
     ms_strbuild_append_byte(&message, '[');
     ms_strbuild_append(&message, ms_names_span(scan->program->names, name));

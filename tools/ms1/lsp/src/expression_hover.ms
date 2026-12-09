@@ -22,13 +22,8 @@ import (
 
 fn is_literal(kind UInt8) Bool {
 	return (
-		kind == TK_INT
-		or kind == TK_FLOAT
-		or kind == TK_STRING
-		or kind == TK_FSTRING
-		or kind == TK_TRUE
-		or kind == TK_FALSE
-		or kind == TK_NULL
+		kind == TK_INT or kind == TK_FLOAT or kind == TK_STRING or kind == TK_FSTRING
+		or kind == TK_TRUE or kind == TK_FALSE or kind == TK_NULL
 	)
 }
 
@@ -44,7 +39,9 @@ export fn enclosing_type(hir HirModule, file UInt32, a, b Int) UInt32? {
 
 	for id in 1..hir.tags.length() {
 		span := hir.spans[id]
-		if span.file != file or span.start.to_int() > a or span.end.to_int() < b { continue }
+		if span.file != file or span.start.to_int() > a or span.end.to_int() < b {
+			continue
+		}
 
 		size := span.end.to_int() - span.start.to_int()
 		if size <= b - a { continue }
@@ -60,11 +57,7 @@ export fn enclosing_type(hir HirModule, file UInt32, a, b Int) UInt32? {
 
 // The hover of the literal, `self`, `not` or binary operator at `offset`, or `null`.
 export fn expression_hover(
-	hir HirModule,
-	file UInt32,
-	ast Ast,
-	source String,
-	offset Int,
+	hir HirModule, file UInt32, ast Ast, source String, offset Int
 ) String? {
 	tokens := lex(0, source).tokens
 

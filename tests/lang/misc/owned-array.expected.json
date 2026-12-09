@@ -1,0 +1,130 @@
+{
+  "format": 1,
+  "phase": "test",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 0,
+    "report": {
+      "repeat": 1,
+      "format": 1,
+      "source_root": "<DIR>",
+      "tests": [
+        {
+          "index": 0,
+          "name": "owned-array.ms::an array of Strings is read, replaced and walked in place",
+          "status": "passed"
+        },
+        {
+          "index": 1,
+          "name": "owned-array.ms::an array of records replaces an element and drops the old one",
+          "status": "passed"
+        },
+        {
+          "index": 2,
+          "name": "owned-array.ms::a function returns an array into the caller's storage",
+          "status": "passed"
+        },
+        {
+          "index": 3,
+          "name": "owned-array.ms::an index past the length faults",
+          "status": "passed"
+        },
+        {
+          "index": 4,
+          "name": "owned-array.ms::clone copies every element and the copies are independent",
+          "status": "passed"
+        },
+        {
+          "index": 5,
+          "name": "owned-array.ms::a closure borrows an array",
+          "status": "passed"
+        },
+        {
+          "index": 6,
+          "name": "owned-array.ms::an array field is stored in its record and indexed in place",
+          "status": "passed"
+        },
+        {
+          "index": 7,
+          "name": "owned-array.ms::assigning an array field replaces its elements",
+          "status": "passed"
+        },
+        {
+          "index": 8,
+          "name": "owned-array.ms::a record with an array of plain records is freed too",
+          "status": "passed"
+        },
+        {
+          "index": 9,
+          "name": "owned-array.ms::a record clone copies the array and a record nests one",
+          "status": "passed"
+        },
+        {
+          "index": 10,
+          "name": "owned-array.ms::records with array fields live in a list and are walked",
+          "status": "passed"
+        },
+        {
+          "index": 11,
+          "name": "owned-array.ms::building and dropping a hundred thousand records leaves nothing live",
+          "status": "passed"
+        },
+        {
+          "index": 12,
+          "name": "owned-array.ms::a borrowed array field shares the owner's storage and frees nothing",
+          "status": "passed"
+        },
+        {
+          "index": 13,
+          "name": "owned-array.ms::arrays and records holding them compare and hash elementwise",
+          "status": "passed"
+        },
+        {
+          "index": 14,
+          "name": "owned-array.ms::fill builds every element and the original moves into the last slot",
+          "status": "passed"
+        },
+        {
+          "index": 15,
+          "name": "owned-array.ms::a hundred thousand filled arrays leave nothing live",
+          "status": "passed"
+        }
+      ],
+      "summary": {
+        "available": 16,
+        "selected": 16,
+        "passed": 16,
+        "failed": 0,
+        "skipped": 0,
+        "not_run": 0
+      },
+      "completed": true,
+      "exit_code": 0,
+      "stdout": "16 tests, 0 failed\n",
+      "diagnostics": []
+    },
+    "shape": [
+      "completed",
+      "diagnostics",
+      "exit_code",
+      "format",
+      "repeat",
+      "source_root",
+      "stdout",
+      "summary",
+      "summary.available",
+      "summary.duration_ns",
+      "summary.failed",
+      "summary.not_run",
+      "summary.passed",
+      "summary.selected",
+      "summary.skipped",
+      "tests",
+      "tests[].duration_ns",
+      "tests[].index",
+      "tests[].name",
+      "tests[].status"
+    ],
+    "stderr": ""
+  }
+}

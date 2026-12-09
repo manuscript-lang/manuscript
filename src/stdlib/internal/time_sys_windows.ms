@@ -4,7 +4,10 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	CLastError, CSize, ConstPtr, Ptr, list_ptr, pointer_to from "@std/c.ms",
 	FileTime, GetSystemTimePreciseAsFileTime from "@std/c/win32.ms",
+	from_scalars from "@std/string.ms",
 	Timestamp from "@std/time.ms",
+
+	to_csize from "@std/internal/c_int.ms",
 )
 
 extern fn calloc(count, size CSize) Ptr[Void]?
@@ -14,16 +17,10 @@ extern fn free(ptr Ptr[Void]) Void
 extern fn SetLastError(err_code UInt32) Void
 
 extern fn GetEnvironmentVariableW(
-	name ConstPtr[UInt16],
-	buf Ptr[UInt16],
-	size UInt32,
+	name ConstPtr[UInt16], buf Ptr[UInt16], size UInt32
 ) CLastError[UInt32]
 
 extern fn GetDynamicTimeZoneInformation(out Ptr[Void]) UInt32
-
-fn to_csize(n Int) CSize {
-	return (if n > 0 { n } else { 0 }).to_uint64() or 0
-}
 
 fn floor_div(a, b Int) Int {
 	q := a / b
@@ -36,55 +33,33 @@ fn floor_mod(a, b Int) Int {
 	return a - floor_div(a, b) * b
 }
 
+// The scalar value of the UTF-16LE unit at `at` (below `limit`), joined with the unit
+// after it when they form a surrogate pair; U+FFFD for an unpaired surrogate.
+fn utf16_scalar(units List[UInt16], at, limit Int) Int {
+	unit := units[at].to_int()
+	if unit >= 0xDC00 and unit <= 0xDFFF { return 0xFFFD }
+	if unit < 0xD800 or unit > 0xDBFF { return unit }
+	if at + 1 >= limit { return 0xFFFD }
+
+	low := units[at + 1].to_int()
+	if low < 0xDC00 or low > 0xDFFF { return 0xFFFD }
+
+	return 0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00)
+}
+
 // Decodes up to `max_units` UTF-16LE code units (stopping early at NUL) to UTF-8 Bytes.
 fn utf16_list_to_utf8(units List[UInt16], offset, max_units Int) Bytes {
-	var out = BytesBuilder()
 	limit := if offset + max_units < units.length() { offset + max_units } else { units.length() }
+	var scalars = List[Int]()
 	var i = offset
 
-	while i < limit {
-		unit := units[i].to_int()
-		if unit == 0 { break }
-
-		i += 1
-
-		var cp = unit
-
-		if unit >= 0xD800 and unit <= 0xDBFF {
-			if i < limit {
-				low := units[i].to_int()
-
-				if low >= 0xDC00 and low <= 0xDFFF {
-					i += 1
-					cp = 0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00)
-				} else {
-					cp = 0xFFFD
-				}
-			} else {
-				cp = 0xFFFD
-			}
-		} else if unit >= 0xDC00 and unit <= 0xDFFF {
-			cp = 0xFFFD
-		}
-
-		if cp < 0x80 {
-			out.append(cp.to_uint8() or 0)
-		} else if cp < 0x800 {
-			out.append((0xC0 + (cp / 64)).to_uint8() or 0)
-			out.append((0x80 + (cp % 64)).to_uint8() or 0)
-		} else if cp < 0x10000 {
-			out.append((0xE0 + (cp / 4096)).to_uint8() or 0)
-			out.append((0x80 + ((cp / 64) % 64)).to_uint8() or 0)
-			out.append((0x80 + (cp % 64)).to_uint8() or 0)
-		} else {
-			out.append((0xF0 + (cp / 262144)).to_uint8() or 0)
-			out.append((0x80 + ((cp / 4096) % 64)).to_uint8() or 0)
-			out.append((0x80 + ((cp / 64) % 64)).to_uint8() or 0)
-			out.append((0x80 + (cp % 64)).to_uint8() or 0)
-		}
+	while i < limit and units[i].to_int() != 0 {
+		scalar := utf16_scalar(units, i, limit)
+		scalars.append(scalar)
+		i += if scalar >= 0x10000 { 2 } else { 1 }
 	}
 
-	return out.build()
+	return from_scalars(scalars).get_or("").to_bytes()
 }
 
 // Current UTC wall clock time via GetSystemTimePreciseAsFileTime.

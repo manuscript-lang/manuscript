@@ -141,6 +141,7 @@ MS_NODISCARD bool parse_need_immutable_bind(Parser *p);
 bool parse_take_word(Parser *p, const char *word, const MsTok *nexts, size_t count);
 MS_NODISCARD bool parse_param_modes(Parser *p, bool allow_fn, bool method_msg, bool *moving, bool *is_mutable,
                                     bool *holding);
+MS_NODISCARD bool parse_array_type(Parser *p, MsToken name, MsTypeRef **out);
 MS_NODISCARD bool parse_type_args(Parser *p, MsTypeRefs *out);
 MS_NODISCARD bool parse_result_type(Parser *p, MsTypeRef **out);
 MS_NODISCARD bool parse_typ(Parser *p, MsTypeRef **out);

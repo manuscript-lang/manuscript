@@ -83,16 +83,12 @@ export fn import_point(source String) Int {
 	var lines = 0
 
 	while offset + 1 < n and bytes.get(offset) == 47 and bytes.get(offset + 1) == 47 {
-		while offset < n and bytes.get(
-			offset
-		) != 10 { offset += 1 }
+		while offset < n and bytes.get(offset) != 10 { offset += 1 }
 		if offset < n { offset += 1 }
 		lines += 1
 	}
 
-	if lines == 0 or offset >= n or bytes.get(
-		offset
-	) != 10 { return 0 }
+	if lines == 0 or offset >= n or bytes.get(offset) != 10 { return 0 }
 
 	while offset < n and bytes.get(offset) == 10 { offset += 1 }
 	return offset

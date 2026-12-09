@@ -286,7 +286,7 @@ static MirShape compute_shape(MirLayouts *layouts, MirTy ty) {
   case MK_VOID: return plain_shape(ms_span_of(one_word, 0));
   case MK_STR: case MK_IFACE: return plain_shape(ms_span_of(words, 2));
   case MK_BYTES: case MK_LIST: return plain_shape(ms_span_of(words, 3));
-  case MK_FN: return plain_shape(one_word_span());
+  case MK_FN: case MK_ARRAY: return plain_shape(one_word_span());
   case MK_OBJ: return plain_shape(ms_span_of(words, layout_is_map_or_set(data) ? MIR_MAP_WORDS : 1));
   case MK_BOOL: case MK_INT: case MK_FLOAT: case MK_INT8: case MK_INT16: case MK_INT32:
   case MK_FLOAT32: case MK_UINT8: case MK_UINT16: case MK_UINT32: case MK_UINT64: case MK_PTR:
@@ -640,18 +640,19 @@ static void classify_struct(MirLayouts *layouts, MirTy ty, MirCAbi abi, MirCArg 
   ms_free(offsets);
 }
 
-static bool take_plain(MirLayouts *layouts, MirTy ty, CRegs *regs) {
+static bool take_plain(MirLayouts *layouts, MirTy ty, bool floats_in_ints, CRegs *regs) {
   const MsSpan leaves = mir_leaves(layouts, ty);
-  uint32_t *left = ty != MIR_PTR && leaves.len == 1 && float_leaf(leaves.ptr[0]) ? &regs->floats : &regs->ints;
+  const bool is_float = ty != MIR_PTR && leaves.len == 1 && float_leaf(leaves.ptr[0]) && !floats_in_ints;
+  uint32_t *left = is_float ? &regs->floats : &regs->ints;
   if (*left == 0) return false;
   c_take(regs, left == &regs->ints, left == &regs->floats);
   return true;
 }
 
-bool mir_c_classify(MirLayouts *layouts, const MirExtern *def, MirCAbi abi, MirCSig *sig) {
+bool mir_c_classify(MirLayouts *layouts, const MirExtern *def, MirCAbi abi, bool places_varargs, MirCSig *sig) {
   const MirModule *module = layouts->module;
   if (!def->c_abi) return false;
-  bool any = mir_is_c_struct(module, def->ret);
+  bool any = (places_varargs && def->variadic) || mir_is_c_struct(module, def->ret);
   for (uint32_t p = 0; p < def->nparams && !any; p++) any = mir_is_c_struct(module, def->params[p].ty);
   if (!any) return false;
   const CRegs all = abi == MIR_CABI_SYSV ? (CRegs){6, 8, 0, 0} : (CRegs){8, 8, 0, 0};
@@ -664,7 +665,8 @@ bool mir_c_classify(MirLayouts *layouts, const MirExtern *def, MirCAbi abi, MirC
     MirCArg *arg = &sig->params[p];
     *arg = (MirCArg){.pass = MIR_CPASS_PLAIN};
     if (mir_is_c_struct(module, ty)) classify_struct(layouts, ty, abi, arg, &regs, false);
-    else if (abi != MIR_CABI_WIN64) arg->memory = !take_plain(layouts, ty, &regs);
+    else if (places_varargs && def->variadic && p >= def->nfixed && mir_c_vararg_stack_only(abi)) arg->memory = true;
+    else if (abi != MIR_CABI_WIN64) arg->memory = !take_plain(layouts, ty, def->variadic && p >= def->nfixed && mir_c_abi_variadic_floats_in_ints(), &regs);
     sig->any_memory = sig->any_memory || arg->memory;
   }
   sig->free_ints = (uint8_t)(all.ints - regs.used_ints);
@@ -672,15 +674,19 @@ bool mir_c_classify(MirLayouts *layouts, const MirExtern *def, MirCAbi abi, MirC
   return true;
 }
 
-bool mir_c_sig(MirLayouts *layouts, const MirExtern *def, MirCSig *sig) {
+static bool classify_host(MirLayouts *layouts, const MirExtern *def, bool places_varargs, MirCSig *sig) {
   sig->params = ms_alloc(sizeof(MirCArg) * (def->nparams + 1u));
-  if (!mir_c_classify(layouts, def, mir_c_abi_host(), sig)) {
+  if (!mir_c_classify(layouts, def, mir_c_abi_host(), places_varargs, sig)) {
     ms_free(sig->params);
     sig->params = NULL;
     return false;
   }
   return true;
 }
+
+bool mir_c_sig(MirLayouts *layouts, const MirExtern *def, MirCSig *sig) { return classify_host(layouts, def, false, sig); }
+
+bool mir_c_sig_placed(MirLayouts *layouts, const MirExtern *def, MirCSig *sig) { return classify_host(layouts, def, true, sig); }
 
 void mir_c_sig_free(MirCSig *sig) {
   ms_free(sig->params);

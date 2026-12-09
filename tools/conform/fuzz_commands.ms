@@ -15,7 +15,7 @@ import (
 	tool_ms from "../lib.ms",
 	Args, number, one from "./args.ms",
 	Meta, render_meta from "./corpus.ms",
-	differing from "./diff.ms",
+	Sides, differing from "./diff.ms",
 	Generated, program, syntax_error, type_error from "./fuzz.ms",
 	filter_of, select from "./select.ms",
 	sorted_unique from "./tags.ms",
@@ -72,19 +72,14 @@ fn write_generated(dir String, kind Kind, low, high Int) Int {
 		if kind.phase == "run" { tags.append("stdlib-io") }
 
 		meta := Meta(
-			tags: sorted_unique(tags),
-			phase: kind.phase.clone(),
-			phases: [kind.phase.clone()],
-			args: [],
-			timeout: 0,
-			entry: "",
+			tags: sorted_unique(tags), phase: kind.phase.clone(),
+			phases: [kind.phase.clone()], args: [], timeout: 0, entry: "",
 			origin: f"ms-conform fuzz-gen --kind {kind.name} seed {seed}",
-			deterministic: true,
+			deterministic: true
 		)
 		write_file(
-			f"{dir}/seed-{padded(seed)}.ms",
-			render_meta(meta) + generated.source,
-			replace: true,
+			f"{dir}/seed-{padded(seed)}.ms", render_meta(meta) + generated.source,
+			replace: true
 		)
 			.wait()
 			.get()
@@ -136,10 +131,10 @@ export fn fuzz(root String, args Args) Int {
 
 	chosen := select(dir, filter_of(args))
 	different := differing(
-		oracle,
-		build_type,
-		candidate,
-		build_type,
+		Sides(
+			ms_a: oracle.clone(), type_a: build_type.clone(), ms_b: candidate.clone(),
+			type_b: build_type.clone()
+		),
 		chosen,
 		number(args, "jobs", system_info().cpu_count),
 	)

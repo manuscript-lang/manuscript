@@ -425,8 +425,34 @@ static MsExpr *type_value(Parser *p, const MsTypeRef *t) {
   return e;
 }
 
+/* `Array[T, 3]` in an expression: the number is part of the type, so read the whole bracket as one array type. */
+static MS_NODISCARD bool parse_array_apply(Parser *p, MsExpr *left, size_t start, MsExpr **out) {
+  if (left->kind != MS_E_NAME || !ms_span_is_text(ms_names_span(p->names, left->u.sym), "Array") || !parse_starts_type(parse_kind(p)))
+    return false;
+  Checkpoint checkpoint = parse_checkpoint_take(p);
+  p->speculative++;
+  p->at = start - 1;
+  MsTypeRef *array = NULL;
+  const bool ok = parse_array_type(p, parse_previous(p), &array) && array->kind == MS_TYPE_ARRAY;
+  p->speculative--;
+  if (!ok) {
+    parse_checkpoint_restore(p, &checkpoint);
+    p->at = start;
+    return false;
+  }
+  MsTypeRefs types = {MS_ARENA_NEW_ARRAY(p->arena, MsTypeRef *, 1), 1};
+  types.ptr[0] = array;
+  MsExpr *a = parse_mk(p, left->pos, MS_E_APPLY);
+  a->u.apply.left = left;
+  a->u.apply.types = types;
+  *out = a;
+  return true;
+}
+
 static MS_NODISCARD bool parse_bracket(Parser *p, MsExpr *left, MsExpr **out) {
   size_t start = p->at;
+  if (parse_array_apply(p, left, start, out))
+    return true;
   MsTypeRefs types = {NULL, 0};
   bool have_types = false;
   if (parse_starts_type(parse_kind(p)) && parse_type_bracket(p, start - 1)) {

@@ -33,7 +33,6 @@ typedef bool (*MsPromiseRetry)(MsPromise id, uintptr_t state, uint32_t bits);
 typedef void (*MsPromiseUnread)(int64_t pipe, void *block, const MsTypeDesc *desc);
 
 void ms_promise_set_unread(MsPromiseUnread unread);
-void ms_promise_hooks(MsSchedHooks *hooks) MS_NONNULL;
 
 /* ---- lifecycle & work ---- */
 
@@ -60,7 +59,6 @@ typedef enum MsPromiseProbe {
 MsPromiseProbe ms_promise_probe(MsPromise id);
 bool ms_promise_completes_elsewhere(MsPromise id);
 bool ms_promise_is_foreign(MsPromise id);
-void ms_promise_set_grouped(MsPromise id, bool grouped);
 bool ms_promise_run_inline(MsPromise id);
 int64_t ms_promise_wait_any(const MsPromise *ids, size_t count, int64_t timeout_ns);
 
@@ -77,12 +75,10 @@ void ms_promise_io_done_unit(MsPromise id);
 void ms_promise_io_done(MsPromise id);
 void ms_promise_io_done_int(MsPromise id, int64_t value);
 void ms_promise_io_done_block(MsPromise id, void *block, const MsTypeDesc *desc, int64_t pipe) MS_NONNULL_ARGS(2, 3);
-MS_NODISCARD int64_t msrt_fd_wait(int64_t fd, int64_t events);
 void ms_promise_on_drop(MsPromise id, MsPromiseRetry cancel, uintptr_t state) MS_NONNULL_ARGS(2);
 void ms_promise_set_remote_wake(MsPromise id);
 void ms_promise_watch(MsPromise id, uint64_t token);
 int64_t ms_promise_watch_outcome(MsPromise id, uint64_t token);
-void ms_promises_teardown(void);
 
 /* ---- remote promise ops (promise_end.c) ---- */
 
@@ -100,7 +96,6 @@ void ms_remote_drop(MsPromise id);
 MsFaultText ms_remote_fault_report(MsPromise id);
 MsPromiseProbe ms_remote_probe(MsPromise id);
 void ms_remote_on_cancel(MsPromise id, int64_t cancel);
-void ms_remote_set_grouped(MsPromise id, bool grouped);
 bool ms_remote_run_inline(MsPromise id);
 bool ms_remote_watch_post(MsPromise id, uint64_t token);
 void ms_remote_serve(MsMail *mail);
@@ -119,7 +114,6 @@ void ms_group_free(int64_t group);
 int64_t ms_promise_run_watched(MsPromise id, int64_t group, const MsPromise *ids, size_t count, size_t from);
 void ms_group_finished(MsPromise id, bool failed);
 void ms_group_member_remote(MsPromise id);
-void ms_group_hooks(MsSchedHooks *hooks) MS_NONNULL;
 void ms_groups_teardown(void);
 
 #define MS_MAIL_SWITCH 0x42u

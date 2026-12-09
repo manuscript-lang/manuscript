@@ -17,8 +17,7 @@ export type FstrExpr {
 // multi-line one.
 export fn fstr_body(token String) String {
 	if (
-		token.starts_with("f\"\"\"")
-		and token.ends_with("\"\"\"")
+		token.starts_with("f\"\"\"") and token.ends_with("\"\"\"")
 		and token.length() >= 7
 	) {
 		return dedent_multiline(token.slice(4, token.length() - 3))
@@ -43,8 +42,7 @@ export fn fstr_interpolations(body String) List[FstrExpr] {
 
 		if b == 92 and i + 1 < n {
 			is_scalar := (
-				bytes.get(i + 1).to_int() == 117
-				and i + 2 < n
+				bytes.get(i + 1).to_int() == 117 and i + 2 < n
 				and bytes.get(i + 2).to_int() == 123
 			)
 			i += 2
@@ -130,14 +128,11 @@ fn skip_text_literal(bytes Bytes, at Int) Int {
 
 		if c == 92 and not is_raw {
 			is_scalar := (
-				j + 2 < n
-				and bytes.get(j + 1).to_int() == 117
+				j + 2 < n and bytes.get(j + 1).to_int() == 117
 				and bytes.get(j + 2).to_int() == 123
 			)
 			j += 2
-			while is_scalar and j < n and bytes.get(
-				j - 1
-			).to_int() != 125 { j += 1 }
+			while is_scalar and j < n and bytes.get(j - 1).to_int() != 125 { j += 1 }
 			continue
 		}
 
@@ -154,9 +149,7 @@ fn skip_text_literal(bytes Bytes, at Int) Int {
 
 fn is_ident_byte(c Int) Bool {
 	return (
-		(c >= 48 and c <= 57)
-		or (c >= 65 and c <= 90)
-		or c == 95
+		(c >= 48 and c <= 57) or (c >= 65 and c <= 90) or c == 95
 		or (c >= 97 and c <= 122)
 	)
 }

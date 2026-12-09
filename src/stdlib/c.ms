@@ -7,6 +7,9 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	panic from "@std/core.ms",
+
+	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	append_utf8 from "@std/internal/utf8.ms",
 )
 
 // C `int` (32-bit signed integer on all supported targets).
@@ -146,6 +149,23 @@ fn ConstPtr[CChar].decode_utf8() String? {
 	return self.to_bytes().decode_utf8()
 }
 
+fn low_byte(n Int) UInt8 {
+	return n.to_uint8() or 0
+}
+
+// The scalar value of the UTF-16 unit `unit` at index `i`, joining a surrogate pair
+// with the unit after it; null on an unpaired surrogate. The pair's width is 2, else 1.
+// ms: effect ffi
+fn scalar_at(wide ConstPtr[UInt16], i, unit Int) Int? {
+	if unit >= 0xDC00 and unit <= 0xDFFF { return null }
+	if unit < 0xD800 or unit > 0xDBFF { return unit }
+
+	low := const_ptr_at(wide, i + 1).read().to_int()
+	if low < 0xDC00 or low > 0xDFFF { return null }
+
+	return 0x10000 + ((unit - 0xD800) * 1024) + (low - 0xDC00)
+}
+
 // Decodes a NUL-terminated UTF-16LE C wide string, returning `null` on unpaired
 // surrogates.
 // ms: effect ffi
@@ -157,35 +177,11 @@ fn ConstPtr[UInt16].decode_utf16() String? {
 		unit := const_ptr_at(self, i).read().to_int()
 		if unit == 0 { break }
 
-		i += 1
+		cp := scalar_at(self, i, unit)
+		if cp == null { return null }
 
-		var cp = unit
-
-		if unit >= 0xD800 and unit <= 0xDBFF {
-			low := const_ptr_at(self, i).read().to_int()
-			if low < 0xDC00 or low > 0xDFFF { return null }
-
-			i += 1
-			cp = 0x10000 + ((unit - 0xD800) * 1024) + (low - 0xDC00)
-		} else if unit >= 0xDC00 and unit <= 0xDFFF {
-			return null
-		}
-
-		if cp < 0x80 {
-			out.append(cp.to_uint8() or 0)
-		} else if cp < 0x800 {
-			out.append((0xC0 + (cp / 64)).to_uint8() or 0)
-			out.append((0x80 + (cp % 64)).to_uint8() or 0)
-		} else if cp < 0x10000 {
-			out.append((0xE0 + (cp / 4096)).to_uint8() or 0)
-			out.append((0x80 + ((cp / 64) % 64)).to_uint8() or 0)
-			out.append((0x80 + (cp % 64)).to_uint8() or 0)
-		} else {
-			out.append((0xF0 + (cp / 262144)).to_uint8() or 0)
-			out.append((0x80 + ((cp / 4096) % 64)).to_uint8() or 0)
-			out.append((0x80 + ((cp / 64) % 64)).to_uint8() or 0)
-			out.append((0x80 + (cp % 64)).to_uint8() or 0)
-		}
+		append_utf8(out, cp)
+		i += if cp >= 0x10000 { 2 } else { 1 }
 	}
 
 	return out.build().decode_utf8()
@@ -309,9 +305,7 @@ export fn c_wstr(text String) CWStr! {
 			b2 := raw.get(i + 2).to_int()
 			b3 := raw.get(i + 3).to_int()
 			cp = (
-				((b0 - 0xF0) * 262144)
-				+ ((b1 - 0x80) * 4096)
-				+ ((b2 - 0x80) * 64)
+				((b0 - 0xF0) * 262144) + ((b1 - 0x80) * 4096) + ((b2 - 0x80) * 64)
 				+ (b3 - 0x80)
 			)
 			i += 4
@@ -366,22 +360,11 @@ fn var CMemory[T].set(index Int, value T) Void { ... }
 // Copies the raw bytes of this buffer into a new `Bytes` value.
 fn CMemory[T].to_bytes() Bytes {
 	p := self.raw
+	if p == null or self.len <= 0 { return Bytes() }
 
-	if p != null and self.len > 0 {
-		total := self.len * c_size[T]()
-		var copy List[UInt8] = []
-		var i = 0
-
-		while i < total {
-			copy.append(0)
-			i += 1
-		}
-
-		void memcpy(list_ptr(copy), p, total.to_uint64() or 0)
-		return Bytes(copy)
-	}
-
-	return Bytes()
+	void_ptr Ptr[Void] := p
+	bytes Ptr[UInt8] := void_ptr
+	return msrt_bytes_from_ptr(bytes.as_const(), self.len * c_size[T]())
 }
 
 // Passes a mutable pointer to this buffer's elements to an `extern fn` call. Valid

@@ -26,7 +26,9 @@ fn Replay.matches() Bool => self.failed == "" and self.actual == self.expected
 // The self-hosted checker words its findings its own way until its messages are aligned
 // with the recorded ones.
 fn Replay.matches_places() Bool {
-	if self.failed != "" or self.actual.length() != self.expected.length() { return false }
+	if self.failed != "" or self.actual.length() != self.expected.length() {
+		return false
+	}
 
 	for i in 0..self.actual.length() {
 		if blanked(self.actual[i]) != blanked(self.expected[i]) { return false }
@@ -48,16 +50,11 @@ fn blank(value JsonValue) JsonValue {
 		ArrayValue(items) => return JsonValue.ArrayValue(items.map(item => blank(item)))
 		ObjectValue(members) => {
 			is_error := (
-				members.contains("code")
-				and members.contains("message")
+				members.contains("code") and members.contains("message")
 				and not members.contains("range")
 			)
 			is_diagnostic := (
-				is_error
-				or (
-					members.contains("range")
-					and members.contains("severity")
-				)
+				is_error or (members.contains("range") and members.contains("severity"))
 			)
 			var out = Map[String, JsonValue]()
 
@@ -116,9 +113,7 @@ fn resolve_lines(text String) String {
 		parts := out.slice(open + 6, open + 6 + close).split("|")
 		extra := if parts.length() > 2 { parts[2].parse_int() or 0 } else { 0 }
 		line := stdlib_line(
-			parts[0],
-			if parts.length() > 1 { parts[1].clone() } else { "" },
-			extra,
+			parts[0], if parts.length() > 1 { parts[1].clone() } else { "" }, extra
 		)
 		out = out.replace(token, f"{line or -1}")
 	}
@@ -144,8 +139,7 @@ export fn replay(root, version String) Replay {
 		var next String? = null
 		if i + 1 < requests.length() {
 			next = requests[i + 1].replace("$ROOT_URI", root_uri(root)).replace(
-				"$ROOT",
-				root,
+				"$ROOT", root
 			)
 		}
 
@@ -153,8 +147,7 @@ export fn replay(root, version String) Replay {
 		for message in out.messages {
 			actual.append(
 				message.replace(root_uri(root), "$ROOT_URI").replace(
-					root,
-					"$ROOT",
+					root, "$ROOT"
 				)
 			)
 		}

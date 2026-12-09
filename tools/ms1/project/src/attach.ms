@@ -82,11 +82,9 @@ fn read_files(cache, hash, id String) Map[String, String]! {
 	)?
 	text := raw.into_string() or ""
 	if hash_index(text) != hash {
-		return error(
-			Error(
-				f"the index of package {id} does not match ms.lock; run `ms install` to restore it"
-			)
-		)
+		return error(Error(
+			f"the index of package {id} does not match ms.lock; run `ms install` to restore it"
+		))
 	}
 
 	var files = Map[String, String]()
@@ -107,18 +105,14 @@ export fn verify_file(package Package, relative String, bytes Bytes) Void! {
 
 	expected := package.files.get(relative)
 	if expected == null {
-		return error(
-			Error(
-				f"{package.key}/{relative} is not in the locked package; run `ms install` to restore it"
-			)
-		)
+		return error(Error(
+			f"{package.key}/{relative} is not in the locked package; run `ms install` to restore it"
+		))
 	}
 	if hex_encode(sha256(bytes)) != expected {
-		return error(
-			Error(
-				f"{package.key}/{relative} in the cache does not match ms.lock; run `ms install` to restore it"
-			)
-		)
+		return error(Error(
+			f"{package.key}/{relative} in the cache does not match ms.lock; run `ms install` to restore it"
+		))
 	}
 }
 
@@ -183,9 +177,9 @@ fn pattern_covers(allowed, declared String) Bool {
 // An effect of `declared` that no pattern of `allowed` covers.
 fn uncovered(allowed, declared List[String]) String? {
 	for effect in declared {
-		if not allowed.any(
-			pattern => pattern_covers(pattern, effect)
-		) { return effect.clone() }
+		if not allowed.any(pattern => pattern_covers(pattern, effect)) {
+			return effect.clone()
+		}
 	}
 	return null
 }
@@ -197,11 +191,7 @@ fn quoted_list(items List[String]) String {
 // What a project allows one package: the effects it declares must be covered by the
 // asker's `[effects]` entry for the alias, and by the asker's own effects.
 fn check_effects(
-	scope PackageManifest,
-	alias,
-	id,
-	asker String,
-	package PackageManifest,
+	scope PackageManifest, alias, id, asker String, package PackageManifest
 ) Void! {
 	label := if id.starts_with("workspace/") {
 		f"workspace member {id.slice(10, id.length())}"
@@ -217,28 +207,22 @@ fn check_effects(
 
 	if missing != null {
 		if asker.is_empty() {
-			return error(
-				Error(
-					f"{label} may use {missing}, which this project does not allow; add `{alias} = [\"{missing}\"]` under [effects] in ms.toml if you trust it"
-				)
-			)
+			return error(Error(
+				f"{label} may use {missing}, which this project does not allow; add `{alias} = [\"{missing}\"]` under [effects] in ms.toml if you trust it"
+			))
 		}
-		return error(
-			Error(
-				f"{label} may use {missing}, which {asker} does not allow for {alias}; {asker} would have to allow it under [effects], so ask its author, or require a version of {alias} that does not use {missing}"
-			)
-		)
+		return error(Error(
+			f"{label} may use {missing}, which {asker} does not allow for {alias}; {asker} would have to allow it under [effects], so ask its author, or require a version of {alias} that does not use {missing}"
+		))
 	}
 
 	if asker.is_empty() { return ok(void) }
 
 	beyond := uncovered(scope.effects, package.effects)
 	if beyond != null {
-		return error(
-			Error(
-				f"{label} may use {beyond}, but {asker} declares only {quoted_list(scope.effects)}; a package cannot hand a dependency effects it does not have itself"
-			)
-		)
+		return error(Error(
+			f"{label} may use {beyond}, but {asker} declares only {quoted_list(scope.effects)}; a package cannot hand a dependency effects it does not have itself"
+		))
 	}
 }
 
@@ -257,18 +241,14 @@ fn check_copy(id String, entry LockEntry, package PackageManifest) Void! {
 	hash := entry.spec.index_of("#")
 	if hash != null {
 		check_version(
-			"package",
-			entry.spec.slice(0, hash),
-			entry.spec.slice(hash + 1, entry.spec.length()),
-			package,
+			"package", entry.spec.slice(0, hash),
+			entry.spec.slice(hash + 1, entry.spec.length()), package
 		)?
 	}
 	if not package.path_dependencies.is_empty() or package.is_workspace {
-		return error(
-			Error(
-				f"package {id} uses a path dependency or [workspace]; a fetched package depends on urls only"
-			)
-		)
+		return error(Error(
+			f"package {id} uses a path dependency or [workspace]; a fetched package depends on urls only"
+		))
 	}
 }
 
@@ -282,11 +262,9 @@ fn read_package(id, manifest_file String) PackageManifest! {
 fn load_copy(var wiring Wiring, id String, entry LockEntry) Package! {
 	directory := join([wiring.cache.clone(), entry.sha256.clone()])
 	if not exists(directory.clone()).get_or(false) {
-		return error(
-			Error(
-				f"package {id} ({entry.spec}) is not in the cache {directory}; run `ms install` to download it"
-			)
-		)
+		return error(Error(
+			f"package {id} ({entry.spec}) is not in the cache {directory}; run `ms install` to download it"
+		))
 	}
 
 	files := read_files(wiring.cache, entry.sha256, id)?
@@ -298,13 +276,8 @@ fn load_copy(var wiring Wiring, id String, entry LockEntry) Package! {
 		cause => Error(f"open {manifest_file}: {cause.message}")
 	)?
 	var package = Package(
-		id.clone(),
-		f"@{id}",
-		entry.spec.clone(),
-		root.clone(),
-		PackageManifest(root.clone(), manifest_file.clone()),
-		files,
-		false,
+		id.clone(), f"@{id}", entry.spec.clone(), root.clone(),
+		PackageManifest(root.clone(), manifest_file.clone()), files, false
 	)
 	verify_file(package, "ms.toml", raw)?
 	package.manifest = read_package(id, manifest_file)?
@@ -322,41 +295,30 @@ fn load_copy(var wiring Wiring, id String, entry LockEntry) Package! {
 fn load_member(var wiring Wiring, alias, directory String) String! {
 	workspace := wiring.workspace
 	if workspace == null {
-		return error(
-			Error(
-				f"{alias} is a path dependency, but no ancestor ms.toml has [workspace] members listing this project; add a workspace root or use a url dependency"
-			)
-		)
+		return error(Error(
+			f"{alias} is a path dependency, but no ancestor ms.toml has [workspace] members listing this project; add a workspace root or use a url dependency"
+		))
 	}
 
 	member := member_at(workspace.clone(), directory)
 	if member == null {
-		return error(
-			Error(
-				f"{alias} points at {directory}, which is not a workspace member; list it under [workspace] members in {workspace.root}/ms.toml"
-			)
-		)
+		return error(Error(
+			f"{alias} points at {directory}, which is not a workspace member; list it under [workspace] members in {workspace.root}/ms.toml"
+		))
 	}
 
 	id := f"workspace/{member.name}"
 	if wiring.chain.contains(id) {
-		return error(
-			Error(
-				f"workspace member {member.name} depends on itself through {alias}; members cannot form a cycle"
-			)
-		)
+		return error(Error(
+			f"workspace member {member.name} depends on itself through {alias}; members cannot form a cycle"
+		))
 	}
 	if loaded_id(wiring, id) != null { return ok(id) }
 
 	manifest := read_package(id, member_manifest(member.clone()))?
 	package := Package(
-		id.clone(),
-		f"@{id}",
-		f"workspace member {member.name}",
-		member.root.clone(),
-		manifest.clone(),
-		Map[String, String](),
-		true,
+		id.clone(), f"@{id}", f"workspace member {member.name}", member.root.clone(),
+		manifest.clone(), Map[String, String](), true
 	)
 	wiring.chain.append(id.clone())
 
@@ -369,11 +331,8 @@ fn load_member(var wiring Wiring, alias, directory String) String! {
 }
 
 fn wire_url(
-	var wiring Wiring,
-	var deps Map[String, String],
-	scope PackageManifest,
-	dependency Dependency,
-	asker String,
+	var wiring Wiring, var deps Map[String, String], scope PackageManifest,
+	dependency Dependency, asker String
 ) Void! {
 	entry := locked_for(wiring, dependency)
 	if entry == null { return error(locked_error(dependency)) }
@@ -425,11 +384,9 @@ fn check_alias_collisions(project PackageManifest) Void! {
 	names.extend(project.path_dependencies.keys())
 	for name in names {
 		if exists(join([project.root.clone(), name.clone()])).get_or(false) {
-			return error(
-				Error(
-					f"the project has a file or directory named {name}, which is also a dependency name; rename it, names starting with @ are reserved for packages"
-				)
-			)
+			return error(Error(
+				f"the project has a file or directory named {name}, which is also a dependency name; rename it, names starting with @ are reserved for packages"
+			))
 		}
 	}
 }
@@ -452,18 +409,13 @@ export fn attach_packages(project PackageManifest) Attached! {
 	// A workspace shares the lock at its root.
 	lock_root := root_of(workspace, project)
 	var wiring = Wiring(
-		read_lock(lock_root)?,
-		cache_dir(),
-		[],
-		[],
-		Map[String, Map[String, String]](),
-		workspace,
+		read_lock(lock_root)?, cache_dir(), [], [], Map[String, Map[String, String]](),
+		workspace
 	)
 	wire(wiring, project, "")?
 	return ok(
 		Attached(
-			wiring.scopes,
-			wiring.loaded.sorted((a, b) => a.id.compare(b.id)),
+			wiring.scopes, wiring.loaded.sorted((a, b) => a.id.compare(b.id))
 		)
 	)
 }

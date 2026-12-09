@@ -107,10 +107,8 @@ export fn main() Int {
 // expect-formatted:
 // expect-formatted: \t\tif mode == "invalid" {
 // expect-formatted: \t\t\trecord(
-// expect-formatted: \t\t\t\tlogger,
-// expect-formatted: \t\t\t\tlevel: LogLevel.Info,
-// expect-formatted: \t\t\t\tmessage: "invalid",
-// expect-formatted: \t\t\t\tfields: JsonValue.NumberValue("NaN"),
+// expect-formatted: \t\t\t\tlogger, level: LogLevel.Info, message: "invalid",
+// expect-formatted: \t\t\t\tfields: JsonValue.NumberValue("NaN")
 // expect-formatted: \t\t\t)?
 // expect-formatted: \t\t} else {
 // expect-formatted: \t\t\temit(logger)?

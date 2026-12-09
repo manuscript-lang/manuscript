@@ -33,7 +33,9 @@ fn result_method(hir HirModule, func HirFunc) ResultMethod? {
 	if (
 		func.param_types.length() != 1
 		or not type_show(hir, func.ret_type).ends_with("!")
-	) { return null }
+	) {
+		return null
+	}
 
 	pieces := func.name.split("__")
 	if pieces.length() < 3 { return null }
@@ -41,8 +43,7 @@ fn result_method(hir HirModule, func HirFunc) ResultMethod? {
 	shown := type_show(hir, func.param_types[0])
 	base := shown.index_of("[") or shown.length()
 	return ResultMethod(
-		shown.slice(0, base).clone(),
-		pieces[pieces.length() - 1].clone(),
+		shown.slice(0, base).clone(), pieces[pieces.length() - 1].clone()
 	)
 }
 
@@ -97,9 +98,7 @@ export fn type_meta(hir HirModule) TypeMeta {
 		ty := TY_STRUCT_BASE + (sid.to_uint32() or 0)
 		shown := type_show(hir, ty)
 		type_names.add(shown.clone())
-		if shown.starts_with(
-			"Promise["
-		) { promises.add(ty) }
+		if shown.starts_with("Promise[") { promises.add(ty) }
 	}
 
 	for eid in 0..hir.enums.length() {
@@ -113,11 +112,8 @@ export fn type_meta(hir HirModule) TypeMeta {
 	}
 
 	return TypeMeta(
-		cases: cases,
-		payloads: payloads,
-		type_names: type_names,
-		promises: promises,
-		unflushed: unflushed,
+		cases: cases, payloads: payloads, type_names: type_names, promises: promises,
+		unflushed: unflushed
 	)
 }
 

@@ -53,11 +53,8 @@ type Site {
 
 fn is_type_tag(tag UInt8) Bool {
 	return (
-		tag == NK_TYPE_DECL
-		or tag == NK_ENUM_DECL
-		or tag == NK_INTERFACE_DECL
-		or tag == NK_TYPE_ALIAS
-		or tag == NK_EXTERN_TYPE
+		tag == NK_TYPE_DECL or tag == NK_ENUM_DECL or tag == NK_INTERFACE_DECL
+		or tag == NK_TYPE_ALIAS or tag == NK_EXTERN_TYPE
 	)
 }
 
@@ -108,9 +105,7 @@ fn bundled_modules() List[Bundled] {
 
 	for entry in found.get() {
 		rel := entry.path.clone()
-		if rel.starts_with(
-			"internal/"
-		) { continue }
+		if rel.starts_with("internal/") { continue }
 
 		raw := read_file(f"{root}/{rel}").wait()
 		if raw.is_error() { continue }
@@ -128,8 +123,7 @@ fn bundled_modules() List[Bundled] {
 
 	out.sort(
 		(
-			a,
-			b,
+			a, b
 		) => if a.path < b.path { -1 } else if a.path > b.path { 1 } else { 0 }
 	)
 	return out
@@ -222,13 +216,8 @@ fn path_start(source String, offset Int) Int? {
 
 fn path_item(path String) Item {
 	return Item(
-		label: path.clone(),
-		detail: path.clone(),
-		documentation: "",
-		sort: path.clone(),
-		insert: path.clone(),
-		kind: KIND_MODULE,
-		format: 1,
+		label: path.clone(), detail: path.clone(), documentation: "",
+		sort: path.clone(), insert: path.clone(), kind: KIND_MODULE, format: 1
 	)
 }
 
@@ -237,7 +226,9 @@ fn bundled_paths(prefix String) List[Item] {
 
 	for module in bundled_modules() {
 		if not module.path.starts_with(prefix) { continue }
-		if exports_of(module.text, is_prelude_file(module.path)).is_empty() { continue }
+		if exports_of(module.text, is_prelude_file(module.path)).is_empty() {
+			continue
+		}
 
 		out.append(path_item(module.path))
 	}
@@ -293,14 +284,9 @@ fn path_items(path, prefix String) List[Item] {
 	}
 
 	if slash >= 0 and relative {
-		out.extend(
-			directory_items(
-				join([dir.clone(), shown.clone()]),
-				project_root(dir),
-				shown,
-				prefix,
-			)
-		)
+		out.extend(directory_items(
+			join([dir.clone(), shown.clone()]), project_root(dir), shown, prefix
+		))
 	}
 	out.sort(item_order)
 	return out
@@ -373,26 +359,16 @@ fn imported_names(source String, offset, start, end Int, grouped Bool) Set[Strin
 
 fn name_item(name String, kind Int, path, insert String) Item {
 	return Item(
-		label: name.clone(),
-		detail: path.clone(),
-		documentation: "",
-		sort: name.clone(),
-		insert: insert.clone(),
-		kind: kind,
-		format: 1,
+		label: name.clone(), detail: path.clone(), documentation: "",
+		sort: name.clone(), insert: insert.clone(), kind: kind, format: 1
 	)
 }
 
 // The exports of the module `text` (imported as `path`) that match `prefix` and are not
 // listed yet.
 fn export_items(
-	text,
-	path,
-	prefix String,
-	prelude_module,
-	known,
-	with_from Bool,
-	imported Set[String],
+	text, path, prefix String, prelude_module, known, with_from Bool,
+	imported Set[String]
 ) List[Item] {
 	var out = List[Item]()
 
@@ -402,14 +378,9 @@ fn export_items(
 		}
 
 		insert := if with_from { f"{item.name} from \"{path}\"" } else { item.name.clone() }
-		out.append(
-			name_item(
-				item.name,
-				if known { item.kind } else { KIND_TYPE },
-				path,
-				insert,
-			)
-		)
+		out.append(name_item(
+			item.name, if known { item.kind } else { KIND_TYPE }, path, insert
+		))
 	}
 
 	return out
@@ -458,23 +429,13 @@ fn module_text(path, spec String, overlay Map[String, String]) String? {
 }
 
 fn module_items(
-	path,
-	spec,
-	prefix String,
-	overlay Map[String, String],
-	imported Set[String],
+	path, spec, prefix String, overlay Map[String, String], imported Set[String]
 ) List[Item] {
 	if spec.starts_with("@std/") {
 		for module in bundled_modules() {
 			if module.path != spec { continue }
 			return export_items(
-				module.text,
-				spec,
-				prefix,
-				is_prelude_file(spec),
-				true,
-				false,
-				imported,
+				module.text, spec, prefix, is_prelude_file(spec), true, false, imported
 			)
 		}
 
@@ -490,10 +451,7 @@ fn module_items(
 // The items of an import declaration at `position` of the document at `path`, or `null`
 // when the cursor is not inside one.
 export fn import_completion(
-	path,
-	source String,
-	overlay Map[String, String],
-	position Position,
+	path, source String, overlay Map[String, String], position Position
 ) String? {
 	offset := offset_at(source, position, false)
 	if offset == null { return null }
@@ -507,9 +465,7 @@ export fn import_completion(
 		var close = offset
 		bytes := source.view_bytes()
 		while (
-			close < bytes.length()
-			and bytes.get(close) != 34
-			and bytes.get(close) != 10
+			close < bytes.length() and bytes.get(close) != 34 and bytes.get(close) != 10
 		) {
 			close += 1
 		}
@@ -535,17 +491,10 @@ export fn import_completion(
 		items = module_items(path, spec, prefix, overlay, imported)
 	} else {
 		for module in bundled_modules() {
-			items.extend(
-				export_items(
-					module.text,
-					module.path,
-					prefix,
-					is_prelude_file(module.path),
-					false,
-					not site.grouped,
-					imported,
-				)
-			)
+			items.extend(export_items(
+				module.text, module.path, prefix, is_prelude_file(module.path), false,
+				not site.grouped, imported
+			))
 		}
 	}
 

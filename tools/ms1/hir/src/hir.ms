@@ -403,18 +403,7 @@ export type HirInlineScope {
 
 export fn hir_module_new() HirModule {
 	var m = HirModule(
-		[],
-		[],
-		[],
-		[],
-		[],
-		[],
-		[],
-		string_table_new(),
-		[],
-		[],
-		ModuleSummary([]),
-		[],
+		[], [], [], [], [], [], [], string_table_new(), [], [], ModuleSummary([]), []
 	)
 	m.tags.append(0)
 	m.tys.append(0)
@@ -460,9 +449,7 @@ fn var HirModule.record_ast_node(file, ast_node, hir_node UInt32) Void {
 	fi := file.to_int()
 	ni := ast_node.to_int()
 	if (
-		fi >= 0
-		and fi < self.ast_nodes.length()
-		and ni >= 0
+		fi >= 0 and fi < self.ast_nodes.length() and ni >= 0
 		and ni < self.ast_nodes[fi].length()
 	) {
 		self.ast_nodes[fi][ni] = hir_node
@@ -480,9 +467,7 @@ fn HirModule.node_for_ast(file, ast_node UInt32) UInt32 {
 	fi := file.to_int()
 	ni := ast_node.to_int()
 	if (
-		fi < 0
-		or fi >= self.ast_nodes.length()
-		or ni < 0
+		fi < 0 or fi >= self.ast_nodes.length() or ni < 0
 		or ni >= self.ast_nodes[fi].length()
 	) {
 		return HIR_NONE

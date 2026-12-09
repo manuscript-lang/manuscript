@@ -17,6 +17,7 @@ static MsTypeRef *copy_type(Parser *p, const MsTypeRef *t) {
   if (t->kind == MS_TYPE_NAMED) {
     c->args = parse_copy_types(p, t->args);
   } else if (t->kind == MS_TYPE_ARRAY) {
+    c->args = parse_copy_types(p, t->args);
     c->result = copy_type(p, t->result);
   } else {
     c->params.ptr = MS_ARENA_NEW_ARRAY(p->arena, MsParam *, t->params.len ? t->params.len : 1);
@@ -33,8 +34,10 @@ static MsTypeRef *copy_type(Parser *p, const MsTypeRef *t) {
   return c;
 }
 
+MS_NODISCARD static bool named_type(Parser *p, MsTypeRef **out);
+
 /* `Array[T, N]`: a fixed-size inline C array of N elements of type T. */
-MS_NODISCARD static bool array_type(Parser *p, MsToken name, MsTypeRef **out) {
+MS_NODISCARD bool parse_array_type(Parser *p, MsToken name, MsTypeRef **out) {
   MsTypeRef *elem = NULL;
   MsToken len_tok = {0};
   if (!parse_need(p, MS_T_LBracket) || !parse_typ(p, &elem))
@@ -45,7 +48,21 @@ MS_NODISCARD static bool array_type(Parser *p, MsToken name, MsTypeRef **out) {
     *out = parse_mk_named_type(p, name.pos, parse_sym(p, name), args);
     return true;
   }
-  if (!parse_need(p, MS_T_Comma) || !parse_need_token(p, MS_T_Number, &len_tok))
+  if (!parse_need(p, MS_T_Comma))
+    return false;
+  MsTypeRefs size = {NULL, 0};
+  if (parse_kind(p) == MS_T_Name) { /* a length that is a type parameter, as in fn sum[N](a Array[Int, N]) */
+    MsTypeRef *param = NULL;
+    if (!named_type(p, &param) || !parse_need(p, MS_T_RBracket))
+      return false;
+    size = (MsTypeRefs){MS_ARENA_NEW_ARRAY(p->arena, MsTypeRef *, 1), 1};
+    size.ptr[0] = param;
+    MsTypeRef *t = MS_ARENA_NEW(p->arena, MsTypeRef);
+    *t = (MsTypeRef){.id = parse_new_id(p), .pos = name.pos, .kind = MS_TYPE_ARRAY, .args = size, .result = elem};
+    *out = t;
+    return true;
+  }
+  if (!parse_need_token(p, MS_T_Number, &len_tok))
     return false;
   uint64_t len = 0;
   const MsSpan text = parse_text(p, len_tok);
@@ -97,7 +114,7 @@ MS_NODISCARD static bool named_type(Parser *p, MsTypeRef **out) {
         p, parse_peek(p),
         ms_span_of_text("there is no Nullable[T] spelling; write T? instead, e.g. Int? or (fn(Int) Int)?"));
   if (parse_kind(p) == MS_T_LBracket && ms_span_is_text(full_s, "Array"))
-    return array_type(p, name, out);
+    return parse_array_type(p, name, out);
   if (parse_take(p, MS_T_LBracket) &&
       ((p->speculative > 0 && !parse_type_bracket(p, p->at - 1)) || !parse_type_args(p, &args)))
     return false;

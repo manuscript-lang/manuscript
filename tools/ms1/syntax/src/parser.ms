@@ -325,15 +325,9 @@ fn var Parser.error(message String) Void {
 	if self.has_error() { return }
 	if not self.enter_panic() { return }
 
-	self.ast.diags.append(
-		Diagnostic(
-			"parse",
-			self.cur_span(),
-			message.clone(),
-			code: "MS1000",
-			has_end: true,
-		)
-	)
+	self.ast.diags.append(Diagnostic(
+		"parse", self.cur_span(), message.clone(), code: "MS1000", has_end: true
+	))
 }
 
 fn var Parser.error_at(move sp Span, message String) Void {
@@ -356,18 +350,10 @@ fn var Parser.error_fix(move sp Span, message, rep String) Void {
 	if self.has_error() { return }
 	if not self.enter_panic() { return }
 
-	self.ast.diags.append(
-		Diagnostic(
-			"parse",
-			sp.clone(),
-			message.clone(),
-			code: "MS1000",
-			has_end: true,
-			has_fix: true,
-			fix_span: sp,
-			fix_replacement: rep.clone(),
-		)
-	)
+	self.ast.diags.append(Diagnostic(
+		"parse", sp.clone(), message.clone(), code: "MS1000", has_end: true,
+		has_fix: true, fix_span: sp, fix_replacement: rep.clone()
+	))
 }
 
 fn var Parser.error_word_op(first_idx, last_idx Int, message, word String) Void {
@@ -381,10 +367,8 @@ fn var Parser.error_word_op(first_idx, last_idx Int, message, word String) Void 
 	if lo > 0 {
 		pb := bytes.get(lo - 1)
 		if (
-			(pb >= 65 and pb <= 90)
-			or (pb >= 97 and pb <= 122)
-			or (pb >= 48 and pb <= 57)
-			or pb == 95
+			(pb >= 65 and pb <= 90) or (pb >= 97 and pb <= 122)
+			or (pb >= 48 and pb <= 57) or pb == 95
 		) {
 			rep = f" {rep}"
 		}
@@ -393,10 +377,8 @@ fn var Parser.error_word_op(first_idx, last_idx Int, message, word String) Void 
 	if hi < bytes.length() {
 		nb := bytes.get(hi)
 		if (
-			(nb >= 65 and nb <= 90)
-			or (nb >= 97 and nb <= 122)
-			or (nb >= 48 and nb <= 57)
-			or nb == 95
+			(nb >= 65 and nb <= 90) or (nb >= 97 and nb <= 122)
+			or (nb >= 48 and nb <= 57) or nb == 95
 		) {
 			rep = f"{rep} "
 		}
@@ -426,7 +408,7 @@ fn var Parser.expect(kind UInt8, _what String) Bool {
 		at := self.cur_span()
 		self.error_at(
 			Span(self.file, at.start, at.start + 1),
-			f"expected {exp_str}, found {describe_token(op_kind, "")}{hint}",
+			f"expected {exp_str}, found {describe_token(op_kind, "")}{hint}"
 		)
 		return false
 	}
@@ -471,18 +453,21 @@ fn Parser.starts_line_at_margin(i Int) Bool {
 // The newline ending a broken statement's last continuation line: lines indented deeper
 // than the statement belong to it, as in C's blanking of the offending statement.
 fn Parser.skip_continuation_lines(start, newline Int) Int {
-	if newline >= self.tokens.length() or self.tokens.kinds[newline] != TK_NEWLINE { return newline }
+	if newline >= self.tokens.length() or self.tokens.kinds[newline] != TK_NEWLINE {
+		return newline
+	}
 
 	lines := self.line_starts()
 	indent := self.indent_of(
-		lines,
-		line_number(lines, self.tokens.starts[start].to_int()),
+		lines, line_number(lines, self.tokens.starts[start].to_int())
 	)
 	var end = newline
 
 	while true {
 		var next = end + 1
-		while next < self.tokens.length() and self.tokens.kinds[next] == TK_NEWLINE { next += 1 }
+		while next < self.tokens.length() and self.tokens.kinds[next] == TK_NEWLINE {
+			next += 1
+		}
 		if next >= self.tokens.length() or self.tokens.kinds[next] == TK_EOF { break }
 
 		line := line_number(lines, self.tokens.starts[next].to_int())
@@ -490,11 +475,14 @@ fn Parser.skip_continuation_lines(start, newline Int) Int {
 
 		var stop = next
 		while (
-			stop < self.tokens.length()
-			and self.tokens.kinds[stop] != TK_NEWLINE
+			stop < self.tokens.length() and self.tokens.kinds[stop] != TK_NEWLINE
 			and self.tokens.kinds[stop] != TK_EOF
-		) { stop += 1 }
-		if stop >= self.tokens.length() or self.tokens.kinds[stop] != TK_NEWLINE { break }
+		) {
+			stop += 1
+		}
+		if stop >= self.tokens.length() or self.tokens.kinds[stop] != TK_NEWLINE {
+			break
+		}
 
 		end = stop
 	}
@@ -544,25 +532,18 @@ fn Parser.starts_root_at(i Int) Bool {
 
 	k := self.tokens.kinds[i]
 	if (
-		k == TK_IMPORT
-		or k == TK_EXPORT
-		or k == TK_EXTERN
-		or k == TK_TYPE
-		or k == TK_ENUM
-		or k == TK_INTERFACE
-		or k == TK_TEST
-	) { return true }
+		k == TK_IMPORT or k == TK_EXPORT or k == TK_EXTERN or k == TK_TYPE
+		or k == TK_ENUM or k == TK_INTERFACE or k == TK_TEST
+	) {
+		return true
+	}
 
 	if k == TK_FN {
 		next := self.kind_at(i + 1)
 		after := self.kind_at(i + 2)
 		return (
 			next == TK_IDENT
-			and (
-				after == TK_LPAREN
-				or after == TK_LBRACKET
-				or after == TK_DOT
-			)
+			and (after == TK_LPAREN or after == TK_LBRACKET or after == TK_DOT)
 		)
 	}
 
@@ -590,8 +571,7 @@ fn var Parser.recover_declaration(start Int) Void {
 	var depth = 0
 	var first_seen = self.starts_line_at_margin(start)
 	if (
-		self.tokens.kinds[start] == TK_LPAREN
-		or self.tokens.kinds[start] == TK_LBRACKET
+		self.tokens.kinds[start] == TK_LPAREN or self.tokens.kinds[start] == TK_LBRACKET
 		or self.tokens.kinds[start] == TK_LBRACE
 	) {
 		depth = 1
@@ -626,10 +606,7 @@ fn var Parser.recover_declaration(start Int) Void {
 // destructuring pattern, which the parser rejects.
 fn Parser.starts_binding_target(k UInt8) Bool {
 	return (
-		k == TK_IDENT
-		or k == TK_UNDERSCORE
-		or k == TK_LBRACKET
-		or k == TK_LBRACE
+		k == TK_IDENT or k == TK_UNDERSCORE or k == TK_LBRACKET or k == TK_LBRACE
 		or k == TK_LPAREN
 	)
 }
@@ -638,12 +615,8 @@ fn is_mode_word(w String) Bool => w == "var" or w == "move" or w == "hold"
 
 fn is_assign_op(k UInt8) Bool {
 	return (
-		k == TK_EQ
-		or k == TK_PLUS_EQ
-		or k == TK_MINUS_EQ
-		or k == TK_STAR_EQ
-		or k == TK_SLASH_EQ
-		or k == TK_PERCENT_EQ
+		k == TK_EQ or k == TK_PLUS_EQ or k == TK_MINUS_EQ or k == TK_STAR_EQ
+		or k == TK_SLASH_EQ or k == TK_PERCENT_EQ
 	)
 }
 
@@ -728,10 +701,7 @@ fn var Parser.parse_type_atom() UInt32 {
 		_rb := self.expect(TK_RBRACKET, "`]`")
 		elem := self.parse_type_atom()
 		node = self.ast.add_node(
-			NK_TYPE_ARRAY,
-			len_val,
-			elem,
-			Span(self.file, start, self.cur_span().end),
+			NK_TYPE_ARRAY, len_val, elem, Span(self.file, start, self.cur_span().end)
 		)
 	} else if self.peek() == TK_FN {
 		self.pos += 1
@@ -860,11 +830,7 @@ fn var Parser.parse_named_type(start, flags UInt32) UInt32 {
 // Whether a type node is one bare name (`T`, `Int`), not a written type such as
 // `List[T]`, `fn(Int) T` or `T?`.
 fn Parser.is_plain_type_name(node UInt32) Bool {
-	if self.ast.tag(
-		node
-	) != NK_TYPE_REF or self.ast.lhs(
-		node
-	) == 0 { return false }
+	if self.ast.tag(node) != NK_TYPE_REF or self.ast.lhs(node) == 0 { return false }
 
 	ex := self.ast.rhs(node).to_int()
 	return self.ast.extra[ex + 1] == 0
@@ -1036,10 +1002,7 @@ fn var Parser.parse_import() UInt32 {
 	}
 
 	return self.ast.add_node(
-		NK_IMPORT_DECL,
-		ex,
-		group_paths.length().to_uint32() or 0,
-		self.span_from(start),
+		NK_IMPORT_DECL, ex, group_paths.length().to_uint32() or 0, self.span_from(start)
 	)
 }
 
@@ -1055,15 +1018,12 @@ fn var Parser.intern_string_advance() UInt32 {
 }
 
 fn var Parser.parse_import_clause(
-	var group_paths,
-	group_name_counts,
-	all_pairs List[UInt32],
+	var group_paths, group_name_counts, all_pairs List[UInt32]
 ) Void {
 	var count UInt32 = 0
 
 	while (
-		self.peek_word() != "from"
-		and self.peek() != TK_EOF
+		self.peek_word() != "from" and self.peek() != TK_EOF
 		and self.peek() != TK_RPAREN
 	) {
 		var orig UInt32 = 0
@@ -1116,14 +1076,8 @@ fn var Parser.parse_import_clause(
 }
 
 fn var Parser.parse_param_group(
-	var pnames,
-	ptypes,
-	ptype_nodes,
-	pvar_flags,
-	pdefaults,
-	pmodes,
-	pstarts List[UInt32],
-	defaults Bool = true,
+	var pnames, ptypes, ptype_nodes, pvar_flags, pdefaults, pmodes,
+	pstarts List[UInt32], defaults Bool = true
 ) Void {
 	var is_var = false
 	var mode UInt32 = 0
@@ -1163,10 +1117,8 @@ fn var Parser.parse_param_group(
 		if (
 			is_contextual_name(self.peek())
 			and (
-				self.peek_at(1) == TK_COMMA
-				or is_contextual_name(self.peek_at(1))
-				or self.peek_at(1) == TK_LPAREN
-				or self.peek_at(1) == TK_FN
+				self.peek_at(1) == TK_COMMA or is_contextual_name(self.peek_at(1))
+				or self.peek_at(1) == TK_LPAREN or self.peek_at(1) == TK_FN
 				or self.peek_at(1) == TK_AMP
 			)
 		) {
@@ -1222,12 +1174,8 @@ fn var Parser.parse_param_group(
 	next := self.peek()
 
 	if not (
-		next == TK_IDENT
-		or next == TK_FN
-		or next == TK_LPAREN
-		or next == TK_AMP
-		or next == TK_LBRACKET
-		or is_contextual_name(next)
+		next == TK_IDENT or next == TK_FN or next == TK_LPAREN or next == TK_AMP
+		or next == TK_LBRACKET or is_contextual_name(next)
 	) {
 		self.error(
 			f"expected the type of '{last_name}' after its name, e.g. {last_name} Int"
@@ -1328,8 +1276,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 					rtps.counts.append(0)
 				}
 			} else if (
-				t_node != AST_NONE
-				and self.ast.tag(t_node) == NK_TYPE_REF
+				t_node != AST_NONE and self.ast.tag(t_node) == NK_TYPE_REF
 				and self.ast.lhs(t_node) != 0
 			) {
 				rtps.names.append(self.ast.lhs(t_node))
@@ -1430,13 +1377,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 		}
 
 		self.parse_param_group(
-			pnames,
-			ptypes,
-			ptype_nodes,
-			pvar_flags,
-			pdefaults,
-			pmodes,
-			pstarts,
+			pnames, ptypes, ptype_nodes, pvar_flags, pdefaults, pmodes, pstarts
 		)
 		self.skip_newlines()
 
@@ -1448,10 +1389,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 		}
 	}
 
-	if not self.expect(
-		TK_RPAREN,
-		"`)`",
-	) { return AST_NONE }
+	if not self.expect(TK_RPAREN, "`)`") { return AST_NONE }
 	if self.has_error() { return AST_NONE }
 
 	rk := self.peek()
@@ -1512,10 +1450,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 				or nxt == TK_VOID
 				or (
 					(nxt == TK_IDENT or nxt == TK_UNDERSCORE)
-					and (
-						self.peek_at(1) == TK_COLON_EQ
-						or self.peek_at(1) == TK_EQ
-					)
+					and (self.peek_at(1) == TK_COLON_EQ or self.peek_at(1) == TK_EQ)
 				)
 			)
 
@@ -1539,8 +1474,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 					expr = self.parse_expr(1)
 
 					if (
-						self.peek() != TK_NEWLINE
-						and self.peek() != TK_EOF
+						self.peek() != TK_NEWLINE and self.peek() != TK_EOF
 						and self.peek() != TK_RBRACE
 					) {
 						found := describe_token(self.peek(), self.peek_word())
@@ -1564,12 +1498,9 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	}
 
 	flags_int := (
-		(if exported { 1 } else { 0 })
-		+ (if is_extern { 2 } else { 0 })
-		+ (if recv_var { 4 } else { 0 })
-		+ (if recv_move { 8 } else { 0 })
-		+ (if recv_hold { 16 } else { 0 })
-		+ (if is_bodiless { 32 } else { 0 })
+		(if exported { 1 } else { 0 }) + (if is_extern { 2 } else { 0 })
+		+ (if recv_var { 4 } else { 0 }) + (if recv_move { 8 } else { 0 })
+		+ (if recv_hold { 16 } else { 0 }) + (if is_bodiless { 32 } else { 0 })
 	)
 	flags := flags_int.to_uint32() or 0
 	extra_idx := self.ast.push_extra(ret_id)
@@ -1641,10 +1572,7 @@ fn var Parser.parse_type_decl(exported, is_extern Bool) UInt32 {
 	if is_extern and self.peek() != TK_LBRACE {
 		flags UInt32 := if exported { 1 } else { 0 }
 		extern_id := self.ast.add_node(
-			NK_EXTERN_TYPE,
-			name_id,
-			flags,
-			self.span_from(start),
+			NK_EXTERN_TYPE, name_id, flags, self.span_from(start)
 		)
 		self.ast.add_type_params(extern_id, tparams)
 		return extern_id
@@ -1655,10 +1583,7 @@ fn var Parser.parse_type_decl(exported, is_extern Bool) UInt32 {
 
 		rhs := self.parse_type()
 		alias_id := self.ast.add_node(
-			NK_TYPE_ALIAS,
-			name_id,
-			rhs,
-			self.span_from(start),
+			NK_TYPE_ALIAS, name_id, rhs, self.span_from(start)
 		)
 		self.ast.add_type_params(alias_id, tparams)
 		if exported { self.ast.exported_aliases.append(alias_id) }
@@ -1680,9 +1605,7 @@ fn var Parser.parse_type_decl(exported, is_extern Bool) UInt32 {
 		self.skip_newlines()
 
 		while (
-			self.peek() != TK_RBRACE
-			and self.peek() != TK_EOF
-			and not self.has_error()
+			self.peek() != TK_RBRACE and self.peek() != TK_EOF and not self.has_error()
 		) {
 			if self.peek() == TK_ELLIPSIS {
 				self.pos += 1
@@ -1804,9 +1727,7 @@ fn var Parser.parse_enum_decl(exported Bool) UInt32 {
 		if self.peek() == TK_RBRACE { self.error(ENUM_EMPTY_MSG) }
 
 		while (
-			self.peek() != TK_RBRACE
-			and self.peek() != TK_EOF
-			and not self.has_error()
+			self.peek() != TK_RBRACE and self.peek() != TK_EOF and not self.has_error()
 		) {
 			before := self.pos
 			var cname UInt32 = 0
@@ -2037,8 +1958,7 @@ fn var Parser.parse_const_decl(exported Bool) UInt32 {
 	if self.peek() == TK_COLON {
 		self.error_fix(
 			self.cur_span(),
-			f"remove the ':' between '{cname}' and its type; write {cname} Type",
-			"",
+			f"remove the ':' between '{cname}' and its type; write {cname} Type", ""
 		)
 		return AST_NONE
 	}
@@ -2113,9 +2033,7 @@ fn var Parser.parse_block_statements(start UInt32) UInt32 {
 		var failed = false
 
 		while (
-			self.peek() != TK_RBRACE
-			and self.peek() != TK_EOF
-			and not self.has_error()
+			self.peek() != TK_RBRACE and self.peek() != TK_EOF and not self.has_error()
 		) {
 			before := self.pos
 			self.tainted = false
@@ -2144,9 +2062,7 @@ fn var Parser.parse_block_statements(start UInt32) UInt32 {
 	self.no_brace = prev_nb
 
 	if (
-		not is_stub
-		and stmts.is_empty()
-		and not self.has_error()
+		not is_stub and stmts.is_empty() and not self.has_error()
 		and self.ast.diags.length() == diag_count
 	) {
 		self.error_at(rbrace_span, EMPTY_BLOCK_MSG)
@@ -2160,10 +2076,7 @@ fn var Parser.parse_block_statements(start UInt32) UInt32 {
 		_p := self.ast.push_extra(s)
 	}
 	return self.ast.add_node(
-		NK_BLOCK,
-		ex,
-		stmts.length().to_uint32() or 0,
-		Span(self.file, start, end),
+		NK_BLOCK, ex, stmts.length().to_uint32() or 0, Span(self.file, start, end)
 	)
 }
 
@@ -2205,8 +2118,7 @@ fn var Parser.parse_stmt() UInt32 {
 
 		var expr = AST_NONE
 		if (
-			self.peek() != TK_NEWLINE
-			and self.peek() != TK_RBRACE
+			self.peek() != TK_NEWLINE and self.peek() != TK_RBRACE
 			and self.peek() != TK_EOF
 		) {
 			expr = self.parse_expr(1)
@@ -2255,9 +2167,7 @@ fn var Parser.parse_stmt() UInt32 {
 		nk := self.peek_at(1)
 
 		if (
-			nk == TK_IDENT
-			or nk == TK_UNDERSCORE
-			or nk == TK_LBRACKET
+			nk == TK_IDENT or nk == TK_UNDERSCORE or nk == TK_LBRACKET
 			or nk == TK_LBRACE
 		) {
 			msg := "'let' was removed; bind with 'x := value' (or 'x Type := value'), and use 'var x = value' for a mutable binding"
@@ -2265,9 +2175,7 @@ fn var Parser.parse_stmt() UInt32 {
 			if nk == TK_IDENT and self.peek_at(2) == TK_EQ {
 				bname := self.tok_text(self.pos + 1)
 				sp := Span(
-					self.file,
-					self.cur_span().start,
-					self.tok_span(self.pos + 2).end,
+					self.file, self.cur_span().start, self.tok_span(self.pos + 2).end
 				)
 				self.error_fix(sp, msg, f"{bname} :=")
 			} else {
@@ -2308,8 +2216,7 @@ fn var Parser.parse_stmt() UInt32 {
 		bname := self.peek_word()
 		self.error_fix(
 			self.tok_span(self.pos + 1),
-			f"remove the ':' between '{bname}' and its type; write {bname} Type",
-			"",
+			f"remove the ':' between '{bname}' and its type; write {bname} Type", ""
 		)
 		return AST_NONE
 	}
@@ -2333,10 +2240,7 @@ fn var Parser.parse_stmt() UInt32 {
 					ginit := self.parse_expr(1)
 					grp.append(
 						self.ast.add_node(
-							NK_VAR,
-							gname,
-							ginit,
-							self.span_from(start),
+							NK_VAR, gname, ginit, self.span_from(start)
 						)
 					)
 				} else {
@@ -2350,10 +2254,7 @@ fn var Parser.parse_stmt() UInt32 {
 			ex := self.ast.extra.length().to_uint32() or 0
 			for g in grp { _p := self.ast.push_extra(g) }
 			return self.ast.add_node(
-				NK_BLOCK,
-				ex,
-				grp.length().to_uint32() or 0,
-				self.span_from(start),
+				NK_BLOCK, ex, grp.length().to_uint32() or 0, self.span_from(start)
 			)
 		}
 
@@ -2374,8 +2275,7 @@ fn var Parser.parse_stmt() UInt32 {
 		if self.peek() == TK_COLON {
 			self.error_fix(
 				self.cur_span(),
-				f"remove the ':' between '{vname}' and its type; write {vname} Type",
-				"",
+				f"remove the ':' between '{vname}' and its type; write {vname} Type", ""
 			)
 			return AST_NONE
 		}
@@ -2431,8 +2331,7 @@ fn var Parser.parse_stmt() UInt32 {
 		var name_id UInt32 = 0
 
 		if (
-			self.peek() == TK_LPAREN
-			or self.peek() == TK_LBRACKET
+			self.peek() == TK_LPAREN or self.peek() == TK_LBRACKET
 			or self.peek() == TK_LBRACE
 		) {
 			self.error(DESTRUCTURE_REMOVED_MSG)
@@ -2527,8 +2426,7 @@ fn var Parser.parse_stmt() UInt32 {
 			and (
 				bad_ident
 				or (
-					target_tag != NK_IDENT
-					and target_tag != NK_MEMBER
+					target_tag != NK_IDENT and target_tag != NK_MEMBER
 					and target_tag != NK_INDEX
 				)
 			)
@@ -2545,10 +2443,7 @@ fn var Parser.parse_stmt() UInt32 {
 
 		if self.ast.tag(lhs) == NK_IDENT {
 			return self.ast.add_node(
-				NK_ASSIGN,
-				self.ast.lhs(lhs),
-				value,
-				self.span_from(start),
+				NK_ASSIGN, self.ast.lhs(lhs), value, self.span_from(start)
 			)
 		}
 
@@ -2560,9 +2455,7 @@ fn var Parser.parse_stmt() UInt32 {
 	voided := start_tok > 0 and self.tokens.kinds[start_tok - 1] == TK_VOID
 
 	if (
-		not self.value_ok
-		and not voided
-		and lhs != AST_NONE
+		not self.value_ok and not voided and lhs != AST_NONE
 		and not self.is_statement_expr(lhs)
 		and not (self.bench_body and self.peek_non_nl() == TK_RBRACE)
 	) {
@@ -2695,13 +2588,11 @@ fn binop_prec(kind UInt8) Int {
 	if kind == TK_OR { return 2 }
 	if kind == TK_AND { return 3 }
 	if (
-		kind == TK_EQ_EQ
-		or kind == TK_BANG_EQ
-		or kind == TK_LT
-		or kind == TK_LT_EQ
-		or kind == TK_GT
-		or kind == TK_GT_EQ
-	) { return COMPARE_PREC }
+		kind == TK_EQ_EQ or kind == TK_BANG_EQ or kind == TK_LT or kind == TK_LT_EQ
+		or kind == TK_GT or kind == TK_GT_EQ
+	) {
+		return COMPARE_PREC
+	}
 	if kind == TK_DOT_DOT { return 6 }
 	if kind == TK_PLUS or kind == TK_MINUS { return 7 }
 	if kind == TK_STAR or kind == TK_SLASH or kind == TK_PERCENT { return 8 }
@@ -2776,15 +2667,11 @@ fn var Parser.parse_expr(min_prec Int) UInt32 {
 
 			if (
 				self.peek_at(1) == TK_AMP
-				and self.tokens.starts[
-					first_idx + 1
-				] == self.tokens.ends[first_idx]
+				and self.tokens.starts[first_idx + 1] == self.tokens.ends[first_idx]
 			) {
 				self.error_word_op(
-					first_idx,
-					first_idx + 1,
-					"'&&' is not an operator; write 'and' for logical and",
-					"and",
+					first_idx, first_idx + 1,
+					"'&&' is not an operator; write 'and' for logical and", "and"
 				)
 			} else {
 				self.error(
@@ -2800,15 +2687,11 @@ fn var Parser.parse_expr(min_prec Int) UInt32 {
 
 			if (
 				self.peek_at(1) == TK_PIPE
-				and self.tokens.starts[
-					first_idx + 1
-				] == self.tokens.ends[first_idx]
+				and self.tokens.starts[first_idx + 1] == self.tokens.ends[first_idx]
 			) {
 				self.error_word_op(
-					first_idx,
-					first_idx + 1,
-					"'||' is not an operator; write 'or' for logical or",
-					"or",
+					first_idx, first_idx + 1,
+					"'||' is not an operator; write 'or' for logical or", "or"
 				)
 			} else {
 				self.error(PIPE_REMOVED_MSG)
@@ -2859,8 +2742,7 @@ fn var Parser.parse_expr(min_prec Int) UInt32 {
 fn Parser.is_increment(k UInt8, left UInt32) Bool {
 	if k != TK_PLUS and k != TK_MINUS { return false }
 	return (
-		self.ast.tag(left) == NK_IDENT
-		and self.peek_at(1) == k
+		self.ast.tag(left) == NK_IDENT and self.peek_at(1) == k
 		and self.peek_at(2) == TK_NEWLINE
 	)
 }
@@ -2871,7 +2753,7 @@ fn var Parser.parse_plain_argument() UInt32 {
 	if is_contextual_name(self.peek()) and self.peek_at(1) == TK_EQ {
 		self.error_at(
 			self.tok_span(self.pos + 1),
-			f"argument labels use a colon; write {self.peek_word()}: value",
+			f"argument labels use a colon; write {self.peek_word()}: value"
 		)
 		return AST_NONE
 	}
@@ -2901,13 +2783,8 @@ fn var Parser.parse_unary() UInt32 {
 		nk := self.peek_at(1)
 
 		if (
-			nk == TK_IDENT
-			or nk == TK_INT
-			or nk == TK_FLOAT
-			or nk == TK_STRING
-			or nk == TK_FSTRING
-			or nk == TK_RSTRING
-			or nk == TK_MATCH
+			nk == TK_IDENT or nk == TK_INT or nk == TK_FLOAT or nk == TK_STRING
+			or nk == TK_FSTRING or nk == TK_RSTRING or nk == TK_MATCH
 			or nk == TK_NEWLINE
 		) {
 			try_sp := self.cur_span()
@@ -2920,21 +2797,14 @@ fn var Parser.parse_unary() UInt32 {
 				op_tag := self.ast.tag(op_node)
 				last_idx := self.pos - 1
 				is_chain := (
-					op_tag == NK_IDENT
-					or op_tag == NK_MEMBER
-					or op_tag == NK_CALL
-					or op_tag == NK_CALL_EXPR
-					or op_tag == NK_INDEX
+					op_tag == NK_IDENT or op_tag == NK_MEMBER or op_tag == NK_CALL
+					or op_tag == NK_CALL_EXPR or op_tag == NK_INDEX
 					or op_tag == NK_TYPE_APPLY
 				)
 
 				if (
-					not self.has_error()
-					and is_chain
-					and last_idx >= op_start_idx
-					and self.tokens.starts[
-						op_start_idx
-					] < self.tokens.ends[last_idx]
+					not self.has_error() and is_chain and last_idx >= op_start_idx
+					and self.tokens.starts[op_start_idx] < self.tokens.ends[last_idx]
 				) {
 					lo := self.tokens.starts[op_start_idx].to_int()
 					hi := self.tokens.ends[last_idx].to_int()
@@ -3058,14 +2928,9 @@ fn var Parser.parse_call_postfix(callee UInt32) UInt32 {
 			self.pos += 1  // `:`
 
 			val_expr := self.parse_expr(1)
-			args.append(
-				self.ast.add_node(
-					NK_NAMED_ARG,
-					lbl_id,
-					val_expr,
-					self.span_from(lbl_start),
-				)
-			)
+			args.append(self.ast.add_node(
+				NK_NAMED_ARG, lbl_id, val_expr, self.span_from(lbl_start)
+			))
 		} else {
 			args.append(self.parse_plain_argument())
 		}
@@ -3175,13 +3040,11 @@ fn Parser.looks_like_type_args(after_member Bool) Bool {
 	if first == TK_IDENT {
 		second := self.peek_at(2)
 		if (
-			second != TK_RBRACKET
-			and second != TK_COMMA
-			and second != TK_LBRACKET
-			and second != TK_QUESTION
-			and second != TK_BANG
-			and second != TK_DOT
-		) { return false }
+			second != TK_RBRACKET and second != TK_COMMA and second != TK_LBRACKET
+			and second != TK_QUESTION and second != TK_BANG and second != TK_DOT
+		) {
+			return false
+		}
 	}
 
 	// `recv.method[T]` ends a value, so a member target also ends type arguments at a
@@ -3189,11 +3052,8 @@ fn Parser.looks_like_type_args(after_member Bool) Bool {
 	// as `NK_INDEX` so HIR can disambiguate `recv.method[T]` vs `recv.field[CONST]`.
 	after := self.tokens.kinds[i]
 	ends_value := (
-		after == TK_NEWLINE
-		or after == TK_EOF
-		or after == TK_RPAREN
-		or after == TK_COMMA
-		or after == TK_RBRACE
+		after == TK_NEWLINE or after == TK_EOF or after == TK_RPAREN
+		or after == TK_COMMA or after == TK_RBRACE
 	)
 	if (
 		not has_comma
@@ -3203,7 +3063,9 @@ fn Parser.looks_like_type_args(after_member Bool) Bool {
 			not (after_member and ends_value)
 			or (i == self.pos + 3 and first == TK_IDENT)
 		)
-	) { return false }
+	) {
+		return false
+	}
 	if first == TK_AMP or first == TK_FN { return true }
 
 	if first == TK_IDENT {
@@ -3258,15 +3120,12 @@ fn var Parser.parse_primary() UInt32 {
 		is_raw := k == TK_RSTRING
 		inner := if is_raw {
 			if (
-				raw.length() >= 7
-				and raw.starts_with("r\"\"\"")
+				raw.length() >= 7 and raw.starts_with("r\"\"\"")
 				and raw.ends_with("\"\"\"")
 			) {
 				dedent_multiline(raw.slice(4, raw.length() - 3))
 			} else if (
-				raw.length() >= 3
-				and raw.starts_with("r\"")
-				and raw.ends_with("\"")
+				raw.length() >= 3 and raw.starts_with("r\"") and raw.ends_with("\"")
 			) {
 				raw.slice(2, raw.length() - 1)
 			} else {
@@ -3274,8 +3133,7 @@ fn var Parser.parse_primary() UInt32 {
 			}
 		} else {
 			if (
-				raw.length() >= 6
-				and raw.starts_with("\"\"\"")
+				raw.length() >= 6 and raw.starts_with("\"\"\"")
 				and raw.ends_with("\"\"\"")
 			) {
 				dedent_multiline(raw.slice(3, raw.length() - 3))
@@ -3324,8 +3182,7 @@ fn var Parser.parse_primary() UInt32 {
 			self.pos += 1
 			self.paren_depth -= 1
 			self.error_at(
-				lp_sp,
-				"'()' is not a value; the Void value is written 'void'",
+				lp_sp, "'()' is not a value; the Void value is written 'void'"
 			)
 			return AST_NONE
 		}
@@ -3355,12 +3212,9 @@ fn var Parser.parse_primary() UInt32 {
 		self.pos += 1  // `=>`
 		if self.peek() == TK_RETURN { self.pos += 1 }
 		if (
-			self.peek() == TK_VOID
-			and self.peek_at(1) != TK_RPAREN
-			and self.peek_at(1) != TK_COMMA
-			and self.peek_at(1) != TK_RBRACE
-			and self.peek_at(1) != TK_NEWLINE
-			and self.peek_at(1) != TK_EOF
+			self.peek() == TK_VOID and self.peek_at(1) != TK_RPAREN
+			and self.peek_at(1) != TK_COMMA and self.peek_at(1) != TK_RBRACE
+			and self.peek_at(1) != TK_NEWLINE and self.peek_at(1) != TK_EOF
 		) {
 			self.pos += 1
 		}
@@ -3381,10 +3235,7 @@ fn var Parser.parse_primary() UInt32 {
 	}
 
 	if (
-		k == TK_IDENT
-		or k == TK_SELF
-		or k == TK_UNDERSCORE
-		or k == TK_FIXTURE
+		k == TK_IDENT or k == TK_SELF or k == TK_UNDERSCORE or k == TK_FIXTURE
 		or k == TK_TEST
 	) {
 		name_id := self.intern_advance()
@@ -3510,12 +3361,9 @@ fn var Parser.parse_short_lambda() UInt32 {
 	_ar := self.expect(TK_ARROW, "`=>`")
 	if self.peek() == TK_RETURN { self.pos += 1 }
 	if (
-		self.peek() == TK_VOID
-		and self.peek_at(1) != TK_RPAREN
-		and self.peek_at(1) != TK_COMMA
-		and self.peek_at(1) != TK_RBRACE
-		and self.peek_at(1) != TK_NEWLINE
-		and self.peek_at(1) != TK_EOF
+		self.peek() == TK_VOID and self.peek_at(1) != TK_RPAREN
+		and self.peek_at(1) != TK_COMMA and self.peek_at(1) != TK_RBRACE
+		and self.peek_at(1) != TK_NEWLINE and self.peek_at(1) != TK_EOF
 	) {
 		self.pos += 1
 	}
@@ -3545,12 +3393,8 @@ fn var Parser.parse_short_lambda() UInt32 {
 fn var Parser.finish_lambda_body(body, start UInt32) UInt32 {
 	op := self.peek()
 	if (
-		op != TK_EQ
-		and op != TK_COLON_EQ
-		and op != TK_PLUS_EQ
-		and op != TK_MINUS_EQ
-		and op != TK_STAR_EQ
-		and op != TK_SLASH_EQ
+		op != TK_EQ and op != TK_COLON_EQ and op != TK_PLUS_EQ and op != TK_MINUS_EQ
+		and op != TK_STAR_EQ and op != TK_SLASH_EQ
 	) {
 		return body
 	}
@@ -3592,10 +3436,7 @@ fn var Parser.finish_lambda_body(body, start UInt32) UInt32 {
 fn var Parser.bare_names_start_group() Bool {
 	var at = 0
 	while (
-		(
-			is_contextual_name(self.peek_at(at))
-			or self.peek_at(at) == TK_UNDERSCORE
-		)
+		(is_contextual_name(self.peek_at(at)) or self.peek_at(at) == TK_UNDERSCORE)
 		and self.peek_at(at + 1) == TK_COMMA
 	) {
 		at += 2
@@ -3603,9 +3444,7 @@ fn var Parser.bare_names_start_group() Bool {
 
 	nxt := self.peek_at(at + 1)
 	return (
-		is_contextual_name(self.peek_at(at))
-		and nxt != TK_COMMA
-		and nxt != TK_RPAREN
+		is_contextual_name(self.peek_at(at)) and nxt != TK_COMMA and nxt != TK_RPAREN
 	)
 }
 
@@ -3670,14 +3509,8 @@ fn var Parser.parse_fn_lambda() UInt32 {
 		bare_start := self.cur_span().start
 
 		if (
-			(
-				is_contextual_name(self.peek())
-				or self.peek() == TK_UNDERSCORE
-			)
-			and (
-				self.peek_at(1) == TK_COMMA
-				or self.peek_at(1) == TK_RPAREN
-			)
+			(is_contextual_name(self.peek()) or self.peek() == TK_UNDERSCORE)
+			and (self.peek_at(1) == TK_COMMA or self.peek_at(1) == TK_RPAREN)
 			and not self.bare_names_start_group()
 		) {
 			pnames.append(self.intern_advance())
@@ -3708,8 +3541,7 @@ fn var Parser.parse_fn_lambda() UInt32 {
 		ret_node = self.parse_type_atom()
 	}
 	if (
-		ret_node == AST_NONE
-		and ptypes.is_empty()
+		ret_node == AST_NONE and ptypes.is_empty()
 		and self.untyped_closure_error(pnames.length())
 	) {
 		return AST_NONE
@@ -3727,12 +3559,8 @@ fn var Parser.parse_fn_lambda() UInt32 {
 			nxt := self.peek()
 
 			if (
-				nxt == TK_NEWLINE
-				or nxt == TK_EOF
-				or nxt == TK_RBRACE
-				or nxt == TK_RPAREN
-				or nxt == TK_COMMA
-				or nxt == TK_RBRACKET
+				nxt == TK_NEWLINE or nxt == TK_EOF or nxt == TK_RBRACE
+				or nxt == TK_RPAREN or nxt == TK_COMMA or nxt == TK_RBRACKET
 			) {
 				rnode := self.ast.add_node(NK_RETURN, AST_NONE, 0, ret_span.clone())
 				ex := self.ast.push_extra(rnode)
@@ -3742,12 +3570,9 @@ fn var Parser.parse_fn_lambda() UInt32 {
 			}
 		} else {
 			if (
-				self.peek() == TK_VOID
-				and self.peek_at(1) != TK_RPAREN
-				and self.peek_at(1) != TK_COMMA
-				and self.peek_at(1) != TK_RBRACE
-				and self.peek_at(1) != TK_NEWLINE
-				and self.peek_at(1) != TK_EOF
+				self.peek() == TK_VOID and self.peek_at(1) != TK_RPAREN
+				and self.peek_at(1) != TK_COMMA and self.peek_at(1) != TK_RBRACE
+				and self.peek_at(1) != TK_NEWLINE and self.peek_at(1) != TK_EOF
 			) {
 				self.pos += 1
 			}
@@ -3821,10 +3646,7 @@ fn var Parser.parse_list_lit() UInt32 {
 		_p := self.ast.push_extra(e)
 	}
 	return self.ast.add_node(
-		NK_LIST_LIT,
-		ex,
-		elems.length().to_uint32() or 0,
-		self.span_from(start),
+		NK_LIST_LIT, ex, elems.length().to_uint32() or 0, self.span_from(start)
 	)
 }
 
@@ -3860,10 +3682,7 @@ fn var Parser.parse_map_lit() UInt32 {
 		_pp := self.ast.push_extra(p)
 	}
 	return self.ast.add_node(
-		NK_MAP_LIT,
-		ex,
-		(pairs.length() / 2).to_uint32() or 0,
-		self.span_from(start),
+		NK_MAP_LIT, ex, (pairs.length() / 2).to_uint32() or 0, self.span_from(start)
 	)
 }
 
@@ -3890,10 +3709,8 @@ fn var Parser.parse_match() UInt32 {
 		self.tainted = false
 
 		if (
-			self.peek() == TK_IDENT
-			and self.peek_word() == "case"
-			and self.peek_at(1) != TK_ARROW
-			and self.peek_at(1) != TK_LPAREN
+			self.peek() == TK_IDENT and self.peek_word() == "case"
+			and self.peek_at(1) != TK_ARROW and self.peek_at(1) != TK_LPAREN
 		) {
 			case_sp := self.cur_span()
 			next_start := if self.pos + 1 < self.tokens.length() {
@@ -3942,12 +3759,8 @@ fn var Parser.parse_match() UInt32 {
 					if not self.is_statement_expr(inner) {
 						st_sp := self.ast.spans[stmt_id.to_int()]
 						self.error_point(
-							Span(
-								self.file,
-								st_sp.start,
-								st_sp.start,
-							),
-							"an arm value must be its final expression",
+							Span(self.file, st_sp.start, st_sp.start),
+							"an arm value must be its final expression"
 						)
 						break
 					}
@@ -3977,8 +3790,7 @@ fn var Parser.parse_match() UInt32 {
 	_rb := self.expect(TK_RBRACE, "`}`")
 
 	if (
-		arms.is_empty()
-		and not self.has_error()
+		arms.is_empty() and not self.has_error()
 		and self.ast.diags.length() == diag_count
 	) {
 		self.error_at(
@@ -4109,8 +3921,7 @@ fn var Parser.parse_if(value Bool) UInt32 {
 	self.pos += 1  // `if`
 
 	if (
-		self.peek() == TK_IDENT
-		and self.peek_word() == "let"
+		self.peek() == TK_IDENT and self.peek_word() == "let"
 		and self.starts_binding_target(self.peek_at(1))
 	) {
 		self.error(IF_LET_MSG)
@@ -4214,9 +4025,7 @@ fn var Parser.report_bad_top_level() Void {
 	if advice != null {
 		rep := advice.replacement
 		if (rep == null and (word == "const" or word == "val" or word == "final")) {
-			if self.try_report_constant_fix(
-				advice.message
-			) { return }
+			if self.try_report_constant_fix(advice.message) { return }
 		}
 
 		if rep != null {
@@ -4231,17 +4040,14 @@ fn var Parser.report_bad_top_level() Void {
 	if k == TK_EXPORT {
 		self.error_fix(
 			self.cur_span(),
-			"'export' appears twice; write it once before the declaration",
-			"",
+			"'export' appears twice; write it once before the declaration", ""
 		)
 		return
 	}
 
 	if k == TK_IDENT and word == "opaque" {
 		if self.peek_at(1) == TK_EXPORT {
-			kw := if self.peek_at(
-				2
-			) == TK_ENUM { "enum" } else { "type" }
+			kw := if self.peek_at(2) == TK_ENUM { "enum" } else { "type" }
 			self.error(
 				f"misplaced 'opaque'; write 'export opaque {kw} Name \{ ... \}', with export first"
 			)
@@ -4290,9 +4096,7 @@ fn var Parser.try_report_constant_fix(message String) Bool {
 
 			head := self.source.slice(name_start, hi)
 			self.error_fix(
-				Span(self.file, word_span.start, eq_span.end),
-				message,
-				f"{head} :=",
+				Span(self.file, word_span.start, eq_span.end), message, f"{head} :="
 			)
 			return true
 		}
@@ -4325,19 +4129,8 @@ export fn parse_chunk(file UInt32, source String, base_offset, base_line Int) As
 	}
 
 	var parser = Parser(
-		file,
-		source.clone(),
-		lexed.tokens,
-		0,
-		ast,
-		false,
-		0,
-		false,
-		0,
-		false,
-		false,
-		false,
-		-1,
+		file, source.clone(), lexed.tokens, 0, ast, false, 0, false, 0, false, false,
+		false, -1
 	)
 	parser.skip_newlines()
 
@@ -4360,8 +4153,7 @@ export fn parse_chunk(file UInt32, source String, base_offset, base_line Int) As
 			parser.pos += 1
 
 			if (
-				parser.peek() == TK_IDENT
-				and parser.peek_word() == "packed"
+				parser.peek() == TK_IDENT and parser.peek_word() == "packed"
 				and parser.peek_at(1) == TK_TYPE
 			) {
 				is_packed = true
@@ -4374,12 +4166,8 @@ export fn parse_chunk(file UInt32, source String, base_offset, base_line Int) As
 		var opaque = false
 
 		if (
-			parser.peek() == TK_IDENT
-			and parser.peek_word() == "opaque"
-			and (
-				parser.peek_at(1) == TK_TYPE
-				or parser.peek_at(1) == TK_ENUM
-			)
+			parser.peek() == TK_IDENT and parser.peek_word() == "opaque"
+			and (parser.peek_at(1) == TK_TYPE or parser.peek_at(1) == TK_ENUM)
 		) {
 			opaque = true
 			parser.pos += 1
@@ -4404,8 +4192,7 @@ export fn parse_chunk(file UInt32, source String, base_offset, base_line Int) As
 			d := parser.parse_type_decl(exported, is_extern)
 
 			if (
-				d != AST_NONE
-				and (is_packed or is_union)
+				d != AST_NONE and (is_packed or is_union)
 				and parser.ast.tags[d.to_int()] == NK_EXTERN_TYPE
 			) {
 				what := if is_packed { "`extern packed type`" } else { "`extern union`" }
@@ -4522,8 +4309,7 @@ fn reconcile_partial_diags(first Diagnostic, diags List[Diagnostic]) List[Diagno
 
 	for d in diags {
 		same_opener := (
-			first_opener > 0
-			and opener_line_in_diag(d.message) == first_opener
+			first_opener > 0 and opener_line_in_diag(d.message) == first_opener
 		)
 
 		if same_opener {
@@ -4560,19 +4346,8 @@ export fn parse_expr_source(source String) Ast {
 	ast.diags.append_all(lexed.diags.clone())
 
 	var parser = Parser(
-		0,
-		source.clone(),
-		lexed.tokens,
-		0,
-		ast,
-		false,
-		0,
-		false,
-		0,
-		false,
-		false,
-		false,
-		-1,
+		0, source.clone(), lexed.tokens, 0, ast, false, 0, false, 0, false, false,
+		false, -1
 	)
 	parser.skip_newlines()
 

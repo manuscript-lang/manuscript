@@ -27,13 +27,8 @@ type Case {
 
 fn plain() Case {
 	return Case(
-		text: "",
-		data: Bytes([]),
-		scalar: Bytes([]),
-		expected: ok(Bytes([])),
-		expected_text: ok(""),
-		weight: 0,
-		which: 0,
+		text: "", data: Bytes([]), scalar: Bytes([]), expected: ok(Bytes([])),
+		expected_text: ok(""), weight: 0, which: 0
 	)
 }
 
@@ -71,12 +66,10 @@ fn prep_unicode(limit Int) Case {
 	var c = plain()
 	c.text = "é"
 	c.limit = limit
-	c.expected = error(
-		Error(
-			if limit == 0 { "encoding: limit exceeded" } else { "encoding: invalid data" },
-			kind: if limit == 0 { "EOVERFLOW" } else { "EBADMSG" },
-		)
-	)
+	c.expected = error(Error(
+		if limit == 0 { "encoding: limit exceeded" } else { "encoding: invalid data" },
+		kind: if limit == 0 { "EOVERFLOW" } else { "EBADMSG" }
+	))
 	c.weight = 2
 	return c
 }

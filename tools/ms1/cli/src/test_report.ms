@@ -5,7 +5,7 @@
 // do.
 import (
 	Bytes from "@std/bytes.ms",
-	wrapping_add, wrapping_multiply from "@std/math/math.ms",
+	wrapping_add, wrapping_multiply from "@std/math/bits.ms",
 	compile from "@std/regex.ms",
 	parse_duration from "@std/time.ms",
 
@@ -57,13 +57,8 @@ fn TestReport.json(file String, repeat, exit_code Int) String {
 			file.clone(),
 			self.entries.clone(),
 			TestSummary(
-				self.available,
-				self.total,
-				self.passed,
-				self.failed,
-				self.skipped,
-				self.not_run,
-				0,
+				self.available, self.total, self.passed, self.failed, self.skipped,
+				self.not_run, 0
 			),
 			self.completed,
 			exit_code,
@@ -80,12 +75,7 @@ fn TestReport.json(file String, repeat, exit_code Int) String {
 // The indices of the tests the options select, in order.
 export fn select_tests(names List[String], options TestOptions) List[Int]! {
 	return select_names(
-		names,
-		options.test,
-		options.filter,
-		options.match,
-		options.exclude,
-		"test",
+		names, options.test, options.filter, options.match, options.exclude, "test"
 	)
 }
 
@@ -93,39 +83,24 @@ export fn select_tests(names List[String], options TestOptions) List[Int]! {
 // is a substring, and `pattern` and `exclude` are regular expressions. `noun` words the
 // error for an exact name that does not exist.
 export fn select_names(
-	names,
-	only List[String],
-	filter,
-	pattern,
-	exclude,
-	noun String,
+	names, only List[String], filter, pattern, exclude, noun String
 ) List[Int]! {
 	var out = List[Int]()
 	for wanted in only {
 		if not names.contains(wanted) {
-			return error(
-				Error(
-					f"unknown {noun} \"{wanted}\"; use --list to find full module::name identities",
-					kind: "EINVAL",
-				)
-			)
+			return error(Error(
+				f"unknown {noun} \"{wanted}\"; use --list to find full module::name identities",
+				kind: "EINVAL",
+			))
 		}
 	}
 
 	for k in 0..names.length() {
 		name := names[k].clone()
-		if not filter.is_empty() and not name.contains(
-			filter
-		) { continue }
-		if not only.is_empty() and not only.contains(
-			name
-		) { continue }
-		if not pattern.is_empty() and not compile(pattern)?.matches(
-			name
-		) { continue }
-		if not exclude.is_empty() and compile(exclude)?.matches(
-			name
-		) { continue }
+		if not filter.is_empty() and not name.contains(filter) { continue }
+		if not only.is_empty() and not only.contains(name) { continue }
+		if not pattern.is_empty() and not compile(pattern)?.matches(name) { continue }
+		if not exclude.is_empty() and compile(exclude)?.matches(name) { continue }
 
 		out.append(k)
 	}
@@ -166,9 +141,7 @@ export fn option_problem(options TestOptions) String? {
 // The variables the test runner reads: the selection, the timeout (60s unless fuzzing
 // or given; 0 disables), and the property-test settings.
 export fn test_environment(
-	options TestOptions,
-	narrowed Bool,
-	selected List[Int],
+	options TestOptions, narrowed Bool, selected List[Int]
 ) Map[String, String]! {
 	var env = Map[String, String]()
 	if narrowed {
@@ -198,11 +171,8 @@ export fn test_environment(
 
 fn test_json(index Int, name String, nanos Int, status, failure String) TestEntry {
 	return TestEntry(
-		index,
-		nanos,
-		name.clone(),
-		status.clone(),
-		if failure.is_empty() { null } else { failure.clone() },
+		index, nanos, name.clone(), status.clone(),
+		if failure.is_empty() { null } else { failure.clone() }
 	)
 }
 
@@ -211,12 +181,8 @@ fn test_json(index Int, name String, nanos Int, status, failure String) TestEntr
 // output. With `fail_fast` the report stops at the first failure and the rest count as
 // not run.
 export fn report_tests(
-	names List[String],
-	selected List[Int],
-	run_text,
-	printed String,
-	verbose,
-	fail_fast Bool,
+	names List[String], selected List[Int], run_text, printed String, verbose,
+	fail_fast Bool
 ) TestReport {
 	outcomes := parse_test_records(run_text, names.length())
 	started_file := parse_test_starts(run_text, names.length())
@@ -271,11 +237,7 @@ export fn report_tests(
 				lines.append(f"FAIL {name}: {fmsg}")
 				entries.append(
 					test_json(
-						idx,
-						name,
-						outcome.nanos,
-						"failed",
-						fmsg.clone(),
+						idx, name, outcome.nanos, "failed", fmsg.clone()
 					)
 				)
 			} else if not file_faults.is_empty() {
@@ -309,16 +271,9 @@ export fn report_tests(
 
 	shown := if lines.is_empty() { summary_line.clone() } else { f"{lines.join("\n")}\n{summary_line}" }
 	return TestReport(
-		text: f"{printed}{shown}",
-		summary: shown,
-		reason: "",
-		entries: entries,
-		failed: failed,
-		total: selected.length(),
-		passed: passed,
-		skipped: skipped,
-		not_run: not_run,
-		available: names.length(),
+		text: f"{printed}{shown}", summary: shown, reason: "", entries: entries,
+		failed: failed, total: selected.length(), passed: passed, skipped: skipped,
+		not_run: not_run, available: names.length()
 	)
 }
 
@@ -369,10 +324,8 @@ fn parse_test_records(text String, count Int) List[TestOutcome] {
 		if index < 0 or index >= count { continue }
 
 		outcomes[index] = TestOutcome(
-			status: head[2].clone(),
-			message: pieces[at].replace("\u{2}", "\n"),
-			site: pieces[at + 1].trim_end().clone(),
-			nanos: head[3].parse_int() or 0,
+			status: head[2].clone(), message: pieces[at].replace("\u{2}", "\n"),
+			site: pieces[at + 1].trim_end().clone(), nanos: head[3].parse_int() or 0
 		)
 		at += 2
 	}
@@ -386,9 +339,7 @@ fn parse_test_starts(text String, count Int) List[Int] {
 	pieces := text.split("\u{1}")
 
 	for piece in pieces {
-		if not piece.starts_with(
-			"MSSTART "
-		) { continue }
+		if not piece.starts_with("MSSTART ") { continue }
 
 		head := piece.trim_end().split(" ")
 		if head.length() < 3 { continue }
@@ -409,9 +360,9 @@ fn parse_file_faults(text String) Map[Int, String] {
 	pieces := text.split("\u{1}")
 
 	for at in 0..pieces.length() {
-		if not pieces[at].starts_with(
-			"MSFAULT "
-		) or at + 1 >= pieces.length() { continue }
+		if not pieces[at].starts_with("MSFAULT ") or at + 1 >= pieces.length() {
+			continue
+		}
 
 		head := pieces[at].trim_end().split(" ")
 		if head.length() < 2 { continue }
@@ -439,16 +390,9 @@ export fn empty_report(available Int) TestReport {
 	note := "no test blocks found: add test blocks to test.ms or *_test.ms files in the project, or pass a .ms file\n"
 	counts := "0 tests, 0 failed\n"
 	return TestReport(
-		text: f"{note}{counts}",
-		summary: f"{note}{counts}",
-		reason: "no_tests",
-		entries: [],
-		failed: 0,
-		total: 0,
-		passed: 0,
-		skipped: 0,
-		not_run: 0,
-		available: available,
+		text: f"{note}{counts}", summary: f"{note}{counts}", reason: "no_tests",
+		entries: [], failed: 0, total: 0, passed: 0, skipped: 0, not_run: 0,
+		available: available
 	)
 }
 
@@ -456,16 +400,8 @@ export fn empty_report(available Int) TestReport {
 export fn no_match_report(available Int) TestReport {
 	text := f"no tests match selection ({available} tests available); use --list to find full module::name identities\n"
 	return TestReport(
-		text: text.clone(),
-		summary: text.clone(),
-		reason: "no_match",
-		entries: [],
-		failed: 0,
-		total: 0,
-		passed: 0,
-		skipped: 0,
-		not_run: 0,
-		available: available,
+		text: text.clone(), summary: text.clone(), reason: "no_match", entries: [],
+		failed: 0, total: 0, passed: 0, skipped: 0, not_run: 0, available: available
 	)
 }
 
@@ -476,17 +412,9 @@ export fn listing_report(names List[String], selected List[Int]) TestReport {
 		i => test_json(i, names[selected[i]], 0, "not_run", "")
 	)
 	return TestReport(
-		text: listing.clone(),
-		summary: listing.clone(),
-		reason: "listed",
-		listed: true,
-		entries: entries,
-		failed: 0,
-		total: selected.length(),
-		passed: 0,
-		skipped: 0,
-		not_run: selected.length(),
-		available: names.length(),
+		text: listing.clone(), summary: listing.clone(), reason: "listed", listed: true,
+		entries: entries, failed: 0, total: selected.length(), passed: 0, skipped: 0,
+		not_run: selected.length(), available: names.length()
 	)
 }
 
@@ -494,36 +422,18 @@ export fn listing_report(names List[String], selected List[Int]) TestReport {
 export fn unknown_test_report(message String) TestReport {
 	problem := JsonDiag("MST001", "execution", message.clone(), JsonPos("", 0, 0, 0))
 	return TestReport(
-		text: "",
-		summary: "",
-		reason: "no_match",
-		completed: false,
-		problems: [problem],
-		entries: [],
-		failed: 0,
-		total: 0,
-		passed: 0,
-		skipped: 0,
-		not_run: 0,
-		available: 0,
+		text: "", summary: "", reason: "no_match", completed: false,
+		problems: [problem], entries: [], failed: 0, total: 0, passed: 0, skipped: 0,
+		not_run: 0, available: 0
 	)
 }
 
 // The result of a program that did not compile: no test ran.
 export fn compile_failed_report(problems List[JsonDiag]) TestReport {
 	return TestReport(
-		text: "",
-		summary: "",
-		reason: "compile_error",
-		completed: false,
-		problems: problems.clone(),
-		entries: [],
-		failed: 0,
-		total: 0,
-		passed: 0,
-		skipped: 0,
-		not_run: 0,
-		available: 0,
+		text: "", summary: "", reason: "compile_error", completed: false,
+		problems: problems.clone(), entries: [], failed: 0, total: 0, passed: 0,
+		skipped: 0, not_run: 0, available: 0
 	)
 }
 

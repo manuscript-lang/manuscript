@@ -14,15 +14,13 @@ const uint32_t ms_sha256_rounds[64] = {
     0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
 
-static uint32_t rotr(uint32_t x, unsigned n) {
-  return (x >> n) | (x << (32 - n));
-}
+static uint32_t rotr(uint32_t x, unsigned n) { return (x >> n) | (x << (32 - n)); }
 
 static void compress_portable_block(uint32_t state[8], const uint8_t block[64]) {
   uint32_t w[64];
   for (size_t i = 0; i < 16; i++) {
-    w[i] = ((uint32_t)block[i * 4] << 24) | ((uint32_t)block[i * 4 + 1] << 16) |
-           ((uint32_t)block[i * 4 + 2] << 8) | (uint32_t)block[i * 4 + 3];
+    w[i] = ((uint32_t)block[i * 4] << 24) | ((uint32_t)block[i * 4 + 1] << 16) | ((uint32_t)block[i * 4 + 2] << 8) |
+           (uint32_t)block[i * 4 + 3];
   }
   for (size_t i = 16; i < 64; i++) {
     const uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
@@ -30,9 +28,7 @@ static void compress_portable_block(uint32_t state[8], const uint8_t block[64]) 
     w[i] = w[i - 16] + s0 + w[i - 7] + s1;
   }
   uint32_t v[8];
-  for (size_t i = 0; i < 8; i++) {
-    v[i] = state[i];
-  }
+  for (size_t i = 0; i < 8; i++) v[i] = state[i];
   for (size_t i = 0; i < 64; i++) {
     const uint32_t s1 = rotr(v[4], 6) ^ rotr(v[4], 11) ^ rotr(v[4], 25);
     const uint32_t choose = (v[4] & v[5]) ^ (~v[4] & v[6]);
@@ -49,15 +45,11 @@ static void compress_portable_block(uint32_t state[8], const uint8_t block[64]) 
     v[1] = v[0];
     v[0] = t1 + t2;
   }
-  for (size_t i = 0; i < 8; i++) {
-    state[i] += v[i];
-  }
+  for (size_t i = 0; i < 8; i++) state[i] += v[i];
 }
 
 static void compress_portable(uint32_t state[8], const uint8_t *blocks, size_t count) {
-  for (size_t i = 0; i < count; i++) {
-    compress_portable_block(state, blocks + i * 64);
-  }
+  for (size_t i = 0; i < count; i++) compress_portable_block(state, blocks + i * 64);
 }
 
 /* The compression of `count` whole blocks: the processor's SHA-256 instructions when it has them (sha256_hw.c), else
@@ -80,39 +72,29 @@ static void compress(uint32_t state[8], const uint8_t *blocks, size_t count) {
   fn(state, blocks, count);
 }
 
-void ms_sha256_set_portable(bool portable) {
-  atomic_store_explicit(&force_portable, portable, memory_order_relaxed);
-}
+void ms_sha256_set_portable(bool portable) { atomic_store_explicit(&force_portable, portable, memory_order_relaxed); }
 
 /* The final one or two blocks: the unconsumed tail, a 0x80 byte, zeros and the bit length. */
 static void finish(uint32_t state[8], const uint8_t *tail, size_t tail_len, uint64_t total) {
   uint8_t block[128] = {0};
-  for (size_t i = 0; i < tail_len; i++) {
-    block[i] = tail[i];
-  }
+  for (size_t i = 0; i < tail_len; i++) block[i] = tail[i];
   block[tail_len] = 0x80;
   const size_t used = tail_len + 1 + 8 > 64 ? 128 : 64;
   const uint64_t bits = total * 8;
-  for (size_t i = 0; i < 8; i++) {
-    block[used - 1 - i] = (uint8_t)(bits >> (8 * i));
-  }
+  for (size_t i = 0; i < 8; i++) block[used - 1 - i] = (uint8_t)(bits >> (8 * i));
   compress(state, block, used / 64);
 }
 
 void ms_sha256_init(MsSha256 *ctx) {
   static const uint32_t initial[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
                                       0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
-  for (size_t i = 0; i < 8; i++) {
-    ctx->state[i] = initial[i];
-  }
+  for (size_t i = 0; i < 8; i++) ctx->state[i] = initial[i];
   ctx->buffered = 0;
   ctx->total = 0;
 }
 
 void ms_sha256_update(MsSha256 *ctx, MsSpan data) {
-  if (data.len == 0) {
-    return;
-  }
+  if (data.len == 0) return;
   ctx->total += data.len;
   size_t offset = 0;
   if (ctx->buffered > 0) {

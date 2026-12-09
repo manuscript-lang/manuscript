@@ -5,11 +5,12 @@
 
 #define MS_U64_DIGITS 20
 
-static const char decimal_pairs[] = "0001020304050607080910111213141516171819"
-                                    "2021222324252627282930313233343536373839"
-                                    "4041424344454647484950515253545556575859"
-                                    "6061626364656667686970717273747576777879"
-                                    "8081828384858687888990919293949596979899";
+static const char decimal_pairs[] =
+    "0001020304050607080910111213141516171819"
+    "2021222324252627282930313233343536373839"
+    "4041424344454647484950515253545556575859"
+    "6061626364656667686970717273747576777879"
+    "8081828384858687888990919293949596979899";
 _Static_assert(sizeof decimal_pairs == 201, "two digits for each of 0..99 and the terminator");
 
 static const uint64_t powers_of_ten[MS_U64_DIGITS] = {
@@ -40,8 +41,7 @@ static const uint64_t powers_of_ten[MS_U64_DIGITS] = {
  * is below 10^estimate (Hacker's Delight, "Integer Log"). `estimate` is at most 19 for 64 bits, inside the
  * table. */
 size_t ms_fmt_decimal_length(uint64_t value) {
-  const uint64_t nonzero =
-      value | 1; /* clz of 0 is undefined; 0 and 1 both have one digit, and the powers are even */
+  const uint64_t nonzero = value | 1; /* clz of 0 is undefined; 0 and 1 both have one digit, and the powers are even */
   const unsigned bits = 64 - (unsigned)__builtin_clzll(nonzero);
   const size_t estimate = ((size_t)bits * 1233) >> 12;
   return estimate + (nonzero >= powers_of_ten[estimate] ? 1 : 0);
@@ -74,11 +74,10 @@ static inline void write_u32_backwards(uint8_t *dst, size_t pos, uint32_t value)
     pos -= 2;
     write_pair(dst + pos, r);
   }
-  if (value >= 10u) {
+  if (value >= 10u)
     write_pair(dst, value);
-  } else {
+  else
     dst[0] = (uint8_t)('0' + value);
-  }
 }
 
 size_t ms_fmt_write_decimal_unchecked(uint8_t *dst, uint64_t value) {
@@ -100,9 +99,7 @@ size_t ms_fmt_write_decimal_unchecked(uint8_t *dst, uint64_t value) {
  * the digit count and each step removes the digits it writes. */
 MS_NODISCARD bool ms_fmt_write_decimal(MsSpanMut room, uint64_t value, size_t *written) {
   const size_t length = ms_fmt_decimal_length(value);
-  if (room.ptr == NULL || length > room.len) {
-    return false;
-  }
+  if (room.ptr == NULL || length > room.len) return false;
   size_t pos = length;
   while (value >= UINT64_C(100000000)) {
     const uint64_t q = value / UINT64_C(100000000);
@@ -119,9 +116,7 @@ MS_NODISCARD bool ms_fmt_write_decimal(MsSpanMut room, uint64_t value, size_t *w
 /* The room left in the sink's buffer. */
 static MsSpanMut sink_room(const MsFmtSink *sink) {
   MsSpanMut room = {0};
-  if (!ms_span_mut_slice(sink->buffer, sink->length, sink->buffer.len, &room)) {
-    return ms_span_mut_of(NULL, 0);
-  }
+  if (!ms_span_mut_slice(sink->buffer, sink->length, sink->buffer.len, &room)) return ms_span_mut_of(NULL, 0);
   return room;
 }
 
@@ -135,9 +130,7 @@ void ms_fmt_sink_put_unsigned(MsFmtSink *sink, uint64_t value) {
 }
 
 void ms_fmt_sink_put_signed(MsFmtSink *sink, int64_t value) {
-  if (value < 0) {
-    ms_fmt_sink_put_byte(sink, '-');
-  }
+  if (value < 0) ms_fmt_sink_put_byte(sink, '-');
   /* The magnitude of INT64_MIN is 2^63, which only the unsigned negation represents. */
   ms_fmt_sink_put_unsigned(sink, value < 0 ? UINT64_C(0) - (uint64_t)value : (uint64_t)value);
 }

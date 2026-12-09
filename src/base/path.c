@@ -3,23 +3,17 @@
 
 #include "base/list.h"
 
-static bool is_separator(uint8_t byte) {
-  return byte == '/' || byte == '\\';
-}
+static bool is_separator(uint8_t byte) { return byte == '/' || byte == '\\'; }
 
 void ms_path_append_joined(MsStrBuild *out, MsSpan left, MsSpan right) {
   ms_strbuild_append(out, left);
-  if (left.len != 0 && !is_separator(left.ptr[left.len - 1])) {
-    ms_strbuild_append_byte(out, '/');
-  }
+  if (left.len != 0 && !is_separator(left.ptr[left.len - 1])) ms_strbuild_append_byte(out, '/');
   ms_strbuild_append(out, right);
 }
 
 static size_t last_separator_end(MsSpan path) {
   size_t end = path.len;
-  while (end > 0 && !is_separator(path.ptr[end - 1])) {
-    end--;
-  }
+  while (end > 0 && !is_separator(path.ptr[end - 1])) end--;
   return end;
 }
 
@@ -30,17 +24,13 @@ MsSpan ms_path_file_name(MsSpan path) {
 
 MsSpan ms_path_parent(MsSpan path) {
   size_t end = last_separator_end(path);
-  if (end > 1) {
-    end--;
-  }
+  if (end > 1) end--;
   return end == path.len ? ms_span_of(path.ptr, 0) : ms_span_of(path.ptr, end);
 }
 
 void ms_path_from_os(char *text, size_t size) {
 #ifdef _WIN32
-  for (size_t at = 0; at < size; at++) {
-    text[at] = text[at] == '\\' ? '/' : text[at];
-  }
+  for (size_t at = 0; at < size; at++) text[at] = text[at] == '\\' ? '/' : text[at];
 #else
   (void)text;
   (void)size;
@@ -48,41 +38,28 @@ void ms_path_from_os(char *text, size_t size) {
 }
 
 MsSpan ms_path_ext(MsSpan path) {
-  for (size_t at = path.len; at > 0 && path.ptr[at - 1] != '/'; at--) {
-    if (path.ptr[at - 1] == '.') {
-      return ms_span_of(path.ptr + at - 1, path.len - at + 1);
-    }
-  }
+  for (size_t at = path.len; at > 0 && path.ptr[at - 1] != '/'; at--)
+    if (path.ptr[at - 1] == '.') return ms_span_of(path.ptr + at - 1, path.len - at + 1);
   return ms_span_of(path.ptr + path.len, 0);
 }
 
 /* The next element of `path` from `*at`, skipping separators; false at the end. */
 static bool next_element(MsSpan path, size_t *at, MsSpan *element) {
-  while (*at < path.len && path.ptr[*at] == '/') {
-    (*at)++;
-  }
-  if (*at >= path.len) {
-    return false;
-  }
+  while (*at < path.len && path.ptr[*at] == '/') (*at)++;
+  if (*at >= path.len) return false;
   size_t start = *at;
-  while (*at < path.len && path.ptr[*at] != '/') {
-    (*at)++;
-  }
+  while (*at < path.len && path.ptr[*at] != '/') (*at)++;
   *element = ms_span_of(path.ptr + start, *at - start);
   return true;
 }
 
 bool ms_path_escapes(MsSpan relative) {
-  if (ms_span_is_text(relative, "..")) {
-    return true;
-  }
+  if (ms_span_is_text(relative, "..")) return true;
   return ms_span_starts_with_text(relative, "../");
 }
 
 bool ms_path_relative(MsStrBuild *out, MsSpan base, MsSpan target) {
-  if (ms_path_is_absolute(base) != ms_path_is_absolute(target)) {
-    return false;
-  }
+  if (ms_path_is_absolute(base) != ms_path_is_absolute(target)) return false;
   MsStrBuild base_clean = ms_strbuild_new();
   MsStrBuild target_clean = ms_strbuild_new();
   ms_path_clean(&base_clean, base);
@@ -97,9 +74,7 @@ bool ms_path_relative(MsStrBuild *out, MsSpan base, MsSpan target) {
     size_t next_from = from_at, next_to = to_at;
     const bool has_from = next_element(from, &next_from, &from_element) && !ms_span_is_text(from_element, ".");
     const bool has_to = next_element(to, &next_to, &to_element) && !ms_span_is_text(to_element, ".");
-    if (!has_from || !has_to || !ms_span_equal(from_element, to_element)) {
-      break;
-    }
+    if (!has_from || !has_to || !ms_span_equal(from_element, to_element)) break;
     from_at = next_from;
     to_at = next_to;
     common_from = from_at;
@@ -118,15 +93,11 @@ bool ms_path_relative(MsStrBuild *out, MsSpan base, MsSpan target) {
   }
   rest = common_to;
   while (next_element(to, &rest, &to_element)) {
-    if (!first) {
-      ms_strbuild_append_byte(out, '/');
-    }
+    if (!first) ms_strbuild_append_byte(out, '/');
     ms_strbuild_append(out, to_element);
     first = false;
   }
-  if (first) {
-    ms_strbuild_append_byte(out, '.');
-  }
+  if (first) ms_strbuild_append_byte(out, '.');
   ms_strbuild_free(&base_clean);
   ms_strbuild_free(&target_clean);
   return true;

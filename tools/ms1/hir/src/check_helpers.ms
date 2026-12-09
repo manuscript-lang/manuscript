@@ -70,9 +70,7 @@ export fn null_check_var(ast Ast, cond UInt32, want_ne Bool) String {
 // Every local that `cond` proves non-null when it is false: each `x == null` of an
 // `or` chain.
 export fn collect_null_vars(ast Ast, cond UInt32, var out List[String]) Void {
-	if cond == AST_NONE or ast.tag(
-		cond
-	) != NK_BINARY { return }
+	if cond == AST_NONE or ast.tag(cond) != NK_BINARY { return }
 
 	if ast.lhs(cond) == BOP_OR {
 		ex := ast.rhs(cond).to_int()
@@ -106,13 +104,8 @@ export fn is_simple_default(ast Ast, node UInt32) Bool {
 
 	t := ast.tag(node)
 	return (
-		t == NK_BOOL_LIT
-		or t == NK_INT_LIT
-		or t == NK_FLOAT_LIT
-		or t == NK_STR_LIT
-		or t == NK_NULL_LIT
-		or t == NK_LIST_LIT
-		or t == NK_MEMBER
+		t == NK_BOOL_LIT or t == NK_INT_LIT or t == NK_FLOAT_LIT or t == NK_STR_LIT
+		or t == NK_NULL_LIT or t == NK_LIST_LIT or t == NK_MEMBER
 	)
 }
 
@@ -148,9 +141,7 @@ export fn infer_if_ty(hir HirModule, then_h, else_h UInt32) UInt32 {
 // The node that gives a branch its value: the branch itself, or the last expression of
 // its block.
 export fn branch_value_node(hir HirModule, node UInt32) UInt32 {
-	if node == HIR_NONE or hir.tag(
-		node
-	) != HK_BLOCK { return node }
+	if node == HIR_NONE or hir.tag(node) != HK_BLOCK { return node }
 
 	cnt := hir.rhs(node).to_int()
 	if cnt == 0 { return HIR_NONE }
@@ -164,13 +155,10 @@ export fn branch_value_node(hir HirModule, node UInt32) UInt32 {
 // Whether the literal `node` of type `ty` has no type of its own and can take `other`.
 export fn takes_type_of(hir HirModule, node, ty, other UInt32) Bool {
 	if node == HIR_NONE { return false }
-	if hir.tag(
-		node
-	) == HK_LIST_NEW { return ty == TY_ANY and is_list_ty(other) }
+	if hir.tag(node) == HK_LIST_NEW { return ty == TY_ANY and is_list_ty(other) }
 
 	return (
-		(hir.tag(node) == HK_RES_ERR or hir.tag(node) == HK_RES_OK)
-		and is_result_ty(ty)
+		(hir.tag(node) == HK_RES_ERR or hir.tag(node) == HK_RES_OK) and is_result_ty(ty)
 		and is_result_ty(other)
 	)
 }
@@ -190,7 +178,9 @@ export fn branch_value_ty(hir HirModule, node UInt32) UInt32 {
 	if ltag == HK_EXPR_STMT {
 		return hir.ty(hir.lhs(last))
 	}
-	if ltag == HK_RETURN or ltag == HK_BREAK or ltag == HK_CONTINUE { return TY_NEVER }
+	if ltag == HK_RETURN or ltag == HK_BREAK or ltag == HK_CONTINUE {
+		return TY_NEVER
+	}
 	if ltag == HK_BLOCK or ltag == HK_IF { return branch_value_ty(hir, last) }
 	if ltag == HK_MATCH { return hir.ty(last) }
 
@@ -352,8 +342,7 @@ export fn type_node_is_borrow(ast Ast, start UInt32) Bool {
 // Whether the declared result type is written with `&`: the result looks at an
 // argument.
 export fn ret_is_borrow(ast Ast, ex, pcount Int) Bool => type_node_is_borrow(
-	ast,
-	read_fn_ret_node(ast, ex, pcount),
+	ast, read_fn_ret_node(ast, ex, pcount)
 )
 
 export fn read_fn_param_type_node(ast Ast, ex, pcount, i Int) UInt32 {

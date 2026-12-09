@@ -30,30 +30,22 @@ size_t body_scope_mark(const Body *body) { return body->locals.len; }
 void body_scope_reset(Body *body, size_t mark) {
   while (body->locals.len > mark) {
     const MsLocal *top = &body->locals.ptr[--body->locals.len];
-    body->local_latest[top->name] = top->shadowed;
+    body->local_latest.at[top->name] = top->shadowed;
   }
 }
 
 void body_push_local(Body *body, MsLocal local) {
-  if (local.name >= body->nlocal_latest) {
-    size_t grown = body->nlocal_latest == 0 ? 64 : body->nlocal_latest;
-    while (grown <= local.name) grown *= 2;
-    body->local_latest = ms_realloc(body->local_latest, grown * sizeof *body->local_latest);
-    __builtin_memset(body->local_latest + body->nlocal_latest, 0,
-                     (grown - body->nlocal_latest) * sizeof *body->local_latest);
-    body->nlocal_latest = grown;
-  }
-  local.shadowed = body->local_latest[local.name];
+  uint32_t *latest = ms_name_index_slot(&body->local_latest, local.name);
+  local.shadowed = *latest;
   ms_local_list_push(&body->locals, local);
-  body->local_latest[local.name] = (uint32_t)body->locals.len;
+  *latest = (uint32_t)body->locals.len;
 }
 
 static void body_free(Body *body) {
   resolver_free(&body->resolver);
+  body_scope_reset(body, 0);
+  ms_name_index_give(body->program, &body->local_latest);
   ms_local_list_free(&body->locals);
-  ms_free(body->local_latest);
-  body->local_latest = NULL;
-  body->nlocal_latest = 0;
   body_narrow_list_free(&body->narrowed);
   ms_node_journal_free(&body->typed);
   ms_pending_try_list_free(&body->pending_tries);
@@ -73,9 +65,9 @@ MsLocal *body_declare(Body *body, MsName name, MsTy ty, MsRefKind kind, bool is_
 }
 
 const MsLocal *body_find_any_local(const Body *body, MsName name) {
-  return (name >= body->nlocal_latest || body->local_latest[name] == 0)
+  return (name >= body->local_latest.len || body->local_latest.at[name] == 0)
              ? NULL
-             : &body->locals.ptr[body->local_latest[name] - 1];
+             : &body->locals.ptr[body->local_latest.at[name] - 1];
 }
 
 const MsLocal *body_find_local(const Body *body, MsName name) {
@@ -104,6 +96,8 @@ static MsTy element_type(Body *body, MsTy iterable, MsTy *stream_result) {
       ms_ty_arg_count(types, iterable) == 1) {
     return ms_ty_args(types, iterable)[0];
   }
+  MsTy array_elem = MS_TY_NONE;
+  if (body_c_array_info(body, iterable, NULL, &array_elem)) return array_elem;
   if (ms_ty_is(types, iterable, MS_BUILTIN_Map) && ms_ty_arg_count(types, iterable) == 2) {
     return body_std_type(body, "MapEntry", ms_ty_args(types, iterable), 2);
   }
@@ -212,12 +206,8 @@ static void bind_pattern_from(Body *body, const MsPattern *pattern, MsTy ty, boo
 
 static void stmt_bind(Body *body, const MsStmt *stmt) {
   const MsTy declared = stmt->u.bind.ty != NULL ? resolver_type(&body->resolver, stmt->u.bind.ty) : MS_TY_NONE;
-  MsStrBuild ctx = ms_strbuild_new();
-  if (stmt->u.bind.pattern->kind == MS_P_NAME) {
-    ms_check_appendf(body->program, &ctx, "the initializer of '%N'", stmt->u.bind.pattern->u.name);
-  }
-  const MsTy value = body_expect(body, stmt->u.bind.value, declared, ms_strbuild_span(&ctx));
-  ms_strbuild_free(&ctx);
+  const Context ctx = {.name = stmt->u.bind.pattern->kind == MS_P_NAME ? stmt->u.bind.pattern->u.name : MS_NAME_EMPTY};
+  const MsTy value = body_expect(body, stmt->u.bind.value, declared, ctx);
   if (stmt->u.bind.ty == NULL && body_is_none_type(body, value)) {
     body_report_uninferred_none(body, stmt->u.bind.value->pos);
   }
@@ -291,7 +281,7 @@ static void stmt_assign(Body *body, const MsStmt *stmt) {
     }
   }
   body_set_type(body, stmt->id, target);
-  (void)body_expect(body, stmt->u.assign.value, target, (MsSpan){0});
+  (void)body_expect(body, stmt->u.assign.value, target, (Context){0});
 }
 
 static void stmt_if(Body *body, const MsStmt *stmt) {
@@ -299,7 +289,7 @@ static void stmt_if(Body *body, const MsStmt *stmt) {
   const MsTy cond = stmt->u.branch.binding != NULL
                         ? body_expr(body, stmt->u.branch.cond, MS_TY_NONE)
                         : body_expect(body, stmt->u.branch.cond, body_primitive(body, MS_BUILTIN_Bool),
-                                      ms_span_of_text("an if condition"));
+                                      CONTEXT_TEXT("an if condition"));
   const size_t mark = body_scope_mark(body);
   if (stmt->u.branch.binding != NULL) {
     const MsTyTable *types = &body->program->types;
@@ -375,7 +365,7 @@ static void statement(Body *body, const MsStmt *stmt) {
       body->saw_return = true;
       const MsTy returned = body->result == MS_TY_NONE && body->hint != MS_TY_NONE
                                 ? body_expr(body, stmt->u.expr, body->hint)
-                                : body_expect(body, stmt->u.expr, body->result, ms_span_of_text("the return value"));
+                                : body_expect(body, stmt->u.expr, body->result, CONTEXT_TEXT("the return value"));
       const MsTyTable *types = &body->program->types;
       const bool open_before = body->returned_expr != NULL &&
                                (ms_ty_has_invalid(types, body->returned) || body_has_foreign_variable(body, body->returned));
@@ -388,7 +378,7 @@ static void statement(Body *body, const MsStmt *stmt) {
     break;
   case MS_S_IF: stmt_if(body, stmt); break;
   case MS_S_WHILE: {
-    (void)body_expect(body, stmt->u.loop.cond, body_primitive(body, MS_BUILTIN_Bool), ms_span_of_text("a while condition"));
+    (void)body_expect(body, stmt->u.loop.cond, body_primitive(body, MS_BUILTIN_Bool), CONTEXT_TEXT("a while condition"));
     const size_t narrow = body_narrow_mark(body);
     body_narrow(body, stmt->u.loop.cond, true);
     body_block(body, stmt->u.loop.body);
@@ -414,7 +404,7 @@ void body_block(Body *body, MsStmts stmts) {
 /* ---- declarations ---- */
 
 static MsTy body_default(Body *body, const MsExpr *value, MsTy declared) {
-  return declared == MS_TY_NONE ? body_expr(body, value, declared) : body_expect(body, value, declared, (MsSpan){0});
+  return declared == MS_TY_NONE ? body_expr(body, value, declared) : body_expect(body, value, declared, (Context){0});
 }
 
 static bool written_default(const MsParam *p, bool fields) {
@@ -556,7 +546,7 @@ static void declaration(Body *body, const MsDecl *decl) {
     const MsTy value = body_expr(body, decl->u.konst.value, declared);
     body->quiet = false;
     if (declared != MS_TY_NONE && value != MS_TY_NONE && !rejected) {
-      body_check_assignable(body, decl->u.konst.value, value, declared, (MsSpan){0});
+      body_check_assignable(body, decl->u.konst.value, value, declared, (Context){0});
     }
     const MsSymbol *sym = symbol_of(body, decl);
     if (sym != NULL && sym->ty == MS_TY_NONE) {
@@ -607,7 +597,7 @@ MsTy body_constant_type(const Body *body, const MsSymbol *symbol) {
     ms_facts_init(&info->constant_scratch, &program->arena, symbol->module, info->tree->node_count);
   }
   Body inner = {.program = program, .module = symbol->module, .facts = &info->constant_scratch,
-                .quiet = true, .const_depth = (uint8_t)(body->const_depth + 1)};
+                .quiet = true, .const_depth = (uint8_t)(body->const_depth + 1), .local_latest = ms_name_index_take(program)};
   resolver_init(&inner.resolver, program, symbol->module);
   inner.resolver.report = false;
   const MsDecl *decl = symbol->decl;
@@ -647,7 +637,8 @@ static void check_test_fixture(Body *body) {
 void ms_check_bodies(MsCheckProgram *program, uint32_t module, MsSpan source) {
   MsModuleInfo *info = &program->modules.ptr[module];
   ms_facts_init(&info->facts, &program->arena, module, info->tree->node_count);
-  Body body = {.program = program, .module = module, .facts = &info->facts, .source = source};
+  Body body = {.program = program, .module = module, .facts = &info->facts, .source = source,
+               .local_latest = ms_name_index_take(program)};
   resolver_init(&body.resolver, program, module);
   for (uint32_t i = 0; i < info->tree->ndecls; i++) {
     if (info->tree->decls[i]->kind == MS_D_TEST) { check_test_fixture(&body); break; }
@@ -663,7 +654,8 @@ void ms_check_bodies(MsCheckProgram *program, uint32_t module, MsSpan source) {
 
 void ms_check_deferred_body(MsCheckProgram *program, uint32_t module, const MsDecl *decl, const MsMethod *method) {
   MsModuleInfo *info = &program->modules.ptr[module];
-  Body body = {.program = program, .module = module, .facts = &info->facts, .source = (MsSpan){0}};
+  Body body = {.program = program, .module = module, .facts = &info->facts, .source = (MsSpan){0},
+               .local_latest = ms_name_index_take(program)};
   resolver_init(&body.resolver, program, module);
   body.typed.len = 0;
   body.next_local = 0;

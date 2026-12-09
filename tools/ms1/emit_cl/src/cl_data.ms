@@ -164,23 +164,10 @@ fn push_zeros(var out List[UInt8], count Int) Void {
 }
 
 fn define_type_desc_glue(
-	c UInt64,
-	data_id,
-	size,
-	align,
-	kind UInt32,
-	has_inner0 Bool,
-	inner0 UInt32,
-	has_inner1 Bool,
-	inner1 UInt32,
-	has_drop Bool,
-	drop_fn UInt32,
-	has_copy Bool,
-	copy_fn UInt32,
-	has_eq Bool = false,
-	eq_fn UInt32 = 0,
-	has_hash Bool = false,
-	hash_fn UInt32 = 0,
+	c UInt64, data_id, size, align, kind UInt32, has_inner0 Bool, inner0 UInt32,
+	has_inner1 Bool, inner1 UInt32, has_drop Bool, drop_fn UInt32, has_copy Bool,
+	copy_fn UInt32, has_eq Bool = false, eq_fn UInt32 = 0, has_hash Bool = false,
+	hash_fn UInt32 = 0
 ) Void {
 	var raw = List[UInt8]()
 	push_u32_le(raw, size)
@@ -244,38 +231,17 @@ fn declare_hook_fn(c UInt64, module MirModule, fn_idx1 UInt32) UInt32 {
 
 	hf := module.funcs[fn_idx1.to_int() - 1]
 	return ms_cl_declare_func(
-		c,
-		f"ms_fn_{hf.name}",
-		declare_internal_sig(c, module, hf),
-		CL_LOCAL,
+		c, f"ms_fn_{hf.name}", declare_internal_sig(c, module, hf), CL_LOCAL
 	)
 }
 
 fn define_type_desc(
-	c UInt64,
-	data_id,
-	size,
-	align,
-	kind UInt32,
-	has_inner0 Bool,
-	inner0 UInt32,
-	has_inner1 Bool,
-	inner1 UInt32,
+	c UInt64, data_id, size, align, kind UInt32, has_inner0 Bool, inner0 UInt32,
+	has_inner1 Bool, inner1 UInt32
 ) Void {
 	define_type_desc_glue(
-		c,
-		data_id,
-		size,
-		align,
-		kind,
-		has_inner0,
-		inner0,
-		has_inner1,
-		inner1,
-		false,
-		0,
-		false,
-		0,
+		c, data_id, size, align, kind, has_inner0, inner0, has_inner1, inner1, false, 0,
+		false, 0
 	)
 }
 
@@ -433,26 +399,13 @@ fn ensure_extra_desc(c UInt64, module MirModule, var dt ClDataTable, ty UInt32) 
 	dt.desc_extra[ty] = did
 
 	if (
-		ty >= MIR_TY_FN_BASE
-		and ty < MIR_TY_RESULT_BASE
+		ty >= MIR_TY_FN_BASE and ty < MIR_TY_RESULT_BASE
 		and dt.fn_name_to_idx.contains("__fn_slot_drop")
 	) {
 		dfid := declare_local_void1(c, "ms_fn___fn_slot_drop")
 		cfid := register_copy_fn(c, dt, ty)
 		define_type_desc_glue(
-			c,
-			did,
-			lay.size,
-			lay.align,
-			10,
-			false,
-			0,
-			false,
-			0,
-			true,
-			dfid,
-			true,
-			cfid,
+			c, did, lay.size, lay.align, 10, false, 0, false, 0, true, dfid, true, cfid
 		)
 	} else if ty >= MIR_TY_NULLABLE_BASE {
 		inner := ty - MIR_TY_NULLABLE_BASE
@@ -470,43 +423,13 @@ fn ensure_extra_desc(c UInt64, module MirModule, var dt ClDataTable, ty UInt32) 
 			dfid := dt.drop_fns.get(ty) or 0
 			cfid := dt.copy_fns.get(ty) or 0
 			define_type_desc_glue(
-				c,
-				did,
-				lay.size,
-				lay.align,
-				10,
-				false,
-				0,
-				false,
-				0,
-				true,
-				dfid,
-				true,
-				cfid,
-				true,
-				efid,
-				true,
-				hfid,
+				c, did, lay.size, lay.align, 10, false, 0, false, 0, true, dfid, true,
+				cfid, true, efid, true, hfid
 			)
 		} else {
 			define_type_desc_glue(
-				c,
-				did,
-				lay.size,
-				lay.align,
-				6,
-				false,
-				0,
-				false,
-				0,
-				false,
-				0,
-				false,
-				0,
-				true,
-				efid,
-				true,
-				hfid,
+				c, did, lay.size, lay.align, 6, false, 0, false, 0, false, 0, false, 0,
+				true, efid, true, hfid
 			)
 		}
 	} else if ty >= MIR_TY_RESULT_BASE and type_needs_drop(module, ty) {
@@ -515,19 +438,7 @@ fn ensure_extra_desc(c UInt64, module MirModule, var dt ClDataTable, ty UInt32) 
 		dfid := dt.drop_fns.get(ty) or 0
 		cfid := dt.copy_fns.get(ty) or 0
 		define_type_desc_glue(
-			c,
-			did,
-			lay.size,
-			lay.align,
-			10,
-			false,
-			0,
-			false,
-			0,
-			true,
-			dfid,
-			true,
-			cfid,
+			c, did, lay.size, lay.align, 10, false, 0, false, 0, true, dfid, true, cfid
 		)
 	} else {
 		define_type_desc(c, did, lay.size, lay.align, 6, false, 0, false, 0)
@@ -538,11 +449,7 @@ fn ensure_extra_desc(c UInt64, module MirModule, var dt ClDataTable, ty UInt32) 
 // its result. A table repeats the members of the tables nested in it, so each default
 // function gets one wrapper for the whole module.
 fn shape_default_wrapper(
-	c UInt64,
-	var dt ClDataTable,
-	sb ShapeBuild,
-	mi,
-	thunk Int,
+	c UInt64, var dt ClDataTable, sb ShapeBuild, mi, thunk Int
 ) UInt32 {
 	target := (thunk - 1).to_uint32() or 0
 	existing := dt.shape_default_fns.get(target)
@@ -565,33 +472,14 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 	empty_i64 List[Int] := []
 	empty_bytes := "".view_bytes()
 	var dt = ClDataTable(
-		str_data: Map[String, UInt32](),
-		list_data: Map[String, UInt32](),
-		nl_bytes_id: 0,
-		nl_str_id: 0,
-		err_prefix_id: 0,
-		err_nl_id: 0,
-		desc_int: 0,
-		desc_bool: 0,
-		desc_string: 0,
-		desc_bytes: 0,
-		desc_float: 0,
-		desc_float32: 0,
-		desc_i8: 0,
-		desc_i16: 0,
-		desc_i32: 0,
-		desc_structs: [],
-		desc_enums: [],
-		desc_lists: [],
-		desc_maps: [],
-		desc_extra: Map[UInt32, UInt32](),
-		drop_fns: Map[UInt32, UInt32](),
-		copy_fns: Map[UInt32, UInt32](),
-		glue_tys: [],
-		vtables: [],
-		vtable_map: Map[String, UInt32](),
-		shape_data: Map[UInt32, UInt32](),
-		fn_name_to_idx: build_fn_name_to_idx(module),
+		str_data: Map[String, UInt32](), list_data: Map[String, UInt32](),
+		nl_bytes_id: 0, nl_str_id: 0, err_prefix_id: 0, err_nl_id: 0, desc_int: 0,
+		desc_bool: 0, desc_string: 0, desc_bytes: 0, desc_float: 0, desc_float32: 0,
+		desc_i8: 0, desc_i16: 0, desc_i32: 0, desc_structs: [], desc_enums: [],
+		desc_lists: [], desc_maps: [], desc_extra: Map[UInt32, UInt32](),
+		drop_fns: Map[UInt32, UInt32](), copy_fns: Map[UInt32, UInt32](), glue_tys: [],
+		vtables: [], vtable_map: Map[String, UInt32](),
+		shape_data: Map[UInt32, UInt32](), fn_name_to_idx: build_fn_name_to_idx(module)
 	)
 
 	if module.uses_runtime {
@@ -599,15 +487,7 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 		nl_raw := "\n".view_bytes()
 		dt.nl_bytes_id = ms_cl_declare_data(c, ".ms_nl_bytes", CL_LOCAL, false, false)
 		ms_cl_define_data(
-			c,
-			dt.nl_bytes_id,
-			nl_raw,
-			1,
-			1,
-			empty_u32,
-			empty_u32,
-			empty_u32,
-			empty_i64,
+			c, dt.nl_bytes_id, nl_raw, 1, 1, empty_u32, empty_u32, empty_u32, empty_i64
 		)
 		dt.nl_str_id = ms_cl_declare_data(c, ".ms_nl", CL_LOCAL, false, false)
 
@@ -626,77 +506,35 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 		nl_targets List[UInt32] := [dt.nl_bytes_id]
 		nl_addends List[Int] := [0]
 		ms_cl_define_data(
-			c,
-			dt.nl_str_id,
-			Bytes(nl_hdr),
-			16,
-			8,
-			nl_offs,
-			nl_kinds,
-			nl_targets,
-			nl_addends,
+			c, dt.nl_str_id, Bytes(nl_hdr), 16, 8, nl_offs, nl_kinds, nl_targets,
+			nl_addends
 		)
 		dt.err_prefix_id = ms_cl_declare_data(
-			c,
-			".ms_err_prefix",
-			CL_LOCAL,
-			false,
-			false,
+			c, ".ms_err_prefix", CL_LOCAL, false, false
 		)
 		ms_cl_define_data(
-			c,
-			dt.err_prefix_id,
-			"error: ".view_bytes(),
-			7,
-			1,
-			empty_u32,
-			empty_u32,
-			empty_u32,
-			empty_i64,
+			c, dt.err_prefix_id, "error: ".view_bytes(), 7, 1, empty_u32, empty_u32,
+			empty_u32, empty_i64
 		)
 		dt.err_nl_id = ms_cl_declare_data(c, ".ms_err_nl", CL_LOCAL, false, false)
 		ms_cl_define_data(
-			c,
-			dt.err_nl_id,
-			nl_raw,
-			1,
-			1,
-			empty_u32,
-			empty_u32,
-			empty_u32,
-			empty_i64,
+			c, dt.err_nl_id, nl_raw, 1, 1, empty_u32, empty_u32, empty_u32, empty_i64
 		)
 
 		// Builtin imported type descriptors
 		dt.desc_int = ms_cl_declare_data(c, "msrt_desc_int", CL_IMPORT, false, false)
 		dt.desc_bool = ms_cl_declare_data(c, "msrt_desc_bool", CL_IMPORT, false, false)
 		dt.desc_string = ms_cl_declare_data(
-			c,
-			"msrt_desc_string",
-			CL_IMPORT,
-			false,
-			false,
+			c, "msrt_desc_string", CL_IMPORT, false, false
 		)
 		dt.desc_bytes = ms_cl_declare_data(
-			c,
-			"msrt_desc_bytes",
-			CL_IMPORT,
-			false,
-			false,
+			c, "msrt_desc_bytes", CL_IMPORT, false, false
 		)
 		dt.desc_float = ms_cl_declare_data(
-			c,
-			"msrt_desc_float",
-			CL_IMPORT,
-			false,
-			false,
+			c, "msrt_desc_float", CL_IMPORT, false, false
 		)
 		dt.desc_float32 = ms_cl_declare_data(
-			c,
-			"msrt_desc_float32",
-			CL_IMPORT,
-			false,
-			false,
+			c, "msrt_desc_float32", CL_IMPORT, false, false
 		)
 
 		// Local POD type descriptors
@@ -727,19 +565,7 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 					dfid := declare_local_void1(c, f"ms_fn_{idrop}")
 					cfid := declare_local_void2(c, f"ms_fn_{icopy}")
 					define_type_desc_glue(
-						c,
-						did,
-						16,
-						8,
-						10,
-						false,
-						0,
-						false,
-						0,
-						true,
-						dfid,
-						true,
-						cfid,
+						c, did, 16, 8, 10, false, 0, false, 0, true, dfid, true, cfid
 					)
 				} else {
 					define_type_desc(c, did, 16, 8, 6, false, 0, false, 0)
@@ -764,23 +590,8 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 					dt.hash_fns.get(sty) or 0
 				}
 				define_type_desc_glue(
-					c,
-					did,
-					sz,
-					al,
-					5,
-					false,
-					0,
-					false,
-					0,
-					false,
-					0,
-					false,
-					0,
-					true,
-					eq_fid,
-					true,
-					hash_fid,
+					c, did, sz, al, 5, false, 0, false, 0, false, 0, false, 0, true,
+					eq_fid, true, hash_fid
 				)
 			} else {
 				has_eq := st.eq_hook_fn != 0
@@ -808,43 +619,13 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 						dt.hash_fns.get(sty) or 0
 					}
 					define_type_desc_glue(
-						c,
-						did,
-						sz,
-						al,
-						10,
-						false,
-						0,
-						false,
-						0,
-						true,
-						dfid,
-						true,
-						cfid,
-						true,
-						efid,
-						true,
-						hfid,
+						c, did, sz, al, 10, false, 0, false, 0, true, dfid, true, cfid,
+						true, efid, true, hfid
 					)
 				} else {
 					define_type_desc_glue(
-						c,
-						did,
-						sz,
-						al,
-						6,
-						false,
-						0,
-						false,
-						0,
-						false,
-						0,
-						false,
-						0,
-						has_eq,
-						eq_fid,
-						has_hash,
-						hash_fid,
+						c, did, sz, al, 6, false, 0, false, 0, false, 0, false, 0,
+						has_eq, eq_fid, has_hash, hash_fid
 					)
 				}
 			}
@@ -881,43 +662,13 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 					dt.hash_fns.get(ety) or 0
 				}
 				define_type_desc_glue(
-					c,
-					did,
-					lay.size,
-					lay.align,
-					10,
-					false,
-					0,
-					false,
-					0,
-					true,
-					dfid,
-					true,
-					cfid,
-					true,
-					efid,
-					true,
-					hfid,
+					c, did, lay.size, lay.align, 10, false, 0, false, 0, true, dfid,
+					true, cfid, true, efid, true, hfid
 				)
 			} else {
 				define_type_desc_glue(
-					c,
-					did,
-					lay.size,
-					lay.align,
-					6,
-					false,
-					0,
-					false,
-					0,
-					false,
-					0,
-					false,
-					0,
-					has_eq,
-					eq_fid,
-					has_hash,
-					hash_fid,
+					c, did, lay.size, lay.align, 6, false, 0, false, 0, false, 0, false,
+					0, has_eq, eq_fid, has_hash, hash_fid
 				)
 			}
 		}
@@ -945,10 +696,7 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 		}
 		for pi in 0..module.promise_inners.length() {
 			ensure_extra_desc(
-				c,
-				module,
-				dt,
-				MIR_TY_PROMISE_BASE + (pi.to_uint32() or 0),
+				c, module, dt, MIR_TY_PROMISE_BASE + (pi.to_uint32() or 0)
 			)
 		}
 
@@ -967,22 +715,14 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 		for li in 0..module.list_elems.length() {
 			dt.desc_lists.append(
 				ms_cl_declare_data(
-					c,
-					f".desc_list.{li}",
-					CL_LOCAL,
-					false,
-					false,
+					c, f".desc_list.{li}", CL_LOCAL, false, false
 				)
 			)
 		}
 		for mi in 0..module.map_keys.length() {
 			dt.desc_maps.append(
 				ms_cl_declare_data(
-					c,
-					f".desc_map.{mi}",
-					CL_LOCAL,
-					false,
-					false,
+					c, f".desc_map.{mi}", CL_LOCAL, false, false
 				)
 			)
 		}
@@ -1007,36 +747,17 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 				raw := s.view_bytes()
 				n := raw.length().to_uint32() or 0
 				did := ms_cl_declare_data(
-					c,
-					f".str.{f_idx}.{s_idx}",
-					CL_LOCAL,
-					false,
-					false,
+					c, f".str.{f_idx}.{s_idx}", CL_LOCAL, false, false
 				)
 
 				if n == 0 {
 					ms_cl_define_data(
-						c,
-						did,
-						empty_bytes,
-						1,
-						1,
-						empty_u32,
-						empty_u32,
-						empty_u32,
-						empty_i64,
+						c, did, empty_bytes, 1, 1, empty_u32, empty_u32, empty_u32,
+						empty_i64
 					)
 				} else {
 					ms_cl_define_data(
-						c,
-						did,
-						raw,
-						n,
-						1,
-						empty_u32,
-						empty_u32,
-						empty_u32,
-						empty_i64,
+						c, did, raw, n, 1, empty_u32, empty_u32, empty_u32, empty_i64
 					)
 				}
 
@@ -1052,15 +773,8 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 				size := raw.length().to_uint32() or 0
 				did := ms_cl_declare_data(c, f".lc.{f_idx}.{k}", CL_LOCAL, false, false)
 				ms_cl_define_data(
-					c,
-					did,
-					Bytes(raw),
-					size,
-					8,
-					empty_u32,
-					empty_u32,
-					empty_u32,
-					empty_i64,
+					c, did, Bytes(raw), size, 8, empty_u32, empty_u32, empty_u32,
+					empty_i64
 				)
 				dt.list_data[f"{f_idx}_{k}"] = did
 			}
@@ -1090,10 +804,7 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 				mf := module.funcs[iface.iface_methods[mi].to_int()]
 				tsig := declare_thunk_sig(c, module, mf)
 				tfn := ms_cl_declare_func(
-					c,
-					f".thunk.{cty}.{isid}.{mi}",
-					tsig,
-					CL_LOCAL,
+					c, f".thunk.{cty}.{isid}.{mi}", tsig, CL_LOCAL
 				)
 				thunk_ids.append(tfn)
 				roffs.append((mi * 8).to_uint32() or 0)
@@ -1143,22 +854,10 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 
 			vlen UInt32 := ((nm + 4) * 8).to_uint32() or 32
 			vid := ms_cl_declare_data(
-				c,
-				f".vtable.{cty}.{isid}",
-				CL_LOCAL,
-				false,
-				false,
+				c, f".vtable.{cty}.{isid}", CL_LOCAL, false, false
 			)
 			ms_cl_define_data(
-				c,
-				vid,
-				empty_bytes,
-				vlen,
-				8,
-				roffs,
-				rkinds,
-				rtargets,
-				raddends,
+				c, vid, empty_bytes, vlen, 8, roffs, rkinds, rtargets, raddends
 			)
 			dt.vtable_map[key] = vid
 			dt.vtables.append(ClIfaceVtable(cty, isid, vid, thunk_ids))
@@ -1179,9 +878,7 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 			if not callee.is_extern { continue }
 
 			kinds := described_kinds(module, callee.name)
-			if not kinds.contains(
-				NS_SHAPE
-			) { continue }
+			if not kinds.contains(NS_SHAPE) { continue }
 
 			addr_idx := shape_addr_in_param(kinds)
 			st := if addr_idx >= 0 and addr_idx < callee.param_count.to_int() {
@@ -1205,15 +902,8 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 		img_id := ms_cl_declare_data(c, f".shape.image.{st}", CL_LOCAL, false, false)
 		img_len := img_raw.length().to_uint32() or 0
 		ms_cl_define_data(
-			c,
-			img_id,
-			Bytes(img_raw),
-			img_len,
-			8,
-			empty_u32,
-			empty_u32,
-			empty_u32,
-			empty_i64,
+			c, img_id, Bytes(img_raw), img_len, 8, empty_u32, empty_u32, empty_u32,
+			empty_i64
 		)
 
 		var h_roffs = List[UInt32]()
@@ -1232,10 +922,8 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 					h_rtargets.append(type_desc_data_id(dt, t))
 					h_raddends.append(0)
 				} else if (
-					sb.shapes[at].kind == SK_LIST
-					or sb.shapes[at].kind == SK_MAP
-					or sb.shapes[at].kind == SK_SET
-					or sb.shapes[at].kind == SK_RECORD
+					sb.shapes[at].kind == SK_LIST or sb.shapes[at].kind == SK_MAP
+					or sb.shapes[at].kind == SK_SET or sb.shapes[at].kind == SK_RECORD
 					or sb.shapes[at].kind == SK_ALTERNATIVE
 				) {
 					h_roffs.append((at * 40).to_uint32() or 0)
@@ -1292,15 +980,8 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 		hooks_len UInt32 := (sb.shapes.length() * 40).to_uint32() or 40
 		hooks_id := ms_cl_declare_data(c, f".shape.hooks.{st}", CL_LOCAL, false, false)
 		ms_cl_define_data(
-			c,
-			hooks_id,
-			empty_bytes,
-			hooks_len,
-			8,
-			h_roffs,
-			h_rkinds,
-			h_rtargets,
-			h_raddends,
+			c, hooks_id, empty_bytes, hooks_len, 8, h_roffs, h_rkinds, h_rtargets,
+			h_raddends
 		)
 
 		var d_roffs = List[UInt32]()
@@ -1337,22 +1018,11 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 
 		if has_defaults {
 			defs_id := ms_cl_declare_data(
-				c,
-				f".shape.defaults.{st}",
-				CL_LOCAL,
-				false,
-				false,
+				c, f".shape.defaults.{st}", CL_LOCAL, false, false
 			)
 			ms_cl_define_data(
-				c,
-				defs_id,
-				empty_bytes,
-				(sb.members.length() * 8).to_uint32() or 0,
-				8,
-				d_roffs,
-				d_rkinds,
-				d_rtargets,
-				d_raddends,
+				c, defs_id, empty_bytes, (sb.members.length() * 8).to_uint32() or 0, 8,
+				d_roffs, d_rkinds, d_rtargets, d_raddends
 			)
 			t_roffs.append(16)
 			t_rkinds.append(CL_RELOC_DATA)
@@ -1362,15 +1032,7 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 
 		tbl_id := ms_cl_declare_data(c, f".shape.{st}", CL_LOCAL, false, false)
 		ms_cl_define_data(
-			c,
-			tbl_id,
-			empty_bytes,
-			24,
-			8,
-			t_roffs,
-			t_rkinds,
-			t_rtargets,
-			t_raddends,
+			c, tbl_id, empty_bytes, 24, 8, t_roffs, t_rkinds, t_rtargets, t_raddends
 		)
 		dt.shape_data[st] = tbl_id
 	}
@@ -1390,10 +1052,7 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 		ms_cl_sig_param(c, tsig, CL_I64, CL_EXT_NONE)
 		ms_cl_sig_ret(c, tsig, CL_I8, CL_EXT_NONE)
 		dt.json_parse_tree_fn = ms_cl_declare_func(
-			c,
-			"msstd_json_parse_tree",
-			tsig,
-			CL_IMPORT,
+			c, "msstd_json_parse_tree", tsig, CL_IMPORT
 		)
 	}
 
@@ -1401,32 +1060,13 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 }
 
 fn empty_cl_data_table() ClDataTable => ClDataTable(
-	str_data: Map[String, UInt32](),
-	list_data: Map[String, UInt32](),
-	nl_bytes_id: 0,
-	nl_str_id: 0,
-	err_prefix_id: 0,
-	err_nl_id: 0,
-	desc_int: 0,
-	desc_bool: 0,
-	desc_string: 0,
-	desc_bytes: 0,
-	desc_float: 0,
-	desc_float32: 0,
-	desc_i8: 0,
-	desc_i16: 0,
-	desc_i32: 0,
-	desc_structs: [],
-	desc_enums: [],
-	desc_lists: [],
-	desc_maps: [],
-	desc_extra: Map[UInt32, UInt32](),
-	drop_fns: Map[UInt32, UInt32](),
-	copy_fns: Map[UInt32, UInt32](),
-	glue_tys: [],
-	vtables: [],
-	vtable_map: Map[String, UInt32](),
-	shape_data: Map[UInt32, UInt32](),
+	str_data: Map[String, UInt32](), list_data: Map[String, UInt32](), nl_bytes_id: 0,
+	nl_str_id: 0, err_prefix_id: 0, err_nl_id: 0, desc_int: 0, desc_bool: 0,
+	desc_string: 0, desc_bytes: 0, desc_float: 0, desc_float32: 0, desc_i8: 0,
+	desc_i16: 0, desc_i32: 0, desc_structs: [], desc_enums: [], desc_lists: [],
+	desc_maps: [], desc_extra: Map[UInt32, UInt32](), drop_fns: Map[UInt32, UInt32](),
+	copy_fns: Map[UInt32, UInt32](), glue_tys: [], vtables: [],
+	vtable_map: Map[String, UInt32](), shape_data: Map[UInt32, UInt32]()
 )
 
 fn plan_fn_sym(plan MirCguPlan, name String) String {
@@ -1459,8 +1099,7 @@ fn has_boxed_vtable(module MirModule, cty, isid UInt32) Bool {
 
 		for i in 0..f.ops.length() {
 			if (
-				f.ops[i] == MOP_IFACE_BOX
-				and f.tys[f.a[i].to_int()] == cty
+				f.ops[i] == MOP_IFACE_BOX and f.tys[f.a[i].to_int()] == cty
 				and f.b[i] == isid
 			) {
 				return true
@@ -1472,10 +1111,7 @@ fn has_boxed_vtable(module MirModule, cty, isid UInt32) Bool {
 }
 
 fn declare_import_hook_fn(
-	c UInt64,
-	module MirModule,
-	plan MirCguPlan,
-	fn_idx1 UInt32,
+	c UInt64, module MirModule, plan MirCguPlan, fn_idx1 UInt32
 ) UInt32 {
 	if fn_idx1 == 0 { return 0 }
 
@@ -1486,12 +1122,8 @@ fn declare_import_hook_fn(
 }
 
 fn ensure_extra_desc_common(
-	c UInt64,
-	module MirModule,
-	plan MirCguPlan,
-	var dt ClDataTable,
-	var defined_tds Map[String, UInt32],
-	ty UInt32,
+	c UInt64, module MirModule, plan MirCguPlan, var dt ClDataTable,
+	var defined_tds Map[String, UInt32], ty UInt32
 ) Void {
 	if ty < MIR_TY_PROMISE_BASE { return }
 	if dt.desc_extra.contains(ty) { return }
@@ -1510,26 +1142,13 @@ fn ensure_extra_desc_common(
 	dt.desc_extra[ty] = did
 
 	if (
-		ty >= MIR_TY_FN_BASE
-		and ty < MIR_TY_RESULT_BASE
+		ty >= MIR_TY_FN_BASE and ty < MIR_TY_RESULT_BASE
 		and dt.fn_name_to_idx.contains("__fn_slot_drop")
 	) {
 		dfid := declare_import_void1(c, plan_fn_sym(plan, "__fn_slot_drop"))
 		cfid := register_copy_fn(c, dt, ty)
 		define_type_desc_glue(
-			c,
-			did,
-			lay.size,
-			lay.align,
-			10,
-			false,
-			0,
-			false,
-			0,
-			true,
-			dfid,
-			true,
-			cfid,
+			c, did, lay.size, lay.align, 10, false, 0, false, 0, true, dfid, true, cfid
 		)
 	} else if ty >= MIR_TY_NULLABLE_BASE {
 		inner := ty - MIR_TY_NULLABLE_BASE
@@ -1547,43 +1166,13 @@ fn ensure_extra_desc_common(
 			dfid := dt.drop_fns.get(ty) or 0
 			cfid := dt.copy_fns.get(ty) or 0
 			define_type_desc_glue(
-				c,
-				did,
-				lay.size,
-				lay.align,
-				10,
-				false,
-				0,
-				false,
-				0,
-				true,
-				dfid,
-				true,
-				cfid,
-				true,
-				efid,
-				true,
-				hfid,
+				c, did, lay.size, lay.align, 10, false, 0, false, 0, true, dfid, true,
+				cfid, true, efid, true, hfid
 			)
 		} else {
 			define_type_desc_glue(
-				c,
-				did,
-				lay.size,
-				lay.align,
-				6,
-				false,
-				0,
-				false,
-				0,
-				false,
-				0,
-				false,
-				0,
-				true,
-				efid,
-				true,
-				hfid,
+				c, did, lay.size, lay.align, 6, false, 0, false, 0, false, 0, false, 0,
+				true, efid, true, hfid
 			)
 		}
 	} else if ty >= MIR_TY_RESULT_BASE {
@@ -1602,19 +1191,8 @@ fn ensure_extra_desc_common(
 			dfid := dt.drop_fns.get(ty) or 0
 			cfid := dt.copy_fns.get(ty) or 0
 			define_type_desc_glue(
-				c,
-				did,
-				lay.size,
-				lay.align,
-				10,
-				false,
-				0,
-				false,
-				0,
-				true,
-				dfid,
-				true,
-				cfid,
+				c, did, lay.size, lay.align, 10, false, 0, false, 0, true, dfid, true,
+				cfid
 			)
 		} else {
 			define_type_desc(c, did, lay.size, lay.align, 6, false, 0, false, 0)
@@ -1628,9 +1206,7 @@ fn ensure_extra_desc_common(
 // descriptors (`ms_td_*`), exported interface vtables (`ms_vt_*`), exported shape
 // tables (`ms_sh_*`), and local error strings.
 export fn emit_static_data_common(
-	c UInt64,
-	module MirModule,
-	plan MirCguPlan,
+	c UInt64, module MirModule, plan MirCguPlan
 ) ClDataTable {
 	empty_u32 List[UInt32] := []
 	empty_i64 List[Int] := []
@@ -1643,64 +1219,29 @@ export fn emit_static_data_common(
 	if module.uses_runtime {
 		nl_raw := "\n".view_bytes()
 		dt.err_prefix_id = ms_cl_declare_data(
-			c,
-			".ms_err_prefix",
-			CL_LOCAL,
-			false,
-			false,
+			c, ".ms_err_prefix", CL_LOCAL, false, false
 		)
 		ms_cl_define_data(
-			c,
-			dt.err_prefix_id,
-			"error: ".view_bytes(),
-			7,
-			1,
-			empty_u32,
-			empty_u32,
-			empty_u32,
-			empty_i64,
+			c, dt.err_prefix_id, "error: ".view_bytes(), 7, 1, empty_u32, empty_u32,
+			empty_u32, empty_i64
 		)
 		dt.err_nl_id = ms_cl_declare_data(c, ".ms_err_nl", CL_LOCAL, false, false)
 		ms_cl_define_data(
-			c,
-			dt.err_nl_id,
-			nl_raw,
-			1,
-			1,
-			empty_u32,
-			empty_u32,
-			empty_u32,
-			empty_i64,
+			c, dt.err_nl_id, nl_raw, 1, 1, empty_u32, empty_u32, empty_u32, empty_i64
 		)
 		dt.desc_int = ms_cl_declare_data(c, "msrt_desc_int", CL_IMPORT, false, false)
 		dt.desc_bool = ms_cl_declare_data(c, "msrt_desc_bool", CL_IMPORT, false, false)
 		dt.desc_string = ms_cl_declare_data(
-			c,
-			"msrt_desc_string",
-			CL_IMPORT,
-			false,
-			false,
+			c, "msrt_desc_string", CL_IMPORT, false, false
 		)
 		dt.desc_bytes = ms_cl_declare_data(
-			c,
-			"msrt_desc_bytes",
-			CL_IMPORT,
-			false,
-			false,
+			c, "msrt_desc_bytes", CL_IMPORT, false, false
 		)
 		dt.desc_float = ms_cl_declare_data(
-			c,
-			"msrt_desc_float",
-			CL_IMPORT,
-			false,
-			false,
+			c, "msrt_desc_float", CL_IMPORT, false, false
 		)
 		dt.desc_float32 = ms_cl_declare_data(
-			c,
-			"msrt_desc_float32",
-			CL_IMPORT,
-			false,
-			false,
+			c, "msrt_desc_float32", CL_IMPORT, false, false
 		)
 		dt.desc_i8 = ms_cl_declare_data(c, "ms_td_i8", CL_EXPORT, false, false)
 		define_type_desc(c, dt.desc_i8, 1, 1, 6, false, 0, false, 0)
@@ -1742,19 +1283,7 @@ export fn emit_static_data_common(
 					dfid := declare_import_void1(c, plan_fn_sym(plan, idrop))
 					cfid := declare_import_void2(c, plan_fn_sym(plan, icopy))
 					define_type_desc_glue(
-						c,
-						did,
-						16,
-						8,
-						10,
-						false,
-						0,
-						false,
-						0,
-						true,
-						dfid,
-						true,
-						cfid,
+						c, did, 16, 8, 10, false, 0, false, 0, true, dfid, true, cfid
 					)
 				} else {
 					define_type_desc(c, did, 16, 8, 6, false, 0, false, 0)
@@ -1777,23 +1306,8 @@ export fn emit_static_data_common(
 					dt.hash_fns.get(sty) or 0
 				}
 				define_type_desc_glue(
-					c,
-					did,
-					sz,
-					al,
-					5,
-					false,
-					0,
-					false,
-					0,
-					false,
-					0,
-					false,
-					0,
-					true,
-					eq_fid,
-					true,
-					hash_fid,
+					c, did, sz, al, 5, false, 0, false, 0, false, 0, false, 0, true,
+					eq_fid, true, hash_fid
 				)
 			} else {
 				has_eq := st.eq_hook_fn != 0
@@ -1820,43 +1334,13 @@ export fn emit_static_data_common(
 						dt.hash_fns.get(sty) or 0
 					}
 					define_type_desc_glue(
-						c,
-						did,
-						sz,
-						al,
-						10,
-						false,
-						0,
-						false,
-						0,
-						true,
-						dfid,
-						true,
-						cfid,
-						true,
-						efid,
-						true,
-						hfid,
+						c, did, sz, al, 10, false, 0, false, 0, true, dfid, true, cfid,
+						true, efid, true, hfid
 					)
 				} else {
 					define_type_desc_glue(
-						c,
-						did,
-						sz,
-						al,
-						6,
-						false,
-						0,
-						false,
-						0,
-						false,
-						0,
-						false,
-						0,
-						has_eq,
-						eq_fid,
-						has_hash,
-						hash_fid,
+						c, did, sz, al, 6, false, 0, false, 0, false, 0, false, 0,
+						has_eq, eq_fid, has_hash, hash_fid
 					)
 				}
 			}
@@ -1902,43 +1386,13 @@ export fn emit_static_data_common(
 					dt.hash_fns.get(ety) or 0
 				}
 				define_type_desc_glue(
-					c,
-					did,
-					lay.size,
-					lay.align,
-					10,
-					false,
-					0,
-					false,
-					0,
-					true,
-					dfid,
-					true,
-					cfid,
-					true,
-					efid,
-					true,
-					hfid,
+					c, did, lay.size, lay.align, 10, false, 0, false, 0, true, dfid,
+					true, cfid, true, efid, true, hfid
 				)
 			} else {
 				define_type_desc_glue(
-					c,
-					did,
-					lay.size,
-					lay.align,
-					6,
-					false,
-					0,
-					false,
-					0,
-					false,
-					0,
-					false,
-					0,
-					has_eq,
-					eq_fid,
-					has_hash,
-					hash_fid,
+					c, did, lay.size, lay.align, 6, false, 0, false, 0, false, 0, false,
+					0, has_eq, eq_fid, has_hash, hash_fid
 				)
 			}
 		}
@@ -1964,12 +1418,8 @@ export fn emit_static_data_common(
 		}
 		for pi in 0..module.promise_inners.length() {
 			ensure_extra_desc_common(
-				c,
-				module,
-				plan,
-				dt,
-				defined_tds,
-				MIR_TY_PROMISE_BASE + (pi.to_uint32() or 0),
+				c, module, plan, dt, defined_tds,
+				MIR_TY_PROMISE_BASE + (pi.to_uint32() or 0)
 			)
 		}
 
@@ -1992,9 +1442,7 @@ export fn emit_static_data_common(
 
 		for li in 0..module.list_elems.length() {
 			sym := cgu_type_desc_sym(
-				module,
-				plan,
-				MIR_TY_LIST_BASE + (li.to_uint32() or 0),
+				module, plan, MIR_TY_LIST_BASE + (li.to_uint32() or 0)
 			)
 			existing := defined_tds.get(sym)
 
@@ -2013,9 +1461,7 @@ export fn emit_static_data_common(
 
 		for mi in 0..module.map_keys.length() {
 			sym := cgu_type_desc_sym(
-				module,
-				plan,
-				MIR_TY_MAP_BASE + (mi.to_uint32() or 0),
+				module, plan, MIR_TY_MAP_BASE + (mi.to_uint32() or 0)
 			)
 			existing := defined_tds.get(sym)
 
@@ -2072,10 +1518,7 @@ export fn emit_static_data_common(
 				mf := module.funcs[iface.iface_methods[mi].to_int()]
 				tsig := declare_thunk_sig(c, module, mf)
 				tfn := ms_cl_declare_func(
-					c,
-					f".thunk.{cty}.{isid}.{mi}",
-					tsig,
-					CL_LOCAL,
+					c, f".thunk.{cty}.{isid}.{mi}", tsig, CL_LOCAL
 				)
 				thunk_ids.append(tfn)
 				roffs.append((mi * 8).to_uint32() or 0)
@@ -2126,15 +1569,7 @@ export fn emit_static_data_common(
 			vlen UInt32 := ((nm + 4) * 8).to_uint32() or 32
 			vid := ms_cl_declare_data(c, vt_sym, CL_EXPORT, false, false)
 			ms_cl_define_data(
-				c,
-				vid,
-				empty_bytes,
-				vlen,
-				8,
-				roffs,
-				rkinds,
-				rtargets,
-				raddends,
+				c, vid, empty_bytes, vlen, 8, roffs, rkinds, rtargets, raddends
 			)
 			dt.vtable_map[f"{cty}_{isid}"] = vid
 			dt.vtables.append(ClIfaceVtable(cty, isid, vid, thunk_ids))
@@ -2154,9 +1589,7 @@ export fn emit_static_data_common(
 			if not callee.is_extern { continue }
 
 			kinds := described_kinds(module, callee.name)
-			if not kinds.contains(
-				NS_SHAPE
-			) { continue }
+			if not kinds.contains(NS_SHAPE) { continue }
 
 			addr_idx := shape_addr_in_param(kinds)
 			st := if addr_idx >= 0 and addr_idx < callee.param_count.to_int() {
@@ -2186,15 +1619,8 @@ export fn emit_static_data_common(
 		img_id := ms_cl_declare_data(c, f".shape.image.{st}", CL_LOCAL, false, false)
 		img_len := img_raw.length().to_uint32() or 0
 		ms_cl_define_data(
-			c,
-			img_id,
-			Bytes(img_raw),
-			img_len,
-			8,
-			empty_u32,
-			empty_u32,
-			empty_u32,
-			empty_i64,
+			c, img_id, Bytes(img_raw), img_len, 8, empty_u32, empty_u32, empty_u32,
+			empty_i64
 		)
 
 		var h_roffs = List[UInt32]()
@@ -2213,10 +1639,8 @@ export fn emit_static_data_common(
 					h_rtargets.append(type_desc_data_id(dt, t))
 					h_raddends.append(0)
 				} else if (
-					sb.shapes[at].kind == SK_LIST
-					or sb.shapes[at].kind == SK_MAP
-					or sb.shapes[at].kind == SK_SET
-					or sb.shapes[at].kind == SK_RECORD
+					sb.shapes[at].kind == SK_LIST or sb.shapes[at].kind == SK_MAP
+					or sb.shapes[at].kind == SK_SET or sb.shapes[at].kind == SK_RECORD
 					or sb.shapes[at].kind == SK_ALTERNATIVE
 				) {
 					h_roffs.append((at * 40).to_uint32() or 0)
@@ -2276,15 +1700,8 @@ export fn emit_static_data_common(
 		hooks_len UInt32 := (sb.shapes.length() * 40).to_uint32() or 40
 		hooks_id := ms_cl_declare_data(c, f".shape.hooks.{st}", CL_LOCAL, false, false)
 		ms_cl_define_data(
-			c,
-			hooks_id,
-			empty_bytes,
-			hooks_len,
-			8,
-			h_roffs,
-			h_rkinds,
-			h_rtargets,
-			h_raddends,
+			c, hooks_id, empty_bytes, hooks_len, 8, h_roffs, h_rkinds, h_rtargets,
+			h_raddends
 		)
 
 		var d_roffs = List[UInt32]()
@@ -2321,22 +1738,11 @@ export fn emit_static_data_common(
 
 		if has_defaults {
 			defs_id := ms_cl_declare_data(
-				c,
-				f".shape.defaults.{st}",
-				CL_LOCAL,
-				false,
-				false,
+				c, f".shape.defaults.{st}", CL_LOCAL, false, false
 			)
 			ms_cl_define_data(
-				c,
-				defs_id,
-				empty_bytes,
-				(sb.members.length() * 8).to_uint32() or 0,
-				8,
-				d_roffs,
-				d_rkinds,
-				d_rtargets,
-				d_raddends,
+				c, defs_id, empty_bytes, (sb.members.length() * 8).to_uint32() or 0, 8,
+				d_roffs, d_rkinds, d_rtargets, d_raddends
 			)
 			t_roffs.append(16)
 			t_rkinds.append(CL_RELOC_DATA)
@@ -2346,15 +1752,7 @@ export fn emit_static_data_common(
 
 		tbl_id := ms_cl_declare_data(c, sh_sym, CL_EXPORT, false, false)
 		ms_cl_define_data(
-			c,
-			tbl_id,
-			empty_bytes,
-			24,
-			8,
-			t_roffs,
-			t_rkinds,
-			t_rtargets,
-			t_raddends,
+			c, tbl_id, empty_bytes, 24, 8, t_roffs, t_rkinds, t_rtargets, t_raddends
 		)
 		seen_sh[sh_sym.clone()] = tbl_id
 		dt.shape_data[st] = tbl_id
@@ -2378,20 +1776,13 @@ export fn emit_static_data_common(
 			is_tree := (
 				mir_is_result(f.tys[i])
 				and native_symbol(callee.name) == "msstd_json_decode"
-				and is_json_tree(
-					module,
-					result_ok_type(module, f.tys[i]),
-				)
+				and is_json_tree(module, result_ok_type(module, f.tys[i]))
 			)
-			if not is_tree and not kinds.contains(
-				NS_TREE_CTOR
-			) { continue }
+			if not is_tree and not kinds.contains(NS_TREE_CTOR) { continue }
 
 			t := result_ok_type(module, f.tys[i])
 			jsym := cgu_tree_ctor_sym(module, plan, t)
-			if seen_jtc.contains(
-				jsym
-			) or dt.tree_ctor_fns.contains(t) { continue }
+			if seen_jtc.contains(jsym) or dt.tree_ctor_fns.contains(t) { continue }
 
 			seen_jtc.add(jsym.clone())
 
@@ -2408,13 +1799,8 @@ export fn emit_static_data_common(
 }
 
 fn import_cgu_desc_ty(
-	c UInt64,
-	module MirModule,
-	plan MirCguPlan,
-	var dt ClDataTable,
-	var imported Map[String, UInt32],
-	var visited Set[UInt32],
-	ty UInt32,
+	c UInt64, module MirModule, plan MirCguPlan, var dt ClDataTable,
+	var imported Map[String, UInt32], var visited Set[UInt32], ty UInt32
 ) Void {
 	if ty < MIR_TY_STRUCT_BASE { return }
 	if visited.contains(ty) { return }
@@ -2425,9 +1811,7 @@ fn import_cgu_desc_ty(
 	var did UInt32 = 0
 
 	if (
-		not cgu_is_runtime_desc_sym(sym)
-		and sym != "ms_td_i8"
-		and sym != "ms_td_i16"
+		not cgu_is_runtime_desc_sym(sym) and sym != "ms_td_i8" and sym != "ms_td_i16"
 		and sym != "ms_td_i32"
 	) {
 		existing := imported.get(sym)
@@ -2458,35 +1842,17 @@ fn import_cgu_desc_ty(
 
 	if ty >= MIR_TY_NULLABLE_BASE {
 		import_cgu_desc_ty(
-			c,
-			module,
-			plan,
-			dt,
-			imported,
-			visited,
-			ty - MIR_TY_NULLABLE_BASE,
+			c, module, plan, dt, imported, visited, ty - MIR_TY_NULLABLE_BASE
 		)
 		return
 	}
 
 	if mir_is_result(ty) {
 		import_cgu_desc_ty(
-			c,
-			module,
-			plan,
-			dt,
-			imported,
-			visited,
-			mir_result_ok(module, ty),
+			c, module, plan, dt, imported, visited, mir_result_ok(module, ty)
 		)
 		import_cgu_desc_ty(
-			c,
-			module,
-			plan,
-			dt,
-			imported,
-			visited,
-			mir_result_err(module, ty),
+			c, module, plan, dt, imported, visited, mir_result_err(module, ty)
 		)
 		return
 	}
@@ -2497,24 +1863,12 @@ fn import_cgu_desc_ty(
 		idx := (ty - MIR_TY_PROMISE_BASE).to_int()
 		if idx < module.promise_inners.length() {
 			import_cgu_desc_ty(
-				c,
-				module,
-				plan,
-				dt,
-				imported,
-				visited,
-				module.promise_inners[idx],
+				c, module, plan, dt, imported, visited, module.promise_inners[idx]
 			)
 		}
 		if module.error_struct_ty != 0 {
 			import_cgu_desc_ty(
-				c,
-				module,
-				plan,
-				dt,
-				imported,
-				visited,
-				module.error_struct_ty,
+				c, module, plan, dt, imported, visited, module.error_struct_ty
 			)
 		}
 		return
@@ -2524,24 +1878,12 @@ fn import_cgu_desc_ty(
 		idx := (ty - MIR_TY_SET_BASE).to_int()
 		if idx < module.map_keys.length() {
 			import_cgu_desc_ty(
-				c,
-				module,
-				plan,
-				dt,
-				imported,
-				visited,
-				module.map_keys[idx],
+				c, module, plan, dt, imported, visited, module.map_keys[idx]
 			)
 		}
 		if idx < module.map_vals.length() {
 			import_cgu_desc_ty(
-				c,
-				module,
-				plan,
-				dt,
-				imported,
-				visited,
-				module.map_vals[idx],
+				c, module, plan, dt, imported, visited, module.map_vals[idx]
 			)
 		}
 		return
@@ -2551,24 +1893,12 @@ fn import_cgu_desc_ty(
 		idx := (ty - MIR_TY_MAP_BASE).to_int()
 		if idx < module.map_keys.length() {
 			import_cgu_desc_ty(
-				c,
-				module,
-				plan,
-				dt,
-				imported,
-				visited,
-				module.map_keys[idx],
+				c, module, plan, dt, imported, visited, module.map_keys[idx]
 			)
 		}
 		if idx < module.map_vals.length() {
 			import_cgu_desc_ty(
-				c,
-				module,
-				plan,
-				dt,
-				imported,
-				visited,
-				module.map_vals[idx],
+				c, module, plan, dt, imported, visited, module.map_vals[idx]
 			)
 		}
 		return
@@ -2578,13 +1908,7 @@ fn import_cgu_desc_ty(
 		idx := (ty - MIR_TY_LIST_BASE).to_int()
 		if idx < module.list_elems.length() {
 			import_cgu_desc_ty(
-				c,
-				module,
-				plan,
-				dt,
-				imported,
-				visited,
-				module.list_elems[idx],
+				c, module, plan, dt, imported, visited, module.list_elems[idx]
 			)
 		}
 	}
@@ -2594,10 +1918,7 @@ fn import_cgu_desc_ty(
 // `CL_IMPORT` declarations for only the descriptors, vtables, and shape tables referenced
 // by `cgu.func_indices`.
 export fn emit_static_data_cgu(
-	c UInt64,
-	module MirModule,
-	plan MirCguPlan,
-	cgu MirCgu,
+	c UInt64, module MirModule, plan MirCguPlan, cgu MirCgu
 ) ClDataTable {
 	empty_u32 List[UInt32] := []
 	empty_i64 List[Int] := []
@@ -2613,15 +1934,7 @@ export fn emit_static_data_cgu(
 		nl_raw := "\n".view_bytes()
 		dt.nl_bytes_id = ms_cl_declare_data(c, ".ms_nl_bytes", CL_LOCAL, false, false)
 		ms_cl_define_data(
-			c,
-			dt.nl_bytes_id,
-			nl_raw,
-			1,
-			1,
-			empty_u32,
-			empty_u32,
-			empty_u32,
-			empty_i64,
+			c, dt.nl_bytes_id, nl_raw, 1, 1, empty_u32, empty_u32, empty_u32, empty_i64
 		)
 		dt.nl_str_id = ms_cl_declare_data(c, ".ms_nl", CL_LOCAL, false, false)
 
@@ -2631,45 +1944,22 @@ export fn emit_static_data_cgu(
 		push_zeros(nl_hdr, 6)
 		nl_hdr.append(128)
 		ms_cl_define_data(
-			c,
-			dt.nl_str_id,
-			Bytes(nl_hdr),
-			16,
-			8,
-			[0],
-			[CL_RELOC_DATA],
-			[dt.nl_bytes_id],
-			[0],
+			c, dt.nl_str_id, Bytes(nl_hdr), 16, 8, [0], [CL_RELOC_DATA],
+			[dt.nl_bytes_id], [0]
 		)
 		dt.desc_int = ms_cl_declare_data(c, "msrt_desc_int", CL_IMPORT, false, false)
 		dt.desc_bool = ms_cl_declare_data(c, "msrt_desc_bool", CL_IMPORT, false, false)
 		dt.desc_string = ms_cl_declare_data(
-			c,
-			"msrt_desc_string",
-			CL_IMPORT,
-			false,
-			false,
+			c, "msrt_desc_string", CL_IMPORT, false, false
 		)
 		dt.desc_bytes = ms_cl_declare_data(
-			c,
-			"msrt_desc_bytes",
-			CL_IMPORT,
-			false,
-			false,
+			c, "msrt_desc_bytes", CL_IMPORT, false, false
 		)
 		dt.desc_float = ms_cl_declare_data(
-			c,
-			"msrt_desc_float",
-			CL_IMPORT,
-			false,
-			false,
+			c, "msrt_desc_float", CL_IMPORT, false, false
 		)
 		dt.desc_float32 = ms_cl_declare_data(
-			c,
-			"msrt_desc_float32",
-			CL_IMPORT,
-			false,
-			false,
+			c, "msrt_desc_float32", CL_IMPORT, false, false
 		)
 		dt.desc_i8 = ms_cl_declare_data(c, "ms_td_i8", CL_IMPORT, false, false)
 		dt.desc_i16 = ms_cl_declare_data(c, "ms_td_i16", CL_IMPORT, false, false)
@@ -2694,36 +1984,19 @@ export fn emit_static_data_cgu(
 
 				if op == MOP_ENV_CLONE or op == MOP_BOX_COPY_DEEP {
 					import_cgu_desc_ty(
-						c,
-						module,
-						plan,
-						dt,
-						imported_tds,
-						visited,
-						f.b[i],
+						c, module, plan, dt, imported_tds, visited, f.b[i]
 					)
 				} else if op == MOP_CALL {
 					callee := module.funcs[f.a[i].to_int()]
 
 					if callee.is_extern {
 						import_cgu_desc_ty(
-							c,
-							module,
-							plan,
-							dt,
-							imported_tds,
-							visited,
-							callee.ret_type,
+							c, module, plan, dt, imported_tds, visited, callee.ret_type
 						)
 						for p in 0..callee.param_count.to_int() {
 							import_cgu_desc_ty(
-								c,
-								module,
-								plan,
-								dt,
-								imported_tds,
-								visited,
-								callee.local_types[p],
+								c, module, plan, dt, imported_tds, visited,
+								callee.local_types[p]
 							)
 						}
 					}
@@ -2735,36 +2008,17 @@ export fn emit_static_data_cgu(
 				raw := s.view_bytes()
 				n := raw.length().to_uint32() or 0
 				did := ms_cl_declare_data(
-					c,
-					f".str.{local_i}.{s_idx}",
-					CL_LOCAL,
-					false,
-					false,
+					c, f".str.{local_i}.{s_idx}", CL_LOCAL, false, false
 				)
 
 				if n == 0 {
 					ms_cl_define_data(
-						c,
-						did,
-						empty_bytes,
-						1,
-						1,
-						empty_u32,
-						empty_u32,
-						empty_u32,
-						empty_i64,
+						c, did, empty_bytes, 1, 1, empty_u32, empty_u32, empty_u32,
+						empty_i64
 					)
 				} else {
 					ms_cl_define_data(
-						c,
-						did,
-						raw,
-						n,
-						1,
-						empty_u32,
-						empty_u32,
-						empty_u32,
-						empty_i64,
+						c, did, raw, n, 1, empty_u32, empty_u32, empty_u32, empty_i64
 					)
 				}
 
@@ -2779,22 +2033,11 @@ export fn emit_static_data_cgu(
 
 				size := raw.length().to_uint32() or 0
 				did := ms_cl_declare_data(
-					c,
-					f".lc.{local_i}.{k}",
-					CL_LOCAL,
-					false,
-					false,
+					c, f".lc.{local_i}.{k}", CL_LOCAL, false, false
 				)
 				ms_cl_define_data(
-					c,
-					did,
-					Bytes(raw),
-					size,
-					8,
-					empty_u32,
-					empty_u32,
-					empty_u32,
-					empty_i64,
+					c, did, Bytes(raw), size, 8, empty_u32, empty_u32, empty_u32,
+					empty_i64
 				)
 				dt.list_data[f"{f_idx}_{k}"] = did
 			}
@@ -2834,7 +2077,9 @@ export fn emit_static_data_cgu(
 				if (
 					dt.vtable_map.contains(key)
 					or not has_boxed_vtable(module, cty, isid)
-				) { continue }
+				) {
+					continue
+				}
 
 				vt_sym := cgu_vtable_sym(module, plan, cty, isid)
 				existing := imported_vt.get(vt_sym)
@@ -2853,13 +2098,8 @@ export fn emit_static_data_cgu(
 				kinds := described_kinds(module, callee.name)
 				is_tree := (
 					mir_is_result(f.tys[i])
-					and native_symbol(
-						callee.name
-					) == "msstd_json_decode"
-					and is_json_tree(
-						module,
-						result_ok_type(module, f.tys[i]),
-					)
+					and native_symbol(callee.name) == "msstd_json_decode"
+					and is_json_tree(module, result_ok_type(module, f.tys[i]))
 				)
 
 				if is_tree or kinds.contains(NS_TREE_CTOR) {
@@ -2885,9 +2125,7 @@ export fn emit_static_data_cgu(
 					}
 				}
 
-				if not kinds.contains(
-					NS_SHAPE
-				) { continue }
+				if not kinds.contains(NS_SHAPE) { continue }
 
 				addr_idx := shape_addr_in_param(kinds)
 				st := if addr_idx >= 0 and addr_idx < callee.param_count.to_int() {
@@ -2926,10 +2164,7 @@ export fn emit_static_data_cgu(
 		ms_cl_sig_param(c, tsig, CL_I64, CL_EXT_NONE)
 		ms_cl_sig_ret(c, tsig, CL_I8, CL_EXT_NONE)
 		dt.json_parse_tree_fn = ms_cl_declare_func(
-			c,
-			"msstd_json_parse_tree",
-			tsig,
-			CL_IMPORT,
+			c, "msstd_json_parse_tree", tsig, CL_IMPORT
 		)
 	}
 

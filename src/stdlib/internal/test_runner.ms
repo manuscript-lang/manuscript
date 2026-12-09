@@ -70,7 +70,7 @@ fn run_range(
 	middle := (low + high) / 2
 	upper := promise(
 		() => ok(run_range(files, middle, high, selected, results)),
-		options: PromiseOptions(placement: Placement.Spread),
+		options: PromiseOptions(placement: Placement.Spread)
 	)
 	run_range(files, low, middle, selected, results)
 	void upper.wait().get()
@@ -86,7 +86,7 @@ fn run_file(
 	capture := msrt_test_capture_new()
 	result := promise(
 		() => run_captured(files, position, selected, results, capture),
-		options: PromiseOptions(placement: Placement.Spread),
+		options: PromiseOptions(placement: Placement.Spread)
 	).wait()
 
 	if result.is_error() {
@@ -149,46 +149,42 @@ export fn run_plain_file(
 // `after_all`, so a fault in a test still tears the fixture down.
 type FixtureScope[F] {
 	state F
-	after_each, after_all fn(var F) Void!
+	suite Fixture[F]
 	in_test Bool
 }
 
 fn move FixtureScope[F].close() Void! {
 	if self.in_test {
 		self.in_test = false
-		self.after_each(self.state)?
+		self.suite.after_each(self.state)?
 	}
 
-	return self.after_all(self.state)
+	return self.suite.after_all(self.state)
+}
+
+// The hooks and tests of one file that shares a fixture; lowering builds it from the
+// file's `make_fixture` and its `before_all`, `before_each`, `after_each` and
+// `after_all` methods, in this field order.
+type Fixture[F] {
+	make fn() F
+	before_all, before_each, after_each, after_all fn(var F) Void!
+	tests List[fn(var F) Void!]
 }
 
 // Runs a file's tests on one fixture: `make` and `before_all` once, `before_each` and
 // `after_each` around each test, then `after_all`. A hook's error fails (or, kind ESKIP,
 // skips) the tests it guards.
 export fn run_fixture_file[F](
-	file Int,
-	make fn() F,
-	before_all,
-	before_each fn(var F) Void!,
-	move after_each,
-	after_all fn(var F) Void!,
-	tests List[fn(var F) Void!],
-	indices,
-	selected List[Int],
-	results String
+	move suite Fixture[F], file Int, indices, selected List[Int], results String
 ) Void {
-	var scope = FixtureScope[F](
-		state: make(),
-		after_each: after_each,
-		after_all: after_all,
-		in_test: false,
-	)
+	state := suite.make()
+	var scope = FixtureScope[F](state: state, suite: suite, in_test: false)
 	started := monotonic()
 	msrt_test_deadline(true)
 
-	setup := before_all(scope.state)
+	setup := scope.suite.before_all(scope.state)
 
-	for position in 0..tests.length() {
+	for position in 0..scope.suite.tests.length() {
 		index := indices[position]
 		if not chosen(selected, index) { continue }
 
@@ -202,13 +198,13 @@ export fn run_fixture_file[F](
 		began := monotonic()
 		scope.in_test = true
 
-		var outcome = before_each(scope.state)
+		var outcome = scope.suite.before_each(scope.state)
 		if not outcome.is_error() {
-			outcome = tests[position](scope.state)
+			outcome = scope.suite.tests[position](scope.state)
 		}
 		scope.in_test = false
 
-		teardown := scope.after_each(scope.state)
+		teardown := scope.suite.after_each(scope.state)
 		if teardown.is_error() and not outcome.is_error() {
 			outcome = error(teardown.err().clone())
 		}
@@ -234,29 +230,26 @@ fn report(results String, index Int, started Instant, outcome Void!) Void {
 	nanos := monotonic().difference(started).nanos
 
 	if not outcome.is_error() {
-		line(results, index, "pass", nanos, "", "")
+		line(results, f"{index} pass {nanos}", "", "")
 		return
 	}
 
 	cause := outcome.err()
 
 	if cause.kind == "ESKIP" {
-		line(results, index, "skip", nanos, cause.message, "")
+		line(results, f"{index} skip {nanos}", cause.message, "")
 		return
 	}
 
-	line(results, index, "fail", nanos, cause.message, cause.details.get_or("site", ""))
+	line(
+		results, f"{index} fail {nanos}", cause.message,
+		cause.details.get_or("site", "")
+	)
 }
 
-fn line(
-	results String,
-	index Int,
-	status String,
-	nanos Int,
-	message,
-	site String,
-) Void {
-	record(results, f"\u{1}MSTEST {index} {status} {nanos}\u{1}{message}\u{1}{site}\n")
+// Records one result line: `head` is `<index> <status> <nanos>`.
+fn line(results, head, message, site String) Void {
+	record(results, f"\u{1}MSTEST {head}\u{1}{message}\u{1}{site}\n")
 }
 
 // Records `text` as the output of `key` (a test index, or `f` and a file number).

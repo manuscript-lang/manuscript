@@ -200,8 +200,8 @@ static void type_args(Body *body, const Target *target, const MsExpr *call, cons
                       MsTy *bound, const MsTy *hint) {
   const MsTyTable *types = &body->program->types;
   const size_t nargs = call->u.call.args.len;
-  bool *const typed = MS_ARENA_NEW_ARRAY(&body->program->arena, bool, nargs + 1);
-  bool *const waited = MS_ARENA_NEW_ARRAY(&body->program->arena, bool, matched->count + 1);
+  bool *const typed = MS_ARENA_NEW_ARRAY(&body->program->arena, bool, nargs + 1 + matched->count + 1);
+  bool *const waited = typed + nargs + 1;
   bool has_lambda = false;
   for (size_t at = 0; at < nargs; at++) {
     has_lambda = has_lambda || call->u.call.args.ptr[at].value->kind == MS_E_LAMBDA;
@@ -222,8 +222,7 @@ static void type_args(Body *body, const Target *target, const MsExpr *call, cons
     if ((lambda || adopts_late(target, param, arg->value)) != (pass >= 1) || typed[written]) continue;
     if (lambda && pass < nargs && function_params_open(body, target, param, bound)) continue;
     typed[written] = true;
-    MsStrBuild ctx = ms_strbuild_new();
-    body_argument_context(body, target, index, &ctx);
+    const Context ctx = {.target = target, .index = index};
     MsTy wanted = expected_param(body, target, param, bound);
     if (adopts_late(target, param, arg->value)) {
       const MsBuiltin fixed = ms_ty_builtin(types, wanted);
@@ -251,15 +250,14 @@ static void type_args(Body *body, const Target *target, const MsExpr *call, cons
                           ms_ty_is(types, wanted, MS_BUILTIN_Int);
     arg_tys[index] = position ? body_subscript(body, arg->value)
                      : open || by_hint ? body_expr(body, arg->value, lit_or_bare ? MS_TY_NONE : wanted)
-                                       : body_expect(body, arg->value, wanted, ms_strbuild_span(&ctx));
+                                       : body_expect(body, arg->value, wanted, ctx);
     body->c_ptr_arg = c_ptr_before; body->c_call_arg = c_call_before;
     body->quiet = quiet_before; body->defer_uninferred = defer_before;
     waited[index] = body->uninferred != uninferred;
     if (by_hint && arg_tys[index] != MS_TY_NONE && ms_ty_kind(types, arg_tys[index]) == MS_TY_FUNCTION &&
         ms_ty_param_count(types, arg_tys[index]) == ms_ty_param_count(types, wanted)) {
-      body_check_assignable(body, arg->value, arg_tys[index], wanted, ms_strbuild_span(&ctx));
+      body_check_assignable(body, arg->value, arg_tys[index], wanted, ctx);
     }
-    ms_strbuild_free(&ctx);
     arg_tys[index] = with_context_modes(body, param, unapplied(body, arg_tys[index]) ? MS_TY_NONE : arg_tys[index]);
     const bool echoes = open && arg_tys[index] == wanted;
     if (target->vars.len != 0 && target->vars.len <= 16 && arg_tys[index] != MS_TY_NONE && !echoes &&
@@ -301,10 +299,7 @@ static void type_args(Body *body, const Target *target, const MsExpr *call, cons
         ms_ty_kind(types, arg_tys[index]) == MS_TY_FUNCTION &&
         ms_ty_param_count(types, final) != ms_ty_param_count(types, arg_tys[index]) &&
         !mentions_vars(types, final, &target->vars)) {
-      MsStrBuild ctx = ms_strbuild_new();
-      body_argument_context(body, target, index, &ctx);
-      body_check_assignable(body, value, arg_tys[index], final, ms_strbuild_span(&ctx));
-      ms_strbuild_free(&ctx);
+      body_check_assignable(body, value, arg_tys[index], final, (Context){.target = target, .index = index});
     } else if (arg_tys[index] != MS_TY_NONE) {
       body_convert(body, value, arg_tys[index], final);
     }
@@ -467,7 +462,7 @@ MsTy body_call(Body *body, const MsExpr *expr, MsTy expected) {
   MsTy result = MS_TY_NONE;
   const size_t diags_before = body->program->diagnostics.len;
   const MsExpr *callee = expr->u.call.callee;
-  if (body_present_get(body, expr, &result) || body_c_array_call(body, expr, &result)) return result;
+  if (body_present_get(body, expr, &result) || body_c_array_call(body, expr, &result) || body_array_fill(body, expr, &result)) return result;
   target.name_text = ms_strbuild_new();
   append_callee_name(body, &target.name_text, callee);
   target.name = ms_strbuild_span(&target.name_text);
@@ -478,10 +473,15 @@ MsTy body_call(Body *body, const MsExpr *expr, MsTy expected) {
     body_deny_opaque_build(body, expr, &target);
     body_reject_nullable_method(body, expr, &target);
     const size_t count = ms_ty_param_count(&body->program->types, target.sig);
-    Matched matched = {.slot = MS_ARENA_NEW_ARRAY(&body->program->arena, int32_t, count + 1),
-                       .state = MS_ARENA_NEW_ARRAY(&body->program->arena, uint8_t, expr->u.call.args.len + 1), .count = count};
-    MsTy *arg_tys = MS_ARENA_NEW_ARRAY(&body->program->arena, MsTy, count + 1);
-    MsTy *bound = MS_ARENA_NEW_ARRAY(&body->program->arena, MsTy, target.vars.len + 1);
+    /* One zeroed block holds the call's five working arrays: per parameter the argument slot and type, per type
+     * variable the bound and shown type, and per written argument its state. */
+    _Static_assert(sizeof(MsTy) == sizeof(int32_t) && _Alignof(MsTy) == _Alignof(int32_t), "one block of 32-bit cells");
+    const size_t per_param = count + 1, per_var = target.vars.len + 1;
+    int32_t *cells = MS_ARENA_NEW_ARRAY(&body->program->arena, int32_t,
+                                        2 * per_param + 2 * per_var + (expr->u.call.args.len + 1 + 3) / 4);
+    Matched matched = {.slot = cells, .state = (uint8_t *)(cells + 2 * per_param + 2 * per_var), .count = count};
+    MsTy *arg_tys = (MsTy *)(cells + per_param);
+    MsTy *bound = (MsTy *)(cells + 2 * per_param);
     for (size_t i = 0; i < target.vars.len; i++) bound[i] = i < target.explicit_args.len ? target.explicit_args.ptr[i] : MS_TY_NONE;
     for (size_t i = 0; i < count; i++) matched.slot[i] = -1;
     match_args(body, &target, expr, &matched);
@@ -490,7 +490,7 @@ MsTy body_call(Body *body, const MsExpr *expr, MsTy expected) {
     target.journal = body->typed.len;
     target.calls_mark = body->facts->calls.len;
     type_args(body, &target, expr, &matched, arg_tys, bound, hint);
-    MsTy *shown = MS_ARENA_NEW_ARRAY(&body->program->arena, MsTy, target.vars.len + 1);
+    MsTy *shown = bound + per_var;
     for (size_t i = 0; i < target.vars.len; i++) shown[i] = bound[i] != MS_TY_NONE || i >= 16 ? bound[i] : hint[i];
     matched.bound = shown;
     body_report_arguments(body, &target, expr, &matched);

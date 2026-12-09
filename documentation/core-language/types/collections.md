@@ -51,6 +51,66 @@ Entries are `key: value`, and trailing commas are allowed. Keys are expressions:
 - Entries evaluate once, in written order, key before value.
 - Duplicate keys keep their first position and last value, like `add`.
 
+## Fixed-size arrays
+
+`Array[T, N]` holds exactly `N` values of `T` inline, with no heap allocation, so a board, a matrix or an RGB triple states its length in its type. An expected `Array` type turns a list literal into an array, and the literal must have exactly `N` elements.
+
+<!-- manuscript-example: {"mode":"check"} -->
+```manuscript
+type Board {
+    cells Array[Int, 9]
+}
+
+fn sum[N](a Array[Int, N]) Int {
+    var total = 0
+    for x in a {
+        total += x
+    }
+    return total
+}
+
+fn main() Void {
+    row Array[Int, 3] := [1, 2, 3]
+    var board = Board(cells: [0, 0, 0, 0, 0, 0, 0, 0, 0])
+    board.cells[4] = sum(row)
+    print(board.cells.length())
+}
+```
+
+`a[i]` and `a[i] = v` are bounds-checked and fault like a list; `length()` is a constant. Arrays move and borrow like other values, and `.clone()` copies. `Array[Int, 3]` and `Array[Int, 4]` are different types, and a type parameter can stand for the length: `fn sum[N](a Array[Int, N])` takes an array of any length. An array can also hold `String` or records. Replacing an element drops the old one, and the array drops its elements when it goes out of scope:
+
+```
+fn main() Void {
+    var names Array[String, 2] = ["ada", "grace"]
+    names[1] = "alan"
+    print(names[1])
+}
+```
+
+Such an array may be a local, a parameter, a function result or a record field, but not a type argument (`List[Array[String, 2]]`), and a closure may not return one. A record owns the storage of its array fields: it is allocated with the record and freed with it, so `board.cells[i]` and `board.cells[i] = v` work in place. A field cannot be moved out of its record; read it in place or write `board.cells.clone()`. Arrays compare with `==` and hash elementwise when their elements do.
+
+```
+type Board {
+    name String
+    cells Array[String, 3]
+}
+
+fn main() Void {
+    var b = Board(name: "b", cells: ["x", "y", "z"])
+    b.cells[0] = "w"
+    print(b.cells[0])
+}
+```
+
+`Array[T, N](fill: value)` builds an array of `N` copies of `value`; the original moves into the last slot, so an owned element is cloned `N - 1` times:
+
+```
+fn main() Void {
+    names := Array[String, 3](fill: "anon")
+    print(names[2])
+}
+```
+
 ## Element requirements
 
 Lists and map values accept functions, interface values, builders, and resources. Moving a resource into a collection transfers its cleanup duty to that collection; [aggregate cleanup](../cleanup/closeable.md#types-and-collections-close-what-they-hold) closes owned resources at scope end. Map keys and set elements also require `Hashable`.

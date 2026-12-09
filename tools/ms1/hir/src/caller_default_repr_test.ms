@@ -58,40 +58,24 @@ test "caller_frame and caller_site defaults resolve by callee module across impo
 	graph := ProjectGraph(
 		modules: [
 			Module(
-				id: 0,
-				path: "main.ms",
-				source: main_src.clone(),
-				ast: parse(0, main_src),
-				deps: [2, 3],
-				spec_to_dep: main_deps,
-				is_stdlib: false,
+				id: 0, path: "main.ms", source: main_src.clone(),
+				ast: parse(0, main_src), deps: [2, 3], spec_to_dep: main_deps,
+				is_stdlib: false
 			),
 			Module(
-				id: 1,
-				path: "concurrency/promise.ms",
-				source: promise_src.clone(),
-				ast: parse(1, promise_src),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: true,
+				id: 1, path: "concurrency/promise.ms", source: promise_src.clone(),
+				ast: parse(1, promise_src), deps: [],
+				spec_to_dep: Map[String, UInt32](), is_stdlib: true
 			),
 			Module(
-				id: 2,
-				path: "test/test.ms",
-				source: test_src.clone(),
-				ast: parse(2, test_src),
-				deps: [1],
-				spec_to_dep: test_deps,
-				is_stdlib: true,
+				id: 2, path: "test/test.ms", source: test_src.clone(),
+				ast: parse(2, test_src), deps: [1], spec_to_dep: test_deps,
+				is_stdlib: true
 			),
 			Module(
-				id: 3,
-				path: "test/golden.ms",
-				source: golden_src.clone(),
-				ast: parse(3, golden_src),
-				deps: [2],
-				spec_to_dep: golden_deps,
-				is_stdlib: true,
+				id: 3, path: "test/golden.ms", source: golden_src.clone(),
+				ast: parse(3, golden_src), deps: [2], spec_to_dep: golden_deps,
+				is_stdlib: true
 			),
 		],
 		topo_order: [1, 2, 3, 0],
@@ -113,17 +97,10 @@ test "user-defined caller_site function is not hijacked" {
 	path_to_id["main.ms"] = 0
 
 	graph := ProjectGraph(
-		modules: [
-			Module(
-				id: 0,
-				path: "main.ms",
-				source: src.clone(),
-				ast: parse(0, src),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: false,
-			)
-		],
+		modules: [Module(
+			id: 0, path: "main.ms", source: src.clone(), ast: parse(0, src), deps: [],
+			spec_to_dep: Map[String, UInt32](), is_stdlib: false
+		)],
 		topo_order: [0],
 		path_to_id: path_to_id,
 		diags: [],
@@ -166,31 +143,19 @@ test "msstd_test_repr lowers as generic extern call even on resource types" {
 	graph := ProjectGraph(
 		modules: [
 			Module(
-				id: 0,
-				path: "main.ms",
-				source: main_src.clone(),
-				ast: parse(0, main_src),
-				deps: [2],
-				spec_to_dep: main_deps,
-				is_stdlib: false,
+				id: 0, path: "main.ms", source: main_src.clone(),
+				ast: parse(0, main_src), deps: [2], spec_to_dep: main_deps,
+				is_stdlib: false
 			),
 			Module(
-				id: 1,
-				path: "internal/test.ms",
-				source: internal_src.clone(),
-				ast: parse(1, internal_src),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: true,
+				id: 1, path: "internal/test.ms", source: internal_src.clone(),
+				ast: parse(1, internal_src), deps: [],
+				spec_to_dep: Map[String, UInt32](), is_stdlib: true
 			),
 			Module(
-				id: 2,
-				path: "test/test.ms",
-				source: test_src.clone(),
-				ast: parse(2, test_src),
-				deps: [1],
-				spec_to_dep: test_deps,
-				is_stdlib: true,
+				id: 2, path: "test/test.ms", source: test_src.clone(),
+				ast: parse(2, test_src), deps: [1], spec_to_dep: test_deps,
+				is_stdlib: true
 			),
 		],
 		topo_order: [1, 2, 0],

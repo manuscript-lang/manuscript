@@ -17,8 +17,7 @@ test "duration arithmetic and conversion" {
 	)?
 	expect_false(
 		(
-			interval.to_seconds() != 1.5
-			or 90.seconds().to_minutes() != 1.5
+			interval.to_seconds() != 1.5 or 90.seconds().to_minutes() != 1.5
 			or 90.minutes().to_hours() != 1.5
 		)
 	)?
@@ -26,8 +25,7 @@ test "duration arithmetic and conversion" {
 	negative := nanoseconds(-1500001)
 	expect_false(
 		(
-			negative.to_microseconds() != -1500
-			or negative.to_milliseconds() != -1
+			negative.to_microseconds() != -1500 or negative.to_milliseconds() != -1
 		)
 	)?
 	expect_false(
@@ -45,8 +43,7 @@ test "duration arithmetic and conversion" {
 	)?
 	expect_false(
 		(
-			interval.compare(2.seconds()) != -1
-			or interval.compare(interval) != 0
+			interval.compare(2.seconds()) != -1 or interval.compare(interval) != 0
 			or interval.compare(1.seconds()) != 1
 		)
 	)?
@@ -66,8 +63,7 @@ test "monotonic instant methods" {
 	)?
 	expect_false(
 		(
-			start.compare(later) != -1
-			or later.compare(start) != 1
+			start.compare(later) != -1 or later.compare(start) != 1
 			or start.compare(start) != 0
 		)
 	)?
@@ -78,8 +74,7 @@ test "timestamp methods and expected range failures" {
 	value := timestamp(-1, 500000000)?
 	expect_false(
 		(
-			value.unix_seconds() != -1
-			or value.nanoseconds() != 500000000
+			value.unix_seconds() != -1 or value.nanoseconds() != 500000000
 			or value.to_string() != "1969-12-31T23:59:59.5Z"
 		)
 	)?
@@ -87,10 +82,8 @@ test "timestamp methods and expected range failures" {
 	later := value.shift(1500.milliseconds())?
 	expect_false(
 		(
-			later.unix_seconds() != 1
-			or later.nanoseconds() != 0
-			or later.compare(value) != 1
-			or value.compare(later) != -1
+			later.unix_seconds() != 1 or later.nanoseconds() != 0
+			or later.compare(value) != 1 or value.compare(later) != -1
 		)
 	)?
 
@@ -100,8 +93,7 @@ test "timestamp methods and expected range failures" {
 	parsed := parse_timestamp("2026-10-12T01:00:00+01:00")?
 	expect_false(
 		(
-			parsed.to_string() != "2026-10-12T00:00:00Z"
-			or parsed.compare(parsed) != 0
+			parsed.to_string() != "2026-10-12T00:00:00Z" or parsed.compare(parsed) != 0
 		)
 	)?
 

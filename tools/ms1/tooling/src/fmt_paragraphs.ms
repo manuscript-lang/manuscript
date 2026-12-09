@@ -176,10 +176,7 @@ fn para_stmt_value(ast Ast, id UInt32) UInt32 {
 		return ast.extra[ast.rhs(id).to_int() + 2]
 	}
 	if (
-		tag == NK_RETURN
-		or tag == NK_EXPR_STMT
-		or tag == NK_VOID_STMT
-		or tag == NK_IF
+		tag == NK_RETURN or tag == NK_EXPR_STMT or tag == NK_VOID_STMT or tag == NK_IF
 		or tag == NK_WHILE
 	) {
 		return ast.lhs(id)
@@ -233,9 +230,7 @@ fn block_first_stmt(ast Ast, blk UInt32) UInt32 {
 }
 
 fn para_guard_stmt(ast Ast, raw_id UInt32) Bool {
-	id := if ast.tag(
-		raw_id
-	) == NK_EXPR_STMT { ast.lhs(raw_id) } else { raw_id }
+	id := if ast.tag(raw_id) == NK_EXPR_STMT { ast.lhs(raw_id) } else { raw_id }
 	if ast.tag(id) != NK_IF {
 		return false
 	}
@@ -257,16 +252,12 @@ fn para_guard_stmt(ast Ast, raw_id UInt32) Bool {
 }
 
 fn para_block(ast Ast, raw_id UInt32) Bool {
-	id := if ast.tag(
-		raw_id
-	) == NK_EXPR_STMT { ast.lhs(raw_id) } else { raw_id }
+	id := if ast.tag(raw_id) == NK_EXPR_STMT { ast.lhs(raw_id) } else { raw_id }
 	var val = para_stmt_value(ast, raw_id)
 
 	if val != AST_NONE {
 		while val != AST_NONE and (ast.tag(val) == NK_UNARY or ast.tag(val) == NK_TRY) {
-			val = if ast.tag(
-				val
-			) == NK_TRY { ast.lhs(val) } else { ast.rhs(val) }
+			val = if ast.tag(val) == NK_TRY { ast.lhs(val) } else { ast.rhs(val) }
 		}
 
 		if val != AST_NONE {
@@ -303,8 +294,7 @@ fn para_block(ast Ast, raw_id UInt32) Bool {
 		ex := ast.rhs(id).to_int()
 		body := ast.extra[ex + 3 + 2 * ast.extra[ex + 2].to_int()]
 		return (
-			body != AST_NONE
-			and ast.tag(body) == NK_BLOCK
+			body != AST_NONE and ast.tag(body) == NK_BLOCK
 			and block_stmt_count(ast, body) > 1
 		)
 	}
@@ -413,10 +403,7 @@ fn stmt_line_of(ast Ast, starts List[Int], var_groups Map[Int, Int], id UInt32) 
 }
 
 fn para_import_clauses(
-	src String,
-	lines List[String],
-	tokens List[FmtTok],
-	var breaks List[Bool],
+	src String, lines List[String], tokens List[FmtTok], var breaks List[Bool]
 ) Void {
 	// Separate clauses of a grouped `import (...)` when their section changes.
 	var i = 0
@@ -444,9 +431,7 @@ fn para_import_clauses(
 					if (
 						k == TK_IDENT
 						and fmt_slice(
-							src,
-							tokens[j].lo.to_int(),
-							tokens[j].hi.to_int(),
+							src, tokens[j].lo.to_int(), tokens[j].hi.to_int()
 						) == "from"
 						and j + 1 < ntok
 						and fmt_is_string_kind(
@@ -454,14 +439,11 @@ fn para_import_clauses(
 						)
 					) {
 						path := fmt_slice(
-							src,
-							tokens[j + 1].lo.to_int(),
-							tokens[j + 1].hi.to_int(),
+							src, tokens[j + 1].lo.to_int(), tokens[j + 1].hi.to_int()
 						)
 						sec := fmt_import_section(path)
 						if (
-							prev_section >= 0
-							and sec != prev_section
+							prev_section >= 0 and sec != prev_section
 							and clause_first_line > 0
 						) {
 							para_before(lines, clause_first_line, breaks)
@@ -484,10 +466,7 @@ fn para_import_clauses(
 }
 
 export fn fmt_paragraph_breaks(
-	ast Ast,
-	src String,
-	lines List[String],
-	tokens List[FmtTok],
+	ast Ast, src String, lines List[String], tokens List[FmtTok]
 ) List[Bool] {
 	nlines := lines.length()
 	var breaks = List[Bool]()
@@ -548,10 +527,7 @@ export fn fmt_paragraph_breaks(
 		lb := top_lines[ti]
 
 		if (
-			la != lb
-			and la >= 1
-			and la < group_of.length()
-			and lb >= 1
+			la != lb and la >= 1 and la < group_of.length() and lb >= 1
 			and lb < group_of.length()
 		) {
 			ga := group_of[la]
@@ -588,40 +564,28 @@ export fn fmt_paragraph_breaks(
 
 				if prev_ln != cur_ln {
 					lone_ret := (
-						block_stmt_count(ast, id) == 2
-						and ast.tag(cur) == NK_RETURN
+						block_stmt_count(ast, id) == 2 and ast.tag(cur) == NK_RETURN
 					)
 					prev_in_var_group := (
 						var_groups.get(
 							line_of_offset(
-								starts,
-								ast.span(
-									prev
-								).start.to_int(),
+								starts, ast.span(prev).start.to_int()
 							)
 						) != null
 					)
 					prev_blocks := (
 						para_block(ast, prev)
-						and not (
-							prev_in_var_group
-							and para_is_binding(ast, cur)
-						)
+						and not (prev_in_var_group and para_is_binding(ast, cur))
 					)
 					need := (
 						prev_blocks
 						or para_block(ast, cur)
 						or (
-							para_guard_stmt(ast, prev)
-							and not para_guard_stmt(
-								ast,
-								cur,
-							)
+							para_guard_stmt(ast, prev) and not para_guard_stmt(ast, cur)
 							and not lone_ret
 						)
 						or (
-							not para_is_binding(ast, prev)
-							and para_is_binding(ast, cur)
+							not para_is_binding(ast, prev) and para_is_binding(ast, cur)
 						)
 						or para_leading_comment(lines, cur_ln)
 					)

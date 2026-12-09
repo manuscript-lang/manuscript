@@ -131,26 +131,23 @@ fn is_mode_keyword(source String, tokens TokenList, i Int) Bool {
 	}
 
 	return (
-		tokens.kinds[at] == TK_IDENT
-		or tokens.kinds[at] == TK_VAR
+		tokens.kinds[at] == TK_IDENT or tokens.kinds[at] == TK_VAR
 		or tokens.kinds[at] == TK_FN
 	)
 }
 
 // The legend index of the name at token `i`.
 fn name_kind(
-	source String,
-	tokens TokenList,
-	i Int,
-	ast Ast,
-	known Map[Int, Occurrence],
+	source String, tokens TokenList, i Int, ast Ast, known Map[Int, Occurrence]
 ) Int {
 	name := word(source, tokens, i)
 	at := tokens.starts[i].to_int()
 	if follows_fn(source, tokens, i) {
 		return if is_receiver(source, tokens, i) { TYPE } else { FUNCTION }
 	}
-	if i >= 1 and (tokens.kinds[i - 1] == 24 or tokens.kinds[i - 1] == 25) { return TYPE }
+	if i >= 1 and (tokens.kinds[i - 1] == 24 or tokens.kinds[i - 1] == 25) {
+		return TYPE
+	}
 
 	next := next_token(tokens, i)
 	called := next >= 0 and tokens.kinds[next] == TK_LPAREN
@@ -179,9 +176,7 @@ fn name_kind(
 		// `Kind.Dark`: a capitalized name after a capitalized one is an enum case.
 		before := word(source, tokens, i - 2)
 		if (
-			not before.is_empty()
-			and is_capitalized(before)
-			and is_capitalized(name)
+			not before.is_empty() and is_capitalized(before) and is_capitalized(name)
 			and not called
 		) {
 			return ENUM_MEMBER
@@ -192,13 +187,8 @@ fn name_kind(
 
 	// A named argument: `name:` right after `(` or `,`.
 	if (
-		next >= 0
-		and tokens.kinds[next] == TK_COLON
-		and i >= 1
-		and (
-			tokens.kinds[i - 1] == TK_LPAREN
-			or tokens.kinds[i - 1] == TK_COMMA
-		)
+		next >= 0 and tokens.kinds[next] == TK_COLON and i >= 1
+		and (tokens.kinds[i - 1] == TK_LPAREN or tokens.kinds[i - 1] == TK_COMMA)
 	) {
 		return PROPERTY
 	}
@@ -248,16 +238,10 @@ export fn semantic_tokens(source String) String {
 
 		while from < stop {
 			var cut = from
-			while cut < stop and source.slice(
-				cut,
-				cut + 1,
-			) != "\n" { cut += 1 }
+			while cut < stop and source.slice(cut, cut + 1) != "\n" { cut += 1 }
 
 			var body = cut
-			if body > from and source.slice(
-				body - 1,
-				body,
-			) == "\r" { body -= 1 }
+			if body > from and source.slice(body - 1, body) == "\r" { body -= 1 }
 
 			begin := position_at(source, starts, from)
 			finish := position_at(source, starts, body)
@@ -266,11 +250,8 @@ export fn semantic_tokens(source String) String {
 				delta := if begin.line == line { begin.character - character } else { begin.character }
 				out.extend(
 					[
-						begin.line - line,
-						delta,
-						finish.character - begin.character,
-						legend,
-						0,
+						begin.line - line, delta, finish.character - begin.character,
+						legend, 0
 					]
 				)
 				line = begin.line

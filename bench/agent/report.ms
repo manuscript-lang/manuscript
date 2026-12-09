@@ -158,9 +158,7 @@ fn errors_table(runs List[Run], lang String) String {
 	all := mine.flat_map(
 		r => r.build_errors.map(
 			e => quoted.replace_all(
-				place.replace_all(e, "", null).get_or(e.clone()),
-				"'X'",
-				null,
+				place.replace_all(e, "", null).get_or(e.clone()), "'X'", null
 			).get_or(e.clone())
 		)
 	)
@@ -190,9 +188,8 @@ fn main() Int {
 
 	var text = f"{runs.length()} runs from {paths.length()} file(s).\n"
 	text += table(
-		runs,
-		"By model, harness and language",
-		r => f"{r.model} / {r.harness} / {r.language}",
+		runs, "By model, harness and language",
+		r => f"{r.model} / {r.harness} / {r.language}"
 	)
 	text += table(runs, "By language and category", r => f"{r.language} / {r.category}")
 	text += table(runs, "By language and tier", r => f"{r.language} / tier {r.tier}")

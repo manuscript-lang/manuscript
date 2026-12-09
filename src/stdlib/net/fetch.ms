@@ -14,6 +14,7 @@ import (
 	HttpHeaders,
 	HttpMethod,
 	HttpResponseMetadata,
+	RequestOptions,
 	StreamingResponse,
 	headers from "@std/net/http.ms",
 	Network, http_client from "@std/net/net.ms",
@@ -21,7 +22,8 @@ import (
 	Duration, Instant, monotonic, seconds from "@std/time.ms",
 
 	NativeHttpClient, msstd_http_client_share from "@std/internal/http.ms",
-	CurlBody, http_client_send from "@std/internal/http_client.ms",
+	CurlRequest, http_client_send from "@std/internal/http_client.ms",
+	CurlBody from "@std/internal/http_client_body.ms",
 )
 
 // The request body: empty, text, raw bytes, or JSON text; `fetch` derives a default
@@ -83,12 +85,8 @@ export type FetcherOptions {
 	cookies Bool = false
 	// TLS trust and client-certificate settings; add `h2` to `alpn` to allow HTTP/2.
 	tls TlsOptions = TlsOptions(
-		server_name: "",
-		roots_pem: "",
-		certificate_pem: "",
-		private_key_pem: "",
-		alpn: [],
-		require_client_certificate: false,
+		server_name: "", roots_pem: "", certificate_pem: "", private_key_pem: "",
+		alpn: [], require_client_certificate: false
 	)
 }
 
@@ -126,13 +124,10 @@ fn FetchResponse.json[T Data](ignore_unknown_fields Bool = true) T! {
 // responses.
 fn FetchResponse.check_status() Void! {
 	if self.ok() { return ok() }
-	return error(
-		Error(
-			f"fetch: unexpected status {self.head.status}",
-			kind: "EIO",
-			details: {"status": self.head.status.to_string()},
-		)
-	)
+	return error(Error(
+		f"fetch: unexpected status {self.head.status}", kind: "EIO",
+		details: {"status": self.head.status.to_string()}
+	))
 }
 
 // A reusable client with connection pooling. Bind it to a local and its scope closes
@@ -146,32 +141,31 @@ export opaque type Fetcher {
 // A `Raw` or `Text` body is resent on redirects that keep it. Requests started
 // together are in flight together.
 fn Fetcher.fetch(
-	url String,
-	options FetchOptions = FetchOptions(),
+	url String, options FetchOptions = FetchOptions()
 ) Promise[FetchResponse] {
 	native := msstd_http_client_share(self.client.native)
 	owned_url := url.clone()
 	owned_options := options.clone()
 	return promise(
 		() => sent(native, owned_url, owned_options),
-		options: PromiseOptions(placement: Placement.Here),
+		options: PromiseOptions(placement: Placement.Here)
 	)
 }
 
 // Sends the request and returns the response with its body as a stream. The default
 // `options.timeout` is a whole-exchange deadline, so set it to null for long streams.
 fn Fetcher.stream(
-	url String,
-	options FetchOptions = FetchOptions(),
+	url String, options FetchOptions = FetchOptions()
 ) StreamingResponse! {
 	sent := outgoing(options)
 	return self.client.request(
 		options.method.clone(),
 		url,
-		sent.headers,
 		sent.body,
-		options.max_response_bytes,
-		options.timeout,
+		RequestOptions(
+			headers: sent.headers, max_bytes: options.max_response_bytes,
+			timeout: options.timeout.clone()
+		),
 	)
 }
 
@@ -260,14 +254,11 @@ fn outgoing(options FetchOptions) Outgoing {
 // redirect; null uses the host network.
 // ms: effect std.net.connect
 export fn fetcher(
-	options FetcherOptions = FetcherOptions(),
-	net Network? = null,
+	options FetcherOptions = FetcherOptions(), net Network? = null
 ) Fetcher! {
 	settings := HttpClientOptions(
-		max_redirects: options.max_redirects,
-		decompress: options.decompress,
-		cookies: options.cookies,
-		tls: options.tls.clone(),
+		max_redirects: options.max_redirects, decompress: options.decompress,
+		cookies: options.cookies, tls: options.tls.clone()
 	)
 	restricted := net
 
@@ -287,14 +278,13 @@ export fn fetcher(
 // and other client settings, use a `Fetcher`.
 // ms: effect std.net.connect
 export fn fetch(
-	url String,
-	options FetchOptions = FetchOptions(),
+	url String, options FetchOptions = FetchOptions()
 ) Promise[FetchResponse] {
 	owned_url := url.clone()
 	owned_options := options.clone()
 	return promise(
 		() => fetched(owned_url, owned_options),
-		options: PromiseOptions(placement: Placement.Here),
+		options: PromiseOptions(placement: Placement.Here)
 	)
 }
 
@@ -307,14 +297,10 @@ fn fetched(url String, options FetchOptions) FetchResponse! {
 fn sent(native NativeHttpClient, url String, options FetchOptions) FetchResponse! {
 	started := monotonic()
 	outbound := outgoing(options)
-	body := http_client_send(
-		native,
-		options.method.to_string(),
-		url,
-		outbound.headers,
-		outbound.body,
-		options.max_response_bytes,
-		options.timeout,
-	)?
+	request := CurlRequest(
+		method: options.method.to_string(),
+		max_response_bytes: options.max_response_bytes, timeout: options.timeout.clone()
+	)
+	body := http_client_send(native, url, request, outbound.headers, outbound.body)?
 	return drain(body, options, started)
 }
