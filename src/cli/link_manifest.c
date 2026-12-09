@@ -11,16 +11,10 @@
 #include "cli/key_hash.h"
 #include "compiler/opt/opt.h"
 
-#if defined(_WIN32)
-enum { LIST_SEP = ';' };
-#else
-enum { LIST_SEP = ':' };
-#endif
-
 void ms_cli_link_manifest_key(const MsLinkKeyOptions *opts, uint8_t out_key[MS_CACHE_KEY_LEN]) {
   MsSha256 ctx;
   ms_sha256_init(&ctx);
-  hash_text(&ctx, "ms-c-link-manifest-v2");
+  hash_text(&ctx, "ms-c-link-manifest-v3");
   hash_span(&ctx, opts->compiler_id);
   hash_bool(&ctx, opts->is_cranelift);
   hash_span(&ctx, ms_cli_backend_binary_id(opts->is_cranelift, opts->backend_path));
@@ -50,7 +44,8 @@ void ms_cli_link_manifest_key(const MsLinkKeyOptions *opts, uint8_t out_key[MS_C
     hash_span(&ctx, m->path);
     hash_span(&ctx, m->std_name);
     hash_bool(&ctx, m->missing);
-    hash_span(&ctx, m->source);
+    /* The digest the module keys read too, so a source is hashed once per build. */
+    hash_span(&ctx, ms_span_of(ms_source_file_digest(m->file), MS_SHA256_HEX_LEN));
     hash_u32(&ctx, m->syntax.nimports);
     for (uint32_t j = 0; j < m->syntax.nimports; j++) {
       hash_u32(&ctx, m->targets != NULL ? (uint32_t)m->targets[j] : (uint32_t)MS_NO_MODULE);
@@ -72,12 +67,12 @@ void ms_cli_link_manifest_key(const MsLinkKeyOptions *opts, uint8_t out_key[MS_C
 
 static const char LINK_MANIFEST_HEADER[] = "mslink-v2\n";
 
-void ms_cli_encode_link_manifest(const uint8_t (*obj_keys)[MS_CACHE_KEY_LEN], uint32_t count,
+void ms_cli_encode_link_manifest(const BackendUnit *units, uint32_t count,
                                  const MsSpan *test_names, size_t test_count, MsStrBuild *out) {
   ms_strbuild_append_text(out, LINK_MANIFEST_HEADER);
   ms_strbuild_printf(out, "%u\n", count);
   for (uint32_t i = 0; i < count; i++) {
-    ms_strbuild_append(out, ms_span_of(obj_keys[i], MS_CACHE_KEY_LEN));
+    ms_strbuild_append(out, ms_span_of(units[i].cache_key, MS_CACHE_KEY_LEN));
     ms_strbuild_append_byte(out, '\n');
   }
   ms_strbuild_printf(out, "%zu\n", test_count);
@@ -96,38 +91,10 @@ static bool is_lower_hex_key(const uint8_t *p) {
   return true;
 }
 
+/* Reads a number and the `term` byte that ends it. */
 static bool parse_u64_until(MsSpan bytes, size_t *pos, uint8_t term, uint64_t *out) {
-  uint64_t val = 0;
-  size_t digits = 0;
-  while (*pos < bytes.len && bytes.ptr[*pos] != term) {
-    const uint8_t c = bytes.ptr[*pos];
-    if (c < '0' || c > '9') return false;
-    if (val > (UINT64_MAX - 9) / 10) return false;
-    val = val * 10 + (uint64_t)(c - '0');
-    (*pos)++;
-    digits++;
-  }
-  if (digits == 0 || *pos >= bytes.len || bytes.ptr[*pos] != term) return false;
+  if (!ms_span_take_u64(bytes, pos, out) || *pos >= bytes.len || bytes.ptr[*pos] != term) return false;
   (*pos)++;
-  *out = val;
-  return true;
-}
-
-static bool parse_i64_until(MsSpan bytes, size_t *pos, uint8_t term, int64_t *out) {
-  bool neg = false;
-  if (*pos < bytes.len && bytes.ptr[*pos] == '-') {
-    neg = true;
-    (*pos)++;
-  }
-  uint64_t mag = 0;
-  if (!parse_u64_until(bytes, pos, term, &mag)) return false;
-  if (neg) {
-    if (mag > (uint64_t)INT64_MAX + 1u) return false;
-    *out = (int64_t)(0u - mag);
-  } else {
-    if (mag > (uint64_t)INT64_MAX) return false;
-    *out = (int64_t)mag;
-  }
   return true;
 }
 
@@ -154,11 +121,13 @@ bool ms_cli_decode_link_manifest(MsSpan bytes, uint8_t (**out_keys)[MS_CACHE_KEY
 
   uint64_t ntests = 0;
   if (!parse_u64_until(bytes, &pos, '\n', &ntests) || ntests > (bytes.len - pos) / 3) return false;
-  const size_t tests_start = pos;
   for (uint64_t i = 0; i < ntests; i++) {
     uint64_t len = 0;
     if (!parse_u64_until(bytes, &pos, ' ', &len)) return false;
     if (len >= bytes.len - pos || bytes.ptr[pos + (size_t)len] != '\n') return false;
+    if (arena != NULL && out_tests != NULL) {
+      ms_span_list_push(out_tests, ms_arena_copy(arena, ms_span_of(bytes.ptr + pos, (size_t)len)));
+    }
     pos += (size_t)len + 1;
   }
   if (pos != bytes.len) return false;
@@ -167,15 +136,6 @@ bool ms_cli_decode_link_manifest(MsSpan bytes, uint8_t (**out_keys)[MS_CACHE_KEY
   for (size_t i = 0; i < count; i++) {
     __builtin_memcpy(keys[i], bytes.ptr + keys_start + i * stride, MS_CACHE_KEY_LEN);
   }
-  if (arena != NULL && out_tests != NULL && ntests > 0) {
-    pos = tests_start;
-    for (uint64_t i = 0; i < ntests; i++) {
-      uint64_t len = 0;
-      (void)parse_u64_until(bytes, &pos, ' ', &len);
-      ms_span_list_push(out_tests, ms_arena_copy(arena, ms_span_of(bytes.ptr + pos, (size_t)len)));
-      pos += (size_t)len + 1;
-    }
-  }
   *out_keys = keys;
   *out_count = (uint32_t)count;
   return true;
@@ -183,63 +143,33 @@ bool ms_cli_decode_link_manifest(MsSpan bytes, uint8_t (**out_keys)[MS_CACHE_KEY
 
 /* ---- sound output stamp for `ms build -o out` ---- */
 
-static bool has_path_sep(MsSpan p) {
-  for (size_t i = 0; i < p.len; i++) {
-    if (p.ptr[i] == '/' || p.ptr[i] == '\\') return true;
-  }
+/* Whether `path` names a regular file; on Windows also with `.exe` added, which then stays on it. */
+static bool executable_at(MsStrBuild *path) {
+  if (ms_file_is_regular(ms_strbuild_span(path))) return true;
+#if defined(_WIN32)
+  ms_strbuild_append_text(path, ".exe");
+  return ms_file_is_regular(ms_strbuild_span(path));
+#else
   return false;
+#endif
 }
 
-/* Resolves a bare executable name (e.g. `"lld"`) via PATH so swapping the binary invalidates the stamp. */
+/* Resolves a bare executable name (e.g. `"lld"`) via PATH so swapping the binary invalidates the stamp. `out` is the
+ * file found; without one it is not a path to use. */
 static bool resolve_executable_path(MsSpan cmd, MsStrBuild *out) {
-  if (cmd.len == 0) return false;
-  if (has_path_sep(cmd)) {
-    if (ms_file_is_regular(cmd)) {
-      ms_strbuild_append(out, cmd);
-      return true;
-    }
-#if defined(_WIN32)
-    MsStrBuild with_exe = ms_strbuild_new();
-    ms_strbuild_append(&with_exe, cmd);
-    ms_strbuild_append_text(&with_exe, ".exe");
-    const bool ok = ms_file_is_regular(ms_strbuild_span(&with_exe));
-    if (ok) ms_strbuild_append(out, ms_strbuild_span(&with_exe));
-    ms_strbuild_free(&with_exe);
-    return ok;
-#else
-    return false;
-#endif
+  if (ms_span_has_byte(cmd, '/') || ms_span_has_byte(cmd, '\\')) {
+    ms_strbuild_append(out, cmd);
+    return executable_at(out);
   }
   MsString path_env = ms_string_empty();
-  if (!ms_env_get("PATH", &path_env)) {
-    ms_string_release(&path_env);
-    return false;
-  }
-  const MsSpan plist = ms_string_span(&path_env);
-  size_t start = 0;
+  size_t at = 0;
+  MsSpan dir;
   bool found = false;
-  for (size_t at = 0; !found && at <= plist.len; at++) {
-    if (at == plist.len || plist.ptr[at] == LIST_SEP) {
-      if (at > start) {
-        MsStrBuild cand = ms_strbuild_new();
-        ms_path_append_joined(&cand, ms_span_of(plist.ptr + start, at - start), cmd);
-        if (ms_file_is_regular(ms_strbuild_span(&cand))) {
-          ms_strbuild_append(out, ms_strbuild_span(&cand));
-          found = true;
-        }
-#if defined(_WIN32)
-        if (!found) {
-          ms_strbuild_append_text(&cand, ".exe");
-          if (ms_file_is_regular(ms_strbuild_span(&cand))) {
-            ms_strbuild_append(out, ms_strbuild_span(&cand));
-            found = true;
-          }
-        }
-#endif
-        ms_strbuild_free(&cand);
-      }
-      start = at + 1;
-    }
+  const bool listed = cmd.len != 0 && ms_env_get("PATH", &path_env);
+  while (!found && listed && ms_path_list_next(ms_string_span(&path_env), &at, &dir)) {
+    ms_strbuild_clear(out);
+    ms_path_append_joined(out, dir, cmd);
+    found = executable_at(out);
   }
   ms_string_release(&path_env);
   return found;
@@ -283,15 +213,7 @@ static bool hash_files_dir(MsSha256 *ctx, MsSpan dir) {
   for (size_t i = 0; ok && i < count; i++) {
     MsStrBuild full = ms_strbuild_new();
     ms_path_append_joined(&full, dir, names[i]);
-    uint64_t sz = 0;
-    int64_t mt = 0;
-    if (!ms_cache_stat_file(ms_strbuild_span(&full), &sz, &mt)) {
-      ok = false;
-    } else {
-      hash_span(ctx, names[i]);
-      hash_u64(ctx, sz);
-      hash_u64(ctx, (uint64_t)mt);
-    }
+    ok = hash_file_stat(ctx, ms_strbuild_span(&full));
     ms_strbuild_free(&full);
   }
   ms_free(names);
@@ -321,13 +243,10 @@ static bool compute_output_fingerprint(const MsOutputStampInputs *in, uint8_t ou
 
   if (!hash_files_dir(&ctx, in->files)) return false;
 
-  /* Runtime archives (`:` or `;` separated). */
-  size_t start = 0;
-  for (size_t at = 0; at <= in->runtime.len; at++) {
-    if (at == in->runtime.len || in->runtime.ptr[at] == LIST_SEP) {
-      if (at > start && !hash_file_stat(&ctx, ms_span_of(in->runtime.ptr + start, at - start))) return false;
-      start = at + 1;
-    }
+  size_t at = 0;
+  MsSpan archive;
+  while (ms_path_list_next(in->runtime, &at, &archive)) {
+    if (!hash_file_stat(&ctx, archive)) return false;
   }
   for (size_t i = 0; in->graph != NULL && i < in->graph->link_count; i++) {
     if (!hash_file_stat(&ctx, in->graph->link_files[i])) return false;
@@ -340,7 +259,28 @@ static bool compute_output_fingerprint(const MsOutputStampInputs *in, uint8_t ou
   return true;
 }
 
-static void output_stamp_key_for_path(MsSpan output, uint8_t out_key[MS_CACHE_KEY_LEN]) {
+/* What the stamp of `inputs->output` holds while the output is up to date: what it was linked from, and the size and
+ * time of the file (on macOS also whether its `.dSYM` is there). False when any of that cannot be read. */
+static bool stamp_payload(const MsOutputStampInputs *inputs, MsStrBuild *payload) {
+  uint64_t size = 0;
+  int64_t mtime_ns = 0;
+  uint8_t fp[MS_CACHE_KEY_LEN];
+  if (!ms_cache_stat_file(inputs->output, &size, &mtime_ns) || !compute_output_fingerprint(inputs, fp)) return false;
+  bool has_dsym = false;
+#if defined(__APPLE__)
+  MsStrBuild dsym = ms_strbuild_new();
+  ms_strbuild_append(&dsym, inputs->output);
+  ms_strbuild_append_text(&dsym, ".dSYM");
+  has_dsym = ms_dir_exists(ms_strbuild_span(&dsym));
+  ms_strbuild_free(&dsym);
+#endif
+  ms_strbuild_append_text(payload, "stamp-v1\n");
+  ms_strbuild_append(payload, ms_span_of(fp, MS_CACHE_KEY_LEN));
+  ms_strbuild_printf(payload, "\n%llu\n%lld\n%d\n", (unsigned long long)size, (long long)mtime_ns, has_dsym ? 1 : 0);
+  return true;
+}
+
+static void output_stamp_key(MsSpan output, uint8_t out_key[MS_CACHE_KEY_LEN]) {
   MsSha256 ctx;
   ms_sha256_init(&ctx);
   hash_text(&ctx, "ms-output-path-v1");
@@ -348,91 +288,24 @@ static void output_stamp_key_for_path(MsSpan output, uint8_t out_key[MS_CACHE_KE
   finish_key(&ctx, out_key);
 }
 
-static const char STAMP_HEADER[] = "stamp-v1\n";
-
-bool ms_cli_output_stamp_hit(const MsCache *cache, const MsOutputStampInputs *inputs,
-                             uint8_t out_stamp_key[MS_CACHE_KEY_LEN]) {
-  if (cache == NULL || cache->mode != MS_CACHE_ON || inputs->output.len == 0) return false;
-  uint8_t stamp_key[MS_CACHE_KEY_LEN];
-  output_stamp_key_for_path(inputs->output, stamp_key);
-  if (out_stamp_key != NULL) __builtin_memcpy(out_stamp_key, stamp_key, MS_CACHE_KEY_LEN);
-
-  MsStrBuild raw = ms_strbuild_new();
-  if (!ms_cache_stamp_lookup(cache, ms_span_of(stamp_key, MS_CACHE_KEY_LEN), &raw)) {
-    ms_strbuild_free(&raw);
-    return false;
-  }
-  const MsSpan bytes = ms_strbuild_span(&raw);
-  const size_t hdr_len = sizeof(STAMP_HEADER) - 1;
-  bool ok = bytes.len > hdr_len + MS_CACHE_KEY_LEN + 1 &&
-            ms_span_equal(ms_span_of(bytes.ptr, hdr_len), ms_span_of((const uint8_t *)STAMP_HEADER, hdr_len)) &&
-            bytes.ptr[hdr_len + MS_CACHE_KEY_LEN] == '\n' && is_lower_hex_key(bytes.ptr + hdr_len);
-  uint64_t expected_size = 0;
-  int64_t expected_mtime = 0;
-  uint64_t expected_dsym = 0;
-  if (ok) {
-    size_t pos = hdr_len + MS_CACHE_KEY_LEN + 1;
-    ok = parse_u64_until(bytes, &pos, '\n', &expected_size) &&
-         parse_i64_until(bytes, &pos, '\n', &expected_mtime) &&
-         parse_u64_until(bytes, &pos, '\n', &expected_dsym) && pos == bytes.len;
-  }
-  uint8_t cur_fp[MS_CACHE_KEY_LEN];
-  if (ok) {
-    ok = compute_output_fingerprint(inputs, cur_fp) &&
-         ms_span_equal(ms_span_of(bytes.ptr + hdr_len, MS_CACHE_KEY_LEN), ms_span_of(cur_fp, MS_CACHE_KEY_LEN));
-  }
-  ms_strbuild_free(&raw);
-  if (!ok) return false;
-
-  uint64_t cur_size = 0;
-  int64_t cur_mtime = 0;
-  if (!ms_cache_stat_file(inputs->output, &cur_size, &cur_mtime) || cur_size != expected_size ||
-      cur_mtime != expected_mtime) {
-    return false;
-  }
-#if defined(__APPLE__)
-  if (expected_dsym != 0) {
-    MsStrBuild dsym = ms_strbuild_new();
-    ms_strbuild_append(&dsym, inputs->output);
-    ms_strbuild_append_text(&dsym, ".dSYM");
-    const bool exists = ms_dir_exists(ms_strbuild_span(&dsym));
-    ms_strbuild_free(&dsym);
-    if (!exists) return false;
-  }
-#else
-  (void)expected_dsym;
-#endif
-  return true;
+bool ms_cli_output_stamp_hit(const MsCache *cache, const MsOutputStampInputs *inputs) {
+  if (cache->mode != MS_CACHE_ON || inputs->output.len == 0) return false;
+  uint8_t key[MS_CACHE_KEY_LEN];
+  output_stamp_key(inputs->output, key);
+  MsStrBuild stored = ms_strbuild_new(), now = ms_strbuild_new();
+  const bool hit = ms_cache_stamp_lookup(cache, ms_span_of(key, MS_CACHE_KEY_LEN), &stored) &&
+                   stamp_payload(inputs, &now) && ms_span_equal(ms_strbuild_span(&stored), ms_strbuild_span(&now));
+  ms_strbuild_free(&stored);
+  ms_strbuild_free(&now);
+  return hit;
 }
 
-bool ms_cli_output_stamp_save(MsCache *cache, const MsOutputStampInputs *inputs,
-                              uint8_t out_stamp_key[MS_CACHE_KEY_LEN]) {
-  if (cache == NULL || cache->mode == MS_CACHE_OFF || !cache->writable || inputs->output.len == 0) return false;
-  uint64_t size = 0;
-  int64_t mtime_ns = 0;
-  if (!ms_cache_stat_file(inputs->output, &size, &mtime_ns)) return false;
-  uint8_t fp[MS_CACHE_KEY_LEN];
-  if (!compute_output_fingerprint(inputs, fp)) return false;
-
-  uint64_t has_dsym = 0;
-#if defined(__APPLE__)
-  MsStrBuild dsym = ms_strbuild_new();
-  ms_strbuild_append(&dsym, inputs->output);
-  ms_strbuild_append_text(&dsym, ".dSYM");
-  has_dsym = ms_dir_exists(ms_strbuild_span(&dsym)) ? 1u : 0u;
-  ms_strbuild_free(&dsym);
-#endif
-
-  uint8_t stamp_key[MS_CACHE_KEY_LEN];
-  output_stamp_key_for_path(inputs->output, stamp_key);
-  if (out_stamp_key != NULL) __builtin_memcpy(out_stamp_key, stamp_key, MS_CACHE_KEY_LEN);
-
-  MsStrBuild payload = ms_strbuild_new();
-  ms_strbuild_append_text(&payload, STAMP_HEADER);
-  ms_strbuild_append(&payload, ms_span_of(fp, MS_CACHE_KEY_LEN));
-  ms_strbuild_printf(&payload, "\n%llu\n%lld\n%llu\n", (unsigned long long)size, (long long)mtime_ns,
-                     (unsigned long long)has_dsym);
-  const bool stored = ms_cache_stamp_store(cache, ms_span_of(stamp_key, MS_CACHE_KEY_LEN), ms_strbuild_span(&payload));
-  ms_strbuild_free(&payload);
+bool ms_cli_output_stamp_save(MsCache *cache, const MsOutputStampInputs *inputs, uint8_t out_key[MS_CACHE_KEY_LEN]) {
+  if (cache->mode == MS_CACHE_OFF || !cache->writable || inputs->output.len == 0) return false;
+  output_stamp_key(inputs->output, out_key);
+  MsStrBuild now = ms_strbuild_new();
+  const bool stored = stamp_payload(inputs, &now) &&
+                      ms_cache_stamp_store(cache, ms_span_of(out_key, MS_CACHE_KEY_LEN), ms_strbuild_span(&now));
+  ms_strbuild_free(&now);
   return stored;
 }

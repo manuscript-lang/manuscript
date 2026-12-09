@@ -74,17 +74,6 @@ typedef struct UnitBuild {
   bool reaching;
 } UnitBuild;
 
-static MsSpan unit_table_symbol(MsArena *arena, MsSpan tag) {
-  uint8_t full[MS_SHA256_HEX_LEN];
-  ms_sha256_hex(tag, full);
-  MsStrBuild buf = ms_strbuild_new();
-  ms_strbuild_append_text(&buf, "ms_tables_");
-  ms_strbuild_append(&buf, ms_span_of(full, 16));
-  const MsSpan out = ms_arena_copy(arena, ms_strbuild_span(&buf));
-  ms_strbuild_free(&buf);
-  return out;
-}
-
 static MsSpan unit_id(const UnitBuild *b, uint32_t m) {
   return ms_names_span(b->program->names, b->program->modules.ptr[m].id);
 }
@@ -156,16 +145,12 @@ static bool next_line(MsSpan text, size_t *at, MsSpan *line) {
 /* Reads a line that is a count, as `%u` wrote it. */
 static bool next_count(MsSpan text, size_t *at, uint32_t *count) {
   MsSpan line;
-  if (!next_line(text, at, &line) || line.len == 0 || line.len > 9) {
+  uint64_t value = 0;
+  size_t digits = 0;
+  if (!next_line(text, at, &line) || line.len > 9 || !ms_span_take_u64(line, &digits, &value) || digits != line.len) {
     return false;
   }
-  *count = 0;
-  for (size_t i = 0; i < line.len; i++) {
-    if (line.ptr[i] < '0' || line.ptr[i] > '9') {
-      return false;
-    }
-    *count = *count * 10 + (uint32_t)(line.ptr[i] - '0');
-  }
+  *count = (uint32_t)value;
   return true;
 }
 
@@ -746,7 +731,7 @@ bool ms_units_compile(MsCheckProgram *program, uint32_t entry_module, const Back
       packed[u].has_key = unit->has_key;
       packed[u].cache_hit = unit->hit;
       packed[u].keyed = true;
-      b.table_symbols[u] = unit_table_symbol(&out->arena, unit_id(&b, b.used[u]));
+      b.table_symbols[u] = mir_cgu_table_symbol(&out->arena, unit_id(&b, b.used[u]));
     }
     packed[b.nused].ir = ms_strbuild_new();
     packed[b.nused].object = ms_strbuild_new();

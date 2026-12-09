@@ -134,7 +134,7 @@ static void plan_key(void *ctx, size_t worker, uint32_t u, uint8_t out_key[MS_CA
                           out_key);
   } else if (b->llvm) {
     ms_cli_llvm_mir_cgu_key(b->compiler_id, b->backend_id, b->triple, b->module, b->data, &b->plan->cgus[u],
-                            b->plan->multi, &b->emit, true, b->options->llvm_vectorize, false, b->purity,
+                            b->plan->multi, &b->emit, b->options->llvm_vectorize, b->purity,
                             b->module_src, &b->scratch[worker], out_key);
   } else {
     ms_cli_cl_cgu_key(b->compiler_id, b->backend_id, b->triple, b->module, b->data, &b->plan->cgus[u],

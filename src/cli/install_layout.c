@@ -6,12 +6,10 @@
 #include "base/process.h"
 
 #ifdef _WIN32
-enum { LIST_SEPARATOR = ';' };
 #define TOOL_SUFFIX ".exe"
 #define LLVM_LIBRARY "bin/LLVM-C.dll"
 #define CRANELIFT_LIBRARY "bin/cranelift.dll"
 #else
-enum { LIST_SEPARATOR = ':' };
 #define TOOL_SUFFIX ""
 #ifdef __APPLE__
 #define LLVM_LIBRARY "lib/libLLVM.dylib"
@@ -81,7 +79,7 @@ bool ms_install_runtime(MsSpan root, bool static_libc, MsStrBuild *out) {
       }
       if (end > start) {
         if (ms_strbuild_span(out).len != 0) {
-          ms_strbuild_append_byte(out, LIST_SEPARATOR);
+          ms_strbuild_append_byte(out, MS_PATH_LIST_SEPARATOR);
         }
         ms_path_append_joined(out, ms_strbuild_span(&directory), ms_span_of(text.ptr + start, end - start));
       }

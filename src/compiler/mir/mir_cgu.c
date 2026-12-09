@@ -29,8 +29,7 @@ static uint32_t *sort_ids_by_name(MsArena *arena, const MirModule *module, const
   return out;
 }
 
-static MsSpan make_table_symbol(MsArena *arena, MsSpan tag, bool multi) {
-  if (!multi) return ms_arena_copy(arena, ms_span_of_text("ms_tables"));
+MsSpan mir_cgu_table_symbol(MsArena *arena, MsSpan tag) {
   uint8_t full[MS_SHA256_HEX_LEN];
   ms_sha256_hex(tag, full);
   MsStrBuild buf = ms_strbuild_new();
@@ -66,8 +65,10 @@ typedef struct CguScratch {
   bool ready;
 } CguScratch;
 
-static void cgu_scratch_ensure(CguScratch *sc, uint32_t nfuncs, uint32_t nexterns, uint32_t ndata, uint32_t nfiles) {
+static void cgu_scratch_ensure(CguScratch *sc, const MirModule *module, const MirData *data) {
   if (sc->ready) return;
+  const uint32_t nfuncs = (uint32_t)module->funcs.len, nexterns = (uint32_t)module->externs.len;
+  const uint32_t ndata = (uint32_t)data->syms.len, nfiles = (uint32_t)module->files.len;
   sc->arena = ms_arena_new();
   sc->owned_stamp = ms_alloc_zeroed(((size_t)nfuncs + 1) * sizeof *sc->owned_stamp);
   sc->avail_stamp = ms_alloc_zeroed(((size_t)nfuncs + 1) * sizeof *sc->avail_stamp);
@@ -88,24 +89,28 @@ static void cgu_scratch_free(CguScratch *sc) {
   sc->ready = false;
 }
 
+/* The unit's bodies are its own functions (`funcs`, or every function of the module in order), then the ones it holds
+ * a copy of to inline. */
 static void build_table_info(MsArena *arena, const MirModule *module, const uint32_t *funcs, uint32_t nfuncs,
                              const uint32_t *avail_funcs, uint32_t navail_funcs, const uint32_t *file_map,
                              const MirTableInfo *full_tables, MirTableInfo *out) {
-  const uint32_t nfiles = (uint32_t)module->files.len;
-  uint32_t inlined = 0;
-  for (uint32_t i = 0; i < nfuncs; i++) inlined += (uint32_t)module->funcs.ptr[funcs != NULL ? funcs[i] : i].scopes.len;
-  for (uint32_t i = 0; i < navail_funcs; i++) inlined += (uint32_t)module->funcs.ptr[avail_funcs[i]].scopes.len;
-  out->nscopes = inlined + nfuncs + navail_funcs;
+  const uint32_t nfiles = (uint32_t)module->files.len, nbodies = nfuncs + navail_funcs;
+  uint32_t *bodies = ms_alloc(((size_t)nbodies + 1) * sizeof *bodies), inlined = 0, base = 0;
+  for (uint32_t i = 0; i < nbodies; i++) {
+    bodies[i] = i >= nfuncs ? avail_funcs[i - nfuncs] : funcs != NULL ? funcs[i] : i;
+    inlined += (uint32_t)module->funcs.ptr[bodies[i]].scopes.len;
+  }
+  out->nscopes = inlined + nbodies;
   out->first_body = inlined + 1;
   out->display = MS_ARENA_NEW_ARRAY(arena, MsSpan, (size_t)nfuncs + 1);
   out->scopes = MS_ARENA_NEW_ARRAY(arena, MirScope, (size_t)out->nscopes + 1);
-  uint32_t base = 0;
-  for (uint32_t i = 0; i < nfuncs; i++) {
-    const uint32_t gfi = funcs != NULL ? funcs[i] : i;
-    const MirFunc *fn = &module->funcs.ptr[gfi];
+  for (uint32_t i = 0; i < nbodies; i++) {
+    const MirFunc *fn = &module->funcs.ptr[bodies[i]];
     const MsName shown = fn->display != MS_NAME_EMPTY ? fn->display : fn->name;
-    out->display[i] = full_tables != NULL ? full_tables->display[gfi]
-                                          : ms_arena_copy(arena, ms_names_span(&module->names, shown));
+    if (i < nfuncs) {
+      out->display[i] = full_tables != NULL ? full_tables->display[bodies[i]]
+                                            : ms_arena_copy(arena, ms_names_span(&module->names, shown));
+    }
     for (uint32_t s = 0; s < fn->scopes.len; s++) {
       MirScope entry = fn->scopes.ptr[s];
       if (file_map != NULL) entry.file = entry.file < nfiles ? file_map[entry.file] : MIR_NONE;
@@ -116,19 +121,7 @@ static void build_table_info(MsArena *arena, const MirModule *module, const uint
     const uint32_t file = file_map != NULL ? (fn->loc.file < nfiles ? file_map[fn->loc.file] : MIR_NONE) : fn->loc.file;
     out->scopes[inlined + i] = (MirScope){.name = shown, .file = file};
   }
-  for (uint32_t i = 0; i < navail_funcs; i++) {
-    const MirFunc *fn = &module->funcs.ptr[avail_funcs[i]];
-    const MsName shown = fn->display != MS_NAME_EMPTY ? fn->display : fn->name;
-    for (uint32_t s = 0; s < fn->scopes.len; s++) {
-      MirScope entry = fn->scopes.ptr[s];
-      if (file_map != NULL) entry.file = entry.file < nfiles ? file_map[entry.file] : MIR_NONE;
-      entry.parent = entry.parent == 0 ? 0 : base + entry.parent;
-      out->scopes[base + s] = entry;
-    }
-    base += (uint32_t)fn->scopes.len;
-    const uint32_t file = file_map != NULL ? (fn->loc.file < nfiles ? file_map[fn->loc.file] : MIR_NONE) : fn->loc.file;
-    out->scopes[inlined + nfuncs + i] = (MirScope){.name = shown, .file = file};
-  }
+  ms_free(bodies);
 }
 
 enum { AVAIL_MAX_INSTS = 60, AVAIL_BUDGET = 2000 };
@@ -152,25 +145,23 @@ static void scan_func_refs(const MirData *data, const MirFunc *fn, uint32_t gen,
       switch ((MirOp)inst->op) {
       case MOP_Call: case MOP_FuncAddr: sparse_mark(&sc->ref_fn, inst->imm.a, gen); break;
       case MOP_CallRt: sparse_mark(&sc->ref_ext, inst->imm.a, gen); break;
-      case MOP_StrLit: if (data != NULL) mark_id_entry(&sc->ref_dat, &data->strings, inst->imm.a, gen); break;
-      case MOP_BytesLit: if (data != NULL) mark_id_entry(&sc->ref_dat, &data->blobs, inst->imm.i, gen); break;
-      case MOP_ConstView: if (data != NULL) mark_id_entry(&sc->ref_dat, &data->list_consts, inst->imm.i, gen); break;
-      case MOP_AltNew: case MOP_AltView:
-        if (data != NULL) {
-          const uint32_t u = mir_data_unit(data, inst->imm.a, inst->imm.b);
-          if (u != MIR_NONE) sparse_mark(&sc->ref_dat, u, gen);
-        }
+      case MOP_StrLit: mark_id_entry(&sc->ref_dat, &data->strings, inst->imm.a, gen); break;
+      case MOP_BytesLit: mark_id_entry(&sc->ref_dat, &data->blobs, inst->imm.i, gen); break;
+      case MOP_ConstView: mark_id_entry(&sc->ref_dat, &data->list_consts, inst->imm.i, gen); break;
+      case MOP_AltNew: case MOP_AltView: {
+        const uint32_t u = mir_data_unit(data, inst->imm.a, inst->imm.b);
+        if (u != MIR_NONE) sparse_mark(&sc->ref_dat, u, gen);
         break;
+      }
       case MOP_IfaceNew: case MOP_IfaceBorrow: case MOP_IfaceIs:
-        if (data != NULL) mark_id_entry(&sc->ref_dat, &data->vtables, inst->imm.a, gen);
+        mark_id_entry(&sc->ref_dat, &data->vtables, inst->imm.a, gen);
         break;
-      case MOP_TypeDesc: case MOP_Shape:
-        if (data != NULL) {
-          const MirRef ref = inst->op == MOP_TypeDesc ? mir_data_desc(data, (MirTy)inst->imm.a)
-                                                      : mir_data_shape(data, (MirTy)inst->imm.a);
-          if (ref.kind == MREF_DATA) sparse_mark(&sc->ref_dat, ref.index, gen);
-        }
+      case MOP_TypeDesc: case MOP_Shape: {
+        const MirRef ref = inst->op == MOP_TypeDesc ? mir_data_desc(data, (MirTy)inst->imm.a)
+                                                    : mir_data_shape(data, (MirTy)inst->imm.a);
+        if (ref.kind == MREF_DATA) sparse_mark(&sc->ref_dat, ref.index, gen);
         break;
+      }
       default: break;
       }
     }
@@ -179,9 +170,10 @@ static void scan_func_refs(const MirData *data, const MirFunc *fn, uint32_t gen,
 
 static void finalize_cgu(MsArena *arena, const MirModule *module, const MirData *data,
                          const MirTableInfo *full_tables, MirCgu *cgu, bool multi, bool with_avail, CguScratch *sc) {
-  const uint32_t nfuncs = (uint32_t)module->funcs.len, nexterns = (uint32_t)module->externs.len;
-  const uint32_t ndata = data != NULL ? (uint32_t)data->syms.len : 0, nfiles = (uint32_t)module->files.len;
-  cgu->table_symbol = make_table_symbol(arena, cgu->tag, multi);
+  const uint32_t nfuncs = (uint32_t)module->funcs.len, ndata = (uint32_t)data->syms.len;
+  const uint32_t nfiles = (uint32_t)module->files.len;
+  cgu->table_symbol = multi ? mir_cgu_table_symbol(arena, cgu->tag)
+                            : ms_arena_copy(arena, ms_span_of_text("ms_tables"));
   cgu->avail_funcs = NULL;
   cgu->navail_funcs = 0;
   if (!multi) {
@@ -189,16 +181,15 @@ static void finalize_cgu(MsArena *arena, const MirModule *module, const MirData 
     cgu->nfiles = nfiles;
     cgu->file_map = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)nfiles + 1);
     for (uint32_t f = 0; f < nfiles; f++) { cgu->files[f] = module->files.ptr[f]; cgu->file_map[f] = f; }
-    if (full_tables != NULL) cgu->tables = *full_tables;
+    cgu->tables = *full_tables;
     return;
   }
   cgu->funcs = sort_ids_by_name(arena, module, data, SORT_FUNC, cgu->funcs, cgu->nfuncs);
-  cgu_scratch_ensure(sc, nfuncs, nexterns, ndata, nfiles);
   const uint32_t gen = ++sc->gen;
   sc->ref_fn.count = sc->ref_ext.count = sc->ref_dat.count = sc->ref_file.count = 0;
   for (uint32_t i = 0; i < cgu->nfuncs; i++) sc->owned_stamp[cgu->funcs[i]] = gen;
   if (cgu->defines_main && module->entry < nfuncs) sparse_mark(&sc->ref_fn, module->entry, gen);
-  if (cgu->defines_data && data != NULL) {
+  if (cgu->defines_data) {
     for (uint32_t si = 0; si < ndata; si++) {
       const MirDataSym *sym = &data->syms.ptr[si];
       for (uint32_t r = 0; r < sym->nrelocs; r++) {
@@ -214,7 +205,7 @@ static void finalize_cgu(MsArena *arena, const MirModule *module, const MirData 
   uint32_t avail_count = 0;
   if (with_avail) {
     uint32_t budget = 0;
-    uint32_t dat_cursor = (data != NULL && !cgu->defines_data) ? 0 : UINT32_MAX;
+    uint32_t dat_cursor = cgu->defines_data ? UINT32_MAX : 0;
     uint32_t fn_cursor = 0;
     while (dat_cursor < sc->ref_dat.count || fn_cursor < sc->ref_fn.count) {
       while (dat_cursor < sc->ref_dat.count) {
@@ -270,8 +261,8 @@ static void finalize_cgu(MsArena *arena, const MirModule *module, const MirData 
   for (uint32_t f = 0; f < nfiles; f++) cgu->file_map[f] = MIR_NONE;
   for (uint32_t lf = 0; lf < lf_count; lf++) { cgu->files[lf] = fpairs[lf].name; cgu->file_map[fpairs[lf].id] = lf; }
   ms_free(fpairs);
-  if (full_tables != NULL) build_table_info(arena, module, cgu->funcs, cgu->nfuncs, cgu->avail_funcs, cgu->navail_funcs, cgu->file_map, full_tables,
-                     &cgu->tables);
+  build_table_info(arena, module, cgu->funcs, cgu->nfuncs, cgu->avail_funcs, cgu->navail_funcs, cgu->file_map,
+                   full_tables, &cgu->tables);
 }
 
 typedef struct CguFinalizePool {
@@ -286,8 +277,7 @@ typedef struct CguFinalizePool {
 static void finalize_cgu_worker(void *ctx, size_t worker, size_t u) {
   CguFinalizePool *p = ctx;
   CguScratch *sc = &p->scratch[worker];
-  cgu_scratch_ensure(sc, (uint32_t)p->module->funcs.len, (uint32_t)p->module->externs.len,
-                     p->data != NULL ? (uint32_t)p->data->syms.len : 0, (uint32_t)p->module->files.len);
+  cgu_scratch_ensure(sc, p->module, p->data);
   finalize_cgu(&sc->arena, p->module, p->data, p->full_tables, &p->cgus[u], true, p->with_avail, sc);
 }
 
@@ -379,8 +369,7 @@ void mir_cgu_plan_build_file(const MirModule *module, const MirData *data, const
   cgu->funcs = MS_ARENA_NEW_ARRAY(&out->arena, uint32_t, (size_t)nfuncs + 1);
   for (uint32_t fi = 0; fi < nfuncs; fi++) if (module->funcs.ptr[fi].blocks.len > 0) cgu->funcs[cgu->nfuncs++] = fi;
   CguScratch sc = {0};
-  cgu_scratch_ensure(&sc, nfuncs, (uint32_t)module->externs.len,
-                     data != NULL ? (uint32_t)data->syms.len : 0, (uint32_t)module->files.len);
+  cgu_scratch_ensure(&sc, module, data);
   finalize_cgu(&out->arena, module, data, full_tables, cgu, true, false, &sc);
   cgu_scratch_free(&sc);
 }
