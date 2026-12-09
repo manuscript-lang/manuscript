@@ -517,7 +517,6 @@ bool mir_pipeline_finish(MirModule *module, const MirPipelineOptions *options, M
   (void)mir_expand(module, options->checks);
   if ((options->verify || options->verify_final) && !verified(module, "expand", error)) return false;
   MirGlue glue = {0};
-  mir_desc_glue(module);
   mir_glue_run_and_expand(module, &glue);
   (void)mir_depth_lower(module);
   mir_lower_ops(module, &glue);

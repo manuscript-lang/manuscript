@@ -206,12 +206,8 @@ static void bind_pattern_from(Body *body, const MsPattern *pattern, MsTy ty, boo
 
 static void stmt_bind(Body *body, const MsStmt *stmt) {
   const MsTy declared = stmt->u.bind.ty != NULL ? resolver_type(&body->resolver, stmt->u.bind.ty) : MS_TY_NONE;
-  MsStrBuild ctx = ms_strbuild_new();
-  if (stmt->u.bind.pattern->kind == MS_P_NAME) {
-    ms_check_appendf(body->program, &ctx, "the initializer of '%N'", stmt->u.bind.pattern->u.name);
-  }
-  const MsTy value = body_expect(body, stmt->u.bind.value, declared, ms_strbuild_span(&ctx));
-  ms_strbuild_free(&ctx);
+  const Context ctx = {.name = stmt->u.bind.pattern->kind == MS_P_NAME ? stmt->u.bind.pattern->u.name : MS_NAME_EMPTY};
+  const MsTy value = body_expect(body, stmt->u.bind.value, declared, ctx);
   if (stmt->u.bind.ty == NULL && body_is_none_type(body, value)) {
     body_report_uninferred_none(body, stmt->u.bind.value->pos);
   }
@@ -285,7 +281,7 @@ static void stmt_assign(Body *body, const MsStmt *stmt) {
     }
   }
   body_set_type(body, stmt->id, target);
-  (void)body_expect(body, stmt->u.assign.value, target, (MsSpan){0});
+  (void)body_expect(body, stmt->u.assign.value, target, (Context){0});
 }
 
 static void stmt_if(Body *body, const MsStmt *stmt) {
@@ -293,7 +289,7 @@ static void stmt_if(Body *body, const MsStmt *stmt) {
   const MsTy cond = stmt->u.branch.binding != NULL
                         ? body_expr(body, stmt->u.branch.cond, MS_TY_NONE)
                         : body_expect(body, stmt->u.branch.cond, body_primitive(body, MS_BUILTIN_Bool),
-                                      ms_span_of_text("an if condition"));
+                                      CONTEXT_TEXT("an if condition"));
   const size_t mark = body_scope_mark(body);
   if (stmt->u.branch.binding != NULL) {
     const MsTyTable *types = &body->program->types;
@@ -369,7 +365,7 @@ static void statement(Body *body, const MsStmt *stmt) {
       body->saw_return = true;
       const MsTy returned = body->result == MS_TY_NONE && body->hint != MS_TY_NONE
                                 ? body_expr(body, stmt->u.expr, body->hint)
-                                : body_expect(body, stmt->u.expr, body->result, ms_span_of_text("the return value"));
+                                : body_expect(body, stmt->u.expr, body->result, CONTEXT_TEXT("the return value"));
       const MsTyTable *types = &body->program->types;
       const bool open_before = body->returned_expr != NULL &&
                                (ms_ty_has_invalid(types, body->returned) || body_has_foreign_variable(body, body->returned));
@@ -382,7 +378,7 @@ static void statement(Body *body, const MsStmt *stmt) {
     break;
   case MS_S_IF: stmt_if(body, stmt); break;
   case MS_S_WHILE: {
-    (void)body_expect(body, stmt->u.loop.cond, body_primitive(body, MS_BUILTIN_Bool), ms_span_of_text("a while condition"));
+    (void)body_expect(body, stmt->u.loop.cond, body_primitive(body, MS_BUILTIN_Bool), CONTEXT_TEXT("a while condition"));
     const size_t narrow = body_narrow_mark(body);
     body_narrow(body, stmt->u.loop.cond, true);
     body_block(body, stmt->u.loop.body);
@@ -408,7 +404,7 @@ void body_block(Body *body, MsStmts stmts) {
 /* ---- declarations ---- */
 
 static MsTy body_default(Body *body, const MsExpr *value, MsTy declared) {
-  return declared == MS_TY_NONE ? body_expr(body, value, declared) : body_expect(body, value, declared, (MsSpan){0});
+  return declared == MS_TY_NONE ? body_expr(body, value, declared) : body_expect(body, value, declared, (Context){0});
 }
 
 static bool written_default(const MsParam *p, bool fields) {
@@ -550,7 +546,7 @@ static void declaration(Body *body, const MsDecl *decl) {
     const MsTy value = body_expr(body, decl->u.konst.value, declared);
     body->quiet = false;
     if (declared != MS_TY_NONE && value != MS_TY_NONE && !rejected) {
-      body_check_assignable(body, decl->u.konst.value, value, declared, (MsSpan){0});
+      body_check_assignable(body, decl->u.konst.value, value, declared, (Context){0});
     }
     const MsSymbol *sym = symbol_of(body, decl);
     if (sym != NULL && sym->ty == MS_TY_NONE) {

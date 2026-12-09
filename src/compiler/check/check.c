@@ -43,16 +43,59 @@ static int64_t compare_conversions(uint8_t *env, const uint8_t *a, const uint8_t
   (void)env; return by_node(((const MsConversion *)(const void *)a)->node, ((const MsConversion *)(const void *)b)->node);
 }
 
+/* Sorts the entries added since the last finish (stably) and merges them into the sorted earlier ones, so a module whose
+ * bodies finish one at a time does not re-sort everything it already holds. Returns whether the added entries all
+ * followed the earlier ones, which leaves every earlier entry where it was. */
+static bool merge_added(uint8_t *items, size_t done, size_t count, size_t size, MsSortCompare compare) {
+  uint8_t *added = items + done * size;
+  ms_sort(added, count - done, size, compare, NULL);
+  if (done == 0 || done == count || compare(NULL, added - size, added) <= 0) return true;
+  const size_t tail = count - done;
+  uint8_t *copy = ms_alloc(tail * size);
+  __builtin_memcpy(copy, added, tail * size);
+  size_t l = done, r = tail, out = count;
+  while (r > 0) {
+    const bool left = l > 0 && compare(NULL, items + (l - 1) * size, copy + (r - 1) * size) > 0;
+    const uint8_t *from = left ? items + --l * size : copy + --r * size;
+    __builtin_memmove(items + --out * size, from, size);
+  }
+  ms_free(copy);
+  return false;
+}
+
+void ms_facts_index_conversions(MsFacts *facts) {
+  const size_t words = ((size_t)facts->node_count + 64) / 64;
+  if (facts->conversion_bits == NULL) facts->conversion_bits = ms_alloc_zeroed(words * sizeof *facts->conversion_bits);
+  for (size_t i = facts->conversions_indexed; i < facts->conversions.len; i++) {
+    const MsNode node = facts->conversions.ptr[i].node;
+    if (node < facts->node_count) facts->conversion_bits[node / 64] |= UINT64_C(1) << (node % 64);
+  }
+  facts->conversions_indexed = facts->conversions.len;
+}
+
 void ms_facts_finish(MsFacts *facts) {
-  ms_sort((uint8_t *)(void *)facts->calls.ptr, facts->calls.len, sizeof(MsCall), compare_calls, NULL);
-  size_t kept = 0;
-  for (size_t i = 0; i < facts->calls.len; i++) {
+  const size_t done = facts->call_at != NULL && facts->calls_indexed <= facts->calls.len ? facts->calls_indexed : 0;
+  const bool appended = merge_added((uint8_t *)(void *)facts->calls.ptr, done, facts->calls.len, sizeof(MsCall), compare_calls);
+  const size_t first = appended && done != 0 ? done - 1 : 0; /* the last earlier call may share its node with the first added */
+  size_t kept = first;
+  for (size_t i = kept; i < facts->calls.len; i++) {
     if (i + 1 < facts->calls.len && facts->calls.ptr[i + 1].node == facts->calls.ptr[i].node) continue;
     facts->calls.ptr[kept++] = facts->calls.ptr[i];
   }
   facts->calls.len = kept;
-  ms_facts_index_calls(facts);
-  ms_sort((uint8_t *)(void *)facts->conversions.ptr, facts->conversions.len, sizeof(MsConversion), compare_conversions, NULL);
+  if (appended && done != 0) {
+    for (size_t i = first; i < kept; i++) {
+      if (facts->calls.ptr[i].node < facts->node_count) facts->call_at[facts->calls.ptr[i].node] = (uint32_t)i + 1;
+    }
+    facts->calls_indexed = kept;
+  } else {
+    ms_facts_index_calls(facts);
+  }
+  const size_t sorted = facts->conversions_indexed <= facts->conversions.len ? facts->conversions_indexed : 0;
+  if (!merge_added((uint8_t *)(void *)facts->conversions.ptr, sorted, facts->conversions.len, sizeof(MsConversion), compare_conversions)) {
+    facts->conversions_indexed = 0;
+  }
+  ms_facts_index_conversions(facts);
 }
 
 #define FIND_BY_NODE(list, node)                                                                             \
@@ -80,7 +123,13 @@ const MsCall *ms_facts_call(const MsFacts *facts, MsNode node) {
   }
   FIND_BY_NODE(&facts->calls, node);
 }
-const MsConversion *ms_facts_conversion(const MsFacts *facts, MsNode node) { FIND_BY_NODE(&facts->conversions, node); }
+const MsConversion *ms_facts_conversion(const MsFacts *facts, MsNode node) {
+  if (facts->conversion_bits != NULL && facts->conversions.len == facts->conversions_indexed && node < facts->node_count &&
+      (facts->conversion_bits[node / 64] >> (node % 64) & 1) == 0) {
+    return NULL;
+  }
+  FIND_BY_NODE(&facts->conversions, node);
+}
 const MsCloser *ms_facts_closer(const MsFacts *facts, MsNode node) { FIND_BY_NODE(&facts->closers, node); }
 
 /* ---- parsed standard-module cache (std_cache.h) ---- */

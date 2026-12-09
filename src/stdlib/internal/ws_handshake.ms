@@ -9,7 +9,7 @@ import (
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 	to_cint from "@std/internal/c_int.ms",
 	sha1_digest from "@std/internal/crypto.ms",
-	h1_format_date, h1_status_text from "@std/internal/http_h1.ms",
+	h1_format_date, h1_status_text from "@std/internal/http_h1_resp.ms",
 	header_canonical_name,
 	header_eq_ci,
 	header_eq_ci_range,

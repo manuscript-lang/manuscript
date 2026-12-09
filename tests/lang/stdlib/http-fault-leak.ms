@@ -5,7 +5,7 @@ import (
 	PromiseOptions from "@std/concurrency/promise.ms",
 	fetch from "@std/net/fetch.ms",
 	HttpExchange, HttpServer, HttpServerOptions from "@std/net/http.ms",
-	connect, serve from "@std/net/net.ms",
+	connect, listen, serve from "@std/net/net.ms",
 	memory_usage from "@std/os/system.ms",
 	expect_ok from "@std/test/test.ms",
 	sleep from "@std/time.ms",
@@ -78,29 +78,40 @@ test "a fetch cancelled by its timeout releases its read buffer" {
 }
 
 test "a fetch cancelled by its timeout frees the request state its frames own" {
-	server := hanging_server()?
-	url := f"http://{server.address()}/"
-
-	// One fetch waits long enough for its request to be sent; the rest cancel at once.
-	void fetch(url).with(options: PromiseOptions(timeout: 5.milliseconds())).wait()
+	// Warm up the pools and rings: one fetch waits long enough for its request to be
+	// sent; the rest cancel at once.
+	warm := listen("127.0.0.1:0")?
+	warm_url := f"http://{warm.address()}/"
+	void fetch(warm_url).with(options: PromiseOptions(timeout: 5.milliseconds())).wait()
 	for i in 0..200 {
-		void fetch(url).with(options: PromiseOptions(timeout: 0.milliseconds())).wait()
+		void fetch(warm_url).with(
+			options: PromiseOptions(timeout: 0.milliseconds())
+		).wait()
 	}
+	warm.close()?
 
-	// A leak grows the heap in every round; the pool and rings that settle while a
-	// loaded runner cancels fetches move it by a few kilobytes in one round. So the
-	// check fails only when no round came back near where it started.
+	// The fetches go to a listener that never answers. An HTTP server here would keep a
+	// hanging handler for each fetch it accepted before the fetch cancelled, and a
+	// loaded runner lets more through, so its heap would count them. Each round closes
+	// its listener before measuring, so the heap counts only what the fetches left. A
+	// leak grows it in every round; a pool or ring that grows to a new high-water mark
+	// moves it by a few kilobytes in one round. So the check fails only when no round
+	// came back near where it started.
 	var least = 0
 
 	for round in 0..3 {
 		before := (expect_ok(memory_usage())?).heap_used
+		silent := listen("127.0.0.1:0")?
+		url := f"http://{silent.address()}/"
 
 		for i in 0..2000 {
 			timed_out := fetch(url).with(
 				options: PromiseOptions(timeout: 0.milliseconds())
 			).wait()
-			if timed_out.is_ok() { return error(Error("a hanging handler answered")) }
+			if timed_out.is_ok() { return error(Error("a silent listener answered")) }
 		}
+
+		silent.close()?
 
 		// The method, URLs, header vectors and pool key leaked about 340 bytes per
 		// cancelled fetch.
@@ -111,11 +122,9 @@ test "a fetch cancelled by its timeout frees the request state its frames own" {
 	}
 
 	if least > 2000 * 64 {
-		return error(
-			Error(
-				f"heap grew at least {least} bytes in every round of 2000 cancelled fetches"
-			)
-		)
+		return error(Error(
+			f"heap grew at least {least} bytes in every round of 2000 cancelled fetches"
+		))
 	}
 }
 
@@ -153,11 +162,9 @@ test "a fetch cancelled while it waits for the response frees the cancellation e
 	}
 
 	if least > 4096 {
-		return error(
-			Error(
-				f"heap grew at least {least} bytes in every round of 150 fetches cancelled while reading"
-			)
-		)
+		return error(Error(
+			f"heap grew at least {least} bytes in every round of 150 fetches cancelled while reading"
+		))
 	}
 }
 // expect-exit: 0

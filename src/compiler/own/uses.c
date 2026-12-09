@@ -11,7 +11,7 @@ typedef struct SwapCand { const MsExpr *expr; uint32_t key; uint8_t state; } Swa
 MS_LIST_DEFINE(SwapCandList, swap_cand_list, SwapCand)
 
 typedef struct SeenModule { uint8_t *uses; uint64_t *taken; size_t count; } SeenModule;
-typedef struct MsUsesSeen { unsigned runs; SeenModule *modules; size_t count; } MsUsesSeen;
+typedef struct MsUsesSeen { SeenModule *modules; size_t count; } MsUsesSeen;
 
 typedef struct Uses {
   const MsUsesSeen *seen; /* the run before, or NULL when every callable is marked */
@@ -277,6 +277,12 @@ static bool hands_payload_on(const Uses *pass, const MsStmt *stmt) {
          last_use_outside_loops(pass, pass->params, pass->body, stmt, cond);
 }
 
+static bool hands_whole_value(const Uses *pass, const MsStmt *stmt) {
+  return stmt->u.bind.pattern->kind == MS_P_TYPE && ms_own_is_name(stmt->u.bind.value) &&
+         (!stmt->u.bind.is_mutable ||
+          ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, stmt->u.bind.value->id)));
+}
+
 static void visit_stmt(void *ctx, const MsStmt *stmt) {
   Uses *pass = ctx;
   if (stmt->kind == MS_S_RETURN) {
@@ -288,9 +294,7 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
                                             : (stmt->u.bind.value->kind == MS_E_MEMBER
                                                    ? stmt->u.bind.value
                                                    : bound_local_source(pass, stmt->u.bind.value)));
-  } else if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_TYPE && ms_own_is_name(stmt->u.bind.value) &&
-             (!stmt->u.bind.is_mutable ||
-              ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, stmt->u.bind.value->id)))) {
+  } else if (stmt->kind == MS_S_BIND && hands_whole_value(pass, stmt)) {
     mark_move(pass, stmt->u.bind.value);
   } else if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME &&
              (stmt->u.bind.value->kind == MS_E_MATCH ||
@@ -321,8 +325,8 @@ static void collect_views(void *ctx, const MsStmt *stmt) {
       ms_own_is_name(stmt->u.bind.value->u.bin.left) && !owns_place(pass, stmt->u.bind.value->u.bin.left)) {
     ms_walk_pattern(stmt->u.bind.pattern, add_view_name, pass);
   }
-  const bool handed = stmt->kind == MS_S_BIND && ms_own_is_name(stmt->u.bind.value) &&
-                      ms_facts_use(pass->facts, stmt->u.bind.value->id) == MS_USE_MOVE;
+  const bool handed = stmt->kind == MS_S_BIND && hands_whole_value(pass, stmt) && place_root(pass, stmt->u.bind.value) &&
+                      !is_view(pass, stmt->u.bind.value) && !ms_own_is_copy_expr(pass->classes, pass->facts, stmt->u.bind.value);
   if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind != MS_P_NAME && !handed &&
       (stmt->u.bind.value->kind == MS_E_NAME || stmt->u.bind.value->kind == MS_E_MEMBER)) {
     ms_walk_pattern(stmt->u.bind.pattern, add_view_name, pass);
@@ -513,7 +517,9 @@ static void note_changed_input(void *ctx, const MsExpr *expr) {
   bool changed = false;
   if (expr->kind == MS_E_LAMBDA || expr->kind == MS_E_MEMBER) {
     const SeenModule *mine = &seen->modules[pass->module];
-    changed = expr->id < mine->count && mine->uses[expr->id] != pass->facts->uses[expr->id];
+    /* the pass reads a use only as `== MS_USE_MOVE`, so a NONE slot that escapes stamped BORROW changes nothing */
+    const MsUse was = expr->id < mine->count ? mine->uses[expr->id] : MS_USE_NONE, now = ms_facts_use(pass->facts, expr->id);
+    changed = was != now && (was != MS_USE_NONE || now == MS_USE_MOVE);
   } else if (expr->kind == MS_E_CALL) {
     const MsCall *fact = ms_facts_call(pass->facts, expr->id);
     if (fact != NULL && ms_own_is_fn_or_method(fact->callee.kind)) {
@@ -534,8 +540,32 @@ static bool consume_enter_stmt(void *ctx, const MsStmt *stmt) {
   return true;
 }
 
+/* Whether `expr` meets what the reporting pass needs before it can report it: a field of a call whose result is
+ * borrowed, or `.clone()` of a value that looks at another. Most callables have neither, so the reporting pass skips
+ * them after this one light walk. */
+static void note_reportable(void *ctx, const MsExpr *expr) {
+  Uses *pass = ctx;
+  const MsCall *fact = NULL;
+  const MsExpr *owner = NULL;
+  if (expr->kind == MS_E_MEMBER && call_field_owner(pass, expr, &fact, &owner) &&
+      ms_own_result_is_borrowed(pass->program, fact->callee.decl.module, fact->callee.decl.node)) {
+    pass->dirty = true;
+  }
+  const MsExpr *callee = expr->kind == MS_E_CALL ? expr->u.call.callee : NULL;
+  if (callee != NULL && expr->u.call.args.len == 0 && callee->kind == MS_E_MEMBER &&
+      ms_span_is_text(ms_names_span(pass->names, callee->u.member.name), "clone") &&
+      ms_own_look_record(pass->program, ms_facts_type(pass->facts, callee->u.member.left->id))) {
+    pass->dirty = true;
+  }
+}
+
 static void mark_callable(void *ctx, const MsOwnCallable *c) {
   Uses *pass = ctx;
+  if (pass->report) {
+    pass->dirty = false;
+    ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = note_reportable}, c->params, c->body);
+    if (!pass->dirty) return;
+  }
   if (pass->seen != NULL) {
     pass->dirty = false;
     ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = note_changed_input}, c->params, c->body);
@@ -581,10 +611,8 @@ static void uses_seen_free(MsUsesSeen *seen) {
 }
 
 static MsUsesSeen *take_seen(MsCheckProgram *program, MsUsesSeen *old) {
-  const unsigned runs = old == NULL ? 1 : old->runs + 1;
   uses_seen_free(old);
   MsUsesSeen *seen = ms_alloc_zeroed(sizeof *seen);
-  seen->runs = runs;
   seen->count = program->modules.len;
   seen->modules = ms_alloc_zeroed((seen->count + 1) * sizeof *seen->modules);
   for (size_t m = 0; m < seen->count; m++) {
@@ -717,16 +745,14 @@ static void report_taken_callable(void *ctx, const MsOwnCallable *c) {
 /* ---- public entry points ---- */
 
 void ms_own_uses_infer(MsCheckProgram *program, MsClassifier *classes) {
-  MsUsesSeen *seen = NULL;
   run_uses(program, classes, false, NULL);
-  seen = take_seen(program, seen);
+  MsUsesSeen *seen = take_seen(program, NULL);
   while (run_taken(program)) {
-    run_uses(program, classes, false, seen != NULL && seen->runs >= 2 ? seen : NULL);
+    run_uses(program, classes, false, seen);
     seen = take_seen(program, seen);
   }
   ms_own_escapes(program);
-  run_uses(program, classes, false, seen != NULL && seen->runs >= 2 ? seen : NULL);
-  seen = take_seen(program, seen);
+  run_uses(program, classes, false, seen);
   uses_seen_free(seen);
 }
 

@@ -53,6 +53,7 @@ MsSymbolId ms_check_decl_symbol(MsCheckProgram *program, uint32_t module, uint32
 static void free_facts(MsFacts *facts) {
   ms_call_list_free(&facts->calls);
   ms_free(facts->call_at);
+  ms_free(facts->conversion_bits);
   ms_conversion_list_free(&facts->conversions);
   ms_closer_list_free(&facts->closers);
 }
@@ -111,7 +112,8 @@ void ms_check_program_free(MsCheckProgram *program) {
   ms_methods_free(&program->methods);
   ms_method_key_list_free(&program->method_index.by_name);
   ms_method_key_list_free(&program->method_index.by_head);
-  ms_method_key_list_free(&program->method_index.by_decl);
+  for (size_t m = 0; m < program->method_index.decl_modules; m++) ms_free(program->method_index.by_decl[m]);
+  ms_free(program->method_index.by_decl);
   ms_property_memo_free(&program->properties);
   ms_free(program->decl_symbols);
   ms_free(program->decl_base);
