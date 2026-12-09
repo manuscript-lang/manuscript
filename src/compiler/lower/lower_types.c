@@ -85,10 +85,23 @@ static uint32_t lower_field_default(Lower *cx, uint32_t module, const MsExpr *ex
   return id;
 }
 
+/* An array of anything C cannot lay out (a String, a record) is inline storage the front end allocates, not a C value. */
+static bool lower_array_owned(const MirModule *module, MirTy elem) {
+  return !mir_is_scalar(module, elem) && !mir_is_c_struct(module, elem);
+}
+
 static MirTy lower_record(Lower *cx, MsTy ty) {
   uint32_t len = 0;
   MsTy elem = MS_TY_NONE;
   const bool array = ms_ty_array(&cx->program->types, ty, &len, &elem);
+  if (array) {
+    const MirTy elem_ty = lower_type(cx, NULL, elem);
+    if (lower_array_owned(cx->module, elem_ty)) {
+      const MirTy storage = mir_ty_array(cx->module, elem_ty, len);
+      lower_ty_map_put(&cx->types, ty, storage);
+      return storage;
+    }
+  }
   const MsDef *def = array ? NULL : ms_defs_get(&cx->program->defs, ms_ty_row(&cx->program->types, ty)->def);
   const uint32_t id = mir_add_type(cx->module, mir_type_name(cx, ty));
   const MirTy result = mir_ty_type(cx->module, id);

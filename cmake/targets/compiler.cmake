@@ -2,7 +2,7 @@ ms_library(ms_mir compiler/mir
   SOURCES
     mir_verify.c mir_verify_types.c mir_depth.c
     mir_elab.c mir_elab_emit.c mir_persist.c mir_print.c mir_lower_ops.c
-    mir_expand.c mir_data.c mir_glue.c mir_analysis.c
+    mir_expand.c mir_array_ret.c mir_data.c mir_glue.c mir_analysis.c
     mir_builder.c mir_layout.c mir_module.c
     mir_symbols.c mir_cgu.c
   LINK ms_base)

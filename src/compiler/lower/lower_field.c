@@ -364,6 +364,9 @@ static bool set_element(LowerFn *fn, const MsExpr *container, const MsExpr *key,
   const MirValue at = receiver == MIR_NONE ? MIR_NONE : fn_expr(fn, key, LW_BORROW);
   if (at == MIR_NONE) return false;
   uint32_t c_len = 0; MsTy c_elem = MS_TY_NONE;
+  if (fn_c_array_info(fn, owner, &c_len, &c_elem) && fn_ty_data(fn, fn_type(fn, owner))->kind == MK_ARRAY) {
+    return fn_array_store(fn, receiver, at, value, c_len);
+  }
   if (fn_c_array_info(fn, owner, &c_len, &c_elem)) {
     const MirValue up = fn_c_array_set(fn, receiver, at, value, fn_val_ty(fn, receiver), c_len, fn_type(fn, c_elem));
     return up != MIR_NONE && fn_put_place(fn, container, up);

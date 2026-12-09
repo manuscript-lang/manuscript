@@ -286,7 +286,7 @@ static MirShape compute_shape(MirLayouts *layouts, MirTy ty) {
   case MK_VOID: return plain_shape(ms_span_of(one_word, 0));
   case MK_STR: case MK_IFACE: return plain_shape(ms_span_of(words, 2));
   case MK_BYTES: case MK_LIST: return plain_shape(ms_span_of(words, 3));
-  case MK_FN: return plain_shape(one_word_span());
+  case MK_FN: case MK_ARRAY: return plain_shape(one_word_span());
   case MK_OBJ: return plain_shape(ms_span_of(words, layout_is_map_or_set(data) ? MIR_MAP_WORDS : 1));
   case MK_BOOL: case MK_INT: case MK_FLOAT: case MK_INT8: case MK_INT16: case MK_INT32:
   case MK_FLOAT32: case MK_UINT8: case MK_UINT16: case MK_UINT32: case MK_UINT64: case MK_PTR:

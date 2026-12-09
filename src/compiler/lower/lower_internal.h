@@ -327,6 +327,8 @@ bool fn_stmts(LowerFn *fn, MsStmts stmts);
 void fn_bench_sink(LowerFn *fn, MirValue value);
 bool fn_number_bits(MsSpan text, uint64_t *out);
 MirValue fn_expr(LowerFn *fn, const MsExpr *expr, LowerWant want);
+bool fn_array_store(LowerFn *fn, MirValue arr, MirValue at, MirValue item, uint32_t len);
+bool fn_array_set(LowerFn *fn, const MsExpr *array, const MsExpr *index, const MsExpr *value, uint32_t len);
 MirValue fn_call(LowerFn *fn, const MsExpr *expr, LowerWant want);
 bool fn_call_never(const LowerFn *fn, const MsExpr *expr);
 MirValue fn_runtime_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret);
