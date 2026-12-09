@@ -82,15 +82,6 @@ static void walk_on_expr(void *ctx, const MsExpr *expr) {
   store_visit_expr(ctx, expr);
 }
 
-static void walk_scoped_block(Stores *pass, const MsVisitor *v, uint32_t lo, uint32_t hi, bool is_loop, MsStmts body,
-                              const MsExpr *tail_expr) {
-  const uint32_t saved = pass->current;
-  (void)push_scope(pass, saved, lo, hi, is_loop);
-  ms_walk_block(v, body);
-  if (tail_expr != NULL) ms_walk_expr(v, tail_expr);
-  pop_scope(pass, saved);
-}
-
 static bool scope_enter_expr(void *ctx, const MsExpr *expr) {
   Stores *pass = ctx;
   MsVisitor v = store_visitor(pass);
@@ -143,7 +134,10 @@ static bool scope_enter_stmt(void *ctx, const MsStmt *stmt) {
     ms_walk_block(&v, stmt->u.branch.body);
     pop_scope(pass, saved);
     if (stmt->u.branch.else_body.len != 0) {
-      walk_scoped_block(pass, &v, stmt->u.branch.else_body.ptr[0]->pos.offset, 0, false, stmt->u.branch.else_body, NULL);
+      const uint32_t outer = pass->current;
+      (void)push_scope(pass, outer, stmt->u.branch.else_body.ptr[0]->pos.offset, 0, false);
+      ms_walk_block(&v, stmt->u.branch.else_body);
+      pop_scope(pass, outer);
     }
     return true;
   }
@@ -535,14 +529,18 @@ static void add_closer(Closers *pass, MsNode node, MsRefKind ref_kind, uint32_t 
   ms_closer_list_push(&pass->facts->closers, closer);
 }
 
+static void add_binding_closer(Closers *pass, MsNode node, uint32_t local, MsTy ty, bool is_var) {
+  const size_t before = pass->facts->closers.len;
+  add_closer(pass, node, MS_REF_LOCAL, local, ty);
+  if (is_var && pass->facts->closers.len > before) pass->facts->closers.ptr[before].flags |= MS_CLOSER_VAR;
+}
+
 typedef struct PatternCloser { Closers *pass; bool is_var; } PatternCloser;
 static void on_pattern_closer(void *ctx, const MsPattern *p) {
   PatternCloser *pc = ctx;
   uint32_t local = 0;
   if (ms_own_is_local(pc->pass->facts, p->id, &local)) {
-    const size_t before = pc->pass->facts->closers.len;
-    add_closer(pc->pass, p->id, MS_REF_LOCAL, local, ms_facts_type(pc->pass->facts, p->id));
-    if (pc->is_var && pc->pass->facts->closers.len > before) pc->pass->facts->closers.ptr[before].flags |= MS_CLOSER_VAR;
+    add_binding_closer(pc->pass, p->id, local, ms_facts_type(pc->pass->facts, p->id), pc->is_var);
   }
 }
 
@@ -569,9 +567,8 @@ static void cl_visit_stmt(void *ctx, const MsStmt *stmt) {
                       (ms_own_native_get(pass->program, pass->facts, stmt->u.branch.cond) != MS_NATIVE_GET_NONE ||
                        reads_list_end(pass, stmt->u.branch.cond));
     if (!lent && ms_own_is_local(pass->facts, stmt->u.branch.binding->id, &local)) {
-      const size_t before = pass->facts->closers.len;
-      add_closer(pass, stmt->u.branch.binding->id, MS_REF_LOCAL, local, ms_facts_type(pass->facts, stmt->u.branch.binding->id));
-      if (stmt->u.branch.is_mutable && pass->facts->closers.len > before) pass->facts->closers.ptr[before].flags |= MS_CLOSER_VAR;
+      add_binding_closer(pass, stmt->u.branch.binding->id, local, ms_facts_type(pass->facts, stmt->u.branch.binding->id),
+                         stmt->u.branch.is_mutable);
     }
     return;
   }
@@ -598,8 +595,7 @@ static void cl_visit_stmt(void *ctx, const MsStmt *stmt) {
   const bool list_end = !stmt->u.bind.is_mutable && stmt->u.bind.value->kind == MS_E_CALL && reads_list_end(pass, stmt->u.bind.value);
   if (read == MS_NATIVE_GET_LIST || read == MS_NATIVE_GET_MAP || list_end) return;
   const size_t before = pass->facts->closers.len;
-  add_closer(pass, node, MS_REF_LOCAL, local, ms_facts_type(pass->facts, node));
-  if (stmt->u.bind.is_mutable && pass->facts->closers.len > before) pass->facts->closers.ptr[before].flags |= MS_CLOSER_VAR;
+  add_binding_closer(pass, node, local, ms_facts_type(pass->facts, node), stmt->u.bind.is_mutable);
   if (stmt->u.bind.is_mutable && pass->facts->closers.len == before) {
     ms_closer_list_push(&pass->facts->closers, (MsCloser){.node = node, .ref_kind = MS_REF_LOCAL, .local = local,
                                                             .flags = MS_CLOSER_DROP | MS_CLOSER_CONSUMES});
