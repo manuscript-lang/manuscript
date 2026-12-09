@@ -361,6 +361,20 @@ void test_print(FILE *stream, MsSpan text) {
   (void)fwrite(text.ptr, 1, text.len, stream);
 }
 
+void test_print_summary(const char *noun, size_t ran, size_t failed, size_t skipped, size_t not_run) {
+  MsStrBuild line = ms_strbuild_new();
+  ms_strbuild_printf(&line, "%zu %s, %zu failed", ran, noun, failed);
+  if (skipped > 0) {
+    ms_strbuild_printf(&line, ", %zu skipped", skipped);
+  }
+  if (not_run > 0) {
+    ms_strbuild_printf(&line, ", %zu not run", not_run);
+  }
+  ms_strbuild_append_byte(&line, '\n');
+  test_print(stdout, ms_strbuild_span(&line));
+  ms_strbuild_free(&line);
+}
+
 void test_document_finish(TestDocument *document) {
   if (capture == NULL) {
     return;

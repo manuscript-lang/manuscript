@@ -69,6 +69,9 @@ bool test_capturing(void);
 /* Writes to `stream`; standard output goes to the capture while one is active. */
 void test_print(FILE *stream, MsSpan text);
 
+/* Prints the summary line: `<ran> <noun>, <failed> failed`, then the skipped and not-run counts that are not zero. */
+void test_print_summary(const char *noun, size_t ran, size_t failed, size_t skipped, size_t not_run);
+
 /* Writes the document, with what was printed so far as its `stdout`, when a capture is active. */
 void test_document_finish(TestDocument *document);
 

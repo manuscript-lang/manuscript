@@ -141,7 +141,7 @@ static void kept_closures(const Borrows *pass, const MsExpr *call, MsExprPtrList
     const MsExpr *value = call->u.call.args.ptr[i].value;
     uint32_t at = 0;
     if (value->kind == MS_E_LAMBDA && ms_facts_use(pass->facts, value->id) == MS_USE_BORROW &&
-        ms_own_call_arg_for(fact, value, &at) != NULL && ms_own_call_takes(pass->program, fact, at)) {
+        ms_own_call_arg_for(fact, value, &at) != NULL && (fact->args[at].flags & MS_PARAM_MOVE) != 0) {
       ms_expr_ptr_list_push(out, value);
     }
   }

@@ -272,7 +272,10 @@ export fn complete[U](id Int, move result U!) Void {
 // running it runs in the task that first waits on it, which saves the cost of a task
 // of its own. Use it for operations that do not block for long, such as reading a
 // file. The work follows the capture rules of `promise`.
-export fn promise_when_idle[U](entry fn() U!, site String = caller_frame()) Promise[U] {
+export fn promise_when_idle[U](
+	move entry fn() U!,
+	site String = caller_frame()
+) Promise[U] {
 	id := msrt_promise_start_idle(id => complete(id, entry()), site)
 	return Promise[U](id: id)
 }
@@ -295,7 +298,7 @@ export fn caller_frame() String {
 // leave it out and it is the line of this call. A helper that starts a promise for its
 // caller takes `site: String = caller_frame()` itself and passes it on.
 export fn promise[U](
-	entry fn() U!,
+	move entry fn() U!,
 	options PromiseOptions = PromiseOptions(),
 	site String = caller_frame()
 ) Promise[U] {
@@ -484,7 +487,7 @@ export fn wait_first[T](move promises List[Promise[T]]) T! {
 // stack, with no task of its own. The work may wait itself. `work` receives the new
 // promise's id and must finish with `complete(id, ...)`. This is for stream
 // implementations. Dropping the promise before any wait discards the work unrun.
-export fn deferred[U](work fn(Int) Void) Promise[U] {
+export fn deferred[U](move work fn(Int) Void) Promise[U] {
 	id := msrt_promise_defer(id => work(id))
 	return Promise[U](id: id)
 }
