@@ -18,8 +18,10 @@ const MsTokMeta ms_tok_meta[MS_T_COUNT] = {
 
 /* MS_T_And..MS_T_While are sorted by first byte (`void` precedes `var`); binary search the first byte, then scan the bucket. */
 MsTok ms_tok_from_word(MsSpan word) {
-  if (word.len > 9 || word.len == 0) {
-    return MS_T_Name;
+  if (word.len > 9 || word.len == 0 ||
+      (word.len > 1 && (word.ptr[0] < (uint8_t)ms_tok_meta[MS_T_And].str[0] ||
+                        word.ptr[0] > (uint8_t)ms_tok_meta[MS_T_While].str[0]))) {
+    return MS_T_Name; /* no keyword starts outside the sorted range's first and last bytes */
   }
   if (word.len == 1 && word.ptr[0] == '_') {
     return MS_T_Underscore;
