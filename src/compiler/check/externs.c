@@ -271,6 +271,11 @@ bool body_array_fill(Body *body, const MsExpr *call, MsTy *result) {
     ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE, "fill copies its value into every element, but %T cannot be cloned", elem);
   }
   body_set_type(body, callee->id, array);
+  if (shaped) { /* a constructor-like call whose one argument is moved into the array */
+    MsCallArg *arg = MS_ARENA_NEW(&body->program->arena, MsCallArg);
+    *arg = (MsCallArg){.source = MS_ARG_WRITTEN, .node = {body->module, given_ptr[0].value->id}, .label = given_ptr[0].name, .flags = MS_PARAM_MOVE};
+    ms_facts_add_call(body->facts, &(MsCall){.node = call->id, .callee_ty = array, .args = arg, .arg_count = 1, .constructor = true});
+  }
   *result = array;
   return true;
 }

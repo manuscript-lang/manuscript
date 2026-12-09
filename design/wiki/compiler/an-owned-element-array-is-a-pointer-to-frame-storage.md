@@ -6,4 +6,4 @@ Consequence: the pointer dangles once the frame is gone, so the checker rejects 
 
 An array of C-layout elements (numbers, `Bool`, C structs) keeps the register-bag path and has no such limit. Fixtures: `tests/lang/misc/owned-array.ms` (leak-checked), `tests/diagnostics/types/owned-array-escapes.ms`.
 
-Equality and hash of such an array are loops in `lower_array.c` (`fn_array_equal`, `fn_array_hash`), used by record glue and descriptors. `Array[T, N](fill: v)` has no `MsCall` fact (`body_array_fill` types it directly), so ownership passes must tolerate a call without one; `fn_array_fill` (`lower_c.c`) lowers it.
+Equality and hash of such an array are loops in `lower_array.c` (`fn_array_equal`, `fn_array_hash`), used by record glue and descriptors. `Array[T, N](fill: v)` is typed by `body_array_fill` (no callee to resolve) and records a constructor-style `MsCall` fact with one moved argument, so ownership passes treat it like any call; `fn_array_fill` (`lower_c.c`) lowers it.
