@@ -90,7 +90,7 @@ static const char *const role_names[] = {
     [MR_MAP_PROBE_INT] = "map_probe_int", [MR_MAP_PROBE_STR] = "map_probe_str",
     [MR_SET_PROBE_INT] = "set_probe_int", [MR_SET_PROBE_STR] = "set_probe_str", [MR_STRING_SLICE] = "string_slice",
     [MR_BYTES_READ_WORD] = "bytes_read_word", [MR_BYTES_INDEX_OF_BYTE] = "bytes_index_of_byte",
-    [MR_STRING_PARSE_INT] = "string_parse_int", [MR_STRING_CONTAINS] = "string_contains",
+    [MR_STRING_CONTAINS] = "string_contains",
     [MR_STRING_STARTS_WITH] = "string_starts_with", [MR_STRING_ENDS_WITH] = "string_ends_with",
     [MR_STRING_COMPARE] = "string_compare", [MR_STRING_SCALAR_AT] = "string_scalar_at",
     [MR_STRING_SCALAR_TEXT] = "string_scalar_text", [MR_STRING_TO_BYTES] = "string_to_bytes",

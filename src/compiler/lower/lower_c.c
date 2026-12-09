@@ -193,6 +193,7 @@ MirValue fn_raw_function(LowerFn *fn, MsSymbolId id, const MsCall *call, const M
     const MirValue checked = fn_checked_emit2(fn, MOP_BoundsChk, c_as_int(fn, args[0]), c_as_int(fn, args[1]), mir_imm_none(), MIR_INT);
     return mir_b_emit1(&fn->b, MOP_Conv, checked, mir_imm_none(), MIR_UINT64);
   }
+  if (ms_span_is_text(name, "raw_text") && argc == 1) return fn_emit1(fn, MOP_StrData, args[0], mir_imm_none(), MIR_PTR);
   if (call == NULL || call->type_arg_count != 1) return fn_fail_val(fn, "`%.*s` needs its element type", (int)name.len, (const char *)name.ptr);
   const MirTy elem = fn_type(fn, call->type_args[0]);
   if (ms_span_is_text(name, "raw_take") && argc == 1) return mir_b_take(&fn->b, args[0], elem);

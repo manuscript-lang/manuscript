@@ -1,3 +1,4 @@
+// ms: allow_effect ffi
 import (
 	Bytes from "@std/bytes.ms",
 
@@ -12,6 +13,8 @@ import (
 	string_reverse_impl,
 	string_scalar_values_impl from "@std/internal/string.ms",
 	unicode_display_width, unicode_is_alphanumeric from "@std/internal/unicode.ms",
+	raw_at, raw_text, raw_view from "@std/internal/raw.ms",
+	msrt_bits_wrapping_add, msrt_bits_wrapping_multiply, msrt_bits_wrapping_subtract from "@std/internal/math.ms",
 )
 
 // The UTF-8 encoding of the text.
@@ -610,4 +613,29 @@ fn String.scalar_values() List[Int] {
 // empty `old` matches at the start, so `new` is inserted there.
 fn String.replace_first(old, new String) String {
 	return string_replace_first_impl(self, old, new)
+}
+
+extern fn msrt_string_parse_int(hold text String) Int?
+
+// Parses signed ASCII decimal digits; invalid text or Int overflow returns null.
+fn String.parse_int() Int? {
+	length := self.length()
+	if length == 0 { return null }
+	data := raw_text(self)
+	first := raw_view[UInt8](data)
+	negative := first == 45
+	var at UInt = 0
+	if negative or first == 43 { at = 1 }
+	if at == length { return null }
+	// Nineteen digits can pass Int's range; the runtime checks those.
+	if length - at > 18 { return msrt_string_parse_int(self) }
+	var total Int = 0
+	while at < length {
+		byte := raw_view[UInt8](raw_at[UInt8](data, at))
+		if byte < 48 or byte > 57 { return null }
+		total = msrt_bits_wrapping_add(msrt_bits_wrapping_multiply(total, 10), (byte - 48).to_int())
+		at += 1
+	}
+	if negative { return msrt_bits_wrapping_subtract(0, total) }
+	return total
 }

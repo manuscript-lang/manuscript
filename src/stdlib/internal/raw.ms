@@ -29,3 +29,8 @@ export fn raw_put[T](slot Ptr[T], move value T) Void { ... }
 // Returns `index` when `index < length`, and faults like an out-of-range list
 // index otherwise.
 export fn raw_index(index, length UInt) UInt { ... }
+
+// The first byte of `text`. Valid while `text` is held; nothing checks an offset
+// against `text.length()`.
+// ms: effect ffi
+export fn raw_text(hold text String) Ptr[UInt8] { ... }

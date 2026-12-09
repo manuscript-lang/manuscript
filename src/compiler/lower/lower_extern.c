@@ -450,7 +450,7 @@ static MirRole string_role(MsSpan name) {
       {"msrt_bytesbuilder_append", MR_BYTES_APPEND}, {"msrt_bytes_concat", MR_BYTES_CONCAT},
       {"msrt_list_sorted", MR_LIST_SORTED},         {"msrt_list_sort", MR_LIST_SORT_IN_PLACE},
       {"msrt_bytes_read_word", MR_BYTES_READ_WORD}, {"msrt_bytes_index_of_byte", MR_BYTES_INDEX_OF_BYTE},
-      {"msrt_string_parse_int", MR_STRING_PARSE_INT}, {"msrt_string_contains", MR_STRING_CONTAINS},
+      {"msrt_string_contains", MR_STRING_CONTAINS},
       {"msrt_string_eq", MR_STRING_EQ},             {"msrt_string_compare", MR_STRING_COMPARE},
       {"msrt_string_starts_with", MR_STRING_STARTS_WITH}, {"msrt_string_ends_with", MR_STRING_ENDS_WITH},
       {"msrt_string_slice", MR_STRING_SLICE},       {"msrt_string_scalar_at", MR_STRING_SCALAR_AT},

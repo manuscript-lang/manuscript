@@ -152,8 +152,6 @@ interface StringOperations {
 	hold fn view_bytes() &Bytes
 	// Encodes the string as UTF-8 bytes.
 	fn to_bytes() Bytes
-	// Parses signed ASCII decimal digits; invalid text or Int overflow returns null.
-	fn parse_int() Int?
 	// Parses a decimal floating-point number with the syntax of `math.parse_float`;
 	// invalid or out-of-range text returns null.
 	fn parse_float() Float?

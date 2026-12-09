@@ -3,51 +3,6 @@
  * and inline string append (`opt_appendfast`). */
 #include "compiler/opt/opt_internal.h"
 
-/* ---- parse_int ---- */
-
-static void sf_parse_int(MirBuilder *b, uint32_t slow_ext) {
-  MirValue ps[2];
-  mir_b_params(b, ps, 2);
-  const MirValue text = ps[0], out = ps[1];
-  const MirBlock fail = mir_b_new_block(b), slow = mir_b_new_block(b), scan = mir_b_new_block(b);
-  const MirBlock header = mir_b_new_block(b), body = mir_b_new_block(b), step = mir_b_new_block(b);
-  const MirBlock done = mir_b_new_block(b), first = mir_b_new_block(b), long_check = mir_b_new_block(b);
-  const ObStrBytes t = ob_str_bytes(b, ob_mem_slot(b, text, MIR_STR));
-  const MirValue zero = mir_b_iconst(b, 0), one = mir_b_iconst(b, 1);
-  mir_b_cond(b, mir_b_icmp(b, MCC_EQ, t.len, zero), fail, first);
-  mir_b_enter(b, first);
-  const MirValue c0 = ob_byte_at(b, t.data, zero);
-  const MirValue minus = ob_icmp_k(b, MCC_EQ, c0, '-'), plus = ob_icmp_k(b, MCC_EQ, c0, '+');
-  const MirValue start = mir_b_select(b, ob_or(b, minus, plus), one, zero);
-  const MirValue n = mir_b_binop(b, MOP_ISub, t.len, start);
-  mir_b_cond(b, mir_b_icmp(b, MCC_LE, n, zero), fail, long_check);
-  mir_b_enter(b, long_check);
-  mir_b_cond_seal(b, ob_icmp_k(b, MCC_GT, n, 18), slow, scan);
-  mir_b_switch_to(b, scan);
-  const MirVar acc = ob_ivar(b, zero), at = ob_ivar(b, start);
-  mir_b_jmp(b, header);
-  mir_b_switch_to(b, header);
-  const MirValue i = mir_b_use_var(b, at);
-  mir_b_cond_enter(b, mir_b_icmp(b, MCC_LT, i, t.len), body, done);
-  const MirValue digit = ob_int(b, MOP_ISub, ob_byte_at(b, t.data, i), '0');
-  const MirValue bad = ob_or(b, mir_b_icmp(b, MCC_LT, digit, zero), ob_icmp_k(b, MCC_GT, digit, 9));
-  mir_b_cond(b, bad, fail, step);
-  mir_b_enter(b, step);
-  mir_b_def_var(b, acc, mir_b_binop(b, MOP_IAdd, ob_int(b, MOP_IMul, mir_b_use_var(b, acc), 10), digit));
-  mir_b_def_var(b, at, ob_int(b, MOP_IAdd, i, 1));
-  mir_b_jmp(b, header);
-  mir_b_seal_block(b, header);
-  mir_b_enter(b, fail);
-  mir_b_ret(b, ob_flag(b, b->func.ret, 0));
-  mir_b_switch_to(b, slow);
-  mir_b_ret(b, mir_b_call_rt(b, slow_ext, ps, 2));
-  mir_b_switch_to(b, done);
-  const MirValue magnitude = mir_b_use_var(b, acc);
-  const MirValue negated = mir_b_emit1(b, MOP_INeg, magnitude, mir_imm_none(), MIR_INT);
-  mir_b_store(b, out, mir_b_select(b, minus, negated, magnitude));
-  mir_b_ret(b, ob_flag(b, b->func.ret, 1));
-}
-
 /* ---- contains ---- */
 
 static void sf_contains(MirBuilder *b, uint32_t slow_ext) {
@@ -316,7 +271,6 @@ typedef struct SfKind {
 } SfKind;
 
 static const SfKind sf_kinds[] = {
-    {MR_STRING_PARSE_INT, "parse_int", 2, {MIR_STR, MIR_PTR}, MIR_BOOL, sf_parse_int},
     {MR_STRING_CONTAINS, "contains_byte", 2, {MIR_STR, MIR_STR}, MIR_BOOL, sf_contains},
     {MR_STRING_STARTS_WITH, "starts_with", 2, {MIR_STR, MIR_STR}, MIR_BOOL, sf_starts_with},
     {MR_STRING_ENDS_WITH, "ends_with", 2, {MIR_STR, MIR_STR}, MIR_BOOL, sf_ends_with},
