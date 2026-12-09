@@ -55,7 +55,7 @@ fn without_words(text String, words List[String]) String {
 
 // The identifier at the start of `text`.
 fn leading_name(text String) String {
-	var end = 0
+	var end UInt = 0
 
 	for c in text.chars() {
 		if not is_identifier(c) { break }
@@ -68,7 +68,7 @@ fn leading_name(text String) String {
 
 // One declared function: where it sits, who owns it and the text of its parameters.
 type Declared {
-	line Int
+	line UInt
 	exported Bool
 	owner, name String
 	params List[String]
@@ -84,8 +84,8 @@ fn bracket_delta(c String) Int {
 
 // The text between the parentheses that open `header`, brackets inside it kept.
 fn inside_parens(header String) String {
-	open := header.index_of("(") or (-1)
-	if open < 0 { return "" }
+	open := header.index_of("(")
+	if open == null { return "" }
 
 	var depth = 0
 	var inner = ""
@@ -124,7 +124,7 @@ fn parameters(header String) List[String] {
 
 // A function header from the line at `start`, continued over following lines until its
 // parentheses close.
-fn header_from(lines List[String], start Int) String {
+fn header_from(lines List[String], start UInt) String {
 	var text = ""
 	var depth = 0
 	var opened = false
@@ -153,7 +153,7 @@ fn header_from(lines List[String], start Int) String {
 
 // Where a function is declared: its line, whether it is exported, and its owner.
 type Site {
-	line Int
+	line UInt
 	exported Bool
 	owner String
 }
@@ -163,7 +163,7 @@ fn declared_of(site Site, after_fn, params_from String) Declared {
 	qualified := leading_name(after_fn)
 	var owner = site.owner.clone()
 	var name = qualified.clone()
-	dot := after_fn.index_of(".") or (-1)
+	dot := after_fn.index_of(".") or 0
 
 	if site.owner == "" and dot > 0 and dot == qualified.length() {
 		owner = qualified.clone()
@@ -177,7 +177,7 @@ fn declared_of(site Site, after_fn, params_from String) Declared {
 }
 
 // The method an interface declares on `line` (one tab in), when it is one.
-fn method_of(lines List[String], at Int, owner String, exported Bool) Declared? {
+fn method_of(lines List[String], at UInt, owner String, exported Bool) Declared? {
 	rest := without_words(lines[at].trim(), ["var", "move"])
 	if not rest.starts_with("fn ") { return null }
 
@@ -188,7 +188,7 @@ fn method_of(lines List[String], at Int, owner String, exported Bool) Declared? 
 }
 
 // The function a column-0 line declares, `rest` being the line without its modifiers.
-fn function_of(lines List[String], at Int, exported Bool, rest String) Declared? {
+fn function_of(lines List[String], at UInt, exported Bool, rest String) Declared? {
 	if not (lines[at].contains("extern fn ") or rest.starts_with("fn ")) { return null }
 
 	after := without_words(
@@ -366,7 +366,7 @@ fn method_owner(rest String) String {
 
 	method := without_words(rest, ["fn", "var", "move", "hold"])
 	owner := leading_name(method.clone())
-	dot := method.index_of(".") or (-1)
+	dot := method.index_of(".") or 0
 	return if dot > 0 and dot == owner.length() { owner } else { "" }
 }
 
@@ -404,12 +404,12 @@ fn adjacency(path, text String) List[String] {
 }
 
 fn contains_word(text, word String) Bool {
-	var from = 0
+	var from UInt = 0
 
 	while from <= text.length() {
 		rest := text.slice(from, text.length())
-		at := rest.index_of(word) or (-1)
-		if at < 0 { return false }
+		at := rest.index_of(word)
+		if at == null { return false }
 
 		start := from + at
 		before := if start > 0 {

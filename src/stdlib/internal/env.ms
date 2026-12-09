@@ -77,16 +77,16 @@ export fn msstd_process_working_directory() String! {
 	var rc = uv_cwd(buf.pointer(), pointer_to(sz))
 
 	if msstd_uv_is_err(rc, "ENOBUFS") {
-		need := sz.to_int() or 2048
-		cap := if need > 1024 { need } else { 2048 }
+		var cap UInt = 2048
+		if sz > 1024 { cap = sz }
 		buf = c_memory[UInt8](cap)?
-		sz = cap.to_uint64() or 2048
+		sz = cap
 		rc = uv_cwd(buf.pointer(), pointer_to(sz))
 	}
 
 	msstd_uv_fail(rc.to_int(), "getwd", "")?
 	ms_path_from_os(buf.pointer(), sz)
 
-	raw := buf.to_bytes().slice(0, sz.to_int() or 0)?
+	raw := buf.to_bytes().slice(0, sz)?
 	return decode_utf8_or_enotsup(raw)
 }

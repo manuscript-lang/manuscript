@@ -675,16 +675,13 @@ bool ms_own_moves_instance(MsCheckProgram *program, uint32_t module, MsNode node
   return pass.found;
 }
 
-void ms_own_moves(MsCheckProgram *program, MsClassifier *classes) {
+void ms_own_moves(MsCheckProgram *program, MsClassifier *classes, uint32_t module) {
   MsArena arena = ms_arena_new();
-  for (uint32_t module = 0; module < program->modules.len; module++) {
-    if (program->modules.ptr[module].own_cached) continue;
-    const MsFacts *facts = &program->modules.ptr[module].facts;
-    Moves pass = {.program = program, .module = module, .facts = facts, .classes = classes, .arena = &arena,
-                  .flags_len = facts->node_count,
-                  .flags = facts->node_count ? ms_alloc_zeroed((size_t)facts->node_count * sizeof *pass.flags) : NULL};
-    ms_own_module_callables(program->modules.ptr[module].tree, MS_OWN_CALL_TESTS, check_callable, &pass);
-    release(&pass, true);
-  }
+  const MsFacts *facts = &program->modules.ptr[module].facts;
+  Moves pass = {.program = program, .module = module, .facts = facts, .classes = classes, .arena = &arena,
+                .flags_len = facts->node_count,
+                .flags = facts->node_count ? ms_alloc_zeroed((size_t)facts->node_count * sizeof *pass.flags) : NULL};
+  ms_own_module_callables(program->modules.ptr[module].tree, MS_OWN_CALL_TESTS, check_callable, &pass);
+  release(&pass, true);
   ms_arena_free(&arena);
 }

@@ -16,7 +16,7 @@ export fn main() Int {
 	s2 := ("日本語" + (f"{(14 % (-7))}:" + ("line\nbreak" + "emoji 😀")))
 	say(f"s2 = [{s2}]")
 
-	s3 := s2.clone()
+	s3 := s2
 	say(f"s3 = [{s3}]")
 
 	var acc4 = 0

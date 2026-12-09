@@ -1,4 +1,4 @@
-// conform: tags=control-flow,diagnostics,functions,fuzz,interpolation,strings,tier-stdlib,types
+// conform: tags=control-flow,diagnostics,functions,fuzz,interpolation,strings,tier-core,types
 // conform: phase=check
 // conform: origin=ms-conform fuzz-gen --kind type seed 212
 // conform: deterministic=true
@@ -6,10 +6,10 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}

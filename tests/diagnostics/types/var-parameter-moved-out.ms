@@ -3,7 +3,7 @@
 fn rewrap(var xs List[Int]) Void {
 	// Binding the caller's value elsewhere moves it out of the parameter.
 	old := xs
-	xs = [old.length()]
+	xs = [old.length().to_int() or 0]
 }
 
 export fn main() Int {

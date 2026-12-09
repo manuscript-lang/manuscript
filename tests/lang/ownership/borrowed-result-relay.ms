@@ -11,14 +11,12 @@ type Cause {
 	text String
 }
 
-fn pick(hold causes List[Cause], at Int) &Cause! {
-	if at < 0 { return error(Error("negative", kind: "EINVAL")) }
+fn pick(hold causes List[Cause], at UInt) &Cause! {
 	if at >= causes.length() { return error(Error("past the end", kind: "ERANGE")) }
-
 	return ok(causes[at])
 }
 
-fn text_of(hold causes List[Cause], at Int) String! {
+fn text_of(hold causes List[Cause], at UInt) String! {
 	cause := pick(causes, at).clone()?
 	return ok(cause.text)
 }
@@ -27,7 +25,7 @@ fn build() List[Cause] {
 	return [Cause(1, "one"), Cause(2, "two")]
 }
 
-fn code_at(at Int) Int! {
+fn code_at(at UInt) Int! {
 	cause := pick(build(), at)?
 	return ok(cause.code)
 }
@@ -63,7 +61,6 @@ fn first_line(at Int) String! {
 test "? takes the error of a borrowing call out" {
 	causes := [Cause(1, "one"), Cause(2, "two")]
 	expect_equal(text_of(causes, 1)?, "two")?
-	expect_equal(text_of(causes, -1).err().kind, "EINVAL")?
 	expect_equal(text_of(causes, 2).err().kind, "ERANGE")?
 }
 
@@ -83,7 +80,6 @@ test "(f()?) or d owns what it unwraps" {
 
 test "? on a call over a temporary takes the error the call built" {
 	expect_equal(code_at(1)?, 2)?
-	expect_equal(code_at(-1).err().kind, "EINVAL")?
 	expect_equal(code_at(9).err().kind, "ERANGE")?
 }
 // expect-exit: 0

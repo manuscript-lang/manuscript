@@ -41,7 +41,7 @@ fn compare_chunk(sides Sides, chunk List[Fixture]) List[String] {
 }
 
 // The ids of the fixtures of `chosen` that the two sides observe differently.
-export fn differing(sides Sides, chosen List[Fixture], jobs_wanted Int) List[String] {
+export fn differing(sides Sides, chosen List[Fixture], jobs_wanted UInt) List[String] {
 	var jobs = jobs_wanted
 	if jobs > 8 { jobs = 8 }
 	if jobs < 1 { jobs = 1 }
@@ -91,7 +91,7 @@ export fn run_diff(root, corpus String, filter Filter, args Args) Int {
 	chosen := select(corpus, filter)
 	different := differing(
 		Sides(ms_a: ms_a, type_a: type_a, ms_b: ms_b, type_b: type_b), chosen,
-		number(args, "jobs", system_info().cpu_count)
+		(number(args, "jobs", system_info().cpu_count).to_uint64() or 1)
 	)
 	for id in different { print(f"DIFF {id}") }
 	print(

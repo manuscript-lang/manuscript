@@ -42,7 +42,7 @@ fn trim_start_slashes(text String) String {
 	}
 
 	data := text.view_bytes()
-	var start = 0
+	var start UInt = 0
 	count := data.length()
 	while start < count and data[start].to_int() == 47 { start += 1 }
 	return text_of(data, start, count)
@@ -59,7 +59,7 @@ fn is_device(text String) Bool {
 fn unc_root(text String) String {
 	data := text.view_bytes()
 	count := data.length()
-	var start = 2
+	var start UInt = 2
 
 	// A third leading separator makes the text a rooted path, not a UNC server.
 	if start < count and data[start].to_int() == 47 { return "" }
@@ -88,20 +88,20 @@ fn canonical_unc_root(root String) String {
 }
 
 // A segment of the bytes being normalized, packed as `start * 2^32 + end`.
-fn span(start, end Int) Int {
+fn span(start, end UInt) UInt {
 	return start * 4294967296 + end
 }
 
-fn span_start(packed Int) Int {
+fn span_start(packed UInt) UInt {
 	return packed / 4294967296
 }
 
-fn span_end(packed Int) Int {
+fn span_end(packed UInt) UInt {
 	return packed % 4294967296
 }
 
 // True when the segment is `..`.
-fn span_is_parent(data Bytes, packed Int) Bool {
+fn span_is_parent(data Bytes, packed UInt) Bool {
 	start := span_start(packed)
 	return (
 		span_end(packed) - start == 2 and data[start].to_int() == 46
@@ -122,7 +122,7 @@ export fn extension_of_base(base String) String {
 }
 
 // The text of bytes [start, end) of `data`.
-export fn text_of(data Bytes, start, end Int) String {
+export fn text_of(data Bytes, start, end UInt) String {
 	if start >= end { return "" }
 	return data.view(start, end).decode_utf8() or ""
 }
@@ -261,7 +261,7 @@ export fn root_of(windows Bool, text String) String {
 }
 
 // Whether the segment [start, end) of `data` is empty, `.` or `..`.
-fn is_special_segment(data Bytes, start, end Int) Bool {
+fn is_special_segment(data Bytes, start, end UInt) Bool {
 	size := end - start
 	if size == 0 { return true }
 	if size == 1 { return data[start].to_int() == 46 }
@@ -278,7 +278,7 @@ fn is_clean(data Bytes) Bool {
 		return data[0].to_int() == 47
 	}
 
-	var start = if data[0].to_int() == 47 { 1 } else { 0 }
+	var start UInt = if data[0].to_int() == 47 { 1 } else { 0 }
 
 	while start <= count {
 		end := data.index_of_byte(47, start) or count
@@ -294,7 +294,7 @@ fn is_clean(data Bytes) Bool {
 // segments vanish, `..` removes the previous segment unless that is itself `..`, and a
 // leading `..` survives only under a relative root.
 fn push_segment(
-	var stack List[Int], data Bytes, start, end Int, root_ends_slash Bool
+	var stack List[UInt], data Bytes, start, end UInt, root_ends_slash Bool
 ) Void {
 	size := end - start
 	dot := size == 1 and data[start].to_int() == 46
@@ -319,9 +319,9 @@ fn push_segment(
 
 // One pass over the bytes after the root: segments are spans into `data`, never copied
 // until written.
-fn segment_stack(data Bytes, root_bytes Int, root_ends_slash Bool) List[Int] {
+fn segment_stack(data Bytes, root_bytes UInt, root_ends_slash Bool) List[UInt] {
 	count := data.length()
-	var stack List[Int] = []
+	var stack List[UInt] = []
 	var start = root_bytes
 
 	while start <= count {
@@ -336,8 +336,8 @@ fn segment_stack(data Bytes, root_bytes Int, root_ends_slash Bool) List[Int] {
 // Appends the kept segments, copied as views of valid text. Segments one separator
 // apart in the input are one run of the input: copy a run at a time, not a segment and
 // a separator at a time.
-fn append_runs(var out String, text String, stack List[Int]) Void {
-	var index = 0
+fn append_runs(var out String, text String, stack List[UInt]) Void {
+	var index UInt = 0
 	var first_run = true
 
 	while index < stack.length() {
@@ -357,7 +357,7 @@ fn append_runs(var out String, text String, stack List[Int]) Void {
 }
 
 // The Windows-only fixes to a normalized path, then its native separators.
-fn windows_normal(value, root String, stack List[Int], data Bytes) String {
+fn windows_normal(value, root String, stack List[UInt], data Bytes) String {
 	if root.length() == 2 and stack.is_empty() { return native(true, f"{root}.") }
 	if not root.is_empty() or stack.is_empty() { return native(true, value) }
 
@@ -376,7 +376,7 @@ fn is_unc_root(root String) Bool {
 
 // Whether a trailing separator of the input survives: unless the result already ends
 // with one.
-fn keeps_trailing_slash(text String, stack List[Int], root_ends_slash Bool) Bool {
+fn keeps_trailing_slash(text String, stack List[UInt], root_ends_slash Bool) Bool {
 	return text.ends_with("/") and not (stack.is_empty() and root_ends_slash)
 }
 
@@ -473,7 +473,7 @@ fn resolve_windows(base String, parts List[String]) String? {
 }
 
 // Appends the nonempty `parts` from `start` to `anchor`, one separator apart.
-fn append_tails(anchor String, parts List[String], start Int) String {
+fn append_tails(anchor String, parts List[String], start UInt) String {
 	var out = ""
 	out += anchor
 
@@ -547,7 +547,7 @@ export fn resolve_inner(windows Bool, base String, parts List[String]) String? {
 }
 
 // The length of a Windows drive prefix (`C:`) on a slash-normalized path, else 0.
-fn drive_prefix(windows Bool, text String) Int {
+fn drive_prefix(windows Bool, text String) UInt {
 	if not windows or text.length() < 2 { return 0 }
 	if text.scalar_at(1, -1) != 58 or not is_letter(text) { return 0 }
 
@@ -556,7 +556,7 @@ fn drive_prefix(windows Bool, text String) Int {
 
 // The basename with `suffix` removed, for a nonempty `suffix` no longer than `raw`;
 // null when the basename stays as it is.
-fn strip_suffix(raw, suffix, base String, prefix Int) String? {
+fn strip_suffix(raw, suffix, base String, prefix UInt) String? {
 	if raw == suffix { return "" }
 	if base.is_empty() {
 		return raw.view(prefix, raw.length()).clone()
@@ -646,14 +646,14 @@ export fn join_in(windows Bool, items List[String]) String {
 }
 
 // How many leading bytes of `path` the root `root` takes.
-fn root_bytes_of(path, root String) Int {
+fn root_bytes_of(path, root String) UInt {
 	if path.starts_with(root) { return root.length() }
 	return 0
 }
 
 // The byte offsets just past the leading components `base` and `target` share.
 type SharedPrefix {
-	base_at, target_at Int
+	base_at, target_at UInt
 }
 
 fn shared_prefix(windows Bool, base_rest, target_rest String) SharedPrefix {
@@ -661,8 +661,8 @@ fn shared_prefix(windows Bool, base_rest, target_rest String) SharedPrefix {
 	target_data := target_rest.view_bytes()
 	base_count := base_rest.length()
 	target_count := target_rest.length()
-	var base_at = 0
-	var target_at = 0
+	var base_at UInt = 0
+	var target_at UInt = 0
 
 	while base_at < base_count and target_at < target_count {
 		base_end := base_data.index_of_byte(47, base_at) or base_count
@@ -682,10 +682,10 @@ fn shared_prefix(windows Bool, base_rest, target_rest String) SharedPrefix {
 }
 
 // How many components of `rest` start at or after byte `from`.
-fn component_count(rest String, from Int) Int {
+fn component_count(rest String, from UInt) UInt {
 	data := rest.view_bytes()
 	count := rest.length()
-	var climbs = 0
+	var climbs UInt = 0
 	var scan = from
 
 	while scan < count {
@@ -737,7 +737,7 @@ export fn relative_in(windows Bool, base_arg, target_arg String) String! {
 }
 
 // The end of `data` after dropping slashes that trail the first `end` bytes.
-export fn trim_slash_end(data Bytes, end Int) Int {
+export fn trim_slash_end(data Bytes, end UInt) UInt {
 	var at = end
 	while at > 0 and data[at - 1].to_int() == 47 { at -= 1 }
 	return at

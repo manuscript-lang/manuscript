@@ -1,4 +1,4 @@
-// conform: tags=closures,control-flow,faults,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=closures,control-flow,faults,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 339
 // conform: deterministic=true
@@ -72,7 +72,7 @@ export fn main() Int {
 	l11 := l8.map(x => x + 3).filter(x => x % 2 == 0)
 	say(f"l11 = {l11} len {l11.length()}")
 
-	i12 := ((l8.length() - (-(-49))) / 16)
+	i12 := (((l8.length().to_int() or 0) - (-(-49))) / 16)
 	say(f"i12 = {i12}")
 
 	var acc13 = 0

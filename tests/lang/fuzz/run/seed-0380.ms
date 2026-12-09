@@ -31,7 +31,7 @@ export fn main() Int {
 	i5 := ((-(i2 + i2)) * (i2 + i2))
 	say(f"i5 = {i5}")
 
-	i6 := (l3.length() + 3)
+	i6 := ((l3.length().to_int() or 0) + 3)
 	say(f"i6 = {i6}")
 
 	big7 := -9223372036854775808

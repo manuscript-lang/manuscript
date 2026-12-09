@@ -9,7 +9,7 @@ fn say(text String) Void {
 	void stdout().write(f"{text}\n")
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -39,7 +39,7 @@ export fn main() Int {
 	i4 := ((24 / (49 * (-15))) + 916130)
 	say(f"i4 = {i4}")
 	say(
-		f"{i4} {((31 * i4) % l2.length())} {(i4 < ((31 * i4) % l2.length()))} sum {i4 + ((31 * i4) % l2.length())}"
+		f"{i4} {((31 * i4) % (l2.length().to_int() or 0))} {(i4 < ((31 * i4) % (l2.length().to_int() or 0)))} sum {i4 + ((31 * i4) % (l2.length().to_int() or 0))}"
 	)
 	say(f"fact(11) = {fact(11)}")
 

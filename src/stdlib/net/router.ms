@@ -90,7 +90,7 @@ export type Route {
 	segments List[Segment]
 	// The middleware groups of the routers this route was mounted through, outermost
 	// first, as positions in `Router.groups`.
-	around List[Int]
+	around List[UInt]
 	// Runs when the route matches, with the values the pattern captured.
 	handler fn(var HttpExchange, RouteParams) Void!
 }
@@ -279,13 +279,13 @@ fn insert(var routes List[Route], route Route) Void! {
 
 // Rewrites a route moved out of a mounted router: its pattern under `base`, the mounted
 // router's middleware group `own` outermost, and its own groups moved up by `offset`.
-fn remount(var route Route, base String, own, offset Int) Void! {
+fn remount(var route Route, base String, own, offset UInt) Void! {
 	tail := if route.pattern == "/" { "" } else { route.pattern.clone() }
 	pattern := if not (base + tail).is_empty() { base + tail } else { "/" }
 	route.segments = parse_pattern(pattern.clone())?
 	route.pattern = pattern
 
-	var around = [own]
+	var around List[UInt] = [own]
 	for group in route.around {
 		around.append(group + offset)
 	}
@@ -392,7 +392,7 @@ type Lookup {
 	// Methods that have a route for the path, for `Allow`.
 	allow List[String]
 	// The matching route for the method, if any.
-	found Int?
+	found UInt?
 }
 
 // The lookup for a path that is not absolute (such as `*` or an empty path): no route
@@ -402,11 +402,11 @@ fn unrouted() Lookup {
 }
 
 fn lookup(routes List[Route], method String, parts List[String]) Lookup {
-	var found Int? = null
+	var found UInt? = null
 	var fallback = false
 	var params = RouteParams(names: [], values: [])
 	var allow List[String] = []
-	var index = 0
+	var index UInt = 0
 
 	while index < routes.length() {
 		route := routes[index]
@@ -530,7 +530,7 @@ fn dispatch(
 // Runs `middleware` from `at` on, then `last`.
 fn chain(
 	middleware List[fn(var HttpExchange, fn(var HttpExchange) Void!) Void!],
-	at Int,
+	at UInt,
 	var exchange HttpExchange,
 	last fn(var HttpExchange) Void!
 ) Void! {
@@ -544,8 +544,8 @@ fn chain(
 // Runs the middleware groups `around` from `at` on, then `last`.
 fn chain_groups(
 	groups List[List[fn(var HttpExchange, fn(var HttpExchange) Void!) Void!]],
-	around List[Int],
-	at Int,
+	around List[UInt],
+	at UInt,
 	var exchange HttpExchange,
 	last fn(var HttpExchange) Void!
 ) Void! {
@@ -663,7 +663,9 @@ fn new_id() String! {
 // One request as `access_log` writes it.
 type AccessEntry {
 	method, path, protocol String
-	status, bytes, duration_ms Int
+	status Int
+	bytes UInt
+	duration_ms Int
 }
 
 // Middleware that writes one Info record named `request` to `logger` after each

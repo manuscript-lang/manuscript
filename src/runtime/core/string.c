@@ -210,6 +210,11 @@ void msrt_string_close(MsJoinFrame *frame) {
   if (frame->pending != NULL) ms_free(frame->pending);
 }
 size_t msrt_int_format(int64_t v, uint8_t *buffer) { return ms_fmt_i64_fixed(v, buffer); }
+size_t msrt_uint_format(int64_t v, uint8_t *buffer) {
+  size_t length = 0;
+  (void)ms_fmt_u64((uint64_t)v, buffer, MS_FMT_INTEGER_CAPACITY, &length);
+  return length;
+}
 
 void msrt_string_reserve(MsString *s, int64_t bytes) {
   if (bytes <= (int64_t)MS_STRING_INLINE_MAX) return;
@@ -231,7 +236,7 @@ void msrt_string_reserve(MsString *s, int64_t bytes) {
 
 void msrt_string_repeat(const MsString *s, int64_t count, MsString *out) {
   const MsSpan text = msrt_text(s);
-  if (count <= 0 || text.len == 0) {
+  if (count == 0 || text.len == 0) {
     *out = ms_string_empty();
     return;
   }
@@ -341,15 +346,19 @@ void msrt_string_trim(const MsString *s, MsString *out) { trim_view(s, true, tru
 void msrt_string_trim_start(const MsString *s, MsString *out) { trim_view(s, true, false, out); }
 void msrt_string_trim_end(const MsString *s, MsString *out) { trim_view(s, false, true, out); }
 
-static bool is_boundary(MsSpan text, size_t idx) { return idx == text.len || !ms_utf8_is_continuation(text.ptr[idx]); }
-static int64_t resolve_bound(int64_t b, int64_t len) { return b < 0 ? len + b : b; }
-static size_t clamp_to(int64_t off, int64_t len) { return off < 0 ? 0 : (size_t)(off > len ? len : off); }
+static bool is_boundary(MsSpan text, size_t index) {
+  return index == text.len || !ms_utf8_is_continuation(text.ptr[index]);
+}
+/* Bounds are UInt positions passed as int64_t words: a word that reads negative is a UInt past
+ * Int's maximum, so it is past the end of any text. */
+static size_t clamp_to_text(int64_t off, int64_t len) { return off < 0 || off > len ? (size_t)len : (size_t)off; }
 
 void msrt_string_slice(const MsString *s, int64_t start, int64_t end, MsString *out) {
   const MsSpan text = msrt_text(s);
   const int64_t length = (int64_t)text.len;
   const bool ascii = msrt_string_is_known_ascii(s);
-  size_t first = clamp_to(resolve_bound(start, length), length), last = clamp_to(resolve_bound(end, length), length);
+  size_t first = clamp_to_text(start, length);
+  size_t last = clamp_to_text(end, length);
   if (!ascii) {
     while (first < last && !is_boundary(text, first)) first++;
     while (last > first && !is_boundary(text, last)) last--;
@@ -364,7 +373,8 @@ void msrt_string_slice(const MsString *s, int64_t start, int64_t end, MsString *
 
 void msrt_string_view(const MsString *s, int64_t start, int64_t end, MsString *out) {
   const MsSpan text = msrt_text(s);
-  const int64_t length = (int64_t)text.len, first = resolve_bound(start, length), last = resolve_bound(end, length);
+  const int64_t length = (int64_t)text.len;
+  const int64_t first = start, last = end;
   const bool ascii = msrt_string_is_known_ascii(s);
   if (first < 0 || last < first || last > length ||
       (!ascii && (!is_boundary(text, (size_t)first) || !is_boundary(text, (size_t)last)))) {

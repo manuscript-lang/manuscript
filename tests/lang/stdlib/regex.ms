@@ -20,8 +20,7 @@ test "regex rejects invalid expressions and exhausted budgets" {
 	expect_false(not invalid.is_error())?
 	expect_equal(invalid.err().kind, "EBADMSG")?
 	expect_equal(
-		invalid.err().message,
-		"invalid data: unclosed character class at column 1",
+		invalid.err().message, "invalid data: unclosed character class at column 1"
 	)?
 
 	regex := compile("[0-9]+")?
@@ -39,13 +38,12 @@ test "regex captures groups spans and splits" {
 	expect_equal(date.capture_named("2026-10")["y"], "2026")?
 	expect_equal(date.capture_named("none").is_empty(), true)?
 	expect_equal(
-		date.find_span("on 2026-10") or panic("called get() on null"),
-		RegexSpan(3, 10),
+		date.find_span("on 2026-10") or panic("called get() on null"), RegexSpan(3, 10)
 	)?
 	expect_equal(date.find_span("none") == null, true)?
 	expect_equal(
 		(date.capture_all("2026-10 2027-11")?),
-		[["2026-10", "2026", "10"], ["2027-11", "2027", "11"]],
+		[["2026-10", "2026", "10"], ["2027-11", "2027", "11"]]
 	)?
 
 	comma := compile(",\\s*")?
@@ -54,8 +52,7 @@ test "regex captures groups spans and splits" {
 
 	swap := compile("(\\w+)@(?P<host>\\w+)")?
 	expect_equal(
-		(swap.replace_template("me@home x@y", "${host}:$1 $$")?),
-		"home:me $ y:x $",
+		(swap.replace_template("me@home x@y", "${host}:$1 $$")?), "home:me $ y:x $"
 	)?
 
 	limited List[String]! := error(Error("limit exceeded", kind: "EOVERFLOW"))
@@ -66,7 +63,7 @@ test "regex repeated captures clear absent groups and preserve budgets" {
 	re := compile("(a)|(b+)")?
 	expect_equal(
 		(re.capture_all("a bbb a", 3)?),
-		[["a", "a", ""], ["bbb", "", "bbb"], ["a", "a", ""]],
+		[["a", "a", ""], ["bbb", "", "bbb"], ["a", "a", ""]]
 	)?
 
 	limited List[List[String]]! := error(Error("limit exceeded", kind: "EOVERFLOW"))
@@ -77,8 +74,7 @@ test "regex repeated captures clear absent groups and preserve budgets" {
 test "regex repeated template expansion preserves byte budgets" {
 	re := compile("(?P<a>a+)|(b+)")?
 	expect_equal(
-		(re.replace_template("aaaaaaaa b a", "${a}:${2}$$", 18)?),
-		"aaaaaaaa:$ :b$ a:$",
+		(re.replace_template("aaaaaaaa b a", "${a}:${2}$$", 18)?), "aaaaaaaa:$ :b$ a:$"
 	)?
 	expect_equal((re.replace_template("a b", "$$", 3)?), "$ $")?
 
@@ -158,7 +154,9 @@ test "regex collection budgets preserve empty adjacency and exact counts" {
 		expect_equal(matching.find_all("x", 0), find_limit)?
 		expect_equal(matching.capture_all("x", 0), capture_limit)?
 
-		for max in [1, 4, 8] {
+		max_list List[UInt] := [1, 4, 8]
+
+		for max in max_list {
 			text := "x".repeat(max)
 			expect_equal((matching.find_all(text, max)?).length(), max)?
 			expect_equal((matching.capture_all(text, max)?).length(), max)?
@@ -170,11 +168,9 @@ test "regex collection budgets preserve empty adjacency and exact counts" {
 
 test "regex compile errors preserve columns after anchors and numbered lines" {
 	for item in [
-		["^(", "unclosed group at column 2"],
-		["^ (", "unclosed group at column 3"],
-		["é🙂(", "unclosed group at column 3"],
-		["a\n(", "unclosed group at column 1"],
-		["(?x)\n^(", "unclosed group at column 2"],
+		["^(", "unclosed group at column 2"], ["^ (", "unclosed group at column 3"],
+		["é🙂(", "unclosed group at column 3"], ["a\n(", "unclosed group at column 1"],
+		["(?x)\n^(", "unclosed group at column 2"]
 	] {
 		invalid := compile(item[0])
 		expect_equal(invalid.err().kind, "EBADMSG")?
@@ -190,7 +186,7 @@ test "regex compile errors point to duplicate flags and group names" {
 		["(?P<word>a)(?P<word>b)", "duplicate capture group name at column 16"],
 		["(?P<名字>a)\n  (?P<名字>b)", "duplicate capture group name at column 7"],
 		["a\n(?ii)", "duplicate flag at column 4"],
-		["a\n(?-i-m)", "flag negation operator repeated at column 5"],
+		["a\n(?-i-m)", "flag negation operator repeated at column 5"]
 	] {
 		invalid := compile(item[0])
 		expect_equal(invalid.err().kind, "EBADMSG")?

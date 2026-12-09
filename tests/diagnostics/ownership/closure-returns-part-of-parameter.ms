@@ -5,7 +5,7 @@ type Person {
 	name String
 }
 
-export fn main() Int {
+export fn main() UInt {
 	people := [Person(name: "bob")]
 	names := people.map(p => p.name)
 	return names.length()

@@ -10,7 +10,9 @@ import (
 // the cached match-data guard, the empty-match-aware scan step, and the error and
 // budget helpers every public operation uses.
 
-export I64_MAX := 9223372036854775807
+export I64_MAX UInt := 9223372036854775807
+// A position that is absent.
+export NO_POS UInt := 18446744073709551615
 PCRE2_NO_UTF_CHECK := 0x40000000
 PCRE2_INFO_NAMECOUNT := 17
 PCRE2_INFO_NAMEENTRYSIZE := 18
@@ -18,7 +20,7 @@ PCRE2_INFO_NAMETABLE := 19
 
 extern type ReState {
 	gen, code, ctx Ptr[Void]?
-	slots Int64
+	slots UInt64
 }
 
 extern type OvPair {
@@ -50,19 +52,19 @@ export fn c_u32(v Int) UInt32 {
 	return v.to_uint32() or 0
 }
 
-export fn c_size_of(v Int) CSize {
-	return v.to_uint64() or 0
+export fn c_size_of(v UInt) CSize {
+	return v
 }
 
 fn re_state(re Regex) ReState {
 	return msrt_refbox_ptr(re).read()
 }
 
-export fn ms_re_slots(re Regex) Int {
-	return re_state(re).slots.to_int()
+export fn ms_re_slots(re Regex) UInt {
+	return re_state(re).slots
 }
 
-export fn msstd_re_group_name(re Regex, group Int) String {
+export fn msstd_re_group_name(re Regex, group UInt) String {
 	code := re_state(re).code
 	if code == null { return "" }
 
@@ -74,8 +76,8 @@ export fn msstd_re_group_name(re Regex, group Int) String {
 	void pcre2_pattern_info_8(cptr, c_u32(PCRE2_INFO_NAMEENTRYSIZE), pointer_to(size))
 	void pcre2_pattern_info_8(cptr, c_u32(PCRE2_INFO_NAMETABLE), pointer_to(tbl_raw))
 
-	n := count.to_int()
-	stride := size.to_int()
+	n := count.to_uint64()
+	stride := size.to_uint64()
 	tbl_nn := tbl_raw
 	if n == 0 or stride <= 2 or tbl_nn == null { return "" }
 
@@ -84,14 +86,14 @@ export fn msstd_re_group_name(re Regex, group Int) String {
 
 	for k in 0..n {
 		at := k * stride
-		id := (bytes[at].to_int() << 8) | bytes[at + 1].to_int()
+		id := (bytes[at].to_uint64() << 8) | bytes[at + 1].to_uint64()
 		if id == group { return name_at(bytes, at + 2, at + stride) }
 	}
 
 	return ""
 }
 
-fn name_at(bytes List[UInt8], from, limit Int) String {
+fn name_at(bytes List[UInt8], from, limit UInt) String {
 	var out = BytesBuilder()
 	var p = from
 
@@ -126,7 +128,7 @@ export fn borrow_guard(re Regex) ScratchGuard {
 	gen := st.gen
 	if gen == null { return ScratchGuard(re: raw, data: null) }
 
-	md := pcre2_match_data_create_8(c_u32(st.slots.to_int()), gen)
+	md := pcre2_match_data_create_8(st.slots.to_uint32() or 0, gen)
 	return ScratchGuard(re: raw, data: md)
 }
 
@@ -134,7 +136,7 @@ fn is_budget_fault(rc CInt) Bool {
 	return rc == -47 or rc == -53 or rc == -63 or rc == -48
 }
 
-fn run_pcre2_match(re Regex, md Ptr[Void], raw Bytes, start Int) CInt {
+fn run_pcre2_match(re Regex, md Ptr[Void], raw Bytes, start UInt) CInt {
 	st := re_state(re)
 	code := st.code
 	ctx := st.ctx
@@ -160,12 +162,12 @@ export fn ms_re_has_match(re Regex, raw Bytes) CInt {
 }
 
 export fn new_scan() Scan {
-	return Scan(pos: 0, prev_end: -1, s: 0, e: 0)
+	return Scan(pos: 0, prev_end: NO_POS, s: 0, e: 0)
 }
 
-fn char_end(raw Bytes, pos Int) Int {
+fn char_end(raw Bytes, pos UInt) UInt {
 	len := raw.length()
-	var step = 1
+	var step UInt = 1
 	while pos + step < len and (raw.get(pos + step).to_int() & 0xC0) == 0x80 {
 		step += 1
 	}
@@ -175,7 +177,7 @@ fn char_end(raw Bytes, pos Int) Int {
 // The iteration state of one scan over a subject: where the next search starts, where
 // the previous match ended, and the span of the match `step` last returned.
 export type Scan {
-	pos, prev_end, s, e Int
+	pos, prev_end, s, e UInt
 }
 
 // Advances to the next accepted match: 1 (span in `s`, `e`), 0 (none left), or a
@@ -189,8 +191,8 @@ fn var Scan.step(re Regex, data Ptr[Void], raw Bytes) CInt {
 
 		ov_ptr ConstPtr[OvPair] := pcre2_get_ovector_pointer_8(data)
 		pair := ov_ptr.read()
-		s := pair.start.to_int()
-		e := pair.end.to_int()
+		s := pair.start.to_uint64() or NO_POS
+		e := pair.end.to_uint64() or NO_POS
 		accept := e != self.pos or s != self.prev_end
 		self.pos = if e == self.pos { char_end(raw, self.pos) } else { e }
 		self.prev_end = e
@@ -205,17 +207,15 @@ fn var Scan.step(re Regex, data Ptr[Void], raw Bytes) CInt {
 	return 0
 }
 
-export fn ms_re_copy_slots(re Regex, data Ptr[Void], var slots List[Int]) Void {
+export fn ms_re_copy_slots(re Regex, data Ptr[Void], var slots List[UInt]) Void {
 	pair_count := ms_re_slots(re)
 	p ConstPtr[Int64] := pcre2_get_ovector_pointer_8(data)
 	ov := p.copy(pair_count * 2)
 
 	for i in 0..pair_count {
 		k := i * 2
-		s := ov[k].to_int()
-		e := ov[k + 1].to_int()
-		slots[k] = if s < 0 { -1 } else { s }
-		slots[k + 1] = if e < 0 { -1 } else { e }
+		slots[k] = ov[k].to_uint64() or NO_POS
+		slots[k + 1] = ov[k + 1].to_uint64() or NO_POS
 	}
 }
 
@@ -232,12 +232,7 @@ export fn engine_error[T](rc CInt) T! {
 	return error(Error("regex match failed", kind: "EIO"))
 }
 
-export fn is_negative(max Int?) Bool {
-	v := max
-	return v != null and v < 0
-}
-
-export fn budget_of(max Int?) Int {
+export fn budget_of(max UInt?) UInt {
 	v := max
 	if v != null { return v }
 

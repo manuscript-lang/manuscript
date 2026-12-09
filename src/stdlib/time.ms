@@ -668,7 +668,7 @@ fn civil_from_days(days Int) CalendarDate {
 }
 
 // The number written by `count` ASCII digits at `start`, or -1 when one is not a digit.
-fn parse_ascii_digits(data Bytes, start, count Int) Int {
+fn parse_ascii_digits(data Bytes, start, count UInt) Int {
 	var total = 0
 
 	for i in 0..count {

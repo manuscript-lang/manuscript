@@ -105,17 +105,17 @@ fn head_template_end(var p Parser) Bool {
 
 	generate_implied_end_tags(p, -1)
 
-	var i = p.oe.length() - 1
+	var i = p.oe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
+
 		n := p.oe[i]
 
 		if p.ns[n] == NS_HTML and p.atom[n] == A_TEMPLATE {
 			oe_truncate(p, i)
 			break
 		}
-
-		i -= 1
 	}
 
 	clear_active_formatting_elements(p)

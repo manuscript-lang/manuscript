@@ -14,7 +14,7 @@ type Cursor {
 }
 
 fn Cursor.peek() Int {
-	return self.data.get_or(self.start, 0).to_int()
+	return self.data.get_or(self.start.to_uint64() or 0, 0).to_int()
 }
 
 fn var Cursor.advance() Int {
@@ -61,7 +61,6 @@ test "bytes reads index and use defaults" {
 	expect_equal(b[4].to_int(), 111)?
 	expect_equal(b.get_or(1, 7).to_int(), 101)?
 	expect_equal(b.get_or(9, 7).to_int(), 7)?
-	expect_equal(b.get_or(-9, 3).to_int(), 3)?
 	expect_equal(b.get_or(0, 3).to_int(), 104)?
 	expect_equal(b[2], 108)?
 }

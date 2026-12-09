@@ -9,7 +9,7 @@ import (
 	expect_equal from "@std/test/test.ms",
 )
 
-fn zeros(count Int) Bytes {
+fn zeros(count UInt) Bytes {
 	var out = BytesBuilder()
 	for unused in 0..count { out.append(0) }
 	return out.build()
@@ -22,7 +22,7 @@ type Case {
 	expected Bytes!
 	expected_text String!
 	weight, which Int
-	limit Int?
+	limit UInt?
 }
 
 fn plain() Case {
@@ -32,7 +32,7 @@ fn plain() Case {
 	)
 }
 
-fn prep_decode(length Int, limit Int?, bad Int = 0) Case {
+fn prep_decode(length UInt, limit UInt?, bad Int = 0) Case {
 	var text = "0".repeat(length)
 	if bad == 1 {
 		text = "z" + text.view(1, text.length())
@@ -41,12 +41,10 @@ fn prep_decode(length Int, limit Int?, bad Int = 0) Case {
 		text = text.view(0, length - 1) + "z"
 	}
 
-	maximum := limit or 9223372036854775807
+	maximum := limit or 18446744073709551615
 	var expected Bytes! = ok(Bytes([]))
 
-	if maximum < 0 {
-		expected = error(Error("encoding: invalid input", kind: "EINVAL"))
-	} else if length / 2 > maximum {
+	if length / 2 > maximum {
 		expected = error(Error("encoding: limit exceeded", kind: "EOVERFLOW"))
 	} else if length % 2 != 0 or bad != 0 {
 		expected = error(Error("encoding: invalid data", kind: "EBADMSG"))
@@ -58,11 +56,11 @@ fn prep_decode(length Int, limit Int?, bad Int = 0) Case {
 	c.text = text
 	c.limit = limit
 	c.expected = expected
-	c.weight = length
+	c.weight = length.to_int() or 0
 	return c
 }
 
-fn prep_unicode(limit Int) Case {
+fn prep_unicode(limit UInt) Case {
 	var c = plain()
 	c.text = "é"
 	c.limit = limit
@@ -121,7 +119,6 @@ fn make_fixture() BenchData {
 	var cases List[Case] = []
 	cases.append(prep_decode(0, null, 0))
 	cases.append(prep_decode(0, 0, 0))
-	cases.append(prep_decode(0, -1, 0))
 	cases.append(prep_decode(1, 0, 0))
 	cases.append(prep_decode(2, 0, 0))
 	cases.append(prep_decode(2, 1, 0))
@@ -133,7 +130,6 @@ fn make_fixture() BenchData {
 	cases.append(prep_decode(8192, 4095, 0))
 	cases.append(prep_decode(8192, 4096, 0))
 	cases.append(prep_decode(8192, null, 0))
-	cases.append(prep_decode(8192, -1, 0))
 	cases.append(prep_decode(8192, null, 1))
 	cases.append(prep_decode(8192, null, 2))
 	cases.append(prep_decode(8193, 4096, 0))
@@ -142,7 +138,6 @@ fn make_fixture() BenchData {
 	cases.append(prep_decode(1048576, 524287, 0))
 	cases.append(prep_decode(1048576, 524288, 0))
 	cases.append(prep_decode(1048576, null, 0))
-	cases.append(prep_decode(1048576, -1, 0))
 	cases.append(prep_decode(1048576, null, 1))
 	cases.append(prep_decode(1048576, null, 2))
 	cases.append(prep_decode(1048577, 524288, 0))
@@ -167,142 +162,130 @@ bench "hex.limit.empty.zero" {
 	run_decode(fixture.cases[1])?
 }
 
-bench "hex.limit.empty.negative" {
+bench "hex.limit.one.odd" {
 	run_decode(fixture.cases[2])?
 }
 
-bench "hex.limit.one.odd" {
+bench "hex.limit.tiny.zero" {
 	run_decode(fixture.cases[3])?
 }
 
-bench "hex.limit.tiny.zero" {
+bench "hex.limit.tiny.exact" {
 	run_decode(fixture.cases[4])?
 }
 
-bench "hex.limit.tiny.exact" {
+bench "hex.limit.tiny.none" {
 	run_decode(fixture.cases[5])?
 }
 
-bench "hex.limit.tiny.none" {
+bench "hex.limit.tiny.odd.over" {
 	run_decode(fixture.cases[6])?
 }
 
-bench "hex.limit.tiny.odd.over" {
+bench "hex.limit.tiny.bad.limit" {
 	run_decode(fixture.cases[7])?
 }
 
-bench "hex.limit.tiny.bad.limit" {
+bench "hex.limit.tiny.bad.fit" {
 	run_decode(fixture.cases[8])?
 }
 
-bench "hex.limit.tiny.bad.fit" {
+bench "hex.limit.zero.8192" {
 	run_decode(fixture.cases[9])?
 }
 
-bench "hex.limit.zero.8192" {
+bench "hex.limit.under.8192" {
 	run_decode(fixture.cases[10])?
 }
 
-bench "hex.limit.under.8192" {
+bench "hex.limit.exact.8192" {
 	run_decode(fixture.cases[11])?
 }
 
-bench "hex.limit.exact.8192" {
+bench "hex.limit.none.8192" {
 	run_decode(fixture.cases[12])?
 }
 
-bench "hex.limit.none.8192" {
+bench "hex.limit.bad.first.8192" {
 	run_decode(fixture.cases[13])?
 }
 
-bench "hex.limit.negative.8192" {
+bench "hex.limit.bad.last.8192" {
 	run_decode(fixture.cases[14])?
 }
 
-bench "hex.limit.bad.first.8192" {
+bench "hex.limit.odd.fit.8192" {
 	run_decode(fixture.cases[15])?
 }
 
-bench "hex.limit.bad.last.8192" {
+bench "hex.limit.odd.under.8192" {
 	run_decode(fixture.cases[16])?
 }
 
-bench "hex.limit.odd.fit.8192" {
+bench "hex.limit.zero.1048576" {
 	run_decode(fixture.cases[17])?
 }
 
-bench "hex.limit.odd.under.8192" {
+bench "hex.limit.under.1048576" {
 	run_decode(fixture.cases[18])?
 }
 
-bench "hex.limit.zero.1048576" {
+bench "hex.limit.exact.1048576" {
 	run_decode(fixture.cases[19])?
 }
 
-bench "hex.limit.under.1048576" {
+bench "hex.limit.none.1048576" {
 	run_decode(fixture.cases[20])?
 }
 
-bench "hex.limit.exact.1048576" {
+bench "hex.limit.bad.first.1048576" {
 	run_decode(fixture.cases[21])?
 }
 
-bench "hex.limit.none.1048576" {
+bench "hex.limit.bad.last.1048576" {
 	run_decode(fixture.cases[22])?
 }
 
-bench "hex.limit.negative.1048576" {
+bench "hex.limit.odd.fit.1048576" {
 	run_decode(fixture.cases[23])?
 }
 
-bench "hex.limit.bad.first.1048576" {
+bench "hex.limit.odd.under.1048576" {
 	run_decode(fixture.cases[24])?
 }
 
-bench "hex.limit.bad.last.1048576" {
+bench "hex.limit.unicode.0" {
 	run_decode(fixture.cases[25])?
 }
 
-bench "hex.limit.odd.fit.1048576" {
+bench "hex.limit.unicode.1" {
 	run_decode(fixture.cases[26])?
 }
 
-bench "hex.limit.odd.under.1048576" {
-	run_decode(fixture.cases[27])?
-}
-
-bench "hex.limit.unicode.0" {
-	run_decode(fixture.cases[28])?
-}
-
-bench "hex.limit.unicode.1" {
-	run_decode(fixture.cases[29])?
-}
-
 bench "hex.neighbor.hex.encode" {
-	run_neighbor(fixture.cases[30])?
+	run_neighbor(fixture.cases[27])?
 }
 
 bench "hex.neighbor.base64.encode" {
-	run_neighbor(fixture.cases[31])?
+	run_neighbor(fixture.cases[28])?
 }
 
 bench "hex.neighbor.ascii.decode" {
-	run_neighbor(fixture.cases[32])?
+	run_neighbor(fixture.cases[29])?
 }
 
 bench "hex.neighbor.utf16.le" {
-	run_neighbor(fixture.cases[33])?
+	run_neighbor(fixture.cases[30])?
 }
 
 bench "hex.neighbor.utf16.be" {
-	run_neighbor(fixture.cases[34])?
+	run_neighbor(fixture.cases[31])?
 }
 
 bench "hex.neighbor.utf8.first" {
-	run_neighbor(fixture.cases[35])?
+	run_neighbor(fixture.cases[32])?
 }
 
 bench "hex.neighbor.utf8.last" {
-	run_neighbor(fixture.cases[36])?
+	run_neighbor(fixture.cases[33])?
 }

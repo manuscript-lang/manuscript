@@ -18,7 +18,7 @@ import (
 	summarize from "./strappend_table.ms",
 )
 
-fn run(work String, n Int) Result[String, Error] {
+fn run(work String, n UInt) Result[String, Error] {
 	copy(
 		"bench/perf/strappend/ms", f"{work}/ms",
 		CopyOptions(recursive: true, replace: true)
@@ -45,12 +45,12 @@ fn run(work String, n Int) Result[String, Error] {
 }
 
 fn main() Int {
-	var n = 5
+	var n UInt = 5
 	args := arguments()
 
 	if not args.is_empty() {
 		if parsed := repeats(args[0]) {
-			n = parsed
+			n = parsed.to_uint64() or 5
 		} else {
 			return usage("repeats must be a positive integer")
 		}

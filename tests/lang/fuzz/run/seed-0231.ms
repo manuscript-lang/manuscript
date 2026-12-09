@@ -1,4 +1,4 @@
-// conform: tags=closures,control-flow,faults,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=closures,control-flow,faults,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 231
 // conform: deterministic=true
@@ -73,12 +73,11 @@ export fn main() Int {
 	l14 := l5.filter(x => x > 2)
 	say(f"l14 = {l14} len {l14.length()}")
 
-	i15 := s9.scalar_length()
+	i15 := (s9.scalar_length().to_int() or 0)
 	say(f"i15 = {i15}")
 
 	b16 := (
-		("alpha" == "Tab\there".upper())
-		and ((false and false) and (false and false))
+		("alpha" == "Tab\there".upper()) and ((false and false) and (false and false))
 	)
 	say(f"b16 = {b16}")
 
@@ -104,4 +103,4 @@ export fn main() Int {
 // expect-stdout: i15 = 2
 // expect-stdout: b16 = false
 // expect-stderr: Int overflow; the result does not fit in signed 64 bits, so bound the operands or use BigInt
-// expect-stderr:   at seed-0231.ms:86 in main
+// expect-stderr:   at seed-0231.ms:85 in main

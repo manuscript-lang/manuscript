@@ -74,6 +74,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A generic call reads lambda arguments after the other arguments](a-generic-call-reads-lambda-arguments-after-the-other-arguments.md): MS3080, optional function contexts, and what is still open.
 - [Self-hosted checks read shared data instead of copying it](self-hosted-checks-read-shared-data-instead-of-copying-it.md): module scopes, one check per input, per-file line index, `view_bytes`.
 - [Whether a type needs a drop is decided once in MIR](whether-a-type-needs-a-drop-is-decided-once-in-mir.md): exact fixed point in `tools/ms1/mir/src/needs_drop.ms`; no per-backend depth cutoff.
+- [Ownership of a module reads its bodies and callee signatures only](ownership-of-a-module-reads-its-bodies-and-callee-signatures-only.md): per-module passes, facts cached under the module key, no body-derived cross-module fact.
 - [Ownership and drops read one flow graph per function](ownership-and-drops-read-one-flow-graph-per-function.md): `compiler/flow` events, move states and liveness; the single source for diagnostics and drops.
 - [A C struct crosses a call by the shared classifier](a-c-struct-crosses-by-the-shared-classifier.md): which `extern type` is a C struct, and why every back end follows one classifier.
 - [An extern type with no repr line is a one-word runtime handle](an-extern-type-without-a-repr-line-is-a-one-word-runtime-handle.md): why a handle read back empty or freed is a representation bug, not a drop bug.

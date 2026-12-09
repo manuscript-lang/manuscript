@@ -16,8 +16,8 @@ fn paths(found List[WalkEntry]) List[String] {
 	return found.map(e => if e.directory { f"{e.path}/" } else { e.path.clone() })
 }
 
-fn total_size(tree FileTree, names List[String]) Int! {
-	var total = 0
+fn total_size(tree FileTree, names List[String]) UInt! {
+	var total UInt = 0
 	for name in names {
 		total += (tree.read(name, null)?).length()
 	}
@@ -53,36 +53,36 @@ test "memory tree reports precise errors" {
 	var tree = sample()
 	if (
 		tree.read("nope", null).err() != Error(
-			"file or directory not found",
-			kind: "ENOENT",
+			"file or directory not found", kind: "ENOENT"
 		)
-	) { return panic("missing") }
-	if (tree.read("docs", null).err() != Error("invalid input", kind: "EINVAL")) { return panic(
-		"read directory"
-	) }
-	if (tree.children("main.ms", null).err() != Error("invalid input", kind: "EINVAL")) { return panic(
-		"list file"
-	) }
-	if (tree.read("../x", null).err() != Error("invalid input", kind: "EINVAL")) { return panic(
-		"escape"
-	) }
-	if (tree.read("main.ms", 2).err() != Error("limit exceeded", kind: "EOVERFLOW")) { return panic(
-		"limit"
-	) }
+	) {
+		return panic("missing")
+	}
+	if (tree.read("docs", null).err() != Error("invalid input", kind: "EINVAL")) {
+		return panic("read directory")
+	}
+	if (tree.children("main.ms", null).err() != Error("invalid input", kind: "EINVAL")) {
+		return panic("list file")
+	}
+	if (tree.read("../x", null).err() != Error("invalid input", kind: "EINVAL")) {
+		return panic("escape")
+	}
+	if (tree.read("main.ms", 2).err() != Error("limit exceeded", kind: "EOVERFLOW")) {
+		return panic("limit")
+	}
 	if (
 		tree.write_file("main.ms/inner", "x".to_bytes()).err() != Error(
-			"invalid input",
-			kind: "EINVAL",
+			"invalid input", kind: "EINVAL"
 		)
-	) { return panic("parent is file") }
-	if (tree.remove("docs").err() != Error("directory not empty", kind: "ENOTEMPTY")) { return panic(
-		"not empty"
-	) }
+	) {
+		return panic("parent is file")
+	}
+	if (tree.remove("docs").err() != Error("directory not empty", kind: "ENOTEMPTY")) {
+		return panic("not empty")
+	}
 
 	tree.remove("docs", recursive: true)?
-	if tree.exists(
-		"docs/api/index.md"
-	) { return panic("recursive remove") }
+	if tree.exists("docs/api/index.md") { return panic("recursive remove") }
 
 	tree.remove("empty")?
 	if paths(expect_ok(walk(tree))?) != ["main.ms"] { return panic("after removals") }
@@ -96,13 +96,15 @@ test "walk is depth first and sorted" {
 			"docs/", "docs/api/", "docs/api/index.md", "docs/guide.md", "empty/",
 			"main.ms"
 		]
-	) { return panic("order") }
+	) {
+		return panic("order")
+	}
 
 	docs := expect_ok(walk(tree, "docs"))?
 	if paths(docs) != ["api/", "api/index.md", "guide.md"] { return panic("sub root") }
-	if (walk(tree, max_entries: 2).err() != Error("limit exceeded", kind: "EOVERFLOW")) { return panic(
-		"limit"
-	) }
+	if (walk(tree, max_entries: 2).err() != Error("limit exceeded", kind: "EOVERFLOW")) {
+		return panic("limit")
+	}
 }
 
 test "host tree walks the same way" {
@@ -118,9 +120,9 @@ test "host tree walks the same way" {
 	if (expect_ok(tree.read("b/two.txt", null))?) != "22".to_bytes() {
 		return panic("host read")
 	}
-	if (tree.read("../etc", null).err() != Error("invalid input", kind: "EINVAL")) { return panic(
-		"host escape"
-	) }
+	if (tree.read("../etc", null).err() != Error("invalid input", kind: "EINVAL")) {
+		return panic("host escape")
+	}
 }
 
 test "host tree follows links inside the root and refuses links that leave it" {
@@ -138,18 +140,13 @@ test "host tree follows links inside the root and refuses links that leave it" {
 	}
 
 	invalid := Error("invalid input", kind: "EINVAL")
-	if tree.read(
-		"out/s.txt",
-		null,
-	).err() != invalid { return panic("outer file") }
-	if tree.children(
-		"out",
-		null,
-	).err() != invalid { return panic("outer directory") }
-	if tree.read(
-		"missing",
-		null,
-	).err() == invalid { return panic("missing is not escape") }
+	if tree.read("out/s.txt", null).err() != invalid { return panic("outer file") }
+	if tree.children("out", null).err() != invalid {
+		return panic("outer directory")
+	}
+	if tree.read("missing", null).err() == invalid {
+		return panic("missing is not escape")
+	}
 }
 
 test "memory tree listing follows writes and removals" {
@@ -168,7 +165,9 @@ test "a file cannot be an ancestor of a directory or file" {
 	tree.write_file("a", "1".to_bytes())?
 
 	deep := tree.write_file("a/b/c", "2".to_bytes())
-	if deep.is_ok() or deep.err().kind != "EINVAL" { return panic("write below a file") }
+	if deep.is_ok() or deep.err().kind != "EINVAL" {
+		return panic("write below a file")
+	}
 
 	made := tree.create_directory("a/d")
 	if made.is_ok() or made.err().kind != "EINVAL" {

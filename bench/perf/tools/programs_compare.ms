@@ -40,7 +40,7 @@ fn run(opts Map[String, String], n Int) Result[String, Error] {
 
 	for i in 0..n {
 		var results = Map[String, String]()
-		for version in orders[i % orders.length()] {
+		for version in orders[(i.to_uint64() or 0) % orders.length()] {
 			results.add(
 				version.clone(), sample(programs.get_or(version, ""), [], input)?
 			)

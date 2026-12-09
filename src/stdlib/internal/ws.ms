@@ -109,7 +109,7 @@ fn move WsExchangeGuard.close() Void! {
 export type NativeWebSocket {
 	conn NativeConnection
 	client, compress, has_limit Bool
-	max_message_bytes Int
+	max_message_bytes UInt
 	subprotocol String
 	leftover Bytes
 	shared Ptr[WsShared]?

@@ -413,25 +413,22 @@ static void store_judge(Stores *pass) {
   use_list_clear(&pass->uses); store_list_clear(&pass->stores);
 }
 
-void ms_own_look_stores(MsCheckProgram *program) {
+void ms_own_look_stores(MsCheckProgram *program, uint32_t m) {
   if (program->diagnostics.len != 0 || program->modules.len <= program->user_modules) return;
-  for (uint32_t m = 0; m < (uint32_t)program->modules.len; m++) {
-    if (program->modules.ptr[m].own_cached) continue;
-    MsFacts *facts = &program->modules.ptr[m].facts;
-    int32_t *by_binding = ms_alloc(((size_t)facts->node_count + 1) * sizeof *by_binding);
-    for (uint32_t n = 0; n <= facts->node_count; n++) by_binding[n] = -1;
-    Stores pass = {.program = program, .module = m, .facts = facts,
-                   .scopes = {.by_binding = by_binding, .by_binding_cap = facts->node_count}};
-    const MsModule *tree = program->modules.ptr[m].tree;
-    const MsVisitor visitor = store_visitor(&pass);
-    for (uint32_t i = 0; i < tree->ndecls; i++) {
-      if (!ms_own_decl_callables(tree->decls[i], MS_OWN_CALL_TESTS, scope_callable, &pass)) ms_walk_decl(&visitor, tree->decls[i]);
-      store_judge(&pass);
-    }
-    own_scope_list_free(&pass.scopes.scopes); own_binding_list_free(&pass.scopes.bindings);
-    ms_bind_id_list_free(&pass.scopes.bound_ids); ms_free(by_binding);
-    link_list_free(&pass.links); link_list_free(&pass.aliases); use_list_free(&pass.uses); store_list_free(&pass.stores);
+  MsFacts *facts = &program->modules.ptr[m].facts;
+  int32_t *by_binding = ms_alloc(((size_t)facts->node_count + 1) * sizeof *by_binding);
+  for (uint32_t n = 0; n <= facts->node_count; n++) by_binding[n] = -1;
+  Stores pass = {.program = program, .module = m, .facts = facts,
+                 .scopes = {.by_binding = by_binding, .by_binding_cap = facts->node_count}};
+  const MsModule *tree = program->modules.ptr[m].tree;
+  const MsVisitor visitor = store_visitor(&pass);
+  for (uint32_t i = 0; i < tree->ndecls; i++) {
+    if (!ms_own_decl_callables(tree->decls[i], MS_OWN_CALL_TESTS, scope_callable, &pass)) ms_walk_decl(&visitor, tree->decls[i]);
+    store_judge(&pass);
   }
+  own_scope_list_free(&pass.scopes.scopes); own_binding_list_free(&pass.scopes.bindings);
+  ms_bind_id_list_free(&pass.scopes.bound_ids); ms_free(by_binding);
+  link_list_free(&pass.links); link_list_free(&pass.aliases); use_list_free(&pass.uses); store_list_free(&pass.stores);
 }
 
 /* ---- changes ---- */
@@ -509,13 +506,10 @@ static void changes_visit_store(void *ctx, const MsStmt *stmt, const MsBindingLi
   changes_check_place(pass, stmt->u.assign.target, scope, false);
 }
 
-void ms_own_changes(MsCheckProgram *program) {
+void ms_own_changes(MsCheckProgram *program, uint32_t m) {
   if (program->diagnostics.len != 0) return;
-  for (uint32_t m = 0; m < program->modules.len; m++) {
-    if (program->modules.ptr[m].own_cached) continue;
-    Changes pass = {.program = program, .module = m, .source = program->modules.ptr[m].source};
-    ms_scope_walk_module(program, m, &(MsScopeVisitor){.context = &pass, .expr = changes_visit_expr, .store = changes_visit_store});
-  }
+  Changes pass = {.program = program, .module = m, .source = program->modules.ptr[m].source};
+  ms_scope_walk_module(program, m, &(MsScopeVisitor){.context = &pass, .expr = changes_visit_expr, .store = changes_visit_store});
 }
 
 /* ---- closers ---- */
@@ -826,14 +820,11 @@ static void cl_on_callable(void *ctx, const MsOwnCallable *c) {
                    c->params, c->body);
 }
 
-void ms_own_closers(MsCheckProgram *program, MsClassifier *classes) {
+void ms_own_closers(MsCheckProgram *program, MsClassifier *classes, uint32_t m) {
   Closers pass = {.program = program, .classes = classes, .close = ms_names_intern(program->names, ms_span_of_text("close"))};
-  for (uint32_t m = 0; m < program->modules.len; m++) {
-    if (program->modules.ptr[m].own_cached) continue;
-    pass.facts = &program->modules.ptr[m].facts; pass.module = m;
-    ms_own_module_callables(program->modules.ptr[m].tree, MS_OWN_CALL_TESTS, cl_on_callable, &pass);
-    ms_sort((uint8_t *)(void *)pass.facts->closers.ptr, pass.facts->closers.len, sizeof(MsCloser), cmp_closer, NULL);
-  }
+  pass.facts = &program->modules.ptr[m].facts; pass.module = m;
+  ms_own_module_callables(program->modules.ptr[m].tree, MS_OWN_CALL_TESTS, cl_on_callable, &pass);
+  ms_sort((uint8_t *)(void *)pass.facts->closers.ptr, pass.facts->closers.len, sizeof(MsCloser), cmp_closer, NULL);
   ms_bind_id_list_free(&pass.own);
 }
 
@@ -910,31 +901,28 @@ static const Plain *plain_mention(const Unused *pass, const Candidate *c) {
   return NULL;
 }
 
-void ms_own_unused(MsCheckProgram *program) {
-  if (program->diagnostics.len != 0) return;
-  for (uint32_t m = 0; m < program->user_modules; m++) {
-    if (!ms_check_is_user_module(program, m) || program->modules.ptr[m].own_cached) continue;
-    Unused pass = {.program = program, .module = m};
-    ms_scope_walk_module(program, m,
-                         &(MsScopeVisitor){.context = &pass, .declared = un_declared, .expr = un_text, .name = un_read_name, .assign = un_assign_name});
-    for (size_t i = 0; i < pass.candidates.len; i++) {
-      const Candidate *c = &pass.candidates.ptr[i];
-      if (c->reads != 0) continue;
-      const Plain *plain = plain_mention(&pass, c);
-      if (plain != NULL) {
-        ms_own_reportf(program, m, c->pos,
-                       "local binding %N is never read: the string on line %u writes {%N} as text, but only an f\"...\" string interpolates",
-                       c->name, plain->pos.line, c->name);
-      } else if (c->fed) {
-        ms_own_reportf(program, m, c->pos,
-                       "local binding %N is never read: it is only read to compute its own next value, so nothing observes it; "
-                       "remove it, use it elsewhere, or write '_' to ignore it", c->name);
-      } else {
-        ms_own_reportf(program, m, c->pos,
-                       "local binding %N is never read; remove it, use it, or write '_' to ignore it", c->name);
-      }
+void ms_own_unused(MsCheckProgram *program, uint32_t m) {
+  if (program->diagnostics.len != 0 || m >= program->user_modules || !ms_check_is_user_module(program, m)) return;
+  Unused pass = {.program = program, .module = m};
+  ms_scope_walk_module(program, m,
+                       &(MsScopeVisitor){.context = &pass, .declared = un_declared, .expr = un_text, .name = un_read_name, .assign = un_assign_name});
+  for (size_t i = 0; i < pass.candidates.len; i++) {
+    const Candidate *c = &pass.candidates.ptr[i];
+    if (c->reads != 0) continue;
+    const Plain *plain = plain_mention(&pass, c);
+    if (plain != NULL) {
+      ms_own_reportf(program, m, c->pos,
+                     "local binding %N is never read: the string on line %u writes {%N} as text, but only an f\"...\" string interpolates",
+                     c->name, plain->pos.line, c->name);
+    } else if (c->fed) {
+      ms_own_reportf(program, m, c->pos,
+                     "local binding %N is never read: it is only read to compute its own next value, so nothing observes it; "
+                     "remove it, use it elsewhere, or write '_' to ignore it", c->name);
+    } else {
+      ms_own_reportf(program, m, c->pos,
+                     "local binding %N is never read; remove it, use it, or write '_' to ignore it", c->name);
     }
-    candidate_list_free(&pass.candidates); offset_map_free(&pass.by_offset);
-    feed_list_free(&pass.feeds); plain_list_free(&pass.plains);
   }
+  candidate_list_free(&pass.candidates); offset_map_free(&pass.by_offset);
+  feed_list_free(&pass.feeds); plain_list_free(&pass.plains);
 }

@@ -1,6 +1,6 @@
 // Native parse bounds; `parse` and `json_reader` build them from `JsonOptions`.
 export type JsonLimits {
-	max_bytes, max_depth, max_values Int?
+	max_bytes, max_depth, max_values UInt?
 }
 
 // The compiler passes each call the shape table of `T` (src/abi/shape.h) as a hidden
@@ -11,5 +11,5 @@ export extern fn msstd_json_decode[T](
 ) T!
 
 export extern fn msstd_json_stringify[T](
-	value T, max_bytes, indent Int?, strict, html_safe Bool
+	value T, max_bytes, indent UInt?, strict, html_safe Bool
 ) String!

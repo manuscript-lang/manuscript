@@ -133,7 +133,7 @@ export fn encode_block(block PemBlock) String {
 		out += "\n"
 	}
 
-	var at = 0
+	var at UInt = 0
 	total := body.length()
 
 	while at < total {

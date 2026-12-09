@@ -27,19 +27,19 @@ export extern fn msstd_fs_file_clone(file NativeFile) FileHandle!
 
 export extern fn msstd_fs_file_clone_into(output, input NativeFile) Void!
 
-export extern fn msstd_io_read(file NativeFile, max_bytes Int?) Bytes?!
+export extern fn msstd_io_read(file NativeFile, max_bytes UInt?) Bytes?!
 
 export extern fn msstd_io_write_bytes(file NativeFile, data Bytes) Void!
 
 export extern fn msstd_fs_file_pread(
-	file NativeFile, offset, max_bytes Int, positioned Bool
+	file NativeFile, offset, max_bytes UInt, positioned Bool
 ) Bytes!
 
 export extern fn msstd_fs_file_pwrite(
-	file NativeFile, offset Int, data Bytes, positioned Bool
+	file NativeFile, offset UInt, data Bytes, positioned Bool
 ) Void!
 
-export extern fn msstd_fs_file_read_file(file NativeFile, max_bytes Int?) Bytes!
+export extern fn msstd_fs_file_read_file(file NativeFile, max_bytes UInt?) Bytes!
 
 export extern fn msstd_fs_file_seek(file NativeFile, offset, origin Int) Int!
 
@@ -58,12 +58,12 @@ export extern fn msstd_fs_watch_next(watcher NativeWatcher) List[FileEvent]?!
 export extern fn msstd_fs_watch_close(watcher NativeWatcher) Void
 
 export extern fn msstd_fs_watch_native(
-	path String, recursive Bool, max_events Int?, overflow String
+	path String, recursive Bool, max_events UInt?, overflow String
 ) RawWatcher!
 
 export extern fn msstd_fs_canonicalize(path Bytes) Bytes!
 
-export extern fn msstd_fs_read_file(path String, max_bytes Int?) Bytes!
+export extern fn msstd_fs_read_file(path String, max_bytes UInt?) Bytes!
 
 export extern fn msstd_fs_read_link(path Bytes) Bytes!
 

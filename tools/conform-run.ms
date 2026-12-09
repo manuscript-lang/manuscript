@@ -245,7 +245,7 @@ fn record_chunk(rec Recording, chunk List[Fixture]) List[String] {
 // What the command line asked for.
 type Request {
 	phase String
-	jobs Int
+	jobs UInt
 	recording, only_missing, stable, prune, inline Bool
 	filters List[String]
 }
@@ -262,12 +262,12 @@ fn apply_flag(var request Request, word String) Bool {
 	return true
 }
 
-fn parse_request(words List[String], cpus Int) Request {
+fn parse_request(words List[String], cpus UInt) Request {
 	var request = Request(
 		phase: "parse", jobs: if cpus > 8 { 8 } else { cpus }, recording: false,
 		only_missing: false, stable: true, prune: false, inline: false, filters: []
 	)
-	var at = 0
+	var at UInt = 0
 
 	while at < words.length() {
 		word := words[at].clone()
@@ -279,7 +279,8 @@ fn parse_request(words List[String], cpus Int) Request {
 			request.phase = value
 			at += 1
 		} else if word == "--jobs" {
-			request.jobs = value.parse_int() or request.jobs
+			parsed := value.parse_int()
+			if parsed != null { request.jobs = parsed.to_uint64() or request.jobs }
 			at += 1
 		} else if not apply_flag(request, word) {
 			request.filters.append(word)
@@ -291,7 +292,7 @@ fn parse_request(words List[String], cpus Int) Request {
 
 // `items` dealt to `count` chunks round-robin. A promise reads its captures until it is
 // dropped, so the chunks outlive the loop that starts them.
-fn dealt(items List[Fixture], count Int) List[List[Fixture]] {
+fn dealt(items List[Fixture], count UInt) List[List[Fixture]] {
 	return (0..count).map(
 		worker => (0..items.length()).filter(
 			index => index % count == worker
@@ -330,7 +331,7 @@ fn record_all(rec Recording, chunks List[List[Fixture]], phase String) Int {
 
 // Replays `chunks` in parallel and prints each failure; the number of fixtures that
 // pass.
-fn replay_all(ms, build_type String, chunks List[List[Fixture]], detail Bool) Int {
+fn replay_all(ms, build_type String, chunks List[List[Fixture]], detail Bool) UInt {
 	var tasks = List[Promise[List[String]]]()
 
 	for chunk in chunks {
@@ -340,7 +341,7 @@ fn replay_all(ms, build_type String, chunks List[List[Fixture]], detail Bool) In
 		tasks.append(promise(() => ok(sweep(tool, kind, mine, detail))))
 	}
 
-	var passed = 0
+	var passed UInt = 0
 
 	for task in tasks {
 		for line in task.wait().get_or(List[String]()) {
@@ -362,7 +363,7 @@ fn main() Int {
 	// tools, so more jobs than processors stretch each one's wall time past its timeout
 	// on a loaded 4-core runner.
 	request := parse_request(
-		arguments().map(word => word.clone()), system_info().cpu_count
+		arguments().map(word => word.clone()), system_info().cpu_count.to_uint64() or 0
 	)
 	phase := request.phase.clone()
 

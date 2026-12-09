@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 fn fib(n Int) Int {
@@ -44,8 +44,7 @@ export fn main() Int {
 	say(f"s3 = [{s3}]")
 
 	f4 := (
-		((448.263 * 361.157) + 984.960)
-		+ ((342.392 * 858.361) + (382.747 * 448.155))
+		((448.263 * 361.157) + 984.960) + ((342.392 * 858.361) + (382.747 * 448.155))
 	)
 	say(f"f4 = {f4}")
 	return 0

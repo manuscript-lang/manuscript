@@ -29,10 +29,11 @@ test "semver rejects malformed text" {
 	for text in bad {
 		if (
 			(failure(parse(text: text))?) != Error(
-				"semver: invalid data",
-				kind: "EBADMSG",
+				"semver: invalid data", kind: "EBADMSG"
 			)
-		) { return fail(f"category {text}") }
+		) {
+			return fail(f"category {text}")
+		}
 	}
 }
 
@@ -40,7 +41,7 @@ test "semver reports numbers beyond Int" {
 	(
 		expect_equal(
 			failure(parse(text: "99999999999999999999.0.0"))?,
-			Error("semver: value out of range", kind: "ERANGE"),
+			Error("semver: value out of range", kind: "ERANGE")
 		)?
 	)
 }
@@ -51,10 +52,10 @@ test "semver orders by precedence" {
 		"1.0.0-beta.2", "1.0.0-beta.11", "1.0.0-rc.1", "1.0.0", "1.0.1", "1.1.0",
 		"2.0.0", "10.0.0"
 	]
-	var i = 0
+	var i UInt = 0
 
 	while i < ordered.length() {
-		var j = 0
+		var j UInt = 0
 
 		while j < ordered.length() {
 			var expected = 0
@@ -67,7 +68,9 @@ test "semver orders by precedence" {
 				(expect_ok(parse(text: left))?).compare(
 					expect_ok(parse(text: right))?
 				) != expected
-			) { return fail(f"order {left} {right}") }
+			) {
+				return fail(f"order {left} {right}")
+			}
 
 			j += 1
 		}
@@ -87,7 +90,7 @@ test "semver ignores build metadata and compares huge numeric identifiers" {
 	(
 		expect_equal(
 			Error("semver: value out of range", kind: "ERANGE").message,
-			"semver: value out of range",
+			"semver: value out of range"
 		)?
 	)
 }
@@ -98,7 +101,7 @@ test "semver keeps hyphens in pre-release and rejects extra plus signs" {
 	(
 		expect_equal(
 			failure(parse(text: "1.2.3+a+b"))?,
-			Error("semver: invalid data", kind: "EBADMSG"),
+			Error("semver: invalid data", kind: "EBADMSG")
 		)?
 	)
 }
@@ -114,7 +117,7 @@ test "semver reads and orders calendar versions" {
 	(
 		expect_equal(
 			failure(parse(text: "2026.01.0"))?,
-			Error("semver: invalid data", kind: "EBADMSG"),
+			Error("semver: invalid data", kind: "EBADMSG")
 		)?
 	)
 
@@ -123,20 +126,18 @@ test "semver reads and orders calendar versions" {
 		"2026.9.0", "2026.11.0", "2026.11.1", "2026.11.10", "2026.12.0", "2027.1.0",
 		"2027.1.3", "2027.10.0"
 	]
-	var i = 1
+	var i UInt = 1
 
 	while i < ordered.length() {
 		earlier := (expect_ok(parse(text: ordered[i - 1]))?)
 		later := (expect_ok(parse(text: ordered[i]))?)
-		if earlier.compare(
-			later
-		) != -1 { return fail(f"{ordered[i - 1]} before {ordered[i]}") }
-		if later.compare(
-			earlier
-		) != 1 { return fail(f"{ordered[i]} after {ordered[i - 1]}") }
-		if later.compare(
-			later
-		) != 0 { return fail(f"{ordered[i]} equals itself") }
+		if earlier.compare(later) != -1 {
+			return fail(f"{ordered[i - 1]} before {ordered[i]}")
+		}
+		if later.compare(earlier) != 1 {
+			return fail(f"{ordered[i]} after {ordered[i - 1]}")
+		}
+		if later.compare(later) != 0 { return fail(f"{ordered[i]} equals itself") }
 
 		i += 1
 	}

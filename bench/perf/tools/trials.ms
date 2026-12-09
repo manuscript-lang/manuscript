@@ -95,7 +95,7 @@ export fn run_trials(
 	var raw = List[String]()
 
 	for i in 0..n {
-		for v in rotate(versions, i) {
+		for v in rotate(versions, i.to_uint64() or 0) {
 			for line in sample(exe(v), [])?.split("\n") {
 				if line != "" { raw.append(f"{v} {line}") }
 			}

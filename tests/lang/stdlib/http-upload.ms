@@ -35,7 +35,7 @@ fn read_to_end(var input ReadStream[Bytes]) Bytes! {
 // Hands out its parts one chunk at a time, then reports the end of the stream.
 type Chunks {
 	parts List[String]
-	at Int = 0
+	at UInt = 0
 	failure String?
 }
 

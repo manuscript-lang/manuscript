@@ -775,21 +775,18 @@ static void borrow_callable(void *ctx, const MsOwnCallable *c) {
   borrows_judge(pass, c->body);
 }
 
-void ms_own_borrows(MsCheckProgram *program, MsClassifier *classes) {
+void ms_own_borrows(MsCheckProgram *program, MsClassifier *classes, uint32_t m) {
   if (program->diagnostics.len != 0 || program->modules.len <= program->user_modules) return;
-  for (uint32_t m = 0; m < (uint32_t)program->modules.len; m++) {
-    if (program->modules.ptr[m].own_cached) continue;
-    Borrows pass = {.program = program, .classes = classes, .module = m,
-                    .facts = &program->modules.ptr[m].facts, .source = program->modules.ptr[m].source};
-    const MsModule *tree = program->modules.ptr[m].tree;
-    const MsVisitor visitor = {.ctx = &pass, .stmt = visit_stmt, .expr = visit_expr, .leave_expr = leave_expr};
-    for (uint32_t i = 0; i < tree->ndecls; i++) {
-      if (!ms_own_decl_callables(tree->decls[i], MS_OWN_CALL_TESTS, borrow_callable, &pass)) {
-        ms_walk_decl(&visitor, tree->decls[i]);
-        borrows_judge(&pass, (MsStmts){0});
-      }
+  Borrows pass = {.program = program, .classes = classes, .module = m,
+                  .facts = &program->modules.ptr[m].facts, .source = program->modules.ptr[m].source};
+  const MsModule *tree = program->modules.ptr[m].tree;
+  const MsVisitor visitor = {.ctx = &pass, .stmt = visit_stmt, .expr = visit_expr, .leave_expr = leave_expr};
+  for (uint32_t i = 0; i < tree->ndecls; i++) {
+    if (!ms_own_decl_callables(tree->decls[i], MS_OWN_CALL_TESTS, borrow_callable, &pass)) {
+      ms_walk_decl(&visitor, tree->decls[i]);
+      borrows_judge(&pass, (MsStmts){0});
     }
-    borrow_list_free(&pass.borrows); change_list_free(&pass.changes); ms_bind_id_list_free(&pass.view_vars);
-    ms_expr_ptr_list_free(&pass.kept); keep_list_free(&pass.keeps); local_list_free(&pass.closures); source_list_free(&pass.extra);
   }
+  borrow_list_free(&pass.borrows); change_list_free(&pass.changes); ms_bind_id_list_free(&pass.view_vars);
+  ms_expr_ptr_list_free(&pass.kept); keep_list_free(&pass.keeps); local_list_free(&pass.closures); source_list_free(&pass.extra);
 }

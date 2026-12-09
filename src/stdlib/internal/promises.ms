@@ -84,11 +84,11 @@ export extern fn msrt_group_next(group Int) Int
 // `group` when the run first waits. Answers 0 when nothing ran and `id` is still
 // pending, 1 when a promise ran, 2 when a failure ended the run, 3 when `id` is
 // already finished.
-export extern fn msrt_promise_run_watched(id, group Int, ids List[Int], from Int) Int
+export extern fn msrt_promise_run_watched(id, group Int, ids List[Int], from UInt) Int
 
 // Adds the promises of `ids` from index `from` on to `group`, tagged by index, unless
 // that was done; answers 1 when all joined, 2 when some belong to another thread.
-export extern fn msrt_group_join(group Int, ids List[Int], from Int) Int
+export extern fn msrt_group_join(group Int, ids List[Int], from UInt) Int
 
 // The tag of a finished promise not reported yet, or -1; never waits.
 export extern fn msrt_group_poll(group Int) Int
@@ -108,7 +108,7 @@ export extern fn msrt_promise_sleep(ns Int) Int
 
 // In-memory pipes. A pipe starts with one writer, the Pipe
 // value itself.
-export extern fn msrt_pipe_new(capacity Int) Int
+export extern fn msrt_pipe_new(capacity UInt) Int
 
 // Another writing end.
 export extern fn msrt_pipe_add_writer(pipe Int) Void
@@ -143,14 +143,14 @@ export extern fn msrt_pipe_close_reader(pipe Int) Void
 // -1 when a read limit or deadline passed, -2 when the task was cancelled.
 export extern fn msrt_fd_wait(fd, events Int) Int
 
-export extern fn msrt_fd_prep(fd, flags Int, var file_left Int) Int
+export extern fn msrt_fd_prep(fd, flags Int, var file_left UInt) Int
 
 export extern fn msrt_fd_read_step(
-	fd, cap Int, check_ready Bool, var out Bytes, var err String
+	fd Int, cap UInt, check_ready Bool, var out Bytes, var err String
 ) Int
 
 export extern fn msrt_fd_write_step(
-	fd Int, hold data Bytes, start Int, var err String
+	fd Int, hold data Bytes, start UInt, var err String
 ) Int
 
 export extern fn msrt_fd_close(fd Int) Void

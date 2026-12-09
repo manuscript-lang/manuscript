@@ -40,7 +40,7 @@ import (
 	ws_shared_new from "@std/internal/ws_shared.ms",
 )
 
-WS_HEAD_LIMIT := 1048576
+WS_HEAD_LIMIT UInt := 1048576
 
 extern fn ms_sys_monotonic_ns() Int
 
@@ -50,14 +50,15 @@ export type WsDialOptions {
 	subprotocols List[String]
 	tls TlsOptions
 	compression Bool
-	max_message_bytes, timeout_ns Int?
+	max_message_bytes UInt?
+	timeout_ns Int?
 }
 
 // What a server names when it accepts an upgrade.
 export type WsUpgradeOptions {
 	headers HttpHeaders
 	allowed_origins, subprotocols List[String]
-	max_message_bytes Int?
+	max_message_bytes UInt?
 }
 
 fn time_left(start, timeout_ns Int) Duration? {
@@ -88,7 +89,7 @@ fn valid_subprotocols(subprotocols List[String]) Bool {
 	return true
 }
 
-fn valid_limit(max_message_bytes Int?) Bool {
+fn valid_limit(max_message_bytes UInt?) Bool {
 	return max_message_bytes == null or max_message_bytes > 0
 }
 

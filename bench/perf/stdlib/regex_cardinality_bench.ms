@@ -3,11 +3,11 @@ import (
 	expect_equal from "@std/test/test.ms",
 )
 
-fn rows_run(re Regex, text String, expected List[String], count, width Int) Int! {
+fn rows_run(re Regex, text String, expected List[String], count, width UInt) UInt! {
 	rows := re.capture_all(text)?
 	expect_equal(rows.length(), count)?
 
-	var checksum = 0
+	var checksum UInt = 0
 
 	for row in rows {
 		expect_equal(row, expected)?
@@ -20,13 +20,13 @@ fn rows_run(re Regex, text String, expected List[String], count, width Int) Int!
 	return ok(checksum)
 }
 
-fn first_run(re Regex, text String, expected List[String]) Int! {
+fn first_run(re Regex, text String, expected List[String]) UInt! {
 	out := re.capture(text)
 	expect_equal(out, expected)?
 	return ok(out.length())
 }
 
-fn names_run(re Regex, text String, expected Map[String, String]) Int! {
+fn names_run(re Regex, text String, expected Map[String, String]) UInt! {
 	out := re.capture_named(text)
 	expect_equal(out, expected)?
 	return ok(out.length())

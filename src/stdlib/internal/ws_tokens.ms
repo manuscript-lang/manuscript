@@ -31,7 +31,7 @@ fn is_authority_byte(b Int) Bool {
 }
 
 fn valid_authority(value Bytes) Bool {
-	var i = 0
+	var i UInt = 0
 	n := value.length()
 
 	while i < n {
@@ -52,7 +52,7 @@ export fn valid_challenge_key(text Bytes) Bool {
 	if text.length() != 24 { return false }
 	if text.get(22).to_int() != 61 or text.get(23).to_int() != 61 { return false }
 
-	var i = 0
+	var i UInt = 0
 
 	while i < 22 {
 		if not is_base64_byte(text.get(i).to_int()) { return false }
@@ -63,8 +63,8 @@ export fn valid_challenge_key(text Bytes) Bool {
 	return true
 }
 
-export fn skip_space_at(s Bytes, start Int) Int {
-	var i = start
+export fn skip_space_at(s Bytes, start UInt) UInt {
+	var i UInt = start
 	n := s.length()
 	while i < n and (s.get(i).to_int() == 32 or s.get(i).to_int() == 9) {
 		i += 1
@@ -72,8 +72,8 @@ export fn skip_space_at(s Bytes, start Int) Int {
 	return i
 }
 
-fn next_token_end(s Bytes, start Int) Int {
-	var i = start
+fn next_token_end(s Bytes, start UInt) UInt {
+	var i UInt = start
 	n := s.length()
 	while i < n and header_token_byte(s.get(i).to_int()) {
 		i += 1
@@ -81,12 +81,12 @@ fn next_token_end(s Bytes, start Int) Int {
 	return i
 }
 
-fn skip_token_or_quoted(s Bytes, start Int) Int {
+fn skip_token_or_quoted(s Bytes, start UInt) UInt {
 	n := s.length()
 	if start >= n or s.get(start).to_int() != 34 { return next_token_end(s, start) }
 
 	var escape = false
-	var i = start + 1
+	var i UInt = start + 1
 
 	while i < n {
 		b := s.get(i).to_int()
@@ -107,7 +107,7 @@ fn skip_token_or_quoted(s Bytes, start Int) Int {
 
 fn line_has_token(line, value Bytes) Bool {
 	n := line.length()
-	var pos = 0
+	var pos UInt = 0
 
 	while true {
 		tstart := skip_space_at(line, pos)
@@ -142,7 +142,7 @@ export type DeflateOffer {
 // The parameters of one extension: where they end and which takeover flags they set.
 type ExtensionParams {
 	ok Bool
-	end Int
+	end UInt
 	server_flag, client_flag Bool
 }
 
@@ -151,7 +151,7 @@ fn bad_params() ExtensionParams {
 }
 
 // The end of the parameter whose name ends at `kend`, past its value if it has one.
-fn param_end(line Bytes, kend Int) Int {
+fn param_end(line Bytes, kend UInt) UInt {
 	after := skip_space_at(line, kend)
 	if after >= line.length() or line.get(after).to_int() != 61 { return after }
 
@@ -159,7 +159,7 @@ fn param_end(line Bytes, kend Int) Int {
 	return skip_space_at(line, skip_token_or_quoted(line, vstart))
 }
 
-fn param_terminated(line Bytes, after Int) Bool {
+fn param_terminated(line Bytes, after UInt) Bool {
 	if after >= line.length() { return true }
 
 	b := line.get(after).to_int()
@@ -167,8 +167,8 @@ fn param_terminated(line Bytes, after Int) Bool {
 }
 
 // Reads the `;`-separated parameters that start at `start`.
-fn scan_params(line Bytes, start Int) ExtensionParams {
-	var pos = start
+fn scan_params(line Bytes, start UInt) ExtensionParams {
+	var pos UInt = start
 	var srv = false
 	var cli = false
 
@@ -192,7 +192,7 @@ fn scan_params(line Bytes, start Int) ExtensionParams {
 fn find_deflate_in_line(line Bytes, offer DeflateOffer) DeflateOffer {
 	var out = offer
 	n := line.length()
-	var pos = 0
+	var pos UInt = 0
 
 	while true {
 		nstart := skip_space_at(line, pos)
@@ -237,7 +237,7 @@ export fn find_deflate(fields HttpHeaders) DeflateOffer {
 export fn trim_ows(s Bytes) Bytes {
 	n := s.length()
 	start := skip_space_at(s, 0)
-	var stop = n
+	var stop UInt = n
 	while (
 		stop > start
 		and (s.get(stop - 1).to_int() == 32 or s.get(stop - 1).to_int() == 9)
@@ -252,8 +252,8 @@ export fn trim_ows(s Bytes) Bytes {
 // Whether the comma-separated `line` lists `want` as one of its items.
 fn comma_list_has(line, want Bytes) Bool {
 	n := line.length()
-	var start = 0
-	var j = 0
+	var start UInt = 0
+	var j UInt = 0
 
 	while j <= n {
 		if j == n or line.get(j).to_int() == 44 {

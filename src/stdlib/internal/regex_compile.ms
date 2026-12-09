@@ -13,7 +13,7 @@ import (
 	unclosed_group from "@std/internal/regex_screen.ms",
 )
 
-RE_PATTERN_MAX := 1048576
+RE_PATTERN_MAX UInt := 1048576
 PCRE2_NEWLINE_LF := 2
 PCRE2_COMPILE_OPTS := 0x001A0010  // PCRE2_UTF | PCRE2_UCP | PCRE2_DOLLAR_ENDONLY | PCRE2_NEVER_BACKSLASH_C
 PCRE2_INFO_BACKREFMAX := 2
@@ -53,7 +53,7 @@ extern fn pcre2_set_heap_limit_8(mc Ptr[Void], limit UInt32) CInt
 
 extern fn pcre2_get_error_message_8(code CInt, buf Ptr[UInt8], len CSize) CInt
 
-fn data_error(why String, col Int) Error {
+fn data_error(why String, col UInt) Error {
 	return Error(f"invalid data: {why} at column {col}", kind: "EBADMSG")
 }
 
@@ -91,7 +91,7 @@ fn compile_failure(pat Bytes, ce CInt, off CSize) Error {
 		)
 	}
 
-	return data_error(engine_message(ce), column_of(pat, off.to_int() or 0))
+	return data_error(engine_message(ce), column_of(pat, off))
 }
 
 // Builds the match context for a compiled pattern and wraps it as a `Regex`; takes

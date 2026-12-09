@@ -27,7 +27,7 @@ export fn raw_text_tag(atom Int) Int {
 	if atom == 0 { return RAW_NONE }
 
 	for id in 1..RAW_ATOMS.length() {
-		if RAW_ATOMS[id] == atom { return id }
+		if RAW_ATOMS[id] == atom { return id.to_int() or RAW_NONE }
 	}
 	return RAW_NONE
 }

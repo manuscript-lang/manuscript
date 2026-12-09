@@ -1,37 +1,47 @@
 import (
 	Bytes from "@std/bytes.ms",
-	bad from "@std/image/codec.ms",
+	bad, zero_words from "@std/image/codec.ms",
 	jpeg_zigzag from "@std/image/jpeg_tables.ms",
 )
+
+HUFFMAN_LENGTHS UInt := 16
+BLOCK_COEFS UInt := 64
+// A code that is absent: the largest code of a length with no codes.
+NO_CODE UInt := 18446744073709551615
+
+// 2^n for a bit count.
+fn pow2(n UInt) UInt {
+	return (1 << (n.to_int() or 0)).to_uint64() or 0
+}
 
 // A Huffman decoding table, indexed by code length 1 through 16.
 export type JpegHuffman {
 	// Whether a DHT segment defined this table.
 	present Bool
 	// The smallest code of each length.
-	mincode List[Int]
-	// The largest code of each length, or -1 when none has that length.
-	maxcode List[Int]
+	mincode List[UInt]
+	// The largest code of each length, or `NO_CODE` when none has that length.
+	maxcode List[UInt]
 	// The index into `values` of the first code of each length.
-	valptr List[Int]
+	valptr List[UInt]
 	// The symbols in code order.
-	values List[Int]
+	values List[UInt]
 }
 
 // One image component: its sampling, quantization table and coefficients.
 export type JpegComponent {
 	// The id the frame header gave it.
-	id Int
+	id UInt
 	// Horizontal sampling factor, 1 through 4: samples per MCU across.
-	h Int
+	h UInt
 	// Vertical sampling factor, 1 through 4: samples per MCU down.
-	v Int
+	v UInt
 	// The quantization table selector.
-	tq Int
+	tq UInt
 	// Blocks per row, padded to whole MCUs.
-	blocks_wide Int
+	blocks_wide UInt
 	// Block rows, padded to whole MCUs.
-	blocks_high Int
+	blocks_high UInt
 	// 64 coefficients per block, natural order, quantized until the final pass.
 	coef List[Int]
 	// The quantization table, natural order.
@@ -44,42 +54,44 @@ export type JpegComponent {
 // selection `ss` through `se`, and its successive approximation bits `ah` and `al`.
 export type JpegScan {
 	// Indexes into the frame's components, in coding order.
-	members List[Int]
+	members List[UInt]
 	// The first zigzag position of the spectral selection.
-	ss Int
+	ss UInt
 	// The last zigzag position of the spectral selection.
-	se Int
+	se UInt
 	// The bit position the previous scan left; 0 for a first scan.
-	ah Int
+	ah UInt
 	// The bit position this scan codes.
-	al Int
+	al UInt
 	// Whether the frame is progressive.
 	progressive Bool
 }
 
-fn jpeg_extend(value, size Int) Int {
+fn jpeg_extend(value, size UInt) Int {
 	if size == 0 { return 0 }
-	if value < (1 << (size - 1)) { return value - (1 << size) + 1 }
 
-	return value
+	signed := value.to_int() or 0
+	if value < pow2(size - 1) { return signed - (pow2(size).to_int() or 0) + 1 }
+
+	return signed
 }
 
 // Builds the decoding table for `counts` codes of each length 1 through 16 and the
 // symbols `values`; oversubscribed counts return EBADMSG.
-export fn build_huffman(counts, values List[Int]) JpegHuffman! {
-	var mincode = [0].repeated(17)
-	var maxcode = [-1].repeated(17)
-	var valptr = [0].repeated(17)
-	var code = 0
-	var zi = 0
+export fn build_huffman(counts, values List[UInt]) JpegHuffman! {
+	var mincode = zero_words(HUFFMAN_LENGTHS + 1)
+	var maxcode List[UInt] = [NO_CODE].repeated(HUFFMAN_LENGTHS + 1)
+	var valptr = zero_words(HUFFMAN_LENGTHS + 1)
+	var code UInt = 0
+	var zi UInt = 0
 
-	for length in 1..17 {
+	for length in 1..HUFFMAN_LENGTHS + 1 {
 		valptr[length] = zi
 		mincode[length] = code
 		code += counts[length - 1]
 		zi += counts[length - 1]
 		if counts[length - 1] > 0 { maxcode[length] = code - 1 }
-		if code > (1 << length) {
+		if code > pow2(length) {
 			return error(bad("oversubscribed Huffman table"))
 		}
 
@@ -91,41 +103,40 @@ export fn build_huffman(counts, values List[Int]) JpegHuffman! {
 
 // A table no DHT segment has defined.
 export fn empty_huffman() JpegHuffman {
-	return JpegHuffman(false, List[Int](), List[Int](), List[Int](), List[Int]())
+	return JpegHuffman(false, List[UInt](), List[UInt](), List[UInt](), List[UInt]())
 }
 
 // The entropy-coded bit reader and the state a scan carries between blocks.
 export type JpegBits {
 	// The next byte to read.
-	pos Int
+	pos UInt
 	// The byte being consumed.
-	acc Int
+	acc UInt
 	// How many bits of `acc` remain.
-	count Int
+	count UInt
 	// Set when the data ends, a marker interrupts it, or a code is invalid.
 	failed Bool
 	// Blocks still covered by the current end-of-band run.
-	eobrun Int
+	eobrun UInt
 	// The scan being decoded.
 	scan JpegScan
 }
 
 // Reads the next bit of the entropy-coded data, unstuffing `FF 00`; a marker or the end
 // of data sets `failed` and returns 0.
-fn var JpegBits.bit(data Bytes) Int {
+fn var JpegBits.bit(data Bytes) UInt {
 	if self.count == 0 {
 		if self.pos >= data.length() {
 			self.failed = true
 			return 0
 		}
 
-		var b = data.get(self.pos).to_int()
+		b := data.get(self.pos).to_uint64()
 
 		if b == 255 {
-			next := if self.pos + 1 < data.length() {
-				data.get(self.pos + 1).to_int()
-			} else {
-				217
+			var next UInt = 217
+			if self.pos + 1 < data.length() {
+				next = data.get(self.pos + 1).to_uint64()
 			}
 
 			if next != 0 {
@@ -145,27 +156,27 @@ fn var JpegBits.bit(data Bytes) Int {
 	}
 
 	self.count -= 1
-	return (self.acc >>> self.count) & 1
+	return (self.acc >>> (self.count.to_int() or 0)) & 1
 }
 
 // Reads `n` bits as an unsigned number, most significant first.
-fn var JpegBits.take_bits(data Bytes, n Int) Int {
-	var v = 0
+fn var JpegBits.take_bits(data Bytes, n UInt) UInt {
+	var v UInt = 0
 	for i in 0..n {
 		v = v * 2 + self.bit(data)
 	}
 	return v
 }
 
-// Decodes one symbol, or -1 after setting `failed`.
-fn var JpegBits.symbol(data Bytes, table JpegHuffman) Int {
-	var code = 0
+// Decodes one symbol, or null after setting `failed`.
+fn var JpegBits.symbol(data Bytes, table JpegHuffman) UInt? {
+	var code UInt = 0
 
-	for length in 1..17 {
+	for length in 1..HUFFMAN_LENGTHS + 1 {
 		code = code * 2 + self.bit(data)
-		if self.failed { return -1 }
+		if self.failed { return null }
 		if (
-			table.maxcode[length] >= 0 and code <= table.maxcode[length]
+			table.maxcode[length] != NO_CODE and code <= table.maxcode[length]
 			and code >= table.mincode[length]
 		) {
 			return table.values[table.valptr[length] + code - table.mincode[length]]
@@ -173,7 +184,7 @@ fn var JpegBits.symbol(data Bytes, table JpegHuffman) Int {
 	}
 
 	self.failed = true
-	return -1
+	return null
 }
 
 // Reads a DC difference coded with `dc` into the component's running level; an invalid
@@ -181,7 +192,7 @@ fn var JpegBits.symbol(data Bytes, table JpegHuffman) Int {
 fn var JpegBits.predict_dc(data Bytes, var comp JpegComponent, dc JpegHuffman) Void {
 	t := self.symbol(data, dc)
 
-	if t < 0 or t > 15 {
+	if t == null or t > 15 {
 		self.failed = true
 		return
 	}
@@ -192,7 +203,7 @@ fn var JpegBits.predict_dc(data Bytes, var comp JpegComponent, dc JpegHuffman) V
 // Reads a `size`-bit coefficient into zigzag position `zi` of the block at `base`,
 // scaled by the scan's `al`; a position past 63 fails.
 fn var JpegBits.coefficient(
-	data Bytes, var comp JpegComponent, base, zi, size Int
+	data Bytes, var comp JpegComponent, base, zi, size UInt
 ) Void {
 	if zi > 63 {
 		self.failed = true
@@ -200,30 +211,31 @@ fn var JpegBits.coefficient(
 	}
 
 	comp.coef[base + jpeg_zigzag[zi]] = (
-		jpeg_extend(self.take_bits(data, size), size) * (1 << self.scan.al)
+		jpeg_extend(self.take_bits(data, size), size)
+		* (pow2(self.scan.al).to_int() or 0)
 	)
 }
 
 // The block count of an end-of-band run of class `r`.
-fn var JpegBits.run_length(data Bytes, r Int) Int {
+fn var JpegBits.run_length(data Bytes, r UInt) UInt {
 	if r == 0 { return 1 }
-	return (1 << r) + self.take_bits(data, r)
+	return pow2(r) + self.take_bits(data, r)
 }
 
 // A sequential block: the DC difference, then run-length coded AC coefficients.
 fn var JpegBits.baseline(
-	data Bytes, var comp JpegComponent, base Int, dc, ac JpegHuffman
+	data Bytes, var comp JpegComponent, base UInt, dc, ac JpegHuffman
 ) Void {
 	self.predict_dc(data, comp, dc)
 	if self.failed { return }
 
 	comp.coef[base] = comp.pred
 
-	var zi = 1
+	var zi UInt = 1
 
-	while zi < 64 {
+	while zi < BLOCK_COEFS {
 		rs := self.symbol(data, ac)
-		if rs < 0 { return }
+		if rs == null { return }
 
 		r := rs / 16
 		size := rs % 16
@@ -244,35 +256,35 @@ fn var JpegBits.baseline(
 
 // A progressive first DC scan: the difference, scaled by `al`.
 fn var JpegBits.dc_first(
-	data Bytes, var comp JpegComponent, base Int, dc JpegHuffman
+	data Bytes, var comp JpegComponent, base UInt, dc JpegHuffman
 ) Void {
 	self.predict_dc(data, comp, dc)
 	if self.failed { return }
 
-	comp.coef[base] = comp.pred * (1 << self.scan.al)
+	comp.coef[base] = comp.pred * (pow2(self.scan.al).to_int() or 0)
 }
 
 // A progressive DC refinement scan: one more bit of the level.
-fn var JpegBits.dc_refine(data Bytes, var comp JpegComponent, base Int) Void {
+fn var JpegBits.dc_refine(data Bytes, var comp JpegComponent, base UInt) Void {
 	if self.bit(data) == 1 {
-		comp.coef[base] = comp.coef[base] | (1 << self.scan.al)
+		comp.coef[base] = comp.coef[base] | (pow2(self.scan.al).to_int() or 0)
 	}
 }
 
 // A progressive first AC scan over the band `ss` through `se`.
 fn var JpegBits.ac_first(
-	data Bytes, var comp JpegComponent, base Int, ac JpegHuffman
+	data Bytes, var comp JpegComponent, base UInt, ac JpegHuffman
 ) Void {
 	if self.eobrun > 0 {
 		self.eobrun -= 1
 		return
 	}
 
-	var zi = self.scan.ss
+	var zi UInt = self.scan.ss
 
 	while zi <= self.scan.se {
 		rs := self.symbol(data, ac)
-		if rs < 0 { return }
+		if rs == null { return }
 
 		r := rs / 16
 		size := rs % 16
@@ -292,8 +304,8 @@ fn var JpegBits.ac_first(
 }
 
 // Adds one correction bit to the nonzero coefficient at `at`.
-fn var JpegBits.refine_at(data Bytes, var comp JpegComponent, at Int) Void {
-	p1 := 1 << self.scan.al
+fn var JpegBits.refine_at(data Bytes, var comp JpegComponent, at UInt) Void {
+	p1 := pow2(self.scan.al).to_int() or 0
 	if self.bit(data) == 1 and (comp.coef[at] & p1) == 0 {
 		comp.coef[at] += if comp.coef[at] >= 0 { p1 } else { 0 - p1 }
 	}
@@ -301,7 +313,9 @@ fn var JpegBits.refine_at(data Bytes, var comp JpegComponent, at Int) Void {
 
 // Corrects nonzero coefficients from zigzag position `zi` until `skip` zero ones have
 // passed; returns the position reached.
-fn var JpegBits.skip_zeros(data Bytes, var comp JpegComponent, base, zi, skip Int) Int {
+fn var JpegBits.skip_zeros(
+	data Bytes, var comp JpegComponent, base, zi, skip UInt
+) UInt {
 	var z = zi
 	var left = skip
 
@@ -311,8 +325,9 @@ fn var JpegBits.skip_zeros(data Bytes, var comp JpegComponent, base, zi, skip In
 		if comp.coef[at] != 0 {
 			self.refine_at(data, comp, at)
 		} else {
+			if left == 0 { break }
+
 			left -= 1
-			if left < 0 { break }
 		}
 
 		z += 1
@@ -322,7 +337,7 @@ fn var JpegBits.skip_zeros(data Bytes, var comp JpegComponent, base, zi, skip In
 }
 
 // Sets the newly nonzero coefficient at zigzag position `zi`; past 63 fails.
-fn var JpegBits.place(var comp JpegComponent, base, zi, value Int) Void {
+fn var JpegBits.place(var comp JpegComponent, base, zi UInt, value Int) Void {
 	if zi > 63 {
 		self.failed = true
 		return
@@ -333,20 +348,20 @@ fn var JpegBits.place(var comp JpegComponent, base, zi, value Int) Void {
 
 // The sign of a newly nonzero coefficient: `+1` or `-1` at the scan's bit position.
 fn var JpegBits.new_level(data Bytes) Int {
-	p1 := 1 << self.scan.al
+	p1 := pow2(self.scan.al).to_int() or 0
 	return if self.bit(data) == 1 { p1 } else { 0 - p1 }
 }
 
 // The coded runs of a refinement scan, until the band ends or an end-of-band run
 // starts; returns the position reached.
 fn var JpegBits.refine_runs(
-	data Bytes, var comp JpegComponent, base Int, ac JpegHuffman
-) Int {
-	var zi = self.scan.ss
+	data Bytes, var comp JpegComponent, base UInt, ac JpegHuffman
+) UInt {
+	var zi UInt = self.scan.ss
 
 	while zi <= self.scan.se {
 		rs := self.symbol(data, ac)
-		if rs < 0 { return zi }
+		if rs == null { return zi }
 
 		r := rs / 16
 		is_value := rs % 16 != 0
@@ -368,9 +383,9 @@ fn var JpegBits.refine_runs(
 
 // A progressive AC refinement scan.
 fn var JpegBits.ac_refine(
-	data Bytes, var comp JpegComponent, base Int, ac JpegHuffman
+	data Bytes, var comp JpegComponent, base UInt, ac JpegHuffman
 ) Void {
-	var zi = self.scan.ss
+	var zi UInt = self.scan.ss
 
 	if self.eobrun == 0 {
 		zi = self.refine_runs(data, comp, base, ac)
@@ -392,7 +407,7 @@ fn var JpegBits.ac_refine(
 // sequential, or a progressive DC or AC pass, first or refining. Sets `failed` on
 // corrupt data.
 fn var JpegBits.block(
-	data Bytes, var comp JpegComponent, base Int, dc, ac JpegHuffman
+	data Bytes, var comp JpegComponent, base UInt, dc, ac JpegHuffman
 ) Void {
 	if not self.scan.progressive {
 		self.baseline(data, comp, base, dc, ac)

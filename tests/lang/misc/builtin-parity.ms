@@ -56,9 +56,7 @@ fn checked_expansion() Void! {
 			not (
 				common_result(
 					result: filled(
-						value: "a",
-						count: 3,
-						max_items: 3,
+						value: "a", count: 3, max_items: 3
 					)
 				)? == ["a", "a", "a"]
 			)
@@ -77,15 +75,15 @@ test "list methods mutate explicit clones and remain typed" {
 	alias := original.clone()
 	expect_equal(original[original.length() - 1], 1)?
 
-	absent Int? := null
-	expect_equal(original.get_or(index: -9223372036854775808, default: -1), -1)?
+	absent UInt? := null
+	absent_item Int? := null
 	expect_equal(original.get_or(index: 9223372036854775807, default: -1), -1)?
 	expect_equal(original.first(), 3)?
 	expect_equal(original.last(), 1)?
 
 	empty List[Int] := []
-	expect_equal(empty.first(), absent)?
-	expect_equal(empty.last(), absent)?
+	expect_equal(empty.first(), absent_item)?
+	expect_equal(empty.last(), absent_item)?
 	expect_true(empty.is_empty())?
 	expect_true(not original.is_empty())?
 	expect_true(original.contains(value: 2))?
@@ -117,8 +115,8 @@ test "list methods mutate explicit clones and remain typed" {
 	expect_equal([-1, 0, 2, 3].find_last(predicate: positive), 3)?
 	expect_equal([-1, 0, 2, 3].find_index(predicate: positive), 2)?
 	expect_equal([-1, 0, 2, 3].find_last_index(predicate: positive), 3)?
-	expect_equal(original.find(predicate: negative), absent)?
-	expect_equal(original.find_last(predicate: negative), absent)?
+	expect_equal(original.find(predicate: negative), absent_item)?
+	expect_equal(original.find_last(predicate: negative), absent_item)?
 	expect_equal(original.find_index(predicate: negative), absent)?
 	expect_equal(original.find_last_index(predicate: negative), absent)?
 	expect_true(original.any(predicate: positive))?
@@ -181,8 +179,7 @@ test "list methods mutate explicit clones and remain typed" {
 	expect_equal(original.entries()[0], ListEntry(index: 0, value: 3))?
 	expect_equal(original.to_set().values(), [3, 1, 2])?
 	expect_equal(
-		[[1, 2], [], [3]].flat_map(transform: value => value.clone()),
-		[1, 2, 3],
+		[[1, 2], [], [3]].flat_map(transform: value => value.clone()), [1, 2, 3]
 	)?
 	expect_equal(alias, [3, 1, 2, 1])?
 }
@@ -204,9 +201,8 @@ test "map enumeration, merge, and clear preserve insertion order" {
 		expect_false(
 			not (
 				merged.entries() == [
-					MapEntry(key: "a", value: 1),
-					MapEntry(key: "b", value: 3),
-					MapEntry(key: "c", value: 4),
+					MapEntry(key: "a", value: 1), MapEntry(key: "b", value: 3),
+					MapEntry(key: "c", value: 4)
 				]
 			)
 		)?
@@ -217,8 +213,7 @@ test "map enumeration, merge, and clear preserve insertion order" {
 			not (
 				map_from_entries(
 					entries: [
-						MapEntry(key: "a", value: 1),
-						MapEntry(key: "a", value: 2),
+						MapEntry(key: "a", value: 1), MapEntry(key: "a", value: 2)
 					]
 				).values() == [2]
 			)
@@ -282,26 +277,23 @@ test "set algebra and enumeration preserve source values" {
 }
 
 test "string methods use Unicode scalars" {
-	expect_equal("é🙂é".view(start: -2, end: 8), "é")?
 	expect_equal("é🙂é".scalar_at(offset: 2), 128578)?
 
 	missing String? := null
 	void missing
 	expect_equal("".scalar_at(offset: 0, default: 63), 63)?
-	expect_equal("é".scalar_at(offset: -9223372036854775808, default: 63), 63)?
 	expect_equal("é".scalar_at(offset: 1, default: 63), 63)?
 	expect_equal("é🙂é".index_of(value: "🙂"), 2)?
 	expect_equal("é🙂é".last_index_of(value: "é"), 6)?
 	expect_equal("é🙂é".last_index_of(value: ""), 8)?
 	expect_equal("é🙂é".index_of(value: ""), 0)?
 
-	absent Int? := null
+	absent UInt? := null
 	expect_equal("é🙂é".index_of(value: "z"), absent)?
 	expect_equal("é🙂é".last_index_of(value: "z"), absent)?
 	expect_equal("é🙂é".slice(start: 2, end: 8), "🙂é")?
 	expect_equal("é🙂é".slice(start: 1, end: 8), "🙂é")?
 	expect_equal("é🙂é".slice(start: 2, end: 1), "")?
-	expect_equal("é🙂é".slice(start: -99, end: 1), "")?
 	expect_equal("é🙂".scalar_length(), 2)?
 	expect_equal("é🙂".scalar_values(), [233, 128578])?
 	expect_equal("\t hello \n".trim(), "hello")?
@@ -332,8 +324,7 @@ test "bytes have analogous immutable operations" {
 	data := Bytes([1, 2, 3, 2])
 	expect_equal(data.get(index: 3), 2)?
 
-	missing Int? := null
-	expect_equal(data.get_or(index: -9223372036854775808, default: 255), 255)?
+	missing UInt? := null
 	expect_true(data.contains(value: Bytes([2, 3])))?
 	expect_equal(data.index_of(value: Bytes([2])), 1)?
 	expect_equal(data.last_index_of(value: Bytes([2])), 3)?
@@ -354,7 +345,6 @@ test "bytes have analogous immutable operations" {
 
 test "growth limits and invalid inputs return values" {
 	expect_equal("abc".pad_start(target_length: 1, padding: ""), "abc")?
-	expect_equal("x".pad_start(target_length: -1, padding: " "), "x")?
 	expect_equal("x".pad_end(target_length: 4, padding: ""), "x")?
 
 	list_limit List[Int]! := error(Error("limit exceeded", kind: "EOVERFLOW"))
@@ -407,18 +397,12 @@ test "grouping and lazy map defaults" {
 fn verify_text_and_numbers() Void! {
 	(
 		expect_equal(
-			common_result(
-				result: "é".normalize(form: "NFC", max_bytes: 2)
-			)?,
-			"é",
+			common_result(result: "é".normalize(form: "NFC", max_bytes: 2))?, "é"
 		)?
 	)
 	(
 		expect_equal(
-			common_result(
-				result: "é".normalize(form: "NFD", max_bytes: 3)
-			)?,
-			"é",
+			common_result(result: "é".normalize(form: "NFD", max_bytes: 3))?, "é"
 		)?
 	)
 	expect_true(
@@ -490,8 +474,7 @@ fn verify_bigint_and_regex() Void! {
 			not (
 				common_result(
 					result: pattern.find_all(
-						text: "a12b3",
-						max_matches: 2,
+						text: "a12b3", max_matches: 2
 					)
 				)? == ["12", "3"]
 			)
@@ -502,9 +485,7 @@ fn verify_bigint_and_regex() Void! {
 			not (
 				common_result(
 					result: pattern.replace_all(
-						text: "a12b3",
-						replacement: "x",
-						max_bytes: 4,
+						text: "a12b3", replacement: "x", max_bytes: 4
 					)
 				)? == "axbx"
 			)

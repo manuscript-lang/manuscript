@@ -6,19 +6,17 @@ import (
 	expect_equal from "@std/test/test.ms",
 )
 
-fn counts() Int! {
+fn counts() UInt! {
 	c := cpus()?
 	n := network_interfaces()?
 	return ok(c.length() + n.length())
 }
 
 test "system inventories work from promises on any thread" {
-	here := counts().get_or(-1)
+	here := counts().get_or(0)
 	all := wait_all(
 		[
-			promise(() => counts()),
-			promise(() => counts()),
-			promise(() => counts()),
+			promise(() => counts()), promise(() => counts()), promise(() => counts())
 		]
 	)
 	for n in all.get_or([]) {

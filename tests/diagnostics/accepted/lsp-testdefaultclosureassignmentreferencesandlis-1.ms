@@ -16,6 +16,6 @@ fn answer(
 			return nested
 		}
 	]
-	return value + callbacks.length()
+	return value + (callbacks.length().to_int() or 0)
 }
 // expect-exit: 0

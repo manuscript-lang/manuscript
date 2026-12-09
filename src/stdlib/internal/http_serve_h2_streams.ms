@@ -85,7 +85,7 @@ export fn free_h2_stream(sp Ptr[H2Stream]) Void {
 // Queues a chunk of request data on the stream. Returns whether the caller still owns
 // the data.
 export fn deliver_h2_data(
-	cptr Ptr[H2Conn], stream_id Int, data Ptr[UInt8]?, len Int
+	cptr Ptr[H2Conn], stream_id Int, data Ptr[UInt8]?, len UInt
 ) Bool {
 	if data == null { return true }
 

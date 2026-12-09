@@ -82,14 +82,16 @@ test "whole and incremental checksums agree across binary chunk boundaries" {
 	}
 
 	data := builder.build()
+	length_list List[UInt] := [0, 1, 7, 16, 31, 32, 255, 256, 257, 4095, 4096, 4097]
 
-	for length in [0, 1, 7, 16, 31, 32, 255, 256, 257, 4095, 4096, 4097] {
+	for length in length_list {
 		input := data.slice(0, length)?
+		chunk_size_list List[UInt] := [1, 2, 3, 7, 16, 64, 255, 1024, 4096]
 
-		for chunk_size in [1, 2, 3, 7, 16, 64, 255, 1024, 4096] {
+		for chunk_size in chunk_size_list {
 			var crc = Crc32()
 			var adler = Adler32()
-			var start = 0
+			var start UInt = 0
 
 			while start < length {
 				end := if length - start < chunk_size { length } else { start + chunk_size }

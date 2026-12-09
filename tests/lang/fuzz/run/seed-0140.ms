@@ -25,7 +25,7 @@ export fn main() Int {
 	s5 := (("naïve" + "delta".trim()) + "x")
 	say(f"s5 = [{s5}]")
 
-	i6 := l1.length()
+	i6 := (l1.length().to_int() or 0)
 	say(f"i6 = {i6}")
 	say(
 		f"{i6} {(((-1) - 30) / (i4 + i4))} {(i6 < (((-1) - 30) / (i4 + i4)))} sum {i6 + (((-1) - 30) / (i4 + i4))}"
@@ -37,7 +37,7 @@ export fn main() Int {
 	f8 := 598.25
 	say(f"f8 = {f8}")
 
-	s9 := s5.clone()
+	s9 := s5
 	say(f"s9 = [{s9}]")
 
 	s10 := (("gamma" + "x".replace("brace{s}", s5)) + s5)

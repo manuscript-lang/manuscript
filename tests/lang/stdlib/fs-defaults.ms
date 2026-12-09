@@ -105,18 +105,14 @@ test "filesystem file copies default to no replacement and retain byte limits" {
 	(
 		expect_limit(
 			copy(
-				source,
-				f"{temporary.path()}/limited",
-				CopyOptions(max_bytes: 0),
+				source, f"{temporary.path()}/limited", CopyOptions(max_bytes: 0)
 			)
 		)?
 	)
 	(
 		expect_limit(
 			copy(
-				source,
-				f"{temporary.path()}/limited",
-				CopyOptions(max_bytes: 6),
+				source, f"{temporary.path()}/limited", CopyOptions(max_bytes: 6)
 			)
 		)?
 	)
@@ -138,59 +134,26 @@ test "filesystem tree copies default to no replacement with distinct budgets" {
 	(rejected(copy(source, destination, CopyOptions(recursive: true, replace: false)))?)
 	(rejected(generic_tree(source, destination))?)
 	expect_equal(text(f"{destination}/data")?, "abc")?
-	(
-		expect_ok(
-			copy(
-				source,
-				destination,
-				CopyOptions(recursive: true, replace: true),
-			)
-		)?
-	)
+	(expect_ok(copy(source, destination, CopyOptions(recursive: true, replace: true)))?)
 	expect_equal(text(f"{destination}/data")?, "xyz")?
 	(expect_ok(generic_tree(source, f"{temporary.path()}/generic"))?)
 	(
-		expect_limit(
-			copy(
-				source,
-				f"{temporary.path()}/entries",
-				CopyOptions(recursive: true, max_entries: 1),
-			)
-		)?
+		expect_limit(copy(
+			source, f"{temporary.path()}/entries",
+			CopyOptions(recursive: true, max_entries: 1)
+		))?
 	)
 	(
-		expect_limit(
-			copy(
-				source,
-				f"{temporary.path()}/bytes",
-				CopyOptions(recursive: true, max_bytes: 2),
-			)
-		)?
-	)
-
-	invalid Void! := error(Error("invalid input", kind: "EINVAL"))
-	(
-		expect_equal(
-			copy(
-				source,
-				f"{temporary.path()}/negative-byte",
-				CopyOptions(recursive: true, max_bytes: -1),
-			),
-			invalid,
-		)?
+		expect_limit(copy(
+			source, f"{temporary.path()}/bytes",
+			CopyOptions(recursive: true, max_bytes: 2)
+		))?
 	)
 	(
-		expect_ok(
-			copy(
-				source,
-				f"{temporary.path()}/exact",
-				CopyOptions(
-					recursive: true,
-					max_entries: 2,
-					max_bytes: 3,
-				),
-			)
-		)?
+		expect_ok(copy(
+			source, f"{temporary.path()}/exact",
+			CopyOptions(recursive: true, max_entries: 2, max_bytes: 3)
+		))?
 	)
 }
 
@@ -267,11 +230,7 @@ test "filesystem default preparation retains written argument order" {
 		expect_ok(
 			write_file(
 				data: data_argument(log),
-				path: argument(
-					log,
-					"path",
-					f"{temporary.path()}/ordered",
-				),
+				path: argument(log, "path", f"{temporary.path()}/ordered")
 			).wait()
 		)?
 	)
@@ -279,12 +238,10 @@ test "filesystem default preparation retains written argument order" {
 
 	copy := copy
 	(
-		expect_ok(
-			copy(
-				argument(log, "source", f"{temporary.path()}/ordered"),
-				argument(log, "destination", f"{temporary.path()}/copy"),
-			)
-		)?
+		expect_ok(copy(
+			argument(log, "source", f"{temporary.path()}/ordered"),
+			argument(log, "destination", f"{temporary.path()}/copy")
+		))?
 	)
 	expect_equal(log, ["data", "path", "source", "destination"])?
 }

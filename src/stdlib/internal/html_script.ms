@@ -200,7 +200,7 @@ fn sc_byte_double(var p Parser, st, c Int) Int {
 fn sc_match_script(var p Parser) Bool {
 	script := "script".view_bytes()
 
-	for i in 0..6 {
+	for i in 0..script.length() {
 		c := read_byte(p)
 		if p.eof { return true }
 

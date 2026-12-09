@@ -16,7 +16,7 @@ type Tok {
 fn tokens(line String) List[Tok] {
 	var out = List[Tok]()
 	chars := line.chars()
-	var i = 0
+	var i UInt = 0
 
 	while i < chars.length() {
 		c := chars[i].clone()
@@ -45,7 +45,7 @@ fn tokens(line String) List[Tok] {
 // division by zero); once set the parser sees no more tokens, so every loop ends.
 type Parser {
 	toks List[Tok]
-	pos Int = 0
+	pos UInt = 0
 	div, bad Bool = false
 }
 

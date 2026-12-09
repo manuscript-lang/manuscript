@@ -51,11 +51,11 @@ fn Set[T].fold[A](move initial A, step fn(A, T) A) A {
 fn Set[T].fold_right[A](move initial A, step fn(A, T) A) A {
 	var acc = initial
 	values := self.values()
-	var i = values.length() - 1
+	var i = values.length()
 
-	while i >= 0 {
-		acc = step(acc, values[i])
+	while i > 0 {
 		i -= 1
+		acc = step(acc, values[i])
 	}
 
 	return acc
@@ -73,12 +73,11 @@ fn Set[T Hashable & Clonable].find(predicate fn(T) Bool) T? {
 // true, or `null`.
 fn Set[T Hashable & Clonable].find_last(predicate fn(T) Bool) T? {
 	values := self.values()
-	var i = values.length() - 1
+	var i = values.length()
 
-	while i >= 0 {
-		if predicate(values[i]) { return values[i].clone() }
-
+	while i > 0 {
 		i -= 1
+		if predicate(values[i]) { return values[i].clone() }
 	}
 
 	return null
@@ -208,7 +207,7 @@ fn var Set[T].clear() Void { ... }
 
 // Makes room for `extra` more values beyond the current length, so adding them does not
 // rehash. The values are unchanged; `extra` of zero or below does nothing.
-fn var Set[T].reserve(extra Int) Void { ... }
+fn var Set[T].reserve(extra UInt) Void { ... }
 
 // Returns a new list of copies of the values in insertion order.
 fn Set[T].values() List[T] { ... }
@@ -225,7 +224,7 @@ fn Set[T].for_each(operation fn(T) Void) Void {
 fn Set[T].contains(value T) Bool { ... }
 
 // Returns the number of distinct values currently stored.
-fn Set[T].length() Int { ... }
+fn Set[T].length() UInt { ... }
 
 // Adds a value in place. If an equal value is already present, it keeps its original
 // value and position.

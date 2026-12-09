@@ -84,8 +84,9 @@ fn rust_timed(label, out, cargo String, args List[String]) Result[Void, Error] {
 fn main() Int {
 	args := arguments()
 	var dims = [40, 25, 10]
+	i_end UInt := 3
 
-	for i in 0..3 {
+	for i in 0..i_end {
 		if args.length() > i {
 			v := args[i].parse_int() or 0
 			if v < 1 {

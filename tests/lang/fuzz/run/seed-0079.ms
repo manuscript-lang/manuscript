@@ -9,7 +9,7 @@ fn say(text String) Void {
 	void stdout().write(f"{text}\n")
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -29,7 +29,7 @@ export fn main() Int {
 	l2 := [(-14), 21, 23, 17, 18]
 	say(f"l2 = {l2} len {l2.length()}")
 	say(
-		f"{(-6)} {(((-32) + (-15)) * s1.scalar_length())} {((-6) < (((-32) + (-15)) * s1.scalar_length()))} sum {(-6) + (((-32) + (-15)) * s1.scalar_length())}"
+		f"{(-6)} {(((-32) + (-15)) * (s1.scalar_length().to_int() or 0))} {((-6) < (((-32) + (-15)) * (s1.scalar_length().to_int() or 0)))} sum {(-6) + (((-32) + (-15)) * (s1.scalar_length().to_int() or 0))}"
 	)
 
 	s3 := "back\\slash"
@@ -51,7 +51,7 @@ export fn main() Int {
 	i8 := (-i5)
 	say(f"i8 = {i8}")
 
-	i9 := s3.scalar_length()
+	i9 := (s3.scalar_length().to_int() or 0)
 	say(f"i9 = {i9}")
 
 	i10 := ((((-872438) - 45) % (i5 + i7)) + (684518 - (i7 + 130014366003)))

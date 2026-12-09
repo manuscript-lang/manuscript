@@ -183,7 +183,7 @@ fn run_echo(n Int) Int {
 		client.output.flush().get()
 
 		data := client.input.next().get()
-		if data != null { total += data.length() }
+		if data != null { total += data.length().to_int() or 0 }
 	}
 
 	client.close().get()

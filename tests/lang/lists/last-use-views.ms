@@ -3,8 +3,8 @@
 import expect_equal from "@std/test/test.ms"
 
 // Churn that reuses freed memory, so a view of a value freed too early reads garbage.
-fn churn(n Int) Int {
-	var total = 0
+fn churn(n Int) UInt {
+	var total UInt = 0
 
 	for i in 0..n {
 		junk := f"junk-{i}-junk-{i}-junk-{i}"
@@ -34,7 +34,7 @@ test "a source whose last use is early is not needed by later work" {
 test "a view carried around a loop stays valid" {
 	names := ["  a  ".clone(), " bb ".clone(), "ccc".clone()]
 	var longest = ""
-	var total = 0
+	var total UInt = 0
 
 	for name in names {
 		view := name.trim()
@@ -49,8 +49,8 @@ test "a view carried around a loop stays valid" {
 }
 
 test "a value used only inside one branch is freed on the other path" {
-	data := [10, 20, 30]
-	var sum = 0
+	data List[UInt] := [10, 20, 30]
+	var sum UInt = 0
 
 	for i in 0..4 {
 		if i % 2 == 0 {
@@ -69,7 +69,7 @@ test "map keys read after the map's earlier uses stay valid" {
 	m.add("two".clone(), 2)
 
 	size := m.length()
-	var seen = 0
+	var seen UInt = 0
 	for k in m.keys() {
 		seen += k.length()
 	}

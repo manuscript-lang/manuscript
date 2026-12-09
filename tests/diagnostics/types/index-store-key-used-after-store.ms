@@ -1,7 +1,7 @@
 // conform: tags=diagnostics,tier-core
 // conform: phase=check
-fn run(w String) Map[String, Int] {
-	var m = Map[String, Int]()
+fn run(w String) Map[String, UInt] {
+	var m = Map[String, UInt]()
 	k := w.clone()
 	m[k] = k.length()
 	print(k)

@@ -10,7 +10,7 @@ fn move Gate.close() Void! {
 	print(f"close {self.name}")
 }
 
-fn peek(var gate Gate) Int {
+fn peek(var gate Gate) UInt {
 	other := gate
 	return other.name.length()
 }

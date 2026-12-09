@@ -239,7 +239,7 @@ fn env_int(name String, fallback Int) Int {
 }
 
 // `files` dealt to `jobs` workers round-robin.
-fn deal(files List[String], jobs Int) List[List[String]] {
+fn deal(files List[String], jobs UInt) List[List[String]] {
 	return (0..jobs).map(
 		worker => (0..files.length()).filter(i => i % jobs == worker).map(
 			i => files[i].clone()
@@ -262,7 +262,7 @@ fn main() Int {
 	most := env_int("SWEEP_MAX_PARKS", 64)
 	var tasks = List[Promise[List[String]]]()
 
-	for chunk in deal(files, if jobs < 1 { 1 } else { jobs }) {
+	for chunk in deal(files, (if jobs < 1 { 1 } else { jobs }).to_uint64() or 1) {
 		ms_copy := ms.clone()
 		root_copy := root.clone()
 		mine := chunk.clone()

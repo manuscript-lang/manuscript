@@ -59,7 +59,7 @@ export fn main() Int {
 	)
 	say(f"b12 = {b12}")
 
-	i13 := ((i6 * (-(-165919))) - s9.scalar_length())
+	i13 := ((i6 * (-(-165919))) - (s9.scalar_length().to_int() or 0))
 	say(f"i13 = {i13}")
 
 	i14 := i3
@@ -71,8 +71,11 @@ export fn main() Int {
 	b18 := b8
 	say(f"b18 = {b18}")
 
-	big19 := (s9.scalar_length() % i6) - (s9.scalar_length() % i6)
-	say(f"{(s9.scalar_length() % i6) / big19}")
+	big19 := (
+		((s9.scalar_length().to_int() or 0) % i6)
+		- ((s9.scalar_length().to_int() or 0) % i6)
+	)
+	say(f"{((s9.scalar_length().to_int() or 0) % i6) / big19}")
 	return 0
 }
 // expect-exit: 134
@@ -94,4 +97,4 @@ export fn main() Int {
 // expect-stdout: i15 = -28
 // expect-stdout: b18 = false
 // expect-stderr: division by zero; right must be nonzero, found 0
-// expect-stderr:   at seed-0194.ms:75 in main
+// expect-stderr:   at seed-0194.ms:78 in main

@@ -5,7 +5,7 @@ import (
 	from_scalars from "@std/string.ms",
 )
 
-export fn utf8_width(code Int) Int {
+export fn utf8_width(code Int) UInt {
 	if code < 128 { return 1 }
 	if code < 2048 { return 2 }
 	if code < 65536 { return 3 }
@@ -18,10 +18,10 @@ export fn is_space_code(code Int) Bool {
 }
 
 // A malformed-input error at byte offset `at`, with its line, column and reason.
-export fn invalid_at(doc String, at Int, reason String) Error {
-	var line = 1
-	var column = 1
-	var index = 0
+export fn invalid_at(doc String, at UInt, reason String) Error {
+	var line UInt = 1
+	var column UInt = 1
+	var index UInt = 0
 	limit := doc.length()
 
 	while index < at and index < limit {
@@ -63,7 +63,7 @@ fn is_ascii_digit(code Int) Bool {
 export fn is_version(text String) Bool {
 	if not text.starts_with("1.") or text.length() <= 2 { return false }
 
-	var at = 2
+	var at UInt = 2
 	limit := text.length()
 
 	while at < limit {
@@ -84,7 +84,7 @@ fn is_encoding_char(code Int, first Bool) Bool {
 
 export fn is_encoding_name(text String) Bool {
 	count := text.length()
-	var at = 0
+	var at UInt = 0
 
 	while at < count {
 		if not is_encoding_char(text.scalar_at(at, default: 0), at == 0) {
@@ -165,7 +165,7 @@ fn digits(text String, radix Int) Int? {
 	return value.get_or(0)
 }
 
-fn scalar(doc String, at Int, value Int?) String! {
+fn scalar(doc String, at UInt, value Int?) String! {
 	if (value == null) or not is_xml_char(value) {
 		return error(invalid_at(doc, at, "invalid character reference"))
 	}
@@ -189,7 +189,7 @@ fn predefined_entity(entity String) String? {
 }
 
 // The text a reference body (the part between `&` and `;`) stands for.
-fn entity_text(entity, doc String, here Int) String! {
+fn entity_text(entity, doc String, here UInt) String! {
 	predefined := predefined_entity(entity)
 	if predefined != null { return ok(predefined) }
 	if entity.starts_with("#x") {
@@ -204,7 +204,7 @@ fn entity_text(entity, doc String, here Int) String! {
 
 // Decodes the five predefined entities and numeric references; any other `&name;` is
 // invalid.
-export fn decode(text, doc String, start Int) String! {
+export fn decode(text, doc String, start UInt) String! {
 	if not text.contains("&") { return ok(text.clone()) }
 
 	var out = ""
@@ -213,7 +213,7 @@ export fn decode(text, doc String, start Int) String! {
 	pieces := text.split("&")
 	out += pieces[0]
 
-	var index = 1
+	var index UInt = 1
 
 	// The byte offset in the document of the `&` that starts the current piece.
 	var ampersand = start + pieces[0].length()

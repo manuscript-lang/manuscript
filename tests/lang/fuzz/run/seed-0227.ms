@@ -44,7 +44,7 @@ export fn main() Int {
 	say(f"i6 = {i6}")
 	say(f"fib(19) = {fib(19)}")
 
-	i7 := s5.scalar_length()
+	i7 := (s5.scalar_length().to_int() or 0)
 	say(f"i7 = {i7}")
 	say(f"fib(43) = {fib(43)}")
 

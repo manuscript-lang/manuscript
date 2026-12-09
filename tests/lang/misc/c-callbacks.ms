@@ -33,7 +33,7 @@ fn sorted(
 ) List[CInt]! {
 	var mem = c_memory[CInt](values.length())?
 	for i in 0..values.length() { mem.set(i, values[i]) }
-	qsort(mem.pointer(), values.length().to_uint64() or 0, 4, compare)
+	qsort(mem.pointer(), values.length(), 4, compare)
 
 	var out = List[CInt]()
 	for i in 0..values.length() { out.append(mem.get(i)) }

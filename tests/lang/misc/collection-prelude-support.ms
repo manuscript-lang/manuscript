@@ -18,11 +18,10 @@ fn group[T Clonable, K Hashable](
 	key fn(T) K
 ) Map[K, List[T]] => values.group_by(key)
 
-fn index[T Equal](values List[T], value T) Int? => values.index_of(value)
+fn index[T Equal](values List[T], value T) UInt? => values.index_of(value)
 
 fn first(values List[Int]) Int! => ok_or(
-	values.first(),
-	Error("missing", kind: "ENOENT"),
+	values.first(), Error("missing", kind: "ENOENT")
 )
 
 fn unique[T Hashable & Clonable](values List[T]) Set[T] => values.to_set()
@@ -45,12 +44,7 @@ test "public collection support types retain their standard runtime identities" 
 	found MapEntry[String, Int]? := map.find(
 		fn(key String, value Int) Bool => (value == 3)
 	)
-	expect_false(
-		pairs[0] != pair or (
-			found
-			or panic("called get() on null")
-		) != pair
-	)?
+	expect_false(pairs[0] != pair or (found or panic("called get() on null")) != pair)?
 
 	selected List[Int]! := slice(values)
 	expect_equal(selected.get(), [3])?

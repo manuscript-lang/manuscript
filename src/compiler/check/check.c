@@ -488,6 +488,7 @@ void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph 
     const uint32_t added = ms_check_add_module(program, ms_names_intern(names, m->name), &m->syntax);
     program->modules.ptr[added].targets = m->targets;
     program->modules.ptr[added].source = m->source;
+    program->modules.ptr[added].source_file = m->file;
     program->modules.ptr[added].missing = m->missing;
     if (m->std_name.len != 0) {
       MsStrBuild id = ms_strbuild_new();

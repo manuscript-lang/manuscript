@@ -40,7 +40,7 @@ export extern fn msstd_net_connection_local_address(handle NativeConnection) Str
 export extern fn msstd_net_connection_peer_address(handle NativeConnection) String
 
 export extern fn msstd_net_connection_read(
-	handle NativeConnection, max_bytes Int?, timeout Duration?
+	handle NativeConnection, max_bytes UInt?, timeout Duration?
 ) Bytes?!
 
 export extern fn msstd_net_connection_shutdown_write(handle NativeConnection) Void!
@@ -60,7 +60,7 @@ export extern fn msstd_net_datagram_close(handle NativeDatagramSocket) Void
 export extern fn msstd_net_datagram_close_if_last(handle NativeDatagramSocket) Void
 
 export extern fn msstd_net_datagram_receive(
-	handle NativeDatagramSocket, max_bytes Int?, timeout Duration?
+	handle NativeDatagramSocket, max_bytes UInt?, timeout Duration?
 ) Datagram!
 
 export extern fn msstd_net_datagram_send_ip(
@@ -136,7 +136,7 @@ export extern fn msstd_net_network_bind_dgram(
 ) NativeDatagramSocket!
 
 export extern fn msstd_net_network_lookup_sys(
-	net NativeNetwork, name String, family Int, max_records Int?, timeout Duration?
+	net NativeNetwork, name String, family Int, max_records UInt?, timeout Duration?
 ) List[String]!
 
 export extern fn msstd_net_tls_upgrade(

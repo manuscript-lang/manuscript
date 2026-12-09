@@ -35,7 +35,7 @@ fn floor_mod(a, b Int) Int {
 
 // The scalar value of the UTF-16LE unit at `at` (below `limit`), joined with the unit
 // after it when they form a surrogate pair; U+FFFD for an unpaired surrogate.
-fn utf16_scalar(units List[UInt16], at, limit Int) Int {
+fn utf16_scalar(units List[UInt16], at, limit UInt) Int {
 	unit := units[at].to_int()
 	if unit >= 0xDC00 and unit <= 0xDFFF { return 0xFFFD }
 	if unit < 0xD800 or unit > 0xDBFF { return unit }
@@ -48,7 +48,7 @@ fn utf16_scalar(units List[UInt16], at, limit Int) Int {
 }
 
 // Decodes up to `max_units` UTF-16LE code units (stopping early at NUL) to UTF-8 Bytes.
-fn utf16_list_to_utf8(units List[UInt16], offset, max_units Int) Bytes {
+fn utf16_list_to_utf8(units List[UInt16], offset, max_units UInt) Bytes {
 	limit := if offset + max_units < units.length() { offset + max_units } else { units.length() }
 	var scalars = List[Int]()
 	var i = offset
@@ -56,7 +56,8 @@ fn utf16_list_to_utf8(units List[UInt16], offset, max_units Int) Bytes {
 	while i < limit and units[i].to_int() != 0 {
 		scalar := utf16_scalar(units, i, limit)
 		scalars.append(scalar)
-		i += if scalar >= 0x10000 { 2 } else { 1 }
+
+		if scalar >= 0x10000 { i += 2 } else { i += 1 }
 	}
 
 	return from_scalars(scalars).get_or("").to_bytes()
@@ -86,7 +87,7 @@ export fn sys_env_tz() Bytes? {
 	SetLastError(0)
 
 	res := GetEnvironmentVariableW(list_ptr(name).as_const(), u16, buf_len)
-	count := res.value.to_int()
+	count := res.value.to_uint64()
 	code := res.code.to_int()
 
 	if count == 0 {

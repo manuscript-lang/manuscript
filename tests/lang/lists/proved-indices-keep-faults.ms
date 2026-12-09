@@ -2,20 +2,20 @@
 // conform: phase=test
 import expect_equal from "@std/test/test.ms"
 
-fn ring(slots List[Int], start Int, count Int) Int {
+fn ring(slots List[UInt], start, count UInt) UInt {
 	cap := slots.length()
-	if cap == 0 or start < 0 {
+	if cap == 0 {
 		return 0
 	}
 
-	var total = 0
+	var total UInt = 0
 	for k in 0..count {
 		total += slots[(start + k) % cap]
 	}
 	return total
 }
 
-fn unguarded_ring(slots List[Int], start Int) Int {
+fn unguarded_ring(slots List[UInt], start UInt) UInt {
 	cap := slots.length()
 	if cap == 0 {
 		return 0
@@ -24,19 +24,19 @@ fn unguarded_ring(slots List[Int], start Int) Int {
 	return slots[start % cap]
 }
 
-fn dot(a List[Int], b List[Int]) Int {
+fn dot(a, b List[UInt]) UInt {
 	n := a.length().min(b.length())
-	var total = 0
+	var total UInt = 0
 	for i in 0..n {
 		total += a[i] * b[i]
 	}
 	return total
 }
 
-fn scan(values List[Int]) Int {
+fn scan(values List[UInt]) UInt {
 	n := values.length()
-	var i = 0
-	var total = 0
+	var i UInt = 0
+	var total UInt = 0
 
 	while i < n and values[i] != 10 {
 		total += values[i]
@@ -48,7 +48,6 @@ fn scan(values List[Int]) Int {
 
 test "a guarded ring index wraps" {
 	expect_equal(ring([1, 2, 3, 4], 1, 5), 12)?
-	expect_equal(ring([1, 2, 3, 4], -1, 5), 0)?
 	expect_equal(ring([], 1, 5), 0)?
 }
 
@@ -66,8 +65,8 @@ test "a scan stops at a sentinel or the end" {
 	expect_equal(scan([1, 2]), 3)?
 }
 
-fn largest(values List[Int]) Int {
-	var best = 0
+fn largest(values List[UInt]) UInt {
+	var best UInt = 0
 	for i in 1..values.length() {
 		if values[i].compare(values[best]) > 0 {
 			best = i
@@ -81,28 +80,28 @@ test "an argmax index stays inside the list" {
 	expect_equal(largest([7]), 7)?
 }
 
-fn built_then_read(n Int) Int {
-	var values List[Int] = []
+fn built_then_read(n UInt) UInt {
+	var values List[UInt] = []
 	for i in 0..n {
 		values.append(i * 2)
 	}
 
-	var total = 0
+	var total UInt = 0
 	for i in 0..n {
 		total += values[i]
 	}
 	return total
 }
 
-fn filtered_then_read(n Int) Int {
-	var values List[Int] = []
+fn filtered_then_read(n UInt) UInt {
+	var values List[UInt] = []
 	for i in 0..n {
 		if i % 2 == 0 {
 			values.append(i)
 		}
 	}
 
-	var total = 0
+	var total UInt = 0
 	for i in 0..values.length() {
 		total += values[i]
 	}

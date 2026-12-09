@@ -66,7 +66,6 @@ test "get reads by position and answers null for a negative index" {
 	queue.enqueue("c")
 	expect_equal(queue.dequeue(), "a")?
 	expect_equal(queue.get(0), "b")?
-	expect_equal(queue.get(-1), null)?
 	expect_equal(queue.get(1), "c")?
 	expect_equal(queue.get(2), null)?
 

@@ -29,9 +29,9 @@ import (
 // Character columns and rows of a terminal window.
 export type TerminalSize {
 	// Width in character columns.
-	columns Int
+	columns UInt
 	// Height in character rows.
-	rows Int
+	rows UInt
 }
 
 /*
@@ -82,9 +82,9 @@ export enum TerminalEvent {
 	// The terminal window changed size.
 	Resize(
 		// The new width in columns.
-		columns Int,
+		columns UInt,
 		// The new height in rows.
-		rows Int
+		rows UInt
 	)
 	// Text pasted through bracketed paste, delivered whole.
 	Paste(
@@ -109,7 +109,7 @@ type Parsed {
 	// 0 incomplete, 1 decoded, 2 dropped, 3 overlong, 4 paste start.
 	kind Int
 	// Scalars consumed.
-	used Int
+	used UInt
 	event TerminalEvent?
 }
 
@@ -133,8 +133,10 @@ fn control(b Int, alt Bool) TerminalEvent {
 
 // The character at byte `index` of the ASCII `table`, or `fallback` outside it.
 fn ascii_at(table String, index Int, fallback String) String {
-	if index < 0 or index >= table.length() { return fallback.clone() }
-	return table.view(index, index + 1).clone()
+	at := index.to_uint64()
+	if at == null or at >= table.length() { return fallback.clone() }
+
+	return table.view(at, at + 1).clone()
 }
 
 // The name of function key `n` of a `CSI n ~` sequence, which skips 16 and 22.
@@ -237,11 +239,11 @@ fn csi_key(params String, last Int) TerminalEvent? {
 	return null
 }
 
-fn parsed(kind, used Int) Parsed {
+fn parsed(kind Int, used UInt) Parsed {
 	return Parsed(kind: kind, event: null, used: used)
 }
 
-fn decoded(move event TerminalEvent, used Int) Parsed {
+fn decoded(move event TerminalEvent, used UInt) Parsed {
 	return Parsed(kind: 1, event: event, used: used)
 }
 
@@ -257,7 +259,7 @@ fn concat_all(parts List[String]) String {
 
 	while level.length() > 1 {
 		var next = List[String](reserve: level.length() / 2 + 1)
-		var i = 0
+		var i UInt = 0
 
 		while i + 1 < level.length() {
 			next.append(level[i] + level[i + 1])
@@ -275,7 +277,7 @@ fn concat_all(parts List[String]) String {
 
 // A CSI sequence whose final byte `c` is at `j`: a bracketed-paste start, a key, or an
 // unknown sequence to skip.
-fn csi_final(buf List[String], at, j, c Int) Parsed {
+fn csi_final(buf List[String], at, j UInt, c Int) Parsed {
 	params := concat_all(buf.slice(at + 2, j).clone().get_or(List[String]()))
 	if c == 126 and params == "200" { return parsed(4, j + 1 - at) }
 
@@ -286,9 +288,9 @@ fn csi_final(buf List[String], at, j, c Int) Parsed {
 }
 
 // Reads the CSI sequence starting at `at` (`ESC [`).
-fn csi_at(buf List[String], at Int) Parsed {
+fn csi_at(buf List[String], at UInt) Parsed {
 	start := at + 2
-	var j = start
+	var j UInt = start
 
 	while j < buf.length() {
 		c := code_of(buf[j])
@@ -304,7 +306,7 @@ fn csi_at(buf List[String], at Int) Parsed {
 }
 
 // Reads the escape sequence starting at `at`, which holds ESC.
-fn escape_at(buf List[String], at Int) Parsed {
+fn escape_at(buf List[String], at UInt) Parsed {
 	if at + 1 >= buf.length() { return parsed(0, 0) }
 
 	c := code_of(buf[at + 1])
@@ -327,12 +329,12 @@ fn escape_at(buf List[String], at Int) Parsed {
 }
 
 // A paste longer than this many scalars keeps its most recent ones.
-max_paste := 16777216
+max_paste UInt := 16777216
 
 // Paste text with CRLF and lone CR line breaks turned into LF.
 fn normalise_paste(body List[String]) String {
 	var out = List[String](reserve: body.length())
-	var i = 0
+	var i UInt = 0
 
 	while i < body.length() {
 		c := body[i].clone()
@@ -395,8 +397,8 @@ fn var TerminalDecoder.flush() List[TerminalEvent] {
 
 // Takes pasted characters from `buf` at `at`; returns where ordinary input resumes.
 fn var TerminalDecoder.take_paste(
-	buf List[String], at Int, var out List[TerminalEvent]
-) Int {
+	buf List[String], at UInt, var out List[TerminalEvent]
+) UInt {
 	old := self.paste.length()
 	var taken = at
 
@@ -406,11 +408,11 @@ fn var TerminalDecoder.take_paste(
 	}
 
 	end_marker := ["\u{1b}", "[", "2", "0", "1", "~"]
-	var j = if old > 5 { old - 5 } else { 0 }
-	last := self.paste.length() - end_marker.length()
+	var j UInt = 0
+	if old > 5 { j = old - 5 }
 
-	while j <= last {
-		var k = 0
+	while j + end_marker.length() <= self.paste.length() {
+		var k UInt = 0
 		while k < end_marker.length() and self.paste[j + k] == end_marker[k] { k += 1 }
 
 		if k == end_marker.length() {
@@ -433,7 +435,7 @@ fn var TerminalDecoder.take_paste(
 
 // Drops a character of an overlong CSI sequence; the sequence ends at a final byte or
 // any character that is not part of one. Returns where reading resumes.
-fn var TerminalDecoder.skip_discarded(b, i Int) Int {
+fn var TerminalDecoder.skip_discarded(b Int, i UInt) UInt {
 	if b >= 32 and b <= 126 {
 		if b >= 64 { self.discarding = false }
 		return i + 1
@@ -443,16 +445,16 @@ fn var TerminalDecoder.skip_discarded(b, i Int) Int {
 	return i
 }
 
-// Reads the escape sequence at `i`; returns where reading resumes, or -1 when it is
-// incomplete and was kept for the next call.
+// Reads the escape sequence at `i`; returns where reading resumes, or `null` when it
+// is incomplete and was kept for the next call.
 fn var TerminalDecoder.take_escape(
-	buf List[String], i Int, var out List[TerminalEvent]
-) Int {
+	buf List[String], i UInt, var out List[TerminalEvent]
+) UInt? {
 	r := escape_at(buf, i)
 
 	if r.kind == 0 {
 		self.pending = buf.drop(i)
-		return -1
+		return null
 	}
 
 	if r.kind == 3 { self.discarding = true }
@@ -467,10 +469,10 @@ fn var TerminalDecoder.take_escape(
 	return i + r.used
 }
 
-// Handles the character at `i`; returns where reading resumes, or -1 to stop.
+// Handles the character at `i`; returns where reading resumes, or `null` to stop.
 fn var TerminalDecoder.step(
-	buf List[String], i Int, var run List[String], var out List[TerminalEvent]
-) Int {
+	buf List[String], i UInt, var run List[String], var out List[TerminalEvent]
+) UInt? {
 	b := code_of(buf[i])
 	if self.pasting { return self.take_paste(buf, i, out) }
 	if self.discarding { return self.skip_discarded(b, i) }
@@ -497,11 +499,13 @@ fn var TerminalDecoder.decode(text String) List[TerminalEvent] {
 
 	var out = List[TerminalEvent]()
 	var run = List[String]()
-	var i = 0
+	var i UInt = 0
 
 	while i < buf.length() {
-		i = self.step(buf, i, run, out)
-		if i < 0 { return out }
+		next := self.step(buf, i, run, out)
+		if next == null { return out }
+
+		i = next
 	}
 
 	end_run(run, out)
@@ -530,7 +534,7 @@ fn resized(now TerminalSize, before TerminalSize?) Bool {
 	return false
 }
 
-fn scalar_width(lead UInt8) Int {
+fn scalar_width(lead UInt8) UInt {
 	b := lead.to_int()
 	if (b & 248) == 240 { return 4 }
 	if (b & 240) == 224 { return 3 }
@@ -539,10 +543,10 @@ fn scalar_width(lead UInt8) Int {
 	return 1
 }
 
-fn incomplete_tail(raw Bytes) Int {
+fn incomplete_tail(raw Bytes) UInt {
 	n := raw.length()
-	limit := if n < 3 { n } else { 3 }
-	var back = 1
+	limit := n.min(3)
+	var back UInt = 1
 
 	while back <= limit {
 		byte := raw[n - back]
@@ -563,7 +567,7 @@ type TerminalEvents {
 	handle RawHandle
 	decoder TerminalDecoder
 	queue List[TerminalEvent]
-	head Int = 0
+	head UInt = 0
 	size TerminalSize?
 	carry Bytes = "".to_bytes()
 }

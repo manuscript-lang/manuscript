@@ -115,13 +115,12 @@ test "Deque rotate turns the ring" {
 }
 
 test "repeated empty lists return without traversing the count" {
-	for count in [0, 1, 1000000, 9223372036854775807] {
+	count_list List[UInt] := [0, 1, 1000000, 9223372036854775807]
+
+	for count in count_list {
 		expect_equal(List[Int]().repeated(count), List[Int]())?
 		expect_equal(List[String]().repeated(count), List[String]())?
 	}
-
-	expect_equal(List[Int]().repeated(-1), List[Int]())?
-	expect_equal([1, 2].repeated(-1), List[Int]())?
 }
 
 test "repeated nested lists remain independent copies" {

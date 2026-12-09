@@ -12,7 +12,7 @@ import (
 // with distinct small values and read back as bytes.
 fn offset_of(bytes Bytes, value Int) Int {
 	for index in 0..bytes.length() {
-		if bytes.get(index).to_int() == value { return index }
+		if bytes.get(index).to_int() == value { return index.to_int() or -1 }
 	}
 	return -1
 }

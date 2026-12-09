@@ -121,15 +121,13 @@ test "binary search matches sorted Float ordering including NaN and signed zero"
 	expect_true(not [0.0, infinity].binary_search(nan).found)?
 
 	narrow List[Float32] := [
-		0.0,
-		1.0,
-		(nan.to_float32() or panic("called get() on null")),
+		0.0, 1.0, (nan.to_float32() or panic("called get() on null"))
 	]
 	narrow_nan Float32 := nan.to_float32() or panic("called get() on null")
 	check_search(narrow, narrow_nan)?
 }
 
-fn count(path String) Int {
+fn count(path String) UInt {
 	read := read_file(path).wait()
 	if bytes := read { return bytes.length() }
 
@@ -139,10 +137,13 @@ fn count(path String) Int {
 test "binary search uses logarithmically many comparisons" {
 	tmp := expect_ok(temporary("ms-bs-"))?
 	comparisons := f"{tmp.path()}/count"
+	lengths List[UInt] := [0, 1, 2, 3, 4, 7, 8, 31, 32, 255, 1024, 65536]
 
-	for length in [0, 1, 2, 3, 4, 7, 8, 31, 32, 255, 1024, 65536] {
-		values := (0..length).map(i => Counted(i / 3 * 2, comparisons.clone()))
-		var budget = 1
+	for length in lengths {
+		values := (0..length).map(
+			i => Counted((i / 3 * 2).to_int() or 0, comparisons.clone())
+		)
+		var budget UInt = 1
 		var remaining = length
 
 		while remaining > 0 {
@@ -150,7 +151,9 @@ test "binary search uses logarithmically many comparisons" {
 			remaining /= 2
 		}
 
-		for target in [-1, 0, length / 3, length / 2, length] {
+		n := length.to_int() or 0
+
+		for target in [-1, 0, n / 3, n / 2, n] {
 			write_file(comparisons.clone(), "", true).wait()?
 
 			result := values.binary_search(Counted(target, comparisons.clone()))
@@ -159,7 +162,7 @@ test "binary search uses logarithmically many comparisons" {
 			if length == 0 {
 				expect_equal(used, 0)?
 			}
-			expect_true(result.index >= 0 and result.index <= length)?
+			expect_true(result.index <= length)?
 		}
 	}
 }

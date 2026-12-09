@@ -453,10 +453,10 @@ static MirValue construct(LowerFn *fn, const MsExpr *expr, const MsCall *call, c
   if (data->kind == MK_LIST) {
     MirValue cap = mir_b_iconst(&fn->b, 0);
     if (call->arg_count == 1 && fn_val_kind(fn, args[0]) == MK_OPT) {
-      cap = mir_b_select(&fn->b, mir_b_opt_is_some(&fn->b, args[0]), mir_b_opt_get(&fn->b, args[0], MIR_INT), cap);
-      cap = mir_b_select(&fn->b, mir_b_icmp(&fn->b, MCC_LT, cap, mir_b_iconst(&fn->b, 0)), mir_b_iconst(&fn->b, 0), cap);
-      const MirValue limit = mir_b_iconst(&fn->b, (int64_t)1 << 27);
-      cap = mir_b_select(&fn->b, mir_b_icmp(&fn->b, MCC_GT, cap, limit), limit, cap);
+      const MirValue asked = mir_b_opt_get(&fn->b, args[0], MIR_UINT64);
+      const MirValue limit = mir_b_emit0(&fn->b, MOP_IConst, (MirImm){.tag = MI_INT, .i = (int64_t)1 << 27}, MIR_UINT64);
+      const MirValue capped = mir_b_select(&fn->b, mir_b_icmp(&fn->b, MCC_UGT, asked, limit), limit, asked);
+      cap = mir_b_select(&fn->b, mir_b_opt_is_some(&fn->b, args[0]), mir_b_emit1(&fn->b, MOP_Conv, capped, mir_imm_none(), MIR_INT), cap);
     }
     const MirValue fresh = mir_b_list_new(&fn->b, data->elem, cap);
     return fn_own_result(fn, fresh), fresh;

@@ -65,6 +65,7 @@ typedef struct MsModuleInfo {
   MsFacts facts;
   MsFacts constant_scratch; /* node-indexed storage for typing module constants before the bodies run; allocated on first use, one per module */
   MsSpan source; /* the text the tree was parsed from; borrowed */
+  struct MsSourceFile *source_file; /* borrowed from the graph, for the text's digest; NULL for a bundled module */
   bool missing;  /* a stand-in for a file that does not exist: its import is already reported */
   const MsSpan *package_effects; /* program-arena copy of a fetched package's manifest effects */
   size_t package_effect_count;
@@ -72,9 +73,6 @@ typedef struct MsModuleInfo {
   uint32_t symbols_from, symbols_to; /* the symbol ids the declare pass gave this module's declarations */
   uint8_t mod_key[32]; /* check cache key populated by mod_cache.c (MS_CACHE_KEY_LEN) */
   bool has_mod_key;
-  uint8_t own_key[32]; /* own cache key populated by own_cache.c (MS_CACHE_KEY_LEN) */
-  bool has_own_key;
-  bool own_cached; /* true when ownership facts were hydrated from cache and need not be rechecked */
 } MsModuleInfo;
 
 MS_LIST_DEFINE(MsModuleList, ms_module_list, MsModuleInfo)

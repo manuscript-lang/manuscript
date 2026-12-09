@@ -17,7 +17,7 @@ fn main() Void {
 		rows += 1
 		latency += f[5].parse_int() or 0
 
-		cls := f[4].scalar_at(0) - 50
+		cls := (f[4].scalar_at(0) - 50).to_uint64() or 0
 		classes[cls] += 1
 		paths.update(f[3], 0, v => v + 1)
 	}

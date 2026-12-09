@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
@@ -16,7 +16,10 @@ export fn main() Int {
 	i2 := (37 + ((12 * (-33)) * (0 - 44)))
 	say(f"i2 = {i2}")
 
-	i3 := ((s1.scalar_length() - (i2 + (-16))) - s1.scalar_length())
+	i3 := (
+		((s1.scalar_length().to_int() or 0) - (i2 + (-16)))
+		- (s1.scalar_length().to_int() or 0)
+	)
 	say(f"i3 = {i3}")
 
 	bad := (1 < 2) < 3
@@ -24,4 +27,4 @@ export fn main() Int {
 	say(f"l4 = {l4} len {l4.length()}")
 	return 0
 }
-// expect-error: MS3001 22:20 operator operands require the same independently known type, found Bool < Int; convert one side so both have one type (e.g. interpolate into text with f"{value}", or convert between Int and Float)
+// expect-error: MS3001 25:20 operator operands require the same independently known type, found Bool < Int; convert one side so both have one type (e.g. interpolate into text with f"{value}", or convert between Int and Float)

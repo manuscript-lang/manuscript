@@ -8,16 +8,17 @@ fn lcg(x Int) Int {
 fn main() Void {
 	var x = 21
 	var words List[String] = []
+	i_end UInt := 300000
 
-	for i in 0..300000 {
+	for i in 0..i_end {
 		x = lcg(x)
 		words.append(f"  Item-{x % 100000}_{x / 3 % 977} ")
 	}
 
-	var upper_len = 0
-	var replaced = 0
-	var found = 0
-	var padded = 0
+	var upper_len UInt = 0
+	var replaced UInt = 0
+	var found UInt = 0
+	var padded UInt = 0
 
 	for w in words {
 		t := w.trim()
@@ -34,12 +35,12 @@ fn main() Void {
 	var sorted_sample = 0
 	for i in 0..joined.length() {
 		if i % 1000 == 0 {
-			sorted_sample += joined[i].length() + joined[i].scalar_at(5)
+			sorted_sample += (joined[i].length().to_int() or 0) + joined[i].scalar_at(5)
 		}
 	}
 
 	var sb = ""
-	var size = 0
+	var size UInt = 0
 
 	for w in joined {
 		if size > 200000 { break }

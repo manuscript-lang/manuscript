@@ -16,7 +16,7 @@ MS_LIST_DEFINE(SwapCandList, swap_cand_list, SwapCand)
  * callable i's run stops. The first run fills it. The two skip tests of later runs read only these nodes, so they scan
  * the run and do not walk the tree. */
 typedef struct SkipNodes { MsExprPtrList nodes; MsWordList ends; } SkipNodes;
-struct MsUsesSkips { SkipNodes *modules; size_t count; };
+struct MsUsesSkips { SkipNodes module; };
 
 typedef struct Uses {
   SkipNodes *skips;  /* this module's skip-test nodes */
@@ -164,7 +164,7 @@ static void mark_move(Uses *pass, const MsExpr *expr) {
     }
     return;
   }
-  if (moves_out_of_borrowed_result(pass, expr)) return;
+  if (pass->report && moves_out_of_borrowed_result(pass, expr)) return; /* the marking run reports nothing */
   if (field_of_assigned_owner(pass, expr)) { set_use(pass, expr->id, MS_USE_MOVE); return; }
   const bool temporary = expr->kind == MS_E_MEMBER && part_of_fresh_call(pass, expr);
   if (!temporary && ((expr->kind != MS_E_NAME && expr->kind != MS_E_MEMBER) || !place_root(pass, expr) || is_view(pass, expr))) {
@@ -590,23 +590,20 @@ static void mark_callable(void *ctx, const MsOwnCallable *c) {
   if (pass->first) ms_word_list_push(&pass->skips->ends, (uint32_t)pass->skips->nodes.len);
 }
 
-static void run_uses(MsCheckProgram *program, MsClassifier *classes, bool report, bool first, MsUsesSkips *skips) {
-  for (uint32_t module = 0; module < program->modules.len; module++) {
-    if (program->modules.ptr[module].own_cached) continue;
-    Uses pass = {.program = program, .module = module, .report = report, .classes = classes,
-                 .skips = &skips->modules[module], .first = first,
-                 .facts = &program->modules.ptr[module].facts, .names = program->names, .assigned = UINT32_MAX};
-    if (pass.facts->uses == NULL) continue;
-    const MsModule *tree = program->modules.ptr[module].tree;
-    for (uint32_t i = 0; i < tree->ndecls; i++) {
-      if (!ms_own_decl_callables(tree->decls[i], MS_OWN_CALL_TESTS, mark_callable, &pass)) {
-        ms_walk_decl(&(MsVisitor){.ctx = &pass, .stmt = prep_stmt, .expr = prep_expr}, tree->decls[i]);
-        ms_walk_decl(&(MsVisitor){.ctx = &pass, .stmt = visit_stmt, .expr = visit_expr}, tree->decls[i]);
-      }
+static void run_uses(MsCheckProgram *program, MsClassifier *classes, uint32_t module, bool report, bool first, MsUsesSkips *skips) {
+  Uses pass = {.program = program, .module = module, .report = report, .classes = classes,
+               .skips = &skips->module, .first = first,
+               .facts = &program->modules.ptr[module].facts, .names = program->names, .assigned = UINT32_MAX};
+  if (pass.facts->uses == NULL) return;
+  const MsModule *tree = program->modules.ptr[module].tree;
+  for (uint32_t i = 0; i < tree->ndecls; i++) {
+    if (!ms_own_decl_callables(tree->decls[i], MS_OWN_CALL_TESTS, mark_callable, &pass)) {
+      ms_walk_decl(&(MsVisitor){.ctx = &pass, .stmt = prep_stmt, .expr = prep_expr}, tree->decls[i]);
+      ms_walk_decl(&(MsVisitor){.ctx = &pass, .stmt = visit_stmt, .expr = visit_expr}, tree->decls[i]);
     }
-    ms_bind_id_list_free(&pass.arms); ms_bind_id_list_free(&pass.moved);
-    ms_bind_id_list_free(&pass.swapped); swap_cand_list_free(&pass.swaps);
   }
+  ms_bind_id_list_free(&pass.arms); ms_bind_id_list_free(&pass.moved);
+  ms_bind_id_list_free(&pass.swapped); swap_cand_list_free(&pass.swaps);
 }
 
 /* ---- parameters a body keeps ---- */
@@ -706,29 +703,22 @@ static void report_taken_callable(void *ctx, const MsOwnCallable *c) {
 
 /* ---- public entry points ---- */
 
-MsUsesSkips *ms_own_uses_infer(MsCheckProgram *program, MsClassifier *classes) {
+MsUsesSkips *ms_own_uses_infer(MsCheckProgram *program, MsClassifier *classes, uint32_t module) {
   MsUsesSkips *skips = ms_alloc_zeroed(sizeof *skips);
-  skips->count = program->modules.len;
-  skips->modules = ms_alloc_zeroed((skips->count + 1) * sizeof *skips->modules);
-  run_uses(program, classes, false, true, skips);
-  ms_own_escapes(program);
-  run_uses(program, classes, false, false, skips);
+  run_uses(program, classes, module, false, true, skips);
+  ms_own_escapes(program, module);
+  run_uses(program, classes, module, false, false, skips);
   return skips;
 }
 
-void ms_own_uses_report(MsCheckProgram *program, MsClassifier *classes, bool report_taken, MsUsesSkips *skips) {
-  if (report_taken) {
-    for (uint32_t m = 0; m < program->modules.len; m++) {
-      if (program->modules.ptr[m].own_cached) continue; /* a module is cached only once it reported nothing */
-      TakenCtx tc = {.program = program, .module = m};
-      ms_own_module_callables(program->modules.ptr[m].tree, MS_OWN_CALL_DEFERRED, report_taken_callable, &tc);
-    }
-  }
-  run_uses(program, classes, true, false, skips);
-  for (size_t m = 0; m < skips->count; m++) {
-    ms_expr_ptr_list_free(&skips->modules[m].nodes);
-    ms_word_list_free(&skips->modules[m].ends);
-  }
-  ms_free(skips->modules);
+void ms_own_uses_taken(MsCheckProgram *program, uint32_t module) {
+  TakenCtx tc = {.program = program, .module = module};
+  ms_own_module_callables(program->modules.ptr[module].tree, MS_OWN_CALL_DEFERRED, report_taken_callable, &tc);
+}
+
+void ms_own_uses_report(MsCheckProgram *program, MsClassifier *classes, uint32_t module, MsUsesSkips *skips) {
+  run_uses(program, classes, module, true, false, skips);
+  ms_expr_ptr_list_free(&skips->module.nodes);
+  ms_word_list_free(&skips->module.ends);
   ms_free(skips);
 }

@@ -79,7 +79,7 @@ fn scan_token(var p Parser) Int {
 			break
 		}
 
-		p.raw_end = (idx) + 1
+		p.raw_end = idx + 1
 
 		c := read_byte(p)
 		if p.eof { break }
@@ -191,7 +191,7 @@ export fn load_token(var p Parser) Void {
 }
 
 // Copies attribute `i` into the token's key, value and namespace slots.
-fn load_attr(var p Parser, i Int) Void {
+fn load_attr(var p Parser, i UInt) Void {
 	key := lowered_text(p.src, p.attr_ks[i], p.attr_ke[i])
 	var value = convert_newlines(
 		p.src.decode_utf8_range(p.attr_vs[i], p.attr_ve[i]) or ""

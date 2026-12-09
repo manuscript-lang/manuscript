@@ -60,7 +60,7 @@ export fn main() Int {
 	s13 := "日本語".reverse().upper()
 	say(f"s13 = [{s13}]")
 
-	i14 := l7.length()
+	i14 := (l7.length().to_int() or 0)
 	say(f"i14 = {i14}")
 
 	var acc15 = 0
@@ -73,7 +73,7 @@ export fn main() Int {
 
 	say(f"acc15 = {acc15}")
 
-	b16 := ((s13.scalar_length() > ((-872862) - i1)) or b8)
+	b16 := (((s13.scalar_length().to_int() or 0) > ((-872862) - i1)) or b8)
 	say(f"b16 = {b16}")
 
 	i17 := ((-15) * (-154495288910))

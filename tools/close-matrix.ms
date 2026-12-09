@@ -350,7 +350,7 @@ fn main() Int {
 	scratch_path := scratch.path()
 	cells := cells_of(filter.clone())
 	tallies := map_concurrent(
-		cells, system_info().cpu_count,
+		cells, system_info().cpu_count.to_uint64() or 0,
 		cell => verify(ms.clone(), scratch_path.clone(), cell, show, filter.clone())
 	).get()
 	var total = Tally(0, 0, 0, [])

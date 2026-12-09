@@ -11,6 +11,7 @@ Formatter, LSP, CLI, diagnostics, documentation, site.
 - [Embedded examples are checked by docs-check](embedded-examples-are-checked-by-docs-check.md): `tools/example-check.ms` runs every `manuscript-example` fence, so a syntax change cannot leave a stale one.
 - [Bounded editor work rules](bounded-editor-work-rules.md): Formatter, navigation and token-batch work stays bounded to the query and required context.
 - [Workspace scans filter files before running the checker](workspace-scans-filter-files-before-running-the-checker.md): `ms search` took minutes at the repository root until the lexical prefilter and reference search skipped unrelated files.
+- [A run over many targets reads, hashes and parses each file once](a-run-over-many-targets-reads-hashes-and-parses-each-file-once.md): `ms check` of a workspace shares one table of read, hashed and parsed files across its targets.
 
 - [A checkout copy of a bundled file is the bundled module](a-checkout-copy-of-a-bundled-file-is-the-bundled-module.md): editing `src/stdlib/*.ms` declared every type twice, giving "expected T, found T"; the file now is the bundled module.
 - [Agent help is CLI commands, not a protocol server](agent-help-is-cli-commands-not-a-protocol-server.md): the user evaluated an MCP server (PR #528), judged the CLI the better surface for coding agents, and had it removed.

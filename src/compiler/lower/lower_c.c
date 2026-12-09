@@ -152,9 +152,15 @@ static MirValue c_pointer_method(LowerFn *fn, MsSpan type_name, const MirValue *
   return lower_pick_end(&fn->b, &pick, ptr_offset(fn, mir_b_ptr_null(&fn->b), 16));
 }
 
+/* A subscript or length that is a UInt as the Int the index operations read; the same word. */
+static MirValue c_as_int(LowerFn *fn, MirValue value) {
+  return fn_val_ty(fn, value) == MIR_UINT64 ? mir_b_emit1(&fn->b, MOP_Conv, value, mir_imm_none(), MIR_INT) : value;
+}
+
 static MirValue c_ptr_at(LowerFn *fn, MirValue base, MirValue index, MirTy elem_ty, uint32_t *size_out) {
   const uint32_t bytes = c_element_layout(fn, elem_ty).size;
   if (size_out != NULL) { *size_out = bytes; if (bytes == 0) return MIR_NONE; }
+  index = c_as_int(fn, index);
   return fn_emit2(fn, MOP_PtrAdd, base, mir_b_binop(&fn->b, MOP_IMul, index, mir_b_iconst(&fn->b, (int64_t)bytes)), mir_imm_none(), MIR_PTR);
 }
 
@@ -164,9 +170,9 @@ static MirValue c_memory_at(LowerFn *fn, MirValue memory, MirValue index, MirTy 
     return fn_fail_val(fn, "CMemory has no `len` and `raw` fields");
   }
   const MirTypeDef *def = &fn->cx->module->type_defs.ptr[data->id];
-  const MirValue length = mir_b_type_get(&fn->b, memory, data->id, 0, def->fields[0].ty);
+  const MirValue length = c_as_int(fn, mir_b_type_get(&fn->b, memory, data->id, 0, def->fields[0].ty));
   const MirValue raw = mir_b_type_get(&fn->b, memory, data->id, 1, def->fields[1].ty);
-  const MirValue checked = fn_checked_emit2(fn, MOP_BoundsChk, index, length, mir_imm_none(), MIR_INT);
+  const MirValue checked = fn_checked_emit2(fn, MOP_BoundsChk, c_as_int(fn, index), length, mir_imm_none(), MIR_INT);
   return c_ptr_at(fn, mir_b_opt_get(&fn->b, raw, MIR_PTR), checked, elem_ty, NULL);
 }
 
@@ -208,13 +214,12 @@ bool fn_is_c_function(LowerFn *fn, MsSymbolId id) {
 
 MirValue fn_c_function(LowerFn *fn, MsSymbolId id, const MsExpr *expr, const MsCall *call, const MirValue *args,
                        uint32_t argc, MirTy ret) {
-  (void)ret;
   const MsSpan name = ms_names_span(fn->cx->program->names, fn->cx->program->symbols.ptr[id].name);
   if ((ms_span_is_text(name, "c_size") || ms_span_is_text(name, "c_align")) && call != NULL && call->type_arg_count >= 1) {
     const MirMemLayout layout = c_element_layout(fn, fn_type(fn, call->type_args[0]));
     const uint32_t v = ms_span_is_text(name, "c_size") ? layout.size : layout.align;
     if (v == 0) return fn_fail_val(fn, "`%.*s` needs a C value or C struct", (int)name.len, (const char *)name.ptr);
-    return mir_b_iconst(&fn->b, (int64_t)v);
+    return ret == MIR_UINT64 ? mir_b_emit0(&fn->b, MOP_IConst, (MirImm){.tag = MI_INT, .i = (int64_t)v}, MIR_UINT64) : mir_b_iconst(&fn->b, (int64_t)v);
   }
   if (ms_span_is_text(name, "const_ptr_at") && argc == 2 && call != NULL && call->type_arg_count >= 1) {
     uint32_t bytes = 0;
@@ -327,11 +332,13 @@ MirValue fn_c_array_lit(LowerFn *fn, const MsExpr *expr, MirTy ty, MirTy elem_ty
 }
 
 static MirValue c_array_slot(LowerFn *fn, MirValue arr, MirValue idx, MirTy arr_ty, uint32_t len) {
+  idx = c_as_int(fn, idx);
   (void)fn_checked_emit2(fn, MOP_BoundsChk, idx, mir_b_iconst(&fn->b, (int64_t)len), mir_imm_none(), MIR_INT);
   return c_store_to_slot(fn, arr, arr_ty);
 }
 
 MirValue fn_c_array_get(LowerFn *fn, MirValue arr, MirValue idx, MirTy arr_ty, uint32_t len, MirTy elem_ty) {
+  idx = c_as_int(fn, idx);
   if (array_is_owned(fn, arr_ty)) {
     (void)fn_checked_emit2(fn, MOP_BoundsChk, idx, mir_b_iconst(&fn->b, (int64_t)len), mir_imm_none(), MIR_INT);
     return mir_b_emit2(&fn->b, MOP_ArrayGet, arr, idx, mir_imm_none(), elem_ty);
@@ -400,6 +407,7 @@ void fn_array_move_into(LowerFn *fn, MirValue dst, MirValue src, MirTy array_ty)
 }
 
 bool fn_array_store(LowerFn *fn, MirValue arr, MirValue at, MirValue item, uint32_t len) {
+  at = c_as_int(fn, at);
   (void)fn_checked_emit2(fn, MOP_BoundsChk, at, mir_b_iconst(&fn->b, (int64_t)len), mir_imm_none(), MIR_INT);
   mir_b_emit3(&fn->b, MOP_ArraySet, arr, at, item, mir_imm_none(), MIR_NONE);
   return true;

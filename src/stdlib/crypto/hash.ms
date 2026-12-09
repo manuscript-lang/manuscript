@@ -9,6 +9,8 @@ import (
 	ReadStream from "@std/io/io.ms",
 	wrapping_multiply from "@std/math/bits.ms",
 	secure_int from "@std/random.ms",
+
+	signed from "@std/internal/count.ms",
 )
 
 /*
@@ -78,11 +80,14 @@ fn Crc64Polynomial.reflected() Int {
 // Slicing tables for a reflected CRC-64: `tables[k * 256 + b]` is the register after
 // byte `b` followed by `k` zero bytes. Building one table costs about as much as
 // hashing 256 bytes bit by bit, so `count` is 1 for mid-size inputs.
-fn crc64_tables(poly, count Int) List[Int] {
+TABLE_SIZE UInt := 256
+WORD_BYTES UInt := 8
+
+fn crc64_tables(poly Int, count UInt) List[Int] {
 	var tables = [0].repeated(count * 256)
 
-	for b in 0..256 {
-		var crc = b
+	for b in 0..TABLE_SIZE {
+		var crc = signed(b)
 
 		for bit in 0..8 {
 			low := crc & 1
@@ -96,9 +101,9 @@ fn crc64_tables(poly, count Int) List[Int] {
 	}
 
 	for k in 1..count {
-		for b in 0..256 {
+		for b in 0..TABLE_SIZE {
 			prev := tables[(k - 1) * 256 + b]
-			tables[k * 256 + b] = tables[prev & 255] ^ (prev >>> 8)
+			tables[k * 256 + b] = tables[(prev & 255).to_uint64() or 0] ^ (prev >>> 8)
 		}
 	}
 
@@ -107,10 +112,10 @@ fn crc64_tables(poly, count Int) List[Int] {
 
 // Absorbs eight bytes of `data` at `index` into the register `crc` through the slicing
 // tables.
-fn crc64_word(crc Int, tables List[Int], data Bytes, index Int) Int {
+fn crc64_word(crc Int, tables List[Int], data Bytes, index UInt) Int {
 	var word = 0
-	for k in 0..8 {
-		word = word | (data.get(index + k).to_int() << (8 * k))
+	for k in 0..WORD_BYTES {
+		word = word | (data.get(index + k).to_int() << (8 * signed(k)))
 	}
 
 	absorbed := crc ^ word
@@ -127,7 +132,7 @@ fn crc64_tabled(crc, poly Int, data Bytes, wide Bool) Int {
 	length := data.length()
 	tables := crc64_tables(poly, if wide { 8 } else { 1 })
 	var state = crc
-	var index = 0
+	var index UInt = 0
 
 	while wide and index + 8 <= length {
 		state = crc64_word(state, tables, data, index)

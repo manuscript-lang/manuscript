@@ -73,7 +73,7 @@ fn XmlNode.tag() String {
 fn hold XmlNode.attribute(name String) &String? {
 	match self {
 		XmlElement(_, attributes, _) => {
-			var i = 0
+			var i UInt = 0
 
 			while i < attributes.length() {
 				if attributes[i].name == name { return attributes[i].value }
@@ -107,7 +107,7 @@ fn XmlNode.text() String {
 fn hold XmlNode.find(name String) &XmlNode? {
 	match self {
 		XmlElement(_, _, children) => {
-			var i = 0
+			var i UInt = 0
 
 			while i < children.length() {
 				if children[i].tag() == name { return children[i] }
@@ -152,9 +152,9 @@ fn collect_text(node XmlNode, var out String) Void {
 }
 
 // An element with fewer attributes than this checks duplicate names by scanning them.
-ATTRIBUTE_SCAN_LIMIT := 16
+ATTRIBUTE_SCAN_LIMIT UInt := 16
 
-fn duplicate_attribute(reader Reader, name_at Int, name String) Error {
+fn duplicate_attribute(reader Reader, name_at UInt, name String) Error {
 	return invalid_at(reader.text, name_at, f"duplicate attribute `{name}`")
 }
 
@@ -162,7 +162,7 @@ fn duplicate_attribute(reader Reader, name_at Int, name String) Error {
 // to a set so names are checked in constant time.
 fn check_duplicate(
 	reader Reader, attributes List[XmlAttribute], var seen Set[String], name String,
-	name_at Int
+	name_at UInt
 ) Void! {
 	if attributes.length() < ATTRIBUTE_SCAN_LIMIT {
 		for existing in attributes {
@@ -290,7 +290,7 @@ fn text_run(var reader Reader, var children List[XmlNode]) Void! {
 }
 
 // The construct after a `<` that is not a closing tag; `next` is the byte after it.
-fn markup(var reader Reader, next, depth Int, var children List[XmlNode]) Void! {
+fn markup(var reader Reader, next Int, depth UInt, var children List[XmlNode]) Void! {
 	if next == 0x21 and reader.looking_at("<!--") {
 		children.append(XmlComment(reader.comment()?))
 		return ok()
@@ -311,7 +311,7 @@ fn markup(var reader Reader, next, depth Int, var children List[XmlNode]) Void! 
 
 // The children and closing tag of an element whose start tag is read.
 fn content(
-	var reader Reader, move name String, move attributes List[XmlAttribute], depth Int
+	var reader Reader, move name String, move attributes List[XmlAttribute], depth UInt
 ) XmlNode! {
 	var children = List[XmlNode]()
 
@@ -342,7 +342,7 @@ fn content(
 	}
 }
 
-fn element(var reader Reader, depth Int) XmlNode! {
+fn element(var reader Reader, depth UInt) XmlNode! {
 	limit := reader.max_depth
 	if limit != null and depth > limit {
 		return error(Error("XML: limit exceeded", kind: "EOVERFLOW"))
@@ -375,7 +375,7 @@ fn normalize(text String) String {
 
 // XML's Char production applies even to discarded comments and instructions.
 fn check_chars(text String) Void! {
-	var index = 0
+	var index UInt = 0
 	count := text.length()
 
 	while index < count {
@@ -408,9 +408,9 @@ Its message reads `XML <line>:<column>: <reason>`, and `details` holds `line`, `
 An XML declaration is allowed only at the start, after an optional BOM. Its encoding
 name is checked for valid syntax; the String input has already been decoded.
 */
-export fn parse(text String, max_depth Int? = null) XmlNode! {
+export fn parse(text String, max_depth UInt? = null) XmlNode! {
 	limit := max_depth
-	if limit != null and limit <= 0 {
+	if limit != null and limit == 0 {
 		return error(Error("XML: invalid input", kind: "EINVAL"))
 	}
 
@@ -477,7 +477,7 @@ fn write_inline(var out String, name, newline String, children List[XmlNode]) Vo
 	out += f"</{name}>{newline}"
 }
 
-fn write(node XmlNode, indent String, level Int, var out String) Void {
+fn write(node XmlNode, indent String, level UInt, var out String) Void {
 	pad := if indent.is_empty() {
 		""
 	} else {

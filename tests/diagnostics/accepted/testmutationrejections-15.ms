@@ -6,4 +6,4 @@ import Connection from "@std/net/net.ms"
 fn f(socket Connection) Void {
 	socket.clone()
 }
-// expect-exit: 0
+// expect-error: MS2001 7:12 unknown or ambiguous member clone on Connection; did you mean 'close'?; available: close, info, input, native, output

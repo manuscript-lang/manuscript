@@ -6,7 +6,7 @@ fn build(count Int) List[Int] {
 	return values
 }
 
-fn index(values List[Int], count Int) Int {
+fn index(values List[Int], count UInt) Int {
 	var total = 0
 	for i in 0..count {
 		total += values[i % values.length()]

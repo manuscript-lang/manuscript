@@ -9,9 +9,9 @@ fn first_of(line String) String {
 	return line.split(" ")[0].clone()
 }
 
-fn fields(line String) Int {
+fn fields(line String) UInt {
 	parts := line.split(" ")
-	var total = 0
+	var total UInt = 0
 	for i in 0..parts.length() {
 		total += parts[i].length()
 	}
@@ -30,7 +30,7 @@ test "the first piece of a split" {
 	expect_equal(first_of(""), "")?
 	expect_equal(
 		first_of("a-long-first-field-over-fifteen-bytes b"),
-		"a-long-first-field-over-fifteen-bytes",
+		"a-long-first-field-over-fifteen-bytes"
 	)?
 }
 
@@ -48,13 +48,12 @@ test "pieces in the frame and past it" {
 test "a list that leaves the function keeps its pieces" {
 	expect_equal(kept("x yy zzz"), ["x", "yy", "zzz"])?
 	expect_equal(
-		kept("1 2 3 4 5 6 7 8 9"),
-		["1", "2", "3", "4", "5", "6", "7", "8", "9"],
+		kept("1 2 3 4 5 6 7 8 9"), ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
 	)?
 }
 
 test "a piece longer than a short string is read in the loop that made it" {
-	var seen = 0
+	var seen UInt = 0
 
 	for line in ["alpha-bravo-charlie-delta one two", "three four"] {
 		f := line.split(" ")

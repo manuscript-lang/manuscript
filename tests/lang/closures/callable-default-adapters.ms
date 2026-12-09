@@ -5,21 +5,21 @@ import (
 	expect_equal from "@std/test/test.ms",
 )
 
-fn original(value Int = 7) Int => value + 1
+fn original(value UInt = 7) UInt => value + 1
 
-fn replacement(value Int) Int => value + 2
+fn replacement(value UInt) UInt => value + 2
 
 fn original_float(value Float = 7.0) Float => value
 
 fn choose[T](left T, hold right T) &T => right
 
 type Offset {
-	base Int
+	base UInt
 }
 
-fn Offset.original(value Int = 7) Int => self.base + value
+fn Offset.original(value UInt = 7) UInt => self.base + value
 
-fn Offset.replacement(value Int) Int => self.base + value + 1
+fn Offset.replacement(value UInt) UInt => self.base + value + 1
 
 test "required source functions replace defaulted callable values" {
 	var callback = original
@@ -38,7 +38,7 @@ test "required source functions replace defaulted callable values" {
 
 test "required lambdas replace defaulted callable values" {
 	var callback = original
-	callback = fn(value Int) => value + 2
+	callback = fn(value UInt) => value + 2
 	expect_equal(callback(3), 5)?
 }
 
@@ -58,7 +58,7 @@ test "required bound methods replace defaulted callable values" {
 	expect_equal(callback(3), 6)?
 }
 
-fn original_text(value String = "default") Int => value.length()
+fn original_text(value String = "default") UInt => value.length()
 
 fn original_predicate(value String = "default") Bool => false
 
@@ -77,14 +77,14 @@ test "required bound native methods decode supplied payloads" {
 }
 
 interface Reader {
-	fn read(value Int?) Int
+	fn read(value UInt?) UInt
 }
 
 type ReaderOffset {
-	base Int
+	base UInt
 }
 
-fn ReaderOffset.read(value Int?) Int => self.base + (value or 5)
+fn ReaderOffset.read(value UInt?) UInt => self.base + (value or 5)
 
 test "inherited defaults remain available on immutable bound callables" {
 	offset := ReaderOffset(2)

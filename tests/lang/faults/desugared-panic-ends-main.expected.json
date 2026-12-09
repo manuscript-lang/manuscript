@@ -5,6 +5,6 @@
   "expected": {
     "exit_code": 134,
     "stdout": "before\n",
-    "stderr": "List.truncate: length must be 0 or more, found -1\n  at desugared-panic-ends-main.ms:8 in main\n"
+    "stderr": "List.insert: index must be between 0 and 3, found 9\n  at desugared-panic-ends-main.ms:8 in main\n"
   }
 }

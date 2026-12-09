@@ -93,7 +93,7 @@ export fn run_in(
 }
 
 // `text.split(separator, maxsplit)` as Python defines it: at most `splits` splits, the rest stays in the last piece.
-export fn split_max(text, separator String, splits Int) List[String] {
+export fn split_max(text, separator String, splits UInt) List[String] {
 	var out = List[String]()
 	var rest = text.clone()
 
@@ -111,7 +111,7 @@ export fn split_max(text, separator String, splits Int) List[String] {
 
 // `text.strip(" ")`: the spaces at both ends removed.
 export fn strip_spaces(text String) String {
-	var start = 0
+	var start UInt = 0
 	var end = text.length()
 	while start < end and text.scalar_at(start, -1) == 32 { start += 1 }
 	while end > start and text.scalar_at(end - 1, -1) == 32 { end -= 1 }

@@ -8,15 +8,11 @@ import (
 type Lanes {
 	left List[FileHandle] = []
 	right List[FileHandle] = []
-	counts List[Int] = []
+	counts List[UInt] = []
 }
 
 // Moves the last handle of one list onto another, changing both lists and a third.
-fn hand_over(
-	var from List[FileHandle],
-	var to List[FileHandle],
-	var counts List[Int],
-) Void {
+fn hand_over(var from, to List[FileHandle], var counts List[UInt]) Void {
 	handle := from.pop()
 
 	if handle != null {

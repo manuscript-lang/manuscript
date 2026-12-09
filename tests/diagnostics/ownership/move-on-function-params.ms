@@ -27,14 +27,14 @@ fn global_fn() Int {
 
 fn indirect_escape(apply fn(move fn() Int) fn() Int) fn() Int {
 	s := "hello".clone()
-	out := apply(() => s.length())
+	out := apply(() => (s.length().to_int() or 0))
 	print(s)
 	return out
 }
 
 fn main() Void {
 	s := "ok".clone()
-	print(good_sync(() => s.length()))
+	print(good_sync(() => (s.length().to_int() or 0)))
 	print(s)
 
 	kept := good_identity(global_fn)

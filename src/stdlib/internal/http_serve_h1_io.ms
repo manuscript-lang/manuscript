@@ -41,11 +41,11 @@ import (
 	http_detect_content_type from "@std/internal/http_wire.ms",
 )
 
-export fn cmp_canonical(hold bv Bytes, aoff, alen, boff, blen Int) Int {
-	n := if alen < blen { alen } else { blen }
+export fn cmp_canonical(hold bv Bytes, aoff, alen, boff, blen UInt) Int {
+	n := alen.min(blen)
 	var a_up = true
 	var b_up = true
-	var k = 0
+	var k UInt = 0
 
 	while k < n {
 		ab := bv[aoff + k].to_int()
@@ -59,7 +59,10 @@ export fn cmp_canonical(hold bv Bytes, aoff, alen, boff, blen Int) Int {
 		k += 1
 	}
 
-	return alen - blen
+	if alen < blen { return -1 }
+	if alen > blen { return 1 }
+
+	return 0
 }
 
 export fn write_sorted_h1_headers(var out BytesBuilder, hold hdrs HeaderStore) Void {
@@ -67,37 +70,37 @@ export fn write_sorted_h1_headers(var out BytesBuilder, hold hdrs HeaderStore) V
 	if gcount == 0 { return }
 
 	bv := hdrs.blob.view(0, hdrs.blob.length())
-	var order List[Int] = []
-	var g = 0
+	var order List[UInt] = []
+	var g UInt = 0
 
 	while g < gcount {
 		order.append(g)
 		g += 1
 	}
 
-	var i = 1
+	var i UInt = 1
 
 	while i < gcount {
 		cur := order[i]
 		aoff := hdrs.groups[cur * 4]
 		alen := hdrs.groups[(cur * 4) + 1]
-		var j = i - 1
+		var j = i
 
-		while j >= 0 {
-			other := order[j]
+		while j > 0 {
+			other := order[j - 1]
 			boff := hdrs.groups[other * 4]
 			blen := hdrs.groups[(other * 4) + 1]
 			if cmp_canonical(bv, aoff, alen, boff, blen) >= 0 { break }
 
-			order[j + 1] = other
+			order[j] = other
 			j -= 1
 		}
 
-		order[j + 1] = cur
+		order[j] = cur
 		i += 1
 	}
 
-	var k = 0
+	var k UInt = 0
 
 	while k < gcount {
 		og := order[k]
@@ -106,7 +109,7 @@ export fn write_sorted_h1_headers(var out BytesBuilder, hold hdrs HeaderStore) V
 		nlen := hdrs.groups[base + 1]
 		vf := hdrs.groups[base + 2]
 		vc := hdrs.groups[base + 3]
-		var v = 0
+		var v UInt = 0
 
 		while v < vc {
 			vi := (vf + v) * 2
@@ -167,7 +170,9 @@ export fn feed_h1_input(box_ptr Ptr[ServeEx]) Bool {
 		return false
 	}
 
-	if box.max_body >= 0 and (box.body_read + avail) > box.max_body {
+	max_body := box.max_body.to_uint64()
+
+	if max_body != null and (box.body_read + avail) > max_body {
 		box.body_oversized = 1
 		return false
 	}
@@ -175,7 +180,7 @@ export fn feed_h1_input(box_ptr Ptr[ServeEx]) Bool {
 	return true
 }
 
-export fn pop_decoded(box_ptr Ptr[ServeEx], has_max Bool, max Int) Bytes {
+export fn pop_decoded(box_ptr Ptr[ServeEx], has_max Bool, max UInt) Bytes {
 	var box = box_ptr.read()
 	slots := box.slots
 	if slots == null { return Bytes() }
@@ -227,7 +232,7 @@ type H1Poll {
 	data Bytes
 }
 
-fn poll_h1_body(box_ptr Ptr[ServeEx], slots Ptr[Void], has_max Bool, max Int) H1Poll {
+fn poll_h1_body(box_ptr Ptr[ServeEx], slots Ptr[Void], has_max Bool, max UInt) H1Poll {
 	box := box_ptr.read()
 	if has_decoded(box, slots) {
 		return H1Poll(kind: 1, data: pop_decoded(box_ptr, has_max, max))
@@ -268,7 +273,7 @@ fn poll_bytes(p H1Poll) Bytes? {
 	return null
 }
 
-export fn read_h1_body(box_ptr Ptr[ServeEx], has_max Bool, max Int) Bytes?! {
+export fn read_h1_body(box_ptr Ptr[ServeEx], has_max Bool, max UInt) Bytes?! {
 	send_100_continue(box_ptr)?
 
 	while true {
@@ -287,9 +292,9 @@ export fn read_h1_body(box_ptr Ptr[ServeEx], has_max Bool, max Int) Bytes?! {
 
 // Writes the headers that tell how long the body is and what it holds.
 fn put_h1_content_headers(
-	var out BytesBuilder, hold staged HeaderStore, hold first Bytes, length Int
+	var out BytesBuilder, hold staged HeaderStore, hold first Bytes, length UInt?
 ) Void {
-	if length >= 0 and not header_store_contains(staged, "Content-Length") {
+	if length != null and not header_store_contains(staged, "Content-Length") {
 		h1_write_header_number(out, "Content-Length", length)
 	}
 	if not first.is_empty() and not header_store_contains(staged, "Content-Type") {
@@ -301,10 +306,10 @@ fn put_h1_content_headers(
 // whether the body is chunked.
 fn put_h1_head(
 	var out BytesBuilder, box ServeEx, hold staged HeaderStore, hold first Bytes,
-	length Int
+	length UInt?
 ) Bool {
 	allowed := body_allowed(box.status)
-	chunked := allowed and length < 0 and box.is_head == 0
+	chunked := allowed and length == null and box.is_head == 0
 	if allowed { put_h1_content_headers(out, staged, first, length) }
 	if box.keep_alive == 0 { h1_write_header_str(out, "Connection", "close") }
 	if chunked { h1_write_header_str(out, "Transfer-Encoding", "chunked") }
@@ -313,7 +318,7 @@ fn put_h1_head(
 	return chunked
 }
 
-export fn flush_h1_first(box_ptr Ptr[ServeEx], hold first Bytes, length Int) Void! {
+export fn flush_h1_first(box_ptr Ptr[ServeEx], hold first Bytes, length UInt?) Void! {
 	var box = box_ptr.read()
 	slots := box.slots
 	if box.response_started != 0 or slots == null { return ok() }
@@ -382,7 +387,7 @@ export fn write_h1_body(box_ptr Ptr[ServeEx], hold data Bytes) Void! {
 	var box = box_ptr.read()
 	slots := box.slots
 	if slots == null { return error(Error("closed", kind: "EBADF")) }
-	if box.response_started == 0 { return flush_h1_first(box_ptr, data, -1) }
+	if box.response_started == 0 { return flush_h1_first(box_ptr, data, null) }
 	if data.is_empty() { return ok() }
 
 	var out_buf = BytesBuilder()

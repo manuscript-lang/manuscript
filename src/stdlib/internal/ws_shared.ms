@@ -46,7 +46,7 @@ extern fn msrt_shield_exit() Void
 
 export extern type WsQueueNode {
 	buf Ptr[UInt8]?
-	len Int
+	len UInt
 	next Ptr[WsQueueNode]?
 }
 
@@ -57,7 +57,7 @@ export extern type WsShared {
 	closed, failed, reading, flushing Int
 	write_kind Int
 	write_err_ptr Ptr[UInt8]?
-	write_err_len Int
+	write_err_len UInt
 	head, tail Ptr[WsQueueNode]?
 }
 
@@ -184,8 +184,8 @@ fn alloc_queue_node(data Bytes) Ptr[WsQueueNode]? {
 	return ptr
 }
 
-fn err_str_from_c(ptr Ptr[UInt8]?, len Int) String {
-	if ptr == null or len <= 0 { return "failed" }
+fn err_str_from_c(ptr Ptr[UInt8]?, len UInt) String {
+	if ptr == null or len == 0 { return "failed" }
 	return msrt_bytes_from_ptr(ptr.as_const(), len).decode_utf8() or "failed"
 }
 
@@ -406,7 +406,7 @@ export fn next_queued_chunk(sh Ptr[WsShared]) Bytes? {
 
 fn node_bytes(node WsQueueNode) Bytes {
 	bptr := node.buf
-	if bptr == null or node.len <= 0 { return Bytes([]) }
+	if bptr == null or node.len == 0 { return Bytes([]) }
 
 	return msrt_bytes_from_ptr(bptr.as_const(), node.len)
 }

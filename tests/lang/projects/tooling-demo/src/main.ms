@@ -23,7 +23,7 @@ export fn main() Int {
 		return 1
 	}
 
-	sum := total(values.length(), 20, 30)
+	sum := total(values.length().to_int() or 0, 20, 30)
 	var queue = Queue[Int](4)
 	if not queue.enqueue(package.count) { return 1 }
 

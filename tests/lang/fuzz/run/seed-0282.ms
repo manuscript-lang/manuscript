@@ -1,4 +1,4 @@
-// conform: tags=closures,control-flow,faults,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=closures,control-flow,faults,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 282
 // conform: deterministic=true
@@ -9,7 +9,7 @@ fn say(text String) Void {
 	void stdout().write(f"{text}\n")
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -34,10 +34,7 @@ export fn main() Int {
 	say(f"b2 = {b2}")
 
 	s3 := (
-		(
-			"delta".replace("a", "brace{s}")
-			+ "gamma".replace("line\nbreak", "日本語")
-		)
+		("delta".replace("a", "brace{s}") + "gamma".replace("line\nbreak", "日本語"))
 		+ "alpha"
 	)
 	say(f"s3 = [{s3}]")
@@ -73,7 +70,7 @@ export fn main() Int {
 		f"{(((-2) / (-494016)) % (30 * (-30)))} {((-(-1)) + 34)} {((((-2) / (-494016)) % (30 * (-30))) < ((-(-1)) + 34))} sum {(((-2) / (-494016)) % (30 * (-30))) + ((-(-1)) + 34)}"
 	)
 
-	s11 := s3.clone()
+	s11 := s3
 	say(f"s11 = [{s11}]")
 
 	i12 := ((-1) + (-46))
@@ -117,4 +114,4 @@ export fn main() Int {
 // expect-stdout: b14 = false
 // expect-stdout: acc15 = 0
 // expect-stderr: Int overflow; the result does not fit in signed 64 bits, so bound the operands or use BigInt
-// expect-stderr:   at seed-0282.ms:95 in main
+// expect-stderr:   at seed-0282.ms:92 in main

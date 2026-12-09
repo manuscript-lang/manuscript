@@ -31,5 +31,5 @@ export fn main() Int {
 	c := sorted_copy(b)
 	var d = c.clone()
 	e := rebuild(d)
-	return e.length() - 1001
+	return (e.length() - 1001).to_int() or 1
 }

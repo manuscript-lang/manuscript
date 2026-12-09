@@ -8,7 +8,7 @@ test "new set" {
 test "bound set" {
 	var items = [1]
 	set := items.set
-	set(-2, 2)
+	set(5, 2)
 }
 
 test "new remove" {
@@ -18,7 +18,7 @@ test "new remove" {
 test "bound remove" {
 	var items = [1]
 	remove := items.remove
-	remove(-2)
+	remove(5)
 }
 
 test "empty set" {

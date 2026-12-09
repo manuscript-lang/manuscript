@@ -9,12 +9,13 @@ import (
 // once a component does not fit, after which only the syntax is checked.
 type DurationScan {
 	data Bytes
-	pos, limit, total Int
+	pos UInt
+	limit, total Int
 	overflow Bool
 }
 
 // The byte at `at`, or -1 past the end.
-fn DurationScan.byte_at(at Int) Int {
+fn DurationScan.byte_at(at UInt) Int {
 	if at < self.data.length() { return self.data.get(at).to_int() }
 	return -1
 }
@@ -99,7 +100,7 @@ fn var DurationScan.read_unit() Int! {
 
 // Reverse decimal evaluation gives floor(fraction * scale) exactly for arbitrarily many
 // digits. Each intermediate is less than 10 * scale.
-fn DurationScan.fraction_of(start, end, scale Int) Int {
+fn DurationScan.fraction_of(start, end UInt, scale Int) Int {
 	var fraction = 0
 	var cursor = end
 
@@ -112,7 +113,9 @@ fn DurationScan.fraction_of(start, end, scale Int) Int {
 }
 
 // Adds one component to the total, or flags an overflow.
-fn var DurationScan.add_component(whole, scale, fraction_start, fraction_end Int) Void {
+fn var DurationScan.add_component(
+	whole, scale Int, fraction_start, fraction_end UInt
+) Void {
 	if self.overflow { return }
 
 	if whole < self.limit / scale {
@@ -162,11 +165,11 @@ fn var DurationScan.component() Void! {
 // `EBADMSG`, a value outside the `Int` range `ERANGE`.
 // Where the components of duration text start, after an optional sign; text with no
 // components is invalid.
-fn digits_start(data Bytes) Int! {
+fn digits_start(data Bytes) UInt! {
 	if data.is_empty() { return error(invalid_data()) }
 
 	first := data.get(0).to_int()
-	pos := if first == 45 or first == 43 { 1 } else { 0 }
+	pos UInt := if first == 45 or first == 43 { 1 } else { 0 }
 	if pos == data.length() { return error(invalid_data()) }
 
 	return ok(pos)

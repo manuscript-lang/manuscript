@@ -1,7 +1,7 @@
 // conform: tags=testing,tier-core
 // conform: phase=check
 // A view cannot be stored where an owner is needed: `.clone()` keeps the text.
-export fn main() Int {
+export fn main() UInt {
 	text := "hello world"
 	var words = List[String]()
 	words.append(text.view(0, 5))

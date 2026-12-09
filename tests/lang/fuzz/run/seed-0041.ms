@@ -1,4 +1,4 @@
-// conform: tags=closures,control-flow,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=closures,control-flow,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 41
 // conform: deterministic=true
@@ -9,7 +9,7 @@ fn say(text String) Void {
 	void stdout().write(f"{text}\n")
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -35,8 +35,7 @@ fn fact(n Int) Int {
 
 export fn main() Int {
 	f1 := (
-		((983.574 - 758.025) - (455.110 + 655.218))
-		* (447.154 * (173.303 * 301.644))
+		((983.574 - 758.025) - (455.110 + 655.218)) * (447.154 * (173.303 * 301.644))
 	)
 	say(f"f1 = {f1}")
 
@@ -72,8 +71,7 @@ export fn main() Int {
 	say(f"l7 = {l7} len {l7.length()}")
 
 	b8 := (
-		"日本語".is_empty()
-		or ("Tab\there".starts_with("emoji 😀") or "beta".is_empty())
+		"日本語".is_empty() or ("Tab\there".starts_with("emoji 😀") or "beta".is_empty())
 	)
 	say(f"b8 = {b8}")
 
@@ -93,7 +91,7 @@ export fn main() Int {
 	}
 
 	say(
-		f"{((440009351849 + (-523138)) + i9)} {(l6.length() % (35 + (-13)))} {(((440009351849 + (-523138)) + i9) < (l6.length() % (35 + (-13))))} sum {((440009351849 + (-523138)) + i9) + (l6.length() % (35 + (-13)))}"
+		f"{((440009351849 + (-523138)) + i9)} {((l6.length().to_int() or 0) % (35 + (-13)))} {(((440009351849 + (-523138)) + i9) < ((l6.length().to_int() or 0) % (35 + (-13))))} sum {((440009351849 + (-523138)) + i9) + ((l6.length().to_int() or 0) % (35 + (-13)))}"
 	)
 	say(f"collatz(290) = {collatz(290)}")
 	return 0

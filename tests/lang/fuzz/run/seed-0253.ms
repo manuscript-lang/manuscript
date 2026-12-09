@@ -9,7 +9,7 @@ fn say(text String) Void {
 	void stdout().write(f"{text}\n")
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -64,7 +64,10 @@ export fn main() Int {
 
 	say(f"acc11 = {acc11}")
 
-	i12 := ((s7.scalar_length() + s7.scalar_length()) / ((i2 + i2) - (i4 - i4)))
+	i12 := (
+		((s7.scalar_length().to_int() or 0) + (s7.scalar_length().to_int() or 0))
+		/ ((i2 + i2) - (i4 - i4))
+	)
 	say(f"i12 = {i12}")
 
 	b13 := ((f"{(i12 / i4)}:" + "back\\slash").is_empty() and b3)

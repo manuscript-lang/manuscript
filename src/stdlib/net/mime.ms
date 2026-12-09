@@ -366,7 +366,7 @@ bounds one part's headers and body and fails the read with `EOVERFLOW`. A body t
 delimiter fails with `EBADMSG`. Closing the result closes `body`.
 */
 export fn multipart_parts(
-	move body ReadStream[Bytes], boundary String, max_part_bytes Int? = null
+	move body ReadStream[Bytes], boundary String, max_part_bytes UInt? = null
 ) ReadStream[Part] {
 	return through[Bytes, Part](
 		body,

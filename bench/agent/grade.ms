@@ -56,9 +56,10 @@ fn main() Void {
 	if first != null { first_ok = first.ok }
 
 	var detail = Detail(
-		built: false, passed: 0, total: cases.length(), failed: [], code_tokens: tokens,
-		builds: builds.length(), first_build_ok: first_ok,
-		checks: rows.count(r => (r.phase == "check")), error: null
+		built: false, passed: 0, total: cases.length().to_int() or 0, failed: [],
+		code_tokens: tokens, builds: builds.length().to_int() or 0,
+		first_build_ok: first_ok,
+		checks: rows.count(r => (r.phase == "check")).to_int() or 0, error: null
 	)
 	built := bash(build, app, 600, "")
 

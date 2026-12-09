@@ -7,11 +7,10 @@ import (
 
 	msrt_bytes_builder_with_capacity from "@std/internal/encoding.ms",
 	I64_MAX,
+	NO_POS,
 	borrow_guard,
 	budget_of,
 	engine_error,
-	invalid_input,
-	is_negative,
 	limit_exceeded,
 	ms_re_copy_slots,
 	ms_re_slots,
@@ -22,9 +21,9 @@ import (
 // Replacement over a compiled `Regex`, with optional `$name` / `${name}` expansion of
 // capture groups into a bounded output.
 
-STRING_MAX_LENGTH := 2147483647
+STRING_MAX_LENGTH UInt := 2147483647
 
-fn append_bounded(var out BytesBuilder, chunk Bytes, limit Int) Bool {
+fn append_bounded(var out BytesBuilder, chunk Bytes, limit UInt) Bool {
 	add := chunk.length()
 	cur := out.length()
 	if add > limit - cur or add > STRING_MAX_LENGTH - cur { return false }
@@ -33,7 +32,7 @@ fn append_bounded(var out BytesBuilder, chunk Bytes, limit Int) Bool {
 	return true
 }
 
-fn append_dollar(var out BytesBuilder, limit Int) Bool {
+fn append_dollar(var out BytesBuilder, limit UInt) Bool {
 	cur := out.length()
 	if 1 > limit - cur or 1 > STRING_MAX_LENGTH - cur { return false }
 
@@ -48,17 +47,18 @@ fn is_name_byte(b Int) Bool {
 	)
 }
 
-fn parse_group_number(name Bytes) Int? {
-	var at = if not name.is_empty() and name.get(0) == 43 { 1 } else { 0 }
+fn parse_group_number(name Bytes) UInt? {
+	var at UInt = 0
+	if not name.is_empty() and name.get(0) == 43 { at = 1 }
 	if at == name.length() { return null }
 
-	var v = 0
+	var v UInt = 0
 
 	while at < name.length() {
-		d := name.get(at).to_int()
+		d := name.get(at)
 		if d < 48 or d > 57 { return null }
 
-		digit := d - 48
+		digit := d.to_uint64() - 48
 		if v > (I64_MAX - digit) / 10 { return null }
 
 		v = v * 10 + digit
@@ -71,8 +71,8 @@ fn parse_group_number(name Bytes) Int? {
 // The capture state a template expands against; `group_count` is 0 when the
 // replacement has no template to expand.
 type Expansion {
-	group_count Int
-	slots List[Int]
+	group_count UInt
+	slots List[UInt]
 	names List[String]
 }
 
@@ -87,33 +87,35 @@ fn expansion_for(re Regex) Expansion {
 	for g in 1..group_count {
 		names.append(msstd_re_group_name(re, g))
 	}
+
+	var cell List[UInt] = [0]
 	return Expansion(
-		group_count: group_count, slots: [0].repeated(group_count * 2), names: names
+		group_count: group_count, slots: cell.repeated(group_count * 2), names: names
 	)
 }
 
-fn find_group_index(ex Expansion, key Bytes) Int {
+fn find_group_index(ex Expansion, key Bytes) UInt {
 	num := parse_group_number(key)
-	if num != null { return if num < ex.group_count { num } else { -1 } }
-	if key.is_empty() { return -1 }
+	if num != null { return if num < ex.group_count { num } else { NO_POS } }
+	if key.is_empty() { return NO_POS }
 
 	for g in 1..ex.group_count {
 		if ex.names[g].view_bytes() == key { return g }
 	}
-	return -1
+	return NO_POS
 }
 
 // Where a `$` reference found at `at` (just past the `$`) names its group.
 type KeySpan {
 	found Bool
-	start, end, next Int
+	start, end, next UInt
 }
 
-fn no_key(next Int) KeySpan {
+fn no_key(next UInt) KeySpan {
 	return KeySpan(found: false, start: 0, end: 0, next: next)
 }
 
-fn dollar_key(tmpl Bytes, at Int) KeySpan {
+fn dollar_key(tmpl Bytes, at UInt) KeySpan {
 	tlen := tmpl.length()
 	if at < tlen and tmpl.get(at) == 36 { return no_key(at + 1) }
 
@@ -132,22 +134,22 @@ fn dollar_key(tmpl Bytes, at Int) KeySpan {
 	return KeySpan(found: true, start: at, end: end, next: end)
 }
 
-fn append_group(var out BytesBuilder, limit Int, raw, key Bytes, ex Expansion) Bool {
+fn append_group(var out BytesBuilder, limit UInt, raw, key Bytes, ex Expansion) Bool {
 	idx := find_group_index(ex, key)
-	if idx < 0 { return true }
+	if idx == NO_POS { return true }
 
 	gs := ex.slots[idx * 2]
 	ge := ex.slots[idx * 2 + 1]
-	if gs < 0 { return true }
+	if gs == NO_POS { return true }
 
 	return append_bounded(out, raw.view(gs, ge), limit)
 }
 
 fn expand_template(
-	var out BytesBuilder, limit Int, raw, tmpl Bytes, ex Expansion
+	var out BytesBuilder, limit UInt, raw, tmpl Bytes, ex Expansion
 ) Bool {
 	tlen := tmpl.length()
-	var at = 0
+	var at UInt = 0
 
 	while at < tlen {
 		dollar_at := tmpl.view(at, tlen).index_of_byte(36)
@@ -180,13 +182,13 @@ fn expand_template(
 // The output being built: the subject copied so far, the budget, and the expansion.
 type Replacement {
 	out BytesBuilder
-	limit, copied Int
+	limit, copied UInt
 	ex Expansion
 	matched Bool
 }
 
 // Appends the subject text before the match `s..e`; the match itself is then skipped.
-fn var Replacement.copy_before(raw Bytes, s, e Int) Bool {
+fn var Replacement.copy_before(raw Bytes, s, e UInt) Bool {
 	if s > self.copied {
 		if not append_bounded(self.out, raw.view(self.copied, s), self.limit) {
 			return false
@@ -230,9 +232,9 @@ fn var Replacement.run(
 	}
 }
 
-export fn re_replace(re Regex, text, with String, expand Bool, max_bytes Int?) String! {
-	if is_negative(max_bytes) { return invalid_input() }
-
+export fn re_replace(
+	re Regex, text, with String, expand Bool, max_bytes UInt?
+) String! {
 	limit := budget_of(max_bytes)
 	raw := text.view_bytes()
 	len := raw.length()

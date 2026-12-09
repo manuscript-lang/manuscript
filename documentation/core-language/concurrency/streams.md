@@ -69,7 +69,7 @@ import (
     expect_equal from "@std/test/test.ms",
 )
 
-fn line_lengths(move input ReadStream[Bytes]) ReadStream[Int] {
+fn line_lengths(move input ReadStream[Bytes]) ReadStream[UInt] {
     return (
         map(filter(lines(input), line => line != ""), line => line.length())
     )

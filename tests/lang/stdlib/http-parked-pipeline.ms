@@ -38,8 +38,7 @@ fn exchange(address String) String {
 		void sleep(nanoseconds(50000000)).wait()
 
 		void send(
-			conn,
-			"GET /fast HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n",
+			conn, "GET /fast HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n"
 		)
 		var text = ""
 
@@ -73,7 +72,7 @@ export fn main() Int {
 			f"responses: {text.split("HTTP/1.1 200 OK").length() - 1}\n"
 		)
 		void stdout().write(
-			f"slow first: {(text.index_of("ok /slow") or (-1)) < (text.index_of("ok /fast") or (-1))}\n"
+			f"slow first: {(text.index_of("ok /slow") or 0) < (text.index_of("ok /fast") or 0)}\n"
 		)
 		void stdout().write(f"prompt: {elapsed_ms < 2000}\n")
 		void server.close()

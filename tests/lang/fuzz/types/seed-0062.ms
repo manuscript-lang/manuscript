@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
@@ -26,8 +26,7 @@ export fn main() Int {
 	l4 := [1, 2, 3].take(0)
 	say(f"l4 = {l4} len {l4.length()}")
 
-	var l5 = l4.clone()
-	l5.append(53)
+	l5 := l4.concat([53])
 	say(f"l5 = {l5} len {l5.length()}")
 	return 0
 }

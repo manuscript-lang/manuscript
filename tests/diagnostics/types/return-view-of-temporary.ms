@@ -1,7 +1,8 @@
 // conform: tags=testing,tier-core
 // conform: phase=check
 // `slice` answers a new String, so `trim` of it borrows a temporary that is gone when the
-// function returns; returning that view would hand the caller freed memory. Copy it with
+// function returns; returning that view would hand the caller freed memory. Copy it
+// with
 // `.clone()`.
 fn header(source String) String {
 	for line in source.lines() {
@@ -12,7 +13,7 @@ fn header(source String) String {
 	return ""
 }
 
-export fn main() Int {
+export fn main() UInt {
 	return header("// removed: a long long long long value here").length()
 }
-// expect-error: MS3000 9:49 `line.slice(..).trim(..)` borrows a temporary value that is gone when this function returns; return the owner itself or build the result directly, or declare the result `&` with a `hold` parameter so the caller keeps the owner
+// expect-error: MS3000 10:49 `line.slice(..).trim(..)` borrows a temporary value that is gone when this function returns; return the owner itself or build the result directly, or declare the result `&` with a `hold` parameter so the caller keeps the owner

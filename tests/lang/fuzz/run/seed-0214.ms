@@ -9,7 +9,7 @@ fn say(text String) Void {
 	void stdout().write(f"{text}\n")
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -36,7 +36,7 @@ export fn main() Int {
 	s3 := "Tab\there"
 	say(f"s3 = [{s3}]")
 
-	i4 := ((i1 + (-361295)) / (s3.scalar_length() * (471503 - 1)))
+	i4 := ((i1 + (-361295)) / ((s3.scalar_length().to_int() or 0) * (471503 - 1)))
 	say(f"i4 = {i4}")
 
 	if (not (i1 != 28)) {
@@ -66,7 +66,7 @@ export fn main() Int {
 	f10 := ((f8 - (f8 - 889.958)) / ((f8 + 932.592) * (9.5 - f8)))
 	say(f"f10 = {f10}")
 
-	i11 := ((l2.length() / (616246 % 6)) + l2.length())
+	i11 := (((l2.length().to_int() or 0) / (616246 % 6)) + (l2.length().to_int() or 0))
 	say(f"i11 = {i11}")
 
 	s12 := "gamma".upper()

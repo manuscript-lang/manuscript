@@ -3,7 +3,6 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Ptr, bytes_ptr from "@std/c.ms",
-	Error from "@std/core.ms",
 
 	invalid_input, limit_exceeded from "@std/internal/errors.ms",
 	ms_serve_int_to_ptr,
@@ -61,7 +60,10 @@ import (
 	NativeConnection, msstd_net_connection_close from "@std/internal/net.ms",
 )
 
-export fn is_reserved_header_name(hold bv Bytes, off, n Int) Bool {
+// A position that is absent; as a limit, no limit.
+NO_POS UInt := 18446744073709551615
+
+export fn is_reserved_header_name(hold bv Bytes, off, n UInt) Bool {
 	if header_eq_ci_range(bv, off, n, "Content-Length".view_bytes()) {
 		return true
 	}
@@ -75,18 +77,18 @@ export fn is_reserved_header_name(hold bv Bytes, off, n Int) Bool {
 	return false
 }
 
-export fn check_response_headers(hold store HeaderStore, limit Int) Int {
-	gcount := store.groups.length() / 4
+export fn check_response_headers(hold store HeaderStore, limit UInt) Int {
+	gcount UInt := store.groups.length() / 4
 	if gcount == 0 { return 0 }
 
 	bv := store.blob.view(0, store.blob.length())
-	var bytes = 0
-	var g = 0
+	var bytes UInt = 0
+	var g UInt = 0
 
 	while g < gcount {
 		base := g * 4
-		noff := store.groups[base]
-		nlen := store.groups[base + 1]
+		noff UInt := store.groups[base]
+		nlen UInt := store.groups[base + 1]
 		if (
 			not header_valid_name_range(bv, noff, nlen)
 			or is_reserved_header_name(bv, noff, nlen)
@@ -94,16 +96,16 @@ export fn check_response_headers(hold store HeaderStore, limit Int) Int {
 			return 1
 		}
 
-		vf := store.groups[base + 2]
-		vc := store.groups[base + 3]
-		var v = 0
+		vf UInt := store.groups[base + 2]
+		vc UInt := store.groups[base + 3]
+		var v UInt = 0
 
 		while v < vc {
-			vi := (vf + v) * 2
-			voff := store.vals[vi]
-			vlen := store.vals[vi + 1]
+			vi UInt := (vf + v) * 2
+			voff UInt := store.vals[vi]
+			vlen UInt := store.vals[vi + 1]
 			bytes += nlen + vlen + 4
-			if limit >= 0 and bytes > limit { return 2 }
+			if bytes > limit { return 2 }
 			if not header_valid_value_range(bv, voff, vlen) { return 1 }
 
 			v += 1
@@ -130,8 +132,12 @@ export fn serve_exchange_path(addr Int) String {
 	if box.use_raw_target != 0 {
 		return if box.raw_path_len > 0 {
 			msstd_serve_copy_str(
-				ms_serve_int_to_ptr(box.req_blob_addr + box.raw_path_off),
-				box.raw_path_len
+				ms_serve_int_to_ptr(
+					box.req_blob_addr + (
+						box.raw_path_off.to_int() or 0
+					)
+				),
+				box.raw_path_len,
 			)
 		} else {
 			""
@@ -149,8 +155,12 @@ export fn serve_exchange_query(addr Int) String {
 	if box.use_raw_target != 0 {
 		return if box.raw_query_len > 0 {
 			msstd_serve_copy_str(
-				ms_serve_int_to_ptr(box.req_blob_addr + box.raw_query_off),
-				box.raw_query_len
+				ms_serve_int_to_ptr(
+					box.req_blob_addr + (
+						box.raw_query_off.to_int() or 0
+					)
+				),
+				box.raw_query_len,
 			)
 		} else {
 			""
@@ -323,7 +333,7 @@ export fn serve_exchange_take_leftover(addr Int) Bytes {
 }
 
 // Whether `max_bytes` is absent or positive.
-fn valid_read_max(max_bytes Int?) Bool {
+fn valid_read_max(max_bytes UInt?) Bool {
 	return max_bytes == null or max_bytes > 0
 }
 
@@ -335,7 +345,7 @@ fn has_no_body(box ServeEx) Bool {
 	)
 }
 
-export fn serve_exchange_read(addr Int, max_bytes Int?) Bytes?! {
+export fn serve_exchange_read(addr Int, max_bytes UInt?) Bytes?! {
 	if not valid_read_max(max_bytes) { return error(invalid_input()) }
 
 	box_ptr := box_from_addr(addr)
@@ -351,8 +361,13 @@ export fn serve_exchange_read(addr Int, max_bytes Int?) Bytes?! {
 	return read_h1_body(box_ptr, max_bytes != null, max_bytes or 0)
 }
 
+// The header limit of the exchange; a negative value means no limit.
+fn header_limit(box ServeEx) UInt {
+	return box.max_header.to_uint64() or NO_POS
+}
+
 // Checks the response headers against the exchange's header limit.
-fn validate_headers(hold headers HeaderStore, limit Int) Void! {
+fn validate_headers(hold headers HeaderStore, limit UInt) Void! {
 	chk := check_response_headers(headers, limit)
 	if chk == 1 { return error(invalid_input()) }
 	if chk == 2 { return error(limit_exceeded()) }
@@ -375,7 +390,7 @@ export fn serve_exchange_send_headers(addr, status Int, headers HeaderStore) Voi
 		return error(Error("closed", kind: "EBADF"))
 	}
 
-	validate_headers(headers, box.max_header)?
+	validate_headers(headers, header_limit(box))?
 	box.status = status
 	box.headers_sent = 1
 
@@ -384,7 +399,7 @@ export fn serve_exchange_send_headers(addr, status Int, headers HeaderStore) Voi
 }
 
 // Checks that `dlen` more body bytes may be written to the response.
-fn check_body_write(box_ptr Ptr[ServeEx], dlen Int) Void! {
+fn check_body_write(box_ptr Ptr[ServeEx], dlen UInt) Void! {
 	var box = box_ptr.read()
 	if box.response_closed != 0 or box.upgraded != 0 or box.slots == null {
 		return error(Error("closed", kind: "EBADF"))
@@ -393,10 +408,9 @@ fn check_body_write(box_ptr Ptr[ServeEx], dlen Int) Void! {
 		return error(invalid_input())
 	}
 
-	if (
-		dlen > 0 and box.max_response >= 0
-		and (box.resp_written + dlen) > box.max_response
-	) {
+	max_response := box.max_response.to_uint64()
+
+	if (dlen > 0 and max_response != null and (box.resp_written + dlen) > max_response) {
 		box.response_oversized = 1
 		return error(Error("response too large", kind: "EOVERFLOW"))
 	}
@@ -411,14 +425,16 @@ export fn serve_exchange_write_bytes(addr Int, data Bytes) Void! {
 	box := box_ptr.read()
 	if box.is_head != 0 { return ok() }
 	if box.is_h2 == 0 { return write_h1_body(box_ptr, data) }
-	if box.response_started == 0 { return flush_h2_first(box_ptr, data, -1, false) }
+	if box.response_started == 0 { return flush_h2_first(box_ptr, data, null, false) }
 
 	return write_h2_body(box_ptr, data, false)
 }
 
-// Starts the response with `first` as the start of its body, `length` bytes in all (-1
-// when unknown).
-fn flush_first(box_ptr Ptr[ServeEx], hold first Bytes, length Int, end_now Bool) Void! {
+// Starts the response with `first` as the start of its body, `length` bytes in all
+// (null when unknown).
+fn flush_first(
+	box_ptr Ptr[ServeEx], hold first Bytes, length UInt?, end_now Bool
+) Void! {
 	if box_ptr.read().is_h2 != 0 {
 		return flush_h2_first(box_ptr, first, length, end_now)
 	}
@@ -430,9 +446,10 @@ fn send_fast_h1(
 	box_ptr Ptr[ServeEx], slots Ptr[Void], status Int, hold body Bytes
 ) Void! {
 	var fast = box_ptr.read()
-	blen := body.length()
+	blen UInt := body.length()
+	max_response := fast.max_response.to_uint64()
 
-	if blen > 0 and fast.max_response >= 0 and blen > fast.max_response {
+	if blen > 0 and max_response != null and blen > max_response {
 		fast.response_oversized = 1
 		return error(Error("response too large", kind: "EOVERFLOW"))
 	}
@@ -466,9 +483,10 @@ fn send_fast_h1(
 }
 
 // Records and reports a response body over the exchange's limit.
-fn note_oversized(box_ptr Ptr[ServeEx], blen Int) Bool {
+fn note_oversized(box_ptr Ptr[ServeEx], blen UInt) Bool {
 	var box = box_ptr.read()
-	if blen <= 0 or box.max_response < 0 or blen <= box.max_response { return false }
+	max_response := box.max_response.to_uint64()
+	if blen == 0 or max_response == null or blen <= max_response { return false }
 
 	box.response_oversized = 1
 	return true
@@ -476,8 +494,8 @@ fn note_oversized(box_ptr Ptr[ServeEx], blen Int) Bool {
 
 // The length a HEAD-style response advertises; fills Content-Length and
 // Content-Type when it advertises a body that is not sent.
-fn head_only_length(advertises Bool, hold body Bytes, var headers HeaderStore) Int {
-	blen := body.length()
+fn head_only_length(advertises Bool, hold body Bytes, var headers HeaderStore) UInt {
+	blen UInt := body.length()
 	if not advertises or blen == 0 { return 0 }
 
 	header_store_set(headers, "Content-Length", f"{blen}")
@@ -492,8 +510,8 @@ fn send_staged(
 	box_ptr Ptr[ServeEx], slots Ptr[Void], status Int, headers HeaderStore,
 	hold body Bytes
 ) Void! {
-	blen := body.length()
-	validate_headers(headers, box_ptr.read().max_header)?
+	blen UInt := body.length()
+	validate_headers(headers, header_limit(box_ptr.read()))?
 	if note_oversized(box_ptr, blen) {
 		return error(Error("response too large", kind: "EOVERFLOW"))
 	}

@@ -73,8 +73,7 @@ export fn main() Int {
 	s18 := "x"
 	say(f"s18 = [{s18}]")
 
-	var l19 = l2.clone()
-	l19.append(95)
+	l19 := l2.concat([95])
 	say(f"l19 = {l19} len {l19.length()}")
 
 	big20 := 9223372036854775807
@@ -102,4 +101,4 @@ export fn main() Int {
 // expect-stdout: s18 = [x]
 // expect-stdout: l19 = [-17, -3, -24, 95] len 4
 // expect-stderr: Int overflow; the result does not fit in signed 64 bits, so bound the operands or use BigInt
-// expect-stderr:   at seed-0332.ms:81 in main
+// expect-stderr:   at seed-0332.ms:80 in main

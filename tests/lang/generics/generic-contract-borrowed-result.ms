@@ -39,7 +39,7 @@ fn first_text[T Label](items List[T]) String {
 	return items[0].text()
 }
 
-fn tag_count[T Label](item T) Int {
+fn tag_count[T Label](item T) UInt {
 	tags := item.tags()
 	return tags.length()
 }

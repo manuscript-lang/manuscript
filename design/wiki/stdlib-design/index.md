@@ -29,5 +29,6 @@ Stdlib API shape, failure modes, naming, and ownership.
 - [`mean` and `Closeable.close` keep their current shape](mean-and-close-keep-their-current-shape.md): keep `mean` and `Closeable.close() Void!`.
 - [Sorted collection key and value lists are look records, not `List[&T]`](sorted-collection-lists-are-look-records-not-list-of-ref.md): `keys`, `values`, and `range` return `List[SortedItem[T]]`.
 - [Multipart names are read as browsers write them](multipart-names-are-read-as-browsers-write-them.md): literal backslash and `%22` quote handling.
+- [Lengths, counts and indexes are `UInt`; a missing position is `UInt?`, never `-1`](lengths-counts-and-indexes-are-uint-and-sentinels-are-not-minus-one.md): `NO_POS` and underflow hazards of the migration.
 - [Splitting a stateful module uses free functions and driver requests](splitting-a-stateful-module-uses-free-functions-and-driver-requests.md): HTML parser split pattern and how to prove it.
 - [Collections move to Manuscript over raw slots, one plain MIR op each](collections-move-to-manuscript-over-raw-slots.md): `raw.ms` primitives, `StdList` stand-in, `slot` for in-place changes, measured prerequisites.

@@ -3,7 +3,7 @@
 // conform: origin=chains of text and integers joined in one allocation: lengths around the inline limit, every integer width, empty parts
 import print from "@std/core.ms"
 
-fn pad(n Int) String => "x".repeat(n)
+fn pad(n UInt) String => "x".repeat(n)
 
 fn main() Int {
 	small Int8 := -128
@@ -19,10 +19,10 @@ fn main() Int {
 	print("left " + pad(20) + " right " + pad(2))
 	print(f"{pad(30)}{12345}{pad(30)}{-1}")
 
-	var total = 0
+	var total UInt = 0
 
 	for i in 0..2000 {
-		s := f"item-{i}:{i * 3}/{pad(i % 20)}"
+		s := f"item-{i}:{i * 3}/{pad((i % 20).to_uint64() or 0)}"
 		total += s.length()
 	}
 

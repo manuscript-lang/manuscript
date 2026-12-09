@@ -19,7 +19,7 @@ export fn main() Int {
 	f3 := (((370.25 * 119.702) * 451.25) * ((247.539 * 5.5) + (533.917 * 397.098)))
 	say(f"f3 = {f3}")
 	say(
-		f"{(21 * (i1 + i1))} {(s2.scalar_length() + (43 + i1))} {((21 * (i1 + i1)) < (s2.scalar_length() + (43 + i1)))} sum {(21 * (i1 + i1)) + (s2.scalar_length() + (43 + i1))}"
+		f"{(21 * (i1 + i1))} {((s2.scalar_length().to_int() or 0) + (43 + i1))} {((21 * (i1 + i1)) < ((s2.scalar_length().to_int() or 0) + (43 + i1)))} sum {(21 * (i1 + i1)) + ((s2.scalar_length().to_int() or 0) + (43 + i1))}"
 	)
 
 	if false {

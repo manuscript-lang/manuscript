@@ -135,7 +135,7 @@ export fn set_environment(name String, value String?) Void! {
 // directory returns EINVAL, as for `read_file`.
 // ms: effect std.env.write
 // ms: effect std.fs.read
-export fn load_environment(path String, max_bytes Int? = null) Void! {
+export fn load_environment(path String, max_bytes UInt? = null) Void! {
 	data := msstd_fs_read_file(path, max_bytes)?
 	text := data.decode_utf8()
 	if text == null {

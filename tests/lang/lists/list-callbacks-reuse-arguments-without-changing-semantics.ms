@@ -16,7 +16,12 @@ fn grow(var list List[Int], value Int) Int {
 fn nested(items List[Int]) List[Int] {
 	return items.map(
 		fn(value Int) Int => (
-			items.map(fn(inner Int) Int => inner + value).length()
+			(
+				items.map(
+					fn(inner Int) Int => inner + value
+				).length().to_int()
+				or 0
+			)
 			+ value
 		)
 	)
@@ -40,9 +45,8 @@ test "list callbacks" {
 		(
 			items.fold(
 				initial: 0,
-				step: fn(accumulator Int, value Int) Int => (
-					accumulator
-					+ value
+				step: fn(accumulator, value Int) Int => (
+					accumulator + value
 				)
 			) == 10
 		)
@@ -59,9 +63,8 @@ test "list callbacks" {
 		(
 			called.fold(
 				initial: 0,
-				step: fn(accumulator Int, value Int) Int => (
-					accumulator
-					+ value
+				step: fn(accumulator, value Int) Int => (
+					accumulator + value
 				)
 			) == 10
 		)

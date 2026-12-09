@@ -7,7 +7,7 @@ import (
 
 fn byte_sum(values List[UInt8]) Int {
 	var total = 0
-	var i = 0
+	var i UInt = 0
 
 	while i < values.length() {
 		total += values[i].to_int()
@@ -19,7 +19,7 @@ fn byte_sum(values List[UInt8]) Int {
 
 fn signed_sum(values List[Int8]) Int {
 	var total = 0
-	var i = 0
+	var i UInt = 0
 
 	while i < values.length() {
 		total += values[i].to_int()
@@ -31,7 +31,7 @@ fn signed_sum(values List[Int8]) Int {
 
 test "a sum of bytes is the exact total" {
 	var values = List[UInt8]()
-	var i = 0
+	var i UInt = 0
 
 	while i < 1000 {
 		values.append((i % 256).to_uint8() or panic("called get() on null"))
@@ -43,7 +43,7 @@ test "a sum of bytes is the exact total" {
 
 test "a sum of signed bytes goes negative without a fault" {
 	var values = List[Int8]()
-	var i = 0
+	var i UInt = 0
 
 	while i < 300 {
 		values.append((-100).to_int8() or panic("called get() on null"))

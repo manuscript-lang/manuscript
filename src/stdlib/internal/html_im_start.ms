@@ -28,7 +28,7 @@ import (
 	add_doctype from "@std/internal/html_doctype.ms",
 	in_body_im from "@std/internal/html_im_body.ms",
 	in_head_im from "@std/internal/html_im_head.ms",
-	Parser, imply, oe_push, oe_remove, top from "@std/internal/html_parser.ms",
+	NONE, Parser, imply, oe_push, oe_remove, top from "@std/internal/html_parser.ms",
 	add_comment,
 	add_element,
 	add_implied_element,
@@ -121,7 +121,7 @@ fn is_head_content(a Int) Bool {
 // Process a head-content start tag by reopening the head element.
 fn after_head_in_head(var p Parser) Bool {
 	var head = p.head
-	if head < 0 { head = 1 }
+	if head == NONE { head = 1 }
 	oe_push(p, head)
 
 	r := in_head_im(p)

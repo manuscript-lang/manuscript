@@ -93,8 +93,8 @@ fn mask_repeat_counts(text String) String {
 	var rest = text.clone()
 
 	while true {
-		at := rest.index_of(marker) or (-1)
-		if at < 0 { break }
+		at := rest.index_of(marker)
+		if at == null { break }
 
 		after := rest.slice(at + marker.length(), rest.length())
 		digits := leading_digits(after)
@@ -124,15 +124,15 @@ fn mask_stdlib_lines(text String) String {
 	var rest = text.clone()
 
 	while true {
-		at := rest.index_of("@std/") or (-1)
-		if at < 0 { break }
+		at := rest.index_of("@std/")
+		if at == null { break }
 
 		out += rest.slice(0, at)
 
 		tail := rest.slice(at, rest.length())
-		dot := tail.index_of(".ms:") or (-1)
+		dot := tail.index_of(".ms:")
 
-		if dot < 0 {
+		if dot == null {
 			out += tail
 			return out
 		}
@@ -153,8 +153,8 @@ fn mask_stdlib_lines(text String) String {
 	return out + rest
 }
 
-fn leading_digits(text String) Int {
-	var count = 0
+fn leading_digits(text String) UInt {
+	var count UInt = 0
 	while count < text.length() and "0123456789".contains(
 		text.slice(count, count + 1)
 	) {
@@ -235,7 +235,7 @@ fn process_fields(var fields Map[String, JsonValue], out Process) Void {
 
 // The text of `source` below its `// conform:` header lines.
 fn without_header(source String) String {
-	var skip = 0
+	var skip UInt = 0
 
 	for line in source.split("\n") {
 		if not line.starts_with("// conform:") { break }

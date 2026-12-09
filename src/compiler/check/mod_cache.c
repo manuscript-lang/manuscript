@@ -83,13 +83,25 @@ static void hash_source_range(MsSha256 *h, MsSpan src, uint32_t start, uint32_t 
   ms_sha256_span(h, ms_span_of(src.ptr + start, (size_t)(end - start)));
 }
 
-static void hash_params_defaults(MsSha256 *h, const MsNames *names, MsSpan src, MsParams params, bool *bad) {
+/* Where a written type says `&`: the type table keeps it only for a whole result, but ownership also reads it on a
+ * field (`items &List[T]`) and inside a result (`&T!`, `&T?`), so the key has to see it there too. */
+static void hash_written_refs(MsSha256 *h, const MsTypeRef *t) {
+  if (t == NULL) { ms_sha256_u8(h, 2); return; }
+  ms_sha256_u8(h, t->is_ref ? 1 : 0);
+  ms_sha256_u32(h, t->args.len);
+  for (uint32_t i = 0; i < t->args.len; i++) hash_written_refs(h, t->args.ptr[i]);
+}
+
+static void hash_params_defaults(MsSha256 *h, const MsNames *names, MsSpan src, MsParams params, const MsTypeRef *result,
+                                 bool *bad) {
+  hash_written_refs(h, result);
   ms_sha256_u32(h, params.len);
   for (uint32_t i = 0; i < params.len; i++) {
     const MsParam *p = params.ptr[i];
     hash_name(h, names, p->name);
     ms_sha256_u8(h, (uint8_t)((p->is_mutable ? 1u : 0u) | (p->moving ? 2u : 0u) | (p->holding ? 4u : 0u) |
                               (p->implied_default ? 8u : 0u) | (p->def != NULL ? 16u : 0u)));
+    hash_written_refs(h, p->ty);
     if (p->def != NULL) hash_source_range(h, src, p->pos.offset, p->def->end.offset, bad);
   }
 }
@@ -389,7 +401,7 @@ static void hash_module_api(TyHashMemo *memo, const MsModIndex *index, const MsC
     case MS_D_FN:
       hash_name(t, program->names, decl->u.fn.name);
       ms_sha256_u8(t, (uint8_t)((decl->u.fn.external ? 1u : 0u) | (decl->u.fn.bodiless ? 2u : 0u)));
-      hash_params_defaults(t, program->names, info->source, decl->u.fn.params, overflow);
+      hash_params_defaults(t, program->names, info->source, decl->u.fn.params, decl->u.fn.result, overflow);
       break;
     case MS_D_CONST:
       hash_name(t, program->names, decl->u.konst.name);
@@ -399,7 +411,7 @@ static void hash_module_api(TyHashMemo *memo, const MsModIndex *index, const MsC
     case MS_D_TYPE:
       hash_name(t, program->names, decl->u.type.name);
       ms_sha256_u8(t, (uint8_t)((decl->u.type.external ? 1u : 0u) | (decl->u.type.opaque ? 2u : 0u)));
-      hash_params_defaults(t, program->names, info->source, decl->u.type.fields, overflow);
+      hash_params_defaults(t, program->names, info->source, decl->u.type.fields, NULL, overflow);
       break;
     case MS_D_ENUM:
       hash_name(t, program->names, decl->u.enumeration.name);
@@ -407,7 +419,7 @@ static void hash_module_api(TyHashMemo *memo, const MsModIndex *index, const MsC
       ms_sha256_u32(t, decl->u.enumeration.cases.len);
       for (uint32_t c = 0; c < decl->u.enumeration.cases.len; c++) {
         hash_name(t, program->names, decl->u.enumeration.cases.ptr[c]->name);
-        hash_params_defaults(t, program->names, info->source, decl->u.enumeration.cases.ptr[c]->fields, overflow);
+        hash_params_defaults(t, program->names, info->source, decl->u.enumeration.cases.ptr[c]->fields, NULL, overflow);
       }
       break;
     case MS_D_INTERFACE:
@@ -417,7 +429,7 @@ static void hash_module_api(TyHashMemo *memo, const MsModIndex *index, const MsC
         const MsMethod *meth = decl->u.iface.methods.ptr[op];
         hash_name(t, program->names, meth->func.name);
         ms_sha256_u8(t, (uint8_t)((meth->mutating ? 1u : 0u) | (meth->consuming ? 2u : 0u) | (meth->holding ? 4u : 0u)));
-        hash_params_defaults(t, program->names, info->source, meth->func.params, overflow);
+        hash_params_defaults(t, program->names, info->source, meth->func.params, meth->func.result, overflow);
       }
       break;
     case MS_D_IMPL:
@@ -428,7 +440,7 @@ static void hash_module_api(TyHashMemo *memo, const MsModIndex *index, const MsC
         hash_name(t, program->names, meth->func.name);
         ms_sha256_u8(t, (uint8_t)((meth->mutating ? 1u : 0u) | (meth->consuming ? 2u : 0u) | (meth->holding ? 4u : 0u) |
                                   (meth->func.external ? 8u : 0u) | (meth->func.bodiless ? 16u : 0u) | (empty ? 32u : 0u)));
-        hash_params_defaults(t, program->names, info->source, meth->func.params, overflow);
+        hash_params_defaults(t, program->names, info->source, meth->func.params, meth->func.result, overflow);
       }
       break;
     case MS_D_ALIAS: case MS_D_TEST: break;
@@ -507,12 +519,12 @@ void ms_mod_cache_begin(MsModCache *mc, MsCheckProgram *program, MsCache *store,
     const MsModuleInfo *info = &program->modules.ptr[m];
     MsSha256 key_in;
     ms_sha256_init(&key_in);
-    ms_sha256_update(&key_in, ms_span_of_text("MSMD_KEY_V5"));
+    ms_sha256_update(&key_in, ms_span_of_text("MSMD_KEY_V6"));
     ms_sha256_span(&key_in, ms_string_span(&store->compiler_id));
     ms_sha256_update(&key_in, ms_span_of(program_api_hash, MS_SHA256_HEX_LEN));
     ms_sha256_u8(&key_in, program->lazy_std ? 1 : 0);
     hash_name(&key_in, program->names, info->id);
-    ms_sha256_span(&key_in, info->source);
+    ms_sha256_update(&key_in, ms_span_of(ms_source_file_digest(info->source_file), MS_SHA256_HEX_LEN));
     ms_sha256_u8(&key_in, info->from_package ? 1 : 0);
     uint32_t nclosure = 0, top = 0;
     seen[m] = m + 1;

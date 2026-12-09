@@ -9,8 +9,8 @@ import (
 	path_host_windows from "@std/internal/path_host.ms",
 )
 
-export FS_MAX_DEPTH := 1024
-export LIMIT_UNBOUNDED := 9223372036854775807
+export FS_MAX_DEPTH UInt := 1024
+export LIMIT_UNBOUNDED UInt := 18446744073709551615
 PREFIX_NONE := 0
 PREFIX_DISK := 1
 PREFIX_OTHER := 2
@@ -63,7 +63,7 @@ export fn lossy_utf8(raw Bytes) String {
 	if valid != null { return valid }
 
 	var out = BytesBuilder()
-	var at = 0
+	var at UInt = 0
 	n := raw.length()
 
 	while at < n {
@@ -105,7 +105,7 @@ fn fs_is_sep_byte(b UInt8, windows, verbatim Bool) Bool {
 	return b == 47 or (windows and b == 92)
 }
 
-fn element_end(path Bytes, start Int, verbatim Bool) Int {
+fn element_end(path Bytes, start UInt, verbatim Bool) UInt {
 	var at = start
 	n := path.length()
 	while at < n and not (path[at] == 92 or (not verbatim and path[at] == 47)) {
@@ -115,20 +115,21 @@ fn element_end(path Bytes, start Int, verbatim Bool) Int {
 }
 
 type ParsedPrefix {
-	kind, length Int
+	kind Int
+	length UInt
 	verbatim, physical_root, implicit_root Bool
-	body Int
+	body UInt
 }
 
 fn is_any_sep(b UInt8) Bool {
 	return b == 47 or b == 92
 }
 
-fn after_element(end, n Int) Int {
+fn after_element(end, n UInt) UInt {
 	return if end < n { end + 1 } else { end }
 }
 
-fn prefix_span(kind, length Int, verbatim, implicit_root Bool) ParsedPrefix {
+fn prefix_span(kind Int, length UInt, verbatim, implicit_root Bool) ParsedPrefix {
 	return ParsedPrefix(
 		kind: kind, length: length, verbatim: verbatim, physical_root: false,
 		implicit_root: implicit_root, body: 0
@@ -151,20 +152,20 @@ fn starts_disk(path Bytes) Bool {
 }
 
 // Skips the server and share elements of a UNC path that starts at `start`.
-fn unc_end(path Bytes, start Int, verbatim Bool) Int {
+fn unc_end(path Bytes, start UInt, verbatim Bool) UInt {
 	n := path.length()
 	server_end := element_end(path, start, verbatim)
 	return element_end(path, after_element(server_end, n), verbatim)
 }
 
-fn is_verbatim_unc(path Bytes, at, first_end Int) Bool {
+fn is_verbatim_unc(path Bytes, at, first_end UInt) Bool {
 	return (
 		first_end - at == 3 and path[at] == 85 and path[at + 1] == 78
 		and path[at + 2] == 67
 	)
 }
 
-fn is_verbatim_disk(path Bytes, at, first_end Int) Bool {
+fn is_verbatim_disk(path Bytes, at, first_end UInt) Bool {
 	return first_end - at == 2 and is_ascii_letter(path[at]) and path[at + 1] == 58
 }
 
@@ -224,7 +225,7 @@ export fn bytes_is_absolute(path Bytes) Bool {
 	return prefix_is_absolute(parse_prefix(path, windows), windows)
 }
 
-fn collect_raw_elements(path Bytes, start Int, windows, verbatim Bool) List[Bytes] {
+fn collect_raw_elements(path Bytes, start UInt, windows, verbatim Bool) List[Bytes] {
 	var elems = List[Bytes]()
 	var i = start
 	n := path.length()
@@ -248,8 +249,8 @@ fn collect_raw_elements(path Bytes, start Int, windows, verbatim Bool) List[Byte
 	return elems
 }
 
-fn kept_count(total, drop Int) Int {
-	if drop <= 0 { return total }
+fn kept_count(total, drop UInt) UInt {
+	if drop == 0 { return total }
 	return if total > drop { total - drop } else { 0 }
 }
 
@@ -259,10 +260,10 @@ fn is_parent_element(elem Bytes) Bool {
 
 // Resolves `..` against the preceding elements, keeping leading ones unless the
 // path is rooted.
-fn fold_elements(elems List[Bytes], keep Int, rooted Bool) List[Bytes] {
+fn fold_elements(elems List[Bytes], keep UInt, rooted Bool) List[Bytes] {
 	var kept = List[Bytes]()
-	var depth = 0
-	var idx = 0
+	var depth UInt = 0
+	var idx UInt = 0
 
 	while idx < keep {
 		elem := elems[idx]
@@ -286,7 +287,7 @@ fn fold_elements(elems List[Bytes], keep Int, rooted Bool) List[Bytes] {
 }
 
 fn append_prefix_bytes(var out BytesBuilder, path Bytes, p ParsedPrefix) Void {
-	var pi = 0
+	var pi UInt = 0
 
 	while pi < p.length {
 		b := path[pi]
@@ -306,7 +307,7 @@ fn append_kept(var out BytesBuilder, kept List[Bytes], p ParsedPrefix, sep UInt8
 	}
 }
 
-export fn clean_elements(path Bytes, drop Int) Bytes {
+export fn clean_elements(path Bytes, drop UInt) Bytes {
 	windows := path_host_windows()
 	p := parse_prefix(path, windows)
 	sep UInt8 := if p.verbatim { 92 } else { 47 }
@@ -351,7 +352,7 @@ export fn bytes_to_slashes(path Bytes) Bytes {
 	n := path.length()
 	out.reserve(n)
 
-	var i = 0
+	var i UInt = 0
 
 	while i < n {
 		b := path[i]
@@ -441,7 +442,7 @@ export fn bytes_within_path(source, target Bytes) Bool {
 	return fs_is_sep_byte(whole[p_len], windows, false)
 }
 
-fn scan_run(raw Bytes, from Int, windows, separators Bool) Int {
+fn scan_run(raw Bytes, from UInt, windows, separators Bool) UInt {
 	var at = from
 	len := raw.length()
 	while at < len and fs_is_sep_byte(raw[at], windows, false) == separators {
@@ -458,7 +459,7 @@ fn split_fs_byte_elements(raw Bytes) List[Bytes] {
 	windows := path_host_windows()
 	len := raw.length()
 	var elems = List[Bytes]()
-	var i = 0
+	var i UInt = 0
 
 	if len > 0 and fs_is_sep_byte(raw[0], windows, false) {
 		elems.append(Bytes([47]))
@@ -481,7 +482,7 @@ fn split_fs_byte_elements(raw Bytes) List[Bytes] {
 export fn fs_relative_bytes(root, path Bytes) Bytes {
 	from := split_fs_byte_elements(bytes_clean(root))
 	to := split_fs_byte_elements(bytes_clean(path))
-	var common = 0
+	var common UInt = 0
 
 	while common < from.length() and common < to.length() {
 		if from[common] != to[common] { break }
@@ -518,8 +519,8 @@ export fn fs_relative_bytes(root, path Bytes) Bytes {
 export fn compare_bytes(a, b Bytes) Int {
 	la := a.length()
 	lb := b.length()
-	n := if la < lb { la } else { lb }
-	var i = 0
+	n := la.min(lb)
+	var i UInt = 0
 
 	while i < n {
 		if a[i] != b[i] { return a[i].to_int() - b[i].to_int() }
@@ -527,7 +528,10 @@ export fn compare_bytes(a, b Bytes) Int {
 		i += 1
 	}
 
-	return la - lb
+	if la < lb { return -1 }
+	if la > lb { return 1 }
+
+	return 0
 }
 
 export fn same_file(a, b FileInfo) Bool {

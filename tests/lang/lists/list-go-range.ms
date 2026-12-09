@@ -13,7 +13,7 @@ test "range iterates a snapshot while the live list changes" {
 	var values = [1, 2, 3]
 	clone := values.clone()
 	var seen List[Int] = []
-	var index = 0
+	var index UInt = 0
 
 	for value in values.clone() {
 		seen.append(value)
@@ -26,9 +26,7 @@ test "range iterates a snapshot while the live list changes" {
 
 	expect_false(
 		not (
-			seen == [1, 2, 3]
-			and index == 3
-			and values == [9, 9, 9, 4, 4, 4]
+			seen == [1, 2, 3] and index == 3 and values == [9, 9, 9, 4, 4, 4]
 			and clone == [1, 2, 3]
 		)
 	)?
@@ -37,7 +35,7 @@ test "range iterates a snapshot while the live list changes" {
 test "append growth does not change the iterated snapshot" {
 	var values = [1, 2, 3]
 	var seen List[Int] = []
-	var index = 0
+	var index UInt = 0
 
 	for value in values.clone() {
 		seen.append(value)
@@ -84,7 +82,7 @@ test "nested reverse copy shrink and self splice iterate snapshots" {
 	var values = [1, 2, 3]
 	var outer List[Int] = []
 	var inner List[Int] = []
-	var index = 0
+	var index UInt = 0
 
 	for value in values.clone() {
 		outer.append(value)
@@ -127,10 +125,8 @@ test "nested reverse copy shrink and self splice iterate snapshots" {
 
 	expect_false(
 		not (
-			seen_backward == [1, 2, 3]
-			and seen_truncated == [1, 2, 3]
-			and backward == [2, 3, 3]
-			and truncated == [1, 2, 1]
+			seen_backward == [1, 2, 3] and seen_truncated == [1, 2, 3]
+			and backward == [2, 3, 3] and truncated == [1, 2, 1]
 		)
 	)?
 
@@ -148,9 +144,7 @@ test "nested reverse copy shrink and self splice iterate snapshots" {
 
 	expect_false(
 		not (
-			count == 3
-			and shrinking.is_empty()
-			and seen_shrinking == [2, 3, 4]
+			count == 3 and shrinking.is_empty() and seen_shrinking == [2, 3, 4]
 		)
 	)?
 
@@ -195,20 +189,10 @@ test "clone slice and nested values keep their own contracts" {
 
 	expect_false(
 		not (
-			seen == [1, 1]
-			and child.value == 1
-			and (
-				clone.first()
-				or panic("called get() on null")
-			).value == 1
-			and (
-				slice.first()
-				or panic("called get() on null")
-			).value == 1
-			and (
-				values.first()
-				or panic("called get() on null")
-			).value == 9
+			seen == [1, 1] and child.value == 1
+			and (clone.first() or panic("called get() on null")).value == 1
+			and (slice.first() or panic("called get() on null")).value == 1
+			and (values.first() or panic("called get() on null")).value == 9
 		)
 	)?
 
@@ -226,8 +210,7 @@ test "clone slice and nested values keep their own contracts" {
 		not (
 			count == 2
 			and (
-				children.last()
-				or panic("called get() on null")
+				children.last() or panic("called get() on null")
 			).children.length() == 1
 		)
 	)?
@@ -241,7 +224,7 @@ test "function values can replace later backing elements" {
 		[0, 1].for_each(
 			index => {
 				seen.append(functions[index]())
-				functions.set(index, fn() Int => 9)
+				functions.set(index.to_uint64() or 0, fn() Int => 9)
 			}
 		)
 	)

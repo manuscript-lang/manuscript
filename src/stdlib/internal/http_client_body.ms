@@ -19,13 +19,13 @@ import (
 	slice_bytes from "@std/internal/http_client_util.ms",
 )
 
-BODY_CHUNK := 65536
+BODY_CHUNK UInt := 65536
 
 export type CurlBody {
 	transfer NativeCurlTransfer
 	head HttpResponseMetadata
 	gzip, closed Bool
-	max_response_bytes Int?
+	max_response_bytes UInt?
 }
 
 fn move CurlBody.close() Void! {
@@ -81,7 +81,7 @@ fn CurlBody.read_all_gzip(var dec ZlibDecoder) Bytes! {
 fn CurlBody.read_all_plain() Bytes! {
 	max := self.max_response_bytes
 	var out = BytesBuilder()
-	var total = 0
+	var total UInt = 0
 
 	while true {
 		chunk := msstd_curl_transfer_read(self.transfer, BODY_CHUNK)?
@@ -102,7 +102,7 @@ export type CurlBodyReader {
 	decoder ZlibDecoder
 	decoder_init Bool
 	pending Bytes
-	pending_pos, total Int
+	pending_pos, total UInt
 	overflow, eof, closed Bool
 }
 

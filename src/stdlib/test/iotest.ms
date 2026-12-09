@@ -15,7 +15,7 @@ helpers in `@std/io/streams.ms`, so `from_bytes(data) | one_byte` is a reader th
 type OneByte {
 	input ReadStream[Bytes]
 	held Bytes
-	offset Int
+	offset UInt
 }
 
 fn var OneByte.next() Bytes?! {
@@ -45,12 +45,12 @@ export fn one_byte(move input ReadStream[Bytes]) ReadStream[Bytes] {
 
 type FailAfter {
 	input ReadStream[Bytes]
-	remaining Int
+	remaining UInt
 	cause Error
 }
 
 fn var FailAfter.next() Bytes?! {
-	if self.remaining <= 0 { return error(self.cause.clone()) }
+	if self.remaining == 0 { return error(self.cause.clone()) }
 
 	chunk := self.input.next()?
 	data := chunk
@@ -76,14 +76,14 @@ fn move FailAfter.close() Void! {
 // with `cause`, even if `input` has ended. Use it to check that a parser reports a
 // truncated or broken source instead of treating it as a clean end of input.
 export fn fail_after(
-	move input ReadStream[Bytes], after Int, move cause Error
+	move input ReadStream[Bytes], after UInt, move cause Error
 ) ReadStream[Bytes] {
 	return ReadStream[Bytes](FailAfter(input, after, cause))
 }
 
 type FailingSink {
 	output WriteStream[Bytes]
-	remaining Int
+	remaining UInt
 	cause Error
 }
 
@@ -116,14 +116,14 @@ fn move FailingSink.close() Void! {
 // the write that fits under the limit, and then fails that write and every later one
 // with `cause`. Use it to check error handling on a full disk or closed pipe.
 export fn fail_writer_after(
-	move output WriteStream[Bytes], after Int, move cause Error
+	move output WriteStream[Bytes], after UInt, move cause Error
 ) WriteStream[Bytes] {
 	return WriteStream[Bytes](FailingSink(output, after, cause))
 }
 
 // Checks that `stream` yields `expected` bytes chunk by chunk, then stays ended.
-fn check_chunked(var stream ReadStream[Bytes], expected Int, site String) Void! {
-	var total = 0
+fn check_chunked(var stream ReadStream[Bytes], expected UInt, site String) Void! {
+	var total UInt = 0
 
 	while true {
 		chunk := stream.next()

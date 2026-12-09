@@ -258,7 +258,9 @@ fn json_failure(before, after, out String, pairs Int) Result[Void, Error] {
 	}
 
 	manifest.add("complete", jbool(true))
-	manifest.add("producer_executions", jint(cases.length() * 2 * (pairs + 1)))
+	manifest.add(
+		"producer_executions", jint((cases.length().to_int() or 0) * 2 * (pairs + 1))
+	)
 	write_json(f"{out}/manifest.json", jobject(manifest))
 	print(summary.join("\n"))
 	return ok()

@@ -8,11 +8,7 @@ import (
 
 test "hex preflight preserves byte lengths and error precedence" {
 	invalid Bytes! := error(Error("invalid data", kind: "EBADMSG"))
-	negative Bytes! := error(Error("invalid input", kind: "EINVAL"))
 	limited Bytes! := error(Error("limit exceeded", kind: "EOVERFLOW"))
-	for text in ["", "a", "aaa", "zz", "é", "éa"] {
-		expect_equal(hex_decode(text, -1), negative)?
-	}
 	for text in ["aaa", "zz", "é", "éa"] {
 		expect_equal(hex_decode(text, 0), limited)?
 	}
@@ -63,7 +59,9 @@ test "hex encoding covers every byte and empty nested views" {
 }
 
 test "hex encoding preserves output across bounded chunks" {
-	for length in [8191, 8192, 8193, 16383, 16384, 16385] {
+	length_list List[UInt] := [8191, 8192, 8193, 16383, 16384, 16385]
+
+	for length in length_list {
 		text := "x".repeat(length)
 		storage := ("!" + text + "?").to_bytes()
 		data := storage.view(1, length + 1)

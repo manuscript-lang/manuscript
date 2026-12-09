@@ -49,7 +49,7 @@ fn churn() Int {
 	for i in 0..200 {
 		all.append(build(7))
 	}
-	return all.length()
+	return all.length().to_int() or 0
 }
 
 fn mk() Job {

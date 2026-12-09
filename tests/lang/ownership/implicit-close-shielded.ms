@@ -71,7 +71,7 @@ fn cancel_a_holder(dir String, id Int, pause Bool) Void {
 // and not before the body began. The holder exists before the marker is written: on
 // another thread the canceller can see the marker while this task still waits for the
 // write, and that cancel must close the holder too.
-fn pop_and_discard(move dir String, id Int) Int {
+fn pop_and_discard(move dir String, id Int) UInt {
 	var held = [Holder(dir.clone(), id, true, false)]
 	void write_file(f"{dir}/started", "started", true).wait()
 	held.pop()

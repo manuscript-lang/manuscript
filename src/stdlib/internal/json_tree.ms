@@ -18,17 +18,17 @@ import (
 )
 
 type TreeFrame {
-	node_id Int
+	node_id UInt
 	is_arr Bool
 	container Ptr[Void]
-	count, idx Int
+	count, idx UInt
 	target Ptr[Void]
 	item_slot Ptr[Void]?
 }
 
 type TreeEnv {
 	desc, ctor ConstPtr[Void]
-	elem_size Int
+	elem_size UInt
 }
 
 fn abort_frame(fr TreeFrame, desc ConstPtr[Void]) Void {
@@ -50,7 +50,7 @@ fn abort_tree(var frames List[TreeFrame], desc ConstPtr[Void]) Void {
 	}
 }
 
-fn open_tree_frame(d JsonDoc, node_id Int, env TreeEnv, target Ptr[Void]) TreeFrame {
+fn open_tree_frame(d JsonDoc, node_id UInt, env TreeEnv, target Ptr[Void]) TreeFrame {
 	nd := d.nodes[node_id]
 	if nd.kind == KIND_ARRAY {
 		return TreeFrame(
@@ -94,7 +94,7 @@ fn insert_member(d JsonDoc, desc ConstPtr[Void], fr TreeFrame, val Ptr[Void]) Bo
 
 // Handles the next child of the frame at `top_idx`: a scalar is stored at once, a
 // container opens a new frame.
-fn tree_child(d JsonDoc, env TreeEnv, var frames List[TreeFrame], top_idx Int) Bool {
+fn tree_child(d JsonDoc, env TreeEnv, var frames List[TreeFrame], top_idx UInt) Bool {
 	fr := frames[top_idx]
 	cid := doc_child(d, fr.node_id, fr.idx)
 	cnd := d.nodes[cid]
@@ -160,7 +160,7 @@ fn tree_finish(d JsonDoc, env TreeEnv, var frames List[TreeFrame]) Bool {
 }
 
 export fn build_tree(
-	d JsonDoc, root_id Int, desc, ctor ConstPtr[Void], out Ptr[Void]
+	d JsonDoc, root_id UInt, desc, ctor ConstPtr[Void], out Ptr[Void]
 ) Bool {
 	env := TreeEnv(desc: desc, ctor: ctor, elem_size: jr_desc_size(desc))
 	root_nd := d.nodes[root_id]

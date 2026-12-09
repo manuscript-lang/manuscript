@@ -9,7 +9,7 @@ fn say(text String) Void {
 	void stdout().write(f"{text}\n")
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -24,7 +24,7 @@ export fn main() Int {
 	say(f"i2 = {i2}")
 	say(f"gcd(4844, 2932) = {gcd(4844, 2932)}")
 
-	i3 := (i2 + l1.length())
+	i3 := (i2 + (l1.length().to_int() or 0))
 	say(f"i3 = {i3}")
 	say(f"gcd(2487, 4064) = {gcd(2487, 4064)}")
 
@@ -46,7 +46,7 @@ export fn main() Int {
 	i8 := (5 % ((i2 - i5) % (-19)))
 	say(f"i8 = {i8}")
 
-	i9 := l1.length()
+	i9 := (l1.length().to_int() or 0)
 	say(f"i9 = {i9}")
 
 	s10 := "hello world"

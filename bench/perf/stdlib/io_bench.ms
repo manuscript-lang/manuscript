@@ -7,7 +7,7 @@ import (
 
 type MemorySource {
 	data Bytes
-	offset Int
+	offset UInt
 }
 
 fn var MemorySource.next() Bytes?! {

@@ -35,7 +35,7 @@ fn audit(account Account, names List[String]) Int {
 	return 0
 }
 
-fn total(account Account) Int {
+fn total(account Account) UInt {
 	return (
 		account.balance
 		.to_string()
@@ -88,7 +88,7 @@ fn summary(account Account) String! {
 // expect-formatted: \treturn 0
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn total(account Account) Int {
+// expect-formatted: fn total(account Account) UInt {
 // expect-formatted: \treturn account.balance.to_string().length()
 // expect-formatted: }
 // expect-formatted:

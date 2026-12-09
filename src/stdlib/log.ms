@@ -204,7 +204,7 @@ export opaque type Logger {
 	transport Transport
 	// Internal state: the largest record in bytes including the newline; null is
 	// unlimited.
-	max_bytes Int?
+	max_bytes UInt?
 	// Internal state: JSON text of the fields bound by `child`, written as `context`;
 	// null if unbound.
 	context String?
@@ -344,7 +344,7 @@ export type LoggerOptions {
 	// True adds a timestamp to every record.
 	timestamp Bool = true
 	// Maximum encoded bytes of one record; null adds no limit.
-	max_bytes Int? = null
+	max_bytes UInt? = null
 }
 
 // Creates a logger that owns `transport`, with the level, timestamp and record-size
@@ -352,10 +352,6 @@ export type LoggerOptions {
 export fn create(
 	move transport Transport, options LoggerOptions = LoggerOptions()
 ) Logger! {
-	max := options.max_bytes
-	if max != null {
-		if max < 0 { return error(Error("logging: invalid input", kind: "EINVAL")) }
-	}
 	return ok(Logger(
 		level_value(options.level), options.timestamp, transport, options.max_bytes,
 		null
@@ -386,7 +382,7 @@ export fn file_transport(path String) Transport! {
 // other's rotations; two loggers rotating at the same instant can lose records.
 type RotatingTransport {
 	path String
-	max_bytes, keep Int
+	max_bytes, keep UInt
 	closed Bool
 }
 
@@ -397,7 +393,7 @@ fn RotatingTransport.write(data String) Void! {
 fn RotatingTransport.write_bytes(data Bytes) Void! {
 	if self.closed { return error(log_closed()) }
 
-	var size = 0
+	var size UInt = 0
 	if existing := stat(self.path) { size = existing.size }
 	if size > 0 and size + data.length() > self.max_bytes {
 		rotate(self.path, self.keep)
@@ -427,14 +423,14 @@ fn move RotatingTransport.close() Void {
 
 // Shifts `path.1` to `path.2` and so on (dropping the oldest), then moves `path` to
 // `path.1`.
-fn rotate(path String, keep Int) Void {
+fn rotate(path String, keep UInt) Void {
 	void remove(f"{path}.{keep}", recursive: false)
 
-	var index = keep - 1
+	var index = keep
 
-	while index >= 1 {
-		void rename(f"{path}.{index}", f"{path}.{index + 1}")
+	while index > 1 {
 		index -= 1
+		void rename(f"{path}.{index}", f"{path}.{index + 1}")
 	}
 
 	if keep >= 1 {
@@ -448,14 +444,14 @@ fn rotate(path String, keep Int) Void {
 Appends log records to the file at `path` and rotates it by size.
 When a record would take the file past `max_bytes`, the file is renamed to `path.1`, an older `path.1` to `path.2`, and so on up to `path.<keep>`; the oldest is deleted.
 `max_bytes` must be positive, and a single record larger than it is still written whole, to a fresh file.
-`keep` is the number of rotated files to retain, zero or more; zero discards the old contents.
-A non-positive `max_bytes` or a negative `keep` returns `EINVAL`.
+`keep` is the number of rotated files to retain; zero discards the old contents.
+A `max_bytes` of zero returns `EINVAL`.
 An existing file is appended to, and its current size counts toward `max_bytes`.
 Example: `create(rotating_file_transport("app.log", max_bytes: 1048576, keep: 5))`.
 */
 // ms: effect std.fs.write
-export fn rotating_file_transport(path String, max_bytes, keep Int) Transport! {
-	if max_bytes <= 0 or keep < 0 {
+export fn rotating_file_transport(path String, max_bytes, keep UInt) Transport! {
+	if max_bytes == 0 {
 		return error(Error("logging: invalid input", kind: "EINVAL"))
 	}
 

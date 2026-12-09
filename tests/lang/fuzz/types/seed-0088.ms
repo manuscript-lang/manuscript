@@ -1,4 +1,4 @@
-// conform: tags=control-flow,diagnostics,fuzz,numbers,tier-stdlib,types
+// conform: tags=control-flow,diagnostics,fuzz,numbers,tier-core,types
 // conform: phase=check
 // conform: origin=ms-conform fuzz-gen --kind type seed 88
 // conform: deterministic=true
@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
@@ -22,7 +22,7 @@ export fn main() Int {
 	f2 := ((805.192 + (161.901 / 304.045)) * (55.427 - (0.0 + 28.580)))
 	say(f"f2 = {f2}")
 
-	bad := Map[Int, Int]().get_or(1, 2, 3)
+	bad := Map[Int, Int]().get(1, 2, 3)
 	var acc3 = 0
 	for i in 0..7 {
 		acc3 += i * 7
@@ -30,4 +30,5 @@ export fn main() Int {
 	say(f"acc3 = {acc3}")
 	return 0
 }
-// expect-error: MS3000 25:41 too many positional arguments; every parameter is already supplied, so remove this argument
+// expect-error: MS3000 25:28-25:31 too many positional arguments; `get` takes no fallback, write `get_or` to supply one; did you mean 'get_or'?
+// expect-fix: 25:28-25:31 "get_or"

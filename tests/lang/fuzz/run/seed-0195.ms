@@ -9,7 +9,7 @@ fn say(text String) Void {
 	void stdout().write(f"{text}\n")
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -35,7 +35,7 @@ export fn main() Int {
 	l5 := [4, (-26)]
 	say(f"l5 = {l5} len {l5.length()}")
 
-	i6 := s3.scalar_length()
+	i6 := (s3.scalar_length().to_int() or 0)
 	say(f"i6 = {i6}")
 
 	s7 := "x".lower()

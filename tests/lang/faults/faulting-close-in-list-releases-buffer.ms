@@ -28,7 +28,7 @@ fn list_at_scope_end(move label String) Void {
 	void markers.length()
 }
 
-fn captured_list(move label String) fn() Int {
+fn captured_list(move label String) fn() UInt {
 	markers := [Marker(label)]
 	size := markers.length()
 	return () => markers.length() + size

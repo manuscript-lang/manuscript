@@ -64,7 +64,7 @@ extern fn ms_sys_process_set_groups(list Ptr[Int], count CSize) CInt
 extern fn ms_sys_process_set_identity(which CInt, id UInt32) CInt
 
 extern fn msstd_process_command_run_raw(
-	program String, arguments List[String], input Bytes, limit, timeout_ns Int,
+	program String, arguments List[String], input Bytes, limit UInt, timeout_ns Int,
 	cwd String?, has_env Bool, env_pairs List[String]
 ) CommandOutput!
 
@@ -185,13 +185,11 @@ fn spec_valid(spec CommandSpec) Bool {
 }
 
 export fn msstd_process_command_run(
-	spec CommandSpec, input Bytes, max_output_bytes Int?, timeout Duration?
+	spec CommandSpec, input Bytes, max_output_bytes UInt?, timeout Duration?
 ) CommandOutput! {
 	if not spec_valid(spec) { return einval() }
 
 	limit := max_output_bytes or 9223372036854775807
-	if limit < 0 { return einval() }
-
 	var timeout_ns = -1
 	t := timeout
 
@@ -259,8 +257,7 @@ fn finish_groups(rc CInt, raw Ptr[Int]?, count CSize, op String) List[Int]! {
 	}
 
 	if raw != null {
-		n := count.to_int() or 0
-		out := if n > 0 { raw.as_const().copy(n) } else { List[Int]() }
+		out := if count > 0 { raw.as_const().copy(count) } else { List[Int]() }
 		ms_free(raw)
 		return ok(out)
 	}
@@ -331,7 +328,7 @@ export fn msstd_process_set_groups(groups List[Int]) Void! {
 		copy.append(g)
 	}
 
-	rc := ms_sys_process_set_groups(list_ptr(copy), copy.length().to_uint64() or 0)
+	rc := ms_sys_process_set_groups(list_ptr(copy), copy.length())
 	return msstd_uv_fail(rc.to_int(), "setgroups", "")
 }
 
@@ -405,20 +402,20 @@ export fn msstd_process_replace(
 
 // Whether `uv_exepath` filled a buffer of `cap` bytes, as opposed to needing a bigger
 // one.
-fn exe_path_complete(rc CInt, sz CSize, cap Int) Bool {
+fn exe_path_complete(rc CInt, sz CSize, cap UInt) Bool {
 	if msstd_uv_is_err(rc, "ENOBUFS") { return false }
-	return not (rc == 0 and (sz.to_int() or cap) >= cap - 1)
+	return not (rc == 0 and sz >= cap - 1)
 }
 
 // The path of the running executable.
 fn executable_path() String! {
-	var cap = 1024
+	var cap UInt = 1024
 	var sz CSize = 0
 	var buf = c_memory[UInt8](cap)?
 	var rc CInt = 0
 
 	while true {
-		sz = cap.to_uint64() or 1024
+		sz = cap
 		rc = uv_exepath(buf.pointer(), pointer_to(sz))
 		if exe_path_complete(rc, sz, cap) { break }
 
@@ -427,7 +424,7 @@ fn executable_path() String! {
 	}
 
 	msstd_uv_fail(rc.to_int(), "executable", "")?
-	return decode_utf8_or_enotsup(buf.to_bytes().slice(0, sz.to_int() or 0)?)
+	return decode_utf8_or_enotsup(buf.to_bytes().slice(0, sz)?)
 }
 
 export fn msstd_process_info() ProcessInfo! {

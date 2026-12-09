@@ -7,13 +7,17 @@ import Bytes from "@std/bytes.ms"
 export type ExactNumber {
 	negative Bool
 	coefficient Bytes
-	first, end, offset Int
+	first, end UInt
+	offset Int
 	exponent String
 }
 
+// Marks a missing position; compared only with `==` and `!=`.
+NO_POS UInt := 18446744073709551615
+
 fn unsigned_digits(text String) String {
 	chars := text.chars()
-	var first = 0
+	var first UInt = 0
 	while first < chars.length() and chars[first] == "0" { first += 1 }
 	return if first == chars.length() {
 		"0"
@@ -27,23 +31,24 @@ fn magnitude_compare(a, b String) Int {
 	return a.compare(b)
 }
 
-fn digit_at(chars List[String], i Int) Int {
-	if i < 0 { return 0 }
-	return chars[i].parse_int() or 0
+// The digit just before position `i`, or 0 at the start.
+fn digit_before(chars List[String], i UInt) Int {
+	if i == 0 { return 0 }
+	return chars[i - 1].parse_int() or 0
 }
 
 // Add or subtract unsigned decimal magnitudes. Subtraction requires a >= b.
 fn magnitude_sum(a, b String, subtract Bool) String {
 	left := a.chars()
 	right := b.chars()
-	var i = left.length() - 1
-	var j = right.length() - 1
+	var i UInt = left.length()
+	var j UInt = right.length()
 	var carry = 0
 	var out = ""
 
-	while i >= 0 or j >= 0 {
-		y := digit_at(right, j)
-		var digit = digit_at(left, i) + (if subtract { -y } else { y }) + carry
+	while i > 0 or j > 0 {
+		y := digit_before(right, j)
+		var digit = digit_before(left, i) + (if subtract { -y } else { y }) + carry
 		carry = 0
 
 		if digit < 0 {
@@ -55,8 +60,8 @@ fn magnitude_sum(a, b String, subtract Bool) String {
 		}
 
 		out += f"{digit}"
-		i -= 1
-		j -= 1
+		if i > 0 { i -= 1 }
+		if j > 0 { j -= 1 }
 	}
 
 	if carry > 0 { out += "1" }
@@ -111,34 +116,35 @@ fn number_digit(byte UInt8) Bool {
 	return byte >= 48 and byte <= 57
 }
 
-fn digits_end(chars Bytes, at Int) Int {
+fn digits_end(chars Bytes, at UInt) UInt {
 	var end = at
 	while end < chars.length() and number_digit(chars.get(end)) { end += 1 }
 	return end
 }
 
-// End of the integer part that starts at `start`, or -1 when it is not valid JSON.
-fn integer_end(chars Bytes, start Int) Int {
+// End of the integer part that starts at `start`, or `NO_POS` when it is not valid
+// JSON.
+fn integer_end(chars Bytes, start UInt) UInt {
 	first := chars.get(start)
 	if first == 48 { return start + 1 }
-	if first < 49 or first > 57 { return -1 }
+	if first < 49 or first > 57 { return NO_POS }
 
 	return digits_end(chars, start)
 }
 
-// End of the optional fraction at `at`, or -1 when a `.` has no digits.
-fn fraction_end(chars Bytes, at Int) Int {
+// End of the optional fraction at `at`, or `NO_POS` when a `.` has no digits.
+fn fraction_end(chars Bytes, at UInt) UInt {
 	if at >= chars.length() or chars.get(at) != 46 { return at }
 
 	end := digits_end(chars, at + 1)
-	if end == at + 1 { return -1 }
+	if end == at + 1 { return NO_POS }
 
 	return end
 }
 
 // The exponent text after the coefficient that ends at `at` ("0" when absent), or null
 // when what follows is not a valid exponent.
-fn exponent_of(text String, chars Bytes, at Int) String? {
+fn exponent_of(text String, chars Bytes, at UInt) String? {
 	n := chars.length()
 	if at == n { return "0" }
 	if chars.get(at) != 101 and chars.get(at) != 69 { return null }
@@ -157,12 +163,12 @@ fn exponent_of(text String, chars Bytes, at Int) String? {
 
 // Where the significant coefficient digits begin, and how many leading zeros preceded.
 type Lead {
-	first, zeros Int
+	first, zeros UInt
 }
 
-fn leading(chars Bytes, start, end Int) Lead {
+fn leading(chars Bytes, start, end UInt) Lead {
 	var first = start
-	var zeros = 0
+	var zeros UInt = 0
 
 	while first < end {
 		byte := chars.get(first)
@@ -182,14 +188,15 @@ export fn exact_number(text String) ExactNumber? {
 	if chars.is_empty() { return null }
 
 	negative := chars.get(0) == 45
-	start := if negative { 1 } else { 0 }
+	var start UInt = 0
+	if negative { start = 1 }
 	if start == chars.length() { return null }
 
 	integer := integer_end(chars, start)
-	if integer < 0 { return null }
+	if integer == NO_POS { return null }
 
 	coefficient_end := fraction_end(chars, integer)
-	if coefficient_end < 0 { return null }
+	if coefficient_end == NO_POS { return null }
 
 	exponent := exponent_of(text, chars, coefficient_end)
 	if exponent == null { return null }
@@ -197,7 +204,8 @@ export fn exact_number(text String) ExactNumber? {
 	lead := leading(chars, start, coefficient_end)
 	return ExactNumber(
 		negative: negative and lead.first != coefficient_end, coefficient: chars,
-		first: lead.first, end: coefficient_end, offset: integer - start - lead.zeros,
+		first: lead.first, end: coefficient_end,
+		offset: ((integer - start).to_int() or 0) - (lead.zeros.to_int() or 0),
 		exponent: exponent
 	)
 }
@@ -238,7 +246,7 @@ fn coefficient_compare(a, b ExactNumber) Int {
 }
 
 fn coefficient_text(number ExactNumber) String {
-	var end = number.end
+	var end UInt = number.end
 
 	while end > number.first + 1 {
 		last := number.coefficient.get(end - 1)

@@ -13,7 +13,6 @@ test "byte updates retain bounds and immutable storage" {
 	expect_equal(bytes.with_value(0, 255), Bytes([255, 255]))?
 	expect_equal(bytes.with_value(1, 0), Bytes([0, 0]))?
 	expect_equal(bytes, Bytes([0, 255]))?
-	expect_equal(bytes.get_or(-3, 7), 7)?
 	expect_equal(bytes.get_or(2, 7), 7)?
 	expect_equal(bytes.slice(2, 2).get(), Bytes([]))?
 

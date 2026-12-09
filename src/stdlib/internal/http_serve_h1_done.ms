@@ -57,6 +57,9 @@ fn clear_decoded(slots Ptr[Void]) Void {
 	msstd_serve_slot_swap_bb(slots, SLOT_DECODED, decoded)
 }
 
+// Marks a failed drain round; compared only with `==`.
+NO_POS UInt := 18446744073709551615
+
 // Whether the whole request body has been decoded.
 fn body_complete(box ServeEx) Bool {
 	if box.dec_mode == H1_BODY_LENGTH { return box.dec_remaining == 0 }
@@ -64,22 +67,24 @@ fn body_complete(box ServeEx) Bool {
 }
 
 // Feeds what the connection has buffered to the decoder, then waits for more. Returns
-// the body bytes dropped, or -1 when the body is malformed or the wait failed.
+// the body bytes dropped, or `NO_POS` when the body is malformed or the wait failed.
 fn drain_round(
 	conn Ptr[Void], deadline Int, var dec H1BodyDecoder, var decoded BytesBuilder
-) Int {
-	var dropped = 0
+) UInt {
+	var dropped UInt = 0
 
 	if ms_serve_rt_conn_get(conn, CONN_UNREAD_LEN) > 0 {
 		fres := h1_body_feed(dec, msstd_serve_rt_conn_unread(conn), decoded)
 		ms_serve_rt_conn_consume(conn, fres.used)
 		dropped = decoded.length()
 		decoded.clear()
-		if not fres.ok { return -1 }
+		if not fres.ok { return NO_POS }
 		if h1_body_is_done(dec) { return dropped }
 	}
 
-	if ms_serve_rt_conn_fill(conn, deadline).to_int() != MS_STATUS_OK { return -1 }
+	if ms_serve_rt_conn_fill(conn, deadline).to_int() != MS_STATUS_OK {
+		return NO_POS
+	}
 
 	return dropped
 }
@@ -93,14 +98,14 @@ fn drain_h1_stream(box_ptr Ptr[ServeEx], conn, slots Ptr[Void]) Bool {
 	decoded.clear()
 	box.decoded_pos = 0
 
-	var drained = 0
+	var drained UInt = 0
 	var done = h1_body_is_done(dec)
 	var failed = false
 
 	while not done and not failed and drained < DRAIN_LIMIT {
 		n := drain_round(conn, box.deadline_ns, dec, decoded)
-		failed = n < 0
-		drained += n
+		failed = n == NO_POS
+		if not failed { drained += n }
 		done = h1_body_is_done(dec)
 	}
 
@@ -177,7 +182,7 @@ fn finish_failed(ex_ptr Ptr[ServeEx], conn, slots Ptr[Void], timed Bool) Bool {
 // whether the write worked.
 fn flush_empty_response(ex_ptr Ptr[ServeEx], slots Ptr[Void]) Bool {
 	var box = ex_ptr.read()
-	var length = 0
+	var length UInt? = 0
 
 	if box.headers_sent == 0 {
 		box.status = 204
@@ -187,7 +192,7 @@ fn flush_empty_response(ex_ptr Ptr[ServeEx], slots Ptr[Void]) Bool {
 		swap_staged(slots, staged)
 		header_store_reset(staged)
 		swap_staged(slots, staged)
-		length = -1
+		length = null
 	}
 
 	return not flush_h1_first(ex_ptr, Bytes(), length).is_error()

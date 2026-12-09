@@ -39,13 +39,13 @@ fn is_scheme_tail(c Int) Bool {
 	return (c >= 48 and c <= 57) or c == 43 or c == 45 or c == 46
 }
 
-// Go's getScheme: the length of the scheme (0 for none), or -1 for an empty scheme
+// Go's getScheme: the length of the scheme (0 for none), or null for an empty scheme
 // before `:`.
-fn scheme_length(raw Bytes) Int {
+fn scheme_length(raw Bytes) UInt? {
 	if raw.is_empty() { return 0 }
 
 	first := raw.get(0).to_int()
-	if first == 58 { return -1 }
+	if first == 58 { return null }
 	if not is_alpha(first) { return 0 }
 
 	for i in 1..raw.length() {
@@ -59,8 +59,8 @@ fn scheme_length(raw Bytes) Int {
 
 // The host with its zone unescaped by the zone rules; `close` is the index of the last
 // `]`.
-fn parse_bracketed_host(host Bytes, close Int) Bytes? {
-	var i = 0
+fn parse_bracketed_host(host Bytes, close UInt) Bytes? {
+	var i UInt = 0
 
 	while i + 3 <= close {
 		if (
@@ -84,7 +84,7 @@ fn parse_bracketed_host(host Bytes, close Int) Bytes? {
 fn parse_host(host Bytes) Bytes? {
 	if starts_with(host, "[") {
 		at := last_index(host, 93)
-		if at < 0 or not valid_optional_port(host.view(at + 1, host.length())) {
+		if at == null or not valid_optional_port(host.view(at + 1, host.length())) {
 			return null
 		}
 
@@ -92,7 +92,7 @@ fn parse_host(host Bytes) Bytes? {
 	}
 
 	colon := last_index(host, 58)
-	if colon >= 0 and not valid_optional_port(host.view(colon, host.length())) {
+	if colon != null and not valid_optional_port(host.view(colon, host.length())) {
 		return null
 	}
 
@@ -101,13 +101,14 @@ fn parse_host(host Bytes) Bytes? {
 
 fn parse_authority(authority Bytes, var url Parts) Bool {
 	at := last_index(authority, 64)
-	host := parse_host(
-		authority.view(if at >= 0 { at + 1 } else { 0 }, authority.length())
-	)
+	var host_start UInt = 0
+	if at != null { host_start = at + 1 }
+
+	host := parse_host(authority.view(host_start, authority.length()))
 	if host == null { return false }
 
 	url.host = host
-	if at < 0 { return true }
+	if at == null { return true }
 
 	userinfo := authority.view(0, at)
 	if not valid_userinfo(userinfo) { return false }
@@ -160,7 +161,7 @@ fn set_fragment(var url Parts, fragment Bytes) Bool {
 
 // The part after the scheme and query: the authority, then the path.
 fn parse_hierarchy(rest Bytes, var url Parts) Bool {
-	var path_start = 0
+	var path_start UInt = 0
 
 	if (
 		starts_with(rest, "//")
@@ -178,7 +179,7 @@ fn parse_hierarchy(rest Bytes, var url Parts) Bool {
 
 // Takes the query off `raw[start..]`: sets the query fields of `url` and returns where
 // the rest ends. A lone trailing `?` forces an empty query.
-fn split_query(raw Bytes, start Int, var url Parts) Int {
+fn split_query(raw Bytes, start UInt, var url Parts) UInt {
 	stop := raw.length()
 	lone_mark := (
 		stop > start and raw.get(stop - 1).to_int() == 63
@@ -206,7 +207,7 @@ fn parse_inner(raw Bytes, var url Parts) Bool {
 	}
 
 	size := scheme_length(raw)
-	if size < 0 { return false }
+	if size == null { return false }
 
 	start := if size > 0 { size + 1 } else { 0 }
 	url.scheme = lower_ascii(raw.view(0, size))
@@ -347,8 +348,8 @@ fn render_hierarchy(url Parts, var out BytesBuilder) Void {
 // The path segments left after `.` and `..`: where each starts and ends in the path,
 // and the dot count of the last segment given.
 type Segments {
-	starts, ends List[Int]
-	last_dots Int
+	starts, ends List[UInt]
+	last_dots UInt
 }
 
 // The reference path made absolute against the base path.
@@ -356,13 +357,16 @@ fn joined_path(base, reference Bytes) Bytes {
 	if reference.is_empty() { return base.clone() }
 	if reference.get(0).to_int() == 47 { return reference.clone() }
 
-	return sub(base, 0, last_index(base, 47) + 1).concat(reference)
+	slash := last_index(base, 47)
+	var keep UInt = 0
+	if slash != null { keep = slash + 1 }
+	return sub(base, 0, keep).concat(reference)
 }
 
 // Splits `full` at slashes and drops `.` segments, letting `..` remove the one before.
 fn dot_segments(full Bytes) Segments {
 	var result = Segments(starts: [], ends: [], last_dots: 0)
-	var pos = 0
+	var pos UInt = 0
 	var more = true
 
 	while more {
@@ -395,7 +399,7 @@ fn resolve_path(base, reference Bytes) Bytes {
 	segments := dot_segments(full)
 	starts := segments.starts
 	ends := segments.ends
-	first_seg := if not starts.is_empty() and ends[0] == starts[0] { 1 } else { 0 }
+	first_seg UInt := if not starts.is_empty() and ends[0] == starts[0] { 1 } else { 0 }
 	var out = BytesBuilder()
 	out.append(47)
 

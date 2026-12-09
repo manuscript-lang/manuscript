@@ -15,7 +15,7 @@ import (
     open from "@std/os/fs.ms",
 )
 
-fn count_orders(path String) Int! {
+fn count_orders(path String) UInt! {
     file := open(path)?
     rows := collect(lines(file.reader()?))?
     if rows.is_empty() {

@@ -44,8 +44,10 @@ extern fn RAND_bytes(buf Ptr[UInt8], num CInt) CInt
 
 extern fn uv_hrtime() UInt64
 
-export FS_OPS_MAX_DEPTH := 4096
-FS_READ_CHUNK := 65536
+export FS_OPS_MAX_DEPTH UInt := 4096
+FS_READ_CHUNK UInt := 65536
+// A native offset the host rejects with EINVAL, for UInt values above the signed range.
+OUT_OF_RANGE_OFFSET Int := -2
 FS_OPEN_FLAGS := ["r", "r+", "w", "wx", "w+", "wx+", "a", "ax", "a+", "ax+"]
 
 // NOTE: Keep this module free of `// ms: effect` annotations so
@@ -67,7 +69,7 @@ fn bigint_from_seconds_nanos(seconds, nanoseconds Int) BigInt {
 
 export fn fs_open_mode_code(flags String) Int {
 	for i in 0..FS_OPEN_FLAGS.length() {
-		if FS_OPEN_FLAGS[i] == flags { return i }
+		if FS_OPEN_FLAGS[i] == flags { return i.to_int() or -1 }
 	}
 	return -1
 }
@@ -122,12 +124,12 @@ export fn fs_build_file_info(name String, raw NativeStat) FileInfo {
 		"created_ns": bigint_from_seconds_nanos(created_ts.seconds, created_ts.nanos)
 	}
 	return FileInfo(
-		name: name.clone(), size: raw.size, kind: kind_of_mode(raw.mode),
-		modified: modified, accessed: accessed, changed: changed, mode: raw.mode,
-		permissions: raw.mode % 4096, block_size: raw.block_size, blocks: raw.blocks,
-		rdev: raw.rdev, exact: exact, device: raw.device, inode: raw.inode,
-		links: raw.links, uid: raw.uid, gid: raw.gid,
-		created: if has_created { created_ts } else { null }
+		name: name.clone(), size: raw.size.to_uint64() or 0,
+		kind: kind_of_mode(raw.mode), modified: modified, accessed: accessed,
+		changed: changed, mode: raw.mode, permissions: raw.mode % 4096,
+		block_size: raw.block_size, blocks: raw.blocks, rdev: raw.rdev, exact: exact,
+		device: raw.device, inode: raw.inode, links: raw.links, uid: raw.uid,
+		gid: raw.gid, created: if has_created { created_ts } else { null }
 	)
 }
 
@@ -170,10 +172,8 @@ fn resolve_entry(dir Bytes, raw NativeDirEntry) DirectoryEntry {
 }
 
 fn scan_directory_entries(
-	path String, max_entries Int?, sorted Bool
+	path String, max_entries UInt?, sorted Bool
 ) List[DirectoryEntry]! {
-	if max_entries != null and max_entries < 0 { return error(invalid_fs()) }
-
 	raw_path := path.view_bytes()
 	if not valid_fs_bytes(raw_path) { return error(invalid_fs()) }
 
@@ -197,7 +197,7 @@ fn scan_directory_entries(
 	return ok(out)
 }
 
-export fn fs_list(path String, max_entries Int?) List[DirectoryEntry]! {
+export fn fs_list(path String, max_entries UInt?) List[DirectoryEntry]! {
 	return scan_directory_entries(path, max_entries, true)
 }
 
@@ -231,7 +231,7 @@ fn mkdir_after_parent(path Bytes) Void! {
 	return retry
 }
 
-fn mkdir_recursive(path Bytes, depth Int) Void! {
+fn mkdir_recursive(path Bytes, depth UInt) Void! {
 	res := mkdir_one(path)
 	if res.is_ok() { return res }
 
@@ -340,7 +340,7 @@ fn remove_leaf(path Bytes) Void! {
 	return msstd_fs_path_op(1, path, empty_bytes(), 0, 0, false)
 }
 
-fn remove_child(child Bytes, depth Int) Void! {
+fn remove_child(child Bytes, depth UInt) Void! {
 	st := msstd_fs_stat_raw(child, false)
 
 	if st.is_ok() {
@@ -352,7 +352,7 @@ fn remove_child(child Bytes, depth Int) Void! {
 	if kind != "ENOENT" { return remove_leaf(child) }
 }
 
-fn remove_tree_at(path Bytes, depth Int) Void! {
+fn remove_tree_at(path Bytes, depth UInt) Void! {
 	if depth > FS_OPS_MAX_DEPTH {
 		return error(Error("remove: limit exceeded", kind: "EIO"))
 	}
@@ -440,8 +440,11 @@ export fn fs_chown(path String, uid, gid Int, follow Bool) Void! {
 	return error(wrap_fs_error(res.err(), path))
 }
 
-export fn fs_truncate(path String, size Int) Void! {
-	res := msstd_fs_path_op(8, path.view_bytes(), empty_bytes(), size, 0, false)
+export fn fs_truncate(path String, size UInt) Void! {
+	res := msstd_fs_path_op(
+		8, path.view_bytes(), empty_bytes(), size.to_int() or OUT_OF_RANGE_OFFSET, 0,
+		false
+	)
 	if res.is_ok() { return res }
 
 	return error(wrap_fs_error(res.err(), path))
@@ -449,14 +452,12 @@ export fn fs_truncate(path String, size Int) Void! {
 
 fn tmpdir_text(buf CMemory[UInt8], sz CSize) String! {
 	ms_path_from_os(buf.pointer(), sz)
-
-	n := sz.to_int() or 0
-	return ok(lossy_utf8(buf.to_bytes().slice(0, n)?))
+	return ok(lossy_utf8(buf.to_bytes().slice(0, sz)?))
 }
 
 // Retries `uv_os_tmpdir` with the buffer size it asked for.
-fn tmpdir_grown(need Int) String! {
-	var sz CSize = need.to_uint64() or 0
+fn tmpdir_grown(need UInt) String! {
+	var sz CSize = need
 	buf := c_memory[UInt8](need)?
 	rc := uv_os_tmpdir(buf.pointer(), pointer_to(sz))
 	if rc != 0 { return ok("") }
@@ -470,8 +471,8 @@ fn raw_tmpdir() String! {
 	rc := uv_os_tmpdir(buf.pointer(), pointer_to(sz))
 
 	if rc < 0 and msstd_uv_is_err(rc, "ENOBUFS") {
-		need := sz.to_int() or 0
-		if need <= 0 { return ok("") }
+		need := sz
+		if need == 0 { return ok("") }
 
 		return tmpdir_grown(need)
 	}
@@ -558,8 +559,8 @@ export fn fs_file_chown(file NativeFile, uid, gid Int) Void! {
 	void msstd_fs_file_op(file, 6, uid, gid)?
 }
 
-export fn fs_file_truncate(file NativeFile, size Int) Void! {
-	void msstd_fs_file_op(file, 0, size, 0)?
+export fn fs_file_truncate(file NativeFile, size UInt) Void! {
+	void msstd_fs_file_op(file, 0, size.to_int() or OUT_OF_RANGE_OFFSET, 0)?
 }
 
 export fn fs_file_sync(file NativeFile) Void! {
@@ -578,12 +579,12 @@ export fn fs_file_unlock(file NativeFile) Void! {
 	void msstd_fs_file_op(file, 4, 0, 0)?
 }
 
-export fn fs_file_read_at(file NativeFile, offset Int, max_bytes Int?) Bytes! {
+export fn fs_file_read_at(file NativeFile, offset UInt, max_bytes UInt?) Bytes! {
 	var want = FS_READ_CHUNK
 	limit := max_bytes
 
 	if limit != null {
-		if limit <= 0 { return error(invalid_fs()) }
+		if limit == 0 { return error(invalid_fs()) }
 
 		if limit < want { want = limit }
 	}
@@ -591,18 +592,16 @@ export fn fs_file_read_at(file NativeFile, offset Int, max_bytes Int?) Bytes! {
 	return msstd_fs_file_pread(file, offset, want, true)
 }
 
-export fn fs_file_write_at(file NativeFile, offset Int, data Bytes) Void! {
+export fn fs_file_write_at(file NativeFile, offset UInt, data Bytes) Void! {
 	return msstd_fs_file_pwrite(file, offset, data, true)
 }
 
-// Whether the offset or sizes cannot describe a vectored read.
-fn vectors_invalid(sizes List[Int], offset Int) Bool {
-	if offset < -1 { return true }
-
-	var total = 0
+// Whether the sizes cannot describe a vectored read.
+fn vectors_invalid(sizes List[UInt]) Bool {
+	var total UInt = 0
 
 	for sz in sizes {
-		if sz < 0 or sz > LIMIT_UNBOUNDED - total { return true }
+		if sz > LIMIT_UNBOUNDED - total { return true }
 
 		total += sz
 	}
@@ -610,23 +609,25 @@ fn vectors_invalid(sizes List[Int], offset Int) Bool {
 	return false
 }
 
-fn read_each(file NativeFile, sizes List[Int], offset Int) List[Bytes]! {
+fn read_each(file NativeFile, sizes List[UInt], offset UInt?) List[Bytes]! {
 	var cur = offset
 	var out = List[Bytes]()
 
 	for sz in sizes {
-		part := msstd_fs_file_pread(file, if cur < 0 { 0 } else { cur }, sz, cur >= 0)?
-		if cur >= 0 { cur += part.length() }
+		at := cur or 0
+		part := msstd_fs_file_pread(file, at, sz, cur != null)?
+		if cur != null { cur = at + part.length() }
 		out.append(part)
 	}
 
 	return ok(out)
 }
 
+// Reads consecutive buffers; a null `offset` reads from the current position.
 export fn fs_file_read_vectors(
-	file NativeFile, sizes List[Int], offset Int
+	file NativeFile, sizes List[UInt], offset UInt?
 ) List[Bytes]! {
-	bad := vectors_invalid(sizes, offset)
+	bad := vectors_invalid(sizes)
 
 	if bad or sizes.is_empty() {
 		void msstd_fs_file_pread(file, 0, 0, false)?
@@ -638,21 +639,21 @@ export fn fs_file_read_vectors(
 	return read_each(file, sizes, offset)
 }
 
+// Writes every buffer; a null `offset` uses the current position.
 export fn fs_file_write_vectors(
-	file NativeFile, buffers List[Bytes], offset Int
+	file NativeFile, buffers List[Bytes], offset UInt?
 ) Void! {
-	if offset < -1 {
-		return msstd_fs_file_pwrite(file, -1, empty_bytes(), true)
-	}
 	if buffers.is_empty() {
-		return msstd_fs_file_pwrite(file, offset, empty_bytes(), offset >= 0)
+		at := offset or 0
+		return msstd_fs_file_pwrite(file, at, empty_bytes(), offset != null)
 	}
 
 	var cur = offset
 
 	for buf in buffers {
-		msstd_fs_file_pwrite(file, if cur < 0 { 0 } else { cur }, buf, cur >= 0)?
-		if cur >= 0 { cur += buf.length() }
+		at := cur or 0
+		msstd_fs_file_pwrite(file, at, buf, cur != null)?
+		if cur != null { cur = at + buf.length() }
 	}
 }
 

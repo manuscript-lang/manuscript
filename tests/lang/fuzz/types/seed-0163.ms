@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
@@ -15,8 +15,7 @@ export fn main() Int {
 
 	bad := missing_function(3)
 	b2 := (
-		(28 <= (11 * (-840227201257)))
-		or ((672.035 > 1.0e18) and "日本語".ends_with("ms"))
+		(28 <= (11 * (-840227201257))) or ((672.035 > 1.0e18) and "日本語".ends_with("ms"))
 	)
 	say(f"b2 = {b2}")
 

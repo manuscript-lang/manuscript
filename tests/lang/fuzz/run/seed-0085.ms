@@ -15,8 +15,7 @@ export fn main() Int {
 	)
 
 	b1 := (
-		("MiXeD CaSe" == "quote\"d".replace("gamma", "Tab\there"))
-		or (not (40 == 0))
+		("MiXeD CaSe" == "quote\"d".replace("gamma", "Tab\there")) or (not (40 == 0))
 	)
 	say(f"b1 = {b1}")
 
@@ -41,7 +40,7 @@ export fn main() Int {
 		say((f"{(-12)}:" + "a"))
 	}
 
-	i6 := (l2.length() / (-8))
+	i6 := ((l2.length().to_int() or 0) / (-8))
 	say(f"i6 = {i6}")
 
 	i7 := i3

@@ -167,7 +167,13 @@ NID_P384 := 715
 NID_P521 := 716
 POINT_CONVERSION_UNCOMPRESSED := 4
 V_ASN1_OBJECT := 6
-EC_POINT_MAX := 133
+EC_POINT_MAX UInt := 133
+
+// A count OpenSSL returned as a signed int: a negative value means failure and reads as
+// 0.
+fn count_of(n Int) UInt {
+	return n.to_uint64() or 0
+}
 
 // A parsed key and its kind (one of the K_ constants); the key is null when `kind` is
 // K_NONE.
@@ -211,15 +217,13 @@ export fn export_pkcs8(key Ptr[EvpPkey]) Bytes! {
 	if info == null { return error(crypto_invalid_input()) }
 
 	var der Ptr[UInt8]? = null
-	n := i2d_PKCS8_PRIV_KEY_INFO(info, pointer_to(der)).to_int()
+	n := count_of(i2d_PKCS8_PRIV_KEY_INFO(info, pointer_to(der)).to_int())
 	PKCS8_PRIV_KEY_INFO_free(info)
 
 	der_nn := der
 
-	if n <= 0 or der_nn == null {
-		if der_nn != null {
-			CRYPTO_clear_free(der_nn, to_csize(if n > 0 { n } else { 0 }), null, 0)
-		}
+	if n == 0 or der_nn == null {
+		if der_nn != null { CRYPTO_clear_free(der_nn, to_csize(n), null, 0) }
 		return error(crypto_invalid_input())
 	}
 
@@ -243,7 +247,8 @@ export fn export_generated(key Ptr[EvpPkey]?, gen_ok Bool) Bytes! {
 
 // The ASN.1 pieces of a PKCS#8 PrivateKeyInfo that key parsing reads.
 type Pkcs8Parts {
-	inner_len, param_type Int
+	inner_len UInt
+	param_type Int
 	alg_oid ConstPtr[Asn1Object]?
 	inner ConstPtr[UInt8]?
 	param ConstPtr[Void]?
@@ -284,12 +289,12 @@ fn ec_kind(key Ptr[EvpPkey]) Int {
 	return kind
 }
 
-fn der_equal(enc Ptr[UInt8]?, enc_len Int, der Bytes, len Int, clear Bool) Bool {
+fn der_equal(enc Ptr[UInt8]?, enc_len UInt, der Bytes, len UInt, clear Bool) Bool {
 	enc_nn := enc
 	if enc_nn == null { return false }
 
 	same := (
-		enc_len >= 0 and enc_len == len
+		enc_len == len
 		and (len == 0 or memcmp(enc_nn.as_const(), bytes_ptr(der), to_csize(len)) == 0)
 	)
 
@@ -320,7 +325,7 @@ fn curve_kind(curve Int) Int {
 
 // Writes the uncompressed encoding of the point d * G on `group` to `buf` (EC_POINT_MAX
 // bytes): its length, or 0.
-fn ec_point_encode(group Ptr[EcGroup], d ConstPtr[Bignum], buf Ptr[Void]) Int {
+fn ec_point_encode(group Ptr[EcGroup], d ConstPtr[Bignum], buf Ptr[Void]) UInt {
 	point := EC_POINT_new(group)
 	if point == null { return 0 }
 
@@ -332,12 +337,12 @@ fn ec_point_encode(group Ptr[EcGroup], d ConstPtr[Bignum], buf Ptr[Void]) Int {
 		)
 	}
 	EC_POINT_free(point)
-	return len.to_int() or 0
+	return len
 }
 
 // Writes the public point of the scalar `d` on the curve `curve` to `buf`: its length,
 // or 0.
-fn ec_public_point(d ConstPtr[Bignum], curve Int, buf Ptr[Void]) Int {
+fn ec_public_point(d ConstPtr[Bignum], curve Int, buf Ptr[Void]) UInt {
 	group := EC_GROUP_new_by_curve_name(to_cint(curve))
 	if group == null { return 0 }
 
@@ -350,7 +355,7 @@ fn ec_public_point(d ConstPtr[Bignum], curve Int, buf Ptr[Void]) Int {
 // the named group. The parameters refer to their key names until the key is built, so
 // the builder and `fromdata` share this frame.
 fn ec_key_from_params(
-	d ConstPtr[Bignum], name_cstr String, point_ptr ConstPtr[Void], point_len Int
+	d ConstPtr[Bignum], name_cstr String, point_ptr ConstPtr[Void], point_len UInt
 ) Ptr[EvpPkey]? {
 	bld := OSSL_PARAM_BLD_new()
 	if bld == null { return null }
@@ -406,7 +411,7 @@ fn ec_pair_with_point(
 	d ConstPtr[Bignum], curve Int, name_cstr String, buf Ptr[Void]
 ) Ptr[EvpPkey]? {
 	point_len := ec_public_point(d, curve, buf)
-	if point_len <= 0 { return null }
+	if point_len == 0 { return null }
 
 	return ec_key_from_params(d, name_cstr, buf.as_const(), point_len)
 }
@@ -420,8 +425,8 @@ fn ec_pair_from_scalar(d ConstPtr[Bignum], curve Int, name_cstr String) Ptr[EvpP
 	return key
 }
 
-fn ec_private_scalar(inner ConstPtr[UInt8], inner_len Int) Ptr[Bignum]? {
-	if inner_len <= 0 { return null }
+fn ec_private_scalar(inner ConstPtr[UInt8], inner_len UInt) Ptr[Bignum]? {
+	if inner_len == 0 { return null }
 
 	ibytes := msrt_bytes_from_ptr(inner, inner_len)
 	scalar := ec_scalar_tlv(ibytes, inner_len)
@@ -433,12 +438,12 @@ fn ec_private_scalar(inner ConstPtr[UInt8], inner_len Int) Ptr[Bignum]? {
 				scalar.content_start, scalar.content_start + scalar.content_len
 			)
 		),
-		to_cint(scalar.content_len),
+		to_cint(scalar.content_len.to_int() or 0),
 		null,
 	)
 }
 
-fn parse_ec_private(inner ConstPtr[UInt8], inner_len, curve Int) ParsedKey {
+fn parse_ec_private(inner ConstPtr[UInt8], inner_len UInt, curve Int) ParsedKey {
 	name_cstr := curve_name_cstr(curve)
 	if name_cstr == null { return no_key() }
 
@@ -461,7 +466,7 @@ fn parse_ec_private(inner ConstPtr[UInt8], inner_len, curve Int) ParsedKey {
 	return ParsedKey(kind: curve_kind(curve), key: k0)
 }
 
-fn rsa_private_valid(key Ptr[EvpPkey], der Bytes, len Int) Bool {
+fn rsa_private_valid(key Ptr[EvpPkey], der Bytes, len UInt) Bool {
 	check := EVP_PKEY_CTX_new(key, null)
 	valid := check != null and EVP_PKEY_check(check) == 1
 	EVP_PKEY_CTX_free(check)
@@ -471,7 +476,7 @@ fn rsa_private_valid(key Ptr[EvpPkey], der Bytes, len Int) Bool {
 	if again == null { return false }
 
 	var enc Ptr[UInt8]? = null
-	n := i2d_PKCS8_PRIV_KEY_INFO(again, pointer_to(enc)).to_int()
+	n := count_of(i2d_PKCS8_PRIV_KEY_INFO(again, pointer_to(enc)).to_int())
 	PKCS8_PRIV_KEY_INFO_free(again)
 	return der_equal(enc, n, der, len, true)
 }
@@ -513,14 +518,14 @@ fn parse_25519_public(v Bytes) ParsedKey {
 }
 
 // The PrivateKeyInfo of a PKCS#8 DER, or null; the DER is copied and the copy wiped.
-fn pkcs8_info(v Bytes, len Int) Ptr[Pkcs8PrivKeyInfo]? {
+fn pkcs8_info(v Bytes, len UInt) Ptr[Pkcs8PrivKeyInfo]? {
 	raw := malloc(to_csize(len))
 	if raw == null { return null }
 
 	void memcpy(raw, bytes_ptr(v), to_csize(len))
 
 	u8 ConstPtr[UInt8] := raw.as_const()
-	info_raw := crypto_d2i_pkcs8(u8, len)
+	info_raw := crypto_d2i_pkcs8(u8, len.to_int() or 0)
 	OPENSSL_cleanse(raw, to_csize(len))
 	free(raw)
 	if info_raw == null { return null }
@@ -552,12 +557,12 @@ fn pkcs8_parts(info Ptr[Pkcs8PrivKeyInfo]) Pkcs8Parts? {
 		)
 	}
 	return Pkcs8Parts(
-		alg_oid: alg_oid, inner: inner, inner_len: inner_len.to_int(),
+		alg_oid: alg_oid, inner: inner, inner_len: count_of(inner_len.to_int()),
 		param_type: param_type.to_int(), param: param
 	)
 }
 
-fn parse_pkcs8_private(v Bytes, len Int) ParsedKey {
+fn parse_pkcs8_private(v Bytes, len UInt) ParsedKey {
 	info := pkcs8_info(v, len)
 	if info == null { return no_key() }
 
@@ -595,7 +600,7 @@ fn parse_ec_parts(parts Pkcs8Parts) ParsedKey {
 	return parse_ec_private(inner, parts.inner_len, curve)
 }
 
-fn rsa_parsed(key Ptr[EvpPkey]?, v Bytes, len Int) ParsedKey {
+fn rsa_parsed(key Ptr[EvpPkey]?, v Bytes, len UInt) ParsedKey {
 	if key == null { return no_key() }
 	if (
 		EVP_PKEY_get_base_id(key).to_int() == EVP_PKEY_RSA
@@ -610,20 +615,20 @@ fn rsa_parsed(key Ptr[EvpPkey]?, v Bytes, len Int) ParsedKey {
 
 // The key of a SubjectPublicKeyInfo DER that is already in canonical form and of a kind
 // this module accepts.
-fn parse_spki_public(v Bytes, vlen Int) ParsedKey {
+fn parse_spki_public(v Bytes, vlen UInt) ParsedKey {
 	raw := malloc(to_csize(vlen))
 	if raw == null { return no_key() }
 
 	void memcpy(raw, bytes_ptr(v), to_csize(vlen))
 
 	u8 ConstPtr[UInt8] := raw.as_const()
-	key_raw := crypto_d2i_pubkey(u8, vlen)
+	key_raw := crypto_d2i_pubkey(u8, vlen.to_int() or 0)
 	free(raw)
 	if key_raw == null { return no_key() }
 
 	key Ptr[EvpPkey] := key_raw
 	var enc Ptr[UInt8]? = null
-	n := i2d_PUBKEY(key, pointer_to(enc)).to_int()
+	n := count_of(i2d_PUBKEY(key, pointer_to(enc)).to_int())
 	kind := spki_kind(key, der_equal(enc, n, v, vlen, false))
 
 	if kind == K_NONE {

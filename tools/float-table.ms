@@ -14,7 +14,7 @@ fn floor_log2_pow10(e Int) Int {
 }
 
 fn bit_length(value BigInt) Int {
-	return value.to_binary().length()
+	return value.to_binary().length().to_int() or 0
 }
 
 // g(k) = floor(10^-k * 2^(125 - floor(log2(10^-k)))) + 1, a 126-bit value.

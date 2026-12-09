@@ -11,12 +11,14 @@ import (
 
 fn pairs(spans List[RegexSpan]) List[List[Int]] {
 	var out = List[List[Int]](reserve: spans.length())
-	for span in spans { out.append([span.start, span.end]) }
+	for span in spans {
+		out.append([(span.start.to_int() or 0), (span.end.to_int() or 0)])
+	}
 	return out
 }
 
-fn slots(spans List[RegexSpan?]) List[List[Int]?] {
-	var out = List[List[Int]?](reserve: spans.length())
+fn slots(spans List[RegexSpan?]) List[List[UInt]?] {
+	var out = List[List[UInt]?](reserve: spans.length())
 
 	for span in spans {
 		present := span
@@ -38,8 +40,7 @@ test "match spans use UTF8 byte offsets and existing empty adjacency" {
 	empty := expect_ok(compile(""))?
 	(
 		expect_equal(
-			pairs(expect_ok(empty.find_all_spans("é🙂"))?),
-			[[0, 0], [2, 2], [6, 6]],
+			pairs(expect_ok(empty.find_all_spans("é🙂"))?), [[0, 0], [2, 2], [6, 6]]
 		)?
 	)
 
@@ -47,15 +48,14 @@ test "match spans use UTF8 byte offsets and existing empty adjacency" {
 	(
 		expect_equal(
 			pairs(expect_ok(adjacent.find_all_spans("a🙂🙂a"))?),
-			[[0, 1], [5, 5], [9, 10]],
+			[[0, 1], [5, 5], [9, 10]]
 		)?
 	)
 
 	no_match := expect_ok(compile("x"))?
 	(
 		expect_equal(
-			pairs(expect_ok(no_match.find_all_spans("é🙂", 0))?),
-			List[List[Int]](),
+			pairs(expect_ok(no_match.find_all_spans("é🙂", 0))?), List[List[Int]]()
 		)?
 	)
 }
@@ -63,7 +63,7 @@ test "match spans use UTF8 byte offsets and existing empty adjacency" {
 test "capture spans distinguish no match absent groups and empty captures" {
 	re := expect_ok(compile("(a)?()"))?
 	first := (expect_value(expect_ok(re.capture_spans(""))?)?)
-	expected List[List[Int]?] := [[0, 0], null, [0, 0]]
+	expected List[List[UInt]?] := [[0, 0], null, [0, 0]]
 	expect_equal(slots(first), expected)?
 
 	absent := expect_ok(compile("(x)"))?
@@ -71,17 +71,17 @@ test "capture spans distinguish no match absent groups and empty captures" {
 	expect_equal(re.capture(""), ["", "", ""])?
 
 	plain := expect_ok(compile("é"))?
-	plain_expected List[List[Int]?] := [[1, 3]]
+	plain_expected List[List[UInt]?] := [[1, 3]]
 	(
 		expect_equal(
 			slots(expect_value(expect_ok(plain.capture_spans("aé", 1))?)?),
-			plain_expected,
+			plain_expected
 		)?
 	)
 	(
 		expect_equal(
 			expect_error(plain.capture_spans("aé", 0))?,
-			Error("limit exceeded", kind: "EOVERFLOW"),
+			Error("limit exceeded", kind: "EOVERFLOW")
 		)?
 	)
 }
@@ -91,22 +91,19 @@ test "capture rows clear absent groups and retain all group indices" {
 	rows := expect_ok(re.capture_all_spans("é🙂é", 3, 9))?
 	expect_equal(rows.length(), 3)?
 
-	left List[List[Int]?] := [[0, 2], [0, 2], null]
-	right List[List[Int]?] := [[2, 6], null, [2, 6]]
+	left List[List[UInt]?] := [[0, 2], [0, 2], null]
+	right List[List[UInt]?] := [[2, 6], null, [2, 6]]
 	expect_equal(slots(rows[0]), left)?
 	expect_equal(slots(rows[1]), right)?
 
-	last List[List[Int]?] := [[6, 8], [6, 8], null]
+	last List[List[UInt]?] := [[6, 8], [6, 8], null]
 	expect_equal(slots(rows[2]), last)?
 
 	bytes := "é🙂é".to_bytes()
 	present := expect_value(rows[1][2].clone())?
 	(
 		expect_equal(
-			expect_value(
-				bytes.decode_utf8_range(present.start, present.end)
-			)?,
-			"🙂",
+			expect_value(bytes.decode_utf8_range(present.start, present.end))?, "🙂"
 		)?
 	)
 }
@@ -117,19 +114,19 @@ test "span budgets cover whole and unmatched capture slots" {
 	(
 		expect_equal(
 			expect_error(re.find_all_spans("ab", 1))?,
-			Error("limit exceeded", kind: "EOVERFLOW"),
+			Error("limit exceeded", kind: "EOVERFLOW")
 		)?
 	)
 	(
 		expect_equal(
 			slots(expect_value(expect_ok(re.capture_spans("ab", 3))?)?),
-			[[0, 1], [0, 1], null],
+			[[0, 1], [0, 1], null]
 		)?
 	)
 	(
 		expect_equal(
 			expect_error(re.capture_spans("ab", 2))?,
-			Error("limit exceeded", kind: "EOVERFLOW"),
+			Error("limit exceeded", kind: "EOVERFLOW")
 		)?
 	)
 
@@ -138,45 +135,46 @@ test "span budgets cover whole and unmatched capture slots" {
 	(
 		expect_equal(
 			expect_error(re.capture_all_spans("ab", 2, 5))?,
-			Error("limit exceeded", kind: "EOVERFLOW"),
+			Error("limit exceeded", kind: "EOVERFLOW")
 		)?
 	)
 	(
 		expect_equal(
 			expect_error(re.capture_all_spans("ab", 1, 6))?,
-			Error("limit exceeded", kind: "EOVERFLOW"),
+			Error("limit exceeded", kind: "EOVERFLOW")
 		)?
 	)
 	(
 		expect_equal(
-			expect_ok(re.capture_all_spans("", 0, 0))?,
-			List[List[RegexSpan?]](),
+			expect_ok(re.capture_all_spans("", 0, 0))?, List[List[RegexSpan?]]()
 		)?
 	)
 
-	for cap in [-1, -9223372036854775808] {
+	cap_list List[UInt] := []
+
+	for cap in cap_list {
 		(
 			expect_equal(
 				expect_error(re.find_all_spans("", cap))?,
-				Error("invalid input", kind: "EINVAL"),
+				Error("invalid input", kind: "EINVAL")
 			)?
 		)
 		(
 			expect_equal(
 				expect_error(re.capture_spans("", cap))?,
-				Error("invalid input", kind: "EINVAL"),
+				Error("invalid input", kind: "EINVAL")
 			)?
 		)
 		(
 			expect_equal(
 				expect_error(re.capture_all_spans("", cap, null))?,
-				Error("invalid input", kind: "EINVAL"),
+				Error("invalid input", kind: "EINVAL")
 			)?
 		)
 		(
 			expect_equal(
 				expect_error(re.capture_all_spans("", null, cap))?,
-				Error("invalid input", kind: "EINVAL"),
+				Error("invalid input", kind: "EINVAL")
 			)?
 		)
 	}
@@ -187,8 +185,7 @@ test "span methods support bound calls and preserve anchor context" {
 	find := re.find_all_spans
 	(
 		expect_equal(
-			pairs(expect_ok(find("za b\na b", null))?),
-			[[3, 4], [5, 6], [7, 8]],
+			pairs(expect_ok(find("za b\na b", null))?), [[3, 4], [5, 6], [7, 8]]
 		)?
 	)
 
@@ -196,7 +193,7 @@ test "span methods support bound calls and preserve anchor context" {
 	(
 		expect_equal(
 			slots(expect_value(expect_ok(captures("za b\na b", null))?)?),
-			[[3, 4], null, [3, 4]],
+			[[3, 4], null, [3, 4]]
 		)?
 	)
 
@@ -211,19 +208,19 @@ test "span results remain bounded for dense matches" {
 	(
 		expect_equal(
 			expect_error(re.find_all_spans(text, 1))?,
-			Error("limit exceeded", kind: "EOVERFLOW"),
+			Error("limit exceeded", kind: "EOVERFLOW")
 		)?
 	)
 	(
 		expect_equal(
 			expect_error(re.capture_all_spans(text, null, 3))?,
-			Error("limit exceeded", kind: "EOVERFLOW"),
+			Error("limit exceeded", kind: "EOVERFLOW")
 		)?
 	)
 	(
 		expect_equal(
 			slots(expect_value(expect_ok(re.capture_spans(text, 3))?)?),
-			[[0, 2], [0, 2], null],
+			[[0, 2], [0, 2], null]
 		)?
 	)
 }

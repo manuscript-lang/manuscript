@@ -31,13 +31,13 @@ export fn main() Int {
 	i6 := i5
 	say(f"i6 = {i6}")
 
-	i7 := l4.length()
+	i7 := (l4.length().to_int() or 0)
 	say(f"i7 = {i7}")
 
 	s8 := (f"{(469085 + i5)}:" + "line\nbreak").lower()
 	say(f"s8 = [{s8}]")
 
-	s9 := s8.clone()
+	s9 := s8
 	say(f"s9 = [{s9}]")
 
 	if true {

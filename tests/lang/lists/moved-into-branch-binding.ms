@@ -6,10 +6,10 @@ import expect_equal from "@std/test/test.ms"
 // inside a
 // branch: the branch binding owns the list and releases it where the branch ends, and the
 // path that skips the branch releases what the outer variable still holds.
-fn rebound(c Int) Int {
+fn rebound(c Int) UInt {
 	var outer = ["a"]
 	var carried = outer
-	var seen = 0
+	var seen UInt = 0
 
 	if c == 0 {
 		outer = carried
@@ -33,7 +33,7 @@ fn rebound_nested(c Int) Int {
 		outer = carried
 
 		var kept = outer
-		seen = kept.length()
+		seen = kept.length().to_int() or 0
 	} else {
 		seen = -1
 	}

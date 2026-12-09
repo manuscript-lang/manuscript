@@ -16,8 +16,8 @@ export CURLUPART_HOST := 5
 export CURLUPART_PORT := 6
 export CURLUPART_PATH := 7
 export CURLUPART_QUERY := 8
-export CURLU_DEFAULT_PORT := 1
-CURLU_PATH_AS_IS := 16
+export CURLU_DEFAULT_PORT UInt := 1
+CURLU_PATH_AS_IS UInt := 16
 
 extern fn curl_url() Ptr[Void]?
 
@@ -45,7 +45,7 @@ fn terminated(b Bytes) Bytes {
 	return out.build()
 }
 
-fn url_part(raw ConstPtr[Void], which, flags Int) String {
+fn url_part(raw ConstPtr[Void], which Int, flags UInt) String {
 	var out Ptr[UInt8]? = null
 	rc := curl_url_get(raw, to_cint(which), pointer_to(out), to_cuint(flags))
 	p := out
@@ -55,7 +55,7 @@ fn url_part(raw ConstPtr[Void], which, flags Int) String {
 		return ""
 	}
 
-	n := strlen(p.as_const()).to_int() or 0
+	n := strlen(p.as_const())
 	text := msrt_bytes_from_ptr(p.as_const(), n).decode_utf8() or ""
 	curl_free(p)
 	return text
@@ -133,7 +133,7 @@ export fn http_url_resolve(base HttpUrl, location Bytes) HttpUrl? {
 
 // One part of the URL as text, "" when absent: `which` is a `CURLUPART_*` value and
 // `flags` may add `CURLU_DEFAULT_PORT`.
-export fn http_url_part(url HttpUrl, which, flags Int) String {
+export fn http_url_part(url HttpUrl, which Int, flags UInt) String {
 	raw := url.raw
 	if raw == null { return "" }
 

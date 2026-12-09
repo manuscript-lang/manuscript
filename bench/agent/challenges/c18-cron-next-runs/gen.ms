@@ -54,7 +54,7 @@ fn days_in_month(year, month Int) Int {
 	return if month == 4 or month == 6 or month == 9 or month == 11 { 30 } else { 31 }
 }
 
-fn pad(n, width Int) String => f"{n}".pad_start(width, "0")
+fn pad(n Int, width UInt) String => f"{n}".pad_start(width, "0")
 
 // `YYYY-MM-DD HH:MM` for a count of minutes since the epoch, with `sep` between date and time.
 fn stamp(minutes Int, sep String) String {
@@ -166,7 +166,7 @@ fn solve(s String) String {
 			continue
 		}
 
-		count := t[1].parse_int() or 0
+		count := (t[1].parse_int() or 0).to_uint64() or 0
 		var sets = List[List[Int]]()
 		var bad = ""
 		var k = 0

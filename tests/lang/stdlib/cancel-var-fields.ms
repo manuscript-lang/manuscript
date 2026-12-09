@@ -11,7 +11,7 @@ fn tick() Void! {
 
 type Inner {
 	tags List[String]
-	weights Map[String, Int]
+	weights Map[String, UInt]
 }
 
 type Outer {
@@ -31,17 +31,15 @@ fn var Outer.touch(key String) Void! {
 	tick()?
 	self.history.append(
 		Inner(
-			tags: self.inner.tags.clone(),
-			weights: self.inner.weights.clone(),
+			tags: self.inner.tags.clone(), weights: self.inner.weights.clone()
 		)
 	)
 }
 
 fn fresh(title String) Outer {
 	return Outer(
-		inner: Inner(tags: [], weights: Map[String, Int]()),
-		history: [],
-		title: title.clone(),
+		inner: Inner(tags: [], weights: Map[String, UInt]()), history: [],
+		title: title.clone()
 	)
 }
 
@@ -53,7 +51,7 @@ test "nested var methods through two levels of fields" {
 	expect_equal(o.history.length(), 3)?
 }
 
-fn consume(move o Outer) Int! {
+fn consume(move o Outer) UInt! {
 	tick()?
 
 	var n = o.history.length()
@@ -90,7 +88,7 @@ test "a field moved out of a var parameter then returned" {
 	expect_equal(got.tags.length(), 2)?
 }
 
-fn swap(var a Outer, var b Outer) Void! {
+fn swap(var a, b Outer) Void! {
 	tick()?
 
 	held := a.inner.clone()

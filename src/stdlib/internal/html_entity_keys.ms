@@ -561,6 +561,6 @@ ENTITY_KEYS := [
 ]
 
 // The key of table row `row`.
-export fn entity_key(row Int) Int {
+export fn entity_key(row UInt) Int {
 	return ENTITY_KEYS[row]
 }

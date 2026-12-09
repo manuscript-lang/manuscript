@@ -31,7 +31,7 @@ export fn main() Int {
 	b8 := false
 	say(f"b8 = {b8}")
 
-	i9 := (l4.length() * ((i3 % i3) + (i3 - 7)))
+	i9 := ((l4.length().to_int() or 0) * ((i3 % i3) + (i3 - 7)))
 	say(f"i9 = {i9}")
 
 	s10 := (s1 + ("naïve" + "quote\"d").replace(s1, s1))

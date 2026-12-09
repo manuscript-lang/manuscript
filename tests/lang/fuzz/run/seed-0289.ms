@@ -24,7 +24,7 @@ fn fib(n Int) Int {
 	return a
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 

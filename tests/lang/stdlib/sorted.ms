@@ -38,7 +38,7 @@ test "string keys order lexicographically" {
 
 	for word in ["pear", "apple", "fig"] {
 		size := word.length()
-		map.add(word, size)
+		map.add(word, size.to_int() or 0)
 	}
 
 	expect_equal(copied(map.keys()), ["apple", "fig", "pear"])?

@@ -1,6 +1,6 @@
 // conform: tags=diagnostics
 // conform: phase=check
-export fn main() Int {
+export fn main() UInt {
 	values := [1, 2]
 	values.insert(3, 9)
 	return values.length()

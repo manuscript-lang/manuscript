@@ -222,7 +222,7 @@ export fn strip_ansi(text String) String {
 
 	cs := text.chars()
 	var out = ""
-	var at = 0
+	var at UInt = 0
 
 	while at < cs.length() {
 		if cs[at] == esc {
@@ -243,16 +243,16 @@ export fn strip_ansi(text String) String {
 
 // The number of terminal columns `text` occupies, ignoring escape sequences. Any other
 // control character returns EBADMSG.
-export fn visible_width(text String) Int! {
+export fn visible_width(text String) UInt! {
 	return strip_ansi(text).display_width()
 }
 
-fn char_width(c String) Int {
+fn char_width(c String) UInt {
 	return c.display_width().get_or(1)
 }
 
 // The end of a CSI sequence that starts at `at`, or `at` when it is incomplete.
-fn csi_end(cs List[String], at Int) Int {
+fn csi_end(cs List[String], at UInt) UInt {
 	count := cs.length()
 	var j = at + 2
 	while j < count and "0123456789:;<=>?".contains(cs[j]) {
@@ -268,7 +268,7 @@ fn csi_end(cs List[String], at Int) Int {
 
 // The end of an OSC sequence that starts at `at` and ends in BEL or ST, or `at` when it
 // is incomplete.
-fn osc_end(cs List[String], at Int) Int {
+fn osc_end(cs List[String], at UInt) UInt {
 	count := cs.length()
 	var j = at + 2
 
@@ -289,7 +289,7 @@ fn osc_end(cs List[String], at Int) Int {
 // The index just past the escape sequence that starts at `at` in `cs`, or `at` when
 // what follows the escape character is not a complete sequence. The grammar is the one
 // `strip_ansi` removes: CSI, OSC ending in BEL or ST, and two-byte escapes.
-fn escape_end(cs List[String], at Int) Int {
+fn escape_end(cs List[String], at UInt) UInt {
 	if at + 1 >= cs.length() { return at }
 
 	kind := cs[at + 1]
@@ -305,7 +305,7 @@ fn escape_end(cs List[String], at Int) Int {
 }
 
 // The text of `cs` from `at` up to `end`.
-fn joined_chars(cs List[String], at, end Int) String {
+fn joined_chars(cs List[String], at, end UInt) String {
 	var text = ""
 	for k in at..end {
 		text += cs[k]
@@ -325,12 +325,12 @@ fn track_style(active, sequence String) String {
 }
 
 // Wraps one line into rows of at most `room` columns, appending them to `out`.
-fn wrap_line(line String, room Int, var out List[String]) Void {
+fn wrap_line(line String, room UInt, var out List[String]) Void {
 	cs := line.chars()
 	var row = ""
-	var used = 0
+	var used UInt = 0
 	var active = ""
-	var at = 0
+	var at UInt = 0
 
 	while at < cs.length() {
 		c := cs[at]
@@ -367,8 +367,10 @@ characters. Escape sequences stay with the text they style: a row that breaks in
 reset and the next row repeats the active color and style sequences. Other sequences, such as window titles
 and hyperlinks, are kept whole and count for no columns. A `width` below 1 is treated as 1.
 */
-export fn wrap_text(text String, width Int) List[String] {
-	room := if width < 1 { 1 } else { width }
+export fn wrap_text(text String, width UInt) List[String] {
+	var room = width
+	if room == 0 { room = 1 }
+
 	var out = List[String]()
 	for line in text.split("\n") {
 		wrap_line(line, room, out)
@@ -378,14 +380,16 @@ export fn wrap_text(text String, width Int) List[String] {
 
 // Cuts the single line `text` to at most `width` visible columns, keeping escape
 // sequences and ending a styled cut with a reset.
-export fn truncate_text(text String, width Int) String {
-	room := if width < 1 { 1 } else { width }
+export fn truncate_text(text String, width UInt) String {
+	var room = width
+	if room == 0 { room = 1 }
+
 	first_line := text.split("\n")[0]
 	cs := first_line.chars()
 	var row = ""
-	var used = 0
+	var used UInt = 0
 	var active = ""
-	var at = 0
+	var at UInt = 0
 
 	while at < cs.length() {
 		c := cs[at]

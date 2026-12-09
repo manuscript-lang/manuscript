@@ -13,7 +13,7 @@ fn main() Void! {
 	priv := ec_generate(Curve.P256)?
 	pubk := public_key_der(priv)?
 	esig := ecdsa_sign(priv, HashAlgorithm.Sha256, msg)?
-	var n = 0
+	var n UInt = 0
 
 	for i in 0..20 {
 		if verify(key, msg, sig) { n += 1 }

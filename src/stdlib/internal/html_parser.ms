@@ -9,21 +9,25 @@ import (
 	K_DOCUMENT, K_MARKER, NS_HTML, NS_MATH from "@std/internal/html_consts.ms",
 )
 
+// A position or id that is absent.
+export NONE UInt := 18446744073709551615
+
 // The tree is stored as flat arrays indexed by node id: node 0 is the formatting-list
 // marker and node 1 the document. The open elements (`oe`) and the active formatting
 // elements (`afe`) are lists of node ids. An element's name is its atom (see the
 // generated tables), or its `data` text when the tag is not a known atom.
 export type Parser {
 	src Bytes
-	size, max_open Int
+	size, max_open UInt
 	exceeded Bool = false
 	// Tokenizer state.
 	eof Bool = false
-	raw_start, raw_end, data_start, data_end, tt, pk_s, pk_e, pv_s, pv_e, attr_n Int = 0
-	attr_ks List[Int] = []
-	attr_ke List[Int] = []
-	attr_vs List[Int] = []
-	attr_ve List[Int] = []
+	raw_start, raw_end, data_start, data_end, pk_s, pk_e, pv_s, pv_e, attr_n UInt = 0
+	tt Int = 0
+	attr_ks List[UInt] = []
+	attr_ke List[UInt] = []
+	attr_vs List[UInt] = []
+	attr_ve List[UInt] = []
 	raw_tag Int = 0
 	raw_name Bytes = Bytes(values: [])
 	text_is_raw, convert_nul, allow_cdata Bool = false
@@ -31,7 +35,7 @@ export type Parser {
 	// attributes are the first `tok_n` entries of the three lists.
 	tok_ty, tok_atom Int = 0
 	tok_data String = ""
-	tok_n Int = 0
+	tok_n UInt = 0
 	tok_keys List[String] = []
 	tok_vals List[String] = []
 	tok_nss List[String] = []
@@ -41,24 +45,24 @@ export type Parser {
 	atom List[Int] = [0, 0]
 	data List[String] = ["", ""]
 	ns List[Int] = [0, 0]
-	parent List[Int] = [-1, -1]
-	first List[Int] = [-1, -1]
-	last List[Int] = [-1, -1]
-	prev List[Int] = [-1, -1]
-	next List[Int] = [-1, -1]
-	attr_start List[Int] = [0, 0]
-	attr_count List[Int] = [0, 0]
+	parent List[UInt] = [NONE, NONE]
+	first List[UInt] = [NONE, NONE]
+	last List[UInt] = [NONE, NONE]
+	prev List[UInt] = [NONE, NONE]
+	next List[UInt] = [NONE, NONE]
+	attr_start List[UInt] = [0, 0]
+	attr_count List[UInt] = [0, 0]
 	akey List[String] = []
 	aval List[String] = []
 	ans List[String] = []
 	// Open elements. For each entry, `oe_p` and `oe_stop` hold the index plus one of
 	// the nearest open `p` and of the nearest button-scope boundary at or below that
 	// entry (0 for none), so "is a `p` open in button scope" needs no stack walk.
-	oe List[Int] = []
-	oe_p List[Int] = []
-	oe_stop List[Int] = []
-	afe List[Int] = []
-	head, form Int = -1
+	oe List[UInt] = []
+	oe_p List[UInt] = []
+	oe_stop List[UInt] = []
+	afe List[UInt] = []
+	head, form UInt = NONE
 	frameset_ok Bool = true
 	template_stack List[Int] = []
 	im Int = 0
@@ -72,7 +76,7 @@ export type Parser {
 }
 
 // The name of an element node.
-export fn tag_name(p Parser, n Int) String {
+export fn tag_name(p Parser, n UInt) String {
 	a := p.atom[n]
 	if a != 0 { return atom_name(a) }
 
@@ -85,39 +89,39 @@ export fn tok_name(p Parser) String {
 	return p.tok_data.clone()
 }
 
-export fn alloc(var p Parser, kind, atom Int, data String) Int {
+export fn alloc(var p Parser, kind, atom Int, data String) UInt {
 	id := p.kind.length()
 	p.kind.append(kind)
 	p.atom.append(atom)
 	p.data.append(data.clone())
 	p.ns.append(0)
-	p.parent.append(-1)
-	p.first.append(-1)
-	p.last.append(-1)
-	p.prev.append(-1)
-	p.next.append(-1)
+	p.parent.append(NONE)
+	p.first.append(NONE)
+	p.last.append(NONE)
+	p.prev.append(NONE)
+	p.next.append(NONE)
 	p.attr_start.append(p.akey.length())
 	p.attr_count.append(0)
 	return id
 }
 
-// Links `child` before `old` under `parent`; `old` of -1 appends.
-export fn insert_before(var p Parser, parent, child, old Int) Void {
-	var before = p.last[parent]
-	var after = -1
+// Links `child` before `old` under `parent`; `old` of `NONE` appends.
+export fn insert_before(var p Parser, parent, child, old UInt) Void {
+	var before UInt = p.last[parent]
+	var after UInt = NONE
 
-	if old >= 0 {
+	if old != NONE {
 		before = p.prev[old]
 		after = old
 	}
 
-	if before >= 0 {
+	if before != NONE {
 		p.next[before] = child
 	} else {
 		p.first[parent] = child
 	}
 
-	if after >= 0 {
+	if after != NONE {
 		p.prev[after] = child
 	} else {
 		p.last[parent] = child
@@ -128,29 +132,29 @@ export fn insert_before(var p Parser, parent, child, old Int) Void {
 	p.next[child] = after
 }
 
-export fn append_child(var p Parser, parent, child Int) Void {
-	insert_before(p, parent, child, -1)
+export fn append_child(var p Parser, parent, child UInt) Void {
+	insert_before(p, parent, child, NONE)
 }
 
-export fn remove_child(var p Parser, parent, child Int) Void {
+export fn remove_child(var p Parser, parent, child UInt) Void {
 	before := p.prev[child]
 	after := p.next[child]
 	if p.first[parent] == child { p.first[parent] = after }
-	if after >= 0 { p.prev[after] = before }
+	if after != NONE { p.prev[after] = before }
 	if p.last[parent] == child { p.last[parent] = before }
-	if before >= 0 { p.next[before] = after }
-	p.parent[child] = -1
-	p.prev[child] = -1
-	p.next[child] = -1
+	if before != NONE { p.next[before] = after }
+	p.parent[child] = NONE
+	p.prev[child] = NONE
+	p.next[child] = NONE
 }
 
-export fn detach(var p Parser, child Int) Void {
+export fn detach(var p Parser, child UInt) Void {
 	pp := p.parent[child]
-	if pp >= 0 { remove_child(p, pp, child) }
+	if pp != NONE { remove_child(p, pp, child) }
 }
 
-export fn reparent_children(var p Parser, dst, src Int) Void {
-	while p.first[src] >= 0 {
+export fn reparent_children(var p Parser, dst, src UInt) Void {
+	while p.first[src] != NONE {
 		child := p.first[src]
 		remove_child(p, src, child)
 		append_child(p, dst, child)
@@ -158,7 +162,7 @@ export fn reparent_children(var p Parser, dst, src Int) Void {
 }
 
 // A copy of the node's type, atom, name and attributes (not its namespace).
-export fn clone_node(var p Parser, n Int) Int {
+export fn clone_node(var p Parser, n UInt) UInt {
 	id := alloc(p, p.kind[n], p.atom[n], p.data[n].clone())
 	start := p.attr_start[n]
 	count := p.attr_count[n]
@@ -173,14 +177,14 @@ export fn clone_node(var p Parser, n Int) Int {
 	return id
 }
 
-export fn oe_top(p Parser) Int {
+export fn oe_top(p Parser) UInt {
 	n := p.oe.length()
-	if n == 0 { return -1 }
+	if n == 0 { return NONE }
 
 	return p.oe[n - 1]
 }
 
-export fn top(p Parser) Int {
+export fn top(p Parser) UInt {
 	n := p.oe.length()
 	if n == 0 { return 1 }
 
@@ -199,20 +203,20 @@ export fn oe_top_atom(p Parser) Int {
 }
 
 // Computes the scope marks of open element `i` from the entry below it.
-export fn mark(var p Parser, i Int) Void {
+export fn mark(var p Parser, i UInt) Void {
 	n := p.oe[i]
 	html := p.ns[n] == NS_HTML
 	a := p.atom[n]
-	var below_p = 0
-	var below_stop = 0
+	var below_p UInt = 0
+	var below_stop UInt = 0
 
 	if i > 0 {
 		below_p = p.oe_p[i - 1]
 		below_stop = p.oe_stop[i - 1]
 	}
 
-	var pp = below_p
-	var stop = below_stop
+	var pp UInt = below_p
+	var stop UInt = below_stop
 	if html and a == A_P { pp = i + 1 }
 	if (html and a == A_BUTTON) or stop_atom(p.ns[n], a) { stop = i + 1 }
 
@@ -225,7 +229,7 @@ export fn mark(var p Parser, i Int) Void {
 	}
 }
 
-export fn oe_remark(var p Parser, start Int) Void {
+export fn oe_remark(var p Parser, start UInt) Void {
 	while p.oe_p.length() > start {
 		p.oe_p.pop()
 		p.oe_stop.pop()
@@ -236,20 +240,20 @@ export fn oe_remark(var p Parser, start Int) Void {
 	}
 }
 
-export fn oe_push(var p Parser, n Int) Void {
+export fn oe_push(var p Parser, n UInt) Void {
 	p.oe.append(n)
 	mark(p, p.oe.length() - 1)
 }
 
-export fn oe_pop(var p Parser) Int {
-	if p.oe.is_empty() { return -1 }
+export fn oe_pop(var p Parser) UInt {
+	if p.oe.is_empty() { return NONE }
 
 	p.oe_p.pop()
 	p.oe_stop.pop()
-	return p.oe.pop() or (-1)
+	return p.oe.pop() or NONE
 }
 
-export fn oe_truncate(var p Parser, len Int) Void {
+export fn oe_truncate(var p Parser, len UInt) Void {
 	while p.oe.length() > len {
 		p.oe.pop()
 		p.oe_p.pop()
@@ -257,58 +261,56 @@ export fn oe_truncate(var p Parser, len Int) Void {
 	}
 }
 
-export fn oe_insert(var p Parser, at, n Int) Void {
+export fn oe_insert(var p Parser, at, n UInt) Void {
 	p.oe.insert(at, n)
 	oe_remark(p, at)
 }
 
-export fn oe_set(var p Parser, i, n Int) Void {
+export fn oe_set(var p Parser, i, n UInt) Void {
 	p.oe[i] = n
 	oe_remark(p, i)
 }
 
-export fn oe_remove(var p Parser, n Int) Void {
+export fn oe_remove(var p Parser, n UInt) Void {
 	i := oe_index(p, n)
 
-	if i >= 0 {
+	if i != NONE {
 		p.oe.remove(i)
 		oe_remark(p, i)
 	}
 }
 
-// The position of the last occurrence of `n` in the open elements, or -1.
-export fn oe_index(p Parser, n Int) Int {
-	var i = p.oe.length() - 1
+// The position of the last occurrence of `n` in the open elements, or `NONE`.
+export fn oe_index(p Parser, n UInt) UInt {
+	var i UInt = p.oe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
 		if p.oe[i] == n { return i }
-
-		i -= 1
 	}
 
-	return -1
+	return NONE
 }
 
-export fn afe_index(p Parser, n Int) Int {
-	var i = p.afe.length() - 1
+export fn afe_index(p Parser, n UInt) UInt {
+	var i UInt = p.afe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
 		if p.afe[i] == n { return i }
-
-		i -= 1
 	}
 
-	return -1
+	return NONE
 }
 
-export fn afe_remove(var p Parser, n Int) Void {
+export fn afe_remove(var p Parser, n UInt) Void {
 	i := afe_index(p, n)
-	if i >= 0 { p.afe.remove(i) }
+	if i != NONE { p.afe.remove(i) }
 }
 
-export fn afe_truncate_pop(var p Parser) Int {
+export fn afe_truncate_pop(var p Parser) UInt {
 	r := p.afe.pop()
-	return r or (-1)
+	return r or NONE
 }
 
 // Whether an HTML element with the atom is open.
@@ -319,7 +321,7 @@ export fn oe_contains(p Parser, atom Int) Bool {
 	return false
 }
 
-export fn is_special_element(p Parser, n Int) Bool {
+export fn is_special_element(p Parser, n UInt) Bool {
 	a := p.atom[n]
 	v := p.ns[n]
 	if v == NS_HTML { return is_special_atom(a) }

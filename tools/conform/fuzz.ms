@@ -24,7 +24,7 @@ import (
 	list_expr,
 	safe_int,
 	str_expr from "./fuzz_expr.ms",
-	Rng, below, chance, pick, range, rng_new from "./fuzz_rng.ms",
+	Rng, below, chance, index_below, pick, range, rng_new from "./fuzz_rng.ms",
 	sorted_unique from "./tags.ms",
 )
 
@@ -37,7 +37,7 @@ export type Generated {
 HELPER_FACT String := "fn fact(n Int) Int {\n    if n <= 1 {\n        return 1\n    }\n    return n * fact(n - 1)\n}\n"
 HELPER_FIB String := "fn fib(n Int) Int {\n    var a = 0\n    var b = 1\n    var i = 0\n    while i < n {\n        next := a + b\n        a = b\n        b = next\n        i += 1\n    }\n    return a\n}\n"
 HELPER_GCD String := "fn gcd(a Int, b Int) Int {\n    if b == 0 {\n        return a\n    }\n    return gcd(b, a % b)\n}\n"
-HELPER_COLLATZ String := "fn collatz(start Int) Int {\n    var n = start\n    var steps = 0\n    while n != 1 {\n        if n % 2 == 0 {\n            n = n / 2\n        } else {\n            n = 3 * n + 1\n        }\n        steps += 1\n    }\n    return steps\n}\n"
+HELPER_COLLATZ String := "fn collatz(start UInt) Int {\n    var n = start\n    var steps = 0\n    while n != 1 {\n        if n % 2 == 0 {\n            n = n / 2\n        } else {\n            n = 3 * n + 1\n        }\n        steps += 1\n    }\n    return steps\n}\n"
 // Statements that are each rejected by the checker, to splice into a valid program.
 TYPE_ERRORS List[String] := [
 	"    bad Int := \"text\"", "    bad := 1 + \"one\"",
@@ -57,7 +57,7 @@ fn say_line(name String) String {
 
 fn statement(var g Gen) Void {
 	statement_body(g)
-	g.bounds.append(g.out.length())
+	g.bounds.append(g.out.length().to_int() or 0)
 }
 
 fn int_statement(var g Gen) Void {
@@ -163,7 +163,7 @@ fn loop_statement(var g Gen) Void {
 
 	if g.lists.is_empty() { return }
 
-	l := g.lists[below(g.rng, g.lists.length())].clone()
+	l := g.lists[index_below(g.rng, g.lists.length())].clone()
 	g.out.append(f"    var {name} = 0")
 	g.out.append(f"    for x in {l.name} " + "{")
 	g.out.append("        if x % 2 == 0 {")
@@ -263,10 +263,10 @@ fn fault_statement(var g Gen) Void {
 		g.out.append(f"    {big} := [1, 2, 3]")
 		g.out.append("    say(f\"" + braced(f"{big}[{3 + k}]") + "\")")
 	} else {
-		l := g.lists[below(g.rng, g.lists.length())].clone()
+		l := g.lists[index_below(g.rng, g.lists.length())].clone()
 		g.out.append(
 			"    say(f\"" + braced(
-				f"{l.name}[{l.items.length() + k}]"
+				f"{l.name}[{(l.items.length().to_int() or 0) + k}]"
 			) + "\")"
 		)
 	}
@@ -308,9 +308,13 @@ export fn type_error(seed Int) Generated {
 	count := 2 + below(g.rng, 6)
 	for _index in 0..count { statement(g) }
 
-	at := if not g.bounds.is_empty() { g.bounds[below(g.rng, g.bounds.length())] } else { 0 }
+	at := if not g.bounds.is_empty() {
+		g.bounds[index_below(g.rng, g.bounds.length())]
+	} else {
+		0
+	}
 	error := pick(g.rng, TYPE_ERRORS)
-	g.out.insert(at, error.clone())
+	g.out.insert(at.to_uint64() or 0, error.clone())
 	g.tags.append("diagnostics")
 	g.tags.append("types")
 	return assemble(g, seed)
@@ -318,8 +322,8 @@ export fn type_error(seed Int) Generated {
 
 // `line` without its first `text`.
 fn without_first(line, text String) String {
-	at := line.index_of(text) or (-1)
-	if at < 0 { return line.clone() }
+	at := line.index_of(text)
+	if at == null { return line.clone() }
 
 	return line.slice(0, at) + line.slice(at + text.length(), line.length())
 }
@@ -331,7 +335,7 @@ fn mutate(var rng Rng, line String, which Int) String {
 	if which == 0 { return "" }
 
 	if which == 1 and not chars.is_empty() {
-		skip := below(rng, chars.length())
+		skip := index_below(rng, chars.length())
 		return (0..chars.length()).filter(index => index != skip).map(
 			index => chars[index].clone()
 		).join("")
@@ -348,7 +352,7 @@ fn mutate(var rng Rng, line String, which Int) String {
 }
 
 // The index of the first line of `main`'s body.
-fn body_start(lines List[String]) Int {
+fn body_start(lines List[String]) UInt {
 	for index in 0..lines.length() {
 		if lines[index].starts_with("export fn main") { return index + 1 }
 	}
@@ -367,7 +371,7 @@ export fn syntax_error(seed Int) Generated {
 	lines.pop()
 
 	start := body_start(lines.clone())
-	at := start + below(rng, lines.length() - start)
+	at := start + index_below(rng, lines.length() - start)
 	lines[at] = mutate(rng, lines[at].clone(), below(rng, 9))
 	return Generated(
 		source: lines.join("\n") + "\n",

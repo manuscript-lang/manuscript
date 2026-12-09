@@ -7,6 +7,9 @@ import (
 	Reader, csv_reader from "@std/internal/csv_reader.ms",
 )
 
+// A position or id that is absent.
+NO_POS UInt := 18446744073709551615
+
 // Delimiter and line ending for parsing or writing CSV, and the row and cell bounds
 // for `parse`. Invalid values return an `Error` with kind `EINVAL`.
 export type CsvOptions {
@@ -16,9 +19,9 @@ export type CsvOptions {
 	// both.
 	line_ending String = "\n"
 	// Maximum rows `parse` returns; null adds no row budget.
-	max_rows Int? = null
+	max_rows UInt? = null
 	// Maximum cells `parse` returns across all rows; null adds no cell budget.
-	max_cells Int? = null
+	max_cells UInt? = null
 }
 
 // A reader over `text`, or the error of invalid options.
@@ -38,14 +41,10 @@ fn open_reader(text String, options CsvOptions) Reader! {
 export fn parse(text String, options CsvOptions = CsvOptions()) List[List[String]]! {
 	rows_budget := budget(options.max_rows)
 	cells_budget := budget(options.max_cells)
-	if rows_budget < 0 or cells_budget < 0 {
-		return error(Error("CSV: invalid input", kind: "EINVAL"))
-	}
-
 	var reader = open_reader(text, options)?
 	var rows = List[List[String]]()
-	var cells = 0
-	var row = List[String]()
+	var cells UInt = 0
+	var row List[String] = []
 
 	while true {
 		row = []
@@ -75,18 +74,14 @@ export fn parse(text String, options CsvOptions = CsvOptions()) List[List[String
 // cells before it were visited.
 export fn each_cell(
 	text String,
-	f fn(Int, Int, String) Void,
+	f fn(UInt, UInt, String) Void,
 	options CsvOptions = CsvOptions()
 ) Void! {
 	rows_budget := budget(options.max_rows)
 	cells_budget := budget(options.max_cells)
-	if rows_budget < 0 or cells_budget < 0 {
-		return error(Error("CSV: invalid input", kind: "EINVAL"))
-	}
-
 	var reader = open_reader(text, options)?
-	var rows = 0
-	var cells = 0
+	var rows UInt = 0
+	var cells UInt = 0
 
 	while true {
 		record := reader.read_record(rows, f)
@@ -105,13 +100,12 @@ export fn each_cell(
 	}
 }
 
-// The budget as a count: no budget is the largest `Int`, and a negative budget stays
-// negative.
-fn budget(limit Int?) Int {
+// The budget as a count: no budget is the largest `UInt`.
+fn budget(limit UInt?) UInt {
 	value := limit
 	if value != null { return value }
 
-	return 9223372036854775807
+	return 18446744073709551615
 }
 
 // Delimiter: one ASCII scalar other than quote, CR, LF or NUL. Line ending: LF or CRLF.
@@ -134,15 +128,18 @@ fn check_options(options CsvOptions) Void! {
 }
 
 // The next position of one byte value at or after a cursor, searched again only once
-// passed.
+// passed. It is stored plus one, so 0 means nothing is cached yet.
 type ByteScan {
 	byte UInt8
-	at Int
+	at UInt
 }
 
-fn var ByteScan.next(data Bytes, from Int) Int {
-	if self.at < from { self.at = data.index_of_byte(self.byte, from) or data.length() }
-	return self.at
+fn var ByteScan.next(data Bytes, from UInt) UInt {
+	if self.at > from { return self.at - 1 }
+
+	found := data.index_of_byte(self.byte, from) or data.length()
+	self.at = found + 1
+	return found
 }
 
 // Cuts a byte stream at the line ends outside quotes and parses each complete block of
@@ -153,25 +150,25 @@ fn var ByteScan.next(data Bytes, from Int) Int {
 type CsvRows {
 	options CsvOptions
 	pending List[Bytes]
-	pending_size Int
+	pending_size UInt
 	quoted Bool
 	// The longest complete record the last `boundary` call passed, without its line
 	// feed.
-	longest Int
-	max_record_bytes Int?
+	longest UInt
+	max_record_bytes UInt?
 }
 
 // Offset just past the last line end outside quotes in `data`, or 0 when the block
 // holds null.
-fn var CsvRows.boundary(data Bytes) Int {
+fn var CsvRows.boundary(data Bytes) UInt {
 	total := data.length()
-	var pos = 0
-	var cut = 0
-	var previous = self.pending_size
+	var pos UInt = 0
+	var cut UInt = 0
+	var previous UInt = self.pending_size
 	self.longest = 0
 
-	var quotes = ByteScan(byte: 34, at: -1)
-	var lines = ByteScan(byte: 10, at: -1)
+	var quotes = ByteScan(byte: 34, at: 0)
+	var lines = ByteScan(byte: 10, at: 0)
 
 	while pos < total {
 		quote := quotes.next(data, pos)
@@ -203,7 +200,7 @@ fn var CsvRows.boundary(data Bytes) Int {
 	return cut
 }
 
-fn CsvRows.check_size(size Int) Void! {
+fn CsvRows.check_size(size UInt) Void! {
 	limit := self.max_record_bytes
 	if limit != null {
 		if size > limit {
@@ -223,10 +220,10 @@ fn var CsvRows.hold(move value Bytes) Void! {
 
 // The text of the complete records in `value` up to `cut` (and the pending bytes before
 // it); the rest stays pending.
-fn var CsvRows.take_records(move value Bytes, cut Int) String! {
+fn var CsvRows.take_records(move value Bytes, cut UInt) String! {
 	rest := value.length() - cut
 	var data = value
-	var end = cut
+	var end UInt = cut
 
 	if self.pending_size > 0 {
 		self.pending.append(data)
@@ -290,7 +287,7 @@ record; exceeding it fails the read with `EOVERFLOW`. A malformed record fails t
 */
 export fn csv_rows(
 	move input ReadStream[Bytes], options CsvOptions = CsvOptions(),
-	max_record_bytes Int? = null
+	max_record_bytes UInt? = null
 ) ReadStream[List[String]] {
 	return through[Bytes, List[String]](
 		input,
@@ -313,11 +310,9 @@ export fn csv_rows(
 // line break. Every row, including the last, ends with the line ending. `max_bytes`
 // bounds the output and returns `EOVERFLOW` when exceeded.
 export fn stringify(
-	rows List[List[String]], options CsvOptions = CsvOptions(), max_bytes Int? = null
+	rows List[List[String]], options CsvOptions = CsvOptions(), max_bytes UInt? = null
 ) String! {
 	limit := budget(max_bytes)
-	if limit < 0 { return error(Error("CSV: invalid input", kind: "EINVAL")) }
-
 	valid := check_options(options)
 	if valid.is_error() { return error(valid.err().clone()) }
 

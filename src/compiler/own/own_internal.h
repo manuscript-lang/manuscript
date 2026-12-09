@@ -187,21 +187,34 @@ MsLiveness ms_live_compute(const MsFacts *facts, const MsNames *names, MsArena *
 void ms_live_compute_queries(const MsFacts *facts, const MsNames *names, MsStmts body, MsLiveQuery *queries, size_t query_count);
 void ms_liveness_free(MsLiveness *liveness);
 
+/* ---- one run of the ownership check, module by module ---- */
+
+/* A module's ownership is decided from its own checked bodies and the signatures of what it calls, so modules run in
+ * any order. `ms_own_end` reports what they found. */
+typedef struct MsOwnRun MsOwnRun;
+MsOwnRun *ms_own_begin(MsCheckProgram *program);
+void ms_own_module(MsOwnRun *run, uint32_t module);
+void ms_own_end(MsOwnRun *run);
+
 /* ---- ownership subpasses ---- */
 
 /* Inference returns the nodes its skip tests read; the report, which runs the same tests, takes and frees them. */
 typedef struct MsUsesSkips MsUsesSkips;
-MsUsesSkips *ms_own_uses_infer(MsCheckProgram *program, MsClassifier *classes);
-void ms_own_uses_report(MsCheckProgram *program, MsClassifier *classes, bool report_taken, MsUsesSkips *skips);
-void ms_own_escapes(MsCheckProgram *program);
-void ms_own_result_borrows(MsCheckProgram *program, MsClassifier *classes, bool check_mixed);
-void ms_own_changes(MsCheckProgram *program);
-void ms_own_borrows(MsCheckProgram *program, MsClassifier *classes);
-void ms_own_overlaps(MsCheckProgram *program, MsClassifier *classes);
-void ms_own_look_stores(MsCheckProgram *program);
-void ms_own_closers(MsCheckProgram *program, MsClassifier *classes);
-void ms_own_moves(MsCheckProgram *program, MsClassifier *classes);
-void ms_own_relays(MsCheckProgram *program, MsClassifier *classes);
-void ms_own_unused(MsCheckProgram *program);
+MsUsesSkips *ms_own_uses_infer(MsCheckProgram *program, MsClassifier *classes, uint32_t module);
+void ms_own_uses_taken(MsCheckProgram *program, uint32_t module);
+void ms_own_uses_report(MsCheckProgram *program, MsClassifier *classes, uint32_t module, MsUsesSkips *skips);
+void ms_own_escapes(MsCheckProgram *program, uint32_t module);
+/* The declared result borrows of every module, from signatures alone; returns the written types the mixed check reads. */
+MsTy **ms_own_declared_borrows(MsCheckProgram *program);
+void ms_own_declared_free(MsCheckProgram *program, MsTy **written);
+void ms_own_result_mixed(MsCheckProgram *program, MsClassifier *classes, MsTy **written, uint32_t module);
+void ms_own_changes(MsCheckProgram *program, uint32_t module);
+void ms_own_borrows(MsCheckProgram *program, MsClassifier *classes, uint32_t module);
+void ms_own_overlaps(MsCheckProgram *program, MsClassifier *classes, uint32_t module);
+void ms_own_look_stores(MsCheckProgram *program, uint32_t module);
+void ms_own_closers(MsCheckProgram *program, MsClassifier *classes, uint32_t module);
+void ms_own_moves(MsCheckProgram *program, MsClassifier *classes, uint32_t module);
+void ms_own_relays(MsCheckProgram *program, MsClassifier *classes, uint32_t module);
+void ms_own_unused(MsCheckProgram *program, uint32_t module);
 
 #endif

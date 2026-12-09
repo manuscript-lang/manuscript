@@ -1,10 +1,10 @@
 // conform: tags=diagnostics
 // conform: phase=check
-fn count[T](values List[T]) Int => return values.length()
+fn count[T](values List[T]) UInt => return values.length()
 
-fn probe() Int {
+fn probe() UInt {
 	values := [1, 2, 3]
-	var sum = 0
+	var sum UInt = 0
 	var i = 0
 
 	while i < 1000 {

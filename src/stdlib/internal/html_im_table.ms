@@ -36,6 +36,7 @@ import (
 	T_TEXT from "@std/internal/html_consts.ms",
 	in_body_im from "@std/internal/html_im_body.ms",
 	in_head_im from "@std/internal/html_im_head.ms",
+	NONE,
 	Parser,
 	imply,
 	oe_contains,
@@ -173,7 +174,7 @@ fn table_input(var p Parser) Bool? {
 
 // A form is inserted and popped at once; the token then also runs in body.
 fn table_form(var p Parser) Bool? {
-	if oe_contains(p, A_TEMPLATE) or p.form >= 0 { return true }
+	if oe_contains(p, A_TEMPLATE) or p.form != NONE { return true }
 
 	add_element(p)
 	p.form = oe_pop(p)

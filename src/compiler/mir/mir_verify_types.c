@@ -239,7 +239,7 @@ static const char *mvt_args_match(const MvtCx *c, const char *callee, uint32_t f
     MirTy want = 0;
     __builtin_memcpy(&want, (const uint8_t *)base + offset + (size_t)i * stride, sizeof(MirTy));
     if (mvt_t(c, first + i) != want) {
-      return mvt_mismatch(c, mvt_fmt(c->v->arena, "argument %u", i), mvt_t(c, first + i), want);
+      return mvt_mismatch(c, mvt_fmt(c->v->arena, "%s argument %u", callee, i), mvt_t(c, first + i), want);
     }
   }
   return NULL;

@@ -13,11 +13,9 @@ type Bag {
 fn hold Bag.lowest() &Item? {
 	if self.items.is_empty() { return null }
 
-	var best = 0
+	var best UInt = 0
 	for i in 1..self.items.length() {
-		if self.items[i].name.compare(
-			self.items[best].name
-		) < 0 { best = i }
+		if self.items[i].name.compare(self.items[best].name) < 0 { best = i }
 	}
 	return self.items[best]
 }

@@ -51,7 +51,7 @@ fn normalize(text, dir String) String {
 
 	for index in 1..parts.length() {
 		rest := parts[index]
-		var start = 0
+		var start UInt = 0
 		while (
 			start < rest.length()
 			and "0123456789".contains(rest.slice(start, start + 1))
@@ -203,7 +203,7 @@ fn difference(case_dir String, outcome Outcome) String {
 	}
 
 	tree := f"{case_dir}/expected/tree"
-	var recorded = 0
+	var recorded UInt = 0
 
 	for found in glob(tree, GlobOptions(patterns: ["**/*", "**/.*", "**/.*/**"])).get_or(
 		[]

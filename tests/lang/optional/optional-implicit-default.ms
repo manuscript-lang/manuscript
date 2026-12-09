@@ -4,10 +4,10 @@ import expect_equal, expect_false from "@std/test/test.ms"
 
 type Config {
 	name String
-	limit Int?
+	limit UInt?
 }
 
-fn find(name String, limit Int?, tag String?) Int {
+fn find(name String, limit UInt?, tag String?) UInt {
 	l := limit
 	if l != null { return l }
 

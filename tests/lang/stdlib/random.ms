@@ -10,9 +10,6 @@ import (
 test "random bytes returns the requested count and rejects out-of-range counts" {
 	expect_equal((random_bytes(16)?).length(), 16)?
 	expect_equal((random_bytes(0)?).length(), 0)?
-
-	invalid Int! := error(Error("invalid input", kind: "EINVAL"))
-	expect_equal(random_bytes(-1).map(bytes => bytes.length()), invalid)?
 }
 
 test "secure_int stays in range and rejects an empty range" {

@@ -7,6 +7,8 @@ import (
 	max,
 	parse_big_int,
 	parse_int from "@std/math/math.ms",
+
+	signed from "@std/internal/count.ms",
 )
 
 /*
@@ -151,12 +153,9 @@ fn BigRat.to_float() Float? {
 }
 
 // Formats in plain decimal notation with exactly `digits` fractional digits, rounding
-// ties to even. A negative digit count returns EINVAL; a result that rounds to zero
-// has no minus sign.
-fn BigRat.to_fixed(digits Int) String! {
-	if digits < 0 { return error(Error("bigrat: invalid input", kind: "EINVAL")) }
-
-	scaled := self.num.abs() * pow10(digits)
+// ties to even; a result that rounds to zero has no minus sign.
+fn BigRat.to_fixed(digits UInt) String! {
+	scaled := self.num.abs() * pow10(signed(digits))
 	var quotient = scaled / self.den
 	twice := (scaled % self.den) * big(2)
 	order := twice.compare(self.den)
@@ -273,7 +272,7 @@ fn fraction_digits(point List[String]) Int! {
 		return error(bad_rat())
 	}
 
-	return ok(point[1].scalar_length())
+	return ok(signed(point[1].scalar_length()))
 }
 
 // Parses an integer or decimal with an optional exponent.
@@ -488,8 +487,8 @@ fn BigFloat.to_float() Float? {
 }
 
 // Formats in plain decimal notation with exactly `digits` fractional digits, rounding
-// ties to even. A negative digit count returns EINVAL.
-fn BigFloat.to_fixed(digits Int) String! {
+// ties to even.
+fn BigFloat.to_fixed(digits UInt) String! {
 	if text := self.to_rat().to_fixed(digits) { return ok(text) }
 	return error(Error("bigfloat: invalid input", kind: "EINVAL"))
 }
@@ -620,7 +619,7 @@ fn pow10(count Int) BigInt {
 // Returns the number of bits in the magnitude, 0 for zero.
 fn bit_length(value BigInt) Int {
 	if value.sign() == 0 { return 0 }
-	return value.abs().to_binary().length()
+	return signed(value.abs().to_binary().length())
 }
 
 // Returns the floor of `numerator / denominator` for a positive denominator.
