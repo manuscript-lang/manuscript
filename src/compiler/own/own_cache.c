@@ -5,7 +5,7 @@
 #include "compiler/own/own_internal.h"
 #include "compiler/syntax/parse.h"
 
-enum { OWN_CACHE_VERSION = 2 };
+enum { OWN_CACHE_VERSION = 3 };
 
 /* ---- borrowed error relays & function value escapes ---- */
 
@@ -313,7 +313,7 @@ static bool c_own_facts(bool enc, const MsScope *id_scope, const OwnMethodIndex 
     }
   }
   if (!c_sparse_u8(enc, &in, out, f->uses, n, false) || !c_sparse_u8(enc, &in, out, f->last, n, true) ||
-      !c_sparse_u64(enc, &in, out, f->taken, n) || !c_sparse_u64(enc, &in, out, f->result_borrows, n) ||
+      !c_sparse_u64(enc, &in, out, f->result_borrows, n) ||
       !c_sparse_u64(enc, &in, out, f->escape_kept, n) || !c_sparse_u64(enc, &in, out, f->escape_held, n)) {
     return false;
   }
@@ -354,23 +354,23 @@ static bool c_own_facts(bool enc, const MsScope *id_scope, const OwnMethodIndex 
 
 static void clear_own_facts(MsFacts *f) {
   const uint32_t n = f->node_count;
-  uint64_t *const u64s[4] = {f->taken, f->result_borrows, f->escape_kept, f->escape_held};
+  uint64_t *const u64s[3] = {f->result_borrows, f->escape_kept, f->escape_held};
   if (f->uses != NULL && n > 0) __builtin_memset(f->uses, 0, n);
   if (f->last != NULL && n > 0) __builtin_memset(f->last, 0, n);
-  for (unsigned k = 0; k < 4; k++) if (u64s[k] != NULL && n > 0) __builtin_memset(u64s[k], 0, (size_t)n * sizeof *u64s[k]);
+  for (unsigned k = 0; k < 3; k++) if (u64s[k] != NULL && n > 0) __builtin_memset(u64s[k], 0, (size_t)n * sizeof *u64s[k]);
   f->closers.len = 0;
 }
 
 static void hash_summary_node(MsSha256 *ctx, const MsFacts *f, const uint8_t *err_holds, uint32_t node, uint8_t tag,
                               uint32_t ord, MsSpan name) {
-  const uint64_t *const cols[4] = {f->taken, f->result_borrows, f->escape_kept, f->escape_held};
-  uint64_t vals[4], any = err_holds != NULL ? err_holds[node] : 0;
-  for (unsigned k = 0; k < 4; k++) { vals[k] = cols[k] != NULL ? cols[k][node] : 0; any |= vals[k]; }
+  const uint64_t *const cols[3] = {f->result_borrows, f->escape_kept, f->escape_held};
+  uint64_t vals[3], any = err_holds != NULL ? err_holds[node] : 0;
+  for (unsigned k = 0; k < 3; k++) { vals[k] = cols[k] != NULL ? cols[k][node] : 0; any |= vals[k]; }
   if (any == 0) return;
   ms_sha256_u8(ctx, tag);
   if (tag == 2) ms_sha256_u32(ctx, ord);
   ms_sha256_span(ctx, name);
-  for (unsigned k = 0; k < 4; k++) ms_sha256_u64(ctx, vals[k]);
+  for (unsigned k = 0; k < 3; k++) ms_sha256_u64(ctx, vals[k]);
   ms_sha256_u8(ctx, err_holds != NULL ? err_holds[node] : 0);
 }
 

@@ -814,7 +814,7 @@ static void cl_on_callable(void *ctx, const MsOwnCallable *c) {
       add_closer(pass, c->method->id, MS_REF_PARAM, 0, e->receiver);
     }
   }
-  const uint64_t taken = ms_own_taken_mask(pass->program, pass->module, c->node);
+  const uint64_t taken = ms_own_held_params(pass->program, pass->module, c->node, c->method != NULL);
   for (uint32_t i = 0; i < c->params.len; i++) {
     const MsNode node = c->params.ptr[i]->id;
     uint32_t local = 0;

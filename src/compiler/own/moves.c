@@ -639,7 +639,7 @@ static void release(Moves *pass, bool drop) {
 static void check_callable(void *ctx, const MsOwnCallable *c) {
   Moves *pass = ctx;
   if (c->body.len == 0) { release(pass, false); return; }
-  pass->taken = c->func != NULL ? ms_own_taken_mask(pass->program, pass->module, c->node) : 0;
+  pass->taken = c->func != NULL ? ms_own_held_params(pass->program, pass->module, c->node, c->method != NULL) : 0;
   pass->ref_result = c->func != NULL && ms_own_result_is_borrowed(pass->program, pass->module, c->node);
   pass->hold_result = c->func != NULL && ms_own_result_borrow_mask(pass->program, pass->module, c->node) != 0;
   if (c->method != NULL && c->method->consuming) flag_set(pass, c->node, BF_MOVING);
