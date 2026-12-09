@@ -405,16 +405,14 @@ void ms_check_head_methods(const MsCheckProgram *program, MsName name, uint32_t 
   }
 }
 
-typedef enum IndexKey { KEY_NAME, KEY_DECL, KEY_HEAD } IndexKey;
+typedef enum IndexKey { KEY_NAME, KEY_HEAD } IndexKey;
 
 static void extend_index(MsMethodKeyList *list, const MsCheckProgram *program, size_t from, IndexKey by) {
   MsMethodKeyList added = {0}, merged = {0};
   const MsMethodList *methods = &program->methods;
   for (size_t i = from; i < methods->len; i++) {
     const MsMethodEntry *e = &methods->ptr[i];
-    const uint64_t key = by == KEY_NAME   ? e->name
-                         : by == KEY_DECL ? (uint64_t)e->module << 32 | e->source->id
-                                          : (uint64_t)e->name << 32 | ms_check_method_head(program, e->receiver);
+    const uint64_t key = by == KEY_NAME ? e->name : (uint64_t)e->name << 32 | ms_check_method_head(program, e->receiver);
     ms_method_key_list_push(&added, (MsMethodKey){.key = key, .entry = (uint32_t)i});
   }
   if (added.len > 1) ms_sort((uint8_t *)added.ptr, added.len, sizeof *added.ptr, compare_keys, NULL);
@@ -429,11 +427,38 @@ static void extend_index(MsMethodKeyList *list, const MsCheckProgram *program, s
   *list = merged;
 }
 
+/* Records the declaring node of each entry from `from` on. A module's row starts with its node count, then holds one
+ * slot per node. */
+static void index_decls(MsCheckProgram *program, size_t from) {
+  MsMethodIndex *idx = &program->method_index;
+  if (idx->decl_modules < program->modules.len) {
+    idx->by_decl = ms_realloc(idx->by_decl, program->modules.len * sizeof *idx->by_decl);
+    for (size_t m = idx->decl_modules; m < program->modules.len; m++) idx->by_decl[m] = NULL;
+    idx->decl_modules = program->modules.len;
+  }
+  for (size_t i = from; i < program->methods.len; i++) {
+    const MsMethodEntry *e = &program->methods.ptr[i];
+    uint32_t *row = idx->by_decl[e->module];
+    const uint32_t had = row == NULL ? 0 : row[0];
+    if (row == NULL || e->source->id >= had) {
+      /* a module's tree can gain nodes after its row was made (restored bodies), so the row grows to match */
+      const uint32_t nodes = program->modules.ptr[e->module].tree->node_count;
+      const uint32_t size = nodes > e->source->id ? nodes : e->source->id + 1;
+      row = ms_realloc(row, ((size_t)size + 1) * sizeof *row);
+      __builtin_memset(row + 1 + had, 0, (size_t)(size - had) * sizeof *row);
+      row[0] = size;
+      idx->by_decl[e->module] = row;
+    }
+    uint32_t *slot = &idx->by_decl[e->module][e->source->id + 1];
+    if (*slot == 0) *slot = (uint32_t)i + 1;
+  }
+}
+
 const MsMethodEntry *ms_check_method_at(const MsCheckProgram *program, uint32_t module, uint32_t node) {
-  const MsMethodKeyList *list = &program->method_index.by_decl;
-  const uint64_t key = (uint64_t)module << 32 | node;
-  const size_t at = ms_method_key_lower_bound(list, key);
-  return at < list->len && list->ptr[at].key == key ? &program->methods.ptr[list->ptr[at].entry] : NULL;
+  const MsMethodIndex *idx = &program->method_index;
+  if (module >= idx->decl_modules || idx->by_decl[module] == NULL || node >= idx->by_decl[module][0]) return NULL;
+  const uint32_t at = idx->by_decl[module][node + 1];
+  return at != 0 ? &program->methods.ptr[at - 1] : NULL;
 }
 
 void ms_check_methods(MsCheckProgram *program, uint32_t module) {
@@ -449,7 +474,7 @@ void ms_check_methods(MsCheckProgram *program, uint32_t module) {
   MsMethodIndex *idx = &program->method_index;
   if (idx->indexed != program->methods.len) {
     extend_index(&idx->by_name, program, idx->indexed, KEY_NAME);
-    extend_index(&idx->by_decl, program, idx->indexed, KEY_DECL);
+    index_decls(program, idx->indexed);
     extend_index(&idx->by_head, program, idx->indexed, KEY_HEAD);
     idx->indexed = program->methods.len;
   }

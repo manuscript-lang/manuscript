@@ -28,7 +28,7 @@ typedef struct MsMethodEntry {
 
 MS_LIST_DEFINE(MsMethodList, ms_method_list, MsMethodEntry)
 
-/* Method entries sorted by a key (stable, so declaration order within a key): the name, or the declaring node. */
+/* Method entries sorted by a key (stable, so declaration order within a key): the name, or the name and head. */
 typedef struct MsMethodKey {
   uint64_t key;
   uint32_t entry;
@@ -38,7 +38,8 @@ MS_LIST_DEFINE(MsMethodKeyList, ms_method_key_list, MsMethodKey)
 
 typedef struct MsMethodIndex {
   MsMethodKeyList by_name;
-  MsMethodKeyList by_decl;
+  uint32_t **by_decl; /* owned, with each row: per module, NULL or the node count, then per node the first entry declared there + 1 */
+  size_t decl_modules;
   MsMethodKeyList by_head; /* by name << 32 | ms_check_method_head of the receiver */
   size_t indexed; /* the entries the lists cover */
 } MsMethodIndex;

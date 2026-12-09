@@ -98,25 +98,16 @@ static bool floor_division_shape(MsSpan line, size_t slash) {
   return true;
 }
 
-static bool find_slashes(MsSpan body, size_t *slash) {
-  for (size_t i = 0; i + 1 < body.len; i++) {
-    if (body.ptr[i] == '/' && body.ptr[i + 1] == '/') {
-      *slash = i;
-      return true;
-    }
-  }
-  return false;
-}
+static bool find_slashes(MsSpan body, size_t *slash) { return ms_span_find(body, ms_span_of_text("//"), slash); }
 
 void ms_lint_source(MsArena *arena, MsSpan file, MsSpan source, MsLintFindingList *findings) {
   Tokens tokens = {.arena = arena, .source = source};
   size_t offset = 0;
   uint32_t line = 0;
   while (offset < source.len) {
-    size_t end = offset;
-    while (end < source.len && source.ptr[end] != '\n') {
-      end++;
-    }
+    size_t end = source.len - offset;
+    (void)ms_span_find_byte(ms_span_of(source.ptr + offset, source.len - offset), '\n', &end);
+    end += offset;
     const size_t next = end < source.len ? end + 1 : end;
     line++;
     MsSpan body = ms_span_of(source.ptr + offset, end - offset);
