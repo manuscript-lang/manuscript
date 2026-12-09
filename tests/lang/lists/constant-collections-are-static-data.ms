@@ -16,6 +16,12 @@ LISTED := [{1: 10}, {2: 20}]
 WIDE List[Int32] := [1, 2]
 NARROW := [1, 2]
 DUP := {1: 10, 1: 20}
+LIMIT := 7
+COMPUTED := [LIMIT * 2 + 1, -LIMIT, 3 - 10]
+SCALED := [1.5 * 2.0, 0.5 + 0.25]
+LABELS := ["v" + "1", f"limit {LIMIT}", f"{NAMES_FIRST}-{true}"]
+NAMES_FIRST := "alpha"
+TABLE_OF_OPS := {"sum": LIMIT + 1, f"k{LIMIT}": LIMIT * LIMIT}
 
 fn main() Int {
 	var total = 0
@@ -28,6 +34,8 @@ fn main() Int {
 	print(f"{TABLES.get("odds") or []} {BY_KEY.length()} {DUP.get(1) or 0}\n")
 
 	print(f"{NESTED.get("b") or {}} {LISTED[1].get(2) or 0} {WIDE[1]} {NARROW[1]}\n")
+
+	print(f"{COMPUTED} {SCALED} {LABELS} {TABLE_OF_OPS.get("k7") or 0} {TABLE_OF_OPS.get("sum") or 0}\n")
 
 	var names = NAMES.clone()
 	names.append("e")
