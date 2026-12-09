@@ -23,9 +23,14 @@
 
 /* ---- timers (park.c) ---- */
 
+/* What a timer does when it fires: wake a parked task, cancel a task whose time limit passed, or end a promise's
+ * sleep or limit (promise_timer_fire). */
+typedef enum MsTimerKind { MS_TIMER_WAKE = 0, MS_TIMER_KILL = 1, MS_TIMER_PROMISE = 2 } MsTimerKind;
+
 typedef struct MsTimer {
   int64_t deadline;
   uint64_t handle;
+  MsTimerKind kind;
 } MsTimer;
 
 MS_LIST_DEFINE(MsTimerList, ms_timer_list, MsTimer)
@@ -226,12 +231,8 @@ typedef struct MsSched {
   size_t ready_len;
   size_t ready_cap;
 
-  MsTimers timers; /* parks with a deadline */
-  MsTimers kills; /* tasks with a time limit */
-  MsTimers external; /* entries of other tables (promise sleeps and limits) */
-  size_t external_limit;
+  MsTimers timers; /* park deadlines, task time limits, promise sleeps and limits */
   size_t timer_limit;
-  size_t kill_limit;
   size_t timer_round; /* switches left in the round that began at the last timer check */
   uint32_t switches_since_poll;
 

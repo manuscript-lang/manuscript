@@ -31,8 +31,6 @@ MsSched *ms_sched_create(void) {
   if (ms_thread_sched == NULL) {
     MsSched *const created = ms_alloc_zeroed(sizeof *created);
     created->timer_limit = TSK_MIN_TIMER_LIMIT;
-    created->kill_limit = TSK_MIN_TIMER_LIMIT;
-    created->external_limit = TSK_MIN_TIMER_LIMIT;
     ms_thread_sched = created;
   }
   return ms_thread_sched;
@@ -343,7 +341,7 @@ static void tsk_service(MsSched *sched) {
   if (ms_sched_stop_request() != 0) {
     (void)ms_park_cancel_all(sched);
   }
-  if (sched->kills.heap.len != 0 || sched->timers.heap.len != 0 || sched->external.heap.len != 0) {
+  if (sched->timers.heap.len != 0) {
     if (sched->timer_round > sched->ready_len) {
       sched->timer_round = sched->ready_len;
     }
