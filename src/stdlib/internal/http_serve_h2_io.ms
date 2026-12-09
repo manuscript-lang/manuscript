@@ -12,10 +12,7 @@ import (
 	ms_serve_rt_conn_set,
 	ms_serve_rt_conn_write_ptr,
 	ms_serve_rt_token_park_at from "@std/internal/http.ms",
-	H2ChunkNode,
-	H2SendChunk,
-	NgH2State,
-	h2_chunk_free,
+	H2Head,
 	h2_consume,
 	h2_finish_out,
 	h2_send_next,
@@ -23,6 +20,8 @@ import (
 	h2_want_write,
 	h2_window_available,
 	h2_write_data from "@std/internal/http_h2.ms",
+	H2ChunkNode, H2SendChunk, NgH2State from "@std/internal/http_h2_ffi.ms",
+	h2_chunk_free from "@std/internal/http_h2_nodes.ms",
 	HeaderStore,
 	header_store_contains,
 	header_store_new from "@std/internal/http_headers.ms",
@@ -298,10 +297,12 @@ export fn flush_h2_first(
 		not body_allowed(box.status) or box.is_head != 0
 		or (end_now and first.is_empty())
 	)
-	ok_sub := h2_submit_head(
-		out.ng, out.sid, box.status, staged, true, vals.ct_val, vals.date_val,
-		vals.has_cl, length, false, not head_only
+	head := H2Head(
+		status: box.status, content_type: vals.ct_val.clone(),
+		date: vals.date_val.clone(), has_content_len: vals.has_cl, content_len: length,
+		nosniff: false, has_body: not head_only
 	)
+	ok_sub := h2_submit_head(out.ng, out.sid, staged, head)
 	swap_staged(out.slots, staged)
 	if not ok_sub { return error(Error("stream submit failed", kind: "EIO")) }
 
@@ -318,10 +319,12 @@ export fn send_h2_error(
 
 	bb := f"{reason}\n".view_bytes()
 	empty := header_store_new()
-	ok_sub := h2_submit_head(
-		ng, stream_id, status, empty, false, "text/plain; charset=utf-8",
-		h2_date_value_str(cache), true, bb.length(), true, true
+	head := H2Head(
+		status: status, content_type: "text/plain; charset=utf-8",
+		date: h2_date_value_str(cache), has_content_len: true, content_len: bb.length(),
+		nosniff: true, has_body: true
 	)
+	ok_sub := h2_submit_head(ng, stream_id, empty, head)
 	if not ok_sub { return }
 
 	void h2_write_data(ng, stream_id, bb)

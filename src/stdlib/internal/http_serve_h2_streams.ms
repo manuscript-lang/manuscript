@@ -10,7 +10,7 @@ import (
 	h2_chunk_free_all,
 	h2_chunk_set_next,
 	h2_chunk_wrap,
-	h2_free_fields_list from "@std/internal/http_h2.ms",
+	h2_free_fields_list from "@std/internal/http_h2_nodes.ms",
 	CONN_SET_H2_ACTIVE_STREAMS,
 	H2Conn,
 	H2Stream,

@@ -24,7 +24,7 @@ import (
 	msstd_serve_slot_swap_ints from "@std/internal/http.ms",
 	H1BodyDecoder from "@std/internal/http_h1_body.ms",
 	h1_format_date from "@std/internal/http_h1_resp.ms",
-	H2ChunkNode, H2NvNode, NgH2State from "@std/internal/http_h2.ms",
+	H2ChunkNode, H2NvNode, NgH2State from "@std/internal/http_h2_ffi.ms",
 	HeaderStore from "@std/internal/http_headers.ms",
 )
 
