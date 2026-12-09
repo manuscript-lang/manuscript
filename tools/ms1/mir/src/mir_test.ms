@@ -66,8 +66,7 @@ test "lowers for-range, break, continue, value if, and extern fn" {
 test "display_source_file preserves @std paths and strips user directories" {
 	expect_equal(display_source_file("@std/math/math.ms"), "@std/math/math.ms")?
 	expect_equal(
-		display_source_file("/repo/src/stdlib/math/math.ms"),
-		"@std/math/math.ms",
+		display_source_file("/repo/src/stdlib/math/math.ms"), "@std/math/math.ms"
 	)?
 	expect_equal(display_source_file("C:\\repo\\src\\stdlib\\core.ms"), "@std/core.ms")?
 	expect_equal(display_source_file("/tmp/user/main.ms"), "main.ms")?

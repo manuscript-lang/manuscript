@@ -52,9 +52,7 @@ export type StdIndex {
 
 // The path a bundled module is imported by, or `null` for an internal one.
 fn module_spec(relative String) String? {
-	if relative.starts_with(
-		"internal/"
-	) { return null }
+	if relative.starts_with("internal/") { return null }
 
 	name := if relative.starts_with("core/") {
 		relative.slice(5, relative.length()).clone()
@@ -79,11 +77,8 @@ export fn importables(ast Ast, text, spec String) List[Importable] {
 		if ast.lhs(decl) == 0 or not is_exported_at(text, start) { continue }
 
 		is_type := (
-			tag == NK_TYPE_DECL
-			or tag == NK_ENUM_DECL
-			or tag == NK_INTERFACE_DECL
-			or tag == NK_TYPE_ALIAS
-			or tag == NK_EXTERN_TYPE
+			tag == NK_TYPE_DECL or tag == NK_ENUM_DECL or tag == NK_INTERFACE_DECL
+			or tag == NK_TYPE_ALIAS or tag == NK_EXTERN_TYPE
 		)
 		is_fn := tag == NK_FN_DECL
 		if not is_type and not is_fn and tag != NK_CONST_DECL { continue }
@@ -94,21 +89,19 @@ export fn importables(ast Ast, text, spec String) List[Importable] {
 		if name.starts_with("__") { continue }
 
 		line := position_at(text, starts, start).line + 1
-		out.append(
-			Importable(
-				name: name.clone(),
-				path: spec.clone(),
-				documentation: declaration_comment(text, start, line),
-				plain: name.clone(),
-				call: if is_fn {
-					function_snippet(ast, decl, name)
-				} else {
-					name.clone()
-				},
-				kind: if is_type { 7 } else if is_fn { 3 } else { 21 },
-				is_type: is_type,
-			)
-		)
+		out.append(Importable(
+			name: name.clone(),
+			path: spec.clone(),
+			documentation: declaration_comment(text, start, line),
+			plain: name.clone(),
+			call: if is_fn {
+				function_snippet(ast, decl, name)
+			} else {
+				name.clone()
+			},
+			kind: if is_type { 7 } else if is_fn { 3 } else { 21 },
+			is_type: is_type,
+		))
 	}
 
 	return out
@@ -134,14 +127,12 @@ fn operation_receivers(name String) List[String] {
 // Whether the bundled module at `path` is loaded into every program.
 export fn prelude_path(path String) Bool {
 	return (
-		path.contains("/stdlib/core/")
-		or path.ends_with("/collections/collections.ms")
+		path.contains("/stdlib/core/") or path.ends_with("/collections/collections.ms")
 	)
 }
 
 fn is_exported_at(
-	text String,
-	start Int,
+	text String, start Int
 ) Bool => (start >= 7 and text.slice(start - 7, start) == "export ")
 
 // The types each alias of a union (`type Ordered = Int | String`) of the module stands
@@ -191,11 +182,8 @@ export fn std_index_build() StdIndex {
 		for decl in ast.decls {
 			tag := ast.tag(decl)
 			is_type := (
-				tag == NK_TYPE_DECL
-				or tag == NK_ENUM_DECL
-				or tag == NK_INTERFACE_DECL
-				or tag == NK_TYPE_ALIAS
-				or tag == NK_EXTERN_TYPE
+				tag == NK_TYPE_DECL or tag == NK_ENUM_DECL or tag == NK_INTERFACE_DECL
+				or tag == NK_TYPE_ALIAS or tag == NK_EXTERN_TYPE
 			)
 			if tag != NK_FN_DECL and not is_type { continue }
 
@@ -207,9 +195,7 @@ export fn std_index_build() StdIndex {
 					member := ast.extra[ex + 2 + k]
 					member_name := ast.strings.get(ast.lhs(member)).clone()
 					member_at := find_name(
-						text,
-						ast.span(member).start.to_int(),
-						member_name,
+						text, ast.span(member).start.to_int(), member_name
 					)
 					if member_at < 0 { continue }
 
@@ -218,9 +204,7 @@ export fn std_index_build() StdIndex {
 					receivers.append(iface.clone())
 					for receiver in receivers {
 						index.methods[f"{receiver}.{member_name}"] = MethodSite(
-							path: path.clone(),
-							name_start: member_at,
-							operation: true,
+							path: path.clone(), name_start: member_at, operation: true
 						)
 					}
 				}
@@ -230,16 +214,14 @@ export fn std_index_build() StdIndex {
 
 			// A function of a module every program loads is a name anywhere.
 			if (
-				recv.is_empty()
-				and prelude_path(path)
+				recv.is_empty() and prelude_path(path)
 				and is_exported_at(text, ast.span(decl).start.to_int())
 			) {
 				fname := ast.strings.get(ast.lhs(decl)).clone()
 				fat := find_name(text, ast.span(decl).start.to_int(), fname)
 				if fat >= 0 {
 					index.methods[f"fn {fname}"] = MethodSite(
-						path: path.clone(),
-						name_start: fat,
+						path: path.clone(), name_start: fat
 					)
 				}
 			}

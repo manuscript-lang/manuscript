@@ -256,21 +256,14 @@ fn jpeg_scaled(base List[Int], quality Int) List[Int] {
 // outside 1 through 100 and a `restart_interval` outside 0 through 65535 return EINVAL,
 // and a width or height above 65535 returns EOVERFLOW.
 export fn jpeg_encode(
-	width,
-	height,
-	channels Int,
-	pixels List[UInt8],
-	quality Int,
-	quarter Bool,
-	restart_interval Int,
+	width, height, channels Int, pixels List[UInt8], quality Int, quarter Bool,
+	restart_interval Int
 ) Bytes! {
 	if channels % 2 == 0 {
-		return error(
-			Error(
-				"image: JPEG cannot store alpha; convert to Rgb or Gray first",
-				kind: "EINVAL",
-			)
-		)
+		return error(Error(
+			"image: JPEG cannot store alpha; convert to Rgb or Gray first",
+			kind: "EINVAL"
+		))
 	}
 	if quality < 1 or quality > 100 {
 		return error(Error("image: JPEG quality must be 1 to 100", kind: "EINVAL"))
@@ -278,8 +271,7 @@ export fn jpeg_encode(
 	if restart_interval < 0 or restart_interval > 65535 {
 		return error(
 			Error(
-				"image: JPEG restart interval must be 0 to 65535",
-				kind: "EINVAL",
+				"image: JPEG restart interval must be 0 to 65535", kind: "EINVAL"
 			)
 		)
 	}
@@ -332,24 +324,10 @@ export fn jpeg_encode(
 			for x in 0..cw {
 				i := 2 * y * pw + 2 * x
 				small_cb[y * cw + x] = (
-					(
-						cb[i]
-						+ cb[i + 1]
-						+ cb[i + pw]
-						+ cb[i + pw + 1]
-						+ 2
-					)
-					/ 4
+					(cb[i] + cb[i + 1] + cb[i + pw] + cb[i + pw + 1] + 2) / 4
 				)
 				small_cr[y * cw + x] = (
-					(
-						cr[i]
-						+ cr[i + 1]
-						+ cr[i + pw]
-						+ cr[i + pw + 1]
-						+ 2
-					)
-					/ 4
+					(cr[i] + cr[i + 1] + cr[i + pw] + cr[i + pw + 1] + 2) / 4
 				)
 			}
 		}
@@ -457,11 +435,8 @@ export fn jpeg_encode(
 			for by in 0..blocks_y {
 				for bx in 0..blocks_y {
 					levels := jpeg_forward(
-						luma,
-						pw,
-						mx * unit_size + bx * 8,
-						my * unit_size + by * 8,
-						q_luma,
+						luma, pw, mx * unit_size + bx * 8, my * unit_size + by * 8,
+						q_luma
 					)
 					jpeg_emit(w, levels, p_y, dc_luma, ac_luma)
 					p_y = levels[0]

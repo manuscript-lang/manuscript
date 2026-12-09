@@ -29,7 +29,9 @@ fn limbs_load(data Bytes, at, shift Int) Int {
 // key for one message only. Prefer `chacha20poly1305_seal` unless you are implementing
 // a protocol that needs the bare authenticator.
 export fn poly1305(key, data Bytes) Bytes! {
-	if key.length() != 32 { return error(Error("crypto: invalid input", kind: "EINVAL")) }
+	if key.length() != 32 {
+		return error(Error("crypto: invalid input", kind: "EINVAL"))
+	}
 
 	mask := 67108863
 	r0 := le32(key, 0) & 67108863
@@ -212,8 +214,7 @@ export fn chacha20poly1305_seal(key, nonce, plaintext, associated_data Bytes) By
 // the wrong length, or `sealed` input shorter than the 16-byte tag, returns EINVAL.
 export fn chacha20poly1305_open(key, nonce, sealed, associated_data Bytes) Bytes! {
 	if (
-		not check_key_nonce(key, nonce)
-		or sealed.length() < 16
+		not check_key_nonce(key, nonce) or sealed.length() < 16
 		or not fits_counter(1, sealed.length() - 16)
 	) {
 		return error(Error("crypto: invalid input", kind: "EINVAL"))

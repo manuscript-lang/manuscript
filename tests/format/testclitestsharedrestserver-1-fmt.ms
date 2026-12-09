@@ -31,24 +31,18 @@ fn var ApiFixture.after_all() Void! {
 }
 
 test "first request" {
-	response := expect_ok(
-		request(
-			method: HttpMethod.Get,
-			url: f"http://{fixture.server.address()}/",
-			options: RequestOptions(headers: headers()),
-		)
-	)?
+	response := expect_ok(request(
+		method: HttpMethod.Get, url: f"http://{fixture.server.address()}/",
+		options: RequestOptions(headers: headers())
+	))?
 	expect_equal(response.metadata().status, 200)?
 }
 
 test "second request uses same server" {
-	response := expect_ok(
-		request(
-			method: HttpMethod.Get,
-			url: f"http://{fixture.server.address()}/",
-			options: RequestOptions(headers: headers()),
-		)
-	)?
+	response := expect_ok(request(
+		method: HttpMethod.Get, url: f"http://{fixture.server.address()}/",
+		options: RequestOptions(headers: headers())
+	))?
 	expect_equal(response.body, "shared".to_bytes())?
 }
 // expect-format: unchanged

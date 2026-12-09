@@ -42,9 +42,7 @@ fn frame(body String) String {
 fn is_plain(text String) Bool {
 	bytes := text.to_bytes()
 	for index in 0..bytes.length() {
-		if bytes.get(
-			index
-		) >= 128 or bytes.get(index) == 13 { return false }
+		if bytes.get(index) >= 128 or bytes.get(index) == 13 { return false }
 	}
 	return true
 }
@@ -80,9 +78,8 @@ fn place_of(text String, offset Int) String {
 fn reference_of(ms, path, source String) Reference {
 	var found = Reference(places: List[String](), early: false)
 	finished := run(
-		ms,
-		["check", "--only", "types", path.clone(), "--json"],
-		RunOptions(timeout: seconds(60)),
+		ms, ["check", "--only", "types", path.clone(), "--json"],
+		RunOptions(timeout: seconds(60))
 	).wait()
 	if not finished.is_ok() { return found }
 
@@ -103,16 +100,12 @@ fn reference_of(ms, path, source String) Reference {
 		if offset == null or named == null { continue }
 
 		// `ms check` of a project reports the other files too; only this file's problems are compared.
-		if not path.ends_with(
-			f"/{named.as_string() or ""}"
-		) { continue }
+		if not path.ends_with(f"/{named.as_string() or ""}") { continue }
 
 		found.places.append(place_of(source.clone(), offset.as_int() or 0))
 
 		kind := code.as_string() or ""
-		if kind.starts_with(
-			"MS1"
-		) or kind.starts_with("MS2") { found.early = true }
+		if kind.starts_with("MS1") or kind.starts_with("MS2") { found.early = true }
 	}
 
 	return found
@@ -145,11 +138,10 @@ fn published_by(output Bytes) Map[String, List[String]] {
 		method := doc.get("method")
 		if (
 			method == null
-			or (
-				method.as_string()
-				or ""
-			) != "textDocument/publishDiagnostics"
-		) { continue }
+			or (method.as_string() or "") != "textDocument/publishDiagnostics"
+		) {
+			continue
+		}
 
 		params := doc.get("params")
 		if params == null { continue }
@@ -197,9 +189,7 @@ fn main() Int {
 
 	for file in files {
 		path := file.clone()
-		if path.contains(
-			"/projects/"
-		) or path.contains("-fmt.ms") { continue }
+		if path.contains("/projects/") or path.contains("-fmt.ms") { continue }
 
 		paths.append(f"{root}/tests/{path}")
 	}
@@ -222,39 +212,31 @@ fn main() Int {
 	}
 
 	var parts = List[String]()
-	parts.append(
-		frame(
-			"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"rootUri\":\""
-			+ file_uri(root.clone())
-			+ "\",\"capabilities\":{}}}"
-		)
-	)
+	parts.append(frame(
+		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"rootUri\":\""
+		+ file_uri(root.clone())
+		+ "\",\"capabilities\":{}}}"
+	))
 
 	for at in 0..chosen.length() {
 		encoded := stringify(texts[at].clone())
 		quoted := if encoded.is_ok() { encoded.get().clone() } else { "\"\"" }
-		parts.append(
-			frame(
-				"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\""
-				+ file_uri(chosen[at].clone())
-				+ "\",\"languageId\":\"manuscript\",\"version\":1,\"text\":"
-				+ quoted
-				+ "}}}"
-			)
-		)
-		parts.append(
-			frame(
-				"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didClose\",\"params\":{\"textDocument\":{\"uri\":\""
-				+ file_uri(chosen[at].clone())
-				+ "\"}}}"
-			)
-		)
+		parts.append(frame(
+			"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\""
+			+ file_uri(chosen[at].clone())
+			+ "\",\"languageId\":\"manuscript\",\"version\":1,\"text\":"
+			+ quoted
+			+ "}}}"
+		))
+		parts.append(frame(
+			"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didClose\",\"params\":{\"textDocument\":{\"uri\":\""
+			+ file_uri(chosen[at].clone())
+			+ "\"}}}"
+		))
 	}
 
 	finished := run(
-		ms,
-		["lsp"],
-		RunOptions(input: parts.join("").to_bytes(), timeout: seconds(600)),
+		ms, ["lsp"], RunOptions(input: parts.join("").to_bytes(), timeout: seconds(600))
 	).wait()
 
 	if not finished.is_ok() {

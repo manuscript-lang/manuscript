@@ -57,8 +57,12 @@ fn operands_differ(cx Checker, op, left, right UInt32) Bool {
 	if is_simple(left) and is_simple(right) { return true }
 
 	equality := op == BOP_EQ or op == BOP_NE
-	if equality and is_nullable_ty(left) and nullable_inner(left) == right { return false }
-	if equality and is_nullable_ty(right) and nullable_inner(right) == left { return false }
+	if equality and is_nullable_ty(left) and nullable_inner(left) == right {
+		return false
+	}
+	if equality and is_nullable_ty(right) and nullable_inner(right) == left {
+		return false
+	}
 
 	return (is_simple(right) and is_odd(left)) or (is_simple(left) and is_odd(right))
 }
@@ -92,16 +96,13 @@ fn optional_hint(cx Checker, actual, other UInt32) String? {
 }
 
 fn result_hint(cx Checker, actual, other UInt32) String? {
-	if not is_result_ty(actual) or cx.result_ok(
-		actual
-	) != other { return null }
+	if not is_result_ty(actual) or cx.result_ok(actual) != other { return null }
 	return "unwrap it with a trailing '?' inside a function that returns a compatible Result, with 'if value := x', or with '.get()'"
 }
 
 fn int_float_mix(a, b UInt32) Bool {
 	return (
-		(is_int_type(a) and is_float_type(b))
-		or (is_float_type(a) and is_int_type(b))
+		(is_int_type(a) and is_float_type(b)) or (is_float_type(a) and is_int_type(b))
 	)
 }
 
@@ -131,15 +132,9 @@ fn operand_hint(cx Checker, op, a, b UInt32) String {
 
 // Reports operands that differ; true when it did, so the operator's own checks skip.
 export fn report_operand_mismatch(
-	var cx Checker,
-	op,
-	left,
-	right UInt32,
-	move at Span,
+	var cx Checker, op, left, right UInt32, move at Span
 ) Bool {
-	if cx.has_error_ty(
-		left
-	) or cx.has_error_ty(right) { return false }
+	if cx.has_error_ty(left) or cx.has_error_ty(right) { return false }
 	if not operands_differ(cx, op, left, right) { return false }
 
 	hint := operand_hint(cx, op, left, right)
@@ -174,11 +169,7 @@ fn unwrap_index_hir(cx Checker, node UInt32) UInt32 {
 // `and`/`or` over a non-Bool operand: one message naming both types, and for `or` the
 // fallback the author probably meant.
 export fn report_logical_operands(
-	var cx Checker,
-	op,
-	lhs,
-	rty UInt32,
-	move at Span,
+	var cx Checker, op, lhs, rty UInt32, move at Span
 ) Void {
 	lty := cx.hir.ty(lhs)
 	if cx.has_error_ty(lty) or cx.has_error_ty(rty) { return }
@@ -217,27 +208,16 @@ export fn bare_return_message(cx Checker, ret UInt32) String {
 fn is_atomic(ast Ast, node UInt32) Bool {
 	tag := ast.tag(node)
 	return (
-		tag == NK_IDENT
-		or tag == NK_MEMBER
-		or tag == NK_CALL
-		or tag == NK_CALL_EXPR
-		or tag == NK_INDEX
-		or tag == NK_INT_LIT
-		or tag == NK_FLOAT_LIT
-		or tag == NK_STR_LIT
-		or tag == NK_BOOL_LIT
+		tag == NK_IDENT or tag == NK_MEMBER or tag == NK_CALL or tag == NK_CALL_EXPR
+		or tag == NK_INDEX or tag == NK_INT_LIT or tag == NK_FLOAT_LIT
+		or tag == NK_STR_LIT or tag == NK_BOOL_LIT
 	)
 }
 
 // Marks the mismatch diagnostic at `at` with the repairing edit C attaches: call an
 // uncalled method, or turn the Int beside a Float into a Float.
 export fn attach_operand_fix(
-	var cx Checker,
-	ast Ast,
-	node UInt32,
-	at Int,
-	left,
-	right UInt32,
+	var cx Checker, ast Ast, node UInt32, at Int, left, right UInt32
 ) Void {
 	ex := ast.rhs(node).to_int()
 	left_ast := ast.extra[ex]
@@ -245,10 +225,7 @@ export fn attach_operand_fix(
 	op := ast.lhs(node)
 	compound := (
 		(
-			op == BOP_ADD
-			or op == BOP_SUB
-			or op == BOP_MUL
-			or op == BOP_DIV
+			op == BOP_ADD or op == BOP_SUB or op == BOP_MUL or op == BOP_DIV
 			or op == BOP_MOD
 		)
 		and ast.span(node).end - ast.span(node).start == 2
@@ -278,8 +255,7 @@ fn fix_target_span(ast Ast, target UInt32) Span {
 	var cur = target
 
 	while (
-		ast.tag(cur) == NK_MEMBER
-		or ast.tag(cur) == NK_INDEX
+		ast.tag(cur) == NK_MEMBER or ast.tag(cur) == NK_INDEX
 		or ast.tag(cur) == NK_CALL_EXPR
 	) {
 		lhs := ast.lhs(cur)

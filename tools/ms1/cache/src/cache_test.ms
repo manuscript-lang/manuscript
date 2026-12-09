@@ -173,8 +173,7 @@ test "cache store lookup verify mismatch and empty entry rejection" {
 	zero_key := sha256_hex_prefix("unit-empty".to_bytes(), 32)
 	zero_path := cache_object_path(cache, zero_key)
 	void create_directory(
-		join([cache.obj_dir.clone(), zero_key.view(0, 2).clone()]),
-		recursive: true,
+		join([cache.obj_dir.clone(), zero_key.view(0, 2).clone()]), recursive: true
 	)
 	write_file(zero_path, "", replace: true).wait()?
 	expect_true(cache_lookup(cache, zero_key) == null)?
@@ -183,9 +182,7 @@ test "cache store lookup verify mismatch and empty entry rejection" {
 	expect_true(cache_verify_bytes(verify_cache, key, payload).is_ok())?
 	expect_true(
 		cache_verify_bytes(
-			verify_cache,
-			key,
-			"mutated-bytes".to_bytes(),
+			verify_cache, key, "mutated-bytes".to_bytes()
 		).is_error()
 	)?
 	void remove(tmp, recursive: true)
@@ -371,8 +368,7 @@ test "elf64 macho64 fat macho and pe32+ build id extraction" {
 
 	bad_fat_bytes := bad_fat.build()
 	expect_equal(
-		binary_id_from_bytes(bad_fat_bytes),
-		sha256_hex_prefix(bad_fat_bytes, 16),
+		binary_id_from_bytes(bad_fat_bytes), sha256_hex_prefix(bad_fat_bytes, 16)
 	)?
 
 	// PE32+ single-entry and multi-entry debug directory with RSDS GUID+age.

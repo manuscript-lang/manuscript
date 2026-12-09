@@ -55,9 +55,7 @@ extern fn ms_sys_process_identity(which CInt) Int
 extern fn ms_sys_process_groups(out Ptr[Ptr[Int]?], count Ptr[CSize]) CInt
 
 extern fn ms_sys_process_user_groups(
-	name ConstPtr[CChar],
-	out Ptr[Ptr[Int]?],
-	count Ptr[CSize],
+	name ConstPtr[CChar], out Ptr[Ptr[Int]?], count Ptr[CSize]
 ) CInt
 
 extern fn ms_sys_process_set_groups(list Ptr[Int], count CSize) CInt
@@ -65,31 +63,17 @@ extern fn ms_sys_process_set_groups(list Ptr[Int], count CSize) CInt
 extern fn ms_sys_process_set_identity(which CInt, id UInt32) CInt
 
 extern fn msstd_process_command_run_raw(
-	program String,
-	arguments List[String],
-	input Bytes,
-	limit,
-	timeout_ns Int,
-	cwd String?,
-	has_env Bool,
-	env_pairs List[String],
+	program String, arguments List[String], input Bytes, limit, timeout_ns Int,
+	cwd String?, has_env Bool, env_pairs List[String]
 ) CommandOutput!
 
 extern fn msstd_process_command_spawn_raw(
-	program String,
-	arguments List[String],
-	stdin,
-	stdout,
-	stderr Stdio,
-	cwd String?,
-	has_env Bool,
-	env_pairs List[String],
+	program String, arguments List[String], stdin, stdout, stderr Stdio, cwd String?,
+	has_env Bool, env_pairs List[String]
 ) Subprocess!
 
 extern fn msstd_process_replace_raw(
-	program String,
-	arguments,
-	env_pairs List[String],
+	program String, arguments, env_pairs List[String]
 ) Void!
 
 fn einval[T]() T! {
@@ -101,15 +85,11 @@ fn has_nul(s String) Bool {
 }
 
 fn command_inputs_valid(
-	program String,
-	arguments List[String],
-	cwd String?,
-	env_names,
-	env_values List[String],
+	program String, arguments List[String], cwd String?, env_names,
+	env_values List[String]
 ) Bool {
 	if (
-		program.is_empty()
-		or has_nul(program)
+		program.is_empty() or has_nul(program)
 		or env_names.length() != env_values.length()
 	) {
 		return false
@@ -124,9 +104,7 @@ fn command_inputs_valid(
 	while i < env_names.length() {
 		name := env_names[i]
 		if (
-			name.is_empty()
-			or has_nul(name)
-			or name.contains("=")
+			name.is_empty() or has_nul(name) or name.contains("=")
 			or has_nul(env_values[i])
 		) {
 			return false
@@ -192,14 +170,8 @@ fn enrich_start_error[T](move res T!, program String, cwd String?) T! {
 }
 
 export fn msstd_process_command_run(
-	program String,
-	arguments List[String],
-	input Bytes,
-	max_output_bytes Int?,
-	timeout Duration?,
-	cwd String?,
-	env_names,
-	env_values List[String],
+	program String, arguments List[String], input Bytes, max_output_bytes Int?,
+	timeout Duration?, cwd String?, env_names, env_values List[String]
 ) CommandOutput! {
 	if not command_inputs_valid(program, arguments, cwd, env_names, env_values) {
 		return einval()
@@ -224,14 +196,7 @@ export fn msstd_process_command_run(
 	}
 	return enrich_start_error(
 		msstd_process_command_run_raw(
-			program,
-			arguments,
-			input,
-			limit,
-			timeout_ns,
-			cwd,
-			has_env,
-			env_pairs,
+			program, arguments, input, limit, timeout_ns, cwd, has_env, env_pairs
 		),
 		program,
 		cwd,
@@ -239,14 +204,8 @@ export fn msstd_process_command_run(
 }
 
 export fn msstd_process_command_spawn(
-	program String,
-	arguments List[String],
-	stdin,
-	stdout,
-	stderr Stdio,
-	cwd String?,
-	env_names,
-	env_values List[String],
+	program String, arguments List[String], stdin, stdout, stderr Stdio, cwd String?,
+	env_names, env_values List[String]
 ) Subprocess! {
 	if not command_inputs_valid(program, arguments, cwd, env_names, env_values) {
 		return einval()
@@ -260,14 +219,7 @@ export fn msstd_process_command_spawn(
 	}
 	return enrich_start_error(
 		msstd_process_command_spawn_raw(
-			program,
-			arguments,
-			stdin,
-			stdout,
-			stderr,
-			cwd,
-			has_env,
-			env_pairs,
+			program, arguments, stdin, stdout, stderr, cwd, has_env, env_pairs
 		),
 		program,
 		cwd,
@@ -277,13 +229,11 @@ export fn msstd_process_command_spawn(
 // The runtime stream-table id of the child's pipe: 0 stdin, 1 stdout, 2 stderr; -1 when
 // there is no pipe.
 export extern fn msstd_process_subprocess_stream_id(
-	handle NativeSubprocess,
-	which Int,
+	handle NativeSubprocess, which Int
 ) Int
 
 export extern fn msstd_process_subprocess_wait(
-	handle NativeSubprocess,
-	timeout Duration?,
+	handle NativeSubprocess, timeout Duration?
 ) Int!
 
 export extern fn msstd_process_subprocess_max_resident(handle NativeSubprocess) Int
@@ -291,20 +241,17 @@ export extern fn msstd_process_subprocess_max_resident(handle NativeSubprocess) 
 export extern fn msstd_process_subprocess_pid(handle NativeSubprocess) Int
 
 export extern fn msstd_process_subprocess_signal(
-	handle NativeSubprocess,
-	signal Int,
+	handle NativeSubprocess, signal Int
 ) Void!
 
 export extern fn msstd_process_subprocess_close(handle NativeSubprocess) Void
 
 export fn msstd_process_cpu_usage() CpuUsage! {
 	usage := msstd_process_resource_usage()?
-	return ok(
-		CpuUsage(
-			user_microseconds: usage.user_microseconds,
-			system_microseconds: usage.system_microseconds,
-		)
-	)
+	return ok(CpuUsage(
+		user_microseconds: usage.user_microseconds,
+		system_microseconds: usage.system_microseconds
+	))
 }
 
 fn finish_groups(rc CInt, raw Ptr[Int]?, count CSize, op String) List[Int]! {
@@ -337,9 +284,7 @@ fn msstd_process_user_groups(username String) List[Int]! {
 	var raw Ptr[Int]? = null
 	var count CSize = 0
 	rc := ms_sys_process_user_groups(
-		cname.pointer(),
-		pointer_to(raw),
-		pointer_to(count),
+		cname.pointer(), pointer_to(raw), pointer_to(count)
 	)
 
 	if msstd_uv_is_err(rc, "ENOENT") {
@@ -400,15 +345,11 @@ export fn msstd_process_set_identity(kind, id Int) Void! {
 }
 
 export fn msstd_process_set_title(title String) Void! {
-	if has_nul(title) or title.contains(
-		"\n"
-	) { return einval() }
+	if has_nul(title) or title.contains("\n") { return einval() }
 
 	ctitle := c_str(title)?
 	return msstd_uv_fail(
-		uv_set_process_title(ctitle.pointer()).to_int(),
-		"set title",
-		"",
+		uv_set_process_title(ctitle.pointer()).to_int(), "set title", ""
 	)
 }
 
@@ -423,8 +364,7 @@ export fn msstd_process_title() String! {
 }
 
 export extern fn msstd_process_watch_signals(
-	signals List[Int],
-	capacity Int?,
+	signals List[Int], capacity Int?
 ) NativeSignals!
 
 export extern fn msstd_process_signal_next(signals NativeSignals) Int!
@@ -441,17 +381,16 @@ export fn msstd_system_get_priority(pid Int) Int! {
 }
 
 export fn msstd_system_set_priority(pid, priority Int) Void! {
-	if pid < 0 or pid > 2147483647 or priority < -20 or priority > 19 { return einval() }
+	if pid < 0 or pid > 2147483647 or priority < -20 or priority > 19 {
+		return einval()
+	}
 
 	rc := uv_os_setpriority(pid.to_int32() or 0, priority.to_int32() or 0)
 	return msstd_uv_fail(rc.to_int(), "setpriority", "")
 }
 
 export fn msstd_process_replace(
-	program String,
-	arguments,
-	env_names,
-	env_values List[String],
+	program String, arguments, env_names, env_values List[String]
 ) Void! {
 	if msstd_system_os() == 2 {
 		return msstd_process_replace_raw(program, arguments, List[String]())
@@ -462,9 +401,7 @@ export fn msstd_process_replace(
 
 	env_pairs := build_command_env(env_names, env_values, false)
 	return enrich_start_error(
-		msstd_process_replace_raw(program, arguments, env_pairs),
-		program,
-		null,
+		msstd_process_replace_raw(program, arguments, env_pairs), program, null
 	)
 }
 
@@ -492,18 +429,11 @@ export fn msstd_process_info() ProcessInfo! {
 
 	exe := decode_utf8_or_enotsup(buf.to_bytes().slice(0, sz.to_int() or 0)?)?
 	sys := msstd_system_info()
-	return ok(
-		ProcessInfo(
-			pid: uv_os_getpid().to_int(),
-			parent_pid: uv_os_getppid().to_int(),
-			executable: exe,
-			arguments: msrt_argv(),
-			os: sys.os.clone(),
-			architecture: sys.architecture.clone(),
-			uid: ms_sys_process_identity(0),
-			gid: ms_sys_process_identity(1),
-			effective_uid: ms_sys_process_identity(2),
-			effective_gid: ms_sys_process_identity(3),
-		)
-	)
+	return ok(ProcessInfo(
+		pid: uv_os_getpid().to_int(), parent_pid: uv_os_getppid().to_int(),
+		executable: exe, arguments: msrt_argv(), os: sys.os.clone(),
+		architecture: sys.architecture.clone(), uid: ms_sys_process_identity(0),
+		gid: ms_sys_process_identity(1), effective_uid: ms_sys_process_identity(2),
+		effective_gid: ms_sys_process_identity(3)
+	))
 }

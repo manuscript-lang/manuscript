@@ -38,8 +38,7 @@ fn invalid_at(bytes Bytes, at Int, reason String) Error {
 		f"CSV {line}:{column}: {reason}",
 		kind: "EBADMSG",
 		details: {
-			"line": line.to_string(),
-			"column": column.to_string(),
+			"line": line.to_string(), "column": column.to_string(),
 			"reason": reason.clone()
 		},
 	)
@@ -52,19 +51,12 @@ fn open_reader(text String, options CsvOptions) Reader! {
 
 	bytes := text.to_bytes()
 	total := bytes.length()
-	return ok(
-		Reader(
-			text: text.clone(),
-			bytes: bytes,
-			total: total,
-			delimiter: options.delimiter.scalar_values()[0].to_uint8() or 0,
-			delimiter_text: options.delimiter.clone(),
-			at: 0,
-			quote: -1,
-			delimiter_at: -1,
-			line_at: -1,
-		)
-	)
+	return ok(Reader(
+		text: text.clone(), bytes: bytes, total: total,
+		delimiter: options.delimiter.scalar_values()[0].to_uint8() or 0,
+		delimiter_text: options.delimiter.clone(), at: 0, quote: -1, delimiter_at: -1,
+		line_at: -1
+	))
 }
 
 // Parses CSV into rows of cells. Empty lines are skipped, and a quoted cell may hold
@@ -89,8 +81,7 @@ export fn parse(text String, options CsvOptions = CsvOptions()) List[List[String
 		row = []
 
 		record := reader.read_record(
-			rows.length(),
-			(r, c, cell) => row.append(cell.clone()),
+			rows.length(), (r, c, cell) => row.append(cell.clone())
 		)
 		if record.is_error() { return error(record.err().clone()) }
 
@@ -156,16 +147,17 @@ fn budget(limit Int?) Int {
 // Delimiter: one ASCII scalar other than quote, CR, LF or NUL. Line ending: LF or CRLF.
 fn check_options(options CsvOptions) Void! {
 	scalars := options.delimiter.scalar_values()
-	if scalars.length() != 1 { return error(Error("CSV: invalid input", kind: "EINVAL")) }
+	if scalars.length() != 1 {
+		return error(Error("CSV: invalid input", kind: "EINVAL"))
+	}
 
 	delimiter := scalars[0]
 	if (
-		delimiter == 0
-		or delimiter >= 128
-		or delimiter == 34
-		or delimiter == 13
+		delimiter == 0 or delimiter >= 128 or delimiter == 34 or delimiter == 13
 		or delimiter == 10
-	) { return error(Error("CSV: invalid input", kind: "EINVAL")) }
+	) {
+		return error(Error("CSV: invalid input", kind: "EINVAL"))
+	}
 	if options.line_ending != "\n" and options.line_ending != "\r\n" {
 		return error(Error("CSV: invalid input", kind: "EINVAL"))
 	}
@@ -193,8 +185,7 @@ fn var Reader.next_quote(from Int) Int {
 fn var Reader.next_delimiter(from Int) Int {
 	if self.delimiter_at < from {
 		self.delimiter_at = (
-			self.bytes.index_of_byte(self.delimiter, from)
-			or self.total
+			self.bytes.index_of_byte(self.delimiter, from) or self.total
 		)
 	}
 	return self.delimiter_at
@@ -262,7 +253,9 @@ fn var Reader.read_record(row Int, f fn(Int, Int, String) Void) Int?! {
 	// A line without quotes is one record whose cells are the delimiter-separated
 	// pieces.
 	line := self.next_line(self.at)
-	if self.next_quote(self.at) > line { return ok(self.read_plain_record(row, line, f)) }
+	if self.next_quote(self.at) > line {
+		return ok(self.read_plain_record(row, line, f))
+	}
 
 	while true {
 		var at = self.at.to_int()
@@ -277,13 +270,9 @@ fn var Reader.read_record(row Int, f fn(Int, Int, String) Void) Int?! {
 			while true {
 				close := self.next_quote(at)
 				if close >= self.total {
-					return error(
-						invalid_at(
-							self.bytes,
-							self.at.to_int(),
-							"unterminated quoted cell",
-						)
-					)
+					return error(invalid_at(
+						self.bytes, self.at.to_int(), "unterminated quoted cell"
+					))
 				}
 
 				at = close + 1
@@ -325,13 +314,10 @@ fn var Reader.read_record(row Int, f fn(Int, Int, String) Void) Int?! {
 			}
 
 			if self.bytes[at] != self.delimiter {
-				return error(
-					invalid_at(
-						self.bytes,
-						at,
-						"expected a delimiter or line end after the closing quote",
-					)
-				)
+				return error(invalid_at(
+					self.bytes, at,
+					"expected a delimiter or line end after the closing quote"
+				))
 			}
 
 			f(row, col, cell)
@@ -431,7 +417,9 @@ fn var CsvRows.boundary(data Bytes) Int {
 fn CsvRows.check_size(size Int) Void! {
 	limit := self.max_record_bytes
 	if limit != null {
-		if size > limit { return error(Error("CSV: limit exceeded", kind: "EOVERFLOW")) }
+		if size > limit {
+			return error(Error("CSV: limit exceeded", kind: "EOVERFLOW"))
+		}
 	}
 }
 
@@ -504,16 +492,15 @@ record; exceeding it fails the read with `EOVERFLOW`. A malformed record fails t
 `EBADMSG`, and invalid `options` with `EINVAL`. Closing the result closes `input`.
 */
 export fn csv_rows(
-	move input ReadStream[Bytes],
-	options CsvOptions = CsvOptions(),
-	max_record_bytes Int? = null,
+	move input ReadStream[Bytes], options CsvOptions = CsvOptions(),
+	max_record_bytes Int? = null
 ) ReadStream[List[String]] {
 	return through[Bytes, List[String]](
 		input,
 		CsvRows(
 			options: CsvOptions(
 				delimiter: options.delimiter.clone(),
-				line_ending: options.line_ending.clone(),
+				line_ending: options.line_ending.clone()
 			),
 			max_record_bytes: max_record_bytes,
 			pending: [],
@@ -529,9 +516,7 @@ export fn csv_rows(
 // line break. Every row, including the last, ends with the line ending. `max_bytes`
 // bounds the output and returns `EOVERFLOW` when exceeded.
 export fn stringify(
-	rows List[List[String]],
-	options CsvOptions = CsvOptions(),
-	max_bytes Int? = null,
+	rows List[List[String]], options CsvOptions = CsvOptions(), max_bytes Int? = null
 ) String! {
 	limit := budget(max_bytes)
 	if limit < 0 { return error(Error("CSV: invalid input", kind: "EINVAL")) }
@@ -575,7 +560,9 @@ export fn stringify(
 
 		out += options.line_ending
 		used += ending_size
-		if used > limit { return error(Error("CSV: limit exceeded", kind: "EOVERFLOW")) }
+		if used > limit {
+			return error(Error("CSV: limit exceeded", kind: "EOVERFLOW"))
+		}
 	}
 
 	return ok(out)
@@ -627,8 +614,7 @@ options' line ending). Invalid `options` fail the first write with `EINVAL`. Wri
 `flush().wait()` uses that sink's completion condition; a pipe may retain up to its capacity of unread values. Closing the result closes `output`.
 */
 export fn csv_writer(
-	move output WriteStream[Bytes],
-	options CsvOptions = CsvOptions(),
+	move output WriteStream[Bytes], options CsvOptions = CsvOptions()
 ) WriteStream[List[String]] {
 	return WriteStream[List[String]](
 		CsvRowsSink(output: output, options: options.clone())

@@ -322,8 +322,7 @@ export fn msstd_decimal_divide(left, right Decimal) Decimal {
 
 	if sb == 0 {
 		msrt_post_fault(
-			4,
-			"Decimal./: division by zero; right must be nonzero, found 0",
+			4, "Decimal./: division by zero; right must be nonzero, found 0"
 		)
 		return msstd_decimal_from_int(0)
 	}
@@ -428,9 +427,7 @@ export fn msstd_decimal_round(value Decimal, places Int, mode RoundingMode?) Dec
 }
 
 export fn msstd_decimal_to_fixed(
-	value Decimal,
-	digits Int,
-	mode RoundingMode?,
+	value Decimal, digits Int, mode RoundingMode?
 ) String! {
 	if digits < 0 or digits > 6176 {
 		return error(Error("invalid input", kind: "EINVAL"))

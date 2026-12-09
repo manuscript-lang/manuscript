@@ -46,14 +46,8 @@ export fn parse_sample(output String, expected Map[String, Int]?) Sample! {
 		stats := (
 			c.stats.clone()
 			or Stats(
-				operations: 0,
-				iterations: null,
-				samples: null,
-				median_ns: 0.0,
-				min_ns: null,
-				max_ns: null,
-				mean_ns: null,
-				stddev_ns: null,
+				operations: 0, iterations: null, samples: null, median_ns: 0.0,
+				min_ns: null, max_ns: null, mean_ns: null, stddev_ns: null
 			)
 		)
 		operations.add(c.name.clone(), stats.operations)
@@ -118,22 +112,21 @@ fn run(opts Map[String, String], repeats, samples Int) Result[String, Error] {
 	labels := case_labels(names)
 	var table = [
 		f"Median of {repeats} alternating runs of {samples} samples; all {want.length()} cases and operation counts verified.",
-		"", "| operation | ops | before ns/op | after ns/op | after/before |",
-		"|---|---:|---:|---:|---:|"
+		"",
+		"| operation | ops | before ns/op | after ns/op | after/before |",
+		"|---|---:|---:|---:|---:|",
 	]
 	var summary = Map[String, JsonValue]()
 
 	for name in names {
 		before := median(
 			values.get_or("before", Map[String, List[Float]]()).get_or(
-				name,
-				[],
+				name, []
 			)
 		)
 		after := median(
 			values.get_or("after", Map[String, List[Float]]()).get_or(
-				name,
-				[],
+				name, []
 			)
 		)
 		var ratio Float? = null
@@ -195,16 +188,17 @@ fn run(opts Map[String, String], repeats, samples Int) Result[String, Error] {
 
 fn main() Int {
 	parsed := options(
-		arguments(),
-		["before", "after", "output", "repeats", "samples", "filter"],
-		["before", "after", "output"],
+		arguments(), ["before", "after", "output", "repeats", "samples", "filter"],
+		["before", "after", "output"]
 	)
 	if parsed.is_error() { return fail(parsed.err().message) }
 
 	opts := parsed.get_or(Map[String, String]())
 	repeats := opts.get_or("repeats", "5").parse_int() or 0
 	samples := opts.get_or("samples", "5").parse_int() or 0
-	if repeats < 1 or samples < 1 { return fail("repeats and samples must be positive") }
+	if repeats < 1 or samples < 1 {
+		return fail("repeats and samples must be positive")
+	}
 
 	return finish(run(opts, repeats, samples))
 }

@@ -37,8 +37,7 @@ test "a record chain of plain fields owns nothing" {
 		structs.append(record(f"S{i}", [struct_ty(i - 1)]))
 	}
 	expect_equal(
-		type_needs_drop(MirModule(funcs: [], structs: structs), struct_ty(39)),
-		false,
+		type_needs_drop(MirModule(funcs: [], structs: structs), struct_ty(39)), false
 	)?
 }
 
@@ -48,7 +47,7 @@ test "records that refer to each other through optionals are decided exactly" {
 		funcs: [],
 		structs: [
 			record("A", [MIR_TY_NULLABLE_BASE + struct_ty(1)]),
-			record("B", [MIR_TY_NULLABLE_BASE + struct_ty(0)]),
+			record("B", [MIR_TY_NULLABLE_BASE + struct_ty(0)])
 		],
 	)
 	expect_equal(type_needs_drop(plain, struct_ty(0)), false)?
@@ -58,10 +57,7 @@ test "records that refer to each other through optionals are decided exactly" {
 		funcs: [],
 		structs: [
 			record("A", [MIR_TY_NULLABLE_BASE + struct_ty(1)]),
-			record(
-				"B",
-				[MIR_TY_NULLABLE_BASE + struct_ty(0), MIR_TY_STRING],
-			),
+			record("B", [MIR_TY_NULLABLE_BASE + struct_ty(0), MIR_TY_STRING])
 		],
 	)
 	expect_true(type_needs_drop(owned, struct_ty(0)))?
@@ -71,17 +67,13 @@ test "records that refer to each other through optionals are decided exactly" {
 test "a view field does not make its holder own" {
 	st := MirStruct(name: "V", field_types: [MIR_TY_STRING], field_looks: [true])
 	expect_equal(
-		type_needs_drop(MirModule(funcs: [], structs: [st]), struct_ty(0)),
-		false,
+		type_needs_drop(MirModule(funcs: [], structs: [st]), struct_ty(0)), false
 	)?
 }
 
 test "a boxed enum owns even with no owned payload" {
 	en := MirEnum(
-		name: "E",
-		flat_field_types: [MIR_TY_INT],
-		case_flat_offsets: [0],
-		boxed: true,
+		name: "E", flat_field_types: [MIR_TY_INT], case_flat_offsets: [0], boxed: true
 	)
 	module := MirModule(funcs: [], enums: [en])
 	expect_true(type_needs_drop(module, 10000))?
@@ -90,13 +82,8 @@ test "a boxed enum owns even with no owned payload" {
 test "a boxed optional owns its block even when the payload is plain" {
 	module := MirModule(
 		funcs: [],
-		structs: [
-			record(
-				"Node",
-				[MIR_TY_INT, MIR_TY_NULLABLE_BASE + struct_ty(0)],
-			)
-		],
-		boxed_opts: [struct_ty(0)],
+		structs: [record("Node", [MIR_TY_INT, MIR_TY_NULLABLE_BASE + struct_ty(0)])],
+		boxed_opts: [struct_ty(0)]
 	)
 	expect_true(type_needs_drop(module, struct_ty(0)))?
 }

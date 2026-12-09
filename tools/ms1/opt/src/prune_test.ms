@@ -38,12 +38,9 @@ fn call_fn(move name String, exported Bool, callee Int) MirFunc {
 test "prune_dead_funcs drops unreachable imported m<mi>__ exports and unused __* helpers when main exists" {
 	var mod = MirModule(
 		funcs: [
-			const_fn("entry_export", true, 1),
-			const_fn("m1__used", true, 2),
-			const_fn("m1__unused", true, 3),
-			const_fn("m2__tail_target", true, 4),
-			const_fn("__env_free", true, 5),
-			call_fn("main", false, 1),
+			const_fn("entry_export", true, 1), const_fn("m1__used", true, 2),
+			const_fn("m1__unused", true, 3), const_fn("m2__tail_target", true, 4),
+			const_fn("__env_free", true, 5), call_fn("main", false, 1)
 		]
 	)
 	mod.funcs[1].tail_callee = 3
@@ -58,26 +55,20 @@ test "prune_dead_funcs drops unreachable imported m<mi>__ exports and unused __*
 
 test "prune_dead_funcs keeps closure helpers and Set element hooks when reached by live types" {
 	var main_fn = mir_func_new(
-		"main",
-		false,
-		0,
-		[MIR_TY_FN_BASE, MIR_TY_SET_BASE],
-		MIR_TY_VOID,
+		"main", false, 0, [MIR_TY_FN_BASE, MIR_TY_SET_BASE], MIR_TY_VOID
 	)
 	b := main_fn.new_block()
 	main_fn.terminate(b, MOP_RET, 0, 0, span_none())
 
 	var mod = MirModule(
 		funcs: [
-			const_fn("__env_free", true, 1),
-			const_fn("__fn_slot_drop", true, 2),
-			const_fn("__desc_eq_100", false, 3),
-			const_fn("__desc_eq_101", false, 4),
-			main_fn,
+			const_fn("__env_free", true, 1), const_fn("__fn_slot_drop", true, 2),
+			const_fn("__desc_eq_100", false, 3), const_fn("__desc_eq_101", false, 4),
+			main_fn
 		],
 		structs: [
 			MirStruct(name: "InSet", field_types: [], eq_hook_fn: 3),
-			MirStruct(name: "Unused", field_types: [], eq_hook_fn: 4),
+			MirStruct(name: "Unused", field_types: [], eq_hook_fn: 4)
 		],
 		map_keys: [MIR_TY_STRUCT_BASE],
 	)
@@ -92,8 +83,7 @@ test "prune_dead_funcs keeps closure helpers and Set element hooks when reached 
 test "prune_dead_funcs keeps imported exports when no main exists" {
 	var mod = MirModule(
 		funcs: [
-			const_fn("m1__lib_export", true, 1),
-			const_fn("dead_private", false, 2),
+			const_fn("m1__lib_export", true, 1), const_fn("dead_private", false, 2)
 		]
 	)
 	prune_dead_funcs(mod)

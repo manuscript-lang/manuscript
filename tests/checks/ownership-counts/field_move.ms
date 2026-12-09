@@ -53,8 +53,7 @@ fn main() Void {
 	name := "a name that is long enough to live on the heap"
 	total := (
 		items_of(Big(name: name.clone(), items: [1, 2, 3])).length()
-		+ both(Big(name: "xy", items: [1, 2]))
-		- 2
+		+ both(Big(name: "xy", items: [1, 2])) - 2
 	)
 	(
 		stdout().write(

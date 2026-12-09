@@ -6,9 +6,7 @@ import CChar, CLastError, ConstPtr, Ptr, c_str, c_wstr, pointer_to from "@std/c.
 extern fn LoadLibraryW(path ConstPtr[UInt16]) CLastError[Ptr[Void]?]
 
 extern fn GetModuleHandleExW(
-	flags UInt32,
-	name ConstPtr[UInt16]?,
-	out Ptr[Ptr[Void]?],
+	flags UInt32, name ConstPtr[UInt16]?, out Ptr[Ptr[Void]?]
 ) Int32
 
 extern fn GetProcAddress(handle Ptr[Void], name ConstPtr[CChar]) CLastError[Ptr[Void]?]
@@ -32,7 +30,9 @@ export fn sys_open(path String?) Ptr[Void]! {
 	name := c_wstr(path)?
 	result := LoadLibraryW(name.pointer())
 	handle := result.value
-	if handle == null { return error(Error(f"cannot open {path} (error {result.code})")) }
+	if handle == null {
+		return error(Error(f"cannot open {path} (error {result.code})"))
+	}
 
 	return ok(handle)
 }
@@ -42,7 +42,9 @@ export fn sys_symbol(handle Ptr[Void], name String) Ptr[Void]! {
 	text := c_str(name)?
 	result := GetProcAddress(handle, text.pointer())
 	address := result.value
-	if address == null { return error(Error(f"no symbol {name} (error {result.code})")) }
+	if address == null {
+		return error(Error(f"no symbol {name} (error {result.code})"))
+	}
 
 	return ok(address)
 }

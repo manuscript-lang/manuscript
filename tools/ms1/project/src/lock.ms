@@ -135,11 +135,8 @@ export fn check_spec(spec String) String? {
 		return f"dependency URL {quote(url)} must start with https:// (or file:// for a local repository); other git transports are not supported"
 	}
 	if (
-		tag.starts_with("-")
-		or tag.contains("..")
-		or has_byte(tag, "~^:?*[\\")
-		or tag.starts_with("/")
-		or tag.ends_with("/")
+		tag.starts_with("-") or tag.contains("..") or has_byte(tag, "~^:?*[\\")
+		or tag.starts_with("/") or tag.ends_with("/")
 	) {
 		return f"dependency tag {quote(tag)} is not a plain tag name or full commit"
 	}
@@ -170,11 +167,9 @@ fn parse_line(number Int, raw String) LockEntry! {
 	again := "delete ms.lock and run ms install to pin again"
 	cut := raw.split_once("=")
 	if cut == null {
-		return error(
-			Error(
-				f"{redo(number)} is not `\"@name\" = \"url#tag revision sha256:hash\"`; {again}"
-			)
-		)
+		return error(Error(
+			f"{redo(number)} is not `\"@name\" = \"url#tag revision sha256:hash\"`; {again}"
+		))
 	}
 
 	key := unquoted(trim_line(cut.before))
@@ -182,20 +177,16 @@ fn parse_line(number Int, raw String) LockEntry! {
 	if not clean_key(key) or words.length() != 3 or not words[2].starts_with(
 		"sha256:"
 	) {
-		return error(
-			Error(
-				f"{redo(number)} is not `\"@name\" = \"url#tag revision sha256:hash\"`; {again}"
-			)
-		)
+		return error(Error(
+			f"{redo(number)} is not `\"@name\" = \"url#tag revision sha256:hash\"`; {again}"
+		))
 	}
 
 	hash := words[2].slice(7, words[2].length())
 	if not is_hex(words[1], 40) or not is_hex(hash, 64) {
-		return error(
-			Error(
-				f"{redo(number)} must hold a 40-digit commit and a 64-digit sha256, both lowercase hexadecimal; {again}"
-			)
-		)
+		return error(Error(
+			f"{redo(number)} must hold a 40-digit commit and a 64-digit sha256, both lowercase hexadecimal; {again}"
+		))
 	}
 
 	why := check_spec(words[0])
@@ -203,11 +194,9 @@ fn parse_line(number Int, raw String) LockEntry! {
 
 	id := id_of_spec(words[0])
 	if id == null or id != key {
-		return error(
-			Error(
-				f"{redo(number)} is keyed {key}, but its source is {words[0]}; {again}"
-			)
-		)
+		return error(Error(
+			f"{redo(number)} is keyed {key}, but its source is {words[0]}; {again}"
+		))
 	}
 
 	return ok(LockEntry(key, words[0].clone(), words[1].clone(), hash))
@@ -237,11 +226,9 @@ export fn read_lock(root String) List[LockEntry]! {
 
 		entry := parse_line(number, line)?
 		if entries.any(known => known.id == entry.id) {
-			return error(
-				Error(
-					f"{redo(number)} repeats {entry.id}; a merge may have kept both sides, so delete ms.lock and run ms install to pin again"
-				)
-			)
+			return error(Error(
+				f"{redo(number)} repeats {entry.id}; a merge may have kept both sides, so delete ms.lock and run ms install to pin again"
+			))
 		}
 
 		entries.append(entry)
@@ -293,8 +280,7 @@ export fn cache_dir() String {
 
 // `<cache>/<hash>.index`, where the index of a package is stored beside its directory.
 export fn index_path(
-	cache,
-	hash String,
+	cache, hash String
 ) String => f"{join([cache.clone(), hash.clone()])}.index"
 
 fn collect(directory, prefix String, var files List[String]) Void! {
@@ -307,18 +293,14 @@ fn collect(directory, prefix String, var files List[String]) Void! {
 
 		relative := f"{prefix}{entry.name}"
 		if entry.symlink {
-			return error(
-				Error(
-					f"package contains the symbolic link {relative}; a package holds regular files only"
-				)
-			)
+			return error(Error(
+				f"package contains the symbolic link {relative}; a package holds regular files only"
+			))
 		}
 
 		if entry.directory {
 			collect(
-				join([directory.clone(), entry.name.clone()]),
-				f"{relative}/",
-				files,
+				join([directory.clone(), entry.name.clone()]), f"{relative}/", files
 			)?
 			continue
 		}
@@ -364,12 +346,11 @@ test "repository keys drop the scheme, lowercase the host and trim the end" {
 	expect_equal(repo_key("https://GitHub.com/Acme/wire.git/"), "github.com/Acme/wire")?
 	expect_equal(repo_key("file:///tmp/pkgs/wire"), "file/tmp/pkgs/wire")?
 	expect_equal(
-		copy_id("https://github.com/acme/wire", "v1.4.2"),
-		"github.com/acme/wire@v1.4.2",
+		copy_id("https://github.com/acme/wire", "v1.4.2"), "github.com/acme/wire@v1.4.2"
 	)?
 	expect_equal(
 		id_of_spec("https://github.com/acme/wire#v1.4.2") or "",
-		"github.com/acme/wire@v1.4.2",
+		"github.com/acme/wire@v1.4.2"
 	)?
 	expect_true(id_of_spec("https://github.com/acme/wire") == null)?
 }
@@ -386,17 +367,13 @@ test "the lock text reads back as the same entries" {
 	hash := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	commit := "0123456789abcdef0123456789abcdef01234567"
 	entry := LockEntry(
-		"github.com/acme/wire@v1.4.2",
-		"https://github.com/acme/wire#v1.4.2",
-		commit.clone(),
-		hash.clone(),
+		"github.com/acme/wire@v1.4.2", "https://github.com/acme/wire#v1.4.2",
+		commit.clone(), hash.clone()
 	)
 	text := lock_text([entry.clone()])
-	expect_true(
-		text.contains(
-			f"\"github.com/acme/wire@v1.4.2\" = \"https://github.com/acme/wire#v1.4.2 {commit} sha256:{hash}\""
-		)
-	)?
+	expect_true(text.contains(
+		f"\"github.com/acme/wire@v1.4.2\" = \"https://github.com/acme/wire#v1.4.2 {commit} sha256:{hash}\""
+	))?
 
 	parsed := parse_line(2, text.split("\n")[1].clone())?
 	expect_equal(parsed.id, entry.id)?
@@ -408,6 +385,6 @@ test "the lock text reads back as the same entries" {
 test "the hash of an index is its sha256 in hex" {
 	expect_equal(
 		hash_index(""),
-		"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+		"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 	)?
 }

@@ -84,9 +84,7 @@ print(session.sub)
 ```
 */
 export fn sign_token[T Data](
-	claims T,
-	key Bytes,
-	algorithm JwtAlgorithm = JwtAlgorithm.Hs256,
+	claims T, key Bytes, algorithm JwtAlgorithm = JwtAlgorithm.Hs256
 ) String! {
 	header := stringify(JwtHeader(alg: algorithm_name(algorithm), typ: "JWT"))
 	payload := stringify(claims)
@@ -97,9 +95,7 @@ export fn sign_token[T Data](
 
 	head := base64_encode(header.get_or("").view_bytes(), url_safe: true, padded: false)
 	body := base64_encode(
-		payload.get_or("").view_bytes(),
-		url_safe: true,
-		padded: false,
+		payload.get_or("").view_bytes(), url_safe: true, padded: false
 	)
 	signing_input := f"{head}.{body}"
 	signature := sign_bytes(algorithm, key, signing_input.view_bytes())?
@@ -119,9 +115,7 @@ When present, `exp` and `nbf` (seconds since the Unix epoch, fractions allowed) 
 A failure returns an `Error` that says which check failed. Show callers one generic message, because the specific cause helps an attacker.
 */
 export fn verify_token[T Data = JsonValue](
-	token String,
-	key Bytes,
-	check JwtCheck = JwtCheck(),
+	token String, key Bytes, check JwtCheck = JwtCheck()
 ) T! {
 	limit := check.max_bytes
 	if limit != null and token.length() > limit {
@@ -135,14 +129,15 @@ export fn verify_token[T Data = JsonValue](
 
 	header := decode_json[JsonValue](parts[0], check.max_bytes)?
 	if not header_algorithm_matches(
-		header.get("alg").clone() or JsonValue.Null,
-		check.algorithm,
-	) { return error(Error("jwt: wrong algorithm", kind: "EBADMSG")) }
+		header.get("alg").clone() or JsonValue.Null, check.algorithm
+	) {
+		return error(Error("jwt: wrong algorithm", kind: "EBADMSG"))
+	}
 
 	// No critical header extension is supported by this verifier.
-	if header.get(
-		"crit"
-	) != null { return error(Error("jwt: unsupported critical header", kind: "EBADMSG")) }
+	if header.get("crit") != null {
+		return error(Error("jwt: unsupported critical header", kind: "EBADMSG"))
+	}
 
 	encoded := header.get("b64")
 	if encoded != null {
@@ -152,10 +147,7 @@ export fn verify_token[T Data = JsonValue](
 	}
 
 	signature := base64_decode(
-		parts[2],
-		url_safe: true,
-		max_bytes: check.max_bytes,
-		padded: false,
+		parts[2], url_safe: true, max_bytes: check.max_bytes, padded: false
 	)
 	if signature.is_error() {
 		return error(Error("jwt: malformed token", kind: "EBADMSG"))
@@ -163,10 +155,8 @@ export fn verify_token[T Data = JsonValue](
 
 	signing_input := f"{parts[0]}.{parts[1]}"
 	genuine := verify_bytes(
-		check.algorithm,
-		key,
-		signing_input.view_bytes(),
-		signature.get_or("".to_bytes()),
+		check.algorithm, key, signing_input.view_bytes(),
+		signature.get_or("".to_bytes())
 	)?
 	if not genuine { return error(Error("jwt: bad signature", kind: "EBADMSG")) }
 
@@ -323,18 +313,14 @@ fn check_claims(claims JsonValue, check JwtCheck) Void! {
 				if many.any(item => item.as_string() == null) {
 					return error(
 						Error(
-							"jwt: aud must hold only strings",
-							kind: "EBADMSG",
+							"jwt: aud must hold only strings", kind: "EBADMSG"
 						)
 					)
 				}
 			} else {
-				return error(
-					Error(
-						"jwt: aud must be a string or a list of strings",
-						kind: "EBADMSG",
-					)
-				)
+				return error(Error(
+					"jwt: aud must be a string or a list of strings", kind: "EBADMSG"
+				))
 			}
 		}
 	}
@@ -421,8 +407,7 @@ fn date_compare(text, boundary String) Int {
 	}
 
 	order := (
-		before_point
-		- leading_zeros
+		before_point - leading_zeros
 		+ (if exponent_negative { -exponent } else { exponent })
 	)
 	target_order := target.length() - target_first
@@ -472,9 +457,7 @@ fn includes_audience(claim JsonValue, audience String) Bool {
 
 // Converts an ASN.1 DER ECDSA signature to the fixed-width `r || s` form JWS uses.
 fn der_to_raw(der Bytes, width Int) Bytes! {
-	if der.length() < 8 or der.get(
-		0
-	).to_int() != 48 { return error(jwt_invalid_key()) }
+	if der.length() < 8 or der.get(0).to_int() != 48 { return error(jwt_invalid_key()) }
 
 	var at = 2
 	if der.get(1).to_int() >= 128 { at = 3 }
@@ -482,9 +465,9 @@ fn der_to_raw(der Bytes, width Int) Bytes! {
 	var out = BytesBuilder()
 
 	for side in 0..2 {
-		if at + 2 > der.length() or der.get(
-			at
-		).to_int() != 2 { return error(jwt_invalid_key()) }
+		if at + 2 > der.length() or der.get(at).to_int() != 2 {
+			return error(jwt_invalid_key())
+		}
 
 		var size = der.get(at + 1).to_int()
 		var start = at + 2

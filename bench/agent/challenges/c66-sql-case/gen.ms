@@ -45,9 +45,8 @@ export fn gen_c66() Void {
 		+ "SELECT id, CASE WHEN n > 10 THEN 'big' WHEN n > 1 THEN 'mid' ELSE 'none' END AS k FROM t ORDER BY id;\n",
 	)
 	add(
-		cs,
-		"case-no-else-null",
-		SETUP + "SELECT id, CASE WHEN n > 6 THEN n END AS v FROM t ORDER BY id;\n",
+		cs, "case-no-else-null",
+		SETUP + "SELECT id, CASE WHEN n > 6 THEN n END AS v FROM t ORDER BY id;\n"
 	)
 	add(
 		cs,
@@ -74,9 +73,8 @@ export fn gen_c66() Void {
 		+ "SELECT id, CASE WHEN n IS NULL THEN 0 ELSE 100 / n END AS v FROM t ORDER BY id;\nSELECT CASE WHEN id = 1 THEN 1 ELSE 1 / 0 END FROM t WHERE id = 1;\nSELECT CASE WHEN id = 1 THEN 1 WHEN 1 / 0 = 1 THEN 2 END FROM t WHERE id = 1;\n",
 	)
 	add(
-		cs,
-		"case-evaluated-error",
-		SETUP + "SELECT CASE WHEN id = 2 THEN 1 / 0 ELSE id END FROM t;\n",
+		cs, "case-evaluated-error",
+		SETUP + "SELECT CASE WHEN id = 2 THEN 1 / 0 ELSE id END FROM t;\n"
 	)
 	add(
 		cs,
@@ -121,9 +119,8 @@ export fn gen_c66() Void {
 		+ "SELECT g, CASE WHEN COUNT(*) > 1 THEN 'many' ELSE 'one' END AS c FROM t GROUP BY g ORDER BY g;\nSELECT CASE WHEN COUNT(*) > 4 THEN SUM(n) ELSE 0 END FROM t;\n",
 	)
 	add(
-		cs,
-		"case-ungrouped-column",
-		SETUP + "SELECT g, CASE WHEN n > 1 THEN 1 ELSE 0 END FROM t GROUP BY g;\n",
+		cs, "case-ungrouped-column",
+		SETUP + "SELECT g, CASE WHEN n > 1 THEN 1 ELSE 0 END FROM t GROUP BY g;\n"
 	)
 	add(
 		cs,
@@ -174,9 +171,8 @@ export fn gen_c66() Void {
 		+ "SELECT CASE END FROM t;\nSELECT CASE WHEN n > 1 THEN 1 FROM t;\nSELECT CASE WHEN n > 1 1 END FROM t;\nSELECT CASE n WHEN 1 THEN 2 END FROM t;\nSELECT CASE WHEN n > 1 THEN 1 ELSE END FROM t;\nSELECT CASE WHEN n > 1 THEN 1 ELSE 2 ELSE 3 END FROM t;\nSELECT CASE WHEN n > 1 THEN 1 END END FROM t;\n",
 	)
 	add(
-		cs,
-		"case-syntax-before-missing-table",
-		"SELECT CASE END FROM nope;\nSELECT CASE WHEN 1 = 1 THEN 1 END FROM nope;\n",
+		cs, "case-syntax-before-missing-table",
+		"SELECT CASE END FROM nope;\nSELECT CASE WHEN 1 = 1 THEN 1 END FROM nope;\n"
 	)
 	add(
 		cs,
@@ -202,9 +198,8 @@ export fn gen_c66() Void {
 		+ "SELECT DISTINCT CASE WHEN n > 6 THEN 'hi' ELSE 'lo' END AS v FROM t ORDER BY v;\n",
 	)
 	add(
-		cs,
-		"case-bool-result",
-		SETUP + "SELECT CASE WHEN id = 1 THEN n > 1 ELSE 1 = 2 END FROM t;\n",
+		cs, "case-bool-result",
+		SETUP + "SELECT CASE WHEN id = 1 THEN n > 1 ELSE 1 = 2 END FROM t;\n"
 	)
 
 	examples := [

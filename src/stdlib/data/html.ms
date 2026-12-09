@@ -773,35 +773,15 @@ fn Parser.raw_text_tag() Int {
 	start := self.data_start
 	length := self.data_end - start
 	c := lower_byte(self.byte_at(start))
-	if c == 105 and self.name_is(
-		start,
-		length,
-		"iframe",
-	) { return RAW_IFRAME }
+	if c == 105 and self.name_is(start, length, "iframe") { return RAW_IFRAME }
 
 	if c == 110 {
-		if self.name_is(
-			start,
-			length,
-			"noembed",
-		) { return RAW_NOEMBED }
-		if self.name_is(
-			start,
-			length,
-			"noframes",
-		) { return RAW_NOFRAMES }
-		if self.name_is(
-			start,
-			length,
-			"noscript",
-		) { return RAW_NOSCRIPT }
+		if self.name_is(start, length, "noembed") { return RAW_NOEMBED }
+		if self.name_is(start, length, "noframes") { return RAW_NOFRAMES }
+		if self.name_is(start, length, "noscript") { return RAW_NOSCRIPT }
 	}
 
-	if c == 112 and self.name_is(
-		start,
-		length,
-		"plaintext",
-	) { return RAW_PLAINTEXT }
+	if c == 112 and self.name_is(start, length, "plaintext") { return RAW_PLAINTEXT }
 
 	if c == 115 {
 		if self.name_is(start, length, "script") { return RAW_SCRIPT }
@@ -809,23 +789,11 @@ fn Parser.raw_text_tag() Int {
 	}
 
 	if c == 116 {
-		if self.name_is(
-			start,
-			length,
-			"textarea",
-		) { return RAW_TEXTAREA }
-		if self.name_is(
-			start,
-			length,
-			"title",
-		) { return RAW_TITLE }
+		if self.name_is(start, length, "textarea") { return RAW_TEXTAREA }
+		if self.name_is(start, length, "title") { return RAW_TITLE }
 	}
 
-	if c == 120 and self.name_is(
-		start,
-		length,
-		"xmp",
-	) { return RAW_XMP }
+	if c == 120 and self.name_is(start, length, "xmp") { return RAW_XMP }
 
 	return RAW_NONE
 }
@@ -846,7 +814,9 @@ fn var Parser.read_start_tag() Int {
 
 	n := self.attr_n
 	if self.byte_at(self.raw_end - 2) == 47 {
-		if n == 0 or self.raw_end - 2 != self.attr_ve[n - 1] - 1 { return T_SELF_CLOSING }
+		if n == 0 or self.raw_end - 2 != self.attr_ve[n - 1] - 1 {
+			return T_SELF_CLOSING
+		}
 	}
 	return T_START
 }
@@ -1167,8 +1137,7 @@ fn var Parser.load_token() Void {
 		key := lowered_text(self.src, self.attr_ks[i], self.attr_ke[i])
 		var value = convert_newlines(
 			self.src.decode_utf8_range(
-				self.attr_vs[i],
-				self.attr_ve[i],
+				self.attr_vs[i], self.attr_ve[i]
 			) or ""
 		)
 		if value.contains("&") { value = decode_references(value, true, false) }
@@ -1515,10 +1484,7 @@ fn var Parser.clear_stack_to_context(s Int) Void {
 			hit = a == A_HTML or a == A_TR or a == A_TEMPLATE
 		} else if s == SCOPE_TABLE_BODY {
 			hit = (
-				a == A_HTML
-				or a == A_TBODY
-				or a == A_TFOOT
-				or a == A_THEAD
+				a == A_HTML or a == A_TBODY or a == A_TFOOT or a == A_THEAD
 				or a == A_TEMPLATE
 			)
 		}
@@ -1710,10 +1676,8 @@ fn var Parser.add_formatting_element() Void {
 		id := self.afe[i]
 		if self.kind[id] == K_MARKER { break }
 		if (
-			self.kind[id] != K_ELEMENT
-			or self.ns[id] != NS_HTML
-			or self.atom[id] != tag_atom
-			or not self.same_attributes(id)
+			self.kind[id] != K_ELEMENT or self.ns[id] != NS_HTML
+			or self.atom[id] != tag_atom or not self.same_attributes(id)
 		) {
 			continue
 		}
@@ -1921,7 +1885,9 @@ fn var Parser.copy_attributes(dst Int) Void {
 
 fn Parser.tok_attr_is_hidden_input() Bool {
 	for i in 0..self.tok_n {
-		if self.tok_keys[i] == "type" and ascii_equal_fold(self.tok_vals[i], "hidden") { return true }
+		if self.tok_keys[i] == "type" and ascii_equal_fold(self.tok_vals[i], "hidden") {
+			return true
+		}
 	}
 	return false
 }
@@ -2070,10 +2036,7 @@ fn var Parser.in_head_im() Bool {
 		if a == A_HTML { return self.in_body_im() }
 
 		if (
-			a == A_BASE
-			or a == A_BASEFONT
-			or a == A_BGSOUND
-			or a == A_LINK
+			a == A_BASE or a == A_BASEFONT or a == A_BGSOUND or a == A_LINK
 			or a == A_META
 		) {
 			self.add_element()
@@ -2127,9 +2090,7 @@ fn var Parser.in_head_im() Bool {
 		}
 
 		if a == A_TEMPLATE {
-			if not self.oe_contains(
-				A_TEMPLATE
-			) { return true }
+			if not self.oe_contains(A_TEMPLATE) { return true }
 
 			self.generate_implied_end_tags(-1)
 
@@ -2186,16 +2147,9 @@ fn var Parser.after_head_im() Bool {
 		}
 
 		if (
-			a == A_BASE
-			or a == A_BASEFONT
-			or a == A_BGSOUND
-			or a == A_LINK
-			or a == A_META
-			or a == A_NOFRAMES
-			or a == A_SCRIPT
-			or a == A_STYLE
-			or a == A_TEMPLATE
-			or a == A_TITLE
+			a == A_BASE or a == A_BASEFONT or a == A_BGSOUND or a == A_LINK
+			or a == A_META or a == A_NOFRAMES or a == A_SCRIPT or a == A_STYLE
+			or a == A_TEMPLATE or a == A_TITLE
 		) {
 			var head = self.head
 			if head < 0 { head = 1 }
@@ -2284,8 +2238,7 @@ fn var Parser.in_body_start_tag() Bool {
 		}
 	} else if rule == S_FRAMESET {
 		if (
-			not self.frameset_ok
-			or self.oe.length() < 2
+			not self.frameset_ok or self.oe.length() < 2
 			or self.atom[self.oe[1]] != A_BODY
 		) {
 			return true
@@ -2309,15 +2262,11 @@ fn var Parser.in_body_start_tag() Bool {
 		self.add_element()
 		self.frameset_ok = false
 	} else if rule == S_FORM {
-		if self.form >= 0 and not self.oe_contains(
-			A_TEMPLATE
-		) { return true }
+		if self.form >= 0 and not self.oe_contains(A_TEMPLATE) { return true }
 
 		self.pop_p()
 		self.add_element()
-		if not self.oe_contains(
-			A_TEMPLATE
-		) { self.form = self.top() }
+		if not self.oe_contains(A_TEMPLATE) { self.form = self.top() }
 	} else if rule == S_LI {
 		self.frameset_ok = false
 		self.close_list_item(A_LI, -1)
@@ -2431,12 +2380,9 @@ fn var Parser.in_body_start_tag() Bool {
 		self.reconstruct_active_formatting_elements()
 		self.add_element()
 	} else if rule == S_RUBY_BASE {
-		if self.element_in_scope(
-			SCOPE_DEFAULT,
-			A_RUBY,
-			-1,
-			-1,
-		) { self.generate_implied_end_tags(-1) }
+		if self.element_in_scope(SCOPE_DEFAULT, A_RUBY, -1, -1) {
+			self.generate_implied_end_tags(-1)
+		}
 		self.add_element()
 	} else if rule == S_RUBY_TEXT {
 		if self.element_in_scope(SCOPE_DEFAULT, A_RUBY, -1, -1) {
@@ -2491,9 +2437,7 @@ fn var Parser.close_list_item(a1, a2 Int) Void {
 		if a == a1 or a == a2 {
 			self.oe_truncate(i)
 		} else if (
-			a == A_ADDRESS
-			or a == A_DIV
-			or a == A_P
+			a == A_ADDRESS or a == A_DIV or a == A_P
 			or not self.is_special_element(node)
 		) {
 			i -= 1
@@ -2509,12 +2453,9 @@ fn var Parser.in_body_end_tag() Bool {
 	rule := body_end_class(tag)
 
 	if rule == E_BODY {
-		if self.element_in_scope(
-			SCOPE_DEFAULT,
-			A_BODY,
-			-1,
-			-1,
-		) { self.im = IM_AFTER_BODY }
+		if self.element_in_scope(SCOPE_DEFAULT, A_BODY, -1, -1) {
+			self.im = IM_AFTER_BODY
+		}
 	} else if rule == E_HTML {
 		if self.element_in_scope(SCOPE_DEFAULT, A_BODY, -1, -1) {
 			self.parse_implied_token(T_END, A_BODY)
@@ -2557,12 +2498,9 @@ fn var Parser.in_body_end_tag() Bool {
 	} else if rule == E_FORMATTING {
 		self.in_body_end_tag_formatting(tag, atom_name(tag))
 	} else if rule == E_APPLET {
-		if self.pop_until(
-			SCOPE_DEFAULT,
-			tag,
-			-1,
-			-1,
-		) { self.clear_active_formatting_elements() }
+		if self.pop_until(SCOPE_DEFAULT, tag, -1, -1) {
+			self.clear_active_formatting_elements()
+		}
 	} else if rule == E_BR {
 		self.tok_ty = T_START
 		return false
@@ -2580,8 +2518,7 @@ fn var Parser.in_body_end_tag_formatting(tag_atom Int, tag_name String) Void {
 	current := self.oe_top()
 
 	if (
-		current >= 0
-		and self.tag_name(current) == tag_name
+		current >= 0 and self.tag_name(current) == tag_name
 		and self.afe_index(current) < 0
 	) {
 		_popped := self.oe_pop()
@@ -2616,12 +2553,7 @@ fn var Parser.in_body_end_tag_formatting(tag_atom Int, tag_name String) Void {
 			return
 		}
 
-		if not self.element_in_scope(
-			SCOPE_DEFAULT,
-			tag_atom,
-			-1,
-			-1,
-		) { return }
+		if not self.element_in_scope(SCOPE_DEFAULT, tag_atom, -1, -1) { return }
 
 		var furthest = -1
 
@@ -2804,7 +2736,9 @@ fn var Parser.in_table_im() Bool {
 			return true
 		}
 
-		if a == A_STYLE or a == A_SCRIPT or a == A_TEMPLATE { return self.in_head_im() }
+		if a == A_STYLE or a == A_SCRIPT or a == A_TEMPLATE {
+			return self.in_head_im()
+		}
 
 		if a == A_INPUT {
 			if self.tok_attr_is_hidden_input() {
@@ -2814,9 +2748,7 @@ fn var Parser.in_table_im() Bool {
 				return true
 			}
 		} else if a == A_FORM {
-			if self.oe_contains(
-				A_TEMPLATE
-			) or self.form >= 0 { return true }
+			if self.oe_contains(A_TEMPLATE) or self.form >= 0 { return true }
 
 			self.add_element()
 			self.form = self.oe_pop()
@@ -2833,27 +2765,16 @@ fn var Parser.in_table_im() Bool {
 		a := self.tok_atom
 
 		if a == A_TABLE {
-			if self.pop_until(
-				SCOPE_TABLE,
-				A_TABLE,
-				-1,
-				-1,
-			) { self.reset_insertion_mode() }
+			if self.pop_until(SCOPE_TABLE, A_TABLE, -1, -1) {
+				self.reset_insertion_mode()
+			}
 			return true
 		}
 
 		if (
-			a == A_BODY
-			or a == A_CAPTION
-			or a == A_COL
-			or a == A_COLGROUP
-			or a == A_HTML
-			or a == A_TBODY
-			or a == A_TD
-			or a == A_TFOOT
-			or a == A_TH
-			or a == A_THEAD
-			or a == A_TR
+			a == A_BODY or a == A_CAPTION or a == A_COL or a == A_COLGROUP
+			or a == A_HTML or a == A_TBODY or a == A_TD or a == A_TFOOT or a == A_TH
+			or a == A_THEAD or a == A_TR
 		) {
 			return true
 		}
@@ -2879,21 +2800,10 @@ fn var Parser.in_caption_im() Bool {
 		a := self.tok_atom
 
 		if (
-			a == A_CAPTION
-			or a == A_COL
-			or a == A_COLGROUP
-			or a == A_TBODY
-			or a == A_TD
-			or a == A_TFOOT
-			or a == A_THEAD
-			or a == A_TR
+			a == A_CAPTION or a == A_COL or a == A_COLGROUP or a == A_TBODY or a == A_TD
+			or a == A_TFOOT or a == A_THEAD or a == A_TR
 		) {
-			if not self.pop_until(
-				SCOPE_TABLE,
-				A_CAPTION,
-				-1,
-				-1,
-			) { return true }
+			if not self.pop_until(SCOPE_TABLE, A_CAPTION, -1, -1) { return true }
 
 			self.clear_active_formatting_elements()
 			self.im = IM_IN_TABLE
@@ -2920,12 +2830,7 @@ fn var Parser.in_caption_im() Bool {
 		}
 
 		if a == A_TABLE {
-			if not self.pop_until(
-				SCOPE_TABLE,
-				A_CAPTION,
-				-1,
-				-1,
-			) { return true }
+			if not self.pop_until(SCOPE_TABLE, A_CAPTION, -1, -1) { return true }
 
 			self.clear_active_formatting_elements()
 			self.im = IM_IN_TABLE
@@ -2933,16 +2838,8 @@ fn var Parser.in_caption_im() Bool {
 		}
 
 		if (
-			a == A_BODY
-			or a == A_COL
-			or a == A_COLGROUP
-			or a == A_HTML
-			or a == A_TBODY
-			or a == A_TD
-			or a == A_TFOOT
-			or a == A_TH
-			or a == A_THEAD
-			or a == A_TR
+			a == A_BODY or a == A_COL or a == A_COLGROUP or a == A_HTML or a == A_TBODY
+			or a == A_TD or a == A_TFOOT or a == A_TH or a == A_THEAD or a == A_TR
 		) {
 			return true
 		}
@@ -3014,12 +2911,8 @@ fn var Parser.in_table_body_im() Bool {
 		}
 
 		if (
-			a == A_CAPTION
-			or a == A_COL
-			or a == A_COLGROUP
-			or a == A_TBODY
-			or a == A_TFOOT
-			or a == A_THEAD
+			a == A_CAPTION or a == A_COL or a == A_COLGROUP or a == A_TBODY
+			or a == A_TFOOT or a == A_THEAD
 		) {
 			if self.pop_until(SCOPE_TABLE, A_TBODY, A_THEAD, A_TFOOT) {
 				self.im = IM_IN_TABLE
@@ -3052,14 +2945,8 @@ fn var Parser.in_table_body_im() Bool {
 		}
 
 		if (
-			a == A_BODY
-			or a == A_CAPTION
-			or a == A_COL
-			or a == A_COLGROUP
-			or a == A_HTML
-			or a == A_TD
-			or a == A_TH
-			or a == A_TR
+			a == A_BODY or a == A_CAPTION or a == A_COL or a == A_COLGROUP
+			or a == A_HTML or a == A_TD or a == A_TH or a == A_TR
 		) {
 			return true
 		}
@@ -3084,13 +2971,8 @@ fn var Parser.in_row_im() Bool {
 		}
 
 		if (
-			a == A_CAPTION
-			or a == A_COL
-			or a == A_COLGROUP
-			or a == A_TBODY
-			or a == A_TFOOT
-			or a == A_THEAD
-			or a == A_TR
+			a == A_CAPTION or a == A_COL or a == A_COLGROUP or a == A_TBODY
+			or a == A_TFOOT or a == A_THEAD or a == A_TR
 		) {
 			if self.pop_until(SCOPE_TABLE, A_TR, -1, -1) {
 				self.im = IM_IN_TABLE_BODY
@@ -3103,12 +2985,7 @@ fn var Parser.in_row_im() Bool {
 		a := self.tok_atom
 
 		if a == A_TR {
-			if self.pop_until(
-				SCOPE_TABLE,
-				A_TR,
-				-1,
-				-1,
-			) { self.im = IM_IN_TABLE_BODY }
+			if self.pop_until(SCOPE_TABLE, A_TR, -1, -1) { self.im = IM_IN_TABLE_BODY }
 			return true
 		}
 
@@ -3131,13 +3008,8 @@ fn var Parser.in_row_im() Bool {
 		}
 
 		if (
-			a == A_BODY
-			or a == A_CAPTION
-			or a == A_COL
-			or a == A_COLGROUP
-			or a == A_HTML
-			or a == A_TD
-			or a == A_TH
+			a == A_BODY or a == A_CAPTION or a == A_COL or a == A_COLGROUP
+			or a == A_HTML or a == A_TD or a == A_TH
 		) {
 			return true
 		}
@@ -3151,15 +3023,8 @@ fn var Parser.in_cell_im() Bool {
 		a := self.tok_atom
 
 		if (
-			a == A_CAPTION
-			or a == A_COL
-			or a == A_COLGROUP
-			or a == A_TBODY
-			or a == A_TD
-			or a == A_TFOOT
-			or a == A_TH
-			or a == A_THEAD
-			or a == A_TR
+			a == A_CAPTION or a == A_COL or a == A_COLGROUP or a == A_TBODY or a == A_TD
+			or a == A_TFOOT or a == A_TH or a == A_THEAD or a == A_TR
 		) {
 			if self.pop_until(SCOPE_TABLE, A_TD, A_TH, -1) {
 				self.clear_active_formatting_elements()
@@ -3181,12 +3046,7 @@ fn var Parser.in_cell_im() Bool {
 		a := self.tok_atom
 
 		if a == A_TD or a == A_TH {
-			if not self.pop_until(
-				SCOPE_TABLE,
-				a,
-				-1,
-				-1,
-			) { return true }
+			if not self.pop_until(SCOPE_TABLE, a, -1, -1) { return true }
 
 			self.clear_active_formatting_elements()
 			self.im = IM_IN_ROW
@@ -3194,29 +3054,18 @@ fn var Parser.in_cell_im() Bool {
 		}
 
 		if (
-			a == A_BODY
-			or a == A_CAPTION
-			or a == A_COL
-			or a == A_COLGROUP
+			a == A_BODY or a == A_CAPTION or a == A_COL or a == A_COLGROUP
 			or a == A_HTML
 		) {
 			return true
 		}
 
 		if a == A_TABLE or a == A_TBODY or a == A_TFOOT or a == A_THEAD or a == A_TR {
-			if not self.element_in_scope(
-				SCOPE_TABLE,
-				a,
-				-1,
-				-1,
-			) { return true }
+			if not self.element_in_scope(SCOPE_TABLE, a, -1, -1) { return true }
 
-			if self.pop_until(
-				SCOPE_TABLE,
-				A_TD,
-				A_TH,
-				-1,
-			) { self.clear_active_formatting_elements() }
+			if self.pop_until(SCOPE_TABLE, A_TD, A_TH, -1) {
+				self.clear_active_formatting_elements()
+			}
 			self.im = IM_IN_ROW
 			return false
 		}
@@ -3241,12 +3090,7 @@ fn var Parser.in_select_im() Bool {
 			if self.top_atom() == A_OPTGROUP { _popped := self.oe_pop() }
 			self.add_element()
 		} else if a == A_SELECT {
-			if not self.pop_until(
-				SCOPE_SELECT,
-				A_SELECT,
-				-1,
-				-1,
-			) { return true }
+			if not self.pop_until(SCOPE_SELECT, A_SELECT, -1, -1) { return true }
 
 			self.reset_insertion_mode()
 		} else if a == A_INPUT or a == A_KEYGEN or a == A_TEXTAREA {
@@ -3260,14 +3104,8 @@ fn var Parser.in_select_im() Bool {
 		} else if a == A_SCRIPT or a == A_TEMPLATE {
 			return self.in_head_im()
 		} else if (
-			a == A_IFRAME
-			or a == A_NOEMBED
-			or a == A_NOFRAMES
-			or a == A_NOSCRIPT
-			or a == A_PLAINTEXT
-			or a == A_STYLE
-			or a == A_TITLE
-			or a == A_XMP
+			a == A_IFRAME or a == A_NOEMBED or a == A_NOFRAMES or a == A_NOSCRIPT
+			or a == A_PLAINTEXT or a == A_STYLE or a == A_TITLE or a == A_XMP
 		) {
 			self.next_is_not_raw_text()
 			return true
@@ -3284,12 +3122,7 @@ fn var Parser.in_select_im() Bool {
 				self.oe_truncate(i)
 			}
 		} else if a == A_SELECT {
-			if not self.pop_until(
-				SCOPE_SELECT,
-				A_SELECT,
-				-1,
-				-1,
-			) { return true }
+			if not self.pop_until(SCOPE_SELECT, A_SELECT, -1, -1) { return true }
 
 			self.reset_insertion_mode()
 		} else if a == A_TEMPLATE {
@@ -3311,14 +3144,8 @@ fn var Parser.in_select_in_table_im() Bool {
 		a := self.tok_atom
 
 		if (
-			a == A_CAPTION
-			or a == A_TABLE
-			or a == A_TBODY
-			or a == A_TFOOT
-			or a == A_THEAD
-			or a == A_TR
-			or a == A_TD
-			or a == A_TH
+			a == A_CAPTION or a == A_TABLE or a == A_TBODY or a == A_TFOOT
+			or a == A_THEAD or a == A_TR or a == A_TD or a == A_TH
 		) {
 			if (
 				self.tok_ty == T_END
@@ -3360,25 +3187,15 @@ fn var Parser.in_template_im() Bool {
 	if self.tok_ty == T_START {
 		a := self.tok_atom
 		if (
-			a == A_BASE
-			or a == A_BASEFONT
-			or a == A_BGSOUND
-			or a == A_LINK
-			or a == A_META
-			or a == A_NOFRAMES
-			or a == A_SCRIPT
-			or a == A_STYLE
-			or a == A_TEMPLATE
-			or a == A_TITLE
+			a == A_BASE or a == A_BASEFONT or a == A_BGSOUND or a == A_LINK
+			or a == A_META or a == A_NOFRAMES or a == A_SCRIPT or a == A_STYLE
+			or a == A_TEMPLATE or a == A_TITLE
 		) {
 			return self.in_head_im()
 		}
 
 		if (
-			a == A_CAPTION
-			or a == A_COLGROUP
-			or a == A_TBODY
-			or a == A_TFOOT
+			a == A_CAPTION or a == A_COLGROUP or a == A_TBODY or a == A_TFOOT
 			or a == A_THEAD
 		) {
 			self.set_template_top(IM_IN_TABLE)
@@ -3401,9 +3218,7 @@ fn var Parser.in_template_im() Bool {
 	}
 
 	if self.tok_ty == T_ERROR {
-		if not self.oe_contains(
-			A_TEMPLATE
-		) { return true }
+		if not self.oe_contains(A_TEMPLATE) { return true }
 
 		self.generate_implied_end_tags(-1)
 
@@ -3482,8 +3297,7 @@ fn var Parser.in_frameset_im() Bool {
 			return self.in_head_im()
 		}
 	} else if (
-		self.tok_ty == T_END
-		and self.tok_atom == A_FRAMESET
+		self.tok_ty == T_END and self.tok_atom == A_FRAMESET
 		and self.oe_top_atom() != A_HTML
 	) {
 		_popped := self.oe_pop()
@@ -3571,9 +3385,7 @@ fn var Parser.adjust_svg_attributes() Void {
 fn var Parser.adjust_foreign_attributes() Void {
 	for i in 0..self.tok_n {
 		key := self.tok_keys[i].clone()
-		if not key.starts_with(
-			"x"
-		) or not is_foreign_attribute(key) { continue }
+		if not key.starts_with("x") or not is_foreign_attribute(key) { continue }
 
 		colon := key.index_of(":")
 
@@ -3639,7 +3451,9 @@ fn var Parser.parse_foreign_content() Bool {
 		self.add_comment()
 	} else if self.tok_ty == T_START {
 		var breakout = is_breakout_atom(self.tok_atom)
-		if self.tok_atom == A_FONT and self.tok_font_has_style_attribute() { breakout = true }
+		if self.tok_atom == A_FONT and self.tok_font_has_style_attribute() {
+			breakout = true
+		}
 
 		if breakout {
 			var i = self.oe.length() - 1
@@ -3648,8 +3462,7 @@ fn var Parser.parse_foreign_content() Bool {
 				n := self.oe[i]
 
 				if (
-					self.ns[n] == NS_HTML
-					or self.html_integration_point(n)
+					self.ns[n] == NS_HTML or self.html_integration_point(n)
 					or self.math_text_integration_point(n)
 				) {
 					self.oe_truncate(i + 1)
@@ -3717,8 +3530,7 @@ fn Parser.in_foreign_content() Bool {
 
 	if self.math_text_integration_point(n) {
 		if (
-			self.tok_ty == T_START
-			and self.tok_atom != A_MGLYPH
+			self.tok_ty == T_START and self.tok_atom != A_MGLYPH
 			and self.tok_atom != A_MALIGNMARK
 		) {
 			return false
@@ -3727,10 +3539,8 @@ fn Parser.in_foreign_content() Bool {
 	}
 
 	if (
-		self.ns[n] == NS_MATH
-		and self.atom[n] == A_ANNOTATION_XML
-		and self.tok_ty == T_START
-		and self.tok_atom == A_SVG
+		self.ns[n] == NS_MATH and self.atom[n] == A_ANNOTATION_XML
+		and self.tok_ty == T_START and self.tok_atom == A_SVG
 	) {
 		return false
 	}
@@ -3907,12 +3717,8 @@ fn var Parser.add_doctype(text String) Bool {
 			if (
 				keys.length() == 1
 				and (
-					public_id.starts_with(
-						"-//w3c//dtd html 4.01 frameset//"
-					)
-					or public_id.starts_with(
-						"-//w3c//dtd html 4.01 transitional//"
-					)
+					public_id.starts_with("-//w3c//dtd html 4.01 frameset//")
+					or public_id.starts_with("-//w3c//dtd html 4.01 transitional//")
 				)
 			) {
 				quirks = true
@@ -3924,7 +3730,7 @@ fn var Parser.add_doctype(text String) Bool {
 			keys[last] == "system"
 			and ascii_equal_fold(
 				values[last],
-				"http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd",
+				"http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd"
 			)
 		) {
 			quirks = true
@@ -3955,9 +3761,9 @@ fn lower_byte(c Int) Int {
 // Whether the bytes of `data` at `at` equal the lower-case `name`, ignoring ASCII case.
 fn bytes_equal_fold(data Bytes, at Int, name Bytes) Bool {
 	for i in 0..name.length() {
-		if lower_byte(data.get(at + i).to_int()) != name.get(
-			i
-		).to_int() { return false }
+		if lower_byte(data.get(at + i).to_int()) != name.get(i).to_int() {
+			return false
+		}
 	}
 	return true
 }
@@ -4057,7 +3863,9 @@ fn ascii_equal_fold(a, b String) Bool {
 	if ab.length() != bb.length() { return false }
 
 	for i in 0..ab.length() {
-		if lower_byte(ab.get(i).to_int()) != lower_byte(bb.get(i).to_int()) { return false }
+		if lower_byte(ab.get(i).to_int()) != lower_byte(bb.get(i).to_int()) {
+			return false
+		}
 	}
 	return true
 }
@@ -5599,10 +5407,7 @@ fn node(p Parser, id Int) HtmlNode {
 		if p.ns[id] == NS_MATH { namespace = "math" }
 		if p.ns[id] == NS_SVG { namespace = "svg" }
 		return HtmlNode.Element(
-			p.tag_name(id),
-			namespace,
-			attributes(p, id),
-			children(p, id),
+			p.tag_name(id), namespace, attributes(p, id), children(p, id)
 		)
 	}
 
@@ -5645,13 +5450,10 @@ fn attributes(p Parser, id Int) List[HtmlAttribute] {
 	var out List[HtmlAttribute] = []
 	start := p.attr_start[id]
 	for i in 0..p.attr_count[id] {
-		out.append(
-			HtmlAttribute(
-				name: p.akey[start + i].clone(),
-				namespace: p.ans[start + i].clone(),
-				value: p.aval[start + i].clone(),
-			)
-		)
+		out.append(HtmlAttribute(
+			name: p.akey[start + i].clone(), namespace: p.ans[start + i].clone(),
+			value: p.aval[start + i].clone()
+		))
 	}
 	return out
 }

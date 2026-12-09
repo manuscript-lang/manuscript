@@ -34,12 +34,12 @@ test "bundled_effects uses parser extern and bodiless flags instead of body shap
 	pure_src := "export fn id(x Int) Int {\n\treturn x\n}\n"
 	expect_equal(
 		bundled_effects(pure_src, parse(0, pure_src), 10),
-		"effects: pure (ambient authority only)",
+		"effects: pure (ambient authority only)"
 	)?
 
 	arrow_src := "export fn one() Int => 1\n"
 	expect_equal(
 		bundled_effects(arrow_src, parse(0, arrow_src), 10),
-		"effects: pure (ambient authority only)",
+		"effects: pure (ambient authority only)"
 	)?
 }

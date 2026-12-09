@@ -229,41 +229,13 @@ extern fn bytes16_make(base Int8) Bytes16
 extern fn bytes16_fold(value Bytes16) Int64
 
 extern fn late_non_hfa(
-	a0,
-	a1,
-	a2,
-	a3,
-	a4,
-	a5,
-	a6,
-	a7 Int64,
-	t3 Tiny3,
-	ts ThreeShort,
-	tr Triple,
-	b16 Bytes16,
-	c Int8,
-	s Int16,
-	n Int32,
-	flag Bool,
+	a0, a1, a2, a3, a4, a5, a6, a7 Int64, t3 Tiny3, ts ThreeShort, tr Triple,
+	b16 Bytes16, c Int8, s Int16, n Int32, flag Bool
 ) Int64
 
 extern fn many_narrow(
-	a0,
-	a1,
-	a2,
-	a3,
-	a4,
-	a5,
-	a6,
-	a7 Int64,
-	c Int8,
-	uc UInt8,
-	s Int16,
-	us UInt16,
-	n Int32,
-	un UInt32,
-	flag Bool,
-	f Float32,
+	a0, a1, a2, a3, a4, a5, a6, a7 Int64, c Int8, uc UInt8, s Int16, us UInt16, n Int32,
+	un UInt32, flag Bool, f Float32
 ) Int64
 
 extern fn bool_beside(value Pair32, flag Bool) Bool

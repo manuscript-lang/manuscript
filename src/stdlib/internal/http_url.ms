@@ -22,17 +22,11 @@ extern fn curl_url_dup(u ConstPtr[Void]) Ptr[Void]?
 extern fn curl_url_cleanup(u Ptr[Void]?) Void
 
 extern fn curl_url_set(
-	u Ptr[Void],
-	part CInt,
-	content ConstPtr[UInt8],
-	flags CUInt,
+	u Ptr[Void], part CInt, content ConstPtr[UInt8], flags CUInt
 ) CInt
 
 extern fn curl_url_get(
-	u ConstPtr[Void],
-	what CInt,
-	part Ptr[Ptr[UInt8]?],
-	flags CUInt,
+	u ConstPtr[Void], what CInt, part Ptr[Ptr[UInt8]?], flags CUInt
 ) CInt
 
 extern fn curl_free(ptr Ptr[UInt8]?) Void
@@ -109,20 +103,14 @@ fn move HttpUrl.close() Void! {
 
 export fn http_url_parse(text String) HttpUrl? {
 	raw_bytes := text.view_bytes()
-	if raw_bytes.is_empty() or raw_bytes.index_of_byte(
-		0,
-		0,
-	) != null { return null }
+	if raw_bytes.is_empty() or raw_bytes.index_of_byte(0, 0) != null { return null }
 
 	handle := curl_url()
 	if handle == null { return null }
 
 	cstr := terminated(raw_bytes)
 	rc := curl_url_set(
-		handle,
-		to_cint(CURLUPART_URL),
-		bytes_ptr(cstr),
-		to_cuint(CURLU_PATH_AS_IS),
+		handle, to_cint(CURLUPART_URL), bytes_ptr(cstr), to_cuint(CURLU_PATH_AS_IS)
 	)
 
 	if rc != to_cint(CURLUE_OK) {

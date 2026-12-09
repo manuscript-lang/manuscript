@@ -72,9 +72,7 @@ fn collect_branch_locals(f MirFunc) List[Bool] {
 		ci := cond.to_int()
 		cop := f.ops[ci]
 		if (
-			cop != MOP_CMP_LT
-			and cop != MOP_CMP_LE
-			and cop != MOP_CMP_GT
+			cop != MOP_CMP_LT and cop != MOP_CMP_LE and cop != MOP_CMP_GT
 			and cop != MOP_CMP_GE
 		) {
 			continue
@@ -182,12 +180,7 @@ fn build_frame(f MirFunc) Frame {
 
 // Runs block `b` on state `st`, recording each instruction's interval in `vals`.
 fn run_block(
-	f MirFunc,
-	b Int,
-	fr Frame,
-	var st,
-	vals List[Interval],
-	var proven List[Bool],
+	f MirFunc, b Int, fr Frame, var st, vals List[Interval], var proven List[Bool]
 ) Void {
 	var local_st = Map[Int, Interval]()
 
@@ -228,18 +221,15 @@ fn run_block(
 			}
 		} else if op == MOP_ADD_CHK or op == MOP_ADD {
 			vals[ii] = (
-				iv_add(vals[f.a[ii].to_int()], vals[f.b[ii].to_int()])
-				or iv_top()
+				iv_add(vals[f.a[ii].to_int()], vals[f.b[ii].to_int()]) or iv_top()
 			)
 		} else if op == MOP_SUB_CHK or op == MOP_SUB {
 			vals[ii] = (
-				iv_sub(vals[f.a[ii].to_int()], vals[f.b[ii].to_int()])
-				or iv_top()
+				iv_sub(vals[f.a[ii].to_int()], vals[f.b[ii].to_int()]) or iv_top()
 			)
 		} else if op == MOP_MUL_CHK or op == MOP_MUL {
 			vals[ii] = (
-				iv_mul(vals[f.a[ii].to_int()], vals[f.b[ii].to_int()])
-				or iv_top()
+				iv_mul(vals[f.a[ii].to_int()], vals[f.b[ii].to_int()]) or iv_top()
 			)
 		} else if op == MOP_MOD_CHK {
 			a := vals[f.a[ii].to_int()]
@@ -258,14 +248,8 @@ fn run_block(
 // with the compare and nothing in `b` may store to the local after it, or the load no
 // longer names the local at the branch.
 fn refine_load(
-	f MirFunc,
-	b Int,
-	fr Frame,
-	load Int,
-	op UInt8,
-	is_then Bool,
-	other Interval,
-	var out List[Interval],
+	f MirFunc, b Int, fr Frame, load Int, op UInt8, is_then Bool, other Interval,
+	var out List[Interval]
 ) Bool {
 	if f.ops[load] != MOP_LOCAL_LOAD or fr.blk_of[load] != b { return true }
 
@@ -279,9 +263,7 @@ fn refine_load(
 		if id.to_int() == load {
 			after = true
 		} else if (
-			after
-			and f.ops[id.to_int()] == MOP_LOCAL_STORE
-			and f.a[id.to_int()] == loc
+			after and f.ops[id.to_int()] == MOP_LOCAL_STORE and f.a[id.to_int()] == loc
 		) {
 			return true
 		}
@@ -307,13 +289,13 @@ fn edge_state(f MirFunc, b, s Int, fr Frame, st, vals List[Interval]) List[Inter
 	t_blk := f.extra[ex].to_int()
 	e_blk := f.extra[ex + 1].to_int()
 	cond := f.a[term.to_int()]
-	if t_blk == e_blk or cond == MIR_NONE or fr.blk_of[cond.to_int()] != b { return out }
+	if t_blk == e_blk or cond == MIR_NONE or fr.blk_of[cond.to_int()] != b {
+		return out
+	}
 
 	cop := f.ops[cond.to_int()]
 	if (
-		cop != MOP_CMP_LT
-		and cop != MOP_CMP_LE
-		and cop != MOP_CMP_GT
+		cop != MOP_CMP_LT and cop != MOP_CMP_LE and cop != MOP_CMP_GT
 		and cop != MOP_CMP_GE
 	) {
 		return out
@@ -346,7 +328,7 @@ fn widen_state(old, joined List[Interval]) List[Interval] {
 	return (0..old.length()).map(
 		t => Interval(
 			if joined[t].lo < old[t].lo { INT64_MIN } else { joined[t].lo },
-			if joined[t].hi > old[t].hi { INT64_MAX } else { joined[t].hi },
+			if joined[t].hi > old[t].hi { INT64_MAX } else { joined[t].hi }
 		)
 	)
 }
@@ -357,11 +339,7 @@ fn widen_state(old, joined List[Interval]) List[Interval] {
 // widened, so a bound grown by this loop's body goes to infinity but one passed down
 // from an outer loop does not. The caps for the block then apply.
 fn merge_into(
-	var sol Solved,
-	s Int,
-	edge List[Interval],
-	retreating Bool,
-	caps List[Cap],
+	var sol Solved, s Int, edge List[Interval], retreating Bool, caps List[Cap]
 ) Bool {
 	if retreating {
 		// Against what the block already holds, so a value that only passes through
@@ -402,9 +380,8 @@ fn solve(f MirFunc, cfg Cfg, fr Frame, caps List[List[Cap]]) Solved {
 		entry: (0..nb).map(_i => List[Interval]()),
 		out: (0..nb).map(_i => List[Interval]()),
 		fwd: (0..nb).map(_i => List[Interval]()),
-		back: (0..nb).map(_i => List[Interval]()),
-		reached: (0..nb).map(_i => false),
-		vals: (0..f.ops.length()).map(_i => iv_top()),
+		back: (0..nb).map(_i => List[Interval]()), reached: (0..nb).map(_i => false),
+		vals: (0..f.ops.length()).map(_i => iv_top())
 	)
 	var dirty = (0..nb).map(_i => false)
 	sol.fwd[0] = (0..fr.nreal + fr.lf.facts.length()).map(_i => iv_top())

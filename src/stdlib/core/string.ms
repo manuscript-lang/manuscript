@@ -52,8 +52,12 @@ fn hold String.cut_suffix(suffix String) &String? {
 // else is `null`.
 fn String.parse_bool() Bool? {
 	word := self.trim().lower()
-	if word == "true" or word == "t" or word == "1" or word == "yes" or word == "on" { return true }
-	if word == "false" or word == "f" or word == "0" or word == "no" or word == "off" { return false }
+	if word == "true" or word == "t" or word == "1" or word == "yes" or word == "on" {
+		return true
+	}
+	if word == "false" or word == "f" or word == "0" or word == "no" or word == "off" {
+		return false
+	}
 
 	return null
 }
@@ -79,7 +83,7 @@ fn String.split_once(separator String) SplitParts? {
 	cut := at
 	return SplitParts(
 		before: self.view(0, cut).clone(),
-		after: self.view(cut + separator.length(), self.length()).clone(),
+		after: self.view(cut + separator.length(), self.length()).clone()
 	)
 }
 
@@ -95,7 +99,7 @@ fn String.rsplit_once(separator String) SplitParts? {
 	cut := at
 	return SplitParts(
 		before: self.view(0, cut).clone(),
-		after: self.view(cut + separator.length(), self.length()).clone(),
+		after: self.view(cut + separator.length(), self.length()).clone()
 	)
 }
 
@@ -333,9 +337,7 @@ fn String.title() String {
 	bytes := self.view_bytes()
 	count := bytes.length()
 	var at = 0
-	while at < count and bytes.get(
-		at
-	) < 128 { at += 1 }
+	while at < count and bytes.get(at) < 128 { at += 1 }
 	if at < count { return title_scalars(self) }
 
 	// ASCII text: lowercase it once and copy the lowercase runs between the first
@@ -348,9 +350,7 @@ fn String.title() String {
 	for i in 0..count {
 		b := bytes.get(i)
 		word := (
-			(b >= 48 and b <= 57)
-			or (b >= 65 and b <= 90)
-			or (b >= 97 and b <= 122)
+			(b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122)
 			or b == 39
 		)
 
@@ -409,11 +409,8 @@ fn title_word(word String) String {
 // ῌ, ῼ).
 fn greek_titlecase(code Int) Bool {
 	return (
-		(code >= 0x1F88 and code <= 0x1F8F)
-		or (code >= 0x1F98 and code <= 0x1F9F)
-		or (code >= 0x1FA8 and code <= 0x1FAF)
-		or code == 0x1FBC
-		or code == 0x1FCC
+		(code >= 0x1F88 and code <= 0x1F8F) or (code >= 0x1F98 and code <= 0x1F9F)
+		or (code >= 0x1FA8 and code <= 0x1FAF) or code == 0x1FBC or code == 0x1FCC
 		or code == 0x1FFC
 	)
 }
@@ -422,14 +419,8 @@ fn greek_titlecase(code Int) Bool {
 // titlecase ends in U+0345 (ᾲ ᾴ ᾷ ῂ ῄ ῇ ῲ ῴ ῷ).
 fn greek_iota_tail(code Int) Bool {
 	return (
-		code == 0x1FB2
-		or code == 0x1FB4
-		or code == 0x1FB7
-		or code == 0x1FC2
-		or code == 0x1FC4
-		or code == 0x1FC7
-		or code == 0x1FF2
-		or code == 0x1FF4
+		code == 0x1FB2 or code == 0x1FB4 or code == 0x1FB7 or code == 0x1FC2
+		or code == 0x1FC4 or code == 0x1FC7 or code == 0x1FF2 or code == 0x1FF4
 		or code == 0x1FF7
 	)
 }
@@ -438,10 +429,11 @@ fn greek_iota_tail(code Int) Bool {
 // 0.
 fn greek_titlecase_of(code Int) Int {
 	if (
-		(code >= 0x1F80 and code <= 0x1F87)
-		or (code >= 0x1F90 and code <= 0x1F97)
+		(code >= 0x1F80 and code <= 0x1F87) or (code >= 0x1F90 and code <= 0x1F97)
 		or (code >= 0x1FA0 and code <= 0x1FA7)
-	) { return code + 8 }
+	) {
+		return code + 8
+	}
 	if code == 0x1FB3 { return 0x1FBC }
 	if code == 0x1FC3 { return 0x1FCC }
 	if code == 0x1FF3 { return 0x1FFC }

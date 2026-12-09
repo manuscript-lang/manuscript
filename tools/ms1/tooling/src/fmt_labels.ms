@@ -71,9 +71,7 @@ fn build_hir_call_index(hir HirModule) Map[String, UInt32] {
 		tag := hir.tag(nid)
 
 		if (
-			tag == HK_CALL
-			or tag == HK_IFACE_CALL
-			or tag == HK_STRUCT_INIT
+			tag == HK_CALL or tag == HK_IFACE_CALL or tag == HK_STRUCT_INIT
 			or tag == HK_ENUM_INIT
 		) {
 			sp := hir.span(nid)
@@ -239,8 +237,7 @@ fn LabelWalker.resolve_callee_params(hir HirModule, call_id UInt32) List[String]
 
 	// Skip implicit `self` receiver parameter on method calls.
 	if (
-		has_recv
-		and not fn_def.param_names.is_empty()
+		has_recv and not fn_def.param_names.is_empty()
 		and fn_def.param_names[0] == "self"
 	) {
 		start_p = 1
@@ -257,9 +254,7 @@ fn LabelWalker.resolve_callee_params(hir HirModule, call_id UInt32) List[String]
 }
 
 fn LabelWalker.resolve_generic_method_params(
-	hir HirModule,
-	call_id,
-	member_id UInt32,
+	hir HirModule, call_id, member_id UInt32
 ) List[String]? {
 	call_sp := self.trees[self.tree].span(call_id)
 	recv_ast := self.trees[self.tree].lhs(member_id)
@@ -342,8 +337,7 @@ fn LabelWalker.resolve_generic_method_params(
 		if fn_def.name == exact or fn_def.name == base_key {
 			var params = List[String]()
 			var pi = if (
-				not fn_def.param_names.is_empty()
-				and fn_def.param_names[0] == "self"
+				not fn_def.param_names.is_empty() and fn_def.param_names[0] == "self"
 			) {
 				1
 			} else {
@@ -448,8 +442,7 @@ fn var LabelWalker.check_call(hir HirModule, call_id UInt32) Void {
 
 			if p != null {
 				if (
-					first == p
-					and val != AST_NONE
+					first == p and val != AST_NONE
 					and self.trees[self.tree].tag(val) == NK_IDENT
 				) {
 					vname := self.trees[self.tree].strings.get(
@@ -692,13 +685,9 @@ export fn drop_redundant_labels(hir HirModule, src String) String {
 	}
 
 	var walker = LabelWalker(
-		trees: [ast],
-		tree: 0,
-		src: src.clone(),
-		src_len: src.length(),
-		hir_calls: build_hir_call_index(hir),
-		scopes: List[List[String]](),
-		edits: List[FmtEdit](),
+		trees: [ast], tree: 0, src: src.clone(), src_len: src.length(),
+		hir_calls: build_hir_call_index(hir), scopes: List[List[String]](),
+		edits: List[FmtEdit]()
 	)
 	var di = 0
 
@@ -720,10 +709,7 @@ export fn drop_redundant_labels(hir HirModule, src String) String {
 
 			while fi < fc {
 				walker.walk_expr(
-					hir,
-					walker.trees[walker.tree].extra[
-						ex + 2 + fi * 3 + 2
-					],
+					hir, walker.trees[walker.tree].extra[ex + 2 + fi * 3 + 2]
 				)
 				fi += 1
 			}

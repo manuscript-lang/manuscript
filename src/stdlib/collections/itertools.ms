@@ -51,8 +51,7 @@ export fn accumulate[T Clonable](values List[T], step fn(T, T) T) List[T] {
 // as the longer list. Example: `zip_longest([1, 2, 3], ["a"])` pairs `(1, "a")`,
 // `(2, null)` and `(3, null)`.
 export fn zip_longest[A Clonable, B Clonable](
-	left List[A],
-	right List[B],
+	left List[A], right List[B]
 ) List[Pair[A?, B?]] {
 	longest := left.length().max(right.length())
 	var out = List[Pair[A?, B?]](reserve: longest)
@@ -116,11 +115,8 @@ export fn permutations[T Clonable](values List[T], size Int? = null) List[List[T
 }
 
 fn extend_permutations[T Clonable](
-	values List[T],
-	k Int,
-	var used List[Bool],
-	var chosen List[Int],
-	var out List[List[T]],
+	values List[T], k Int, var used List[Bool], var chosen List[Int],
+	var out List[List[T]]
 ) Void {
 	if chosen.length() == k {
 		out.append(chosen.map(i => values[i].clone()))

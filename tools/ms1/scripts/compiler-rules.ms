@@ -20,9 +20,7 @@ fn text_of(path String) String {
 
 // `export MOP_X UInt8 := 12  // ...` as its name and number, else none.
 fn opcode_of(line String) List[String]? {
-	if not line.starts_with(
-		"export MOP_"
-	) { return null }
+	if not line.starts_with("export MOP_") { return null }
 
 	parts := line.split(" UInt8 := ")
 	if parts.length() != 2 { return null }

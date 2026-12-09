@@ -54,8 +54,7 @@ fn range_fault(operation String, value Int) Void {
 
 fn checked_add(op_name, left_label, right_label String, left, right Int) Int {
 	if (
-		(right > 0 and left > max_int - right)
-		or (right < 0 and left < min_int - right)
+		(right > 0 and left > max_int - right) or (right < 0 and left < min_int - right)
 	) {
 		overflow_fault(op_name, left_label, right_label, left, right)
 		return 0
@@ -66,8 +65,7 @@ fn checked_add(op_name, left_label, right_label String, left, right Int) Int {
 
 fn checked_subtract(op_name, left_label, right_label String, left, right Int) Int {
 	if (
-		(right < 0 and left > max_int + right)
-		or (right > 0 and left < min_int + right)
+		(right < 0 and left > max_int + right) or (right > 0 and left < min_int + right)
 	) {
 		overflow_fault(op_name, left_label, right_label, left, right)
 		return 0
@@ -172,11 +170,7 @@ export fn time_instant_shift(value Instant, duration Int) Instant {
 export fn time_instant_difference(left, other Instant) Int {
 	check_same_clock(left, other)
 	return checked_subtract(
-		"Instant.difference",
-		"value",
-		"other",
-		left.tick,
-		other.tick,
+		"Instant.difference", "value", "other", left.tick, other.tick
 	)
 }
 
@@ -191,7 +185,7 @@ export fn time_instant_compare(left, other Instant) Int {
 export fn time_clock_now() Instant {
 	return Instant(
 		domain: MONOTONIC_DOMAIN,
-		tick: wrapping_subtract(ms_sys_monotonic_ns(), msrt_start_nanos()),
+		tick: wrapping_subtract(ms_sys_monotonic_ns(), msrt_start_nanos())
 	)
 }
 
@@ -250,23 +244,16 @@ fn civil_of(local_seconds, nanosecond Int) Civil {
 	year := yoe + era * 400 + (if month <= 2 { 1 } else { 0 })
 	day := doy - (153 * mp + 2) / 5 + 1
 	return Civil(
-		year: year,
-		month: month,
-		day: day,
-		hour: rest / 3600,
-		minute: rest % 3600 / 60,
-		second: rest % 60,
-		nanosecond: nanosecond,
+		year: year, month: month, day: day, hour: rest / 3600, minute: rest % 3600 / 60,
+		second: rest % 60, nanosecond: nanosecond,
 		weekday: floor_mod(days + THURSDAY, 7),
-		day_of_year: days - days_from_civil(year, 1, 1) + 1,
+		day_of_year: days - days_from_civil(year, 1, 1) + 1
 	)
 }
 
 fn local_seconds(year, month, day, hour, minute, second Int) Int {
 	return (
-		days_from_civil(year, month, day) * SECONDS_PER_DAY
-		+ hour * 3600
-		+ minute * 60
+		days_from_civil(year, month, day) * SECONDS_PER_DAY + hour * 3600 + minute * 60
 		+ second
 	)
 }
@@ -352,10 +339,8 @@ export fn time_parse_timestamp(text String) Timestamp! {
 	n := bytes.length()
 	if n < 20 or n > 35 { return error(invalid_data()) }
 	if (
-		bytes.get(4).to_int() != 45
-		or bytes.get(7).to_int() != 45
-		or bytes.get(10).to_int() != 84
-		or bytes.get(13).to_int() != 58
+		bytes.get(4).to_int() != 45 or bytes.get(7).to_int() != 45
+		or bytes.get(10).to_int() != 84 or bytes.get(13).to_int() != 58
 		or bytes.get(16).to_int() != 58
 	) {
 		return error(invalid_data())
@@ -368,16 +353,8 @@ export fn time_parse_timestamp(text String) Timestamp! {
 	minute := parse_digits(bytes, 14, 16)
 	second := parse_digits(bytes, 17, 19)
 	if (
-		year < 1
-		or month < 1
-		or month > 12
-		or day < 1
-		or hour < 0
-		or hour > 23
-		or minute < 0
-		or minute > 59
-		or second < 0
-		or second > 59
+		year < 1 or month < 1 or month > 12 or day < 1 or hour < 0 or hour > 23
+		or minute < 0 or minute > 59 or second < 0 or second > 59
 	) {
 		return error(invalid_data())
 	}
@@ -417,8 +394,7 @@ export fn time_parse_timestamp(text String) Timestamp! {
 	} else {
 		sign_b := if rem == 6 { bytes.get(at).to_int() } else { 0 }
 		if (
-			rem != 6
-			or (sign_b != 43 and sign_b != 45)
+			rem != 6 or (sign_b != 43 and sign_b != 45)
 			or bytes.get(at + 3).to_int() != 58
 		) {
 			return error(invalid_data())
@@ -435,14 +411,8 @@ export fn time_parse_timestamp(text String) Timestamp! {
 	}
 
 	if (
-		year < 1
-		or month < 1
-		or month > 12
-		or day < 1
-		or day > days_in_month(year, month)
-		or hour > 23
-		or minute > 59
-		or second > 59
+		year < 1 or month < 1 or month > 12 or day < 1
+		or day > days_in_month(year, month) or hour > 23 or minute > 59 or second > 59
 	) {
 		return error(invalid_data())
 	}
@@ -499,17 +469,9 @@ export fn time_timestamp_calendar(value Timestamp, offset Int, zone String) Date
 	local := saturating_local(value.seconds, offset)
 	c := civil_of(local, value.nanos)
 	return Date(
-		year: c.year,
-		month: c.month,
-		day: c.day,
-		hour: c.hour,
-		minute: c.minute,
-		second: c.second,
-		nanosecond: c.nanosecond,
-		weekday: c.weekday,
-		day_of_year: c.day_of_year,
-		offset_seconds: offset,
-		zone: zone.clone(),
+		year: c.year, month: c.month, day: c.day, hour: c.hour, minute: c.minute,
+		second: c.second, nanosecond: c.nanosecond, weekday: c.weekday,
+		day_of_year: c.day_of_year, offset_seconds: offset, zone: zone.clone()
 	)
 }
 
@@ -541,10 +503,7 @@ fn append_offset(var out BytesBuilder, offset_seconds Int) Void {
 }
 
 export fn time_timestamp_format(
-	value Timestamp,
-	pattern String,
-	offset Int,
-	zone String,
+	value Timestamp, pattern String, offset Int, zone String
 ) String {
 	local := saturating_local(value.seconds, offset)
 	c := civil_of(local, value.nanos)
@@ -592,28 +551,12 @@ export fn time_timestamp_format(
 }
 
 export fn time_local_from_calendar(
-	year,
-	month,
-	day,
-	hour,
-	minute,
-	second,
-	nanosecond Int,
+	year, month, day, hour, minute, second, nanosecond Int
 ) Int! {
 	if (
-		year < 1
-		or year > 9999
-		or month < 1
-		or month > 12
-		or day < 1
-		or hour < 0
-		or hour > 23
-		or minute < 0
-		or minute > 59
-		or second < 0
-		or second > 59
-		or nanosecond < 0
-		or nanosecond >= NANOS_PER_SECOND
+		year < 1 or year > 9999 or month < 1 or month > 12 or day < 1 or hour < 0
+		or hour > 23 or minute < 0 or minute > 59 or second < 0 or second > 59
+		or nanosecond < 0 or nanosecond >= NANOS_PER_SECOND
 		or day > days_in_month(year, month)
 	) {
 		return error(out_of_range())
@@ -651,9 +594,7 @@ fn be_u32(at Int) Int {
 	var w = Be32(b0: 0, b1: 0, b2: 0, b3: 0)
 	void memcpy(pointer_to(w), ms_tzdata_at(to_csize(at)), 4)
 	return (
-		w.b0.to_int() * 16777216
-		+ w.b1.to_int() * 65536
-		+ w.b2.to_int() * 256
+		w.b0.to_int() * 16777216 + w.b1.to_int() * 65536 + w.b2.to_int() * 256
 		+ w.b3.to_int()
 	)
 }
@@ -688,9 +629,7 @@ export fn time_zone_data(name String) Bytes {
 			and (
 				length == 0
 				or memcmp(
-					ms_tzdata_at(to_csize(at + 1)),
-					bytes_ptr(wanted),
-					to_csize(length),
+					ms_tzdata_at(to_csize(at + 1)), bytes_ptr(wanted), to_csize(length)
 				) == 0
 			)
 		) {
@@ -750,9 +689,7 @@ export fn time_system_zone() String {
 	tz := sys_env_tz()
 
 	if tz != null {
-		start := if not tz.is_empty() and tz.get(
-			0
-		).to_int() == 58 { 1 } else { 0 }
+		start := if not tz.is_empty() and tz.get(0).to_int() == 58 { 1 } else { 0 }
 		if tz.length() - start > ZONE_NAME_MAX { return "" }
 
 		after := after_zoneinfo(tz, start)

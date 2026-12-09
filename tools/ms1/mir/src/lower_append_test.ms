@@ -30,9 +30,7 @@ type AppendFixture {
 }
 
 fn build_append_hir(
-	elem_ty UInt32,
-	move list_elems List[UInt32],
-	move structs List[HirStruct],
+	elem_ty UInt32, move list_elems List[UInt32], move structs List[HirStruct]
 ) AppendFixture {
 	var hir = hir_module_new()
 	hir.structs = structs
@@ -43,34 +41,17 @@ fn build_append_hir(
 	out_addr := hir.add_node(HK_LOCAL_ADDR, out_ty, 0, 0, span_none())
 	item_get := hir.add_node(HK_LOCAL_GET, elem_ty, 1, 0, span_none())
 	append_node := hir.add_node(
-		HK_LIST_APPEND,
-		TY_VOID,
-		out_addr,
-		item_get,
-		span_none(),
+		HK_LIST_APPEND, TY_VOID, out_addr, item_get, span_none()
 	)
 	out_get := hir.add_node(HK_LOCAL_GET, out_ty, 0, 0, span_none())
 	ret := hir.add_node(HK_RETURN, TY_VOID, out_get, 0, span_none())
 	bex := hir.push_extra(append_node)
 	_r := hir.push_extra(ret)
 	body := hir.add_node(HK_BLOCK, TY_VOID, bex, 2, span_none())
-	hir.funcs.append(
-		HirFunc(
-			0,
-			"push_item",
-			false,
-			false,
-			PURITY_TOTAL,
-			["out", "item"],
-			[out_ty, elem_ty],
-			out_ty,
-			["out", "item"],
-			[out_ty, elem_ty],
-			[true, false],
-			body,
-			span_none(),
-		)
-	)
+	hir.funcs.append(HirFunc(
+		0, "push_item", false, false, PURITY_TOTAL, ["out", "item"], [out_ty, elem_ty],
+		out_ty, ["out", "item"], [out_ty, elem_ty], [true, false], body, span_none()
+	))
 	return AppendFixture(hir, append_node)
 }
 
@@ -100,8 +81,7 @@ test "list append in copy_nodes clones list element before MOP_LIST_APPEND" {
 	// list_elems[1] = List[Int] -> List[List[Int]] is MIR_TY_LIST_BASE + 1
 	fx := build_append_hir(MIR_TY_LIST_BASE, [TY_INT, MIR_TY_LIST_BASE], [])
 	own := OwnResult(
-		[FnOwnFacts(0, [], [], [false, false], copy_nodes: [fx.append_node])],
-		[],
+		[FnOwnFacts(0, [], [], [false, false], copy_nodes: [fx.append_node])], []
 	)
 	mir := lower_hir_with_own(fx.hir, own, true)
 	expect_equal(verify_mir(mir).length(), 0)?
@@ -112,8 +92,7 @@ test "list append in copy_nodes copies struct element before MOP_LIST_APPEND" {
 	order := HirStruct(0, "Order", ["id", "name"], [TY_INT, TY_STRING])
 	fx := build_append_hir(MIR_TY_STRUCT_BASE, [MIR_TY_STRUCT_BASE], [order])
 	own := OwnResult(
-		[FnOwnFacts(0, [], [], [false, false], copy_nodes: [fx.append_node])],
-		[],
+		[FnOwnFacts(0, [], [], [false, false], copy_nodes: [fx.append_node])], []
 	)
 	mir := lower_hir_with_own(fx.hir, own, true)
 	expect_equal(verify_mir(mir).length(), 0)?

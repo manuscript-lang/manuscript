@@ -26,10 +26,8 @@ import (
 
 fn orders() List[List[String]] {
 	return [
-		["go", "ms", "rust", "rust-checked"],
-		["ms", "rust-checked", "go", "rust"],
-		["rust-checked", "rust", "ms", "go"],
-		["rust", "go", "rust-checked", "ms"],
+		["go", "ms", "rust", "rust-checked"], ["ms", "rust-checked", "go", "rust"],
+		["rust-checked", "rust", "ms", "go"], ["rust", "go", "rust-checked", "ms"]
 	]
 }
 
@@ -37,9 +35,8 @@ fn run(work String, n Int) Result[String, Error] {
 	here := "bench/perf/programs"
 	for dir in ["go", "ms", "rust"] {
 		copy(
-			f"{here}/{dir}",
-			f"{work}/{dir}",
-			CopyOptions(recursive: true, replace: true),
+			f"{here}/{dir}", f"{work}/{dir}",
+			CopyOptions(recursive: true, replace: true)
 		)?
 	}
 	create_directory(f"{work}/rust-checked")?
@@ -54,9 +51,8 @@ fn run(work String, n Int) Result[String, Error] {
 	build_go(f"{work}/go", f"{work}/go/bench")?
 	build_rust(f"{work}/rust/main.rs", f"{work}/rust/bench", [])?
 	build_rust(
-		f"{work}/rust/main.rs",
-		f"{work}/rust-checked/bench",
-		["-C", "overflow-checks=on"],
+		f"{work}/rust/main.rs", f"{work}/rust-checked/bench",
+		["-C", "overflow-checks=on"]
 	)?
 	build_ms(f"{work}/ms", f"{work}/ms/bench")?
 

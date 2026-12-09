@@ -27,7 +27,7 @@ fn project_with_package(root, library String) String! {
 	create_directory(join([staging.clone(), "src"]), true)?
 	write_file(
 		join([staging.clone(), "ms.toml"]),
-		"[project]\nname = \"pg\"\nsource = \"src\"\nversion = \"1.0.0\"\n",
+		"[project]\nname = \"pg\"\nsource = \"src\"\nversion = \"1.0.0\"\n"
 	).wait()?
 	write_file(join([staging.clone(), "src", "lib.ms"]), library.clone()).wait()?
 
@@ -47,15 +47,13 @@ fn project_with_package(root, library String) String! {
 	).wait()?
 
 	entry := LockEntry(
-		copy_id(URL, "v1.0.0"),
-		f"{URL}#v1.0.0",
-		"0123456789012345678901234567890123456789",
-		hash,
+		copy_id(URL, "v1.0.0"), f"{URL}#v1.0.0",
+		"0123456789012345678901234567890123456789", hash
 	)
 	write_file(join([project.clone(), "ms.lock"]), lock_text([entry])).wait()?
 	write_file(
 		join([project.clone(), "src", "main.ms"]),
-		"import answer from \"@pg/lib.ms\"\n\nfn main() Int => answer()\n",
+		"import answer from \"@pg/lib.ms\"\n\nfn main() Int => answer()\n"
 	).wait()?
 	return ok(join([project, "ms.toml"]))
 }
@@ -78,16 +76,8 @@ test "a package file that differs from the lock is rejected" {
 	for entry in list(cache.clone())? {
 		if entry.directory {
 			write_file(
-				join(
-					[
-						cache.clone(),
-						entry.name.clone(),
-						"src",
-						"lib.ms",
-					]
-				),
-				"export fn answer() Int => 7\n",
-				replace: true,
+				join([cache.clone(), entry.name.clone(), "src", "lib.ms"]),
+				"export fn answer() Int => 7\n", replace: true
 			).wait()?
 		}
 	}
@@ -115,7 +105,7 @@ test "a manifest error is placed at the entry it names" {
 	manifest := join([root.clone(), "ms.toml"])
 	write_file(
 		manifest.clone(),
-		"[project]\nname = \"app\"\nsource = \"src\"\n  colour = \"red\"\n",
+		"[project]\nname = \"app\"\nsource = \"src\"\n  colour = \"red\"\n"
 	).wait()?
 
 	graph := load_project(manifest)?

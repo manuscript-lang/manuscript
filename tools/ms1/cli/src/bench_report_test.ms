@@ -13,26 +13,10 @@ import (
 
 fn options() BenchOptions {
 	return BenchOptions(
-		file: "bench.ms",
-		build_type: "Release",
-		json: false,
-		list: false,
-		ops: false,
-		fail_fast: false,
-		static: false,
-		filter: "",
-		timeout: "",
-		exclude: "",
-		repeat: "",
-		match: "",
-		time: "",
-		samples: "",
-		iterations: "",
-		baseline: "",
-		fail_over: "",
-		bench: [],
-		link: [],
-		args: [],
+		file: "bench.ms", build_type: "Release", json: false, list: false, ops: false,
+		fail_fast: false, static: false, filter: "", timeout: "", exclude: "",
+		repeat: "", match: "", time: "", samples: "", iterations: "", baseline: "",
+		fail_over: "", bench: [], link: [], args: []
 	)
 }
 
@@ -60,7 +44,7 @@ test "options that cannot work are refused with a reason" {
 	time.time = "0ms"
 	expect_equal(
 		bench_problem(time),
-		"invalid --time \"0ms\"; use a duration of at least 1ms such as 200ms or 1s",
+		"invalid --time \"0ms\"; use a duration of at least 1ms such as 200ms or 1s"
 	)?
 
 	var samples = options()
@@ -81,7 +65,7 @@ test "a work count that rose past the bound regresses, a time never does" {
 	rows := [
 		BenchRun(0, 0, "a", "passed", null, stats.clone()),
 		BenchRun(1, 0, "b", "passed", null, stats.clone()),
-		BenchRun(2, 0, "c", "failed", "boom", null),
+		BenchRun(2, 0, "c", "failed", "boom", null)
 	]
 	tight := compare_baseline(rows, earlier, 3.0)
 	expect_true(tight.regressed)?
@@ -98,9 +82,8 @@ test "a work count that rose past the bound regresses, a time never does" {
 	expect_true(loose.regressed)?
 
 	small := compare_baseline(
-		[BenchRun(0, 0, "a", "passed", null, parse("{\"mir_ops\":1}").get())],
-		earlier,
-		3.0,
+		[BenchRun(0, 0, "a", "passed", null, parse("{\"mir_ops\":1}").get())], earlier,
+		3.0
 	)
 	expect_true(not small.regressed)?
 	expect_equal(small.lines.length(), 0)?

@@ -45,8 +45,7 @@ fn emit_result_get(var cx Checker, recv_val, rty UInt32, move span Span) UInt32 
 	m0 := cx.emit_str_lit("called Result.get() on error: ", core_span.clone())
 	m1 := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m0, err_s, core_span.clone())
 	m2 := cx.emit_str_lit(
-		"; check is_ok first, or use get_or(default)",
-		core_span.clone(),
+		"; check is_ok first, or use get_or(default)", core_span.clone()
 	)
 	msg := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m1, m2, core_span.clone())
 	panic_h := cx.panic_call(msg, core_span.clone())
@@ -61,12 +60,8 @@ fn emit_result_get(var cx Checker, recv_val, rty UInt32, move span Span) UInt32 
 }
 
 export fn emit_result_method(
-	var cx Checker,
-	recv_val,
-	rty UInt32,
-	mname String,
-	args List[UInt32],
-	move span Span,
+	var cx Checker, recv_val, rty UInt32, mname String, args List[UInt32],
+	move span Span
 ) UInt32 {
 	if mname == "is_ok" {
 		return cx.hir.add_node(HK_RES_IS_OK, TY_BOOL, recv_val, 0, span)
@@ -145,10 +140,7 @@ export fn emit_result_method(
 		_e := cx.hir.push_extra(call_h)
 		if_h := cx.hir.add_node(HK_IF, ok_ty, cond, iex, core_span)
 		scoped := cx.wrap_inline_scope(
-			"Result.get_or_else",
-			core_file,
-			span.clone(),
-			if_h,
+			"Result.get_or_else", core_file, span.clone(), if_h
 		)
 		return cx.emit_block_expr(ok_ty, [d_r, scoped], span)
 	}
@@ -173,11 +165,7 @@ export fn emit_result_method(
 		cex := cx.hir.push_extra(1)
 		_a := cx.hir.push_extra(ok_v)
 		mapped := cx.hir.add_node(
-			HK_INDIRECT_CALL,
-			out_ok,
-			fn_h,
-			cex,
-			core_span.clone(),
+			HK_INDIRECT_CALL, out_ok, fn_h, cex, core_span.clone()
 		)
 		ok_res := cx.hir.add_node(HK_RES_OK, out_rty, mapped, 0, core_span.clone())
 		err_v := cx.hir.add_node(HK_RES_UNWRAP_ERR, err_ty, g_r2, 0, core_span.clone())

@@ -20,8 +20,7 @@ export fn root() String {
 // Documentation for the Manuscript context bundle comes from here; override to pin a
 // different checkout.
 export fn repo() String => env(
-	"MSBENCH_REPO",
-	if root() == "." { "../.." } else { "." },
+	"MSBENCH_REPO", if root() == "." { "../.." } else { "." }
 )
 
 // One input and the exact output expected for it.
@@ -45,15 +44,13 @@ export type Challenge {
 }
 
 fn Challenge.spec() String => (
-	read_file(f"{self.dir}/spec.md").wait().get().decode_utf8()
-	or ""
+	read_file(f"{self.dir}/spec.md").wait().get().decode_utf8() or ""
 )
 
 // `which` is `examples` (visible to the agent) or `hidden`.
 fn Challenge.cases(which String) List[Case] {
 	text := (
-		read_file(f"{self.dir}/{which}/cases.json").wait().get().decode_utf8()
-		or ""
+		read_file(f"{self.dir}/{which}/cases.json").wait().get().decode_utf8() or ""
 	)
 	return parse[List[Case]](text).get_or([])
 }
@@ -116,21 +113,13 @@ export fn load_challenges(ids List[String]) List[Challenge] {
 			Meta("", "", 0, 5, 0)
 		)
 		wanted := (
-			ids.is_empty()
-			or ids.any(i => (name == i or name.starts_with(f"{i}-")))
+			ids.is_empty() or ids.any(i => (name == i or name.starts_with(f"{i}-")))
 		)
 		if wanted {
-			out.append(
-				Challenge(
-					name.clone(),
-					m.title.clone(),
-					m.category.clone(),
-					m.tier,
-					m.timeout_s,
-					m.agent_timeout_s,
-					dir,
-				)
-			)
+			out.append(Challenge(
+				name.clone(), m.title.clone(), m.category.clone(), m.tier, m.timeout_s,
+				m.agent_timeout_s, dir
+			))
 		}
 	}
 
@@ -146,9 +135,7 @@ export fn load_languages(ids List[String]) List[Lang] {
 
 	for entry in (doc.as_map() or Map[String, JsonValue]()).entries() {
 		known.append(entry.key.clone())
-		if not ids.is_empty() and not ids.contains(
-			entry.key
-		) { continue }
+		if not ids.is_empty() and not ids.contains(entry.key) { continue }
 
 		d := entry.value
 		var context = List[String]()
@@ -162,22 +149,11 @@ export fn load_languages(ids List[String]) List[Lang] {
 		var template = entry.key.clone()
 		t := d.get("template")
 		if t != null { template = t.as_string() or entry.key.clone() }
-		out.append(
-			Lang(
-				entry.key.clone(),
-				field(d, "name"),
-				field(d, "solution"),
-				field(d, "build"),
-				field(d, "run"),
-				field(d, "notes"),
-				template,
-				context,
-				field(d, "setup"),
-				field(d, "codes"),
-				field(d, "fix"),
-				field(d, "version"),
-			)
-		)
+		out.append(Lang(
+			entry.key.clone(), field(d, "name"), field(d, "solution"),
+			field(d, "build"), field(d, "run"), field(d, "notes"), template, context,
+			field(d, "setup"), field(d, "codes"), field(d, "fix"), field(d, "version")
+		))
 	}
 
 	unknown := ids.filter(i => not known.contains(i))
@@ -197,8 +173,7 @@ export fn cost_from_tokens(tokens_in, cached, tokens_out Int, model String) Floa
 	output := (p.get("output") or JsonValue.Null).as_float() or 0.0
 	return (
 		(
-			tokens_in.to_float() * input
-			+ cached.to_float() * cached_input
+			tokens_in.to_float() * input + cached.to_float() * cached_input
 			+ tokens_out.to_float() * output
 		)
 		/ 1000000.0

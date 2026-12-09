@@ -15,22 +15,13 @@ fn check_test_graph(src String, include_tests Bool) HirModule {
 	graph := ProjectGraph(
 		modules: [
 			Module(
-				id: 0,
-				path: runner_path.clone(),
-				source: TEST_RUNNER_STUB.clone(),
-				ast: parse(0, TEST_RUNNER_STUB),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: true,
+				id: 0, path: runner_path.clone(), source: TEST_RUNNER_STUB.clone(),
+				ast: parse(0, TEST_RUNNER_STUB), deps: [],
+				spec_to_dep: Map[String, UInt32](), is_stdlib: true
 			),
 			Module(
-				id: 1,
-				path: "fixture_test.ms",
-				source: src.clone(),
-				ast: parse(1, src),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: false,
+				id: 1, path: "fixture_test.ms", source: src.clone(), ast: parse(1, src),
+				deps: [], spec_to_dep: Map[String, UInt32](), is_stdlib: false
 			),
 		],
 		topo_order: [0, 1],
@@ -80,9 +71,7 @@ test "binds var fixture and synthesizes run_fixture_file call with hooks and no-
 		if hir.tags[n] != HK_CALL { continue }
 
 		callee := hir.funcs[hir.a[n].to_int()].name.clone()
-		if not callee.contains(
-			"run_fixture_file__M"
-		) { continue }
+		if not callee.contains("run_fixture_file__M") { continue }
 
 		found_fixture_call = true
 
@@ -133,13 +122,11 @@ test "validates make_fixture signature and TestHooks contract" {
 		"interface FakeHooks {\n\tvar fn before_all() Void!\n}\nfn make_fixture() FakeHooks {\n\tpanic(\"x\")\n}\ntest \"t\" {\n\treturn\n}\n",
 		false,
 	)
-	expect_true(
-		hir_iface.diags.any(
-			d => d.code == "MS3000" and d.message.contains(
-				"concrete type implementing"
-			)
+	expect_true(hir_iface.diags.any(
+		d => d.code == "MS3000" and d.message.contains(
+			"concrete type implementing"
 		)
-	)?
+	))?
 
 	hir_bad_hook := check_test_graph(
 		"type Counter {\n\tv Int\n}\nfn make_fixture() Counter {\n\treturn Counter(0)\n}\nfn Counter.before_each() Void! {\n\treturn\n}\ntest \"t\" {\n\treturn\n}\n",
@@ -151,8 +138,7 @@ test "validates make_fixture signature and TestHooks contract" {
 
 	// Non-test module with make_fixture(x Int) is not rejected.
 	hir_non_test := check_test_graph(
-		"fn make_fixture(x Int) Int {\n\treturn x\n}\n",
-		false,
+		"fn make_fixture(x Int) Int {\n\treturn x\n}\n", false
 	)
 	expect_equal(hir_non_test.diags.length(), 0)?
 }

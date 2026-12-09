@@ -507,17 +507,10 @@ test "a local binding nothing reads is reported" {
 		}
 	"""
 	graph := ProjectGraph(
-		modules: [
-			Module(
-				id: 0,
-				path: "a.ms",
-				source: src.clone(),
-				ast: parse(0, src),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: false,
-			)
-		],
+		modules: [Module(
+			id: 0, path: "a.ms", source: src.clone(), ast: parse(0, src), deps: [],
+			spec_to_dep: Map[String, UInt32](), is_stdlib: false
+		)],
 		topo_order: [0],
 		path_to_id: Map[String, UInt32](),
 		diags: [],
@@ -576,17 +569,10 @@ test "a binding in an inner block that reuses an outer name is reported" {
 		}
 	"""
 	graph := ProjectGraph(
-		modules: [
-			Module(
-				id: 0,
-				path: "a.ms",
-				source: src.clone(),
-				ast: parse(0, src),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: false,
-			)
-		],
+		modules: [Module(
+			id: 0, path: "a.ms", source: src.clone(), ast: parse(0, src), deps: [],
+			spec_to_dep: Map[String, UInt32](), is_stdlib: false
+		)],
 		topo_order: [0],
 		path_to_id: Map[String, UInt32](),
 		diags: [],
@@ -660,17 +646,10 @@ test "generic struct methods with own type parameters are not checked unbound" {
 	// Project-mode checking (used by LSP hover) must likewise produce no <error>
 	// locals.
 	graph := ProjectGraph(
-		modules: [
-			Module(
-				id: 0,
-				path: "a.ms",
-				source: src.clone(),
-				ast: parse(0, src),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: false,
-			)
-		],
+		modules: [Module(
+			id: 0, path: "a.ms", source: src.clone(), ast: parse(0, src), deps: [],
+			spec_to_dep: Map[String, UInt32](), is_stdlib: false
+		)],
 		topo_order: [0],
 		path_to_id: Map[String, UInt32](),
 		diags: [],

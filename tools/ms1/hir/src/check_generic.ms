@@ -60,24 +60,13 @@ fn type_set_first_primitive(var cx Checker, bname String) UInt32 {
 }
 
 export fn type_variable(
-	var cx Checker,
-	name String,
-	mi Int,
-	unbounded Bool,
-	is_data Bool = false,
+	var cx Checker, name String, mi Int, unbounded Bool, is_data Bool = false
 ) UInt32 {
 	sid := cx.hir.structs.length().to_uint32() or 0
-	cx.hir.structs.append(
-		HirStruct(
-			sid,
-			name.clone(),
-			[],
-			[],
-			is_iface: true,
-			unbounded: unbounded,
-			is_data: is_data,
-		)
-	)
+	cx.hir.structs.append(HirStruct(
+		sid, name.clone(), [], [], is_iface: true, unbounded: unbounded,
+		is_data: is_data
+	))
 	cx.iface_types[TY_STRUCT_BASE + sid] = true
 	cx.struct_decl_nodes.append(AST_NONE)
 	cx.struct_mod_ids.append(mi)
@@ -86,10 +75,7 @@ export fn type_variable(
 }
 
 fn is_builtin_contract_bound(name String) Bool => (
-	name == "Equal"
-	or name == "Comparable"
-	or name == "Hashable"
-	or name == "Clonable"
+	name == "Equal" or name == "Comparable" or name == "Hashable" or name == "Clonable"
 	or name == "Data"
 )
 
@@ -97,13 +83,8 @@ fn is_builtin_contract_bound(name String) Bool => (
 // `Numeric`), else the first interface it must implement (its members are what the body
 // may use), else a type variable carrying whether it has `Data` or no bounds.
 fn argument_with_extra(
-	var cx Checker,
-	ast Ast,
-	info TypeParamInfo,
-	extra_mi Int,
-	extra_bounds List[UInt32],
-	tparam_names Set[String],
-	mi Int,
+	var cx Checker, ast Ast, info TypeParamInfo, extra_mi Int,
+	extra_bounds List[UInt32], tparam_names Set[String], mi Int
 ) UInt32 {
 	var has_data = false
 	var has_valid_bound = false
@@ -153,14 +134,10 @@ fn argument_with_extra(
 
 	for bound in info.bounds {
 		bname := ast.strings.get(ast.lhs(bound))
-		if tparam_names.contains(
-			bname
-		) or is_builtin_contract_bound(bname) { continue }
+		if tparam_names.contains(bname) or is_builtin_contract_bound(bname) { continue }
 
 		found := resolve_type_node(cx, ast, bound)
-		if found != TY_ERROR and cx.iface_types.contains(
-			found
-		) { return found }
+		if found != TY_ERROR and cx.iface_types.contains(found) { return found }
 	}
 
 	if extra_mi >= 0 and extra_mi < cx.mod_asts.length() {
@@ -168,14 +145,12 @@ fn argument_with_extra(
 
 		for bound in extra_bounds {
 			bname := east.strings.get(east.lhs(bound))
-			if tparam_names.contains(
-				bname
-			) or is_builtin_contract_bound(bname) { continue }
+			if tparam_names.contains(bname) or is_builtin_contract_bound(bname) {
+				continue
+			}
 
 			found := resolve_type_node(cx, east, bound)
-			if found != TY_ERROR and cx.iface_types.contains(
-				found
-			) { return found }
+			if found != TY_ERROR and cx.iface_types.contains(found) { return found }
 		}
 	}
 
@@ -207,12 +182,9 @@ export fn arguments(var cx Checker, ast Ast, decl UInt32, mi Int) List[UInt32] {
 			sid := cx.struct_id(rbase)
 
 			if (
-				sid != null
-				and sid.to_int() < cx.struct_decl_nodes.length()
+				sid != null and sid.to_int() < cx.struct_decl_nodes.length()
 				and cx.struct_decl_nodes[sid.to_int()] != AST_NONE
-				and cx.struct_mod_ids[
-					sid.to_int()
-				] < cx.mod_asts.length()
+				and cx.struct_mod_ids[sid.to_int()] < cx.mod_asts.length()
 			) {
 				rmi := cx.struct_mod_ids[sid.to_int()]
 				recv_infos = cx.mod_asts[rmi].type_param_info(
@@ -233,13 +205,7 @@ export fn arguments(var cx Checker, ast Ast, decl UInt32, mi Int) List[UInt32] {
 		}
 		out.append(
 			argument_with_extra(
-				cx,
-				ast,
-				infos[k],
-				recv_mi,
-				eb,
-				tparam_names,
-				mi,
+				cx, ast, infos[k], recv_mi, eb, tparam_names, mi
 			)
 		)
 	}
@@ -296,12 +262,12 @@ export fn specialise_unused_generics(var cx Checker, mi Int) List[UInt32] {
 	for fid in 0..cx.fn_decl_nodes.length() {
 		decl := cx.fn_decl_nodes[fid]
 		if decl == AST_NONE or cx.body_mod_ids[fid] != mi { continue }
-		if ast.tag(
-			decl
-		) != NK_FN_DECL or ast.type_params(
-			decl
-		).is_empty() { continue }
-		if ast.type_params(decl).all(tp => cx.fn_substs[fid].contains(tp)) { continue }
+		if ast.tag(decl) != NK_FN_DECL or ast.type_params(decl).is_empty() {
+			continue
+		}
+		if ast.type_params(decl).all(tp => cx.fn_substs[fid].contains(tp)) {
+			continue
+		}
 
 		args := arguments(cx, ast, decl, mi)
 
@@ -338,13 +304,13 @@ export fn specialise_unused_generics(var cx Checker, mi Int) List[UInt32] {
 		decl := cx.fn_decl_nodes[fid]
 		if decl == AST_NONE or cx.body_mod_ids[fid] != mi { continue }
 		if cx.body_nodes[fid] != AST_NONE { continue }
-		if ast.tag(
-			decl
-		) != NK_FN_DECL { continue }
+		if ast.tag(decl) != NK_FN_DECL { continue }
 		if cx.hir.funcs[fid].param_types.is_empty() { continue }
 		if not cx.bounded_var_declared_bounds.contains(
 			cx.hir.funcs[fid].param_types[0]
-		) { continue }
+		) {
+			continue
+		}
 
 		ex := ast.rhs(decl).to_int()
 		pcount := ast.extra[ex + 2].to_int()

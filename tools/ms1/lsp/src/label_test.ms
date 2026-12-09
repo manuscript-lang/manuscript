@@ -14,11 +14,7 @@ import (
 test "a label of a call of a prelude type shows its field" {
 	source := "fn main() Void {\n\tfailed := Error(\"x\", kind: \"K\")\n}\n"
 	found := label_hover(
-		[],
-		std_index_build(),
-		"/tmp/probe.ms",
-		source,
-		Position(1, 24),
+		[], std_index_build(), "/tmp/probe.ms", source, Position(1, 24)
 	)
 	expect_true(found != null)?
 	expect_true((found or "").contains("kind String"))?
@@ -27,11 +23,7 @@ test "a label of a call of a prelude type shows its field" {
 test "a label of a call of a local function shows its parameter" {
 	source := "fn make(n Int, scale Int = 1) Int {\n\treturn n * scale\n}\n\nfn main() Void {\n\tprint(make(1, scale: 2))\n}\n"
 	found := label_hover(
-		[],
-		std_index_build(),
-		"/tmp/probe.ms",
-		source,
-		Position(5, 17),
+		[], std_index_build(), "/tmp/probe.ms", source, Position(5, 17)
 	)
 	expect_true(found != null)?
 	expect_true((found or "").contains("scale Int"))?
@@ -79,11 +71,7 @@ test "self, not and the functions an interface lists show their types" {
 test "a label of a built-in collection constructor shows its field" {
 	source := "fn main() Void {\n\tnext := List[String](reserve: 4)\n}\n"
 	found := label_hover(
-		[],
-		std_index_build(),
-		"/tmp/probe.ms",
-		source,
-		Position(1, 26),
+		[], std_index_build(), "/tmp/probe.ms", source, Position(1, 26)
 	)
 	expect_true(found != null)?
 	expect_true((found or "").contains("reserve Int?"))?
@@ -114,11 +102,7 @@ test "a label of a call in a module that imports names finds its field" {
 	line := source.slice(0, at).split("\n").length() - 1
 	column := source.slice(0, at).split("\n").last() or ""
 	found := label_hover(
-		[],
-		std_index_build(),
-		path,
-		source,
-		Position(line, column.length() + 1),
+		[], std_index_build(), path, source, Position(line, column.length() + 1)
 	)
 	expect_true(found != null)?
 }

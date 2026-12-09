@@ -107,8 +107,7 @@ fn is_range(scan Scan, id UInt32) Bool {
 }
 
 fn body_of(
-	scan Scan,
-	loop UInt32,
+	scan Scan, loop UInt32
 ) UInt32 => (scan.ast.extra[scan.ast.rhs(loop).to_int() + 1])
 
 fn iter_of(scan Scan, loop UInt32) UInt32 => scan.ast.extra[scan.ast.rhs(loop).to_int()]
@@ -129,7 +128,9 @@ fn index_loop(scan Scan, stmt UInt32, var findings List[LintFinding]) Void {
 	bounds := ast.rhs(iter).to_int()
 	zero := ast.extra[bounds]
 	list := member_call(scan, ast.extra[bounds + 1], "length", 0)
-	if ast.tag(zero) != NK_INT_LIT or ast.ints[ast.lhs(zero).to_int()] != 0 or list == 0 { return }
+	if ast.tag(zero) != NK_INT_LIT or ast.ints[ast.lhs(zero).to_int()] != 0 or list == 0 {
+		return
+	}
 	if ast.tag(list) != NK_IDENT { return }
 
 	name := name_of(scan, ast.lhs(stmt))
@@ -138,8 +139,7 @@ fn index_loop(scan Scan, stmt UInt32, var findings List[LintFinding]) Void {
 	region_start := start_of(scan, stmt).to_int()
 	region_end := ast.span(stmt).end.to_int()
 	region := (
-		scan.source.view_bytes().view(region_start, region_end).decode_utf8()
-		or ""
+		scan.source.view_bytes().view(region_start, region_end).decode_utf8() or ""
 	)
 	indexed := count_in(region, f"{array}[{name}]")
 
@@ -155,27 +155,21 @@ fn append_all(scan Scan, stmt UInt32, var findings List[LintFinding]) Void {
 	if ast.tag(stmt) != NK_FOR { return }
 
 	body := stmts_of(scan, body_of(scan, stmt))
-	if body.length() != 1 or ast.tag(
-		body[0]
-	) != NK_EXPR_STMT { return }
+	if body.length() != 1 or ast.tag(body[0]) != NK_EXPR_STMT { return }
 
 	call := ast.lhs(body[0])
-	if ast.tag(call) != NK_CALL_EXPR or ast.tag(
-		ast.lhs(call)
-	) != NK_MEMBER { return }
+	if ast.tag(call) != NK_CALL_EXPR or ast.tag(ast.lhs(call)) != NK_MEMBER { return }
 	if ast.extra[ast.rhs(call).to_int()] != 1 { return }
 
 	name := name_of(scan, ast.lhs(stmt))
 	arg := ast.extra[ast.rhs(call).to_int() + 1]
 	clone_of := member_call(scan, arg, "clone", 0)
 	element := (
-		is_ident(scan, arg, name)
-		or (clone_of != 0 and is_ident(scan, clone_of, name))
+		is_ident(scan, arg, name) or (clone_of != 0 and is_ident(scan, clone_of, name))
 	)
 
 	if (
-		element
-		and name_of(scan, ast.rhs(ast.lhs(call))) == "append"
+		element and name_of(scan, ast.rhs(ast.lhs(call))) == "append"
 		and scan.enclosing != "extend"
 	) {
 		message := "Append every element with `out.extend(xs)` instead of a loop"
@@ -189,7 +183,9 @@ fn empty_list(scan Scan, value UInt32) Bool {
 	if ast.tag(value) == NK_LIST_LIT {
 		return ast.rhs(value) == 0
 	}
-	if ast.tag(value) != NK_CALL_EXPR or ast.extra[ast.rhs(value).to_int()] != 0 { return false }
+	if ast.tag(value) != NK_CALL_EXPR or ast.extra[ast.rhs(value).to_int()] != 0 {
+		return false
+	}
 
 	callee := ast.lhs(value)
 	return ast.tag(callee) == NK_TYPE_APPLY and is_ident(scan, ast.lhs(callee), "List")
@@ -200,14 +196,12 @@ fn adds_in_place(scan Scan, stmt UInt32, name String) Bool {
 	start := start_of(scan, stmt).to_int()
 	rest := (
 		scan.source.view_bytes().view(
-			start,
-			scan.ast.span(stmt).end.to_int(),
+			start, scan.ast.span(stmt).end.to_int()
 		).decode_utf8()
 		or ""
 	)
 	return (
-		rest.starts_with(name)
-		and rest.trim_start().starts_with(name)
+		rest.starts_with(name) and rest.trim_start().starts_with(name)
 		and rest.contains("+=")
 	)
 }
@@ -215,10 +209,7 @@ fn adds_in_place(scan Scan, stmt UInt32, name String) Bool {
 // A loop whose whole body appends one value to, or adds one value into, a fresh
 // accumulator.
 fn accumulate_loop(
-	scan Scan,
-	body List[UInt32],
-	at Int,
-	var findings List[LintFinding],
+	scan Scan, body List[UInt32], at Int, var findings List[LintFinding]
 ) Void {
 	if at + 1 >= body.length() { return }
 
@@ -246,29 +237,23 @@ fn accumulate_loop(
 		has_else := ast.extra[ast.rhs(branch).to_int() + 1] != 0
 		then_stmts := stmts_of(scan, then_branch)
 		guarded = (
-			not has_else
-			and then_stmts.length() == 1
+			not has_else and then_stmts.length() == 1
 			and appended(scan, then_stmts[0], first.name) != 0
 		)
 	}
 
 	if (
-		empty_list(scan, value)
-		and (appended(scan, only, first.name) != 0 or guarded)
-		and scan.enclosing != "map"
-		and scan.enclosing != "filter"
+		empty_list(scan, value) and (appended(scan, only, first.name) != 0 or guarded)
+		and scan.enclosing != "map" and scan.enclosing != "filter"
 	) {
 		message := "Build the list with `xs.map(x => ...)` or `xs.filter(x => ...)` instead of a loop that appends"
 		findings.append(lint_finding("MSL124", start_of(scan, body[at]), message))
 	} else if (
 		(ast.tag(value) == NK_INT_LIT or ast.tag(value) == NK_FLOAT_LIT)
-		and ast.tag(only) == NK_ASSIGN
-		and name_of(scan, ast.lhs(only)) == first.name
-		and ast.tag(ast.rhs(only)) == NK_BINARY
-		and ast.lhs(ast.rhs(only)) == BOP_ADD
+		and ast.tag(only) == NK_ASSIGN and name_of(scan, ast.lhs(only)) == first.name
+		and ast.tag(ast.rhs(only)) == NK_BINARY and ast.lhs(ast.rhs(only)) == BOP_ADD
 		and adds_in_place(scan, only, first.name)
-		and not is_range(scan, iter_of(scan, second))
-		and scan.enclosing != "sum"
+		and not is_range(scan, iter_of(scan, second)) and scan.enclosing != "sum"
 	) {
 		message := "Total with `xs.sum()` or `xs.map(...).sum()` instead of a loop that adds"
 		findings.append(lint_finding("MSL124", start_of(scan, body[at]), message))
@@ -277,10 +262,7 @@ fn accumulate_loop(
 
 // `x := e` directly followed by `return x` is `return e`.
 fn temp_return(
-	scan Scan,
-	body List[UInt32],
-	at Int,
-	var findings List[LintFinding],
+	scan Scan, body List[UInt32], at Int, var findings List[LintFinding]
 ) Void {
 	if at + 1 >= body.length() { return }
 
@@ -290,11 +272,15 @@ fn temp_return(
 	if (
 		(ast.tag(first) != NK_LET and ast.tag(first) != NK_VAR)
 		or ast.tag(second) != NK_RETURN
-	) { return }
+	) {
+		return
+	}
 
 	value := ast.rhs(first)
 	returned := ast.lhs(second)
-	if returned == 0 or not is_ident(scan, returned, name_of(scan, ast.lhs(first))) { return }
+	if returned == 0 or not is_ident(scan, returned, name_of(scan, ast.lhs(first))) {
+		return
+	}
 
 	from := start_of(scan, first)
 	to := last_end(scan, returned)
@@ -303,9 +289,7 @@ fn temp_return(
 	if begin >= finish { return }
 
 	expr := text_between(scan, begin, finish)
-	if not balanced_line(expr) or text_between(scan, from, to).contains(
-		"//"
-	) { return }
+	if not balanced_line(expr) or text_between(scan, from, to).contains("//") { return }
 
 	message := "Return the value directly instead of binding it first"
 	findings.append(lint_fix("MSL126", from, message, from, to, f"return {expr}"))
@@ -313,7 +297,11 @@ fn temp_return(
 
 // How many times `name` is assigned below `id`.
 fn writes_to(scan Scan, id UInt32, name String) Int {
-	var total = if scan.ast.tag(id) == NK_ASSIGN and name_of(scan, scan.ast.lhs(id)) == name { 1 } else { 0 }
+	var total = if scan.ast.tag(id) == NK_ASSIGN and name_of(scan, scan.ast.lhs(id)) == name {
+		1
+	} else {
+		0
+	}
 	for child in children(scan.ast, id) {
 		total += writes_to(scan, child, name)
 	}
@@ -325,34 +313,23 @@ fn writes_to(scan Scan, id UInt32, name String) Int {
 fn is_simple_literal(scan Scan, id UInt32) Bool {
 	tag := scan.ast.tag(id)
 	return (
-		tag == NK_INT_LIT
-		or tag == NK_FLOAT_LIT
-		or tag == NK_BOOL_LIT
+		tag == NK_INT_LIT or tag == NK_FLOAT_LIT or tag == NK_BOOL_LIT
 		or tag == NK_STR_LIT
 	)
 }
 
 // `var x = a` then `if c { x = b }` is `x := if c { b } else { a }`.
 fn default_then_reassign(
-	scan Scan,
-	body List[UInt32],
-	at Int,
-	var findings List[LintFinding],
+	scan Scan, body List[UInt32], at Int, var findings List[LintFinding]
 ) Void {
 	if at + 1 >= body.length() { return }
 
 	ast := scan.ast
 	first := body[at]
-	if ast.tag(
-		first
-	) != NK_VAR or ast.tag(
-		body[at + 1]
-	) != NK_EXPR_STMT { return }
+	if ast.tag(first) != NK_VAR or ast.tag(body[at + 1]) != NK_EXPR_STMT { return }
 
 	branch := ast.lhs(body[at + 1])
-	if ast.tag(branch) != NK_IF or ast.tag(
-		ast.lhs(branch)
-	) == NK_LET { return }
+	if ast.tag(branch) != NK_IF or ast.tag(ast.lhs(branch)) == NK_LET { return }
 
 	at_branch := ast.rhs(branch).to_int()
 	then_stmts := stmts_of(scan, ast.extra[at_branch])
@@ -364,10 +341,11 @@ fn default_then_reassign(
 	cond := ast.lhs(branch)
 	replacement := ast.rhs(only)
 	if (
-		ast.tag(only) != NK_ASSIGN
-		or name_of(scan, ast.lhs(only)) != name
+		ast.tag(only) != NK_ASSIGN or name_of(scan, ast.lhs(only)) != name
 		or not is_simple_literal(scan, def)
-	) { return }
+	) {
+		return
+	}
 
 	later := (at + 2..body.length()).map(i => writes_to(scan, body[i], name)).sum()
 	reads := reads_of(scan, cond, name) + reads_of(scan, replacement, name)
@@ -378,12 +356,7 @@ fn default_then_reassign(
 	var to = last_end(scan, replacement).to_int()
 	while (
 		to < bytes.length()
-		and (
-			bytes[to] == 32
-			or bytes[to] == 9
-			or bytes[to] == 10
-			or bytes[to] == 13
-		)
+		and (bytes[to] == 32 or bytes[to] == 9 or bytes[to] == 10 or bytes[to] == 13)
 	) {
 		to += 1
 	}
@@ -396,23 +369,16 @@ fn default_then_reassign(
 	c := text_between(scan, first_start(scan, cond), last_end(scan, cond))
 	b := text_between(scan, first_start(scan, replacement), last_end(scan, replacement))
 	if (
-		text_between(scan, from, end).contains("//")
-		or not balanced_line(a)
-		or not balanced_line(c)
-		or not balanced_line(b)
-	) { return }
+		text_between(scan, from, end).contains("//") or not balanced_line(a)
+		or not balanced_line(c) or not balanced_line(b)
+	) {
+		return
+	}
 
 	message := "Write the default and the override as one `x := if c { b } else { a }`"
-	findings.append(
-		lint_fix(
-			"MSL121",
-			from,
-			message,
-			from,
-			end,
-			f"{name} := if {c} \{ {b} \} else \{ {a} \}",
-		)
-	)
+	findings.append(lint_fix(
+		"MSL121", from, message, from, end, f"{name} := if {c} \{ {b} \} else \{ {a} \}"
+	))
 }
 
 // `ok()` or `ok(void)`.
@@ -462,16 +428,10 @@ fn trailing_return(scan Scan, decl UInt32, var findings List[LintFinding]) Void 
 	if line.contains("//") or from == 0 or bytes[from - 1] != 10 { return }
 
 	message := "Drop the final return: the end of the function already returns it"
-	findings.append(
-		lint_fix(
-			"MSL128",
-			start_of(scan, last),
-			message,
-			from.to_uint32() or 0,
-			to.to_uint32() or 0,
-			"",
-		)
-	)
+	findings.append(lint_fix(
+		"MSL128", start_of(scan, last), message, from.to_uint32() or 0,
+		to.to_uint32() or 0, ""
+	))
 }
 
 fn name_of_str(scan Scan, id UInt32) String => scan.ast.strings.get(id).clone()

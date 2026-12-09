@@ -81,10 +81,8 @@ export fn run_program_in(program String, arguments List[String], cwd String?) In
 		program,
 		arguments,
 		SpawnOptions(
-			stdin: Stdio.Null,
-			stdout: Stdio.Inherit,
-			stderr: Stdio.Inherit,
-			cwd: cwd.clone(),
+			stdin: Stdio.Null, stdout: Stdio.Inherit, stderr: Stdio.Inherit,
+			cwd: cwd.clone()
 		),
 	) {
 		return status(child.wait().clone().get_or(125))
@@ -135,7 +133,7 @@ export fn use_stats_runtime() Int {
 fn build_stats() Int {
 	for step in [
 		["--preset", "stats"],
-		["--build", "--preset", "stats", "--target", "stats-runtime"],
+		["--build", "--preset", "stats", "--target", "stats-runtime"]
 	] {
 		out := run("cmake", step.clone()).wait()
 		if out.is_ok() and out.get().exit_code == 0 { continue }
@@ -144,8 +142,7 @@ fn build_stats() Int {
 		if out.is_ok() {
 			note(
 				(out.get().stderr.decode_utf8() or "") + (
-					out.get().stdout.decode_utf8()
-					or ""
+					out.get().stdout.decode_utf8() or ""
 				)
 			)
 		}
@@ -159,9 +156,7 @@ fn build_stats() Int {
 // copies of the vendored libraries.
 fn stats_archives(root, stats, separator String) List[String] {
 	paths := (
-		read_file(
-			f"{stats}/generated/ms_runtime_paths.h"
-		).wait().get().decode_utf8()
+		read_file(f"{stats}/generated/ms_runtime_paths.h").wait().get().decode_utf8()
 		or ""
 	)
 	prefix := "#define MS_BUILD_RUNTIME \""
@@ -175,8 +170,7 @@ fn stats_archives(root, stats, separator String) List[String] {
 
 		for archive in list.split(separator) {
 			name := archive.slice(
-				(archive.last_index_of("/") or -1) + 1,
-				archive.length(),
+				(archive.last_index_of("/") or -1) + 1, archive.length()
 			)
 			ours := name.starts_with("libms_")
 			archives.append(
@@ -198,9 +192,7 @@ fn stats_archives(root, stats, separator String) List[String] {
 export fn tool_ms(root String) String {
 	named := env("MS", "")
 	if named == "" { return f"{root}/.artifacts/build/ci/src/cli/ms{exe()}" }
-	if named.starts_with(
-		"/"
-	) or named.contains(":") { return named }
+	if named.starts_with("/") or named.contains(":") { return named }
 
 	return f"{root}/{named}{exe()}"
 }

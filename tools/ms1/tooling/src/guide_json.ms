@@ -36,11 +36,8 @@ type SnapshotDocument {
 
 fn member_document(m ApiMember) MemberDocument {
 	return MemberDocument(
-		m.name.clone(),
-		m.kind.clone(),
-		m.signature.clone(),
-		m.doc.clone(),
-		present(m.contract),
+		m.name.clone(), m.kind.clone(), m.signature.clone(), m.doc.clone(),
+		present(m.contract)
 	)
 }
 
@@ -66,8 +63,7 @@ export fn guide_snapshot(modules List[ApiModule]) String! {
 		DOC_FORMAT,
 		modules.map(
 			m => ModuleDocument(
-				m.path.clone(),
-				m.decls.map(declaration_document),
+				m.path.clone(), m.decls.map(declaration_document)
 			)
 		),
 	)

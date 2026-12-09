@@ -10,9 +10,7 @@ export type MachoSymbols {
 
 export fn new_macho_symbols() MachoSymbols {
 	return MachoSymbols(
-		defined: List[String](),
-		undefined: List[String](),
-		debug: false,
+		defined: List[String](), undefined: List[String](), debug: false
 	)
 }
 
@@ -59,12 +57,7 @@ fn note_debug_sections(data Bytes, base, command, size Int, var out MachoSymbols
 }
 
 fn note_symbol(
-	data Bytes,
-	base,
-	entry,
-	strings,
-	string_size Int,
-	var out MachoSymbols,
+	data Bytes, base, entry, strings, string_size Int, var out MachoSymbols
 ) Void {
 	name := read_u32_le(data, base + entry)
 	sym_type := data[base + entry + 4].to_int()

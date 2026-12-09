@@ -180,11 +180,7 @@ fn emit_thunk_return_zero(b UInt64, module MirModule, ret_type, sret_p UInt32) V
 }
 
 fn emit_iface_thunks(
-	b UInt64,
-	module MirModule,
-	dt ClDataTable,
-	var rt ClRt,
-	fn_ids List[UInt32],
+	b UInt64, module MirModule, dt ClDataTable, var rt ClRt, fn_ids List[UInt32]
 ) String? {
 	empty List[UInt32] := []
 
@@ -213,10 +209,7 @@ fn emit_iface_thunks(
 				ms_cl_ret(b, empty)
 			} else if vt.cty == MIR_TY_STRING and mname == "as_bytes" {
 				vfn := rt_declare(
-					rt,
-					"msrt_string_to_bytes",
-					[CL_I64, CL_I64],
-					CL_NO_RET,
+					rt, "msrt_string_to_bytes", [CL_I64, CL_I64], CL_NO_RET
 				)
 				_r := ms_cl_call(b, vfn, [self_ptr, sret_p], 0)
 				ms_cl_ret(b, empty)
@@ -226,35 +219,22 @@ fn emit_iface_thunks(
 				and mf.ret_type == MIR_TY_INT
 				and mf.local_types[1] == MIR_TY_STRUCT_BASE + vt.isid
 				and (
-					vt.cty == MIR_TY_INT
-					or vt.cty == MIR_TY_INT8
-					or vt.cty == MIR_TY_INT16
-					or vt.cty == MIR_TY_INT32
-					or vt.cty == MIR_TY_UINT8
-					or vt.cty == MIR_TY_UINT16
-					or vt.cty == MIR_TY_UINT32
-					or vt.cty == MIR_TY_UINT64
-					or vt.cty == MIR_TY_BOOL
-					or vt.cty == MIR_TY_FLOAT32
-					or vt.cty == MIR_TY_FLOAT64
-					or vt.cty == MIR_TY_STRING
+					vt.cty == MIR_TY_INT or vt.cty == MIR_TY_INT8
+					or vt.cty == MIR_TY_INT16 or vt.cty == MIR_TY_INT32
+					or vt.cty == MIR_TY_UINT8 or vt.cty == MIR_TY_UINT16
+					or vt.cty == MIR_TY_UINT32 or vt.cty == MIR_TY_UINT64
+					or vt.cty == MIR_TY_BOOL or vt.cty == MIR_TY_FLOAT32
+					or vt.cty == MIR_TY_FLOAT64 or vt.cty == MIR_TY_STRING
 				)
 			) {
 				other_iface_p := ms_cl_block_param(b, ent, p_off + 1)
 				other_ptr := ms_cl_load_mem(
-					b,
-					CL_I64,
-					CL_NOTRAP_ALIGNED,
-					other_iface_p,
-					0,
+					b, CL_I64, CL_NOTRAP_ALIGNED, other_iface_p, 0
 				)
 
 				if vt.cty == MIR_TY_STRING {
 					cfn := rt_declare(
-						rt,
-						"msrt_string_compare",
-						[CL_I64, CL_I64],
-						CL_I64,
+						rt, "msrt_string_compare", [CL_I64, CL_I64], CL_I64
 					)
 					rets := ms_cl_call(b, cfn, [self_ptr, other_ptr], 1)
 					ms_cl_ret(b, rets)
@@ -265,17 +245,13 @@ fn emit_iface_thunks(
 					lt := ms_cl_fcmp(b, CL_FLT, va, vb)
 					gt := ms_cl_fcmp(b, CL_FGT, va, vb)
 					g1 := ms_cl_select(
-						b,
-						gt,
-						ms_cl_iconst(b, CL_I64, 1),
-						ms_cl_iconst(b, CL_I64, 0),
+						b, gt, ms_cl_iconst(b, CL_I64, 1), ms_cl_iconst(b, CL_I64, 0)
 					)
 					res := ms_cl_select(b, lt, ms_cl_iconst(b, CL_I64, -1), g1)
 					ms_cl_ret(b, [res])
 				} else {
 					ity := if (
-						vt.cty == MIR_TY_INT8
-						or vt.cty == MIR_TY_UINT8
+						vt.cty == MIR_TY_INT8 or vt.cty == MIR_TY_UINT8
 						or vt.cty == MIR_TY_BOOL
 					) {
 						CL_I8
@@ -287,43 +263,33 @@ fn emit_iface_thunks(
 						CL_I64
 					}
 					is_signed := (
-						vt.cty == MIR_TY_INT
-						or vt.cty == MIR_TY_INT8
-						or vt.cty == MIR_TY_INT16
-						or vt.cty == MIR_TY_INT32
+						vt.cty == MIR_TY_INT or vt.cty == MIR_TY_INT8
+						or vt.cty == MIR_TY_INT16 or vt.cty == MIR_TY_INT32
 					)
 					va := ms_cl_load_mem(b, ity, CL_NOTRAP_ALIGNED, self_ptr, 0)
 					vb := ms_cl_load_mem(b, ity, CL_NOTRAP_ALIGNED, other_ptr, 0)
 					lt := ms_cl_icmp(b, if is_signed { CL_SLT } else { CL_ULT }, va, vb)
 					gt := ms_cl_icmp(b, if is_signed { CL_SGT } else { CL_UGT }, va, vb)
 					g1 := ms_cl_select(
-						b,
-						gt,
-						ms_cl_iconst(b, CL_I64, 1),
-						ms_cl_iconst(b, CL_I64, 0),
+						b, gt, ms_cl_iconst(b, CL_I64, 1), ms_cl_iconst(b, CL_I64, 0)
 					)
 					res := ms_cl_select(b, lt, ms_cl_iconst(b, CL_I64, -1), g1)
 					ms_cl_ret(b, [res])
 				}
 			} else {
 				var cfi = (
-					dt.fn_name_to_idx.get(
-						f"__iface_bi_{vt.cty}_{vt.isid}_{mi}"
-					)
-					or -1
+					dt.fn_name_to_idx.get(f"__iface_bi_{vt.cty}_{vt.isid}_{mi}") or -1
 				)
 
 				if (
-					cfi < 0
-					and vt.cty >= MIR_TY_STRUCT_BASE
+					cfi < 0 and vt.cty >= MIR_TY_STRUCT_BASE
 					and vt.cty < MIR_TY_ENUM_BASE
 				) {
 					cs_name := (
 						module
 						.structs[
 							(
-								vt.cty
-								- MIR_TY_STRUCT_BASE
+								vt.cty - MIR_TY_STRUCT_BASE
 							).to_int()
 						]
 						.name
@@ -332,9 +298,7 @@ fn emit_iface_thunks(
 				}
 
 				if (
-					cfi < 0
-					and vt.cty >= MIR_TY_ENUM_BASE
-					and vt.cty < MIR_TY_LIST_BASE
+					cfi < 0 and vt.cty >= MIR_TY_ENUM_BASE and vt.cty < MIR_TY_LIST_BASE
 				) {
 					ce_name := module.enums[(vt.cty - MIR_TY_ENUM_BASE).to_int()].name
 					cfi = dt.fn_name_to_idx.get(f"{ce_name}__{mname}") or -1
@@ -363,37 +327,20 @@ fn emit_iface_thunks(
 
 						if (
 							pi < mf.param_count.to_int()
-							and mf.local_types[
-								pi
-							] == MIR_TY_STRUCT_BASE + vt.isid
+							and mf.local_types[pi] == MIR_TY_STRUCT_BASE + vt.isid
 							and cpty == vt.cty
 						) {
 							iface_p := ms_cl_block_param(
-								b,
-								ent,
-								p_off + (
-									pi.to_uint32()
-									or 0
-								),
+								b, ent, p_off + (pi.to_uint32() or 0)
 							)
 
 							if mname == "equals" and mf.ret_type == MIR_TY_BOOL {
 								other_vt_raw := ms_cl_load_mem(
-									b,
-									CL_I64,
-									CL_NOTRAP_ALIGNED,
-									iface_p,
-									8,
+									b, CL_I64, CL_NOTRAP_ALIGNED, iface_p, 8
 								)
 								other_vt := ms_cl_binary(
-									b,
-									CL_BAND,
-									other_vt_raw,
-									ms_cl_iconst(
-										b,
-										CL_I64,
-										-2,
-									),
+									b, CL_BAND, other_vt_raw,
+									ms_cl_iconst(b, CL_I64, -2)
 								)
 								self_vt := ms_cl_data_addr(b, vt.data_id)
 								same_vt := ms_cl_icmp(b, CL_EQ, other_vt, self_vt)
@@ -406,15 +353,10 @@ fn emit_iface_thunks(
 							}
 
 							other_ptr := ms_cl_load_mem(
-								b,
-								CL_I64,
-								CL_NOTRAP_ALIGNED,
-								iface_p,
-								0,
+								b, CL_I64, CL_NOTRAP_ALIGNED, iface_p, 0
 							)
 							p_is_var := (
-								pi < cf.param_is_var.length()
-								and cf.param_is_var[pi]
+								pi < cf.param_is_var.length() and cf.param_is_var[pi]
 							)
 
 							if not p_is_var and is_scalar_ty(cpty) {
@@ -424,20 +366,11 @@ fn emit_iface_thunks(
 							}
 						} else if (
 							pi < mf.param_count.to_int()
-							and same_abi_ty(
-								module,
-								mf.local_types[pi],
-								cpty,
-							)
+							and same_abi_ty(module, mf.local_types[pi], cpty)
 						) {
 							cargs.append(
 								ms_cl_block_param(
-									b,
-									ent,
-									p_off + (
-										pi.to_uint32()
-										or 0
-									),
+									b, ent, p_off + (pi.to_uint32() or 0)
 								)
 							)
 						} else {
@@ -452,10 +385,8 @@ fn emit_iface_thunks(
 
 						if frees_box {
 							free_fn := rt_declare(
-								rt,
-								if rt.runtime { "msrt_free" } else { "free" },
-								[CL_I64],
-								CL_NO_RET,
+								rt, if rt.runtime { "msrt_free" } else { "free" },
+								[CL_I64], CL_NO_RET
 							)
 							_fr := ms_cl_call(b, free_fn, [self_ptr], 0)
 						}
@@ -472,10 +403,8 @@ fn emit_iface_thunks(
 
 						if frees_box {
 							free_fn := rt_declare(
-								rt,
-								if rt.runtime { "msrt_free" } else { "free" },
-								[CL_I64],
-								CL_NO_RET,
+								rt, if rt.runtime { "msrt_free" } else { "free" },
+								[CL_I64], CL_NO_RET
 							)
 							_fr := ms_cl_call(b, free_fn, [self_ptr], 0)
 						}
@@ -486,22 +415,15 @@ fn emit_iface_thunks(
 
 						if frees_box {
 							free_fn := rt_declare(
-								rt,
-								if rt.runtime { "msrt_free" } else { "free" },
-								[CL_I64],
-								CL_NO_RET,
+								rt, if rt.runtime { "msrt_free" } else { "free" },
+								[CL_I64], CL_NO_RET
 							)
 							_fr := ms_cl_call(b, free_fn, [self_ptr], 0)
 						}
 
 						if (
-							mf.ret_type != MIR_TY_VOID
-							and not ret_sret
-							and same_abi_ty(
-								module,
-								cf.ret_type,
-								mf.ret_type,
-							)
+							mf.ret_type != MIR_TY_VOID and not ret_sret
+							and same_abi_ty(module, cf.ret_type, mf.ret_type)
 						) {
 							ms_cl_ret(b, [rets[0]])
 						} else {
@@ -534,15 +456,9 @@ fn compute_borrow_loads(f MirFunc) List[Bool] {
 		op := f.ops[j]
 
 		if (
-			op != MOP_LOCAL_LOAD
-			and op != MOP_LOCAL_ADDR
-			and op != MOP_LOCAL_STORE
-			and op != MOP_FIELD_SET
-			and op != MOP_DROP
-			and op != MOP_ICONST
-			and op != MOP_FCONST
-			and op != MOP_SCONST
-			and op != MOP_BCONST
+			op != MOP_LOCAL_LOAD and op != MOP_LOCAL_ADDR and op != MOP_LOCAL_STORE
+			and op != MOP_FIELD_SET and op != MOP_DROP and op != MOP_ICONST
+			and op != MOP_FCONST and op != MOP_SCONST and op != MOP_BCONST
 		) {
 			av := f.a[j].to_int()
 			if av < n { uses[av] += 1 }
@@ -569,22 +485,16 @@ fn compute_borrow_loads(f MirFunc) List[Bool] {
 				nop := f.ops[next_i]
 				consumes_a := (
 					(
-						nop == MOP_FIELD_GET
-						or nop == MOP_RES_IS_OK
-						or nop == MOP_RES_UNWRAP_OK
-						or nop == MOP_RES_UNWRAP_ERR
-						or nop == MOP_NULLABLE_UNWRAP
-						or nop == MOP_ENUM_TAG
-						or nop == MOP_ENUM_FIELD
-						or nop == MOP_RES_OK
-						or nop == MOP_RES_ERR
-						or nop == MOP_NULLABLE_WRAP
+						nop == MOP_FIELD_GET or nop == MOP_RES_IS_OK
+						or nop == MOP_RES_UNWRAP_OK or nop == MOP_RES_UNWRAP_ERR
+						or nop == MOP_NULLABLE_UNWRAP or nop == MOP_ENUM_TAG
+						or nop == MOP_ENUM_FIELD or nop == MOP_RES_OK
+						or nop == MOP_RES_ERR or nop == MOP_NULLABLE_WRAP
 					)
 					and f.a[next_i].to_int() == i
 				)
 				consumes_store := (
-					nop == MOP_LOCAL_STORE
-					and f.b[next_i].to_int() == i
+					nop == MOP_LOCAL_STORE and f.b[next_i].to_int() == i
 					and f.a[next_i] != f.a[i]
 				)
 
@@ -602,21 +512,18 @@ fn compute_borrow_loads(f MirFunc) List[Bool] {
 		}
 
 		if (
-			not blk.insts.is_empty()
-			and blk.term.to_int() < n
+			not blk.insts.is_empty() and blk.term.to_int() < n
 			and f.ops[blk.term.to_int()] == MOP_RET
 		) {
 			last_i := blk.insts[blk.insts.length() - 1].to_int()
 
 			if (
-				f.ops[last_i] == MOP_LOCAL_LOAD
-				and uses[last_i] == 1
+				f.ops[last_i] == MOP_LOCAL_LOAD and uses[last_i] == 1
 				and f.a[blk.term.to_int()].to_int() == last_i
 			) {
 				lid := f.a[last_i].to_int()
 				if (
-					lid < f.local_types.length()
-					and f.local_types[lid] != MIR_TY_VOID
+					lid < f.local_types.length() and f.local_types[lid] != MIR_TY_VOID
 					and not is_scalar_ty(f.local_types[lid])
 				) {
 					out[last_i] = true
@@ -629,11 +536,8 @@ fn compute_borrow_loads(f MirFunc) List[Bool] {
 }
 
 fn compute_sret_elision(
-	module MirModule,
-	f MirFunc,
-	readonly_params List[Bool],
-	var sret_dst Map[Int, Int],
-	var skip_store Set[Int],
+	module MirModule, f MirFunc, readonly_params List[Bool], var sret_dst Map[Int, Int],
+	var skip_store Set[Int]
 ) Void {
 	n := f.ops.length()
 	if n == 0 { return }
@@ -644,15 +548,9 @@ fn compute_sret_elision(
 		op := f.ops[j]
 
 		if (
-			op != MOP_LOCAL_LOAD
-			and op != MOP_LOCAL_ADDR
-			and op != MOP_LOCAL_STORE
-			and op != MOP_FIELD_SET
-			and op != MOP_DROP
-			and op != MOP_ICONST
-			and op != MOP_FCONST
-			and op != MOP_SCONST
-			and op != MOP_BCONST
+			op != MOP_LOCAL_LOAD and op != MOP_LOCAL_ADDR and op != MOP_LOCAL_STORE
+			and op != MOP_FIELD_SET and op != MOP_DROP and op != MOP_ICONST
+			and op != MOP_FCONST and op != MOP_SCONST and op != MOP_BCONST
 		) {
 			av := f.a[j].to_int()
 			if av < n { uses[av] += 1 }
@@ -675,14 +573,22 @@ fn compute_sret_elision(
 				i := blk.insts[k].to_int()
 				next_i := blk.insts[k + 1].to_int()
 				if uses[i] != 1 { continue }
-				if f.ops[next_i] != MOP_LOCAL_STORE or f.b[next_i].to_int() != i { continue }
+				if f.ops[next_i] != MOP_LOCAL_STORE or f.b[next_i].to_int() != i {
+					continue
+				}
 
 				op := f.ops[i]
 				dst_lid := f.a[next_i].to_int()
 				if dst_lid >= f.local_types.length() { continue }
-				if dst_lid < f.local_is_ptr.length() and f.local_is_ptr[dst_lid] { continue }
-				if dst_lid < f.param_is_var.length() and f.param_is_var[dst_lid] { continue }
-				if dst_lid < readonly_params.length() and readonly_params[dst_lid] { continue }
+				if dst_lid < f.local_is_ptr.length() and f.local_is_ptr[dst_lid] {
+					continue
+				}
+				if dst_lid < f.param_is_var.length() and f.param_is_var[dst_lid] {
+					continue
+				}
+				if dst_lid < readonly_params.length() and readonly_params[dst_lid] {
+					continue
+				}
 
 				if op == MOP_CALL {
 					callee_i := f.a[i].to_int()
@@ -690,10 +596,10 @@ fn compute_sret_elision(
 					if module.funcs[callee_i].is_extern { continue }
 					if not has_sret(module.funcs[callee_i].ret_type) { continue }
 					if not same_abi_ty(
-						module,
-						module.funcs[callee_i].ret_type,
-						f.local_types[dst_lid],
-					) { continue }
+						module, module.funcs[callee_i].ret_type, f.local_types[dst_lid]
+					) {
+						continue
+					}
 
 					ex := f.b[i].to_int()
 					argc := f.extra[ex].to_int()
@@ -705,12 +611,8 @@ fn compute_sret_elision(
 						if (
 							arg_id < n
 							and (
-								f.ops[
-									arg_id
-								] == MOP_LOCAL_ADDR
-								or f.ops[
-									arg_id
-								] == MOP_LOCAL_LOAD
+								f.ops[arg_id] == MOP_LOCAL_ADDR
+								or f.ops[arg_id] == MOP_LOCAL_LOAD
 							)
 							and f.a[
 								arg_id
@@ -726,17 +628,14 @@ fn compute_sret_elision(
 						skip_store.add(next_i)
 					}
 				} else if (
-					op == MOP_STRUCT_INIT
-					or op == MOP_NULLABLE_WRAP
-					or op == MOP_ENUM_INIT
-					or op == MOP_RES_OK
-					or (
-						op == MOP_RES_ERR
-						and mir_is_result(f.tys[i])
-					)
+					op == MOP_STRUCT_INIT or op == MOP_NULLABLE_WRAP
+					or op == MOP_ENUM_INIT or op == MOP_RES_OK
+					or (op == MOP_RES_ERR and mir_is_result(f.tys[i]))
 				) {
 					if not has_sret(f.tys[i]) { continue }
-					if not same_abi_ty(module, f.tys[i], f.local_types[dst_lid]) { continue }
+					if not same_abi_ty(module, f.tys[i], f.local_types[dst_lid]) {
+						continue
+					}
 
 					var dst_used_in_blk = false
 
@@ -746,10 +645,8 @@ fn compute_sret_elision(
 
 						if (
 							(
-								pop == MOP_LOCAL_LOAD
-								or pop == MOP_LOCAL_ADDR
-								or pop == MOP_LOCAL_STORE
-								or pop == MOP_FIELD_SET
+								pop == MOP_LOCAL_LOAD or pop == MOP_LOCAL_ADDR
+								or pop == MOP_LOCAL_STORE or pop == MOP_FIELD_SET
 								or pop == MOP_DROP
 							)
 							and f.a[pi].to_int() == dst_lid
@@ -768,9 +665,7 @@ fn compute_sret_elision(
 		}
 
 		if (
-			has_sret(f.ret_type)
-			and not blk.insts.is_empty()
-			and blk.term.to_int() < n
+			has_sret(f.ret_type) and not blk.insts.is_empty() and blk.term.to_int() < n
 			and f.ops[blk.term.to_int()] == MOP_RET
 		) {
 			last_i := blk.insts[blk.insts.length() - 1].to_int()
@@ -790,29 +685,18 @@ fn compute_sret_elision(
 						].ret_type
 					)
 					and same_abi_ty(
-						module,
-						module.funcs[
-							f.a[last_i].to_int()
-						].ret_type,
-						f.ret_type,
+						module, module.funcs[f.a[last_i].to_int()].ret_type, f.ret_type
 					)
 				) {
 					sret_dst[last_i] = -1
 				} else if (
 					(
-						lop == MOP_STRUCT_INIT
-						or lop == MOP_NULLABLE_WRAP
-						or lop == MOP_ENUM_INIT
-						or lop == MOP_RES_OK
-						or (
-							lop == MOP_RES_ERR
-							and mir_is_result(f.tys[last_i])
-						)
+						lop == MOP_STRUCT_INIT or lop == MOP_NULLABLE_WRAP
+						or lop == MOP_ENUM_INIT or lop == MOP_RES_OK
+						or (lop == MOP_RES_ERR and mir_is_result(f.tys[last_i]))
 					)
 					and same_abi_ty(
-						module,
-						f.tys[last_i],
-						f.ret_type,
+						module, f.tys[last_i], f.ret_type
 					)
 				) {
 					sret_dst[last_i] = -1
@@ -823,16 +707,8 @@ fn compute_sret_elision(
 }
 
 fn mark_ssa_use(
-	v,
-	bi,
-	pos,
-	nb Int,
-	cand_idx,
-	cand_blk,
-	cand_pos List[Int],
-	var use_blks List[List[Int]],
-	var use_max Map[Int, Int],
-	var cross_block List[Bool],
+	v, bi, pos, nb Int, cand_idx, cand_blk, cand_pos List[Int],
+	var use_blks List[List[Int]], var use_max Map[Int, Int], var cross_block List[Bool]
 ) Void {
 	if v < 0 or v >= cand_idx.length() { return }
 
@@ -853,10 +729,7 @@ fn mark_ssa_use(
 }
 
 fn compute_ssa_slots(
-	b UInt64,
-	module MirModule,
-	f MirFunc,
-	sret_dst Map[Int, Int],
+	b UInt64, module MirModule, f MirFunc, sret_dst Map[Int, Int]
 ) Map[Int, UInt32] {
 	var out = Map[Int, UInt32]()
 	n := f.ops.length()
@@ -888,11 +761,8 @@ fn compute_ssa_slots(
 					if has_sret(rt) { ty = rt }
 				}
 			} else if (
-				op == MOP_STRUCT_INIT
-				or op == MOP_NULLABLE_WRAP
-				or op == MOP_ENUM_INIT
-				or op == MOP_RES_OK
-				or (op == MOP_RES_ERR and mir_is_result(f.tys[i]))
+				op == MOP_STRUCT_INIT or op == MOP_NULLABLE_WRAP or op == MOP_ENUM_INIT
+				or op == MOP_RES_OK or (op == MOP_RES_ERR and mir_is_result(f.tys[i]))
 			) {
 				if has_sret(f.tys[i]) { ty = f.tys[i] }
 			}
@@ -951,54 +821,27 @@ fn compute_ssa_slots(
 			j := blk.insts[k].to_int()
 			op := f.ops[j]
 			if (
-				op != MOP_LOCAL_LOAD
-				and op != MOP_LOCAL_ADDR
-				and op != MOP_LOCAL_STORE
-				and op != MOP_FIELD_SET
-				and op != MOP_DROP
-				and op != MOP_ICONST
-				and op != MOP_FCONST
-				and op != MOP_SCONST
-				and op != MOP_BCONST
-				and op != MOP_CALL
-				and op != MOP_STRUCT_INIT
-				and op != MOP_ENUM_INIT
+				op != MOP_LOCAL_LOAD and op != MOP_LOCAL_ADDR and op != MOP_LOCAL_STORE
+				and op != MOP_FIELD_SET and op != MOP_DROP and op != MOP_ICONST
+				and op != MOP_FCONST and op != MOP_SCONST and op != MOP_BCONST
+				and op != MOP_CALL and op != MOP_STRUCT_INIT and op != MOP_ENUM_INIT
 			) {
 				mark_ssa_use(
-					f.a[j].to_int(),
-					bi,
-					k,
-					nb,
-					cand_idx,
-					cand_blk,
-					cand_pos,
-					use_blks,
-					use_max,
-					cross_block,
+					f.a[j].to_int(), bi, k, nb, cand_idx, cand_blk, cand_pos, use_blks,
+					use_max, cross_block
 				)
 			}
 
 			if (
-				op == MOP_CALL
-				or op == MOP_INDIRECT_CALL
-				or op == MOP_STRUCT_INIT
-				or op == MOP_STR_JOIN
-				or op == MOP_STR_JOIN_GROW
+				op == MOP_CALL or op == MOP_INDIRECT_CALL or op == MOP_STRUCT_INIT
+				or op == MOP_STR_JOIN or op == MOP_STR_JOIN_GROW
 			) {
 				ex := f.b[j].to_int()
 				cnt := f.extra[ex].to_int()
 				for ai in 0..cnt {
 					mark_ssa_use(
-						f.extra[ex + 1 + ai].to_int(),
-						bi,
-						k,
-						nb,
-						cand_idx,
-						cand_blk,
-						cand_pos,
-						use_blks,
-						use_max,
-						cross_block,
+						f.extra[ex + 1 + ai].to_int(), bi, k, nb, cand_idx, cand_blk,
+						cand_pos, use_blks, use_max, cross_block
 					)
 				}
 			} else if op == MOP_ENUM_INIT {
@@ -1006,16 +849,8 @@ fn compute_ssa_slots(
 				cnt := f.extra[ex + 1].to_int()
 				for ai in 0..cnt {
 					mark_ssa_use(
-						f.extra[ex + 2 + ai].to_int(),
-						bi,
-						k,
-						nb,
-						cand_idx,
-						cand_blk,
-						cand_pos,
-						use_blks,
-						use_max,
-						cross_block,
+						f.extra[ex + 2 + ai].to_int(), bi, k, nb, cand_idx, cand_blk,
+						cand_pos, use_blks, use_max, cross_block
 					)
 				}
 			} else if op == MOP_IFACE_CALL {
@@ -1023,123 +858,51 @@ fn compute_ssa_slots(
 				cnt := f.extra[ex + 2].to_int()
 				for ai in 0..cnt {
 					mark_ssa_use(
-						f.extra[ex + 3 + ai].to_int(),
-						bi,
-						k,
-						nb,
-						cand_idx,
-						cand_blk,
-						cand_pos,
-						use_blks,
-						use_max,
-						cross_block,
+						f.extra[ex + 3 + ai].to_int(), bi, k, nb, cand_idx, cand_blk,
+						cand_pos, use_blks, use_max, cross_block
 					)
 				}
 			} else if op == MOP_FIELD_SET {
 				ex := f.b[j].to_int()
 				mark_ssa_use(
-					f.extra[ex + 1].to_int(),
-					bi,
-					k,
-					nb,
-					cand_idx,
-					cand_blk,
-					cand_pos,
-					use_blks,
-					use_max,
-					cross_block,
+					f.extra[ex + 1].to_int(), bi, k, nb, cand_idx, cand_blk, cand_pos,
+					use_blks, use_max, cross_block
 				)
 			} else if (
-				op == MOP_MAP_SET
-				or op == MOP_LIST_SET
-				or op == MOP_LIST_INSERT
-				or op == MOP_STR_SLICE
-				or op == MOP_STR_REPLACE
-				or op == MOP_STR_SPLIT_AT
-				or op == MOP_STR_SPLIT_FRAME
+				op == MOP_MAP_SET or op == MOP_LIST_SET or op == MOP_LIST_INSERT
+				or op == MOP_STR_SLICE or op == MOP_STR_REPLACE
+				or op == MOP_STR_SPLIT_AT or op == MOP_STR_SPLIT_FRAME
 			) {
 				ex := f.b[j].to_int()
 				mark_ssa_use(
-					f.extra[ex].to_int(),
-					bi,
-					k,
-					nb,
-					cand_idx,
-					cand_blk,
-					cand_pos,
-					use_blks,
-					use_max,
-					cross_block,
+					f.extra[ex].to_int(), bi, k, nb, cand_idx, cand_blk, cand_pos,
+					use_blks, use_max, cross_block
 				)
 				mark_ssa_use(
-					f.extra[ex + 1].to_int(),
-					bi,
-					k,
-					nb,
-					cand_idx,
-					cand_blk,
-					cand_pos,
-					use_blks,
-					use_max,
-					cross_block,
+					f.extra[ex + 1].to_int(), bi, k, nb, cand_idx, cand_blk, cand_pos,
+					use_blks, use_max, cross_block
 				)
 			} else if op == MOP_MAP_UPDATE or op == MOP_LIST_SPLICE {
 				ex := f.b[j].to_int()
 				mark_ssa_use(
-					f.extra[ex].to_int(),
-					bi,
-					k,
-					nb,
-					cand_idx,
-					cand_blk,
-					cand_pos,
-					use_blks,
-					use_max,
-					cross_block,
+					f.extra[ex].to_int(), bi, k, nb, cand_idx, cand_blk, cand_pos,
+					use_blks, use_max, cross_block
 				)
 				mark_ssa_use(
-					f.extra[ex + 1].to_int(),
-					bi,
-					k,
-					nb,
-					cand_idx,
-					cand_blk,
-					cand_pos,
-					use_blks,
-					use_max,
-					cross_block,
+					f.extra[ex + 1].to_int(), bi, k, nb, cand_idx, cand_blk, cand_pos,
+					use_blks, use_max, cross_block
 				)
 				mark_ssa_use(
-					f.extra[ex + 2].to_int(),
-					bi,
-					k,
-					nb,
-					cand_idx,
-					cand_blk,
-					cand_pos,
-					use_blks,
-					use_max,
-					cross_block,
+					f.extra[ex + 2].to_int(), bi, k, nb, cand_idx, cand_blk, cand_pos,
+					use_blks, use_max, cross_block
 				)
 			} else if (
-				op != MOP_FIELD_GET
-				and op != MOP_ENUM_FIELD
-				and op != MOP_ICONST
-				and op != MOP_FCONST
-				and op != MOP_SCONST
-				and op != MOP_BCONST
+				op != MOP_FIELD_GET and op != MOP_ENUM_FIELD and op != MOP_ICONST
+				and op != MOP_FCONST and op != MOP_SCONST and op != MOP_BCONST
 			) {
 				mark_ssa_use(
-					f.b[j].to_int(),
-					bi,
-					k,
-					nb,
-					cand_idx,
-					cand_blk,
-					cand_pos,
-					use_blks,
-					use_max,
-					cross_block,
+					f.b[j].to_int(), bi, k, nb, cand_idx, cand_blk, cand_pos, use_blks,
+					use_max, cross_block
 				)
 			}
 		}
@@ -1148,16 +911,8 @@ fn compute_ssa_slots(
 		if t < n and (f.ops[t] == MOP_RET or f.ops[t] == MOP_BRIF) {
 			if f.a[t] != MIR_NONE {
 				mark_ssa_use(
-					f.a[t].to_int(),
-					bi,
-					blk.insts.length(),
-					nb,
-					cand_idx,
-					cand_blk,
-					cand_pos,
-					use_blks,
-					use_max,
-					cross_block,
+					f.a[t].to_int(), bi, blk.insts.length(), nb, cand_idx, cand_blk,
+					cand_pos, use_blks, use_max, cross_block
 				)
 			}
 		}
@@ -1234,32 +989,22 @@ fn compute_ssa_slots(
 					j_live_at_i := (
 						live_out[gj][db_i]
 						or (
-							live_in[gj][db_i]
-							and um_j_at_i >= dp_i
+							live_in[gj][db_i] and um_j_at_i >= dp_i
 						)
 						or (
-							db_j == db_i
-							and dp_j <= dp_i
-							and (
-								live_out[gj][db_i]
-								or um_j_at_i >= dp_i
-							)
+							db_j == db_i and dp_j <= dp_i
+							and (live_out[gj][db_i] or um_j_at_i >= dp_i)
 						)
 					)
 					um_i_at_j := use_max.get(ci * nb + db_j) or -1
 					i_live_at_j := (
 						live_out[gi][db_j]
 						or (
-							live_in[gi][db_j]
-							and um_i_at_j >= dp_j
+							live_in[gi][db_j] and um_i_at_j >= dp_j
 						)
 						or (
-							db_i == db_j
-							and dp_i <= dp_j
-							and (
-								live_out[gi][db_j]
-								or um_i_at_j >= dp_j
-							)
+							db_i == db_j and dp_i <= dp_j
+							and (live_out[gi][db_j] or um_i_at_j >= dp_j)
 						)
 					)
 					if j_live_at_i or i_live_at_j {
@@ -1358,17 +1103,9 @@ fn compute_ssa_slots(
 }
 
 fn emit_cl_func(
-	b UInt64,
-	module MirModule,
-	f MirFunc,
-	f_idx Int,
-	dt ClDataTable,
-	var rt ClRt,
-	fn_ids List[UInt32],
-	my_id UInt32,
-	tables List[LineTable],
-	use_file_map Bool = false,
-	file_map Map[Int, Int] = Map[Int, Int](),
+	b UInt64, module MirModule, f MirFunc, f_idx Int, dt ClDataTable, var rt ClRt,
+	fn_ids List[UInt32], my_id UInt32, tables List[LineTable],
+	use_file_map Bool = false, file_map Map[Int, Int] = Map[Int, Int]()
 ) String? {
 	ms_cl_fn_begin(b, my_id)
 
@@ -1382,8 +1119,7 @@ fn emit_cl_func(
 			l < f.param_count.to_int()
 			and not (l < f.param_is_var.length() and f.param_is_var[l])
 			and not (l < f.local_is_ptr.length() and f.local_is_ptr[l])
-			and f.local_types[l] != MIR_TY_VOID
-			and not is_scalar_ty(f.local_types[l])
+			and f.local_types[l] != MIR_TY_VOID and not is_scalar_ty(f.local_types[l])
 		)
 	)
 
@@ -1391,9 +1127,7 @@ fn emit_cl_func(
 		op := f.ops[ii]
 
 		if (
-			op == MOP_LOCAL_STORE
-			or op == MOP_LOCAL_ADDR
-			or op == MOP_FIELD_SET
+			op == MOP_LOCAL_STORE or op == MOP_LOCAL_ADDR or op == MOP_FIELD_SET
 			or op == MOP_DROP
 		) {
 			lid := f.a[ii].to_int()
@@ -1412,9 +1146,7 @@ fn emit_cl_func(
 				lid := f.a[ii].to_int()
 				if lid < block_of.length() { block_of[lid] = -2 }
 			} else if (
-				op == MOP_LOCAL_LOAD
-				or op == MOP_LOCAL_STORE
-				or op == MOP_FIELD_SET
+				op == MOP_LOCAL_LOAD or op == MOP_LOCAL_STORE or op == MOP_FIELD_SET
 				or op == MOP_DROP
 			) {
 				lid := f.a[ii].to_int()
@@ -1445,14 +1177,12 @@ fn emit_cl_func(
 		} else if f.local_types[l] == MIR_TY_VOID {
 			local_ptrs.append(0)
 		} else if (
-			l >= f.param_count.to_int()
-			and not is_scalar_ty(f.local_types[l])
+			l >= f.param_count.to_int() and not is_scalar_ty(f.local_types[l])
 			and block_of[l] == -1
 		) {
 			local_ptrs.append(0)
 		} else if (
-			l >= f.param_count.to_int()
-			and not is_scalar_ty(f.local_types[l])
+			l >= f.param_count.to_int() and not is_scalar_ty(f.local_types[l])
 			and block_of[l] >= 0
 		) {
 			lty := f.local_types[l]
@@ -1495,9 +1225,11 @@ fn emit_cl_func(
 	ssa_slots := compute_ssa_slots(b, module, f, sret_dst)
 	unwind_ptr UInt32 := if f.ops.contains(
 		MOP_UNWINDING
-	) or f.ops.contains(
-		MOP_STR_SCALAR_AT
-	) { unwinding_address(b) } else { 0 }
+	) or f.ops.contains(MOP_STR_SCALAR_AT) {
+		unwinding_address(b)
+	} else {
+		0
+	}
 	ms_cl_jump(b, blks[0], empty)
 
 	// The block a failed check leaves by: it returns an undefined value.
@@ -1507,20 +1239,11 @@ fn emit_cl_func(
 
 	vals := [0.to_uint32() or 0].repeated(f.ops.length())
 	var cx = ClFnCx(
-		b: b,
-		unwind_ptr: unwind_ptr,
-		f_idx: f_idx,
-		sret_ptr: sret_ptr,
-		local_ptrs: local_ptrs,
-		vals: vals,
-		blks: blks,
-		fn_ids: fn_ids.clone(),
-		readonly_params: readonly_params,
-		borrow_load: compute_borrow_loads(f),
-		sret_dst: sret_dst,
-		skip_store: skip_store,
-		ssa_slots: ssa_slots,
-		read_end: read_ends(f),
+		b: b, unwind_ptr: unwind_ptr, f_idx: f_idx, sret_ptr: sret_ptr,
+		local_ptrs: local_ptrs, vals: vals, blks: blks, fn_ids: fn_ids.clone(),
+		readonly_params: readonly_params, borrow_load: compute_borrow_loads(f),
+		sret_dst: sret_dst, skip_store: skip_store, ssa_slots: ssa_slots,
+		read_end: read_ends(f)
 	)
 
 	// A block parameter is a Cranelift block parameter, defined before any block runs.
@@ -1529,9 +1252,7 @@ fn emit_cl_func(
 			if f.ops[id.to_int()] != MOP_BLOCK_PARAM { break }
 
 			cx.vals[id.to_int()] = ms_cl_block_param_add(
-				b,
-				cx.blks[bi],
-				cl_scalar_ty(f.tys[id.to_int()]),
+				b, cx.blks[bi], cl_scalar_ty(f.tys[id.to_int()])
 			)
 		}
 	}
@@ -1551,14 +1272,8 @@ fn emit_cl_func(
 			if idx < f.spans.length() {
 				sp := f.spans[idx]
 				emit_srcloc_span(
-					b,
-					tables,
-					sp.file,
-					sp.start,
-					sp.end,
-					mir_scope_of(f, id),
-					use_file_map,
-					file_map,
+					b, tables, sp.file, sp.start, sp.end, mir_scope_of(f, id),
+					use_file_map, file_map
 				)
 			}
 
@@ -1572,14 +1287,8 @@ fn emit_cl_func(
 		if t_idx < f.spans.length() {
 			sp := f.spans[t_idx]
 			emit_srcloc_span(
-				b,
-				tables,
-				sp.file,
-				sp.start,
-				sp.end,
-				mir_scope_of(f, blk.term),
-				use_file_map,
-				file_map,
+				b, tables, sp.file, sp.start, sp.end, mir_scope_of(f, blk.term),
+				use_file_map, file_map
 			)
 		}
 
@@ -1601,11 +1310,8 @@ export fn emit_cranelift_object(library String, module MirModule) Bytes! => (
 )
 
 export fn emit_cranelift_object_with_debug(
-	library String,
-	module MirModule,
-	dwarf_dir String,
-	file_paths,
-	file_sources List[String],
+	library String, module MirModule, dwarf_dir String, file_paths,
+	file_sources List[String]
 ) Bytes! {
 	if ms_cl_load(library) != 0 {
 		return error(Error(f"cranelift load failed: {ms_cl_last_error()}"))
@@ -1780,14 +1486,8 @@ export fn emit_cranelift_object_with_debug(
 
 	if main_idx >= 0 {
 		entry_err := emit_entry_wrapper(
-			c,
-			b,
-			module,
-			dt,
-			rt,
-			fn_ids[main_idx],
-			module.funcs[main_idx].ret_type,
-			tables_id,
+			c, b, module, dt, rt, fn_ids[main_idx], module.funcs[main_idx].ret_type,
+			tables_id
 		)
 
 		if entry_err != null {
@@ -1903,14 +1603,8 @@ export fn emit_cl_common_cgu(library String, module MirModule, plan MirCguPlan) 
 			0
 		}
 		entry_err := emit_entry_wrapper(
-			c,
-			b,
-			module,
-			dt,
-			rt,
-			fn_ids[plan.main_idx],
-			module.funcs[plan.main_idx].ret_type,
-			tables_id,
+			c, b, module, dt, rt, fn_ids[plan.main_idx],
+			module.funcs[plan.main_idx].ret_type, tables_id
 		)
 
 		if entry_err != null {
@@ -1938,13 +1632,8 @@ export fn emit_cl_common_cgu(library String, module MirModule, plan MirCguPlan) 
 // exported canonical function symbols, and an exported `ms_tables_<cgu_id>` fault
 // table.
 export fn emit_cl_cgu(
-	library String,
-	module MirModule,
-	plan MirCguPlan,
-	cgu_idx Int,
-	dwarf_dir String,
-	file_paths,
-	file_sources List[String],
+	library String, module MirModule, plan MirCguPlan, cgu_idx Int, dwarf_dir String,
+	file_paths, file_sources List[String]
 ) Bytes! {
 	if ms_cl_load(library) != 0 {
 		return error(Error(f"cranelift load failed: {ms_cl_last_error()}"))
@@ -2062,17 +1751,8 @@ export fn emit_cl_cgu(
 	for f_idx in cgu.func_indices {
 		f := module.funcs[f_idx]
 		err := emit_cl_func(
-			b,
-			module,
-			f,
-			f_idx,
-			dt,
-			rt,
-			fn_ids,
-			fn_ids[f_idx],
-			tables,
-			true,
-			cgu.file_map,
+			b, module, f, f_idx, dt, rt, fn_ids, fn_ids[f_idx], tables, true,
+			cgu.file_map
 		)
 
 		if err != null {

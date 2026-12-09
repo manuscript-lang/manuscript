@@ -144,11 +144,8 @@ fn var Router.route(
 	return insert(
 		self.routes,
 		Route(
-			method: method.to_string(),
-			pattern: pattern.clone(),
-			segments: segments,
-			around: [],
-			handler: handler,
+			method: method.to_string(), pattern: pattern.clone(), segments: segments,
+			around: [], handler: handler
 		),
 	)
 }
@@ -223,9 +220,7 @@ fn var Router.options(
 // again to mount it elsewhere. An invalid prefix returns `EINVAL`, and a route that
 // duplicates an existing method and pattern shape returns `EEXIST`.
 fn var Router.mount(prefix String, move routes Router) Void! {
-	if prefix.ends_with(
-		"/"
-	) and prefix != "/" { return error(invalid_pattern(prefix)) }
+	if prefix.ends_with("/") and prefix != "/" { return error(invalid_pattern(prefix)) }
 
 	var mounted = routes
 	base := if prefix == "/" { "" } else { prefix.clone() }
@@ -263,10 +258,7 @@ fn var Router.use(
 // answers 204 with the `Allow` of every registered method.
 fn move Router.handler() fn(var HttpExchange) Void! {
 	return fn(var exchange HttpExchange) => dispatch(
-		self.routes,
-		self.middleware,
-		self.groups,
-		exchange,
+		self.routes, self.middleware, self.groups, exchange
 	)
 }
 
@@ -275,17 +267,10 @@ fn move Router.handler() fn(var HttpExchange) Void! {
 // 500. A handler that sends nothing answers 204.
 fn Router.call(request HttpRequest) HttpResponse! {
 	owner := SlotOwner(
-		slot: new_slot(
-			TestState(
-				status: 0,
-				sent: false,
-				complete: false,
-				closed: false,
-				head: headers(),
-				body: BytesBuilder(),
-				unread: request.body.clone(),
-			)
-		)
+		slot: new_slot(TestState(
+			status: 0, sent: false, complete: false, closed: false, head: headers(),
+			body: BytesBuilder(), unread: request.body.clone()
+		))
 	)
 	state := owner.slot
 	var exchange HttpExchange = TestExchange(request: request.clone(), state: state)
@@ -301,16 +286,13 @@ fn insert(var routes List[Route], route Route) Void! {
 	shape := shape_of(route.segments)
 	for existing in routes {
 		if existing.method == route.method and shape_of(existing.segments) == shape {
-			return error(
-				Error(
-					f"router: duplicate route {route.method} {route.pattern}",
-					kind: "EEXIST",
-					details: {
-						"method": route.method.clone(),
-						"pattern": route.pattern.clone()
-					},
-				)
-			)
+			return error(Error(
+				f"router: duplicate route {route.method} {route.pattern}",
+				kind: "EEXIST",
+				details: {
+					"method": route.method.clone(), "pattern": route.pattern.clone()
+				},
+			))
 		}
 	}
 	routes.append(route.clone())
@@ -349,18 +331,15 @@ fn in_order[T](var from List[T]) List[T] {
 
 fn invalid_pattern(pattern String) Error {
 	return Error(
-		f"router: invalid pattern {pattern}",
-		kind: "EINVAL",
-		details: {"pattern": pattern.clone()},
+		f"router: invalid pattern {pattern}", kind: "EINVAL",
+		details: {"pattern": pattern.clone()}
 	)
 }
 
 // Parses `pattern` into segments, rejecting empty or repeated names and a wildcard that
 // is not last.
 fn parse_pattern(pattern String) List[Segment]! {
-	if not pattern.starts_with(
-		"/"
-	) { return error(invalid_pattern(pattern)) }
+	if not pattern.starts_with("/") { return error(invalid_pattern(pattern)) }
 
 	var segments List[Segment] = []
 	var names List[String] = []
@@ -459,10 +438,7 @@ fn lookup(routes List[Route], method String, parts List[String]) Lookup {
 
 			if (
 				serves(route.method, method)
-				and (
-					found == null
-					or (fallback and route.method == method)
-				)
+				and (found == null or (fallback and route.method == method))
 			) {
 				found = index
 				fallback = route.method != method
@@ -600,11 +576,7 @@ fn chain_groups(
 		0,
 		exchange,
 		fn(var next HttpExchange) => chain_groups(
-			groups,
-			around,
-			at + 1,
-			next,
-			last,
+			groups, around, at + 1, next, last
 		)
 	)
 }
@@ -724,15 +696,15 @@ fn var TestExchange.send_headers(status Int, headers HttpHeaders) Void! {
 	if status < 200 or status > 599 {
 		return error(Error("invalid input", kind: "EINVAL"))
 	}
-	if headers.contains(
-		"Content-Length"
-	) { return error(Error("invalid input", kind: "EINVAL")) }
-	if headers.contains(
-		"Transfer-Encoding"
-	) { return error(Error("invalid input", kind: "EINVAL")) }
-	if headers.contains(
-		"Connection"
-	) { return error(Error("invalid input", kind: "EINVAL")) }
+	if headers.contains("Content-Length") {
+		return error(Error("invalid input", kind: "EINVAL"))
+	}
+	if headers.contains("Transfer-Encoding") {
+		return error(Error("invalid input", kind: "EINVAL"))
+	}
+	if headers.contains("Connection") {
+		return error(Error("invalid input", kind: "EINVAL"))
+	}
 
 	var guard = hold[TestState](self.state)
 	if guard.items[0].closed {
@@ -756,9 +728,7 @@ fn var TestExchange.send(status Int, headers HttpHeaders, body Bytes) Void! {
 }
 
 fn var TestExchange.upgrade(
-	allowed_origins,
-	subprotocols List[String],
-	max_message_bytes Int?,
+	allowed_origins, subprotocols List[String], max_message_bytes Int?
 ) WebSocket! {
 	return error(Error("router: WebSocket upgrades need a server", kind: "ENOTSUP"))
 }
@@ -789,13 +759,10 @@ fn finished(state Int) HttpResponse! {
 		return ok(HttpResponse(status: 204, headers: headers(), body: "".to_bytes()))
 	}
 
-	return ok(
-		HttpResponse(
-			status: guard.items[0].status,
-			headers: guard.items[0].head.clone(),
-			body: guard.items[0].body.drain(),
-		)
-	)
+	return ok(HttpResponse(
+		status: guard.items[0].status, headers: guard.items[0].head.clone(),
+		body: guard.items[0].body.drain()
+	))
 }
 
 // Whether a response with this status may carry a body.
@@ -874,9 +841,7 @@ fn var Tap.send(status Int, headers HttpHeaders, body Bytes) Void! {
 }
 
 fn var Tap.upgrade(
-	allowed_origins,
-	subprotocols List[String],
-	max_message_bytes Int?,
+	allowed_origins, subprotocols List[String], max_message_bytes Int?
 ) WebSocket! {
 	return self.inner.upgrade(allowed_origins, subprotocols, max_message_bytes)
 }
@@ -895,10 +860,7 @@ fn var Tap.write_bytes(data Bytes) Void! {
 
 // `state` is a slot counting what is sent, which the caller made and reads afterwards.
 fn new_tap(
-	move inner HttpExchange,
-	move extra,
-	request HttpHeaders,
-	state Int? = null,
+	move inner HttpExchange, move extra, request HttpHeaders, state Int? = null
 ) Tap {
 	return Tap(inner: inner, extra: extra, request: request, state: state)
 }
@@ -907,8 +869,7 @@ fn new_tap(
 // passes through. Middleware uses it to hand later layers changed request headers,
 // since a received header set is a copy.
 export fn with_request_headers(
-	var exchange HttpExchange,
-	move request HttpHeaders,
+	var exchange HttpExchange, move request HttpHeaders
 ) Void {
 	exchange = new_tap(exchange, headers(), request)
 }
@@ -1025,12 +986,9 @@ fn with_access_log(
 	sent := snapshot(state)
 	status := answered(sent.status, result.is_ok())
 	entry := AccessEntry(
-		method: method,
-		path: path,
-		protocol: protocol,
-		status: status,
+		method: method, path: path, protocol: protocol, status: status,
 		bytes: sent.bytes,
-		duration_ms: monotonic().difference(started).to_milliseconds(),
+		duration_ms: monotonic().difference(started).to_milliseconds()
 	)
 	void logger.info("request", entry)
 	return result

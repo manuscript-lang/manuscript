@@ -283,10 +283,7 @@ fn drain_sink_now(var s DescriptorSink) Bool {
 	while s.out_start < s.out.length() {
 		var step_err = ""
 		w := msrt_fd_write_step(
-			s.id,
-			s.out.view(0, s.out.length()),
-			s.out_start,
-			step_err,
+			s.id, s.out.view(0, s.out.length()), s.out_start, step_err
 		)
 		if w == 0 { return false }
 
@@ -364,7 +361,9 @@ fn var DescriptorSink.write(move value Bytes) Void! {
 	self.out.append_bytes(value)
 	if self.out.length() - self.out_start >= 65536 { void drain_sink_now(self) }
 	if not self.err.is_empty() { return error(Error(self.err.clone(), kind: "EIO")) }
-	if self.out.length() - self.out_start > HIGH_WATER { return flush_sink_pending(self) }
+	if self.out.length() - self.out_start > HIGH_WATER {
+		return flush_sink_pending(self)
+	}
 }
 
 // Waits until the queued bytes have been handed to the descriptor; an OS write
@@ -676,8 +675,7 @@ fn move Through[A, B].close() Void! {
 
 // Returns a stream of `transform`'s output over `input`. Closing it closes `input`.
 export fn through[A, B](
-	move input ReadStream[A],
-	move transform Transform[A, B],
+	move input ReadStream[A], move transform Transform[A, B]
 ) ReadStream[B] {
 	return ReadStream[B](Through[A, B](input, transform, [], false))
 }

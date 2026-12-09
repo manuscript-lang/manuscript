@@ -338,9 +338,7 @@ export fn fmt_apply_edits(src String, edits List[FmtEdit]) String {
 
 fn is_ascii_ident_byte(b UInt8) Bool {
 	return (
-		(b >= 65 and b <= 90)
-		or (b >= 97 and b <= 122)
-		or (b >= 48 and b <= 57)
+		(b >= 65 and b <= 90) or (b >= 97 and b <= 122) or (b >= 48 and b <= 57)
 		or b == 95
 	)
 }
@@ -490,25 +488,30 @@ export fn fmt_scan_block_comments(src String) List[ByteRange] {
 }
 
 fn brace_is_map(last_kind UInt8) Bool {
-	if last_kind == TK_LPAREN or last_kind == TK_LBRACKET or last_kind == TK_COMMA { return true }
-	if last_kind == TK_EQ or last_kind == TK_COLON_EQ or last_kind == TK_COLON { return true }
-	if last_kind == TK_RETURN or last_kind == TK_FOR or last_kind == TK_IN { return true }
+	if last_kind == TK_LPAREN or last_kind == TK_LBRACKET or last_kind == TK_COMMA {
+		return true
+	}
+	if last_kind == TK_EQ or last_kind == TK_COLON_EQ or last_kind == TK_COLON {
+		return true
+	}
+	if last_kind == TK_RETURN or last_kind == TK_FOR or last_kind == TK_IN {
+		return true
+	}
 	if (
-		last_kind == TK_PLUS
-		or last_kind == TK_MINUS
-		or last_kind == TK_STAR
-		or last_kind == TK_SLASH
-		or last_kind == TK_PERCENT
-	) { return true }
+		last_kind == TK_PLUS or last_kind == TK_MINUS or last_kind == TK_STAR
+		or last_kind == TK_SLASH or last_kind == TK_PERCENT
+	) {
+		return true
+	}
 	if (
-		last_kind == TK_EQ_EQ
-		or last_kind == TK_BANG_EQ
-		or last_kind == TK_LT
-		or last_kind == TK_GT
-		or last_kind == TK_LT_EQ
-		or last_kind == TK_GT_EQ
-	) { return true }
-	if last_kind == TK_AND or last_kind == TK_OR or last_kind == TK_NOT { return true }
+		last_kind == TK_EQ_EQ or last_kind == TK_BANG_EQ or last_kind == TK_LT
+		or last_kind == TK_GT or last_kind == TK_LT_EQ or last_kind == TK_GT_EQ
+	) {
+		return true
+	}
+	if last_kind == TK_AND or last_kind == TK_OR or last_kind == TK_NOT {
+		return true
+	}
 	if last_kind == TK_PIPE or last_kind == TK_AMP { return true }
 
 	return false
@@ -640,40 +643,24 @@ export fn build_fmt_tokens(src String) FmtLexed {
 				is_stmt_level := delims.is_empty() or delims[delims.length() - 1] == 66
 				in_var_group := (
 					not var_groups.is_empty()
-					and var_groups[
-						var_groups.length() - 1
-					] == delims.length()
+					and var_groups[var_groups.length() - 1] == delims.length()
 				)
 
 				if is_stmt_level {
 					if last_kind != FTK_BLOCK_CLOSE and not next_line_continues(bs, hi) {
 						lc := offset_line_col(starts, bs, lo)
-						out.append(
-							FmtTok(
-								TK_NEWLINE,
-								lo.to_uint32() or 0,
-								hi.to_uint32() or 0,
-								lc.line,
-								lc.col,
-								lc.line,
-								lc.col,
-							)
-						)
+						out.append(FmtTok(
+							TK_NEWLINE, lo.to_uint32() or 0, hi.to_uint32() or 0,
+							lc.line, lc.col, lc.line, lc.col
+						))
 						last_kind = TK_NEWLINE
 					}
 				} else if in_var_group {
 					lc := offset_line_col(starts, bs, lo)
-					out.append(
-						FmtTok(
-							TK_NEWLINE,
-							lo.to_uint32() or 0,
-							hi.to_uint32() or 0,
-							lc.line,
-							lc.col,
-							lc.line,
-							lc.col,
-						)
-					)
+					out.append(FmtTok(
+						TK_NEWLINE, lo.to_uint32() or 0, hi.to_uint32() or 0, lc.line,
+						lc.col, lc.line, lc.col
+					))
 					last_kind = TK_NEWLINE
 				}
 			}
@@ -710,9 +697,7 @@ export fn build_fmt_tokens(src String) FmtLexed {
 		} else if k == TK_RPAREN {
 			if (
 				not var_groups.is_empty()
-				and var_groups[
-					var_groups.length() - 1
-				] == delims.length()
+				and var_groups[var_groups.length() - 1] == delims.length()
 			) {
 				var_groups.pop()
 			}
@@ -729,17 +714,10 @@ export fn build_fmt_tokens(src String) FmtLexed {
 
 		s_lc := offset_line_col(starts, bs, lo)
 		e_lc := token_end_col(starts, bs, s_lc, lo, hi)
-		out.append(
-			FmtTok(
-				out_kind,
-				lo.to_uint32() or 0,
-				hi.to_uint32() or 0,
-				s_lc.line,
-				s_lc.col,
-				e_lc.line,
-				e_lc.col,
-			)
-		)
+		out.append(FmtTok(
+			out_kind, lo.to_uint32() or 0, hi.to_uint32() or 0, s_lc.line, s_lc.col,
+			e_lc.line, e_lc.col
+		))
 		if out_kind != TK_EOF {
 			last_kind = out_kind
 		}

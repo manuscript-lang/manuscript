@@ -68,9 +68,9 @@ fn member_manifests(root, pattern String) List[String] {
 
 	for entry in (list(parent).get_or([])).sorted((a, b) => a.name.compare(b.name)) {
 		candidate := join([parent.clone(), entry.name.clone(), "ms.toml"])
-		if entry.directory and exists(candidate).get_or(
-			false
-		) { found.append(candidate) }
+		if entry.directory and exists(candidate).get_or(false) {
+			found.append(candidate)
+		}
 	}
 
 	return found
@@ -132,21 +132,13 @@ export fn load_manifest(manifest_path String) Manifest! {
 			members.extend(member_manifests(root, pattern))
 		}
 	}
-	return ok(
-		Manifest(
-			manifest_path: canon,
-			root_dir: root,
-			name: as_str(proj.get("name")) or "",
-			source: as_str(proj.get("source")) or "src",
-			entry: as_str(proj.get("entry")) or "src/main.ms",
-			effects: as_str_list(proj.get("effects")),
-			deps: deps,
-			embeds: embeds,
-			workspace_members: members,
-			is_workspace: ws != null,
-			link_files: link_files,
-		)
-	)
+	return ok(Manifest(
+		manifest_path: canon, root_dir: root, name: as_str(proj.get("name")) or "",
+		source: as_str(proj.get("source")) or "src",
+		entry: as_str(proj.get("entry")) or "src/main.ms",
+		effects: as_str_list(proj.get("effects")), deps: deps, embeds: embeds,
+		workspace_members: members, is_workspace: ws != null, link_files: link_files
+	))
 }
 
 // Walks upward from `start_dir` to find the nearest enclosing `ms.toml`.

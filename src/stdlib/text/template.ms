@@ -140,14 +140,9 @@ fn Template.render(data JsonValue, options RenderOptions = RenderOptions()) Stri
 	frames.append(root_names(data))
 
 	var run = Run(
-		out: "",
-		written: 0,
-		frames: frames,
-		partials: options.partials.clone(),
-		strict: options.strict,
-		html: self.html,
-		limit: options.max_output,
-		max_depth: options.max_depth,
+		out: "", written: 0, frames: frames, partials: options.partials.clone(),
+		strict: options.strict, html: self.html, limit: options.max_output,
+		max_depth: options.max_depth
 	)
 	run.nodes(self.nodes, 0)?
 	return ok(run.out.clone())
@@ -157,9 +152,8 @@ fn Template.render(data JsonValue, options RenderOptions = RenderOptions()) Stri
 // keeps `output` and closes it. A failed render writes nothing; a failed write returns
 // the stream's error.
 fn Template.render_to(
-	data JsonValue,
-	var output WriteStream[String],
-	options RenderOptions = RenderOptions(),
+	data JsonValue, var output WriteStream[String],
+	options RenderOptions = RenderOptions()
 ) Void! {
 	text := self.render(data, options)?
 	return output.write(text)
@@ -291,12 +285,9 @@ fn tokenize(source String) List[Token]! {
 		}
 
 		if not closed {
-			return error(
-				syntax_error(
-					line: line + count_lines(text),
-					reason: "unterminated action",
-				)
-			)
+			return error(syntax_error(
+				line: line + count_lines(text), reason: "unterminated action"
+			))
 		}
 
 		raw := chunks.join("{{")
@@ -323,9 +314,7 @@ fn tokenize(source String) List[Token]! {
 		if not body.trim().starts_with("#") {
 			tokens.append(
 				Token(
-					action: true,
-					body: body.trim().clone(),
-					line: action_line,
+					action: true, body: body.trim().clone(), line: action_line
 				)
 			)
 		}
@@ -406,11 +395,7 @@ fn lex(text String, line Int) List[Tok]! {
 			toks.append(Tok(kind: "str", text: out))
 		} else if (
 			is_digit(c)
-			or (
-				c == "-"
-				and i + 1 < chars.length()
-				and is_digit(chars[i + 1])
-			)
+			or (c == "-" and i + 1 < chars.length() and is_digit(chars[i + 1]))
 		) {
 			var out = c.clone()
 			i += 1
@@ -427,11 +412,7 @@ fn lex(text String, line Int) List[Tok]! {
 
 			while (
 				i < chars.length()
-				and (
-					is_word_start(chars[i])
-					or is_digit(chars[i])
-					or chars[i] == "."
-				)
+				and (is_word_start(chars[i]) or is_digit(chars[i]) or chars[i] == ".")
 			) {
 				out = f"{out}{chars[i]}"
 				i += 1
@@ -516,12 +497,8 @@ fn var ExprParser.compare() TemplateExpr! {
 	is_cmp := (
 		t.kind == "sym"
 		and (
-			t.text == "=="
-			or t.text == "!="
-			or t.text == "<"
-			or t.text == "<="
-			or t.text == ">"
-			or t.text == ">="
+			t.text == "==" or t.text == "!=" or t.text == "<" or t.text == "<="
+			or t.text == ">" or t.text == ">="
 		)
 	)
 	if not is_cmp { return ok(left) }
@@ -565,11 +542,9 @@ fn var ExprParser.filtered() TemplateExpr! {
 
 		wanted := filter_arity(name.text)
 		if args.length() - 1 != wanted {
-			return error(
-				self.fail(
-					f"filter {name.text} takes {wanted} argument(s), found {args.length() - 1}"
-				)
-			)
+			return error(self.fail(
+				f"filter {name.text} takes {wanted} argument(s), found {args.length() - 1}"
+			))
 		}
 
 		value = Call(name.text.clone(), args)
@@ -609,10 +584,7 @@ fn var ExprParser.primary() TemplateExpr! {
 fn parse_expr(text String, line Int) TemplateExpr! {
 	toks := lex(text, line)?
 	var parser = ExprParser(
-		toks: toks,
-		end: Tok(kind: "end", text: ""),
-		at: 0,
-		line: line,
+		toks: toks, end: Tok(kind: "end", text: ""), at: 0, line: line
 	)
 	if parser.toks.is_empty() {
 		return error(syntax_error(line: line, reason: "empty action"))
@@ -622,8 +594,7 @@ fn parse_expr(text String, line Int) TemplateExpr! {
 	if parser.at < parser.toks.length() {
 		return error(
 			syntax_error(
-				line: line,
-				reason: "unexpected text after expression",
+				line: line, reason: "unexpected text after expression"
 			)
 		)
 	}
@@ -669,14 +640,10 @@ fn var Builder.block(depth Int) BlockEnd! {
 
 		if word == "else" {
 			if first_word(rest) == "if" {
-				return ok(
-					BlockEnd(
-						nodes: nodes,
-						end: "else if",
-						cond: after_word(rest),
-						line: token.line,
-					)
-				)
+				return ok(BlockEnd(
+					nodes: nodes, end: "else if", cond: after_word(rest),
+					line: token.line
+				))
 			}
 			return ok(BlockEnd(nodes: nodes, end: "else", cond: "", line: token.line))
 		}
@@ -760,8 +727,7 @@ fn var Builder.for_block(header String, line, depth Int) TemplateNode! {
 	if (
 		names.length() == 2
 		and (
-			second.is_empty()
-			or second.contains(".")
+			second.is_empty() or second.contains(".")
 			or not is_word_start(second.view(0, 1))
 		)
 	) {
@@ -893,8 +859,7 @@ fn Run.call(name String, args List[TemplateExpr], strict Bool) JsonValue! {
 		if args.length() != 2 {
 			return error(
 				invalid_filter_error(
-					name: name.clone(),
-					reason: "needs one argument",
+					name: name.clone(), reason: "needs one argument"
 				)
 			)
 		}
@@ -922,12 +887,7 @@ fn var Run.node(node TemplateNode, depth Int) Void! {
 		Emit(expr, escape_output) => return self.emit(expr, escape_output)
 		If(branches, otherwise) => return self.branch(branches, otherwise, depth)
 		Each(first, second, source, body, otherwise) => return self.each(
-			first,
-			second,
-			source,
-			body,
-			otherwise,
-			depth,
+			first, second, source, body, otherwise, depth
 		)
 		Include(name) => return self.include(name, depth)
 	}
@@ -942,9 +902,7 @@ fn var Run.emit(expr TemplateExpr, escape_output Bool) Void! {
 }
 
 fn var Run.branch(
-	branches List[TemplateBranch],
-	otherwise List[TemplateNode],
-	depth Int,
+	branches List[TemplateBranch], otherwise List[TemplateNode], depth Int
 ) Void! {
 	for branch in branches {
 		verdict := self.eval(branch.cond, false)?
@@ -957,12 +915,8 @@ fn var Run.branch(
 }
 
 fn var Run.each(
-	first,
-	second String,
-	source TemplateExpr,
-	body,
-	otherwise List[TemplateNode],
-	depth Int,
+	first, second String, source TemplateExpr, body, otherwise List[TemplateNode],
+	depth Int
 ) Void! {
 	collection := self.eval(source, false)?
 	var keys List[String] = []
@@ -1057,13 +1011,8 @@ fn collection_items(collection JsonValue, var keys List[String]) List[JsonValue]
 // Binds the variables of iteration `i` into `frame`: the list item (moved out of
 // `items`), or an object's key and value.
 fn bind_row(
-	var frame Map[String, JsonValue],
-	collection JsonValue,
-	var items List[JsonValue],
-	first,
-	second String,
-	keys List[String],
-	i Int,
+	var frame Map[String, JsonValue], collection JsonValue, var items List[JsonValue],
+	first, second String, keys List[String], i Int
 ) Void {
 	if keys.is_empty() {
 		item := items.pop() or JsonValue.Null
@@ -1185,7 +1134,7 @@ fn order_compare(a, b String) Int {
 
 	comparison := magnitude_compare(
 		if an { a.view(1, a.length()).clone() } else { a.clone() },
-		if bn { b.view(1, b.length()).clone() } else { b.clone() },
+		if bn { b.view(1, b.length()).clone() } else { b.clone() }
 	)
 	return if an { -comparison } else { comparison }
 }
@@ -1209,11 +1158,7 @@ fn exact_number(text String) ExactNumber? {
 	if chars.get(at) == 48 {
 		at += 1
 	} else {
-		if chars.get(
-			at
-		) < 49 or chars.get(
-			at
-		) > 57 { return null }
+		if chars.get(at) < 49 or chars.get(at) > 57 { return null }
 
 		while at < chars.length() and number_digit(chars.get(at)) { at += 1 }
 	}
@@ -1237,7 +1182,9 @@ fn exact_number(text String) ExactNumber? {
 		at += 1
 
 		exponent_start := at
-		if at < chars.length() and (chars.get(at) == 43 or chars.get(at) == 45) { at += 1 }
+		if at < chars.length() and (chars.get(at) == 43 or chars.get(at) == 45) {
+			at += 1
+		}
 
 		digits_start := at
 		while at < chars.length() and number_digit(chars.get(at)) { at += 1 }
@@ -1258,12 +1205,9 @@ fn exact_number(text String) ExactNumber? {
 	}
 
 	return ExactNumber(
-		negative: negative and first != coefficient_end,
-		coefficient: chars,
-		first: first,
-		end: coefficient_end,
-		offset: before_point - leading_zeros,
-		exponent: exponent,
+		negative: negative and first != coefficient_end, coefficient: chars,
+		first: first, end: coefficient_end, offset: before_point - leading_zeros,
+		exponent: exponent
 	)
 }
 
@@ -1280,8 +1224,7 @@ fn number_compare(a, b ExactNumber) Int {
 		order = if a.offset < b.offset { -1 } else if a.offset > b.offset { 1 } else { 0 }
 	} else {
 		order = order_compare(
-			decimal_order(a.exponent, a.offset),
-			decimal_order(b.exponent, b.offset),
+			decimal_order(a.exponent, a.offset), decimal_order(b.exponent, b.offset)
 		)
 	}
 
@@ -1311,8 +1254,7 @@ fn coefficient_text(number ExactNumber) String {
 
 	// The lexical scan already validated ASCII; these byte ranges are UTF-8.
 	return (number.coefficient.decode_utf8_range(number.first, end) or "").replace(
-		".",
-		"",
+		".", ""
 	)
 }
 
@@ -1587,25 +1529,22 @@ fn contains_value(haystack, needle JsonValue) Bool {
 // never echoes values.
 fn syntax_error(line Int, reason String) Error {
 	return Error(
-		f"template: line {line}: {reason}",
-		kind: "EBADMSG",
-		details: {"line": f"{line}"},
+		f"template: line {line}: {reason}", kind: "EBADMSG",
+		details: {"line": f"{line}"}
 	)
 }
 
 fn missing_value_error(path String) Error {
 	return Error(
-		f"template: no value for {path}",
-		kind: "ENOENT",
-		details: {"path": path.clone()},
+		f"template: no value for {path}", kind: "ENOENT",
+		details: {"path": path.clone()}
 	)
 }
 
 fn invalid_filter_error(name, reason String) Error {
 	return Error(
-		f"template: filter {name}: {reason}",
-		kind: "EINVAL",
-		details: {"filter": name.clone()},
+		f"template: filter {name}: {reason}", kind: "EINVAL",
+		details: {"filter": name.clone()}
 	)
 }
 
@@ -1619,8 +1558,7 @@ fn partial_depth_error(name String, limit Int) Error {
 
 fn unknown_partial_error(name String) Error {
 	return Error(
-		f"template: unknown partial {name}",
-		kind: "ENOENT",
-		details: {"partial": name.clone()},
+		f"template: unknown partial {name}", kind: "ENOENT",
+		details: {"partial": name.clone()}
 	)
 }

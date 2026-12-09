@@ -55,10 +55,8 @@ fn operations() List[Operation] {
 		op("slice", "v := s.slice(1, 4)", "v", "ab "),
 		op("split", "v := s.split(\" \")", "v.join(\"|\")", "|ab|cd|"),
 		op(
-			"trim_then_split",
-			"t := s.trim()\n    v := t.split(\" \")",
-			"v.join(\"|\")",
-			"ab|cd",
+			"trim_then_split", "t := s.trim()\n    v := t.split(\" \")",
+			"v.join(\"|\")", "ab|cd"
 		),
 		op("trim_twice", "t := s.trim()\n    v := t.trim_start()", "v", "ab cd"),
 	]
@@ -179,8 +177,7 @@ fn run_build(built Built, build String, var tally Tally) Void {
 	tally.checked += 1
 
 	ran := run(
-		built.ms.clone(),
-		["run", built.file.clone(), "--build-type", build.clone()],
+		built.ms.clone(), ["run", built.file.clone(), "--build-type", build.clone()]
 	).wait()
 
 	if ran.is_error() {
@@ -209,16 +206,10 @@ type Setup {
 
 // One combination: generate it, let the checker judge it, and run what it accepts.
 fn run_combination(
-	setup Setup,
-	o Operation,
-	source Source,
-	stomp Stomp,
-	var tally Tally,
+	setup Setup, o Operation, source Source, stomp Stomp, var tally Tally
 ) Void {
 	name := f"{o.name}_{source.name}_{stomp.name}"
-	if setup.filter != "" and not name.contains(
-		setup.filter
-	) { return }
+	if setup.filter != "" and not name.contains(setup.filter) { return }
 
 	file := f"{setup.directory}/{name}.ms"
 	void write_file(file, program(o, source, stomp)).wait().get()
@@ -232,10 +223,8 @@ fn run_combination(
 	}
 
 	built := Built(
-		ms: setup.ms.clone(),
-		file: file.clone(),
-		name: name.clone(),
-		want: expected(o, source, stomp),
+		ms: setup.ms.clone(), file: file.clone(), name: name.clone(),
+		want: expected(o, source, stomp)
 	)
 	for build in ["debug", "release"] {
 		run_build(built, build, tally)

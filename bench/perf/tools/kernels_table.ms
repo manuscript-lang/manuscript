@@ -55,10 +55,7 @@ fn same(a, b List[String]) Bool {
 }
 
 export fn summarize(
-	lines List[String],
-	suite String,
-	repeats Int,
-	versions List[String],
+	lines List[String], suite String, repeats Int, versions List[String]
 ) String! {
 	if repeats < 1 { return invalid("repeats must be positive") }
 
@@ -66,7 +63,7 @@ export fn summarize(
 	if suite == "kernels" {
 		allowed = [
 			base_versions().concat(c_versions()),
-			base_versions().concat(c_versions()).concat(ablations()),
+			base_versions().concat(c_versions()).concat(ablations())
 		]
 	}
 	if not allowed.any(a => same(a, versions)) {
@@ -77,10 +74,8 @@ export fn summarize(
 	var samples = Map[String, List[Float]]()
 	var checks = Map[String, Set[Int]]()
 	rows := read_trials(
-		lines,
-		versions,
-		version => names.filter(n => not omitted(version).contains(n)),
-		repeats,
+		lines, versions, version => names.filter(n => not omitted(version).contains(n)),
+		repeats
 	)?
 
 	for row in rows {
@@ -124,15 +119,15 @@ export fn summarize(
 
 		go := times.get_or("go", 0.0)
 		var cells = others.map(
-			v => if omitted(v).contains(
-				name
-			) { "n/a | n/a" } else { f"{times.get_or(v, 0.0).to_fixed(0)} | {ratio(times.get_or(v, 0.0), go)}" }
+			v => if omitted(v).contains(name) {
+				"n/a | n/a"
+			} else {
+				f"{times.get_or(v, 0.0).to_fixed(0)} | {ratio(times.get_or(v, 0.0), go)}"
+			}
 		)
 		ms := times.get_or("ms", 0.0)
 		for v in others {
-			if v.starts_with(
-				"rust"
-			) { cells.append(ratio(ms, times.get_or(v, 0.0))) }
+			if v.starts_with("rust") { cells.append(ratio(ms, times.get_or(v, 0.0))) }
 		}
 		rows.append(f"| {name} | {go.to_fixed(0)} | " + cells.join(" | ") + " |")
 	}

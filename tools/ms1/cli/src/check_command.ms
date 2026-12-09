@@ -95,23 +95,15 @@ fn lint_step(inputs List[CheckedInput], skipped, deny Bool) Step {
 
 	found := lint_checked(inputs, true, deny)
 	return Step(
-		"lint",
-		passed(found.code),
-		found.code,
-		found.document.clone(),
-		found.lines.clone(),
-		found.warnings,
+		"lint", passed(found.code), found.code, found.document.clone(),
+		found.lines.clone(), found.warnings
 	)
 }
 
 fn step_document(step Step) StepDocument {
 	return StepDocument(
-		step.name.clone(),
-		step.status.clone(),
-		step.code,
-		0,
-		nested(step.document),
-		if step.reason.is_empty() { null } else { step.reason.clone() },
+		step.name.clone(), step.status.clone(), step.code, 0, nested(step.document),
+		if step.reason.is_empty() { null } else { step.reason.clone() }
 	)
 }
 
@@ -148,16 +140,11 @@ fn run_all(target String, json, with_test, deny Bool) Int! {
 	failed := steps.any(step => step.code != 0)
 
 	if json {
-		print(
-			render(
-				CheckDocument(
-					1,
-					target.clone(),
-					not failed,
-					steps.map(step_document),
-				)
+		print(render(
+			CheckDocument(
+				1, target.clone(), not failed, steps.map(step_document)
 			)
-		)
+		))
 		return ok(if failed { 1 } else { 0 })
 	}
 
@@ -195,14 +182,10 @@ fn run_each(options CheckOptions, targets List[String]) Int! {
 
 	for target in targets {
 		report := check_file_report(target, true, true)
-		results.append(
-			EachResult(
-				target.clone(),
-				report.code,
-				nested(report.out) or JsonValue.Null,
-				report.err.clone(),
-			)
-		)
+		results.append(EachResult(
+			target.clone(), report.code, nested(report.out) or JsonValue.Null,
+			report.err.clone()
+		))
 	}
 
 	print(render(EachDocument(results)))
@@ -312,11 +295,7 @@ fn run_only(options CheckOptions, targets List[String]) Int! {
 		}
 
 		report := check_file_report_shown(
-			target,
-			options.json,
-			options.with_text,
-			options.std,
-			shown_from,
+			target, options.json, options.with_text, options.std, shown_from
 		)
 
 		if options.json {
@@ -338,34 +317,27 @@ fn run_only(options CheckOptions, targets List[String]) Int! {
 fn check_flags() List[Flag] {
 	return [
 		Flag(
-			"json",
-			FlagKind.Bool,
-			help: "Emit versioned JSON instead of terminal messages",
+			"json", FlagKind.Bool,
+			help: "Emit versioned JSON instead of terminal messages"
 		),
 		Flag(
-			"with-text",
-			FlagKind.Bool,
-			help: "With --only types --json, also carry the terminal output as text",
+			"with-text", FlagKind.Bool,
+			help: "With --only types --json, also carry the terminal output as text"
 		),
 		Flag(
-			"std",
-			FlagKind.Bool,
-			help: "With --only types, check every bundled standard-library body",
+			"std", FlagKind.Bool,
+			help: "With --only types, check every bundled standard-library body"
 		),
 		Flag(
-			"each",
-			FlagKind.Bool,
-			help: "With --json --with-text, report every input as its own result",
+			"each", FlagKind.Bool,
+			help: "With --json --with-text, report every input as its own result"
 		),
 		Flag(
-			"test",
-			FlagKind.Bool,
-			help: "Also run the tests once the checks pass",
+			"test", FlagKind.Bool, help: "Also run the tests once the checks pass"
 		),
 		Flag(
-			"fix",
-			FlagKind.Bool,
-			help: "With --only lint, apply the fixes the checker and lint rules offer",
+			"fix", FlagKind.Bool,
+			help: "With --only lint, apply the fixes the checker and lint rules offer"
 		),
 		Flag(
 			"syntax",
@@ -373,9 +345,7 @@ fn check_flags() List[Flag] {
 			help: "With --only lint, run only the rules that need a parse, on each file and the code fences of a .md file",
 		),
 		Flag(
-			"deny-warnings",
-			FlagKind.Bool,
-			help: "Treat lint warnings as errors (CI)",
+			"deny-warnings", FlagKind.Bool, help: "Treat lint warnings as errors (CI)"
 		),
 	]
 }
@@ -384,7 +354,7 @@ fn check_flags() List[Flag] {
 fn step_command(name String, accepts List[String]) Command {
 	return Command(
 		name: name.clone(),
-		flags: check_flags().filter(flag => accepts.contains(flag.name)),
+		flags: check_flags().filter(flag => accepts.contains(flag.name))
 	)
 }
 
@@ -393,8 +363,7 @@ fn step_command(name String, accepts List[String]) Command {
 fn step_of(only String) Command {
 	if only == "types" {
 		return step_command(
-			"types",
-			["json", "with-text", "std", "each", "fix", "deny-warnings"],
+			"types", ["json", "with-text", "std", "each", "fix", "deny-warnings"]
 		)
 	}
 	if only == "lint" {
@@ -499,10 +468,7 @@ fn check_once(options CheckOptions) Int! {
 		}
 
 		return run_all(
-			targets[0].clone(),
-			options.json,
-			options.test,
-			options.deny_warnings,
+			targets[0].clone(), options.json, options.test, options.deny_warnings
 		)
 	}
 
@@ -513,22 +479,14 @@ export fn check_command() Command {
 	return command[CheckOptions](
 		name: "check",
 		about: "Check a program without running it: types, fmt and lint",
-		flags: [
-			Flag(
-				"only",
-				default: "",
-				help: "Run one step: types, lint or fmt",
-				choices: ["", "types", "lint", "fmt"],
-			)
-		].concat(check_flags()),
-		args: [
-			Arg(
-				"targets",
-				help: "The .ms file, directory or ms.toml (default ms.toml)",
-				required: false,
-				rest: true,
-			)
-		],
+		flags: [Flag(
+			"only", default: "", help: "Run one step: types, lint or fmt",
+			choices: ["", "types", "lint", "fmt"]
+		)].concat(check_flags()),
+		args: [Arg(
+			"targets", help: "The .ms file, directory or ms.toml (default ms.toml)",
+			required: false, rest: true
+		)],
 		run: options => run_check(options),
 	)
 }

@@ -88,14 +88,10 @@ fn step_of(f MirFunc, fr Frame, vals List[Interval], st, loc Int) Interval? {
 	r := f.b[vi].to_int()
 	blk := fr.blk_of[st]
 	l_self := (
-		f.ops[l] == MOP_LOCAL_LOAD
-		and f.a[l].to_int() == loc
-		and fr.blk_of[l] == blk
+		f.ops[l] == MOP_LOCAL_LOAD and f.a[l].to_int() == loc and fr.blk_of[l] == blk
 	)
 	r_self := (
-		f.ops[r] == MOP_LOCAL_LOAD
-		and f.a[r].to_int() == loc
-		and fr.blk_of[r] == blk
+		f.ops[r] == MOP_LOCAL_LOAD and f.a[r].to_int() == loc and fr.blk_of[r] == blk
 	)
 
 	if op == MOP_ADD_CHK or op == MOP_ADD {
@@ -134,12 +130,7 @@ fn start_of(cfg Cfg, sol Solved, body List[Bool], h, t Int) Interval {
 // `c <= b` and stays in the loop on true, `c` grows by at least one on every trip round,
 // and `b` does not change inside the loop.
 fn trip_count(
-	f MirFunc,
-	cfg Cfg,
-	fr Frame,
-	sol Solved,
-	bodies List[List[Bool]],
-	h Int,
+	f MirFunc, cfg Cfg, fr Frame, sol Solved, bodies List[List[Bool]], h Int
 ) Int? {
 	body := bodies[h]
 	term := f.blocks[h].term

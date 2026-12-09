@@ -15,22 +15,14 @@ import (
 
 fn b08_graph_for(source String) ProjectGraph {
 	mod := Module(
-		id: 0,
-		path: "main.ms",
-		source: source.clone(),
-		ast: parse(0, source),
-		deps: [],
-		spec_to_dep: Map[String, UInt32](),
-		is_stdlib: false,
+		id: 0, path: "main.ms", source: source.clone(), ast: parse(0, source), deps: [],
+		spec_to_dep: Map[String, UInt32](), is_stdlib: false
 	)
 	var path_to_id = Map[String, UInt32]()
 	path_to_id["main.ms"] = 0
 	return ProjectGraph(
-		modules: [mod],
-		topo_order: [0],
-		path_to_id: path_to_id,
-		diags: [],
-		stdlib_root: "",
+		modules: [mod], topo_order: [0], path_to_id: path_to_id, diags: [],
+		stdlib_root: ""
 	)
 }
 
@@ -74,11 +66,7 @@ test "constant member access on unknown name reports MS3070 and MS2001" {
 	check_constants(cx, mod.ast)
 
 	for decl in mod.ast.decls {
-		if mod.ast.tag(
-			decl
-		) != NK_CONST_DECL or mod.ast.lhs(
-			decl
-		) == 0 { continue }
+		if mod.ast.tag(decl) != NK_CONST_DECL or mod.ast.lhs(decl) == 0 { continue }
 
 		value := mod.ast.extra[mod.ast.rhs(decl).to_int() + 2]
 		check_const_type_unknowns(cx, mod, value)

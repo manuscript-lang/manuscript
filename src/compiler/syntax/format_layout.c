@@ -260,10 +260,13 @@ static void flags_params(void *ctx, MsParams params) {
     if (ms_span_ends_with_text(before, kw)) off = (uint32_t)(before.len - ms_span_of_text(kw).len);
   }
   const int32_t g = lay_lookup(l, l->by_item, off);
-  if (g >= 0) {
-    lay_group_at(l, (size_t)g)->parameters = true;
-    lay_group_at(l, (size_t)g)->items = true;
-  }
+  if (g < 0) return;
+  Group *group = lay_group_at(l, (size_t)g);
+  /* A bare lambda's parameter starts a call's argument group; that group is not a parameter list. */
+  for (size_t i = 0; i < group->nodes.len; i++)
+    if (group->nodes.ptr[i].tok.kind == MS_T_FatArrow) return;
+  group->parameters = true;
+  group->items = true;
 }
 
 static MsToken *lay_layout_tokens(Layout *l, const MsToken *tokens, size_t ntokens, size_t *count) {
@@ -352,6 +355,20 @@ static bool lay_optional_dot(Nodes nodes, size_t index) {
   return nodes.ptr[index].tok.kind == MS_T_Dot && index > 0 && nodes.ptr[index - 1].tok.kind == MS_T_Question;
 }
 
+static bool lay_has_comment(Nodes nodes) {
+  for (size_t i = 0; i < nodes.len; i++)
+    if (nodes.ptr[i].tok.kind == MS_T_Comment) return true;
+  return false;
+}
+
+static Nodes lay_trim_trailing_comma(Nodes nodes) {
+  ptrdiff_t last = (ptrdiff_t)nodes.len - 1;
+  while (last >= 0 && FMT_HAS(nodes.ptr[last].tok.kind, MS_TF_LAYOUT)) last--;
+  if (last < 0 || nodes.ptr[last].group >= 0 || nodes.ptr[last].tok.kind != MS_T_Comma || lay_has_comment(nodes))
+    return nodes;
+  return (Nodes){nodes.ptr, (size_t)last};
+}
+
 static void lay_flat(const Layout *l, Nodes nodes, MsStrBuild *out) {
   const size_t start = ms_strbuild_length(out);
   for (size_t i = 0; i < nodes.len; i++) {
@@ -361,7 +378,7 @@ static void lay_flat(const Layout *l, Nodes nodes, MsStrBuild *out) {
     if (node->group >= 0) {
       const Group *g = lay_group_at(l, (size_t)node->group);
       ms_strbuild_append(out, lay_text(l, &g->open));
-      lay_flat(l, g->nodes, out);
+      lay_flat(l, lay_trim_trailing_comma(g->nodes), out);
       ms_strbuild_append(out, lay_text(l, &g->close));
     } else {
       ms_strbuild_append(out, lay_text(l, &node->tok));
@@ -406,17 +423,23 @@ static size_t lay_split_breaker(Nodes nodes, int breaker, NodesList *parts) {
   return parts->len;
 }
 
-static bool lay_simple_items(const Nodes *parts, size_t count) {
-  for (size_t p = 0; p < count; p++) {
-    size_t values = 0;
-    for (size_t i = 0; i < parts[p].len; i++) {
-      const Node *node = &parts[p].ptr[i];
-      if (FMT_HAS(node->tok.kind, MS_TF_LAYOUT) || node->tok.kind == MS_T_Comma) continue;
-      if (node->group >= 0 || node->tok.kind == MS_T_Comment) return false;
-      values++;
-    }
-    if (values != 1) return false;
+/* Items pack several to a line when each fits on a continuation line by itself and none carries a comment or a
+ * block. */
+/* Whether nodes print flat with nothing lost: no comment, callback or line break at any depth. */
+static bool lay_flattens(const Layout *l, Nodes nodes) {
+  for (size_t i = 0; i < nodes.len; i++) {
+    const Node *node = &nodes.ptr[i];
+    if (node->tok.kind == MS_T_Comment || node->tok.kind == MS_T_Fn || node->tok.kind == MS_T_Newline) return false;
+    if (node->group < 0) continue;
+    const Group *g = lay_group_at(l, (size_t)node->group);
+    if (g->force || !lay_flattens(l, g->nodes)) return false;
   }
+  return true;
+}
+
+static bool lay_packable(const Layout *l, const Nodes *parts, size_t count, size_t indent) {
+  for (size_t p = 0; p < count; p++)
+    if (!lay_flattens(l, parts[p]) || indent + 4 + lay_flat_width(l, parts[p]) + 1 > FMT_WIDTH) return false;
   return count > 1;
 }
 
@@ -433,20 +456,6 @@ static MsSpan lay_signature_tail(MsSpan tail) {
     }
   }
   return tail;
-}
-
-static bool lay_has_comment(Nodes nodes) {
-  for (size_t i = 0; i < nodes.len; i++)
-    if (nodes.ptr[i].tok.kind == MS_T_Comment) return true;
-  return false;
-}
-
-static Nodes lay_trim_trailing_comma(Nodes nodes) {
-  ptrdiff_t last = (ptrdiff_t)nodes.len - 1;
-  while (last >= 0 && FMT_HAS(nodes.ptr[last].tok.kind, MS_TF_LAYOUT)) last--;
-  if (last < 0 || nodes.ptr[last].group >= 0 || nodes.ptr[last].tok.kind != MS_T_Comma || lay_has_comment(nodes))
-    return nodes;
-  return (Nodes){nodes.ptr, (size_t)last};
 }
 
 static int lay_layout_operators(Nodes nodes, size_t *count_out) {
@@ -482,7 +491,12 @@ static size_t lay_following_width(const Layout *l, Nodes rest, bool clause) {
   NodeList tail = {0};
   for (size_t i = 0; i < rest.len; i++) {
     Node next = rest.ptr[i];
-    if (next.tok.kind == MS_T_Newline || next.tok.kind == MS_T_Comment || (clause && next.tok.kind == MS_T_Colon)) break;
+    /* A one-line suite's `}` ends its statement; what starts on a later line is the next statement. */
+    const bool after_suite = i > 0 && rest.ptr[i - 1].tok.kind == MS_T_BlockClose &&
+                             rest.ptr[i - 1].tok.pos.line != next.tok.pos.line;
+    if (next.tok.kind == MS_T_Newline || next.tok.kind == MS_T_Comment || (clause && next.tok.kind == MS_T_Colon) ||
+        after_suite)
+      break;
     if (next.group >= 0) {
       const Group *ng = lay_group_at(l, (size_t)next.group);
       if (ng->nodes.len != 0 && !(clause && ng->nodes.len <= 2)) {
@@ -556,6 +570,32 @@ static void lay_packed(const Layout *l, const Group *g, const Nodes *parts, size
   ms_strbuild_append(out, lay_text(l, &g->close));
 }
 
+static void lay_group(const Layout *l, size_t gid, size_t indent, size_t column, size_t following, MsStrBuild *out);
+
+/* A lone call argument too wide for a line of its own hugs its parentheses: `ok(Point(` ... `))` breaks only the
+ * inner call. The argument is a callee path (`Point`, `self.make`) and its call. */
+static bool lay_hugged(const Layout *l, const Group *g, Nodes part, size_t indent, size_t column, size_t following,
+                       MsStrBuild *out) {
+  if (lay_has_comment(part) || indent + 4 + lay_flat_width(l, part) <= FMT_WIDTH) return false;
+  ptrdiff_t last = (ptrdiff_t)part.len - 1;
+  while (last >= 0 && lay_is_trivia(&part.ptr[last])) last--;
+  if (last <= 0 || part.ptr[last].group < 0) return false;
+  for (ptrdiff_t i = 0; i < last; i++)
+    if (part.ptr[i].group >= 0 ||
+        (part.ptr[i].tok.kind != MS_T_Name && part.ptr[i].tok.kind != MS_T_SelfKw && part.ptr[i].tok.kind != MS_T_Dot))
+      return false;
+  MsStrBuild head = {0};
+  ms_strbuild_append(&head, lay_text(l, &g->open));
+  lay_flat(l, (Nodes){part.ptr, (size_t)last}, &head);
+  const MsSpan prefix = fmt_take(l->fmt, &head);
+  const size_t at = column + fmt_chars(prefix);
+  if (at > FMT_WIDTH) return false;
+  ms_strbuild_append(out, prefix);
+  lay_group(l, (size_t)part.ptr[last].group, indent, at, following + (g->close.hi - g->close.lo), out);
+  ms_strbuild_append(out, lay_text(l, &g->close));
+  return true;
+}
+
 static void lay_group(const Layout *l, size_t gid, size_t indent, size_t column, size_t following, MsStrBuild *out) {
   const Group *g = lay_group_at(l, gid);
   const Nodes nodes = lay_trim_trailing_comma(g->nodes);
@@ -600,8 +640,13 @@ static void lay_group(const Layout *l, size_t gid, size_t indent, size_t column,
   }
   nparts = lay_split_breaker(nodes, breaker, &parts_buf);
   const Nodes *parts = parts_buf.ptr;
-  if (g->list && !g->force && lay_simple_items(parts, nparts)) {
+  const bool rows = comma_separated || (breaker >= 0 && breaker != MS_T_Dot);
+  if (rows && !g->force && lay_packable(l, parts, nparts, indent)) {
     lay_packed(l, g, parts, nparts, indent, out);
+    nodes_list_free(&parts_buf);
+    return;
+  }
+  if (nparts == 1 && breaker < 0 && lay_hugged(l, g, parts[0], indent, column, following, out)) {
     nodes_list_free(&parts_buf);
     return;
   }

@@ -48,10 +48,11 @@ fn ext_attr(ty UInt32) String {
 // struct.
 fn is_word_struct(module MirModule, ty UInt32) Bool {
 	if (
-		ty < MIR_TY_STRUCT_BASE
-		or is_c_struct(module, ty)
+		ty < MIR_TY_STRUCT_BASE or is_c_struct(module, ty)
 		or is_nullable_word_struct(module, ty)
-	) { return false }
+	) {
+		return false
+	}
 
 	at := (ty - MIR_TY_STRUCT_BASE).to_int()
 	return at < module.structs.length() and module.structs[at].is_word
@@ -61,7 +62,9 @@ fn is_word_struct(module MirModule, ty UInt32) Bool {
 // `i64`.
 fn plain_ty(ctx EmitCtx, module MirModule, ty UInt32) String {
 	if ty == MIR_TY_BOOL { return "i8" }
-	if is_word_struct(module, ty) or is_nullable_word_struct(module, ty) { return "i64" }
+	if is_word_struct(module, ty) or is_nullable_word_struct(module, ty) {
+		return "i64"
+	}
 
 	return llvm_ty_ctx(ctx, module, ty)
 }
@@ -113,20 +116,17 @@ fn leaves_of(module MirModule, ty UInt32, prefix String, var out List[Leaf]) Voi
 // The memory type of a leaf in C layout.
 fn mem_ty(ctx EmitCtx, module MirModule, ty UInt32) String {
 	if ty == MIR_TY_BOOL { return "i8" }
-	if is_word_struct(module, ty) or is_nullable_word_struct(module, ty) { return "i64" }
+	if is_word_struct(module, ty) or is_nullable_word_struct(module, ty) {
+		return "i64"
+	}
 
 	return llvm_ty_ctx(ctx, module, ty)
 }
 
 // Stores struct value `value` of type `ty` into C layout at `area`.
 fn store_c(
-	ctx EmitCtx,
-	module MirModule,
-	ty UInt32,
-	value,
-	area,
-	tag String,
-	var lines List[String],
+	ctx EmitCtx, module MirModule, ty UInt32, value, area, tag String,
+	var lines List[String]
 ) Void {
 	sty := llvm_ty_ctx(ctx, module, ty)
 	layout := c_layout(module, ty)
@@ -145,10 +145,8 @@ fn store_c(
 			stored = f"%csb{tag}_{at}"
 		} else if is_nullable_word_struct(module, leaf.ty) {
 			stored = emit_opt_ptr_to_i64(
-				llvm_ty_ctx(ctx, module, leaf.ty),
-				f"%cs{tag}_{at}",
-				f"_{tag}_{at}",
-				lines,
+				llvm_ty_ctx(ctx, module, leaf.ty), f"%cs{tag}_{at}", f"_{tag}_{at}",
+				lines
 			)
 		}
 
@@ -161,12 +159,8 @@ fn store_c(
 
 // Loads a struct of type `ty` from C layout at `area` into `%v{id}`.
 fn load_c(
-	ctx EmitCtx,
-	module MirModule,
-	ty UInt32,
-	area String,
-	id UInt32,
-	var lines List[String],
+	ctx EmitCtx, module MirModule, ty UInt32, area String, id UInt32,
+	var lines List[String]
 ) Void {
 	sty := llvm_ty_ctx(ctx, module, ty)
 	layout := c_layout(module, ty)
@@ -209,12 +203,7 @@ fn load_c(
 // Unaligned C load (`MOP_C_LOAD`) of a scalar, nullable pointer, or C struct at `addr`
 // into `%v{id}`.
 export fn emit_c_load(
-	ctx EmitCtx,
-	module MirModule,
-	ty,
-	addr,
-	id UInt32,
-	var lines List[String],
+	ctx EmitCtx, module MirModule, ty, addr, id UInt32, var lines List[String]
 ) Void {
 	lines.append(f"  %ca{id} = inttoptr i64 %v{addr} to ptr")
 
@@ -226,11 +215,7 @@ export fn emit_c_load(
 	if is_nullable_word_struct(module, ty) {
 		lines.append(f"  %cnr{id} = load i64, ptr %ca{id}, align 1")
 		emit_i64_to_opt_ptr(
-			llvm_ty_ctx(ctx, module, ty),
-			f"%cnr{id}",
-			f"%v{id}",
-			f"ld{id}",
-			lines,
+			llvm_ty_ctx(ctx, module, ty), f"%cnr{id}", f"%v{id}", f"ld{id}", lines
 		)
 		return
 	}
@@ -243,13 +228,7 @@ export fn emit_c_load(
 // Unaligned C store (`MOP_C_STORE`) of a scalar, Bool, nullable pointer, or C struct at
 // `addr`.
 export fn emit_c_store(
-	ctx EmitCtx,
-	module MirModule,
-	vty,
-	addr,
-	val,
-	id UInt32,
-	var lines List[String],
+	ctx EmitCtx, module MirModule, vty, addr, val, id UInt32, var lines List[String]
 ) Void {
 	lines.append(f"  %ca{id} = inttoptr i64 %v{addr} to ptr")
 
@@ -260,10 +239,7 @@ export fn emit_c_store(
 
 	if is_nullable_word_struct(module, vty) {
 		raw := emit_opt_ptr_to_i64(
-			llvm_ty_ctx(ctx, module, vty),
-			f"%v{val}",
-			f"st{id}",
-			lines,
+			llvm_ty_ctx(ctx, module, vty), f"%v{val}", f"st{id}", lines
 		)
 		lines.append(f"  store i64 {raw}, ptr %ca{id}, align 1")
 		return
@@ -338,13 +314,8 @@ export fn c_declare(ctx EmitCtx, module MirModule, f MirFunc, symbol String) Str
 // The arguments that pass struct `arg_id` as classified, copying it into C layout
 // first.
 fn struct_args(
-	ctx EmitCtx,
-	module MirModule,
-	pty UInt32,
-	arg CArg,
-	arg_id UInt32,
-	tag String,
-	var lines List[String],
+	ctx EmitCtx, module MirModule, pty UInt32, arg CArg, arg_id UInt32, tag String,
+	var lines List[String]
 ) List[String] {
 	area := f"%ca{tag}"
 	bytes := c_area_bytes(arg)
@@ -369,12 +340,8 @@ fn struct_args(
 
 // A scalar argument as C takes it.
 fn plain_arg(
-	ctx EmitCtx,
-	module MirModule,
-	pty,
-	arg_id UInt32,
-	tag String,
-	var lines List[String],
+	ctx EmitCtx, module MirModule, pty, arg_id UInt32, tag String,
+	var lines List[String]
 ) String {
 	if pty == MIR_TY_BOOL {
 		lines.append(f"  %cb{tag} = zext i1 %v{arg_id} to i8")
@@ -390,10 +357,7 @@ fn plain_arg(
 
 	if is_nullable_word_struct(module, pty) {
 		raw := emit_opt_ptr_to_i64(
-			llvm_ty_ctx(ctx, module, pty),
-			f"%v{arg_id}",
-			f"a{tag}",
-			lines,
+			llvm_ty_ctx(ctx, module, pty), f"%v{arg_id}", f"a{tag}", lines
 		)
 		return f"i64 {raw}"
 	}
@@ -403,12 +367,8 @@ fn plain_arg(
 
 // A scalar result into `%v{id}`.
 fn plain_result(
-	ctx EmitCtx,
-	module MirModule,
-	ty UInt32,
-	call String,
-	id UInt32,
-	var lines List[String],
+	ctx EmitCtx, module MirModule, ty UInt32, call String, id UInt32,
+	var lines List[String]
 ) Void {
 	if ty == MIR_TY_BOOL {
 		lines.append(f"  %cr{id} = call i8 {call}")
@@ -427,11 +387,7 @@ fn plain_result(
 	if is_nullable_word_struct(module, ty) {
 		lines.append(f"  %cr{id} = call i64 {call}")
 		emit_i64_to_opt_ptr(
-			llvm_ty_ctx(ctx, module, ty),
-			f"%cr{id}",
-			f"%v{id}",
-			f"r{id}",
-			lines,
+			llvm_ty_ctx(ctx, module, ty), f"%cr{id}", f"%v{id}", f"r{id}", lines
 		)
 		return
 	}
@@ -442,14 +398,8 @@ fn plain_result(
 // The call of extern `callee` with argument ids `args`, result `%v{id}` of type `ty`.
 // `target` is what is called: `@name`, or the pointer a `CFn` holds.
 export fn emit_c_call(
-	ctx EmitCtx,
-	module MirModule,
-	callee MirFunc,
-	target String,
-	args List[UInt32],
-	id,
-	ty UInt32,
-	var lines List[String],
+	ctx EmitCtx, module MirModule, callee MirFunc, target String, args List[UInt32], id,
+	ty UInt32, var lines List[String]
 ) Void {
 	sig := c_classify(module, callee, module.c_abi)
 	var strs List[String] = []
@@ -473,13 +423,7 @@ export fn emit_c_call(
 		if is_c_struct(module, pty) {
 			strs.extend(
 				struct_args(
-					ctx,
-					module,
-					pty,
-					sig.params[p],
-					args[p],
-					tag,
-					lines,
+					ctx, module, pty, sig.params[p], args[p], tag, lines
 				)
 			)
 		} else {

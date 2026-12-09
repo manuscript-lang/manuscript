@@ -237,8 +237,7 @@ fn yaml_invalid(line, column Int, reason String) Error {
 		f"YAML {line}:{column}: {reason}",
 		kind: "EBADMSG",
 		details: {
-			"line": line.to_string(),
-			"column": column.to_string(),
+			"line": line.to_string(), "column": column.to_string(),
 			"reason": reason.clone()
 		},
 	)
@@ -247,17 +246,15 @@ fn yaml_invalid(line, column Int, reason String) Error {
 // An error for syntax this configuration parser does not support.
 fn yaml_unsupported(line Int, reason String) Error {
 	return Error(
-		f"YAML {line}: {reason}",
-		kind: "ENOTSUP",
-		details: {"line": line.to_string(), "reason": reason.clone()},
+		f"YAML {line}: {reason}", kind: "ENOTSUP",
+		details: {"line": line.to_string(), "reason": reason.clone()}
 	)
 }
 
 fn invalid(context Context, reason String) Error {
 	return yaml_invalid(
 		line: source_line(context, context.index),
-		column: source_column(context, context.index, 1),
-		reason: reason,
+		column: source_column(context, context.index, 1), reason: reason
 	)
 }
 
@@ -331,7 +328,7 @@ fn cursor_position(text String, cursor, line, column Int) SourcePosition {
 
 	return SourcePosition(
 		line: line + breaks,
-		column: if breaks == 0 { column + width } else { width + 1 },
+		column: if breaks == 0 { column + width } else { width + 1 }
 	)
 }
 
@@ -431,10 +428,7 @@ fn quoted(var flow Flow) String! {
 		} else if escaped == "e" {
 			result += "\u{1b}"
 		} else if (
-			escaped == " "
-			or escaped == "\""
-			or escaped == "/"
-			or escaped == "\\"
+			escaped == " " or escaped == "\"" or escaped == "/" or escaped == "\\"
 		) {
 			result += escaped
 		} else if escaped == "N" {
@@ -454,9 +448,9 @@ fn quoted(var flow Flow) String! {
 
 			while count > 0 {
 				digit := advance(flow)
-				if digit == "" or not "0123456789abcdefABCDEF".contains(
-					digit
-				) { return error(flow_invalid(flow, "invalid Unicode escape")) }
+				if digit == "" or not "0123456789abcdefABCDEF".contains(digit) {
+					return error(flow_invalid(flow, "invalid Unicode escape"))
+				}
 
 				hex = hex.concat(digit)
 				count -= 1
@@ -506,7 +500,9 @@ fn digit_text(text String) Bool {
 
 fn numeric(text String) Bool {
 	first := text.scalar_at(0, default: 0)
-	if not (first == 43 or first == 45 or first == 46 or (first >= 48 and first <= 57)) { return false }
+	if not (first == 43 or first == 45 or first == 46 or (first >= 48 and first <= 57)) {
+		return false
+	}
 
 	var clean = text.clone()
 	if clean.starts_with("+") or clean.starts_with("-") {
@@ -552,13 +548,14 @@ fn numeric(text String) Bool {
 	if whole == "" and fraction == "" { return false }
 
 	return (
-		(whole == "" or digit_text(whole))
-		and (fraction == "" or digit_text(fraction))
+		(whole == "" or digit_text(whole)) and (fraction == "" or digit_text(fraction))
 	)
 }
 
 fn plain(text String) YamlValue {
-	if (text == "" or text == "~" or text == "null" or text == "Null" or text == "NULL") { return YamlValue.Null }
+	if (text == "" or text == "~" or text == "null" or text == "Null" or text == "NULL") {
+		return YamlValue.Null
+	}
 	if (text == "true" or text == "True" or text == "TRUE") {
 		return YamlValue.BoolValue(true)
 	}
@@ -593,9 +590,7 @@ fn tag_token(var flow Flow) String! {
 
 		var uri = ""
 		while (
-			peek(flow) != ""
-			and peek(flow) != ">"
-			and not " \t\n".contains(peek(flow))
+			peek(flow) != "" and peek(flow) != ">" and not " \t\n".contains(peek(flow))
 		) {
 			uri = uri.concat(advance(flow))
 		}
@@ -629,7 +624,9 @@ fn tag_token(var flow Flow) String! {
 	if bang != null {
 		handle := f"!{name.slice(0, bang + 1)}"
 		prefix := handles.get(handle)
-		if prefix != null { return ok(f"{prefix}{name.slice(bang + 1, name.length())}") }
+		if prefix != null {
+			return ok(f"{prefix}{name.slice(bang + 1, name.length())}")
+		}
 
 		return error(flow_invalid(flow, "undeclared tag handle"))
 	}
@@ -674,9 +671,7 @@ fn merge(line, column Int, var target Map[String, YamlValue], value YamlValue) V
 		ArrayValue(values) => values
 		_ => return error(
 			yaml_invalid(
-				line: line,
-				column: column,
-				reason: "merge requires mappings",
+				line: line, column: column, reason: "merge requires mappings"
 			)
 		)
 	}
@@ -684,18 +679,11 @@ fn merge(line, column Int, var target Map[String, YamlValue], value YamlValue) V
 	for item in values {
 		match item {
 			ObjectValue(_) => merge(
-				line: line,
-				column: column,
-				target: target,
-				value: item,
+				line: line, column: column, target: target, value: item
 			)?
-			_ => return error(
-				yaml_invalid(
-					line: line,
-					column: column,
-					reason: "merge requires mappings",
-				)
-			)
+			_ => return error(yaml_invalid(
+				line: line, column: column, reason: "merge requires mappings"
+			))
 		}
 	}
 }
@@ -745,13 +733,7 @@ fn separates_colon(next Int, delimited Bool) Bool {
 	if next == 0 or next == 9 or next == 10 or next == 32 { return true }
 	return (
 		delimited
-		and (
-			next == 44
-			or next == 91
-			or next == 93
-			or next == 123
-			or next == 125
-		)
+		and (next == 44 or next == 91 or next == 93 or next == 123 or next == 125)
 	)
 }
 
@@ -761,8 +743,7 @@ fn pair_key_text(flow Flow, key YamlValue, from Int, empty Bool) String! {
 	if flow.text.view(from, flow.pos).contains("\n") {
 		return error(
 			flow_invalid(
-				flow,
-				"an implicit mapping key must stay on one line",
+				flow, "an implicit mapping key must stay on one line"
 			)
 		)
 	}
@@ -770,12 +751,10 @@ fn pair_key_text(flow Flow, key YamlValue, from Int, empty Bool) String! {
 
 	scalar := key_text(key)
 	if scalar == null {
-		return error(
-			yaml_unsupported(
-				line: flow_position(flow, flow.pos).line,
-				reason: "mapping keys must be scalars, not a collection",
-			)
-		)
+		return error(yaml_unsupported(
+			line: flow_position(flow, flow.pos).line,
+			reason: "mapping keys must be scalars, not a collection"
+		))
 	}
 
 	return ok(scalar)
@@ -819,7 +798,9 @@ fn flow_leaf(var flow Flow, c Int, key Bool, pair Bool = false) YamlValue! {
 	}
 
 	start := flow.pos
-	while (flow.next_stop < flow.stops.length() and flow.stops[flow.next_stop] <= start) { flow.next_stop += 1 }
+	while (flow.next_stop < flow.stops.length() and flow.stops[flow.next_stop] <= start) {
+		flow.next_stop += 1
+	}
 
 	stop := flow.stops.get_or(flow.next_stop, flow.text.length())
 
@@ -828,20 +809,15 @@ fn flow_leaf(var flow Flow, c Int, key Bool, pair Bool = false) YamlValue! {
 		if code == 0 { break }
 		if (
 			(flow.delimited or key)
-			and (
-				code == 44
-				or code == 91
-				or code == 93
-				or code == 123
-				or code == 125
-			)
-		) { break }
+			and (code == 44 or code == 91 or code == 93 or code == 123 or code == 125)
+		) {
+			break
+		}
 
 		if (
 			code == 58
 			and separates_colon(
-				flow.text.scalar_at(flow.pos + 1, default: 0),
-				flow.delimited or key,
+				flow.text.scalar_at(flow.pos + 1, default: 0), flow.delimited or key
 			)
 		) {
 			if key or pair { break }
@@ -853,20 +829,15 @@ fn flow_leaf(var flow Flow, c Int, key Bool, pair Bool = false) YamlValue! {
 
 	var text = blank_trim_view(flow.text.view(start, flow.pos)).clone()
 	if (text == "?" or text.starts_with("? ") or text.starts_with("?\t")) {
-		return error(
-			yaml_unsupported(
-				line: flow_position(flow, start).line,
-				reason: "explicit mapping keys are unsupported",
-			)
-		)
+		return error(yaml_unsupported(
+			line: flow_position(flow, start).line,
+			reason: "explicit mapping keys are unsupported"
+		))
 	}
 	if not (plain_may_start(text) or key and text == "-") {
-		return error(
-			flow_invalid(
-				flow,
-				"a plain scalar cannot start with an indicator character",
-			)
-		)
+		return error(flow_invalid(
+			flow, "a plain scalar cannot start with an indicator character"
+		))
 	}
 
 	if flow.delimited { text = fold_plain(text) }
@@ -877,25 +848,18 @@ fn flow_leaf(var flow Flow, c Int, key Bool, pair Bool = false) YamlValue! {
 
 // Stores a finished mapping value under `name`.
 fn flow_entry(
-	var flow Flow,
-	name String,
-	quoted_key Bool,
-	var entries Map[String, YamlValue],
-	var explicit Set[String],
-	value YamlValue,
+	var flow Flow, name String, quoted_key Bool, var entries Map[String, YamlValue],
+	var explicit Set[String], value YamlValue
 ) Void! {
-	if explicit.contains(
-		name
-	) { return error(flow_invalid(flow, "duplicate mapping key")) }
+	if explicit.contains(name) {
+		return error(flow_invalid(flow, "duplicate mapping key"))
+	}
 
 	explicit.add(name.clone())
 
 	if name == "<<" and not quoted_key {
 		merged := merge(
-			line: flow.line,
-			column: flow.pos + 1,
-			target: entries,
-			value: value,
+			line: flow.line, column: flow.pos + 1, target: entries, value: value
 		)
 		if merged.is_ok() { return ok() }
 
@@ -989,9 +953,7 @@ fn flow_value(var flow Flow, depth Int, key Bool) YamlValue! {
 
 				// `? key` inside a sequence opens a one-entry mapping with that key.
 				if (
-					kind == 1
-					and not is_key
-					and not explicit_pair
+					kind == 1 and not is_key and not explicit_pair
 					and explicit_start(flow)
 				) {
 					advance(flow)
@@ -1016,32 +978,19 @@ fn flow_value(var flow Flow, depth Int, key Bool) YamlValue! {
 			if c == 91 or c == 123 {
 				flow.delimited = true
 				if is_key or explicit_pair {
-					return error(
-						yaml_unsupported(
-							line: flow_position(
-								flow,
-								flow.pos,
-							).line,
-							reason: "mapping keys must be scalars, not a collection",
-						)
-					)
+					return error(yaml_unsupported(
+						line: flow_position(flow, flow.pos).line,
+						reason: "mapping keys must be scalars, not a collection"
+					))
 				}
 
 				advance(flow)
 				flow_space(flow)
-				frames.append(
-					FlowFrame(
-						kind: kind,
-						level: level,
-						anchors: anchors,
-						items: items,
-						entries: entries,
-						explicit: explicit,
-						name: name,
-						quoted_key: quoted_key,
-						single: single,
-					)
-				)
+				frames.append(FlowFrame(
+					kind: kind, level: level, anchors: anchors, items: items,
+					entries: entries, explicit: explicit, name: name,
+					quoted_key: quoted_key, single: single
+				))
 				single = false
 				kind = if c == 91 { 1 } else { 2 }
 				level = child_depth
@@ -1081,10 +1030,9 @@ fn flow_value(var flow Flow, depth Int, key Bool) YamlValue! {
 				if colon or explicit_pair {
 					// An explicit `?` key may span lines; an implicit one may not.
 					pair_key := pair_key_text(
-						flow,
-						done,
+						flow, done,
 						from: if explicit_pair { flow.pos } else { leaf_start },
-						empty: empty_key,
+						empty: empty_key
 					)?
 					empty_key = false
 					explicit_pair = false
@@ -1098,8 +1046,7 @@ fn flow_value(var flow Flow, depth Int, key Bool) YamlValue! {
 							if step(flow) != 44 {
 								return error(
 									flow_invalid(
-										flow,
-										"expected sequence comma",
+										flow, "expected sequence comma"
 									)
 								)
 							}
@@ -1114,19 +1061,11 @@ fn flow_value(var flow Flow, depth Int, key Bool) YamlValue! {
 					advance(flow)
 					flow_space(flow)
 					count(flow.context, level + 1)?
-					frames.append(
-						FlowFrame(
-							kind: kind,
-							level: level,
-							anchors: anchors,
-							items: items,
-							entries: entries,
-							explicit: explicit,
-							name: name,
-							quoted_key: quoted_key,
-							single: single,
-						)
-					)
+					frames.append(FlowFrame(
+						kind: kind, level: level, anchors: anchors, items: items,
+						entries: entries, explicit: explicit, name: name,
+						quoted_key: quoted_key, single: single
+					))
 					kind = 2
 					level += 1
 					anchors = []
@@ -1192,12 +1131,7 @@ fn flow_value(var flow Flow, depth Int, key Bool) YamlValue! {
 			if kind == 1 {
 				if cur(flow) != 93 {
 					if cur(flow) == 0 or cur(flow) == 44 {
-						return error(
-							flow_invalid(
-								flow,
-								"expected flow sequence value",
-							)
-						)
+						return error(flow_invalid(flow, "expected flow sequence value"))
 					}
 
 					phase = 0
@@ -1233,15 +1167,10 @@ fn flow_value(var flow Flow, depth Int, key Bool) YamlValue! {
 				_key_end := flow.pos
 				flow_key := key_text(parsed_key)
 				if flow_key == null {
-					return error(
-						yaml_unsupported(
-							line: flow_position(
-								flow,
-								key_start,
-							).line,
-							reason: "mapping keys must be scalars, not a collection",
-						)
-					)
+					return error(yaml_unsupported(
+						line: flow_position(flow, key_start).line,
+						reason: "mapping keys must be scalars, not a collection"
+					))
 				}
 
 				name = flow_key
@@ -1299,13 +1228,11 @@ fn plain_may_start(text String) Bool {
 	first := text.scalar_at(0, default: 0)
 	if first == 0 { return true }
 	if (
-		first == 93
-		or first == 125
-		or first == 44
-		or first == 37
-		or first == 64
+		first == 93 or first == 125 or first == 44 or first == 37 or first == 64
 		or first == 96
-	) { return false }
+	) {
+		return false
+	}
 
 	if first == 45 or first == 63 {
 		second := text.scalar_at(1, default: 0)
@@ -1323,9 +1250,7 @@ fn plain_key_may_start(text String) Bool {
 
 fn quoted_or_nested(text String) Bool {
 	return (
-		text.contains("\"")
-		or text.contains("'")
-		or text.contains("[")
+		text.contains("\"") or text.contains("'") or text.contains("[")
 		or text.contains("{")
 	)
 }
@@ -1369,11 +1294,14 @@ fn plain_boundary(text String, colon Bool) Int {
 		before := text.scalar_at(at - 1, -1)
 		after := text.scalar_at(at + 1, -1)
 		if (
-			colon
-			and (after == -1 or after == 32 or after == 9 or after == 10)
+			colon and (after == -1 or after == 32 or after == 9 or after == 10)
 			and not names_node(text, at)
-		) { return at }
-		if not colon and (at == 0 or before == 32 or before == 9 or before == 10) { return at }
+		) {
+			return at
+		}
+		if not colon and (at == 0 or before == 32 or before == 9 or before == 10) {
+			return at
+		}
 
 		offset = at + 1
 	}
@@ -1504,8 +1432,7 @@ fn scan_structure_part(text, target String, var state StructureState) StructureS
 
 			json_node = false
 		} else if (
-			node_start
-			and (c == 45 or c == 63)
+			node_start and (c == 45 or c == 63)
 			and (next == 0 or next == 32 or next == 9 or next == 10)
 		) {
 			json_node = false
@@ -1523,14 +1450,8 @@ fn scan_structure_part(text, target String, var state StructureState) StructureS
 
 fn structure_delimiter(code Int) Bool {
 	return (
-		code == 32
-		or code == 9
-		or code == 10
-		or code == 44
-		or code == 91
-		or code == 93
-		or code == 123
-		or code == 125
+		code == 32 or code == 9 or code == 10 or code == 44 or code == 91 or code == 93
+		or code == 123 or code == 125
 	)
 }
 
@@ -1539,12 +1460,8 @@ fn structure_delimiter(code Int) Bool {
 fn boundary(text String, colon Bool) Int {
 	// Without the marker nothing can match; without quotes or brackets the first
 	// candidate decides.
-	if colon and not text.contains(
-		":"
-	) { return -1 }
-	if not colon and not text.contains(
-		"#"
-	) { return -1 }
+	if colon and not text.contains(":") { return -1 }
+	if not colon and not text.contains("#") { return -1 }
 	if not quoted_or_nested(text) { return plain_boundary(text, colon) }
 
 	// The first candidate also decides when no quote or bracket precedes it.
@@ -1587,11 +1504,12 @@ fn indentation(context Context, text String) Int! {
 		if (
 			rest != ""
 			and (
-				sequence(rest)
-				or rest.starts_with("?")
+				sequence(rest) or rest.starts_with("?")
 				or boundary(rest, colon: true) >= 0
 			)
-		) { return error(invalid(context, "tabs cannot indent YAML")) }
+		) {
+			return error(invalid(context, "tabs cannot indent YAML"))
+		}
 	}
 
 	return ok(spaces)
@@ -1634,21 +1552,12 @@ fn classify(var context Context, data Bytes) Void {
 			b := data.get(at)
 
 			if (
-				b < 32
-				or b >= 127
-				or b == 35
-				or b == 34
-				or b == 39
-				or b == 91
-				or b == 93
-				or b == 123
-				or b == 125
+				b < 32 or b >= 127 or b == 35 or b == 34 or b == 39 or b == 91
+				or b == 93 or b == 123 or b == 125
 			) {
 				simple = false
 			} else if (
-				b == 58
-				and colon < 0
-				and not named
+				b == 58 and colon < 0 and not named
 				and (at + 1 == end or data.get(at + 1) == 32)
 			) {
 				colon = (at - pos)
@@ -1665,9 +1574,7 @@ fn classify(var context Context, data Bytes) Void {
 			at += 1
 		}
 
-		if simple and data.get(
-			end - 1
-		) == 32 { simple = false }
+		if simple and data.get(end - 1) == 32 { simple = false }
 		context.simple.append(simple)
 		context.blank.append(indent_width == end - pos)
 		context.dash.append(simple and dash)
@@ -1699,12 +1606,8 @@ fn document_marker(text String) Bool {
 	if first != 45 and first != 46 { return false }
 
 	return (
-		text == "---"
-		or text.starts_with("--- ")
-		or text.starts_with("---\t")
-		or text == "..."
-		or text.starts_with("... ")
-		or text.starts_with("...\t")
+		text == "---" or text.starts_with("--- ") or text.starts_with("---\t")
+		or text == "..." or text.starts_with("... ") or text.starts_with("...\t")
 	)
 }
 
@@ -1737,24 +1640,14 @@ fn complete(text String) Bool {
 fn structured_lead(code Int, blank Bool = false) Bool {
 	if blank and (code == 32 or code == 9 or code == 10) { return true }
 	return (
-		code == 91
-		or code == 39
-		or code == 34
-		or code == 123
-		or code == 42
-		or code == 38
-		or code == 33
+		code == 91 or code == 39 or code == 34 or code == 123 or code == 42
+		or code == 38 or code == 33
 	)
 }
 
 fn inline_value(
-	var context Context,
-	text String,
-	depth,
-	line,
-	column Int,
-	as_string Bool = false,
-	parent Int = -1,
+	var context Context, text String, depth, line, column Int, as_string Bool = false,
+	parent Int = -1
 ) Result[YamlValue, Error] {
 	// A plain scalar needs no character scan: only its trimmed text and a count.
 	if (
@@ -1763,9 +1656,7 @@ fn inline_value(
 		and (
 			not text.contains(":")
 			or not (
-				text.contains(": ")
-				or text.contains(":\t")
-				or text.contains(":\n")
+				text.contains(": ") or text.contains(":\t") or text.contains(":\n")
 				or text.ends_with(":")
 			)
 		)
@@ -1779,11 +1670,8 @@ fn inline_value(
 
 	var joined = text.clone()
 	structured := (
-		text.starts_with("[")
-		or text.starts_with("{")
-		or text.starts_with("\"")
-		or text.starts_with("'")
-		or text.starts_with("&")
+		text.starts_with("[") or text.starts_with("{") or text.starts_with("\"")
+		or text.starts_with("'") or text.starts_with("&")
 	)
 	var stops List[Int] = []
 	if (structured and boundary(context.lines[context.index - 1], colon: false) >= 0) {
@@ -1796,8 +1684,7 @@ fn inline_value(
 	}
 
 	while (
-		structured
-		and (state.quote != 0 or state.depth != 0)
+		structured and (state.quote != 0 or state.depth != 0)
 		and context.index < context.lines.length()
 	) {
 		if document_marker(context.lines[context.index]) {
@@ -1821,12 +1708,9 @@ fn inline_value(
 			lead := blank_trim_start_view(row).scalar_at(0, default: 0)
 			closes := state.quote == 0 and (lead == 93 or lead == 125)
 			if indent(row) <= parent and not closes {
-				return error(
-					invalid(
-						context,
-						"a continuation line must be indented past its parent",
-					)
-				)
+				return error(invalid(
+					context, "a continuation line must be indented past its parent"
+				))
 			}
 		}
 
@@ -1853,8 +1737,7 @@ fn inline_value(
 		delimited: false,
 		stops: stops,
 		force_string: as_string and not (
-			text.starts_with("[")
-			or text.starts_with("{")
+			text.starts_with("[") or text.starts_with("{")
 		),
 	)
 	result := flow_value(flow, depth, key: false)?
@@ -1868,11 +1751,7 @@ fn inline_value(
 }
 
 fn block_string(
-	var context Context,
-	header String,
-	base,
-	header_line,
-	header_column Int,
+	var context Context, header String, base, header_line, header_column Int
 ) Result[YamlValue, Error] {
 	var mode = ""
 	var explicit = 0
@@ -1886,13 +1765,10 @@ fn block_string(
 		} else if "123456789".contains(c) and explicit == 0 {
 			explicit = (c.parse_int() or panic("called get() on null"))
 		} else {
-			return error(
-				yaml_invalid(
-					line: header_line,
-					column: header_column + offset,
-					reason: "invalid block scalar header",
-				)
-			)
+			return error(yaml_invalid(
+				line: header_line, column: header_column + offset,
+				reason: "invalid block scalar header"
+			))
 		}
 	}
 
@@ -1912,8 +1788,7 @@ fn block_string(
 		while (
 			probe < context.lines.length()
 			and context.lines[probe].slice(
-				indent(context.lines[probe]),
-				context.lines[probe].length(),
+				indent(context.lines[probe]), context.lines[probe].length()
 			) == ""
 		) {
 			spaces := indent(context.lines[probe])
@@ -1933,13 +1808,10 @@ fn block_string(
 		if content_indent <= base {
 			content_indent = blank_indent
 		} else if blank_indent > content_indent {
-			return error(
-				yaml_invalid(
-					line: source_line(context, blank_line),
-					column: content_indent + 1,
-					reason: "leading empty line exceeds block scalar indentation",
-				)
-			)
+			return error(yaml_invalid(
+				line: source_line(context, blank_line), column: content_indent + 1,
+				reason: "leading empty line exceeds block scalar indentation"
+			))
 		}
 	}
 
@@ -1976,11 +1848,8 @@ fn block_string(
 		var separator = "\n"
 
 		if (
-			header.starts_with(">")
-			and part != ""
-			and not part.starts_with(" ")
-			and not part.starts_with("\t")
-			and index + 1 < parts.length()
+			header.starts_with(">") and part != "" and not part.starts_with(" ")
+			and not part.starts_with("\t") and index + 1 < parts.length()
 		) {
 			var next_index = index + 1
 			while next_index < parts.length() and parts[next_index] == "" {
@@ -2001,11 +1870,11 @@ fn block_string(
 		}
 
 		if (
-			index + 1 == parts.length()
-			and context.index == context.lines.length()
-			and not context.final_break
-			and blank_trim(part) != ""
-		) { separator = "" }
+			index + 1 == parts.length() and context.index == context.lines.length()
+			and not context.final_break and blank_trim(part) != ""
+		) {
+			separator = ""
+		}
 		builder += separator
 		index += 1
 	}
@@ -2022,7 +1891,9 @@ fn block_string(
 		while (
 			trailing < pieces.length()
 			and pieces.get_or(pieces.length() - 1 - trailing, "x") == ""
-		) { trailing += 1 }
+		) {
+			trailing += 1
+		}
 		if trailing == pieces.length() { trailing -= 1 }
 		result = result.slice(0, (result.length() - trailing))
 		if (mode != "-" and content and final_break) {
@@ -2071,7 +1942,9 @@ fn plain_continuation(var context Context, remainder String, base Int) String! {
 		}
 
 		next := uncomment(line.clone())
-		if (blank_trim(next) == "" or indent(next) <= base or document_marker(next)) { break }
+		if (blank_trim(next) == "" or indent(next) <= base or document_marker(next)) {
+			break
+		}
 
 		context.index = probe
 
@@ -2095,7 +1968,9 @@ fn plain_continuation(var context Context, remainder String, base Int) String! {
 		joined += blank_trim(next)
 		probe += 1
 		context.index = probe
-		if (not context.simple[probe - 1] and boundary(line, colon: false) >= 0) { break }
+		if (not context.simple[probe - 1] and boundary(line, colon: false) >= 0) {
+			break
+		}
 	}
 
 	return ok(joined)
@@ -2104,13 +1979,8 @@ fn plain_continuation(var context Context, remainder String, base Int) String! {
 // Standalone plain scalars may continue at their header column, but block scalars
 // measure content from their containing collection (column zero at the document root).
 fn block_value(
-	var context Context,
-	text String,
-	base,
-	depth Int,
-	indentless Bool,
-	column Int,
-	block_base Int? = null,
+	var context Context, text String, base, depth Int, indentless Bool, column Int,
+	block_base Int? = null
 ) YamlValue! {
 	start_line := source_line(context, context.index - 1)
 	var origin = source_column(context, context.index - 1, column)
@@ -2123,12 +1993,8 @@ fn block_value(
 	// Node properties, an anchor and a tag in either order, come before the content.
 	while lead == 38 or lead == 33 {
 		var flow = Flow(
-			text: remainder.clone(),
-			pos: 0,
-			line: start_line,
-			column: origin,
-			context: flow_context(context),
-			delimited: false,
+			text: remainder.clone(), pos: 0, line: start_line, column: origin,
+			context: flow_context(context), delimited: false
 		)
 
 		if lead == 38 {
@@ -2145,13 +2011,10 @@ fn block_value(
 		origin += previous_length - remainder.scalar_length()
 		lead = remainder.scalar_at(0, default: 0)
 		if lead == 42 {
-			return error(
-				yaml_invalid(
-					line: start_line,
-					column: origin,
-					reason: "an alias cannot have node properties",
-				)
-			)
+			return error(yaml_invalid(
+				line: start_line, column: origin,
+				reason: "an alias cannot have node properties"
+			))
 		}
 	}
 
@@ -2160,11 +2023,8 @@ fn block_value(
 	if lead == 124 or lead == 62 {
 		count(context, depth)?
 		result = block_string(
-			context,
-			blank_trim_end(remainder),
-			base: block_base or base,
-			header_line: start_line,
-			header_column: origin,
+			context, blank_trim_end(remainder), base: block_base or base,
+			header_line: start_line, header_column: origin
 		)?
 	} else if remainder != "" {
 		if not structured_lead(lead) {
@@ -2176,10 +2036,7 @@ fn block_value(
 			if (
 				(
 					context.simple[context.index - 1]
-					or boundary(
-						context.lines[context.index - 1],
-						colon: false,
-					) < 0
+					or boundary(context.lines[context.index - 1], colon: false) < 0
 				)
 				and may_continue(context, base)
 			) {
@@ -2188,13 +2045,7 @@ fn block_value(
 		}
 
 		result = inline_value(
-			context,
-			remainder,
-			depth,
-			start_line,
-			origin,
-			as_string,
-			parent: base,
+			context, remainder, depth, start_line, origin, as_string, parent: base
 		)?
 	} else {
 		skip(context)
@@ -2210,8 +2061,7 @@ fn block_value(
 			if (
 				next_indent > parent
 				or (
-					indentless
-					and next_indent == parent
+					indentless and next_indent == parent
 					and sequence(blank_trim_start(line))
 				)
 			) {
@@ -2226,18 +2076,14 @@ fn block_value(
 				) {
 					return error(
 						invalid(
-							context,
-							"a node cannot have properties on two lines",
+							context, "a node cannot have properties on two lines"
 						)
 					)
 				}
 
 				result = block(
-					context,
-					next_indent,
-					depth,
-					scalar_base: block_base or base,
-					mapping_value: indentless,
+					context, next_indent, depth, scalar_base: block_base or base,
+					mapping_value: indentless
 				)?
 			} else {
 				count(context, depth)?
@@ -2267,14 +2113,8 @@ fn nested_columns(line String, base Int) List[Int] {
 
 	while chars.get_or(marker, "") == "-" {
 		var next = marker + 1
-		while chars.get_or(
-			next,
-			"",
-		) == " " { next += 1 }
-		if next == marker + 1 or chars.get_or(
-			next,
-			"",
-		) != "-" { break }
+		while chars.get_or(next, "") == " " { next += 1 }
+		if next == marker + 1 or chars.get_or(next, "") != "-" { break }
 
 		after := chars.get_or(next + 1, "")
 		if (after != "" and after != " " and after != "\t") { break }
@@ -2287,10 +2127,7 @@ fn nested_columns(line String, base Int) List[Int] {
 }
 
 fn sequence_items(
-	var context Context,
-	var values List[YamlValue],
-	base,
-	depth Int,
+	var context Context, var values List[YamlValue], base, depth Int
 ) Void! {
 	while context.index < context.lines.length() {
 		skip(context)
@@ -2309,9 +2146,7 @@ fn sequence_items(
 			line = context.lines[context.index].clone()
 			item = blank_trim_start_view(line.view(line_indent + 1, line.length())).clone()
 			compact = (
-				context.col[context.index] >= 0
-				or sequence(item)
-				or explicit_key(item)
+				context.col[context.index] >= 0 or sequence(item) or explicit_key(item)
 			)
 		} else {
 			line = uncomment(context.lines[context.index])
@@ -2324,9 +2159,7 @@ fn sequence_items(
 			after := trimmed.view(1, trimmed.length())
 			item = blank_trim_start_view(after).clone()
 			compact = (
-				sequence(item)
-				or explicit_key(item)
-				or boundary(item, colon: true) >= 0
+				sequence(item) or explicit_key(item) or boundary(item, colon: true) >= 0
 			)
 
 			// A tab cannot indent a nested sequence: `-<tab>- x` is invalid.
@@ -2358,18 +2191,14 @@ fn sequence_items(
 			context.simple.set(context.index, false)
 			context.lines.set(
 				context.index,
-				pad(innermost).concat(
-					(raw.slice(innermost, raw.length()))
-				),
+				pad(innermost).concat((raw.slice(innermost, raw.length())))
 			)
 			level = chain.length()
 
 			var nested = frames[level - 1].clone()
 			sequence_items(
-				context: context,
-				values: nested,
-				base: innermost,
-				depth: (depth + level),
+				context: context, values: nested, base: innermost,
+				depth: (depth + level)
 			)?
 
 			var value = YamlValue.ArrayValue(nested)
@@ -2379,10 +2208,8 @@ fn sequence_items(
 				nested = frames[level - 1].clone()
 				nested.append(value)
 				sequence_items(
-					context: context,
-					values: nested,
-					base: chain[level - 1],
-					depth: (depth + level),
+					context: context, values: nested, base: chain[level - 1],
+					depth: (depth + level)
 				)?
 				value = YamlValue.ArrayValue(nested)
 				level -= 1
@@ -2432,12 +2259,9 @@ fn sequence_items(
 			context.index += 1
 			values.append(
 				block_value(
-					context: context,
-					text: item,
-					base: base,
-					depth: (depth + 1),
+					context: context, text: item, base: base, depth: (depth + 1),
 					indentless: false,
-					column: line.scalar_length() - item.scalar_length() + 1,
+					column: line.scalar_length() - item.scalar_length() + 1
 				)?
 			)
 		}
@@ -2470,32 +2294,24 @@ fn explicit_entry(var context Context, base, depth Int) ExplicitEntry! {
 		column := start.scalar_length() - rest.scalar_length() + 1
 		rest = uncomment(rest)
 		if sequence(rest) or (rest != "" and boundary(rest, colon: true) >= 0) {
-			return error(
-				yaml_unsupported(
-					line: source_line(context, context.index),
-					reason: "mapping keys must be scalars, not a collection",
-				)
-			)
+			return error(yaml_unsupported(
+				line: source_line(context, context.index),
+				reason: "mapping keys must be scalars, not a collection"
+			))
 		}
 
 		context.index += 1
 
 		node := block_value(
-			context: context,
-			text: rest,
-			base: base,
-			depth: (depth + 1),
-			indentless: false,
-			column: column,
+			context: context, text: rest, base: base, depth: (depth + 1),
+			indentless: false, column: column
 		)?
 		scalar := key_text(node)
 		if scalar == null {
-			return error(
-				yaml_unsupported(
-					line: source_line(context, context.index - 1),
-					reason: "mapping keys must be scalars, not a collection",
-				)
-			)
+			return error(yaml_unsupported(
+				line: source_line(context, context.index - 1),
+				reason: "mapping keys must be scalars, not a collection"
+			))
 		}
 
 		if rest != "" or node != YamlValue.Null { name = scalar }
@@ -2526,12 +2342,8 @@ fn explicit_entry(var context Context, base, depth Int) ExplicitEntry! {
 	} else {
 		context.index += 1
 		value = block_value(
-			context: context,
-			text: text,
-			base: base,
-			depth: (depth + 1),
-			indentless: true,
-			column: column,
+			context: context, text: text, base: base, depth: (depth + 1),
+			indentless: true, column: column
 		)?
 	}
 
@@ -2539,11 +2351,7 @@ fn explicit_entry(var context Context, base, depth Int) ExplicitEntry! {
 }
 
 fn block(
-	var context Context,
-	base,
-	depth,
-	scalar_base Int,
-	mapping_value Bool = false,
+	var context Context, base, depth, scalar_base Int, mapping_value Bool = false
 ) YamlValue! {
 	skip(context)
 
@@ -2564,16 +2372,12 @@ fn block(
 	}
 
 	if (
-		context.split_line >= 0
-		and context.index == context.split_line + 1
+		context.split_line >= 0 and context.index == context.split_line + 1
 		and (is_sequence or has_colon)
 	) {
-		return error(
-			invalid(
-				context,
-				"block collection must start after the document marker line",
-			)
-		)
+		return error(invalid(
+			context, "block collection must start after the document marker line"
+		))
 	}
 
 	if is_sequence {
@@ -2602,9 +2406,9 @@ fn block(
 				and (indicator(marker, 63) or indicator(marker, 58))
 			) {
 				entry := explicit_entry(context, base, depth)?
-				if explicit.contains(
-					entry.name
-				) { return error(invalid(context, "duplicate mapping key")) }
+				if explicit.contains(entry.name) {
+					return error(invalid(context, "duplicate mapping key"))
+				}
 
 				explicit.add(entry.name.clone())
 				values.add(entry.name.clone(), entry.value.clone())
@@ -2672,38 +2476,26 @@ fn block(
 
 			if quoted_key {
 				var flow = Flow(
-					text: name.clone(),
-					pos: 0,
+					text: name.clone(), pos: 0,
 					line: source_line(context, context.index),
-					column: source_column(
-						context,
-						context.index,
-						line_indent + 1,
-					),
-					context: flow_context(context),
-					delimited: false,
+					column: source_column(context, context.index, line_indent + 1),
+					context: flow_context(context), delimited: false
 				)
 				name = quoted(flow)?
 				if flow.pos != flow.text.length() {
 					return error(invalid(context, "invalid quoted key"))
 				}
 			} else if key_start == 91 or key_start == 123 {
-				return error(
-					yaml_unsupported(
-						line: source_line(
-							context,
-							context.index,
-						),
-						reason: "mapping keys must be scalars, not a collection",
-					)
-				)
+				return error(yaml_unsupported(
+					line: source_line(context, context.index),
+					reason: "mapping keys must be scalars, not a collection"
+				))
 			} else if key_start == 42 {
 				// An alias key stands for the scalar it names.
 				if had_properties {
 					return error(
 						invalid(
-							context,
-							"an alias cannot have node properties",
+							context, "an alias cannot have node properties"
 						)
 					)
 				}
@@ -2714,15 +2506,10 @@ fn block(
 
 				alias_text := key_text(aliased)
 				if alias_text == null {
-					return error(
-						yaml_unsupported(
-							line: source_line(
-								context,
-								context.index,
-							),
-							reason: "mapping keys must be scalars, not a collection",
-						)
-					)
+					return error(yaml_unsupported(
+						line: source_line(context, context.index),
+						reason: "mapping keys must be scalars, not a collection"
+					))
 				}
 
 				name = alias_text
@@ -2733,21 +2520,17 @@ fn block(
 				not quoted_key
 				and plain_key
 				and (
-					not plain_key_may_start(name)
-					or key_start == 124
-					or key_start == 62
+					not plain_key_may_start(name) or key_start == 124 or key_start == 62
 				)
 			) {
-				return error(
-					invalid(
-						context,
-						"a plain mapping key cannot start with an indicator character",
-					)
-				)
+				return error(invalid(
+					context,
+					"a plain mapping key cannot start with an indicator character"
+				))
 			}
-			if explicit.contains(
-				name
-			) { return error(invalid(context, "duplicate mapping key")) }
+			if explicit.contains(name) {
+				return error(invalid(context, "duplicate mapping key"))
+			}
 
 			explicit.add(name.clone())
 			if key_anchor != "" {
@@ -2759,12 +2542,8 @@ fn block(
 			context.index += 1
 
 			value := block_value(
-				context: context,
-				text: text,
-				base: base,
-				depth: (depth + 1),
-				indentless: true,
-				column: value_column,
+				context: context, text: text, base: base, depth: (depth + 1),
+				indentless: true, column: value_column
 			)?
 
 			if name == "<<" and not quoted_key {
@@ -2802,8 +2581,7 @@ fn directives(var context Context) Void! {
 		and context.lines[context.index].starts_with("%")
 	) {
 		words := uncomment(context.lines[context.index]).replace(
-			"\t",
-			" ",
+			"\t", " "
 		).split(" ").filter(word => (word != ""))
 		line := source_line(context, context.index)
 
@@ -2817,17 +2595,15 @@ fn directives(var context Context) Void! {
 			var parts List[String] = []
 			if words.length() == 2 { parts = words[1].split(".").clone() }
 			if (
-				parts.length() != 2
-				or (parts[0].parse_int() == null)
+				parts.length() != 2 or (parts[0].parse_int() == null)
 				or (parts[1].parse_int() == null)
-			) { return error(invalid(context, "invalid %YAML directive")) }
+			) {
+				return error(invalid(context, "invalid %YAML directive"))
+			}
 			if parts[0] != "1" {
-				return error(
-					yaml_unsupported(
-						line: line,
-						reason: "only YAML 1.x documents are supported",
-					)
-				)
+				return error(yaml_unsupported(
+					line: line, reason: "only YAML 1.x documents are supported"
+				))
 			}
 		} else if words[0] == "%TAG" {
 			if words.length() != 3 {
@@ -2839,14 +2615,15 @@ fn directives(var context Context) Void! {
 				handle == "!"
 				or handle == "!!"
 				or (
-					handle.length() > 2
-					and handle.starts_with("!")
+					handle.length() > 2 and handle.starts_with("!")
 					and handle.ends_with("!")
 				)
-			) { return error(invalid(context, "invalid %TAG handle")) }
-			if context.tag_handles.contains(
-				handle
-			) { return error(invalid(context, "duplicate %TAG directive")) }
+			) {
+				return error(invalid(context, "invalid %TAG handle"))
+			}
+			if context.tag_handles.contains(handle) {
+				return error(invalid(context, "duplicate %TAG directive"))
+			}
 
 			context.tag_handles.add(handle.clone(), words[2].clone())
 		}
@@ -2861,20 +2638,11 @@ fn directives(var context Context) Void! {
 // parsing quadratic).
 fn flow_context(context Context) Context {
 	return Context(
-		lines: [],
-		final_break: context.final_break,
-		index: context.index,
-		max_depth: context.max_depth,
-		max_values: context.max_values,
-		values: context.values,
-		anchors: context.anchors.clone(),
-		sizes: context.sizes.clone(),
-		simple: [],
-		blank: [],
-		dash: [],
-		ind: [],
-		col: [],
-		tag_handles: context.tag_handles.clone(),
+		lines: [], final_break: context.final_break, index: context.index,
+		max_depth: context.max_depth, max_values: context.max_values,
+		values: context.values, anchors: context.anchors.clone(),
+		sizes: context.sizes.clone(), simple: [], blank: [], dash: [], ind: [], col: [],
+		tag_handles: context.tag_handles.clone()
 	)
 }
 
@@ -2920,32 +2688,20 @@ fn open_stream(text String, options YamlOptions) Context! {
 			or (code >= 127 and code <= 159 and code != 133)
 		) {
 			position := cursor_position(normalized, at, 1, 1)
-			return error(
-				yaml_invalid(
-					line: position.line,
-					column: position.column,
-					reason: "invalid control character",
-				)
-			)
+			return error(yaml_invalid(
+				line: position.line, column: position.column,
+				reason: "invalid control character"
+			))
 		}
 
 		at += utf8_width(code)
 	}
 
 	var context = Context(
-		lines: normalized.split("\n").clone(),
-		final_break: normalized.ends_with("\n"),
-		index: 0,
-		max_depth: options.max_depth,
-		max_values: options.max_values,
-		values: 0,
-		anchors: Map[String, YamlValue](),
-		sizes: Map[String, Int](),
-		simple: [],
-		blank: [],
-		dash: [],
-		ind: [],
-		col: [],
+		lines: normalized.split("\n").clone(), final_break: normalized.ends_with("\n"),
+		index: 0, max_depth: options.max_depth, max_values: options.max_values,
+		values: 0, anchors: Map[String, YamlValue](), sizes: Map[String, Int](),
+		simple: [], blank: [], dash: [], ind: [], col: []
 	)
 
 	// split's synthetic terminal empty line is not scalar content.
@@ -2980,7 +2736,9 @@ fn document(var context Context, options YamlOptions) YamlValue! {
 				uncomment(context.lines[context.index]) != "---"
 				and not inline_start(context.lines[context.index])
 			)
-		) { return error(invalid(context, "directive requires document start")) }
+		) {
+			return error(invalid(context, "directive requires document start"))
+		}
 	}
 
 	// Content after the marker on the same line starts the document body.
@@ -3017,10 +2775,8 @@ fn document(var context Context, options YamlOptions) YamlValue! {
 	) {
 		has_body = true
 		result = block(
-			context,
-			indentation(context, (context.lines[context.index]))?,
-			1,
-			scalar_base: -1,
+			context, indentation(context, (context.lines[context.index]))?, 1,
+			scalar_base: -1
 		)?
 	}
 
@@ -3036,7 +2792,9 @@ fn document(var context Context, options YamlOptions) YamlValue! {
 		skip(context)
 	}
 
-	if (options.max_depth == null) and (options.max_values == null) { return ok(result) }
+	if (options.max_depth == null) and (options.max_values == null) {
+		return ok(result)
+	}
 
 	// Without aliases, parsing already counted every container and leaf at its depth.
 	if context.values > 0 and context.anchors.is_empty() { return ok(result) }
@@ -3076,15 +2834,13 @@ export fn parse_all(text String, options YamlOptions = YamlOptions()) List[YamlV
 
 		line := uncomment(context.lines[context.index])
 		starts := (
-			context.explicit_end
-			or line == "---"
+			context.explicit_end or line == "---"
 			or inline_start(context.lines[context.index])
 		)
 		if not starts {
 			return error(
 				invalid(
-					context,
-					"unexpected indentation or additional document",
+					context, "unexpected indentation or additional document"
 				)
 			)
 		}
@@ -3102,9 +2858,7 @@ fn is_plain_key(key String) Bool {
 	while at < count {
 		code := key.scalar_at(at, default: 0)
 		word := (
-			(code >= 97 and code <= 122)
-			or (code >= 65 and code <= 90)
-			or code == 95
+			(code >= 97 and code <= 122) or (code >= 65 and code <= 90) or code == 95
 		)
 		digit := code >= 48 and code <= 57
 		if not (word or digit or code == 45) { return false }
@@ -3116,16 +2870,12 @@ fn is_plain_key(key String) Bool {
 	if count <= 5 {
 		lower := key.lower()
 		if (
-			lower == "null"
-			or lower == "true"
-			or lower == "false"
-			or lower == "yes"
-			or lower == "no"
-			or lower == "on"
-			or lower == "off"
-			or lower == "y"
+			lower == "null" or lower == "true" or lower == "false" or lower == "yes"
+			or lower == "no" or lower == "on" or lower == "off" or lower == "y"
 			or lower == "n"
-		) { return false }
+		) {
+			return false
+		}
 	}
 
 	return true

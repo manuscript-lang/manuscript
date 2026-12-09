@@ -80,13 +80,12 @@ fn tree_of(root, dir String, ignored List[String]) Map[String, String] {
 
 		// Native builds write content-addressed objects under `.ms-cache/`,
 		// keyed by compiler build ID and host triple.
-		if found.path.starts_with(
-			".ms-cache/"
-		) or found.path.contains("/.ms-cache/") { continue }
+		if found.path.starts_with(".ms-cache/") or found.path.contains("/.ms-cache/") {
+			continue
+		}
 
 		files.add(
-			found.path.clone(),
-			normalize(text_of(read_file(path).wait().get()), dir),
+			found.path.clone(), normalize(text_of(read_file(path).wait().get()), dir)
 		)
 	}
 
@@ -113,9 +112,8 @@ fn execute(ms, case_dir String) Outcome {
 	work := canonicalize(f"{scratch.path()}/work").get()
 	if access(f"{case_dir}/input", 0).is_ok() {
 		copy(
-			f"{case_dir}/input",
-			work.clone(),
-			CopyOptions(recursive: true, replace: true),
+			f"{case_dir}/input", work.clone(),
+			CopyOptions(recursive: true, replace: true)
 		).get()
 	}
 
@@ -135,15 +133,13 @@ fn execute(ms, case_dir String) Outcome {
 		line => (line != "")
 	).map(line => line.clone())
 	out := run(
-		ms.clone(),
-		args,
-		RunOptions(cwd: work.clone(), timeout: seconds(120), input: input),
+		ms.clone(), args,
+		RunOptions(cwd: work.clone(), timeout: seconds(120), input: input)
 	).wait().get()
 	return Outcome(
 		stdout: normalize(text_of(out.stdout), work),
-		stderr: normalize(text_of(out.stderr), work),
-		status: out.exit_code,
-		files: tree_of(work, work, ignored),
+		stderr: normalize(text_of(out.stderr), work), status: out.exit_code,
+		files: tree_of(work, work, ignored)
 	)
 }
 
@@ -201,7 +197,9 @@ fn difference(case_dir String, outcome Outcome) String {
 	if stderr != outcome.stderr {
 		return stream_difference("stderr", stderr, outcome.stderr)
 	}
-	if expected_text(case_dir, "status") != f"{outcome.status}\n" { return f"status {outcome.status}" }
+	if expected_text(case_dir, "status") != f"{outcome.status}\n" {
+		return f"status {outcome.status}"
+	}
 
 	tree := f"{case_dir}/expected/tree"
 	var recorded = 0
@@ -215,7 +213,9 @@ fn difference(case_dir String, outcome Outcome) String {
 
 		seen := outcome.files.get(found.path)
 		if seen == null { return f"missing file {found.path}" }
-		if text_of(read_file(f"{tree}/{found.path}").wait().get()) != seen { return f"file {found.path} differs" }
+		if text_of(read_file(f"{tree}/{found.path}").wait().get()) != seen {
+			return f"file {found.path} differs"
+		}
 	}
 
 	if recorded != outcome.files.length() {
@@ -263,10 +263,11 @@ fn main() Int {
 		case_dir := f"{base}/{found.path.slice(0, found.path.length() - 5)}"
 		if not selected(case_dir, prefixes) { continue }
 		if (
-			mode == "record"
-			and only_missing
+			mode == "record" and only_missing
 			and access(f"{case_dir}/expected/status", 0).is_ok()
-		) { continue }
+		) {
+			continue
+		}
 
 		total += 1
 

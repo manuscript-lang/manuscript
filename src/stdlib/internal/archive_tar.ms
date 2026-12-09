@@ -265,10 +265,7 @@ fn header_prefix(data Bytes, start, format Int) Bytes {
 
 	if (
 		format == FORMAT_GNU
-		and not (
-			times_ok(data, start + 345, 12)
-			and times_ok(data, start + 357, 12)
-		)
+		and not (times_ok(data, start + 345, 12) and times_ok(data, start + 357, 12))
 	) {
 		p := parse_c_string(data, start + 345, PREFIX_FIELD)
 		if is_ascii(p) { return p }
@@ -319,10 +316,8 @@ fn pax_valid_record(key, value Bytes) Bool {
 	if key.is_empty() or bytes_has_byte(key, 61) { return false }
 
 	value_key := (
-		bytes_eq(key, "path".to_bytes())
-		or bytes_eq(key, "linkpath".to_bytes())
-		or bytes_eq(key, "uname".to_bytes())
-		or bytes_eq(key, "gname".to_bytes())
+		bytes_eq(key, "path".to_bytes()) or bytes_eq(key, "linkpath".to_bytes())
+		or bytes_eq(key, "uname".to_bytes()) or bytes_eq(key, "gname".to_bytes())
 	)
 	if value_key { return not bytes_has_byte(value, 0) }
 
@@ -354,9 +349,7 @@ fn parse_pax(s Bytes) List[PaxRecord]! {
 		if body_len == 0 or space_rel + 1 + body_len > rem {
 			return error(invalid_data())
 		}
-		if s.get(
-			space + body_len
-		).to_int() != 10 { return error(invalid_data()) }
+		if s.get(space + body_len).to_int() != 10 { return error(invalid_data()) }
 
 		rec_start := space + 1
 		rec_end := space + body_len
@@ -380,8 +373,7 @@ fn parse_pax(s Bytes) List[PaxRecord]! {
 		} else {
 			want_offset := sparse_seen % 2 == 0
 			if (
-				(want_offset and not is_off)
-				or (not want_offset and not is_num)
+				(want_offset and not is_off) or (not want_offset and not is_num)
 				or bytes_has_byte(value, 44)
 			) {
 				return error(invalid_data())
@@ -429,8 +421,7 @@ fn merge_record(var item TarItem, record PaxRecord) Bool {
 		return parse_dec(val).is_ok()
 	}
 	if (
-		bytes_eq(key, "atime".to_bytes())
-		or bytes_eq(key, "mtime".to_bytes())
+		bytes_eq(key, "atime".to_bytes()) or bytes_eq(key, "mtime".to_bytes())
 		or bytes_eq(key, "ctime".to_bytes())
 	) {
 		return parse_pax_time(val)
@@ -479,12 +470,7 @@ fn place_data(data Bytes, var r TarReader, var item TarItem, body_size Int) Void
 
 fn empty_tar_item() TarItem {
 	return TarItem(
-		name: Bytes([]),
-		typeflag: 0,
-		start: 0,
-		length: 0,
-		size: 0,
-		truncated: false,
+		name: Bytes([]), typeflag: 0, start: 0, length: 0, size: 0, truncated: false
 	)
 }
 
@@ -714,8 +700,7 @@ fn split_ustar(name Bytes) SplitUstar? {
 	}
 
 	return SplitUstar(
-		prefix: name.view(0, i).clone(),
-		suffix: name.view(i + 1, name.length()).clone(),
+		prefix: name.view(0, i).clone(), suffix: name.view(i + 1, name.length()).clone()
 	)
 }
 
@@ -781,19 +766,19 @@ fn pax_header_name(name Bytes) Bytes {
 
 			seg := part.view(start, i).clone()
 			start = i + 1
-			if seg.is_empty() or (seg.length() == 1 and seg.get(0).to_int() == 46) { continue }
+			if seg.is_empty() or (seg.length() == 1 and seg.get(0).to_int() == 46) {
+				continue
+			}
 
 			if (
-				seg.length() == 2
-				and seg.get(0).to_int() == 46
+				seg.length() == 2 and seg.get(0).to_int() == 46
 				and seg.get(1).to_int() == 46
 			) {
 				if not stack.is_empty() {
 					last := stack[stack.length() - 1]
 
 					if not (
-						last.length() == 2
-						and last.get(0).to_int() == 46
+						last.length() == 2 and last.get(0).to_int() == 46
 						and last.get(1).to_int() == 46
 					) {
 						void stack.pop()

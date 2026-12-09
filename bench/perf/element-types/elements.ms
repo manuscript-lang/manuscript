@@ -55,10 +55,7 @@ fn list_records() Int {
 	for i in 0..1000000 {
 		xs.append(
 			Event(
-				i,
-				i % 7,
-				f"an-event-name-over-sixteen-bytes-{i % 100}",
-				i % 13,
+				i, i % 7, f"an-event-name-over-sixteen-bytes-{i % 100}", i % 13
 			)
 		)
 	}
@@ -112,7 +109,9 @@ fn map_records() Int {
 		x = lcg(x)
 
 		k := x % 50000
-		if not m.contains(k) { m[k] = Event(k, 0, "an-event-name-over-sixteen-bytes", 0) }
+		if not m.contains(k) {
+			m[k] = Event(k, 0, "an-event-name-over-sixteen-bytes", 0)
+		}
 		m[k].score += i % 5
 	}
 

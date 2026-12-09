@@ -74,22 +74,14 @@ export type Ran {
 // Runs `program` without a shell, optionally in directory `cwd`, and captures both
 // streams as text.
 export fn capture(
-	program String,
-	arguments List[String],
-	input String = "",
-	cwd String? = null,
+	program String, arguments List[String], input String = "", cwd String? = null
 ) Ran {
 	if out := run(
-		program,
-		arguments,
-		RunOptions(input: input.to_bytes(), cwd: cwd.clone()),
+		program, arguments, RunOptions(input: input.to_bytes(), cwd: cwd.clone())
 	).wait() {
 		return Ran(
-			true,
-			out.exit_code,
-			out.stdout.decode_utf8() or "",
-			out.stderr.decode_utf8() or "",
-			out.max_resident_bytes,
+			true, out.exit_code, out.stdout.decode_utf8() or "",
+			out.stderr.decode_utf8() or "", out.max_resident_bytes
 		)
 	}
 	return Ran(false, 125, "", f"cannot start {program}\n")
@@ -180,9 +172,7 @@ export fn fixed(value Float, digits Int) String {
 	text := value.to_fixed(digits)
 	parts := text.split(".")
 	whole := parts[0].parse_int() or 0
-	head := if text.starts_with(
-		"-"
-	) and whole == 0 { "-0" } else { grouped(whole) }
+	head := if text.starts_with("-") and whole == 0 { "-0" } else { grouped(whole) }
 	if parts.length() == 1 { return head }
 
 	return f"{head}.{parts[1]}"
@@ -225,9 +215,8 @@ export fn ms_binary() String {
 export fn build_ms(dir, out String) Void! {
 	_stale := remove(f"{dir}/ms.lock")
 	ran := run_in(
-		dir,
-		ms_binary(),
-		["build", "ms.toml", "-o", out.clone().clone().clone().clone()],
+		dir, ms_binary(),
+		["build", "ms.toml", "-o", out.clone().clone().clone().clone()]
 	)
 	void must(f"ms build {dir}", ran)?
 }
@@ -241,13 +230,8 @@ export fn build_go(dir, out String) Void! {
 		dir,
 		go,
 		[
-			"build",
-			"-buildvcs=false",
-			"-trimpath",
-			"-ldflags=-s -w -buildid=",
-			"-o",
-			out.clone().clone().clone().clone(),
-			".",
+			"build", "-buildvcs=false", "-trimpath", "-ldflags=-s -w -buildid=", "-o",
+			out.clone().clone().clone().clone(), "."
 		],
 	)
 	void must(f"go build {dir}", ran)?
@@ -298,9 +282,7 @@ export fn options(args, known, required List[String]) Map[String, String]! {
 	}
 
 	for name in required {
-		if not found.contains(
-			name
-		) { return invalid(f"--{name} is required") }
+		if not found.contains(name) { return invalid(f"--{name} is required") }
 	}
 	return ok(found)
 }
@@ -414,10 +396,8 @@ export fn run_inherit(dir, program String, arguments List[String]) Int {
 		program,
 		arguments,
 		SpawnOptions(
-			stdin: Stdio.Null,
-			stdout: Stdio.Inherit,
-			stderr: Stdio.Inherit,
-			cwd: dir.clone(),
+			stdin: Stdio.Null, stdout: Stdio.Inherit, stderr: Stdio.Inherit,
+			cwd: dir.clone()
 		),
 	) {
 		code = child.wait().get_or(125)

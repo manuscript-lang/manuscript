@@ -56,9 +56,7 @@ type SupervisorState {
 }
 
 fn feed_frames(
-	var input ReadStream[Bytes],
-	var out WriteStream[Event],
-	source Int,
+	var input ReadStream[Bytes], var out WriteStream[Event], source Int
 ) Void! {
 	var reader = FrameReader()
 
@@ -258,9 +256,7 @@ fn write_frame(var out WriteStream[Bytes], body String) Void {
 }
 
 fn start_worker(
-	var state SupervisorState,
-	events Pipe[Event],
-	var readers List[Promise[Void]],
+	var state SupervisorState, events Pipe[Event], var readers List[Promise[Void]]
 ) Subprocess! {
 	options := SpawnOptions(stderr: Stdio.Inherit, env: {"MS_LSP_WORKER": "1"})
 	child := spawn(state.exe.clone(), ["lsp"], options)?
@@ -286,8 +282,7 @@ fn replay_state(var state SupervisorState, var to_worker WriteStream[Bytes]) Voi
 	write_frame(to_worker, make_replay_initialize(init_raw))
 	if state.initialized {
 		write_frame(
-			to_worker,
-			"{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{}}",
+			to_worker, "{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{}}"
 		)
 	}
 
@@ -301,9 +296,7 @@ fn replay_state(var state SupervisorState, var to_worker WriteStream[Bytes]) Voi
 }
 
 fn on_client(
-	var state SupervisorState,
-	body String,
-	var worker_in List[WriteStream[Bytes]],
+	var state SupervisorState, body String, var worker_in List[WriteStream[Bytes]]
 ) Void {
 	parsed := parse[JsonValue](body)
 
@@ -339,9 +332,7 @@ fn on_client(
 }
 
 fn on_worker(
-	var state SupervisorState,
-	body String,
-	var client_out WriteStream[Bytes],
+	var state SupervisorState, body String, var client_out WriteStream[Bytes]
 ) Void {
 	parsed := parse[JsonValue](body)
 
@@ -384,8 +375,7 @@ export fn supervise() Int {
 
 	env := environment().get_or(Map[String, String]())
 	var state = SupervisorState(
-		exe: info.get().executable.clone(),
-		log: env.contains("MS_LSP_LOG"),
+		exe: info.get().executable.clone(), log: env.contains("MS_LSP_LOG")
 	)
 	var events = pipe[Event](64)
 	var readers = List[Promise[Void]]()

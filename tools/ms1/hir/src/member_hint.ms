@@ -138,9 +138,7 @@ fn payload_hint(cx Checker, ty UInt32, member String, on_field Bool) String? {
 	} else {
 		cx.result_ok(ty)
 	}
-	if not member_names(cx, payload).contains(
-		member
-	) { return null }
+	if not member_names(cx, payload).contains(member) { return null }
 
 	kind := if optional { "a nullable" } else { "a Result" }
 	head := f"; the value is {kind} of {type_show(cx.hir, payload)}, which has {member}"
@@ -178,8 +176,7 @@ fn habit_before_payload(cx Checker, ty UInt32, member String) String? {
 	) {
 		fix = "read a nullable with `x or default` or `if x != null { ... }`"
 	} else if (
-		optional
-		and ["map_or", "is_some_and", "flatten", "filter"].contains(member)
+		optional and ["map_or", "is_some_and", "flatten", "filter"].contains(member)
 	) {
 		fix = "test a nullable with `if x != null { ... }` or give it a default with `x or default`"
 	} else if (
@@ -254,9 +251,7 @@ fn snake_case(name String) String {
 fn synonym_hint(member String, names List[String]) String? {
 	var found = List[String]()
 	snake := snake_case(member)
-	if snake != member and names.contains(
-		snake
-	) { found.append(snake) }
+	if snake != member and names.contains(snake) { found.append(snake) }
 	for alternative in synonyms_of(member) {
 		if names.contains(alternative) {
 			found.append(alternative)
@@ -271,10 +266,7 @@ fn synonym_hint(member String, names List[String]) String? {
 // The renames and habits that follow the payload hint: `some`/`every`, `Map.set`, then
 // synonyms.
 fn habit_after_payload(
-	cx Checker,
-	ty UInt32,
-	member String,
-	names List[String],
+	cx Checker, ty UInt32, member String, names List[String]
 ) String? {
 	collection := is_list_ty(ty) or is_map_ty(ty) or is_set_ty(ty)
 
@@ -337,18 +329,14 @@ fn declaring_interface(cx Checker, shown, member String) String? {
 }
 
 fn is_bounded_type_variable(cx Checker, ty UInt32) Bool {
-	if not is_struct_ty(ty) or cx.is_free_type_variable(
-		ty
-	) { return false }
+	if not is_struct_ty(ty) or cx.is_free_type_variable(ty) { return false }
 
 	sid := struct_idx(ty)
 	if sid < 0 or sid >= cx.hir.structs.length() { return false }
 
 	st := cx.hir.structs[sid]
 	return (
-		st.is_iface
-		and not st.unbounded
-		and sid < cx.struct_decl_nodes.length()
+		st.is_iface and not st.unbounded and sid < cx.struct_decl_nodes.length()
 		and cx.struct_decl_nodes[sid] == AST_NONE
 	)
 }
@@ -402,9 +390,7 @@ export fn set_members_all_have(var cx Checker, ty UInt32, member String) Bool {
 		}
 	}
 
-	if leaves.is_empty() or not cx.type_sets.contains(
-		bounds[0]
-	) { return false }
+	if leaves.is_empty() or not cx.type_sets.contains(bounds[0]) { return false }
 
 	for leaf in leaves {
 		mty := cx.resolve_type(leaf)
@@ -420,12 +406,8 @@ export fn set_members_all_have(var cx Checker, ty UInt32, member String) Bool {
 }
 
 export fn report_unknown_member(
-	var cx Checker,
-	move span Span,
-	ty UInt32,
-	member String,
-	on_field Bool = false,
-	unmet String = "",
+	var cx Checker, move span Span, ty UInt32, member String, on_field Bool = false,
+	unmet String = ""
 ) Void {
 	if cx.has_error_ty(ty) { return }
 	if set_members_all_have(cx, ty, member) { return }
@@ -434,9 +416,7 @@ export fn report_unknown_member(
 
 	if removed != null {
 		cx.report(
-			span,
-			"MS3000",
-			f"a nullable has no method `{member}`; write `{removed}`",
+			span, "MS3000", f"a nullable has no method `{member}`; write `{removed}`"
 		)
 		return
 	}
@@ -464,7 +444,9 @@ export fn report_unknown_member(
 
 		if near != null {
 			hint = f"; did you mean '{near}'?"
-			if names.distinct().length() <= 40 { hint = f"{hint}{available_members(names, member)}" }
+			if names.distinct().length() <= 40 {
+				hint = f"{hint}{available_members(names, member)}"
+			}
 		} else if not names.is_empty() and ty != TY_VOID {
 			hint = available_members(names, member)
 		} else if cx.is_free_type_variable(ty) {
@@ -479,7 +461,9 @@ export fn report_unknown_member(
 
 	// An operation that returns its Result directly has nothing to wait for.
 	waits := is_result_ty(ty) and member == "wait"
-	if waits { hint = f"{hint}; this call returns its Result directly, not a Promise, so drop `.wait()`" }
+	if waits {
+		hint = f"{hint}; this call returns its Result directly, not a Promise, so drop `.wait()`"
+	}
 
 	source := if span.file.to_int() < cx.sources.length() {
 		cx.sources[span.file.to_int()].clone()
@@ -488,9 +472,7 @@ export fn report_unknown_member(
 	}
 	after_name := span.start.to_int() + member.length()
 	bare_call := (
-		waits
-		and span.start > 0
-		and after_name + 2 <= source.length()
+		waits and span.start > 0 and after_name + 2 <= source.length()
 		and source.slice(after_name, after_name + 2) == "()"
 	)
 	emit_point_resolution(
@@ -512,24 +494,15 @@ export fn report_unknown_member(
 // MS2001 for `Type.case` (`call` false) or `Type.case(...)` where the enum has no such
 // case: its cases are listed, and a bare name adds that a payload case needs the call.
 export fn report_unknown_case(
-	var cx Checker,
-	move span Span,
-	enum_name,
-	case_name String,
-	cases List[String],
-	call Bool,
+	var cx Checker, move span Span, enum_name, case_name String, cases List[String],
+	call Bool
 ) Void {
 	kind := if call { "unknown alternative case" } else { "unknown or non-nullary alternative case" }
 	tail := if call { "" } else { " (cases with payloads need call syntax)" }
 	emit_point_resolution(
-		cx,
-		span.file,
-		span.start,
-		"MS2001",
+		cx, span.file, span.start, "MS2001",
 		f"{kind} {case_name} of {enum_name}; cases: {suggest_list(cases, 12)}{tail}",
-		false,
-		Span(0, 0, 0),
-		"",
+		false, Span(0, 0, 0), ""
 	)
 }
 
@@ -537,14 +510,10 @@ export fn report_unknown_case(
 // that name is in scope (no local, constant or function): the name of a type is not a
 // value, so what follows it can only be an enum case.
 export fn type_named_before_member(var cx Checker, name String) UInt32? {
-	if cx.locals.get(
-		name
-	) != null { return null }
+	if cx.locals.get(name) != null { return null }
 	if cx.fn_id(name) != null { return null }
 	if cx.scopes[cx.scope_mod].consts.get(name) != null { return null }
-	if cx.scopes[cx.scope_mod].const_exprs.get(
-		name
-	) != null { return null }
+	if cx.scopes[cx.scope_mod].const_exprs.get(name) != null { return null }
 	if name == "Nullable" { return make_nullable_ty(TY_INT) }
 
 	owner := cx.resolve_type(name)
@@ -555,17 +524,10 @@ export fn type_named_before_member(var cx Checker, name String) UInt32? {
 // enum with that case: a type with no cases has no static members, an interface or
 // nullable is not an alternative, and any other type is followed only by a case.
 export fn report_type_member(
-	var cx Checker,
-	move span Span,
-	owner UInt32,
-	name,
-	member String,
-	call Bool,
+	var cx Checker, move span Span, owner UInt32, name, member String, call Bool
 ) Void {
 	primitive := (
-		is_int_type(owner)
-		or is_float_type(owner)
-		or owner == TY_STRING
+		is_int_type(owner) or is_float_type(owner) or owner == TY_STRING
 		or owner == TY_BOOL
 	)
 	has_cases := is_enum_ty(owner)
@@ -585,25 +547,14 @@ export fn report_type_member(
 	}
 
 	emit_point_resolution(
-		cx,
-		span.file,
-		span.start,
-		"MS2001",
-		text,
-		false,
-		Span(0, 0, 0),
-		"",
+		cx, span.file, span.start, "MS2001", text, false, Span(0, 0, 0), ""
 	)
 }
 
 // MS2001 for an arm that names a lowercase binding where the matched enum has no such
 // case: only a nullable's arm binds its payload with a lone name.
 export fn report_binding_not_a_case(
-	var cx Checker,
-	move span Span,
-	name,
-	enum_name String,
-	cases List[String],
+	var cx Checker, move span Span, name, enum_name String, cases List[String]
 ) Void {
 	emit_point_resolution(
 		cx,
@@ -620,21 +571,14 @@ export fn report_binding_not_a_case(
 // MS2001 for an arm over a nullable that names a case it does not have (`Some(v)`,
 // `None`); a close name is suggested.
 export fn report_unknown_optional_case(
-	var cx Checker,
-	move span Span,
-	name String,
+	var cx Checker, move span Span, name String
 ) Void {
 	close := suggest_closest(name, ["null", "some"])
 	hint := if close == null { "" } else { f"; did you mean '{close or ""}'?" }
 	emit_point_resolution(
-		cx,
-		span.file,
-		span.start,
-		"MS2001",
-		f"unknown case {name} of Nullable; cases: null, some{hint}",
-		false,
-		Span(0, 0, 0),
-		"",
+		cx, span.file, span.start, "MS2001",
+		f"unknown case {name} of Nullable; cases: null, some{hint}", false,
+		Span(0, 0, 0), ""
 	)
 }
 

@@ -9,28 +9,22 @@ import (
 // and a seed.
 test "sorting keeps every element" {
 	check(
-		"same elements",
-		lists(ints(-50, 50)),
-		xs => expect_equal(insertion_sort(xs).length(), xs.length()),
+		"same elements", lists(ints(-50, 50)),
+		xs => expect_equal(insertion_sort(xs).length(), xs.length())
 	)?
 }
 
 test "sorting is idempotent" {
 	check(
-		"idempotent",
-		lists(ints(-50, 50)),
-		xs => expect_equal(
-			insertion_sort(insertion_sort(xs)),
-			insertion_sort(xs),
-		),
+		"idempotent", lists(ints(-50, 50)),
+		xs => expect_equal(insertion_sort(insertion_sort(xs)), insertion_sort(xs))
 	)?
 }
 
 test "sorted output is ordered" {
 	check(
-		"ordered",
-		lists(ints(-50, 50)),
-		xs => expect_true(is_ordered(insertion_sort(xs))),
+		"ordered", lists(ints(-50, 50)),
+		xs => expect_true(is_ordered(insertion_sort(xs)))
 	)?
 }
 

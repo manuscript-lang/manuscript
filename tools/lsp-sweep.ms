@@ -54,9 +54,7 @@ type Probe {
 
 fn is_word_byte(b UInt8) Bool {
 	return (
-		(b >= 97 and b <= 122)
-		or (b >= 65 and b <= 90)
-		or (b >= 48 and b <= 57)
+		(b >= 97 and b <= 122) or (b >= 65 and b <= 90) or (b >= 48 and b <= 57)
 		or b == 95
 	)
 }
@@ -86,9 +84,7 @@ fn probes_of(module, text String) List[Probe] {
 		var at = 0
 		var ascii = true
 		for i in 0..count {
-			if bytes.get(
-				i
-			) >= 128 { ascii = false }
+			if bytes.get(i) >= 128 { ascii = false }
 		}
 		if not ascii { continue }
 
@@ -119,19 +115,13 @@ fn probes_of(module, text String) List[Probe] {
 
 				word := line.slice(start, at)
 				is_prefix := (
-					(word == "f" or word == "r")
-					and at < count
-					and bytes.get(at) == 34
+					(word == "f" or word == "r") and at < count and bytes.get(at) == 34
 				)
 				if not skipped.contains(word) and not is_prefix {
-					found.append(
-						Probe(
-							module: module.clone(),
-							line: line_number - 1,
-							column: start,
-							word: word.clone(),
-						)
-					)
+					found.append(Probe(
+						module: module.clone(), line: line_number - 1, column: start,
+						word: word.clone()
+					))
 				}
 			} else if is_word_byte(b) {
 				while at < count and is_word_byte(bytes.get(at)) { at += 1 }
@@ -159,11 +149,7 @@ fn uri_of(module String) String {
 
 fn request(id Int, method, uri String, probe Probe) String {
 	where := (
-		"{\"line\":"
-		+ f"{probe.line}"
-		+ ",\"character\":"
-		+ f"{probe.column}"
-		+ "}"
+		"{\"line\":" + f"{probe.line}" + ",\"character\":" + f"{probe.column}" + "}"
 	)
 	return frame(
 		"{\"jsonrpc\":\"2.0\",\"id\":"
@@ -259,10 +245,7 @@ fn main() Int {
 
 	for module in swept {
 		text := (
-			read_file(
-				f"{root}/src/stdlib/{module}"
-			).wait().get().decode_utf8()
-			or ""
+			read_file(f"{root}/src/stdlib/{module}").wait().get().decode_utf8() or ""
 		).clone()
 		lines := text.split("\n").map(line => line.clone())
 		sources.add(module.clone(), lines.clone())
@@ -270,21 +253,17 @@ fn main() Int {
 	}
 
 	var parts = List[String]()
-	parts.append(
-		frame(
-			"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"rootUri\":\"file://"
-			+ root
-			+ "\",\"capabilities\":{}}}"
-		)
-	)
+	parts.append(frame(
+		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"rootUri\":\"file://"
+		+ root
+		+ "\",\"capabilities\":{}}}"
+	))
 	for module in swept {
-		parts.append(
-			frame(
-				"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\""
-				+ uri_of(module)
-				+ "\",\"languageId\":\"manuscript\",\"version\":1,\"text\":\"\"}}}"
-			)
-		)
+		parts.append(frame(
+			"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\""
+			+ uri_of(module)
+			+ "\",\"languageId\":\"manuscript\",\"version\":1,\"text\":\"\"}}}"
+		))
 	}
 
 	var id = 1
@@ -297,9 +276,8 @@ fn main() Int {
 	}
 
 	finished := run(
-		ms,
-		["lsp"],
-		RunOptions(input: parts.join("").to_bytes(), timeout: seconds(3000)),
+		ms, ["lsp"],
+		RunOptions(input: parts.join("").to_bytes(), timeout: seconds(3000))
 	).wait()
 
 	if not finished.is_ok() {

@@ -36,9 +36,7 @@ export fn msstd_process_change_directory(path String) Void! {
 }
 
 export fn msstd_process_environment_is_set(name String) Bool {
-	if name.contains(
-		"="
-	) or name.contains("\u{0}") { return false }
+	if name.contains("=") or name.contains("\u{0}") { return false }
 
 	if cname := c_str(name) {
 		if buf := c_memory[UInt8](1024) {
@@ -65,9 +63,7 @@ export fn msstd_process_set_environment(name String, value String?) Void! {
 
 		cval := c_str(value)?
 		return msstd_uv_fail(
-			uv_os_setenv(cname.pointer(), cval.pointer()).to_int(),
-			"setenv",
-			name,
+			uv_os_setenv(cname.pointer(), cval.pointer()).to_int(), "setenv", name
 		)
 	}
 

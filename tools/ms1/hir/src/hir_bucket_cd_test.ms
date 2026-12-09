@@ -12,17 +12,10 @@ import (
 
 fn check_src(src String) HirModule {
 	graph := ProjectGraph(
-		modules: [
-			Module(
-				id: 0,
-				path: "main.ms",
-				source: src.clone(),
-				ast: parse(0, src),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: false,
-			)
-		],
+		modules: [Module(
+			id: 0, path: "main.ms", source: src.clone(), ast: parse(0, src), deps: [],
+			spec_to_dep: Map[String, UInt32](), is_stdlib: false
+		)],
 		topo_order: [0],
 		path_to_id: Map[String, UInt32](),
 		diags: [],
@@ -49,21 +42,16 @@ test "generic inference reports shape mismatch, conflict, open error callback, a
 	conflict := check_src(
 		"fn f[T](second T, first T?) Void => return\nfn g() Void => f(first: 4, second: \"x\")\n"
 	)
-	expect_true(
-		conflict.diags.any(
-			d => (
-				d.code == "MS3080"
-				and d.message.contains("conflicting generic inference")
-			)
+	expect_true(conflict.diags.any(
+		d => (
+			d.code == "MS3080" and d.message.contains("conflicting generic inference")
 		)
-	)?
-	expect_true(
-		conflict.diags.any(
-			d => d.code == "MS3001" and d.message.contains(
-				"expected Int, found String"
-			)
+	))?
+	expect_true(conflict.diags.any(
+		d => d.code == "MS3001" and d.message.contains(
+			"expected Int, found String"
 		)
-	)?
+	))?
 
 	open_cb := check_src(
 		"fn run[T](op fn() T!) Bool => op().is_error()\nfn g() Void { void run(() => error(Error(\"x\"))) }\n"
@@ -81,21 +69,14 @@ test "invalid self-bound, prelude interface hint, bounded var hint, and nested S
 	self_bound := check_src(
 		"interface Named { fn name() String }\ntype Box[Named Named] { cause Named }\nfn Box[Named].name() String => self.cause.name()\n"
 	)
-	expect_true(
-		self_bound.diags.any(
-			d => (
-				d.code == "MS3000"
-				and d.message.contains("resolves to a type parameter")
-			)
+	expect_true(self_bound.diags.any(
+		d => (
+			d.code == "MS3000" and d.message.contains("resolves to a type parameter")
 		)
-	)?
-	expect_true(
-		self_bound.diags.any(
-			d => d.code == "MS2001" and d.message.contains(
-				"Named has no bound"
-			)
-		)
-	)?
+	))?
+	expect_true(self_bound.diags.any(
+		d => d.code == "MS2001" and d.message.contains("Named has no bound")
+	))?
 
 	clonable := check_src("fn copy[T](x T) T { return x.clone() }\n")
 	expect_equal(clonable.diags.length(), 1)?

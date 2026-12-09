@@ -71,9 +71,8 @@ test "a function that calls itself gets the check and a grow shim" {
 test "a call cycle is checked in every member, and equal signatures share one frame record" {
 	var mir = MirModule(
 		funcs: [
-			forwarding("even", MIR_TY_INT, 1),
-			forwarding("odd", MIR_TY_INT, 0),
-			forwarding("name", MIR_TY_STRING, 2),
+			forwarding("even", MIR_TY_INT, 1), forwarding("odd", MIR_TY_INT, 0),
+			forwarding("name", MIR_TY_STRING, 2)
 		]
 	)
 	expect_true(insert_stack_checks(mir))?
@@ -93,17 +92,11 @@ test "a function with a large frame is checked, and a very large one splits into
 	var mir = MirModule(
 		funcs: [
 			sized_frame("mid", MIR_TY_STRUCT_BASE),
-			sized_frame("huge", MIR_TY_STRUCT_BASE + 1),
+			sized_frame("huge", MIR_TY_STRUCT_BASE + 1)
 		],
 		structs: [
-			MirStruct(
-				name: "Mid",
-				field_types: [MIR_TY_INT].repeated(1500),
-			),
-			MirStruct(
-				name: "Wide",
-				field_types: [MIR_TY_INT].repeated(3000),
-			),
+			MirStruct(name: "Mid", field_types: [MIR_TY_INT].repeated(1500)),
+			MirStruct(name: "Wide", field_types: [MIR_TY_INT].repeated(3000))
 		],
 	)
 	expect_true(insert_stack_checks(mir))?
@@ -128,8 +121,7 @@ fn tower(levels, width Int) MirModule {
 	return MirModule(
 		funcs: [
 			sized_frame(
-				"top",
-				MIR_TY_STRUCT_BASE + ((levels - 1).to_uint32() or 0),
+				"top", MIR_TY_STRUCT_BASE + ((levels - 1).to_uint32() or 0)
 			)
 		],
 		structs: structs,
@@ -147,9 +139,7 @@ test "a record value held in the frame counts its memory, not one word" {
 	// value's own memory (4 words) and the word that names it.
 	mir := MirModule(
 		funcs: [leaf(MIR_TY_STRUCT_BASE)],
-		structs: [
-			MirStruct(name: "Quad", field_types: [MIR_TY_INT].repeated(4))
-		],
+		structs: [MirStruct(name: "Quad", field_types: [MIR_TY_INT].repeated(4))]
 	)
 	expect_equal(frame_bound(mir, mir.funcs[0]), 32 + 8 + 32)?
 }
@@ -159,18 +149,13 @@ test "a boxed enum is one word wherever it is held" {
 		funcs: [sized_frame("holder", MIR_TY_STRUCT_BASE)],
 		structs: [
 			MirStruct(
-				name: "Holder",
-				field_types: [MIR_TY_ENUM_BASE, MIR_TY_ENUM_BASE],
+				name: "Holder", field_types: [MIR_TY_ENUM_BASE, MIR_TY_ENUM_BASE]
 			)
 		],
-		enums: [
-			MirEnum(
-				name: "Tree",
-				boxed: true,
-				case_flat_offsets: [0],
-				flat_field_types: [MIR_TY_ENUM_BASE, MIR_TY_ENUM_BASE],
-			)
-		],
+		enums: [MirEnum(
+			name: "Tree", boxed: true, case_flat_offsets: [0],
+			flat_field_types: [MIR_TY_ENUM_BASE, MIR_TY_ENUM_BASE]
+		)],
 	)
 
 	// Two words for the two pointers, one for the function's constant.
@@ -181,12 +166,9 @@ test "a boxed optional is one word wherever it is held" {
 	// `type Node { next Node? }`: the optional of the record itself is one pointer.
 	var mir = MirModule(
 		funcs: [sized_frame("node", MIR_TY_STRUCT_BASE)],
-		structs: [
-			MirStruct(
-				name: "Node",
-				field_types: [MIR_TY_NULLABLE_BASE + MIR_TY_STRUCT_BASE],
-			)
-		],
+		structs: [MirStruct(
+			name: "Node", field_types: [MIR_TY_NULLABLE_BASE + MIR_TY_STRUCT_BASE]
+		)],
 		boxed_opts: [MIR_TY_STRUCT_BASE],
 	)
 
@@ -200,8 +182,7 @@ test "insert_stack_checks keeps owners_marked true after appending frame structs
 
 	var mir = MirModule(
 		funcs: [forwarding("wide", MIR_TY_STRUCT_BASE, 0)],
-		structs: [MirStruct(name: "Wide", field_types: fields)],
-		owns_structs: [true],
+		structs: [MirStruct(name: "Wide", field_types: fields)], owns_structs: [true]
 	)
 	expect_true(insert_stack_checks(mir))?
 	expect_true(mir.structs.length() > 1)?

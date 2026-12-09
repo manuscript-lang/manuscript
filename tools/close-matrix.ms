@@ -84,14 +84,13 @@ type Construct {
 
 fn shapes() List[Shape] {
 	return [
-		Shape("bare", "Marker", "mk(@ID@)"),
-		Shape("optional", "Marker?", "mk(@ID@)"),
+		Shape("bare", "Marker", "mk(@ID@)"), Shape("optional", "Marker?", "mk(@ID@)"),
 		Shape("list", "List[Marker]", "[mk(@ID@)]"),
 		Shape("record", "Holder", "Holder(mk(@ID@))"),
 		Shape("result", "Marker!Error", "ok(mk(@ID@))"),
 		Shape("map", "Map[Int, Marker]", "mk_map(@ID@)"),
 		Shape("enum", "Slot", "Full(mk(@ID@))"),
-		Shape("nested", "List[Marker?]", "mk_nested(@ID@)"),
+		Shape("nested", "List[Marker?]", "mk_nested(@ID@)")
 	]
 }
 
@@ -107,9 +106,8 @@ fn constructs() List[Construct] {
 	return [
 		c("scope_end", "", "x @TY@ := @M1@\n    see(x)"),
 		c(
-			"early_return",
-			"",
-			"x @TY@ := @M1@\n    if flag() {\n        return ok()\n    }\n    see(x)",
+			"early_return", "",
+			"x @TY@ := @M1@\n    if flag() {\n        return ok()\n    }\n    see(x)"
 		),
 		c("try_error", "", "x @TY@ := @M1@\n    fail()?\n    see(x)"),
 		c(
@@ -133,9 +131,8 @@ fn constructs() List[Construct] {
 			"for i in 0..3 {\n        x @TY@ := @M1@\n        fail()?\n        see(x)\n    }",
 		),
 		c(
-			"nested_scope",
-			"",
-			"if flag() {\n        x @TY@ := @M1@\n        see(x)\n    }",
+			"nested_scope", "",
+			"if flag() {\n        x @TY@ := @M1@\n        see(x)\n    }"
 		),
 		c(
 			"loop_condition_try",
@@ -168,24 +165,19 @@ fn constructs() List[Construct] {
 			"for i in 0..2 {\n        x @TY@ := @M1@\n        if flag() {\n            return ok()\n        }\n        see(x)\n    }",
 		),
 		c(
-			"two_locals_try",
-			"",
-			"x @TY@ := @M1@\n    y @TY@ := @M2@\n    fail()?\n    see(x)\n    see(y)",
+			"two_locals_try", "",
+			"x @TY@ := @M1@\n    y @TY@ := @M2@\n    fail()?\n    see(x)\n    see(y)"
 		),
 		c(
-			"boxed",
-			"type Box {\n    v @TY@\n}",
-			"b := Box(@M1@)\n    fail()?\n    see(b.v)",
+			"boxed", "type Box {\n    v @TY@\n}",
+			"b := Box(@M1@)\n    fail()?\n    see(b.v)"
 		),
 		c(
-			"boxed_overwrite",
-			"type Box {\n    v @TY@\n}",
-			"var b = Box(@M1@)\n    b.v = @M2@\n    see(b.v)",
+			"boxed_overwrite", "type Box {\n    v @TY@\n}",
+			"var b = Box(@M1@)\n    b.v = @M2@\n    see(b.v)"
 		),
 		c(
-			"in_list",
-			"",
-			"xs List[@TY@] := [@M1@, @M2@]\n    fail()?\n    see_all(xs)",
+			"in_list", "", "xs List[@TY@] := [@M1@, @M2@]\n    fail()?\n    see_all(xs)"
 		),
 		c(
 			"cancel_borrowed",
@@ -209,9 +201,7 @@ fn constructs() List[Construct] {
 		),
 		c("fn_value_temporary", "", "f := see\n    f(@M1@)"),
 		c(
-			"fn_value_lambda",
-			"",
-			"f := fn(v @TY@) Void { see(v) }\n    f(@M1@)",
+			"fn_value_lambda", "", "f := fn(v @TY@) Void { see(v) }\n    f(@M1@)"
 		),
 		c("fn_value_named", "", "f := see\n    x @TY@ := @M1@\n    f(x)"),
 		c(
@@ -232,17 +222,15 @@ fn constructs() List[Construct] {
 		c(
 			"two_resources_try",
 			"fn both(move a @TY@, move b @TY@, n Int) Void { return }",
-			"both(@M1@, @M2@, fail_int()?)",
+			"both(@M1@, @M2@, fail_int()?)"
 		),
 		c(
-			"generic_later_try",
-			"fn gboth[X](move a X, n Int) Void { return }",
-			"gboth[@TY@](@M1@, fail_int()?)",
+			"generic_later_try", "fn gboth[X](move a X, n Int) Void { return }",
+			"gboth[@TY@](@M1@, fail_int()?)"
 		),
 		c(
-			"generic_to_optional",
-			"fn opt_of[X](move x X) X? { return x }",
-			"r := opt_of[@TY@](@M1@)\n    if r != null {\n        return ok()\n    }",
+			"generic_to_optional", "fn opt_of[X](move x X) X? { return x }",
+			"r := opt_of[@TY@](@M1@)\n    if r != null {\n        return ok()\n    }"
 		),
 		c(
 			"generic_to_optional_named",
@@ -250,9 +238,8 @@ fn constructs() List[Construct] {
 			"x @TY@ := @M1@\n    r := opt_of[@TY@](x)\n    if r != null {\n        return ok()\n    }",
 		),
 		c(
-			"generic_to_list",
-			"fn list_of[X](move x X) List[X] { return [x] }",
-			"r := list_of[@TY@](@M1@)\n    fail()?\n    see_all(r)",
+			"generic_to_list", "fn list_of[X](move x X) List[X] { return [x] }",
+			"r := list_of[@TY@](@M1@)\n    fail()?\n    see_all(r)"
 		),
 		c(
 			"generic_to_result",
@@ -260,28 +247,19 @@ fn constructs() List[Construct] {
 			"r := res_of[@TY@](@M1@)\n    fail()?\n    if r.is_ok() {\n        return ok()\n    }",
 		),
 		only(
-			"interface_param",
-			"bare",
-			"fn via(move c Closeable) Void { return }",
-			"via(@M1@)",
+			"interface_param", "bare", "fn via(move c Closeable) Void { return }",
+			"via(@M1@)"
 		),
 		only(
-			"interface_param_later_try",
-			"bare",
-			"fn via(move c Closeable, n Int) Void { return }",
-			"via(@M1@, fail_int()?)",
+			"interface_param_later_try", "bare",
+			"fn via(move c Closeable, n Int) Void { return }", "via(@M1@, fail_int()?)"
 		),
 		only(
-			"bounded_generic",
-			"bare",
-			"fn gen[X Closeable](move x X) Void { return }",
-			"gen(@M1@)",
+			"bounded_generic", "bare", "fn gen[X Closeable](move x X) Void { return }",
+			"gen(@M1@)"
 		),
 		only(
-			"destructure",
-			"record",
-			"",
-			"{m} := @M1@\n    fail()?\n    see_marker(m)",
+			"destructure", "record", "", "{m} := @M1@\n    fail()?\n    see_marker(m)"
 		),
 		only(
 			"match_enum_return",
@@ -297,21 +275,18 @@ fn constructs() List[Construct] {
 		),
 		c("reassign", "", "var x @TY@ = @M1@\n    x = @M2@\n    see(x)"),
 		c(
-			"reassign_branch",
-			"",
-			"var x @TY@ = @M1@\n    if flag() {\n        x = @M2@\n    }\n    see(x)",
+			"reassign_branch", "",
+			"var x @TY@ = @M1@\n    if flag() {\n        x = @M2@\n    }\n    see(x)"
 		),
 		c("argument_temporary", "", "see(@M1@)"),
 		c("argument_named", "", "x @TY@ := @M1@\n    see(x)\n    see(x)"),
 		c(
-			"two_arguments_try",
-			"fn two(move a @TY@, n Int) Void { return }",
-			"two(@M1@, fail_int()?)",
+			"two_arguments_try", "fn two(move a @TY@, n Int) Void { return }",
+			"two(@M1@, fail_int()?)"
 		),
 		c(
-			"returned_whole",
-			"fn give() @TY@ {\n    x @TY@ := @M1@\n    return x\n}",
-			"y := give()\n    see(y)",
+			"returned_whole", "fn give() @TY@ {\n    x @TY@ := @M1@\n    return x\n}",
+			"y := give()\n    see(y)"
 		),
 		c(
 			"returned_conditional",
@@ -319,67 +294,52 @@ fn constructs() List[Construct] {
 			"y := give(flag())\n    see(y)",
 		),
 		c(
-			"returned_temporary",
-			"fn give() @TY@ {\n    return @M1@\n}",
-			"y := give()\n    see(y)",
+			"returned_temporary", "fn give() @TY@ {\n    return @M1@\n}",
+			"y := give()\n    see(y)"
 		),
 		c("generic_pass_temporary", "", "pass[@TY@](@M1@)"),
 		c("generic_pass_named", "", "x @TY@ := @M1@\n    pass(x)"),
 		c("generic_ident_temporary", "", "y @TY@ := ident(@M1@)\n    see(y)"),
 		c(
-			"generic_ident_named",
-			"",
-			"x @TY@ := @M1@\n    y := ident(x)\n    see(y)",
+			"generic_ident_named", "", "x @TY@ := @M1@\n    y := ident(x)\n    see(y)"
 		),
 		c("discard_underscore", "", "_ @TY@ := @M1@"),
 		c(
-			"closure_borrow",
-			"",
-			"x @TY@ := @M1@\n    f := () => see(x)\n    f()",
+			"closure_borrow", "", "x @TY@ := @M1@\n    f := () => see(x)\n    f()"
 		),
 		c(
 			"closure_escape",
 			"fn make() fn() Void {\n    x @TY@ := @M1@\n    return () => see(x)\n}",
-			"f := make()\n    f()",
+			"f := make()\n    f()"
 		),
 		c(
 			"closure_escape_unused",
 			"fn make() fn() Void {\n    x @TY@ := @M1@\n    return () => see(x)\n}",
-			"f := make()\n    f()",
+			"f := make()\n    f()"
 		),
 		c(
-			"promise_capture",
-			"",
-			"x @TY@ := @M1@\n    p := promise(() => seeok(x))\n    p.wait()?",
+			"promise_capture", "",
+			"x @TY@ := @M1@\n    p := promise(() => seeok(x))\n    p.wait()?"
 		),
 		c(
-			"promise_result",
-			"fn produce() @TY@! { return ok(@M1@) }",
-			"p := promise(() => produce())\n    y := p.wait()?\n    see(y)",
+			"promise_result", "fn produce() @TY@! { return ok(@M1@) }",
+			"p := promise(() => produce())\n    y := p.wait()?\n    see(y)"
 		),
 		c(
-			"promise_result_dropped",
-			"fn produce() @TY@! { return ok(@M1@) }",
-			"p := promise(() => produce())\n    void p.wait()",
+			"promise_result_dropped", "fn produce() @TY@! { return ok(@M1@) }",
+			"p := promise(() => produce())\n    void p.wait()"
 		),
 		only("explicit_close", "bare", "", "var x = @M1@\n    x.close()?"),
 		only(
-			"explicit_close_reassign",
-			"bare",
-			"",
-			"var x = @M1@\n    x.close()?\n    x = @M2@\n    see(x)",
+			"explicit_close_reassign", "bare", "",
+			"var x = @M1@\n    x.close()?\n    x = @M2@\n    see(x)"
 		),
 		only(
-			"interface_view",
-			"bare",
-			"",
-			"var x Closeable = @M1@\n    x.close()?",
+			"interface_view", "bare", "", "var x Closeable = @M1@\n    x.close()?"
 		),
 		only(
-			"if_let",
-			"optional",
-			"",
-			"x @TY@ := @M1@\n    if m := x {\n        see_marker(m)\n    }",
+			"if_let", "optional", "",
+			"x @TY@ := @M1@\n    if m := x {\n        see_marker(m)\n    }"
 		),
 		only(
 			"match_optional",
@@ -389,22 +349,15 @@ fn constructs() List[Construct] {
 		),
 		only("field_move", "record", "", "h := @M1@\n    see_marker(h.m)"),
 		only(
-			"field_overwrite",
-			"record",
-			"",
-			"var h = @M1@\n    h.m = mk(2)\n    see(h)",
+			"field_overwrite", "record", "", "var h = @M1@\n    h.m = mk(2)\n    see(h)"
 		),
 		only(
-			"list_for",
-			"list",
-			"",
-			"xs := @M1@\n    for m in xs {\n        see_marker(m)\n    }",
+			"list_for", "list", "",
+			"xs := @M1@\n    for m in xs {\n        see_marker(m)\n    }"
 		),
 		only(
-			"list_for_break",
-			"list",
-			"",
-			"xs := @M1@\n    for m in xs {\n        break\n    }",
+			"list_for_break", "list", "",
+			"xs := @M1@\n    for m in xs {\n        break\n    }"
 		),
 		only(
 			"result_match",
@@ -511,10 +464,9 @@ fn verify(ms, scratch String, cell Cell, show Bool, filter String) Tally {
 
 		for key in made.keys() {
 			id := key.slice(5, key.length())
-			if made.get_or(key.clone(), 0) != closed.get_or(
-				f"closed-{id}",
-				0,
-			) { wrong = true }
+			if made.get_or(key.clone(), 0) != closed.get_or(f"closed-{id}", 0) {
+				wrong = true
+			}
 		}
 
 		if closed.length() != made.length() { wrong = true }
@@ -556,9 +508,7 @@ fn main() Int {
 			if construct.only != "" and construct.only != shape.name { continue }
 
 			name := f"{construct.name}_{shape.name}"
-			if filter != "" and not name.contains(
-				filter
-			) { continue }
+			if filter != "" and not name.contains(filter) { continue }
 
 			cells.append(Cell(shape.clone(), construct.clone(), name))
 		}
@@ -569,15 +519,8 @@ fn main() Int {
 	// loop: run as many at a time as there are cores.
 	scratch_path := scratch.path()
 	tallies := map_concurrent(
-		cells,
-		system_info().cpu_count,
-		cell => verify(
-			ms.clone(),
-			scratch_path.clone(),
-			cell,
-			show,
-			filter.clone(),
-		),
+		cells, system_info().cpu_count,
+		cell => verify(ms.clone(), scratch_path.clone(), cell, show, filter.clone())
 	).get()
 	var checked = 0
 	var rejected = 0

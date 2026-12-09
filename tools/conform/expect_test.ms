@@ -27,7 +27,7 @@ test "a span and a fix are kept" {
 	)
 	expect_equal(
 		render(report),
-		["expect-error: MS1000 3:13-3:14 m", "expect-fix: 3:13-3:14 \":=\""],
+		["expect-error: MS1000 3:13-3:14 m", "expect-fix: 3:13-3:14 \":=\""]
 	)?
 }
 
@@ -58,7 +58,7 @@ test "test lines carry the summary counts" {
 	)
 	expect_equal(
 		render_phase("test", report),
-		["expect-exit: 1", "expect-tests: passed=4 failed=1"],
+		["expect-exit: 1", "expect-tests: passed=4 failed=1"]
 	)?
 }
 

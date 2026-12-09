@@ -60,9 +60,9 @@ export fn is_json_tree(module MirModule, ty UInt32) Bool {
 	if ty < MIR_TY_ENUM_BASE or ty >= MIR_TY_LIST_BASE { return false }
 
 	en := module.enums[(ty - MIR_TY_ENUM_BASE).to_int()]
-	if not en.name.ends_with(
-		"JsonValue"
-	) or en.case_names.length() != 6 { return false }
+	if not en.name.ends_with("JsonValue") or en.case_names.length() != 6 {
+		return false
+	}
 	if en.flat_field_types.length() != 5 { return false }
 
 	for c in 0..6 {
@@ -337,9 +337,7 @@ fn build_shape(module MirModule, var b ShapeBuild, ty UInt32) Shape {
 	if ty >= MIR_TY_LIST_BASE {
 		s.kind = SK_LIST
 		s.elem = shape_of(
-			module,
-			b,
-			module.list_elems[(ty - MIR_TY_LIST_BASE).to_int()],
+			module, b, module.list_elems[(ty - MIR_TY_LIST_BASE).to_int()]
 		)
 		return s
 	}
@@ -392,18 +390,9 @@ fn record_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) Shape
 		} else {
 			0
 		}
-		b.members.append(
-			Member(
-				names[i],
-				kids[i],
-				offs[i],
-				0,
-				0,
-				0,
-				if thunk != 0 { 1 } else { 0 },
-				thunk,
-			)
-		)
+		b.members.append(Member(
+			names[i], kids[i], offs[i], 0, 0, 0, if thunk != 0 { 1 } else { 0 }, thunk
+		))
 	}
 
 	return s
@@ -435,22 +424,12 @@ fn result_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) Shape
 	err_payload_at := ok_payload_at + if has_ok { 1 } else { 0 }
 	b.members.append(
 		Member(
-			ok_cname,
-			SHAPE_NONE,
-			0,
-			1,
-			ok_payload_at,
-			if has_ok { 1 } else { 0 },
+			ok_cname, SHAPE_NONE, 0, 1, ok_payload_at, if has_ok { 1 } else { 0 }
 		)
 	)
 	b.members.append(
 		Member(
-			err_cname,
-			SHAPE_NONE,
-			0,
-			0,
-			err_payload_at,
-			if has_err { 1 } else { 0 },
+			err_cname, SHAPE_NONE, 0, 0, err_payload_at, if has_err { 1 } else { 0 }
 		)
 	)
 	if has_ok {

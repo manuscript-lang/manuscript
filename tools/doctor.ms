@@ -24,8 +24,7 @@ fn say(ok Bool, ok_text, missing_text String) Bool {
 fn hugo_usable(output String) Bool {
 	fields := output.split(" ")
 	return (
-		output.contains("extended")
-		and fields.length() > 1
+		output.contains("extended") and fields.length() > 1
 		and hugo_new_enough(fields[1].replace("v", ""))
 	)
 }
@@ -49,27 +48,32 @@ fn main() Int {
 	expected_node := (read_file(".node-version").wait().get().decode_utf8() or "").trim()
 	node := capture("node", ["--version"]).trim()
 	if not say(
-		node == f"v{expected_node}",
-		f"Node {expected_node}",
-		f"Node {expected_node} (install the version in .node-version)",
-	) { failed += 1 }
+		node == f"v{expected_node}", f"Node {expected_node}",
+		f"Node {expected_node} (install the version in .node-version)"
+	) {
+		failed += 1
+	}
 	for command in ["cmake", "ninja"] {
 		if not say(
-			works(command, ["--version"]),
-			command,
-			f"{command} (builds ms: cmake --preset ci)",
-		) { failed += 1 }
+			works(command, ["--version"]), command,
+			f"{command} (builds ms: cmake --preset ci)"
+		) {
+			failed += 1
+		}
 	}
 	if not say(
-		works("clang", ["--version"]),
-		"clang",
-		"clang (the C compiler the ci preset builds with)",
-	) { failed += 1 }
+		works("clang", ["--version"]), "clang",
+		"clang (the C compiler the ci preset builds with)"
+	) {
+		failed += 1
+	}
 	if not say(
 		works("python3", ["--version"]) or works("python", ["--version"]),
 		"Python 3 (debugger helper tests)",
-		"Python 3 (needed by the debugger helper tests in tools/debugger)",
-	) { failed += 1 }
+		"Python 3 (needed by the debugger helper tests in tools/debugger)"
+	) {
+		failed += 1
+	}
 
 	hugo := env("HUGO", "hugo")
 	hugo_output := capture(hugo, ["version"])
@@ -82,13 +86,17 @@ fn main() Int {
 	}
 
 	if host() == "windows" {
-		if not say(works("7z", ["i"]), "7z (packaging)", "7z (packaging)") { failed += 1 }
+		if not say(works("7z", ["i"]), "7z (packaging)", "7z (packaging)") {
+			failed += 1
+		}
 	} else {
 		if not say(
 			works("cc", ["--version"]),
 			"C compiler (building ms from source; running ms needs none on Linux)",
-			"C compiler (building ms from source: ring)",
-		) { failed += 1 }
+			"C compiler (building ms from source: ring)"
+		) {
+			failed += 1
+		}
 	}
 
 	if failed > 0 { return 1 }

@@ -56,11 +56,7 @@ fn edit_distance(a, b String) Int {
 		for column in 1..right.length() + 1 {
 			substitution := (
 				previous[column - 1]
-				+ (
-					if left.get(row - 1) == right.get(
-						column - 1
-					) { 0 } else { 1 }
-				)
+				+ (if left.get(row - 1) == right.get(column - 1) { 0 } else { 1 })
 			)
 			best := [previous[column] + 1, current[column - 1] + 1, substitution].sorted(
 				(x, y) => x - y
@@ -76,17 +72,15 @@ fn edit_distance(a, b String) Int {
 
 fn looks_like_path(name String) Bool {
 	return (
-		name.contains("/")
-		or name.contains("\\")
-		or name.ends_with(".ms")
+		name.contains("/") or name.contains("\\") or name.ends_with(".ms")
 		or name.ends_with(".toml")
 	)
 }
 
 fn commands_list() List[String] {
-	return help_pages().filter(
-		page => page.name != "top"
-	).map(page => page.name.clone())
+	return help_pages().filter(page => page.name != "top").map(
+		page => page.name.clone()
+	)
 }
 
 fn unknown_command(name String) Int {
@@ -139,8 +133,7 @@ export fn help_route(args List[String]) Int? {
 		return help_command(args.slice(1, args.length()).get())
 	}
 	if (
-		not args[0].starts_with("-")
-		and not commands_list().contains(args[0])
+		not args[0].starts_with("-") and not commands_list().contains(args[0])
 		and not INTERNAL.contains(args[0])
 	) {
 		return unknown_command(args[0])
@@ -148,9 +141,7 @@ export fn help_route(args List[String]) Int? {
 	if not help_requested(args) { return null }
 
 	page := page_of(args[0])
-	if page == null and not args[0].starts_with(
-		"-"
-	) { return null }
+	if page == null and not args[0].starts_with("-") { return null }
 
 	void stdout().write(shown(page)).get()
 	return 0

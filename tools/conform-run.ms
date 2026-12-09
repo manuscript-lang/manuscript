@@ -129,16 +129,12 @@ fn oracle_version(ms String) String {
 // Why `observed` cannot be recorded, or "".
 fn unrecordable(observed JsonValue) String {
 	for key in ["harness_error", "spawn_error", "timed_out", "unparsable_json"] {
-		if observed.get(
-			key
-		) != null { return f"observation has {key}" }
+		if observed.get(key) != null { return f"observation has {key}" }
 	}
 
 	report := observed.get("report")
 	if report != null {
-		if report.get(
-			"unparsable_json"
-		) != null { return "ms test did not print JSON" }
+		if report.get("unparsable_json") != null { return "ms test did not print JSON" }
 	}
 	return ""
 }
@@ -146,14 +142,8 @@ fn unrecordable(observed JsonValue) String {
 // Records each fixture of `chunk`: one `wrote`, `same`, `kept` or `REJECT <id>: <why>`
 // line apiece.
 fn record_chunk(
-	ms,
-	build_type String,
-	chunk List[Fixture],
-	version String,
-	stable,
-	only_missing,
-	prune,
-	inline Bool,
+	ms, build_type String, chunk List[Fixture], version String, stable, only_missing,
+	prune, inline Bool
 ) List[String] {
 	var lines = List[String]()
 
@@ -172,7 +162,9 @@ fn record_chunk(
 		why := unrecordable(first)
 		var rejected = why
 		if rejected == "" and stable and not fx.deterministic {
-			if not same(first, observe(ms, fx, build_type)) { rejected = "unstable between runs" }
+			if not same(first, observe(ms, fx, build_type)) {
+				rejected = "unstable between runs"
+			}
 		}
 
 		if rejected != "" {
@@ -224,8 +216,7 @@ fn record_chunk(
 
 		text := (
 			stringify(
-				JsonValue.ObjectValue(document),
-				StringifyOptions(indent: 2),
+				JsonValue.ObjectValue(document), StringifyOptions(indent: 2)
 			).get()
 			+ "\n"
 		)
@@ -299,9 +290,9 @@ fn main() Int {
 	var chosen = List[Fixture]()
 
 	for fx in fixtures(f"{root}/tests", phase, filters) {
-		if phase != "parse" and not recording and fx.tags.contains(
-			"aliasing"
-		) { continue }
+		if phase != "parse" and not recording and fx.tags.contains("aliasing") {
+			continue
+		}
 
 		chosen.append(fx.clone())
 	}
@@ -314,9 +305,9 @@ fn main() Int {
 	var chunks = List[List[Fixture]]()
 
 	for worker in 0..jobs_count {
-		mine := (0..chosen.length()).filter(
-			index => index % jobs_count == worker
-		).map(index => chosen[index].clone())
+		mine := (0..chosen.length()).filter(index => index % jobs_count == worker).map(
+			index => chosen[index].clone()
+		)
 		chunks.append(mine)
 	}
 
@@ -335,22 +326,12 @@ fn main() Int {
 			kind := build_type.clone()
 			mine := chunks[worker].clone()
 			release := version.clone()
-			recorders.append(
-				promise(
-					() => ok(
-						record_chunk(
-							tool,
-							kind,
-							mine,
-							release,
-							stable_now,
-							only_missing_now,
-							prune_now,
-							inline_now,
-						)
-					)
-				)
-			)
+			recorders.append(promise(
+				() => ok(record_chunk(
+					tool, kind, mine, release, stable_now, only_missing_now, prune_now,
+					inline_now
+				))
+			))
 		}
 
 		var counts = Map[String, Int]()

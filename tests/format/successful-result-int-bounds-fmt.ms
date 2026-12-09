@@ -73,15 +73,13 @@ fn peer() Int {
 
 fn hidden(n Int) Int! {
 	if n < 0 {
-		return error(
-			Error(
-				match present(n) {
-					_value => {
-						return ok(9223372036854775807)
-					} null => "negative"
-				}
-			)
-		)
+		return error(Error(
+			match present(n) {
+				_value => {
+					return ok(9223372036854775807)
+				} null => "negative"
+			}
+		))
 	}
 	return ok(n + 1)
 }
@@ -146,7 +144,7 @@ test "Result helper overflow still occurs in the original call" {
 	(
 		expect_contains(
 			expect_fault(() => _ignored := checked(9223372036854775807))?,
-			"Int overflow",
+			"Int overflow"
 		)?
 	)
 }
@@ -154,8 +152,7 @@ test "Result helper overflow still occurs in the original call" {
 test "hidden successful returns in error construction keep checks" {
 	(
 		expect_contains(
-			expect_fault(() => _ignored := hidden_success())?,
-			"Int overflow",
+			expect_fault(() => _ignored := hidden_success())?, "Int overflow"
 		)?
 	)
 }

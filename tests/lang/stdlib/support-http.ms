@@ -12,8 +12,7 @@ export fn text_headers(fields Map[String, String]) HttpHeaders! {
 	for name in fields.keys() {
 		_appended := (
 			result.append(
-				name,
-				fields.get(name) or panic("called get() on null"),
+				name, fields.get(name) or panic("called get() on null")
 			)
 		)?
 	}

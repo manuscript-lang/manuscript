@@ -11,9 +11,7 @@ import (
 
 fn is_test_name(name String) Bool {
 	return (
-		name == "test.ms"
-		or name.ends_with("_test.ms")
-		or name == "bench.ms"
+		name == "test.ms" or name.ends_with("_test.ms") or name == "bench.ms"
 		or name.ends_with("_bench.ms")
 	)
 }
@@ -68,13 +66,7 @@ export fn nested_projects_hint(dir String) String {
 // benchmark files. The scan root, and the project root, are always entered; with
 // `include_source` the source directory is left to its own full scan.
 fn scan(
-	dir,
-	root,
-	source String,
-	include_source,
-	all,
-	first Bool,
-	var found List[String],
+	dir, root, source String, include_source, all, first Bool, var found List[String]
 ) Void! {
 	entries := list(dir)?
 
@@ -84,7 +76,9 @@ fn scan(
 		if entry.directory {
 			if entry.symlink { continue }
 			if include_source and not all and path == source { continue }
-			if path != root and (skips_name(entry.name) or is_nested_project(path)) { continue }
+			if path != root and (skips_name(entry.name) or is_nested_project(path)) {
+				continue
+			}
 
 			scan(path, root, source, include_source, all, false, found)?
 		} else if (all and entry.name.ends_with(".ms")) or is_test_name(entry.name) {

@@ -66,9 +66,9 @@ fn hold Headers.get(name String) &String? {
 // Returns every value for `name`, ignoring case, in order.
 fn Headers.get_all(name String) List[String] {
 	wanted := name.lower()
-	return self.fields.filter(
-		field => field.name.lower() == wanted
-	).map(field => (field.value.clone()))
+	return self.fields.filter(field => field.name.lower() == wanted).map(
+		field => (field.value.clone())
+	)
 }
 
 // Formats the block as `Name: value` lines, each ending in CRLF.
@@ -184,9 +184,7 @@ export fn parse_media_type(text String) MediaType! {
 	essence := pieces[0].trim().lower()
 	parts := essence.split("/")
 	if (
-		parts.length() != 2
-		or parts[0].is_empty()
-		or parts[1].is_empty()
+		parts.length() != 2 or parts[0].is_empty() or parts[1].is_empty()
 		or essence.contains(" ")
 	) {
 		return error(Error("MIME: invalid media type", kind: "EBADMSG"))
@@ -199,7 +197,9 @@ export fn parse_media_type(text String) MediaType! {
 		if piece.is_empty() { continue }
 
 		at := piece.index_of("=")
-		if at == null { return error(Error("MIME: invalid media type", kind: "EBADMSG")) }
+		if at == null {
+			return error(Error("MIME: invalid media type", kind: "EBADMSG"))
+		}
 
 		name := piece.view(0, at).trim().lower()
 		raw := piece.view((at) + 1, piece.length()).trim()
@@ -383,7 +383,7 @@ export fn parse_headers(text String) Headers! {
 			last := fields.length() - 1
 			fields[last] = HeaderField(
 				name: fields[last].name.clone(),
-				value: f"{fields[last].value} {line.trim()}",
+				value: f"{fields[last].value} {line.trim()}"
 			)
 			continue
 		}
@@ -393,12 +393,10 @@ export fn parse_headers(text String) Headers! {
 			return error(Error("MIME: invalid header", kind: "EBADMSG"))
 		}
 
-		fields.append(
-			HeaderField(
-				name: line.view(0, at).trim().clone(),
-				value: line.view((at) + 1, line.length()).trim().clone(),
-			)
-		)
+		fields.append(HeaderField(
+			name: line.view(0, at).trim().clone(),
+			value: line.view((at) + 1, line.length()).trim().clone()
+		))
 	}
 
 	return ok(Headers(fields: fields))
@@ -410,9 +408,7 @@ export fn multipart_boundary(content_type String) String? {
 	if not parsed.is_ok() { return null }
 
 	media := parsed.get()
-	if not media.essence.starts_with(
-		"multipart/"
-	) { return null }
+	if not media.essence.starts_with("multipart/") { return null }
 
 	return media.params.get("boundary")
 }
@@ -431,9 +427,7 @@ fn find_part_data_start(section Bytes) Int {
 	}
 
 	framed := section.view(padding, section.length())
-	if framed.length() < 2 or not framed.starts_with(
-		crlf
-	) { return -1 }
+	if framed.length() < 2 or not framed.starts_with(crlf) { return -1 }
 
 	inner := framed.view(2, framed.length())
 	blank := if inner.starts_with(crlf) {
@@ -467,9 +461,9 @@ fn make_part_with_body(section Bytes, move body Bytes?) Part! {
 	// The next delimiter right after this one's line: a part with no headers and no
 	// body.
 	if framed.is_empty() and body == null { return ok(Part(data: "".to_bytes())) }
-	if not framed.starts_with(
-		crlf
-	) { return error(Error("MIME: invalid multipart body", kind: "EBADMSG")) }
+	if not framed.starts_with(crlf) {
+		return error(Error("MIME: invalid multipart body", kind: "EBADMSG"))
+	}
 
 	inner := framed.view(2, framed.length())
 	blank := if inner.starts_with(crlf) {
@@ -521,9 +515,7 @@ export fn parse_multipart(body Bytes, boundary String) List[Part]! {
 
 	for i in 1..sections.length() {
 		section := sections[i]
-		if section.starts_with(
-			"--".view_bytes()
-		) { return ok(parts) }
+		if section.starts_with("--".view_bytes()) { return ok(parts) }
 
 		part := make_part(section)?
 		parts.append(part)
@@ -552,9 +544,7 @@ fn var MultipartParts.step(move value Bytes, var out List[Part]) Void! {
 	var cur = "".to_bytes()
 
 	if (
-		self.in_part
-		and self.pending_size > 0
-		and not self.buffer.is_empty()
+		self.in_part and self.pending_size > 0 and not self.buffer.is_empty()
 		and value.length() >= delim_len
 	) {
 		// Check only the narrow overlap seam between `self.buffer` and `value`; when
@@ -585,9 +575,7 @@ fn var MultipartParts.step(move value Bytes, var out List[Part]) Void! {
 		rem := cur.view(pos, total)
 
 		if (
-			self.in_part
-			and self.pending_size == 0
-			and rem.length() >= 2
+			self.in_part and self.pending_size == 0 and rem.length() >= 2
 			and rem.starts_with("--".view_bytes())
 		) {
 			self.done = true
@@ -717,21 +705,14 @@ bounds one part's headers and body and fails the read with `EOVERFLOW`. A body t
 delimiter fails with `EBADMSG`. Closing the result closes `body`.
 */
 export fn multipart_parts(
-	move body ReadStream[Bytes],
-	boundary String,
-	max_part_bytes Int? = null,
+	move body ReadStream[Bytes], boundary String, max_part_bytes Int? = null
 ) ReadStream[Part] {
 	return through[Bytes, Part](
 		body,
 		MultipartParts(
-			delimiter: f"\r\n--{boundary}".to_bytes(),
-			max_part_bytes: max_part_bytes,
-			buffer: "\r\n".to_bytes(),
-			head_bytes: "".to_bytes(),
-			pending: BytesBuilder(),
-			pending_size: 0,
-			in_part: false,
-			done: false,
+			delimiter: f"\r\n--{boundary}".to_bytes(), max_part_bytes: max_part_bytes,
+			buffer: "\r\n".to_bytes(), head_bytes: "".to_bytes(),
+			pending: BytesBuilder(), pending_size: 0, in_part: false, done: false
 		),
 	)
 }
@@ -771,22 +752,19 @@ fn invalid_multipart() Error {
 
 // Builds a form-data part for a field; pass `filename` to mark an upload.
 export fn form_part(
-	name String,
-	move data Bytes,
-	filename,
-	content_type String = "",
+	name String, move data Bytes, filename, content_type String = ""
 ) Part {
 	var disposition = f"form-data; name={form_value(name)}"
-	if not filename.is_empty() { disposition = f"{disposition}; filename={form_value(filename)}" }
+	if not filename.is_empty() {
+		disposition = f"{disposition}; filename={form_value(filename)}"
+	}
 
 	var fields = [HeaderField(name: "Content-Disposition", value: disposition)]
 	if not content_type.is_empty() {
 		fields.append(HeaderField(name: "Content-Type", value: content_type.clone()))
 	}
 	return Part(
-		headers: Headers(fields: fields),
-		name: name.clone(),
-		filename: filename.clone(),
-		data: data,
+		headers: Headers(fields: fields), name: name.clone(),
+		filename: filename.clone(), data: data
 	)
 }

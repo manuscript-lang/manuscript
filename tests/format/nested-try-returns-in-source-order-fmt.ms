@@ -110,8 +110,7 @@ test "nested try" {
 // expect-formatted: fn arguments(var log List[String], a, b Int) Int! {
 // expect-formatted: \treturn ok(
 // expect-formatted: \t\tvalue: add(
-// expect-formatted: \t\t\tx: step(log: log, name: "x", n: a)?,
-// expect-formatted: \t\t\ty: step(log: log, name: "y", n: b)?,
+// expect-formatted: \t\t\tx: step(log: log, name: "x", n: a)?, y: step(log: log, name: "y", n: b)?
 // expect-formatted: \t\t)
 // expect-formatted: \t)
 // expect-formatted: }

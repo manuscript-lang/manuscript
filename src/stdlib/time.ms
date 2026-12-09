@@ -107,9 +107,7 @@ fn hold Duration.clamp(hold low, high Duration) &Duration {
 	if low.compare(high) > 0 {
 		panic("clamp: low must not be greater than high")
 	}
-	if self.compare(
-		low
-	) < 0 { return low }
+	if self.compare(low) < 0 { return low }
 	if self.compare(high) > 0 { return high }
 
 	return self
@@ -147,7 +145,9 @@ fn Duration.to_string() String {
 	if whole == 0 and sub < 1000000 {
 		return f"{sign}{duration_decimal(sub / 1000, sub % 1000, 3)}µs"
 	}
-	if whole == 0 { return f"{sign}{duration_decimal(sub / 1000000, sub % 1000000, 6)}ms" }
+	if whole == 0 {
+		return f"{sign}{duration_decimal(sub / 1000000, sub % 1000000, 6)}ms"
+	}
 
 	hours := whole / 3600
 	minutes := whole % 3600 / 60
@@ -217,9 +217,7 @@ fn hold Instant.clamp(hold low, high Instant) &Instant {
 	if low.compare(high) > 0 {
 		panic("clamp: low must not be greater than high")
 	}
-	if self.compare(
-		low
-	) < 0 { return low }
+	if self.compare(low) < 0 { return low }
 	if self.compare(high) > 0 { return high }
 
 	return self
@@ -341,16 +339,12 @@ fn Timestamp.difference(other Timestamp) Duration! {
 	// Normalized fields of nearby timestamps: the subtraction and product cannot
 	// overflow.
 	if (
-		self.nanos >= 0
-		and self.nanos < 1000000000
-		and other.nanos >= 0
+		self.nanos >= 0 and self.nanos < 1000000000 and other.nanos >= 0
 		and other.nanos < 1000000000
 	) {
 		if (
-			self.seconds < 4000000000000
-			and self.seconds > -4000000000000
-			and other.seconds < 4000000000000
-			and other.seconds > -4000000000000
+			self.seconds < 4000000000000 and self.seconds > -4000000000000
+			and other.seconds < 4000000000000 and other.seconds > -4000000000000
 		) {
 			close := self.seconds - other.seconds
 			if close > -9000000000 and close < 9000000000 {
@@ -366,15 +360,13 @@ fn Timestamp.difference(other Timestamp) Duration! {
 	// Seconds of opposite sign can overflow when subtracted; the result would be far
 	// outside a Duration anyway.
 	if (
-		self.seconds >= 0
-		and other.seconds < 0
+		self.seconds >= 0 and other.seconds < 0
 		and self.seconds > 9223372036854775807 + other.seconds
 	) {
 		return error(out_of_range())
 	}
 	if (
-		self.seconds < 0
-		and other.seconds > 0
+		self.seconds < 0 and other.seconds > 0
 		and self.seconds < -9223372036854775807 + other.seconds - 1
 	) {
 		return error(out_of_range())
@@ -391,8 +383,12 @@ fn Timestamp.difference(other Timestamp) Duration! {
 // Returns -1 when this timestamp is earlier than `other`, 0 when equal and 1 when
 // later, across the full calendar range.
 fn Timestamp.compare(other Timestamp) Int {
-	if self.seconds != other.seconds { return if self.seconds > other.seconds { 1 } else { -1 } }
-	if self.nanos != other.nanos { return if self.nanos > other.nanos { 1 } else { -1 } }
+	if self.seconds != other.seconds {
+		return if self.seconds > other.seconds { 1 } else { -1 }
+	}
+	if self.nanos != other.nanos {
+		return if self.nanos > other.nanos { 1 } else { -1 }
+	}
 
 	return 0
 }
@@ -417,9 +413,7 @@ fn hold Timestamp.clamp(hold low, high Timestamp) &Timestamp {
 	if low.compare(high) > 0 {
 		panic("clamp: low must not be greater than high")
 	}
-	if self.compare(
-		low
-	) < 0 { return low }
+	if self.compare(low) < 0 { return low }
 	if self.compare(high) > 0 { return high }
 
 	return self
@@ -505,15 +499,16 @@ fn CalendarDate.weekday() Int {
 fn CalendarDate.day_of_year() Int {
 	return (
 		days_from_civil(self.year, self.month, self.day)
-		- days_from_civil(self.year, 1, 1)
-		+ 1
+		- days_from_civil(self.year, 1, 1) + 1
 	)
 }
 
 // Returns -1 when this date is earlier than `other`, 0 when equal, and 1 when later.
 fn CalendarDate.compare(other CalendarDate) Int {
 	if self.year != other.year { return if self.year < other.year { -1 } else { 1 } }
-	if self.month != other.month { return if self.month < other.month { -1 } else { 1 } }
+	if self.month != other.month {
+		return if self.month < other.month { -1 } else { 1 }
+	}
 	if self.day != other.day { return if self.day < other.day { -1 } else { 1 } }
 
 	return 0
@@ -764,9 +759,7 @@ export fn parse_duration(text String) Duration! {
 
 	var pos = 0
 	negative := data.get(0).to_int() == 45
-	if negative or data.get(
-		0
-	).to_int() == 43 { pos += 1 }
+	if negative or data.get(0).to_int() == 43 { pos += 1 }
 	if pos == size { return error(Error("invalid data", kind: "EBADMSG")) }
 	if size - pos == 1 and data.get(pos).to_int() == 48 { return ok(nanoseconds(0)) }
 
@@ -843,8 +836,7 @@ export fn parse_duration(text String) Duration! {
 		} else if suffix == 194 or suffix == 206 {
 			second := if suffix == 194 { 181 } else { 188 }
 			if (
-				size - pos < 2
-				or data.get(pos).to_int() != second
+				size - pos < 2 or data.get(pos).to_int() != second
 				or data.get(pos + 1).to_int() != 115
 			) {
 				return error(Error("invalid data", kind: "EBADMSG"))
@@ -906,24 +898,11 @@ Fields outside their calendar range, such as month 13 or February 30, return `ER
 A local time skipped or repeated by a daylight-saving change resolves to the earlier valid offset.
 */
 export fn from_calendar(
-	year,
-	month,
-	day,
-	hour,
-	minute,
-	second,
-	nanosecond Int,
-	zone String,
+	year, month, day, hour, minute, second, nanosecond Int, zone String
 ) Timestamp! {
 	resolved := load(zone)?
 	local := time_local_from_calendar(
-		year,
-		month,
-		day,
-		hour,
-		minute,
-		second,
-		nanosecond,
+		year, month, day, hour, minute, second, nanosecond
 	)?
 	return time_from_local(local, nanosecond, resolved.offset_for_local(local))
 }

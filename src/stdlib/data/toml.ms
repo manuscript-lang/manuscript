@@ -180,9 +180,8 @@ fn locate(data Bytes, pos Int) List[Int] {
 // A malformed-input error at a one-based source position.
 fn toml_invalid(line, column Int, reason String) Error {
 	return Error(
-		f"TOML {line}:{column}: {reason}",
-		kind: "EBADMSG",
-		details: {"line": line.to_string(), "column": column.to_string()},
+		f"TOML {line}:{column}: {reason}", kind: "EBADMSG",
+		details: {"line": line.to_string(), "column": column.to_string()}
 	)
 }
 
@@ -270,9 +269,7 @@ fn string_value(var reader Reader, key Bool) String! {
 		var b = byte_at(reader.data, end)
 
 		while (
-			b != quote
-			and b >= 0
-			and not string_control(b, false)
+			b != quote and b >= 0 and not string_control(b, false)
 			and (b != BACKSLASH or quote == SINGLE_QUOTE)
 		) {
 			end += 1
@@ -330,9 +327,7 @@ fn string_value(var reader Reader, key Bool) String! {
 		if (
 			multiline
 			and (
-				peek(reader) == SPACE
-				or peek(reader) == TAB
-				or peek(reader) == NEWLINE
+				peek(reader) == SPACE or peek(reader) == TAB or peek(reader) == NEWLINE
 			)
 		) {
 			while peek(reader) == SPACE or peek(reader) == TAB { advance(reader) }
@@ -341,10 +336,10 @@ fn string_value(var reader Reader, key Bool) String! {
 			}
 
 			while (
-				peek(reader) == SPACE
-				or peek(reader) == TAB
-				or peek(reader) == NEWLINE
-			) { advance(reader) }
+				peek(reader) == SPACE or peek(reader) == TAB or peek(reader) == NEWLINE
+			) {
+				advance(reader)
+			}
 			run = reader.pos
 			continue
 		}
@@ -404,11 +399,8 @@ fn hex_digit(b Int) Bool {
 
 fn bare_key_byte(b Int) Bool {
 	return (
-		(b >= 97 and b <= 122)
-		or (b >= 65 and b <= 90)
-		or (b >= 48 and b <= 57)
-		or b == 95
-		or b == 45
+		(b >= 97 and b <= 122) or (b >= 65 and b <= 90) or (b >= 48 and b <= 57)
+		or b == 95 or b == 45
 	)
 }
 
@@ -458,8 +450,7 @@ fn child(var reader Reader, parent Int, key String, dotted Bool) Result[Int, Err
 				if dotted and state.explicit {
 					return error(
 						invalid(
-							reader,
-							"dotted key extends an explicit table",
+							reader, "dotted key extends an explicit table"
 						)
 					)
 				}
@@ -493,10 +484,7 @@ fn child(var reader Reader, parent Int, key String, dotted Bool) Result[Int, Err
 }
 
 fn append_table(
-	var reader Reader,
-	parent Int,
-	key String,
-	next Int,
+	var reader Reader, parent Int, key String, next Int
 ) Result[Void, Error] {
 	existing := lookup(reader, parent, key).clone()
 	node := existing
@@ -516,34 +504,26 @@ fn append_table(
 }
 
 fn assign(var reader Reader, parent Int, keys List[String], move value Node) Result[
-	Void,
-	Error,
+	Void, Error
 ] {
 	var current = parent
 	var index = 0
 
 	while index < keys.length() - 1 {
 		current = child(
-			reader: reader,
-			parent: current,
-			key: (keys[index].clone()),
-			dotted: true,
+			reader: reader, parent: current, key: (keys[index].clone()), dotted: true
 		)?
 		index += 1
 	}
 
 	return assign_one(
-		reader: reader,
-		parent: current,
-		key: keys.last().clone() or "",
-		value: value,
+		reader: reader, parent: current, key: keys.last().clone() or "", value: value
 	)
 }
 
 // Adds a key that must not exist yet to an open table.
 fn assign_one(var reader Reader, parent Int, key String, move value Node) Result[
-	Void,
-	Error,
+	Void, Error
 ] {
 	if flags(reader, parent).sealed {
 		return error(invalid(reader, "duplicate or closed key"))
@@ -604,7 +584,9 @@ fn seal(var reader Reader, value Node) Void {
 
 			state.sealed = true
 			store_flags(reader, id, state)
-			for entry in reader.entries[id].clone() { seal(reader, entry.value.clone()) }
+			for entry in reader.entries[id].clone() {
+				seal(reader, entry.value.clone())
+			}
 		}
 		ArrayNode(values) => {
 			for item in values { seal(reader, item) }
@@ -645,9 +627,7 @@ fn decimal_part(text String) Bool {
 }
 
 fn date_number(text String, minimum, maximum Int) Bool {
-	if not digits(text, "0123456789") or text.contains(
-		"_"
-	) { return false }
+	if not digits(text, "0123456789") or text.contains("_") { return false }
 	if value := parse_int(text, 10) { return value >= minimum and value <= maximum }
 
 	return false
@@ -655,16 +635,18 @@ fn date_number(text String, minimum, maximum Int) Bool {
 
 fn date_valid(text String) Bool {
 	if (
-		text.length() != 10
-		or text.scalar_length() != 10
-		or text.view(4, 5) != "-"
+		text.length() != 10 or text.scalar_length() != 10 or text.view(4, 5) != "-"
 		or text.view(7, 8) != "-"
-	) { return false }
+	) {
+		return false
+	}
 
 	year := text.slice(0, 4)
 	month := text.slice(5, 7)
 	day := text.slice(8, 10)
-	if (not date_number(year, 0, 9999) or not date_number(month, 1, 12)) { return false }
+	if (not date_number(year, 0, 9999) or not date_number(month, 1, 12)) {
+		return false
+	}
 
 	m := month.parse_int() or 0
 	var maximum = 31
@@ -682,11 +664,11 @@ fn date_valid(text String) Bool {
 
 fn time_valid(text String) Bool {
 	if (
-		text.length() < 8
-		or text.scalar_length() != text.length()
-		or text.view(2, 3) != ":"
-		or text.view(5, 6) != ":"
-	) { return false }
+		text.length() < 8 or text.scalar_length() != text.length()
+		or text.view(2, 3) != ":" or text.view(5, 6) != ":"
+	) {
+		return false
+	}
 	if not date_number(text.slice(0, 2), 0, 23) { return false }
 	if not date_number(text.slice(3, 5), 0, 59) { return false }
 	if not date_number(text.slice(6, 8), 0, 60) { return false }
@@ -694,8 +676,7 @@ fn time_valid(text String) Bool {
 
 	fraction := text.slice(9, text.length())
 	return (
-		text.view(8, 9) == "."
-		and decimal_digits(fraction)
+		text.view(8, 9) == "." and decimal_digits(fraction)
 		and not fraction.contains("_")
 	)
 }
@@ -704,10 +685,11 @@ fn datetime_valid(text String) Bool {
 	if date_valid(text) { return true }
 	if time_valid(text) { return true }
 	if (
-		text.length() < 19
-		or text.scalar_length() != text.length()
+		text.length() < 19 or text.scalar_length() != text.length()
 		or not date_valid((text.slice(0, 10)))
-	) { return false }
+	) {
+		return false
+	}
 
 	separator := text.view(10, 11)
 	if (separator != "T" and separator != "t" and separator != " ") { return false }
@@ -721,10 +703,7 @@ fn datetime_valid(text String) Bool {
 		if index < 0 { index = rest.index_of("-") or (-1) }
 
 		zone := rest.slice(index + 1, rest.length())
-		if zone.length() != 5 or zone.view(
-			2,
-			3,
-		) != ":" { return false }
+		if zone.length() != 5 or zone.view(2, 3) != ":" { return false }
 		if not date_number(zone.slice(0, 2), 0, 23) { return false }
 		if not date_number(zone.slice(3, 5), 0, 59) { return false }
 
@@ -777,16 +756,14 @@ fn scalar(reader Reader, text String, at Int) Node! {
 	// Bare words such as True, yes, or abc are not numbers, even when they
 	// contain an e.
 	if (
-		clean != "inf"
-		and clean != "nan"
+		clean != "inf" and clean != "nan"
 		and (clean.scalar_at(0, -1) < 48 or clean.scalar_at(0, -1) > 57)
-	) { return error(invalid_at(reader, at, "invalid value")) }
+	) {
+		return error(invalid_at(reader, at, "invalid value"))
+	}
 
 	if (
-		clean == "inf"
-		or clean == "nan"
-		or clean.contains(".")
-		or clean.contains("e")
+		clean == "inf" or clean == "nan" or clean.contains(".") or clean.contains("e")
 		or clean.contains("E")
 	) {
 		if clean != "inf" and clean != "nan" {
@@ -809,7 +786,9 @@ fn scalar(reader Reader, text String, at Int) Node! {
 			if (
 				fraction.length() > 2
 				or not decimal_part(fraction.first().clone() or "")
-			) { return error(invalid_at(reader, at, "invalid float")) }
+			) {
+				return error(invalid_at(reader, at, "invalid float"))
+			}
 			if fraction.length() == 2 and not decimal_digits(fraction[1]) {
 				return error(invalid_at(reader, at, "invalid fraction"))
 			}
@@ -831,7 +810,9 @@ fn scalar(reader Reader, text String, at Int) Node! {
 		return error(invalid_at(reader, at, "float out of range"))
 	}
 
-	if not decimal_part(clean) { return error(invalid_at(reader, at, "invalid value")) }
+	if not decimal_part(clean) {
+		return error(invalid_at(reader, at, "invalid value"))
+	}
 	if value := parse_int(text.replace("_", ""), 10) {
 		return ok(Node.Leaf(TomlValue.IntValue(value)))
 	}
@@ -842,14 +823,8 @@ fn scalar(reader Reader, text String, at Int) Node! {
 // Whether a byte ends a bare value token.
 fn token_end(b Int) Bool {
 	return (
-		b < 0
-		or b == NEWLINE
-		or b == TAB
-		or b == HASH
-		or b == COMMA
-		or b == RIGHT_BRACKET
-		or b == RIGHT_BRACE
-		or b == SPACE
+		b < 0 or b == NEWLINE or b == TAB or b == HASH or b == COMMA
+		or b == RIGHT_BRACKET or b == RIGHT_BRACE or b == SPACE
 	)
 }
 
@@ -860,7 +835,9 @@ fn scalar_offset(reader Reader, count Int) Int {
 
 	while left > 0 and pos < reader.data.length() {
 		pos += 1
-		while (reader.data.get_or(pos, 0) >= 128 and reader.data.get_or(pos, 0) < 192) { pos += 1 }
+		while (reader.data.get_or(pos, 0) >= 128 and reader.data.get_or(pos, 0) < 192) {
+			pos += 1
+		}
 		left -= 1
 	}
 
@@ -931,8 +908,7 @@ fn read_value(var reader Reader, depth Int) Node! {
 	width := end - start - sign
 
 	if (
-		width >= 1
-		and width <= 18
+		width >= 1 and width <= 18
 		and (reader.data.get(start + sign).to_int() != 48 or width == 1)
 	) {
 		var number = 0
@@ -962,8 +938,7 @@ fn read_value(var reader Reader, depth Int) Node! {
 
 	// A space may separate date and time, but otherwise ends the token.
 	if (
-		date_valid(text)
-		and peek(reader) == SPACE
+		date_valid(text) and peek(reader) == SPACE
 		and byte_at(reader.data, scalar_offset(reader, 3)) == 58
 	) {
 		end += 1
@@ -983,11 +958,8 @@ type Budget {
 }
 
 fn materialize(
-	tables List[Map[String, Node]],
-	arrays List[List[Int]],
-	node Node,
-	depth Int,
-	var budget Budget,
+	tables List[Map[String, Node]], arrays List[List[Int]], node Node, depth Int,
+	var budget Budget
 ) TomlValue! {
 	if not within(depth, budget.max_depth) {
 		return error(Error("TOML limit exceeded", kind: "EOVERFLOW"))
@@ -1005,13 +977,7 @@ fn materialize(
 			for entry in tables[id] {
 				entries.add(
 					entry.key.clone(),
-					materialize(
-						tables,
-						arrays,
-						entry.value,
-						(depth + 1),
-						budget,
-					)?,
+					materialize(tables, arrays, entry.value, (depth + 1), budget)?
 				)
 			}
 			return ok(TomlValue.TableValue(entries))
@@ -1028,11 +994,7 @@ fn materialize(
 			for id in arrays[slot] {
 				result.append(
 					materialize(
-						tables,
-						arrays,
-						Node.TableNode(id),
-						(depth + 1),
-						budget,
+						tables, arrays, Node.TableNode(id), (depth + 1), budget
 					)?
 				)
 			}
@@ -1075,13 +1037,8 @@ export fn parse(text String, options TomlOptions = TomlOptions()) TomlValue! {
 		text.to_bytes()
 	}
 	var reader = Reader(
-		data: raw,
-		pos: 0,
-		options: options.clone(),
-		values: 0,
-		tables: [],
-		entries: [],
-		arrays: [],
+		data: raw, pos: 0, options: options.clone(), values: 0, tables: [], entries: [],
+		arrays: []
 	)
 	bad := find_control_byte(reader.data)
 
@@ -1115,17 +1072,17 @@ export fn parse(text String, options TomlOptions = TomlOptions()) TomlValue! {
 			if (
 				advance(reader) != RIGHT_BRACKET
 				or (array and advance(reader) != RIGHT_BRACKET)
-			) { return error(invalid(reader, "expected closing table bracket")) }
+			) {
+				return error(invalid(reader, "expected closing table bracket"))
+			}
 
 			var parent = root
 			var index = 0
 
 			while index < keys.length() - 1 {
 				parent = child(
-					reader: reader,
-					parent: parent,
-					key: (keys[index].clone()),
-					dotted: false,
+					reader: reader, parent: parent, key: (keys[index].clone()),
+					dotted: false
 				)?
 				index += 1
 			}
@@ -1140,18 +1097,12 @@ export fn parse(text String, options TomlOptions = TomlOptions()) TomlValue! {
 
 				next := new_table(reader, explicit: true, dotted: false)
 				append_table(
-					reader: reader,
-					parent: parent,
-					key: key.clone(),
-					next: next,
+					reader: reader, parent: parent, key: key.clone(), next: next
 				)?
 				current = next
 			} else {
 				current = child(
-					reader: reader,
-					parent: parent,
-					key: key.clone(),
-					dotted: false,
+					reader: reader, parent: parent, key: key.clone(), dotted: false
 				)?
 
 				var state = flags(reader, current).clone()
@@ -1180,9 +1131,8 @@ export fn parse(text String, options TomlOptions = TomlOptions()) TomlValue! {
 	}
 
 	var budget = Budget(
-		max_depth: reader.options.max_depth,
-		max_values: reader.options.max_values,
-		values: 0,
+		max_depth: reader.options.max_depth, max_values: reader.options.max_values,
+		values: 0
 	)
 	return materialize(reader.entries, reader.arrays, Node.TableNode(root), 1, budget)
 }
@@ -1197,7 +1147,9 @@ fn format_key(key String) String {
 	for c in key.chars() {
 		if not "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-".contains(
 			c
-		) { bare = false }
+		) {
+			bare = false
+		}
 	}
 	if bare { return key.clone() }
 
@@ -1296,10 +1248,7 @@ fn section_kind(value TomlValue) Int {
 }
 
 fn emit_one(
-	var writer Writer,
-	path List[String],
-	brackets String,
-	table Map[String, TomlValue],
+	var writer Writer, path List[String], brackets String, table Map[String, TomlValue]
 ) Void {
 	if brackets == "[[" {
 		emit_header(writer, "[[".concat(dotted(path)).concat("]]"))
@@ -1311,9 +1260,7 @@ fn emit_one(
 }
 
 fn emit_table(
-	var writer Writer,
-	path List[String],
-	values Map[String, TomlValue],
+	var writer Writer, path List[String], values Map[String, TomlValue]
 ) Void {
 	for entry in values {
 		if section_kind(entry.value) == 0 {
@@ -1330,19 +1277,13 @@ fn emit_table(
 
 		match entry.value {
 			TableValue(table) => emit_one(
-				writer: writer,
-				path: child,
-				brackets: "[",
-				table: table,
+				writer: writer, path: child, brackets: "[", table: table
 			)
 			ArrayValue(elements) => {
 				if section_kind(entry.value) == 2 {
 					for table in table_items(elements) {
 						emit_one(
-							writer: writer,
-							path: child,
-							brackets: "[[",
-							table: table,
+							writer: writer, path: child, brackets: "[[", table: table
 						)
 					}
 				}

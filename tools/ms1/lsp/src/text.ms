@@ -58,8 +58,7 @@ export fn line_starts(source String) List[Int] {
 
 // The range of bytes `start` to `end` of `source`.
 export fn range_between(source String, starts List[Int], start, end Int) Range => Range(
-	position_at(source, starts, start),
-	position_at(source, starts, end),
+	position_at(source, starts, start), position_at(source, starts, end)
 )
 
 // The position of byte `offset` of `source`; an offset past the end is the end.
@@ -132,8 +131,6 @@ export fn apply_edit(source String, range Range, text String) String? {
 	if start == null or end == null or end < start { return null }
 
 	return (
-		source.slice(0, start)
-		+ text
-		+ source.slice(end, source.view_bytes().length())
+		source.slice(0, start) + text + source.slice(end, source.view_bytes().length())
 	)
 }

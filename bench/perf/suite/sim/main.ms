@@ -17,13 +17,7 @@ fn heat(n, steps Int) Int {
 				i := y * n + x
 				b[i] = (
 					a[i]
-					+ 0.2 * (
-						a[i - 1]
-						+ a[i + 1]
-						+ a[i - n]
-						+ a[i + n]
-						- 4.0 * a[i]
-					)
+					+ 0.2 * (a[i - 1] + a[i + 1] + a[i - n] + a[i + n] - 4.0 * a[i])
 				)
 			}
 		}

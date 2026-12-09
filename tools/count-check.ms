@@ -29,9 +29,9 @@ import (
 
 // The text after `prefix` on every line that starts with it.
 fn after(text, prefix String) List[String] {
-	found := text.split("\n").filter(
-		line => line.starts_with(prefix)
-	).map(line => (line.slice(prefix.length(), line.length()).clone()))
+	found := text.split("\n").filter(line => line.starts_with(prefix)).map(
+		line => (line.slice(prefix.length(), line.length()).clone())
+	)
 	return found
 }
 
@@ -113,11 +113,7 @@ fn check_build(var tally Tally, ms, root, f, source, build String) Void {
 	}
 
 	check_counts(
-		tally,
-		f,
-		build,
-		source,
-		if counts.is_empty() { "" } else { counts[0].clone() },
+		tally, f, build, source, if counts.is_empty() { "" } else { counts[0].clone() }
 	)
 
 	expected_out := after(source, "// expect-stdout: ")

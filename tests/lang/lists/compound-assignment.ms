@@ -50,9 +50,7 @@ test "compound assignment on fields" {
 	outer.inner.count -= 5
 	expect_false(
 		(
-			counter.count != 25
-			or counter.label != "xy"
-			or outer.inner.count != 20
+			counter.count != 25 or counter.label != "xy" or outer.inner.count != 20
 			or tally([1, 2, 3]) != 6
 		)
 	)?

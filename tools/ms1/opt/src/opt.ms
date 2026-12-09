@@ -41,9 +41,7 @@ fn optimize_func_in_place(var f MirFunc, enums List[MirEnum], uw Unwind) Void {
 }
 
 fn optimize_batch(
-	batch List[IndexedFunc],
-	enums List[MirEnum],
-	uw Unwind,
+	batch List[IndexedFunc], enums List[MirEnum], uw Unwind
 ) List[IndexedFunc]! {
 	var out = List[IndexedFunc](reserve: batch.length())
 
@@ -71,8 +69,7 @@ export fn grow_module_strings(var mir MirModule) Void {
 // per-function passes and inlining. If a worker fails and an error is returned, `mir`
 // is left in an indeterminate state and must be discarded by the caller.
 export fn optimize_mir_in_place(
-	var mir MirModule,
-	max_workers Int = OPT_MAX_WORKERS,
+	var mir MirModule, max_workers Int = OPT_MAX_WORKERS
 ) Void! {
 	prune_dead_funcs(mir)
 

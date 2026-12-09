@@ -43,9 +43,8 @@ export fn gen_c60() Void {
 	var cs = Cases(build_oracle("c60-issue-tracker"))
 	add(cs, "wf-basic", WF + "create a\nshow 1\n")
 	add(
-		cs,
-		"wf-no-workflow",
-		"create x\nlist\nreport summary\nlist is:open\nview list\nlog\n",
+		cs, "wf-no-workflow",
+		"create x\nlist\nreport summary\nlist is:open\nview list\nlog\n"
 	)
 	add(cs, "wf-errors-initial-missing", "workflow\n a -> b\nend\ncreate x\n")
 	add(
@@ -211,9 +210,8 @@ export fn gen_c60() Void {
 		"\nfrobnicate\nLIST\nlist  is:open   sort  -id\n   show   1\n\tshow 2\n#comment line\n\nshow 3 extra\nshow\nshow 1 2\ndelete 1 2\n",
 	)
 	add(
-		cs,
-		"windows-newlines",
-		WF.replace("\n", "\r\n") + "create a\r\nlist\r\nshow 1\r\n",
+		cs, "windows-newlines",
+		WF.replace("\n", "\r\n") + "create a\r\nlist\r\nshow 1\r\n"
 	)
 	add(
 		cs,

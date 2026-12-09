@@ -20,18 +20,12 @@ export type Filter {
 
 export fn filter_of(args Args) Filter {
 	var filter = Filter(
-		tags: many(args, "tag"),
-		exclude_tags: many(args, "exclude-tag"),
-		phases: many(args, "phase"),
-		ids: many(args, "id"),
-		shard_index: 0,
-		shard_count: 1,
-		problem: "",
+		tags: many(args, "tag"), exclude_tags: many(args, "exclude-tag"),
+		phases: many(args, "phase"), ids: many(args, "id"), shard_index: 0,
+		shard_count: 1, problem: ""
 	)
 	for phase in filter.phases {
-		if not PHASES.contains(
-			phase
-		) { filter.problem = f"unknown phase {phase}" }
+		if not PHASES.contains(phase) { filter.problem = f"unknown phase {phase}" }
 	}
 
 	shard := one(args, "shard", "")
@@ -64,9 +58,7 @@ fn wanted(fx Fixture, filter Filter) Bool {
 	if not filter.tags.is_empty() {
 		var any = false
 		for tag in fx.tags {
-			if filter.tags.contains(
-				tag
-			) { any = true }
+			if filter.tags.contains(tag) { any = true }
 		}
 		if not any { return false }
 	}

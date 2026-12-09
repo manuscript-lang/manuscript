@@ -49,58 +49,38 @@ fn wanted(request Request, kind String) Bool {
 }
 
 fn eligible(request Request, line Int) Bool => (
-	line >= request.first
-	and line <= request.last
+	line >= request.first and line <= request.last
 )
 
 fn edit_json(from, to Position, text String) TextEdit => TextEdit(
-	Range(from.clone(), to.clone()),
-	text.clone(),
+	Range(from.clone(), to.clone()), text.clone()
 )
 
 fn diagnostic_json(
-	from,
-	to Position,
-	message,
-	code,
-	source String,
+	from, to Position, message, code, source String
 ) ActionDiagnostic => ActionDiagnostic(
-	Range(from.clone(), to.clone()),
-	message.clone(),
-	code.clone(),
-	source.clone(),
+	Range(from.clone(), to.clone()), message.clone(), code.clone(), source.clone()
 )
 
 // One action, or nothing when its kind was not asked for.
 fn action(
-	request Request,
-	title,
-	kind String,
-	move edits List[TextEdit],
-	diagnostic ActionDiagnostic?,
-	preferred Bool,
+	request Request, title, kind String, move edits List[TextEdit],
+	diagnostic ActionDiagnostic?, preferred Bool
 ) CodeAction? {
 	if not wanted(request, kind) { return null }
 
 	edit := WorkspaceEdit(
-		[
-			DocumentEdit(
-				versioned(
-					request.uri,
-					if request.version < 0 { null } else { request.version },
-				),
-				edits,
-			)
-		]
+		[DocumentEdit(
+			versioned(
+				request.uri, if request.version < 0 { null } else { request.version }
+			),
+			edits,
+		)]
 	)
 	if diagnostic == null { return CodeAction(title.clone(), kind.clone(), edit) }
 
 	return CodeAction(
-		title.clone(),
-		kind.clone(),
-		edit,
-		[diagnostic.clone()],
-		preferred,
+		title.clone(), kind.clone(), edit, [diagnostic.clone()], preferred
 	)
 }
 
@@ -113,12 +93,8 @@ fn format_action(request Request, end Position) CodeAction? {
 	if not formatted.ok or formatted.text == request.source { return null }
 
 	return action(
-		request,
-		"Format Manuscript document",
-		"source.fixAll.manuscript",
-		[edit_json(Position(0, 0), end, formatted.text)],
-		null,
-		true,
+		request, "Format Manuscript document", "source.fixAll.manuscript",
+		[edit_json(Position(0, 0), end, formatted.text)], null, true
 	)
 }
 
@@ -142,9 +118,7 @@ fn lexical_fixes(request Request, starts List[Int], var out List[CodeAction]) Vo
 			text = ""
 
 			var n = offset
-			while n < bytes.length() and bytes.get(
-				n
-			) != 10 { n += 1 }
+			while n < bytes.length() and bytes.get(n) != 10 { n += 1 }
 			if n > offset and bytes.get(n - 1) == 13 { n -= 1 }
 			end = position_at(request.source, starts, n)
 		}
@@ -152,18 +126,9 @@ fn lexical_fixes(request Request, starts List[Int], var out List[CodeAction]) Vo
 		push(
 			out,
 			action(
-				request,
-				title,
-				"quickfix",
-				[edit_json(at, end, text)],
-				diagnostic_json(
-					at,
-					at,
-					item.message,
-					item.code,
-					"manuscript-lint",
-				),
-				true,
+				request, title, "quickfix", [edit_json(at, end, text)],
+				diagnostic_json(at, at, item.message, item.code, "manuscript-lint"),
+				true
 			),
 		)
 	}
@@ -181,18 +146,10 @@ fn unused_imports(request Request, starts List[Int], var out List[CodeAction]) V
 		push(
 			out,
 			action(
-				request,
-				"Remove unused import",
-				"quickfix",
+				request, "Remove unused import", "quickfix",
 				[edit_json(from, to, item.replacement)],
-				diagnostic_json(
-					at,
-					at,
-					item.message,
-					item.code,
-					"manuscript-lint",
-				),
-				true,
+				diagnostic_json(at, at, item.message, item.code, "manuscript-lint"),
+				true
 			),
 		)
 	}
@@ -235,9 +192,7 @@ fn import_ends(source String, rows List[Int]) List[Int] {
 	tokens := lex(0, source).tokens
 
 	for decl in ast.decls {
-		if ast.tag(
-			decl
-		) != NK_IMPORT_DECL { continue }
+		if ast.tag(decl) != NK_IMPORT_DECL { continue }
 
 		start := ast.span(decl).start.to_int()
 		line := line_of(rows, start)
@@ -288,10 +243,7 @@ fn is_crlf(source String) Bool => source.contains("\r\n")
 
 // Sorts every run of adjacent import statements by path, then text.
 fn organize_imports(
-	request Request,
-	rows,
-	starts List[Int],
-	var out List[CodeAction],
+	request Request, rows, starts List[Int], var out List[CodeAction]
 ) Void {
 	source := request.source
 	lines := rows.length() - 1
@@ -313,8 +265,7 @@ fn organize_imports(
 			end := ends[at]
 			block.append(
 				Statement(
-					text: source.slice(rows[at], rows[end + 1]),
-					path: "",
+					text: source.slice(rows[at], rows[end + 1]), path: ""
 				)
 			)
 			at = end + 1
@@ -350,13 +301,10 @@ fn organize_imports(
 		}
 
 		if result != before {
-			edits.append(
-				edit_json(
-					position_at(source, starts, from),
-					position_at(source, starts, to),
-					result,
-				)
-			)
+			edits.append(edit_json(
+				position_at(source, starts, from), position_at(source, starts, to),
+				result
+			))
 		}
 	}
 
@@ -365,12 +313,7 @@ fn organize_imports(
 	push(
 		out,
 		action(
-			request,
-			"Organize imports",
-			"source.organizeImports",
-			edits,
-			null,
-			true,
+			request, "Organize imports", "source.organizeImports", edits, null, true
 		),
 	)
 }
@@ -409,8 +352,7 @@ fn import_site(source String, rows, starts List[Int]) Site {
 		return Site(
 			at: position_at(source, starts, offset),
 			break_first: offset > rows[last] and source.slice(
-				offset - 1,
-				offset,
+				offset - 1, offset
 			) != "\n",
 			newline: newline.clone(),
 		)
@@ -436,17 +378,14 @@ fn import_site(source String, rows, starts List[Int]) Site {
 	}
 
 	return Site(
-		at: position_at(source, starts, header),
-		break_first: false,
-		newline: newline.clone(),
+		at: position_at(source, starts, header), break_first: false,
+		newline: newline.clone()
 	)
 }
 
 fn is_word(b UInt8) Bool {
 	return (
-		(b >= 48 and b <= 57)
-		or (b >= 65 and b <= 90)
-		or (b >= 97 and b <= 122)
+		(b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122)
 		or b == 95
 	)
 }
@@ -457,8 +396,7 @@ fn unresolved(message String) String? {
 		if not message.starts_with(prefix) { continue }
 
 		var rest = message.slice(
-			prefix.view_bytes().length(),
-			message.view_bytes().length(),
+			prefix.view_bytes().length(), message.view_bytes().length()
 		)
 		stop := rest.index_of(";") or -1
 		if stop >= 0 { rest = rest.slice(0, stop) }
@@ -483,11 +421,7 @@ export fn import_spec(base, file String) String? {
 	if rel.is_error() { return null }
 
 	spec := rel.get()
-	if spec.contains(
-		"\""
-	) or spec.contains(
-		"\\"
-	) or spec == "" { return null }
+	if spec.contains("\"") or spec.contains("\\") or spec == "" { return null }
 
 	return if spec.starts_with("../") { spec.clone() } else { "./" + spec }
 }
@@ -497,20 +431,14 @@ export fn import_edit(source, statement String) TextEdit {
 	starts := line_starts(source)
 	site := import_site(source, rows_of(source), starts)
 	text := (
-		(if site.break_first { site.newline } else { "" })
-		+ statement
-		+ site.newline
+		(if site.break_first { site.newline } else { "" }) + statement + site.newline
 	)
 	return edit_json(site.at, site.at, text)
 }
 
 // The import statements of other project files that export `name`, sorted.
 fn project_imports(
-	docs List[Open],
-	roots List[String],
-	path,
-	name String,
-	types_only Bool,
+	docs List[Open], roots List[String], path, name String, types_only Bool
 ) List[String] {
 	var out = List[String]()
 	base := dirname_of(path)
@@ -525,20 +453,15 @@ fn project_imports(
 		var exported = false
 
 		for decl in ast.decls {
-			if ast.lhs(decl) == 0 or ast.strings.get(
-				ast.lhs(decl)
-			) != name { continue }
+			if ast.lhs(decl) == 0 or ast.strings.get(ast.lhs(decl)) != name { continue }
 
 			at := find_name(text, ast.span(decl).start.to_int(), name)
 			if at < 0 or not is_exported(text, at) { continue }
 
 			tag := ast.tag(decl)
 			if (
-				not types_only
-				or tag == NK_TYPE_DECL
-				or tag == NK_ENUM_DECL
-				or tag == NK_TYPE_ALIAS
-				or tag == NK_INTERFACE_DECL
+				not types_only or tag == NK_TYPE_DECL or tag == NK_ENUM_DECL
+				or tag == NK_TYPE_ALIAS or tag == NK_INTERFACE_DECL
 			) {
 				exported = true
 			}
@@ -564,13 +487,8 @@ fn dirname_of(path String) String {
 }
 
 fn add_imports(
-	request Request,
-	docs List[Open],
-	roots List[String],
-	findings List[Finding],
-	rows,
-	starts List[Int],
-	var out List[CodeAction],
+	request Request, docs List[Open], roots List[String], findings List[Finding], rows,
+	starts List[Int], var out List[CodeAction]
 ) Void {
 	site := import_site(request.source, rows, starts)
 
@@ -582,9 +500,7 @@ fn add_imports(
 
 		from := position_at(request.source, starts, finding.start)
 		to := position_at(
-			request.source,
-			starts,
-			finding.start + name.view_bytes().length(),
+			request.source, starts, finding.start + name.view_bytes().length()
 		)
 		if not eligible(request, from.line) { continue }
 
@@ -596,16 +512,14 @@ fn add_imports(
 		if hint >= 0 {
 			statements.append(
 				finding.message.slice(
-					hint + 5,
-					finding.message.view_bytes().length(),
+					hint + 5, finding.message.view_bytes().length()
 				).trim().clone()
 			)
 		}
 
 		for k in 0..statements.length() {
 			text := (
-				(if site.break_first { site.newline } else { "" })
-				+ statements[k]
+				(if site.break_first { site.newline } else { "" }) + statements[k]
 				+ site.newline
 			)
 			push(
@@ -616,11 +530,7 @@ fn add_imports(
 					"quickfix",
 					[edit_json(site.at, site.at, text)],
 					diagnostic_json(
-						from,
-						to,
-						finding.message,
-						finding.code,
-						"manuscript",
+						from, to, finding.message, finding.code, "manuscript"
 					),
 					k == 0,
 				),
@@ -631,25 +541,12 @@ fn add_imports(
 
 // The `textDocument/codeAction` result for lines `first` to `last` of the document.
 export fn code_actions(
-	docs List[Open],
-	roots List[String],
-	uri String,
-	version Int,
-	path,
-	source String,
-	overlay Map[String, String],
-	first,
-	last Int,
-	only List[String],
+	docs List[Open], roots List[String], uri String, version Int, path, source String,
+	overlay Map[String, String], first, last Int, only List[String]
 ) String {
 	request := Request(
-		uri: uri.clone(),
-		path: path.clone(),
-		source: source.clone(),
-		version: version,
-		first: first,
-		last: last,
-		only: only.clone(),
+		uri: uri.clone(), path: path.clone(), source: source.clone(), version: version,
+		first: first, last: last, only: only.clone()
 	)
 	rows := rows_of(source)
 	starts := line_starts(source)
@@ -657,8 +554,7 @@ export fn code_actions(
 	push(
 		out,
 		format_action(
-			request,
-			position_at(source, starts, source.view_bytes().length()),
+			request, position_at(source, starts, source.view_bytes().length())
 		),
 	)
 

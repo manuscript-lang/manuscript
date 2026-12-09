@@ -69,7 +69,7 @@ test "documents declarations and module paths" {
 	modules := guide_build(
 		[
 			StdSource("core/box.ms", SOURCE.clone()),
-			StdSource("internal/skip.ms", SOURCE.clone()),
+			StdSource("internal/skip.ms", SOURCE.clone())
 		]
 	)
 	paths := modules.map(m => m.path.clone())
@@ -112,21 +112,18 @@ test "documents interfaces, enums and opaque types" {
 	named := find_decl(modules, "@std/box.ms", "Named")
 	expect_equal(
 		named.declaration,
-		"interface Named {\n    fn name() String\n    move fn close() Void\n}\n",
+		"interface Named {\n    fn name() String\n    move fn close() Void\n}\n"
 	)?
 	expect_equal(
 		lines(named.members),
-		[
-			"operation close: move fn close() Void", "operation name: fn name() String"
-		],
+		["operation close: move fn close() Void", "operation name: fn name() String"]
 	)?
 	expect_equal(named.members[1].doc, "Returns the name.")?
 
 	shape := find_decl(modules, "@std/box.ms", "Shape")
 	expect_equal(shape.kind, "alternative")?
 	expect_equal(
-		shape.declaration,
-		"enum Shape {\n    Dot\n    Rect(w Int, h Int)\n}\n",
+		shape.declaration, "enum Shape {\n    Dot\n    Rect(w Int, h Int)\n}\n"
 	)?
 	expect_equal(
 		lines(shape.members),

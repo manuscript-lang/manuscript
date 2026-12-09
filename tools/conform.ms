@@ -124,9 +124,9 @@ fn lint_command(corpus String) Int {
 
 	for fx in everything {
 		known_ids.append(fx.id.clone())
-		if seen.get(
-			f"{fx.id}|{fx.phase}"
-		) != null { problems.append(f"{fx.id}: duplicate id") }
+		if seen.get(f"{fx.id}|{fx.phase}") != null {
+			problems.append(f"{fx.id}: duplicate id")
+		}
 		seen.add(f"{fx.id}|{fx.phase}", true)
 		if fx.tags.is_empty() {
 			problems.append(f"{fx.id}: no tags")
@@ -176,8 +176,7 @@ fn lint_command(corpus String) Int {
 		[]
 	).map(
 		entry => entry.path.slice(
-			0,
-			entry.path.length() - "conform.meta".length(),
+			0, entry.path.length() - "conform.meta".length()
 		).clone()
 	)
 
@@ -186,9 +185,7 @@ fn lint_command(corpus String) Int {
 	) {
 		var inside = false
 		for dir in project_dirs {
-			if entry.path.starts_with(
-				dir
-			) { inside = true }
+			if entry.path.starts_with(dir) { inside = true }
 		}
 		if inside { continue }
 
@@ -223,15 +220,15 @@ fn retag_command(corpus String) Int {
 
 		text := if fx.is_dir { project_text(fx.path) } else { source.clone() }
 		var meta = parse_meta(source)
-		var tags = meta.tags.filter(
-			tag => not tag.starts_with("tier-")
-		).map(tag => tag.clone())
+		var tags = meta.tags.filter(tag => not tag.starts_with("tier-")).map(
+			tag => tag.clone()
+		)
 		tags.append(tier_of(imports_of(text)))
 		tags.sort()
 
-		unique := (0..tags.length()).filter(
-			i => i == 0 or tags[i - 1] != tags[i]
-		).map(i => tags[i].clone())
+		unique := (0..tags.length()).filter(i => i == 0 or tags[i - 1] != tags[i]).map(
+			i => tags[i].clone()
+		)
 		if unique == meta.tags { continue }
 
 		meta.tags = unique
@@ -242,9 +239,10 @@ fn retag_command(corpus String) Int {
 			var lines = source.split("\n")
 			var skipped = 0
 			while (
-				skipped < lines.length()
-				and lines[skipped].starts_with("// conform:")
-			) { skipped += 1 }
+				skipped < lines.length() and lines[skipped].starts_with("// conform:")
+			) {
+				skipped += 1
+			}
 			out += lines.drop(skipped).join("\n")
 		}
 

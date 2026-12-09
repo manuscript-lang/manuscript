@@ -74,20 +74,8 @@ fn is_token_byte(b Int) Bool {
 	if b >= 97 and b <= 122 { return true }
 
 	return (
-		b == 33
-		or b == 35
-		or b == 36
-		or b == 37
-		or b == 38
-		or b == 39
-		or b == 42
-		or b == 43
-		or b == 45
-		or b == 46
-		or b == 94
-		or b == 95
-		or b == 96
-		or b == 124
+		b == 33 or b == 35 or b == 36 or b == 37 or b == 38 or b == 39 or b == 42
+		or b == 43 or b == 45 or b == 46 or b == 94 or b == 95 or b == 96 or b == 124
 		or b == 126
 	)
 }
@@ -203,8 +191,7 @@ fn outgoing_headers_valid(fields HttpHeaders) Bool {
 
 		nb := name.view_bytes()
 		if (
-			ascii_eq_fold_str(nb, "Host")
-			or ascii_eq_fold_str(nb, "Content-Length")
+			ascii_eq_fold_str(nb, "Host") or ascii_eq_fold_str(nb, "Content-Length")
 			or ascii_eq_fold_str(nb, "Transfer-Encoding")
 		) {
 			return false
@@ -227,9 +214,7 @@ type CurlHeaderPlan {
 }
 
 fn build_curl_header_lines(
-	fields HttpHeaders,
-	decompress,
-	wants_body Bool,
+	fields HttpHeaders, decompress, wants_body Bool
 ) CurlHeaderPlan {
 	var lines List[String] = []
 	var seen_agent = false
@@ -298,8 +283,7 @@ fn decode_head(raw Bytes) ParsedHead! {
 	if records.is_empty() {
 		return error(
 			Error(
-				"http: server sent an invalid status line; aborted",
-				kind: "EIO",
+				"http: server sent an invalid status line; aborted", kind: "EIO"
 			)
 		)
 	}
@@ -326,14 +310,12 @@ fn decode_head(raw Bytes) ParsedHead! {
 	}
 
 	bad_trailing := (
-		space + 1 + digits < sn
-		and status_line.get(space + 1 + digits).to_int() != 32
+		space + 1 + digits < sn and status_line.get(space + 1 + digits).to_int() != 32
 	)
 	if digits != 3 or bad_trailing {
 		return error(
 			Error(
-				"http: server sent an invalid status line; aborted",
-				kind: "EIO",
+				"http: server sent an invalid status line; aborted", kind: "EIO"
 			)
 		)
 	}
@@ -499,9 +481,7 @@ fn domain_or_subdomain(sub, parent String) Bool {
 
 	sn := sub.view_bytes().length()
 	pn := parent.view_bytes().length()
-	if sn <= pn or sub.view_bytes().get(
-		sn - pn - 1
-	).to_int() != 46 { return false }
+	if sn <= pn or sub.view_bytes().get(sn - pn - 1).to_int() != 46 { return false }
 
 	tail := slice_bytes(sub.view_bytes(), sn - pn, sn)
 	return ascii_eq_fold(tail, parent.view_bytes())
@@ -521,8 +501,7 @@ fn is_credential(name String) Bool {
 	nb := name.view_bytes()
 	return (
 		ascii_eq_fold_str(nb, "Authorization")
-		or ascii_eq_fold_str(nb, "Www-Authenticate")
-		or ascii_eq_fold_str(nb, "Cookie")
+		or ascii_eq_fold_str(nb, "Www-Authenticate") or ascii_eq_fold_str(nb, "Cookie")
 		or ascii_eq_fold_str(nb, "Cookie2")
 	)
 }
@@ -530,19 +509,13 @@ fn is_credential(name String) Bool {
 fn is_origin_credential(name String) Bool {
 	nb := name.view_bytes()
 	return (
-		ascii_eq_fold_str(nb, "Authorization")
-		or ascii_eq_fold_str(nb, "Cookie")
+		ascii_eq_fold_str(nb, "Authorization") or ascii_eq_fold_str(nb, "Cookie")
 		or ascii_eq_fold_str(nb, "Proxy-Authorization")
 	)
 }
 
 fn build_redirect_headers(
-	hop HttpHeaders,
-	first,
-	current,
-	next HttpUrl,
-	keep_body Bool,
-	initial HttpHeaders,
+	hop HttpHeaders, first, current, next HttpUrl, keep_body Bool, initial HttpHeaders
 ) HttpHeaders {
 	first_host := http_url_host(first)
 	next_host := http_url_host(next)
@@ -738,7 +711,9 @@ fn var CurlBodyReader.next_chunk() Bytes?! {
 			}
 
 			if decoded := push_res {
-				if not decoded.is_empty() { return ok(stage_output_chunk(self, decoded)) }
+				if not decoded.is_empty() {
+					return ok(stage_output_chunk(self, decoded))
+				}
 			}
 			continue
 		}
@@ -777,15 +752,9 @@ fn stage_output_chunk(var r CurlBodyReader, move data Bytes) Bytes {
 
 export fn curl_body_reader(move body CurlBody) CurlBodyReader {
 	return CurlBodyReader(
-		body: body,
-		decoder: zlib_decoder_inactive(),
-		decoder_init: false,
-		pending: Bytes([]),
-		pending_pos: 0,
-		total: 0,
-		overflow: false,
-		eof: false,
-		closed: false,
+		body: body, decoder: zlib_decoder_inactive(), decoder_init: false,
+		pending: Bytes([]), pending_pos: 0, total: 0, overflow: false, eof: false,
+		closed: false
 	)
 }
 
@@ -795,17 +764,14 @@ fn duration_ns_or_zero(d Duration?) Int {
 }
 
 export fn http_client_open(
-	net NativeNetwork,
-	options HttpClientOptions,
+	net NativeNetwork, options HttpClientOptions
 ) NativeHttpClient! {
 	mr := options.max_redirects
 	mi := options.max_idle_connections
 	mh := options.max_header_bytes
 	it := options.idle_timeout
 	if (
-		(mr != null and mr < 0)
-		or (mi != null and mi < 0)
-		or (mh != null and mh <= 0)
+		(mr != null and mr < 0) or (mi != null and mi < 0) or (mh != null and mh <= 0)
 		or (it != null and it.to_nanoseconds() < 0)
 	) {
 		return error(invalid_input())
@@ -818,19 +784,9 @@ export fn http_client_open(
 	}
 
 	return msstd_curl_client_open(
-		net,
-		mr != null,
-		mr or 0,
-		mi != null,
-		mi or 0,
-		mh or 0,
-		it != null,
-		duration_ns_or_zero(it),
-		options.decompress,
-		options.cookies,
-		options.tls.roots_pem,
-		options.tls.certificate_pem,
-		options.tls.private_key_pem,
+		net, mr != null, mr or 0, mi != null, mi or 0, mh or 0, it != null,
+		duration_ns_or_zero(it), options.decompress, options.cookies,
+		options.tls.roots_pem, options.tls.certificate_pem, options.tls.private_key_pem
 	)
 }
 
@@ -841,11 +797,7 @@ fn curl_host_allowed(client NativeHttpClient, host String) Bool {
 	if parsed != null {
 		norm := ip_normalize(parsed)
 		return msstd_curl_client_host_allowed(
-			client,
-			folded,
-			true,
-			norm.v6,
-			pad_ip16(norm),
+			client, folded, true, norm.v6, pad_ip16(norm)
 		)
 	}
 
@@ -853,20 +805,14 @@ fn curl_host_allowed(client NativeHttpClient, host String) Bool {
 }
 
 export fn http_client_send(
-	client NativeHttpClient,
-	method,
-	url String,
-	fields HttpHeaders,
-	body Bytes,
-	max_response_bytes Int?,
-	timeout Duration?,
+	client NativeHttpClient, method, url String, fields HttpHeaders, body Bytes,
+	max_response_bytes Int?, timeout Duration?
 ) CurlBody! {
 	if msstd_curl_client_is_closed(client) { return error(closed_error()) }
 	if (
 		(max_response_bytes != null and max_response_bytes < 0)
 		or (timeout != null and timeout.to_nanoseconds() < 0)
-		or not valid_header_name(method)
-		or not outgoing_headers_valid(fields)
+		or not valid_header_name(method) or not outgoing_headers_valid(fields)
 	) {
 		return error(invalid_input())
 	}
@@ -904,32 +850,20 @@ export fn http_client_send(
 		send_body := (
 			(followed == 0 or keep_body)
 			and (
-				not body.is_empty()
-				or hop_method == "POST"
-				or hop_method == "PUT"
+				not body.is_empty() or hop_method == "POST" or hop_method == "PUT"
 				or hop_method == "PATCH"
 			)
 		)
 		plan := build_curl_header_lines(hop_headers, decompress, send_body)
 		transfer := msstd_curl_transfer_start(
-			client,
-			hop_method,
-			hop_url,
-			hop_host,
-			plan.lines,
-			body,
-			send_body,
-			has_deadline,
-			deadline_ns,
+			client, hop_method, hop_url, hop_host, plan.lines, body, send_body,
+			has_deadline, deadline_ns
 		)?
 		head := decode_head(msstd_curl_transfer_head(transfer))?
 		if not content_lengths_valid(head.fields) {
-			return error(
-				Error(
-					"http: server sent an invalid Content-Length; aborted",
-					kind: "EIO",
-				)
-			)
+			return error(Error(
+				"http: server sent an invalid Content-Length; aborted", kind: "EIO"
+			))
 		}
 
 		action := redirect_action(head.status, hop_method)
@@ -942,12 +876,10 @@ export fn http_client_send(
 
 			if target == null {
 				loc_text := loc.decode_utf8() or ""
-				return error(
-					Error(
-						f"failed to parse Location header \"{loc_text}\": invalid redirect target",
-						kind: "EIO",
-					)
-				)
+				return error(Error(
+					f"failed to parse Location header \"{loc_text}\": invalid redirect target",
+					kind: "EIO",
+				))
 			}
 
 			if max_redirects >= 0 and followed >= max_redirects {
@@ -964,12 +896,7 @@ export fn http_client_send(
 
 			msstd_curl_transfer_discard(transfer)
 			hop_headers = build_redirect_headers(
-				hop_headers,
-				first_url,
-				current,
-				target,
-				keep_body,
-				fields,
+				hop_headers, first_url, current, target, keep_body, fields
 			)
 			hop_method = action.method
 			current = target
@@ -980,19 +907,12 @@ export fn http_client_send(
 		gzip := is_decodes_gzip(plan.add_gzip, hop_method, head.fields)
 		delivered_headers := finish_headers(head.fields, gzip)?
 		meta := HttpResponseMetadata(
-			status: head.status,
-			headers: delivered_headers,
-			protocol: head.protocol,
+			status: head.status, headers: delivered_headers, protocol: head.protocol
 		)
-		return ok(
-			CurlBody(
-				transfer: transfer,
-				head: meta,
-				gzip: gzip,
-				closed: false,
-				max_response_bytes: max_response_bytes,
-			)
-		)
+		return ok(CurlBody(
+			transfer: transfer, head: meta, gzip: gzip, closed: false,
+			max_response_bytes: max_response_bytes
+		))
 	}
 }
 
@@ -1005,22 +925,11 @@ fn move OneShotGuard.close() Void! {
 }
 
 fn one_shot_exchange(
-	client NativeHttpClient,
-	method,
-	url String,
-	fields HttpHeaders,
-	body Bytes,
-	max_response_bytes Int?,
-	timeout Duration?,
+	client NativeHttpClient, method, url String, fields HttpHeaders, body Bytes,
+	max_response_bytes Int?, timeout Duration?
 ) ClientResponse! {
 	response := http_client_send(
-		client,
-		method,
-		url,
-		fields,
-		body,
-		max_response_bytes,
-		timeout,
+		client, method, url, fields, body, max_response_bytes, timeout
 	)?
 	meta := response.metadata()
 	data := response.read_all()?
@@ -1028,38 +937,15 @@ fn one_shot_exchange(
 }
 
 export fn http_one_shot_request(
-	net NativeNetwork,
-	method,
-	url String,
-	fields HttpHeaders,
-	body Bytes,
-	max_response_bytes Int?,
-	timeout Duration?,
+	net NativeNetwork, method, url String, fields HttpHeaders, body Bytes,
+	max_response_bytes Int?, timeout Duration?
 ) ClientResponse! {
 	client := msstd_curl_client_open(
-		net,
-		true,
-		10,
-		false,
-		0,
-		0,
-		false,
-		0,
-		false,
-		false,
-		"",
-		"",
-		"",
+		net, true, 10, false, 0, 0, false, 0, false, false, "", "", ""
 	)?
 	guard := OneShotGuard(client: client)
 	res := one_shot_exchange(
-		guard.client,
-		method,
-		url,
-		fields,
-		body,
-		max_response_bytes,
-		timeout,
+		guard.client, method, url, fields, body, max_response_bytes, timeout
 	)
 	msstd_http_client_close(guard.client)
 	msstd_curl_client_detach(net, guard.client)

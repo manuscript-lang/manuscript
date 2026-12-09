@@ -50,17 +50,12 @@ fn run(out String, p, f, k Int) Result[Void, Error] {
 	timed("go cold:  ", f"{out}/go", go, ["build", "-o", "../gobin", "."])?
 	timed("ms check: ", f"{out}/ms", ms, ["check", "--only", "types", "ms.toml"])?
 	timed(
-		"ms build --emit mir:  ",
-		f"{out}/ms",
-		ms,
-		["build", "--emit", "mir", "ms.toml"],
+		"ms build --emit mir:  ", f"{out}/ms", ms, ["build", "--emit", "mir", "ms.toml"]
 	)?
 	drop_cache(f"{out}/ms")
 	timed(
-		"ms debug: ",
-		f"{out}/ms",
-		ms,
-		["build", "ms.toml", "-o", "../msbin_d", "--build-type", "Debug"],
+		"ms debug: ", f"{out}/ms", ms,
+		["build", "ms.toml", "-o", "../msbin_d", "--build-type", "Debug"]
 	)?
 	drop_cache(f"{out}/ms")
 	set_environment("MS_BACKEND", "cranelift").get()
@@ -93,7 +88,9 @@ fn main() Int {
 	for i in 0..3 {
 		if args.length() > i {
 			v := args[i].parse_int() or 0
-			if v < 1 { return usage("packages, files and fns must be positive integers") }
+			if v < 1 {
+				return usage("packages, files and fns must be positive integers")
+			}
 
 			dims[i] = v
 		}

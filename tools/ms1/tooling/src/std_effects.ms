@@ -43,7 +43,9 @@ export fn std_effects(graph ProjectGraph, hir HirModule) List[List[String]] {
 
 		site := hir.spans[n]
 		file := site.file.to_int()
-		if file >= graph.modules.length() or not graph.modules[file].is_stdlib { continue }
+		if file >= graph.modules.length() or not graph.modules[file].is_stdlib {
+			continue
+		}
 
 		owner := root_at(roots, file, site.start.to_int())
 		if owner < 0 { continue }

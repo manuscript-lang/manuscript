@@ -47,11 +47,7 @@ import (
 // `slice(start, end)` on a list or Bytes: a copy of [start, end), or an Error when
 // the bounds fall outside 0 <= start <= end <= length().
 export fn emit_list_join(
-	var cx Checker,
-	recv_val,
-	rty,
-	sep_h UInt32,
-	move span Span,
+	var cx Checker, recv_val, rty, sep_h UInt32, move span Span
 ) UInt32 {
 	ety := cx.list_elem(rty)
 	if ety == TY_STRING {
@@ -90,19 +86,12 @@ export fn emit_list_join(
 	g_o := cx.hir.add_node(HK_LOCAL_GET, str_list_ty, out_id, 0, span.clone())
 	joined := cx.hir.add_node(HK_LIST_JOIN, TY_STRING, g_o, sep_h, span.clone())
 	return cx.emit_block_expr(
-		TY_STRING,
-		[d_src, d_out, d_len, d_idx, wloop, joined],
-		span,
+		TY_STRING, [d_src, d_out, d_len, d_idx, wloop, joined], span
 	)
 }
 
 export fn emit_list_chunks_windows(
-	var cx Checker,
-	is_chunks Bool,
-	recv_val,
-	rty,
-	sz_h UInt32,
-	move span Span,
+	var cx Checker, is_chunks Bool, recv_val, rty, sz_h UInt32, move span Span
 ) UInt32 {
 	out_ty := cx.intern_list_ty(rty)
 	tag_n := cx.hir.tags.length()
@@ -178,20 +167,12 @@ export fn emit_list_chunks_windows(
 	guarded := cx.hir.add_node(HK_IF, TY_VOID, pos_c, iex, span.clone())
 	g_o := cx.hir.add_node(HK_LOCAL_GET, out_ty, out_id, 0, span.clone())
 	return cx.emit_block_expr(
-		out_ty,
-		[d_src, d_sz, d_len, d_out, d_idx, guarded, g_o],
-		span,
+		out_ty, [d_src, d_sz, d_len, d_out, d_idx, guarded, g_o], span
 	)
 }
 
 export fn emit_list_truncate(
-	var cx Checker,
-	recv_local,
-	recv_val,
-	ptr_h,
-	rty,
-	arg0 UInt32,
-	move span Span,
+	var cx Checker, recv_local, recv_val, ptr_h, rty, arg0 UInt32, move span Span
 ) UInt32 {
 	tag_n := cx.hir.tags.length()
 	tgt_id := cx.declare_compiler(f"__ltr_n_{tag_n}", TY_INT, false)
@@ -202,8 +183,7 @@ export fn emit_list_truncate(
 	g_tn2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, tgt_id, 0, span.clone())
 	n_str := cx.hir.add_node(HK_INT_TO_STR, TY_STRING, g_tn2, 0, span.clone())
 	p_msg := cx.emit_str_lit(
-		"List.truncate: length must be 0 or more, found ",
-		span.clone(),
+		"List.truncate: length must be 0 or more, found ", span.clone()
 	)
 	f_msg := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, p_msg, n_str, span.clone())
 	panic_h := cx.panic_call(f_msg, span.clone())
@@ -224,11 +204,7 @@ export fn emit_list_truncate(
 }
 
 export fn emit_drain_bounds_check(
-	var cx Checker,
-	st_id,
-	en_id,
-	len_id UInt32,
-	move span Span,
+	var cx Checker, st_id, en_id, len_id UInt32, move span Span
 ) UInt32 {
 	g_sc0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, st_id, 0, span.clone())
 	z0 := cx.emit_int_lit(TY_INT, 0, span.clone())
@@ -248,8 +224,7 @@ export fn emit_drain_bounds_check(
 	g_em := cx.hir.add_node(HK_LOCAL_GET, TY_INT, en_id, 0, span.clone())
 	e_s := cx.hir.add_node(HK_INT_TO_STR, TY_STRING, g_em, 0, span.clone())
 	m0 := cx.emit_str_lit(
-		"List.drain: start/end must satisfy 0 <= start <= end <= ",
-		span.clone(),
+		"List.drain: start/end must satisfy 0 <= start <= end <= ", span.clone()
 	)
 	m1 := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m0, l_s, span.clone())
 	m2 := cx.emit_str_lit("; found start ", span.clone())
@@ -278,12 +253,7 @@ fn emit_norm_slice_bound(var cx Checker, idx_id, len_id UInt32, move span Span) 
 }
 
 export fn emit_slice_result(
-	var cx Checker,
-	recv_val,
-	rty,
-	start_h,
-	end_h UInt32,
-	move span Span,
+	var cx Checker, recv_val, rty, start_h, end_h UInt32, move span Span
 ) UInt32 {
 	res_ty := cx.make_result_ty(rty)
 	tag_n := cx.hir.tags.length()
@@ -350,19 +320,13 @@ export fn emit_slice_result(
 	_eb := cx.hir.push_extra(err_h)
 	if_h := cx.hir.add_node(HK_IF, res_ty, ok_c, ie, span.clone())
 	return cx.emit_block_expr(
-		res_ty,
-		[d_src, d_raw_st, d_raw_en, d_st, d_en, d_len, norm_st, norm_en, if_h],
-		span,
+		res_ty, [d_src, d_raw_st, d_raw_en, d_st, d_en, d_len, norm_st, norm_en, if_h],
+		span
 	)
 }
 
 export fn emit_list_slice_copy(
-	var cx Checker,
-	recv_val,
-	rty,
-	start_h,
-	end_h UInt32,
-	move span Span,
+	var cx Checker, recv_val, rty, start_h, end_h UInt32, move span Span
 ) UInt32 {
 	ety := if rty == TY_BYTES {
 		TY_UINT8
@@ -379,11 +343,7 @@ export fn emit_list_slice_copy(
 		src_id = cx.declare_compiler(f"__sl_s_{tag_n}", rty, false)
 		stmts.append(
 			cx.hir.add_node(
-				HK_LOCAL_DEF,
-				TY_VOID,
-				src_id,
-				recv_val,
-				span.clone(),
+				HK_LOCAL_DEF, TY_VOID, src_id, recv_val, span.clone()
 			)
 		)
 	}
@@ -431,14 +391,8 @@ export fn emit_clamp_index(var cx Checker, n_h, len_h UInt32, move span Span) UI
 }
 
 export fn emit_list_sort_body(
-	var cx Checker,
-	out_id,
-	recv_val,
-	ptr_h,
-	rty,
-	cmp_h UInt32,
-	move span Span,
-	by_key Bool = false,
+	var cx Checker, out_id, recv_val, ptr_h, rty, cmp_h UInt32, move span Span,
+	by_key Bool = false
 ) List[UInt32] {
 	ety := cx.list_elem(rty)
 	tag_n := cx.hir.tags.length()
@@ -506,21 +460,14 @@ export fn emit_list_sort_body(
 
 			if kty == TY_STRING {
 				order := cx.extern_runtime_call(
-					"msrt_string_compare",
-					[TY_STRING, TY_STRING],
-					TY_INT,
-					[key_a, key_b],
-					span.clone(),
+					"msrt_string_compare", [TY_STRING, TY_STRING], TY_INT,
+					[key_a, key_b], span.clone()
 				)
 				z2 := cx.emit_int_lit(TY_INT, 0, span.clone())
 				cmp_gt0 = cx.hir.add_node(HK_CMP_GT, TY_BOOL, order, z2, span.clone())
 			} else {
 				cmp_gt0 = cx.hir.add_node(
-					HK_CMP_GT,
-					TY_BOOL,
-					key_a,
-					key_b,
-					span.clone(),
+					HK_CMP_GT, TY_BOOL, key_a, key_b, span.clone()
 				)
 			}
 		}
@@ -562,9 +509,7 @@ export fn emit_list_sort_body(
 	ip1 := cx.hir.add_node(HK_ADD_CHECKED, TY_INT, g_i3, one5, span.clone())
 	set_i := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, i_id, ip1, span.clone())
 	obody := cx.emit_block_expr(
-		TY_VOID,
-		[d_key, d_j, iloop, set_key, set_i],
-		span.clone(),
+		TY_VOID, [d_key, d_j, iloop, set_key, set_i], span.clone()
 	)
 	oloop := cx.hir.add_node(HK_WHILE, TY_VOID, outer_cond, obody, span)
 	if not has_cmp { return [d_len, d_i, oloop] }

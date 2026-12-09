@@ -67,7 +67,7 @@ fn exercise() Int! {
 	var first_out = stdout()
 	total := select(output: chosen)(
 		report(output: second_out, label: "second", value: 2),
-		report(output: first_out, label: "first", value: 1),
+		report(output: first_out, label: "first", value: 1)
 	)
 	expect_equal(total, 3)?
 
@@ -75,7 +75,7 @@ fn exercise() Int! {
 	var pair_first_out = stdout()
 	pair := Pair(
 		second: report(output: pair_second_out, label: "pair second", value: 2),
-		first: report(output: pair_first_out, label: "pair first", value: 1),
+		first: report(output: pair_first_out, label: "pair first", value: 1)
 	)
 	expect_equal(pair.first + pair.second, 3)?
 

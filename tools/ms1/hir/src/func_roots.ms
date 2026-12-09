@@ -12,9 +12,7 @@ fn contains(outer, inner Int, hir HirModule) Bool {
 	a := hir.funcs[outer].span
 	b := hir.funcs[inner].span
 	return (
-		a.file == b.file
-		and a.start <= b.start
-		and b.end <= a.end
+		a.file == b.file and a.start <= b.start and b.end <= a.end
 		and (a.start != b.start or a.end != b.end or outer < inner)
 	)
 }
@@ -25,8 +23,7 @@ export fn roots_by_file(hir HirModule, files Int) List[Roots] {
 	var order = (0..hir.funcs.length()).map(i => i)
 	order.sort(
 		(
-			a,
-			b,
+			a, b
 		) => hir.funcs[a].span.start.to_int() - hir.funcs[b].span.start.to_int()
 	)
 

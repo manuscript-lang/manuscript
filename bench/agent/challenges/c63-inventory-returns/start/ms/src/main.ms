@@ -43,10 +43,11 @@ fn valid_oid(s String) Bool => return (
 // 1 to 7 ASCII digits within lo..hi.
 fn number(s String, lo, hi Int) Int? {
 	if (
-		s.length() < 1
-		or s.length() > 7
+		s.length() < 1 or s.length() > 7
 		or not s.scalar_values().all(c => (c >= 48 and c <= 57))
-	) { return null }
+	) {
+		return null
+	}
 
 	n := s.parse_int() or panic("called Optional.get() on null")
 	return if n >= lo and n <= hi { n } else { null }
@@ -55,40 +56,35 @@ fn number(s String, lo, hi Int) Int? {
 fn place_order(var w Warehouse, t List[String]) String {
 	id := t[1]
 	if not valid_oid(id) { return "error: bad order id" }
-	if w.orders.contains(
-		id
-	) { return f"error: order {id} already exists" }
+	if w.orders.contains(id) { return f"error: order {id} already exists" }
 
 	var items = List[Item]()
 
 	for token in t.slice(2, t.length()).get() {
 		p := token.split(":")
 		if (
-			p.length() != 2
-			or not valid_sku(p[0])
+			p.length() != 2 or not valid_sku(p[0])
 			or not (number(p[1], 1, 100000) != null)
-		) { return f"error: bad item {token}" }
+		) {
+			return f"error: bad item {token}"
+		}
 
-		items.append(
-			Item(
-				p[0].clone(),
-				number(p[1], 1, 100000) or panic(
-					"called Optional.get() on null"
-				),
-			)
-		)
+		items.append(Item(
+			p[0].clone(),
+			number(p[1], 1, 100000) or panic("called Optional.get() on null")
+		))
 	}
 
 	var seen = Set[String]()
 
 	for it in items {
-		if seen.contains(
-			it.sku
-		) { return f"error: duplicate sku {it.sku}" }
+		if seen.contains(it.sku) { return f"error: duplicate sku {it.sku}" }
 
 		have := w.stock.get(it.sku) or (-1)
 		if have < 0 { return f"error: unknown sku {it.sku}" }
-		if it.qty > have { return f"error: insufficient stock for {it.sku} (have {have}, need {it.qty})" }
+		if it.qty > have {
+			return f"error: insufficient stock for {it.sku} (have {have}, need {it.qty})"
+		}
 
 		seen.add(it.sku.clone())
 	}
@@ -97,17 +93,13 @@ fn place_order(var w Warehouse, t List[String]) String {
 
 	for it in items {
 		w.stock[it.sku.clone()] = (
-			(w.stock.get(it.sku) or panic("called Optional.get() on null"))
-			- it.qty
+			(w.stock.get(it.sku) or panic("called Optional.get() on null")) - it.qty
 		)
 		total += (
 			if it.qty >= 10 {
 				(
 					it.qty * (
-						w.price.get(it.sku)
-						or panic(
-							"called Optional.get() on null"
-						)
+						w.price.get(it.sku) or panic("called Optional.get() on null")
 					) * 90
 					+ 50
 				) / 100
@@ -142,11 +134,12 @@ fn run_command(var w Warehouse, line String) String {
 	t := line.split(" ")
 	name := t[0]
 	arity := (
-		{"stock": 3, "price": 3, "cancel": 2, "ship": 2, "report": 1}.get(name)
-		or 0
+		{"stock": 3, "price": 3, "cancel": 2, "ship": 2, "report": 1}.get(name) or 0
 	)
 	if arity == 0 and name != "order" { return "error: unknown command" }
-	if (if name == "order" { t.length() < 3 } else { t.length() != arity }) { return "error: usage" }
+	if (if name == "order" { t.length() < 3 } else { t.length() != arity }) {
+		return "error: usage"
+	}
 	if name == "order" { return place_order(w, t) }
 	if name == "report" { return report(w) }
 
@@ -156,10 +149,7 @@ fn run_command(var w Warehouse, line String) String {
 
 		now := (
 			w.stock.get_or(t[1], 0)
-			+ (
-				number(t[2], 1, 100000)
-				or panic("called Optional.get() on null")
-			)
+			+ (number(t[2], 1, 100000) or panic("called Optional.get() on null"))
 		)
 		w.stock[t[1].clone()] = now
 		w.price.add_default(t[1].clone(), 0)
@@ -171,8 +161,7 @@ fn run_command(var w Warehouse, line String) String {
 		if not w.stock.contains(t[1]) { return f"error: unknown sku {t[1]}" }
 
 		w.price[t[1].clone()] = (
-			number(t[2], 0, 10000000)
-			or panic("called Optional.get() on null")
+			number(t[2], 0, 10000000) or panic("called Optional.get() on null")
 		)
 		return "ok"
 	}
@@ -186,16 +175,14 @@ fn run_command(var w Warehouse, line String) String {
 
 		for it in o.items {
 			w.stock[it.sku.clone()] = (
-				(
-					w.stock.get(it.sku)
-					or panic("called Optional.get() on null")
-				)
-				+ it.qty
+				(w.stock.get(it.sku) or panic("called Optional.get() on null")) + it.qty
 			)
 		}
 		o.status = "cancelled"
 	} else {
-		if o.status != "placed" { return f"error: order {t[1]} {if o.status == "shipped" { "already shipped" } else { "is cancelled" }}" }
+		if o.status != "placed" {
+			return f"error: order {t[1]} {if o.status == "shipped" { "already shipped" } else { "is cancelled" }}"
+		}
 
 		o.status = "shipped"
 	}

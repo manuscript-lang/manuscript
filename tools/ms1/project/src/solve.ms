@@ -124,8 +124,7 @@ type Solver {
 
 fn group_equal(a, b Group) Bool {
 	return (
-		a.repo == b.repo
-		and a.has_bucket == b.has_bucket
+		a.repo == b.repo and a.has_bucket == b.has_bucket
 		and (not a.has_bucket or bucket_equal(a.bucket, b.bucket))
 	)
 }
@@ -160,31 +159,22 @@ fn earlier(v Version) String {
 export fn check_version(what, url, reference String, manifest PackageManifest) Void! {
 	tagged := version_of_tag(reference)
 	declared := manifest.version
-	if tagged == null or declared == null or tagged.compare(
-		declared
-	) == 0 { return ok(void) }
+	if tagged == null or declared == null or tagged.compare(declared) == 0 {
+		return ok(void)
+	}
 
-	return error(
-		Error(
-			f"{what} tag {reference} of {url} holds ms.toml version {version_text(declared.clone())}, not {version_text(tagged.clone())}; ask the author to fix the tag, or require an earlier version such as ={earlier(tagged.clone())}"
-		)
-	)
+	return error(Error(
+		f"{what} tag {reference} of {url} holds ms.toml version {version_text(declared.clone())}, not {version_text(tagged.clone())}; ask the author to fix the tag, or require an earlier version such as ={earlier(tagged.clone())}"
+	))
 }
 
 fn add_asks(
-	var asks List[Ask],
-	asker String,
-	manifest PackageManifest,
-	nested Bool,
+	var asks List[Ask], asker String, manifest PackageManifest, nested Bool
 ) Void {
 	for dep in manifest.dependencies {
 		asks.append(
 			Ask(
-				asker.clone(),
-				dep.name.clone(),
-				dep.clone(),
-				repo_key(dep.url),
-				nested,
+				asker.clone(), dep.name.clone(), dep.clone(), repo_key(dep.url), nested
 			)
 		)
 	}
@@ -239,9 +229,10 @@ fn choices_equal(a, b List[Choice]) Bool {
 	for i in 0..a.length() {
 		if (
 			not group_equal(a[i].group.clone(), b[i].group.clone())
-			or a[i].url != b[i].url
-			or a[i].reference != b[i].reference
-		) { return false }
+			or a[i].url != b[i].url or a[i].reference != b[i].reference
+		) {
+			return false
+		}
 	}
 	return true
 }
@@ -278,11 +269,9 @@ fn var Solver.tags_of(url String) TagSet! {
 
 		for known in found {
 			if known.version.compare(version.clone()) == 0 {
-				return error(
-					Error(
-						f"{url} has both {known.tag} and {name} for version {version_text(version.clone())}; delete one of the tags"
-					)
-				)
+				return error(Error(
+					f"{url} has both {known.tag} and {name} for version {version_text(version.clone())}; delete one of the tags"
+				))
 			}
 		}
 		found.append(VersionTag(version.clone(), name.clone()))
@@ -343,7 +332,9 @@ fn best(repo String, bucket Bucket, members List[Ask], listed TagSet) String! {
 	while i > 0 {
 		entry := listed.tags[i - 1]
 		i -= 1
-		if not bucket_equal(version_bucket(entry.version.clone()), bucket.clone()) { continue }
+		if not bucket_equal(version_bucket(entry.version.clone()), bucket.clone()) {
+			continue
+		}
 
 		var all = true
 		for member in members {
@@ -379,7 +370,9 @@ fn var Solver.nested_ask_of(repo String) Bool {
 // Every choice is downloaded, and its manifest agrees with its tag.
 fn var Solver.download_choices(next List[Choice]) Void! {
 	for choice in next {
-		if find_download(self.downloads, choice.url, choice.reference) != null { continue }
+		if find_download(self.downloads, choice.url, choice.reference) != null {
+			continue
+		}
 
 		locked := locked_for(self.request.old, choice.url, choice.reference)
 		nested := self.nested_ask_of(repo_key(choice.url))
@@ -418,23 +411,20 @@ fn var Solver.pick_pin(repo String, pins List[Ask]) Choice! {
 		reference := ask.dep.reference.clone()
 		if find_download(self.downloads, ask.dep.url, reference) == null {
 			self.download(
-				ask.dep.url,
-				reference,
-				self.locked_pin(ask.clone()),
-				ask.nested,
+				ask.dep.url, reference, self.locked_pin(ask.clone()), ask.nested
 			)?
 		}
 
 		downloaded := find_download(self.downloads, ask.dep.url, reference)
-		if downloaded == null { return error(Error(f"{ask.dep.url} was not downloaded")) }
+		if downloaded == null {
+			return error(Error(f"{ask.dep.url} was not downloaded"))
+		}
 
 		found := downloaded.fetched.entry.revision.clone()
 
 		if first {
 			out = Choice(
-				Group(repo.clone(), false, Bucket(0, 0)),
-				ask.dep.url.clone(),
-				reference,
+				Group(repo.clone(), false, Bucket(0, 0)), ask.dep.url.clone(), reference
 			)
 			by = ask.clone()
 			commit = found
@@ -442,13 +432,13 @@ fn var Solver.pick_pin(repo String, pins List[Ask]) Choice! {
 			continue
 		}
 
-		if commit != found { return error(pin_conflict(repo, by.clone(), ask.clone())) }
+		if commit != found {
+			return error(pin_conflict(repo, by.clone(), ask.clone()))
+		}
 
 		if better_name(out.reference, reference) {
 			out = Choice(
-				Group(repo.clone(), false, Bucket(0, 0)),
-				ask.dep.url.clone(),
-				reference,
+				Group(repo.clone(), false, Bucket(0, 0)), ask.dep.url.clone(), reference
 			)
 			by = ask.clone()
 		}
@@ -460,11 +450,9 @@ fn var Solver.pick_pin(repo String, pins List[Ask]) Choice! {
 fn check_nested_https(list List[Ask]) Void! {
 	for ask in list {
 		if ask.nested and not ask.dep.url.starts_with("https://") {
-			return error(
-				Error(
-					f"{ask.asker} depends on {ask.alias} = {ask.dep.url}; a package's own dependencies must use https:// URLs, because file:// reads the machine running ms install"
-				)
-			)
+			return error(Error(
+				f"{ask.asker} depends on {ask.alias} = {ask.dep.url}; a package's own dependencies must use https:// URLs, because file:// reads the machine running ms install"
+			))
 		}
 	}
 }
@@ -474,17 +462,12 @@ fn var Solver.locked_tag(repo String, bucket Bucket, members List[Ask]) String? 
 
 	for entry in self.request.old {
 		id := id_of_spec(entry.spec)
-		if id == null or not id.starts_with(
-			prefix
-		) { continue }
+		if id == null or not id.starts_with(prefix) { continue }
 
 		version := entry_version(entry.clone())
 		if (
 			version == null
-			or not bucket_equal(
-				version_bucket(version.clone()),
-				bucket.clone(),
-			)
+			or not bucket_equal(version_bucket(version.clone()), bucket.clone())
 		) {
 			continue
 		}
@@ -498,10 +481,7 @@ fn var Solver.locked_tag(repo String, bucket Bucket, members List[Ask]) String? 
 }
 
 fn var Solver.pick_bucket(
-	repo String,
-	bucket Bucket,
-	wants List[Ask],
-	var next List[Choice],
+	repo String, bucket Bucket, wants List[Ask], var next List[Choice]
 ) Void! {
 	var members = List[Ask]()
 	var updating = false
@@ -512,9 +492,7 @@ fn var Solver.pick_bucket(
 
 		if bucket_equal(requirement_bucket(requirement.clone()), bucket.clone()) {
 			members.append(want.clone())
-			if self.request.update.contains(
-				want.alias
-			) { updating = true }
+			if self.request.update.contains(want.alias) { updating = true }
 		}
 	}
 
@@ -576,11 +554,9 @@ fn var Solver.pick_repo(repo String, list List[Ask], var next List[Choice]) Void
 	}
 
 	if not pins.is_empty() and not wants.is_empty() {
-		return error(
-			Error(
-				f"{repo} is needed at {describe_dependency(pins[0].dep.clone())} by {pins[0].asker} and at {describe_dependency(wants[0].dep.clone())} by {wants[0].asker}; use one kind of dependency for a repository, either pinned with tag or sha or by version"
-			)
-		)
+		return error(Error(
+			f"{repo} is needed at {describe_dependency(pins[0].dep.clone())} by {pins[0].asker} and at {describe_dependency(wants[0].dep.clone())} by {wants[0].asker}; use one kind of dependency for a repository, either pinned with tag or sha or by version"
+		))
 	}
 
 	if not pins.is_empty() {
@@ -636,17 +612,13 @@ fn Solver.finish() Resolved! {
 
 		id := choice_id(choice.clone())
 		entry := LockEntry(
-			id.clone(),
-			f"{choice.url}#{choice.reference}",
+			id.clone(), f"{choice.url}#{choice.reference}",
 			download.fetched.entry.revision.clone(),
-			download.fetched.entry.sha256.clone(),
+			download.fetched.entry.sha256.clone()
 		)
 		copy := Copy(
-			id.clone(),
-			choice.url.clone(),
-			choice.reference.clone(),
-			entry,
-			download.fetched.manifest.clone(),
+			id.clone(), choice.url.clone(), choice.reference.clone(), entry,
+			download.fetched.manifest.clone()
 		)
 		copies = copies.filter(known => known.id != id)
 		copies.append(copy)
@@ -665,12 +637,10 @@ fn Solver.finish() Resolved! {
 		names.append(name)
 	}
 
-	return ok(
-		Resolved(
-			copies.sorted((a, b) => a.id.compare(b.id)),
-			names.sorted((a, b) => a.alias.compare(b.alias)),
-		)
-	)
+	return ok(Resolved(
+		copies.sorted((a, b) => a.id.compare(b.id)),
+		names.sorted((a, b) => a.alias.compare(b.alias))
+	))
 }
 
 // Resolves the dependencies of the roots.
@@ -695,42 +665,28 @@ export fn resolve(request ResolveRequest, remote Remote) Resolved! {
 	}
 
 	moving := if solver.chosen.is_empty() { "a repository" } else { solver.chosen[0].group.repo.clone() }
-	return error(
-		Error(
-			f"dependencies do not settle after {MAX_ROUNDS} rounds; the picks for {moving} keep changing, so pin one version with tag or sha"
-		)
-	)
+	return error(Error(
+		f"dependencies do not settle after {MAX_ROUNDS} rounds; the picks for {moving} keep changing, so pin one version with tag or sha"
+	))
 }
 
 HASH := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 COMMIT := "0123456789abcdef0123456789abcdef01234567"
 
 fn version_dep(name, url, requirement String) Dependency! {
-	return ok(
-		Dependency(
-			name.clone(),
-			url.clone(),
-			SourceKind.Version,
-			"",
-			parse_requirement(requirement)?,
-		)
-	)
+	return ok(Dependency(
+		name.clone(), url.clone(), SourceKind.Version, "",
+		parse_requirement(requirement)?
+	))
 }
 
 fn fake_remote() Remote {
 	return Remote(
 		url => ok(["v1.0.0", "v1.2.0", "v1.3.0-rc.1", "v2.0.0", "main"]),
-		(url, reference, locked, nested) => ok(
-			Fetched(
-				LockEntry("", "", COMMIT.clone(), HASH.clone()),
-				PackageManifest(
-					"/cache",
-					"/cache/ms.toml",
-					"pkg",
-					"src",
-				),
-			)
-		),
+		(url, reference, locked, nested) => ok(Fetched(
+			LockEntry("", "", COMMIT.clone(), HASH.clone()),
+			PackageManifest("/cache", "/cache/ms.toml", "pkg", "src")
+		)),
 	)
 }
 
@@ -741,8 +697,7 @@ test "the highest tag in the requirement's bucket is picked" {
 	)
 
 	resolved := resolve(
-		ResolveRequest([Root("the project", root)], [], []),
-		fake_remote(),
+		ResolveRequest([Root("the project", root)], [], []), fake_remote()
 	)?
 	expect_equal(resolved.copies.length(), 1)?
 	expect_equal(resolved.copies[0].id, "example.com/acme/a@v1.2.0")?
@@ -760,8 +715,7 @@ test "two majors of one repository get two copies" {
 	)
 
 	resolved := resolve(
-		ResolveRequest([Root("the project", root)], [], []),
-		fake_remote(),
+		ResolveRequest([Root("the project", root)], [], []), fake_remote()
 	)?
 	expect_equal(resolved.copies.length(), 2)?
 	expect_equal(resolved.copies[1].id, "example.com/acme/a@v2.0.0")?
@@ -774,8 +728,7 @@ test "a requirement no tag satisfies names the tags there are" {
 	)
 
 	failure := resolve(
-		ResolveRequest([Root("the project", root)], [], []),
-		fake_remote(),
+		ResolveRequest([Root("the project", root)], [], []), fake_remote()
 	)
 	expect_true(failure.is_error())?
 	expect_equal(
@@ -791,8 +744,7 @@ test "an update name that matches no dependency is an error" {
 	)
 
 	failure := resolve(
-		ResolveRequest([Root("the project", root)], [], ["@nope"]),
-		fake_remote(),
+		ResolveRequest([Root("the project", root)], [], ["@nope"]), fake_remote()
 	)
 	expect_equal(failure.err().message, "--update @nope: no such dependency")?
 }

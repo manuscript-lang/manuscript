@@ -37,9 +37,8 @@ fn run(suite String, n Int, work String) Result[String, Error] {
 	here := f"bench/perf/{suite}"
 	for dir in ["go", "ms", "rust"] {
 		copy(
-			f"{here}/{dir}",
-			f"{work}/{dir}",
-			CopyOptions(recursive: true, replace: true),
+			f"{here}/{dir}", f"{work}/{dir}",
+			CopyOptions(recursive: true, replace: true)
 		)?
 	}
 	for dir in ["rust-checked", "c", "c-ms"] {
@@ -48,9 +47,8 @@ fn run(suite String, n Int, work String) Result[String, Error] {
 	build_go(f"{work}/go", f"{work}/go/bench")?
 	build_rust(f"{work}/rust/main.rs", f"{work}/rust/bench", [])?
 	build_rust(
-		f"{work}/rust/main.rs",
-		f"{work}/rust-checked/bench",
-		["-C", "overflow-checks=on"],
+		f"{work}/rust/main.rs", f"{work}/rust-checked/bench",
+		["-C", "overflow-checks=on"]
 	)?
 	build_ms(f"{work}/ms", f"{work}/ms/bench")?
 
@@ -66,17 +64,13 @@ fn run(suite String, n Int, work String) Result[String, Error] {
 				["c-ms-no-poll", "-DMS_NO_POLL"],
 				["c-ms-no-overflow", "-DMS_NO_OVERFLOW"],
 				["c-ms-no-bounds", "-DMS_NO_BOUNDS"],
-				[
-					"c-ms-unchecked", "-DMS_NO_POLL -DMS_NO_OVERFLOW -DMS_NO_BOUNDS"
-				],
+				["c-ms-unchecked", "-DMS_NO_POLL -DMS_NO_OVERFLOW -DMS_NO_BOUNDS"]
 			]
 
 			for entry in flags {
 				create_directory(f"{work}/{entry[0]}")?
 				build_c(
-					f"{here}/c/ms.c",
-					f"{work}/{entry[0]}/bench",
-					entry[1].split(" "),
+					f"{here}/c/ms.c", f"{work}/{entry[0]}/bench", entry[1].split(" ")
 				)?
 			}
 

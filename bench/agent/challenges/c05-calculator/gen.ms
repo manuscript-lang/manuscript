@@ -177,8 +177,7 @@ export fn gen_c05() Void {
 			mk("syntax-beats-div", "1/0 +\n(1/0\n1/0 2\n"),
 			mk("random-valid", good.join("\n") + "\n"),
 			mk(
-				"deep-parens",
-				"(".repeat(200) + "7" + ")".repeat(200) + "\n",
+				"deep-parens", "(".repeat(200) + "7" + ")".repeat(200) + "\n"
 			),
 			mk(
 				"big-numbers",

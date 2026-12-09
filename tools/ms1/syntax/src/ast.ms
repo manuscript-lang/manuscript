@@ -320,8 +320,7 @@ fn Ast.receiver_args(decl UInt32) List[UInt32] {
 
 // Type parameters of `decl` with their bound and default type nodes.
 fn Ast.type_param_info(decl UInt32) List[TypeParamInfo] => self.type_param_info_after(
-	decl,
-	0,
+	decl, 0
 )
 
 // Those after the first `skip` (a method's own, past its receiver's).
@@ -348,15 +347,10 @@ fn Ast.type_param_info_after(decl UInt32, skip Int) List[TypeParamInfo] {
 
 			if j < skip { continue }
 
-			out.append(
-				TypeParamInfo(
-					self.strings.get(
-						self.tparam_names[start + j]
-					).clone(),
-					bounds,
-					self.tparam_defaults[start + j],
-				)
-			)
+			out.append(TypeParamInfo(
+				self.strings.get(self.tparam_names[start + j]).clone(), bounds,
+				self.tparam_defaults[start + j]
+			))
 		}
 
 		return out
@@ -538,12 +532,8 @@ export fn dedent_multiline(body String) String {
 			var blanks = 0
 
 			while (
-				blanks < indent
-				and cur < last
-				and (
-					bytes.get(cur).to_int() == 32
-					or bytes.get(cur).to_int() == 9
-				)
+				blanks < indent and cur < last
+				and (bytes.get(cur).to_int() == 32 or bytes.get(cur).to_int() == 9)
 			) {
 				blanks += 1
 				cur += 1

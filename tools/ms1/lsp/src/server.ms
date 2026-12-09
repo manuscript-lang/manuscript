@@ -129,10 +129,8 @@ fn var Server.take_roots(params JsonValue) Void {
 fn Server.open_docs() List[Open] {
 	return self.docs.entries().map(
 		e => Open(
-			path: e.value.path.clone(),
-			uri: e.value.uri.clone(),
-			text: e.value.text.clone(),
-			version: e.value.version,
+			path: e.value.path.clone(), uri: e.value.uri.clone(),
+			text: e.value.text.clone(), version: e.value.version
 		)
 	)
 }
@@ -265,7 +263,7 @@ fn diagnostic_of(source String, starts List[Int], finding Finding) Diagnostic {
 	return Diagnostic(
 		range: Range(
 			position_at(source, starts, finding.start),
-			position_at(source, starts, finding.end),
+			position_at(source, starts, finding.end)
 		),
 		severity: finding.severity,
 		source: finding.source.clone(),
@@ -342,8 +340,7 @@ fn var Server.publish(var out Outcome) Void {
 		if doc == null { continue }
 		if not doc.dirty and is_standard_library(doc.uri) { continue }
 		if (
-			not doc.dirty
-			and not self.everything_changed
+			not doc.dirty and not self.everything_changed
 			and not doc_affected(doc, self.changed_files)
 		) {
 			continue
@@ -365,18 +362,11 @@ fn var Server.publish(var out Outcome) Void {
 		if doc.dirty or json != doc.published {
 			out.messages.append(publish_message(doc.uri, doc.version, found.clone()))
 		}
-		updated.append(
-			Doc(
-				uri: doc.uri.clone(),
-				path: doc.path.clone(),
-				text: doc.text.clone(),
-				version: doc.version,
-				published: json,
-				dirty: false,
-				deps: next_deps,
-				has_graph_diags: next_graph_diags,
-			)
-		)
+		updated.append(Doc(
+			uri: doc.uri.clone(), path: doc.path.clone(), text: doc.text.clone(),
+			version: doc.version, published: json, dirty: false, deps: next_deps,
+			has_graph_diags: next_graph_diags
+		))
 	}
 
 	for doc in updated {
@@ -410,10 +400,8 @@ fn var Server.sync(open Bool, params JsonValue) Bool {
 		self.docs.add(
 			uri.clone(),
 			Doc(
-				uri: uri.clone(),
-				path: source.path.clone(),
-				text: source.text.clone(),
-				version: version,
+				uri: uri.clone(), path: source.path.clone(), text: source.text.clone(),
+				version: version
 			),
 		)
 		return true
@@ -427,7 +415,7 @@ fn var Server.sync(open Bool, params JsonValue) Bool {
 		self.mark_changed(canon)
 		self.docs.add(
 			uri.clone(),
-			Doc(uri: uri.clone(), path: canon, text: text, version: version),
+			Doc(uri: uri.clone(), path: canon, text: text, version: version)
 		)
 		return true
 	}
@@ -455,14 +443,9 @@ fn var Server.sync(open Bool, params JsonValue) Bool {
 
 	old_path := old.path.clone()
 	next_doc := Doc(
-		uri: uri.clone(),
-		path: old_path.clone(),
-		text: text,
-		version: version,
-		published: old.published.clone(),
-		dirty: true,
-		deps: old.deps.clone(),
-		has_graph_diags: old.has_graph_diags,
+		uri: uri.clone(), path: old_path.clone(), text: text, version: version,
+		published: old.published.clone(), dirty: true, deps: old.deps.clone(),
+		has_graph_diags: old.has_graph_diags
 	)
 	self.mark_changed(old_path)
 	self.docs.add(uri.clone(), next_doc)
@@ -470,9 +453,7 @@ fn var Server.sync(open Bool, params JsonValue) Bool {
 }
 
 fn fold_of(fold Fold) FoldingRange => FoldingRange(
-	fold.start,
-	fold.end,
-	if fold.imports { "imports" } else { "region" },
+	fold.start, fold.end, if fold.imports { "imports" } else { "region" }
 )
 
 // The edit that replaces the whole text of `doc` by its formatted text, or the error
@@ -495,8 +476,7 @@ fn format_reply(id String, doc Doc) String {
 	starts := line_starts(doc.text)
 	end := position_at(doc.text, starts, doc.text.view_bytes().length())
 	return reply_result(
-		id,
-		encode([TextEdit(Range(Position(0, 0), end), formatted.text.clone())]),
+		id, encode([TextEdit(Range(Position(0, 0), end), formatted.text.clone())])
 	)
 }
 
@@ -524,9 +504,7 @@ fn normalized_uris(value JsonValue) JsonValue {
 					shown := name or ""
 					out.add(
 						key.clone(),
-						JsonValue.StringValue(
-							"manuscript-stdlib:///" + shown
-						),
+						JsonValue.StringValue("manuscript-stdlib:///" + shown)
 					)
 				} else {
 					out.add(key.clone(), normalized_uris(kept))
@@ -543,9 +521,7 @@ fn normalized_uris(value JsonValue) JsonValue {
 fn source_reply(id String, params JsonValue) String {
 	uri := document_uri(params)
 	if (
-		uri == null
-		or uri.contains("?")
-		or uri.contains("#")
+		uri == null or uri.contains("?") or uri.contains("#")
 		or standard_module(uri) == null
 	) {
 		return reply_error(id, ERROR_INVALID_PARAMS, "invalid standard-library URI")
@@ -565,7 +541,9 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 	if not SERVED.contains(kind) { return null }
 
 	uri := document_uri(params)
-	if uri == null { return reply_error(id, ERROR_INVALID_PARAMS, "invalid parameters") }
+	if uri == null {
+		return reply_error(id, ERROR_INVALID_PARAMS, "invalid parameters")
+	}
 
 	doc := self.docs.get(uri)
 	if doc == null {
@@ -574,7 +552,9 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 	if is_standard_library(doc.uri) and kind == "formatting" {
 		return reply_result(id, "[]")
 	}
-	if kind == "documentSymbol" { return reply_result(id, document_symbols(doc.text)) }
+	if kind == "documentSymbol" {
+		return reply_result(id, document_symbols(doc.text))
+	}
 	if kind == "semanticTokens/full" {
 		return reply_result(id, semantic_tokens(doc.text))
 	}
@@ -588,8 +568,7 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 		}
 
 		return reply_result(
-			id,
-			inlay_hints(doc.path, doc.text, self.overlay(), from, to),
+			id, inlay_hints(doc.path, doc.text, self.overlay(), from, to)
 		)
 	}
 
@@ -604,16 +583,9 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 		return reply_result(
 			id,
 			code_actions(
-				self.open_docs(),
-				self.roots.clone(),
-				doc.uri,
-				doc.version,
-				doc.path,
-				doc.text,
-				self.overlay(),
-				from.line,
-				to.line,
-				only_kinds(member(params, "context")),
+				self.open_docs(), self.roots.clone(), doc.uri, doc.version, doc.path,
+				doc.text, self.overlay(), from.line, to.line,
+				only_kinds(member(params, "context"))
 			),
 		)
 	}
@@ -625,14 +597,7 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 		}
 
 		return reply_result(
-			id,
-			type_definition(
-				doc.uri,
-				doc.path,
-				doc.text,
-				self.overlay(),
-				position,
-			),
+			id, type_definition(doc.uri, doc.path, doc.text, self.overlay(), position)
 		)
 	}
 
@@ -643,8 +608,7 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 		}
 
 		return reply_result(
-			id,
-			signature_help(doc.path, doc.text, self.overlay(), position),
+			id, signature_help(doc.path, doc.text, self.overlay(), position)
 		)
 	}
 
@@ -661,25 +625,15 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 		return reply_result(
 			id,
 			completion(
-				doc.path,
-				doc.text,
-				self.overlay(),
-				self.std,
-				position,
-				self.snippets,
-				self.open_docs(),
-				self.roots.clone(),
+				doc.path, doc.text, self.overlay(), self.std, position, self.snippets,
+				self.open_docs(), self.roots.clone()
 			),
 		)
 	}
 
 	if (
-		kind == "definition"
-		or kind == "references"
-		or kind == "documentHighlight"
-		or kind == "hover"
-		or kind == "prepareRename"
-		or kind == "rename"
+		kind == "definition" or kind == "references" or kind == "documentHighlight"
+		or kind == "hover" or kind == "prepareRename" or kind == "rename"
 	) {
 		position := position_of(member(params, "position"))
 		if position == null {
@@ -699,11 +653,7 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 			if own != "null" { return reply_result(id, own) }
 
 			label := label_definition(
-				self.open_docs(),
-				self.std,
-				doc.path,
-				doc.text,
-				position,
+				self.open_docs(), self.std, doc.path, doc.text, position
 			)
 			if label != null { return reply_result(id, label) }
 
@@ -711,11 +661,7 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 			if pattern != null { return reply_result(id, pattern) }
 
 			member := member_definition(
-				self.open_docs(),
-				doc.path,
-				doc.text,
-				self.overlay(),
-				position,
+				self.open_docs(), doc.path, doc.text, self.overlay(), position
 			)
 			return reply_result(id, member or "null")
 		}
@@ -727,19 +673,14 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 			if shown != "null" { return reply_result(id, shown) }
 
 			label := label_hover(
-				self.open_docs(),
-				self.std,
-				doc.path,
-				doc.text,
-				position,
+				self.open_docs(), self.std, doc.path, doc.text, position
 			)
 			if label != null { return reply_result(id, label) }
 
 			return reply_result(
 				id,
 				case_hover(
-					doc.text,
-					position,
+					doc.text, position
 				) or interface_member_hover(doc.text, position) or "null",
 			)
 		}
@@ -751,23 +692,15 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 		if kind == "rename" {
 			if standard_uri(doc.path) != null {
 				return reply_error(
-					id,
-					ERROR_INVALID_PARAMS,
-					"select a name that refers to a source declaration",
+					id, ERROR_INVALID_PARAMS,
+					"select a name that refers to a source declaration"
 				)
 			}
 
 			new_name := text_of(member(params, "newName")) or ""
 			done := rename(
-				self.open_docs(),
-				self.roots.clone(),
-				self.overlay(),
-				doc.uri,
-				doc.version,
-				doc.path,
-				doc.text,
-				position,
-				new_name,
+				self.open_docs(), self.roots.clone(), self.overlay(), doc.uri,
+				doc.version, doc.path, doc.text, position, new_name
 			)
 			if done.is_error() {
 				return reply_error(id, ERROR_INVALID_PARAMS, done.err().message)
@@ -783,13 +716,8 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 		context := member(params, "context")
 		include := context != null and bool_of(member(context, "includeDeclaration"))
 		crossing := cross_references(
-			self.open_docs(),
-			self.roots.clone(),
-			self.overlay(),
-			doc.path,
-			doc.text,
-			position,
-			include,
+			self.open_docs(), self.roots.clone(), self.overlay(), doc.path, doc.text,
+			position, include
 		)
 		if crossing != null { return reply_result(id, crossing) }
 
@@ -835,9 +763,7 @@ fn var Server.handle(body String, next String?) Outcome {
 		if id != null {
 			out.messages.append(
 				reply_error(
-					id,
-					ERROR_INVALID_REQUEST,
-					"server has shut down",
+					id, ERROR_INVALID_REQUEST, "server has shut down"
 				)
 			)
 		}
@@ -848,9 +774,7 @@ fn var Server.handle(body String, next String?) Outcome {
 		if id != null {
 			out.messages.append(
 				reply_error(
-					id,
-					ERROR_NOT_INITIALIZED,
-					"server not initialized",
+					id, ERROR_NOT_INITIALIZED, "server not initialized"
 				)
 			)
 		}
@@ -862,9 +786,7 @@ fn var Server.handle(body String, next String?) Outcome {
 			if id != null {
 				out.messages.append(
 					reply_error(
-						id,
-						ERROR_INVALID_REQUEST,
-						"server already initialized",
+						id, ERROR_INVALID_REQUEST, "server already initialized"
 					)
 				)
 			}
@@ -881,23 +803,14 @@ fn var Server.handle(body String, next String?) Outcome {
 		if id != null {
 			out.messages.append(
 				source_reply(
-					id,
-					member(message, "params") or JsonValue.Null,
+					id, member(message, "params") or JsonValue.Null
 				)
 			)
 		}
 	} else if method == "workspace/symbol" {
 		if id != null {
 			query := (
-				text_of(
-					member(
-						member(
-							message,
-							"params",
-						) or JsonValue.Null,
-						"query",
-					)
-				)
+				text_of(member(member(message, "params") or JsonValue.Null, "query"))
 				or ""
 			)
 			out.messages.append(reply_result(id, self.symbols(query)))
@@ -917,9 +830,7 @@ fn var Server.handle(body String, next String?) Outcome {
 			if id != null {
 				out.messages.append(
 					reply_error(
-						id,
-						ERROR_INVALID_PARAMS,
-						"invalid parameters",
+						id, ERROR_INVALID_PARAMS, "invalid parameters"
 					)
 				)
 			}
@@ -957,9 +868,8 @@ fn var Server.handle(body String, next String?) Outcome {
 	} else if id != null {
 		reply := if method.starts_with("textDocument/") {
 			self.document_reply(
-				id,
-				method.slice(13, method.length()),
-				member(message, "params") or JsonValue.Null,
+				id, method.slice(13, method.length()),
+				member(message, "params") or JsonValue.Null
 			)
 		} else {
 			null

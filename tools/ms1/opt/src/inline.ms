@@ -60,11 +60,8 @@ INLINE_GROWTH_SLACK Int := 200
 // The values the edges of the callee's terminator `cterm` pass, under the caller's ids,
 // onto the terminator of `dst_blk`.
 fn copy_edge_args(
-	var caller MirFunc,
-	dst_blk UInt32,
-	callee MirFunc,
-	cterm UInt32,
-	inst_map List[UInt32],
+	var caller MirFunc, dst_blk UInt32, callee MirFunc, cterm UInt32,
+	inst_map List[UInt32]
 ) Void {
 	term := caller.blocks[dst_blk.to_int()].term
 
@@ -106,7 +103,9 @@ fn var_args_alias(caller MirFunc, call_id UInt32, callee MirFunc) Bool {
 		if not callee.param_is_var[k] { continue }
 
 		arg := caller.extra[ex + 1 + k]
-		if aliased_local(caller, arg, callee.local_types[k]) == MIR_NONE { return false }
+		if aliased_local(caller, arg, callee.local_types[k]) == MIR_NONE {
+			return false
+		}
 	}
 
 	return true
@@ -137,11 +136,7 @@ fn build_concrete_method_map(module MirModule) Map[String, Int] {
 }
 
 fn collect_iface_box_targets(
-	module MirModule,
-	f MirFunc,
-	id UInt32,
-	by_name Map[String, Int],
-	var out List[Int],
+	module MirModule, f MirFunc, id UInt32, by_name Map[String, Int], var out List[Int]
 ) Void {
 	i := id.to_int()
 	cty := f.tys[f.a[i].to_int()]
@@ -150,13 +145,11 @@ fn collect_iface_box_targets(
 
 	iface := module.structs[isid]
 	has_struct := (
-		cty >= MIR_TY_STRUCT_BASE
-		and cty < MIR_TY_ENUM_BASE
+		cty >= MIR_TY_STRUCT_BASE and cty < MIR_TY_ENUM_BASE
 		and (cty - MIR_TY_STRUCT_BASE).to_int() < module.structs.length()
 	)
 	has_enum := (
-		cty >= MIR_TY_ENUM_BASE
-		and cty < MIR_TY_LIST_BASE
+		cty >= MIR_TY_ENUM_BASE and cty < MIR_TY_LIST_BASE
 		and (cty - MIR_TY_ENUM_BASE).to_int() < module.enums.length()
 	)
 	cs_name := if has_struct {
@@ -431,8 +424,7 @@ fn is_unrollable(f MirFunc, fi Int, unrolled List[Bool]) Bool {
 
 	calls := self_call_sites(f, fi).length()
 	return (
-		calls > 0
-		and calls <= UNROLL_MAX_CALLS
+		calls > 0 and calls <= UNROLL_MAX_CALLS
 		and count_live_insts(f) <= UNROLL_MAX_SIZE
 	)
 }
@@ -478,17 +470,9 @@ type Cursor {
 }
 
 fn is_call_eligible(
-	caller MirFunc,
-	caller_id Int,
-	call_id UInt32,
-	callee MirFunc,
-	callee_id,
-	callee_insts Int,
-	is_cyclic List[Bool],
-	call_sites List[Int],
-	addr_taken List[Bool],
-	cur_caller_insts,
-	orig_caller_insts Int,
+	caller MirFunc, caller_id Int, call_id UInt32, callee MirFunc, callee_id,
+	callee_insts Int, is_cyclic List[Bool], call_sites List[Int], addr_taken List[Bool],
+	cur_caller_insts, orig_caller_insts Int
 ) Bool {
 	if callee_id == caller_id { return false }
 	if callee.is_extern or callee.blocks.is_empty() { return false }
@@ -519,11 +503,7 @@ fn reserve_inst(var f MirFunc, blk UInt32) UInt32 {
 }
 
 fn inline_call_at(
-	var caller MirFunc,
-	blk_idx,
-	inst_pos Int,
-	callee MirFunc,
-	var subst List[UInt32],
+	var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc, var subst List[UInt32]
 ) Void {
 	call_id := caller.blocks[blk_idx].insts[inst_pos]
 	ci := call_id.to_int()
@@ -558,28 +538,23 @@ fn inline_call_at(
 	body_scope := if into_thunk { mir_scope_of(caller, call_id) } else { scopes_before + 1 }
 	scope_off := if into_thunk { scopes_before } else { scopes_before + 1 }
 	if not into_thunk {
-		caller.scopes.append(
-			MirScope(
-				if callee.display.is_empty() {
-					callee.name.clone()
-				} else {
-					callee.display.clone()
-				},
-				callee.span.file,
-				mir_scope_of(caller, call_id),
-				call_span.clone(),
-			)
-		)
+		caller.scopes.append(MirScope(
+			if callee.display.is_empty() {
+				callee.name.clone()
+			} else {
+				callee.display.clone()
+			},
+			callee.span.file,
+			mir_scope_of(caller, call_id),
+			call_span.clone(),
+		))
 	}
 	for sc in callee.scopes {
-		caller.scopes.append(
-			MirScope(
-				sc.name.clone(),
-				sc.file,
-				if sc.parent == 0 { body_scope } else { scope_off + sc.parent },
-				sc.call.clone(),
-			)
-		)
+		caller.scopes.append(MirScope(
+			sc.name.clone(), sc.file,
+			if sc.parent == 0 { body_scope } else { scope_off + sc.parent },
+			sc.call.clone()
+		))
 	}
 
 	// Split caller.blocks[blk_idx] at inst_pos in place so head stays untouched.
@@ -597,8 +572,7 @@ fn inline_call_at(
 	// byte set goes to that test's leave block, as the test would send it.
 	var leave_to = MIR_NONE
 	if (
-		tail_insts.length() == 1
-		and orig_term != MIR_NONE
+		tail_insts.length() == 1 and orig_term != MIR_NONE
 		and caller.ops[tail_insts[0].to_int()] == MOP_UNWINDING
 		and caller.ops[orig_term.to_int()] == MOP_BRIF
 		and caller.a[orig_term.to_int()] == tail_insts[0]
@@ -642,12 +616,8 @@ fn inline_call_at(
 
 		k_u32 := k.to_uint32() or 0
 		caller.emit(
-			blk_u32,
-			MOP_LOCAL_STORE,
-			MIR_TY_VOID,
-			local_base + k_u32,
-			args[k],
-			call_span.clone(),
+			blk_u32, MOP_LOCAL_STORE, MIR_TY_VOID, local_base + k_u32, args[k],
+			call_span.clone()
 		)
 	}
 
@@ -666,8 +636,7 @@ fn inline_call_at(
 
 			inner := mir_scope_of(callee, cid)
 			caller.set_scope(
-				new_id,
-				if inner == 0 { body_scope } else { scope_off + inner },
+				new_id, if inner == 0 { body_scope } else { scope_off + inner }
 			)
 		}
 	}
@@ -678,12 +647,7 @@ fn inline_call_at(
 
 		for cid in callee.blocks[cb].insts {
 			clone_inst_into(
-				caller,
-				inst_map[cid.to_int()],
-				callee,
-				cid,
-				inst_map,
-				local_map,
+				caller, inst_map[cid.to_int()], callee, cid, inst_map, local_map
 			)
 
 			// An instruction with no source position stands at the call.
@@ -717,12 +681,7 @@ fn inline_call_at(
 			if callee.a[cti] != MIR_NONE { rval = inst_map[callee.a[cti].to_int()] }
 			if has_ret and rval != MIR_NONE {
 				caller.emit(
-					dst_blk,
-					MOP_LOCAL_STORE,
-					MIR_TY_VOID,
-					ret_loc,
-					rval,
-					tspan.clone(),
+					dst_blk, MOP_LOCAL_STORE, MIR_TY_VOID, ret_loc, rval, tspan.clone()
 				)
 			}
 
@@ -733,9 +692,8 @@ fn inline_call_at(
 			// A leave exit passes what the call's own unwinding edge passes.
 			if leaves {
 				caller.set_edge_args(
-					caller.blocks[dst_blk.to_int()].term,
-					0,
-					edge_args_of(caller, orig_term, 0),
+					caller.blocks[dst_blk.to_int()].term, 0,
+					edge_args_of(caller, orig_term, 0)
 				)
 			}
 		}
@@ -746,12 +704,7 @@ fn inline_call_at(
 	var ret_val = MIR_NONE
 	if has_ret {
 		ret_val = caller.emit(
-			cont_blk,
-			MOP_LOCAL_LOAD,
-			callee.ret_type,
-			ret_loc,
-			0,
-			call_span,
+			cont_blk, MOP_LOCAL_LOAD, callee.ret_type, ret_loc, 0, call_span
 		)
 	}
 	caller.blocks[cont_blk.to_int()].insts.append_all(tail_insts)
@@ -818,27 +771,14 @@ export fn inline_module(var module MirModule) Void {
 
 				callee_size := live_insts[callee_id]
 				if not is_call_eligible(
-					caller,
-					fi,
-					id,
-					module.funcs[callee_id],
-					callee_id,
-					callee_size,
-					scc.is_cyclic,
-					cg.call_sites,
-					cg.addr_taken,
-					cur_insts,
-					orig_insts,
+					caller, fi, id, module.funcs[callee_id], callee_id, callee_size,
+					scc.is_cyclic, cg.call_sites, cg.addr_taken, cur_insts, orig_insts
 				) {
 					continue
 				}
 
 				inline_call_at(
-					caller,
-					blk_idx,
-					inst_pos,
-					module.funcs[callee_id],
-					subst,
+					caller, blk_idx, inst_pos, module.funcs[callee_id], subst
 				)
 				cur_insts += callee_size
 				did_inline = true
@@ -911,11 +851,8 @@ fn mark_live_fn(fi, n Int, var is_live List[Bool], var queue List[Int]) Void {
 }
 
 fn mark_live_by_name(
-	by_name Map[String, Int],
-	name String,
-	n Int,
-	var is_live List[Bool],
-	var queue List[Int],
+	by_name Map[String, Int], name String, n Int, var is_live List[Bool],
+	var queue List[Int]
 ) Void {
 	found := by_name.get(name)
 	if found != null {
@@ -927,12 +864,8 @@ fn mark_live_by_name(
 // elements as live, enqueueing the shape hooks, defaults, and interface/closure glue
 // that belong to live types only.
 fn mark_live_type(
-	module MirModule,
-	ty UInt32,
-	by_name Map[String, Int],
-	var seen_types Set[UInt32],
-	var is_live List[Bool],
-	var queue List[Int],
+	module MirModule, ty UInt32, by_name Map[String, Int], var seen_types Set[UInt32],
+	var is_live List[Bool], var queue List[Int]
 ) Void {
 	if ty == 0 or seen_types.contains(ty) { return }
 
@@ -984,12 +917,7 @@ fn mark_live_type(
 		idx := (ty - MIR_TY_LIST_BASE).to_int()
 		if idx < module.list_elems.length() {
 			mark_live_type(
-				module,
-				module.list_elems[idx],
-				by_name,
-				seen_types,
-				is_live,
-				queue,
+				module, module.list_elems[idx], by_name, seen_types, is_live, queue
 			)
 		}
 		return
@@ -999,22 +927,12 @@ fn mark_live_type(
 		idx := (ty - MIR_TY_MAP_BASE).to_int()
 		if idx < module.map_keys.length() {
 			mark_live_type(
-				module,
-				module.map_keys[idx],
-				by_name,
-				seen_types,
-				is_live,
-				queue,
+				module, module.map_keys[idx], by_name, seen_types, is_live, queue
 			)
 		}
 		if idx < module.map_vals.length() {
 			mark_live_type(
-				module,
-				module.map_vals[idx],
-				by_name,
-				seen_types,
-				is_live,
-				queue,
+				module, module.map_vals[idx], by_name, seen_types, is_live, queue
 			)
 		}
 		return
@@ -1024,12 +942,7 @@ fn mark_live_type(
 		idx := (ty - MIR_TY_SET_BASE).to_int()
 		if idx < module.map_keys.length() {
 			mark_live_type(
-				module,
-				module.map_keys[idx],
-				by_name,
-				seen_types,
-				is_live,
-				queue,
+				module, module.map_keys[idx], by_name, seen_types, is_live, queue
 			)
 		}
 		return
@@ -1037,12 +950,7 @@ fn mark_live_type(
 
 	if ty >= MIR_TY_NULLABLE_BASE {
 		mark_live_type(
-			module,
-			ty - MIR_TY_NULLABLE_BASE,
-			by_name,
-			seen_types,
-			is_live,
-			queue,
+			module, ty - MIR_TY_NULLABLE_BASE, by_name, seen_types, is_live, queue
 		)
 		return
 	}
@@ -1051,22 +959,12 @@ fn mark_live_type(
 		idx := (ty - MIR_TY_RESULT_BASE).to_int()
 		if idx < module.result_oks.length() {
 			mark_live_type(
-				module,
-				module.result_oks[idx],
-				by_name,
-				seen_types,
-				is_live,
-				queue,
+				module, module.result_oks[idx], by_name, seen_types, is_live, queue
 			)
 		}
 		if idx < module.result_errs.length() {
 			mark_live_type(
-				module,
-				module.result_errs[idx],
-				by_name,
-				seen_types,
-				is_live,
-				queue,
+				module, module.result_errs[idx], by_name, seen_types, is_live, queue
 			)
 		}
 		return
@@ -1076,12 +974,7 @@ fn mark_live_type(
 		idx := (ty - MIR_TY_PROMISE_BASE).to_int()
 		if idx < module.promise_inners.length() {
 			mark_live_type(
-				module,
-				module.promise_inners[idx],
-				by_name,
-				seen_types,
-				is_live,
-				queue,
+				module, module.promise_inners[idx], by_name, seen_types, is_live, queue
 			)
 		}
 		return
@@ -1172,26 +1065,13 @@ export fn prune_dead_funcs(var module MirModule) Void {
 						if f.b[i] != MIR_NONE and f.b[i].to_int() < f.tys.length() {
 							env_ty := f.tys[f.b[i].to_int()]
 							mark_live_type(
-								module,
-								env_ty,
-								by_name,
-								seen_types,
-								is_live,
-								queue,
+								module, env_ty, by_name, seen_types, is_live, queue
 							)
 							mark_live_by_name(
-								by_name,
-								f"__env_drop_{env_ty}",
-								n,
-								is_live,
-								queue,
+								by_name, f"__env_drop_{env_ty}", n, is_live, queue
 							)
 							mark_live_by_name(
-								by_name,
-								f"__env_clone_{env_ty}",
-								n,
-								is_live,
-								queue,
+								by_name, f"__env_clone_{env_ty}", n, is_live, queue
 							)
 						}
 					}
@@ -1209,12 +1089,8 @@ export fn prune_dead_funcs(var module MirModule) Void {
 					cty := f.tys[f.a[i].to_int()]
 					mark_live_type(module, cty, by_name, seen_types, is_live, queue)
 					mark_live_type(
-						module,
-						MIR_TY_STRUCT_BASE + f.b[i],
-						by_name,
-						seen_types,
-						is_live,
-						queue,
+						module, MIR_TY_STRUCT_BASE + f.b[i], by_name, seen_types,
+						is_live, queue
 					)
 					mark_live_by_name(by_name, f"__idrop_{cty}", n, is_live, queue)
 					mark_live_by_name(by_name, f"__icopy_{cty}", n, is_live, queue)
@@ -1222,16 +1098,11 @@ export fn prune_dead_funcs(var module MirModule) Void {
 					mark_live_by_name(by_name, f"__itext_{cty}", n, is_live, queue)
 				} else if op == MOP_IFACE_SLOT_DROP or op == MOP_IFACE_TO_STRING {
 					mark_live_type(
-						module,
-						MIR_TY_STRUCT_BASE + f.b[i],
-						by_name,
-						seen_types,
-						is_live,
-						queue,
+						module, MIR_TY_STRUCT_BASE + f.b[i], by_name, seen_types,
+						is_live, queue
 					)
 				} else if (
-					op == MOP_BOX_COPY_DEEP
-					or op == MOP_BOX_COPY_SHALLOW
+					op == MOP_BOX_COPY_DEEP or op == MOP_BOX_COPY_SHALLOW
 					or op == MOP_IFACE_IS
 				) {
 					mark_live_type(module, f.b[i], by_name, seen_types, is_live, queue)
@@ -1239,18 +1110,10 @@ export fn prune_dead_funcs(var module MirModule) Void {
 					env_ty := f.b[i]
 					mark_live_type(module, env_ty, by_name, seen_types, is_live, queue)
 					mark_live_by_name(
-						by_name,
-						f"__env_drop_{env_ty}",
-						n,
-						is_live,
-						queue,
+						by_name, f"__env_drop_{env_ty}", n, is_live, queue
 					)
 					mark_live_by_name(
-						by_name,
-						f"__env_clone_{env_ty}",
-						n,
-						is_live,
-						queue,
+						by_name, f"__env_clone_{env_ty}", n, is_live, queue
 					)
 				} else if op == MOP_CLOSURE_SLOT_DROP or op == MOP_CLOSURE_BORROW {
 					mark_live_by_name(by_name, "__fn_slot_drop", n, is_live, queue)
@@ -1262,8 +1125,7 @@ export fn prune_dead_funcs(var module MirModule) Void {
 
 	for fi in 0..n {
 		if (
-			not is_live[fi]
-			and not module.funcs[fi].is_extern
+			not is_live[fi] and not module.funcs[fi].is_extern
 			and not module.funcs[fi].blocks.is_empty()
 		) {
 			module.funcs[fi].blocks = List[MirBlock]()

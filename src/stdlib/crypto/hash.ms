@@ -20,8 +20,7 @@ export fn fnv1a32(data Bytes) UInt32 {
 	var hash = 2166136261
 	for index in 0..data.length() {
 		hash = (
-			wrapping_multiply(hash ^ data.get(index).to_int(), 16777619)
-			&4294967295
+			wrapping_multiply(hash ^ data.get(index).to_int(), 16777619) &4294967295
 		)
 	}
 	return hash.to_uint32() or 0
@@ -33,8 +32,7 @@ export fn fnv1_32(data Bytes) UInt32 {
 	var hash = 2166136261
 	for index in 0..data.length() {
 		hash = (
-			(wrapping_multiply(hash, 16777619) & 4294967295)
-			^ data.get(index).to_int()
+			(wrapping_multiply(hash, 16777619) & 4294967295) ^ data.get(index).to_int()
 		)
 	}
 	return hash.to_uint32() or 0
@@ -202,8 +200,7 @@ fn MapHash.hash(data Bytes) UInt64 {
 
 	for index in 0..data.length() {
 		state = wrapping_multiply(
-			state ^ data.get(index).to_int(),
-			-7046029254386353131,
+			state ^ data.get(index).to_int(), -7046029254386353131
 		)
 		state = state ^ (state >>> 29)
 	}

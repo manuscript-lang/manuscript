@@ -30,22 +30,18 @@ fn data_member(done Checked, owner, name String, tag, kind UInt8) MemberSite? {
 	for module in done.graph.modules {
 		for decl in module.ast.decls {
 			if module.ast.tag(decl) != tag { continue }
-			if module.ast.strings.get(
-				module.ast.lhs(decl)
-			) != owner { continue }
+			if module.ast.strings.get(module.ast.lhs(decl)) != owner { continue }
 
 			span := module.ast.span(decl)
 
 			for item in occurrences(module.ast, module.source) {
 				inside := (
-					item.start >= span.start.to_int()
-					and item.start < span.end.to_int()
+					item.start >= span.start.to_int() and item.start < span.end.to_int()
 				)
 				if inside and item.kind == kind and item.name == name {
 					return MemberSite(
-						path: module.path.clone(),
-						text: module.source.clone(),
-						start: item.start,
+						path: module.path.clone(), text: module.source.clone(),
+						start: item.start
 					)
 				}
 			}
@@ -61,20 +57,14 @@ fn method_site(done Checked, receiver, name String) MemberSite? {
 		if module.is_stdlib { continue }
 
 		for decl in module.ast.decls {
-			if module.ast.tag(
-				decl
-			) != NK_FN_DECL { continue }
-			if module.ast.strings.get(
-				module.ast.lhs(decl)
-			) != name { continue }
+			if module.ast.tag(decl) != NK_FN_DECL { continue }
+			if module.ast.strings.get(module.ast.lhs(decl)) != name { continue }
 			if receiver_of(module.ast, decl) != receiver { continue }
 
 			at := find_name(module.source, module.ast.span(decl).start.to_int(), name)
 			if at >= 0 {
 				return MemberSite(
-					path: module.path.clone(),
-					text: module.source.clone(),
-					start: at,
+					path: module.path.clone(), text: module.source.clone(), start: at
 				)
 			}
 		}
@@ -84,26 +74,18 @@ fn method_site(done Checked, receiver, name String) MemberSite? {
 }
 
 fn location(docs List[Open], site MemberSite, name String) String => encode(
-	[
-		Location(
-			uri_of_file(docs, site.path),
-			range_between(
-				site.text,
-				line_starts(site.text),
-				site.start,
-				site.start + name.length(),
-			),
-		)
-	]
+	[Location(
+		uri_of_file(docs, site.path),
+		range_between(
+			site.text, line_starts(site.text), site.start, site.start + name.length()
+		),
+	)]
 )
 
 // The declaration of the member whose name is written at `offset`, or `null` when it is
 // not a member of a project type.
 export fn member_site(
-	path,
-	source String,
-	overlay Map[String, String],
-	offset Int,
+	path, source String, overlay Map[String, String], offset Int
 ) MemberSite? {
 	ast := parse(0, source)
 	hit := member_at(ast, source, offset)
@@ -137,11 +119,7 @@ export fn member_site(
 // The `textDocument/definition` result for the member written at `position`, or `null`
 // when the cursor is not on a member of a project type.
 export fn member_definition(
-	docs List[Open],
-	path,
-	source String,
-	overlay Map[String, String],
-	position Position,
+	docs List[Open], path, source String, overlay Map[String, String], position Position
 ) String? {
 	offset := offset_at(source, position, false)
 	if offset == null { return null }

@@ -24,7 +24,9 @@ type Hint {
 fn binds_inferred(source String, end Int) Bool {
 	bytes := source.view_bytes()
 	var at = end
-	while at < bytes.length() and (bytes.get(at) == 32 or bytes.get(at) == 9) { at += 1 }
+	while at < bytes.length() and (bytes.get(at) == 32 or bytes.get(at) == 9) {
+		at += 1
+	}
 	if at >= bytes.length() { return false }
 
 	next := if at + 1 < bytes.length() {
@@ -32,9 +34,7 @@ fn binds_inferred(source String, end Int) Bool {
 	} else {
 		0
 	}
-	if bytes.get(
-		at
-	) == 58 { return next == 61 }
+	if bytes.get(at) == 58 { return next == 61 }
 
 	return bytes.get(at) == 61 and next != 61
 }
@@ -44,20 +44,12 @@ fn after(line, character Int, than Position) Bool {
 }
 
 fn hint_of(item Hint) InlayHint => InlayHint(
-	Position(item.line, item.character),
-	item.label.clone(),
-	1,
-	false,
-	false,
+	Position(item.line, item.character), item.label.clone(), 1, false, false
 )
 
 // The `textDocument/inlayHint` result for the bindings inside `from..to`.
 export fn inlay_hints(
-	path,
-	source String,
-	overlay Map[String, String],
-	from,
-	to Position,
+	path, source String, overlay Map[String, String], from, to Position
 ) String {
 	ast := parse(0, source)
 	done := checked(path, overlay)
@@ -86,8 +78,7 @@ export fn inlay_hints(
 
 	hints.sort(
 		(
-			a,
-			b,
+			a, b
 		) => if a.line != b.line { a.line - b.line } else { a.character - b.character }
 	)
 	return encode(hints.map(hint_of))
@@ -96,11 +87,7 @@ export fn inlay_hints(
 // The `textDocument/typeDefinition` result: where the type of the binding under the
 // cursor is declared in this file.
 export fn type_definition(
-	uri,
-	path,
-	source String,
-	overlay Map[String, String],
-	position Position,
+	uri, path, source String, overlay Map[String, String], position Position
 ) String {
 	offset := offset_at(source, position, true) or 0
 	ast := parse(0, source)
@@ -123,30 +110,19 @@ export fn type_definition(
 	for decl in ast.decls {
 		tag := ast.tag(decl)
 		is_type := (
-			tag == NK_TYPE_DECL
-			or tag == NK_ENUM_DECL
-			or tag == NK_INTERFACE_DECL
+			tag == NK_TYPE_DECL or tag == NK_ENUM_DECL or tag == NK_INTERFACE_DECL
 			or tag == NK_TYPE_ALIAS
 		)
-		if not is_type or ast.strings.get(
-			ast.lhs(decl)
-		) != name { continue }
+		if not is_type or ast.strings.get(ast.lhs(decl)) != name { continue }
 
 		at := find_name(source, ast.span(decl).start.to_int(), name)
 		if at < 0 { continue }
 
 		return encode(
-			[
-				Location(
-					uri.clone(),
-					range_between(
-						source,
-						line_starts(source),
-						at,
-						at + name.length(),
-					),
-				)
-			]
+			[Location(
+				uri.clone(),
+				range_between(source, line_starts(source), at, at + name.length())
+			)]
 		)
 	}
 

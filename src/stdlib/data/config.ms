@@ -25,9 +25,7 @@ export fn parse_dotenv(text String) Map[String, String]! {
 		// trimmed here.
 		entry := lines[index].trim_start()
 		index += 1
-		if entry.trim().is_empty() or entry.starts_with(
-			"#"
-		) { continue }
+		if entry.trim().is_empty() or entry.starts_with("#") { continue }
 
 		assignment := entry.cut_prefix("export ").clone() or entry.clone()
 		found := assignment.index_of("=")
@@ -70,9 +68,9 @@ export fn parse_dotenv(text String) Map[String, String]! {
 		body := parts.join("\n")
 		end := body.length() - parts[last].length() + (closing or 0)
 		trailing := body.view(end + 1, body.length()).trim()
-		if not trailing.is_empty() and not trailing.starts_with(
-			"#"
-		) { return error(config_error(number, "unexpected text after quoted value")) }
+		if not trailing.is_empty() and not trailing.starts_with("#") {
+			return error(config_error(number, "unexpected text after quoted value"))
+		}
 
 		out.add(name.clone(), body.view(0, end).clone())
 	}
@@ -101,14 +99,14 @@ export fn parse_ini(text String) Map[String, Map[String, String]]! {
 		number += 1
 
 		entry := raw.trim()
-		if entry.is_empty() or entry.starts_with(
-			"#"
-		) or entry.starts_with(";") { continue }
+		if entry.is_empty() or entry.starts_with("#") or entry.starts_with(";") {
+			continue
+		}
 
 		if entry.starts_with("[") {
-			if not entry.ends_with(
-				"]"
-			) { return error(config_error(number, "unterminated section header")) }
+			if not entry.ends_with("]") {
+				return error(config_error(number, "unterminated section header"))
+			}
 
 			current = entry.view(1, entry.length() - 1).trim().clone()
 			sections.add_default(current.clone(), Map[String, String]())
@@ -221,8 +219,6 @@ fn ini_value(value String) String {
 // `details`.
 fn config_error(line Int, reason String) Error {
 	return Error(
-		f"config: line {line}: {reason}",
-		kind: "EBADMSG",
-		details: {"line": f"{line}"},
+		f"config: line {line}: {reason}", kind: "EBADMSG", details: {"line": f"{line}"}
 	)
 }

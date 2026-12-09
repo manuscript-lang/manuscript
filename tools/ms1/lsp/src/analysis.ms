@@ -45,9 +45,7 @@ export fn canonical_path(path String) String {
 
 fn is_identifier(b UInt8) Bool {
 	return (
-		(b >= 48 and b <= 57)
-		or (b >= 65 and b <= 90)
-		or (b >= 97 and b <= 122)
+		(b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122)
 		or b == 95
 	)
 }
@@ -77,9 +75,7 @@ fn finding_end(source String, offset Int) Int {
 
 	// The end of a line has no token of its own: the range covers its newline, as the C
 	// server's does.
-	if offset < bytes.length() and bytes.get(
-		offset
-	) == 10 { return offset + 1 }
+	if offset < bytes.length() and bytes.get(offset) == 10 { return offset + 1 }
 
 	return offset
 }
@@ -87,9 +83,7 @@ fn finding_end(source String, offset Int) Int {
 // The findings and transitive dependencies of the document at `path`, reusing
 // `std_cache` for disk-backed `@std/*` modules.
 export fn analyze_cached(
-	path String,
-	overlay Map[String, String],
-	var std_cache StdParseCache,
+	path String, overlay Map[String, String], var std_cache StdParseCache
 ) AnalysisResult {
 	var out = List[Finding]()
 	var deps = Set[String]()
@@ -132,28 +126,20 @@ export fn analyze_cached(
 
 		code := if d.code != "" { d.code.clone() } else { "MS0000" }
 		offset := d.span.start.to_int()
-		out.append(
-			Finding(
-				start: offset,
-				end: finding_end(source, offset),
-				code: code,
-				message: d.message.clone(),
-			)
-		)
+		out.append(Finding(
+			start: offset, end: finding_end(source, offset), code: code,
+			message: d.message.clone()
+		))
 	}
 
 	for item in lint_source(path, source) {
 		offset := item.start.to_int()
-		out.append(
-			Finding(
-				start: offset,
-				end: finding_end(source, offset),
-				code: item.code.clone(),
-				message: item.message.clone(),
-				severity: if lint_is_error(item.code) { 1 } else { 2 },
-				source: "manuscript-lint",
-			)
-		)
+		out.append(Finding(
+			start: offset, end: finding_end(source, offset), code: item.code.clone(),
+			message: item.message.clone(),
+			severity: if lint_is_error(item.code) { 1 } else { 2 },
+			source: "manuscript-lint"
+		))
 	}
 
 	return AnalysisResult(findings: out, deps: deps, has_graph_diags: has_graph_diags)

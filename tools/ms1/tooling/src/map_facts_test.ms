@@ -35,7 +35,7 @@ fn model() MapModel {
 	return map_facts(
 		[
 			MapSource("src/shapes.ms", SHAPES.clone()),
-			MapSource("src/main.ms", MAIN.clone()),
+			MapSource("src/main.ms", MAIN.clone())
 		]
 	)
 }
@@ -57,8 +57,7 @@ test "lists the data types of every file with their line and slots" {
 	expect_equal(failure.slots[0].name, "Bad")?
 	expect_equal(failure.slots[0].ty, "(text: String)")?
 	expect_equal(
-		facts[4].slots.map(s => f"{s.name}: {s.ty}"),
-		["width: Int", "height: Int"],
+		facts[4].slots.map(s => f"{s.name}: {s.ty}"), ["width: Int", "height: Int"]
 	)?
 }
 
@@ -73,8 +72,7 @@ test "writes an interface operation as parameters and a result" {
 	named := model().facts[0]
 	expect_equal(named.slots[0].ty, "(to: Holder, times: Int) Shape")?
 	expect_equal(
-		named.slots[0].refs,
-		["src/main.ms#type#Holder", "src/shapes.ms#type#Shape"],
+		named.slots[0].refs, ["src/main.ms#type#Holder", "src/shapes.ms#type#Shape"]
 	)?
 }
 
@@ -106,16 +104,14 @@ test "reads functions, methods and tests with their parameters and result" {
 	keys := facts.map(f => f.key.clone())
 	expect_equal(
 		keys,
-		[
-			"a.ms#fn#total", "a.ms#method#Box.bump", "a.ms#test#sums", "a.ms#type#Box"
-		],
+		["a.ms#fn#total", "a.ms#method#Box.bump", "a.ms#test#sums", "a.ms#type#Box"]
 	)?
 
 	total := facts[0]
 	expect_equal(total.exported, true)?
 	expect_equal(
 		total.slots.map(s => f"{s.name} {s.ty} {s.mutating}"),
-		["items List[Int] false", "out List[Int] true"],
+		["items List[Int] false", "out List[Int] true"]
 	)?
 	expect_equal(total.result.ty, "Int")?
 	expect_equal(facts[1].receiver, "var")?

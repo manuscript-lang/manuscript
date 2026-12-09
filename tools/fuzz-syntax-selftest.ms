@@ -37,10 +37,7 @@ fn main() Int {
 
 	for seed in 0..12 {
 		checked := check_file(
-			ms,
-			dir.clone(),
-			f"program-{seed}.ms",
-			program(seed).source,
+			ms, dir.clone(), f"program-{seed}.ms", program(seed).source
 		)
 
 		if checked.is_error() {

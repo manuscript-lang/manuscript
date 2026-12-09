@@ -71,8 +71,7 @@ fn main() Int {
 	all := counts
 	var totals = [0, 0, 0, 0]
 	var out = (
-		"challenge".pad_end(26, " ")
-		+ LANGS.map(l => l.pad_start(8, " ")).join("")
+		"challenge".pad_end(26, " ") + LANGS.map(l => l.pad_start(8, " ")).join("")
 		+ "  ms/ts\n"
 	)
 
@@ -80,16 +79,14 @@ fn main() Int {
 		row := all.slice(i * 4, i * 4 + 4).clone().get_or([])
 		for j in 0..4 { totals[j] += row[j] }
 		out = (
-			out
-			+ names[i].pad_end(26, " ")
+			out + names[i].pad_end(26, " ")
 			+ row.map(n => f"{n}".pad_start(8, " ")).join("")
 			+ f"  {ratio(row[3], row[0])}\n"
 		)
 	}
 
 	out = (
-		out
-		+ "total".pad_end(26, " ")
+		out + "total".pad_end(26, " ")
 		+ totals.map(n => f"{n}".pad_start(8, " ")).join("")
 		+ f"  {ratio(totals[3], totals[0])}\n"
 	)

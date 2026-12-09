@@ -275,6 +275,29 @@ bool fmt_group_names(Fmt *f, MsSpan text, const MsToken *tokens, size_t ntokens,
 
 /* ---- block layout normalization ---- */
 
+/* A one-line suite opens onto its own lines, as one that spans lines does, when its statement laid flat is wider
+ * than the page: `if a(b) { c }` with the header on one line and the body inside the braces. */
+static bool suite_too_wide(MsSpan text, const MsToken *tokens, size_t open, size_t close) {
+  size_t start = open;
+  int depth = 0;
+  while (start > 0) {
+    const MsTok before = (MsTok)tokens[start - 1].kind;
+    if (FMT_HAS(before, MS_TF_CLOSE)) depth++;
+    else if (FMT_HAS(before, MS_TF_OPEN) && --depth < 0) return false;
+    else if (depth == 0 && (before == MS_T_Newline || before == MS_T_BlockOpen)) break;
+    start--;
+    if (depth == 0 && before == MS_T_BlockClose) break;
+  }
+  size_t from = tokens[start].lo;
+  while (from > 0 && text.ptr[from - 1] != '\n') from--;
+  MsStrBuild flat = {0};
+  fmt_tokens_flat(text, tokens, start, close + 1, &flat);
+  const size_t indent = fmt_indent_of(fmt_slice(text, from, tokens[start].lo));
+  const bool wide = indent + fmt_chars(ms_strbuild_span(&flat)) > FMT_WIDTH;
+  ms_strbuild_free(&flat);
+  return wide;
+}
+
 static bool split_blocks(Fmt *f, MsSpan text, const MsToken *tokens, size_t ntokens, const size_t *pairs, MsSpan *out) {
   size_t *head = MS_ARENA_NEW_ARRAY(f->arena, size_t, ntokens + 1);
   bool *chain_multi = MS_ARENA_NEW_ARRAY(f->arena, bool, ntokens + 1);
@@ -286,7 +309,8 @@ static bool split_blocks(Fmt *f, MsSpan text, const MsToken *tokens, size_t ntok
       const size_t h = pending_head != FMT_NONE && pending_depth == depth ? pending_head : i;
       if (h == pending_head) pending_head = FMT_NONE;
       head[i] = h;
-      if (tokens[i].pos.line != tokens[pairs[i]].pos.line) chain_multi[h] = true;
+      if (tokens[i].pos.line != tokens[pairs[i]].pos.line || suite_too_wide(text, tokens, i, pairs[i]))
+        chain_multi[h] = true;
       depth++;
     } else if (FMT_HAS(k, MS_TF_OPEN)) {
       depth++;
