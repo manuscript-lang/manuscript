@@ -20,6 +20,7 @@ typedef struct MsLivePass {
   const uint32_t *query_order;
   size_t query_count;
   bool borrow_mode;
+  uint32_t gathering;
   MsLiveStack breaks, continues;
   MsLiveSet exit;
 } MsLivePass;
@@ -143,7 +144,7 @@ static MsNode live_next_use(const MsLiveSet *set, uint32_t key, MsLivePath path)
 }
 
 static void live_record(MsLivePass *pass, MsNode node, uint32_t binding, MsLivePath path, MsLiveSet *live) {
-  if (pass->out != NULL) {
+  if (pass->out != NULL && pass->gathering == 0) {
     const MsNode next = live_next_use(live, binding, no_path);
     ms_live_map_put(&pass->out->uses, ms_live_key(node, binding),
                     (MsUseLive){.next = next, .last = next == MS_NO_NODE, .stored = live_stored_later(live, binding)});
@@ -152,7 +153,7 @@ static void live_record(MsLivePass *pass, MsNode node, uint32_t binding, MsLiveP
 }
 
 static void live_answer(MsLivePass *pass, MsNode at, const MsLiveSet *live) {
-  if (pass->query_count == 0) return;
+  if (pass->query_count == 0 || pass->gathering != 0) return;
   size_t lo = 0, hi = pass->query_count;
   while (lo < hi) {
     const size_t mid = lo + (hi - lo) / 2;
@@ -306,7 +307,9 @@ static MsLiveSet looping(MsLivePass *pass, const MsExpr *cond, const MsExpr *ite
   MsLiveSet head = live_clone(&after);
   uint32_t variable = 0;
   const bool has_var = each != NULL && ms_bind_of(pass->facts, each->id, &variable);
-  for (;;) {
+  for (int round = 0; round < 2; round++) {
+    if (round == 0) pass->gathering++;
+    else if (pass->gathering != 0) break;
     ms_live_stack_push(&pass->breaks, live_clone(&after));
     MsLiveSet body_end = live_clone(&head);
     if (pass->borrow_mode && has_var) live_insert(&body_end, variable, no_path, each->id);
@@ -317,10 +320,9 @@ static MsLiveSet looping(MsLivePass *pass, const MsExpr *cond, const MsExpr *ite
     if (has_var) remove_group(&entry, variable, NULL);
     live_join(&entry, &after);
     if (cond != NULL) live_expr(pass, cond, &entry);
-    const size_t before = head.len;
     live_join(&head, &entry);
     ms_live_set_free(&entry);
-    if (head.len == before) break;
+    if (round == 0) pass->gathering--;
   }
   ms_live_set_free(&after);
   if (iter != NULL) live_expr(pass, iter, &head);

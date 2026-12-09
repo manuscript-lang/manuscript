@@ -103,51 +103,97 @@ fn valid_address(address String) Bool {
 	return not address.contains_any(" \t<>,;")
 }
 
+// The comma-separated pieces of an address list, split outside quotes and angle
+// brackets.
+type AddressSplit {
+	pieces List[String]
+	current String
+	quoted, escaped Bool
+	depth Int
+}
+
+// Follows quotes and angle brackets: a comma inside either does not split.
+fn var AddressSplit.track(c String) Void {
+	if c == "\"" { self.quoted = not self.quoted }
+	if not self.quoted and c == "<" { self.depth += 1 }
+	if not self.quoted and c == ">" { self.depth -= 1 }
+}
+
+// Reads the next character of the list.
+fn var AddressSplit.step(c String) Void {
+	if self.escaped {
+		self.escaped = false
+		self.current += c
+		return
+	}
+
+	if self.quoted and c == "\\" {
+		self.escaped = true
+		self.current += c
+		return
+	}
+
+	self.track(c)
+
+	if c == "," and not self.quoted and self.depth == 0 {
+		self.pieces.append(self.current.clone())
+		self.current = ""
+	} else {
+		self.current += c
+	}
+}
+
 // Parses a comma-separated address list, honoring quoted names and angle brackets.
 // Empty items (a trailing comma) are skipped, and empty text gives an empty list. An
 // invalid item returns `EBADMSG`.
 export fn parse_address_list(text String) List[Address]! {
-	var out = List[Address]()
-	var current = ""
-	var quoted = false
-	var escaped = false
-	var depth = 0
-	var pieces = List[String]()
-
+	var split = AddressSplit(
+		pieces: List[String](), current: "", quoted: false, escaped: false, depth: 0
+	)
 	for c in text.chars() {
-		if escaped {
-			escaped = false
-			current += c
-			continue
-		}
-
-		if quoted and c == "\\" {
-			escaped = true
-			current += c
-			continue
-		}
-
-		if c == "\"" { quoted = not quoted }
-		if not quoted and c == "<" { depth += 1 }
-		if not quoted and c == ">" { depth -= 1 }
-
-		if c == "," and not quoted and depth == 0 {
-			pieces.append(current)
-			current = ""
-		} else {
-			current += c
-		}
+		split.step(c)
 	}
+	split.pieces.append(split.current.clone())
 
-	pieces.append(current)
+	var out = List[Address]()
 
-	for piece in pieces {
+	for piece in split.pieces {
 		if piece.trim().is_empty() { continue }
 
 		out.append(parse_address(piece)?)
 	}
 
 	return ok(out)
+}
+
+// Where the headers of a message end: the start of the first blank line (-1 when there
+// is none) and the start of the body after it.
+type HeaderEnd {
+	at, next Int
+}
+
+// The first blank line ends the headers, whatever line ending each line uses, so a body
+// is never taken for header text after a mix of `\n` and `\r\n`.
+fn header_end(data Bytes) HeaderEnd {
+	size := data.length()
+	var line = 0
+
+	while line < size {
+		var stop = line
+		while stop < size and data.get(stop).to_int() != 10 {
+			stop += 1
+		}
+
+		var text_end = stop
+		if text_end > line and data.get(text_end - 1).to_int() == 13 { text_end -= 1 }
+		if text_end == line {
+			return HeaderEnd(at: line, next: if stop < size { stop + 1 } else { size })
+		}
+
+		line = stop + 1
+	}
+
+	return HeaderEnd(at: -1, next: size)
 }
 
 // Splits a raw message at the first blank line into headers and body. Both CRLF and LF
@@ -158,48 +204,76 @@ export fn parse_message(raw String) Message! {
 		return error(Error("mail: invalid message", kind: "EBADMSG"))
 	}
 
-	var head = ""
-	var body = ""
-
-	// The first blank line ends the headers, whatever line ending each line uses, so a
-	// body is never taken for header text after a mix of `\n` and `\r\n`.
-	data := raw.as_bytes()
-	size := data.length()
-	var line = 0
-	var at = -1
-	var next = size
-
-	while line < size {
-		var stop = line
-		while stop < size and data.get(stop).to_int() != 10 {
-			stop += 1
-		}
-
-		var text_end = stop
-		if text_end > line and data.get(text_end - 1).to_int() == 13 { text_end -= 1 }
-
-		if text_end == line {
-			at = line
-			next = if stop < size { stop + 1 } else { size }
-			break
-		}
-
-		line = stop + 1
-	}
-
-	if at >= 0 {
-		head = raw.view(0, at).clone()
-		body = raw.view(next, size).clone()
-	} else {
-		head = raw.clone()
-	}
-
+	end := header_end(raw.as_bytes())
+	head := if end.at >= 0 { raw.view(0, end.at).clone() } else { raw.clone() }
+	body := if end.at >= 0 { raw.view(end.next, raw.length()).clone() } else { "" }
 	headers := parse_headers(head)
 	if headers.is_error() {
 		return error(Error("mail: invalid message", kind: "EBADMSG"))
 	}
 
 	return ok(Message(headers: headers.get(), body: body))
+}
+
+// The decoded word at the fields after `index`, or null when they are not a word.
+fn encoded_word(fields List[String], index Int) String? {
+	if index + 4 >= fields.length() or not fields[index + 4].starts_with("=") {
+		return null
+	}
+	return decode_word(fields[index + 1], fields[index + 2], fields[index + 3])
+}
+
+// The text decoded so far while scanning the `?`-separated fields of a header.
+type WordScan {
+	out, head, seg String
+	previous_encoded Bool
+	index Int
+}
+
+// Whether the segment is plain text: the last field, or one that does not end a word
+// start with `=`.
+fn WordScan.is_plain(fields List[String]) Bool {
+	return self.index == fields.length() - 1 or not self.seg.ends_with("=")
+}
+
+// Takes a plain segment; true after the last field.
+fn var WordScan.take_plain(fields List[String]) Bool {
+	self.head += self.seg
+	if self.index == fields.length() - 1 { return true }
+
+	self.head += "?"
+	self.index += 1
+	self.seg = fields[self.index].clone()
+	return false
+}
+
+// Takes a segment that ends in `=`: an encoded word when the next fields form one,
+// else the `=?` as written.
+fn var WordScan.take_word(fields List[String]) Void {
+	self.head += self.seg.view(0, self.seg.length() - 1)
+
+	literal := self.head
+	self.head = ""
+
+	decoded := encoded_word(fields, self.index)
+
+	if decoded == null {
+		self.out += literal
+		self.out += "=?"
+		self.previous_encoded = false
+		self.index += 1
+		self.seg = fields[self.index].clone()
+		return
+	}
+
+	// Whitespace between two adjacent encoded words is dropped.
+	if not (self.previous_encoded and literal.trim().is_empty()) {
+		self.out += literal
+	}
+	self.out += decoded
+	self.previous_encoded = true
+	self.seg = fields[self.index + 4].view(1, fields[self.index + 4].length()).clone()
+	self.index += 4
 }
 
 // Decodes RFC 2047 encoded words (`=?utf-8?B?...?=` and `=?utf-8?Q?...?=`) in header
@@ -212,54 +286,19 @@ export fn decode_words(text String) String {
 	// `=` and takes the next three fields (charset, encoding, payload); the field after
 	// them must start with the closing `=`.
 	fields := text.split("?")
-	var out = ""
-	var head = ""
-	var previous_encoded = false
-	var index = 0
-	var seg = fields[0].clone()
+	var scan = WordScan(
+		out: "", head: "", seg: fields[0].clone(), previous_encoded: false, index: 0
+	)
 
 	while true {
-		if index == fields.length() - 1 or not seg.ends_with("=") {
-			head += seg
-			if index == fields.length() - 1 { break }
-
-			head += "?"
-			index += 1
-			seg = fields[index].clone()
-			continue
+		if scan.is_plain(fields) {
+			if scan.take_plain(fields) { break }
+		} else {
+			scan.take_word(fields)
 		}
-
-		head += seg.view(0, seg.length() - 1)
-
-		literal := head
-		head = ""
-
-		var decoded String? = null
-		if index + 4 < fields.length() and fields[index + 4].starts_with("=") {
-			decoded = decode_word(
-				fields[index + 1], fields[index + 2], fields[index + 3]
-			)
-		}
-
-		if decoded == null {
-			out += literal
-			out += "=?"
-			previous_encoded = false
-			index += 1
-			seg = fields[index].clone()
-			continue
-		}
-
-		// Whitespace between two adjacent encoded words is dropped.
-		if not (previous_encoded and literal.trim().is_empty()) { out += literal }
-		out += (decoded or "")
-		previous_encoded = true
-		seg = fields[index + 4].view(1, fields[index + 4].length()).clone()
-		index += 4
 	}
 
-	out += head
-	return out
+	return scan.out + scan.head
 }
 
 fn decode_word(charset, encoding, payload String) String? {

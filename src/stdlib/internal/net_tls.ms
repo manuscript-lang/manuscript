@@ -191,6 +191,41 @@ fn add_pem_roots(ssl_ctx Ptr[Void], roots_pem String) Bool {
 	return ok and count > 0
 }
 
+// Adds each further certificate of `cert_bio` to the chain of `ssl_ctx`; false when one
+// cannot be added.
+fn add_chain_certs(ssl_ctx, cert_bio Ptr[Void]) Bool {
+	while true {
+		extra := PEM_read_bio_X509(cert_bio, null, null, null)
+		if extra == null { return true }
+
+		dup := X509_dup(extra)
+		X509_free(extra)
+		if dup == null { return false }
+
+		if ms_net_tls_ctx_add_chain(ssl_ctx, dup).to_int() != 1 {
+			X509_free(dup)
+			return false
+		}
+	}
+}
+
+// Sets the private key read from `key_bio`, which must match the certificate.
+fn use_private_key(ssl_ctx, key_bio Ptr[Void]) Bool {
+	pkey := PEM_read_bio_PrivateKey(key_bio, null, null, null)
+
+	if pkey == null {
+		ERR_clear_error()
+		return false
+	}
+
+	key_ok := (
+		SSL_CTX_use_PrivateKey(ssl_ctx, pkey).to_int() == 1
+		and SSL_CTX_check_private_key(ssl_ctx.as_const()).to_int() == 1
+	)
+	EVP_PKEY_free(pkey)
+	return key_ok
+}
+
 fn use_identity(ssl_ctx Ptr[Void], cert_pem, key_pem String) Bool {
 	cert_bg := BioGuard(bio: bio_from_text(cert_pem))
 	key_bg := BioGuard(bio: bio_from_text(key_pem))
@@ -207,41 +242,11 @@ fn use_identity(ssl_ctx Ptr[Void], cert_pem, key_pem String) Bool {
 
 	var ok = SSL_CTX_use_certificate(ssl_ctx, leaf).to_int() == 1
 	X509_free(leaf)
-
-	while ok {
-		extra := PEM_read_bio_X509(cert_bio, null, null, null)
-		if extra == null { break }
-
-		dup := X509_dup(extra)
-		X509_free(extra)
-
-		if dup == null {
-			ok = false
-			break
-		}
-
-		if ms_net_tls_ctx_add_chain(ssl_ctx, dup).to_int() != 1 {
-			X509_free(dup)
-			ok = false
-		}
-	}
-
+	if ok { ok = add_chain_certs(ssl_ctx, cert_bio) }
 	ERR_clear_error()
 	if not ok { return false }
 
-	pkey := PEM_read_bio_PrivateKey(key_bio, null, null, null)
-
-	if pkey == null {
-		ERR_clear_error()
-		return false
-	}
-
-	key_ok := (
-		SSL_CTX_use_PrivateKey(ssl_ctx, pkey).to_int() == 1
-		and SSL_CTX_check_private_key(ssl_ctx.as_const()).to_int() == 1
-	)
-	EVP_PKEY_free(pkey)
-	return key_ok
+	return use_private_key(ssl_ctx, key_bio)
 }
 
 fn encode_alpn(names List[String]) Bytes? {
@@ -261,6 +266,61 @@ fn encode_alpn(names List[String]) Bytes? {
 	return out.build()
 }
 
+// Loads the trust roots: `options.roots_pem` when given, else the system roots.
+fn use_roots(ssl_ctx Ptr[Void], options TlsOptions) Bool {
+	if options.roots_pem.is_empty() {
+		return ms_net_tls_ctx_system_roots(ssl_ctx).to_int() == 1
+	}
+	return add_pem_roots(ssl_ctx, options.roots_pem)
+}
+
+// A server's certificate, and the roots it checks client certificates against when it
+// asks for them.
+fn configure_server(ssl_ctx Ptr[Void], options TlsOptions) Bool {
+	if not use_identity(ssl_ctx, options.certificate_pem, options.private_key_pem) {
+		return false
+	}
+	if options.roots_pem.is_empty() and not options.require_client_certificate {
+		return true
+	}
+	if not use_roots(ssl_ctx, options) { return false }
+
+	mode := if options.require_client_certificate {
+		SSL_VERIFY_PEER + SSL_VERIFY_FAIL_IF_NO_PEER_CERT
+	} else {
+		SSL_VERIFY_PEER
+	}
+	SSL_CTX_set_verify(ssl_ctx, to_cint(mode), null)
+	return true
+}
+
+// A client's optional certificate, and the roots it checks the server against.
+fn configure_client(ssl_ctx Ptr[Void], options TlsOptions) Bool {
+	if (
+		not options.certificate_pem.is_empty()
+		and not use_identity(ssl_ctx, options.certificate_pem, options.private_key_pem)
+	) {
+		return false
+	}
+	return use_roots(ssl_ctx, options)
+}
+
+// The wire form of the ALPN names, empty for none, or null when a name is unusable.
+fn alpn_wire(options TlsOptions) Bytes? {
+	if options.alpn.is_empty() { return Bytes() }
+	return encode_alpn(options.alpn)
+}
+
+fn flag_byte(on Bool) UInt8 {
+	return (if on { 1 } else { 0 }).to_uint8() or 0
+}
+
+// Applies the certificates, roots and verification for the side `server` selects.
+fn configure_ctx(ssl_ctx Ptr[Void], server Bool, options TlsOptions) Bool {
+	if server { return configure_server(ssl_ctx, options) }
+	return configure_client(ssl_ctx, options)
+}
+
 export fn tls_build_ctx(server Bool, options TlsOptions) Ptr[Void]? {
 	if not server and options.require_client_certificate { return null }
 
@@ -271,83 +331,28 @@ export fn tls_build_ctx(server Bool, options TlsOptions) Ptr[Void]? {
 	ssl_ctx := raw_guard.ctx
 	if ssl_ctx == null { return null }
 
-	ms_net_tls_ctx_setup(ssl_ctx, (if server { 1 } else { 0 }).to_uint8() or 0)
+	ms_net_tls_ctx_setup(ssl_ctx, flag_byte(server))
 
-	if server {
-		if not use_identity(ssl_ctx, options.certificate_pem, options.private_key_pem) {
-			ERR_clear_error()
-			return null
-		}
-
-		clients := (
-			not options.roots_pem.is_empty() or options.require_client_certificate
-		)
-
-		if clients {
-			roots_ok := if not options.roots_pem.is_empty() {
-				add_pem_roots(ssl_ctx, options.roots_pem)
-			} else {
-				ms_net_tls_ctx_system_roots(ssl_ctx).to_int() == 1
-			}
-
-			if not roots_ok {
-				ERR_clear_error()
-				return null
-			}
-
-			mode := if options.require_client_certificate {
-				SSL_VERIFY_PEER + SSL_VERIFY_FAIL_IF_NO_PEER_CERT
-			} else {
-				SSL_VERIFY_PEER
-			}
-			SSL_CTX_set_verify(ssl_ctx, to_cint(mode), null)
-		}
-	} else {
-		if (
-			not options.certificate_pem.is_empty()
-			and not use_identity(
-				ssl_ctx, options.certificate_pem, options.private_key_pem
-			)
-		) {
-			ERR_clear_error()
-			return null
-		}
-
-		roots_ok := if not options.roots_pem.is_empty() {
-			add_pem_roots(ssl_ctx, options.roots_pem)
-		} else {
-			ms_net_tls_ctx_system_roots(ssl_ctx).to_int() == 1
-		}
-
-		if not roots_ok {
-			ERR_clear_error()
-			return null
-		}
+	if not configure_ctx(ssl_ctx, server, options) {
+		ERR_clear_error()
+		return null
 	}
 
-	has_alpn := not options.alpn.is_empty()
-	var wire = Bytes()
-
-	if has_alpn {
-		encoded := encode_alpn(options.alpn)
-		if encoded == null { return null }
-
-		wire = encoded
-	}
+	wire := alpn_wire(options)
+	if wire == null { return null }
 
 	taken_ssl := raw_guard.take()
 	if taken_ssl == null { return null }
 
-	has_flag := (if has_alpn { 1 } else { 0 }).to_uint8() or 0
-	srv_flag := (if server { 1 } else { 0 }).to_uint8() or 0
-	wrapped := if wire.is_empty() {
-		ms_net_tls_ctx_wrap(taken_ssl, has_flag, srv_flag, null, 0)
-	} else {
-		ms_net_tls_ctx_wrap(
-			taken_ssl, has_flag, srv_flag, bytes_ptr(wire), wire.length()
-		)
+	has_flag := flag_byte(not wire.is_empty())
+	srv_flag := flag_byte(server)
+	if wire.is_empty() {
+		return ms_net_tls_ctx_wrap(taken_ssl, has_flag, srv_flag, null, 0)
 	}
-	return wrapped
+
+	return ms_net_tls_ctx_wrap(
+		taken_ssl, has_flag, srv_flag, bytes_ptr(wire), wire.length()
+	)
 }
 
 fn cert_der(cert Ptr[Void]) Bytes? {
@@ -375,6 +380,42 @@ fn tls_alpn(raw ConstPtr[UInt8]?, raw_len CUInt) String {
 	return msrt_bytes_from_ptr(raw, raw_len.to_int()).decode_utf8() or ""
 }
 
+// Whether the first certificate of `chain` is `leaf`.
+fn chain_starts_with(chain ConstPtr[Void], leaf Ptr[Void]) Bool {
+	first := OPENSSL_sk_value(chain, 0) or leaf
+	return X509_cmp(first.as_const(), leaf.as_const()).to_int() == 0
+}
+
+// The DER of `leaf` as a list of one, or of none when there is no leaf.
+fn leaf_certificates(leaf Ptr[Void]?) List[Bytes] {
+	var out List[Bytes] = []
+	if leaf == null { return out }
+
+	d := cert_der(leaf)
+	if d != null { out.append(d) }
+	return out
+}
+
+// The DER certificates of the peer: its leaf unless the chain starts with it, then the
+// chain.
+fn peer_certificates(leaf Ptr[Void]?, chain ConstPtr[Void]?) List[Bytes] {
+	if chain == null { return leaf_certificates(leaf) }
+
+	chain_len := OPENSSL_sk_num(chain).to_int()
+	in_chain := leaf != null and chain_len > 0 and chain_starts_with(chain, leaf)
+	var out = if in_chain { List[Bytes]() } else { leaf_certificates(leaf) }
+
+	for i in 0..chain_len {
+		c := OPENSSL_sk_value(chain, to_cint(i))
+		if c == null { continue }
+
+		d := cert_der(c)
+		if d != null { out.append(d) }
+	}
+
+	return out
+}
+
 export fn tls_info_of(handle NativeConnection) TlsInfo! {
 	ssl := ms_net_conn_ssl(handle)
 	if ssl == null { return error(invalid_input()) }
@@ -388,39 +429,7 @@ export fn tls_info_of(handle NativeConnection) TlsInfo! {
 
 	alpn := tls_alpn(alpn_ptr, alpn_len)
 	leaf := SSL_get1_peer_certificate(c_ssl)
-	chain := SSL_get_peer_cert_chain(c_ssl)
-	var chain_len = 0
-	var in_chain = false
-
-	if chain != null {
-		chain_len = OPENSSL_sk_num(chain).to_int()
-
-		if leaf != null and chain_len > 0 {
-			first := OPENSSL_sk_value(chain, 0) or leaf
-			in_chain = X509_cmp(first.as_const(), leaf.as_const()).to_int() == 0
-		}
-	}
-
-	var peer_certs List[Bytes] = []
-
-	if leaf != null and not in_chain {
-		d := cert_der(leaf)
-		if d != null { peer_certs.append(d) }
-	}
-
-	if chain != null {
-		for i in 0..chain_len {
-			c := OPENSSL_sk_value(chain, to_cint(i))
-
-			if c != null {
-				d := cert_der(c)
-				if d != null {
-					peer_certs.append(d)
-				}
-			}
-		}
-	}
-
+	peer_certs := peer_certificates(leaf, SSL_get_peer_cert_chain(c_ssl))
 	if leaf != null { X509_free(leaf) }
 
 	verified := ms_net_ssl_verified(c_ssl) != 0

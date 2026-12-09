@@ -160,7 +160,7 @@ MsTy body_subscript(Body *body, const MsExpr *index) {
     ms_facts_add_conversion(body->facts, &(MsConversion){index->id, MS_CONV_UINT_INDEX, actual, int_ty});
     return actual;
   }
-  body_check_assignable(body, index, actual, int_ty, (MsSpan){0});
+  body_check_assignable(body, index, actual, int_ty, (Context){0});
   return actual;
 }
 

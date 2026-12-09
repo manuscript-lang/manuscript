@@ -12,10 +12,12 @@ style        Color, Style, paint +6
 table        Align, Table
 terminal     EraseRegion, RawHandle +9
 bitset       BitSet
-collections  List, ListEntry, Map +9
+collections  List, ListEntry, Numeric +6
 deque        Deque
 itertools    Run, accumulate +6
+map          Map, MapEntry
 queue        HeapEntry, PriorityQueue +1
+set          Set
 sorted       SortedEntry, SortedItem +3
 promise      Cancel, Placement, Promise +12
 resilience   CircuitBreaker +7
@@ -46,7 +48,7 @@ bmp          decode_bmp, encode_bmp
 codec        Raster, bad, byte, max_of +5
 image        Chroma, ColorMode, Image +8
 jpeg         decode_jpeg
-jpeg_encode  jpeg_encode
+jpeg_encode  JpegSettings, jpeg_encode
 jpeg_tables  jpeg_clamp +3
 png          decode_png, encode_png
 ppm          decode_ppm, encode_ppm
@@ -89,5 +91,5 @@ property     Drawn, Gen +17
 test         TestHooks, caller_site +15
 text         quote, quote_ascii +2
 template     RenderOptions, Template +6
-time         CalendarDate, Date +22
+time         CalendarDate +24
 unicode      is_alphabetic +11

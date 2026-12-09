@@ -197,7 +197,7 @@ MsTy body_c_array_list_literal(Body *body, const MsExpr *expr, MsTy expected) {
     ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
                      "fixed-size array %T expects %u elements, found %u", expected, len, expr->u.list.len);
   }
-  for (uint32_t i = 0; i < expr->u.list.len; i++) (void)body_expect(body, expr->u.list.ptr[i], elem, (MsSpan){0});
+  for (uint32_t i = 0; i < expr->u.list.len; i++) (void)body_expect(body, expr->u.list.ptr[i], elem, (Context){0});
   return expected;
 }
 
@@ -240,8 +240,8 @@ bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result) {
     }
   }
   if (call->u.call.args.len >= 2) {
-    (void)body_expect(body, call->u.call.args.ptr[0].value, body_primitive(body, MS_BUILTIN_Int), (MsSpan){0});
-    (void)body_expect(body, call->u.call.args.ptr[1].value, elem, (MsSpan){0});
+    (void)body_expect(body, call->u.call.args.ptr[0].value, body_primitive(body, MS_BUILTIN_Int), (Context){0});
+    (void)body_expect(body, call->u.call.args.ptr[1].value, elem, (Context){0});
   }
   *result = body_primitive(body, MS_BUILTIN_Void);
   return true;
@@ -266,7 +266,7 @@ bool body_array_fill(Body *body, const MsExpr *call, MsTy *result) {
   if (!shaped && !body->quiet) {
     ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE, "%T is built with one argument, `fill: value`", array);
   }
-  for (uint32_t i = 0; i < given_len; i++) (void)body_expect(body, given_ptr[i].value, elem, (MsSpan){0});
+  for (uint32_t i = 0; i < given_len; i++) (void)body_expect(body, given_ptr[i].value, elem, (Context){0});
   if (shaped && !ms_check_property(body->program, elem, MS_PROPERTY_CLONABLE) && !body->quiet) {
     ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE, "fill copies its value into every element, but %T cannot be cloned", elem);
   }

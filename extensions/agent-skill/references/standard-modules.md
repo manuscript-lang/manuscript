@@ -95,7 +95,7 @@ import expect_equal from "@std/test/test.ms"
 - `@std/test/test.ms`: TestHooks, caller_site, catch_fault, expect_close, expect_contains, expect_equal, expect_error, expect_false, expect_fault, expect_not_equal, expect_null, expect_ok, expect_true, expect_value, fail, repr, skip
 - `@std/text.ms`: quote, quote_ascii, scalars, unquote
 - `@std/text/template.ms`: RenderOptions, Template, TemplateBranch, TemplateExpr, TemplateNode, compile, render, to_data
-- `@std/time.ms`: CalendarDate, Date, Deadline, Duration, Instant, Timestamp, calendar_date, deadline_after, from_calendar, hours, local_zone, microseconds, milliseconds, minutes, monotonic, nanoseconds, now, parse_date, parse_duration, parse_timestamp, seconds, sleep, ticker, timestamp
+- `@std/time.ms`: CalendarDate, CalendarFields, Date, Deadline, Duration, Instant, Timestamp, calendar_date, deadline_after, from_calendar, hours, local_zone, microseconds, milliseconds, minutes, monotonic, nanoseconds, now, parse_date, parse_duration, parse_timestamp, seconds, sleep, ticker, timestamp
 - `@std/unicode.ms`: is_alphabetic, is_alphanumeric, is_ascii, is_control, is_digit, is_lowercase, is_mark, is_numeric, is_punctuation, is_symbol, is_uppercase, is_whitespace
 <!-- modules:end -->
 

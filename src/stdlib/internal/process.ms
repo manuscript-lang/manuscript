@@ -85,72 +85,63 @@ fn has_nul(s String) Bool {
 	return s.contains("\u{0}")
 }
 
+// Whether any of `items` holds a NUL byte.
+fn any_nul(items List[String]) Bool {
+	for item in items {
+		if has_nul(item) { return true }
+	}
+	return false
+}
+
+// Whether the environment names and values pair up and are usable: a name is nonempty,
+// has no `=`, and neither names nor values hold a NUL byte.
+fn env_valid(names, values List[String]) Bool {
+	if names.length() != values.length() { return false }
+
+	for name in names {
+		if name.is_empty() or name.contains("=") { return false }
+	}
+	return not any_nul(names) and not any_nul(values)
+}
+
 fn command_inputs_valid(
 	program String, arguments List[String], cwd String?, env_names,
 	env_values List[String]
 ) Bool {
-	if (
-		program.is_empty() or has_nul(program)
-		or env_names.length() != env_values.length()
-	) {
-		return false
-	}
-
-	for a in arguments {
-		if has_nul(a) { return false }
-	}
-
-	var i = 0
-
-	while i < env_names.length() {
-		name := env_names[i]
-		if (
-			name.is_empty() or has_nul(name) or name.contains("=")
-			or has_nul(env_values[i])
-		) {
-			return false
-		}
-
-		i += 1
-	}
+	if program.is_empty() or has_nul(program) or any_nul(arguments) { return false }
+	if not env_valid(env_names, env_values) { return false }
 
 	dir := cwd
-	if dir != null and (dir.is_empty() or has_nul(dir)) { return false }
+	return dir == null or not (dir.is_empty() or has_nul(dir))
+}
 
-	return true
+// The `NAME=value` pairs of the inherited environment that `names` do not override.
+fn inherited_pairs(names List[String]) List[String] {
+	var pairs List[String] = []
+	win := msstd_system_os() == 2
+	var overridden = Map[String, Bool]()
+
+	for name in names {
+		key := if win { name.upper() } else { name.clone() }
+		overridden[key] = true
+	}
+
+	env := msstd_process_environment_map()
+	if env.is_error() { return pairs }
+
+	for entry in env.get() {
+		k := if win { entry.key.upper() } else { entry.key.clone() }
+		if not overridden.contains(k) { pairs.append(f"{entry.key}={entry.value}") }
+	}
+
+	return pairs
 }
 
 fn build_command_env(names, values List[String], inherit Bool) List[String] {
-	var pairs List[String] = []
-
-	if inherit {
-		win := msstd_system_os() == 2
-		var overridden = Map[String, Bool]()
-
-		for name in names {
-			key := if win { name.upper() } else { name.clone() }
-			overridden[key] = true
-		}
-
-		env := msstd_process_environment_map()
-
-		if env.is_ok() {
-			for entry in env.get() {
-				k := if win { entry.key.upper() } else { entry.key.clone() }
-				if not overridden.contains(k) {
-					pairs.append(f"{entry.key}={entry.value}")
-				}
-			}
-		}
-	}
-
-	var i = 0
-
-	while i < names.length() {
+	var pairs List[String] = if inherit { inherited_pairs(names) } else { [] }
+	for i in 0..names.length() {
 		pairs.append(f"{names[i]}={values[i]}")
-		i += 1
 	}
-
 	return pairs
 }
 
@@ -170,13 +161,33 @@ fn enrich_start_error[T](move res T!, program String, cwd String?) T! {
 	return error(Error(f"{prefix}: {program}", kind: kind))
 }
 
+// The program to start: its arguments, working directory (null inherits) and the
+// environment variables to add or replace.
+export type CommandSpec {
+	program String
+	arguments List[String]
+	env_names List[String]
+	env_values List[String]
+	cwd String?
+}
+
+// The environment of `spec` as `NAME=value` pairs on top of the inherited one, or an
+// empty list when `spec` sets none.
+fn spec_env(spec CommandSpec) List[String] {
+	if spec.env_names.is_empty() { return List[String]() }
+	return build_command_env(spec.env_names, spec.env_values, true)
+}
+
+fn spec_valid(spec CommandSpec) Bool {
+	return command_inputs_valid(
+		spec.program, spec.arguments, spec.cwd, spec.env_names, spec.env_values
+	)
+}
+
 export fn msstd_process_command_run(
-	program String, arguments List[String], input Bytes, max_output_bytes Int?,
-	timeout Duration?, cwd String?, env_names, env_values List[String]
+	spec CommandSpec, input Bytes, max_output_bytes Int?, timeout Duration?
 ) CommandOutput! {
-	if not command_inputs_valid(program, arguments, cwd, env_names, env_values) {
-		return einval()
-	}
+	if not spec_valid(spec) { return einval() }
 
 	limit := max_output_bytes or 9223372036854775807
 	if limit < 0 { return einval() }
@@ -189,41 +200,27 @@ export fn msstd_process_command_run(
 		if timeout_ns < 0 { return einval() }
 	}
 
-	has_env := env_names.length() > 0
-	env_pairs := if has_env {
-		build_command_env(env_names, env_values, true)
-	} else {
-		List[String]()
-	}
 	return enrich_start_error(
 		msstd_process_command_run_raw(
-			program, arguments, input, limit, timeout_ns, cwd, has_env, env_pairs
+			spec.program, spec.arguments, input, limit, timeout_ns, spec.cwd,
+			not spec.env_names.is_empty(), spec_env(spec)
 		),
-		program,
-		cwd,
+		spec.program,
+		spec.cwd,
 	)
 }
 
 export fn msstd_process_command_spawn(
-	program String, arguments List[String], stdin, stdout, stderr Stdio, cwd String?,
-	env_names, env_values List[String]
+	spec CommandSpec, stdin, stdout, stderr Stdio
 ) Subprocess! {
-	if not command_inputs_valid(program, arguments, cwd, env_names, env_values) {
-		return einval()
-	}
-
-	has_env := env_names.length() > 0
-	env_pairs := if has_env {
-		build_command_env(env_names, env_values, true)
-	} else {
-		List[String]()
-	}
+	if not spec_valid(spec) { return einval() }
 	return enrich_start_error(
 		msstd_process_command_spawn_raw(
-			program, arguments, stdin, stdout, stderr, cwd, has_env, env_pairs
+			spec.program, spec.arguments, stdin, stdout, stderr, spec.cwd,
+			not spec.env_names.is_empty(), spec_env(spec)
 		),
-		program,
-		cwd,
+		spec.program,
+		spec.cwd,
 	)
 }
 
@@ -406,7 +403,15 @@ export fn msstd_process_replace(
 	)
 }
 
-export fn msstd_process_info() ProcessInfo! {
+// Whether `uv_exepath` filled a buffer of `cap` bytes, as opposed to needing a bigger
+// one.
+fn exe_path_complete(rc CInt, sz CSize, cap Int) Bool {
+	if msstd_uv_is_err(rc, "ENOBUFS") { return false }
+	return not (rc == 0 and (sz.to_int() or cap) >= cap - 1)
+}
+
+// The path of the running executable.
+fn executable_path() String! {
 	var cap = 1024
 	var sz CSize = 0
 	var buf = c_memory[UInt8](cap)?
@@ -415,20 +420,18 @@ export fn msstd_process_info() ProcessInfo! {
 	while true {
 		sz = cap.to_uint64() or 1024
 		rc = uv_exepath(buf.pointer(), pointer_to(sz))
-		if (
-			not msstd_uv_is_err(rc, "ENOBUFS")
-			and not (rc == 0 and (sz.to_int() or cap) >= cap - 1)
-		) {
-			break
-		}
+		if exe_path_complete(rc, sz, cap) { break }
 
 		cap *= 2
 		buf = c_memory[UInt8](cap)?
 	}
 
 	msstd_uv_fail(rc.to_int(), "executable", "")?
+	return decode_utf8_or_enotsup(buf.to_bytes().slice(0, sz.to_int() or 0)?)
+}
 
-	exe := decode_utf8_or_enotsup(buf.to_bytes().slice(0, sz.to_int() or 0)?)?
+export fn msstd_process_info() ProcessInfo! {
+	exe := executable_path()?
 	sys := msstd_system_info()
 	return ok(ProcessInfo(
 		pid: uv_os_getpid().to_int(), parent_pid: uv_os_getppid().to_int(),

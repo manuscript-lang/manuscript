@@ -35,8 +35,15 @@ fn any_needs_escape(bytes Bytes, escape_c1, html_safe Bool) Bool {
 fn may_need_escape(bytes Bytes, i Int, escape_c1, html_safe Bool) Bool {
 	b := bytes.get(i).to_int()
 	if b < 32 or b == 34 or b == 92 or b == 127 { return true }
-	if html_safe and (b == 60 or b == 62 or b == 38 or b == 0xE2) { return true }
-	if not escape_c1 or b != 0xC2 or i + 1 >= bytes.length() { return false }
+	if html_safe and (is_html_unsafe(b) or b == 0xE2) { return true }
+
+	return escape_c1 and starts_c1(bytes, i)
+}
+
+// Whether the bytes at `i` are the lead and a continuation of a C1 control (U+0080 to
+// U+009F).
+fn starts_c1(bytes Bytes, i Int) Bool {
+	if bytes.get(i).to_int() != 0xC2 or i + 1 >= bytes.length() { return false }
 
 	next := bytes.get(i + 1).to_int()
 	return next >= 0x80 and next <= 0x9F
@@ -60,12 +67,13 @@ fn needs_unicode_escape(code Int, escape_c1, html_safe Bool) Bool {
 	if code < 32 or code == 127 { return true }
 	if escape_c1 and code >= 128 and code <= 159 { return true }
 
-	return (
-		html_safe
-		and (
-			code == 60 or code == 62 or code == 38 or code == 0x2028 or code == 0x2029
-		)
-	)
+	return html_safe and is_html_unsafe(code)
+}
+
+// Whether the code point is one `html_safe` escapes: `<`, `>`, `&` and the line and
+// paragraph separators.
+fn is_html_unsafe(code Int) Bool {
+	return code == 60 or code == 62 or code == 38 or code == 0x2028 or code == 0x2029
 }
 
 // The character `c` as it is written inside the quotes.

@@ -13,7 +13,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	ReadStream from "@std/io/io.ms",
 
-	lossy_utf8 from "@std/internal/fs_tree.ms",
+	lossy_utf8 from "@std/internal/fs_path.ms",
 	NativeRawTerminal,
 	msstd_terminal_capabilities,
 	msstd_terminal_raw_mode,
@@ -137,43 +137,29 @@ fn ascii_at(table String, index Int, fallback String) String {
 	return table.view(index, index + 1).clone()
 }
 
+// The name of function key `n` of a `CSI n ~` sequence, which skips 16 and 22.
+fn function_key(n Int) String {
+	if n == 16 or n == 22 { return "" }
+
+	number := if n <= 15 { n - 10 } else if n <= 21 { n - 11 } else { n - 12 }
+	return f"f{number}"
+}
+
 fn tilde_key(n Int) String {
-	match n {
-		1 => return "home"
-		7 => return "home"
-		2 => return "insert"
-		3 => return "delete"
-		4 => return "end"
-		8 => return "end"
-		5 => return "page_up"
-		6 => return "page_down"
-		11 => return "f1"
-		12 => return "f2"
-		13 => return "f3"
-		14 => return "f4"
-		15 => return "f5"
-		17 => return "f6"
-		18 => return "f7"
-		19 => return "f8"
-		20 => return "f9"
-		21 => return "f10"
-		23 => return "f11"
-		24 => return "f12"
-		_ => return ""
-	}
+	named := [
+		"", "home", "insert", "delete", "end", "page_up", "page_down", "home", "end"
+	]
+	if n >= 1 and n <= 8 { return named[n].clone() }
+	if n >= 11 and n <= 24 { return function_key(n) }
+
+	return ""
 }
 
 fn letter_key(c Int) String {
-	if c == 65 { return "up" }
-	if c == 66 { return "down" }
-	if c == 67 { return "right" }
-	if c == 68 { return "left" }
+	if c >= 65 and c <= 68 { return ["up", "down", "right", "left"][c - 65].clone() }
+	if c >= 80 and c <= 83 { return f"f{c - 79}" }
 	if c == 72 { return "home" }
 	if c == 70 { return "end" }
-	if c == 80 { return "f1" }
-	if c == 81 { return "f2" }
-	if c == 82 { return "f3" }
-	if c == 83 { return "f4" }
 
 	return ""
 }
@@ -287,6 +273,18 @@ fn concat_all(parts List[String]) String {
 	return level[0].clone()
 }
 
+// A CSI sequence whose final byte `c` is at `j`: a bracketed-paste start, a key, or an
+// unknown sequence to skip.
+fn csi_final(buf List[String], at, j, c Int) Parsed {
+	params := concat_all(buf.slice(at + 2, j).clone().get_or(List[String]()))
+	if c == 126 and params == "200" { return parsed(4, j + 1 - at) }
+
+	event := csi_key(params, c)
+	if event != null { return decoded(event, j + 1 - at) }
+
+	return parsed(2, j + 1 - at)
+}
+
 // Reads the CSI sequence starting at `at` (`ESC [`).
 fn csi_at(buf List[String], at Int) Parsed {
 	start := at + 2
@@ -296,17 +294,7 @@ fn csi_at(buf List[String], at Int) Parsed {
 		c := code_of(buf[j])
 		is_param := c >= 32 and c <= 63
 		if j - start >= 128 and is_param { return parsed(3, j - at) }
-
-		if c >= 64 and c <= 126 {
-			params := concat_all(buf.slice(start, j).clone().get_or(List[String]()))
-			if c == 126 and params == "200" { return parsed(4, j + 1 - at) }
-
-			event := csi_key(params, c)
-			if event != null { return decoded(event, j + 1 - at) }
-
-			return parsed(2, j + 1 - at)
-		}
-
+		if c >= 64 and c <= 126 { return csi_final(buf, at, j, c) }
 		if not is_param { return parsed(2, j - at) }
 
 		j += 1
@@ -360,6 +348,14 @@ fn normalise_paste(body List[String]) String {
 	}
 
 	return concat_all(out)
+}
+
+// Ends the run of plain characters as one Text event.
+fn end_run(var run List[String], var out List[TerminalEvent]) Void {
+	if run.is_empty() { return }
+
+	out.append(TerminalEvent.Text(concat_all(run)))
+	run = List[String]()
 }
 
 /*
@@ -435,6 +431,65 @@ fn var TerminalDecoder.take_paste(
 	return buf.length()
 }
 
+// Drops a character of an overlong CSI sequence; the sequence ends at a final byte or
+// any character that is not part of one. Returns where reading resumes.
+fn var TerminalDecoder.skip_discarded(b, i Int) Int {
+	if b >= 32 and b <= 126 {
+		if b >= 64 { self.discarding = false }
+		return i + 1
+	}
+
+	self.discarding = false
+	return i
+}
+
+// Reads the escape sequence at `i`; returns where reading resumes, or -1 when it is
+// incomplete and was kept for the next call.
+fn var TerminalDecoder.take_escape(
+	buf List[String], i Int, var out List[TerminalEvent]
+) Int {
+	r := escape_at(buf, i)
+
+	if r.kind == 0 {
+		self.pending = buf.drop(i)
+		return -1
+	}
+
+	if r.kind == 3 { self.discarding = true }
+
+	if r.kind == 4 {
+		self.pasting = true
+		self.paste = List[String]()
+	}
+
+	event := r.event
+	if event != null { out.append(event.clone()) }
+	return i + r.used
+}
+
+// Handles the character at `i`; returns where reading resumes, or -1 to stop.
+fn var TerminalDecoder.step(
+	buf List[String], i Int, var run List[String], var out List[TerminalEvent]
+) Int {
+	b := code_of(buf[i])
+	if self.pasting { return self.take_paste(buf, i, out) }
+	if self.discarding { return self.skip_discarded(b, i) }
+
+	if b != 27 and b >= 32 and b != 127 {
+		run.append(buf[i].clone())
+		return i + 1
+	}
+
+	end_run(run, out)
+
+	if b != 27 {
+		out.append(control(b, false))
+		return i + 1
+	}
+
+	return self.take_escape(buf, i, out)
+}
+
 // Decodes input text into events.
 fn var TerminalDecoder.decode(text String) List[TerminalEvent] {
 	buf := self.pending.concat(text.chars())
@@ -445,57 +500,11 @@ fn var TerminalDecoder.decode(text String) List[TerminalEvent] {
 	var i = 0
 
 	while i < buf.length() {
-		b := code_of(buf[i])
-
-		if self.pasting {
-			i = self.take_paste(buf, i, out)
-			continue
-		}
-
-		if self.discarding {
-			if b >= 64 and b <= 126 { self.discarding = false }
-			if b < 32 or b > 126 { self.discarding = false }
-			if b >= 32 and b <= 126 { i += 1 }
-			continue
-		}
-
-		if b != 27 and b >= 32 and b != 127 {
-			run.append(buf[i].clone())
-			i += 1
-			continue
-		}
-
-		if not run.is_empty() {
-			out.append(TerminalEvent.Text(concat_all(run)))
-			run = List[String]()
-		}
-
-		if b != 27 {
-			out.append(control(b, false))
-			i += 1
-			continue
-		}
-
-		r := escape_at(buf, i)
-
-		if r.kind == 0 {
-			self.pending = buf.drop(i)
-			return out
-		}
-
-		if r.kind == 3 { self.discarding = true }
-
-		if r.kind == 4 {
-			self.pasting = true
-			self.paste = List[String]()
-		}
-
-		event := r.event
-		if event != null { out.append(event.clone()) }
-		i += r.used
+		i = self.step(buf, i, run, out)
+		if i < 0 { return out }
 	}
 
-	if not run.is_empty() { out.append(TerminalEvent.Text(concat_all(run))) }
+	end_run(run, out)
 	return out
 }
 
@@ -559,57 +568,67 @@ type TerminalEvents {
 	carry Bytes = "".to_bytes()
 }
 
+// The next event already decoded, if any.
+fn var TerminalEvents.pop() TerminalEvent? {
+	if self.head >= self.queue.length() { return null }
+
+	event := self.queue[self.head].clone()
+	self.head += 1
+
+	if self.head == self.queue.length() {
+		self.queue = List[TerminalEvent]()
+		self.head = 0
+	}
+
+	return event
+}
+
+// A resize wakes the read without input (SIGWINCH on Unix, a console record on
+// Windows), so the size is compared on every wake.
+fn var TerminalEvents.resize_event() TerminalEvent? {
+	current := read_size(self.handle.native)
+	if current == null { return null }
+
+	changed := resized(current, self.size)
+	self.size = current.clone()
+	if not changed { return null }
+
+	return TerminalEvent.Resize(current.columns, current.rows)
+}
+
+// Reads bytes and decodes them into the queue; a quiet pause resolves a lone escape
+// into the Escape key.
+fn var TerminalEvents.fill() Void! {
+	waiting := self.decoder.partial()
+	raw := msstd_terminal_raw_terminal_read_bytes(self.handle.native, waiting)?
+
+	if raw == null {
+		if waiting { self.queue.extend(self.decoder.flush()) }
+		return ok(void)
+	}
+
+	all := if self.carry.is_empty() { raw } else { self.carry.concat(raw) }
+	tail := incomplete_tail(all)
+	complete := all.length() - tail
+	text := lossy_utf8(all.view(0, complete).clone())
+	self.carry = all.view(complete, all.length()).clone()
+
+	if not text.is_empty() {
+		self.queue.extend(self.decoder.decode(text))
+	} else if waiting {
+		self.queue.extend(self.decoder.flush())
+	}
+}
+
 fn var TerminalEvents.next() TerminalEvent?! {
 	while true {
-		if self.head < self.queue.length() {
-			event := self.queue[self.head].clone()
-			self.head += 1
+		queued := self.pop()
+		if queued != null { return ok(queued) }
 
-			if self.head == self.queue.length() {
-				self.queue = List[TerminalEvent]()
-				self.head = 0
-			}
+		resized_event := self.resize_event()
+		if resized_event != null { return ok(resized_event) }
 
-			return ok(event)
-		}
-
-		// A resize wakes the read without input (SIGWINCH on Unix, a console record on
-		// Windows), so compare the size on every wake.
-		now := read_size(self.handle.native)
-		current := now
-
-		if current != null {
-			if resized(current, self.size) {
-				self.size = current.clone()
-				return ok(TerminalEvent.Resize(current.columns, current.rows))
-			}
-
-			self.size = current.clone()
-		}
-
-		waiting := self.decoder.partial()
-		raw := msstd_terminal_raw_terminal_read_bytes(self.handle.native, waiting)?
-
-		if raw != null {
-			all := if self.carry.is_empty() {
-				raw
-			} else {
-				self.carry.concat(raw)
-			}
-			tail := incomplete_tail(all)
-			complete := all.length() - tail
-			text := lossy_utf8(all.view(0, complete).clone())
-			self.carry = all.view(complete, all.length()).clone()
-
-			if not text.is_empty() {
-				self.queue.extend(self.decoder.decode(text))
-			} else if waiting {
-				self.queue.extend(self.decoder.flush())
-			}
-		} else if waiting {
-			// A quiet pause resolves a lone escape into the Escape key.
-			self.queue.extend(self.decoder.flush())
-		}
+		self.fill()?
 	}
 }
 

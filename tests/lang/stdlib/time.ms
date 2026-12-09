@@ -2,6 +2,7 @@
 // conform: phase=test
 import (
 	expect_equal, expect_false, expect_true, fail from "@std/test/test.ms",
+	CalendarFields,
 	Timestamp,
 	from_calendar,
 	local_zone,
@@ -40,24 +41,23 @@ test "timestamp shifts normalize raw fields and preserve wide sums" {
 	maximum := 9223372036854775807
 	expect_equal(
 		(Timestamp(-62135596801, 1000000000).shift(nanoseconds(0))?),
-		Timestamp(-62135596800, 0),
+		Timestamp(-62135596800, 0)
 	)?
 	expect_equal(
 		(Timestamp(253402300800, 0).shift(nanoseconds(-1000000000))?),
-		Timestamp(253402300799, 0),
+		Timestamp(253402300799, 0)
 	)?
 	expect_equal((Timestamp(0, -1).shift(nanoseconds(0))?), Timestamp(-1, 999999999))?
 	expect_equal(
 		(Timestamp(0, maximum).shift(nanoseconds(maximum))?),
-		Timestamp(18446744073, 709551614),
+		Timestamp(18446744073, 709551614)
 	)?
 	expect_equal(
 		(Timestamp(0, minimum).shift(nanoseconds(minimum))?),
-		Timestamp(-18446744074, 290448384),
+		Timestamp(-18446744074, 290448384)
 	)?
 	expect_equal(
-		(Timestamp(0, maximum).shift(nanoseconds(minimum))?),
-		Timestamp(-1, 999999999),
+		(Timestamp(0, maximum).shift(nanoseconds(minimum))?), Timestamp(-1, 999999999)
 	)?
 
 	out_of_range Timestamp! := error(Error("value out of range", kind: "ERANGE"))
@@ -104,10 +104,16 @@ test "format renders tokens and from_calendar round trips" {
 	moment := parse_timestamp("2024-03-10T12:30:15.250Z")?
 	expect_equal(
 		(moment.format("YYYY-MM-DD HH:mm:ss.SSS ZZ", "+05:30")?),
-		"2024-03-10 18:00:15.250 +05:30",
+		"2024-03-10 18:00:15.250 +05:30"
 	)?
 
-	back := from_calendar(2024, 3, 10, 8, 30, 15, 250000000, "America/New_York")?
+	back := from_calendar(
+		CalendarFields(
+			year: 2024, month: 3, day: 10, hour: 8, minute: 30, second: 15,
+			nanosecond: 250000000
+		),
+		"America/New_York",
+	)?
 	expect_equal(back, moment)?
 }
 
@@ -117,7 +123,7 @@ test "format preserves Unicode literals and empty patterns across calendar edges
 	expect_equal((moment.format("日本語 🗓", "UTC")?), "日本語 🗓")?
 	expect_equal(
 		(moment.format("YYYY年MM月DD日 HH:mm:ss zone 🗓", "America/New_York")?),
-		"2024年02月29日 18:59:59 EST 🗓",
+		"2024年02月29日 18:59:59 EST 🗓"
 	)?
 
 	first := parse_timestamp("0001-01-01T00:00:00Z")?
@@ -136,10 +142,15 @@ test "format preserves Unicode literals and empty patterns across calendar edges
 
 test "calendar rejects unknown zones and impossible dates" {
 	bad_zone Timestamp! := error(Error("unknown zone", kind: "EINVAL"))
-	expect_equal(from_calendar(2024, 1, 1, 0, 0, 0, 0, "Nowhere/Land"), bad_zone)?
+	expect_equal(
+		from_calendar(CalendarFields(year: 2024, month: 1, day: 1), "Nowhere/Land"),
+		bad_zone
+	)?
 
 	bad_date Timestamp! := error(Error("value out of range", kind: "ERANGE"))
-	expect_equal(from_calendar(2023, 2, 29, 0, 0, 0, 0, "UTC"), bad_date)?
+	expect_equal(
+		from_calendar(CalendarFields(year: 2023, month: 2, day: 29), "UTC"), bad_date
+	)?
 	expect_false(local_zone() == "")?
 }
 
@@ -182,11 +193,9 @@ test "timestamp parsing preserves maximum-width precision and offsets" {
 test "timestamp parsing rejects oversized fractions and suffixes" {
 	invalid Timestamp! := error(Error("invalid data", kind: "EBADMSG"))
 	for text in [
-		"2024-02-29T12:30:45.1234567890Z",
-		"2024-02-29T12:30:45.1234567890+00:00",
-		"2024-02-29T12:30:45.123456789+00:00Z",
-		"2024-02-29T12:30:45.123456789+00:000",
-		"2024-02-29T12:30:45." + "0".repeat(1048576) + "Z",
+		"2024-02-29T12:30:45.1234567890Z", "2024-02-29T12:30:45.1234567890+00:00",
+		"2024-02-29T12:30:45.123456789+00:00Z", "2024-02-29T12:30:45.123456789+00:000",
+		"2024-02-29T12:30:45." + "0".repeat(1048576) + "Z"
 	] {
 		expect_equal(parse_timestamp(text), invalid)?
 	}

@@ -9,7 +9,7 @@ import (
 	unsupported,
 	zeroed from "@std/image/codec.ms",
 	decode_jpeg from "@std/image/jpeg.ms",
-	jpeg_encode from "@std/image/jpeg_encode.ms",
+	JpegSettings, jpeg_encode from "@std/image/jpeg_encode.ms",
 	decode_png, encode_png from "@std/image/png.ms",
 	decode_ppm, encode_ppm from "@std/image/ppm.ms",
 )
@@ -297,6 +297,45 @@ fn Image.convert(target ColorMode) Image {
 	return Image(self.width, self.height, target, out)
 }
 
+// Appends the pixel of the scaled image at (`x`, `y`) of `width` by `height` that is
+// nearest in this image.
+fn Image.resample_nearest(x, y, width, height Int, var out List[UInt8]) Void {
+	n := self.mode.channels()
+	sx := x * self.width / width
+	sy := y * self.height / height
+	at := (sy * self.width + sx) * n
+	for c in 0..n {
+		out.append(self.pixels[at + c])
+	}
+}
+
+// The channel `c` of the pixel at column `x`, row `y` of this image.
+fn Image.channel_at(x, y, c Int) Int {
+	return self.pixels[(y * self.width + x) * self.mode.channels() + c].to_int()
+}
+
+// Appends the pixel of the scaled image at (`x`, `y`) of `width` by `height`, blended
+// from the four nearest source pixels.
+fn Image.resample_bilinear(x, y, width, height Int, var out List[UInt8]) Void {
+	// Sample centers, in 1/256ths, clamped to the source.
+	fx := max_of(0, ((2 * x + 1) * self.width * 128) / width - 128)
+	fy := max_of(0, ((2 * y + 1) * self.height * 128) / height - 128)
+	x0 := min_of(fx / 256, self.width - 1)
+	y0 := min_of(fy / 256, self.height - 1)
+	x1 := min_of(x0 + 1, self.width - 1)
+	y1 := min_of(y0 + 1, self.height - 1)
+	wx := if x0 == x1 { 0 } else { fx % 256 }
+	wy := if y0 == y1 { 0 } else { fy % 256 }
+
+	for c in 0..self.mode.channels() {
+		top := self.channel_at(x0, y0, c) * (256 - wx) + self.channel_at(x1, y0, c) * wx
+		bottom := (
+			self.channel_at(x0, y1, c) * (256 - wx) + self.channel_at(x1, y1, c) * wx
+		)
+		out.append(byte((top * (256 - wy) + bottom * wy + 32768) / 65536))
+	}
+}
+
 // Scales to `width` by `height` with `method` and returns a new image. A non-positive
 // size returns EINVAL, as `new_image` does, and a pixel count past `max_pixels` or the
 // 2^30 hard ceiling returns EOVERFLOW.
@@ -314,41 +353,8 @@ fn Image.resize(
 	for y in 0..height {
 		for x in 0..width {
 			match method {
-				Nearest => {
-					sx := x * self.width / width
-					sy := y * self.height / height
-					at := (sy * self.width + sx) * n
-					for c in 0..n {
-						out.append(self.pixels[at + c])
-					}
-				}
-				Bilinear => {
-					// Sample centers, in 1/256ths, clamped to the source.
-					fx := max_of(0, ((2 * x + 1) * self.width * 128) / width - 128)
-					fy := max_of(0, ((2 * y + 1) * self.height * 128) / height - 128)
-					x0 := min_of(fx / 256, self.width - 1)
-					y0 := min_of(fy / 256, self.height - 1)
-					x1 := min_of(x0 + 1, self.width - 1)
-					y1 := min_of(y0 + 1, self.height - 1)
-					wx := if x0 == x1 { 0 } else { fx % 256 }
-					wy := if y0 == y1 { 0 } else { fy % 256 }
-
-					for c in 0..n {
-						a := self.pixels[(y0 * self.width + x0) * n + c].to_int()
-						b := self.pixels[(y0 * self.width + x1) * n + c].to_int()
-						d := self.pixels[(y1 * self.width + x0) * n + c].to_int()
-						e := self.pixels[(y1 * self.width + x1) * n + c].to_int()
-						top := a * (256 - wx) + b * wx
-						bottom := d * (256 - wx) + e * wx
-						out.append(
-							byte(
-								(
-									top * (256 - wy) + bottom * wy + 32768
-								) / 65536
-							)
-						)
-					}
-				}
+				Nearest => self.resample_nearest(x, y, width, height, out)
+				Bilinear => self.resample_bilinear(x, y, width, height, out)
 			}
 		}
 	}
@@ -380,8 +386,14 @@ fn Image.encode(format ImageFormat) Bytes! {
 // images first. A width or height above 65535 returns EOVERFLOW.
 fn Image.encode_jpeg(options JpegOptions = JpegOptions()) Bytes! {
 	return jpeg_encode(
-		self.width, self.height, self.mode.channels(), self.pixels, options.quality,
-		options.chroma == Chroma.Quarter, options.restart_interval
+		self.width,
+		self.height,
+		self.mode.channels(),
+		self.pixels,
+		JpegSettings(
+			quality: options.quality, quarter: options.chroma == Chroma.Quarter,
+			restart_interval: options.restart_interval
+		),
 	)
 }
 
@@ -468,14 +480,16 @@ export fn new_image(width, height Int, mode ColorMode, max_pixels Int? = null) I
 // Names the format of `data` from its leading bytes, or null when it is not JPEG, PNG,
 // BMP or binary PPM/PGM (P5 or P6).
 export fn detect_image_format(data Bytes) ImageFormat? {
-	if data.length() >= 2 {
-		a := data.get(0).to_int()
-		b := data.get(1).to_int()
-		if a == 255 and b == 216 { return ImageFormat.Jpeg }
-		if a == 137 and b == 80 { return ImageFormat.Png }
-		if a == 66 and b == 77 { return ImageFormat.Bmp }
-		if a == 80 and (b == 53 or b == 54) { return ImageFormat.Ppm }
-	}
+	if data.length() < 2 { return null }
+	return format_of_magic(data.get(0).to_int(), data.get(1).to_int())
+}
+
+// The format whose first two bytes are `a` and `b`, or null.
+fn format_of_magic(a, b Int) ImageFormat? {
+	if a == 255 and b == 216 { return ImageFormat.Jpeg }
+	if a == 137 and b == 80 { return ImageFormat.Png }
+	if a == 66 and b == 77 { return ImageFormat.Bmp }
+	if a == 80 and (b == 53 or b == 54) { return ImageFormat.Ppm }
 
 	return null
 }
