@@ -199,6 +199,7 @@ static uint32_t pb_build(MirModule *m, const PbShape *shape, PbAnswer answer, Mi
   MsStrBuild name = ms_strbuild_new();
   ms_strbuild_printf(&name, "map_probe.%u", (uint32_t)m->funcs.len);
   mir_b_init_fast_path(&b, m, mir_name(m, ms_strbuild_span(&name)), params, nparams, ret);
+  b.func.ret_view = answer == PA_ADDRESS;
   ms_strbuild_free(&name);
   MirValue ps[4];
   mir_b_params(&b, ps, nparams);

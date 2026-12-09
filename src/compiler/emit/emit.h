@@ -6,6 +6,7 @@
 #define MS_COMPILER_EMIT_EMIT_H
 
 #include "base/strbuild.h"
+#include "compiler/llvm/llvm_inproc.h"
 #include "compiler/mir/mir.h"
 #include "compiler/mir/mir_cgu.h"
 #include "compiler/mir/mir_data.h"
@@ -66,6 +67,8 @@ typedef struct ObjectCode {
   const char *data;
   size_t size;
   void *handle;
+  LlvmInlinedScope *scopes;
+  uint32_t nscopes;
 } ObjectCode;
 
 /* Releases what link_generate left in `code` (link_finish does it itself). */

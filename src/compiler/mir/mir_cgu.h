@@ -53,9 +53,10 @@ void mir_fault_tables_files(MsArena *arena, const MirModule *module, const MsSpa
 #define MIR_ENTRY_SYMBOL "ms_entry"
 
 typedef struct MirTableInfo {
-  MsSpan *display;   /* per function: the name a trace shows (before mir_name_symbols) */
-  MirScope *scopes;  /* the module-wide scope list: every function's scopes, then one per function body */
+  MsSpan *display;     /* per function: the name a trace shows (before mir_name_symbols) */
+  MirScope *scopes;    /* the unit's scope list: every MIR scope, then owned function bodies, then avail bodies */
   uint32_t nscopes;
+  uint32_t first_body; /* 1-based scope id of owned function 0's body (`total_mir_scopes + 1`) */
 } MirTableInfo;
 
 void mir_table_info(MsArena *arena, const MirModule *module, MirTableInfo *out);
@@ -71,7 +72,9 @@ typedef struct MirCgu {
   bool defines_main;     /* defines C `main(argc, argv)` */
   uint32_t *funcs;       /* global function ids defined in this CGU, sorted by canonical symbol name */
   uint32_t nfuncs;
-  uint32_t *ref_funcs;   /* external global function ids referenced by this CGU, sorted by canonical name */
+  uint32_t *avail_funcs; /* external global function ids emitted `available_externally` for LLVM inlining, sorted */
+  uint32_t navail_funcs;
+  uint32_t *ref_funcs;   /* external global function ids declared only (excludes funcs and avail_funcs), sorted */
   uint32_t nref_funcs;
   uint32_t *ref_externs; /* global extern ids referenced by this CGU, sorted by name */
   uint32_t nref_externs;
@@ -91,9 +94,10 @@ typedef struct MirCguPlan {
 } MirCguPlan;
 
 /* Builds a CGU partition of `module` (call after `mir_name_symbols` and `mir_data_name_symbols`).
- * When `single_unit` is true (or the module has <= 1 distinct source file), produces one single-unit CGU. */
+ * When `single_unit` is true (or the module has <= 1 distinct source file), produces one single-unit CGU.
+ * When `with_avail` is true and `multi` is true, populates `avail_funcs` for cross-CGU LLVM inlining. */
 void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirTableInfo *full_tables, bool single_unit,
-                        MirCguPlan *out);
+                        bool with_avail, MirCguPlan *out);
 
 /* Builds a 1-CGU plan for a single independently lowered file module (excluding 0-block ML_IMPORT stubs from funcs). */
 void mir_cgu_plan_build_file(const MirModule *module, const MirData *data, const MirTableInfo *full_tables, MsSpan tag,

@@ -145,6 +145,34 @@ static bool runtime_seen(const MirData *data, uint32_t sym, uint32_t reloc, MsSp
   return false;
 }
 
+static void write_words(const EmitCx *cx, const MirDataSym *sym) {
+  if (sym->bytes.len == 0 && sym->nrelocs == 0) {
+    ms_strbuild_printf(cx->out, "[%u x i8] zeroinitializer", sym->size);
+  } else {
+    uint32_t words = (sym->size + 7) / 8;
+    ms_strbuild_printf(cx->out, "[%u x i64] [", words);
+    for (uint32_t w = 0; w < words; w++) {
+      const MirReloc *reloc = NULL;
+      for (uint32_t r = 0; r < sym->nrelocs; r++) {
+        if (sym->relocs[r].offset == w * 8) reloc = &sym->relocs[r];
+      }
+      ms_strbuild_printf(cx->out, "%si64 ", w == 0 ? "" : ", ");
+      if (reloc != NULL) {
+        ms_strbuild_append_text(cx->out, "ptrtoint (ptr ");
+        write_ref(cx, reloc->to);
+        ms_strbuild_append_text(cx->out, " to i64)");
+      } else {
+        uint64_t val = 0;
+        for (uint32_t b = 0; b < 8 && w * 8 + b < sym->size && w * 8 + b < sym->bytes.len; b++) {
+          val |= (uint64_t)sym->bytes.ptr[w * 8 + b] << (8 * b);
+        }
+        ms_strbuild_printf(cx->out, "%lld", (long long)val);
+      }
+    }
+    ms_strbuild_append_byte(cx->out, ']');
+  }
+}
+
 void emit_define_data(EmitCx *cx, bool define) {
   const MirData *data = cx->data;
   if (data == NULL) return;
@@ -155,9 +183,17 @@ void emit_define_data(EmitCx *cx, bool define) {
   if (cx->cgu != NULL && !define) {
     for (uint32_t i = 0; i < cx->cgu->nref_data; i++) {
       const MirDataSym *sym = &data->syms.ptr[cx->cgu->ref_data[i]];
+      bool only_funcs = !sym->writable && sym->nrelocs > 0;
+      for (uint32_t r = 0; only_funcs && r < sym->nrelocs; r++) only_funcs = sym->relocs[r].to.kind == MREF_FUNC;
       emit_symbol(cx->out, sym->name);
-      ms_strbuild_printf(cx->out, " = external hidden %s [%u x i8], align %u\n", sym->writable ? "global" : "constant",
-                         sym->size, sym->align);
+      if (only_funcs) {
+        ms_strbuild_append_text(cx->out, " = available_externally hidden constant ");
+        write_words(cx, sym);
+        ms_strbuild_printf(cx->out, ", align %u\n", sym->align);
+      } else {
+        ms_strbuild_printf(cx->out, " = external hidden %s [%u x i8], align %u\n", sym->writable ? "global" : "constant",
+                           sym->size, sym->align);
+      }
     }
     return;
   }
@@ -179,31 +215,7 @@ void emit_define_data(EmitCx *cx, bool define) {
       continue;
     }
     ms_strbuild_printf(cx->out, " = hidden %s ", sym->writable ? "global" : "constant");
-    if (sym->bytes.len == 0 && sym->nrelocs == 0) {
-      ms_strbuild_printf(cx->out, "[%u x i8] zeroinitializer", sym->size);
-    } else {
-      uint32_t words = (sym->size + 7) / 8;
-      ms_strbuild_printf(cx->out, "[%u x i64] [", words);
-      for (uint32_t w = 0; w < words; w++) {
-        const MirReloc *reloc = NULL;
-        for (uint32_t r = 0; r < sym->nrelocs; r++) {
-          if (sym->relocs[r].offset == w * 8) reloc = &sym->relocs[r];
-        }
-        ms_strbuild_printf(cx->out, "%si64 ", w == 0 ? "" : ", ");
-        if (reloc != NULL) {
-          ms_strbuild_append_text(cx->out, "ptrtoint (ptr ");
-          write_ref(cx, reloc->to);
-          ms_strbuild_append_text(cx->out, " to i64)");
-        } else {
-          uint64_t val = 0;
-          for (uint32_t b = 0; b < 8 && w * 8 + b < sym->size && w * 8 + b < sym->bytes.len; b++) {
-            val |= (uint64_t)sym->bytes.ptr[w * 8 + b] << (8 * b);
-          }
-          ms_strbuild_printf(cx->out, "%lld", (long long)val);
-        }
-      }
-      ms_strbuild_append_byte(cx->out, ']');
-    }
+    write_words(cx, sym);
     ms_strbuild_printf(cx->out, ", align %u\n", sym->align);
   }
 }
@@ -393,7 +405,8 @@ static void wrap_assembly(MsSpan triple, MsSpan text, MsStrBuild *ir) {
 }
 
 void link_discard(ObjectCode *code) {
-  LlvmBuffer buffer = {.data = code->data, .size = code->size, .handle = code->handle};
+  LlvmBuffer buffer = {.data = code->data, .size = code->size, .handle = code->handle,
+                       .scopes = code->scopes, .nscopes = code->nscopes};
   llvm_buffer_free(&buffer);
   *code = (ObjectCode){0};
 }
@@ -413,10 +426,12 @@ bool link_generate(const ObjectOptions *options, MsSpan ir, MsSpan object, Objec
   LlvmSettings settings = {.library = options->llvm, .triple = triple,
                            .pipeline = !options->speed ? NULL : "default<O3>",
                            .vectorize = options->vectorize, .verify = options->verify,
-                           .codegen_level = options->speed ? 3 : 0, .assembly = options->tables != NULL};
+                           .codegen_level = options->speed ? 3 : 0, .assembly = options->tables != NULL,
+                           .scope_base = options->tables != NULL ? options->tables->nscopes : 0};
   LlvmBuffer first = {0};
   const bool ok = llvm_compile(&settings, ir, &first, why);
-  *code = (ObjectCode){.data = first.data, .size = first.size, .handle = first.handle};
+  *code = (ObjectCode){.data = first.data, .size = first.size, .handle = first.handle,
+                       .scopes = first.scopes, .nscopes = first.nscopes};
   return ok && options->tables == NULL ? write_object(object, &first, why) : ok;
 }
 
@@ -427,7 +442,7 @@ bool link_finish(const ObjectOptions *options, MsSpan object, ObjectCode *code, 
     MsArena arena = ms_arena_new();
     MsStrBuild text = ms_strbuild_new(), wrapped = ms_strbuild_new();
     ok = link_asm_tables_cgu(&arena, options->module, options->cgu, options->tables,
-                             ms_span_of((const uint8_t *)code->data, code->size), &text, why);
+                             code->scopes, code->nscopes, ms_span_of((const uint8_t *)code->data, code->size), &text, why);
     LlvmBuffer second = {0};
     if (ok) {
       wrap_assembly(triple, ms_strbuild_span(&text), &wrapped);
@@ -538,6 +553,8 @@ static bool emit_unit(const MirModule *module, const MirData *data, const MirCgu
   for (uint32_t i = 0; i < count; i++) {
     total_scopes += (uint32_t)module->funcs.ptr[cgu != NULL ? cgu->funcs[i] : i].scopes.len;
   }
+  const uint32_t navail = cgu != NULL && multi ? cgu->navail_funcs : 0;
+  for (uint32_t i = 0; i < navail; i++) total_scopes += (uint32_t)module->funcs.ptr[cgu->avail_funcs[i]].scopes.len;
   EmitDebug debug;
   if (options->places) {
     emit_debug_init(&debug);
@@ -560,6 +577,22 @@ static bool emit_unit(const MirModule *module, const MirData *data, const MirCgu
     ms_strbuild_printf(why, ": %s\n", cx.why != NULL ? cx.why : "unsupported");
     ok = false;
   }
+  cx.avail = true;
+  for (uint32_t i = 0; ok && i < navail; i++) {
+    const uint32_t gfi = cgu->avail_funcs[i];
+    cx.func = &module->funcs.ptr[gfi];
+    cx.why = NULL;
+    cx.next = cx.body_line = 0;
+    cx.scope_base = scope_base;
+    cx.body_scope = total_scopes + cgu->nfuncs + i + 1;
+    cx.pure = emit_hint_pure(&cx, &hints, gfi);
+    scope_base += (uint32_t)cx.func->scopes.len;
+    if (emit_function(&cx, gfi)) continue;
+    ms_strbuild_append(why, ms_names_span(&module->names, cx.func->name));
+    ms_strbuild_printf(why, ": %s\n", cx.why != NULL ? cx.why : "unsupported");
+    ok = false;
+  }
+  cx.avail = false;
   cx.func = NULL;
   if (ok && cgu != NULL && multi) {
     for (uint32_t ri = 0; ri < cgu->nref_funcs; ri++) {

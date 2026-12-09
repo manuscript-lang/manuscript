@@ -66,6 +66,7 @@ typedef struct EmitCx {
   uint32_t body_scope;
   uint32_t body_line;
   bool pure;
+  bool avail;              /* emitting an `available_externally` copy of a cross-CGU callee */
 } EmitCx;
 
 typedef enum EmitWiden { EMIT_SAME, EMIT_SEXT, EMIT_ZEXT, EMIT_BOOL, EMIT_FPEXT } EmitWiden;
@@ -193,7 +194,7 @@ void emit_debug_place(EmitCx *cx, size_t from, MirLoc loc);
 void emit_debug_params(EmitCx *cx);
 void emit_debug_finish(const EmitCx *cx, MsSpan source);
 bool link_asm_tables_cgu(MsArena *arena, const MirModule *module, const MirCgu *cgu, const MirTableInfo *info,
-                         MsSpan assembly, MsStrBuild *out, MsStrBuild *why);
+                         const LlvmInlinedScope *llvm_scopes, uint32_t nllvm_scopes, MsSpan assembly, MsStrBuild *out, MsStrBuild *why);
 void link_asm_tables_set(const MsSpan *table_symbols, uint32_t count, MsStrBuild *out);
 
 #endif

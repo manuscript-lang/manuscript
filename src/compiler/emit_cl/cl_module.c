@@ -244,7 +244,7 @@ static bool clx_define_tables(ClModule *mod, const MirTableInfo *info, cl_data t
     cl_func_info(mod->cl, mod->funcs[gfi], &offset, &size);
     const cl_code_range *found = cl_func_ranges(mod->cl, mod->funcs[gfi], &count);
     MirCodeRange *ranges = MS_ARENA_NEW_ARRAY(&arena, MirCodeRange, (size_t)count + 1);
-    const uint32_t body_scope = info->nscopes - nfuncs + li + 1;
+    const uint32_t body_scope = info->first_body + li;
     const uint32_t fn_file = func->loc.file < module->files.len ? cgu->file_map[func->loc.file] : func->loc.file;
     for (uint32_t at = 0; at < count; at++) {
       const bool known = found[at].file != UINT32_MAX;

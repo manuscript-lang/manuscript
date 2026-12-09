@@ -462,6 +462,7 @@ static uint32_t vf_build(MirModule *m, uint32_t slow_ext, VfKind kind) {
       &b, m, mir_name(m, ms_span_of_text(borrowed ? "string_view_value" : slice ? "string_slice" : "string_view")),
       params, slice ? 3 : 4, slice ? MIR_STR : MIR_VOID);
   b.func.ret_borrowed = borrowed;
+  b.func.ret_view = borrowed;
   MirValue ps[4];
   mir_b_params(&b, ps, slice ? 3 : 4);
   VfView v = {ps[0], ps[1], ps[2], slice ? mir_b_slot(&b, MIR_STR) : ps[3], ob_mem_slot(&b, ps[0], MIR_STR), 0,
@@ -639,6 +640,7 @@ static uint32_t af_build(MirModule *m, uint32_t slow) {
 bool opt_appendfast(MirModule *m) {
   uint32_t slow = MIR_NONE;
   for (uint32_t fi = 0; fi < m->funcs.len && slow == MIR_NONE; fi++) {
+    if (m->funcs.ptr[fi].inline_hint == MINL_ALWAYS) continue;
     for (uint32_t bi = 0; bi < m->funcs.ptr[fi].blocks.len && slow == MIR_NONE; bi++) {
       for (uint32_t ii = 0; ii < m->funcs.ptr[fi].blocks.ptr[bi].insts.len; ii++) {
         const MirInst *inst = &m->funcs.ptr[fi].blocks.ptr[bi].insts.ptr[ii];
@@ -656,6 +658,7 @@ bool opt_appendfast(MirModule *m) {
   }
   for (uint32_t fi = 0; fi < original; fi++) {
     MirFunc *f = &m->funcs.ptr[fi];
+    if (f->inline_hint == MINL_ALWAYS) continue;
     for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
       for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
         MirInst *inst = &f->blocks.ptr[bi].insts.ptr[ii];

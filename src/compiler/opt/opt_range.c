@@ -516,7 +516,11 @@ static bool en_join_slot(EntryCx *cx, uint32_t callee, uint32_t slot, RgItv x) {
   const RgItv old = {t[2 * slot], t[2 * slot + 1]};
   RgItv now = rg_join(old, x);
   if (rg_itv_eq(now, old)) return false;
-  if (++cx->moves[callee][slot] > EN_CHANGES_MAX) now = en_slot_top(g, slot);
+  if (++cx->moves[callee][slot] > EN_CHANGES_MAX) {
+    const RgItv top = en_slot_top(g, slot);
+    if (now.lo < old.lo) now.lo = top.lo;
+    if (now.hi > old.hi) now.hi = top.hi;
+  }
   t[2 * slot] = now.lo;
   t[2 * slot + 1] = now.hi;
   return true;

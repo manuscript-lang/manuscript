@@ -281,6 +281,10 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
   func.closer = target->receiver != MS_TY_NONE && (target->receiver_flags & MS_PARAM_MOVE) != 0 && lower_name_is(cx, target->name, "close");
   func.ret_borrowed = view_ret == plain_ret && borrows_result(cx, target, &subst, ret, mp, count);
   if (func.ret_borrowed && lower_is_iface_or_opt(cx->module, ret)) { func.ret_borrowed = false; func.ret_view = true; }
+  else if (!func.ret_borrowed && ms_own_result_borrow_mask(cx->program, target->module, target->node) != 0) {
+    /* A returned record/collection holding `&` views of `hold` arguments keeps those arguments alive in callers. */
+    func.ret_view = true;
+  }
   if (ext_user) {
     func.loc = (MirLoc){lower_file(cx, target->module), 0, 0, 0};
     if (target->module == cx->only_module) func.linkage = ML_EXPORT;
@@ -510,7 +514,9 @@ static bool lower_body(Lower *cx, uint32_t index) {
   fn.subst = (LowerSubst){vars, instance.args, instance.nargs};
   fn.decl_void = target->entry && ms_ty_is(&cx->program->types, ms_ty_result(&cx->program->types, target->ty), MS_BUILTIN_Void);
   fn.ret_checked = ms_ty_subst(&cx->program->types, ms_ty_result(&cx->program->types, target->ty), vars, instance.args, instance.nargs);
-  fn.returns_view = stub.ret_view;
+  const MirTyData *ret_kind = mir_ty_data(cx->module, stub.ret);
+  fn.returns_view = stub.ret_view && (ret_kind->kind == MK_IFACE ||
+                    (ret_kind->kind == MK_OPT && mir_ty_data(cx->module, ret_kind->elem)->kind == MK_IFACE));
   fn_find_shared(&fn, target->func->body);
   bind_params(&fn, target);
   const bool ok = fn_stmts(&fn, target->func->body) && !fn.failed;
@@ -564,6 +570,8 @@ uint32_t lower_entry_status(Lower *cx, uint32_t main_func) {
   uint32_t alt = 0;
   const bool is_result = main->ret != MIR_VOID && lower_result_def(cx->module, main->ret, &alt);
   if (main->nparams != 0 || (main->ret != MIR_VOID && !is_result)) return main_func;
+  /* Keep user `main` out of the synthetic `main.entry` wrapper so fault traces report `main`, not `main.entry`. */
+  cx->module->funcs.ptr[main_func].inline_hint = MINL_NEVER;
   MirBuilder b;
   mir_b_init(&b, cx->module, mir_name(cx->module, ms_span_of_text("main.entry")), NULL, 0, MIR_INT);
   const MirValue result = mir_b_call(&b, main_func, NULL, 0);

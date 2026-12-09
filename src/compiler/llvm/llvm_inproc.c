@@ -1,6 +1,7 @@
 /* Owns the in-process LLVM calls (see llvm_inproc.h). */
 #include "compiler/llvm/llvm_inproc.h"
 
+#include "base/alloc.h"
 #include "base/dylib.h"
 #include "base/ostext.h"
 #include "abi/fault.h"
@@ -40,7 +41,20 @@ typedef void *Ref;
   X(size_t, LLVMGetBufferSize, (Ref))                                                                                \
   X(void, LLVMDisposeMemoryBuffer, (Ref))                                                                            \
   X(void, LLVMParseCommandLineOptions, (int, const char *const *, const char *))                                    \
-  X(void, LLVMInstallFatalErrorHandler, (void (*)(const char *)))
+  X(void, LLVMInstallFatalErrorHandler, (void (*)(const char *)))                                                    \
+  X(Ref, LLVMGetFirstFunction, (Ref))                                                                                \
+  X(Ref, LLVMGetNextFunction, (Ref))                                                                                 \
+  X(Ref, LLVMGetFirstBasicBlock, (Ref))                                                                              \
+  X(Ref, LLVMGetNextBasicBlock, (Ref))                                                                               \
+  X(Ref, LLVMGetFirstInstruction, (Ref))                                                                             \
+  X(Ref, LLVMGetNextInstruction, (Ref))                                                                              \
+  X(Ref, LLVMInstructionGetDebugLoc, (Ref))                                                                          \
+  X(void, LLVMInstructionSetDebugLoc, (Ref, Ref))                                                                    \
+  X(unsigned, LLVMDILocationGetLine, (Ref))                                                                          \
+  X(unsigned, LLVMDILocationGetColumn, (Ref))                                                                        \
+  X(Ref, LLVMDILocationGetScope, (Ref))                                                                              \
+  X(Ref, LLVMDILocationGetInlinedAt, (Ref))                                                                          \
+  X(Ref, LLVMDIBuilderCreateDebugLocation, (Ref, unsigned, unsigned, Ref, Ref))
 
 typedef struct Api {
 #define X(ret, name, args) ret(*name) args;
@@ -185,6 +199,124 @@ static bool parse_module(Ref context, MsSpan input, Ref *module, MsStrBuild *why
   return true;
 }
 
+/* ---- inlinedAt scope extraction after LLVM optimization ---- */
+
+typedef struct ScopeTable {
+  uint32_t scope_base;
+  LlvmInlinedScope *scopes;
+  uint32_t nscopes, cap;
+  uint32_t *buckets; /* open-addressed table: 0 empty, else index + 1 into `scopes` */
+  uint32_t nbuckets;
+} ScopeTable;
+
+static uint32_t scope_hash(uint32_t orig, uint32_t parent, uint32_t call_line, bool parent_is_root) {
+  uint64_t h = ((uint64_t)orig << 32) ^ ((uint64_t)parent << 16) ^ (uint64_t)call_line ^ (parent_is_root ? 1u : 0u);
+  h ^= h >> 33;
+  h *= UINT64_C(0xff51afd7ed558ccd);
+  h ^= h >> 33;
+  return (uint32_t)h;
+}
+
+static void scope_table_grow(ScopeTable *t) {
+  const uint32_t next = t->nbuckets == 0 ? 64 : t->nbuckets * 2;
+  uint32_t *nb = ms_alloc_zeroed((size_t)next * sizeof *nb);
+  const uint32_t mask = next - 1;
+  for (uint32_t i = 0; i < t->nscopes; i++) {
+    const LlvmInlinedScope *e = &t->scopes[i];
+    uint32_t slot = scope_hash(e->orig_scope, e->parent, e->call_line, e->parent_is_root) & mask;
+    while (nb[slot] != 0) {
+      slot = (slot + 1) & mask;
+    }
+    nb[slot] = i + 1;
+  }
+  ms_free(t->buckets);
+  t->buckets = nb;
+  t->nbuckets = next;
+}
+
+static Ref skip_zero_locs(Ref loc) {
+  while (loc != NULL && api.LLVMDILocationGetLine(loc) == 0) {
+    Ref next = api.LLVMDILocationGetInlinedAt(loc);
+    if (next == NULL) {
+      break;
+    }
+    loc = next;
+  }
+  return loc;
+}
+
+static uint32_t intern_inlined_loc(ScopeTable *t, Ref loc) {
+  Ref at = skip_zero_locs(api.LLVMDILocationGetInlinedAt(loc));
+  if (at == NULL || api.LLVMDILocationGetLine(at) == 0) {
+    return 0;
+  }
+  const uint32_t orig = api.LLVMDILocationGetColumn(loc);
+  const uint32_t call_line = api.LLVMDILocationGetLine(at);
+  Ref above = skip_zero_locs(api.LLVMDILocationGetInlinedAt(at));
+  const bool parent_is_root = above == NULL || api.LLVMDILocationGetLine(above) == 0;
+  const uint32_t parent = parent_is_root ? api.LLVMDILocationGetColumn(at) : intern_inlined_loc(t, at);
+  if (orig == 0 || (!parent_is_root && parent == 0)) {
+    return 0;
+  }
+  if (t->nscopes * 2 >= t->nbuckets) {
+    scope_table_grow(t);
+  }
+  const uint32_t mask = t->nbuckets - 1;
+  uint32_t slot = scope_hash(orig, parent, call_line, parent_is_root) & mask;
+  while (t->buckets[slot] != 0) {
+    const uint32_t idx = t->buckets[slot] - 1;
+    const LlvmInlinedScope *e = &t->scopes[idx];
+    if (e->orig_scope == orig && e->parent == parent && e->call_line == call_line &&
+        e->parent_is_root == parent_is_root) {
+      return t->scope_base + idx + 1;
+    }
+    slot = (slot + 1) & mask;
+  }
+  /* DWARF `.loc` column is 16-bit (0..65535); stop interning once saturated so column never wraps. */
+  if (t->scope_base + t->nscopes >= UINT16_MAX) {
+    return 0;
+  }
+  if (t->nscopes == t->cap) {
+    t->cap = t->cap == 0 ? 32 : t->cap * 2;
+    t->scopes = ms_realloc(t->scopes, (size_t)t->cap * sizeof *t->scopes);
+  }
+  const uint32_t idx = t->nscopes++;
+  t->scopes[idx] = (LlvmInlinedScope){.orig_scope = orig, .parent = parent, .call_line = call_line,
+                                      .parent_is_root = parent_is_root};
+  t->buckets[slot] = idx + 1;
+  return t->scope_base + idx + 1;
+}
+
+static void extract_inlined_scopes(Ref context, Ref module, uint32_t scope_base, LlvmInlinedScope **out_scopes,
+                                   uint32_t *out_nscopes) {
+  ScopeTable tab = {.scope_base = scope_base};
+  for (Ref fn = api.LLVMGetFirstFunction(module); fn != NULL; fn = api.LLVMGetNextFunction(fn)) {
+    for (Ref bb = api.LLVMGetFirstBasicBlock(fn); bb != NULL; bb = api.LLVMGetNextBasicBlock(bb)) {
+      for (Ref inst = api.LLVMGetFirstInstruction(bb); inst != NULL; inst = api.LLVMGetNextInstruction(inst)) {
+        Ref loc = api.LLVMInstructionGetDebugLoc(inst);
+        if (loc == NULL) {
+          continue;
+        }
+        Ref real = skip_zero_locs(loc);
+        Ref at = skip_zero_locs(api.LLVMDILocationGetInlinedAt(real));
+        if (at == NULL || api.LLVMDILocationGetLine(at) == 0) {
+          if (real != loc) {
+            api.LLVMInstructionSetDebugLoc(inst, real);
+          }
+          continue;
+        }
+        const uint32_t sid = intern_inlined_loc(&tab, real);
+        Ref updated = api.LLVMDIBuilderCreateDebugLocation(context, api.LLVMDILocationGetLine(real), sid,
+                                                           api.LLVMDILocationGetScope(real), at);
+        api.LLVMInstructionSetDebugLoc(inst, updated);
+      }
+    }
+  }
+  ms_free(tab.buckets);
+  *out_scopes = tab.scopes;
+  *out_nscopes = tab.nscopes;
+}
+
 bool llvm_compile(const LlvmSettings *settings, MsSpan ir, LlvmBuffer *out, MsStrBuild *why) {
   if (!load(settings->library, why)) {
     return false;
@@ -223,6 +355,11 @@ bool llvm_compile(const LlvmSettings *settings, MsSpan ir, LlvmBuffer *out, MsSt
       ok = message_failure(api.LLVMGetErrorMessage(error), "optimizer failed", why);
     }
   }
+  LlvmInlinedScope *inlined_scopes = NULL;
+  uint32_t ninlined_scopes = 0;
+  if (ok && settings->assembly && settings->scope_base != 0) {
+    extract_inlined_scopes(context, module, settings->scope_base, &inlined_scopes, &ninlined_scopes);
+  }
   Ref buffer = NULL;
   if (ok) {
     message = NULL;
@@ -231,7 +368,13 @@ bool llvm_compile(const LlvmSettings *settings, MsSpan ir, LlvmBuffer *out, MsSt
     }
   }
   if (ok) {
-    *out = (LlvmBuffer){.data = api.LLVMGetBufferStart(buffer), .size = api.LLVMGetBufferSize(buffer), .handle = buffer};
+    *out = (LlvmBuffer){.data = api.LLVMGetBufferStart(buffer),
+                        .size = api.LLVMGetBufferSize(buffer),
+                        .handle = buffer,
+                        .scopes = inlined_scopes,
+                        .nscopes = ninlined_scopes};
+  } else {
+    ms_free(inlined_scopes);
   }
   if (machine != NULL) {
     api.LLVMDisposeTargetMachine(machine);
@@ -249,5 +392,6 @@ void llvm_buffer_free(LlvmBuffer *buffer) {
   if (buffer->handle != NULL) {
     api.LLVMDisposeMemoryBuffer(buffer->handle);
   }
+  ms_free(buffer->scopes);
   *buffer = (LlvmBuffer){0};
 }

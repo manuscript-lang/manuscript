@@ -669,6 +669,15 @@ static void hash_mir_cgu_canon(MsSha256 *ctx, const MirModule *module, const Mir
     }
     hash_func_canon(&h, &module->funcs.ptr[gfi]);
   }
+  hash_u32(ctx, cgu->navail_funcs);
+  for (uint32_t ai = 0; ai < cgu->navail_funcs; ai++) {
+    const uint32_t gfi = cgu->avail_funcs[ai];
+    if (func_pure != NULL) {
+      hash_bool(ctx, func_pure[gfi] != 0);
+      hash_bool(ctx, module->entry == gfi);
+    }
+    hash_func_canon(&h, &module->funcs.ptr[gfi]);
+  }
   hash_u32(ctx, cgu->nref_funcs);
   for (uint32_t ri = 0; ri < cgu->nref_funcs; ri++) {
     const uint32_t gfi = cgu->ref_funcs[ri];
@@ -728,6 +737,20 @@ static void hash_mir_cgu_canon(MsSha256 *ctx, const MirModule *module, const Mir
       hash_u32(ctx, sym->size);
       hash_u32(ctx, sym->align);
       hash_bool(ctx, sym->writable);
+      if (func_pure != NULL && !sym->writable && sym->nrelocs > 0) {
+        bool only_funcs = true;
+        for (uint32_t r = 0; only_funcs && r < sym->nrelocs; r++) {
+          only_funcs = sym->relocs[r].to.kind == MREF_FUNC;
+        }
+        if (only_funcs) {
+          hash_span(ctx, sym->bytes);
+          hash_u32(ctx, sym->nrelocs);
+          for (uint32_t r = 0; r < sym->nrelocs; r++) {
+            hash_u32(ctx, sym->relocs[r].offset);
+            hash_mir_ref_canon(&h, sym->relocs[r].to);
+          }
+        }
+      }
     }
   }
 }
