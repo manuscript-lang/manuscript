@@ -108,12 +108,12 @@ MirValue fn_name_ref(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
   if (ref != NULL && (ref->kind == MS_REF_FUNCTION || ref->kind == MS_REF_NATIVE)) return fn_function_value(fn, expr, ref);
   if (ref != NULL && ref->kind == MS_REF_CONSTANT) return lower_constant(fn, ref);
   const MsTy checked = ms_facts_type(fn->facts, expr->id);
-  const bool opt_hint = checked == MS_TY_NONE && fn->hint != MIR_VOID && fn_ty_data(fn, fn->hint)->kind == MK_OPT && (ref == NULL || ref->kind == MS_REF_NONE || ref->kind == MS_REF_CASE);
+  const bool opt_hint = checked == MS_TY_NONE && fn->hint != MIR_VOID && fn_ty_data(fn, fn->hint)->is_opt && (ref == NULL || ref->kind == MS_REF_NONE || ref->kind == MS_REF_CASE);
   if (opt_hint) return mir_b_opt_none(&fn->b, fn->hint);
   if (checked != MS_TY_NONE && (ref == NULL || ref->kind == MS_REF_NONE || ref->kind == MS_REF_CASE)) {
     const MirTy ty = fn_type(fn, checked);
     const MirTyData *d = fn_ty_data(fn, ty);
-    if (d->kind == MK_OPT) return mir_b_opt_none(&fn->b, ty);
+    if (d->is_opt) return mir_b_opt_none(&fn->b, ty);
     if (d->kind == MK_ALT && ref != NULL) return fn_emit0(fn, MOP_AltNew, mir_imm_case(d->id, ref->index), ty);
   }
   return fn_fail_val(fn, "a name does not refer to a parameter, a local or a function (at %u:%u, reference kind %d)", expr->pos.line, expr->pos.column, ref != NULL ? (int)ref->kind : -1);
@@ -226,7 +226,7 @@ static MirValue alt_equality_cases(LowerFn *fn, MirValue left, MirValue right, M
 
 static MirValue equal_values(LowerFn *fn, MirValue left, MirValue right, MirTy op_ty, uint8_t kind) {
   if (op_ty == MIR_VOID) return mir_b_bconst(&fn->b, true);
-  if (kind == MK_OPT) {
+  if (fn_ty_data(fn, op_ty)->is_opt) {
     const MirValue ls = mir_b_opt_is_some(&fn->b, left), rs = mir_b_opt_is_some(&fn->b, right);
     const LowerPick match = lower_pick_begin(&fn->b, mir_b_icmp(&fn->b, MCC_NE, ls, rs), MIR_BOOL, MM_BORROW);
     lower_pick_else(&fn->b, &match, mir_b_bconst(&fn->b, false));
@@ -274,7 +274,7 @@ MirValue fn_compare_values(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue r
     return op == MS_B_NE && same != MIR_NONE ? mir_b_not(&fn->b, same) : same;
   }
   const bool eq = op == MS_B_EQ || op == MS_B_NE;
-  const bool struct_eq = eq && (operand == MIR_VOID || kind == MK_OPT || kind == MK_TYPE || kind == MK_ALT ||
+  const bool struct_eq = eq && (operand == MIR_VOID || kind == MK_TYPE || kind == MK_ALT ||
                                 kind == MK_LIST || kind == MK_BYTES || (kind == MK_OBJ && fn_ty_data(fn, operand)->obj_class == MIR_OBJ_COLLECTION));
   if (struct_eq) {
     const MirValue same = equal_values(fn, left, right, operand, kind);
@@ -301,7 +301,7 @@ static MirValue build_case(LowerFn *fn, uint32_t alt, uint32_t which, MirValue p
 }
 
 MirValue fn_view_as_plain(LowerFn *fn, MirValue result, MirTy plain) {
-  if (result == MIR_NONE || fn_val_ty(fn, result) == plain || fn_ty_data(fn, plain)->kind != MK_ALT ||
+  if (result == MIR_NONE || fn_val_ty(fn, result) == plain || !mir_tydata_is_alt(fn_ty_data(fn, plain)) ||
       fn->cx->module->alts.ptr[fn_ty_data(fn, fn_val_ty(fn, result))->id].borrowed == 0) return result;
   const MirValue read = mir_b_emit1(&fn->b, MOP_AltPlain, result, mir_imm_none(), plain);
   FN_PUSH(fn, fn->viewed, fn->nviewed, fn->cviewed, ((struct LowerViewed){read, result}));
@@ -325,7 +325,7 @@ bool fn_return_view(LowerFn *fn, const MsExpr *expr, MirValue *out) {
   }
   const MirValue handed = fn_expr(fn, expr, LW_BORROW), owner = fn_view_owner(fn, handed);
   if (owner != MIR_NONE) { *out = owner; return true; }
-  if (handed != MIR_NONE && fn_val_kind(fn, handed) == MK_ALT) { *out = fn_emit1(fn, MOP_AltBorrow, handed, mir_imm_none(), fn->ret); return true; }
+  if (handed != MIR_NONE && mir_tydata_is_alt(fn_ty_data(fn, fn_val_ty(fn, handed)))) { *out = fn_emit1(fn, MOP_AltBorrow, handed, mir_imm_none(), fn->ret); return true; }
   *out = MIR_NONE;
   return !fn->failed;
 }
@@ -344,7 +344,7 @@ MirValue fn_result_wrap(LowerFn *fn, MirValue value) {
 MirValue fn_take_payload(LowerFn *fn, MirValue value, MirTy *ty) {
   const MirTyData *d = fn_ty_data(fn, fn_val_ty(fn, value));
   mir_b_disown(&fn->b, value);
-  if (d->kind == MK_OPT) { *ty = d->elem; return mir_b_opt_unbox(&fn->b, value, *ty); }
+  if (d->is_opt) { *ty = d->elem; return mir_b_opt_unbox(&fn->b, value, *ty); }
   *ty = fn->cx->module->alts.ptr[d->id].cases[OK_CASE].fields[0].ty;
   const MirValue p = mir_b_alt_take(&fn->b, value, d->id, OK_CASE, 0, *ty);
   mir_b_alt_release(&fn->b, value, d->id, OK_CASE, 1);
@@ -392,11 +392,11 @@ static MirValue lower_try(LowerFn *fn, const MsExpr *expr, LowerWant want) {
     if (ans != MIR_NONE && want != LW_MOVE) fn_own(fn, fn_scope(fn), ans);
     if (ans != MIR_NONE) value = ans;
   }
-  if (fn_val_kind(fn, value) == MK_OPT) {
+  if (fn_ty_data(fn, fn_val_ty(fn, value))->is_opt) {
     if (!fn_can_try_opt(fn)) return fn_fail_val(fn, "`?` on a nullable needs a function that returns a nullable or nothing");
     mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
     const MirBlock some = lower_branch_fail(&fn->b, mir_b_opt_is_some(&fn->b, value), false, false);
-    MirValue abs = fn_ty_data(fn, fn->ret)->kind == MK_OPT ? mir_b_opt_none(&fn->b, fn->ret) : fn_default_result(fn);
+    MirValue abs = fn_ty_data(fn, fn->ret)->is_opt ? mir_b_opt_none(&fn->b, fn->ret) : fn_default_result(fn);
     if (abs != MIR_NONE) mir_b_disown(&fn->b, abs);
     fn_scope_unwind(fn, 0);
     mir_b_ret(&fn->b, abs);

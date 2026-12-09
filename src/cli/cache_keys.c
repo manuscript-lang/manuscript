@@ -257,7 +257,6 @@ static void hash_ty_canon(CanonHash *h, MirTy ty) {
     hash_iface_def_canon(h, td->id);
     break;
   case MK_LIST:
-  case MK_OPT:
     hash_ty_canon(h, td->elem);
     break;
   case MK_ARRAY:

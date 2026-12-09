@@ -28,8 +28,8 @@ static void print_unscoped(const MirModule *module, MirTy type, MsStrBuild *out)
   switch ((MirTyKind)data->kind) {
   case MK_TYPE: put_name(module, out, module->type_defs.ptr[data->id].name); break;
   case MK_ALT: put_name(module, out, module->alts.ptr[data->id].name); break;
-  case MK_LIST: case MK_OPT:
-    put(out, data->kind == MK_LIST ? "list<" : "opt<");
+  case MK_LIST:
+    put(out, "list<");
     mir_print_ty(module, data->elem, out);
     ms_strbuild_append_byte(out, '>');
     break;
@@ -354,6 +354,7 @@ void mir_print_module(const MirModule *module, MsStrBuild *out) {
   }
   for (size_t i = 0; i < module->alts.len; i++) {
     const MirAltDef *a = &module->alts.ptr[i];
+    if (a->std == MSTD_OPTION) continue; /* `opt<T>` is written where it is used */
     put(out, "alt "); put_name(module, out, a->name);
     if (a->borrowed != 0) ms_strbuild_printf(out, " borrowed %llu", (unsigned long long)a->borrowed);
     put(out, " { ");

@@ -24,7 +24,6 @@ typedef struct MirBoxing {
   const MirModule *module; /* borrowed from the caller, valid until mir_boxing_free */
   MsArena arena;           /* owned: the memo tables */
   uint8_t *alts;           /* owned: per alternative, 0 unknown, 1 not boxed, 2 boxed */
-  uint8_t *opts;           /* owned: per inner type of an optional, the same codes */
   uint32_t depth;
   bool failed;             /* some query went past MIR_LAYOUT_MAX_DEPTH */
 } MirBoxing;
@@ -73,12 +72,19 @@ typedef enum MirAltRepr {
   MIR_ALT_BOXED   /* a pointer to a block with the same memory layout */
 } MirAltRepr;
 
+/* How the payload of an optional tells the case without a tag leaf: MIR_NICHE_WORD, the payload is one pointer word
+ * and 0 is none; MIR_NICHE_STR, the payload is a string and the none string is a word no string has; MIR_NICHE_CELL,
+ * the value is a pointer to a block holding only the payload (no tag), null for none. Every other alternative has a
+ * tag leaf: a byte when it has two cases, otherwise a word. */
+enum { MIR_NICHE_NONE, MIR_NICHE_WORD, MIR_NICHE_STR, MIR_NICHE_CELL };
+
 /* The flattened shape of a type. For an alternative, case `c` has the payload slots
  * `slots[slot_start[c] .. slot_start[c + 1]]`: for each of its payload leaves, the index into `leaves`
  * (inline; the tag is leaf 0) or into `block` (boxed). */
 typedef struct MirShape {
   MsSpan leaves;
   uint8_t alt;                /* a MirAltRepr */
+  uint8_t niche;              /* MIR_NICHE_*: the tag is carried by the payload */
   const uint32_t *slot_start; /* ncases + 1 entries; NULL unless an alternative */
   const uint32_t *slots;
   MsSpan block;               /* the heap block of a boxed alternative, tag first */
@@ -204,6 +210,10 @@ bool mir_opt_is_nullable(MirLayouts *layouts, MirTy inner);
  * pointer, for a boxed payload (a pointer) or for a string, whose none is the null pointer with the static
  * tag. */
 bool mir_opt_has_flag(MirLayouts *layouts, MirTy opt);
+
+/* Whether a value built as case `case_index` of `ty` is just the tag byte 0: a byte-tagged alternative's case 0 with no
+ * payload, so its other leaves are never read. */
+bool mir_alt_is_zero_unit(MirLayouts *layouts, MirTy ty, uint32_t case_index);
 
 /* Whether values of `ty` have the string layout: `String`, and `String?`. */
 bool mir_is_str_like(const MirLayouts *layouts, MirTy ty);

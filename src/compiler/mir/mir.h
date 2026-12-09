@@ -55,7 +55,6 @@ typedef enum MirTyKind {
   MK_TYPE,  /* id: a record declaration */
   MK_ALT,   /* id: an alternative declaration */
   MK_LIST,  /* elem */
-  MK_OPT,   /* elem */
   MK_OBJ,   /* name, args: a runtime object such as Map[K, V] */
   MK_FN,    /* args are the parameters, elem the result, `owned` bit i set: parameter i moves in */
   MK_IFACE, /* id: an interface declaration */
@@ -71,9 +70,10 @@ typedef struct MirTyData {
   uint8_t kind;             /* a MirTyKind */
   uint8_t obj_class;        /* MK_OBJ: a MirObjClass */
   bool ret_borrowed;        /* MK_FN: the function returns a `&` view rather than an owned value */
+  bool is_opt;              /* MK_ALT: the alternative is `elem?` (MSTD_OPTION), and elem is its payload type */
   _Atomic uint8_t drop_cache; /* 0 = unknown, 1 = no drop, 2 = needs drop */
   uint32_t id;              /* MK_TYPE, MK_ALT, MK_IFACE */
-  MirTy elem;               /* MK_LIST, MK_OPT; the result of MK_FN */
+  MirTy elem;               /* MK_LIST, MK_ARRAY, an optional MK_ALT; the result of MK_FN */
   MsName name;              /* MK_OBJ: the runtime's name */
   const MirTy *args;        /* MK_OBJ, MK_FN: in the module arena */
   uint32_t nargs;
@@ -406,7 +406,8 @@ typedef struct MirTypeDef {
 
 MS_LIST_DEFINE(MirTypeDefList, mir_type_def_list, MirTypeDef)
 
-typedef enum MirStd { MSTD_NONE, MSTD_RESULT, MSTD_JSON_VALUE } MirStd;
+/* MSTD_OPTION is `T?`: case 0 `none` holds nothing, case 1 `some` holds one `T`. */
+typedef enum MirStd { MSTD_NONE, MSTD_RESULT, MSTD_JSON_VALUE, MSTD_OPTION } MirStd;
 
 typedef struct MirCaseDef {
   MsName name;
@@ -543,6 +544,9 @@ typedef struct MirModule {
   bool single_thread; /* true when mir_optimize runs inside an outer parallel worker (no nested thread pool) */
   /* Declaration index by name id, MIR_NONE where the name declares nothing; the first declaration wins. */
   MirIdList by_func, by_type, by_extern;
+  /* The optional alternative of each element type: `opt_keys` interns the element, `opt_alts` is by that name. */
+  MsNames opt_keys;
+  MirIdList opt_alts;
 } MirModule;
 
 void mir_module_init(MirModule *module);
@@ -564,10 +568,15 @@ MirTy mir_ty_intern(MirModule *module, const MirTyData *data);
 MS_NODISCARD MS_NONNULL bool mir_ty_find(const MirModule *module, const MirTyData *data, MirTy *out);
 
 MirTy mir_ty_list(MirModule *module, MirTy elem);
+/* The type `elem?`: an alternative with std MSTD_OPTION, made on first use. */
 MirTy mir_ty_opt(MirModule *module, MirTy elem);
+/* The type `elem?` when the module has one (nothing is added). */
+MS_NODISCARD MS_NONNULL bool mir_ty_opt_find(const MirModule *module, MirTy elem, MirTy *out);
 MirTy mir_ty_array(MirModule *module, MirTy elem, uint32_t len);
 MirTy mir_ty_type(MirModule *module, uint32_t id);
 MirTy mir_ty_alt(MirModule *module, uint32_t id);
+/* The interning key of alternative `id`'s type. */
+MirTyData mir_ty_alt_key(const MirModule *module, uint32_t id);
 MirTy mir_ty_iface(MirModule *module, uint32_t id);
 MirTy mir_ty_obj(MirModule *module, MirObjClass obj_class, MsName name, const MirTy *args, uint32_t nargs);
 MirTy mir_ty_fn(MirModule *module, const MirTy *params, uint32_t count, MirTy ret, uint64_t owned, bool ret_borrowed);
@@ -575,6 +584,12 @@ MirTy mir_ty_fn(MirModule *module, const MirTy *params, uint32_t count, MirTy re
 static inline const MirTyData *mir_ty_data(const MirModule *module, MirTy type) {
   return module->types.kinds.ptr[type];
 }
+
+/* Whether `type` is `T?` (an alternative with std MSTD_OPTION); its `elem` is the `T`. */
+static inline bool mir_ty_is_opt(const MirModule *module, MirTy type) { return mir_ty_data(module, type)->is_opt; }
+/* An alternative that is not `T?`. */
+static inline bool mir_tydata_is_alt(const MirTyData *data) { return data->kind == MK_ALT && !data->is_opt; }
+static inline MirTy mir_opt_elem(const MirModule *module, MirTy opt) { return mir_ty_data(module, opt)->elem; }
 
 /* Whether dropping a value of `type` does anything. */
 bool mir_needs_drop(const MirModule *module, MirTy type);

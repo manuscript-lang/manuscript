@@ -318,7 +318,7 @@ static bool for_iterator(LowerFn *fn, const MsStmt *stmt, const MsRef *binding) 
   MirValue args[LOWER_MAX_ARGS] = {disp ? mir_b_load(&fn->b, slot, fn_type(fn, type)) : slot};
   for (uint32_t at = 1; at < nparams; at++) {
     const MirTy pty = disp ? nsig->params[at - 1] : fn->cx->module->funcs.ptr[next].params[at].ty;
-    if (pty != MIR_VOID && fn_ty_data(fn, pty)->kind != MK_OPT) return fn_fail(fn, "`next` of a `for` source takes only optional parameters");
+    if (pty != MIR_VOID && fn_ty_data(fn, pty)->is_opt == false) return fn_fail(fn, "`next` of a `for` source takes only optional parameters");
     args[at] = pty == MIR_VOID ? mir_b_unit(&fn->b) : mir_b_opt_none(&fn->b, pty);
   }
   const MirValue res = disp ? fn_emit(fn, MOP_CallMethod, args, nparams, (MirImm){.tag = MI_METHOD, .a = id->id, .b = next_idx}, nsig->ret)
@@ -331,7 +331,7 @@ static bool for_iterator(LowerFn *fn, const MsStmt *stmt, const MsRef *binding) 
   if (more == MIR_NONE) return false;
   const MirTyData *ans = fn_ty_data(fn, fn_val_ty(fn, res));
   MirValue payload = res;
-  if (ans->kind == MK_ALT) {
+  if (mir_tydata_is_alt(ans)) {
     const MirCaseDef *okc = &fn->cx->module->alts.ptr[ans->id].cases[0];
     const MirBlock inner = mir_b_new_block(&fn->b), failed = mir_b_new_block(&fn->b);
     mir_b_cond_seal(&fn->b, more, inner, failed);
@@ -352,12 +352,12 @@ static bool for_iterator(LowerFn *fn, const MsStmt *stmt, const MsRef *binding) 
   (void)fn_scope_begin(fn);
   MirValue item = MIR_NONE;
   const MsTy icheck = fn_node_checked(fn, stmt->id);
-  const bool closes = res_owned && ans->kind != MK_ALT && fn_closer_for(fn, ms_facts_closer(fn->facts, stmt->id), icheck, false);
+  const bool closes = res_owned && !mir_tydata_is_alt(ans) && fn_closer_for(fn, ms_facts_closer(fn->facts, stmt->id), icheck, false);
   bool bound = false;
   if (res_owned) {
     MirTy ety = MIR_VOID;
     const MirValue inner = fn_take_payload(fn, res, &ety);
-    item = ans->kind == MK_ALT ? mir_b_opt_unbox(&fn->b, inner, fn_ty_data(fn, ety)->elem) : inner;
+    item = mir_tydata_is_alt(ans) ? mir_b_opt_unbox(&fn->b, inner, fn_ty_data(fn, ety)->elem) : inner;
     if (closes) bound = fn_bind_closing(fn, binding->local, icheck, item, false);
     else fn_own_if_drop(fn, item);
   } else item = mir_b_opt_get(&fn->b, payload, fn_ty_data(fn, fn_val_ty(fn, payload))->elem);

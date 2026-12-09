@@ -30,7 +30,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Error is an indirect record, one pointer wide](error-is-an-indirect-record-one-pointer-wide.md): Rust-port design; the C port keeps `Error` inline, and why a re-enable was rejected.
 - [Evaluation order: receivers and operands are captured before later calls](evaluation-order-receivers-and-operands-are-captured-before.md): order local reads before mutating later calls.
 - [Fault locations name the failing operation's statement, without columns](fault-locations-name-the-failing-operation-s-statement-witho.md): fault capture and scope-end cleanup on unwind.
-- [Lowering borrows what the checker already holds as a borrow](lowering-borrows-what-the-checker-already-holds-as-a-borrow.md): `opt.view`, interface views, strict-copy gate, and `result_borrows`.
+- [Lowering borrows what the checker already holds as a borrow](lowering-borrows-what-the-checker-already-holds-as-a-borrow.md): `alt.view` (of an option), interface views, strict-copy gate, and `result_borrows`.
 - [The checker reports every operation it does not type](the-checker-reports-every-operation-it-does-not-type.md): every unclassified operand gets a diagnostic before lowering.
 - [Lowering must honor checker conversions and avoid probing with side effects](lowering-must-honor-checker-conversions-and-avoid-probing-wi.md): preserve implicit conversions during lowering.
 - [Moves and closes work on the owner's storage, never a copy](moves-and-closes-work-on-the-owner-s-storage-never-a-copy.md): moves, partial field moves, dynamic `move` calls, and idempotent closes.
@@ -181,3 +181,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Ownership diagnostics offer clone last](ownership-diagnostics-offer-clone-last.md)
 - [split, lines and fields return views](split-lines-and-fields-return-views-of-the-receiver.md): views are read from the declaration's `&`, not a `@borrows` mark.
 - [An owned-element array is a pointer to frame storage](an-owned-element-array-is-a-pointer-to-frame-storage.md): `MK_ARRAY` with `ArrayGet`/`ArraySet`; the checker rejects it as a result, field or type argument until holders carry it inline.
+- [An option is an alternative with a niche layout](an-option-is-an-alternative-with-a-niche-layout.md): no `opt.*` ops; niche layouts live in `alt_shape`; keep a word tag when no leaf shares it.

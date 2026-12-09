@@ -519,7 +519,7 @@ static inline MirTy fn_node_ty(LowerFn *fn, MsNode id) { return fn_type(fn, ms_f
 static inline MirLoc fn_loc(const LowerFn *fn, MsPos pos) { return (MirLoc){fn->file, pos.line, pos.column, fn->b.loc.scope}; }
 static inline bool fn_is_last(const LowerFn *fn, MsNode id) { return fn->facts->last != NULL && fn->facts->last[id] != 0; }
 static inline bool fn_is_narrowed(const LowerFn *fn, const MsExpr *e) { return fn_read_type(fn, e) != ms_facts_type(fn->facts, e->id); }
-static inline bool fn_can_try_opt(const LowerFn *fn) { return fn_ty_data(fn, fn->ret)->kind == MK_OPT || fn->ret == MIR_VOID || fn->decl_void; }
+static inline bool fn_can_try_opt(const LowerFn *fn) { return fn_ty_data(fn, fn->ret)->is_opt || fn->ret == MIR_VOID || fn->decl_void; }
 static inline bool lower_result_def(const MirModule *m, MirTy ty, uint32_t *id_out) {
   const MirTyData *d = mir_ty_data(m, ty);
   if (d->kind != MK_ALT || m->alts.ptr[d->id].std != MSTD_RESULT) return false;
@@ -528,7 +528,7 @@ static inline bool lower_result_def(const MirModule *m, MirTy ty, uint32_t *id_o
 }
 static inline bool lower_is_iface_or_opt(const MirModule *m, MirTy ty) {
   const MirTyData *d = mir_ty_data(m, ty);
-  return d->kind == MK_IFACE || (d->kind == MK_OPT && mir_ty_data(m, d->elem)->kind == MK_IFACE);
+  return d->kind == MK_IFACE || (d->is_opt && mir_ty_data(m, d->elem)->kind == MK_IFACE);
 }
 static inline uint32_t fn_scope(const LowerFn *fn) { return fn->open[fn->nopen - 1]; }
 static inline void fn_own(LowerFn *fn, uint32_t scope, MirValue v) { mir_b_emit1(&fn->b, MOP_ScopeOwn, v, (MirImm){.tag = MI_SCOPE, .a = scope, .b = 0}, MIR_NONE); }
@@ -539,7 +539,7 @@ static inline void fn_unwind_site(LowerFn *fn, MirValue r) { fn_unwind_site_forg
 static inline MirValue fn_relay_clone(LowerFn *fn, MirValue v) { return mir_b_clone(&fn->b, v, fn_val_ty(fn, v)); }
 static inline bool fn_bind_closing(LowerFn *fn, uint32_t local, MsTy checked, MirValue val, bool var) { return fn_bind_closing_in(fn, fn_scope(fn), local, checked, val, var); }
 static inline MirValue fn_own_temporary(LowerFn *fn, MsTy checked, MirValue val) { return fn_own_temporary_in(fn, fn_scope(fn), checked, val); }
-static inline bool fn_narrowed_local(const LowerFn *fn, uint32_t l, MirTy ty) { return fn->holds_value != NULL && l < fn->nvars && (fn->holds_value[l] & LF_NARROWED) != 0 && fn_ty_data(fn, ty)->kind == MK_OPT; }
+static inline bool fn_narrowed_local(const LowerFn *fn, uint32_t l, MirTy ty) { return fn->holds_value != NULL && l < fn->nvars && (fn->holds_value[l] & LF_NARROWED) != 0 && fn_ty_data(fn, ty)->is_opt; }
 static inline bool fn_var_stores_owned(const LowerFn *fn, uint32_t l) { return fn->holds_value != NULL && l < fn->nvars && (fn->holds_value[l] & LF_STORES_OWNED) != 0; }
 static inline bool fn_stored_after(const LowerFn *fn, uint32_t l, MsPos after) {
   return fn->holds_value != NULL && l < fn->nvars && fn->var_last_store != NULL &&
@@ -547,12 +547,12 @@ static inline bool fn_stored_after(const LowerFn *fn, uint32_t l, MsPos after) {
 }
 static inline MirTy fn_record_ty(const LowerFn *fn, MirTy ty) {
   const MirTyData *d = fn_ty_data(fn, ty);
-  return fn_ty_data(fn, d->kind == MK_OPT ? d->elem : ty)->kind == MK_TYPE ? (d->kind == MK_OPT ? d->elem : ty) : MIR_VOID;
+  return fn_ty_data(fn, d->is_opt ? d->elem : ty)->kind == MK_TYPE ? (d->is_opt ? d->elem : ty) : MIR_VOID;
 }
 static inline bool fn_leaves_fields(const LowerFn *fn, uint32_t l, MirTy ty) { return fn->holds_value != NULL && l < fn->nvars && (fn->holds_value[l] & LF_HOLDS_VALUE) != 0 && fn_record_ty(fn, ty) != MIR_VOID; }
 static inline bool fn_leaves_binding(const LowerFn *fn, const MsExpr *e) { return ms_facts_use(fn->facts, e->id) == MS_USE_MOVE || fn->narrow_take == e || (e->kind == MS_E_NAME && fn_is_last(fn, e->id)); }
 static inline bool fn_returns_view(const LowerFn *fn) { const MirTyData *d = fn_ty_data(fn, fn->ret); return d->kind == MK_ALT && fn->cx->module->alts.ptr[d->id].borrowed != 0 && fn->cx->module->alts.ptr[d->id].std == MSTD_RESULT; }
-static inline MirValue fn_default_result(LowerFn *fn) { return fn_ty_data(fn, fn->ret)->kind == MK_OPT ? mir_b_opt_none(&fn->b, fn->ret) : (fn->ret == MIR_INT && fn->b.func.ret == MIR_INT && fn->decl_void ? mir_b_iconst(&fn->b, 0) : MIR_NONE); }
+static inline MirValue fn_default_result(LowerFn *fn) { return fn_ty_data(fn, fn->ret)->is_opt ? mir_b_opt_none(&fn->b, fn->ret) : (fn->ret == MIR_INT && fn->b.func.ret == MIR_INT && fn->decl_void ? mir_b_iconst(&fn->b, 0) : MIR_NONE); }
 static inline bool fn_was_moved(const LowerFn *fn, MirValue v) { for (uint32_t i = 0; i < fn->nmoved_names; i++) if (fn->moved_names[i] == v) return true; return false; }
 static inline bool fn_closing_move(LowerFn *fn, const MsExpr *name, MirValue view, MirValue *taken) {
   const MsRef *ref = ms_facts_ref(fn->facts, name->id);
@@ -586,7 +586,7 @@ static inline MirValue fn_emit2(LowerFn *fn, MirOp op, MirValue a, MirValue b, M
 static inline MirValue fn_checked_emit2(LowerFn *fn, MirOp op, MirValue a, MirValue b, MirImm imm, MirTy ty) { return fn_checked_emit(fn, op, (const MirValue[2]){a, b}, 2, imm, ty); }
 static inline MirValue fn_clone(LowerFn *fn, MirValue v, MirTy ty) { return fn_emit1(fn, MOP_Clone, v, mir_imm_none(), ty); }
 static inline MirValue fn_move_out(LowerFn *fn, MirValue v, MirTy ty) { return fn_emit1(fn, MOP_MoveOut, v, mir_imm_none(), ty); }
-static inline MirValue fn_opt_some(LowerFn *fn, MirValue v, MirTy opt) { return fn_emit1(fn, MOP_OptSome, v, mir_imm_none(), opt); }
+static inline MirValue fn_opt_some(LowerFn *fn, MirValue v, MirTy opt) { return fn_emit1(fn, MOP_AltNew, v, mir_imm_case(mir_b_opt_alt(&fn->b, opt), MIR_OPT_SOME), opt); }
 static inline MirValue fn_take(LowerFn *fn, MirValue a, MirTy ty) { return fn_emit1(fn, MOP_Take, a, mir_imm_ty(ty), ty); }
 static inline MirValue fn_load_or_take(LowerFn *fn, MirValue a, MirTy ty, bool owns) { return fn_emit1(fn, owns ? MOP_Take : MOP_Load, a, mir_imm_ty(ty), ty); }
 static inline MsName fn_rt_name(LowerFn *fn, const char *text) { return mir_name(fn->cx->module, ms_span_of_text(text)); }

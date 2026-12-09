@@ -132,7 +132,7 @@ static bool bind_pattern(LowerFn *fn, const MsStmt *stmt) {
 
 MirValue fn_iflet_test(LowerFn *fn, MirValue value) {
   const MirTy ty = fn_val_ty(fn, value);
-  if (fn_ty_data(fn, ty)->kind == MK_OPT) return mir_b_opt_is_some(&fn->b, value);
+  if (fn_ty_data(fn, ty)->is_opt) return mir_b_opt_is_some(&fn->b, value);
   if (lower_result_def(fn->cx->module, ty, NULL)) return mir_b_icmp(&fn->b, MCC_EQ, mir_b_alt_tag(&fn->b, value), mir_b_iconst(&fn->b, OK_CASE));
   return fn_fail_val(fn, "`if` with a binding tests a nullable or a Result");
 }
@@ -227,7 +227,7 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
   const bool reads_local = borrow && fn_ty_data(fn, ty)->kind == MK_FN && aref != NULL && aref->kind == MS_REF_LOCAL &&
                            aref->local < fn->nvars && fn->vars[aref->local] != 0 &&
                            mir_b_use_var(&fn->b, fn->vars[aref->local] - 1) == value;
-  const bool fresh = !reads_var && !reads_local && (hands_over || fn_fresh_owner(fn, value) || (jmade != NULL && jmade->op == MOP_OptNone));
+  const bool fresh = !reads_var && !reads_local && (hands_over || fn_fresh_owner(fn, value) || (jmade != NULL && jmade->op == MOP_AltNew && jmade->nargs == 0));
   const bool in_cell = stmt->u.bind.is_mutable && fn->closing != NULL && local < fn->nvars &&
                        ((fn->shared != NULL && fn->shared[local] != 0) || fn_ty_data(fn, ty)->kind == MK_TYPE);
   if (in_cell || ((!borrow || fresh) && fn_closer_for(fn, closer, bound_ty, false) && (!fn_drops(fn, ty) || fresh))) {
@@ -326,13 +326,13 @@ typedef struct Match {
   MirTy ty;
   uint8_t kind;
   MirVar result;
-  bool has_result, borrows, joined, consumed, owned_resource;
+  bool has_result, borrows, joined, consumed, owned_resource, is_opt;
   MirBlock join;
   const MsRef *last_ref;
 } Match;
 
 static bool arm_case(const LowerFn *fn, const Match *m, const MsArm *arm, uint32_t *index) {
-  if (m->kind == MK_OPT) {
+  if (m->is_opt) {
     if (arm->bare) { *index = 1; return true; }
     const MsExpr *p = arm->path;
     if (p == NULL || (p->kind != MS_E_NAME && p->kind != MS_E_MEMBER)) return false;
@@ -377,7 +377,7 @@ static void bind_taken_field(LowerFn *fn, const MsArm *arm, uint32_t local, uint
 static void take_payload(LowerFn *fn, const Match *m, const MsArm *arm, uint32_t kase, bool closes_rest) {
   const MsRef *ref = ms_facts_ref(fn->facts, arm->id);
   mir_b_disown(&fn->b, m->scrutinee);
-  if (m->kind == MK_OPT) {
+  if (m->is_opt) {
     const MirTy elem = fn_ty_data(fn, m->ty)->elem;
     bind_taken_field(fn, arm, ref->local, 0, mir_b_opt_unbox(&fn->b, m->scrutinee, elem), elem, payload_type(fn, m, 1, 0), closes_rest, false);
     return;
@@ -414,18 +414,18 @@ static bool lower_arm(LowerFn *fn, Match *m, const MsArm *arm) {
   MirValue owned = MIR_NONE;
   if (!m->borrows && m->last_ref != NULL && fn_closing_take(fn, m->last_ref, viewed, &owned)) {
     m->scrutinee = owned;
-    if (named && arm->bindings.len > 0 && !(m->kind == MK_OPT && kase != 1)) take_payload(fn, m, arm, kase, true);
+    if (named && arm->bindings.len > 0 && !(m->is_opt && kase != 1)) take_payload(fn, m, arm, kase, true);
     else lower_close_check(&fn->b, mir_b_call1(&fn->b, lower_part_close(fn->cx, m->checked), owned));
   } else if (named && arm->bindings.len > 0) {
-    const bool takes_all = m->owned_resource && (m->kind == MK_OPT || arm->bindings.len == fn->cx->module->alts.ptr[fn_ty_data(fn, m->ty)->id].cases[kase].nfields);
-    if (!m->borrows && (m->consumed || takes_all) && !(m->kind == MK_OPT && kase != 1)) {
+    const bool takes_all = m->owned_resource && (m->is_opt || arm->bindings.len == fn->cx->module->alts.ptr[fn_ty_data(fn, m->ty)->id].cases[kase].nfields);
+    if (!m->borrows && (m->consumed || takes_all) && !(m->is_opt && kase != 1)) {
       take_payload(fn, m, arm, kase, false);
-    } else if (m->kind == MK_OPT && kase == 1) {
+    } else if (m->is_opt && kase == 1) {
       const MsTyTable *types = &fn->cx->program->types;
       const bool whole = m->checked != MS_TY_NONE && ms_ty_arg_count(types, m->checked) == 1 && fn_type(fn, ms_ty_args(types, m->checked)[0]) == m->ty;
       const MirTy elem = whole ? m->ty : fn_ty_data(fn, m->ty)->elem;
       (void)bind_local_value(fn, aref->local, elem, whole ? m->scrutinee : mir_b_opt_get(&fn->b, m->scrutinee, elem), false);
-    } else if (m->kind != MK_OPT) {
+    } else if (!m->is_opt) {
       const uint32_t id = fn_ty_data(fn, m->ty)->id;
       const MirCaseDef *def = &fn->cx->module->alts.ptr[id].cases[kase];
       for (uint32_t at = 0; at < arm->bindings.len && at < def->nfields; at++) {
@@ -457,7 +457,8 @@ MirValue fn_match(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   m.ty = fn_val_ty(fn, m.scrutinee);
   m.checked = fn_node_checked(fn, subj->id);
   m.kind = fn_ty_data(fn, m.ty)->kind;
-  const bool alt_or_opt = m.kind == MK_ALT || m.kind == MK_OPT, last_owner = subj->kind == MS_E_NAME && fn_is_last(fn, subj->id);
+  m.is_opt = fn_ty_data(fn, m.ty)->is_opt;
+  const bool alt_or_opt = m.kind == MK_ALT, last_owner = subj->kind == MS_E_NAME && fn_is_last(fn, subj->id);
   m.consumed = alt_or_opt && ((subj->kind == MS_E_NAME && ((ms_facts_use(fn->facts, subj->id) == MS_USE_MOVE && !ms_check_holds_resource(fn->cx->program, ms_facts_type(fn->facts, subj->id))) ||
                 (last_owner && !ms_check_holds_resource(fn->cx->program, m.checked)))) || ((subj->kind == MS_E_CALL || takes) && fn_fresh_owner(fn, m.scrutinee)));
   m.owned_resource = alt_or_opt && !m.consumed && subj->kind == MS_E_NAME && ms_facts_use(fn->facts, subj->id) == MS_USE_MOVE;
@@ -513,7 +514,7 @@ MirValue fn_match(LowerFn *fn, const MsExpr *expr, LowerWant want) {
       if (arm_case(fn, &m, expr->u.match.arms.ptr[i], &k)) cases[ncases++] = (MirCase){(int64_t)k, {blocks[i], NULL, 0}};
       else if (fallback == MIR_NONE) fallback = blocks[i];
     }
-    const MirValue tag = m.kind == MK_OPT ? mir_b_select(&fn->b, mir_b_opt_is_some(&fn->b, m.scrutinee), mir_b_iconst(&fn->b, 1), mir_b_iconst(&fn->b, 0)) : mir_b_alt_tag(&fn->b, m.scrutinee);
+    const MirValue tag = m.is_opt ? mir_b_select(&fn->b, mir_b_opt_is_some(&fn->b, m.scrutinee), mir_b_iconst(&fn->b, 1), mir_b_iconst(&fn->b, 0)) : mir_b_alt_tag(&fn->b, m.scrutinee);
     const MirBlock none = fallback == MIR_NONE ? mir_b_new_block(&fn->b) : fallback;
     mir_b_switch(&fn->b, tag, cases, ncases, none);
     if (fallback == MIR_NONE) { fn_enter(fn, none); mir_b_unreachable(&fn->b); }
@@ -620,7 +621,7 @@ static bool lower_if(LowerFn *fn, const MsStmt *stmt) {
     if (pat->kind != MS_P_NAME || ref == NULL || ref->kind != MS_REF_LOCAL) return fn_fail(fn, "only a name can be bound by `if` for now");
     const MirTy vty = fn_val_ty(fn, entry);
     const MsTy bound = ms_facts_type(fn->facts, pat->id);
-    if (fn_ty_data(fn, vty)->kind == MK_OPT && bound != MS_TY_NONE && fn_type(fn, bound) == vty) {
+    if (fn_ty_data(fn, vty)->is_opt && bound != MS_TY_NONE && fn_type(fn, bound) == vty) {
       if (owns) mir_b_disown(&fn->b, entry);
       if (!bind_local_value(fn, ref->local, vty, entry, owns)) return false;
     } else {
@@ -634,7 +635,7 @@ static bool lower_if(LowerFn *fn, const MsStmt *stmt) {
                   : bind_local_value(fn, ref->local, pty, payload, true))) return false;
       } else {
         const MirTyData *d = fn_ty_data(fn, vty);
-        const MirValue payload = d->kind == MK_OPT ? mir_b_opt_get(&fn->b, entry, (pty = d->elem))
+        const MirValue payload = d->is_opt ? mir_b_opt_get(&fn->b, entry, (pty = d->elem))
                                                    : mir_b_alt_get(&fn->b, entry, d->id, OK_CASE, 0, (pty = fn->cx->module->alts.ptr[d->id].cases[OK_CASE].nfields > 0 ? fn->cx->module->alts.ptr[d->id].cases[OK_CASE].fields[0].ty : MIR_VOID));
         if (!bind_local_value(fn, ref->local, pty, payload, false)) return false;
       }
