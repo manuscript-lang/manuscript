@@ -32,11 +32,8 @@ fn get(path String) HttpRequest {
 
 fn request(method HttpMethod, path String) HttpRequest {
 	return HttpRequest(
-		method: method.clone(),
-		path: path.clone(),
-		query: "",
-		headers: headers(),
-		body: "".to_bytes(),
+		method: method.clone(), path: path.clone(), query: "", headers: headers(),
+		body: "".to_bytes()
 	)
 }
 
@@ -131,11 +128,7 @@ test "a streaming GET route answers HEAD, dropping the body writes" {
 
 	server := serve("127.0.0.1:0", r.handler(), HttpServerOptions())?
 	client := http_client(HttpClientOptions())?
-	var over_socket = client.request(
-		HttpMethod.Head,
-		f"http://{server.address()}/s",
-		headers(),
-	)?
+	var over_socket = client.request(HttpMethod.Head, f"http://{server.address()}/s")?
 	expect_equal(over_socket.metadata.status, 200)?
 
 	rest := read_to_end(over_socket.body)?
@@ -277,23 +270,15 @@ test "in-process reads retain the unread body after a bounded chunk" {
 	var r = Router()
 	r.post("/", small_reads)?
 
-	response := r.call(
-		HttpRequest(
-			method: HttpMethod.Post,
-			path: "/",
-			query: "",
-			headers: headers(),
-			body: "abc".to_bytes(),
-		)
-	)?
+	response := r.call(HttpRequest(
+		method: HttpMethod.Post, path: "/", query: "", headers: headers(),
+		body: "abc".to_bytes()
+	))?
 	expect_equal(body_of(response), "a|bc|true")?
 }
 
 fn read_sizes(var exchange HttpExchange, params RouteParams) Void! {
-	limit Int? := if params.get_or(
-		"mode",
-		"",
-	) == "default" { null } else { 100000 }
+	limit Int? := if params.get_or("mode", "") == "default" { null } else { 100000 }
 	first := exchange.read(limit)?
 	second := exchange.read(limit)?
 	end := exchange.read(limit)?
@@ -307,15 +292,10 @@ test "in-process reads cap default and explicit chunks at 65536 bytes" {
 	r.post("/:mode", read_sizes)?
 
 	for mode in ["default", "explicit"] {
-		response := r.call(
-			HttpRequest(
-				method: HttpMethod.Post,
-				path: f"/{mode}",
-				query: "",
-				headers: headers(),
-				body: "x".repeat(65537).to_bytes(),
-			)
-		)?
+		response := r.call(HttpRequest(
+			method: HttpMethod.Post, path: f"/{mode}", query: "", headers: headers(),
+			body: "x".repeat(65537).to_bytes()
+		))?
 		expect_equal(body_of(response), "65536|1|true")?
 	}
 }
@@ -335,7 +315,9 @@ test "in-process reads report EOF immediately for an empty body" {
 fn invalid_reads(var exchange HttpExchange, params RouteParams) Void! {
 	for limit in [0, -1] {
 		read := exchange.read(limit)
-		if read.is_ok() { return error(Error("invalid read size accepted", kind: "EIO")) }
+		if read.is_ok() {
+			return error(Error("invalid read size accepted", kind: "EIO"))
+		}
 		if read.err().kind != "EINVAL" {
 			return error(Error("wrong read error", kind: "EIO"))
 		}
@@ -348,15 +330,10 @@ test "in-process reads reject nonpositive sizes without consuming input" {
 	var r = Router()
 	r.post("/", invalid_reads)?
 
-	response := r.call(
-		HttpRequest(
-			method: HttpMethod.Post,
-			path: "/",
-			query: "",
-			headers: headers(),
-			body: "abc".to_bytes(),
-		)
-	)?
+	response := r.call(HttpRequest(
+		method: HttpMethod.Post, path: "/", query: "", headers: headers(),
+		body: "abc".to_bytes()
+	))?
 	expect_equal(body_of(response), "a|bc|true")?
 }
 
@@ -364,21 +341,13 @@ test "the router serves over a socket" {
 	handler := router().handler()
 	server := serve("127.0.0.1:0", handler, HttpServerOptions())?
 	client := http_client(HttpClientOptions())?
-	var response = client.request(
-		HttpMethod.Get,
-		f"http://{server.address()}/users/9",
-		headers(),
-	)?
+	var response = client.request(HttpMethod.Get, f"http://{server.address()}/users/9")?
 	expect_equal(response.metadata.status, 200)?
 
 	body := read_to_end(response.body)?
 	expect_equal(body.decode_utf8() or "", "9|-")?
 
-	missing := client.request(
-		HttpMethod.Delete,
-		f"http://{server.address()}/users",
-		headers(),
-	)?
+	missing := client.request(HttpMethod.Delete, f"http://{server.address()}/users")?
 	expect_equal(missing.metadata.status, 405)?
 }
 

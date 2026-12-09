@@ -14,6 +14,7 @@ import (
 	HttpHeaders,
 	HttpMethod,
 	HttpResponseMetadata,
+	RequestOptions,
 	StreamingResponse,
 	headers from "@std/net/http.ms",
 	Network, http_client from "@std/net/net.ms",
@@ -158,8 +159,13 @@ fn Fetcher.stream(
 ) StreamingResponse! {
 	sent := outgoing(options)
 	return self.client.request(
-		options.method.clone(), url, sent.headers, sent.body,
-		options.max_response_bytes, options.timeout
+		options.method.clone(),
+		url,
+		sent.body,
+		RequestOptions(
+			headers: sent.headers, max_bytes: options.max_response_bytes,
+			timeout: options.timeout.clone()
+		),
 	)
 }
 

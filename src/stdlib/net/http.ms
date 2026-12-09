@@ -206,40 +206,52 @@ fn move HttpClient.close() Void! {
 }
 
 // Sends the request, with `body` as text or `Bytes`, and returns the response with its
-// body as a stream. `max_response_bytes` bounds the body (null sets no limit) and
-// `timeout` bounds the whole exchange (null waits without limit).
+// body as a stream. `options.max_bytes` bounds the body (null sets no limit) and
+// `options.timeout` bounds the whole exchange (null waits without limit).
 fn HttpClient.request(
-	method HttpMethod, url String, headers HttpHeaders = headers(), body Writable = "",
-	max_response_bytes Int?, timeout Duration?
+	method HttpMethod, url String, body Writable = "",
+	options RequestOptions = RequestOptions()
 ) StreamingResponse! {
-	raw := self.request_raw(
-		method, url, headers, body.as_bytes(), max_response_bytes, timeout
-	)?
+	raw := self.request_raw(method, url, body.as_bytes(), options)?
 	return ok(response(raw))
 }
 
 // Sends `body` as `Bytes` and returns the native response, for callers that buffer the
 // whole response body with `RawResponse.read_all`.
 fn HttpClient.request_raw(
-	method HttpMethod, url String, headers HttpHeaders, body Bytes,
-	max_response_bytes Int? = null, timeout Duration? = null
+	method HttpMethod, url String, body Bytes, options RequestOptions = RequestOptions()
 ) RawResponse! {
 	request := CurlRequest(
-		method: method.to_string(), max_response_bytes: max_response_bytes,
-		timeout: timeout.clone()
+		method: method.to_string(), max_response_bytes: options.max_bytes,
+		timeout: options.timeout.clone()
 	)
-	got := http_client_send(self.native, url, request, headers, body)?
+	got := http_client_send(self.native, url, request, options.headers, body)?
 	return ok(RawResponse(native: got))
 }
 
 // Reads `body` to its end, then sends it as the request body. The upload is buffered,
 // not streamed, so the whole body must fit in memory.
 fn HttpClient.request_stream(
-	method HttpMethod, url String, headers HttpHeaders, move body ReadStream[Bytes],
-	max_response_bytes Int? = null, timeout Duration? = null
+	method HttpMethod, url String, move body ReadStream[Bytes],
+	options RequestOptions = RequestOptions()
 ) StreamingResponse! {
 	data := read_all(body, null)?
-	return self.request(method, url, headers, data, max_response_bytes, timeout)
+	return self.request(method, url, data, options)
+}
+
+/*
+Per-call settings of a request, from `HttpClient.request` or `@std/net/net.ms` `request`: the headers to send, a bound on the response body, and a time budget.
+*/
+export type RequestOptions {
+	// The header fields to send with the request; empty by default. Transport headers
+	// such as `Host` and `Content-Length` are set by the request itself.
+	headers HttpHeaders = headers()
+	// Largest accepted response body in bytes. A longer body returns EOVERFLOW; null
+	// sets no limit.
+	max_bytes Int? = null
+	// Time budget for the whole request; ETIMEDOUT when it elapses. null waits
+	// indefinitely.
+	timeout Duration? = null
 }
 
 // Connection, redirect, cookie, decompression, and TLS settings for an HTTP client.

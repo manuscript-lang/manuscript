@@ -72,11 +72,7 @@ fn ticker(var exchange HttpExchange) Void! {
 fn main() Void! {
     var server = serve("127.0.0.1:0", ticker)?
     client := http_client()?
-    response := client.request(
-        HttpMethod.Get,
-        f"http://{server.address()}/",
-        headers(),
-    )?
+    response := client.request(HttpMethod.Get, f"http://{server.address()}/")?
     var events = sse_events(response.body)
     for event in events {
         print(f"{event.event}: {event.data}")

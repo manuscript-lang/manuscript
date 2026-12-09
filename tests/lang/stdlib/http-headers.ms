@@ -11,9 +11,10 @@ import (
 	HttpRequest,
 	HttpResponse,
 	HttpServerOptions,
+	RequestOptions,
 	buffered,
 	headers from "@std/net/http.ms",
-	RequestOptions, http_client, request, serve from "@std/net/net.ms",
+	http_client, request, serve from "@std/net/net.ms",
 	expect_equal, expect_false, expect_ok, expect_true, fail from "@std/test/test.ms",
 
 	read_to_end, recv, send, send_bytes from "./support/conn.ms",
@@ -26,8 +27,7 @@ fn repeated_headers() HttpHeaders! {
 	_cookie := (
 		expect_ok(
 			fields.append(
-				"Set-Cookie",
-				"a=1; Expires=Wed, 21 Oct 2037 07:28:00 GMT",
+				"Set-Cookie", "a=1; Expires=Wed, 21 Oct 2037 07:28:00 GMT"
 			)
 		)?
 	)
@@ -40,7 +40,9 @@ fn header_failure(message String) HttpResponse {
 }
 
 fn handle_headers(request HttpRequest) HttpResponse {
-	if request.method != HttpMethod.Get { return header_failure("typed request method") }
+	if request.method != HttpMethod.Get {
+		return header_failure("typed request method")
+	}
 
 	received := request.headers.get_all("X-DUP")
 	if received != ["first", "second"] {
@@ -57,22 +59,16 @@ fn handle_headers(request HttpRequest) HttpResponse {
 
 test "one header type preserves repeated values through buffered requests" {
 	server := (
-		expect_ok(
-			serve(
-				address: "127.0.0.1:0",
-				handler: buffered(handle_headers),
-				options: HttpServerOptions(max_requests: 2),
-			)
-		)?
+		expect_ok(serve(
+			address: "127.0.0.1:0", handler: buffered(handle_headers),
+			options: HttpServerOptions(max_requests: 2)
+		))?
 	)
 	response := (
-		expect_ok(
-			request(
-				method: HttpMethod.Get,
-				url: f"http://{server.address()}/",
-				options: RequestOptions(headers: (repeated_headers()?)),
-			)
-		)?
+		expect_ok(request(
+			method: HttpMethod.Get, url: f"http://{server.address()}/",
+			options: RequestOptions(headers: (repeated_headers()?))
+		))?
 	)
 	var metadata = response.metadata().clone()
 	expect_equal(metadata.status, 200)?
@@ -108,22 +104,16 @@ fn echo_headers(var exchange HttpExchange) Void! {
 
 test "streaming proxy uses the same byte-valued header type" {
 	server := (
-		expect_ok(
-			serve(
-				address: "127.0.0.1:0",
-				handler: echo_headers,
-				options: HttpServerOptions(tls: null),
-			)
-		)?
+		expect_ok(serve(
+			address: "127.0.0.1:0", handler: echo_headers,
+			options: HttpServerOptions(tls: null)
+		))?
 	)
 	response := (
-		expect_ok(
-			request(
-				method: HttpMethod.Get,
-				url: f"http://{server.address()}/",
-				options: RequestOptions(headers: (repeated_headers()?)),
-			)
-		)?
+		expect_ok(request(
+			method: HttpMethod.Get, url: f"http://{server.address()}/",
+			options: RequestOptions(headers: (repeated_headers()?))
+		))?
 	)
 	expect_false(
 		((response.metadata().headers.get_all("x-DUP")) != ["first", "second"])
@@ -158,11 +148,7 @@ test "string lookup leaves out values that are not UTF-8" {
 	expect_equal(fields.get("missing"), null)?
 	(
 		expect_equal(
-			(
-				fields.get_all_bytes("RAW")
-				or panic("called get() on null")
-			).length(),
-			2,
+			(fields.get_all_bytes("RAW") or panic("called get() on null")).length(), 2
 		)?
 	)
 
@@ -180,23 +166,16 @@ test "empty options and an omitted request body use checked defaults" {
 	expect_true(HttpServerOptions().tls == null)?
 
 	server := (
-		expect_ok(
-			serve(
-				address: "127.0.0.1:0",
-				handler: echo_headers,
-				options: HttpServerOptions(),
-			)
-		)?
+		expect_ok(serve(
+			address: "127.0.0.1:0", handler: echo_headers, options: HttpServerOptions()
+		))?
 	)
 	client := expect_ok(http_client(options: HttpClientOptions()))?
 	response := (
-		expect_ok(
-			client.request(
-				method: HttpMethod.Get,
-				url: f"http://{server.address()}/",
-				headers: (repeated_headers()?),
-			)
-		)?
+		expect_ok(client.request(
+			method: HttpMethod.Get, url: f"http://{server.address()}/",
+			options: RequestOptions(headers: (repeated_headers()?))
+		))?
 	)
 	expect_equal(response.metadata.status, 200)?
 }
@@ -206,18 +185,15 @@ fn cookie_handler(var exchange HttpExchange) Void! {
 
 	if exchange.path() == "/set" {
 		_added := fields.append(
-			"Set-Cookie",
-			"a=live; Path=/; Expires=Fri Jan  1 00:00:00 2100",
+			"Set-Cookie", "a=live; Path=/; Expires=Fri Jan  1 00:00:00 2100"
 		)?
 	} else if exchange.path() == "/rfc850" {
 		_added := fields.append(
-			"Set-Cookie",
-			"a=gone; Path=/; Expires=Thursday, 01-Jan-1970 00:00:01 GMT",
+			"Set-Cookie", "a=gone; Path=/; Expires=Thursday, 01-Jan-1970 00:00:01 GMT"
 		)?
 	} else if exchange.path() == "/asctime" {
 		_added := fields.append(
-			"Set-Cookie",
-			"a=gone; Path=/; Expires=Thu Jan  1 00:00:01 1970",
+			"Set-Cookie", "a=gone; Path=/; Expires=Thu Jan  1 00:00:01 1970"
 		)?
 	}
 
@@ -226,7 +202,9 @@ fn cookie_handler(var exchange HttpExchange) Void! {
 }
 
 fn echoed_cookie(client HttpClient, url String) String! {
-	var response = client.request(HttpMethod.Get, url, headers(), timeout: 3.seconds())?
+	var response = client.request(
+		HttpMethod.Get, url, options: RequestOptions(timeout: 3.seconds())
+	)?
 	var text = ""
 	for chunk in response.body {
 		text += (chunk.decode_utf8() or panic("called get() on null"))
@@ -237,9 +215,7 @@ fn echoed_cookie(client HttpClient, url String) String! {
 
 test "legacy Expires removes a cookie before the next request" {
 	server := serve(
-		"127.0.0.1:0",
-		cookie_handler,
-		HttpServerOptions(timeout: 3.seconds()),
+		"127.0.0.1:0", cookie_handler, HttpServerOptions(timeout: 3.seconds())
 	)?
 	client := http_client(HttpClientOptions(cookies: true))?
 	url := f"http://{server.address()}"

@@ -9,9 +9,10 @@ import (
 	HttpRequest,
 	HttpResponse,
 	HttpServerOptions,
+	RequestOptions,
 	buffered,
 	headers from "@std/net/http.ms",
-	RequestOptions, http_client, request, serve from "@std/net/net.ms",
+	http_client, request, serve from "@std/net/net.ms",
 	TlsOptions from "@std/net/tls.ms",
 	expect_ok from "@std/test/test.ms",
 
@@ -26,16 +27,12 @@ fn route(request HttpRequest) HttpResponse {
 	fields := match text_headers(cookies) {
 		ok(found) => found
 		error(cause) => return HttpResponse(
-			status: 500,
-			headers: headers(),
-			body: (cause.message.to_bytes()),
+			status: 500, headers: headers(), body: (cause.message.to_bytes())
 		)
 	}
 
 	return HttpResponse(
-		status: 200,
-		headers: fields,
-		body: f"{request.path}|{request.query}".to_bytes(),
+		status: 200, headers: fields, body: f"{request.path}|{request.query}".to_bytes()
 	)
 }
 
@@ -49,16 +46,13 @@ fn stream_route(var exchange HttpExchange) Void! {
 
 fn check_route(url, expected String) Void! {
 	response := (
-		expect_ok(
-			request(
-				method: HttpMethod.Get,
-				url: url,
-				options: RequestOptions(
-					headers: (text_headers(Map[String, String]())?),
-					timeout: 2.seconds(),
-				),
-			)
-		)?
+		expect_ok(request(
+			method: HttpMethod.Get,
+			url: url,
+			options: RequestOptions(
+				headers: (text_headers(Map[String, String]())?), timeout: 2.seconds()
+			),
+		))?
 	)
 	if response.metadata().status != 200 or response.body != expected.to_bytes() {
 		return error(Error("path or raw query changed"))
@@ -70,16 +64,13 @@ fn check_route(url, expected String) Void! {
 
 fn check_rejected(url String) Void! {
 	response := (
-		expect_ok(
-			request(
-				method: HttpMethod.Get,
-				url: url,
-				options: RequestOptions(
-					headers: (text_headers(Map[String, String]())?),
-					timeout: 2.seconds(),
-				),
-			)
-		)?
+		expect_ok(request(
+			method: HttpMethod.Get,
+			url: url,
+			options: RequestOptions(
+				headers: (text_headers(Map[String, String]())?), timeout: 2.seconds()
+			),
+		))?
 	)
 	if response.metadata().status != 400 {
 		return error(Error("unsafe or invalid path was dispatched"))
@@ -103,13 +94,10 @@ test "buffered routes validate original input and decode once" {
 
 test "streaming routes validate original input and decode once" {
 	server := (
-		expect_ok(
-			serve(
-				address: "127.0.0.1:0",
-				handler: stream_route,
-				options: HttpServerOptions(tls: null),
-			)
-		)?
+		expect_ok(serve(
+			address: "127.0.0.1:0", handler: stream_route,
+			options: HttpServerOptions(tls: null)
+		))?
 	)
 	(check_paths(f"http://{server.address()}")?)
 }
@@ -129,44 +117,30 @@ test "buffered and reusable clients reject malformed ports as InvalidInput" {
 	headers := (text_headers(Map[String, String]())?)
 	body := ""
 	(
-		expect_http_error(
-			request(
-				method: HttpMethod.Get,
-				url: "http://127.0.0.1:99999/",
-				body: body,
-				options: RequestOptions(headers: headers.clone()),
-			)
-		)?
+		expect_http_error(request(
+			method: HttpMethod.Get, url: "http://127.0.0.1:99999/", body: body,
+			options: RequestOptions(headers: headers.clone())
+		))?
 	)
 
 	tls := TlsOptions(
-		server_name: "",
-		roots_pem: "",
-		certificate_pem: "",
-		private_key_pem: "",
-		alpn: [],
-		require_client_certificate: false,
+		server_name: "", roots_pem: "", certificate_pem: "", private_key_pem: "",
+		alpn: [], require_client_certificate: false
 	)
 	client := (
 		expect_ok(
 			http_client(
 				HttpClientOptions(
-					decompress: false,
-					cookies: false,
-					tls: tls,
+					decompress: false, cookies: false, tls: tls
 				)
 			)
 		)?
 	)
 	(
-		expect_http_error(
-			client.request(
-				method: HttpMethod.Get,
-				url: "http://127.0.0.1:65536/",
-				headers: headers,
-				body: body,
-			)
-		)?
+		expect_http_error(client.request(
+			method: HttpMethod.Get, url: "http://127.0.0.1:65536/", body: body,
+			options: RequestOptions(headers: headers)
+		))?
 	)
 }
 
@@ -176,23 +150,15 @@ test "buffered and reusable clients reject URLs with an empty host" {
 
 	for address in ["http://:80/", "https://:443/", "http://:/", "https://:/"] {
 		(
-			expect_http_error(
-				request(
-					HttpMethod.Get,
-					address,
-					options: RequestOptions(timeout: 1.seconds()),
-				)
-			)?
+			expect_http_error(request(
+				HttpMethod.Get, address, options: RequestOptions(timeout: 1.seconds())
+			))?
 		)
 		(
-			expect_http_error(
-				client.request(
-					HttpMethod.Get,
-					address,
-					fields.clone(),
-					timeout: 1.seconds(),
-				)
-			)?
+			expect_http_error(client.request(
+				HttpMethod.Get, address,
+				options: RequestOptions(headers: fields.clone(), timeout: 1.seconds())
+			))?
 		)
 	}
 }
