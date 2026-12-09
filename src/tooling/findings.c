@@ -45,7 +45,7 @@ void finding_add_check(const MsCheckProgram *program, const MsNames *names, Find
     const MsCheckDiag *issue = &program->diagnostics.ptr[i];
     const MsSpan file = ms_names_span(names, program->modules.ptr[issue->module].file);
     const char *phase = issue->phase == MS_CHECK_RESOLUTION ? "resolution" : "type";
-    MsDiag diag = {.pos = issue->pos, .message = ms_string_span(&issue->message)};
+    MsDiag diag = {.pos = issue->pos, .message = ms_string_span(&issue->message), .code = issue->code};
     diag.has_end = issue->has_end;
     diag.end = issue->end;
     if (issue->has_fix) {
@@ -102,7 +102,7 @@ void finding_add_lint(const MsLintFindingList *lint, FindingList *findings) {
 }
 
 const char *finding_code(const Finding *finding) {
-  return finding->lint_code != NULL ? finding->lint_code : ms_code_for(finding->phase, finding->diag.message);
+  return finding->lint_code != NULL ? finding->lint_code : ms_code_for(finding->phase, &finding->diag);
 }
 
 bool finding_fails(const FindingList *findings, bool deny_warnings) {

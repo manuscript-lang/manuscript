@@ -97,6 +97,12 @@ static inline MsDiag *parse_diag(Parser *p, MsPos pos, MsSpan message) {
   return p->diag;
 }
 
+/* Gives the failure just reported its code and passes `failed` on. */
+static inline bool parse_coded(Parser *p, MsDiagCode code, bool failed) {
+  p->diag->code = code;
+  return failed;
+}
+
 #define parse_fmt(p, ...) ms_message_format((p)->arena, __VA_ARGS__)
 
 /* ---- parse.c ---- */

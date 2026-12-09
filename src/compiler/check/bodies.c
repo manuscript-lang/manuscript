@@ -117,7 +117,7 @@ static MsTy element_type(Body *body, MsTy iterable, MsTy *stream_result) {
 
 static void report_pattern(Body *body, MsPos pos, const char *text) {
   if (!body->quiet) {
-    ms_check_report(body->program, body->module, pos, MS_CHECK_TYPE, ms_string_from_span(ms_span_of_text(text)));
+    ms_check_report(body->program, body->module, pos, MS_CODE_TYPE, ms_string_from_span(ms_span_of_text(text)));
   }
 }
 
@@ -146,7 +146,7 @@ static void bind_fields(Body *body, const MsPattern *pattern, MsTy ty, bool is_v
     for (uint32_t before = 0; before < i; before++) {
       if (pattern->u.fields.ptr[before].name == f->name) {
         if (!body->quiet) {
-          ms_check_reportf(body->program, body->module, f->pos, MS_CHECK_TYPE,
+          ms_check_reportf(body->program, body->module, f->pos, MS_CODE_TYPE,
                            "duplicate type field %N; bind each field once", f->name);
         }
         break;
@@ -164,7 +164,7 @@ static void bind_fields(Body *body, const MsPattern *pattern, MsTy ty, bool is_v
       ms_check_appendf(body->program, &text, "unknown type field %N; fields: ", f->name);
       ms_suggest_list(&text, &names, 12);
       ms_span_list_free(&names);
-      ms_check_report(body->program, body->module, f->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+      ms_check_report(body->program, body->module, f->pos, MS_CODE_TYPE, ms_strbuild_finish(&text));
     }
     bind_pattern_from(body, f->pattern, found ? field_ty : MS_TY_NONE, is_var, NULL);
   }
@@ -212,7 +212,7 @@ static void stmt_bind(Body *body, const MsStmt *stmt) {
     body_report_uninferred_none(body, stmt->u.bind.value->pos);
   } else if (stmt->u.bind.ty == NULL && value != MS_TY_NONE && !body->quiet && stmt->u.bind.value->kind != MS_E_MEMBER &&
              body_has_foreign_variable(body, value)) {
-    ms_check_reportf(body->program, body->module, stmt->u.bind.value->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, stmt->u.bind.value->pos, MS_CODE_TYPE,
                      "cannot infer the type of this value: %T leaves a type parameter open; annotate the binding with the full type", value);
   }
   const MsExpr *named = stmt->u.bind.value;
@@ -222,7 +222,7 @@ static void stmt_bind(Body *body, const MsStmt *stmt) {
     MsTy pointer = ms_facts_type(body->facts, callee->u.member.left->id);
     if (ms_ty_is(&body->program->types, pointer, MS_BUILTIN_Nullable)) pointer = ms_ty_args(&body->program->types, pointer)[0];
     if (ms_ty_is(&body->program->types, pointer, MS_BUILTIN_ConstPtr) && ms_ty_kind(&body->program->types, value) == MS_TY_TYPE) {
-      ms_check_reportf(body->program, body->module, named->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, named->pos, MS_CODE_TYPE,
                        "`var` borrows what a ConstPtr points at to change it, but a ConstPtr is read-only; bind it with "
                        "`:=`, or take a Ptr[T] to change C memory");
     }
@@ -233,7 +233,7 @@ static void stmt_bind(Body *body, const MsStmt *stmt) {
     ms_check_find_method(body->program, receiver, named->u.member.name, &found);
     const MsMethodEntry *entry = found.len != 0 ? found.ptr[0].entry : NULL;
     if (entry != NULL && entry->variables.len > entry->shared) {
-      ms_check_reportf(body->program, body->module, named->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, named->pos, MS_CODE_TYPE,
                        "a generic method value requires explicit specialization; write it with its type arguments, such as `result.map[Type]`, or call it with arguments");
     }
     const MsTy result = value != MS_TY_NONE && ms_ty_kind(&body->program->types, value) == MS_TY_FUNCTION
@@ -245,7 +245,7 @@ static void stmt_bind(Body *body, const MsStmt *stmt) {
          (entry->source->holding && ms_check_holds_resource(body->program, result) &&
           !ms_check_property(body->program, result, MS_PROPERTY_CLONABLE)));
     if (hands_out) {
-      ms_check_reportf(body->program, body->module, named->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, named->pos, MS_CODE_TYPE,
                        "a method that consumes a resource or answers a view of it cannot be used as a value, since the value could be called twice; call the method directly");
     }
     ms_method_match_list_free(&found);
@@ -274,7 +274,7 @@ static void stmt_assign(Body *body, const MsStmt *stmt) {
     target = body_expr(body, stmt->u.assign.target, MS_TY_NONE);
     const MsRef *ref = ms_facts_ref(body->facts, stmt->u.assign.target->id);
     if (stmt->u.assign.target->kind == MS_E_MEMBER && (ref == NULL || ref->kind != MS_REF_FIELD) && !body->quiet) {
-      ms_check_reportf(body->program, body->module, stmt->u.assign.target->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, stmt->u.assign.target->pos, MS_CODE_TYPE,
                        "assignment requires a type field; only fields of a type value can be assigned with 'x.field = ...'");
     }
   } else {
@@ -300,7 +300,7 @@ static void stmt_if(Body *body, const MsStmt *stmt) {
     const MsTy opt = ms_ty_unwrap_nullable(types, cond);
     const MsTy payload = opt != MS_TY_NONE ? opt : ms_ty_unwrap_result(types, cond);
     if (!ms_ty_has_invalid(types, cond) && payload == MS_TY_NONE && !body->quiet) {
-      ms_check_reportf(body->program, body->module, stmt->u.branch.cond->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, stmt->u.branch.cond->pos, MS_CODE_TYPE,
                        "an if binding requires a nullable or Result, found %T; use 'if' for a Bool condition or 'match' for other alternatives",
                        cond);
     }
@@ -330,7 +330,7 @@ static void stmt_for(Body *body, const MsStmt *stmt) {
   const MsTy element = element_type(body, iterable, &stream_result);
   if (element == MS_TY_NONE && !ms_ty_has_invalid(&body->program->types, iterable) &&
       ms_ty_kind(&body->program->types, iterable) != MS_TY_VARIABLE && !body->quiet) {
-    ms_check_reportf(body->program, body->module, stmt->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, stmt->pos, MS_CODE_TYPE,
                      "for requires List, Set, Map, a ReadStream, or an Iterator, found %T; iterate a collection, e.g. a list literal [1, 2, 3], or implement ReadStream with "
                      "'var fn next() T?!' and 'var fn close() Void!', or Iterator with 'var fn next() T?'",
                      iterable);
@@ -422,7 +422,7 @@ static void report_optionals_last(Body *body, MsParams params, bool by_type) {
   const MsParam *opt = params.ptr[first];
   for (uint32_t i = first + 1; i < params.len; i++) {
     if (params.ptr[i]->def != NULL) continue;
-    ms_check_reportf(body->program, body->module, params.ptr[i]->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, params.ptr[i]->pos, MS_CODE_TYPE,
                      "required %N follows optional %N%s; put optional parameters and fields last",
                      params.ptr[i]->name, opt->name,
                      opt->implied_default ? " (a `T?` field defaults to null, so it counts as optional)" : "");
@@ -571,7 +571,7 @@ static void declaration(Body *body, const MsDecl *decl) {
     break;
   case MS_D_INTERFACE:
     if (decl->u.iface.methods.len == 0 && ms_check_is_user_module(body->program, body->module) && !body->quiet) {
-      ms_check_reportf(body->program, body->module, decl->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, decl->pos, MS_CODE_TYPE,
                        "an interface declares at least one operation; only the standard "
                        "library declares a property without operations, like `Data`");
     }
@@ -617,7 +617,7 @@ static void check_test_fixture(Body *body) {
   if (factory == NULL || factory->kind != MS_SYMBOL_FN || factory->decl == NULL || factory->ty == MS_TY_NONE) return;
   MsTyTable *types = &body->program->types;
   if (factory->decl->kind != MS_D_FN || factory->var_count != 0 || ms_ty_param_count(types, factory->ty) != 0) {
-    ms_check_reportf(body->program, body->module, factory->decl->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, factory->decl->pos, MS_CODE_TYPE,
                      "make_fixture must be a nongeneric zero-argument function; declare fn make_fixture() ConcreteFixture");
     return;
   }
@@ -630,7 +630,7 @@ static void check_test_fixture(Body *body) {
   }
   const MsTy result = ms_ty_result(types, factory->ty);
   if (result == MS_TY_NONE || hooks == MS_TY_NONE || !ms_check_shape_optional(body->program, result, hooks)) {
-    ms_check_reportf(body->program, body->module, factory->decl->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, factory->decl->pos, MS_CODE_TYPE,
                      "make_fixture must return a concrete type implementing @std/test/test.ms TestHooks; return your fixture type and declare any of fn var Fixture.before_all(), before_each(), after_each() and after_all() with no arguments returning Void!");
     return;
   }

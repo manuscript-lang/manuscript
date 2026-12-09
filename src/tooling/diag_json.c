@@ -4,117 +4,25 @@
 #include "base/search.h"
 #include "base/utf8.h"
 
-/* ---- diagnostic code & subcode classification ---- */
+/* ---- diagnostic codes ---- */
 
-typedef struct Subcode {
-  const char *family, *needle, *code;
-} Subcode;
-
-static const Subcode SUBCODES[] = {
-    {"MS2001", "unknown binding", "MS2001.1"},
-    {"MS2001", "unknown type", "MS2001.2"},
-    {"MS2001", "unknown or ambiguous member", "MS2001.3"},
-    {"MS2001", "unknown case", "MS2001.4"},
-    {"MS2001", "reuses a prelude name", "MS2001.5"},
-    {"MS2001", "fixture is available only", "MS2001.6"},
-    {"MS2002", "unknown standard module", "MS2002.1"},
-    {"MS3000", "is never read", "MS3000.1"},
-    {"MS3000", "is moved here but used again", "MS3000.2"},
-    {"MS3000", "shadows an outer binding", "MS3000.4"},
-    {"MS3000", "this statement discards", "MS3000.5"},
-    {"MS3000", "reachable fallthrough", "MS3000.6"},
-    {"MS3000", "division by zero", "MS3000.7"},
-    {"MS3000", "does not satisfy", "MS3000.8"},
-    {"MS3000", "cannot be constructed", "MS3000.9"},
-    {"MS3000", "cannot move ", "MS3000.11"},
-    {"MS3000", "requires a type field", "MS3000.12"},
-    {"MS3001", "expected ", "MS3001.1"},
-    {"MS3010", "overlapping implementation", "MS3010.1"},
-    {"MS3012", "implementation receiver must be nominal", "MS3012.1"},
-    {"MS3050", "exhaustive", "MS3050.1"},
-    {"MS3000", "parameter", "MS3000.18"},
-    {"MS3060", "is an immutable binding", "MS3060.2"},
-    {"MS3000", "does not change its receiver", "MS3000.19"},
-    {"MS3080", "cannot infer", "MS3080.1"},
-    {"MS3000", "type arguments, found ", "MS3000.20"},
-};
-
-typedef const char *const CodeRule[2];
-
-static CodeRule PARSE_RULES[] = {
-    {"indent", "MS1002"}, {"suite", "MS1002"},   {"tabs", "MS1002"},
-    {"UTF-8", "MS1001"},  {"scalar", "MS1001"},  {"escape", "MS1001"}, {"literal", "MS1001"},
-};
-
-static CodeRule RESOLUTION_RULES[] = {
-    {"module", "MS2002"}, {"import", "MS2002"}, {"path", "MS2002"}, {"alias", "MS2002"},
-};
-
-static CodeRule TYPE_RULES[] = {
-    {"duplicate argument", "MS3002"},
-    {"missing argument", "MS3003"},
-    {"unknown argument", "MS3004"},
-    {"overlapping implementation", "MS3010"},
-    {"nominal source data", "MS3012"},
-    {"Hashable", "MS3021"},
-    {"captured", "MS3030"},
-    {"recursive", "MS3040"},
-    {"exhaustive", "MS3050"},
-    {"immutable", "MS3060"},
-    {"literal", "MS3070"},
-    {"infer", "MS3080"},
-    {"generic arity", "MS3080"},
-    {"expected ", "MS3001"},
-    {"same independently known type", "MS3001"},
-};
-
-static bool contains(MsSpan text, const char *needle) {
-  MsSpan pattern = ms_span_of_text(needle);
-  return ms_find(text.ptr, text.len, pattern.ptr, pattern.len) != SIZE_MAX;
+/* The code of a diagnostic its report site did not choose: the catch-all of its phase. */
+static MsDiagCode phase_code(const char *phase) {
+  const MsSpan name = ms_span_of_text(phase);
+  return ms_span_is_text(name, "parse")        ? MS_CODE_PARSE
+         : ms_span_is_text(name, "resolution") ? MS_CODE_NAME
+         : ms_span_is_text(name, "type")       ? MS_CODE_TYPE
+         : ms_span_is_text(name, "lowering")   ? MS_CODE_LOWERING
+                                               : MS_CODE_NONE;
 }
 
-static MsSpan before(MsSpan text, const char *separator) {
-  MsSpan pattern = ms_span_of_text(separator);
-  size_t at = ms_find(text.ptr, text.len, pattern.ptr, pattern.len);
-  return at == SIZE_MAX ? text : ms_span_of(text.ptr, at);
+static MsDiagCode code_of(const char *phase, const MsDiag *diag) {
+  return diag->code != MS_CODE_NONE ? diag->code : phase_code(phase);
 }
 
-static const char *match_code(MsSpan cause, CodeRule *rules, size_t n, const char *fallback) {
-  for (size_t i = 0; i < n; i++) {
-    if (contains(cause, rules[i][0])) {
-      return rules[i][1];
-    }
-  }
-  return fallback;
-}
-
-const char *ms_code_for(const char *phase, MsSpan message) {
-  MsSpan cause = before(before(message, "; "), " (in ");
-  MsSpan name = ms_span_of_text(phase);
-  if (ms_span_is_text(name, "parse")) {
-    return ms_span_starts_with_text(cause, "string-literal match patterns")
-               ? "MS1000"
-               : match_code(cause, PARSE_RULES, MS_COUNT_OF(PARSE_RULES), "MS1000");
-  }
-  if (ms_span_is_text(name, "resolution")) {
-    return ms_span_starts_with_text(cause, "redundant prelude import ")
-               ? "MS2003"
-               : match_code(cause, RESOLUTION_RULES, MS_COUNT_OF(RESOLUTION_RULES), "MS2001");
-  }
-  if (ms_span_is_text(name, "type")) {
-    return match_code(cause, TYPE_RULES, MS_COUNT_OF(TYPE_RULES), "MS3000");
-  }
-  return ms_span_is_text(name, "lowering") ? "MS4000" : "MS0000";
-}
-
-static const char *subcode_for(const char *family, MsSpan message) {
-  MsSpan cause = before(message, "; ");
-  for (size_t i = 0; i < MS_COUNT_OF(SUBCODES); i++) {
-    if (ms_span_is_text(ms_span_of_text(family), SUBCODES[i].family) && contains(cause, SUBCODES[i].needle)) {
-      return SUBCODES[i].code;
-    }
-  }
-  return NULL;
+const char *ms_code_for(const char *phase, const MsDiag *diag) {
+  const MsDiagCode code = code_of(phase, diag);
+  return code == MS_CODE_NONE ? "MS0000" : ms_diag_code_family(code);
 }
 
 /* ---- JSON diagnostic formatting ---- */
@@ -197,12 +105,13 @@ static void diag_finish(MsStrBuild *out, MsSpan file, const MsDiag *diag) {
 }
 
 void ms_json_diag(MsStrBuild *out, MsSpan file, const char *phase, const MsDiag *diag) {
-  const char *family = ms_code_for(phase, diag->message);
-  const char *subcode = subcode_for(family, diag->message);
+  const MsDiagCode code = code_of(phase, diag);
+  const char *family = ms_code_for(phase, diag);
+  const char *text = code == MS_CODE_NONE ? family : ms_diag_code_text(code);
   ms_strbuild_append_text(out, "    {\n      \"code\": ");
   ms_json_string(out, ms_span_of_text(family));
-  if (subcode != NULL) {
-    text_field(out, "subcode", ms_span_of_text(subcode));
+  if (text != family && !ms_span_is_text(ms_span_of_text(text), family)) {
+    text_field(out, "subcode", ms_span_of_text(text));
   }
   text_field(out, "phase", ms_span_of_text(phase));
   diag_finish(out, file, diag);

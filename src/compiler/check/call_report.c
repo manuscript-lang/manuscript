@@ -11,7 +11,7 @@ static MsPos advance(MsPos pos, size_t bytes) {
 }
 
 static void report_text(Body *body, MsPos pos, size_t length, MsStrBuild *text) {
-  ms_check_report(body->program, body->module, pos, MS_CHECK_TYPE, ms_strbuild_finish(text));
+  ms_check_report(body->program, body->module, pos, MS_CODE_TYPE, ms_strbuild_finish(text));
   if (length != 0) ms_check_attach_end(body->program, advance(pos, length));
 }
 
@@ -80,11 +80,11 @@ static void report_extra(Body *body, const Target *target, const MsExpr *call, c
   const MsExpr *callee = call->u.call.callee;
   if (callee->kind == MS_E_MEMBER && ms_span_is_text(ms_names_span(body->program->names, callee->u.member.name), "get")) {
     *hinted = true;
-    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, call->pos, MS_CODE_TYPE,
                      "too many positional arguments; `get` takes no fallback, write `get_or` to supply one; did you mean 'get_or'?");
     ms_check_attach_end(body->program, advance(call->pos, 3));
   } else {
-    ms_check_reportf(body->program, body->module, arg->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, arg->pos, MS_CODE_TYPE,
                      "too many positional arguments; every parameter is already supplied, so remove this argument");
   }
 }
@@ -92,7 +92,7 @@ static void report_extra(Body *body, const Target *target, const MsExpr *call, c
 static void report_labelled(Body *body, const Target *target, const MsArg *arg, ArgState state) {
   const MsSpan name = ms_names_span(body->program->names, arg->name);
   if (state == ARG_DUPLICATE) {
-    ms_check_reportf(body->program, body->module, arg->pos, MS_CHECK_TYPE, "duplicate argument %S; pass each argument once", name);
+    ms_check_reportf(body->program, body->module, arg->pos, MS_CODE_TYPE, "duplicate argument %S; pass each argument once", name);
     return;
   }
   MsStrBuild text = ms_strbuild_new();
@@ -176,7 +176,7 @@ void body_report_arguments(Body *body, const Target *target, const MsExpr *call,
     const MsTy got = body_expr(body, arg->value, bytes_arg ? bytes_list : MS_TY_NONE);
     body->quiet = quiet;
     if (report && bytes_arg && !empty && got != MS_TY_NONE && ms_ty_kind(types, got) != MS_TY_INVALID && !is_bytes_list(body, got)) {
-      ms_check_reportf(body->program, body->module, arg->value->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, arg->value->pos, MS_CODE_TYPE,
                        "expected List[UInt8] or List[Int], found %T (in argument of Bytes)%s", got,
                        ms_ty_is(types, got, MS_BUILTIN_String) ? "; to encode a String as UTF-8 bytes, call `.to_bytes()`" : "");
     }
@@ -243,17 +243,17 @@ static bool uninferable(const Body *body, const MsInstance *instance, const MsTy
 
 static void report_uninferred(Body *body, const MsExpr *call, const Target *target, const MsInstance *instance) {
   if (!target->constructor || instance->unbound.len == 0) {
-    ms_check_report(body->program, body->module, call->pos, MS_CHECK_TYPE, ms_string_from_span(ms_string_span(&instance->message)));
+    ms_check_report(body->program, body->module, call->pos, MS_CODE_TYPE, ms_string_from_span(ms_string_span(&instance->message)));
     return;
   }
   if (target->ref.kind == MS_REF_CASE && ms_ty_is(&body->program->types, target->ref.owner, MS_BUILTIN_Result)) {
     /* A result is never written with type arguments, so the type comes from where the value goes. */
-    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, call->pos, MS_CODE_TYPE,
                      "cannot infer the success type of this result; annotate the binding, e.g. r Int! := error(cause), or pass it where a T! is expected");
     return;
   }
   for (size_t i = 0; i < instance->unbound.len; i++) {
-    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, call->pos, MS_CODE_TYPE,
                      "cannot infer constructor type argument %N; write the type arguments, e.g. Box[Int](...), or annotate the binding",
                      ms_ty_row(&body->program->types, instance->unbound.ptr[i])->name);
   }
@@ -293,7 +293,7 @@ void body_report_conflict(Body *body, const MsExpr *call, const Target *target, 
   const MsBuiltin shown = ms_ty_builtin(&body->program->types, arg_tys[instance->conflict]);
   const bool number = ms_builtin_is_int(shown) || ms_builtin_is_float(shown);
   if (!(bare && (arg->value->kind == MS_E_NUMBER || (beside_literal && !number)))) {
-    ms_check_report(body->program, body->module, arg->pos, MS_CHECK_TYPE, ms_string_from_span(ms_string_span(&instance->message)));
+    ms_check_report(body->program, body->module, arg->pos, MS_CODE_TYPE, ms_string_from_span(ms_string_span(&instance->message)));
   }
   for (size_t i = before; i < body->program->diagnostics.len; i++) {
     if (body->program->diagnostics.ptr[i].pos.offset == arg->value->pos.offset) return;
@@ -334,7 +334,7 @@ bool body_report_optional_some(Body *body, const MsExpr *call, const Target *tar
       !ms_ty_is(&body->program->types, target->ref.owner, MS_BUILTIN_Nullable)) return false;
   check_ignored_args(body, call);
   if (!body->quiet) {
-    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, call->pos, MS_CODE_TYPE,
                      "there is no some(...); a plain value converts where a T? is "
                      "expected, so pass it directly, or annotate the binding, e.g. x Int? := 5");
   }
@@ -352,12 +352,12 @@ bool body_report_call_fallback(Body *body, const MsExpr *call, const Target *tar
       /* A local that hides a case of the same name (`error` hiding `error(cause)`) is the likely mistake. */
       if (callee->kind == MS_E_NAME && body_find_local(body, callee->u.sym) != NULL &&
           body_find_case(body, callee->u.sym, MS_TY_NONE, NULL, &owner, &index)) {
-        ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
+        ms_check_reportf(body->program, body->module, call->pos, MS_CODE_TYPE,
                          "%N is not a function (it has type %T); the local `%N` hides the case %N(...), so rename the local",
                          callee->u.sym, target->sig, callee->u.sym, callee->u.sym);
         return true;
       }
-      ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, call->pos, MS_CODE_TYPE,
                        "%S is not a function (it has type %T); only functions and methods can be called, so remove the (...) or call a function instead",
                        target->name.len != 0 ? target->name : ms_span_of_text("callee"), target->sig);
     }
@@ -371,7 +371,7 @@ bool body_report_call_fallback(Body *body, const MsExpr *call, const Target *tar
       if (def != NULL && target->explicit_args.len == def->variables.len && def->variables.len != 0) {
         shown = ms_ty_subst(types, target->nominal, def->variables.ptr, target->explicit_args.ptr, def->variables.len);
       }
-      ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, call->pos, MS_CODE_TYPE,
                        "%T is an interface and cannot be constructed; a type whose methods match %T passes wherever %T is expected, so pass the value directly",
                        shown, shown, shown);
     }
@@ -383,7 +383,7 @@ bool body_report_call_fallback(Body *body, const MsExpr *call, const Target *tar
   if (sym != NULL && sym->decl != NULL && sym->decl->kind == MS_D_CONST) {
     check_ignored_args(body, call);
     if (!body->quiet) {
-      ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, call->pos, MS_CODE_TYPE,
                        "%N is a constant, not a function; remove the parentheses and write %N", callee->u.sym, callee->u.sym);
     }
     return true;
@@ -406,7 +406,7 @@ bool body_report_call_fallback(Body *body, const MsExpr *call, const Target *tar
                                   ? "; parse text with text.parse_int() (Int?); Float has truncate_to_int()"
                                   : ms_span_is_text(name, "Float")
                                         ? "; convert an Int with value.to_float(); parse text with parse_float (import parse_float from \"@std/math/math.ms\")" : "";
-      ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, call->pos, MS_CODE_TYPE,
                        "this type has no source constructor: %S is built in; write a literal or call a standard function that returns it%s",
                        name, extra);
     }
@@ -561,7 +561,7 @@ void body_reject_nullable_method(Body *body, const MsExpr *call, const Target *t
   const MsSpan name = ms_names_span(body->program->names, callee->u.member.name);
   const Removed kind = removed_kind(name, call->u.call.args.len);
   if (kind == REMOVED_NONE) return;
-  ms_check_reportf(body->program, body->module, callee->pos, MS_CHECK_TYPE,
+  ms_check_reportf(body->program, body->module, callee->pos, MS_CODE_TYPE,
                    "a nullable has no method `%S`; write `%s`", name, write_text(kind));
   attach_removed_fix(body, call, kind, target->receiver, name);
 }
@@ -593,7 +593,7 @@ bool body_present_get(Body *body, const MsExpr *call, MsTy *result) {
   const MsExpr *name = callee->u.member.left;
   *result = body_expr(body, name, MS_TY_NONE);
   if (!body->quiet) {
-    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, call->pos, MS_CODE_TYPE,
                      "%N is present here, so get() has nothing to unwrap; write %N", name->u.sym, name->u.sym);
     MsSpan written = {0};
     if (slice(body, name, &written)) {
@@ -610,7 +610,7 @@ bool body_redundant_or(Body *body, const MsExpr *expr) {
   while (e->kind == MS_E_MEMBER || e->kind == MS_E_CALL) e = e->kind == MS_E_MEMBER ? e->u.member.left : e->u.call.callee;
   if (!narrowed_name(body, e)) return false;
   if (!body->quiet) {
-    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                      "the left of `or` is never null here, so the right is never used; write the left alone");
     MsSpan written = {0};
     if (slice(body, expr->u.bin.left, &written)) {
@@ -625,7 +625,7 @@ bool body_redundant_or(Body *body, const MsExpr *expr) {
 void body_report_if_unwrap(Body *body, const MsStmt *stmt) {
   const MsPattern *binding = stmt->u.branch.binding;
   if (body->quiet || stmt->u.branch.is_mutable) return;
-  ms_check_reportf(body->program, body->module, stmt->pos, MS_CHECK_TYPE,
+  ms_check_reportf(body->program, body->module, stmt->pos, MS_CODE_TYPE,
                    "a nullable is tested with `!= null`, not unwrapped by `if v := x`; "
                    "write `v := x` and then `if v != null { ... }`");
   const MsExpr *cond = stmt->u.branch.cond;

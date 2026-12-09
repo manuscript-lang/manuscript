@@ -48,6 +48,11 @@ static bool fail_at(Scanner *s, MsPos pos, MsSpan message) {
 
 bool lex_fail(Scanner *s, MsSpan message) { return fail_at(s, lex_pos(s), message); }
 static bool fail_text(Scanner *s, const char *msg) { return lex_fail(s, ms_span_of_text(msg)); }
+/* Gives the failure just reported its code and passes `failed` on. */
+static bool coded(Scanner *s, MsDiagCode code, bool failed) {
+  s->diag->code = code;
+  return failed;
+}
 
 static bool fail_prev(Scanner *s, MsSpan message) {
   MsPos pos = lex_pos(s);
@@ -239,15 +244,15 @@ MS_NODISCARD static bool scan_digits(Scanner *s, bool (*ok)(uint8_t), bool after
 MS_NODISCARD static bool scan_radix_number(Scanner *s, MsPos p, size_t start, bool (*ok)(uint8_t)) {
   lex_advance(s);
   if (s->offset == s->n || !ok(s->src[s->offset])) {
-    return fail_text(s,
-                     "a hexadecimal or binary literal requires digits after the prefix; write e.g. 0xFF or 0b1010");
+    return coded(s, MS_CODE_LEXICAL,
+                 fail_text(s, "a hexadecimal or binary literal requires digits after the prefix; write e.g. 0xFF or 0b1010"));
   }
   if (!scan_digits(s, ok, false)) {
     return false;
   }
   if (s->offset < s->n && ms_ascii_is_ident(s->src[s->offset])) {
-    return fail_text(s,
-                     "invalid digit in a hexadecimal or binary literal; 0x takes 0-9 and a-f, 0b takes 0 and 1");
+    return coded(s, MS_CODE_LEXICAL,
+                 fail_text(s, "invalid digit in a hexadecimal or binary literal; 0x takes 0-9 and a-f, 0b takes 0 and 1"));
   }
   emit(s, MS_T_Number, start, s->offset, p);
   return true;
@@ -264,8 +269,9 @@ MS_NODISCARD static bool scan_number(Scanner *s, MsPos p) {
     return scan_radix_number(s, p, start, is_binary_digit);
   }
   if (zero && (ms_ascii_is_digit(s->src[s->offset]) || s->src[s->offset] == '_')) {
-    return fail_text(s, "leading zeros are not allowed in numeric literals; write the number without "
-                        "them, e.g. 42 instead of 042");
+    return coded(s, MS_CODE_LEXICAL,
+                 fail_text(s, "leading zeros are not allowed in numeric literals; write the number without "
+                              "them, e.g. 42 instead of 042"));
   }
   if (!scan_digits(s, ms_ascii_is_digit, true)) {
     return false;
@@ -328,14 +334,15 @@ MS_NODISCARD static bool scan_escape(Scanner *s, bool interpolating) {
   backslash.column -= 1;
   backslash.offset -= 1;
   if (s->offset == n) {
-    return fail_text(s, "unterminated text escape; a backslash needs a following character, e.g. \\n");
+    return coded(s, MS_CODE_LEXICAL,
+                 fail_text(s, "unterminated text escape; a backslash needs a following character, e.g. \\n"));
   }
   uint8_t c = lex_advance(s);
   if (c == 'u') {
     if (s->offset == n || lex_advance(s) != '{') {
       MsSpan msg = ms_span_of_text(
           "Unicode escapes use \\u{H}; write 1 to 6 hexadecimal digits in braces, e.g. \\u{1F600}");
-      return s->src[s->offset - 1] < 0x80 ? lex_fail(s, msg) : fail_prev(s, msg);
+      return coded(s, MS_CODE_LEXICAL, s->src[s->offset - 1] < 0x80 ? lex_fail(s, msg) : fail_prev(s, msg));
     }
     size_t start = s->offset;
     uint64_t value = 0;
@@ -345,14 +352,15 @@ MS_NODISCARD static bool scan_escape(Scanner *s, bool interpolating) {
       if (!ms_hex_digit_value(ch, &d)) {
         MsSpan msg = ms_span_of_text(
             "invalid Unicode scalar escape; use only hexadecimal digits 0-9 and a-f inside \\u{...}");
-        return ch < 0x80 ? lex_fail(s, msg) : fail_prev(s, msg);
+        return coded(s, MS_CODE_LEXICAL, ch < 0x80 ? lex_fail(s, msg) : fail_prev(s, msg));
       }
       value = value > (UINT64_MAX - d) / 16 ? UINT64_MAX : value * 16 + d;
     }
     size_t digits = s->offset - start;
     if (s->offset == n || digits < 1 || digits > 6 || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)) {
-      return fail_text(s, "invalid Unicode scalar escape; use 1 to 6 hexadecimal digits for a value up "
-                          "to 10FFFF that is not a surrogate (D800-DFFF)");
+      return coded(s, MS_CODE_LEXICAL,
+                   fail_text(s, "invalid Unicode scalar escape; use 1 to 6 hexadecimal digits for a value up "
+                                "to 10FFFF that is not a surrogate (D800-DFFF)"));
     }
     lex_advance(s);
   } else if (!interpolating && (c == '{' || c == '}')) {
@@ -362,9 +370,10 @@ MS_NODISCARD static bool scan_escape(Scanner *s, bool interpolating) {
                         ? ms_message_format(s->arena, " \\%c", c)
                         : ms_message_format(s->arena, ": a backslash followed by %S",
                                             quote_rune(s, ms_utf8_decode(s->src + s->offset - 1, s->n - (s->offset - 1)).rune));
-    return fail_at(s, backslash,
-                   ms_message_format(s->arena, "unknown text escape%S; valid escapes are \\n \\t \\r \\\\ \\\" %sand \\u{H}",
-                                     escape, interpolating ? "\\{ \\} (f text only) " : ""));
+    return coded(s, MS_CODE_LEXICAL,
+                 fail_at(s, backslash,
+                         ms_message_format(s->arena, "unknown text escape%S; valid escapes are \\n \\t \\r \\\\ \\\" %sand \\u{H}",
+                                           escape, interpolating ? "\\{ \\} (f text only) " : "")));
   }
   return true;
 }
@@ -441,10 +450,11 @@ MS_NODISCARD static bool scan_interpolation(Scanner *s) {
 
 static bool scan_text_body_byte(Scanner *s, uint8_t b, bool allow_tab, bool raw, bool interpolating) {
   if (b < 32 && (!allow_tab || b != '\t')) {
-    return fail_text(s, raw && !allow_tab
-                            ? "literal control characters are not allowed in text; use r\"\"\" raw text for "
-                              "tabs, or write an escape such as \\t in non-raw text"
-                            : TEXT_CTRL);
+    return coded(s, MS_CODE_LEXICAL,
+                 fail_text(s, raw && !allow_tab
+                                  ? "literal control characters are not allowed in text; use r\"\"\" raw text for "
+                                    "tabs, or write an escape such as \\t in non-raw text"
+                                  : TEXT_CTRL));
   }
   if (b == 0xE2 && bidi_control_at(s, s->offset - 1)) {
     return fail_prev(s, ms_span_of_text(TEXT_BIDI));
@@ -459,7 +469,7 @@ static bool scan_text_body_byte(Scanner *s, uint8_t b, bool allow_tab, bool raw,
     return scan_interpolation(s);
   }
   if (interpolating && b == '}') {
-    return fail_text(s, TEXT_UNMATCHED_BRACE);
+    return coded(s, MS_CODE_LEXICAL, fail_text(s, TEXT_UNMATCHED_BRACE));
   }
   return true;
 }
@@ -513,9 +523,10 @@ MS_NODISCARD static bool scan_multiline(Scanner *s, bool raw, bool interpolating
         }
         bool has_prefix = line_len >= indent_len && ms_span_equal(ms_span_of(rest, indent_len), ms_span_of(indent, indent_len));
         if (ln.at < quote && !blank_line(rest, line_len) && !has_prefix) {
-          fail_at(s, ln.pos,
-                  ms_span_of_text("text line is indented less than the closing '\"\"\"'; indent it to "
-                                  "the closing quotes' column, or move the closing quotes left"));
+          (void)coded(s, MS_CODE_INDENT,
+                      fail_at(s, ln.pos,
+                              ms_span_of_text("text line is indented less than the closing '\"\"\"'; indent it to "
+                                              "the closing quotes' column, or move the closing quotes left")));
           bad_indent = true;
           break;
         }
@@ -559,26 +570,29 @@ MS_NODISCARD static bool scan_line_string(Scanner *s, bool raw, bool interpolati
     }
     if (b == '\n') {
       if (raw) {
-        return fail_at(s, opened,
-                       ms_span_of_text("unterminated raw text literal; r\"...\" must close on the same line and "
-                                       "cannot hold a quote, so add the quote or use r\"\"\" multi-line raw text"));
+        return coded(s, MS_CODE_LEXICAL,
+                     fail_at(s, opened,
+                             ms_span_of_text("unterminated raw text literal; r\"...\" must close on the same line and "
+                                             "cannot hold a quote, so add the quote or use r\"\"\" multi-line raw text")));
       }
       if (s->interpolations.len != 0) {
         return fail_hinted_at(
             s, s->interpolations.ptr[s->interpolations.len - 1],
             "unterminated interpolation; the quote after this '{' opens a nested text that never closes");
       }
-      return fail_at(s, opened,
-                     ms_span_of_text("unterminated text literal; text must close with '\"' on the same line, so add "
-                                     "the quote or write \\n for a line break"));
+      return coded(s, MS_CODE_LEXICAL,
+                   fail_at(s, opened,
+                           ms_span_of_text("unterminated text literal; text must close with '\"' on the same line, so add "
+                                           "the quote or write \\n for a line break")));
     }
     if (!scan_text_body_byte(s, b, false, raw, interpolating)) {
       return false;
     }
   }
-  return fail_at(s, opened,
-                 ms_span_of_text(raw ? "unterminated raw text literal; add the closing '\"' on the same line"
-                                     : "unterminated text literal; add the closing '\"' on the same line"));
+  return coded(s, MS_CODE_LEXICAL,
+               fail_at(s, opened,
+                       ms_span_of_text(raw ? "unterminated raw text literal; add the closing '\"' on the same line"
+                                           : "unterminated text literal; add the closing '\"' on the same line")));
 }
 
 MS_NODISCARD bool lex_scan_string(Scanner *s, bool interpolating) {
@@ -715,7 +729,8 @@ static bool scan_symbol(Scanner *s, MsPos pos, uint8_t b) {
     } else if (b == ')' || b == ']' || b == '}') {
       bool block = b == '}' && s->delimiters.len != 0 && s->delimiters.ptr[s->delimiters.len - 1] == 'B';
       if (s->virtual_paren && s->delimiters.len == 1 && s->delimiters.ptr[0] == '(' && b == ')') {
-        return fail_text(s, "interpolation closes the virtual parenthesis");
+        /* Only an f-text interpolation lexes with a virtual parenthesis, and its message ends with the brace hint. */
+        return coded(s, MS_CODE_LEXICAL, fail_text(s, "interpolation closes the virtual parenthesis"));
       }
       if (s->delimiters.len == 0) {
         return fail_char(s, ms_message_format(s->arena,
@@ -763,8 +778,9 @@ bool lex_scan_line_tokens(Scanner *s) {
     } else if (lex_at_block_comment(s)) {
       return fail_text(s, "a block comment must start its own line; write a trailing comment with '//'");
     } else if (b == '\t' || b == '\r') {
-      return fail_text(s, "tabs are allowed only in indentation, and lone carriage returns not at all; use "
-                          "spaces between tokens, and line endings of LF or CRLF");
+      return coded(s, MS_CODE_INDENT,
+                   fail_text(s, "tabs are allowed only in indentation, and lone carriage returns not at all; use "
+                                "spaces between tokens, and line endings of LF or CRLF"));
     } else if (b == 'r' && lex_peek(s, s->offset + 1) == '"') {
       size_t start = s->offset;
       bool ok = lex_starts_with(s, start + 1, "\"\"\"") ? scan_multiline(s, true, false) : scan_line_string(s, true, false);

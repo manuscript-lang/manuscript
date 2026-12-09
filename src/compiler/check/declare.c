@@ -131,8 +131,8 @@ uint32_t ms_check_add_module(MsCheckProgram *program, MsName file, const MsModul
 
 /* ---- diagnostic reporting & formatting ---- */
 
-void ms_check_report(MsCheckProgram *program, uint32_t module, MsPos pos, MsCheckPhase phase, MsString message) {
-  ms_check_diag_list_push(&program->diagnostics, (MsCheckDiag){.module = module, .pos = pos, .phase = phase, .message = message, .stage = program->stage});
+void ms_check_report(MsCheckProgram *program, uint32_t module, MsPos pos, MsDiagCode code, MsString message) {
+  ms_check_diag_list_push(&program->diagnostics, (MsCheckDiag){.module = module, .pos = pos, .phase = ms_check_code_phase(code), .code = code, .message = message, .stage = program->stage});
 }
 
 void ms_check_appendf_va(const MsCheckProgram *program, MsStrBuild *out, MsCheckFmtExt ext, const char *fmt, va_list *ap) {
@@ -159,10 +159,10 @@ void ms_check_appendf_(const MsCheckProgram *program, MsStrBuild *out, const cha
   va_list ap; va_start(ap, fmt); ms_check_appendf_va(program, out, NULL, fmt, &ap); va_end(ap);
 }
 
-void ms_check_reportf_(MsCheckProgram *program, uint32_t module, MsPos pos, MsCheckPhase phase, const char *fmt, ...) {
+void ms_check_reportf_(MsCheckProgram *program, uint32_t module, MsPos pos, MsDiagCode code, const char *fmt, ...) {
   MsStrBuild text = ms_strbuild_new();
   va_list ap; va_start(ap, fmt); ms_check_appendf_va(program, &text, NULL, fmt, &ap); va_end(ap);
-  ms_check_report(program, module, pos, phase, ms_strbuild_finish(&text));
+  ms_check_report(program, module, pos, code, ms_strbuild_finish(&text));
 }
 
 void ms_check_defer(MsCheckProgram *program, size_t from) {
@@ -262,27 +262,27 @@ void ms_check_declare(MsCheckProgram *program, uint32_t module) {
     if (!ms_decl_name(decl, &name)) continue;
     const MsSpan text = ms_names_span(program->names, name);
     if (user && prelude_case_name(text)) {
-      ms_check_reportf(program, module, decl->pos, MS_CHECK_RESOLUTION,
+      ms_check_reportf(program, module, decl->pos, MS_CODE_NAME,
                        "declaration %N reuses a prelude constructor name; rename it, because %N always refers to the prelude case", name, name);
     }
     if (user && (ms_is_prelude_type(text) || ms_span_is_text(text, "print") || ms_span_is_text(text, "ok_or"))) {
-      ms_check_reportf(program, module, decl->pos, MS_CHECK_RESOLUTION,
+      ms_check_reportf(program, module, decl->pos, MS_CODE_NAME,
                        "declaration %N reuses a prelude name; rename it, because %N always refers to the standard declaration", name, name);
       continue;
     }
     for (uint32_t at = 0; user && decl->kind == MS_D_ENUM && at < decl->u.enumeration.cases.len; at++) {
       const MsCase *kase = decl->u.enumeration.cases.ptr[at];
       if (!prelude_case_name(ms_names_span(program->names, kase->name))) continue;
-      ms_check_reportf(program, module, kase->pos, MS_CHECK_RESOLUTION,
+      ms_check_reportf(program, module, kase->pos, MS_CODE_NAME,
                        "enum case %N reuses a prelude constructor name; rename it, because %N always refers to the prelude case", kase->name, kase->name);
     }
     if (ms_builtin_primitive(text) != MS_BUILTIN_NONE || ms_scope_has(&program->modules.ptr[module].scope, name)) {
-      ms_check_reportf(program, module, decl->pos, MS_CHECK_RESOLUTION,
+      ms_check_reportf(program, module, decl->pos, MS_CODE_NAME,
                        "duplicate or intrinsic name %N; this name is already declared, imported, or built in, so rename one of them", name);
       continue;
     }
     if (user && decl->kind == MS_D_TYPE && decl->u.type.external && decl->u.type.type_params.len != 0) {
-      ms_check_reportf(program, module, decl->pos, MS_CHECK_TYPE,
+      ms_check_reportf(program, module, decl->pos, MS_CODE_TYPE,
                        "extern type %N cannot be generic; declare one extern type per native handle", name);
     }
     MsSymbol sym = {.name = name, .id = ms_check_unique_id(program, "symbol"), .kind = symbol_kind(decl),
@@ -325,7 +325,7 @@ static void exposes(Walk *walk, MsTy ty) {
   if (def_index != 0 && (kind == MS_TY_TYPE || kind == MS_TY_ALTERNATIVE || kind == MS_TY_CONTRACT)) {
     const MsSymbol *sym = &walk->program->symbols.ptr[ms_defs_get(&walk->program->defs, def_index)->symbol];
     if (sym->module == walk->module && !sym->exported) {
-      ms_check_reportf(walk->program, walk->module, walk->pos, MS_CHECK_TYPE,
+      ms_check_reportf(walk->program, walk->module, walk->pos, MS_CODE_TYPE,
                        "public signature exposes private type %N; add 'export' to its declaration or keep the function private", sym->name);
     }
   }
@@ -373,7 +373,7 @@ static const MsSymbol *find_const_symbol(const Constants *pass, MsName name) {
 }
 
 static void reject_const(Constants *pass, MsPos pos) {
-  ms_check_reportf(pass->program, pass->module, pos, MS_CHECK_TYPE,
+  ms_check_reportf(pass->program, pass->module, pos, MS_CODE_TYPE,
                    "a constant takes literals, operators, collections, and other constants; compute this value in a function");
 }
 
@@ -404,7 +404,7 @@ static bool acceptable(Constants *pass, const MsExpr *expr) {
   case MS_E_NAME: {
     const MsSymbol *sym = find_const_symbol(pass, expr->u.sym);
     if (sym != NULL && !symbol_is_constant(sym)) {
-      ms_check_reportf(pass->program, pass->module, expr->pos, MS_CHECK_TYPE,
+      ms_check_reportf(pass->program, pass->module, expr->pos, MS_CODE_TYPE,
                        "a constant can refer only to other constants, but %N is a %s; compute the value in a function",
                        expr->u.sym, ms_symbol_description(pass->module, sym));
       return false;
@@ -447,7 +447,7 @@ static void visit_const(Constants *pass, MsSymbolId id) {
     if (!pass->reported[id]) {
       pass->reported[id] = true;
       const MsSymbol *sym = &pass->program->symbols.ptr[id];
-      ms_check_reportf(pass->program, pass->module, sym->decl->pos, MS_CHECK_TYPE,
+      ms_check_reportf(pass->program, pass->module, sym->decl->pos, MS_CODE_TYPE,
                        "constant %N depends on itself; break the cycle or compute the value in a function", sym->name);
     }
     return;

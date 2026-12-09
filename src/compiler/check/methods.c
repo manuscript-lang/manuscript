@@ -34,7 +34,7 @@ static void pending_add(Pending *pending, uint64_t key, size_t entry) {
 }
 
 static void report(const Context *ctx, MsPos pos, const char *prefix, MsName name, const char *suffix) {
-  ms_check_reportf(ctx->program, ctx->module, pos, MS_CHECK_TYPE, "%s%N%s", prefix, name, suffix);
+  ms_check_reportf(ctx->program, ctx->module, pos, MS_CODE_TYPE, "%s%N%s", prefix, name, suffix);
 }
 
 void ms_methods_free(MsMethodList *methods) {
@@ -79,7 +79,7 @@ static MsSymbolId receiver_symbol(Context *ctx, const MsDecl *decl, bool *primit
   }
   if (id == 0 && declared_here(program, ctx->module, receiver->name)) {
     if (!receiver_reported(program, ctx->module, decl, receiver->name)) {
-      ms_check_reportf(ctx->program, ctx->module, decl->pos, MS_CHECK_TYPE,
+      ms_check_reportf(ctx->program, ctx->module, decl->pos, MS_CODE_TYPE,
                        "implementation receiver must be nominal source data; declare methods on a type or enum you declare, such as 'fn Point.show() String { ... }', not on built-in or function types");
     }
     return 0;
@@ -259,17 +259,17 @@ static void add_methods(Context *ctx, const MsDecl *decl, MsTy receiver) {
     const FormRelation relation = earlier_form(ctx, receiver, method->func.name);
     if (relation == FORM_SAME) report(ctx, method->pos, "duplicate operation ", method->func.name, "; rename or remove one of them");
     else if (relation == FORM_OVERLAP) {
-      ms_check_reportf(program, ctx->module, method->pos, MS_CHECK_TYPE,
+      ms_check_reportf(program, ctx->module, method->pos, MS_CODE_TYPE,
                        "duplicate or overlapping implementation of %N on %N: another receiver form of the same type could match the same application",
                        method->func.name, ms_ty_row(&program->types, receiver)->name);
     }
     if (ctx->open.len + own.len > MAX_METHOD_VARIABLES && ctx->resolver.report) {
-      ms_check_reportf(program, ctx->module, method->pos, MS_CHECK_TYPE,
+      ms_check_reportf(program, ctx->module, method->pos, MS_CODE_TYPE,
                        "a method takes at most 16 type parameters, its receiver's included; group related ones into a record type");
     }
     if (method->consuming && ms_span_is_text(ms_names_span(program->names, method->func.name), "close") && sig != MS_TY_NONE &&
         !ms_check_close_shape(program, sig)) {
-      ms_check_reportf(program, ctx->module, method->pos, MS_CHECK_TYPE,
+      ms_check_reportf(program, ctx->module, method->pos, MS_CODE_TYPE,
                        "`fn move %T.close` must be `close() Void!`: only that shape is closed at scope end, so this one would never run; return `ok()` when release cannot fail",
                        receiver);
     }
@@ -349,7 +349,7 @@ static void add_block(Context *ctx, const MsDecl *decl) {
   } else {
     const MsSymbol *sym = &program->symbols.ptr[id];
     if (sym->def != 0 && ms_defs_get(&program->defs, sym->def)->kind == MS_TY_CONTRACT) {
-      ms_check_reportf(program, ctx->module, decl->pos, MS_CHECK_TYPE,
+      ms_check_reportf(program, ctx->module, decl->pos, MS_CODE_TYPE,
                        "%N is an interface; a method belongs to a type, and a type whose methods match the interface satisfies it", sym->name);
       return;
     }
@@ -358,7 +358,7 @@ static void add_block(Context *ctx, const MsDecl *decl) {
       ms_check_appendf(program, &text, "a method of %N names one receiver argument per type parameter, as in 'fn %N", sym->name, sym->name);
       append_parameter_names(ctx, sym, &text);
       ms_strbuild_append_text(&text, ".name()'");
-      ms_check_report(program, ctx->module, decl->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+      ms_check_report(program, ctx->module, decl->pos, MS_CODE_TYPE, ms_strbuild_finish(&text));
       return;
     }
     enter_form_variables(ctx, sym, decl);

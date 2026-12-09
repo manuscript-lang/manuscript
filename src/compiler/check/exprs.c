@@ -19,7 +19,7 @@ bool body_resolve_head_args(Body *body, const MsExpr *applied, const MsSymbol *s
   const size_t arity = def != NULL ? def->variables.len : 0;
   if (out->len <= arity) return true;
   if (!body->quiet)
-    ms_check_reportf(body->program, body->module, applied->pos, MS_CHECK_TYPE, "%N takes %zu type %s, found %zu; remove the extra ones",
+    ms_check_reportf(body->program, body->module, applied->pos, MS_CODE_TYPE, "%N takes %zu type %s, found %zu; remove the extra ones",
                      applied->u.apply.left->u.sym, arity, arity == 1 ? "argument" : "arguments", out->len);
   return false;
 }
@@ -107,7 +107,7 @@ bool body_find_case(Body *body, MsName name, MsTy expected, const MsPos *at, MsT
                     &matches, owner, index);
   (void)expected;
   if (matches > 1 && at != NULL && !body->quiet) {
-    ms_check_reportf(program, body->module, *at, MS_CHECK_RESOLUTION,
+    ms_check_reportf(program, body->module, *at, MS_CODE_NAME,
                      "ambiguous alternative case %N; qualify it with its type, e.g. Type.%N", name, name);
   }
   return matches == 1;
@@ -175,7 +175,7 @@ static MsTy case_context(const Body *body, MsTy owner, MsTy expected) {
 }
 
 static void report_unknown(Body *body, MsPos pos, MsName name) {
-  ms_check_reportf(body->program, body->module, pos, MS_CHECK_RESOLUTION,
+  ms_check_reportf(body->program, body->module, pos, MS_CODE_NAME,
                    "unknown binding %N; declare it with '%N := ...' before use, define 'fn %N(...) T { ... }', or import it from a module",
                    name, name, name);
 }
@@ -208,7 +208,7 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
   const MsSymbol *symbol = body_find_symbol(body, name);
   if (symbol != NULL && symbol->kind == MS_SYMBOL_TYPE) {
     if (!body->quiet) {
-      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                        "type name requires a constructor call; write %N(field: value, ...) to build a value", name);
     }
     body_set_ref(body, expr->id, body_symbol_ref(body, symbol));
@@ -219,7 +219,7 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
     body_set_ref(body, expr->id, ref);
     if (ref.kind != MS_REF_CONSTANT && symbol->kind == MS_SYMBOL_FN && symbol->var_count != 0 && expected == MS_TY_NONE) {
       if (!body->quiet) {
-        ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+        ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                          "a generic function value requires explicit specialization; write %N[Type] or call it with arguments", name);
       }
       return MS_TY_NONE;
@@ -236,7 +236,7 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
     }
     if (changes && defaults) {
       if (!body->quiet) {
-        ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+        ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                          "%N has both a var parameter and a parameter default, so it cannot be a function value; call %N from a closure that supplies the default",
                          name, name);
       }
@@ -247,7 +247,7 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
   const MsSpan text = ms_names_span(body->program->names, name);
   if (ms_builtin_primitive(text) != MS_BUILTIN_NONE) {
     if (!body->quiet) {
-      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                        "%S is a type name, not a value; write a value of the type instead", text);
     }
     return MS_TY_NONE;
@@ -255,7 +255,7 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
   if (ms_span_is_text(text, "__LINE__")) return body_primitive(body, MS_BUILTIN_Int);
   if (ms_span_is_text(text, "__FILE__")) return body_primitive(body, MS_BUILTIN_String);
   if (ms_span_is_text(text, "fixture") && !body->quiet) {
-    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_RESOLUTION,
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_NAME,
                      "fixture is available only in tests with a local make_fixture factory; declare fn make_fixture() returning a concrete TestHooks implementer in this file");
     return MS_TY_NONE;
   }
@@ -582,7 +582,7 @@ static MsTy index_expr(Body *body, const MsExpr *expr) {
   if (map) return ms_ty_args(types, receiver)[1];
   if (ms_ty_is(types, receiver, MS_BUILTIN_Bytes)) return body_primitive(body, MS_BUILTIN_UInt8);
   if (!ms_ty_is_invalid(types, receiver) && !body->quiet) {
-    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE, "%s",
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE, "%s",
                      ms_ty_is(types, receiver, MS_BUILTIN_String)
                          ? "indexing a String by integer is not supported; use for c in s.chars(), s.scalar_at(offset, default) at a byte offset, or s.slice(start, end)"
                          : "indexing requires List[T], Map[K, V], Bytes or CMemory[T]; use the receiver's lookup method for other types");
@@ -610,7 +610,7 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
   if (shaped && ms_ty_param_count(types, expected) != expr->u.lambda.params.len) {
     if (!body->quiet) {
       const size_t want = ms_ty_param_count(types, expected);
-      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                        "callback parameter count does not match its context; the context expects %zu parameter%s, "
                        "found %zu, so write exactly the parameters its context declares",
                        want, want == 1 ? "" : "s", (size_t)expr->u.lambda.params.len);
@@ -624,7 +624,7 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
     const MsParam *p = expr->u.lambda.params.ptr[i];
     for (uint32_t before = 0; !body->quiet && before < i; before++) {
       if (expr->u.lambda.params.ptr[before]->name == p->name) {
-        ms_check_reportf(body->program, body->module, p->pos, MS_CHECK_TYPE,
+        ms_check_reportf(body->program, body->module, p->pos, MS_CODE_TYPE,
                          "duplicate parameter or field %N; each name may appear once, so rename one", p->name);
         break;
       }
@@ -633,7 +633,7 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
     ty = ty == MS_TY_NONE && shaped && i < ms_ty_param_count(types, expected) ? ms_ty_params(types, expected)[i].ty : ty;
     if (p->ty == NULL && ty != MS_TY_NONE && shaped && body_has_foreign_variable(body, ty)) ty = MS_TY_NONE;
     if (ty == MS_TY_NONE && p->ty == NULL && !miscounted && !body->quiet) {
-      ms_check_reportf(body->program, body->module, p->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, p->pos, MS_CODE_TYPE,
                        "cannot infer callback parameter %N; provide a type or a known function context: a closure bound to a variable has none, "
                        "so write the parameter types and result, as in `fn(n Int) Int => n * 2`", p->name);
     }

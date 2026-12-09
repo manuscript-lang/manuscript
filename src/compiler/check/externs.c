@@ -72,7 +72,7 @@ static bool crosses_native(const Body *body, MsTy ty) {
 }
 
 static void externs_report(Body *body, MsPos pos, MsStrBuild text) {
-  ms_check_report(body->program, body->module, pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_report(body->program, body->module, pos, MS_CODE_TYPE, ms_strbuild_finish(&text));
 }
 
 static void append_c_type_name(Body *body, MsStrBuild *out, MsTy ty) {
@@ -87,7 +87,7 @@ static void check_nested_ptr(Body *body, MsPos pos, MsTy ty) {
     const MsTy inner = ptr_pointee(types, cur);
     if (inner == MS_TY_NONE) return;
     if (body_is_raw_ptr(types, inner)) {
-      ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, pos, MS_CODE_TYPE,
                        "nested C pointer %T must be nullable; write %T? inside the pointer", ty, inner);
       return;
     }
@@ -178,7 +178,7 @@ MsTy body_c_array_list_literal(Body *body, const MsExpr *expr, MsTy expected) {
   MsTy elem = MS_TY_NONE;
   if (!body_c_array_info(body, expected, &len, &elem)) return MS_TY_NONE;
   if (expr->u.list.len != len && !body->quiet) {
-    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                      "fixed-size array %T expects %u elements, found %u", expected, len, expr->u.list.len);
   }
   for (uint32_t i = 0; i < expr->u.list.len; i++) (void)body_expect(body, expr->u.list.ptr[i], elem, (Context){0});
@@ -200,7 +200,7 @@ bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result) {
   (void)body_expr(body, callee->u.member.left, MS_TY_NONE);
   if (!is_set) {
     if (call->u.call.args.len != 0 && !body->quiet) {
-      ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE, "length() takes no arguments");
+      ms_check_reportf(body->program, body->module, call->pos, MS_CODE_TYPE, "length() takes no arguments");
     }
     *result = body_primitive(body, MS_BUILTIN_Int);
     return true;
@@ -216,10 +216,10 @@ bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result) {
     const MsLocal *local = root != NULL && root->kind == MS_E_NAME ? body_find_local(body, root->u.sym) : NULL;
     if (local != NULL && !local->is_var) {
       const MsSpan lname = ms_names_span(body->program->names, local->name);
-      ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, call->pos, MS_CODE_TYPE,
                        "cannot assign through immutable binding %S; declare it with 'var %S = ...'", lname, lname);
     } else if (local == NULL) {
-      ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, call->pos, MS_CODE_TYPE,
                        "cannot assign to element of a non-mutable fixed-size array");
     }
   }
@@ -248,11 +248,11 @@ bool body_array_fill(Body *body, const MsExpr *call, MsTy *result) {
   const bool shaped = given_len == 1 && given_ptr[0].has_name &&
                       ms_span_is_text(ms_names_span(body->program->names, given_ptr[0].name), "fill");
   if (!shaped && !body->quiet) {
-    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE, "%T is built with one argument, `fill: value`", array);
+    ms_check_reportf(body->program, body->module, call->pos, MS_CODE_TYPE, "%T is built with one argument, `fill: value`", array);
   }
   for (uint32_t i = 0; i < given_len; i++) (void)body_expect(body, given_ptr[i].value, elem, (Context){0});
   if (shaped && !ms_check_property(body->program, elem, MS_PROPERTY_CLONABLE) && !body->quiet) {
-    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE, "fill copies its value into every element, but %T cannot be cloned", elem);
+    ms_check_reportf(body->program, body->module, call->pos, MS_CODE_TYPE, "fill copies its value into every element, but %T cannot be cloned", elem);
   }
   body_set_type(body, callee->id, array);
   if (shaped) { /* a constructor-like call whose one argument is moved into the array */
@@ -268,7 +268,7 @@ void body_check_c_struct(Body *body, const MsDecl *decl, const MsSymbol *symbol)
   const MsDef *def = symbol != NULL && symbol->ty != MS_TY_NONE ? body_def(body, symbol->ty) : NULL;
   if (def == NULL || body->quiet) return;
   if (decl->u.type.is_union && def->fields.len == 0) {
-    ms_check_reportf(body->program, body->module, decl->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, decl->pos, MS_CODE_TYPE,
                      "extern union %N must have at least one field", decl->u.type.name);
     return;
   }
@@ -280,15 +280,15 @@ void body_check_c_struct(Body *body, const MsDecl *decl, const MsSymbol *symbol)
     while (body_c_array_info(body, checked, NULL, &checked)) {}
     if (checked == MS_TY_NONE || ms_ty_is_invalid(types, checked)) continue;
     if (af->ty != NULL && af->ty->is_ref) {
-      ms_check_reportf(body->program, body->module, af->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, af->pos, MS_CODE_TYPE,
                        "field %N of C struct %N borrows its value, which C cannot hold; store the value by copy or through a Ptr",
                        def->fields.ptr[i].name, decl->u.type.name);
     } else if (body_is_raw_ptr(types, checked)) {
-      ms_check_reportf(body->program, body->module, af->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, af->pos, MS_CODE_TYPE,
                        "field %N of C struct %N has non-null pointer type %T; zero-initialized C structs hold null, so write %T?",
                        def->fields.ptr[i].name, decl->u.type.name, checked, checked);
     } else if (body_is_c_struct(body, field) && c_struct_holds(body, field, def, NULL)) {
-      ms_check_reportf(body->program, body->module, af->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, af->pos, MS_CODE_TYPE,
                        "C struct %N holds itself through field %N, so it would be infinitely large; hold the other struct through a Ptr",
                        decl->u.type.name, def->fields.ptr[i].name);
     } else if (c_value(body, checked) || body_is_c_struct(body, checked)) {
@@ -328,13 +328,13 @@ static void check_result(Body *body, const MsFunc *func, MsTy result) {
   MsTy errno_inner = MS_TY_NONE;
   if (is_c_module_wrapper(body, result, &errno_inner)) {
     if (ms_ty_is(types, errno_inner, MS_BUILTIN_Void)) {
-      ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, pos, MS_CODE_TYPE,
                        "extern result %T cannot wrap Void; wrap the C return value type instead", result);
     } else if (body_is_raw_ptr(types, errno_inner)) {
-      ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, pos, MS_CODE_TYPE,
                        "extern result has non-null pointer type %T; C may return null, so write %T?", errno_inner, errno_inner);
     } else if (!c_value(body, errno_inner) && !body_is_c_struct(body, errno_inner)) {
-      ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, pos, MS_CODE_TYPE,
                        "extern result %T wraps non-C type %T; CErrno and CLastError wrap sized numbers, Int, Float, Bool, nullable Ptr/ConstPtr, or C structs",
                        result, errno_inner);
     } else {
@@ -343,14 +343,14 @@ static void check_result(Body *body, const MsFunc *func, MsTy result) {
     return;
   }
   if (body_is_raw_ptr(types, result)) {
-    ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, pos, MS_CODE_TYPE,
                      "extern result has non-null pointer type %T; C may return null, so write %T?", result, result);
     return;
   }
   const MsTy ok = ms_ty_unwrap_result(types, result);
   if (ok != MS_TY_NONE && ms_check_is_user_module(body->program, body->module)) {
     /* Only the standard library's natives follow the status convention that becomes an Error. */
-    ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, pos, MS_CODE_TYPE,
                      "an extern cannot return a result: C has no Error to return; return the C value (CErrno[%T] keeps "
                      "errno) and build the Error in a Manuscript function that calls it", ok);
     return;
@@ -422,11 +422,11 @@ void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty) {
   }
   const MsSpan name = ms_names_span(body->program->names, func->name);
   if (ms_span_starts_with_text(name, "msrt_") || ms_span_starts_with_text(name, "msstd_")) {
-    ms_check_reportf(body->program, body->module, decl->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, decl->pos, MS_CODE_TYPE,
                      "extern fn %S names a runtime-internal symbol; msrt_ and msstd_ natives are reserved for bundled standard modules, so call the standard library instead", name);
   }
   if (func->type_params.len != 0) {
-    ms_check_reportf(body->program, body->module, decl->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, decl->pos, MS_CODE_TYPE,
                      "an extern fn cannot be generic; declare the concrete types the native symbol takes");
   }
   const size_t count = ms_ty_param_count(types, fn_ty);
@@ -435,13 +435,13 @@ void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty) {
     const MsTy ty = ms_ty_params(types, fn_ty)[i].ty;
     const MsSpan pname = ms_names_span(body->program->names, p->name);
     if (p->is_mutable) {
-      ms_check_reportf(body->program, body->module, p->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, p->pos, MS_CODE_TYPE,
                        "extern parameter %S cannot be var; a native borrows its arguments", pname);
     } else if ((p->moving && (ty == MS_TY_NONE || ms_ty_kind(types, ty) != MS_TY_FUNCTION)) || p->holding) {
-      ms_check_reportf(body->program, body->module, p->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, p->pos, MS_CODE_TYPE,
                        "extern parameter %S cannot be %s; a native borrows its arguments", pname, p->moving ? "move" : "hold");
     } else if (p->def != NULL && !p->implied_default) {
-      ms_check_reportf(body->program, body->module, p->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, p->pos, MS_CODE_TYPE,
                        "extern parameter %S cannot have a default; the native symbol takes every argument", pname);
     } else if (ty != MS_TY_NONE && ms_ty_kind(types, ty) == MS_TY_FUNCTION) {
       const MsTy r = ms_ty_row(types, ty)->result;
@@ -449,7 +449,7 @@ void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty) {
                 (r == MS_TY_NONE || ms_ty_is(types, r, MS_BUILTIN_Void) || (crosses_element(body, r) && !user_extern(body, r)));
       for (size_t a = 0; ok && a < ms_ty_param_count(types, ty); a++) ok = crosses_element(body, ms_ty_params(types, ty)[a].ty);
       if (!ok) {
-        ms_check_reportf(body->program, body->module, p->pos, MS_CHECK_TYPE,
+        ms_check_reportf(body->program, body->module, p->pos, MS_CODE_TYPE,
                          "extern parameter %S has type %T, which cannot cross the native boundary; a function an extern takes has at most %zu parameters of sized numbers, Bool, String, Bytes or extern types this program declares, and returns a number, Bool, String, Bytes or Void",
                          pname, ty, (size_t)MAX_CALLBACK_PARAMS);
       }
@@ -487,7 +487,7 @@ void body_check_ptr_access(Body *body, const MsExpr *callee, MsTy receiver) {
   const bool moves_value = ms_span_is_text(op, "read") || ms_span_is_text(op, "write") || ms_span_is_text(op, "copy");
   if (!moves_value || c_pointee_ok(body, elem) ||
       (is_std_c_module(body, body->module) && ms_ty_kind(types, elem) == MS_TY_VARIABLE)) return;
-  ms_check_reportf(body->program, body->module, callee->pos, MS_CHECK_TYPE,
+  ms_check_reportf(body->program, body->module, callee->pos, MS_CODE_TYPE,
                    "%s.%S needs a pointer to a C value or C struct (sized number, Int, Float, Bool, nullable Ptr/ConstPtr, or C struct), but %T points at %T",
                    ms_ty_is(types, receiver, MS_BUILTIN_ConstPtr) ? "ConstPtr" : "Ptr", op, receiver, elem);
 }
@@ -548,13 +548,13 @@ void body_extend_variadic(Body *body, const MsExpr *call, Target *target) {
       ty = body_expr(body, arg->value, body_c_literal_type(body, arg->value));
       body->c_ptr_arg = prev;
       if ((ty == MS_TY_NONE || ms_ty_is_invalid(types, ty)) && body->program->diagnostics.len == diags_before) {
-        ms_check_reportf(body->program, body->module, arg->value->pos, MS_CHECK_TYPE,
+        ms_check_reportf(body->program, body->module, arg->value->pos, MS_CODE_TYPE,
                          "this variadic argument has no C type; give it one with a typed local, e.g. `x CInt := 1`, and pass that");
       }
       const MsBuiltin b = ms_ty_builtin(types, ty);
       const bool v_ok = body_is_raw_ptr(types, ty) || is_nullable_ptr(types, ty) || is_c_vararg_number(b);
       if (ty != MS_TY_NONE && !ms_ty_is_invalid(types, ty) && !v_ok) {
-        ms_check_reportf(body->program, body->module, arg->value->pos, MS_CHECK_TYPE,
+        ms_check_reportf(body->program, body->module, arg->value->pos, MS_CODE_TYPE,
                          "variadic argument has type %T, which C does not pass through `...`; use a number (Int8 to Int64, UInt8 to UInt64, Float32, Float64) or a Ptr/ConstPtr", ty);
       }
     }
@@ -573,13 +573,13 @@ void body_check_c_signature(Body *body, MsPos pos, const char *name, MsTy fn_ty)
   const MsTyParam *params = ms_ty_params(types, fn_ty);
   for (size_t i = 0; i < ms_ty_param_count(types, fn_ty); i++) {
     if (!ms_ty_has_invalid(types, params[i].ty) && !c_value(body, params[i].ty)) {
-      ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, pos, MS_CODE_TYPE,
                        "`%s` parameter type %T is not a C value (a number, `Bool`, `Ptr`, or `ConstPtr`)", name, params[i].ty);
     }
   }
   const MsTy res = ms_ty_result(types, fn_ty);
   if (res != MS_TY_NONE && !ms_ty_has_invalid(types, res) && !ms_ty_is(types, res, MS_BUILTIN_Void) && !c_value(body, res)) {
-    ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, pos, MS_CODE_TYPE,
                      "`%s` result type %T is not a C value (a number, `Bool`, `Ptr`, `ConstPtr`, or `Void`)", name, res);
   }
 }
@@ -593,10 +593,10 @@ void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, c
     const MsDecl *decl = def != NULL && def->symbol != 0 ? body->program->symbols.ptr[def->symbol].decl : NULL;
     if (decl != NULL && decl->kind == MS_D_TYPE && decl->u.type.is_union) {
       if (expr->u.call.args.len > 1) {
-        ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+        ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                          "extern union %N constructor takes at most one field; pass 0 arguments or one named field", decl->u.type.name);
       } else if (expr->u.call.args.len == 1 && !expr->u.call.args.ptr[0].has_name) {
-        ms_check_reportf(body->program, body->module, expr->u.call.args.ptr[0].value->pos, MS_CHECK_TYPE,
+        ms_check_reportf(body->program, body->module, expr->u.call.args.ptr[0].value->pos, MS_CODE_TYPE,
                          "extern union %N constructor requires a named field, e.g. %N(field: value)", decl->u.type.name, decl->u.type.name);
       }
     }
@@ -609,7 +609,7 @@ void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, c
     const MsExpr *callee = expr->u.call.callee;
     if (callee->kind == MS_E_MEMBER && ms_span_is_text(ms_names_span(body->program->names, callee->u.member.name), "pointer") &&
         expr != body->c_ptr_arg) {
-      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                        "`.pointer()` may only appear as a direct argument to an `extern fn` call; use CMemory for memory C keeps");
     }
     return;
@@ -620,7 +620,7 @@ void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, c
   if (ms_span_is_text(name, "c_size") || ms_span_is_text(name, "c_align") || ms_span_is_text(name, "c_memory")) {
     if (type_arg_count >= 1 && type_args[0] != MS_TY_NONE && !ms_ty_has_invalid(types, type_args[0]) &&
         ms_ty_kind(types, type_args[0]) != MS_TY_VARIABLE && !c_pointee_ok(body, type_args[0])) {
-      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                        "`%S` needs a C value or C struct, not %T", name, type_args[0]);
     }
     return;
@@ -630,7 +630,7 @@ void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, c
       const MsExpr *v = expr->u.call.args.ptr[0].value;
       const MsSymbol *fsym = v->kind == MS_E_NAME && body_find_local(body, v->u.sym) == NULL ? body_find_symbol(body, v->u.sym) : NULL;
       if (fsym == NULL || fsym->decl == NULL || fsym->decl->kind != MS_D_FN || ms_ty_kind(types, arg_tys[0]) != MS_TY_FUNCTION) {
-        ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+        ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                          "`c_fn` needs a top-level function; C has no place to keep a closure's captures, so pass state through a `Ptr[Void]` argument");
       } else {
         body_check_c_signature(body, expr->pos, "c_fn", arg_tys[0]);
@@ -643,24 +643,24 @@ void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, c
   const bool is_bytes = ms_span_is_text(name, "bytes_ptr"), is_list = ms_span_is_text(name, "list_ptr");
   if (!is_ptr && !is_bytes && !is_list) return;
   if (expr != body->c_ptr_arg) {
-    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                      "`%S` may only appear as a direct argument to an `extern fn` call; use CMemory for memory C keeps", name);
   }
   if (is_ptr && arg_count >= 1 && arg_tys[0] != MS_TY_NONE && !ms_ty_has_invalid(types, arg_tys[0]) && !c_pointee_ok(body, arg_tys[0])) {
-    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                      "`%S` needs a C value or C struct, not %T", name, arg_tys[0]);
   }
   if (is_list && arg_count >= 1 && ms_ty_is(types, arg_tys[0], MS_BUILTIN_List) && ms_ty_arg_count(types, arg_tys[0]) == 1) {
     const MsTy elem = ms_ty_args(types, arg_tys[0])[0];
     if (!ms_ty_has_invalid(types, elem) && (!c_value(body, elem) || body_is_raw_ptr(types, elem) || has_nested_nonnull_ptr(types, elem))) {
-      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                        "`list_ptr` needs a List of C values (sized number, Int, Float, Bool, or nullable Ptr/ConstPtr), not %T", elem);
     }
   }
 }
 
 void body_report_c_value(Body *body, MsPos pos, MsSpan name) {
-  ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+  ms_check_reportf(body->program, body->module, pos, MS_CODE_TYPE,
                    "`%S` is an operation of @std/c.ms that compiles to machine instructions, not a function value; "
                    "call it, or call it inside a closure", name);
 }
@@ -676,7 +676,7 @@ void body_check_c_construct(Body *body, MsPos pos, MsTy ty) {
                          (def != NULL && ms_ty_kind(&body->program->types, ty) == MS_TY_NATIVE &&
                           ms_check_is_user_module(body->program, body->program->symbols.ptr[def->symbol].module));
   if (c_pointer && !body->quiet) {
-    ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, pos, MS_CODE_TYPE,
                      "%S is a C pointer and has no constructor: an extern returns it, and null is a Ptr[T]?",
                      ms_names_span(body->program->names, ms_ty_row(&body->program->types, ty)->name));
   }

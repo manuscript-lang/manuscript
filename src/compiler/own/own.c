@@ -648,7 +648,7 @@ void ms_own_reportf_(MsCheckProgram *program, uint32_t module, MsPos pos, const 
   va_start(ap, fmt);
   ms_check_appendf_va(program, &text, own_fmt_ext, fmt, &ap);
   va_end(ap);
-  ms_check_report(program, module, pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_report(program, module, pos, MS_CODE_TYPE, ms_strbuild_finish(&text));
 }
 
 const MsExpr *ms_own_place_root(const MsExpr *expr, bool *indexed) {

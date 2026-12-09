@@ -329,7 +329,7 @@ void ms_own_check_cached(MsCheckProgram *program, const MsOwnCacheOptions *optio
     const MsSpan key = ms_span_of(keys[m], MS_CACHE_KEY_LEN);
     if (!ran[m] || !c_own_facts(true, NULL, &mi, program, m, &enc, (MsSpan){0})) {
     } else if (store->mode == MS_CACHE_VERIFY && !ms_cache_mod_verify_bytes(store, key, ms_strbuild_span(&enc), &why)) {
-      ms_check_report(program, m, (MsPos){.line = 1, .column = 1, .offset = 0}, MS_CHECK_TYPE, ms_strbuild_finish(&why));
+      ms_check_report(program, m, (MsPos){.line = 1, .column = 1, .offset = 0}, MS_CODE_TYPE, ms_strbuild_finish(&why));
       why = ms_strbuild_new();
     } else if (store->writable && ms_cache_mod_store(store, key, ms_strbuild_span(&enc))) stored++;
     ms_strbuild_free(&enc); ms_strbuild_free(&why);
@@ -572,7 +572,7 @@ static void ov_visit_call(Overlaps *pass, const MsExpr *call) {
       append_operand(pass, &text, &operands.ptr[other]);
       ms_strbuild_append_text(&text, "; a moved or changed value cannot also be read or changed through another operand, so pass "
                                      "distinct variables, or finish with one operand before using the other");
-      ms_check_report(pass->program, pass->module, call->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+      ms_check_report(pass->program, pass->module, call->pos, MS_CODE_TYPE, ms_strbuild_finish(&text));
       break;
     }
   }

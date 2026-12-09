@@ -125,7 +125,7 @@ static bool load_std_module(MsCheckProgram *program, MsSpan importer, MsSpan req
   *out = ms_check_add_module(program, file, tree);
   program->modules.ptr[*out].source = source.text;
   if (!parsed) {
-    ms_check_report(program, *out, diag.pos, MS_CHECK_RESOLUTION,
+    ms_check_report(program, *out, diag.pos, MS_CODE_NAME,
                     ms_string_from_span(ms_message_format(&program->arena, "parse: %S (in the bundled standard library)", diag.message, (MsSpan){0})));
   }
   return true;
@@ -195,11 +195,11 @@ static void report_collision(MsCheckProgram *program, uint32_t module, const MsI
   const uint8_t stage = program->stage;
   program->stage = MS_STAGE_DECLARATIONS;
   if (earlier != 0 && !ms_check_is_prelude_symbol(program, &program->symbols.ptr[earlier])) {
-    ms_check_reportf(program, module, import->local_pos, MS_CHECK_RESOLUTION,
+    ms_check_reportf(program, module, import->local_pos, MS_CODE_NAME,
                      "import %N collides with another %N in this module; rename one with 'import %N as other_name from ...'",
                      import->local, import->local, import->name);
   } else {
-    ms_check_reportf(program, module, import->local_pos, MS_CHECK_RESOLUTION,
+    ms_check_reportf(program, module, import->local_pos, MS_CODE_NAME,
                      "duplicate or intrinsic name %N; this name is already declared, imported, or built in, so rename one of them",
                      import->local);
   }
@@ -694,7 +694,7 @@ static void report_unresolved(const ImportView *view, uint32_t index, MsSpan sou
     message = export_message(view, target);
   } else if (standard) message = unknown_module_message(view);
   else return;
-  ms_check_report(view->program, view->module, view->import->name_pos, MS_CHECK_RESOLUTION, message);
+  ms_check_report(view->program, view->module, view->import->name_pos, MS_CODE_NAME, message);
   ms_check_attach_end(view->program, name_end(view->import, view->name));
   MsSpan replacement = {0};
   if (renamed_module(view->path, &replacement)) {
@@ -728,7 +728,7 @@ void ms_check_report_imports(MsCheckProgram *program, uint32_t module, MsSpan so
     if (found == NULL) continue;
     if (*found == 0) report_unresolved(&view, i, source);
     else if (import->local == import->name && ms_check_is_prelude_symbol(program, &program->symbols.ptr[*found])) {
-      ms_check_reportf(program, module, import->name_pos, MS_CHECK_RESOLUTION,
+      ms_check_reportf(program, module, import->name_pos, MS_CODE_NAME,
                        "redundant prelude import %S; remove %S from this import and use its prelude declaration directly",
                        view.name, view.name);
       ms_check_attach_end(program, name_end(import, view.name));

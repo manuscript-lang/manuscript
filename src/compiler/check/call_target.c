@@ -230,7 +230,7 @@ static bool method_target(Body *body, const MsExpr *callee, MsTy receiver, Targe
   }
   if (found.len != 0 && fitting >= 2) {
     if (!body->quiet) {
-      ms_check_reportf(body->program, body->module, callee->pos, MS_CHECK_RESOLUTION,
+      ms_check_reportf(body->program, body->module, callee->pos, MS_CODE_NAME,
                        "ambiguous member %N on %T; more than one method provides it", callee->u.member.name, receiver);
     }
     ms_method_match_list_free(&found);

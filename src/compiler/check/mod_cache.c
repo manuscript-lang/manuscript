@@ -573,7 +573,7 @@ void ms_mod_cache_save(MsModCache *mc, MsCheckProgram *program, uint32_t module,
   if (mc->store->mode == MS_CACHE_VERIFY) {
     MsStrBuild why = ms_strbuild_new();
     if (!ms_cache_mod_verify_bytes(mc->store, key, bytes, &why)) {
-      ms_check_report(program, module, (MsPos){.line = 1, .column = 1, .offset = 0}, MS_CHECK_TYPE, ms_strbuild_finish(&why));
+      ms_check_report(program, module, (MsPos){.line = 1, .column = 1, .offset = 0}, MS_CODE_TYPE, ms_strbuild_finish(&why));
     } else ms_strbuild_free(&why);
   }
   if (mc->store->writable) (void)ms_cache_mod_store(mc->store, key, bytes);

@@ -70,7 +70,7 @@ static void check_logical(Body *body, const MsExpr *expr, MsTy left, MsTy right)
       : (expr->op == MS_B_OR && ms_ty_is(types, left, MS_BUILTIN_Result))
           ? "; `or` gives a default only to a nullable: write `.get_or(default)` on a Result, or `?` to pass its error on"
           : "; compare explicitly, e.g. x != 0";
-  ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+  ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                    "logical operands require Bool, found %T and %T%s", left, right, advice);
 }
 
@@ -151,7 +151,7 @@ static void check_literal_range(Body *body, const MsExpr *number, bool negated, 
   append_wide(&out, range.low);
   ms_strbuild_append_text(&out, " and ");
   append_wide(&out, range.high);
-  ms_check_report(body->program, body->module, number->pos, MS_CHECK_TYPE, ms_strbuild_finish(&out));
+  ms_check_report(body->program, body->module, number->pos, MS_CODE_TYPE, ms_strbuild_finish(&out));
 }
 
 MsTy body_subscript(Body *body, const MsExpr *index) {
@@ -177,7 +177,7 @@ void body_check_constant_index(Body *body, const MsExpr *expr, const MsExpr *lis
   ms_strbuild_append_text(&text, " is outside this list literal of ");
   append_wide(&text, length);
   ms_strbuild_append_text(&text, " element(s) and always faults");
-  ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_report(body->program, body->module, expr->pos, MS_CODE_TYPE, ms_strbuild_finish(&text));
 }
 
 static void check_constant_arithmetic(Body *body, const MsExpr *expr, MsTy ty) {
@@ -186,7 +186,7 @@ static void check_constant_arithmetic(Body *body, const MsExpr *expr, MsTy ty) {
   if (body->quiet || !int_range(body, ty, &range) || op < MS_B_ADD || op > MS_B_REM) return;
   Wide a = 0, b = 0, div = 1, val = 0;
   if ((op == MS_B_DIV || op == MS_B_REM) && fold_wide(body, expr->u.bin.right, range, &div) && div == 0) {
-    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                      "division by zero always faults; guard the divisor or use a nonzero constant");
     return;
   }
@@ -198,7 +198,7 @@ static void check_constant_arithmetic(Body *body, const MsExpr *expr, MsTy ty) {
   append_wide(&text, b);
   ms_check_appendf(body->program, &text,
                    " overflows %T and always faults; use a smaller value or a wider type such as BigInt", ty);
-  ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_report(body->program, body->module, expr->pos, MS_CODE_TYPE, ms_strbuild_finish(&text));
 }
 
 static NumberKind number_kind(MsSpan text) {
@@ -220,7 +220,7 @@ static void report_missing_decimal(Body *body, const MsExpr *expr) {
         (ms_span_starts_with_text(msg, "Decimal literal requires") || ms_span_starts_with_text(msg, "unknown type Decimal") ||
          ms_span_starts_with_text(msg, "unknown binding Decimal"))) return;
   }
-  ms_check_report(program, body->module, expr->pos, MS_CHECK_RESOLUTION,
+  ms_check_report(program, body->module, expr->pos, MS_CODE_NAME,
                   ms_string_from_span(ms_span_of_text("Decimal literal requires the canonical Decimal import; add: import Decimal from \"@std/math/decimal.ms\"")));
   const MsPos start = {.offset = 0, .line = 1, .column = 1};
   ms_check_attach_fix(program, start, start, ms_string_from_span(ms_span_of_text("import Decimal from \"@std/math/decimal.ms\"\n")));
@@ -243,7 +243,7 @@ static MsTy number_type(Body *body, const MsExpr *expr, MsTy expected, bool nega
   const NumberKind kind = number_kind(text);
   if (kind == NUMBER_DECIMAL) {
     if (!body->quiet && !decimal_exact(text))
-      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE, "%s",
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE, "%s",
                        "Decimal literal is not exact; use at most 34 significant digits and an exponent within -6176..6144");
     const MsSymbol *dec = body_find_symbol(body, ms_names_intern(body->program->names, ms_span_of_text("Decimal")));
     if (dec != NULL && dec->module >= body->program->user_modules) return dec->ty;
@@ -258,7 +258,7 @@ static MsTy number_type(Body *body, const MsExpr *expr, MsTy expected, bool nega
       buf[text.len] = '\0';
       const bool narrow = sized != MS_TY_NONE && ms_ty_is(&body->program->types, sized, MS_BUILTIN_Float32);
       if (!(narrow ? isfinite(strtof(buf, NULL)) : isfinite(strtod(buf, NULL)))) {
-        ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE, "%s",
+        ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE, "%s",
                          narrow ? "Float literal is outside finite binary32 range; use a smaller magnitude (about 3.4e38 at most)"
                                 : "Float literal is outside finite binary64 range; use a smaller magnitude (about 1.8e308 at most)");
       }
@@ -269,7 +269,7 @@ static MsTy number_type(Body *body, const MsExpr *expr, MsTy expected, bool nega
   if (typeset_ok(body, expected, 1)) return expected;
   Wide value = 0;
   if (!body->quiet && !(literal_value(text, &value) && (value <= (Wide)INT64_MAX || (negated && value == (Wide)INT64_MAX + 1)))) {
-    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                      "Int literal is outside signed 64-bit range; use a value between -9223372036854775808 and 9223372036854775807, or BigInt");
   }
   return body_primitive(body, MS_BUILTIN_Int);
@@ -337,7 +337,7 @@ static bool bitwise_operand(Body *body, const MsExpr *expr, MsTy operand, const 
   const MsTyTable *types = &body->program->types;
   if (operand != MS_TY_NONE && ms_builtin_is_int(ms_ty_builtin(types, operand))) return true;
   if (!ms_ty_is_invalid(types, operand) && !ms_ty_is(types, operand, MS_BUILTIN_Never) && !body->quiet) {
-    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                      "bitwise %s requires integer operands, found %T; Float, Decimal and BigInt have no bitwise operators",
                      symbol, operand);
   }
@@ -361,7 +361,7 @@ MsTy body_unary(Body *body, const MsExpr *expr, MsTy expected) {
   const MsTy value = body_expr(body, operand, hint);
   if (op == MS_U_NOT) {
     if (!body->quiet && not_bool(body, value)) {
-      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                        "not requires Bool, found %T; compare explicitly, e.g. not (x == 0)", value);
     }
     ty = body_primitive(body, MS_BUILTIN_Bool);
@@ -375,11 +375,11 @@ MsTy body_unary(Body *body, const MsExpr *expr, MsTy expected) {
     ty = value;
     const MsBuiltin b = ms_ty_builtin(types, value);
     if (op == MS_U_NEG && b >= MS_BUILTIN_UInt8 && b <= MS_BUILTIN_UInt64 && !body->quiet) {
-      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                        "unary - is not defined for %T; subtract from zero with a wider signed type, e.g. 0 - x.to_int()", value);
     }
   } else if (!ms_ty_is_invalid(types, value) && !ms_ty_is(types, value, MS_BUILTIN_Never) && !body->quiet) {
-    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                      "unary %s requires a numeric operand, found %T", op == MS_U_NEG ? "-" : "+", value);
   }
   body_set_type(body, expr->id, ty);
@@ -456,7 +456,7 @@ static MsTy ordering_type(Body *body, const MsExpr *expr, MsTy operand) {
       zero->kind == MS_E_NUMBER) {
     const MsSpan text = ms_names_span(body->program->names, zero->u.sym);
     if (text.len == 1 && text.ptr[0] == '0') {
-      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                        "comparing %T with 0 is always %s; an unsigned value is never negative%s", operand,
                        op == MS_B_LT ? "false" : "true",
                        op == MS_B_LT ? ", so remove the check" : "; a countdown loop needs `while i > 0 { i -= 1 ... }`");
@@ -470,16 +470,16 @@ static MsTy ordering_type(Body *body, const MsExpr *expr, MsTy operand) {
       !ms_check_implements(program, operand, comp) && !body->quiet) {
     const MsTyKind kind = ms_ty_kind(&program->types, operand);
     if (kind == MS_TY_VARIABLE) {
-      ms_check_reportf(program, body->module, expr->pos, MS_CHECK_TYPE,
+      ms_check_reportf(program, body->module, expr->pos, MS_CODE_TYPE,
                        "ordering requires Comparable operands; %T has no order; bound it where it is declared, as in `[%T Comparable]`",
                        operand, operand);
     } else if ((kind == MS_TY_TYPE || kind == MS_TY_ALTERNATIVE) &&
                ms_ty_builtin(&program->types, operand) == MS_BUILTIN_NONE) {
-      ms_check_reportf(program, body->module, expr->pos, MS_CHECK_TYPE,
+      ms_check_reportf(program, body->module, expr->pos, MS_CODE_TYPE,
                        "ordering requires Comparable operands; %T has no order; compare a field that has one, or give it 'fn %T.compare(other %T) Int'",
                        operand, operand, operand);
     } else {
-      ms_check_reportf(program, body->module, expr->pos, MS_CHECK_TYPE,
+      ms_check_reportf(program, body->module, expr->pos, MS_CODE_TYPE,
                        "ordering requires Comparable operands; %T has no order; compare values that have one, such as numbers or text", operand);
     }
   }
@@ -497,7 +497,7 @@ static MsTy none_comparison(Body *body, const MsExpr *expr) {
   if (narrowed != NULL) narrowed->narrowed = held;
   if (ms_ty_unwrap_nullable(&body->program->types, ty) != MS_TY_NONE) body_expr(body, nothing, ty);
   else if (!ms_ty_is_invalid(&body->program->types, ty) && !body->quiet) {
-    ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+    ms_check_report(body->program, body->module, expr->pos, MS_CODE_TYPE,
                     ms_string_from_span(ms_span_of_text("null has no type of its own here; compare a nullable with `x == null`, or compare plain values with each other, e.g. x == 3")));
   }
   return body_primitive(body, MS_BUILTIN_Bool);
@@ -521,7 +521,7 @@ MsTy body_binary(Body *body, const MsExpr *expr, MsTy expected) {
     if (right == payload || right == left) ty = right;
     else {
       if (!ms_ty_is_invalid(types, right) && !ms_ty_is(types, right, MS_BUILTIN_Never) && !body->quiet) {
-        ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+        ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                          "`or` on %T needs %T or %T on the right, found %T", left, payload, left, right);
       }
       ty = payload;
@@ -541,7 +541,7 @@ MsTy body_binary(Body *body, const MsExpr *expr, MsTy expected) {
     const char *sym = ms_binary_str(op);
     if (bitwise_operand(body, expr, left, sym)) {
       if (!ms_ty_is_invalid(types, right) && !ms_ty_is(types, right, MS_BUILTIN_Int) && !body->quiet) {
-        ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+        ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                          "the count of a '%s' shift is an Int, found %T; convert the count to an Int first", sym, right);
       }
       ty = left;
@@ -560,10 +560,10 @@ MsTy body_binary(Body *body, const MsExpr *expr, MsTy expected) {
     }
     const MsTy common = rp != MS_TY_NONE && lp == MS_TY_NONE ? right : left;
     if (!body->quiet && body_has_foreign_variable(body, common)) {
-      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                        "cannot infer the type of these operands: %T leaves a type parameter open; bind one side to a name with its full type first", common);
     } else if (!ms_ty_is_invalid(types, common) && !body->quiet && !ms_check_property(body->program, common, MS_PROPERTY_EQUAL)) {
-      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                        "equality requires Equal operands; %T has no equality, so give it 'fn %T.equals(other: %T) Bool' or compare fields",
                        common, common, common);
     }
@@ -575,13 +575,13 @@ MsTy body_binary(Body *body, const MsExpr *expr, MsTy expected) {
     const bool span = ms_ty_is(types, left, MS_BUILTIN_Duration) && (op == MS_B_ADD || op == MS_B_SUB);
     if (left != right || !(typeset_ok(body, left, 0) || (text && op == MS_B_ADD) || span)) {
       if (!ms_ty_has_invalid(types, left) && !ms_ty_has_invalid(types, right) && !body->quiet) {
-        ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE, "arithmetic requires numeric operands");
+        ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE, "arithmetic requires numeric operands");
       }
       ty = left == right ? left : MS_TY_NONE;
     } else {
       const MsBuiltin b = ms_ty_builtin(types, left);
       if (op == MS_B_REM && (ms_builtin_is_float(b) || b == MS_BUILTIN_Decimal) && !body->quiet) {
-        ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+        ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                          "remainder requires integer operands, found %T; convert to Int or use math functions", left);
       }
       ty = left;

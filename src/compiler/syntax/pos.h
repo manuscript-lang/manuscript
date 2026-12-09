@@ -8,6 +8,7 @@
 #include "base/arena.h"
 #include "base/intern.h"
 #include "base/safe.h"
+#include "compiler/syntax/diag_code.h"
 
 typedef struct MsPos {
   uint32_t offset, line, column;
@@ -29,6 +30,7 @@ typedef struct MsDiag {
   MsSpan replacement;
   MsSpan message;
   uint32_t opener_line; /* line of the unclosed delimiter this reports, else 0 */
+  MsDiagCode code;      /* the diagnostic's code, chosen where it is reported; NONE is the phase's catch-all */
 } MsDiag;
 
 #endif

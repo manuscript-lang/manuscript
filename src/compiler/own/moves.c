@@ -86,7 +86,7 @@ static void report(const Moves *pass, const MsExpr *expr, MsNode next) {
                    "; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last; pass `%S.clone()` only if a second owner is truly needed",
                    name);
   }
-  ms_check_report(pass->program, pass->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_report(pass->program, pass->module, expr->pos, MS_CODE_TYPE, ms_strbuild_finish(&text));
 }
 
 static void report_borrowed(Moves *pass, const MsExpr *expr) {
@@ -168,7 +168,7 @@ static void check_lambda(const Moves *pass, const MsExpr *lambda) {
       ms_own_appendf(pass->program, &text, "this closure outlives the statement but captures the `var` `%N`, which is used again", sym);
       if (later.line != 0) ms_own_appendf(pass->program, &text, " at %u:%u", later.line, later.column);
       ms_own_appendf(pass->program, &text, "; the closure would keep a stale value, so bind an immutable snapshot with `snapshot := %N` before the closure and capture `snapshot`", sym);
-      ms_check_report(pass->program, pass->module, lambda->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+      ms_check_report(pass->program, pass->module, lambda->pos, MS_CODE_TYPE, ms_strbuild_finish(&text));
     } else if (again && !copy && ms_ty_kind(&pass->program->types, ty) == MS_TY_FUNCTION) {
       pass->facts->uses[scan.use->id] = MS_USE_CLONE;
     } else if (again && !copy) {
@@ -177,7 +177,7 @@ static void check_lambda(const Moves *pass, const MsExpr *lambda) {
       ms_own_appendf(pass->program, &text, "this closure outlives the statement, so it takes `%N` with it, but `%N` is used again", sym, sym);
       if (later.line != 0) ms_own_appendf(pass->program, &text, " at %u:%u", later.line, later.column);
       ms_own_appendf(pass->program, &text, "; move it at its last use, or `%N.clone()` only if the original is still needed", sym);
-      ms_check_report(pass->program, pass->module, lambda->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+      ms_check_report(pass->program, pass->module, lambda->pos, MS_CODE_TYPE, ms_strbuild_finish(&text));
     }
   }
   ms_bind_id_list_free(&captures);
@@ -258,7 +258,7 @@ static void check_place_handed_on(Moves *pass, const MsExpr *value) {
   if (!array && !element && !looks && !flag_has(pass, binding, BF_BORROWED | BF_PLAINPARAM | BF_VARPARAM)) {
     ms_strbuild_append_text(&text, ", or move it by using the field at the last use of the record");
   }
-  ms_check_report(pass->program, pass->module, value->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_report(pass->program, pass->module, value->pos, MS_CODE_TYPE, ms_strbuild_finish(&text));
 }
 
 static void check_new_owner(Moves *pass, const MsExpr *value);
@@ -555,7 +555,7 @@ static void note_var_borrow(Moves *pass, const MsStmt *stmt) {
                    part ? "" : ", change it in place through `",
                    part ? ms_span_of_text("") : ms_names_span(pass->program->names, root->u.sym), part ? "" : "`");
   }
-  ms_check_report(pass->program, pass->module, value->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_report(pass->program, pass->module, value->pos, MS_CODE_TYPE, ms_strbuild_finish(&text));
 }
 
 static void note_var(void *ctx, const MsStmt *stmt) {

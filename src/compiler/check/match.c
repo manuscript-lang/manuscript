@@ -97,7 +97,7 @@ static void report_unknown_arm(Body *body, const MsArm *arm, MsName name, MsTy s
     ms_suggest_list(&out, &names, 12);
     (void)ms_suggest_did_you_mean(&out, text, &names);
   }
-  ms_check_report(program, body->module, arm->pos, MS_CHECK_RESOLUTION, ms_strbuild_finish(&out));
+  ms_check_report(program, body->module, arm->pos, MS_CODE_NAME, ms_strbuild_finish(&out));
   ms_span_list_free(&names);
 }
 
@@ -111,17 +111,17 @@ static void check_alternative_arm(Body *body, ArmState *state, const MsArm *arm)
   const MsSpan text = ms_names_span(program->names, name);
   if (ms_span_is_text(text, "_")) {
     if (state->wildcard || state->index != state->match->u.match.arms.len - 1 || state->seen_len == state->case_count) {
-      ms_check_reportf(program, body->module, arm->pos, MS_CHECK_TYPE,
+      ms_check_reportf(program, body->module, arm->pos, MS_CODE_TYPE,
                        "unreachable wildcard or wildcard is not last; keep one '_' arm at the end, and only when cases remain");
     }
     state->wildcard = true;
     return;
   }
   if (arm->path != NULL && arm->path->kind == MS_E_MEMBER && ms_ty_is(types, state->scrutinee, MS_BUILTIN_Result)) {
-    ms_check_reportf(program, body->module, arm->pos, MS_CHECK_TYPE,
+    ms_check_reportf(program, body->module, arm->pos, MS_CODE_TYPE,
                      "a result has no qualified cases; match it with bare ok(value) and error(cause) arms");
   } else if (arm->path != NULL && arm->path->kind == MS_E_MEMBER && !qualifier_matches(body, arm->path->u.member.left, state->scrutinee)) {
-    ms_check_reportf(program, body->module, arm->pos, MS_CHECK_TYPE,
+    ms_check_reportf(program, body->module, arm->pos, MS_CODE_TYPE,
                      ms_ty_is(types, state->scrutinee, MS_BUILTIN_Nullable)
                          ? "a nullable has no qualified cases; match its value with a bare name and its absence with null"
                          : "pattern belongs to a different alternative; qualify arms with the matched type, %N.<case>",
@@ -131,12 +131,12 @@ static void check_alternative_arm(Body *body, ArmState *state, const MsArm *arm)
   const MsTyCase *kase = body_case_of(body, state->scrutinee, name, &at);
   if (kase == NULL) { state->unknown_case = true; report_unknown_arm(body, arm, name, state->scrutinee); }
   if (state_seen(state, name) || state->wildcard) {
-    ms_check_reportf(program, body->module, arm->pos, MS_CHECK_TYPE,
+    ms_check_reportf(program, body->module, arm->pos, MS_CODE_TYPE,
                      "duplicate or unreachable case %S; each case may be matched once and before any '_' arm", text);
   }
   state_add(state, name);
   if (kase != NULL && kase->fields.len != bindings) {
-    ms_check_reportf(program, body->module, arm->pos, MS_CHECK_TYPE,
+    ms_check_reportf(program, body->module, arm->pos, MS_CODE_TYPE,
                      "case payload arity mismatch; %S has %zu payload fields, found %zu bindings (use _ to ignore one)",
                      text, (size_t)kase->fields.len, bindings);
   }
@@ -178,7 +178,7 @@ static void check_literal_arm(Body *body, ArmState *state, const MsArm *arm) {
     const MsName no = ms_names_intern(program->names, ms_span_of_text("false"));
     if (state->wildcard || state->index != state->match->u.match.arms.len - 1 ||
         (bools && state_seen(state, yes) && state_seen(state, no))) {
-      ms_check_reportf(program, body->module, arm->pos, MS_CHECK_TYPE,
+      ms_check_reportf(program, body->module, arm->pos, MS_CODE_TYPE,
                        "unreachable wildcard or wildcard is not last; keep one '_' arm at the end, and only when values remain");
     }
     state->wildcard = true;
@@ -187,18 +187,18 @@ static void check_literal_arm(Body *body, ArmState *state, const MsArm *arm) {
     if (key != MS_NAME_EMPTY) {
       (void)body_expr(body, arm->path, state->scrutinee);
       if (state_seen(state, key) || state->wildcard) {
-        ms_check_reportf(program, body->module, arm->pos, MS_CHECK_TYPE,
+        ms_check_reportf(program, body->module, arm->pos, MS_CODE_TYPE,
                          "duplicate or unreachable pattern %N; each value may be matched once and before any '_' arm", key);
       }
       state_add(state, key);
     } else {
-      ms_check_reportf(program, body->module, arm->pos, MS_CHECK_TYPE,
+      ms_check_reportf(program, body->module, arm->pos, MS_CODE_TYPE,
                        "a match on %T takes literal arms such as 1, \"text\" or true, and a final '_ => ...' arm; to bind or compare computed values use if/else",
                        state->scrutinee);
     }
   }
   if (arm->bindings.len != 0) {
-    ms_check_reportf(program, body->module, arm->pos, MS_CHECK_TYPE, "a literal arm has no payload to bind");
+    ms_check_reportf(program, body->module, arm->pos, MS_CODE_TYPE, "a literal arm has no payload to bind");
   }
 }
 
@@ -207,7 +207,7 @@ static void check_contract_arm(Body *body, ArmState *state, const MsArm *arm) {
   MsTyTable *types = &program->types;
   if (is_wildcard_name(body, arm->path)) {
     if (state->wildcard || state->index != state->match->u.match.arms.len - 1) {
-      ms_check_reportf(program, body->module, arm->pos, MS_CHECK_TYPE,
+      ms_check_reportf(program, body->module, arm->pos, MS_CODE_TYPE,
                        "wildcard must appear once and be last; keep a single '_' arm at the end");
     }
     state->wildcard = true;
@@ -223,7 +223,7 @@ static void check_contract_arm(Body *body, ArmState *state, const MsArm *arm) {
   if (kind == MS_TY_TYPE || kind == MS_TY_ALTERNATIVE) {
     const MsDef *def = body_def(body, target);
     if (def != NULL && def->variables.len > 0 && !applied) {
-      ms_check_reportf(program, body->module, arm->pos, MS_CHECK_TYPE,
+      ms_check_reportf(program, body->module, arm->pos, MS_CODE_TYPE,
                        "concrete type pattern requires explicit type arguments; write e.g. Box[Int]");
     } else if (applied) {
       MsTyList args = {0};
@@ -232,19 +232,19 @@ static void check_contract_arm(Body *body, ArmState *state, const MsArm *arm) {
       ms_ty_list_free(&args);
     }
     if (!ms_check_implements(program, target, state->scrutinee)) {
-      ms_check_reportf(program, body->module, arm->pos, MS_CHECK_TYPE, "%T does not implement %T", target, state->scrutinee);
+      ms_check_reportf(program, body->module, arm->pos, MS_CODE_TYPE, "%T does not implement %T", target, state->scrutinee);
     }
     if (state_seen(state, (MsName)target) || state->wildcard) {
-      ms_check_reportf(program, body->module, arm->pos, MS_CHECK_TYPE,
+      ms_check_reportf(program, body->module, arm->pos, MS_CODE_TYPE,
                        "duplicate or unreachable concrete type pattern; match each type once and before '_'");
     }
     state_add(state, (MsName)target);
   } else {
-    ms_check_reportf(program, body->module, arm->pos, MS_CHECK_TYPE,
+    ms_check_reportf(program, body->module, arm->pos, MS_CODE_TYPE,
                      "contract pattern requires a concrete type or enum; name an implementing type like Circle, or use '_'");
   }
   if (arm->bare || arm->bindings.len != 1) {
-    ms_check_reportf(program, body->module, arm->pos, MS_CHECK_TYPE,
+    ms_check_reportf(program, body->module, arm->pos, MS_CODE_TYPE,
                      "concrete type pattern requires exactly one receiver binding; write 'Type(name) => ...' or 'Type(_) => ...'");
   }
 }
@@ -315,7 +315,7 @@ static bool check_scrutinee(Body *body, const MsExpr *expr, MsTy ty) {
                    !ms_ty_is(types, ty, MS_BUILTIN_Int) && !ms_ty_is(types, ty, MS_BUILTIN_String) &&
                    !ms_ty_is(types, ty, MS_BUILTIN_Bool);
   if (body->quiet || !bad) return false;
-  ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+  ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                    "match requires an alternative, contract view, Int, String or Bool, found %T; match on a type with cases, or use if/else", ty);
   return true;
 }
@@ -363,7 +363,7 @@ static void check_exhaustive(Body *body, const MsExpr *expr, MsTy scrutinee) {
     ms_suggest_list(&text, &names, 12);
     ms_check_appendf(program, &text, ", or add a final '_ => ...' arm; add the arms %S%s",
                      ms_strbuild_span(&arms), names.len > 12 ? ", ..." : "");
-    ms_check_report(program, body->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    ms_check_report(program, body->module, expr->pos, MS_CODE_TYPE, ms_strbuild_finish(&text));
   }
   ms_strbuild_free(&arms);
   ms_span_list_free(&names);
@@ -397,12 +397,12 @@ MsTy body_match(Body *body, const MsExpr *expr, MsTy expected) {
     const MsName yes = ms_names_intern(body->program->names, ms_span_of_text("true"));
     const MsName no = ms_names_intern(body->program->names, ms_span_of_text("false"));
     if (!state.wildcard && !(ms_ty_is(types, scrutinee, MS_BUILTIN_Bool) && state_seen(&state, yes) && state_seen(&state, no))) {
-      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                        "non-exhaustive match on %T; add a final '_ => ...' arm", scrutinee);
     }
   }
   if (state.report && state.contract && !state.wildcard) {
-    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                      "contract match requires a final wildcard for other implementations; add a last '_' arm");
   }
   check_exhaustive(body, expr, scrutinee);
@@ -447,7 +447,7 @@ bool body_opaque_deniedf(Body *body, MsPos pos, MsTy ty, const char *fmt, ...) {
   ms_check_appendf_va(body->program, &what, NULL, fmt, &ap);
   va_end(ap);
   const MsSpan file = ms_names_span(body->program->names, body->program->modules.ptr[home->module].id);
-  ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+  ms_check_reportf(body->program, body->module, pos, MS_CODE_TYPE,
                    "%T is opaque outside %S: %S; use the functions %S exports", ty, file, ms_strbuild_span(&what), file);
   ms_strbuild_free(&what);
   return true;
@@ -457,19 +457,19 @@ static void check_result_enclosing(Body *body, MsPos pos, MsTy enclosing, bool i
   const MsTyTable *types = &body->program->types;
   if (ms_ty_unwrap_result(types, enclosing) == MS_TY_NONE) {
     if (is_for_stream && in_lambda) {
-      ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, pos, MS_CODE_TYPE,
                        "iterating a ReadStream inside a lambda propagates errors from the lambda, whose result is %T; "
                        "write the lambda's result as a Result, or call '.next()' in a loop to handle errors", enclosing);
     } else if (is_for_stream) {
-      ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, pos, MS_CODE_TYPE,
                        "iterating a ReadStream propagates read errors, so the enclosing function must return a Result; "
                        "declare this function to return T!, or call '.next()' in a loop to handle errors");
     } else if (in_lambda) {
-      ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, pos, MS_CODE_TYPE,
                        "'?' inside a lambda returns from the lambda, whose result is %T; write the lambda's result as a "
                        "Result, as in `fn(x T) U! => ...`, or handle the failure with 'if value := x', 'match' or a loop", enclosing);
     } else {
-      ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, pos, MS_CODE_TYPE,
                        "'?' requires an enclosing Result; declare this function to return T!, or use 'if value := x', "
                        "'.get_or(default)', or '.get()'");
     }
@@ -478,7 +478,7 @@ static void check_result_enclosing(Body *body, MsPos pos, MsTy enclosing, bool i
 }
 
 static void report_optional_try(Body *body, MsPos pos, MsTy result) {
-  ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE, "%s",
+  ms_check_reportf(body->program, body->module, pos, MS_CODE_TYPE, "%s",
                    ms_ty_is(&body->program->types, result, MS_BUILTIN_Result)
                        ? "'?' on a nullable leaves the function when the value is absent, but this function returns a "
                          "Result; turn the absence into an error with 'ok_or(x, Error(\"...\"))?', or use 'if x != null'"
@@ -492,7 +492,7 @@ void body_check_try(Body *body, const MsExpr *expr, MsTy operand) {
   const bool optional = ms_ty_unwrap_nullable(types, operand) != MS_TY_NONE;
   const bool result = ms_ty_unwrap_result(types, operand) != MS_TY_NONE;
   if (!optional && !result) {
-    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                      "'?' requires a Result or a nullable, found %T; apply '?' to a value of type T! or T?", operand);
     return;
   }
@@ -535,13 +535,13 @@ void body_check_call_statement(Body *body, const MsStmt *stmt, MsTy value) {
   const MsExpr *expr = stmt->u.expr;
   if (expr->kind == MS_E_UNARY && expr->op == MS_U_TRY) {
     if (!ms_ty_is(types, value, MS_BUILTIN_Void)) {
-      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
                        "a standalone '?' requires a Void success value, found %T; use 'name := call()?' to keep the value or 'return call()?' to return it", value);
     }
     return;
   }
   if (!ms_ty_is(types, value, MS_BUILTIN_Result) || ms_ty_is_invalid(types, ms_ty_args(types, value)[0])) return;
-  ms_check_reportf(body->program, body->module, stmt->pos, MS_CHECK_TYPE,
+  ms_check_reportf(body->program, body->module, stmt->pos, MS_CODE_TYPE,
                    "this statement discards %T, so a failure would be lost; write a trailing '?' to propagate it, 'if value := x' "
                    "or 'match' to handle it, or 'void ...' to drop it on purpose", value);
 }

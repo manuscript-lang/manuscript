@@ -21,6 +21,7 @@
 #include "compiler/check/methods.h"
 #include "compiler/check/properties.h"
 #include "compiler/check/types.h"
+#include "compiler/syntax/diag_code.h"
 #include "compiler/project/project.h"
 #include "compiler/syntax/ast.h"
 #include "compiler/syntax/lex.h"
@@ -126,6 +127,11 @@ MS_LIST_DEFINE(MsPendingDefaultList, ms_pending_default_list, MsPendingDefault)
 
 typedef enum MsCheckPhase { MS_CHECK_RESOLUTION, MS_CHECK_TYPE } MsCheckPhase;
 
+/* The phase a diagnostic code belongs to: the MS2xxx codes are resolution, the rest type. */
+static inline MsCheckPhase ms_check_code_phase(MsDiagCode code) {
+  return code >= MS_CODE_NAME && code <= MS_CODE_PRELUDE_IMPORT ? MS_CHECK_RESOLUTION : MS_CHECK_TYPE;
+}
+
 /* Where in the oracle's order a diagnostic is found: imports, then the declaration passes, then each body. The
  * whole-module passes that look into bodies (names, mutation, returns) are SIDE; the body walk is WALK, whose
  * order is the oracle's. */
@@ -135,6 +141,7 @@ typedef struct MsCheckDiag {
   uint32_t module;
   MsPos pos;
   MsCheckPhase phase;
+  MsDiagCode code;  /* chosen where it was reported */
   MsString message; /* owned */
   bool has_end;     /* the diagnostic spans [pos, end) */
   MsPos end;
@@ -239,8 +246,7 @@ MsSymbolId ms_check_decl_symbol(MsCheckProgram *program, uint32_t module, uint32
 uint32_t ms_check_add_module(MsCheckProgram *program, MsName file, const MsModule *tree);
 
 /* Records a diagnostic at `pos` of `module`. */
-void ms_check_report(MsCheckProgram *program, uint32_t module, MsPos pos, MsCheckPhase phase,
-                     MsString message);
+void ms_check_report(MsCheckProgram *program, uint32_t module, MsPos pos, MsDiagCode code, MsString message);
 typedef bool (*MsCheckFmtExt)(MsStrBuild *out, const MsCheckProgram *program, char verb, va_list *ap);
 /* Appends formatted diagnostic text (%s, %S, %N, %T, %u, %d, %zu, %llu, %%). A %S argument is read by address:
  * ms_check_appendf and ms_check_reportf are macros over MS_FMT_ARGS (base/message.h), because clang on Windows arm64
@@ -249,10 +255,10 @@ void ms_check_appendf_va(const MsCheckProgram *program, MsStrBuild *out, MsCheck
                          va_list *ap);
 void ms_check_appendf_(const MsCheckProgram *program, MsStrBuild *out, const char *fmt, ...);
 #define ms_check_appendf(program, out, ...) ms_check_appendf_((program), (out), MS_FMT_ARGS(__VA_ARGS__))
-void ms_check_reportf_(MsCheckProgram *program, uint32_t module, MsPos pos, MsCheckPhase phase,
+void ms_check_reportf_(MsCheckProgram *program, uint32_t module, MsPos pos, MsDiagCode code,
                       const char *fmt, ...);
-#define ms_check_reportf(program, module, pos, phase, ...) \
-  ms_check_reportf_((program), (module), (pos), (phase), MS_FMT_ARGS(__VA_ARGS__))
+#define ms_check_reportf(program, module, pos, code, ...) \
+  ms_check_reportf_((program), (module), (pos), (code), MS_FMT_ARGS(__VA_ARGS__))
 
 /* Gives the last diagnostic the end of its range. */
 void ms_check_attach_end(MsCheckProgram *program, MsPos end);

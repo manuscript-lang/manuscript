@@ -116,7 +116,7 @@ static bool report_callback_arity(Body *body, const Target *target, const MsExpr
     ms_strbuild_printf(&text, "callback mismatch: the function takes %zu parameter%s but this position expects %zu; "
                               "pass a function with %zu parameter%s, or wrap it in a closure that supplies the rest",
                        have, have == 1 ? "" : "s", want, want, want == 1 ? "" : "s");
-    ms_check_report(body->program, body->module, value->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    ms_check_report(body->program, body->module, value->pos, MS_CODE_TYPE, ms_strbuild_finish(&text));
   }
   return true;
 }
@@ -141,14 +141,14 @@ static bool report_shape_mismatch(Body *body, const Target *target, const MsExpr
   if (!body->quiet) {
     if (fn_res) {
       const MsTy wanted = ms_ty_result(types, param);
-      ms_check_reportf(body->program, body->module, value->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, value->pos, MS_CODE_TYPE,
                        "the callback returns %T, but this parameter needs a function returning %T%s",
                        ms_ty_result(types, actual), wanted,
                        ms_ty_is(types, wanted, MS_BUILTIN_Result)
                            ? "; a Result-returning callback reports failure as a value, so wrap the value in ok(...), e.g. () => ok(value)"
                            : "");
     } else {
-      ms_check_reportf(body->program, body->module, value->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, value->pos, MS_CODE_TYPE,
                        "expected %T, found %T; the argument must be a %T, and the type variables are inferred from it",
                        param, actual, param);
     }
