@@ -189,7 +189,7 @@ typedef struct LowerFn {
   uint32_t native_moves, update_thunk, bind_scope, nloops, loops_cap, nc_writebacks;
   bool keeps_scoped, default_has_self, has_last_receiver, read_moves, failed, returns_view, returns_borrow;
   bool decl_void, terminated, leaving, temps, temps_keep;
-  LowerTaken held[4]; /* operands of a native call taken out of their slots while its receiver is read: every exit gives them back */
+  LowerTaken held[LOWER_MAX_ARGS]; /* operands of a native call taken out of their slots while its receiver is read: every exit gives them back */
   uint32_t nheld;
 } LowerFn;
 

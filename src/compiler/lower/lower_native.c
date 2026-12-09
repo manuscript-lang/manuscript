@@ -257,7 +257,7 @@ static bool native_takes_dying(LowerFn *fn, MsName name) {
   const MsSpan base = ms_names_span(&fn->cx->module->names, name);
   const MsName twin = lower_fmt_name(fn->cx, "%.*s_take", (int)base.len, (const char *)base.ptr);
   const MsSymbol *decl = lower_find_std_fn(fn->cx, base, true);
-  const bool changes = decl != NULL && (ms_ty_params(&fn->cx->program->types, decl->ty)[0].flags & MS_PARAM_VAR) != 0;
+  const bool changes = decl != NULL && ms_ty_param_count(&fn->cx->program->types, decl->ty) > 0 && (ms_ty_params(&fn->cx->program->types, decl->ty)[0].flags & MS_PARAM_VAR) != 0;
   return !changes && lower_find_std_fn(fn->cx, ms_names_span(&fn->cx->module->names, twin), true) != NULL;
 }
 
@@ -447,7 +447,7 @@ static void native_precheck(LowerFn *fn, const MsNativeSig *sig, MsName name, Ms
   (void)fn_runtime_call(fn, check, checked, count, MIR_VOID);
   LowerTaken taken[LOWER_MAX_ARGS];
   uint32_t ntaken = 0;
-  for (uint32_t at = 1; at < argc && ntaken < MS_COUNT_OF(fn->held); at++) {
+  for (uint32_t at = 1; at < argc && ntaken < LOWER_MAX_ARGS; at++) {
     MirBlock blk = MIR_NONE;
     const MirInst *inst = mir_b_def_inst(&fn->b, args[at], &blk);
     if (inst != NULL && blk == fn->b.cur && (MirOp)inst->op == MOP_Take) taken[ntaken++] = (LowerTaken){inst->args[0], args[at]};
