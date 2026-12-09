@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <stdatomic.h>
 #include <string.h>
+#include "base/cstr.h"
 #include "base/alloc.h"
 #include "base/chars.h"
 #include "base/ostext.h"
@@ -562,17 +563,12 @@ static void transfer_handle_drop(MsObj *obj) {
   msstd_curl_transfer_close(obj);
   ms_free(obj);
 }
-static char *cstr_copy(MsSpan s) {
-  char *c = ms_alloc_zeroed(s.len + 1);
-  if (s.len > 0) __builtin_memcpy(c, s.ptr, s.len);
-  return c;
-}
 
 static void configure_easy(MsCurlTransfer *t, const MsString *method_s, const MsString *url_s, const MsList *hdrs,
                            const MsBytes *body_b, bool send_body, bool has_dl, int64_t dl) {
   const MsCurlClient *cl = t->client;
   CURL *e = t->easy;
-  char *url = cstr_copy(ms_string_span(url_s)), *method = cstr_copy(ms_string_span(method_s));
+  char *url = ms_cstr_from_span(ms_string_span(url_s)), *method = ms_cstr_from_span(ms_string_span(method_s));
   curl_easy_setopt(e, CURLOPT_URL, url);
   curl_easy_setopt(e, CURLOPT_NOSIGNAL, 1L);
   curl_easy_setopt(e, CURLOPT_PATH_AS_IS, 1L);
@@ -630,7 +626,7 @@ static void configure_easy(MsCurlTransfer *t, const MsString *method_s, const Ms
     curl_easy_setopt(e, CURLOPT_CUSTOMREQUEST, method);
   const MsString *lines = (const MsString *)(const void *)hdrs->ptr;
   for (size_t i = 0; i < hdrs->len; i++) {
-    char *line = cstr_copy(ms_string_span(&lines[i]));
+    char *line = ms_cstr_from_span(ms_string_span(&lines[i]));
     t->request_fields = curl_slist_append(t->request_fields, line);
     ms_free(line);
   }

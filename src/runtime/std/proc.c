@@ -3,6 +3,7 @@
 #include <stdatomic.h>
 #include <uv.h>
 #include "abi/status.h"
+#include "base/cstr.h"
 #include "base/alloc.h"
 #include "base/bytes.h"
 #include "base/desc.h"
@@ -85,18 +86,12 @@ void msrt_fd_close(int64_t fd);
 uint8_t msrt_task_reads_whole(void);
 
 static const MsString *str_at(const MsList *l, size_t i) { return (const MsString *)(const void *)l->ptr + i; }
-static char *cstr_of(MsSpan s) {
-  char *p = ms_alloc(s.len + 1);
-  if (s.len > 0) __builtin_memcpy(p, s.ptr, s.len);
-  p[s.len] = '\0';
-  return p;
-}
 static char **cvec(const MsList *list, const MsString *head) {
   const size_t n = list->len + (head != NULL ? 1 : 0);
   char **v = ms_alloc_zeroed((n + 1) * sizeof(char *));
   size_t k = 0;
-  if (head != NULL) v[k++] = cstr_of(ms_string_span(head));
-  for (size_t i = 0; i < list->len; i++) v[k++] = cstr_of(ms_string_span(str_at(list, i)));
+  if (head != NULL) v[k++] = ms_cstr_from_span(ms_string_span(head));
+  for (size_t i = 0; i < list->len; i++) v[k++] = ms_cstr_from_span(ms_string_span(str_at(list, i)));
   return v;
 }
 static void free_cvec(char **v) {
@@ -294,7 +289,7 @@ static MsChild *spawn_child(const MsString *prog, const MsList *args, uint8_t ha
     return NULL;
   }
   c->loop_ready = true;
-  char *p = cstr_of(ms_string_span(prog)), *d = has_cwd ? cstr_of(ms_string_span(cwd)) : NULL;
+  char *p = ms_cstr_from_span(ms_string_span(prog)), *d = has_cwd ? ms_cstr_from_span(ms_string_span(cwd)) : NULL;
   char **av = cvec(args, prog), **ev = has_env ? cvec(env_pairs, NULL) : NULL;
   uv_stdio_container_t stdio[3];
   int theirs[3] = {-1, -1, -1};
@@ -542,7 +537,7 @@ uint8_t msstd_process_replace_raw(const MsString *prog, const MsList *args, cons
   else if (args->len == 0)
     ms_fail_status(&fail, MS_STATUS_INVALID_INPUT);
   else {
-    char *p = cstr_of(ms_string_span(prog)), **av = cvec(args, NULL), **ev = cvec(env_pairs, NULL);
+    char *p = ms_cstr_from_span(ms_string_span(prog)), **av = cvec(args, NULL), **ev = cvec(env_pairs, NULL);
     const int rc = ms_sys_process_exec(p, av, ev);
     if (rc == UV_ENOTSUP)
       ms_fail_status(&fail, MS_STATUS_UNSUPPORTED);

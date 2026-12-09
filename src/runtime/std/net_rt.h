@@ -120,13 +120,6 @@ void ms_net_network_forget_client(const MsObj *net, MsObj *client);
 bool ms_http_client_handle_closed(const MsObj *handle);
 void msstd_http_client_close(const MsObj *c);
 
-/* Shared by net_conn.c and net_listen.c. */
-static inline char *ms_net_cstr(MsSpan s) {
-  char *p = ms_alloc(s.len + 1);
-  if (s.len > 0) __builtin_memcpy(p, s.ptr, s.len);
-  p[s.len] = 0;
-  return p;
-}
 uint8_t ms_net_dial(MsSpan target, int64_t port, MsNetFilter *filter, int64_t timeout_ns, MsObj **out, MsString *err);
 uint8_t ms_net_bind(MsSpan target, int64_t port, uint8_t flags, MsObj **out, MsString *err);
 

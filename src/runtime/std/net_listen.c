@@ -11,6 +11,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #endif
+#include "base/cstr.h"
 #include "base/alloc.h"
 #include "base/bytes.h"
 #include "runtime/core/isolate.h"
@@ -264,7 +265,7 @@ static void lookup_run(void *data) {
 }
 int ms_net_resolve(const char *name, int family, uint16_t port, int64_t deadline, MsList *addresses) {
   Lookup *l = ms_alloc_zeroed(sizeof *l);
-  l->name = ms_net_cstr(ms_span_of_text(name));
+  l->name = ms_cstr_from_span(ms_span_of_text(name));
   l->family = family;
   if (port != 0) (void)snprintf(l->service, sizeof l->service, "%u", (unsigned)port);
   const int64_t left = deadline == MS_NO_DEADLINE ? -1 : deadline - ms_sched_now();
@@ -286,7 +287,7 @@ uint8_t msstd_net_network_lookup_sys(const MsObj *net, const MsString *name, int
   *err = ms_string_empty();
   if (!is_open(n)) return MS_STATUS_CLOSED;
   if (text.len == 0 || ms_span_has_byte(text, 0) || (has_max != 0 && max < 0)) return MS_STATUS_INVALID_INPUT;
-  char *host = ms_net_cstr(text);
+  char *host = ms_cstr_from_span(text);
   MsList found = {0};
   int code = ms_net_resolve(host, fam == 4 ? AF_INET : (fam == 6 ? AF_INET6 : AF_UNSPEC), 0,
                             ms_sched_deadline_after(ms_net_timeout(has_to, to)), &found);

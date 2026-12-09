@@ -21,6 +21,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 #endif
+#include "base/cstr.h"
 #include "base/alloc.h"
 #include "base/bytes.h"
 #include "runtime/core/isolate.h"
@@ -560,7 +561,7 @@ uint8_t ms_net_dial(MsSpan target, int64_t port, MsNetFilter *filter, int64_t ti
     last = unix_address(target, &addr, &len) ? connect_to((struct sockaddr *)(void *)&addr, len, deadline, &c)
                                              : UV_ENAMETOOLONG;
   } else {
-    char *host = ms_net_cstr(target);
+    char *host = ms_cstr_from_span(target);
     MsList found = {0};
     last = ms_net_resolve(host, AF_UNSPEC, (uint16_t)port, deadline, &found);
     ms_free(host);
@@ -612,7 +613,7 @@ uint8_t ms_net_bind(MsSpan target, int64_t port, uint8_t flags, MsObj **out, MsS
   if (port < 0) {
     if (!unix_address(target, &addr, &len)) return MS_STATUS_INVALID_INPUT;
     code = bind_core((struct sockaddr *)(void *)&addr, len, false, &c);
-    if (code == 0) c->path = ms_net_cstr(target);
+    if (code == 0) c->path = ms_cstr_from_span(target);
   } else {
     if (port > 65535 || !ms_net_sockaddr_from_ip(target, (uint16_t)port, (flags & 1) != 0, &addr))
       return MS_STATUS_INVALID_INPUT;
