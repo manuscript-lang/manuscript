@@ -61,7 +61,7 @@ test "contextual callbacks and inline returns" {
 	expect_equal(nested(2), 6)?
 
 	success := with_result(() => ok(4))
-	expect_equal(success, Result[Int, Error].ok(4))?
+	expect_equal(success, Result[Int].ok(4))?
 
 	propagated := with_result(
 		() => {
@@ -70,7 +70,7 @@ test "contextual callbacks and inline returns" {
 		}
 	)
 
-	expect_equal(propagated, Result[Int, Error].ok(5))?
+	expect_equal(propagated, Result[Int].ok(5))?
 
 	failed := with_result(
 		() => {
@@ -78,7 +78,7 @@ test "contextual callbacks and inline returns" {
 		}
 	)
 
-	expect_equal(failed, Result[Int, Error].error(Error("expected")))?
+	expect_equal(failed, Result[Int].error(Error("expected")))?
 
 	subtract fn(Int, Int) Int := (a, b) => a - b
 	expect_equal(subtract(7, 2), 5)?
@@ -152,7 +152,7 @@ test "contextual callbacks and inline returns" {
 // expect-formatted: \texpect_equal(nested(2), 6)?
 // expect-formatted:
 // expect-formatted: \tsuccess := with_result(() => ok(4))
-// expect-formatted: \texpect_equal(success, Result[Int, Error].ok(4))?
+// expect-formatted: \texpect_equal(success, Result[Int].ok(4))?
 // expect-formatted:
 // expect-formatted: \tpropagated := with_result(
 // expect-formatted: \t\t() => {
@@ -161,7 +161,7 @@ test "contextual callbacks and inline returns" {
 // expect-formatted: \t\t}
 // expect-formatted: \t)
 // expect-formatted:
-// expect-formatted: \texpect_equal(propagated, Result[Int, Error].ok(5))?
+// expect-formatted: \texpect_equal(propagated, Result[Int].ok(5))?
 // expect-formatted:
 // expect-formatted: \tfailed := with_result(
 // expect-formatted: \t\t() => {
@@ -169,7 +169,7 @@ test "contextual callbacks and inline returns" {
 // expect-formatted: \t\t}
 // expect-formatted: \t)
 // expect-formatted:
-// expect-formatted: \texpect_equal(failed, Result[Int, Error].error(Error("expected")))?
+// expect-formatted: \texpect_equal(failed, Result[Int].error(Error("expected")))?
 // expect-formatted:
 // expect-formatted: \tsubtract fn(Int, Int) Int := (a, b) => a - b
 // expect-formatted: \texpect_equal(subtract(7, 2), 5)?

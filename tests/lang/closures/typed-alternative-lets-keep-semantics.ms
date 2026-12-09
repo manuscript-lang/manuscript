@@ -10,7 +10,7 @@ fn halve(n Int) Int? {
 	return (n / 2)
 }
 
-fn parse(n Int) Int!Error {
+fn parse(n Int) Int! {
 	if n < 0 {
 		return error(cause: Error("negative"))
 	}

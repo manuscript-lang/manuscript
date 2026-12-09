@@ -94,7 +94,7 @@ fn greeting(name String?) String {
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-fn port(lookup Result[Int, Error]) Int {
+fn port(lookup Int!) Int {
     if value := lookup {
         return value
     }

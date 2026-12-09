@@ -17,7 +17,7 @@ Assertions return Results; `?` fails the test on error. Tests need no main. `ben
 
 ## Habits from other languages
 
-- Methods always take parentheses, even with no arguments: `xs.length()`, `name.length()`, `opt == null`; `xs.length` is a method value, not an Int. Test absence with `x == null` or `x != null`. Write `not x` (no `!x`), `f(x)?` (no `try`), `fn f() Result[Int, Error] { ... }` (no `->`), `f"\{ \}"` for literal braces in `f` text (plain `"{ }"` needs no escape), and `} else {` only after an indented `if` block.
+- Methods always take parentheses, even with no arguments: `xs.length()`, `name.length()`, `opt == null`; `xs.length` is a method value, not an Int. Test absence with `x == null` or `x != null`. Write `not x` (no `!x`), `f(x)?` (no `try`), `fn f() Int! { ... }` (no `->`), `f"\{ \}"` for literal braces in `f` text (plain `"{ }"` needs no escape), and `} else {` only after an indented `if` block.
 - Inside `{}` of an `f` string, write quotes plainly: `f"{xs.join(", ")}"`, never `\"`. `r?.abs()` unwraps the Result, then calls `abs()`; it needs a Result-returning function. In a `Void!` function a bare `return` means `return ok()`; other Result functions need `ok(value)` or `error(e)`.
 
 Each row is a shape agents wrote that fails; the right column compiles.

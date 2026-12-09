@@ -342,10 +342,8 @@ static bool arm_case(const LowerFn *fn, const Match *m, const MsArm *arm, uint32
 static MsTy payload_type(const LowerFn *fn, const Match *m, uint32_t kase, uint32_t at) {
   MsCheckProgram *p = fn->cx->program;
   const MsTyTable *types = &p->types;
-  const bool res = ms_ty_is(types, m->checked, MS_BUILTIN_Result);
-  if (res || ms_ty_is(types, m->checked, MS_BUILTIN_Nullable)) {
-    const uint32_t w = res ? kase : 0;
-    return at == 0 && ms_ty_arg_count(types, m->checked) > w ? ms_ty_args(types, m->checked)[w] : MS_TY_NONE;
+  if (ms_ty_is(types, m->checked, MS_BUILTIN_Nullable)) {
+    return at == 0 && ms_ty_arg_count(types, m->checked) > 0 ? ms_ty_args(types, m->checked)[0] : MS_TY_NONE;
   }
   const MsDef *def = ms_check_def_of(p, m->checked);
   return def != NULL && ms_ty_kind(types, m->checked) == MS_TY_ALTERNATIVE && kase < def->cases.len && at < def->cases.ptr[kase].fields.len

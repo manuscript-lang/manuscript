@@ -3,17 +3,12 @@
 // conform: origin=documentation/core-language/errors/results.md:14
 import Decimal from "@std/math/decimal.ms"
 
-enum DiscountError {
-	InvalidPrice
-	InvalidPercent
-}
-
-fn discount(price Decimal, percent Decimal) Result[Decimal, DiscountError] {
+fn discount(price Decimal, percent Decimal) Decimal! {
 	if price < 0d {
-		return error(InvalidPrice)
+		return error(Error("price must not be negative", kind: "EINVAL"))
 	}
 	if percent < 0d or percent > 100d {
-		return error(InvalidPercent)
+		return error(Error("percent must be from 0 to 100", kind: "EINVAL"))
 	}
 
 	return ok(price * (1d - percent / 100d))

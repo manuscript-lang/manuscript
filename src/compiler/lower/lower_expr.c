@@ -359,8 +359,6 @@ bool fn_return_error(LowerFn *fn, MirValue value) {
   if (!lower_result_def(fn->cx->module, fn_val_ty(fn, value), &alt) || !lower_result_def(fn->cx->module, ret, &ret_alt) ||
       fn->cx->module->alts.ptr[alt].cases[ERR_CASE].nfields == 0) return fn_fail(fn, "`try` needs a Result operand in a function that returns a Result");
   const MirTy ety = fn->cx->module->alts.ptr[alt].cases[ERR_CASE].fields[0].ty;
-  const MirTy rerr = fn->cx->module->alts.ptr[ret_alt].cases[ERR_CASE].nfields > 0 ? fn->cx->module->alts.ptr[ret_alt].cases[ERR_CASE].fields[0].ty : MIR_VOID;
-  if (ety != rerr) return fn_fail(fn, "`try` of a Result whose error type differs from the function's is not lowered yet");
   const bool drops = fn_drops(fn, ety), owned = drops && fn_fresh_owner(fn, value), borrows_out = drops && !owned && leaves == NULL && fn_returns_view(fn);
   const MirValue variant = drops && !owned ? fn_view_owner(fn, value) : MIR_NONE;
   if (variant != MIR_NONE) {

@@ -37,10 +37,6 @@ type Item {
 	name String
 }
 
-type Fail {
-	code Int
-}
-
 type P {
 	x, y, vx, vy Int
 }
@@ -141,12 +137,12 @@ fn word_map(n Int) Int {
 	return (m.length().to_int() or 0) + m.get_or("word7", 0)
 }
 
-fn check(i Int) Result[Int, Fail] {
-	if i % 1000 == 999 { return error(Fail(i)) }
+fn check(i Int) Int! {
+	if i % 1000 == 999 { return error(Error("check failed")) }
 	return ok(i)
 }
 
-fn step(i Int) Result[Int, Fail] {
+fn step(i Int) Int! {
 	v := check(i)?
 	return ok(v + 1)
 }

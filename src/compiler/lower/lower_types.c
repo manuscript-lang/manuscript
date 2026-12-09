@@ -810,7 +810,9 @@ static MirValue apply_conversion(LowerFn *fn, const MsExpr *expr, const MsConver
       return fn_val_drops(fn, value) && !fn_fresh_owner(fn, value) ? mir_b_opt_view(&fn->b, value, to) : fn_opt_some(fn, value, to);
     }
     const MsRef *ref = expr->kind == MS_E_NAME || expr->kind == MS_E_MEMBER ? ms_facts_ref(fn->facts, expr->id) : NULL;
-    const bool kept = ref != NULL && ref->kind != MS_REF_CASE && ref->kind != MS_REF_TYPE && ms_facts_use(fn->facts, expr->id) != MS_USE_MOVE;
+    /* A constant has no binding that keeps the value: a moving read already holds its own fresh copy of the static data. */
+    const bool kept = ref != NULL && ref->kind != MS_REF_CASE && ref->kind != MS_REF_TYPE && ref->kind != MS_REF_CONSTANT &&
+                      ms_facts_use(fn->facts, expr->id) != MS_USE_MOVE;
     if (!fn_val_drops(fn, value) || (!kept && fn_fresh_owner(fn, value))) return fn_opt_some(fn, value, to);
     return mir_ty_opt_boxed(fn->cx->module, fn_val_ty(fn, value)) ? mir_b_emit1(&fn->b, MOP_Conv, value_cell(fn, value), mir_imm_none(), to) : mir_b_opt_view(&fn->b, value, to);
   }

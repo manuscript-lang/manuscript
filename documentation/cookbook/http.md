@@ -19,7 +19,7 @@ import (
     arguments from "@std/os/env.ms",
 )
 
-fn run() Result[Void, Error] {
+fn run() Void! {
     url := ok_or(arguments().first(), Error("missing URL", kind: "EINVAL"))?
     response := fetch(url, FetchOptions(max_response_bytes: 1048576)).wait()?
     response.check_status()?

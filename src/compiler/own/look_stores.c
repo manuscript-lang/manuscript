@@ -608,10 +608,8 @@ static void cl_visit_stmt(void *ctx, const MsStmt *stmt) {
 
 static MsTy bound_type(const Closers *pass, MsTy scrutinee, uint32_t kase, uint32_t at) {
   const MsTyTable *types = &pass->program->types;
-  const bool result = ms_ty_is(types, scrutinee, MS_BUILTIN_Result);
-  if (result || ms_ty_is(types, scrutinee, MS_BUILTIN_Nullable)) {
-    const uint32_t which = result ? kase : 0;
-    return at == 0 && ms_ty_arg_count(types, scrutinee) > which ? ms_ty_args(types, scrutinee)[which] : MS_TY_NONE;
+  if (ms_ty_is(types, scrutinee, MS_BUILTIN_Nullable)) {
+    return at == 0 && ms_ty_arg_count(types, scrutinee) > 0 ? ms_ty_args(types, scrutinee)[0] : MS_TY_NONE;
   }
   const MsDef *def = ms_check_def_of(pass->program, scrutinee);
   if (def == NULL || ms_ty_kind(types, scrutinee) != MS_TY_ALTERNATIVE || kase >= def->cases.len ||

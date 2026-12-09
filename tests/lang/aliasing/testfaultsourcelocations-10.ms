@@ -3,7 +3,7 @@
 // conform: origin=tests/e2e/fault_locations_test.go:98 TestFaultSourceLocations
 
 export fn main() Int {
-	value Int!Error := ok(0)
+	value Int! := ok(0)
 	extract := value.err
 	return extract().text.scalar_length()
 }

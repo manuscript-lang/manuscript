@@ -6,7 +6,7 @@ import (
 	write_file from "@std/os/fs.ms",
 )
 
-fn run() Result[Void, Error] {
+fn run() Void! {
 	path := ok_or(arguments().first(), Error("invalid input", kind: "EINVAL"))?
 	return write_file(path, "saved notes\n", replace: false).wait()
 }

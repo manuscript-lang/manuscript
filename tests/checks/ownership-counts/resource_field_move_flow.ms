@@ -48,20 +48,16 @@ type Room {
 	first, second Door
 }
 
-type Oops {
-	why String
-}
-
 fn say(s String) Void {
 	stdout().write(f"{s}\n").get()
 }
 
-fn check(fail Bool) Int!Oops {
-	if fail { return error(Oops("no")) }
+fn check(fail Bool) Int! {
+	if fail { return error(Error("no")) }
 	return ok(1)
 }
 
-fn after_move(move r Room, fail Bool) List[Door]!Oops {
+fn after_move(move r Room, fail Bool) List[Door]! {
 	var xs List[Door] = []
 	xs.append(r.first)
 	void check(fail)?
@@ -69,7 +65,7 @@ fn after_move(move r Room, fail Bool) List[Door]!Oops {
 	return ok(xs)
 }
 
-fn before_move(move r Room, fail Bool) List[Door]!Oops {
+fn before_move(move r Room, fail Bool) List[Door]! {
 	void check(fail)?
 
 	var xs List[Door] = []

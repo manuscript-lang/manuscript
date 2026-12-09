@@ -141,7 +141,7 @@ bench "regex.cardinality.whole.empty_matches" {
 
 bench "regex.cardinality.whole.over_limit" {
 	out := fixture.re_9.capture_all(fixture.text_9, 1)
-	expected Result[List[List[String]], Error] := error(
+	expected List[List[String]]! := error(
 		Error("regular expression: limit exceeded", kind: "EOVERFLOW")
 	)
 	expect_equal(out, expected)?

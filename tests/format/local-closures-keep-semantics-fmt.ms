@@ -41,13 +41,13 @@ fn lookup(limit Int) Int {
 fn parse(text String) Int!Error {
 	guard := fn(number Int) Int!Error {
 		if number < 0 {
-			return Result[Int, Error].error(Error("negative"))
+			return Result[Int].error(Error("negative"))
 		}
-		return Result[Int, Error].ok(number)
+		return Result[Int].ok(number)
 	}
 
 	checked := guard(number: text.length())?
-	return Result[Int, Error].ok(checked + 1)
+	return Result[Int].ok(checked + 1)
 }
 
 fn labels(prefix String) String {
@@ -74,7 +74,7 @@ fn nested(n Int) Int {
 test "local closures" {
 	expect_true((bump(factor: 3) == 105))?
 	expect_true((lookup(limit: 3) == 0 + 2 + 4 + 100 + 100))?
-	expect_true((parse(text: "abc") == Result[Int, Error].ok(4)))?
+	expect_true((parse(text: "abc") == Result[Int].ok(4)))?
 	expect_true((labels(prefix: ">") == ">a-b"))?
 	expect_true((reordered() == 5))?
 	expect_true((passed().length() == 3 and passed()[2] == 6))?
@@ -121,13 +121,13 @@ test "local closures" {
 // expect-formatted: fn parse(text String) Int! {
 // expect-formatted: \tguard := fn(number Int) Int! {
 // expect-formatted: \t\tif number < 0 {
-// expect-formatted: \t\t\treturn Result[Int, Error].error(Error("negative"))
+// expect-formatted: \t\t\treturn Result[Int].error(Error("negative"))
 // expect-formatted: \t\t}
-// expect-formatted: \t\treturn Result[Int, Error].ok(number)
+// expect-formatted: \t\treturn Result[Int].ok(number)
 // expect-formatted: \t}
 // expect-formatted:
 // expect-formatted: \tchecked := guard(number: text.length())?
-// expect-formatted: \treturn Result[Int, Error].ok(checked + 1)
+// expect-formatted: \treturn Result[Int].ok(checked + 1)
 // expect-formatted: }
 // expect-formatted:
 // expect-formatted: fn labels(prefix String) String {
@@ -154,7 +154,7 @@ test "local closures" {
 // expect-formatted: test "local closures" {
 // expect-formatted: \texpect_true((bump(factor: 3) == 105))?
 // expect-formatted: \texpect_true((lookup(limit: 3) == 0 + 2 + 4 + 100 + 100))?
-// expect-formatted: \texpect_true((parse(text: "abc") == Result[Int, Error].ok(4)))?
+// expect-formatted: \texpect_true((parse(text: "abc") == Result[Int].ok(4)))?
 // expect-formatted: \texpect_true((labels(prefix: ">") == ">a-b"))?
 // expect-formatted: \texpect_true((reordered() == 5))?
 // expect-formatted: \texpect_true((passed().length() == 3 and passed()[2] == 6))?

@@ -68,7 +68,7 @@ fn edited(compiler, build_type, output, file String) Float! {
 	return seconds
 }
 
-fn sample(compiler, build_type, output String) Result[List[Float], Error] {
+fn sample(compiler, build_type, output String) List[Float]! {
 	void remove("tools/ms1/.ms-cache", recursive: true)
 	void remove("tools/ms1/cli/.ms-cache", recursive: true)
 

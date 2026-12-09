@@ -288,7 +288,7 @@ fn resolve_name(files List[Parsed], at Int, name String, known Set[String]) Stri
 	return ""
 }
 
-// `Result[T, Error]` as the checker shows it: `T!`.
+// `T!` as the checker shows it: `T!`.
 fn shown_type(text String) String {
 	if not text.starts_with("Result[") or not text.ends_with(", Error]") {
 		return text.clone()

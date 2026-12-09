@@ -3,9 +3,9 @@
 // conform: origin=tests/e2e/testdata/accept/contextual-generics.ms
 import expect_equal, expect_false from "@std/test/test.ms"
 
-fn fail[T](move message String) T!Error => error(Error(message))
+fn fail[T](move message String) T! => error(Error(message))
 
-fn fail_cause[T, E](move cause E) T!E => error(cause)
+fn fail_cause[T](move cause Error) T! => error(cause)
 
 fn absent[T]() T? => null
 
@@ -21,7 +21,7 @@ type Failure {
 
 fn failure_error(cause Failure) Error => Error(cause.detail.clone())
 
-fn first() List[Int]!Error => fail("empty")
+fn first() List[Int]! => fail("empty")
 
 fn failed() Int! => fail_cause(failure_error(Failure("domain")))
 
@@ -44,7 +44,7 @@ fn combine[T](var events Events, hold first T?, second T?) &T? {
 }
 
 test "expected generic results preserve behavior and call order" {
-	result List[Int]!Error := first()
+	result List[Int]! := first()
 	expect_false(result.is_ok())?
 	expect_equal(result.err().message, "empty")?
 

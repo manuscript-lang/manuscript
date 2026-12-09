@@ -39,7 +39,7 @@ import (
     arguments from "@std/os/env.ms",
 )
 
-fn run() Result[Void, Error] {
+fn run() Void! {
     for name in arguments() {
         stdout().write(f"Hello, {name}!\n")?
     }
@@ -77,7 +77,7 @@ type Greeting {
     times Int
 }
 
-fn greet(options Greeting) Result[Int, Error] {
+fn greet(options Greeting) Int! {
     for round in 0..options.times {
         stdout().write(f"Hello, {options.name}!\n")?
     }

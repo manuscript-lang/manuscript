@@ -346,7 +346,7 @@ fn load_hir_for(path String, tests Bool) HirModule! {
 
 type JsonBuildResult {
 	// Non-ok when lowering, codegen, or linking failed (`build_error`).
-	built Result[Void, Error]
+	built Void!
 	// Non-null when loading or type/ownership checking failed (`compile_error`).
 	compile_failed CheckedInput? = null
 }
@@ -755,7 +755,7 @@ fn build_unit(
 			if report and use_cache { note("cache: 0 hit, 1 miss") }
 			report_time_step(report, "object", mark)
 
-			var linked Result[Void, Error] = ok(void)
+			var linked Void! = ok(void)
 
 			if stored != null {
 				linked = link_object_files(
@@ -1066,7 +1066,7 @@ fn build_unit(
 		if report and use_cache { note("cache: 0 hit, 1 miss") }
 		report_time_step(report, "object", mark)
 
-		var linked Result[Void, Error] = ok(void)
+		var linked Void! = ok(void)
 
 		if stored != null {
 			linked = link_object_files(
@@ -1693,7 +1693,7 @@ fn cmd_build(options BuildOptions) Int {
 		"program"
 	}
 	absolute := absolute_path(out_path)
-	var built Result[Void, Error] = ok(void)
+	var built Void! = ok(void)
 
 	if options.json {
 		res := build_file_json(
@@ -1879,7 +1879,7 @@ fn cmd_run_inner(options RunFlags) Int {
 
 	folder := tmp_res.get()
 	bin := scratch_program(folder.path)
-	var built Result[Void, Error] = ok(void)
+	var built Void! = ok(void)
 
 	if options.json {
 		res := build_file_json(

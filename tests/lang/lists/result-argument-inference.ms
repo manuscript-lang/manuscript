@@ -6,21 +6,17 @@ import (
 	expect_equal, expect_false, fail from "@std/test/test.ms",
 )
 
-type Failure {
-	code Int
-}
-
-fn erase[T, E](hold r Result[T, E]) &Result[T, E] => r
+fn erase[T](hold r T!) &T! => r
 
 fn optional[T Clonable](
 	r T!?
 ) T! => (r or panic("called get() on null")).clone()
 
-fn same[T, E](hold r T!E) &T!E => r
+fn same[T](hold r T!) &T! => r
 
-fn both[T, E](cause E, hold r T!E) &T!E => r
+fn both[T](cause Error, hold r T!) &T! => r
 
-fn number() Int!Failure => ok(7)
+fn number() Int! => ok(7)
 
 type Events {
 	values List[Int]
@@ -46,10 +42,10 @@ fn ordered[T](
 	return first
 }
 
-test "infer success and error types from Result arguments" {
+test "infer the success type from Result arguments" {
 	r Int! := error(Error("eleven", kind: "EBADMSG"))
 	inferred := erase(r)
-	explicit := erase[Int, Error](r)
+	explicit := erase[Int](r)
 	wrapped := optional(r)
 	known := Error("five")
 	inferred_from_known := both(known, r)
@@ -65,22 +61,22 @@ test "infer success and error types from Result arguments" {
 		expect_equal(value.err().kind, "EBADMSG")?
 	}
 
-	generic Result[Int, Failure] := error(Failure(31))
+	generic Int! := error(Error("thirty-one", kind: "E31"))
 	failed := erase(generic)
 	expect_false(not failed.is_error())?
-	expect_equal(failed.err().code, 31)?
+	expect_equal(failed.err().kind, "E31")?
 }
 
-test "nested success preserves its domain and inferred errors remain exact" {
-	inner Int!Failure := error(Failure(41))
-	outer Result[Int!Failure, Failure] := ok(inner.clone())
+test "a nested Result keeps its inner error" {
+	inner Int! := error(Error("forty-one", kind: "E41"))
+	outer Int!! := ok(inner.clone())
 	value := erase(outer).get()
 	expect_false(not value.is_error())?
-	expect_equal(value.err().code, 41)?
+	expect_equal(value.err().kind, "E41")?
 
 	exact := same(inner)
 	expect_false(not exact.is_error())?
-	expect_equal(exact.err().code, 41)?
+	expect_equal(exact.err().kind, "E41")?
 
 	if seven := erase(number()) {
 		expect_equal(seven, 7)?

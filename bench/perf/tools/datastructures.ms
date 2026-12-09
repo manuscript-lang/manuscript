@@ -17,7 +17,7 @@ import (
 	run_trials from "./trials.ms",
 )
 
-fn run(work String, n Int) Result[String, Error] {
+fn run(work String, n Int) String! {
 	here := "bench/perf/datastructures"
 	for dir in ["go", "ms"] {
 		copy(

@@ -21,12 +21,12 @@ fn move State.close() Void! {
 	void write_file(self.marker, "closed", true).wait()
 }
 
-fn operation(var state State, fail Bool) Void!Failure {
+fn operation(var state State, fail Bool) Void! {
 	state.calls += 1
 	if fail { return error(Failure(42)) }
 }
 
-fn exact(move state State, fail Bool) String!Failure {
+fn exact(move state State, fail Bool) String! {
 	resource := state
 	var work = State(resource.calls, resource.marker.clone())
 	operation(work, fail)?
@@ -74,7 +74,7 @@ test "standalone converts? errors explicitly at Error boundaries" {
 }
 
 test "standalone in? closure returns from that closure" {
-	callback := fn() Void!Failure {
+	callback := fn() Void! {
 		var inner = State(0, "")
 		if true { operation(inner, fail: true)? }
 		return ok()

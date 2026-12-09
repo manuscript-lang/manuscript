@@ -10,5 +10,5 @@ export type Item {
 	value Int
 }
 
-export fn fail() Int!Failure => error(Failure.Denied("denied"))
+export fn fail() Failure => Failure.Denied("denied")
 // expect-exit: 0

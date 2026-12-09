@@ -110,13 +110,13 @@ fn failed(display, message String) FmtFileOutcome {
 
 // The source with its redundant argument labels dropped, or the message saying why that
 // needs checked source.
-fn dropped_labels(path, display, source String) Result[String, String] {
+fn dropped_labels(path, display, source String) String! {
 	graph := load_project(path)
-	if graph.is_error() { return error(f"{display}: {graph.err().message}") }
+	if graph.is_error() { return error(Error(f"{display}: {graph.err().message}")) }
 
 	hir := check_project_hir(graph.get())
 	if not hir.diags.is_empty() {
-		return error(format_drop_labels_error(display, source, hir.diags))
+		return error(Error(format_drop_labels_error(display, source, hir.diags)))
 	}
 
 	return ok(drop_redundant_labels(hir, source))
@@ -133,7 +133,7 @@ fn fmt_one(path, display String, check, drop_labels Bool) FmtFileOutcome {
 	if drop_labels {
 		dropped := dropped_labels(path, display, source)
 
-		if dropped.is_error() { problem = dropped.err() } else { input = dropped.get() }
+		if dropped.is_error() { problem = dropped.err().message.clone() } else { input = dropped.get() }
 	}
 
 	outcome := format_file_outcome(

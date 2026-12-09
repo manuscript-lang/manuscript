@@ -81,12 +81,6 @@ static void append_signature(const MsCheckProgram *program, MsTy ty, MsStrBuild 
   ms_strbuild_append_text(out, ") ");
   ms_strbuild_append_text(out, ms_ty_result_ref(types, ty) ? "&" : "");
   const MsTy result = ms_ty_result(types, ty);
-  if (ms_ty_is(types, result, MS_BUILTIN_Result) && ms_ty_arg_count(types, result) == 2 &&
-      ms_ty_is(types, ms_ty_args(types, result)[1], MS_BUILTIN_Error)) {
-    ms_ty_show(out, program->names, types, ms_ty_args(types, result)[0]);
-    ms_strbuild_append_byte(out, '!');
-    return;
-  }
   ms_ty_show(out, program->names, types, result);
 }
 

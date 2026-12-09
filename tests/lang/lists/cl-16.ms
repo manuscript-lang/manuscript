@@ -7,14 +7,14 @@ type Input {
 	names List[String?]
 }
 
-fn outcome_value(move outcome Int!Error) Int {
+fn outcome_value(move outcome Int!) Int {
 	return outcome.get_or(-1)
 }
 
 test "data constructor context" {
 	void Input([null, "Ada"])
-	success Int!Error := ok(3)
-	failure Int!Error := error(Error("unavailable"))
+	success Int! := ok(3)
+	failure Int! := error(Error("unavailable"))
 	absent Int? := null
 	void absent
 	nested List[List[Int]] := [[], [1]]

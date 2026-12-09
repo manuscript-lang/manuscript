@@ -32,11 +32,11 @@ fn csv_explicit() CsvOptions => CsvOptions(",", "\n")
 
 fn csv_omitted() CsvOptions => CsvOptions()
 
-fn command_explicit() Result[CommandOutput, Error] {
+fn command_explicit() CommandOutput! {
 	return run("", [], RunOptions(input: "".to_bytes())).wait()
 }
 
-fn command_omitted() Result[CommandOutput, Error] {
+fn command_omitted() CommandOutput! {
 	return run("", []).wait()
 }
 
@@ -44,11 +44,11 @@ fn command_bind() fn(String, List[String], RunOptions) Promise[CommandOutput] {
 	return run
 }
 
-fn filesystem_explicit(data Bytes) Result[Void, Error] {
+fn filesystem_explicit(data Bytes) Void! {
 	return write_file("", data, false).wait()
 }
 
-fn filesystem_omitted(data Bytes) Result[Void, Error] {
+fn filesystem_omitted(data Bytes) Void! {
 	return write_file("", data).wait()
 }
 

@@ -5,19 +5,15 @@ import (
 	expect_equal, expect_false, fail from "@std/test/test.ms",
 )
 
-type Failure {
-	message_text String
-}
-
 fn success() Int?! {
 	return ok(7)
 }
 
-fn failure() Int!Failure {
-	return error(Failure("failed"))
+fn failure() Int! {
+	return error(Error("failed", kind: "EINVAL"))
 }
 
-fn propagated() Int!Failure {
+fn propagated() Int! {
 	return ok(failure()?)
 }
 
@@ -38,10 +34,10 @@ test "prelude cases and optional methods need no imports" {
 	expect_equal(value or panic("called get() on null"), 7)?
 }
 
-test "try forwards an error of the same type unchanged" {
+test "try forwards an error unchanged" {
 	outcome := propagated()
 	expect_false(not outcome.is_error())?
-	expect_equal(outcome.err().message_text, "failed")?
+	expect_equal(outcome.err(), Error("failed", kind: "EINVAL"))?
 }
 
 test "Error is a record with a message, a kind and details" {

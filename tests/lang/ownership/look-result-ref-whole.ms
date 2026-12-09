@@ -1,14 +1,10 @@
 // conform: tags=ownership,try-result
 // conform: phase=run
-type Bad {
-	why String
-}
-
 type Row {
 	name String
 }
 
-fn relay(hold result Row!Bad) &Row!Bad {
+fn relay(hold result Row!) &Row! {
 	return result
 }
 

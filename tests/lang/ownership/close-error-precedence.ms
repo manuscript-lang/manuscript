@@ -72,7 +72,7 @@ fn handled(log String) Int! {
 	return ok(77)
 }
 
-fn nested_success(log String) Result[Int!, Error] {
+fn nested_success(log String) Int!! {
 	_first := Failing(log.clone(), 1)
 	return ok(error(Error("inner error", kind: "EINNER")))
 }
@@ -185,26 +185,9 @@ fn forward_error(log String, source Int!) String! {
 	return mixed_error(source)
 }
 
-fn generic_error[E](log String, move cause E) Int!E {
+fn generic_error(log String, move cause Error) Int! {
 	_resource := Failing(log.clone(), 1)
 	return error(cause)
-}
-
-type Domain {
-	code Int
-	label String
-}
-
-fn custom(log String, fail Bool) Int!Domain {
-	_resource := Failing(log.clone(), 1)
-	if fail { return error(Domain(73, "custom body")) }
-
-	return ok(77)
-}
-
-fn borrowed_custom(log String, cause Domain) Int!Domain {
-	_resource := Failing(log.clone(), 1)
-	return error(cause.clone())
 }
 
 fn inner_close(log String, cause Error) Int! {
@@ -262,41 +245,12 @@ test "a forwarded borrowed error is preserved across a failing close" {
 	expect_equal(events(log), "close 1\n")?
 }
 
-test "generic errors retain their fields across a failing close" {
+test "a moved-in error retains its fields across a failing close" {
 	dir := expect_ok(temporary("close-generic-error-"))?
 	log := f"{dir.path()}/events"
 	cause := expect_error(generic_error(log, Error("generic body", kind: "EGENERIC")))?
 	expect_equal(cause.message, "generic body")?
 	expect_equal(cause.kind, "EGENERIC")?
-	expect_equal(events(log), "close 1\n")?
-}
-
-test "a pending custom error survives an incompatible close error" {
-	dir := expect_ok(temporary("close-custom-error-"))?
-	log := f"{dir.path()}/events"
-	cause := expect_error(custom(log, true))?
-	expect_equal(cause.code, 73)?
-	expect_equal(cause.label, "custom body")?
-	expect_equal(events(log), "close 1\n")?
-}
-
-test "a pending borrowed custom error retains the caller value" {
-	dir := expect_ok(temporary("close-custom-borrowed-"))?
-	log := f"{dir.path()}/events"
-	original := Domain(74, "borrowed custom")
-	cause := expect_error(borrowed_custom(log, original))?
-	expect_equal(cause.code, 74)?
-	expect_equal(cause.label, "borrowed custom")?
-	expect_equal(original.label, "borrowed custom")?
-	expect_equal(events(log), "close 1\n")?
-}
-
-test "an incompatible close error still faults after pending success" {
-	dir := expect_ok(temporary("close-custom-success-"))?
-	log := f"{dir.path()}/events"
-	work := promise(() => ok(custom(log, false)))
-	cause := expect_error(work.wait())?
-	expect_equal(cause.kind, "EIO")?
 	expect_equal(events(log), "close 1\n")?
 }
 
@@ -432,18 +386,6 @@ test "a generic propagating closer consumes its whole Result without a forbidden
 	expect_equal(events(log), "close 1\n")?
 }
 
-fn resource_domain_error(log String) Bool {
-	result := generic_error(log, Failing(log.clone(), 2, fail: false))
-	return result.is_error()
-}
-
-test "a generic resource error stays owned and closes exactly once" {
-	dir := expect_ok(temporary("close-resource-error-"))?
-	log := f"{dir.path()}/events"
-	expect_equal(resource_domain_error(log), true)?
-	expect_equal(events(log), "close 1\nclose 2\n")?
-}
-
 fn moved_holder_result[T](log String, hold source T!) &T! {
 	resource := Failing(log.clone(), 1, fail: false)
 	_holder := Holder(resource)
@@ -576,4 +518,4 @@ test "a try exit before replacement still closes the old resource" {
 	expect_equal(events(log), "close 1\n")?
 }
 // expect-exit: 0
-// expect-tests: passed=31 failed=0
+// expect-tests: passed=27 failed=0

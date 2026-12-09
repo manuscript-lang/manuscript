@@ -5,13 +5,13 @@ weight = 2
 
 # Error propagation with ?
 
-A postfix `expression?` unwraps `ok`; on `error` it returns that error from the enclosing function, which must return a compatible `Result`. Because it is written after the call, nested calls need no leading keyword.
+A postfix `expression?` unwraps `ok`; on `error` it returns that error from the enclosing function, which must return a result. Because it is written after the call, nested calls need no leading keyword.
 
-The following continues the `discount` and `DiscountError` declarations in [expected failures](results.md):
+The following continues the `discount` declaration in [expected failures](results.md):
 
-<!-- manuscript-example: {"mode":"fragment","context":"import Decimal from \"@std/math/decimal.ms\"\n\ntype DiscountError {\n    reason String\n}\n\nfn discount(price Decimal, percent Decimal) Result[Decimal, DiscountError] {\n    return ok(price)\n}","given":[]} -->
+<!-- manuscript-example: {"mode":"fragment","context":"import Decimal from \"@std/math/decimal.ms\"\n\nfn discount(price Decimal, percent Decimal) Decimal! {\n    return ok(price)\n}","given":[]} -->
 ```manuscript
-fn discounted_label(price, percent Decimal) Result[String, DiscountError] {
+fn discounted_label(price, percent Decimal) String! {
     value := discount(price, percent)?
     return ok(f"Discounted price: {value}")
 }
@@ -27,9 +27,9 @@ fn discounted_label(price, percent Decimal) Result[String, DiscountError] {
 
 ## Success and failure paths
 
-On `ok`, `value` holds the `Decimal`. On `error`, the function returns that error immediately. Success types may differ (decimal versus text); the error type is forwarded unchanged.
+On `ok`, `value` holds the `Decimal`. On `error`, the function returns that error immediately. Success types may differ (decimal versus text); the error is passed up unchanged.
 
-`Result[Void, E]` can be propagated as a statement. Save this complete test as `ready_test.ms` and run `ms test ready_test.ms`:
+`Void!` can be propagated as a statement. Save this complete test as `ready_test.ms` and run `ms test ready_test.ms`:
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
@@ -55,20 +55,17 @@ Standalone `call()?` requires a `Void` success. Otherwise bind it (`name := call
 
 Omitting `?` discards the Result, which the checker rejects. To ignore it deliberately, use [`void`](results.md#discarding-a-result).
 
-## Error compatibility
+## Where `?` is allowed
 
-`?` requires the operand's error type to be the enclosing function's error type.
+Every result fails with an `Error`, so `?` on a `T!` works in any function that returns a `U!`.
 
-- `Result[T, E]` can become `Result[U, E]` for the same `E`. `Error` has no special conversion: it is an ordinary type.
-- The original error and its fields pass through unchanged.
-- Different error types need an explicit translation, for example [`map_error`](results.md#converting-a-domain-error-to-error) or [pattern matching](../control-flow/pattern-matching.md).
+- The original error and its fields pass through unchanged. To change it on the way, use [`map_error`](results.md#adding-context-to-an-error).
 - The operand is evaluated once. `operation()? + 1` means `(operation()?) + 1`.
 - Inside an anonymous function, `?` returns from that function.
 
 The compiler rejects `?` when:
 
 - its expression is not a Result or a nullable;
-- its error type differs from the function's;
 - the enclosing function or test returns Void and the operand is a Result (a `Void` function may use `?` on a nullable);
 - the operand is a nullable and the function returns neither a nullable nor `Void` (a test returns a Result, so `?` in a test applies to Results only).
 

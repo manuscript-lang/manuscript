@@ -2,7 +2,7 @@
 // conform: phase=check
 import panic from "@std/core.ms"
 
-fn work(value Int?) Result[Int, Error] {
+fn work(value Int?) Int! {
 	return ok(value: value or panic("called get() on null"))
 }
 // expect-exit: 0

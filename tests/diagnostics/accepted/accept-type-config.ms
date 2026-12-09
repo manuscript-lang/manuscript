@@ -1,6 +1,6 @@
 // conform: tags=diagnostics
 // conform: phase=check
 type Config {
-	value Result[Result[Int, Error], Error]
+	value Int!!
 }
 // expect-exit: 0

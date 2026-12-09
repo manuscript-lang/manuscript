@@ -23,7 +23,7 @@ fn move Tag.close() Void! {
 	append_file(tag_log(self.id)?, "closed,").wait()?
 }
 
-fn success(id Int) Tag!Int {
+fn success(id Int) Tag! {
 	return ok(Tag(id))
 }
 

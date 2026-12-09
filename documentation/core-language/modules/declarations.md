@@ -42,7 +42,7 @@ Declaration order does not matter: names and signatures are collected before bod
 
 The intrinsic core type names are `Bool`, `Int`, `Float`, `String`, `Void`, and `Never`. The standard interfaces `Equal`, `Comparable`, `Hashable`, and `Clonable` also have fixed identities in the prelude. Declarations, imports, and type parameters cannot redefine these. A local may reuse a module-level name, but it cannot shadow another local or parameter; see [scope and shadowing](../basics/bindings.md#scope-and-shadowing). A value name cannot be used as a type.
 
-Prelude declarations: `nullable`, `Result`, `Error`, `List`, `Map`, `Set`, `ListEntry`, `MapEntry`, `print`, `ok_or`, and `null`, `ok`, `error`. A present optional is a plain value in a `T?` position; there is no `some(...)` constructor. Qualify a Result case when its types need context, for example `Result[Int, Error].ok(3)`. A module declaration or import reusing a prelude name is rejected ("reuses a prelude name"); locals, parameters, and type parameters may shadow them.
+Prelude declarations: `nullable`, `Result`, `Error`, `List`, `Map`, `Set`, `ListEntry`, `MapEntry`, `print`, `ok_or`, and `null`, `ok`, `error`. A present optional is a plain value in a `T?` position; there is no `some(...)` constructor. Qualify a Result case when its types need context, for example `Result[Int].ok(3)`. A module declaration or import reusing a prelude name is rejected ("reuses a prelude name"); locals, parameters, and type parameters may shadow them.
 
 An explicit import of a prelude declaration, including `Equal` and `Hashable`, is rejected with `MS2003`; remove the import. Other exports of the same standard modules, such as collection builders, still need explicit imports.
 

@@ -14,7 +14,7 @@ fn make_escaping(prefix Int32, move wide NineI32) fn() Int32 {
 	return fn() Int32 => return prefix + wide.a + wide.i
 }
 
-fn check_wide(prefix Int32) Result[Void, Error] {
+fn check_wide(prefix Int32) Void! {
 	wide := NineI32(1, 2, 3, 4, 5, 6, 7, 8, 9)
 
 	// Non-escaping framed closure (MOP_Slot(64)):

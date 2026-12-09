@@ -11,14 +11,14 @@ Generics let one function or data type work with several concrete types while ke
 List[String]
 Map[String, Int]
 String?
-Result[Decimal, DiscountError]
+Decimal!
 ```
 
 ## Bounds
 
 Declare parameters as `[T, U]` with bounds such as `T Equal` or `T Read & Closeable`. A bound must resolve to an interface. Parameters are in scope in their bounds: `T Converter[T]` is valid, and a parameter cannot be its own bound.
 
-Don't name a parameter `Error`; use `E`. `Error` is a type, not an interface or a bound. Use it directly when a helper needs its `message`, `kind`, or `details`.
+Don't name a type parameter `Error`. `Error` is a type, not an interface or a bound. Use it directly when a helper needs its `message`, `kind`, or `details`.
 
 | Bound | Required property |
 | --- | --- |
@@ -131,13 +131,13 @@ The expected result (return type, annotation, field, argument, or callback) fill
 
 <!-- manuscript-example: {"mode":"fragment","given":[]} -->
 ```manuscript
-fn fail[T](move message String) Result[T, Error] => error(Error(message))
+fn fail[T](move message String) T! => error(Error(message))
 
-fn first() Result[Int, Error] => fail("empty")  // T = Int
-failed Result[Int, Error] := fail("empty")
+fn first() Int! => fail("empty")  // T = Int
+failed Int! := fail("empty")
 ```
 
-Matching adds no numeric conversions, interface conversions, or `nullable` wrapping. Error types, success types, and nullable or collection applications must match exactly. Inferred function types lose default-argument omission.
+Matching adds no numeric conversions, interface conversions, or `nullable` wrapping. Success types, and nullable or collection applications must match exactly. Inferred function types lose default-argument omission.
 
 Empty lists, `null`, and similar expressions give no evidence of their own; once other evidence fixes the parameters, the substituted types give them context. For a standard `T?` parameter, inference first matches an existing optional, then a plain payload ([optional arguments](optionals.md#passing-optional-arguments)). Evaluation order is unchanged.
 

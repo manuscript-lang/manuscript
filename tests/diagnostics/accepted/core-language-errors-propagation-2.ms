@@ -2,9 +2,9 @@
 // conform: phase=check,parse
 // conform: origin=documentation/core-language/errors/propagation.md:24
 
-fn prepare() Result[Void, Error] => ok()
+fn prepare() Void! => ok()
 
-fn ready_label() Result[String, Error] {
+fn ready_label() String! {
 	prepare()?
 	return ok("ready")
 }

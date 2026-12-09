@@ -42,7 +42,7 @@ test "a scalar collection lend leaves its owner alive" {
 }
 
 fn owned_result() Void {
-	value Marker!Int := ok(Marker(3))
+	value Marker! := ok(Marker(3))
 	void value.get().id
 }
 

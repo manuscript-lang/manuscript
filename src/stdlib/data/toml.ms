@@ -87,9 +87,7 @@ fn scalar_value(value Scalar) TomlValue {
 	}
 }
 
-fn table_value(
-	doc Document, id, depth UInt, var budget Budget
-) Result[TomlValue, Error] {
+fn table_value(doc Document, id, depth UInt, var budget Budget) TomlValue! {
 	var entries = Map[String, TomlValue]()
 	for entry in doc.entries[id] {
 		entries.add(
@@ -101,15 +99,13 @@ fn table_value(
 
 fn array_value(
 	doc Document, values List[Node], depth UInt, var budget Budget
-) Result[TomlValue, Error] {
+) TomlValue! {
 	var result List[TomlValue] = []
 	for value in values { result.append(materialize(doc, value, (depth + 1), budget)?) }
 	return ok(TomlValue.ArrayValue(result))
 }
 
-fn table_array_value(
-	doc Document, slot, depth UInt, var budget Budget
-) Result[TomlValue, Error] {
+fn table_array_value(doc Document, slot, depth UInt, var budget Budget) TomlValue! {
 	var result List[TomlValue] = []
 	for id in doc.arrays[slot] {
 		result.append(materialize(doc, Node.TableNode(id), (depth + 1), budget)?)

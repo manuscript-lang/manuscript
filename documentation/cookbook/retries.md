@@ -44,12 +44,12 @@ ms run retry.ms
 
 ## Stop calling a failing dependency
 
-Save as `breaker.ms`. After `threshold` failures in a row the circuit opens, and calls fail at once with `Open` instead of waiting on a dependency that is down. After `cooldown`, one call is let through to test it.
+Save as `breaker.ms`. After `threshold` failures in a row the circuit opens, and calls fail at once with an error of kind `CIRCUIT_OPEN` instead of waiting on a dependency that is down. After `cooldown`, one call is let through to test it.
 
 <!-- manuscript-example: {"mode":"run","stdout":"failed: down\nfailed: down\nopen: call skipped\n"} -->
 ```manuscript
 import (
-    CircuitBreaker, CircuitError from "@std/concurrency/resilience.ms",
+    CIRCUIT_OPEN, CircuitBreaker from "@std/concurrency/resilience.ms",
     seconds from "@std/time.ms",
 )
 
@@ -63,9 +63,10 @@ fn main() Void {
     for round in 0..3 {
         result := breaker.call(down)
 
-        match result.err() {
-            Failed(cause) => print(f"failed: {cause.message}")
-            Open => print("open: call skipped")
+        if result.err().kind == CIRCUIT_OPEN {
+            print("open: call skipped")
+        } else {
+            print(f"failed: {result.err().message}")
         }
     }
 }

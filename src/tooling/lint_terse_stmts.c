@@ -219,7 +219,7 @@ static void terse_trailing_return(TerseScan *scan, const MsFunc *func) {
   if (result_type == NULL || result_type->kind != MS_TYPE_NAMED) {
     return;
   }
-  const bool result = terse_name_is(scan, result_type->name, "Result") && result_type->args.len == 2 &&
+  const bool result = terse_name_is(scan, result_type->name, "Result") && result_type->args.len == 1 &&
                       is_void_type(scan, result_type->args.ptr[0]);
   if (func->body.len < 2 || !(result || is_void_type(scan, result_type))) {
     return;

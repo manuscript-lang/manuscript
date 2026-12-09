@@ -82,7 +82,7 @@ type Case {
 
 // The problem of a fixture run that is not a clean exit, or empty: the run did not
 // start, or it exited nonzero.
-fn failed_run(case Case, build String, ran Result[CommandOutput, Error]) String {
+fn failed_run(case Case, build String, ran CommandOutput!) String {
 	if ran.is_error() {
 		cause := ran.err().message.clone()
 		return f"run: {case.f} ({build}) could not run {case.ms}: {cause}; check MS and the fixture's process/output limits\n"

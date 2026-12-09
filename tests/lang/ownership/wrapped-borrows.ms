@@ -10,24 +10,20 @@ type Row {
 	tags List[String]
 }
 
-type Bad {
-	why String
-}
-
 fn first_tag(hold r Row) &String? {
 	return r.tags[0]
 }
 
-fn named(r Row) String!Bad {
+fn named(r Row) String! {
 	return ok(r.name.clone())
 }
 
-fn relay(hold result Row!Bad, var visits List[Int]) &Row!Bad {
+fn relay(hold result Row!, var visits List[Int]) &Row! {
 	visits.append(1)
 	return result
 }
 
-fn tail(result Row!Bad, var visits List[Int]) String!Bad {
+fn tail(result Row!, var visits List[Int]) String! {
 	row := relay(result, visits).clone()?
 	return ok(row.name.clone())
 }
@@ -43,7 +39,7 @@ test "wrapped parts are references into their arguments" {
 	var visits List[Int] = []
 	r := make(1)
 	o String? := r.name
-	k Row!Bad := ok(r.clone())
+	k Row! := ok(r.clone())
 	(
 		expect_equal(
 			first_tag(r) or panic("called get() on null"),
@@ -54,13 +50,13 @@ test "wrapped parts are references into their arguments" {
 	expect_equal(o or panic("called get() on null"), r.name)?
 	expect_equal(k.get().tags.length(), 1)?
 
-	good Row!Bad := ok(make(2))
+	good Row! := ok(make(2))
 	expect_equal(tail(good, visits).get(), "row-2-with-a-heap-allocated-name")?
 
-	bad Row!Bad := error(Bad("a failure with a heap allocated reason"))
+	bad Row! := error(Error("a failure with a heap allocated reason"))
 	(
 		expect_equal(
-			tail(bad, visits).err().why,
+			tail(bad, visits).err().message,
 			"a failure with a heap allocated reason",
 		)?
 	)

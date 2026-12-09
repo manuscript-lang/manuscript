@@ -6,7 +6,7 @@ import (
 	lines from "@std/io/steps.ms",
 )
 
-fn run() Result[Void, Error] {
+fn run() Void! {
 	var input = lines(stdin())
 
 	while true {

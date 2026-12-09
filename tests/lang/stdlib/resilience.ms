@@ -1,8 +1,8 @@
 // conform: tags=testing,tier-io
 // conform: phase=test
 import (
+	CIRCUIT_OPEN,
 	CircuitBreaker,
-	CircuitError,
 	RateLimiter,
 	RetryPolicy,
 	Throttle,
@@ -13,12 +13,12 @@ import (
 	Duration, milliseconds, monotonic, sleep from "@std/time.ms",
 )
 
-fn flaky(attempt Int) Int!String {
-	if attempt < 3 { return error("try again") }
+fn flaky(attempt Int) Int! {
+	if attempt < 3 { return error(Error("try again")) }
 	return ok(attempt)
 }
 
-fn never_retry(failure String) Bool {
+fn never_retry(failure Error) Bool {
 	return false
 }
 
@@ -31,14 +31,14 @@ test "retry succeeds after failures" {
 test "retry gives up after the last attempt" {
 	policy := RetryPolicy(attempts: 2, delay: milliseconds(1))
 	failure := expect_error(retry(policy, flaky))?
-	expect_equal(failure, "try again")?
+	expect_equal(failure.message, "try again")?
 }
 
 test "retry stops when the error is not retryable" {
 	policy := RetryPolicy(attempts: 5, delay: milliseconds(1))
 	result := retry(policy, n => flaky(n), never_retry)
 	failure := expect_error(result)?
-	expect_equal(failure, "try again")?
+	expect_equal(failure.message, "try again")?
 }
 
 test "backoff doubles and is capped" {
@@ -51,9 +51,8 @@ test "backoff doubles and is capped" {
 test "backoff caps at a representable limit without overflowing" {
 	cap := 6000000000000000000
 	policy := RetryPolicy(
-		delay: Duration(nanos: 5000000000000000000),
-		max_delay: Duration(nanos: cap),
-		jitter: false,
+		delay: Duration(nanos: 5000000000000000000), max_delay: Duration(nanos: cap),
+		jitter: false
 	)
 	expect_equal(policy.wait_after(1).nanos, 5000000000000000000)?
 	expect_equal(policy.wait_after(2).nanos, cap)?
@@ -68,17 +67,13 @@ test "backoff reaching the cap exactly returns it" {
 
 test "backoff with non-positive delay or cap returns zero without overflowing" {
 	neg_delay := RetryPolicy(
-		delay: milliseconds(-1),
-		max_delay: milliseconds(50),
-		jitter: false,
+		delay: milliseconds(-1), max_delay: milliseconds(50), jitter: false
 	)
 	expect_equal(neg_delay.wait_after(1).nanos, 0)?
 	expect_equal(neg_delay.wait_after(70).nanos, 0)?
 
 	neg_cap := RetryPolicy(
-		delay: milliseconds(10),
-		max_delay: milliseconds(-5),
-		jitter: false,
+		delay: milliseconds(10), max_delay: milliseconds(-5), jitter: false
 	)
 	expect_equal(neg_cap.wait_after(5).nanos, 0)?
 }
@@ -109,10 +104,8 @@ test "rate limiter refills a full maximum burst without overflowing" {
 
 test "rate limiter clamps an almost full maximum burst" {
 	var limiter = RateLimiter(
-		burst: 9223372036854775807,
-		tokens: 9223372036854775807 - 1,
-		interval: Duration(nanos: 1),
-		stamp: monotonic().shift(Duration(nanos: -1000)),
+		burst: 9223372036854775807, tokens: 9223372036854775807 - 1,
+		interval: Duration(nanos: 1), stamp: monotonic().shift(Duration(nanos: -1000))
 	)
 	expect_true(limiter.try_acquire())?
 	expect_equal(limiter.tokens, 9223372036854775807 - 1)?
@@ -120,29 +113,29 @@ test "rate limiter clamps an almost full maximum burst" {
 
 test "rate limiter refills an empty bucket only up to its burst" {
 	var limiter = RateLimiter(
-		burst: 3,
-		tokens: 0,
-		interval: Duration(nanos: 1),
-		stamp: monotonic().shift(Duration(nanos: -1000)),
+		burst: 3, tokens: 0, interval: Duration(nanos: 1),
+		stamp: monotonic().shift(Duration(nanos: -1000))
 	)
 	expect_true(limiter.try_acquire())?
 	expect_equal(limiter.tokens, 2)?
 }
 
-fn boom() Int!String {
-	return error("down")
+fn boom() Int! {
+	return error(Error("down"))
 }
 
-fn fine() Int!String {
+fn fine() Int! {
 	return ok(1)
 }
 
 test "circuit opens after threshold and recovers after cooldown" {
 	var breaker = CircuitBreaker(threshold: 2, cooldown: milliseconds(20))
+	first := expect_error(breaker.call(boom))?
+	expect_equal(first.message, "down")?
 	void expect_error(breaker.call(boom))?
-	void expect_error(breaker.call(boom))?
+
 	third := expect_error(breaker.call(fine))?
-	expect_equal(third, CircuitError[String].Open)?
+	expect_equal(third.kind, CIRCUIT_OPEN)?
 	void sleep(milliseconds(30)).wait()
 
 	value := expect_ok(breaker.call(fine))?

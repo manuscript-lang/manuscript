@@ -79,6 +79,7 @@ MsTy body_lifted_function(Body *body, const MsExpr *value, MsTy ty);
 MsRef body_symbol_ref(const Body *body, const MsSymbol *symbol);
 MsTy body_std_type(Body *body, const char *name, const MsTy *args, size_t count);
 void body_resolve_type_args(Body *body, MsTypeRef *const *refs, uint32_t count, MsTyList *out);
+bool body_resolve_head_args(Body *body, const MsExpr *applied, const MsSymbol *symbol, MsTyList *out);
 bool body_has_foreign_variable(const Body *body, MsTy ty);
 
 /* ---- diagnose.c ---- */

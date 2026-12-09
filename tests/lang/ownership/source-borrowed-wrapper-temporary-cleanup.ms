@@ -139,9 +139,9 @@ test "borrowed parts are copied before their temporary owner closes" {
 	expect_equal(log_text(path)?, "14,")?
 }
 
-fn success(path String, id Int) Resource!Int => ok(Resource(id, path.clone()))
+fn success(path String, id Int) Resource! => ok(Resource(id, path.clone()))
 
-fn result_observed(value Resource!Int) Bool => value.is_ok()
+fn result_observed(value Resource!) Bool => value.is_ok()
 
 fn branched_transfers(path String) Void! {
 	for i in 0..3 {

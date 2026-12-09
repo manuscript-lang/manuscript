@@ -22,14 +22,14 @@ test "a queue with no room is always full" {
 	expect_equal(queue.enqueue(1), false)?
 }
 
-fn always_fails(attempt Int) Int!String {
-	return error(f"try {attempt}")
+fn always_fails(attempt Int) Int! {
+	return error(Error(f"try {attempt}"))
 }
 
 test "retry runs the operation once when attempts is below one" {
 	policy := RetryPolicy(attempts: 0, delay: milliseconds(1))
 	failure := expect_error(retry(policy, always_fails))?
-	expect_equal(failure, "try 1")?
+	expect_equal(failure.message, "try 1")?
 }
 
 test "map_concurrent with a limit below one is EINVAL" {

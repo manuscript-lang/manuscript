@@ -9,10 +9,10 @@ enum Failure[T] {
 }
 
 // An advisory preserves the semantics of this fresh, capitalized binding.
-fn captured[T](result Result[Int, Failure[T]]) Int {
+fn captured[T](result Failure[T]!) Int {
 	match result {
 		error(_) => return 1
-		ok(value) => return value
+		ok(_) => return 7
 	}
 }
 
@@ -23,46 +23,45 @@ fn failure_code[T](cause Failure[T]) Int {
 	}
 }
 
-fn precise[T](result Result[Int, Failure[T]]) Int {
+fn precise[T](result Failure[T]!) Int {
 	match result {
-		error(cause) => return failure_code(cause)
-		ok(value) => return value
+		error(_) => return 0
+		ok(cause) => return failure_code(cause)
 	}
 }
 
 fn failure_reason(cause Failure[String]) String {
 	match cause {
-		NotFound => return "missing"
+		NotFound => return "not found"
 		Denied(reason) => return reason.clone()
 	}
 }
 
-fn deliberate(result Result[Int, Failure[String]]) String {
+fn deliberate(result Failure[String]!) String {
 	match result {
-		error(cause) => return failure_reason(cause)
-		ok(_) => return "ok"
+		error(cause) => return cause.message.clone()
+		ok(found) => return failure_reason(found)
 	}
 }
 
 test "a payload identifier binds every alternative without changing semantics" {
-	denied Result[Int, Failure[String]] := error(
-		Failure[String].Denied("permission denied")
-	)
-	missing Result[Int, Failure[String]] := error(Failure[String].NotFound)
-	success Result[Int, Failure[String]] := ok(7)
+	denied Failure[String]! := ok(Failure[String].Denied("permission denied"))
+	missing Failure[String]! := ok(Failure[String].NotFound)
+	failed Failure[String]! := error(Error("unreadable"))
 	expect_false(
 		(
-			captured(denied.clone()) != 1 or captured(missing.clone()) != 1
-			or captured(success.clone()) != 7
+			captured(denied.clone()) != 7 or captured(missing.clone()) != 7
+			or captured(failed.clone()) != 1
 		)
 	)?
 	expect_false(
 		(
 			precise(denied.clone()) != 2 or precise(missing) != 1
-			or precise(success) != 7
+			or precise(failed.clone()) != 0
 		)
 	)?
 	expect_equal(deliberate(denied), "permission denied")?
+	expect_equal(deliberate(failed), "unreadable")?
 }
 // expect-exit: 0
 // expect-tests: passed=1 failed=0

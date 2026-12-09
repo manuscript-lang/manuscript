@@ -345,7 +345,7 @@ fn empty_collection(value YamlValue) String {
 	}
 }
 
-fn emit_scalar(var out String, value YamlValue) Result[Void, Error] {
+fn emit_scalar(var out String, value YamlValue) Void! {
 	match value {
 		Null => out += "null"
 		BoolValue(flag) => out += if flag { "true" } else { "false" }
@@ -370,7 +370,7 @@ fn is_block(value YamlValue) Bool {
 }
 
 // Writes the entries of a nonempty sequence, one `-` line each.
-fn emit_array(var out String, value YamlValue, indent String) Result[Void, Error] {
+fn emit_array(var out String, value YamlValue, indent String) Void! {
 	child_indent := indent + "  "
 
 	match value {
@@ -393,7 +393,7 @@ fn emit_array(var out String, value YamlValue, indent String) Result[Void, Error
 }
 
 // Writes the entries of a nonempty mapping, one `key:` line each.
-fn emit_object(var out String, value YamlValue, indent String) Result[Void, Error] {
+fn emit_object(var out String, value YamlValue, indent String) Void! {
 	child_indent := indent + "  "
 
 	match value {
@@ -416,7 +416,7 @@ fn emit_object(var out String, value YamlValue, indent String) Result[Void, Erro
 	}
 }
 
-fn emit_block(var out String, value YamlValue, indent String) Result[Void, Error] {
+fn emit_block(var out String, value YamlValue, indent String) Void! {
 	match value {
 		ArrayValue(_) => return emit_array(out, value, indent)
 		ObjectValue(_) => return emit_object(out, value, indent)

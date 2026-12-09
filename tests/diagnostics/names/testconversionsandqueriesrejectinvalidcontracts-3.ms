@@ -6,5 +6,5 @@ enum Nullable[T] {
 	null
 }
 
-fn wrong(value Int?) Int!String => ok_or(value, "missing")
+fn wrong(value Int?) Int! => ok_or(value, Error("missing"))
 // expect-error: MS2001 4:1 declaration Nullable reuses a prelude name; rename it, because Nullable always refers to the standard declaration

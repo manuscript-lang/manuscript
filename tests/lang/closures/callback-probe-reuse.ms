@@ -13,7 +13,7 @@ fn optional[T, U](value T, transform (fn(T) U)?) U {
 	return (transform or panic("called get() on null"))(value)
 }
 
-fn with_result[T](transform fn() T!Error) T!Error => transform()
+fn with_result[T](transform fn() T!) T! => transform()
 
 type Callback[T, U] {
 	transform fn(T) U
@@ -47,11 +47,11 @@ test "callback inference retains captures and contextual metadata" {
 		}
 	)
 
-	expect_equal(failure, Result[Int, Error].error(Error("expected")))?
+	expect_equal(failure, Result[Int].error(Error("expected")))?
 
-	failed Int!Failure[Int] := apply(value: 9, transform: item => error(Failure(item)))
+	failed Int! := apply(value: 9, transform: item => error(Error(item.to_string())))
 	expect_false(failed.is_ok())?
-	expect_equal(failed.err().detail, 9)?
+	expect_equal(failed.err().message, "9")?
 }
 
 fn absent[T]() T? => null
@@ -77,17 +77,17 @@ test "later returns repair incomplete and convertible evidence" {
 	expect_equal(cause.detail, 2)?
 }
 
-fn operation() Int!Error => ok(4)
+fn operation() Int! => ok(4)
 
 test "try rechecks the inferred enclosing result" {
 	value := from_callback(
 		() => {
 			number := operation()?
-			return Result[Int, Error].ok(number)
+			return Result[Int].ok(number)
 		}
 	)
 
-	expect_equal(value, Result[Int, Error].ok(4))?
+	expect_equal(value, Result[Int].ok(4))?
 }
 // expect-exit: 0
 // expect-tests: passed=3 failed=0

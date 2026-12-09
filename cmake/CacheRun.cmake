@@ -512,7 +512,7 @@ if(own_status EQUAL 0)
   message(FATAL_ERROR "expected an ownership error after the callee's parameter became `move`, got success (stale own cache hit)\n${own_out}${own_err}")
 endif()
 
-# A `&` written inside a result (`&String!String`) or on a field is read by ownership only: each must change the
+# A `&` written inside a result (`&Error!`, held by a list that can hold an `Error`) or on a field is read by ownership only: each must change the
 # importer's key, or a stale hit hides the finding (the field case used to compile a use after a move).
 function(expect_own_error label dir)
   execute_process(COMMAND "${MS_C}" check --only types "${dir}/ms.toml" WORKING_DIRECTORY "${dir}"
@@ -525,16 +525,16 @@ set(REF_WORK "${WORK}/ref_probe")
 file(MAKE_DIRECTORY "${REF_WORK}/src")
 file(WRITE "${REF_WORK}/ms.toml" "[project]\nname = \"ref_probe\"\nsource = \"src\"\nentry = \"src/main.ms\"\n")
 file(WRITE "${REF_WORK}/src/b.ms"
-  "export fn first(hold xs List[String]) String!String {\n  if xs.length() == 0 { return error(\"empty\") }\n  return ok(xs[0].clone())\n}\n")
+  "export fn first(hold xs List[Error]) Error! {\n  if xs.length() == 0 { return error(Error(\"empty\")) }\n  return ok(xs[0].clone())\n}\n")
 file(WRITE "${REF_WORK}/src/main.ms"
   "import first from \"./b.ms\"\n"
-  "fn pick(names List[String]) String!String {\n  text := first(names)?\n  return ok(text.clone())\n}\n"
-  "fn main() Void {\n  print(pick([\"a\"]).get_or(\"none\"))\n}\n")
+  "fn pick(failures List[Error]) String! {\n  failure := first(failures)?\n  return ok(failure.message.clone())\n}\n"
+  "fn main() Void {\n  print(pick([Error(\"a\")]).get_or(\"none\"))\n}\n")
 run_checked("result ref cold" "${MS_C}" check --only types "${REF_WORK}/ms.toml")
 run_checked("result ref warm" "${MS_C}" check --only types "${REF_WORK}/ms.toml")
 file(WRITE "${REF_WORK}/src/b.ms"
-  "export fn first(hold xs List[String]) &String!String {\n  if xs.length() == 0 { return error(\"empty\") }\n  return ok(xs[0])\n}\n")
-expect_own_error("a result that became `&String!String`" "${REF_WORK}")
+  "export fn first(hold xs List[Error]) &Error! {\n  if xs.length() == 0 { return error(Error(\"empty\")) }\n  return ok(xs[0])\n}\n")
+expect_own_error("a result that became `&Error!`" "${REF_WORK}")
 
 set(FIELD_WORK "${WORK}/field_probe")
 file(MAKE_DIRECTORY "${FIELD_WORK}/src")
@@ -557,7 +557,7 @@ file(WRITE "${GATE_WORK}/src/a.ms"
   "type Counter {\n  n Int\n}\n\nfn var Counter.inc() Int {\n  self.n = self.n + 1\n  return self.n\n}\n\n"
   "export fn bad() fn() Int {\n  var c = Counter(0)\n  return c.inc\n}\n")
 file(WRITE "${GATE_WORK}/src/b.ms"
-  "export fn relay(v Int!String) Int!String {\n  x := v?\n  return ok(x)\n}\n")
+  "export fn relay(v Int!) Int! {\n  x := v?\n  return ok(x)\n}\n")
 file(WRITE "${GATE_WORK}/src/main.ms"
   "import bad from \"./a.ms\"\nimport relay from \"./b.ms\"\n"
   "fn main() Void {\n  f := bad()\n  print(f\"{f()}\")\n  print(f\"{relay(ok(1)).get_or(0)}\")\n}\n")

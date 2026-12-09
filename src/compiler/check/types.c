@@ -217,12 +217,6 @@ enum { SHOW_NODE_BUDGET = 64 };
 typedef struct Show { int budget; bool sugar; } Show;
 static void show_node(MsStrBuild *out, const MsNames *names, const MsTyTable *table, MsTy ty, Show *show);
 
-static bool is_error_result(const MsNames *names, const MsTyTable *table, MsTy ty) {
-  if (!ms_ty_is(table, ty, MS_BUILTIN_Result) || ms_ty_arg_count(table, ty) != 2) return false;
-  const MsTy err = ms_ty_args(table, ty)[1];
-  return ms_ty_arg_count(table, err) == 0 && ms_span_is_text(ms_names_span(names, ms_ty_row(table, err)->name), "Error");
-}
-
 static void show_node(MsStrBuild *out, const MsNames *names, const MsTyTable *table, MsTy ty, Show *show) {
   if (show->budget == 0) { ms_strbuild_append_utf8(out, 0x2026); return; }
   show->budget--;
@@ -245,7 +239,7 @@ static void show_node(MsStrBuild *out, const MsNames *names, const MsTyTable *ta
   }
   const MsTy *args = ms_ty_args(table, ty);
   const size_t count = ms_ty_arg_count(table, ty);
-  if (show->sugar && is_error_result(names, table, ty)) {
+  if (show->sugar && ms_ty_is(table, ty, MS_BUILTIN_Result) && count == 1) {
     const bool wrap = ms_ty_kind(table, args[0]) == MS_TY_FUNCTION;
     ms_strbuild_append_text(out, wrap ? "(" : "");
     show_node(out, names, table, args[0], show);
@@ -414,9 +408,8 @@ static bool close_method(MsCheckProgram *program, MsTy ty) {
   for (size_t i = 0; i < found.len && !any; i++) {
     const MsTy sig = found.ptr[i].ty, res = ms_ty_result(&program->types, sig);
     any = ms_ty_param_count(&program->types, sig) == 0 && ms_ty_is(&program->types, res, MS_BUILTIN_Result) &&
-          ms_ty_arg_count(&program->types, res) == 2 &&
-          ms_ty_is(&program->types, ms_ty_args(&program->types, res)[0], MS_BUILTIN_Void) &&
-          ms_ty_is(&program->types, ms_ty_args(&program->types, res)[1], MS_BUILTIN_Error);
+          ms_ty_arg_count(&program->types, res) == 1 &&
+          ms_ty_is(&program->types, ms_ty_args(&program->types, res)[0], MS_BUILTIN_Void);
   }
   ms_method_match_list_free(&found);
   return any;

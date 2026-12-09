@@ -167,9 +167,9 @@ fn lossy_utf8(raw Bytes) String {
 	n := raw.length()
 
 	while at < n {
-		dec := decode_first(raw, at)
+		scalar := decode_first(raw, at).scalar()
 
-		if scalar := dec {
+		if scalar != null {
 			out.append_bytes(raw.view(at, at + scalar.width))
 			at += scalar.width
 		} else {

@@ -1,6 +1,6 @@
 // conform: tags=diagnostics
 // conform: phase=check
-fn f(r Result[Int?, String]) Int {
+fn f(r Int?!) Int {
 	match r {
 		ok(n) => return n
 	}

@@ -7,7 +7,7 @@ weight = 10
 
 A value's type must match the type required at its position: annotations, assignments, arguments, returns, fields, and collection elements. An `Int` is not a `Float`, and types with equal fields are not interchangeable.
 
-`Never` expressions fit anywhere. `?` needs the same error type as the enclosing function ([error compatibility](../errors/propagation.md#error-compatibility)).
+`Never` expressions fit anywhere. `?` on a result needs an enclosing function that returns a result ([where `?` is allowed](../errors/propagation.md#where--is-allowed)).
 
 ## Exact and nominal identity
 
@@ -54,10 +54,11 @@ type Input {
 
 input := Input([null, "Ada"])
 nested List[List[Int]] := [[], [1]]
-success Result[Int, Error] := ok(1)
-failure Result[Int, Error] := error(Error("unavailable"))
-// Rejected: the result error type cannot be inferred from ok's payload.
-incomplete := ok(1)
+success Int! := ok(1)
+failure Int! := error(Error("unavailable"))
+inferred := ok(1)
+// Rejected: an error alone does not say what a success would hold.
+incomplete := error(Error("unavailable"))
 ```
 
 The checker rejects an expression whose type it cannot determine.
@@ -65,7 +66,8 @@ The checker rejects an expression whose type it cannot determine.
 | Expression without an annotation | What can be inferred |
 | --- | --- |
 | `null` or `[]` | Not enough information to determine the payload or element type. |
-| `ok(value: 1)` | The success is Int, but the error type is still unknown. |
+| `ok(value: 1)` | `Int!`: the success is Int and the failure is always `Error`. |
+| `error(cause: Error("x"))` | Not enough information to determine the success type. |
 | `1` | Int; it wraps only where an `Int?` is expected. |
 | `[null, 1]` | Not enough information: a plain `1` does not make the list optional. Annotate `List[Int?]`. |
 
@@ -75,14 +77,14 @@ Operators and `?` normally require operands to determine their own types first. 
 
 <!-- manuscript-example: {"mode":"error","contains":"cannot infer","given":[]} -->
 ```manuscript
-fn known() Result[Int, Error] {
-    number Int := Result[Int, Error].ok(1)?
+fn known() Int! {
+    number Int := ok(1)?
     return ok(number)
 }
 
-fn unknown() Result[Int, Error] {
-    // Rejected: the `?` operand's error type is undetermined.
-    number Int := ok(1)?
+fn unknown() Int! {
+    // Rejected: the `?` operand's success type is undetermined.
+    number Int := error(Error("unavailable"))?
     return ok(number)
 }
 ```

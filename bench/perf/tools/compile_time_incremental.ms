@@ -65,7 +65,7 @@ fn edits() List[Edit] {
 	]
 }
 
-fn build(dir, profile, output String) Result[Float, Error] {
+fn build(dir, profile, output String) Float! {
 	start := now_ns()
 	void must(
 		"build",
@@ -77,7 +77,7 @@ fn build(dir, profile, output String) Result[Float, Error] {
 	return ok((now_ns() - start).to_float() / 1000000000.0)
 }
 
-fn measure(dir, profile, output String) Result[Void, Error] {
+fn measure(dir, profile, output String) Void! {
 	void remove(f"{dir}/.ms-cache", recursive: true)
 
 	cold := build(dir, profile, output)?

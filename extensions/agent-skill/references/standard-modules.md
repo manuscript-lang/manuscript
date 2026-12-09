@@ -24,7 +24,7 @@ import expect_equal from "@std/test/test.ms"
 - `@std/collections/queue.ms`: HeapEntry, PriorityQueue, Queue
 - `@std/collections/sorted.ms`: SortedEntry, SortedItem, SortedMap, SortedRef, SortedSet
 - `@std/concurrency/promise.ms`: Cancel, Placement, Promise, PromiseOptions, Signal, adopt, caller_frame, cancel_switch, complete, deferred, promise, promise_when_idle, set_options, wait_all, wait_first
-- `@std/concurrency/resilience.ms`: CircuitBreaker, CircuitError, RateLimiter, RetryPolicy, Throttle, map_concurrent, rate_limiter, retry
+- `@std/concurrency/resilience.ms`: CIRCUIT_OPEN, CircuitBreaker, RateLimiter, RetryPolicy, Throttle, map_concurrent, rate_limiter, retry
 - `@std/core.ms`: Clonable, Closeable, Comparable, Data, Equal, Error, Hashable, Iterator, nullable, Result, Stringable, Writable, join_errors, ok_or, panic, print, wrap_error
 - `@std/crypto/blake2.ms`: blake2b, blake2s
 - `@std/crypto/chacha20poly1305.ms`: chacha20, chacha20poly1305_open, chacha20poly1305_seal, poly1305
@@ -44,7 +44,7 @@ import expect_equal from "@std/test/test.ms"
 - `@std/data/quote.ms`: quote_text
 - `@std/data/semver.ms`: Version, parse
 - `@std/data/toml.ms`: TomlOptions, TomlValue, parse, stringify
-- `@std/data/utf8.ms`: Utf8Error, Utf8Scalar, decode_first, decode_last, is_valid
+- `@std/data/utf8.ms`: Utf8Decode, Utf8Scalar, decode_first, decode_last, is_valid
 - `@std/data/uuid.ms`: namespace_dns, namespace_oid, namespace_url, namespace_x500, uuid_v4, uuid_v5, uuid_v7, uuid_version
 - `@std/data/xml.ms`: XmlAttribute, XmlNode, escape_attribute, escape_text, parse, stringify
 - `@std/data/yaml.ms`: YamlOptions, YamlValue, parse, parse_all, stringify

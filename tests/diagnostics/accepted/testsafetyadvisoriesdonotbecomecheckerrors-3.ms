@@ -2,7 +2,7 @@
 // conform: phase=check
 // conform: origin=internal/cli/advisory_lint_test.go:18 TestSafetyAdvisoriesDoNotBecomeCheckErrors
 
-fn fail() Int!Error {
+fn fail() Int! {
 	return error(Error("boom"))
 }
 

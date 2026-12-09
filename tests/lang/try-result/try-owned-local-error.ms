@@ -12,12 +12,12 @@ fn heap(label String, n UInt) String {
 	return f"{label}-a-string-long-enough-to-live-on-the-heap-{n}-aaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 }
 
-fn open(move name String, fail Bool) Door!String {
-	if fail { return error(heap("failed", 1)) }
+fn open(move name String, fail Bool) Door! {
+	if fail { return error(Error(heap("failed", 1))) }
 	return ok(Door(name))
 }
 
-fn length_of(move name String, fail Bool) UInt!String {
+fn length_of(move name String, fail Bool) UInt! {
 	door := open(name, fail)
 	length := (door?).name.length()
 	return ok(length)
@@ -25,7 +25,7 @@ fn length_of(move name String, fail Bool) UInt!String {
 
 test "an error moves out of an owned local and an ok payload is read in place" {
 	expect_equal(length_of(heap("door", 2), false).get(), heap("door", 2).length())?
-	expect_equal(length_of(heap("door", 3), true).err(), heap("failed", 1))?
+	expect_equal(length_of(heap("door", 3), true).err().message, heap("failed", 1))?
 }
 // expect-exit: 0
 // expect-tests: passed=1 failed=0

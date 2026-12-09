@@ -72,7 +72,7 @@ Nothing is thrown. `total` returned an error value, and `main` decided what to p
 
 ## What to notice
 
-- `Int!` means "an `Int`, or an `Error`". It is short for `Result[Int, Error]`, and `Line!` works the same way. A caller cannot use the number without handling the other case.
+- `Int!` means "an `Int`, or an `Error`". `Line!` works the same way. A caller cannot use the number without handling the other case.
 - `return ok(value)` and `return error(Error(...))` are ordinary values with no hidden control flow.
 - `?` unwraps a success. If the call failed, the function returns that error immediately. That is the whole error plumbing in `total`: one `?` per call that can fail.
 - `parse_int()` returns an optional, because the text might not be a number. `ok_or(value, error)` turns "nothing" into a specific error, so the message names the bad line.
@@ -81,7 +81,7 @@ Nothing is thrown. `total` returned an error value, and `main` decided what to p
 
 ## Try it
 
-Delete the `?` after `parse_line(text)` and run the program. The compiler stops you: `line` is now a `Result[Line, Error]`, which has no `quantity`. You cannot use a result as if it were its success value, and you cannot drop one unseen.
+Delete the `?` after `parse_line(text)` and run the program. The compiler stops you: `line` is now a `Line!`, which has no `quantity`. You cannot use a result as if it were its success value, and you cannot drop one unseen.
 
 ## Absent is not an error
 

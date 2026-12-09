@@ -26,11 +26,11 @@ fn doors() Map[String, Door] {
 	return m
 }
 
-fn open(n String) Door!Error {
+fn open(n String) Door! {
 	return ok(Door(n.clone()))
 }
 
-fn collect() List[Door]!Error {
+fn collect() List[Door]! {
 	var found = List[Door]()
 	first := open("try-move")
 	found.append(first?)

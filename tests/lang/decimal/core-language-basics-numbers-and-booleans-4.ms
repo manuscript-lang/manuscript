@@ -6,7 +6,7 @@ import (
 	expect_equal from "@std/test/test.ms",
 )
 
-fn amount_text() Result[String, Error] {
+fn amount_text() String! {
 	subtotal := 19.99d * 3d
 	tax := (subtotal * 0.0825d).round(places: 2)?
 	tax_text := tax.to_fixed(digits: 2)?

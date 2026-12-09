@@ -286,8 +286,8 @@ static bool member_target(Body *body, const MsExpr *callee, Target *target) {
     const MsSymbol *sym = body_find_symbol(body, named->u.sym);
     if (sym != NULL && sym->kind == MS_SYMBOL_TYPE) {
       if (applied) {
-        body_resolve_type_args(body, left->u.apply.types.ptr, left->u.apply.types.len, &target->explicit_args);
         body_set_ref(body, named->id, body_symbol_ref(body, sym));
+        if (!body_resolve_head_args(body, left, sym, &target->explicit_args)) return false;
       }
       body_set_ref(body, left->id, body_symbol_ref(body, sym));
       body_set_type(body, left->id, sym->ty);

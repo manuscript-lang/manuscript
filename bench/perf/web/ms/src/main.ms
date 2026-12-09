@@ -105,13 +105,13 @@ fn io_reply(dir, slot String, payload Bytes) HttpResponse {
 	return reply(500, "lookup failed\n")
 }
 
-fn write_and_read(path String, payload Bytes) Result[Bytes, Error] {
+fn write_and_read(path String, payload Bytes) Bytes! {
 	write_file(path, payload, replace: true).wait()?
 	return ok(read_file(path).wait()?)
 }
 
 // The benchmark endpoints.
-fn make_handler(dir String) fn(var HttpExchange) Result[Void, Error] {
+fn make_handler(dir String) fn(var HttpExchange) Void! {
 	var text = "0123456789abcdef"
 	var i = 0
 

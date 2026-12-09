@@ -16,8 +16,8 @@ fn move Marker.close() Void! {
 	append_file(self.log, f"{self.id},").wait()?
 }
 
-fn failed(id Int, move log String) Int!Marker {
-	return error(Marker(id, log))
+fn made(id Int, move log String) Marker! {
+	return ok(Marker(id, log))
 }
 
 fn events(log String) String {
@@ -25,7 +25,7 @@ fn events(log String) String {
 }
 
 fn call_twice(log String) Void! {
-	status := failed(1, log.clone()).is_error
+	status := made(1, log.clone()).is_ok
 	expect_equal(status(), true)?
 	expect_equal(status(), true)?
 	expect_equal(read_file(log).wait().is_error(), true)?
@@ -39,8 +39,8 @@ test "a bound native method owns its temporary receiver and closes it once" {
 }
 
 fn named(log String) Void! {
-	held := failed(2, log.clone())
-	status := held.is_error
+	held := made(2, log.clone())
+	status := held.is_ok
 	expect_equal(status(), true)?
 }
 
@@ -67,8 +67,8 @@ fn move Tag.close() Void! {
 	append_file(tag_log(self.id)?, "closed,").wait()?
 }
 
-fn borrowed_status(result Int!Tag) Bool {
-	check := result.is_error
+fn borrowed_status(result Tag!) Bool {
+	check := result.is_ok
 	return check()
 }
 
@@ -81,7 +81,7 @@ test "a method value over a borrowed scalar resource leaves the close to its own
 }
 
 fn borrow_then_check(id Int, log String) Void! {
-	result Int!Tag := error(Tag(id))
+	result Tag! := ok(Tag(id))
 	expect_equal(borrowed_status(result), true)?
 	expect_equal(read_file(log.clone()).wait().is_error(), true)?
 }

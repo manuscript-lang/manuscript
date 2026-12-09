@@ -460,11 +460,12 @@ static MS_NODISCARD bool parse_bracket(Parser *p, MsExpr *left, MsExpr **out) {
     p->speculative++;
     have_types = parse_type_args(p, &types);
     p->speculative--;
-    if (!have_types) {
-      parse_checkpoint_restore(p, &checkpoint);
-      p->at = start;
-      types = (MsTypeRefs){NULL, 0};
-    }
+    parse_checkpoint_restore(p, &checkpoint);
+    p->at = start;
+    types = (MsTypeRefs){NULL, 0};
+    /* The bracket holds types: read them again as written types, so every rule for a type applies here too. */
+    if (have_types && !parse_type_args(p, &types))
+      return false;
   }
   if (have_types) {
     MsExpr *value = types.len == 1 ? type_value(p, types.ptr[0]) : NULL;

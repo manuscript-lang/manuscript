@@ -438,9 +438,7 @@ fn find_flag(flags List[Flag], key String, long Bool) Flag? {
 }
 
 // Stores one flag occurrence after checking it against the kind.
-fn store(var values Map[String, List[String]], flag Flag, value String) Result[
-	Void, Error
-] {
+fn store(var values Map[String, List[String]], flag Flag, value String) Void! {
 	if not fits(flag.kind, flag.choices, value) {
 		return error(cli_invalid_value(
 			"flag", flag.name.clone(), value, expected_text(flag.kind, flag.choices)

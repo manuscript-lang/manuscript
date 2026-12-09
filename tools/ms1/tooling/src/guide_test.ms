@@ -81,7 +81,7 @@ test "documents declarations and module paths" {
 	expect_equal(read.kind, "fn")?
 	expect_equal(
 		read.declaration,
-		"fn read(path String, max Int? = null, var out List[String]) Result[String, Error] { ... }\n",
+		"fn read(path String, max Int? = null, var out List[String]) String! { ... }\n"
 	)?
 	expect_equal(read.effects, ["std.fs.read"])?
 	expect_equal(read.doc, "Reads the value.")?

@@ -26,10 +26,6 @@ fn first_error(hold cause Cause) &Reportable {
 	return cause
 }
 
-fn first_failure(cause Cause) Int!Reportable {
-	return error(cause.clone())
-}
-
 fn fresh(hold cause Cause, make Bool) Reportable {
 	if make { return Cause(9, "fresh and also heap allocated text") }
 	return cause.clone()
@@ -80,11 +76,6 @@ fn owned_copy(cause Cause) List[Reportable] {
 	return [e]
 }
 
-fn through_result(cause Cause) Int!Reportable {
-	r Int!Reportable := error(cause.clone())
-	return r
-}
-
 fn id[T](hold x T) &T {
 	return x
 }
@@ -104,12 +95,6 @@ fn rebound(hold cause Cause) &Reportable {
 	return e2
 }
 
-fn rebound_result(cause Cause) Int!Reportable {
-	r Int!Reportable := error(cause.clone())
-	r2 := r
-	return r2
-}
-
 fn rebound_alias_relay(hold cause Cause) &Reportable {
 	e Reportable := cause
 	e2 := e
@@ -127,12 +112,6 @@ test "interface values converted from borrowed values are views" {
 	one := first_error(c)
 	owned Reportable := c.clone()
 	message := one.message()
-	(
-		expect_equal(
-			first_failure(c).err().message(),
-			"cause 1: a heap allocated text that is long",
-		)?
-	)
 	expect_equal(relay(c).message(), "cause 1: a heap allocated text that is long")?
 	expect_equal(held(c), "cause 1: a heap allocated text that is long")?
 	expect_equal(through(c).message(), "cause 1: a heap allocated text that is long")?
@@ -181,24 +160,12 @@ test "interface values converted from borrowed values are views" {
 	expect_equal(message, "cause 1: a heap allocated text that is long")?
 	(
 		expect_equal(
-			through_result(c).err().message(),
-			"cause 5: a heap allocated text that is long",
-		)?
-	)
-	(
-		expect_equal(
 			lend_then_relay(c).message(),
 			"cause 5: a heap allocated text that is long",
 		)?
 	)
 	expect_equal(lend_id(c).message(), "cause 5: a heap allocated text that is long")?
 	expect_equal(rebound(c).message(), "cause 5: a heap allocated text that is long")?
-	(
-		expect_equal(
-			rebound_result(c).err().message(),
-			"cause 5: a heap allocated text that is long",
-		)?
-	)
 	(
 		expect_equal(
 			rebound_alias_relay(c).message(),

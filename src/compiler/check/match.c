@@ -63,10 +63,10 @@ static bool qualifier_matches(Body *body, const MsExpr *left, MsTy matched) {
   MsTyTable *types = &body->program->types;
   if (!applied) return ms_ty_row(types, sym->ty)->id == ms_ty_row(types, matched)->id;
   MsTyList args = {0};
-  body_resolve_type_args(body, left->u.apply.types.ptr, left->u.apply.types.len, &args);
-  const MsTy qualified = resolver_apply(body->program, sym->ty, args.ptr, args.len);
+  const bool fits = body_resolve_head_args(body, left, sym, &args);
+  const MsTy qualified = fits ? resolver_apply(body->program, sym->ty, args.ptr, args.len) : MS_TY_NONE;
   ms_ty_list_free(&args);
-  return qualified == matched;
+  return !fits || qualified == matched; /* extra arguments are already reported */
 }
 
 static void report_unknown_arm(Body *body, const MsArm *arm, MsName name, MsTy scrutinee) {
@@ -450,37 +450,28 @@ bool body_opaque_deniedf(Body *body, MsPos pos, MsTy ty, const char *fmt, ...) {
   return true;
 }
 
-static void check_result_enclosing(Body *body, MsPos pos, MsTy operand, MsTy enclosing, bool is_for_stream, bool in_lambda) {
+static void check_result_enclosing(Body *body, MsPos pos, MsTy enclosing, bool is_for_stream, bool in_lambda) {
   const MsTyTable *types = &body->program->types;
-  MsTy returned = MS_TY_NONE;
-  if (ms_ty_unwrap_result(types, enclosing, &returned) == MS_TY_NONE) {
+  if (ms_ty_unwrap_result(types, enclosing) == MS_TY_NONE) {
     if (is_for_stream && in_lambda) {
       ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
                        "iterating a ReadStream inside a lambda propagates errors from the lambda, whose result is %T; "
                        "write the lambda's result as a Result, or call '.next()' in a loop to handle errors", enclosing);
     } else if (is_for_stream) {
       ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
-                       "iterating a ReadStream propagates read errors, so the enclosing function must return Result[T, E]; "
-                       "declare this function to return Result[T, E], or call '.next()' in a loop to handle errors");
+                       "iterating a ReadStream propagates read errors, so the enclosing function must return a Result; "
+                       "declare this function to return T!, or call '.next()' in a loop to handle errors");
     } else if (in_lambda) {
       ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
                        "'?' inside a lambda returns from the lambda, whose result is %T; write the lambda's result as a "
-                       "Result, as in `fn(x T) Result[U, E] => ...`, or handle the failure with 'if value := x', 'match' or a loop", enclosing);
+                       "Result, as in `fn(x T) U! => ...`, or handle the failure with 'if value := x', 'match' or a loop", enclosing);
     } else {
       ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
-                       "'?' requires an enclosing Result; declare this function to return Result[T, E], or use 'if value := x', "
+                       "'?' requires an enclosing Result; declare this function to return T!, or use 'if value := x', "
                        "'.get_or(default)', or '.get()'");
     }
     return;
   }
-  const MsTy failed = ms_ty_args(types, operand)[1];
-  if (returned == failed || ms_ty_is_invalid(types, returned) || (in_lambda && ms_ty_is_invalid(types, failed))) return;
-  ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
-                   is_for_stream
-                       ? "iterating a ReadStream requires the same error type; this function returns %T but the stream fails with %T, "
-                         "so change the return error type or call '.next()' in a loop and translate the error with map_error"
-                       : "'?' requires the same error type; this function returns %T but the operand fails with %T, "
-                         "so change the return error type or translate the error with map_error", enclosing, failed);
 }
 
 static void report_optional_try(Body *body, MsPos pos, MsTy result) {
@@ -496,10 +487,10 @@ void body_check_try(Body *body, const MsExpr *expr, MsTy operand) {
   if (body->quiet || operand == MS_TY_NONE) return;
   const MsTyTable *types = &body->program->types;
   const bool optional = ms_ty_unwrap_nullable(types, operand) != MS_TY_NONE;
-  const bool result = ms_ty_unwrap_result(types, operand, NULL) != MS_TY_NONE;
+  const bool result = ms_ty_unwrap_result(types, operand) != MS_TY_NONE;
   if (!optional && !result) {
     ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
-                     "'?' requires a Result or a nullable, found %T; apply '?' to a value of type Result[T, E] or T?", operand);
+                     "'?' requires a Result or a nullable, found %T; apply '?' to a value of type T! or T?", operand);
     return;
   }
   if (body->result == MS_TY_NONE) {
@@ -512,13 +503,13 @@ void body_check_try(Body *body, const MsExpr *expr, MsTy operand) {
     }
     return;
   }
-  check_result_enclosing(body, expr->pos, operand, body->result, false, false);
+  check_result_enclosing(body, expr->pos, body->result, false, false);
 }
 
 void body_check_for_stream(Body *body, MsPos pos, MsTy next_result) {
   if (body->quiet || next_result == MS_TY_NONE) return;
   if (body->result == MS_TY_NONE) ms_pending_try_list_push(&body->pending_tries, (MsPendingTry){pos, next_result, true});
-  else check_result_enclosing(body, pos, next_result, body->result, true, false);
+  else check_result_enclosing(body, pos, body->result, true, false);
 }
 
 void body_check_pending_try(Body *body, size_t start, MsTy result) {
@@ -530,7 +521,7 @@ void body_check_pending_try(Body *body, size_t start, MsTy result) {
     if (!e.is_for_stream && ms_ty_unwrap_nullable(types, e.operand) != MS_TY_NONE) {
       if (!opt_ret) report_optional_try(body, e.pos, result);
     } else {
-      check_result_enclosing(body, e.pos, e.operand, result, e.is_for_stream, true);
+      check_result_enclosing(body, e.pos, result, e.is_for_stream, true);
     }
   }
 }
@@ -546,8 +537,7 @@ void body_check_call_statement(Body *body, const MsStmt *stmt, MsTy value) {
     }
     return;
   }
-  if (!ms_ty_is(types, value, MS_BUILTIN_Result) || ms_ty_is_invalid(types, ms_ty_args(types, value)[0]) ||
-      ms_ty_is_invalid(types, ms_ty_args(types, value)[1])) return;
+  if (!ms_ty_is(types, value, MS_BUILTIN_Result) || ms_ty_is_invalid(types, ms_ty_args(types, value)[0])) return;
   ms_check_reportf(body->program, body->module, stmt->pos, MS_CHECK_TYPE,
                    "this statement discards %T, so a failure would be lost; write a trailing '?' to propagate it, 'if value := x' "
                    "or 'match' to handle it, or 'void ...' to drop it on purpose", value);

@@ -6,7 +6,7 @@ import (
 	expect_equal from "@std/test/test.ms",
 )
 
-fn amount() Decimal!Error {
+fn amount() Decimal! {
 	return ok(12.50d)
 }
 

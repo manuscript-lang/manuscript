@@ -13,9 +13,9 @@ fn failure_code(cause Failure) Int {
 	}
 }
 
-fn classify(result Int!Failure) Int {
+fn classify(result Int!) Int {
 	match result {
-		error(cause) => return failure_code(cause)
+		error(_) => return failure_code(Failure.NotFound)
 		ok(value) => return value
 	}
 }

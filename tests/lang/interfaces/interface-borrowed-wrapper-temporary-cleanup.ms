@@ -25,7 +25,7 @@ interface Observer {
 	fn create(path String, value Resource?) Resource
 	fn change(var value Resource) Void
 	fn fault_with_var(var value Resource) Void
-	fn result(value Result[Resource, String]) Bool
+	fn result(value Resource!) Bool
 }
 
 type Reader {
@@ -57,7 +57,7 @@ fn Reader.fault_with_var(var value Resource) Void {
 	void [value.id][past_end()]
 }
 
-fn Reader.result(value Result[Resource, String]) Bool => value.is_ok()
+fn Reader.result(value Resource!) Bool => value.is_ok()
 
 fn present(path String, id Int) Resource? => Resource(id, path.clone())
 
@@ -168,7 +168,7 @@ fn named_var_fault(reader Observer, path String) Void {
 	reader.fault_with_var(value)
 }
 
-fn wrapped_result(path String) Result[Resource, String] {
+fn wrapped_result(path String) Resource! {
 	return ok(Resource(70, path.clone()))
 }
 
@@ -189,7 +189,7 @@ test "interface Result temporaries and loop conditions keep cleanup bounded" {
 
 	reader Observer := Reader(1)
 	expect_equal(reader.result(wrapped_result(path)), true)?
-	expect_equal(reader.result(error("absent")), false)?
+	expect_equal(reader.result(error(Error("absent"))), false)?
 
 	var count = 0
 

@@ -174,11 +174,13 @@ static void type_text(const Guide *g, MsStrBuild *out, const MsTypeRef *t) {
     return;
   }
   const MsSpan name = t->name == g->receiver_var && g->receiver.len > 0 ? g->receiver : name_text(g, t->name);
-  if (ms_span_is_text(name, "Nullable") && t->args.len == 1) {
+  const bool result = ms_span_is_text(name, "Result");
+  if ((result || ms_span_is_text(name, "Nullable")) && t->args.len == 1) {
     const bool fn = t->args.ptr[0]->kind == MS_TYPE_FN;
     ms_strbuild_append_text(out, fn ? "(" : "");
     type_text(g, out, t->args.ptr[0]);
-    ms_strbuild_append_text(out, fn ? ")?" : "?");
+    ms_strbuild_append_text(out, fn ? ")" : "");
+    ms_strbuild_append_byte(out, result ? '!' : '?');
     return;
   }
   ms_strbuild_append(out, name);

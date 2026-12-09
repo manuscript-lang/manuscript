@@ -10,4 +10,4 @@ A constant's value is checked against the type written for it (`check_const_valu
 
 ## Constructor arguments nothing fixes
 
-`List()`, `Set()` and `Map()` with no type arguments take them from the expected type; with none, each variable gets `cannot infer constructor type argument T` (`T` and `U` for a map). `x := ok(..)` and `x := error(..)` with no annotation report `E` and `T` respectively. A call that merely falls back to the function's result type elsewhere is left alone until expected types reach every context.
+`List()`, `Set()` and `Map()` with no type arguments take them from the expected type; with none, each variable gets `cannot infer constructor type argument T` (`T` and `U` for a map). `x := error(..)` with no annotation reports `T`; `x := ok(1)` is a full `Int!`. A call that merely falls back to the function's result type elsewhere is left alone until expected types reach every context.

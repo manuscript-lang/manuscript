@@ -83,6 +83,37 @@ MS_NODISCARD bool parse_array_type(Parser *p, MsToken name, MsTypeRef **out) {
   return true;
 }
 
+/* `Result[...]` in a type, with the parser at its `[`. The old `Result[T, Error]` and a one-argument `Result[T]`
+ * carry the rewrite to `T!`; any other shape names a failure type that no longer exists, so it has no fix. */
+static bool long_result(Parser *p, MsToken name) {
+  MsSpan message = ms_span_of_text("there is no Result[...] spelling; write T! instead, e.g. Int! or (fn(Int) Int)! "
+                                   "(the failure is always Error)");
+  size_t depth = 0, comma = 0, close = 0;
+  for (size_t i = p->at; i < p->ntokens && close == 0; i++) {
+    MsTok kind = (MsTok)p->tokens[i].kind;
+    if (kind == MS_T_LBracket || kind == MS_T_LParen)
+      depth++;
+    else if (kind == MS_T_RBracket || kind == MS_T_RParen)
+      close = --depth == 0 ? i : 0;
+    else if (kind == MS_T_Comma && depth == 1 && comma == 0)
+      comma = i;
+    else if (kind == MS_T_Eof || (kind == MS_T_Comma && depth == 1))
+      break;
+  }
+  size_t last = comma != 0 ? comma : close; /* one past the success type's last token */
+  bool error_only = comma == 0 || (close == comma + 2 && ms_span_is_text(parse_text(p, p->tokens[comma + 1]), "Error"));
+  /* A comment inside the brackets would be lost by the rewrite, so such a spelling is fixed by hand. */
+  for (size_t i = p->at; close != 0 && i < close; i++)
+    if (p->tokens[i + 1].lo > p->tokens[i].hi + 1 && __builtin_memchr(p->source.ptr + p->tokens[i].hi, '/', p->tokens[i + 1].lo - p->tokens[i].hi))
+      close = 0;
+  if (close == 0 || last < p->at + 2 || !error_only)
+    return parse_fail(p, name, message);
+  MsToken lo = p->tokens[p->at + 1], hi = p->tokens[last - 1];
+  MsSpan success = ms_span_of(p->source.ptr + lo.lo, hi.hi - lo.lo);
+  MsSpan fixed = parse_fmt(p, lo.kind == MS_T_Fn ? "(%S)!" : "%S!", success);
+  return parse_fail_fix_range(p, name, p->tokens[close], message, fixed);
+}
+
 MS_NODISCARD static bool named_type(Parser *p, MsTypeRef **out) {
   MsToken name = {0};
   if (!parse_need_token(p, MS_T_Name, &name))
@@ -113,6 +144,8 @@ MS_NODISCARD static bool named_type(Parser *p, MsTypeRef **out) {
     return parse_fail(
         p, parse_peek(p),
         ms_span_of_text("there is no Nullable[T] spelling; write T? instead, e.g. Int? or (fn(Int) Int)?"));
+  if (parse_kind(p) == MS_T_LBracket && p->speculative == 0 && ms_span_is_text(full_s, "Result"))
+    return long_result(p, name);
   if (parse_kind(p) == MS_T_LBracket && ms_span_is_text(full_s, "Array"))
     return parse_array_type(p, name, out);
   if (parse_take(p, MS_T_LBracket) &&
@@ -160,37 +193,34 @@ MS_NODISCARD bool parse_result_type(Parser *p, MsTypeRef **out) {
   return parse_typ(p, out);
 }
 
-MS_NODISCARD static bool type_suffix(Parser *p, MsTypeRef *t, MsTypeRef **out) {
+/* `lo` is the source offset where the type starts, so a rejected `T!E` can quote `T!` as written. */
+MS_NODISCARD static bool type_suffix(Parser *p, MsTypeRef *t, size_t lo, MsTypeRef **out) {
   for (;;) {
     MsPos pos = t->pos;
     const char *name;
-    MsTypeRef *argv[2];
-    uint32_t nargs;
     if (parse_take(p, MS_T_Question)) {
       name = "Nullable";
-      argv[0] = t;
-      nargs = 1;
     } else if (parse_take(p, MS_T_Bang)) {
       MsToken bang = parse_previous(p), nx = parse_peek(p);
-      MsTypeRef *error;
       if (nx.kind == MS_T_Name && nx.lo == bang.hi) {
+        MsTypeRef *error;
         if (!named_type(p, &error))
           return false;
-        if (p->speculative == 0 && error->args.len == 0 && ms_span_is_text(ms_names_span(p->names, error->name), "Error"))
+        if (p->speculative == 0) {
+          if (error->args.len != 0 || !ms_span_is_text(ms_names_span(p->names, error->name), "Error"))
+            return parse_fail(p, nx,
+                              parse_fmt(p, "a result's failure is always Error; write %S and return error(Error(\"...\"))",
+                                        ms_span_of(p->source.ptr + lo, bang.hi - lo)));
           offset_list_push(p->redundant_error, (MsOffsetRange){(uint32_t)nx.lo, (uint32_t)nx.hi});
-      } else {
-        error = parse_mk_named_type(p, pos, parse_intern(p, "Error"), (MsTypeRefs){NULL, 0});
+        }
       }
       name = "Result";
-      argv[0] = t;
-      argv[1] = error;
-      nargs = 2;
     } else {
       *out = t;
       return true;
     }
-    MsTypeRefs args = {MS_ARENA_NEW_ARRAY(p->arena, MsTypeRef *, nargs), nargs};
-    __builtin_memcpy(args.ptr, argv, nargs * sizeof(MsTypeRef *));
+    MsTypeRefs args = {MS_ARENA_NEW_ARRAY(p->arena, MsTypeRef *, 1), 1};
+    args.ptr[0] = t;
     t = parse_mk_named_type(p, pos, parse_intern(p, name), args);
   }
 }
@@ -293,7 +323,7 @@ MS_NODISCARD static bool typ_inner(Parser *p, MsTypeRef **out) {
     return false;
   }
   t->is_ref = t->is_ref || is_ref;
-  return type_suffix(p, t, out);
+  return type_suffix(p, t, first.lo + (is_ref ? 1 : 0), out);
 }
 
 MS_NODISCARD bool parse_typ(Parser *p, MsTypeRef **out) {

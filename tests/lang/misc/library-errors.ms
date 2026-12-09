@@ -65,57 +65,5 @@ test "an Error built by hand has a message, a kind and details" {
 	expect_equal(read.details["path"], "settings.json")?
 	expect_equal(read.details["attempt"], "2")?
 }
-
-type ReadError {
-	path String
-	attempt Int
-	retryable Bool
-}
-
-fn failed_read() Void!ReadError {
-	return error(ReadError(path: "settings.json", attempt: 2, retryable: true))
-}
-
-fn propagate_read() Void!ReadError {
-	void failed_read()?
-}
-
-test "a domain record is still a legal error value" {
-	cause := match propagate_read() {
-		ok(_) => {
-			return fail(message: "failed read succeeded")
-		}
-		error(cause) => cause
-	}
-
-	(
-		expect_false(
-			cause.path != "settings.json" or cause.attempt != 2 or not cause.retryable
-		)?
-	)
-}
-
-fn read_failure(move cause ReadError) Void!ReadError {
-	return error(cause)
-}
-
-fn general_read(move cause ReadError) Void! {
-	failed := read_failure(cause)
-	if failed.is_error() {
-		return error(
-			Error(
-				"read failed",
-				kind: "EIO",
-				details: {"path": failed.err().path.clone()},
-			)
-		)
-	}
-}
-
-test "a domain record converts to Error by an ordinary function" {
-	outcome := general_read(ReadError("a.txt", 1, false))
-	expect_equal(outcome.err().kind, "EIO")?
-	expect_equal(outcome.err().details["path"], "a.txt")?
-}
 // expect-exit: 0
-// expect-tests: passed=5 failed=0
+// expect-tests: passed=3 failed=0

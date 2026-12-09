@@ -204,15 +204,8 @@ static inline MsTy ms_ty_unwrap_nullable(const MsTyTable *table, MsTy ty) {
                                                                                       : MS_TY_NONE;
 }
 
-static inline MsTy ms_ty_unwrap_result(const MsTyTable *table, MsTy ty, MsTy *err) {
-  if (!ms_ty_is(table, ty, MS_BUILTIN_Result) || ms_ty_arg_count(table, ty) != 2) {
-    return MS_TY_NONE;
-  }
-  const MsTy *args = ms_ty_args(table, ty);
-  if (err != NULL) {
-    *err = args[1];
-  }
-  return args[0];
+static inline MsTy ms_ty_unwrap_result(const MsTyTable *table, MsTy ty) {
+  return ms_ty_is(table, ty, MS_BUILTIN_Result) && ms_ty_arg_count(table, ty) == 1 ? ms_ty_args(table, ty)[0] : MS_TY_NONE;
 }
 
 static inline size_t ms_ty_param_count(const MsTyTable *table, MsTy ty) {
@@ -237,7 +230,7 @@ MsTyVariable *ms_ty_variable(MsTyTable *table, MsTy ty);
 /* Appends `ty` as source reads it (`Int?`, `List[Int]`, `fn(var Int) Void`). At most 64 type nodes are
  * written; the rest of a larger type is `…`. */
 void ms_ty_show(MsStrBuild *out, const MsNames *names, const MsTyTable *table, MsTy ty);
-/* The same text with every type named in full (`Result[T, Error]`): lowering keys runtime type names on it. */
+/* The same text with every type named in full (`Result[T]`): lowering keys runtime type names on it. */
 void ms_ty_show_canonical(MsStrBuild *out, const MsNames *names, const MsTyTable *table, MsTy ty);
 
 /* `ty` with each variable `vars[i]` replaced by `args[i]`, through arguments, parameters and results; `ty`

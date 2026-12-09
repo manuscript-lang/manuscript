@@ -1,6 +1,6 @@
 // conform: tags=diagnostics
 // conform: phase=check
-fn affine%d(value: Int) Result[Int, TextError] {
+fn affine%d(value: Int) Int! {
     if value < 0 { return error(TextError("negative")) }
     return ok(value + 1)
 }

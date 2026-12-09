@@ -7,7 +7,7 @@ import (
 	read_file from "@std/os/fs.ms",
 )
 
-fn run() Result[Void, Error] {
+fn run() Void! {
 	path := ok_or(arguments().first(), Error("invalid input", kind: "EINVAL"))?
 	text := ok_or(
 		read_file(path, max_bytes: 1048576).wait()?.decode_utf8(),

@@ -85,7 +85,7 @@ test "records alternatives and collections convert" {
 
 	absent Int? := null
 	present Int? := 3
-	result Int!Error := error(Error("failed"))
+	result Int! := error(Error("failed"))
 	(check(value: absent.to_string(), expected: "null")?)
 	(check(value: present.to_string(), expected: "some(3)")?)
 	(

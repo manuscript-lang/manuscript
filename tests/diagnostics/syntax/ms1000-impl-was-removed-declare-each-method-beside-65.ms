@@ -23,20 +23,20 @@ type GenericError[V: Equal] {
 impl Error for GenericError[V] {
     fn message() String => self.value.to_string()
 }
-fn f() Result[Int, E1] => error(E1(1))
-fn other() Result[Int, E2] => error(E2(2))
-fn ignore[T](r: Result[T, Error]) Int => 1
-fn h[T](r: Result[T, Error]) T {
+fn f() Int! => error(E1(1))
+fn other() Int! => error(E2(2))
+fn ignore[T](r: T!) Int => 1
+fn h[T](r: T!) T {
     match r {
         ok(value) => return value
         error(_) => return panic("unused")
     }
 }
-fn pair[T](first: Result[T, Error], second: Result[T, Error]) Void => return
-fn optional[T](r: Result[T, Error]?) Void => return
-fn convert[T, U](r: Result[T, Error]) U? => null
-fn apply[T, U](r: Result[T, Error], callback: fn(T) U) U => callback(h(r))
-fn exact[T, E: Error](r: Result[T, E]) Result[T, E]: r
+fn pair[T](first: T!, second: T!) Void => return
+fn optional[T](r: T!?) Void => return
+fn convert[T, U](r: T!) U? => null
+fn apply[T, U](r: T!, callback: fn(T) U) U => callback(h(r))
+fn exact[T, E: Error](r: T!) T!: r
 // expect-error: MS1000 8:1-8:5 'impl' was removed: declare each method beside its type as 'fn Type.name(...)' ('fn var Type.name(...)' when it changes self); a type satisfies an interface by having methods that match it, so nothing declares it
 // expect-error: MS1000 12:9-12:10 remove the ':' between 'code' and its type; write code Type
 // expect-fix: 12:9-12:10 ""

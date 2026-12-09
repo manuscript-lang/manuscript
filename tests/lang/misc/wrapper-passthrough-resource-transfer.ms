@@ -53,22 +53,6 @@ test "native wrapper passthrough transfers resources without duplicating owners"
 	expect_equal(events, "1,2,3,4,")?
 }
 
-// `or_else` takes the Result; its callback reads the error, which closes after the call.
-fn recover_resource_error(log String) Void! {
-	original Int!Marker := error(Marker(5, log.clone()))
-	recovered := original.or_else(cause => ok(cause.id))
-	expect_equal(recovered.get(), 5)?
-}
-
-test "or_else takes a Result holding a resource error and closes it once" {
-	tmp := expect_ok(temporary("wrapper-error-borrow-"))?
-	log := f"{tmp.path()}/log"
-	recover_resource_error(log.clone())?
-
-	events := read_file(log).wait().get().decode_utf8() or ""
-	expect_equal(events, "5,")?
-}
-
 fn optional_callback(fail Bool) (fn() Marker?)! {
 	if fail { return error(Error("callback unavailable")) }
 	return ok(() => null)
@@ -114,26 +98,5 @@ test "owned native receivers stay closeable until later try arguments succeed" {
 	events := read_file(log).wait().get().decode_utf8() or ""
 	expect_equal(events, "1,2,3,4,5,6,7,8,")?
 }
-
-fn borrowed_error_callback(fail Bool) (fn(Marker) Int!Marker)! {
-	if fail { return error(Error("callback unavailable")) }
-	return ok(cause => ok(cause.id))
-}
-
-fn borrowed_error_before_try(id Int, log String, fail Bool) Void! {
-	original Int!Marker := error(Marker(id, log.clone()))
-	recovered := original.or_else(borrowed_error_callback(fail)?)
-	expect_equal(recovered.get(), id)?
-}
-
-test "or_else takes its receiver before a later try fails" {
-	tmp := expect_ok(temporary("wrapper-borrowed-receiver-"))?
-	log := f"{tmp.path()}/log"
-	borrowed_error_before_try(9, log.clone(), false)?
-	expect_equal(borrowed_error_before_try(10, log.clone(), true).is_error(), true)?
-
-	events := read_file(log).wait().get().decode_utf8() or ""
-	expect_equal(events, "9,10,")?
-}
 // expect-exit: 0
-// expect-tests: passed=4 failed=0
+// expect-tests: passed=2 failed=0

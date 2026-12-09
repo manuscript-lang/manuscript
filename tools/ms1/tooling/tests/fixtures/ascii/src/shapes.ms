@@ -10,11 +10,11 @@ fn area(shape Shape) Int {
 	return shape.width * shape.height
 }
 
-fn read_number(text String) Int!Failure {
+fn read_number(text String) Int! {
 	value := text.parse_int()
 	if value != null { return ok(value) }
 
-	return error(Failure.Bad(text.clone()))
+	return error(Error(f"{Failure.Bad(text.clone())}"))
 }
 
 export fn parse_total(items List[String]) Int {
