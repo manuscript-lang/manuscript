@@ -391,65 +391,11 @@ fn var JsonReading[T].complete() T! {
 	return error(invalid_data())
 }
 
-<<<<<<< HEAD
-// Consumes one byte and reports whether it finished a value.
-fn var JsonReading[T].scan(byte UInt8) Bool! {
-	if self.mode == 0 {
-		if is_space(byte) { return ok(false) }
-		if not starts_value(byte) {
-			return error(invalid_data())
-		}
-
-		self.mode = 3
-
-		if byte == 123 or byte == 91 {
-			self.mode = 1
-		} else if byte == 34 {
-			self.mode = 2
-		}
-	}
-
-	limit := self.options.max_bytes or (-1)
-	if self.mode == 3 and is_space(byte) { return ok(true) }
-
-	self.size += 1
-	if limit >= 0 and self.size > limit {
-		return error(limit_exceeded())
-	}
-
-	self.pending.append(byte)
-	if self.mode == 3 { return ok(false) }
-
-	if self.in_string {
-		if self.escaped {
-			self.escaped = false
-		} else if byte == 92 {
-			self.escaped = true
-		} else if byte == 34 {
-			self.in_string = false
-		}
-
-		return ok(self.mode == 2 and not self.in_string)
-	}
-
-	if byte == 34 {
-		self.in_string = true
-		return ok(false)
-	}
-
-	if byte == 123 or byte == 91 {
-		self.depth += 1
-		if self.depth > (self.options.max_depth or self.depth) {
-			return error(limit_exceeded())
-		}
-
-		return ok(false)
-=======
 // Starts a value at its first byte: the mode says whether it is a container (1), a
 // string (2), or a bare scalar (3) that ends at the next space.
 fn var JsonReading[T].begin(byte UInt8) Void! {
 	if is_space(byte) { return ok(void) }
-	if not starts_value(byte) { return error(Error("invalid data", kind: "EBADMSG")) }
+	if not starts_value(byte) { return error(invalid_data()) }
 
 	if byte == 123 or byte == 91 {
 		self.mode = 1
@@ -457,7 +403,6 @@ fn var JsonReading[T].begin(byte UInt8) Void! {
 		self.mode = 2
 	} else {
 		self.mode = 3
->>>>>>> 0152a9b9 (Split JSON scan and screen render under lint limits)
 	}
 }
 
@@ -466,7 +411,7 @@ fn var JsonReading[T].count(byte UInt8) Void! {
 	limit := self.options.max_bytes
 	self.size += 1
 	if limit != null and self.size > limit {
-		return error(Error("limit exceeded", kind: "EOVERFLOW"))
+		return error(limit_exceeded())
 	}
 }
 
@@ -496,7 +441,7 @@ fn var JsonReading[T].depth_byte(byte UInt8) Bool! {
 
 	self.depth += 1
 	if self.depth > (self.options.max_depth or self.depth) {
-		return error(Error("limit exceeded", kind: "EOVERFLOW"))
+		return error(limit_exceeded())
 	}
 
 	return ok(false)
