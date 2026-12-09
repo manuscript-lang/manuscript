@@ -7,7 +7,9 @@ import (
 )
 
 // A position that is absent.
-NO_POS UInt := 18446744073709551615
+export NO_POS UInt := 18446744073709551615
+// The ints of one group: name offset and length, first value index, value count.
+GROUP_WIDTH UInt := 4
 
 // ms: clonable
 export type HeaderStore {
@@ -173,33 +175,6 @@ export fn header_store_append_canonical(
 	}
 }
 
-// Whether `n` bytes at both `aoff` and `boff` lie inside `blob`.
-fn spans_inside(hold blob Bytes, aoff, boff, n UInt) Bool {
-	if n == 0 { return false }
-	return aoff + n <= blob.length() and boff + n <= blob.length()
-}
-
-fn span_cmp(hold blob Bytes, aoff, alen, boff, blen UInt) Int {
-	n UInt := if alen < blen { alen } else { blen }
-
-	if spans_inside(blob, aoff, boff, n) {
-		var i UInt = 0
-
-		while i < n {
-			ab := blob[aoff + i].to_int()
-			bb := blob[boff + i].to_int()
-			if ab != bb { return ab - bb }
-
-			i += 1
-		}
-	}
-
-	if alen == blen { return 0 }
-	if alen < blen { return -1 }
-
-	return 1
-}
-
 export fn header_store_new() HeaderStore {
 	return HeaderStore(blob: BytesBuilder(), groups: [], vals: [])
 }
@@ -246,36 +221,17 @@ export fn header_store_find_group(hold store HeaderStore, hold name Bytes) UInt 
 }
 
 fn append_val_pair(var store HeaderStore, g, voff, vlen UInt) Void {
-	base UInt := g * 4
-	vfirst UInt := store.groups[base + 2]
-	vcount UInt := store.groups[base + 3]
-	at UInt := vfirst + vcount
-	old_vcount UInt := store.vals.length() / 2
+	at := store.groups[g * 4 + 2] + store.groups[g * 4 + 3]
+	vc := store.vals.length() / 2
 	store.vals.append(0)
 	store.vals.append(0)
-
-	var mv UInt = old_vcount
-
-	while mv > at {
-		store.vals[mv * 2] = store.vals[(mv - 1) * 2]
-		store.vals[(mv * 2) + 1] = store.vals[((mv - 1) * 2) + 1]
-		mv -= 1
-	}
-
+	header_open_value(
+		store.groups, store.vals, HeaderCounts(gc: store.groups.length() / 4, vc: vc),
+		g, at
+	)
 	store.vals[at * 2] = voff
-	store.vals[(at * 2) + 1] = vlen
-
-	gcount UInt := store.groups.length() / 4
-	var j UInt = 0
-
-	while j < gcount {
-		if j != g and store.groups[(j * 4) + 2] >= at {
-			store.groups[(j * 4) + 2] = store.groups[(j * 4) + 2] + 1
-		}
-		j += 1
-	}
-
-	store.groups[base + 3] = vcount + 1
+	store.vals[at * 2 + 1] = vlen
+	store.groups[g * 4 + 3] = store.groups[g * 4 + 3] + 1
 }
 
 fn add_raw(var store HeaderStore, hold name, value Bytes) Void {
@@ -317,49 +273,16 @@ export fn header_store_remove(var store HeaderStore, name String) Bool {
 	g UInt := header_store_find_group(store, nb)
 	if g == NO_POS { return false }
 
-	base UInt := g * 4
-	vfirst UInt := store.groups[base + 2]
-	vcount UInt := store.groups[base + 3]
-	gcount UInt := store.groups.length() / 4
-	rem_g UInt := gcount - 1
-	var j UInt = g
-
-	while j < rem_g {
-		db UInt := j * 4
-		sb UInt := (j + 1) * 4
-		store.groups[db] = store.groups[sb]
-		store.groups[db + 1] = store.groups[sb + 1]
-		store.groups[db + 2] = store.groups[sb + 2]
-		store.groups[db + 3] = store.groups[sb + 3]
-		j += 1
-	}
-
-	store.groups.truncate(rem_g * 4)
-
-	if vcount > 0 {
-		old_vcount UInt := store.vals.length() / 2
-		tail := vfirst + vcount
-		rem_v UInt := old_vcount - vcount
-		var mv UInt = vfirst
-
-		while mv < rem_v {
-			store.vals[mv * 2] = store.vals[(mv + vcount) * 2]
-			store.vals[(mv * 2) + 1] = store.vals[((mv + vcount) * 2) + 1]
-			mv += 1
-		}
-
-		store.vals.truncate(rem_v * 2)
-
-		var k UInt = 0
-
-		while k < rem_g {
-			if store.groups[(k * 4) + 2] >= tail {
-				store.groups[(k * 4) + 2] = store.groups[(k * 4) + 2] - vcount
-			}
-			k += 1
-		}
-	}
-
+	vfirst := store.groups[g * 4 + 2]
+	vcount := store.groups[g * 4 + 3]
+	gc := store.groups.length() / 4
+	vc := store.vals.length() / 2
+	header_remove_group(store.groups, gc, g)
+	store.groups.truncate((gc - 1) * 4)
+	header_drop_values(
+		store.groups, store.vals, HeaderCounts(gc: gc - 1, vc: vc), vfirst, vcount
+	)
+	store.vals.truncate((vc - vcount) * 2)
 	return true
 }
 
@@ -381,34 +304,15 @@ export fn header_store_set(var store HeaderStore, name, value String) Void {
 	store.vals[vfirst * 2] = voff
 	store.vals[(vfirst * 2) + 1] = vb.length()
 
-	extra UInt := vcount - 1
-
-	if extra > 0 {
-		old_vcount UInt := store.vals.length() / 2
-		tail := vfirst + vcount
-		rem_v UInt := old_vcount - extra
-		var mv UInt = vfirst + 1
-
-		while mv < rem_v {
-			store.vals[mv * 2] = store.vals[(mv + extra) * 2]
-			store.vals[(mv * 2) + 1] = store.vals[((mv + extra) * 2) + 1]
-			mv += 1
-		}
-
-		store.vals.truncate(rem_v * 2)
-
-		gcount UInt := store.groups.length() / 4
-		var k UInt = 0
-
-		while k < gcount {
-			if store.groups[(k * 4) + 2] >= tail {
-				store.groups[(k * 4) + 2] = store.groups[(k * 4) + 2] - extra
-			}
-			k += 1
-		}
+	if vcount > 1 {
+		vc := store.vals.length() / 2
+		header_drop_values(
+			store.groups, store.vals,
+			HeaderCounts(gc: store.groups.length() / 4, vc: vc), vfirst + 1, vcount - 1
+		)
+		store.vals.truncate((vc - vcount + 1) * 2)
+		store.groups[base + 3] = 1
 	}
-
-	store.groups[base + 3] = 1
 }
 
 export fn header_store_contains(hold store HeaderStore, name String) Bool {
@@ -486,104 +390,6 @@ fn append_zeros(var list List[UInt], n UInt) Void {
 	}
 }
 
-// One header as it was appended to the blob: where its canonical name and its value
-// start, and their lengths.
-type StoredHeader {
-	noff, nlen, voff, vlen UInt
-}
-
-// How many groups and values the store holds so far, while it fills.
-type StoreFill {
-	gc, vc UInt
-}
-
-// The result of searching the groups: the index of the group with the name, or `NO_POS`
-// when there is none, and the index `low` where such a group belongs.
-type GroupSearch {
-	hit, low UInt
-}
-
-// Binary search of the first `gc` groups, which are sorted by name, for `name`.
-fn find_group(hold store HeaderStore, item StoredHeader, gc UInt) GroupSearch {
-	var low UInt = 0
-	var high = gc
-	if gc == 0 { return GroupSearch(NO_POS, 0) }
-
-	bv := store.blob.view(0, store.blob.length())
-
-	while low < high {
-		mid := low + ((high - low) / 2)
-		mbase := mid * 4
-		order := span_cmp(
-			bv, item.noff, item.nlen, store.groups[mbase], store.groups[mbase + 1]
-		)
-		if order == 0 { return GroupSearch(mid, low) }
-
-		if order > 0 { low = mid + 1 } else { high = mid }
-	}
-
-	return GroupSearch(NO_POS, low)
-}
-
-// Adds the value of `item` to the existing group `hit`, shifting later values and the
-// groups that point past them.
-fn add_to_group(
-	var store HeaderStore, var fill StoreFill, hit UInt, item StoredHeader
-) Void {
-	hbase := hit * 4
-	vcnt := store.groups[hbase + 3]
-	at := store.groups[hbase + 2] + vcnt
-
-	if at < fill.vc {
-		var mv UInt = fill.vc
-
-		while mv > at {
-			store.vals[mv * 2] = store.vals[(mv - 1) * 2]
-			store.vals[(mv * 2) + 1] = store.vals[((mv - 1) * 2) + 1]
-			mv -= 1
-		}
-
-		for j in 0..fill.gc {
-			if j != hit and store.groups[(j * 4) + 2] >= at {
-				store.groups[(j * 4) + 2] = store.groups[(j * 4) + 2] + 1
-			}
-		}
-	}
-
-	store.vals[at * 2] = item.voff
-	store.vals[(at * 2) + 1] = item.vlen
-	fill.vc += 1
-	store.groups[hbase + 3] = vcnt + 1
-}
-
-// Inserts a new group for `item` at index `low`, shifting later groups up.
-fn add_group(
-	var store HeaderStore, var fill StoreFill, low UInt, item StoredHeader
-) Void {
-	var mg UInt = fill.gc
-
-	while mg > low {
-		db := mg * 4
-		sb := (mg - 1) * 4
-		store.groups[db] = store.groups[sb]
-		store.groups[db + 1] = store.groups[sb + 1]
-		store.groups[db + 2] = store.groups[sb + 2]
-		store.groups[db + 3] = store.groups[sb + 3]
-		mg -= 1
-	}
-
-	store.vals[fill.vc * 2] = item.voff
-	store.vals[(fill.vc * 2) + 1] = item.vlen
-
-	gb := low * 4
-	store.groups[gb] = item.noff
-	store.groups[gb + 1] = item.nlen
-	store.groups[gb + 2] = fill.vc
-	store.groups[gb + 3] = 1
-	fill.vc += 1
-	fill.gc += 1
-}
-
 export fn header_store_from_spans(
 	hold raw Bytes, spans List[UInt], count UInt, var store HeaderStore
 ) Void {
@@ -598,7 +404,8 @@ export fn header_store_from_spans(
 	append_zeros(store.groups, count * 4)
 	append_zeros(store.vals, count * 2)
 
-	var fill = StoreFill(gc: 0, vc: 0)
+	var gc UInt = 0
+	var vc UInt = 0
 
 	for i in 0..count {
 		sbase := i * 4
@@ -607,25 +414,36 @@ export fn header_store_from_spans(
 		noff := store.blob.length()
 		header_store_append_canonical(store.blob, raw, spans[sbase], nlen)
 
-		found := find_group(store, StoredHeader(noff, nlen, 0, 0), fill.gc)
-		hit := found.hit
-		low := found.low
 		voff := store.blob.length()
 		if vlen > 0 {
 			store.blob.append_bytes(raw.view(spans[sbase + 2], spans[sbase + 2] + vlen))
 		}
 
-		item := StoredHeader(noff, nlen, voff, vlen)
+		bv := store.blob.view(0, store.blob.length())
+		found := header_search(store.groups, gc, bv, bv.view(noff, noff + nlen), true)
+		var at = vc
 
-		if hit != NO_POS {
-			add_to_group(store, fill, hit, item)
+		if found.found {
+			g := found.at
+			at = store.groups[g * 4 + 2] + store.groups[g * 4 + 3]
+			header_open_value(
+				store.groups, store.vals, HeaderCounts(gc: gc, vc: vc), g, at
+			)
+			store.groups[g * 4 + 3] = store.groups[g * 4 + 3] + 1
 		} else {
-			add_group(store, fill, low, item)
+			header_insert_group(
+				store.groups, HeaderCounts(gc: gc, vc: vc), found.at, noff, nlen
+			)
+			gc += 1
 		}
+
+		store.vals[at * 2] = voff
+		store.vals[at * 2 + 1] = vlen
+		vc += 1
 	}
 
-	store.groups.truncate(fill.gc * 4)
-	store.vals.truncate(fill.vc * 2)
+	store.groups.truncate(gc * 4)
+	store.vals.truncate(vc * 2)
 }
 
 export fn header_store_is_text(hold store HeaderStore) Bool {
@@ -662,4 +480,138 @@ export fn header_store_is_text(hold store HeaderStore) Bool {
 	}
 
 	return true
+}
+
+// Where a name is in the sorted groups, or where it belongs when absent.
+export type GroupSearch {
+	found Bool
+	at UInt
+}
+
+// How many of a store's group and value slots are in use.
+export type HeaderCounts {
+	gc, vc UInt
+}
+
+// Binary search of the first `gc` groups, sorted by name, for `probe`; group names
+// live in `src`. `canon` says the probe and every group name are already in canonical
+// case; otherwise both compare as if they were.
+export fn header_search(
+	hold groups List[UInt], gc UInt, hold src, probe Bytes, canon Bool
+) GroupSearch {
+	var low UInt = 0
+	var high = gc
+
+	while low < high {
+		mid := low + (high - low) / 2
+		moff := groups[mid * GROUP_WIDTH]
+		name := src.view(moff, moff + groups[mid * GROUP_WIDTH + 1])
+		order := if canon { cmp_exact(probe, name) } else { cmp_canon(probe, name) }
+		if order == 0 { return GroupSearch(found: true, at: mid) }
+
+		if order > 0 { low = mid + 1 } else { high = mid }
+	}
+
+	return GroupSearch(found: false, at: low)
+}
+
+// Inserts at group index `at`, which has room, the group named `noff`/`nlen` whose one
+// value is value `n.vc`.
+export fn header_insert_group(
+	var groups List[UInt], n HeaderCounts, at, noff, nlen UInt
+) Void {
+	var mg = n.gc
+
+	while mg > at {
+		for k in 0..GROUP_WIDTH {
+			groups[mg * GROUP_WIDTH + k] = groups[(mg - 1) * GROUP_WIDTH + k]
+		}
+		mg -= 1
+	}
+
+	groups[at * GROUP_WIDTH] = noff
+	groups[at * GROUP_WIDTH + 1] = nlen
+	groups[at * GROUP_WIDTH + 2] = n.vc
+	groups[at * GROUP_WIDTH + 3] = 1
+}
+
+// Removes group `g` of the `gc` groups; the caller drops its values.
+export fn header_remove_group(var groups List[UInt], gc, g UInt) Void {
+	for j in g..gc - 1 {
+		for k in 0..GROUP_WIDTH {
+			groups[j * GROUP_WIDTH + k] = groups[(j + 1) * GROUP_WIDTH + k]
+		}
+	}
+}
+
+// Moves the values from index `at` up one slot, which the caller made room for, and the
+// starts of the groups other than `g` with them.
+export fn header_open_value(
+	var groups, vals List[UInt], n HeaderCounts, g, at UInt
+) Void {
+	var mv = n.vc
+
+	while mv > at {
+		vals[mv * 2] = vals[(mv - 1) * 2]
+		vals[mv * 2 + 1] = vals[(mv - 1) * 2 + 1]
+		mv -= 1
+	}
+
+	for j in 0..n.gc {
+		start := j * GROUP_WIDTH + 2
+		if j != g and groups[start] >= at { groups[start] += 1 }
+	}
+}
+
+// Removes `count` values from index `from`; the starts of the groups after them move
+// down.
+export fn header_drop_values(
+	var groups, vals List[UInt], n HeaderCounts, from, count UInt
+) Void {
+	for mv in from..n.vc - count {
+		vals[mv * 2] = vals[(mv + count) * 2]
+		vals[mv * 2 + 1] = vals[(mv + count) * 2 + 1]
+	}
+
+	for k in 0..n.gc {
+		start := k * GROUP_WIDTH + 2
+		if groups[start] >= from + count { groups[start] -= count }
+	}
+}
+
+fn cmp_len(alen, blen UInt) Int {
+	if alen == blen { return 0 }
+	return if alen < blen { -1 } else { 1 }
+}
+
+fn cmp_exact(hold a, b Bytes) Int {
+	n := if a.length() < b.length() { a.length() } else { b.length() }
+
+	for i in 0..n {
+		d := a[i].to_int() - b[i].to_int()
+		if d != 0 { return d }
+	}
+
+	return cmp_len(a.length(), b.length())
+}
+
+// Compares as if both names were in canonical case ("content-type" equals
+// "Content-Type").
+fn cmp_canon(hold a, b Bytes) Int {
+	n := if a.length() < b.length() { a.length() } else { b.length() }
+	var a_up = true
+	var b_up = true
+
+	for i in 0..n {
+		ab := a[i].to_int()
+		bb := b[i].to_int()
+		ca := if a_up { CANON_UPPER[ab].to_int() } else { CANON_LOWER[ab].to_int() }
+		cb := if b_up { CANON_UPPER[bb].to_int() } else { CANON_LOWER[bb].to_int() }
+		if ca != cb { return ca - cb }
+
+		a_up = ab == 45
+		b_up = bb == 45
+	}
+
+	return cmp_len(a.length(), b.length())
 }

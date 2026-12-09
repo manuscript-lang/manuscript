@@ -5,12 +5,10 @@ import (
 
 	H1_BODY_CHUNKED, H1_BODY_LENGTH, H1_BODY_NONE from "@std/internal/http_h1_body.ms",
 	H1RawHdrs, find_raw_group_exact from "@std/internal/http_h1_hdrs.ms",
-	header_eq_ci_range from "@std/internal/http_headers.ms",
+	NO_POS, header_eq_ci_range from "@std/internal/http_headers.ms",
 )
 
 I64_MAX UInt := 9223372036854775807
-// A position or length that is absent.
-NO_POS UInt := 18446744073709551615
 
 export type H1Framing {
 	ok, has_te Bool

@@ -33,7 +33,8 @@ import (
 	build_curl_header_lines,
 	outgoing_headers_valid,
 	redirect_hop_headers from "@std/internal/http_client_headers.ms",
-	closed_error, valid_header_name from "@std/internal/http_client_util.ms",
+	closed_error from "@std/internal/http_client_util.ms",
+	header_valid_name from "@std/internal/http_headers.ms",
 	HttpUrl,
 	http_url_clone,
 	http_url_host,
@@ -175,7 +176,10 @@ fn request_valid(request CurlRequest, fields HttpHeaders) Bool {
 	timeout := request.timeout
 	if timeout != null and timeout.to_nanoseconds() < 0 { return false }
 
-	return valid_header_name(request.method) and outgoing_headers_valid(fields)
+	return (
+		header_valid_name(request.method.view_bytes())
+		and outgoing_headers_valid(fields)
+	)
 }
 
 fn curl_host_allowed(client NativeHttpClient, host String) Bool {

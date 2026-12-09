@@ -1,4 +1,6 @@
-// The first 8 bytes of each row name as a big-endian integer, in table order.
+// The first 8 bytes of each row name as a big-endian integer, in table order. Derived
+// from ENTITY_CHUNKS but kept for speed: one Int compare per search probe; comparing
+// row bytes directly made unescape 67% slower (callgrind, 2026-12-09).
 ENTITY_KEYS := [
 	4703284585816796718, 4703284585817648686, 4705505344945532462, 4705505400780107310,
 	4711156041321360942, 4711156041321364270, 4711453940286569262, 4711725575170829870,

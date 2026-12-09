@@ -3,60 +3,13 @@
 
 import Bytes from "@std/bytes.ms"
 
-TOKEN_SPECIALS := "!#$%&'*+-.^_`|~"
-
 export fn closed_error() Error {
 	return Error("closed", kind: "EBADF")
-}
-
-// Whether `b` is a byte of an RFC 9110 token, the characters of a method or a header
-// name.
-export fn is_token_byte(b Int) Bool {
-	if b >= 48 and b <= 57 { return true }
-	if b >= 65 and b <= 90 { return true }
-	if b >= 97 and b <= 122 { return true }
-
-	return TOKEN_SPECIALS.view_bytes().index_of_byte(b.to_uint8() or 0, 0) != null
-}
-
-export fn valid_header_name(name String) Bool {
-	b := name.view_bytes()
-	if b.is_empty() { return false }
-
-	for i in 0..b.length() {
-		if not is_token_byte(b.get(i).to_int()) { return false }
-	}
-	return true
 }
 
 export fn slice_bytes(data Bytes, start, end UInt) Bytes {
 	if sliced := data.slice(start, end) { return sliced }
 	return Bytes([])
-}
-
-fn lower_byte(b Int) Int {
-	if b >= 65 and b <= 90 { return b + 32 }
-	return b
-}
-
-export fn ascii_eq_fold(a, b Bytes) Bool {
-	n := a.length()
-	if n != b.length() { return false }
-
-	for i in 0..n {
-		if lower_byte(a.get(i).to_int()) != lower_byte(b.get(i).to_int()) {
-			return false
-		}
-	}
-	return true
-}
-
-export fn ascii_eq_fold_str(a Bytes, b String) Bool {
-	return ascii_eq_fold(a, b.view_bytes())
-}
-
-export fn ascii_str_eq_fold(a, b String) Bool {
-	return ascii_eq_fold(a.view_bytes(), b.view_bytes())
 }
 
 // The index of the first byte of `data` that is not optional whitespace (space or tab).

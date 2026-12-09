@@ -2,12 +2,13 @@
 // checking its framing fields, and building the headers handed to the caller.
 
 import (
-	Bytes, BytesBuilder from "@std/bytes.ms",
+	Bytes from "@std/bytes.ms",
 	is_valid from "@std/data/utf8.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
 	invalid_data from "@std/internal/errors.ms",
-	ascii_eq_fold_str, is_token_byte, trim_ows from "@std/internal/http_client_util.ms",
+	trim_ows from "@std/internal/http_client_util.ms",
+	header_canonical_name, header_eq_ci from "@std/internal/http_headers.ms",
 )
 
 I64_MAX := 9223372036854775807
@@ -53,7 +54,7 @@ export fn content_lengths_valid(fields List[RawField]) Bool {
 	var first = Bytes([])
 
 	for f in fields {
-		if not ascii_eq_fold_str(f.name, "Content-Length") { continue }
+		if not header_eq_ci(f.name, "Content-Length") { continue }
 		if not valid_content_length(f.value) { return false }
 
 		if has_first {
@@ -69,7 +70,7 @@ export fn content_lengths_valid(fields List[RawField]) Bool {
 
 export fn find_first_field(fields List[RawField], target String) Bytes? {
 	for f in fields {
-		if ascii_eq_fold_str(f.name, target) { return f.value.clone() }
+		if header_eq_ci(f.name, target) { return f.value.clone() }
 	}
 	return null
 }
@@ -83,7 +84,7 @@ export fn is_decodes_gzip(add_gzip Bool, method String, fields List[RawField]) B
 	coding := find_first_field(fields, "Content-Encoding")
 	if coding == null { return false }
 
-	return ascii_eq_fold_str(coding, "gzip") or ascii_eq_fold_str(coding, "x-gzip")
+	return header_eq_ci(coding, "gzip") or header_eq_ci(coding, "x-gzip")
 }
 
 // The headers of the response handed to the caller, grouped by canonical name and
@@ -97,7 +98,7 @@ export fn finish_headers(fields List[RawField], strip_gzip Bool) HttpHeaders! {
 			return error(invalid_data())
 		}
 
-		add_to_group(groups, canonical_header_name(f.name), f.value)
+		add_to_group(groups, header_canonical_name(f.name), f.value)
 	}
 
 	groups.sort((a, b) => a.name.compare(b.name))
@@ -204,50 +205,15 @@ fn valid_content_length(val Bytes) Bool {
 fn count_field(fields List[RawField], target String) UInt {
 	var count UInt = 0
 	for f in fields {
-		if ascii_eq_fold_str(f.name, target) { count += 1 }
+		if header_eq_ci(f.name, target) { count += 1 }
 	}
 	return count
 }
 
 fn is_gzip_framing(name Bytes) Bool {
 	return (
-		ascii_eq_fold_str(name, "Content-Encoding")
-		or ascii_eq_fold_str(name, "Content-Length")
+		header_eq_ci(name, "Content-Encoding") or header_eq_ci(name, "Content-Length")
 	)
-}
-
-fn all_token_bytes(raw Bytes) Bool {
-	for i in 0..raw.length() {
-		if not is_token_byte(raw.get(i).to_int()) { return false }
-	}
-	return true
-}
-
-// `b` with its case set for its place in a canonical name: upper after a start or a hyphen, lower elsewhere.
-fn canonical_byte(b Int, upper Bool) Int {
-	if upper and b >= 97 and b <= 122 { return b - 32 }
-	if not upper and b >= 65 and b <= 90 { return b + 32 }
-
-	return b
-}
-
-fn canonical_header_name(raw Bytes) String {
-	n := raw.length()
-	if n == 0 { return "" }
-	if not all_token_bytes(raw) { return raw.decode_utf8() or "" }
-
-	var out = BytesBuilder()
-	out.reserve(n)
-
-	var upper = true
-
-	for i in 0..n {
-		b := raw.get(i).to_int()
-		out.append(canonical_byte(b, upper).to_uint8() or 0)
-		upper = b == 45
-	}
-
-	return out.build().decode_utf8() or ""
 }
 
 fn add_to_group(var groups List[HeaderGroup], canon String, value Bytes) Void {
