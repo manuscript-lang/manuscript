@@ -218,6 +218,9 @@ bool fn_c_native_call(LowerFn *fn, MsTy receiver, MsSpan operation, const MirVal
   const MsTyTable *types = &fn->cx->program->types;
   if (fn_is_c_ptr_builtin(types, receiver) || ms_ty_is(types, receiver, MS_BUILTIN_CFn)) {
     if (ms_span_is_text(operation, "read") && argc == 1) *out = c_load_val(fn, args[0], ret);
+    else if (ms_span_is_text(operation, "write") && argc == 2) {
+      *out = c_store_val(fn, args[0], args[1], fn_val_ty(fn, args[1])) ? mir_b_unit(&fn->b) : MIR_NONE;
+    }
     else if ((ms_span_is_text(operation, "as_const") || ms_span_is_text(operation, "to_fn")) && argc == 1) *out = args[0];
     else if (ms_span_is_text(operation, "equals") && argc == 2) *out = mir_b_icmp(&fn->b, MCC_EQ, args[0], args[1]);
     else if (ms_span_is_text(operation, "address") && argc == 1) *out = fn_emit1(fn, MOP_Conv, args[0], mir_imm_none(), MIR_UINT64);
@@ -310,6 +313,10 @@ bool fn_c_array_call(LowerFn *fn, const MsExpr *expr, const MsExpr *callee, MirV
     *out = fn_expr(fn, recv, LW_BORROW) == MIR_NONE ? MIR_NONE : mir_b_iconst(&fn->b, (int64_t)c_len);
     return true;
   }
+  if (ms_span_is_text(mname, "[]=") && expr->u.call.args.len == 2 && fn_is_c_place(fn, recv)) {
+    *out = fn_c_place_set_element(fn, recv, expr->u.call.args.ptr[0].value, expr->u.call.args.ptr[1].value) ? mir_b_unit(&fn->b) : MIR_NONE;
+    return true;
+  }
   if (ms_span_is_text(mname, "[]=") && expr->u.call.args.len == 2) {
     const MirValue arr = fn_expr(fn, recv, LW_BORROW);
     const MirValue idx = arr == MIR_NONE ? MIR_NONE : fn_expr(fn, expr->u.call.args.ptr[0].value, LW_BORROW);
@@ -319,6 +326,156 @@ bool fn_c_array_call(LowerFn *fn, const MsExpr *expr, const MsExpr *callee, MirV
     return true;
   }
   return false;
+}
+
+/* ---- C places: C memory named by `p.read()` or a `CMemory` element ---- */
+
+/* The pointer `p` when `expr` is `p.read()` of a C struct: `read` borrows the struct, so nothing is copied. */
+static const MsExpr *c_read_pointer(LowerFn *fn, const MsExpr *expr) {
+  const MsExpr *callee = expr->kind == MS_E_CALL ? expr->u.call.callee : NULL;
+  if (callee == NULL || callee->kind != MS_E_MEMBER || expr->u.call.args.len != 0 ||
+      !ms_span_is_text(ms_names_span(fn->cx->program->names, callee->u.member.name), "read") ||
+      !fn_is_c_ptr_builtin(&fn->cx->program->types, fn_subst(fn, fn_read_type(fn, callee->u.member.left))))
+    return NULL;
+  return mir_is_c_struct(fn->cx->module, fn_type(fn, ms_facts_type(fn->facts, expr->id))) ? callee->u.member.left : NULL;
+}
+
+static bool is_c_view(const LowerFn *fn, const MsExpr *expr) {
+  const MsRef *ref = expr->kind == MS_E_NAME ? ms_facts_ref(fn->facts, expr->id) : NULL;
+  return ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->c_view[ref->local] != MIR_VOID;
+}
+
+/* `e := p.read()` and `var e = p.read()` name the C struct at `p`: `e.f` loads, `e.f = v` and `e = v` store. */
+bool fn_bind_c_view(LowerFn *fn, uint32_t local, const MsExpr *value) {
+  const MsExpr *pointer = local < fn->nvars ? c_read_pointer(fn, value) : NULL;
+  if (pointer == NULL) return false;
+  const MirValue address = fn_expr(fn, pointer, LW_BORROW);
+  if (address != MIR_NONE) mir_b_def_var(&fn->b, fn_local(fn, local, MIR_PTR), address);
+  fn->c_view[local] = fn_type(fn, ms_facts_type(fn->facts, value->id));
+  return true;
+}
+
+MirValue fn_c_view_read(LowerFn *fn, uint32_t local) {
+  return c_load_val(fn, mir_b_use_var(&fn->b, fn->vars[local] - 1), fn->c_view[local]);
+}
+
+bool fn_c_view_assign(LowerFn *fn, uint32_t local, MirValue value) {
+  return c_store_val(fn, mir_b_use_var(&fn->b, fn->vars[local] - 1), value, fn_val_ty(fn, value));
+}
+
+/* Whether `expr` names a place in C memory: a `p.read()` or a name bound to one, `m[i].f` with `m` a `CMemory`,
+ * and any field or fixed-array element below one. A bare `m[i]` is `CMemory.get`/`set`, not a place here. */
+bool fn_is_c_place(LowerFn *fn, const MsExpr *expr) {
+  MsExpr *container = NULL;
+  MsExpr *key = NULL;
+  if (is_c_view(fn, expr) || c_read_pointer(fn, expr) != NULL) return true;
+  if (expr->kind == MS_E_MEMBER) {
+    const MsRef *ref = ms_facts_ref(fn->facts, expr->id);
+    if (ref == NULL || ref->kind != MS_REF_FIELD) return false;
+    const MsExpr *left = expr->u.member.left;
+    if (fn_is_c_place(fn, left)) return true;
+    return ms_expr_index(left, &container, &key) && fn_is_c_memory(fn, fn_subst(fn, ms_facts_type(fn->facts, container->id)));
+  }
+  return ms_expr_index(expr, &container, &key) && fn_c_array_info(fn, ms_facts_type(fn->facts, container->id), NULL, NULL) &&
+         fn_is_c_place(fn, container);
+}
+
+/* The C-layout offset of field `index` of C struct `ty`: the offset of its first leaf. */
+static bool c_field_offset(LowerFn *fn, MirTy ty, uint32_t index, uint32_t *offset) {
+  const MirModule *m = fn->cx->module;
+  const MirTyData *data = fn_ty_data(fn, ty);
+  if (data->kind != MK_TYPE || index >= m->type_defs.ptr[data->id].nfields) {
+    return fn_fail(fn, "a C place names a field its C struct does not have");
+  }
+  const MirTypeDef *def = &m->type_defs.ptr[data->id];
+  MirLayouts layouts;
+  mir_layouts_init(&layouts, fn->cx->module);
+  const MsSpan leaves = mir_leaves(&layouts, ty);
+  uint32_t *c_offs = ms_alloc(sizeof(uint32_t) * (leaves.len + 1));
+  (void)mir_c_layout(&layouts, ty, c_offs);
+  size_t leaf = 0;
+  for (uint32_t at = 0; at < index; at++) leaf += mir_leaves(&layouts, def->fields[at].ty).len;
+  const bool found = leaf < leaves.len;
+  *offset = found ? c_offs[leaf] : 0;
+  ms_free(c_offs);
+  mir_layouts_free(&layouts);
+  return found || fn_fail(fn, "a C place names a field with no C layout");
+}
+
+/* The address of the C struct a C place steps into, and its type. */
+static MirValue c_place_base(LowerFn *fn, const MsExpr *left, MirTy *ty) {
+  MsExpr *container = NULL;
+  MsExpr *key = NULL;
+  *ty = fn_type(fn, fn_subst(fn, ms_facts_type(fn->facts, left->id)));
+  if (fn_is_c_place(fn, left)) return fn_c_place_address(fn, left);
+  if (!ms_expr_index(left, &container, &key)) return fn_fail_val(fn, "a C place has no C memory under it");
+  const MirValue memory = fn_expr(fn, container, LW_BORROW);
+  const MirValue index = memory == MIR_NONE ? MIR_NONE : fn_expr(fn, key, LW_BORROW);
+  return index == MIR_NONE ? MIR_NONE : c_memory_at(fn, memory, index, *ty);
+}
+
+/* Element `key` of the fixed C array at `base`, after its bounds check. */
+static MirValue c_array_element(LowerFn *fn, MirValue base, const MsExpr *array, const MsExpr *key, MirTy *elem_ty) {
+  uint32_t len = 0;
+  MsTy elem = MS_TY_NONE;
+  (void)fn_c_array_info(fn, ms_facts_type(fn->facts, array->id), &len, &elem);
+  *elem_ty = fn_type(fn, elem);
+  const MirValue index = base == MIR_NONE ? MIR_NONE : fn_expr(fn, key, LW_BORROW);
+  if (index == MIR_NONE) return MIR_NONE;
+  (void)fn_checked_emit2(fn, MOP_BoundsChk, index, mir_b_iconst(&fn->b, (int64_t)len), mir_imm_none(), MIR_INT);
+  return c_ptr_at(fn, base, index, *elem_ty, NULL);
+}
+
+/* The address of C place `place` (fn_is_c_place): pointer arithmetic only, nothing is loaded but the pointer and the
+ * indexes, so a field read is one load and a field write one store. */
+MirValue fn_c_place_address(LowerFn *fn, const MsExpr *place) {
+  MsExpr *container = NULL;
+  MsExpr *key = NULL;
+  if (is_c_view(fn, place)) return mir_b_use_var(&fn->b, fn->vars[ms_facts_ref(fn->facts, place->id)->local] - 1);
+  if (c_read_pointer(fn, place) != NULL) return fn_expr(fn, c_read_pointer(fn, place), LW_BORROW);
+  if (ms_expr_index(place, &container, &key)) {
+    MirTy elem_ty = MIR_VOID;
+    return c_array_element(fn, fn_c_place_address(fn, container), container, key, &elem_ty);
+  }
+  MirTy record = MIR_VOID;
+  const MirValue base = c_place_base(fn, place->u.member.left, &record);
+  uint32_t offset = 0;
+  if (base == MIR_NONE || !c_field_offset(fn, record, ms_facts_ref(fn->facts, place->id)->index, &offset)) return MIR_NONE;
+  return ptr_offset(fn, base, offset);
+}
+
+bool fn_c_place_set_element(LowerFn *fn, const MsExpr *array, const MsExpr *key, const MsExpr *value) {
+  MirTy elem_ty = MIR_VOID;
+  const MirValue address = c_array_element(fn, fn_c_place_address(fn, array), array, key, &elem_ty);
+  const MirValue stored = address == MIR_NONE ? MIR_NONE : fn_expr(fn, value, LW_BORROW);
+  return stored != MIR_NONE && c_store_val(fn, address, stored, elem_ty);
+}
+
+/* The place is addressed once, so an index in it runs once; C layout and Manuscript layout differ for a C struct, so
+ * the callee gets a copy in Manuscript layout and the result is stored back in C layout. */
+MirValue fn_c_place_var_slot(LowerFn *fn, const MsExpr *place, VarSlot *out) {
+  const MirTy ty = fn_type(fn, ms_facts_type(fn->facts, place->id));
+  const MirValue address = fn_c_place_address(fn, place);
+  const MirValue value = address == MIR_NONE ? MIR_NONE : c_load_val(fn, address, ty);
+  if (value == MIR_NONE) return MIR_NONE;
+  const MirValue slot = mir_b_slot_with(&fn->b, ty, value, false);
+  *out = (VarSlot){.place = place, .slot = slot, .ty = ty, .record = MIR_NONE, .home = address, .optional = MIR_NONE,
+                   .c_memory = true};
+  return slot;
+}
+
+bool fn_c_place_back(LowerFn *fn, const VarSlot *slot) {
+  return c_store_val(fn, slot->home, mir_b_load(&fn->b, slot->slot, slot->ty), slot->ty);
+}
+
+MirValue fn_c_place_read(LowerFn *fn, const MsExpr *place) {
+  const MirValue address = fn_c_place_address(fn, place);
+  return address == MIR_NONE ? MIR_NONE : c_load_val(fn, address, fn_type(fn, ms_facts_type(fn->facts, place->id)));
+}
+
+bool fn_c_place_write(LowerFn *fn, const MsExpr *place, MirValue value) {
+  const MirValue address = fn_c_place_address(fn, place);
+  return address != MIR_NONE && c_store_val(fn, address, value, fn_type(fn, ms_facts_type(fn->facts, place->id)));
 }
 
 MirValue fn_c_zero(LowerFn *fn, MirTy ty) {

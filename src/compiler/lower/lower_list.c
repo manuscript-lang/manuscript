@@ -184,6 +184,10 @@ MirValue fn_constant_list_view(LowerFn *fn, const MsExpr *expr) {
 MirValue fn_index(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   MsExpr *left = NULL, *index = NULL;
   if (!ms_expr_index(expr, &left, &index)) return fn_fail_val(fn, "this bracket is not an index");
+  if (fn_is_c_place(fn, expr)) { /* an element of a C array in C memory: one load, the array is not copied */
+    mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
+    return fn_c_place_read(fn, expr);
+  }
   const MirValue read = fn_expr(fn, left, LW_BORROW);
   if (read == MIR_NONE) return MIR_NONE;
   const MirValue list = fn_closing_indexed(fn, expr, read);

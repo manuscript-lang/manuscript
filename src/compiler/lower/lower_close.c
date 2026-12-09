@@ -408,7 +408,8 @@ void fn_init_closing(LowerFn *fn) {
   fn->closing = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirValue, count);
   fn->closing_var = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, bool, count);
   fn->closing_types = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirTy, count);
-  for (size_t i = 0; i < count; i++) { fn->closing[i] = MIR_NONE; fn->closing_var[i] = false; fn->closing_types[i] = MIR_VOID; }
+  fn->c_view = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirTy, count);
+  for (size_t i = 0; i < count; i++) { fn->closing[i] = MIR_NONE; fn->closing_var[i] = false; fn->closing_types[i] = MIR_VOID; fn->c_view[i] = MIR_VOID; }
 }
 
 bool fn_close_replaced(LowerFn *fn, MsTy checked, MirValue old) {

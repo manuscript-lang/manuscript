@@ -82,6 +82,7 @@ static MirValue lower_constant(LowerFn *fn, const MsRef *ref) {
 
 MirValue fn_name_ref(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
   MirValue cap = MIR_NONE;
+  if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->c_view[ref->local] != MIR_VOID) return fn_c_view_read(fn, ref->local);
   const MsName sym = expr != NULL && expr->kind == MS_E_NAME ? expr->u.sym : 0;
   if (fn_lambda_name(fn, expr, ref, &cap) || fn_cell_old_read(fn, ref, sym, &cap) || fn_closing_read(fn, ref, sym, &cap)) return cap;
   if (ref != NULL && ref->kind == MS_REF_PARAM && fn->default_call != NULL) {
@@ -121,6 +122,7 @@ static MirValue lower_member(LowerFn *fn, const MsExpr *expr) {
   MsRef late = {0};
   if ((ref == NULL || ref->kind == MS_REF_NONE) && fn_late_field(fn, expr, &late)) ref = &late;
   if (ref == NULL || ref->kind != MS_REF_FIELD) return fn_fail_val(fn, "this member is not a record field (reference kind %d at %u:%u)", ref == NULL ? -1 : (int)ref->kind, expr->pos.line, expr->pos.column);
+  if (fn_is_c_place(fn, expr)) return fn_c_place_read(fn, expr);
   MirValue in_place = MIR_NONE;
   if (late.kind != MS_REF_FIELD && (fn_read_field_in_place(fn, expr, &in_place) || fn_take_field_out(fn, expr, &in_place))) return in_place;
   const MsExpr *left = expr->u.member.left;
