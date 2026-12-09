@@ -1,4 +1,5 @@
 import (
+	ascii_letter from "@std/internal/ascii.ms",
 	RAW_NONE,
 	RAW_SCRIPT,
 	RAW_TEXTAREA,
@@ -21,7 +22,7 @@ import (
 	SC_LESS_THAN from "@std/internal/html_consts.ms",
 	Parser from "@std/internal/html_parser.ms",
 	read_byte, read_raw_end_tag from "@std/internal/html_scan.ms",
-	is_alpha, is_space from "@std/internal/html_text.ms",
+	is_space from "@std/internal/html_text.ms",
 )
 
 export fn read_raw_or_rcdata(var p Parser) Void {
@@ -165,7 +166,7 @@ fn sc_byte_escaped(var p Parser, st, c Int) Int {
 		)
 	}
 	if c == 47 { return SC_ESCAPED_END_TAG_OPEN }
-	if is_alpha(c) { return SC_DOUBLE_ESCAPE_START }
+	if ascii_letter(c) { return SC_DOUBLE_ESCAPE_START }
 
 	return sc_unread(p, SC_DATA)
 }

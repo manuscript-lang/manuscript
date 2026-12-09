@@ -3,6 +3,7 @@
 import (
 	log, parse_float, parse_int, sqrt from "@std/math/math.ms",
 
+	is_leap from "@std/internal/time.ms",
 	Lexer, invalid_at from "@std/internal/toml_lex.ms",
 )
 
@@ -51,10 +52,6 @@ fn date_number(text String, minimum, maximum Int) Bool {
 	if value := parse_int(text, 10) { return value >= minimum and value <= maximum }
 
 	return false
-}
-
-fn is_leap(year Int) Bool {
-	return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
 }
 
 fn days_in_month(year, month Int) Int {

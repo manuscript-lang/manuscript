@@ -1,11 +1,12 @@
 import (
 	Bytes from "@std/bytes.ms",
 
+	ascii_lower from "@std/internal/ascii.ms",
 	LONG_SLOT_IDS,
 	LONG_SLOT_KEYS,
 	SHORT_SLOT_IDS,
 	SHORT_SLOT_KEYS from "@std/internal/html_atoms_data.ms",
-	bytes_equal_fold, lower_byte from "@std/internal/html_text.ms",
+	bytes_equal_fold from "@std/internal/html_text.ms",
 )
 
 // The atom of the lower-cased name `src[start, end)`, or 0 when it is not a known tag
@@ -17,14 +18,14 @@ export fn atom_of_range(src Bytes, start, end UInt) Int {
 	if length <= 6 {
 		var key = length.to_int() or 0
 		for i in start..end {
-			key = key * 256 + lower_byte(src.get(i).to_int())
+			key = key * 256 + ascii_lower(src.get(i).to_int())
 		}
 		return atom_short(key)
 	}
 
 	var hash = 5381
 	for i in start..end {
-		hash = (hash * 33 + lower_byte(src.get(i).to_int())) % 281474976710656
+		hash = (hash * 33 + ascii_lower(src.get(i).to_int())) % 281474976710656
 	}
 
 	candidate := atom_long(hash)

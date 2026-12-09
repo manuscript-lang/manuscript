@@ -3,6 +3,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
+	hex_value from "@std/internal/ascii.ms",
 	append_utf8 from "@std/internal/utf8.ms",
 )
 
@@ -25,14 +26,6 @@ type UPair {
 	cp Int
 }
 
-fn hex_val(b Int) Int {
-	if b >= 48 and b <= 57 { return b - 48 }
-	if b >= 97 and b <= 102 { return b - 87 }
-	if b >= 65 and b <= 70 { return b - 55 }
-
-	return -1
-}
-
 fn parse_hex4(raw Bytes, n, at UInt) Int {
 	if at + 4 > n { return -1 }
 
@@ -40,7 +33,7 @@ fn parse_hex4(raw Bytes, n, at UInt) Int {
 	var i = at
 
 	while i < at + 4 {
-		d := hex_val(raw.get(i).to_int())
+		d := hex_value(raw.get(i).to_int())
 		if d < 0 { return -1 }
 
 		v = (v << 4) | d

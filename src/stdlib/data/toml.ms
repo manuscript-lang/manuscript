@@ -3,6 +3,7 @@
 import (
 	quote_text from "@std/data/quote.ms",
 
+	within from "@std/internal/count.ms",
 	Document, Node, read_document from "@std/internal/toml_read.ms",
 	Scalar, datetime_valid from "@std/internal/toml_scalar.ms",
 )
@@ -64,13 +65,6 @@ export type TomlOptions {
 type Budget {
 	values UInt
 	max_depth, max_values UInt?
-}
-
-fn within(value UInt, limit UInt?) Bool {
-	maximum := limit
-	if maximum != null { return value <= maximum }
-
-	return true
 }
 
 fn limit_exceeded() Error {

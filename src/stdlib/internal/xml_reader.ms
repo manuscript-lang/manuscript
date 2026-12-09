@@ -2,8 +2,13 @@
 // comments, processing instructions, the XML declaration and the DOCTYPE, which is
 // skipped and never expanded.
 import (
-	invalid_at, is_encoding_name, is_name_char, is_space_code, is_version, utf8_width
-) from "@std/internal/xml_text.ms"
+	utf8_width from "@std/internal/utf8.ms",
+	invalid_at,
+	is_encoding_name,
+	is_name_char,
+	is_space_code,
+	is_version from "@std/internal/xml_text.ms",
+)
 
 // A name and value pair of the XML declaration.
 type Declared {

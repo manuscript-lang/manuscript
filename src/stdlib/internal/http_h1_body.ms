@@ -4,6 +4,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
+	hex_value from "@std/internal/ascii.ms",
 	to_u8 from "@std/internal/c_int.ms",
 	header_token_byte from "@std/internal/http_headers.ms",
 )
@@ -42,14 +43,6 @@ fn u8(hold b Bytes, i UInt) Int {
 	return b[i].to_int()
 }
 
-fn hex_digit(b Int) Int {
-	if b >= 48 and b <= 57 { return b - 48 }
-	if b >= 65 and b <= 70 { return b - 55 }
-	if b >= 97 and b <= 102 { return b - 87 }
-
-	return -1
-}
-
 fn is_blank(b Int) Bool {
 	return b == 32 or b == 9
 }
@@ -66,7 +59,7 @@ fn parse_chunk_size_slice(hold bv Bytes) Int {
 	var val = 0
 
 	for i in start..end {
-		d := hex_digit(u8(bv, i))
+		d := hex_value(u8(bv, i))
 		if d < 0 { return -1 }
 
 		val = (val * 16) + d

@@ -3,15 +3,10 @@
 import (
 	parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
+
+	ascii_digit, ascii_letter from "@std/internal/ascii.ms",
+	utf8_width from "@std/internal/utf8.ms",
 )
-
-export fn utf8_width(code Int) UInt {
-	if code < 128 { return 1 }
-	if code < 2048 { return 2 }
-	if code < 65536 { return 3 }
-
-	return 4
-}
 
 export fn is_space_code(code Int) Bool {
 	return code == 0x20 or code == 0x09 or code == 0x0a or code == 0x0d
@@ -51,14 +46,6 @@ fn within(code, low, high Int) Bool {
 	return code >= low and code <= high
 }
 
-fn is_ascii_letter(code Int) Bool {
-	return (code >= 0x61 and code <= 0x7a) or (code >= 0x41 and code <= 0x5a)
-}
-
-fn is_ascii_digit(code Int) Bool {
-	return code >= 0x30 and code <= 0x39
-}
-
 // XML 1.0 processes other 1.x versions using the same grammar (section 2.8).
 export fn is_version(text String) Bool {
 	if not text.starts_with("1.") or text.length() <= 2 { return false }
@@ -67,7 +54,7 @@ export fn is_version(text String) Bool {
 	limit := text.length()
 
 	while at < limit {
-		if not is_ascii_digit(text.scalar_at(at, default: 0)) { return false }
+		if not ascii_digit(text.scalar_at(at, default: 0)) { return false }
 
 		at += 1
 	}
@@ -76,10 +63,10 @@ export fn is_version(text String) Bool {
 }
 
 fn is_encoding_char(code Int, first Bool) Bool {
-	if is_ascii_letter(code) { return true }
+	if ascii_letter(code) { return true }
 	if first { return false }
 
-	return is_ascii_digit(code) or code == 0x2e or code == 0x5f or code == 0x2d
+	return ascii_digit(code) or code == 0x2e or code == 0x5f or code == 0x2d
 }
 
 export fn is_encoding_name(text String) Bool {
@@ -98,12 +85,12 @@ export fn is_encoding_name(text String) Bool {
 }
 
 fn is_ascii_name_start(code Int) Bool {
-	return is_ascii_letter(code) or code == 0x5f or code == 0x3a
+	return ascii_letter(code) or code == 0x5f or code == 0x3a
 }
 
 // The ASCII characters that continue a name but cannot start one.
 fn is_ascii_name_extra(code Int) Bool {
-	return code == 0x2d or code == 0x2e or is_ascii_digit(code)
+	return code == 0x2d or code == 0x2e or ascii_digit(code)
 }
 
 fn is_name_start_low(code Int) Bool {
@@ -131,7 +118,7 @@ export fn is_name_start(code Int) Bool {
 // XML 1.0 (Fifth Edition), productions [4] NameStartChar and [4a] NameChar. Letters are
 // tested first: they are most names.
 export fn is_name_char(code Int, first Bool) Bool {
-	if is_ascii_letter(code) { return true }
+	if ascii_letter(code) { return true }
 
 	if code < 0x80 {
 		if code == 0x5f or code == 0x3a { return true }

@@ -14,6 +14,7 @@ import (
 	zlib_decompress,
 	zlib_encoder_inactive,
 	zlib_encoder_new from "@std/internal/compress.ms",
+	within from "@std/internal/count.ms",
 	limit_exceeded from "@std/internal/errors.ms",
 )
 
@@ -359,12 +360,6 @@ fn tar_is_zero(block Bytes) Bool {
 	return true
 }
 
-// Whether `value` is over `cap`, when there is one.
-fn over_cap(value UInt, cap UInt?) Bool {
-	if cap == null { return false }
-	return value > cap
-}
-
 // 'x', 'g', 'L' and 'K' carry data for the header that follows them.
 fn tar_extension(flag Int) Bool {
 	return flag == 120 or flag == 103 or flag == 76 or flag == 75
@@ -397,18 +392,22 @@ type TarEntries {
 // Internal: fails with `EOVERFLOW` when a member of `size` data bytes exceeds
 // `max_entry_bytes` or would take the archive past `max_bytes`.
 fn TarEntries.check_size(size UInt) Void! {
-	if over_cap(size, self.options.max_entry_bytes) {
+	if not within(size, self.options.max_entry_bytes) {
 		return error(limit_exceeded())
 	}
-	if over_cap(self.total + size, self.options.max_bytes) {
+	if not within(self.total + size, self.options.max_bytes) {
 		return error(limit_exceeded())
 	}
 }
 
 // Fails when the members unpacked so far are over `max_entries` or `max_bytes`.
 fn TarEntries.check_totals() Void! {
-	if over_cap(self.count, self.options.max_entries) { return error(limit_exceeded()) }
-	if over_cap(self.total, self.options.max_bytes) { return error(limit_exceeded()) }
+	if not within(self.count, self.options.max_entries) {
+		return error(limit_exceeded())
+	}
+	if not within(self.total, self.options.max_bytes) {
+		return error(limit_exceeded())
+	}
 }
 
 // The header block at `at`, with `override` (a PAX size, or `NO_POS`) applied to a

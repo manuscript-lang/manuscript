@@ -324,8 +324,11 @@ fn track_style(active, sequence String) String {
 	return active.clone()
 }
 
-// Wraps one line into rows of at most `room` columns, appending them to `out`.
-fn wrap_line(line String, room UInt, var out List[String]) Void {
+NO_LIMIT UInt := 18446744073709551615
+
+// Wraps one line into rows of at most `room` columns, appending them to `out`, and
+// stops once `out` holds `limit` rows.
+fn wrap_line(line String, room, limit UInt, var out List[String]) Void {
 	cs := line.chars()
 	var row = ""
 	var used UInt = 0
@@ -349,6 +352,8 @@ fn wrap_line(line String, room UInt, var out List[String]) Void {
 		if used + w > room and used > 0 {
 			if not active.is_empty() { row += f"{esc}[0m" }
 			out.append(row)
+			if out.length() == limit { return }
+
 			row = active.clone()
 			used = 0
 		}
@@ -373,7 +378,7 @@ export fn wrap_text(text String, width UInt) List[String] {
 
 	var out = List[String]()
 	for line in text.split("\n") {
-		wrap_line(line, room, out)
+		wrap_line(line, room, NO_LIMIT, out)
 	}
 	return out
 }
@@ -384,36 +389,7 @@ export fn truncate_text(text String, width UInt) String {
 	var room = width
 	if room == 0 { room = 1 }
 
-	first_line := text.split("\n")[0]
-	cs := first_line.chars()
-	var row = ""
-	var used UInt = 0
-	var active = ""
-	var at UInt = 0
-
-	while at < cs.length() {
-		c := cs[at]
-		end := if c == esc { escape_end(cs, at) } else { at }
-
-		if end > at {
-			sequence := joined_chars(cs, at, end)
-			row += sequence
-			active = track_style(active, sequence)
-			at = end
-			continue
-		}
-
-		w := char_width(c)
-
-		if used + w > room and used > 0 {
-			if not active.is_empty() { row += f"{esc}[0m" }
-			return row
-		}
-
-		row += c
-		used += w
-		at += 1
-	}
-
-	return row
+	var rows = List[String]()
+	wrap_line(text.split("\n")[0], room, 1, rows)
+	return rows.pop() or ""
 }

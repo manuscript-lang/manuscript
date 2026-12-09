@@ -1,4 +1,5 @@
 import (
+	ascii_letter from "@std/internal/ascii.ms",
 	atom_of_range from "@std/internal/html_atoms.ms",
 	RAW_NONE,
 	RAW_PLAINTEXT,
@@ -15,7 +16,7 @@ import (
 	read_until_close_angle from "@std/internal/html_scan.ms",
 	read_raw_or_rcdata from "@std/internal/html_script.ms",
 	read_start_tag, read_tag from "@std/internal/html_tag.ms",
-	convert_newlines, is_alpha, lowered_text from "@std/internal/html_text.ms",
+	convert_newlines, lowered_text from "@std/internal/html_text.ms",
 )
 
 // Marks that the scan stopped at end of input without producing a markup token.
@@ -60,7 +61,7 @@ export fn next_token(var p Parser) Int {
 
 // The token type a `<` followed by `c` opens, or `T_ERROR` when it is plain text.
 fn markup_type(c Int) Int {
-	if is_alpha(c) { return T_START }
+	if ascii_letter(c) { return T_START }
 	if c == 47 { return T_END }
 	if c == 33 or c == 63 { return T_COMMENT }
 
@@ -131,7 +132,7 @@ fn read_end_tag(var p Parser) Int {
 	if p.eof { return NO_MARKUP }
 	if d == 62 { return T_COMMENT }
 
-	if is_alpha(d) {
+	if ascii_letter(d) {
 		read_tag(p, false)
 		if p.eof { return T_ERROR }
 

@@ -3,6 +3,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 
+	within from "@std/internal/count.ms",
 	COMMA,
 	DOUBLE_QUOTE,
 	EQUALS,
@@ -93,13 +94,6 @@ fn put_array(var reader Reader, id UInt, key String, first UInt) Void {
 
 fn reject(reader Reader, reason String) Error {
 	return invalid(reader.lex, reason)
-}
-
-fn within(value UInt, limit UInt?) Bool {
-	maximum := limit
-	if maximum != null { return value <= maximum }
-
-	return true
 }
 
 fn limit_exceeded() Error {

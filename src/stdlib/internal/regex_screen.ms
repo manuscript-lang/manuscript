@@ -2,7 +2,11 @@
 // (lookaround, recursion, back-references, verbs, callouts) before compiling, and maps
 // engine error offsets to source columns.
 
-import Bytes from "@std/bytes.ms"
+import (
+	Bytes from "@std/bytes.ms",
+
+	ascii_digit, ascii_hex from "@std/internal/ascii.ms",
+)
 
 export type ScreenRes {
 	why String
@@ -39,24 +43,16 @@ export fn column_of(pat Bytes, offset UInt) UInt {
 	return col
 }
 
-fn is_digit(c Int) Bool {
-	return c >= 48 and c <= 57
-}
-
-fn is_hex(c Int) Bool {
-	return is_digit(c) or (c >= 97 and c <= 102) or (c >= 65 and c <= 70)
-}
-
 fn hex_escape_ok(pat Bytes, i UInt) Bool {
 	n := pat.length()
 
 	if byte_at(pat, i + 2) == 123 {
 		var j UInt = i + 3
-		while j < n and is_hex(pat.get(j).to_int()) { j += 1 }
+		while j < n and ascii_hex(pat.get(j).to_int()) { j += 1 }
 		return j > i + 3 and byte_at(pat, j) == 125
 	}
 
-	return is_hex(byte_at(pat, i + 2))
+	return ascii_hex(byte_at(pat, i + 2))
 }
 
 fn bad_hex_escape(pat Bytes, i UInt) Bool {
@@ -116,7 +112,10 @@ fn refused_look(e, f Int) String {
 }
 
 fn is_recursion(e, f Int) Bool {
-	return (e == 82 or e == 38 or is_digit(e) or ((e == 43 or e == 45) and is_digit(f)))
+	return (
+		e == 82 or e == 38 or ascii_digit(e)
+		or ((e == 43 or e == 45) and ascii_digit(f))
+	)
 }
 
 fn refused_call(e, f Int) String {

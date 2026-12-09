@@ -101,7 +101,7 @@ fn no_form(var w JsonWriter) Int {
 	return NO_FORM
 }
 
-fn member_offset(raw UInt32) Int {
+export fn member_offset(raw UInt32) Int {
 	v := raw.to_int()
 	if v >= 2147483648 { return v - 4294967296 }
 

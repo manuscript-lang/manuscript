@@ -5,3 +5,11 @@ import panic from "@std/core.ms"
 export fn signed(count UInt) Int {
 	return count.to_int() or panic("count does not fit Int")
 }
+
+// Whether `count` is at most `limit`; no limit holds every count.
+export fn within(count UInt, limit UInt?) Bool {
+	maximum := limit
+	if maximum != null { return count <= maximum }
+
+	return true
+}

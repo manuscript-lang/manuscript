@@ -5,6 +5,7 @@ import (
 	parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
 
+	utf8_width from "@std/internal/utf8.ms",
 	Flow,
 	advance,
 	blank_trim_view,
@@ -14,7 +15,6 @@ import (
 	flow_position,
 	peek,
 	separates_colon,
-	utf8_width,
 	yaml_unsupported from "@std/internal/yaml_base.ms",
 )
 

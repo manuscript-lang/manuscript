@@ -14,27 +14,10 @@ import (
 	KIND_STRING,
 	MAX_DECODE_DEPTH,
 	NO_SHAPE,
-	SH_ALTERNATIVE,
-	SH_BIGINT,
-	SH_BOOL,
-	SH_BYTES,
-	SH_DECIMAL,
 	SH_FLAG_BOXED,
 	SH_FLAG_HEAP_PAYLOAD,
-	SH_FLAG_JSON_TREE,
 	SH_FLAG_NULLABLE,
-	SH_FLOAT,
-	SH_INT,
-	SH_LIST,
-	SH_MAP,
 	SH_MEMBER_DEFAULT,
-	SH_OBJECT,
-	SH_OPTIONAL,
-	SH_RECORD,
-	SH_SET,
-	SH_STRING,
-	SH_UINT,
-	SH_VOID,
 	WHY_MISSING,
 	WHY_TYPE,
 	WHY_UNKNOWN,
@@ -69,7 +52,25 @@ import (
 	strtof from "@std/internal/json_ffi.ms",
 	expect_kind, mismatch from "@std/internal/json_mismatch.ms",
 	parse_i64_span, parse_u64_span, valid_float_text from "@std/internal/json_num.ms",
+	SH_ALTERNATIVE,
+	SH_BIGINT,
+	SH_BOOL,
+	SH_BYTES,
+	SH_DECIMAL,
+	SH_FLAG_JSON_TREE,
+	SH_FLOAT,
+	SH_INT,
+	SH_LIST,
+	SH_MAP,
+	SH_OBJECT,
+	SH_OPTIONAL,
+	SH_RECORD,
+	SH_SET,
+	SH_STRING,
+	SH_UINT,
+	SH_VOID from "@std/internal/json_shape.ms",
 	build_tree from "@std/internal/json_tree.ms",
+	member_offset from "@std/internal/json_write.ms",
 )
 
 // The decoder's state: the document, the shape table, and two reusable word buffers
@@ -146,13 +147,6 @@ fn type_name(table ConstPtr[Void], kind Int, name UInt) String {
 
 fn misfit(var dc Dec, sp Shape, id UInt) Bool {
 	return mismatch(dc.doc, id, WHY_TYPE, type_name(dc.table, sp.kind, sp.name))
-}
-
-fn member_offset(raw UInt32) Int {
-	v := raw.to_int()
-	if v >= 2147483648 { return v - 4294967296 }
-
-	return v
 }
 
 fn find_member(

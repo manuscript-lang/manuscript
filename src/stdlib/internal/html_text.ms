@@ -1,23 +1,17 @@
-import Bytes from "@std/bytes.ms"
+import (
+	Bytes from "@std/bytes.ms",
+
+	ascii_lower from "@std/internal/ascii.ms",
+)
 
 export fn is_space(c Int) Bool {
 	return c == 32 or c == 10 or c == 13 or c == 9 or c == 12
 }
 
-export fn is_alpha(c Int) Bool {
-	return (c >= 97 and c <= 122) or (c >= 65 and c <= 90)
-}
-
-// The numeric value of `c` lower-cased when it is an ASCII capital.
-export fn lower_byte(c Int) Int {
-	if c >= 65 and c <= 90 { return c + 32 }
-	return c
-}
-
 // Whether the bytes of `data` at `at` equal the lower-case `name`, ignoring ASCII case.
 export fn bytes_equal_fold(data Bytes, at UInt, name Bytes) Bool {
 	for i in 0..name.length() {
-		if lower_byte(data.get(at + i).to_int()) != name.get(i).to_int() {
+		if ascii_lower(data.get(at + i).to_int()) != name.get(i).to_int() {
 			return false
 		}
 	}
@@ -68,7 +62,7 @@ export fn ascii_equal_fold(a, b String) Bool {
 	if ab.length() != bb.length() { return false }
 
 	for i in 0..ab.length() {
-		if lower_byte(ab.get(i).to_int()) != lower_byte(bb.get(i).to_int()) {
+		if ascii_lower(ab.get(i).to_int()) != ascii_lower(bb.get(i).to_int()) {
 			return false
 		}
 	}

@@ -12,6 +12,7 @@ import (
 	WebSocket, web_socket_from from "@std/net/websocket.ms",
 	Duration from "@std/time.ms",
 
+	within from "@std/internal/count.ms",
 	NativeHttpClient, msstd_http_client_close from "@std/internal/http.ms",
 	CurlRequest, http_client_send from "@std/internal/http_client.ms",
 	CurlBody, CurlBodyReader, curl_body_reader from "@std/internal/http_client_body.ms",
@@ -606,7 +607,7 @@ export fn read_body(var exchange HttpExchange, limit UInt? = null) Bytes! {
 // copying.
 fn read_rest(var exchange HttpExchange, move head Bytes, limit UInt?) Bytes! {
 	var total = head.length()
-	if over_limit(total, limit) {
+	if not within(total, limit) {
 		return error(Error("limit exceeded", kind: "EOVERFLOW"))
 	}
 
@@ -615,7 +616,7 @@ fn read_rest(var exchange HttpExchange, move head Bytes, limit UInt?) Bytes! {
 
 	if next != null {
 		total += next.length()
-		if over_limit(total, limit) {
+		if not within(total, limit) {
 			return error(Error("limit exceeded", kind: "EOVERFLOW"))
 		}
 
@@ -637,7 +638,7 @@ fn read_more(
 
 		if bytes != null {
 			size += bytes.length()
-			if over_limit(size, limit) {
+			if not within(size, limit) {
 				return error(Error("limit exceeded", kind: "EOVERFLOW"))
 			}
 
@@ -646,13 +647,6 @@ fn read_more(
 			return ok(join(parts))
 		}
 	}
-}
-
-fn over_limit(total UInt, limit UInt?) Bool {
-	max := limit
-	if max != null { return total > max }
-
-	return false
 }
 
 // Sends `response` whole: its status and headers, then its body.
