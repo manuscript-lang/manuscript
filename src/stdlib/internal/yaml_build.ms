@@ -45,7 +45,7 @@ export fn define_anchor[V Clonable, B Build[V]](
 export fn merge_into[V Clonable, B Build[V]](
 	p Parser[V, B], line, column Int, var target Map[String, V], value V
 ) Void! {
-	source := p.build.merge_source(line: line, column: column, value: value)?
+	source := p.build.merge_source(line, column, value)?
 	for entry in source {
 		if not target.contains(entry.key) {
 			target.add(entry.key.clone(), entry.value.clone())
