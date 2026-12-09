@@ -76,7 +76,7 @@ MIR_OP(TypeRelease, "type.release", MIR_K_TYPEMASK, 0, MIR_E_WRITES|MIR_E_OWNERS
 MIR_OP(Free, "free", MIR_K_NONE, 0, MIR_E_WRITES)
 MIR_OP(ListNew, "list.new", MIR_K_NONE, 1, MIR_E_ALLOC)
 MIR_OP(ListLit, "list.lit", MIR_K_NONE, 1, MIR_E_ALLOC)
-MIR_OP(ListConstView, "list.const.view", MIR_K_INT, 1, 0)
+MIR_OP(ConstView, "const.view", MIR_K_INT, 1, 0)
 MIR_OP(ListLen, "list.len", MIR_K_NONE, 1, 0)
 MIR_OP(ListGet, "list.get", MIR_K_NONE, 1, MIR_E_READS|MIR_E_FAULTS)
 MIR_OP(ListGetU, "list.get.u", MIR_K_NONE, 1, MIR_E_READS)

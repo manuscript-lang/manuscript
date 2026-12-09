@@ -69,7 +69,7 @@ fn is_full(count Int) Bool {
 
 The type comes from the annotation or initializer. The initializer is a constant expression: literals, constant `f` text, operators, list and map literals, payloadless cases (`null`, `State.Ready`), and other constants. Calls, constructors, functions, and `match` are not allowed. Self-dependent constants are rejected.
 
-A constant has no storage or initialization order; each use evaluates the initializer in place, so a list constant is always fresh. Locals and parameters shadow it. Constants cannot be assigned, and `main` must be a function.
+A constant has no initialization order and no startup work. A list or map of literals is built by the compiler as read-only data, so reading it costs an index or a probe and never a rebuild. Code that takes it as an owner gets its own copy, so a list constant is always fresh. Locals and parameters shadow it. Constants cannot be assigned, and `main` must be a function.
 
 ## A visible contract
 

@@ -10,7 +10,7 @@ static bool result_is_borrow(const MirModule *module, const MirFunc *func, const
   switch ((MirOp)inst->op) {
   case MOP_TypeGet: case MOP_AltGet: case MOP_ListGet: case MOP_ListGetU:
   case MOP_OptGet: case MOP_ClosureCap: case MOP_Load: case MOP_StrLit:
-  case MOP_BytesLit: case MOP_ListConstView: case MOP_OptView: case MOP_AltPlain: case MOP_OptNone:
+  case MOP_BytesLit: case MOP_ConstView: case MOP_OptView: case MOP_AltPlain: case MOP_OptNone:
     return true;
   case MOP_Conv: return mir_ty_data(module, mir_value_ty(func, inst->res))->kind == MK_OPT;
   case MOP_Undef: return inst->imm.tag == MI_INT && inst->imm.i == 1;
