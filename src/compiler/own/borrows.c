@@ -672,7 +672,7 @@ static void report_keep(Borrows *pass, const Keep *keep) {
   if (keep->returned) {
     MsStrBuild text = ms_strbuild_new();
     if (describe_returned(pass, keep->kept, &text)) {
-      ms_check_report(pass->program, pass->module, keep->kept->pos, MS_CODE_TYPE, ms_strbuild_finish(&text));
+      ms_check_report(pass->program, pass->module, keep->kept->pos, MS_CODE_CANNOT_MOVE, ms_strbuild_finish(&text));
     } else ms_strbuild_free(&text);
     return;
   }

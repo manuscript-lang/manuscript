@@ -35,8 +35,10 @@ static inline size_t ms_method_key_lower_bound(const MsMethodKeyList *keys, uint
 
 /* ---- implements.c ---- */
 MS_NODISCARD bool ms_check_bounds_hold_with(MsCheckProgram *program, MsTy variable, MsTy arg, const MsTy *vars,
-                                            const MsTy *args, size_t count, const char *alternative, MsString *why);
-void ms_check_unsatisfied_message(MsCheckProgram *program, MsTy ty, MsTy bound, const char *alternative, MsStrBuild *out);
+                                            const MsTy *args, size_t count, const char *alternative, MsString *why,
+                                            MsDiagCode *code);
+/* Writes why `ty` does not satisfy `bound`; returns the code of that failure. */
+MsDiagCode ms_check_unsatisfied_message(MsCheckProgram *program, MsTy ty, MsTy bound, const char *alternative, MsStrBuild *out);
 
 /* ---- declare.c ---- */
 void ms_check_constants(MsCheckProgram *program, uint32_t module);

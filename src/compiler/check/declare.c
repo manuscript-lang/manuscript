@@ -1,4 +1,6 @@
 /* compiler/check/declare.c: program setup, diagnostics formatting, declaration pass, exports, and constants. */
+#include <stdio.h>
+#include <stdlib.h>
 #include "abi/prelude.h"
 #include "base/alloc.h"
 #include "compiler/check/check_internal.h"
@@ -131,7 +133,9 @@ uint32_t ms_check_add_module(MsCheckProgram *program, MsName file, const MsModul
 
 /* ---- diagnostic reporting & formatting ---- */
 
-void ms_check_report(MsCheckProgram *program, uint32_t module, MsPos pos, MsDiagCode code, MsString message) {
+const char *ms_site_file; int ms_site_line;
+void ms_check_report_(MsCheckProgram *program, uint32_t module, MsPos pos, MsDiagCode code, MsString message) {
+  if (getenv("MS_SITE_LOG")) fprintf(stderr, "SITE\t%s:%d\t%.*s\n", ms_site_file, ms_site_line, (int)ms_string_span(&message).len, (const char *)ms_string_span(&message).ptr);
   ms_check_diag_list_push(&program->diagnostics, (MsCheckDiag){.module = module, .pos = pos, .phase = ms_check_code_phase(code), .code = code, .message = message, .stage = program->stage});
 }
 
@@ -162,7 +166,7 @@ void ms_check_appendf_(const MsCheckProgram *program, MsStrBuild *out, const cha
 void ms_check_reportf_(MsCheckProgram *program, uint32_t module, MsPos pos, MsDiagCode code, const char *fmt, ...) {
   MsStrBuild text = ms_strbuild_new();
   va_list ap; va_start(ap, fmt); ms_check_appendf_va(program, &text, NULL, fmt, &ap); va_end(ap);
-  ms_check_report(program, module, pos, code, ms_strbuild_finish(&text));
+  ms_check_report_(program, module, pos, code, ms_strbuild_finish(&text));
 }
 
 void ms_check_defer(MsCheckProgram *program, size_t from) {
@@ -266,7 +270,7 @@ void ms_check_declare(MsCheckProgram *program, uint32_t module) {
                        "declaration %N reuses a prelude constructor name; rename it, because %N always refers to the prelude case", name, name);
     }
     if (user && (ms_is_prelude_type(text) || ms_span_is_text(text, "print") || ms_span_is_text(text, "ok_or"))) {
-      ms_check_reportf(program, module, decl->pos, MS_CODE_NAME,
+      ms_check_reportf(program, module, decl->pos, MS_CODE_PRELUDE_NAME,
                        "declaration %N reuses a prelude name; rename it, because %N always refers to the standard declaration", name, name);
       continue;
     }
@@ -373,7 +377,7 @@ static const MsSymbol *find_const_symbol(const Constants *pass, MsName name) {
 }
 
 static void reject_const(Constants *pass, MsPos pos) {
-  ms_check_reportf(pass->program, pass->module, pos, MS_CODE_TYPE,
+  ms_check_reportf(pass->program, pass->module, pos, MS_CODE_LITERAL,
                    "a constant takes literals, operators, collections, and other constants; compute this value in a function");
 }
 

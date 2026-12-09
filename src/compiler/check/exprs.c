@@ -175,7 +175,7 @@ static MsTy case_context(const Body *body, MsTy owner, MsTy expected) {
 }
 
 static void report_unknown(Body *body, MsPos pos, MsName name) {
-  ms_check_reportf(body->program, body->module, pos, MS_CODE_NAME,
+  ms_check_reportf(body->program, body->module, pos, MS_CODE_UNKNOWN_BINDING,
                    "unknown binding %N; declare it with '%N := ...' before use, define 'fn %N(...) T { ... }', or import it from a module",
                    name, name, name);
 }
@@ -236,7 +236,7 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
     }
     if (changes && defaults) {
       if (!body->quiet) {
-        ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
+        ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_PARAMETER,
                          "%N has both a var parameter and a parameter default, so it cannot be a function value; call %N from a closure that supplies the default",
                          name, name);
       }
@@ -255,7 +255,7 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
   if (ms_span_is_text(text, "__LINE__")) return body_primitive(body, MS_BUILTIN_Int);
   if (ms_span_is_text(text, "__FILE__")) return body_primitive(body, MS_BUILTIN_String);
   if (ms_span_is_text(text, "fixture") && !body->quiet) {
-    ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_NAME,
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_FIXTURE_ONLY,
                      "fixture is available only in tests with a local make_fixture factory; declare fn make_fixture() returning a concrete TestHooks implementer in this file");
     return MS_TY_NONE;
   }
@@ -610,7 +610,7 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
   if (shaped && ms_ty_param_count(types, expected) != expr->u.lambda.params.len) {
     if (!body->quiet) {
       const size_t want = ms_ty_param_count(types, expected);
-      ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_PARAMETER,
                        "callback parameter count does not match its context; the context expects %zu parameter%s, "
                        "found %zu, so write exactly the parameters its context declares",
                        want, want == 1 ? "" : "s", (size_t)expr->u.lambda.params.len);
@@ -624,7 +624,7 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
     const MsParam *p = expr->u.lambda.params.ptr[i];
     for (uint32_t before = 0; !body->quiet && before < i; before++) {
       if (expr->u.lambda.params.ptr[before]->name == p->name) {
-        ms_check_reportf(body->program, body->module, p->pos, MS_CODE_TYPE,
+        ms_check_reportf(body->program, body->module, p->pos, MS_CODE_PARAMETER,
                          "duplicate parameter or field %N; each name may appear once, so rename one", p->name);
         break;
       }
@@ -633,7 +633,7 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
     ty = ty == MS_TY_NONE && shaped && i < ms_ty_param_count(types, expected) ? ms_ty_params(types, expected)[i].ty : ty;
     if (p->ty == NULL && ty != MS_TY_NONE && shaped && body_has_foreign_variable(body, ty)) ty = MS_TY_NONE;
     if (ty == MS_TY_NONE && p->ty == NULL && !miscounted && !body->quiet) {
-      ms_check_reportf(body->program, body->module, p->pos, MS_CODE_TYPE,
+      ms_check_reportf(body->program, body->module, p->pos, MS_CODE_CANNOT_INFER,
                        "cannot infer callback parameter %N; provide a type or a known function context: a closure bound to a variable has none, "
                        "so write the parameter types and result, as in `fn(n Int) Int => n * 2`", p->name);
     }

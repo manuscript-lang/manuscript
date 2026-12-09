@@ -10,8 +10,8 @@ static MsPos advance(MsPos pos, size_t bytes) {
   return (MsPos){pos.offset + (uint32_t)bytes, pos.line, pos.column + (uint32_t)bytes};
 }
 
-static void report_text(Body *body, MsPos pos, size_t length, MsStrBuild *text) {
-  ms_check_report(body->program, body->module, pos, MS_CODE_TYPE, ms_strbuild_finish(text));
+static void report_text(Body *body, MsPos pos, MsDiagCode code, size_t length, MsStrBuild *text) {
+  ms_check_report(body->program, body->module, pos, code, ms_strbuild_finish(text));
   if (length != 0) ms_check_attach_end(body->program, advance(pos, length));
 }
 
@@ -92,13 +92,13 @@ static void report_extra(Body *body, const Target *target, const MsExpr *call, c
 static void report_labelled(Body *body, const Target *target, const MsArg *arg, ArgState state) {
   const MsSpan name = ms_names_span(body->program->names, arg->name);
   if (state == ARG_DUPLICATE) {
-    ms_check_reportf(body->program, body->module, arg->pos, MS_CODE_TYPE, "duplicate argument %S; pass each argument once", name);
+    ms_check_reportf(body->program, body->module, arg->pos, MS_CODE_DUPLICATE_ARGUMENT, "duplicate argument %S; pass each argument once", name);
     return;
   }
   MsStrBuild text = ms_strbuild_new();
   ms_check_appendf(body->program, &text, "unknown argument %S", name);
   unknown_hint(body, target, name, &text);
-  report_text(body, arg->pos, 0, &text);
+  report_text(body, arg->pos, MS_CODE_UNKNOWN_ARGUMENT, 0, &text);
   ms_strbuild_free(&text);
 }
 
@@ -138,7 +138,7 @@ static void report_missing(Body *body, const Target *target, const MsExpr *call,
     append_param_type(body, &text, shown);
     ms_strbuild_append_text(&text, ">'");
   }
-  report_text(body, call->pos, 0, &text);
+  report_text(body, call->pos, MS_CODE_MISSING_ARGUMENT, 0, &text);
   ms_strbuild_free(&text);
 }
 
@@ -176,7 +176,7 @@ void body_report_arguments(Body *body, const Target *target, const MsExpr *call,
     const MsTy got = body_expr(body, arg->value, bytes_arg ? bytes_list : MS_TY_NONE);
     body->quiet = quiet;
     if (report && bytes_arg && !empty && got != MS_TY_NONE && ms_ty_kind(types, got) != MS_TY_INVALID && !is_bytes_list(body, got)) {
-      ms_check_reportf(body->program, body->module, arg->value->pos, MS_CODE_TYPE,
+      ms_check_reportf(body->program, body->module, arg->value->pos, MS_CODE_EXPECTED,
                        "expected List[UInt8] or List[Int], found %T (in argument of Bytes)%s", got,
                        ms_ty_is(types, got, MS_BUILTIN_String) ? "; to encode a String as UTF-8 bytes, call `.to_bytes()`" : "");
     }
@@ -243,17 +243,17 @@ static bool uninferable(const Body *body, const MsInstance *instance, const MsTy
 
 static void report_uninferred(Body *body, const MsExpr *call, const Target *target, const MsInstance *instance) {
   if (!target->constructor || instance->unbound.len == 0) {
-    ms_check_report(body->program, body->module, call->pos, MS_CODE_TYPE, ms_string_from_span(ms_string_span(&instance->message)));
+    ms_check_report(body->program, body->module, call->pos, instance->code, ms_string_from_span(ms_string_span(&instance->message)));
     return;
   }
   if (target->ref.kind == MS_REF_CASE && ms_ty_is(&body->program->types, target->ref.owner, MS_BUILTIN_Result)) {
     /* A result is never written with type arguments, so the type comes from where the value goes. */
-    ms_check_reportf(body->program, body->module, call->pos, MS_CODE_TYPE,
+    ms_check_reportf(body->program, body->module, call->pos, MS_CODE_CANNOT_INFER,
                      "cannot infer the success type of this result; annotate the binding, e.g. r Int! := error(cause), or pass it where a T! is expected");
     return;
   }
   for (size_t i = 0; i < instance->unbound.len; i++) {
-    ms_check_reportf(body->program, body->module, call->pos, MS_CODE_TYPE,
+    ms_check_reportf(body->program, body->module, call->pos, MS_CODE_CANNOT_INFER,
                      "cannot infer constructor type argument %N; write the type arguments, e.g. Box[Int](...), or annotate the binding",
                      ms_ty_row(&body->program->types, instance->unbound.ptr[i])->name);
   }
@@ -293,7 +293,7 @@ void body_report_conflict(Body *body, const MsExpr *call, const Target *target, 
   const MsBuiltin shown = ms_ty_builtin(&body->program->types, arg_tys[instance->conflict]);
   const bool number = ms_builtin_is_int(shown) || ms_builtin_is_float(shown);
   if (!(bare && (arg->value->kind == MS_E_NUMBER || (beside_literal && !number)))) {
-    ms_check_report(body->program, body->module, arg->pos, MS_CODE_TYPE, ms_string_from_span(ms_string_span(&instance->message)));
+    ms_check_report(body->program, body->module, arg->pos, MS_CODE_INFER, ms_string_from_span(ms_string_span(&instance->message)));
   }
   for (size_t i = before; i < body->program->diagnostics.len; i++) {
     if (body->program->diagnostics.ptr[i].pos.offset == arg->value->pos.offset) return;
@@ -371,7 +371,7 @@ bool body_report_call_fallback(Body *body, const MsExpr *call, const Target *tar
       if (def != NULL && target->explicit_args.len == def->variables.len && def->variables.len != 0) {
         shown = ms_ty_subst(types, target->nominal, def->variables.ptr, target->explicit_args.ptr, def->variables.len);
       }
-      ms_check_reportf(body->program, body->module, call->pos, MS_CODE_TYPE,
+      ms_check_reportf(body->program, body->module, call->pos, MS_CODE_UNCONSTRUCTIBLE,
                        "%T is an interface and cannot be constructed; a type whose methods match %T passes wherever %T is expected, so pass the value directly",
                        shown, shown, shown);
     }

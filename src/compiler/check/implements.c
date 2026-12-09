@@ -382,12 +382,12 @@ bool ms_check_standard_operation(MsCheckProgram *program, MsName name, MsTy rece
   return false;
 }
 
-void ms_check_unsatisfied_message(MsCheckProgram *program, MsTy ty, MsTy bound, const char *alternative, MsStrBuild *out) {
+MsDiagCode ms_check_unsatisfied_message(MsCheckProgram *program, MsTy ty, MsTy bound, const char *alternative, MsStrBuild *out) {
   const MsTyTable *types = &program->types;
   if (ms_ty_is(types, bound, MS_BUILTIN_TypeSet)) {
     ms_check_appendf(program, out, "%T is not a member of the type set %N; its members are ", ty, ms_ty_row(types, bound)->name);
     for (size_t i = 0; i < ms_ty_arg_count(types, bound); i++) ms_check_appendf(program, out, "%s%T", i > 0 ? ", " : "", ms_ty_args(types, bound)[i]);
-    return;
+    return MS_CODE_TYPE;
   }
   MsStrBuild prefix = ms_strbuild_new(), path = ms_strbuild_new();
   ms_check_appendf(program, &prefix, "%T does not satisfy %T; ", ty, bound);
@@ -416,10 +416,11 @@ void ms_check_unsatisfied_message(MsCheckProgram *program, MsTy ty, MsTy bound, 
   } else ms_check_appendf(program, out, "%S%s", lead, alternative);
   ms_strbuild_free(&path);
   ms_strbuild_free(&prefix);
+  return ms_ty_is(types, bound, MS_BUILTIN_Hashable) ? MS_CODE_HASHABLE : MS_CODE_UNSATISFIED;
 }
 
 bool ms_check_bounds_hold_with(MsCheckProgram *program, MsTy variable, MsTy arg, const MsTy *vars, const MsTy *args,
-                               size_t count, const char *alternative, MsString *why) {
+                               size_t count, const char *alternative, MsString *why, MsDiagCode *code) {
   const MsTyVariable *rec = ms_ty_variable(&program->types, variable);
   if (rec == NULL) return true;
   for (size_t at = 0; at < rec->bounds.len; at++) {
@@ -427,7 +428,8 @@ bool ms_check_bounds_hold_with(MsCheckProgram *program, MsTy variable, MsTy arg,
     if (ms_check_implements(program, arg, wanted)) continue;
     if (why != NULL) {
       MsStrBuild text = ms_strbuild_new();
-      ms_check_unsatisfied_message(program, arg, wanted, alternative, &text);
+      const MsDiagCode found = ms_check_unsatisfied_message(program, arg, wanted, alternative, &text);
+      if (code != NULL) *code = found;
       *why = ms_strbuild_finish(&text);
     }
     return false;

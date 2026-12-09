@@ -72,7 +72,7 @@ static bool crosses_native(const Body *body, MsTy ty) {
 }
 
 static void externs_report(Body *body, MsPos pos, MsStrBuild text) {
-  ms_check_report(body->program, body->module, pos, MS_CODE_TYPE, ms_strbuild_finish(&text));
+  ms_check_report(body->program, body->module, pos, MS_CODE_PARAMETER, ms_strbuild_finish(&text));
 }
 
 static void append_c_type_name(Body *body, MsStrBuild *out, MsTy ty) {
@@ -216,7 +216,7 @@ bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result) {
     const MsLocal *local = root != NULL && root->kind == MS_E_NAME ? body_find_local(body, root->u.sym) : NULL;
     if (local != NULL && !local->is_var) {
       const MsSpan lname = ms_names_span(body->program->names, local->name);
-      ms_check_reportf(body->program, body->module, call->pos, MS_CODE_TYPE,
+      ms_check_reportf(body->program, body->module, call->pos, MS_CODE_IMMUTABLE,
                        "cannot assign through immutable binding %S; declare it with 'var %S = ...'", lname, lname);
     } else if (local == NULL) {
       ms_check_reportf(body->program, body->module, call->pos, MS_CODE_TYPE,
@@ -438,10 +438,10 @@ void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty) {
       ms_check_reportf(body->program, body->module, p->pos, MS_CODE_TYPE,
                        "extern parameter %S cannot be var; a native borrows its arguments", pname);
     } else if ((p->moving && (ty == MS_TY_NONE || ms_ty_kind(types, ty) != MS_TY_FUNCTION)) || p->holding) {
-      ms_check_reportf(body->program, body->module, p->pos, MS_CODE_TYPE,
+      ms_check_reportf(body->program, body->module, p->pos, MS_CODE_PARAMETER,
                        "extern parameter %S cannot be %s; a native borrows its arguments", pname, p->moving ? "move" : "hold");
     } else if (p->def != NULL && !p->implied_default) {
-      ms_check_reportf(body->program, body->module, p->pos, MS_CODE_TYPE,
+      ms_check_reportf(body->program, body->module, p->pos, MS_CODE_PARAMETER,
                        "extern parameter %S cannot have a default; the native symbol takes every argument", pname);
     } else if (ty != MS_TY_NONE && ms_ty_kind(types, ty) == MS_TY_FUNCTION) {
       const MsTy r = ms_ty_row(types, ty)->result;
@@ -449,7 +449,7 @@ void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty) {
                 (r == MS_TY_NONE || ms_ty_is(types, r, MS_BUILTIN_Void) || (crosses_element(body, r) && !user_extern(body, r)));
       for (size_t a = 0; ok && a < ms_ty_param_count(types, ty); a++) ok = crosses_element(body, ms_ty_params(types, ty)[a].ty);
       if (!ok) {
-        ms_check_reportf(body->program, body->module, p->pos, MS_CODE_TYPE,
+        ms_check_reportf(body->program, body->module, p->pos, MS_CODE_PARAMETER,
                          "extern parameter %S has type %T, which cannot cross the native boundary; a function an extern takes has at most %zu parameters of sized numbers, Bool, String, Bytes or extern types this program declares, and returns a number, Bool, String, Bytes or Void",
                          pname, ty, (size_t)MAX_CALLBACK_PARAMS);
       }
@@ -573,7 +573,7 @@ void body_check_c_signature(Body *body, MsPos pos, const char *name, MsTy fn_ty)
   const MsTyParam *params = ms_ty_params(types, fn_ty);
   for (size_t i = 0; i < ms_ty_param_count(types, fn_ty); i++) {
     if (!ms_ty_has_invalid(types, params[i].ty) && !c_value(body, params[i].ty)) {
-      ms_check_reportf(body->program, body->module, pos, MS_CODE_TYPE,
+      ms_check_reportf(body->program, body->module, pos, MS_CODE_PARAMETER,
                        "`%s` parameter type %T is not a C value (a number, `Bool`, `Ptr`, or `ConstPtr`)", name, params[i].ty);
     }
   }

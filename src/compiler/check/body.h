@@ -136,7 +136,7 @@ typedef struct Target {
 
 typedef enum ArgState { ARG_MATCHED, ARG_EXTRA, ARG_UNKNOWN, ARG_DUPLICATE } ArgState;
 typedef struct Matched { int32_t *slot; uint8_t *state; size_t count; const MsTy *bound; } Matched;
-typedef struct MsInstance { MsTy ty; MsTyList args, unbound; MsString message; size_t conflict; } MsInstance;
+typedef struct MsInstance { MsTy ty; MsTyList args, unbound; MsString message; MsDiagCode code; size_t conflict; } MsInstance;
 
 MsTy body_call(Body *body, const MsExpr *expr, MsTy expected);
 bool body_resolve_target(Body *body, const MsExpr *callee, MsTy expected, Target *target);

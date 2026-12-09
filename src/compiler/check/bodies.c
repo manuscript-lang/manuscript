@@ -212,7 +212,7 @@ static void stmt_bind(Body *body, const MsStmt *stmt) {
     body_report_uninferred_none(body, stmt->u.bind.value->pos);
   } else if (stmt->u.bind.ty == NULL && value != MS_TY_NONE && !body->quiet && stmt->u.bind.value->kind != MS_E_MEMBER &&
              body_has_foreign_variable(body, value)) {
-    ms_check_reportf(body->program, body->module, stmt->u.bind.value->pos, MS_CODE_TYPE,
+    ms_check_reportf(body->program, body->module, stmt->u.bind.value->pos, MS_CODE_CANNOT_INFER,
                      "cannot infer the type of this value: %T leaves a type parameter open; annotate the binding with the full type", value);
   }
   const MsExpr *named = stmt->u.bind.value;
@@ -274,7 +274,7 @@ static void stmt_assign(Body *body, const MsStmt *stmt) {
     target = body_expr(body, stmt->u.assign.target, MS_TY_NONE);
     const MsRef *ref = ms_facts_ref(body->facts, stmt->u.assign.target->id);
     if (stmt->u.assign.target->kind == MS_E_MEMBER && (ref == NULL || ref->kind != MS_REF_FIELD) && !body->quiet) {
-      ms_check_reportf(body->program, body->module, stmt->u.assign.target->pos, MS_CODE_TYPE,
+      ms_check_reportf(body->program, body->module, stmt->u.assign.target->pos, MS_CODE_TYPE_FIELD,
                        "assignment requires a type field; only fields of a type value can be assigned with 'x.field = ...'");
     }
   } else {

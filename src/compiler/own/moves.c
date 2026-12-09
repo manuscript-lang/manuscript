@@ -86,7 +86,7 @@ static void report(const Moves *pass, const MsExpr *expr, MsNode next) {
                    "; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last; pass `%S.clone()` only if a second owner is truly needed",
                    name);
   }
-  ms_check_report(pass->program, pass->module, expr->pos, MS_CODE_TYPE, ms_strbuild_finish(&text));
+  ms_check_report(pass->program, pass->module, expr->pos, MS_CODE_MOVED_USED, ms_strbuild_finish(&text));
 }
 
 static void report_borrowed(Moves *pass, const MsExpr *expr) {

@@ -380,7 +380,7 @@ static void unknown_name_report(MsCheckProgram *program, uint32_t module, MsPos 
     ms_strbuild_free(&module_path);
   }
   ms_strbuild_free(&habit);
-  ms_check_reportf(program, module, pos, MS_CODE_NAME, "unknown binding %S%S", text, ms_strbuild_span(&hint.text));
+  ms_check_reportf(program, module, pos, MS_CODE_UNKNOWN_BINDING, "unknown binding %S%S", text, ms_strbuild_span(&hint.text));
   const MsPos end = {.offset = pos.offset + (uint32_t)text.len, .line = pos.line, .column = pos.column + (uint32_t)text.len};
   if (hint.edit != NULL) ms_check_attach_fix(program, pos, end, ms_string_from_span(ms_span_of_text(hint.edit)));
   else if (hint.near) ms_check_attach_fix(program, pos, end, ms_string_from_span(ms_strbuild_span(&hint.near_edit)));
@@ -483,7 +483,7 @@ static void check_assign(void *context, const MsStmt *stmt, const MsBindingList 
     if (!b->mutable_) {
       MsVarFix fix = {0};
       const bool has_fix = ms_var_fix(pass->source, b->decl, &fix);
-      ms_check_reportf(pass->program, pass->module, stmt->pos, MS_CODE_TYPE,
+      ms_check_reportf(pass->program, pass->module, stmt->pos, MS_CODE_IMMUTABLE,
                        "cannot assign immutable binding %N; declare it with 'var %N = ...' instead of '%N := ...'",
                        b->name, b->name, b->name);
       if (has_fix) ms_check_attach_fix(pass->program, fix.pos, fix.end, fix.replacement);
@@ -515,7 +515,7 @@ static void shadow_declared(void *context, const MsBinding *binding, const MsBin
     outer = scope->ptr[at - 1].depth < binding->depth;
   }
   if (!outer) return;
-  ms_check_reportf(pass->program, pass->module, binding->decl, MS_CODE_TYPE,
+  ms_check_reportf(pass->program, pass->module, binding->decl, MS_CODE_SHADOWS,
                    "binding %S shadows an outer binding of the same name; rename one of them, or assign to the outer 'var'", name);
   pass->program->diagnostics.ptr[pass->program->diagnostics.len - 1].anchor = binding->anchor;
 }
@@ -711,7 +711,7 @@ static void fall_check_function(MsCheckProgram *program, uint32_t module, const 
   MsStrBuild type = ms_strbuild_new();
   if (fall_type_text(program, module, func, func->result, &type)) {
     const MsSpan span = ms_strbuild_span(&type);
-    ms_check_reportf(program, module, pos, MS_CODE_TYPE,
+    ms_check_reportf(program, module, pos, MS_CODE_FALLTHROUGH,
                      "reachable fallthrough in function returning %S; end every path with 'return <%S>' (or make the last branch return)",
                      span, span);
     program->diagnostics.ptr[program->diagnostics.len - 1].ends_decl = true;

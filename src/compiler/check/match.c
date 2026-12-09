@@ -97,7 +97,7 @@ static void report_unknown_arm(Body *body, const MsArm *arm, MsName name, MsTy s
     ms_suggest_list(&out, &names, 12);
     (void)ms_suggest_did_you_mean(&out, text, &names);
   }
-  ms_check_report(program, body->module, arm->pos, MS_CODE_NAME, ms_strbuild_finish(&out));
+  ms_check_report(program, body->module, arm->pos, MS_CODE_UNKNOWN_CASE, ms_strbuild_finish(&out));
   ms_span_list_free(&names);
 }
 
@@ -192,13 +192,13 @@ static void check_literal_arm(Body *body, ArmState *state, const MsArm *arm) {
       }
       state_add(state, key);
     } else {
-      ms_check_reportf(program, body->module, arm->pos, MS_CODE_TYPE,
+      ms_check_reportf(program, body->module, arm->pos, MS_CODE_LITERAL,
                        "a match on %T takes literal arms such as 1, \"text\" or true, and a final '_ => ...' arm; to bind or compare computed values use if/else",
                        state->scrutinee);
     }
   }
   if (arm->bindings.len != 0) {
-    ms_check_reportf(program, body->module, arm->pos, MS_CODE_TYPE, "a literal arm has no payload to bind");
+    ms_check_reportf(program, body->module, arm->pos, MS_CODE_LITERAL, "a literal arm has no payload to bind");
   }
 }
 
@@ -363,7 +363,7 @@ static void check_exhaustive(Body *body, const MsExpr *expr, MsTy scrutinee) {
     ms_suggest_list(&text, &names, 12);
     ms_check_appendf(program, &text, ", or add a final '_ => ...' arm; add the arms %S%s",
                      ms_strbuild_span(&arms), names.len > 12 ? ", ..." : "");
-    ms_check_report(program, body->module, expr->pos, MS_CODE_TYPE, ms_strbuild_finish(&text));
+    ms_check_report(program, body->module, expr->pos, MS_CODE_NONEXHAUSTIVE, ms_strbuild_finish(&text));
   }
   ms_strbuild_free(&arms);
   ms_span_list_free(&names);
@@ -397,7 +397,7 @@ MsTy body_match(Body *body, const MsExpr *expr, MsTy expected) {
     const MsName yes = ms_names_intern(body->program->names, ms_span_of_text("true"));
     const MsName no = ms_names_intern(body->program->names, ms_span_of_text("false"));
     if (!state.wildcard && !(ms_ty_is(types, scrutinee, MS_BUILTIN_Bool) && state_seen(&state, yes) && state_seen(&state, no))) {
-      ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_TYPE,
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CODE_NONEXHAUSTIVE,
                        "non-exhaustive match on %T; add a final '_ => ...' arm", scrutinee);
     }
   }
@@ -447,7 +447,7 @@ bool body_opaque_deniedf(Body *body, MsPos pos, MsTy ty, const char *fmt, ...) {
   ms_check_appendf_va(body->program, &what, NULL, fmt, &ap);
   va_end(ap);
   const MsSpan file = ms_names_span(body->program->names, body->program->modules.ptr[home->module].id);
-  ms_check_reportf(body->program, body->module, pos, MS_CODE_TYPE,
+  ms_check_reportf(body->program, body->module, pos, MS_CODE_UNCONSTRUCTIBLE,
                    "%T is opaque outside %S: %S; use the functions %S exports", ty, file, ms_strbuild_span(&what), file);
   ms_strbuild_free(&what);
   return true;
@@ -541,7 +541,7 @@ void body_check_call_statement(Body *body, const MsStmt *stmt, MsTy value) {
     return;
   }
   if (!ms_ty_is(types, value, MS_BUILTIN_Result) || ms_ty_is_invalid(types, ms_ty_args(types, value)[0])) return;
-  ms_check_reportf(body->program, body->module, stmt->pos, MS_CODE_TYPE,
+  ms_check_reportf(body->program, body->module, stmt->pos, MS_CODE_DISCARDS,
                    "this statement discards %T, so a failure would be lost; write a trailing '?' to propagate it, 'if value := x' "
                    "or 'match' to handle it, or 'void ...' to drop it on purpose", value);
 }

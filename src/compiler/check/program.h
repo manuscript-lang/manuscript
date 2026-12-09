@@ -246,7 +246,9 @@ MsSymbolId ms_check_decl_symbol(MsCheckProgram *program, uint32_t module, uint32
 uint32_t ms_check_add_module(MsCheckProgram *program, MsName file, const MsModule *tree);
 
 /* Records a diagnostic at `pos` of `module`. */
-void ms_check_report(MsCheckProgram *program, uint32_t module, MsPos pos, MsDiagCode code, MsString message);
+void ms_check_report_(MsCheckProgram *program, uint32_t module, MsPos pos, MsDiagCode code, MsString message);
+extern const char *ms_site_file; extern int ms_site_line;
+#define ms_check_report(...) (ms_site_file = __FILE__, ms_site_line = __LINE__, ms_check_report_(__VA_ARGS__))
 typedef bool (*MsCheckFmtExt)(MsStrBuild *out, const MsCheckProgram *program, char verb, va_list *ap);
 /* Appends formatted diagnostic text (%s, %S, %N, %T, %u, %d, %zu, %llu, %%). A %S argument is read by address:
  * ms_check_appendf and ms_check_reportf are macros over MS_FMT_ARGS (base/message.h), because clang on Windows arm64
@@ -258,7 +260,7 @@ void ms_check_appendf_(const MsCheckProgram *program, MsStrBuild *out, const cha
 void ms_check_reportf_(MsCheckProgram *program, uint32_t module, MsPos pos, MsDiagCode code,
                       const char *fmt, ...);
 #define ms_check_reportf(program, module, pos, code, ...) \
-  ms_check_reportf_((program), (module), (pos), (code), MS_FMT_ARGS(__VA_ARGS__))
+  (ms_site_file = __FILE__, ms_site_line = __LINE__, ms_check_reportf_((program), (module), (pos), (code), MS_FMT_ARGS(__VA_ARGS__)))
 
 /* Gives the last diagnostic the end of its range. */
 void ms_check_attach_end(MsCheckProgram *program, MsPos end);
