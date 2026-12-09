@@ -57,28 +57,17 @@ uint8_t msstd_terminal_raw_terminal_read_bytes(const MsObj *handle, uint8_t quic
 
 static bool is_tty(int fd) { return uv_guess_handle(fd) == UV_TTY; }
 static bool fd_nb(int fd) { bool on = false; return ms_sys_fd_get_nonblocking(fd, &on) && on; }
-
-int64_t msstd_terminal_tty_bits(void) {
-  return (is_tty(0) ? 1 : 0) | (is_tty(1) ? 2 : 0) | (is_tty(2) ? 4 : 0);
-}
+int64_t msstd_terminal_tty_bits(void) { return (is_tty(0) ? 1 : 0) | (is_tty(1) ? 2 : 0) | (is_tty(2) ? 4 : 0); }
 
 uint8_t msstd_terminal_size(MsTerminalSize *out) {
   *out = (MsTerminalSize){0};
   if (!is_tty(1)) return MS_STATUS_NOT_TERMINAL;
-  uv_loop_t loop;
-  if (uv_loop_init(&loop) < 0) return MS_STATUS_UNSUPPORTED;
-  const bool was_nb = fd_nb(1);
-  uv_tty_t tty; int cols = 0, rows = 0; bool ok = false;
-  if (uv_tty_init(&loop, &tty, 1, 0) == 0) {
-    ok = uv_tty_get_winsize(&tty, &cols, &rows) == 0;
-    uv_close((uv_handle_t *)&tty, NULL);
-    (void)uv_run(&loop, UV_RUN_NOWAIT);
-  }
-  (void)ms_sys_fd_set_nonblocking(1, was_nb);
-  (void)uv_loop_close(&loop);
+  uv_loop_t loop; if (uv_loop_init(&loop) < 0) return MS_STATUS_UNSUPPORTED;
+  const bool was_nb = fd_nb(1); uv_tty_t tty; int cols = 0, rows = 0; bool ok = false;
+  if (uv_tty_init(&loop, &tty, 1, 0) == 0) { ok = uv_tty_get_winsize(&tty, &cols, &rows) == 0; uv_close((uv_handle_t *)&tty, NULL); (void)uv_run(&loop, UV_RUN_NOWAIT); }
+  (void)ms_sys_fd_set_nonblocking(1, was_nb); (void)uv_loop_close(&loop);
   if (!ok) return MS_STATUS_UNSUPPORTED;
-  *out = (MsTerminalSize){cols, rows};
-  return MS_STATUS_OK;
+  *out = (MsTerminalSize){cols, rows}; return MS_STATUS_OK;
 }
 
 static bool write_all(MsTerminal *t, MsSpan data, bool park) {
@@ -100,8 +89,7 @@ static void term_close(MsTerminal *t, bool park) {
   if ((t->parts & P_WAKE) != 0) (void)uv_async_send(&t->wake);
   (void)write_all(t, ms_strbuild_span(&t->restore), park);
   if ((t->parts & P_RAW) != 0) (void)uv_tty_set_mode(&t->input, UV_TTY_MODE_NORMAL);
-  MsTerminal *self = t;
-  (void)atomic_compare_exchange_strong(&active_term, &self, NULL);
+  MsTerminal *self = t; (void)atomic_compare_exchange_strong(&active_term, &self, NULL);
 }
 
 static void term_release(MsTerminal *t) {
@@ -112,11 +100,8 @@ static void term_release(MsTerminal *t) {
   if ((t->parts & P_IN) != 0) uv_close((uv_handle_t *)&t->input, NULL);
   if ((t->parts & P_OUT) != 0) uv_close((uv_handle_t *)&t->output, NULL);
   if ((t->parts & P_LOOP) != 0) { (void)uv_run(&t->loop, UV_RUN_NOWAIT); (void)uv_loop_close(&t->loop); }
-  (void)ms_sys_fd_set_nonblocking(0, t->in_nb);
-  (void)ms_sys_fd_set_nonblocking(1, t->out_nb);
-  ms_strbuild_free(&t->restore);
-  uv_mutex_destroy(&t->read_lock);
-  ms_free(t);
+  (void)ms_sys_fd_set_nonblocking(0, t->in_nb); (void)ms_sys_fd_set_nonblocking(1, t->out_nb);
+  ms_strbuild_free(&t->restore); uv_mutex_destroy(&t->read_lock); ms_free(t);
 }
 
 static void restore_at_exit(void) { MsTerminal *t = atomic_load(&active_term); if (t != NULL) term_close(t, false); }
@@ -125,19 +110,14 @@ static void on_resize(uv_signal_t *h, int sig) { (void)sig; uv_stop(h->loop); }
 static void on_timeout(uv_timer_t *t) { uv_stop(t->loop); }
 
 static void handle_drop(MsObj *o) {
-  MsTerminalHandle *h = (MsTerminalHandle *)o;
-  MsTerminal *t = h->term;
-  ms_free(h);
+  MsTerminalHandle *h = (MsTerminalHandle *)o; MsTerminal *t = h->term; ms_free(h);
   if (atomic_fetch_sub(&t->handles, 1) == 1) term_close(t, true);
   term_release(t);
 }
 
 static MsObj *new_handle(MsTerminal *t) {
-  MsTerminalHandle *h = ms_alloc_zeroed(sizeof *h);
-  atomic_fetch_add(&t->handles, 1);
-  h->header.drop = handle_drop;
-  h->term = t;
-  return &h->header;
+  MsTerminalHandle *h = ms_alloc_zeroed(sizeof *h); atomic_fetch_add(&t->handles, 1);
+  h->header.drop = handle_drop; h->term = t; return &h->header;
 }
 
 uint8_t msstd_terminal_raw_mode(MsObj **out, MsString *err) {
@@ -145,8 +125,7 @@ uint8_t msstd_terminal_raw_mode(MsObj **out, MsString *err) {
   if (!is_tty(0) || !is_tty(1)) return MS_STATUS_NOT_TERMINAL;
   if (atomic_load(&active_term) != NULL) return MS_STATUS_BUSY;
   MsTerminal *t = ms_alloc_zeroed(sizeof *t);
-  atomic_init(&t->refs, 1); atomic_init(&t->handles, 0); atomic_init(&t->closed, false);
-  t->restore = ms_strbuild_new();
+  atomic_init(&t->refs, 1); atomic_init(&t->handles, 0); atomic_init(&t->closed, false); t->restore = ms_strbuild_new();
   if (uv_mutex_init(&t->read_lock) < 0) { ms_free(t); *err = ms_string_from_span(ms_span_of_text("cannot enter raw mode")); return MS_STATUS_FAILED; }
   t->in_nb = fd_nb(0); t->out_nb = fd_nb(1);
   int rc = uv_loop_init(&t->loop);
@@ -161,17 +140,13 @@ uint8_t msstd_terminal_raw_mode(MsObj **out, MsString *err) {
   MsTerminal *exp = NULL;
   if (!atomic_compare_exchange_strong(&active_term, &exp, t)) { term_close(t, true); term_release(t); return MS_STATUS_BUSY; }
   if (!atomic_flag_test_and_set(&exit_reg)) msrt_process_on_exit(restore_at_exit);
-  *out = new_handle(t);
-  return MS_STATUS_OK;
+  *out = new_handle(t); return MS_STATUS_OK;
 }
 
 static MsTerminal *of(const MsObj *o) { return ((const MsTerminalHandle *)o)->term; }
 MsObj *msstd_terminal_raw_terminal_share(const MsObj *h) { MsTerminal *t = of(h); atomic_fetch_add(&t->refs, 1); return new_handle(t); }
 void msstd_terminal_raw_terminal_close(const MsObj *h) { term_close(of(h), true); }
-
-void msstd_terminal_raw_terminal_set_restore(const MsObj *h, const MsString *text) {
-  MsTerminal *t = of(h); ms_strbuild_clear(&t->restore); ms_strbuild_append(&t->restore, ms_string_span(text));
-}
+void msstd_terminal_raw_terminal_set_restore(const MsObj *h, const MsString *text) { MsTerminal *t = of(h); ms_strbuild_clear(&t->restore); ms_strbuild_append(&t->restore, ms_string_span(text)); }
 
 uint8_t msstd_terminal_raw_terminal_size(const MsObj *h, MsTerminalSize *out) {
   *out = (MsTerminalSize){0};

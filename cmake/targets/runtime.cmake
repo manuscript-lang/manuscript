@@ -58,13 +58,7 @@ ms_library(ms_entry runtime/entry
 ms_library(ms_std_text runtime/std
   SOURCES
     shape.c
-  LINK ms_base ms_values pcre2)
-
-# @std/data: json (scanner, reader, writer) and base64.
-ms_library(ms_std_data runtime/std
-  SOURCES
-    json_bridge.c
-  LINK ms_base ms_values ms_std_text)
+  LINK ms_base ms_values ms_core pcre2)
 
 # @std/time: embedded zone database (tzdata.bin, built by tools/tzdata/pack.py).
 set(tzdata_c ${MS_GEN}/tzdata.c)
@@ -91,17 +85,17 @@ ms_library(ms_std_process runtime/std
     fail.c system.c process_memory.c proc.c
   LINK ms_base ms_values ms_sys ms_io ms_core ms_entry ms_std_fs uv)
 
-# @std/fs, descriptor streams, and raw terminal natives.
+# @std/fs and raw terminal natives.
 ms_library(ms_std_fs runtime/std
   SOURCES
-    fs.c streams.c terminal.c
+    fs.c terminal.c
   LINK ms_base ms_sys ms_io ms_core uv ms_std_process)
 
 # @std/net: consolidated libuv/OpenSSL/curl/HTTP-server runtime bridge.
 ms_library(ms_std_net runtime/std
   SOURCES
     net_rt.c net_conn.c net_net.c http_curl.c http_serve_rt.c
-  LINK ms_base ms_values ms_std_data ms_sys ms_io ms_core uv ms_std_process curl nghttp2 zlib openssl_ssl openssl_crypto)
+  LINK ms_base ms_values ms_std_text ms_sys ms_io ms_core uv ms_std_process curl nghttp2 zlib openssl_ssl openssl_crypto)
 if(WIN32)
   target_link_libraries(ms_std_net PUBLIC iphlpapi) # GetNetworkParams: the host's DNS servers
 endif()
@@ -119,9 +113,9 @@ add_test(NAME core_unit COMMAND core_unit)
 
 # ld64 resolves archive members in any order, and CMake has no RESCAN link group for it.
 if(APPLE)
-  set(shape_libs ms_std_text ms_std_data ms_std_bignum zlib ms_values ms_core ms_sys)
+  set(shape_libs ms_std_text ms_std_bignum zlib ms_values ms_core ms_sys)
 else()
-  set(shape_libs "$<LINK_GROUP:RESCAN,ms_std_text,ms_std_data,ms_std_bignum,zlib,ms_values,ms_core,ms_sys>")
+  set(shape_libs "$<LINK_GROUP:RESCAN,ms_std_text,ms_std_bignum,zlib,ms_values,ms_core,ms_sys>")
 endif()
 ms_executable(shape_unit runtime/std SOURCES shape_unit.c LINK ${shape_libs} m)
 add_test(NAME std_shape COMMAND shape_unit)
@@ -132,7 +126,7 @@ add_test(NAME std_psl COMMAND http_psl_unit)
 
 # Everything a program links, in one name.
 add_library(ms_runtime INTERFACE)
-target_link_libraries(ms_runtime INTERFACE ms_abi ms_sys ms_io ms_core ms_entry ms_values ms_std_text ms_std_data
+target_link_libraries(ms_runtime INTERFACE ms_abi ms_sys ms_io ms_core ms_entry ms_values ms_std_text
   ms_std_time m openssl_crypto ms_std_bignum
   ms_std_net ms_std_process ms_std_fs pcre2 zlib)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND MS_LIBC STREQUAL "glibc")

@@ -15,8 +15,8 @@
 #include "runtime/core/isolate.h"
 #include "runtime/core/task.h"
 #include "runtime/std/fail.h"
-#include "runtime/std/streams.h"
 #include "runtime/sys/process.h"
+#include "runtime/sys/sys.h"
 
 enum { SAMPLE_MS = 20, CHUNK = 64 * 1024, DELAY_MS = 1000, MAX_CAP = 1048576, DEF_CAP = 128 };
 #ifdef _WIN32
@@ -50,7 +50,7 @@ typedef struct {
   MsSysGroup *group;
   MsRun *run;
   uint64_t token;
-  int64_t pid, code, max_resident, ids[3];
+  int64_t pid, code, max_resident;
   int descriptors[3];
   bool exited, finished, stopped, loop_ready, started;
 } MsChild;
@@ -78,6 +78,11 @@ uint8_t msstd_process_replace_raw(const MsString *prog, const MsList *args, cons
 uint8_t msstd_process_watch_signals(const MsList *signals, uint8_t has_cap, int64_t cap, MsObj **out, MsString *err);
 uint8_t msstd_process_signal_next(MsObj *object, int64_t *out, MsString *err);
 void msstd_process_signal_close(MsObj *object);
+int64_t msrt_fd_prep(int64_t fd, int64_t flags, int64_t *file_left);
+int64_t msrt_fd_read_step(int64_t fd, int64_t cap, uint8_t check_ready, MsBytes *out, MsString *err);
+int64_t msrt_fd_write_step(int64_t fd, const MsList *data, int64_t start, MsString *err);
+void msrt_fd_close(int64_t fd);
+uint8_t msrt_task_reads_whole(void);
 
 static const MsString *str_at(const MsList *l, size_t i) { return (const MsString *)(const void *)l->ptr + i; }
 
@@ -202,7 +207,7 @@ static MsChild *spawn_child(const MsString *prog, const MsList *args, uint8_t ha
   uint8_t has_env, const MsList *env_pairs, const int64_t modes[3], int pipe_flags, int parent[3], MsRun *run, MsFail *fail) {
   MsChild *c = ms_alloc_zeroed(sizeof *c);
   c->header.drop = child_free; c->run = run;
-  for (int i = 0; i < 3; i++) { c->descriptors[i] = -1; c->ids[i] = -2; parent[i] = -1; }
+  for (int i = 0; i < 3; i++) { c->descriptors[i] = -1; parent[i] = -1; }
   if (uv_mutex_init(&c->lock) != 0) { free_run(run); ms_free(c); ms_fail_text(fail, "cannot start the process"); return NULL; }
   if (uv_loop_init(&c->loop) != 0) { uv_mutex_destroy(&c->lock); free_run(run); ms_free(c); ms_fail_text(fail, "cannot start the process"); return NULL; }
   c->loop_ready = true;
@@ -305,11 +310,9 @@ uint8_t msstd_process_command_spawn_raw(const MsString *prog, const MsList *args
 int64_t msstd_process_subprocess_stream_id(MsObj *h, int64_t which) {
   MsChild *c = (MsChild *)h;
   const int s = which < 0 ? 0 : (which >= 3 ? 2 : (int)which);
-  if (c->ids[s] == -2) {
-    const int fd = c->descriptors[s]; c->descriptors[s] = -1;
-    c->ids[s] = fd < 0 ? -1 : msrt_streams_open(fd, MS_STREAMS_OWNS | MS_STREAMS_NONBLOCK | (s == 0 ? MS_STREAMS_WRITES : MS_STREAMS_READS));
-  }
-  return c->ids[s];
+  const int fd = c->descriptors[s];
+  c->descriptors[s] = -1;
+  return fd;
 }
 
 int64_t msstd_process_subprocess_max_resident(MsObj *h) {
@@ -406,3 +409,72 @@ uint8_t msstd_process_signal_next(MsObj *o, int64_t *out, MsString *err) {
 }
 
 void msstd_process_signal_close(MsObj *o) { MsSignalWatcher *w = (MsSignalWatcher *)o; if (!w->closed) { w->closed = true; ms_sys_signals_stop(w->observer); } }
+
+static int64_t fd_xfer(uv_file fd, uint8_t *dst, const uint8_t *src, size_t len) {
+  const unsigned n = len > (size_t)INT32_MAX ? (unsigned)INT32_MAX : (unsigned)len;
+  const uv_buf_t buf = uv_buf_init(dst != NULL ? (char *)dst : (char *)(uintptr_t)src, n);
+  int64_t r = 0;
+  do {
+    uv_fs_t req;
+    r = dst != NULL ? uv_fs_read(NULL, &req, fd, &buf, 1, -1, NULL) : uv_fs_write(NULL, &req, fd, &buf, 1, -1, NULL);
+    uv_fs_req_cleanup(&req);
+  } while (r == UV_EINTR);
+  return r;
+}
+
+static MsString fd_err_text(const char *op, int code) {
+  MsStrBuild b = ms_strbuild_new();
+  ms_strbuild_append_text(&b, op); ms_strbuild_append_text(&b, ": ");
+  ms_strbuild_append_text(&b, code != 0 ? uv_strerror(code) : "accepted no bytes");
+  MsString out = ms_strbuild_finish(&b);
+  ms_strbuild_free(&b);
+  return out;
+}
+
+int64_t msrt_fd_prep(int64_t fd, int64_t flags, int64_t *file_left) {
+  *file_left = 0;
+  if (fd < 0) return 0;
+  int64_t res = (flags & 8) != 0 && ms_sys_fd_set_nonblocking((int)fd, true) ? 1 : 0;
+  if ((flags & 1) != 0) {
+    uv_fs_t r;
+    if (uv_fs_fstat(NULL, &r, (uv_file)fd, NULL) == 0 && (r.statbuf.st_mode & S_IFMT) == S_IFREG) {
+      res |= 2;
+      *file_left = (int64_t)r.statbuf.st_size;
+    }
+    uv_fs_req_cleanup(&r);
+  }
+  return res;
+}
+
+int64_t msrt_fd_read_step(int64_t fd, int64_t cap, uint8_t check_ready, MsBytes *out, MsString *err) {
+  *out = (MsList){0}; *err = ms_string_empty();
+  if (fd < 0) return 1;
+  if (check_ready != 0 && !ms_sys_fd_readable_now((int)fd)) return 2;
+  const size_t c = cap > 0 ? (size_t)cap : 65536;
+  uint8_t *blk = ms_alloc(c);
+  const int64_t r = fd_xfer((uv_file)fd, blk, NULL, c);
+  if (r > 0) {
+    const size_t n = (size_t)r;
+    if (n < c / 2) { uint8_t *sm = ms_alloc(n); __builtin_memcpy(sm, blk, n); ms_free(blk); blk = sm; }
+    *out = (MsList){.ptr = blk, .len = n, .cap = n < c / 2 ? n : c};
+    return 0;
+  }
+  ms_free(blk);
+  if (r == 0) return 1;
+  if (r == UV_EAGAIN) return 2;
+  *err = fd_err_text("read", (int)r);
+  return 3;
+}
+
+int64_t msrt_fd_write_step(int64_t fd, const MsList *data, int64_t start, MsString *err) {
+  *err = ms_string_empty();
+  if (fd < 0 || start < 0 || (size_t)start >= data->len) return 0;
+  const int64_t r = fd_xfer((uv_file)fd, NULL, (const uint8_t *)data->ptr + (size_t)start, data->len - (size_t)start);
+  if (r > 0) return r;
+  if (r == UV_EAGAIN) return 0;
+  *err = fd_err_text("write", r < 0 ? (int)r : 0);
+  return -1;
+}
+
+void msrt_fd_close(int64_t fd) { close_fd((int)fd); }
+uint8_t msrt_task_reads_whole(void) { return ms_task_reads_whole() ? 1 : 0; }
