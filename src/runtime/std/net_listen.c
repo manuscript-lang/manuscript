@@ -375,7 +375,7 @@ void ms_net_core_close_ops(MsNetCore *core) {
     while (core->ready != NULL) {
       Ready *e = core->ready;
       core->ready = e->next;
-      ms_net_core_discard(e->core);
+      ms_net_core_discard_with(e->core, core);
       ms_free(e);
     }
     core->ready_tail = NULL;
