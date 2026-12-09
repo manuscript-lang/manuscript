@@ -1,6 +1,5 @@
 /* compiler/check/externs.c: checking user `extern fn`s, C structs/unions/arrays, pointers, and `@std/c.ms` calls. */
 #include "compiler/check/body.h"
-#include "compiler/natives/native_sigs.h"
 #include "compiler/syntax/parse.h"
 
 static const char *const CROSSES = "sized numbers, Bool, String, Bytes, Ptr, extern types this program declares, and Lists of them";
@@ -431,7 +430,7 @@ void body_check_c_struct(Body *body, const MsDecl *decl, const MsSymbol *symbol)
   }
 }
 
-/* ---- extern function checking & ms-sig verification ---- */
+/* ---- extern function checking ---- */
 
 static void check_result(Body *body, const MsFunc *func, MsTy result) {
   const MsTyTable *types = &body->program->types;
@@ -541,105 +540,6 @@ static void check_c_function(Body *body, const MsFunc *func, MsTy fn_ty) {
   }
 }
 
-enum { MAX_CLASSES = 2 * NS_MAX_PARAMS };
-
-static size_t declared_classes(const MsTyTable *types, MsTy ty, char *out, size_t used) {
-  const MsTy inner = ms_ty_unwrap_nullable(types, ty);
-  if (inner != MS_TY_NONE) {
-    if (ms_ty_kind(types, inner) == MS_TY_FUNCTION) {
-      out[used++] = 'A';
-      return used;
-    }
-    out[used++] = 'H';
-    return declared_classes(types, inner, out, used);
-  }
-  char cls = 'A';
-  if (ms_ty_is(types, ty, MS_BUILTIN_String)) {
-    cls = 'S';
-  } else if (ms_ty_is(types, ty, MS_BUILTIN_Bytes) || ms_ty_is(types, ty, MS_BUILTIN_List)) {
-    cls = 'V';
-  } else if (ms_ty_is(types, ty, MS_BUILTIN_Map) || ms_ty_is(types, ty, MS_BUILTIN_Set)) {
-    cls = 'M';
-  } else if (ms_ty_kind(types, ty) == MS_TY_TYPE && ms_ty_builtin(types, ty) == MS_BUILTIN_NONE) {
-    cls = 'R';
-  }
-  out[used++] = cls;
-  return used;
-}
-
-static char sig_class(uint8_t kind) {
-  if (kind == NS_STR_IN || kind == NS_STR_MUT) {
-    return 'S';
-  }
-  if (kind == NS_VEC_IN || kind == NS_VEC_MUT) {
-    return 'V';
-  }
-  if (kind == NS_MAP_IN || kind == NS_MAP_MUT) {
-    return 'M';
-  }
-  if (kind == NS_HAS_RAW) {
-    return 'H';
-  }
-  if (kind == NS_VALUE || kind == NS_ADDR_IN || kind == NS_ADDR_MUT || kind == NS_OUT_SCALAR || kind == NS_VALUE_DESC) {
-    return 'A';
-  }
-  return 0;
-}
-
-static bool prefix_matches(const char *declared, size_t wanted, size_t from, const char *sig, size_t count, size_t at,
-                           size_t *furthest) {
-  if (from > *furthest) {
-    *furthest = from;
-  }
-  if (from == wanted) {
-    return true;
-  }
-  if (declared[from] != 'R') {
-    return at < count && sig[at] == declared[from] && prefix_matches(declared, wanted, from + 1, sig, count, at + 1, furthest);
-  }
-  for (size_t take = 1; at + take <= count && (sig[at + take - 1] == 'H' || sig[at + take - 1] == 'A'); take++) {
-    if (prefix_matches(declared, wanted, from + 1, sig, count, at + take, furthest)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-static void externs_check_native_sig(Body *body, const MsDecl *decl, MsTy fn_ty) {
-  const MsTyTable *types = &body->program->types;
-  const MsSpan name = ms_names_span(body->program->names, decl->u.fn.name);
-  const MsNativeSig *sig = ms_native_sig_find(name);
-  if (sig == NULL) {
-    return;
-  }
-  char declared[MAX_CLASSES];
-  size_t wanted = 0;
-  for (size_t index = 0; index < ms_ty_param_count(types, fn_ty); index++) {
-    if (wanted + 2 > MAX_CLASSES) {
-      ms_check_reportf(body->program, body->module, decl->pos, MS_CHECK_TYPE,
-                       "extern fn %S declares more parameters than a native can take", name);
-      return;
-    }
-    wanted = declared_classes(types, ms_ty_params(types, fn_ty)[index].ty, declared, wanted);
-  }
-  char classes[NS_MAX_PARAMS];
-  size_t count = 0;
-  for (size_t at = 0; at < sig->count; at++) {
-    const char c = sig_class(sig->kinds[at]);
-    if (c != 0) {
-      classes[count++] = c;
-    }
-  }
-  size_t furthest = 0;
-  if (prefix_matches(declared, wanted, 0, classes, count, 0, &furthest)) {
-    return;
-  }
-  const char have[2] = {furthest < wanted ? declared[furthest] : '-', 0};
-  ms_check_reportf(body->program, body->module, decl->pos, MS_CHECK_TYPE,
-                   "extern fn %S does not match its ms-sig: operand %zu of the declaration is class %s (S string, V list or bytes, M map or set, H presence flag, R record, A other value); change the declaration or the `ms-sig:` comment so both name the same parameters",
-                   name, furthest + 1, have);
-}
-
 void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty) {
   const MsFunc *func = &decl->u.fn;
   const MsTyTable *types = &body->program->types;
@@ -647,7 +547,6 @@ void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty) {
     return;
   }
   if (!ms_check_is_user_module(body->program, body->module)) {
-    externs_check_native_sig(body, decl, fn_ty);
     return;
   }
   const MsSpan name = ms_names_span(body->program->names, func->name);

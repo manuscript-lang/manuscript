@@ -65,3 +65,13 @@ static const NativeName native_reprs[] = {
 const char *fn_native_repr(MsSpan type) {
   return find_name(native_reprs, MS_COUNT_OF(native_reprs), type);
 }
+
+/* The natives that read a value by its shape table and have no declaration: lowering builds their calls itself
+ * (`msstd_value_text`, `to_string`, `equals` and `hash`). */
+bool fn_shape_native(MsSpan name) {
+  static const char *const names[] = {"msstd_value_text", "msstd_value_to_string", "msstd_value_equals", "msstd_value_hash"};
+  for (size_t at = 0; at < MS_COUNT_OF(names); at++) {
+    if (ms_span_is_text(name, names[at])) return true;
+  }
+  return false;
+}

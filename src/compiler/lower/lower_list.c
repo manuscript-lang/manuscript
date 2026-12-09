@@ -2,7 +2,6 @@
 #include "compiler/lower/lower_internal.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_pass.h"
-#include "compiler/natives/native_sigs.h"
 #include "compiler/own/own.h"
 #include "compiler/check/properties.h"
 
@@ -382,7 +381,7 @@ MirValue fn_value_operation(LowerFn *fn, MsSpan operation, const MirValue *args,
     if (receiver == MIR_STR) return fn_clone(fn, args[0], MIR_STR);
   }
   const MsName name = lower_fmt_name(fn->cx, "msstd_value_%.*s", (int)operation.len, (const char *)operation.ptr);
-  if (ms_native_sig_find(ms_names_span(&fn->cx->module->names, name)) == NULL) return MIR_NONE;
+  if (!fn_shape_native(ms_names_span(&fn->cx->module->names, name))) return MIR_NONE;
   MirValue operands[5] = {fn_shape(fn, receiver)};
   for (uint32_t at = 0; at < nargs; at++) operands[at + 1] = mir_b_slot_with(&fn->b, receiver, args[at], false);
   return fn_runtime_call(fn, name, operands, nargs + 1, ret);
@@ -392,7 +391,7 @@ typedef struct { bool external; MsName name; MsSymbolId symbol; } ObjectTarget;
 
 static bool object_function_target(const LowerFn *fn, MsName name, ObjectTarget *out) {
   const MsSpan wanted = ms_names_span(&fn->cx->module->names, name);
-  if (ms_native_sig_find(wanted) != NULL) { *out = (ObjectTarget){true, name, 0}; return true; }
+  if (fn_shape_native(wanted)) { *out = (ObjectTarget){true, name, 0}; return true; }
   const MsSymbol *sym = lower_find_std_fn(fn->cx, wanted, false);
   if (sym == NULL) return false;
   *out = (ObjectTarget){sym->decl->u.fn.external, name, (MsSymbolId)(sym - fn->cx->program->symbols.ptr)};

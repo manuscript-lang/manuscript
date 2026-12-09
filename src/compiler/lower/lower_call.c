@@ -1,7 +1,6 @@
 /* compiler/lower/lower_call.c: calls to functions, methods, constructors, interfaces, and call defaults. */
 #include "compiler/lower/lower_internal.h"
 #include "compiler/syntax/parse.h"
-#include "compiler/natives/native_sigs.h"
 #include "compiler/own/own.h"
 #include "compiler/syntax/walk.h"
 #include "compiler/mir/mir_analysis.h"
@@ -220,7 +219,7 @@ static bool native_takes_place(LowerFn *fn, const MsExpr *expr, const MsCall *ca
       callee->kind != MS_E_MEMBER || written != callee->u.member.left) return false;
   const MsTy receiver = fn_read_type(fn, written);
   return fn_is_standard_ty(fn->cx, receiver) && fn_place_changeable(fn, written) &&
-         fn_native_changes_receiver(fn, receiver, ms_names_span(fn->cx->program->names, callee->u.member.name), fn_node_ty(fn, expr->id));
+         fn_native_changes_receiver(fn, receiver, ms_names_span(fn->cx->program->names, callee->u.member.name));
 }
 
 bool fn_arg_moves(LowerFn *fn, const MsExpr *expr, const MsCall *call, uint32_t index, const MsExpr *written) {

@@ -1,7 +1,6 @@
 /* compiler/lower/lower_native.c: standard native operations, inline scalar MIR/bitwise ops, and runtime calls. */
 #include "compiler/lower/lower_internal.h"
 #include "compiler/own/own.h"
-#include "compiler/natives/native_sigs.h"
 #include "compiler/mir/mir_analysis.h"
 
 /* ---- inline scalar ops & bitwise operators (`@op=...`, &, |, ^, ~, <<, >>, >>>) ---- */
@@ -268,11 +267,10 @@ static uint32_t runtime_extern(LowerFn *fn, MsName name, const MirValue *args, u
   }
   fn->native_moves = 0;
   const MsSpan text = ms_names_span(&fn->cx->module->names, name);
-  const MsNativeSig *sig = ms_native_sig_find(text);
-  const bool views = (fn->native_view_of != 0 && name == fn->native_view_of) || (sig != NULL && sig->borrows);
+  const bool views = fn->native_view_of != 0 && name == fn->native_view_of;
   const MirExtern def = {.name = name, .params = params, .nparams = nargs, .ret = ret, .fresh = !views && fn_drops(fn, ret),
                          .pure = pure, .views = views,
-                         .role = (uint8_t)(views ? MR_VIEW_RESULT : sig != NULL && sig->keeps ? MR_KEEPS_SLOT
+                         .role = (uint8_t)(views ? MR_VIEW_RESULT
                                            : native_takes_dying(fn, name) ? MR_TAKES_DYING
                                            : fn_native_role(fn->cx->module, text, nargs > 0 ? params[0].ty : MIR_VOID))};
   return mir_extern_intern(fn->cx->module, &def);
@@ -385,11 +383,6 @@ static bool list_inline(LowerFn *fn, const MsExpr *place, MirValue slot, MsName 
   return false;
 }
 
-static bool mutates_receiver(const MsNativeSig *sig, MirTy ret) {
-  const uint8_t k = sig->count > 0 ? sig->kinds[0] : NS_VALUE;
-  return (k == NS_VEC_MUT || k == NS_STR_MUT || k == NS_MAP_MUT) && !(ret != MIR_VOID && sig->count == 1);
-}
-
 static bool is_try_place(LowerFn *fn, const MsExpr *place) {
   return place != NULL && place->kind == MS_E_UNARY && place->op == MS_U_TRY && fn_try_place_changeable(fn, place->u.bin.left);
 }
@@ -423,8 +416,7 @@ static MirValue call_native(LowerFn *fn, MsName name, MirValue *wanted, uint32_t
   if (slot == MIR_NONE && ret == MIR_VOID && update_in_line(fn, name, wanted, count)) return mir_b_unit(&fn->b);
   if (slot == MIR_NONE) return fn_runtime_call(fn, name, wanted, count, ret);
   wanted[count++] = slot;
-  const MsNativeSig *answers = ms_native_sig_find(ms_names_span(&fn->cx->module->names, name));
-  if (fn_ty_data(fn, ret)->kind == MK_OPT && (answers == NULL || answers->status)) return fn_optional_from_status(fn, name, wanted, count, ret, slot);
+  if (fn_ty_data(fn, ret)->kind == MK_OPT) return fn_optional_from_status(fn, name, wanted, count, ret, slot);
   (void)fn_runtime_call(fn, name, wanted, count, MIR_VOID);
   return fn_load_or_take(fn, slot, ret, fn_drops(fn, ret));
 }
@@ -436,10 +428,10 @@ static MsName native_check_of(LowerFn *fn, MsName name) {
   return lower_find_std_fn(fn->cx, ms_names_span(&fn->cx->module->names, check), true) != NULL ? check : 0;
 }
 
-static void native_precheck(LowerFn *fn, const MsNativeSig *sig, MsName name, MsTy owner, uint32_t argc, const MirValue *args) {
+static void native_precheck(LowerFn *fn, MsName name, MsTy owner, uint32_t argc, const MirValue *args) {
   if (argc < 2 || !ms_ty_is(&fn->cx->program->types, owner, MS_BUILTIN_List) ||
       !fn_drops(fn, fn_ty_data(fn, fn_val_ty(fn, args[0]))->elem)) return;
-  const MsName check = sig != NULL ? (sig->checks != NULL ? fn_rt_name(fn, sig->checks) : 0) : native_check_of(fn, name);
+  const MsName check = native_check_of(fn, name);
   if (check == 0) return;
   MirValue checked[4] = {mir_b_list_len(&fn->b, args[0])};
   uint32_t count = 1;
@@ -545,33 +537,26 @@ static MirValue scalar_at_inline(LowerFn *fn, MsName name, const MirValue *args,
   return result;
 }
 
-static const MsNativeSig *native_sig_of(LowerFn *fn, MsTy owner, MsSpan operation, MsName *name) {
+static MsName native_name_of(LowerFn *fn, MsTy owner, MsSpan operation) {
   if (ms_span_is_text(operation, "to_string_radix")) {
     const MsBuiltin b = ms_ty_builtin(&fn->cx->program->types, owner);
-    if (ms_builtin_is_int(b)) {
-      const char *target = b == MS_BUILTIN_UInt64 ? "msrt_uint_to_string_radix" : "msrt_int_to_string_radix";
-      *name = fn_rt_name(fn, target);
-      return ms_native_sig_find(ms_span_of_text(target));
-    }
+    if (ms_builtin_is_int(b)) return fn_rt_name(fn, b == MS_BUILTIN_UInt64 ? "msrt_uint_to_string_radix" : "msrt_int_to_string_radix");
   }
-  *name = runtime_name(fn, owner, operation);
-  return ms_native_sig_find(ms_names_span(&fn->cx->module->names, *name));
+  return runtime_name(fn, owner, operation);
 }
 
 void fn_native_returns_view(LowerFn *fn, MsTy owner, MsSpan operation, bool view) {
   fn->native_view_of = view ? runtime_name(fn, owner, operation) : 0;
 }
 
-bool fn_native_changes_receiver(LowerFn *fn, MsTy owner, MsSpan operation, MirTy ret) {
-  MsName name;
-  const MsNativeSig *sig = native_sig_of(fn, owner, operation, &name);
-  if (sig != NULL) return mutates_receiver(sig, ret);
+bool fn_native_changes_receiver(LowerFn *fn, MsTy owner, MsSpan operation) {
+  const MsName name = native_name_of(fn, owner, operation);
   const MsSymbol *decl = lower_find_std_fn(fn->cx, ms_names_span(&fn->cx->module->names, name), true);
   return decl != NULL && ms_ty_param_count(&fn->cx->program->types, decl->ty) > 0 &&
          (ms_ty_params(&fn->cx->program->types, decl->ty)[0].flags & (MS_PARAM_VAR | MS_PARAM_MOVE)) != 0;
 }
 
-typedef struct { MirValue wanted[NS_MAX_PARAMS], result_slot; uint32_t count; bool mutating; } DeclaredCall;
+typedef struct { MirValue wanted[2 * LOWER_MAX_ARGS + 4], result_slot; uint32_t count; bool mutating; } DeclaredCall;
 
 static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, uint32_t argc, MirTy ret, DeclaredCall *out) {
   MsCheckProgram *program = fn->cx->program;
@@ -583,6 +568,15 @@ static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, u
   MirValue operands[6];
   __builtin_memcpy(operands, args, argc * sizeof operands[0]);
   out->count = 0;
+  /* The standard library's own natives (`msstd_`) read a value by its shape table, which leads the C parameters; the
+   * runtime's (`msrt_`) take the descriptor of T after the first operand that holds it. */
+  if (ms_span_starts_with_text(ms_names_span(&fn->cx->module->names, name), "msstd_") && sym->decl->u.fn.type_params.len > 0) {
+    for (uint32_t i = 0; i < argc && !described; i++) {
+      if (ms_ty_variable(&program->types, params[i].ty) == NULL) continue;
+      out->wanted[out->count++] = fn_shape(fn, fn_val_ty(fn, operands[i]));
+      described = true;
+    }
+  }
   for (uint32_t i = 0; i < argc; i++) {
     const bool by_addr = ms_ty_variable(&program->types, params[i].ty) != NULL;
     const MirTy arg_ty = fn_val_ty(fn, operands[i]);
@@ -638,7 +632,7 @@ bool fn_declared_generic_call(LowerFn *fn, MsName name, const MirValue *args, ui
   const MsSpan span = ms_names_span(&fn->cx->module->names, name);
   const MsSymbol *sym = lower_find_std_fn(fn->cx, span, true);
   DeclaredCall d;
-  if (sym == NULL || sym->decl->u.fn.type_params.len == 0 || ms_native_sig_find(span) != NULL || !declared_arguments(fn, name, args, argc, ret, &d)) {
+  if (sym == NULL || sym->decl->u.fn.type_params.len == 0 || !declared_arguments(fn, name, args, argc, ret, &d)) {
     return false;
   }
   *out = call_native(fn, name, d.wanted, d.count, ret, d.result_slot);
@@ -672,13 +666,12 @@ static bool native_on_held(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy
     wide_args[1] = args[1];
     args = wide_args;
   }
-  MsName name;
   fn_note_value_type(fn, args, argc);
-  const MsNativeSig *sig = native_sig_of(fn, owner, operation, &name);
-  native_precheck(fn, sig, name, owner, argc, args);
+  const MsName name = native_name_of(fn, owner, operation);
+  native_precheck(fn, name, owner, argc, args);
   const char *op = fn_native_op(ms_names_span(&fn->cx->module->names, name));
   if (op != NULL && fn_inline_scalar_op(fn, op, args, argc, ret, out)) return true;
-  if (op != NULL && sig == NULL && ms_span_is_text(ms_span_of_text(op), "scalar_at") && argc >= 2 && ret == MIR_INT &&
+  if (op != NULL && ms_span_is_text(ms_span_of_text(op), "scalar_at") && argc >= 2 && ret == MIR_INT &&
       fn_val_ty(fn, args[0]) == MIR_STR) {
     DeclaredCall declared;
     if (declared_arguments(fn, name, args, argc, ret, &declared)) {
@@ -686,33 +679,22 @@ static bool native_on_held(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy
       return true;
     }
   }
-  if (op != NULL && sig == NULL) return (*out = fn_runtime_call(fn, name, args, argc, ret)) != MIR_NONE;
-  if (sig == NULL && argc == 2 && ms_span_is_text(operation, "group_by") && fn_list_group_by(fn, args, ret, out)) return true;
+  if (op != NULL) return (*out = fn_runtime_call(fn, name, args, argc, ret)) != MIR_NONE;
+  if (argc == 2 && ms_span_is_text(operation, "group_by") && fn_list_group_by(fn, args, ret, out)) return true;
   if (list_inline(fn, place, slot, name, argc, args, ret, out)) return true;
-  if (sig == NULL) {
-    if (argc == 0) return false;
-    const MsSymbol *declared_symbol = lower_find_std_fn(fn->cx, ms_names_span(&fn->cx->module->names, name), true);
-    if (declared_symbol != NULL && declared_symbol->decl->u.fn.type_params.len > 0 && slot == MIR_NONE && fn_ty_data(fn, ret)->kind == MK_ALT &&
-        fn_status_call(fn, name, declared_symbol->module, args, argc, ret, &(StatusGeneric){.type_arg = MIR_NONE, .lists = true}, out)) {
-      return true; /* `T!`: the status the native returns, its payload and the error it explains itself in */
-    }
-    DeclaredCall declared;
-    if (declared_arguments(fn, name, args, argc, ret, &declared)) {
-      *out = dispatch_call(fn, place, slot, owner, name, args, argc, declared.wanted, declared.count, ret, declared.result_slot, declared.mutating);
-      return *out != MIR_NONE;
-    }
-    *out = fn_value_operation(fn, operation, args, argc, ret);
+  if (argc == 0) return false;
+  const MsSymbol *declared_symbol = lower_find_std_fn(fn->cx, ms_names_span(&fn->cx->module->names, name), true);
+  if (declared_symbol != NULL && declared_symbol->decl->u.fn.type_params.len > 0 && slot == MIR_NONE && fn_ty_data(fn, ret)->kind == MK_ALT &&
+      fn_status_call(fn, name, declared_symbol->module, args, argc, ret, &(StatusGeneric){.type_arg = MIR_NONE, .lists = true}, out)) {
+    return true; /* `T!`: the status the native returns, its payload and the error it explains itself in */
+  }
+  DeclaredCall declared;
+  if (declared_arguments(fn, name, args, argc, ret, &declared)) {
+    *out = dispatch_call(fn, place, slot, owner, name, args, argc, declared.wanted, declared.count, ret, declared.result_slot, declared.mutating);
     return *out != MIR_NONE;
   }
-  if (sig->status && fn_ty_data(fn, ret)->kind == MK_ALT && slot == MIR_NONE && fn_status_call(fn, name, UINT32_MAX, args, argc, ret, NULL, out)) return true;
-  MirValue wanted[NS_MAX_PARAMS];
-  uint32_t count = 0;
-  if (argc <= NS_MAX_PARAMS && fn_signature_arguments(fn, sig, args, argc, ret, wanted, &count)) {
-    *out = dispatch_call(fn, place, slot, owner, name, args, argc, wanted, count, ret, fn_scalar_result_slot(fn, sig, ret), mutates_receiver(sig, ret));
-    return true;
-  }
-  *out = fn_runtime_call(fn, name, args, argc, ret);
-  return true;
+  *out = fn_value_operation(fn, operation, args, argc, ret);
+  return *out != MIR_NONE;
 }
 
 static bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSpan operation, uint32_t argc,
@@ -760,20 +742,15 @@ MirValue fn_builtin_named(LowerFn *fn, MsSymbolId id, uint32_t argc, const MirVa
   if (fn_is_c_function(fn, id)) return fn_c_function(fn, id, NULL, NULL, args, argc, ret);
   const MsSpan sname = ms_names_span(fn->cx->program->names, fn->cx->program->symbols.ptr[id].name);
   const MsName name = lower_fmt_name(fn->cx, "msrt_%.*s", (int)sname.len, (const char *)sname.ptr);
-  const MsNativeSig *sig = ms_native_sig_find(ms_names_span(&fn->cx->module->names, name));
   fn_note_value_type(fn, args, argc);
-  MirValue expanded, wanted[NS_MAX_PARAMS];
-  if (sig == NULL && argc == 1 && ms_span_is_text(sname, "map_from_entries") && fn_map_from_entries(fn, args, ret, &expanded)) return expanded;
-  uint32_t count = 0;
-  if (sig != NULL && argc <= NS_MAX_PARAMS && fn_signature_arguments(fn, sig, args, argc, ret, wanted, &count)) {
-    return call_native(fn, name, wanted, count, ret, fn_scalar_result_slot(fn, sig, ret));
-  }
+  MirValue expanded;
+  if (argc == 1 && ms_span_is_text(sname, "map_from_entries") && fn_map_from_entries(fn, args, ret, &expanded)) return expanded;
   return fn_runtime_call(fn, name, args, argc, ret);
 }
 
 MirValue fn_native_default(LowerFn *fn, MsTy owner, MsSpan operation, uint32_t argc, const MirValue *args, MirTy ret) {
   const MsName runtime = runtime_name(fn, owner, operation);
-  if (ms_native_sig_find(ms_names_span(&fn->cx->module->names, runtime)) == NULL && argc == 1 &&
+  if (argc == 1 &&
       ms_span_starts_with_text(operation, "to_") && operation.len > 3 && fn_val_ty(fn, args[0]) == ret && mir_is_scalar(fn->cx->module, ret)) {
     return args[0];
   }
@@ -822,7 +799,7 @@ MirValue fn_native_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
   fn->native_arg_moves = fn_arg_move_mask(call, 1);
   const MsExpr *recv = callee->u.member.left;
   const MsRef *recv_ref = fn_name_fact(fn, recv);
-  const bool changes = !via_bound && fn_native_changes_receiver(fn, owner, op, ret);
+  const bool changes = !via_bound && fn_native_changes_receiver(fn, owner, op);
   const bool taken = recv_ref != NULL && fn_arg_moves(fn, expr, call, 0, recv) && fn_closing_at(fn, recv_ref, recv->u.sym) != UINT32_MAX && changes;
   MirValue through = MIR_NONE, eager = fn->receiver_slot;
   fn->receiver_slot = MIR_NONE;
@@ -837,7 +814,7 @@ MirValue fn_native_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
                                                    : fn_native_on(fn, recv, owner, op, call->arg_count, args, ret, &result);
   fn->native_arg_moves = 0;
   if (!done) {
-    const bool univ = via_bound || (ms_native_sig_find(ms_names_span(&fn->cx->module->names, runtime_name(fn, owner, op))) == NULL && is_universal_operation(fn, owner, op));
+    const bool univ = via_bound || (is_universal_operation(fn, owner, op));
     if (!univ || !standard_form(fn, args, call->arg_count, ret, &result)) result = fn_native_default(fn, owner, op, call->arg_count, args, ret);
   }
   fn->native_view_of = 0;

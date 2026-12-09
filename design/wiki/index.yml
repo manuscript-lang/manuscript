@@ -14,7 +14,6 @@ domains:
     paths:
       - "src/base/**"
       - "src/compiler/project/**"
-      - "src/compiler/natives/**"
       - "src/compiler/check/**"
       - "src/compiler/own/**"
       - "src/compiler/lower/**"

@@ -1,7 +1,6 @@
 /* compiler/own/result_borrows.c: computes result-borrow masks and reports mixed returns. */
 #include "base/alloc.h"
 #include "compiler/check/properties.h"
-#include "compiler/natives/native_sigs.h"
 #include "compiler/own/own_internal.h"
 #include "compiler/syntax/walk.h"
 
