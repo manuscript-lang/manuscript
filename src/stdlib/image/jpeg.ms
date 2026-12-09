@@ -1,14 +1,15 @@
 import (
 	Bytes from "@std/bytes.ms",
 	Raster, bad, max_of, pixel_count, unsupported from "@std/image/codec.ms",
+	jpeg_zeros, jpeg_zigzag from "@std/image/jpeg_tables.ms",
+
 	JpegBits,
 	JpegComponent,
 	JpegHuffman,
 	JpegScan,
 	build_huffman,
-	empty_huffman from "@std/image/jpeg_entropy.ms",
-	jpeg_raster from "@std/image/jpeg_raster.ms",
-	jpeg_zeros, jpeg_zigzag from "@std/image/jpeg_tables.ms",
+	empty_huffman from "@std/internal/jpeg_entropy.ms",
+	jpeg_raster from "@std/internal/jpeg_raster.ms",
 )
 
 fn be16(data Bytes, at Int) Int {

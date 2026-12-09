@@ -15,6 +15,8 @@ import (
 	headers,
 	reply,
 	text from "@std/net/http.ms",
+	monotonic from "@std/time.ms",
+
 	TapState,
 	TestState,
 	finished,
@@ -22,8 +24,7 @@ import (
 	new_tap,
 	release_slot,
 	snapshot,
-	test_exchange from "@std/net/router_exchange.ms",
-	monotonic from "@std/time.ms",
+	test_exchange from "@std/internal/router_exchange.ms",
 )
 
 // Owns a slot: the scope that holds it releases the slot however the scope ends.

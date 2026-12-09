@@ -8,4 +8,4 @@ B := 2
 fn f() Int {
 	return A + B
 }
-// expect-error: MS2002 3:8-3:19 module does not export ListBuilder; @std/collections/collections.ms exports: List, ListEntry, Map, MapEntry, Numeric, Pair, Partition, SearchResult, Set, filled, flatten, map_from_entries; namespace imports are unsupported, so import individual exports with 'import Name, OtherName from "@std/collections/collections.ms"'
+// expect-error: MS2002 3:8-3:19 module does not export ListBuilder; @std/collections/collections.ms exports: List, ListEntry, Numeric, Pair, Partition, SearchResult, filled, flatten, map_from_entries; namespace imports are unsupported, so import individual exports with 'import Name, OtherName from "@std/collections/collections.ms"'

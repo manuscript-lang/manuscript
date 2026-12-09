@@ -1,7 +1,8 @@
 import (
 	Raster, byte, max_of, min_of, zeroed from "@std/image/codec.ms",
-	JpegComponent from "@std/image/jpeg_entropy.ms",
 	jpeg_clamp, jpeg_dct_matrix from "@std/image/jpeg_tables.ms",
+
+	JpegComponent from "@std/internal/jpeg_entropy.ms",
 )
 
 // Inverse-transforms the rows of the block at coefficient offset `base`:
