@@ -15,7 +15,6 @@
 typedef enum MsMailKind {
   MS_MAIL_TOKEN = 1, /* a = token id, b = value */
   MS_MAIL_PROMISE, /* promise events */
-  MS_MAIL_CALL, /* run `fn(argument)` on target */
   MS_MAIL_STOP, /* a = signal */
   MS_MAIL_IDLE, /* idle connections (src/runtime/net): a = op, p = row */
   MS_MAIL_WAKE_FD, /* a = task handle, b = fd */

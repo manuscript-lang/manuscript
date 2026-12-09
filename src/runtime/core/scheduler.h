@@ -125,16 +125,9 @@ typedef uint32_t MsNode;
 
 MS_LIST_DEFINE(MsSegmentList, ms_segment_list, uint8_t *)
 
-/* The TEB stack words of one segment (Windows reads them back; elsewhere they are zeros). */
-typedef struct MsTebWords {
-  uintptr_t words[MS_CTX_TEB_WORDS];
-} MsTebWords;
-MS_LIST_DEFINE(MsTebList, ms_teb_list, MsTebWords)
-
 /* Stack segments a task grew into (ms_task_grow); allocated on the first grow. */
 typedef struct MsTaskExtra {
   MsSegmentList segments; /* slot bases in order; kept until the task ends, so a loop at a boundary allocates nothing */
-  MsTebList segment_teb; /* the stack words of each segment below the current one */
 } MsTaskExtra;
 
 /* The record of one task. `unwind` is first: generated code reaches its header through the region cell. */

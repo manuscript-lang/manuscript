@@ -36,6 +36,7 @@ void ms_shield_enter(void);
 void ms_shield_exit(void);
 bool ms_shielded(void);
 void ms_cancel_set_task(uint8_t value);
+void ms_unwind_refresh_cancel(MsUnwind *u) MS_NONNULL;
 uint8_t ms_cancel_flag(void);
 void ms_cancel_deliver(void);
 bool ms_unwinding_take(void);

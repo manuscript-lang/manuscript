@@ -115,7 +115,6 @@ void ms_task_destroy(MsSched *sched, MsTask *task) {
       ms_stacks_release(&sched->stacks, task->extra->segments.ptr[i], MS_STACK_SLOT);
     }
     ms_segment_list_free(&task->extra->segments);
-    ms_teb_list_free(&task->extra->segment_teb);
     ms_free(task->extra);
   }
   ms_fault_text_free(&task->message);
@@ -308,16 +307,6 @@ static void tsk_reap(MsSched *sched) {
   }
 }
 
-static void tsk_refresh_cancel(MsTask *task) {
-  MsUnwind *const unwind = &task->unwind;
-  uint8_t flag = 0;
-  if (atomic_load_explicit(&unwind->hdr.shield, memory_order_relaxed) == 0) {
-    const uint8_t stop = ms_sched_stop_request();
-    flag = stop > unwind->task_cancel ? stop : unwind->task_cancel;
-  }
-  atomic_store_explicit(&unwind->hdr.cancel, flag, memory_order_relaxed);
-}
-
 static void tsk_publish_region(MsTask *task) {
   if (task->stack == NULL) {
     return;
@@ -386,7 +375,7 @@ void ms_task_switch_away(MsSched *sched) {
       return;
     }
     tsk_publish_region(next);
-    tsk_refresh_cancel(next);
+    ms_unwind_refresh_cancel(&next->unwind);
     sched->current = next;
     ms_sched_publish(sched, next);
     ms_ctx_teb_stack(current->teb);
@@ -526,7 +515,7 @@ void ms_task_cancel(MsTaskHandle handle) {
     ms_cancel_set_task(1);
   } else {
     task->unwind.task_cancel = 1;
-    tsk_refresh_cancel(task);
+    ms_unwind_refresh_cancel(&task->unwind);
   }
   if (task->state == MS_STATE_WAITING && !ms_task_shielded(task)) {
     ms_park_wake(sched, task, MS_WAIT_CANCELLED);
