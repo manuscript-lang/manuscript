@@ -185,8 +185,6 @@ fn lookup(keys, ids List[Int], key Int) Int {
 
 		at = if at + 1 == size { 0 } else { at + 1 }
 	}
-
-	return 0
 }
 
 // The atom of a lower-case name of at most six bytes, packed as length then bytes, or
