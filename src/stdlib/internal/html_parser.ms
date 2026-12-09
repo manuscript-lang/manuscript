@@ -9,6 +9,10 @@ import (
 	K_DOCUMENT, K_MARKER, NS_HTML, NS_MATH from "@std/internal/html_consts.ms",
 )
 
+// The tree is stored as flat arrays indexed by node id: node 0 is the formatting-list
+// marker and node 1 the document. The open elements (`oe`) and the active formatting
+// elements (`afe`) are lists of node ids. An element's name is its atom (see the
+// generated tables), or its `data` text when the tag is not a known atom.
 export type Parser {
 	src Bytes
 	size, max_open Int

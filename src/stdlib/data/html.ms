@@ -65,6 +65,10 @@ or option violation is. Use `escape` before putting text in markup and `unescape
 character references back.
 */
 
+// Limits for `parse` on input bytes, tree depth and node count. A field set to null
+// adds no limit. The defaults are a depth of 10,000 and 1,000,000 nodes, with no limit
+// on input bytes. A negative limit returns `EINVAL`, and input that exceeds a limit
+// returns `EOVERFLOW`.
 export type HtmlOptions {
 	// Maximum UTF-8 input bytes before parsing; null adds no input-size budget.
 	max_bytes Int? = null
@@ -130,6 +134,9 @@ export fn escape(text String) String {
 	return escape_text(text)
 }
 
+// Decodes HTML5 named and numeric character references in text context, once. A
+// recognized reference may omit its semicolon; unrecognized text stays literal. Invalid
+// numeric references become U+FFFD. It does not parse markup or normalize text.
 export fn unescape(text String) String {
 	return decode_references(text, false, true)
 }
@@ -185,6 +192,8 @@ fn run_im(var p Parser, im Int) Bool {
 	return run_frameset_im(p, im)
 }
 
+// Parses a token the document implies, such as the `html` start tag, then restores the
+// real one.
 fn parse_implied_token(var p Parser, ty, atom Int) Void {
 	real_ty := p.tok_ty
 	real_atom := p.tok_atom
@@ -259,6 +268,8 @@ fn budget(limit Int?) Int! {
 	return ok(n)
 }
 
+// Whether the tree under the document has at most `max_nodes` reachable nodes and nests
+// at most `max_depth` levels (the document is level zero).
 fn within_limits(p Parser, max_depth, max_nodes Int) Bool {
 	var stack List[Int] = [1]
 	var depths List[Int] = [0]
@@ -282,6 +293,8 @@ fn within_limits(p Parser, max_depth, max_nodes Int) Bool {
 	return true
 }
 
+// Parses HTML into a normalized tree and applies the limits in `options`. The result is
+// the `Document` node.
 export fn parse(text String, options HtmlOptions = HtmlOptions()) HtmlNode! {
 	max_bytes := budget(options.max_bytes)?
 	max_depth := budget(options.max_depth)?

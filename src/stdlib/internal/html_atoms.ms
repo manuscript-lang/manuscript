@@ -8,6 +8,8 @@ import (
 	bytes_equal_fold, lower_byte from "@std/internal/html_text.ms",
 )
 
+// The atom of the lower-cased name `src[start, end)`, or 0 when it is not a known tag
+// name.
 export fn atom_of_range(src Bytes, start, end Int) Int {
 	length := end - start
 	if length <= 0 { return 0 }

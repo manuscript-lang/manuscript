@@ -182,6 +182,8 @@ export fn add_element(var p Parser) Void {
 	add_child(p, id)
 }
 
+// Whether node `n` and the current token have the same attributes (name, namespace and
+// value), in any order.
 export fn same_attributes(p Parser, n Int) Bool {
 	count := p.attr_count[n]
 	if count != p.tok_n { return false }

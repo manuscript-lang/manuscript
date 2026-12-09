@@ -6,6 +6,8 @@ export T_END := 3
 export T_SELF_CLOSING := 4
 export T_COMMENT := 5
 export T_DOCTYPE := 6
+// Node kinds. Scope markers sit in the active formatting list and are never in the
+// tree.
 export K_DOCUMENT := 0
 export K_ELEMENT := 1
 export K_TEXT := 2
@@ -16,6 +18,8 @@ export K_MARKER := 5
 export NS_HTML := 0
 export NS_MATH := 1
 export NS_SVG := 2
+// Raw-text and RCDATA elements the tokenizer reads as text up to the matching end tag
+// (`plaintext` has no end tag and runs to the end of the input).
 export RAW_NONE := 0
 export RAW_IFRAME := 1
 export RAW_NOEMBED := 2

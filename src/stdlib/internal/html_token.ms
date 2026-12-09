@@ -143,6 +143,8 @@ fn read_end_tag(var p Parser) Int {
 	return T_COMMENT
 }
 
+// The text of the current token range after newline, NUL and character-reference
+// handling.
 export fn token_text(var p Parser) String {
 	var s = convert_newlines(p.src.decode_utf8_range(p.data_start, p.data_end) or "")
 	if (p.convert_nul or p.tt == T_COMMENT) and s.contains("\u{0}") {

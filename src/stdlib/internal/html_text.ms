@@ -34,6 +34,8 @@ export fn needs_ascii_lowering(src Bytes, start, end Int) Bool {
 	return false
 }
 
+// The text of `src[start, end)` with ASCII capitals lower-cased (other scalars
+// unchanged).
 export fn lowered_text(src Bytes, start, end Int) String {
 	text := src.decode_utf8_range(start, end) or ""
 	if not needs_ascii_lowering(src, start, end) { return text }
@@ -147,6 +149,8 @@ export QUIRKY_IDS := [
 	"-//webtechs//dtd mozilla html//"
 ]
 
+// Lower-cases each scalar with its single-scalar mapping, as Go's `strings.ToLower`
+// does.
 export fn go_lower(text String) String {
 	var out = ""
 

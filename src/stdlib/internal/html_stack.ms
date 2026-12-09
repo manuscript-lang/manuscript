@@ -52,6 +52,8 @@ fn scope_blocks(s, a Int) Bool {
 	return false
 }
 
+// The index of the nearest open element matching one of the atoms (-2 as the first atom
+// matches any heading) before a boundary of the scope, or -1.
 export fn scope_index(p Parser, s, m1, m2, m3 Int) Int {
 	if s == SCOPE_BUTTON and m1 == A_P and m2 == -1 { return p_in_button_scope(p) }
 
@@ -113,6 +115,8 @@ export fn clear_stack_to_context(var p Parser, s Int) Void {
 	}
 }
 
+// Pops elements whose end tags are implied, stopping before an element with atom
+// `skip_atom` (-1 for none).
 export fn generate_implied_end_tags(var p Parser, skip_atom Int) Void {
 	var i = p.oe.length()
 

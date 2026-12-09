@@ -125,6 +125,8 @@ fn add_identifiers(var p Parser, node Int, ids DoctypeIds) Void {
 	}
 }
 
+// Parses the contents of a doctype token into a doctype node under the document,
+// returning whether it puts the document in quirks mode.
 export fn add_doctype(var p Parser, text String) Bool {
 	b := text.view_bytes()
 	size := b.length()
