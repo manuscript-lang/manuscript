@@ -1,3 +1,8 @@
+// ms: allow_effect std.console.write
+// ms: allow_effect std.fs.read
+// ms: allow_effect std.fs.write
+// ms: allow_effect std.process.run
+
 // Removed-spelling check (`make removed-check`): every spelling the language or
 // standard library removed or renamed has a snippet in tests/checks/removed/. A snippet
 // starts with
@@ -47,6 +52,57 @@ fn body(source String) String {
 	return kept.join("\n")
 }
 
+// The problem with `--fix` on a removed spelling: it must rewrite `old` to `fixed`.
+// Empty when it does.
+fn fix_problem(ms, name, source, old, fixed String) String {
+	scratch := temporary("ms-removed-").get()
+	copy := f"{scratch.path()}/snippet.ms"
+	void write_file(copy.clone(), body(source), replace: true).wait().get()
+
+	applied := run(
+		ms.clone(),
+		["check", "--only", "types", "--fix", copy.clone()],
+		RunOptions(timeout: seconds(60)),
+	).wait().get()
+	result := read_file(copy).wait().get().decode_utf8() or ""
+	if applied.exit_code == 0 and result.contains(
+		fixed
+	) { return "" }
+
+	return f"{name}: 'ms check --only types --fix' does not rewrite '{old}' to '{fixed}'"
+}
+
+// The problem with one removed-spelling fixture, or empty when it is right: the file
+// must not check, its error must name the replacement, and its fix must apply.
+fn problem(ms, name, path, source String) String {
+	old := header(source, "removed")
+	want := header(source, "use")
+	fixed := header(source, "fix")
+	if old == "" or want == "" or fixed == "" {
+		return f"{name}: needs '// removed:', '// use:' and '// fix:' header lines"
+	}
+
+	out := run(
+		ms.clone(),
+		["check", "--only", "types", path.clone()],
+		RunOptions(timeout: seconds(60)),
+	).wait().get()
+	text := out.stderr.decode_utf8() or ""
+	none := fixed.starts_with("none:")
+	if out.exit_code == 0 {
+		return f"{name}: '{old}' is accepted; a removed spelling must be an error"
+	}
+	if none and fixed.slice(5, fixed.length()).trim() == "" {
+		return f"{name}: 'fix: none:' needs a reason"
+	}
+	if not text.contains(want) {
+		return f"{name}: the error for '{old}' does not name '{want}'"
+	}
+	if none { return "" }
+
+	return fix_problem(ms, name, source, old, fixed)
+}
+
 fn main() Int {
 	root := working_directory().get()
 	ms := tool_ms(root.clone())
@@ -56,57 +112,13 @@ fn main() Int {
 	for f in glob("tests/checks/removed", GlobOptions(patterns: ["*.ms"])).get_or([]) {
 		path := f"{root}/tests/checks/removed/{f.path}"
 		source := read_file(path.clone()).wait().get().decode_utf8() or ""
-		old := header(source, "removed")
-		want := header(source, "use")
-		fixed := header(source, "fix")
 		seen += 1
 
-		if old == "" or want == "" or fixed == "" {
-			print(
-				f"{f.path}: needs '// removed:', '// use:' and '// fix:' header lines"
-			)
-			failing += 1
-			continue
-		}
+		found := problem(ms, f.path, path, source)
+		if found == "" { continue }
 
-		out := run(
-			ms.clone(),
-			["check", "--only", "types", path],
-			RunOptions(timeout: seconds(60)),
-		).wait().get()
-		text := out.stderr.decode_utf8() or ""
-
-		if out.exit_code == 0 {
-			print(f"{f.path}: '{old}' is accepted; a removed spelling must be an error")
-			failing += 1
-		} else if (
-			fixed.starts_with("none:")
-			and fixed.slice(5, fixed.length()).trim() == ""
-		) {
-			print(f"{f.path}: 'fix: none:' needs a reason")
-			failing += 1
-		} else if not text.contains(want) {
-			print(f"{f.path}: the error for '{old}' does not name '{want}'")
-			failing += 1
-		} else if not fixed.starts_with("none:") {
-			scratch := temporary("ms-removed-").get()
-			copy := f"{scratch.path()}/snippet.ms"
-			void write_file(copy.clone(), body(source), replace: true).wait().get()
-
-			applied := run(
-				ms.clone(),
-				["check", "--only", "types", "--fix", copy.clone()],
-				RunOptions(timeout: seconds(60)),
-			).wait().get()
-			result := read_file(copy).wait().get().decode_utf8() or ""
-
-			if applied.exit_code != 0 or not result.contains(fixed) {
-				print(
-					f"{f.path}: 'ms check --only types --fix' does not rewrite '{old}' to '{fixed}'"
-				)
-				failing += 1
-			}
-		}
+		print(found)
+		failing += 1
 	}
 
 	print(f"checked {seen} removed spellings, {failing} failing")
