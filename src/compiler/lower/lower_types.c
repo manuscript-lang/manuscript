@@ -85,10 +85,23 @@ static uint32_t lower_field_default(Lower *cx, uint32_t module, const MsExpr *ex
   return id;
 }
 
+/* An array of anything C cannot lay out (a String, a record) is inline storage the front end allocates, not a C value. */
+static bool lower_array_owned(const MirModule *module, MirTy elem) {
+  return !mir_is_scalar(module, elem) && !mir_is_c_struct(module, elem);
+}
+
 static MirTy lower_record(Lower *cx, MsTy ty) {
   uint32_t len = 0;
   MsTy elem = MS_TY_NONE;
   const bool array = ms_ty_array(&cx->program->types, ty, &len, &elem);
+  if (array) {
+    const MirTy elem_ty = lower_type(cx, NULL, elem);
+    if (lower_array_owned(cx->module, elem_ty)) {
+      const MirTy storage = mir_ty_array(cx->module, elem_ty, len);
+      lower_ty_map_put(&cx->types, ty, storage);
+      return storage;
+    }
+  }
   const MsDef *def = array ? NULL : ms_defs_get(&cx->program->defs, ms_ty_row(&cx->program->types, ty)->def);
   const uint32_t id = mir_add_type(cx->module, mir_type_name(cx, ty));
   const MirTy result = mir_ty_type(cx->module, id);
@@ -346,8 +359,11 @@ static bool synth_finish(LowerFn *fn, uint32_t slot, MirValue result, const char
   return lower_fn_finish(fn, slot, fn->ret == MIR_VOID || result != MIR_NONE, MFK_NORMAL, ML_INTERNAL, err);
 }
 
+static MirValue combine_hash(LowerFn *fn, MirValue seed, MirValue next);
+
 static MirValue hash_value(LowerFn *fn, MirValue value) {
   const MirTy ty = fn_val_ty(fn, value);
+  if (fn_ty_data(fn, ty)->kind == MK_ARRAY) return fn_array_hash(fn, value, ty, hash_value, combine_hash);
   return fn_rt_cstr2(fn, "msrt_slot_hash", mir_b_type_desc(&fn->b, ty), mir_b_slot_with(&fn->b, ty, value, false), MIR_INT);
 }
 

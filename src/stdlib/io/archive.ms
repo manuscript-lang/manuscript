@@ -14,6 +14,7 @@ import (
 	zlib_decompress,
 	zlib_encoder_inactive,
 	zlib_encoder_new from "@std/internal/compress.ms",
+	limit_exceeded from "@std/internal/errors.ms",
 )
 
 // One file or directory in an archive. Paths use forward slashes.
@@ -358,7 +359,7 @@ type TarEntries {
 // Internal: fails with `EOVERFLOW` when a member of `size` data bytes exceeds
 // `max_entry_bytes` or would take the archive past `max_bytes`.
 fn TarEntries.check_size(size Int) Void! {
-	over Void! := error(Error("limit exceeded", kind: "EOVERFLOW"))
+	over Void! := error(limit_exceeded())
 	most := self.options.max_entry_bytes
 	if most != null {
 		if size > most { return over }
@@ -485,14 +486,14 @@ fn var TarEntries.drain(var out List[ArchiveEntry], ended Bool) Void! {
 		most := self.options.max_entries
 		if most != null {
 			if self.count > most {
-				return error(Error("limit exceeded", kind: "EOVERFLOW"))
+				return error(limit_exceeded())
 			}
 		}
 
 		most := self.options.max_bytes
 		if most != null {
 			if self.total > most {
-				return error(Error("limit exceeded", kind: "EOVERFLOW"))
+				return error(limit_exceeded())
 			}
 		}
 	}

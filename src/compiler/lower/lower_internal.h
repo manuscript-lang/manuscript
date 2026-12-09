@@ -327,6 +327,10 @@ bool fn_stmts(LowerFn *fn, MsStmts stmts);
 void fn_bench_sink(LowerFn *fn, MirValue value);
 bool fn_number_bits(MsSpan text, uint64_t *out);
 MirValue fn_expr(LowerFn *fn, const MsExpr *expr, LowerWant want);
+MirValue fn_array_fill(LowerFn *fn, const MsExpr *expr);
+void fn_array_move_into(LowerFn *fn, MirValue dst, MirValue src, MirTy array_ty);
+bool fn_array_store(LowerFn *fn, MirValue arr, MirValue at, MirValue item, uint32_t len);
+bool fn_array_set(LowerFn *fn, const MsExpr *array, const MsExpr *index, const MsExpr *value, uint32_t len);
 MirValue fn_call(LowerFn *fn, const MsExpr *expr, LowerWant want);
 bool fn_call_never(const LowerFn *fn, const MsExpr *expr);
 MirValue fn_runtime_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret);
@@ -339,6 +343,9 @@ bool fn_native_changes_receiver(LowerFn *fn, MsTy owner, MsSpan operation);
 bool lists_in_place(LowerFn *fn, const MsExpr *expr);
 MirValue fn_operand_slot(LowerFn *fn, const MsExpr *expr, bool lookup);
 bool fn_mutable_place_address(LowerFn *fn, const MsExpr *place, bool include_closing_local, bool include_element_field, MirValue *addr);
+MirValue fn_array_equal(LowerFn *fn, MirValue left, MirValue right, MirTy array);
+MirValue fn_array_hash(LowerFn *fn, MirValue value, MirTy array, MirValue (*element)(LowerFn *, MirValue),
+                       MirValue (*combine)(LowerFn *, MirValue, MirValue));
 MirValue fn_compare_values(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right);
 bool fn_record_operator(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right, MirCc cc, MirValue *answer);
 MirValue fn_set_from_list(LowerFn *fn, MirValue values, MirTy ty);
@@ -444,7 +451,8 @@ bool fn_lambda_name(LowerFn *fn, const MsExpr *expr, const MsRef *ref, MirValue 
 bool lower_lambda_bodies(Lower *cx, bool *progressed);
 MirValue fn_index(LowerFn *fn, const MsExpr *expr, LowerWant want);
 MirValue fn_list(LowerFn *fn, const MsExpr *expr);
-MirValue fn_constant_list_view(LowerFn *fn, const MsExpr *expr);
+/* A module constant collection read as static data (lower_const.c), or MIR_NONE when it is not a constant list or map of literals. */
+MirValue fn_constant_view(LowerFn *fn, const MsExpr *expr);
 MirValue fn_iflet_test(LowerFn *fn, MirValue value);
 MirValue fn_take_payload(LowerFn *fn, MirValue value, MirTy *ty);
 MirValue fn_take_from_temporary(LowerFn *fn, const MsExpr *call, MirValue value);

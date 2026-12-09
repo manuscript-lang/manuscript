@@ -351,6 +351,10 @@ static void hash_ty_canon(CanonHash *h, MirTy ty) {
   case MK_OPT:
     hash_ty_canon(h, td->elem);
     break;
+  case MK_ARRAY:
+    hash_ty_canon(h, td->elem);
+    hash_u32(h->ctx, td->id);
+    break;
   case MK_FN:
     hash_ty_canon(h, td->elem);
     hash_u32(h->ctx, td->nargs);
@@ -454,18 +458,21 @@ static void hash_inst_canon(CanonHash *h, const MirInst *inst) {
     }
     return;
   }
-  case MOP_ListConstView: {
+  case MOP_ConstView: {
     const uint32_t id = (uint32_t)inst->imm.i;
+    if (h->data != NULL && id < h->data->list_consts.len && h->data->list_consts.ptr[id] < h->data->syms.len) {
+      /* The image's name is a hash of its bytes and what they point at, strings included: the recipe's own words
+       * hold string ids, which mean different text in another module. */
+      hash_data_sym_id_canon(h, h->data->list_consts.ptr[id]);
+      return;
+    }
     if (id < h->module->list_consts.len) {
       const uint32_t start = h->module->list_consts.ptr[id].start;
-      const uint32_t count = h->module->list_consts.ptr[id].count;
-      hash_u32(h->ctx, count);
-      for (uint32_t k = 0; k < count && (size_t)start + k < h->module->list_const_values.len; k++) {
+      const uint32_t words = h->module->list_consts.ptr[id].words;
+      hash_u32(h->ctx, words);
+      for (uint32_t k = 0; k < words && (size_t)start + k < h->module->list_const_values.len; k++) {
         hash_u64(h->ctx, (uint64_t)h->module->list_const_values.ptr[start + k]);
       }
-    }
-    if (h->data != NULL && id < h->data->list_consts.len) {
-      hash_data_sym_id_canon(h, h->data->list_consts.ptr[id]);
     }
     return;
   }

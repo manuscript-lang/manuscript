@@ -60,31 +60,29 @@ fn skipped(path String) Bool {
 	return false
 }
 
-fn category_of(relative String) List[String] {
-	var rel = relative.clone()
-	if rel.ends_with(".ms") {
-		rel = rel.slice(0, rel.length() - 3).clone()
-	}
-	if rel.starts_with("tests/e2e/testdata/") {
-		rel = rel.slice("tests/e2e/testdata/".length(), rel.length()).clone()
-	}
+// The first path segments that name a group of end-to-end fixtures.
+E2E_GROUPS := ["accept", "reject", "stdlib", "projects", "shutdown"]
 
+// The category and slug of a harvested path.
+fn category_of(relative String) List[String] {
+	stem := relative.cut_suffix(".ms") or relative
+	rel := stem.cut_prefix("tests/e2e/testdata/") or stem
 	parts := rel.split("/")
 	first := parts[0].clone()
-	var category = "repo"
-
-	if (
-		first == "accept" or first == "reject" or first == "stdlib"
-		or first == "projects" or first == "shutdown"
-	) {
-		category = f"e2e/{first}"
+	category := if E2E_GROUPS.contains(first) {
+		f"e2e/{first}"
 	} else if first == "bench" or first == "examples" {
-		category = first.clone()
+		first.clone()
+	} else {
+		"repo"
 	}
-
-	var rest = rel.replace("/", "-")
-	if category.starts_with("e2e/") or (category != "repo" and parts.length() > 1) {
-		rest = parts.drop(1).join("-")
+	joined := (
+		category.starts_with("e2e/") or (category != "repo" and parts.length() > 1)
+	)
+	rest := if joined {
+		parts.drop(1).join("-")
+	} else {
+		rel.replace("/", "-")
 	}
 	return [category, slugify(rest)]
 }
@@ -107,8 +105,8 @@ fn in_corpus(path String) Bool {
 	)
 }
 
-// Candidates found by walking the repository.
-fn scan_tree(repo String) List[Candidate] {
+// The directories under `repo` that hold an `ms.toml` outside the corpus.
+fn project_dirs(repo String) List[String] {
 	var projects = List[String]()
 
 	for entry in glob(repo, GlobOptions(patterns: ["**/ms.toml"])).get_or([]) {
@@ -118,40 +116,87 @@ fn scan_tree(repo String) List[Candidate] {
 		if dir != "" { projects.append(dir.clone()) }
 	}
 
-	var found = List[Candidate]()
+	projects.sort()
+	return projects
+}
+
+// The loose `.ms` files under `repo`: neither in a project nor in the corpus.
+fn loose_files(repo String, projects List[String]) List[String] {
 	var files = List[String]()
 
 	for entry in glob(repo, GlobOptions(patterns: ["**/*.ms"])).get_or([]) {
-		if skipped(entry.path) { continue }
-		if (entry.path.starts_with("src/stdlib/") or in_corpus(entry.path)) {
+		if (
+			skipped(entry.path) or entry.path.starts_with("src/stdlib/")
+			or in_corpus(entry.path)
+		) {
 			continue
 		}
+		if projects.any(project => entry.path.starts_with(f"{project}/")) { continue }
 
-		var inside = false
-		for project in projects {
-			if entry.path.starts_with(f"{project}/") { inside = true }
-		}
-		if not inside { files.append(entry.path.clone()) }
+		files.append(entry.path.clone())
 	}
 
 	files.sort()
+	return files
+}
 
-	for path in files {
-		parts := category_of(path)
+// Candidates found by walking the repository.
+fn scan_tree(repo String) List[Candidate] {
+	projects := project_dirs(repo.clone())
+	var found = List[Candidate]()
+
+	for path in loose_files(repo.clone(), projects.clone()) {
+		parts := category_of(path.clone())
 		found.append(Candidate(
 			origin: path.clone(), category: parts[0].clone(), slug: parts[1].clone(),
 			is_project: false, text: read_text(f"{repo}/{path}"), dir: ""
 		))
 	}
 
-	projects.sort()
-
 	for dir in projects {
-		parts := category_of(dir)
+		parts := category_of(dir.clone())
 		found.append(Candidate(
 			origin: dir.clone(), category: parts[0].clone(), slug: parts[1].clone(),
 			is_project: true, text: "", dir: f"{repo}/{dir}"
 		))
+	}
+
+	return found
+}
+
+// The ```manuscript fences of one Markdown file as candidates.
+fn fences_of(relative, stem, text String) List[Candidate] {
+	var found = List[Candidate]()
+	var start = 0
+	var body = List[String]()
+	var inside = false
+
+	for entry in text.split("\n").entries() {
+		line := entry.value.clone()
+		at := entry.index + 1
+
+		if not inside {
+			inside = line.starts_with("```manuscript")
+
+			if inside {
+				start = at
+				body = List[String]()
+			}
+
+			continue
+		}
+
+		if not line.starts_with("```") {
+			body.append(line.clone())
+			continue
+		}
+
+		found.append(Candidate(
+			origin: f"{relative}:{start}", category: "docs",
+			slug: f"{stem}-{found.length() + 1}", is_project: false,
+			text: body.join("\n") + "\n", dir: ""
+		))
+		inside = false
 	}
 
 	return found
@@ -167,37 +212,8 @@ fn scan_docs(repo String) List[Candidate] {
 
 	for file in files {
 		relative := f"documentation/{file}"
-		stem := slugify(file.replace(".md", ""))
-		var n = 0
-		var start = 0
-		var inside = false
-		var body = ""
-		var at = 0
-
-		for line in read_text(f"{repo}/{relative}").split("\n") {
-			at += 1
-
-			if not inside {
-				if line.starts_with("```manuscript") {
-					inside = true
-					start = at
-					body = ""
-				}
-
-				continue
-			}
-
-			if line.starts_with("```") {
-				n += 1
-				found.append(Candidate(
-					origin: f"{relative}:{start}", category: "docs",
-					slug: f"{stem}-{n}", is_project: false, text: body.clone(), dir: ""
-				))
-				inside = false
-			} else {
-				body += line + "\n"
-			}
-		}
+		text := read_text(f"{repo}/{relative}")
+		found.extend(fences_of(relative, slugify(file.replace(".md", "")), text))
 	}
 
 	return found
@@ -220,6 +236,25 @@ fn copy_project(from, to String) Void {
 			void remove(f"{to}/{entry.path}", recursive: true)
 		}
 	}
+}
+
+// Whether a parse or a type error is among the report's diagnostics.
+fn verdict_of(report JsonValue) Verdict {
+	var verdict = Verdict(parse_errors: false, type_errors: false, unusable: "")
+	listed := report.get("diagnostics")
+	if listed == null { return verdict }
+
+	for diagnostic in (listed.as_list() or []) {
+		phase := diagnostic.get("phase")
+
+		if phase != null and (phase.as_string() or "") == "parse" {
+			verdict.parse_errors = true
+		} else {
+			verdict.type_errors = true
+		}
+	}
+
+	return verdict
 }
 
 fn check_candidate(ms, scratch String, index Int, candidate Candidate) Verdict {
@@ -248,22 +283,7 @@ fn check_candidate(ms, scratch String, index Int, candidate Candidate) Verdict {
 	report := parse(text_of(result.get().stdout)).get_or(JsonValue.Null)
 	if report == JsonValue.Null { return unusable("check printed no JSON") }
 
-	var verdict = Verdict(parse_errors: false, type_errors: false, unusable: "")
-	listed := report.get("diagnostics")
-
-	if listed != null {
-		for diagnostic in (listed.as_list() or []) {
-			phase := diagnostic.get("phase")
-
-			if phase != null and (phase.as_string() or "") == "parse" {
-				verdict.parse_errors = true
-			} else {
-				verdict.type_errors = true
-			}
-		}
-	}
-
-	return verdict
+	return verdict_of(report)
 }
 
 fn check_chunk(ms, scratch String, base Int, chunk List[Candidate]) List[Verdict] {
@@ -315,64 +335,73 @@ fn strip_headers(source String) String {
 	return lines.drop(skipped_lines).join("\n")
 }
 
-fn write_source(corpus, id, origin, phase, body String, extra List[String]) Bool {
-	path := f"{corpus}/{id}.ms"
+// Where one fixture is written and what it is made from.
+type Place {
+	corpus, id, origin String
+}
+
+fn write_source(place Place, phase, body String, extra List[String]) Bool {
+	path := f"{place.corpus}/{place.id}.ms"
 	void create_directory(path.slice(0, parent_length(path)).clone(), recursive: true).get()
 
-	var text = render_meta(header(origin, phase, body, extra)) + body
+	var text = render_meta(header(place.origin, phase, body, extra)) + body
 	if not text.ends_with("\n") { text += "\n" }
 	return write_file(path, text, replace: true).wait().is_ok()
 }
 
+// The phase a fixture runs in: tests, then a program with `main`, else just checked.
+fn run_phase(text String) String {
+	if has_test_blocks(text) { return "test" }
+	if not hostile(text) and has_main(text) { return "run" }
+
+	return "check"
+}
+
 fn write_single(
-	corpus, id String, candidate Candidate, verdict Verdict, twins Bool
+	place Place, candidate Candidate, verdict Verdict, twins Bool
 ) List[String] {
 	body := strip_headers(candidate.text)
-	var phase = "check"
-
-	if verdict.parse_errors {
-		phase = "parse"
+	phase := if verdict.parse_errors {
+		"parse"
 	} else if verdict.type_errors {
-		phase = "check"
-	} else if has_test_blocks(body) {
-		phase = "test"
-	} else if not hostile(body) and has_main(body) {
-		phase = "run"
+		"check"
+	} else {
+		run_phase(body)
 	}
-
 	var written = List[String]()
-	if write_source(corpus, id, candidate.origin, phase, body, []) {
-		written.append(phase.clone())
-	}
+	if write_source(place, phase, body, []) { written.append(phase.clone()) }
 
 	// A run/test/check program that is syntactically valid also pins the formatter.
 	if twins and not verdict.parse_errors {
-		if write_source(
-			corpus, f"{id}-fmt", candidate.origin, "parse", body, ["formatter"]
-		) {
+		twin := Place(
+			corpus: place.corpus.clone(), id: f"{place.id}-fmt",
+			origin: place.origin.clone()
+		)
+		if write_source(twin, "parse", body, ["formatter"]) {
 			written.append("parse")
 		}
 	}
+
 	if phase == "test" and has_main(body) {
-		if write_source(corpus, f"{id}-run", candidate.origin, "run", body, []) {
+		extra := Place(
+			corpus: place.corpus.clone(), id: f"{place.id}-run",
+			origin: place.origin.clone()
+		)
+		if write_source(extra, "run", body, []) {
 			written.append("run")
 		}
 	}
+
 	return written
 }
 
-fn write_project(corpus, id String, candidate Candidate, verdict Verdict) List[String] {
+fn write_project(place Place, candidate Candidate, verdict Verdict) List[String] {
 	text := project_text(candidate.dir)
-	var phase = "check"
-
-	if verdict.parse_errors or verdict.type_errors {
-		phase = "check"
-	} else if has_test_blocks(text) {
-		phase = "test"
-	} else if not hostile(text) and has_main(text) {
-		phase = "run"
+	phase := if verdict.parse_errors or verdict.type_errors {
+		"check"
+	} else {
+		run_phase(text)
 	}
-
 	var phases = [phase.clone()]
 	if phase == "test" and not hostile(text) and has_main(text) {
 		phases.append("run")
@@ -381,7 +410,7 @@ fn write_project(corpus, id String, candidate Candidate, verdict Verdict) List[S
 	var written = List[String]()
 
 	for index in 0..phases.length() {
-		target := if index == 0 { f"{corpus}/{id}" } else { f"{corpus}/{id}-run" }
+		target := f"{place.corpus}/{place.id}" + if index == 0 { "" } else { "-run" }
 		void remove(target, recursive: true)
 		copy_project(candidate.dir, target)
 
@@ -394,73 +423,100 @@ fn write_project(corpus, id String, candidate Candidate, verdict Verdict) List[S
 	return written
 }
 
-export fn harvest(root, corpus String, args Args) Int {
-	repo := one(args, "repo", root)
-	ms := one(args, "ms", tool_ms(root))
-	var candidates = List[Candidate]()
-	if not has(args, "no-tree") {
-		candidates.extend(scan_tree(repo))
-	}
-	if not has(args, "no-docs") {
-		candidates.extend(scan_docs(repo))
-	}
-	print(f"{candidates.length()} candidates")
-
-	// Identical sources are one fixture.
-	var seen = List[String]()
+// The candidates without identical sources (a project is always kept), and how many
+// duplicates were dropped.
+fn unique_candidates(candidates List[Candidate]) List[Candidate] {
+	var seen = Set[String]()
 	var unique = List[Candidate]()
-	var duplicates = 0
 
 	for candidate in candidates {
 		if not candidate.is_project {
 			key := candidate.text.trim().clone()
+			if key == "" or seen.contains(key) { continue }
 
-			if key == "" or seen.contains(key) {
-				duplicates += 1
-				continue
-			}
-
-			seen.append(key)
+			seen.add(key)
 		}
 
 		unique.append(candidate.clone())
 	}
 
-	scratch := temporary("ms-conform-harvest-").get()
-	var jobs = number(args, "jobs", system_info().cpu_count)
-	if jobs > 8 { jobs = 8 }
-	if jobs < 1 { jobs = 1 }
+	return unique
+}
 
-	var chunks = List[List[Candidate]]()
-	var bases = List[Int]()
+// The verdict of each candidate, checked by `jobs` workers over contiguous chunks.
+fn check_all(ms, scratch String, unique List[Candidate], jobs Int) List[Verdict] {
 	size := (unique.length() + jobs - 1) / jobs
+	var tasks = List[Promise[List[Verdict]]]()
 	var start = 0
 
 	while start < unique.length() {
-		var end = start + size
-		if end > unique.length() { end = unique.length() }
-		chunks.append(unique.drop(start).take(end - start))
-		bases.append(start)
-		start = end
-	}
-
-	var tasks = List[Promise[List[Verdict]]]()
-
-	for index in 0..chunks.length() {
+		end := if start + size > unique.length() { unique.length() } else { start + size }
 		tool := ms.clone()
-		dir := scratch.path().clone()
-		base := bases[index]
-		mine := chunks[index].clone()
+		dir := scratch.clone()
+		base := start
+		mine := unique.drop(start).take(end - start)
 		tasks.append(promise(() => ok(check_chunk(tool, dir, base, mine))))
+		start = end
 	}
 
 	var verdicts = List[Verdict]()
 	for task in tasks {
 		verdicts.extend(task.wait().get_or([]))
 	}
+	return verdicts
+}
 
+// The first id of the category and slug that is not used yet.
+fn free_id(candidate Candidate, used List[String]) String {
+	var id = f"{placed(candidate.category)}/{candidate.slug}"
+	var n = 1
+
+	while used.contains(id) {
+		n += 1
+		id = f"{placed(candidate.category)}/{candidate.slug}-{n}"
+	}
+
+	return id
+}
+
+fn print_summary(
+	by_phase Map[String, Int], duplicates Int, problems List[String]
+) Void {
+	written := by_phase.values().sum()
+	print(
+		f"{written} fixtures written, {duplicates} duplicates dropped, {problems.length()} unusable"
+	)
+	for phase in ["parse", "check", "run", "test"] {
+		print(f"  {phase}: {(by_phase.get(phase) or 0)}")
+	}
+	for problem in problems { print(problem) }
+}
+
+fn write_candidate(
+	place Place, candidate Candidate, verdict Verdict, twins Bool
+) List[String] {
+	if candidate.is_project { return write_project(place, candidate, verdict) }
+	return write_single(place, candidate, verdict, twins)
+}
+
+export fn harvest(root, corpus String, args Args) Int {
+	repo := one(args, "repo", root)
+	ms := one(args, "ms", tool_ms(root))
+	var candidates = List[Candidate]()
+	if not has(args, "no-tree") {
+		candidates.extend(scan_tree(repo.clone()))
+	}
+	if not has(args, "no-docs") {
+		candidates.extend(scan_docs(repo.clone()))
+	}
+	print(f"{candidates.length()} candidates")
+
+	unique := unique_candidates(candidates.clone())
+	duplicates := candidates.length() - unique.length()
+	scratch := temporary("ms-conform-harvest-").get()
+	jobs := number(args, "jobs", system_info().cpu_count).clamp(1, 8)
+	verdicts := check_all(ms, scratch.path(), unique.clone(), jobs)
 	var used = List[String]()
-	var written = 0
 	var problems = List[String]()
 	var by_phase = Map[String, Int]()
 
@@ -473,34 +529,20 @@ export fn harvest(root, corpus String, args Args) Int {
 			continue
 		}
 
-		var id = f"{placed(candidate.category)}/{candidate.slug}"
-		var n = 1
-
-		while used.contains(id) {
-			n += 1
-			id = f"{placed(candidate.category)}/{candidate.slug}-{n}"
-		}
-
+		id := free_id(candidate.clone(), used)
 		used.append(id.clone())
 
+		place := Place(corpus: corpus.clone(), id: id, origin: candidate.origin.clone())
 		phases := if candidate.is_project {
-			write_project(corpus, id, candidate, verdict)
+			write_project(place, candidate, verdict)
 		} else {
-			write_single(corpus, id, candidate, verdict, not has(args, "no-twins"))
+			write_single(place, candidate, verdict, not has(args, "no-twins"))
 		}
-
 		for phase in phases {
-			written += 1
 			by_phase.add(phase.clone(), (by_phase.get(phase) or 0) + 1)
 		}
 	}
 
-	print(
-		f"{written} fixtures written, {duplicates} duplicates dropped, {problems.length()} unusable"
-	)
-	for phase in ["parse", "check", "run", "test"] {
-		print(f"  {phase}: {(by_phase.get(phase) or 0)}")
-	}
-	for problem in problems { print(problem) }
+	print_summary(by_phase, duplicates, problems)
 	return 0
 }

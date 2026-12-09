@@ -756,6 +756,9 @@ static void mv_function(MirVerifyErrors *errs, const MirModule *m, const MirFunc
                         MirLayouts *layouts, bool require_locs) {
   Mv v = {.errs = errs, .cx = {m, f, drops, &errs->arena, layouts}, .require_locs = require_locs,
           .first = (uint32_t)errs->errors.len};
+  if (mir_ty_data(m, f->ret)->kind == MK_ARRAY) {
+    mv_err(&v, 0, "an array of Strings or records cannot be returned yet: its storage dies with the frame (a function, closure or generic instance returned one)");
+  }
   mv_run(&v);
   if (mv_clean(&v)) {
     mv_scoped_closures(&v);

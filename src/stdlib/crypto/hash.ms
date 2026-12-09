@@ -105,6 +105,61 @@ fn crc64_tables(poly, count Int) List[Int] {
 	return tables
 }
 
+// Absorbs eight bytes of `data` at `index` into the register `crc` through the slicing
+// tables.
+fn crc64_word(crc Int, tables List[Int], data Bytes, index Int) Int {
+	var word = 0
+	for k in 0..8 {
+		word = word | (data.get(index + k).to_int() << (8 * k))
+	}
+
+	absorbed := crc ^ word
+	var next = 0
+	for k in 0..8 {
+		next = next ^ tables[(7 - k) * 256 + ((absorbed >>> (8 * k)) & 255)]
+	}
+	return next
+}
+
+// Runs `data` through the register `crc` with lookup tables, eight bytes per step when
+// `wide` and then one at a time.
+fn crc64_tabled(crc, poly Int, data Bytes, wide Bool) Int {
+	length := data.length()
+	tables := crc64_tables(poly, if wide { 8 } else { 1 })
+	var state = crc
+	var index = 0
+
+	while wide and index + 8 <= length {
+		state = crc64_word(state, tables, data, index)
+		index += 8
+	}
+
+	while index < length {
+		state = tables[(state ^ data.get(index).to_int()) & 255] ^ (state >>> 8)
+		index += 1
+	}
+
+	return state
+}
+
+// Runs `data` through the register `crc` one bit at a time, for chunks too short to
+// repay building tables.
+fn crc64_bitwise(crc, poly Int, data Bytes) Int {
+	var state = crc
+
+	for byte in data.values() {
+		state = state ^ byte.to_int()
+
+		for bit in 0..8 {
+			low := state & 1
+			state = state >>> 1
+			if low == 1 { state = state ^ poly }
+		}
+	}
+
+	return state
+}
+
 /*
 A 64-bit CRC built from ordered chunks, retaining no input bytes. Initial register and final XOR are all ones.
 `var sum = Crc64(Crc64Polynomial.Ecma)` then `sum.update("123456789".to_bytes())` gives `sum.value()` = 11051210869376104954.
@@ -121,52 +176,13 @@ export type Crc64 {
 fn var Crc64.update(data Bytes) Void {
 	poly := self.polynomial.reflected()
 	length := data.length()
-	var crc = self.state ^ (-1)
-	var index = 0
-
-	if length >= 256 {
-		wide := length >= 4096
-		count := if wide { 8 } else { 1 }
-		tables := crc64_tables(poly, count)
-
-		while wide and index + 8 <= length {
-			// Eight bytes per step: the register absorbs eight bytes, then each byte's
-			// table advances it through the bytes that follow in the block.
-			var word = 0
-			for k in 0..8 {
-				word = word | (data.get(index + k).to_int() << (8 * k))
-			}
-			crc = crc ^ word
-
-			var next = 0
-			for k in 0..8 {
-				next = next ^ tables[(7 - k) * 256 + ((crc >>> (8 * k)) & 255)]
-			}
-			crc = next
-			index += 8
-		}
-
-		while index < length {
-			crc = tables[(crc ^ data.get(index).to_int()) & 255] ^ (crc >>> 8)
-			index += 1
-		}
+	crc := self.state ^ (-1)
+	next := if length >= 256 {
+		crc64_tabled(crc, poly, data, length >= 4096)
 	} else {
-		while index < length {
-			crc = crc ^ data.get(index).to_int()
-
-			for bit in 0..8 {
-				low := crc & 1
-				crc = crc >>> 1
-				if low == 1 {
-					crc = crc ^ poly
-				}
-			}
-
-			index += 1
-		}
+		crc64_bitwise(crc, poly, data)
 	}
-
-	self.state = crc ^ (-1)
+	self.state = next ^ (-1)
 }
 
 // Returns the current checksum without resetting or otherwise changing it.

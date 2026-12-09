@@ -370,6 +370,8 @@ void ms_walk_stmt(const MsVisitor *v, const MsStmt *s) {
   }
 }
 
+static void walk_children(const MsVisitor *v, const MsExpr *e);
+
 void ms_walk_expr(const MsVisitor *v, const MsExpr *e) {
   if (v->expr != NULL) {
     v->expr(v->ctx, e);
@@ -377,6 +379,13 @@ void ms_walk_expr(const MsVisitor *v, const MsExpr *e) {
   if (v->enter_expr != NULL && v->enter_expr(v->ctx, e)) {
     return;
   }
+  if (e->kind != MS_E_NUMBER && e->kind != MS_E_BOOL && e->kind != MS_E_VOID && e->kind != MS_E_NAME) walk_children(v, e);
+  if (v->leave_expr != NULL) {
+    v->leave_expr(v->ctx, e);
+  }
+}
+
+__attribute__((noinline)) static void walk_children(const MsVisitor *v, const MsExpr *e) {
   switch ((MsExprKind)e->kind) {
   case MS_E_NUMBER:
   case MS_E_BOOL:
@@ -434,9 +443,6 @@ void ms_walk_expr(const MsVisitor *v, const MsExpr *e) {
       }
     }
     break;
-  }
-  if (v->leave_expr != NULL) {
-    v->leave_expr(v->ctx, e);
   }
 }
 

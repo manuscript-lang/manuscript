@@ -147,40 +147,6 @@ MirValue fn_list(LowerFn *fn, const MsExpr *expr) {
   return fn_emit(fn, MOP_ListLit, items, count, mir_imm_none(), list_ty);
 }
 
-static bool constant_element(LowerFn *fn, const MsExpr *item, MirTy elem, int64_t *out) {
-  const bool neg = item->kind == MS_E_UNARY && item->op == MS_U_NEG;
-  const MsExpr *num = neg ? item->u.bin.left : item;
-  uint64_t bits = 0;
-  if (num->kind != MS_E_NUMBER || fn_type(fn, ms_facts_type(fn->facts, num->id)) != elem ||
-      !fn_number_bits(ms_names_span(fn->cx->program->names, num->u.sym), &bits)) return false;
-  *out = neg ? (int64_t)(0 - bits) : (int64_t)bits;
-  return true;
-}
-
-static uint32_t constant_list_id(MirModule *module, const int64_t *values, uint32_t count) {
-  for (uint32_t id = 0; id < module->list_consts.len; id++) {
-    const MirListConst *k = &module->list_consts.ptr[id];
-    if (k->count == count && __builtin_memcmp(&module->list_const_values.ptr[k->start], values, count * sizeof *values) == 0) return id;
-  }
-  const MirListConst added = {.start = (uint32_t)module->list_const_values.len, .count = count};
-  for (uint32_t i = 0; i < count; i++) mir_int64list_push(&module->list_const_values, values[i]);
-  mir_list_const_list_push(&module->list_consts, added);
-  return (uint32_t)module->list_consts.len - 1;
-}
-
-MirValue fn_constant_list_view(LowerFn *fn, const MsExpr *expr) {
-  const uint32_t count = expr->kind == MS_E_LIST ? expr->u.list.len : 0;
-  if (count == 0) return MIR_NONE;
-  const MirTy list_ty = fn_type(fn, ms_facts_type(fn->facts, expr->id));
-  const MirTyData *data = fn_ty_data(fn, list_ty);
-  if (data->kind != MK_LIST || !mir_is_scalar(fn->cx->module, data->elem) || data->elem == MIR_BOOL || data->elem == MIR_FLOAT || data->elem == MIR_FLOAT32) {
-    return MIR_NONE;
-  }
-  int64_t *values = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, int64_t, count);
-  for (uint32_t i = 0; i < count; i++) if (!constant_element(fn, expr->u.list.ptr[i], data->elem, &values[i])) return MIR_NONE;
-  return fn_emit0(fn, MOP_ListConstView, mir_imm_int((int64_t)constant_list_id(fn->cx->module, values, count)), list_ty);
-}
-
 MirValue fn_index(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   MsExpr *left = NULL, *index = NULL;
   if (!ms_expr_index(expr, &left, &index)) return fn_fail_val(fn, "this bracket is not an index");
@@ -200,7 +166,10 @@ MirValue fn_index(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
   uint32_t c_len = 0;
   MsTy c_elem = MS_TY_NONE;
-  if (fn_c_array_info(fn, ms_facts_type(fn->facts, left->id), &c_len, &c_elem)) return fn_c_array_get(fn, list, at, container, c_len, fn_type(fn, c_elem));
+  if (fn_c_array_info(fn, ms_facts_type(fn->facts, left->id), &c_len, &c_elem)) {
+    const MirValue item = fn_c_array_get(fn, list, at, container, c_len, fn_type(fn, c_elem));
+    return (want == LW_MOVE && item != MIR_NONE && fn_val_drops(fn, item)) ? fn_implicit_clone(fn, item, true) : item;
+  }
   if (fn_is_c_memory(fn, ms_facts_type(fn->facts, left->id))) return fn_c_memory_get(fn, list, at, fn_type(fn, ms_ty_args(&fn->cx->program->types, ms_facts_type(fn->facts, left->id))[0]));
   if (data->kind == MK_BYTES) return fn_checked_emit2(fn, MOP_ListGet, list, at, mir_imm_none(), MIR_UINT8);
   if (data->kind != MK_LIST) return fn_fail_val(fn, "only a list or bytes can be indexed for now");

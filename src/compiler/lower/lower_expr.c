@@ -74,7 +74,7 @@ static MirValue lower_constant(LowerFn *fn, const MsRef *ref) {
   fn->facts = &fn->cx->program->modules.ptr[ref->decl.module].facts;
   fn->module_index = ref->decl.module;
   fn->file = lower_file(fn->cx, ref->decl.module);
-  const MirValue view = fn_constant_list_view(fn, decl->u.konst.value);
+  const MirValue view = fn_constant_view(fn, decl->u.konst.value);
   const MirValue val = view != MIR_NONE ? view : fn_expr(fn, decl->u.konst.value, LW_BORROW);
   fn->facts = facts; fn->module_index = mod; fn->file = file;
   return val;
@@ -257,6 +257,10 @@ MirValue fn_compare_values(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue r
   MirValue obj;
   if (fn_object_binary(fn, op, left, right, &obj)) return obj;
   const uint8_t kind = fn_ty_data(fn, operand)->kind;
+  if (kind == MK_ARRAY && (op == MS_B_EQ || op == MS_B_NE)) {
+    const MirValue same = fn_array_equal(fn, left, right, operand);
+    return op == MS_B_NE && same != MIR_NONE ? mir_b_not(&fn->b, same) : same;
+  }
   const bool eq = op == MS_B_EQ || op == MS_B_NE;
   const bool struct_eq = eq && (operand == MIR_VOID || kind == MK_OPT || kind == MK_TYPE || kind == MK_ALT ||
                                 kind == MK_LIST || kind == MK_BYTES || (kind == MK_OBJ && fn_ty_data(fn, operand)->obj_class == MIR_OBJ_COLLECTION));
@@ -689,6 +693,7 @@ static MirValue take_ownership(LowerFn *fn, const MsExpr *expr, MirValue value, 
     }
     return value;
   }
+  if (ref != NULL && ref->kind == MS_REF_CONSTANT && !fn_fresh_owner(fn, value)) return fn_clone(fn, value, fn_val_ty(fn, value)); /* static data is only borrowed; a constant is a fresh value to its owner, so this copy is not hidden */
   MirVar pvar = 0;
   const bool borrowed_param = ref != NULL && ref->kind == MS_REF_PARAM && ref->local + (fn->lambda != NULL ? 1u : 0u) < fn->b.func.nparams &&
                               fn->b.func.params[ref->local + (fn->lambda != NULL ? 1u : 0u)].mode != MM_MOVE && !(expr->kind == MS_E_NAME && fn_owned_local(fn, expr, &pvar));

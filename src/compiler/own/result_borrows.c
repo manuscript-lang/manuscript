@@ -288,14 +288,15 @@ static bool holds_interface(const MsTyTable *types, MsTy ty) {
   return false;
 }
 
-static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc *func, const MsMethod *method) {
+static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc *func, const MsMethod *method,
+                            const Reached *found) {
   const MsParams params = func->params;
   const uint64_t declared = declared_mask(pass, func, method), holds = declared & ~MS_RESULT_BORROWED;
   if ((declared & MS_RESULT_BORROWED) != 0 && holds == 0) {
     ms_own_reportf(pass->program, module, pos, "a `&` result points into an argument; mark that argument `hold`, or return an owned value");
     return;
   }
-  const Reached reached = reached_by(pass, params, func->body, MS_TY_NONE);
+  const Reached reached = *found;
   if (!reached.known) return;
   const uint64_t moved = moved_positions(pass, params) | (method != NULL && method->consuming ? UINT64_C(1) : 0);
   const uint64_t used = reached.all.mask & ~moved & ~function_positions(pass, params) & ~MS_RESULT_BORROWED;
@@ -334,8 +335,7 @@ static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc
   }
 }
 
-static bool report_mixed(Pass *pass, uint32_t module, MsNode node, MsParams params, MsStmts body, const MsTypeRef *result_ref) {
-  const Reached reached = reached_by(pass, params, body, written_type(pass, result_ref));
+static bool report_mixed(Pass *pass, uint32_t module, MsNode node, Reached reached) {
   if (!reached.known || reached.borrowed == NULL || reached.fresh == NULL) return false;
   ms_own_reportf(pass->program, module, reached.fresh->pos,
                  "this function returns a reference into its arguments at %u:%u but a new value here; return "
@@ -392,8 +392,10 @@ static void mixed_callable(void *ctx, const MsOwnCallable *c) {
   pass->look_receiver = c->method != NULL && pass->written != NULL &&
                         ms_own_look_record(pass->program, written_type(pass, c->decl->u.impl.receiver));
   const MsPos pos = c->method != NULL ? c->method->pos : c->decl->pos;
-  if (!report_mixed(pass, pass->self_module, c->node, c->params, c->body, c->func->result)) {
-    report_declared(pass, pass->self_module, pos, c->func, c->method);
+  /* the result type narrows only the fresh/borrowed pair report_mixed names; report_declared reads the rest */
+  const Reached reached = reached_by(pass, c->params, c->body, written_type(pass, c->func->result));
+  if (!report_mixed(pass, pass->self_module, c->node, reached)) {
+    report_declared(pass, pass->self_module, pos, c->func, c->method, &reached);
   }
 }
 
@@ -462,6 +464,9 @@ enum {
 
 typedef struct EscMod { EscCallableList callables; EscTieList stored, ties; uint8_t *flags; } EscMod;
 typedef struct EscLoop { MsBindIdList declared; MsExprPtrList lambdas; } EscLoop;
+/* A statement or expression the settling rounds read, in walk order: they replay this list instead of walking. */
+typedef struct EscItem { const MsStmt *stmt; const MsExpr *expr; } EscItem;
+MS_LIST_DEFINE(EscItemList, esc_item_list, EscItem)
 MS_LIST_DEFINE(EscLoopList, esc_loop_list, EscLoop)
 
 typedef struct EscScan {
@@ -470,6 +475,7 @@ typedef struct EscScan {
   EscBoundList bound, call_bound;
   EscAliasList aliases;
   MsExprPtrList lambdas;
+  EscItemList items; /* returns, bindings and assignments; calls and names */
 } EscScan;
 
 typedef struct Escapes { MsCheckProgram *program; EscMod *modules; uint32_t module; bool changed; } Escapes;
@@ -587,8 +593,6 @@ static void esc_visit_call(Escapes *p, const MsExpr *call) {
   }
 }
 
-static void esc_roles_expr(void *ctx, const MsExpr *e) { if (e->kind == MS_E_CALL) esc_visit_call(ctx, e); }
-
 static void esc_uses_expr(void *ctx, const MsExpr *e) {
   Escapes *p = ctx;
   EscMod *mod = &p->modules[p->module];
@@ -613,6 +617,9 @@ static void esc_loop_expr(void *ctx, const MsExpr *e) { if (e->kind == MS_E_LAMB
 
 static void esc_scan_stmt(void *ctx, const MsStmt *stmt) {
   EscScan *scan = ctx;
+  if (stmt->kind == MS_S_RETURN || stmt->kind == MS_S_BIND || stmt->kind == MS_S_ASSIGN) {
+    esc_item_list_push(&scan->items, (EscItem){.stmt = stmt});
+  }
   if (stmt->kind == MS_S_WHILE || stmt->kind == MS_S_FOR) {
     EscLoop loop = {0};
     ms_walk_block(&(MsVisitor){.ctx = &loop, .stmt = esc_loop_stmt, .expr = esc_loop_expr},
@@ -641,6 +648,7 @@ static void esc_scan_stmt(void *ctx, const MsStmt *stmt) {
 
 static void esc_scan_expr(void *ctx, const MsExpr *e) {
   EscScan *scan = ctx;
+  if (e->kind == MS_E_CALL || e->kind == MS_E_NAME) esc_item_list_push(&scan->items, (EscItem){.expr = e});
   if (e->kind == MS_E_LAMBDA || (e->kind == MS_E_MEMBER && ms_own_is_method_value(scan->facts, e))) {
     ms_expr_ptr_list_push(&scan->lambdas, e);
   }
@@ -691,16 +699,17 @@ static void esc_settle(Escapes *p, uint32_t mod, EscScan *scan) {
   for (uint32_t n = 0; n < facts->node_count; n++) st->flags[n] &= (uint8_t)~(EF_OK | EF_HOLDN | EF_KEPT_RES);
   esc_tie_list_clear(&st->ties);
   esc_tie_list_clear(&st->stored);
-  for (size_t i = 0; i < st->callables.len; i++) {
-    ms_walk_callable(&(MsVisitor){.ctx = p, .expr = esc_roles_expr, .stmt = esc_roles_stmt},
-                     st->callables.ptr[i].params, st->callables.ptr[i].body);
+  for (size_t i = 0; i < scan->items.len; i++) {
+    const EscItem *item = &scan->items.ptr[i];
+    if (item->stmt != NULL) esc_roles_stmt(p, item->stmt);
+    else if (item->expr->kind == MS_E_CALL) esc_visit_call(p, item->expr);
   }
   for (size_t i = 0; i < scan->aliases.len; i++) if (scan->aliases.ptr[i].rhs < facts->node_count) st->flags[scan->aliases.ptr[i].rhs] |= EF_OK;
   for (bool again = true; again;) {
     again = false;
     for (uint32_t n = 0; n < facts->node_count; n++) st->flags[n] &= (uint8_t)~(EF_BAD | EF_KEPT | EF_HELD | EF_MOVED);
-    for (size_t i = 0; i < st->callables.len; i++) {
-      ms_walk_callable(&(MsVisitor){.ctx = p, .expr = esc_uses_expr}, st->callables.ptr[i].params, st->callables.ptr[i].body);
+    for (size_t i = 0; i < scan->items.len; i++) {
+      if (scan->items.ptr[i].expr != NULL && scan->items.ptr[i].expr->kind == MS_E_NAME) esc_uses_expr(p, scan->items.ptr[i].expr);
     }
     for (size_t at = 0; at < scan->lambdas.len; at++) {
       const MsExpr *cl = scan->lambdas.ptr[at];
@@ -837,6 +846,7 @@ void ms_own_escapes(MsCheckProgram *program) {
     esc_alias_list_free(&scans[m].aliases);
     esc_bound_list_free(&scans[m].bound);
     ms_expr_ptr_list_free(&scans[m].lambdas);
+    esc_item_list_free(&scans[m].items);
     for (size_t at = 0; at < scans[m].loops.len; at++) {
       ms_bind_id_list_free(&scans[m].loops.ptr[at].declared);
       ms_expr_ptr_list_free(&scans[m].loops.ptr[at].lambdas);

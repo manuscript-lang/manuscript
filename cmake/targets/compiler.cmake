@@ -2,7 +2,7 @@ ms_library(ms_mir compiler/mir
   SOURCES
     mir_verify.c mir_verify_types.c mir_depth.c
     mir_elab.c mir_elab_emit.c mir_persist.c mir_print.c mir_lower_ops.c
-    mir_expand.c mir_data.c mir_glue.c mir_analysis.c
+    mir_expand.c mir_array_ret.c mir_data.c mir_data_const.c mir_glue.c mir_analysis.c
     mir_builder.c mir_layout.c mir_module.c
     mir_symbols.c mir_cgu.c
   LINK ms_base)
@@ -94,8 +94,8 @@ add_test(NAME mir_c_abi COMMAND mir_c_abi_unit)
 
 ms_library(ms_lower compiler/lower
   SOURCES
-    lower_types.c lower_scope.c lower_func.c lower_expr.c lower_stmt.c lower_field.c lower_call.c lower_native.c lower_c.c
+    lower_types.c lower_scope.c lower_func.c lower_expr.c lower_stmt.c lower_field.c lower_call.c lower_native.c lower_c.c lower_array.c
     lower_intrinsics.c lower_extern.c lower_for.c lower_close.c
-    lower_list.c lower_closure.c
+    lower_list.c lower_const.c lower_closure.c
     lower_file.c
   LINK ms_base ms_syntax ms_check ms_own ms_mir)

@@ -199,6 +199,27 @@ fn var Tree.link(parent, line String) Void {
 	self.directories[parent.clone()] = f"{existing}{line}"
 }
 
+// Registers the directories above a module path that the tree does not hold yet and
+// returns the deepest one.
+fn add_directories(var tree Tree, parts List[String]) String {
+	var parent = ""
+
+	for at in 0..parts.length() - 1 {
+		part := parts[at].clone()
+		directory := if parent == "" { part.clone() } else { f"{parent}/{part}" }
+
+		if not tree.directories.contains(directory) {
+			tree.link(parent.clone(), f"- [{part}/]({part}/_index.md)\n")
+			tree.directories[directory.clone()] = f"+++\ntitle = {quote(part.clone())}\nurl = \"/standard-library/reference/tree/{directory}/\"\n+++\n\n# {directory}/\n\n"
+			tree.directory_order.append(directory.clone())
+		}
+
+		parent = directory
+	}
+
+	return parent
+}
+
 fn site_tree(modules List[Module]) Tree {
 	var tree = Tree(
 		files: Map[String, String](),
@@ -235,23 +256,7 @@ fn site_tree(modules List[Module]) Tree {
 			f"+++\ntitle = {quote(title.clone())}\nslug = {quote(last_part(path.clone()))}\nedit_source = {quote(source)}\n{aliases}+++\n\n{render(module.clone(), true)}",
 		)
 
-		parts := path.split("/")
-		var parent = ""
-
-		for at in 0..parts.length() - 1 {
-			part := parts[at].clone()
-			var directory = part.clone()
-			if parent != "" { directory = f"{parent}/{part}" }
-
-			if not tree.directories.contains(directory) {
-				tree.link(parent.clone(), f"- [{part}/]({part}/_index.md)\n")
-				tree.directories[directory.clone()] = f"+++\ntitle = {quote(part.clone())}\nurl = \"/standard-library/reference/tree/{directory}/\"\n+++\n\n# {directory}/\n\n"
-				tree.directory_order.append(directory.clone())
-			}
-
-			parent = directory
-		}
-
+		parent := add_directories(tree, path.split("/"))
 		tree.link(parent.clone(), f"- [{title}]({title}.md)\n")
 	}
 
@@ -319,11 +324,8 @@ fn description_words(text String) List[String] {
 	return words
 }
 
-fn description_problem(entry Entry, doc String) String {
-	raw := doc.trim()
-	text := raw.lower()
-	if text == "" { return "missing description" }
-
+// `text` without its leading markup characters.
+fn without_markup(text String) String {
 	var trimmed = text.clone()
 	while (
 		trimmed.starts_with("#") or trimmed.starts_with(" ") or trimmed.starts_with("`")
@@ -331,13 +333,11 @@ fn description_problem(entry Entry, doc String) String {
 	) {
 		trimmed = trimmed.slice(1, trimmed.length()).clone()
 	}
-	for placeholder in placeholders {
-		if trimmed.starts_with(placeholder) { return "placeholder description" }
-	}
+	return trimmed
+}
 
-	words := description_words(raw.clone())
-	if words.length() < 4 { return "description is too terse to state a contract" }
-
+// Whether every word of `words` is one of the entry's own name or a filler word.
+fn only_restates(entry Entry, words List[String]) Bool {
 	var skipped = Set[String]()
 	for word in description_words(f"{entry.name} {entry.declaration}") {
 		skipped.add(word.clone())
@@ -346,23 +346,46 @@ fn description_problem(entry Entry, doc String) String {
 		skipped.add(word.clone())
 	}
 	for word in words {
-		if not skipped.contains(word) { return "" }
+		if not skipped.contains(word) { return false }
 	}
-	return "description only restates the API name or kind"
+	return true
 }
 
-fn entry_of(module, declaration, kind, name, contract, doc String) Entry {
-	draft := Entry(
-		module: module.clone(), declaration: declaration.clone(), kind: kind.clone(),
-		name: name.clone(), contract: contract.clone(), described: doc.trim() != "",
-		qualified: false, problem: ""
-	)
+fn description_problem(entry Entry, doc String) String {
+	raw := doc.trim()
+	text := raw.lower()
+	if text == "" { return "missing description" }
+
+	trimmed := without_markup(text)
+	for placeholder in placeholders {
+		if trimmed.starts_with(placeholder) { return "placeholder description" }
+	}
+
+	words := description_words(raw.clone())
+	if words.length() < 4 { return "description is too terse to state a contract" }
+	if only_restates(entry, words) {
+		return "description only restates the API name or kind"
+	}
+
+	return ""
+}
+
+// `draft` with its description judged against `doc`.
+fn judged(draft Entry, doc String) Entry {
 	problem := description_problem(draft.clone(), doc)
 	return Entry(
 		module: draft.module.clone(), declaration: draft.declaration.clone(),
 		kind: draft.kind.clone(), name: draft.name.clone(),
-		contract: draft.contract.clone(), described: draft.described,
+		contract: draft.contract.clone(), described: doc.trim() != "",
 		qualified: problem == "", problem: problem
+	)
+}
+
+fn draft_of(module, declaration, kind, name, contract String) Entry {
+	return Entry(
+		module: module.clone(), declaration: declaration.clone(), kind: kind.clone(),
+		name: name.clone(), contract: contract.clone(), described: false,
+		qualified: false, problem: ""
 	)
 }
 
@@ -371,14 +394,20 @@ fn inventory(modules List[Module]) List[Entry] {
 
 	for module in modules {
 		for d in module.declarations {
-			entries.append(entry_of(
-				module.path.clone(), d.name.clone(), "declaration", d.name.clone(), "",
-				d.doc.clone()
+			entries.append(judged(
+				draft_of(
+					module.path.clone(), d.name.clone(), "declaration", d.name.clone(),
+					""
+				),
+				d.doc.clone(),
 			))
 			for m in d.members {
-				entries.append(entry_of(
-					module.path.clone(), d.name.clone(), m.kind.clone(), m.name.clone(),
-					m.contract.clone(), m.doc.clone()
+				entries.append(judged(
+					draft_of(
+						module.path.clone(), d.name.clone(), m.kind.clone(),
+						m.name.clone(), m.contract.clone()
+					),
+					m.doc.clone(),
 				))
 			}
 		}
@@ -419,42 +448,42 @@ fn flag(value Bool) String {
 	return "false"
 }
 
+// How many entries are described and pass the structural checks.
+type Counts {
+	total, described, qualified Int
+}
+
+type Coverage {
+	declarations, members Counts
+}
+
+fn counts_of(entries List[Entry]) Counts {
+	return Counts(
+		total: entries.length(), described: entries.filter(e => e.described).length(),
+		qualified: entries.filter(e => e.qualified).length()
+	)
+}
+
+fn coverage_of(entries List[Entry]) Coverage {
+	return Coverage(
+		declarations: counts_of(entries.filter(e => e.kind == "declaration")),
+		members: counts_of(entries.filter(e => e.kind != "declaration"))
+	)
+}
+
+fn coverage_row(e Entry) String {
+	var row = f"    \{\n      \"module\": {quote(e.module.clone())},\n      \"declaration\": {quote(e.declaration.clone())},\n      \"kind\": {quote(e.kind.clone())},\n      \"name\": {quote(e.name.clone())}"
+	if e.contract != "" { row += f",\n      \"contract\": {quote(e.contract.clone())}" }
+	row += f",\n      \"described\": {flag(e.described)},\n      \"qualified\": {flag(e.qualified)}"
+	if e.problem != "" { row += f",\n      \"problem\": {quote(e.problem.clone())}" }
+	return f"{row}\n    \}"
+}
+
 fn coverage_json(entries List[Entry]) String {
-	var declarations = 0
-	var described_declarations = 0
-	var qualified_declarations = 0
-	var members = 0
-	var described_members = 0
-	var qualified_members = 0
-	var prelude = false
-	var rows = List[String]()
-
-	for e in entries {
-		if e.module == "prelude" { prelude = true }
-
-		if e.kind == "declaration" {
-			declarations += 1
-			if e.described { described_declarations += 1 }
-			if e.qualified { qualified_declarations += 1 }
-		} else {
-			members += 1
-			if e.described { described_members += 1 }
-			if e.qualified { qualified_members += 1 }
-		}
-
-		var row = f"    \{\n      \"module\": {quote(e.module.clone())},\n      \"declaration\": {quote(e.declaration.clone())},\n      \"kind\": {quote(e.kind.clone())},\n      \"name\": {quote(e.name.clone())}"
-		if e.contract != "" {
-			row += f",\n      \"contract\": {quote(e.contract.clone())}"
-		}
-		row += f",\n      \"described\": {flag(e.described)},\n      \"qualified\": {flag(e.qualified)}"
-		if e.problem != "" {
-			row += f",\n      \"problem\": {quote(e.problem.clone())}"
-		}
-		rows.append(f"{row}\n    \}")
-	}
-
-	listing := rows.join(",\n")
-	return f"\{\n  \"format\": 1,\n  \"includes_prelude_aliases\": {flag(prelude)},\n  \"declarations\": {declarations},\n  \"described_declarations\": {described_declarations},\n  \"members\": {members},\n  \"described_members\": {described_members},\n  \"qualified_declarations\": {qualified_declarations},\n  \"qualified_members\": {qualified_members},\n  \"entries\": [\n{listing}\n  ]\n\}\n"
+	c := coverage_of(entries.clone())
+	prelude := entries.any(e => e.module == "prelude")
+	listing := entries.map(e => coverage_row(e)).join(",\n")
+	return f"\{\n  \"format\": 1,\n  \"includes_prelude_aliases\": {flag(prelude)},\n  \"declarations\": {c.declarations.total},\n  \"described_declarations\": {c.declarations.described},\n  \"members\": {c.members.total},\n  \"described_members\": {c.members.described},\n  \"qualified_declarations\": {c.declarations.qualified},\n  \"qualified_members\": {c.members.qualified},\n  \"entries\": [\n{listing}\n  ]\n\}\n"
 }
 
 // ---- files ----
@@ -513,73 +542,75 @@ fn options_of(words List[String]) Options! {
 	return ok(o)
 }
 
-fn generate(ms String, o Options) Void! {
-	ran := run(ms.clone(), ["dev", "doc"]).wait()?
-	if ran.exit_code != 0 { return error(Error(f"{ms} doc failed")) }
-
-	snapshot_text := (ran.stdout.decode_utf8() or "").clone()
-	snapshot := parse[Snapshot](snapshot_text.clone())?
-	modules := snapshot.modules.clone()
-	entries := inventory(modules.clone())
-	var described_declarations = 0
-	var described_members = 0
-	var declarations = 0
-	var members = 0
-	var qualified_declarations = 0
-	var qualified_members = 0
-
-	for e in entries {
-		if e.kind == "declaration" {
-			declarations += 1
-			if e.described { described_declarations += 1 }
-			if e.qualified { qualified_declarations += 1 }
-		} else {
-			members += 1
-			if e.described { described_members += 1 }
-			if e.qualified { qualified_members += 1 }
-		}
-	}
-
+// Prints the coverage summary and fails when an entry lacks a qualified description.
+fn report_descriptions(entries List[Entry]) Void! {
+	c := coverage_of(entries.clone())
 	note(
-		f"API descriptions: {described_declarations}/{declarations} declarations, {described_members}/{members} members (including prelude aliases)"
+		f"API descriptions: {c.declarations.described}/{c.declarations.total} declarations, {c.members.described}/{c.members.total} members (including prelude aliases)"
 	)
 	note(
-		f"Description quality: {qualified_declarations}/{declarations} declarations, {qualified_members}/{members} members pass structural checks; semantic review remains required"
+		f"Description quality: {c.declarations.qualified}/{c.declarations.total} declarations, {c.members.qualified}/{c.members.total} members pass structural checks; semantic review remains required"
 	)
-	if o.coverage != "" {
-		write_text(o.coverage.clone(), coverage_json(entries.clone()))?
-	}
 
 	problems := check_descriptions(entries.clone())
+	if problems.is_empty() { return ok(void) }
 
-	if not problems.is_empty() {
-		for problem in problems {
-			note(f"API description: {problem}")
-		}
-		return error(Error(""))
+	for problem in problems {
+		note(f"API description: {problem}")
 	}
+	return error(Error(""))
+}
 
-	if o.check { return ok(void) }
+// Writes the coverage report when one is asked for.
+fn write_coverage(o Options, entries List[Entry]) Void! {
+	if o.coverage == "" { return ok(void) }
 
-	// All book Markdown is disposable: rebuild its tree to retire removed routes.
+	write_text(o.coverage.clone(), coverage_json(entries))?
+}
+
+// Rebuilds the book Markdown, a tree disposable so that removed routes are retired.
+fn write_site(o Options, modules List[Module], entries List[Entry]) Void! {
 	if not o.downloads and exists(o.artifacts.clone()).get_or(false) {
 		remove(o.artifacts.clone(), recursive: true)?
 	}
 
 	// A report inside the retired tree is written again.
 	if o.coverage != "" and not exists(o.coverage.clone()).get_or(false) {
-		write_text(o.coverage.clone(), coverage_json(entries.clone()))?
+		write_coverage(o, entries.clone())?
 	}
+	if o.downloads { return ok(void) }
 
-	if not o.downloads {
-		tree := site_tree(modules.clone())
-		for path in tree.order {
-			write_text(f"{o.artifacts}/{path}", tree.files.get_or(path, "").clone())?
-		}
+	tree := site_tree(modules.clone())
+	for path in tree.order {
+		write_text(f"{o.artifacts}/{path}", tree.files.get_or(path, "").clone())?
 	}
+}
 
+// The whole standard library as one Markdown file and as the JSON snapshot.
+fn write_downloads(o Options, modules List[Module], snapshot_text String) Void! {
 	write_text(f"{o.static_dir}/stdlib.md", full_markdown(modules.clone()))?
 	write_text(f"{o.static_dir}/stdlib.json", snapshot_text)?
+}
+
+// The JSON that `ms dev doc` prints.
+fn doc_snapshot(ms String) String! {
+	ran := run(ms.clone(), ["dev", "doc"]).wait()?
+	if ran.exit_code != 0 { return error(Error(f"{ms} doc failed")) }
+
+	return ok((ran.stdout.decode_utf8() or "").clone())
+}
+
+fn generate(ms String, o Options) Void! {
+	snapshot_text := doc_snapshot(ms)?
+	snapshot := parse[Snapshot](snapshot_text.clone())?
+	modules := snapshot.modules.clone()
+	entries := inventory(modules.clone())
+	write_coverage(o, entries.clone())?
+	report_descriptions(entries.clone())?
+	if o.check { return ok(void) }
+
+	write_site(o, modules.clone(), entries)?
+	write_downloads(o, modules, snapshot_text)?
 }
 
 fn main() Int {

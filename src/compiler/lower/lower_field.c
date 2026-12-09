@@ -247,6 +247,10 @@ static bool store_field_in_place(LowerFn *fn, const MsExpr *place, MirValue addr
     const MirValue view = mir_b_load(&fn->b, address, field_ty);
     if (!close_or_drop_replaced_field(fn, place, owns ? mir_b_move_out(&fn->b, view, field_ty) : view)) return false;
   }
+  if (fn_ty_data(fn, field_ty)->kind == MK_ARRAY) { /* the record keeps its block; the new elements move into it */
+    fn_array_move_into(fn, mir_b_load(&fn->b, address, field_ty), value, field_ty);
+    return !fn->failed;
+  }
   mir_b_store_or_put(&fn->b, address, value, owns);
   return !fn->failed;
 }
@@ -364,6 +368,9 @@ static bool set_element(LowerFn *fn, const MsExpr *container, const MsExpr *key,
   const MirValue at = receiver == MIR_NONE ? MIR_NONE : fn_expr(fn, key, LW_BORROW);
   if (at == MIR_NONE) return false;
   uint32_t c_len = 0; MsTy c_elem = MS_TY_NONE;
+  if (fn_c_array_info(fn, owner, &c_len, &c_elem) && fn_ty_data(fn, fn_type(fn, owner))->kind == MK_ARRAY) {
+    return fn_array_store(fn, receiver, at, value, c_len);
+  }
   if (fn_c_array_info(fn, owner, &c_len, &c_elem)) {
     const MirValue up = fn_c_array_set(fn, receiver, at, value, fn_val_ty(fn, receiver), c_len, fn_type(fn, c_elem));
     return up != MIR_NONE && fn_put_place(fn, container, up);

@@ -1,6 +1,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
+	invalid_input from "@std/internal/errors.ms",
 	msrt_bits_trailing_zeros from "@std/internal/math.ms",
 )
 
@@ -9,10 +10,6 @@ MAX_BRACE_RESULTS := 1025
 MAX_BRACE_RANGE := 1024
 MAX_NESTING := 64
 RANGE_LIMIT := 100000
-
-fn invalid_glob() Error {
-	return Error("invalid input", kind: "EINVAL")
-}
 
 fn slice_bytes(data Bytes, start, end Int) Bytes {
 	clamped := if end < data.length() { end } else { data.length() }
@@ -343,7 +340,7 @@ fn expand_alternative(
 	whole := concat3(prefix, middle, suffix)
 	expanded := expand_braces(whole, depth + 1)?
 	if out.length() + expanded.length() > MAX_BRACE_RESULTS {
-		return error(invalid_glob())
+		return error(invalid_input())
 	}
 
 	out.extend(expanded)
@@ -352,10 +349,10 @@ fn expand_alternative(
 fn expand_range(pattern Bytes, open, close, depth Int) List[Bytes]! {
 	inside := slice_bytes(pattern, open + 1, close)
 	fields := split_dots(inside)
-	if fields.length() < 2 or fields.length() > 3 { return error(invalid_glob()) }
+	if fields.length() < 2 or fields.length() > 3 { return error(invalid_input()) }
 
 	spec := parse_range(fields)
-	if spec == null { return error(invalid_glob()) }
+	if spec == null { return error(invalid_input()) }
 
 	prefix := slice_bytes(pattern, 0, open)
 	suffix := slice_bytes(pattern, close + 1, pattern.length())
@@ -387,7 +384,7 @@ fn expand_parts(pattern Bytes, open, close, depth Int, parts List[Bytes]) List[B
 }
 
 fn expand_braces(pattern Bytes, depth Int) List[Bytes]! {
-	if depth > MAX_NESTING { return error(invalid_glob()) }
+	if depth > MAX_NESTING { return error(invalid_input()) }
 
 	var from = 0
 
@@ -396,7 +393,7 @@ fn expand_braces(pattern Bytes, depth Int) List[Bytes]! {
 		if open < 0 { return ok([pattern.clone()]) }
 
 		close := find_close_brace(pattern, open)
-		if close == null { return error(invalid_glob()) }
+		if close == null { return error(invalid_input()) }
 
 		inside := slice_bytes(pattern, open + 1, close)
 		parts := split_brace_parts(inside)
@@ -485,7 +482,7 @@ type ParsedAtom {
 
 fn parse_class(chars List[Int], start, limit Int) ParsedAtom! {
 	end_idx := class_end(chars, start, limit)
-	if end_idx == null { return error(invalid_glob()) }
+	if end_idx == null { return error(invalid_input()) }
 
 	tok_end := end_idx + 1
 	var pos = start + 1
@@ -502,7 +499,7 @@ fn parse_class(chars List[Int], start, limit Int) ParsedAtom! {
 		if pos < tok_end and chars[pos] == 93 and not ranges.is_empty() { break }
 
 		low_m := parse_class_member(chars, pos, tok_end)
-		if low_m == null { return error(invalid_glob()) }
+		if low_m == null { return error(invalid_input()) }
 
 		pos = low_m.next
 
@@ -510,7 +507,7 @@ fn parse_class(chars List[Int], start, limit Int) ParsedAtom! {
 
 		if pos < tok_end and chars[pos] == 45 {
 			high_m := parse_class_member(chars, pos + 1, tok_end)
-			if high_m == null { return error(invalid_glob()) }
+			if high_m == null { return error(invalid_input()) }
 
 			pos = high_m.next
 			high = high_m.code
@@ -551,10 +548,10 @@ fn group_end(chars List[Int], start, limit Int) Int? {
 }
 
 fn parse_group(chars List[Int], start, limit, depth Int) ParsedAtom! {
-	if depth >= MAX_NESTING { return error(invalid_glob()) }
+	if depth >= MAX_NESTING { return error(invalid_input()) }
 
 	end_idx := group_end(chars, start + 2, limit)
-	if end_idx == null { return error(invalid_glob()) }
+	if end_idx == null { return error(invalid_input()) }
 
 	var alternatives = List[GlobSeq]()
 	var nested = 0
@@ -593,7 +590,7 @@ fn parse_atom(chars List[Int], start, limit, depth Int) ParsedAtom! {
 	if c == 63 { return ok(ParsedAtom(atom: GlobAtom(kind: AtomKind.Any), used: 1)) }
 
 	if c == 92 {
-		if start + 1 >= limit { return error(invalid_glob()) }
+		if start + 1 >= limit { return error(invalid_input()) }
 		return ok(ParsedAtom(
 			atom: GlobAtom(kind: AtomKind.Literal, literal: chars[start + 1]), used: 2
 		))
@@ -996,7 +993,7 @@ export fn compile_glob_raw(windows Bool, pattern String) CompiledGlob! {
 		pattern.view_bytes().length() > MAX_PATTERN_BYTES
 		or has_nul_byte(pattern.view_bytes())
 	) {
-		return error(invalid_glob())
+		return error(invalid_input())
 	}
 
 	slashed := slash_bytes(pattern, windows)
@@ -1095,7 +1092,7 @@ fn match_alternative(parts PathParts, alternative GlobAlternative) Bool {
 
 // Tests one lexical path against a compiled glob pattern.
 export fn match_glob_raw(compiled CompiledGlob, path String) Bool! {
-	if has_nul_byte(path.view_bytes()) { return error(invalid_glob()) }
+	if has_nul_byte(path.view_bytes()) { return error(invalid_input()) }
 
 	normalized := slash_bytes(path, compiled.windows)
 	parts := split_parts(normalized)

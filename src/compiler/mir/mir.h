@@ -53,7 +53,8 @@ typedef enum MirTyKind {
   MK_OPT,   /* elem */
   MK_OBJ,   /* name, args: a runtime object such as Map[K, V] */
   MK_FN,    /* args are the parameters, elem the result, `owned` bit i set: parameter i moves in */
-  MK_IFACE  /* id: an interface declaration */
+  MK_IFACE, /* id: an interface declaration */
+  MK_ARRAY  /* elem, id: the length. One pointer word to inline storage the front end allocates (a frame Slot) */
 } MirTyKind;
 
 /* What a runtime object is, derived from its name when its type is made: a handle is one shared word; a
@@ -477,9 +478,14 @@ typedef struct MirExtern {
 
 MS_LIST_DEFINE(MirExternList, mir_extern_list, MirExtern)
 
-/* A constant list: `count` elements starting at `start` in the module's `list_const_values`. */
+/* A constant collection (a list or map literal of literals, nested to any depth), read as static data. Its
+ * recipe is `words` int64 words from `start` in the module's `list_const_values`, a prefix tree read against the
+ * type of the value: a scalar is its bits (a Float its double bits), a String its string id, a list its element
+ * count then its elements, a map its entry count then key and value of each entry. `count` is the number of
+ * elements or entries of the top node. */
 typedef struct MirListConst {
-  uint32_t start, count;
+  uint32_t start, words, count;
+  MirTy ty; /* the type the recipe is read against */
 } MirListConst;
 
 MS_LIST_DEFINE(MirListConstList, mir_list_const_list, MirListConst)
@@ -520,7 +526,7 @@ typedef struct MirModule {
   MirDescGlueList desc_glue;
   MsSpanList blobs;                /* constant byte strings, by blob id (arena text) */
   MirListConstList list_consts;    /* constant lists, by id */
-  MirInt64List list_const_values;  /* the elements of every constant list */
+  MirInt64List list_const_values;  /* the recipe words of every constant collection */
   MirIdList field_masks;           /* multi-word field masks for MI_TYPEMASK when a skipped field index >= 32 */
   MirExternList externs;
   MirFuncList funcs;
@@ -551,6 +557,7 @@ MS_NODISCARD MS_NONNULL bool mir_ty_find(const MirModule *module, const MirTyDat
 
 MirTy mir_ty_list(MirModule *module, MirTy elem);
 MirTy mir_ty_opt(MirModule *module, MirTy elem);
+MirTy mir_ty_array(MirModule *module, MirTy elem, uint32_t len);
 MirTy mir_ty_type(MirModule *module, uint32_t id);
 MirTy mir_ty_alt(MirModule *module, uint32_t id);
 MirTy mir_ty_iface(MirModule *module, uint32_t id);

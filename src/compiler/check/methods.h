@@ -39,8 +39,18 @@ MS_LIST_DEFINE(MsMethodKeyList, ms_method_key_list, MsMethodKey)
 typedef struct MsMethodIndex {
   MsMethodKeyList by_name;
   MsMethodKeyList by_decl;
-  size_t indexed; /* the entries both lists cover */
+  MsMethodKeyList by_head; /* by name << 32 | ms_check_method_head of the receiver */
+  size_t indexed; /* the entries the lists cover */
 } MsMethodIndex;
+
+/* A receiver's head for method dispatch: its declaration for a nominal type, else its kind and builtin; a type
+ * variable is MS_METHOD_HEAD_ANY, the head of a method any receiver reaches. */
+enum { MS_METHOD_HEAD_ANY = 0 };
+uint32_t ms_check_method_head(const MsCheckProgram *program, MsTy ty);
+/* Visits the declared methods named `name` whose receiver has `head`, and with `any_head` those on any receiver,
+ * in declaration order. */
+typedef void (*MsMethodFn)(void *ctx, const MsMethodEntry *entry);
+void ms_check_head_methods(const MsCheckProgram *program, MsName name, uint32_t head, bool any_head, MsMethodFn visit, void *ctx);
 
 /* A method found for a receiver: an implemented method, or an operation of an interface. */
 typedef struct MsMethodMatch {

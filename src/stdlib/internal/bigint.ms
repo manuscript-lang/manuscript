@@ -6,6 +6,7 @@ import (
 	panic from "@std/core.ms",
 	BigInt from "@std/math/math.ms",
 
+	invalid_data, invalid_input, limit_exceeded from "@std/internal/errors.ms",
 	ldexp, log2 from "@std/internal/libm.ms",
 	msrt_bigint_to_string,
 	msrt_post_fault,
@@ -65,15 +66,15 @@ I64_MAX := 9223372036854775807
 DIGITS := "0123456789abcdefghijklmnopqrstuvwxyz"
 
 fn einval[T]() T! {
-	return error(Error("invalid input", kind: "EINVAL"))
+	return error(invalid_input())
 }
 
 fn eoverflow[T]() T! {
-	return error(Error("limit exceeded", kind: "EOVERFLOW"))
+	return error(limit_exceeded())
 }
 
 fn ebadmsg[T]() T! {
-	return error(Error("invalid data", kind: "EBADMSG"))
+	return error(invalid_data())
 }
 
 fn bn_ok(ok Bool) Void {

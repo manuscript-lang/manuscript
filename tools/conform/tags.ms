@@ -34,6 +34,24 @@ export fn hostile(text String) Bool {
 	return false
 }
 
+// Whether `name` is a module name: lowercase letters and digits only.
+fn is_module_name(name String) Bool {
+	return (
+		name != ""
+		and name.chars().all(c => ((c >= "a" and c <= "z") or (c >= "0" and c <= "9")))
+	)
+}
+
+// The module name at the start of `rest`, the text after `"@std/`: what follows the
+// last
+// `/` of the path up to the first `.` or closing quote.
+fn module_after(rest String) String {
+	dot := rest.index_of(".") or rest.length()
+	quote := rest.index_of("\"") or rest.length()
+	path := rest.slice(0, if dot < quote { dot } else { quote })
+	return path.slice((path.last_index_of("/") or (-1)) + 1, path.length()).clone()
+}
+
 // The names of the `@std/...` modules `text` imports, sorted and without repeats.
 export fn imports_of(text String) List[String] {
 	var found = List[String]()
@@ -45,32 +63,8 @@ export fn imports_of(text String) List[String] {
 
 		rest = rest.slice(at + 6, rest.length()).clone()
 
-		var end = 0
-
-		while end < rest.length() {
-			c := rest.slice(end, end + 1)
-			if c == "." or c == "\"" { break }
-
-			end += 1
-		}
-
-		path := rest.slice(0, end)
-		var name = path.clone()
-		slash := path.last_index_of("/") or (-1)
-		if slash >= 0 {
-			name = path.slice(slash + 1, path.length()).clone()
-		}
-
-		var valid = name != ""
-
-		for index in 0..name.length() {
-			c := name.slice(index, index + 1)
-			if not ((c >= "a" and c <= "z") or (c >= "0" and c <= "9")) {
-				valid = false
-			}
-		}
-
-		if valid and not found.contains(name) {
+		name := module_after(rest.clone())
+		if is_module_name(name) and not found.contains(name) {
 			found.append(name.clone())
 		}
 	}
@@ -95,98 +89,106 @@ export fn tier_of(imports List[String]) String {
 	return "tier-stdlib"
 }
 
+MUTATING_CALLS := [
+	".add(", ".append(", ".push(", ".insert(", ".remove(", ".set(", ".clear("
+]
+
+// Whether `line` assigns to a member or an element: `a.b = ...`.
+fn assigns_member(line String) Bool {
+	trimmed := line.trim_start()
+	at := trimmed.index_of(" = ") or (-1)
+	if at < 0 { return false }
+
+	left := trimmed.slice(0, at)
+	return left.contains(".") and not left.contains(" ")
+}
+
+// Whether the text changes a value in place.
+fn mutates_in_place(text String) Bool {
+	if MUTATING_CALLS.any(call => text.contains(call)) { return true }
+	if text.contains("[0] = ") or text.contains("] = ") { return true }
+
+	return text.split("\n").any(line => assigns_member(line))
+}
+
+// The text a `var x = v` or `x := v` line binds, or empty.
+fn bound_value(trimmed String) String {
+	mark := if trimmed.starts_with("var ") { " = " } else { " := " }
+	at := trimmed.index_of(mark) or (-1)
+	if at < 0 { return "" }
+
+	return trimmed.slice(at + mark.length(), trimmed.length()).trim().clone()
+}
+
+// Whether `text` is only a name or a path of names.
+fn is_plain(right String) Bool {
+	return right.chars().all(
+		c => (
+			(c >= "a" and c <= "z") or (c >= "A" and c <= "Z")
+			or (c >= "0" and c <= "9") or c == "_" or c == "."
+		)
+	)
+}
+
 // Programs whose answer can depend on assignment sharing: explicit `.clone()`, or a
 // binding of one name to another next to an in-place mutation. Over-tagging is safe.
 export fn aliasing_dependent(text String) Bool {
 	if text.contains(".clone()") { return true }
+	if not mutates_in_place(text) { return false }
 
-	var mutates = false
-	for call in [
-		".add(", ".append(", ".push(", ".insert(", ".remove(", ".set(", ".clear("
-	] {
-		if text.contains(call) { mutates = true }
-	}
-	if text.contains("[0] = ") or text.contains("] = ") { mutates = true }
-
-	for line in text.split("\n") {
-		trimmed := line.trim_start()
-		at := trimmed.index_of(" = ") or (-1)
-		if at < 0 { continue }
-
-		left := trimmed.slice(0, at)
-		if left.contains(".") and not left.contains(" ") { mutates = true }
-	}
-
-	if not mutates { return false }
-
-	for line in text.split("\n") {
-		trimmed := line.trim()
-		var right = ""
-
-		if trimmed.starts_with("var ") {
-			at := trimmed.index_of(" = ") or (-1)
-			if at < 0 { continue }
-
-			right = trimmed.slice(at + 3, trimmed.length()).trim().clone()
-		} else {
-			at := trimmed.index_of(" := ") or (-1)
-			if at < 0 { continue }
-
-			right = trimmed.slice(at + 4, trimmed.length()).trim().clone()
-		}
-
-		if right == "" { continue }
-
-		var plain = true
-
-		for index in 0..right.length() {
-			c := right.slice(index, index + 1)
-			word := (
-				(c >= "a" and c <= "z") or (c >= "A" and c <= "Z")
-				or (c >= "0" and c <= "9") or c == "_" or c == "."
-			)
-			if not word { plain = false }
-		}
-
-		if plain { return true }
-	}
-
-	return false
+	return text.split("\n").any(
+		line => bound_value(line.trim()) != "" and is_plain(
+			bound_value(line.trim())
+		)
+	)
 }
 
-// Feature tags from the source text (conservative keyword rules).
-export fn tags_for(text, phase String) List[String] {
+// Keyword rules: a text that contains the first of a pair gets the second as a tag.
+TAG_RULES List[List[String]] := [
+	["match ", "match"], ["try ", "try-result"], ["Result[", "try-result"],
+	["?", "optional"], ["some(", "optional"], ["interface ", "interfaces"],
+	["impl ", "interfaces"], ["case ", "alternatives"], ["fn(", "closures"],
+	[" -> ", "closures"], ["List[", "lists"], ["Map[", "maps"], ["Set[", "sets"],
+	["Decimal", "decimal"], ["Float", "numbers"], ["panic", "faults"],
+	[".get(", "faults"], ["for ", "control-flow"], ["while ", "control-flow"],
+	["if ", "control-flow"], ["type ", "records"], ["var ", "mutation"],
+	["test \"", "testing"], ["import ", "modules"], ["String", "strings"]
+]
+
+// Whether `line` has a text literal that holds a brace.
+fn has_braced_text(line String) Bool {
+	quote := line.index_of("\"") or (-1)
+	return quote >= 0 and line.slice(quote, line.length()).contains("{")
+}
+
+// The tags the text's shape gives: generics, destructuring and interpolation.
+fn shape_tags(text String) List[String] {
 	var tags = List[String]()
-	rules List[List[String]] := [
-		["match ", "match"], ["try ", "try-result"], ["Result[", "try-result"],
-		["?", "optional"], ["some(", "optional"], ["interface ", "interfaces"],
-		["impl ", "interfaces"], ["case ", "alternatives"], ["fn(", "closures"],
-		[" -> ", "closures"], ["List[", "lists"], ["Map[", "maps"], ["Set[", "sets"],
-		["Decimal", "decimal"], ["Float", "numbers"], ["panic", "faults"],
-		[".get(", "faults"], ["for ", "control-flow"], ["while ", "control-flow"],
-		["if ", "control-flow"], ["type ", "records"], ["var ", "mutation"],
-		["test \"", "testing"], ["import ", "modules"]
-	]
-	for rule in rules {
-		if text.contains(rule[0]) {
-			tags.append(rule[1].clone())
-		}
-	}
 	if text.contains("fn ") and text.contains("[T") {
 		tags.append("generics")
 	}
 	if text.contains("] :=") or text.contains("} :=") { tags.append("destructuring") }
-
-	for line in text.split("\n") {
-		quote := line.index_of("\"") or (-1)
-
-		if quote >= 0 and line.slice(quote, line.length()).contains("{") {
-			tags.append("interpolation")
-			break
-		}
+	if text.split("\n").any(line => has_braced_text(line)) {
+		tags.append("interpolation")
 	}
+	return tags
+}
 
-	if text.contains("String") { tags.append("strings") }
+// The tag a fixture gets from the phase it runs in.
+fn phase_tag(phase String) String {
+	if phase == "parse" { return "parser" }
+	if phase == "check" { return "diagnostics" }
+	if phase == "test" { return "testing" }
+
+	return ""
+}
+
+// Feature tags from the source text (conservative keyword rules).
+export fn tags_for(text, phase String) List[String] {
+	var tags = TAG_RULES.filter(rule => text.contains(rule[0])).map(
+		rule => rule[1].clone()
+	)
+	tags.extend(shape_tags(text))
 
 	imports := imports_of(text)
 	for name in imports { tags.append(f"stdlib-{name}") }
@@ -194,20 +196,10 @@ export fn tags_for(text, phase String) List[String] {
 	if aliasing_dependent(text) {
 		tags.append("aliasing")
 	}
-
-	if phase == "parse" {
-		tags.append("parser")
-	} else if phase == "check" {
-		tags.append("diagnostics")
-	} else if phase == "test" {
-		tags.append("testing")
+	if phase_tag(phase) != "" { tags.append(phase_tag(phase)) }
+	if tags.all(tag => tag.starts_with("tier-")) {
+		tags.append("functions")
 	}
-
-	var only_tiers = true
-	for tag in tags {
-		if not tag.starts_with("tier-") { only_tiers = false }
-	}
-	if only_tiers { tags.append("functions") }
 	return sorted_unique(tags)
 }
 

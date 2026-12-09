@@ -32,73 +32,88 @@ BEGIN := "-----BEGIN "
 END := "-----END "
 DASHES := "-----"
 
+fn bad_armor() Error {
+	return Error("PEM: invalid armor", kind: "EBADMSG")
+}
+
+// The block being read: its label, the Base64 body so far, and its headers.
+type Armor {
+	label, body String
+	headers Map[String, String]
+	in_headers Bool
+}
+
+fn opens_block(line String) Bool {
+	return line.starts_with(BEGIN) and line.ends_with(DASHES) and line.length() >= 16
+}
+
+fn open_armor(line String) Armor {
+	return Armor(
+		label: line.view(BEGIN.length(), line.length() - DASHES.length()).clone(),
+		body: "", headers: Map[String, String](), in_headers: true
+	)
+}
+
+// Adds a line inside a block: a `Name: value` header while headers are allowed, else
+// body.
+fn add_line(var armor Armor, line String) Void {
+	if armor.in_headers and line.contains(":") {
+		at := line.index_of(":") or 0
+		armor.headers.add(
+			line.view(0, at).trim().clone(),
+			line.view(at + 1, line.length()).trim().clone()
+		)
+		return
+	}
+
+	armor.in_headers = false
+	armor.body += line
+}
+
+// The block that the `END` line `line` closes.
+fn close_block(armor Armor, line String) PemBlock! {
+	closing := line.view(END.length(), line.length())
+	if closing != f"{armor.label}{DASHES}" { return error(bad_armor()) }
+
+	data := base64_decode(armor.body)
+	if data.is_error() { return error(Error("PEM: invalid data", kind: "EBADMSG")) }
+
+	return ok(PemBlock(
+		label: armor.label.clone(), headers: armor.headers.clone(), data: data.get()
+	))
+}
+
 // Parses every PEM block in `text`. Text outside blocks is ignored, and a text without
 // blocks gives an empty list. Mismatched, nested or unterminated armor, or a body that
 // is not valid Base64, returns an `Error` with kind `EBADMSG`.
 export fn parse(text String) List[PemBlock]! {
 	var blocks = List[PemBlock]()
-	var label = ""
 	var open = false
-	var body = ""
-	var headers = Map[String, String]()
-	var in_headers = false
+	var armor = Armor(
+		label: "", body: "", headers: Map[String, String](), in_headers: false
+	)
 
 	for raw in text.lines() {
 		line := raw.trim()
 
 		if not open {
-			if (
-				line.starts_with(BEGIN) and line.ends_with(DASHES)
-				and line.length() >= 16
-			) {
-				label = line.view(
-					BEGIN.length(), line.length() - DASHES.length()
-				).clone()
-				open = true
-				body = ""
-				headers = Map[String, String]()
-				in_headers = true
-			}
-
+			open = opens_block(line)
+			if open { armor = open_armor(line) }
 			continue
 		}
 
 		if line.starts_with(END) {
-			closing := line.view(END.length(), line.length())
-			if closing != f"{label}{DASHES}" {
-				return error(Error("PEM: invalid armor", kind: "EBADMSG"))
-			}
-
-			data := base64_decode(body)
-			if data.is_error() {
-				return error(Error("PEM: invalid data", kind: "EBADMSG"))
-			}
-
-			blocks.append(PemBlock(
-				label: label.clone(), headers: headers.clone(), data: data.get()
-			))
+			blocks.append(close_block(armor, line)?)
 			open = false
 			continue
 		}
 
-		if line.starts_with(BEGIN) {
-			return error(Error("PEM: invalid armor", kind: "EBADMSG"))
-		}
+		if line.starts_with(BEGIN) { return error(bad_armor()) }
 
-		if in_headers and line.contains(":") {
-			at := line.index_of(":") or 0
-			headers.add(
-				line.view(0, at).trim().clone(),
-				line.view(at + 1, line.length()).trim().clone()
-			)
-			continue
-		}
-
-		in_headers = false
-		body += line
+		add_line(armor, line)
 	}
 
-	if open { return error(Error("PEM: invalid armor", kind: "EBADMSG")) }
+	if open { return error(bad_armor()) }
 
 	return ok(blocks)
 }

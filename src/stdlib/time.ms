@@ -9,6 +9,7 @@ import (
 	JsonValue from "@std/data/json.ms",
 	ReadStream from "@std/io/io.ms",
 
+	invalid_data, out_of_range from "@std/internal/errors.ms",
 	msrt_promise_sleep from "@std/internal/promises.ms",
 	time_clock_now,
 	time_duration_abs,
@@ -221,10 +222,6 @@ fn hold Instant.clamp(hold low, high Instant) &Instant {
 	if self.compare(high) > 0 { return high }
 
 	return self
-}
-
-fn out_of_range() Error {
-	return Error("value out of range", kind: "ERANGE")
 }
 
 // Whole seconds and a nanosecond remainder of a nanosecond count, which may lie
@@ -755,12 +752,12 @@ A well-formed span outside -9223372036854775808 through 9223372036854775807 nano
 export fn parse_duration(text String) Duration! {
 	data := text.view_bytes()
 	size := data.length()
-	if size == 0 { return error(Error("invalid data", kind: "EBADMSG")) }
+	if size == 0 { return error(invalid_data()) }
 
 	var pos = 0
 	negative := data.get(0).to_int() == 45
 	if negative or data.get(0).to_int() == 43 { pos += 1 }
-	if pos == size { return error(Error("invalid data", kind: "EBADMSG")) }
+	if pos == size { return error(invalid_data()) }
 	if size - pos == 1 and data.get(pos).to_int() == 48 { return ok(nanoseconds(0)) }
 
 	// Accumulate negatively: the minimum Duration has no positive counterpart.
@@ -807,9 +804,9 @@ export fn parse_duration(text String) Duration! {
 
 		fraction_end := pos
 		if not has_whole and fraction_start == fraction_end {
-			return error(Error("invalid data", kind: "EBADMSG"))
+			return error(invalid_data())
 		}
-		if pos == size { return error(Error("invalid data", kind: "EBADMSG")) }
+		if pos == size { return error(invalid_data()) }
 
 		var scale = 0
 		suffix := data.get(pos).to_int()
@@ -828,7 +825,7 @@ export fn parse_duration(text String) Duration! {
 			}
 		} else if suffix == 110 or suffix == 117 {
 			if pos == size or data.get(pos).to_int() != 115 {
-				return error(Error("invalid data", kind: "EBADMSG"))
+				return error(invalid_data())
 			}
 
 			scale = if suffix == 110 { 1 } else { 1000 }
@@ -839,13 +836,13 @@ export fn parse_duration(text String) Duration! {
 				size - pos < 2 or data.get(pos).to_int() != second
 				or data.get(pos + 1).to_int() != 115
 			) {
-				return error(Error("invalid data", kind: "EBADMSG"))
+				return error(invalid_data())
 			}
 
 			scale = 1000
 			pos += 2
 		} else {
-			return error(Error("invalid data", kind: "EBADMSG"))
+			return error(invalid_data())
 		}
 
 		// Continue syntax validation after overflow, but skip further arithmetic.
@@ -882,7 +879,7 @@ export fn parse_duration(text String) Duration! {
 		}
 	}
 
-	if overflow { return error(Error("value out of range", kind: "ERANGE")) }
+	if overflow { return error(out_of_range()) }
 
 	return ok(nanoseconds(if negative { total } else { -total }))
 }
@@ -927,10 +924,10 @@ export fn sleep(duration Duration) Promise[Void] {
 // extra nanoseconds into the seconds.
 export fn timestamp(seconds, nanoseconds Int) Timestamp! {
 	if nanoseconds < 0 or nanoseconds >= 1000000000 {
-		return error(Error("value out of range", kind: "ERANGE"))
+		return error(out_of_range())
 	}
 	if seconds < -62135596800 or seconds > 253402300799 {
-		return error(Error("value out of range", kind: "ERANGE"))
+		return error(out_of_range())
 	}
 
 	return ok(Timestamp(seconds: seconds, nanos: nanoseconds))

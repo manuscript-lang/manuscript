@@ -3,14 +3,10 @@
 
 #include "abi/layout.h"
 #include "abi/shape.h"
-#include "compiler/mir/mir_internal.h"
+#include "base/map.h"
+#include "base/string.h"
+#include "compiler/mir/mir_data_internal.h"
 
-typedef struct DataCx {
-  MirModule *module;
-  const MirGlue *glue;
-  MirLayouts *layouts;
-  MirData *data;
-} DataCx;
 
 void mir_data_free(MirData *data) {
   mir_data_sym_list_free(&data->syms);
@@ -23,12 +19,12 @@ void mir_data_free(MirData *data) {
   mir_desc_map_free(&data->shapes);
 }
 
-static uint32_t mird_add_sym(DataCx *cx, const MirDataSym *sym) {
+uint32_t mird_add_sym(DataCx *cx, const MirDataSym *sym) {
   mir_data_sym_list_push(&cx->data->syms, *sym);
   return (uint32_t)cx->data->syms.len - 1;
 }
 
-static MsSpan mird_name(DataCx *cx, const char *kind, uint32_t n) {
+MsSpan mird_name(DataCx *cx, const char *kind, uint32_t n) {
   char buf[64];
   const int len = snprintf(buf, sizeof buf, "ms.%s.%u", kind, n);
   const size_t nbytes = len > 0 ? ((size_t)len < sizeof buf ? (size_t)len : sizeof buf - 1) : 0;
@@ -74,48 +70,29 @@ void mir_str_lit_words(MsSpan text, bool *is_static, uint64_t *lo, uint64_t *hi)
   *hi = second | ((uint64_t)MS_STRING_TAG_INLINE << MS_STRING_TAG_SHIFT) | ((uint64_t)text.len << MS_STRING_INLINE_SHIFT);
 }
 
+/* The data symbol of long string literal `id` (created on first use), or MIR_NONE for a short one. */
+uint32_t mird_string_sym(DataCx *cx, uint32_t id) {
+  const MsSpan text = ms_names_span(&cx->module->strings, id);
+  if (cx->data->strings.ptr[id] != MIR_NONE || text.len <= MS_STRING_INLINE_MAX) return cx->data->strings.ptr[id];
+  uint8_t *bytes = MS_ARENA_NEW_ARRAY(&cx->module->arena, uint8_t, text.len + 1);
+  __builtin_memcpy(bytes, text.ptr, text.len);
+  const MirDataSym sym = {.name = mird_name(cx, "lit", id), .size = (uint32_t)text.len + 1, .align = 1,
+                          .bytes = ms_span_of(bytes, text.len + 1)};
+  return cx->data->strings.ptr[id] = mird_add_sym(cx, &sym);
+}
+
 static void visit_constant(DataCx *cx, const MirFunc *func, const MirInst *inst) {
   MirModule *module = cx->module;
   if (inst->op == MOP_StrLit) {
-    const uint32_t id = inst->imm.a;
-    const MsSpan text = ms_names_span(&module->strings, id);
-    if (cx->data->strings.ptr[id] != MIR_NONE || text.len <= MS_STRING_INLINE_MAX) return;
-    uint8_t *bytes = MS_ARENA_NEW_ARRAY(&module->arena, uint8_t, text.len + 1);
-    __builtin_memcpy(bytes, text.ptr, text.len);
-    const MirDataSym sym = {.name = mird_name(cx, "lit", id), .size = (uint32_t)text.len + 1, .align = 1,
-                            .bytes = ms_span_of(bytes, text.len + 1)};
-    cx->data->strings.ptr[id] = mird_add_sym(cx, &sym);
+    (void)mird_string_sym(cx, inst->imm.a);
   } else if (inst->op == MOP_BytesLit) {
     const size_t id = (size_t)inst->imm.i;
     if (id >= module->blobs.len || cx->data->blobs.ptr[id] != MIR_NONE || module->blobs.ptr[id].len == 0) return;
     const MirDataSym sym = {.name = mird_name(cx, "blob", (uint32_t)id), .size = (uint32_t)module->blobs.ptr[id].len,
                             .align = 1, .bytes = module->blobs.ptr[id]};
     cx->data->blobs.ptr[id] = mird_add_sym(cx, &sym);
-  } else if (inst->op == MOP_ListConstView) {
-    const size_t id = (size_t)inst->imm.i;
-    if (id >= module->list_consts.len || cx->data->list_consts.ptr[id] != MIR_NONE ||
-        module->list_consts.ptr[id].count == 0) return;
-    const MirTy elem = mir_ty_data(module, mir_value_ty(func, inst->res))->elem;
-    const MirLeaf leaf = mir_leaves(cx->layouts, elem).ptr[0];
-    const MirListConst *list = &module->list_consts.ptr[id];
-    const uint32_t width = mir_leaf_size(leaf);
-    const size_t size = (size_t)width * list->count;
-    uint8_t *bytes = MS_ARENA_NEW_ARRAY(&module->arena, uint8_t, size);
-    for (uint32_t i = 0; i < list->count; i++) {
-      uint64_t bits = (uint64_t)module->list_const_values.ptr[list->start + i];
-      if (leaf == MIR_LEAF_F32) {
-        double wide = 0;
-        __builtin_memcpy(&wide, &bits, sizeof wide);
-        const float narrow = (float)wide;
-        uint32_t word = 0;
-        __builtin_memcpy(&word, &narrow, sizeof word);
-        bits = word;
-      }
-      for (uint32_t b = 0; b < width; b++) bytes[(size_t)i * width + b] = (uint8_t)(bits >> (8 * b));
-    }
-    const MirDataSym sym = {.name = mird_name(cx, "list", (uint32_t)id), .size = (uint32_t)size, .align = 16,
-                            .bytes = ms_span_of(bytes, size)};
-    cx->data->list_consts.ptr[id] = mird_add_sym(cx, &sym);
+  } else if (inst->op == MOP_ConstView) {
+    mird_const_view(cx, func, inst);
   }
 }
 
@@ -179,13 +156,10 @@ static void build_vtables(DataCx *cx) {
   }
 }
 
-static void visit_unit(DataCx *cx, const MirFunc *func, const MirInst *inst) {
-  if (inst->op != MOP_AltNew && inst->op != MOP_AltView) return;
-  const uint32_t alt = inst->imm.a, case_index = inst->imm.b;
+uint32_t mird_unit_sym(DataCx *cx, MirTy ty, uint32_t alt, uint32_t case_index) {
   uint32_t size = 0;
-  if (cx->module->alts.ptr[alt].cases[case_index].nfields != 0 ||
-      mir_data_unit(cx->data, alt, case_index) != MIR_NONE ||
-      !mir_boxed_block_size(cx->layouts, mir_value_ty(func, inst->res), &size)) return;
+  const uint32_t known = mir_data_unit(cx->data, alt, case_index);
+  if (known != MIR_NONE || cx->module->alts.ptr[alt].cases[case_index].nfields != 0 || !mir_boxed_block_size(cx->layouts, ty, &size)) return known;
   size = size < 8 ? 8 : size;
   uint8_t *bytes = MS_ARENA_NEW_ARRAY(&cx->module->arena, uint8_t, size);
   mir_put_le64(bytes, case_index);
@@ -194,7 +168,13 @@ static void visit_unit(DataCx *cx, const MirFunc *func, const MirInst *inst) {
   const size_t nbytes = len > 0 ? ((size_t)len < sizeof buf ? (size_t)len : sizeof buf - 1) : 0;
   const MirDataSym sym = {.name = ms_arena_copy(&cx->module->arena, ms_span_of((const uint8_t *)buf, nbytes)),
                           .size = size, .align = 8, .bytes = ms_span_of(bytes, size)};
-  mir_unit_list_push(&cx->data->units, (MirUnit){alt, case_index, mird_add_sym(cx, &sym)});
+  const uint32_t made = mird_add_sym(cx, &sym);
+  mir_unit_list_push(&cx->data->units, (MirUnit){alt, case_index, made});
+  return made;
+}
+
+static void visit_unit(DataCx *cx, const MirFunc *func, const MirInst *inst) {
+  if (inst->op == MOP_AltNew || inst->op == MOP_AltView) (void)mird_unit_sym(cx, mir_value_ty(func, inst->res), inst->imm.a, inst->imm.b);
 }
 
 /* ---- shape tables ---- */

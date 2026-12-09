@@ -18,12 +18,19 @@ import (
 	Filter, select from "./select.ms",
 )
 
+// The two sides compared: an ms and the build type it runs fixtures in, twice.
+export type Sides {
+	ms_a, type_a, ms_b, type_b String
+}
+
 // One line per fixture of `chunk`: `ok`, or `DIFF <id>`.
-fn compare_chunk(ms_a, type_a, ms_b, type_b String, chunk List[Fixture]) List[String] {
+fn compare_chunk(sides Sides, chunk List[Fixture]) List[String] {
 	var lines = List[String]()
 
 	for fx in chunk {
-		if same(observe(ms_a, fx, type_a), observe(ms_b, fx, type_b)) {
+		if same(
+			observe(sides.ms_a, fx, sides.type_a), observe(sides.ms_b, fx, sides.type_b)
+		) {
 			lines.append("ok")
 		} else {
 			lines.append(f"DIFF {fx.id}")
@@ -34,9 +41,7 @@ fn compare_chunk(ms_a, type_a, ms_b, type_b String, chunk List[Fixture]) List[St
 }
 
 // The ids of the fixtures of `chosen` that the two sides observe differently.
-export fn differing(
-	ms_a, type_a, ms_b, type_b String, chosen List[Fixture], jobs_wanted Int
-) List[String] {
+export fn differing(sides Sides, chosen List[Fixture], jobs_wanted Int) List[String] {
 	var jobs = jobs_wanted
 	if jobs > 8 { jobs = 8 }
 	if jobs < 1 { jobs = 1 }
@@ -53,18 +58,9 @@ export fn differing(
 	var tasks = List[Promise[List[String]]]()
 
 	for worker in 0..jobs {
-		first := ms_a.clone()
-		second := ms_b.clone()
-		first_type := type_a.clone()
-		second_type := type_b.clone()
 		mine := chunks[worker].clone()
-		tasks.append(promise(
-			() => ok(
-				compare_chunk(
-					first, first_type, second, second_type, mine
-				)
-			)
-		))
+		each := sides.clone()
+		tasks.append(promise(() => ok(compare_chunk(each, mine))))
 	}
 
 	var found = List[String]()
@@ -94,7 +90,7 @@ export fn run_diff(root, corpus String, filter Filter, args Args) Int {
 
 	chosen := select(corpus, filter)
 	different := differing(
-		ms_a, type_a, ms_b, type_b, chosen,
+		Sides(ms_a: ms_a, type_a: type_a, ms_b: ms_b, type_b: type_b), chosen,
 		number(args, "jobs", system_info().cpu_count)
 	)
 	for id in different { print(f"DIFF {id}") }

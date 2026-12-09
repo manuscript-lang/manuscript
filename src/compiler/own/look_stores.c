@@ -514,7 +514,7 @@ void ms_own_changes(MsCheckProgram *program) {
   for (uint32_t m = 0; m < program->modules.len; m++) {
     if (program->modules.ptr[m].own_cached) continue;
     Changes pass = {.program = program, .module = m, .source = program->modules.ptr[m].source};
-    ms_scope_walk_module(program->modules.ptr[m].tree, &(MsScopeVisitor){.context = &pass, .expr = changes_visit_expr, .store = changes_visit_store}, program->names);
+    ms_scope_walk_module(program, m, &(MsScopeVisitor){.context = &pass, .expr = changes_visit_expr, .store = changes_visit_store});
   }
 }
 
@@ -913,9 +913,8 @@ void ms_own_unused(MsCheckProgram *program) {
   for (uint32_t m = 0; m < program->user_modules; m++) {
     if (!ms_check_is_user_module(program, m) || program->modules.ptr[m].own_cached) continue;
     Unused pass = {.program = program, .module = m};
-    ms_scope_walk_module(program->modules.ptr[m].tree,
-                         &(MsScopeVisitor){.context = &pass, .declared = un_declared, .expr = un_text, .name = un_read_name, .assign = un_assign_name},
-                         program->names);
+    ms_scope_walk_module(program, m,
+                         &(MsScopeVisitor){.context = &pass, .declared = un_declared, .expr = un_text, .name = un_read_name, .assign = un_assign_name});
     for (size_t i = 0; i < pass.candidates.len; i++) {
       const Candidate *c = &pass.candidates.ptr[i];
       if (c->reads != 0) continue;

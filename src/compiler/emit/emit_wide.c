@@ -561,7 +561,7 @@ bool emit_string_op(EmitCx *cx, const MirInst *inst, bool *handled) {
                        n, inst->args[0], n, inst->args[1], n, n, inst->args[2]);
     return true;
   case MOP_BytesLit:
-  case MOP_ListConstView: {
+  case MOP_ConstView: {
     uint32_t id = (uint32_t)inst->imm.i;
     bool is_bytes = inst->op == MOP_BytesLit;
     uint32_t count = is_bytes ? (uint32_t)cx->module->blobs.ptr[id].len : cx->module->list_consts.ptr[id].count;
@@ -574,6 +574,15 @@ bool emit_string_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     if (sym == MIR_NONE) { cx->why = "constant data without a symbol"; return false; }
     ms_strbuild_printf(cx->out, "  %%t%u = ptrtoint ptr ", n);
     emit_symbol(cx->out, cx->data->syms.ptr[sym].name);
+    if (!is_bytes && mir_ty_is_map_or_set(cx->module, mir_value_ty(cx->func, inst->res))) { /* a map: the words of its image */
+      ms_strbuild_printf(cx->out, " to i64\n");
+      for (uint32_t word = 0; word < MIR_MAP_WORDS; word++) {
+        ms_strbuild_printf(cx->out, "  %%o%up%u = add i64 %%t%u, %u\n  %%o%uq%u = inttoptr i64 %%o%up%u to ptr\n  %%v%u", n, word, n, word * 8, n, word, n, word, inst->res);
+        if (word != 0) ms_strbuild_printf(cx->out, ".%u", word);
+        ms_strbuild_printf(cx->out, " = load i64, ptr %%o%uq%u\n", n, word);
+      }
+      return true;
+    }
     ms_strbuild_printf(cx->out, " to i64\n  %%v%u = add i64 %%t%u, 0\n  %%v%u.1 = add i64 0, %u\n  %%v%u.2 = add i64 0, 0\n",
                        inst->res, n, inst->res, count, inst->res);
     return true;

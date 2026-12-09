@@ -18,6 +18,22 @@ export type Filter {
 	problem String
 }
 
+// A shard written `i/n` as its index and count; the index is -1 and the count 0 when
+// the text is not of that form.
+type Shard {
+	index, count Int
+}
+
+fn parse_shard(shard String) Shard {
+	slash := shard.index_of("/") or (-1)
+	if slash < 0 { return Shard(index: -1, count: 0) }
+
+	return Shard(
+		index: shard.slice(0, slash).parse_int() or (-1),
+		count: shard.slice(slash + 1, shard.length()).parse_int() or 0
+	)
+}
+
 export fn filter_of(args Args) Filter {
 	var filter = Filter(
 		tags: many(args, "tag"), exclude_tags: many(args, "exclude-tag"),
@@ -31,17 +47,9 @@ export fn filter_of(args Args) Filter {
 	shard := one(args, "shard", "")
 
 	if shard != "" {
-		slash := shard.index_of("/") or (-1)
-		index := if slash < 0 {
-			-1
-		} else {
-			shard.slice(0, slash).parse_int() or (-1)
-		}
-		count := if slash < 0 {
-			0
-		} else {
-			shard.slice(slash + 1, shard.length()).parse_int() or 0
-		}
+		parsed := parse_shard(shard)
+		index := parsed.index
+		count := parsed.count
 
 		if index < 0 or count < 1 or index >= count {
 			filter.problem = "--shard wants i/n with 0 <= i < n"

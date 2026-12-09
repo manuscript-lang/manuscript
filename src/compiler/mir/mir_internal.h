@@ -79,6 +79,9 @@ bool mir_depth_lower(MirModule *module);
 bool mir_expand(MirModule *module, bool checks);
 bool mir_expand_owned(MirModule *module);
 
+/* Rewrites functions that return an array to write it into caller-made storage (mir_array_ret.c). */
+void mir_array_results(MirModule *module);
+
 enum { MIR_DESC_SHARED = 5, MIR_DESC_POD = 6, MIR_DESC_LIST = 7, MIR_DESC_MAP = 8, MIR_DESC_SET = 9,
        MIR_DESC_CUSTOM = 10 };
 enum { MIR_DESC_BYTES = 64, MIR_DESC_INNER0 = 16, MIR_DESC_INNER1 = 24, MIR_DESC_DROP = 32,

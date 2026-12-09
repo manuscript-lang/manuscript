@@ -33,8 +33,7 @@ typedef struct Body {
   Resolver resolver;
   MsLocalList locals;
   BodyNarrowList narrowed;
-  uint32_t *local_latest;
-  size_t nlocal_latest;
+  MsNameIndex local_latest;
   uint32_t next_local;
   MsTy result, self_ty, hint, fixture_ty, returned;
   MsSpan source;
@@ -193,5 +192,6 @@ bool body_c_array_info(const Body *body, MsTy ty, uint32_t *len, MsTy *elem);
 bool body_is_c_memory(const Body *body, MsTy ty);
 MsTy body_c_array_list_literal(Body *body, const MsExpr *expr, MsTy expected);
 bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result);
+bool body_array_fill(Body *body, const MsExpr *call, MsTy *result);
 
 #endif

@@ -7,6 +7,7 @@ import (
 	ReadStream, WriteStream, through from "@std/io/io.ms",
 	parse_float from "@std/math/math.ms",
 
+	invalid_data, invalid_input, limit_exceeded from "@std/internal/errors.ms",
 	JsonLimits, msstd_json_decode, msstd_json_stringify from "@std/internal/json.ms",
 	json_read_register from "@std/internal/json_read.ms",
 	json_write_register from "@std/internal/json_write.ms",
@@ -387,69 +388,80 @@ fn var JsonReading[T].complete() T! {
 	text := bytes.decode_utf8()
 	if text != null { return parse[T](text, self.options) }
 
-	return error(Error("invalid data", kind: "EBADMSG"))
+	return error(invalid_data())
 }
 
-// Consumes one byte and reports whether it finished a value.
-fn var JsonReading[T].scan(byte UInt8) Bool! {
-	if self.mode == 0 {
-		if is_space(byte) { return ok(false) }
-		if not starts_value(byte) {
-			return error(Error("invalid data", kind: "EBADMSG"))
-		}
-
-		self.mode = 3
-
-		if byte == 123 or byte == 91 {
-			self.mode = 1
-		} else if byte == 34 {
-			self.mode = 2
-		}
-	}
-
-	limit := self.options.max_bytes or (-1)
-	if self.mode == 3 and is_space(byte) { return ok(true) }
-
-	self.size += 1
-	if limit >= 0 and self.size > limit {
-		return error(Error("limit exceeded", kind: "EOVERFLOW"))
-	}
-
-	self.pending.append(byte)
-	if self.mode == 3 { return ok(false) }
-
-	if self.in_string {
-		if self.escaped {
-			self.escaped = false
-		} else if byte == 92 {
-			self.escaped = true
-		} else if byte == 34 {
-			self.in_string = false
-		}
-
-		return ok(self.mode == 2 and not self.in_string)
-	}
-
-	if byte == 34 {
-		self.in_string = true
-		return ok(false)
-	}
+// Starts a value at its first byte: the mode says whether it is a container (1), a
+// string (2), or a bare scalar (3) that ends at the next space.
+fn var JsonReading[T].begin(byte UInt8) Void! {
+	if is_space(byte) { return ok(void) }
+	if not starts_value(byte) { return error(invalid_data()) }
 
 	if byte == 123 or byte == 91 {
-		self.depth += 1
-		if self.depth > (self.options.max_depth or self.depth) {
-			return error(Error("limit exceeded", kind: "EOVERFLOW"))
-		}
-
-		return ok(false)
+		self.mode = 1
+	} else if byte == 34 {
+		self.mode = 2
+	} else {
+		self.mode = 3
 	}
+}
+
+// Counts `byte` against the byte limit.
+fn var JsonReading[T].count(byte UInt8) Void! {
+	limit := self.options.max_bytes
+	self.size += 1
+	if limit != null and self.size > limit {
+		return error(limit_exceeded())
+	}
+}
+
+// Tracks string and escape state; reports whether `byte` closed a top-level string.
+fn var JsonReading[T].in_string_byte(byte UInt8) Bool {
+	if self.escaped {
+		self.escaped = false
+	} else if byte == 92 {
+		self.escaped = true
+	} else if byte == 34 {
+		self.in_string = false
+	}
+
+	return self.mode == 2 and not self.in_string
+}
+
+// Tracks container depth for `byte`; reports whether it closed the top-level container.
+fn var JsonReading[T].depth_byte(byte UInt8) Bool! {
+	if byte == 34 { self.in_string = true }
 
 	if byte == 125 or byte == 93 {
 		self.depth -= 1
 		return ok(self.depth == 0)
 	}
 
+	if byte != 123 and byte != 91 { return ok(false) }
+
+	self.depth += 1
+	if self.depth > (self.options.max_depth or self.depth) {
+		return error(limit_exceeded())
+	}
+
 	return ok(false)
+}
+
+// Consumes one byte and reports whether it finished a value.
+fn var JsonReading[T].scan(byte UInt8) Bool! {
+	if self.mode == 0 {
+		self.begin(byte)?
+		if self.mode == 0 { return ok(false) }
+	}
+
+	if self.mode == 3 and is_space(byte) { return ok(true) }
+
+	self.count(byte)?
+	self.pending.append(byte)
+	if self.mode == 3 { return ok(false) }
+	if self.in_string { return ok(self.in_string_byte(byte)) }
+
+	return self.depth_byte(byte)
 }
 
 // Consumes one byte and returns the value it completes, if any.
@@ -462,7 +474,7 @@ fn var JsonReading[T].advance(byte UInt8) T?! {
 }
 
 fn var JsonReading[T].step(move value Bytes, var out List[T]) Void! {
-	if self.finished { return error(Error("invalid input", kind: "EINVAL")) }
+	if self.finished { return error(invalid_input()) }
 
 	failure := self.failure
 	if failure != null { return error(failure.clone()) }
@@ -479,7 +491,7 @@ fn var JsonReading[T].step(move value Bytes, var out List[T]) Void! {
 }
 
 fn var JsonReading[T].finish(var out List[T]) Void! {
-	if self.finished { return error(Error("invalid input", kind: "EINVAL")) }
+	if self.finished { return error(invalid_input()) }
 
 	failure := self.failure
 	if failure != null { return error(failure.clone()) }
@@ -487,7 +499,7 @@ fn var JsonReading[T].finish(var out List[T]) Void! {
 	self.finished = true
 	if self.mode == 0 { return ok() }
 	if self.mode != 3 {
-		return self.fail(Error("invalid data", kind: "EBADMSG"))
+		return self.fail(invalid_data())
 	}
 
 	completed := self.complete()

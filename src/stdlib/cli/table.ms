@@ -12,6 +12,13 @@ fn table_invalid(message String) Error {
 	return Error(f"table: {message}", kind: "EBADMSG")
 }
 
+// The index of the last non-empty cell in `row`, or -1 when all are empty.
+fn last_filled(row List[String]) Int {
+	var last = row.length() - 1
+	while last >= 0 and row[last].is_empty() { last -= 1 }
+	return last
+}
+
 /*
 Aligned text columns for terminal output. `columns` gives one alignment per column; `padding` is the
 number of spaces between columns (default 2, negative counts as 0) and `indent` the spaces before each
@@ -73,6 +80,25 @@ fn var Table.add(row List[String]) Void! {
 	self.rows.append(row.clone())
 }
 
+// One laid-out row: cells up to `last`, aligned per column, no trailing padding.
+fn Table.render_row(index, last Int, lead, gap String) String {
+	row := self.rows[index]
+	var out = ""
+	out += lead
+
+	for col in 0..last + 1 {
+		if col > 0 { out += gap }
+
+		spare := self.widths[col] - self.cell_widths[index][col]
+		before := self.before(col, spare)
+		out += "".pad_start(before, " ")
+		out += row[col]
+		if col < last { out += "".pad_start(spare - before, " ") }
+	}
+
+	return out
+}
+
 // Lays out the rows added so far; the table is unchanged and can keep growing.
 fn Table.render() String {
 	var out = ""
@@ -80,32 +106,12 @@ fn Table.render() String {
 	gap := "".pad_start(self.padding, " ")
 
 	for index in 0..self.rows.length() {
-		if index > 0 {
-			out += "\n"
-		}
+		if index > 0 { out += "\n" }
 
-		row := self.rows[index]
-		var last = row.length() - 1
-		while last >= 0 and row[last].is_empty() {
-			last -= 1
-		}
+		last := last_filled(self.rows[index])
 		if last < 0 { continue }
 
-		out += lead
-
-		for col in 0..last + 1 {
-			if col > 0 {
-				out += gap
-			}
-
-			spare := self.widths[col] - self.cell_widths[index][col]
-			before := self.before(col, spare)
-			out += "".pad_start(before, " ")
-			out += row[col]
-			if col < last {
-				out += "".pad_start(spare - before, " ")
-			}
-		}
+		out += self.render_row(index, last, lead, gap)
 	}
 
 	return out

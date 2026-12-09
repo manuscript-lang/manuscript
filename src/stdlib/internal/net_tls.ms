@@ -7,6 +7,8 @@ import (
 	Duration, nanoseconds from "@std/time.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	to_cint from "@std/internal/c_int.ms",
+	invalid_input from "@std/internal/errors.ms",
 	NativeConnection,
 	NativeListener,
 	NativeNetwork,
@@ -98,14 +100,6 @@ extern fn ms_net_listener_set_tls(listener NativeListener, ctx Ptr[Void]?) Void
 extern fn msstd_net_connection_close(handle NativeConnection) Void
 
 extern fn ms_sys_monotonic_ns() Int
-
-fn to_cint(v Int) CInt {
-	return v.to_int32() or 0
-}
-
-fn invalid_input() Error {
-	return Error("invalid input", kind: "EINVAL")
-}
 
 fn usable_name(name String) Bool {
 	raw := name.view_bytes()

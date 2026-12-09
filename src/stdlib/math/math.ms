@@ -36,6 +36,7 @@ import (
 	msstd_bigint_to_int,
 	msstd_bigint_to_string_radix from "@std/internal/bigint.ms",
 	msrt_float_to_bits from "@std/internal/bytes.ms",
+	invalid_data, invalid_input, out_of_range from "@std/internal/errors.ms",
 	acos as libm_acos,
 	acosh as libm_acosh,
 	asin as libm_asin,
@@ -552,7 +553,7 @@ fn radix_prefix(raw Bytes, at, n Int) Int {
 // radix EINVAL.
 export fn parse_int(text String, radix Int = 10) Int! {
 	if radix != 0 and (radix < 2 or radix > 36) {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	raw := text.view_bytes()
@@ -582,13 +583,13 @@ export fn parse_int(text String, radix Int = 10) Int! {
 		}
 	}
 
-	if i >= n { return error(Error("invalid data", kind: "EBADMSG")) }
+	if i >= n { return error(invalid_data()) }
 
 	var check = i
 
 	while check < n {
 		if ascii_digit_value(raw[check].to_int()) >= base {
-			return error(Error("invalid data", kind: "EBADMSG"))
+			return error(invalid_data())
 		}
 
 		check += 1
@@ -602,7 +603,7 @@ export fn parse_int(text String, radix Int = 10) Int! {
 	while i < n {
 		d := ascii_digit_value(raw[i].to_int())
 		if acc < cutoff or (acc == cutoff and d > cutlim) {
-			return error(Error("value out of range", kind: "ERANGE"))
+			return error(out_of_range())
 		}
 
 		acc = acc * base - d
@@ -770,9 +771,9 @@ export fn multiply_wide(left, right UInt64) WideProduct {
 // quotient and remainder. A zero divisor returns EINVAL; otherwise high >= divisor
 // returns ERANGE because the quotient cannot fit.
 export fn divide_wide(high, low, divisor UInt64) WordDivision! {
-	if divisor == 0 { return error(Error("invalid input", kind: "EINVAL")) }
+	if divisor == 0 { return error(invalid_input()) }
 	if high >= divisor {
-		return error(Error("value out of range", kind: "ERANGE"))
+		return error(out_of_range())
 	}
 
 	var rem UInt64 = 0
@@ -784,7 +785,7 @@ export fn divide_wide(high, low, divisor UInt64) WordDivision! {
 // divisor. A zero divisor returns EINVAL; any nonzero divisor is valid, even when the
 // quotient would not fit in 64 bits.
 export fn remainder_wide(high, low, divisor UInt64) UInt64! {
-	if divisor == 0 { return error(Error("invalid input", kind: "EINVAL")) }
+	if divisor == 0 { return error(invalid_input()) }
 
 	var rem UInt64 = 0
 	void ms_wide_divide(high % divisor, low, divisor, pointer_to(rem))
@@ -867,7 +868,7 @@ fn BigInt.pow_mod(exponent, modulus BigInt) BigInt! {
 // modulus 1 gives zero. Variable-time; unsuitable for secret operands.
 fn BigInt.inverse_mod(modulus BigInt) BigInt?! {
 	if modulus.sign() <= 0 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 	return ok(msstd_bigint_inverse_mod(self, modulus))
 }
@@ -1061,7 +1062,7 @@ export fn parse_big_int(text String, radix Int = 10, max_digits Int? = null) Big
 // Returns n! for a non-negative n; a negative n returns EINVAL. Work and result size
 // grow quickly with n.
 export fn factorial(n Int) BigInt! {
-	if n < 0 { return error(Error("invalid input", kind: "EINVAL")) }
+	if n < 0 { return error(invalid_input()) }
 	if n < 2 { return ok(msstd_bigint_from_int(1)) }
 
 	return ok(range_product(2, n))
@@ -1086,7 +1087,7 @@ fn range_product(low, high Int) BigInt {
 // negative n or k returns EINVAL.
 export fn binomial(n, k Int) BigInt! {
 	if n < 0 or k < 0 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 	if k > n { return ok(msstd_bigint_from_int(0)) }
 
@@ -1203,7 +1204,7 @@ fn bigint_mod_sqrt(value, modulus BigInt) BigInt?! {
 	one := msstd_bigint_from_int(1)
 	two := msstd_bigint_from_int(2)
 	if modulus.compare(msstd_bigint_from_int(3)) < 0 or bigint_is_even(modulus) {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	var target = value % modulus
@@ -1243,7 +1244,7 @@ fn bigint_mod_sqrt(value, modulus BigInt) BigInt?! {
 
 			// A prime gives only +1 or -1 here; any other value proves compositeness.
 			if criterion.compare(one) != 0 {
-				return error(Error("invalid input", kind: "EINVAL"))
+				return error(invalid_input())
 			}
 
 			non_residue += one
@@ -1264,7 +1265,7 @@ fn bigint_mod_sqrt(value, modulus BigInt) BigInt?! {
 			}
 
 			if i == 0 or i >= m {
-				return error(Error("invalid input", kind: "EINVAL"))
+				return error(invalid_input())
 			}
 
 			b := bigint_square_times(c, m - i - 1, modulus)
@@ -1276,7 +1277,7 @@ fn bigint_mod_sqrt(value, modulus BigInt) BigInt?! {
 	}
 
 	if (root * root % modulus).compare(target) != 0 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	return ok(root)

@@ -233,7 +233,7 @@ static uint8_t initial_drop_cache(uint8_t kind) {
   case MK_UINT8: case MK_UINT16: case MK_UINT32: case MK_UINT64: case MK_FLOAT: case MK_FLOAT32:
   case MK_PTR: return 1;
   case MK_STR: case MK_BYTES: case MK_LIST: case MK_OBJ: case MK_FN: case MK_IFACE: return 2;
-  case MK_OPT: case MK_TYPE: case MK_ALT: return 0;
+  case MK_OPT: case MK_TYPE: case MK_ALT: case MK_ARRAY: return 0;
   }
   return 2;
 }
@@ -278,6 +278,9 @@ bool mir_ty_find(const MirModule *module, const MirTyData *data, MirTy *out) {
 }
 
 MirTy mir_ty_list(MirModule *module, MirTy elem) { return mir_ty_intern(module, &(MirTyData){.kind = MK_LIST, .elem = elem}); }
+MirTy mir_ty_array(MirModule *module, MirTy elem, uint32_t len) {
+  return mir_ty_intern(module, &(MirTyData){.kind = MK_ARRAY, .elem = elem, .id = len});
+}
 MirTy mir_ty_opt(MirModule *module, MirTy elem) { return mir_ty_intern(module, &(MirTyData){.kind = MK_OPT, .elem = elem}); }
 MirTy mir_ty_type(MirModule *module, uint32_t id) { return mir_ty_intern(module, &(MirTyData){.kind = MK_TYPE, .id = id}); }
 MirTy mir_ty_alt(MirModule *module, uint32_t id) { return mir_ty_intern(module, &(MirTyData){.kind = MK_ALT, .id = id}); }
@@ -307,7 +310,9 @@ static bool needs_drop_in(const MirModule *module, MirTy type, DropSeen *seen);
 
 static bool fields_need_drop(const MirModule *module, const MirField *fields, uint32_t count, DropSeen *seen) {
   for (uint32_t i = 0; i < count; i++) {
-    if (!fields[i].borrowed && needs_drop_in(module, fields[i].ty, seen)) return true;
+    /* An array field is a heap block the record owns, so the record frees it even when no element needs a drop. */
+    if (fields[i].borrowed) continue;
+    if (module->types.kinds.ptr[mir_ty_unscoped(fields[i].ty)]->kind == MK_ARRAY || needs_drop_in(module, fields[i].ty, seen)) return true;
   }
   return false;
 }
@@ -318,7 +323,7 @@ static bool needs_drop_in(const MirModule *module, MirTy type, DropSeen *seen) {
   const uint8_t cached = atomic_load_explicit(&data->drop_cache, memory_order_relaxed);
   if (cached != 0) return cached == 2;
   bool result = false;
-  if (data->kind == MK_OPT) {
+  if (data->kind == MK_OPT || data->kind == MK_ARRAY) {
     result = needs_drop_in(module, data->elem, seen);
   } else if (seen_contains(seen, type)) {
     return true;
@@ -394,6 +399,7 @@ static bool plain_in(const MirModule *module, MirTy ty, MirTyList *path, bool al
   case MK_FN: case MK_IFACE: return false;
   case MK_PTR: return allow_ptr;
   case MK_OBJ: return data->obj_class != MIR_OBJ_HANDLE && plain_all(module, ty, data->args, data->nargs, path, allow_ptr);
+  case MK_ARRAY: return false; /* frame or heap storage the value only points to */
   case MK_LIST: case MK_OPT: return plain_all(module, ty, &data->elem, 1, path, allow_ptr);
   case MK_TYPE:
     return plain_fields(module, ty, module->type_defs.ptr[data->id].fields,

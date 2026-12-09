@@ -8,6 +8,11 @@ import (
 	Timestamp from "@std/time.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	to_cint, to_csize, to_cuint from "@std/internal/c_int.ms",
+	auth_failed,
+	invalid_data,
+	invalid_input,
+	limit_exceeded from "@std/internal/errors.ms",
 	tls_d2i_x509, tls_trust_system from "@std/internal/tls_sys.ms",
 )
 
@@ -110,34 +115,6 @@ extern fn X509_verify_cert(ctx Ptr[Void]) CInt
 extern fn a2i_IPADDRESS(ipasc ConstPtr[UInt8]) Ptr[Void]?
 
 extern fn ASN1_OCTET_STRING_free(a Ptr[Void]?) Void
-
-fn to_cint(v Int) CInt {
-	return v.to_int32() or 0
-}
-
-fn to_cuint(v Int) CUInt {
-	return v.to_uint32() or 0
-}
-
-fn to_csize(v Int) CSize {
-	return (if v > 0 { v } else { 0 }).to_uint64() or 0
-}
-
-fn invalid_input() Error {
-	return Error("invalid input", kind: "EINVAL")
-}
-
-fn invalid_data() Error {
-	return Error("invalid data", kind: "EBADMSG")
-}
-
-fn limit_exceeded() Error {
-	return Error("limit exceeded", kind: "EOVERFLOW")
-}
-
-fn auth_failed() Error {
-	return Error("authentication failed", kind: "EAUTH")
-}
 
 // ---- PEM certificates ----
 

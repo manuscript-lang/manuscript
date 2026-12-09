@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "`b.cells` belongs to `b`, so a new owner would get a hidden copy; use it in place, or write `b.cells.clone()` only if a second owner is truly needed",
+        "position": {
+          "file": "owned-array-field-move.ms",
+          "line": 9,
+          "column": 25,
+          "offset": 180
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/owned-array-field-move.ms:9:25: type: `b.cells` belongs to `b`, so a new owner would get a hidden copy; use it in place, or write `b.cells.clone()` only if a second owner is truly needed\n   |\n 9 |     c := Board(cells: b.cells)\n   |                         ^\n1 error; fix them and re-run\n"
+    }
+  }
+}
