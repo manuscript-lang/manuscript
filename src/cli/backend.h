@@ -2,8 +2,7 @@
 #ifndef MS_CLI_BACKEND_H
 #define MS_CLI_BACKEND_H
 
-#include "base/cache.h"
-#include "base/strbuild.h"
+#include "cli/objects.h"
 #include "compiler/check/program.h"
 #include "compiler/mir/mir_cgu.h"
 
@@ -20,21 +19,11 @@ typedef struct BackendOptions {
   uint32_t units;       /* 0: auto-split; 1: force single-unit; >=2: force per-file CGU split */
   size_t unit_bytes;    /* EmitOptions.unit_bytes */
   MsSpan cranelift;     /* the Cranelift library to write objects with (Debug), empty when LLVM writes them (Release) */
-  MsSpan llvm;          /* the shared LLVM library (Release/MinSizeRel), used to key MIR CGUs before IR emit */
+  MsSpan llvm;          /* the shared LLVM library that keys and compiles the CGUs (Release/MinSizeRel) */
   bool llvm_vectorize;  /* ObjectOptions.vectorize */
   MsCache *cache;       /* optional .o cache handle (NULL to bypass) */
+  MsSpan output;        /* the executable being built: object files not in the cache go in a scratch directory beside it */
 } BackendOptions;
-
-/* One compiled CGU (or the synthetic `tables_set.o` when `native && plan.multi`). */
-typedef struct BackendUnit {
-  MsStrBuild ir;          /* LLVM IR text when `!native` */
-  MsStrBuild object;      /* raw object bytes when `native` and not stored/hit in cache */
-  MsString cached_object; /* path of cached object on disk when `native` hit or stored it */
-  uint8_t cache_key[MS_CACHE_KEY_LEN];
-  bool has_key;
-  bool cache_hit;
-  bool cache_stored;
-} BackendUnit;
 
 /* A compiled program kept for the fault tables and object generation. */
 typedef struct BackendProgram {
@@ -42,13 +31,13 @@ typedef struct BackendProgram {
   MsArena arena;
   MirTableInfo tables;
   MirCguPlan plan;
-  BackendUnit *units; /* length `nunits` (`plan.ncgus`, plus 1 for `tables_set.o` when `native && plan.multi`) */
+  BackendUnit *units; /* one per object file to link, in link order; each names its file in `path` */
   uint32_t nunits;
-  bool native;
+  ObjectScratch scratch;
 } BackendProgram;
 
-/* Lowers, optimizes, partitions into per-file CGUs, and emits either Cranelift Debug objects (with caching)
- * or per-CGU LLVM IR text into `out`. Release `out` with `ms_backend_program_free`. */
+/* Lowers, optimizes, partitions into units and makes each unit's object file, with Cranelift (Debug) or LLVM, taking
+ * unchanged units from the cache. Release `out`, and its scratch object files, with `ms_backend_program_free`. */
 bool ms_backend_compile(MsCheckProgram *program, uint32_t entry_module, const BackendOptions *options,
                         BackendProgram *out, MsStrBuild *why);
 void ms_backend_program_free(BackendProgram *program);
