@@ -104,6 +104,8 @@ static MsTy element_type(Body *body, MsTy iterable, MsTy *stream_result) {
       ms_ty_arg_count(types, iterable) == 1) {
     return ms_ty_args(types, iterable)[0];
   }
+  MsTy array_elem = MS_TY_NONE;
+  if (body_c_array_info(body, iterable, NULL, &array_elem)) return array_elem;
   if (ms_ty_is(types, iterable, MS_BUILTIN_Map) && ms_ty_arg_count(types, iterable) == 2) {
     return body_std_type(body, "MapEntry", ms_ty_args(types, iterable), 2);
   }

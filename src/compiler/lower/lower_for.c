@@ -6,11 +6,11 @@ typedef enum { MAP_ITER_NONE, MAP_ITER_ENTRIES, MAP_ITER_KEYS, MAP_ITER_VALUES }
 
 typedef struct ForSource {
   MirValue start, len, list, slot, text, sep, map, kd, vd, kp, vp, entry_slot;
-  MirTy elem, list_ty, map_key_ty, map_val_ty;
-  uint32_t cursor_type, entry_fn;
+  MirTy elem, list_ty, map_key_ty, map_val_ty, array_ty;
+  uint32_t cursor_type, entry_fn, array_len;
   MirVar width, var;
   MapIterKind map_kind;
-  bool has_var, cursor, range, chars, split;
+  bool has_var, cursor, range, chars, split, array;
 } ForSource;
 
 static MsName numbered(Lower *cx, const char *base, uint32_t n) {
@@ -258,6 +258,7 @@ static MirValue element(LowerFn *fn, const ForSource *src, MirValue index, MirVa
     return mir_b_load(&fn->b, src->entry_slot, src->elem);
   }
   if (src->range) return index;
+  if (src->array) return fn_c_array_get(fn, src->list, index, src->array_ty, src->array_len, src->elem);
   if (src->chars || src->split) {
     const char *sym = src->chars ? "msrt_string_scalar_text" : "msrt_string_split_at";
     const MirTy wt[3] = {MIR_STR, src->chars ? MIR_INT : MIR_STR, MIR_INT};
@@ -384,7 +385,15 @@ bool fn_for(LowerFn *fn, const MsStmt *stmt) {
   const MsExpr *chars = map_ok ? NULL : string_method_receiver(fn, iter, 0, "chars");
   const MsExpr *split = map_ok ? NULL : string_method_receiver(fn, iter, 1, "split");
   const bool counted = !map_ok && counter_range(fn, iter, &counter_ty);
-  if (!map_ok) {
+  uint32_t array_len = 0;
+  MsTy array_elem = MS_TY_NONE;
+  const bool fixed = !map_ok && !counted && chars == NULL && split == NULL && fn_c_array_info(fn, fn_read_type(fn, iter), &array_len, &array_elem);
+  if (fixed) {
+    const MirValue arr = fn_expr(fn, iter, LW_BORROW);
+    if (arr == MIR_NONE) return false;
+    src = (ForSource){.array = true, .list = arr, .array_ty = fn_val_ty(fn, arr), .array_len = array_len, .elem = fn_type(fn, array_elem),
+                      .start = mir_b_iconst(&fn->b, 0), .len = mir_b_iconst(&fn->b, (int64_t)array_len)};
+  } else if (!map_ok) {
     const MirTy iter_ty = counted || chars != NULL || split != NULL ? MIR_INT : fn_type(fn, fn_read_type(fn, iter));
     if (iter_ty != MIR_INT && fn_ty_data(fn, iter_ty)->kind != MK_LIST && !mir_ty_is_map_or_set(fn->cx->module, iter_ty)) return for_iterator(fn, stmt, binding);
     bool sourced = false;
