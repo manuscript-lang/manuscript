@@ -2,6 +2,7 @@
 #include "compiler/own/own_internal.h"
 
 #include "base/alloc.h"
+#include "base/fatal.h"
 #include "compiler/check/properties.h"
 
 /* ---- uses marking ---- */
@@ -13,8 +14,17 @@ MS_LIST_DEFINE(SwapCandList, swap_cand_list, SwapCand)
 typedef struct SeenModule { uint8_t *uses; uint64_t *taken; size_t count; } SeenModule;
 typedef struct MsUsesSeen { SeenModule *modules; size_t count; } MsUsesSeen;
 
+/* The calls, members and lambdas of each callable of a module, in the order the pass meets its callables; `ends[i]` is
+ * where callable i's run stops. The first run fills it. The two skip tests of later runs read only these nodes, so
+ * they scan the run and do not walk the tree. */
+typedef struct SkipNodes { MsExprPtrList nodes; MsWordList ends; } SkipNodes;
+struct MsUsesSkips { SkipNodes *modules; size_t count; };
+
 typedef struct Uses {
   const MsUsesSeen *seen; /* the run before, or NULL when every callable is marked */
+  SkipNodes *skips;       /* this module's skip-test nodes */
+  bool first;             /* the first run, which fills `skips` */
+  uint32_t callable;      /* how many callables of the module the run has met */
   bool dirty;             /* the callable being scanned reaches a changed input */
   MsCheckProgram *program;
   uint32_t module;
@@ -509,6 +519,14 @@ static void consume_loops(void *ctx, const MsStmt *stmt) {
 
 static void prep_stmt(void *ctx, const MsStmt *stmt) { collect_views(ctx, stmt); note_swap_stmt(ctx, stmt); }
 static void prep_expr(void *ctx, const MsExpr *expr) { borrow_expr(ctx, expr); note_swap_expr(ctx, expr); }
+/* The first run's `prep_expr` for a callable, which also records the nodes its skip tests read. */
+static void prep_first_expr(void *ctx, const MsExpr *expr) {
+  Uses *pass = ctx;
+  if (expr->kind == MS_E_CALL || expr->kind == MS_E_MEMBER || expr->kind == MS_E_LAMBDA) {
+    ms_expr_ptr_list_push(&pass->skips->nodes, expr);
+  }
+  prep_expr(ctx, expr);
+}
 
 static void note_changed_input(void *ctx, const MsExpr *expr) {
   Uses *pass = ctx;
@@ -561,33 +579,39 @@ static void note_reportable(void *ctx, const MsExpr *expr) {
 
 static void mark_callable(void *ctx, const MsOwnCallable *c) {
   Uses *pass = ctx;
-  if (pass->report) {
+  const uint32_t at = pass->callable++;
+  if (!pass->first) {
+    const SkipNodes *skips = pass->skips;
+    /* every run enumerates the callables the first run recorded, in the same order */
+    if (at >= skips->ends.len) ms_fatal(MS_FATAL_INVARIANT, "a uses run met a callable the first run did not record");
     pass->dirty = false;
-    ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = note_reportable}, c->params, c->body);
-    if (!pass->dirty) return;
-  }
-  if (pass->seen != NULL) {
-    pass->dirty = false;
-    ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = note_changed_input}, c->params, c->body);
+    for (uint32_t i = at == 0 ? 0 : skips->ends.ptr[at - 1]; i < skips->ends.ptr[at]; i++) {
+      if (pass->report) note_reportable(pass, skips->nodes.ptr[i]);
+      else note_changed_input(pass, skips->nodes.ptr[i]);
+    }
     if (!pass->dirty) return;
   }
   pass->params = c->params;
   pass->body = c->body;
   pass->arms.len = 0; pass->moved.len = 0; pass->swapped.len = 0; pass->swaps.len = 0;
   pass->moving = ms_own_moving_mask(pass->facts, c->params, c->consuming);
-  ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = prep_stmt, .expr = prep_expr}, c->params, c->body);
+  ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = prep_stmt, .expr = pass->first ? prep_first_expr : prep_expr},
+                   c->params, c->body);
   ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = visit_stmt, .expr = visit_expr,
                                 .leave_expr = pass->report ? NULL : note_moved_names},
                    c->params, c->body);
   if (!pass->report) {
     ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = consume_scrutinees, .enter_stmt = consume_enter_stmt}, c->params, c->body);
   }
+  if (pass->first) ms_word_list_push(&pass->skips->ends, (uint32_t)pass->skips->nodes.len);
 }
 
-static void run_uses(MsCheckProgram *program, MsClassifier *classes, bool report, const MsUsesSeen *seen) {
+static void run_uses(MsCheckProgram *program, MsClassifier *classes, bool report, const MsUsesSeen *seen,
+                     MsUsesSkips *skips) {
   for (uint32_t module = 0; module < program->modules.len; module++) {
     if (program->modules.ptr[module].own_cached) continue;
     Uses pass = {.program = program, .module = module, .report = report, .seen = seen, .classes = classes,
+                 .skips = &skips->modules[module], .first = !report && seen == NULL,
                  .facts = &program->modules.ptr[module].facts, .names = program->names, .assigned = UINT32_MAX};
     if (pass.facts->uses == NULL) continue;
     const MsModule *tree = program->modules.ptr[module].tree;
@@ -744,24 +768,34 @@ static void report_taken_callable(void *ctx, const MsOwnCallable *c) {
 
 /* ---- public entry points ---- */
 
-void ms_own_uses_infer(MsCheckProgram *program, MsClassifier *classes) {
-  run_uses(program, classes, false, NULL);
+MsUsesSkips *ms_own_uses_infer(MsCheckProgram *program, MsClassifier *classes) {
+  MsUsesSkips *skips = ms_alloc_zeroed(sizeof *skips);
+  skips->count = program->modules.len;
+  skips->modules = ms_alloc_zeroed((skips->count + 1) * sizeof *skips->modules);
+  run_uses(program, classes, false, NULL, skips);
   MsUsesSeen *seen = take_seen(program, NULL);
   while (run_taken(program)) {
-    run_uses(program, classes, false, seen);
+    run_uses(program, classes, false, seen, skips);
     seen = take_seen(program, seen);
   }
   ms_own_escapes(program);
-  run_uses(program, classes, false, seen);
+  run_uses(program, classes, false, seen, skips);
   uses_seen_free(seen);
+  return skips;
 }
 
-void ms_own_uses_report(MsCheckProgram *program, MsClassifier *classes, bool report_taken) {
+void ms_own_uses_report(MsCheckProgram *program, MsClassifier *classes, bool report_taken, MsUsesSkips *skips) {
   if (report_taken) {
     for (uint32_t m = 0; m < program->modules.len; m++) {
       TakenCtx tc = {.program = program, .module = m};
       ms_own_module_callables(program->modules.ptr[m].tree, MS_OWN_CALL_DEFERRED, report_taken_callable, &tc);
     }
   }
-  run_uses(program, classes, true, NULL);
+  run_uses(program, classes, true, NULL, skips);
+  for (size_t m = 0; m < skips->count; m++) {
+    ms_expr_ptr_list_free(&skips->modules[m].nodes);
+    ms_word_list_free(&skips->modules[m].ends);
+  }
+  ms_free(skips->modules);
+  ms_free(skips);
 }

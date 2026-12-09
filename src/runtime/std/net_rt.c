@@ -318,10 +318,13 @@ void ms_net_core_unref(MsNetCore *core) {
   ms_free(core->stash);
   ms_free(core);
 }
+/* A waiting close is done when its core and every connection it discarded with it have been freed: `pending`
+ * counts the closes still to come (net thread only). */
 typedef struct CloseOp {
   MsNetOp op;
   MsNetCore *core;
   bool wait;
+  unsigned pending;
 } CloseOp;
 static void on_closed(uv_handle_t *h) {
   MsNetCore *core = (MsNetCore *)h;
@@ -333,7 +336,7 @@ static void on_closed(uv_handle_t *h) {
   MsNetOp *w = core->close_wait;
   core->close_wait = NULL;
   ms_net_core_unref(core);
-  if (w != NULL) ms_net_op_done(w, 0);
+  if (w != NULL && --((CloseOp *)w)->pending == 0) ms_net_op_done(w, 0);
 }
 static void drain_unread(MsNetCore *core) {
   uv_os_fd_t fd;
@@ -352,9 +355,12 @@ static void close_start(MsNetOp *op) {
   if (!uv_is_closing(&core->h.handle)) {
     while (atomic_load(&core->direct) != 0) ms_sys_yield();
     drain_unread(core);
-    ms_net_core_close_ops(core);
     const bool wait = ((CloseOp *)op)->wait;
-    if (wait) core->close_wait = op;
+    if (wait) {
+      core->close_wait = op;
+      ((CloseOp *)op)->pending = 1;
+    }
+    ms_net_core_close_ops(core);
     uv_close(&core->h.handle, on_closed);
     ms_net_core_unref(core);
     if (!wait) ms_net_op_done(op, 0);
@@ -512,6 +518,13 @@ void ms_net_core_discard(MsNetCore *core) {
   if (uv_is_closing(&core->h.handle)) return;
   ms_net_core_close_ops(core);
   uv_close(&core->h.handle, on_closed);
+}
+void ms_net_core_discard_with(MsNetCore *core, MsNetCore *owner) {
+  if (owner->close_wait != NULL && !uv_is_closing(&core->h.handle)) {
+    core->close_wait = owner->close_wait;
+    ((CloseOp *)owner->close_wait)->pending++;
+  }
+  ms_net_core_discard(core);
 }
 uint8_t ms_net_finish(MsNetWait wait, int status, const char *operation, MsString *err) {
   *err = ms_string_empty();

@@ -23,9 +23,9 @@ void ms_own_check(MsCheckProgram *program) {
   struct MsOwnMemo memo = {0};
   program->own_memo = &memo;
   MsClassifier classes = ms_class_new(program);
-  ms_own_uses_infer(program, &classes);
+  MsUsesSkips *skips = ms_own_uses_infer(program, &classes);
   ms_own_result_borrows(program, &classes, checked_clean);
-  ms_own_uses_report(program, &classes, checked_clean);
+  ms_own_uses_report(program, &classes, checked_clean, skips);
   ms_own_changes(program);
   ms_own_borrows(program, &classes);
   ms_own_look_stores(program);

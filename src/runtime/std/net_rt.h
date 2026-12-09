@@ -107,6 +107,8 @@ void ms_net_core_name(MsNetCore *core);
 void ms_net_address_text(const struct sockaddr *address, MsString *out);
 bool ms_net_sockaddr_from_ip(MsSpan ip, uint16_t port, bool is_v6, struct sockaddr_storage *out);
 void ms_net_core_discard(MsNetCore *core);
+/* Discards `core` as part of closing `owner`: a waiting close of `owner` returns only once `core` is freed too. */
+void ms_net_core_discard_with(MsNetCore *core, MsNetCore *owner);
 uint8_t ms_net_finish(MsNetWait wait, int status, const char *operation, MsString *err);
 void ms_net_conn_wake_readers(MsNetCore *core);
 void ms_net_core_set_stealable(MsNetCore *core, bool stealable);

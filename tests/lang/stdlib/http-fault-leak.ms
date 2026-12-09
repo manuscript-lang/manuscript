@@ -93,7 +93,8 @@ test "a fetch cancelled by its timeout frees the request state its frames own" {
 	// The fetches go to a listener that never answers. An HTTP server here would keep a
 	// hanging handler for each fetch it accepted before the fetch cancelled, and a
 	// loaded runner lets more through, so its heap would count them. Each round closes
-	// its listener before measuring, so the heap counts only what the fetches left. A
+	// its listener before measuring; `close` returns only once the connections it
+	// accepted are freed, so the heap counts only what the fetches left. A
 	// leak grows it in every round; a pool or ring that grows to a new high-water mark
 	// moves it by a few kilobytes in one round. So the check fails only when no round
 	// came back near where it started.

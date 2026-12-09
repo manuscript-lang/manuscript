@@ -464,7 +464,12 @@ enum {
 };
 
 /* `flagged` lists each node that has ever had a flag set, so a settling round clears those instead of every node. */
-typedef struct EscMod { EscCallableList callables; EscTieList stored, ties; uint8_t *flags; MsBindIdList flagged; } EscMod;
+/* `settled_at` is the count of signature changes its last settle started from; `redo` says that settle changed a use
+ * of its own module. A module is settled again only when one of the two says its inputs moved. */
+typedef struct EscMod {
+  EscCallableList callables; EscTieList stored, ties; uint8_t *flags; MsBindIdList flagged;
+  uint32_t settled_at; bool redo;
+} EscMod;
 
 static void esc_set(EscMod *mod, MsNode node, uint8_t bits) {
   if (mod->flags[node] == 0) ms_bind_id_list_push(&mod->flagged, node);
@@ -488,7 +493,9 @@ typedef struct EscScan {
   EscItemList items; /* returns, bindings and assignments; calls and names */
 } EscScan;
 
-typedef struct Escapes { MsCheckProgram *program; EscMod *modules; uint32_t module; bool changed; } Escapes;
+/* `signatures` counts the kept and held parameter bits set so far: the only facts one module's settle reads from
+ * another module. */
+typedef struct Escapes { MsCheckProgram *program; EscMod *modules; uint32_t module; uint32_t signatures; } Escapes;
 
 static bool esc_bit(const uint64_t *arr, uint32_t count, MsNode node, uint32_t idx) {
   return arr != NULL && node < count && idx < 64 && ms_own_bit(arr[node], idx);
@@ -760,7 +767,7 @@ static void esc_settle(Escapes *p, uint32_t mod, EscScan *scan) {
       if (facts->uses[lam->id] != use && !(!esc && facts->uses[lam->id] == MS_USE_MOVE)) {
         facts->uses[lam->id] = use;
         again = true;
-        p->changed = true;
+        st->redo = true;
       }
     }
   }
@@ -774,11 +781,11 @@ static void esc_settle(Escapes *p, uint32_t mod, EscScan *scan) {
       const uint8_t pf = st->flags[param->id];
       if ((pf & EF_KEPT) != 0 && pos < 64 && facts->escape_kept != NULL && c->id < facts->node_count && !esc_kept(p, mod, c->id, pos)) {
         facts->escape_kept[c->id] |= UINT64_C(1) << pos;
-        p->changed = true;
+        p->signatures++;
       }
       if ((pf & EF_HELD) != 0 && pos < 64 && facts->escape_held != NULL && c->id < facts->node_count && !esc_held(p, mod, c->id, pos)) {
         facts->escape_held[c->id] |= UINT64_C(1) << pos;
-        p->changed = true;
+        p->signatures++;
       }
       if ((pf & EF_HELD) != 0 && i < 64 && facts->taken != NULL && c->id < facts->node_count) {
         facts->taken[c->id] |= UINT64_C(1) << i;
@@ -816,7 +823,7 @@ void ms_own_escapes(MsCheckProgram *program) {
   EscScan *scans = MS_ARENA_NEW_ARRAY(&arena, EscScan, count + 1);
   for (size_t m = 0; m < count; m++) {
     MsFacts *facts = &program->modules.ptr[m].facts;
-    pass.modules[m] = (EscMod){0};
+    pass.modules[m] = (EscMod){.redo = true};
     scans[m] = (EscScan){.facts = facts};
     if (program->modules.ptr[m].own_cached || facts->uses == NULL) continue;
     pass.modules[m].flags = MS_ARENA_NEW_ARRAY(&arena, uint8_t, facts->node_count + 1);
@@ -827,10 +834,19 @@ void ms_own_escapes(MsCheckProgram *program) {
                        pass.modules[m].callables.ptr[at].params, pass.modules[m].callables.ptr[at].body);
     }
   }
-  do {
-    pass.changed = false;
-    for (size_t m = 0; m < count; m++) if (pass.modules[m].flags != NULL) esc_settle(&pass, (uint32_t)m, &scans[m]);
-  } while (pass.changed);
+  /* Settling reads the module's own uses and every module's kept and held bits, so a module whose last settle changed
+   * no use of its own and saw the current bits would settle to the same result: it is skipped. */
+  for (bool again = true; again;) {
+    again = false;
+    for (size_t m = 0; m < count; m++) {
+      EscMod *st = &pass.modules[m];
+      if (st->flags == NULL || (!st->redo && st->settled_at == pass.signatures)) continue;
+      st->redo = false;
+      st->settled_at = pass.signatures;
+      esc_settle(&pass, (uint32_t)m, &scans[m]);
+      again = true;
+    }
+  }
   for (size_t m = 0; m < count; m++) {
     const EscMod *st = &pass.modules[m];
     const MsFacts *facts = &program->modules.ptr[m].facts;
