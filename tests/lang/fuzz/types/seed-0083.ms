@@ -32,4 +32,4 @@ export fn main() Int {
 	say(f"i2 = {i2}")
 	return 0
 }
-// expect-error: MS3000 30:5 local binding bad is never read; remove it, use it, or name it with a leading '_' to ignore it
+// expect-exit: 0

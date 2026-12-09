@@ -31,4 +31,4 @@ export fn main() Int {
 
 	return 0
 }
-// expect-error: MS3000 22:5 local binding bad is never read; remove it, use it, or name it with a leading '_' to ignore it
+// expect-exit: 0

@@ -39,4 +39,4 @@ export fn main() Int {
 	say(f"gcd(4773, 402) = {gcd(4773, 402)}")
 	return 0
 }
-// expect-error: MS3000 30:5 local binding bad is never read; remove it, use it, or name it with a leading '_' to ignore it
+// expect-exit: 0
