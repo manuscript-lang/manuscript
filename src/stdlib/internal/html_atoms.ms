@@ -106,11 +106,6 @@ export A_TITLE := 351
 export A_TR := 352
 export A_UL := 359
 export A_XMP := 369
-// Index of a key in a sorted key list, or -1.
-// Atom for a lower-case name packed as length then up to six bytes, or 0.
-
-// Atom for a longer lower-case name from its hash; the caller verifies the name.
-
 // Atom names, indexed by atom; 0 is no atom.
 export ATOM_NAMES := [
 	"", "a", "abbr", "accept", "accept-charset", "accesskey", "acronym", "action",
