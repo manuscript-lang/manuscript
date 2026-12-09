@@ -65,7 +65,7 @@ fn read_text(path String) String! {
 fn main() Void! {
     ca := read_text(arguments().get_or(0, "ca.pem"))?
     client := http_client(HttpClientOptions(tls: TlsOptions(roots_pem: ca)))?
-    response := client.request(HttpMethod.Get, "https://localhost:8443/", headers())?
+    response := client.request(HttpMethod.Get, "https://localhost:8443/")?
     print(response.metadata.status)
 }
 ```

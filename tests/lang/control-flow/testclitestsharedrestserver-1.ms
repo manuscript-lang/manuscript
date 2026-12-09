@@ -6,9 +6,10 @@ import (
 	HttpRequest,
 	HttpResponse,
 	HttpServer,
+	RequestOptions,
 	buffered,
 	headers from "@std/net/http.ms",
-	RequestOptions, request, serve from "@std/net/net.ms",
+	request, serve from "@std/net/net.ms",
 	TestHooks, expect_equal, expect_ok from "@std/test/test.ms",
 )
 
@@ -31,24 +32,18 @@ fn move ApiFixture.close() Void! {
 }
 
 test "first request" {
-	response := expect_ok(
-		request(
-			method: HttpMethod.Get,
-			url: f"http://{fixture.server.address()}/",
-			options: RequestOptions(headers: headers()),
-		)
-	)?
+	response := expect_ok(request(
+		method: HttpMethod.Get, url: f"http://{fixture.server.address()}/",
+		options: RequestOptions(headers: headers())
+	))?
 	expect_equal(response.metadata().status, 200)?
 }
 
 test "second request uses same server" {
-	response := expect_ok(
-		request(
-			method: HttpMethod.Get,
-			url: f"http://{fixture.server.address()}/",
-			options: RequestOptions(headers: headers()),
-		)
-	)?
+	response := expect_ok(request(
+		method: HttpMethod.Get, url: f"http://{fixture.server.address()}/",
+		options: RequestOptions(headers: headers())
+	))?
 	expect_equal(response.body, "shared".to_bytes())?
 }
 // expect-exit: 0

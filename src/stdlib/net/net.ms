@@ -10,11 +10,10 @@ import (
 	HttpClient,
 	HttpClientOptions,
 	HttpExchange,
-	HttpHeaders,
 	HttpMethod,
 	HttpServer,
 	HttpServerOptions,
-	headers,
+	RequestOptions,
 	native_handler from "@std/net/http.ms",
 	DnsKind, DnsRecord from "@std/net/ip.ms",
 	TlsInfo, TlsOptions from "@std/net/tls.ms",
@@ -517,21 +516,6 @@ fn Network.web_socket(
 // address that is not an IP literal with a port returns EINVAL.
 fn Network.with_resolver(address String) Network! {
 	return ok(Network(native: net_with_resolver(self.native, address)?))
-}
-
-/*
-Per-call settings of a buffered `request`: the headers to send, a bound on the response body, and a time budget.
-*/
-export type RequestOptions {
-	// The header fields to send with the request; empty by default. Transport headers
-	// such as `Host` and `Content-Length` are set by the request itself.
-	headers HttpHeaders = headers()
-	// Largest accepted response body in bytes. A longer body returns EOVERFLOW; null
-	// sets no limit.
-	max_bytes Int? = null
-	// Time budget for the whole request; ETIMEDOUT when it elapses. null waits
-	// indefinitely.
-	timeout Duration? = null
 }
 
 // Per-call settings of a DNS query: how many records to accept and a time budget.
