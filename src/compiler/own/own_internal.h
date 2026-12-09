@@ -84,9 +84,6 @@ static inline bool ms_own_is_last(const MsFacts *f, const MsExpr *e) {
   return ms_own_is_name(e) && f->last != NULL && e->id < f->node_count && f->last[e->id] != 0;
 }
 static inline bool ms_own_bit(uint64_t mask, uint32_t idx) { return idx < 64 && ((mask >> idx) & UINT64_C(1)) != 0; }
-static inline bool ms_own_fact_bit(const uint64_t *arr, uint32_t count, MsNode n, uint32_t idx) {
-  return arr != NULL && n < count && ms_own_bit(arr[n], idx);
-}
 static inline bool ms_own_is_fn_or_method(MsRefKind k) { return k == MS_REF_FUNCTION || k == MS_REF_METHOD; }
 static inline bool ms_own_is_value_ref(MsRefKind k) {
   return ms_own_is_fn_or_method(k) || k == MS_REF_NATIVE || k == MS_REF_OPERATION || k == MS_REF_TYPE;
