@@ -36,11 +36,6 @@ import (
 	normalize from "@std/os/path.ms",
 	Duration, Timestamp, milliseconds, monotonic, now, sleep from "@std/time.ms",
 
-	already_exists,
-	invalid_data,
-	invalid_input,
-	limit_exceeded,
-	resource_closed from "@std/internal/errors.ms",
 	NativeFile,
 	NativeWatcher,
 	msstd_fs_admit,
@@ -62,6 +57,7 @@ import (
 	msstd_io_close,
 	msstd_io_read,
 	msstd_io_write_bytes from "@std/internal/fs.ms",
+	fs_copy from "@std/internal/fs_copy.ms",
 	fs_access,
 	fs_chmod,
 	fs_chown,
@@ -89,10 +85,9 @@ import (
 	fs_temporary_directory,
 	fs_temporary_remove,
 	fs_temporary_root,
-	fs_truncate,
-	fs_watch_native_checked,
-	fs_watch_poll from "@std/internal/fs_ops.ms",
-	fs_copy, fs_glob_entries from "@std/internal/fs_tree.ms",
+	fs_truncate from "@std/internal/fs_ops.ms",
+	fs_glob_entries from "@std/internal/fs_tree.ms",
+	fs_watch_native_checked, fs_watch_poll from "@std/internal/fs_watch.ms",
 )
 
 // The name and kind flags for one child returned by a directory listing.
@@ -397,57 +392,46 @@ fn FileHandle.read_lines(max_bytes, max_lines Int?) List[String]! {
 
 	data := self.read_file(max_bytes)?
 	text := data.into_string()
-	if text == null { return error(invalid_data()) }
+	if text == null { return error(Error("invalid data", kind: "EBADMSG")) }
 
 	raw := text.view_bytes()
-	if max_lines != null and line_total(raw) > max_lines {
-		return error(limit_exceeded())
+	len := raw.length()
+	var line_count = 0
+	var count_at = 0
+	var terminated = true
+
+	while count_at < len {
+		nl := raw.index_of_byte(10, count_at)
+		line_count += 1
+
+		if nl == null {
+			terminated = false
+			break
+		}
+
+		count_at = nl + 1
 	}
 
-	return ok(split_lines(text, ends_with_newline(raw)))
-}
-
-// The number of lines in `raw`: one per `\n`, plus an unterminated last line.
-fn line_total(raw Bytes) Int {
-	var total = 0
-	var at = 0
-
-	while at < raw.length() {
-		total += 1
-
-		nl := raw.index_of_byte(10, at)
-		if nl == null { break }
-
-		at = nl + 1
+	if max_lines != null and line_count > max_lines {
+		return error(Error("limit exceeded", kind: "EOVERFLOW"))
 	}
 
-	return total
-}
-
-// Whether the last line of `raw` has its `\n` (an empty `raw` counts as terminated).
-fn ends_with_newline(raw Bytes) Bool {
-	return raw.is_empty() or raw[raw.length() - 1] == 10
-}
-
-// The lines of `text` with `\n` or `\r\n` removed; an unterminated last line keeps a
-// trailing `\r`.
-fn split_lines(text String, terminated Bool) List[String] {
-	raw := text.view_bytes()
 	var out = List[String]()
 	var start = 0
 
-	while start < raw.length() {
+	while start < len {
 		nl := raw.index_of_byte(10, start)
-		i := nl or raw.length()
+		at_newline := nl != null
+		i := nl or len
 		var end = i
-		if (nl != null or terminated) and end > start and raw[end - 1] == 13 {
+		if (at_newline or terminated) and end > start and raw[end - 1] == 13 {
 			end -= 1
 		}
 		out.append(text.view(start, end).clone())
 		start = i + 1
 	}
 
-	return out
+	return ok(out)
 }
 
 // Chunks of a file from its current position, until the end.
@@ -512,7 +496,7 @@ fn Directory.path() String {
 // `... | filter(...) | collect(null)`. Closing the stream closes the directory.
 fn var Directory.next() DirectoryEntry?! {
 	if self.closed {
-		return error(resource_closed())
+		return error(Error("resource is closed", kind: "EBADF"))
 	}
 	if self.index >= self.entries.length() { return ok(null) }
 
@@ -795,6 +779,14 @@ fn move WritePermit.close() Void! {
 	}
 }
 
+fn already_exists() Error {
+	return Error("already exists", kind: "EEXIST")
+}
+
+fn invalid_input() Error {
+	return Error("invalid input", kind: "EINVAL")
+}
+
 // Starts reading a file fully into memory and returns its promise. Supply `max_bytes`
 // for untrusted or large files.
 // ms: effect std.fs.read
@@ -961,19 +953,14 @@ export fn create_hard_link(source, destination String) Void! {
 
 // The runtime's mode text: `x` after the first letter makes creation exclusive.
 fn open_flags(mode OpenMode, exclusive Bool) String {
-	base := match mode {
-		Read => "r"
-		ReadWrite => "r+"
-		Write => "w"
-		WriteRead => "w+"
-		Append => "a"
-		AppendRead => "a+"
+	match mode {
+		Read => return "r"
+		ReadWrite => return "r+"
+		Write => return if exclusive { "wx" } else { "w" }
+		WriteRead => return if exclusive { "wx+" } else { "w+" }
+		Append => return if exclusive { "ax" } else { "a" }
+		AppendRead => return if exclusive { "ax+" } else { "a+" }
 	}
-
-	if not exclusive or base.starts_with("r") { return base.clone() }
-	if base.starts_with("w") { return base.replace_first("w", "wx") }
-
-	return base.replace_first("a", "ax")
 }
 
 /*

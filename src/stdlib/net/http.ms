@@ -12,12 +12,9 @@ import (
 	WebSocket, web_socket_from from "@std/net/websocket.ms",
 	Duration from "@std/time.ms",
 
-	limit_exceeded from "@std/internal/errors.ms",
 	NativeHttpClient, msstd_http_client_close from "@std/internal/http.ms",
-	CurlBody,
-	CurlBodyReader,
-	curl_body_reader,
-	http_client_send from "@std/internal/http_client.ms",
+	CurlRequest, http_client_send from "@std/internal/http_client.ms",
+	CurlBody, CurlBodyReader, curl_body_reader from "@std/internal/http_client_body.ms",
 	HeaderStore,
 	header_store_append,
 	header_store_clone,
@@ -143,18 +140,6 @@ fn ClientResponse.metadata() HttpResponseMetadata {
 	return self.head.clone()
 }
 
-// The token of the safe and common methods, or an empty string for the rest.
-fn common_token(method HttpMethod) String {
-	match method {
-		Get => return "GET"
-		Head => return "HEAD"
-		Post => return "POST"
-		Put => return "PUT"
-		Patch => return "PATCH"
-		_ => return ""
-	}
-}
-
 // Known HTTP methods, plus extension tokens validated by outgoing operations.
 export enum HttpMethod {
 	// Requests the selected representation.
@@ -186,12 +171,16 @@ export enum HttpMethod {
 // Returns the method token; outgoing requests reject malformed Custom tokens.
 fn HttpMethod.to_string() String {
 	match self {
+		Get => return "GET"
+		Head => return "HEAD"
+		Post => return "POST"
+		Put => return "PUT"
+		Patch => return "PATCH"
 		Delete => return "DELETE"
 		Connect => return "CONNECT"
 		Options => return "OPTIONS"
 		Trace => return "TRACE"
 		Custom(value) => return value.clone()
-		_ => return common_token(self)
 	}
 }
 
@@ -227,9 +216,11 @@ fn HttpClient.request_raw(
 	method HttpMethod, url String, headers HttpHeaders, body Bytes,
 	max_response_bytes Int? = null, timeout Duration? = null
 ) RawResponse! {
-	got := http_client_send(
-		self.native, method.to_string(), url, headers, body, max_response_bytes, timeout
-	)?
+	request := CurlRequest(
+		method: method.to_string(), max_response_bytes: max_response_bytes,
+		timeout: timeout.clone()
+	)
+	got := http_client_send(self.native, url, request, headers, body)?
 	return ok(RawResponse(native: got))
 }
 
@@ -595,7 +586,7 @@ export fn read_body(var exchange HttpExchange, limit Int? = null) Bytes! {
 fn read_rest(var exchange HttpExchange, move head Bytes, limit Int?) Bytes! {
 	var total = head.length()
 	if over_limit(total, limit) {
-		return error(limit_exceeded())
+		return error(Error("limit exceeded", kind: "EOVERFLOW"))
 	}
 
 	second := exchange.read()?
@@ -604,7 +595,7 @@ fn read_rest(var exchange HttpExchange, move head Bytes, limit Int?) Bytes! {
 	if next != null {
 		total += next.length()
 		if over_limit(total, limit) {
-			return error(limit_exceeded())
+			return error(Error("limit exceeded", kind: "EOVERFLOW"))
 		}
 
 		return read_more(exchange, [head, next], total, limit)
@@ -626,7 +617,7 @@ fn read_more(
 		if bytes != null {
 			size += bytes.length()
 			if over_limit(size, limit) {
-				return error(limit_exceeded())
+				return error(Error("limit exceeded", kind: "EOVERFLOW"))
 			}
 
 			parts.append(bytes)

@@ -21,7 +21,6 @@ import (
 	WebSocket, WebSocketOptions, web_socket_from from "@std/net/websocket.ms",
 	Duration, nanoseconds, sleep from "@std/time.ms",
 
-	invalid_input from "@std/internal/errors.ms",
 	NativeAccepted,
 	NativeServing,
 	NativeWorker,
@@ -34,7 +33,9 @@ import (
 	msstd_serve_rt_worker_adopt,
 	msstd_serve_rt_worker_close,
 	msstd_serve_rt_worker_new from "@std/internal/http.ms",
-	http_client_open, http_one_shot_request from "@std/internal/http_client.ms",
+	CurlRequest,
+	http_client_open,
+	http_one_shot_request from "@std/internal/http_client.ms",
 	http_serving_new from "@std/internal/http_serve.ms",
 	NativeConnection,
 	NativeDatagramSocket,
@@ -130,7 +131,7 @@ fn ConnectionInfo.tls_info() TlsInfo! {
 	info := self.tls
 	if info != null { return ok(info.clone()) }
 
-	return error(invalid_input())
+	return error(Error("invalid input", kind: "EINVAL"))
 }
 
 /*
@@ -187,7 +188,7 @@ export fn start_tls(
 	var plain Connection, options TlsOptions = TlsOptions(), timeout Duration? = null
 ) Connection! {
 	if options.server_name.is_empty() {
-		return error(invalid_input())
+		return error(Error("invalid input", kind: "EINVAL"))
 	}
 
 	upgraded := tls_start(plain.native, options, timeout)?
@@ -395,7 +396,7 @@ fn Network.connect(
 
 	if options != null {
 		if options.server_name.is_empty() {
-			return error(invalid_input())
+			return error(Error("invalid input", kind: "EINVAL"))
 		}
 		return ok(connection(tls_connect(self.native, address, options, timeout)?))
 	}
@@ -457,9 +458,12 @@ fn Network.request(
 	method HttpMethod, url String, body Writable = "",
 	options RequestOptions = RequestOptions()
 ) ClientResponse! {
+	request := CurlRequest(
+		method: method.to_string(), max_response_bytes: options.max_bytes,
+		timeout: options.timeout.clone()
+	)
 	return http_one_shot_request(
-		self.native, method.to_string(), url, options.headers, body.as_bytes(),
-		options.max_bytes, options.timeout
+		self.native, url, request, options.headers, body.as_bytes()
 	)
 }
 
