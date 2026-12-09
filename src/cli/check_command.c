@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <time.h>
 
+#include "base/cache.h"
 #include "base/dir.h"
 #include "base/file.h"
 #include "base/message.h"
@@ -219,9 +220,9 @@ static void collect_fixes(MsArena *arena, MsSpan root, const FindingList *found,
 /* Checks one input and adds what it found to `analysis`; returns whether checking passed with no diagnostics. When
  * `split_lint` is non-NULL, lint findings run into `split_lint` on the already-checked `program` unless `*lint_ns < 0`. */
 static bool check_input(MsArena *arena, const CheckSelection *selection, const CheckInput *input, bool std, bool fix,
-                        bool lint_findings, const MsStdCache *std_cache, Analysis *analysis,
+                        bool lint_findings, const MsStdCache *std_cache, MsSources *sources, Analysis *analysis,
                         Analysis *split_lint, int64_t *lint_ns) {
-  MsCheckedInput input_checked = {.std_cache = std ? NULL : std_cache, .all_std = std};
+  MsCheckedInput input_checked = {.std_cache = std ? NULL : std_cache, .sources = sources, .all_std = std};
   const MsLoadOptions load = {.project_sources = true};
   (void)ms_checked_input_load_with(arena, &input_checked, input->path, MS_INPUT_ANALYSIS, &load);
   const MsGraph *graph = &input_checked.graph;
@@ -262,7 +263,7 @@ static bool check_input(MsArena *arena, const CheckSelection *selection, const C
                       kept(arena, lint_found.ptr[i], shown(arena, selection, graph->source_root, lint_found.ptr[i].file)));
   }
   if (checked && !lint_findings) {
-    const size_t modules = !input_checked.checked ? 0 : project_modules(&input_checked.program, &input_checked.names);
+    const size_t modules = !input_checked.checked ? 0 : project_modules(&input_checked.program, input_checked.program.names);
     ms_strbuild_printf(&analysis->summaries, "Checked %.*s", (int)input->display.len, (const char *)input->display.ptr);
     if (graph->project_root.len != 0) {
       ms_strbuild_printf(&analysis->summaries, " (%zu %s)", modules, modules == 1 ? "module" : "modules");
@@ -327,13 +328,17 @@ static void analyze(MsArena *arena, const MsSpan *targets, size_t count, bool st
   }
   MsStdCache *local_cache = (std_cache == NULL && !std && selection.inputs.len > 1) ? ms_std_cache_new() : NULL;
   const MsStdCache *active_cache = std_cache != NULL ? std_cache : local_cache;
+  /* Inputs of one run share modules, so each file is read, hashed and parsed once; MS_CACHE=verify re-reads. */
+  MsSources *sources = !std && selection.inputs.len > 1 && ms_cache_mode_from_env() != MS_CACHE_VERIFY
+                           ? ms_sources_new(active_cache != NULL ? ms_std_cache_names(active_cache) : NULL) : NULL;
   for (size_t i = 0; i < selection.inputs.len; i++) {
     const bool ok = check_input(arena, &selection, &selection.inputs.ptr[i], std, fix, lint, active_cache,
-                                analysis, split_lint, lint_ns);
+                                sources, analysis, split_lint, lint_ns);
     if (!ok && lint_ns != NULL) {
       *lint_ns = -1;
     }
   }
+  ms_sources_free(sources);
   if (local_cache != NULL) {
     ms_std_cache_free(local_cache);
   }

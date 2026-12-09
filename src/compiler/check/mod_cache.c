@@ -507,12 +507,12 @@ void ms_mod_cache_begin(MsModCache *mc, MsCheckProgram *program, MsCache *store,
     const MsModuleInfo *info = &program->modules.ptr[m];
     MsSha256 key_in;
     ms_sha256_init(&key_in);
-    ms_sha256_update(&key_in, ms_span_of_text("MSMD_KEY_V5"));
+    ms_sha256_update(&key_in, ms_span_of_text("MSMD_KEY_V6"));
     ms_sha256_span(&key_in, ms_string_span(&store->compiler_id));
     ms_sha256_update(&key_in, ms_span_of(program_api_hash, MS_SHA256_HEX_LEN));
     ms_sha256_u8(&key_in, program->lazy_std ? 1 : 0);
     hash_name(&key_in, program->names, info->id);
-    ms_sha256_span(&key_in, info->source);
+    ms_sha256_update(&key_in, ms_span_of(ms_source_file_digest(info->source_file), MS_SHA256_HEX_LEN));
     ms_sha256_u8(&key_in, info->from_package ? 1 : 0);
     uint32_t nclosure = 0, top = 0;
     seen[m] = m + 1;

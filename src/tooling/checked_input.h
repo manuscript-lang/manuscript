@@ -16,9 +16,11 @@ typedef enum MsInputTarget {
 
 typedef struct MsCheckedInput {
   const struct MsStdCache *std_cache; /* set before loading to reuse parsed standard modules; outlives this input */
+  MsSources *sources; /* set before loading to share read, hashed and parsed files with other inputs: its names replace
+                         `names`, so it must be built over the names of `std_cache` and outlive this input */
   bool all_std;   /* eagerly check every bundled standard module (`ms check --std`; ignores `std_cache`) */
   bool eager_std; /* check imported standard bodies eagerly without checking unused bundled modules */
-  MsNames names;
+  MsNames names; /* unused with `sources`: read `program.names` */
   MsGraph graph;
   MsCheckProgram program;
   FindingList findings; /* empty when the input compiles */
