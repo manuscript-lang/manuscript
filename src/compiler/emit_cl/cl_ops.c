@@ -360,7 +360,7 @@ bool clx_string_op(ClCx *cx, const MirInst *inst, bool *handled) {
   }
   case MOP_MemCopy: cl_copy_dyn(f, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1), clx_arg(cx, inst, 2)); return true;
   case MOP_BytesLit:
-  case MOP_ListConstView: {
+  case MOP_ConstView: {
     const uint32_t id = (uint32_t)inst->imm.i;
     const bool is_bytes = inst->op == MOP_BytesLit;
     const uint32_t count = is_bytes ? (uint32_t)cx->module->blobs.ptr[id].len : cx->module->list_consts.ptr[id].count;
@@ -370,7 +370,12 @@ bool clx_string_op(ClCx *cx, const MirInst *inst, bool *handled) {
     }
     const uint32_t sym = is_bytes ? cx->mod->data->blobs.ptr[id] : cx->mod->data->list_consts.ptr[id];
     if (sym == MIR_NONE) { cx->why = "constant data without a symbol"; return false; }
-    clx_set(cx, inst->res, 0, cl_data_addr(f, cx->mod->syms[sym]));
+    const cl_val image = cl_data_addr(f, cx->mod->syms[sym]);
+    if (!is_bytes && mir_ty_is_map_or_set(cx->module, mir_value_ty(cx->func, inst->res))) { /* a map: the words of its image */
+      for (uint32_t word = 0; word < MIR_MAP_WORDS; word++) clx_set(cx, inst->res, word, cl_load(f, CL_I64, CL_NOTRAP, image, (int32_t)(word * 8)));
+      return true;
+    }
+    clx_set(cx, inst->res, 0, image);
     clx_set(cx, inst->res, 1, clx_const(cx, count));
     clx_set(cx, inst->res, 2, clx_const(cx, 0));
     return true;
