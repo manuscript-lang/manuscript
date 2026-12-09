@@ -99,37 +99,27 @@ Design, therefore a new MIR kind, not a flag:
 
 Placement (compiler-shrink thread, 2026-12-09): `ArrayGet`/`ArraySet`/array drop and clone lower to core ops (`PtrAdd`, `Load`, `Store`, a loop) in `mir_expand.c`/`mir_lower_ops.c`, the place that already simplifies aggregate ops before the backends, so neither backend gets new cases; they move into `mir_legalize` when that lands. The new front end folds the `c_array` paths (`fn_c_array_*`, the `for` array source) into the general array path.
 
-### Stage 2 addendum: places, destination passing, record fields (2026-12-09)
+### Stage 2 revision (2026-12-09, after skeptical review 3, recommended by Fable at Chinmay's direction)
 
-The first stage 2 draft left three questions open. This answers them; it needs a skeptical review before code.
+Replaces the "array is a raw place" addendum, which review 3 rejected (pure `TypeGet`/`TypeSet`, a post-elaboration return rewrite, no slot rule, unclear moves).
 
-**1. An array value is a place.** In MIR a value of `MK_ARRAY` (and of any record that holds one) is one pointer leaf: the address of its storage, never a register bag. Storage is a frame `Slot` (local, temporary) or the field's bytes inside its holder.
-- A borrow (`b := a`, `f(a)`, `for x in a`) copies the address, nothing else.
-- A move (`var b = a`-then-dead, `f(move a)`, storing into a field) is `MemCopy(dst, src, N*size)` into the destination's storage, and the source is marked moved in the existing move-state dataflow (`mir_elab.c`). A move is a bit copy: owned elements are not cloned, not dropped.
-- Drop is the loop glue over the elements, then nothing: there is no `free`, the storage belongs to the frame or the holder.
+**Representation.** `MK_ARRAY(elem, len)` has a one-word shape, like `def->indirect` records (`mir_layout.c:296`). Ownership is SSA value semantics, as for `List`. Storage is a front-end `Slot` with a byte-size immediate in the entry block; byte-size slots already count in the frame bound and skip promotion (`mir_depth.c:143,442`, `opt_fuse.c:263`). Wide cells are rejected: leaf-driven, capped at 2^20 leaves, whole-cell copy per block edge, no dynamic index.
 
-**2. Results use destination passing.** `fn make() Array[String, 3]` returns into storage the caller owns, as `%sret` already does for wide values (`emit_wide.c`).
-- A new step in `mir_lower_ops.c` rewrites a function returning a place type to take a leading `ret` address parameter and return `Void`; `ret v` becomes `MemCopy(ret, v, size)` then `ret`. Each call site passes a fresh `Slot`. The rewrite is MIR to MIR, so neither backend changes.
-- One copy per return stays; a later pass may build the value in `ret` directly (same idea as `emit_wide_alias`). Not in this stage.
-- The `?` and `match` paths see the same address, so no case needs its own rule.
+**Ops** (copy `ListGetU`/`ListSetU`, `mir_ops.def:82,84`; declared effects keep them out of pure CSE, `opt_simplify.c:341`):
+- `ArrayGet(a, i)`: READS. Borrow of the element after the checked bound.
+- `ArraySet(a, i, v) -> a'`: READS|WRITES|OWNERSHIP. Take old, store new, drop old.
+- `ArrayMove(dst, a) -> a'`: READS|WRITES. A move is this op, never a bare `MemCopy`.
+All three are `MM_MOVE` in `mir_arg_modes` (`mir_analysis.c:71`), so `consume_args` (`mir_elab.c:184`) consumes the source and the result owns: no new elaborator state.
 
-**3. Record fields.** A record that holds a place type is itself a place type (`mir_is_place`, computed once per type in `mir_layout.c`, recursive through fields).
-- Its field offsets come from one rule: fields in order, each at its own alignment, array fields at `elem_align`, size `N*stride` where `stride` is `mir_type_mem(elem).size`. This is the explicit array layout (uniform stride) that the flat leaf layout cannot give.
-- `TypeGet`/`TypeSet`/`TypeNew` on such a record lower in `mir_expand.c` to `PtrAdd`, `Load`, `Store` at those offsets, so `board.cells[i]` is address arithmetic. The old register-bag path is unchanged for records with no place field.
-- An optional, alternative, closure capture or `List` element of a place type is a compile error with the fix "put it in a record" until a use needs it. Not guessed support.
+**Lowering** in `mir_lower_ops.c` next to `lower_list_drops` (`:52`), to `PtrAdd`/`Load`/`Store`/`MemCopy`, before depth marking and elaboration (`:410`). Drop and clone glue is a loop (`mir_glue.c`, request at `:764`). No backend case.
 
-**Element access.** `ArrayGet`/`ArraySet` lower in `mir_expand.c` to a `BoundsChk` then `PtrAdd(base, i*stride)` and `Load` (borrow) or `Take`, `Drop`, `Store` (set, the `drop_and_store` order). `take(i, replacement)` is `Take` plus `Store`.
+**Results.** The front end gives a function returning an array a leading `ret` pointer parameter (including `MK_FN` types); the callee returns `ArrayMove(ret, local)`, each caller passes its own `Slot`.
 
-**Alternatives.** (a) Heap-allocate with a header: rejected by the owner. (b) Keep the register bag and spill per access: copies the whole array per `a[i]` and cannot hold 100k elements (measured: a 5000-element `Array[Int]` already unrolls 5000 leaves in lowering). (c) A hidden pointer inside the record to a separate slot: not inline, and dangles when the record moves.
+**Record fields.** A record holding an array gets indirect layout with frame or holder storage (a no-alloc flag); existing indirect `TypeGet`/`TypeSet` paths apply and the field is reached by `PtrField`. `mir_record_block` needs a blob field of `N*stride` bytes and `TypeNew`/`Free` skip the heap for the flag; backends may need a small touch here. Optionals, alternatives and captures of arrays stay a compile error.
 
-**Staged PRs.** 1: `MK_ARRAY`, layout, loop drop/clone glue, `ArrayGet/ArraySet`, destination-passing rewrite, locals/params/results of `String` and record elements. 2: place-type records (fields). 3: leak and ownership-count tests, 100k fixture, docs. Gates as above.
+**Open, to verify when building:** optimizer position, `opt_lastuse.c:149` on byte-size slots, thread sends of an array (allowed only when the element is sendable).
 
-**Skeptical review 3 (2026-12-09): not implementable as written.** Blocking, to fix in the next revision:
-- `TypeGet/TypeNew/TypeSet` are declared pure (`mir_ops.def:63-65`) and the optimizer CSEs and forwards them (`opt_simplify.c:339,692`). Place ops need new opcodes with real READS/WRITES effects, and lowering to `PtrAdd/Load/Store` must stay after the optimizer only if those effects are declared.
-- Destination passing at `mir_lower_ops.c` runs after drop elaboration and after the last verify (`mir_lower_ops.c:413-441`). Reuse the existing wide-value `%sret` machinery (`emit_wide.c`, `cl_call.c`) or move the rewrite before elaboration.
-- Slots need an entry-block frame allocation rule (`mir_depth.c`, `opt_lastuse`, `opt_fuse` rewrite Slots) for loops, `match` arms and `?`.
-- A move as `MemCopy` has no source-transfer meaning in `mir_elab.c` (state per SSA value): a double drop is possible. Needs an explicit elaborator rule.
-- Non-blocking: say why this is not an `indirect` record on the stack; thread sends of a place; "no backend cases" is optimistic.
+**PRs.** 1: `MK_ARRAY`, the three ops, glue loops, locals and params. 2: results via `ret`, then record fields. 3: leak and ownership-count tests, 100k fixture, docs.
 
 ## Components touched
 
