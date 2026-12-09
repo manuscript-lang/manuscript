@@ -15,6 +15,7 @@
 #include "base/arena.h"
 #include "base/intern.h"
 #include "base/map.h"
+#include "base/message.h"
 #include "base/string.h"
 #include "compiler/check/facts.h"
 #include "compiler/check/methods.h"
@@ -219,12 +220,17 @@ uint32_t ms_check_add_module(MsCheckProgram *program, MsName file, const MsModul
 void ms_check_report(MsCheckProgram *program, uint32_t module, MsPos pos, MsCheckPhase phase,
                      MsString message);
 typedef bool (*MsCheckFmtExt)(MsStrBuild *out, const MsCheckProgram *program, char verb, va_list *ap);
-/* Appends formatted diagnostic text (%s, %S, %N, %T, %u, %d, %zu, %llu, %%). */
+/* Appends formatted diagnostic text (%s, %S, %N, %T, %u, %d, %zu, %llu, %%). A %S argument is read by address:
+ * ms_check_appendf and ms_check_reportf are macros over MS_FMT_ARGS (base/message.h), because clang on Windows arm64
+ * miscompiles a 16-byte MsSpan passed through `...` (#6274). */
 void ms_check_appendf_va(const MsCheckProgram *program, MsStrBuild *out, MsCheckFmtExt ext, const char *fmt,
                          va_list *ap);
-void ms_check_appendf(const MsCheckProgram *program, MsStrBuild *out, const char *fmt, ...);
-void ms_check_reportf(MsCheckProgram *program, uint32_t module, MsPos pos, MsCheckPhase phase,
+void ms_check_appendf_(const MsCheckProgram *program, MsStrBuild *out, const char *fmt, ...);
+#define ms_check_appendf(program, out, ...) ms_check_appendf_((program), (out), MS_FMT_ARGS(__VA_ARGS__))
+void ms_check_reportf_(MsCheckProgram *program, uint32_t module, MsPos pos, MsCheckPhase phase,
                       const char *fmt, ...);
+#define ms_check_reportf(program, module, pos, phase, ...) \
+  ms_check_reportf_((program), (module), (pos), (phase), MS_FMT_ARGS(__VA_ARGS__))
 
 /* Gives the last diagnostic the end of its range. */
 void ms_check_attach_end(MsCheckProgram *program, MsPos end);
