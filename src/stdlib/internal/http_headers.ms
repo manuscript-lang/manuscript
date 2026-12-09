@@ -2,6 +2,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	is_valid from "@std/data/utf8.ms",
 
+	ascii_lower, ascii_upper from "@std/internal/ascii.ms",
 	to_u8 from "@std/internal/c_int.ms",
 	invalid_input from "@std/internal/errors.ms",
 )
@@ -47,16 +48,6 @@ export CANON_LOWER List[UInt8] := [
 
 export fn header_token_byte(b Int) Bool {
 	return b >= 0 and b < 256 and CANON_LOWER[b] != 0
-}
-
-export fn header_ascii_lower(b Int) Int {
-	if b >= 65 and b <= 90 { return b + 32 }
-	return b
-}
-
-export fn header_ascii_upper(b Int) Int {
-	if b >= 97 and b <= 122 { return b - 32 }
-	return b
 }
 
 export fn header_valid_name_range(hold b Bytes, off, len UInt) Bool {
@@ -107,7 +98,7 @@ export fn header_eq_ci_range(hold a Bytes, aoff, alen UInt, hold b Bytes) Bool {
 		ca := CANON_LOWER[ai].to_int()
 		cb := CANON_LOWER[bi].to_int()
 		if ca != cb or ca == 0 {
-			if header_ascii_lower(ai) != header_ascii_lower(bi) { return false }
+			if ascii_lower(ai) != ascii_lower(bi) { return false }
 		}
 		i += 1
 	}
@@ -140,7 +131,7 @@ export fn header_ascii_lower_text(text String) String {
 	var out = BytesBuilder()
 	out.reserve(raw.length())
 	for b in raw.values() {
-		out.append(to_u8(header_ascii_lower(b.to_int())))
+		out.append(to_u8(ascii_lower(b.to_int())))
 	}
 	return out.build().decode_utf8() or ""
 }
@@ -161,13 +152,15 @@ export fn header_store_append_canonical(
 		if mapped != 0 {
 			out.append(mapped)
 		} else {
-			out.append(to_u8(
-				if upper {
-					header_ascii_upper(bi)
-				} else {
-					header_ascii_lower(bi)
-				}
-			))
+			out.append(
+				to_u8(
+					if upper {
+						ascii_upper(bi)
+					} else {
+						ascii_lower(bi)
+					}
+				)
+			)
 		}
 
 		upper = bi == 45

@@ -4,12 +4,12 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
+	ascii_letter from "@std/internal/ascii.ms",
 	count_byte,
 	dot_count_range,
 	empty,
 	escape,
 	has_control,
-	is_alpha,
 	is_canonical,
 	is_star,
 	last_index,
@@ -46,12 +46,12 @@ fn scheme_length(raw Bytes) UInt? {
 
 	first := raw.get(0).to_int()
 	if first == 58 { return null }
-	if not is_alpha(first) { return 0 }
+	if not ascii_letter(first) { return 0 }
 
 	for i in 1..raw.length() {
 		c := raw.get(i).to_int()
 		if c == 58 { return i }
-		if not is_alpha(c) and not is_scheme_tail(c) { return 0 }
+		if not ascii_letter(c) and not is_scheme_tail(c) { return 0 }
 	}
 
 	return 0

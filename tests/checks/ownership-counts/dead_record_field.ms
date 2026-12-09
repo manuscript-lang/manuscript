@@ -1,4 +1,4 @@
-// expect-debug: allocs=5 alloc_bytes=160
+// expect-debug: allocs=4 alloc_bytes=128
 // expect-release: allocs=5 alloc_bytes=160
 // The caller's `p` is dead after the call, but `left_of` reads it borrowed, so its
 // clone still allocates. Passing a dead argument by move to a function that only clones

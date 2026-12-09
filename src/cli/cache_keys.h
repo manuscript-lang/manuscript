@@ -12,16 +12,12 @@
 MsSpan ms_cli_backend_binary_id(bool is_cranelift, MsSpan path);
 
 /* Reusable per-worker generation-stamped scratch tables for O(CGU_size) canonical MIR key hashing. */
+enum { MS_CANON_TY, MS_CANON_TYPE_DEF, MS_CANON_ALT, MS_CANON_IFACE, MS_CANON_KINDS };
+
 typedef struct MsCanonKeyScratch {
   uint32_t gen;
-  uint32_t *ty_stamp;
-  uint32_t *ty_local;
-  uint32_t *type_def_stamp;
-  uint32_t *type_def_local;
-  uint32_t *alt_stamp;
-  uint32_t *alt_local;
-  uint32_t *iface_stamp;
-  uint32_t *iface_local;
+  uint32_t *stamp[MS_CANON_KINDS]; /* by kind, then by id: the key that last saw it */
+  uint32_t *local[MS_CANON_KINDS]; /* and its place among what that key saw */
   bool ready;
 } MsCanonKeyScratch;
 
@@ -32,8 +28,8 @@ void ms_cli_canon_scratch_free(MsCanonKeyScratch *scratch);
  * `scratch` and pre-resolved `llvm_id`. */
 MS_NONNULL void ms_cli_llvm_mir_cgu_key(MsSpan compiler_id, MsSpan llvm_id, MsSpan triple,
                                         const MirModule *module, const MirData *data, const MirCgu *cgu,
-                                        bool multi, const EmitOptions *emit_opts, bool opt_speed, bool opt_vectorize,
-                                        bool opt_verify, const uint8_t *func_pure, MsSpan module_source_name,
+                                        bool multi, const EmitOptions *emit_opts, bool opt_vectorize,
+                                        const uint8_t *func_pure, MsSpan module_source_name,
                                         MsCanonKeyScratch *scratch, uint8_t out_key[MS_CACHE_KEY_LEN]);
 
 /* Computes the 32-hex cache key for one Cranelift Debug CGU object (`clx_emit_cgu`).

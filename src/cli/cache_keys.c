@@ -40,32 +40,21 @@ MsSpan ms_cli_backend_binary_id(bool is_cranelift, MsSpan path) {
 }
 
 void ms_cli_canon_scratch_free(MsCanonKeyScratch *sc) {
-  if (!sc->ready) return;
-  ms_free(sc->ty_stamp);
-  ms_free(sc->ty_local);
-  ms_free(sc->type_def_stamp);
-  ms_free(sc->type_def_local);
-  ms_free(sc->alt_stamp);
-  ms_free(sc->alt_local);
-  ms_free(sc->iface_stamp);
-  ms_free(sc->iface_local);
+  for (int kind = 0; kind < MS_CANON_KINDS; kind++) {
+    ms_free(sc->stamp[kind]);
+    ms_free(sc->local[kind]);
+  }
   *sc = (MsCanonKeyScratch){0};
 }
 
 static void canon_scratch_ensure(MsCanonKeyScratch *sc, const MirModule *module) {
   if (sc->ready) return;
-  const size_t nty = module->types.kinds.len;
-  const size_t ntd = module->type_defs.len;
-  const size_t nalt = module->alts.len;
-  const size_t niface = module->ifaces.len;
-  sc->ty_stamp = ms_alloc_zeroed((nty + 1) * sizeof *sc->ty_stamp);
-  sc->ty_local = ms_alloc((nty + 1) * sizeof *sc->ty_local);
-  sc->type_def_stamp = ms_alloc_zeroed((ntd + 1) * sizeof *sc->type_def_stamp);
-  sc->type_def_local = ms_alloc((ntd + 1) * sizeof *sc->type_def_local);
-  sc->alt_stamp = ms_alloc_zeroed((nalt + 1) * sizeof *sc->alt_stamp);
-  sc->alt_local = ms_alloc((nalt + 1) * sizeof *sc->alt_local);
-  sc->iface_stamp = ms_alloc_zeroed((niface + 1) * sizeof *sc->iface_stamp);
-  sc->iface_local = ms_alloc((niface + 1) * sizeof *sc->iface_local);
+  const size_t counts[MS_CANON_KINDS] = {module->types.kinds.len, module->type_defs.len, module->alts.len,
+                                         module->ifaces.len};
+  for (int kind = 0; kind < MS_CANON_KINDS; kind++) {
+    sc->stamp[kind] = ms_alloc_zeroed((counts[kind] + 1) * sizeof *sc->stamp[kind]);
+    sc->local[kind] = ms_alloc((counts[kind] + 1) * sizeof *sc->local[kind]);
+  }
   sc->ready = true;
 }
 
@@ -84,12 +73,8 @@ static void hash_cgu_loc(MsSha256 *ctx, const MirModule *module, const MirCgu *c
 }
 
 /* Hashes unit-local fault-table inputs read by `link_asm_tables_cgu` and `clx_define_tables`. */
-static void hash_cgu_table_inputs(MsSha256 *ctx, const MirModule *module, const MirCgu *cgu,
-                                  const MirTableInfo *tables) {
-  hash_bool(ctx, tables != NULL && module != NULL);
-  if (tables == NULL || module == NULL) {
-    return;
-  }
+static void hash_cgu_table_inputs(MsSha256 *ctx, const MirModule *module, const MirCgu *cgu) {
+  const MirTableInfo *tables = &cgu->tables;
   hash_u32(ctx, cgu->nfiles);
   for (uint32_t i = 0; i < cgu->nfiles; i++) {
     hash_span(ctx, cgu->files[i]);
@@ -139,11 +124,23 @@ typedef struct CanonHash {
   bool multi;
   MsCanonKeyScratch *sc;
   uint32_t gen;
-  uint32_t next_ty;
-  uint32_t next_type_def;
-  uint32_t next_alt;
-  uint32_t next_iface;
+  uint32_t next[MS_CANON_KINDS];
 } CanonHash;
+
+/* Hashes how the key refers to `id` of `kind`: one out of range by its number, one it has seen by the order it first
+ * saw them in. True for one it sees first here, which the caller then hashes in full. */
+static bool canon_first(CanonHash *h, int kind, uint32_t id, size_t count) {
+  const bool seen = id < count && h->sc->stamp[kind][id] == h->gen;
+  if (id >= count || seen) {
+    hash_u8(h->ctx, seen ? 1 : 0);
+    hash_u32(h->ctx, seen ? h->sc->local[kind][id] : id);
+    return false;
+  }
+  h->sc->stamp[kind][id] = h->gen;
+  h->sc->local[kind][id] = h->next[kind]++;
+  hash_u8(h->ctx, 2);
+  return true;
+}
 
 static void hash_ty_canon(CanonHash *h, MirTy ty);
 
@@ -158,7 +155,7 @@ static void hash_func_id_canon(CanonHash *h, uint32_t func_id) {
 }
 
 static void hash_data_sym_id_canon(CanonHash *h, uint32_t sym_id) {
-  if (h->data != NULL && sym_id < h->data->syms.len) {
+  if (sym_id < h->data->syms.len) {
     hash_u8(h->ctx, 1);
     hash_span(h->ctx, h->data->syms.ptr[sym_id].name);
   } else {
@@ -192,20 +189,8 @@ static void hash_fields_canon(CanonHash *h, const MirField *fields, uint32_t cou
 }
 
 static void hash_type_def_canon(CanonHash *h, uint32_t id) {
-  if (id >= h->module->type_defs.len) {
-    hash_u8(h->ctx, 0);
-    hash_u32(h->ctx, id);
-    return;
-  }
-  if (h->sc->type_def_stamp[id] == h->gen) {
-    hash_u8(h->ctx, 1);
-    hash_u32(h->ctx, h->sc->type_def_local[id]);
-    return;
-  }
-  h->sc->type_def_stamp[id] = h->gen;
-  h->sc->type_def_local[id] = h->next_type_def++;
+  if (!canon_first(h, MS_CANON_TYPE_DEF, id, h->module->type_defs.len)) return;
   const MirTypeDef *td = &h->module->type_defs.ptr[id];
-  hash_u8(h->ctx, 2);
   hash_name(h->ctx, &h->module->names, td->name);
   hash_bool(h->ctx, td->indirect);
   hash_bool(h->ctx, td->opaque);
@@ -218,20 +203,8 @@ static void hash_type_def_canon(CanonHash *h, uint32_t id) {
 }
 
 static void hash_alt_def_canon(CanonHash *h, uint32_t id) {
-  if (id >= h->module->alts.len) {
-    hash_u8(h->ctx, 0);
-    hash_u32(h->ctx, id);
-    return;
-  }
-  if (h->sc->alt_stamp[id] == h->gen) {
-    hash_u8(h->ctx, 1);
-    hash_u32(h->ctx, h->sc->alt_local[id]);
-    return;
-  }
-  h->sc->alt_stamp[id] = h->gen;
-  h->sc->alt_local[id] = h->next_alt++;
+  if (!canon_first(h, MS_CANON_ALT, id, h->module->alts.len)) return;
   const MirAltDef *alt = &h->module->alts.ptr[id];
-  hash_u8(h->ctx, 2);
   hash_name(h->ctx, &h->module->names, alt->name);
   hash_u8(h->ctx, alt->std);
   hash_u64(h->ctx, alt->borrowed);
@@ -244,20 +217,8 @@ static void hash_alt_def_canon(CanonHash *h, uint32_t id) {
 }
 
 static void hash_iface_def_canon(CanonHash *h, uint32_t id) {
-  if (id >= h->module->ifaces.len) {
-    hash_u8(h->ctx, 0);
-    hash_u32(h->ctx, id);
-    return;
-  }
-  if (h->sc->iface_stamp[id] == h->gen) {
-    hash_u8(h->ctx, 1);
-    hash_u32(h->ctx, h->sc->iface_local[id]);
-    return;
-  }
-  h->sc->iface_stamp[id] = h->gen;
-  h->sc->iface_local[id] = h->next_iface++;
+  if (!canon_first(h, MS_CANON_IFACE, id, h->module->ifaces.len)) return;
   const MirIfaceDef *iface = &h->module->ifaces.ptr[id];
-  hash_u8(h->ctx, 2);
   hash_name(h->ctx, &h->module->names, iface->name);
   hash_u8(h->ctx, iface->std);
   hash_u32(h->ctx, iface->nmethods);
@@ -278,20 +239,8 @@ static void hash_iface_def_canon(CanonHash *h, uint32_t id) {
 static void hash_ty_canon(CanonHash *h, MirTy ty) {
   hash_u32(h->ctx, mir_ty_scope(ty));
   const MirTy base = mir_ty_unscoped(ty);
-  if (base >= h->module->types.kinds.len) {
-    hash_u8(h->ctx, 0);
-    hash_u32(h->ctx, base);
-    return;
-  }
-  if (h->sc->ty_stamp[base] == h->gen) {
-    hash_u8(h->ctx, 1);
-    hash_u32(h->ctx, h->sc->ty_local[base]);
-    return;
-  }
-  h->sc->ty_stamp[base] = h->gen;
-  h->sc->ty_local[base] = h->next_ty++;
+  if (!canon_first(h, MS_CANON_TY, base, h->module->types.kinds.len)) return;
   const MirTyData *td = h->module->types.kinds.ptr[base];
-  hash_u8(h->ctx, 2);
   hash_u8(h->ctx, td->kind);
   hash_u8(h->ctx, td->obj_class);
   hash_bool(h->ctx, td->ret_borrowed);
@@ -413,14 +362,14 @@ static void hash_inst_canon(CanonHash *h, const MirInst *inst) {
     if (id < h->module->blobs.len) {
       hash_span(h->ctx, h->module->blobs.ptr[id]);
     }
-    if (h->data != NULL && id < h->data->blobs.len) {
+    if (id < h->data->blobs.len) {
       hash_data_sym_id_canon(h, h->data->blobs.ptr[id]);
     }
     return;
   }
   case MOP_ConstView: {
     const uint32_t id = (uint32_t)inst->imm.i;
-    if (h->data != NULL && id < h->data->list_consts.len && h->data->list_consts.ptr[id] < h->data->syms.len) {
+    if (id < h->data->list_consts.len && h->data->list_consts.ptr[id] < h->data->syms.len) {
       /* The image's name is a hash of its bytes and what they point at, strings included: the recipe's own words
        * hold string ids, which mean different text in another module. */
       hash_data_sym_id_canon(h, h->data->list_consts.ptr[id]);
@@ -438,20 +387,16 @@ static void hash_inst_canon(CanonHash *h, const MirInst *inst) {
   }
   case MOP_TypeDesc:
     hash_ty_canon(h, (MirTy)inst->imm.a);
-    if (h->data != NULL) {
-      hash_mir_ref_canon(h, mir_data_desc(h->data, (MirTy)inst->imm.a));
-    }
+    hash_mir_ref_canon(h, mir_data_desc(h->data, (MirTy)inst->imm.a));
     return;
   case MOP_Shape:
     hash_ty_canon(h, (MirTy)inst->imm.a);
-    if (h->data != NULL) {
-      hash_mir_ref_canon(h, mir_data_shape(h->data, (MirTy)inst->imm.a));
-    }
+    hash_mir_ref_canon(h, mir_data_shape(h->data, (MirTy)inst->imm.a));
     return;
   case MOP_StrLit: {
     const uint32_t id = inst->imm.a;
     hash_span(h->ctx, ms_names_span(&h->module->strings, id));
-    if (h->data != NULL && id < h->data->strings.len) {
+    if (id < h->data->strings.len) {
       hash_data_sym_id_canon(h, h->data->strings.ptr[id]);
     }
     return;
@@ -498,12 +443,12 @@ static void hash_inst_canon(CanonHash *h, const MirInst *inst) {
     hash_alt_def_canon(h, inst->imm.a);
     hash_u32(h->ctx, inst->imm.b);
     hash_u32(h->ctx, inst->imm.c);
-    if ((inst->op == MOP_AltNew || inst->op == MOP_AltView) && h->data != NULL) {
+    if (inst->op == MOP_AltNew || inst->op == MOP_AltView) {
       hash_data_sym_id_canon(h, mir_data_unit(h->data, inst->imm.a, inst->imm.b));
     }
     break;
   case MI_VTABLE:
-    if (h->data != NULL && inst->imm.a < h->data->vtables.len) {
+    if (inst->imm.a < h->data->vtables.len) {
       hash_data_sym_id_canon(h, h->data->vtables.ptr[inst->imm.a]);
     }
     break;
@@ -627,23 +572,18 @@ static void hash_mir_cgu_canon(MsSha256 *ctx, const MirModule *module, const Mir
       hash_func_id_canon(&h, module->entry);
     }
   }
-  hash_u32(ctx, cgu->nfuncs);
-  for (uint32_t li = 0; li < cgu->nfuncs; li++) {
-    const uint32_t gfi = cgu->funcs[li];
-    if (func_pure != NULL) {
-      hash_bool(ctx, func_pure[gfi] != 0);
-      hash_bool(ctx, module->entry == gfi);
+  /* The bodies the unit holds: its own functions, then the ones it may inline. */
+  const uint32_t *const bodies[2] = {cgu->funcs, cgu->avail_funcs}, nbodies[2] = {cgu->nfuncs, cgu->navail_funcs};
+  for (int list = 0; list < 2; list++) {
+    hash_u32(ctx, nbodies[list]);
+    for (uint32_t i = 0; i < nbodies[list]; i++) {
+      const uint32_t gfi = bodies[list][i];
+      if (func_pure != NULL) {
+        hash_bool(ctx, func_pure[gfi] != 0);
+        hash_bool(ctx, module->entry == gfi);
+      }
+      hash_func_canon(&h, &module->funcs.ptr[gfi]);
     }
-    hash_func_canon(&h, &module->funcs.ptr[gfi]);
-  }
-  hash_u32(ctx, cgu->navail_funcs);
-  for (uint32_t ai = 0; ai < cgu->navail_funcs; ai++) {
-    const uint32_t gfi = cgu->avail_funcs[ai];
-    if (func_pure != NULL) {
-      hash_bool(ctx, func_pure[gfi] != 0);
-      hash_bool(ctx, module->entry == gfi);
-    }
-    hash_func_canon(&h, &module->funcs.ptr[gfi]);
   }
   hash_u32(ctx, cgu->nref_funcs);
   for (uint32_t ri = 0; ri < cgu->nref_funcs; ri++) {
@@ -681,43 +621,26 @@ static void hash_mir_cgu_canon(MsSha256 *ctx, const MirModule *module, const Mir
       hash_extern_canon(&h, (uint32_t)ei);
     }
   }
-  if (cgu->defines_data) {
-    hash_u64(ctx, (uint64_t)data->syms.len);
-    for (size_t i = 0; i < data->syms.len; i++) {
-      const MirDataSym *sym = &data->syms.ptr[i];
-      hash_span(ctx, sym->name);
-      hash_u32(ctx, sym->size);
-      hash_u32(ctx, sym->align);
-      hash_bool(ctx, sym->writable);
-      hash_span(ctx, sym->bytes);
-      hash_u32(ctx, sym->nrelocs);
-      for (uint32_t r = 0; r < sym->nrelocs; r++) {
-        hash_u32(ctx, sym->relocs[r].offset);
-        hash_mir_ref_canon(&h, sym->relocs[r].to);
-      }
+  /* A unit that does not define the data sees what it refers to by name and shape, and LLVM also reads the contents
+   * of a constant table of functions (a vtable). */
+  const uint32_t nsyms = cgu->defines_data ? (uint32_t)data->syms.len : cgu->nref_data;
+  hash_u32(ctx, nsyms);
+  for (uint32_t i = 0; i < nsyms; i++) {
+    const MirDataSym *sym = &data->syms.ptr[cgu->defines_data ? i : cgu->ref_data[i]];
+    hash_span(ctx, sym->name);
+    hash_u32(ctx, sym->size);
+    hash_u32(ctx, sym->align);
+    hash_bool(ctx, sym->writable);
+    bool contents = cgu->defines_data || (func_pure != NULL && !sym->writable && sym->nrelocs > 0);
+    for (uint32_t r = 0; contents && !cgu->defines_data && r < sym->nrelocs; r++) {
+      contents = sym->relocs[r].to.kind == MREF_FUNC;
     }
-  } else {
-    hash_u32(ctx, cgu->nref_data);
-    for (uint32_t di = 0; di < cgu->nref_data; di++) {
-      const MirDataSym *sym = &data->syms.ptr[cgu->ref_data[di]];
-      hash_span(ctx, sym->name);
-      hash_u32(ctx, sym->size);
-      hash_u32(ctx, sym->align);
-      hash_bool(ctx, sym->writable);
-      if (func_pure != NULL && !sym->writable && sym->nrelocs > 0) {
-        bool only_funcs = true;
-        for (uint32_t r = 0; only_funcs && r < sym->nrelocs; r++) {
-          only_funcs = sym->relocs[r].to.kind == MREF_FUNC;
-        }
-        if (only_funcs) {
-          hash_span(ctx, sym->bytes);
-          hash_u32(ctx, sym->nrelocs);
-          for (uint32_t r = 0; r < sym->nrelocs; r++) {
-            hash_u32(ctx, sym->relocs[r].offset);
-            hash_mir_ref_canon(&h, sym->relocs[r].to);
-          }
-        }
-      }
+    if (!contents) continue;
+    hash_span(ctx, sym->bytes);
+    hash_u32(ctx, sym->nrelocs);
+    for (uint32_t r = 0; r < sym->nrelocs; r++) {
+      hash_u32(ctx, sym->relocs[r].offset);
+      hash_mir_ref_canon(&h, sym->relocs[r].to);
     }
   }
 }
@@ -738,16 +661,15 @@ void ms_cli_cl_cgu_key(MsSpan compiler_id, MsSpan cranelift_id, MsSpan triple,
   hash_span(&ctx, cgu->table_symbol);
   hash_bool(&ctx, cgu->defines_data);
   hash_bool(&ctx, cgu->defines_main);
-  hash_cgu_table_inputs(&ctx, module, cgu, options->tables != NULL ? &cgu->tables : NULL);
+  hash_cgu_table_inputs(&ctx, module, cgu);
   hash_mir_cgu_canon(&ctx, module, data, cgu, multi, NULL, scratch);
   finish_key(&ctx, out_key);
 }
 
 void ms_cli_llvm_mir_cgu_key(MsSpan compiler_id, MsSpan llvm_id, MsSpan triple,
                              const MirModule *module, const MirData *data, const MirCgu *cgu, bool multi,
-                             const EmitOptions *emit_opts, bool opt_speed, bool opt_vectorize, bool opt_verify,
-                             const uint8_t *func_pure, MsSpan module_source_name,
-                             MsCanonKeyScratch *scratch, uint8_t out_key[MS_CACHE_KEY_LEN]) {
+                             const EmitOptions *emit_opts, bool opt_vectorize, const uint8_t *func_pure,
+                             MsSpan module_source_name, MsCanonKeyScratch *scratch, uint8_t out_key[MS_CACHE_KEY_LEN]) {
   MsSha256 ctx;
   ms_sha256_init(&ctx);
   hash_text(&ctx, "ms-llvm-mir-cgu-v1");
@@ -759,9 +681,7 @@ void ms_cli_llvm_mir_cgu_key(MsSpan compiler_id, MsSpan llvm_id, MsSpan triple,
   hash_bool(&ctx, emit_opts->places);
   hash_u32(&ctx, emit_opts->wide_leaves);
   hash_bool(&ctx, emit_opts->poison_slots);
-  hash_bool(&ctx, opt_speed);
   hash_bool(&ctx, opt_vectorize);
-  hash_bool(&ctx, opt_verify);
   hash_span(&ctx, cgu->table_symbol);
   hash_span(&ctx, cgu->tag);
   if (!multi) {
@@ -769,7 +689,7 @@ void ms_cli_llvm_mir_cgu_key(MsSpan compiler_id, MsSpan llvm_id, MsSpan triple,
   }
   hash_bool(&ctx, cgu->defines_data);
   hash_bool(&ctx, cgu->defines_main);
-  hash_cgu_table_inputs(&ctx, module, cgu, &cgu->tables);
+  hash_cgu_table_inputs(&ctx, module, cgu);
   hash_mir_cgu_canon(&ctx, module, data, cgu, multi, func_pure, scratch);
   finish_key(&ctx, out_key);
 }

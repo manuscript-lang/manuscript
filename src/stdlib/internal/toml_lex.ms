@@ -4,6 +4,8 @@ import (
 	Bytes from "@std/bytes.ms",
 	parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
+
+	ascii_hex from "@std/internal/ascii.ms",
 )
 
 // Byte values the parser tests.
@@ -129,10 +131,6 @@ fn quote_char(quote Int) String {
 	return "'"
 }
 
-export fn hex_digit(b Int) Bool {
-	return (b >= 48 and b <= 57) or (b >= 65 and b <= 70) or (b >= 97 and b <= 102)
-}
-
 export fn bare_key_byte(b Int) Bool {
 	return (
 		(b >= 97 and b <= 122) or (b >= 65 and b <= 90) or (b >= 48 and b <= 57)
@@ -216,7 +214,7 @@ fn skip_line_continuation(var lex Lexer) Void! {
 fn unicode_escape(var lex Lexer, count UInt) String! {
 	digits_start := cursor(lex)
 	for ignored in 0..count {
-		if not hex_digit(advance(lex)) {
+		if not ascii_hex(advance(lex)) {
 			return error(invalid(lex, "invalid Unicode escape"))
 		}
 	}

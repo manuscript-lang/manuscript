@@ -20,6 +20,7 @@ import (
 	zip_open,
 	zip_pack,
 	zip_read from "@std/internal/archive_zip.ms",
+	within from "@std/internal/count.ms",
 	invalid_data,
 	invalid_input,
 	limit_exceeded,
@@ -157,12 +158,6 @@ fn known_format(format Int) Bool {
 	return format == ARCHIVE_TAR or format == ARCHIVE_ZIP
 }
 
-// Whether `size` is over `cap`, when there is one.
-fn over_cap(size UInt, cap UInt?) Bool {
-	if cap == null { return false }
-	return size > cap
-}
-
 // Checks every entry's path and rejects duplicates and files used as directories.
 fn pack_check(entries List[ArchiveEntry]) Void! {
 	var names = ArchiveNames(kinds: Map[String, Bool]())
@@ -206,7 +201,7 @@ fn pack_tar(var out BytesBuilder, entries List[ArchiveEntry], max_bytes UInt?) V
 		if not tar_write_entry(out, member_name(entry), entry.data, entry.directory) {
 			return error(limit_exceeded())
 		}
-		if over_cap(out.length(), max_bytes) { return error(limit_exceeded()) }
+		if not within(out.length(), max_bytes) { return error(limit_exceeded()) }
 	}
 
 	tar_finish(out)
@@ -225,7 +220,7 @@ export fn archive_pack(entries List[ArchiveEntry], format Int, max_bytes UInt?) 
 	}
 
 	packed := out.build()
-	if over_cap(packed.length(), max_bytes) { return error(limit_exceeded()) }
+	if not within(packed.length(), max_bytes) { return error(limit_exceeded()) }
 
 	return ok(packed)
 }

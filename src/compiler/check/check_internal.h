@@ -156,12 +156,12 @@ typedef struct MsModCache {
   bool active;
 } MsModCache;
 
-void ms_mod_cache_begin(MsModCache *mc, MsCheckProgram *program, MsCache *store, bool disabled);
+void ms_mod_cache_begin(MsModCache *mc, MsCheckProgram *program, MsCache *store);
 MS_NODISCARD bool ms_mod_cache_try_load(MsModCache *mc, MsCheckProgram *program, uint32_t module);
 void ms_mod_cache_save(MsModCache *mc, MsCheckProgram *program, uint32_t module, size_t bindings_from,
                        size_t type_refs_from, size_t pending_bounds_from, size_t diags_from, size_t ownership_from);
-void ms_mod_cache_end(MsModCache *mc, bool defer_prune, MsStrBuild *keep_keys_out, bool *any_stored_out);
-MS_NODISCARD bool ms_mod_find_by_id(const MsModIndex *index, const MsCheckProgram *program, MsSpan id_span, uint32_t *out_module);
+/* Ends the run. The entries are pruned later, with the objects and link entries of the same build. */
+void ms_mod_cache_end(MsModCache *mc, MsStrBuild *keep_keys_out, bool *any_stored_out);
 const MsNodeTarget *ms_mod_find_node_target(const MsModIndex *index, uint32_t module, uint32_t node, bool allow_default);
 MS_NODISCARD bool ms_mod_encode(const MsModIndex *index, const MsCheckProgram *program, uint32_t module,
                                 size_t bindings_from, size_t type_refs_from, size_t pending_bounds_from,

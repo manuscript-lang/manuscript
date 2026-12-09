@@ -235,6 +235,12 @@ bool ms_std_source_find(MsSpan name, MsStdSource *out) {
   return false;
 }
 
+void ms_std_path(MsStrBuild *out, MsSpan name) {
+  ms_strbuild_clear(out);
+  ms_strbuild_append_text(out, "@std/");
+  ms_strbuild_append(out, name);
+}
+
 MsSpan ms_project_quote(MsArena *arena, MsSpan text) {
   static const char FROM[] = "\"\\\n\r\t\0", TO[] = "\"\\nrt0";
   MsStrBuild out = ms_strbuild_new();

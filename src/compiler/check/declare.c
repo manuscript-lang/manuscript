@@ -242,8 +242,7 @@ static MsBuiltin builtin_of(const MsCheckProgram *program, const MsSymbol *symbo
   const MsBuiltin src = ms_builtin_source(file, ms_names_span(program->names, symbol->name));
   if (src != MS_BUILTIN_NONE) return src;
   MsStrBuild id = ms_strbuild_new();
-  ms_strbuild_append_text(&id, "@std/");
-  ms_strbuild_append(&id, ms_names_span(program->names, symbol->name));
+  ms_std_path(&id, ms_names_span(program->names, symbol->name));
   const MsBuiltin by_id = ms_builtin_from_id(ms_strbuild_span(&id));
   ms_strbuild_free(&id);
   return by_id;

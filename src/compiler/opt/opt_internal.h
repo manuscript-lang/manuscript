@@ -183,6 +183,7 @@ bool opt_probe(MirModule *m);
 bool opt_appendfast(MirModule *m);
 bool opt_exit_drops(MirModule *m);
 bool opt_fieldload(MirModule *m);
+bool opt_leafinline(MirModule *m);
 bool opt_strip_depth(MirModule *m);
 bool opt_remove_dead(MirModule *m);
 void opt_external_roots(const MirModule *m, bool *out);

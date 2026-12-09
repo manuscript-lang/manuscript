@@ -93,7 +93,7 @@ static bool held_record_set(EmitCx *cx, const MirInst *inst, uint32_t start, uin
   if (!emit_wide_same_cell(cx, inst->args[0], inst->res)) {
     ms_strbuild_printf(cx->out, "  call void @llvm.%s.p0.p0.i64(ptr %s, ptr %s, i64 %u, i1 false)\n",
                        emit_wide_shares_cell(cx, inst->args[0], inst->res) ? "memmove" : "memcpy", to, from,
-                       emit_slot_bytes(cx, emit_value_type(cx, inst->res)));
+                       mir_slot_bytes(cx->layouts, emit_value_type(cx, inst->res)));
   }
   MsSpan leaves = emit_value_leaves(cx, inst->res);
   uint32_t *offsets = emit_leaf_offsets(cx, inst->res);

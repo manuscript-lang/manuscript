@@ -7,16 +7,17 @@ import (
 
 	memory_prefix, scratch from "@std/internal/c_bytes.ms",
 	count_of, to_cint, to_csize from "@std/internal/c_int.ms",
-	EvpMd,
-	alg_index,
-	crypto_digest,
-	md_of,
-	secret_memory from "@std/internal/crypto.ms",
+	EvpMd, alg_index, md_of, secret_memory from "@std/internal/crypto.ms",
 	EvpPkey,
 	K_RSA,
 	export_generated,
 	parse_private,
 	parse_public from "@std/internal/crypto_key.ms",
+	PAD_PKCS1,
+	PAD_PSS,
+	SignSpec,
+	digest_sign,
+	digest_verify from "@std/internal/crypto_sign.ms",
 	auth_failed, invalid_input, unsupported from "@std/internal/errors.ms",
 )
 
@@ -38,20 +39,6 @@ extern fn EVP_PKEY_keygen_init(ctx Ptr[EvpPkeyCtx]) CInt
 
 extern fn EVP_PKEY_generate(ctx Ptr[EvpPkeyCtx], ppkey Ptr[Ptr[EvpPkey]?]) CInt
 
-extern fn EVP_PKEY_sign_init(ctx Ptr[EvpPkeyCtx]) CInt
-
-extern fn EVP_PKEY_sign(
-	ctx Ptr[EvpPkeyCtx], sig Ptr[Void], siglen Ptr[CSize], tbs ConstPtr[Void],
-	tbslen CSize
-) CInt
-
-extern fn EVP_PKEY_verify_init(ctx Ptr[EvpPkeyCtx]) CInt
-
-extern fn EVP_PKEY_verify(
-	ctx Ptr[EvpPkeyCtx], sig ConstPtr[Void], siglen CSize, tbs ConstPtr[Void],
-	tbslen CSize
-) CInt
-
 extern fn EVP_PKEY_encrypt_init(ctx Ptr[EvpPkeyCtx]) CInt
 
 extern fn EVP_PKEY_encrypt(
@@ -68,11 +55,7 @@ extern fn EVP_PKEY_decrypt(
 
 extern fn EVP_PKEY_CTX_set_rsa_keygen_bits(ctx Ptr[EvpPkeyCtx], bits CInt) CInt
 
-extern fn EVP_PKEY_CTX_set_signature_md(ctx Ptr[EvpPkeyCtx], md Ptr[EvpMd]) CInt
-
 extern fn EVP_PKEY_CTX_set_rsa_padding(ctx Ptr[EvpPkeyCtx], pad CInt) CInt
-
-extern fn EVP_PKEY_CTX_set_rsa_pss_saltlen(ctx Ptr[EvpPkeyCtx], saltlen CInt) CInt
 
 extern fn EVP_PKEY_CTX_set_rsa_mgf1_md(ctx Ptr[EvpPkeyCtx], md Ptr[EvpMd]) CInt
 
@@ -80,10 +63,7 @@ extern fn EVP_PKEY_CTX_set_rsa_oaep_md(ctx Ptr[EvpPkeyCtx], md Ptr[EvpMd]) CInt
 
 extern fn EVP_PKEY_public_check(ctx Ptr[EvpPkeyCtx]) CInt
 
-RSA_PKCS1_PADDING := 1
 RSA_PKCS1_OAEP_PADDING := 4
-RSA_PKCS1_PSS_PADDING := 6
-RSA_PSS_SALTLEN_DIGEST := -1
 
 export fn crypto_rsa_generate(bits Int) Bytes! {
 	if bits < 2048 or bits > 8192 { return error(invalid_input()) }
@@ -226,9 +206,13 @@ fn rsa_sign_with(private_key Bytes, alg HashAlgorithm, data Bytes, pss Bool) Byt
 	key := rsa_private(private_key)
 	if key == null { return error(invalid_input()) }
 
-	out := rsa_sign_digest(key, md, crypto_digest(alg, data), pss)
+	out := digest_sign(key, rsa_spec(md, pss), data)
 	EVP_PKEY_free(key)
 	return out
+}
+
+fn rsa_spec(md Ptr[EvpMd], pss Bool) SignSpec {
+	return SignSpec(md: md, pad: if pss { PAD_PSS } else { PAD_PKCS1 })
 }
 
 fn rsa_verify_with(
@@ -240,72 +224,8 @@ fn rsa_verify_with(
 	key := rsa_public(public_key)
 	if key == null { return false }
 
-	is_ok := rsa_verify_digest(key, md, crypto_digest(alg, data), signature, pss)
+	is_ok := digest_verify(key, rsa_spec(md, pss), data, signature)
 	EVP_PKEY_free(key)
-	return is_ok
-}
-
-// Sets the padding and digest of a sign or verify context, and the PSS salt and mask
-// digest when `pss`.
-fn rsa_configure(ctx Ptr[EvpPkeyCtx], md Ptr[EvpMd], pss Bool) Bool {
-	pad := if pss { RSA_PKCS1_PSS_PADDING } else { RSA_PKCS1_PADDING }
-	if EVP_PKEY_CTX_set_rsa_padding(ctx, to_cint(pad)) != 1 { return false }
-	if EVP_PKEY_CTX_set_signature_md(ctx, md) != 1 { return false }
-	if not pss { return true }
-
-	return (
-		EVP_PKEY_CTX_set_rsa_pss_saltlen(ctx, to_cint(RSA_PSS_SALTLEN_DIGEST)) == 1
-		and EVP_PKEY_CTX_set_rsa_mgf1_md(ctx, md) == 1
-	)
-}
-
-// The RSA signature of `digest` under `key`, which stays the caller's.
-fn rsa_sign_digest(key Ptr[EvpPkey], md Ptr[EvpMd], digest Bytes, pss Bool) Bytes! {
-	max_sig := count_of(EVP_PKEY_get_size(key).to_int())
-	if max_sig == 0 { return error(invalid_input()) }
-
-	ctx := EVP_PKEY_CTX_new(key, null)
-
-	if digest.is_empty() or ctx == null {
-		EVP_PKEY_CTX_free(ctx)
-		return error(invalid_input())
-	}
-
-	sig_buf := scratch(max_sig)
-	var sn CSize = to_csize(max_sig)
-	is_ok := (
-		EVP_PKEY_sign_init(ctx) == 1
-		and rsa_configure(ctx, md, pss)
-		and EVP_PKEY_sign(
-			ctx, sig_buf.pointer(), pointer_to(sn), bytes_ptr(digest),
-			to_csize(digest.length())
-		) == 1
-	)
-	EVP_PKEY_CTX_free(ctx)
-	if not is_ok { return error(invalid_input()) }
-
-	return ok(memory_prefix(sig_buf, sn))
-}
-
-fn rsa_verify_digest(
-	key Ptr[EvpPkey], md Ptr[EvpMd], digest, signature Bytes, pss Bool
-) Bool {
-	ctx := EVP_PKEY_CTX_new(key, null)
-
-	if digest.is_empty() or ctx == null {
-		EVP_PKEY_CTX_free(ctx)
-		return false
-	}
-
-	is_ok := (
-		EVP_PKEY_verify_init(ctx) == 1
-		and rsa_configure(ctx, md, pss)
-		and EVP_PKEY_verify(
-			ctx, bytes_ptr(signature), to_csize(signature.length()), bytes_ptr(digest),
-			to_csize(digest.length())
-		) == 1
-	)
-	EVP_PKEY_CTX_free(ctx)
 	return is_ok
 }
 

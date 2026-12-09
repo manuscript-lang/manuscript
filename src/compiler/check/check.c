@@ -143,8 +143,7 @@ MsStdCache *ms_std_cache_new(void) {
   MsName *files = MS_ARENA_NEW_ARRAY(&cache->arena, MsName, count == 0 ? 1 : count);
   for (size_t i = 0; i < count; i++) {
     MsStrBuild path = ms_strbuild_new();
-    ms_strbuild_append_text(&path, "@std/");
-    ms_strbuild_append(&path, sources[i].name);
+    ms_std_path(&path, sources[i].name);
     files[i] = ms_names_intern(&cache->names, ms_strbuild_span(&path));
     ms_strbuild_free(&path);
     MsModule *tree = MS_ARENA_NEW(&cache->arena, MsModule);
@@ -492,8 +491,7 @@ void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph 
     program->modules.ptr[added].missing = m->missing;
     if (m->std_name.len != 0) {
       MsStrBuild id = ms_strbuild_new();
-      ms_strbuild_append_text(&id, "@std/");
-      ms_strbuild_append(&id, m->std_name);
+      ms_std_path(&id, m->std_name);
       program->modules.ptr[added].id = ms_names_intern(names, ms_strbuild_span(&id));
       ms_strbuild_free(&id);
     }
@@ -544,7 +542,7 @@ void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph 
   }
   program->stage = MS_STAGE_WALK;
   MsModCache mod_cache;
-  ms_mod_cache_begin(&mod_cache, program, opts->mod_cache, opts->no_mod_cache);
+  ms_mod_cache_begin(&mod_cache, program, opts->mod_cache);
   if (opts->lazy_std) defer_std_bodies(program);
   for (uint32_t i = 0; i < program->modules.len; i++) {
     if (i < program->user_modules && ms_mod_cache_try_load(&mod_cache, program, i)) continue;
@@ -553,7 +551,7 @@ void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph 
     ms_check_bodies(program, i, i < program->user_modules ? graph->modules[i].source : (MsSpan){0});
     if (i < program->user_modules) ms_mod_cache_save(&mod_cache, program, i, bf, tr, pb, df, of);
   }
-  ms_mod_cache_end(&mod_cache, opts->defer_mod_prune, opts->mod_keep_keys, opts->mod_any_stored);
+  ms_mod_cache_end(&mod_cache, opts->mod_keep_keys, opts->mod_any_stored);
   if (opts->lazy_std) restore_reached(program);
   ms_check_release_rest(program);
   ms_check_flush_pending_bounds(program);

@@ -202,8 +202,6 @@ bool ms_checked_input_finish_check(MsArena *arena, MsCheckedInput *checked, MsIn
       .all_std = checked->all_std,
       .cache = cache,
       .mod_cache = mod_cache.mode != MS_CACHE_OFF ? &mod_cache : NULL,
-      .no_mod_cache = checked->all_std || recover,
-      .defer_mod_prune = true,
       .mod_keep_keys = mod_cache.mode != MS_CACHE_OFF ? &checked->mod_keep_keys : NULL,
       .mod_any_stored = &checked->mod_any_stored,
   };

@@ -350,8 +350,6 @@ typedef struct MsCheckOptions {
   bool all_std;                   /* eagerly check every bundled standard module */
   const struct MsStdCache *cache; /* reuse parsed standard modules; names must be layered over cache's names */
   struct MsCache *mod_cache;      /* optional `.msmod` per-module body-check cache */
-  bool no_mod_cache;              /* disable `.msmod` reads and writes (e.g. editor recovery mode) */
-  bool defer_mod_prune;           /* skip mid-build prune so linking commands prune mod+obj+link together */
   MsStrBuild *mod_keep_keys;      /* optional: packed 32-hex active `.msmod` keys appended on end */
   bool *mod_any_stored;           /* optional: set true when at least one `.msmod` entry was stored */
 } MsCheckOptions;

@@ -1,6 +1,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
+	ascii_alnum, hex_value from "@std/internal/ascii.ms",
 	entity_key from "@std/internal/html_entity_keys.ms",
 	append_utf8 from "@std/internal/utf8.ms",
 )
@@ -233,25 +234,12 @@ fn append_scalar(var out BytesBuilder, rune Int) Void {
 	append_utf8(out, if valid { rune } else { 0xFFFD })
 }
 
-fn is_alnum(c Int) Bool {
-	return (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122)
-}
-
 // The value of `c` as a digit in `radix`, or `NO_DIGIT`.
 fn digit_value(c Int, radix UInt) UInt {
-	value := raw_digit(c).to_uint64() or 99
+	value := hex_value(c).to_uint64() or 99
 	if value < radix { return value }
 
 	return NO_DIGIT
-}
-
-// The value of `c` as a hexadecimal digit, or a negative number when it is none.
-fn raw_digit(c Int) Int {
-	if c >= 48 and c <= 57 { return c - 48 }
-	if c >= 97 and c <= 102 { return c - 87 }
-	if c >= 65 and c <= 70 { return c - 55 }
-
-	return -1
 }
 
 // The first 8 bytes of `data[at..stop]`, padded with `.` (which sorts before every name
@@ -441,7 +429,7 @@ fn name_end(data Bytes, from UInt) UInt {
 	while i < data.length() {
 		c := data.get(i).to_int()
 		i += 1
-		if is_alnum(c) { continue }
+		if ascii_alnum(c) { continue }
 
 		if c != 59 { i -= 1 }
 		break

@@ -2,6 +2,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	DnsKind, DnsRecord from "@std/net/ip.ms",
 
+	hex_lower_char from "@std/internal/ascii.ms",
 	lossy_utf8 from "@std/internal/fs_path.ms",
 	ParsedIp, ip_normalize, ip_parse, ip_text from "@std/internal/net_ip.ms",
 )
@@ -327,11 +328,6 @@ export fn parse_response(msg Bytes, qtype UInt, kind DnsKind) DnsAnswer? {
 	)
 }
 
-fn hex_digit(v UInt) UInt8 {
-	if v < 10 { return (48 + v).to_uint8() or 0 }
-	return (87 + v).to_uint8() or 0
-}
-
 fn reverse_v4(ip ParsedIp) String {
 	var out = BytesBuilder()
 	for k in 0..IPV4_LAST + 1 {
@@ -345,10 +341,10 @@ fn reverse_v6(ip ParsedIp) String {
 	var out = BytesBuilder()
 
 	for k in 0..IPV6_LAST + 1 {
-		v := ip.bytes.get(IPV6_LAST - k).to_uint64()
-		out.append(hex_digit(v % 16))
+		v := ip.bytes.get(IPV6_LAST - k).to_int()
+		out.append(hex_lower_char(v % 16))
 		out.append(46)
-		out.append(hex_digit(v / 16))
+		out.append(hex_lower_char(v / 16))
 		out.append(46)
 	}
 

@@ -30,6 +30,7 @@ static bool lower_module(MsCheckProgram *program, uint32_t entry_module, bool te
 bool ms_backend_passes(MirModule *module, const BackendOptions *options, MirData *data, MsStrBuild *why) {
   const MirPipelineOptions pipeline = {.verify = options->verify, .verify_final = options->verify_final, .checks = !options->unchecked,
                                        .count_ops = options->count_ops};
+  module->inline_leaves = options->cranelift.len != 0;
   return mir_pipeline_prepare(module, &pipeline, why) &&
          (!options->optimize || mir_optimize(module, options->verify, why)) &&
          mir_pipeline_finish(module, &pipeline, data, why);
@@ -133,7 +134,7 @@ static void plan_key(void *ctx, size_t worker, uint32_t u, uint8_t out_key[MS_CA
                           out_key);
   } else if (b->llvm) {
     ms_cli_llvm_mir_cgu_key(b->compiler_id, b->backend_id, b->triple, b->module, b->data, &b->plan->cgus[u],
-                            b->plan->multi, &b->emit, true, b->options->llvm_vectorize, false, b->purity,
+                            b->plan->multi, &b->emit, b->options->llvm_vectorize, b->purity,
                             b->module_src, &b->scratch[worker], out_key);
   } else {
     ms_cli_cl_cgu_key(b->compiler_id, b->backend_id, b->triple, b->module, b->data, &b->plan->cgus[u],

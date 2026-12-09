@@ -26,7 +26,7 @@ typedef struct Pass {
   MsCheckProgram *program;
   MsClassifier *classes;
   const MsFacts *facts;
-  bool method, call_views, look_receiver;
+  bool method, look_receiver;
   MsName self_name;
   const MsExpr *lambda;
   MsBindIdList captures;
@@ -70,7 +70,7 @@ static void view_stmt(void *ctx, const MsStmt *stmt) {
   } else if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME &&
              (stmt->u.bind.value->kind == MS_E_NAME || stmt->u.bind.value->kind == MS_E_MEMBER ||
               is_element(pass, stmt->u.bind.value, &dummy) ||
-              (pass->call_views && (stmt->u.bind.value->kind == MS_E_CALL || ms_own_is_try(stmt->u.bind.value)))) &&
+              stmt->u.bind.value->kind == MS_E_CALL || ms_own_is_try(stmt->u.bind.value)) &&
              !(stmt->u.bind.value->kind == MS_E_MEMBER && ms_facts_use(pass->facts, stmt->u.bind.value->id) == MS_USE_MOVE)) {
     if (ms_own_is_local(pass->facts, stmt->u.bind.pattern->id, &local)) add_view(pass, local, stmt->u.bind.value);
   }
@@ -385,12 +385,15 @@ static void report_lambda(void *ctx, const MsExpr *expr) {
   }
 }
 
-static void mixed_callable(void *ctx, const MsOwnCallable *c) {
-  Pass *pass = ctx;
+static void enter_callable(Pass *pass, const MsOwnCallable *c) {
   pass->method = c->method != NULL;
-  pass->call_views = true;
   pass->look_receiver = c->method != NULL && pass->written != NULL &&
                         ms_own_look_record(pass->program, written_type(pass, c->decl->u.impl.receiver));
+}
+
+static void mixed_callable(void *ctx, const MsOwnCallable *c) {
+  Pass *pass = ctx;
+  enter_callable(pass, c);
   const MsPos pos = c->method != NULL ? c->method->pos : c->decl->pos;
   /* the result type narrows only the fresh/borrowed pair report_mixed names; report_declared reads the rest */
   const Reached reached = reached_by(pass, c->params, c->body, written_type(pass, c->func->result));
@@ -401,10 +404,7 @@ static void mixed_callable(void *ctx, const MsOwnCallable *c) {
 
 static void result_borrow_callable(void *ctx, const MsOwnCallable *c) {
   Pass *pass = ctx;
-  pass->method = c->method != NULL;
-  pass->call_views = true;
-  pass->look_receiver = c->method != NULL && pass->written != NULL &&
-                        ms_own_look_record(pass->program, written_type(pass, c->decl->u.impl.receiver));
+  enter_callable(pass, c);
   if (c->node < pass->facts->node_count) pass->facts->result_borrows[c->node] = declared_mask(pass, c->func, c->method);
 }
 
@@ -442,7 +442,6 @@ void ms_own_result_mixed(MsCheckProgram *program, MsClassifier *classes, MsTy **
                .self_module = m, .self_name = self_name, .written = written[m]};
   for (uint32_t i = 0; i < tree->ndecls; i++) {
     pass.method = false;
-    pass.call_views = true;
     ms_walk_decl(&(MsVisitor){.ctx = &pass, .expr = report_lambda}, tree->decls[i]);
     (void)ms_own_decl_callables(tree->decls[i], MS_OWN_CALL_DEFERRED, mixed_callable, &pass);
   }

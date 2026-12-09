@@ -4,7 +4,9 @@ import (
 	parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
 
+	ascii_hex from "@std/internal/ascii.ms",
 	invalid_input from "@std/internal/errors.ms",
+	utf8_width from "@std/internal/utf8.ms",
 )
 
 /*
@@ -32,15 +34,6 @@ export fn quote(text String) String {
 // pure ASCII.
 export fn quote_ascii(text String) String {
 	return quote_with(text, true)
-}
-
-// Bytes in the UTF-8 encoding of scalar `c`.
-fn encoded_width(c Int) UInt {
-	if c < 128 { return 1 }
-	if c < 2048 { return 2 }
-	if c < 65536 { return 3 }
-
-	return 4
 }
 
 // Whether `c` is written as `\u{..}`: controls, bidi controls, U+2028 and U+2029, and
@@ -72,7 +65,7 @@ fn quote_with(text String, ascii_only Bool) String {
 
 	while i < total {
 		c := text.scalar_at(i)
-		width := encoded_width(c)
+		width := utf8_width(c)
 		escape := quote_escape(c, ascii_only)
 
 		if escape != null {
@@ -100,10 +93,6 @@ fn simple_escape(e Int) Int {
 	return -1
 }
 
-fn is_hex_digit(c Int) Bool {
-	return (c >= 48 and c <= 57) or (c >= 65 and c <= 70) or (c >= 97 and c <= 102)
-}
-
 // The value of a `\u{hex}` escape and where the text continues after it.
 type UnicodeEscape {
 	value Int
@@ -116,7 +105,7 @@ fn unicode_escape(cs List[Int], from, end UInt) UnicodeEscape! {
 	var hex = List[Int]()
 
 	while j < end and cs[j] != 125 {
-		if hex.length() == 6 or not is_hex_digit(cs[j]) {
+		if hex.length() == 6 or not ascii_hex(cs[j]) {
 			return error(invalid_input())
 		}
 

@@ -109,7 +109,7 @@ bool clx_memory_op(ClCx *cx, const MirInst *inst, bool *handled) {
     if (inst->imm.tag == MI_INT) {
       clx_set(cx, inst->res, 0, cl_stack_addr(cx->fb, cl_stack_slot(cx->fb, (uint32_t)inst->imm.i, 4), 0));
     } else {
-      uint32_t bytes = clx_slot_bytes(cx, inst->imm.a);
+      uint32_t bytes = mir_slot_bytes(cx->layouts, inst->imm.a);
       cl_val addr = cl_stack_addr(cx->fb, cl_stack_slot(cx->fb, bytes, 3), 0);
       cl_fill(cx->fb, addr, 0, bytes);
       clx_set(cx, inst->res, 0, addr);

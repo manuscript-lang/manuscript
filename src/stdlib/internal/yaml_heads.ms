@@ -4,6 +4,7 @@
 
 import (
 	count_of from "@std/internal/c_int.ms",
+	utf8_width from "@std/internal/utf8.ms",
 	Context,
 	Flow,
 	NO_ROW,
@@ -17,7 +18,6 @@ import (
 	invalid,
 	source_column,
 	source_line,
-	utf8_width,
 	yaml_invalid,
 	yaml_unsupported from "@std/internal/yaml_base.ms",
 	NodeProps, Slot from "@std/internal/yaml_block_text.ms",

@@ -11,15 +11,7 @@ UTF8_DIVISOR := [1, 1, 64, 4096, 262144]
 
 // Appends the UTF-8 encoding of scalar value `scalar`, which must be at most U+10FFFF.
 export fn append_utf8(var out BytesBuilder, scalar Int) Void {
-	size := if scalar < 0x80 {
-		1
-	} else if scalar < 0x800 {
-		2
-	} else if scalar < 0x10000 {
-		3
-	} else {
-		4
-	}
+	size := utf8_width(scalar)
 	var divisor = UTF8_DIVISOR[size]
 	out.append(to_u8(UTF8_LEAD[size] + scalar / divisor))
 
@@ -27,4 +19,13 @@ export fn append_utf8(var out BytesBuilder, scalar Int) Void {
 		divisor /= 64
 		out.append(to_u8(0x80 + scalar / divisor % 64))
 	}
+}
+
+// The number of bytes in the UTF-8 encoding of `scalar`.
+export fn utf8_width(scalar Int) UInt {
+	if scalar < 0x80 { return 1 }
+	if scalar < 0x800 { return 2 }
+	if scalar < 0x10000 { return 3 }
+
+	return 4
 }

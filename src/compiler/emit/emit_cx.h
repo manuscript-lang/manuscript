@@ -105,7 +105,6 @@ static inline MsSpan emit_leaves(EmitCx *cx, MirTy type) { return mir_leaves(cx-
 static inline MirTy emit_value_type(const EmitCx *cx, MirValue value) { return mir_value_ty(cx->func, value); }
 static inline MsSpan emit_value_leaves(EmitCx *cx, MirValue value) { return emit_leaves(cx, emit_value_type(cx, value)); }
 static inline bool emit_is_indirect(EmitCx *cx, MirTy type) { return mir_type_mem(cx->layouts, type).size > EMIT_DIRECT_BYTES; }
-static inline uint32_t emit_slot_bytes(EmitCx *cx, MirTy type) { return mir_slot_bytes(cx->layouts, type); }
 static inline bool emit_rt_direct(EmitCx *cx, MirTy type) { return mir_rt_direct(cx->module, cx->layouts, type); }
 static inline bool emit_rt_scalar_option(EmitCx *cx, MirTy type) { return mir_rt_scalar_option(cx->layouts, type); }
 static inline bool emit_extern_is_c(const EmitCx *cx, const MirExtern *def) { return mir_extern_is_c(cx->module, def); }

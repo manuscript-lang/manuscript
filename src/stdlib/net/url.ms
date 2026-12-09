@@ -3,12 +3,9 @@ import (
 	panic from "@std/core.ms",
 	JsonValue from "@std/data/json.ms",
 
+	ascii_alnum, ascii_letter, hex_upper_char, hex_value from "@std/internal/ascii.ms",
 	empty,
 	escape,
-	hex_digit,
-	hex_value,
-	is_alnum,
-	is_alpha,
 	last_index,
 	lower_ascii,
 	sequence_width,
@@ -312,11 +309,11 @@ fn valid_address(joined Bytes) Bool {
 }
 
 fn scheme_byte(c Int) Bool {
-	return is_alnum(c) or c == 43 or c == 45 or c == 46
+	return ascii_alnum(c) or c == 43 or c == 45 or c == 46
 }
 
 fn name_byte(c Int) Bool {
-	return is_alnum(c) or c == 45 or c == 46 or c == 95 or c == 126
+	return ascii_alnum(c) or c == 45 or c == 46 or c == 95 or c == 126
 }
 
 // Whether every byte of `data` is a scheme byte (`name` false) or a plain host-name
@@ -335,7 +332,7 @@ fn all_bytes(data Bytes, name Bool) Bool {
 // cannot be re-read as an authority.
 fn reads_back_plain(u Parts) Bool {
 	scheme_ok := (
-		not u.scheme.is_empty() and is_alpha(u.scheme.get(0).to_int())
+		not u.scheme.is_empty() and ascii_letter(u.scheme.get(0).to_int())
 		and all_bytes(u.scheme, false)
 	)
 	split := split_host_port(u.host)
@@ -413,7 +410,7 @@ export fn decode_component(text String) String! {
 export fn encode_component(text String) String {
 	data := text.view_bytes()
 	var first UInt = 0
-	while first < data.length() and is_unreserved(data.get(first).to_int()) {
+	while first < data.length() and name_byte(data.get(first).to_int()) {
 		first += 1
 	}
 	if first == data.length() { return text.clone() }
@@ -425,22 +422,17 @@ export fn encode_component(text String) String {
 		byte := data.get(i)
 		c := byte.to_int()
 
-		if is_unreserved(c) {
+		if name_byte(c) {
 			out.append(byte)
 			continue
 		}
 
 		out.append(37)
-		out.append(hex_digit(c / 16))
-		out.append(hex_digit(c % 16))
+		out.append(hex_upper_char(c / 16))
+		out.append(hex_upper_char(c % 16))
 	}
 
 	return out.build().decode_utf8() or ""
-}
-
-// Whether `c` is a letter, a digit or one of `-._~`, which a component never escapes.
-fn is_unreserved(c Int) Bool {
-	return is_alnum(c) or c == 45 or c == 46 or c == 95 or c == 126
 }
 
 // Encodes query entries as a query string.

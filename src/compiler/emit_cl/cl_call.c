@@ -20,23 +20,23 @@ void clx_frame_areas(ClCx *cx) {
         for (uint32_t arg = 0; arg < inst->nargs; arg++) {
           const uint32_t cb = mir_c_slot_bytes(cx->layouts, def, arg);
           if ((cb != 0 || !mir_rt_direct(cx->module, cx->layouts, def->params[arg].ty)) && share && arg < CLX_SHARED_ARGS) {
-            const uint32_t sz = cb != 0 ? cb : clx_slot_bytes(cx, def->params[arg].ty);
+            const uint32_t sz = cb != 0 ? cb : mir_slot_bytes(cx->layouts, def->params[arg].ty);
             if (sz > shared[arg]) shared[arg] = sz;
           }
         }
         const uint32_t cr = mir_c_slot_bytes(cx->layouts, def, UINT32_MAX);
-        uint32_t rb = cr != 0 ? cr : (!mir_rt_direct(cx->module, cx->layouts, def->ret) ? clx_slot_bytes(cx, def->ret)
+        uint32_t rb = cr != 0 ? cr : (!mir_rt_direct(cx->module, cx->layouts, def->ret) ? mir_slot_bytes(cx->layouts, def->ret)
                                      : (mir_rt_scalar_option(cx->layouts, def->ret) ? 8u : 0u));
         if (rb > area) area = rb;
       } else {
         if (inst->res != MIR_NONE && clx_value_leaves(cx, inst->res).len > 1) {
-          uint32_t rb = clx_slot_bytes(cx, clx_value_type(cx, inst->res));
+          uint32_t rb = mir_slot_bytes(cx->layouts, clx_value_type(cx, inst->res));
           if (rb > area) area = rb;
         }
         for (uint32_t arg = 0; arg < inst->nargs; arg++) {
           const MirTy type = clx_value_type(cx, inst->args[arg]);
           if (clx_is_indirect(cx, type) && share && arg < CLX_SHARED_ARGS) {
-            uint32_t sb = clx_slot_bytes(cx, type);
+            uint32_t sb = mir_slot_bytes(cx->layouts, type);
             if (sb > shared[arg]) shared[arg] = sb;
           }
         }
@@ -102,7 +102,7 @@ static void call_function(ClCx *cx, const MirInst *inst, const cl_val *code, con
   for (uint32_t arg = lead != NULL ? 1 : 0; arg < inst->nargs; arg++) {
     const MirTy type = clx_value_type(cx, inst->args[arg]);
     if (clx_is_indirect(cx, type)) {
-      cl_val slot = clx_arg_slot(cx, inst, arg, clx_slot_bytes(cx, type));
+      cl_val slot = clx_arg_slot(cx, inst, arg, mir_slot_bytes(cx->layouts, type));
       clx_leaves_at(cx, inst->args[arg], slot, false);
       args[count++] = slot;
       continue;
@@ -202,7 +202,7 @@ static bool call_runtime(ClCx *cx, const MirInst *inst) {
   for (uint32_t arg = first; arg < inst->nargs; arg++) {
     const MirTy type = def->params[arg].ty;
     if (!mir_rt_direct(cx->module, cx->layouts, type)) {
-      cl_val slot = clx_arg_slot(cx, inst, arg, clx_slot_bytes(cx, type));
+      cl_val slot = clx_arg_slot(cx, inst, arg, mir_slot_bytes(cx->layouts, type));
       clx_leaves_at(cx, inst->args[arg], slot, false);
       args[count++] = slot;
     } else if (type == MIR_PTR) {
@@ -446,7 +446,7 @@ bool clx_iface_op(ClCx *cx, const MirInst *inst, bool *handled) {
     cl_val table = {0};
     if (!vtable_word(cx, inst->imm.a, &table)) return false;
     uint32_t tag = framed ? TAG_VIEW : (inst->op == MOP_IfaceNew ? TAG_OWNED : TAG_BOX);
-    cl_val object = framed ? cl_stack_addr(cx->fb, cl_stack_slot(cx->fb, clx_slot_bytes(cx, type), 3), 0)
+    cl_val object = framed ? cl_stack_addr(cx->fb, cl_stack_slot(cx->fb, mir_slot_bytes(cx->layouts, type), 3), 0)
                            : clx_alloc(cx, mir_type_mem(cx->layouts, type).size);
     clx_set(cx, inst->res, 0, object);
     if (clx_leaves(cx, type).len > 0) clx_leaves_at(cx, inst->args[0], object, false);
