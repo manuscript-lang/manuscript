@@ -532,14 +532,10 @@ fn CalendarDate.days_between(other CalendarDate) Int {
 // Returns the date `days` days after this one (`days` may be negative). Returns
 // `ERANGE` if the result falls outside `0001-01-01` through `9999-12-31`.
 fn CalendarDate.add_days(days Int) CalendarDate! {
-	if days < -3652059 or days > 3652059 {
-		return error(Error("date out of range", kind: "ERANGE"))
-	}
+	if days < -3652059 or days > 3652059 { return error(date_out_of_range()) }
 
 	target := days_from_civil(self.year, self.month, self.day) + days
-	if target < -719162 or target > 2932896 {
-		return error(Error("date out of range", kind: "ERANGE"))
-	}
+	if target < -719162 or target > 2932896 { return error(date_out_of_range()) }
 
 	return ok(civil_from_days(target))
 }
@@ -548,14 +544,10 @@ fn CalendarDate.add_days(days Int) CalendarDate! {
 // the day to the last day of the target month (e.g. Jan 31 + 1 month is Feb 28/29).
 // Returns `ERANGE` if the result falls outside years 1 through 9999.
 fn CalendarDate.add_months(months Int) CalendarDate! {
-	if months < -120000 or months > 120000 {
-		return error(Error("date out of range", kind: "ERANGE"))
-	}
+	if months < -120000 or months > 120000 { return error(date_out_of_range()) }
 
 	total := (self.year - 1) * 12 + (self.month - 1) + months
-	if total < 0 or total > 119987 {
-		return error(Error("date out of range", kind: "ERANGE"))
-	}
+	if total < 0 or total > 119987 { return error(date_out_of_range()) }
 
 	year := total / 12 + 1
 	month := total % 12 + 1
@@ -567,14 +559,10 @@ fn CalendarDate.add_months(months Int) CalendarDate! {
 // Feb 29 to Feb 28 in non-leap years. Returns `ERANGE` if the result falls outside
 // years 1 through 9999.
 fn CalendarDate.add_years(years Int) CalendarDate! {
-	if years < -10000 or years > 10000 {
-		return error(Error("date out of range", kind: "ERANGE"))
-	}
+	if years < -10000 or years > 10000 { return error(date_out_of_range()) }
 
 	year := self.year + years
-	if year < 1 or year > 9999 {
-		return error(Error("date out of range", kind: "ERANGE"))
-	}
+	if year < 1 or year > 9999 { return error(date_out_of_range()) }
 
 	day := self.day.min(days_in_month(year, self.month))
 	return ok(CalendarDate(year: year, month: self.month, day: day))
@@ -599,6 +587,10 @@ fn CalendarDate.to_timestamp(zone String = "UTC") Timestamp! {
 	return from_calendar(
 		CalendarFields(year: self.year, month: self.month, day: self.day), zone
 	)
+}
+
+fn date_out_of_range() Error {
+	return Error("date out of range", kind: "ERANGE")
 }
 
 // Validates and constructs a Gregorian `CalendarDate` for years 1 through 9999.
