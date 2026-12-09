@@ -66,6 +66,23 @@ fn jpeg_quant_table(data Bytes, at, precision Int) List[Int]! {
 	return ok(table)
 }
 
+// Whether `marker` stands alone, with no length or body: TEM, RSTn and the padding 0.
+fn is_standalone_marker(marker Int) Bool {
+	return marker == 1 or (marker >= 208 and marker <= 215) or marker == 0
+}
+
+// The length of the segment whose length field is at `at`, checked against the data.
+fn segment_length(data Bytes, at Int) Int! {
+	if at + 2 > data.length() { return error(bad("truncated JPEG segment")) }
+
+	length := be16(data, at)
+	if length < 2 or at + length > data.length() {
+		return error(bad("truncated JPEG segment"))
+	}
+
+	return ok(length)
+}
+
 // What the segments read so far define.
 type JpegDecoder {
 	quants List[List[Int]]
@@ -418,23 +435,6 @@ fn var JpegDecoder.read_scan(data Bytes, body, end, length Int) Int! {
 	self.decode_units(data, bits, head, units, across)?
 	self.have_scan = true
 	return ok(scan_end(data, bits.pos))
-}
-
-// Whether `marker` stands alone, with no length or body: TEM, RSTn and the padding 0.
-fn is_standalone_marker(marker Int) Bool {
-	return marker == 1 or (marker >= 208 and marker <= 215) or marker == 0
-}
-
-// The length of the segment whose length field is at `at`, checked against the data.
-fn segment_length(data Bytes, at Int) Int! {
-	if at + 2 > data.length() { return error(bad("truncated JPEG segment")) }
-
-	length := be16(data, at)
-	if length < 2 or at + length > data.length() {
-		return error(bad("truncated JPEG segment"))
-	}
-
-	return ok(length)
 }
 
 // Handles the segment of `marker` whose length field is at `at`; returns where the next

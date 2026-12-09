@@ -197,9 +197,11 @@ fn pax_header_name(name Bytes) Bytes {
 		k -= 1
 	}
 
-	dir := if slash < name.length() { name.view(
-		0, slash + 1
-	).clone() } else { Bytes([]) }
+	dir := if slash < name.length() {
+		name.view(0, slash + 1).clone()
+	} else {
+		Bytes([])
+	}
 	file := if slash < name.length() {
 		name.view(slash + 1, name.length()).clone()
 	} else {
