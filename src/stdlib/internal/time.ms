@@ -198,18 +198,18 @@ export fn time_wall_clock_now() Timestamp {
 
 // ---- civil calendar math (Howard Hinnant) ----
 
-fn floor_div(a, b Int) Int {
+export fn floor_div(a, b Int) Int {
 	q := a / b
 	if a % b != 0 and (a < 0) != (b < 0) { return q - 1 }
 
 	return q
 }
 
-fn floor_mod(a, b Int) Int {
+export fn floor_mod(a, b Int) Int {
 	return a - floor_div(a, b) * b
 }
 
-fn is_leap(year Int) Bool {
+export fn is_leap(year Int) Bool {
 	return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
 }
 
@@ -220,7 +220,7 @@ fn days_in_month(year, month Int) Int {
 	return 31
 }
 
-fn days_from_civil(year, month, day Int) Int {
+export fn days_from_civil(year, month, day Int) Int {
 	y := if month <= 2 { year - 1 } else { year }
 	era := floor_div(y, 400)
 	yoe := y - era * 400
