@@ -124,54 +124,63 @@ fn classify_test_output(absolute, build_type, stderr String) List[String] {
 	return lines
 }
 
+// A path as an absolute one: those that already are (a leading `/`, or a drive colon)
+// stay.
+fn absolute_path(root, f String) String {
+	if f.starts_with("/") or f.contains(":") { return f.clone() }
+	return f"{root}/{f}"
+}
+
+// The lines for a file with tests: the leaking tests of one `ms test --verbose` run.
+fn sweep_tests(ms, absolute, build_type String) List[String] {
+	out := run(
+		ms.clone(),
+		["test", absolute.clone(), "--verbose", "--build-type", build_type.clone()],
+		RunOptions(timeout: seconds(600), env: {"MS_UNDER_TEST": ms.clone()})
+	).wait()
+	if out.is_error() { return [] }
+
+	stderr := out.get().stderr.decode_utf8() or ""
+	return classify_test_output(absolute, build_type, stderr)
+}
+
+// The lines for a program: `swept` once it reported its live blocks, then a leak
+// report.
+fn sweep_program(ms, absolute, build_type String) List[String] {
+	out := run(
+		ms.clone(), ["run", absolute.clone(), "--build-type", build_type.clone()],
+		RunOptions(timeout: seconds(60))
+	).wait()
+	if out.is_error() { return [] }
+
+	counts := live_blocks(out.get().stderr.decode_utf8() or "")
+	if counts.is_empty() { return [] }
+
+	var lines = ["swept"]
+	total := counts.fold(0, fn(a, b Int) Int => a + b)
+	if total != 0 {
+		lines.append(f"leak: {absolute} ({build_type}) left {total} live blocks")
+	}
+	return lines
+}
+
 // Sweeps `files` for one `build_type` and returns one line per swept program (`swept`),
 // followed by one report per leak that starts with `leak:`.
 fn sweep(ms, root, build_type String, files List[String]) List[String] {
 	var lines = List[String]()
 
 	for f in files {
-		absolute := if f.starts_with(
-			"/"
-		) or f.contains(":") { f.clone() } else { f"{root}/{f}" }
+		absolute := absolute_path(root, f)
 		raw_bytes := read_file(absolute.clone()).wait()
 		if raw_bytes.is_error() { continue }
 
 		source := raw_bytes.get().decode_utf8() or ""
-
-		if has_tests(source) {
-			if out := run(
-				ms.clone(),
-				[
-					"test", absolute.clone(), "--verbose", "--build-type",
-					build_type.clone()
-				],
-				RunOptions(
-					timeout: seconds(600), env: {"MS_UNDER_TEST": ms.clone()}
-				),
-			).wait() {
-				stderr := out.stderr.decode_utf8() or ""
-				lines.extend(classify_test_output(absolute, build_type, stderr))
-			}
-
-			continue
+		found := if has_tests(source) {
+			sweep_tests(ms, absolute, build_type)
+		} else {
+			sweep_program(ms, absolute, build_type)
 		}
-
-		if out := run(
-			ms.clone(), ["run", absolute.clone(), "--build-type", build_type.clone()],
-			RunOptions(timeout: seconds(60))
-		).wait() {
-			counts := live_blocks(out.stderr.decode_utf8() or "")
-			if counts.is_empty() { continue }
-
-			lines.append("swept")
-
-			total := counts.fold(0, fn(a, b Int) Int => a + b)
-			if total != 0 {
-				lines.append(
-					f"leak: {absolute} ({build_type}) left {total} live blocks"
-				)
-			}
-		}
+		lines.extend(found)
 	}
 
 	return lines

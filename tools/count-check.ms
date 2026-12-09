@@ -1,3 +1,8 @@
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
+// ms: allow_effect std.console.write
+// ms: allow_effect std.process.run
+
 // Ownership count gate (`make count-check`): runs the programs of
 // tests/checks/ownership-counts in Debug and Release against the counting runtime
 // (`cmake --preset stats`) and compares what they report with the `// expect-debug:`
@@ -30,6 +35,98 @@ fn after(text, prefix String) List[String] {
 	return found
 }
 
+// What the gate counted so far.
+type Tally {
+	checked, failures Int
+}
+
+fn say(move text String) Void {
+	void stdout().write(text)
+}
+
+// The fixtures to check: the arguments, else every program of the counts directory.
+fn fixtures() List[String] {
+	var files = arguments().map(f => f.clone())
+	if not files.is_empty() { return files }
+
+	for f in glob("tests/checks/ownership-counts", GlobOptions(patterns: ["*.ms"])).get_or(
+		[]
+	) {
+		files.append(f"tests/checks/ownership-counts/{f.path}")
+	}
+	return files
+}
+
+// The `key=value` pairs of the `// expect-<build>:` headers of `source` that the
+// runtime's counts line `counts` lacks.
+fn check_counts(var tally Tally, f, build, source, counts String) Void {
+	have := counts.split(" ")
+
+	for header in after(source, f"// expect-{build}: ") {
+		for pair in header.split(" ") {
+			if pair == "" { continue }
+
+			tally.checked += 1
+			if have.contains(pair) { continue }
+
+			tally.failures += 1
+			say(f"count: {f} ({build}) wants {pair}; runtime reported: {counts}\n")
+		}
+	}
+}
+
+// One fixture in one build: it must exit zero, leak nothing and meet its headers.
+fn check_build(var tally Tally, ms, root, f, source, build String) Void {
+	ran := run(ms.clone(), ["run", f"{root}/{f}", "--build-type", build.clone()]).wait()
+	tally.checked += 1
+
+	if ran.is_error() {
+		tally.failures += 1
+
+		cause := ran.err().message.clone()
+		say(
+			f"run: {f} ({build}) could not run {ms}: {cause}; check MS and the fixture's process/output limits\n"
+		)
+		return
+	}
+
+	child := ran.get()
+	out := child.stdout.decode_utf8() or ""
+	err := child.stderr.decode_utf8() or ""
+
+	if child.exit_code != 0 {
+		tally.failures += 1
+		say(
+			f"exit: {f} ({build}) exited {child.exit_code}; fix the fixture failure\n{err}"
+		)
+		return
+	}
+
+	counts := after(err, "ms-rt counts: ")
+	live := after(err, "ms-rt live blocks at exit: ")
+
+	if live.is_empty() or live[0] != "0" {
+		tally.failures += 1
+
+		shown := if not live.is_empty() { live[0].clone() } else { "an unreported number of" }
+		print(f"leak: {f} ({build}) left {shown} live blocks")
+	}
+
+	check_counts(
+		tally, f, build, source, if counts.is_empty() { "" } else { counts[0].clone() }
+	)
+
+	expected_out := after(source, "// expect-stdout: ")
+	if expected_out.is_empty() { return }
+
+	tally.checked += 1
+
+	if out.trim_end() != expected_out.join("\n") {
+		tally.failures += 1
+		print(f"stdout: {f} ({build}) differs:\n{out}")
+	}
+}
+
 fn main() Int {
 	code := use_stats_runtime()
 	if code != 0 { return code }
@@ -41,118 +138,29 @@ fn main() Int {
 	void set_environment("MS_THREADS", "1").get()
 
 	root := working_directory().get()
-	var files = arguments().map(f => f.clone())
-	if files.is_empty() {
-		for f in glob("tests/checks/ownership-counts", GlobOptions(patterns: ["*.ms"])).get_or(
-			[]
-		) {
-			files.append(f"tests/checks/ownership-counts/{f.path}")
-		}
-	}
-
+	files := fixtures()
 	ms := tool_ms(root.clone())
 	scratch := temporary("ms-counts-").get()
 	void change_directory(scratch.path()).get()
 
-	var failures = 0
-	var checked = 0
+	var tally = Tally(checked: 0, failures: 0)
 
 	for f in files {
 		source := read_file(f"{root}/{f}").wait().get().decode_utf8() or ""
-		expected_out := after(source, "// expect-stdout: ")
-
 		for build in ["debug", "release"] {
-			ran := run(
-				ms.clone(), ["run", f"{root}/{f}", "--build-type", build.clone()]
-			).wait()
-			checked += 1
-
-			if ran.is_error() {
-				failures += 1
-
-				cause := ran.err().message.clone()
-				(
-					stdout()
-					.write(
-						f"run: {f} ({build}) could not run {ms}: {cause}; check MS and the fixture's process/output limits\n"
-					)
-					.get()
-				)
-				continue
-			}
-
-			child := ran.get()
-			out := child.stdout.decode_utf8() or ""
-			err := child.stderr.decode_utf8() or ""
-
-			if child.exit_code != 0 {
-				failures += 1
-				(
-					stdout()
-					.write(
-						f"exit: {f} ({build}) exited {child.exit_code}; fix the fixture failure\n{err}"
-					)
-					.get()
-				)
-				continue
-			}
-
-			counts := after(err, "ms-rt counts: ")
-			live := after(err, "ms-rt live blocks at exit: ")
-
-			if live.is_empty() or live[0] != "0" {
-				failures += 1
-
-				shown := if not live.is_empty() { live[0].clone() } else { "an unreported number of" }
-				print(f"leak: {f} ({build}) left {shown} live blocks")
-			}
-
-			var have = List[String]()
-			if not counts.is_empty() {
-				have = counts[0].split(" ").clone()
-			}
-
-			for header in after(source, f"// expect-{build}: ") {
-				for pair in header.split(" ") {
-					if pair == "" { continue }
-
-					checked += 1
-
-					want := pair.clone()
-
-					if not have.contains(want) {
-						failures += 1
-						(
-							stdout()
-							.write(
-								f"count: {f} ({build}) wants {want}; runtime reported: {counts.join(" ")}\n"
-							)
-							.get()
-						)
-					}
-				}
-			}
-
-			if not expected_out.is_empty() {
-				checked += 1
-
-				if out.trim_end() != expected_out.join("\n") {
-					failures += 1
-					print(f"stdout: {f} ({build}) differs:\n{out}")
-				}
-			}
+			check_build(tally, ms, root, f, source, build)
 		}
 	}
 
 	void change_directory(root).get()
-	print(f"checked {checked} expectations, {failures} failing")
+	print(f"checked {tally.checked} expectations, {tally.failures} failing")
 
-	if checked == 0 {
+	if tally.checked == 0 {
 		print("no expectations ran")
 		return 1
 	}
 
-	if failures > 0 { return 1 }
+	if tally.failures > 0 { return 1 }
 
 	return 0
 }
