@@ -15,7 +15,7 @@ extern type Rec {
 	a Int64
 	inner Inner
 	flag Bool
-	small[3]Int16
+	small Array[Int16, 3]
 	next Ptr[Rec]?
 }
 
