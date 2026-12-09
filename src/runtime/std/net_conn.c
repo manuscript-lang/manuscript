@@ -181,7 +181,7 @@ static void release_socket(MsNetCore *c) {
   const uint64_t token = c->close_token;
   c->close_token = 0;
   ms_spin_unlock(&c->lock);
-  if (token != 0) ms_token_post_remote(token, 1);
+  if (token != 0) ms_token_post_remote(token);
 }
 bool ms_net_core_enter(MsNetCore *c) {
   atomic_fetch_add(&c->references, 1);
@@ -208,17 +208,15 @@ void ms_net_core_close(MsNetCore *c, bool wait) {
   if (first) c->close_token = token;
   ms_spin_unlock(&c->lock);
   if (!first) {
-    if (token != 0) (void)ms_token_free(token);
+    if (token != 0) ms_token_free(token);
     return;
   }
   wake_waiters(c);
   atomic_fetch_add(&c->references, 1);
   if (atomic_load(&c->users) == 0) release_socket(c);
   if (token != 0) {
-    uint64_t value = 0;
-    uint32_t result = 0;
-    (void)ms_token_park(token, -1, &value, &result);
-    (void)ms_token_free(token);
+    (void)ms_token_park(token, -1);
+    ms_token_free(token);
   }
   ms_net_core_unref(c);
 }
@@ -357,7 +355,7 @@ static void turn_give(MsNetCore *c) {
   else
     c->writers = next->next;
   ms_spin_unlock(&c->lock);
-  if (token != 0) ms_token_post_remote(token, 1);
+  if (token != 0) ms_token_post_remote(token);
 }
 static int turn_take(MsNetCore *c, int64_t deadline) {
   ms_spin_lock(&c->lock);
@@ -371,9 +369,7 @@ static int turn_take(MsNetCore *c, int64_t deadline) {
   while (*end != NULL) end = &(*end)->next;
   *end = &me;
   ms_spin_unlock(&c->lock);
-  uint64_t value = 0;
-  uint32_t result = 0;
-  (void)ms_token_park_at(me.token, deadline, &value, &result);
+  const uint32_t result = ms_token_park_at(me.token, deadline);
   if (result != 0) {
     ms_spin_lock(&c->lock);
     Turn **at = &c->writers;
@@ -383,7 +379,7 @@ static int turn_take(MsNetCore *c, int64_t deadline) {
     ms_spin_unlock(&c->lock);
     if (!queued) turn_give(c);
   }
-  (void)ms_token_free(me.token);
+  ms_token_free(me.token);
   return result == 0 ? 0 : ((result & MS_WAIT_CANCELLED) != 0 ? MS_NET_CANCELLED : MS_NET_TIMED_OUT);
 }
 static int64_t write_once(MsNetCore *c, MsSpan data, bool shutting, bool *reads) {

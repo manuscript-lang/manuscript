@@ -108,7 +108,7 @@ static void transfer_unref(MsCurlTransfer *t) {
 }
 static void wake(MsCurlTransfer *t) {
   if (t->waiter != 0)
-    ms_token_post_remote(t->waiter, 1);
+    ms_token_post_remote(t->waiter);
   else if (t->plain_waiter)
     uv_cond_signal(&t->cond);
 }
@@ -519,12 +519,10 @@ static bool wait_change(MsCurlTransfer *t) {
     if (tok != 0) {
       t->waiter = tok;
       uv_mutex_unlock(&t->lock);
-      uint64_t v = 0;
-      uint32_t r = 0;
-      (void)ms_token_park(tok, -1, &v, &r);
+      const uint32_t r = ms_token_park(tok, -1);
       uv_mutex_lock(&t->lock);
       t->waiter = 0;
-      (void)ms_token_free(tok);
+      ms_token_free(tok);
       return (r & MS_WAIT_CANCELLED) != 0;
     }
   }

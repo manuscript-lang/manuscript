@@ -355,7 +355,7 @@ bool ms_park_drain_mail(MsSched *sched) {
   while (mail != NULL) {
     MsMail *const next = mail->next;
     if (mail->kind == MS_MAIL_TOKEN) {
-      ms_token_post(mail->a, mail->b);
+      ms_token_post(mail->a);
       ms_free(mail);
     } else if (mail->kind == MS_MAIL_STOP) {
       ms_sched_stop((uint8_t)mail->a);
@@ -542,9 +542,8 @@ uint64_t ms_token_new(uint32_t flags) {
   return (uint64_t)sched->isolate << MS_TOKEN_ISOLATE_SHIFT | (uint64_t)token->generation << 32 | (uint64_t)(index + 1);
 }
 
-static bool prk_take_post(MsToken *token, uint64_t *value) {
+static bool prk_take_post(MsToken *token) {
   if (!token->has_post) return false;
-  if (value != NULL) *value = token->value;
   token->has_post = false;
   return true;
 }
@@ -558,38 +557,30 @@ static bool prk_watch_begin(const MsTask *task, uint64_t word, bool *watched) {
   return false;
 }
 
-MsTokenStatus ms_token_park_at(uint64_t id, int64_t at_ns, uint64_t *value, uint32_t *result) {
+uint32_t ms_token_park_at(uint64_t id, int64_t at_ns) {
   MsSched *const sched = ms_sched();
   MsTask *const task = ms_task_running();
   MsToken *token = prk_token_find(sched, id);
-  if (token == NULL) return MS_TOKEN_NO_SUCH_TOKEN;
-  *result = 0;
-  if (prk_take_post(token, value)) return MS_TOKEN_OK;
-  if (ms_cancel_flag() != 0 || ms_stats_park()) {
-    *result = MS_WAIT_CANCELLED;
-    return MS_TOKEN_OK;
-  }
-  if (token->waiter != 0) return MS_TOKEN_BUSY;
+  if (token == NULL) return MS_WAIT_FAILED;
+  if (prk_take_post(token)) return 0;
+  if (ms_cancel_flag() != 0 || ms_stats_park()) return MS_WAIT_CANCELLED;
+  if (token->waiter != 0) return MS_WAIT_FAILED;
   bool watched = false;
-  if (prk_watch_begin(task, id, &watched)) {
-    *result = MS_WAIT_CANCELLED;
-    return MS_TOKEN_OK;
-  }
+  if (prk_watch_begin(task, id, &watched)) return MS_WAIT_CANCELLED;
   token->waiter = task->handle;
   task->wait_token = id;
   task->wait_events = 0;
   ms_park_set_deadline(sched, task, at_ns);
   task->state = MS_STATE_WAITING;
   ms_task_switch_away(sched);
-  *result = task->wait_result;
+  const uint32_t result = task->wait_result;
   token = prk_token_find(sched, id);
-  if (*result == 0 && (token == NULL || !prk_take_post(token, value))) return MS_TOKEN_NO_SUCH_TOKEN;
-  if (watched && ms_group_park_end()) *result = MS_WAIT_CANCELLED;
-  return MS_TOKEN_OK;
+  if (result == 0 && (token == NULL || !prk_take_post(token))) return MS_WAIT_FAILED;
+  return watched && ms_group_park_end() ? MS_WAIT_CANCELLED : result;
 }
 
-MsTokenStatus ms_token_park(uint64_t id, int64_t timeout_ns, uint64_t *value, uint32_t *result) {
-  return ms_token_park_at(id, ms_sched_deadline_after(timeout_ns), value, result);
+uint32_t ms_token_park(uint64_t id, int64_t timeout_ns) {
+  return ms_token_park_at(id, ms_sched_deadline_after(timeout_ns));
 }
 
 uint64_t ms_task_wait_word(void) { return PRK_WORD_TASK | ms_task_running()->handle; }
@@ -612,7 +603,7 @@ uint32_t ms_task_park_word(int64_t at_ns, bool remote) {
   return watched && ms_group_park_end() ? MS_WAIT_CANCELLED : result;
 }
 
-void ms_token_post(uint64_t id, uint64_t value) {
+void ms_token_post(uint64_t id) {
   MsSched *const sched = ms_sched();
   (void)ms_task_running();
   if ((id & PRK_WORD_TASK) != 0) {
@@ -623,27 +614,24 @@ void ms_token_post(uint64_t id, uint64_t value) {
   MsToken *const token = prk_token_find(sched, id);
   if (token == NULL || token->has_post) return;
   token->has_post = true;
-  token->value = value;
   if (token->waiter != 0) {
     MsTask *const waiter = ms_task_lookup(sched, token->waiter);
     if (waiter != NULL) ms_park_wake(sched, waiter, 0);
   }
 }
 
-MsTokenStatus ms_token_free(uint64_t id) {
+void ms_token_free(uint64_t id) {
   MsSched *const sched = ms_sched_if_any();
-  if (sched == NULL) return MS_TOKEN_OK;
+  if (sched == NULL) return;
   (void)ms_task_running();
   MsToken *const token = prk_token_find(sched, id);
-  if (token == NULL) return MS_TOKEN_OK;
-  if (token->waiter != 0) return MS_TOKEN_WAITED_ON;
+  if (token == NULL || token->waiter != 0) return;
   token->live = false;
   token->has_post = false;
   if (token->remote) sched->remote_tokens--;
   token->remote = false;
   if (token->generation < MS_TOKEN_GENERATION_MASK)
     ms_index_list_push(&sched->free_tokens, (uint32_t)((id & 0xffffffffu) - 1));
-  return MS_TOKEN_OK;
 }
 
 void ms_token_free_all(MsSched *sched) {

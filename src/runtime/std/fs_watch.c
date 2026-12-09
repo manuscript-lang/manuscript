@@ -33,18 +33,16 @@ typedef struct MsFsWatcher {
 static void watcher_wake(MsFsWatcher *w) {
   if (w->lock_ready) {
     uv_mutex_lock(&w->lock);
-    if (w->token != 0) ms_token_post_remote(w->token, 1);
+    if (w->token != 0) ms_token_post_remote(w->token);
     uv_mutex_unlock(&w->lock);
   }
 }
 static bool watcher_wait(MsFsWatcher *w, uint64_t tok, int64_t to, uint32_t *res) {
-  uint64_t v = 0;
-  *res = 0;
-  (void)ms_token_park(tok, to, &v, res);
+  *res = ms_token_park(tok, to);
   uv_mutex_lock(&w->lock);
   w->token = 0;
   uv_mutex_unlock(&w->lock);
-  (void)ms_token_free(tok);
+  ms_token_free(tok);
   return (*res & MS_WAIT_CANCELLED) == 0;
 }
 static void set_terminal(MsFsWatcher *w, uint8_t st, const char *txt) {
@@ -449,7 +447,7 @@ uint8_t msstd_fs_watch_next(MsObj *handle, MsList *out, MsString *err) {
       uv_mutex_lock(&w->lock);
       w->token = 0;
       uv_mutex_unlock(&w->lock);
-      (void)ms_token_free(tok);
+      ms_token_free(tok);
       if (lim) ms_fail_status(&fail, MS_STATUS_TIMED_OUT);
       return ms_fail_finish(&fail, err);
     }

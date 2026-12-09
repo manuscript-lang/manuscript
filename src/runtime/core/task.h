@@ -41,13 +41,6 @@ typedef enum MsTaskStatus {
   MS_TASK_STACK_OVERFLOW,
 } MsTaskStatus;
 
-typedef enum MsTokenStatus {
-  MS_TOKEN_OK = 0,
-  MS_TOKEN_NO_SUCH_TOKEN,
-  MS_TOKEN_BUSY,
-  MS_TOKEN_WAITED_ON,
-} MsTokenStatus;
-
 /* ---- scheduler ---- */
 
 void ms_sched_set_hooks(const MsSchedHooks *hooks, const MsPollOps *poll) MS_NONNULL;
@@ -121,10 +114,12 @@ void ms_task_publish_limit(void);
 uint64_t ms_task_wait_word(void);
 uint32_t ms_task_park_word(int64_t at_ns, bool remote);
 uint64_t ms_token_new(uint32_t flags);
-MsTokenStatus ms_token_park_at(uint64_t id, int64_t at_ns, uint64_t *value, uint32_t *result) MS_NONNULL_ARGS(4);
-MsTokenStatus ms_token_park(uint64_t id, int64_t timeout_ns, uint64_t *value, uint32_t *result) MS_NONNULL_ARGS(4);
-void ms_token_post(uint64_t id, uint64_t value);
-MsTokenStatus ms_token_free(uint64_t id);
+/* Parks until the token is posted, the deadline passes or the task is cancelled: the MS_WAIT_* bits of the wake (0
+ * for a post), or MS_WAIT_FAILED for a token that is gone or already has a waiter. */
+uint32_t ms_token_park_at(uint64_t id, int64_t at_ns);
+uint32_t ms_token_park(uint64_t id, int64_t timeout_ns);
+void ms_token_post(uint64_t id);
+void ms_token_free(uint64_t id);
 
 /* ---- exported task ABI ---- */
 

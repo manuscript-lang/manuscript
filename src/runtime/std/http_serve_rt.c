@@ -195,7 +195,7 @@ static void take_entry(void *arg) {
       from->listed[i] = from->listed[from->count];
       from->listed[i]->listed_at = i;
     }
-    if (wtok != 0) ms_token_post_remote(wtok, 0);
+    if (wtok != 0) ms_token_post_remote(wtok);
   }
   atomic_store(&from->waiting, from->count);
   ms_spin_unlock(&from->lock);
@@ -325,7 +325,7 @@ static void worker_notify(ServeWorker *w) {
   if (w->closer != 0) {
     const uint64_t c = w->closer;
     w->closer = 0;
-    ms_token_post(c, 0);
+    ms_token_post(c);
   }
 }
 static void conn_task(void *arg) {
@@ -765,9 +765,7 @@ int32_t ms_serve_rt_token_park_at(uint64_t token, int64_t deadline_ns) {
     const int64_t l = deadline_ns - ms_sched_now();
     t = l > 0 ? l : 0;
   }
-  uint64_t v = 0;
-  uint32_t r = 0;
-  (void)ms_token_park(token, t, &v, &r);
+  const uint32_t r = ms_token_park(token, t);
   if ((r & MS_WAIT_CANCELLED) != 0) return 2;
   return (r & MS_WAIT_TIMEOUT) != 0 ? 1 : 0;
 }

@@ -129,13 +129,13 @@ bool ms_net_on_loop_thread(void) {
 /* An op is shared by its poster and the loop; the last of the two frees it. */
 static void op_unref(MsNetOp *op) {
   if (atomic_fetch_sub(&op->references, 1) != 1) return;
-  if (op->token != 0) (void)ms_token_free(op->token);
+  if (op->token != 0) ms_token_free(op->token);
   ms_free(op);
 }
 void ms_net_op_done(MsNetOp *op, int status) {
   op->status = status;
   if (op->token != 0)
-    ms_token_post_remote(op->token, 1);
+    ms_token_post_remote(op->token);
   else if (op->sem != NULL)
     uv_sem_post(op->sem);
   op_unref(op);
@@ -225,11 +225,8 @@ void ms_net_run_sync(MsNetOp *op) {
     op->token = ms_token_new(MS_TOKEN_REMOTE);
     if (op->token != 0) {
       enqueue(op);
-      uint64_t v = 0;
-      uint32_t r = 0;
       ms_shield_enter();
-      while (ms_token_park(op->token, -1, &v, &r) == MS_TOKEN_OK && r != 0) {
-      }
+      for (uint32_t r = 1; r != 0 && r != MS_WAIT_FAILED;) r = ms_token_park(op->token, -1);
       ms_shield_exit();
       op_unref(op);
       return;

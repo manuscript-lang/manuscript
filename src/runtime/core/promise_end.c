@@ -129,7 +129,7 @@ uint32_t promise_park_on(MsPromise id, int64_t at_ns) {
   if (after >= 0 && promise_table.hot.ptr[after].token == word)
     promise_table.hot.ptr[after].token = earlier == word ? 0 : earlier;
   else if (earlier != 0 && earlier != word)
-    ms_token_post(earlier, 1);
+    ms_token_post(earlier);
   return result;
 }
 
@@ -260,7 +260,7 @@ void promise_post_watches(size_t row) {
   for (size_t i = 0; i < promise_table.watches.len; i++) {
     const Watch watch = promise_table.watches.ptr[i];
     if (watch.row == row && watch.generation == hot->generation)
-      ms_token_post_remote(watch.token, 0);
+      ms_token_post_remote(watch.token);
     else
       promise_table.watches.ptr[kept++] = watch;
   }
@@ -308,11 +308,8 @@ struct PremAsk {
 };
 
 static void prem_shielded_park(uint64_t token) {
-  uint64_t value = 0;
-  uint32_t result = 0;
   ms_shield_enter();
-  while (ms_token_park(token, -1, &value, &result) == MS_TOKEN_OK && result != 0) {
-  }
+  for (uint32_t result = 1; result != 0 && result != MS_WAIT_FAILED;) result = ms_token_park(token, -1);
   ms_shield_exit();
 }
 
@@ -324,11 +321,11 @@ static bool prem_ask_owner(PremAsk *ask) {
   *mail = (MsMail){.kind = MS_MAIL_PROMISE, .a = MS_MAIL_ASK, .b = (uint64_t)ask->id, .p = ask};
   if (!ms_isolate_post(owner, mail)) {
     ms_free(mail);
-    (void)ms_token_free(ask->token);
+    ms_token_free(ask->token);
     return false;
   }
   prem_shielded_park(ask->token);
-  (void)ms_token_free(ask->token);
+  ms_token_free(ask->token);
   return true;
 }
 
@@ -403,22 +400,20 @@ int64_t ms_remote_wait(MsPromise id, int64_t timeout_ns) {
                    .argument = (int64_t)watch,
                    .answer = MS_PROMISE_CLOSED};
     if (!prem_ask_owner(&ask)) {
-      (void)ms_token_free(watch);
+      ms_token_free(watch);
       return MS_PROMISE_CLOSED;
     }
     if (ask.answer >= 0) {
-      (void)ms_token_free(watch);
+      ms_token_free(watch);
       return ask.answer;
     }
-    uint64_t value = 0;
-    uint32_t result = 0;
-    const MsTokenStatus status = ms_token_park_at(watch, deadline, &value, &result);
-    (void)ms_token_free(watch);
-    if (status == MS_TOKEN_OK && result == MS_WAIT_CANCELLED) {
+    const uint32_t result = ms_token_park_at(watch, deadline);
+    ms_token_free(watch);
+    if (result == MS_WAIT_CANCELLED) {
       (void)ms_remote_end(id);
       return MS_WAITER_CANCELLED;
     }
-    if (status == MS_TOKEN_OK && result == MS_WAIT_TIMEOUT) {
+    if (result == MS_WAIT_TIMEOUT) {
       ms_remote_cancel(id);
       return MS_PROMISE_TIMEOUT;
     }
@@ -457,7 +452,7 @@ static void prem_serve_entry(void *argument) {
   PremAsk *const ask = argument;
   const uint64_t token = ask->token;
   ask->run(ask);
-  ms_token_post_remote(token, 0);
+  ms_token_post_remote(token);
 }
 
 void ms_remote_serve(MsMail *mail) {
@@ -466,11 +461,11 @@ void ms_remote_serve(MsMail *mail) {
   if (prem_can_inline_ask(ask)) {
     const uint64_t token = ask->token;
     ask->run(ask);
-    ms_token_post_remote(token, 0);
+    ms_token_post_remote(token);
     return;
   }
   MsTaskStatus status = MS_TASK_OK;
-  if (ms_task_spawn(prem_serve_entry, ask, MS_SPAWN_DETACHED, 0, &status) == 0) ms_token_post_remote(ask->token, 0);
+  if (ms_task_spawn(prem_serve_entry, ask, MS_SPAWN_DETACHED, 0, &status) == 0) ms_token_post_remote(ask->token);
 }
 
 void ms_remote_watch(MsMail *mail) {

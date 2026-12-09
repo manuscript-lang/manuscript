@@ -102,11 +102,11 @@ static void child_disarm(MsChild *c, uint64_t t) {
   uv_mutex_lock(&c->lock);
   c->token = 0;
   uv_mutex_unlock(&c->lock);
-  (void)ms_token_free(t);
+  ms_token_free(t);
 }
 static void child_wake(MsChild *c) {
   uv_mutex_lock(&c->lock);
-  if (c->token != 0) ms_token_post_remote(c->token, 1);
+  if (c->token != 0) ms_token_post_remote(c->token);
   uv_mutex_unlock(&c->lock);
 }
 static void child_kill_group(MsChild *c) {
@@ -381,8 +381,7 @@ uint8_t msstd_process_command_run_raw(const MsString *prog, const MsList *args, 
       const bool fin = c->finished;
       uv_mutex_unlock(&c->lock);
       uint32_t res = 0;
-      uint64_t val = 0;
-      if (!fin) (void)ms_token_park(tok, -1, &val, &res);
+      if (!fin) res = ms_token_park(tok, -1);
       child_disarm(c, tok);
       if (fin) {
         child_join(c);
@@ -489,8 +488,7 @@ uint8_t msstd_process_subprocess_wait(MsObj *h, uint8_t has_timeout, int64_t tim
     uv_mutex_unlock(&c->lock);
     const int64_t left = dl >= 0 ? dl - (int64_t)uv_hrtime() : -1;
     uint32_t res = 0;
-    uint64_t val = 0;
-    if (!exited && (dl < 0 || left > 0)) (void)ms_token_park(tok, left, &val, &res);
+    if (!exited && (dl < 0 || left > 0)) res = ms_token_park(tok, left);
     child_disarm(c, tok);
     if (exited) {
       *out = code;
@@ -535,7 +533,7 @@ static void sig_drop(MsObj *o) {
 static void sig_notify(void *p) {
   MsSignalWatcher *w = p;
   const uint64_t t = atomic_exchange(&w->parked, 0);
-  if (t != 0) ms_token_post_remote(t, 1);
+  if (t != 0) ms_token_post_remote(t);
 }
 uint8_t msstd_process_watch_signals(const MsList *signals, uint8_t has_cap, int64_t cap, MsObj **out, MsString *err) {
   const int64_t sz = has_cap != 0 ? cap : DEF_CAP;
@@ -596,12 +594,9 @@ uint8_t msstd_process_signal_next(MsObj *o, int64_t *out, MsString *err) {
     else {
       const uint64_t tok = ms_token_new(MS_TOKEN_REMOTE);
       atomic_store(&w->parked, tok);
-      if (!w->closed && !ms_sys_signals_pending(w->observer)) {
-        uint64_t v = 0;
-        (void)ms_token_park(tok, -1, &v, &res);
-      }
+      if (!w->closed && !ms_sys_signals_pending(w->observer)) res = ms_token_park(tok, -1);
       atomic_store(&w->parked, 0);
-      (void)ms_token_free(tok);
+      ms_token_free(tok);
     }
     if ((res & MS_WAIT_CANCELLED) != 0) {
       ms_fail_text(&f, "cancelled");

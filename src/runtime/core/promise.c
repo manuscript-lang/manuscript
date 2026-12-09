@@ -72,7 +72,7 @@ static inline MS_ALWAYS_INLINE void prm_wake_row(size_t row) {
   }
   const uint64_t token = hot->token;
   hot->token = 0;
-  if (token != 0) ms_token_post(token, 1);
+  if (token != 0) ms_token_post(token);
   if ((hot->flags & FLAG_WATCHED) != 0 && hot->state != STATE_PENDING) promise_post_watches(row);
 }
 

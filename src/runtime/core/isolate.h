@@ -64,7 +64,7 @@ bool ms_isolate_take_nudge(void);
 void ms_isolate_look_begin(void);
 void ms_isolate_look_end(void);
 bool ms_isolate_any_looking(void);
-void ms_token_post_remote(uint64_t token, uint64_t value);
+void ms_token_post_remote(uint64_t token);
 
 /* ---- scheduler hooks & poller interface ---- */
 
