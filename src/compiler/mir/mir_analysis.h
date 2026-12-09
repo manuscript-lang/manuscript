@@ -39,7 +39,6 @@ static inline const MirTarget *mir_term_target_const(const MirTerm *term, uint32
 /* Calls `visit(context, &value)` for every value operand of the terminator (condition, scrutinee, return
  * value, then block arguments of each target), so `visit` may rewrite it. */
 typedef void (*MirUseFn)(void *context, MirValue *value);
-void mir_term_each_use(MirTerm *term, MirUseFn visit, void *context);
 
 /* The same walk for a reader: `visit(context, value)` gets each operand by value. */
 typedef void (*MirValueFn)(void *context, MirValue value);

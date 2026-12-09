@@ -15,7 +15,7 @@ exchange a `MirModule` in memory; there is no text between them. Allowed include
 - `mir_cgu.h`, `mir_cgu.c`: per-file CGU partitioning, fault tables blob (`msrt_start`), trace metadata, and debug scalar info. `mir_symbols.c`: canonical order-independent symbol naming.
 - `mir_expand.c`: list checks and growth as explicit blocks; ownership shorthands as reads, drops and frees.
 - `mir_print.c`: the text form (`ms build --emit mir`), a dump only; passes exchange the in-memory module.
-- `mir_codec.h`, `mir_persist.c`: persistent module encoding/decoding (`mir_codec.h`), dense ID sets/maps, and arena-backed `uint64_t` hash maps for ownership passes.
+- `mir_persist.c`: dense ID sets/maps and arena-backed `uint64_t` hash maps for ownership passes.
 - `mir_elab.c`, `mir_elab_emit.c`: drop elaboration (move-state dataflow over Raw scope markers and placement of drops, closes, and drop flags).
 - `mir_pipeline.h`, `mir_lower_ops.c`: pipeline driver (`prepare`, `finish`) and final lowering pass turning clone/drop ops into plain calls and copies.
 - `mir_verify.h`, `mir_verify.c`, `mir_verify_types.c`: MIR and ownership verifier. `mir_depth.c`: block-confined stack slots and depth-guard pass.
