@@ -143,6 +143,51 @@ void msrt_obj_drop(MsObj *object) {
 
 void ms_obj_install_bounded_drop(void) { ms_obj_install_drop(msrt_obj_drop); }
 
+typedef struct {
+  MsObj header;
+  void *ptr;
+  void (*on_drop)(void *ptr, void *cache);
+  _Atomic uintptr_t cache;
+  _Atomic uint32_t refs;
+} MsRefBox;
+
+static MsObj *refbox_clone(MsObj *o) {
+  atomic_fetch_add_explicit(&((MsRefBox *)o)->refs, 1, memory_order_relaxed);
+  return o;
+}
+
+static void refbox_drop(MsObj *o) {
+  MsRefBox *b = (MsRefBox *)o;
+  if (atomic_fetch_sub_explicit(&b->refs, 1, memory_order_acq_rel) != 1) return;
+  void *cache = (void *)atomic_load_explicit(&b->cache, memory_order_relaxed);
+  if (b->on_drop != NULL) b->on_drop(b->ptr, cache);
+  ms_free(b);
+}
+
+MsObj *msrt_refbox_new(void *ptr, void (*on_drop)(void *ptr, void *cache)) {
+  MsRefBox *b = ms_alloc(sizeof *b);
+  *b = (MsRefBox){.header = {.clone = refbox_clone, .drop = refbox_drop}, .ptr = ptr, .on_drop = on_drop, .refs = 1};
+  atomic_init(&b->cache, 0);
+  return &b->header;
+}
+
+void *msrt_refbox_raw(const void *object) { return (void *)(uintptr_t)object; }
+void *msrt_refbox_ptr(const void *object) { return ((const MsRefBox *)object)->ptr; }
+
+void *msrt_refbox_take_cache(const void *object) {
+  MsRefBox *b = (MsRefBox *)(uintptr_t)object;
+  return (void *)atomic_exchange_explicit(&b->cache, 0, memory_order_acquire);
+}
+
+uint8_t msrt_refbox_put_cache(const void *object, void *value) {
+  MsRefBox *b = (MsRefBox *)(uintptr_t)object;
+  uintptr_t expected = 0;
+  return atomic_compare_exchange_strong_explicit(&b->cache, &expected, (uintptr_t)value, memory_order_release,
+                                                 memory_order_relaxed)
+             ? 1
+             : 0;
+}
+
 /* ---- bounded-stack deep data drop & copy ---- */
 
 typedef struct {

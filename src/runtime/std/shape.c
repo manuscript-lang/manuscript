@@ -1,10 +1,15 @@
-/* runtime/std/shape.c: shape-driven text formatting, structural equality, and hashing. */
+/* runtime/std/shape.c: shape-driven text formatting, structural equality, hashing, and refbox PCRE2 wrapper. */
+#ifndef PCRE2_CODE_UNIT_WIDTH
+#define PCRE2_CODE_UNIT_WIDTH 8
+#endif
+#include <pcre2.h>
 #include <stdatomic.h>
 
 #include "base/alloc.h"
 #include "base/hash.h"
 #include "base/map.h"
 #include "base/strbuild.h"
+#include "runtime/core/alloc.h"
 #include "runtime/core/num.h"
 #include "runtime/core/string.h"
 #include "runtime/std/shape_text.h"
@@ -319,3 +324,23 @@ static uint64_t hash_at(const MsShapeTable *table, uint32_t shape_idx, const uin
 }
 
 int64_t msstd_value_hash(const MsShapeTable *table, const void *value) { return (int64_t)hash_at(table, table->image->root, value, 0); }
+
+typedef struct { void *gen, *code, *ctx; int64_t slots; } ReState;
+static void *re_alloc(PCRE2_SIZE n, void *u) { (void)u; return ms_alloc(n); }
+static void re_free(void *p, void *u) { (void)u; ms_free(p); }
+static void re_drop(void *p, void *c) {
+  ReState *s = p;
+  if (c != NULL) pcre2_match_data_free((pcre2_match_data *)c);
+  pcre2_match_context_free((pcre2_match_context *)s->ctx);
+  pcre2_code_free((pcre2_code *)s->code);
+  pcre2_general_context_free((pcre2_general_context *)s->gen);
+  ms_free(s);
+}
+void *msstd_re_gen(void);
+void *msstd_re_gen(void) { return pcre2_general_context_create(re_alloc, re_free, NULL); }
+MsObj *msstd_re_wrap(void *gen, void *code, void *ctx, int64_t slots);
+MsObj *msstd_re_wrap(void *gen, void *code, void *ctx, int64_t slots) {
+  ReState *s = ms_alloc(sizeof *s);
+  *s = (ReState){.gen = gen, .code = code, .ctx = ctx, .slots = slots};
+  return msrt_refbox_new(s, re_drop);
+}

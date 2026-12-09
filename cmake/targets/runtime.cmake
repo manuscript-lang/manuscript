@@ -57,7 +57,7 @@ ms_library(ms_entry runtime/entry
 # Natives of the standard library modules, built on base and the vendored libraries.
 ms_library(ms_std_text runtime/std
   SOURCES
-    regex_rt.c shape.c
+    shape.c
   LINK ms_base ms_values pcre2)
 
 # @std/data: json (scanner, reader, writer) and base64.
@@ -134,7 +134,7 @@ add_test(NAME std_psl COMMAND http_psl_unit)
 add_library(ms_runtime INTERFACE)
 target_link_libraries(ms_runtime INTERFACE ms_abi ms_sys ms_io ms_core ms_entry ms_values ms_std_text ms_std_data
   ms_std_time m openssl_crypto ms_std_bignum
-  ms_std_net ms_std_process ms_std_fs zlib)
+  ms_std_net ms_std_process ms_std_fs pcre2 zlib)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND MS_LIBC STREQUAL "glibc")
   # The process entry, the stat family and aarch64 pthread_atfork that glibc 2.28 lacks; for program links, never for ms itself.
   set(glibc_compat sys/glibc_stat.c sys/glibc_start.c)

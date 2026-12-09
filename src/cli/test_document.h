@@ -7,7 +7,8 @@
 #include "base/strbuild.h"
 #include "tooling/json_value.h"
 #include "cli/test_options.h"
-#include "runtime/std/regex_rt.h"
+
+typedef struct TestRegex TestRegex;
 
 /* The tests or benches a run executes: indices into the listing, in execution order. */
 typedef struct TestPlan {
@@ -23,7 +24,7 @@ bool test_plan_select(MsArena *arena, const MsSpanList *names, const MsTestOptio
 /* Compiles `--match` and `--exclude`. False when one is not a regular expression, with `error` the message the Rust
  * CLI prints (`invalid --match: regex parse error: ...`); the regexes are released with `test_filters_free`. */
 typedef struct TestFilters {
-  MsRegex *matching, *exclude;
+  TestRegex *matching, *exclude;
 } TestFilters;
 /* False, with the message on stderr, when `--match` or `--exclude` is not a regular expression. */
 bool test_selection_valid(MsArena *arena, const MsTestOptions *options);
