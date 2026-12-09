@@ -842,6 +842,31 @@ static void free_stacks(ParseStacks *st) {
   offset_list_free(&st->redundant);
 }
 
+/* Parses a token stream the lexer already produced; `lexed` is only read. */
+static bool parse_tokens(MsArena *arena, MsNames *names, const MsLexed *lexed, uint32_t first_id, const MsBodyRange *lazy,
+                         size_t nlazy, BodyList *log, MsModule *out, MsDiag *diag) {
+  *out = (MsModule){0};
+  ParseStacks st;
+  Parser p;
+  init_parser(&p, &st, arena, names, lexed, first_id, diag);
+  p.lazy = lazy;
+  p.nlazy = nlazy;
+  p.log = log;
+  ImportList imports = {0};
+  DeclList decls = {0};
+  bool ok = parse_module(&p, &imports, &decls);
+  if (ok)
+    *out = (MsModule){.imports = LEX_COPY(arena, imports.ptr, imports.len, MsImport), .nimports = (uint32_t)imports.len,
+                      .decls = LEX_COPY(arena, decls.ptr, decls.len, MsDecl *), .ndecls = (uint32_t)decls.len,
+                      .node_count = p.next_id,
+                      .redundant_error = LEX_COPY(arena, st.redundant.ptr, st.redundant.len, MsOffsetRange),
+                      .nredundant_error = (uint32_t)st.redundant.len};
+  free_stacks(&st);
+  import_list_free(&imports);
+  decl_list_free(&decls);
+  return ok;
+}
+
 static bool parse_file(MsArena *arena, MsNames *names, MsSpan source, MsChunk chunk, const MsBodyRange *lazy,
                        size_t nlazy, BodyList *log, MsModule *out, MsDiag *diag) {
   *out = (MsModule){0};
@@ -862,29 +887,14 @@ static bool parse_file(MsArena *arena, MsNames *names, MsSpan source, MsChunk ch
   MsLexed lexed;
   if (!ms_lex_at(arena, text, chunk.base_offset, chunk.base_line, &lexed, diag))
     return false;
-  ParseStacks st;
-  Parser p;
-  init_parser(&p, &st, arena, names, &lexed, chunk.first_id, diag);
-  p.lazy = lazy;
-  p.nlazy = nlazy;
-  p.log = log;
-  ImportList imports = {0};
-  DeclList decls = {0};
-  bool ok = parse_module(&p, &imports, &decls);
-  if (ok)
-    *out = (MsModule){.imports = LEX_COPY(arena, imports.ptr, imports.len, MsImport), .nimports = (uint32_t)imports.len,
-                      .decls = LEX_COPY(arena, decls.ptr, decls.len, MsDecl *), .ndecls = (uint32_t)decls.len,
-                      .node_count = p.next_id,
-                      .redundant_error = LEX_COPY(arena, st.redundant.ptr, st.redundant.len, MsOffsetRange),
-                      .nredundant_error = (uint32_t)st.redundant.len};
-  free_stacks(&st);
-  import_list_free(&imports);
-  decl_list_free(&decls);
-  return ok;
+  return parse_tokens(arena, names, &lexed, chunk.first_id, lazy, nlazy, log, out, diag);
 }
 
 bool ms_parse(MsArena *arena, MsNames *names, MsSpan source, MsModule *out, MsDiag *diag) {
   return parse_file(arena, names, source, (MsChunk){0}, NULL, 0, NULL, out, diag);
+}
+bool ms_parse_lexed(MsArena *arena, MsNames *names, const MsLexed *lexed, MsModule *out, MsDiag *diag) {
+  return parse_tokens(arena, names, lexed, 0, NULL, 0, NULL, out, diag);
 }
 bool ms_parse_chunk(MsArena *arena, MsNames *names, MsSpan source, MsChunk chunk, MsModule *out, MsDiag *diag) {
   return parse_file(arena, names, source, chunk, NULL, 0, NULL, out, diag);
