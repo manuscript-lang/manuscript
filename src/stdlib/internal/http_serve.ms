@@ -44,70 +44,67 @@ export fn serve_conn_entry_cb(rt_conn Ptr[Void]) Void {
 	serve_h1_conn(rt_conn)
 }
 
+// The options `http.serve` hands to the server. Absent limits are unlimited, except the
+// header limit, which has a default.
+export type ServeConfig {
+	max_requests, max_body_bytes, max_response_bytes, max_header_bytes Int?
+	timeout, grace Duration?
+	tls TlsOptions?
+}
+
+fn below(v Int?, floor Int) Bool {
+	return v != null and v < floor
+}
+
+// The nanoseconds of an optional duration: -1 when absent, -2 when below `floor`.
+fn duration_ns(d Duration?, floor Int) Int {
+	if d == null { return -1 }
+
+	ns := d.to_nanoseconds()
+	if ns < floor { return -2 }
+
+	return ns
+}
+
+fn check_config(config ServeConfig) Void! {
+	limits_bad := (
+		below(config.max_requests, 1) or below(config.max_body_bytes, 0)
+		or below(config.max_response_bytes, 0) or below(config.max_header_bytes, 1)
+	)
+	if limits_bad { return error(invalid_input()) }
+	if duration_ns(config.timeout, 1) == -2 or duration_ns(config.grace, 0) == -2 {
+		return error(invalid_input())
+	}
+}
+
+// The TLS context of the options (offering HTTP/1.1 unless the options say otherwise),
+// or an empty guard without TLS.
+fn build_tls(tls TlsOptions?) TlsCtxGuard! {
+	if tls == null { return ok(TlsCtxGuard(ctx: null)) }
+
+	var opts = tls.clone()
+	if opts.alpn.is_empty() { opts.alpn = ["http/1.1"] }
+
+	ctx := tls_build_ctx(true, opts)
+	if ctx == null { return error(invalid_input()) }
+
+	return ok(TlsCtxGuard(ctx: ctx))
+}
+
 export fn http_serving_new(
 	address String,
-	max_requests,
-	max_body_bytes,
-	max_response_bytes,
-	max_header_bytes Int?,
-	timeout,
-	grace Duration?,
-	tls TlsOptions?,
+	config ServeConfig,
 	move handler fn(Int) Int
 ) NativeServing! {
-	if max_requests != null and max_requests <= 0 {
-		return error(invalid_input())
-	}
-	if max_body_bytes != null and max_body_bytes < 0 {
-		return error(invalid_input())
-	}
-	if max_response_bytes != null and max_response_bytes < 0 {
-		return error(invalid_input())
-	}
-	if max_header_bytes != null and max_header_bytes <= 0 {
-		return error(invalid_input())
-	}
+	check_config(config)?
 
-	var timeout_ns = -1
-	t := timeout
-
-	if t != null {
-		ns := t.to_nanoseconds()
-		if ns <= 0 { return error(invalid_input()) }
-
-		timeout_ns = ns
-	}
-
-	var grace_ns = -1
-	g := grace
-
-	if g != null {
-		ns := g.to_nanoseconds()
-		if ns < 0 { return error(invalid_input()) }
-
-		grace_ns = ns
-	}
-
-	mr := max_requests or -1
-	mb := max_body_bytes or -1
-	mresp := max_response_bytes or -1
-	mhdr := max_header_bytes or DEFAULT_HEADER_BYTES
-	var tls_guard = TlsCtxGuard(ctx: null)
-
-	if tls != null {
-		var opts = tls.clone()
-		if opts.alpn.is_empty() { opts.alpn = ["http/1.1"] }
-
-		ctx := tls_build_ctx(true, opts)
-		if ctx == null { return error(invalid_input()) }
-
-		tls_guard = TlsCtxGuard(ctx: ctx)
-	}
-
+	tls_guard := build_tls(config.tls)?
 	listener := net_listen_plain(address)?
 	return msstd_serve_rt_new(
-		listener, mr, mb, mresp, mhdr, timeout_ns, grace_ns,
-		tls_guard.ctx or ms_serve_int_to_ptr(0), handler, c_fn(serve_conn_entry_cb),
-		c_fn(h2_drop_cb)
+		listener, config.max_requests or -1, config.max_body_bytes or -1,
+		config.max_response_bytes or -1,
+		config.max_header_bytes or DEFAULT_HEADER_BYTES, duration_ns(config.timeout, 1),
+		duration_ns(config.grace, 0), tls_guard.ctx or ms_serve_int_to_ptr(0), handler,
+		c_fn(serve_conn_entry_cb), c_fn(h2_drop_cb)
 	)
 }

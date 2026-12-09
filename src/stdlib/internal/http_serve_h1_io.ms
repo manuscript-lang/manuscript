@@ -11,7 +11,10 @@ import (
 	ms_serve_rt_conn_write_ptr,
 	msstd_serve_rt_conn_unread,
 	msstd_serve_slot_swap_bb from "@std/internal/http.ms",
-	H1_BODY_LENGTH, h1_body_feed, h1_body_is_done from "@std/internal/http_h1_body.ms",
+	H1_BODY_CHUNKED,
+	H1_BODY_LENGTH,
+	h1_body_feed,
+	h1_body_is_done from "@std/internal/http_h1_body.ms",
 	h1_write_chunk,
 	h1_write_header_line,
 	h1_write_header_number,
@@ -27,16 +30,14 @@ import (
 	SLOT_DECODED,
 	SLOT_DEC_LINE,
 	SLOT_OUT_BUF,
-	SLOT_STAGED_BLOB,
-	SLOT_STAGED_GROUPS,
-	SLOT_STAGED_VALS,
 	ServeEx,
 	append_cached_date,
 	body_allowed,
 	load_dec,
 	status_to_error,
 	swap_dec,
-	swap_hdrs from "@std/internal/http_serve_types.ms",
+	swap_staged,
+	write_out from "@std/internal/http_serve_types.ms",
 	http_detect_content_type from "@std/internal/http_wire.ms",
 )
 
@@ -202,80 +203,117 @@ export fn pop_decoded(box_ptr Ptr[ServeEx], has_max Bool, max Int) Bytes {
 	return out
 }
 
+// Whether decoded body bytes are waiting to be read.
+fn has_decoded(hold box ServeEx, slots Ptr[Void]) Bool {
+	var decoded = BytesBuilder()
+	msstd_serve_slot_swap_bb(slots, SLOT_DECODED, decoded)
+
+	waiting := box.decoded_pos < decoded.length()
+	msstd_serve_slot_swap_bb(slots, SLOT_DECODED, decoded)
+	return waiting
+}
+
+fn body_is_finished(hold box ServeEx, slots Ptr[Void]) Bool {
+	var dec = load_dec(box, slots)
+	done := h1_body_is_done(dec)
+	msstd_serve_slot_swap_bb(slots, SLOT_DEC_LINE, dec.line)
+	return done
+}
+
+// What a look at the request body found: bytes to hand out, the end of the body, or
+// nothing yet.
+type H1Poll {
+	kind Int
+	data Bytes
+}
+
+fn poll_h1_body(box_ptr Ptr[ServeEx], slots Ptr[Void], has_max Bool, max Int) H1Poll {
+	box := box_ptr.read()
+	if has_decoded(box, slots) {
+		return H1Poll(kind: 1, data: pop_decoded(box_ptr, has_max, max))
+	}
+
+	return H1Poll(kind: if body_is_finished(box, slots) { 2 } else { 0 }, data: Bytes())
+}
+
+fn feed_error(box_ptr Ptr[ServeEx]) Error {
+	if box_ptr.read().body_oversized != 0 {
+		return Error("request body too large", kind: "EOVERFLOW")
+	}
+	return Error("malformed request body", kind: "EINVAL")
+}
+
+// Reads more of the request from the connection. Returns false when the body ended
+// with the connection.
+fn fill_h1_body(box_ptr Ptr[ServeEx], slots Ptr[Void]) Bool! {
+	box := box_ptr.read()
+	rc := box.rt_conn
+	if rc == null { return ok(false) }
+
+	st := ms_serve_rt_conn_fill(rc, box.deadline_ns).to_int()
+	if st == MS_STATUS_OK { return ok(true) }
+	if st != 16 { return error(status_to_error(st)) }
+
+	sized := box.dec_mode == H1_BODY_LENGTH or box.dec_mode == H1_BODY_CHUNKED
+	if sized and not body_is_finished(box, slots) {
+		return error(Error("unexpected EOF", kind: "EINVAL"))
+	}
+
+	return ok(false)
+}
+
+// The bytes a poll found, or null when the body ended.
+fn poll_bytes(p H1Poll) Bytes? {
+	if p.kind == 1 { return p.data.clone() }
+	return null
+}
+
 export fn read_h1_body(box_ptr Ptr[ServeEx], has_max Bool, max Int) Bytes?! {
 	send_100_continue(box_ptr)?
 
 	while true {
-		box := box_ptr.read()
-		slots := box.slots
+		slots := box_ptr.read().slots
 		if slots == null { return ok(null) }
 
-		var decoded = BytesBuilder()
-		msstd_serve_slot_swap_bb(slots, SLOT_DECODED, decoded)
+		before := poll_h1_body(box_ptr, slots, has_max, max)
+		if before.kind != 0 { return ok(poll_bytes(before)) }
+		if not feed_h1_input(box_ptr) { return error(feed_error(box_ptr)) }
 
-		has_avail := box.decoded_pos < decoded.length()
-		msstd_serve_slot_swap_bb(slots, SLOT_DECODED, decoded)
-		if has_avail { return ok(pop_decoded(box_ptr, has_max, max)) }
-
-		var dec = load_dec(box, slots)
-		done := h1_body_is_done(dec)
-		msstd_serve_slot_swap_bb(slots, SLOT_DEC_LINE, dec.line)
-		if done { return ok(null) }
-
-		if not feed_h1_input(box_ptr) {
-			after := box_ptr.read()
-			if after.body_oversized != 0 {
-				return error(Error("request body too large", kind: "EOVERFLOW"))
-			}
-
-			return error(Error("malformed request body", kind: "EINVAL"))
-		}
-
-		after := box_ptr.read()
-		msstd_serve_slot_swap_bb(slots, SLOT_DECODED, decoded)
-
-		has_avail2 := after.decoded_pos < decoded.length()
-		msstd_serve_slot_swap_bb(slots, SLOT_DECODED, decoded)
-		if has_avail2 { return ok(pop_decoded(box_ptr, has_max, max)) }
-
-		var dec2 = load_dec(after, slots)
-		done2 := h1_body_is_done(dec2)
-		msstd_serve_slot_swap_bb(slots, SLOT_DEC_LINE, dec2.line)
-		if done2 { return ok(null) }
-
-		rc := after.rt_conn
-
-		if rc != null {
-			st := ms_serve_rt_conn_fill(rc, after.deadline_ns).to_int()
-
-			if st != MS_STATUS_OK {
-				var b3 = box_ptr.read()
-				var dec3 = load_dec(b3, slots)
-
-				if st == 16 {
-					if b3.dec_mode == H1_BODY_LENGTH or b3.dec_mode == 2 {
-						if not h1_body_is_done(dec3) {
-							msstd_serve_slot_swap_bb(slots, SLOT_DEC_LINE, dec3.line)
-							return error(Error("unexpected EOF", kind: "EINVAL"))
-						}
-					}
-
-					msstd_serve_slot_swap_bb(slots, SLOT_DEC_LINE, dec3.line)
-					return ok(null)
-				}
-
-				msstd_serve_slot_swap_bb(slots, SLOT_DEC_LINE, dec3.line)
-				return error(status_to_error(st))
-			}
-		} else {
-			return ok(null)
-		}
+		after := poll_h1_body(box_ptr, slots, has_max, max)
+		if after.kind != 0 { return ok(poll_bytes(after)) }
+		if not fill_h1_body(box_ptr, slots)? { return ok(null) }
 	}
 }
 
-export fn flush_h1_first(
-	box_ptr Ptr[ServeEx], hold first Bytes, first_len, length Int
-) Void! {
+// Writes the headers that tell how long the body is and what it holds.
+fn put_h1_content_headers(
+	var out BytesBuilder, hold staged HeaderStore, hold first Bytes, length Int
+) Void {
+	if length >= 0 and not header_store_contains(staged, "Content-Length") {
+		h1_write_header_number(out, "Content-Length", length)
+	}
+	if not first.is_empty() and not header_store_contains(staged, "Content-Type") {
+		h1_write_header_str(out, "Content-Type", http_detect_content_type(first))
+	}
+}
+
+// Writes the headers after the date, up to the empty line ending the head. Returns
+// whether the body is chunked.
+fn put_h1_head(
+	var out BytesBuilder, box ServeEx, hold staged HeaderStore, hold first Bytes,
+	length Int
+) Bool {
+	allowed := body_allowed(box.status)
+	chunked := allowed and length < 0 and box.is_head == 0
+	if allowed { put_h1_content_headers(out, staged, first, length) }
+	if box.keep_alive == 0 { h1_write_header_str(out, "Connection", "close") }
+	if chunked { h1_write_header_str(out, "Transfer-Encoding", "chunked") }
+	if not staged.groups.is_empty() { write_sorted_h1_headers(out, staged) }
+	out.append_bytes("\r\n".view_bytes())
+	return chunked
+}
+
+export fn flush_h1_first(box_ptr Ptr[ServeEx], hold first Bytes, length Int) Void! {
 	var box = box_ptr.read()
 	slots := box.slots
 	if box.response_started != 0 or slots == null { return ok() }
@@ -285,67 +323,47 @@ export fn flush_h1_first(
 	out_buf.clear()
 
 	var staged = header_store_new()
-	swap_hdrs(slots, SLOT_STAGED_BLOB, SLOT_STAGED_GROUPS, SLOT_STAGED_VALS, staged)
+	swap_staged(slots, staged)
 	h1_write_status_line(out_buf, box.status)
 	if not header_store_contains(staged, "Date") {
 		append_cached_date(slots, box.dcache_sec, out_buf)
 	}
 
-	allowed := body_allowed(box.status)
-	if (allowed and length >= 0 and not header_store_contains(staged, "Content-Length")) {
-		h1_write_header_number(out_buf, "Content-Length", length)
-	}
-	if (allowed and first_len > 0 and not header_store_contains(staged, "Content-Type")) {
-		h1_write_header_str(out_buf, "Content-Type", http_detect_content_type(first))
-	}
-	if box.keep_alive == 0 { h1_write_header_str(out_buf, "Connection", "close") }
+	chunked := put_h1_head(out_buf, box, staged, first, length)
+	swap_staged(slots, staged)
 
-	var chunked = false
-
-	if allowed and length < 0 and box.is_head == 0 {
-		chunked = true
-		h1_write_header_str(out_buf, "Transfer-Encoding", "chunked")
-	}
-
-	if not staged.groups.is_empty() { write_sorted_h1_headers(out_buf, staged) }
-	out_buf.append_bytes("\r\n".view_bytes())
-
-	if allowed and first_len > 0 and box.is_head == 0 {
+	if body_allowed(box.status) and not first.is_empty() and box.is_head == 0 {
 		if chunked {
 			h1_write_chunk(out_buf, first)
 		} else {
 			out_buf.append_bytes(first)
 		}
 
-		box.resp_written += first_len
+		box.resp_written += first.length()
 	}
 
-	swap_hdrs(slots, SLOT_STAGED_BLOB, SLOT_STAGED_GROUPS, SLOT_STAGED_VALS, staged)
 	box.response_started = 1
 	box.chunked_out = if chunked { 1 } else { 0 }
 
-	var write_err = MS_STATUS_OK
-	rc := box.rt_conn
-	if rc != null {
-		write_err = ms_serve_rt_conn_write_ptr(
-			rc, bytes_ptr(out_buf.view(0, out_buf.length())), out_buf.length(),
-			box.deadline_ns
-		).to_int()
-	}
+	write_err := write_out(box.rt_conn, out_buf, box.deadline_ns)
 	msstd_serve_slot_swap_bb(slots, SLOT_OUT_BUF, out_buf)
 	if write_err != MS_STATUS_OK { return error(status_to_error(write_err)) }
 }
 
+// Writes a plain-text error response; returns whether it was written.
 export fn try_write_h1_error(
-	rt_conn, slots Ptr[Void], var dcache_sec Int64, status Int, reason String,
-	close Bool
+	ex_ptr Ptr[ServeEx], status Int, reason String, close Bool
 ) Bool {
+	var bx = ex_ptr.read()
+	slots := bx.slots
+	if slots == null { return false }
+
 	rb := reason.view_bytes()
 	var out_buf = BytesBuilder()
 	msstd_serve_slot_swap_bb(slots, SLOT_OUT_BUF, out_buf)
 	out_buf.clear()
 	h1_write_status_line(out_buf, status)
-	append_cached_date(slots, dcache_sec, out_buf)
+	append_cached_date(slots, bx.dcache_sec, out_buf)
 	h1_write_header_number(out_buf, "Content-Length", rb.length() + 1)
 	h1_write_header_str(out_buf, "Content-Type", "text/plain; charset=utf-8")
 	h1_write_header_str(out_buf, "X-Content-Type-Options", "nosniff")
@@ -354,16 +372,32 @@ export fn try_write_h1_error(
 	out_buf.append_bytes(rb)
 	out_buf.append(10)
 
-	st := ms_serve_rt_conn_write_ptr(
-		rt_conn, bytes_ptr(out_buf.view(0, out_buf.length())), out_buf.length(), -1
-	).to_int()
+	st := write_out(bx.rt_conn, out_buf, -1)
 	msstd_serve_slot_swap_bb(slots, SLOT_OUT_BUF, out_buf)
 	return st == MS_STATUS_OK
 }
 
-export fn write_h1_error(
-	rt_conn, slots Ptr[Void], var dcache_sec Int64, status Int, reason String,
-	close Bool
-) Void {
-	void try_write_h1_error(rt_conn, slots, dcache_sec, status, reason, close)
+// Writes `data` as the next part of the response body.
+export fn write_h1_body(box_ptr Ptr[ServeEx], hold data Bytes) Void! {
+	var box = box_ptr.read()
+	slots := box.slots
+	if slots == null { return error(Error("closed", kind: "EBADF")) }
+	if box.response_started == 0 { return flush_h1_first(box_ptr, data, -1) }
+	if data.is_empty() { return ok() }
+
+	var out_buf = BytesBuilder()
+	msstd_serve_slot_swap_bb(slots, SLOT_OUT_BUF, out_buf)
+	out_buf.clear()
+
+	if box.chunked_out != 0 {
+		h1_write_chunk(out_buf, data)
+	} else {
+		out_buf.append_bytes(data)
+	}
+
+	box.resp_written += data.length()
+
+	write_err := write_out(box.rt_conn, out_buf, box.deadline_ns)
+	msstd_serve_slot_swap_bb(slots, SLOT_OUT_BUF, out_buf)
+	if write_err != MS_STATUS_OK { return error(status_to_error(write_err)) }
 }

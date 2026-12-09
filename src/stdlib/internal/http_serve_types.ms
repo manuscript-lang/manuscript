@@ -2,17 +2,22 @@
 
 import (
 	BytesBuilder from "@std/bytes.ms",
-	CSize, Ptr from "@std/c.ms",
+	CSize, Ptr, bytes_ptr, c_size from "@std/c.ms",
 	Error from "@std/core.ms",
 
+	to_csize from "@std/internal/c_int.ms",
 	timed_out from "@std/internal/errors.ms",
 	ms_sched_now,
 	ms_serve_int_to_ptr,
 	ms_serve_realtime_seconds,
+	ms_serve_rt_conn_admit,
 	ms_serve_rt_conn_consume,
 	ms_serve_rt_conn_fill,
 	ms_serve_rt_conn_get,
 	ms_serve_rt_conn_shutdown_write,
+	ms_serve_rt_conn_write_ptr,
+	ms_serve_slots_free,
+	ms_serve_slots_new,
 	ms_token_free,
 	ms_token_post,
 	msstd_serve_slot_swap_bb,
@@ -205,15 +210,21 @@ export fn date_value_str(slots Ptr[Void], var dcache_sec Int64) String {
 	return res
 }
 
-export fn h2_date_value_str(var sec Int64, var cached String) String {
+// The HTTP/2 `date` header value of the current second, formatted once.
+export type H2DateCache {
+	sec Int64
+	cached String
+}
+
+export fn h2_date_value_str(var cache H2DateCache) String {
 	now := ms_serve_realtime_seconds()
 
-	if sec != now or cached.is_empty() {
-		cached = h1_format_date(now).view(6, 35).decode_utf8() or ""
-		sec = now
+	if cache.sec != now or cache.cached.is_empty() {
+		cache.cached = h1_format_date(now).view(6, 35).decode_utf8() or ""
+		cache.sec = now
 	}
 
-	return cached.clone()
+	return cache.cached.clone()
 }
 
 export fn status_to_error(st Int) Error {
@@ -240,6 +251,98 @@ export fn method_name_from_code(code Int) String {
 	if code == 7 { return "OPTIONS" }
 	if code == 8 { return "CONNECT" }
 	if code == 9 { return "TRACE" }
+
+	return ""
+}
+
+export fn swap_staged(slots Ptr[Void], var h HeaderStore) Void {
+	swap_hdrs(slots, SLOT_STAGED_BLOB, SLOT_STAGED_GROUPS, SLOT_STAGED_VALS, h)
+}
+
+export fn swap_request_hdrs(slots Ptr[Void], var h HeaderStore) Void {
+	swap_hdrs(slots, SLOT_REQ_BLOB, SLOT_REQ_GROUPS, SLOT_REQ_VALS, h)
+}
+
+// Writes the bytes in `out` to the connection and returns the I/O status.
+export fn write_out(rc Ptr[Void]?, hold out BytesBuilder, deadline Int) Int {
+	if rc == null { return MS_STATUS_OK }
+	return ms_serve_rt_conn_write_ptr(
+		rc, bytes_ptr(out.view(0, out.length())), out.length(), deadline
+	).to_int()
+}
+
+// Allocates the exchange of one request, or returns null when memory runs out. A
+// stream of an HTTP/2 connection passes `sp`.
+export fn new_serve_ex(
+	rt_conn Ptr[Void], sp Ptr[H2Stream]?, max_body, max_header, deadline Int
+) Ptr[ServeEx]? {
+	raw := calloc(to_csize(1), to_csize(c_size[ServeEx]()))
+	if raw == null { return null }
+
+	slots_opt := ms_serve_slots_new()
+
+	if slots_opt == null {
+		free(raw)
+		return null
+	}
+
+	ex_ptr Ptr[ServeEx] := raw
+	slots Ptr[Void] := slots_opt
+	is_h2 := sp != null
+	ex_ptr.write(ServeEx(
+		rt_conn: rt_conn, h2_stream: sp, slots: slots, ws_shared: 0, method_code: 0,
+		dec_mode: 0, dec_state: 0, dec_remaining: 0, dec_size_len: 0,
+		dec_trailer_len: 0, decoded_pos: 0, dcache_sec: -1,
+		minor: if is_h2 { 0 } else { 1 }, status: 0, is_h2: if is_h2 { 1 } else { 0 },
+		is_head: 0, has_tls: ms_serve_rt_conn_get(rt_conn, CONN_HAS_TLS), keep_alive: 0,
+		expect_continue: 0, continue_sent: 0, headers_sent: 0, response_started: 0,
+		response_closed: 0, response_complete: 0, chunked_out: 0, upgraded: 0,
+		upgrade_rejected: 0, body_bad: 0, body_oversized: 0, response_oversized: 0,
+		deadline_ns: deadline, max_body: max_body,
+		max_response: ms_serve_rt_conn_get(rt_conn, CONN_MAX_RESPONSE),
+		max_header: max_header, body_read: 0, resp_written: 0, req_blob_addr: 0,
+		req_blob_len: 0, req_groups_addr: 0, req_groups_len: 0, req_vals_addr: 0,
+		req_vals_len: 0, use_raw_req_hdrs: 0, use_raw_target: 0, raw_path_off: 0,
+		raw_path_len: 0, raw_query_off: 0, raw_query_len: 0
+	))
+	return ex_ptr
+}
+
+export fn free_serve_ex(ex_ptr Ptr[ServeEx]) Void {
+	slots := ex_ptr.read().slots
+	if slots != null { ms_serve_slots_free(slots) }
+	free(ex_ptr)
+}
+
+// The error response for a request whose handler failed or timed out.
+export type ErrorPlan {
+	status Int
+	reason String
+	force_close Bool
+}
+
+export fn error_plan(box ServeEx, timed Bool) ErrorPlan {
+	if timed {
+		return ErrorPlan(status: 504, reason: "request failed", force_close: false)
+	}
+	if box.body_bad != 0 {
+		return ErrorPlan(
+			status: 400, reason: "malformed request body", force_close: true
+		)
+	}
+	if box.body_oversized != 0 {
+		return ErrorPlan(
+			status: 413, reason: "invalid or oversized request body", force_close: false
+		)
+	}
+
+	return ErrorPlan(status: 500, reason: "request failed", force_close: false)
+}
+
+// Why the connection cannot take another request, or empty after admitting it.
+export fn admission_problem(rt_conn Ptr[Void]) String {
+	if ms_serve_rt_conn_get(rt_conn, CONN_IS_CLOSING) != 0 { return "server closed" }
+	if ms_serve_rt_conn_admit(rt_conn) == 0 { return "server busy" }
 
 	return ""
 }

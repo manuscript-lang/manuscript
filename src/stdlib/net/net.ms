@@ -35,7 +35,7 @@ import (
 	msstd_serve_rt_worker_close,
 	msstd_serve_rt_worker_new from "@std/internal/http.ms",
 	http_client_open, http_one_shot_request from "@std/internal/http_client.ms",
-	http_serving_new from "@std/internal/http_serve.ms",
+	ServeConfig, http_serving_new from "@std/internal/http_serve.ms",
 	NativeConnection,
 	NativeDatagramSocket,
 	NativeListener,
@@ -688,11 +688,13 @@ export fn serve(
 	move handler fn(var HttpExchange) Void!,
 	options HttpServerOptions = HttpServerOptions()
 ) HttpServer! {
-	serving := http_serving_new(
-		address, options.max_requests, options.max_body_bytes,
-		options.max_response_bytes, options.max_header_bytes, options.timeout,
-		options.grace, options.tls, native_handler(handler)
-	)?
+	config := ServeConfig(
+		max_requests: options.max_requests, max_body_bytes: options.max_body_bytes,
+		max_response_bytes: options.max_response_bytes,
+		max_header_bytes: options.max_header_bytes, timeout: options.timeout.clone(),
+		grace: options.grace.clone(), tls: options.tls.clone()
+	)
+	serving := http_serving_new(address, config, native_handler(handler))?
 	bound := msstd_serve_rt_address(serving)
 	listening := ServingHandle(serving: serving)
 
