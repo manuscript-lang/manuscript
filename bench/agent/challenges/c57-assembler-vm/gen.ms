@@ -135,15 +135,13 @@ export fn gen_c57() Void {
 		"\n.equ BASE, 100\n.equ NEXT, BASE + 5\n.equ LATER, EARLY + 1\n.equ EARLY, 7\n.equ MIXED, 'a' - 'A' + 0x10 - 0b11\n.equ NEG, -BASE\nmain:   out BASE\n        out NEXT\n        out LATER\n        out MIXED\n        out NEG\n        out BASE-NEXT+ 1\n        out - 5\n        out 2147483648\n        halt\n",
 	)
 	add(
-		cs,
-		"entry-main-vs-zero",
-		"\n        out 1\n        halt\nmain:   out 2\n        halt\n",
+		cs, "entry-main-vs-zero",
+		"\n        out 1\n        halt\nmain:   out 2\n        halt\n"
 	)
 	add(cs, "no-main-starts-at-zero", "\nstart:  out 1\n        out 2\n        halt\n")
 	add(
-		cs,
-		"multiple-labels-one-line",
-		"\na: b: c: out 1\nd:\n        out 2\n        jmp c2\nc2: halt\n",
+		cs, "multiple-labels-one-line",
+		"\na: b: c: out 1\nd:\n        out 2\n        jmp c2\nc2: halt\n"
 	)
 	add(
 		cs,

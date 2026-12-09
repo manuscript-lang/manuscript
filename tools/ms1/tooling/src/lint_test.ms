@@ -96,14 +96,14 @@ test "one unused name leaves the others and the comma goes with it" {
 	expect_equal(found.length(), 1)?
 	expect_equal(
 		apply(src, found[0]),
-		"import a, c from \"x.ms\"\n\nfn main() Void {\n\ta()\n\tc()\n}\n",
+		"import a, c from \"x.ms\"\n\nfn main() Void {\n\ta()\n\tc()\n}\n"
 	)?
 
 	last := "import a, b from \"x.ms\"\n\nfn main() Void {\n\ta()\n}\n"
 	found_last := lint_source("main.ms", last)
 	expect_equal(
 		apply(last, found_last[0]),
-		"import a from \"x.ms\"\n\nfn main() Void {\n\ta()\n}\n",
+		"import a from \"x.ms\"\n\nfn main() Void {\n\ta()\n}\n"
 	)?
 }
 
@@ -113,7 +113,7 @@ test "grouped imports drop an unused clause or the whole group" {
 	expect_equal(found.length(), 1)?
 	expect_equal(
 		apply(src, found[0]),
-		"import (\n\ta from \"x.ms\",\n)\n\nfn main() Void {\n\ta()\n}\n",
+		"import (\n\ta from \"x.ms\",\n)\n\nfn main() Void {\n\ta()\n}\n"
 	)?
 
 	all := "import (\n\ta from \"x.ms\",\n\tb from \"y.ms\",\n)\n\nfn main() Void {\n}\n"
@@ -128,7 +128,7 @@ test "an index loop that only reads xs[i] is MSL123" {
 	expect_equal(found.map(f => f.code.clone()), ["MSL123"])?
 	expect_equal(
 		found[0].message,
-		"Loop over the list directly: `for item in xs:` instead of indexing xs[i]",
+		"Loop over the list directly: `for item in xs:` instead of indexing xs[i]"
 	)?
 
 	other := "fn f(xs List[Int]) Int {\n\tvar total = 0\n\tfor i in 0..xs.length() {\n\t\ttotal += xs[i] * i\n\t}\n\treturn total\n}\n"
@@ -177,11 +177,7 @@ test "a final return the function already makes is MSL128 with its line removed"
 	result := "fn g() Void! {\n\tprint(\"x\")\n\treturn ok()\n}\n"
 	expect_equal(codes("main.ms", result), ["MSL128"])?
 	expect_equal(
-		codes(
-			"main.ms",
-			"fn h() Int {\n\tprint(\"x\")\n\treturn 1\n}\n",
-		).length(),
-		0,
+		codes("main.ms", "fn h() Int {\n\tprint(\"x\")\n\treturn 1\n}\n").length(), 0
 	)?
 }
 
@@ -191,7 +187,7 @@ test "a default overridden by a one-line if is MSL121 with a rewrite" {
 	expect_equal(found.map(f => f.code.clone()), ["MSL121"])?
 	expect_equal(
 		apply(src, found[0]),
-		"fn pick(flag Bool) Int {\n\tx := if flag { 2 } else { 1 }\n\treturn x\n}\n",
+		"fn pick(flag Bool) Int {\n\tx := if flag { 2 } else { 1 }\n\treturn x\n}\n"
 	)?
 
 	later := "fn pick(flag Bool) Int {\n\tvar x = 1\n\tif flag {\n\t\tx = 2\n\t}\n\tx = 3\n\treturn x\n}\n"

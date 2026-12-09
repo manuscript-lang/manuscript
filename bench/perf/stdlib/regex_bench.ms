@@ -93,32 +93,13 @@ fn make_fixture() BenchData {
 	re_17 := compile("word[0-9]+").get()
 	expected_17 := ("w ".repeat(1999)) + "w"
 	return BenchData(
-		re: re,
-		first: first,
-		rest: rest,
-		text: text,
-		expected_first: expected_first,
-		expected_rest: expected_rest,
-		expected: expected,
-		re_12: re_12,
-		template: template,
-		capture_re: capture_re,
-		template_re: template_re,
-		literal_re: literal_re,
-		text_0: text_0,
-		text_1: text_1,
-		text_128: text_128,
-		text_2000: text_2000,
-		named_re_1: named_re_1,
-		named_re_8: named_re_8,
-		named_1: named_1,
-		named_8: named_8,
-		text_15: text_15,
-		re_15: re_15,
-		re_16: re_16,
-		text_17: text_17,
-		re_17: re_17,
-		expected_17: expected_17,
+		re: re, first: first, rest: rest, text: text, expected_first: expected_first,
+		expected_rest: expected_rest, expected: expected, re_12: re_12,
+		template: template, capture_re: capture_re, template_re: template_re,
+		literal_re: literal_re, text_0: text_0, text_1: text_1, text_128: text_128,
+		text_2000: text_2000, named_re_1: named_re_1, named_re_8: named_re_8,
+		named_1: named_1, named_8: named_8, text_15: text_15, re_15: re_15,
+		re_16: re_16, text_17: text_17, re_17: re_17, expected_17: expected_17
 	)
 }
 
@@ -140,37 +121,26 @@ bench "regex.captures_all.2000" {
 
 bench "regex.replace_template.0" {
 	template_run(
-		fixture.template_re,
-		fixture.text_0,
-		"123:word$ ".repeat(0),
-		"$2:${word}$$",
+		fixture.template_re, fixture.text_0, "123:word$ ".repeat(0), "$2:${word}$$"
 	)?
 }
 
 bench "regex.replace_template.1" {
 	template_run(
-		fixture.template_re,
-		fixture.text_1,
-		"123:word$ ".repeat(1),
-		"$2:${word}$$",
+		fixture.template_re, fixture.text_1, "123:word$ ".repeat(1), "$2:${word}$$"
 	)?
 }
 
 bench "regex.replace_template.128" {
 	template_run(
-		fixture.template_re,
-		fixture.text_128,
-		"123:word$ ".repeat(128),
-		"$2:${word}$$",
+		fixture.template_re, fixture.text_128, "123:word$ ".repeat(128), "$2:${word}$$"
 	)?
 }
 
 bench "regex.replace_template.2000" {
 	template_run(
-		fixture.template_re,
-		fixture.text_2000,
-		"123:word$ ".repeat(2000),
-		"$2:${word}$$",
+		fixture.template_re, fixture.text_2000, "123:word$ ".repeat(2000),
+		"$2:${word}$$"
 	)?
 }
 

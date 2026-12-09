@@ -7,6 +7,4 @@
 
 PROBE_EXPORT int ms_dylib_probe_add(int left, int right);
 
-PROBE_EXPORT int ms_dylib_probe_add(int left, int right) {
-  return left + right;
-}
+PROBE_EXPORT int ms_dylib_probe_add(int left, int right) { return left + right; }

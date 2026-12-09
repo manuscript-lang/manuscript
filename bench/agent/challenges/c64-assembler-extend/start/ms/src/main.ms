@@ -24,9 +24,7 @@ fn sub(s String, a, b Int) String {
 fn is_digit(c Int) Bool => c >= 48 and c <= 57
 
 fn is_ident_start(c Int) Bool => (
-	(c >= 65 and c <= 90)
-	or (c >= 97 and c <= 122)
-	or c == 95
+	(c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95
 )
 
 fn is_word(c Int) Bool => is_ident_start(c) or is_digit(c) or c == 46
@@ -301,9 +299,9 @@ type Asm {
 
 fn var Asm.define(name String, sym Sym) Void! {
 	if reg_index(name) >= 0 { return error(Error(f"reserved name '{name}'")) }
-	if self.syms.get(
-		name
-	) != null { return error(Error(f"duplicate symbol '{name}'")) }
+	if self.syms.get(name) != null {
+		return error(Error(f"duplicate symbol '{name}'"))
+	}
 
 	self.syms[name.clone()] = sym.clone()
 }
@@ -332,20 +330,12 @@ fn var Asm.sym_value(name String) Int! {
 	if state == 1 { return error(Error(f"circular definition of '{name}'")) }
 
 	self.syms[name.clone()] = Sym(
-		is_equ: true,
-		text_sec: false,
-		value: 0,
-		text: text.clone(),
-		state: 1,
+		is_equ: true, text_sec: false, value: 0, text: text.clone(), state: 1
 	)
 
 	v := self.eval(text, text)?
 	self.syms[name.clone()] = Sym(
-		is_equ: true,
-		text_sec: false,
-		value: v,
-		text: text.clone(),
-		state: 2,
+		is_equ: true, text_sec: false, value: v, text: text.clone(), state: 2
 	)
 	return ok(v)
 }
@@ -533,7 +523,9 @@ fn parse_string(t String) List[Int]! {
 }
 
 fn var Asm.add_data(count, value Int) Void! {
-	if self.data.length() + count > 4096 { return error(Error("data section too large")) }
+	if self.data.length() + count > 4096 {
+		return error(Error("data section too large"))
+	}
 
 	for _k in 0..count {
 		self.data.append(value)
@@ -569,11 +561,8 @@ fn var Asm.directive(line Int, word, args String) Void! {
 		self.define(
 			name,
 			Sym(
-				is_equ: true,
-				text_sec: false,
-				value: 0,
-				text: parts[1].clone(),
-				state: 0,
+				is_equ: true, text_sec: false, value: 0, text: parts[1].clone(),
+				state: 0
 			),
 		)?
 		return ok()
@@ -606,14 +595,9 @@ fn var Asm.directive(line Int, word, args String) Void! {
 			idx := self.data.length()
 			self.add_data(n, 0)?
 			if parts.length() == 2 {
-				self.stmts.append(
-					Stmt(
-						kind: 2,
-						line: line,
-						idx: idx,
-						texts: [parts[1].clone(), f"{n}"],
-					)
-				)
+				self.stmts.append(Stmt(
+					kind: 2, line: line, idx: idx, texts: [parts[1].clone(), f"{n}"]
+				))
 			}
 			return ok()
 		}
@@ -653,19 +637,13 @@ fn var Asm.line(line Int, raw String) Void! {
 			if cat(s, j) == 58 {
 				name := sub(s, pos, j)
 				var sym = Sym(
-					is_equ: false,
-					text_sec: not self.in_data,
-					value: self.data.length(),
-					text: "",
-					state: 2,
+					is_equ: false, text_sec: not self.in_data,
+					value: self.data.length(), text: "", state: 2
 				)
 				if not self.in_data {
 					sym = Sym(
-						is_equ: false,
-						text_sec: true,
-						value: self.instrs.length(),
-						text: "",
-						state: 2,
+						is_equ: false, text_sec: true, value: self.instrs.length(),
+						text: "", state: 2
 					)
 				}
 				self.define(name, sym)?
@@ -707,14 +685,13 @@ fn var Asm.line(line Int, raw String) Void! {
 	empty := Opnd(kind: -1, reg: -1, text: "", terms: List[Term]())
 	a := if ops.length() > 0 { ops[0].clone() } else { empty.clone() }
 	b := if ops.length() > 1 { ops[1].clone() } else { empty.clone() }
-	if not classes_ok(op, a, b) { return error(Error(f"invalid operands for '{word}'")) }
+	if not classes_ok(op, a, b) {
+		return error(Error(f"invalid operands for '{word}'"))
+	}
 
 	self.stmts.append(
 		Stmt(
-			kind: 0,
-			line: line,
-			idx: self.instrs.length(),
-			texts: List[String](),
+			kind: 0, line: line, idx: self.instrs.length(), texts: List[String]()
 		)
 	)
 	self.instrs.append(Instr(op: op, line: line, a: a, b: b))
@@ -1145,19 +1122,8 @@ fn main() Void! {
 	}
 
 	var vm = Vm(
-		op: op,
-		ak: ak,
-		ar: ar,
-		av: av,
-		bk: bk,
-		br: br,
-		bv: bv,
-		regs: regs,
-		mem: mem,
-		input: parse_input(inp_lines),
-		pow2: pow2,
-		out: "",
-		chars: chars,
+		op: op, ak: ak, ar: ar, av: av, bk: bk, br: br, bv: bv, regs: regs, mem: mem,
+		input: parse_input(inp_lines), pow2: pow2, out: "", chars: chars
 	)
 	vm.pc = start
 

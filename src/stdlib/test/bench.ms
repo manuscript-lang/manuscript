@@ -83,14 +83,11 @@ fn measure[F](operations Int, work fn(var F) Void!, var state F) Void! {
 
 	cpu_after := cpu_usage()?
 	cpu_micros := (
-		cpu_after.user_microseconds
-		+ cpu_after.system_microseconds
-		- cpu_before.user_microseconds
-		- cpu_before.system_microseconds
+		cpu_after.user_microseconds + cpu_after.system_microseconds
+		- cpu_before.user_microseconds - cpu_before.system_microseconds
 	)
 	cpu_ns := (
-		cpu_micros.to_float()
-		* 1000.0
+		cpu_micros.to_float() * 1000.0
 		/ (count * config.samples * operations).to_float()
 	)
 	sorted := times.sorted(
@@ -117,8 +114,7 @@ fn measure[F](operations Int, work fn(var F) Void!, var state F) Void! {
 	list_copied := (after.list_copy_bytes - before.list_copy_bytes).to_float() / ops
 	string_clones := (after.string_clones - before.string_clones).to_float() / ops
 	string_cloned := (
-		(after.string_clone_bytes - before.string_clone_bytes).to_float()
-		/ ops
+		(after.string_clone_bytes - before.string_clone_bytes).to_float() / ops
 	)
 	mir_ops := (after.operations - before.operations).to_float() / ops
 	line := f"MSBENCH \{\"iterations\":{count},\"operations\":{operations},\"samples\":{config.samples},\"min_ns\":{sorted[0]},\"median_ns\":{median},\"mean_ns\":{mean},\"max_ns\":{sorted[last]},\"stddev_ns\":{sqrt(variance)},\"cpu_ns\":{cpu_ns},\"allocations\":{allocations},\"allocated_bytes\":{allocated},\"list_copies\":{list_copies},\"list_copy_bytes\":{list_copied},\"string_clones\":{string_clones},\"string_clone_bytes\":{string_cloned},\"mir_ops\":{mir_ops}\}\n"

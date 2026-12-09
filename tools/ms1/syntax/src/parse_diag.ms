@@ -210,10 +210,7 @@ export fn need_name_hint(found_kind UInt8, found_text String) String {
 }
 
 export fn need_token_hint(
-	expected_kind,
-	prev_kind,
-	found_kind UInt8,
-	found_text String,
+	expected_kind, prev_kind, found_kind UInt8, found_text String
 ) String {
 	if prev_kind == TK_QUESTION and found_kind != TK_NEWLINE and found_kind != TK_EOF {
 		return TERNARY_HINT.clone()
@@ -278,10 +275,7 @@ export fn foreign_decl_advice(kind UInt8, word String) ForeignDeclAdvice? {
 	}
 	if kind != TK_IDENT { return null }
 	if (
-		word == "function"
-		or word == "def"
-		or word == "func"
-		or word == "fun"
+		word == "function" or word == "def" or word == "func" or word == "fun"
 		or word == "sub"
 	) {
 		return ForeignDeclAdvice(
@@ -321,8 +315,7 @@ export fn foreign_decl_advice(kind UInt8, word String) ForeignDeclAdvice? {
 	}
 	if word == "from" {
 		return ForeignDeclAdvice(
-			"imports read: import name, other from \"path.ms\"",
-			null,
+			"imports read: import name, other from \"path.ms\"", null
 		)
 	}
 	if (word == "use" or word == "require" or word == "include" or word == "using") {
@@ -332,13 +325,8 @@ export fn foreign_decl_advice(kind UInt8, word String) ForeignDeclAdvice? {
 		)
 	}
 	if (
-		word == "static"
-		or word == "private"
-		or word == "internal"
-		or word == "async"
-		or word == "package"
-		or word == "namespace"
-		or word == "module"
+		word == "static" or word == "private" or word == "internal" or word == "async"
+		or word == "package" or word == "namespace" or word == "module"
 	) {
 		return ForeignDeclAdvice(
 			f"'{word}' is not a Manuscript declaration keyword; there is no such modifier; top level holds only import, fn, type, enum, interface, and test, constants (NAME := value), optionally prefixed by export",
@@ -369,10 +357,7 @@ FAILURES_ADVICE := "is not a keyword; failures are values; return error(...) fro
 // null when the name is no such keyword.
 export fn foreign_keyword_advice(word String) String? {
 	if (
-		word == "throw"
-		or word == "raise"
-		or word == "catch"
-		or word == "except"
+		word == "throw" or word == "raise" or word == "catch" or word == "except"
 		or word == "finally"
 	) {
 		return f"'{word}' {FAILURES_ADVICE}"
@@ -389,19 +374,33 @@ export fn foreign_keyword_advice(word String) String? {
 	if word == "assert" {
 		return "there is no 'assert': in a test block write 'expect_equal(actual, expected)?' or 'expect_true(condition)?', imported from \"@std/test/test.ms\""
 	}
-	if word == "elseif" { return "'elseif' is not a keyword; write 'else if <condition> { ... }' for a further branch" }
-	if word == "elif" { return "there is no 'elif': write 'else if <condition> { ... }' for a further branch" }
-	if word == "def" { return "there is no 'def': declare a function with 'fn name(a Int) Int { ... }'" }
+	if word == "elseif" {
+		return "'elseif' is not a keyword; write 'else if <condition> { ... }' for a further branch"
+	}
+	if word == "elif" {
+		return "there is no 'elif': write 'else if <condition> { ... }' for a further branch"
+	}
+	if word == "def" {
+		return "there is no 'def': declare a function with 'fn name(a Int) Int { ... }'"
+	}
 	if word == "switch" {
 		return "'switch' is not a keyword; write 'match value { ... }' with one arm per case of your own type, or 'if x == a { ... }' with 'else if' for plain values"
 	}
-	if word == "loop" { return "'loop' is not a keyword; write 'while true { ... }' and leave it with 'break'" }
-	if word == "foreach" { return "'foreach' is not a keyword; write 'for item in items { ... }'" }
-	if word == "class" { return "'class' is not a keyword inside a fn; declare a type with 'type Name { ... }' at module level" }
+	if word == "loop" {
+		return "'loop' is not a keyword; write 'while true { ... }' and leave it with 'break'"
+	}
+	if word == "foreach" {
+		return "'foreach' is not a keyword; write 'for item in items { ... }'"
+	}
+	if word == "class" {
+		return "'class' is not a keyword inside a fn; declare a type with 'type Name { ... }' at module level"
+	}
 	if word == "del" {
 		return "'del' is not a keyword; remove from a collection with its methods, such as xs.remove(i) or m.remove(key)"
 	}
-	if word == "yield" { return "'yield' is not a keyword; there are no generators, so build a list and return it" }
+	if word == "yield" {
+		return "'yield' is not a keyword; there are no generators, so build a list and return it"
+	}
 	if word == "go" {
 		return "'go' is not a keyword; start concurrent work with promise(() => ...) from \"@std/concurrency/promise.ms\": result := promise(() => work()), then result.wait()"
 	}
@@ -430,10 +429,7 @@ export CLOSURE_TYPED_MSG String := "a closure with parameter types is written wi
 // The advice after "expected end of statement" for the token `found_kind` that followed
 // it; `after_question` and `prev` describe the token before it.
 export fn end_hint(
-	after_question Bool,
-	prev String,
-	found_kind UInt8,
-	found_text String,
+	after_question Bool, prev String, found_kind UInt8, found_text String
 ) String {
 	if prev == "def" and found_kind == TK_IDENT {
 		return "; there is no 'def': declare a function with 'fn name(a Int) Int { ... }'"

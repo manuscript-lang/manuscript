@@ -65,9 +65,9 @@ export fn parse_address(text String) Address! {
 	open := trimmed.last_index_of("<")
 
 	if open != null {
-		if not trimmed.ends_with(
-			">"
-		) { return error(Error("mail: invalid address", kind: "EBADMSG")) }
+		if not trimmed.ends_with(">") {
+			return error(Error("mail: invalid address", kind: "EBADMSG"))
+		}
 
 		name = trimmed.view(0, open).trim().clone()
 		address = trimmed.slice(open + 1, trimmed.length() - 1).trim().clone()
@@ -76,13 +76,12 @@ export fn parse_address(text String) Address! {
 	}
 
 	if name.starts_with("\"") {
-		if name.length() < 2 or not name.ends_with(
-			"\""
-		) { return error(Error("mail: invalid address", kind: "EBADMSG")) }
+		if name.length() < 2 or not name.ends_with("\"") {
+			return error(Error("mail: invalid address", kind: "EBADMSG"))
+		}
 
 		name = name.slice(1, name.length() - 1).replace("\\\"", "\"").replace(
-			"\\\\",
-			"\\",
+			"\\\\", "\\"
 		)
 	}
 
@@ -177,9 +176,7 @@ export fn parse_message(raw String) Message! {
 		}
 
 		var text_end = stop
-		if text_end > line and data.get(
-			text_end - 1
-		).to_int() == 13 { text_end -= 1 }
+		if text_end > line and data.get(text_end - 1).to_int() == 13 { text_end -= 1 }
 
 		if text_end == line {
 			at = line
@@ -240,9 +237,7 @@ export fn decode_words(text String) String {
 		var decoded String? = null
 		if index + 4 < fields.length() and fields[index + 4].starts_with("=") {
 			decoded = decode_word(
-				fields[index + 1],
-				fields[index + 2],
-				fields[index + 3],
+				fields[index + 1], fields[index + 2], fields[index + 3]
 			)
 		}
 

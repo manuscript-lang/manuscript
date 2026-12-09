@@ -48,13 +48,11 @@ export fn parse(text String) List[PemBlock]! {
 
 		if not open {
 			if (
-				line.starts_with(BEGIN)
-				and line.ends_with(DASHES)
+				line.starts_with(BEGIN) and line.ends_with(DASHES)
 				and line.length() >= 16
 			) {
 				label = line.view(
-					BEGIN.length(),
-					line.length() - DASHES.length(),
+					BEGIN.length(), line.length() - DASHES.length()
 				).clone()
 				open = true
 				body = ""
@@ -76,26 +74,22 @@ export fn parse(text String) List[PemBlock]! {
 				return error(Error("PEM: invalid data", kind: "EBADMSG"))
 			}
 
-			blocks.append(
-				PemBlock(
-					label: label.clone(),
-					headers: headers.clone(),
-					data: data.get(),
-				)
-			)
+			blocks.append(PemBlock(
+				label: label.clone(), headers: headers.clone(), data: data.get()
+			))
 			open = false
 			continue
 		}
 
-		if line.starts_with(
-			BEGIN
-		) { return error(Error("PEM: invalid armor", kind: "EBADMSG")) }
+		if line.starts_with(BEGIN) {
+			return error(Error("PEM: invalid armor", kind: "EBADMSG"))
+		}
 
 		if in_headers and line.contains(":") {
 			at := line.index_of(":") or 0
 			headers.add(
 				line.view(0, at).trim().clone(),
-				line.view(at + 1, line.length()).trim().clone(),
+				line.view(at + 1, line.length()).trim().clone()
 			)
 			continue
 		}

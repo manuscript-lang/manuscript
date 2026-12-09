@@ -87,8 +87,7 @@ fn main() Int {
 
 	for target in targets {
 		ran := capture(
-			ms_binary(),
-			["build", "--emit", "mir", target.clone(), "-o", out.clone()],
+			ms_binary(), ["build", "--emit", "mir", target.clone(), "-o", out.clone()]
 		)
 		if not ran.ok or ran.code != 0 {
 			return finish(must(f"ms build --emit mir {target}", ran))

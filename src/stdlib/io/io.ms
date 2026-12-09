@@ -249,11 +249,11 @@ fn var DescriptorSource.next() Bytes?! {
 		if kind == 1 { return ok(null) }
 		if kind == 3 { return error(Error(err, kind: "EIO")) }
 
-		waited := adopt[Int](msrt_fd_wait(self.id, 1)).wait()
-		if waited.is_error() {
+		waited := msrt_fd_wait(self.id, 1)
+		if waited < 0 {
 			return error(Error("stream: read timed out", kind: "ETIMEDOUT"))
 		}
-		if waited.get() == 0 { return ok(null) }
+		if waited == 0 { return ok(null) }
 	}
 }
 
@@ -283,10 +283,7 @@ fn drain_sink_now(var s DescriptorSink) Bool {
 	while s.out_start < s.out.length() {
 		var step_err = ""
 		w := msrt_fd_write_step(
-			s.id,
-			s.out.view(0, s.out.length()),
-			s.out_start,
-			step_err,
+			s.id, s.out.view(0, s.out.length()), s.out_start, step_err
 		)
 		if w == 0 { return false }
 
@@ -312,7 +309,9 @@ fn flush_sink_pending(var s DescriptorSink) Void! {
 	while s.out_start < s.out.length() {
 		if drain_sink_now(s) { break }
 
-		bits := adopt[Int](msrt_fd_wait(s.id, 2)).wait()?
+		bits := msrt_fd_wait(s.id, 2)
+		if bits == -1 { return error(Error("timed out", kind: "ETIMEDOUT")) }
+		if bits == -2 { return error(Error("cancelled", kind: "ECANCELED")) }
 		if bits == 0 { break }
 	}
 
@@ -362,7 +361,9 @@ fn var DescriptorSink.write(move value Bytes) Void! {
 	self.out.append_bytes(value)
 	if self.out.length() - self.out_start >= 65536 { void drain_sink_now(self) }
 	if not self.err.is_empty() { return error(Error(self.err.clone(), kind: "EIO")) }
-	if self.out.length() - self.out_start > HIGH_WATER { return flush_sink_pending(self) }
+	if self.out.length() - self.out_start > HIGH_WATER {
+		return flush_sink_pending(self)
+	}
 }
 
 // Waits until the queued bytes have been handed to the descriptor; an OS write
@@ -674,8 +675,7 @@ fn move Through[A, B].close() Void! {
 
 // Returns a stream of `transform`'s output over `input`. Closing it closes `input`.
 export fn through[A, B](
-	move input ReadStream[A],
-	move transform Transform[A, B],
+	move input ReadStream[A], move transform Transform[A, B]
 ) ReadStream[B] {
 	return ReadStream[B](Through[A, B](input, transform, [], false))
 }

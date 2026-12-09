@@ -29,20 +29,14 @@ export type DataBlocker {
 
 fn blocker(part UInt32, what, fix, path String) DataBlocker {
 	return DataBlocker(
-		part: part,
-		what: what.clone(),
-		fix: fix.clone(),
-		path: path.clone(),
+		part: part, what: what.clone(), fix: fix.clone(), path: path.clone()
 	)
 }
 
 // Walks the fields `types` (named `names`, joined to `path` with dots) of an owner.
 fn blocked_field(
-	var cx Checker,
-	types List[UInt32],
-	names List[String],
-	path String,
-	seen List[UInt32],
+	var cx Checker, types List[UInt32], names List[String], path String,
+	seen List[UInt32]
 ) DataBlocker? {
 	for i in 0..types.length() {
 		below := if path.is_empty() { names[i].clone() } else { f"{path}.{names[i]}" }
@@ -63,10 +57,7 @@ fn data_walk(var cx Checker, ty UInt32, path String, seen List[UInt32]) DataBloc
 	}
 	if is_fn_ty(ty) {
 		return blocker(
-			ty,
-			"a function",
-			"send the data the function would compute",
-			path,
+			ty, "a function", "send the data the function would compute", path
 		)
 	}
 	if is_list_ty(ty) { return data_walk(cx, cx.list_elem(ty), path, seen) }
@@ -76,10 +67,8 @@ fn data_walk(var cx Checker, ty UInt32, path String, seen List[UInt32]) DataBloc
 	}
 	if is_map_ty(ty) or is_set_ty(ty) {
 		return blocker(
-			ty,
-			"a Set or a Map whose key is not a String, which has no portable form",
-			"send a List, a Map[String, T], or a JsonValue object",
-			path,
+			ty, "a Set or a Map whose key is not a String, which has no portable form",
+			"send a List, a Map[String, T], or a JsonValue object", path
 		)
 	}
 
@@ -99,10 +88,7 @@ fn data_walk(var cx Checker, ty UInt32, path String, seen List[UInt32]) DataBloc
 			}
 
 			return blocker(
-				ty,
-				"an interface value",
-				"send the plain data behind it",
-				path,
+				ty, "an interface value", "send the plain data behind it", path
 			)
 		}
 
@@ -111,18 +97,14 @@ fn data_walk(var cx Checker, ty UInt32, path String, seen List[UInt32]) DataBloc
 		}
 		if st.is_opaque {
 			return blocker(
-				ty,
-				"opaque",
-				"return a plain value from the module that declares it",
-				path,
+				ty, "opaque", "return a plain value from the module that declares it",
+				path
 			)
 		}
 		if cx.resource_close_fn(ty) != null {
 			return blocker(
-				ty,
-				"a resource (Closeable)",
-				"send a path or an id and reopen it on the other side",
-				path,
+				ty, "a resource (Closeable)",
+				"send a path or an id and reopen it on the other side", path
 			)
 		}
 		if st.is_data or seen.contains(ty) or has_own_method(cx, ty, "to_json") {
@@ -141,18 +123,14 @@ fn data_walk(var cx Checker, ty UInt32, path String, seen List[UInt32]) DataBloc
 		en := cx.hir.enums[eid].clone()
 		if en.is_opaque {
 			return blocker(
-				ty,
-				"opaque",
-				"return a plain value from the module that declares it",
-				path,
+				ty, "opaque", "return a plain value from the module that declares it",
+				path
 			)
 		}
 		if cx.resource_close_fn(ty) != null {
 			return blocker(
-				ty,
-				"a resource (Closeable)",
-				"send a path or an id and reopen it on the other side",
-				path,
+				ty, "a resource (Closeable)",
+				"send a path or an id and reopen it on the other side", path
 			)
 		}
 		if en.is_data or seen.contains(ty) or has_own_method(cx, ty, "to_json") {

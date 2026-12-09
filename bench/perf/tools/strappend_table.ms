@@ -46,10 +46,8 @@ export fn summarize(lines List[String], repeats Int) String! {
 		version := f[1].clone()
 		name := f[2].clone()
 		if (
-			(trial) < 0
-			or (trial) >= repeats
-			or not (version == "ms" or version == "rust")
-			or not names.contains(name)
+			(trial) < 0 or (trial) >= repeats
+			or not (version == "ms" or version == "rust") or not names.contains(name)
 		) {
 			return invalid(f"unknown sample: {line.trim()}")
 		}
@@ -82,8 +80,7 @@ export fn summarize(lines List[String], repeats Int) String! {
 
 	var rows = [
 		left("size", 12) + " " + right("ms_us", 10) + " " + right(
-			"rust_us",
-			10,
+			"rust_us", 10
 		) + " " + right("ratio", 8)
 	]
 
@@ -92,8 +89,7 @@ export fn summarize(lines List[String], repeats Int) String! {
 		rust := best.get_or(f"{name} rust", 1)
 		rows.append(
 			left(name, 12) + " " + right(f"{ms}", 10) + " " + right(
-				f"{rust}",
-				10,
+				f"{rust}", 10
 			) + " " + right((ms.to_float() / rust.to_float()).to_fixed(2) + "x", 8)
 		)
 	}

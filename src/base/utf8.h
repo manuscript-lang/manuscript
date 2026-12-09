@@ -67,9 +67,7 @@ static inline size_t ms_utf8_invalid_at(const uint8_t *s, size_t n) {
 }
 
 /* Whether the n bytes at s are well-formed UTF-8. */
-static inline bool ms_utf8_is_valid(const uint8_t *s, size_t n) {
-  return ms_utf8_invalid_at(s, n) == n;
-}
+static inline bool ms_utf8_is_valid(const uint8_t *s, size_t n) { return ms_utf8_invalid_at(s, n) == n; }
 
 /* Whether every byte is ASCII. */
 bool ms_utf8_is_ascii(const uint8_t *s, size_t n);

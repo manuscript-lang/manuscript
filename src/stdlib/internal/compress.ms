@@ -78,14 +78,8 @@ extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
 extern fn zlibVersion() ConstPtr[CChar]
 
 extern fn deflateInit2_(
-	strm Ptr[ZStream],
-	level,
-	method,
-	window_bits,
-	mem_level,
-	strategy CInt,
-	version ConstPtr[CChar],
-	stream_size CInt,
+	strm Ptr[ZStream], level, method, window_bits, mem_level, strategy CInt,
+	version ConstPtr[CChar], stream_size CInt
 ) CInt
 
 extern fn deflateSetHeader(strm Ptr[ZStream], head Ptr[GzHeader]) CInt
@@ -95,10 +89,7 @@ extern fn deflate(strm Ptr[ZStream], flush CInt) CInt
 extern fn deflateEnd(strm Ptr[ZStream]) CInt
 
 extern fn inflateInit2_(
-	strm Ptr[ZStream],
-	window_bits CInt,
-	version ConstPtr[CChar],
-	stream_size CInt,
+	strm Ptr[ZStream], window_bits CInt, version ConstPtr[CChar], stream_size CInt
 ) CInt
 
 extern fn inflate(strm Ptr[ZStream], flush CInt) CInt
@@ -161,9 +152,7 @@ fn copy_input_slice(in_buf Ptr[UInt8], data Bytes, in_off, in_step Int) Void {
 	if in_step <= 0 { return }
 
 	void memcpy(
-		in_buf,
-		bytes_ptr(data.view(in_off, in_off + in_step)),
-		to_csize(in_step),
+		in_buf, bytes_ptr(data.view(in_off, in_off + in_step)), to_csize(in_step)
 	)
 }
 
@@ -260,12 +249,8 @@ fn var ZlibEncoder.end() Bytes {
 
 export fn zlib_encoder_inactive() ZlibEncoder {
 	return ZlibEncoder(
-		active: false,
-		finished: true,
-		strm: null,
-		head: null,
-		in_buf: null,
-		out_buf: null,
+		active: false, finished: true, strm: null, head: null, in_buf: null,
+		out_buf: null
 	)
 }
 
@@ -313,22 +298,13 @@ export fn zlib_encoder_new(format, level Int) ZlibEncoder! {
 	}
 
 	var enc = ZlibEncoder(
-		active: false,
-		finished: false,
-		strm: strm,
-		head: head,
-		in_buf: in_buf,
-		out_buf: out_buf,
+		active: false, finished: false, strm: strm, head: head, in_buf: in_buf,
+		out_buf: out_buf
 	)
 	ret := deflateInit2_(
-		strm,
-		to_cint(level),
-		to_cint(Z_DEFLATED),
-		to_cint(wbits),
-		to_cint(DEF_MEM_LEVEL),
-		to_cint(Z_DEFAULT_STRATEGY),
-		zlibVersion(),
-		to_cint(c_size[ZStream]()),
+		strm, to_cint(level), to_cint(Z_DEFLATED), to_cint(wbits),
+		to_cint(DEF_MEM_LEVEL), to_cint(Z_DEFAULT_STRATEGY), zlibVersion(),
+		to_cint(c_size[ZStream]())
 	)
 	if ret != to_cint(Z_OK) { return error(failed()) }
 
@@ -548,17 +524,8 @@ fn var ZlibDecoder.end() Bytes! {
 
 export fn zlib_decoder_inactive() ZlibDecoder {
 	return ZlibDecoder(
-		has_max: false,
-		max_bytes: 0,
-		total: 0,
-		gzip: false,
-		ended: true,
-		done: true,
-		failure_kind: 0,
-		active: false,
-		strm: null,
-		in_buf: null,
-		out_buf: null,
+		has_max: false, max_bytes: 0, total: 0, gzip: false, ended: true, done: true,
+		failure_kind: 0, active: false, strm: null, in_buf: null, out_buf: null
 	)
 }
 
@@ -593,23 +560,12 @@ export fn zlib_decoder_new(format Int, max_bytes Int?) ZlibDecoder! {
 	}
 
 	var dec = ZlibDecoder(
-		has_max: max_bytes != null,
-		max_bytes: limit,
-		total: 0,
-		gzip: format == COMPRESS_GZIP,
-		ended: false,
-		done: false,
-		failure_kind: 0,
-		active: false,
-		strm: strm,
-		in_buf: in_buf,
-		out_buf: out_buf,
+		has_max: max_bytes != null, max_bytes: limit, total: 0,
+		gzip: format == COMPRESS_GZIP, ended: false, done: false, failure_kind: 0,
+		active: false, strm: strm, in_buf: in_buf, out_buf: out_buf
 	)
 	ret := inflateInit2_(
-		strm,
-		to_cint(wbits),
-		zlibVersion(),
-		to_cint(c_size[ZStream]()),
+		strm, to_cint(wbits), zlibVersion(), to_cint(c_size[ZStream]())
 	)
 	if ret != to_cint(Z_OK) { return error(failed()) }
 
@@ -633,10 +589,7 @@ fn zlib_ws_deflate_inner(data Bytes) Bytes! {
 	n := raw.length()
 
 	if (
-		n >= 4
-		and raw.get(n - 4) == 0
-		and raw.get(n - 3) == 0
-		and raw.get(n - 2) == 255
+		n >= 4 and raw.get(n - 4) == 0 and raw.get(n - 3) == 0 and raw.get(n - 2) == 255
 		and raw.get(n - 1) == 255
 	) {
 		sliced := raw.slice(0, n - 4)

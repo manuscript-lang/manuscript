@@ -47,17 +47,13 @@ type Index {
 
 fn index_of(source String) Index {
 	return Index(
-		source: source.clone(),
-		starts: line_starts(source),
-		found: occurrences(parse(0, source), source),
+		source: source.clone(), starts: line_starts(source),
+		found: occurrences(parse(0, source), source)
 	)
 }
 
 fn Index.range(start, end Int) Range => range_between(
-	self.source,
-	self.starts,
-	start,
-	end,
+	self.source, self.starts, start, end
 )
 
 // The occurrence the cursor at `position` touches, if any.
@@ -68,9 +64,7 @@ fn Index.at(position Position) Occurrence? {
 		// Only names tied to a declaration of this module navigate: a built-in type
 		// has none, and a use of a member is not tied to the member it names.
 		is_member := (
-			item.kind == OCC_METHOD
-			or item.kind == OCC_FIELD
-			or item.kind == OCC_CASE
+			item.kind == OCC_METHOD or item.kind == OCC_FIELD or item.kind == OCC_CASE
 		)
 		if item.def_start < 0 or (is_member and item.start != item.def_start) {
 			continue
@@ -85,8 +79,7 @@ fn Index.at(position Position) Occurrence? {
 fn Index.of(def_start Int, with_declaration Bool) List[Occurrence] {
 	var items = self.found.filter(
 		o => (
-			o.def_start == def_start
-			and (with_declaration or o.start != o.def_start)
+			o.def_start == def_start and (with_declaration or o.start != o.def_start)
 		)
 	)
 	items.sort((a, b) => a.start - b.start)
@@ -94,8 +87,7 @@ fn Index.of(def_start Int, with_declaration Bool) List[Occurrence] {
 }
 
 fn location(uri String, o Index, item Occurrence) Location => Location(
-	uri.clone(),
-	o.range(item.start, item.end),
+	uri.clone(), o.range(item.start, item.end)
 )
 
 // The `textDocument/definition` result.
@@ -109,10 +101,7 @@ export fn definition(uri, source String, position Position) String {
 
 // The `textDocument/references` result.
 export fn references(
-	uri,
-	source String,
-	position Position,
-	with_declaration Bool,
+	uri, source String, position Position, with_declaration Bool
 ) String {
 	o := index_of(source)
 	hit := o.at(position)
@@ -150,8 +139,7 @@ export fn prepare_rename(source String, position Position) String {
 fn is_identifier(name String) Bool {
 	tokens := lex(0, name).tokens
 	return (
-		not tokens.kinds.is_empty()
-		and tokens.kinds[0] == TK_IDENT
+		not tokens.kinds.is_empty() and tokens.kinds[0] == TK_IDENT
 		and tokens.starts[0] == 0
 		and tokens.ends[0].to_int() == name.view_bytes().length()
 	)
@@ -160,15 +148,8 @@ fn is_identifier(name String) Bool {
 // The `textDocument/rename` result for the name at `position`, or an error with the
 // reason it is refused.
 export fn rename(
-	docs List[Open],
-	roots List[String],
-	overlay Map[String, String],
-	uri String,
-	version Int,
-	path,
-	source String,
-	position Position,
-	new_name String,
+	docs List[Open], roots List[String], overlay Map[String, String], uri String,
+	version Int, path, source String, position Position, new_name String
 ) String! {
 	o := index_of(source)
 	hit := o.at(position)
@@ -179,11 +160,9 @@ export fn rename(
 		return error(Error("rename the declaration in the module that defines it"))
 	}
 	if hit.name == "main" and hit.kind == OCC_TOP {
-		return error(
-			Error(
-				"main is the program entry point; the run command looks it up by name"
-			)
-		)
+		return error(Error(
+			"main is the program entry point; the run command looks it up by name"
+		))
 	}
 	if not is_identifier(new_name) {
 		return error(Error("new name must be a Manuscript identifier"))
@@ -195,11 +174,9 @@ export fn rename(
 		return rename_everywhere(docs, roots, overlay, target, new_name)
 	}
 	if find_name(source, 0, new_name) >= 0 {
-		return error(
-			Error(
-				f"{new_name} already occurs in {path}; rename could capture another binding"
-			)
-		)
+		return error(Error(
+			f"{new_name} already occurs in {path}; rename could capture another binding"
+		))
 	}
 
 	var items = o.of(hit.def_start, true)
@@ -232,9 +209,7 @@ export fn spec_path(from, spec String) String? {
 		return source.path.clone()
 	}
 
-	if not spec.starts_with(
-		"."
-	) { return null }
+	if not spec.starts_with(".") { return null }
 
 	return normalize(join([dirname(from), spec.clone()]))
 }
@@ -242,10 +217,7 @@ export fn spec_path(from, spec String) String? {
 // Whether the declaration written at `start` is exported.
 export fn is_exported(source String, start Int) Bool {
 	var from = start
-	while from > 0 and source.slice(
-		from - 1,
-		from,
-	) != "\n" { from -= 1 }
+	while from > 0 and source.slice(from - 1, from) != "\n" { from -= 1 }
 	return source.slice(from, start).starts_with("export ")
 }
 
@@ -255,10 +227,8 @@ fn target_of(docs List[Open], path, source String, hit Occurrence) Target? {
 	is_member := hit.kind == OCC_METHOD or hit.kind == OCC_FIELD or hit.kind == OCC_CASE
 	if is_member and hit.start == hit.def_start {
 		return Target(
-			path: path.clone(),
-			start: hit.def_start,
-			name: hit.name.clone(),
-			member: true,
+			path: path.clone(), start: hit.def_start, name: hit.name.clone(),
+			member: true
 		)
 	}
 	if hit.kind == OCC_TOP and is_exported(source, hit.def_start) {
@@ -281,9 +251,7 @@ fn target_of(docs List[Open], path, source String, hit Occurrence) Target? {
 
 		for decl in declared.decls {
 			if declared.lhs(decl) == 0 { continue }
-			if declared.strings.get(
-				declared.lhs(decl)
-			) != item.orig { continue }
+			if declared.strings.get(declared.lhs(decl)) != item.orig { continue }
 
 			at := find_name(text, declared.span(decl).start.to_int(), item.orig)
 			if at >= 0 {
@@ -306,21 +274,15 @@ fn place(path, text String, item Occurrence) Site {
 	a := position_at(text, starts, item.start)
 	b := position_at(text, starts, item.end)
 	return Site(
-		path: path.clone(),
-		line: a.line,
-		character: a.character,
-		end: b.character,
-		start: item.start,
+		path: path.clone(), line: a.line, character: a.character, end: b.character,
+		start: item.start
 	)
 }
 
 // Every occurrence of `target` in the workspace.
 fn sites_of(
-	docs List[Open],
-	roots List[String],
-	overlay Map[String, String],
-	target Target,
-	with_declaration Bool,
+	docs List[Open], roots List[String], overlay Map[String, String], target Target,
+	with_declaration Bool
 ) List[Site] {
 	var out = List[Site]()
 	var paths = workspace_files(docs, roots)
@@ -367,11 +329,7 @@ fn sites_of(
 // The uses of the member `target` written as `value.name` in `text`, which resolve to
 // it, without those `known` already has.
 fn member_uses(
-	file,
-	text String,
-	overlay Map[String, String],
-	target Target,
-	known List[Site],
+	file, text String, overlay Map[String, String], target Target, known List[Site]
 ) List[Site] {
 	var out = List[Site]()
 	needle := "." + target.name
@@ -385,7 +343,9 @@ fn member_uses(
 		from = at
 
 		stop := at + target.name.length()
-		if stop < text.length() and is_word_byte(text.view_bytes().get(stop)) { continue }
+		if stop < text.length() and is_word_byte(text.view_bytes().get(stop)) {
+			continue
+		}
 
 		duplicate := known.any(k => k.path == file and k.start == at)
 		if duplicate { continue }
@@ -394,20 +354,15 @@ fn member_uses(
 		if declared == null or declared.path != target.path { continue }
 		if declared.start != target.start { continue }
 
-		out.append(
-			place(
-				file,
-				text,
-				Occurrence(
-					start: at,
-					end: stop,
-					name: target.name.clone(),
-					def_start: target.start,
-					def_end: target.start + target.name.length(),
-					kind: OCC_METHOD,
-				),
-			)
-		)
+		out.append(place(
+			file,
+			text,
+			Occurrence(
+				start: at, end: stop, name: target.name.clone(),
+				def_start: target.start, def_end: target.start + target.name.length(),
+				kind: OCC_METHOD
+			),
+		))
 	}
 
 	return out
@@ -415,19 +370,14 @@ fn member_uses(
 
 fn site_json(docs List[Open], item Site) Location => Location(
 	uri_of_file(docs, item.path),
-	Range(Position(item.line, item.character), Position(item.line, item.end)),
+	Range(Position(item.line, item.character), Position(item.line, item.end))
 )
 
 // The references of the name at `position` across the workspace, or `null` when it does
 // not cross files.
 export fn cross_references(
-	docs List[Open],
-	roots List[String],
-	overlay Map[String, String],
-	path,
-	source String,
-	position Position,
-	with_declaration Bool,
+	docs List[Open], roots List[String], overlay Map[String, String], path,
+	source String, position Position, with_declaration Bool
 ) String? {
 	o := index_of(source)
 	hit := o.at(position)
@@ -452,10 +402,7 @@ export fn cross_references(
 
 // The declaration an imported name stands for, in its own module, or `null`.
 export fn cross_definition(
-	docs List[Open],
-	path,
-	source String,
-	position Position,
+	docs List[Open], path, source String, position Position
 ) String? {
 	o := index_of(source)
 	hit := o.at(position)
@@ -471,12 +418,9 @@ export fn cross_definition(
 		target.path,
 		text,
 		Occurrence(
-			start: target.start,
-			end: target.start + target.name.length(),
-			name: target.name.clone(),
-			def_start: target.start,
-			def_end: target.start + target.name.length(),
-			kind: OCC_TOP,
+			start: target.start, end: target.start + target.name.length(),
+			name: target.name.clone(), def_start: target.start,
+			def_end: target.start + target.name.length(), kind: OCC_TOP
 		),
 	)
 	return encode([site_json(docs, site)])
@@ -485,11 +429,8 @@ export fn cross_definition(
 // The edits that rename `target` in every workspace file, one entry per file in path
 // order, later text first within a file.
 fn rename_everywhere(
-	docs List[Open],
-	roots List[String],
-	overlay Map[String, String],
-	target Target,
-	new_name String,
+	docs List[Open], roots List[String], overlay Map[String, String], target Target,
+	new_name String
 ) String! {
 	var sites = sites_of(docs, roots, overlay, target, true)
 	sites.sort(
@@ -508,39 +449,31 @@ fn rename_everywhere(
 		file := sites[at].path.clone()
 		text := text_of_file(docs, file) or ""
 		if find_name(text, 0, new_name) >= 0 {
-			return error(
-				Error(
-					f"{new_name} already occurs in {file}; rename could capture another binding"
-				)
-			)
+			return error(Error(
+				f"{new_name} already occurs in {file}; rename could capture another binding"
+			))
 		}
 
 		var edits = List[TextEdit]()
 
 		while at < sites.length() and sites[at].path == file {
 			item := sites[at]
-			edits.append(
-				TextEdit(
-					Range(
-						Position(item.line, item.character),
-						Position(item.line, item.end),
-					),
-					new_name.clone(),
-				)
-			)
+			edits.append(TextEdit(
+				Range(
+					Position(item.line, item.character), Position(item.line, item.end)
+				),
+				new_name.clone(),
+			))
 			at += 1
 		}
 
 		version := version_of(docs, file)
-		entries.append(
-			DocumentEdit(
-				versioned(
-					uri_of_file(docs, file),
-					if version < 0 { null } else { version },
-				),
-				edits,
-			)
-		)
+		entries.append(DocumentEdit(
+			versioned(
+				uri_of_file(docs, file), if version < 0 { null } else { version }
+			),
+			edits,
+		))
 	}
 
 	return ok(encode(WorkspaceEdit(entries)))
@@ -557,9 +490,7 @@ fn std_site(std StdIndex, name String) MethodSite? {
 
 fn is_word_byte(b UInt8) Bool {
 	return (
-		(b >= 48 and b <= 57)
-		or (b >= 65 and b <= 90)
-		or (b >= 97 and b <= 122)
+		(b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122)
 		or b == 95
 	)
 }
@@ -593,8 +524,7 @@ export fn std_definition(std StdIndex, source String, position Position) String?
 
 // The place at bytes `start` to `end` of `text`, which is the document `uri`.
 fn site_at(uri, text String, start, end Int) Location => Location(
-	uri.clone(),
-	range_between(text, line_starts(text), start, end),
+	uri.clone(), range_between(text, line_starts(text), start, end)
 )
 
 // A definition result holding that one place.

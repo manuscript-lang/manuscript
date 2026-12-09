@@ -20,9 +20,8 @@ import (
 
 fn run(work String, n Int) Result[String, Error] {
 	copy(
-		"bench/perf/strappend/ms",
-		f"{work}/ms",
-		CopyOptions(recursive: true, replace: true),
+		"bench/perf/strappend/ms", f"{work}/ms",
+		CopyOptions(recursive: true, replace: true)
 	)?
 	build_ms(f"{work}/ms", f"{work}/ms/bench{exe()}")?
 

@@ -13,13 +13,8 @@ fn Codex.name() String => "codex"
 
 fn Codex.command(prompt, workspace String, model String?) List[String] {
 	var cmd = [
-		"codex",
-		"exec",
-		"--json",
-		"--dangerously-bypass-approvals-and-sandbox",
-		"--skip-git-repo-check",
-		"-C",
-		workspace.clone(),
+		"codex", "exec", "--json", "--dangerously-bypass-approvals-and-sandbox",
+		"--skip-git-repo-check", "-C", workspace.clone()
 	]
 	m := model
 	if m != null {
@@ -33,7 +28,9 @@ fn Codex.parse(transcript String) Usage {
 	var u = Usage()
 
 	for ev in events(transcript) {
-		if (((ev.get("type") or JsonValue.Null).as_string() or "") != "turn.completed") { continue }
+		if (((ev.get("type") or JsonValue.Null).as_string() or "") != "turn.completed") {
+			continue
+		}
 
 		us := ev.get("usage") or JsonValue.Null
 		cached := int_at(us, "cached_input_tokens")

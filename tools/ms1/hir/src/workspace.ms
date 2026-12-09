@@ -280,12 +280,8 @@ fn var BodyChecker.check_fn(decl UInt32) Void {
 
 fn check_module_worker(move mod Module, move syms ModuleSymbols) ModuleCheckOut! {
 	var checker = BodyChecker(
-		path: mod.path.clone(),
-		ast: mod.ast,
-		syms: syms,
-		scopes: [Map[String, Bool]()],
-		loop_depth: 0,
-		diags: List[String](),
+		path: mod.path.clone(), ast: mod.ast, syms: syms, scopes: [Map[String, Bool]()],
+		loop_depth: 0, diags: List[String]()
 	)
 	var fn_count = 0
 	var type_count = 0
@@ -323,13 +319,9 @@ fn check_module_worker(move mod Module, move syms ModuleSymbols) ModuleCheckOut!
 		}
 	}
 
-	return ok(
-		ModuleCheckOut(
-			fn_count: fn_count,
-			type_count: type_count,
-			diags: checker.diags.clone(),
-		)
-	)
+	return ok(ModuleCheckOut(
+		fn_count: fn_count, type_count: type_count, diags: checker.diags.clone()
+	))
 }
 
 export fn check_workspace(graph ProjectGraph) WorkspaceReport! {
@@ -355,13 +347,8 @@ export fn check_workspace(graph ProjectGraph) WorkspaceReport! {
 		diags.extend(out.diags)
 	}
 
-	return ok(
-		WorkspaceReport(
-			module_count: graph.modules.length(),
-			fn_count: fn_count,
-			type_count: type_count,
-			index: index,
-			diags: diags,
-		)
-	)
+	return ok(WorkspaceReport(
+		module_count: graph.modules.length(), fn_count: fn_count,
+		type_count: type_count, index: index, diags: diags
+	))
 }

@@ -78,9 +78,8 @@ export fn gen_c64() Void {
 		"main: mov r0, 0\n mov r2, 0\nagain: inc r2\n cmp r2, 3\n jge done\n loop r0, again\ndone: out r2\n out r0\n halt\n.budget 50\n",
 	)
 	add(
-		cs,
-		"loop-one-iteration",
-		"main: mov r0, 1\nagain: out 7\n loop r0, again\n halt\n",
+		cs, "loop-one-iteration",
+		"main: mov r0, 1\nagain: out 7\n loop r0, again\n halt\n"
 	)
 	add(
 		cs,
@@ -116,9 +115,8 @@ export fn gen_c64() Void {
 	)
 	add(cs, "call-depth-ret-at-zero", "main: push 5\n ret\n halt\n")
 	add(
-		cs,
-		"call-depth-ret-underflow-mix",
-		"main: push 3\n ret\n nop\n call f\n out 4\n halt\nf: ret\n",
+		cs, "call-depth-ret-underflow-mix",
+		"main: push 3\n ret\n nop\n call f\n out 4\n halt\nf: ret\n"
 	)
 	add(cs, "call-depth-vs-stack-overflow", "main: mov sp, 0\n call f\n halt\nf: ret\n")
 	add(
@@ -127,9 +125,8 @@ export fn gen_c64() Void {
 		"main: mov r0, 0\nloop1: call deeper\n halt\ndeeper: inc r0\n cmp r0, 64\n jge stackout\n call deeper\n ret\nstackout: mov sp, 0\n call f\n halt\nf: ret\n",
 	)
 	add(
-		cs,
-		"call-depth-with-ret-jump",
-		"main: call f\n out 1\n halt\nf: pop r0\n jmp r0\n",
+		cs, "call-depth-with-ret-jump",
+		"main: call f\n out 1\n halt\nf: pop r0\n jmp r0\n"
 	)
 	add(
 		cs,

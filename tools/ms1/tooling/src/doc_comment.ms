@@ -104,11 +104,10 @@ fn comments_above(lines List[String], line, indent Int) String {
 			}
 			if (
 				open < 0
-				or (
-					indent != ANY_INDENT
-					and indent_columns(lines[open]) != indent
-				)
-			) { break }
+				or (indent != ANY_INDENT and indent_columns(lines[open]) != indent)
+			) {
+				break
+			}
 
 			blocks.append(block_text((open..j + 1).map(i => lines[i].clone())))
 			j = open - 1
@@ -143,10 +142,7 @@ fn quoted_end(line String, start Int) Int {
 }
 
 fn is_word_byte(b UInt8) Bool => (
-	(b >= 48 and b <= 57)
-	or (b >= 97 and b <= 122)
-	or (b >= 65 and b <= 90)
-	or b == 95
+	(b >= 48 and b <= 57) or (b >= 97 and b <= 122) or (b >= 65 and b <= 90) or b == 95
 )
 
 // The `//` comment that follows code on `line`; text literals on the line are skipped.
@@ -158,9 +154,7 @@ fn trailing_comment(line_text String) String {
 	while i < bs.length() {
 		if bs[i] == 34 {
 			formatted := (
-				i > 0
-				and bs[i - 1] == 102
-				and (i == 1 or not is_word_byte(bs[i - 2]))
+				i > 0 and bs[i - 1] == 102 and (i == 1 or not is_word_byte(bs[i - 2]))
 			)
 			close := quoted_end(line, if formatted { i - 1 } else { i })
 			if close == 0 { return "" }
@@ -209,11 +203,8 @@ export fn leading_comment_in(lines SourceLines, offset Int) String {
 	// `fn Type.name`, `fn var Type[T].name`.
 	receiver_method := prefix.starts_with("fn ") and prefix.ends_with(".")
 	lead := (
-		words_among(prefix, ["export", "opaque", "extern"])
-		or prefix == "fn"
-		or prefix == "var fn"
-		or prefix == "move fn"
-		or prefix == "hold fn"
+		words_among(prefix, ["export", "opaque", "extern"]) or prefix == "fn"
+		or prefix == "var fn" or prefix == "move fn" or prefix == "hold fn"
 		or prefix == "case"
 	)
 	if not lead and not receiver_method { return "" }
@@ -274,17 +265,13 @@ export fn declaration_comment_in(lines SourceLines, offset, line Int) String {
 // The same, for code that reads one declaration of `source`; a loop over a file's
 // declarations splits it once with `source_lines` and calls the `_in` forms.
 export fn leading_comment(source String, offset Int) String => leading_comment_in(
-	source_lines(source),
-	offset,
+	source_lines(source), offset
 )
 
 export fn declared_effects(
-	source String,
-	offset Int,
+	source String, offset Int
 ) List[String] => declared_effects_in(source_lines(source), offset)
 
 export fn declaration_comment(
-	source String,
-	offset,
-	line Int,
+	source String, offset, line Int
 ) String => declaration_comment_in(source_lines(source), offset, line)

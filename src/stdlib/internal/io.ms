@@ -90,12 +90,8 @@ export fn msstd_terminal_capabilities() NativeTerminalCapabilities {
 	}
 
 	return NativeTerminalCapabilities(
-		input_is_terminal: in_tty,
-		output_is_terminal: out_tty,
-		error_is_terminal: err_tty,
-		raw_mode: raw,
-		resize_events: raw,
-		colors: colors,
+		input_is_terminal: in_tty, output_is_terminal: out_tty,
+		error_is_terminal: err_tty, raw_mode: raw, resize_events: raw, colors: colors
 	)
 }
 
@@ -108,13 +104,11 @@ export extern fn msstd_terminal_raw_terminal_share(
 ) NativeRawTerminal
 
 export extern fn msstd_terminal_raw_terminal_read_bytes(
-	handle NativeRawTerminal,
-	quick Bool,
+	handle NativeRawTerminal, quick Bool
 ) Bytes?!
 
 export extern fn msstd_terminal_raw_terminal_set_restore(
-	handle NativeRawTerminal,
-	text String,
+	handle NativeRawTerminal, text String
 ) Void
 
 export extern fn msstd_terminal_raw_terminal_size(
@@ -122,6 +116,5 @@ export extern fn msstd_terminal_raw_terminal_size(
 ) NativeTerminalSize!
 
 export extern fn msstd_terminal_raw_terminal_write(
-	handle NativeRawTerminal,
-	text String,
+	handle NativeRawTerminal, text String
 ) Void!

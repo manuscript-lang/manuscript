@@ -134,11 +134,8 @@ test "Diagnostic defaults code and notes and accepts explicit values" {
 
 	note := DiagNote(Span(0, 0, 1), "opened here")
 	d_full := Diagnostic(
-		phase: "type",
-		span: Span(1, 10, 15),
-		message: "type mismatch",
-		code: "MS3001",
-		notes: [note],
+		phase: "type", span: Span(1, 10, 15), message: "type mismatch", code: "MS3001",
+		notes: [note]
 	)
 	expect_equal(d_full.phase, "type")?
 	expect_equal(d_full.code, "MS3001")?
@@ -158,11 +155,8 @@ test "classify_diag covers all 22 families, stripping, and ownership normalizati
 	expect_equal(classify_diag("unknown", "anything"), "MS0000")?
 	expect_equal(classify_diag("parse", "expected `{`"), "MS1000")?
 	expect_equal(
-		classify_diag(
-			"parse",
-			"string-literal match patterns are not supported",
-		),
-		"MS1000",
+		classify_diag("parse", "string-literal match patterns are not supported"),
+		"MS1000"
 	)?
 	expect_equal(classify_diag("parse", "invalid escape in string"), "MS1001")?
 	expect_equal(classify_diag("parse", "unterminated string literal"), "MS1001")?
@@ -173,8 +167,7 @@ test "classify_diag covers all 22 families, stripping, and ownership normalizati
 	expect_equal(classify_diag("parse", "mix of spaces and tabs"), "MS1002")?
 	expect_equal(classify_diag("resolution", "unknown binding x"), "MS2001")?
 	expect_equal(
-		classify_diag("resolution", "unknown standard module @std/foo"),
-		"MS2002",
+		classify_diag("resolution", "unknown standard module @std/foo"), "MS2002"
 	)?
 	expect_equal(classify_diag("resolution", "unknown import alias @foo"), "MS2002")?
 	expect_equal(classify_diag("resolution", "bad path"), "MS2002")?
@@ -182,28 +175,24 @@ test "classify_diag covers all 22 families, stripping, and ownership normalizati
 	expect_equal(classify_diag("type", "x is never read"), "MS3000")?
 	expect_equal(classify_diag("type", "expected Int, found String"), "MS3001")?
 	expect_equal(
-		classify_diag("type", "must have the same independently known type"),
-		"MS3001",
+		classify_diag("type", "must have the same independently known type"), "MS3001"
 	)?
 	expect_equal(classify_diag("type", "duplicate argument x"), "MS3002")?
 	expect_equal(classify_diag("type", "missing argument x"), "MS3003")?
 	expect_equal(classify_diag("type", "unknown argument x"), "MS3004")?
 	expect_equal(classify_diag("type", "overlapping implementation of Foo"), "MS3010")?
 	expect_equal(
-		classify_diag("type", "receiver must be nominal source data"),
-		"MS3012",
+		classify_diag("type", "receiver must be nominal source data"), "MS3012"
 	)?
 	expect_equal(classify_diag("type", "key must implement Hashable"), "MS3021")?
 	expect_equal(classify_diag("ownership", "captured value moved"), "MS3030")?
 	expect_equal(classify_diag("type", "recursive type cycle"), "MS3040")?
 	expect_equal(classify_diag("type", "match is not exhaustive"), "MS3050")?
 	expect_equal(
-		classify_diag("ownership", "cannot mutate immutable binding"),
-		"MS3060",
+		classify_diag("ownership", "cannot mutate immutable binding"), "MS3060"
 	)?
 	expect_equal(
-		classify_diag("type", "Int literal is outside signed 64-bit range"),
-		"MS3070",
+		classify_diag("type", "Int literal is outside signed 64-bit range"), "MS3070"
 	)?
 	expect_equal(classify_diag("type", "cannot infer type parameter T"), "MS3080")?
 	expect_equal(classify_diag("type", "generic arity mismatch"), "MS3080")?
@@ -216,26 +205,22 @@ test "classify_diag covers all 22 families, stripping, and ownership normalizati
 
 test "classify_subcode and explain_diag_code match C tables" {
 	expect_equal(
-		classify_subcode("MS2001", "unknown binding x; declare it") or "",
-		"MS2001.1",
+		classify_subcode("MS2001", "unknown binding x; declare it") or "", "MS2001.1"
 	)?
 	expect_equal(classify_subcode("MS2001", "unknown type Foo") or "", "MS2001.2")?
 	expect_equal(
 		classify_subcode("MS2002", "unknown standard module @std/nope") or "",
-		"MS2002.1",
+		"MS2002.1"
 	)?
 	expect_equal(
-		classify_subcode("MS3000", "x is moved here but used again") or "",
-		"MS3000.2",
+		classify_subcode("MS3000", "x is moved here but used again") or "", "MS3000.2"
 	)?
 	expect_equal(
-		classify_subcode("MS3001", "expected Int, found Bool") or "",
-		"MS3001.1",
+		classify_subcode("MS3001", "expected Int, found Bool") or "", "MS3001.1"
 	)?
 	expect_equal(
 		classify_subcode(
-			"MS3060",
-			"x is an immutable binding; declare with var",
+			"MS3060", "x is an immutable binding; declare with var"
 		) or "",
 		"MS3060.2",
 	)?
@@ -388,7 +373,7 @@ test "records parameter passing modes of functions and function types" {
 	expect_equal(
 		src.slice(
 			ast.fn_param_start(ast.decls[0], 1).to_int(),
-			1 + ast.fn_param_start(ast.decls[0], 1).to_int(),
+			1 + ast.fn_param_start(ast.decls[0], 1).to_int()
 		),
 		"b",
 	)?
@@ -515,29 +500,25 @@ test "lexer reports MS1001 string, escape, and number literal errors" {
 	unterm_str := parse(0, "fn f() String => \"abc\n")
 	expect_equal(unterm_str.diags.length(), 1)?
 	expect_equal(
-		classify_diag(unterm_str.diags[0].phase, unterm_str.diags[0].message),
-		"MS1001",
+		classify_diag(unterm_str.diags[0].phase, unterm_str.diags[0].message), "MS1001"
 	)?
 
 	bad_esc := parse(0, "fn f() String => \"\\q\"\n")
 	expect_equal(bad_esc.diags.length(), 1)?
 	expect_equal(
-		classify_diag(bad_esc.diags[0].phase, bad_esc.diags[0].message),
-		"MS1001",
+		classify_diag(bad_esc.diags[0].phase, bad_esc.diags[0].message), "MS1001"
 	)?
 
 	lead_zero := parse(0, "fn f() Int => 042\n")
 	expect_equal(lead_zero.diags.length(), 1)?
 	expect_equal(
-		classify_diag(lead_zero.diags[0].phase, lead_zero.diags[0].message),
-		"MS1001",
+		classify_diag(lead_zero.diags[0].phase, lead_zero.diags[0].message), "MS1001"
 	)?
 
 	bad_hex := parse(0, "fn f() Int => 0x\n")
 	expect_equal(bad_hex.diags.length(), 1)?
 	expect_equal(
-		classify_diag(bad_hex.diags[0].phase, bad_hex.diags[0].message),
-		"MS1001",
+		classify_diag(bad_hex.diags[0].phase, bad_hex.diags[0].message), "MS1001"
 	)?
 }
 
@@ -584,8 +565,7 @@ test "lexer enforces MS1002 layout rules for mid-line tabs and lone carriage ret
 	expect_equal(mid_tab.diags.length(), 1)?
 	expect_true(not mid_tab.diags[0].has_end)?
 	expect_equal(
-		classify_diag(mid_tab.diags[0].phase, mid_tab.diags[0].message),
-		"MS1002",
+		classify_diag(mid_tab.diags[0].phase, mid_tab.diags[0].message), "MS1002"
 	)?
 	expect_true(
 		mid_tab.diags[0].message.starts_with(
@@ -597,8 +577,7 @@ test "lexer enforces MS1002 layout rules for mid-line tabs and lone carriage ret
 	expect_equal(lone_cr.diags.length(), 2)?
 	expect_true(not lone_cr.diags[0].has_end)?
 	expect_equal(
-		classify_diag(lone_cr.diags[0].phase, lone_cr.diags[0].message),
-		"MS1002",
+		classify_diag(lone_cr.diags[0].phase, lone_cr.diags[0].message), "MS1002"
 	)?
 	expect_true(
 		lone_cr.diags[0].message.starts_with(
@@ -649,8 +628,7 @@ test "a bare value is not a statement, but an if statement, a match and a void o
 	expect_true(bad.diags[0].message.starts_with("only a call"))?
 
 	ok := parse(
-		0,
-		"fn f(a Bool) Void {\n\tif a { void g() }\n\tvoid a\n}\nfn g() Int => 1\n",
+		0, "fn f(a Bool) Void {\n\tif a { void g() }\n\tvoid a\n}\nfn g() Int => 1\n"
 	)
 	expect_equal(ok.diags.length(), 0)?
 
@@ -756,8 +734,7 @@ test "partial recovery splits declarations and blanks broken statements" {
 	)?
 
 	lex_and_brace := parse(
-		0,
-		"test \"bad\" {\n    if not (\"\\q\" == \"\") {\n        work()\n    }\n}\n",
+		0, "test \"bad\" {\n    if not (\"\\q\" == \"\") {\n        work()\n    }\n}\n"
 	)
 	expect_equal(lex_and_brace.diags.length(), 2)?
 	expect_true(lex_and_brace.diags[0].message.starts_with("unknown text escape \\q"))?
@@ -856,8 +833,7 @@ test "only the last statement of a bench body may be a bare value" {
 	expect_equal(in_test.diags.length(), 1)?
 
 	nested := parse(
-		0,
-		"bench \"a\" {\n\tvar x = 1\n\tif x > 0 {\n\t\tx\n\t\tvoid x\n\t}\n\tx\n}\n",
+		0, "bench \"a\" {\n\tvar x = 1\n\tif x > 0 {\n\t\tx\n\t\tvoid x\n\t}\n\tx\n}\n"
 	)
 	expect_equal(nested.diags.length(), 1)?
 }
@@ -949,7 +925,6 @@ test "if statements allow else on a new line while if expressions require same-l
 test "lossy text replaces overlong, surrogate and stray bytes and keeps the rest" {
 	raw := Bytes([97, 224, 128, 128, 98, 237, 160, 128, 99, 255, 100])
 	expect_equal(
-		lossy_utf8(raw),
-		"a\u{FFFD}\u{FFFD}\u{FFFD}b\u{FFFD}\u{FFFD}\u{FFFD}c\u{FFFD}d",
+		lossy_utf8(raw), "a\u{FFFD}\u{FFFD}\u{FFFD}b\u{FFFD}\u{FFFD}\u{FFFD}c\u{FFFD}d"
 	)?
 }

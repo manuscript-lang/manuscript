@@ -72,19 +72,14 @@ fn write_generated(dir String, kind Kind, low, high Int) Int {
 		if kind.phase == "run" { tags.append("stdlib-io") }
 
 		meta := Meta(
-			tags: sorted_unique(tags),
-			phase: kind.phase.clone(),
-			phases: [kind.phase.clone()],
-			args: [],
-			timeout: 0,
-			entry: "",
+			tags: sorted_unique(tags), phase: kind.phase.clone(),
+			phases: [kind.phase.clone()], args: [], timeout: 0, entry: "",
 			origin: f"ms-conform fuzz-gen --kind {kind.name} seed {seed}",
-			deterministic: true,
+			deterministic: true
 		)
 		write_file(
-			f"{dir}/seed-{padded(seed)}.ms",
-			render_meta(meta) + generated.source,
-			replace: true,
+			f"{dir}/seed-{padded(seed)}.ms", render_meta(meta) + generated.source,
+			replace: true
 		)
 			.wait()
 			.get()
@@ -136,12 +131,8 @@ export fn fuzz(root String, args Args) Int {
 
 	chosen := select(dir, filter_of(args))
 	different := differing(
-		oracle,
-		build_type,
-		candidate,
-		build_type,
-		chosen,
-		number(args, "jobs", system_info().cpu_count),
+		oracle, build_type, candidate, build_type, chosen,
+		number(args, "jobs", system_info().cpu_count)
 	)
 	save := one(args, "save", "")
 

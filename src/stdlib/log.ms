@@ -350,22 +350,16 @@ export type LoggerOptions {
 // Creates a logger that owns `transport`, with the level, timestamp and record-size
 // settings in `options`.
 export fn create(
-	move transport Transport,
-	options LoggerOptions = LoggerOptions(),
+	move transport Transport, options LoggerOptions = LoggerOptions()
 ) Logger! {
 	max := options.max_bytes
 	if max != null {
 		if max < 0 { return error(Error("logging: invalid input", kind: "EINVAL")) }
 	}
-	return ok(
-		Logger(
-			level_value(options.level),
-			options.timestamp,
-			transport,
-			options.max_bytes,
-			null,
-		)
-	)
+	return ok(Logger(
+		level_value(options.level), options.timestamp, transport, options.max_bytes,
+		null
+	))
 }
 
 // Writes log records to the process standard-output stream.
@@ -421,14 +415,10 @@ fn RotatingTransport.flush() Void! {
 
 fn RotatingTransport.duplicate() Transport! {
 	if self.closed { return error(log_closed()) }
-	return ok(
-		RotatingTransport(
-			path: self.path.clone(),
-			max_bytes: self.max_bytes,
-			keep: self.keep,
-			closed: false,
-		)
-	)
+	return ok(RotatingTransport(
+		path: self.path.clone(), max_bytes: self.max_bytes, keep: self.keep,
+		closed: false
+	))
 }
 
 fn move RotatingTransport.close() Void {
@@ -470,14 +460,9 @@ export fn rotating_file_transport(path String, max_bytes, keep Int) Transport! {
 
 	var probe = open(path, OpenMode.Append, OpenOptions(permissions: 420))?
 	void probe.close()
-	return ok(
-		RotatingTransport(
-			path: path.clone(),
-			max_bytes: max_bytes,
-			keep: keep,
-			closed: false,
-		)
-	)
+	return ok(RotatingTransport(
+		path: path.clone(), max_bytes: max_bytes, keep: keep, closed: false
+	))
 }
 
 fn log_closed() Error {

@@ -79,35 +79,14 @@ export TK_INVALID UInt8 := 255
 
 export fn is_contextual_name(kind UInt8) Bool {
 	return (
-		kind == TK_IDENT
-		or kind == TK_FROM
-		or kind == TK_NULL
-		or kind == TK_VOID
-		or kind == TK_SELF
-		or kind == TK_TYPE
-		or kind == TK_ENUM
-		or kind == TK_TEST
-		or kind == TK_FIXTURE
-		or kind == TK_CONTINUE
-		or kind == TK_BREAK
-		or kind == TK_IN
-		or kind == TK_MATCH
-		or kind == TK_IMPORT
-		or kind == TK_EXPORT
-		or kind == TK_INTERFACE
-		or kind == TK_EXTERN
-		or kind == TK_OR
-		or kind == TK_AND
-		or kind == TK_NOT
-		or kind == TK_VAR
-		or kind == TK_RETURN
-		or kind == TK_IF
-		or kind == TK_ELSE
-		or kind == TK_WHILE
-		or kind == TK_FOR
-		or kind == TK_FN
-		or kind == TK_TRUE
-		or kind == TK_FALSE
+		kind == TK_IDENT or kind == TK_FROM or kind == TK_NULL or kind == TK_VOID
+		or kind == TK_SELF or kind == TK_TYPE or kind == TK_ENUM or kind == TK_TEST
+		or kind == TK_FIXTURE or kind == TK_CONTINUE or kind == TK_BREAK
+		or kind == TK_IN or kind == TK_MATCH or kind == TK_IMPORT or kind == TK_EXPORT
+		or kind == TK_INTERFACE or kind == TK_EXTERN or kind == TK_OR or kind == TK_AND
+		or kind == TK_NOT or kind == TK_VAR or kind == TK_RETURN or kind == TK_IF
+		or kind == TK_ELSE or kind == TK_WHILE or kind == TK_FOR or kind == TK_FN
+		or kind == TK_TRUE or kind == TK_FALSE
 	)
 }
 

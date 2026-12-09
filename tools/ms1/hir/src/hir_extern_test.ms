@@ -10,17 +10,10 @@ import (
 
 fn check_single(src String) HirModule {
 	graph := ProjectGraph(
-		modules: [
-			Module(
-				id: 0,
-				path: "main.ms",
-				source: src.clone(),
-				ast: parse(0, src),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: false,
-			)
-		],
+		modules: [Module(
+			id: 0, path: "main.ms", source: src.clone(), ast: parse(0, src), deps: [],
+			spec_to_dep: Map[String, UInt32](), is_stdlib: false
+		)],
 		topo_order: [0],
 		path_to_id: Map[String, UInt32](),
 		diags: [],
@@ -82,7 +75,7 @@ test "rejects generic extern fn, defaults, var params, and optional params" {
 	expect_equal(hir_var.diags.length(), 1)?
 	expect_equal(
 		hir_var.diags[0].message,
-		"extern parameter n cannot be var; a native borrows its arguments",
+		"extern parameter n cannot be var; a native borrows its arguments"
 	)?
 
 	hir_opt := check_single("extern fn maybe(value Int?) Int\n")

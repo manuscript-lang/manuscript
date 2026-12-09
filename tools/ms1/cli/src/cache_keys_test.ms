@@ -66,12 +66,7 @@ fn build_two_file_mir(swap Bool, a_delta, b_val Int) MirModule {
 	_ea := fb.push_extra(bv)
 	callee_idx := if swap { 1 } else { 0 }
 	res := fb.emit(
-		bbb,
-		MOP_CALL,
-		MIR_TY_INT,
-		callee_idx.to_uint32() or 0,
-		ex,
-		fb.span.clone(),
+		bbb, MOP_CALL, MIR_TY_INT, callee_idx.to_uint32() or 0, ex, fb.span.clone()
 	)
 	fb.terminate(bbb, MOP_RET, res, 0, fb.span.clone())
 
@@ -82,21 +77,14 @@ fn build_two_file_mir(swap Bool, a_delta, b_val Int) MirModule {
 	mex := fm.push_extra(0)
 	b_idx := if swap { 0 } else { 1 }
 	mv := fm.emit(
-		mbb,
-		MOP_CALL,
-		MIR_TY_INT,
-		b_idx.to_uint32() or 0,
-		mex,
-		fm.span.clone(),
+		mbb, MOP_CALL, MIR_TY_INT, b_idx.to_uint32() or 0, mex, fm.span.clone()
 	)
 	fm.terminate(mbb, MOP_RET, mv, 0, fm.span.clone())
 
 	funcs := if swap { [fb, fa, fm] } else { [fa, fb, fm] }
 	return MirModule(
-		funcs: funcs,
-		uses_runtime: true,
-		source_files: files,
-		source_line_starts: [[0, 12], [0, 12]],
+		funcs: funcs, uses_runtime: true, source_files: files,
+		source_line_starts: [[0, 12], [0, 12]]
 	)
 }
 
@@ -108,37 +96,16 @@ test "cranelift_cgu_key is invariant under unrelated file edits and module reord
 	m3 := build_two_file_mir(false, 2, 41)
 	p3 := build_cgu_plan(m3, true)
 	ka1 := cranelift_cgu_key(
-		"cid",
-		"/nonexistent/cl.so",
-		"x86_64-unknown-linux-gnu",
-		m1,
-		p1,
-		p1.cgus[1],
-		"/work",
-		m1.source_files,
-		[],
+		"cid", "/nonexistent/cl.so", "x86_64-unknown-linux-gnu", m1, p1, p1.cgus[1],
+		"/work", m1.source_files, []
 	)
 	ka2 := cranelift_cgu_key(
-		"cid",
-		"/nonexistent/cl.so",
-		"x86_64-unknown-linux-gnu",
-		m2,
-		p2,
-		p2.cgus[1],
-		"/work",
-		m2.source_files,
-		[],
+		"cid", "/nonexistent/cl.so", "x86_64-unknown-linux-gnu", m2, p2, p2.cgus[1],
+		"/work", m2.source_files, []
 	)
 	ka3 := cranelift_cgu_key(
-		"cid",
-		"/nonexistent/cl.so",
-		"x86_64-unknown-linux-gnu",
-		m3,
-		p3,
-		p3.cgus[1],
-		"/work",
-		m3.source_files,
-		[],
+		"cid", "/nonexistent/cl.so", "x86_64-unknown-linux-gnu", m3, p3, p3.cgus[1],
+		"/work", m3.source_files, []
 	)
 	expect_equal(p1.cgus[1].name, "src/a.ms")?
 	expect_equal(p2.cgus[1].name, "src/a.ms")?
@@ -150,54 +117,28 @@ test "cranelift_cgu_key is invariant under unrelated file edits and module reord
 	m4 := build_two_file_mir(false, 1, 99)
 	p4 := build_cgu_plan(m4, true)
 	kc1 := cranelift_common_key(
-		"cid",
-		"/nonexistent/cl.so",
-		"x86_64-unknown-linux-gnu",
-		m1,
-		p1,
+		"cid", "/nonexistent/cl.so", "x86_64-unknown-linux-gnu", m1, p1
 	)
 	kc4 := cranelift_common_key(
-		"cid",
-		"/nonexistent/cl.so",
-		"x86_64-unknown-linux-gnu",
-		m4,
-		p4,
+		"cid", "/nonexistent/cl.so", "x86_64-unknown-linux-gnu", m4, p4
 	)
 	expect_equal(kc1, kc4)?
 
 	ts1 := tables_set_key(
-		"cid",
-		"/nonexistent/cl.so",
-		"x86_64-unknown-linux-gnu",
-		"cl",
-		["a", "b"],
+		"cid", "/nonexistent/cl.so", "x86_64-unknown-linux-gnu", "cl", ["a", "b"]
 	)
 	ts2 := tables_set_key(
-		"cid",
-		"/nonexistent/cl.so",
-		"x86_64-unknown-linux-gnu",
-		"cl",
-		["a", "c"],
+		"cid", "/nonexistent/cl.so", "x86_64-unknown-linux-gnu", "cl", ["a", "c"]
 	)
 	expect_true(ts1 != ts2)?
 }
 
 fn key_with_sources(
-	m MirModule,
-	plan MirCguPlan,
-	cgu Int,
-	sources List[String],
+	m MirModule, plan MirCguPlan, cgu Int, sources List[String]
 ) String {
 	return cranelift_cgu_key(
-		"cid",
-		"/nonexistent/cl.so",
-		"x86_64-unknown-linux-gnu",
-		m,
-		plan,
-		plan.cgus[cgu],
-		"/work",
-		m.source_files,
-		sources,
+		"cid", "/nonexistent/cl.so", "x86_64-unknown-linux-gnu", m, plan,
+		plan.cgus[cgu], "/work", m.source_files, sources
 	)
 }
 
@@ -224,13 +165,8 @@ test "cranelift_cgu_key follows the lines of a CGU's spans, not its file text" {
 
 fn object_key_with_sources(m MirModule, sources List[String]) String {
 	return cranelift_object_key(
-		"cid",
-		"/nonexistent/cl.so",
-		"x86_64-unknown-linux-gnu",
-		m,
-		"/work",
-		m.source_files,
-		sources,
+		"cid", "/nonexistent/cl.so", "x86_64-unknown-linux-gnu", m, "/work",
+		m.source_files, sources
 	)
 }
 
@@ -255,62 +191,30 @@ test "indexed and pre-resolved cache keys match baseline keys exactly" {
 
 	for ci in 1..p1.cgus.length() {
 		direct := cranelift_cgu_key(
-			"cid",
-			lib_path,
-			"x86_64-unknown-linux-gnu",
-			m1,
-			p1,
-			p1.cgus[ci],
-			"/work",
-			m1.source_files,
-			[],
+			"cid", lib_path, "x86_64-unknown-linux-gnu", m1, p1, p1.cgus[ci], "/work",
+			m1.source_files, []
 		)
 		indexed := cranelift_cgu_key_indexed(
-			idx,
-			"cid",
-			"x86_64-unknown-linux-gnu",
-			m1,
-			p1,
-			p1.cgus[ci],
-			"/work",
-			m1.source_files,
-			[],
+			idx, "cid", "x86_64-unknown-linux-gnu", m1, p1, p1.cgus[ci], "/work",
+			m1.source_files, []
 		)
 		expect_equal(indexed, direct)?
 	}
 
 	expect_equal(
 		llvm_object_key_with_id(
-			"cid",
-			lib_id,
-			"x86_64-unknown-linux-gnu",
-			"default<O2>",
-			2,
-			"; ir",
+			"cid", lib_id, "x86_64-unknown-linux-gnu", "default<O2>", 2, "; ir"
 		),
 		llvm_object_key(
-			"cid",
-			lib_path,
-			"x86_64-unknown-linux-gnu",
-			"default<O2>",
-			2,
-			"; ir",
+			"cid", lib_path, "x86_64-unknown-linux-gnu", "default<O2>", 2, "; ir"
 		),
 	)?
 	expect_equal(
 		tables_set_key_with_id(
-			"cid",
-			lib_id,
-			"x86_64-unknown-linux-gnu",
-			"cl",
-			["a", "b"],
+			"cid", lib_id, "x86_64-unknown-linux-gnu", "cl", ["a", "b"]
 		),
 		tables_set_key(
-			"cid",
-			lib_path,
-			"x86_64-unknown-linux-gnu",
-			"cl",
-			["a", "b"],
+			"cid", lib_path, "x86_64-unknown-linux-gnu", "cl", ["a", "b"]
 		),
 	)?
 }
@@ -370,59 +274,32 @@ fn sample_project_graph(src, path, stdlib_root, intrinsic_src String) ProjectGra
 	std_map["core/intrinsics.ms"] = intrinsic_src.clone()
 
 	m0 := Module(
-		id: 0,
-		path: path.clone(),
-		source: src.clone(),
-		ast: parse(0, src),
-		deps: [1],
-		spec_to_dep: spec_map,
-		is_stdlib: false,
+		id: 0, path: path.clone(), source: src.clone(), ast: parse(0, src), deps: [1],
+		spec_to_dep: spec_map, is_stdlib: false
 	)
 	m1 := Module(
-		id: 1,
-		path: "/work/b.ms",
-		source: "export fn b() Int => 1\n",
-		ast: parse(1, "export fn b() Int => 1\n"),
-		deps: [],
-		spec_to_dep: Map[String, UInt32](),
-		is_stdlib: false,
+		id: 1, path: "/work/b.ms", source: "export fn b() Int => 1\n",
+		ast: parse(1, "export fn b() Int => 1\n"), deps: [],
+		spec_to_dep: Map[String, UInt32](), is_stdlib: false
 	)
 	var p2i = Map[String, UInt32]()
 	p2i[path.clone()] = 0
 	p2i["/work/b.ms"] = 1
 	return ProjectGraph(
-		modules: [m0, m1],
-		topo_order: [1, 0],
-		path_to_id: p2i,
-		diags: [],
-		stdlib_root: stdlib_root.clone(),
-		stdlib_sources: std_map,
+		modules: [m0, m1], topo_order: [1, 0], path_to_id: p2i, diags: [],
+		stdlib_root: stdlib_root.clone(), stdlib_sources: std_map
 	)
 }
 
 test "link_manifest_key is deterministic and changes on every sound input" {
 	g0 := sample_project_graph("fn main() Void {}\n", "/work/main.ms", "/std", "v1")
 	base := link_manifest_key(
-		"cid1",
-		"lib1",
-		"x86_64-unknown-linux-gnu",
-		"debug",
-		false,
-		true,
-		true,
-		false,
-		g0,
+		"cid1", "lib1", "x86_64-unknown-linux-gnu", "debug", false, true, true, false,
+		g0
 	)
 	same := link_manifest_key(
-		"cid1",
-		"lib1",
-		"x86_64-unknown-linux-gnu",
-		"debug",
-		false,
-		true,
-		true,
-		false,
-		g0,
+		"cid1", "lib1", "x86_64-unknown-linux-gnu", "debug", false, true, true, false,
+		g0
 	)
 	expect_equal(base, same)?
 	expect_equal(base.length(), 32)?
@@ -430,159 +307,77 @@ test "link_manifest_key is deterministic and changes on every sound input" {
 	// Mode, backend, and env flags must all distinguish keys.
 	expect_true(
 		base != link_manifest_key(
-			"cid1",
-			"lib2",
-			"x86_64-unknown-linux-gnu",
-			"debug",
-			false,
-			true,
-			true,
-			false,
-			g0,
+			"cid1", "lib2", "x86_64-unknown-linux-gnu", "debug", false, true, true,
+			false, g0
 		)
 	)?
 	expect_true(
 		base != link_manifest_key(
-			"cid1",
-			"lib1",
-			"x86_64-unknown-linux-gnu",
-			"release",
-			false,
-			true,
-			true,
-			false,
-			g0,
+			"cid1", "lib1", "x86_64-unknown-linux-gnu", "release", false, true, true,
+			false, g0
 		)
 	)?
 	expect_true(
 		base != link_manifest_key(
-			"cid1",
-			"lib1",
-			"x86_64-unknown-linux-gnu",
-			"debug",
-			true,
-			true,
-			true,
-			false,
-			g0,
+			"cid1", "lib1", "x86_64-unknown-linux-gnu", "debug", true, true, true,
+			false, g0
 		)
 	)?
 	expect_true(
 		base != link_manifest_key(
-			"cid1",
-			"lib1",
-			"x86_64-unknown-linux-gnu",
-			"debug",
-			false,
-			false,
-			true,
-			false,
-			g0,
+			"cid1", "lib1", "x86_64-unknown-linux-gnu", "debug", false, false, true,
+			false, g0
 		)
 	)?
 	expect_true(
 		base != link_manifest_key(
-			"cid1",
-			"lib1",
-			"x86_64-unknown-linux-gnu",
-			"debug",
-			false,
-			true,
-			false,
-			false,
-			g0,
+			"cid1", "lib1", "x86_64-unknown-linux-gnu", "debug", false, true, false,
+			false, g0
 		)
 	)?
 	expect_true(
 		base != link_manifest_key(
-			"cid1",
-			"lib1",
-			"x86_64-unknown-linux-gnu",
-			"debug",
-			false,
-			true,
-			true,
-			true,
-			g0,
+			"cid1", "lib1", "x86_64-unknown-linux-gnu", "debug", false, true, true,
+			true, g0
 		)
 	)?
 
 	// Source text, module path, stdlib_root, and stdlib_sources must all distinguish
 	// keys.
 	g_src := sample_project_graph(
-		"fn main() Void { _ := 1 }\n",
-		"/work/main.ms",
-		"/std",
-		"v1",
+		"fn main() Void { _ := 1 }\n", "/work/main.ms", "/std", "v1"
 	)
 	g_path := sample_project_graph(
-		"fn main() Void {}\n",
-		"/other/main.ms",
-		"/std",
-		"v1",
+		"fn main() Void {}\n", "/other/main.ms", "/std", "v1"
 	)
 	g_stdroot := sample_project_graph(
-		"fn main() Void {}\n",
-		"/work/main.ms",
-		"/std2",
-		"v1",
+		"fn main() Void {}\n", "/work/main.ms", "/std2", "v1"
 	)
 	g_stdsrc := sample_project_graph(
-		"fn main() Void {}\n",
-		"/work/main.ms",
-		"/std",
-		"v2",
+		"fn main() Void {}\n", "/work/main.ms", "/std", "v2"
 	)
 	expect_true(
 		base != link_manifest_key(
-			"cid1",
-			"lib1",
-			"x86_64-unknown-linux-gnu",
-			"debug",
-			false,
-			true,
-			true,
-			false,
-			g_src,
+			"cid1", "lib1", "x86_64-unknown-linux-gnu", "debug", false, true, true,
+			false, g_src
 		)
 	)?
 	expect_true(
 		base != link_manifest_key(
-			"cid1",
-			"lib1",
-			"x86_64-unknown-linux-gnu",
-			"debug",
-			false,
-			true,
-			true,
-			false,
-			g_path,
+			"cid1", "lib1", "x86_64-unknown-linux-gnu", "debug", false, true, true,
+			false, g_path
 		)
 	)?
 	expect_true(
 		base != link_manifest_key(
-			"cid1",
-			"lib1",
-			"x86_64-unknown-linux-gnu",
-			"debug",
-			false,
-			true,
-			true,
-			false,
-			g_stdroot,
+			"cid1", "lib1", "x86_64-unknown-linux-gnu", "debug", false, true, true,
+			false, g_stdroot
 		)
 	)?
 	expect_true(
 		base != link_manifest_key(
-			"cid1",
-			"lib1",
-			"x86_64-unknown-linux-gnu",
-			"debug",
-			false,
-			true,
-			true,
-			false,
-			g_stdsrc,
+			"cid1", "lib1", "x86_64-unknown-linux-gnu", "debug", false, true, true,
+			false, g_stdsrc
 		)
 	)?
 }
@@ -597,34 +392,16 @@ test "llvm_cgu_key and llvm_common_key are order-independent and sound" {
 	lib_path := "/nonexistent/llvm.so"
 	lib_id := resolve_lib_identity(lib_path)
 	ka1 := llvm_cgu_key(
-		"cid",
-		lib_path,
-		"x86_64-unknown-linux-gnu",
-		"default<O3>",
-		3,
-		m1,
-		p1,
-		p1.cgus[1],
+		"cid", lib_path, "x86_64-unknown-linux-gnu", "default<O3>", 3, m1, p1,
+		p1.cgus[1]
 	)
 	ka2 := llvm_cgu_key(
-		"cid",
-		lib_path,
-		"x86_64-unknown-linux-gnu",
-		"default<O3>",
-		3,
-		m2,
-		p2,
-		p2.cgus[1],
+		"cid", lib_path, "x86_64-unknown-linux-gnu", "default<O3>", 3, m2, p2,
+		p2.cgus[1]
 	)
 	ka3 := llvm_cgu_key(
-		"cid",
-		lib_path,
-		"x86_64-unknown-linux-gnu",
-		"default<O3>",
-		3,
-		m3,
-		p3,
-		p3.cgus[1],
+		"cid", lib_path, "x86_64-unknown-linux-gnu", "default<O3>", 3, m3, p3,
+		p3.cgus[1]
 	)
 	expect_equal(ka1, ka2)?
 	expect_true(ka1 != ka3)?
@@ -633,63 +410,31 @@ test "llvm_cgu_key and llvm_common_key are order-independent and sound" {
 	var idx = build_cgu_key_index(m1, p1, lib_id)
 	expect_equal(
 		llvm_cgu_key_indexed(
-			idx,
-			"cid",
-			lib_id,
-			"x86_64-unknown-linux-gnu",
-			"default<O3>",
-			3,
-			m1,
-			p1,
-			p1.cgus[1],
+			idx, "cid", lib_id, "x86_64-unknown-linux-gnu", "default<O3>", 3, m1, p1,
+			p1.cgus[1]
 		),
 		ka1,
 	)?
 	expect_equal(
 		llvm_common_key_indexed(
-			idx,
-			"cid",
-			lib_id,
-			"x86_64-unknown-linux-gnu",
-			"default<O3>",
-			3,
-			m1,
-			p1,
+			idx, "cid", lib_id, "x86_64-unknown-linux-gnu", "default<O3>", 3, m1, p1
 		),
 		llvm_common_key(
-			"cid",
-			lib_path,
-			"x86_64-unknown-linux-gnu",
-			"default<O3>",
-			3,
-			m1,
-			p1,
+			"cid", lib_path, "x86_64-unknown-linux-gnu", "default<O3>", 3, m1, p1
 		),
 	)?
 
 	// Pipeline, opt_level, c_abi, and tail_callee must all invalidate worker keys.
 	expect_true(
 		ka1 != llvm_cgu_key(
-			"cid",
-			lib_path,
-			"x86_64-unknown-linux-gnu",
-			"default<O2>",
-			3,
-			m1,
-			p1,
-			p1.cgus[1],
+			"cid", lib_path, "x86_64-unknown-linux-gnu", "default<O2>", 3, m1, p1,
+			p1.cgus[1]
 		)
 	)?
 	expect_true(
 		ka1 != llvm_cgu_key(
-			"cid",
-			lib_path,
-			"x86_64-unknown-linux-gnu",
-			"default<O3>",
-			2,
-			m1,
-			p1,
-			p1.cgus[1],
+			"cid", lib_path, "x86_64-unknown-linux-gnu", "default<O3>", 2, m1, p1,
+			p1.cgus[1]
 		)
 	)?
 
@@ -699,14 +444,8 @@ test "llvm_cgu_key and llvm_common_key are order-independent and sound" {
 	p_abi := build_cgu_plan(m_abi, true)
 	expect_true(
 		ka1 != llvm_cgu_key(
-			"cid",
-			lib_path,
-			"x86_64-unknown-linux-gnu",
-			"default<O3>",
-			3,
-			m_abi,
-			p_abi,
-			p_abi.cgus[1],
+			"cid", lib_path, "x86_64-unknown-linux-gnu", "default<O3>", 3, m_abi, p_abi,
+			p_abi.cgus[1]
 		)
 	)?
 
@@ -715,24 +454,12 @@ test "llvm_cgu_key and llvm_common_key are order-independent and sound" {
 
 	p_tail := build_cgu_plan(m_tail, true)
 	kb1 := llvm_cgu_key(
-		"cid",
-		lib_path,
-		"x86_64-unknown-linux-gnu",
-		"default<O3>",
-		3,
-		m1,
-		p1,
-		p1.cgus[2],
+		"cid", lib_path, "x86_64-unknown-linux-gnu", "default<O3>", 3, m1, p1,
+		p1.cgus[2]
 	)
 	kb_tail := llvm_cgu_key(
-		"cid",
-		lib_path,
-		"x86_64-unknown-linux-gnu",
-		"default<O3>",
-		3,
-		m_tail,
-		p_tail,
-		p_tail.cgus[2],
+		"cid", lib_path, "x86_64-unknown-linux-gnu", "default<O3>", 3, m_tail, p_tail,
+		p_tail.cgus[2]
 	)
 	expect_true(kb1 != kb_tail)?
 
@@ -740,33 +467,15 @@ test "llvm_cgu_key and llvm_common_key are order-independent and sound" {
 	m4 := build_two_file_mir(false, 1, 99)
 	p4 := build_cgu_plan(m4, true)
 	kc1 := llvm_common_key(
-		"cid",
-		lib_path,
-		"x86_64-unknown-linux-gnu",
-		"default<O3>",
-		3,
-		m1,
-		p1,
+		"cid", lib_path, "x86_64-unknown-linux-gnu", "default<O3>", 3, m1, p1
 	)
 	kc4 := llvm_common_key(
-		"cid",
-		lib_path,
-		"x86_64-unknown-linux-gnu",
-		"default<O3>",
-		3,
-		m4,
-		p4,
+		"cid", lib_path, "x86_64-unknown-linux-gnu", "default<O3>", 3, m4, p4
 	)
 	expect_equal(kc1, kc4)?
 	expect_true(
 		kc1 != llvm_common_key(
-			"cid",
-			lib_path,
-			"x86_64-unknown-linux-gnu",
-			"default<O3>",
-			3,
-			m_abi,
-			p_abi,
+			"cid", lib_path, "x86_64-unknown-linux-gnu", "default<O3>", 3, m_abi, p_abi
 		)
 	)?
 
@@ -776,28 +485,14 @@ test "llvm_cgu_key and llvm_common_key are order-independent and sound" {
 	p_vt := build_cgu_plan(m_vt, true)
 	expect_true(
 		kc1 != llvm_common_key(
-			"cid",
-			lib_path,
-			"x86_64-unknown-linux-gnu",
-			"default<O3>",
-			3,
-			m_vt,
-			p_vt,
+			"cid", lib_path, "x86_64-unknown-linux-gnu", "default<O3>", 3, m_vt, p_vt
 		)
 	)?
 	expect_true(
 		cranelift_common_key(
-			"cid",
-			lib_path,
-			"x86_64-unknown-linux-gnu",
-			m1,
-			p1,
+			"cid", lib_path, "x86_64-unknown-linux-gnu", m1, p1
 		) != cranelift_common_key(
-			"cid",
-			lib_path,
-			"x86_64-unknown-linux-gnu",
-			m_vt,
-			p_vt,
+			"cid", lib_path, "x86_64-unknown-linux-gnu", m_vt, p_vt
 		)
 	)?
 
@@ -815,21 +510,9 @@ test "llvm_cgu_key and llvm_common_key are order-independent and sound" {
 	p_cs2 := build_cgu_plan(m_cs2, true)
 	expect_true(
 		llvm_common_key(
-			"cid",
-			lib_path,
-			"x86_64-unknown-linux-gnu",
-			"default<O3>",
-			3,
-			m_cs1,
-			p_cs1,
+			"cid", lib_path, "x86_64-unknown-linux-gnu", "default<O3>", 3, m_cs1, p_cs1
 		) != llvm_common_key(
-			"cid",
-			lib_path,
-			"x86_64-unknown-linux-gnu",
-			"default<O3>",
-			3,
-			m_cs2,
-			p_cs2,
+			"cid", lib_path, "x86_64-unknown-linux-gnu", "default<O3>", 3, m_cs2, p_cs2
 		)
 	)?
 	expect_true(p_cs1.struct_keys[0] != p_cs2.struct_keys[0])?
@@ -868,24 +551,12 @@ test "llvm_cgu_key invalidates MOP_IFACE_IS when another CGU boxes the concrete 
 	p1 := build_cgu_plan(m1, true)
 	p2 := build_cgu_plan(m2, true)
 	k1 := llvm_cgu_key(
-		"cid",
-		"/nonexistent/llvm.so",
-		"x86_64-unknown-linux-gnu",
-		"default<O3>",
-		3,
-		m1,
-		p1,
-		p1.cgus[1],
+		"cid", "/nonexistent/llvm.so", "x86_64-unknown-linux-gnu", "default<O3>", 3, m1,
+		p1, p1.cgus[1]
 	)
 	k2 := llvm_cgu_key(
-		"cid",
-		"/nonexistent/llvm.so",
-		"x86_64-unknown-linux-gnu",
-		"default<O3>",
-		3,
-		m2,
-		p2,
-		p2.cgus[1],
+		"cid", "/nonexistent/llvm.so", "x86_64-unknown-linux-gnu", "default<O3>", 3, m2,
+		p2, p2.cgus[1]
 	)
 	expect_true(k1 != k2)?
 }
@@ -902,29 +573,18 @@ test "emit_llvm_common_cgu_ir is invariant under pure body edit adding String? l
 	p1 := build_cgu_plan(m1, true)
 	p2 := build_cgu_plan(m2, true)
 	k1 := llvm_common_key(
-		"cid",
-		"/nonexistent/llvm.so",
-		"x86_64-unknown-linux-gnu",
-		"default<O3>",
-		3,
-		m1,
-		p1,
+		"cid", "/nonexistent/llvm.so", "x86_64-unknown-linux-gnu", "default<O3>", 3, m1,
+		p1
 	)
 	k2 := llvm_common_key(
-		"cid",
-		"/nonexistent/llvm.so",
-		"x86_64-unknown-linux-gnu",
-		"default<O3>",
-		3,
-		m2,
-		p2,
+		"cid", "/nonexistent/llvm.so", "x86_64-unknown-linux-gnu", "default<O3>", 3, m2,
+		p2
 	)
 	expect_equal(k1, k2)?
 
 	s1 := prepare_llvm_cgu_shared(m1, p1)
 	s2 := prepare_llvm_cgu_shared(m2, p2)
 	expect_equal(
-		emit_llvm_common_cgu_ir(s1, m1, p1),
-		emit_llvm_common_cgu_ir(s2, m2, p2),
+		emit_llvm_common_cgu_ir(s1, m1, p1), emit_llvm_common_cgu_ir(s2, m2, p2)
 	)?
 }

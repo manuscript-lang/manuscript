@@ -30,21 +30,15 @@ import (
 )
 
 export fn check_default_val(
-	var cx Checker,
-	mod_is_stdlib Bool,
-	ast Ast,
-	def_node,
-	target_ty UInt32,
-	move span Span,
+	var cx Checker, mod_is_stdlib Bool, ast Ast, def_node, target_ty UInt32,
+	move span Span
 ) UInt32 {
 	if def_node == AST_NONE { return HIR_NONE }
 
 	if not mod_is_stdlib {
 		val := coerce_expr(
-			cx,
-			check_expr_expected(cx, ast, def_node, target_ty),
-			target_ty,
-			span.clone(),
+			cx, check_expr_expected(cx, ast, def_node, target_ty), target_ty,
+			span.clone()
 		)
 		vty := cx.hir.ty(val)
 		if (
@@ -74,11 +68,7 @@ export fn check_default_val(
 }
 
 export fn mangle_project_fn(
-	cx Checker,
-	mi Int,
-	raw_name String,
-	is_ext Bool,
-	recv_name String,
+	cx Checker, mi Int, raw_name String, is_ext Bool, recv_name String
 ) String {
 	if not recv_name.is_empty() {
 		rty := cx.resolve_type(recv_name)

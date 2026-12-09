@@ -68,9 +68,7 @@ fn find_func_id(module MirModule, name String) Int {
 
 fn is_stack_addr_op(op UInt8) Bool {
 	return (
-		op == MOP_LOCAL_ADDR
-		or op == MOP_FIELD_ADDR
-		or op == MOP_LIST_ELEM_ADDR
+		op == MOP_LOCAL_ADDR or op == MOP_FIELD_ADDR or op == MOP_LIST_ELEM_ADDR
 		or op == MOP_MAP_ELEM_ADDR
 	)
 }
@@ -84,12 +82,7 @@ fn make_iface_slot_drop(si Int) MirFunc {
 	bb := f.new_block()
 	p := f.emit(bb, MOP_LOCAL_ADDR, ity, 0, 0, sp.clone())
 	_d := f.emit(
-		bb,
-		MOP_IFACE_SLOT_DROP,
-		MIR_TY_VOID,
-		p,
-		si.to_uint32() or 0,
-		sp.clone(),
+		bb, MOP_IFACE_SLOT_DROP, MIR_TY_VOID, p, si.to_uint32() or 0, sp.clone()
 	)
 	f.terminate(bb, MOP_RET, MIR_NONE, 0, sp)
 	return f
@@ -135,23 +128,13 @@ fn make_iface_box_drop(module MirModule, cty UInt32) MirFunc {
 				ex := f.push_extra(1)
 				_a := f.push_extra(arg)
 				res := f.emit(
-					bb,
-					MOP_CALL,
-					cf.ret_type,
-					cfid.to_uint32() or 0,
-					ex,
-					sp.clone(),
+					bb, MOP_CALL, cf.ret_type, cfid.to_uint32() or 0, ex, sp.clone()
 				)
 
 				if cf.ret_type != MIR_TY_VOID and type_needs_drop(module, cf.ret_type) {
 					rloc := f.add_local(cf.ret_type)
 					_s := f.emit(
-						bb,
-						MOP_LOCAL_STORE,
-						MIR_TY_VOID,
-						rloc,
-						res,
-						sp.clone(),
+						bb, MOP_LOCAL_STORE, MIR_TY_VOID, rloc, res, sp.clone()
 					)
 					_dr := f.emit(bb, MOP_DROP, cf.ret_type, rloc, MIR_NONE, sp.clone())
 				}
@@ -204,7 +187,9 @@ fn type_has_move_close(module MirModule, ty UInt32, depth Int) Bool {
 
 		for fi in 0..st.field_types.length() {
 			if struct_field_unowned(st, fi) { continue }
-			if type_has_move_close(module, st.field_types[fi], depth + 1) { return true }
+			if type_has_move_close(module, st.field_types[fi], depth + 1) {
+				return true
+			}
 		}
 
 		return false
@@ -224,11 +209,7 @@ fn type_has_move_close(module MirModule, ty UInt32, depth Int) Bool {
 		li := (ty - MIR_TY_LIST_BASE).to_int()
 		return (
 			li < module.list_elems.length()
-			and type_has_move_close(
-				module,
-				module.list_elems[li],
-				depth + 1,
-			)
+			and type_has_move_close(module, module.list_elems[li], depth + 1)
 		)
 	}
 
@@ -245,16 +226,8 @@ fn type_has_move_close(module MirModule, ty UInt32, depth Int) Bool {
 	}
 	if ty >= MIR_TY_RESULT_BASE {
 		return (
-			type_has_move_close(
-				module,
-				mir_result_ok(module, ty),
-				depth + 1,
-			)
-			or type_has_move_close(
-				module,
-				mir_result_err(module, ty),
-				depth + 1,
-			)
+			type_has_move_close(module, mir_result_ok(module, ty), depth + 1)
+			or type_has_move_close(module, mir_result_err(module, ty), depth + 1)
 		)
 	}
 
@@ -265,12 +238,7 @@ fn type_has_move_close(module MirModule, ty UInt32, depth Int) Bool {
 // by a direct or synthesized `__struct_close_{sid}` call. Returns the active basic
 // block.
 fn emit_drop_unclosed(
-	module MirModule,
-	var f MirFunc,
-	bb_in,
-	ty,
-	val UInt32,
-	move sp Span,
+	module MirModule, var f MirFunc, bb_in, ty, val UInt32, move sp Span
 ) UInt32 {
 	var bb = bb_in
 
@@ -289,12 +257,7 @@ fn emit_drop_unclosed(
 				if not type_needs_drop(module, ft) { continue }
 
 				fv := f.emit(
-					bb,
-					MOP_FIELD_GET,
-					ft,
-					val,
-					fi.to_uint32() or 0,
-					sp.clone(),
+					bb, MOP_FIELD_GET, ft, val, fi.to_uint32() or 0, sp.clone()
 				)
 
 				if fi < st.field_closed.length() and st.field_closed[fi] {
@@ -350,12 +313,7 @@ fn emit_drop_unclosed(
 					z_id := f.add_int(0)
 					z_val := f.emit(bb, MOP_ICONST, MIR_TY_INT, z_id, 0, sp.clone())
 					_si := f.emit(
-						bb,
-						MOP_LOCAL_STORE,
-						MIR_TY_VOID,
-						idx_loc,
-						z_val,
-						sp.clone(),
+						bb, MOP_LOCAL_STORE, MIR_TY_VOID, idx_loc, z_val, sp.clone()
 					)
 					lv0 := f.emit(bb, MOP_LOCAL_LOAD, ty, lloc, 0, sp.clone())
 					len_v := f.emit(bb, MOP_LIST_LEN, MIR_TY_INT, lv0, 0, sp.clone())
@@ -365,20 +323,10 @@ fn emit_drop_unclosed(
 					f.terminate(bb, MOP_JMP, hdr_bb, 0, sp.clone())
 
 					iv := f.emit(
-						hdr_bb,
-						MOP_LOCAL_LOAD,
-						MIR_TY_INT,
-						idx_loc,
-						0,
-						sp.clone(),
+						hdr_bb, MOP_LOCAL_LOAD, MIR_TY_INT, idx_loc, 0, sp.clone()
 					)
 					cond := f.emit(
-						hdr_bb,
-						MOP_CMP_LT,
-						MIR_TY_BOOL,
-						iv,
-						len_v,
-						sp.clone(),
+						hdr_bb, MOP_CMP_LT, MIR_TY_BOOL, iv, len_v, sp.clone()
 					)
 					ex := f.push_extra(body_bb)
 					_e := f.push_extra(done_bb)
@@ -387,37 +335,18 @@ fn emit_drop_unclosed(
 					lv1 := f.emit(body_bb, MOP_LOCAL_LOAD, ty, lloc, 0, sp.clone())
 					el := f.emit(body_bb, MOP_LIST_GET, ety, lv1, iv, sp.clone())
 					body_end := emit_drop_unclosed(
-						module,
-						f,
-						body_bb,
-						ety,
-						el,
-						sp.clone(),
+						module, f, body_bb, ety, el, sp.clone()
 					)
 					one_id := f.add_int(1)
 					one_v := f.emit(
-						body_end,
-						MOP_ICONST,
-						MIR_TY_INT,
-						one_id,
-						0,
-						sp.clone(),
+						body_end, MOP_ICONST, MIR_TY_INT, one_id, 0, sp.clone()
 					)
 					next_i := f.emit(
-						body_end,
-						MOP_ADD,
-						MIR_TY_INT,
-						iv,
-						one_v,
-						sp.clone(),
+						body_end, MOP_ADD, MIR_TY_INT, iv, one_v, sp.clone()
 					)
 					_sn := f.emit(
-						body_end,
-						MOP_LOCAL_STORE,
-						MIR_TY_VOID,
-						idx_loc,
-						next_i,
-						sp.clone(),
+						body_end, MOP_LOCAL_STORE, MIR_TY_VOID, idx_loc, next_i,
+						sp.clone()
 					)
 					f.terminate(body_end, MOP_JMP, hdr_bb, 0, sp.clone())
 					bb = done_bb
@@ -449,12 +378,7 @@ fn emit_drop_unclosed(
 				if vlty != MIR_TY_VOID {
 					mloc := f.add_local(ty)
 					_sm := f.emit(
-						bb,
-						MOP_LOCAL_STORE,
-						MIR_TY_VOID,
-						mloc,
-						val,
-						sp.clone(),
+						bb, MOP_LOCAL_STORE, MIR_TY_VOID, mloc, val, sp.clone()
 					)
 					mp := f.emit(bb, MOP_LOCAL_ADDR, ty, mloc, 0, sp.clone())
 					taken := f.emit(bb, MOP_MAP_CLEAR, vlty, mp, 0, sp.clone())
@@ -525,7 +449,9 @@ fn type_has_close_hook(module MirModule, ty UInt32, depth Int) Bool {
 
 		for fi in 0..st.field_types.length() {
 			if struct_field_unowned(st, fi) { continue }
-			if type_has_close_hook(module, st.field_types[fi], depth + 1) { return true }
+			if type_has_close_hook(module, st.field_types[fi], depth + 1) {
+				return true
+			}
 		}
 
 		return false
@@ -537,11 +463,7 @@ fn type_has_close_hook(module MirModule, ty UInt32, depth Int) Bool {
 
 		return (
 			type_has_close_hook(module, module.result_oks[ri], depth + 1)
-			or type_has_close_hook(
-				module,
-				module.result_errs[ri],
-				depth + 1,
-			)
+			or type_has_close_hook(module, module.result_errs[ri], depth + 1)
 		)
 	}
 
@@ -556,18 +478,12 @@ fn type_has_close_hook(module MirModule, ty UInt32, depth Int) Bool {
 // storage. Used by closure environment drop helpers, whose synthetic env records do not
 // carry HIR-synthesized `__struct_close_*` wrappers.
 fn emit_close_and_drop_val(
-	module MirModule,
-	var f MirFunc,
-	bb_in,
-	ty,
-	val UInt32,
-	move sp Span,
+	module MirModule, var f MirFunc, bb_in, ty, val UInt32, move sp Span
 ) UInt32 {
 	var bb = bb_in
 
 	if (
-		ty >= MIR_TY_RESULT_BASE
-		and ty < MIR_TY_NULLABLE_BASE
+		ty >= MIR_TY_RESULT_BASE and ty < MIR_TY_NULLABLE_BASE
 		and type_has_close_hook(module, ty, 0)
 	) {
 		ri := (ty - MIR_TY_RESULT_BASE).to_int()
@@ -586,8 +502,7 @@ fn emit_close_and_drop_val(
 		if (
 			ok_ty != MIR_TY_VOID
 			and (
-				type_has_close_hook(module, ok_ty, 0)
-				or type_needs_drop(module, ok_ty)
+				type_has_close_hook(module, ok_ty, 0) or type_needs_drop(module, ok_ty)
 			)
 		) {
 			ov := f.emit(ob, MOP_RES_UNWRAP_OK, ok_ty, val, 0, sp.clone())
@@ -648,23 +563,13 @@ fn emit_close_and_drop_val(
 				ex := f.push_extra(1)
 				_a := f.push_extra(arg)
 				res := f.emit(
-					bb,
-					MOP_CALL,
-					cf.ret_type,
-					cfid.to_uint32() or 0,
-					ex,
-					sp.clone(),
+					bb, MOP_CALL, cf.ret_type, cfid.to_uint32() or 0, ex, sp.clone()
 				)
 
 				if cf.ret_type != MIR_TY_VOID and type_needs_drop(module, cf.ret_type) {
 					rloc := f.add_local(cf.ret_type)
 					_s := f.emit(
-						bb,
-						MOP_LOCAL_STORE,
-						MIR_TY_VOID,
-						rloc,
-						res,
-						sp.clone(),
+						bb, MOP_LOCAL_STORE, MIR_TY_VOID, rloc, res, sp.clone()
 					)
 					_dr := f.emit(bb, MOP_DROP, cf.ret_type, rloc, MIR_NONE, sp.clone())
 				}
@@ -686,12 +591,7 @@ fn emit_close_and_drop_val(
 
 					after := f.emit(drop_bb, MOP_LOCAL_LOAD, ty, cloc, 0, sp.clone())
 					drop_end := emit_drop_unclosed(
-						module,
-						f,
-						drop_bb,
-						ty,
-						after,
-						sp.clone(),
+						module, f, drop_bb, ty, after, sp.clone()
 					)
 					if faulted_closes {
 						f.terminate(drop_end, MOP_JMP, done_bb, 0, sp.clone())
@@ -716,12 +616,7 @@ fn emit_close_and_drop_val(
 				}
 
 				fv := f.emit(
-					bb,
-					MOP_FIELD_GET,
-					ft,
-					val,
-					fi.to_uint32() or 0,
-					sp.clone(),
+					bb, MOP_FIELD_GET, ft, val, fi.to_uint32() or 0, sp.clone()
 				)
 				bb = emit_close_and_drop_val(module, f, bb, ft, fv, sp.clone())
 			}

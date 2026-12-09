@@ -27,9 +27,7 @@ enum {
   PRUNE_TARGET_DEN = 5,
 };
 
-static uint16_t read_u16_le(const uint8_t *p) {
-  return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
-}
+static uint16_t read_u16_le(const uint8_t *p) { return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8)); }
 
 static uint32_t read_u32_le(const uint8_t *p) {
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
@@ -246,8 +244,8 @@ bool ms_cache_binary_id(MsSpan path, uint8_t out[MS_CACHE_ID_LEN]) {
   if (fd < 0) return false;
   uint8_t hdr[256];
   const size_t n = read_at(fd, 0, hdr, sizeof hdr);
-  const bool embedded = elf64_build_id(fd, hdr, n, out) || macho_build_id(fd, hdr, n, out) ||
-                        pe_build_id(fd, hdr, n, out);
+  const bool embedded =
+      elf64_build_id(fd, hdr, n, out) || macho_build_id(fd, hdr, n, out) || pe_build_id(fd, hdr, n, out);
   (void)ms_file_close_fd(fd);
   if (embedded) return true;
   MsBytes full = {0};
@@ -735,8 +733,8 @@ static void collect_bucket_items(MsSpan bucket_dir, MsSpan ext, MsSpan ext2, int
           MsStrBuild fpath = ms_strbuild_new();
           ms_path_append_joined(&fpath, ms_strbuild_span(&shard_dir), fname);
           int64_t mt = 0;
-          if (now_ns > 0 && stat_info(ms_strbuild_span(&fpath), NULL, &mt, NULL) &&
-              mt < now_ns && (uint64_t)now_ns - (uint64_t)mt >= (uint64_t)STALE_TMP_NS) {
+          if (now_ns > 0 && stat_info(ms_strbuild_span(&fpath), NULL, &mt, NULL) && mt < now_ns &&
+              (uint64_t)now_ns - (uint64_t)mt >= (uint64_t)STALE_TMP_NS) {
             ms_path_remove(ms_strbuild_span(&fpath));
           }
           ms_strbuild_free(&fpath);

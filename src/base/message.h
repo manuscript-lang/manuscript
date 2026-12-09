@@ -37,7 +37,7 @@ typedef struct MsFmtSpan {
 
 /* One variadic argument: an MsSpan becomes a pointer to a copy that lives to the end of the enclosing block,
  * anything else passes as it is. The inner _Generic keeps the unselected branch well-typed. */
-#define MS_FMT_ARG(x)                                                                                                  \
+#define MS_FMT_ARG(x) \
   _Generic((x), MsSpan: &(MsFmtSpan){_Generic((x), MsSpan: (x), default: (MsSpan){0})}.span, default: (x))
 
 #define MS_FMT_PICK_(a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, name, ...) name
@@ -59,10 +59,11 @@ typedef struct MsFmtSpan {
 #define MS_FMT_MAP_16(a, ...) MS_FMT_ARG(a), MS_FMT_MAP_15(__VA_ARGS__)
 
 /* The format and its arguments (at most 16), each through MS_FMT_ARG. */
-#define MS_FMT_ARGS(...)                                                                                               \
-  MS_FMT_PICK_(__VA_ARGS__, MS_FMT_MAP_16, MS_FMT_MAP_15, MS_FMT_MAP_14, MS_FMT_MAP_13, MS_FMT_MAP_12, MS_FMT_MAP_11,  \
-               MS_FMT_MAP_10, MS_FMT_MAP_9, MS_FMT_MAP_8, MS_FMT_MAP_7, MS_FMT_MAP_6, MS_FMT_MAP_5, MS_FMT_MAP_4,      \
-               MS_FMT_MAP_3, MS_FMT_MAP_2, MS_FMT_MAP_1, ~)(__VA_ARGS__)
+#define MS_FMT_ARGS(...)                                                                                              \
+  MS_FMT_PICK_(__VA_ARGS__, MS_FMT_MAP_16, MS_FMT_MAP_15, MS_FMT_MAP_14, MS_FMT_MAP_13, MS_FMT_MAP_12, MS_FMT_MAP_11, \
+               MS_FMT_MAP_10, MS_FMT_MAP_9, MS_FMT_MAP_8, MS_FMT_MAP_7, MS_FMT_MAP_6, MS_FMT_MAP_5, MS_FMT_MAP_4,     \
+               MS_FMT_MAP_3, MS_FMT_MAP_2, MS_FMT_MAP_1, ~)                                                           \
+  (__VA_ARGS__)
 
 #define ms_message_format(arena, ...) ms_message_format_((arena), MS_FMT_ARGS(__VA_ARGS__))
 

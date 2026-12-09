@@ -56,24 +56,12 @@ extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
 
 extern fn msstd_json_write_ready() CInt
 
-extern fn msstd_json_write_register(
-	cb CFn[
-		fn(
-			ConstPtr[Void],
-			ConstPtr[Void],
-			UInt8,
-			Int64,
-			UInt8,
-			Int64,
-			Int64,
-			UInt8,
-			UInt8,
-			Ptr[UInt8],
-			Ptr[UInt8],
-			Ptr[Void],
-		) UInt8
-	]
-) Void
+extern fn msstd_json_write_register(cb CFn[
+	fn(
+		ConstPtr[Void], ConstPtr[Void], UInt8, Int64, UInt8, Int64, Int64, UInt8, UInt8,
+		Ptr[UInt8], Ptr[UInt8], Ptr[Void]
+	) UInt8
+]) Void
 
 extern fn msstd_sh_add(base ConstPtr[Void], off Int) ConstPtr[Void]
 
@@ -84,23 +72,12 @@ extern fn msstd_sh_read_bytes(value ConstPtr[Void]) Bytes
 extern fn msstd_sh_text_at(table ConstPtr[Void], idx Int, value ConstPtr[Void]) String
 
 extern fn msstd_sh_object_text(
-	table ConstPtr[Void],
-	idx Int,
-	value ConstPtr[Void],
-	found Ptr[CInt],
+	table ConstPtr[Void], idx Int, value ConstPtr[Void], found Ptr[CInt]
 ) String
 
 extern fn msstd_sh_json_hook(
-	table ConstPtr[Void],
-	idx Int,
-	slot ConstPtr[Void],
-	limit,
-	width,
-	base_depth Int,
-	html_safe UInt8,
-	rc_out Ptr[CInt],
-	status_out,
-	lost_out Ptr[UInt8],
+	table ConstPtr[Void], idx Int, slot ConstPtr[Void], limit, width, base_depth Int,
+	html_safe UInt8, rc_out Ptr[CInt], status_out, lost_out Ptr[UInt8]
 ) String
 
 extern fn msstd_sh_set_str(dst Ptr[Void], s String) Void
@@ -209,10 +186,7 @@ fn align_up(n, a Int) Int {
 }
 
 fn sh_map_view(
-	table ConstPtr[Void],
-	idx Int,
-	val ConstPtr[Void],
-	var out4 List[Int],
+	table ConstPtr[Void], idx Int, val ConstPtr[Void], var out4 List[Int]
 ) ConstPtr[Void]? {
 	sp := sh_shape_ptr(table, idx)
 	kind := sh_u32(sp, 0) & 255
@@ -399,9 +373,7 @@ fn w_separate(var w JsonWriter) Void {
 	top := w.levels[n - 1]
 	prev := top.count
 	w.levels[n - 1] = JsonLevel(
-		count: prev + 1,
-		undo_length: w.out.length(),
-		undo_count: prev,
+		count: prev + 1, undo_length: w.out.length(), undo_count: prev
 	)
 	if prev > 0 { w_byte(w, 44) }
 	w_newline(w, w.base_depth + n)
@@ -420,9 +392,7 @@ fn w_undo(var w JsonWriter) Void {
 	}
 
 	w.levels[n - 1] = JsonLevel(
-		count: top.undo_count,
-		undo_length: top.undo_length,
-		undo_count: top.undo_count,
+		count: top.undo_count, undo_length: top.undo_length, undo_count: top.undo_count
 	)
 }
 
@@ -531,9 +501,7 @@ fn valid_json_number(text String) Bool {
 	raw := text.view_bytes()
 	n := raw.length()
 	var i = 0
-	if i < n and raw.get(
-		i
-	).to_int() == 45 { i += 1 }
+	if i < n and raw.get(i).to_int() == 45 { i += 1 }
 	if i >= n { return false }
 
 	if raw.get(i).to_int() == 48 {
@@ -603,11 +571,7 @@ fn member_offset(raw UInt32) Int {
 }
 
 fn is_plain_alt(
-	table ConstPtr[Void],
-	kind,
-	first,
-	count Int,
-	var mem_buf List[UInt32],
+	table ConstPtr[Void], kind, first, count Int, var mem_buf List[UInt32]
 ) Bool {
 	if kind != SH_ALTERNATIVE or count == 0 { return false }
 
@@ -624,10 +588,7 @@ fn is_plain_alt(
 }
 
 fn is_keyable(
-	table ConstPtr[Void],
-	key_idx Int,
-	var sh_buf,
-	mem_buf List[UInt32],
+	table ConstPtr[Void], key_idx Int, var sh_buf, mem_buf List[UInt32]
 ) Bool {
 	sh_shape(table, key_idx, sh_buf)
 
@@ -637,13 +598,11 @@ fn is_keyable(
 	k_first := sh_buf[3].to_int()
 	k_count := sh_buf[4].to_int()
 	if (
-		k_kind == SH_STRING
-		or k_kind == SH_INT
-		or k_kind == SH_UINT
-		or k_kind == SH_BOOL
-		or k_kind == SH_FLOAT
-		or k_kind == SH_DECIMAL
-	) { return true }
+		k_kind == SH_STRING or k_kind == SH_INT or k_kind == SH_UINT
+		or k_kind == SH_BOOL or k_kind == SH_FLOAT or k_kind == SH_DECIMAL
+	) {
+		return true
+	}
 	if (k_flags & SH_FLAG_TEXT_FORM) != 0 { return true }
 
 	return is_plain_alt(table, k_kind, k_first, k_count, mem_buf)
@@ -657,31 +616,16 @@ type EncodeFrame {
 
 fn frame_with_index(f EncodeFrame, next Int) EncodeFrame {
 	return EncodeFrame(
-		kind: f.kind,
-		index: next,
-		count: f.count,
-		first: f.first,
-		stride: f.stride,
-		key_off: f.key_off,
-		val_off: f.val_off,
-		elem_shape: f.elem_shape,
-		val_shape: f.val_shape,
-		k_kind: f.k_kind,
-		depth: f.depth,
-		k_plain: f.k_plain,
-		close_twice: f.close_twice,
-		ptr: f.ptr,
+		kind: f.kind, index: next, count: f.count, first: f.first, stride: f.stride,
+		key_off: f.key_off, val_off: f.val_off, elem_shape: f.elem_shape,
+		val_shape: f.val_shape, k_kind: f.k_kind, depth: f.depth, k_plain: f.k_plain,
+		close_twice: f.close_twice, ptr: f.ptr
 	)
 }
 
 fn open_list(
-	var w JsonWriter,
-	table ConstPtr[Void],
-	var frames List[EncodeFrame],
-	list_shape Int,
-	value ConstPtr[Void],
-	depth Int,
-	var sh_buf List[UInt32],
+	var w JsonWriter, table ConstPtr[Void], var frames List[EncodeFrame],
+	list_shape Int, value ConstPtr[Void], depth Int, var sh_buf List[UInt32]
 ) Int {
 	sh_shape(table, list_shape, sh_buf)
 
@@ -699,36 +643,17 @@ fn open_list(
 		return WRITTEN
 	}
 
-	frames.append(
-		EncodeFrame(
-			kind: FRAME_LIST,
-			index: 0,
-			count: n,
-			first: 0,
-			stride: elem_size,
-			key_off: 0,
-			val_off: 0,
-			elem_shape: elem_idx,
-			val_shape: 0,
-			k_kind: 0,
-			depth: depth,
-			k_plain: false,
-			close_twice: false,
-			ptr: ptr,
-		)
-	)
+	frames.append(EncodeFrame(
+		kind: FRAME_LIST, index: 0, count: n, first: 0, stride: elem_size, key_off: 0,
+		val_off: 0, elem_shape: elem_idx, val_shape: 0, k_kind: 0, depth: depth,
+		k_plain: false, close_twice: false, ptr: ptr
+	))
 	return PUSHED
 }
 
 fn open_set(
-	var w JsonWriter,
-	table ConstPtr[Void],
-	var frames List[EncodeFrame],
-	set_shape,
-	elem_idx Int,
-	value ConstPtr[Void],
-	depth Int,
-	var map_buf List[Int],
+	var w JsonWriter, table ConstPtr[Void], var frames List[EncodeFrame], set_shape,
+	elem_idx Int, value ConstPtr[Void], depth Int, var map_buf List[Int]
 ) Int {
 	slots := sh_map_view(table, set_shape, value, map_buf)
 	used := map_buf[0]
@@ -742,37 +667,18 @@ fn open_set(
 		return WRITTEN
 	}
 
-	frames.append(
-		EncodeFrame(
-			kind: FRAME_SET,
-			index: 0,
-			count: used,
-			first: 0,
-			stride: stride,
-			key_off: key_off,
-			val_off: 0,
-			elem_shape: elem_idx,
-			val_shape: 0,
-			k_kind: 0,
-			depth: depth,
-			k_plain: false,
-			close_twice: false,
-			ptr: slots,
-		)
-	)
+	frames.append(EncodeFrame(
+		kind: FRAME_SET, index: 0, count: used, first: 0, stride: stride,
+		key_off: key_off, val_off: 0, elem_shape: elem_idx, val_shape: 0, k_kind: 0,
+		depth: depth, k_plain: false, close_twice: false, ptr: slots
+	))
 	return PUSHED
 }
 
 fn open_map(
-	var w JsonWriter,
-	table ConstPtr[Void],
-	var frames List[EncodeFrame],
-	map_shape Int,
-	value ConstPtr[Void],
-	depth Int,
-	var sh_buf,
-	mem_buf List[UInt32],
-	var map_buf List[Int],
+	var w JsonWriter, table ConstPtr[Void], var frames List[EncodeFrame], map_shape Int,
+	value ConstPtr[Void], depth Int, var sh_buf, mem_buf List[UInt32],
+	var map_buf List[Int]
 ) Int {
 	sh_shape(table, map_shape, sh_buf)
 
@@ -800,37 +706,18 @@ fn open_map(
 		return WRITTEN
 	}
 
-	frames.append(
-		EncodeFrame(
-			kind: FRAME_MAP,
-			index: 0,
-			count: used,
-			first: 0,
-			stride: stride,
-			key_off: key_off,
-			val_off: val_off,
-			elem_shape: elem_idx,
-			val_shape: val_idx,
-			k_kind: k_kind,
-			depth: depth,
-			k_plain: k_plain,
-			close_twice: false,
-			ptr: slots,
-		)
-	)
+	frames.append(EncodeFrame(
+		kind: FRAME_MAP, index: 0, count: used, first: 0, stride: stride,
+		key_off: key_off, val_off: val_off, elem_shape: elem_idx, val_shape: val_idx,
+		k_kind: k_kind, depth: depth, k_plain: k_plain, close_twice: false, ptr: slots
+	))
 	return PUSHED
 }
 
 fn encode_value(
-	var w JsonWriter,
-	table ConstPtr[Void],
-	var frames List[EncodeFrame],
-	start_shape Int,
-	start_slot ConstPtr[Void],
-	start_depth Int,
-	var sh_buf,
-	mem_buf List[UInt32],
-	var map_buf List[Int],
+	var w JsonWriter, table ConstPtr[Void], var frames List[EncodeFrame],
+	start_shape Int, start_slot ConstPtr[Void], start_depth Int, var sh_buf,
+	mem_buf List[UInt32], var map_buf List[Int]
 ) Int {
 	var shape_idx = start_shape
 	var slot = start_slot
@@ -855,16 +742,9 @@ fn encode_value(
 			var st UInt8 = 0
 			var lost UInt8 = 0
 			frag := msstd_sh_json_hook(
-				table,
-				shape_idx,
-				slot,
-				rem,
-				w.width,
-				w.base_depth + w.levels.length(),
-				if w.html_safe { 1 } else { 0 },
-				pointer_to(rc),
-				pointer_to(st),
-				pointer_to(lost),
+				table, shape_idx, slot, rem, w.width, w.base_depth + w.levels.length(),
+				if w.html_safe { 1 } else { 0 }, pointer_to(rc), pointer_to(st),
+				pointer_to(lost)
 			)
 
 			if rc >= 0 {
@@ -916,15 +796,7 @@ fn encode_value(
 			}
 			if case_num == 5 {
 				return open_map(
-					w,
-					table,
-					frames,
-					f_shape,
-					payload,
-					depth,
-					sh_buf,
-					mem_buf,
-					map_buf,
+					w, table, frames, f_shape, payload, depth, sh_buf, mem_buf, map_buf
 				)
 			}
 
@@ -989,15 +861,7 @@ fn encode_value(
 		}
 		if s_kind == SH_MAP {
 			return open_map(
-				w,
-				table,
-				frames,
-				shape_idx,
-				value,
-				depth,
-				sh_buf,
-				mem_buf,
-				map_buf,
+				w, table, frames, shape_idx, value, depth, sh_buf, mem_buf, map_buf
 			)
 		}
 
@@ -1026,24 +890,11 @@ fn encode_value(
 				return WRITTEN
 			}
 
-			frames.append(
-				EncodeFrame(
-					kind: FRAME_MEMBERS,
-					index: 0,
-					count: rec_count,
-					first: rec_first,
-					stride: 0,
-					key_off: 0,
-					val_off: 0,
-					elem_shape: 0,
-					val_shape: 0,
-					k_kind: 0,
-					depth: depth,
-					k_plain: false,
-					close_twice: false,
-					ptr: value,
-				)
-			)
+			frames.append(EncodeFrame(
+				kind: FRAME_MEMBERS, index: 0, count: rec_count, first: rec_first,
+				stride: 0, key_off: 0, val_off: 0, elem_shape: 0, val_shape: 0,
+				k_kind: 0, depth: depth, k_plain: false, close_twice: false, ptr: value
+			))
 			return PUSHED
 		}
 
@@ -1068,24 +919,11 @@ fn encode_value(
 			w_open(w, 123)
 			if w.status != MS_STATUS_OK { return WRITTEN }
 
-			frames.append(
-				EncodeFrame(
-					kind: FRAME_MEMBERS,
-					index: 0,
-					count: c_count,
-					first: c_first,
-					stride: 0,
-					key_off: 0,
-					val_off: 0,
-					elem_shape: 0,
-					val_shape: 0,
-					k_kind: 0,
-					depth: depth,
-					k_plain: false,
-					close_twice: true,
-					ptr: value,
-				)
-			)
+			frames.append(EncodeFrame(
+				kind: FRAME_MEMBERS, index: 0, count: c_count, first: c_first,
+				stride: 0, key_off: 0, val_off: 0, elem_shape: 0, val_shape: 0,
+				k_kind: 0, depth: depth, k_plain: false, close_twice: true, ptr: value
+			))
 			return PUSHED
 		}
 
@@ -1108,18 +946,9 @@ fn encode_value(
 }
 
 fn cb_json_write(
-	table,
-	value ConstPtr[Void],
-	has_max UInt8,
-	max_bytes Int64,
-	has_indent UInt8,
-	indent,
-	base_depth Int64,
-	strict,
-	html_safe UInt8,
-	lost_out,
-	written_out Ptr[UInt8],
-	out_str Ptr[Void],
+	table, value ConstPtr[Void], has_max UInt8, max_bytes Int64, has_indent UInt8,
+	indent, base_depth Int64, strict, html_safe UInt8, lost_out, written_out Ptr[UInt8],
+	out_str Ptr[Void]
 ) UInt8 {
 	var init_status = MS_STATUS_OK
 	var limit = STRING_MAX_LENGTH
@@ -1147,29 +976,16 @@ fn cb_json_write(
 	}
 
 	var w = JsonWriter(
-		out: BytesBuilder(),
-		levels: [],
-		limit: limit,
-		width: width,
-		base_depth: base_depth.to_int(),
-		status: init_status,
-		html_safe: html_safe != 0,
-		lost: false,
+		out: BytesBuilder(), levels: [], limit: limit, width: width,
+		base_depth: base_depth.to_int(), status: init_status, html_safe: html_safe != 0,
+		lost: false
 	)
 	var sh_buf List[UInt32] = [0, 0, 0, 0, 0, 0, 0, 0]
 	var mem_buf List[UInt32] = [0, 0, 0, 0, 0, 0, 0, 0]
 	var map_buf List[Int] = [0, 0, 0, 0]
 	var frames = List[EncodeFrame]()
 	root_res := encode_value(
-		w,
-		table,
-		frames,
-		sh_root(table),
-		value,
-		0,
-		sh_buf,
-		mem_buf,
-		map_buf,
+		w, table, frames, sh_root(table), value, 0, sh_buf, mem_buf, map_buf
 	)
 	written := if root_res == NO_FORM { NO_FORM } else { WRITTEN }
 
@@ -1193,15 +1009,8 @@ fn cb_json_write(
 
 			if (
 				encode_value(
-					w,
-					table,
-					frames,
-					elem_shape,
-					item_slot,
-					child_depth,
-					sh_buf,
-					mem_buf,
-					map_buf,
+					w, table, frames, elem_shape, item_slot, child_depth, sh_buf,
+					mem_buf, map_buf
 				) == NO_FORM
 			) {
 				w_undo(w)
@@ -1235,15 +1044,8 @@ fn cb_json_write(
 
 			if (
 				encode_value(
-					w,
-					table,
-					frames,
-					elem_shape,
-					live_slot,
-					child_depth,
-					sh_buf,
-					mem_buf,
-					map_buf,
+					w, table, frames, elem_shape, live_slot, child_depth, sh_buf,
+					mem_buf, map_buf
 				) == NO_FORM
 			) {
 				w_undo(w)
@@ -1291,17 +1093,12 @@ fn cb_json_write(
 			w_key(w, k_str)
 			if (
 				encode_value(
-					w,
-					table,
-					frames,
-					val_shape,
-					val_slot,
-					child_depth,
-					sh_buf,
-					mem_buf,
-					map_buf,
+					w, table, frames, val_shape, val_slot, child_depth, sh_buf, mem_buf,
+					map_buf
 				) == NO_FORM
-			) { w_undo(w) }
+			) {
+				w_undo(w)
+			}
 		} else {
 			var idx = f.index
 			var f_shape = 0
@@ -1349,17 +1146,12 @@ fn cb_json_write(
 			w_key(w, sh_str_at(table, f_name))
 			if (
 				encode_value(
-					w,
-					table,
-					frames,
-					f_shape,
-					f_slot,
-					child_depth,
-					sh_buf,
-					mem_buf,
-					map_buf,
+					w, table, frames, f_shape, f_slot, child_depth, sh_buf, mem_buf,
+					map_buf
 				) == NO_FORM
-			) { w_undo(w) }
+			) {
+				w_undo(w)
+			}
 		}
 	}
 

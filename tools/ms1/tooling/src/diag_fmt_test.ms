@@ -108,16 +108,14 @@ test "classify_diag, classify_subcode, and explain_code cover family codes and s
 	expect_equal(classify_diag("lowering", "internal error"), "MS4000")?
 	expect_equal(classify_diag("other", "something"), "MS0000")?
 	expect_equal(
-		classify_subcode("MS2001", "unknown binding x; declare it") or "",
-		"MS2001.1",
+		classify_subcode("MS2001", "unknown binding x; declare it") or "", "MS2001.1"
 	)?
 	expect_equal(
-		classify_subcode("MS3001", "expected Int, found String") or "",
-		"MS3001.1",
+		classify_subcode("MS3001", "expected Int, found String") or "", "MS3001.1"
 	)?
 	expect_equal(
 		classify_subcode("MS3060", "x is an immutable binding; add var") or "",
-		"MS3060.2",
+		"MS3060.2"
 	)?
 	expect_equal(classify_subcode("MS3080", "cannot infer T") or "", "MS3080.1")?
 
@@ -147,15 +145,8 @@ test "diagnostic documents are format-1 JSON" {
 	// A finding with a fix and the command's text
 	src := "var x = 1\n"
 	pd := PrintableDiag(
-		"main.ms",
-		"type",
-		"",
-		false,
-		Span(0, 4, 5),
-		true,
-		"expected Int, found String",
-		List[DiagNote](),
-		TextFix(4, 5, "y"),
+		"main.ms", "type", "", false, Span(0, 4, 5), true, "expected Int, found String",
+		List[DiagNote](), TextFix(4, 5, "y")
 	)
 	var sources = Map[String, String]()
 	sources["main.ms"] = src
@@ -168,60 +159,29 @@ test "diagnostic documents are format-1 JSON" {
 	fterm := render_findings_terminal("", [pd], sources, false)
 	expect_true(fterm.contains("1 error; fix them and re-run\n"))?
 	void phase_entry(
-		"a.ms",
-		"parse",
-		"err",
-		SourcePos(1, 1, 0),
-		false,
-		SourcePos(1, 1, 0),
-		null,
-		"",
+		"a.ms", "parse", "err", SourcePos(1, 1, 0), false, SourcePos(1, 1, 0), null, ""
 	)
 }
 
 test "render_findings_terminal does not increment errors summary for lint errors" {
 	src := "fn f() Int => 1\n"
 	lint_err := PrintableDiag(
-		"main.ms",
-		"",
-		"MSL107",
-		false,
-		Span(0, 0, 2),
-		true,
-		"avoid nested match",
-		List[DiagNote](),
-		null,
+		"main.ms", "", "MSL107", false, Span(0, 0, 2), true, "avoid nested match",
+		List[DiagNote](), null
 	)
 	lint_warn1 := PrintableDiag(
-		"main.ms",
-		"",
-		"MSL001",
-		true,
-		Span(0, 3, 4),
-		true,
-		"unused binding",
-		List[DiagNote](),
-		null,
+		"main.ms", "", "MSL001", true, Span(0, 3, 4), true, "unused binding",
+		List[DiagNote](), null
 	)
 	lint_warn2 := PrintableDiag(
-		"main.ms",
-		"",
-		"MSL002",
-		true,
-		Span(0, 7, 10),
-		true,
-		"another warning",
-		List[DiagNote](),
-		null,
+		"main.ms", "", "MSL002", true, Span(0, 7, 10), true, "another warning",
+		List[DiagNote](), null
 	)
 	var sources = Map[String, String]()
 	sources["main.ms"] = src
 
 	out := render_findings_terminal(
-		"",
-		[lint_err, lint_warn1, lint_warn2],
-		sources,
-		false,
+		"", [lint_err, lint_warn1, lint_warn2], sources, false
 	)
 	expect_true(out.contains("main.ms:1:1: MSL107: avoid nested match"))?
 	expect_true(not out.contains("fix them and re-run"))?

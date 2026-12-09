@@ -174,18 +174,12 @@ export fn clean_command() Command {
 		about: "Remove the .ms-cache/ build cache for a workspace, project, or user cache",
 		flags: [
 			Flag(
-				"user",
-				FlagKind.Bool,
-				help: "Remove the standalone user cache",
+				"user", FlagKind.Bool, help: "Remove the standalone user cache"
 			)
 		],
-		args: [
-			Arg(
-				"path",
-				required: false,
-				help: "Project directory, ms.toml, or source file",
-			)
-		],
+		args: [Arg(
+			"path", required: false, help: "Project directory, ms.toml, or source file"
+		)],
 		run: o => ok(run_clean(o)),
 	)
 }

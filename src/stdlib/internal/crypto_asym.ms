@@ -49,41 +49,26 @@ extern fn OPENSSL_cleanse(ptr Ptr[Void], len CSize) Void
 extern fn CRYPTO_free(ptr Ptr[Void]?, file ConstPtr[Void]?, line CInt) Void
 
 extern fn CRYPTO_clear_free(
-	ptr Ptr[Void]?,
-	num CSize,
-	file ConstPtr[Void]?,
-	line CInt,
+	ptr Ptr[Void]?, num CSize, file ConstPtr[Void]?, line CInt
 ) Void
 
 extern fn RAND_bytes(buf Ptr[Void], num CInt) CInt
 
 extern fn EVP_Digest(
-	data ConstPtr[Void],
-	count CSize,
-	md Ptr[Void],
-	size Ptr[UInt32]?,
-	digest Ptr[EvpMd],
-	impl Ptr[Void]?,
+	data ConstPtr[Void], count CSize, md Ptr[Void], size Ptr[UInt32]?,
+	digest Ptr[EvpMd], impl Ptr[Void]?
 ) CInt
 
 extern fn EVP_PKEY_new_raw_private_key(
-	key_type CInt,
-	impl Ptr[Void]?,
-	priv ConstPtr[Void],
-	len CSize,
+	key_type CInt, impl Ptr[Void]?, priv ConstPtr[Void], len CSize
 ) Ptr[EvpPkey]?
 
 extern fn EVP_PKEY_new_raw_public_key(
-	key_type CInt,
-	impl Ptr[Void]?,
-	pub ConstPtr[Void],
-	len CSize,
+	key_type CInt, impl Ptr[Void]?, pub ConstPtr[Void], len CSize
 ) Ptr[EvpPkey]?
 
 extern fn EVP_PKEY_get_raw_public_key(
-	pkey Ptr[EvpPkey],
-	pub Ptr[Void],
-	len Ptr[CSize],
+	pkey Ptr[EvpPkey], pub Ptr[Void], len Ptr[CSize]
 ) CInt
 
 extern fn EVP_PKEY_free(pkey Ptr[EvpPkey]?) Void
@@ -93,18 +78,13 @@ extern fn EVP_PKEY_get_base_id(pkey Ptr[EvpPkey]) CInt
 extern fn EVP_PKEY_get_size(pkey Ptr[EvpPkey]) CInt
 
 extern fn EVP_PKEY_get_group_name(
-	pkey Ptr[EvpPkey],
-	name Ptr[Void],
-	name_sz CSize,
-	gname_len Ptr[CSize]?,
+	pkey Ptr[EvpPkey], name Ptr[Void], name_sz CSize, gname_len Ptr[CSize]?
 ) CInt
 
 extern fn EVP_PKEY_CTX_new(pkey Ptr[EvpPkey], impl Ptr[Void]?) Ptr[EvpPkeyCtx]?
 
 extern fn EVP_PKEY_CTX_new_from_name(
-	libctx Ptr[Void]?,
-	name ConstPtr[Void],
-	propq ConstPtr[Void]?,
+	libctx Ptr[Void]?, name ConstPtr[Void], propq ConstPtr[Void]?
 ) Ptr[EvpPkeyCtx]?
 
 extern fn EVP_PKEY_CTX_free(ctx Ptr[EvpPkeyCtx]?) Void
@@ -112,10 +92,7 @@ extern fn EVP_PKEY_CTX_free(ctx Ptr[EvpPkeyCtx]?) Void
 extern fn EVP_PKEY_fromdata_init(ctx Ptr[EvpPkeyCtx]) CInt
 
 extern fn EVP_PKEY_fromdata(
-	ctx Ptr[EvpPkeyCtx],
-	ppkey Ptr[Ptr[EvpPkey]?],
-	selection CInt,
-	params Ptr[OsslParam],
+	ctx Ptr[EvpPkeyCtx], ppkey Ptr[Ptr[EvpPkey]?], selection CInt, params Ptr[OsslParam]
 ) CInt
 
 extern fn EVP_PKEY_keygen_init(ctx Ptr[EvpPkeyCtx]) CInt
@@ -131,21 +108,15 @@ extern fn EVP_PKEY_private_check(ctx Ptr[EvpPkeyCtx]) CInt
 extern fn EVP_PKEY_sign_init(ctx Ptr[EvpPkeyCtx]) CInt
 
 extern fn EVP_PKEY_sign(
-	ctx Ptr[EvpPkeyCtx],
-	sig Ptr[Void],
-	siglen Ptr[CSize],
-	tbs ConstPtr[Void],
-	tbslen CSize,
+	ctx Ptr[EvpPkeyCtx], sig Ptr[Void], siglen Ptr[CSize], tbs ConstPtr[Void],
+	tbslen CSize
 ) CInt
 
 extern fn EVP_PKEY_verify_init(ctx Ptr[EvpPkeyCtx]) CInt
 
 extern fn EVP_PKEY_verify(
-	ctx Ptr[EvpPkeyCtx],
-	sig ConstPtr[Void],
-	siglen CSize,
-	tbs ConstPtr[Void],
-	tbslen CSize,
+	ctx Ptr[EvpPkeyCtx], sig ConstPtr[Void], siglen CSize, tbs ConstPtr[Void],
+	tbslen CSize
 ) CInt
 
 extern fn EVP_PKEY_derive_init(ctx Ptr[EvpPkeyCtx]) CInt
@@ -157,21 +128,15 @@ extern fn EVP_PKEY_derive(ctx Ptr[EvpPkeyCtx], key Ptr[Void], keylen Ptr[CSize])
 extern fn EVP_PKEY_encrypt_init(ctx Ptr[EvpPkeyCtx]) CInt
 
 extern fn EVP_PKEY_encrypt(
-	ctx Ptr[EvpPkeyCtx],
-	out Ptr[Void],
-	outlen Ptr[CSize],
-	in_data ConstPtr[Void],
-	inlen CSize,
+	ctx Ptr[EvpPkeyCtx], out Ptr[Void], outlen Ptr[CSize], in_data ConstPtr[Void],
+	inlen CSize
 ) CInt
 
 extern fn EVP_PKEY_decrypt_init(ctx Ptr[EvpPkeyCtx]) CInt
 
 extern fn EVP_PKEY_decrypt(
-	ctx Ptr[EvpPkeyCtx],
-	out Ptr[Void],
-	outlen Ptr[CSize],
-	in_data ConstPtr[Void],
-	inlen CSize,
+	ctx Ptr[EvpPkeyCtx], out Ptr[Void], outlen Ptr[CSize], in_data ConstPtr[Void],
+	inlen CSize
 ) CInt
 
 extern fn EVP_PKEY_CTX_set_ec_paramgen_curve_nid(ctx Ptr[EvpPkeyCtx], nid CInt) CInt
@@ -191,23 +156,15 @@ extern fn EVP_PKEY_CTX_set_rsa_oaep_md(ctx Ptr[EvpPkeyCtx], md Ptr[EvpMd]) CInt
 extern fn OSSL_PARAM_BLD_new() Ptr[OsslParamBld]?
 
 extern fn OSSL_PARAM_BLD_push_utf8_string(
-	bld Ptr[OsslParamBld],
-	key,
-	buf ConstPtr[Void],
-	bsize CSize,
+	bld Ptr[OsslParamBld], key, buf ConstPtr[Void], bsize CSize
 ) CInt
 
 extern fn OSSL_PARAM_BLD_push_BN(
-	bld Ptr[OsslParamBld],
-	key ConstPtr[Void],
-	bn ConstPtr[Bignum],
+	bld Ptr[OsslParamBld], key ConstPtr[Void], bn ConstPtr[Bignum]
 ) CInt
 
 extern fn OSSL_PARAM_BLD_push_octet_string(
-	bld Ptr[OsslParamBld],
-	key,
-	buf ConstPtr[Void],
-	bsize CSize,
+	bld Ptr[OsslParamBld], key, buf ConstPtr[Void], bsize CSize
 ) CInt
 
 extern fn OSSL_PARAM_BLD_to_param(bld Ptr[OsslParamBld]) Ptr[OsslParam]?
@@ -225,21 +182,13 @@ extern fn EC_POINT_new(group Ptr[EcGroup]) Ptr[EcPoint]?
 extern fn EC_POINT_free(point Ptr[EcPoint]?) Void
 
 extern fn EC_POINT_mul(
-	group Ptr[EcGroup],
-	r Ptr[EcPoint],
-	n ConstPtr[Bignum],
-	q Ptr[EcPoint]?,
-	m Ptr[Bignum]?,
-	ctx Ptr[Void]?,
+	group Ptr[EcGroup], r Ptr[EcPoint], n ConstPtr[Bignum], q Ptr[EcPoint]?,
+	m Ptr[Bignum]?, ctx Ptr[Void]?
 ) CInt
 
 extern fn EC_POINT_point2oct(
-	group Ptr[EcGroup],
-	p Ptr[EcPoint],
-	form CInt,
-	buf Ptr[Void],
-	len CSize,
-	ctx Ptr[Void]?,
+	group Ptr[EcGroup], p Ptr[EcPoint], form CInt, buf Ptr[Void], len CSize,
+	ctx Ptr[Void]?
 ) CSize
 
 extern fn BN_bin2bn(s ConstPtr[Void], len CInt, ret Ptr[Bignum]?) Ptr[Bignum]?
@@ -255,18 +204,13 @@ extern fn EVP_PKEY2PKCS8(pkey Ptr[EvpPkey]) Ptr[Pkcs8PrivKeyInfo]?
 extern fn EVP_PKCS82PKEY(p8 Ptr[Pkcs8PrivKeyInfo]) Ptr[EvpPkey]?
 
 extern fn PKCS8_pkey_get0(
-	ppkoid Ptr[ConstPtr[Asn1Object]?],
-	pk Ptr[ConstPtr[UInt8]?],
-	ppklen Ptr[CInt],
-	pa Ptr[ConstPtr[X509Algor]?],
-	p8 Ptr[Pkcs8PrivKeyInfo],
+	ppkoid Ptr[ConstPtr[Asn1Object]?], pk Ptr[ConstPtr[UInt8]?], ppklen Ptr[CInt],
+	pa Ptr[ConstPtr[X509Algor]?], p8 Ptr[Pkcs8PrivKeyInfo]
 ) CInt
 
 extern fn X509_ALGOR_get0(
-	paobj Ptr[ConstPtr[Asn1Object]?],
-	pptype Ptr[CInt],
-	ppval Ptr[ConstPtr[Void]?],
-	algor ConstPtr[X509Algor],
+	paobj Ptr[ConstPtr[Asn1Object]?], pptype Ptr[CInt], ppval Ptr[ConstPtr[Void]?],
+	algor ConstPtr[X509Algor]
 ) Void
 
 extern fn OBJ_obj2nid(o ConstPtr[Asn1Object]?) CInt
@@ -374,9 +318,7 @@ fn bytes_match_25519_spki(der Bytes, last_oid Int) Bool {
 
 fn first_element(der Bytes) Int {
 	n := der.length()
-	if n < 2 or der.get(
-		0
-	).to_int() != V_ASN1_SEQUENCE { return 0 }
+	if n < 2 or der.get(0).to_int() != V_ASN1_SEQUENCE { return 0 }
 
 	b1 := der.get(1).to_int()
 	var len = 0
@@ -431,11 +373,7 @@ fn read_der_tlv(bytes Bytes, start, limit Int) DerTlv {
 	if len < 0 or len > limit - cstart { return bad }
 
 	return DerTlv(
-		ok: true,
-		tag: tag,
-		content_start: cstart,
-		content_len: len,
-		next: cstart + len,
+		ok: true, tag: tag, content_start: cstart, content_len: len, next: cstart + len
 	)
 }
 
@@ -454,17 +392,13 @@ fn ec_kind(key Ptr[EvpPkey]) Int {
 		kind = K_P256
 	} else if (
 		memcmp(
-			buf.as_const(),
-			bytes_ptr("secp384r1\u{0000}".view_bytes()),
-			10,
+			buf.as_const(), bytes_ptr("secp384r1\u{0000}".view_bytes()), 10
 		) == 0
 	) {
 		kind = K_P384
 	} else if (
 		memcmp(
-			buf.as_const(),
-			bytes_ptr("secp521r1\u{0000}".view_bytes()),
-			10,
+			buf.as_const(), bytes_ptr("secp521r1\u{0000}".view_bytes()), 10
 		) == 0
 	) {
 		kind = K_P521
@@ -479,12 +413,8 @@ fn der_equal(enc Ptr[UInt8]?, enc_len Int, der Bytes, len Int, clear Bool) Bool 
 	if enc_nn == null { return false }
 
 	same := (
-		enc_len >= 0
-		and enc_len == len
-		and (
-			len == 0
-			or memcmp(enc_nn.as_const(), bytes_ptr(der), to_csize(len)) == 0
-		)
+		enc_len >= 0 and enc_len == len
+		and (len == 0 or memcmp(enc_nn.as_const(), bytes_ptr(der), to_csize(len)) == 0)
 	)
 
 	if clear and enc_len > 0 {
@@ -524,12 +454,8 @@ fn ec_pair_from_scalar(d ConstPtr[Bignum], curve Int, name_cstr String) Ptr[EvpP
 	if group != null and point_nn != null and pub_buf != null {
 		if EC_POINT_mul(group, point_nn, d, null, null, null) == 1 {
 			pub_len = EC_POINT_point2oct(
-				group,
-				point_nn,
-				to_cint(POINT_CONVERSION_UNCOMPRESSED),
-				pub_buf,
-				133,
-				null,
+				group, point_nn, to_cint(POINT_CONVERSION_UNCOMPRESSED), pub_buf, 133,
+				null
 			)
 		}
 	}
@@ -542,21 +468,14 @@ fn ec_pair_from_scalar(d ConstPtr[Bignum], curve Int, name_cstr String) Ptr[EvpP
 		and pub_buf != null
 		and (pub_len.to_int() or 0) > 0
 		and OSSL_PARAM_BLD_push_utf8_string(
-			bld,
-			bytes_ptr("group\u{0000}".view_bytes()),
-			bytes_ptr(name_cstr.view_bytes()),
-			0,
+			bld, bytes_ptr("group\u{0000}".view_bytes()),
+			bytes_ptr(name_cstr.view_bytes()), 0
 		) != 0
 		and OSSL_PARAM_BLD_push_BN(
-			bld,
-			bytes_ptr("priv\u{0000}".view_bytes()),
-			d,
+			bld, bytes_ptr("priv\u{0000}".view_bytes()), d
 		) != 0
 		and OSSL_PARAM_BLD_push_octet_string(
-			bld,
-			bytes_ptr("pub\u{0000}".view_bytes()),
-			pub_buf.as_const(),
-			pub_len,
+			bld, bytes_ptr("pub\u{0000}".view_bytes()), pub_buf.as_const(), pub_len
 		) != 0
 	) {
 		params = OSSL_PARAM_BLD_to_param(bld)
@@ -568,9 +487,7 @@ fn ec_pair_from_scalar(d ConstPtr[Bignum], curve Int, name_cstr String) Ptr[EvpP
 	var fromdata Ptr[EvpPkeyCtx]? = null
 	if p_nn != null {
 		fromdata = EVP_PKEY_CTX_new_from_name(
-			null,
-			bytes_ptr("EC\u{0000}".view_bytes()),
-			null,
+			null, bytes_ptr("EC\u{0000}".view_bytes()), null
 		)
 	}
 
@@ -581,10 +498,7 @@ fn ec_pair_from_scalar(d ConstPtr[Bignum], curve Int, name_cstr String) Ptr[EvpP
 		if (
 			EVP_PKEY_fromdata_init(f_nn) != 1
 			or EVP_PKEY_fromdata(
-				f_nn,
-				pointer_to(key),
-				to_cint(EVP_PKEY_KEYPAIR),
-				p_nn,
+				f_nn, pointer_to(key), to_cint(EVP_PKEY_KEYPAIR), p_nn
 			) != 1
 		) {
 			EVP_PKEY_free(key)
@@ -609,9 +523,7 @@ fn ec_private_scalar(inner ConstPtr[UInt8], inner_len Int) Ptr[Bignum]? {
 	seq_end := seq.content_start + seq.content_len
 	ver := read_der_tlv(ibytes, seq.content_start, seq_end)
 	if (
-		not ver.ok
-		or ver.tag != V_ASN1_INTEGER
-		or ver.content_len != 1
+		not ver.ok or ver.tag != V_ASN1_INTEGER or ver.content_len != 1
 		or ibytes.get(ver.content_start).to_int() != 1
 	) {
 		return null
@@ -619,9 +531,7 @@ fn ec_private_scalar(inner ConstPtr[UInt8], inner_len Int) Ptr[Bignum]? {
 
 	scalar := read_der_tlv(ibytes, ver.next, seq_end)
 	if (
-		not scalar.ok
-		or scalar.tag != V_ASN1_OCTET_STRING
-		or scalar.content_len <= 0
+		not scalar.ok or scalar.tag != V_ASN1_OCTET_STRING or scalar.content_len <= 0
 		or scalar.content_len > 66
 	) {
 		return null
@@ -630,8 +540,7 @@ fn ec_private_scalar(inner ConstPtr[UInt8], inner_len Int) Ptr[Bignum]? {
 	return BN_bin2bn(
 		bytes_ptr(
 			ibytes.view(
-				scalar.content_start,
-				scalar.content_start + scalar.content_len,
+				scalar.content_start, scalar.content_start + scalar.content_len
 			)
 		),
 		to_cint(scalar.content_len),
@@ -691,20 +600,14 @@ fn parse_private(v Bytes) ParsedKey {
 	if len == 48 {
 		if bytes_match_25519_pkcs8(v, 0x6e) {
 			k := EVP_PKEY_new_raw_private_key(
-				to_cint(EVP_PKEY_X25519),
-				null,
-				bytes_ptr(v.view(16, 48)),
-				32,
+				to_cint(EVP_PKEY_X25519), null, bytes_ptr(v.view(16, 48)), 32
 			)
 			if k != null { return ParsedKey(key: k, kind: K_X25519) }
 		}
 
 		if bytes_match_25519_pkcs8(v, 0x70) {
 			k := EVP_PKEY_new_raw_private_key(
-				to_cint(EVP_PKEY_ED25519),
-				null,
-				bytes_ptr(v.view(16, 48)),
-				32,
+				to_cint(EVP_PKEY_ED25519), null, bytes_ptr(v.view(16, 48)), 32
 			)
 			if k != null { return ParsedKey(key: k, kind: K_ED25519) }
 		}
@@ -729,11 +632,8 @@ fn parse_private(v Bytes) ParsedKey {
 
 	if (
 		PKCS8_pkey_get0(
-			pointer_to(alg_oid),
-			pointer_to(inner),
-			pointer_to(inner_len),
-			pointer_to(alg),
-			info,
+			pointer_to(alg_oid), pointer_to(inner), pointer_to(inner_len),
+			pointer_to(alg), info
 		) == 0
 	) {
 		PKCS8_PRIV_KEY_INFO_free(info)
@@ -745,10 +645,7 @@ fn parse_private(v Bytes) ParsedKey {
 	alg_nn := alg
 	if alg_nn != null {
 		X509_ALGOR_get0(
-			pointer_to(alg_oid),
-			pointer_to(param_type),
-			pointer_to(param),
-			alg_nn,
+			pointer_to(alg_oid), pointer_to(param_type), pointer_to(param), alg_nn
 		)
 	}
 
@@ -791,20 +688,14 @@ fn parse_public(v Bytes) ParsedKey {
 	if vlen == 44 {
 		if bytes_match_25519_spki(v, 0x6e) {
 			k := EVP_PKEY_new_raw_public_key(
-				to_cint(EVP_PKEY_X25519),
-				null,
-				bytes_ptr(v.view(12, 44)),
-				32,
+				to_cint(EVP_PKEY_X25519), null, bytes_ptr(v.view(12, 44)), 32
 			)
 			if k != null { return ParsedKey(key: k, kind: K_X25519) }
 		}
 
 		if bytes_match_25519_spki(v, 0x70) {
 			k := EVP_PKEY_new_raw_public_key(
-				to_cint(EVP_PKEY_ED25519),
-				null,
-				bytes_ptr(v.view(12, 44)),
-				32,
+				to_cint(EVP_PKEY_ED25519), null, bytes_ptr(v.view(12, 44)), 32
 			)
 			if k != null { return ParsedKey(key: k, kind: K_ED25519) }
 		}
@@ -1007,11 +898,7 @@ export fn crypto_ecdsa_sign(private_key Bytes, alg HashAlgorithm, data Bytes) By
 
 	if (
 		key == null
-		or (
-			parsed.kind != K_P256
-			and parsed.kind != K_P384
-			and parsed.kind != K_P521
-		)
+		or (parsed.kind != K_P256 and parsed.kind != K_P384 and parsed.kind != K_P521)
 	) {
 		EVP_PKEY_free(key)
 		return error(crypto_invalid_input())
@@ -1033,20 +920,12 @@ export fn crypto_ecdsa_sign(private_key Bytes, alg HashAlgorithm, data Bytes) By
 	var sn CSize = 160
 	is_ok := (
 		EVP_Digest(
-			bytes_ptr(data),
-			to_csize(data.length()),
-			digest_buf,
-			pointer_to(dn),
-			md,
-			null,
+			bytes_ptr(data), to_csize(data.length()), digest_buf, pointer_to(dn), md,
+			null
 		) != 0
 		and EVP_PKEY_sign_init(ctx) == 1
 		and EVP_PKEY_sign(
-			ctx,
-			sig_buf,
-			pointer_to(sn),
-			digest_buf.as_const(),
-			to_csize(dn.to_int()),
+			ctx, sig_buf, pointer_to(sn), digest_buf.as_const(), to_csize(dn.to_int())
 		) == 1
 	)
 	EVP_PKEY_CTX_free(ctx)
@@ -1065,10 +944,7 @@ export fn crypto_ecdsa_sign(private_key Bytes, alg HashAlgorithm, data Bytes) By
 }
 
 export fn crypto_ecdsa_verify(
-	public_key Bytes,
-	alg HashAlgorithm,
-	data,
-	signature Bytes,
+	public_key Bytes, alg HashAlgorithm, data, signature Bytes
 ) Bool {
 	md := md_of(alg_index(alg))
 	if md == null { return false }
@@ -1078,11 +954,7 @@ export fn crypto_ecdsa_verify(
 
 	if (
 		key == null
-		or (
-			parsed.kind != K_P256
-			and parsed.kind != K_P384
-			and parsed.kind != K_P521
-		)
+		or (parsed.kind != K_P256 and parsed.kind != K_P384 and parsed.kind != K_P521)
 	) {
 		EVP_PKEY_free(key)
 		return false
@@ -1101,20 +973,13 @@ export fn crypto_ecdsa_verify(
 	var dn UInt32 = 0
 	is_ok := (
 		EVP_Digest(
-			bytes_ptr(data),
-			to_csize(data.length()),
-			digest_buf,
-			pointer_to(dn),
-			md,
-			null,
+			bytes_ptr(data), to_csize(data.length()), digest_buf, pointer_to(dn), md,
+			null
 		) != 0
 		and EVP_PKEY_verify_init(ctx) == 1
 		and EVP_PKEY_verify(
-			ctx,
-			bytes_ptr(signature),
-			to_csize(signature.length()),
-			digest_buf.as_const(),
-			to_csize(dn.to_int()),
+			ctx, bytes_ptr(signature), to_csize(signature.length()),
+			digest_buf.as_const(), to_csize(dn.to_int())
 		) == 1
 	)
 	EVP_PKEY_CTX_free(ctx)
@@ -1130,10 +995,7 @@ export fn crypto_ecdh_shared_secret(private_key, peer_public_key Bytes) Bytes! {
 	b := theirs.key
 
 	if (
-		a == null
-		or b == null
-		or mine.kind != theirs.kind
-		or mine.kind == K_RSA
+		a == null or b == null or mine.kind != theirs.kind or mine.kind == K_RSA
 		or mine.kind == K_ED25519
 	) {
 		EVP_PKEY_free(a)
@@ -1154,8 +1016,7 @@ export fn crypto_ecdh_shared_secret(private_key, peer_public_key Bytes) Bytes! {
 
 	var n CSize = 66
 	var is_ok = (
-		EVP_PKEY_derive_init(ctx) == 1
-		and EVP_PKEY_derive_set_peer(ctx, b) == 1
+		EVP_PKEY_derive_init(ctx) == 1 and EVP_PKEY_derive_set_peer(ctx, b) == 1
 		and EVP_PKEY_derive(ctx, secret_buf, pointer_to(n)) == 1
 	)
 	EVP_PKEY_CTX_free(ctx)
@@ -1254,12 +1115,8 @@ fn rsa_sign_with(private_key Bytes, alg HashAlgorithm, data Bytes, pss Bool) Byt
 	pad := if pss { RSA_PKCS1_PSS_PADDING } else { RSA_PKCS1_PADDING }
 	var is_ok = (
 		EVP_Digest(
-			bytes_ptr(data),
-			to_csize(data.length()),
-			digest_buf,
-			pointer_to(dn),
-			md,
-			null,
+			bytes_ptr(data), to_csize(data.length()), digest_buf, pointer_to(dn), md,
+			null
 		) != 0
 		and EVP_PKEY_sign_init(ctx) == 1
 		and EVP_PKEY_CTX_set_rsa_padding(ctx, to_cint(pad)) == 1
@@ -1267,21 +1124,15 @@ fn rsa_sign_with(private_key Bytes, alg HashAlgorithm, data Bytes, pss Bool) Byt
 	)
 	if is_ok and pss {
 		is_ok = (
-			EVP_PKEY_CTX_set_rsa_pss_saltlen(
-				ctx,
-				to_cint(RSA_PSS_SALTLEN_DIGEST),
-			) == 1
+			EVP_PKEY_CTX_set_rsa_pss_saltlen(ctx, to_cint(RSA_PSS_SALTLEN_DIGEST)) == 1
 			and EVP_PKEY_CTX_set_rsa_mgf1_md(ctx, md) == 1
 		)
 	}
 	if is_ok {
 		is_ok = (
 			EVP_PKEY_sign(
-				ctx,
-				sig_buf,
-				pointer_to(sn),
-				digest_buf.as_const(),
-				to_csize(dn.to_int()),
+				ctx, sig_buf, pointer_to(sn), digest_buf.as_const(),
+				to_csize(dn.to_int())
 			) == 1
 		)
 	}
@@ -1301,11 +1152,7 @@ fn rsa_sign_with(private_key Bytes, alg HashAlgorithm, data Bytes, pss Bool) Byt
 }
 
 fn rsa_verify_with(
-	public_key Bytes,
-	alg HashAlgorithm,
-	data,
-	signature Bytes,
-	pss Bool,
+	public_key Bytes, alg HashAlgorithm, data, signature Bytes, pss Bool
 ) Bool {
 	md := md_of(alg_index(alg))
 	if md == null { return false }
@@ -1327,12 +1174,8 @@ fn rsa_verify_with(
 	pad := if pss { RSA_PKCS1_PSS_PADDING } else { RSA_PKCS1_PADDING }
 	var is_ok = (
 		EVP_Digest(
-			bytes_ptr(data),
-			to_csize(data.length()),
-			digest_buf,
-			pointer_to(dn),
-			md,
-			null,
+			bytes_ptr(data), to_csize(data.length()), digest_buf, pointer_to(dn), md,
+			null
 		) != 0
 		and EVP_PKEY_verify_init(ctx) == 1
 		and EVP_PKEY_CTX_set_rsa_padding(ctx, to_cint(pad)) == 1
@@ -1340,21 +1183,15 @@ fn rsa_verify_with(
 	)
 	if is_ok and pss {
 		is_ok = (
-			EVP_PKEY_CTX_set_rsa_pss_saltlen(
-				ctx,
-				to_cint(RSA_PSS_SALTLEN_DIGEST),
-			) == 1
+			EVP_PKEY_CTX_set_rsa_pss_saltlen(ctx, to_cint(RSA_PSS_SALTLEN_DIGEST)) == 1
 			and EVP_PKEY_CTX_set_rsa_mgf1_md(ctx, md) == 1
 		)
 	}
 	if is_ok {
 		is_ok = (
 			EVP_PKEY_verify(
-				ctx,
-				bytes_ptr(signature),
-				to_csize(signature.length()),
-				digest_buf.as_const(),
-				to_csize(dn.to_int()),
+				ctx, bytes_ptr(signature), to_csize(signature.length()),
+				digest_buf.as_const(), to_csize(dn.to_int())
 			) == 1
 		)
 	}
@@ -1373,19 +1210,13 @@ export fn crypto_rsa_sign_pss(private_key Bytes, alg HashAlgorithm, data Bytes) 
 }
 
 export fn crypto_rsa_verify(
-	public_key Bytes,
-	alg HashAlgorithm,
-	data,
-	signature Bytes,
+	public_key Bytes, alg HashAlgorithm, data, signature Bytes
 ) Bool {
 	return rsa_verify_with(public_key, alg, data, signature, false)
 }
 
 export fn crypto_rsa_verify_pss(
-	public_key Bytes,
-	alg HashAlgorithm,
-	data,
-	signature Bytes,
+	public_key Bytes, alg HashAlgorithm, data, signature Bytes
 ) Bool {
 	return rsa_verify_with(public_key, alg, data, signature, true)
 }
@@ -1401,10 +1232,7 @@ fn oaep_ctx(key Ptr[EvpPkey], md Ptr[EvpMd], encrypt Bool) Ptr[EvpPkeyCtx]? {
 	}
 	is_ok := (
 		init_ret == 1
-		and EVP_PKEY_CTX_set_rsa_padding(
-			ctx,
-			to_cint(RSA_PKCS1_OAEP_PADDING),
-		) == 1
+		and EVP_PKEY_CTX_set_rsa_padding(ctx, to_cint(RSA_PKCS1_OAEP_PADDING)) == 1
 		and EVP_PKEY_CTX_set_rsa_oaep_md(ctx, md) == 1
 		and EVP_PKEY_CTX_set_rsa_mgf1_md(ctx, md) == 1
 	)
@@ -1418,9 +1246,7 @@ fn oaep_ctx(key Ptr[EvpPkey], md Ptr[EvpMd], encrypt Bool) Ptr[EvpPkeyCtx]? {
 }
 
 export fn crypto_rsa_encrypt(
-	public_key Bytes,
-	alg HashAlgorithm,
-	message Bytes,
+	public_key Bytes, alg HashAlgorithm, message Bytes
 ) Bytes! {
 	md := md_of(alg_index(alg))
 	if md == null { return error(crypto_unsupported()) }
@@ -1442,11 +1268,7 @@ export fn crypto_rsa_encrypt(
 	var n CSize = to_csize(max_out)
 	is_ok := (
 		EVP_PKEY_encrypt(
-			ctx,
-			buf,
-			pointer_to(n),
-			bytes_ptr(message),
-			to_csize(message.length()),
+			ctx, buf, pointer_to(n), bytes_ptr(message), to_csize(message.length())
 		) == 1
 	)
 	EVP_PKEY_CTX_free(ctx)
@@ -1464,9 +1286,7 @@ export fn crypto_rsa_encrypt(
 }
 
 export fn crypto_rsa_decrypt(
-	private_key Bytes,
-	alg HashAlgorithm,
-	ciphertext Bytes,
+	private_key Bytes, alg HashAlgorithm, ciphertext Bytes
 ) Bytes! {
 	md := md_of(alg_index(alg))
 	if md == null { return error(crypto_unsupported()) }
@@ -1488,11 +1308,8 @@ export fn crypto_rsa_decrypt(
 	var n CSize = to_csize(max_out)
 	is_ok := (
 		EVP_PKEY_decrypt(
-			ctx,
-			buf,
-			pointer_to(n),
-			bytes_ptr(ciphertext),
-			to_csize(ciphertext.length()),
+			ctx, buf, pointer_to(n), bytes_ptr(ciphertext),
+			to_csize(ciphertext.length())
 		) == 1
 	)
 	EVP_PKEY_CTX_free(ctx)

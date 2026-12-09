@@ -51,9 +51,7 @@ fn is_key_byte(bytes Bytes, at Int) Bool {
 	if c >= 48 and c <= 57 { return true }
 
 	return (
-		c == 95
-		and at + 1 < bytes.length()
-		and bytes.get(at + 1).to_int() >= 48
+		c == 95 and at + 1 < bytes.length() and bytes.get(at + 1).to_int() >= 48
 		and bytes.get(at + 1).to_int() <= 57
 	)
 }
@@ -67,8 +65,7 @@ export fn written_name(name String) String {
 	if shown.starts_with("m") {
 		marker := shown.index_of("__")
 		if marker != null and marker > 1 and shown.slice(
-			1,
-			marker,
+			1, marker
 		).parse_int() != null {
 			shown = shown.slice(marker + 2, shown.length()).clone()
 		}
@@ -97,29 +94,17 @@ fn scope_of(found Directives) ReachScope {
 // The offset a violation's `--fix` inserts at: the start of the declaration's line,
 // with the line's indentation and ending.
 fn allow_fix(
-	source String,
-	lines SourceLines,
-	decl_pos UInt32,
-	effect,
-	code String,
-	pos UInt32,
-	message String,
+	source String, lines SourceLines, decl_pos UInt32, effect, code String, pos UInt32,
+	message String
 ) LintFinding {
 	line := line_of_offset(lines, decl_pos.to_int()) - 1
 	at := lines.starts[line]
 	text := lines.texts[line]
 	indent := text.slice(0, text.length() - text.trim_start().length()).clone()
-	eol := if source.contains(
-		"\r\n"
-	) { "\r\n" } else { "\n" }
+	eol := if source.contains("\r\n") { "\r\n" } else { "\n" }
 	insert := at.to_uint32() or 0
 	return lint_fix(
-		code,
-		pos,
-		message,
-		insert,
-		insert,
-		f"{indent}// ms: allow_effect {effect}{eol}",
+		code, pos, message, insert, insert, f"{indent}// ms: allow_effect {effect}{eol}"
 	)
 }
 
@@ -163,11 +148,8 @@ fn owner_of(hir HirModule, n Int, bodies List[HirFunc], by_func Map[UInt32, Int]
 // The callable node `call` (a call, an interface call or a `print`) reaches, added to
 // `nodes` for `print`.
 fn target_of(
-	hir HirModule,
-	call Int,
-	by_func Map[UInt32, Int],
-	var nodes List[ReachNode],
-	var print_node Int,
+	hir HirModule, call Int, by_func Map[UInt32, Int], var nodes List[ReachNode],
+	var print_node Int
 ) Int {
 	if hir.tags[call] == HK_IFACE_CALL {
 		return by_func.get(hir.extra[hir.b[call].to_int() + 1]) or -1
@@ -178,16 +160,10 @@ fn target_of(
 
 	if print_node < 0 {
 		print_node = nodes.length()
-		nodes.append(
-			ReachNode(
-				label: "print",
-				file: "",
-				pos: 0,
-				project: false,
-				entry: false,
-				declared: ["std.console.write"],
-			)
-		)
+		nodes.append(ReachNode(
+			label: "print", file: "", pos: 0, project: false, entry: false,
+			declared: ["std.console.write"]
+		))
 	}
 
 	return print_node
@@ -197,14 +173,8 @@ fn target_of(
 // omitted arguments' defaults make, which run in the caller's frame. `seen` holds the
 // defaults already followed, so mutually recursive defaults end.
 fn add_call_edges(
-	hir HirModule,
-	call,
-	owner Int,
-	pos UInt32,
-	by_func Map[UInt32, Int],
-	var nodes List[ReachNode],
-	var print_node Int,
-	var seen Set[Int],
+	hir HirModule, call, owner Int, pos UInt32, by_func Map[UInt32, Int],
+	var nodes List[ReachNode], var print_node Int, var seen Set[Int]
 ) Void {
 	target := target_of(hir, call, by_func, nodes, print_node)
 	if target < 0 { return }
@@ -250,12 +220,8 @@ fn splice_instances(var nodes List[ReachNode], instances Set[Int]) Void {
 }
 
 fn splice_edge(
-	nodes List[ReachNode],
-	instances Set[Int],
-	callee Int,
-	pos UInt32,
-	var seen Set[Int],
-	var out List[ReachEdge],
+	nodes List[ReachNode], instances Set[Int], callee Int, pos UInt32,
+	var seen Set[Int], var out List[ReachEdge]
 ) Void {
 	if not instances.contains(callee) {
 		for e in out {
@@ -288,9 +254,7 @@ fn package_cap(packages List[Package], path String) ReachScope {
 // `packages` are the ones the project attached: a callable of a fetched package may
 // reach only the effects that package's manifest declares.
 export fn lint_project_effects(
-	graph ProjectGraph,
-	hir HirModule,
-	packages List[Package] = [],
+	graph ProjectGraph, hir HirModule, packages List[Package] = []
 ) List[ProjectFinding] {
 	var lines = List[SourceLines]()
 	var headers = List[Directives]()
@@ -313,23 +277,15 @@ export fn lint_project_effects(
 		label := written_name(f.name)
 
 		// A closure is part of the callable that writes it.
-		if label.starts_with(
-			"."
-		) or label.starts_with("__ms_") { continue }
+		if label.starts_with(".") or label.starts_with("__ms_") { continue }
 
 		if module.is_stdlib {
 			declared := declared_effects_in(lines[file], f.span.start.to_int())
 			by_func.add(f.id, nodes.length())
-			nodes.append(
-				ReachNode(
-					label: label.clone(),
-					file: module.path.clone(),
-					pos: f.span.start,
-					project: false,
-					entry: false,
-					declared: declared,
-				)
-			)
+			nodes.append(ReachNode(
+				label: label.clone(), file: module.path.clone(), pos: f.span.start,
+				project: false, entry: false, declared: declared
+			))
 			continue
 		}
 
@@ -338,8 +294,7 @@ export fn lint_project_effects(
 		is_instance := instance_cut(f.name) != null
 		cap := package_cap(packages, module.path)
 		above := directives_above(
-			lines[file],
-			line_of_offset(lines[file], f.span.start.to_int()),
+			lines[file], line_of_offset(lines[file], f.span.start.to_int())
 		)
 		var declared = above.declared.clone()
 		if f.is_extern and declared.is_empty() { declared.append("ffi") }
@@ -348,19 +303,12 @@ export fn lint_project_effects(
 			instances.add(nodes.length())
 		}
 		sites.append(Site(nodes.length(), file, f.span.start, f.span.end))
-		nodes.append(
-			ReachNode(
-				label: label.clone(),
-				file: module.path.clone(),
-				pos: f.span.start,
-				project: not is_instance,
-				entry: label == "main" and not cap.present,
-				declared: declared,
-				allow_fn: scope_of(above),
-				allow_file: scope_of(headers[file]),
-				cap: cap,
-			)
-		)
+		nodes.append(ReachNode(
+			label: label.clone(), file: module.path.clone(), pos: f.span.start,
+			project: not is_instance, entry: label == "main" and not cap.present,
+			declared: declared, allow_fn: scope_of(above),
+			allow_file: scope_of(headers[file]), cap: cap
+		))
 	}
 
 	// The nodes of a parameter default's value belong to the calls that omit the
@@ -380,9 +328,7 @@ export fn lint_project_effects(
 	for n in 1..hir.tags.length() {
 		tag := hir.tags[n]
 		if (
-			tag != HK_CALL
-			and tag != HK_PRINT
-			and tag != HK_IFACE_CALL
+			tag != HK_CALL and tag != HK_PRINT and tag != HK_IFACE_CALL
 			and tag != HK_IFACE_BOX
 		) {
 			continue
@@ -418,13 +364,8 @@ export fn lint_project_effects(
 			LintFinding(code: "MSL116", message: message, start: v.pos, end: v.pos)
 		} else {
 			allow_fix(
-				graph.modules[file].source,
-				lines[file],
-				v.decl_pos,
-				v.effect,
-				"MSL116",
-				v.pos,
-				message,
+				graph.modules[file].source, lines[file], v.decl_pos, v.effect, "MSL116",
+				v.pos, message
 			)
 		}
 		found.append(ProjectFinding(file, finding))

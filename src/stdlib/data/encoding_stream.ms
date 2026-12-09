@@ -37,12 +37,10 @@ fn var Base64Encoding.finish(var out List[String]) Void! {
 // with padding at the end. Set `url_safe: true` for the URL-safe alphabet. Closing the
 // result closes `input`.
 export fn base64_encoded(
-	move input ReadStream[Bytes],
-	url_safe Bool = false,
+	move input ReadStream[Bytes], url_safe Bool = false
 ) ReadStream[String] {
 	return through[Bytes, String](
-		input,
-		Base64Encoding(url_safe: url_safe, tail: join([])),
+		input, Base64Encoding(url_safe: url_safe, tail: join([]))
 	)
 }
 
@@ -93,8 +91,7 @@ fn var Base64Decoding.finish(var out List[Bytes]) Void! {
 // text that ends inside a group fails at the end of the stream. Closing the result
 // closes `input`.
 export fn base64_decoded(
-	move input ReadStream[String],
-	url_safe Bool = false,
+	move input ReadStream[String], url_safe Bool = false
 ) ReadStream[Bytes] {
 	return through[String, Bytes](input, Base64Decoding(url_safe: url_safe, tail: ""))
 }

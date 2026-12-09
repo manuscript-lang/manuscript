@@ -10,13 +10,9 @@ import (
 fn entries(count Int) List[ArchiveEntry] {
 	var out List[ArchiveEntry] = []
 	for i in 0..count {
-		out.append(
-			ArchiveEntry(
-				f"dir/file{i}.txt",
-				f"contents of file {i}".to_bytes(),
-				directory: false,
-			)
-		)
+		out.append(ArchiveEntry(
+			f"dir/file{i}.txt", f"contents of file {i}".to_bytes(), directory: false
+		))
 	}
 	return out
 }

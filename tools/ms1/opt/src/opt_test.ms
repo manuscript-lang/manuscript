@@ -329,11 +329,7 @@ test "forwards in-block local stores and respects LOCAL_ADDR and FIELD_SET" {
 
 	// Case 3: FIELD_SET invalidates cached whole-struct store.
 	var f3 = mir_func_new(
-		"fwd_fset",
-		true,
-		1,
-		[MIR_TY_INT, MIR_TY_STRUCT_BASE],
-		MIR_TY_INT,
+		"fwd_fset", true, 1, [MIR_TY_INT, MIR_TY_STRUCT_BASE], MIR_TY_INT
 	)
 	b3 := f3.new_block()
 	c1 := f3.emit(b3, MOP_ICONST, MIR_TY_INT, f3.add_int(1), 0, span_none())
@@ -353,8 +349,7 @@ test "forwards in-block local stores and respects LOCAL_ADDR and FIELD_SET" {
 	f3.terminate(b3, MOP_RET, fg3, 0, span_none())
 
 	mod := MirModule(
-		funcs: [f1, f2, ext, f3],
-		structs: [MirStruct("Box", [MIR_TY_INT])],
+		funcs: [f1, f2, ext, f3], structs: [MirStruct("Box", [MIR_TY_INT])]
 	)
 	opt := optimize_mir(mod)?
 	expect_equal(verify_mir(opt).length(), 0)?

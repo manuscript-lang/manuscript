@@ -64,8 +64,12 @@ export C_OP_TO_FN UInt8 := 20
 // The operation a bodiless declaration of @std/c.ms stands for, by its symbol, or
 // `C_OP_NONE`.
 export fn c_op_of(name String) UInt8 {
-	if name == "ms_c_ptr_address" or name == "ms_c_constptr_address" { return C_OP_ADDRESS }
-	if name == "ms_c_ptr_equals" or name == "ms_c_constptr_equals" { return C_OP_EQUALS }
+	if name == "ms_c_ptr_address" or name == "ms_c_constptr_address" {
+		return C_OP_ADDRESS
+	}
+	if name == "ms_c_ptr_equals" or name == "ms_c_constptr_equals" {
+		return C_OP_EQUALS
+	}
 	if name == "ms_c_ptr_at" or name == "ms_c_constptr_at" { return C_OP_AT }
 	if name == "ms_c_ptr_read" or name == "ms_c_constptr_read" { return C_OP_READ }
 	if name == "ms_c_ptr_write" { return C_OP_WRITE }
@@ -89,7 +93,9 @@ export fn c_op_of(name String) UInt8 {
 // Whether module `mi` is @std/c.ms, the one module whose bodiless operations and
 // extern types are C's own.
 export fn is_c_module(graph ProjectGraph, mi Int) Bool {
-	if mi < 0 or mi >= graph.modules.length() or not graph.modules[mi].is_stdlib { return false }
+	if mi < 0 or mi >= graph.modules.length() or not graph.modules[mi].is_stdlib {
+		return false
+	}
 
 	path := graph.modules[mi].path
 	return path == f"{graph.stdlib_root}/c.ms" or path == f"{graph.stdlib_root}\\c.ms"
@@ -177,9 +183,7 @@ fn c_ptr_target_ok(cx Checker, ty UInt32, depth Int) Bool {
 	}
 
 	return (
-		is_numeric_type(ty)
-		or ty == TY_BOOL
-		or is_c_struct(cx, ty)
+		is_numeric_type(ty) or ty == TY_BOOL or is_c_struct(cx, ty)
 		or is_opaque_extern(cx, ty)
 	)
 }
@@ -203,8 +207,7 @@ export fn is_c_value(cx Checker, ty UInt32) Bool {
 export fn is_c_pointee(cx Checker, ty UInt32) Bool {
 	return (
 		(
-			is_c_value(cx, ty)
-			and not is_c_pointer(cx, ty)
+			is_c_value(cx, ty) and not is_c_pointer(cx, ty)
 			and not has_non_null_nested_ptr(cx, ty)
 		)
 		or is_c_struct(cx, ty)
@@ -248,12 +251,7 @@ export fn c_ptr_arg_root(ast Ast, node UInt32) UInt32 {
 // Reports a `Ptr[T]`/`ConstPtr[T]` read, write, step (`at`), or `cast[U]` whose `T`/`U`
 // C does not support, or `.pointer()` outside a direct extern call argument.
 export fn check_c_op_value(
-	var cx Checker,
-	op UInt8,
-	call_node,
-	rty,
-	ret_ty UInt32,
-	move span Span,
+	var cx Checker, op UInt8, call_node, rty, ret_ty UInt32, move span Span
 ) Void {
 	if op == C_OP_CSTR_PTR or op == C_OP_CWSTR_PTR or op == C_OP_CMEM_PTR {
 		if call_node != cx.c_ptr_arg {
@@ -272,8 +270,7 @@ export fn check_c_op_value(
 		if not targs.is_empty() and targs[0] != TY_ERROR {
 			target := targs[0]
 			if (
-				not is_c_pointee(cx, target)
-				and not is_opaque_extern(cx, target)
+				not is_c_pointee(cx, target) and not is_opaque_extern(cx, target)
 				and target != TY_VOID
 			) {
 				cx.report(
@@ -325,11 +322,7 @@ fn check_c_fn_target(var cx Checker, args List[UInt32], move span Span) Void {
 // Reports each parameter and the result of a function C calls or is called through that
 // is not a value C passes.
 export fn check_c_signature(
-	var cx Checker,
-	name String,
-	param_types List[UInt32],
-	rty UInt32,
-	move span Span,
+	var cx Checker, name String, param_types List[UInt32], rty UInt32, move span Span
 ) Void {
 	for pty in param_types {
 		if pty != TY_ERROR and not is_c_value(cx, pty) {
@@ -352,17 +345,12 @@ export fn check_c_signature(
 // Checks call-argument-only `@std/c.ms` helpers (`pointer_to`, `const_pointer_to`,
 // `bytes_ptr`, `list_ptr`) and type-argument helpers (`c_size`, `c_align`).
 export fn check_c_fn_call(
-	var cx Checker,
-	op UInt8,
-	call_node,
-	c_type_arg UInt32,
-	args List[UInt32],
-	move span Span,
+	var cx Checker, op UInt8, call_node, c_type_arg UInt32, args List[UInt32],
+	move span Span
 ) Void {
 	if op == C_OP_SIZE or op == C_OP_ALIGN {
 		if (
-			c_type_arg != 0
-			and c_type_arg != TY_ERROR
+			c_type_arg != 0 and c_type_arg != TY_ERROR
 			and not is_c_pointee(cx, c_type_arg)
 		) {
 			name := if op == C_OP_SIZE { "c_size" } else { "c_align" }
@@ -407,9 +395,8 @@ export fn check_c_fn_call(
 		aty := cx.hir.ty(args[0])
 		if aty != TY_ERROR and not is_c_pointee(cx, aty) {
 			cx.report(
-				span.clone(),
-				"MS3000",
-				f"`{name}` needs a C value or C struct, not {type_show(cx.hir, aty)}",
+				span.clone(), "MS3000",
+				f"`{name}` needs a C value or C struct, not {type_show(cx.hir, aty)}"
 			)
 		}
 	}
@@ -422,8 +409,7 @@ export fn check_c_fn_call(
 			if (
 				elem != TY_ERROR
 				and (
-					not is_c_value(cx, elem)
-					or is_c_pointer(cx, elem)
+					not is_c_value(cx, elem) or is_c_pointer(cx, elem)
 					or has_non_null_nested_ptr(cx, elem)
 				)
 			) {
@@ -463,9 +449,7 @@ export fn is_c_struct(cx Checker, ty UInt32) Bool {
 
 	sid := struct_idx(ty)
 	return (
-		sid >= 0
-		and sid < cx.hir.structs.length()
-		and cx.hir.structs[sid].is_c_struct
+		sid >= 0 and sid < cx.hir.structs.length() and cx.hir.structs[sid].is_c_struct
 		and not cx.hir.structs[sid].field_types.is_empty()
 	)
 }
@@ -502,8 +486,7 @@ export fn is_c_array(cx Checker, ty UInt32) Bool {
 
 	sid := struct_idx(ty)
 	return (
-		sid >= 0
-		and sid < cx.hir.structs.length()
+		sid >= 0 and sid < cx.hir.structs.length()
 		and cx.hir.structs[sid].c_array_len > 0
 	)
 }
@@ -523,7 +506,9 @@ export fn check_c_structs(var cx Checker, graph ProjectGraph) Void {
 			continue
 		}
 
-		if mi < 0 or not cx.hir.structs[sid].is_c_struct or graph.modules[mi].is_stdlib { continue }
+		if mi < 0 or not cx.hir.structs[sid].is_c_struct or graph.modules[mi].is_stdlib {
+			continue
+		}
 
 		st := cx.hir.structs[sid].clone()
 		ast := graph.modules[mi].ast
@@ -560,13 +545,11 @@ export fn check_c_structs(var cx Checker, graph ProjectGraph) Void {
 				)
 			} else if has_non_null_nested_ptr(cx, checked_ft) {
 				cx.report(
-					field_span(ast, decl, fi, file),
-					"MS3000",
-					nested_ptr_message(cx, checked_ft),
+					field_span(ast, decl, fi, file), "MS3000",
+					nested_ptr_message(cx, checked_ft)
 				)
 			} else if (
-				checked_ft != TY_ERROR
-				and not is_c_value(cx, checked_ft)
+				checked_ft != TY_ERROR and not is_c_value(cx, checked_ft)
 				and not is_c_struct(cx, checked_ft)
 			) {
 				cx.report(
@@ -652,10 +635,8 @@ export fn c_errno_inner(cx Checker, ty UInt32) UInt32 {
 	st := cx.hir.structs[struct_idx(ty)]
 	if st.type_args.length() != 1 { return TY_ERROR }
 	if (
-		st.name.ends_with("__CErrno")
-		or st.name.ends_with("__CLastError")
-		or st.name.contains("__CErrno[")
-		or st.name.contains("__CLastError[")
+		st.name.ends_with("__CErrno") or st.name.ends_with("__CLastError")
+		or st.name.contains("__CErrno[") or st.name.contains("__CLastError[")
 	) {
 		return st.type_args[0]
 	}
@@ -666,11 +647,7 @@ export fn c_errno_inner(cx Checker, ty UInt32) UInt32 {
 // Reports C struct `ty` passed or returned by value by extern `name` (`what`: its
 // "passes parameter p as" or "returns") when it is over MAX_C_STRUCT_BYTES.
 export fn check_c_struct_bytes(
-	var cx Checker,
-	name,
-	what String,
-	ty UInt32,
-	move span Span,
+	var cx Checker, name, what String, ty UInt32, move span Span
 ) Void {
 	if not is_c_struct(cx, ty) { return }
 
@@ -705,12 +682,7 @@ export fn variadic_literal_type(ast Ast, node UInt32) UInt32 {
 // A type C passes through `...`: 32- and 64-bit integers, `Float64`, or a C pointer.
 export fn is_c_variadic_type(cx Checker, ty UInt32) Bool {
 	return (
-		ty == TY_INT
-		or ty == TY_INT32
-		or ty == TY_UINT32
-		or ty == TY_UINT64
-		or ty == TY_FLOAT64
-		or is_c_pointer(cx, ty)
-		or is_nullable_c_pointer(cx, ty)
+		ty == TY_INT or ty == TY_INT32 or ty == TY_UINT32 or ty == TY_UINT64
+		or ty == TY_FLOAT64 or is_c_pointer(cx, ty) or is_nullable_c_pointer(cx, ty)
 	)
 }

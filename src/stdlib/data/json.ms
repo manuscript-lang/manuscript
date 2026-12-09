@@ -223,16 +223,14 @@ The record-or-document choice comes from `T`, not from the text: `parse[Request]
 record and `parse[JsonValue]` keeps it as a document.
 */
 export fn parse[T Data = JsonValue](
-	text String,
-	options JsonOptions = JsonOptions(),
+	text String, options JsonOptions = JsonOptions()
 ) T! {
 	json_read_register()
 	net_ip_register_codecs()
 
 	limits := JsonLimits(
-		max_bytes: options.max_bytes,
-		max_depth: options.max_depth,
-		max_values: options.max_values,
+		max_bytes: options.max_bytes, max_depth: options.max_depth,
+		max_values: options.max_values
 	)
 	return msstd_json_decode[T](text, limits, options.ignore_unknown_fields)
 }
@@ -333,17 +331,12 @@ print(text)
 ```
 */
 export fn stringify[T Data](
-	value T,
-	options StringifyOptions = StringifyOptions(),
+	value T, options StringifyOptions = StringifyOptions()
 ) String! {
 	json_write_register()
 	net_ip_register_codecs()
 	return msstd_json_stringify(
-		value,
-		options.max_bytes,
-		options.indent,
-		options.strict,
-		options.html_safe,
+		value, options.max_bytes, options.indent, options.strict, options.html_safe
 	)
 }
 
@@ -510,22 +503,15 @@ fn is_space(byte UInt8) Bool {
 fn starts_value(byte UInt8) Bool {
 	// Object, array, string, minus sign, digits, and the first letters of the literals.
 	return (
-		byte == 123
-		or byte == 91
-		or byte == 34
-		or byte == 45
-		or byte >= 48 and byte <= 57
-		or byte == 116
-		or byte == 102
-		or byte == 110
+		byte == 123 or byte == 91 or byte == 34 or byte == 45
+		or byte >= 48 and byte <= 57 or byte == 116 or byte == 102 or byte == 110
 	)
 }
 
 // The error a negative limit reports on the first read, or null.
 fn invalid_limits(options JsonOptions) Error? {
 	if (
-		(options.max_bytes or 0) < 0
-		or (options.max_depth or 0) < 0
+		(options.max_bytes or 0) < 0 or (options.max_depth or 0) < 0
 		or (options.max_values or 0) < 0
 	) {
 		return Error("invalid options", kind: "EINVAL")
@@ -547,22 +533,14 @@ input fails the read with `EBADMSG`, and negative limits with `EINVAL`. Closing 
 `input`.
 */
 export fn json_reader[T Data = JsonValue](
-	move input ReadStream[Bytes],
-	options JsonOptions = JsonOptions(),
+	move input ReadStream[Bytes], options JsonOptions = JsonOptions()
 ) ReadStream[T] {
 	failure := invalid_limits(options)
 	return through[Bytes, T](
 		input,
 		JsonReading[T](
-			options: options.clone(),
-			pending: BytesBuilder(),
-			size: 0,
-			depth: 0,
-			mode: 0,
-			in_string: false,
-			escaped: false,
-			finished: false,
-			failure: failure,
+			options: options.clone(), pending: BytesBuilder(), size: 0, depth: 0,
+			mode: 0, in_string: false, escaped: false, finished: false, failure: failure
 		),
 	)
 }
@@ -593,8 +571,7 @@ single line, and ends with a line feed. `max_bytes` bounds one encoded value and
 `EOVERFLOW`. Writes delegate to `output`'s sink, which may wait. `flush().wait()` uses its completion condition; a pipe may retain up to capacity unread values. Closing closes `output`.
 */
 export fn json_writer[T Data](
-	move output WriteStream[Bytes],
-	max_bytes Int? = null,
+	move output WriteStream[Bytes], max_bytes Int? = null
 ) WriteStream[T] {
 	return WriteStream[T](JsonLines[T](output: output, max_bytes: max_bytes))
 }

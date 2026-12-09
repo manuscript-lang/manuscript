@@ -74,12 +74,8 @@ fn set_below(flow Flow, var state List[UInt8], place UInt32, to UInt8) Void {
 
 // Applies one event to the state of every place.
 export fn step(
-	flow Flow,
-	taken Map[UInt32, Bool],
-	alias List[UInt32],
-	soft List[Bool],
-	var state List[UInt8],
-	event Event,
+	flow Flow, taken Map[UInt32, Bool], alias List[UInt32], soft List[Bool],
+	var state List[UInt8], event Event
 ) Void {
 	if event.kind == FE_DEF or event.kind == FE_SET {
 		set_below(flow, state, event.place, ST_LIVE)
@@ -156,10 +152,7 @@ export fn overlap_use(flow Flow, row List[UInt32], place UInt32) UInt32 {
 
 // Applies one event, walking backward, to the earliest later use of each place.
 export fn back_step(
-	flow Flow,
-	alias List[UInt32],
-	var row List[UInt32],
-	event Event,
+	flow Flow, alias List[UInt32], var row List[UInt32], event Event
 ) Void {
 	places := flow.places.count()
 
@@ -198,12 +191,8 @@ export fn live_out(flow Flow, live List[List[UInt32]], block Int) List[UInt32] {
 
 // Earliest use of a single place slot `< places` after event `index` of `block`.
 fn next_use_slot(
-	flow Flow,
-	alias List[UInt32],
-	live List[List[UInt32]],
-	block,
-	index Int,
-	slot UInt32,
+	flow Flow, alias List[UInt32], live List[List[UInt32]], block, index Int,
+	slot UInt32
 ) UInt32 {
 	slot_i := slot.to_int()
 	events := flow.blocks[block].events
@@ -216,15 +205,9 @@ fn next_use_slot(
 			if use_slot(flow, alias, ev.place) == slot_i { return ev.node }
 		} else if ev.kind == FE_BIND or ev.kind == FE_LOOK {
 			if use_slot(flow, alias, ev.place) == slot_i { return ev.node }
-			if flow.places.within(
-				ev.into,
-				slot,
-			) { return NO_USE }
+			if flow.places.within(ev.into, slot) { return NO_USE }
 		} else if ev.kind == FE_DEF or ev.kind == FE_SET {
-			if flow.places.within(
-				ev.place,
-				slot,
-			) { return NO_USE }
+			if flow.places.within(ev.place, slot) { return NO_USE }
 		}
 	}
 
@@ -237,12 +220,8 @@ fn next_use_slot(
 }
 
 fn next_use_below(
-	flow Flow,
-	alias List[UInt32],
-	live List[List[UInt32]],
-	block,
-	index Int,
-	place UInt32,
+	flow Flow, alias List[UInt32], live List[List[UInt32]], block, index Int,
+	place UInt32
 ) UInt32 {
 	var found = next_use_slot(flow, alias, live, block, index, place)
 	for child in flow.places.children[place.to_int()] {
@@ -254,12 +233,8 @@ fn next_use_below(
 // The earliest use of anything overlapping `place` after event `index` of `block`, or
 // NO_USE.
 export fn next_use(
-	flow Flow,
-	alias List[UInt32],
-	live List[List[UInt32]],
-	block,
-	index Int,
-	place UInt32,
+	flow Flow, alias List[UInt32], live List[List[UInt32]], block, index Int,
+	place UInt32
 ) UInt32 {
 	var found = next_use_below(flow, alias, live, block, index, place)
 	var up = flow.places.parent[place.to_int()]
@@ -284,12 +259,8 @@ fn build_preds(flow Flow) List[List[Int]] {
 }
 
 fn record_slot(
-	var stamp List[Int],
-	var val List[UInt32],
-	var touched List[Int],
-	gen_id,
-	slot Int,
-	node UInt32,
+	var stamp List[Int], var val List[UInt32], var touched List[Int], gen_id, slot Int,
+	node UInt32
 ) Void {
 	if stamp[slot] != gen_id {
 		stamp[slot] = gen_id
@@ -300,12 +271,8 @@ fn record_slot(
 }
 
 fn record_kill_below(
-	flow Flow,
-	var stamp List[Int],
-	var val List[UInt32],
-	var touched List[Int],
-	gen_id Int,
-	place UInt32,
+	flow Flow, var stamp List[Int], var val List[UInt32], var touched List[Int],
+	gen_id Int, place UInt32
 ) Void {
 	idx := place.to_int()
 	record_slot(stamp, val, touched, gen_id, idx, NO_USE)
@@ -343,12 +310,8 @@ fn liveness(flow Flow, alias List[UInt32], preds List[List[Int]]) List[List[UInt
 				record_kill_below(flow, stamp, val, touched, gen_id, event.place)
 				if event.place == flow.places.root(event.place) {
 					record_slot(
-						stamp,
-						val,
-						touched,
-						gen_id,
-						places + event.place.to_int(),
-						NO_USE,
+						stamp, val, touched, gen_id, places + event.place.to_int(),
+						NO_USE
 					)
 				}
 			} else if event.kind == FE_BIND or event.kind == FE_LOOK {
@@ -359,8 +322,7 @@ fn liveness(flow Flow, alias List[UInt32], preds List[List[Int]]) List[List[UInt
 				u := use_slot(flow, alias, event.place)
 				record_slot(stamp, val, touched, gen_id, u, event.node)
 			} else if (
-				event.kind == FE_READ
-				or event.kind == FE_MOVE
+				event.kind == FE_READ or event.kind == FE_MOVE
 				or event.kind == FE_MUTATE
 			) {
 				u := use_slot(flow, alias, event.place)
@@ -617,11 +579,7 @@ fn refills(flow Flow, preds List[List[Int]]) List[List[Int]] {
 // Whether `place` (or a path it is part of) is assigned again on every path after event
 // `index` of `block`.
 fn refilled_after(
-	flow Flow,
-	filled List[List[Int]],
-	block,
-	index Int,
-	place UInt32,
+	flow Flow, filled List[List[Int]], block, index Int, place UInt32
 ) Bool {
 	events := flow.blocks[block].events
 	n := events.length()
@@ -630,15 +588,9 @@ fn refilled_after(
 		ev := events[e]
 
 		if ev.kind == FE_BIND or ev.kind == FE_LOOK {
-			if flow.places.within(
-				ev.into,
-				place,
-			) { return true }
+			if flow.places.within(ev.into, place) { return true }
 		} else if ev.kind == FE_SET or ev.kind == FE_DEF {
-			if flow.places.within(
-				ev.place,
-				place,
-			) { return true }
+			if flow.places.within(ev.place, place) { return true }
 		}
 	}
 
@@ -704,10 +656,8 @@ fn used_before_set(flow Flow, block, index Int, place UInt32) Bool {
 				closed = true
 			} else if (
 				(
-					event.kind == FE_READ
-					or event.kind == FE_MOVE
-					or event.kind == FE_MUTATE
-					or event.kind == FE_BIND
+					event.kind == FE_READ or event.kind == FE_MOVE
+					or event.kind == FE_MUTATE or event.kind == FE_BIND
 					or event.kind == FE_LOOK
 				)
 				and flow.places.within(place, event.place)
@@ -771,33 +721,28 @@ fn resolve_views(flow Flow, preds List[List[Int]]) Facts {
 					or (
 						(
 							(
-								flow.match_binds[into_i]
-								and event.place == src_root
+								flow.match_binds[into_i] and event.place == src_root
 							)
 							or (
 								event.place != src_root
 								and into_i < flow.has_close.length()
-								and flow.has_close[
-									into_i
-								]
+								and flow.has_close[into_i]
 							)
 						)
 						and flow.temps[src_root.to_int()]
 						and alias[src_root.to_int()] == src_root
 					)
 				)
-			) { continue }
+			) {
+				continue
+			}
 
 			owner := owner_of(alias, src_root)
 			into := into_i
 			from := src_root.to_int()
 			if (
-				(
-					event.kind != FE_BIND
-					and not flow.whole_looks.contains(event.into)
-				)
-				or flow.item_after[into] >= 0
-				or event.place != from.to_uint32()
+				(event.kind != FE_BIND and not flow.whole_looks.contains(event.into))
+				or flow.item_after[into] >= 0 or event.place != from.to_uint32()
 				or (alias[from] != from.to_uint32() and not soft[from])
 			) {
 				soft[into] = false
@@ -840,12 +785,10 @@ fn resolve_views(flow Flow, preds List[List[Int]]) Facts {
 				can_take := (
 					alias[owner.to_int()] == owner
 					and (
-						src_root == owner
-						or soft[src_root.to_int()]
+						src_root == owner or soft[src_root.to_int()]
 					)
 					and (
-						not flow.kept[owner.to_int()]
-						or (refilled and not whole)
+						not flow.kept[owner.to_int()] or (refilled and not whole)
 					)
 					and (
 						if mutable {
@@ -854,51 +797,24 @@ fn resolve_views(flow Flow, preds List[List[Int]]) Facts {
 							(
 								refilled
 								or (
-									after >= 0
-									and whole
+									after >= 0 and whole
 								)
 								or (
-									flow.temps[
-										owner.to_int()
-									]
-									and (
-										whole
-										or not flow.parts_kept[
-											owner.to_int()
-										]
-									)
+									flow.temps[owner.to_int()]
+									and (whole or not flow.parts_kept[owner.to_int()])
 								)
 								or (
-									flow.match_binds[
-										into
-									]
-									and not flow.parts_kept[
-										owner.to_int()
-									]
+									flow.match_binds[into]
+									and not flow.parts_kept[owner.to_int()]
 								)
 								or (
-									flow.temps[into]
-									and moved_local[
-										into
-									]
-									and (
-										whole
-										or not flow.parts_kept[
-											owner.to_int()
-										]
-									)
+									flow.temps[into] and moved_local[into]
+									and (whole or not flow.parts_kept[owner.to_int()])
 								)
 								or (
 									into < flow.has_close.length()
-									and flow.has_close[
-										into
-									]
-									and (
-										whole
-										or not flow.parts_kept[
-											owner.to_int()
-										]
-									)
+									and flow.has_close[into]
+									and (whole or not flow.parts_kept[owner.to_int()])
 								)
 							)
 						}
@@ -928,15 +844,11 @@ fn resolve_views(flow Flow, preds List[List[Int]]) Facts {
 								owner.to_int()
 							]
 							and not (
-								event.place != owner
-								and flow.parts_kept[
-									owner.to_int()
-								]
+								event.place != owner and flow.parts_kept[owner.to_int()]
 							)
 						)
 						or (
-							flow.temps[into]
-							and moved_local[into]
+							flow.temps[into] and moved_local[into]
 						)
 					)
 					and owner != event.into
@@ -973,14 +885,8 @@ fn resolve_views(flow Flow, preds List[List[Int]]) Facts {
 	}
 
 	return Facts(
-		alias,
-		taken,
-		bound,
-		source,
-		soft,
-		List[List[UInt8]](),
-		List[Bool](),
-		reusable_live,
+		alias, taken, bound, source, soft, List[List[UInt8]](), List[Bool](),
+		reusable_live
 	)
 }
 

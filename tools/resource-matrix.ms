@@ -86,160 +86,72 @@ fn operations() List[Operation] {
 		op("list_insert", list_setup(), "items", "insert", "0, @V@", "", ""),
 		op("list_set", list_setup(), "items", "set", "0, @V@", "", ""),
 		op(
-			"list_replace",
-			list_setup(),
-			"items",
-			"replace",
-			"0, @V@",
-			"r := ",
-			"saw(r)",
+			"list_replace", list_setup(), "items", "replace", "0, @V@", "r := ",
+			"saw(r)"
 		),
 		op(
-			"list_get_lent",
-			list_setup(),
-			"items",
-			"get",
-			"0",
-			"r := ",
-			"saw(r)",
+			"list_get_lent", list_setup(), "items", "get", "0", "r := ", "saw(r)"
 		),
 		op("list_pop", list_setup(), "items", "pop", "", "r := ", "saw_opt(r)"),
 		op("list_remove", list_setup(), "items", "remove", "0", "", ""),
 		op(
-			"list_get",
-			list_setup(),
-			"items",
-			"get_or",
-			"0, @V@",
-			"r := ",
-			"saw(r)",
+			"list_get", list_setup(), "items", "get_or", "0, @V@", "r := ", "saw(r)"
 		),
 		op(
-			"result_map",
-			result_setup(true),
-			"held",
-			"map",
-			"m => m.id",
-			"r := ",
-			"print(f\"{r.is_ok()}\")",
+			"result_map", result_setup(true), "held", "map", "m => m.id", "r := ",
+			"print(f\"{r.is_ok()}\")"
 		),
 		op("map_add", map_setup(), "items", "add", "1, @V@", "", ""),
 		op(
-			"map_get",
-			map_setup(),
-			"items",
-			"get",
-			"1",
-			"r := ",
-			"print(f\"{r.is_some()}\")",
+			"map_get", map_setup(), "items", "get", "1", "r := ",
+			"print(f\"{r.is_some()}\")"
 		),
 		op(
-			"optional_or_else",
-			optional_setup(false),
-			"held",
-			"or_else",
-			"() => @V@",
-			"r := ",
-			"saw_opt(r)",
+			"optional_or_else", optional_setup(false), "held", "or_else", "() => @V@",
+			"r := ", "saw_opt(r)"
 		),
 		op(
-			"result_and_then",
-			result_setup(true),
-			"held",
-			"and_then",
-			"m => ok(m)",
-			"r := ",
-			"print(f\"{r.is_ok()}\")",
+			"result_and_then", result_setup(true), "held", "and_then", "m => ok(m)",
+			"r := ", "print(f\"{r.is_ok()}\")"
 		),
 		op(
-			"result_err",
-			result_setup(false),
-			"held",
-			"err",
-			"",
-			"r := ",
-			"print(r.message)",
+			"result_err", result_setup(false), "held", "err", "", "r := ",
+			"print(r.message)"
 		),
 		op(
-			"optional_get_present",
-			optional_setup(true),
-			"held",
-			"get_or",
-			"@V@",
-			"r := ",
-			"saw(r)",
+			"optional_get_present", optional_setup(true), "held", "get_or", "@V@",
+			"r := ", "saw(r)"
 		),
 		op(
-			"optional_get_absent",
-			optional_setup(false),
-			"held",
-			"get_or",
-			"@V@",
-			"r := ",
-			"saw(r)",
+			"optional_get_absent", optional_setup(false), "held", "get_or", "@V@",
+			"r := ", "saw(r)"
 		),
 		op(
-			"result_get_ok",
-			result_setup(true),
-			"held",
-			"get_or",
-			"@V@",
-			"r := ",
-			"saw(r)",
+			"result_get_ok", result_setup(true), "held", "get_or", "@V@", "r := ",
+			"saw(r)"
 		),
 		op(
-			"result_get_error",
-			result_setup(false),
-			"held",
-			"get_or",
-			"@V@",
-			"r := ",
-			"saw(r)",
+			"result_get_error", result_setup(false), "held", "get_or", "@V@", "r := ",
+			"saw(r)"
 		),
 		op(
-			"optional_get_lent",
-			optional_setup(true),
-			"held",
-			"get",
-			"",
-			"r := ",
-			"saw(r)",
+			"optional_get_lent", optional_setup(true), "held", "get", "", "r := ",
+			"saw(r)"
 		),
 		op(
-			"result_get_lent",
-			result_setup(true),
-			"held",
-			"get",
-			"",
-			"r := ",
-			"saw(r)",
+			"result_get_lent", result_setup(true), "held", "get", "", "r := ", "saw(r)"
 		),
 		op(
-			"result_to_optional",
-			result_setup(true),
-			"held",
-			"to_optional",
-			"",
-			"r := ",
-			"saw_opt(r)",
+			"result_to_optional", result_setup(true), "held", "to_optional", "",
+			"r := ", "saw_opt(r)"
 		),
 		op(
-			"result_error_ok",
-			result_setup(true),
-			"held",
-			"error",
-			"",
-			"r := ",
-			"print(f\"{r.is_some()}\")",
+			"result_error_ok", result_setup(true), "held", "error", "", "r := ",
+			"print(f\"{r.is_some()}\")"
 		),
 		op(
-			"result_error_failed",
-			result_setup(false),
-			"held",
-			"error",
-			"",
-			"r := ",
-			"print(f\"{r.is_some()}\")",
+			"result_error_failed", result_setup(false), "held", "error", "", "r := ",
+			"print(f\"{r.is_some()}\")"
 		),
 	]
 }
@@ -265,7 +177,7 @@ fn exempt() List[String] {
 		"Set.contains: gap: the matrix has no Hashable resource, so sets are not exercised yet",
 		"Set.difference: gap: the matrix has no Hashable resource, so sets are not exercised yet",
 		"Set.filter: gap: the matrix has no Hashable resource, so sets are not exercised yet",
-		"Set.find: gap: the matrix has no Hashable resource, so sets are not exercised yet"
+		"Set.find: gap: the matrix has no Hashable resource, so sets are not exercised yet",
 	]
 }
 
@@ -330,7 +242,9 @@ fn declared_operations(ms, name String) List[String]! {
 	if all != null {
 		for entry in (all.as_list() or []) {
 			if field(entry, "kind") != "operation" { continue }
-			if not mentions_parameter(field(entry, "type"), names.clone()) { continue }
+			if not mentions_parameter(field(entry, "type"), names.clone()) {
+				continue
+			}
 
 			last := field(entry, "name").split(".")
 			found.append(f"{name}.{last[last.length() - 1]}")
@@ -451,9 +365,7 @@ fn main() Int {
 		for call_form in ["direct", "bound"] {
 			for arg_form in ["temporary", "named"] {
 				name := f"{o.name}_{call_form}_{arg_form}"
-				if filter != "" and not name.contains(
-					filter
-				) { continue }
+				if filter != "" and not name.contains(filter) { continue }
 
 				file := f"{scratch.path()}/{name}.ms"
 				void write_file(file, program(o, call_form, arg_form)).wait().get()
@@ -487,13 +399,7 @@ fn main() Int {
 					checked += 1
 
 					ran := run(
-						ms.clone(),
-						[
-							"run",
-							file.clone(),
-							"--build-type",
-							build.clone(),
-						],
+						ms.clone(), ["run", file.clone(), "--build-type", build.clone()]
 					).wait()
 
 					if ran.is_error() {

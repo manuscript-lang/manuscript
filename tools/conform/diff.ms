@@ -35,12 +35,7 @@ fn compare_chunk(ms_a, type_a, ms_b, type_b String, chunk List[Fixture]) List[St
 
 // The ids of the fixtures of `chosen` that the two sides observe differently.
 export fn differing(
-	ms_a,
-	type_a,
-	ms_b,
-	type_b String,
-	chosen List[Fixture],
-	jobs_wanted Int,
+	ms_a, type_a, ms_b, type_b String, chosen List[Fixture], jobs_wanted Int
 ) List[String] {
 	var jobs = jobs_wanted
 	if jobs > 8 { jobs = 8 }
@@ -49,9 +44,9 @@ export fn differing(
 	var chunks = List[List[Fixture]]()
 
 	for worker in 0..jobs {
-		mine := (0..chosen.length()).filter(
-			index => index % jobs == worker
-		).map(index => chosen[index].clone())
+		mine := (0..chosen.length()).filter(index => index % jobs == worker).map(
+			index => chosen[index].clone()
+		)
 		chunks.append(mine)
 	}
 
@@ -63,19 +58,13 @@ export fn differing(
 		first_type := type_a.clone()
 		second_type := type_b.clone()
 		mine := chunks[worker].clone()
-		tasks.append(
-			promise(
-				() => ok(
-					compare_chunk(
-						first,
-						first_type,
-						second,
-						second_type,
-						mine,
-					)
+		tasks.append(promise(
+			() => ok(
+				compare_chunk(
+					first, first_type, second, second_type, mine
 				)
 			)
-		)
+		))
 	}
 
 	var found = List[String]()
@@ -105,12 +94,8 @@ export fn run_diff(root, corpus String, filter Filter, args Args) Int {
 
 	chosen := select(corpus, filter)
 	different := differing(
-		ms_a,
-		type_a,
-		ms_b,
-		type_b,
-		chosen,
-		number(args, "jobs", system_info().cpu_count),
+		ms_a, type_a, ms_b, type_b, chosen,
+		number(args, "jobs", system_info().cpu_count)
 	)
 	for id in different { print(f"DIFF {id}") }
 	print(

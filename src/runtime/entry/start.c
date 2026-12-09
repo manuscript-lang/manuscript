@@ -191,10 +191,8 @@ static void wake_reactor(void *arg) { ms_io_wake(arg); }
 static const MsPollOps poll_ops = {.watch = poll_watch, .unwatch = poll_unwatch, .wait = poll_wait};
 
 static MsSchedHooks scheduler_hooks(void) {
-  MsSchedHooks h = {
+  return (MsSchedHooks){
       .fault = hook_fault, .exit_process = hook_exit, .flush_output = ms_stdout_flush, .task_fault = hook_task_fault};
-  ms_promise_hooks(&h);
-  return h;
 }
 
 static void main_task(void *argument) {

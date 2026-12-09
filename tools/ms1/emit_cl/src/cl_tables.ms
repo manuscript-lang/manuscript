@@ -90,22 +90,15 @@ export type ClTablesBlob {
 }
 
 export fn build_tables_blob_for(
-	module MirModule,
-	defined List[Int],
-	fn_ids List[UInt32],
-	data_id UInt32,
-	sizes List[Int],
-	ranges List[List[UInt32]],
-	use_file_map Bool,
-	local_files List[Int],
-	file_map Map[Int, Int],
+	module MirModule, defined List[Int], fn_ids List[UInt32], data_id UInt32,
+	sizes List[Int], ranges List[List[UInt32]], use_file_map Bool,
+	local_files List[Int], file_map Map[Int, Int]
 ) ClTablesBlob {
 	var strings = List[UInt8]()
 	files := if use_file_map {
 		local_files.map(
 			gfi => intern(
-				strings,
-				display_source_file(module.source_files[gfi]),
+				strings, display_source_file(module.source_files[gfi])
 			)
 		)
 	} else {
@@ -119,16 +112,14 @@ export fn build_tables_blob_for(
 	for n in 0..defined.length() {
 		i := defined[n]
 		f := module.funcs[i]
-		names.append(
-			intern(
-				strings,
-				if f.display.is_empty() {
-					display_fn_name(f.name)
-				} else {
-					f.display.clone()
-				}
-			)
-		)
+		names.append(intern(
+			strings,
+			if f.display.is_empty() {
+				display_fn_name(f.name)
+			} else {
+				f.display.clone()
+			}
+		))
 		nlines += ranges[n].length() / 5
 
 		var smap = [0]
@@ -148,9 +139,7 @@ export fn build_tables_blob_for(
 			var steps = 0
 
 			while (
-				parent > 0
-				and parent <= f.scopes.length()
-				and steps < f.scopes.length()
+				parent > 0 and parent <= f.scopes.length() and steps < f.scopes.length()
 				and is_trace_hidden_adapter(f.scopes[parent - 1].name)
 			) {
 				call_sp = f.scopes[parent - 1].call.clone()
@@ -175,9 +164,7 @@ export fn build_tables_blob_for(
 				0
 			}
 			call_line := if (
-				call_sp.file == 0
-				and call_sp.start == 0
-				and call_sp.end == 0
+				call_sp.file == 0 and call_sp.start == 0 and call_sp.end == 0
 			) {
 				0
 			} else {
@@ -322,22 +309,10 @@ export fn build_tables_blob_for(
 }
 
 export fn build_tables_blob(
-	module MirModule,
-	defined List[Int],
-	fn_ids List[UInt32],
-	data_id UInt32,
-	sizes List[Int],
-	ranges List[List[UInt32]],
+	module MirModule, defined List[Int], fn_ids List[UInt32], data_id UInt32,
+	sizes List[Int], ranges List[List[UInt32]]
 ) ClTablesBlob => build_tables_blob_for(
-	module,
-	defined,
-	fn_ids,
-	data_id,
-	sizes,
-	ranges,
-	false,
-	[],
-	Map[Int, Int](),
+	module, defined, fn_ids, data_id, sizes, ranges, false, [], Map[Int, Int]()
 )
 
 // Whether `f` belongs in the Cranelift fault symbol table: excludes externs, empty
@@ -345,18 +320,13 @@ export fn build_tables_blob(
 // stubs (`tail_callee >= 0`) stay in the table with line 0 so deep recursion skips
 // them via `spend_step` instead of exhausting `MS_FRAMES_NATIVE_MAX`.
 export fn include_in_fault_tables(f MirFunc) Bool => (
-	not f.is_extern
-	and not f.blocks.is_empty()
-	and not is_trace_hidden_adapter(f.name)
+	not f.is_extern and not f.blocks.is_empty() and not is_trace_hidden_adapter(f.name)
 )
 
 // Declared before the entry wrapper that points at it, defined once every function is
 // compiled.
 export fn define_tables(
-	c UInt64,
-	module MirModule,
-	fn_ids List[UInt32],
-	data_id UInt32,
+	c UInt64, module MirModule, fn_ids List[UInt32], data_id UInt32
 ) Void {
 	_w := ms_cl_wait(c)
 	defined := (0..module.funcs.length()).filter(
@@ -374,25 +344,14 @@ export fn define_tables(
 	built := build_tables_blob(module, defined, fn_ids, data_id, sizes, ranges)
 	size := built.blob.length().to_uint32() or 0
 	ms_cl_define_data(
-		c,
-		data_id,
-		Bytes(built.blob),
-		size,
-		8,
-		built.offs,
-		built.kinds,
-		built.targets,
-		built.addends,
+		c, data_id, Bytes(built.blob), size, 8, built.offs, built.kinds, built.targets,
+		built.addends
 	)
 }
 
 // Defines the exported per-CGU `MsTables` blob using CGU-local file indices.
 export fn define_tables_for(
-	c UInt64,
-	module MirModule,
-	cgu MirCgu,
-	fn_ids List[UInt32],
-	data_id UInt32,
+	c UInt64, module MirModule, cgu MirCgu, fn_ids List[UInt32], data_id UInt32
 ) Void {
 	_w := ms_cl_wait(c)
 	defined := cgu.func_indices.filter(i => include_in_fault_tables(module.funcs[i]))
@@ -406,27 +365,13 @@ export fn define_tables_for(
 	}
 
 	built := build_tables_blob_for(
-		module,
-		defined,
-		fn_ids,
-		data_id,
-		sizes,
-		ranges,
-		true,
-		cgu.local_files,
-		cgu.file_map,
+		module, defined, fn_ids, data_id, sizes, ranges, true, cgu.local_files,
+		cgu.file_map
 	)
 	size := built.blob.length().to_uint32() or 0
 	ms_cl_define_data(
-		c,
-		data_id,
-		Bytes(built.blob),
-		size,
-		8,
-		built.offs,
-		built.kinds,
-		built.targets,
-		built.addends,
+		c, data_id, Bytes(built.blob), size, 8, built.offs, built.kinds, built.targets,
+		built.addends
 	)
 }
 
@@ -463,15 +408,8 @@ export fn emit_cl_tables_set(library String, table_syms List[String]) Bytes! {
 	}
 
 	ms_cl_define_data(
-		c,
-		set_id,
-		Bytes(blob),
-		blob_size.to_uint32() or 0,
-		8,
-		offs,
-		kinds,
-		targets,
-		addends,
+		c, set_id, Bytes(blob), blob_size.to_uint32() or 0, 8, offs, kinds, targets,
+		addends
 	)
 
 	obj := ms_cl_finish(c)

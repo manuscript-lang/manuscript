@@ -132,11 +132,8 @@ export fn decl_name(ast Ast, decl UInt32) String => name_of(ast, ast.lhs(decl))
 fn is_type_decl(ast Ast, decl UInt32) Bool {
 	tag := ast.tag(decl)
 	return (
-		tag == NK_TYPE_DECL
-		or tag == NK_EXTERN_TYPE
-		or tag == NK_ENUM_DECL
-		or tag == NK_INTERFACE_DECL
-		or tag == NK_TYPE_ALIAS
+		tag == NK_TYPE_DECL or tag == NK_EXTERN_TYPE or tag == NK_ENUM_DECL
+		or tag == NK_INTERFACE_DECL or tag == NK_TYPE_ALIAS
 	)
 }
 
@@ -190,14 +187,8 @@ fn classify(file GuideFile) GuideFile {
 	}
 
 	return GuideFile(
-		file.path.clone(),
-		file.source.clone(),
-		file.ast.clone(),
-		file.starts.clone(),
-		file.kinds.clone(),
-		file.lines.clone(),
-		native and body,
-		inherent,
+		file.path.clone(), file.source.clone(), file.ast.clone(), file.starts.clone(),
+		file.kinds.clone(), file.lines.clone(), native and body, inherent
 	)
 }
 
@@ -262,9 +253,7 @@ fn resolve_receiver(guide Guide, file Int, name String) Int? {
 
 	primitive := find_symbol(guide, -1, name, true)
 	if primitive != null { return primitive }
-	if not prelude_types().contains(
-		name
-	) { return null }
+	if not prelude_types().contains(name) { return null }
 
 	for f in 0..guide.files.length() {
 		found := find_symbol(guide, f, name, true)
@@ -302,9 +291,7 @@ fn var Guide.collect_methods() Void {
 			if not is_method(file.ast, decl) { continue }
 
 			receiver := resolve_receiver(
-				self,
-				f,
-				name_of(file.ast, recv_of(file.ast, decl)),
+				self, f, name_of(file.ast, recv_of(file.ast, decl))
 			)
 			if receiver == null { continue }
 
@@ -343,11 +330,8 @@ fn fn_declaration(file GuideFile, decl UInt32, recv Receiver) String {
 
 	skip := ast.receiver_type_param_count(decl)
 	return (
-		out
-		+ decl_name(ast, decl)
-		+ type_parameters(file, decl, skip, recv)
-		+ parameters(file, decl, recv)
-		+ " "
+		out + decl_name(ast, decl) + type_parameters(file, decl, skip, recv)
+		+ parameters(file, decl, recv) + " "
 		+ type_text(file, fn_result(ast, decl), recv)
 	)
 }
@@ -363,8 +347,7 @@ fn receiver_declaration(file GuideFile, decl UInt32, receiver String) String {
 	return (
 		f"fn {mode}{receiver}.{decl_name(ast, decl)}"
 		+ type_parameters(file, decl, skip, no_receiver())
-		+ parameters(file, decl, no_receiver())
-		+ " "
+		+ parameters(file, decl, no_receiver()) + " "
 		+ type_text(file, fn_result(ast, decl), no_receiver())
 	)
 }
@@ -385,12 +368,7 @@ fn bound_text(file GuideFile, bounds List[UInt32], recv Receiver) String {
 }
 
 fn field_signature(
-	file GuideFile,
-	name_id,
-	type_node,
-	def,
-	start UInt32,
-	with_default Bool,
+	file GuideFile, name_id, type_node, def, start UInt32, with_default Bool
 ) String {
 	var out = name_of(file.ast, name_id) + " "
 	if type_node != AST_NONE { out += type_text(file, type_node, no_receiver()) }
@@ -443,14 +421,10 @@ export fn type_fields(file GuideFile, decl UInt32) List[FieldRef] {
 	if ast.tag(decl) != NK_TYPE_DECL { return out }
 
 	for i in 0..ast.extra[ex + 1].to_int() {
-		out.append(
-			FieldRef(
-				ast.extra[ex + 2 + 3 * i],
-				ast.extra[ex + 3 + 3 * i],
-				ast.extra[ex + 4 + 3 * i],
-				ast.type_field_start(decl, i),
-			)
-		)
+		out.append(FieldRef(
+			ast.extra[ex + 2 + 3 * i], ast.extra[ex + 3 + 3 * i],
+			ast.extra[ex + 4 + 3 * i], ast.type_field_start(decl, i)
+		))
 	}
 	return out
 }
@@ -472,17 +446,13 @@ export fn enum_cases(file GuideFile, decl UInt32) List[CaseRef] {
 		cnt := ast.extra[cursor + 1].to_int()
 		fields := (0..cnt).map(
 			k => FieldRef(
-				ast.extra[cursor + 2 + 2 * k],
-				ast.extra[cursor + 3 + 2 * k],
-				AST_NONE,
-				ast.enum_member_start(decl, c, k),
+				ast.extra[cursor + 2 + 2 * k], ast.extra[cursor + 3 + 2 * k], AST_NONE,
+				ast.enum_member_start(decl, c, k)
 			)
 		)
 		out.append(
 			CaseRef(
-				ast.extra[cursor],
-				fields,
-				ast.enum_member_start(decl, c, -1),
+				ast.extra[cursor], fields, ast.enum_member_start(decl, c, -1)
 			)
 		)
 		cursor += 2 + cnt * 2
@@ -595,18 +565,13 @@ fn member(name, kind, signature, doc String) ApiMember {
 // Member of a method written inside the declaration (an interface operation or a folded
 // inherent method).
 fn method_member(
-	file GuideFile,
-	decl UInt32,
-	in_interface Bool,
-	recv Receiver,
+	file GuideFile, decl UInt32, in_interface Bool, recv Receiver
 ) ApiMember {
 	var sig = fn_declaration(file, decl, recv)
 	if not in_interface { sig += " { ... }" }
 	return member(
-		operation_name(file, decl, recv),
-		"operation",
-		sig.trim(),
-		comment_at(file, decl_offset(file, decl)),
+		operation_name(file, decl, recv), "operation", sig.trim(),
+		comment_at(file, decl_offset(file, decl))
 	)
 }
 
@@ -653,9 +618,7 @@ fn receiver_context(guide Guide, s Symbol, ref MethodRef) String {
 
 		bounds.append(
 			infos[i].name.clone() + bound_text(
-				file,
-				infos[i].bounds,
-				no_receiver(),
+				file, infos[i].bounds, no_receiver()
 			)
 		)
 	}
@@ -676,15 +639,10 @@ fn implementation_members(guide Guide, s Symbol) List[ApiMember] {
 			"operation",
 			(
 				receiver_context(guide, s, ref)
-				+ fn_declaration(
-					guide.files[ref.file],
-					ref.decl,
-					no_receiver(),
-				)
+				+ fn_declaration(guide.files[ref.file], ref.decl, no_receiver())
 			).trim().clone(),
 			comment_at(
-				guide.files[ref.file],
-				decl_offset(guide.files[ref.file], ref.decl),
+				guide.files[ref.file], decl_offset(guide.files[ref.file], ref.decl)
 			),
 			"",
 		)
@@ -710,14 +668,11 @@ fn operations_of(guide Guide, iface Symbol, name String) Bool {
 	if params.length() != 1 or params[0].bounds.length() != 1 { return false }
 
 	set := find_symbol(
-		guide,
-		iface.file,
-		type_text(file, params[0].bounds[0], no_receiver()),
-		true,
+		guide, iface.file, type_text(file, params[0].bounds[0], no_receiver()), true
 	)
-	if set == null or file.ast.tag(
-		guide.symbols[set].decl
-	) != NK_TYPE_ALIAS { return false }
+	if set == null or file.ast.tag(guide.symbols[set].decl) != NK_TYPE_ALIAS {
+		return false
+	}
 
 	return alias_targets(file, file.ast.rhs(guide.symbols[set].decl)).contains(name)
 }
@@ -755,17 +710,9 @@ fn compare_members(a, b ApiMember) Int {
 fn field_members(file GuideFile, fields List[FieldRef]) List[ApiMember] {
 	return fields.map(
 		f => member(
-			name_of(file.ast, f.name),
-			"field",
-			field_signature(
-				file,
-				f.name,
-				f.type_node,
-				f.def,
-				f.start,
-				true,
-			),
-			comment_at(file, f.start),
+			name_of(file.ast, f.name), "field",
+			field_signature(file, f.name, f.type_node, f.def, f.start, true),
+			comment_at(file, f.start)
 		)
 	)
 }
@@ -779,21 +726,11 @@ fn case_members(file GuideFile, decl UInt32) List[ApiMember] {
 		if not c.fields.is_empty() { sig += case_parameters(file, c.fields) }
 		out.append(member(name, "case", sig, comment_at(file, c.start)))
 		for f in c.fields {
-			out.append(
-				member(
-					f"{name}.{name_of(file.ast, f.name)}",
-					"field",
-					field_signature(
-						file,
-						f.name,
-						f.type_node,
-						f.def,
-						f.start,
-						false,
-					),
-					comment_at(file, f.start),
-				)
-			)
+			out.append(member(
+				f"{name}.{name_of(file.ast, f.name)}", "field",
+				field_signature(file, f.name, f.type_node, f.def, f.start, false),
+				comment_at(file, f.start)
+			))
 		}
 	}
 
@@ -845,10 +782,7 @@ fn var Guide.document_symbol(index Int) Void {
 	for ref in s.folded {
 		members.append(
 			method_member(
-				self.files[ref.file],
-				ref.decl,
-				false,
-				no_receiver(),
+				self.files[ref.file], ref.decl, false, no_receiver()
 			)
 		)
 	}
@@ -929,7 +863,9 @@ export fn guide_build(sources List[StdSource]) List[ApiModule] {
 	for name in prelude_types() {
 		for f in 0..guide.files.length() {
 			i := find_symbol(guide, f, name, true)
-			if i == null or not is_exported(guide.files[f].ast, guide.symbols[i].decl) { continue }
+			if i == null or not is_exported(guide.files[f].ast, guide.symbols[i].decl) {
+				continue
+			}
 
 			guide.document_symbol(i)
 			prelude.decls.append(guide.symbols[i].api.clone())

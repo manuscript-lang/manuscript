@@ -275,12 +275,9 @@ fn swap_dec(var box ServeEx, slots Ptr[Void], var dec H1BodyDecoder) Void {
 
 fn load_dec(box ServeEx, slots Ptr[Void]) H1BodyDecoder {
 	var dec = H1BodyDecoder(
-		mode: box.dec_mode,
-		state: box.dec_state,
-		remaining: box.dec_remaining,
-		size_len: box.dec_size_len,
-		trailer_len: box.dec_trailer_len,
-		line: BytesBuilder(),
+		mode: box.dec_mode, state: box.dec_state, remaining: box.dec_remaining,
+		size_len: box.dec_size_len, trailer_len: box.dec_trailer_len,
+		line: BytesBuilder()
 	)
 	msstd_serve_slot_swap_bb(slots, SLOT_DEC_LINE, dec.line)
 	return dec
@@ -300,9 +297,7 @@ fn refresh_dcache(slots Ptr[Void], var dcache_sec Int64, var dcache BytesBuilder
 }
 
 fn append_cached_date(
-	slots Ptr[Void],
-	var dcache_sec Int64,
-	var out BytesBuilder,
+	slots Ptr[Void], var dcache_sec Int64, var out BytesBuilder
 ) Void {
 	var db = BytesBuilder()
 	refresh_dcache(slots, dcache_sec, db)
@@ -508,10 +503,7 @@ fn send_100_continue(box_ptr Ptr[ServeEx]) Void! {
 	if rc != null {
 		msg := "HTTP/1.1 100 Continue\r\n\r\n".view_bytes()
 		st := ms_serve_rt_conn_write_ptr(
-			rc,
-			bytes_ptr(msg),
-			msg.length(),
-			box.deadline_ns,
+			rc, bytes_ptr(msg), msg.length(), box.deadline_ns
 		).to_int()
 		if st != MS_STATUS_OK { return error(status_to_error(st)) }
 	}
@@ -703,10 +695,8 @@ fn flush_h1_first(box_ptr Ptr[ServeEx], hold first Bytes, first_len, length Int)
 	rc := box.rt_conn
 	if rc != null {
 		write_err = ms_serve_rt_conn_write_ptr(
-			rc,
-			bytes_ptr(out_buf.view(0, out_buf.length())),
-			out_buf.length(),
-			box.deadline_ns,
+			rc, bytes_ptr(out_buf.view(0, out_buf.length())), out_buf.length(),
+			box.deadline_ns
 		).to_int()
 	}
 	msstd_serve_slot_swap_bb(slots, SLOT_OUT_BUF, out_buf)
@@ -728,10 +718,8 @@ export fn serve_exchange_path(addr Int) String {
 	if box.use_raw_target != 0 {
 		return if box.raw_path_len > 0 {
 			msstd_serve_copy_str(
-				ms_serve_int_to_ptr(
-					box.req_blob_addr + box.raw_path_off
-				),
-				box.raw_path_len,
+				ms_serve_int_to_ptr(box.req_blob_addr + box.raw_path_off),
+				box.raw_path_len
 			)
 		} else {
 			""
@@ -749,10 +737,8 @@ export fn serve_exchange_query(addr Int) String {
 	if box.use_raw_target != 0 {
 		return if box.raw_query_len > 0 {
 			msstd_serve_copy_str(
-				ms_serve_int_to_ptr(
-					box.req_blob_addr + box.raw_query_off
-				),
-				box.raw_query_len,
+				ms_serve_int_to_ptr(box.req_blob_addr + box.raw_query_off),
+				box.raw_query_len
 			)
 		} else {
 			""
@@ -780,16 +766,13 @@ export fn serve_exchange_headers(addr Int) HeaderStore {
 
 	if box.use_raw_req_hdrs != 0 {
 		blob := msstd_serve_copy_bb(
-			ms_serve_int_to_ptr(box.req_blob_addr),
-			box.req_blob_len,
+			ms_serve_int_to_ptr(box.req_blob_addr), box.req_blob_len
 		)
 		groups := msstd_serve_copy_ints(
-			ms_serve_int_to_ptr(box.req_groups_addr),
-			box.req_groups_len,
+			ms_serve_int_to_ptr(box.req_groups_addr), box.req_groups_len
 		)
 		vals := msstd_serve_copy_ints(
-			ms_serve_int_to_ptr(box.req_vals_addr),
-			box.req_vals_len,
+			ms_serve_int_to_ptr(box.req_vals_addr), box.req_vals_len
 		)
 		return HeaderStore(blob: blob, groups: groups, vals: vals)
 	}
@@ -830,12 +813,8 @@ export fn serve_exchange_close(addr Int) Void {
 export fn serve_exchange_upgrade_flags(addr Int) Int {
 	box := box_from_addr(addr).read()
 	if (
-		box.response_closed != 0
-		or box.headers_sent != 0
-		or box.response_started != 0
-		or box.upgraded != 0
-		or box.upgrade_rejected != 0
-		or box.is_h2 != 0
+		box.response_closed != 0 or box.headers_sent != 0 or box.response_started != 0
+		or box.upgraded != 0 or box.upgrade_rejected != 0 or box.is_h2 != 0
 		or box.rt_conn == null
 	) {
 		return 0
@@ -851,9 +830,7 @@ export fn serve_exchange_reject_upgrade(addr Int, response Bytes) Void {
 	p := box_from_addr(addr)
 	var box = p.read()
 	if (
-		box.upgraded != 0
-		or box.upgrade_rejected != 0
-		or box.is_h2 != 0
+		box.upgraded != 0 or box.upgrade_rejected != 0 or box.is_h2 != 0
 		or box.headers_sent != 0
 	) {
 		return
@@ -869,10 +846,7 @@ export fn serve_exchange_reject_upgrade(addr Int, response Bytes) Void {
 	rc := box.rt_conn
 	if rc != null and response.length() > 0 {
 		void ms_serve_rt_conn_write_ptr(
-			rc,
-			bytes_ptr(response),
-			response.length(),
-			box.deadline_ns,
+			rc, bytes_ptr(response), response.length(), box.deadline_ns
 		)
 	}
 }
@@ -883,22 +857,15 @@ export fn serve_exchange_hijack(addr Int, response Bytes) NativeConnection! {
 	rc := box.rt_conn
 	slots := box.slots
 	if (
-		box.is_h2 != 0
-		or box.upgraded != 0
-		or box.response_closed != 0
-		or box.headers_sent != 0
-		or rc == null
-		or slots == null
+		box.is_h2 != 0 or box.upgraded != 0 or box.response_closed != 0
+		or box.headers_sent != 0 or rc == null or slots == null
 	) {
 		return error(Error("invalid input", kind: "EINVAL"))
 	}
 
 	if response.length() > 0 {
 		st := ms_serve_rt_conn_write_ptr(
-			rc,
-			bytes_ptr(response),
-			response.length(),
-			box.deadline_ns,
+			rc, bytes_ptr(response), response.length(), box.deadline_ns
 		).to_int()
 		if st != MS_STATUS_OK { return error(status_to_error(st)) }
 	}
@@ -956,8 +923,7 @@ export fn serve_exchange_read(addr Int, max_bytes Int?) Bytes?! {
 		return read_h2_body(box_from_addr(addr), max_bytes != null, max_bytes or 0)
 	}
 	if (
-		box.dec_mode == H1_BODY_NONE
-		and box.expect_continue == 0
+		box.dec_mode == H1_BODY_NONE and box.expect_continue == 0
 		and box.decoded_pos == 0
 	) {
 		return ok(null)
@@ -975,9 +941,7 @@ export fn serve_exchange_send_headers(addr, status Int, headers HeaderStore) Voi
 	var box = box_ptr.read()
 	slots := box.slots
 	if (
-		box.response_closed != 0
-		or box.headers_sent != 0
-		or box.upgraded != 0
+		box.response_closed != 0 or box.headers_sent != 0 or box.upgraded != 0
 		or slots == null
 	) {
 		return error(Error("closed", kind: "EBADF"))
@@ -1008,8 +972,7 @@ export fn serve_exchange_write_bytes(addr Int, data Bytes) Void! {
 	dlen := data.length()
 
 	if (
-		dlen > 0
-		and box.max_response >= 0
+		dlen > 0 and box.max_response >= 0
 		and (box.resp_written + dlen) > box.max_response
 	) {
 		box.response_oversized = 1
@@ -1047,10 +1010,8 @@ export fn serve_exchange_write_bytes(addr Int, data Bytes) Void! {
 	rc := box.rt_conn
 	if rc != null {
 		write_err = ms_serve_rt_conn_write_ptr(
-			rc,
-			bytes_ptr(out_buf.view(0, out_buf.length())),
-			out_buf.length(),
-			box.deadline_ns,
+			rc, bytes_ptr(out_buf.view(0, out_buf.length())), out_buf.length(),
+			box.deadline_ns
 		).to_int()
 	}
 	msstd_serve_slot_swap_bb(slots, SLOT_OUT_BUF, out_buf)
@@ -1066,9 +1027,7 @@ export fn serve_exchange_send(addr, status Int, headers HeaderStore, body Bytes)
 	var fast = fast_ptr.read()
 	slots := fast.slots
 	if (
-		fast.response_closed != 0
-		or fast.headers_sent != 0
-		or fast.upgraded != 0
+		fast.response_closed != 0 or fast.headers_sent != 0 or fast.upgraded != 0
 		or slots == null
 	) {
 		return error(Error("closed", kind: "EBADF"))
@@ -1098,14 +1057,8 @@ export fn serve_exchange_send(addr, status Int, headers HeaderStore, body Bytes)
 			0
 		}
 		h1_format_fast_response(
-			out_buf,
-			status,
-			allowed,
-			is_head,
-			keep_alive,
-			dcache.view(0, dcache.length()),
-			body,
-			ct_code,
+			out_buf, status, allowed, is_head, keep_alive,
+			dcache.view(0, dcache.length()), body, ct_code
 		)
 
 		pos := out_buf.length()
@@ -1121,10 +1074,7 @@ export fn serve_exchange_send(addr, status Int, headers HeaderStore, body Bytes)
 		rc := fast.rt_conn
 		if rc != null and pos > 0 {
 			write_err = ms_serve_rt_conn_write_ptr(
-				rc,
-				bytes_ptr(out_buf.view(0, pos)),
-				pos,
-				fast.deadline_ns,
+				rc, bytes_ptr(out_buf.view(0, pos)), pos, fast.deadline_ns
 			).to_int()
 		}
 		msstd_serve_slot_swap_bb(slots, SLOT_OUT_BUF, out_buf)
@@ -1188,12 +1138,8 @@ export fn serve_exchange_send(addr, status Int, headers HeaderStore, body Bytes)
 }
 
 fn try_write_h1_error(
-	rt_conn,
-	slots Ptr[Void],
-	var dcache_sec Int64,
-	status Int,
-	reason String,
-	close Bool,
+	rt_conn, slots Ptr[Void], var dcache_sec Int64, status Int, reason String,
+	close Bool
 ) Bool {
 	rb := reason.view_bytes()
 	var out_buf = BytesBuilder()
@@ -1210,22 +1156,15 @@ fn try_write_h1_error(
 	out_buf.append(10)
 
 	st := ms_serve_rt_conn_write_ptr(
-		rt_conn,
-		bytes_ptr(out_buf.view(0, out_buf.length())),
-		out_buf.length(),
-		-1,
+		rt_conn, bytes_ptr(out_buf.view(0, out_buf.length())), out_buf.length(), -1
 	).to_int()
 	msstd_serve_slot_swap_bb(slots, SLOT_OUT_BUF, out_buf)
 	return st == MS_STATUS_OK
 }
 
 fn write_h1_error(
-	rt_conn,
-	slots Ptr[Void],
-	var dcache_sec Int64,
-	status Int,
-	reason String,
-	close Bool,
+	rt_conn, slots Ptr[Void], var dcache_sec Int64, status Int, reason String,
+	close Bool
 ) Void {
 	void try_write_h1_error(rt_conn, slots, dcache_sec, status, reason, close)
 }
@@ -1328,9 +1267,7 @@ fn finish_h1_request(box_ptr, fast_ptr Ptr[ServeEx], failure Int) Bool {
 	late := fast.deadline_ns >= 0 and serve_deadline_after(0) > fast.deadline_ns
 
 	if (
-		failure == 0
-		and not late
-		and fast.response_started != 0
+		failure == 0 and not late and fast.response_started != 0
 		and fast.chunked_out == 0
 	) {
 		drained := if fast.body_bad != 0 {
@@ -1382,19 +1319,12 @@ fn finish_h1_request(box_ptr, fast_ptr Ptr[ServeEx], failure Int) Bool {
 		keep_alive := box.keep_alive
 		drained := if force_close { false } else { drain_h1_body(box_ptr, conn, slots) }
 		var close_conn = (
-			force_close
-			or not drained
-			or keep_alive == 0
+			force_close or not drained or keep_alive == 0
 			or ms_serve_rt_conn_get(conn, CONN_IS_CLOSING) != 0
 		)
 		var after = box_ptr.read()
 		wrote := try_write_h1_error(
-			conn,
-			slots,
-			after.dcache_sec,
-			err_st,
-			err_msg,
-			close_conn,
+			conn, slots, after.dcache_sec, err_st, err_msg, close_conn
 		)
 		if ms_serve_rt_conn_get(conn, CONN_IS_CLOSING) != 0 { close_conn = true }
 		if not wrote { return false }
@@ -1424,19 +1354,11 @@ fn finish_h1_request(box_ptr, fast_ptr Ptr[ServeEx], failure Int) Bool {
 
 			var staged = header_store_new()
 			swap_hdrs(
-				slots,
-				SLOT_STAGED_BLOB,
-				SLOT_STAGED_GROUPS,
-				SLOT_STAGED_VALS,
-				staged,
+				slots, SLOT_STAGED_BLOB, SLOT_STAGED_GROUPS, SLOT_STAGED_VALS, staged
 			)
 			header_store_reset(staged)
 			swap_hdrs(
-				slots,
-				SLOT_STAGED_BLOB,
-				SLOT_STAGED_GROUPS,
-				SLOT_STAGED_VALS,
-				staged,
+				slots, SLOT_STAGED_BLOB, SLOT_STAGED_GROUPS, SLOT_STAGED_VALS, staged
 			)
 			flush_len = -1
 		}
@@ -1446,19 +1368,14 @@ fn finish_h1_request(box_ptr, fast_ptr Ptr[ServeEx], failure Int) Bool {
 	} else if box.chunked_out != 0 {
 		end_chunk := "0\r\n\r\n".view_bytes()
 		wst := ms_serve_rt_conn_write_ptr(
-			conn,
-			bytes_ptr(end_chunk),
-			end_chunk.length(),
-			box.deadline_ns,
+			conn, bytes_ptr(end_chunk), end_chunk.length(), box.deadline_ns
 		).to_int()
 		ok_open = wst == MS_STATUS_OK
 	}
 
 	drained := drain_h1_body(box_ptr, conn, slots)
 	close_conn := (
-		not ok_open
-		or not drained
-		or keeps_alive == 0
+		not ok_open or not drained or keeps_alive == 0
 		or ms_serve_rt_conn_get(conn, CONN_IS_CLOSING) != 0
 	)
 
@@ -1481,12 +1398,8 @@ type H1TryResult {
 }
 
 fn reject_h1_unread(
-	rt_conn Ptr[Void],
-	ex_ptr Ptr[ServeEx],
-	slots Ptr[Void],
-	consume_n,
-	status Int,
-	reason String,
+	rt_conn Ptr[Void], ex_ptr Ptr[ServeEx], slots Ptr[Void], consume_n, status Int,
+	reason String
 ) H1TryResult {
 	if consume_n > 0 { ms_serve_rt_conn_consume(rt_conn, consume_n) }
 
@@ -1496,14 +1409,8 @@ fn reject_h1_unread(
 }
 
 fn try_h1_unread(
-	rt_conn Ptr[Void],
-	ex_ptr,
-	fast_ptr Ptr[ServeEx],
-	slots Ptr[Void],
-	max_hdr,
-	max_body,
-	timeout_ns Int,
-	var rh H1RawHdrs,
+	rt_conn Ptr[Void], ex_ptr, fast_ptr Ptr[ServeEx], slots Ptr[Void], max_hdr,
+	max_body, timeout_ns Int, var rh H1RawHdrs
 ) H1TryResult {
 	unread := msstd_serve_rt_conn_unread(rt_conn)
 	pres := h1_parse_request_raw(unread, max_hdr, rh)
@@ -1512,12 +1419,7 @@ fn try_h1_unread(
 	ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 0)
 	if pres.state == 2 {
 		return reject_h1_unread(
-			rt_conn,
-			ex_ptr,
-			slots,
-			0,
-			pres.bad_status,
-			pres.bad_reason,
+			rt_conn, ex_ptr, slots, 0, pres.bad_status, pres.bad_reason
 		)
 	}
 
@@ -1525,31 +1427,16 @@ fn try_h1_unread(
 
 	if pres.minor == 1 and pres.hosts == 0 {
 		return reject_h1_unread(
-			rt_conn,
-			ex_ptr,
-			slots,
-			pres.used,
-			400,
-			"missing required Host header",
+			rt_conn, ex_ptr, slots, pres.used, 400, "missing required Host header"
 		)
 	} else if pres.hosts > 1 {
 		return reject_h1_unread(
-			rt_conn,
-			ex_ptr,
-			slots,
-			pres.used,
-			400,
-			"too many Host headers",
+			rt_conn, ex_ptr, slots, pres.used, 400, "too many Host headers"
 		)
 	} else if pres.hosts == 1 {
 		if not http_valid_authority(unread, pres.host_off, pres.host_len) {
 			return reject_h1_unread(
-				rt_conn,
-				ex_ptr,
-				slots,
-				pres.used,
-				400,
-				"invalid Host header",
+				rt_conn, ex_ptr, slots, pres.used, 400, "invalid Host header"
 			)
 		}
 	}
@@ -1562,12 +1449,7 @@ fn try_h1_unread(
 		fr := h1_request_framing_raw(pres.minor, rh)
 		if not fr.ok {
 			return reject_h1_unread(
-				rt_conn,
-				ex_ptr,
-				slots,
-				pres.used,
-				fr.bad_status,
-				fr.bad_reason.clone(),
+				rt_conn, ex_ptr, slots, pres.used, fr.bad_status, fr.bad_reason.clone()
 			)
 		}
 
@@ -1603,12 +1485,7 @@ fn try_h1_unread(
 			return reject_h1_unread(rt_conn, ex_ptr, slots, 0, 400, tres.reason.clone())
 		} else if tres.path == "*" and pres.method_code != 7 {
 			return reject_h1_unread(
-				rt_conn,
-				ex_ptr,
-				slots,
-				0,
-				400,
-				"asterisk-form target needs OPTIONS",
+				rt_conn, ex_ptr, slots, 0, 400, "asterisk-form target needs OPTIONS"
 			)
 		}
 
@@ -1624,12 +1501,7 @@ fn try_h1_unread(
 	}
 	if (framing_kind == H1_BODY_LENGTH and max_body >= 0 and framing_length > max_body) {
 		return reject_h1_unread(
-			rt_conn,
-			ex_ptr,
-			slots,
-			0,
-			413,
-			"invalid or oversized request body",
+			rt_conn, ex_ptr, slots, 0, 413, "invalid or oversized request body"
 		)
 	}
 
@@ -1710,10 +1582,7 @@ fn try_h1_unread(
 
 	watch_flag UInt8 := if dec_done and not pres.has_upgrade { 1 } else { 0 }
 	failure := ms_serve_rt_call_handler(
-		rt_conn,
-		serve_addr_to_int(ex_ptr.address()),
-		req_deadline,
-		watch_flag,
+		rt_conn, serve_addr_to_int(ex_ptr.address()), req_deadline, watch_flag
 	).to_int()
 	ms_serve_rt_conn_unadmit(rt_conn)
 	return H1TryResult(state: 1, stay: finish_h1_request(ex_ptr, fast_ptr, failure))
@@ -1738,69 +1607,27 @@ fn serve_h1_conn(rt_conn Ptr[Void]) Void {
 	max_hdr := ms_serve_rt_conn_get(rt_conn, CONN_MAX_HEADER)
 	timeout_ns := ms_serve_rt_conn_get(rt_conn, CONN_TIMEOUT_NS)
 	has_tls := ms_serve_rt_conn_get(rt_conn, CONN_HAS_TLS)
-	ex_ptr.write(
-		ServeEx(
-			rt_conn: rt_conn,
-			h2_stream: null,
-			slots: slots,
-			ws_shared: 0,
-			method_code: 0,
-			dec_mode: H1_BODY_NONE,
-			dec_state: 0,
-			dec_remaining: 0,
-			dec_size_len: 0,
-			dec_trailer_len: 0,
-			decoded_pos: 0,
-			dcache_sec: -1,
-			minor: 1,
-			status: 0,
-			is_h2: 0,
-			is_head: 0,
-			has_tls: has_tls,
-			keep_alive: 0,
-			expect_continue: 0,
-			continue_sent: 0,
-			headers_sent: 0,
-			response_started: 0,
-			response_closed: 0,
-			response_complete: 0,
-			chunked_out: 0,
-			upgraded: 0,
-			upgrade_rejected: 0,
-			body_bad: 0,
-			body_oversized: 0,
-			response_oversized: 0,
-			deadline_ns: -1,
-			max_body: max_body,
-			max_response: max_resp,
-			max_header: max_hdr,
-			body_read: 0,
-			resp_written: 0,
-			req_blob_addr: 0,
-			req_blob_len: 0,
-			req_groups_addr: 0,
-			req_groups_len: 0,
-			req_vals_addr: 0,
-			req_vals_len: 0,
-			use_raw_req_hdrs: 0,
-			use_raw_target: 0,
-			raw_path_off: 0,
-			raw_path_len: 0,
-			raw_query_off: 0,
-			raw_query_len: 0,
-		)
-	)
+	ex_ptr.write(ServeEx(
+		rt_conn: rt_conn, h2_stream: null, slots: slots, ws_shared: 0, method_code: 0,
+		dec_mode: H1_BODY_NONE, dec_state: 0, dec_remaining: 0, dec_size_len: 0,
+		dec_trailer_len: 0, decoded_pos: 0, dcache_sec: -1, minor: 1, status: 0,
+		is_h2: 0, is_head: 0, has_tls: has_tls, keep_alive: 0, expect_continue: 0,
+		continue_sent: 0, headers_sent: 0, response_started: 0, response_closed: 0,
+		response_complete: 0, chunked_out: 0, upgraded: 0, upgrade_rejected: 0,
+		body_bad: 0, body_oversized: 0, response_oversized: 0, deadline_ns: -1,
+		max_body: max_body, max_response: max_resp, max_header: max_hdr, body_read: 0,
+		resp_written: 0, req_blob_addr: 0, req_blob_len: 0, req_groups_addr: 0,
+		req_groups_len: 0, req_vals_addr: 0, req_vals_len: 0, use_raw_req_hdrs: 0,
+		use_raw_target: 0, raw_path_off: 0, raw_path_len: 0, raw_query_off: 0,
+		raw_query_len: 0
+	))
 
 	var init_out = BytesBuilder()
 	msstd_serve_slot_swap_bb(slots, SLOT_OUT_BUF, init_out)
 
 	var init_blob = BytesBuilder()
 	var rh = H1RawHdrs(
-		blob: init_blob,
-		groups: h1_make_ints(64),
-		gc: 0,
-		vals: h1_make_ints(32),
-		vc: 0,
+		blob: init_blob, groups: h1_make_ints(64), gc: 0, vals: h1_make_ints(32), vc: 0
 	)
 
 	while ms_serve_rt_conn_get(rt_conn, CONN_IS_CLOSING) == 0 {
@@ -1812,14 +1639,7 @@ fn serve_h1_conn(rt_conn Ptr[Void]) Void {
 
 			if ulen > 0 {
 				tr := try_h1_unread(
-					rt_conn,
-					ex_ptr,
-					fast_ptr,
-					slots,
-					max_hdr,
-					max_body,
-					timeout_ns,
-					rh,
+					rt_conn, ex_ptr, fast_ptr, slots, max_hdr, max_body, timeout_ns, rh
 				)
 
 				if tr.state == 1 {
@@ -1859,12 +1679,7 @@ fn serve_h1_conn(rt_conn Ptr[Void]) Void {
 				if fst == MS_STATUS_TIMED_OUT and ulen > 0 {
 					var bx = ex_ptr.read()
 					write_h1_error(
-						rt_conn,
-						slots,
-						bx.dcache_sec,
-						408,
-						"request timeout",
-						false,
+						rt_conn, slots, bx.dcache_sec, 408, "request timeout", false
 					)
 				}
 
@@ -1995,10 +1810,7 @@ fn read_h2_body(box_ptr Ptr[ServeEx], has_max Bool, max Int) Bytes?! {
 }
 
 fn write_h2_body(
-	box_ptr Ptr[ServeEx],
-	hold data Bytes,
-	total_len Int,
-	end_now Bool,
+	box_ptr Ptr[ServeEx], hold data Bytes, total_len Int, end_now Bool
 ) Void! {
 	var box = box_ptr.read()
 	sp := box.h2_stream
@@ -2055,11 +1867,7 @@ fn write_h2_body(
 }
 
 fn flush_h2_first(
-	box_ptr Ptr[ServeEx],
-	hold first Bytes,
-	first_len,
-	length Int,
-	end_now Bool,
+	box_ptr Ptr[ServeEx], hold first Bytes, first_len, length Int, end_now Bool
 ) Void! {
 	var box = box_ptr.read()
 	sp := box.h2_stream
@@ -2085,38 +1893,23 @@ fn flush_h2_first(
 		""
 	}
 	has_cl := (
-		allowed
-		and length >= 0
-		and box.is_head == 0
+		allowed and length >= 0 and box.is_head == 0
 		and not header_store_contains(staged, "Content-Length")
 	)
 	ct_val := if (
-		allowed
-		and first_len > 0
-		and not header_store_contains(staged, "Content-Type")
+		allowed and first_len > 0 and not header_store_contains(staged, "Content-Type")
 	) {
 		http_detect_content_type(first)
 	} else {
 		""
 	}
 	end_headers_only := (
-		not allowed
-		or box.is_head != 0
-		or (end_now and first_len == 0)
+		not allowed or box.is_head != 0 or (end_now and first_len == 0)
 	)
 	has_body := not end_headers_only
 	ok_sub := h2_submit_head(
-		ng,
-		s.stream_id,
-		box.status,
-		staged,
-		true,
-		ct_val,
-		date_val,
-		has_cl,
-		length,
-		false,
-		has_body,
+		ng, s.stream_id, box.status, staged, true, ct_val, date_val, has_cl, length,
+		false, has_body
 	)
 	swap_hdrs(slots, SLOT_STAGED_BLOB, SLOT_STAGED_GROUPS, SLOT_STAGED_VALS, staged)
 	if not ok_sub { return error(Error("stream submit failed", kind: "EIO")) }
@@ -2133,12 +1926,8 @@ fn flush_h2_first(
 }
 
 fn send_h2_error(
-	cptr Ptr[H2Conn],
-	var sec Int64,
-	var cached String,
-	stream_id,
-	status Int,
-	reason String,
+	cptr Ptr[H2Conn], var sec Int64, var cached String, stream_id, status Int,
+	reason String
 ) Void {
 	ng := cptr.read().ng
 	if ng == null { return }
@@ -2148,17 +1937,8 @@ fn send_h2_error(
 	dval := h2_date_value_str(sec, cached)
 	empty := header_store_new()
 	ok_sub := h2_submit_head(
-		ng,
-		stream_id,
-		status,
-		empty,
-		false,
-		"text/plain; charset=utf-8",
-		dval,
-		true,
-		bb.length(),
-		true,
-		true,
+		ng, stream_id, status, empty, false, "text/plain; charset=utf-8", dval, true,
+		bb.length(), true, true
 	)
 
 	if ok_sub {
@@ -2214,7 +1994,9 @@ fn remove_h2_stream(cptr Ptr[H2Conn], sp Ptr[H2Stream]) Void {
 	}
 
 	rc := c.rt_conn
-	if rc != null { ms_serve_rt_conn_set(rc, CONN_SET_H2_ACTIVE_STREAMS, c.stream_count) }
+	if rc != null {
+		ms_serve_rt_conn_set(rc, CONN_SET_H2_ACTIVE_STREAMS, c.stream_count)
+	}
 	if c.stream_count == 0 and c.settle_token != 0 {
 		serve_token_post(c.settle_token)
 	}
@@ -2261,58 +2043,20 @@ fn h2_stream_entry(raw Ptr[Void]) Void {
 	slots Ptr[Void] := slots_opt
 	max_resp := ms_serve_rt_conn_get(rt_conn, CONN_MAX_RESPONSE)
 	has_tls := ms_serve_rt_conn_get(rt_conn, CONN_HAS_TLS)
-	ex_ptr.write(
-		ServeEx(
-			rt_conn: rt_conn,
-			h2_stream: sp,
-			slots: slots,
-			ws_shared: 0,
-			method_code: 0,
-			dec_mode: H1_BODY_NONE,
-			dec_state: 0,
-			dec_remaining: 0,
-			dec_size_len: 0,
-			dec_trailer_len: 0,
-			decoded_pos: 0,
-			dcache_sec: -1,
-			minor: 0,
-			status: 0,
-			is_h2: 1,
-			is_head: 0,
-			has_tls: has_tls,
-			keep_alive: 0,
-			expect_continue: 0,
-			continue_sent: 0,
-			headers_sent: 0,
-			response_started: 0,
-			response_closed: 0,
-			response_complete: 0,
-			chunked_out: 0,
-			upgraded: 0,
-			upgrade_rejected: 0,
-			body_bad: 0,
-			body_oversized: 0,
-			response_oversized: 0,
-			deadline_ns: s.deadline_ns,
-			max_body: c.max_body,
-			max_response: max_resp,
-			max_header: c.max_header,
-			body_read: 0,
-			resp_written: 0,
-			req_blob_addr: 0,
-			req_blob_len: 0,
-			req_groups_addr: 0,
-			req_groups_len: 0,
-			req_vals_addr: 0,
-			req_vals_len: 0,
-			use_raw_req_hdrs: 0,
-			use_raw_target: 0,
-			raw_path_off: 0,
-			raw_path_len: 0,
-			raw_query_off: 0,
-			raw_query_len: 0,
-		)
-	)
+	ex_ptr.write(ServeEx(
+		rt_conn: rt_conn, h2_stream: sp, slots: slots, ws_shared: 0, method_code: 0,
+		dec_mode: H1_BODY_NONE, dec_state: 0, dec_remaining: 0, dec_size_len: 0,
+		dec_trailer_len: 0, decoded_pos: 0, dcache_sec: -1, minor: 0, status: 0,
+		is_h2: 1, is_head: 0, has_tls: has_tls, keep_alive: 0, expect_continue: 0,
+		continue_sent: 0, headers_sent: 0, response_started: 0, response_closed: 0,
+		response_complete: 0, chunked_out: 0, upgraded: 0, upgrade_rejected: 0,
+		body_bad: 0, body_oversized: 0, response_oversized: 0,
+		deadline_ns: s.deadline_ns, max_body: c.max_body, max_response: max_resp,
+		max_header: c.max_header, body_read: 0, resp_written: 0, req_blob_addr: 0,
+		req_blob_len: 0, req_groups_addr: 0, req_groups_len: 0, req_vals_addr: 0,
+		req_vals_len: 0, use_raw_req_hdrs: 0, use_raw_target: 0, raw_path_off: 0,
+		raw_path_len: 0, raw_query_off: 0, raw_query_len: 0
+	))
 
 	var req_hdrs = header_store_new()
 	var bad_status = 0
@@ -2430,8 +2174,7 @@ fn h2_stream_entry(raw Ptr[Void]) Void {
 			}
 
 			if (
-				not lower_ok
-				or not header_valid_name_range(nb, 0, nlen)
+				not lower_ok or not header_valid_name_range(nb, 0, nlen)
 				or not header_valid_value_range(vb, 0, vlen)
 			) {
 				bad_status = 400
@@ -2585,10 +2328,7 @@ fn h2_stream_entry(raw Ptr[Void]) Void {
 		msstd_serve_slot_swap_str(slots, SLOT_QUERY, query_s)
 		swap_hdrs(slots, SLOT_REQ_BLOB, SLOT_REQ_GROUPS, SLOT_REQ_VALS, req_hdrs)
 		failure = ms_serve_rt_call_handler(
-			rt_conn,
-			serve_addr_to_int(ex_ptr.address()),
-			s.deadline_ns,
-			0,
+			rt_conn, serve_addr_to_int(ex_ptr.address()), s.deadline_ns, 0
 		).to_int()
 		ms_serve_rt_conn_unadmit(rt_conn)
 	}
@@ -2614,9 +2354,8 @@ fn h2_stream_entry(raw Ptr[Void]) Void {
 				send_h2_error(cptr, err_sec, err_cached, s.stream_id, err_st, err_msg)
 			} else {
 				h2_submit_rst(
-					ng,
-					s.stream_id,
-					if failure == 3 { H2_CANCEL } else { H2_INTERNAL_ERROR },
+					ng, s.stream_id,
+					if failure == 3 { H2_CANCEL } else { H2_INTERNAL_ERROR }
 				)
 				h2_flush_writer(cptr)
 			}
@@ -2664,24 +2403,14 @@ fn spawn_h2_stream(cptr Ptr[H2Conn], ev H2EventNode) Void {
 	}
 
 	sp Ptr[H2Stream] := raw
-	sp.write(
-		H2Stream(
-			conn: cptr,
-			rt_conn: rc,
-			stream_id: ev_sid,
-			token: ms_token_new(0),
-			task: 0,
-			inbox_head: null,
-			inbox_tail: null,
-			inbox_pos: 0,
-			end_in: if ev.end_stream != 0 { 1 } else { 0 },
-			reset: 0,
-			end_stream_init: if ev.end_stream != 0 { 1 } else { 0 },
-			deadline_ns: serve_deadline_after(c.handler_timeout_ns),
-			fields: ev.fields,
-			next: c.streams,
-		)
-	)
+	sp.write(H2Stream(
+		conn: cptr, rt_conn: rc, stream_id: ev_sid, token: ms_token_new(0), task: 0,
+		inbox_head: null, inbox_tail: null, inbox_pos: 0,
+		end_in: if ev.end_stream != 0 { 1 } else { 0 }, reset: 0,
+		end_stream_init: if ev.end_stream != 0 { 1 } else { 0 },
+		deadline_ns: serve_deadline_after(c.handler_timeout_ns), fields: ev.fields,
+		next: c.streams
+	))
 	if ev_sid > c.last_stream_id { c.last_stream_id = ev_sid }
 	c.streams = sp
 	c.stream_count += 1
@@ -2748,11 +2477,8 @@ fn wake_h2_window(cptr Ptr[H2Conn], stream_id Int) Void {
 }
 
 fn pump_h2_unread(
-	rt_conn Ptr[Void],
-	cptr Ptr[H2Conn],
-	ng Ptr[NgH2State],
-	var sec Int64,
-	var cached String,
+	rt_conn Ptr[Void], cptr Ptr[H2Conn], ng Ptr[NgH2State], var sec Int64,
+	var cached String
 ) Bool {
 	unread := msstd_serve_rt_conn_unread(rt_conn)
 	ulen := unread.length()
@@ -2775,12 +2501,7 @@ fn pump_h2_unread(
 		if ev_kind == H2_EV_HEAD {
 			if ev.oversized != 0 {
 				send_h2_error(
-					cptr,
-					sec,
-					cached,
-					ev_sid,
-					431,
-					"request header fields too large",
+					cptr, sec, cached, ev_sid, 431, "request header fields too large"
 				)
 			} else {
 				spawn_h2_stream(cptr, ev)
@@ -2851,25 +2572,13 @@ fn serve_h2_conn(rt_conn Ptr[Void]) Void {
 	cptr Ptr[H2Conn] := cptr_opt
 	out_tok := ms_token_new(0)
 	settle_tok := ms_token_new(0)
-	cptr.write(
-		H2Conn(
-			rt_conn: rt_conn,
-			ng: ng,
-			out_token: out_tok,
-			settle_token: settle_tok,
-			writer_task: 0,
-			pump_dead: 0,
-			writer_done: 0,
-			goaway_sent: 0,
-			last_stream_id: 0,
-			stream_count: 0,
-			write_timeout_ns: timeout_ns,
-			max_body: ms_serve_rt_conn_get(rt_conn, CONN_MAX_BODY),
-			max_header: max_hdr,
-			handler_timeout_ns: timeout_ns,
-			streams: null,
-		)
-	)
+	cptr.write(H2Conn(
+		rt_conn: rt_conn, ng: ng, out_token: out_tok, settle_token: settle_tok,
+		writer_task: 0, pump_dead: 0, writer_done: 0, goaway_sent: 0, last_stream_id: 0,
+		stream_count: 0, write_timeout_ns: timeout_ns,
+		max_body: ms_serve_rt_conn_get(rt_conn, CONN_MAX_BODY), max_header: max_hdr,
+		handler_timeout_ns: timeout_ns, streams: null
+	))
 	ms_serve_rt_conn_set_h2_state(rt_conn, ng, h2_ng_ptr(ng), out_tok)
 
 	wtid := ms_serve_rt_spawn(c_fn(h2_writer_loop), cptr, 0)
@@ -3041,16 +2750,8 @@ export fn http_serving_new(
 
 	listener := net_listen_plain(address)?
 	return msstd_serve_rt_new(
-		listener,
-		mr,
-		mb,
-		mresp,
-		mhdr,
-		timeout_ns,
-		grace_ns,
-		tls_guard.ctx or ms_serve_int_to_ptr(0),
-		handler,
-		c_fn(serve_conn_entry_cb),
-		c_fn(h2_drop_cb),
+		listener, mr, mb, mresp, mhdr, timeout_ns, grace_ns,
+		tls_guard.ctx or ms_serve_int_to_ptr(0), handler, c_fn(serve_conn_entry_cb),
+		c_fn(h2_drop_cb)
 	)
 }

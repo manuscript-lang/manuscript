@@ -53,13 +53,7 @@ fn flow_of(scan Scan, hir HirModule, file, id UInt32) Flow {
 	if tag == NK_BREAK { return Flow(false, true) }
 	if tag == NK_RETURN {
 		return Flow(
-			false,
-			ast.lhs(id) != 0 and flow_of(
-				scan,
-				hir,
-				file,
-				ast.lhs(id),
-			).breaks,
+			false, ast.lhs(id) != 0 and flow_of(scan, hir, file, ast.lhs(id)).breaks
 		)
 	}
 	if tag == NK_CONTINUE { return Flow(false, false) }
@@ -78,7 +72,7 @@ fn flow_of(scan Scan, hir HirModule, file, id UInt32) Flow {
 		}
 		return Flow(
 			cond.falls and (then.falls or other.falls),
-			cond.breaks or (cond.falls and (then.breaks or other.breaks)),
+			cond.breaks or (cond.falls and (then.breaks or other.breaks))
 		)
 	}
 
@@ -117,11 +111,7 @@ fn flow_of(scan Scan, hir HirModule, file, id UInt32) Flow {
 }
 
 fn scan_node(
-	scan Scan,
-	hir HirModule,
-	file,
-	id UInt32,
-	var findings List[LintFinding],
+	scan Scan, hir HirModule, file, id UInt32, var findings List[LintFinding]
 ) Void {
 	ast := scan.ast
 	kids := children(ast, id)
@@ -133,13 +123,9 @@ fn scan_node(
 			if stmt == 0 { continue }
 
 			if not reachable {
-				findings.append(
-					lint_finding(
-						"MSL103",
-						start_of(scan, stmt),
-						"Statement is unreachable",
-					)
-				)
+				findings.append(lint_finding(
+					"MSL103", start_of(scan, stmt), "Statement is unreachable"
+				))
 			}
 			if not flow_of(scan, hir, file, stmt).falls { reachable = false }
 		}

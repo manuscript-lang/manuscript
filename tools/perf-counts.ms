@@ -55,9 +55,7 @@ fn say(text String) Void {
 // Instructions `program` executed under callgrind, or -1 when it did not run.
 fn count(program, out_file String, own_path Bool, shape String) Int {
 	var command = [
-		"--tool=callgrind",
-		f"--callgrind-out-file={out_file}",
-		program.clone(),
+		"--tool=callgrind", f"--callgrind-out-file={out_file}", program.clone()
 	]
 	if own_path { command.append(program.clone()) }
 	if shape != "" { command.append(shape.clone()) }
@@ -124,22 +122,17 @@ fn main() Int {
 	var targets List[List[String]] = PROGRAMS.map(
 		name => [name.clone(), f"{root}/bench/perf/suite/{name}/main.ms", ""]
 	)
-	targets.extend(
-		GUARDS.map(
-			name => [
-				f"guard-{name}", f"{root}/bench/perf/guards/{name}/main.ms", ""
-			]
-		)
-	)
-	targets.extend(
-		SHAPES.map(
-			shape => [
-				f"guard-{shape[0]}",
-				f"{root}/bench/perf/guards/{shape[1]}/main.ms",
-				shape[2].clone(),
-			]
-		)
-	)
+	targets.extend(GUARDS.map(
+		name => [
+			f"guard-{name}", f"{root}/bench/perf/guards/{name}/main.ms", ""
+		]
+	))
+	targets.extend(SHAPES.map(
+		shape => [
+			f"guard-{shape[0]}", f"{root}/bench/perf/guards/{shape[1]}/main.ms",
+			shape[2].clone()
+		]
+	))
 
 	for target in targets {
 		name := target[0].clone()
@@ -147,9 +140,8 @@ fn main() Int {
 		shape := target[2].clone()
 		binary := f"{scratch.path()}/{name}"
 		built := run(
-			ms.clone(),
-			["build", source, "-o", binary.clone()],
-			RunOptions(timeout: seconds(600)),
+			ms.clone(), ["build", source, "-o", binary.clone()],
+			RunOptions(timeout: seconds(600))
 		).wait()
 
 		if built.is_error() or built.get().exit_code != 0 {
@@ -159,10 +151,8 @@ fn main() Int {
 		}
 
 		now := count(
-			binary.clone(),
-			f"{scratch.path()}/{name}.out",
-			SELF_PATH.contains(name),
-			shape.clone(),
+			binary.clone(), f"{scratch.path()}/{name}.out", SELF_PATH.contains(name),
+			shape.clone()
 		)
 
 		if now < 0 {

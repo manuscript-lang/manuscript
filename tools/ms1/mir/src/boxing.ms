@@ -2,14 +2,8 @@
 // themselves by value (`enum Tree { Leaf, Node(left, right Tree) }`), as C `ms` lays
 // them out (src/compiler/mir/mir_boxing.c). Every other enum stays inline.
 import (
-	MIR_TY_ENUM_BASE,
-	MIR_TY_LIST_BASE,
-	MIR_TY_NULLABLE_BASE,
-	MIR_TY_RESULT_BASE,
-	MIR_TY_STRUCT_BASE,
-	MirModule,
-	mir_result_err,
-	mir_result_ok
+	MIR_TY_ENUM_BASE, MIR_TY_LIST_BASE, MIR_TY_NULLABLE_BASE, MIR_TY_RESULT_BASE,
+	MIR_TY_STRUCT_BASE, MirModule, mir_result_err, mir_result_ok
 ) from "./mir.ms"
 
 // What one search for a way back to an enum has seen.
@@ -66,10 +60,7 @@ fn var Walk.reaches(module MirModule, ty UInt32) Bool {
 
 		for fi in 0..st.field_types.length() {
 			is_ptr := fi < st.field_is_ptr.length() and st.field_is_ptr[fi]
-			if not is_ptr and self.reaches(
-				module,
-				st.field_types[fi],
-			) { return true }
+			if not is_ptr and self.reaches(module, st.field_types[fi]) { return true }
 		}
 	}
 
@@ -112,10 +103,9 @@ export fn boxed_enums(module MirModule) List[Bool] {
 
 	for idx in order {
 		var walk = Walk(
-			target: idx,
-			boxed: boxed.clone(),
+			target: idx, boxed: boxed.clone(),
 			seen_structs: module.structs.map(_s => false),
-			seen_enums: module.enums.map(_e => false),
+			seen_enums: module.enums.map(_e => false)
 		)
 		walk.seen_enums[idx] = true
 		boxed[idx] = walk.reaches_all(module, module.enums[idx].flat_field_types)
@@ -148,8 +138,7 @@ fn var OptWalk.reaches(module MirModule, ty UInt32) Bool {
 	if ty >= MIR_TY_ENUM_BASE {
 		idx := (ty - MIR_TY_ENUM_BASE).to_int()
 		if (
-			idx >= module.enums.length()
-			or module.enums[idx].boxed
+			idx >= module.enums.length() or module.enums[idx].boxed
 			or self.seen_enums[idx]
 		) {
 			return false
@@ -173,10 +162,7 @@ fn var OptWalk.reaches(module MirModule, ty UInt32) Bool {
 
 		for fi in 0..st.field_types.length() {
 			is_ptr := fi < st.field_is_ptr.length() and st.field_is_ptr[fi]
-			if not is_ptr and self.reaches(
-				module,
-				st.field_types[fi],
-			) { return true }
+			if not is_ptr and self.reaches(module, st.field_types[fi]) { return true }
 		}
 	}
 
@@ -187,10 +173,9 @@ fn var OptWalk.reaches(module MirModule, ty UInt32) Bool {
 // boxed so far.
 fn opt_contains_itself(module MirModule, inner UInt32, decided List[UInt32]) Bool {
 	var walk = OptWalk(
-		target: MIR_TY_NULLABLE_BASE + inner,
-		decided: decided.clone(),
+		target: MIR_TY_NULLABLE_BASE + inner, decided: decided.clone(),
 		seen_structs: module.structs.map(_s => false),
-		seen_enums: module.enums.map(_e => false),
+		seen_enums: module.enums.map(_e => false)
 	)
 	return walk.reaches(module, inner)
 }

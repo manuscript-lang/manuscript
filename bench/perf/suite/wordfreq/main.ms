@@ -34,8 +34,7 @@ fn main() Void {
 	print(f"distinct: {counts.length()}")
 	for e in counts.entries().sorted(
 		(
-			a,
-			b,
+			a, b
 		) => if a.value != b.value { b.value - a.value } else { a.key.compare(b.key) }
 	).slice(0, 10).get() {
 		print(f"{e.key} {e.value}")

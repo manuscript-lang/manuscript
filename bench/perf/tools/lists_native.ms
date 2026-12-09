@@ -58,9 +58,8 @@ fn run(opts Map[String, String], runs Int) Result[String, Error] {
 	var results = List[JsonValue]()
 
 	for w in [
-		Workload("append", 1000000),
-		Workload("append", 4000000),
-		Workload("sort", 200000),
+		Workload("append", 1000000), Workload("append", 4000000),
+		Workload("sort", 200000)
 	] {
 		label := f"{w.name}-{w.n}"
 		program := f"{out}/{label}.ms"
@@ -72,12 +71,8 @@ fn run(opts Map[String, String], runs Int) Result[String, Error] {
 			capture(
 				cli.clone(),
 				[
-					"build",
-					program.clone(),
-					"--build-type",
-					"Release",
-					"-o",
-					binary.clone(),
+					"build", program.clone(), "--build-type", "Release", "-o",
+					binary.clone()
 				],
 			),
 		)?
@@ -85,14 +80,7 @@ fn run(opts Map[String, String], runs Int) Result[String, Error] {
 			"ms build --emit mir",
 			capture(
 				cli.clone(),
-				[
-					"build",
-					"--emit",
-					"mir",
-					program.clone(),
-					"-o",
-					f"{out}/{label}.mir",
-				],
+				["build", "--emit", "mir", program.clone(), "-o", f"{out}/{label}.mir"]
 			),
 		)?
 		_warm := must(label, capture(binary.clone(), []))?

@@ -36,10 +36,11 @@ fn body(source String) String {
 
 	for line in source.lines() {
 		if (
-			line.starts_with("// removed: ")
-			or line.starts_with("// use: ")
+			line.starts_with("// removed: ") or line.starts_with("// use: ")
 			or line.starts_with("// fix: ")
-		) { continue }
+		) {
+			continue
+		}
 
 		kept.append(line.clone())
 	}
@@ -70,9 +71,8 @@ fn main() Int {
 		}
 
 		out := run(
-			ms.clone(),
-			["check", "--only", "types", path],
-			RunOptions(timeout: seconds(60)),
+			ms.clone(), ["check", "--only", "types", path],
+			RunOptions(timeout: seconds(60))
 		).wait().get()
 		text := out.stderr.decode_utf8() or ""
 
@@ -80,8 +80,7 @@ fn main() Int {
 			print(f"{f.path}: '{old}' is accepted; a removed spelling must be an error")
 			failing += 1
 		} else if (
-			fixed.starts_with("none:")
-			and fixed.slice(5, fixed.length()).trim() == ""
+			fixed.starts_with("none:") and fixed.slice(5, fixed.length()).trim() == ""
 		) {
 			print(f"{f.path}: 'fix: none:' needs a reason")
 			failing += 1
@@ -94,9 +93,8 @@ fn main() Int {
 			void write_file(copy.clone(), body(source), replace: true).wait().get()
 
 			applied := run(
-				ms.clone(),
-				["check", "--only", "types", "--fix", copy.clone()],
-				RunOptions(timeout: seconds(60)),
+				ms.clone(), ["check", "--only", "types", "--fix", copy.clone()],
+				RunOptions(timeout: seconds(60))
 			).wait().get()
 			result := read_file(copy).wait().get().decode_utf8() or ""
 

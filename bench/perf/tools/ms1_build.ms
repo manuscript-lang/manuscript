@@ -48,16 +48,10 @@ fn build(compiler, build_type, output String) Float! {
 			".",
 			compiler.clone(),
 			[
-				"build",
-				PROJECT.clone(),
-				"-o",
-				output.clone(),
-				"--build-type",
-				build_type.clone(),
-				"--link",
-				absolute(f"{shims}/llvm/libms_llvm_shim.a"),
-				"--link",
-				absolute(f"{shims}/emit_cl/libms_cranelift_shim.a"),
+				"build", PROJECT.clone(), "-o", output.clone(), "--build-type",
+				build_type.clone(), "--link",
+				absolute(f"{shims}/llvm/libms_llvm_shim.a"), "--link",
+				absolute(f"{shims}/emit_cl/libms_cranelift_shim.a")
 			],
 		),
 	)?

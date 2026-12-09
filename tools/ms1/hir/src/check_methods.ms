@@ -145,45 +145,23 @@ export fn builtin_param_names(rty UInt32, mname String) List[String] {
 export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 	if rty == TY_STRING {
 		if (
-			mname == "length"
-			or mname == "is_empty"
-			or mname == "clone"
-			or mname == "upper"
-			or mname == "lower"
-			or mname == "reverse"
-			or mname == "scalar_length"
-			or mname == "trim_start"
-			or mname == "trim_end"
-			or mname == "quote"
-			or mname == "chars"
-			or mname == "lines"
-			or mname == "fields"
-			or mname == "scalar_values"
-			or mname == "view_bytes"
-			or mname == "to_bytes"
-			or mname == "as_bytes"
-			or mname == "parse_int"
-			or mname == "parse_float"
-			or mname == "trim"
-			or mname == "view"
+			mname == "length" or mname == "is_empty" or mname == "clone"
+			or mname == "upper" or mname == "lower" or mname == "reverse"
+			or mname == "scalar_length" or mname == "trim_start" or mname == "trim_end"
+			or mname == "quote" or mname == "chars" or mname == "lines"
+			or mname == "fields" or mname == "scalar_values" or mname == "view_bytes"
+			or mname == "to_bytes" or mname == "as_bytes" or mname == "parse_int"
+			or mname == "parse_float" or mname == "trim" or mname == "view"
 		) {
 			return true
 		}
 		if (
 			(
-				mname == "compare"
-				or mname == "min"
-				or mname == "max"
-				or mname == "count"
-				or mname == "repeat"
-				or mname == "contains"
-				or mname == "starts_with"
-				or mname == "ends_with"
-				or mname == "split"
-				or mname == "last_index_of"
-				or mname == "repeated"
-				or mname == "index_of"
-				or mname == "concat"
+				mname == "compare" or mname == "min" or mname == "max"
+				or mname == "count" or mname == "repeat" or mname == "contains"
+				or mname == "starts_with" or mname == "ends_with" or mname == "split"
+				or mname == "last_index_of" or mname == "repeated"
+				or mname == "index_of" or mname == "concat"
 			)
 			and argc == 1
 		) {
@@ -191,9 +169,7 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 		}
 		if (
 			(
-				mname == "replace_first"
-				or mname == "slice"
-				or mname == "replace"
+				mname == "replace_first" or mname == "slice" or mname == "replace"
 				or mname == "clamp"
 			)
 			and argc == 2
@@ -202,9 +178,7 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 		}
 		if (
 			(
-				mname == "normalize"
-				or mname == "scalar_at"
-				or mname == "cut_prefix"
+				mname == "normalize" or mname == "scalar_at" or mname == "cut_prefix"
 				or mname == "cut_suffix"
 			)
 			and argc >= 1
@@ -217,21 +191,15 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 
 	if is_bytes_repr(rty) {
 		if (
-			mname == "length"
-			or mname == "is_empty"
-			or mname == "decode_utf8"
+			mname == "length" or mname == "is_empty" or mname == "decode_utf8"
 			or mname == "into_string"
 		) {
 			return true
 		}
 		if (
 			(
-				mname == "build"
-				or mname == "drain"
-				or mname == "drain_string"
-				or mname == "to_list"
-				or mname == "values"
-				or mname == "reversed"
+				mname == "build" or mname == "drain" or mname == "drain_string"
+				or mname == "to_list" or mname == "values" or mname == "reversed"
 				or mname == "clear"
 			)
 			and argc == 0
@@ -240,17 +208,10 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 		}
 		if (
 			(
-				mname == "get"
-				or mname == "concat"
-				or mname == "append"
-				or mname == "append_bytes"
-				or mname == "append_string"
-				or mname == "contains"
-				or mname == "starts_with"
-				or mname == "ends_with"
-				or mname == "index_of"
-				or mname == "last_index_of"
-				or mname == "split"
+				mname == "get" or mname == "concat" or mname == "append"
+				or mname == "append_bytes" or mname == "append_string"
+				or mname == "contains" or mname == "starts_with" or mname == "ends_with"
+				or mname == "index_of" or mname == "last_index_of" or mname == "split"
 			)
 			and argc == 1
 		) {
@@ -258,12 +219,8 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 		}
 		if (
 			(
-				mname == "decode_utf8_range"
-				or mname == "get_or"
-				or mname == "view"
-				or mname == "slice"
-				or mname == "with_value"
-				or mname == "set"
+				mname == "decode_utf8_range" or mname == "get_or" or mname == "view"
+				or mname == "slice" or mname == "with_value" or mname == "set"
 			)
 			and argc == 2
 		) {
@@ -276,22 +233,11 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 
 	if is_list_ty(rty) {
 		if (
-			mname == "length"
-			or mname == "is_empty"
-			or mname == "to_string"
-			or mname == "clone"
-			or mname == "first"
-			or mname == "last"
-			or mname == "reversed"
-			or mname == "reverse"
-			or mname == "distinct"
-			or mname == "clear"
-			or mname == "pop"
-			or mname == "sum"
-			or mname == "min"
-			or mname == "max"
-			or mname == "clamp"
-			or mname == "keys"
+			mname == "length" or mname == "is_empty" or mname == "to_string"
+			or mname == "clone" or mname == "first" or mname == "last"
+			or mname == "reversed" or mname == "reverse" or mname == "distinct"
+			or mname == "clear" or mname == "pop" or mname == "sum" or mname == "min"
+			or mname == "max" or mname == "clamp" or mname == "keys"
 		) {
 			return true
 		}
@@ -300,30 +246,14 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 		}
 		if (
 			(
-				mname == "take"
-				or mname == "drop"
-				or mname == "concat"
-				or mname == "contains"
-				or mname == "index_of"
-				or mname == "repeated"
-				or mname == "join"
-				or mname == "get"
-				or mname == "append"
-				or mname == "append_all"
-				or mname == "extend"
-				or mname == "remove"
-				or mname == "prepend"
-				or mname == "truncate"
-				or mname == "any"
-				or mname == "all"
-				or mname == "count"
-				or mname == "for_each"
-				or mname == "find"
-				or mname == "find_index"
-				or mname == "flat_map"
-				or mname == "sorted_by_key"
-				or mname == "chunks"
-				or mname == "windows"
+				mname == "take" or mname == "drop" or mname == "concat"
+				or mname == "contains" or mname == "index_of" or mname == "repeated"
+				or mname == "join" or mname == "get" or mname == "append"
+				or mname == "append_all" or mname == "extend" or mname == "remove"
+				or mname == "prepend" or mname == "truncate" or mname == "any"
+				or mname == "all" or mname == "count" or mname == "for_each"
+				or mname == "find" or mname == "find_index" or mname == "flat_map"
+				or mname == "sorted_by_key" or mname == "chunks" or mname == "windows"
 			)
 			and argc == 1
 		) {
@@ -331,14 +261,9 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 		}
 		if (
 			(
-				mname == "set"
-				or mname == "get_or"
-				or mname == "insert"
-				or mname == "replace"
-				or mname == "swap"
-				or mname == "slice"
-				or mname == "drain"
-				or mname == "fold"
+				mname == "set" or mname == "get_or" or mname == "insert"
+				or mname == "replace" or mname == "swap" or mname == "slice"
+				or mname == "drain" or mname == "fold"
 			)
 			and argc == 2
 		) {
@@ -351,24 +276,16 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 
 	if is_map_ty(rty) {
 		if (
-			mname == "length"
-			or mname == "is_empty"
-			or mname == "clone"
-			or mname == "keys"
-			or mname == "values"
-			or mname == "entries"
+			mname == "length" or mname == "is_empty" or mname == "clone"
+			or mname == "keys" or mname == "values" or mname == "entries"
 			or mname == "clear"
 		) {
 			return true
 		}
 		if (
 			(
-				mname == "get"
-				or mname == "contains"
-				or mname == "remove"
-				or mname == "for_each"
-				or mname == "all"
-				or mname == "any"
+				mname == "get" or mname == "contains" or mname == "remove"
+				or mname == "for_each" or mname == "all" or mname == "any"
 			)
 			and argc == 1
 		) {
@@ -387,31 +304,19 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 
 	if is_set_ty(rty) {
 		if (
-			mname == "length"
-			or mname == "is_empty"
-			or mname == "clone"
-			or mname == "values"
-			or mname == "clear"
+			mname == "length" or mname == "is_empty" or mname == "clone"
+			or mname == "values" or mname == "clear"
 		) {
 			return true
 		}
 		if (
 			(
-				mname == "add"
-				or mname == "contains"
-				or mname == "remove"
-				or mname == "union"
-				or mname == "intersection"
-				or mname == "difference"
-				or mname == "symmetric_difference"
-				or mname == "is_subset_of"
-				or mname == "is_superset_of"
-				or mname == "is_disjoint_from"
-				or mname == "for_each"
-				or mname == "map"
-				or mname == "filter"
-				or mname == "any"
-				or mname == "all"
+				mname == "add" or mname == "contains" or mname == "remove"
+				or mname == "union" or mname == "intersection" or mname == "difference"
+				or mname == "symmetric_difference" or mname == "is_subset_of"
+				or mname == "is_superset_of" or mname == "is_disjoint_from"
+				or mname == "for_each" or mname == "map" or mname == "filter"
+				or mname == "any" or mname == "all"
 			)
 			and argc == 1
 		) {
@@ -423,31 +328,18 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 
 	if is_int_type(rty) {
 		if (
-			mname == "to_int"
-			or mname == "to_int64"
-			or mname == "to_int8"
-			or mname == "to_int16"
-			or mname == "to_int32"
-			or mname == "to_uint8"
-			or mname == "to_uint16"
-			or mname == "to_uint32"
-			or mname == "to_uint64"
-			or mname == "to_float"
-			or mname == "to_float32"
-			or mname == "to_decimal"
-			or mname == "to_string"
-			or mname == "to_hex"
-			or mname == "to_binary"
-			or mname == "abs"
-			or mname == "sign"
+			mname == "to_int" or mname == "to_int64" or mname == "to_int8"
+			or mname == "to_int16" or mname == "to_int32" or mname == "to_uint8"
+			or mname == "to_uint16" or mname == "to_uint32" or mname == "to_uint64"
+			or mname == "to_float" or mname == "to_float32" or mname == "to_decimal"
+			or mname == "to_string" or mname == "to_hex" or mname == "to_binary"
+			or mname == "abs" or mname == "sign"
 		) {
 			return true
 		}
 		if (
 			(
-				mname == "compare"
-				or mname == "min"
-				or mname == "max"
+				mname == "compare" or mname == "min" or mname == "max"
 				or mname == "to_string_radix"
 			)
 			and argc == 1
@@ -461,32 +353,19 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 
 	if is_float_type(rty) {
 		if (
-			mname == "to_string"
-			or mname == "truncate_to_int"
-			or mname == "to_int"
-			or mname == "to_float"
-			or mname == "to_float64"
-			or mname == "to_float32"
-			or mname == "abs"
-			or mname == "sign"
-			or mname == "is_nan"
-			or mname == "is_finite"
-			or mname == "is_infinite"
-			or mname == "floor"
-			or mname == "ceil"
-			or mname == "round"
-			or mname == "trunc"
+			mname == "to_string" or mname == "truncate_to_int" or mname == "to_int"
+			or mname == "to_float" or mname == "to_float64" or mname == "to_float32"
+			or mname == "abs" or mname == "sign" or mname == "is_nan"
+			or mname == "is_finite" or mname == "is_infinite" or mname == "floor"
+			or mname == "ceil" or mname == "round" or mname == "trunc"
 			or mname == "sqrt"
 		) {
 			return true
 		}
 		if (
 			(
-				mname == "compare"
-				or mname == "min"
-				or mname == "max"
-				or mname == "to_fixed"
-				or mname == "to_precision"
+				mname == "compare" or mname == "min" or mname == "max"
+				or mname == "to_fixed" or mname == "to_precision"
 				or mname == "to_exponential"
 			)
 			and argc == 1
@@ -502,22 +381,15 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 
 	if is_result_ty(rty) {
 		if (
-			mname == "is_ok"
-			or mname == "is_error"
-			or mname == "get"
-			or mname == "err"
+			mname == "is_ok" or mname == "is_error" or mname == "get" or mname == "err"
 			or mname == "to_optional"
 		) {
 			return true
 		}
 		if (
 			(
-				mname == "get_or"
-				or mname == "get_or_else"
-				or mname == "map"
-				or mname == "map_error"
-				or mname == "and_then"
-				or mname == "or_else"
+				mname == "get_or" or mname == "get_or_else" or mname == "map"
+				or mname == "map_error" or mname == "and_then" or mname == "or_else"
 			)
 			and argc == 1
 		) {
@@ -533,42 +405,25 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 export fn needs_lvalue_ptr(rty UInt32, mname String) Bool {
 	if is_bytes_repr(rty) {
 		return (
-			mname == "append"
-			or mname == "append_bytes"
-			or mname == "append_string"
-			or mname == "clear"
-			or mname == "set"
-			or mname == "drain"
+			mname == "append" or mname == "append_bytes" or mname == "append_string"
+			or mname == "clear" or mname == "set" or mname == "drain"
 			or mname == "drain_string"
 		)
 	}
 	if is_list_ty(rty) {
 		return (
-			mname == "append"
-			or mname == "append_all"
-			or mname == "extend"
-			or mname == "clear"
-			or mname == "pop"
-			or mname == "sort"
-			or mname == "remove"
-			or mname == "set"
-			or mname == "reverse"
-			or mname == "insert"
-			or mname == "splice"
-			or mname == "replace"
-			or mname == "swap"
-			or mname == "prepend"
-			or mname == "drain"
+			mname == "append" or mname == "append_all" or mname == "extend"
+			or mname == "clear" or mname == "pop" or mname == "sort"
+			or mname == "remove" or mname == "set" or mname == "reverse"
+			or mname == "insert" or mname == "splice" or mname == "replace"
+			or mname == "swap" or mname == "prepend" or mname == "drain"
 			or mname == "truncate"
 		)
 	}
 	if is_map_ty(rty) {
 		return (
-			mname == "add"
-			or mname == "add_default"
-			or mname == "clear"
-			or mname == "remove"
-			or mname == "update"
+			mname == "add" or mname == "add_default" or mname == "clear"
+			or mname == "remove" or mname == "update"
 		)
 	}
 	if is_set_ty(rty) {
@@ -620,10 +475,7 @@ fn emit_word_op(var cx Checker, op, lhs, rhs, ty UInt32, move span Span) UInt32 
 	if word.is_empty() or not has_native(cx, f"{prefix}{word}") { return HIR_NONE }
 
 	arith := (
-		op == BOP_ADD
-		or op == BOP_SUB
-		or op == BOP_MUL
-		or op == BOP_DIV
+		op == BOP_ADD or op == BOP_SUB or op == BOP_MUL or op == BOP_DIV
 		or op == BOP_MOD
 	)
 	rty := if arith {
@@ -634,11 +486,7 @@ fn emit_word_op(var cx Checker, op, lhs, rhs, ty UInt32, move span Span) UInt32 
 		TY_INT
 	}
 	call := cx.extern_runtime_call(
-		f"{prefix}{word}",
-		[ty, ty],
-		rty,
-		[lhs, rhs],
-		span.clone(),
+		f"{prefix}{word}", [ty, ty], rty, [lhs, rhs], span.clone()
 	)
 	if arith { return call }
 
@@ -666,11 +514,7 @@ fn emit_word_op(var cx Checker, op, lhs, rhs, ty UInt32, move span Span) UInt32 
 }
 
 export fn emit_binary_op(
-	var cx Checker,
-	op,
-	lhs_raw,
-	rhs_raw UInt32,
-	move span Span,
+	var cx Checker, op, lhs_raw, rhs_raw UInt32, move span Span
 ) UInt32 {
 	lty_raw := cx.hir.ty(lhs_raw)
 	rty_raw := cx.hir.ty(rhs_raw)
@@ -697,9 +541,7 @@ export fn emit_binary_op(
 		rhs := coerce_expr(cx, rhs_raw, inner, span.clone())
 		rhs_ty := cx.hir.ty(rhs)
 		if (
-			rhs_ty != inner
-			and rhs_ty != TY_NEVER
-			and not cx.has_error_ty(rhs_ty)
+			rhs_ty != inner and rhs_ty != TY_NEVER and not cx.has_error_ty(rhs_ty)
 			and not cx.has_error_ty(lty_raw)
 		) {
 			cx.report(
@@ -818,19 +660,11 @@ export fn emit_binary_op(
 
 	if report_operand_mismatch(cx, op, lty, rty, span.clone()) {
 		is_cmp := (
-			op == BOP_EQ
-			or op == BOP_NE
-			or op == BOP_LT
-			or op == BOP_LE
-			or op == BOP_GT
+			op == BOP_EQ or op == BOP_NE or op == BOP_LT or op == BOP_LE or op == BOP_GT
 			or op == BOP_GE
 		)
 		return cx.hir.add_node(
-			HK_CMP_EQ,
-			if is_cmp { TY_BOOL } else { TY_ERROR },
-			lhs,
-			rhs,
-			span,
+			HK_CMP_EQ, if is_cmp { TY_BOOL } else { TY_ERROR }, lhs, rhs, span
 		)
 	}
 
@@ -861,13 +695,8 @@ export fn emit_binary_op(
 		}
 
 		if (
-			is_list_ty(lty)
-			or is_map_ty(lty)
-			or is_set_ty(lty)
-			or lty == TY_BYTES
-			or is_nullable_ty(lty)
-			or is_struct_ty(lty)
-			or is_enum_ty(lty)
+			is_list_ty(lty) or is_map_ty(lty) or is_set_ty(lty) or lty == TY_BYTES
+			or is_nullable_ty(lty) or is_struct_ty(lty) or is_enum_ty(lty)
 			or is_result_ty(lty)
 		) {
 			eq_h := emit_equal(cx, lhs, rhs, lty, span.clone())
@@ -899,8 +728,7 @@ export fn emit_binary_op(
 				cf := cx.hir.funcs[cmp_fid.to_int()]
 
 				if (
-					cf.param_types.length() == 2
-					and cf.param_types[1] == lty
+					cf.param_types.length() == 2 and cf.param_types[1] == lty
 					and cf.ret_type == TY_INT
 				) {
 					cex := cx.hir.push_extra(2)
@@ -909,19 +737,11 @@ export fn emit_binary_op(
 					cx.pending_funcs.append(cmp_fid)
 
 					call_h := cx.hir.add_node(
-						HK_CALL,
-						TY_INT,
-						cmp_fid,
-						cex,
-						span.clone(),
+						HK_CALL, TY_INT, cmp_fid, cex, span.clone()
 					)
 					z_idx := cx.hir.add_int(0)
 					zero_h := cx.hir.add_node(
-						HK_INT_LIT,
-						TY_INT,
-						z_idx,
-						0,
-						span.clone(),
+						HK_INT_LIT, TY_INT, z_idx, 0, span.clone()
 					)
 					return cx.hir.add_node(ord_hk, TY_BOOL, call_h, zero_h, span)
 				}
@@ -930,9 +750,7 @@ export fn emit_binary_op(
 
 		is_num_iface := (
 			is_struct_ty(lty)
-			and declared_name(
-				cx.hir.structs[struct_idx(lty)].name
-			) == "Numeric"
+			and declared_name(cx.hir.structs[struct_idx(lty)].name) == "Numeric"
 		)
 		ok_ord := (
 			(is_int_type(lty) and is_int_type(rty))
@@ -941,10 +759,7 @@ export fn emit_binary_op(
 			or (
 				lty == rty
 				and (
-					(
-						cx.iface_types.contains(lty)
-						and satisfies(cx, lty, "Comparable")
-					)
+					(cx.iface_types.contains(lty) and satisfies(cx, lty, "Comparable"))
 					or is_num_iface
 				)
 			)
@@ -962,9 +777,7 @@ export fn emit_binary_op(
 				f"{shown} has no order; compare values that have one, such as numbers or text"
 			}
 			cx.report(
-				span.clone(),
-				"MS3000",
-				f"ordering requires Comparable operands; {why}",
+				span.clone(), "MS3000", f"ordering requires Comparable operands; {why}"
 			)
 		}
 
@@ -975,9 +788,7 @@ export fn emit_binary_op(
 	// leaves the other unjudged, as C gives the whole operation no type.
 	operands_known := not cx.has_error_ty(lty) and not cx.has_error_ty(rty)
 	is_dec := (
-		operands_known
-		and lty == rty
-		and is_struct_ty(lty)
+		operands_known and lty == rty and is_struct_ty(lty)
 		and declared_name(cx.hir.structs[struct_idx(lty)].name) == "Decimal"
 	)
 
@@ -1006,9 +817,7 @@ export fn emit_binary_op(
 	}
 
 	is_dur := (
-		operands_known
-		and lty == rty
-		and is_struct_ty(lty)
+		operands_known and lty == rty and is_struct_ty(lty)
 		and declared_name(cx.hir.structs[struct_idx(lty)].name) == "Duration"
 	)
 
@@ -1035,11 +844,7 @@ export fn emit_binary_op(
 		operands_known
 		and (
 			lty != rty
-			or (
-				not is_int_type(lty)
-				and not is_float_type(lty)
-				and not is_num_var
-			)
+			or (not is_int_type(lty) and not is_float_type(lty) and not is_num_var)
 		)
 	) {
 		cx.report(span.clone(), "MS3000", "arithmetic requires numeric operands")
@@ -1066,8 +871,6 @@ export fn emit_binary_op(
 	}
 
 	var out_ty = lty
-	if cx.has_error_ty(
-		lty
-	) or cx.has_error_ty(rty) { out_ty = TY_ERROR }
+	if cx.has_error_ty(lty) or cx.has_error_ty(rty) { out_ty = TY_ERROR }
 	return cx.hir.add_node(arith_hk, out_ty, lhs, rhs, span)
 }

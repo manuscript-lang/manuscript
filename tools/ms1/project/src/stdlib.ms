@@ -11,9 +11,7 @@ import (
 )
 
 fn existing_canon(path String) String? {
-	if not exists(path).get_or(
-		false
-	) { return null }
+	if not exists(path).get_or(false) { return null }
 	return canonicalize(path).get_or(normalize(path))
 }
 
@@ -65,9 +63,7 @@ export fn target_file(path String) String {
 
 	for name in names {
 		candidate := f"{stem}_{name}.ms"
-		if exists(candidate.clone()).get_or(
-			false
-		) { return candidate }
+		if exists(candidate.clone()).get_or(false) { return candidate }
 	}
 
 	return path.clone()

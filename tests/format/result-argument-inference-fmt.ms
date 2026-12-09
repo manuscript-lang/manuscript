@@ -35,10 +35,7 @@ fn default_value(var events Events) Int {
 }
 
 fn ordered[T](
-	hold first T!,
-	second T!,
-	var events Events,
-	last Int = default_value(events),
+	hold first T!, second T!, var events Events, last Int = default_value(events)
 ) &T! {
 	events.values.append(4)
 	return first
@@ -53,10 +50,7 @@ test "infer success and error types from Result arguments" {
 	inferred_from_known := both(known, r)
 
 	for value in [
-		inferred.clone(),
-		explicit.clone(),
-		wrapped,
-		inferred_from_known.clone(),
+		inferred.clone(), explicit.clone(), wrapped, inferred_from_known.clone()
 	] {
 		expect_false(not value.is_error())?
 		expect_equal(value.err().message, "eleven")?

@@ -52,7 +52,7 @@ test "reports the effects the call graph reaches where the C lint does" {
 			"12:12 `caller_uses_default` reaches std.console.write: caller_uses_default -> log_val -> print; permit it with `// ms: allow_effect std.console.write`, move the call to the caller, or take a capability parameter",
 			"20:5 `Loud.equals` reaches std.console.write: Loud.equals -> print; permit it with `// ms: allow_effect std.console.write`, move the call to the caller, or take a capability parameter",
 			"25:14 `compare_loud` reaches std.console.write: compare_loud -> Loud.equals -> print; permit it with `// ms: allow_effect std.console.write`, move the call to the caller, or take a capability parameter",
-			"31:12 `call_native` reaches ffi: call_native -> native_probe; permit it with `// ms: allow_effect ffi`, move the call to the caller, or take a capability parameter"
+			"31:12 `call_native` reaches ffi: call_native -> native_probe; permit it with `// ms: allow_effect ffi`, move the call to the caller, or take a capability parameter",
 		],
 	)?
 }
@@ -81,13 +81,9 @@ test "blames the package manifest for an effect it does not declare" {
 	hir := check_project_hir_tests(graph)
 	root := dirname(path)
 	package := Package(
-		"example.com/acme/wire@v1",
-		"example.com/acme/wire",
-		"example.com/acme/wire#v1",
-		root.clone(),
-		PackageManifest(root.clone(), f"{root}/ms.toml"),
-		Map[String, String](),
-		false,
+		"example.com/acme/wire@v1", "example.com/acme/wire", "example.com/acme/wire#v1",
+		root.clone(), PackageManifest(root.clone(), f"{root}/ms.toml"),
+		Map[String, String](), false
 	)
 	capped := lint_project_effects(graph, hir, [package.clone()])
 	expect_equal(capped.length(), 1)?

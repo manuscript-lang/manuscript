@@ -82,10 +82,7 @@ export fn parse_certificates(pem String, max_certificates Int?) List[Certificate
 // `server_name` returns `EINVAL`, and invalid PEM returns `EBADMSG`.
 // ms: effect std.system.read
 export fn verify_certificates(
-	chain_pem,
-	roots_pem,
-	server_name String,
-	now Timestamp,
+	chain_pem, roots_pem, server_name String, now Timestamp
 ) Void! {
 	return tls_verify_certificates(chain_pem, roots_pem, server_name, now)
 }

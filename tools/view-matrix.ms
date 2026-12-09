@@ -1,3 +1,7 @@
+// ms: allow_effect std.console.write
+// ms: allow_effect std.fs.write
+// ms: allow_effect std.process.run
+
 // View matrix (`make view-matrix`): generates one program for each combination of a
 // view-producing operation (`trim`, `slice`, `split`, ...), a way of holding the short
 // text it views (inline text lives in its own 16-byte value, so a view points into the
@@ -51,10 +55,8 @@ fn operations() List[Operation] {
 		op("slice", "v := s.slice(1, 4)", "v", "ab "),
 		op("split", "v := s.split(\" \")", "v.join(\"|\")", "|ab|cd|"),
 		op(
-			"trim_then_split",
-			"t := s.trim()\n    v := t.split(\" \")",
-			"v.join(\"|\")",
-			"ab|cd",
+			"trim_then_split", "t := s.trim()\n    v := t.split(\" \")",
+			"v.join(\"|\")", "ab|cd"
 		),
 		op("trim_twice", "t := s.trim()\n    v := t.trim_start()", "v", "ab cd"),
 	]
@@ -143,6 +145,92 @@ fn expected(o Operation, source Source, stomp Stomp) String {
 	return f"{lines.join("\n")}\n"
 }
 
+// What the matrix counted so far.
+type Tally {
+	checked, rejected, failures Int
+}
+
+fn say(move text String) Void {
+	void stdout().write(text)
+}
+
+// A combination the checker rejected: only a checker rule may do it; a program that
+// does not parse is this tool's bug.
+fn rejection(var tally Tally, name, why, filter String) Void {
+	tally.rejected += 1
+
+	if why.contains(": parse:") {
+		tally.failures += 1
+		say(f"generated: {name} does not parse: {why}\n")
+	} else if filter != "" {
+		print(f"rejected {name}: {why}")
+	}
+}
+
+// The program written for one combination and the text it must print.
+type Built {
+	ms, file, name, want String
+}
+
+// One accepted program in one build: it must print the expected text.
+fn run_build(built Built, build String, var tally Tally) Void {
+	tally.checked += 1
+
+	ran := run(
+		built.ms.clone(), ["run", built.file.clone(), "--build-type", build.clone()]
+	).wait()
+
+	if ran.is_error() {
+		tally.failures += 1
+		say(f"run: {built.name} ({build}) could not run {built.ms}\n")
+		return
+	}
+
+	child := ran.get()
+	have := child.stdout.decode_utf8() or ""
+
+	if child.exit_code != 0 or have != built.want {
+		tally.failures += 1
+
+		why := child.stderr.decode_utf8() or ""
+		say(
+			f"view: {built.name} ({build}) printed {have.length()} bytes, wanted {built.want.length()}: a view read a reused or dead slot ({built.file})\n{why}\n"
+		)
+	}
+}
+
+// Where the matrix runs: the ms under test, the scratch directory and the name filter.
+type Setup {
+	ms, directory, filter String
+}
+
+// One combination: generate it, let the checker judge it, and run what it accepts.
+fn run_combination(
+	setup Setup, o Operation, source Source, stomp Stomp, var tally Tally
+) Void {
+	name := f"{o.name}_{source.name}_{stomp.name}"
+	if setup.filter != "" and not name.contains(setup.filter) { return }
+
+	file := f"{setup.directory}/{name}.ms"
+	void write_file(file, program(o, source, stomp)).wait().get()
+
+	verdict := run(setup.ms.clone(), ["check", "--only", "types", file.clone()]).wait()
+
+	if verdict.is_error() or verdict.get().exit_code != 0 {
+		why := verdict.get().stderr.decode_utf8() or ""
+		rejection(tally, name, why, setup.filter)
+		return
+	}
+
+	built := Built(
+		ms: setup.ms.clone(), file: file.clone(), name: name.clone(),
+		want: expected(o, source, stomp)
+	)
+	for build in ["debug", "release"] {
+		run_build(built, build, tally)
+	}
+}
+
 fn main() Int {
 	root := working_directory().get()
 	ms := tool_ms(root)
@@ -152,107 +240,25 @@ fn main() Int {
 	var filter = ""
 	for a in arguments() { filter = a.clone() }
 
-	var checked = 0
-	var rejected = 0
-	var failures = 0
-
+	setup := Setup(ms: ms.clone(), directory: scratch.path(), filter: filter.clone())
+	var tally = Tally(checked: 0, rejected: 0, failures: 0)
 	for o in operations() {
 		for source in sources() {
 			for stomp in stomps() {
-				name := f"{o.name}_{source.name}_{stomp.name}"
-				if filter != "" and not name.contains(
-					filter
-				) { continue }
-
-				file := f"{scratch.path()}/{name}.ms"
-				void write_file(file, program(o, source, stomp)).wait().get()
-
-				verdict := run(ms.clone(), ["check", "--only", "types", file.clone()]).wait()
-
-				if verdict.is_error() or verdict.get().exit_code != 0 {
-					rejected += 1
-
-					why := verdict.get().stderr.decode_utf8() or ""
-
-					// Only a checker rule may reject a combination; a program that does
-					// not parse is this tool's bug.
-					if why.contains(": parse:") {
-						failures += 1
-						(
-							stdout()
-							.write(
-								f"generated: {name} does not parse: {why}\n"
-							)
-							.get()
-						)
-					} else if filter != "" {
-						print(f"rejected {name}: {why}")
-					}
-
-					continue
-				}
-
-				want := expected(o, source, stomp)
-
-				for build in ["debug", "release"] {
-					checked += 1
-
-					ran := run(
-						ms.clone(),
-						[
-							"run",
-							file.clone(),
-							"--build-type",
-							build.clone(),
-						],
-					).wait()
-
-					if ran.is_error() {
-						failures += 1
-						(
-							stdout()
-							.write(
-								f"run: {name} ({build}) could not run {ms}\n"
-							)
-							.get()
-						)
-						continue
-					}
-
-					child := ran.get()
-					have := child.stdout.decode_utf8() or ""
-
-					if child.exit_code != 0 or have != want {
-						failures += 1
-
-						why := child.stderr.decode_utf8() or ""
-						(
-							stdout()
-							.write(
-								f"view: {name} ({build}) printed {have.length()} bytes, wanted {want.length()}: a view read a reused or dead slot ({file})\n{why}\n"
-							)
-							.get()
-						)
-					}
-				}
+				run_combination(setup, o, source, stomp, tally)
 			}
 		}
 	}
-
-	(
-		stdout()
-		.write(
-			f"matrix: {checked} runs, {rejected} combinations rejected by the checker, {failures} failing\n"
-		)
-		.get()
+	say(
+		f"matrix: {tally.checked} runs, {tally.rejected} combinations rejected by the checker, {tally.failures} failing\n"
 	)
 
-	if checked == 0 {
+	if tally.checked == 0 {
 		print("no combination ran")
 		return 1
 	}
 
-	if failures > 0 { return 1 }
+	if tally.failures > 0 { return 1 }
 
 	return 0
 }

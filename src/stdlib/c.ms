@@ -309,9 +309,7 @@ export fn c_wstr(text String) CWStr! {
 			b2 := raw.get(i + 2).to_int()
 			b3 := raw.get(i + 3).to_int()
 			cp = (
-				((b0 - 0xF0) * 262144)
-				+ ((b1 - 0x80) * 4096)
-				+ ((b2 - 0x80) * 64)
+				((b0 - 0xF0) * 262144) + ((b1 - 0x80) * 4096) + ((b2 - 0x80) * 64)
 				+ (b3 - 0x80)
 			)
 			i += 4

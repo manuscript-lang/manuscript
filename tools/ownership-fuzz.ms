@@ -289,8 +289,7 @@ fn var Gen.step() Void {
 		self.emit(f"if q := {w}.o \{ print(q) \}")
 	} else if pick < 37 {
 		body := TEMPORARIES[self.rng.int(0, TEMPORARIES.length())].replace(
-			"K",
-			f"{self.serial + 1}",
+			"K", f"{self.serial + 1}"
 		)
 		self.serial += 1
 		self.temporary(body)
@@ -443,8 +442,7 @@ fn main() Int {
 			ran += 1
 
 			child := run(
-				ms.clone(),
-				["run", file.clone(), "--build-type", build.clone()],
+				ms.clone(), ["run", file.clone(), "--build-type", build.clone()]
 			).wait().get()
 			text := child.stdout.decode_utf8() or ""
 			err := child.stderr.decode_utf8() or ""

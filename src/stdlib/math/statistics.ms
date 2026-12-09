@@ -213,9 +213,7 @@ export fn stdev(values List[Float]) Float? {
 // Preserve ordinary rounding; avoid requiring the squared result to fit for extreme
 // finite inputs.
 fn deviation_from_variance(
-	values List[Float],
-	spread_squared Float,
-	correction Int,
+	values List[Float], spread_squared Float, correction Int
 ) Float {
 	ordinary := sqrt(spread_squared)
 	if spread_squared.is_finite() and spread_squared >= 2.2250738585072014e-308 {
@@ -383,13 +381,10 @@ export fn quantiles(values List[Float], parts Int) List[Float] {
 
 	for i in 1..parts {
 		numerator := i * span
-		cuts.append(
-			interpolate_sorted(
-				ordered,
-				numerator / parts,
-				(numerator % parts).to_float() / parts.to_float(),
-			)
-		)
+		cuts.append(interpolate_sorted(
+			ordered, numerator / parts,
+			(numerator % parts).to_float() / parts.to_float()
+		))
 	}
 
 	return cuts
@@ -414,9 +409,7 @@ export fn bin_counts(values List[Float], bins Int) BinCounts? {
 	width := (if halved { high / 2.0 - origin } else { high - low }) / bins.to_float()
 
 	if (
-		low < high
-		and low.is_finite()
-		and high.is_finite()
+		low < high and low.is_finite() and high.is_finite()
 		and width < 2.2250738585072014e-308
 	) {
 		var finite = true
@@ -425,9 +418,7 @@ export fn bin_counts(values List[Float], bins Int) BinCounts? {
 		}
 		if finite {
 			return BinCounts(
-				low: low,
-				high: high,
-				counts: exact_bin_counts(values, low, high, bins),
+				low: low, high: high, counts: exact_bin_counts(values, low, high, bins)
 			)
 		}
 	}
@@ -665,11 +656,10 @@ fn finite_regression(xs, ys List[Float], x_exponent, y_exponent Int) Regression?
 	ratio := xy.value() / xx.value()
 	scaled_slope := ldexp(ratio, y_unit - x_unit)
 	scaled_intercept := (
-		(y.origin - scaled_slope * x.origin)
-		+ (y.center - scaled_slope * x.center)
+		(y.origin - scaled_slope * x.origin) + (y.center - scaled_slope * x.center)
 	)
 	return Regression(
 		slope: ldexp(ratio, y_unit - x_unit + y_exponent - x_exponent),
-		intercept: ldexp(scaled_intercept, y_exponent),
+		intercept: ldexp(scaled_intercept, y_exponent)
 	)
 }

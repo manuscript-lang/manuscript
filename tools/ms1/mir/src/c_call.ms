@@ -3,19 +3,9 @@
 // under the platform's C ABI (System V x86-64, AAPCS64, Win64). A backend only maps the
 // parts it is given.
 import (
-	MIR_TY_BOOL,
-	MIR_TY_FLOAT32,
-	MIR_TY_FLOAT64,
-	MIR_TY_INT16,
-	MIR_TY_INT32,
-	MIR_TY_INT8,
-	MIR_TY_NULLABLE_BASE,
-	MIR_TY_STRUCT_BASE,
-	MIR_TY_UINT16,
-	MIR_TY_UINT32,
-	MIR_TY_UINT8,
-	MirFunc,
-	MirModule
+	MIR_TY_BOOL, MIR_TY_FLOAT32, MIR_TY_FLOAT64, MIR_TY_INT16, MIR_TY_INT32,
+	MIR_TY_INT8, MIR_TY_NULLABLE_BASE, MIR_TY_STRUCT_BASE, MIR_TY_UINT16, MIR_TY_UINT32,
+	MIR_TY_UINT8, MirFunc, MirModule
 ) from "./mir.ms"
 
 export C_EXT_NONE Int := 0
@@ -25,7 +15,9 @@ export C_EXT_SIGN Int := 2
 // The extension a C callee expects of a scalar narrower than 32 bits: the caller
 // widens it, as clang assumes on x86-64 and Apple arm64 requires.
 export fn c_ext(ty UInt32) Int {
-	if ty == MIR_TY_BOOL or ty == MIR_TY_UINT8 or ty == MIR_TY_UINT16 { return C_EXT_ZERO }
+	if ty == MIR_TY_BOOL or ty == MIR_TY_UINT8 or ty == MIR_TY_UINT16 {
+		return C_EXT_ZERO
+	}
 	if ty == MIR_TY_INT8 or ty == MIR_TY_INT16 { return C_EXT_SIGN }
 
 	return C_EXT_NONE
@@ -174,10 +166,7 @@ fn layout_into(m MirModule, ty UInt32, var out CLayout) CLayout {
 	}
 
 	return CLayout(
-		if st.c_packed { size } else { align_up(size, align) },
-		align,
-		[],
-		[],
+		if st.c_packed { size } else { align_up(size, align) }, align, [], []
 	)
 }
 
@@ -257,9 +246,8 @@ fn sysv(s CLayout, var arg CArg, var regs Regs, result Bool) Void {
 			ints += 1
 		} else {
 			add_part(
-				arg,
-				if end <= 4 and nfloat == 1 { C_PART_F32 } else { C_PART_F64 },
-				eight * 8,
+				arg, if end <= 4 and nfloat == 1 { C_PART_F32 } else { C_PART_F64 },
+				eight * 8
 			)
 			floats += 1
 		}
@@ -368,7 +356,9 @@ export fn c_sig_needed(m MirModule, f MirFunc) Bool {
 	// A call through a `CFn[F]` has no symbol to declare: it states its signature.
 	if f.c_indirect { return true }
 	if not f.c_abi { return false }
-	if is_c_struct(m, f.ret_type) or is_nullable_word_struct(m, f.ret_type) { return true }
+	if is_c_struct(m, f.ret_type) or is_nullable_word_struct(m, f.ret_type) {
+		return true
+	}
 
 	for p in 0..f.param_count.to_int() {
 		pty := f.local_types[p]

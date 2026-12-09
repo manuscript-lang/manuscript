@@ -21,10 +21,8 @@ CHUNK_IEND := 1229278788
 
 fn be32(data Bytes, at Int) Int {
 	return (
-		data.get(at).to_int() * 16777216
-		+ data.get(at + 1).to_int() * 65536
-		+ data.get(at + 2).to_int() * 256
-		+ data.get(at + 3).to_int()
+		data.get(at).to_int() * 16777216 + data.get(at + 1).to_int() * 65536
+		+ data.get(at + 2).to_int() * 256 + data.get(at + 3).to_int()
 	)
 }
 
@@ -33,13 +31,8 @@ fn be32(data Bytes, at Int) Int {
 fn png_passes(interlaced Bool) List[List[Int]] {
 	if not interlaced { return [[0, 0, 1, 1]] }
 	return [
-		[0, 0, 8, 8],
-		[4, 0, 8, 8],
-		[0, 4, 4, 8],
-		[2, 0, 4, 4],
-		[0, 2, 2, 4],
-		[1, 0, 2, 2],
-		[0, 1, 1, 2],
+		[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4],
+		[1, 0, 2, 2], [0, 1, 1, 2]
 	]
 }
 
@@ -93,9 +86,7 @@ export fn decode_png(data Bytes, max_pixels Int?) Raster! {
 
 	magic := [137, 80, 78, 71, 13, 10, 26, 10]
 	for i in 0..8 {
-		if data.get(
-			i
-		).to_int() != magic[i] { return error(bad("not a PNG signature")) }
+		if data.get(i).to_int() != magic[i] { return error(bad("not a PNG signature")) }
 	}
 
 	var width = 0
@@ -197,21 +188,13 @@ export fn decode_png(data Bytes, max_pixels Int?) Raster! {
 	valid := (
 		(
 			color == 0
-			and (
-				depth == 1
-				or depth == 2
-				or depth == 4
-				or depth == 8
-				or depth == 16
-			)
+			and (depth == 1 or depth == 2 or depth == 4 or depth == 8 or depth == 16)
 		)
 		or (
-			(color == 2 or color == 4 or color == 6)
-			and (depth == 8 or depth == 16)
+			(color == 2 or color == 4 or color == 6) and (depth == 8 or depth == 16)
 		)
 		or (
-			color == 3
-			and (depth == 1 or depth == 2 or depth == 4 or depth == 8)
+			color == 3 and (depth == 1 or depth == 2 or depth == 4 or depth == 8)
 		)
 	)
 	if not valid {
@@ -354,8 +337,7 @@ export fn decode_png(data Bytes, max_pixels Int?) Raster! {
 								sample := if depth == 16 {
 									cur[(px * 3 + ch) * 2] * 256 + cur[
 										(
-											px * 3
-											+ ch
+											px * 3 + ch
 										) * 2 + 1
 									]
 								} else {
@@ -365,7 +347,9 @@ export fn decode_png(data Bytes, max_pixels Int?) Raster! {
 									sample != transparency[
 										ch * 2
 									] * 256 + transparency[ch * 2 + 1]
-								) { hit = false }
+								) {
+									hit = false
+								}
 							}
 						}
 

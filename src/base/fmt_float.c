@@ -21,17 +21,13 @@ static const MsFloatFormat binary32_format = {.mantissa_bits = 23, .bias = 127};
 
 /* Floor of a scaled product, by a shift of a signed value: the compilers we build with shift arithmetically.
  */
-static int floor_log10_pow2(int e) {
-  return (int)(((int64_t)e * INT64_C(677859288149821)) >> 51);
-}
+static int floor_log10_pow2(int e) { return (int)(((int64_t)e * INT64_C(677859288149821)) >> 51); }
 
 static int floor_log10_three_quarters_pow2(int e) {
   return (int)(((int64_t)e * INT64_C(677859288149821) - INT64_C(281337023816645)) >> 51);
 }
 
-static int floor_log2_pow10(int e) {
-  return (int)(((int64_t)e * INT64_C(935039633142891)) >> 48);
-}
+static int floor_log2_pow10(int e) { return (int)(((int64_t)e * INT64_C(935039633142891)) >> 48); }
 
 /* g * cp / 2^127 rounded to odd, where g = g1 * 2^63 + g0. */
 static uint64_t round_to_odd(uint64_t g1, uint64_t g0, uint64_t cp) {
@@ -60,10 +56,8 @@ static MsBinaryValue split_binary(uint64_t bits, MsFloatFormat format) {
   if (biased == 0) {
     return (MsBinaryValue){.q = q_min, .c = fraction, .q_min = q_min, .c_min = c_min};
   }
-  return (MsBinaryValue){.q = biased - format.bias - format.mantissa_bits,
-                         .c = fraction | c_min,
-                         .q_min = q_min,
-                         .c_min = c_min};
+  return (MsBinaryValue){
+      .q = biased - format.bias - format.mantissa_bits, .c = fraction | c_min, .q_min = q_min, .c_min = c_min};
 }
 
 /* The decimal d * 10^exponent nearest to the value among the shortest ones that round to it (an exact tie
@@ -296,8 +290,7 @@ bool ms_fmt_float32(double value, uint8_t *out, size_t capacity, size_t *length)
   const uint32_t abs_bits = bits & 0x7fffffffu;
   if (abs_bits == 0 || abs_bits >= 0x7f800000u) {
     const uint64_t wide =
-        abs_bits == 0 ? 0
-                      : (abs_bits == 0x7f800000u ? UINT64_C(0x7ff0000000000000) : UINT64_C(0x7ff8000000000000));
+        abs_bits == 0 ? 0 : (abs_bits == 0x7f800000u ? UINT64_C(0x7ff0000000000000) : UINT64_C(0x7ff8000000000000));
     sink_put_special_bits(&sink, wide, negative);
     return ms_fmt_sink_finish(&sink, length);
   }

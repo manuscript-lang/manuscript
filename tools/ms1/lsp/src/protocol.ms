@@ -85,8 +85,7 @@ export type VersionedDocument {
 }
 
 export fn versioned(uri String, version Int?) VersionedDocument => VersionedDocument(
-	uri.clone(),
-	raw(if version == null { "null" } else { f"{version or 0}" }),
+	uri.clone(), raw(if version == null { "null" } else { f"{version or 0}" })
 )
 
 export type DocumentEdit {
@@ -111,7 +110,7 @@ export type Hover {
 export fn hover_result(source String, start, end Int, text String) String => encode(
 	Hover(
 		Markup("markdown", text.clone()),
-		range_between(source, line_starts(source), start, end),
+		range_between(source, line_starts(source), start, end)
 	)
 )
 
@@ -241,25 +240,19 @@ export type Initialized {
 export fn reply(move id, result JsonValue) Reply => Reply("2.0", id, result)
 
 export fn failure(move id JsonValue, code Int, message String) Failure => Failure(
-	"2.0",
-	id,
-	Fault(code, message.clone()),
+	"2.0", id, Fault(code, message.clone())
 )
 
 export fn publish(
-	uri String,
-	version Int?,
-	move diagnostics List[Diagnostic],
+	uri String, version Int?, move diagnostics List[Diagnostic]
 ) Publish => Publish(
-	"2.0",
-	"textDocument/publishDiagnostics",
-	PublishParams(uri.clone(), version, diagnostics),
+	"2.0", "textDocument/publishDiagnostics",
+	PublishParams(uri.clone(), version, diagnostics)
 )
 
 // What the server offers: the token types it names, and its own version.
 export fn initialized(
-	token_types List[String],
-	version String,
+	token_types List[String], version String
 ) Initialized => Initialized(
 	Capabilities(
 		2,

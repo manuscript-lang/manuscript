@@ -100,9 +100,7 @@ extern fn X509_VERIFY_PARAM_set_purpose(param Ptr[Void], purpose CInt) CInt
 extern fn X509_VERIFY_PARAM_set_hostflags(param Ptr[Void], flags CUInt) Void
 
 extern fn X509_VERIFY_PARAM_set1_host(
-	param Ptr[Void],
-	name ConstPtr[UInt8],
-	namelen CSize,
+	param Ptr[Void], name ConstPtr[UInt8], namelen CSize
 ) CInt
 
 extern fn X509_VERIFY_PARAM_set1_ip_asc(param Ptr[Void], ipasc ConstPtr[UInt8]) CInt
@@ -264,18 +262,8 @@ fn is_printable(c Int) Bool {
 		return true
 	}
 	return (
-		c == 32
-		or c == 39
-		or c == 40
-		or c == 41
-		or c == 43
-		or c == 44
-		or c == 45
-		or c == 46
-		or c == 47
-		or c == 58
-		or c == 61
-		or c == 63
+		c == 32 or c == 39 or c == 40 or c == 41 or c == 43 or c == 44 or c == 45
+		or c == 46 or c == 47 or c == 58 or c == 61 or c == 63
 	)
 }
 
@@ -429,14 +417,10 @@ fn dn_text(name ConstPtr[Void]?) String {
 	)
 	for g in 0..7 {
 		if not groups[g].is_empty() {
-			rdns.append(
-				DnRdn(
-					is_extra: false,
-					label: group_label(g),
-					values: groups[g].clone(),
-					extra: null,
-				)
-			)
+			rdns.append(DnRdn(
+				is_extra: false, label: group_label(g), values: groups[g].clone(),
+				extra: null
+			))
 		}
 	}
 	if has_common {
@@ -445,10 +429,7 @@ fn dn_text(name ConstPtr[Void]?) String {
 	if has_serial {
 		rdns.append(
 			DnRdn(
-				is_extra: false,
-				label: "SERIALNUMBER",
-				values: [serial],
-				extra: null,
+				is_extra: false, label: "SERIALNUMBER", values: [serial], extra: null
 			)
 		)
 	}
@@ -493,10 +474,7 @@ fn asn1_time_seconds(time ConstPtr[Void]?) Int? {
 	var secs CInt = 0
 	ok := (
 		ASN1_TIME_diff(
-			pointer_to(days),
-			pointer_to(secs),
-			epoch.as_const(),
-			time,
+			pointer_to(days), pointer_to(secs), epoch.as_const(), time
 		).to_int() == 1
 	)
 	ASN1_TIME_free(epoch)
@@ -569,18 +547,14 @@ fn describe_der(der Bytes) CertificateInfo? {
 	dns_names := dns_names_of(cert.as_const())
 	X509_free(cert)
 	return CertificateInfo(
-		subject: subject,
-		issuer: issuer,
-		dns_names: dns_names,
+		subject: subject, issuer: issuer, dns_names: dns_names,
 		not_before: Timestamp(seconds: from, nanos: 0),
-		not_after: Timestamp(seconds: to, nanos: 0),
-		der: der.clone(),
+		not_after: Timestamp(seconds: to, nanos: 0), der: der.clone()
 	)
 }
 
 export fn tls_parse_certificates(
-	pem String,
-	max_certificates Int?,
+	pem String, max_certificates Int?
 ) List[CertificateInfo]! {
 	if max_certificates != null and max_certificates < 0 {
 		return error(invalid_input())
@@ -659,14 +633,11 @@ fn set_verify_name(param Ptr[Void], server_name String) Bool {
 		ok = X509_VERIFY_PARAM_set1_ip_asc(param, u8.as_const()).to_int() == 1
 	} else {
 		X509_VERIFY_PARAM_set_hostflags(
-			param,
-			to_cuint(X509_CHECK_FLAG_NEVER_CHECK_SUBJECT),
+			param, to_cuint(X509_CHECK_FLAG_NEVER_CHECK_SUBJECT)
 		)
 		ok = (
 			X509_VERIFY_PARAM_set1_host(
-				param,
-				u8.as_const(),
-				to_csize(n),
+				param, u8.as_const(), to_csize(n)
 			).to_int() == 1
 		)
 	}
@@ -676,10 +647,7 @@ fn set_verify_name(param Ptr[Void], server_name String) Bool {
 }
 
 export fn tls_verify_certificates(
-	chain_pem,
-	roots_pem,
-	server_name String,
-	now Timestamp,
+	chain_pem, roots_pem, server_name String, now Timestamp
 ) Void! {
 	if server_name.is_empty() { return error(invalid_input()) }
 

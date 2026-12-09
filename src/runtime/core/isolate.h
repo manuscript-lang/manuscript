@@ -15,7 +15,6 @@
 typedef enum MsMailKind {
   MS_MAIL_TOKEN = 1, /* a = token id, b = value */
   MS_MAIL_PROMISE, /* promise events */
-  MS_MAIL_CALL, /* run `fn(argument)` on target */
   MS_MAIL_STOP, /* a = signal */
   MS_MAIL_IDLE, /* idle connections (src/runtime/net): a = op, p = row */
   MS_MAIL_WAKE_FD, /* a = task handle, b = fd */
@@ -73,20 +72,7 @@ typedef struct MsSchedHooks {
   void (*fault)(MsFaultKind kind, const char *message);
   void (*exit_process)(int status);
   void (*flush_output)(void);
-  void (*end_started)(uint64_t base);
   void (*task_fault)(const MsFaultText *message);
-  bool (*timer_live)(uint64_t id, int64_t deadline);
-  void (*timer_fire)(uint64_t id, int64_t deadline);
-  bool (*fd_ready)(uint64_t id, uint32_t bits);
-  bool (*park_begin)(uint64_t token);
-  bool (*park_end)(void);
-  void (*mail)(MsMail *mail);
-  void (*teardown)(void);
-  void (*discard_mail)(MsMail *mail);
-  bool (*idle)(int64_t *wait_ns);
-  void (*idle_over)(void);
-  bool (*pending)(void);
-  void (*start_queued)(void);
   bool service;
 } MsSchedHooks;
 

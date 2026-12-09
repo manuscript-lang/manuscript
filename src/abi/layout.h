@@ -30,7 +30,7 @@
 /* Slots per region: the last page holds the cell, so the top slot is left out. */
 #define MS_STACK_SLOTS_PER_REGION ((MS_STACK_REGION - MS_STACK_PAGE) / MS_STACK_SLOT)
 
-_Static_assert(MS_STACK_SLOTS_PER_REGION * MS_STACK_SLOT + MS_STACK_PAGE <= MS_STACK_REGION,
+_Static_assert(MS_STACK_SLOTS_PER_REGION *MS_STACK_SLOT + MS_STACK_PAGE <= MS_STACK_REGION,
                "the slots and the cell page fit one region");
 
 /* ---- isolates ----
@@ -45,10 +45,10 @@ _Static_assert(MS_STACK_SLOTS_PER_REGION * MS_STACK_SLOT + MS_STACK_PAGE <= MS_S
  *
  * A string is two words. The top two bits of the second word are the tag; the rest depends on it (see
  * base/string.h for the full picture). Generated code tests and builds these directly. */
-#define MS_STRING_TAG_OWNED 0u  /* first word: the allocation; bits 0..30: the length */
+#define MS_STRING_TAG_OWNED 0u /* first word: the allocation; bits 0..30: the length */
 #define MS_STRING_TAG_INLINE 1u /* the bytes are the value (up to 15); length in bits 56..59 */
 #define MS_STRING_TAG_STATIC 2u /* first word: bytes that live forever; bits 0..30: the length */
-#define MS_STRING_TAG_VIEW 3u   /* first word: borrowed bytes; bits 0..30: the length */
+#define MS_STRING_TAG_VIEW 3u /* first word: borrowed bytes; bits 0..30: the length */
 /* Flag in the second word of an owned, static or view string: every byte is ASCII (clear means unknown). */
 #define MS_STRING_ASCII_FLAG (UINT64_C(1) << 61)
 

@@ -287,9 +287,7 @@ fn labels_s(l List[String]) String {
 
 fn parse_id_syntax(arg String) Int! {
 	var a = arg.clone()
-	if a.starts_with(
-		"#"
-	) { a = rest_after_hash(arg) }
+	if a.starts_with("#") { a = rest_after_hash(arg) }
 	if a.is_empty() { return error(Error(f"bad issue id '{arg}'")) }
 
 	var v = 0
@@ -422,13 +420,9 @@ fn sort_unique(xs List[String]) List[String] {
 
 fn copy_fields(f Fields) Fields {
 	return Fields(
-		title: f.title.clone(),
-		priority: f.priority,
-		assignee: f.assignee.clone(),
-		points: f.points,
-		due: f.due.clone(),
-		labels: f.labels.clone(),
-		reporter: f.reporter.clone(),
+		title: f.title.clone(), priority: f.priority, assignee: f.assignee.clone(),
+		points: f.points, due: f.due.clone(), labels: f.labels.clone(),
+		reporter: f.reporter.clone()
 	)
 }
 
@@ -510,8 +504,7 @@ fn split_query(text String) QSpec! {
 	while i < filter_end {
 		if i == 0 or is_ws(cs[i - 1]) {
 			if (
-				i + 4 < filter_end
-				and join_range(cs, i, i + 4) == "sort"
+				i + 4 < filter_end and join_range(cs, i, i + 4) == "sort"
 				and is_ws(cs[i + 4])
 			) {
 				sort = join_range(cs, i + 5, filter_end)
@@ -662,12 +655,8 @@ fn var Parser.advance() Void! {
 				ch := self.cs[k]
 
 				if (
-					ch == "\\"
-					and k + 1 < n
-					and (
-						self.cs[k + 1] == "\""
-						or self.cs[k + 1] == "\\"
-					)
+					ch == "\\" and k + 1 < n
+					and (self.cs[k + 1] == "\"" or self.cs[k + 1] == "\\")
 				) {
 					v += self.cs[k + 1]
 					k += 2
@@ -690,9 +679,7 @@ fn var Parser.advance() Void! {
 		} else {
 			var s = k
 			while (
-				k < n
-				and not is_ws(self.cs[k])
-				and self.cs[k] != "("
+				k < n and not is_ws(self.cs[k]) and self.cs[k] != "("
 				and self.cs[k] != ")"
 			) {
 				k += 1
@@ -729,10 +716,7 @@ fn var Parser.advance() Void! {
 fn is_lower_or_us(c String) Bool => is_lower(c) or c == "_"
 
 fn parse_filter(
-	st State,
-	text String,
-	var nodes List[Node],
-	var refs List[String],
+	st State, text String, var nodes List[Node], var refs List[String]
 ) Int! {
 	if text.trim() == "" { return ok(-1) }
 
@@ -806,14 +790,8 @@ fn var Parser.parse_not(st State, var nodes List[Node], var refs List[String]) I
 
 	if self.kind == 5 {
 		idx := build_term(
-			st,
-			self.field,
-			self.opt,
-			self.op,
-			self.value.clone(),
-			self.quoted,
-			nodes,
-			refs,
+			st, self.field, self.opt, self.op, self.value.clone(), self.quoted, nodes,
+			refs
 		)?
 		self.advance()?
 		return ok(idx)
@@ -825,14 +803,8 @@ fn var Parser.parse_not(st State, var nodes List[Node], var refs List[String]) I
 }
 
 fn build_term(
-	st State,
-	fname,
-	opt String,
-	op Int,
-	value String,
-	quoted Bool,
-	var nodes List[Node],
-	var refs List[String],
+	st State, fname, opt String, op Int, value String, quoted Bool,
+	var nodes List[Node], var refs List[String]
 ) Int! {
 	fc := field_code(fname)
 	if fc < 0 { return error(Error(f"query: unknown field '{fname}'")) }
@@ -900,13 +872,11 @@ fn build_term(
 			vals.append(v.clone())
 		} else if fc == 13 {
 			if not (
-				v == "assignee"
-				or v == "due"
-				or v == "points"
-				or v == "labels"
-				or v == "comments"
-				or v == "reporter"
-			) { return error(Error(f"query: bad value '{v}' for field '{fname}'")) }
+				v == "assignee" or v == "due" or v == "points" or v == "labels"
+				or v == "comments" or v == "reporter"
+			) {
+				return error(Error(f"query: bad value '{v}' for field '{fname}'"))
+			}
 
 			vals.append(v.clone())
 		} else {
@@ -1149,10 +1119,7 @@ fn State.select(filter String) List[Int]! {
 }
 
 fn State.run_list(
-	spec QSpec,
-	sort_override String?,
-	limit_override Int?,
-	use_override Bool,
+	spec QSpec, sort_override String?, limit_override Int?, use_override Bool
 ) String! {
 	var idxs = self.select(spec.filter)?
 	var sort_text String? = spec.sort.clone()
@@ -1567,17 +1534,17 @@ fn var State.cmd_view(rest String) String! {
 		if ws.length() != 2 { return error(Error("usage: view delete NAME")) }
 
 		name := ws[1]
-		if self.views.get(
-			name
-		) == null { return error(Error(f"unknown view '{name}'")) }
+		if self.views.get(name) == null {
+			return error(Error(f"unknown view '{name}'"))
+		}
 
 		for m in self.sorted_views() {
 			if m == name { continue }
 
 			refs := view_refs(self, m, self.views.get(m) or "")
-			if refs.contains(
-				name
-			) { return error(Error(f"view '{name}' is used by '{m}'")) }
+			if refs.contains(name) {
+				return error(Error(f"view '{name}' is used by '{m}'"))
+			}
 		}
 
 		self.views.remove(name.clone())
@@ -1927,9 +1894,7 @@ fn parse_workflow(block List[String]) Wf! {
 	var trans = List[Trans]()
 
 	for line in block {
-		if line == "" or line.starts_with(
-			"#"
-		) { continue }
+		if line == "" or line.starts_with("#") { continue }
 
 		if line.starts_with("initial:") {
 			name := rest_after_hash_n(line, 8).trim()
@@ -1979,11 +1944,8 @@ fn parse_workflow(block List[String]) Wf! {
 
 					for g in ws[2].split("+") {
 						if not (
-							g == "assignee"
-							or g == "points"
-							or g == "due"
-							or g == "labels"
-							or g == "reporter"
+							g == "assignee" or g == "points" or g == "due"
+							or g == "labels" or g == "reporter"
 						) {
 							return error(Error(f"workflow: bad guard field '{g}'"))
 						}
@@ -2011,11 +1973,9 @@ fn parse_workflow(block List[String]) Wf! {
 	}
 	for t in trans {
 		if fl[t.src] {
-			return error(
-				Error(
-					f"workflow: '{states[t.src]}' is final and cannot have transitions"
-				)
-			)
+			return error(Error(
+				f"workflow: '{states[t.src]}' is final and cannot have transitions"
+			))
 		}
 	}
 	return ok(Wf(states, fl, initial, trans))

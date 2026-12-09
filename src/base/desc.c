@@ -7,7 +7,7 @@
 #include "base/hash.h"
 #include "base/map.h"
 
-#define BUILTIN_DESC(slot_size, slot_align, slot_kind)                                                       \
+#define BUILTIN_DESC(slot_size, slot_align, slot_kind) \
   { .size = (slot_size), .align = (slot_align), .kind = (slot_kind) }
 
 const MsTypeDesc msrt_desc_int = BUILTIN_DESC(8, 8, MS_KIND_INT);
@@ -19,26 +19,14 @@ const MsTypeDesc msrt_desc_bytes = BUILTIN_DESC(sizeof(MsBytes), 8, MS_KIND_BYTE
 
 static void (*installed_drop)(MsObj *) = NULL; /* set once at start-up, before threads */
 
-void ms_obj_install_drop(void (*drop)(MsObj *)) {
-  installed_drop = drop;
-}
+void ms_obj_install_drop(void (*drop)(MsObj *)) { installed_drop = drop; }
 
 /* Slots hold 8-aligned values (the descriptor says so); these views state it to the compiler. */
-static MsList *slot_list(uint8_t *slot) {
-  return __builtin_assume_aligned(slot, _Alignof(MsList));
-}
-static const MsList *slot_list_const(const uint8_t *slot) {
-  return __builtin_assume_aligned(slot, _Alignof(MsList));
-}
-static MsMap *slot_map(uint8_t *slot) {
-  return __builtin_assume_aligned(slot, _Alignof(MsMap));
-}
-static const MsMap *slot_map_const(const uint8_t *slot) {
-  return __builtin_assume_aligned(slot, _Alignof(MsMap));
-}
-static MsString *slot_string(uint8_t *slot) {
-  return __builtin_assume_aligned(slot, _Alignof(MsString));
-}
+static MsList *slot_list(uint8_t *slot) { return __builtin_assume_aligned(slot, _Alignof(MsList)); }
+static const MsList *slot_list_const(const uint8_t *slot) { return __builtin_assume_aligned(slot, _Alignof(MsList)); }
+static MsMap *slot_map(uint8_t *slot) { return __builtin_assume_aligned(slot, _Alignof(MsMap)); }
+static const MsMap *slot_map_const(const uint8_t *slot) { return __builtin_assume_aligned(slot, _Alignof(MsMap)); }
+static MsString *slot_string(uint8_t *slot) { return __builtin_assume_aligned(slot, _Alignof(MsString)); }
 static const MsString *slot_string_const(const uint8_t *slot) {
   return __builtin_assume_aligned(slot, _Alignof(MsString));
 }
@@ -51,20 +39,17 @@ static MsObj *load_object(const uint8_t *slot) {
 
 bool ms_desc_is_plain(const MsTypeDesc *desc) {
   switch ((MsKind)desc->kind) {
-  case MS_KIND_INT:
-  case MS_KIND_FLOAT:
-  case MS_KIND_BOOL:
-  case MS_KIND_POD:
-    return true;
-  case MS_KIND_CUSTOM:
-    return desc->drop == NULL && desc->copy == NULL;
-  case MS_KIND_STRING:
-  case MS_KIND_BYTES:
-  case MS_KIND_SHARED:
-  case MS_KIND_LIST:
-  case MS_KIND_MAP:
-  case MS_KIND_SET:
-    return false;
+    case MS_KIND_INT:
+    case MS_KIND_FLOAT:
+    case MS_KIND_BOOL:
+    case MS_KIND_POD: return true;
+    case MS_KIND_CUSTOM: return desc->drop == NULL && desc->copy == NULL;
+    case MS_KIND_STRING:
+    case MS_KIND_BYTES:
+    case MS_KIND_SHARED:
+    case MS_KIND_LIST:
+    case MS_KIND_MAP:
+    case MS_KIND_SET: return false;
   }
   return false;
 }
@@ -75,20 +60,17 @@ bool ms_desc_drop_is_noop(const MsTypeDesc *desc) {
 
 bool ms_desc_hashable(const MsTypeDesc *desc) {
   switch ((MsKind)desc->kind) {
-  case MS_KIND_FLOAT:
-  case MS_KIND_LIST:
-  case MS_KIND_MAP:
-  case MS_KIND_SET:
-    return false;
-  case MS_KIND_CUSTOM:
-    return desc->hash != NULL;
-  case MS_KIND_INT:
-  case MS_KIND_BOOL:
-  case MS_KIND_STRING:
-  case MS_KIND_BYTES:
-  case MS_KIND_SHARED:
-  case MS_KIND_POD:
-    return true;
+    case MS_KIND_FLOAT:
+    case MS_KIND_LIST:
+    case MS_KIND_MAP:
+    case MS_KIND_SET: return false;
+    case MS_KIND_CUSTOM: return desc->hash != NULL;
+    case MS_KIND_INT:
+    case MS_KIND_BOOL:
+    case MS_KIND_STRING:
+    case MS_KIND_BYTES:
+    case MS_KIND_SHARED:
+    case MS_KIND_POD: return true;
   }
   return false;
 }
@@ -108,34 +90,21 @@ static void drop_object(MsObj *object) {
 
 void ms_slot_drop_owned(const MsTypeDesc *desc, uint8_t *slot) {
   switch ((MsKind)desc->kind) {
-  case MS_KIND_INT:
-  case MS_KIND_FLOAT:
-  case MS_KIND_BOOL:
-  case MS_KIND_POD:
-    return;
-  case MS_KIND_STRING:
-    ms_string_release(slot_string(slot));
-    return;
-  case MS_KIND_SHARED:
-    drop_object(load_object(slot));
-    return;
-  case MS_KIND_BYTES:
-    ms_list_free(slot_list(slot));
-    return;
-  case MS_KIND_LIST:
-    ms_list_drop_desc(slot_list(slot), desc->inner0);
-    return;
-  case MS_KIND_MAP:
-    ms_map_drop(slot_map(slot), desc->inner0, desc->inner1);
-    return;
-  case MS_KIND_SET:
-    ms_map_drop(slot_map(slot), desc->inner0, NULL);
-    return;
-  case MS_KIND_CUSTOM:
-    if (desc->drop != NULL) {
-      desc->drop(slot);
-    }
-    return;
+    case MS_KIND_INT:
+    case MS_KIND_FLOAT:
+    case MS_KIND_BOOL:
+    case MS_KIND_POD: return;
+    case MS_KIND_STRING: ms_string_release(slot_string(slot)); return;
+    case MS_KIND_SHARED: drop_object(load_object(slot)); return;
+    case MS_KIND_BYTES: ms_list_free(slot_list(slot)); return;
+    case MS_KIND_LIST: ms_list_drop_desc(slot_list(slot), desc->inner0); return;
+    case MS_KIND_MAP: ms_map_drop(slot_map(slot), desc->inner0, desc->inner1); return;
+    case MS_KIND_SET: ms_map_drop(slot_map(slot), desc->inner0, NULL); return;
+    case MS_KIND_CUSTOM:
+      if (desc->drop != NULL) {
+        desc->drop(slot);
+      }
+      return;
   }
 }
 
@@ -154,37 +123,23 @@ static void copy_shared(const uint8_t *src, uint8_t *dst) {
 
 void ms_slot_copy_general(const MsTypeDesc *desc, const uint8_t *src, uint8_t *dst) {
   switch ((MsKind)desc->kind) {
-  case MS_KIND_INT:
-  case MS_KIND_FLOAT:
-  case MS_KIND_BOOL:
-  case MS_KIND_POD:
-    __builtin_memcpy(dst, src, desc->size);
-    return;
-  case MS_KIND_STRING:
-    *slot_string(dst) = ms_string_clone(slot_string_const(src));
-    return;
-  case MS_KIND_SHARED:
-    copy_shared(src, dst);
-    return;
-  case MS_KIND_BYTES:
-    *slot_list(dst) = ms_bytes_from_span(ms_bytes_span(slot_list_const(src)));
-    return;
-  case MS_KIND_LIST:
-    ms_list_clone_desc(slot_list_const(src), desc->inner0, slot_list(dst));
-    return;
-  case MS_KIND_MAP:
-    ms_map_clone(slot_map_const(src), desc->inner0, desc->inner1, slot_map(dst));
-    return;
-  case MS_KIND_SET:
-    ms_map_clone(slot_map_const(src), desc->inner0, NULL, slot_map(dst));
-    return;
-  case MS_KIND_CUSTOM:
-    if (desc->copy != NULL) {
-      desc->copy(src, dst);
-    } else {
-      __builtin_memcpy(dst, src, desc->size);
-    }
-    return;
+    case MS_KIND_INT:
+    case MS_KIND_FLOAT:
+    case MS_KIND_BOOL:
+    case MS_KIND_POD: __builtin_memcpy(dst, src, desc->size); return;
+    case MS_KIND_STRING: *slot_string(dst) = ms_string_clone(slot_string_const(src)); return;
+    case MS_KIND_SHARED: copy_shared(src, dst); return;
+    case MS_KIND_BYTES: *slot_list(dst) = ms_bytes_from_span(ms_bytes_span(slot_list_const(src))); return;
+    case MS_KIND_LIST: ms_list_clone_desc(slot_list_const(src), desc->inner0, slot_list(dst)); return;
+    case MS_KIND_MAP: ms_map_clone(slot_map_const(src), desc->inner0, desc->inner1, slot_map(dst)); return;
+    case MS_KIND_SET: ms_map_clone(slot_map_const(src), desc->inner0, NULL, slot_map(dst)); return;
+    case MS_KIND_CUSTOM:
+      if (desc->copy != NULL) {
+        desc->copy(src, dst);
+      } else {
+        __builtin_memcpy(dst, src, desc->size);
+      }
+      return;
   }
 }
 
@@ -225,36 +180,24 @@ static bool override_or_bytes_equal(const MsTypeDesc *desc, const uint8_t *a, co
 
 bool ms_slot_equal(const MsTypeDesc *desc, const uint8_t *a, const uint8_t *b) {
   switch ((MsKind)desc->kind) {
-  case MS_KIND_INT:
-    return ms_load64(a) == ms_load64(b);
-  case MS_KIND_FLOAT:
-    return float_equal(desc, a, b);
-  case MS_KIND_BOOL:
-    return *a == *b;
-  case MS_KIND_STRING:
-    return ms_string_equal(slot_string_const(a), slot_string_const(b));
-  case MS_KIND_BYTES:
-    return ms_span_equal(ms_bytes_span(slot_list_const(a)), ms_bytes_span(slot_list_const(b)));
-  case MS_KIND_SHARED:
-    return shared_equal(desc, a, b);
-  case MS_KIND_POD:
-  case MS_KIND_CUSTOM:
-    return override_or_bytes_equal(desc, a, b);
-  case MS_KIND_LIST:
-    return ms_list_equal_desc(slot_list_const(a), slot_list_const(b), desc->inner0);
-  case MS_KIND_MAP:
-    return ms_map_equal(slot_map_const(a), slot_map_const(b), desc->inner0, desc->inner1);
-  case MS_KIND_SET:
-    return ms_map_equal(slot_map_const(a), slot_map_const(b), desc->inner0, NULL);
+    case MS_KIND_INT: return ms_load64(a) == ms_load64(b);
+    case MS_KIND_FLOAT: return float_equal(desc, a, b);
+    case MS_KIND_BOOL: return *a == *b;
+    case MS_KIND_STRING: return ms_string_equal(slot_string_const(a), slot_string_const(b));
+    case MS_KIND_BYTES: return ms_span_equal(ms_bytes_span(slot_list_const(a)), ms_bytes_span(slot_list_const(b)));
+    case MS_KIND_SHARED: return shared_equal(desc, a, b);
+    case MS_KIND_POD:
+    case MS_KIND_CUSTOM: return override_or_bytes_equal(desc, a, b);
+    case MS_KIND_LIST: return ms_list_equal_desc(slot_list_const(a), slot_list_const(b), desc->inner0);
+    case MS_KIND_MAP: return ms_map_equal(slot_map_const(a), slot_map_const(b), desc->inner0, desc->inner1);
+    case MS_KIND_SET: return ms_map_equal(slot_map_const(a), slot_map_const(b), desc->inner0, NULL);
   }
   return false;
 }
 
 /* ---- hash ---- */
 
-static MS_NORETURN void not_hashable(void) {
-  ms_fatal(MS_FATAL_INVARIANT, "type is not hashable");
-}
+static MS_NORETURN void not_hashable(void) { ms_fatal(MS_FATAL_INVARIANT, "type is not hashable"); }
 
 static uint64_t shared_hash(const MsTypeDesc *desc, const uint8_t *slot) {
   const uint64_t word = ms_load64(slot);
@@ -277,24 +220,17 @@ static uint64_t pod_or_custom_hash(const MsTypeDesc *desc, const uint8_t *slot) 
 
 uint64_t ms_slot_hash(const MsTypeDesc *desc, const uint8_t *slot) {
   switch ((MsKind)desc->kind) {
-  case MS_KIND_INT:
-    return ms_hash_int(ms_load64(slot));
-  case MS_KIND_BOOL:
-    return ms_hash_mix((uint64_t)*slot + 1);
-  case MS_KIND_STRING:
-    return ms_string_hash(slot_string_const(slot));
-  case MS_KIND_BYTES:
-    return ms_hash_span(ms_bytes_span(slot_list_const(slot)));
-  case MS_KIND_SHARED:
-    return shared_hash(desc, slot);
-  case MS_KIND_POD:
-  case MS_KIND_CUSTOM:
-    return pod_or_custom_hash(desc, slot);
-  case MS_KIND_FLOAT:
-  case MS_KIND_LIST:
-  case MS_KIND_MAP:
-  case MS_KIND_SET:
-    not_hashable();
+    case MS_KIND_INT: return ms_hash_int(ms_load64(slot));
+    case MS_KIND_BOOL: return ms_hash_mix((uint64_t)*slot + 1);
+    case MS_KIND_STRING: return ms_string_hash(slot_string_const(slot));
+    case MS_KIND_BYTES: return ms_hash_span(ms_bytes_span(slot_list_const(slot)));
+    case MS_KIND_SHARED: return shared_hash(desc, slot);
+    case MS_KIND_POD:
+    case MS_KIND_CUSTOM: return pod_or_custom_hash(desc, slot);
+    case MS_KIND_FLOAT:
+    case MS_KIND_LIST:
+    case MS_KIND_MAP:
+    case MS_KIND_SET: not_hashable();
   }
   not_hashable();
 }
@@ -332,14 +268,11 @@ void ms_list_clone_desc(const MsList *source, const MsTypeDesc *element, MsList 
 /* Whether equal elements are equal bytes, so a list of them compares with one memcmp. */
 static bool elements_compare_as_bytes(const MsTypeDesc *element) {
   switch ((MsKind)element->kind) {
-  case MS_KIND_INT:
-  case MS_KIND_BOOL:
-    return true;
-  case MS_KIND_POD:
-  case MS_KIND_CUSTOM:
-    return element->eq == NULL;
-  default:
-    return false;
+    case MS_KIND_INT:
+    case MS_KIND_BOOL: return true;
+    case MS_KIND_POD:
+    case MS_KIND_CUSTOM: return element->eq == NULL;
+    default: return false;
   }
 }
 

@@ -14,8 +14,7 @@ fn change_file(path String, locked Bool) Void {
 	if info.is_error() { return }
 
 	executable := (
-		info.get().permissions % 2 == 1
-		or info.get().permissions / 8 % 2 == 1
+		info.get().permissions % 2 == 1 or info.get().permissions / 8 % 2 == 1
 		or info.get().permissions / 64 % 2 == 1
 	)
 	mode := if executable {

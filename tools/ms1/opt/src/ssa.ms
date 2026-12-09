@@ -52,7 +52,9 @@ fn promotable(f MirFunc) List[Bool] {
 			// A slot takes a value of another type as it is stored or loaded; a value
 			// cannot, so such a local stays a slot.
 			if op == MOP_LOCAL_LOAD and f.a[i].to_int() < n {
-				if f.tys[i] != f.local_types[f.a[i].to_int()] { ok[f.a[i].to_int()] = false }
+				if f.tys[i] != f.local_types[f.a[i].to_int()] {
+					ok[f.a[i].to_int()] = false
+				}
 			}
 			if op == MOP_LOCAL_STORE and f.a[i].to_int() < n and f.b[i] != MIR_NONE {
 				if f.tys[f.b[i].to_int()] != f.local_types[f.a[i].to_int()] {
@@ -115,9 +117,7 @@ fn frontiers(preds List[List[Int]], idom List[Int]) List[List[Int]] {
 			var runner = p
 
 			while runner != idom[b] {
-				if not df[runner].contains(
-					b
-				) { df[runner].append(b) }
+				if not df[runner].contains(b) { df[runner].append(b) }
 				runner = idom[runner]
 			}
 		}
@@ -129,10 +129,7 @@ fn frontiers(preds List[List[Int]], idom List[Int]) List[List[Int]] {
 // The value a local has before anything stored it: zero of its type, made once at the
 // head of the entry block.
 fn zero_of(
-	var f MirFunc,
-	var zeros Map[UInt32, UInt32],
-	var made List[UInt32],
-	ty UInt32,
+	var f MirFunc, var zeros Map[UInt32, UInt32], var made List[UInt32], ty UInt32
 ) UInt32 {
 	known := zeros.get(ty)
 	if known != null { return known }
@@ -159,9 +156,7 @@ fn zero_of(
 fn isolate_entry(var f MirFunc) Void {
 	var looped = false
 	for blk in f.blocks {
-		if term_targets(f, blk.term).contains(
-			0
-		) { looped = true }
+		if term_targets(f, blk.term).contains(0) { looped = true }
 	}
 	if not looped { return }
 
@@ -206,9 +201,7 @@ export fn promote_locals(var f MirFunc) Void {
 		if not ok[l] or not uses.crosses[l] { continue }
 
 		var work = uses.stores[l].clone()
-		if l < f.param_count.to_int() and not work.contains(
-			0
-		) { work.append(0) }
+		if l < f.param_count.to_int() and not work.contains(0) { work.append(0) }
 
 		var placed = Set[Int]()
 		var head = 0
@@ -233,15 +226,9 @@ export fn promote_locals(var f MirFunc) Void {
 
 		for k in 0..phi_locals[b].length() {
 			id := f.emit(
-				b.to_uint32() or 0,
-				MOP_BLOCK_PARAM,
-				f.local_types[phi_locals[b][k]],
-				(
-					block_param_count(f, b.to_uint32() or 0)
-					+ k
-				).to_uint32() or 0,
-				0,
-				span_none(),
+				b.to_uint32() or 0, MOP_BLOCK_PARAM, f.local_types[phi_locals[b][k]],
+				(block_param_count(f, b.to_uint32() or 0) + k).to_uint32() or 0, 0,
+				span_none()
 			)
 			phi_val[b].append(id)
 			void f.blocks[b].insts.pop()
@@ -254,12 +241,8 @@ export fn promote_locals(var f MirFunc) Void {
 
 // One walk down the dominator tree, with the value each local has at that point.
 fn rename(
-	var f MirFunc,
-	ok List[Bool],
-	idom,
-	order List[Int],
-	phi_locals List[List[Int]],
-	phi_val List[List[UInt32]],
+	var f MirFunc, ok List[Bool], idom, order List[Int], phi_locals List[List[Int]],
+	phi_val List[List[UInt32]]
 ) Void {
 	n := f.local_types.length()
 	nb := f.blocks.length()
@@ -278,12 +261,7 @@ fn rename(
 		if l >= n or not ok[l] { continue }
 
 		id := f.emit(
-			0,
-			MOP_LOCAL_LOAD,
-			f.local_types[l],
-			l.to_uint32() or 0,
-			0,
-			span_none(),
+			0, MOP_LOCAL_LOAD, f.local_types[l], l.to_uint32() or 0, 0, span_none()
 		)
 		void f.blocks[0].insts.pop()
 		entry_loads.append(id)
@@ -321,8 +299,7 @@ fn rename(
 			i := id.to_int()
 			op := f.ops[i]
 			is_local := (
-				(op == MOP_LOCAL_LOAD or op == MOP_LOCAL_STORE)
-				and f.a[i].to_int() < n
+				(op == MOP_LOCAL_LOAD or op == MOP_LOCAL_STORE) and f.a[i].to_int() < n
 			)
 
 			if not is_local or not ok[f.a[i].to_int()] {
@@ -527,9 +504,7 @@ fn prune_pass(var f MirFunc) Bool {
 			pid := f.blocks[b].insts[k]
 			args := incoming[b].map(
 				edge => edge_args_of(
-					f,
-					edge[0].to_uint32() or 0,
-					edge[1],
+					f, edge[0].to_uint32() or 0, edge[1]
 				)[k]
 			)
 			own := args.filter(v => v == pid).length()
@@ -540,8 +515,7 @@ fn prune_pass(var f MirFunc) Bool {
 			if uses[pid.to_int()] - own == 0 {
 				changed = true
 			} else if (
-				same
-				and others.length() == args.length() - own
+				same and others.length() == args.length() - own
 				and not others.is_empty()
 			) {
 				subst[pid.to_int()] = first
@@ -569,9 +543,7 @@ fn remove_param(var f MirFunc, b, k Int, edges List[List[Int]]) Void {
 		term := edge[0].to_uint32() or 0
 		args := edge_args_of(f, term, edge[1])
 		f.set_edge_args(
-			term,
-			edge[1],
-			(0..args.length()).filter(j => j != k).map(j => args[j]),
+			term, edge[1], (0..args.length()).filter(j => j != k).map(j => args[j])
 		)
 	}
 

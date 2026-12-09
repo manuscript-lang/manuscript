@@ -26,23 +26,12 @@ fn test_checker() Checker {
 
 fn add_method(var cx Checker, name String, recv, ret UInt32) UInt32 {
 	fid := cx.hir.funcs.length().to_uint32() or 0
-	cx.hir.funcs.append(
-		HirFunc(
-			id: fid,
-			name: name.clone(),
-			exported: false,
-			is_extern: false,
-			purity: PURITY_TOTAL,
-			param_names: ["self"],
-			param_types: [recv],
-			ret_type: ret,
-			body: 0,
-			local_names: ["self"],
-			local_types: [recv],
-			local_mut: [false],
-			span: Span(0, 0, 0),
-		)
-	)
+	cx.hir.funcs.append(HirFunc(
+		id: fid, name: name.clone(), exported: false, is_extern: false,
+		purity: PURITY_TOTAL, param_names: ["self"], param_types: [recv], ret_type: ret,
+		body: 0, local_names: ["self"], local_types: [recv], local_mut: [false],
+		span: Span(0, 0, 0)
+	))
 	cx.body_nodes.append(AST_NONE)
 	cx.body_mod_ids.append(0)
 	cx.fn_decl_nodes.append(AST_NONE)

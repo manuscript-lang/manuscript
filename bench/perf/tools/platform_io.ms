@@ -157,8 +157,7 @@ fn run_all(n Int) Void! {
 	write_file(f"{work}/echo.ms", ECHO).wait()?
 
 	built := capture(
-		ms_binary(),
-		["build", f"{work}/echo.ms", "-o", f"{work}/echo{exe()}"],
+		ms_binary(), ["build", f"{work}/echo.ms", "-o", f"{work}/echo{exe()}"]
 	)
 
 	if built.ok and built.code == 0 {

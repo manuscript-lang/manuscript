@@ -36,8 +36,7 @@ test "a bad Content-Length fails the reader" {
 test "a request before initialize is refused, shutdown then exit ends with 0" {
 	var server = server_new("1.0")
 	early := server.handle(
-		"{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"textDocument/hover\"}",
-		null,
+		"{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"textDocument/hover\"}", null
 	)
 	expect_equal(
 		early.messages[0],
@@ -45,8 +44,7 @@ test "a request before initialize is refused, shutdown then exit ends with 0" {
 	)?
 
 	init := server.handle(
-		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}",
-		null,
+		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}", null
 	)
 	expect_true(
 		init.messages[0].contains(
@@ -55,13 +53,11 @@ test "a request before initialize is refused, shutdown then exit ends with 0" {
 	)?
 
 	down := server.handle(
-		"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"shutdown\"}",
-		null,
+		"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"shutdown\"}", null
 	)
 	expect_equal(down.messages[0], "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":null}")?
 	expect_equal(
-		server.handle("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}", null).status,
-		0,
+		server.handle("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}", null).status, 0
 	)?
 }
 
@@ -70,8 +66,7 @@ test "exit before shutdown ends with 1; unknown methods and bad JSON get errors"
 	void server.handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}", null)
 
 	unknown := server.handle(
-		"{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"method\":\"nope\"}",
-		null,
+		"{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"method\":\"nope\"}", null
 	)
 	expect_equal(
 		unknown.messages[0],
@@ -81,8 +76,7 @@ test "exit before shutdown ends with 1; unknown methods and bad JSON get errors"
 	bad := server.handle("{", null)
 	expect_true(bad.messages[0].contains("-32700"))?
 	expect_equal(
-		server.handle("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}", null).status,
-		1,
+		server.handle("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}", null).status, 1
 	)?
 }
 
@@ -93,8 +87,7 @@ test "didChange re-analyzes dependents and skips unrelated open documents" {
 	other_path := join([root.clone(), "other.ms"])
 	write_file(lib_path.clone(), "export fn val() Int => 1\n").wait()?
 	write_file(
-		app_path.clone(),
-		"import val from \"./lib.ms\"\nfn main() Int => val()\n",
+		app_path.clone(), "import val from \"./lib.ms\"\nfn main() Int => val()\n"
 	).wait()?
 	write_file(other_path.clone(), "fn alone() Int => 2\n").wait()?
 
@@ -106,8 +99,7 @@ test "didChange re-analyzes dependents and skips unrelated open documents" {
 	other_uri := path_to_uri(other_canon)
 	var server = server_new("1.0")
 	void server.handle(
-		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}",
-		null,
+		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}", null
 	)
 
 	// Open all three files cleanly.
@@ -156,11 +148,7 @@ test "didChange re-analyzes dependents and skips unrelated open documents" {
 	var saw_other = false
 
 	for msg in changed.messages {
-		if msg.contains(
-			app_uri
-		) and msg.contains(
-			"String"
-		) { saw_app_err = true }
+		if msg.contains(app_uri) and msg.contains("String") { saw_app_err = true }
 		if msg.contains(other_uri) { saw_other = true }
 	}
 
@@ -192,9 +180,7 @@ test "didChange re-analyzes dependents and skips unrelated open documents" {
 		if msg.contains(app_uri) and msg.contains("\"diagnostics\":[]") {
 			app_cleared = true
 		}
-		if msg.contains(
-			other_uri
-		) { saw_other_on_close = true }
+		if msg.contains(other_uri) { saw_other_on_close = true }
 	}
 
 	expect_true(app_cleared)?

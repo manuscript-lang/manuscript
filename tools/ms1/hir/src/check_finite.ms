@@ -145,7 +145,7 @@ fn reference_shape(ast Ast, node UInt32, scope ModuleScope, owner Owner) Shape {
 			"|",
 			[
 				shape_of(ast, ast.extra[ex], scope, owner),
-				shape_of(ast, ast.extra[ex + 1], scope, owner),
+				shape_of(ast, ast.extra[ex + 1], scope, owner)
 			],
 		)
 	}
@@ -170,9 +170,7 @@ fn reference_shape(ast Ast, node UInt32, scope ModuleScope, owner Owner) Shape {
 }
 
 fn head_of(name String, scope ModuleScope, owner Owner) String {
-	if owner.params.contains(
-		name
-	) { return f"param:{owner.key}.{name}" }
+	if owner.params.contains(name) { return f"param:{owner.key}.{name}" }
 
 	sid := scope.structs.get(name)
 	if sid != null { return f"S{sid}" }
@@ -222,12 +220,8 @@ fn substitute(shape Shape, owner Owner, with List[Shape]) Shape {
 
 // A mention for every declaration `shape` names, nested arguments included.
 fn collect(
-	var walk Walk,
-	owner Int,
-	shape Shape,
-	pos Span,
-	member String,
-	by_key Map[String, Int],
+	var walk Walk, owner Int, shape Shape, pos Span, member String,
+	by_key Map[String, Int]
 ) Void {
 	at := by_key.get(shape.head)
 	if at != null {
@@ -246,13 +240,8 @@ fn name_span(file, start UInt32, name String) Span {
 }
 
 fn collect_fields(
-	var walk Walk,
-	owner Int,
-	ast Ast,
-	decl UInt32,
-	scope ModuleScope,
-	file UInt32,
-	by_key Map[String, Int],
+	var walk Walk, owner Int, ast Ast, decl UInt32, scope ModuleScope, file UInt32,
+	by_key Map[String, Int]
 ) Void {
 	ex := ast.rhs(decl).to_int()
 	count := ast.extra[ex + 1].to_int()
@@ -268,13 +257,8 @@ fn collect_fields(
 }
 
 fn collect_cases(
-	var walk Walk,
-	owner Int,
-	ast Ast,
-	decl UInt32,
-	scope ModuleScope,
-	file UInt32,
-	by_key Map[String, Int],
+	var walk Walk, owner Int, ast Ast, decl UInt32, scope ModuleScope, file UInt32,
+	by_key Map[String, Int]
 ) Void {
 	ex := ast.rhs(decl).to_int()
 	cases := ast.extra[ex + 1].to_int()
@@ -307,12 +291,8 @@ fn collect_cases(
 }
 
 fn collect_operations(
-	var walk Walk,
-	owner Int,
-	ast Ast,
-	decl UInt32,
-	scope ModuleScope,
-	by_key Map[String, Int],
+	var walk Walk, owner Int, ast Ast, decl UInt32, scope ModuleScope,
+	by_key Map[String, Int]
 ) Void {
 	ex := ast.rhs(decl).to_int()
 	count := ast.extra[ex + 1].to_int()
@@ -330,10 +310,7 @@ fn collect_operations(
 
 		for p in 0..pcount {
 			written := shape_of(
-				ast,
-				read_fn_param_type_node(ast, mex, pcount, p),
-				scope,
-				written_in,
+				ast, read_fn_param_type_node(ast, mex, pcount, p), scope, written_in
 			)
 			collect(walk, owner, written, pos.clone(), member, by_key)
 		}
@@ -430,9 +407,7 @@ fn visit(var walk Walk, id Int, args List[Shape]) Void {
 
 fn key_of(ast Ast, decl UInt32, scope ModuleScope) String {
 	name := ast.strings.get(ast.lhs(decl)).clone()
-	if ast.tag(
-		decl
-	) == NK_ENUM_DECL { return f"E{scope.enums.get(name) or 0}" }
+	if ast.tag(decl) == NK_ENUM_DECL { return f"E{scope.enums.get(name) or 0}" }
 
 	return f"S{scope.structs.get(name) or 0}"
 }
@@ -440,9 +415,7 @@ fn key_of(ast Ast, decl UInt32, scope ModuleScope) String {
 // Checks the declarations of the user modules (`user[m]`) `asts[m]`, whose names
 // `scopes[m]` give, and reports each mention that makes a recursive application grow.
 export fn check_finite_types(
-	asts List[Ast],
-	scopes List[ModuleScope],
-	user List[Bool],
+	asts List[Ast], scopes List[ModuleScope], user List[Bool]
 ) FiniteReport {
 	var walk = Walk(nodes: [])
 	var by_key = Map[String, Int]()
@@ -464,14 +437,11 @@ export fn check_finite_types(
 			by_key[key.clone()] = walk.nodes.length()
 
 			sid := scopes[m].structs.get(ast.strings.get(ast.lhs(decl))) or 0
-			walk.nodes.append(
-				Node(
-					key.clone(),
-					ast.strings.get(ast.lhs(decl)).clone(),
-					ast.type_params(decl),
-					struct_id: if tag == NK_ENUM_DECL { -1 } else { sid.to_int() },
-				)
-			)
+			walk.nodes.append(Node(
+				key.clone(), ast.strings.get(ast.lhs(decl)).clone(),
+				ast.type_params(decl),
+				struct_id: if tag == NK_ENUM_DECL { -1 } else { sid.to_int() }
+			))
 		}
 	}
 
@@ -558,11 +528,8 @@ fn unify_shape(pattern, actual Shape, owner Owner, var bound Map[String, Shape])
 }
 
 fn expr_shape(
-	ast Ast,
-	expr UInt32,
-	env Map[String, Shape],
-	sigs List[GenericSig],
-	by_name Map[String, Int],
+	ast Ast, expr UInt32, env Map[String, Shape], sigs List[GenericSig],
+	by_name Map[String, Int]
 ) Shape {
 	if expr == AST_NONE { return Shape("", []) }
 
@@ -602,12 +569,7 @@ fn expr_shape(
 		if idx != null {
 			sig := sigs[idx]
 			inferred := infer_call_shapes(
-				ast,
-				ast.rhs(expr).to_int(),
-				sig,
-				env,
-				sigs,
-				by_name,
+				ast, ast.rhs(expr).to_int(), sig, env, sigs, by_name
 			)
 			if inferred != null { return Shape(sig.owner.key.clone(), inferred) }
 		}
@@ -617,12 +579,8 @@ fn expr_shape(
 }
 
 fn infer_call_shapes(
-	ast Ast,
-	ex Int,
-	sig GenericSig,
-	env Map[String, Shape],
-	sigs List[GenericSig],
-	by_name Map[String, Int],
+	ast Ast, ex Int, sig GenericSig, env Map[String, Shape], sigs List[GenericSig],
+	by_name Map[String, Int]
 ) List[Shape]? {
 	argc := ast.extra[ex].to_int()
 	var bound = Map[String, Shape]()
@@ -660,15 +618,8 @@ fn infer_call_shapes(
 }
 
 fn scan_expr_mentions(
-	var walk Walk,
-	owner_id Int,
-	owner Owner,
-	ast Ast,
-	expr UInt32,
-	scope ModuleScope,
-	var env Map[String, Shape],
-	sigs List[GenericSig],
-	by_name Map[String, Int],
+	var walk Walk, owner_id Int, owner Owner, ast Ast, expr UInt32, scope ModuleScope,
+	var env Map[String, Shape], sigs List[GenericSig], by_name Map[String, Int]
 ) Void {
 	if expr == AST_NONE { return }
 
@@ -679,15 +630,7 @@ fn scan_expr_mentions(
 		cnt := ast.rhs(expr).to_int()
 		for k in 0..cnt {
 			scan_expr_mentions(
-				walk,
-				owner_id,
-				owner,
-				ast,
-				ast.extra[ex + k],
-				scope,
-				env,
-				sigs,
-				by_name,
+				walk, owner_id, owner, ast, ast.extra[ex + k], scope, env, sigs, by_name
 			)
 		}
 		return
@@ -717,30 +660,14 @@ fn scan_expr_mentions(
 
 	if (tag == NK_RETURN or tag == NK_EXPR_STMT or tag == NK_VOID_STMT or tag == NK_TRY) {
 		scan_expr_mentions(
-			walk,
-			owner_id,
-			owner,
-			ast,
-			ast.lhs(expr),
-			scope,
-			env,
-			sigs,
-			by_name,
+			walk, owner_id, owner, ast, ast.lhs(expr), scope, env, sigs, by_name
 		)
 		return
 	}
 
 	if tag == NK_UNARY or tag == NK_NAMED_ARG {
 		scan_expr_mentions(
-			walk,
-			owner_id,
-			owner,
-			ast,
-			ast.rhs(expr),
-			scope,
-			env,
-			sigs,
-			by_name,
+			walk, owner_id, owner, ast, ast.rhs(expr), scope, env, sigs, by_name
 		)
 		return
 	}
@@ -748,26 +675,10 @@ fn scan_expr_mentions(
 	if tag == NK_BINARY {
 		ex := ast.rhs(expr).to_int()
 		scan_expr_mentions(
-			walk,
-			owner_id,
-			owner,
-			ast,
-			ast.extra[ex],
-			scope,
-			env,
-			sigs,
-			by_name,
+			walk, owner_id, owner, ast, ast.extra[ex], scope, env, sigs, by_name
 		)
 		scan_expr_mentions(
-			walk,
-			owner_id,
-			owner,
-			ast,
-			ast.extra[ex + 1],
-			scope,
-			env,
-			sigs,
-			by_name,
+			walk, owner_id, owner, ast, ast.extra[ex + 1], scope, env, sigs, by_name
 		)
 		return
 	}
@@ -778,129 +689,54 @@ fn scan_expr_mentions(
 			idx := by_name.get(cname)
 
 			if idx != null {
-				walk.nodes[owner_id].mentions.append(
-					Mention(
-						sigs[idx].node_id,
-						[
-							expr_type_shape(
-								ast,
-								ast.rhs(expr),
-								scope,
-								owner,
-							)
-						],
-						ast.span(expr).clone(),
-						"",
-						true,
-					)
-				)
+				walk.nodes[owner_id].mentions.append(Mention(
+					sigs[idx].node_id,
+					[expr_type_shape(ast, ast.rhs(expr), scope, owner)],
+					ast.span(expr).clone(), "", true
+				))
 				return
 			}
 		}
 
 		if tag != NK_ASSIGN {
 			scan_expr_mentions(
-				walk,
-				owner_id,
-				owner,
-				ast,
-				ast.lhs(expr),
-				scope,
-				env,
-				sigs,
-				by_name,
+				walk, owner_id, owner, ast, ast.lhs(expr), scope, env, sigs, by_name
 			)
 		}
 		scan_expr_mentions(
-			walk,
-			owner_id,
-			owner,
-			ast,
-			ast.rhs(expr),
-			scope,
-			env,
-			sigs,
-			by_name,
+			walk, owner_id, owner, ast, ast.rhs(expr), scope, env, sigs, by_name
 		)
 		return
 	}
 
 	if tag == NK_MEMBER {
 		scan_expr_mentions(
-			walk,
-			owner_id,
-			owner,
-			ast,
-			ast.lhs(expr),
-			scope,
-			env,
-			sigs,
-			by_name,
+			walk, owner_id, owner, ast, ast.lhs(expr), scope, env, sigs, by_name
 		)
 		return
 	}
 
 	if tag == NK_IF {
 		scan_expr_mentions(
-			walk,
-			owner_id,
-			owner,
-			ast,
-			ast.lhs(expr),
-			scope,
-			env,
-			sigs,
-			by_name,
+			walk, owner_id, owner, ast, ast.lhs(expr), scope, env, sigs, by_name
 		)
 
 		ex := ast.rhs(expr).to_int()
 		scan_expr_mentions(
-			walk,
-			owner_id,
-			owner,
-			ast,
-			ast.extra[ex],
-			scope,
-			env,
-			sigs,
-			by_name,
+			walk, owner_id, owner, ast, ast.extra[ex], scope, env, sigs, by_name
 		)
 		scan_expr_mentions(
-			walk,
-			owner_id,
-			owner,
-			ast,
-			ast.extra[ex + 1],
-			scope,
-			env,
-			sigs,
-			by_name,
+			walk, owner_id, owner, ast, ast.extra[ex + 1], scope, env, sigs, by_name
 		)
 		return
 	}
 
 	if tag == NK_WHILE {
 		scan_expr_mentions(
-			walk,
-			owner_id,
-			owner,
-			ast,
-			ast.lhs(expr),
-			scope,
-			env,
-			sigs,
-			by_name,
+			walk, owner_id, owner, ast, ast.lhs(expr), scope, env, sigs, by_name
 		)
 		scan_expr_mentions(
-			walk,
-			owner_id,
-			owner,
-			ast,
-			ast.rhs(expr),
-			scope,
-			env,
-			sigs,
-			by_name,
+			walk, owner_id, owner, ast, ast.rhs(expr), scope, env, sigs, by_name
 		)
 		return
 	}
@@ -908,56 +744,25 @@ fn scan_expr_mentions(
 	if tag == NK_FOR {
 		ex := ast.rhs(expr).to_int()
 		scan_expr_mentions(
-			walk,
-			owner_id,
-			owner,
-			ast,
-			ast.extra[ex],
-			scope,
-			env,
-			sigs,
-			by_name,
+			walk, owner_id, owner, ast, ast.extra[ex], scope, env, sigs, by_name
 		)
 		scan_expr_mentions(
-			walk,
-			owner_id,
-			owner,
-			ast,
-			ast.extra[ex + 1],
-			scope,
-			env,
-			sigs,
-			by_name,
+			walk, owner_id, owner, ast, ast.extra[ex + 1], scope, env, sigs, by_name
 		)
 		return
 	}
 
 	if tag == NK_MATCH {
 		scan_expr_mentions(
-			walk,
-			owner_id,
-			owner,
-			ast,
-			ast.lhs(expr),
-			scope,
-			env,
-			sigs,
-			by_name,
+			walk, owner_id, owner, ast, ast.lhs(expr), scope, env, sigs, by_name
 		)
 
 		ex := ast.rhs(expr).to_int()
 		arms := ast.extra[ex].to_int()
 		for k in 0..arms {
 			scan_expr_mentions(
-				walk,
-				owner_id,
-				owner,
-				ast,
-				ast.extra[ex + 1 + k * 2 + 1],
-				scope,
-				env,
-				sigs,
-				by_name,
+				walk, owner_id, owner, ast, ast.extra[ex + 1 + k * 2 + 1], scope, env,
+				sigs, by_name
 			)
 		}
 		return
@@ -968,15 +773,7 @@ fn scan_expr_mentions(
 		cnt := ast.rhs(expr).to_int()
 		for k in 0..cnt {
 			scan_expr_mentions(
-				walk,
-				owner_id,
-				owner,
-				ast,
-				ast.extra[ex + k],
-				scope,
-				env,
-				sigs,
-				by_name,
+				walk, owner_id, owner, ast, ast.extra[ex + k], scope, env, sigs, by_name
 			)
 		}
 		return
@@ -994,19 +791,12 @@ fn scan_expr_mentions(
 				cnt := ast.extra[ex].to_int()
 				args := (0..cnt).map(
 					k => shape_of(
-						ast,
-						ast.extra[ex + 1 + k],
-						scope,
-						owner,
+						ast, ast.extra[ex + 1 + k], scope, owner
 					)
 				)
 				walk.nodes[owner_id].mentions.append(
 					Mention(
-						sigs[idx].node_id,
-						args,
-						ast.span(expr).clone(),
-						"",
-						true,
+						sigs[idx].node_id, args, ast.span(expr).clone(), "", true
 					)
 				)
 			}
@@ -1021,15 +811,8 @@ fn scan_expr_mentions(
 		argc := ast.extra[ex].to_int()
 		for k in 0..argc {
 			scan_expr_mentions(
-				walk,
-				owner_id,
-				owner,
-				ast,
-				ast.extra[ex + 1 + k],
-				scope,
-				env,
-				sigs,
-				by_name,
+				walk, owner_id, owner, ast, ast.extra[ex + 1 + k], scope, env, sigs,
+				by_name
 			)
 		}
 
@@ -1042,19 +825,12 @@ fn scan_expr_mentions(
 				tcnt := ast.extra[tex].to_int()
 				args := (0..tcnt).map(
 					k => shape_of(
-						ast,
-						ast.extra[tex + 1 + k],
-						scope,
-						owner,
+						ast, ast.extra[tex + 1 + k], scope, owner
 					)
 				)
 				walk.nodes[owner_id].mentions.append(
 					Mention(
-						sigs[idx].node_id,
-						args,
-						ast.span(expr).clone(),
-						"",
-						true,
+						sigs[idx].node_id, args, ast.span(expr).clone(), "", true
 					)
 				)
 			}
@@ -1068,15 +844,8 @@ fn scan_expr_mentions(
 		argc := ast.extra[ex].to_int()
 		for k in 0..argc {
 			scan_expr_mentions(
-				walk,
-				owner_id,
-				owner,
-				ast,
-				ast.extra[ex + 1 + k],
-				scope,
-				env,
-				sigs,
-				by_name,
+				walk, owner_id, owner, ast, ast.extra[ex + 1 + k], scope, env, sigs,
+				by_name
 			)
 		}
 
@@ -1089,11 +858,7 @@ fn scan_expr_mentions(
 			if inferred != null {
 				walk.nodes[owner_id].mentions.append(
 					Mention(
-						sig.node_id,
-						inferred,
-						ast.span(expr).clone(),
-						"",
-						true,
+						sig.node_id, inferred, ast.span(expr).clone(), "", true
 					)
 				)
 			}
@@ -1105,9 +870,7 @@ fn scan_expr_mentions(
 // applications through calls in function bodies, parameter defaults, and field
 // defaults.
 export fn check_finite_functions(
-	asts List[Ast],
-	scopes List[ModuleScope],
-	user List[Bool],
+	asts List[Ast], scopes List[ModuleScope], user List[Bool]
 ) FiniteReport {
 	var walk = Walk(nodes: [])
 	var sigs = List[GenericSig]()
@@ -1146,19 +909,9 @@ export fn check_finite_functions(
 
 				for p in 0..pc {
 					pnames.append(ast.strings.get(ast.extra[ex + 3 + p * 2]).clone())
-					pshapes.append(
-						shape_of(
-							ast,
-							read_fn_param_type_node(
-								ast,
-								ex,
-								pc,
-								p,
-							),
-							scopes[m],
-							owner,
-						)
-					)
+					pshapes.append(shape_of(
+						ast, read_fn_param_type_node(ast, ex, pc, p), scopes[m], owner
+					))
 				}
 			} else {
 				ex := ast.rhs(decl).to_int()
@@ -1168,10 +921,7 @@ export fn check_finite_functions(
 					pnames.append(ast.strings.get(ast.extra[ex + 2 + fi * 3]).clone())
 					pshapes.append(
 						shape_of(
-							ast,
-							ast.extra[ex + 3 + fi * 3],
-							scopes[m],
-							owner,
+							ast, ast.extra[ex + 3 + fi * 3], scopes[m], owner
 						)
 					)
 				}
@@ -1213,30 +963,16 @@ export fn check_finite_functions(
 					def_expr := read_fn_param_default(ast, ex, pc, p)
 					if def_expr != AST_NONE {
 						scan_expr_mentions(
-							walk,
-							sig.node_id,
-							sig.owner,
-							ast,
-							def_expr,
-							scopes[m],
-							env,
-							sigs,
-							by_name,
+							walk, sig.node_id, sig.owner, ast, def_expr, scopes[m], env,
+							sigs, by_name
 						)
 					}
 				}
 
 				body := ast.extra[ex + 3 + pc * 2]
 				scan_expr_mentions(
-					walk,
-					sig.node_id,
-					sig.owner,
-					ast,
-					body,
-					scopes[m],
-					env,
-					sigs,
-					by_name,
+					walk, sig.node_id, sig.owner, ast, body, scopes[m], env, sigs,
+					by_name
 				)
 			} else {
 				ex := ast.rhs(decl).to_int()
@@ -1246,15 +982,8 @@ export fn check_finite_functions(
 					def_expr := ast.extra[ex + 2 + fi * 3 + 2]
 					if def_expr != AST_NONE {
 						scan_expr_mentions(
-							walk,
-							sig.node_id,
-							sig.owner,
-							ast,
-							def_expr,
-							scopes[m],
-							env,
-							sigs,
-							by_name,
+							walk, sig.node_id, sig.owner, ast, def_expr, scopes[m], env,
+							sigs, by_name
 						)
 					}
 				}
@@ -1282,8 +1011,7 @@ export fn report_finite_functions(var cx Checker, user List[Bool]) Void {
 	for f in found.findings {
 		cx.hir.diags = cx.hir.diags.filter(
 			d => not (
-				d.span.file == f.span.file
-				and d.span.start == f.span.start
+				d.span.file == f.span.file and d.span.start == f.span.start
 				and d.code == "MS3040"
 			)
 		)

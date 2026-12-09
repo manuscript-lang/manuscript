@@ -41,9 +41,7 @@ fn find_project() String! {
 
 	for _step in 0..256 {
 		candidate := join([directory.clone(), "ms.toml"])
-		if exists(candidate.clone()).get_or(
-			false
-		) { return ok(candidate) }
+		if exists(candidate.clone()).get_or(false) { return ok(candidate) }
 
 		parent := dirname(directory.clone())
 		if parent.is_empty() or parent == directory { break }
@@ -65,12 +63,8 @@ type Roots {
 // person typed it.
 fn shown_from_here(path String) String {
 	here := working_directory().get_or("")
-	prefix := if here.ends_with(
-		"/"
-	) { here.clone() } else { f"{here}/" }
-	if here.is_empty() or not path.starts_with(
-		prefix
-	) { return path.clone() }
+	prefix := if here.ends_with("/") { here.clone() } else { f"{here}/" }
+	if here.is_empty() or not path.starts_with(prefix) { return path.clone() }
 
 	return path.slice(prefix.length(), path.length())
 }
@@ -88,8 +82,7 @@ fn read_roots(manifest String) Roots! {
 	for member in workspace.members {
 		roots.append(
 			Root(
-				member.name.clone(),
-				read_manifest(member_manifest(member.clone()))?,
+				member.name.clone(), read_manifest(member_manifest(member.clone()))?
 			)
 		)
 	}
@@ -144,8 +137,7 @@ fn install_manifest(manifest String, update List[String]) Resolved! {
 	found := read_roots(manifest)?
 	old := read_lock(found.lock_root.clone())?
 	resolved := resolve(
-		ResolveRequest(found.roots.clone(), old, update.clone()),
-		git_remote(),
+		ResolveRequest(found.roots.clone(), old, update.clone()), git_remote()
 	)?
 	write_lock(found.lock_root, resolved.clone())?
 	print_copies(resolved.clone())
@@ -172,20 +164,14 @@ export fn install_command() Command {
 	return command[InstallOptions](
 		name: "install",
 		about: "Fetch the dependencies in ms.toml into ms.lock",
-		flags: [
-			Flag(
-				"update",
-				FlagKind.List,
-				help: "Pick the named package, such as @pg, again instead of keeping its locked revision",
-			)
-		],
-		args: [
-			Arg(
-				"manifest",
-				help: "The ms.toml (default: the nearest one)",
-				required: false,
-			)
-		],
+		flags: [Flag(
+			"update",
+			FlagKind.List,
+			help: "Pick the named package, such as @pg, again instead of keeping its locked revision",
+		)],
+		args: [Arg(
+			"manifest", help: "The ms.toml (default: the nearest one)", required: false
+		)],
 		run: options => run_install(options),
 	)
 }
@@ -195,11 +181,9 @@ export fn install_command() Command {
 fn reject_workspace_root(manifest, name String) Void! {
 	project := read_manifest(manifest.clone())
 	if project.is_ok() and project.get().is_workspace and project.get().name.is_empty() {
-		return error(
-			Error(
-				f"{manifest} is a workspace root; run ms {name} inside a member directory"
-			)
-		)
+		return error(Error(
+			f"{manifest} is a workspace root; run ms {name} inside a member directory"
+		))
 	}
 }
 
@@ -243,53 +227,36 @@ fn pin_of(options AddOptions) DependencyEdit! {
 		return error(Error("name exactly one of --version, --tag and --sha"))
 	}
 	if named.is_empty() {
-		return error(
-			Error(
-				"name the version: --version <requirement>, --tag <tag> or --sha <full commit>"
-			)
-		)
+		return error(Error(
+			"name the version: --version <requirement>, --tag <tag> or --sha <full commit>"
+		))
 	}
 
 	given := default_name(options.url)
 	if options.name.is_empty() and given == null {
-		return error(
-			Error(
-				f"cannot make a package name from {options.url}; give one with --as @name"
-			)
-		)
+		return error(Error(
+			f"cannot make a package name from {options.url}; give one with --as @name"
+		))
 	}
 
 	name := if options.name.is_empty() { given or "" } else { options.name.clone() }
 
 	if not options.version.is_empty() {
 		check_requirement(options.version)?
-		return ok(
-			DependencyEdit(
-				name,
-				options.url.clone(),
-				SourceKind.Version,
-				options.version.clone(),
-			)
-		)
+		return ok(DependencyEdit(
+			name, options.url.clone(), SourceKind.Version, options.version.clone()
+		))
 	}
 
 	if not options.tag.is_empty() {
-		return ok(
-			DependencyEdit(
-				name,
-				options.url.clone(),
-				SourceKind.Tag,
-				options.tag.clone(),
-			)
-		)
+		return ok(DependencyEdit(
+			name, options.url.clone(), SourceKind.Tag, options.tag.clone()
+		))
 	}
 
 	return ok(
 		DependencyEdit(
-			name,
-			options.url.clone(),
-			SourceKind.Sha,
-			options.sha.clone(),
+			name, options.url.clone(), SourceKind.Sha, options.sha.clone()
 		)
 	)
 }
@@ -308,11 +275,7 @@ fn declared_effects(resolved Resolved, name String) List[String] {
 // After a successful install: allow the effects the new dependency declares, or say how
 // to.
 fn handle_effects(
-	manifest,
-	edited,
-	name String,
-	effects List[String],
-	allow Bool,
+	manifest, edited, name String, effects List[String], allow Bool
 ) Void! {
 	if effects.is_empty() { return }
 
@@ -349,11 +312,8 @@ fn add_to_project(options AddOptions) Void! {
 	edited := add_dependency(original, edit.clone())?
 	resolved := edit_and_install(manifest, original, edited)?
 	handle_effects(
-		manifest,
-		edited,
-		edit.name,
-		declared_effects(resolved, edit.name),
-		options.allow,
+		manifest, edited, edit.name, declared_effects(resolved, edit.name),
+		options.allow
 	)?
 }
 
@@ -373,13 +333,11 @@ export fn add_command() Command {
 			Flag("tag", help: "A tag"),
 			Flag("sha", help: "A full 40-digit commit"),
 			Flag(
-				"as",
-				help: "The package name, such as @pg (default: from the URL)",
+				"as", help: "The package name, such as @pg (default: from the URL)"
 			),
 			Flag(
-				"allow",
-				FlagKind.Bool,
-				help: "Allow the effects the dependency declares",
+				"allow", FlagKind.Bool,
+				help: "Allow the effects the dependency declares"
 			),
 		],
 		args: [Arg("url", help: "The repository URL")],
@@ -417,9 +375,8 @@ fn run_remove(options RemoveOptions) Int! {
 
 export fn remove_command() Command {
 	return command[RemoveOptions](
-		name: "remove",
-		about: "Remove a dependency from ms.toml and update ms.lock",
+		name: "remove", about: "Remove a dependency from ms.toml and update ms.lock",
 		args: [Arg("name", help: "The package name, such as @pg")],
-		run: options => run_remove(options),
+		run: options => run_remove(options)
 	)
 }

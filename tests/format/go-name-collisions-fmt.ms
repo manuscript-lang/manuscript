@@ -276,8 +276,7 @@ test "operations named like generated view methods stay callable" {
 // expect-formatted: \treporter Reporter := Tally(3)
 // expect-formatted: \texpect_false(
 // expect-formatted: \t\t(
-// expect-formatted: \t\t\treporter.describe() != "describe 3"
-// expect-formatted: \t\t\tor reporter.receiver() != "receiver 3"
+// expect-formatted: \t\t\treporter.describe() != "describe 3" or reporter.receiver() != "receiver 3"
 // expect-formatted: \t\t)
 // expect-formatted: \t)?
 // expect-formatted: }

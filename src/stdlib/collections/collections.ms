@@ -586,9 +586,7 @@ fn List[T Comparable].binary_search(value T) SearchResult {
 	while size > 1 {
 		half := size / 2
 		middle := base + half
-		base = if self[middle - 1].compare(
-			value
-		) < 0 { middle } else { base }
+		base = if self[middle - 1].compare(value) < 0 { middle } else { base }
 		size -= half
 	}
 

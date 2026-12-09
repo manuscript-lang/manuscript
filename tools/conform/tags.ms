@@ -23,9 +23,7 @@ HOSTILE_IMPORTS List[String] := [
 IO_IMPORTS List[String] := ["fs", "path", "log", "system"]
 
 export fn tag_allowed(tag String) Bool {
-	if TAGS.contains(
-		tag
-	) { return true }
+	if TAGS.contains(tag) { return true }
 	return tag.starts_with("stdlib-") and tag.length() > "stdlib-".length()
 }
 
@@ -67,7 +65,9 @@ export fn imports_of(text String) List[String] {
 
 		for index in 0..name.length() {
 			c := name.slice(index, index + 1)
-			if not ((c >= "a" and c <= "z") or (c >= "0" and c <= "9")) { valid = false }
+			if not ((c >= "a" and c <= "z") or (c >= "0" and c <= "9")) {
+				valid = false
+			}
 		}
 
 		if valid and not found.contains(name) {
@@ -82,15 +82,15 @@ export fn imports_of(text String) List[String] {
 // The milestone tier of a program: stdout and the test harness are part of the core
 // language experience, so `io` and `testing` do not raise it.
 export fn tier_of(imports List[String]) String {
-	others := imports.filter(
-		name => name != "io" and name != "testing"
-	).map(name => name.clone())
+	others := imports.filter(name => name != "io" and name != "testing").map(
+		name => name.clone()
+	)
 	if others.is_empty() { return "tier-core" }
 
 	for name in others {
-		if IO_IMPORTS.contains(
-			name
-		) or HOSTILE_IMPORTS.contains(name) { return "tier-io" }
+		if IO_IMPORTS.contains(name) or HOSTILE_IMPORTS.contains(name) {
+			return "tier-io"
+		}
 	}
 	return "tier-stdlib"
 }
@@ -104,13 +104,9 @@ export fn aliasing_dependent(text String) Bool {
 	for call in [
 		".add(", ".append(", ".push(", ".insert(", ".remove(", ".set(", ".clear("
 	] {
-		if text.contains(
-			call
-		) { mutates = true }
+		if text.contains(call) { mutates = true }
 	}
-	if text.contains(
-		"[0] = "
-	) or text.contains("] = ") { mutates = true }
+	if text.contains("[0] = ") or text.contains("] = ") { mutates = true }
 
 	for line in text.split("\n") {
 		trimmed := line.trim_start()
@@ -118,11 +114,7 @@ export fn aliasing_dependent(text String) Bool {
 		if at < 0 { continue }
 
 		left := trimmed.slice(0, at)
-		if left.contains(
-			"."
-		) and not left.contains(
-			" "
-		) { mutates = true }
+		if left.contains(".") and not left.contains(" ") { mutates = true }
 	}
 
 	if not mutates { return false }
@@ -150,11 +142,8 @@ export fn aliasing_dependent(text String) Bool {
 		for index in 0..right.length() {
 			c := right.slice(index, index + 1)
 			word := (
-				(c >= "a" and c <= "z")
-				or (c >= "A" and c <= "Z")
-				or (c >= "0" and c <= "9")
-				or c == "_"
-				or c == "."
+				(c >= "a" and c <= "z") or (c >= "A" and c <= "Z")
+				or (c >= "0" and c <= "9") or c == "_" or c == "."
 			)
 			if not word { plain = false }
 		}
@@ -169,30 +158,14 @@ export fn aliasing_dependent(text String) Bool {
 export fn tags_for(text, phase String) List[String] {
 	var tags = List[String]()
 	rules List[List[String]] := [
-		["match ", "match"],
-		["try ", "try-result"],
-		["Result[", "try-result"],
-		["?", "optional"],
-		["some(", "optional"],
-		["interface ", "interfaces"],
-		["impl ", "interfaces"],
-		["case ", "alternatives"],
-		["fn(", "closures"],
-		[" -> ", "closures"],
-		["List[", "lists"],
-		["Map[", "maps"],
-		["Set[", "sets"],
-		["Decimal", "decimal"],
-		["Float", "numbers"],
-		["panic", "faults"],
-		[".get(", "faults"],
-		["for ", "control-flow"],
-		["while ", "control-flow"],
-		["if ", "control-flow"],
-		["type ", "records"],
-		["var ", "mutation"],
-		["test \"", "testing"],
-		["import ", "modules"],
+		["match ", "match"], ["try ", "try-result"], ["Result[", "try-result"],
+		["?", "optional"], ["some(", "optional"], ["interface ", "interfaces"],
+		["impl ", "interfaces"], ["case ", "alternatives"], ["fn(", "closures"],
+		[" -> ", "closures"], ["List[", "lists"], ["Map[", "maps"], ["Set[", "sets"],
+		["Decimal", "decimal"], ["Float", "numbers"], ["panic", "faults"],
+		[".get(", "faults"], ["for ", "control-flow"], ["while ", "control-flow"],
+		["if ", "control-flow"], ["type ", "records"], ["var ", "mutation"],
+		["test \"", "testing"], ["import ", "modules"]
 	]
 	for rule in rules {
 		if text.contains(rule[0]) {
@@ -202,11 +175,7 @@ export fn tags_for(text, phase String) List[String] {
 	if text.contains("fn ") and text.contains("[T") {
 		tags.append("generics")
 	}
-	if text.contains(
-		"] :="
-	) or text.contains(
-		"} :="
-	) { tags.append("destructuring") }
+	if text.contains("] :=") or text.contains("} :=") { tags.append("destructuring") }
 
 	for line in text.split("\n") {
 		quote := line.index_of("\"") or (-1)
@@ -236,9 +205,7 @@ export fn tags_for(text, phase String) List[String] {
 
 	var only_tiers = true
 	for tag in tags {
-		if not tag.starts_with(
-			"tier-"
-		) { only_tiers = false }
+		if not tag.starts_with("tier-") { only_tiers = false }
 	}
 	if only_tiers { tags.append("functions") }
 	return sorted_unique(tags)

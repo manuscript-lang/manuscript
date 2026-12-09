@@ -23,11 +23,7 @@ import (
 // total's address taken.
 fn sum_loop(addr Bool) MirFunc {
 	var f = mir_func_new(
-		"sum_to",
-		true,
-		1,
-		[MIR_TY_INT, MIR_TY_INT, MIR_TY_INT],
-		MIR_TY_INT,
+		"sum_to", true, 1, [MIR_TY_INT, MIR_TY_INT, MIR_TY_INT], MIR_TY_INT
 	)
 	sp := f.spans[0].clone()
 	entry := f.new_block()
@@ -195,11 +191,7 @@ test "promoting a function that already has block parameters keeps them" {
 // never live at the header, so no parameter of the header carries it.
 fn dead_at_header() MirFunc {
 	var f = mir_func_new(
-		"dead",
-		true,
-		1,
-		[MIR_TY_INT, MIR_TY_INT, MIR_TY_INT],
-		MIR_TY_INT,
+		"dead", true, 1, [MIR_TY_INT, MIR_TY_INT, MIR_TY_INT], MIR_TY_INT
 	)
 	sp := f.spans[0].clone()
 	entry := f.new_block()

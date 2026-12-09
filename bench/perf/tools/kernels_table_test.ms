@@ -57,7 +57,7 @@ test "plain C omits map_count and reports n/a" {
 	)?
 	expect_contains(
 		report,
-		"| map_count_2M | 100 | 100 | 1.00x | 100 | 1.00x | 100 | 1.00x | n/a | n/a |",
+		"| map_count_2M | 100 | 100 | 1.00x | 100 | 1.00x | 100 | 1.00x | n/a | n/a |"
 	)?
 
 	with_map := trials(versions, "kernels", 100).concat(["c map_count_2M 100 1"])

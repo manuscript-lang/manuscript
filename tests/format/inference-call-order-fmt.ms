@@ -38,7 +38,7 @@ test "reused inference preserves evaluation and argument conversions" {
 	var events = Events([])
 	selected := first(
 		right: identity(identity(record(events, value: 2))),
-		left: identity(identity(record(events, value: 1))),
+		left: identity(identity(record(events, value: 1)))
 	)
 	expect_equal(selected, 1)?
 	expect_equal(events.values, [2, 1])?
@@ -51,8 +51,7 @@ test "reused inference preserves evaluation and argument conversions" {
 	expect_equal(message, "cached")?
 
 	generic_message := describe(
-		value: 1,
-		cause: identity(generic_failure_error(GenericFailure(4))),
+		value: 1, cause: identity(generic_failure_error(GenericFailure(4)))
 	)
 	expect_equal(generic_message, "4")?
 

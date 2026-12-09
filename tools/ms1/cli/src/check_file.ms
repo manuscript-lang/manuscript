@@ -103,11 +103,7 @@ fn json_pos(file String, lc LineCol, offset UInt32) JsonPos {
 }
 
 fn diag_compare(
-	a,
-	b Diagnostic,
-	paths List[String],
-	tables List[LineTable],
-	fallback String,
+	a, b Diagnostic, paths List[String], tables List[LineTable], fallback String
 ) Int {
 	af := a.span.file.to_int()
 	bf := b.span.file.to_int()
@@ -141,10 +137,8 @@ fn diag_compare(
 }
 
 fn sort_diags_in_place(
-	var diags List[Diagnostic],
-	paths List[String],
-	tables List[LineTable],
-	fallback String,
+	var diags List[Diagnostic], paths List[String], tables List[LineTable],
+	fallback String
 ) Void {
 	diags.sort((a, b) => diag_compare(a, b, paths, tables, fallback))
 }
@@ -187,15 +181,9 @@ export type CheckReport {
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
 fn load_input_cached_full(
-	file String,
-	include_tests,
-	report_times,
-	prune,
-	defer_ast Bool,
-	var active_mod_keys List[String],
-	var wrote_mods Bool,
-	var deferred_raw List[Bytes],
-	var deferred_headers List[AstHeader],
+	file String, include_tests, report_times, prune, defer_ast Bool,
+	var active_mod_keys List[String], var wrote_mods Bool, var deferred_raw List[Bytes],
+	var deferred_headers List[AstHeader]
 ) ProjectGraph! {
 	mode := cache_mode_from_env()
 
@@ -205,10 +193,8 @@ fn load_input_cached_full(
 	}
 
 	var cache = open_cache(
-		resolve_cache_root(file),
-		compiler_id(MS_VERSION),
-		mode,
-		cache_max_bytes_from_env(),
+		resolve_cache_root(file), compiler_id(MS_VERSION), mode,
+		cache_max_bytes_from_env()
 	)
 
 	if cache.mode == CacheMode.Off {
@@ -217,10 +203,9 @@ fn load_input_cached_full(
 	}
 
 	mod_cfg := ModCacheConfig(
-		mod_dir: cache.mod_dir.clone(),
-		compiler_id: cache.compiler_id.clone(),
+		mod_dir: cache.mod_dir.clone(), compiler_id: cache.compiler_id.clone(),
 		read_enabled: mode == CacheMode.On,
-		defer_ast_decode: defer_ast and mode == CacheMode.On,
+		defer_ast_decode: defer_ast and mode == CacheMode.On
 	)
 	var mod_log = ModCacheLog()
 	graph := load_project_cached(file, include_tests, mod_cfg, mod_log)?
@@ -296,25 +281,15 @@ fn load_input_cached_full(
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
 export fn load_input_cached_with_keys(
-	file String,
-	include_tests,
-	report_times,
-	prune Bool,
-	var active_mod_keys List[String],
+	file String, include_tests, report_times, prune Bool,
+	var active_mod_keys List[String]
 ) ProjectGraph! {
 	var wrote_mods = false
 	var unused_raw = List[Bytes]()
 	var unused_headers = List[AstHeader]()
 	return load_input_cached_full(
-		file,
-		include_tests,
-		report_times,
-		prune,
-		false,
-		active_mod_keys,
-		wrote_mods,
-		unused_raw,
-		unused_headers,
+		file, include_tests, report_times, prune, false, active_mod_keys, wrote_mods,
+		unused_raw, unused_headers
 	)
 }
 
@@ -328,9 +303,7 @@ export fn load_input_cached_with_keys(
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
 export fn load_input_cached(
-	file String,
-	include_tests,
-	report_times Bool,
+	file String, include_tests, report_times Bool
 ) ProjectGraph! {
 	var unused = List[String]()
 	return load_input_cached_with_keys(file, include_tests, report_times, true, unused)
@@ -347,28 +320,14 @@ export fn load_input_cached(
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
 fn load_input(
-	file String,
-	manifest,
-	missing,
-	report_times,
-	prune,
-	defer_ast Bool,
-	var active_mod_keys List[String],
-	var wrote_mods Bool,
-	var deferred_raw List[Bytes],
-	var deferred_headers List[AstHeader],
+	file String, manifest, missing, report_times, prune, defer_ast Bool,
+	var active_mod_keys List[String], var wrote_mods Bool, var deferred_raw List[Bytes],
+	var deferred_headers List[AstHeader]
 ) ProjectGraph! {
 	if missing { return error(Error("file not found")) }
 	return load_input_cached_full(
-		file,
-		manifest,
-		report_times,
-		prune,
-		defer_ast,
-		active_mod_keys,
-		wrote_mods,
-		deferred_raw,
-		deferred_headers,
+		file, manifest, report_times, prune, defer_ast, active_mod_keys, wrote_mods,
+		deferred_raw, deferred_headers
 	)
 }
 
@@ -406,14 +365,8 @@ export fn load_checked(file String, tests Bool) CheckedProject! {
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 fn resolution_failure(
-	shown,
-	file,
-	msg,
-	snippet String,
-	at LineCol,
-	offset UInt32,
-	json_mode,
-	with_text Bool,
+	shown, file, msg, snippet String, at LineCol, offset UInt32, json_mode,
+	with_text Bool
 ) CheckReport {
 	place := f"{at.line}:{at.column}"
 	stderr_txt := f"{shown}:{place}: resolution: {msg}{snippet}\n1 error; fix them and re-run\n"
@@ -422,18 +375,13 @@ fn resolution_failure(
 	}
 
 	entry := JsonDiag(
-		classify_diag("resolution", msg),
-		"resolution",
-		msg.clone(),
-		json_pos(json_file_name(file), at.clone(), offset),
+		classify_diag("resolution", msg), "resolution", msg.clone(),
+		json_pos(json_file_name(file), at.clone(), offset)
 	)
 	text JsonText? := if with_text { JsonText("", stderr_txt) } else { null }
 	return CheckReport(
-		1,
-		render(diagnostics_document([entry.clone()], text)),
-		"",
-		[f"{file}:{place}: {msg}"],
-		[entry],
+		1, render(diagnostics_document([entry.clone()], text)), "",
+		[f"{file}:{place}: {msg}"], [entry]
 	)
 }
 
@@ -539,9 +487,7 @@ fn main_result_ok(hir HirModule, ret UInt32) Bool {
 // Validates the entry module's `main` declaration. With `declared_only`, a module
 // that declares no `main` is left alone (`ms check` of a library or test file).
 fn require_entry_main(
-	graph ProjectGraph,
-	hir HirModule,
-	declared_only Bool,
+	graph ProjectGraph, hir HirModule, declared_only Bool
 ) Diagnostic? {
 	if graph.modules.is_empty() { return null }
 
@@ -554,9 +500,7 @@ fn require_entry_main(
 		tag := entry.ast.tag(decl)
 
 		if tag == NK_CONST_DECL {
-			if entry.ast.strings.get(
-				entry.ast.lhs(decl)
-			) != "main" { continue }
+			if entry.ast.strings.get(entry.ast.lhs(decl)) != "main" { continue }
 
 			found = true
 			span = entry.ast.span(decl).clone()
@@ -565,14 +509,10 @@ fn require_entry_main(
 		}
 
 		if (
-			tag == NK_TYPE_DECL
-			or tag == NK_ENUM_DECL
-			or tag == NK_INTERFACE_DECL
+			tag == NK_TYPE_DECL or tag == NK_ENUM_DECL or tag == NK_INTERFACE_DECL
 			or tag == NK_TYPE_ALIAS
 		) {
-			if entry.ast.strings.get(
-				entry.ast.lhs(decl)
-			) != "main" { continue }
+			if entry.ast.strings.get(entry.ast.lhs(decl)) != "main" { continue }
 
 			found = true
 			span = entry.ast.span(decl).clone()
@@ -586,13 +526,10 @@ fn require_entry_main(
 		pcount := entry.ast.extra[ex + 2].to_int()
 		recv_idx := ex + 3 + pcount * 2 + 1
 		has_recv := (
-			recv_idx < entry.ast.extra.length()
-			and entry.ast.extra[recv_idx] != 0
+			recv_idx < entry.ast.extra.length() and entry.ast.extra[recv_idx] != 0
 		)
 		if has_recv { continue }
-		if entry.ast.strings.get(
-			entry.ast.lhs(decl)
-		) != "main" { continue }
+		if entry.ast.strings.get(entry.ast.lhs(decl)) != "main" { continue }
 
 		found = true
 		span = entry.ast.span(decl).clone()
@@ -668,9 +605,7 @@ export fn report_time_step(enabled Bool, label String, var mark Instant) Void {
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
 export fn check_input(file String, all_std Bool) CheckedInput => check_input_tests(
-	file,
-	all_std,
-	file.ends_with("ms.toml"),
+	file, all_std, file.ends_with("ms.toml")
 )
 
 // As `check_input_tests(file, false, false)`, and requires the entry module to declare
@@ -684,11 +619,7 @@ export fn check_input(file String, all_std Bool) CheckedInput => check_input_tes
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
 export fn check_input_entry(file String) CheckedInput => check_input_with_entry(
-	file,
-	false,
-	false,
-	true,
-	false,
+	file, false, false, true, false
 )
 
 // As `check_input`; `tests` also loads and checks the discovered tests of a manifest.
@@ -792,9 +723,8 @@ fn load_graph(file String, tests, prune, bench, defer_ast Bool) LoadedGraph {
 			file.clone(),
 			manifest,
 			CheckedInput(
-				file.clone(),
-				manifest,
-				LoadFailure(file.clone(), file.clone(), message, ""),
+				file.clone(), manifest,
+				LoadFailure(file.clone(), file.clone(), message, "")
 			),
 			null,
 		)
@@ -806,16 +736,8 @@ fn load_graph(file String, tests, prune, bench, defer_ast Bool) LoadedGraph {
 	var deferred_raw = List[Bytes]()
 	var deferred_headers = List[AstHeader]()
 	graph_res := load_input(
-		file,
-		(manifest and tests) or bench,
-		missing,
-		report,
-		prune,
-		defer_ast,
-		active_mod_keys,
-		wrote_mods,
-		deferred_raw,
-		deferred_headers,
+		file, (manifest and tests) or bench, missing, report, prune, defer_ast,
+		active_mod_keys, wrote_mods, deferred_raw, deferred_headers
 	)
 	report_time_step(report, "  load", mark)
 
@@ -826,27 +748,15 @@ fn load_graph(file String, tests, prune, bench, defer_ast Bool) LoadedGraph {
 			graph_res.err().message.clone()
 		}
 		return LoadedGraph(
-			file.clone(),
-			manifest,
-			CheckedInput(
-				file.clone(),
-				manifest,
-				load_failure(file, missing, msg),
-			),
-			null,
+			file.clone(), manifest,
+			CheckedInput(file.clone(), manifest, load_failure(file, missing, msg)), null
 		)
 	}
 
 	if graph := graph_res {
 		return finish_loaded_graph(
-			file,
-			manifest,
-			graph,
-			active_mod_keys,
-			wrote_mods,
-			bench,
-			deferred_raw,
-			deferred_headers,
+			file, manifest, graph, active_mod_keys, wrote_mods, bench, deferred_raw,
+			deferred_headers
 		)
 	}
 
@@ -854,9 +764,7 @@ fn load_graph(file String, tests, prune, bench, defer_ast Bool) LoadedGraph {
 		file.clone(),
 		manifest,
 		CheckedInput(
-			file.clone(),
-			manifest,
-			load_failure(file, false, "project graph missing"),
+			file.clone(), manifest, load_failure(file, false, "project graph missing")
 		),
 		null,
 	)
@@ -865,14 +773,9 @@ fn load_graph(file String, tests, prune, bench, defer_ast Bool) LoadedGraph {
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 fn finish_loaded_graph(
-	file String,
-	manifest Bool,
-	move graph ProjectGraph,
-	active_mod_keys List[String],
-	wrote_mods,
-	bench Bool,
-	move deferred_raw List[Bytes],
-	move deferred_headers List[AstHeader],
+	file String, manifest Bool, move graph ProjectGraph, active_mod_keys List[String],
+	wrote_mods, bench Bool, move deferred_raw List[Bytes],
+	move deferred_headers List[AstHeader]
 ) LoadedGraph {
 	manifest_problems := graph.problems.filter(p => (p.file.ends_with("ms.toml")))
 
@@ -907,9 +810,8 @@ fn finish_loaded_graph(
 					file.clone(),
 					manifest,
 					load_failure(
-						file,
-						false,
-						f"{problem.file}: {problem.message} ({placed.err().message})",
+						file, false,
+						f"{problem.file}: {problem.message} ({placed.err().message})"
 					),
 				),
 				null,
@@ -924,12 +826,8 @@ fn finish_loaded_graph(
 				file.clone(),
 				manifest,
 				LoadFailure(
-					problem.file.clone(),
-					problem.file.clone(),
-					problem.message.clone(),
-					place.snippet.clone(),
-					place.at.clone(),
-					offset,
+					problem.file.clone(), problem.file.clone(), problem.message.clone(),
+					place.snippet.clone(), place.at.clone(), offset
 				),
 			),
 			null,
@@ -940,21 +838,12 @@ fn finish_loaded_graph(
 	// are guaranteed to produce zero `collect_graph_diags` diagnostics, so keep
 	// deferred `.msmod` ASTs undecoded for `.mslink` probing.
 	if (
-		not deferred_raw.is_empty()
-		and graph.problems.is_empty()
-		and graph.diags.is_empty()
-		and not has_module_cycle(graph)
+		not deferred_raw.is_empty() and graph.problems.is_empty()
+		and graph.diags.is_empty() and not has_module_cycle(graph)
 	) {
 		return LoadedGraph(
-			file.clone(),
-			manifest,
-			null,
-			graph,
-			active_mod_keys.clone(),
-			wrote_mods,
-			bench,
-			deferred_raw,
-			deferred_headers,
+			file.clone(), manifest, null, graph, active_mod_keys.clone(), wrote_mods,
+			bench, deferred_raw, deferred_headers
 		)
 	}
 
@@ -978,13 +867,8 @@ fn finish_loaded_graph(
 	}
 
 	return LoadedGraph(
-		file.clone(),
-		manifest,
-		null,
-		ready_graph,
-		active_mod_keys.clone(),
-		wrote_mods,
-		bench,
+		file.clone(), manifest, null, ready_graph, active_mod_keys.clone(), wrote_mods,
+		bench
 	)
 }
 
@@ -1013,9 +897,7 @@ fn attach_ownership(var input CheckedInput, hir HirModule) Void {
 // ownership facts when it has none that stop the analysis.
 // ms: allow_effect std.system.read
 export fn check_test_facts(
-	file String,
-	graph ProjectGraph,
-	hir HirModule,
+	file String, graph ProjectGraph, hir HirModule
 ) CheckedInput {
 	var input = CheckedInput(file.clone(), false, null)
 	fill_input_modules(input, graph)
@@ -1032,10 +914,7 @@ export fn check_test_facts(
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.system.read
 export fn check_loaded_graph(
-	move loaded LoadedGraph,
-	all_std,
-	tests,
-	need_main Bool,
+	move loaded LoadedGraph, all_std, tests, need_main Bool
 ) CheckedInput {
 	early := loaded.early
 	if early != null { return early.clone() }
@@ -1043,9 +922,8 @@ export fn check_loaded_graph(
 	var loaded_state = loaded
 	if loaded_state.graph == null {
 		return CheckedInput(
-			loaded_state.file.clone(),
-			loaded_state.manifest,
-			load_failure(loaded_state.file, false, "project graph missing"),
+			loaded_state.file.clone(), loaded_state.manifest,
+			load_failure(loaded_state.file, false, "project graph missing")
 		)
 	}
 
@@ -1061,9 +939,7 @@ export fn check_loaded_graph(
 			// is moved and cleared in place.
 			var g = raw_g.clone()
 			if hydrate_deferred_asts(
-				g,
-				loaded_state.deferred_raw,
-				loaded_state.deferred_headers,
+				g, loaded_state.deferred_raw, loaded_state.deferred_headers
 			) {
 				report_time_step(report, "  hydrate", mark)
 			}
@@ -1075,9 +951,8 @@ export fn check_loaded_graph(
 	graph := loaded_state.graph
 	if graph == null {
 		return CheckedInput(
-			loaded_state.file.clone(),
-			loaded_state.manifest,
-			load_failure(loaded_state.file, false, "project graph missing"),
+			loaded_state.file.clone(), loaded_state.manifest,
+			load_failure(loaded_state.file, false, "project graph missing")
 		)
 	}
 
@@ -1119,11 +994,7 @@ export fn check_loaded_graph(
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
 fn check_input_with_entry(
-	file String,
-	all_std,
-	tests,
-	need_main,
-	bench Bool,
+	file String, all_std, tests, need_main, bench Bool
 ) CheckedInput {
 	loaded := load_graph(file, tests, not need_main, bench, false)
 	return check_loaded_graph(loaded, all_std, tests, need_main)
@@ -1138,9 +1009,7 @@ fn check_input_with_entry(
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
 export fn check_file_report(
-	file String,
-	json_mode,
-	with_text Bool,
+	file String, json_mode, with_text Bool
 ) CheckReport => check_file_report_std(file, json_mode, with_text, false)
 
 // As `check_file_report`; `all_std` also checks every bundled standard-library body.
@@ -1153,10 +1022,7 @@ export fn check_file_report(
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
 export fn check_file_report_std(
-	file String,
-	json_mode,
-	with_text,
-	all_std Bool,
+	file String, json_mode, with_text, all_std Bool
 ) CheckReport => render_input(check_input(file, all_std), json_mode, with_text)
 
 // As `check_file_report_std`, with the paths in the text shown relative to `shown_from`
@@ -1170,11 +1036,7 @@ export fn check_file_report_std(
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
 export fn check_file_report_shown(
-	file String,
-	json_mode,
-	with_text,
-	all_std Bool,
-	shown_from String,
+	file String, json_mode, with_text, all_std Bool, shown_from String
 ) CheckReport {
 	return render_input(check_input(file, all_std), json_mode, with_text, shown_from)
 }
@@ -1188,23 +1050,14 @@ fn shown_path(path, from String) String {
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 export fn render_input(
-	input CheckedInput,
-	json_mode,
-	with_text Bool,
-	shown_from String = "",
+	input CheckedInput, json_mode, with_text Bool, shown_from String = ""
 ) CheckReport {
 	file := input.file.clone()
 	failure := input.failure
 	if failure != null {
 		return resolution_failure(
-			failure.shown,
-			failure.file,
-			failure.message,
-			failure.snippet,
-			failure.at,
-			failure.offset,
-			json_mode,
-			with_text,
+			failure.shown, failure.file, failure.message, failure.snippet, failure.at,
+			failure.offset, json_mode, with_text
 		)
 	}
 
@@ -1248,36 +1101,22 @@ export fn render_input(
 		)
 
 		var entry = JsonDiag(
-			code.clone(),
-			norm_phase.clone(),
-			d.message.clone(),
-			json_pos(fdisp, start_lc, d.span.start),
+			code.clone(), norm_phase.clone(), d.message.clone(),
+			json_pos(fdisp, start_lc, d.span.start)
 		)
 		entry.subcode = subcode
 		if d.has_end { entry.end = json_pos(fdisp, end_lc, d.span.end) }
 		if d.has_fix and has_mod and not input.stdlib[fi] {
-			fixes.append(
-				SourceFix(
-					fpath.clone(),
-					d.fix_span.start.to_int(),
-					d.fix_span.end.to_int(),
-					d.fix_replacement.clone(),
-				)
-			)
+			fixes.append(SourceFix(
+				fpath.clone(), d.fix_span.start.to_int(), d.fix_span.end.to_int(),
+				d.fix_replacement.clone()
+			))
 		}
 		if d.has_fix {
 			entry.fix = JsonFix(
-				json_pos(
-					fdisp,
-					tbl.line_col(d.fix_span.start),
-					d.fix_span.start,
-				),
-				json_pos(
-					fdisp,
-					tbl.line_col(d.fix_span.end),
-					d.fix_span.end,
-				),
-				d.fix_replacement.clone(),
+				json_pos(fdisp, tbl.line_col(d.fix_span.start), d.fix_span.start),
+				json_pos(fdisp, tbl.line_col(d.fix_span.end), d.fix_span.end),
+				d.fix_replacement.clone()
 			)
 		}
 		diag_jsons.append(entry)
@@ -1314,11 +1153,8 @@ export fn render_input(
 	if json_mode {
 		text JsonText? := if with_text { JsonText(stdout_txt, stderr_txt) } else { null }
 		report = CheckReport(
-			report.code,
-			render(diagnostics_document(diag_jsons.clone(), text)),
-			"",
-			compact,
-			diag_jsons.clone(),
+			report.code, render(diagnostics_document(diag_jsons.clone(), text)), "",
+			compact, diag_jsons.clone()
 		)
 	} else if ok_check {
 		report = CheckReport(0, stdout_txt, "")

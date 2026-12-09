@@ -72,11 +72,7 @@ import (
 )
 
 export fn emit_str_method(
-	var cx Checker,
-	recv_val UInt32,
-	mname String,
-	args List[UInt32],
-	move span Span,
+	var cx Checker, recv_val UInt32, mname String, args List[UInt32], move span Span
 ) UInt32 {
 	argc := args.length()
 	if mname == "length" {
@@ -90,112 +86,69 @@ export fn emit_str_method(
 	}
 	if mname == "upper" {
 		return cx.extern_runtime_call(
-			"msrt_string_upper",
-			[TY_STRING],
-			TY_STRING,
-			[recv_val],
-			span,
+			"msrt_string_upper", [TY_STRING], TY_STRING, [recv_val], span
 		)
 	}
 	if mname == "lower" {
 		return cx.extern_runtime_call(
-			"msrt_string_lower",
-			[TY_STRING],
-			TY_STRING,
-			[recv_val],
-			span,
+			"msrt_string_lower", [TY_STRING], TY_STRING, [recv_val], span
 		)
 	}
 	if mname == "reverse" {
 		return cx.extern_runtime_call(
-			"msrt_string_reverse",
-			[TY_STRING],
-			TY_STRING,
-			[recv_val],
-			span,
+			"msrt_string_reverse", [TY_STRING], TY_STRING, [recv_val], span
 		)
 	}
 	if mname == "scalar_length" {
 		return cx.extern_runtime_call(
-			"msrt_string_scalar_length",
-			[TY_STRING],
-			TY_INT,
-			[recv_val],
-			span,
+			"msrt_string_scalar_length", [TY_STRING], TY_INT, [recv_val], span
 		)
 	}
 	if mname == "trim_start" {
 		return cx.extern_runtime_call(
-			"msrt_string_trim_start",
-			[TY_STRING],
-			TY_STRING,
-			[recv_val],
-			span,
+			"msrt_string_trim_start", [TY_STRING], TY_STRING, [recv_val], span
 		)
 	}
 	if mname == "trim_end" {
 		return cx.extern_runtime_call(
-			"msrt_string_trim_end",
-			[TY_STRING],
-			TY_STRING,
-			[recv_val],
-			span,
+			"msrt_string_trim_end", [TY_STRING], TY_STRING, [recv_val], span
 		)
 	}
 	if mname == "quote" {
 		return cx.extern_runtime_call(
-			"msrt_string_quote",
-			[TY_STRING],
-			TY_STRING,
-			[recv_val],
-			span,
+			"msrt_string_quote", [TY_STRING], TY_STRING, [recv_val], span
 		)
 	}
 	if mname == "chars" {
 		return cx.extern_runtime_call(
-			"msrt_string_chars",
-			[TY_STRING],
-			cx.intern_list_ty(TY_STRING),
-			[recv_val],
-			span,
+			"msrt_string_chars", [TY_STRING], cx.intern_list_ty(TY_STRING), [recv_val],
+			span
 		)
 	}
 	if mname == "lines" {
 		return cx.extern_runtime_call(
-			"msrt_string_lines",
-			[TY_STRING],
-			cx.intern_list_ty(TY_STRING),
-			[recv_val],
-			span,
+			"msrt_string_lines", [TY_STRING], cx.intern_list_ty(TY_STRING), [recv_val],
+			span
 		)
 	}
 	if mname == "fields" {
 		return cx.extern_runtime_call(
-			"msrt_string_fields",
-			[TY_STRING],
-			cx.intern_list_ty(TY_STRING),
-			[recv_val],
-			span,
+			"msrt_string_fields", [TY_STRING], cx.intern_list_ty(TY_STRING), [recv_val],
+			span
 		)
 	}
 	if mname == "scalar_values" {
 		return cx.extern_runtime_call(
-			"msrt_string_scalar_values",
-			[TY_STRING],
-			cx.intern_list_ty(TY_INT),
-			[recv_val],
-			span,
+			"msrt_string_scalar_values", [TY_STRING], cx.intern_list_ty(TY_INT),
+			[recv_val], span
 		)
 	}
 
 	if mname == "compare" and argc == 1 {
 		other := args[0]
 		return cx.extern_runtime_call(
-			"msrt_string_compare",
-			[TY_STRING, TY_STRING],
-			TY_INT,
-			[recv_val, other],
-			span,
+			"msrt_string_compare", [TY_STRING, TY_STRING], TY_INT, [recv_val, other],
+			span
 		)
 	}
 
@@ -209,11 +162,8 @@ export fn emit_str_method(
 		ga0 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, a_id, 0, span.clone())
 		gb0 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, b_id, 0, span.clone())
 		cmp := cx.extern_runtime_call(
-			"msrt_string_compare",
-			[TY_STRING, TY_STRING],
-			TY_INT,
-			[ga0, gb0],
-			span.clone(),
+			"msrt_string_compare", [TY_STRING, TY_STRING], TY_INT, [ga0, gb0],
+			span.clone()
 		)
 		zero := cx.emit_int_lit(TY_INT, 0, span.clone())
 		cmp_op := if mname == "min" { HK_CMP_LE } else { HK_CMP_GE }
@@ -242,22 +192,15 @@ export fn emit_str_method(
 		gl0 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, lo_id, 0, span.clone())
 		gh0 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, hi_id, 0, span.clone())
 		c_lh := cx.extern_runtime_call(
-			"msrt_string_compare",
-			[TY_STRING, TY_STRING],
-			TY_INT,
-			[gl0, gh0],
-			span.clone(),
+			"msrt_string_compare", [TY_STRING, TY_STRING], TY_INT, [gl0, gh0],
+			span.clone()
 		)
 		z0 := cx.emit_int_lit(TY_INT, 0, span.clone())
 		bad := cx.hir.add_node(HK_CMP_GT, TY_BOOL, c_lh, z0, span.clone())
 		msg_id := cx.hir.strings.intern("clamp: low must not be greater than high")
 		msg_h := cx.hir.add_node(HK_STR_LIT, TY_STRING, msg_id, 0, span.clone())
 		panic_h := cx.extern_runtime_call(
-			"msrt_panic",
-			[TY_STRING],
-			TY_VOID,
-			[msg_h],
-			span.clone(),
+			"msrt_panic", [TY_STRING], TY_VOID, [msg_h], span.clone()
 		)
 		panic_st := cx.hir.add_node(HK_EXPR_STMT, TY_VOID, panic_h, 0, span.clone())
 		pe := cx.hir.push_extra(panic_st)
@@ -268,22 +211,16 @@ export fn emit_str_method(
 		gv0 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, v_id, 0, span.clone())
 		gl1 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, lo_id, 0, span.clone())
 		c_vl := cx.extern_runtime_call(
-			"msrt_string_compare",
-			[TY_STRING, TY_STRING],
-			TY_INT,
-			[gv0, gl1],
-			span.clone(),
+			"msrt_string_compare", [TY_STRING, TY_STRING], TY_INT, [gv0, gl1],
+			span.clone()
 		)
 		z1 := cx.emit_int_lit(TY_INT, 0, span.clone())
 		lt_lo := cx.hir.add_node(HK_CMP_LT, TY_BOOL, c_vl, z1, span.clone())
 		gv1 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, v_id, 0, span.clone())
 		gh1 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, hi_id, 0, span.clone())
 		c_vh := cx.extern_runtime_call(
-			"msrt_string_compare",
-			[TY_STRING, TY_STRING],
-			TY_INT,
-			[gv1, gh1],
-			span.clone(),
+			"msrt_string_compare", [TY_STRING, TY_STRING], TY_INT, [gv1, gh1],
+			span.clone()
 		)
 		z2 := cx.emit_int_lit(TY_INT, 0, span.clone())
 		gt_hi := cx.hir.add_node(HK_CMP_GT, TY_BOOL, c_vh, z2, span.clone())
@@ -306,11 +243,7 @@ export fn emit_str_method(
 	if mname == "count" and argc == 1 {
 		part := args[0]
 		return cx.extern_runtime_call(
-			"msrt_string_count",
-			[TY_STRING, TY_STRING],
-			TY_INT,
-			[recv_val, part],
-			span,
+			"msrt_string_count", [TY_STRING, TY_STRING], TY_INT, [recv_val, part], span
 		)
 	}
 
@@ -323,22 +256,15 @@ export fn emit_str_method(
 			cx.hir.add_node(HK_NULL, opt_int_ty, 0, 0, span.clone())
 		}
 		return cx.extern_runtime_call(
-			"msrt_string_normalize",
-			[TY_STRING, TY_STRING, opt_int_ty],
-			cx.make_result_ty(TY_STRING),
-			[recv_val, form_arg, max_arg],
-			span,
+			"msrt_string_normalize", [TY_STRING, TY_STRING, opt_int_ty],
+			cx.make_result_ty(TY_STRING), [recv_val, form_arg, max_arg], span
 		)
 	}
 
 	if mname == "repeat" and argc == 1 {
 		cnt := args[0]
 		return cx.extern_runtime_call(
-			"msrt_string_repeat",
-			[TY_STRING, TY_INT],
-			TY_STRING,
-			[recv_val, cnt],
-			span,
+			"msrt_string_repeat", [TY_STRING, TY_INT], TY_STRING, [recv_val, cnt], span
 		)
 	}
 
@@ -346,11 +272,8 @@ export fn emit_str_method(
 		a0 := args[0]
 		a1 := args[1]
 		return cx.extern_runtime_call(
-			"msrt_string_replace_first",
-			[TY_STRING, TY_STRING, TY_STRING],
-			TY_STRING,
-			[recv_val, a0, a1],
-			span,
+			"msrt_string_replace_first", [TY_STRING, TY_STRING, TY_STRING], TY_STRING,
+			[recv_val, a0, a1], span
 		)
 	}
 
@@ -382,11 +305,7 @@ export fn emit_str_method(
 	}
 	if mname == "to_bytes" or mname == "as_bytes" {
 		return cx.extern_runtime_call(
-			"msrt_string_to_bytes",
-			[TY_STRING],
-			TY_BYTES,
-			[recv_val],
-			span,
+			"msrt_string_to_bytes", [TY_STRING], TY_BYTES, [recv_val], span
 		)
 	}
 
@@ -409,20 +328,13 @@ export fn emit_str_method(
 
 	if mname == "parse_int" {
 		return cx.hir.add_node(
-			HK_STR_PARSE_INT,
-			make_nullable_ty(TY_INT),
-			recv_val,
-			0,
-			span,
+			HK_STR_PARSE_INT, make_nullable_ty(TY_INT), recv_val, 0, span
 		)
 	}
 	if mname == "parse_float" {
 		return cx.extern_runtime_call(
-			"msrt_string_parse_float",
-			[TY_STRING],
-			make_nullable_ty(TY_FLOAT64),
-			[recv_val],
-			span,
+			"msrt_string_parse_float", [TY_STRING], make_nullable_ty(TY_FLOAT64),
+			[recv_val], span
 		)
 	}
 	if mname == "trim" {
@@ -458,11 +370,7 @@ export fn emit_str_method(
 	if mname == "last_index_of" and argc == 1 {
 		needle_h := args[0]
 		return cx.hir.add_node(
-			HK_STR_LAST_INDEX_OF,
-			make_nullable_ty(TY_INT),
-			recv_val,
-			needle_h,
-			span,
+			HK_STR_LAST_INDEX_OF, make_nullable_ty(TY_INT), recv_val, needle_h, span
 		)
 	}
 
@@ -478,11 +386,7 @@ export fn emit_str_method(
 	if mname == "index_of" and argc == 1 {
 		needle_h := args[0]
 		return cx.hir.add_node(
-			HK_STR_INDEX_OF,
-			make_nullable_ty(TY_INT),
-			recv_val,
-			needle_h,
-			span,
+			HK_STR_INDEX_OF, make_nullable_ty(TY_INT), recv_val, needle_h, span
 		)
 	}
 
@@ -541,12 +445,8 @@ export fn emit_str_method(
 }
 
 export fn emit_bytes_method(
-	var cx Checker,
-	recv_val,
-	ptr_h UInt32,
-	mname String,
-	args List[UInt32],
-	move span Span,
+	var cx Checker, recv_val, ptr_h UInt32, mname String, args List[UInt32],
+	move span Span
 ) UInt32 {
 	if mname == "length" {
 		return cx.hir.add_node(HK_LIST_LEN, TY_INT, recv_val, 0, span)
@@ -561,11 +461,7 @@ export fn emit_bytes_method(
 
 	if mname == "decode_utf8" or mname == "into_string" {
 		return cx.hir.add_node(
-			HK_BYTES_DECODE_UTF8,
-			make_nullable_ty(TY_STRING),
-			recv_val,
-			0,
-			span,
+			HK_BYTES_DECODE_UTF8, make_nullable_ty(TY_STRING), recv_val, 0, span
 		)
 	}
 
@@ -578,11 +474,7 @@ export fn emit_bytes_method(
 		_e := cx.hir.push_extra(en_h)
 		vw := cx.hir.add_node(HK_BYTES_VIEW, TY_BYTES, recv_val, hex, span.clone())
 		return cx.hir.add_node(
-			HK_BYTES_DECODE_UTF8,
-			make_nullable_ty(TY_STRING),
-			vw,
-			0,
-			span,
+			HK_BYTES_DECODE_UTF8, make_nullable_ty(TY_STRING), vw, 0, span
 		)
 	}
 
@@ -595,11 +487,7 @@ export fn emit_bytes_method(
 		idx_h := args[0]
 		def_h := coerce_expr(cx, args[1], TY_UINT8, span.clone())
 		opt_h := cx.hir.add_node(
-			HK_LIST_GET_OPT,
-			make_nullable_ty(TY_UINT8),
-			recv_val,
-			idx_h,
-			span.clone(),
+			HK_LIST_GET_OPT, make_nullable_ty(TY_UINT8), recv_val, idx_h, span.clone()
 		)
 		return cx.hir.add_node(HK_NULLABLE_OR, TY_UINT8, opt_h, def_h, span)
 	}
@@ -618,11 +506,7 @@ export fn emit_bytes_method(
 		hex := cx.hir.push_extra(val_h)
 		_s := cx.hir.push_extra(st_h)
 		return cx.hir.add_node(
-			HK_BYTES_INDEX_OF_BYTE,
-			make_nullable_ty(TY_INT),
-			recv_val,
-			hex,
-			span,
+			HK_BYTES_INDEX_OF_BYTE, make_nullable_ty(TY_INT), recv_val, hex, span
 		)
 	}
 
@@ -640,16 +524,10 @@ export fn emit_bytes_method(
 
 	if mname == "build" and argc == 0 {
 		taken_id := cx.declare_compiler(
-			f"__build_{cx.hir.tags.length()}",
-			TY_BYTES,
-			false,
+			f"__build_{cx.hir.tags.length()}", TY_BYTES, false
 		)
 		d_taken := cx.hir.add_node(
-			HK_LOCAL_DEF,
-			TY_VOID,
-			taken_id,
-			recv_val,
-			span.clone(),
+			HK_LOCAL_DEF, TY_VOID, taken_id, recv_val, span.clone()
 		)
 		g_taken := cx.hir.add_node(HK_LOCAL_GET, TY_BYTES, taken_id, 0, span.clone())
 		return cx.emit_block_expr(TY_BYTES, [d_taken, g_taken], span)
@@ -660,16 +538,10 @@ export fn emit_bytes_method(
 		if ptr_h == HIR_NONE { return HIR_NONE }
 
 		taken_id := cx.declare_compiler(
-			f"__drain_{cx.hir.tags.length()}",
-			TY_BYTES,
-			false,
+			f"__drain_{cx.hir.tags.length()}", TY_BYTES, false
 		)
 		d_taken := cx.hir.add_node(
-			HK_LOCAL_DEF,
-			TY_VOID,
-			taken_id,
-			recv_val,
-			span.clone(),
+			HK_LOCAL_DEF, TY_VOID, taken_id, recv_val, span.clone()
 		)
 		fresh := cx.hir.add_node(HK_LIST_NEW, TY_BYTES, 0, 0, span.clone())
 		reset := cx.hir.add_node(HK_PTR_STORE, TY_VOID, ptr_h, fresh, span.clone())
@@ -678,11 +550,8 @@ export fn emit_bytes_method(
 			g_taken
 		} else {
 			cx.hir.add_node(
-				HK_BYTES_DECODE_UTF8,
-				make_nullable_ty(TY_STRING),
-				g_taken,
-				0,
-				span.clone(),
+				HK_BYTES_DECODE_UTF8, make_nullable_ty(TY_STRING), g_taken, 0,
+				span.clone()
 			)
 		}
 		return cx.emit_block_expr(cx.hir.ty(out), [d_taken, reset, out], span)
@@ -707,20 +576,13 @@ export fn emit_bytes_method(
 
 	if mname == "split" and argc == 1 {
 		return cx.extern_runtime_call(
-			"msrt_bytes_split",
-			[TY_BYTES, TY_BYTES],
-			cx.intern_list_ty(TY_BYTES),
-			[recv_val, args[0]],
-			span,
+			"msrt_bytes_split", [TY_BYTES, TY_BYTES], cx.intern_list_ty(TY_BYTES),
+			[recv_val, args[0]], span
 		)
 	}
 	if mname == "reversed" and argc == 0 {
 		return cx.extern_runtime_call(
-			"msrt_bytes_reversed",
-			[TY_BYTES],
-			TY_BYTES,
-			[recv_val],
-			span,
+			"msrt_bytes_reversed", [TY_BYTES], TY_BYTES, [recv_val], span
 		)
 	}
 
@@ -730,22 +592,15 @@ export fn emit_bytes_method(
 	) {
 		sym := f"msrt_bytes_{mname}"
 		return cx.extern_runtime_call(
-			sym,
-			[TY_BYTES, TY_BYTES],
-			TY_BOOL,
-			[recv_val, args[0]],
-			span,
+			sym, [TY_BYTES, TY_BYTES], TY_BOOL, [recv_val, args[0]], span
 		)
 	}
 
 	if (mname == "index_of" or mname == "last_index_of") and argc == 1 {
 		sym := f"msrt_bytes_{mname}"
 		return cx.extern_runtime_call(
-			sym,
-			[TY_BYTES, TY_BYTES],
-			make_nullable_ty(TY_INT),
-			[recv_val, args[0]],
-			span,
+			sym, [TY_BYTES, TY_BYTES], make_nullable_ty(TY_INT), [recv_val, args[0]],
+			span
 		)
 	}
 
@@ -756,20 +611,14 @@ export fn emit_bytes_method(
 			cx.hir.add_node(HK_CAST, TY_INT, args[1], 0, span.clone())
 		}
 		return cx.extern_runtime_call(
-			"msrt_bytes_with_value",
-			[TY_BYTES, TY_INT, TY_INT],
-			TY_BYTES,
-			[recv_val, args[0], v_int],
-			span,
+			"msrt_bytes_with_value", [TY_BYTES, TY_INT, TY_INT], TY_BYTES,
+			[recv_val, args[0], v_int], span
 		)
 	}
 
 	if (
-		mname == "append"
-		or mname == "append_bytes"
-		or mname == "append_string"
-		or mname == "clear"
-		or mname == "set"
+		mname == "append" or mname == "append_bytes" or mname == "append_string"
+		or mname == "clear" or mname == "set"
 	) {
 		if ptr_h == HIR_NONE { return HIR_NONE }
 
@@ -801,12 +650,7 @@ export fn emit_bytes_method(
 }
 
 fn emit_bytes_set(
-	var cx Checker,
-	recv_val,
-	ptr_h,
-	idx_h,
-	val_raw UInt32,
-	move span Span,
+	var cx Checker, recv_val, ptr_h, idx_h, val_raw UInt32, move span Span
 ) UInt32 {
 	val_h := coerce_expr(cx, val_raw, TY_UINT8, span.clone())
 	tag_n := cx.hir.tags.length()
@@ -851,8 +695,7 @@ fn emit_bytes_set(
 	m3 := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m1, m2, span.clone())
 	m4 := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m3, lm1_s, span.clone())
 	m5 := cx.emit_str_lit(
-		" (negative indexes count from the end), found ",
-		span.clone(),
+		" (negative indexes count from the end), found ", span.clone()
 	)
 	m6 := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m4, m5, span.clone())
 	m7 := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m6, i_s, span.clone())

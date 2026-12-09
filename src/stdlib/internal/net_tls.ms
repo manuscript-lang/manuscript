@@ -42,9 +42,7 @@ extern fn SSL_get_current_cipher(s ConstPtr[Void]) ConstPtr[Void]?
 extern fn SSL_CIPHER_get_protocol_id(c ConstPtr[Void]) UInt16
 
 extern fn SSL_get0_alpn_selected(
-	s ConstPtr[Void],
-	data Ptr[ConstPtr[UInt8]?],
-	len Ptr[CUInt],
+	s ConstPtr[Void], data Ptr[ConstPtr[UInt8]?], len Ptr[CUInt]
 ) Void
 
 extern fn SSL_get1_peer_certificate(s ConstPtr[Void]) Ptr[Void]?
@@ -86,11 +84,7 @@ extern fn ms_net_tls_ctx_add_chain(ssl_ctx, x509 Ptr[Void]) CInt
 extern fn ms_net_tls_ctx_system_roots(ssl_ctx Ptr[Void]) CInt
 
 extern fn ms_net_tls_ctx_wrap(
-	ssl_ctx Ptr[Void],
-	has_alpn,
-	server UInt8,
-	alpn ConstPtr[UInt8]?,
-	alpn_len Int64,
+	ssl_ctx Ptr[Void], has_alpn, server UInt8, alpn ConstPtr[UInt8]?, alpn_len Int64
 ) Ptr[Void]?
 
 extern fn ms_net_tls_ctx_release(ctx Ptr[Void]?) Void
@@ -292,8 +286,7 @@ export fn tls_build_ctx(server Bool, options TlsOptions) Ptr[Void]? {
 		}
 
 		clients := (
-			not options.roots_pem.is_empty()
-			or options.require_client_certificate
+			not options.roots_pem.is_empty() or options.require_client_certificate
 		)
 
 		if clients {
@@ -319,9 +312,7 @@ export fn tls_build_ctx(server Bool, options TlsOptions) Ptr[Void]? {
 		if (
 			not options.certificate_pem.is_empty()
 			and not use_identity(
-				ssl_ctx,
-				options.certificate_pem,
-				options.private_key_pem,
+				ssl_ctx, options.certificate_pem, options.private_key_pem
 			)
 		) {
 			ERR_clear_error()
@@ -359,11 +350,7 @@ export fn tls_build_ctx(server Bool, options TlsOptions) Ptr[Void]? {
 		ms_net_tls_ctx_wrap(taken_ssl, has_flag, srv_flag, null, 0)
 	} else {
 		ms_net_tls_ctx_wrap(
-			taken_ssl,
-			has_flag,
-			srv_flag,
-			bytes_ptr(wire),
-			wire.length(),
+			taken_ssl, has_flag, srv_flag, bytes_ptr(wire), wire.length()
 		)
 	}
 	return wrapped
@@ -443,21 +430,14 @@ export fn tls_info_of(handle NativeConnection) TlsInfo! {
 	if leaf != null { X509_free(leaf) }
 
 	verified := ms_net_ssl_verified(c_ssl) != 0
-	return ok(
-		TlsInfo(
-			version: version,
-			cipher_suite: cipher_suite,
-			alpn: alpn,
-			peer_certificates: peer_certs,
-			verified: verified,
-		)
-	)
+	return ok(TlsInfo(
+		version: version, cipher_suite: cipher_suite, alpn: alpn,
+		peer_certificates: peer_certs, verified: verified
+	))
 }
 
 export fn tls_start(
-	handle NativeConnection,
-	options TlsOptions,
-	timeout Duration?,
+	handle NativeConnection, options TlsOptions, timeout Duration?
 ) NativeConnection! {
 	if not usable_name(options.server_name) { return error(invalid_input()) }
 
@@ -469,9 +449,7 @@ export fn tls_start(
 }
 
 export fn tls_accept(
-	handle NativeConnection,
-	options TlsOptions,
-	timeout Duration?,
+	handle NativeConnection, options TlsOptions, timeout Duration?
 ) NativeConnection! {
 	guard := TlsCtxGuard(ctx: tls_build_ctx(true, options))
 	ctx := guard.ctx
@@ -481,10 +459,7 @@ export fn tls_accept(
 }
 
 export fn tls_connect(
-	net NativeNetwork,
-	address String,
-	options TlsOptions,
-	timeout Duration?,
+	net NativeNetwork, address String, options TlsOptions, timeout Duration?
 ) NativeConnection! {
 	if not usable_name(options.server_name) { return error(invalid_input()) }
 
@@ -494,8 +469,7 @@ export fn tls_connect(
 
 	started := ms_sys_monotonic_ns()
 	var conn_guard = TlsConnGuard(
-		conn: net_connect(net, address, timeout)?,
-		close_on_drop: true,
+		conn: net_connect(net, address, timeout)?, close_on_drop: true
 	)
 	var rem_timeout Duration? = null
 
@@ -509,20 +483,14 @@ export fn tls_connect(
 	}
 
 	upgraded := msstd_net_tls_upgrade(
-		conn_guard.conn,
-		ctx,
-		options.server_name,
-		false,
-		rem_timeout,
+		conn_guard.conn, ctx, options.server_name, false, rem_timeout
 	)?
 	conn_guard.close_on_drop = false
 	return ok(upgraded)
 }
 
 export fn tls_listen(
-	net NativeNetwork,
-	address String,
-	options TlsOptions,
+	net NativeNetwork, address String, options TlsOptions
 ) NativeListener! {
 	var guard = TlsCtxGuard(ctx: tls_build_ctx(true, options))
 	if guard.ctx == null { return error(invalid_input()) }

@@ -55,9 +55,8 @@ static void merge_halves(uint8_t *items, uint8_t *buf, size_t count, size_t mid,
   __builtin_memcpy(buf, items, count * size);
   MergeRuns runs = {.left = 0, .left_end = mid, .right = mid, .right_end = count};
   for (size_t k = 0; k < count / 2; k++) {
-    const bool take_right =
-        runs.left == runs.left_end ||
-        (runs.right < runs.right_end && less(cmp, buf + runs.right * size, buf + runs.left * size));
+    const bool take_right = runs.left == runs.left_end ||
+                            (runs.right < runs.right_end && less(cmp, buf + runs.right * size, buf + runs.left * size));
     if (cmp->stopped) {
       __builtin_memcpy(items, buf, count * size);
       return;
@@ -65,21 +64,20 @@ static void merge_halves(uint8_t *items, uint8_t *buf, size_t count, size_t mid,
     ms_copy_slot(items + k * size, buf + (take_right ? runs.right : runs.left) * size, size);
     runs.right += take_right;
     runs.left += !take_right;
-    const bool take_left = runs.right_end == runs.right ||
-                           (runs.left < runs.left_end &&
-                            less(cmp, buf + (runs.right_end - 1) * size, buf + (runs.left_end - 1) * size));
+    const bool take_left =
+        runs.right_end == runs.right ||
+        (runs.left < runs.left_end && less(cmp, buf + (runs.right_end - 1) * size, buf + (runs.left_end - 1) * size));
     if (cmp->stopped) {
       __builtin_memcpy(items, buf, count * size);
       return;
     }
-    ms_copy_slot(items + (count - 1 - k) * size,
-                 buf + (take_left ? runs.left_end - 1 : runs.right_end - 1) * size, size);
+    ms_copy_slot(items + (count - 1 - k) * size, buf + (take_left ? runs.left_end - 1 : runs.right_end - 1) * size,
+                 size);
     runs.left_end -= take_left;
     runs.right_end -= !take_left;
   }
   if (count % 2 == 1) {
-    ms_copy_slot(items + (count / 2) * size,
-                 buf + (runs.left < runs.left_end ? runs.left : runs.right) * size, size);
+    ms_copy_slot(items + (count / 2) * size, buf + (runs.left < runs.left_end ? runs.left : runs.right) * size, size);
   }
 }
 

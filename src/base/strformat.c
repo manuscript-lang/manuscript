@@ -7,27 +7,17 @@ typedef enum Length { LENGTH_INT, LENGTH_SIZE, LENGTH_LONG_LONG } Length;
 
 static void append_signed(MsStrBuild *builder, va_list *args, Length length) {
   switch (length) {
-  case LENGTH_LONG_LONG:
-    ms_strbuild_append_i64(builder, va_arg(*args, long long));
-    return;
-  case LENGTH_SIZE:
-  case LENGTH_INT:
-    ms_strbuild_append_i64(builder, va_arg(*args, int));
-    return;
+    case LENGTH_LONG_LONG: ms_strbuild_append_i64(builder, va_arg(*args, long long)); return;
+    case LENGTH_SIZE:
+    case LENGTH_INT: ms_strbuild_append_i64(builder, va_arg(*args, int)); return;
   }
 }
 
 static void append_unsigned(MsStrBuild *builder, va_list *args, Length length) {
   switch (length) {
-  case LENGTH_LONG_LONG:
-    ms_strbuild_append_u64(builder, va_arg(*args, unsigned long long));
-    return;
-  case LENGTH_SIZE:
-    ms_strbuild_append_u64(builder, va_arg(*args, size_t));
-    return;
-  case LENGTH_INT:
-    ms_strbuild_append_u64(builder, va_arg(*args, unsigned));
-    return;
+    case LENGTH_LONG_LONG: ms_strbuild_append_u64(builder, va_arg(*args, unsigned long long)); return;
+    case LENGTH_SIZE: ms_strbuild_append_u64(builder, va_arg(*args, size_t)); return;
+    case LENGTH_INT: ms_strbuild_append_u64(builder, va_arg(*args, unsigned)); return;
   }
 }
 
@@ -55,18 +45,10 @@ static size_t append_verb(MsStrBuild *builder, const char *format, va_list *args
     used = 2;
   }
   switch (format[used]) {
-  case 'u':
-    append_unsigned(builder, args, length);
-    break;
-  case 'd':
-    append_signed(builder, args, length);
-    break;
-  case 's':
-    ms_strbuild_append_text(builder, va_arg(*args, const char *));
-    break;
-  default:
-    ms_strbuild_append_byte(builder, '%');
-    return 0;
+    case 'u': append_unsigned(builder, args, length); break;
+    case 'd': append_signed(builder, args, length); break;
+    case 's': ms_strbuild_append_text(builder, va_arg(*args, const char *)); break;
+    default: ms_strbuild_append_byte(builder, '%'); return 0;
   }
   return used + 1;
 }

@@ -289,8 +289,7 @@ fn var Split.find_starts(
 		line_len := ln.end - ln.start
 
 		if (
-			offset < self.continuation_end
-			or self.continuations[index]
+			offset < self.continuation_end or self.continuations[index]
 			or not is_candidate_line(bytes, ln.start, ln.end)
 		) {
 			offset += line_len
@@ -359,41 +358,26 @@ fn blank_chunk_text(chunk String) String {
 
 fn is_dangling(c UInt8) Bool {
 	return (
-		c == 46
-		or c == 63
-		or c == 43
-		or c == 45
-		or c == 42
-		or c == 47
-		or c == 37
-		or c == 60
-		or c == 62
-		or c == 61
-		or c == 33
-		or c == 44
-		or c == 124
-		or c == 32
+		c == 46 or c == 63 or c == 43 or c == 45 or c == 42 or c == 47 or c == 37
+		or c == 60 or c == 62 or c == 61 or c == 33 or c == 44 or c == 124 or c == 32
 	)
 }
 
 fn without_trailing_word(bytes Bytes, length Int) Int {
 	if (
-		length > 3
-		and bytes.get(length - 4) == 32
+		length > 3 and bytes.get(length - 4) == 32
 		and starts_with_bytes(bytes, length - 3, length, "and")
 	) {
 		return length - 3
 	}
 	if (
-		length > 2
-		and bytes.get(length - 3) == 32
+		length > 2 and bytes.get(length - 3) == 32
 		and starts_with_bytes(bytes, length - 2, length, "or")
 	) {
 		return length - 2
 	}
 	if (
-		length > 3
-		and bytes.get(length - 4) == 32
+		length > 3 and bytes.get(length - 4) == 32
 		and starts_with_bytes(bytes, length - 3, length, "not")
 	) {
 		return length - 3
@@ -475,12 +459,8 @@ fn diag_line_in_chunk(chunk_line_starts List[Int], base_offset Int, d Diagnostic
 }
 
 fn offending_line(
-	lines List[String],
-	chunk_line_starts List[Int],
-	issue Diagnostic,
-	base_offset,
-	base_line,
-	attempt Int,
+	lines List[String], chunk_line_starts List[Int], issue Diagnostic, base_offset,
+	base_line, attempt Int
 ) Int {
 	var line = diag_line_in_chunk(chunk_line_starts, base_offset, issue)
 	opened_abs := opener_line_in_message(issue.message)
@@ -517,8 +497,7 @@ fn is_single_statement(lines List[String], at, indent Int) Bool {
 fn blank_statement(var lines List[String], at, indent Int) Void {
 	for i in at..lines.length() {
 		if (
-			i > at
-			and not is_blank_line_text(lines[i])
+			i > at and not is_blank_line_text(lines[i])
 			and leading_space(lines[i]) <= indent
 		) {
 			return
@@ -561,12 +540,7 @@ fn recover_statements(
 
 	for attempt in 0..MAX_ATTEMPTS {
 		line := offending_line(
-			lines,
-			line_starts,
-			issue,
-			base_offset,
-			base_line,
-			attempt,
+			lines, line_starts, issue, base_offset, base_line, attempt
 		)
 		if line < 2 or line > lines.length() {
 			return RecoveryOutcome(false, "", issues)
@@ -646,14 +620,8 @@ export fn parse_partial(
 	roots := lines.map(ln => is_declaration_line(bytes, ln.start, ln.end))
 	continuations := lex_continuations(source, roots)
 	var split = Split(
-		source: source.clone(),
-		lines: lines,
-		continuations: continuations,
-		starts: [],
-		probes: [],
-		attempted_start: -1,
-		continuation_end: 0,
-		last_start_index: 0,
+		source: source.clone(), lines: lines, continuations: continuations, starts: [],
+		probes: [], attempted_start: -1, continuation_end: 0, last_start_index: 0
 	)
 	split.find_starts(file, parse_chunk)
 

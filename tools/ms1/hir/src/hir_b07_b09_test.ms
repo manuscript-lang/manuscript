@@ -16,17 +16,10 @@ import (
 fn check_decls(src String) HirModule {
 	ast := parse(0, src)
 	graph := ProjectGraph(
-		modules: [
-			Module(
-				id: 0,
-				path: "main.ms",
-				source: src.clone(),
-				ast: ast.clone(),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: false,
-			)
-		],
+		modules: [Module(
+			id: 0, path: "main.ms", source: src.clone(), ast: ast.clone(), deps: [],
+			spec_to_dep: Map[String, UInt32](), is_stdlib: false
+		)],
 		topo_order: [0],
 		path_to_id: Map[String, UInt32](),
 		diags: [],
@@ -43,13 +36,7 @@ fn check_decls(src String) HirModule {
 	var mod_const_exprs = [Map[String, ConstDeclRef]()]
 	var mod_fns = [Map[String, UInt32]()]
 	register_project_structs(
-		cx,
-		graph,
-		mod_structs,
-		mod_enums,
-		mod_consts,
-		mod_const_types,
-		mod_const_exprs,
+		cx, graph, mod_structs, mod_enums, mod_consts, mod_const_types, mod_const_exprs
 	)
 	register_project_funcs(cx, graph, mod_structs, mod_enums, mod_fns)
 	return cx.hir
@@ -76,7 +63,7 @@ test "rejects function with more than 32 parameters" {
 	expect_equal(hir.diags[0].code, "MS3000")?
 	expect_equal(
 		hir.diags[0].message,
-		"a function takes at most 32 parameters; pass a record instead",
+		"a function takes at most 32 parameters; pass a record instead"
 	)?
 }
 
@@ -84,30 +71,22 @@ test "rejects function and method with more than 16 type parameters" {
 	tps := (0..17).map(i => f"T{i}")
 	tlist := tps.join(", ")
 	hir_fn := check_decls(f"fn f[{tlist}](x T0) Int => 1\n")
-	expect_true(
-		hir_fn
-		.diags
-		.any(
-			d => (
-				d.code == "MS3000"
-				and d.message == "a function takes at most 16 type parameters; group related ones into a record type"
-			)
+	expect_true(hir_fn.diags.any(
+		d => (
+			d.code == "MS3000"
+			and d.message == "a function takes at most 16 type parameters; group related ones into a record type"
 		)
-	)?
+	))?
 
 	hir_m := check_decls(
 		f"type B[{tlist}] \{\n\ta T0\n\}\nfn B[{tlist}].get() Int => 1\n"
 	)
-	expect_true(
-		hir_m
-		.diags
-		.any(
-			d => (
-				d.code == "MS3000"
-				and d.message == "a method takes at most 16 type parameters, its receiver's included; group related ones into a record type"
-			)
+	expect_true(hir_m.diags.any(
+		d => (
+			d.code == "MS3000"
+			and d.message == "a method takes at most 16 type parameters, its receiver's included; group related ones into a record type"
 		)
-	)?
+	))?
 }
 
 test "rejects non-defaulted type parameter after a defaulted one" {
@@ -151,16 +130,12 @@ test "reports MS3010 for overlapping generic method implementations" {
 	hir_box := check_decls(
 		"type Box[T] {\n\tvalue T\n}\nfn Box[T].get() T => self.value\nfn Box[Int].get() Int => self.value\n"
 	)
-	expect_true(
-		hir_box
-		.diags
-		.any(
-			d => (
-				d.code == "MS3010"
-				and d.message == "duplicate or overlapping implementation of get on Box: another receiver form of the same type could match the same application"
-			)
+	expect_true(hir_box.diags.any(
+		d => (
+			d.code == "MS3010"
+			and d.message == "duplicate or overlapping implementation of get on Box: another receiver form of the same type could match the same application"
 		)
-	)?
+	))?
 
 	hir_disjoint := check_decls(
 		"type Box[T] {\n\tvalue T\n}\nfn Box[Int].get() Int => self.value\nfn Box[String].get() String => self.value\n"

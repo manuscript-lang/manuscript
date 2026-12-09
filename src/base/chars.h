@@ -8,37 +8,19 @@
 
 /* ---- ASCII ---- */
 
-static inline bool ms_ascii_is_digit(uint8_t b) {
-  return b >= '0' && b <= '9';
-}
-static inline bool ms_ascii_is_upper(uint8_t b) {
-  return b >= 'A' && b <= 'Z';
-}
-static inline bool ms_ascii_is_lower(uint8_t b) {
-  return b >= 'a' && b <= 'z';
-}
-static inline bool ms_ascii_is_alpha(uint8_t b) {
-  return ms_ascii_is_upper(b) || ms_ascii_is_lower(b);
-}
-static inline bool ms_ascii_is_alnum(uint8_t b) {
-  return ms_ascii_is_alpha(b) || ms_ascii_is_digit(b);
-}
+static inline bool ms_ascii_is_digit(uint8_t b) { return b >= '0' && b <= '9'; }
+static inline bool ms_ascii_is_upper(uint8_t b) { return b >= 'A' && b <= 'Z'; }
+static inline bool ms_ascii_is_lower(uint8_t b) { return b >= 'a' && b <= 'z'; }
+static inline bool ms_ascii_is_alpha(uint8_t b) { return ms_ascii_is_upper(b) || ms_ascii_is_lower(b); }
+static inline bool ms_ascii_is_alnum(uint8_t b) { return ms_ascii_is_alpha(b) || ms_ascii_is_digit(b); }
 /* An ASCII letter or an underscore: the first byte of an identifier. */
-static inline bool ms_ascii_is_ident_start(uint8_t b) {
-  return ms_ascii_is_alpha(b) || b == '_';
-}
+static inline bool ms_ascii_is_ident_start(uint8_t b) { return ms_ascii_is_alpha(b) || b == '_'; }
 /* An ASCII letter, digit or underscore: any byte of an identifier. */
-static inline bool ms_ascii_is_ident(uint8_t b) {
-  return ms_ascii_is_alnum(b) || b == '_';
-}
+static inline bool ms_ascii_is_ident(uint8_t b) { return ms_ascii_is_alnum(b) || b == '_'; }
 /* Blank as C's isspace in the C locale: space, \t, \n, \v, \f, \r. */
-static inline bool ms_ascii_is_space(uint8_t b) {
-  return b == ' ' || (b >= '\t' && b <= '\r');
-}
+static inline bool ms_ascii_is_space(uint8_t b) { return b == ' ' || (b >= '\t' && b <= '\r'); }
 /* A space or a tab. */
-static inline bool ms_ascii_is_blank(uint8_t b) {
-  return b == ' ' || b == '\t';
-}
+static inline bool ms_ascii_is_blank(uint8_t b) { return b == ' ' || b == '\t'; }
 /* `s` without leading and trailing ASCII whitespace. */
 static inline MsSpan ms_span_trim(MsSpan s) {
   while (s.len > 0 && ms_ascii_is_space(s.ptr[0])) {
@@ -53,12 +35,8 @@ static inline bool ms_ascii_is_hex(uint8_t b) {
   return ms_ascii_is_digit(b) || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F');
 }
 
-static inline uint8_t ms_ascii_to_lower(uint8_t b) {
-  return ms_ascii_is_upper(b) ? (uint8_t)(b + ('a' - 'A')) : b;
-}
-static inline uint8_t ms_ascii_to_upper(uint8_t b) {
-  return ms_ascii_is_lower(b) ? (uint8_t)(b - ('a' - 'A')) : b;
-}
+static inline uint8_t ms_ascii_to_lower(uint8_t b) { return ms_ascii_is_upper(b) ? (uint8_t)(b + ('a' - 'A')) : b; }
+static inline uint8_t ms_ascii_to_upper(uint8_t b) { return ms_ascii_is_lower(b) ? (uint8_t)(b - ('a' - 'A')) : b; }
 
 /* Whether `span` equals the C text when ASCII case is ignored. */
 static inline bool ms_ascii_is_text_fold(MsSpan span, const char *text);
@@ -103,9 +81,7 @@ static inline int ms_hex_value(uint8_t b) {
 /* ---- UTF-8 ---- */
 
 /* Whether the byte is a continuation byte (10xxxxxx), not the first byte of a scalar. */
-static inline bool ms_utf8_is_continuation(uint8_t b) {
-  return (b & 0xC0u) == 0x80u;
-}
+static inline bool ms_utf8_is_continuation(uint8_t b) { return (b & 0xC0u) == 0x80u; }
 
 /* Writes the UTF-8 encoding of a scalar (up to 0x10FFFF) to `out` and returns its width, 1 to 4. */
 static inline size_t ms_utf8_encode(uint32_t scalar, uint8_t out[4]) {

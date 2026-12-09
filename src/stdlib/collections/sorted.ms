@@ -60,8 +60,7 @@ fn SortedMap[K, V].contains(key K) Bool {
 	c := chunk_for(self, key)
 	at := lower_bound(self, c, key)
 	return (
-		at < self.key_chunks[c].length()
-		and order(self.key_chunks[c][at], key) == 0
+		at < self.key_chunks[c].length() and order(self.key_chunks[c][at], key) == 0
 	)
 }
 
@@ -340,8 +339,7 @@ fn remove_at[K Comparable, V](var map SortedMap[K, V], c, at Int) Void {
 // Moves the entry at position `at` of chunk `c` out without copying it.
 fn take_at[K Comparable, V](var map SortedMap[K, V], c, at Int) SortedEntry[K, V] {
 	entry := SortedEntry(
-		take_item(map.key_chunks[c], at),
-		take_item(map.value_chunks[c], at),
+		take_item(map.key_chunks[c], at), take_item(map.value_chunks[c], at)
 	)
 	mend(map, c)
 	return entry

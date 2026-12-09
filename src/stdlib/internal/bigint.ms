@@ -347,11 +347,7 @@ export fn msstd_bigint_pow_mod(a, exp, mod BigInt) BigInt! {
 	ev := bn_dup_val(exp)
 	bn_ok(
 		BN_nnmod(base, av.as_const(), cm, ctx).to_int() != 0 and BN_mod_exp(
-			res,
-			base.as_const(),
-			ev.as_const(),
-			cm,
-			ctx,
+			res, base.as_const(), ev.as_const(), cm, ctx
 		).to_int() != 0
 	)
 	BN_free(av)
@@ -532,8 +528,7 @@ fn exceeds_log2_limit(hold a BigInt, bits, exponent Int) Bool {
 
 	return (
 		exponent.to_float() * (log2(top_f) + shift.to_float()) > (
-			MAX_BITS.to_float()
-			+ 1.001
+			MAX_BITS.to_float() + 1.001
 		)
 	)
 }
@@ -749,14 +744,7 @@ fn parse_linear(raw Bytes, start, end, radix, chunk, chunk_pow Int) BigInt {
 }
 
 fn parse_dc(
-	raw Bytes,
-	start,
-	end,
-	radix,
-	chunk,
-	chunk_pow Int,
-	powers List[BigInt],
-	max_lvl Int,
+	raw Bytes, start, end, radix, chunk, chunk_pow Int, powers List[BigInt], max_lvl Int
 ) BigInt {
 	if end - start <= chunk * 8 {
 		return parse_linear(raw, start, end, radix, chunk, chunk_pow)
@@ -822,11 +810,7 @@ export fn msstd_bigint_parse(text String, radix Int, max_digits Int?) BigInt! {
 					byte_idx := bit / 8
 					bit_idx := bit % 8
 					mag[byte_idx] = (
-						(
-							mag[byte_idx].to_int()
-							| (1 << bit_idx)
-						).to_uint8()
-						or zero
+						(mag[byte_idx].to_int() | (1 << bit_idx)).to_uint8() or zero
 					)
 				}
 			}
@@ -921,13 +905,8 @@ fn format_leaf(val, radix, pad Int, var out BytesBuilder) Void {
 }
 
 fn format_dc(
-	hold a BigInt,
-	radix,
-	chunk Int,
-	powers List[BigInt],
-	lvl,
-	pad Int,
-	var out BytesBuilder,
+	hold a BigInt, radix, chunk Int, powers List[BigInt], lvl, pad Int,
+	var out BytesBuilder
 ) Void {
 	if lvl == 0 {
 		v := msstd_bigint_to_int(a) or 0

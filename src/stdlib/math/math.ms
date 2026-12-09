@@ -481,8 +481,7 @@ export fn is_integer(value Float) Bool {
 // Float represents integers exactly.
 export fn is_safe_integer(value Float) Bool {
 	return (
-		is_integer(value)
-		and value >= -9007199254740991.0
+		is_integer(value) and value >= -9007199254740991.0
 		and value <= 9007199254740991.0
 	)
 }
@@ -646,8 +645,7 @@ export fn reverse_bits(value Int) Int {
 	x := reverse_bytes(value)
 	nibbles := ((x >>> 4) & 0x0F0F0F0F0F0F0F0F) | ((x & 0x0F0F0F0F0F0F0F0F) << 4)
 	pairs := (
-		((nibbles >>> 2) & 0x3333333333333333)
-		| ((nibbles & 0x3333333333333333) << 2)
+		((nibbles >>> 2) & 0x3333333333333333) | ((nibbles & 0x3333333333333333) << 2)
 	)
 	return ((pairs >>> 1) & 0x5555555555555555) | ((pairs & 0x5555555555555555) << 1)
 }
@@ -657,8 +655,7 @@ export fn reverse_bits(value Int) Int {
 export fn reverse_bytes(value Int) Int {
 	bytes := ((value >>> 8) & 0x00FF00FF00FF00FF) | ((value & 0x00FF00FF00FF00FF) << 8)
 	halves := (
-		((bytes >>> 16) & 0x0000FFFF0000FFFF)
-		| ((bytes & 0x0000FFFF0000FFFF) << 16)
+		((bytes >>> 16) & 0x0000FFFF0000FFFF) | ((bytes & 0x0000FFFF0000FFFF) << 16)
 	)
 	return msrt_bits_rotate_left(halves, 32)
 }
@@ -930,9 +927,7 @@ fn hold BigInt.clamp(hold low, high BigInt) &BigInt {
 	if low.compare(high) > 0 {
 		panic("clamp: low must not be greater than high")
 	}
-	if self.compare(
-		low
-	) < 0 { return low }
+	if self.compare(low) < 0 { return low }
 	if self.compare(high) > 0 { return high }
 
 	return self
@@ -1099,9 +1094,7 @@ export fn binomial(n, k Int) BigInt! {
 	var result = msstd_bigint_from_int(1)
 	for step in 0..choose {
 		result = (
-			result
-			* msstd_bigint_from_int(n - step)
-			/ msstd_bigint_from_int(step + 1)
+			result * msstd_bigint_from_int(n - step) / msstd_bigint_from_int(step + 1)
 		)
 	}
 	return ok(result)
@@ -1141,10 +1134,7 @@ fn bigint_probable_prime(n BigInt, rounds Int) Bool {
 	fixed := min(rounds, primes.length())
 	for index in 0..fixed {
 		if not bigint_strong_probable(
-			n,
-			msstd_bigint_from_int(primes[index]),
-			odd_part,
-			twos,
+			n, msstd_bigint_from_int(primes[index]), odd_part, twos
 		) {
 			return false
 		}
@@ -1172,9 +1162,7 @@ fn bigint_strong_probable(n, base, odd_part BigInt, twos Int) Bool {
 	one := msstd_bigint_from_int(1)
 	minus_one := n - one
 	var x = base.pow_mod(odd_part, n).get_or(bigint_zero())
-	if x.compare(
-		one
-	) == 0 or x.compare(minus_one) == 0 { return true }
+	if x.compare(one) == 0 or x.compare(minus_one) == 0 { return true }
 
 	for _step in 1..twos {
 		x = x * x % n
@@ -1236,8 +1224,7 @@ fn bigint_mod_sqrt(value, modulus BigInt) BigInt?! {
 
 	if (modulus % msstd_bigint_from_int(4)).compare(msstd_bigint_from_int(3)) == 0 {
 		root = target.pow_mod(
-			(modulus + one) / msstd_bigint_from_int(4),
-			modulus,
+			(modulus + one) / msstd_bigint_from_int(4), modulus
 		).get_or(bigint_zero())
 	} else {
 		var odd_part = minus_one.clone()

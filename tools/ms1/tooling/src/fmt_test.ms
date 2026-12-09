@@ -347,9 +347,8 @@ test "drop_redundant_labels resolves methods, closures, enum/fn collisions, comm
 
 	// 5. format_drop_labels_error emits literal `(N error(s))`
 	err_msg := format_drop_labels_error(
-		"a.ms",
-		"fn f() Int => \"x\"\n",
-		[Diagnostic("type", Span(0, 14, 17), "expected Int, found String")],
+		"a.ms", "fn f() Int => \"x\"\n",
+		[Diagnostic("type", Span(0, 14, 17), "expected Int, found String")]
 	)
 	expect_true(err_msg.contains("(1 error(s))"))?
 
@@ -367,8 +366,7 @@ test "format_source preserves f-string nested quotes" {
 	r3 := format_source(src3)
 	expect_true(r3.ok)?
 	expect_equal(
-		r3.text,
-		"fn f() String {\n\treturn f\"prefix {\"/*\"} suffix\"  // keep\n}\n",
+		r3.text, "fn f() String {\n\treturn f\"prefix {\"/*\"} suffix\"  // keep\n}\n"
 	)?
 	expect_equal(format_source(r3.text).text, r3.text)?
 }

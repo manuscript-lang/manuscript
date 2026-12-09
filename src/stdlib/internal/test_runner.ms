@@ -70,7 +70,7 @@ fn run_range(
 	middle := (low + high) / 2
 	upper := promise(
 		() => ok(run_range(files, middle, high, selected, results)),
-		options: PromiseOptions(placement: Placement.Spread),
+		options: PromiseOptions(placement: Placement.Spread)
 	)
 	run_range(files, low, middle, selected, results)
 	void upper.wait().get()
@@ -86,7 +86,7 @@ fn run_file(
 	capture := msrt_test_capture_new()
 	result := promise(
 		() => run_captured(files, position, selected, results, capture),
-		options: PromiseOptions(placement: Placement.Spread),
+		options: PromiseOptions(placement: Placement.Spread)
 	).wait()
 
 	if result.is_error() {
@@ -178,10 +178,7 @@ export fn run_fixture_file[F](
 	results String
 ) Void {
 	var scope = FixtureScope[F](
-		state: make(),
-		after_each: after_each,
-		after_all: after_all,
-		in_test: false,
+		state: make(), after_each: after_each, after_all: after_all, in_test: false
 	)
 	started := monotonic()
 	msrt_test_deadline(true)
@@ -249,12 +246,7 @@ fn report(results String, index Int, started Instant, outcome Void!) Void {
 }
 
 fn line(
-	results String,
-	index Int,
-	status String,
-	nanos Int,
-	message,
-	site String,
+	results String, index Int, status String, nanos Int, message, site String
 ) Void {
 	record(results, f"\u{1}MSTEST {index} {status} {nanos}\u{1}{message}\u{1}{site}\n")
 }

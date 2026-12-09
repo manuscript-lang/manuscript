@@ -39,10 +39,7 @@ fn project_name(absolute String) String {
 		if c == " " or c == "." {
 			name += "-"
 		} else if (
-			(c >= "a" and c <= "z")
-			or (c >= "0" and c <= "9")
-			or c == "-"
-			or c == "_"
+			(c >= "a" and c <= "z") or (c >= "0" and c <= "9") or c == "-" or c == "_"
 		) {
 			name += c
 		}
@@ -53,14 +50,17 @@ fn project_name(absolute String) String {
 	while (
 		start < end
 		and (
-			name.slice(start, start + 1) == "-"
-			or name.slice(start, start + 1) == "_"
+			name.slice(start, start + 1) == "-" or name.slice(start, start + 1) == "_"
 		)
-	) { start += 1 }
+	) {
+		start += 1
+	}
 	while (
 		end > start
 		and (name.slice(end - 1, end) == "-" or name.slice(end - 1, end) == "_")
-	) { end -= 1 }
+	) {
+		end -= 1
+	}
 	return if start == end { "app" } else { name.slice(start, end) }
 }
 
@@ -72,21 +72,17 @@ fn manifest(name, entry, extra String) String {
 fn plan(options InitOptions, absolute String) List[InitFile] {
 	if options.workspace {
 		app := manifest(
-			"app",
-			"entry = \"./src/main.ms\"\n",
-			"\n[dependencies]\n\"@greeter\" = { path = \"../libs/greeter\" }\n",
+			"app", "entry = \"./src/main.ms\"\n",
+			"\n[dependencies]\n\"@greeter\" = { path = \"../libs/greeter\" }\n"
 		)
 		return [
-			InitFile(
-				"ms.toml",
-				"[workspace]\nmembers = [\"app\", \"libs/*\"]\n",
-			),
+			InitFile("ms.toml", "[workspace]\nmembers = [\"app\", \"libs/*\"]\n"),
 			InitFile("app/ms.toml", app),
 			InitFile("app/src/main.ms", WORKSPACE_MAIN.clone()),
 			InitFile("app/test.ms", TEST.clone()),
 			InitFile("libs/greeter/ms.toml", manifest("greeter", "", "")),
 			InitFile("libs/greeter/src/lib.ms", LIB.clone()),
-			InitFile("libs/greeter/test.ms", LIB_TEST.clone()),
+			InitFile("libs/greeter/test.ms", LIB_TEST.clone())
 		]
 	}
 
@@ -95,11 +91,10 @@ fn plan(options InitOptions, absolute String) List[InitFile] {
 		InitFile("ms.toml", manifest(project_name(absolute), entry, "")),
 		InitFile(
 			if options.lib { "src/lib.ms" } else { "src/main.ms" },
-			if options.lib { LIB.clone() } else { MAIN.clone() },
+			if options.lib { LIB.clone() } else { MAIN.clone() }
 		),
 		InitFile(
-			"test.ms",
-			if options.lib { LIB_TEST.clone() } else { TEST.clone() },
+			"test.ms", if options.lib { LIB_TEST.clone() } else { TEST.clone() }
 		),
 	]
 }
@@ -118,17 +113,13 @@ fn append_rule(path, addition String, present fn(String) Bool) Void! {
 		if present(line.trim()) { return ok() }
 	}
 
-	separator := if existing.is_empty() or existing.ends_with(
-		"\n"
-	) { "" } else { "\n" }
+	separator := if existing.is_empty() or existing.ends_with("\n") { "" } else { "\n" }
 	write_file(path, f"{existing}{separator}{addition}", replace: true).wait()?
 }
 
 fn ignores_cache(line String) Bool {
 	return (
-		line == ".ms-cache"
-		or line == ".ms-cache/"
-		or line == "/.ms-cache"
+		line == ".ms-cache" or line == ".ms-cache/" or line == "/.ms-cache"
 		or line == "/.ms-cache/"
 	)
 }
@@ -146,23 +137,17 @@ fn write_project(absolute String, files List[InitFile]) Void! {
 
 	append_rule(join([absolute.clone(), ".gitignore"]), IGNORE.clone(), ignores_cache)?
 	append_rule(
-		join([absolute.clone(), ".gitattributes"]),
-		ATTRIBUTES.clone(),
-		pins_sources,
+		join([absolute.clone(), ".gitattributes"]), ATTRIBUTES.clone(), pins_sources
 	)?
 }
 
 // A path spelled so a command reads it as a file, not an option, and quoted for pasting
 // into a shell.
 fn shell_path(path String) String {
-	operand := if path.starts_with(
-		"-"
-	) { f"./{path}" } else { path.clone() }
+	operand := if path.starts_with("-") { f"./{path}" } else { path.clone() }
 	var plain = true
 	for c in operand.chars() {
-		if c <= " " or "'\"\\$`!&;|<>()*?[]{}#~".contains(
-			c
-		) { plain = false }
+		if c <= " " or "'\"\\$`!&;|<>()*?[]{}#~".contains(c) { plain = false }
 	}
 	if plain { return operand }
 
@@ -250,23 +235,18 @@ export fn init_command() Command {
 		about: "Create a runnable project",
 		flags: [
 			Flag(
-				"lib",
-				FlagKind.Bool,
-				help: "Create a library with no entry, for sharing as a package",
+				"lib", FlagKind.Bool,
+				help: "Create a library with no entry, for sharing as a package"
 			),
 			Flag(
-				"workspace",
-				FlagKind.Bool,
-				help: "Create a workspace with an app member and a library member",
+				"workspace", FlagKind.Bool,
+				help: "Create a workspace with an app member and a library member"
 			),
 		],
-		args: [
-			Arg(
-				"directory",
-				help: "Where to create it (default: the current directory)",
-				required: false,
-			)
-		],
+		args: [Arg(
+			"directory", help: "Where to create it (default: the current directory)",
+			required: false
+		)],
 		run: options => run_init(options),
 	)
 }

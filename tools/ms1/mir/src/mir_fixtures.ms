@@ -1,17 +1,7 @@
 // MIR built by hand for tests of block parameters, in every package that reads MIR.
 import (
-	MIR_TY_BOOL,
-	MIR_TY_INT,
-	MOP_ADD,
-	MOP_BLOCK_PARAM,
-	MOP_BRIF,
-	MOP_CMP_LT,
-	MOP_ICONST,
-	MOP_JMP,
-	MOP_LOCAL_LOAD,
-	MOP_RET,
-	MirModule,
-	mir_func_new
+	MIR_TY_BOOL, MIR_TY_INT, MOP_ADD, MOP_BLOCK_PARAM, MOP_BRIF, MOP_CMP_LT, MOP_ICONST,
+	MOP_JMP, MOP_LOCAL_LOAD, MOP_RET, MirModule, mir_func_new
 ) from "./mir.ms"
 
 // `fn sum_to(n Int) Int`: a loop whose counter and total are block parameters.

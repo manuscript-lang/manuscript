@@ -35,9 +35,7 @@ test "HTTP response bodies decode as SSE and close with the reader" {
 	server := serve("127.0.0.1:0", stream_events, HttpServerOptions())?
 	client := http_client(HttpClientOptions())?
 	response := client.request(
-		HttpMethod.Get,
-		f"http://{server.address()}/",
-		headers(),
+		HttpMethod.Get, f"http://{server.address()}/", headers()
 	)?
 	status := response.metadata.status
 	var events = body_events(response)

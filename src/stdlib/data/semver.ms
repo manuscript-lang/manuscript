@@ -107,17 +107,14 @@ export fn parse(text String) Version! {
 		}
 	}
 
-	if out_of_range { return error(Error("semver: value out of range", kind: "ERANGE")) }
+	if out_of_range {
+		return error(Error("semver: value out of range", kind: "ERANGE"))
+	}
 
-	return ok(
-		Version(
-			major: values[0],
-			minor: values[1],
-			patch: values[2],
-			prerelease: prerelease,
-			build: build,
-		)
-	)
+	return ok(Version(
+		major: values[0], minor: values[1], patch: values[2], prerelease: prerelease,
+		build: build
+	))
 }
 
 // Splits at the first separator only, keeping the rest in the second piece.

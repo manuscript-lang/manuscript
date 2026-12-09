@@ -105,10 +105,7 @@ export fn constant_declaration(source String, ast Ast, at Int, shown String) Str
 		if at < span.start.to_int() or at >= span.end.to_int() { continue }
 
 		var start = span.start.to_int()
-		if start >= 7 and source.slice(
-			start - 7,
-			start,
-		) == "export " { start -= 7 }
+		if start >= 7 and source.slice(start - 7, start) == "export " { start -= 7 }
 
 		line := position_at(source, line_starts(source), start).line + 1
 		docs = declaration_comment(source, start, line)

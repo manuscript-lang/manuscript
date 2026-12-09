@@ -3,22 +3,10 @@
 // an owned field or payload that owns; that is a least fixed point over the type graph,
 // so a type that reaches itself is decided exactly and no depth cutoff is needed.
 import (
-	MIR_TY_ENUM_BASE,
-	MIR_TY_FN_BASE,
-	MIR_TY_LIST_BASE,
-	MIR_TY_MAP_BASE,
-	MIR_TY_NULLABLE_BASE,
-	MIR_TY_PROMISE_BASE,
-	MIR_TY_RESULT_BASE,
-	MIR_TY_SET_BASE,
-	MIR_TY_STRING,
-	MIR_TY_STRUCT_BASE,
-	MirModule,
-	MirStruct,
-	is_boxed_opt,
-	mir_is_bytes,
-	mir_result_err,
-	mir_result_ok
+	MIR_TY_ENUM_BASE, MIR_TY_FN_BASE, MIR_TY_LIST_BASE, MIR_TY_MAP_BASE,
+	MIR_TY_NULLABLE_BASE, MIR_TY_PROMISE_BASE, MIR_TY_RESULT_BASE, MIR_TY_SET_BASE,
+	MIR_TY_STRING, MIR_TY_STRUCT_BASE, MirModule, MirStruct, is_boxed_opt, mir_is_bytes,
+	mir_result_err, mir_result_ok
 ) from "./mir.ms"
 
 // Whether field `fi` is stored by address or only looks at a value another owner drops.
@@ -53,12 +41,7 @@ fn owns_under(module MirModule, structs, enums List[Bool], ty UInt32) Bool {
 	if ty >= MIR_TY_RESULT_BASE {
 		return (
 			owns_under(module, structs, enums, mir_result_ok(module, ty))
-			or owns_under(
-				module,
-				structs,
-				enums,
-				mir_result_err(module, ty),
-			)
+			or owns_under(module, structs, enums, mir_result_err(module, ty))
 		)
 	}
 
@@ -133,13 +116,9 @@ export fn type_needs_drop(module MirModule, ty UInt32) Bool {
 	}
 
 	var copy = MirModule(
-		funcs: [],
-		structs: module.structs.clone(),
-		enums: module.enums.clone(),
-		result_oks: module.result_oks.clone(),
-		result_errs: module.result_errs.clone(),
-		error_struct_ty: module.error_struct_ty,
-		boxed_opts: module.boxed_opts.clone(),
+		funcs: [], structs: module.structs.clone(), enums: module.enums.clone(),
+		result_oks: module.result_oks.clone(), result_errs: module.result_errs.clone(),
+		error_struct_ty: module.error_struct_ty, boxed_opts: module.boxed_opts.clone()
 	)
 	mark_owners(copy)
 	return owns_under(copy, copy.owns_structs, copy.owns_enums, ty)
@@ -252,7 +231,9 @@ export fn drop_runs_user_code(module MirModule, ty UInt32) Bool {
 
 		if cur >= MIR_TY_STRUCT_BASE and cur < MIR_TY_ENUM_BASE {
 			si := (cur - MIR_TY_STRUCT_BASE).to_int()
-			if si >= module.structs.length() or module.structs[si].is_iface { return true }
+			if si >= module.structs.length() or module.structs[si].is_iface {
+				return true
+			}
 		}
 
 		push_type_children(module, cur, work)

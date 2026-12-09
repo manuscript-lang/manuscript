@@ -104,10 +104,7 @@ fn lex(src Bytes) List[Chunk] {
 			start := i
 			while (
 				i < n
-				and (
-					is_alpha(src.get(i).to_int())
-					or is_digit(src.get(i).to_int())
-				)
+				and (is_alpha(src.get(i).to_int()) or is_digit(src.get(i).to_int()))
 			) {
 				i += 1
 			}
@@ -187,10 +184,8 @@ fn lex(src Bytes) List[Chunk] {
 		}
 
 		two := (
-			(c == 60 and (nx == 61 or nx == 62))
-			or (c == 62 and nx == 61)
-			or (c == 33 and nx == 61)
-			or (c == 124 and nx == 124)
+			(c == 60 and (nx == 61 or nx == 62)) or (c == 62 and nx == 61)
+			or (c == 33 and nx == 61) or (c == 124 and nx == 124)
 		)
 
 		if two {
@@ -201,18 +196,8 @@ fn lex(src Bytes) List[Chunk] {
 		}
 
 		if (
-			c == 61
-			or c == 60
-			or c == 62
-			or c == 43
-			or c == 45
-			or c == 42
-			or c == 47
-			or c == 37
-			or c == 40
-			or c == 41
-			or c == 44
-			or c == 46
+			c == 61 or c == 60 or c == 62 or c == 43 or c == 45 or c == 42 or c == 47
+			or c == 37 or c == 40 or c == 41 or c == 44 or c == 46
 		) {
 			toks.append(Token(kind: 5, text: sub(src, i, i + 1)))
 			i += 1
@@ -347,9 +332,7 @@ fn var Parser.accept_op(o String) Bool {
 }
 
 fn var Parser.expect_kw(w String) Void! {
-	if not self.accept_kw(
-		w
-	) { return error(syn()) }
+	if not self.accept_kw(w) { return error(syn()) }
 }
 
 fn var Parser.expect_op(o String) Void! {
@@ -417,11 +400,7 @@ fn var Parser.parse_cmp() Int! {
 		op := self.t()
 
 		if (
-			op == "="
-			or op == "<>"
-			or op == "<"
-			or op == "<="
-			or op == ">"
+			op == "=" or op == "<>" or op == "<" or op == "<=" or op == ">"
 			or op == ">="
 		) {
 			self.pos += 1
@@ -567,8 +546,7 @@ fn var Parser.parse_primary() Int! {
 		if self.accept_op("(") {
 			up := name.upper()
 			var node = Node(
-				kind: if is_agg_name(up) { AGG } else { FUNC },
-				op: up.clone(),
+				kind: if is_agg_name(up) { AGG } else { FUNC }, op: up.clone()
 			)
 			if self.accept_op(")") { return ok(self.add(node)) }
 
@@ -1002,10 +980,7 @@ fn like_match(t, p Bytes) Bool {
 			pi += 1
 		} else if (
 			pi < pl
-			and (
-				p.get(pi).to_int() == 95
-				or p.get(pi).to_int() == t.get(ti).to_int()
-			)
+			and (p.get(pi).to_int() == 95 or p.get(pi).to_int() == t.get(ti).to_int())
 		) {
 			pi += 1
 			ti += 1
@@ -1089,11 +1064,7 @@ fn eval(nodes List[Node], id Int, row List[Val], grp List[List[Val]]) Val! {
 
 		r := eval(nodes, nodes[id].args[1], row, grp)?
 		if (
-			op == "="
-			or op == "<>"
-			or op == "<"
-			or op == "<="
-			or op == ">"
+			op == "=" or op == "<>" or op == "<" or op == "<=" or op == ">"
 			or op == ">="
 		) {
 			return cmp_op(op, l, r)
@@ -1225,7 +1196,9 @@ fn eval_func(nodes List[Node], id Int, row List[Val], grp List[List[Val]]) Val! 
 	}
 
 	// SUBSTR
-	if vals[0].k != 2 or vals[1].k != 1 or vals[2].k != 1 { return error(type_error()) }
+	if vals[0].k != 2 or vals[1].k != 1 or vals[2].k != 1 {
+		return error(type_error())
+	}
 
 	s := vals[0].s.clone()
 	start := vals[1].n
@@ -1331,11 +1304,8 @@ fn concat(a, b List[Val]) List[Val] {
 }
 
 fn project(
-	nodes List[Node],
-	outn List[Int],
-	ords List[OrderSpec],
-	row List[Val],
-	grp List[List[Val]],
+	nodes List[Node], outn List[Int], ords List[OrderSpec], row List[Val],
+	grp List[List[Val]]
 ) OutRow! {
 	var vals = List[Val]()
 	for n in outn {
@@ -1371,14 +1341,9 @@ fn exec_select(db Map[String, Table], var st Stmt) String! {
 		var ci = 0
 
 		for c in t.cols {
-			scope.append(
-				ScopeCol(
-					alias: tr.alias.clone(),
-					name: c.clone(),
-					idx: offset + ci,
-					tbl: ti,
-				)
-			)
+			scope.append(ScopeCol(
+				alias: tr.alias.clone(), name: c.clone(), idx: offset + ci, tbl: ti
+			))
 			ci += 1
 		}
 
@@ -1404,14 +1369,9 @@ fn exec_select(db Map[String, Table], var st Stmt) String! {
 		var sc = List[ScopeCol]()
 		for c in scope {
 			if c.tbl <= j + 1 {
-				sc.append(
-					ScopeCol(
-						alias: c.alias.clone(),
-						name: c.name.clone(),
-						idx: c.idx,
-						tbl: c.tbl,
-					)
-				)
+				sc.append(ScopeCol(
+					alias: c.alias.clone(), name: c.name.clone(), idx: c.idx, tbl: c.tbl
+				))
 			}
 		}
 		resolve(st.nodes, jn.on, Rctx(cols: sc), false)?
@@ -1433,9 +1393,7 @@ fn exec_select(db Map[String, Table], var st Stmt) String! {
 					outn.append(st.nodes.length())
 					st.nodes.append(
 						Node(
-							kind: COL,
-							qual: c.alias.clone(),
-							name: c.name.clone(),
+							kind: COL, qual: c.alias.clone(), name: c.name.clone()
 						)
 					)
 					outnames.append(c.name.clone())
@@ -1473,10 +1431,7 @@ fn exec_select(db Map[String, Table], var st Stmt) String! {
 	}
 
 	rc := Rctx(
-		cols: scope.clone(),
-		allow_agg: true,
-		aggregated: aggregated,
-		gb: gb.clone(),
+		cols: scope.clone(), allow_agg: true, aggregated: aggregated, gb: gb.clone()
 	)
 	for n in outn {
 		resolve(st.nodes, n, rc, false)?
@@ -1699,9 +1654,9 @@ fn check_pk(t Table, rows List[List[Val]]) Void! {
 
 	for r in rows {
 		key := vkey(r[t.pk])
-		if seen.contains(
-			key
-		) { return error(err(f"duplicate primary key: {val_str(r[t.pk])}")) }
+		if seen.contains(key) {
+			return error(err(f"duplicate primary key: {val_str(r[t.pk])}"))
+		}
 
 		seen.add(key)
 	}
@@ -1739,9 +1694,7 @@ fn exec_insert(var db Map[String, Table], var st Stmt) String! {
 		for c in st.cols {
 			i := col_index(t, c)
 			if i < 0 { return error(err(f"no such column: {c}")) }
-			if colmap.contains(
-				i
-			) { return error(err(f"duplicate column: {c}")) }
+			if colmap.contains(i) { return error(err(f"duplicate column: {c}")) }
 
 			colmap.append(i)
 		}
@@ -1883,17 +1836,13 @@ fn exec_delete(var db Map[String, Table], var st Stmt) String! {
 }
 
 fn exec_create(var db Map[String, Table], st Stmt) String! {
-	if db.contains(
-		st.table
-	) { return error(err(f"table {st.table} already exists")) }
+	if db.contains(st.table) { return error(err(f"table {st.table} already exists")) }
 
 	var t = Table()
 	var i = 0
 
 	for c in st.colnames {
-		if t.cols.contains(
-			c
-		) { return error(err(f"duplicate column: {c}")) }
+		if t.cols.contains(c) { return error(err(f"duplicate column: {c}")) }
 
 		t.cols.append(c.clone())
 		t.types.append(st.coltypes[i])
@@ -1913,9 +1862,7 @@ fn exec_create(var db Map[String, Table], st Stmt) String! {
 }
 
 fn exec_drop(var db Map[String, Table], st Stmt) String! {
-	if not db.contains(
-		st.table
-	) { return error(err(f"no such table: {st.table}")) }
+	if not db.contains(st.table) { return error(err(f"no such table: {st.table}")) }
 
 	db.remove(st.table.clone())
 	return ok("ok")

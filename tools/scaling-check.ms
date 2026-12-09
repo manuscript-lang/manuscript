@@ -51,7 +51,9 @@ fn generate(shape String, n Int) String {
 		out += "export fn main() Int {\n    return f0(1) % 256\n}\n"
 	} else if shape == "many_branches" {
 		out += "export fn main() Int {\n    var t = 0\n    var x = 1\n"
-		for i in 0..n { out += f"    if x > {i} \{\n        t += 1\n    \} else \{\n        t += 2\n    \}\n" }
+		for i in 0..n {
+			out += f"    if x > {i} \{\n        t += 1\n    \} else \{\n        t += 2\n    \}\n"
+		}
 		out += "    return t % 256\n}\n"
 	} else if shape == "test_owners" {
 		// Owners held across calls in one test: the unwind pass registers each once.
@@ -209,33 +211,17 @@ fn main() Int {
 			// The smallest input is the fixed cost, and its first run pays for starting
 			// the tools a build uses: take the faster of two.
 			first := measure(
-				ms.clone(),
-				command.clone(),
-				files[0].clone(),
-				extra.clone(),
-				limit,
+				ms.clone(), command.clone(), files[0].clone(), extra.clone(), limit
 			)
 			again := measure(
-				ms.clone(),
-				command.clone(),
-				files[0].clone(),
-				extra.clone(),
-				limit,
+				ms.clone(), command.clone(), files[0].clone(), extra.clone(), limit
 			)
 			small := if again >= 0.0 and (again < first or first < 0.0) { again } else { first }
 			mid := measure(
-				ms.clone(),
-				command.clone(),
-				files[1].clone(),
-				extra.clone(),
-				limit,
+				ms.clone(), command.clone(), files[1].clone(), extra.clone(), limit
 			)
 			big := measure(
-				ms.clone(),
-				command.clone(),
-				files[2].clone(),
-				extra.clone(),
-				limit,
+				ms.clone(), command.clone(), files[2].clone(), extra.clone(), limit
 			)
 			checked += 1
 
@@ -264,25 +250,13 @@ fn main() Int {
 				if ratio <= shape_bound { break }
 
 				s2 := measure(
-					ms.clone(),
-					command.clone(),
-					files[0].clone(),
-					extra.clone(),
-					limit,
+					ms.clone(), command.clone(), files[0].clone(), extra.clone(), limit
 				)
 				m2 := measure(
-					ms.clone(),
-					command.clone(),
-					files[1].clone(),
-					extra.clone(),
-					limit,
+					ms.clone(), command.clone(), files[1].clone(), extra.clone(), limit
 				)
 				b2 := measure(
-					ms.clone(),
-					command.clone(),
-					files[2].clone(),
-					extra.clone(),
-					limit,
+					ms.clone(), command.clone(), files[2].clone(), extra.clone(), limit
 				)
 				if s2 < 0.0 or m2 < 0.0 or b2 < 0.0 { continue }
 
@@ -321,10 +295,8 @@ fn main() Int {
 			if not big.contains(name.clone()) { continue }
 
 			ratio := growth(
-				0.0,
-				mid[name.clone()].to_float(),
-				big[name.clone()].to_float(),
-				1000000.0,
+				0.0, mid[name.clone()].to_float(), big[name.clone()].to_float(),
+				1000000.0
 			)
 			say(
 				f"{name}: 10k {mid[name.clone()] / 1000}us 100k {big[name.clone()] / 1000}us ratio {show(ratio)}\n"
@@ -352,9 +324,8 @@ fn main() Int {
 fn run_phases(ms, program String, n, limit Int) Map[String, Int] {
 	var phases = Map[String, Int]()
 	ran := run(
-		ms.clone(),
-		["run", program.clone(), "--build-type", "Debug", "--", f"{n}"],
-		RunOptions(timeout: seconds(limit * 4)),
+		ms.clone(), ["run", program.clone(), "--build-type", "Debug", "--", f"{n}"],
+		RunOptions(timeout: seconds(limit * 4))
 	).wait()
 	if ran.is_error() { return phases }
 	if ran.get().exit_code != 0 { return phases }

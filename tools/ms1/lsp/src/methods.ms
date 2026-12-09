@@ -112,18 +112,12 @@ fn item_of(source String, ast Ast, decl UInt32, at Int, name String) MethodItem 
 	}
 
 	var start = ast.span(decl).start.to_int()
-	if start >= 7 and source.slice(
-		start - 7,
-		start,
-	) == "export " { start -= 7 }
+	if start >= 7 and source.slice(start - 7, start) == "export " { start -= 7 }
 
 	line := position_at(source, line_starts(source), start).line + 1
 	return MethodItem(
-		name: name.clone(),
-		detail: function_detail(source, at, name),
-		docs: declaration_comment(source, start, line),
-		labels: labels,
-		skip: skip,
+		name: name.clone(), detail: function_detail(source, at, name),
+		docs: declaration_comment(source, start, line), labels: labels, skip: skip
 	)
 }
 
@@ -136,10 +130,7 @@ type Parsed {
 // The method written at `site`: an operation is a member of an interface, any other a
 // function declaration. `null` when the type does not take it.
 fn site_item(
-	var files Map[String, Parsed],
-	site MethodSite,
-	name,
-	shown String,
+	var files Map[String, Parsed], site MethodSite, name, shown String
 ) MethodItem? {
 	if not files.contains(site.path) {
 		raw := read_file(site.path).wait()
@@ -163,9 +154,7 @@ fn site_item(
 			if ast.strings.get(ast.lhs(decl)) != name { continue }
 			if (
 				find_name(
-					file.text,
-					ast.span(decl).start.to_int(),
-					name,
+					file.text, ast.span(decl).start.to_int(), name
 				) != site.name_start
 			) {
 				continue
@@ -184,9 +173,7 @@ fn site_item(
 			if ast.strings.get(ast.lhs(member)) != name { continue }
 			if (
 				find_name(
-					file.text,
-					ast.span(member).start.to_int(),
-					name,
+					file.text, ast.span(member).start.to_int(), name
 				) != site.name_start
 			) {
 				continue
@@ -224,7 +211,9 @@ export fn methods_of(graph ProjectGraph, std StdIndex, shown String) List[Method
 
 	for e in std.methods.entries() {
 		dot := e.key.index_of(".")
-		if dot == null or not (e.value.operation or prelude_path(e.value.path)) { continue }
+		if dot == null or not (e.value.operation or prelude_path(e.value.path)) {
+			continue
+		}
 
 		receiver := e.key.slice(0, dot)
 		if receiver != base and receiver != "*" { continue }

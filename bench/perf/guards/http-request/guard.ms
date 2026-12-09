@@ -22,9 +22,8 @@ REQUESTS := 10000
 
 fn handle(request HttpRequest) HttpResponse {
 	return HttpResponse(
-		status: 200,
-		headers: headers(),
-		body: "{\"ok\":true,\"items\":[1,2,3,4,5,6,7,8,9,10]}".to_bytes(),
+		status: 200, headers: headers(),
+		body: "{\"ok\":true,\"items\":[1,2,3,4,5,6,7,8,9,10]}".to_bytes()
 	)
 }
 
@@ -45,14 +44,11 @@ fn client(address, request String) Int! {
 
 fn drive(own_path, request String) Int! {
 	server := serve(
-		address: "127.0.0.1:0",
-		handler: buffered(handle),
-		options: HttpServerOptions(),
+		address: "127.0.0.1:0", handler: buffered(handle), options: HttpServerOptions()
 	)?
 	out := run(
-		own_path,
-		["client", server.address().clone(), request.clone()],
-		RunOptions(timeout: seconds(600)),
+		own_path, ["client", server.address().clone(), request.clone()],
+		RunOptions(timeout: seconds(600))
 	).wait()?
 	return ok((out.stdout.decode_utf8() or "").trim().parse_int() or 0)
 }

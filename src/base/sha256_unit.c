@@ -57,15 +57,12 @@ static void same_digest(void) {
       }
       ms_sha256_finish_hex(&ctx, pieces[portable]);
     }
-    check(
-        ms_span_equal(ms_span_of(whole[0], MS_SHA256_HEX_LEN), ms_span_of(whole[1], MS_SHA256_HEX_LEN)),
-        "hardware and portable digests differ");
-    check(
-        ms_span_equal(ms_span_of(whole[0], MS_SHA256_HEX_LEN), ms_span_of(pieces[0], MS_SHA256_HEX_LEN)),
-        "piecewise digest differs");
-    check(
-        ms_span_equal(ms_span_of(pieces[0], MS_SHA256_HEX_LEN), ms_span_of(pieces[1], MS_SHA256_HEX_LEN)),
-        "piecewise hardware and portable digests differ");
+    check(ms_span_equal(ms_span_of(whole[0], MS_SHA256_HEX_LEN), ms_span_of(whole[1], MS_SHA256_HEX_LEN)),
+          "hardware and portable digests differ");
+    check(ms_span_equal(ms_span_of(whole[0], MS_SHA256_HEX_LEN), ms_span_of(pieces[0], MS_SHA256_HEX_LEN)),
+          "piecewise digest differs");
+    check(ms_span_equal(ms_span_of(pieces[0], MS_SHA256_HEX_LEN), ms_span_of(pieces[1], MS_SHA256_HEX_LEN)),
+          "piecewise hardware and portable digests differ");
   }
   ms_sha256_set_portable(false);
 }

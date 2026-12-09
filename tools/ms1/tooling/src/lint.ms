@@ -39,14 +39,9 @@ export fn lint_printable(file String, finding LintFinding) PrintableDiag {
 		null
 	}
 	return PrintableDiag(
-		file: file.clone(),
-		phase: "",
-		code: finding.code.clone(),
+		file: file.clone(), phase: "", code: finding.code.clone(),
 		warning: not lint_is_error(finding.code),
-		span: Span(0, finding.start, finding.end),
-		has_end: finding.end > finding.start,
-		message: finding.message.clone(),
-		notes: [],
-		fix: fix,
+		span: Span(0, finding.start, finding.end), has_end: finding.end > finding.start,
+		message: finding.message.clone(), notes: [], fix: fix
 	)
 }

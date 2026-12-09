@@ -294,9 +294,7 @@ fn optional_draw[T](gen Gen[T], move s Source) Drawn[T?] {
 // Generates lists of `min_length` through `max_length` elements, shrinking toward fewer
 // and simpler elements.
 export fn lists[T](
-	move gen Gen[T],
-	min_length Int = 0,
-	max_length Int = 20,
+	move gen Gen[T], min_length Int = 0, max_length Int = 20
 ) Gen[List[T]] {
 	return Gen[List[T]](s => list_draw(gen, min_length, max_length, s))
 }
@@ -333,8 +331,7 @@ fn list_draw[T](gen Gen[T], min_length, max_length Int, move s Source) Drawn[Lis
 // Generates strings of up to `max_length` characters drawn from `alphabet`, shrinking
 // toward shorter text of its first characters. `alphabet` must not be empty.
 export fn strings(
-	alphabet String = "abcdefghijklmnopqrstuvwxyz0123456789 ",
-	max_length Int = 20,
+	alphabet String = "abcdefghijklmnopqrstuvwxyz0123456789 ", max_length Int = 20
 ) Gen[String] {
 	var letters = List[String]()
 	letters.extend(alphabet.chars())
@@ -591,13 +588,7 @@ export fn check[T](
 		message := outcome.failure
 		if message != null {
 			return report(
-				name,
-				gen,
-				property,
-				outcome.source,
-				message,
-				case_seed,
-				executed,
+				name, gen, property, outcome.source, message, case_seed, executed
 			)
 		}
 	}

@@ -1,7 +1,7 @@
 /* The advisory file lock of base/file.h: flock on POSIX hosts, LockFileEx on Windows. The kernel drops the lock when the
  * descriptor closes, including when the process dies, so no lock outlives its holder. */
 #define _POSIX_C_SOURCE 200809L /* libuv's headers need the POSIX types under -std=c17 */
-#define _DARWIN_C_SOURCE        /* flock on macOS under -std=c17 */
+#define _DARWIN_C_SOURCE /* flock on macOS under -std=c17 */
 
 #include <errno.h>
 #include <uv.h>

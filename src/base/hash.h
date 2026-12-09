@@ -18,9 +18,7 @@ static inline uint64_t ms_hash_fold(uint64_t a, uint64_t b) {
 }
 
 /* The hash of an integer key. */
-static inline uint64_t ms_hash_int(uint64_t value) {
-  return ms_hash_fold(value ^ MS_HASH_K0, MS_HASH_K1);
-}
+static inline uint64_t ms_hash_int(uint64_t value) { return ms_hash_fold(value ^ MS_HASH_K0, MS_HASH_K1); }
 
 /* Avalanche of a 64-bit word: the finishing step of every composite hash. */
 static inline uint64_t ms_hash_mix(uint64_t hash) {

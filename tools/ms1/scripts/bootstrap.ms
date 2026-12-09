@@ -128,27 +128,23 @@ fn build_selfhost_env(options BootstrapOptions) Map[String, String] {
 	}
 
 	cranelift_path := resolve_tool_var(
-		options.cranelift,
-		"MS_CRANELIFT",
-		[f".artifacts/bootstrap/ms/lib/ms/lib/{shared_lib_name("cranelift")}"],
+		options.cranelift, "MS_CRANELIFT",
+		[f".artifacts/bootstrap/ms/lib/ms/lib/{shared_lib_name("cranelift")}"]
 	)
 	if cranelift_path != null {
 		vars.add("MS_CRANELIFT", cranelift_path.clone())
 	}
 
 	lld_path := resolve_tool_var(
-		options.lld,
-		"MS_LLD",
-		[f".artifacts/bootstrap/ms/lib/ms/bin/lld{exe()}"],
+		options.lld, "MS_LLD", [f".artifacts/bootstrap/ms/lib/ms/bin/lld{exe()}"]
 	)
 	if lld_path != null {
 		vars.add("MS_LLD", lld_path.clone())
 	}
 
 	runtime_path := resolve_tool_var(
-		options.runtime_dir,
-		"MS_RUNTIME_DIR",
-		[".artifacts/bootstrap/ms/lib/ms/runtime"],
+		options.runtime_dir, "MS_RUNTIME_DIR",
+		[".artifacts/bootstrap/ms/lib/ms/runtime"]
 	)
 	if runtime_path != null {
 		vars.add("MS_RUNTIME_DIR", runtime_path.clone())
@@ -182,37 +178,24 @@ fn short_hash(digest String) String {
 }
 
 fn run_stage(
-	stage Int,
-	compiler,
-	output String,
-	options BootstrapOptions,
-	stage_env Map[String, String],
+	stage Int, compiler, output String, options BootstrapOptions,
+	stage_env Map[String, String]
 ) StageResult! {
 	args := [
-		"build",
-		options.manifest.clone(),
-		"--build-type",
-		options.build_type.clone(),
-		"-o",
-		output.clone(),
-		"--link",
-		options.llvm_shim.clone(),
-		"--link",
-		options.cranelift_shim.clone(),
+		"build", options.manifest.clone(), "--build-type", options.build_type.clone(),
+		"-o", output.clone(), "--link", options.llvm_shim.clone(), "--link",
+		options.cranelift_shim.clone()
 	]
 	start := monotonic()
 	out := run(
-		compiler,
-		args,
-		RunOptions(env: stage_env.clone(), timeout: seconds(options.timeout)),
+		compiler, args,
+		RunOptions(env: stage_env.clone(), timeout: seconds(options.timeout))
 	).wait()
 	wall_ms := monotonic().difference(start).to_milliseconds()
 	if out.is_error() {
-		return error(
-			Error(
-				f"bootstrap: stage {stage} failed to run {compiler}: {out.err().message}"
-			)
-		)
+		return error(Error(
+			f"bootstrap: stage {stage} failed to run {compiler}: {out.err().message}"
+		))
 	}
 
 	completed := out.get()
@@ -228,17 +211,11 @@ fn run_stage(
 
 	binary := read_file(output).wait()?
 	digest := hex_encode(sha256(binary))
-	return ok(
-		StageResult(
-			stage: stage,
-			compiler: compiler.clone(),
-			output: output.clone(),
-			wall_ms: wall_ms,
-			max_rss_bytes: completed.max_resident_bytes,
-			size_bytes: binary.length(),
-			sha256: digest,
-		)
-	)
+	return ok(StageResult(
+		stage: stage, compiler: compiler.clone(), output: output.clone(),
+		wall_ms: wall_ms, max_rss_bytes: completed.max_resident_bytes,
+		size_bytes: binary.length(), sha256: digest
+	))
 }
 
 fn render_table(report BootstrapReport) String! {
@@ -249,11 +226,8 @@ fn render_table(report BootstrapReport) String! {
 	for item in report.stages {
 		table.add(
 			[
-				f"ms{item.stage}",
-				f"{item.wall_ms}",
-				format_mb(item.max_rss_bytes),
-				format_mb(item.size_bytes),
-				short_hash(item.sha256),
+				f"ms{item.stage}", f"{item.wall_ms}", format_mb(item.max_rss_bytes),
+				format_mb(item.size_bytes), short_hash(item.sha256)
 			]
 		)?
 	}
@@ -303,9 +277,7 @@ fn differing_ranges(left, right String) String {
 		}
 
 		start := i
-		while i < n and a.get(
-			i
-		) != b.get(i) { i += 1 }
+		while i < n and a.get(i) != b.get(i) { i += 1 }
 		text += f"\n    {start}..{i} ({i - start} bytes)"
 		found += 1
 	}
@@ -338,11 +310,9 @@ fn validate_options(options BootstrapOptions) Void! {
 		)
 	}
 	if not path_exists(options.cranelift_shim) {
-		return error(
-			Error(
-				f"bootstrap: Cranelift shim archive not found: {options.cranelift_shim}"
-			)
-		)
+		return error(Error(
+			f"bootstrap: Cranelift shim archive not found: {options.cranelift_shim}"
+		))
 	}
 }
 
@@ -388,10 +358,8 @@ fn run_bootstrap(options BootstrapOptions) Int! {
 	}
 
 	report := BootstrapReport(
-		ok: passed,
-		fixed_point: fixed_point,
-		build_type: options.build_type.clone(),
-		stages: results,
+		ok: passed, fixed_point: fixed_point, build_type: options.build_type.clone(),
+		stages: results
 	)
 	emit_report(report, options.json)?
 	if not passed { return ok(1) }
@@ -405,35 +373,26 @@ export fn main() Int {
 		about: "Build ms1 -> ms2 -> ms3 and verify SHA-256 byte-identical fixed point",
 		flags: [
 			Flag(
-				"stage0",
-				FlagKind.String,
+				"stage0", FlagKind.String,
 				default: f".artifacts/bootstrap/ms/bin/ms{exe()}",
-				help: "Stage 0 compiler binary",
+				help: "Stage 0 compiler binary"
 			),
 			Flag(
-				"out-dir",
-				FlagKind.String,
-				default: ".artifacts/bootstrap-stage",
-				help: "Output directory for ms1, ms2, ms3",
+				"out-dir", FlagKind.String, default: ".artifacts/bootstrap-stage",
+				help: "Output directory for ms1, ms2, ms3"
 			),
 			Flag(
-				"manifest",
-				FlagKind.String,
-				default: "tools/ms1/cli/ms.toml",
-				help: "Compiler manifest to build",
+				"manifest", FlagKind.String, default: "tools/ms1/cli/ms.toml",
+				help: "Compiler manifest to build"
 			),
 			Flag(
-				"build-type",
-				FlagKind.String,
-				default: "Release",
-				choices: ["Release", "MinSizeRel", "Debug"],
-				help: "Build profile",
+				"build-type", FlagKind.String, default: "Release",
+				choices: ["Release", "MinSizeRel", "Debug"], help: "Build profile"
 			),
 			Flag(
-				"llvm-shim",
-				FlagKind.String,
+				"llvm-shim", FlagKind.String,
 				default: ".artifacts/build/ci/src/compiler/llvm/libms_llvm_shim.a",
-				help: "LLVM C shim archive",
+				help: "LLVM C shim archive"
 			),
 			Flag(
 				"cranelift-shim",
@@ -442,41 +401,29 @@ export fn main() Int {
 				help: "Cranelift C shim archive",
 			),
 			Flag(
-				"llvm",
-				FlagKind.String,
-				help: "Override MS_LLVM for self-hosted stages",
+				"llvm", FlagKind.String, help: "Override MS_LLVM for self-hosted stages"
 			),
 			Flag(
-				"cranelift",
-				FlagKind.String,
-				help: "Override MS_CRANELIFT for self-hosted stages",
+				"cranelift", FlagKind.String,
+				help: "Override MS_CRANELIFT for self-hosted stages"
 			),
 			Flag(
-				"lld",
-				FlagKind.String,
-				help: "Override MS_LLD for self-hosted stages",
+				"lld", FlagKind.String, help: "Override MS_LLD for self-hosted stages"
 			),
 			Flag(
-				"runtime-dir",
-				FlagKind.String,
-				help: "Override MS_RUNTIME_DIR for self-hosted stages",
+				"runtime-dir", FlagKind.String,
+				help: "Override MS_RUNTIME_DIR for self-hosted stages"
 			),
 			Flag(
-				"stages",
-				FlagKind.Int,
-				default: "3",
-				help: "Number of stages to build (1..3)",
+				"stages", FlagKind.Int, default: "3",
+				help: "Number of stages to build (1..3)"
 			),
 			Flag(
-				"timeout",
-				FlagKind.Int,
-				default: "600",
-				help: "Per-stage timeout in seconds",
+				"timeout", FlagKind.Int, default: "600",
+				help: "Per-stage timeout in seconds"
 			),
 			Flag(
-				"json",
-				FlagKind.Bool,
-				help: "Emit structured JSON summary to stdout",
+				"json", FlagKind.Bool, help: "Emit structured JSON summary to stdout"
 			),
 		],
 		run: options => run_bootstrap(options),

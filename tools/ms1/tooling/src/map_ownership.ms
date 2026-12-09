@@ -44,10 +44,11 @@ export fn attach_ownership(var model MapModel, hir HirModule, paths List[String]
 		for i in 0..model.facts.length() {
 			f := model.facts[i]
 			if (
-				f.file == paths[file]
-				and f.from == func.span.start.to_int()
+				f.file == paths[file] and f.from == func.span.start.to_int()
 				and (f.kind == "fn" or f.kind == "method")
-			) { at = i }
+			) {
+				at = i
+			}
 		}
 
 		if at < 0 { continue }
@@ -61,9 +62,7 @@ export fn attach_ownership(var model MapModel, hir HirModule, paths List[String]
 
 			var seen = List[UInt32]()
 			model.facts[at].slots[i].mode = if copies(
-				hir,
-				func.param_types[param],
-				seen,
+				hir, func.param_types[param], seen
 			) {
 				"copy"
 			} else if param < func.param_modes.length() and func.param_modes[param] == 1 {

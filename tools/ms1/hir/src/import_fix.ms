@@ -99,9 +99,7 @@ fn Statement.count() Int => self.tokens.kinds.length()
 // The first token at or after the statement's `import` keyword.
 fn Statement.first() Int {
 	var first = 0
-	while first < self.count() and self.tok_start(
-		first
-	) < self.statement { first += 1 }
+	while first < self.count() and self.tok_start(first) < self.statement { first += 1 }
 	return first
 }
 
@@ -123,7 +121,9 @@ fn Statement.only_clause() Bool {
 // Whether the binding sits inside `import ( ... from ... )`.
 fn Statement.in_group() Bool {
 	first := self.first()
-	if first + 1 >= self.count() or self.tokens.kinds[first + 1] != TK_LPAREN { return false }
+	if first + 1 >= self.count() or self.tokens.kinds[first + 1] != TK_LPAREN {
+		return false
+	}
 
 	var i = first + 2
 
@@ -161,15 +161,15 @@ fn Statement.statement_end() Int? {
 // The offset after this clause's path string and the comma that follows it.
 fn Statement.clause_end() Int? {
 	var i = self.first()
-	while i < self.count() and self.tok_start(
-		i
-	) < self.item.clause { i += 1 }
+	while i < self.count() and self.tok_start(i) < self.item.clause { i += 1 }
 	while i < self.count() and self.tokens.kinds[i] != TK_STRING { i += 1 }
 	if i == self.count() { return null }
 
 	bytes := self.source.view_bytes()
 	var at = self.tok_end(i)
-	while at < bytes.length() and (bytes.get(at) == 32 or bytes.get(at) == 9) { at += 1 }
+	while at < bytes.length() and (bytes.get(at) == 32 or bytes.get(at) == 9) {
+		at += 1
+	}
 	return if at < bytes.length() and bytes.get(at) == 44 { at + 1 } else { at }
 }
 
@@ -183,14 +183,14 @@ fn Statement.group_removal(whole Bool) Span? {
 	end := found
 	n := self.source.length()
 	var line_start = start
-	while line_start > 0 and self.source.view_bytes().get(
-		line_start - 1
-	) != 10 { line_start -= 1 }
+	while line_start > 0 and self.source.view_bytes().get(line_start - 1) != 10 {
+		line_start -= 1
+	}
 
 	var line_end = end
-	while line_end < n and self.source.view_bytes().get(
-		line_end
-	) != 10 { line_end += 1 }
+	while line_end < n and self.source.view_bytes().get(line_end) != 10 {
+		line_end += 1
+	}
 
 	alone := (
 		all_space(self.source, line_start, start)
@@ -218,23 +218,18 @@ fn Statement.among() ImportFix? {
 		if (
 			self.last + 2 < self.count()
 			and not has_newline(
-				self.source,
-				self.tok_end(comma),
-				self.tok_start(self.last + 2),
+				self.source, self.tok_end(comma), self.tok_start(self.last + 2)
 			)
 		) {
 			end = self.tok_start(self.last + 2)
 		}
 		return ImportFix(
 			Span(
-				self.item.file,
-				self.tok_start(self.at).to_uint32() or 0,
-				end.to_uint32() or 0,
+				self.item.file, self.tok_start(self.at).to_uint32() or 0,
+				end.to_uint32() or 0
 			),
 			kept_comments(
-				self.source,
-				self.tok_end(self.last),
-				self.tok_start(comma),
+				self.source, self.tok_end(self.last), self.tok_start(comma)
 			),
 		)
 	}
@@ -248,14 +243,11 @@ fn Statement.among() ImportFix? {
 		}
 		return ImportFix(
 			Span(
-				self.item.file,
-				self.tok_start(comma).to_uint32() or 0,
-				end.to_uint32() or 0,
+				self.item.file, self.tok_start(comma).to_uint32() or 0,
+				end.to_uint32() or 0
 			),
 			kept_comments(
-				self.source,
-				self.tok_end(comma),
-				self.tok_start(self.at),
+				self.source, self.tok_end(comma), self.tok_start(self.at)
 			),
 		)
 	}
@@ -292,12 +284,8 @@ fn Statement.whole() ImportFix {
 
 	if comments.is_empty() { end = self.take_line(end) }
 	return ImportFix(
-		Span(
-			self.item.file,
-			self.statement.to_uint32() or 0,
-			end.to_uint32() or 0,
-		),
-		comments,
+		Span(self.item.file, self.statement.to_uint32() or 0, end.to_uint32() or 0),
+		comments
 	)
 }
 
@@ -306,9 +294,7 @@ fn Statement.take_line(end Int) Int {
 	n := self.source.length()
 	bytes := self.source.view_bytes()
 	var first = end
-	while first < n and bytes.get(
-		first
-	) != 10 { first += 1 }
+	while first < n and bytes.get(first) != 10 { first += 1 }
 	if first < n and all_space(self.source, end, first) { return first + 1 }
 	if all_space(self.source, end, n) { return n }
 
@@ -331,9 +317,7 @@ export fn import_fix(source String, item ImportItem) ImportFix {
 	}
 
 	var st = Statement(source.clone(), tokens, item.clone(), 0, 0, 0)
-	while st.at < st.count() and st.tok_start(
-		st.at
-	) != item.name { st.at += 1 }
+	while st.at < st.count() and st.tok_start(st.at) != item.name { st.at += 1 }
 	if st.at == st.count() { return no_fix() }
 
 	// The statement is the last `import` before the binding.

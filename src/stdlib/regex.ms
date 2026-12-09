@@ -1,18 +1,9 @@
 // ms: allow_effect ffi
 
 import (
-	re_capture_all_spans,
-	re_capture_spans,
-	re_captures,
-	re_captures_all,
-	re_compile,
-	re_find_all,
-	re_find_all_spans,
-	re_find_span,
-	re_matches,
-	re_named_capture_pairs,
-	re_replace,
-	re_split
+	re_capture_all_spans, re_capture_spans, re_captures, re_captures_all, re_compile,
+	re_find_all, re_find_all_spans, re_find_span, re_matches, re_named_capture_pairs,
+	re_replace, re_split
 ) from "@std/internal/regex.ms"
 
 // A compiled regular expression that can be reused across input strings.
@@ -116,9 +107,7 @@ Like `capture_spans`, for every match in `capture_all` order; no match gives an 
 A negative budget returns `EINVAL` and exceeding one returns `EOVERFLOW`. These bound the output, not the search.
 */
 fn Regex.capture_all_spans(
-	text String,
-	max_matches,
-	max_captures Int?,
+	text String, max_matches, max_captures Int?
 ) List[List[RegexSpan?]]! {
 	raw := re_capture_all_spans(self, text, max_matches, max_captures)?
 	if raw.is_empty() { return ok(List[List[RegexSpan?]]()) }

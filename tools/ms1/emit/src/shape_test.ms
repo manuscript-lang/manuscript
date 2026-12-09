@@ -16,8 +16,7 @@ test "layout follows LLVM natural alignment" {
 		funcs: [],
 		structs: [
 			MirStruct(
-				name: "S",
-				field_types: [MIR_TY_BOOL, MIR_TY_INT, MIR_TY_STRING],
+				name: "S", field_types: [MIR_TY_BOOL, MIR_TY_INT, MIR_TY_STRING]
 			)
 		],
 	)

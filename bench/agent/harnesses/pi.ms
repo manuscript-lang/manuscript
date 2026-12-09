@@ -24,8 +24,12 @@ fn Pi.parse(transcript String) Usage {
 
 	for ev in events(transcript) {
 		msg := ev.get("message") or JsonValue.Null
-		if (((ev.get("type") or JsonValue.Null).as_string() or "") != "message_end") { continue }
-		if ((msg.get("role") or JsonValue.Null).as_string() or "") != "assistant" { continue }
+		if (((ev.get("type") or JsonValue.Null).as_string() or "") != "message_end") {
+			continue
+		}
+		if ((msg.get("role") or JsonValue.Null).as_string() or "") != "assistant" {
+			continue
+		}
 
 		us := msg.get("usage") or JsonValue.Null
 		if us.is_null() { continue }

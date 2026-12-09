@@ -46,9 +46,8 @@ fn tag_of(line String) String? {
 // The tag names of the repository at `url`.
 fn git_tags(url String) List[String]! {
 	listing := git_run(
-		null,
-		protocols_for(url, false),
-		["ls-remote", "--tags", "--refs", "--", url.clone()],
+		null, protocols_for(url, false),
+		["ls-remote", "--tags", "--refs", "--", url.clone()]
 	)?
 	var tags = List[String]()
 
@@ -83,11 +82,9 @@ fn store(cache, hash, index, temporary String) Void! {
 	destination := join([cache.clone(), hash.clone()])
 	written := write_file(staged.clone(), index.clone(), true).wait()
 	if written.is_error() or rename(staged, index_file.clone()).is_error() {
-		return error(
-			Error(
-				f"cannot write {index_file}; check that the cache directory is writable"
-			)
-		)
+		return error(Error(
+			f"cannot write {index_file}; check that the cache directory is writable"
+		))
 	}
 
 	if exists_at(destination) {
@@ -126,8 +123,7 @@ fn Download.git_quiet(args List[String]) Void! {
 }
 
 fn Download.is_commit() Bool => (
-	not self.pinned_revision.is_empty()
-	or is_hex(self.reference, 40)
+	not self.pinned_revision.is_empty() or is_hex(self.reference, 40)
 )
 
 fn Download.fetch_revision() Void! {
@@ -141,11 +137,9 @@ fn Download.fetch_revision() Void! {
 
 	said := fetched.err().message.clone()
 	if not self.is_commit() and said.contains("couldn't find remote ref") {
-		return error(
-			Error(
-				f"package {self.url}: {self.reference} is not a tag of {self.url}: {said}"
-			)
-		)
+		return error(Error(
+			f"package {self.url}: {self.reference} is not a tag of {self.url}: {said}"
+		))
 	}
 
 	return error(Error(f"package {self.url}: {said}"))
@@ -177,11 +171,9 @@ fn Download.run() LockEntry! {
 	)?
 	hash := hash_index(index)
 	if not self.pinned_hash.is_empty() and self.pinned_hash != hash {
-		return error(
-			Error(
-				f"package {self.url} at {self.pinned_revision} no longer matches ms.lock (locked {self.pinned_hash}, got {hash}); the source changed, so review it and run `ms install --update {self.url}` if you trust it"
-			)
-		)
+		return error(Error(
+			f"package {self.url} at {self.pinned_revision} no longer matches ms.lock (locked {self.pinned_hash}, got {hash}); the source changed, so review it and run `ms install --update {self.url}` if you trust it"
+		))
 	}
 
 	validate_package(self.url, self.temporary)?
@@ -205,13 +197,8 @@ fn download(url, reference String, locked LockEntry?, nested Bool) LockEntry! {
 
 	pinned := locked.clone() or LockEntry("", "", "", "")
 	pending := Download(
-		url.clone(),
-		reference.clone(),
-		temporary.clone(),
-		cache.clone(),
-		protocols_for(url, nested),
-		pinned.revision.clone(),
-		pinned.sha256.clone(),
+		url.clone(), reference.clone(), temporary.clone(), cache.clone(),
+		protocols_for(url, nested), pinned.revision.clone(), pinned.sha256.clone()
 	)
 	entry := pending.run()
 	void remove(temporary, true)

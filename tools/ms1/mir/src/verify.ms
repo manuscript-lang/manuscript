@@ -54,8 +54,7 @@ export fn verify_mir(module MirModule) List[String] {
 				// An assignment to a `var` parameter drops the value it overwrites.
 				is_var_param := lid < f.param_is_var.length() and f.param_is_var[lid]
 				if (
-					lid < f.owner_locals.length()
-					and not f.owner_locals[lid]
+					lid < f.owner_locals.length() and not f.owner_locals[lid]
 					and not is_var_param
 				) {
 					errors.append(
@@ -75,8 +74,7 @@ export fn verify_mir(module MirModule) List[String] {
 				}
 				if (
 					(
-						op == MOP_LOCAL_LOAD
-						or op == MOP_LOCAL_STORE
+						op == MOP_LOCAL_LOAD or op == MOP_LOCAL_STORE
 						or op == MOP_LOCAL_ADDR
 					)
 					and f.a[inst.to_int()].to_int() >= loc_count
@@ -174,15 +172,7 @@ fn verify_ssa(f MirFunc, var errors List[String]) Void {
 
 		for v in operands_of(f, blk.term) {
 			check_def(
-				f,
-				idom,
-				def_blk,
-				def_pos,
-				b,
-				blk.insts.length(),
-				blk.term,
-				v,
-				errors,
+				f, idom, def_blk, def_pos, b, blk.insts.length(), blk.term, v, errors
 			)
 		}
 
@@ -227,15 +217,8 @@ fn verify_ssa(f MirFunc, var errors List[String]) Void {
 }
 
 fn check_def(
-	f MirFunc,
-	idom,
-	def_blk,
-	def_pos List[Int],
-	b,
-	pos Int,
-	user,
-	v UInt32,
-	var errors List[String],
+	f MirFunc, idom, def_blk, def_pos List[Int], b, pos Int, user, v UInt32,
+	var errors List[String]
 ) Void {
 	if v == MIR_NONE or v.to_int() >= def_blk.length() { return }
 

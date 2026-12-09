@@ -143,9 +143,7 @@ test "expected generic results preserve behavior and call order" {
 // expect-formatted:
 // expect-formatted: \tvar events = Events([])
 // expect-formatted: \tcombined Int? := combine(
-// expect-formatted: \t\tevents,
-// expect-formatted: \t\tsecond: record(events, 2),
-// expect-formatted: \t\tfirst: record(events, 1),
+// expect-formatted: \t\tevents, second: record(events, 2), first: record(events, 1)
 // expect-formatted: \t)
 // expect-formatted: \texpect_false(not (combined == null))?
 // expect-formatted: \texpect_equal(events.values, [2, 1, 3])?

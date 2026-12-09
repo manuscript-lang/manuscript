@@ -228,8 +228,7 @@ fn limit(id Int, options PromiseOptions) Void {
 // as a server's accept loop). The timeout counts from now, and a provided cancel
 // signal replaces the previous one. `with` is the chaining form.
 export fn set_options[T](
-	target Promise[T],
-	options PromiseOptions = PromiseOptions(),
+	target Promise[T], options PromiseOptions = PromiseOptions()
 ) Void {
 	limit(target.id, options)
 }
@@ -324,10 +323,7 @@ fn move WaitSet.close() Void! {
 // Internal: the error `wait_all` reports when the run of the promise at `head` ended
 // in a failure: the error of the first promise of the set to fail.
 fn first_failure[T](
-	set Int,
-	pending List[Promise[T]],
-	taken List[Bool],
-	head Int,
+	set Int, pending List[Promise[T]], taken List[Bool], head Int
 ) Error {
 	var at = msrt_group_poll(set)
 

@@ -34,9 +34,7 @@ fn text_of(path String) String {
 
 fn is_identifier(c String) Bool {
 	return (
-		(c >= "a" and c <= "z")
-		or (c >= "A" and c <= "Z")
-		or (c >= "0" and c <= "9")
+		(c >= "a" and c <= "z") or (c >= "A" and c <= "Z") or (c >= "0" and c <= "9")
 		or c == "_"
 	)
 }

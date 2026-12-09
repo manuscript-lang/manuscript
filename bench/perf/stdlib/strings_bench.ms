@@ -12,12 +12,8 @@ fn make_fixture() BenchData {
 	text_9 := words(2000).join(" ")
 	text_10 := words(2000).join(" ")
 	return BenchData(
-		text: text,
-		text_5: text_5,
-		text_6: text_6,
-		text_7: text_7,
-		text_9: text_9,
-		text_10: text_10,
+		text: text, text_5: text_5, text_6: text_6, text_7: text_7, text_9: text_9,
+		text_10: text_10
 	)
 }
 
