@@ -16,5 +16,5 @@ Verified: `make cancel-sweep` (`tools/cancel-sweep.ms`) reruns each `tests/lang/
 - `cancel-sweep` and `leak-check` read the `RUN` lines of `ms test`, which it prints only with `--verbose`; without the flag they ran no tests and passed or failed vacuously. A tool that reports `0 cancelled runs` has no coverage.
 
 Apply when: adding a park, a cleanup, or a native that waits; run the sweep on the touched fixture (`ms run tools/cancel-sweep.ms -- <file>`).
-Evidence: `tools/cancel-sweep.ms`, `src/runtime/core/stats.c`, [counting runtime](../testing-and-conformance/the-counting-runtime-is-the-stats-preset.md).
+Evidence: `tools/cancel-sweep.ms`, `src/runtime/core/alloc.c`, [counting runtime](../testing-and-conformance/the-counting-runtime-is-the-stats-preset.md).
 Verify: `make cancel-sweep` reports no leak for the fixtures you touched.

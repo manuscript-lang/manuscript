@@ -1,32 +1,68 @@
-/* runtime/core/alloc.h: statistics of the allocator (mimalloc, behind base/alloc). */
+/* runtime/core/alloc.h: heap stats, stats-variant counters, bounded MsObj/deep drop, scratch slot, release hooks, C ABI. */
 #ifndef MS_CORE_ALLOC_H
 #define MS_CORE_ALLOC_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
-/* The bytes of live blocks (base/alloc counts them) and the bytes the heap has committed from the system. */
+#include "base/alloc.h"
+#include "base/desc.h"
+
 void ms_core_heap_stats(int64_t *used, int64_t *committed);
-
-/* Prints the allocator's statistics now when MIMALLOC_SHOW_STATS asks for them, and turns the exit-time print off. The
- * allocator prints at exit by itself, but not when other threads are still running as the process ends on Windows, so
- * a leak check cannot rely on that. A no-op when the option is off. */
 void ms_core_heap_report(void);
-
-/* The heap of compiled programs: blocks of the allocator base/alloc uses (mimalloc). Out of memory is a fault, so
- * a returned block is never null; `msrt_free(NULL)` is allowed. */
-
 void *msrt_alloc(size_t size);
-
 void *msrt_realloc(void *block, size_t size);
-
 void msrt_free(void *block);
-
-/* Operations executed, as the counting calls of an `ms bench --ops` build add them (a block's instruction count). */
-
 void msrt_ops_add(int64_t count);
-
-/* The operations counted so far. */
 int64_t ms_core_operations(void);
+
+#ifdef MS_STATS
+bool ms_stats_park(void);
+void ms_stats_park_internal(bool on);
+uint64_t ms_stats_parks(void);
+void ms_stats_copy(int kind, size_t bytes);
+void ms_stats_copies(uint64_t out[4]);
+#else
+static inline bool ms_stats_park(void) { return false; }
+static inline void ms_stats_park_internal(bool on) { (void)on; }
+static inline void ms_stats_copy(int kind, size_t bytes) { (void)kind; (void)bytes; }
+#endif
+
+MsObj *msrt_obj_clone(MsObj *object);
+void msrt_obj_drop(MsObj *object);
+void ms_obj_install_bounded_drop(void);
+
+int64_t msrt_drop_enter(void);
+void msrt_drop_defer(void (*run)(uint8_t *block), uint8_t *block);
+void msrt_drop_leave(void);
+void msrt_slot_copy_grown(void (*copy)(const uint8_t *src, uint8_t *dst), const uint8_t *src, uint8_t *dst);
+void ms_drop_queue_release(void);
+
+typedef void (*MsReleaseFn)(void);
+void ms_release_at_exit(MsReleaseFn release);
+void ms_release_run(void);
+void ms_quiesce_at_thread_exit(MsReleaseFn quiesce);
+void ms_quiesce_run(void);
+
+int32_t msrt_c_errno(void);
+uint32_t msrt_c_last_error(void);
+void msrt_c_callback_enter(void);
+
+typedef struct MsrtScratch {
+  _Alignas(16) uint64_t words[8];
+  uint8_t *ptr;
+  bool heap;
+} MsrtScratch;
+
+static inline void msrt_scratch_open(MsrtScratch *s, size_t size) {
+  s->heap = size > sizeof s->words;
+  s->ptr = s->heap ? ms_alloc(size) : (uint8_t *)s->words;
+}
+static inline void msrt_scratch_close(const MsrtScratch *s) {
+  if (s->heap) {
+    ms_free(s->ptr);
+  }
+}
 
 #endif
