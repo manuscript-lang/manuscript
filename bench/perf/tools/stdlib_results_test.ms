@@ -52,7 +52,7 @@ test "invalid numeric fields are rejected" {
 		),
 	]
 	for text in texts {
-		_cause := expect_error(read_cases(text))?
+		void expect_error(read_cases(text))?
 	}
 }
 
@@ -61,7 +61,7 @@ test "huge exponents and non-finite constants are rejected, finite zero is not" 
 		text := j(
 			f"<'benches':[<'name':'a','status':'passed','stats':<'operations':1,'median_ns':{token}>>]>"
 		)
-		_cause := expect_error(read_cases(text))?
+		void expect_error(read_cases(text))?
 	}
 
 	cases := expect_ok(read_cases(j(
@@ -108,7 +108,8 @@ test "qualified case identity" {
 	before := document([bench("a", "passed", "10", "2")])
 	first := expect_ok(parse_sample(before, null))?
 	other := before.replace("m.ms::a", "other.ms::a")
-	_changed := expect_error(parse_sample(other, first.operations.clone()))?
+	void expect_error(parse_sample(other, first.operations.clone()))?
+
 	both := expect_ok(parse_sample(
 		document(
 			[
@@ -131,7 +132,7 @@ test "changed cases or operation counts are rejected" {
 		document([bench("a", "passed", "10", "2"), bench("b", "passed", "1", "2")])
 	]
 	for text in changes {
-		_cause := expect_error(parse_sample(text, first.operations.clone()))?
+		void expect_error(parse_sample(text, first.operations.clone()))?
 	}
 }
 
@@ -142,7 +143,7 @@ test "failed, duplicate, empty or uncompiled runs are rejected" {
 		document([]), j("<'benches':[],'diagnostics':[<'message':'does not compile'>]>")
 	]
 	for text in texts {
-		_cause := expect_error(parse_sample(text, null))?
+		void expect_error(parse_sample(text, null))?
 	}
 }
 
@@ -151,7 +152,7 @@ test "impossible measurements are rejected" {
 		document([bench("a", "passed", "0", "2")]),
 		document([bench("a", "passed", "10", "-1")])
 	] {
-		_cause := expect_error(parse_sample(text, null))?
+		void expect_error(parse_sample(text, null))?
 	}
 }
 
@@ -159,7 +160,8 @@ test "a failed producer yields no report" {
 	failed := Ran(
 		true, 42, f"{document([bench("a", "passed", "10", "2")])}", "producer detail"
 	)
-	_cause := expect_error(must("producer", failed))?
+	void expect_error(must("producer", failed))?
+
 	empty := expect_error(stdlib_table(document([])))?
 	expect_contains(empty.message, "no cases")?
 }

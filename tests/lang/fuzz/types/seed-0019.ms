@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	_written := stdout().write(f"{text}\n")
+	void stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
@@ -32,7 +32,7 @@ export fn main() Int {
 	say(f"acc4 = {acc4}")
 	say(f"{676709} {i3} {(676709 < i3)} sum {676709 + i3}")
 
-	_bad := say
+	void say
 	f5 := (518.816 * 4.5)
 	say(f"f5 = {f5}")
 	return 0

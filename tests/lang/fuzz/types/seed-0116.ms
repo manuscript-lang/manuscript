@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	_written := stdout().write(f"{text}\n")
+	void stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
@@ -19,7 +19,7 @@ export fn main() Int {
 	f2 := ((522.194 * 924.132) * ((4.0e24 - 54.955) - (125.094 / 495.250)))
 	say(f"f2 = {f2}")
 
-	_bad := say
+	void say
 	return 0
 }
 // expect-exit: 0

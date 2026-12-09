@@ -51,5 +51,5 @@ export fn sys_symbol(handle Ptr[Void], name String) Ptr[Void]! {
 
 // Releases one reference to `handle`.
 export fn sys_close(handle Ptr[Void]) Void {
-	_status := FreeLibrary(handle)
+	void FreeLibrary(handle)
 }

@@ -8,7 +8,6 @@
 #include "compiler/check/properties.h"
 #include "compiler/check/program.h"
 #include "base/map.h"
-#include "compiler/check/effects_reach.h"
 #include "base/arena.h"
 #include "compiler/check/facts.h"
 #include "base/string.h"

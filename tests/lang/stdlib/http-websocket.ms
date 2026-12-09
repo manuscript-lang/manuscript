@@ -37,7 +37,7 @@ fn echo(var exchange HttpExchange) Void! {
 		message := (
 			(http_result(socket.input.next())?) or panic("called get() on null")
 		)
-		_sent := (
+		void (
 			http_result(socket.output.write(
 				WebSocketMessage(
 					data: message.data.clone(), kind: message.kind
@@ -52,8 +52,8 @@ fn echo(var exchange HttpExchange) Void! {
 	chain_1.add(key: "X-Test", value: ["manuscript"])
 
 	headers := (list_headers(chain_1)?)
-	_started := exchange.send_headers(status: 201, headers: headers)?
-	_written := (http_result(exchange.write("hello"))?)
+	void exchange.send_headers(status: 201, headers: headers)?
+	void (http_result(exchange.write("hello"))?)
 }
 
 test "HTTP buffered and streaming clients call a Manuscript handler" {
@@ -106,7 +106,8 @@ test "HTTP buffered and streaming clients call a Manuscript handler" {
 	expect_true((expect_ok(body.body.next())?) == null)?
 	client.close()?
 
-	_limited Void! := error(Error("limit exceeded", kind: "EOVERFLOW"))
+	limited Void! := error(Error("limit exceeded", kind: "EOVERFLOW"))
+	void limited
 
 	match request(
 		method: HttpMethod.Get,
@@ -144,7 +145,7 @@ test "WebSocket negotiates a protocol and echoes a text frame" {
 	)
 	expect_equal(socket.subprotocol, "echo")?
 
-	_sent := (
+	void (
 		expect_ok(socket.output.write(
 			WebSocketMessage(
 				data: "é🙂".to_bytes(), kind: WebSocketKind.Text
@@ -228,8 +229,8 @@ test "WebSocket upgrades need HTTP/1.1 and one key" {
 
 fn report_host(var exchange HttpExchange) Void! {
 	hosts := exchange.headers().get_all("Host")
-	_started := exchange.send_headers(status: 200, headers: headers())?
-	_written := (http_result(exchange.write(hosts.join(",")))?)
+	void exchange.send_headers(status: 200, headers: headers())?
+	void (http_result(exchange.write(hosts.join(",")))?)
 }
 
 test "HTTP streaming handlers see the Host request header" {
@@ -317,13 +318,13 @@ fn direct(var exchange HttpExchange) Void! {
 		)
 	)?
 	message := ((http_result(socket.input.next())?) or panic("called get() on null"))
-	_sent := http_result(socket.output.write(message.clone()))?
+	void http_result(socket.output.write(message.clone()))?
 }
 
 test "HttpExchange.upgrade returns a WebSocket" {
 	server := expect_ok(serve(address: "127.0.0.1:0", handler: direct))?
 	var socket = expect_ok(web_socket(f"ws://{server.address()}/"))?
-	_sent := (
+	void (
 		expect_ok(socket.output.write(
 			WebSocketMessage(
 				data: "hi".to_bytes(), kind: WebSocketKind.Text

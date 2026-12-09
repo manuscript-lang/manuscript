@@ -6,6 +6,6 @@ reported at the name once the whole program has no other error (`report_unread_b
 local goes through `Checker.local_read`, which marks the binding's site (`local_sites`, kept
 beside `local_names` and swapped with it for lambdas, because lambda locals restart at 0).
 A read inside the binding's own assignment value (`t = f(t)`) only "feeds" it and gets the
-longer message. A name starting with `_` is exempt; names in a lambda's default values count
+longer message. Only the bare `_` is ignored (2026-12, Chinmay): `_name` is an ordinary name, reported when unread and subject to the shadowing rule, so write `_` in a pattern or `void expr` for a statement. A local whose type is a resource (Closeable or holding one) is not reported: its scope-end `close()` is the use (`permit := WritePermit(...)`). Names in a lambda's default values count
 as read. Not yet covered: destructuring, narrowing `if x := ...` and match payload bindings,
 and the "string writes {x} but is not an f-string" variant (C: `own/look_stores.c`).

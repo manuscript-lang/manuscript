@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	_written := stdout().write(f"{text}\n")
+	void stdout().write(f"{text}\n")
 }
 
 fn gcd(a Int, b Int) Int {
@@ -28,7 +28,7 @@ export fn main() Int {
 		say("MiXeD CaSe")
 	}
 
-	_bad := say
+	void say
 	return 0
 }
 // expect-exit: 0

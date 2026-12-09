@@ -3,7 +3,7 @@
 // conform: origin=pkg/checker/defaults_test.go:29 TestDefaultArgumentBoundaries
 fn f() Void {
 	var outer = 1
-	_callback := fn(
+	void fn(
 		value Int = (
 			fn() Int {
 				outer = 2

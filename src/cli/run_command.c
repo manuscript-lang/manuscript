@@ -11,7 +11,7 @@
 #include "base/message.h"
 #include "base/path.h"
 #include "base/process.h"
-#include "compiler/syntax/diag_json.h"
+#include "tooling/diag_json.h"
 #include "tooling/checked_input.h"
 #include "cli/fault_record.h"
 #include "cli/invocation.h"

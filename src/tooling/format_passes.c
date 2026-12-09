@@ -1,8 +1,8 @@
-/* syntax/format_passes.c: compound compaction, name grouping, block normalization, imports, comment reflow, and
+/* tooling/format_passes.c: compound compaction, name grouping, block normalization, imports, comment reflow, and
  * suite header alignment. */
 #include "base/alloc.h"
 #include "base/sort.h"
-#include "compiler/syntax/format_internal.h"
+#include "tooling/format_internal.h"
 #include "compiler/syntax/parse_internal.h"
 #include "compiler/syntax/walk.h"
 

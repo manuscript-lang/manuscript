@@ -22,7 +22,7 @@ fn ok_route(request HttpRequest) HttpResponse {
 
 fn large_header_route(request HttpRequest) HttpResponse {
 	var fields = headers()
-	_added := fields.append("X-Large", "b".repeat(150000))
+	void fields.append("X-Large", "b".repeat(150000))
 	return HttpResponse(status: 200, headers: fields, body: "ok".to_bytes())
 }
 
@@ -33,7 +33,7 @@ test "serve caps the request header block" {
 	head := f"GET / HTTP/1.1\r\nHost: t\r\nConnection: close\r\nX: {filler}\r\n\r\n"
 
 	// The server may answer and close before the whole head is written.
-	_written := send(client, head)
+	void send(client, head)
 	reply := expect_ok(recv(client, 5.seconds()))?
 	text := (reply or panic("called get() on null")).decode_utf8() or ""
 	if not text.starts_with(
@@ -122,7 +122,7 @@ test "client honors response headers above 100 KiB up to max_header_bytes" {
 	expect_equal(received.length(), 150000)?
 
 	capped := expect_ok(http_client(HttpClientOptions(max_header_bytes: 65536)))?
-	_rejected := expect_error(capped.request(method: HttpMethod.Get, url: url))?
+	void expect_error(capped.request(method: HttpMethod.Get, url: url))?
 }
 // expect-exit: 0
 // expect-tests: passed=5 failed=0

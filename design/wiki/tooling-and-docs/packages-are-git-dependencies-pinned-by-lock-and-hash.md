@@ -18,5 +18,5 @@ Verified: package files live outside the project root, so confinement and logica
 
 Editor: package files live in the cache, so logical module names (`@pg/conn.ms`) map through resolved package roots and import completion reads both declared dependencies and aliases.
 
-Evidence: [proposal](../../proposals/packages.md), `src/cli/package_validate.c`, `src/compiler/project/solve.c`.
+Evidence: [proposal](../../proposals/packages.md), `src/cli/package_validate.c`, `src/compiler/project/lock.c`, `src/cli/package_solve.c`.
 Verify: `ctest --preset ci` (package tests) and the `install` command fixtures under `tests/commands/install`.

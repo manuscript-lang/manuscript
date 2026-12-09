@@ -24,6 +24,7 @@ typedef struct MsBinding {
   bool invalid; /* its type is known to be wrong */
   MsBindingOrigin origin;
   MsBindingKind kind;
+  MsNode node; /* the name pattern's node, for its type in the facts; 0 for a parameter */
   uint32_t anchor; /* where the walk reaches it, when that is later than its position (an `if` binding: after the condition); else 0 */
   uint32_t depth; /* how many blocks, loops, arms and lambdas enclose it inside its function: 0 for parameters */
   uint32_t shadowed; /* set by the list: the position + 1 of the earlier binding of this name, 0 for none */

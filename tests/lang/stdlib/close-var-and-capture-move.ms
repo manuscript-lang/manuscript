@@ -78,10 +78,10 @@ fn main() Void {
 	var_move_reassign(false)
 	print("--captured true")
 
-	_f := captured(true)
+	void captured(true)
 	print("--captured false")
 
-	_g := captured(false)
+	void captured(false)
 	print("--end")
 }
 // expect-exit: 0

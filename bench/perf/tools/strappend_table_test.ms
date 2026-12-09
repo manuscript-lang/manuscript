@@ -30,8 +30,7 @@ test "invalid evidence" {
 		[valid[0].replace("100 #", "nan #")].concat(rest)
 	]
 	for lines in cases {
-		_cause := expect_error(summarize(lines, 1))?
+		void expect_error(summarize(lines, 1))?
 	}
-
-	_short := expect_error(summarize(valid, 2))?
+	void expect_error(summarize(valid, 2))?
 }

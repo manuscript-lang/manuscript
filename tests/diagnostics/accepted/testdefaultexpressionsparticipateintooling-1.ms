@@ -12,7 +12,7 @@ fn named(state Queue[Int], value Int = read(state)) Int {
 }
 
 fn nested(state Queue[Int]) Void {
-	_callback := fn(value Int = read(state)) Int {
+	void fn(value Int = read(state)) Int {
 		return value
 	}
 }

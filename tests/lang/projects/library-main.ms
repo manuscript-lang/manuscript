@@ -25,7 +25,7 @@ import (
 fn common_result[T](hold result T!) &T! => result
 
 fn exercise(path String) Void! {
-	_written := common_result(
+	void common_result(
 		result: write_file(path: path, data: "hello", replace: false).wait()
 	)?
 	expect_false(
@@ -56,7 +56,7 @@ fn exercise(path String) Void! {
 	var file = common_result(
 		result: open(path, OpenMode.ReadWrite, OpenOptions(permissions: 384))
 	)?
-	_updated := common_result(result: file.write_at(offset: 0, data: "HELLO"))?
+	void common_result(result: file.write_at(offset: 0, data: "HELLO"))?
 	expect_false(
 		not (
 			common_result(
@@ -64,9 +64,8 @@ fn exercise(path String) Void! {
 			)? == "HELLO".to_bytes()
 		)
 	)?
-
-	_synced := common_result(result: file.sync())?
-	_resized := common_result(result: file.truncate(size: 3))?
+	void common_result(result: file.sync())?
+	void common_result(result: file.truncate(size: 3))?
 	expect_equal((common_result(result: file.stat())?).size, 3)?
 	file.close()?
 
@@ -76,7 +75,8 @@ fn exercise(path String) Void! {
 			options: WatchOptions(max_entries: 4, max_events: 16, overflow: "error")
 		)
 	)?
-	_appended := common_result(result: append_file(path: path, data: "!").wait())?
+	void common_result(result: append_file(path: path, data: "!").wait())?
+
 	events := watcher.next()?
 	expect_true(events != null)?
 	watcher.close()?
@@ -100,8 +100,7 @@ fn exercise(path String) Void! {
 
 	memory := common_result(result: memory_usage())?
 	expect_true(memory.heap_system > 0)?
-
-	_removed := common_result(result: remove(path: path, recursive: false))?
+	void common_result(result: remove(path: path, recursive: false))?
 }
 
 export fn main() Int {

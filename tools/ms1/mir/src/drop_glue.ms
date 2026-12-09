@@ -81,7 +81,7 @@ fn make_iface_slot_drop(si Int) MirFunc {
 
 	bb := f.new_block()
 	p := f.emit(bb, MOP_LOCAL_ADDR, ity, 0, 0, sp.clone())
-	_d := f.emit(
+	void f.emit(
 		bb, MOP_IFACE_SLOT_DROP, MIR_TY_VOID, p, si.to_uint32() or 0, sp.clone()
 	)
 	f.terminate(bb, MOP_RET, MIR_NONE, 0, sp)
@@ -97,7 +97,7 @@ fn make_iface_slot_copy(si Int) MirFunc {
 	bb := f.new_block()
 	src := f.emit(bb, MOP_LOCAL_ADDR, ity, 0, 0, sp.clone())
 	dst := f.emit(bb, MOP_LOCAL_ADDR, ity, 1, 0, sp.clone())
-	_c := f.emit(bb, MOP_IFACE_SLOT_COPY, ity, src, dst, sp.clone())
+	void f.emit(bb, MOP_IFACE_SLOT_COPY, ity, src, dst, sp.clone())
 	f.terminate(bb, MOP_RET, MIR_NONE, 0, sp)
 	return f
 }
@@ -126,17 +126,16 @@ fn make_iface_box_drop(module MirModule, cty UInt32) MirFunc {
 					f.emit(bb, MOP_LOCAL_LOAD, cty, 0, 0, sp.clone())
 				}
 				ex := f.push_extra(1)
-				_a := f.push_extra(arg)
+				void f.push_extra(arg)
+
 				res := f.emit(
 					bb, MOP_CALL, cf.ret_type, cfid.to_uint32() or 0, ex, sp.clone()
 				)
 
 				if cf.ret_type != MIR_TY_VOID and type_needs_drop(module, cf.ret_type) {
 					rloc := f.add_local(cf.ret_type)
-					_s := f.emit(
-						bb, MOP_LOCAL_STORE, MIR_TY_VOID, rloc, res, sp.clone()
-					)
-					_dr := f.emit(bb, MOP_DROP, cf.ret_type, rloc, MIR_NONE, sp.clone())
+					void f.emit(bb, MOP_LOCAL_STORE, MIR_TY_VOID, rloc, res, sp.clone())
+					void f.emit(bb, MOP_DROP, cf.ret_type, rloc, MIR_NONE, sp.clone())
 				}
 
 				closed_moves_self = st.close_moves_self
@@ -150,7 +149,7 @@ fn make_iface_box_drop(module MirModule, cty UInt32) MirFunc {
 	}
 
 	p := f.emit(bb, MOP_LOCAL_ADDR, cty, 0, 0, sp.clone())
-	_fr := f.emit(bb, MOP_BOX_FREE, MIR_TY_VOID, p, 0, sp.clone())
+	void f.emit(bb, MOP_BOX_FREE, MIR_TY_VOID, p, 0, sp.clone())
 	f.terminate(bb, MOP_RET, MIR_NONE, 0, sp)
 	return f
 }
@@ -266,8 +265,8 @@ fn emit_drop_unclosed(
 				}
 
 				floc := f.add_local(ft)
-				_s := f.emit(bb, MOP_LOCAL_STORE, MIR_TY_VOID, floc, fv, sp.clone())
-				_dr := f.emit(bb, MOP_DROP, ft, floc, MIR_NONE, sp.clone())
+				void f.emit(bb, MOP_LOCAL_STORE, MIR_TY_VOID, floc, fv, sp.clone())
+				void f.emit(bb, MOP_DROP, ft, floc, MIR_NONE, sp.clone())
 			}
 
 			return bb
@@ -285,7 +284,7 @@ fn emit_drop_unclosed(
 			then_bb := f.new_block()
 			done_bb := f.new_block()
 			ex := f.push_extra(then_bb)
-			_e := f.push_extra(done_bb)
+			void f.push_extra(done_bb)
 			f.terminate(bb, MOP_BRIF, has_v, ex, sp.clone())
 
 			unw := f.emit(then_bb, MOP_NULLABLE_UNWRAP, inner, val, 0, sp.clone())
@@ -303,7 +302,7 @@ fn emit_drop_unclosed(
 
 			if type_has_move_close(module, ety, 0) {
 				lloc := f.add_local(ty)
-				_sl := f.emit(bb, MOP_LOCAL_STORE, MIR_TY_VOID, lloc, val, sp.clone())
+				void f.emit(bb, MOP_LOCAL_STORE, MIR_TY_VOID, lloc, val, sp.clone())
 
 				if (
 					not type_fully_moved_by_close(module, ety)
@@ -312,9 +311,10 @@ fn emit_drop_unclosed(
 					idx_loc := f.add_local(MIR_TY_INT)
 					z_id := f.add_int(0)
 					z_val := f.emit(bb, MOP_ICONST, MIR_TY_INT, z_id, 0, sp.clone())
-					_si := f.emit(
+					void f.emit(
 						bb, MOP_LOCAL_STORE, MIR_TY_VOID, idx_loc, z_val, sp.clone()
 					)
+
 					lv0 := f.emit(bb, MOP_LOCAL_LOAD, ty, lloc, 0, sp.clone())
 					len_v := f.emit(bb, MOP_LIST_LEN, MIR_TY_INT, lv0, 0, sp.clone())
 					hdr_bb := f.new_block()
@@ -329,7 +329,7 @@ fn emit_drop_unclosed(
 						hdr_bb, MOP_CMP_LT, MIR_TY_BOOL, iv, len_v, sp.clone()
 					)
 					ex := f.push_extra(body_bb)
-					_e := f.push_extra(done_bb)
+					void f.push_extra(done_bb)
 					f.terminate(hdr_bb, MOP_BRIF, cond, ex, sp.clone())
 
 					lv1 := f.emit(body_bb, MOP_LOCAL_LOAD, ty, lloc, 0, sp.clone())
@@ -344,7 +344,7 @@ fn emit_drop_unclosed(
 					next_i := f.emit(
 						body_end, MOP_ADD, MIR_TY_INT, iv, one_v, sp.clone()
 					)
-					_sn := f.emit(
+					void f.emit(
 						body_end, MOP_LOCAL_STORE, MIR_TY_VOID, idx_loc, next_i,
 						sp.clone()
 					)
@@ -353,7 +353,7 @@ fn emit_drop_unclosed(
 				}
 
 				lp := f.emit(bb, MOP_LOCAL_ADDR, ty, lloc, 0, sp.clone())
-				_fr := f.emit(bb, MOP_LIST_FREE_RAW, MIR_TY_VOID, lp, 0, sp)
+				void f.emit(bb, MOP_LIST_FREE_RAW, MIR_TY_VOID, lp, 0, sp)
 				return bb
 			}
 		}
@@ -377,9 +377,8 @@ fn emit_drop_unclosed(
 
 				if vlty != MIR_TY_VOID {
 					mloc := f.add_local(ty)
-					_sm := f.emit(
-						bb, MOP_LOCAL_STORE, MIR_TY_VOID, mloc, val, sp.clone()
-					)
+					void f.emit(bb, MOP_LOCAL_STORE, MIR_TY_VOID, mloc, val, sp.clone())
+
 					mp := f.emit(bb, MOP_LOCAL_ADDR, ty, mloc, 0, sp.clone())
 					taken := f.emit(bb, MOP_MAP_CLEAR, vlty, mp, 0, sp.clone())
 					return emit_drop_unclosed(module, f, bb, vlty, taken, sp)
@@ -390,8 +389,8 @@ fn emit_drop_unclosed(
 
 	if type_needs_drop(module, ty) {
 		loc := f.add_local(ty)
-		_s := f.emit(bb, MOP_LOCAL_STORE, MIR_TY_VOID, loc, val, sp.clone())
-		_dr := f.emit(bb, MOP_DROP, ty, loc, MIR_NONE, sp)
+		void f.emit(bb, MOP_LOCAL_STORE, MIR_TY_VOID, loc, val, sp.clone())
+		void f.emit(bb, MOP_DROP, ty, loc, MIR_NONE, sp)
 	}
 
 	return bb
@@ -418,7 +417,7 @@ fn make_fn_slot_drop() MirFunc {
 
 	bb := f.new_block()
 	p := f.emit(bb, MOP_LOCAL_ADDR, MIR_TY_INT, 0, 0, sp.clone())
-	_d := f.emit(bb, MOP_CLOSURE_SLOT_DROP, MIR_TY_VOID, p, 0, sp.clone())
+	void f.emit(bb, MOP_CLOSURE_SLOT_DROP, MIR_TY_VOID, p, 0, sp.clone())
 	f.terminate(bb, MOP_RET, MIR_NONE, 0, sp)
 	return f
 }
@@ -430,7 +429,7 @@ fn make_closure_env_free() MirFunc {
 
 	bb := f.new_block()
 	p := f.emit(bb, MOP_LOCAL_ADDR, MIR_TY_INT, 0, 0, sp.clone())
-	_fr := f.emit(bb, MOP_BOX_FREE, MIR_TY_VOID, p, 0, sp.clone())
+	void f.emit(bb, MOP_BOX_FREE, MIR_TY_VOID, p, 0, sp.clone())
 	f.terminate(bb, MOP_RET, MIR_NONE, 0, sp)
 	return f
 }
@@ -494,7 +493,7 @@ fn emit_close_and_drop_val(
 		err_bb := f.new_block()
 		done_bb := f.new_block()
 		bex := f.push_extra(ok_bb)
-		_eb := f.push_extra(err_bb)
+		void f.push_extra(err_bb)
 		f.terminate(bb, MOP_BRIF, is_ok, bex, sp.clone())
 
 		var ob = ok_bb
@@ -534,7 +533,7 @@ fn emit_close_and_drop_val(
 		some_bb := f.new_block()
 		done_bb := f.new_block()
 		bex := f.push_extra(some_bb)
-		_eb := f.push_extra(done_bb)
+		void f.push_extra(done_bb)
 		f.terminate(bb, MOP_BRIF, has, bex, sp.clone())
 
 		uv := f.emit(some_bb, MOP_NULLABLE_UNWRAP, inner, val, 0, sp.clone())
@@ -554,24 +553,24 @@ fn emit_close_and_drop_val(
 				cf := module.funcs[cfid]
 				c_is_var := not cf.param_is_var.is_empty() and cf.param_is_var[0]
 				cloc := f.add_local(ty)
-				_cs := f.emit(bb, MOP_LOCAL_STORE, MIR_TY_VOID, cloc, val, sp.clone())
+				void f.emit(bb, MOP_LOCAL_STORE, MIR_TY_VOID, cloc, val, sp.clone())
+
 				arg := if c_is_var {
 					f.emit(bb, MOP_LOCAL_ADDR, ty, cloc, 0, sp.clone())
 				} else {
 					f.emit(bb, MOP_LOCAL_LOAD, ty, cloc, 0, sp.clone())
 				}
 				ex := f.push_extra(1)
-				_a := f.push_extra(arg)
+				void f.push_extra(arg)
+
 				res := f.emit(
 					bb, MOP_CALL, cf.ret_type, cfid.to_uint32() or 0, ex, sp.clone()
 				)
 
 				if cf.ret_type != MIR_TY_VOID and type_needs_drop(module, cf.ret_type) {
 					rloc := f.add_local(cf.ret_type)
-					_s := f.emit(
-						bb, MOP_LOCAL_STORE, MIR_TY_VOID, rloc, res, sp.clone()
-					)
-					_dr := f.emit(bb, MOP_DROP, cf.ret_type, rloc, MIR_NONE, sp.clone())
+					void f.emit(bb, MOP_LOCAL_STORE, MIR_TY_VOID, rloc, res, sp.clone())
+					void f.emit(bb, MOP_DROP, cf.ret_type, rloc, MIR_NONE, sp.clone())
 				}
 
 				if not st.close_moves_self {
@@ -585,7 +584,7 @@ fn emit_close_and_drop_val(
 					if faulted_closes {
 						set := f.emit(bb, MOP_UNWINDING, MIR_TY_BOOL, 0, 0, sp.clone())
 						dex := f.push_extra(done_bb)
-						_de := f.push_extra(drop_bb)
+						void f.push_extra(drop_bb)
 						f.terminate(bb, MOP_BRIF, set, dex, sp.clone())
 					}
 
@@ -640,8 +639,7 @@ fn make_closure_env_drop(module MirModule, env_ty UInt32) MirFunc {
 	obj := f.emit(bb, MOP_LOCAL_ADDR, MIR_TY_INT, 0, 0, sp.clone())
 	env_val := f.emit(bb, MOP_ENV_PAYLOAD, env_ty, obj, 0, sp.clone())
 	bb = emit_close_and_drop_val(module, f, bb, env_ty, env_val, sp.clone())
-
-	_fr := f.emit(bb, MOP_BOX_FREE, MIR_TY_VOID, obj, 0, sp.clone())
+	void f.emit(bb, MOP_BOX_FREE, MIR_TY_VOID, obj, 0, sp.clone())
 	f.terminate(bb, MOP_RET, MIR_NONE, 0, sp)
 	return f
 }

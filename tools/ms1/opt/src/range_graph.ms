@@ -51,9 +51,8 @@ export fn build_cfg(f MirFunc) Cfg {
 		} else {
 			color[b] = 2
 			post.append(b)
-
-			_gone_block := stack_block.pop()
-			_gone_next := stack_next.pop()
+			void stack_block.pop()
+			void stack_next.pop()
 		}
 	}
 

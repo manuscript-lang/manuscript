@@ -3,7 +3,7 @@
 
 #include "base/message.h"
 #include "base/strbuild.h"
-#include "compiler/syntax/format.h"
+#include "tooling/format.h"
 
 static bool is_word_byte(uint8_t c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';

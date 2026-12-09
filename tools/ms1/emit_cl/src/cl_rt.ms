@@ -247,7 +247,7 @@ export fn rt_fmodf(
 
 export fn emit_trap_here(b UInt64, rt ClRt) Void {
 	code := ms_cl_iconst(b, CL_I32, MS_EXIT_ABORT)
-	_r := ms_cl_call(b, rt.exit_id, [code], 0)
+	void ms_cl_call(b, rt.exit_id, [code], 0)
 	ms_cl_trap(b, 1)
 }
 
@@ -271,23 +271,23 @@ export fn emit_fault_here(b UInt64, var rt ClRt, kind Int, x, y UInt32) Void {
 
 	if kind == FAULT_OVERFLOW or kind == FAULT_RANGE {
 		name := if kind == FAULT_OVERFLOW { "msrt_post_int_overflow" } else { "msrt_post_int_range" }
-		_r := ms_cl_call(b, rt_declare(rt, name, [], CL_NO_RET), empty, 0)
+		void ms_cl_call(b, rt_declare(rt, name, [], CL_NO_RET), empty, 0)
 		ms_cl_jump(b, rt.leave_blk, empty)
 		return
 	}
 
 	if kind == FAULT_DIV_OVERFLOW {
-		_r := ms_cl_call(
+		void ms_cl_call(
 			b, rt_declare(rt, "msrt_post_div_overflow", [CL_I64, CL_I64], CL_NO_RET),
 			[x, y], 0
 		)
 	} else if kind == FAULT_INDEX {
-		_r := ms_cl_call(
+		void ms_cl_call(
 			b, rt_declare(rt, "msrt_post_index", [CL_I64, CL_I64], CL_NO_RET), [x, y], 0
 		)
 	} else {
 		name := if kind == FAULT_DIV_ZERO { "msrt_post_div_zero" } else { "msrt_post_rem_zero" }
-		_r := ms_cl_call(b, rt_declare(rt, name, [], CL_NO_RET), empty, 0)
+		void ms_cl_call(b, rt_declare(rt, name, [], CL_NO_RET), empty, 0)
 	}
 
 	ms_cl_jump(b, rt.leave_blk, empty)
@@ -477,11 +477,10 @@ export fn emit_native_closure_bodies(b UInt64, var rt ClRt) String? {
 	ms_cl_enter(b, drop_blk)
 
 	env_obj := ms_cl_binary(b, CL_ISUB, ep, ms_cl_iconst(b, CL_I64, 17))
-	_od := ms_cl_call(b, obj_drop_fn, [env_obj], 0)
+	void ms_cl_call(b, obj_drop_fn, [env_obj], 0)
 	ms_cl_jump(b, done_blk, empty)
 	ms_cl_enter(b, done_blk)
-
-	_f := ms_cl_call(b, free_fn, [obj], 0)
+	void ms_cl_call(b, free_fn, [obj], 0)
 	ms_cl_ret(b, empty)
 	ms_cl_seal_all(b)
 	if ms_cl_fn_end(b) != 0 {
@@ -614,8 +613,7 @@ fn emit_write_static_stderr(b UInt64, write_fn, data_id UInt32, byte_len Int) Vo
 	tag := ms_cl_iconst(b, CL_I64, STATIC_STR_TAG + byte_len)
 	ms_cl_store(b, CL_NOTRAP_ALIGNED, ptr, addr, 0)
 	ms_cl_store(b, CL_NOTRAP_ALIGNED, tag, addr, 8)
-
-	_r := ms_cl_call(b, write_fn, [addr], 0)
+	void ms_cl_call(b, write_fn, [addr], 0)
 }
 
 fn rt_ptr_add(b UInt64, ptr, off UInt32) UInt32 {
@@ -635,17 +633,17 @@ export fn emit_entry_wrapper(
 
 		thunk_id := ms_cl_declare_func(c, "ms_entry_thunk", tsig, CL_LOCAL)
 		ms_cl_fn_begin(b, thunk_id)
-
-		_ent := ms_cl_entry(b)
+		void ms_cl_entry(b)
 
 		if main_ret == MIR_TY_VOID {
-			_r := ms_cl_call(b, main_id, empty, 0)
+			void ms_cl_call(b, main_id, empty, 0)
 			ms_cl_ret(b, [ms_cl_iconst(b, CL_I64, 0)])
 		} else if main_ret >= MIR_TY_NULLABLE_BASE {
 			lay := type_layout(module, main_ret)
 			slot := ms_cl_stack_slot(b, lay.size, align_shift(lay.align))
 			sret := ms_cl_stack_addr(b, slot, 0)
-			_r := ms_cl_call(b, main_id, [sret], 0)
+			void ms_cl_call(b, main_id, [sret], 0)
+
 			has := ms_cl_load_mem(b, CL_I8, CL_NOTRAP_ALIGNED, sret, 0)
 			val := ms_cl_load_mem(
 				b, CL_I64, CL_NOTRAP_ALIGNED, rt_ptr_add(b, sret, lay.offsets[1]), 0
@@ -657,7 +655,8 @@ export fn emit_entry_wrapper(
 			sz UInt32 := if lay.size == 0 { 1 } else { lay.size }
 			slot := ms_cl_stack_slot(b, sz, align_shift(lay.align))
 			sret := ms_cl_stack_addr(b, slot, 0)
-			_r := ms_cl_call(b, main_id, [sret], 0)
+			void ms_cl_call(b, main_id, [sret], 0)
+
 			is_ok := ms_cl_load_mem(b, CL_I8, CL_NOTRAP_ALIGNED, sret, 0)
 			ok_blk := ms_cl_block_new(b)
 			err_blk := ms_cl_block_new(b)
@@ -691,7 +690,7 @@ export fn emit_entry_wrapper(
 			emit_write_static_stderr(b, write_err, dt.err_prefix_id, 7)
 
 			err_ptr := rt_ptr_add(b, sret, lay.offsets[2])
-			_e1 := ms_cl_call(b, write_err, [err_ptr], 0)
+			void ms_cl_call(b, write_err, [err_ptr], 0)
 			emit_write_static_stderr(b, write_err, dt.err_nl_id, 1)
 			ms_cl_ret(b, [ms_cl_iconst(b, CL_I64, 1)])
 		} else {
@@ -738,17 +737,17 @@ export fn emit_entry_wrapper(
 
 	mfn := ms_cl_declare_func(c, "main", msig, CL_EXPORT)
 	ms_cl_fn_begin(b, mfn)
-
-	_ment := ms_cl_entry(b)
+	void ms_cl_entry(b)
 
 	if main_ret == MIR_TY_VOID {
-		_r := ms_cl_call(b, main_id, empty, 0)
+		void ms_cl_call(b, main_id, empty, 0)
 		ms_cl_ret(b, [ms_cl_iconst(b, CL_I32, 0)])
 	} else if main_ret >= MIR_TY_NULLABLE_BASE {
 		lay := type_layout(module, main_ret)
 		slot := ms_cl_stack_slot(b, lay.size, align_shift(lay.align))
 		sret := ms_cl_stack_addr(b, slot, 0)
-		_r := ms_cl_call(b, main_id, [sret], 0)
+		void ms_cl_call(b, main_id, [sret], 0)
+
 		has := ms_cl_load_mem(b, CL_I8, CL_NOTRAP_ALIGNED, sret, 0)
 		val := ms_cl_load_mem(
 			b, CL_I64, CL_NOTRAP_ALIGNED, rt_ptr_add(b, sret, lay.offsets[1]), 0

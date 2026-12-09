@@ -13,8 +13,8 @@ fn run() Void {
 	call(
 		operation: fn() Int {
 			match get() {
-				ok(_n) => note()
-				error(_e) => note()
+				ok(_) => note()
+				error(_) => note()
 
 			} return 0
 		}

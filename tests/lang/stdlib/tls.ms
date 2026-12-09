@@ -31,10 +31,10 @@ import (
 )
 
 fn hello(var exchange HttpExchange) Void! {
-	_started := exchange.send_headers(
+	void exchange.send_headers(
 		status: 200, headers: (list_headers(Map[String, List[String]]())?)
 	)?
-	_written := (http_result(exchange.write("secure"))?)
+	void (http_result(exchange.write("secure"))?)
 }
 
 test "TLS certificate parsing verification hostname and expiration" {
@@ -48,7 +48,7 @@ test "TLS certificate parsing verification hostname and expiration" {
 	)?
 
 	now := (expect_ok(timestamp(seconds: 1893456000, nanoseconds: 0))?)
-	_verified := (
+	void (
 		expect_ok(verify_certificates(
 			chain_pem: certificate(), roots_pem: certificate(),
 			server_name: "stdlib.test", now: now
@@ -128,10 +128,10 @@ test "HTTPS trusts only the explicitly supplied local test root" {
 }
 
 fn report_protocol(var exchange HttpExchange) Void! {
-	_started := exchange.send_headers(
+	void exchange.send_headers(
 		status: 200, headers: (list_headers(Map[String, List[String]]())?)
 	)?
-	_written := (http_result(exchange.write(exchange.protocol()))?)
+	void (http_result(exchange.write(exchange.protocol()))?)
 }
 
 test "HTTP/2 negotiates through ALPN and reports the protocol on both sides" {
@@ -234,13 +234,13 @@ test "connect_tls trusts only the system roots and tls_info rejects plain TCP" {
 	listener := listen_tls("127.0.0.1:0", server_tls, 3.seconds())?
 	address := listener.address()
 	served := promise(() => ok(serve_one_tls(listener)))
-	_failure := expect_error(
+	void expect_error(
 		connect(
 			address.clone(), tls: TlsOptions(server_name: "stdlib.test"),
 			timeout: 3.seconds()
 		).wait()
 	)?
-	_served := wait_all([served])?
+	void wait_all([served])?
 	plain := listen("127.0.0.1:0")?
 	var client = connect(plain.address(), timeout: 2.seconds()).wait()?
 	expect_false(client.info.tls_info().is_ok())?
@@ -329,10 +329,10 @@ test "start_tls upgrades a plain connection in place on both sides" {
 	)?
 
 	// The plain value was consumed.
-	_late := expect_error(plain.output.write("late".to_bytes()))?
+	void expect_error(plain.output.write("late".to_bytes()))?
 
 	// A TLS connection cannot be upgraded again.
-	_again := expect_error(start_tls(client, client_tls, 3.seconds()))?
+	void expect_error(start_tls(client, client_tls, 3.seconds()))?
 	client.close()?
 	expect_equal((wait_all([served])?)[0], 1)?
 }
@@ -345,16 +345,16 @@ test "start_tls rejects an untrusted server and an empty server name" {
 	address := listener.address()
 	served := promise(() => ok(starttls_server(listener, server_tls)))
 	var plain = connect(address.clone(), timeout: 3.seconds()).wait()?
-	_unnamed := expect_error(start_tls(plain, TlsOptions(), 3.seconds()))?
+	void expect_error(start_tls(plain, TlsOptions(), 3.seconds()))?
 	send(plain, "STARTTLS")?
 	expect_equal(
 		(recv(plain, 3.seconds())?) or panic("called get() on null"), "OK".to_bytes()
 	)?
 
-	_untrusted := expect_error(
+	void expect_error(
 		start_tls(plain, TlsOptions(server_name: "stdlib.test"), 3.seconds())
 	)?
-	_served := wait_all([served])?
+	void wait_all([served])?
 }
 // expect-exit: 0
 // expect-tests: passed=9 failed=0

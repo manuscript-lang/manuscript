@@ -215,7 +215,7 @@ fn send_goodbye(sh Ptr[WsShared], conn NativeConnection) Void {
 fn ws_close_session(sh Ptr[WsShared], conn NativeConnection) Void {
 	if not ws_shared_mark_closed(sh) { return }
 
-	_shield := ws_shield_enter()
+	shield := ws_shield_enter()
 	send_goodbye(sh, conn)
 	msstd_net_connection_close(conn)
 }
@@ -496,6 +496,6 @@ export fn ws_session_receive(
 		return error(Error("websocket: concurrent receive", kind: "EIO"))
 	}
 
-	_rguard := ReadGuard(shared: sh, active: true)
+	rguard := ReadGuard(shared: sh, active: true)
 	return receive_loop(native, decoder)
 }

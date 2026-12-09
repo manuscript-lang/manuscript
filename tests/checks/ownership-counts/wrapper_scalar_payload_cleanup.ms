@@ -45,15 +45,16 @@ fn result_then() Void {
 }
 
 fn transformed_map() Void {
-	_mapped := success(7).map(item => item.id)
+	void success(7).map(item => item.id)
 }
 
 fn transformed_error() Void {
-	_mapped := failure(8).map_error(item => item.id)
+	void failure(8).map_error(item => item.id)
 }
 
 fn transformed_then() Void {
-	_mapped Int!Int := success(9).and_then(item => ok(item.id))
+	mapped Int!Int := success(9).and_then(item => ok(item.id))
+	void mapped
 }
 
 fn optional_or_else() Void {

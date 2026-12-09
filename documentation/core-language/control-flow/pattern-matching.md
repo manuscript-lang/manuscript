@@ -127,7 +127,7 @@ fn horizontal(position Position) Int {
 - An unqualified case resolves within the scrutinee's type; a qualified case must belong to that exact type (`Other.Point(...)` never matches `Position`). Constructors resolve per [alternative construction](../types/alternatives.md).
 - Payload names always bind fresh. `error(NotFound)` matches every error and does not test for `NotFound`; bind `error(cause)` and pass `cause` to a helper that matches the cases.
 
-`ms check --only lint` reports **MSL106** (a lint error; `ms check --only types` accepts it) when a capitalized payload name coincides with a known case or type name. Use a name like `cause` or `_cause`.
+`ms check --only lint` reports **MSL106** (a lint error; `ms check --only types` accepts it) when a capitalized payload name coincides with a known case or type name. Use a name like `cause`.
 
 ## Exhaustiveness
 

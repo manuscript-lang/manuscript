@@ -4,7 +4,8 @@
 import Bytes from "@std/bytes.ms"
 
 fn extract(data Bytes) List[UInt8] {
-	_bound fn() List[UInt8] := data.values
+	bound fn() List[UInt8] := data.values
+	void bound
 	return data.values()
 }
 // expect-exit: 0

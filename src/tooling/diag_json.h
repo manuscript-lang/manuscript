@@ -1,10 +1,13 @@
-/* compiler/syntax/diag_json.h: the JSON text of diagnostics, byte for byte stable:
+/* tooling/diag_json.h: stable diagnostic codes (MS1000, MS3000.1, ...) and the JSON text of diagnostics, byte for byte stable:
  * two-space indent, members in the order code, subcode, phase, message, position, end, fix. */
-#ifndef MS_SYNTAX_DIAG_JSON_H
-#define MS_SYNTAX_DIAG_JSON_H
+#ifndef MS_TOOLING_DIAG_JSON_H
+#define MS_TOOLING_DIAG_JSON_H
 
 #include "base/strbuild.h"
 #include "compiler/syntax/pos.h"
+
+/* The rule family for a diagnostic of `phase` ("parse", "resolution", "type", "lowering", ...). */
+const char *ms_code_for(const char *phase, MsSpan message);
 
 /* A JSON string it: `<`, `>`, `&`, U+2028 and U+2029 escaped as \u00XX. */
 void ms_json_string(MsStrBuild *out, MsSpan text);

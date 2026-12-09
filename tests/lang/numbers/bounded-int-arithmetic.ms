@@ -135,13 +135,13 @@ test "bounded scalar sums preserve values" {
 test "intermediate carry updates still fault" {
 	(
 		expect_contains(
-			expect_fault(() => _ignored := prefix_overflow())?,
+			expect_fault(() => void prefix_overflow())?,
 			"Int overflow;",
 		)?
 	)
 	(
 		expect_contains(
-			expect_fault(() => _ignored := peer_overflow())?,
+			expect_fault(() => void peer_overflow())?,
 			"Int overflow;",
 		)?
 	)
@@ -150,19 +150,19 @@ test "intermediate carry updates still fault" {
 test "counter phases and optional updates still fault" {
 	(
 		expect_contains(
-			expect_fault(() => _ignored := after_step_overflow())?,
+			expect_fault(() => void after_step_overflow())?,
 			"Int overflow;",
 		)?
 	)
 	(
 		expect_contains(
-			expect_fault(() => _ignored := optional_overflow(flag: true))?,
+			expect_fault(() => void optional_overflow(flag: true))?,
 			"Int overflow;",
 		)?
 	)
 	(
 		expect_contains(
-			expect_fault(() => _ignored := descending_overflow())?,
+			expect_fault(() => void descending_overflow())?,
 			"Int overflow;",
 		)?
 	)
@@ -171,7 +171,7 @@ test "counter phases and optional updates still fault" {
 test "statement expression writes discard scalar bounds" {
 	(
 		expect_contains(
-			expect_fault(() => _ignored := expression_overflow())?,
+			expect_fault(() => void expression_overflow())?,
 			"Int overflow;",
 		)?
 	)

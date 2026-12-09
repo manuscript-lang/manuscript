@@ -22,16 +22,16 @@ import (
 
 fn repeated_headers() HttpHeaders! {
 	var fields = headers()
-	_first := expect_ok(fields.append("x-dup", "first"))?
-	_second := expect_ok(fields.append("X-Dup", "second"))?
-	_cookie := (
+	void expect_ok(fields.append("x-dup", "first"))?
+	void expect_ok(fields.append("X-Dup", "second"))?
+	void (
 		expect_ok(
 			fields.append(
 				"Set-Cookie", "a=1; Expires=Wed, 21 Oct 2037 07:28:00 GMT"
 			)
 		)?
 	)
-	_other := expect_ok(fields.append("set-cookie", "b=2"))?
+	void expect_ok(fields.append("set-cookie", "b=2"))?
 	return ok(fields)
 }
 
@@ -83,7 +83,7 @@ test "one header type preserves repeated values through buffered requests" {
 
 	// The clone is independent: appending to it leaves the response's headers as
 	// received.
-	_appended := (expect_ok(metadata.headers.append("x-dup", "third"))?)
+	void (expect_ok(metadata.headers.append("x-dup", "third"))?)
 	expect_equal(metadata.headers.get_all("X-Dup"), ["first", "second", "third"])?
 	expect_false(
 		((response.metadata().headers.get_all("X-Dup")) != ["first", "second"])
@@ -122,27 +122,27 @@ test "streaming proxy uses the same byte-valued header type" {
 
 test "lookup returns membership and clone separates it" {
 	var fields = (repeated_headers()?)
-	_appended := expect_ok(fields.append("x-dup", "third"))?
+	void expect_ok(fields.append("x-dup", "third"))?
 	values := fields.get_all("X-DUP")
 	expect_equal(values.length(), 3)?
 
 	var copy = fields.clone()
-	_copy_appended := expect_ok(copy.append("x-dup", "copy"))?
+	void expect_ok(copy.append("x-dup", "copy"))?
 	expect_equal(fields.get_all("x-dup").length(), 3)?
 	expect_true(not fields.contains("missing"))?
 
-	_k := expect_ok(fields.append("K", "ASCII"))?
+	void expect_ok(fields.append("K", "ASCII"))?
 	expect_true(not fields.contains("K"))?
 	fields.remove("X-DUP")
 
-	_new_field := expect_ok(fields.append("X-Dup", "new"))?
+	void expect_ok(fields.append("X-Dup", "new"))?
 	expect_false(fields.get_all("x-dup").length() != 1)?
 }
 
 test "string lookup leaves out values that are not UTF-8" {
 	var fields = headers()
-	_valid := expect_ok(fields.append("Raw", "first"))?
-	_invalid := expect_ok(fields.append_bytes("raw", Bytes(values: [255])))?
+	void expect_ok(fields.append("Raw", "first"))?
+	void expect_ok(fields.append_bytes("raw", Bytes(values: [255])))?
 	expect_equal(fields.get_all("RAW"), ["first"])?
 	expect_equal(fields.get("RAW"), "first")?
 	expect_equal(fields.get("missing"), null)?
@@ -184,15 +184,15 @@ fn cookie_handler(var exchange HttpExchange) Void! {
 	var fields = headers()
 
 	if exchange.path() == "/set" {
-		_added := fields.append(
+		void fields.append(
 			"Set-Cookie", "a=live; Path=/; Expires=Fri Jan  1 00:00:00 2100"
 		)?
 	} else if exchange.path() == "/rfc850" {
-		_added := fields.append(
+		void fields.append(
 			"Set-Cookie", "a=gone; Path=/; Expires=Thursday, 01-Jan-1970 00:00:01 GMT"
 		)?
 	} else if exchange.path() == "/asctime" {
-		_added := fields.append(
+		void fields.append(
 			"Set-Cookie", "a=gone; Path=/; Expires=Thu Jan  1 00:00:01 1970"
 		)?
 	}
@@ -221,7 +221,7 @@ test "legacy Expires removes a cookie before the next request" {
 	url := f"http://{server.address()}"
 
 	for path in ["/rfc850", "/asctime"] {
-		_set := echoed_cookie(client, f"{url}/set")?
+		void echoed_cookie(client, f"{url}/set")?
 		expect_equal(echoed_cookie(client, f"{url}{path}")?, "a=live")?
 		expect_equal(echoed_cookie(client, f"{url}/echo")?, "")?
 	}

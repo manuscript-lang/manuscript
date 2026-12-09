@@ -1,4 +1,4 @@
-/* compiler/check/effects_reach.h: declared effects and effect reachability over a checked program.
+/* tooling/effects_reach.h: declared effects and effect reachability over a checked program.
  *
  * Callables are functions, methods, types, and constants whose edges are referenced callables (calls,
  * function values, closure bodies, interface views, and bounded generic instantiations). A callable declaring
@@ -7,8 +7,8 @@
  *
  * Ownership: every output array and span lives in the arena passed to ms_check_effects; the program must
  * outlive the result. */
-#ifndef MS_COMPILER_CHECK_EFFECTS_REACH_H
-#define MS_COMPILER_CHECK_EFFECTS_REACH_H
+#ifndef MS_TOOLING_EFFECTS_REACH_H
+#define MS_TOOLING_EFFECTS_REACH_H
 
 #include "base/arena.h"
 #include "base/strbuild.h"

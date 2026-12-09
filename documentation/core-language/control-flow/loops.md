@@ -85,7 +85,7 @@ fn total(values Map[String, Int]) Int {
     var sum = 0
 
     for entry in values {
-        {key: _key, value} := entry
+        {value} := entry
         sum += value
     }
 

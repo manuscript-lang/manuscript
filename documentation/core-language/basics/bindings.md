@@ -52,8 +52,8 @@ remaining -= 1
 
 ## Scope and shadowing
 
-- A local name cannot be declared twice in one scope, and a nested scope (a block, match arm, loop, or closure parameter) cannot reuse the name of an enclosing local or parameter: `ms check` rejects the shadowing binding. Rename one of them. A name starting with `_` is exempt.
-- A local or match payload that is never read is an error (`local binding x is never read`); remove it or start the name with `_`. A `var` that is only assigned counts as unread, and unfinished code in the editor is not reported.
+- A local name cannot be declared twice in one scope, and a nested scope (a block, match arm, loop, or closure parameter) cannot reuse the name of an enclosing local or parameter: `ms check` rejects the shadowing binding. Rename one of them.
+- A local or match payload that is never read is an error (`local binding x is never read`); remove it, or write `_` to ignore the value; `_name` is an ordinary name and is reported too. A local that holds a resource (a `Closeable` value) is not reported, because closing it at scope end is its use. A `var` that is only assigned counts as unread, and unfinished code in the editor is not reported.
 - Every local needs an initial value. The name is visible only after its initializer.
 - Locals are visible in source order; module declaration signatures may refer forward.
 - A `var` keeps the type from its annotation or initializer; later values must fit it.

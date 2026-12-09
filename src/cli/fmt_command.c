@@ -17,8 +17,8 @@
 #include "base/strbuild.h"
 #include "base/sort.h"
 #include "compiler/project/project.h"
-#include "compiler/syntax/diag_json.h"
-#include "compiler/syntax/format.h"
+#include "tooling/diag_json.h"
+#include "tooling/format.h"
 #include "cli/fmt_labels.h"
 #include "cli/fmt_targets.h"
 

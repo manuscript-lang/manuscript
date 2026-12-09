@@ -14,7 +14,7 @@
 #include "cli/check_command.h"
 #include "cli/fmt_command.h"
 #include "cli/test_command.h"
-#include "compiler/syntax/diag_json.h"
+#include "tooling/diag_json.h"
 #include "tooling/json_value.h"
 
 enum { STATUS_FAILED = 1, STATUS_USAGE = 2, FINDING_LIMIT = 8, MAX_STEPS = 4 };

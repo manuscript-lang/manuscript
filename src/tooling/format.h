@@ -1,6 +1,6 @@
-/* syntax/format.h: the source formatter. */
-#ifndef MS_SYNTAX_FORMAT_H
-#define MS_SYNTAX_FORMAT_H
+/* tooling/format.h: the source formatter. */
+#ifndef MS_TOOLING_FORMAT_H
+#define MS_TOOLING_FORMAT_H
 
 #include "base/strbuild.h"
 #include "compiler/syntax/pos.h"

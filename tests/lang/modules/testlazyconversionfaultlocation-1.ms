@@ -8,7 +8,7 @@ fn crash() Error {
 
 fn main() Void {
 	value Int? := null
-	_result := ok_or(value, crash())
+	void ok_or(value, crash())
 }
 // expect-exit: 134
 // expect-stderr: division by zero; right must be nonzero, found 0

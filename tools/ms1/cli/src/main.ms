@@ -246,7 +246,7 @@ fn compile_to_object(
 			return 1
 		}
 
-		_checked := insert_stack_checks(mir)
+		void insert_stack_checks(mir)
 	}
 
 	verrs := verify_mir(mir)
@@ -677,7 +677,8 @@ fn build_unit(
 	if unit.count_ops { count_ops(mir) }
 
 	// A stage of every build, not an optimization: Debug skips the optimizer.
-	_checked := insert_stack_checks(mir)
+	void insert_stack_checks(mir)
+
 	verrs := verify_mir(mir)
 	report_time_step(report, "  verify", sub_mark)
 	if not verrs.is_empty() {

@@ -265,17 +265,17 @@ uint64_t ms_own_result_borrow_mask(const MsCheckProgram *program, uint32_t modul
   return f->result_borrows != NULL && node < f->node_count ? f->result_borrows[node] : 0;
 }
 
-uint64_t ms_own_taken_mask(const MsCheckProgram *program, uint32_t module, MsNode node) {
+/* The callbacks a callable holds: bit i is set when parameter i is a function its body puts in the promise it
+ * returns, so the callable owns it as a `move` parameter is owned. The escape pass decides them, receiver first. */
+uint64_t ms_own_held_params(const MsCheckProgram *program, uint32_t module, MsNode node, bool method) {
   if (module >= program->modules.len) return 0;
   const MsFacts *f = &program->modules.ptr[module].facts;
-  return f->taken != NULL && node < f->node_count ? f->taken[node] : 0;
+  return f->escape_held != NULL && node < f->node_count ? f->escape_held[node] >> (method ? 1 : 0) : 0;
 }
 
 bool ms_own_call_takes(const MsCheckProgram *program, const MsCall *call, uint32_t index) {
-  const bool method = call->callee.kind == MS_REF_METHOD;
-  if ((!ms_own_is_fn_or_method(call->callee.kind)) || (method && index == 0)) return false;
-  return ms_own_bit(ms_own_taken_mask(program, call->callee.decl.module, call->callee.decl.node),
-                    method ? index - 1 : index);
+  if (!ms_own_is_fn_or_method(call->callee.kind)) return false;
+  return ms_own_bit(ms_own_held_params(program, call->callee.decl.module, call->callee.decl.node, false), index);
 }
 
 

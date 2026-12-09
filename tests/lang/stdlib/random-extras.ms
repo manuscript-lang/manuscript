@@ -62,7 +62,7 @@ fn discard[T](value T) Void {
 
 test "seeded invalid arguments fault" {
 	var rng = seeded(1)
-	_first := expect_fault(() => discard(rng.sample([1], 2)))?
+	void expect_fault(() => discard(rng.sample([1], 2)))?
 	expect_null(rng.weighted_choice([1, 2], [1.0]))?
 	expect_null(rng.weighted_choice([1, 2], [0.0, 0.0]))?
 	expect_null(rng.weighted_choice([1, 2], [-1.0, 2.0]))?
@@ -73,7 +73,7 @@ test "secure sample and weighted_choice" {
 	expect_equal(picked.sorted(), [1, 2, 3, 4])?
 	expect_equal(expect_ok(sample([1, 2, 3], 0))?, List[Int]())?
 
-	_error := expect_error(sample([1], 2))?
+	void expect_error(sample([1], 2))?
 	expect_equal(
 		expect_value(
 			expect_ok(weighted_choice(["a", "b"], [0.0, 2.0]).clone())?
@@ -81,13 +81,13 @@ test "secure sample and weighted_choice" {
 		"b",
 	)?
 
-	_other := expect_error(weighted_choice(["a"], [0.0]))?
+	void expect_error(weighted_choice(["a"], [0.0]))?
 	expect_null(expect_ok(weighted_choice(List[String](), List[Float]()).clone())?)?
 }
 
 test "secure_int covers wide and empty ranges" {
-	_same := expect_error(secure_int(3, 3))?
-	_reversed := expect_error(secure_int(5, 2))?
+	void expect_error(secure_int(3, 3))?
+	void expect_error(secure_int(5, 2))?
 	expect_equal(secure_int(7, 8)?, 7)?
 
 	wide := secure_int(-9223372036854775807 - 1, null)?

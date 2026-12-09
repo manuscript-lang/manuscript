@@ -35,7 +35,7 @@ fn echo(var exchange HttpExchange) Void! {
 	}
 
 	var fields = headers()
-	_appended := fields.append("X-Test", "stream")?
+	void fields.append("X-Test", "stream")?
 	exchange.send_headers(200, fields)?
 	return exchange.write_bytes("hello from streaming Manuscript".to_bytes())
 }

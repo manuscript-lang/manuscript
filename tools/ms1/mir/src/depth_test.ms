@@ -30,7 +30,8 @@ fn forwarding(name String, ty, callee UInt32) MirFunc {
 	b := f.new_block()
 	x := f.emit(b, MOP_LOCAL_LOAD, ty, 0, 0, span_none())
 	ex := f.push_extra(1)
-	_a := f.push_extra(x)
+	void f.push_extra(x)
+
 	r := f.emit(b, MOP_CALL, ty, callee, ex, span_none())
 	f.terminate(b, MOP_RET, r, 0, span_none())
 	return f
@@ -212,9 +213,10 @@ test "a removed instruction keeps no callee index or interface method slot" {
 	b := g.new_block()
 	x := g.emit(b, MOP_LOCAL_LOAD, MIR_TY_INT, 0, 0, span_none())
 	ex := g.push_extra(3)
-	_fn := g.push_extra(6522)
-	_argc := g.push_extra(1)
-	_arg := g.push_extra(x)
+	void g.push_extra(6522)
+	void g.push_extra(1)
+	void g.push_extra(x)
+
 	r := g.emit(b, MOP_IFACE_CALL, MIR_TY_INT, x, ex, span_none())
 	g.terminate(b, MOP_RET, r, 0, span_none())
 	kill_inst(g, r.to_int())

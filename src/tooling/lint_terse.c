@@ -182,7 +182,7 @@ static void bound_void(const TerseScan *scan, const MsStmt *s) {
     return;
   }
   const MsSpan name = ms_names_span(scan->program->names, pattern->u.name);
-  if (name.len > 0 && name.ptr[0] == '_') {
+  if (ms_span_is_text(name, "_")) {
     return;
   }
   MsStrBuild text = ms_strbuild_new();

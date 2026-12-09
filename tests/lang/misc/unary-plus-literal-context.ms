@@ -31,10 +31,10 @@ fn negative_minimum() Int8 => -(-128)
 fn negative_signed_minimum() Int8 => -(+ (-128))
 
 test "nested sign overflow still faults" {
-	expect_contains(expect_fault(() => _ignored := negative_minimum())?, "overflow")?
+	expect_contains(expect_fault(() => void negative_minimum())?, "overflow")?
 	(
 		expect_contains(
-			expect_fault(() => _ignored := negative_signed_minimum())?,
+			expect_fault(() => void negative_signed_minimum())?,
 			"overflow",
 		)?
 	)

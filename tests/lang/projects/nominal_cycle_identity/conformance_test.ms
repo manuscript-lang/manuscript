@@ -8,17 +8,17 @@ import (
 
 test "same display names keep nested resource cleanup" {
 	path := f"{ temporary_root()?}/ms-nominal-cycle-identity.txt"
-	_gone := remove(path, false)
+	void remove(path, false)
 	exercise(path.clone())
 
 	seen := read_file(path.clone(), null).wait()?
-	_cleaned := remove(path, false)
+	void remove(path, false)
 	expect_equal(seen.length(), 1)?
 }
 
 fn expect_closed(path String) Void! {
 	seen := read_file(path.clone(), null).wait()?
-	_cleaned := remove(path, false)
+	void remove(path, false)
 	expect_equal(seen.length(), 1)?
 }
 

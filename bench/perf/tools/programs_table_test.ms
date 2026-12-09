@@ -51,6 +51,6 @@ test "rejects invalid evidence" {
 	extra_first := [valid[0].clone()].concat(valid)
 	junk := ["unrecognized output"].concat(valid)
 	for lines in [cut, doubled, short_count, zero_time, bad_sink, extra_first, junk] {
-		_cause := expect_error(summarize(lines, 1))?
+		void expect_error(summarize(lines, 1))?
 	}
 }

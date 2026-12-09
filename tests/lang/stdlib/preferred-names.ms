@@ -219,14 +219,20 @@ test "new direct keyed calls evaluate arguments after the receiver is chosen" {
 	var items = Set[Int]([1])
 	items.add(
 		match present(0) {
-			_value => 2
+			unused2 => {
+				void unused2
+				2
+			}
 			null => 3
 		}
 	)
 	expect_equal(items.values(), [1, 2])?
 	items.remove(
 		match present(0) {
-			_value => 1
+			unused1 => {
+				void unused1
+				1
+			}
 			null => 2
 		}
 	)

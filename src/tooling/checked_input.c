@@ -12,7 +12,8 @@
 #include "base/sort.h"
 #include "compiler/own/own.h"
 #include "compiler/project/manifest.h"
-#include "compiler/syntax/diag_json.h"
+#include "tooling/diag_json.h"
+#include "tooling/partial.h"
 
 #ifndef MS_VERSION
 #define MS_VERSION "unknown"
@@ -158,6 +159,7 @@ bool ms_checked_input_load_graph(MsArena *arena, MsCheckedInput *checked, MsSpan
   }
   MsLoadOptions load = extra != NULL ? *extra : (MsLoadOptions){0};
   load.tests = load.tests || target == MS_INPUT_TESTS;
+  load.partial = ms_parse_partial;
   ms_project_load(arena, &checked->names, filename, &load, &checked->graph);
   ms_build_time_step(report, "  load", &mark);
   const MsGraph *graph = &checked->graph;

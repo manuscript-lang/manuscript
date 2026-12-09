@@ -41,7 +41,7 @@ fn Reader.reject(value Resource?) Void! {
 }
 
 fn Reader.broken(value Resource?) Void {
-	if value != null { _bad := [1][past_end()] }
+	if value != null { void [1][past_end()] }
 }
 
 fn Reader.create(path String, value Resource?) Resource {
@@ -54,7 +54,7 @@ fn Reader.change(var value Resource) Void {
 }
 
 fn Reader.fault_with_var(var value Resource) Void {
-	_bad := [value.id][past_end()]
+	void [value.id][past_end()]
 }
 
 fn Reader.result(value Result[Resource, String]) Bool => value.is_ok()
@@ -73,26 +73,26 @@ fn accepted() Int! => ok(1)
 fn faulted() Int => [1][past_end()]
 
 fn later_error(reader Observer, path String) Void! {
-	_used := reader.observe(present(path, 10), present(path, 11), rejected()?)
+	void reader.observe(present(path, 10), present(path, 11), rejected()?)
 }
 
 fn later_success(reader Observer, path String) Void! {
-	_used := reader.observe(present(path, 12), present(path, 13), accepted()?)
+	void reader.observe(present(path, 12), present(path, 13), accepted()?)
 }
 
 fn later_fault(reader Observer, path String) Void {
-	_used := reader.observe(present(path, 14), present(path, 15), faulted())
+	void reader.observe(present(path, 14), present(path, 15), faulted())
 }
 
 fn new_owner_fault(reader Observer, path String) Void {
 	owner := reader.create(path, present(path, 49))
-	_used := owner.id + faulted()
+	void owner.id + faulted()
 }
 
 fn failed_close(reader Observer, path String) Void {
 	owner := Resource(99, path.clone())
-	_used := reader.observe(present(path, 98), null)
-	_id := owner.id
+	void reader.observe(present(path, 98), null)
+	void owner.id
 }
 
 test "interface borrows intact temporary wrappers in written order" {
@@ -124,7 +124,7 @@ test "interface arguments retain cleanup through later try and faults" {
 	expect_equal(later_error(reader, path).is_error(), true)?
 	later_success(reader, path)?
 
-	_fault := expect_fault(() => later_fault(reader, path))?
+	void expect_fault(() => later_fault(reader, path))?
 	expect_equal(log_text(path)?, "11,10,13,12,15,14,")?
 }
 
@@ -136,8 +136,8 @@ test "interface callee errors faults and new owners preserve cleanup" {
 	reader Observer := Reader(1)
 	expect_equal(reader.reject(present(path, 20)).is_error(), true)?
 
-	_fault := expect_fault(() => reader.broken(present(path, 21)))?
-	_new := expect_fault(() => new_owner_fault(reader, path))?
+	void expect_fault(() => reader.broken(present(path, 21)))?
+	void expect_fault(() => new_owner_fault(reader, path))?
 	expect_equal(log_text(path)?, "20,21,49,50,")?
 }
 
@@ -159,7 +159,7 @@ test "interface failed temporary close leaves older owner registered" {
 	write_file(path, "").wait()?
 
 	reader Observer := Reader(1)
-	_fault := expect_fault(() => failed_close(reader, path))?
+	void expect_fault(() => failed_close(reader, path))?
 	expect_equal(log_text(path)?, "98,99,")?
 }
 
@@ -178,7 +178,7 @@ test "interface var fault retains the caller cleanup" {
 	write_file(path, "").wait()?
 
 	reader Observer := Reader(1)
-	_fault := expect_fault(() => named_var_fault(reader, path))?
+	void expect_fault(() => named_var_fault(reader, path))?
 	expect_equal(log_text(path)?, "60,")?
 }
 

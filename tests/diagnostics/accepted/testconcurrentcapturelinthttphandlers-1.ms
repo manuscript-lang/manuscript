@@ -7,6 +7,6 @@ import (
 )
 
 fn run() Void {
-	_values := [0]
+	void [0]
 }
 // expect-exit: 0

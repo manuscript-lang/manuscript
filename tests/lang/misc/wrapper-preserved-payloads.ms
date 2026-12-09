@@ -46,7 +46,7 @@ fn result_then(move log String) Void {
 fn error_result(id Int, move log String) Int!Marker => error(Marker(id, log))
 
 fn discarded_error(move log String) Void {
-	_kept := error_result(7, log).to_optional()
+	void error_result(7, log).to_optional()
 }
 
 fn transformed_success(log String) Void! {

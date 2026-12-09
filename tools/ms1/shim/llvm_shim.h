@@ -1,4 +1,4 @@
-/* compiler/llvm/llvm_shim.h: Manuscript `extern fn` C ABI bridge over `llvm_inproc.h`.
+/* llvm_shim.h: Manuscript `extern fn` C ABI bridge over `llvm_inproc.h`.
  *
  * Linked into Manuscript compiler binaries via `--link` alongside `libms_base.a` (from the Manuscript runtime).
  * Scalars pass by value; MsString, MsBytes, and MsList pass by const pointer and return through a trailing out pointer. */

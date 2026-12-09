@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	_written := stdout().write(f"{text}\n")
+	void stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
@@ -32,7 +32,7 @@ export fn main() Int {
 	l5 := [14]
 	say(f"l5 = {l5} len {l5.length()}")
 
-	_bad := say
+	void say
 	return 0
 }
 // expect-exit: 0

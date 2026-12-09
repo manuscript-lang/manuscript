@@ -12,7 +12,7 @@ fn check() Bool! {
 test "a parenthesized statement after a match block is not a call" {
 	match check() {
 		ok(_) => {
-			_checked := void
+			void void
 		}
 		error(_) => {
 			return fail(message: "check failed")

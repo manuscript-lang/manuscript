@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	_written := stdout().write(f"{text}\n")
+	void stdout().write(f"{text}\n")
 }
 
 fn fact(n Int) Int {
@@ -29,7 +29,7 @@ export fn main() Int {
 	say(f"fact(16) = {fact(16)}")
 	say(f"gcd(378, 4850) = {gcd(378, 4850)}")
 
-	_bad := say
+	void say
 	return 0
 }
 // expect-exit: 0

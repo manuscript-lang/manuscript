@@ -12,14 +12,14 @@ type Marker {
 fn move Marker.close() Void! => error(Error("scalar marker closed"))
 
 fn inspect(value Marker?) Void {
-	_id := (value or panic("called get() on null")).id
-	_still_present := value != null
+	void (value or panic("called get() on null")).id
+	void value != null
 	panic("borrowed owner remains alive")
 }
 
 fn collection(values List[Marker]) Void {
-	_id := (values.first() or panic("called get() on null")).id
-	_still_present := values.length()
+	void (values.first() or panic("called get() on null")).id
+	void values.length()
 	panic("collection owner remains alive")
 }
 
@@ -43,13 +43,13 @@ test "a scalar collection lend leaves its owner alive" {
 
 fn owned_result() Void {
 	value Marker!Int := ok(Marker(3))
-	_id := value.get().id
+	void value.get().id
 }
 
 fn scalar_optional() Marker? => Marker(4)
 
 fn owned_optional() Void {
-	_id := (scalar_optional() or panic("called get() on null")).id
+	void (scalar_optional() or panic("called get() on null")).id
 }
 
 test "owned scalar getter results still close their temporary" {
@@ -64,8 +64,8 @@ type HeapMarker {
 fn move HeapMarker.close() Void! => error(Error("heap marker closed"))
 
 fn inspect_heap(value HeapMarker?) Void {
-	_length := (value or panic("called get() on null")).text.length()
-	_still_present := value != null
+	void (value or panic("called get() on null")).text.length()
+	void value != null
 	panic("heap owner remains alive")
 }
 
@@ -79,14 +79,14 @@ test "heap resource nullable getters retain their existing borrow" {
 }
 
 fn collection_last(values List[Marker]) Void {
-	_id := (values.last() or panic("called get() on null")).id
-	_still_present := values.length()
+	void (values.last() or panic("called get() on null")).id
+	void values.length()
 	panic("last owner remains alive")
 }
 
 fn map_entry(values Map[String, Marker]) Void {
-	_id := (values.get("present") or panic("called get() on null")).id
-	_still_present := values.length()
+	void (values.get("present") or panic("called get() on null")).id
+	void values.length()
 	panic("map owner remains alive")
 }
 
@@ -98,19 +98,19 @@ fn make_map() Map[String, Marker] {
 
 fn collection_named(values List[Marker]) Void {
 	entry := values.first()
-	_id := (entry or panic("called get() on null")).id
-	_still_present := values.length()
+	void (entry or panic("called get() on null")).id
+	void values.length()
 	panic("named owner remains alive")
 }
 
 fn collection_missing(values List[Marker]) Void {
-	_id := (values.first() or panic("called get() on null")).id
-	_still_present := values.length()
+	void (values.first() or panic("called get() on null")).id
+	void values.length()
 }
 
 fn map_missing(values Map[String, Marker]) Void {
-	_id := (values.get("absent") or panic("called get() on null")).id
-	_still_present := values.length()
+	void (values.get("absent") or panic("called get() on null")).id
+	void values.length()
 }
 
 fn read_generic[T](values List[T], read fn(T) Int) Int {
@@ -118,8 +118,8 @@ fn read_generic[T](values List[T], read fn(T) Int) Int {
 }
 
 fn generic_collection(values List[Marker]) Void {
-	_id := read_generic(values, value => value.id)
-	_still_present := values.length()
+	void read_generic(values, value => value.id)
+	void values.length()
 	panic("generic owner remains alive")
 }
 
@@ -185,21 +185,21 @@ test "Clonable results survive their temporary collection" {
 }
 
 fn labeled_map_entry(values Map[String, Marker]) Void {
-	_id := (values.get(key: "present") or panic("called get() on null")).id
-	_still_present := values.length()
+	void (values.get(key: "present") or panic("called get() on null")).id
+	void values.length()
 	panic("labeled map owner remains alive")
 }
 
 fn labeled_map_binding(values Map[String, Marker]) Void {
 	entry := values.get(key: "present")
-	_id := (entry or panic("called get() on null")).id
-	_still_present := values.length()
+	void (entry or panic("called get() on null")).id
+	void values.length()
 	panic("labeled binding owner remains alive")
 }
 
 fn labeled_map_missing(values Map[String, Marker]) Void {
-	_id := (values.get(key: "absent") or panic("called get() on null")).id
-	_still_present := values.length()
+	void (values.get(key: "absent") or panic("called get() on null")).id
+	void values.length()
 }
 
 test "a labeled map lend leaves its scalar owner alive" {

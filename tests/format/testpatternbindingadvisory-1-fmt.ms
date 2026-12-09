@@ -7,26 +7,12 @@ enum Failure {
 }
 
 enum Envelope {
-	Pair(left Failure, right Failure)
+	Pair(left, right Failure)
 }
 
 fn use(value Envelope) Int {
 	match value {
-		Pair(_payload, NotFound) => return 1
+		Pair(_, NotFound) => return 1
 	}
 }
-// expect-format: rewritten
-// expect-formatted: enum Failure {
-// expect-formatted: \tNotFound
-// expect-formatted: \tDenied
-// expect-formatted: }
-// expect-formatted:
-// expect-formatted: enum Envelope {
-// expect-formatted: \tPair(left, right Failure)
-// expect-formatted: }
-// expect-formatted:
-// expect-formatted: fn use(value Envelope) Int {
-// expect-formatted: \tmatch value {
-// expect-formatted: \t\tPair(_payload, NotFound) => return 1
-// expect-formatted: \t}
-// expect-formatted: }
+// expect-format: unchanged

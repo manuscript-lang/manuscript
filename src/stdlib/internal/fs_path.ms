@@ -271,7 +271,7 @@ fn fold_elements(elems List[Bytes], keep Int, rooted Bool) List[Bytes] {
 		is_parent := is_parent_element(elem)
 
 		if is_parent and depth > 0 {
-			_pop := kept.pop()
+			void kept.pop()
 			depth -= 1
 			continue
 		}

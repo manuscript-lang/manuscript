@@ -1,9 +1,9 @@
-/* syntax/format.c: formatter core: syntax helpers, edit splicer, delimiter pairing, token rendering, masking,
+/* tooling/format.c: formatter core: syntax helpers, edit splicer, delimiter pairing, token rendering, masking,
  * paragraph breaks, line pass, and ms_format. */
-#include "compiler/syntax/format.h"
+#include "tooling/format.h"
 #include "base/alloc.h"
 #include "base/sort.h"
-#include "compiler/syntax/format_internal.h"
+#include "tooling/format_internal.h"
 #include "compiler/syntax/walk.h"
 
 /* ---- shared syntax & edit helpers ---- */

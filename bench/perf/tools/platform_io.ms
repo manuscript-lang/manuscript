@@ -109,7 +109,7 @@ fn spawns(program String, n Int) Void! {
 	for round in 0..3 {
 		start := now_ns()
 		for i in 0..n {
-			_done := run(program, ["--version"]).wait()?
+			void run(program, ["--version"]).wait()?
 		}
 		best = min(best, now_ns() - start)
 	}
@@ -132,8 +132,7 @@ fn round_trips(program String, n Int) Void! {
 		for i in 0..n {
 			input.write("ping\n".to_bytes())?
 			input.flush()?
-
-			_reply := output.next()?
+			void output.next()?
 			if i % 50 == 0 {
 				note(
 					f"{host()} pipe round trip {round}.{i}: {now_ns() - start} ns elapsed"

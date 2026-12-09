@@ -17,7 +17,7 @@
 #include "lsp/lsp_internal.h"
 #include "lsp/lsp_workspace.h"
 #include "compiler/project/manifest.h"
-#include "compiler/syntax/diag.h"
+#include "tooling/diag_json.h"
 #include "tooling/lint.h"
 
 MsSpan lsp_path_uri(const LspDocList *docs, MsArena *arena, MsSpan path) {

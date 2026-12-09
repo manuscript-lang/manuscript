@@ -231,15 +231,15 @@ fn make_shim(f MirFunc, fid Int, frame UInt32) MirFunc {
 		field := shim.emit(
 			b, MOP_FIELD_GET, f.local_types[p], loaded, id32(p), span_none()
 		)
-		_e := shim.push_extra(field)
+		void shim.push_extra(field)
 	}
 
 	result := shim.emit(b, MOP_CALL, f.ret_type, id32(fid), call_ex, span_none())
 
 	if f.ret_type != MIR_TY_VOID {
 		set_ex := shim.push_extra(id32(argc))
-		_v := shim.push_extra(result)
-		_s := shim.emit(b, MOP_FIELD_SET, MIR_TY_VOID, 0, set_ex, span_none())
+		void shim.push_extra(result)
+		void shim.emit(b, MOP_FIELD_SET, MIR_TY_VOID, 0, set_ex, span_none())
 	}
 
 	shim.terminate(b, MOP_RET, MIR_NONE, 0, span_none())
@@ -296,7 +296,7 @@ fn add_check(var f MirFunc, shim_id, frame, headroom UInt32, move body_span Span
 	cont := id32(1)
 	low := f.emit(0, MOP_STACK_LOW, MIR_TY_BOOL, headroom, 0, span_none())
 	branch_ex := f.push_extra(grow)
-	_c := f.push_extra(cont)
+	void f.push_extra(cont)
 	f.terminate(0, MOP_BRIF, low, branch_ex, span_none())
 
 	// The grow path.
@@ -312,18 +312,18 @@ fn add_check(var f MirFunc, shim_id, frame, headroom UInt32, move body_span Span
 	// With no parameters there is nothing to store: the shim only writes the result.
 	if argc > 0 {
 		init_ex := f.push_extra(id32(argc))
-		for v in vals { _e := f.push_extra(v) }
+		for v in vals { void f.push_extra(v) }
 
 		record := f.emit(
 			grow, MOP_STRUCT_INIT, frame, frame - MIR_TY_STRUCT_BASE, init_ex,
 			span_none()
 		)
-		_st := f.emit(grow, MOP_LOCAL_STORE, MIR_TY_VOID, slot, record, span_none())
+		void f.emit(grow, MOP_LOCAL_STORE, MIR_TY_VOID, slot, record, span_none())
 	}
 
 	addr := f.emit(grow, MOP_LOCAL_ADDR, frame, slot, 0, span_none())
 	closure := f.emit(grow, MOP_CLOSURE, MIR_TY_FN_BASE, shim_id, addr, span_none())
-	_g := f.emit(grow, MOP_TASK_GROW, MIR_TY_VOID, closure, 0, body_span)
+	void f.emit(grow, MOP_TASK_GROW, MIR_TY_VOID, closure, 0, body_span)
 
 	if f.ret_type == MIR_TY_VOID {
 		f.terminate(grow, MOP_RET, MIR_NONE, 0, span_none())
@@ -363,7 +363,7 @@ fn split_body(var mod MirModule, f MirFunc) MirFunc {
 		is_var := p < f.param_is_var.length() and f.param_is_var[p]
 		op := if is_var { MOP_LOCAL_ADDR } else { MOP_LOCAL_LOAD }
 		arg := stub.emit(b, op, f.local_types[p], id32(p), 0, span_none())
-		_e := stub.push_extra(arg)
+		void stub.push_extra(arg)
 	}
 
 	result := stub.emit(b, MOP_CALL, f.ret_type, body_id, call_ex, span_none())

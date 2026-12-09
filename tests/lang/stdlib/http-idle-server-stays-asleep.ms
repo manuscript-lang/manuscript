@@ -96,14 +96,14 @@ fn run() Bool! {
 
 	asleep := warmed and cpu < 100000 and switches < 40
 	if not asleep {
-		_out := stdout().write(f"warmed {warmed}, cpu {cpu} us, switches {switches}\n")
+		void stdout().write(f"warmed {warmed}, cpu {cpu} us, switches {switches}\n")
 	}
 	return ok(asleep)
 }
 
 export fn main() Int {
 	asleep := run().get_or(false)
-	_out := stdout().write(f"idle server stays asleep: {asleep}\n")
+	void stdout().write(f"idle server stays asleep: {asleep}\n")
 	if asleep { return 0 }
 
 	return 1

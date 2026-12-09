@@ -53,7 +53,7 @@ export fn main() Int {
 	result := exercise(mode, path)
 
 	if result.is_error() {
-		_ignored := stderr().write(f"{result.err().message}\n")
+		void stderr().write(f"{result.err().message}\n")
 		return 1
 	}
 

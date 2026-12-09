@@ -7,7 +7,7 @@ fn apply[T, U](value T, transform fn(T) U) U => transform(value)
 
 fn first() Void {
 	offset := 7
-	_result := apply(
+	void apply(
 		value: 1,
 		transform: outer => apply(
 			value: 2, transform: inner => (outer + inner + offset)
