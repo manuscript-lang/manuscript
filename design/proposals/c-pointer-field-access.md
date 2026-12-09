@@ -1,6 +1,6 @@
 # Field access through C pointers
 
-* Status: **Proposed** (2026-12-08, checked against `6c16f25f`); awaiting Chinmay's answer on writes, since the wiki records a morning decision of no `Ptr.write`. Skeptical review: three bugs found and fixed (a `ConstPtr` write through a `var` argument or `fn var` receiver; a crash when a closure writes through a captured pointer; the language server lost `p.f` references); the dangling claim was narrowed to item 4 below.
+* Status: **Accepted** (2026-12-09): Chinmay chose plain dot, like Go, over `->`, generated methods, or a view block. He then approved `Ptr.write` for a pointer to a plain number or a whole value ("okay let’s do read and write"). Skeptical review: three bugs found and fixed (a `ConstPtr` write through a `var` argument or `fn var` receiver; a crash when a closure writes through a captured pointer; the language server lost `p.f` references); the dangling claim was narrowed to item 4 below.
 * Authors: Claude for [chinmaymk](https://github.com/chinmaymk)
 * Implementation: this PR (language); the stdlib migration follows in its own PR.
 * Direction: Chinmay, 2026-12-08: "I should be able to read a ptr" with zero copy; "the big question is how do we
@@ -100,5 +100,7 @@ that `read()` uses. It is MIR, so LLVM and Cranelift share it.
 
 - Do nothing: keep `read()` + `memcpy`. Costs the frames measured above and keeps the 14 helpers.
 - Only `Ptr.write`: fixes write-back but every edit still copies the record twice.
+- `p->f`, generated `p.f()`/`p.set_f(v)`, or a `view p as r { }` block to mark C memory: Chinmay chose plain dot
+  ("manuscript philosophy is to not do symbolic gimmicks"); the `Ptr` type and the `ffi` effect already mark it.
 - `CBox[T]` or a `unique_ptr`-style owner: rejected by Chinmay ("no boxes"); `CMemory` already is the owner.
 - A borrow (`&p.f`) of C memory: it could outlive C's `free` and the checker could not see it. Not offered.
