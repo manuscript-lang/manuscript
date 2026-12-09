@@ -23,10 +23,8 @@ export fn ascii85_encode(data Bytes) String {
 
 	while at + 4 <= size {
 		word := (
-			data.get(at).to_int() * 16777216
-			+ data.get(at + 1).to_int() * 65536
-			+ data.get(at + 2).to_int() * 256
-			+ data.get(at + 3).to_int()
+			data.get(at).to_int() * 16777216 + data.get(at + 1).to_int() * 65536
+			+ data.get(at + 2).to_int() * 256 + data.get(at + 3).to_int()
 		)
 		at += 4
 
@@ -111,13 +109,7 @@ export fn ascii85_decode(text String, max_bytes Int?) Bytes! {
 			if ((d0 | d1 | (d2 | d3 | d4)) < 128) {
 				group := (
 					(
-						(
-							(
-								masked(d0) * 85
-								+ masked(d1)
-							) * 85
-							+ masked(d2)
-						) * 85
+						((masked(d0) * 85 + masked(d1)) * 85 + masked(d2)) * 85
 						+ masked(d3)
 					) * 85
 					+ masked(d4)
@@ -207,10 +199,8 @@ export fn base32_encode(data Bytes, options Base32Options = Base32Options()) Str
 
 	while at + 5 <= size {
 		word := (
-			data.get(at).to_int() * 4294967296
-			+ data.get(at + 1).to_int() * 16777216
-			+ data.get(at + 2).to_int() * 65536
-			+ data.get(at + 3).to_int() * 256
+			data.get(at).to_int() * 4294967296 + data.get(at + 1).to_int() * 16777216
+			+ data.get(at + 2).to_int() * 65536 + data.get(at + 3).to_int() * 256
 			+ data.get(at + 4).to_int()
 		)
 		at += 5
@@ -257,18 +247,14 @@ Padding must be exact and only at the end; `padded: false` forbids `=`. Whitespa
 A negative `max_bytes` returns `EINVAL`; output exceeding it returns `EOVERFLOW`.
 */
 export fn base32_decode(
-	text String,
-	options Base32Options = Base32Options(),
-	max_bytes Int? = null,
+	text String, options Base32Options = Base32Options(), max_bytes Int? = null
 ) Bytes! {
 	if is_negative(max_bytes) { return invalid_input() }
 
 	data := text.view_bytes()
 	size := data.length()
 	var padding = 0
-	while padding < size and data.get(
-		size - 1 - padding
-	) == 61 { padding += 1 }
+	while padding < size and data.get(size - 1 - padding) == 61 { padding += 1 }
 
 	count := size - padding
 
@@ -277,11 +263,11 @@ export fn base32_decode(
 	tail := count % 8
 	tail_ok := tail == 0 or tail == 2 or tail == 4 or tail == 5 or tail == 7
 	if (
-		(padding > 0 and not options.padded)
-		or (options.padded and size % 8 != 0)
-		or not tail_ok
-		or (options.padded and padding != (8 - tail) % 8)
-	) { return invalid_data() }
+		(padding > 0 and not options.padded) or (options.padded and size % 8 != 0)
+		or not tail_ok or (options.padded and padding != (8 - tail) % 8)
+	) {
+		return invalid_data()
+	}
 
 	decoded := count / 8 * 5 + tail * 5 / 8
 
@@ -313,14 +299,9 @@ export fn base32_decode(
 		if at == 0 { out = msrt_bytes_builder_with_capacity(decoded) }
 
 		word := (
-			masked(d0) * 34359738368
-			+ masked(d1) * 1073741824
-			+ masked(d2) * 33554432
-			+ masked(d3) * 1048576
-			+ masked(d4) * 32768
-			+ masked(d5) * 1024
-			+ masked(d6) * 32
-			+ masked(d7)
+			masked(d0) * 34359738368 + masked(d1) * 1073741824 + masked(d2) * 33554432
+			+ masked(d3) * 1048576 + masked(d4) * 32768 + masked(d5) * 1024
+			+ masked(d6) * 32 + masked(d7)
 		)
 		at += 8
 		for k in 0..5 {
@@ -365,10 +346,7 @@ Decodes standard Base64 by default; set `url_safe: true` for the URL-safe alphab
 Malformed text returns `EBADMSG`; `max_bytes` behaves as in `base32_decode`.
 */
 export fn base64_decode(
-	text String,
-	url_safe Bool = false,
-	padded Bool = true,
-	max_bytes Int? = null,
+	text String, url_safe Bool = false, padded Bool = true, max_bytes Int? = null
 ) Bytes! {
 	if is_negative(max_bytes) { return invalid_input() }
 
@@ -380,9 +358,7 @@ export fn base64_decode(
 
 	if padded {
 		var padding = 0
-		while padding < n and raw.get(
-			n - 1 - padding
-		) == 61 { padding += 1 }
+		while padding < n and raw.get(n - 1 - padding) == 61 { padding += 1 }
 		if padding > 2 or n % 4 != 0 { return invalid_data() }
 
 		decoded_len = (n / 4) * 3 - padding
@@ -466,8 +442,7 @@ export fn base64_encode(data Bytes, url_safe Bool = false, padded Bool = true) S
 
 	while i + 3 <= n {
 		g := (
-			(data.get(i).to_int() << 16)
-			| (data.get(i + 1).to_int() << 8)
+			(data.get(i).to_int() << 16) | (data.get(i + 1).to_int() << 8)
 			| data.get(i + 2).to_int()
 		)
 		out.append(symbols[(g >>> 18) & 63])

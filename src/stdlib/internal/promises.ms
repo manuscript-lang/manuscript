@@ -144,18 +144,11 @@ export extern fn msrt_fd_wait(fd, events Int) Int
 export extern fn msrt_fd_prep(fd, flags Int, var file_left Int) Int
 
 export extern fn msrt_fd_read_step(
-	fd,
-	cap Int,
-	check_ready Bool,
-	var out Bytes,
-	var err String,
+	fd, cap Int, check_ready Bool, var out Bytes, var err String
 ) Int
 
 export extern fn msrt_fd_write_step(
-	fd Int,
-	hold data Bytes,
-	start Int,
-	var err String,
+	fd Int, hold data Bytes, start Int, var err String
 ) Int
 
 export extern fn msrt_fd_close(fd Int) Void

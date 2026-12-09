@@ -158,23 +158,12 @@ export extern fn ms_cl_sig_ret(c UInt64, sig, ty, ext UInt32) Void
 export extern fn ms_cl_declare_func(c UInt64, name String, sig, link UInt32) UInt32
 
 export extern fn ms_cl_declare_data(
-	c UInt64,
-	name String,
-	link UInt32,
-	writable,
-	tls Bool,
+	c UInt64, name String, link UInt32, writable, tls Bool
 ) UInt32
 
 export extern fn ms_cl_define_data(
-	c UInt64,
-	data UInt32,
-	bytes Bytes,
-	len,
-	align UInt32,
-	reloc_offsets,
-	reloc_kinds,
-	reloc_targets List[UInt32],
-	reloc_addends List[Int],
+	c UInt64, data UInt32, bytes Bytes, len, align UInt32, reloc_offsets, reloc_kinds,
+	reloc_targets List[UInt32], reloc_addends List[Int]
 ) Void
 
 export extern fn ms_cl_dwarf_file(c UInt64, index UInt32, path String) Void
@@ -199,13 +188,7 @@ export extern fn ms_cl_wait(c UInt64) Int
 export extern fn ms_cl_srcloc(f UInt64, file, line, column UInt32) Void
 
 export extern fn ms_cl_var(
-	f UInt64,
-	value UInt32,
-	name,
-	type_name String,
-	size,
-	encoding UInt32,
-	param Int32,
+	f UInt64, value UInt32, name, type_name String, size, encoding UInt32, param Int32
 ) Void
 
 export extern fn ms_cl_func_addr(f UInt64, func UInt32) UInt32
@@ -213,18 +196,11 @@ export extern fn ms_cl_func_addr(f UInt64, func UInt32) UInt32
 export extern fn ms_cl_data_addr(f UInt64, data UInt32) UInt32
 
 export extern fn ms_cl_call(
-	f UInt64,
-	func UInt32,
-	args List[UInt32],
-	nrets UInt32,
+	f UInt64, func UInt32, args List[UInt32], nrets UInt32
 ) List[UInt32]
 
 export extern fn ms_cl_call_indirect(
-	f UInt64,
-	sig,
-	callee UInt32,
-	args List[UInt32],
-	nrets UInt32,
+	f UInt64, sig, callee UInt32, args List[UInt32], nrets UInt32
 ) List[UInt32]
 
 export extern fn ms_cl_dump(f UInt64) String
@@ -277,13 +253,7 @@ export extern fn ms_cl_select(f UInt64, cond, a, b UInt32) UInt32
 export extern fn ms_cl_load_mem(f UInt64, ty, flags, base UInt32, off Int32) UInt32
 
 export extern fn ms_cl_load_ext(
-	f UInt64,
-	bits UInt32,
-	is_signed Bool,
-	ty,
-	flags,
-	base UInt32,
-	off Int32,
+	f UInt64, bits UInt32, is_signed Bool, ty, flags, base UInt32, off Int32
 ) UInt32
 
 export extern fn ms_cl_store(f UInt64, flags, v, base UInt32, off Int32) Void
@@ -295,12 +265,7 @@ export extern fn ms_cl_copy_dyn(f UInt64, dst, src, n UInt32) Void
 export extern fn ms_cl_fill(f UInt64, dst UInt32, byte UInt8, bytes UInt32) Void
 
 export extern fn ms_cl_store_trunc(
-	f UInt64,
-	bits,
-	flags,
-	v,
-	base UInt32,
-	off Int32,
+	f UInt64, bits, flags, v, base UInt32, off Int32
 ) Void
 
 // Atomics & fences
@@ -318,20 +283,11 @@ export extern fn ms_cl_fence(f UInt64) Void
 export extern fn ms_cl_jump(f UInt64, blk UInt32, args List[UInt32]) Void
 
 export extern fn ms_cl_brif(
-	f UInt64,
-	cond,
-	t UInt32,
-	targs List[UInt32],
-	e UInt32,
-	eargs List[UInt32],
+	f UInt64, cond, t UInt32, targs List[UInt32], e UInt32, eargs List[UInt32]
 ) Void
 
 export extern fn ms_cl_switch(
-	f UInt64,
-	v,
-	dflt UInt32,
-	keys List[UInt64],
-	targets List[UInt32],
+	f UInt64, v, dflt UInt32, keys List[UInt64], targets List[UInt32]
 ) Void
 
 export extern fn ms_cl_ret(f UInt64, args List[UInt32]) Void

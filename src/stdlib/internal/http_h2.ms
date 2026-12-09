@@ -169,18 +169,13 @@ extern fn nghttp2_option_del(opt Ptr[Void]) Void
 extern fn nghttp2_option_set_no_auto_window_update(opt Ptr[Void], val CInt) Void
 
 extern fn nghttp2_session_server_new2(
-	sess Ptr[Ptr[Void]?],
-	cbs,
-	user,
-	opt Ptr[Void],
+	sess Ptr[Ptr[Void]?], cbs, user, opt Ptr[Void]
 ) CInt
 
 extern fn nghttp2_session_del(sess Ptr[Void]) Void
 
 extern fn nghttp2_session_mem_recv2(
-	sess Ptr[Void],
-	in ConstPtr[UInt8]?,
-	inlen CSize,
+	sess Ptr[Void], in ConstPtr[UInt8]?, inlen CSize
 ) Int64
 
 extern fn nghttp2_session_mem_send2(sess Ptr[Void], out Ptr[ConstPtr[UInt8]?]) Int64
@@ -192,8 +187,7 @@ extern fn nghttp2_session_want_write(sess Ptr[Void]) CInt
 extern fn nghttp2_session_consume(sess Ptr[Void], stream_id Int32, size CSize) CInt
 
 extern fn nghttp2_session_get_stream_remote_window_size(
-	sess Ptr[Void],
-	stream_id Int32,
+	sess Ptr[Void], stream_id Int32
 ) Int32
 
 extern fn nghttp2_session_get_remote_window_size(sess Ptr[Void]) Int32
@@ -201,26 +195,16 @@ extern fn nghttp2_session_get_remote_window_size(sess Ptr[Void]) Int32
 extern fn nghttp2_session_resume_data(sess Ptr[Void], stream_id Int32) CInt
 
 extern fn nghttp2_submit_settings(
-	sess Ptr[Void],
-	flags UInt8,
-	iv Ptr[NgSettingsEntry],
-	niv CSize,
+	sess Ptr[Void], flags UInt8, iv Ptr[NgSettingsEntry], niv CSize
 ) CInt
 
 extern fn nghttp2_submit_rst_stream(
-	sess Ptr[Void],
-	flags UInt8,
-	stream_id Int32,
-	err UInt32,
+	sess Ptr[Void], flags UInt8, stream_id Int32, err UInt32
 ) CInt
 
 extern fn nghttp2_submit_goaway(
-	sess Ptr[Void],
-	flags UInt8,
-	last_stream_id Int32,
-	err UInt32,
-	opaque ConstPtr[UInt8]?,
-	opaque_len CSize,
+	sess Ptr[Void], flags UInt8, last_stream_id Int32, err UInt32,
+	opaque ConstPtr[UInt8]?, opaque_len CSize
 ) CInt
 
 extern fn ms_serve_h2_submit_response(
@@ -450,12 +434,8 @@ fn cb_on_begin_headers(sess Ptr[Void], frame Ptr[NgHeaders], user Ptr[Void]) CIn
 }
 
 fn cb_on_header(
-	user Ptr[Void],
-	stream_id Int32,
-	name ConstPtr[UInt8],
-	namelen CSize,
-	val ConstPtr[UInt8],
-	valuelen CSize,
+	user Ptr[Void], stream_id Int32, name ConstPtr[UInt8], namelen CSize,
+	val ConstPtr[UInt8], valuelen CSize
 ) CInt {
 	st Ptr[NgH2State] := user
 	var s = st.read()
@@ -488,11 +468,7 @@ fn cb_on_header(
 	node Ptr[H2NvNode] := raw
 	node.write(
 		H2NvNode(
-			name: ncopy,
-			value: vcopy,
-			namelen: nl,
-			valuelen: vl,
-			next: null,
+			name: ncopy, value: vcopy, namelen: nl, valuelen: vl, next: null
 		)
 	)
 
@@ -510,12 +486,8 @@ fn cb_on_header(
 }
 
 fn cb_on_data_chunk(
-	sess Ptr[Void],
-	flags UInt8,
-	stream_id Int32,
-	data ConstPtr[UInt8],
-	len CSize,
-	user Ptr[Void],
+	sess Ptr[Void], flags UInt8, stream_id Int32, data ConstPtr[UInt8], len CSize,
+	user Ptr[Void]
 ) CInt {
 	n := len.to_int() or 0
 	if n <= 0 { return 0 }
@@ -527,15 +499,8 @@ fn cb_on_data_chunk(
 	rc := push_event(
 		st,
 		H2EventNode(
-			kind: to_i32(H2_EV_DATA),
-			stream_id: stream_id,
-			end_stream: 0,
-			oversized: 0,
-			error_code: 0,
-			data: dcopy,
-			data_len: n,
-			fields: null,
-			next: null,
+			kind: to_i32(H2_EV_DATA), stream_id: stream_id, end_stream: 0, oversized: 0,
+			error_code: 0, data: dcopy, data_len: n, fields: null, next: null
 		),
 	)
 
@@ -578,15 +543,10 @@ fn cb_on_frame_recv(sess, frame, user Ptr[Void]) CInt {
 			rc := push_event(
 				st,
 				H2EventNode(
-					kind: to_i32(H2_EV_HEAD),
-					stream_id: hd.stream_id,
-					end_stream: if has_end { 1 } else { 0 },
-					oversized: over,
-					error_code: 0,
-					data: null,
-					data_len: 0,
-					fields: use_fields,
-					next: null,
+					kind: to_i32(H2_EV_HEAD), stream_id: hd.stream_id,
+					end_stream: if has_end { 1 } else { 0 }, oversized: over,
+					error_code: 0, data: null, data_len: 0, fields: use_fields,
+					next: null
 				),
 			)
 
@@ -598,15 +558,9 @@ fn cb_on_frame_recv(sess, frame, user Ptr[Void]) CInt {
 			rc := push_event(
 				st,
 				H2EventNode(
-					kind: to_i32(H2_EV_END_STREAM),
-					stream_id: hd.stream_id,
-					end_stream: 1,
-					oversized: 0,
-					error_code: 0,
-					data: null,
-					data_len: 0,
-					fields: null,
-					next: null,
+					kind: to_i32(H2_EV_END_STREAM), stream_id: hd.stream_id,
+					end_stream: 1, oversized: 0, error_code: 0, data: null, data_len: 0,
+					fields: null, next: null
 				),
 			)
 			if rc != 0 { return -902 }
@@ -619,15 +573,9 @@ fn cb_on_frame_recv(sess, frame, user Ptr[Void]) CInt {
 		rc := push_event(
 			st,
 			H2EventNode(
-				kind: to_i32(H2_EV_END_STREAM),
-				stream_id: hd.stream_id,
-				end_stream: 1,
-				oversized: 0,
-				error_code: 0,
-				data: null,
-				data_len: 0,
-				fields: null,
-				next: null,
+				kind: to_i32(H2_EV_END_STREAM), stream_id: hd.stream_id, end_stream: 1,
+				oversized: 0, error_code: 0, data: null, data_len: 0, fields: null,
+				next: null
 			),
 		)
 		if rc != 0 { return -902 }
@@ -641,15 +589,9 @@ fn cb_on_frame_recv(sess, frame, user Ptr[Void]) CInt {
 		rc := push_event(
 			st,
 			H2EventNode(
-				kind: to_i32(H2_EV_RST_STREAM),
-				stream_id: hd.stream_id,
-				end_stream: 1,
-				oversized: 0,
-				error_code: r.error_code,
-				data: null,
-				data_len: 0,
-				fields: null,
-				next: null,
+				kind: to_i32(H2_EV_RST_STREAM), stream_id: hd.stream_id, end_stream: 1,
+				oversized: 0, error_code: r.error_code, data: null, data_len: 0,
+				fields: null, next: null
 			),
 		)
 		if rc != 0 { return -902 }
@@ -666,15 +608,9 @@ fn cb_on_frame_recv(sess, frame, user Ptr[Void]) CInt {
 		rc := push_event(
 			st,
 			H2EventNode(
-				kind: to_i32(H2_EV_GOAWAY),
-				stream_id: g.last_stream_id,
-				end_stream: 1,
-				oversized: 0,
-				error_code: g.error_code,
-				data: null,
-				data_len: 0,
-				fields: null,
-				next: null,
+				kind: to_i32(H2_EV_GOAWAY), stream_id: g.last_stream_id, end_stream: 1,
+				oversized: 0, error_code: g.error_code, data: null, data_len: 0,
+				fields: null, next: null
 			),
 		)
 		if rc != 0 { return -902 }
@@ -686,15 +622,9 @@ fn cb_on_frame_recv(sess, frame, user Ptr[Void]) CInt {
 		rc := push_event(
 			st,
 			H2EventNode(
-				kind: to_i32(H2_EV_WINDOW),
-				stream_id: hd.stream_id,
-				end_stream: 0,
-				oversized: 0,
-				error_code: 0,
-				data: null,
-				data_len: 0,
-				fields: null,
-				next: null,
+				kind: to_i32(H2_EV_WINDOW), stream_id: hd.stream_id, end_stream: 0,
+				oversized: 0, error_code: 0, data: null, data_len: 0, fields: null,
+				next: null
 			),
 		)
 		if rc != 0 { return -902 }
@@ -704,10 +634,7 @@ fn cb_on_frame_recv(sess, frame, user Ptr[Void]) CInt {
 }
 
 fn cb_on_stream_close(
-	sess Ptr[Void],
-	stream_id Int32,
-	error_code UInt32,
-	user Ptr[Void],
+	sess Ptr[Void], stream_id Int32, error_code UInt32, user Ptr[Void]
 ) CInt {
 	st Ptr[NgH2State] := user
 	remove_out(st, stream_id)
@@ -715,15 +642,9 @@ fn cb_on_stream_close(
 	rc := push_event(
 		st,
 		H2EventNode(
-			kind: to_i32(H2_EV_RST_STREAM),
-			stream_id: stream_id,
-			end_stream: 1,
-			oversized: 0,
-			error_code: error_code,
-			data: null,
-			data_len: 0,
-			fields: null,
-			next: null,
+			kind: to_i32(H2_EV_RST_STREAM), stream_id: stream_id, end_stream: 1,
+			oversized: 0, error_code: error_code, data: null, data_len: 0, fields: null,
+			next: null
 		),
 	)
 	if rc != 0 { return -902 }
@@ -732,12 +653,8 @@ fn cb_on_stream_close(
 }
 
 fn cb_read_body(
-	user Ptr[Void],
-	stream_id Int32,
-	buf Ptr[UInt8],
-	length CSize,
-	data_flags Ptr[UInt32],
-	source Ptr[Void],
+	user Ptr[Void], stream_id Int32, buf Ptr[UInt8], length CSize,
+	data_flags Ptr[UInt32], source Ptr[Void]
 ) Int64 {
 	node Ptr[NgH2Out] := source
 	var out = node.read()
@@ -795,18 +712,15 @@ fn build_callbacks() Ptr[Void]? {
 
 	if c != null {
 		nghttp2_session_callbacks_set_on_begin_headers_callback(
-			c,
-			c_fn(cb_on_begin_headers),
+			c, c_fn(cb_on_begin_headers)
 		)
 		ms_serve_h2_set_on_header(c, c_fn(cb_on_header))
 		nghttp2_session_callbacks_set_on_data_chunk_recv_callback(
-			c,
-			c_fn(cb_on_data_chunk),
+			c, c_fn(cb_on_data_chunk)
 		)
 		nghttp2_session_callbacks_set_on_frame_recv_callback(c, c_fn(cb_on_frame_recv))
 		nghttp2_session_callbacks_set_on_stream_close_callback(
-			c,
-			c_fn(cb_on_stream_close),
+			c, c_fn(cb_on_stream_close)
 		)
 	}
 
@@ -827,21 +741,11 @@ export fn h2_session_new(max_header_bytes Int) Ptr[NgH2State]? {
 	if raw == null { return null }
 
 	st Ptr[NgH2State] := raw
-	st.write(
-		NgH2State(
-			ng: null,
-			max_header_bytes: max_header_bytes,
-			hdr_stream: 0,
-			hdr_bytes: 0,
-			hdr_oversized: 0,
-			peer_gone: 0,
-			hdr_head: null,
-			hdr_tail: null,
-			ev_head: null,
-			ev_tail: null,
-			outs: null,
-		)
-	)
+	st.write(NgH2State(
+		ng: null, max_header_bytes: max_header_bytes, hdr_stream: 0, hdr_bytes: 0,
+		hdr_oversized: 0, peer_gone: 0, hdr_head: null, hdr_tail: null, ev_head: null,
+		ev_tail: null, outs: null
+	))
 
 	cbs := build_callbacks()
 
@@ -989,17 +893,9 @@ fn lower_bytes_copy(hold src Bytes, off, len Int) Bytes {
 }
 
 export fn h2_submit_head(
-	st Ptr[NgH2State],
-	stream_id,
-	status Int,
-	hold hdrs HeaderStore,
-	has_hdrs Bool,
-	content_type,
-	date_val String,
-	has_content_len Bool,
-	content_len Int,
-	nosniff,
-	has_body Bool,
+	st Ptr[NgH2State], stream_id, status Int, hold hdrs HeaderStore, has_hdrs Bool,
+	content_type, date_val String, has_content_len Bool, content_len Int, nosniff,
+	has_body Bool
 ) Bool {
 	var s = st.read()
 	ng := s.ng
@@ -1081,11 +977,8 @@ export fn h2_submit_head(
 		nva.set(
 			j,
 			NgNv(
-				name: nptr,
-				value: vptr,
-				namelen: csize(nlen),
-				valuelen: csize(vlen),
-				flags: 0,
+				name: nptr, value: vptr, namelen: csize(nlen), valuelen: csize(vlen),
+				flags: 0
 			),
 		)
 		j += 1
@@ -1098,26 +991,17 @@ export fn h2_submit_head(
 		if raw == null { return false }
 
 		np Ptr[NgH2Out] := raw
-		np.write(
-			NgH2Out(
-				stream_id: to_i32(stream_id),
-				eof: 0,
-				chunks_head: null,
-				chunks_tail: null,
-				next: s.outs,
-			)
-		)
+		np.write(NgH2Out(
+			stream_id: to_i32(stream_id), eof: 0, chunks_head: null, chunks_tail: null,
+			next: s.outs
+		))
 		s.outs = np
 		out_ptr = np
 	}
 
 	rc := ms_serve_h2_submit_response(
-		ng,
-		to_i32(stream_id),
-		nva.pointer().as_const(),
-		csize(nv_count),
-		out_ptr,
-		c_fn(cb_read_body),
+		ng, to_i32(stream_id), nva.pointer().as_const(), csize(nv_count), out_ptr,
+		c_fn(cb_read_body)
 	)
 	name_keep.clear()
 	val_keep.clear()
@@ -1196,12 +1080,7 @@ export fn h2_submit_goaway(st Ptr[NgH2State], last_stream_id, err_code Int) Void
 	ng := st.read().ng
 	if ng != null {
 		void nghttp2_submit_goaway(
-			ng,
-			0,
-			to_i32(last_stream_id),
-			to_u32(err_code),
-			null,
-			csize(0),
+			ng, 0, to_i32(last_stream_id), to_u32(err_code), null, csize(0)
 		)
 	}
 }

@@ -192,8 +192,7 @@ export fn http_detect_content_type_code(hold data Bytes) Int {
 		if eq_str_exact(data, 0, len, "%PDF-") { return 4 }
 		if eq_str_exact(data, 0, len, "%!PS-Adobe-") { return 5 }
 		if (
-			eq_str_exact(data, 0, len, "GIF87a")
-			or eq_str_exact(data, 0, len, "GIF89a")
+			eq_str_exact(data, 0, len, "GIF87a") or eq_str_exact(data, 0, len, "GIF89a")
 		) {
 			return 6
 		}
@@ -209,8 +208,7 @@ export fn http_detect_content_type_code(hold data Bytes) Int {
 		}
 
 		if (
-			len >= 12
-			and eq_str_exact(data, 0, len, "FORM")
+			len >= 12 and eq_str_exact(data, 0, len, "FORM")
 			and eq_str_exact(data, 8, len, "AIFF")
 		) {
 			return 14
@@ -238,9 +236,7 @@ export fn http_detect_content_type_code(hold data Bytes) Int {
 
 		while i + 4 <= total {
 			if (
-				data[i] >= 32
-				and data[i + 1] >= 32
-				and data[i + 2] >= 32
+				data[i] >= 32 and data[i + 1] >= 32 and data[i + 2] >= 32
 				and data[i + 3] >= 32
 			) {
 				i += 4
@@ -414,9 +410,7 @@ fn is_plain_clean_path(hold data Bytes, off, len Int) Bool {
 		}
 		if seg_len == 1 and start < end and data[start] == 46 { return false }
 		if (
-			seg_len == 2
-			and start + 1 < end
-			and data[start] == 46
+			seg_len == 2 and start + 1 < end and data[start] == 46
 			and data[start + 1] == 46
 		) {
 			return false
@@ -459,8 +453,7 @@ fn clean_posix_path(raw Bytes) String {
 				last_end := ends[ends.length() - 1]
 
 				if not (
-					last_end - last_start == 2
-					and u8(raw, last_start) == 46
+					last_end - last_start == 2 and u8(raw, last_start) == 46
 					and u8(raw, last_start + 1) == 46
 				) {
 					void starts.pop()
@@ -504,23 +497,12 @@ fn clean_posix_path(raw Bytes) String {
 
 fn bad_target(move reason String) HttpTargetResult {
 	return HttpTargetResult(
-		ok: false,
-		has_host: false,
-		path: "",
-		query: "",
-		host: "",
-		reason: reason,
+		ok: false, has_host: false, path: "", query: "", host: "", reason: reason
 	)
 }
 
 fn finish_path_query(
-	data Bytes,
-	path_off,
-	path_len,
-	q_off,
-	q_len Int,
-	has_host Bool,
-	move host String,
+	data Bytes, path_off, path_len, q_off, q_len Int, has_host Bool, move host String
 ) HttpTargetResult {
 	var query = ""
 
@@ -533,12 +515,8 @@ fn finish_path_query(
 
 	if path_len == 1 and u8(data, path_off) == 42 {
 		return HttpTargetResult(
-			ok: true,
-			has_host: has_host,
-			path: "*",
-			query: query,
-			host: host,
-			reason: "",
+			ok: true, has_host: has_host, path: "*", query: query, host: host,
+			reason: ""
 		)
 	}
 
@@ -547,12 +525,8 @@ fn finish_path_query(
 		if ptext == null { return bad_target("invalid UTF-8 URL") }
 
 		return HttpTargetResult(
-			ok: true,
-			has_host: has_host,
-			path: ptext,
-			query: query,
-			host: host,
-			reason: "",
+			ok: true, has_host: has_host, path: ptext, query: query, host: host,
+			reason: ""
 		)
 	}
 
@@ -589,12 +563,7 @@ fn finish_path_query(
 	if bad_escape { return bad_target("invalid request path") }
 	if raw_dec.length() == 0 {
 		return HttpTargetResult(
-			ok: true,
-			has_host: has_host,
-			path: "",
-			query: query,
-			host: host,
-			reason: "",
+			ok: true, has_host: has_host, path: "", query: query, host: host, reason: ""
 		)
 	}
 
@@ -604,12 +573,7 @@ fn finish_path_query(
 		raw_dec.decode_utf8() or ""
 	}
 	return HttpTargetResult(
-		ok: true,
-		has_host: has_host,
-		path: path,
-		query: query,
-		host: host,
-		reason: "",
+		ok: true, has_host: has_host, path: path, query: query, host: host, reason: ""
 	)
 }
 
@@ -622,11 +586,7 @@ export fn http_target_scan_fast(hold data Bytes, off, len Int) HttpTargetScan {
 	total := data.length()
 	if len <= 0 or off < 0 or off + len > total or data[off] != 47 {
 		return HttpTargetScan(
-			clean: false,
-			path_off: 0,
-			path_len: 0,
-			query_off: 0,
-			query_len: 0,
+			clean: false, path_off: 0, path_len: 0, query_off: 0, query_len: 0
 		)
 	}
 
@@ -639,22 +599,14 @@ export fn http_target_scan_fast(hold data Bytes, off, len Int) HttpTargetScan {
 		b := data[i].to_int()
 		if b <= 32 or b >= 127 {
 			return HttpTargetScan(
-				clean: false,
-				path_off: 0,
-				path_len: 0,
-				query_off: 0,
-				query_len: 0,
+				clean: false, path_off: 0, path_len: 0, query_off: 0, query_len: 0
 			)
 		}
 
 		if q_pos < 0 {
 			if b == 35 or b == 37 {
 				return HttpTargetScan(
-					clean: false,
-					path_off: 0,
-					path_len: 0,
-					query_off: 0,
-					query_len: 0,
+					clean: false, path_off: 0, path_len: 0, query_off: 0, query_len: 0
 				)
 			}
 
@@ -662,23 +614,16 @@ export fn http_target_scan_fast(hold data Bytes, off, len Int) HttpTargetScan {
 				sl := i - seg_start
 				if (
 					(
-						sl == 1
-						and seg_start < end
-						and data[seg_start] == 46
+						sl == 1 and seg_start < end and data[seg_start] == 46
 					)
 					or (
-						sl == 2
-						and seg_start + 1 < end
-						and data[seg_start] == 46
+						sl == 2 and seg_start + 1 < end and data[seg_start] == 46
 						and data[seg_start + 1] == 46
 					)
 				) {
 					return HttpTargetScan(
-						clean: false,
-						path_off: 0,
-						path_len: 0,
-						query_off: 0,
-						query_len: 0,
+						clean: false, path_off: 0, path_len: 0, query_off: 0,
+						query_len: 0
 					)
 				}
 
@@ -688,23 +633,16 @@ export fn http_target_scan_fast(hold data Bytes, off, len Int) HttpTargetScan {
 				if (
 					sl == 0
 					or (
-						sl == 1
-						and seg_start < end
-						and data[seg_start] == 46
+						sl == 1 and seg_start < end and data[seg_start] == 46
 					)
 					or (
-						sl == 2
-						and seg_start + 1 < end
-						and data[seg_start] == 46
+						sl == 2 and seg_start + 1 < end and data[seg_start] == 46
 						and data[seg_start + 1] == 46
 					)
 				) {
 					return HttpTargetScan(
-						clean: false,
-						path_off: 0,
-						path_len: 0,
-						query_off: 0,
-						query_len: 0,
+						clean: false, path_off: 0, path_len: 0, query_off: 0,
+						query_len: 0
 					)
 				}
 
@@ -712,11 +650,7 @@ export fn http_target_scan_fast(hold data Bytes, off, len Int) HttpTargetScan {
 			}
 		} else if b == 35 {
 			return HttpTargetScan(
-				clean: false,
-				path_off: 0,
-				path_len: 0,
-				query_off: 0,
-				query_len: 0,
+				clean: false, path_off: 0, path_len: 0, query_off: 0, query_len: 0
 			)
 		}
 
@@ -728,36 +662,23 @@ export fn http_target_scan_fast(hold data Bytes, off, len Int) HttpTargetScan {
 		if (
 			(sl == 1 and seg_start < end and data[seg_start] == 46)
 			or (
-				sl == 2
-				and seg_start + 1 < end
-				and data[seg_start] == 46
+				sl == 2 and seg_start + 1 < end and data[seg_start] == 46
 				and data[seg_start + 1] == 46
 			)
 		) {
 			return HttpTargetScan(
-				clean: false,
-				path_off: 0,
-				path_len: 0,
-				query_off: 0,
-				query_len: 0,
+				clean: false, path_off: 0, path_len: 0, query_off: 0, query_len: 0
 			)
 		}
 
 		return HttpTargetScan(
-			clean: true,
-			path_off: off,
-			path_len: len,
-			query_off: 0,
-			query_len: 0,
+			clean: true, path_off: off, path_len: len, query_off: 0, query_len: 0
 		)
 	}
 
 	return HttpTargetScan(
-		clean: true,
-		path_off: off,
-		path_len: q_pos - off,
-		query_off: q_pos + 1,
-		query_len: end - q_pos - 1,
+		clean: true, path_off: off, path_len: q_pos - off, query_off: q_pos + 1,
+		query_len: end - q_pos - 1
 	)
 }
 
@@ -787,21 +708,11 @@ export fn http_target_parse(hold data Bytes, off, len Int) HttpTargetResult {
 						sl := i - seg_start
 						if (
 							(
-								sl == 1
-								and seg_start < end
-								and data[
-									seg_start
-								] == 46
+								sl == 1 and seg_start < end and data[seg_start] == 46
 							)
 							or (
-								sl == 2
-								and seg_start + 1 < end
-								and data[
-									seg_start
-								] == 46
-								and data[
-									seg_start + 1
-								] == 46
+								sl == 2 and seg_start + 1 < end
+								and data[seg_start] == 46 and data[seg_start + 1] == 46
 							)
 						) {
 							plain_clean = false
@@ -814,21 +725,11 @@ export fn http_target_parse(hold data Bytes, off, len Int) HttpTargetResult {
 						sl := i - seg_start
 						if (
 							(
-								sl == 1
-								and seg_start < end
-								and data[
-									seg_start
-								] == 46
+								sl == 1 and seg_start < end and data[seg_start] == 46
 							)
 							or (
-								sl == 2
-								and seg_start + 1 < end
-								and data[
-									seg_start
-								] == 46
-								and data[
-									seg_start + 1
-								] == 46
+								sl == 2 and seg_start + 1 < end
+								and data[seg_start] == 46 and data[seg_start + 1] == 46
 							)
 						) {
 							plain_clean = false
@@ -844,21 +745,11 @@ export fn http_target_parse(hold data Bytes, off, len Int) HttpTargetResult {
 						if (
 							sl == 0
 							or (
-								sl == 1
-								and seg_start < end
-								and data[
-									seg_start
-								] == 46
+								sl == 1 and seg_start < end and data[seg_start] == 46
 							)
 							or (
-								sl == 2
-								and seg_start + 1 < end
-								and data[
-									seg_start
-								] == 46
-								and data[
-									seg_start + 1
-								] == 46
+								sl == 2 and seg_start + 1 < end
+								and data[seg_start] == 46 and data[seg_start + 1] == 46
 							)
 						) {
 							plain_clean = false
@@ -883,9 +774,7 @@ export fn http_target_parse(hold data Bytes, off, len Int) HttpTargetResult {
 			if (
 				(sl == 1 and seg_start < end and data[seg_start] == 46)
 				or (
-					sl == 2
-					and seg_start + 1 < end
-					and data[seg_start] == 46
+					sl == 2 and seg_start + 1 < end and data[seg_start] == 46
 					and data[seg_start + 1] == 46
 				)
 			) {
@@ -907,12 +796,8 @@ export fn http_target_parse(hold data Bytes, off, len Int) HttpTargetResult {
 			}
 
 			return HttpTargetResult(
-				ok: true,
-				has_host: false,
-				path: ptext,
-				query: query,
-				host: "",
-				reason: "",
+				ok: true, has_host: false, path: ptext, query: query, host: "",
+				reason: ""
 			)
 		}
 
@@ -1002,12 +887,7 @@ export fn http_target_parse(hold data Bytes, off, len Int) HttpTargetResult {
 		}
 
 		return HttpTargetResult(
-			ok: true,
-			has_host: true,
-			path: "/",
-			query: q,
-			host: host,
-			reason: "",
+			ok: true, has_host: true, path: "/", query: q, host: host, reason: ""
 		)
 	}
 

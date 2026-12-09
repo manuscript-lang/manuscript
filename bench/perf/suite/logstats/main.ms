@@ -30,8 +30,7 @@ fn main() Void {
 
 	ranked := paths.entries().sorted(
 		(
-			a,
-			b,
+			a, b
 		) => if a.value != b.value { b.value - a.value } else { a.key.compare(b.key) }
 	)
 	for e in ranked.slice(0, 5).get() {

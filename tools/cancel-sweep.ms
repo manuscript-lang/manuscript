@@ -55,10 +55,7 @@ fn counted(text String) List[Counted] {
 			if line.contains("terminated by signal") {
 				found.append(
 					Counted(
-						name: name.clone(),
-						parks: 0,
-						live: -1,
-						failed: true,
+						name: name.clone(), parks: 0, live: -1, failed: true
 					)
 				)
 			}
@@ -68,10 +65,7 @@ fn counted(text String) List[Counted] {
 			live := line.slice(27, line.length()).trim().parse_int() or 0
 			found.append(
 				Counted(
-					name: name.clone(),
-					parks: parks,
-					live: live,
-					failed: failed,
+					name: name.clone(), parks: parks, live: live, failed: failed
 				)
 			)
 		}
@@ -96,14 +90,11 @@ fn test_run(ms, file, filter String, cancel_at, threads Int) List[Counted] {
 		arguments = arguments.concat(["--test", filter.clone()])
 	}
 	if out := run(
-		ms.clone(),
-		arguments,
-		RunOptions(timeout: seconds(120), env: settings),
+		ms.clone(), arguments, RunOptions(timeout: seconds(120), env: settings)
 	).wait() {
 		return counted(
 			(out.stdout.decode_utf8() or "") + (
-				out.stderr.decode_utf8()
-				or ""
+				out.stderr.decode_utf8() or ""
 			)
 		)
 	}
@@ -115,9 +106,7 @@ fn test_run(ms, file, filter String, cancel_at, threads Int) List[Counted] {
 fn test_names(ms, file String) List[String] {
 	var names = List[String]()
 	if out := run(
-		ms.clone(),
-		["test", file.clone(), "--list"],
-		RunOptions(timeout: seconds(120)),
+		ms.clone(), ["test", file.clone(), "--list"], RunOptions(timeout: seconds(120))
 	).wait() {
 		for line in (out.stdout.decode_utf8() or "").split("\n") {
 			if line.contains("::") { names.append(line.clone()) }
@@ -178,11 +167,7 @@ fn sweep(ms, root String, files List[String], most Int) List[String] {
 						var ran = false
 
 						for r in test_run(
-							ms.clone(),
-							file.clone(),
-							base.name.clone(),
-							k,
-							0,
+							ms.clone(), file.clone(), base.name.clone(), k, 0
 						) {
 							ran = true
 
@@ -241,9 +226,9 @@ fn main() Int {
 	var chunks = List[List[String]]()
 
 	for worker in 0..jobs {
-		mine := (0..files.length()).filter(
-			i => i % jobs == worker
-		).map(i => files[i].clone())
+		mine := (0..files.length()).filter(i => i % jobs == worker).map(
+			i => files[i].clone()
+		)
 		chunks.append(mine)
 	}
 

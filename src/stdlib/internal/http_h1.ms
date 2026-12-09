@@ -120,57 +120,32 @@ fn fast_method_code(hold raw Bytes, n Int) Int {
 	}
 	if n == 3 and b0 == 80 and raw[1] == 85 and raw[2] == 84 { return 4 }
 	if (
-		n == 5
-		and b0 == 80
-		and raw[1] == 65
-		and raw[2] == 84
-		and raw[3] == 67
+		n == 5 and b0 == 80 and raw[1] == 65 and raw[2] == 84 and raw[3] == 67
 		and raw[4] == 72
 	) {
 		return 5
 	}
 	if (
-		n == 6
-		and b0 == 68
-		and raw[1] == 69
-		and raw[2] == 76
-		and raw[3] == 69
-		and raw[4] == 84
-		and raw[5] == 69
+		n == 6 and b0 == 68 and raw[1] == 69 and raw[2] == 76 and raw[3] == 69
+		and raw[4] == 84 and raw[5] == 69
 	) {
 		return 6
 	}
 	if (
-		n == 7
-		and b0 == 79
-		and raw[1] == 80
-		and raw[2] == 84
-		and raw[3] == 73
-		and raw[4] == 79
-		and raw[5] == 78
-		and raw[6] == 83
+		n == 7 and b0 == 79 and raw[1] == 80 and raw[2] == 84 and raw[3] == 73
+		and raw[4] == 79 and raw[5] == 78 and raw[6] == 83
 	) {
 		return 7
 	}
 	if (
-		n == 5
-		and b0 == 84
-		and raw[1] == 82
-		and raw[2] == 65
-		and raw[3] == 67
+		n == 5 and b0 == 84 and raw[1] == 82 and raw[2] == 65 and raw[3] == 67
 		and raw[4] == 69
 	) {
 		return 8
 	}
 	if (
-		n == 7
-		and b0 == 67
-		and raw[1] == 79
-		and raw[2] == 78
-		and raw[3] == 78
-		and raw[4] == 69
-		and raw[5] == 67
-		and raw[6] == 84
+		n == 7 and b0 == 67 and raw[1] == 79 and raw[2] == 78 and raw[3] == 78
+		and raw[4] == 69 and raw[5] == 67 and raw[6] == 84
 	) {
 		return 9
 	}
@@ -180,37 +155,20 @@ fn fast_method_code(hold raw Bytes, n Int) Int {
 
 fn partial_result() H1ParseResult {
 	return H1ParseResult(
-		state: H1_PARSE_PARTIAL,
-		used: 0,
-		minor: 1,
-		method_code: 0,
-		method_len: 0,
-		target_off: 0,
-		target_len: 0,
-		bad_status: 0,
-		bad_reason: "",
+		state: H1_PARSE_PARTIAL, used: 0, minor: 1, method_code: 0, method_len: 0,
+		target_off: 0, target_len: 0, bad_status: 0, bad_reason: ""
 	)
 }
 
 fn bad_result(status Int, move reason String) H1ParseResult {
 	return H1ParseResult(
-		state: H1_PARSE_BAD,
-		used: 0,
-		minor: 1,
-		method_code: 0,
-		method_len: 0,
-		target_off: 0,
-		target_len: 0,
-		bad_status: status,
-		bad_reason: reason,
+		state: H1_PARSE_BAD, used: 0, minor: 1, method_code: 0, method_len: 0,
+		target_off: 0, target_len: 0, bad_status: status, bad_reason: reason
 	)
 }
 
 export fn h1_parse_request(
-	hold raw Bytes,
-	max_header Int,
-	var spans List[Int],
-	var hdrs HeaderStore,
+	hold raw Bytes, max_header Int, var spans List[Int], var hdrs HeaderStore
 ) H1ParseResult {
 	len := raw.length()
 	if len == 0 { return partial_result() }
@@ -232,7 +190,9 @@ export fn h1_parse_request(
 	while i < line_end {
 		b := u8(raw, i)
 		if b == 32 { break }
-		if not header_token_byte(b) { return bad_result(400, "malformed HTTP request") }
+		if not header_token_byte(b) {
+			return bad_result(400, "malformed HTTP request")
+		}
 
 		i += 1
 	}
@@ -264,13 +224,8 @@ export fn h1_parse_request(
 
 	ver_len := line_end - i
 	if (
-		ver_len != 8
-		or u8(raw, i) != 72
-		or u8(raw, i + 1) != 84
-		or u8(raw, i + 2) != 84
-		or u8(raw, i + 3) != 80
-		or u8(raw, i + 4) != 47
-		or u8(raw, i + 6) != 46
+		ver_len != 8 or u8(raw, i) != 72 or u8(raw, i + 1) != 84 or u8(raw, i + 2) != 84
+		or u8(raw, i + 3) != 80 or u8(raw, i + 4) != 47 or u8(raw, i + 6) != 46
 	) {
 		return bad_result(400, "malformed HTTP request")
 	}
@@ -312,15 +267,10 @@ export fn h1_parse_request(
 		if lend == pos {
 			header_store_from_spans(raw, spans, count, hdrs)
 			return H1ParseResult(
-				state: H1_PARSE_COMPLETE,
-				used: lnl + 1,
-				minor: minor,
-				method_code: method_code,
-				method_len: method_len,
-				target_off: target_off,
-				target_len: target_len,
-				bad_status: 0,
-				bad_reason: "",
+				state: H1_PARSE_COMPLETE, used: lnl + 1, minor: minor,
+				method_code: method_code, method_len: method_len,
+				target_off: target_off, target_len: target_len, bad_status: 0,
+				bad_reason: ""
 			)
 		}
 
@@ -471,14 +421,9 @@ export fn h1_scan(hdrs HeaderStore) H1Scan {
 	}
 
 	return H1Scan(
-		hosts: hosts,
-		host_off: host_off,
-		host_len: host_len,
-		has_close: has_close,
-		has_keep_alive: has_keep_alive,
-		expect_continue: expect_continue,
-		has_upgrade: has_upgrade,
-		text: header_store_is_text(hdrs),
+		hosts: hosts, host_off: host_off, host_len: host_len, has_close: has_close,
+		has_keep_alive: has_keep_alive, expect_continue: expect_continue,
+		has_upgrade: has_upgrade, text: header_store_is_text(hdrs)
 	)
 }
 
@@ -491,12 +436,8 @@ export fn h1_scan_keep_alive(scan H1Scan, minor Int) Bool {
 
 fn bad_framing(has_te Bool, status Int, move reason String) H1Framing {
 	return H1Framing(
-		ok: false,
-		has_te: has_te,
-		kind: H1_BODY_NONE,
-		length: 0,
-		bad_status: status,
-		bad_reason: reason,
+		ok: false, has_te: has_te, kind: H1_BODY_NONE, length: 0, bad_status: status,
+		bad_reason: reason
 	)
 }
 
@@ -532,9 +473,7 @@ export fn h1_request_framing(minor Int, hdrs HeaderStore) H1Framing {
 
 	if has_te and has_cl {
 		return bad_framing(
-			true,
-			400,
-			"conflicting Content-Length and Transfer-Encoding",
+			true, 400, "conflicting Content-Length and Transfer-Encoding"
 		)
 	}
 
@@ -567,10 +506,7 @@ export fn h1_request_framing(minor Int, hdrs HeaderStore) H1Framing {
 				var end = i
 				while (
 					end > start
-					and (
-						u8(bv, vo + end - 1) == 32
-						or u8(bv, vo + end - 1) == 9
-					)
+					and (u8(bv, vo + end - 1) == 32 or u8(bv, vo + end - 1) == 9)
 				) {
 					end -= 1
 				}
@@ -599,12 +535,8 @@ export fn h1_request_framing(minor Int, hdrs HeaderStore) H1Framing {
 		}
 
 		return H1Framing(
-			ok: true,
-			has_te: true,
-			kind: H1_BODY_CHUNKED,
-			length: 0,
-			bad_status: 0,
-			bad_reason: "",
+			ok: true, has_te: true, kind: H1_BODY_CHUNKED, length: 0, bad_status: 0,
+			bad_reason: ""
 		)
 	}
 
@@ -646,22 +578,14 @@ export fn h1_request_framing(minor Int, hdrs HeaderStore) H1Framing {
 		}
 
 		return H1Framing(
-			ok: true,
-			has_te: false,
-			kind: H1_BODY_LENGTH,
-			length: parsed,
-			bad_status: 0,
-			bad_reason: "",
+			ok: true, has_te: false, kind: H1_BODY_LENGTH, length: parsed,
+			bad_status: 0, bad_reason: ""
 		)
 	}
 
 	return H1Framing(
-		ok: true,
-		has_te: false,
-		kind: H1_BODY_NONE,
-		length: 0,
-		bad_status: 0,
-		bad_reason: "",
+		ok: true, has_te: false, kind: H1_BODY_NONE, length: 0, bad_status: 0,
+		bad_reason: ""
 	)
 }
 
@@ -669,10 +593,7 @@ export fn h1_body_new(mode, remaining Int) H1BodyDecoder {
 	return H1BodyDecoder(
 		mode: mode,
 		state: if mode == H1_BODY_CHUNKED { H1_DEC_SIZE } else { H1_DEC_DONE },
-		remaining: remaining,
-		size_len: 0,
-		trailer_len: 0,
-		line: BytesBuilder(),
+		remaining: remaining, size_len: 0, trailer_len: 0, line: BytesBuilder()
 	)
 }
 
@@ -789,9 +710,7 @@ fn valid_trailer_slice(hold bv Bytes) Bool {
 }
 
 export fn h1_body_feed(
-	var dec H1BodyDecoder,
-	hold raw Bytes,
-	var out BytesBuilder,
+	var dec H1BodyDecoder, hold raw Bytes, var out BytesBuilder
 ) H1BodyFeedResult {
 	in_len := raw.length()
 	if dec.mode == H1_BODY_NONE {
@@ -807,20 +726,14 @@ export fn h1_body_feed(
 		}
 
 		return H1BodyFeedResult(
-			ok: true,
-			progress: take > 0,
-			used: take,
-			error_text: "",
+			ok: true, progress: take > 0, used: take, error_text: ""
 		)
 	}
 
 	if dec.mode == H1_BODY_UNTIL_CLOSE {
 		if in_len > 0 { out.append_bytes(raw) }
 		return H1BodyFeedResult(
-			ok: true,
-			progress: in_len > 0,
-			used: in_len,
-			error_text: "",
+			ok: true, progress: in_len > 0, used: in_len, error_text: ""
 		)
 	}
 
@@ -846,10 +759,7 @@ export fn h1_body_feed(
 						"trailer line must end with CRLF"
 					}
 					return H1BodyFeedResult(
-						ok: false,
-						progress: true,
-						used: used,
-						error_text: msg.clone(),
+						ok: false, progress: true, used: used, error_text: msg.clone()
 					)
 				}
 
@@ -865,10 +775,7 @@ export fn h1_body_feed(
 						"bare CR in trailer"
 					}
 					return H1BodyFeedResult(
-						ok: false,
-						progress: true,
-						used: used,
-						error_text: msg.clone(),
+						ok: false, progress: true, used: used, error_text: msg.clone()
 					)
 				}
 
@@ -878,10 +785,8 @@ export fn h1_body_feed(
 					dec.size_len = 0
 					if sz < 0 {
 						return H1BodyFeedResult(
-							ok: false,
-							progress: true,
-							used: used,
-							error_text: "invalid chunk size",
+							ok: false, progress: true, used: used,
+							error_text: "invalid chunk size"
 						)
 					}
 
@@ -900,10 +805,8 @@ export fn h1_body_feed(
 						dec.line.clear()
 						if not ok_tr {
 							return H1BodyFeedResult(
-								ok: false,
-								progress: true,
-								used: used,
-								error_text: "invalid chunk trailer",
+								ok: false, progress: true, used: used,
+								error_text: "invalid chunk trailer"
 							)
 						}
 					}
@@ -913,20 +816,16 @@ export fn h1_body_feed(
 					dec.size_len += 1
 					if dec.size_len > MAX_CHUNK_LINE {
 						return H1BodyFeedResult(
-							ok: false,
-							progress: true,
-							used: used,
-							error_text: "chunk header too large",
+							ok: false, progress: true, used: used,
+							error_text: "chunk header too large"
 						)
 					}
 				} else {
 					dec.trailer_len += 1
 					if dec.trailer_len > MAX_TRAILER_BYTES {
 						return H1BodyFeedResult(
-							ok: false,
-							progress: true,
-							used: used,
-							error_text: "chunk trailers too large",
+							ok: false, progress: true, used: used,
+							error_text: "chunk trailers too large"
 						)
 					}
 				}
@@ -958,19 +857,15 @@ export fn h1_body_feed(
 					dec.size_len = 1
 				} else {
 					return H1BodyFeedResult(
-						ok: false,
-						progress: true,
-						used: used,
-						error_text: "invalid chunk ending",
+						ok: false, progress: true, used: used,
+						error_text: "invalid chunk ending"
 					)
 				}
 			} else {
 				if b != 10 {
 					return H1BodyFeedResult(
-						ok: false,
-						progress: true,
-						used: used,
-						error_text: "invalid chunk ending",
+						ok: false, progress: true, used: used,
+						error_text: "invalid chunk ending"
 					)
 				}
 
@@ -1238,12 +1133,7 @@ export fn h1_write_header_str(var out BytesBuilder, name, val String) Void {
 }
 
 export fn h1_write_header_line(
-	var out BytesBuilder,
-	hold bv Bytes,
-	noff,
-	nlen,
-	voff,
-	vlen Int,
+	var out BytesBuilder, hold bv Bytes, noff, nlen, voff, vlen Int
 ) Void {
 	if nlen > 0 { header_store_append_canonical(out, bv, noff, nlen) }
 	out.append_bytes(": ".view_bytes())
@@ -1284,49 +1174,19 @@ DIGITS List[UInt8] := [48, 49, 50, 51, 52, 53, 54, 55, 56, 57]
 
 fn partial_raw() H1ParseRawResult {
 	return H1ParseRawResult(
-		state: H1_PARSE_PARTIAL,
-		used: 0,
-		minor: 1,
-		method_code: 0,
-		method_len: 0,
-		target_off: 0,
-		target_len: 0,
-		bad_status: 0,
-		hosts: 0,
-		host_off: 0,
-		host_len: 0,
-		has_close: false,
-		has_keep_alive: false,
-		expect_continue: false,
-		has_upgrade: false,
-		has_cl: false,
-		has_te: false,
-		text: true,
-		bad_reason: "",
+		state: H1_PARSE_PARTIAL, used: 0, minor: 1, method_code: 0, method_len: 0,
+		target_off: 0, target_len: 0, bad_status: 0, hosts: 0, host_off: 0, host_len: 0,
+		has_close: false, has_keep_alive: false, expect_continue: false,
+		has_upgrade: false, has_cl: false, has_te: false, text: true, bad_reason: ""
 	)
 }
 
 fn bad_raw(status Int, move reason String) H1ParseRawResult {
 	return H1ParseRawResult(
-		state: H1_PARSE_BAD,
-		used: 0,
-		minor: 1,
-		method_code: 0,
-		method_len: 0,
-		target_off: 0,
-		target_len: 0,
-		bad_status: status,
-		hosts: 0,
-		host_off: 0,
-		host_len: 0,
-		has_close: false,
-		has_keep_alive: false,
-		expect_continue: false,
-		has_upgrade: false,
-		has_cl: false,
-		has_te: false,
-		text: true,
-		bad_reason: reason,
+		state: H1_PARSE_BAD, used: 0, minor: 1, method_code: 0, method_len: 0,
+		target_off: 0, target_len: 0, bad_status: status, hosts: 0, host_off: 0,
+		host_len: 0, has_close: false, has_keep_alive: false, expect_continue: false,
+		has_upgrade: false, has_cl: false, has_te: false, text: true, bad_reason: reason
 	)
 }
 
@@ -1453,11 +1313,7 @@ fn h1_parse_request_core(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1Par
 		return bad_raw(431, "request header fields too large")
 	}
 	if (
-		len <= 0
-		or len > MAX_H1_BUF
-		or gcap < 4
-		or gcap > MAX_H1_BUF
-		or vcap < 2
+		len <= 0 or len > MAX_H1_BUF or gcap < 4 or gcap > MAX_H1_BUF or vcap < 2
 		or vcap > MAX_H1_BUF
 	) {
 		return bad_raw(500, "internal error")
@@ -1510,15 +1366,8 @@ fn h1_parse_request_core(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1Par
 
 	ver_len := line_end - i
 	if (
-		ver_len != 8
-		or i < 0
-		or i + 7 >= len
-		or raw[i] != 72
-		or raw[i + 1] != 84
-		or raw[i + 2] != 84
-		or raw[i + 3] != 80
-		or raw[i + 4] != 47
-		or raw[i + 6] != 46
+		ver_len != 8 or i < 0 or i + 7 >= len or raw[i] != 72 or raw[i + 1] != 84
+		or raw[i + 2] != 84 or raw[i + 3] != 80 or raw[i + 4] != 47 or raw[i + 6] != 46
 	) {
 		return bad_raw(400, "malformed HTTP request")
 	}
@@ -1571,25 +1420,13 @@ fn h1_parse_request_core(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1Par
 			rh.gc = gc
 			rh.vc = vc
 			return H1ParseRawResult(
-				state: H1_PARSE_COMPLETE,
-				used: used,
-				minor: minor,
-				method_code: method_code,
-				method_len: method_len,
-				target_off: target_off,
-				target_len: target_len,
-				bad_status: 0,
-				hosts: hosts,
-				host_off: host_off,
-				host_len: host_len,
-				has_close: has_close,
-				has_keep_alive: has_keep_alive,
-				expect_continue: expect_continue,
-				has_upgrade: has_upgrade,
-				has_cl: has_cl,
-				has_te: has_te,
-				text: all_ascii,
-				bad_reason: "",
+				state: H1_PARSE_COMPLETE, used: used, minor: minor,
+				method_code: method_code, method_len: method_len,
+				target_off: target_off, target_len: target_len, bad_status: 0,
+				hosts: hosts, host_off: host_off, host_len: host_len,
+				has_close: has_close, has_keep_alive: has_keep_alive,
+				expect_continue: expect_continue, has_upgrade: has_upgrade,
+				has_cl: has_cl, has_te: has_te, text: all_ascii, bad_reason: ""
 			)
 		}
 
@@ -1615,25 +1452,13 @@ fn h1_parse_request_core(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1Par
 				rh.gc = gc
 				rh.vc = vc
 				return H1ParseRawResult(
-					state: H1_PARSE_COMPLETE,
-					used: used,
-					minor: minor,
-					method_code: method_code,
-					method_len: method_len,
-					target_off: target_off,
-					target_len: target_len,
-					bad_status: 0,
-					hosts: hosts,
-					host_off: host_off,
-					host_len: host_len,
-					has_close: has_close,
-					has_keep_alive: has_keep_alive,
-					expect_continue: expect_continue,
-					has_upgrade: has_upgrade,
-					has_cl: has_cl,
-					has_te: has_te,
-					text: all_ascii,
-					bad_reason: "",
+					state: H1_PARSE_COMPLETE, used: used, minor: minor,
+					method_code: method_code, method_len: method_len,
+					target_off: target_off, target_len: target_len, bad_status: 0,
+					hosts: hosts, host_off: host_off, host_len: host_len,
+					has_close: has_close, has_keep_alive: has_keep_alive,
+					expect_continue: expect_continue, has_upgrade: has_upgrade,
+					has_cl: has_cl, has_te: has_te, text: all_ascii, bad_reason: ""
 				)
 			}
 		}
@@ -1704,14 +1529,8 @@ fn h1_parse_request_core(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1Par
 			c3 := raw[vk + 3]
 
 			if (
-				c0 >= 32
-				and c0 < 127
-				and c1 >= 32
-				and c1 < 127
-				and c2 >= 32
-				and c2 < 127
-				and c3 >= 32
-				and c3 < 127
+				c0 >= 32 and c0 < 127 and c1 >= 32 and c1 < 127 and c2 >= 32
+				and c2 < 127 and c3 >= 32 and c3 < 127
 			) {
 				vk += 4
 				continue
@@ -1812,17 +1631,9 @@ fn h1_parse_request_core(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1Par
 		}
 
 		if (
-			gc < 0
-			or vc < 0
-			or gc > MAX_H1_BUF
-			or vc > MAX_H1_BUF
-			or (gc + 1) * 4 > gcap
-			or (vc + 1) * 2 > vcap
-			or noff < 0
-			or voff < 0
-			or vlen < 0
-			or pos + nlen > len
-			or vpos + vlen > len
+			gc < 0 or vc < 0 or gc > MAX_H1_BUF or vc > MAX_H1_BUF
+			or (gc + 1) * 4 > gcap or (vc + 1) * 2 > vcap or noff < 0 or voff < 0
+			or vlen < 0 or pos + nlen > len or vpos + vlen > len
 		) {
 			return bad_raw(500, "internal error")
 		}
@@ -1953,9 +1764,7 @@ fn h1_parse_request_core(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1Par
 		}
 
 		if (
-			nlen == 4
-			and n0 == 72
-			and pos + 4 <= len
+			nlen == 4 and n0 == 72 and pos + 4 <= len
 			and (raw[pos + 1] == 111 or raw[pos + 1] == 79)
 			and (raw[pos + 2] == 115 or raw[pos + 2] == 83)
 			and (raw[pos + 3] == 116 or raw[pos + 3] == 84)
@@ -1967,9 +1776,7 @@ fn h1_parse_request_core(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1Par
 				host_len = vlen
 			}
 		} else if (
-			nlen == 10
-			and n0 == 67
-			and bytes_eq_ci_const(raw, pos, 10, B_CONN_LC)
+			nlen == 10 and n0 == 67 and bytes_eq_ci_const(raw, pos, 10, B_CONN_LC)
 		) {
 			var ti = 0
 
@@ -1996,22 +1803,11 @@ fn h1_parse_request_core(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1Par
 					has_close = true
 				} else if (
 					tlen == 10
-					and bytes_eq_ci_const(
-						raw,
-						vpos + ts,
-						10,
-						B_KEEP_ALIVE_LC,
-					)
+					and bytes_eq_ci_const(raw, vpos + ts, 10, B_KEEP_ALIVE_LC)
 				) {
 					has_keep_alive = true
 				} else if (
-					tlen == 7
-					and bytes_eq_ci_const(
-						raw,
-						vpos + ts,
-						7,
-						B_UPGRADE_LC,
-					)
+					tlen == 7 and bytes_eq_ci_const(raw, vpos + ts, 7, B_UPGRADE_LC)
 				) {
 					has_upgrade = true
 				}
@@ -2021,9 +1817,7 @@ fn h1_parse_request_core(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1Par
 				expect_continue = true
 			}
 		} else if (
-			nlen == 7
-			and n0 == 85
-			and bytes_eq_ci_const(raw, pos, 7, B_UPGRADE_LC)
+			nlen == 7 and n0 == 85 and bytes_eq_ci_const(raw, pos, 7, B_UPGRADE_LC)
 		) {
 			has_upgrade = true
 		} else if (nlen == 14 and n0 == 67 and bytes_eq_ci_const(raw, pos, 14, B_CL_LC)) {
@@ -2047,9 +1841,7 @@ export fn h1_parse_request_raw(hold raw Bytes, max_header Int, var rh H1RawHdrs)
 	var res = h1_parse_request_core(raw, max_header, rh)
 	if res.state == H1_PARSE_COMPLETE and not res.text {
 		res.text = raw_vals_valid_utf8(
-			rh.blob.view(0, rh.blob.length()),
-			rh.vals,
-			rh.vc,
+			rh.blob.view(0, rh.blob.length()), rh.vals, rh.vc
 		)
 	}
 	return res
@@ -2111,9 +1903,7 @@ export fn h1_request_framing_raw(minor Int, hold rh H1RawHdrs) H1Framing {
 	has_cl := g_cl >= 0
 	if has_te and has_cl {
 		return bad_framing(
-			true,
-			400,
-			"conflicting Content-Length and Transfer-Encoding",
+			true, 400, "conflicting Content-Length and Transfer-Encoding"
 		)
 	}
 
@@ -2162,11 +1952,7 @@ export fn h1_request_framing_raw(minor Int, hold rh H1RawHdrs) H1Framing {
 
 				var end = i
 				while (
-					end > start
-					and (
-						bv[vo + end - 1] == 32
-						or bv[vo + end - 1] == 9
-					)
+					end > start and (bv[vo + end - 1] == 32 or bv[vo + end - 1] == 9)
 				) {
 					end -= 1
 				}
@@ -2195,12 +1981,8 @@ export fn h1_request_framing_raw(minor Int, hold rh H1RawHdrs) H1Framing {
 		}
 
 		return H1Framing(
-			ok: true,
-			has_te: true,
-			kind: H1_BODY_CHUNKED,
-			length: 0,
-			bad_status: 0,
-			bad_reason: "",
+			ok: true, has_te: true, kind: H1_BODY_CHUNKED, length: 0, bad_status: 0,
+			bad_reason: ""
 		)
 	}
 
@@ -2254,22 +2036,14 @@ export fn h1_request_framing_raw(minor Int, hold rh H1RawHdrs) H1Framing {
 		}
 
 		return H1Framing(
-			ok: true,
-			has_te: false,
-			kind: H1_BODY_LENGTH,
-			length: parsed,
-			bad_status: 0,
-			bad_reason: "",
+			ok: true, has_te: false, kind: H1_BODY_LENGTH, length: parsed,
+			bad_status: 0, bad_reason: ""
 		)
 	}
 
 	return H1Framing(
-		ok: true,
-		has_te: false,
-		kind: H1_BODY_NONE,
-		length: 0,
-		bad_status: 0,
-		bad_reason: "",
+		ok: true, has_te: false, kind: H1_BODY_NONE, length: 0, bad_status: 0,
+		bad_reason: ""
 	)
 }
 
@@ -2325,9 +2099,7 @@ export fn h1_raw_hdrs_remove(var rh H1RawHdrs, hold canon_name List[UInt8]) Void
 }
 
 export fn h1_raw_hdrs_set(
-	var rh H1RawHdrs,
-	hold canon_name List[UInt8],
-	hold val Bytes,
+	var rh H1RawHdrs, hold canon_name List[UInt8], hold val Bytes
 ) Void {
 	nlen := canon_name.length()
 	vlen := val.length()
@@ -2465,14 +2237,8 @@ export fn h1_raw_hdrs_set(
 }
 
 export fn h1_format_fast_response(
-	var out BytesBuilder,
-	status Int,
-	allowed,
-	is_head,
-	keep_alive Bool,
-	hold dcache,
-	body Bytes,
-	ct_code Int,
+	var out BytesBuilder, status Int, allowed, is_head, keep_alive Bool, hold dcache,
+	body Bytes, ct_code Int
 ) Void {
 	out.clear()
 

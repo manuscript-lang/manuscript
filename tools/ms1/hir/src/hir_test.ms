@@ -46,20 +46,16 @@ test "rejects mutation of immutable binding and type mismatch" {
 }
 
 test "checks the capacity hint of a collection constructor" {
-	good := check_ast(
-		parse(
-			0,
-			"fn f(n Int) Void {\n\tout := List[Int](reserve: n + 1)\n\tprint(out.length())\n}\n",
-		)
-	)
+	good := check_ast(parse(
+		0,
+		"fn f(n Int) Void {\n\tout := List[Int](reserve: n + 1)\n\tprint(out.length())\n}\n",
+	))
 	expect_equal(good.diags.length(), 0)?
 
-	bad := check_ast(
-		parse(
-			0,
-			"fn f() Void {\n\tout := List[Int](reserve: \"x\")\n\tprint(out.length())\n}\n",
-		)
-	)
+	bad := check_ast(parse(
+		0,
+		"fn f() Void {\n\tout := List[Int](reserve: \"x\")\n\tprint(out.length())\n}\n"
+	))
 	expect_equal(bad.diags.length(), 1)?
 }
 
@@ -88,12 +84,10 @@ test "a function returning a value ends every path with a return" {
 	partial := check_ast(parse(0, "fn pick(a Int) Int {\n\tif a > 0 { return 1 }\n}\n"))
 	expect_equal(partial.diags.length(), 1)?
 
-	fine := check_ast(
-		parse(
-			0,
-			"fn pick(a Int) Int {\n\tif a > 0 { return 1 } else { return 2 }\n}\nfn spin() Int {\n\twhile true { print(1) }\n}\nfn arms(a Int) Int {\n\tmatch a { \n\t\t1 => return 1\n\t\t_ => return 2\n\t}\n}\n",
-		)
-	)
+	fine := check_ast(parse(
+		0,
+		"fn pick(a Int) Int {\n\tif a > 0 { return 1 } else { return 2 }\n}\nfn spin() Int {\n\twhile true { print(1) }\n}\nfn arms(a Int) Int {\n\tmatch a { \n\t\t1 => return 1\n\t\t_ => return 2\n\t}\n}\n",
+	))
 	expect_equal(fine.diags.length(), 0)?
 }
 
@@ -128,22 +122,12 @@ test "check_workspace validates cross-module exports and body rules" {
 	graph := ProjectGraph(
 		modules: [
 			Module(
-				id: 0,
-				path: "a.ms",
-				source: a_src.clone(),
-				ast: parse(0, a_src),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: false,
+				id: 0, path: "a.ms", source: a_src.clone(), ast: parse(0, a_src),
+				deps: [], spec_to_dep: Map[String, UInt32](), is_stdlib: false
 			),
 			Module(
-				id: 1,
-				path: "b.ms",
-				source: b_src.clone(),
-				ast: parse(1, b_src),
-				deps: [0],
-				spec_to_dep: spec_map,
-				is_stdlib: false,
+				id: 1, path: "b.ms", source: b_src.clone(), ast: parse(1, b_src),
+				deps: [0], spec_to_dep: spec_map, is_stdlib: false
 			),
 		],
 		topo_order: [0, 1],
@@ -179,22 +163,14 @@ test "check_project_hir merges multi-module structs, methods, consts, and fns" {
 	graph := ProjectGraph(
 		modules: [
 			Module(
-				id: 0,
-				path: "math.ms",
-				source: math_src.clone(),
-				ast: parse(0, math_src),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: false,
+				id: 0, path: "math.ms", source: math_src.clone(),
+				ast: parse(0, math_src), deps: [], spec_to_dep: Map[String, UInt32](),
+				is_stdlib: false
 			),
 			Module(
-				id: 1,
-				path: "main.ms",
-				source: main_src.clone(),
-				ast: parse(1, main_src),
-				deps: [0],
-				spec_to_dep: spec_map,
-				is_stdlib: false,
+				id: 1, path: "main.ms", source: main_src.clone(),
+				ast: parse(1, main_src), deps: [0], spec_to_dep: spec_map,
+				is_stdlib: false
 			),
 		],
 		topo_order: [0, 1],
@@ -215,17 +191,10 @@ test "marks stdlib schema data types and repr word counts without comment scrapi
 		export extern type Handle
 	"""
 	graph := ProjectGraph(
-		modules: [
-			Module(
-				id: 0,
-				path: "dec.ms",
-				source: src.clone(),
-				ast: parse(0, src),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: true,
-			)
-		],
+		modules: [Module(
+			id: 0, path: "dec.ms", source: src.clone(), ast: parse(0, src), deps: [],
+			spec_to_dep: Map[String, UInt32](), is_stdlib: true
+		)],
 		topo_order: [0],
 		path_to_id: Map[String, UInt32](),
 		diags: [],
@@ -592,7 +561,7 @@ test "orders by file then emission outside bodies and removes duplicates" {
 		Diagnostic("type", Span(1, 20, 25), "later"),
 		Diagnostic("resolution", Span(0, 10, 15), "first"),
 		Diagnostic("resolution", Span(0, 10, 15), "first"),
-		Diagnostic("type", Span(0, 5, 8), "earliest"),
+		Diagnostic("type", Span(0, 5, 8), "earliest")
 	]
 	order_diagnostics(ds)
 	expect_equal(ds.length(), 3)?
@@ -607,17 +576,10 @@ test "attaches message fixes for single did-you-mean suggestions except unknown 
 
 	src := "fn f() Int => foo\n"
 	graph := ProjectGraph(
-		modules: [
-			Module(
-				id: 0,
-				path: "main.ms",
-				source: src.clone(),
-				ast: parse(0, src),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: false,
-			)
-		],
+		modules: [Module(
+			id: 0, path: "main.ms", source: src.clone(), ast: parse(0, src), deps: [],
+			spec_to_dep: Map[String, UInt32](), is_stdlib: false
+		)],
 		topo_order: [0],
 		path_to_id: Map[String, UInt32](),
 		diags: [],
@@ -625,14 +587,10 @@ test "attaches message fixes for single did-you-mean suggestions except unknown 
 	)
 	var ds = [
 		Diagnostic(
-			"resolution",
-			Span(0, 14, 14),
-			"unknown binding foo; did you mean 'bar'?",
+			"resolution", Span(0, 14, 14), "unknown binding foo; did you mean 'bar'?"
 		),
 		Diagnostic(
-			"resolution",
-			Span(0, 14, 14),
-			"unknown case foo; did you mean 'bar'?",
+			"resolution", Span(0, 14, 14), "unknown case foo; did you mean 'bar'?"
 		),
 	]
 	attach_message_fixes(ds, graph)
@@ -700,17 +658,10 @@ test "rejects mismatched default parameter and field values in check_project_hir
 		fn greet(n Int = "bad") Int => n
 	"""
 	graph := ProjectGraph(
-		modules: [
-			Module(
-				id: 0,
-				path: "main.ms",
-				source: src.clone(),
-				ast: parse(0, src),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: false,
-			)
-		],
+		modules: [Module(
+			id: 0, path: "main.ms", source: src.clone(), ast: parse(0, src), deps: [],
+			spec_to_dep: Map[String, UInt32](), is_stdlib: false
+		)],
 		topo_order: [0],
 		path_to_id: Map[String, UInt32](),
 		diags: [],
@@ -783,22 +734,13 @@ test "reports MS2001 intrinsic/prelude reuse, unknown type, this/None habits, pr
 	graph := ProjectGraph(
 		modules: [
 			Module(
-				id: 0,
-				path: "main.ms",
-				source: src.clone(),
-				ast: parse(0, src),
-				deps: [1],
-				spec_to_dep: spec_map,
-				is_stdlib: false,
+				id: 0, path: "main.ms", source: src.clone(), ast: parse(0, src),
+				deps: [1], spec_to_dep: spec_map, is_stdlib: false
 			),
 			Module(
-				id: 1,
-				path: "collections.ms",
-				source: coll_src.clone(),
-				ast: parse(1, coll_src),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: true,
+				id: 1, path: "collections.ms", source: coll_src.clone(),
+				ast: parse(1, coll_src), deps: [], spec_to_dep: Map[String, UInt32](),
+				is_stdlib: true
 			),
 		],
 		topo_order: [1, 0],
@@ -963,12 +905,12 @@ test "constant out-of-bounds index on list literal reports MS3070" {
 	expect_equal(hir.diags[0].code, "MS3070")?
 	expect_equal(
 		hir.diags[0].message,
-		"index -3 is outside this list literal of 2 element(s) and always faults",
+		"index -3 is outside this list literal of 2 element(s) and always faults"
 	)?
 	expect_equal(hir.diags[1].code, "MS3070")?
 	expect_equal(
 		hir.diags[1].message,
-		"index 2 is outside this list literal of 2 element(s) and always faults",
+		"index 2 is outside this list literal of 2 element(s) and always faults"
 	)?
 }
 

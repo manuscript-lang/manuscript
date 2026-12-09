@@ -198,11 +198,7 @@ fn read_source(path String) String! {
 // is not empty. `opt` runs the optimizer first, so the text is what the back end
 // receives; `tests` lowers the test executable instead of main.
 fn compile_to_object(
-	path String,
-	opt Bool,
-	emit_kind String,
-	tests Bool,
-	out_file String,
+	path String, opt Bool, emit_kind String, tests Bool, out_file String
 ) Int {
 	hir_res := load_hir_for(path, tests)
 
@@ -308,11 +304,9 @@ type LoadedUnit {
 fn unit_of(move input CheckedInput) LoadedUnit {
 	return LoadedUnit(
 		hir: (input.hir or panic("a clean check has facts")).clone(),
-		own: input.own.clone(),
-		dwarf_dir: input.dir.clone(),
-		file_paths: input.paths.clone(),
-		file_sources: input.sources.clone(),
-		mod_keys: input.mod_keys.clone(),
+		own: input.own.clone(), dwarf_dir: input.dir.clone(),
+		file_paths: input.paths.clone(), file_sources: input.sources.clone(),
+		mod_keys: input.mod_keys.clone()
 	)
 }
 
@@ -331,22 +325,17 @@ fn load_unit_for(path String) LoadedUnit! {
 	}
 
 	src := read_source(path)?
-	return ok(
-		LoadedUnit(
-			hir: check_ast(parse(0, src)),
-			dwarf_dir: "",
-			file_paths: [path.clone()],
-			file_sources: [src],
-		)
-	)
+	return ok(LoadedUnit(
+		hir: check_ast(parse(0, src)), dwarf_dir: "", file_paths: [path.clone()],
+		file_sources: [src]
+	))
 }
 
 fn load_hir_for(path String, tests Bool) HirModule! {
 	if tests {
 		var graph = load_input_cached(path, true, false)?
 		graph.c_char_unsigned = (
-			os() == Os.Linux
-			and system_info().architecture == "arm64"
+			os() == Os.Linux and system_info().architecture == "arm64"
 		)
 		return ok(check_project_hir_tests(graph))
 	}
@@ -372,18 +361,11 @@ fn backend_lib_path(files Layout, level String) String {
 }
 
 fn compute_link_key(
-	cache Cache,
-	files Layout,
-	graph ProjectGraph,
-	level String,
-	tests,
-	need_main Bool,
+	cache Cache, files Layout, graph ProjectGraph, level String, tests, need_main Bool
 ) String {
 	if (
-		cache.mode == CacheMode.Off
-		or not graph.problems.is_empty()
-		or not graph.diags.is_empty()
-		or graph.modules.is_empty()
+		cache.mode == CacheMode.Off or not graph.problems.is_empty()
+		or not graph.diags.is_empty() or graph.modules.is_empty()
 	) {
 		return ""
 	}
@@ -392,22 +374,13 @@ fn compute_link_key(
 	if backend_lib.is_empty() { return "" }
 
 	return link_manifest_key(
-		cache.compiler_id,
-		resolve_lib_identity(backend_lib),
-		host_triple(),
-		level,
-		tests,
-		need_main,
-		drops_enabled(),
-		force_split_enabled(),
-		graph,
+		cache.compiler_id, resolve_lib_identity(backend_lib), host_triple(), level,
+		tests, need_main, drops_enabled(), force_split_enabled(), graph
 	)
 }
 
 fn resolve_extra_libs(
-	uses_runtime Bool,
-	link_libs List[String],
-	files Layout,
+	uses_runtime Bool, link_libs List[String], files Layout
 ) List[String]! {
 	var extra_libs = List[String]()
 	extra_libs.extend(link_libs)
@@ -427,11 +400,9 @@ fn resolve_extra_libs(
 		} else {
 			rt_dir := runtime_directory(files.runtime, link_libs.contains("--static"))
 			if rt_dir == "" {
-				return error(
-					Error(
-						"the runtime archives were not found; set MS_RUNTIME_DIR, run ms1 from <prefix>/bin with <prefix>/lib/ms beside it, or build it with `make ms1` and run it from the repository"
-					)
-				)
+				return error(Error(
+					"the runtime archives were not found; set MS_RUNTIME_DIR, run ms1 from <prefix>/bin with <prefix>/lib/ms beside it, or build it with `make ms1` and run it from the repository"
+				))
 			}
 
 			rt_res := runtime_link_args(rt_dir)
@@ -447,16 +418,8 @@ fn resolve_extra_libs(
 // Probes `.mslink` and every referenced `.o` file in `obj/`; on a full hit links
 // straight via `lld` and returns `ok(true)`, bypassing check/own/lower/opt/emit.
 fn try_link_from_manifest(
-	cache Cache,
-	prog_key,
-	output,
-	level String,
-	link_libs,
-	mod_keys List[String],
-	wrote_mods Bool,
-	files Layout,
-	report Bool,
-	var mark Instant,
+	cache Cache, prog_key, output, level String, link_libs, mod_keys List[String],
+	wrote_mods Bool, files Layout, report Bool, var mark Instant
 ) Bool! {
 	if cache.mode != CacheMode.On or prog_key.is_empty() { return ok(false) }
 
@@ -489,12 +452,8 @@ fn try_link_from_manifest(
 // Verifies (in `CacheMode.Verify`) and stores `.mslink` (when every `.o` is cached
 // and the cache is writable), then prunes `.ms-cache/` pinning all active keys.
 fn finish_link_manifest(
-	var cache Cache,
-	link_key String,
-	uses_runtime Bool,
-	obj_keys,
-	mod_keys List[String],
-	all_objs_cached Bool,
+	var cache Cache, link_key String, uses_runtime Bool, obj_keys,
+	mod_keys List[String], all_objs_cached Bool
 ) Void! {
 	if cache.mode == CacheMode.Off { return ok(void) }
 
@@ -538,16 +497,8 @@ fn build_file(path, output, level String, link_libs List[String]) Void! {
 		cache := open_build_cache(path)
 		link_key = compute_link_key(cache, files, graph, level, false, true)
 		if try_link_from_manifest(
-			cache,
-			link_key,
-			output,
-			level,
-			link_libs,
-			loaded.mod_keys,
-			loaded.wrote_mods,
-			files,
-			report,
-			mark,
+			cache, link_key, output, level, link_libs, loaded.mod_keys,
+			loaded.wrote_mods, files, report, mark
 		)? {
 			return ok(void)
 		}
@@ -577,15 +528,7 @@ fn build_file_json(path, output, level String, link_libs List[String]) JsonBuild
 
 		report_time_step(report, "frontend", mark)
 		return JsonBuildResult(
-			build_unit(
-				unit_of(checked),
-				path,
-				output,
-				level,
-				link_libs,
-				"",
-			),
-			null,
+			build_unit(unit_of(checked), path, output, level, link_libs, ""), null
 		)
 	}
 
@@ -602,16 +545,8 @@ fn build_file_json(path, output, level String, link_libs List[String]) JsonBuild
 		link_key = compute_link_key(cache, files, graph, level, tests, false)
 
 		hit_res := try_link_from_manifest(
-			cache,
-			link_key,
-			output,
-			level,
-			link_libs,
-			loaded.mod_keys,
-			loaded.wrote_mods,
-			files,
-			report,
-			mark,
+			cache, link_key, output, level, link_libs, loaded.mod_keys,
+			loaded.wrote_mods, files, report, mark
 		)
 		if hit_res.is_error() {
 			return JsonBuildResult(error(hit_res.err().clone()), null)
@@ -624,29 +559,19 @@ fn build_file_json(path, output, level String, link_libs List[String]) JsonBuild
 
 	report_time_step(report, "frontend", mark)
 	return JsonBuildResult(
-		build_unit(unit_of(checked), path, output, level, link_libs, link_key),
-		null,
+		build_unit(unit_of(checked), path, output, level, link_libs, link_key), null
 	)
 }
 
 fn build_hir(
-	move hir HirModule,
-	path,
-	output,
-	level String,
-	link_libs List[String],
-	count_ops Bool = false,
-	move own OwnResult? = null,
+	move hir HirModule, path, output, level String, link_libs List[String],
+	count_ops Bool = false, move own OwnResult? = null
 ) Void! {
 	fpaths := hir.source_files.clone()
 	return build_unit(
 		LoadedUnit(
-			hir: hir,
-			dwarf_dir: ".",
-			file_paths: fpaths,
-			file_sources: [],
-			own: own,
-			count_ops: count_ops,
+			hir: hir, dwarf_dir: ".", file_paths: fpaths, file_sources: [], own: own,
+			count_ops: count_ops
 		),
 		path,
 		output,
@@ -669,18 +594,13 @@ fn open_build_cache(path String) Cache {
 	}
 
 	return open_cache(
-		resolve_cache_root(path),
-		compiler_id(MS_VERSION),
-		mode,
-		cache_max_bytes_from_env(),
+		resolve_cache_root(path), compiler_id(MS_VERSION), mode,
+		cache_max_bytes_from_env()
 	)
 }
 
 fn prune_build_cache(
-	cache Cache,
-	obj_keys,
-	mod_keys List[String],
-	link_key String,
+	cache Cache, obj_keys, mod_keys List[String], link_key String
 ) Void {
 	if mod_keys.is_empty() and link_key.is_empty() {
 		cache_prune(cache, obj_keys)
@@ -700,12 +620,7 @@ fn check_ownership_parallel(hir HirModule) OwnResult {
 }
 
 fn build_unit(
-	unit LoadedUnit,
-	path,
-	output,
-	level String,
-	link_libs List[String],
-	link_key String,
+	unit LoadedUnit, path, output, level String, link_libs List[String], link_key String
 ) Void! {
 	report := build_times_enabled()
 	var mark = monotonic()
@@ -713,24 +628,20 @@ fn build_unit(
 	hir := unit.hir
 	debug := level == "debug"
 	if not hir.diags.is_empty() {
-		return error(
-			Error(
-				hir.diags.map(
-					d => f"{path}:{d.span.start}: {d.phase}: {d.message}"
-				).join("\n")
-			)
-		)
+		return error(Error(
+			hir.diags.map(
+				d => f"{path}:{d.span.start}: {d.phase}: {d.message}"
+			).join("\n")
+		))
 	}
 
 	own := unit.own.clone() or check_ownership_parallel(hir)
 	if not own.diags.is_empty() {
-		return error(
-			Error(
-				own.diags.map(
-					d => f"{path}:{d.span.start}: {d.phase}: {d.message}"
-				).join("\n")
-			)
-		)
+		return error(Error(
+			own.diags.map(
+				d => f"{path}:{d.span.start}: {d.phase}: {d.message}"
+			).join("\n")
+		))
 	}
 
 	sub_mark = monotonic()
@@ -742,15 +653,13 @@ fn build_unit(
 	// Before the optimizer, which would inline an empty body away.
 	stubs := reachable_stubs(mir)
 	if not stubs.is_empty() {
-		return error(
-			Error(
-				stubs
-				.map(
-					s => f"{path}: `{s}` has no lowering in this compiler yet, and the program can call it"
-				)
-				.join("\n")
+		return error(Error(
+			stubs
+			.map(
+				s => f"{path}: `{s}` has no lowering in this compiler yet, and the program can call it"
 			)
-		)
+			.join("\n")
+		))
 	}
 
 	if not debug {
@@ -774,9 +683,9 @@ fn build_unit(
 	if not verrs.is_empty() {
 		return error(
 			Error(
-				verrs.map(
-					e => f"internal mir verify error: {e}"
-				).join("\n")
+				verrs.map(e => f"internal mir verify error: {e}").join(
+					"\n"
+				)
 			)
 		)
 	}
@@ -791,11 +700,9 @@ fn build_unit(
 	if debug {
 		cl_lib := files.cranelift.clone()
 		if cl_lib == "" {
-			return error(
-				Error(
-					"the Cranelift library was not found; set MS_CRANELIFT or install ms1 under a prefix with lib/ms"
-				)
-			)
+			return error(Error(
+				"the Cranelift library was not found; set MS_CRANELIFT or install ms1 under a prefix with lib/ms"
+			))
 		}
 
 		if not multi {
@@ -805,13 +712,8 @@ fn build_unit(
 			use_cache := cache.mode != CacheMode.Off
 			key := if use_cache {
 				cranelift_object_key(
-					cache.compiler_id,
-					cl_lib,
-					triple,
-					mir,
-					unit.dwarf_dir,
-					unit.file_paths,
-					unit.file_sources,
+					cache.compiler_id, cl_lib, triple, mir, unit.dwarf_dir,
+					unit.file_paths, unit.file_sources
 				)
 			} else {
 				""
@@ -825,21 +727,13 @@ fn build_unit(
 					report_time_step(report, "object", mark)
 
 					linked := link_object_files(
-						[hit],
-						output,
-						lld_path,
-						extra_libs,
-						tuning,
+						[hit], output, lld_path, extra_libs, tuning
 					)
 					report_time_step(report, "link", mark)
 					if linked.is_ok() {
 						finish_link_manifest(
-							cache,
-							link_key,
-							mir.uses_runtime,
-							[key],
-							unit.mod_keys,
-							true,
+							cache, link_key, mir.uses_runtime, [key], unit.mod_keys,
+							true
 						)?
 					}
 					return linked
@@ -847,11 +741,7 @@ fn build_unit(
 			}
 
 			obj_res := emit_cranelift_object_with_debug(
-				cl_lib,
-				mir,
-				unit.dwarf_dir,
-				unit.file_paths,
-				unit.file_sources,
+				cl_lib, mir, unit.dwarf_dir, unit.file_paths, unit.file_sources
 			)
 			if obj_res.is_error() { return error(obj_res.err().clone()) }
 
@@ -868,11 +758,7 @@ fn build_unit(
 
 			if stored != null {
 				linked = link_object_files(
-					[stored.clone()],
-					output,
-					lld_path,
-					extra_libs,
-					tuning,
+					[stored.clone()], output, lld_path, extra_libs, tuning
 				)
 			} else {
 				linked = link_objects(obj_bytes, output, lld_path, extra_libs, tuning)
@@ -881,12 +767,8 @@ fn build_unit(
 			report_time_step(report, "link", mark)
 			if linked.is_ok() and use_cache {
 				finish_link_manifest(
-					cache,
-					link_key,
-					mir.uses_runtime,
-					[key],
-					unit.mod_keys,
-					stored != null,
+					cache, link_key, mir.uses_runtime, [key], unit.mod_keys,
+					stored != null
 				)?
 			}
 			return linked
@@ -913,11 +795,7 @@ fn build_unit(
 		// Unit 0: `__ms_common`
 		ckey := if use_cache {
 			cranelift_common_key_indexed(
-				cgu_key_idx,
-				cache.compiler_id,
-				triple,
-				mir,
-				plan,
+				cgu_key_idx, cache.compiler_id, triple, mir, plan
 			)
 		} else {
 			""
@@ -989,15 +867,8 @@ fn build_unit(
 
 			k := if use_cache {
 				cranelift_cgu_key_indexed(
-					cgu_key_idx,
-					cache.compiler_id,
-					triple,
-					mir,
-					plan,
-					cgu,
-					unit.dwarf_dir,
-					unit.file_paths,
-					unit.file_sources,
+					cgu_key_idx, cache.compiler_id, triple, mir, plan, cgu,
+					unit.dwarf_dir, unit.file_paths, unit.file_sources
 				)
 			} else {
 				""
@@ -1023,13 +894,8 @@ fn build_unit(
 
 		if not miss_ci.is_empty() {
 			objs_res := compile_cl_cgu_misses(
-				cl_lib,
-				mir,
-				plan,
-				miss_ci,
-				unit.dwarf_dir,
-				unit.file_paths,
-				unit.file_sources,
+				cl_lib, mir, plan, miss_ci, unit.dwarf_dir, unit.file_paths,
+				unit.file_sources
 			)
 
 			if objs_res.is_error() {
@@ -1077,11 +943,7 @@ fn build_unit(
 		if mir.uses_runtime {
 			tkey := if use_cache {
 				tables_set_key_with_id(
-					cache.compiler_id,
-					cl_lib_id,
-					triple,
-					"cl",
-					cl_table_syms,
+					cache.compiler_id, cl_lib_id, triple, "cl", cl_table_syms
 				)
 			} else {
 				""
@@ -1147,12 +1009,8 @@ fn build_unit(
 		report_time_step(report, "link", mark)
 		if linked.is_ok() and use_cache {
 			finish_link_manifest(
-				cache,
-				link_key,
-				mir.uses_runtime,
-				active_keys,
-				unit.mod_keys,
-				tmp_objs.is_empty(),
+				cache, link_key, mir.uses_runtime, active_keys, unit.mod_keys,
+				tmp_objs.is_empty()
 			)?
 		}
 		return linked
@@ -1160,11 +1018,9 @@ fn build_unit(
 
 	llvm_lib := files.llvm.clone()
 	if llvm_lib == "" {
-		return error(
-			Error(
-				"the LLVM library was not found; set MS_LLVM, run ms1 from <prefix>/bin with <prefix>/lib/ms beside it, or build it with `make ms1` and run it from the repository"
-			)
-		)
+		return error(Error(
+			"the LLVM library was not found; set MS_LLVM, run ms1 from <prefix>/bin with <prefix>/lib/ms beside it, or build it with `make ms1` and run it from the repository"
+		))
 	}
 
 	if not multi {
@@ -1190,12 +1046,7 @@ fn build_unit(
 				report_time_step(report, "link", mark)
 				if linked.is_ok() {
 					finish_link_manifest(
-						cache,
-						link_key,
-						mir.uses_runtime,
-						[key],
-						unit.mod_keys,
-						true,
+						cache, link_key, mir.uses_runtime, [key], unit.mod_keys, true
 					)?
 				}
 				return linked
@@ -1218,11 +1069,7 @@ fn build_unit(
 
 		if stored != null {
 			linked = link_object_files(
-				[stored.clone()],
-				output,
-				lld_path,
-				extra_libs,
-				tuning,
+				[stored.clone()], output, lld_path, extra_libs, tuning
 			)
 		} else {
 			linked = link_objects(obj_bytes, output, lld_path, extra_libs, tuning)
@@ -1231,12 +1078,7 @@ fn build_unit(
 		report_time_step(report, "link", mark)
 		if linked.is_ok() and use_cache {
 			finish_link_manifest(
-				cache,
-				link_key,
-				mir.uses_runtime,
-				[key],
-				unit.mod_keys,
-				stored != null,
+				cache, link_key, mir.uses_runtime, [key], unit.mod_keys, stored != null
 			)?
 		}
 		return linked
@@ -1271,14 +1113,8 @@ fn build_unit(
 	if n_cgus > 0 {
 		ckey := if use_cache {
 			llvm_common_key_indexed(
-				cgu_key_idx,
-				cache.compiler_id,
-				llvm_lib_id,
-				triple,
-				"default<O3>",
-				3,
-				mir,
-				plan,
+				cgu_key_idx, cache.compiler_id, llvm_lib_id, triple, "default<O3>", 3,
+				mir, plan
 			)
 		} else {
 			""
@@ -1303,15 +1139,8 @@ fn build_unit(
 	for ci in 1..n_cgus {
 		k := if use_cache {
 			llvm_cgu_key_indexed(
-				cgu_key_idx,
-				cache.compiler_id,
-				llvm_lib_id,
-				triple,
-				"default<O3>",
-				3,
-				mir,
-				plan,
-				plan.cgus[ci],
+				cgu_key_idx, cache.compiler_id, llvm_lib_id, triple, "default<O3>", 3,
+				mir, plan, plan.cgus[ci]
 			)
 		} else {
 			""
@@ -1333,11 +1162,7 @@ fn build_unit(
 	if dbg_on {
 		tkey := if use_cache {
 			tables_set_key_with_id(
-				cache.compiler_id,
-				llvm_lib_id,
-				triple,
-				"llvm",
-				table_syms,
+				cache.compiler_id, llvm_lib_id, triple, "llvm", table_syms
 			)
 		} else {
 			""
@@ -1475,12 +1300,7 @@ fn build_unit(
 	report_time_step(report, "link", mark)
 	if linked.is_ok() and use_cache {
 		finish_link_manifest(
-			cache,
-			link_key,
-			mir.uses_runtime,
-			keys,
-			unit.mod_keys,
-			tmp_objs.is_empty(),
+			cache, link_key, mir.uses_runtime, keys, unit.mod_keys, tmp_objs.is_empty()
 		)?
 	}
 	return linked
@@ -1492,28 +1312,19 @@ type LlvmMissItem {
 }
 
 fn emit_llvm_worker_batch(
-	shared LlvmCguShared,
-	mir MirModule,
-	positions List[Int],
-	cgus List[MirCgu],
+	shared LlvmCguShared, mir MirModule, positions List[Int], cgus List[MirCgu]
 ) List[LlvmMissItem] {
 	var out = List[LlvmMissItem](reserve: positions.length())
 	for k in 0..positions.length() {
-		out.append(
-			LlvmMissItem(
-				pos: positions[k],
-				ir: emit_llvm_worker_cgu_ir(shared, mir, cgus[k]),
-			)
-		)
+		out.append(LlvmMissItem(
+			pos: positions[k], ir: emit_llvm_worker_cgu_ir(shared, mir, cgus[k])
+		))
 	}
 	return out
 }
 
 fn emit_llvm_worker_misses(
-	shared LlvmCguShared,
-	mir MirModule,
-	plan MirCguPlan,
-	miss_ci List[Int],
+	shared LlvmCguShared, mir MirModule, plan MirCguPlan, miss_ci List[Int]
 ) List[String]! {
 	n := miss_ci.length()
 	m_res := metrics()
@@ -1555,10 +1366,7 @@ fn emit_llvm_worker_misses(
 			promise(
 				() => ok(
 					emit_llvm_worker_batch(
-						shared_c,
-						mir_c,
-						w_pos,
-						w_cgus,
+						shared_c, mir_c, w_pos, w_cgus
 					)
 				)
 			)
@@ -1570,9 +1378,7 @@ fn emit_llvm_worker_misses(
 
 	while local_i < n {
 		results[local_i] = emit_llvm_worker_cgu_ir(
-			shared,
-			mir,
-			plan.cgus[miss_ci[local_i]],
+			shared, mir, plan.cgus[miss_ci[local_i]]
 		)
 		local_i += workers
 	}
@@ -1595,26 +1401,14 @@ type ClMissItem {
 }
 
 fn compile_cl_cgu_worker_batch(
-	cl_lib String,
-	mir MirModule,
-	plan MirCguPlan,
-	positions,
-	cgu_indices List[Int],
-	dwarf_dir String,
-	file_paths,
-	file_sources List[String],
+	cl_lib String, mir MirModule, plan MirCguPlan, positions, cgu_indices List[Int],
+	dwarf_dir String, file_paths, file_sources List[String]
 ) List[ClMissItem]! {
 	var out = List[ClMissItem]()
 
 	for k in 0..positions.length() {
 		obj := emit_cl_cgu(
-			cl_lib,
-			mir,
-			plan,
-			cgu_indices[k],
-			dwarf_dir,
-			file_paths,
-			file_sources,
+			cl_lib, mir, plan, cgu_indices[k], dwarf_dir, file_paths, file_sources
 		)?
 		out.append(ClMissItem(pos: positions[k], obj: obj))
 	}
@@ -1623,13 +1417,8 @@ fn compile_cl_cgu_worker_batch(
 }
 
 fn compile_cl_cgu_misses(
-	cl_lib String,
-	mir MirModule,
-	plan MirCguPlan,
-	miss_ci List[Int],
-	dwarf_dir String,
-	file_paths,
-	file_sources List[String],
+	cl_lib String, mir MirModule, plan MirCguPlan, miss_ci List[Int], dwarf_dir String,
+	file_paths, file_sources List[String]
 ) List[Bytes]! {
 	n := miss_ci.length()
 	m_res := metrics()
@@ -1643,13 +1432,7 @@ fn compile_cl_cgu_misses(
 
 		for ci in miss_ci {
 			obj := emit_cl_cgu(
-				cl_lib,
-				mir,
-				plan,
-				ci,
-				dwarf_dir,
-				file_paths,
-				file_sources,
+				cl_lib, mir, plan, ci, dwarf_dir, file_paths, file_sources
 			)?
 			out.append(obj)
 		}
@@ -1681,20 +1464,11 @@ fn compile_cl_cgu_misses(
 		ddir_c := dwarf_dir.clone()
 		fp_c := file_paths.clone()
 		fs_c := file_sources.clone()
-		tasks.append(
-			promise(
-				() => compile_cl_cgu_worker_batch(
-					lib_c,
-					mir_c,
-					plan_c,
-					w_pos,
-					w_ci,
-					ddir_c,
-					fp_c,
-					fs_c,
-				)
+		tasks.append(promise(
+			() => compile_cl_cgu_worker_batch(
+				lib_c, mir_c, plan_c, w_pos, w_ci, ddir_c, fp_c, fs_c
 			)
-		)
+		))
 	}
 
 	var results = (0..n).map(_i => Bytes())
@@ -1900,11 +1674,7 @@ fn cmd_build(options BuildOptions) Int {
 
 	if options.emit != "" {
 		return compile_to_object(
-			options.file,
-			options.opt,
-			options.emit,
-			options.tests,
-			options.output,
+			options.file, options.opt, options.emit, options.tests, options.output
 		)
 	}
 
@@ -1926,29 +1696,22 @@ fn cmd_build(options BuildOptions) Int {
 
 	if options.json {
 		res := build_file_json(
-			options.file,
-			out_path,
-			level,
-			link_inputs(options.file, options.link, options.static),
+			options.file, out_path, level,
+			link_inputs(options.file, options.link, options.static)
 		)
 		failed := res.compile_failed
 		if failed != null {
 			return say_build_json(
-				options,
-				absolute,
-				level,
-				"compile_error",
-				render_input(failed, true, false).diagnostics.clone(),
+				options, absolute, level, "compile_error",
+				render_input(failed, true, false).diagnostics.clone()
 			)
 		}
 
 		built = res.built
 	} else {
 		built = build_file(
-			options.file,
-			out_path,
-			level,
-			link_inputs(options.file, options.link, options.static),
+			options.file, out_path, level,
+			link_inputs(options.file, options.link, options.static)
 		)
 	}
 
@@ -1964,11 +1727,7 @@ fn cmd_build(options BuildOptions) Int {
 		reason := if failure.is_empty() { "" } else { "build_error" }
 		if not failure.is_empty() { note(failure) }
 		return say_build_json(
-			options,
-			absolute,
-			level,
-			reason,
-			build_problems(options.file, failure),
+			options, absolute, level, reason, build_problems(options.file, failure)
 		)
 	}
 
@@ -1984,14 +1743,10 @@ fn cmd_build(options BuildOptions) Int {
 // The diagnostics of a build that failed with `message`, none for one that did not.
 fn build_problems(file, message String) List[JsonDiag] {
 	if message.is_empty() { return [] }
-	return [
-		JsonDiag(
-			"MSN001",
-			"build",
-			message.clone(),
-			JsonPos(json_file_name(absolute_path(file)), 1, 1, 0),
-		)
-	]
+	return [JsonDiag(
+		"MSN001", "build", message.clone(),
+		JsonPos(json_file_name(absolute_path(file)), 1, 1, 0)
+	)]
 }
 
 // The directory of the file or manifest a test run was asked for.
@@ -2008,11 +1763,7 @@ fn project_root(file String) String {
 
 // The path made absolute against the working directory.
 fn absolute_path(path String) String {
-	if path.starts_with(
-		"/"
-	) or path.contains(
-		":"
-	) { return path.clone() }
+	if path.starts_with("/") or path.contains(":") { return path.clone() }
 
 	here := working_directory().get_or(".")
 	return normalize(join([here, path.clone()]))
@@ -2041,71 +1792,48 @@ fn artifact_state(path String, built Bool) String {
 // The `ms build --json` document: the artifact inventory, or the reason the build
 // failed.
 fn say_build_json(
-	options BuildOptions,
-	output,
-	level,
-	reason String,
-	diagnostics List[JsonDiag],
+	options BuildOptions, output, level, reason String, diagnostics List[JsonDiag]
 ) Int {
 	root := project_root(options.file)
 	done := reason.is_empty()
-	print(
-		render_build(
-			BuildDocument(
-				1,
-				"build",
-				build_type_name(level),
-				root,
-				output.clone(),
-				done,
-				if done { 0 } else { 1 },
-				[
-					BuildArtifact(
-						"executable",
-						output.clone(),
-						artifact_state(output, done),
-					),
-					BuildArtifact(
-						"build_metadata",
-						f"{output}.ms-build.json",
-						artifact_state(
-							f"{output}.ms-build.json",
-							done,
-						),
-					),
-				],
-				"",
-				diagnostics.clone(),
-				if done { null } else { reason.clone() },
-			)
-		)
-	)
+	print(render_build(BuildDocument(
+		1,
+		"build",
+		build_type_name(level),
+		root,
+		output.clone(),
+		done,
+		if done { 0 } else { 1 },
+		[
+			BuildArtifact(
+				"executable", output.clone(), artifact_state(output, done)
+			),
+			BuildArtifact(
+				"build_metadata", f"{output}.ms-build.json",
+				artifact_state(f"{output}.ms-build.json", done)
+			),
+		],
+		"",
+		diagnostics.clone(),
+		if done {
+			null
+		} else {
+			reason.clone()
+		}
+	)))
 	return if done { 0 } else { 1 }
 }
 
 // The `ms run --json` document; `reason` is empty for a program that ran.
 fn say_run_json(
-	file String,
-	code Int,
-	out,
-	err,
-	reason String,
-	diagnostics List[JsonDiag],
-	fault JsonValue? = null,
+	file String, code Int, out, err, reason String, diagnostics List[JsonDiag],
+	fault JsonValue? = null
 ) Int {
 	root := project_root(file)
-	document := render_run(
-		RunDocument(
-			1,
-			root,
-			code,
-			out.clone(),
-			err.clone(),
-			diagnostics.clone(),
-			if reason.is_empty() { null } else { reason.clone() },
-			fault.clone(),
-		)
-	)
+	document := render_run(RunDocument(
+		1, root, code, out.clone(), err.clone(), diagnostics.clone(),
+		if reason.is_empty() { null } else { reason.clone() }, fault.clone()
+	))
 
 	// Flushed before returning: an exit status of 134 would otherwise drop what is
 	// still queued.
@@ -2154,42 +1882,30 @@ fn cmd_run_inner(options RunFlags) Int {
 
 	if options.json {
 		res := build_file_json(
-			options.file,
-			bin,
-			level,
-			link_inputs(options.file, options.link, options.static),
+			options.file, bin, level,
+			link_inputs(options.file, options.link, options.static)
 		)
 		failed := res.compile_failed
 		if failed != null {
 			return say_run_json(
-				options.file,
-				1,
-				"",
-				"",
-				"compile_error",
-				render_input(failed, true, false).diagnostics.clone(),
+				options.file, 1, "", "", "compile_error",
+				render_input(failed, true, false).diagnostics.clone()
 			)
 		}
 
 		built = res.built
 	} else {
 		built = build_file(
-			options.file,
-			bin,
-			level,
-			link_inputs(options.file, options.link, options.static),
+			options.file, bin, level,
+			link_inputs(options.file, options.link, options.static)
 		)
 	}
 
 	if built.is_error() {
 		if options.json {
 			return say_run_json(
-				options.file,
-				1,
-				"",
-				"",
-				"build_error",
-				build_problems(options.file, built.err().message),
+				options.file, 1, "", "", "build_error",
+				build_problems(options.file, built.err().message)
 			)
 		}
 
@@ -2202,9 +1918,7 @@ fn cmd_run_inner(options RunFlags) Int {
 			bin,
 			options.args.clone(),
 			SpawnOptions(
-				stdin: Stdio.Inherit,
-				stdout: Stdio.Inherit,
-				stderr: Stdio.Inherit,
+				stdin: Stdio.Inherit, stdout: Stdio.Inherit, stderr: Stdio.Inherit
 			),
 		)
 
@@ -2227,9 +1941,7 @@ fn cmd_run_inner(options RunFlags) Int {
 	// A program that faults leaves its record in the file this names.
 	record := join([folder.path.clone(), "fault"])
 	run_res := run(
-		bin,
-		options.args.clone(),
-		RunOptions(env: {"MS_FAULT_RECORD": record.clone()}),
+		bin, options.args.clone(), RunOptions(env: {"MS_FAULT_RECORD": record.clone()})
 	).wait()
 
 	if run_res.is_error() {
@@ -2240,40 +1952,31 @@ fn cmd_run_inner(options RunFlags) Int {
 	res := run_res.get()
 	left := read_file(record).wait()
 	return say_run_json(
-		options.file,
-		res.exit_code,
-		res.stdout.decode_utf8() or "",
-		res.stderr.decode_utf8() or "",
-		"",
-		[],
-		if left.is_ok() { read_fault_value(left.get()) } else { null },
+		options.file, res.exit_code, res.stdout.decode_utf8() or "",
+		res.stderr.decode_utf8() or "", "", [],
+		if left.is_ok() { read_fault_value(left.get()) } else { null }
 	)
 }
 
 fn build_type_flag(fallback String) Flag {
 	return Flag(
-		"build-type",
-		FlagKind.String,
-		default: fallback.clone(),
-		help: f"Debug (Cranelift), Release or MinSizeRel (LLVM); default {fallback}",
+		"build-type", FlagKind.String, default: fallback.clone(),
+		help: f"Debug (Cranelift), Release or MinSizeRel (LLVM); default {fallback}"
 	)
 }
 
 // `run` builds Debug, or Release when profiling, unless told otherwise.
 fn run_build_type_flag() Flag {
 	return Flag(
-		"build-type",
-		FlagKind.String,
-		default: "",
-		help: "Debug (Cranelift), Release or MinSizeRel (LLVM); default Debug",
+		"build-type", FlagKind.String, default: "",
+		help: "Debug (Cranelift), Release or MinSizeRel (LLVM); default Debug"
 	)
 }
 
 fn link_flag() Flag {
 	return Flag(
-		"link",
-		FlagKind.List,
-		help: "Object or static library defining extern symbols (repeatable)",
+		"link", FlagKind.List,
+		help: "Object or static library defining extern symbols (repeatable)"
 	)
 }
 
@@ -2287,9 +1990,8 @@ fn static_unsupported(static Bool) Bool {
 
 fn static_flag() Flag {
 	return Flag(
-		"static",
-		FlagKind.Bool,
-		help: "Linux: link a static musl executable instead of the system glibc",
+		"static", FlagKind.Bool,
+		help: "Linux: link a static musl executable instead of the system glibc"
 	)
 }
 
@@ -2308,24 +2010,19 @@ fn bench_flags() List[Flag] {
 		link_flag(),
 		static_flag(),
 		Flag(
-			"json",
-			FlagKind.Bool,
-			help: "Emit one versioned result with each bench's statistics",
+			"json", FlagKind.Bool,
+			help: "Emit one versioned result with each bench's statistics"
 		),
 		Flag(
-			"time",
-			help: "Target duration of one sample (default 100ms; at least 1ms)",
-			default: "",
+			"time", help: "Target duration of one sample (default 100ms; at least 1ms)",
+			default: ""
 		),
 		Flag(
-			"samples",
-			help: "Timed samples per bench (default 10)",
-			default: "",
+			"samples", help: "Timed samples per bench (default 10)", default: ""
 		),
 		Flag(
-			"iterations",
-			help: "Fixed iterations per sample; skips calibration",
-			default: "",
+			"iterations", help: "Fixed iterations per sample; skips calibration",
+			default: ""
 		),
 		Flag(
 			"ops",
@@ -2343,44 +2040,30 @@ fn bench_flags() List[Flag] {
 			default: "",
 		),
 		Flag(
-			"filter",
-			help: "Run only benches whose module::name contains text",
-			default: "",
+			"filter", help: "Run only benches whose module::name contains text",
+			default: ""
 		),
 		Flag(
-			"timeout",
-			help: "Fail a bench that runs longer (default 10m; 0 disables)",
-			default: "",
+			"timeout", help: "Fail a bench that runs longer (default 10m; 0 disables)",
+			default: ""
 		),
 		Flag(
-			"bench",
-			FlagKind.List,
-			help: "Select exact module::name (repeatable)",
+			"bench", FlagKind.List, help: "Select exact module::name (repeatable)"
 		),
 		Flag(
-			"match",
-			help: "Include names matching a regular expression",
-			default: "",
+			"match", help: "Include names matching a regular expression", default: ""
 		),
 		Flag(
-			"exclude",
-			help: "Exclude names matching a regular expression",
-			default: "",
+			"exclude", help: "Exclude names matching a regular expression", default: ""
 		),
 		Flag(
-			"list",
-			FlagKind.Bool,
-			help: "List selected benches without running them",
+			"list", FlagKind.Bool, help: "List selected benches without running them"
 		),
 		Flag(
-			"fail-fast",
-			FlagKind.Bool,
-			help: "Stop after the first failed bench",
+			"fail-fast", FlagKind.Bool, help: "Stop after the first failed bench"
 		),
 		Flag(
-			"repeat",
-			help: "Run the selected benches count times",
-			default: "",
+			"repeat", help: "Run the selected benches count times", default: ""
 		),
 	]
 }
@@ -2391,10 +2074,7 @@ fn file_arg() Arg {
 
 fn program_args() Arg {
 	return Arg(
-		"args",
-		help: "Arguments after -- for the program",
-		required: false,
-		rest: true,
+		"args", help: "Arguments after -- for the program", required: false, rest: true
 	)
 }
 
@@ -2426,19 +2106,15 @@ fn commands() Command {
 					link_flag(),
 					static_flag(),
 					Flag(
-						"json",
-						FlagKind.Bool,
-						help: "Emit one versioned build result and artifact inventory",
+						"json", FlagKind.Bool,
+						help: "Emit one versioned build result and artifact inventory"
 					),
 					Flag(
-						"opt",
-						FlagKind.Bool,
-						help: "With --emit, optimize first",
+						"opt", FlagKind.Bool, help: "With --emit, optimize first"
 					),
 					Flag(
-						"tests",
-						FlagKind.Bool,
-						help: "With --emit, emit the test executable",
+						"tests", FlagKind.Bool,
+						help: "With --emit, emit the test executable"
 					),
 					Flag(
 						"emit",
@@ -2464,9 +2140,8 @@ fn commands() Command {
 					link_flag(),
 					static_flag(),
 					Flag(
-						"json",
-						FlagKind.Bool,
-						help: "Capture output and emit one versioned result",
+						"json", FlagKind.Bool,
+						help: "Capture output and emit one versioned result"
 					),
 				],
 				args: [file_arg(), program_args()],
@@ -2480,69 +2155,57 @@ fn commands() Command {
 					link_flag(),
 					static_flag(),
 					Flag(
-						"json",
-						FlagKind.Bool,
-						help: "Emit a JSON report",
+						"json", FlagKind.Bool, help: "Emit a JSON report"
 					),
 					Flag(
 						"filter",
 						help: "Run only tests whose module::name contains text",
-						default: "",
+						default: ""
 					),
 					Flag(
 						"timeout",
 						help: "Fail a test that runs longer (default 60s; 0 disables)",
-						default: "",
+						default: ""
 					),
 					Flag(
-						"test",
-						FlagKind.List,
-						help: "Select exact module::name (repeatable)",
+						"test", FlagKind.List,
+						help: "Select exact module::name (repeatable)"
 					),
 					Flag(
-						"match",
-						help: "Include names matching a regular expression",
-						default: "",
+						"match", help: "Include names matching a regular expression",
+						default: ""
 					),
 					Flag(
-						"shuffle",
-						help: "Shuffle with a reproducible integer seed",
-						default: "",
+						"shuffle", help: "Shuffle with a reproducible integer seed",
+						default: ""
 					),
 					Flag(
-						"fail-fast",
-						FlagKind.Bool,
-						help: "Stop after the first failed test",
+						"fail-fast", FlagKind.Bool,
+						help: "Stop after the first failed test"
 					),
 					Flag(
-						"exclude",
-						help: "Exclude names matching a regular expression",
-						default: "",
+						"exclude", help: "Exclude names matching a regular expression",
+						default: ""
 					),
 					Flag(
-						"list",
-						FlagKind.Bool,
-						help: "List selected tests without running them",
+						"list", FlagKind.Bool,
+						help: "List selected tests without running them"
 					),
 					Flag(
-						"verbose",
-						FlagKind.Bool,
-						help: "Print a RUN and PASS line for every test",
+						"verbose", FlagKind.Bool,
+						help: "Print a RUN and PASS line for every test"
 					),
 					Flag(
-						"repeat",
-						help: "Run the selected tests count times",
-						default: "",
+						"repeat", help: "Run the selected tests count times",
+						default: ""
 					),
 					Flag(
-						"runs",
-						help: "Cases per property test (default 100)",
-						default: "",
+						"runs", help: "Cases per property test (default 100)",
+						default: ""
 					),
 					Flag(
-						"seed",
-						help: "Start property tests at this integer seed",
-						default: "",
+						"seed", help: "Start property tests at this integer seed",
+						default: ""
 					),
 					Flag(
 						"fuzz",
@@ -2554,23 +2217,18 @@ fn commands() Command {
 				run: o => ok(cmd_test(o)),
 			),
 			command[BenchOptions](
-				name: "bench",
-				about: "Build and run bench blocks",
-				flags: bench_flags(),
-				args: [file_arg(), program_args()],
-				run: o => ok(cmd_bench(o)),
+				name: "bench", about: "Build and run bench blocks",
+				flags: bench_flags(), args: [file_arg(), program_args()],
+				run: o => ok(cmd_bench(o))
 			),
 			command[FileOptions](
-				name: "load",
-				about: "Load a project and print module counts",
-				args: [file_arg()],
-				run: o => ok(cmd_load(o.file)),
+				name: "load", about: "Load a project and print module counts",
+				args: [file_arg()], run: o => ok(cmd_load(o.file))
 			),
 			command[DirectoryOptions](
-				name: "parse-dir",
-				about: "Parse every .ms file under a directory",
+				name: "parse-dir", about: "Parse every .ms file under a directory",
 				args: [Arg("directory", help: "The directory")],
-				run: o => ok(parse_dir(o.directory)),
+				run: o => ok(parse_dir(o.directory))
 			),
 		],
 	)
@@ -2678,9 +2336,7 @@ fn cmd_test(given TestOptions) Int {
 			print(
 				compile_failed_report(
 					render_input(
-						checked,
-						true,
-						false,
+						checked, true, false
 					).diagnostics.clone()
 				).json(graph.source_root, 1, 1)
 			)
@@ -2698,9 +2354,7 @@ fn cmd_test(given TestOptions) Int {
 		if options.json {
 			print(
 				unknown_test_report(picked.err().message).json(
-					graph.source_root,
-					0,
-					1,
+					graph.source_root, 0, 1
 				)
 			)
 		}
@@ -2722,10 +2376,8 @@ fn cmd_test(given TestOptions) Int {
 	}
 
 	filtered := not (
-		options.filter.is_empty()
-		and options.test.is_empty()
-		and options.match.is_empty()
-		and options.exclude.is_empty()
+		options.filter.is_empty() and options.test.is_empty()
+		and options.match.is_empty() and options.exclude.is_empty()
 	)
 
 	if selected.is_empty() and filtered {
@@ -2753,9 +2405,7 @@ fn cmd_test(given TestOptions) Int {
 	}
 
 	environment := test_environment(
-		options,
-		selected.length() < names.length(),
-		selected,
+		options, selected.length() < names.length(), selected
 	)
 
 	if environment.is_error() {
@@ -2793,12 +2443,8 @@ fn cmd_test(given TestOptions) Int {
 	bin := f"{folder.path}/tests"
 	records := f"{folder.path}/results"
 	built := build_hir(
-		hir,
-		options.file,
-		bin,
-		level,
-		link_inputs(options.file, options.link, options.static),
-		own: test_own,
+		hir, options.file, bin, level,
+		link_inputs(options.file, options.link, options.static), own: test_own
 	)
 
 	if built.is_error() {
@@ -2829,12 +2475,8 @@ fn cmd_test(given TestOptions) Int {
 			decode_test_records(recorded.get())
 		}
 		report := report_tests(
-			names,
-			selected,
-			run_text,
-			res.stdout.decode_utf8() or "",
-			options.verbose,
-			options.fail_fast,
+			names, selected, run_text, res.stdout.decode_utf8() or "", options.verbose,
+			options.fail_fast
 		)
 		exit_c := if report.failed == 0 and res.exit_code == 0 { 0 } else { 1 }
 		if exit_c != 0 { status = exit_c }
@@ -2929,24 +2571,12 @@ fn cmd_bench(options BenchOptions) Int {
 	hir := unit.hir.clone()
 	names := hir.test_names.clone()
 	var report = BenchReport(
-		rows: [],
-		available: names.length(),
-		repeat: 1,
-		exit_code: 1,
-		nanos: 0,
-		source_root: root.clone(),
-		reason: "",
-		output: "",
-		listed: false,
-		completed: false,
+		rows: [], available: names.length(), repeat: 1, exit_code: 1, nanos: 0,
+		source_root: root.clone(), reason: "", output: "", listed: false,
+		completed: false
 	)
 	picked := select_names(
-		names,
-		options.bench,
-		options.filter,
-		options.match,
-		options.exclude,
-		"bench",
+		names, options.bench, options.filter, options.match, options.exclude, "bench"
 	)
 
 	if picked.is_error() {
@@ -2961,10 +2591,8 @@ fn cmd_bench(options BenchOptions) Int {
 
 	selected := picked.get()
 	filtered := not (
-		options.filter.is_empty()
-		and options.bench.is_empty()
-		and options.match.is_empty()
-		and options.exclude.is_empty()
+		options.filter.is_empty() and options.bench.is_empty()
+		and options.match.is_empty() and options.exclude.is_empty()
 	)
 	repeat := if options.list or options.repeat.is_empty() { 1 } else { options.repeat.parse_int() or 1 }
 	report.repeat = repeat
@@ -2982,12 +2610,7 @@ fn cmd_bench(options BenchOptions) Int {
 		out = selected.map(k => f"{names[k]}\n").join("")
 		report.rows = (0..selected.length()).map(
 			i => BenchRun(
-				i,
-				0,
-				names[selected[i]].clone(),
-				"not_run",
-				null,
-				null,
+				i, 0, names[selected[i]].clone(), "not_run", null, null
 			)
 		)
 		report.reason = "listed"
@@ -3014,12 +2637,8 @@ fn cmd_bench(options BenchOptions) Int {
 	program.count_ops = options.ops
 
 	built := build_unit(
-		program,
-		options.file,
-		bin,
-		level,
-		link_inputs(options.file, options.link, options.static),
-		"",
+		program, options.file, bin, level,
+		link_inputs(options.file, options.link, options.static), ""
 	)
 	if built.is_error() {
 		return failed_bench_early(options, root, "build", built.err().message)
@@ -3032,16 +2651,10 @@ fn cmd_bench(options BenchOptions) Int {
 	for round in 0..repeat {
 		for planned in selected {
 			if stopped {
-				report.rows.append(
-					BenchRun(
-						report.rows.length(),
-						0,
-						names[planned].clone(),
-						"not_run",
-						null,
-						null,
-					)
-				)
+				report.rows.append(BenchRun(
+					report.rows.length(), 0, names[planned].clone(), "not_run", null,
+					null
+				))
 				continue
 			}
 
@@ -3049,11 +2662,7 @@ fn cmd_bench(options BenchOptions) Int {
 
 			began := monotonic()
 			outcome := run_one_bench(
-				options,
-				bin,
-				folder.path,
-				planned,
-				report.rows.length(),
+				options, bin, folder.path, planned, report.rows.length()
 			)
 			nanos := monotonic().difference(began).nanos
 			index := report.rows.length()
@@ -3061,33 +2670,18 @@ fn cmd_bench(options BenchOptions) Int {
 			if outcome.measured {
 				stats := outcome.stats or panic("a measured bench has statistics")
 				say_line(
-					options,
-					out,
-					f"BENCH {names[planned]}: {describe_stats(stats)}\n",
+					options, out, f"BENCH {names[planned]}: {describe_stats(stats)}\n"
 				)
-				report.rows.append(
-					BenchRun(
-						index,
-						nanos,
-						names[planned].clone(),
-						"passed",
-						null,
-						stats.clone(),
-					)
-				)
+				report.rows.append(BenchRun(
+					index, nanos, names[planned].clone(), "passed", null, stats.clone()
+				))
 			} else {
 				failed += 1
 				say_line(options, out, f"FAIL {names[planned]}: {outcome.message}\n")
-				report.rows.append(
-					BenchRun(
-						index,
-						nanos,
-						names[planned].clone(),
-						"failed",
-						outcome.message.clone(),
-						null,
-					)
-				)
+				report.rows.append(BenchRun(
+					index, nanos, names[planned].clone(), "failed",
+					outcome.message.clone(), null
+				))
 
 				if options.fail_fast {
 					report.reason = "fail_fast"
@@ -3129,17 +2723,9 @@ fn failed_bench_check(options BenchOptions, checked CheckedInput, root String) I
 
 	print(
 		BenchReport(
-			rows: [],
-			available: 0,
-			repeat: 0,
-			exit_code: 1,
-			nanos: 0,
-			source_root: root.clone(),
-			reason: "compile_error",
-			output: "",
-			listed: false,
-			completed: false,
-			problems: report.diagnostics.clone(),
+			rows: [], available: 0, repeat: 0, exit_code: 1, nanos: 0,
+			source_root: root.clone(), reason: "compile_error", output: "",
+			listed: false, completed: false, problems: report.diagnostics.clone()
 		).json()
 	)
 	return 1
@@ -3152,23 +2738,10 @@ fn failed_bench_early(options BenchOptions, root, phase, message String) Int {
 	if options.json {
 		print(
 			BenchReport(
-				rows: [],
-				available: 0,
-				repeat: 0,
-				exit_code: 1,
-				nanos: 0,
-				source_root: root.clone(),
-				reason: f"{phase}_error",
-				output: "",
-				listed: false,
-				completed: false,
-				problems: [
-					unknown_bench_problem(
-						message,
-						phase,
-						options.file,
-					)
-				],
+				rows: [], available: 0, repeat: 0, exit_code: 1, nanos: 0,
+				source_root: root.clone(), reason: f"{phase}_error", output: "",
+				listed: false, completed: false,
+				problems: [unknown_bench_problem(message, phase, options.file)]
 			).json()
 		)
 	}
@@ -3201,11 +2774,7 @@ fn say_bench(options BenchOptions, report BenchReport, text String, status Int) 
 
 // Runs bench `planned` in its own process, which reports only its own statistics.
 fn run_one_bench(
-	options BenchOptions,
-	bin,
-	folder String,
-	planned,
-	round Int,
+	options BenchOptions, bin, folder String, planned, round Int
 ) BenchOutcome {
 	records := f"{folder}/bench-results-{round}"
 	var env = Map[String, String]()
@@ -3213,8 +2782,7 @@ fn run_one_bench(
 	env.add("MS_TEST_RESULTS", records.clone())
 	if not options.time.is_empty() {
 		env.add(
-			"MS_BENCH_TIME_MS",
-			f"{parse_duration(options.time).get().nanos / 1000000}",
+			"MS_BENCH_TIME_MS", f"{parse_duration(options.time).get().nanos / 1000000}"
 		)
 	}
 	if not options.samples.is_empty() {
@@ -3241,13 +2809,8 @@ fn run_one_bench(
 	}
 	limit Duration? := if limit_nanos > 0 { nanoseconds(limit_nanos) } else { null }
 	ran := run(
-		bin,
-		options.args.clone(),
-		RunOptions(
-			cwd: working_directory_of(options.file),
-			env: env,
-			timeout: limit,
-		),
+		bin, options.args.clone(),
+		RunOptions(cwd: working_directory_of(options.file), env: env, timeout: limit)
 	).wait()
 
 	if ran.is_error() {
@@ -3271,9 +2834,7 @@ fn run_one_bench(
 			f"test process exited with status {res.exit_code}"
 		}
 		return BenchOutcome(
-			false,
-			if problem.is_empty() { why } else { problem.clone() },
-			null,
+			false, if problem.is_empty() { why } else { problem.clone() }, null
 		)
 	}
 

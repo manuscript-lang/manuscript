@@ -11,7 +11,7 @@ fn run() Result[Void, Error] {
 	path := ok_or(arguments().first(), Error("invalid input", kind: "EINVAL"))?
 	text := ok_or(
 		read_file(path, max_bytes: 1048576).wait()?.decode_utf8(),
-		Error("invalid data", kind: "EBADMSG"),
+		Error("invalid data", kind: "EBADMSG")
 	)?
 	stdout().write(text)?
 	return stdout().flush()

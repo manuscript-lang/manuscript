@@ -13,27 +13,17 @@ BENCH_STUB String := "export fn keep[T](value T) Void {\n\treturn\n}\nexport fn 
 
 fn module(id UInt32, path, source String, stdlib Bool) Module {
 	return Module(
-		id: id,
-		path: path.clone(),
-		source: source.clone(),
-		ast: parse(id, source),
-		deps: [],
-		spec_to_dep: Map[String, UInt32](),
-		is_stdlib: stdlib,
+		id: id, path: path.clone(), source: source.clone(), ast: parse(id, source),
+		deps: [], spec_to_dep: Map[String, UInt32](), is_stdlib: stdlib
 	)
 }
 
 fn graph_of(src String) ProjectGraph {
 	return ProjectGraph(
 		modules: [
-			module(
-				0,
-				"@std/internal/test_runner.ms",
-				TEST_RUNNER_STUB,
-				true,
-			),
+			module(0, "@std/internal/test_runner.ms", TEST_RUNNER_STUB, true),
 			module(1, "@std/test/bench.ms", BENCH_STUB, true),
-			module(2, "sample_bench.ms", src, false),
+			module(2, "sample_bench.ms", src, false)
 		],
 		topo_order: [0, 1, 2],
 		path_to_id: Map[String, UInt32](),

@@ -305,8 +305,7 @@ type Cx {
 }
 
 fn Cx.mul(o Cx) Cx => Cx(
-	re: self.re * o.re - self.im * o.im,
-	im: self.re * o.im + self.im * o.re,
+	re: self.re * o.re - self.im * o.im, im: self.re * o.im + self.im * o.re
 )
 
 fn Cx.add(o Cx) Cx => Cx(re: self.re + o.re, im: self.im + o.im)
@@ -320,7 +319,7 @@ fn mandel(n Int) Int {
 		for x in 0..n {
 			c := Cx(
 				re: 3.0 * x.to_float() / n.to_float() - 2.0,
-				im: 2.0 * y.to_float() / n.to_float() - 1.0,
+				im: 2.0 * y.to_float() / n.to_float() - 1.0
 			)
 			var z = Cx(re: 0.0, im: 0.0)
 			var i = 0
@@ -506,9 +505,7 @@ fn stencil(n, iters Int) Int {
 		for y in 1..(n - 1) {
 			for x in 1..(n - 1) {
 				v := (
-					a[y * n + x - 1]
-					+ a[y * n + x + 1]
-					+ a[(y - 1) * n + x]
+					a[y * n + x - 1] + a[y * n + x + 1] + a[(y - 1) * n + x]
 					+ a[(y + 1) * n + x]
 				)
 				b.set(y * n + x, v % 1009)
@@ -544,7 +541,7 @@ fn main() Int {
 				Body(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0),
 				Body(0.0, 2.0, 0.0, 1.0, 0.0, 0.0, 1.0),
 				Body(0.0, 0.0, 3.0, 0.0, 0.0, 1.0, 1.0),
-				Body(4.0, 4.0, 0.0, 0.0, 0.0, 0.0, 0.5),
+				Body(4.0, 4.0, 0.0, 0.0, 0.0, 0.0, 0.5)
 			]
 			return (advance(bodies, 200000) * 1000.0).truncate_to_int() or 0
 		}

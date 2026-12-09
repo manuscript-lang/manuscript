@@ -39,8 +39,7 @@ import (
 
 fn lay_optional_dot(nodes List[LayNode], index Int) Bool {
 	return (
-		nodes[index].tok.kind == TK_DOT
-		and index > 0
+		nodes[index].tok.kind == TK_DOT and index > 0
 		and nodes[index - 1].tok.kind == TK_QUESTION
 	)
 }
@@ -113,8 +112,7 @@ fn lay_split(nodes List[LayNode], sep UInt8) List[List[LayNode]] {
 		node := nodes[i]
 
 		if (
-			node.group != null
-			or not lay_sep_matches(node.tok.kind, sep)
+			node.group != null or not lay_sep_matches(node.tok.kind, sep)
 			or lay_optional_dot(nodes, i)
 		) {
 			i += 1
@@ -126,8 +124,7 @@ fn lay_split(nodes List[LayNode], sep UInt8) List[List[LayNode]] {
 		if sep == TK_COMMA {
 			end += 1
 			while (
-				end < n
-				and nodes[end].tok.kind == FTK_COMMENT
+				end < n and nodes[end].tok.kind == FTK_COMMENT
 				and nodes[end].tok.line == node.tok.line
 			) {
 				end += 1
@@ -311,8 +308,7 @@ fn lay_following_width(l Layout, nodes List[LayNode], from Int, clause Bool) Int
 	while i < nodes.length() {
 		next := nodes[i]
 		if (
-			next.tok.kind == TK_NEWLINE
-			or next.tok.kind == FTK_COMMENT
+			next.tok.kind == TK_NEWLINE or next.tok.kind == FTK_COMMENT
 			or (clause and next.tok.kind == TK_COLON)
 		) {
 			break
@@ -435,12 +431,8 @@ fn lay_item(l Layout, nodes List[LayNode], indent Int) String {
 }
 
 fn lay_group_items(
-	l Layout,
-	g LayGroup,
-	nodes List[LayNode],
-	parts List[List[LayNode]],
-	trailing_in Bool,
-	indent Int,
+	l Layout, g LayGroup, nodes List[LayNode], parts List[List[LayNode]],
+	trailing_in Bool, indent Int
 ) String {
 	var trailing = trailing_in
 	var ni = 0
@@ -521,11 +513,7 @@ export fn lay_group(l Layout, gid, indent, column, following Int) String {
 
 	if not force {
 		trial := lay_sequence(
-			l,
-			nodes,
-			indent,
-			column + (g.open.hi.to_int() - g.open.lo.to_int()),
-			false,
+			l, nodes, indent, column + (g.open.hi.to_int() - g.open.lo.to_int()), false
 		)
 		if not trial.contains("\n") {
 			return open_text + trial + close_text
@@ -545,8 +533,7 @@ export fn lay_group(l Layout, gid, indent, column, following Int) String {
 	out.append(open_text)
 
 	if (
-		not nodes.is_empty()
-		and nodes[0].tok.kind == FTK_COMMENT
+		not nodes.is_empty() and nodes[0].tok.kind == FTK_COMMENT
 		and nodes[0].tok.line == g.open.line
 	) {
 		out.append("  ")
@@ -560,8 +547,7 @@ export fn lay_group(l Layout, gid, indent, column, following Int) String {
 	}
 
 	trailing := (
-		comma_separated
-		and (g.items or g.parameters or g.is_list)
+		comma_separated and (g.items or g.parameters or g.is_list)
 		and (g.open.kind == TK_LPAREN or g.open.kind == TK_LBRACKET)
 	)
 	out.append(lay_group_items(l, g, nodes, parts, trailing, indent))
@@ -587,11 +573,7 @@ fn measure_tail_indent(text String, cur_indent Int) Int {
 }
 
 fn lay_sequence(
-	l Layout,
-	nodes List[LayNode],
-	indent,
-	start_col Int,
-	prefix Bool,
+	l Layout, nodes List[LayNode], indent, start_col Int, prefix Bool
 ) String {
 	var out = List[String]()
 	var empty = true
@@ -632,10 +614,7 @@ fn lay_sequence(
 			pending = true
 		}
 		if (
-			not empty
-			and not pending
-			and not suite
-			and last_line != 0
+			not empty and not pending and not suite and last_line != 0
 			and last_line != node.tok.line
 		) {
 			first_indent = lay_line_indent(l, node.tok.line)
@@ -651,8 +630,7 @@ fn lay_sequence(
 
 				while ln < node.tok.line.to_int() {
 					if (
-						ln >= 1
-						and ln <= l.lines.length()
+						ln >= 1 and ln <= l.lines.length()
 						and fmt_is_blank(l.lines[ln - 1])
 					) {
 						out.append("\n")
@@ -709,10 +687,7 @@ fn lay_sequence(
 }
 
 export fn lay_is_import_clauses(
-	l Layout,
-	nodes List[LayNode],
-	index Int,
-	g LayGroup,
+	l Layout, nodes List[LayNode], index Int, g LayGroup
 ) Bool {
 	if g.open.kind != TK_LPAREN or index < 1 or nodes[index - 1].tok.kind != TK_IMPORT {
 		return false
@@ -732,18 +707,13 @@ export fn lay_is_import_clauses(
 }
 
 export fn lay_group_following(
-	l Layout,
-	text String,
-	nodes List[LayNode],
-	index Int,
-	g LayGroup,
+	l Layout, text String, nodes List[LayNode], index Int, g LayGroup
 ) Int {
 	if g.open.kind != TK_LPAREN {
 		return 0
 	}
 	if (
-		index >= 2
-		and nodes[index - 1].tok.kind == TK_IDENT
+		index >= 2 and nodes[index - 1].tok.kind == TK_IDENT
 		and nodes[index - 2].tok.kind == TK_DOT
 	) {
 		return lay_following_width(l, nodes, index + 1, true)

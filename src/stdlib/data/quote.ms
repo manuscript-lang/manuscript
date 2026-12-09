@@ -18,9 +18,7 @@ export fn quote_text(text String, escape_c1, html_safe Bool = false) String {
 			or b == 127
 			or (html_safe and (b == 60 or b == 62 or b == 38 or b == 0xE2))
 			or (
-				escape_c1
-				and b == 0xC2
-				and i + 1 < n
+				escape_c1 and b == 0xC2 and i + 1 < n
 				and bytes.get(i + 1).to_int() >= 0x80
 				and bytes.get(i + 1).to_int() <= 0x9F
 			)
@@ -60,10 +58,7 @@ export fn quote_text(text String, escape_c1, html_safe Bool = false) String {
 			or (
 				html_safe
 				and (
-					code == 60
-					or code == 62
-					or code == 38
-					or code == 0x2028
+					code == 60 or code == 62 or code == 38 or code == 0x2028
 					or code == 0x2029
 				)
 			)

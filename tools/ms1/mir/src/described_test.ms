@@ -23,13 +23,10 @@ test "is_raw_record and kind_span measure plain, nullable, and raw-record params
 	limits_ty := MIR_TY_STRUCT_BASE
 	mod := MirModule(
 		funcs: [],
-		structs: [
-			MirStruct(
-				name: "Limits",
-				field_names: ["max_bytes", "max_depth", "max_values"],
-				field_types: [opt_int, opt_int, opt_int],
-			)
-		],
+		structs: [MirStruct(
+			name: "Limits", field_names: ["max_bytes", "max_depth", "max_values"],
+			field_types: [opt_int, opt_int, opt_int]
+		)],
 	)
 	kinds := [
 		NS_SHAPE, NS_STR_IN, NS_HAS_RAW, NS_VALUE, NS_HAS_RAW, NS_VALUE, NS_HAS_RAW,

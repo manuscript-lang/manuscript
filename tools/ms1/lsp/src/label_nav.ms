@@ -50,21 +50,15 @@ type LabelUse {
 fn callee_of(ast Ast, call UInt32) LabelUse? {
 	if ast.tag(call) == NK_CALL {
 		return LabelUse(
-			name: "",
-			callee: ast.strings.get(ast.lhs(call)).clone(),
-			case_name: "",
+			name: "", callee: ast.strings.get(ast.lhs(call)).clone(), case_name: ""
 		)
 	}
 
 	var target = ast.lhs(call)
-	if ast.tag(
-		target
-	) == NK_TYPE_APPLY { target = ast.lhs(target) }
+	if ast.tag(target) == NK_TYPE_APPLY { target = ast.lhs(target) }
 	if ast.tag(target) == NK_IDENT {
 		return LabelUse(
-			name: "",
-			callee: ast.strings.get(ast.lhs(target)).clone(),
-			case_name: "",
+			name: "", callee: ast.strings.get(ast.lhs(target)).clone(), case_name: ""
 		)
 	}
 	if ast.tag(target) != NK_MEMBER { return null }
@@ -73,9 +67,8 @@ fn callee_of(ast Ast, call UInt32) LabelUse? {
 	if ast.tag(owner) != NK_IDENT { return null }
 
 	return LabelUse(
-		name: "",
-		callee: ast.strings.get(ast.lhs(owner)).clone(),
-		case_name: ast.strings.get(ast.rhs(target)).clone(),
+		name: "", callee: ast.strings.get(ast.lhs(owner)).clone(),
+		case_name: ast.strings.get(ast.rhs(target)).clone()
 	)
 }
 
@@ -100,9 +93,8 @@ fn label_use(ast Ast, source String, offset Int) LabelUse? {
 			if found == null { return null }
 
 			return LabelUse(
-				name: name,
-				callee: found.callee.clone(),
-				case_name: found.case_name.clone(),
+				name: name, callee: found.callee.clone(),
+				case_name: found.case_name.clone()
 			)
 		}
 	}
@@ -115,12 +107,8 @@ fn site_in(path, text String, use LabelUse) LabelSite? {
 	ast := parse(0, text)
 
 	for decl in ast.decls {
-		if ast.tag(
-			decl
-		) == NK_IMPORT_DECL or ast.lhs(decl) == 0 { continue }
-		if ast.strings.get(
-			ast.lhs(decl)
-		) != use.callee { continue }
+		if ast.tag(decl) == NK_IMPORT_DECL or ast.lhs(decl) == 0 { continue }
+		if ast.strings.get(ast.lhs(decl)) != use.callee { continue }
 
 		tag := ast.tag(decl)
 		span := ast.span(decl)
@@ -128,7 +116,9 @@ fn site_in(path, text String, use LabelUse) LabelSite? {
 		var inside = tag != NK_ENUM_DECL or use.case_name.is_empty()
 
 		for item in occurrences(ast, text) {
-			if item.start < span.start.to_int() or item.start >= span.end.to_int() { continue }
+			if item.start < span.start.to_int() or item.start >= span.end.to_int() {
+				continue
+			}
 
 			if tag == NK_ENUM_DECL and item.kind == OCC_CASE {
 				inside = item.name == use.case_name
@@ -137,15 +127,15 @@ fn site_in(path, text String, use LabelUse) LabelSite? {
 			is_label := item.kind == wanted and item.name == use.name
 			if inside and is_label and item.start == item.def_start {
 				return LabelSite(
-					path: path.clone(),
-					text: text.clone(),
-					start: item.start,
-					is_param: tag == NK_FN_DECL,
+					path: path.clone(), text: text.clone(), start: item.start,
+					is_param: tag == NK_FN_DECL
 				)
 			}
 		}
 
-		if tag == NK_TYPE_DECL or tag == NK_FN_DECL or tag == NK_ENUM_DECL { return null }
+		if tag == NK_TYPE_DECL or tag == NK_FN_DECL or tag == NK_ENUM_DECL {
+			return null
+		}
 	}
 
 	return null
@@ -153,11 +143,7 @@ fn site_in(path, text String, use LabelUse) LabelSite? {
 
 // The parameter or field the label written at `offset` of the document names.
 export fn label_site(
-	docs List[Open],
-	std StdIndex,
-	path,
-	source String,
-	offset Int,
+	docs List[Open], std StdIndex, path, source String, offset Int
 ) LabelSite? {
 	ast := parse(0, source)
 	use := label_use(ast, source, offset)
@@ -179,9 +165,8 @@ export fn label_site(
 			module,
 			text,
 			LabelUse(
-				name: use.name.clone(),
-				callee: item.orig.clone(),
-				case_name: use.case_name.clone(),
+				name: use.name.clone(), callee: item.orig.clone(),
+				case_name: use.case_name.clone()
 			),
 		)
 	}
@@ -211,11 +196,7 @@ fn prelude_site(std StdIndex, use LabelUse) LabelSite? {
 
 // The `textDocument/definition` result for a label written at `position`, or `null`.
 export fn label_definition(
-	docs List[Open],
-	std StdIndex,
-	path,
-	source String,
-	position Position,
+	docs List[Open], std StdIndex, path, source String, position Position
 ) String? {
 	offset := offset_at(source, position, false)
 	if offset == null { return null }
@@ -227,10 +208,8 @@ export fn label_definition(
 	if use == null { return null }
 
 	return site_array(
-		uri_of_file(docs, site.path),
-		site.text,
-		site.start,
-		site.start + use.name.length(),
+		uri_of_file(docs, site.path), site.text, site.start,
+		site.start + use.name.length()
 	)
 }
 
@@ -249,11 +228,7 @@ fn label_text(site LabelSite, name String) String? {
 
 // The `textDocument/hover` result for a label written at `position`, or `null`.
 export fn label_hover(
-	docs List[Open],
-	std StdIndex,
-	path,
-	source String,
-	position Position,
+	docs List[Open], std StdIndex, path, source String, position Position
 ) String? {
 	offset := offset_at(source, position, false)
 	if offset == null { return null }
@@ -293,16 +268,12 @@ fn case_use(ast Ast, source String, offset Int) CaseUse? {
 
 		for item in occurrences(ast, source) {
 			inside := (
-				item.start >= span.start.to_int()
-				and item.start < span.end.to_int()
+				item.start >= span.start.to_int() and item.start < span.end.to_int()
 			)
 			if inside and item.kind == OCC_CASE and item.name == name {
 				return CaseUse(
-					name: name.clone(),
-					owner: ast.strings.get(ast.lhs(decl)).clone(),
-					at: item.def_start,
-					start: start,
-					end: end,
+					name: name.clone(), owner: ast.strings.get(ast.lhs(decl)).clone(),
+					at: item.def_start, start: start, end: end
 				)
 			}
 		}
@@ -331,10 +302,7 @@ export fn case_hover(source String, position Position) String? {
 	if use == null { return null }
 
 	return hover_result(
-		source,
-		use.start,
-		use.end,
-		f"```manuscript\n{use.name} {use.owner}\n```",
+		source, use.start, use.end, f"```manuscript\n{use.name} {use.owner}\n```"
 	)
 }
 
@@ -358,10 +326,7 @@ export fn interface_member_hover(source String, position Position) String? {
 			if at < 0 or offset < at or offset > at + name.length() { continue }
 
 			return hover_result(
-				source,
-				at,
-				at + name.length(),
-				operation_text(source, at, ""),
+				source, at, at + name.length(), operation_text(source, at, "")
 			)
 		}
 	}

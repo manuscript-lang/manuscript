@@ -52,9 +52,7 @@ test "record defaults and explicit overrides" {
 	(
 		expect_false(
 			(
-				changed.number != 0
-				or changed.values[0] != 0
-				or changed.callback() != 0
+				changed.number != 0 or changed.values[0] != 0 or changed.callback() != 0
 			)
 		)?
 	)
@@ -74,16 +72,13 @@ test "record defaults and explicit overrides" {
 test "supplied fields precede defaults in field order" {
 	var log = Counter()
 	ordered := Ordered(
-		counter: Counter(),
-		third: mark(counter: log, value: 1),
-		second: mark(counter: log, value: 2),
+		counter: Counter(), third: mark(counter: log, value: 1),
+		second: mark(counter: log, value: 2)
 	)
 	(
 		expect_false(
 			(
-				log.value != 12
-				or ordered.first != 3
-				or ordered.second != 2
+				log.value != 12 or ordered.first != 3 or ordered.second != 2
 				or ordered.third != 1
 			)
 		)?

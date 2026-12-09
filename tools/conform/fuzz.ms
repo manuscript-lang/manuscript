@@ -197,17 +197,8 @@ export type Generated {
 
 fn gen_new(seed Int) Gen {
 	return Gen(
-		rng: rng_new(seed),
-		ints: [],
-		floats: [],
-		bools: [],
-		strs: [],
-		lists: [],
-		next_id: 0,
-		out: [],
-		helpers: [],
-		tags: ["fuzz"],
-		bounds: [],
+		rng: rng_new(seed), ints: [], floats: [], bools: [], strs: [], lists: [],
+		next_id: 0, out: [], helpers: [], tags: ["fuzz"], bounds: []
 	)
 }
 
@@ -286,9 +277,7 @@ fn int_leaf(var g Gen) IntExpr {
 
 fn binary(code String, left, right IntExpr, result Checked) IntExpr {
 	return IntExpr(
-		code: code.clone(),
-		ok: left.ok and right.ok and result.ok,
-		value: result.value,
+		code: code.clone(), ok: left.ok and right.ok and result.ok, value: result.value
 	)
 }
 
@@ -303,7 +292,9 @@ fn int_expr(var g Gen, depth Int) IntExpr {
 		b := int_expr(g, depth - 1)
 		x := a.value
 		y := b.value
-		if which <= 2 { return binary(f"({a.code} + {b.code})", a, b, checked_sum(x, y)) }
+		if which <= 2 {
+			return binary(f"({a.code} + {b.code})", a, b, checked_sum(x, y))
+		}
 		if which <= 4 {
 			return binary(f"({a.code} - {b.code})", a, b, checked_difference(x, y))
 		}
@@ -332,9 +323,7 @@ fn int_expr(var g Gen, depth Int) IntExpr {
 		s := g.strs[below(g.rng, g.strs.length())].clone()
 		g.tags.append("strings")
 		return IntExpr(
-			code: f"{s.name}.scalar_length()",
-			ok: s.chars >= 0,
-			value: s.chars,
+			code: f"{s.name}.scalar_length()", ok: s.chars >= 0, value: s.chars
 		)
 	}
 
@@ -363,7 +352,9 @@ fn safe_int(var g Gen, depth Int) IntExpr {
 
 fn float_expr(var g Gen, depth Int) String {
 	if depth == 0 or chance(g.rng, 30) {
-		if not g.floats.is_empty() and chance(g.rng, 50) { return pick(g.rng, g.floats) }
+		if not g.floats.is_empty() and chance(g.rng, 50) {
+			return pick(g.rng, g.floats)
+		}
 		return float_literal(g.rng)
 	}
 
@@ -405,8 +396,7 @@ fn str_expr(var g Gen, depth Int) StrExpr {
 	if which == 7 {
 		n := safe_int(g, 1)
 		return StrExpr(
-			code: "(f\"" + braced(n.code) + ":\" + " + a.code + ")",
-			chars: -1,
+			code: "(f\"" + braced(n.code) + ":\" + " + a.code + ")", chars: -1
 		)
 	}
 
@@ -504,8 +494,7 @@ fn list_expr(var g Gen, depth Int) ListExpr {
 			if x > k { items.append(x) }
 		}
 		return ListExpr(
-			code: f"{base.name}.filter(x => x > {int_code(k)})",
-			items: items,
+			code: f"{base.name}.filter(x => x > {int_code(k)})", items: items
 		)
 	}
 
@@ -513,8 +502,7 @@ fn list_expr(var g Gen, depth Int) ListExpr {
 		items = base.items.clone()
 		items.sort()
 		return ListExpr(
-			code: f"{base.name}.sorted((a, b) => a.compare(b))",
-			items: items,
+			code: f"{base.name}.sorted((a, b) => a.compare(b))", items: items
 		)
 	}
 
@@ -561,8 +549,7 @@ fn list_expr(var g Gen, depth Int) ListExpr {
 		if (x + k) % 2 == 0 { items.append(x + k) }
 	}
 	return ListExpr(
-		code: f"{base.name}.map(x => x + {k}).filter(x => x % 2 == 0)",
-		items: items,
+		code: f"{base.name}.map(x => x + {k}).filter(x => x % 2 == 0)", items: items
 	)
 }
 
@@ -887,6 +874,6 @@ export fn syntax_error(seed Int) Generated {
 	lines[at] = mutated
 	return Generated(
 		source: lines.join("\n") + "\n",
-		tags: ["diagnostics", "fuzz", "layout", "parser"],
+		tags: ["diagnostics", "fuzz", "layout", "parser"]
 	)
 }

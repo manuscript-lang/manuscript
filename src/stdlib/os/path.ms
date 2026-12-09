@@ -113,11 +113,8 @@ fn Dialect.with_extension(path, extension String) String {
 	return format_in(
 		self.windows,
 		PathParts(
-			root: parts.root.clone(),
-			directory: parts.directory.clone(),
-			base: "",
-			extension: extension.clone(),
-			name: parts.name.clone(),
+			root: parts.root.clone(), directory: parts.directory.clone(), base: "",
+			extension: extension.clone(), name: parts.name.clone()
 		),
 	)
 }
@@ -253,12 +250,11 @@ fn root_of(windows Bool, text String) String {
 			// belongs to the root, but `.`, `..` and nothing leave the prefix alone.
 			rest := text.view(4, text.length())
 			if (
-				rest.is_empty()
-				or rest.starts_with("./")
-				or rest == "."
-				or rest.starts_with("../")
-				or rest == ".."
-			) { return text.view(0, 4).clone() }
+				rest.is_empty() or rest.starts_with("./") or rest == "."
+				or rest.starts_with("../") or rest == ".."
+			) {
+				return text.view(0, 4).clone()
+			}
 		}
 
 		if text.starts_with("//") {
@@ -338,8 +334,7 @@ fn span_end(packed Int) Int {
 fn span_is_parent(data Bytes, packed Int) Bool {
 	start := span_start(packed)
 	return (
-		span_end(packed) - start == 2
-		and data[start].to_int() == 46
+		span_end(packed) - start == 2 and data[start].to_int() == 46
 		and data[start + 1].to_int() == 46
 	)
 }
@@ -350,7 +345,7 @@ fn normalize_in(windows Bool, raw String) String {
 		if is_device(text) and text.view(4, text.length()).starts_with("/") {
 			return normalize_core(
 				true,
-				f"{text.view(0, 4)}{trim_start_slashes(text.view(4, text.length()))}",
+				f"{text.view(0, 4)}{trim_start_slashes(text.view(4, text.length()))}"
 			)
 		}
 
@@ -376,7 +371,9 @@ fn is_clean(data Bytes) Bool {
 		size := end - start
 		if size == 0 { return false }
 		if size == 1 and data[start].to_int() == 46 { return false }
-		if (size == 2 and data[start].to_int() == 46 and data[start + 1].to_int() == 46) { return false }
+		if (size == 2 and data[start].to_int() == 46 and data[start + 1].to_int() == 46) {
+			return false
+		}
 
 		start = end + 1
 	}
@@ -393,9 +390,7 @@ fn normalize_core(windows Bool, text String) String {
 
 	// A UNC root without a trailing separator gets one in the result.
 	unc_open := (
-		windows
-		and root.starts_with("//")
-		and not root.ends_with("/")
+		windows and root.starts_with("//") and not root.ends_with("/")
 		and not is_device(root)
 	)
 	root_ends_slash := unc_open or root.ends_with("/")
@@ -469,7 +464,9 @@ fn normalize_core(windows Bool, text String) String {
 	if root.is_empty() and stack.is_empty() { out += "." }
 
 	// A trailing separator survives unless the result already ends with one.
-	if text.ends_with("/") and not (stack.is_empty() and root_ends_slash) { out += "/" }
+	if text.ends_with("/") and not (stack.is_empty() and root_ends_slash) {
+		out += "/"
+	}
 
 	var value = out
 	if not windows { return value }
@@ -544,17 +541,20 @@ fn parse_core(windows Bool, text, original String) PathParts {
 	while dot >= base_start and data[dot].to_int() != 46 { dot -= 1 }
 
 	is_parent := (
-		base_end - base_start == 2
-		and dot == base_start + 1
+		base_end - base_start == 2 and dot == base_start + 1
 		and data[base_start].to_int() == 46
 	)
-	extension_start := if dot < base_start or dot == base_start or is_parent { base_end } else { dot }
+	extension_start := if dot < base_start or dot == base_start or is_parent {
+		base_end
+	} else {
+		dot
+	}
 	return PathParts(
 		root: text_of(source, 0, root_len),
 		directory: text_of(source, 0, directory_end),
 		base: text_of(source, base_start, base_end),
 		extension: text_of(source, extension_start, base_end),
-		name: text_of(source, base_start, extension_start),
+		name: text_of(source, base_start, extension_start)
 	)
 }
 
@@ -593,9 +593,7 @@ fn lowercase_path(text String) String {
 // Resolves `parts` against the absolute `base`; null when `base` is not absolute or any
 // text holds NUL.
 fn resolve_inner(windows Bool, base String, parts List[String]) String? {
-	if not is_absolute_in(windows, base) or base.contains(
-		"\u{0}"
-	) { return null }
+	if not is_absolute_in(windows, base) or base.contains("\u{0}") { return null }
 
 	for part in parts {
 		if part.contains("\u{0}") { return null }
@@ -624,7 +622,9 @@ fn resolve_inner(windows Bool, base String, parts List[String]) String? {
 			part_device := root.cut_suffix("/") or root.clone()
 
 			if not part_device.is_empty() {
-				if not device.is_empty() and not equal_fold(device, part_device) { continue }
+				if not device.is_empty() and not equal_fold(device, part_device) {
+					continue
+				}
 
 				device = part_device.clone()
 			}
@@ -715,9 +715,7 @@ fn basename_inner(windows Bool, raw, suffix String, strip Bool) String {
 	var prefix = 0
 
 	if (
-		windows
-		and text.length() >= 2
-		and text.scalar_at(1, -1) == 58
+		windows and text.length() >= 2 and text.scalar_at(1, -1) == 58
 		and is_letter(text)
 	) {
 		prefix = 2
@@ -798,8 +796,7 @@ fn join_in(windows Bool, items List[String]) String {
 
 	if windows and slash(true, joined).starts_with("//") {
 		unc := (
-			first.length() > 2
-			and first.starts_with("//")
+			first.length() > 2 and first.starts_with("//")
 			and first.scalar_at(2, -1) != 47
 		)
 		if not unc { joined = f"/{trim_start_slashes(slash(true, joined))}" }
@@ -824,12 +821,11 @@ fn relative_in(windows Bool, base_arg, target_arg String) String! {
 	// The components borrow `base` and `target` for the comparison; only the result
 	// copies.
 	base_rest := base.view(
-		if base.starts_with(base_root) { base_root.length() } else { 0 },
-		base.length(),
+		if base.starts_with(base_root) { base_root.length() } else { 0 }, base.length()
 	)
 	target_rest := target.view(
 		if target.starts_with(target_root) { target_root.length() } else { 0 },
-		target.length(),
+		target.length()
 	)
 	base_data := base_rest.view_bytes()
 	target_data := target_rest.view_bytes()
@@ -845,10 +841,11 @@ fn relative_in(windows Bool, base_arg, target_arg String) String! {
 		base_end := base_data.index_of_byte(47, base_at) or base_count
 		target_end := target_data.index_of_byte(47, target_at) or target_count
 		if not same_text(
-			windows,
-			base_rest.view(base_at, base_end),
-			target_rest.view(target_at, target_end),
-		) { break }
+			windows, base_rest.view(base_at, base_end),
+			target_rest.view(target_at, target_end)
+		) {
+			break
+		}
 
 		base_at = base_end + 1
 		target_at = target_end + 1
@@ -906,20 +903,19 @@ fn format_in(windows Bool, parts PathParts) String {
 fn namespaced_in(windows Bool, text String) String {
 	root := root_in(windows, text)
 	if (
-		not windows
-		or not is_absolute_in(true, text)
-		or root == "/"
-		or text.starts_with("\\\\?\\")
-		or text.starts_with("\\\\.\\")
-	) { return text.clone() }
+		not windows or not is_absolute_in(true, text) or root == "/"
+		or text.starts_with("\\\\?\\") or text.starts_with("\\\\.\\")
+	) {
+		return text.clone()
+	}
 
 	resolved := resolve_inner(true, text, [])
 	if resolved == null { return text.clone() }
 
 	value := resolved
-	if value.starts_with(
-		"\\\\"
-	) { return f"\\\\?\\UNC\\{value.view(2, value.length())}" }
+	if value.starts_with("\\\\") {
+		return f"\\\\?\\UNC\\{value.view(2, value.length())}"
+	}
 
 	return f"\\\\?\\{value}"
 }
@@ -1009,15 +1005,10 @@ export fn with_extension(path, extension String) String {
 	parts := parse(path)
 	if parts.name.is_empty() { return path.clone() }
 
-	return format(
-		PathParts(
-			root: parts.root.clone(),
-			directory: parts.directory.clone(),
-			base: "",
-			extension: extension.clone(),
-			name: parts.name.clone(),
-		)
-	)
+	return format(PathParts(
+		root: parts.root.clone(), directory: parts.directory.clone(), base: "",
+		extension: extension.clone(), name: parts.name.clone()
+	))
 }
 
 // Returns the host's path separator.

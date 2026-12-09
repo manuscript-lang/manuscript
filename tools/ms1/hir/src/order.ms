@@ -11,10 +11,8 @@ fn diag_compare(a, b Diagnostic) Int {
 
 fn diag_same(a, b Diagnostic) Bool {
 	return (
-		a.span.file == b.span.file
-		and a.span.start == b.span.start
-		and a.phase == b.phase
-		and a.message == b.message
+		a.span.file == b.span.file and a.span.start == b.span.start
+		and a.phase == b.phase and a.message == b.message
 	)
 }
 
@@ -63,16 +61,12 @@ fn place(diag Diagnostic, order Int, bodies List[UInt32]) Placed {
 
 	while at + 2 < bodies.length() {
 		if (
-			bodies[at] == diag.span.file
-			and diag.span.start <= bodies[at + 2]
+			bodies[at] == diag.span.file and diag.span.start <= bodies[at + 2]
 			and (diag.span.start >= bodies[at + 1] or ends)
 		) {
 			is_end := (
 				diag.message.starts_with("reachable fallthrough")
-				or (
-					diag.code == "MS3021"
-					and diag.span.start < bodies[at + 1]
-				)
+				or (diag.code == "MS3021" and diag.span.start < bodies[at + 1])
 			)
 			return Placed(diag.clone(), 1, decl, is_end, order)
 		}

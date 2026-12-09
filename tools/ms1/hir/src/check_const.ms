@@ -1,17 +1,7 @@
 // Compile-time constant expression evaluation.
 import (
-	AST_NONE,
-	Ast,
-	BOP_ADD,
-	BOP_DIV,
-	BOP_MOD,
-	BOP_MUL,
-	BOP_SUB,
-	NK_BINARY,
-	NK_INT_LIT,
-	NK_UNARY,
-	UOP_NEG,
-	UOP_POS
+	AST_NONE, Ast, BOP_ADD, BOP_DIV, BOP_MOD, BOP_MUL, BOP_SUB, NK_BINARY, NK_INT_LIT,
+	NK_UNARY, UOP_NEG, UOP_POS
 ) from "@syntax/ast.ms"
 
 export INT_MAX := 9223372036854775807

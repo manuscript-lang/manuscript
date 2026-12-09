@@ -35,7 +35,9 @@ fn upward(start, relative String) String? {
 
 	for _step in 0..32 {
 		candidate := join([dir.clone(), relative.clone()])
-		if present(join([candidate.clone(), "runtime", "archives"])) { return candidate }
+		if present(join([candidate.clone(), "runtime", "archives"])) {
+			return candidate
+		}
 
 		parent := dirname(dir)
 		if parent == dir or parent.is_empty() { return null }
@@ -119,20 +121,16 @@ export fn discover() Layout {
 	llvm_stem := if os() == Os.Windows { "LLVM-C" } else { "LLVM" }
 	return Layout(
 		llvm: choose(
-			"MS_LLVM",
-			if has { shared_library(root, llvm_stem) } else { "" },
+			"MS_LLVM", if has { shared_library(root, llvm_stem) } else { "" }
 		),
 		cranelift: choose(
-			"MS_CRANELIFT",
-			if has { shared_library(root, "cranelift") } else { "" },
+			"MS_CRANELIFT", if has { shared_library(root, "cranelift") } else { "" }
 		),
 		lld: choose(
-			"MS_LLD",
-			if has { join([root.clone(), "bin", "lld"]) } else { "" },
+			"MS_LLD", if has { join([root.clone(), "bin", "lld"]) } else { "" }
 		),
 		runtime: choose(
-			"MS_RUNTIME_DIR",
-			if has { join([root.clone(), "runtime"]) } else { "" },
+			"MS_RUNTIME_DIR", if has { join([root.clone(), "runtime"]) } else { "" }
 		),
 	)
 }

@@ -125,9 +125,9 @@ test "contextual callbacks and inline returns" {
 // expect-formatted:
 // expect-formatted: test "contextual callbacks and inline returns" {
 // expect-formatted: \toffset := 3
-// expect-formatted: \tstrings := [1, 2, 3].filter(
-// expect-formatted: \t\titem => item > 1
-// expect-formatted: \t).map(number => (number + offset).to_string())
+// expect-formatted: \tstrings := [1, 2, 3].filter(item => item > 1).map(
+// expect-formatted: \t\tnumber => (number + offset).to_string()
+// expect-formatted: \t)
 // expect-formatted: \texpect_equal(strings.join(","), "5,6")?
 // expect-formatted:
 // expect-formatted: \tresult := apply(transform: item => item + offset, value: 2)

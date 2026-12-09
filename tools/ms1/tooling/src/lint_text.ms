@@ -54,8 +54,7 @@ fn floor_division_shape(bs Bytes, from, end, slash Int) Bool {
 	before := trim_end(bs, from, slash)
 	last UInt8 := if before > from { bs[before - 1] } else { 0 }
 	operand_end := (
-		before > from
-		and (is_alnum(last) or last == 41 or last == 93 or last == 95)
+		before > from and (is_alnum(last) or last == 41 or last == 93 or last == 95)
 	)
 
 	// The comment: what follows `//`, trimmed, without trailing brackets.
@@ -123,28 +122,21 @@ export fn lint_text(source String) List[LintFinding] {
 
 		trimmed := trim_end(bs, offset, body_end)
 		if trimmed != body_end and outside_text(tokens, trimmed) {
-			findings.append(
-				lint_finding(
-					"MSL001",
-					trimmed.to_uint32() or 0,
-					"Remove trailing whitespace",
-				)
-			)
+			findings.append(lint_finding(
+				"MSL001", trimmed.to_uint32() or 0, "Remove trailing whitespace"
+			))
 		}
 
 		slash := find_slashes(bs, offset, body_end)
 		if (
-			slash >= 0
-			and floor_division_shape(bs, offset, body_end, slash)
+			slash >= 0 and floor_division_shape(bs, offset, body_end, slash)
 			and outside_text(tokens, slash)
 		) {
-			findings.append(
-				lint_finding(
-					"MSL133",
-					slash.to_uint32() or 0,
-					"`//` starts a comment, so everything after it is ignored; Int `/` already truncates, so write `a / 2` for a floor division",
-				)
-			)
+			findings.append(lint_finding(
+				"MSL133",
+				slash.to_uint32() or 0,
+				"`//` starts a comment, so everything after it is ignored; Int `/` already truncates, so write `a / 2` for a floor division",
+			))
 		}
 		offset = next
 	}
@@ -152,9 +144,7 @@ export fn lint_text(source String) List[LintFinding] {
 	if n > 0 and bs[n - 1] != 10 {
 		findings.append(
 			lint_finding(
-				"MSL002",
-				n.to_uint32() or 0,
-				"End the file with a newline",
+				"MSL002", n.to_uint32() or 0, "End the file with a newline"
 			)
 		)
 	}

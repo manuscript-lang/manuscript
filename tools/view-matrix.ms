@@ -51,10 +51,8 @@ fn operations() List[Operation] {
 		op("slice", "v := s.slice(1, 4)", "v", "ab "),
 		op("split", "v := s.split(\" \")", "v.join(\"|\")", "|ab|cd|"),
 		op(
-			"trim_then_split",
-			"t := s.trim()\n    v := t.split(\" \")",
-			"v.join(\"|\")",
-			"ab|cd",
+			"trim_then_split", "t := s.trim()\n    v := t.split(\" \")",
+			"v.join(\"|\")", "ab|cd"
 		),
 		op("trim_twice", "t := s.trim()\n    v := t.trim_start()", "v", "ab cd"),
 	]
@@ -160,9 +158,7 @@ fn main() Int {
 		for source in sources() {
 			for stomp in stomps() {
 				name := f"{o.name}_{source.name}_{stomp.name}"
-				if filter != "" and not name.contains(
-					filter
-				) { continue }
+				if filter != "" and not name.contains(filter) { continue }
 
 				file := f"{scratch.path()}/{name}.ms"
 				void write_file(file, program(o, source, stomp)).wait().get()
@@ -198,13 +194,7 @@ fn main() Int {
 					checked += 1
 
 					ran := run(
-						ms.clone(),
-						[
-							"run",
-							file.clone(),
-							"--build-type",
-							build.clone(),
-						],
+						ms.clone(), ["run", file.clone(), "--build-type", build.clone()]
 					).wait()
 
 					if ran.is_error() {

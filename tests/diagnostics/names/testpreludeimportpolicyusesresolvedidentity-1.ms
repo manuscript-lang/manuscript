@@ -7,10 +7,7 @@ import (
 )
 
 fn get() Int => (
-	List(1).value
-	+ Set(2).value
-	+ Map[String, Int](3).value
-	+ ListEntry(4).value
+	List(1).value + Set(2).value + Map[String, Int](3).value + ListEntry(4).value
 	+ MapEntry[String, Int](5).value
 )
 

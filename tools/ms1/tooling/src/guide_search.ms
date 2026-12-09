@@ -90,9 +90,7 @@ fn trim_text(text String) String {
 	while (
 		from < to
 		and (
-			bytes[from] == 32
-			or bytes[from] == 9
-			or bytes[from] == 10
+			bytes[from] == 32 or bytes[from] == 9 or bytes[from] == 10
 			or bytes[from] == 13
 		)
 	) {
@@ -101,9 +99,7 @@ fn trim_text(text String) String {
 	while (
 		to > from
 		and (
-			bytes[to - 1] == 32
-			or bytes[to - 1] == 9
-			or bytes[to - 1] == 10
+			bytes[to - 1] == 32 or bytes[to - 1] == 9 or bytes[to - 1] == 10
 			or bytes[to - 1] == 13
 		)
 	) {
@@ -113,24 +109,11 @@ fn trim_text(text String) String {
 }
 
 fn new_entry(
-	path,
-	short_module,
-	name,
-	kind,
-	signature,
-	doc String,
-	effects List[String],
+	path, short_module, name, kind, signature, doc String, effects List[String]
 ) Entry {
 	return Entry(
-		path.clone(),
-		name.clone(),
-		kind.clone(),
-		signature.clone(),
-		doc.clone(),
-		effects.clone(),
-		split_words(name),
-		split_words(doc),
-		split_words(short_module),
+		path.clone(), name.clone(), kind.clone(), signature.clone(), doc.clone(),
+		effects.clone(), split_words(name), split_words(doc), split_words(short_module)
 	)
 }
 
@@ -141,29 +124,15 @@ fn standard_index(modules List[ApiModule]) List[Entry] {
 		short := short_name(m.path)
 
 		for d in m.decls {
-			index.append(
-				new_entry(
-					m.path,
-					short,
-					d.name,
-					d.kind,
-					first_block(trim_text(d.declaration)),
-					d.doc,
-					d.effects,
-				)
-			)
+			index.append(new_entry(
+				m.path, short, d.name, d.kind, first_block(trim_text(d.declaration)),
+				d.doc, d.effects
+			))
 			for member in d.members {
-				index.append(
-					new_entry(
-						m.path,
-						short,
-						f"{d.name}.{member.name}",
-						member.kind,
-						member.signature,
-						member.doc,
-						[],
-					)
-				)
+				index.append(new_entry(
+					m.path, short, f"{d.name}.{member.name}", member.kind,
+					member.signature, member.doc, []
+				))
 			}
 		}
 	}
@@ -186,9 +155,7 @@ fn significant_words(query String) List[String] {
 // Scores one query word against a candidate word; `weight` scales the field.
 fn score_word(token, word String, weight Int) Int {
 	if token == word { return weight }
-	if word.starts_with(
-		token
-	) and token.length() >= 2 { return weight * 7 / 10 }
+	if word.starts_with(token) and token.length() >= 2 { return weight * 7 / 10 }
 	if token.length() >= 3 and word.contains(token) { return weight / 2 }
 
 	// prose matches must be exact words or prefixes
@@ -197,9 +164,7 @@ fn score_word(token, word String, weight Int) Int {
 	tb := token.view_bytes()
 	wb := word.view_bytes()
 	if (
-		token.length() >= 3
-		and not word.is_empty()
-		and tb[0] == wb[0]
+		token.length() >= 3 and not word.is_empty() and tb[0] == wb[0]
 		and is_subsequence(token, word)
 	) {
 		return weight * 3 / 10
@@ -289,9 +254,7 @@ fn bare(name String) String {
 
 // Ranks the standard declarations and members against a loose query.
 export fn guide_search(
-	modules List[ApiModule],
-	query String,
-	max_matches Int,
+	modules List[ApiModule], query String, max_matches Int
 ) List[GuideMatch] {
 	tokens := significant_words(query)
 	if tokens.is_empty() { return [] }
@@ -328,18 +291,11 @@ export fn guide_search(
 
 		cap := if e.name.length() < 9 { e.name.length() } else { 9 }
 		total = total * 10 + name_coverage(tokens, e) - cap
-		matches.append(
-			GuideMatch(
-				e.module.clone(),
-				e.name.clone(),
-				e.kind.clone(),
-				e.signature.clone(),
-				first_line(e.doc, 120),
-				f"{short_name(e.module)}.{bare(e.name)}",
-				e.effects.clone(),
-				total,
-			)
-		)
+		matches.append(GuideMatch(
+			e.module.clone(), e.name.clone(), e.kind.clone(), e.signature.clone(),
+			first_line(e.doc, 120), f"{short_name(e.module)}.{bare(e.name)}",
+			e.effects.clone(), total
+		))
 	}
 
 	matches.sort(compare_matches)
@@ -374,13 +330,8 @@ fn library_match(m GuideMatch, rank Int) LibraryMatch {
 		""
 	}
 	return LibraryMatch(
-		m.path.clone(),
-		m.kind.clone(),
-		f"std:{m.module}",
-		one_spaced(m.signature),
-		m.doc.clone(),
-		effects,
-		rank,
+		m.path.clone(), m.kind.clone(), f"std:{m.module}", one_spaced(m.signature),
+		m.doc.clone(), effects, rank
 	)
 }
 
@@ -388,11 +339,7 @@ fn library_match(m GuideMatch, rank Int) LibraryMatch {
 // fits it, then, for a phrase or when nothing else matched, the meaning-based ones. At
 // most `limit` come back; `project` counts the project matches already listed.
 export fn library_matches(
-	modules List[ApiModule],
-	query String,
-	words,
-	limit,
-	project Int,
+	modules List[ApiModule], query String, words, limit, project Int
 ) List[LibraryMatch] {
 	concept := guide_search(modules, query, 50)
 	var library = List[LibraryMatch]()

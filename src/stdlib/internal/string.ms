@@ -135,17 +135,12 @@ fn decode_rune(bytes Bytes, at, n Int) Utf8Rune {
 			b2 := bytes[at + 2].to_int()
 			b3 := bytes[at + 3].to_int()
 			if (
-				b1 >= lo
-				and b1 <= hi
-				and b2 >= 0x80
-				and b2 <= 0xBF
-				and b3 >= 0x80
+				b1 >= lo and b1 <= hi and b2 >= 0x80 and b2 <= 0xBF and b3 >= 0x80
 				and b3 <= 0xBF
 			) {
 				return Utf8Rune(
 					(b0 - 0xF0) * 262144 + (b1 - 0x80) * 4096 + (
-						b2
-						- 0x80
+						b2 - 0x80
 					) * 64 + (b3 - 0x80),
 					4,
 				)
@@ -352,7 +347,7 @@ fn ucd_norm(ucd Bytes, scalar Int) NormRec {
 	return NormRec(
 		ucd.uint16_le(base).get_or(0).to_int(),
 		ucd.uint16_le(base + 2).get_or(0).to_int(),
-		ucd.uint16_le(base + 4).get_or(0).to_int(),
+		ucd.uint16_le(base + 4).get_or(0).to_int()
 	)
 }
 
@@ -478,10 +473,8 @@ fn compose_segment(ucd Bytes, var scalars, infos List[Int]) Void {
 		cls := inf % 256
 
 		if (
-			starter >= 0
-			and (last_class < cls or last_class == 0)
-			and (infos[starter] & 4096) != 0
-			and (inf & 8192) != 0
+			starter >= 0 and (last_class < cls or last_class == 0)
+			and (infos[starter] & 4096) != 0 and (inf & 8192) != 0
 		) {
 			comp := compose_pair(ucd, scalars[starter], sc)
 
@@ -504,12 +497,8 @@ fn compose_segment(ucd Bytes, var scalars, infos List[Int]) Void {
 }
 
 fn flush_segment(
-	ucd Bytes,
-	compose_mode Bool,
-	limit Int,
-	var scalars,
-	infos List[Int],
-	var out BytesBuilder,
+	ucd Bytes, compose_mode Bool, limit Int, var scalars, infos List[Int],
+	var out BytesBuilder
 ) Bool {
 	if scalars.length() > 1 {
 		reorder_segment(scalars, infos)
@@ -612,12 +601,7 @@ export fn msrt_string_normalize_kind(text String, kind Int, max_bytes Int?) Stri
 
 			if direct > 0 {
 				if not flush_segment(
-					ucd,
-					compose_mode,
-					limit,
-					seg_scalars,
-					seg_infos,
-					out,
+					ucd, compose_mode, limit, seg_scalars, seg_infos, out
 				) {
 					return error(Error("limit exceeded", kind: "EOVERFLOW"))
 				}
@@ -647,12 +631,7 @@ export fn msrt_string_normalize_kind(text String, kind Int, max_bytes Int?) Stri
 				inf := ucd_norm(ucd, part).info
 				if (inf % 256) == 0 and not (compose_mode and (inf & 8192) != 0) {
 					if not flush_segment(
-						ucd,
-						compose_mode,
-						limit,
-						seg_scalars,
-						seg_infos,
-						out,
+						ucd, compose_mode, limit, seg_scalars, seg_infos, out
 					) {
 						return error(Error("limit exceeded", kind: "EOVERFLOW"))
 					}
@@ -674,12 +653,7 @@ export fn msrt_string_normalize_kind(text String, kind Int, max_bytes Int?) Stri
 		if units == 0 {
 			if (rec.info % 256) == 0 and not (compose_mode and (rec.info & 8192) != 0) {
 				if not flush_segment(
-					ucd,
-					compose_mode,
-					limit,
-					seg_scalars,
-					seg_infos,
-					out,
+					ucd, compose_mode, limit, seg_scalars, seg_infos, out
 				) {
 					return error(Error("limit exceeded", kind: "EOVERFLOW"))
 				}
@@ -704,12 +678,7 @@ export fn msrt_string_normalize_kind(text String, kind Int, max_bytes Int?) Stri
 			inf := if unit == scalar { rec.info } else { ucd_norm(ucd, unit).info }
 			if (inf % 256) == 0 and not (compose_mode and (inf & 8192) != 0) {
 				if not flush_segment(
-					ucd,
-					compose_mode,
-					limit,
-					seg_scalars,
-					seg_infos,
-					out,
+					ucd, compose_mode, limit, seg_scalars, seg_infos, out
 				) {
 					return error(Error("limit exceeded", kind: "EOVERFLOW"))
 				}

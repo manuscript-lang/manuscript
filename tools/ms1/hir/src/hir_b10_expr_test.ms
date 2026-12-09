@@ -9,17 +9,10 @@ import (
 
 fn check_src(src String) HirModule {
 	graph := ProjectGraph(
-		modules: [
-			Module(
-				id: 0,
-				path: "main.ms",
-				source: src.clone(),
-				ast: parse(0, src),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: false,
-			)
-		],
+		modules: [Module(
+			id: 0, path: "main.ms", source: src.clone(), ast: parse(0, src), deps: [],
+			spec_to_dep: Map[String, UInt32](), is_stdlib: false
+		)],
 		topo_order: [0],
 		path_to_id: Map[String, UInt32](),
 		diags: [],
@@ -123,14 +116,12 @@ test "nullable arm binding reports shadowing of outer binding" {
 		}
 	"""
 	diags := diag_lines(src)
-	expect_true(
-		diags.any(
-			d => (
-				d.contains("MS3000")
-				and d.contains("binding value shadows an outer binding")
-			)
+	expect_true(diags.any(
+		d => (
+			d.contains("MS3000")
+			and d.contains("binding value shadows an outer binding")
 		)
-	)?
+	))?
 }
 
 test "type name used as a value reports MS3000" {
@@ -143,14 +134,11 @@ test "type name used as a value reports MS3000" {
 		}
 	"""
 	diags := diag_lines(src)
-	expect_true(
-		diags.any(
-			d => (
-				d.contains("MS3000")
-				and d.contains("Int is a type name, not a value")
-			)
+	expect_true(diags.any(
+		d => (
+			d.contains("MS3000") and d.contains("Int is a type name, not a value")
 		)
-	)?
+	))?
 }
 
 test "unspecialized generic function value reports MS3000" {
@@ -163,16 +151,14 @@ test "unspecialized generic function value reports MS3000" {
 		}
 	"""
 	diags := diag_lines(src)
-	expect_true(
-		diags.any(
-			d => (
-				d.contains("MS3000")
-				and d.contains(
-					"a generic function value requires explicit specialization; write id[Type]"
-				)
+	expect_true(diags.any(
+		d => (
+			d.contains("MS3000")
+			and d.contains(
+				"a generic function value requires explicit specialization; write id[Type]"
 			)
 		)
-	)?
+	))?
 }
 
 test "assignment type mismatch reports MS3001 with conversion hint" {
@@ -299,46 +285,36 @@ test "function values reject labeled arguments with MS3004 and MS3003" {
 		}
 	"""
 	diags := diag_lines(src)
-	expect_true(
-		diags.any(
-			d => (
-				d.contains("MS3004")
-				and d.contains(
-					"unknown argument first; function values take positional arguments (String, String)"
-				)
+	expect_true(diags.any(
+		d => (
+			d.contains("MS3004")
+			and d.contains(
+				"unknown argument first; function values take positional arguments (String, String)"
 			)
 		)
-	)?
-	expect_true(
-		diags.any(
-			d => (
-				d.contains("MS3004")
-				and d.contains(
-					"unknown argument second; function values take positional arguments (String, String)"
-				)
+	))?
+	expect_true(diags.any(
+		d => (
+			d.contains("MS3004")
+			and d.contains(
+				"unknown argument second; function values take positional arguments (String, String)"
 			)
 		)
-	)?
-	expect_true(
-		diags.any(
-			d => (
-				d.contains("MS3003")
-				and d.contains(
-					"missing argument 1: String in call to combine"
-				)
+	))?
+	expect_true(diags.any(
+		d => (
+			d.contains("MS3003")
+			and d.contains("missing argument 1: String in call to combine")
+		)
+	))?
+	expect_true(diags.any(
+		d => (
+			d.contains("MS3004")
+			and d.contains(
+				"unknown argument value; function values take positional arguments (Int)"
 			)
 		)
-	)?
-	expect_true(
-		diags.any(
-			d => (
-				d.contains("MS3004")
-				and d.contains(
-					"unknown argument value; function values take positional arguments (Int)"
-				)
-			)
-		)
-	)?
+	))?
 }
 
 test "for_each method value and mutating method value on rvalue report MS3000" {

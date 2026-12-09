@@ -64,7 +64,7 @@ fn Zone.type_at(t Int) ZoneAt {
 	}
 	return ZoneAt(
 		offset: be_i32(self.data, at),
-		abbreviation: self.data.decode_utf8_range(start, stop) or "",
+		abbreviation: self.data.decode_utf8_range(start, stop) or ""
 	)
 }
 
@@ -105,9 +105,9 @@ fn Zone.at(unix Int) ZoneAt {
 	}
 
 	if unix < self.time(0) { return self.type_at(0) }
-	if unix >= self.time(
-		self.count - 1
-	) and self.has_footer { return self.rule_at(unix) }
+	if unix >= self.time(self.count - 1) and self.has_footer {
+		return self.rule_at(unix)
+	}
 
 	// The last transition at or before `unix`.
 	var low = 0
@@ -315,7 +315,9 @@ fn var Scan.rule() Rule {
 		week = self.number()
 		if not self.eat(46) { self.bad = true }
 		day = self.number()
-		if month < 1 or month > 12 or week < 1 or week > 5 or day > 6 { self.bad = true }
+		if month < 1 or month > 12 or week < 1 or week > 5 or day > 6 {
+			self.bad = true
+		}
 	} else if self.eat(74) {
 		kind = 1
 		day = self.number()
@@ -346,14 +348,8 @@ fn no_rule() Rule {
 
 fn bad_footer() Footer {
 	return Footer(
-		ok: false,
-		std_name: "",
-		std_offset: 0,
-		dst_name: "",
-		dst_offset: 0,
-		has_dst: false,
-		start: no_rule(),
-		end: no_rule(),
+		ok: false, std_name: "", std_offset: 0, dst_name: "", dst_offset: 0,
+		has_dst: false, start: no_rule(), end: no_rule()
 	)
 }
 
@@ -364,14 +360,8 @@ fn parse_rule(text Bytes) Footer {
 	if scan.bad { return bad_footer() }
 	if scan.peek() < 0 {
 		return Footer(
-			ok: true,
-			std_name: std_name,
-			std_offset: std_offset,
-			dst_name: "",
-			dst_offset: 0,
-			has_dst: false,
-			start: no_rule(),
-			end: no_rule(),
+			ok: true, std_name: std_name, std_offset: std_offset, dst_name: "",
+			dst_offset: 0, has_dst: false, start: no_rule(), end: no_rule()
 		)
 	}
 
@@ -386,14 +376,9 @@ fn parse_rule(text Bytes) Footer {
 	end := scan.rule()
 	if scan.peek() >= 0 { scan.bad = true }
 	return Footer(
-		ok: not scan.bad,
-		std_name: std_name,
-		std_offset: std_offset,
-		dst_name: dst_name,
-		dst_offset: dst_offset,
-		has_dst: true,
-		start: start,
-		end: end,
+		ok: not scan.bad, std_name: std_name, std_offset: std_offset,
+		dst_name: dst_name, dst_offset: dst_offset, has_dst: true, start: start,
+		end: end
 	)
 }
 
@@ -401,50 +386,22 @@ fn parse_rule(text Bytes) Footer {
 fn plain_zone(kind Int, move name String, fixed Int) Zone {
 	empty := no_rule()
 	return Zone(
-		kind: kind,
-		name: name.clone(),
-		fixed: fixed,
-		data: "".to_bytes(),
-		count: 0,
-		times: 0,
-		time_size: 8,
-		indexes: 0,
-		types: 0,
-		abbrevs: 0,
-		abbrev_size: 0,
-		has_footer: false,
-		std_name: name,
-		std_offset: fixed,
-		dst_name: "",
-		dst_offset: 0,
-		has_dst: false,
-		start: empty.clone(),
-		end: empty.clone(),
+		kind: kind, name: name.clone(), fixed: fixed, data: "".to_bytes(), count: 0,
+		times: 0, time_size: 8, indexes: 0, types: 0, abbrevs: 0, abbrev_size: 0,
+		has_footer: false, std_name: name, std_offset: fixed, dst_name: "",
+		dst_offset: 0, has_dst: false, start: empty.clone(), end: empty.clone()
 	)
 }
 
 // A zone that is only a POSIX rule, such as `EST5EDT,M3.2.0,M11.1.0` from a TZ setting.
 fn rule_zone(footer Footer) Zone {
 	return Zone(
-		kind: 2,
-		name: "",
-		fixed: 0,
-		data: "".to_bytes(),
-		count: 0,
-		times: 0,
-		time_size: 8,
-		indexes: 0,
-		types: 0,
-		abbrevs: 0,
-		abbrev_size: 0,
-		has_footer: true,
-		std_name: footer.std_name.clone(),
-		std_offset: footer.std_offset,
-		dst_name: footer.dst_name.clone(),
-		dst_offset: footer.dst_offset,
-		has_dst: footer.has_dst,
-		start: footer.start.clone(),
-		end: footer.end.clone(),
+		kind: 2, name: "", fixed: 0, data: "".to_bytes(), count: 0, times: 0,
+		time_size: 8, indexes: 0, types: 0, abbrevs: 0, abbrev_size: 0,
+		has_footer: true, std_name: footer.std_name.clone(),
+		std_offset: footer.std_offset, dst_name: footer.dst_name.clone(),
+		dst_offset: footer.dst_offset, has_dst: footer.has_dst,
+		start: footer.start.clone(), end: footer.end.clone()
 	)
 }
 
@@ -452,9 +409,7 @@ fn rule_zone(footer Footer) Zone {
 // at `at`.
 fn read_footer(data Bytes, at Int) Footer! {
 	size := data.length()
-	if at >= size or data.get(
-		at
-	).to_int() != 10 { return ok(bad_footer()) }
+	if at >= size or data.get(at).to_int() != 10 { return ok(bad_footer()) }
 
 	var stop = at + 1
 	while stop < size and data.get(stop).to_int() != 10 {
@@ -476,13 +431,8 @@ fn from_tzif(name String, data Bytes, whole Bool) Zone! {
 
 	if whole and data.get(4).to_int() >= 50 {
 		base = (
-			44
-			+ be(data, 32, 4) * 5
-			+ be(data, 36, 4) * 6
-			+ be(data, 40, 4)
-			+ be(data, 28, 4) * 8
-			+ be(data, 24, 4)
-			+ be(data, 20, 4)
+			44 + be(data, 32, 4) * 5 + be(data, 36, 4) * 6 + be(data, 40, 4)
+			+ be(data, 28, 4) * 8 + be(data, 24, 4) + be(data, 20, 4)
 		)
 		if size < base + 44 or be(data, base, 4) != 1415211366 {
 			return error(bad_zone())
@@ -505,43 +455,24 @@ fn from_tzif(name String, data Bytes, whole Bool) Zone! {
 	if types < 1 or types > 256 or finish > size { return error(bad_zone()) }
 
 	for i in 0..count {
-		if data.get(
-			indexes + i
-		).to_int() >= types { return error(bad_zone()) }
+		if data.get(indexes + i).to_int() >= types { return error(bad_zone()) }
 	}
 	for t in 0..types {
-		if data.get(
-			type_at + t * 6 + 5
-		).to_int() >= chars { return error(bad_zone()) }
+		if data.get(type_at + t * 6 + 5).to_int() >= chars { return error(bad_zone()) }
 	}
 
 	var footer = bad_footer()
 	if width == 8 {
 		footer = read_footer(data, finish + leaps * 12 + std_flags + utc_flags)?
 	}
-	return ok(
-		Zone(
-			kind: 2,
-			name: name.clone(),
-			fixed: 0,
-			data: data.clone(),
-			count: count,
-			times: times,
-			time_size: width,
-			indexes: indexes,
-			types: type_at,
-			abbrevs: abbrevs,
-			abbrev_size: chars,
-			has_footer: footer.ok,
-			std_name: footer.std_name.clone(),
-			std_offset: footer.std_offset,
-			dst_name: footer.dst_name.clone(),
-			dst_offset: footer.dst_offset,
-			has_dst: footer.has_dst,
-			start: footer.start.clone(),
-			end: footer.end.clone(),
-		)
-	)
+	return ok(Zone(
+		kind: 2, name: name.clone(), fixed: 0, data: data.clone(), count: count,
+		times: times, time_size: width, indexes: indexes, types: type_at,
+		abbrevs: abbrevs, abbrev_size: chars, has_footer: footer.ok,
+		std_name: footer.std_name.clone(), std_offset: footer.std_offset,
+		dst_name: footer.dst_name.clone(), dst_offset: footer.dst_offset,
+		has_dst: footer.has_dst, start: footer.start.clone(), end: footer.end.clone()
+	))
 }
 
 // Seconds since the epoch of a rule's transition in `year`, in the local time the rule
@@ -575,9 +506,7 @@ fn rule_seconds(rule Rule, year Int) Int {
 // `[+-]hh:mm` as seconds east of UTC, or null.
 fn fixed_offset(text String) Int? {
 	data := text.view_bytes()
-	if data.length() != 6 or data.get(
-		3
-	).to_int() != 58 { return null }
+	if data.length() != 6 or data.get(3).to_int() != 58 { return null }
 
 	sign := data.get(0).to_int()
 	if sign != 43 and sign != 45 { return null }
@@ -596,9 +525,7 @@ fn fixed_offset(text String) Int? {
 
 // An IANA zone from the bundled database; `windows/` entries are not zones.
 fn named(name String) Zone! {
-	if name.is_empty() or name.starts_with(
-		"windows/"
-	) { return error(unknown_zone()) }
+	if name.is_empty() or name.starts_with("windows/") { return error(unknown_zone()) }
 
 	data := time_zone_data(name)
 	if data.is_empty() { return error(unknown_zone()) }
@@ -612,10 +539,7 @@ fn host_zone() Zone {
 
 	if spec.starts_with("windows:") {
 		iana := (
-			time_zone_data(
-				f"windows/{spec.view(8, spec.length())}"
-			).decode_utf8()
-			or ""
+			time_zone_data(f"windows/{spec.view(8, spec.length())}").decode_utf8() or ""
 		)
 		if zone := named(iana) { return zone }
 

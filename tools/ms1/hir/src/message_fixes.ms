@@ -12,9 +12,7 @@ import (
 
 fn is_word_byte(b UInt8) Bool {
 	return (
-		(b >= 97 and b <= 122)
-		or (b >= 65 and b <= 90)
-		or (b >= 48 and b <= 57)
+		(b >= 97 and b <= 122) or (b >= 65 and b <= 90) or (b >= 48 and b <= 57)
 		or b == 95
 	)
 }
@@ -178,9 +176,7 @@ fn attach_fix_to_diag(move diag Diagnostic, graph ProjectGraph) Diagnostic {
 	var out = diag.clone()
 	out.has_fix = true
 	out.fix_span = Span(
-		out.span.file,
-		out.span.start,
-		out.span.start + (word_len.to_uint32() or 0),
+		out.span.file, out.span.start, out.span.start + (word_len.to_uint32() or 0)
 	)
 	out.fix_replacement = name
 	return out

@@ -185,7 +185,9 @@ fn utf8_width(b0 Int) Int {
 
 fn is_debug_escaped_scalar(scalar Int) Bool {
 	if scalar < 32 or (scalar >= 127 and scalar <= 159) { return true }
-	if scalar == 173 or scalar == 8203 or scalar == 8204 or scalar == 8205 { return true }
+	if scalar == 173 or scalar == 8203 or scalar == 8204 or scalar == 8205 {
+		return true
+	}
 	if scalar >= 8234 and scalar <= 8238 { return true }
 	if scalar >= 8294 and scalar <= 8297 { return true }
 	if scalar == 65279 { return true }

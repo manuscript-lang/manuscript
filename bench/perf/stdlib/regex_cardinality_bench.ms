@@ -93,32 +93,13 @@ fn make_fixture() BenchData {
 	no_names := id_map(false)
 	late_hit := last_map(true)
 	return BenchData(
-		re: re,
-		text: text,
-		expected: expected,
-		re_8: re_8,
-		re_9: re_9,
-		text_9: text_9,
-		re_13: re_13,
-		text_13: text_13,
-		expected_13: expected_13,
-		plain_re: plain_re,
-		grouped_re: grouped_re,
-		whole_expected: whole_expected,
-		grouped_expected: grouped_expected,
-		none_expected: none_expected,
-		text_0: text_0,
-		text_1: text_1,
-		text_128: text_128,
-		text_2000: text_2000,
-		text_1000g: text_1000g,
-		named_re: named_re,
-		anon_re: anon_re,
-		late_re: late_re,
-		long_miss: long_miss,
-		id_hit: id_hit,
-		no_names: no_names,
-		late_hit: late_hit,
+		re: re, text: text, expected: expected, re_8: re_8, re_9: re_9, text_9: text_9,
+		re_13: re_13, text_13: text_13, expected_13: expected_13, plain_re: plain_re,
+		grouped_re: grouped_re, whole_expected: whole_expected,
+		grouped_expected: grouped_expected, none_expected: none_expected,
+		text_0: text_0, text_1: text_1, text_128: text_128, text_2000: text_2000,
+		text_1000g: text_1000g, named_re: named_re, anon_re: anon_re, late_re: late_re,
+		long_miss: long_miss, id_hit: id_hit, no_names: no_names, late_hit: late_hit
 	)
 }
 

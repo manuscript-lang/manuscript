@@ -157,17 +157,12 @@ fn parse_prefix(path Bytes, windows Bool) ParsedPrefix {
 
 	if windows {
 		two_seps := (
-			n >= 2
-			and (path[0] == 47 or path[0] == 92)
+			n >= 2 and (path[0] == 47 or path[0] == 92)
 			and (path[1] == 47 or path[1] == 92)
 		)
 
 		if (
-			two_seps
-			and n >= 4
-			and path[0] == 92
-			and path[1] == 92
-			and path[2] == 63
+			two_seps and n >= 4 and path[0] == 92 and path[1] == 92 and path[2] == 63
 			and path[3] == 92
 		) {
 			verbatim = true
@@ -176,9 +171,7 @@ fn parse_prefix(path Bytes, windows Bool) ParsedPrefix {
 			var at = 4
 			first_end := element_end(path, at, true)
 			is_unc := (
-				first_end - at == 3
-				and path[at] == 85
-				and path[at + 1] == 78
+				first_end - at == 3 and path[at] == 85 and path[at + 1] == 78
 				and path[at + 2] == 67
 			)
 
@@ -189,9 +182,7 @@ fn parse_prefix(path Bytes, windows Bool) ParsedPrefix {
 				at = if server_end < n { server_end + 1 } else { server_end }
 				at = element_end(path, at, true)
 			} else if (
-				first_end - at == 2
-				and is_ascii_letter(path[at])
-				and path[at + 1] == 58
+				first_end - at == 2 and is_ascii_letter(path[at]) and path[at + 1] == 58
 			) {
 				kind = PREFIX_DISK
 				at = first_end
@@ -202,10 +193,7 @@ fn parse_prefix(path Bytes, windows Bool) ParsedPrefix {
 			length = at
 			implicit_root = kind != PREFIX_DISK
 		} else if (
-			two_seps
-			and n >= 4
-			and (path[3] == 47 or path[3] == 92)
-			and path[2] == 46
+			two_seps and n >= 4 and (path[3] == 47 or path[3] == 92) and path[2] == 46
 		) {
 			kind = PREFIX_OTHER
 			length = element_end(path, 4, false)
@@ -233,12 +221,8 @@ fn parse_prefix(path Bytes, windows Bool) ParsedPrefix {
 	}
 
 	return ParsedPrefix(
-		kind: kind,
-		length: length,
-		verbatim: verbatim,
-		physical_root: physical_root,
-		implicit_root: implicit_root,
-		body: at,
+		kind: kind, length: length, verbatim: verbatim, physical_root: physical_root,
+		implicit_root: implicit_root, body: at
 	)
 }
 
@@ -387,20 +371,13 @@ export fn bytes_join(first, second Bytes) Bytes {
 	tail := parse_prefix(second, windows)
 	head := parse_prefix(first, windows)
 	same_disk := (
-		windows
-		and head.kind == PREFIX_DISK
-		and tail.kind == PREFIX_DISK
-		and head.length == 2
-		and tail.length == 2
+		windows and head.kind == PREFIX_DISK and tail.kind == PREFIX_DISK
+		and head.length == 2 and tail.length == 2
 		and ascii_lower_byte(first[0]) == ascii_lower_byte(second[0])
 	)
 	if (
 		prefix_is_absolute(tail, windows)
-		or (
-			tail.kind != PREFIX_NONE
-			and not tail.physical_root
-			and not same_disk
-		)
+		or (tail.kind != PREFIX_NONE and not tail.physical_root and not same_disk)
 	) {
 		return bytes_clean(second)
 	}
@@ -413,9 +390,7 @@ export fn bytes_join(first, second Bytes) Bytes {
 	} else {
 		last := first[first.length() - 1]
 		bare_disk := (
-			windows
-			and head.kind == PREFIX_DISK
-			and first.length() == head.length
+			windows and head.kind == PREFIX_DISK and first.length() == head.length
 		)
 		joined.append_bytes(first)
 		if not bare_disk and not fs_is_sep_byte(last, windows, head.verbatim) {
@@ -559,9 +534,7 @@ fn without_dot_segments(pattern String) String {
 		parts.append(seg.clone())
 	}
 
-	leading := if pattern.starts_with(
-		"/"
-	) { "/" } else { "" }
+	leading := if pattern.starts_with("/") { "/" } else { "" }
 	return f"{leading}{parts.join("/")}"
 }
 
@@ -576,14 +549,10 @@ fn compile_pattern_one(pattern String) GlobPatternSpec! {
 	if cleaned.length() > 3 and cleaned.ends_with("/**") {
 		beyond = compile_glob_raw(false, f"{cleaned}/*")?
 	}
-	return ok(
-		GlobPatternSpec(
-			glob: glob,
-			directories_only: pattern.ends_with("/"),
-			absolute: pattern.starts_with("/"),
-			beyond: beyond,
-		)
-	)
+	return ok(GlobPatternSpec(
+		glob: glob, directories_only: pattern.ends_with("/"),
+		absolute: pattern.starts_with("/"), beyond: beyond
+	))
 }
 
 fn compile_pattern_list(patterns List[String]) List[GlobPatternSpec]! {
@@ -595,10 +564,7 @@ fn compile_pattern_list(patterns List[String]) List[GlobPatternSpec]! {
 }
 
 fn pattern_hit(
-	spec GlobPatternSpec,
-	rel_val,
-	abs_val String,
-	names_directory Bool,
+	spec GlobPatternSpec, rel_val, abs_val String, names_directory Bool
 ) Bool! {
 	if spec.directories_only and not names_directory { return ok(false) }
 
@@ -610,11 +576,8 @@ fn pattern_hit(
 }
 
 fn any_hit(
-	specs List[GlobPatternSpec],
-	rel_val,
-	abs_val String,
-	names_directory,
-	skip_relative Bool,
+	specs List[GlobPatternSpec], rel_val, abs_val String, names_directory,
+	skip_relative Bool
 ) Bool! {
 	for spec in specs {
 		if skip_relative and not spec.absolute { continue }
@@ -631,16 +594,11 @@ fn has_glob_character(part String) Bool {
 	while i < raw.length() {
 		b := raw[i]
 		if (
-			b == 42
-			or b == 63
-			or b == 91
-			or b == 93
-			or b == 123
-			or b == 125
-			or b == 40
-			or b == 41
-			or b == 33
-		) { return true }
+			b == 42 or b == 63 or b == 91 or b == 93 or b == 123 or b == 125 or b == 40
+			or b == 41 or b == 33
+		) {
+			return true
+		}
 
 		i += 1
 	}
@@ -705,8 +663,7 @@ fn select_starts(root Bytes, patterns List[String]) List[Bytes] {
 	all.sort(
 		fn(a, b Bytes) Int {
 			if a.length() != b.length() { return a.length() - b.length() } return compare_bytes(
-				a,
-				b,
+				a, b
 			)
 		}
 	)
@@ -801,9 +758,8 @@ fn var GlobWalk.visit_path(path Bytes, depth Int, exclude (fn(PathEntry) Bool)?)
 	entry := PathEntry(
 		path: rel,
 		entry: DirectoryEntry(
-			name: lossy_utf8(bytes_basename(path)),
-			directory: dir_flag,
-			symlink: sym_flag,
+			name: lossy_utf8(bytes_basename(path)), directory: dir_flag,
+			symlink: sym_flag
 		),
 	)
 	if not is_excluded and exclude != null {
@@ -854,14 +810,9 @@ fn run_glob_walk(
 
 	root := fs_absolute_bytes(path.view_bytes().clone())
 	var walk = GlobWalk(
-		follow_links: options.follow_links,
-		remaining: max_entries,
-		max_results: max_results,
-		patterns: patterns,
-		excluded: excluded,
-		root: root.clone(),
-		ancestors: [],
-		found: [],
+		follow_links: options.follow_links, remaining: max_entries,
+		max_results: max_results, patterns: patterns, excluded: excluded,
+		root: root.clone(), ancestors: [], found: []
 	)
 	starts := select_starts(root, options.patterns)
 
@@ -1020,11 +971,7 @@ type Copier {
 }
 
 fn var Copier.copy_file_bytes(
-	source,
-	destination Bytes,
-	info FileInfo,
-	exists Bool,
-	options CopyOptions,
+	source, destination Bytes, info FileInfo, exists Bool, options CopyOptions
 ) Void! {
 	input := fs_open_raw(source, "r", 0)?
 	acquired := fs_file_stat(input)?
@@ -1095,11 +1042,7 @@ fn var Copier.copy_file_bytes(
 }
 
 fn var Copier.copy_leaf(
-	source,
-	destination Bytes,
-	info FileInfo,
-	exists Bool,
-	options CopyOptions,
+	source, destination Bytes, info FileInfo, exists Bool, options CopyOptions
 ) Void! {
 	if exists and not options.replace { return error(exists_fs()) }
 	if info.is_symlink() {
@@ -1112,12 +1055,8 @@ fn var Copier.copy_leaf(
 }
 
 fn var Copier.copy_directory(
-	source,
-	destination Bytes,
-	info FileInfo,
-	previous FileInfo?,
-	depth Int,
-	options CopyOptions,
+	source, destination Bytes, info FileInfo, previous FileInfo?, depth Int,
+	options CopyOptions
 ) Void! {
 	if not options.recursive { return error(invalid_fs()) }
 	if previous != null and not previous.is_directory() { return error(invalid_fs()) }
@@ -1150,10 +1089,7 @@ fn var Copier.copy_directory(
 }
 
 fn var Copier.copy_children(
-	source,
-	destination Bytes,
-	depth Int,
-	options CopyOptions,
+	source, destination Bytes, depth Int, options CopyOptions
 ) Void! {
 	children := fs_scandir_names(source)?
 
@@ -1165,10 +1101,7 @@ fn var Copier.copy_children(
 }
 
 fn var Copier.copy_entry(
-	source,
-	destination Bytes,
-	depth Int,
-	options CopyOptions,
+	source, destination Bytes, depth Int, options CopyOptions
 ) Void! {
 	if depth > FS_MAX_DEPTH or self.entries <= 0 { return error(overflow_fs()) }
 
@@ -1204,10 +1137,7 @@ fn run_copy(source, destination String, options CopyOptions) Void! {
 	max_entries := options.max_entries or LIMIT_UNBOUNDED
 	max_bytes := options.max_bytes or LIMIT_UNBOUNDED
 	var copier = Copier(
-		entries: max_entries,
-		bytes: max_bytes,
-		destination: resolved_dst,
-		ancestors: [],
+		entries: max_entries, bytes: max_bytes, destination: resolved_dst, ancestors: []
 	)
 	return copier.copy_entry(src_bytes, dst_bytes, 0, options)
 }

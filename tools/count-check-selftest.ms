@@ -29,9 +29,7 @@ fn gate(root, compiler, case_name String) Gate {
 	]
 
 	if out := run(
-		tool_ms(root.clone()),
-		arguments,
-		RunOptions(cwd: root.clone(), env: settings),
+		tool_ms(root.clone()), arguments, RunOptions(cwd: root.clone(), env: settings)
 	).wait() {
 		text := (out.stdout.decode_utf8() or "" + (out.stderr.decode_utf8() or ""))
 		return Gate(out.exit_code, text)
@@ -52,29 +50,23 @@ fn main() Int {
 	expect(failures, "a failing child must fail the gate", failed.code == 1, failed)
 	for profile in ["debug", "release"] {
 		expect(
-			failures,
-			f"the {profile} run must report its exit status",
-			failed.output.contains(f"({profile}) exited 7"),
-			failed,
+			failures, f"the {profile} run must report its exit status",
+			failed.output.contains(f"({profile}) exited 7"), failed
 		)
 	}
 
 	// The runtime is the real entry+stats one: complete cleanup must not hide the
 	// failure.
 	expect(
-		failures,
-		"the failure must hold with zero live blocks",
-		failed.output.contains("ms-rt live blocks at exit: 0"),
-		failed,
+		failures, "the failure must hold with zero live blocks",
+		failed.output.contains("ms-rt live blocks at exit: 0"), failed
 	)
 
 	passed := gate(root.clone(), compiler.clone(), "success.ms")
 	expect(failures, "a clean fixture must pass", passed.code == 0, passed)
 	expect(
-		failures,
-		"the gate must count its expectations",
-		passed.output.contains("checked 2 expectations, 0 failing"),
-		passed,
+		failures, "the gate must count its expectations",
+		passed.output.contains("checked 2 expectations, 0 failing"), passed
 	)
 
 	rejected := gate(root.clone(), compiler.clone(), "rejected.ms")

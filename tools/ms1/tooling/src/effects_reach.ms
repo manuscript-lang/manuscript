@@ -73,10 +73,7 @@ fn unpermitted(node ReachNode, effect String) Int {
 // The shortest chain of labels from `start` to a node that declares `effect`, through
 // callees that show it, ties broken by label; `start` alone when none is found.
 fn path_to(
-	nodes List[ReachNode],
-	shown List[Set[String]],
-	start Int,
-	effect String,
+	nodes List[ReachNode], shown List[Set[String]], start Int, effect String
 ) List[String] {
 	var parent = (0..nodes.length()).map(i => -2 + i * 0)
 	var queue = [start]
@@ -91,11 +88,8 @@ fn path_to(
 		for edge in nodes[at].edges {
 			callee := edge.callee
 			if (
-				callee >= 0
-				and shown[callee].contains(effect)
-				and callee != start
-				and parent[callee] == -2
-				and not next.contains(callee)
+				callee >= 0 and shown[callee].contains(effect) and callee != start
+				and parent[callee] == -2 and not next.contains(callee)
 			) {
 				next.append(callee)
 			}
@@ -173,9 +167,7 @@ export fn reach_violations(nodes List[ReachNode]) List[ReachViolation] {
 				}
 			}
 
-			if grew and not work.contains(
-				caller
-			) { work.append(caller) }
+			if grew and not work.contains(caller) { work.append(caller) }
 		}
 	}
 
@@ -220,12 +212,7 @@ export fn reach_violations(nodes List[ReachNode]) List[ReachViolation] {
 
 			found.append(
 				ReachViolation(
-					i,
-					pos,
-					node.pos,
-					effect.clone(),
-					path,
-					blocked == 2,
+					i, pos, node.pos, effect.clone(), path, blocked == 2
 				)
 			)
 		}

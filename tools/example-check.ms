@@ -48,26 +48,12 @@ type Example {
 // skill, the wiki and the repository README. Design proposals are history and stay out.
 fn scanned(path String) Bool {
 	if path == "README.md" { return true }
-	if path.starts_with(
-		"documentation/"
-	) and path.ends_with(
-		".md"
-	) { return true }
-	if path.starts_with(
-		"design/wiki/"
-	) and path.ends_with(
-		".md"
-	) { return true }
-	if path.starts_with(
-		"extensions/agent-skill/"
-	) and path.ends_with(
-		".md"
-	) { return true }
-	if path.starts_with(
-		"skills/"
-	) and path.ends_with(
-		".md"
-	) { return true }
+	if path.starts_with("documentation/") and path.ends_with(".md") { return true }
+	if path.starts_with("design/wiki/") and path.ends_with(".md") { return true }
+	if path.starts_with("extensions/agent-skill/") and path.ends_with(".md") {
+		return true
+	}
+	if path.starts_with("skills/") and path.ends_with(".md") { return true }
 
 	return path.starts_with("src/stdlib/") and path.ends_with(".ms")
 }
@@ -79,9 +65,9 @@ fn needs_marker(path String) Bool {
 
 fn is_open(line String) Bool {
 	for tag in ["```manuscript", "```ms"] {
-		if line == tag or line.starts_with(tag + " ") or line.starts_with(
-			tag + "{"
-		) { return true }
+		if line == tag or line.starts_with(tag + " ") or line.starts_with(tag + "{") {
+			return true
+		}
 	}
 	return false
 }
@@ -89,9 +75,7 @@ fn is_open(line String) Bool {
 // The marker JSON on a `<!-- manuscript-example: {...} -->` line, or empty.
 fn marker_json(line String) String {
 	head := "<!-- manuscript-example: "
-	if not line.starts_with(
-		head
-	) or not line.ends_with(" -->") { return "" }
+	if not line.starts_with(head) or not line.ends_with(" -->") { return "" }
 
 	return line.slice(head.length(), line.length() - 4).clone()
 }
@@ -131,16 +115,9 @@ fn examples_of(path, text String, var problems List[String]) List[Example] {
 		}
 
 		var example = Example(
-			file: path.clone(),
-			line: at + 1,
-			mode: "fragment",
-			given: [],
-			snippet: false,
-			typed: false,
-			context: "",
-			contains: "",
-			marked: false,
-			code: "",
+			file: path.clone(), line: at + 1, mode: "fragment", given: [],
+			snippet: false, typed: false, context: "", contains: "", marked: false,
+			code: ""
 		)
 
 		if at > 0 {
@@ -227,9 +204,7 @@ fn fragment_source(e Example, wrap Bool) String {
 
 		declarations.append(line.clone())
 		open += (
-			occurrences(line, "{")
-			+ occurrences(line, "(")
-			- occurrences(line, "}")
+			occurrences(line, "{") + occurrences(line, "(") - occurrences(line, "}")
 			- occurrences(line, ")")
 		)
 
@@ -247,19 +222,12 @@ fn fragment_source(e Example, wrap Bool) String {
 	var body = statements.join("\n")
 	var code_lines = 0
 	for line in statements {
-		if line.trim() != "" and not line.trim().starts_with(
-			"//"
-		) { code_lines += 1 }
+		if line.trim() != "" and not line.trim().starts_with("//") { code_lines += 1 }
 	}
 	if code_lines == 0 { body = "return ok()" }
 	return (
-		head
-		+ declarations.join("\n")
-		+ "\nfn example_fragment("
-		+ e.given.join(", ")
-		+ ") Void! {\n"
-		+ body
-		+ "\n}\n"
+		head + declarations.join("\n") + "\nfn example_fragment(" + e.given.join(", ")
+		+ ") Void! {\n" + body + "\n}\n"
 	)
 }
 
@@ -274,9 +242,7 @@ fn real_errors(text String) List[String] {
 	var found = List[String]()
 
 	for line in text.split("\n") {
-		if not line.contains(
-			".ms:"
-		) { continue }
+		if not line.contains(".ms:") { continue }
 		if line.contains("never read") { continue }
 
 		found.append(line.clone())
@@ -297,10 +263,7 @@ fn ms_run(ms, command, path String) Outcome {
 	if out := run(ms.clone(), args, opts).wait() {
 		return Outcome(
 			code: out.exit_code,
-			text: (out.stdout.decode_utf8() or "") + (
-				out.stderr.decode_utf8()
-				or ""
-			),
+			text: (out.stdout.decode_utf8() or "") + (out.stderr.decode_utf8() or "")
 		)
 	}
 
@@ -316,9 +279,7 @@ fn check_snippet(ms, scratch String, e Example, n Int) Outcome {
 		void write_file(path.clone(), fragment_source(e, false)).wait().get()
 
 		whole := ms_run(ms, "check", path)
-		if not whole.text.contains(
-			"parse:"
-		) { return whole }
+		if not whole.text.contains("parse:") { return whole }
 	}
 
 	wrapped_path := f"{scratch}/e{n}w.ms"
@@ -336,9 +297,7 @@ fn check_snippet(ms, scratch String, e Example, n Int) Outcome {
 fn verdict(ms, scratch String, e Example, n Int) String {
 	if e.mode == "fragment" {
 		result := check_snippet(ms, scratch, e, n)
-		if not e.typed and not result.text.contains(
-			"parse:"
-		) { return "" }
+		if not e.typed and not result.text.contains("parse:") { return "" }
 		if result.code == 0 { return "" }
 
 		return first_line(result.text)
@@ -355,10 +314,12 @@ fn verdict(ms, scratch String, e Example, n Int) String {
 			result = ms_run(ms, "check", path)
 		}
 
-		if result.code == 0 { return "the example is marked `error` but passes `ms check`" }
-		if not result.text.contains(
-			e.contains
-		) { return f"the diagnostic does not contain `{e.contains}`: {first_line(result.text)}" }
+		if result.code == 0 {
+			return "the example is marked `error` but passes `ms check`"
+		}
+		if not result.text.contains(e.contains) {
+			return f"the diagnostic does not contain `{e.contains}`: {first_line(result.text)}"
+		}
 
 		return ""
 	}

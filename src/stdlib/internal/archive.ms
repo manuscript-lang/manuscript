@@ -59,8 +59,7 @@ fn components_valid(raw Bytes, len Int) Bool {
 		if part_len == 0 { return false }
 		if part_len == 1 and raw.get(start).to_int() == 46 { return false }
 		if (
-			part_len == 2
-			and raw.get(start).to_int() == 46
+			part_len == 2 and raw.get(start).to_int() == 46
 			and raw.get(start + 1).to_int() == 46
 		) {
 			return false
@@ -75,9 +74,7 @@ fn components_valid(raw Bytes, len Int) Bool {
 fn path_valid(raw Bytes, directory Bool) Bool {
 	n := raw.length()
 	if (
-		n == 0
-		or not is_valid(raw)
-		or has_bad_path_bytes(raw)
+		n == 0 or not is_valid(raw) or has_bad_path_bytes(raw)
 		or raw.get(0).to_int() == 47
 	) {
 		return false
@@ -170,10 +167,7 @@ export fn archive_pack(entries List[ArchiveEntry], format Int, max_bytes Int?) B
 
 		cleaned := clean_path_string(raw, dir)
 		if cleaned == null { return error(invalid_input()) }
-		if not names.add(
-			cleaned,
-			dir,
-		) { return error(invalid_data()) }
+		if not names.add(cleaned, dir) { return error(invalid_data()) }
 	}
 
 	if names.has_conflict() { return error(invalid_data()) }
@@ -196,13 +190,9 @@ export fn archive_pack(entries List[ArchiveEntry], format Int, max_bytes Int?) B
 
 			mname := arch.build()
 			if mname.length() > 65535 { too_long = true }
-			members.append(
-				ZipMember(
-					name: mname,
-					data: entry.data.clone(),
-					directory: entry.directory,
-				)
-			)
+			members.append(ZipMember(
+				name: mname, data: entry.data.clone(), directory: entry.directory
+			))
 		}
 
 		if too_long { return error(invalid_input()) }
@@ -250,11 +240,7 @@ fn exceeds_u64_bound(size UInt64, limit Int?) Bool {
 }
 
 export fn archive_unpack(
-	data Bytes,
-	format Int,
-	max_entries,
-	max_entry_bytes,
-	max_total_bytes Int?,
+	data Bytes, format Int, max_entries, max_entry_bytes, max_total_bytes Int?
 ) List[ArchiveEntry]! {
 	if (
 		(max_entries != null and max_entries < 0)
@@ -291,10 +277,7 @@ export fn archive_unpack(
 
 			cleaned := clean_path_string(name, directory)
 			if cleaned == null { return error(invalid_data()) }
-			if not names.add(
-				cleaned,
-				directory,
-			) { return error(invalid_data()) }
+			if not names.add(cleaned, directory) { return error(invalid_data()) }
 			if max_entries != null and entries.length() >= max_entries {
 				return error(limit_exceeded())
 			}
@@ -325,9 +308,7 @@ export fn archive_unpack(
 			}
 			entries.append(
 				ArchiveEntry(
-					path: cleaned,
-					data: body,
-					directory: directory,
+					path: cleaned, data: body, directory: directory
 				)
 			)
 		}
@@ -355,10 +336,7 @@ export fn archive_unpack(
 
 			cleaned := clean_path_string(file.name, directory)
 			if cleaned == null { return error(invalid_data()) }
-			if not names.add(
-				cleaned,
-				directory,
-			) { return error(invalid_data()) }
+			if not names.add(cleaned, directory) { return error(invalid_data()) }
 			if max_entries != null and entries.length() >= max_entries {
 				return error(limit_exceeded())
 			}
@@ -387,9 +365,7 @@ export fn archive_unpack(
 
 			entries.append(
 				ArchiveEntry(
-					path: cleaned,
-					data: body,
-					directory: directory,
+					path: cleaned, data: body, directory: directory
 				)
 			)
 		}

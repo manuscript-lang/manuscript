@@ -95,9 +95,7 @@ fn Decimal.clamp(low, high Decimal) Decimal {
 	if low.compare(high) > 0 {
 		panic("clamp: low must not be greater than high")
 	}
-	if self.compare(
-		low
-	) < 0 { return low }
+	if self.compare(low) < 0 { return low }
 	if self.compare(high) > 0 { return high }
 
 	return self

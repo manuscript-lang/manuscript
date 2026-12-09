@@ -36,7 +36,7 @@ test "lists a function with its header, place and the calls that use it" {
 	m := found[0]
 	expect_equal(
 		f"{m.name} {m.kind} {m.path}:{m.line}:{m.column}",
-		"read_number fn src/shapes.ms:13:4",
+		"read_number fn src/shapes.ms:13:4"
 	)?
 	expect_equal(m.signature, "fn read_number(text String) Int!Failure")?
 	expect_equal(m.effects, "effects: pure (ambient authority only)")?
@@ -60,23 +60,19 @@ test "lists a constant with the type the checker gave it" {
 	root := temporary_directory("ms-search-test-")?
 	write_file(
 		join([root.clone(), "ms.toml"]),
-		"[project]\nname = \"sample\"\nsource = \"./src\"\nentry = \"./src/main.ms\"\n",
+		"[project]\nname = \"sample\"\nsource = \"./src\"\nentry = \"./src/main.ms\"\n"
 	).wait()?
 	create_directory(join([root.clone(), "src"]))?
 	write_file(
 		join([root.clone(), "src", "main.ms"]),
-		"LIMIT := 7\n\nRATIO := 2.5\n\nfn main() Int {\n\treturn LIMIT\n}\n",
+		"LIMIT := 7\n\nRATIO := 2.5\n\nfn main() Int {\n\treturn LIMIT\n}\n"
 	).wait()?
 
 	graph := load_project_with_tests(join([root.clone(), "ms.toml"]))?
 	hir := check_project_hir_tests(graph.clone())
 	model := map_project(graph.clone(), hir.clone(), root.clone())
 	limit := project_matches(
-		graph.clone(),
-		hir.clone(),
-		model.clone(),
-		root.clone(),
-		"LIMIT",
+		graph.clone(), hir.clone(), model.clone(), root.clone(), "LIMIT"
 	)
 	ratio := project_matches(graph, hir, model, root.clone(), "RATIO")
 	void remove(root, true)
@@ -89,12 +85,12 @@ test "lists an alias with the type it names" {
 	root := temporary_directory("ms-search-alias-test-")?
 	write_file(
 		join([root.clone(), "ms.toml"]),
-		"[project]\nname = \"sample\"\nsource = \"./src\"\nentry = \"./src/main.ms\"\n",
+		"[project]\nname = \"sample\"\nsource = \"./src\"\nentry = \"./src/main.ms\"\n"
 	).wait()?
 	create_directory(join([root.clone(), "src"]))?
 	write_file(
 		join([root.clone(), "src", "main.ms"]),
-		"type Id = Int\n\ntype Rows = List[Id]\n\nfn main() Id {\n\treturn 1\n}\n",
+		"type Id = Int\n\ntype Rows = List[Id]\n\nfn main() Id {\n\treturn 1\n}\n"
 	).wait()?
 
 	graph := load_project_with_tests(join([root.clone(), "ms.toml"]))?

@@ -119,18 +119,12 @@ export fn msstd_system_metrics() MetricsSnapshot! {
 	uv_loadavg(loads.pointer())
 
 	fm := clamp_i64(uv_get_free_memory())
-	return ok(
-		MetricsSnapshot(
-			total_memory: clamp_i64(uv_get_total_memory()),
-			free_memory: fm,
-			available_memory: fm,
-			uptime_nanos: (up * 1000000000.0).truncate_to_int() or 0,
-			load_1: loads[0],
-			load_5: loads[1],
-			load_15: loads[2],
-			available_parallelism: uv_available_parallelism().to_int(),
-		)
-	)
+	return ok(MetricsSnapshot(
+		total_memory: clamp_i64(uv_get_total_memory()), free_memory: fm,
+		available_memory: fm, uptime_nanos: (up * 1000000000.0).truncate_to_int() or 0,
+		load_1: loads[0], load_5: loads[1], load_15: loads[2],
+		available_parallelism: uv_available_parallelism().to_int()
+	))
 }
 
 export fn msstd_system_network_interfaces() List[NetworkInterface]! {
@@ -181,9 +175,7 @@ export fn msstd_system_info() SystemInfo {
 	bits := msstd_sys_platform_bits()
 	arch := if (bits & 4) != 0 { "arm64".clone() } else { "amd64".clone() }
 	return SystemInfo(
-		os: os_name_of(bits & 3),
-		architecture: arch,
-		cpu_count: msstd_sys_cpu_count(),
+		os: os_name_of(bits & 3), architecture: arch, cpu_count: msstd_sys_cpu_count()
 	)
 }
 
@@ -232,30 +224,18 @@ export fn msstd_process_memory_usage() MemoryUsage! {
 
 	total := resident.to_int() or 0
 	ext := if total > committed { total - committed } else { 0 }
-	return ok(
-		MemoryUsage(
-			heap_used: used,
-			heap_total: committed,
-			heap_system: committed,
-			external: ext,
-			resident: total,
-		)
-	)
+	return ok(MemoryUsage(
+		heap_used: used, heap_total: committed, heap_system: committed, external: ext,
+		resident: total
+	))
 }
 
 export fn msstd_process_runtime_counts() RuntimeCounts! {
 	var allocs = 0
 	var bytes = 0
 	ms_alloc_counts(pointer_to(allocs), pointer_to(bytes))
-	return ok(
-		RuntimeCounts(
-			allocations: allocs,
-			allocated_bytes: bytes,
-			list_copies: 0,
-			list_copy_bytes: 0,
-			string_clones: 0,
-			string_clone_bytes: 0,
-			operations: ms_core_operations(),
-		)
-	)
+	return ok(RuntimeCounts(
+		allocations: allocs, allocated_bytes: bytes, list_copies: 0, list_copy_bytes: 0,
+		string_clones: 0, string_clone_bytes: 0, operations: ms_core_operations()
+	))
 }

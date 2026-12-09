@@ -219,12 +219,8 @@ fn BenchReport.json() String {
 	not_run := if self.completed { self.rows.length() - passed - failed } else { 0 }
 	entries := self.rows.map(
 		row => BenchEntry(
-			row.index,
-			row.nanos,
-			row.name.clone(),
-			row.status.clone(),
-			row.failure.clone(),
-			row.stats.clone(),
+			row.index, row.nanos, row.name.clone(), row.status.clone(),
+			row.failure.clone(), row.stats.clone()
 		)
 	)
 	return json_pretty_ordered(
@@ -233,13 +229,8 @@ fn BenchReport.json() String {
 			self.source_root.clone(),
 			entries,
 			TestSummary(
-				self.available,
-				self.rows.length(),
-				passed,
-				failed,
-				0,
-				not_run,
-				self.nanos,
+				self.available, self.rows.length(), passed, failed, 0, not_run,
+				self.nanos
 			),
 			self.completed,
 			self.exit_code,
@@ -330,9 +321,7 @@ export type BaselineCheck {
 // `NEW` for a bench it lacks and `REGRESSED` for a count that rose by more than `bound`
 // percent.
 export fn compare_baseline(
-	rows List[BenchRun],
-	earlier Map[String, JsonValue],
-	bound Float,
+	rows List[BenchRun], earlier Map[String, JsonValue], bound Float
 ) BaselineCheck {
 	var lines = List[String]()
 	var regressed = false

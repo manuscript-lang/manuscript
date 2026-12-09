@@ -132,9 +132,7 @@ fn sweep(ms, root, build_type String, files List[String]) List[String] {
 	for f in files {
 		absolute := if f.starts_with(
 			"/"
-		) or f.contains(
-			":"
-		) { f.clone() } else { f"{root}/{f}" }
+		) or f.contains(":") { f.clone() } else { f"{root}/{f}" }
 		raw_bytes := read_file(absolute.clone()).wait()
 		if raw_bytes.is_error() { continue }
 
@@ -144,15 +142,11 @@ fn sweep(ms, root, build_type String, files List[String]) List[String] {
 			if out := run(
 				ms.clone(),
 				[
-					"test",
-					absolute.clone(),
-					"--verbose",
-					"--build-type",
-					build_type.clone(),
+					"test", absolute.clone(), "--verbose", "--build-type",
+					build_type.clone()
 				],
 				RunOptions(
-					timeout: seconds(600),
-					env: {"MS_UNDER_TEST": ms.clone()},
+					timeout: seconds(600), env: {"MS_UNDER_TEST": ms.clone()}
 				),
 			).wait() {
 				stderr := out.stderr.decode_utf8() or ""
@@ -163,9 +157,8 @@ fn sweep(ms, root, build_type String, files List[String]) List[String] {
 		}
 
 		if out := run(
-			ms.clone(),
-			["run", absolute.clone(), "--build-type", build_type.clone()],
-			RunOptions(timeout: seconds(60)),
+			ms.clone(), ["run", absolute.clone(), "--build-type", build_type.clone()],
+			RunOptions(timeout: seconds(60))
 		).wait() {
 			counts := live_blocks(out.stderr.decode_utf8() or "")
 			if counts.is_empty() { continue }
@@ -190,9 +183,9 @@ fn sweep_build_type(ms, root, build_type String, files List[String], jobs Int) B
 	var chunks = List[List[String]]()
 
 	for worker in 0..jobs {
-		mine := (0..files.length()).filter(
-			i => i % jobs == worker
-		).map(i => files[i].clone())
+		mine := (0..files.length()).filter(i => i % jobs == worker).map(
+			i => files[i].clone()
+		)
 		chunks.append(mine)
 	}
 
@@ -267,22 +260,16 @@ fn main() Int {
 	cmd := command[LeakCheckOptions](
 		name: "leak-check",
 		about: "Sweep conformance programs and tests against the counting runtime",
-		flags: [
-			Flag(
-				"build-type",
-				FlagKind.String,
-				choices: ["Debug", "Release", "both"],
-				help: "Build profile to sweep (default: LEAK_BUILD_TYPE or Debug)",
-			)
-		],
-		args: [
-			Arg(
-				"files",
-				required: false,
-				rest: true,
-				help: "Files to sweep (defaults to all tests/lang/**/*.ms with fn main or test blocks)",
-			)
-		],
+		flags: [Flag(
+			"build-type", FlagKind.String, choices: ["Debug", "Release", "both"],
+			help: "Build profile to sweep (default: LEAK_BUILD_TYPE or Debug)"
+		)],
+		args: [Arg(
+			"files",
+			required: false,
+			rest: true,
+			help: "Files to sweep (defaults to all tests/lang/**/*.ms with fn main or test blocks)",
+		)],
 		run: options => run_leak_check(options),
 	)
 	return cmd.execute(arguments())
@@ -309,9 +296,7 @@ test "classify_test_output skips uncounted runs and reports leaks" {
 	(
 		expect_equal(
 			classify_test_output(
-				"a.ms",
-				"Debug",
-				"RUN t\nms-rt live blocks at exit: 0\n",
+				"a.ms", "Debug", "RUN t\nms-rt live blocks at exit: 0\n"
 			),
 			["swept"],
 		)?
@@ -319,9 +304,7 @@ test "classify_test_output skips uncounted runs and reports leaks" {
 	(
 		expect_equal(
 			classify_test_output(
-				"a.ms",
-				"Release",
-				"RUN t\nms-rt live blocks at exit: 3\n",
+				"a.ms", "Release", "RUN t\nms-rt live blocks at exit: 3\n"
 			),
 			["swept", "leak: a.ms (Release)\n  t: 3"],
 		)?
@@ -335,9 +318,7 @@ test "discover_files collects both fn main and test files without duplicates" {
 	void write_file(f"{root}/test_only.ms", "test \"a\" {}\n", replace: true).wait().get()
 	void write_file(f"{root}/both.ms", "fn main() {}\ntest \"b\" {}\n", replace: true).wait().get()
 	void write_file(
-		f"{root}/lib_only.ms",
-		"fn helper() Int { return 1 }\n",
-		replace: true,
+		f"{root}/lib_only.ms", "fn helper() Int { return 1 }\n", replace: true
 	)
 		.wait()
 		.get()

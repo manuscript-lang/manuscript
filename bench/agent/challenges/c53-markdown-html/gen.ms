@@ -20,7 +20,7 @@ export fn gen_c53() Void {
 	)
 	cs.push(
 		"hard-breaks",
-		"a  \nb   \nc\\\nd\n\n*em  \nstill*\n\ntext  \n\nnext\n\nx\\\\\ny\n",
+		"a  \nb   \nc\\\nd\n\n*em  \nstill*\n\ntext  \n\nnext\n\nx\\\\\ny\n"
 	)
 	cs.push(
 		"emphasis-basic",
@@ -36,7 +36,7 @@ export fn gen_c53() Void {
 	)
 	cs.push(
 		"emphasis-mismatch",
-		"*foo_\n\n_foo*\n\n*foo**\n\n**foo*\n\n_foo__\n\n*a _b* c_\n\n_a *b_ c*\n",
+		"*foo_\n\n_foo*\n\n*foo**\n\n**foo*\n\n_foo__\n\n*a _b* c_\n\n_a *b_ c*\n"
 	)
 	cs.push(
 		"code-spans",
@@ -56,7 +56,7 @@ export fn gen_c53() Void {
 	)
 	cs.push(
 		"links-invalid-title",
-		"[a](b \"t)\n\n[a](b \"t\" x)\n\n[a](b'c')\n\n[a](<b)\n\n[a](<b>c)\n",
+		"[a](b \"t)\n\n[a](b \"t\" x)\n\n[a](b'c')\n\n[a](<b)\n\n[a](<b>c)\n"
 	)
 	cs.push(
 		"images",
@@ -84,7 +84,7 @@ export fn gen_c53() Void {
 	)
 	cs.push(
 		"lists-markers-switch",
-		"- a\n- b\n* c\n* d\n+ e\n\n1. a\n2. b\n1) c\n2) d\n\n- a\n1. b\n- c\n",
+		"- a\n- b\n* c\n* d\n+ e\n\n1. a\n2. b\n1) c\n2) d\n\n- a\n1. b\n- c\n"
 	)
 	cs.push(
 		"lists-nested",
@@ -103,8 +103,7 @@ export fn gen_c53() Void {
 		"- para one\n\n  para two\n\n      indented code\n\n  ```js\n  let x;\n  ```\n\n  > quote\n- next\n\n1. item\n\n   ```\n   code in ordered\n   ```\n\n2. next\n",
 	)
 	cs.push(
-		"lists-empty-items",
-		"-\n- b\n-\n\n1.\n2. x\n\n- \n  text on next line\n\n*\n",
+		"lists-empty-items", "-\n- b\n-\n\n1.\n2. x\n\n- \n  text on next line\n\n*\n"
 	)
 	cs.push(
 		"lists-interrupt",
@@ -147,8 +146,7 @@ export fn gen_c53() Void {
 		"a | b\n--|--\n1 | 2\n\n| x |\n|---|\n| y |\n\n| head only | b |\n|---|---|\n\n| a | b |\n|---|---|\n| only one |\n| three | cells | extra |\n\n|a|b|\n|-|-|\n|*em*|`code`|\n",
 	)
 	cs.push(
-		"tables-escapes",
-		"| a | b |\n|---|---|\n| x \\| y | `z` |\n| \\\\ | [l](u) |\n",
+		"tables-escapes", "| a | b |\n|---|---|\n| x \\| y | `z` |\n| \\\\ | [l](u) |\n"
 	)
 	cs.push(
 		"tables-not",
@@ -175,8 +173,7 @@ export fn gen_c53() Void {
 	cs.push("no-trailing-newline", "# Title\n\npara no newline")
 	cs.push("crlf-ignored", "line one\n\nline two\n")
 	cs.push(
-		"unicode-free-long-line",
-		"word ".repeat(80) + "\n\n" + "*a* ".repeat(40) + "\n",
+		"unicode-free-long-line", "word ".repeat(80) + "\n\n" + "*a* ".repeat(40) + "\n"
 	)
 
 	var inline = ""
@@ -202,8 +199,7 @@ export fn gen_c53() Void {
 			"| Name | Qty |\n|:-----|----:|\n| Nut  |  10 |\n\n```py\nprint(1 < 2)\n```\n\nSee [docs](http://x.y \"Docs\").\n",
 		),
 		cs.make(
-			"loose-list",
-			"1. first\n\n2. second\n   continues\n\n3. third\n",
+			"loose-list", "1. first\n\n2. second\n   continues\n\n3. third\n"
 		),
 	]
 	write_cases("c53-markdown-html", examples, examples.concat(cs.list))

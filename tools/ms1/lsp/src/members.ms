@@ -47,10 +47,7 @@ export fn member_at(ast Ast, source String, offset Int) MemberHit? {
 		if at < 0 or offset < at or offset > at + name.length() { continue }
 
 		return MemberHit(
-			node: node,
-			name: name.clone(),
-			start: at,
-			end: at + name.length(),
+			node: node, name: name.clone(), start: at, end: at + name.length()
 		)
 	}
 
@@ -64,7 +61,9 @@ export fn receiver_type_at(hir HirModule, file UInt32, a, b Int) UInt32? {
 
 	for func in hir.funcs {
 		span := func.span
-		if span.file != file or span.start.to_int() > a or span.end.to_int() < b { continue }
+		if span.file != file or span.start.to_int() > a or span.end.to_int() < b {
+			continue
+		}
 		if func.param_names.is_empty() or func.param_names[0] != "self" { continue }
 
 		size := span.end.to_int() - span.start.to_int()
@@ -129,12 +128,8 @@ fn bundled_method(site MethodSite, receiver String) String? {
 fn method_text(graph ProjectGraph, std StdIndex, receiver, name String) String? {
 	for module in graph.modules {
 		for decl in module.ast.decls {
-			if module.ast.tag(
-				decl
-			) != NK_FN_DECL { continue }
-			if module.ast.strings.get(
-				module.ast.lhs(decl)
-			) != name { continue }
+			if module.ast.tag(decl) != NK_FN_DECL { continue }
+			if module.ast.strings.get(module.ast.lhs(decl)) != name { continue }
 			if receiver_of(module.ast, decl) != receiver { continue }
 
 			at := find_name(module.source, module.ast.span(decl).start.to_int(), name)
@@ -168,12 +163,7 @@ export fn member_receiver(hir HirModule, file UInt32, ast Ast, hit MemberHit) UI
 }
 
 export fn member_text(
-	graph ProjectGraph,
-	hir HirModule,
-	std StdIndex,
-	file UInt32,
-	ast Ast,
-	hit MemberHit,
+	graph ProjectGraph, hir HirModule, std StdIndex, file UInt32, ast Ast, hit MemberHit
 ) String? {
 	ty := member_receiver(hir, file, ast, hit)
 	if ty == null { return null }

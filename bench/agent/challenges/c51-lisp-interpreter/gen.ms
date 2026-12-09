@@ -158,12 +158,10 @@ export fn gen_c51() Void {
 	cs.push("err-empty-app", "()\n")
 	cs.push("err-bad-app", "(car . 1)\n")
 	cs.push(
-		"err-lazy-form",
-		"(define (f) (if))\n(display \"defined\") (newline)\n(f)\n",
+		"err-lazy-form", "(define (f) (if))\n(display \"defined\") (newline)\n(f)\n"
 	)
 	cs.push(
-		"err-after-output",
-		"(display 1) (newline) (display 2)\n(car 1)\n(display 3)\n",
+		"err-after-output", "(display 1) (newline) (display 2)\n(car 1)\n(display 3)\n"
 	)
 	cs.push(
 		"unspecified-chain",
@@ -174,8 +172,7 @@ export fn gen_c51() Void {
 		"(define (list . xs) (quote mine))\n(display (list 1 2))\n(define car cdr)\n(display (car '(1 2)))\n(newline)\n(define if 5)\n(display (if #t 'special 'no))\n(display if)\n",
 	)
 	cs.push(
-		"internal-define-scope",
-		"(define (f)\n  (define y 2)\n  y)\n(f)\n(display y)\n",
+		"internal-define-scope", "(define (f)\n  (define y 2)\n  y)\n(f)\n(display y)\n"
 	)
 	cs.push(
 		"set-closure-shared",

@@ -134,12 +134,8 @@ fn scan_elf_notes(data Bytes, off, size Int) Bytes? {
 		if next_pos <= pos { return null }
 
 		if (
-			ntype == 3
-			and namesz == 4
-			and descsz > 0
-			and data.get(name_off) == 71
-			and data.get(name_off + 1) == 78
-			and data.get(name_off + 2) == 85
+			ntype == 3 and namesz == 4 and descsz > 0 and data.get(name_off) == 71
+			and data.get(name_off + 1) == 78 and data.get(name_off + 2) == 85
 			and data.get(name_off + 3) == 0
 		) {
 			slice := data.slice(desc_off, desc_off + descsz)
@@ -155,12 +151,8 @@ fn scan_elf_notes(data Bytes, off, size Int) Bytes? {
 fn is_elf64_le(hdr Bytes) Bool {
 	if hdr.length() < 64 { return false }
 	return (
-		hdr.get(0) == 127
-		and hdr.get(1) == 69
-		and hdr.get(2) == 76
-		and hdr.get(3) == 70
-		and hdr.get(4) == 2
-		and hdr.get(5) == 1
+		hdr.get(0) == 127 and hdr.get(1) == 69 and hdr.get(2) == 76 and hdr.get(3) == 70
+		and hdr.get(4) == 2 and hdr.get(5) == 1
 	)
 }
 
@@ -173,10 +165,7 @@ fn parse_elf_build_id(data Bytes) Bytes? {
 	phnum := u16_le(data, 56)
 
 	if (
-		phoff > 0
-		and phentsize >= 56
-		and phentsize <= MAX_ELF_ENTSIZE
-		and phnum > 0
+		phoff > 0 and phentsize >= 56 and phentsize <= MAX_ELF_ENTSIZE and phnum > 0
 		and phnum <= MAX_ELF_PHNUM
 	) {
 		for i in 0..phnum {
@@ -203,10 +192,7 @@ fn parse_elf_build_id(data Bytes) Bytes? {
 	shnum := u16_le(data, 60)
 
 	if (
-		shoff > 0
-		and shentsize >= 64
-		and shentsize <= MAX_ELF_ENTSIZE
-		and shnum > 0
+		shoff > 0 and shentsize >= 64 and shentsize <= MAX_ELF_ENTSIZE and shnum > 0
 		and shnum <= MAX_ELF_SHNUM
 	) {
 		for i in 0..shnum {
@@ -240,10 +226,7 @@ fn elf_build_id_from_handle(h FileHandle, hdr Bytes) Bytes? {
 	phnum := u16_le(hdr, 56)
 
 	if (
-		phoff > 0
-		and phentsize >= 56
-		and phentsize <= MAX_ELF_ENTSIZE
-		and phnum > 0
+		phoff > 0 and phentsize >= 56 and phentsize <= MAX_ELF_ENTSIZE and phnum > 0
 		and phnum <= MAX_ELF_PHNUM
 	) {
 		ph_bytes := phentsize * phnum
@@ -273,10 +256,7 @@ fn elf_build_id_from_handle(h FileHandle, hdr Bytes) Bytes? {
 	shnum := u16_le(hdr, 60)
 
 	if (
-		shoff > 0
-		and shentsize >= 64
-		and shentsize <= MAX_ELF_ENTSIZE
-		and shnum > 0
+		shoff > 0 and shentsize >= 64 and shentsize <= MAX_ELF_ENTSIZE and shnum > 0
 		and shnum <= MAX_ELF_SHNUM
 	) {
 		sh_bytes := shentsize * shnum
@@ -418,10 +398,8 @@ fn parse_pe_build_id(data Bytes) Bytes? {
 
 	// "PE\0\0"
 	if (
-		data.get(pe_off) != 80
-		or data.get(pe_off + 1) != 69
-		or data.get(pe_off + 2) != 0
-		or data.get(pe_off + 3) != 0
+		data.get(pe_off) != 80 or data.get(pe_off + 1) != 69
+		or data.get(pe_off + 2) != 0 or data.get(pe_off + 3) != 0
 	) {
 		return null
 	}
@@ -430,9 +408,7 @@ fn parse_pe_build_id(data Bytes) Bytes? {
 	opt_size := u16_le(data, pe_off + 20)
 	opt_off := pe_off + 24
 	if (
-		nsections <= 0
-		or nsections > MAX_PE_SECTIONS
-		or opt_size < 168
+		nsections <= 0 or nsections > MAX_PE_SECTIONS or opt_size < 168
 		or opt_size > data.length() - opt_off
 	) {
 		return null
@@ -487,10 +463,8 @@ fn parse_pe_build_id(data Bytes) Bytes? {
 
 			// "RSDS"
 			if (
-				data.get(cv_off) == 82
-				and data.get(cv_off + 1) == 83
-				and data.get(cv_off + 2) == 68
-				and data.get(cv_off + 3) == 83
+				data.get(cv_off) == 82 and data.get(cv_off + 1) == 83
+				and data.get(cv_off + 2) == 68 and data.get(cv_off + 3) == 83
 			) {
 				slice := data.slice(cv_off + 4, cv_off + 24)
 				if slice.is_ok() { return slice.get() }
@@ -503,9 +477,7 @@ fn parse_pe_build_id(data Bytes) Bytes? {
 
 // Reads PE32+ CodeView RSDS GUID+age via positional reads on `h`.
 fn pe_build_id_from_handle(h FileHandle, hdr Bytes) Bytes? {
-	if hdr.length() < 64 or hdr.get(
-		0
-	) != 77 or hdr.get(1) != 90 { return null }
+	if hdr.length() < 64 or hdr.get(0) != 77 or hdr.get(1) != 90 { return null }
 
 	pe_off := u32_le(hdr, 60)
 	if pe_off < 0 { return null }
@@ -519,9 +491,7 @@ fn pe_build_id_from_handle(h FileHandle, hdr Bytes) Bytes? {
 	nsections := u16_le(pe, 6)
 	opt_size := u16_le(pe, 20)
 	if (
-		nsections <= 0
-		or nsections > MAX_PE_SECTIONS
-		or opt_size < 168
+		nsections <= 0 or nsections > MAX_PE_SECTIONS or opt_size < 168
 		or opt_size > HEADER_READ_CAP
 	) {
 		return null
@@ -569,9 +539,7 @@ fn pe_build_id_from_handle(h FileHandle, hdr Bytes) Bytes? {
 			if cv == null or cv.length() < 24 { continue }
 
 			if (
-				cv.get(0) == 82
-				and cv.get(1) == 83
-				and cv.get(2) == 68
+				cv.get(0) == 82 and cv.get(1) == 83 and cv.get(2) == 68
 				and cv.get(3) == 83
 			) {
 				slice := cv.slice(4, 24)

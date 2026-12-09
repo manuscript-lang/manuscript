@@ -81,9 +81,7 @@ export fn expect_golden(path, actual String, site String = caller_site()) Void! 
 // Byte-for-byte version of `expect_golden`. A mismatch names the first differing
 // offset.
 export fn expect_golden_bytes(
-	path String,
-	actual Bytes,
-	site String = caller_site(),
+	path String, actual Bytes, site String = caller_site()
 ) Void! {
 	if updating() {
 		create_directory(dirname(path), true)?

@@ -160,21 +160,15 @@ fn var RateLimiter.acquire() Void {
 // uses at once. It starts full. A `count` or `burst` below 1 returns `EINVAL`.
 export fn rate_limiter(count, burst Int) RateLimiter! {
 	if count < 1 or burst < 1 {
-		return error(
-			Error(
-				f"rate_limiter: count and burst must be at least 1, found {count} and {burst}",
-				kind: "EINVAL",
-			)
-		)
+		return error(Error(
+			f"rate_limiter: count and burst must be at least 1, found {count} and {burst}",
+			kind: "EINVAL",
+		))
 	}
-	return ok(
-		RateLimiter(
-			burst: burst,
-			interval: seconds(1).divide(count),
-			tokens: burst,
-			stamp: monotonic(),
-		)
-	)
+	return ok(RateLimiter(
+		burst: burst, interval: seconds(1).divide(count), tokens: burst,
+		stamp: monotonic()
+	))
 }
 
 // Why a circuit breaker call produced no result: the circuit was open, or the call
@@ -267,12 +261,9 @@ export fn map_concurrent[T, U](
 	site String = caller_frame()
 ) List[U]! {
 	if limit < 1 {
-		return error(
-			Error(
-				f"map_concurrent: limit must be at least 1, found {limit}",
-				kind: "EINVAL",
-			)
-		)
+		return error(Error(
+			f"map_concurrent: limit must be at least 1, found {limit}", kind: "EINVAL"
+		))
 	}
 
 	stripes := limit.min(items.length())
@@ -340,9 +331,7 @@ fn var Throttle.allow() Bool {
 	now := monotonic()
 	previous := self.last
 	if previous != null {
-		if now.difference(previous).compare(
-			self.interval
-		) < 0 { return false }
+		if now.difference(previous).compare(self.interval) < 0 { return false }
 	}
 	self.last = now
 	return true

@@ -70,7 +70,9 @@ fn measure(item Case) Void! {
 		}
 
 		ns := monotonic().difference(started).to_nanoseconds()
-		if checksum != length * item.operations { return error(Error("wrong checksum")) }
+		if checksum != length * item.operations {
+			return error(Error("wrong checksum"))
+		}
 
 		print(
 			f"{item.name},{item.chunk},{item.data.length()},{item.operations},{sample},{ns},{checksum}"
@@ -100,25 +102,13 @@ fn main() Void {
 
 		measure(Case("small-plain", "x\n".to_bytes(), chunk, "x", operations: 20000)).get()
 		measure(Case("small-tail", "x".to_bytes(), chunk, "x", operations: 20000)).get()
-		measure(
-			Case(
-				"malformed",
-				"\"x\"bad\n".to_bytes(),
-				chunk,
-				"",
-				operations: 20000,
-				malformed: true,
-			)
-		).get()
-		measure(
-			Case(
-				"unterminated",
-				"\"x".to_bytes(),
-				chunk,
-				"",
-				operations: 20000,
-				malformed: true,
-			)
-		).get()
+		measure(Case(
+			"malformed", "\"x\"bad\n".to_bytes(), chunk, "", operations: 20000,
+			malformed: true
+		)).get()
+		measure(Case(
+			"unterminated", "\"x".to_bytes(), chunk, "", operations: 20000,
+			malformed: true
+		)).get()
 	}
 }

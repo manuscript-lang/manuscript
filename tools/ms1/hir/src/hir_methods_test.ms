@@ -9,17 +9,10 @@ import (
 
 fn check_project_src(src String) HirModule {
 	graph := ProjectGraph(
-		modules: [
-			Module(
-				id: 0,
-				path: "main.ms",
-				source: src.clone(),
-				ast: parse(0, src),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: false,
-			)
-		],
+		modules: [Module(
+			id: 0, path: "main.ms", source: src.clone(), ast: parse(0, src), deps: [],
+			spec_to_dep: Map[String, UInt32](), is_stdlib: false
+		)],
 		topo_order: [0],
 		path_to_id: Map[String, UInt32](),
 		diags: [],
@@ -83,8 +76,7 @@ test "methods: nullable or rejects mismatched right operand and accepts valid fo
 	bad_msgs := check_diags(bad)
 	expect_equal(bad_msgs.length(), 1)?
 	expect_equal(
-		bad_msgs[0],
-		"MS3000: `or` on Int? needs Int or Int? on the right, found String",
+		bad_msgs[0], "MS3000: `or` on Int? needs Int or Int? on the right, found String"
 	)?
 
 	good := """
@@ -215,7 +207,7 @@ test "methods: Set.map rejects non-Hashable element type" {
 	expect_equal(g_msgs.length(), 1)?
 	expect_equal(
 		g_msgs[0],
-		"MS3021: U does not satisfy Hashable; pass a type that already implements it",
+		"MS3021: U does not satisfy Hashable; pass a type that already implements it"
 	)?
 }
 
@@ -228,7 +220,6 @@ test "methods: range expression rejects non-Int operands" {
 	msgs := check_diags(src)
 	expect_equal(msgs.length(), 1)?
 	expect_equal(
-		msgs[0],
-		"MS3001: expected Int, found String (in argument 'end' of ..)",
+		msgs[0], "MS3001: expected Int, found String (in argument 'end' of ..)"
 	)?
 }

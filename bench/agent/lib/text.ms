@@ -66,34 +66,25 @@ export type Ran {
 // `timeout_s` seconds is killed and reports status 124 with "timeout" on standard error.
 export fn bash(command, cwd String, timeout_s Int, input String) Ran {
 	return run_in(
-		"bash",
-		["-c", f"cd \"$0\" && {command}", cwd.clone()],
-		timeout_s,
-		input,
+		"bash", ["-c", f"cd \"$0\" && {command}", cwd.clone()], timeout_s, input
 	)
 }
 
 // Runs `program` with `arguments` and the same timeout rule as `bash`.
 export fn run_in(
-	program String,
-	arguments List[String],
-	timeout_s Int,
-	input String,
+	program String, arguments List[String], timeout_s Int, input String
 ) Ran {
 	start := monotonic()
 	result := run(
-		program,
-		arguments,
-		RunOptions(input: input.to_bytes(), timeout: seconds(timeout_s)),
+		program, arguments,
+		RunOptions(input: input.to_bytes(), timeout: seconds(timeout_s))
 	).wait()
 	elapsed := monotonic().difference(start).nanos.to_float() / 1000000000.0
 	done := result.clone().to_optional()
 	if done != null {
 		return Ran(
-			done.exit_code,
-			done.stdout.decode_utf8() or "",
-			done.stderr.decode_utf8() or "",
-			elapsed,
+			done.exit_code, done.stdout.decode_utf8() or "",
+			done.stderr.decode_utf8() or "", elapsed
 		)
 	}
 	if result.err().kind == "ETIMEDOUT" { return Ran(124, "", "timeout", elapsed) }
@@ -122,14 +113,8 @@ export fn split_max(text, separator String, splits Int) List[String] {
 export fn strip_spaces(text String) String {
 	var start = 0
 	var end = text.length()
-	while start < end and text.scalar_at(
-		start,
-		-1,
-	) == 32 { start += 1 }
-	while end > start and text.scalar_at(
-		end - 1,
-		-1,
-	) == 32 { end -= 1 }
+	while start < end and text.scalar_at(start, -1) == 32 { start += 1 }
+	while end > start and text.scalar_at(end - 1, -1) == 32 { end -= 1 }
 	return text.slice(start, end)
 }
 

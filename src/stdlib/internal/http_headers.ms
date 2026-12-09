@@ -116,10 +116,7 @@ export fn header_eq_ci_range(hold a Bytes, aoff, alen Int, hold b Bytes) Bool {
 }
 
 export fn header_store_append_canonical(
-	var out BytesBuilder,
-	hold src Bytes,
-	off,
-	len Int,
+	var out BytesBuilder, hold src Bytes, off, len Int
 ) Void {
 	if len <= 0 or off < 0 or off + len > src.length() { return }
 
@@ -134,15 +131,13 @@ export fn header_store_append_canonical(
 		if mapped != 0 {
 			out.append(mapped)
 		} else {
-			out.append(
-				to_u8(
-					if upper {
-						header_ascii_upper(bi)
-					} else {
-						header_ascii_lower(bi)
-					}
-				)
-			)
+			out.append(to_u8(
+				if upper {
+					header_ascii_upper(bi)
+				} else {
+					header_ascii_lower(bi)
+				}
+			))
 		}
 
 		upper = bi == 45
@@ -192,9 +187,7 @@ export fn header_store_clone(hold store HeaderStore) HeaderStore {
 	}
 
 	return HeaderStore(
-		blob: blob,
-		groups: store.groups.clone(),
-		vals: store.vals.clone(),
+		blob: blob, groups: store.groups.clone(), vals: store.vals.clone()
 	)
 }
 
@@ -454,10 +447,7 @@ export fn header_store_names(hold store HeaderStore) List[String] {
 }
 
 export fn header_store_from_spans(
-	hold raw Bytes,
-	spans List[Int],
-	count Int,
-	var store HeaderStore,
+	hold raw Bytes, spans List[Int], count Int, var store HeaderStore
 ) Void {
 	header_store_reset(store)
 	if count <= 0 { return }

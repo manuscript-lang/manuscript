@@ -65,7 +65,7 @@ fn shapes() MirModule {
 		c_struct("Point", [MIR_TY_FLOAT64, MIR_TY_FLOAT64]),
 		c_struct("Mixed", [MIR_TY_INT32, MIR_TY_FLOAT32]),
 		c_struct("Pair64", [MIR_TY_INT, MIR_TY_INT]),
-		c_struct("Nested", [MIR_TY_STRUCT_BASE, MIR_TY_INT8]),
+		c_struct("Nested", [MIR_TY_STRUCT_BASE, MIR_TY_INT8])
 	]
 	return module
 }
@@ -105,8 +105,7 @@ test "AAPCS64 passes a float aggregate in float registers and leaves registers a
 	sig := c_classify(
 		module,
 		extern_fn(
-			[MIR_TY_STRUCT_BASE + 1, MIR_TY_STRUCT_BASE + 3],
-			MIR_TY_STRUCT_BASE + 3,
+			[MIR_TY_STRUCT_BASE + 1, MIR_TY_STRUCT_BASE + 3], MIR_TY_STRUCT_BASE + 3
 		),
 		C_ABI_AAPCS64,
 	)
@@ -153,8 +152,7 @@ test "Win64 passes only 1, 2, 4 and 8 byte structs in a register" {
 	sig := c_classify(
 		module,
 		extern_fn(
-			[MIR_TY_STRUCT_BASE, MIR_TY_STRUCT_BASE + 1],
-			MIR_TY_STRUCT_BASE + 3,
+			[MIR_TY_STRUCT_BASE, MIR_TY_STRUCT_BASE + 1], MIR_TY_STRUCT_BASE + 3
 		),
 		C_ABI_WIN64,
 	)

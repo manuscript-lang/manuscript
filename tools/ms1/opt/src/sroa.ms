@@ -41,7 +41,9 @@ fn splittable_type(m MirModule, ty UInt32) Bool {
 
 	st := m.structs[si]
 	if st.field_types.is_empty() { return false }
-	if (st.is_iface or st.is_word or st.is_foreign or st.c_struct or st.close_fn != "") { return false }
+	if (st.is_iface or st.is_word or st.is_foreign or st.c_struct or st.close_fn != "") {
+		return false
+	}
 
 	for k in 0..st.field_types.length() {
 		if not is_register_ty(st.field_types[k]) { return false }
@@ -55,15 +57,9 @@ fn splittable_type(m MirModule, ty UInt32) Bool {
 // Whether `op` names a local in its first operand in a way the split cannot follow.
 fn is_other_local_op(op UInt8) Bool {
 	return (
-		op == MOP_FIELD_SET
-		or op == MOP_DROP
-		or op == MOP_LIST_APPEND
-		or op == MOP_LIST_SET
-		or op == MOP_LIST_CLEAR
-		or op == MOP_LIST_POP
-		or op == MOP_LIST_EXTEND
-		or op == MOP_MAP_SET
-		or op == MOP_MAP_CLEAR
+		op == MOP_FIELD_SET or op == MOP_DROP or op == MOP_LIST_APPEND
+		or op == MOP_LIST_SET or op == MOP_LIST_CLEAR or op == MOP_LIST_POP
+		or op == MOP_LIST_EXTEND or op == MOP_MAP_SET or op == MOP_MAP_CLEAR
 	)
 }
 
@@ -288,16 +284,8 @@ fn rewrite(var f MirFunc, m MirModule, plan Plan) Void {
 					out.append(id)
 				} else {
 					read_fields(
-						f,
-						out,
-						field_local[a],
-						(
-							readers.get(id.to_int())
-							or []
-						).clone(),
-						subst,
-						dead,
-						i,
+						f, out, field_local[a],
+						(readers.get(id.to_int()) or []).clone(), subst, dead, i
 					)
 				}
 
@@ -324,13 +312,8 @@ fn rewrite(var f MirFunc, m MirModule, plan Plan) Void {
 // Replaces the field reads of the whole load `i` by loads of the field locals, made
 // where the whole load was so each read sees the value the record had then.
 fn read_fields(
-	var f MirFunc,
-	var out List[UInt32],
-	fields,
-	readers List[UInt32],
-	var subst List[UInt32],
-	var dead Set[Int],
-	i Int,
+	var f MirFunc, var out List[UInt32], fields, readers List[UInt32],
+	var subst List[UInt32], var dead Set[Int], i Int
 ) Void {
 	var made = Map[UInt32, UInt32]()
 
@@ -352,11 +335,7 @@ fn read_fields(
 
 // Stores the fields of the record `value` into the field locals.
 fn store_fields(
-	var f MirFunc,
-	var out List[UInt32],
-	fields List[UInt32],
-	value,
-	at UInt32,
+	var f MirFunc, var out List[UInt32], fields List[UInt32], value, at UInt32
 ) Void {
 	vi := value.to_int()
 	var parts = List[UInt32]()
@@ -373,13 +352,8 @@ fn store_fields(
 	for k in 0..fields.length() {
 		v := if parts.is_empty() {
 			make(
-				f,
-				out,
-				MOP_FIELD_GET,
-				f.local_types[fields[k].to_int()],
-				value,
-				k.to_uint32() or 0,
-				at,
+				f, out, MOP_FIELD_GET, f.local_types[fields[k].to_int()], value,
+				k.to_uint32() or 0, at
 			)
 		} else {
 			parts[k]
@@ -418,13 +392,9 @@ export fn split_records(var f MirFunc, m MirModule) Void {
 // `split_records` reads while the functions of `mir` change.
 export fn record_info(mir MirModule) MirModule {
 	var info = MirModule(
-		funcs: [],
-		structs: mir.structs.clone(),
-		enums: mir.enums.clone(),
-		result_oks: mir.result_oks.clone(),
-		result_errs: mir.result_errs.clone(),
-		error_struct_ty: mir.error_struct_ty,
-		boxed_opts: mir.boxed_opts.clone(),
+		funcs: [], structs: mir.structs.clone(), enums: mir.enums.clone(),
+		result_oks: mir.result_oks.clone(), result_errs: mir.result_errs.clone(),
+		error_struct_ty: mir.error_struct_ty, boxed_opts: mir.boxed_opts.clone()
 	)
 	mark_owners(info)
 	return info

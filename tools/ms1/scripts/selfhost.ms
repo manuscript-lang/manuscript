@@ -38,14 +38,10 @@ fn archive_in(dir String) String? {
 
 	for entry in listing.get() {
 		name := entry.name
-		if not name.starts_with(
-			"manuscript-"
-		) { continue }
-		if name.ends_with(
-			".tar.gz"
-		) or name.ends_with(
-			".zip"
-		) { return join([dir.clone(), name.clone()]) }
+		if not name.starts_with("manuscript-") { continue }
+		if name.ends_with(".tar.gz") or name.ends_with(".zip") {
+			return join([dir.clone(), name.clone()])
+		}
 	}
 
 	return null
@@ -101,9 +97,9 @@ fn unpack_current(root String) Bool {
 	stamp := f"{dist}/.archive-sha256"
 	digest := file_sha256(archive.clone())
 	have := (read_file(stamp.clone()).wait().get_or("".to_bytes()).decode_utf8() or "")
-	if have.trim() == digest and exists(f"{dist}/bin/ms{exe()}").get_or(
-		false
-	) { return true }
+	if have.trim() == digest and exists(f"{dist}/bin/ms{exe()}").get_or(false) {
+		return true
+	}
 
 	unpacked := unpack_dist(archive.clone(), dist.clone())
 
@@ -123,16 +119,10 @@ fn build_with(root, compiler, output String) Int {
 	return run_program(
 		compiler,
 		[
-			"build",
-			"tools/ms1/cli/ms.toml",
-			"-o",
-			output.clone(),
-			"--build-type",
-			"Release",
-			"--link",
-			f"{root}/.artifacts/build/ci/src/compiler/llvm/libms_llvm_shim.a",
-			"--link",
-			f"{root}/.artifacts/build/ci/src/compiler/emit_cl/libms_cranelift_shim.a",
+			"build", "tools/ms1/cli/ms.toml", "-o", output.clone(), "--build-type",
+			"Release", "--link",
+			f"{root}/.artifacts/build/ci/src/compiler/llvm/libms_llvm_shim.a", "--link",
+			f"{root}/.artifacts/build/ci/src/compiler/emit_cl/libms_cranelift_shim.a"
 		],
 	)
 }

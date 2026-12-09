@@ -63,12 +63,8 @@ fn run(opts Map[String, String], runs Int) Result[String, Error] {
 				capture(
 					cli.clone(),
 					[
-						"build",
-						source.clone(),
-						"--build-type",
-						"Release",
-						"-o",
-						f"{out}/{name}-{label}",
+						"build", source.clone(), "--build-type", "Release", "-o",
+						f"{out}/{name}-{label}"
 					],
 				),
 			)?
@@ -76,12 +72,7 @@ fn run(opts Map[String, String], runs Int) Result[String, Error] {
 				f"ms build --emit mir {name}",
 				capture(
 					cli.clone(),
-					[
-						"emit",
-						source.clone(),
-						"-o",
-						f"{out}/{name}-{label}.go",
-					],
+					["emit", source.clone(), "-o", f"{out}/{name}-{label}.go"]
 				),
 			)?
 		}
@@ -129,8 +120,7 @@ fn run(opts Map[String, String], runs Int) Result[String, Error] {
 		var medians = Map[String, JsonValue]()
 		for label in ["before", "after"] {
 			seconds.add(
-				label.clone(),
-				jlist(samples.get_or(label, []).map(s => jfloat(s))),
+				label.clone(), jlist(samples.get_or(label, []).map(s => jfloat(s)))
 			)
 		}
 		medians.add("before", jfloat(before))
@@ -147,7 +137,7 @@ fn run(opts Map[String, String], runs Int) Result[String, Error] {
 	report.add("runs", jint(runs))
 	report.add(
 		"cpu_affinity",
-		if cpu == "" { JsonValue.Null } else { jint(cpu.parse_int() or 0) },
+		if cpu == "" { JsonValue.Null } else { jint(cpu.parse_int() or 0) }
 	)
 
 	var names = Map[String, JsonValue]()
@@ -164,9 +154,8 @@ fn run(opts Map[String, String], runs Int) Result[String, Error] {
 
 fn main() Int {
 	parsed := options(
-		arguments(),
-		["before", "after", "output", "runs", "cpu"],
-		["before", "after", "output"],
+		arguments(), ["before", "after", "output", "runs", "cpu"],
+		["before", "after", "output"]
 	)
 	if parsed.is_error() { return fail(parsed.err().message) }
 

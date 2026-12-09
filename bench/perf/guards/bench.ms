@@ -74,9 +74,7 @@ bench "image codecs" {
 	png := img.encode(ImageFormat.Png)?
 	jpg := img.encode_jpeg()?
 	(
-		png.length()
-		+ jpg.length()
-		+ (decode_image(png)?).width
+		png.length() + jpg.length() + (decode_image(png)?).width
 		+ (decode_image(jpg)?).width
 	)
 }
@@ -110,9 +108,7 @@ bench "map probes and predicates" {
 
 	var hits = 0
 	for i in 0..5000 {
-		if counts.contains(
-			i
-		) { hits += 1 }
+		if counts.contains(i) { hits += 1 }
 	}
 
 	text := "the quick brown fox jumps over the lazy dog ".repeat(100)

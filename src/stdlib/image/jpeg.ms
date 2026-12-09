@@ -92,8 +92,7 @@ fn var JpegBits.symbol(data Bytes, table JpegHuffman) Int {
 		code = code * 2 + self.bit(data)
 		if self.failed { return -1 }
 		if (
-			table.maxcode[length] >= 0
-			and code <= table.maxcode[length]
+			table.maxcode[length] >= 0 and code <= table.maxcode[length]
 			and code >= table.mincode[length]
 		) {
 			return table.values[table.valptr[length] + code - table.mincode[length]]
@@ -151,13 +150,8 @@ type JpegScan {
 }
 
 fn jpeg_block(
-	data Bytes,
-	var bits JpegBits,
-	var comp JpegComponent,
-	base Int,
-	dc,
-	ac JpegHuffman,
-	scan JpegScan,
+	data Bytes, var bits JpegBits, var comp JpegComponent, base Int, dc, ac JpegHuffman,
+	scan JpegScan
 ) Void {
 	if not scan.progressive {
 		t := bits.symbol(data, dc)
@@ -192,8 +186,7 @@ fn jpeg_block(
 				}
 
 				comp.coef[base + jpeg_zigzag[zi]] = jpeg_extend(
-					bits.receive(data, size),
-					size,
+					bits.receive(data, size), size
 				)
 				zi += 1
 			}
@@ -246,8 +239,7 @@ fn jpeg_block(
 				}
 
 				comp.coef[base + jpeg_zigzag[zi]] = (
-					jpeg_extend(bits.receive(data, size), size)
-					* (1 << scan.al)
+					jpeg_extend(bits.receive(data, size), size) * (1 << scan.al)
 				)
 				zi += 1
 			} else if r == 15 {
@@ -370,9 +362,7 @@ fn jpeg_plane(comp JpegComponent) List[UInt8] {
 					for k in 0..4 {
 						even += jpeg_dct_matrix[y * 8 + 2 * k] * tmp[2 * k * 8 + x]
 						odd += (
-							jpeg_dct_matrix[
-								y * 8 + 2 * k + 1
-							]
+							jpeg_dct_matrix[y * 8 + 2 * k + 1]
 							* tmp[(2 * k + 1) * 8 + x]
 						)
 					}
@@ -424,9 +414,9 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 	while not done {
 		// Find the next marker, skipping fill bytes.
 		if at >= n { return error(bad("truncated JPEG: missing EOI")) }
-		if data.get(
-			at
-		).to_int() != 255 { return error(bad(f"expected a JPEG marker at byte {at}")) }
+		if data.get(at).to_int() != 255 {
+			return error(bad(f"expected a JPEG marker at byte {at}"))
+		}
 
 		while at < n and data.get(at).to_int() == 255 {
 			at += 1
@@ -487,7 +477,9 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 				var p = body
 
 				while p < end {
-					if p + 17 > end { return error(bad("truncated JPEG Huffman table")) }
+					if p + 17 > end {
+						return error(bad("truncated JPEG Huffman table"))
+					}
 
 					table_class := data.get(p).to_int() / 16
 					id := data.get(p).to_int() % 16
@@ -557,19 +549,10 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 						return error(bad("bad JPEG component"))
 					}
 
-					comps.append(
-						JpegComponent(
-							data.get(q).to_int(),
-							h,
-							v,
-							tq,
-							0,
-							0,
-							List[Int](),
-							List[Int](),
-							0,
-						)
-					)
+					comps.append(JpegComponent(
+						data.get(q).to_int(), h, v, tq, 0, 0, List[Int](), List[Int](),
+						0
+					))
 					hmax = max_of(hmax, h)
 					vmax = max_of(vmax, v)
 				}
@@ -591,8 +574,7 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 				at = end
 			} else if marker == 238 {
 				if (
-					length >= 14
-					and data.get(body).to_int() == 65
+					length >= 14 and data.get(body).to_int() == 65
 					and data.get(body + 1).to_int() == 100
 					and data.get(body + 2).to_int() == 111
 				) {
@@ -605,18 +587,13 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 			} else if (
 				marker == 195
 				or (
-					marker >= 197
-					and marker <= 207
-					and marker != 196
-					and marker != 200
+					marker >= 197 and marker <= 207 and marker != 196 and marker != 200
 					and marker != 204
 				)
 			) {
-				return error(
-					unsupported(
-						f"JPEG process (marker {marker}); arithmetic and lossless coding are not supported"
-					)
-				)
+				return error(unsupported(
+					f"JPEG process (marker {marker}); arithmetic and lossless coding are not supported"
+				))
 			} else if marker == 218 {
 				if not have_frame { return error(bad("JPEG scan before frame header")) }
 
@@ -633,16 +610,14 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 					q := body + 1 + i * 2
 					var found = -1
 					for c in 0..comps.length() {
-						if comps[c].id == data.get(
-							q
-						).to_int() { found = c }
+						if comps[c].id == data.get(q).to_int() { found = c }
 					}
 					if found < 0 {
 						return error(bad("JPEG scan names an unknown component"))
 					}
-					if members.contains(
-						found
-					) { return error(bad("JPEG scan repeats a component")) }
+					if members.contains(found) {
+						return error(bad("JPEG scan repeats a component"))
+					}
 
 					members.append(found)
 					dc_ids.append(data.get(q + 1).to_int() / 16)
@@ -764,13 +739,8 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 						if ns == 1 {
 							base := (uy * comps[c].blocks_wide + ux) * 64
 							jpeg_block(
-								data,
-								bits,
-								comps[c],
-								base,
-								dc_tables[dc_ids[m]],
-								ac_tables[ac_ids[m]],
-								scan,
+								data, bits, comps[c], base, dc_tables[dc_ids[m]],
+								ac_tables[ac_ids[m]], scan
 							)
 						} else {
 							for v in 0..comps[c].v {
@@ -778,10 +748,7 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 									base := (
 										(
 											(
-												uy * comps[
-													c
-												].v
-												+ v
+												uy * comps[c].v + v
 											) * comps[c].blocks_wide
 											+ ux * comps[
 												c
@@ -791,30 +758,17 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 										* 64
 									)
 									jpeg_block(
-										data,
-										bits,
-										comps[
-											c
-										],
-										base,
-										dc_tables[
-											dc_ids[
-												m
-											]
-										],
-										ac_tables[
-											ac_ids[
-												m
-											]
-										],
-										scan,
+										data, bits, comps[c], base,
+										dc_tables[dc_ids[m]], ac_tables[ac_ids[m]], scan
 									)
 								}
 							}
 						}
 					}
 
-					if bits.failed { return error(bad("corrupt or truncated JPEG data")) }
+					if bits.failed {
+						return error(bad("corrupt or truncated JPEG data"))
+					}
 
 					step_index += 1
 				}
@@ -843,10 +797,7 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 		zi == 3
 		and adobe != 0
 		and not (
-			comps[0].id == 82
-			and comps[1].id == 71
-			and comps[2].id == 66
-			and not jfif
+			comps[0].id == 82 and comps[1].id == 71 and comps[2].id == 66 and not jfif
 		)
 	)
 
@@ -869,15 +820,8 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 	for y in 0..height {
 		for c in 0..zi {
 			jpeg_fill_row(
-				planes[c],
-				strides[c],
-				spans[c],
-				y,
-				width,
-				h_ratios[c],
-				v_ratios[c],
-				exacts[c],
-				rows[c],
+				planes[c], strides[c], spans[c], y, width, h_ratios[c], v_ratios[c],
+				exacts[c], rows[c]
 			)
 		}
 
@@ -937,11 +881,11 @@ fn scan_end(data Bytes, from Int) Int {
 	while at + 1 < data.length() {
 		b := data.get(at + 1).to_int()
 		if (
-			data.get(at).to_int() == 255
-			and b != 0
-			and b != 255
+			data.get(at).to_int() == 255 and b != 0 and b != 255
 			and (b < 208 or b > 215)
-		) { return at }
+		) {
+			return at
+		}
 
 		at += 1
 	}
@@ -951,15 +895,8 @@ fn scan_end(data Bytes, from Int) Int {
 
 // Fills `row` with component samples of row `y` of the full-resolution grid.
 fn jpeg_fill_row(
-	plane List[UInt8],
-	stride Int,
-	span List[Int],
-	y,
-	width,
-	hr,
-	vr Int,
-	exact Bool,
-	var row List[Int],
+	plane List[UInt8], stride Int, span List[Int], y, width, hr, vr Int, exact Bool,
+	var row List[Int]
 ) Void {
 	if hr == 1 and vr == 1 {
 		base := y * stride
@@ -999,22 +936,12 @@ fn jpeg_fill_row(
 // triangle filter ("fancy" upsampling) so output matches libjpeg; other ratios
 // replicate the nearest sample.
 fn jpeg_sample(
-	plane List[UInt8],
-	stride Int,
-	span List[Int],
-	y,
-	x,
-	hr,
-	vr Int,
-	exact Bool,
+	plane List[UInt8], stride Int, span List[Int], y, x, hr, vr Int, exact Bool
 ) Int {
 	// libjpeg replicates, without the triangle filter, a horizontally halved plane that
 	// is two samples wide or less.
 	if (
-		not exact
-		or (hr == 1 and vr == 1)
-		or hr > 2
-		or vr > 2
+		not exact or (hr == 1 and vr == 1) or hr > 2 or vr > 2
 		or (hr == 2 and span[0] <= 2)
 	) {
 		return plane[(y / max_of(vr, 1)) * stride + x / max_of(hr, 1)].to_int()
@@ -1029,8 +956,7 @@ fn jpeg_sample(
 		here := plane[py * stride + px].to_int()
 		near := plane[
 			py * stride + jpeg_clamp(
-				if x % 2 == 0 { px - 1 } else { px + 1 },
-				last_x,
+				if x % 2 == 0 { px - 1 } else { px + 1 }, last_x
 			)
 		].to_int()
 		return (3 * here + near + (if x % 2 == 0 { 1 } else { 2 })) / 4

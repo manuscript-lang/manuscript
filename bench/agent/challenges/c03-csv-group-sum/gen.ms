@@ -14,24 +14,24 @@ fn cents(amt String) Int? {
 	if parts.length() > 2 { return null }
 
 	whole := parts[0].clone()
-	if whole.is_empty() or not whole.chars().all(
-		c => "0123456789".contains(c)
-	) { return null }
+	if whole.is_empty() or not whole.chars().all(c => "0123456789".contains(c)) {
+		return null
+	}
 
 	var fraction = ""
 
 	if parts.length() == 2 {
 		fraction = parts[1].clone()
 		if (
-			fraction.length() < 1
-			or fraction.length() > 2
+			fraction.length() < 1 or fraction.length() > 2
 			or not fraction.chars().all(c => "0123456789".contains(c))
-		) { return null }
+		) {
+			return null
+		}
 	}
 
 	return (
-		(whole.parse_int() or 0) * 100
-		+ (f"{fraction}00".view(0, 2).parse_int() or 0)
+		(whole.parse_int() or 0) * 100 + (f"{fraction}00".view(0, 2).parse_int() or 0)
 	)
 }
 
@@ -61,9 +61,7 @@ fn parse_line(line String) Row? {
 		amt = parts[1].clone()
 	}
 
-	if cat.contains(
-		"\""
-	) or amt.contains(",") or cat.is_empty() { return null }
+	if cat.contains("\"") or amt.contains(",") or cat.is_empty() { return null }
 
 	value := cents(amt)
 	if value != null { return Row(cat, value) }
@@ -132,24 +130,15 @@ export fn gen_c03() Void {
 	examples := [mk("basic", "fruit,1.50\n\"a,b\",2\nfruit,0.5\noops\nveg,x\n")]
 	hidden := examples.concat(
 		[
-			mk("empty", ""),
-			mk("blank-lines", "\n\na,1\n\n"),
+			mk("empty", ""), mk("blank-lines", "\n\na,1\n\n"),
 			mk("all-invalid", "x\ny,\n,3\na,b,c\n"),
 			mk("float-trap", "a,0.1\na,0.2\na,0.7\n"),
 			mk("big-sum", "a,99999999999.99\na,0.01\n"),
 			mk("byte-order", "b,1\nB,1\na,1\n"),
-			mk(
-				"amount-forms",
-				"a,1.\na,.5\na,1.234\na,-1\na,+1\na, 1\na,1\n",
-			),
-			mk(
-				"quoted-cat",
-				"\"x,y,z\",1\n\"x,y,z\",2.25\n\"\",1\n\"a\"b\",1\n",
-			),
-			mk("no-trailing-newline", "a,1\na,2"),
-			mk("crlf", "a,1\r\nb,2\r\n"),
-			mk("big", big),
-			mk("unicode", "café,1\ncafe,2\n"),
+			mk("amount-forms", "a,1.\na,.5\na,1.234\na,-1\na,+1\na, 1\na,1\n"),
+			mk("quoted-cat", "\"x,y,z\",1\n\"x,y,z\",2.25\n\"\",1\n\"a\"b\",1\n"),
+			mk("no-trailing-newline", "a,1\na,2"), mk("crlf", "a,1\r\nb,2\r\n"),
+			mk("big", big), mk("unicode", "café,1\ncafe,2\n")
 		]
 	)
 	write_cases("c03-csv-group-sum", examples, hidden)

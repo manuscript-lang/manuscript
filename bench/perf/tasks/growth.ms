@@ -39,7 +39,7 @@ fn status(label String) Void {
 fn in_task(n, rounds Int) Int {
 	p := promise(
 		() => ok(loop_depth(n, rounds)),
-		options: PromiseOptions(placement: Placement.Here),
+		options: PromiseOptions(placement: Placement.Here)
 	)
 	return p.wait().get()
 }

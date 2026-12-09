@@ -62,11 +62,9 @@ fn collect_sources(root, prefix String, var out List[StdSource]) Void! {
 fn load_guide() List[ApiModule]! {
 	root := find_stdlib_root(working_directory()?)
 	if root == null {
-		return error(
-			Error(
-				"cannot find the standard library; set MS_STDLIB_DIR or install ms1 under a prefix with lib/ms"
-			)
-		)
+		return error(Error(
+			"cannot find the standard library; set MS_STDLIB_DIR or install ms1 under a prefix with lib/ms"
+		))
 	}
 
 	var sources = List[StdSource]()
@@ -96,26 +94,15 @@ type Described {
 
 fn described_of(m LibraryMatch) Described {
 	return Described(
-		m.name.clone(),
-		m.kind.clone(),
-		m.definition.clone(),
-		m.signature.clone(),
-		m.doc.clone(),
-		m.effects.clone(),
-		false,
+		m.name.clone(), m.kind.clone(), m.definition.clone(), m.signature.clone(),
+		m.doc.clone(), m.effects.clone(), false
 	)
 }
 
 fn described_project(m ProjectMatch) Described {
 	return Described(
-		m.name.clone(),
-		m.kind.clone(),
-		f"{m.path}:{m.line}:{m.column}",
-		m.signature.clone(),
-		m.doc.clone(),
-		m.effects.clone(),
-		true,
-		m.uses.clone(),
+		m.name.clone(), m.kind.clone(), f"{m.path}:{m.line}:{m.column}",
+		m.signature.clone(), m.doc.clone(), m.effects.clone(), true, m.uses.clone()
 	)
 }
 
@@ -170,7 +157,11 @@ fn print_json(query String, matches List[Described], project_total Int) String {
 			present(m.signature),
 			present(m.doc),
 			present(m.effects),
-			if m.project { m.uses.clone() } else { null },
+			if m.project {
+				m.uses.clone()
+			} else {
+				null
+			}
 		)
 	)
 	return f"{render(SearchDocument(1, query.clone(), project_total, found))}\n"
@@ -224,11 +215,8 @@ fn search_command_run(options SearchOptions) Int! {
 	}
 
 	library := library_matches(
-		modules,
-		query,
-		options.words.length(),
-		limit - matches.length(),
-		matches.length(),
+		modules, query, options.words.length(), limit - matches.length(),
+		matches.length()
 	)
 	matches.extend(library.map(m => described_of(m)))
 
@@ -252,19 +240,14 @@ export fn search_command() Command {
 		flags: [
 			Flag("json", FlagKind.Bool, help: "Emit versioned JSON"),
 			Flag(
-				"limit",
-				help: "The most matches to show (default 5, at most 10)",
-				default: "",
+				"limit", help: "The most matches to show (default 5, at most 10)",
+				default: ""
 			),
 		],
-		args: [
-			Arg(
-				"words",
-				help: "A name, module or words describing what you need",
-				required: false,
-				rest: true,
-			)
-		],
+		args: [Arg(
+			"words", help: "A name, module or words describing what you need",
+			required: false, rest: true
+		)],
 		run: options => search_command_run(options),
 	)
 }
@@ -278,7 +261,7 @@ export fn dev_command() Command {
 			command[DocOptions](
 				name: "doc",
 				about: "Print the standard-library documentation snapshot as JSON",
-				run: options => doc_run(),
+				run: options => doc_run()
 			)
 		],
 	)

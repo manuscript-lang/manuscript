@@ -51,11 +51,9 @@ fn not_found(target String) Error {
 export fn manifests_of(target String, directory Bool) List[Manifest]! {
 	manifest := if directory { join([target.clone(), "ms.toml"]) } else { target.clone() }
 	var found = List[Manifest]()
-	if not manifest.ends_with(
-		"ms.toml"
-	) or not exists(manifest).get_or(
-		false
-	) { return ok(found) }
+	if not manifest.ends_with("ms.toml") or not exists(manifest).get_or(false) {
+		return ok(found)
+	}
 
 	loaded := load_manifest(manifest)?
 
@@ -106,11 +104,7 @@ fn unreadable(message, path String) JsonEntry {
 
 fn failed(display, message String) FmtFileOutcome {
 	return FmtFileOutcome(
-		display.clone(),
-		"error",
-		true,
-		message.clone(),
-		unreadable(message, display),
+		display.clone(), "error", true, message.clone(), unreadable(message, display)
 	)
 }
 
@@ -143,11 +137,7 @@ fn fmt_one(path, display String, check, drop_labels Bool) FmtFileOutcome {
 	}
 
 	outcome := format_file_outcome(
-		display,
-		source,
-		check,
-		if drop_labels { input } else { null },
-		problem,
+		display, source, check, if drop_labels { input } else { null }, problem
 	)
 	if outcome.status != "formatted" { return outcome }
 
@@ -166,9 +156,7 @@ fn usage(message String) Int! {
 // Formats, or with `check` only inspects, the files the targets name; one outcome per
 // file, and one per target that names none.
 export fn fmt_outcomes(
-	targets List[String],
-	check,
-	drop_labels Bool,
+	targets List[String], check, drop_labels Bool
 ) List[FmtFileOutcome]! {
 	cwd := working_directory()?
 	var seen = Set[String]()
@@ -179,15 +167,10 @@ export fn fmt_outcomes(
 
 		if files.is_error() {
 			message := files.err().message.clone()
-			outcomes.append(
-				FmtFileOutcome(
-					target.clone(),
-					"error",
-					false,
-					message.clone(),
-					unreadable(message, target),
-				)
-			)
+			outcomes.append(FmtFileOutcome(
+				target.clone(), "error", false, message.clone(),
+				unreadable(message, target)
+			))
 			continue
 		}
 
@@ -204,9 +187,9 @@ export fn fmt_outcomes(
 
 fn run_fmt(options FmtOptions) Int! {
 	var targets = options.targets.clone()
-	if targets.is_empty() and exists("ms.toml").get_or(
-		false
-	) { targets.append("ms.toml") }
+	if targets.is_empty() and exists("ms.toml").get_or(false) {
+		targets.append("ms.toml")
+	}
 	if targets.is_empty() {
 		return usage(
 			"ms fmt: missing a target; pass .ms files, directories, or ms.toml"
@@ -254,14 +237,12 @@ export fn fmt_command() Command {
 		about: "Format source files in place",
 		flags: [
 			Flag(
-				"check",
-				FlagKind.Bool,
-				help: "Leave files unchanged; report every unformatted file and exit 1",
+				"check", FlagKind.Bool,
+				help: "Leave files unchanged; report every unformatted file and exit 1"
 			),
 			Flag(
-				"json",
-				FlagKind.Bool,
-				help: "Emit versioned file statuses and diagnostics; requires --check",
+				"json", FlagKind.Bool,
+				help: "Emit versioned file statuses and diagnostics; requires --check"
 			),
 			Flag(
 				"drop-labels",
@@ -269,14 +250,10 @@ export fn fmt_command() Command {
 				help: "Also remove redundant argument labels such as key: key; needs source that checks",
 			),
 		],
-		args: [
-			Arg(
-				"targets",
-				help: "Files, directories or ms.toml (default: ms.toml here)",
-				required: false,
-				rest: true,
-			)
-		],
+		args: [Arg(
+			"targets", help: "Files, directories or ms.toml (default: ms.toml here)",
+			required: false, rest: true
+		)],
 		run: options => run_fmt(options),
 	)
 }

@@ -84,15 +84,8 @@ export type MirCguPlan {
 }
 
 export fn empty_cgu_plan() MirCguPlan => MirCguPlan(
-	multi: false,
-	cgus: [],
-	fn_symbols: [],
-	fn_name_to_idx: Map[String, Int](),
-	struct_keys: [],
-	enum_keys: [],
-	struct_ir_names: [],
-	enum_ir_names: [],
-	main_idx: -1,
+	multi: false, cgus: [], fn_symbols: [], fn_name_to_idx: Map[String, Int](),
+	struct_keys: [], enum_keys: [], struct_ir_names: [], enum_ir_names: [], main_idx: -1
 )
 
 fn hex_nibble(n Int) UInt8 {
@@ -215,9 +208,7 @@ fn strip_fn_counters(name String) String {
 		"__iface_drop_", "__iface_copy_", "__env_drop_", "__env_clone_", "__iface_bi_",
 		"__ms_test_"
 	] {
-		if name.starts_with(
-			prefix
-		) { return prefix.clone() }
+		if name.starts_with(prefix) { return prefix.clone() }
 	}
 
 	var s = strip_module_prefix(name)
@@ -367,10 +358,8 @@ fn canon_ty_rec(module MirModule, ty UInt32, var visit_s, visit_e Set[Int]) Stri
 		visit_e.add(ei)
 
 		var parts = [
-			label,
-			if en.boxed { "1" } else { "0" },
-			en.case_names.join(","),
-			en.case_flat_offsets.map(o => f"{o}").join(","),
+			label, if en.boxed { "1" } else { "0" }, en.case_names.join(","),
+			en.case_flat_offsets.map(o => f"{o}").join(",")
 		]
 		for ft in en.flat_field_types {
 			parts.append(canon_ty_rec(module, ft, visit_s, visit_e))
@@ -394,14 +383,10 @@ fn canon_ty_rec(module MirModule, ty UInt32, var visit_s, visit_e Set[Int]) Stri
 		visit_s.add(si)
 
 		var parts = [
-			label,
-			if st.is_iface { "1" } else { "0" },
-			if st.is_word { "1" } else { "0" },
-			if st.is_foreign { "1" } else { "0" },
-			if st.c_struct { "1" } else { "0" },
-			strip_fn_counters(st.close_fn),
-			if st.close_moves_self { "1" } else { "0" },
-			st.field_names.join(","),
+			label, if st.is_iface { "1" } else { "0" },
+			if st.is_word { "1" } else { "0" }, if st.is_foreign { "1" } else { "0" },
+			if st.c_struct { "1" } else { "0" }, strip_fn_counters(st.close_fn),
+			if st.close_moves_self { "1" } else { "0" }, st.field_names.join(",")
 		]
 
 		for fi in 0..st.field_types.length() {
@@ -433,10 +418,7 @@ fn canon_ty_rec(module MirModule, ty UInt32, var visit_s, visit_e Set[Int]) Stri
 			}
 			sig := (1..mf.param_count.to_int()).map(
 				pi => canon_ty_rec(
-					module,
-					mf.local_types[pi],
-					visit_s,
-					visit_e,
+					module, mf.local_types[pi], visit_s, visit_e
 				)
 			)
 			ret := canon_ty_rec(module, mf.ret_type, visit_s, visit_e)
@@ -533,7 +515,9 @@ export fn cgu_type_key(module MirModule, plan MirCguPlan, ty UInt32) String {
 
 	if ty >= MIR_TY_ENUM_BASE {
 		ei := (ty - MIR_TY_ENUM_BASE).to_int()
-		if ei >= 0 and ei < plan.enum_keys.length() { return plan.enum_keys[ei].clone() }
+		if ei >= 0 and ei < plan.enum_keys.length() {
+			return plan.enum_keys[ei].clone()
+		}
 	}
 
 	if ty >= MIR_TY_STRUCT_BASE {
@@ -689,12 +673,9 @@ fn compute_owner_files(module MirModule) List[Int] {
 		fi := f.span.file.to_int()
 		has_span := not (f.span.file == 0 and f.span.start == 0 and f.span.end == 0)
 		if (
-			(has_span or f.name == "main")
-			and fi >= 0
-			and fi < module.source_files.length()
-			and not f.name.starts_with("__lam_")
-			and not f.name.starts_with("__fnref_")
-			and not f.name.starts_with("__bm_")
+			(has_span or f.name == "main") and fi >= 0
+			and fi < module.source_files.length() and not f.name.starts_with("__lam_")
+			and not f.name.starts_with("__fnref_") and not f.name.starts_with("__bm_")
 		) {
 			owners[i] = fi
 		}
@@ -720,12 +701,8 @@ fn compute_owner_files(module MirModule) List[Int] {
 					lam := f.a[idx].to_int()
 
 					if (
-						lam >= 0
-						and lam < n
-						and owners[lam] < 0
-						and not is_glue_func_name(
-							module.funcs[lam].name
-						)
+						lam >= 0 and lam < n and owners[lam] < 0
+						and not is_glue_func_name(module.funcs[lam].name)
 					) {
 						owners[lam] = owners[i]
 						changed = true
@@ -755,10 +732,7 @@ fn compute_owner_files(module MirModule) List[Int] {
 // Hashes a function's normalized body (opcodes, canonical types, constants, strings,
 // callee Pass-1 symbols) to disambiguate Pass-1 symbol collisions without global IDs.
 fn normalized_body_hash(
-	module MirModule,
-	plan_stub MirCguPlan,
-	pass1 List[String],
-	f MirFunc,
+	module MirModule, plan_stub MirCguPlan, pass1 List[String], f MirFunc
 ) String {
 	var b = BytesBuilder()
 	b.append_uint32_le(f.local_types.length().to_uint32() or 0)
@@ -806,8 +780,7 @@ fn normalized_body_hash(
 				b.append_uint32_le(ek.length().to_uint32() or 0)
 				b.append_bytes(ek)
 			} else if (
-				op == MOP_ENV_CLONE
-				or op == MOP_BOX_COPY_DEEP
+				op == MOP_ENV_CLONE or op == MOP_BOX_COPY_DEEP
 				or op == MOP_BOX_COPY_SHALLOW
 			) {
 				bk := cgu_type_key(module, plan_stub, f.b[i]).to_bytes()
@@ -897,9 +870,7 @@ fn collect_type_deps(module MirModule, ty UInt32, var structs, enums Set[Int]) V
 
 	if ty >= MIR_TY_ENUM_BASE {
 		ei := (ty - MIR_TY_ENUM_BASE).to_int()
-		if ei < 0 or ei >= module.enums.length() or enums.contains(
-			ei
-		) { return }
+		if ei < 0 or ei >= module.enums.length() or enums.contains(ei) { return }
 
 		enums.add(ei)
 		for ft in module.enums[ei].flat_field_types {
@@ -910,9 +881,7 @@ fn collect_type_deps(module MirModule, ty UInt32, var structs, enums Set[Int]) V
 
 	if ty >= MIR_TY_STRUCT_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
-		if si < 0 or si >= module.structs.length() or structs.contains(
-			si
-		) { return }
+		if si < 0 or si >= module.structs.length() or structs.contains(si) { return }
 
 		structs.add(si)
 		for ft in module.structs[si].field_types {
@@ -934,17 +903,14 @@ fn collect_func_types(module MirModule, f MirFunc, var structs, enums Set[Int]) 
 		} else if op == MOP_ENUM_INIT {
 			collect_type_deps(module, MIR_TY_ENUM_BASE + f.a[i], structs, enums)
 		} else if (
-			op == MOP_IFACE_BOX
-			or op == MOP_IFACE_SLOT_DROP
+			op == MOP_IFACE_BOX or op == MOP_IFACE_SLOT_DROP
 			or op == MOP_IFACE_TO_STRING
 		) {
 			collect_type_deps(module, MIR_TY_STRUCT_BASE + f.b[i], structs, enums)
 		} else if op == MOP_IFACE_IS {
 			collect_type_deps(module, f.b[i], structs, enums)
 		} else if (
-			op == MOP_BOX_COPY_DEEP
-			or op == MOP_BOX_COPY_SHALLOW
-			or op == MOP_ENV_CLONE
+			op == MOP_BOX_COPY_DEEP or op == MOP_BOX_COPY_SHALLOW or op == MOP_ENV_CLONE
 		) {
 			collect_type_deps(module, f.b[i], structs, enums)
 		} else if op == MOP_ENV_PAYLOAD {
@@ -954,10 +920,7 @@ fn collect_func_types(module MirModule, f MirFunc, var structs, enums Set[Int]) 
 }
 
 fn add_named_ref(
-	name_to_idx Map[String, Int],
-	owned Set[Int],
-	var refs Set[Int],
-	name String,
+	name_to_idx Map[String, Int], owned Set[Int], var refs Set[Int], name String
 ) Void {
 	idx := name_to_idx.get(name)
 	if idx != null and not owned.contains(idx) {
@@ -966,37 +929,22 @@ fn add_named_ref(
 }
 
 fn collect_direct_drop_refs(
-	module MirModule,
-	ty UInt32,
-	name_to_idx Map[String, Int],
-	owned Set[Int],
-	var refs Set[Int],
+	module MirModule, ty UInt32, name_to_idx Map[String, Int], owned Set[Int],
+	var refs Set[Int]
 ) Void {
 	if ty >= MIR_TY_NULLABLE_BASE {
 		collect_direct_drop_refs(
-			module,
-			ty - MIR_TY_NULLABLE_BASE,
-			name_to_idx,
-			owned,
-			refs,
+			module, ty - MIR_TY_NULLABLE_BASE, name_to_idx, owned, refs
 		)
 		return
 	}
 
 	if mir_is_result(ty) {
 		collect_direct_drop_refs(
-			module,
-			mir_result_ok(module, ty),
-			name_to_idx,
-			owned,
-			refs,
+			module, mir_result_ok(module, ty), name_to_idx, owned, refs
 		)
 		collect_direct_drop_refs(
-			module,
-			mir_result_err(module, ty),
-			name_to_idx,
-			owned,
-			refs,
+			module, mir_result_err(module, ty), name_to_idx, owned, refs
 		)
 		return
 	}
@@ -1015,14 +963,9 @@ fn collect_direct_drop_refs(
 }
 
 fn build_single_cgu(
-	module MirModule,
-	name String,
-	is_common Bool,
-	func_indices List[Int],
-	fn_symbols List[String],
-	name_to_idx Map[String, Int],
-	struct_ir_names,
-	enum_ir_names List[String],
+	module MirModule, name String, is_common Bool, func_indices List[Int],
+	fn_symbols List[String], name_to_idx Map[String, Int], struct_ir_names,
+	enum_ir_names List[String]
 ) MirCgu {
 	var sorted_funcs = func_indices.clone()
 
@@ -1064,11 +1007,7 @@ fn build_single_cgu(
 				file_set.add(sc.file.to_int())
 			}
 			if (
-				not (
-					sc.call.file == 0
-					and sc.call.start == 0
-					and sc.call.end == 0
-				)
+				not (sc.call.file == 0 and sc.call.start == 0 and sc.call.end == 0)
 				and sc.call.file.to_int() < module.source_files.length()
 			) {
 				file_set.add(sc.call.file.to_int())
@@ -1119,8 +1058,7 @@ fn build_single_cgu(
 				if cv < f.ops.length() and f.ops[cv] == MOP_CLOSURE {
 					cid := f.a[cv].to_int()
 					if (
-						cid >= 0
-						and cid < module.funcs.length()
+						cid >= 0 and cid < module.funcs.length()
 						and not owned.contains(cid)
 					) {
 						refs.add(cid)
@@ -1193,16 +1131,10 @@ fn build_single_cgu(
 
 	cid := hash16(name)
 	return MirCgu(
-		name: name.clone(),
-		cgu_id: cid.clone(),
-		table_symbol: f"ms_tables_{cid}",
-		is_common: is_common,
-		func_indices: sorted_funcs,
-		local_files: local_files,
-		file_map: file_map,
-		ref_funcs: ref_list,
-		used_structs: used_structs,
-		used_enums: used_enums,
+		name: name.clone(), cgu_id: cid.clone(), table_symbol: f"ms_tables_{cid}",
+		is_common: is_common, func_indices: sorted_funcs, local_files: local_files,
+		file_map: file_map, ref_funcs: ref_list, used_structs: used_structs,
+		used_enums: used_enums
 	)
 }
 
@@ -1264,15 +1196,10 @@ export fn build_cgu_plan(module MirModule, multi Bool) MirCguPlan {
 	}
 
 	plan_stub := MirCguPlan(
-		multi: multi,
-		cgus: [],
-		fn_symbols: [],
-		fn_name_to_idx: Map[String, Int](),
-		struct_keys: struct_keys.clone(),
-		enum_keys: enum_keys.clone(),
-		struct_ir_names: struct_ir_names.clone(),
-		enum_ir_names: enum_ir_names.clone(),
-		main_idx: -1,
+		multi: multi, cgus: [], fn_symbols: [], fn_name_to_idx: Map[String, Int](),
+		struct_keys: struct_keys.clone(), enum_keys: enum_keys.clone(),
+		struct_ir_names: struct_ir_names.clone(), enum_ir_names: enum_ir_names.clone(),
+		main_idx: -1
 	)
 	owners := compute_owner_files(module)
 	n := module.funcs.length()
@@ -1390,8 +1317,7 @@ export fn build_cgu_plan(module MirModule, multi Bool) MirCguPlan {
 					} if sa.start != sb.start {
 						return (sa.start.to_int() - sb.start.to_int())
 					} if sa.end != sb.end { return sa.end.to_int() - sb.end.to_int() } return (
-						a
-						- b
+						a - b
 					)
 				}
 			)
@@ -1414,35 +1340,19 @@ export fn build_cgu_plan(module MirModule, multi Bool) MirCguPlan {
 			}
 		}
 
-		cgus.append(
-			build_single_cgu(
-				module,
-				"__ms_single",
-				true,
-				all_funcs,
-				fn_symbols,
-				fn_name_to_idx,
-				struct_ir_names,
-				enum_ir_names,
-			)
-		)
+		cgus.append(build_single_cgu(
+			module, "__ms_single", true, all_funcs, fn_symbols, fn_name_to_idx,
+			struct_ir_names, enum_ir_names
+		))
 	} else {
 		// CGU 0 is always `__ms_common` (entry wrapper, type descriptors, vtables,
 		// shapes).
-		cgus.append(
-			MirCgu(
-				name: "__ms_common",
-				cgu_id: hash16("__ms_common"),
-				table_symbol: f"ms_tables_{hash16("__ms_common")}",
-				is_common: true,
-				func_indices: [],
-				local_files: [],
-				file_map: Map[Int, Int](),
-				ref_funcs: [],
-				used_structs: [],
-				used_enums: [],
-			)
-		)
+		cgus.append(MirCgu(
+			name: "__ms_common", cgu_id: hash16("__ms_common"),
+			table_symbol: f"ms_tables_{hash16("__ms_common")}", is_common: true,
+			func_indices: [], local_files: [], file_map: Map[Int, Int](), ref_funcs: [],
+			used_structs: [], used_enums: []
+		))
 
 		var glue_buckets = (0..GLUE_SHARDS).map(_k => List[Int]())
 		var file_buckets = Map[String, List[Int]]()
@@ -1462,7 +1372,9 @@ export fn build_cgu_plan(module MirModule, multi Bool) MirCguPlan {
 				// Deterministic shard from canonical symbol hex prefix.
 				h := fn_symbols[i].to_bytes()
 				var acc = 0
-				for k in 0..h.length() { acc = (acc * 31 + h.get(k).to_int()) % 1000003 }
+				for k in 0..h.length() {
+					acc = (acc * 31 + h.get(k).to_int()) % 1000003
+				}
 
 				shard := acc % GLUE_SHARDS
 				glue_buckets[shard].append(i)
@@ -1472,47 +1384,26 @@ export fn build_cgu_plan(module MirModule, multi Bool) MirCguPlan {
 		for s in 0..GLUE_SHARDS {
 			if glue_buckets[s].is_empty() { continue }
 
-			cgus.append(
-				build_single_cgu(
-					module,
-					f"__ms_glue_{s}",
-					false,
-					glue_buckets[s],
-					fn_symbols,
-					fn_name_to_idx,
-					struct_ir_names,
-					enum_ir_names,
-				)
-			)
+			cgus.append(build_single_cgu(
+				module, f"__ms_glue_{s}", false, glue_buckets[s], fn_symbols,
+				fn_name_to_idx, struct_ir_names, enum_ir_names
+			))
 		}
 
 		var file_names = file_buckets.keys().clone()
 		file_names.sort((a, b) => a.compare(b))
 		for fname in file_names {
-			cgus.append(
-				build_single_cgu(
-					module,
-					fname,
-					false,
-					file_buckets[fname],
-					fn_symbols,
-					fn_name_to_idx,
-					struct_ir_names,
-					enum_ir_names,
-				)
-			)
+			cgus.append(build_single_cgu(
+				module, fname, false, file_buckets[fname], fn_symbols, fn_name_to_idx,
+				struct_ir_names, enum_ir_names
+			))
 		}
 	}
 
 	return MirCguPlan(
-		multi: multi,
-		cgus: cgus,
-		fn_symbols: fn_symbols,
-		fn_name_to_idx: fn_name_to_idx,
-		struct_keys: struct_keys,
-		enum_keys: enum_keys,
-		struct_ir_names: struct_ir_names,
-		enum_ir_names: enum_ir_names,
-		main_idx: main_idx,
+		multi: multi, cgus: cgus, fn_symbols: fn_symbols,
+		fn_name_to_idx: fn_name_to_idx, struct_keys: struct_keys, enum_keys: enum_keys,
+		struct_ir_names: struct_ir_names, enum_ir_names: enum_ir_names,
+		main_idx: main_idx
 	)
 }

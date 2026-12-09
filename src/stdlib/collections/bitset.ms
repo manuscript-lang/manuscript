@@ -16,12 +16,10 @@ export type BitSet {
 // nothing.
 fn var BitSet.add(index Int) Void! {
 	if index < 0 or index > 1073741823 {
-		return error(
-			Error(
-				f"BitSet: index must be between 0 and 1073741823, found {index}",
-				kind: "EINVAL",
-			)
-		)
+		return error(Error(
+			f"BitSet: index must be between 0 and 1073741823, found {index}",
+			kind: "EINVAL"
+		))
 	}
 
 	word := index / 64

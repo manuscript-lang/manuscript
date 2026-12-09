@@ -18,9 +18,9 @@ import (
 
 // The probe lines the compiler printed on standard error, without their prefix.
 fn copies(text String) List[String] {
-	sites := text.split("\n").filter(
-		line => line.starts_with("copy-probe\t")
-	).map(line => (line.slice(11, line.length()).clone()))
+	sites := text.split("\n").filter(line => line.starts_with("copy-probe\t")).map(
+		line => (line.slice(11, line.length()).clone())
+	)
 	return sites
 }
 
@@ -52,12 +52,7 @@ fn main() Int {
 
 		if source.contains("fn main(") {
 			command = [
-				"build",
-				absolute.clone(),
-				"-o",
-				binary.clone(),
-				"--build-type",
-				"Debug",
+				"build", absolute.clone(), "-o", binary.clone(), "--build-type", "Debug"
 			]
 		} else if source.contains("\ntest ") {
 			command = ["test", absolute.clone()]
@@ -68,9 +63,7 @@ fn main() Int {
 		var build_failed = 0
 
 		if out := run(
-			ms.clone(),
-			command,
-			RunOptions(timeout: seconds(120), env: env.clone()),
+			ms.clone(), command, RunOptions(timeout: seconds(120), env: env.clone())
 		).wait() {
 			swept += 1
 

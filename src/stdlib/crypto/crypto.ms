@@ -95,8 +95,7 @@ export fn xor_bytes(left, right Bytes) Bytes! {
 	for index in 0..left.length() {
 		out.append(
 			(
-				left.get(index).to_int()
-				^ right.get(index).to_int()
+				left.get(index).to_int() ^ right.get(index).to_int()
 			).to_uint8() or 0
 		)
 	}
@@ -235,10 +234,7 @@ export fn ecdsa_sign(private_key Bytes, hash HashAlgorithm, data Bytes) Bytes! {
 // public key and the same `hash` that signed it. Malformed keys or signatures return
 // `false`.
 export fn ecdsa_verify(
-	public_key Bytes,
-	hash HashAlgorithm,
-	data,
-	signature Bytes,
+	public_key Bytes, hash HashAlgorithm, data, signature Bytes
 ) Bool {
 	return crypto_ecdsa_verify(public_key, hash, data, signature)
 }
@@ -276,10 +272,7 @@ export fn rsa_sign_pss(private_key Bytes, hash HashAlgorithm, data Bytes) Bytes!
 // Reports whether an RSASSA-PSS signature produced with a digest-sized salt is valid
 // for `data` under a PKIX DER RSA public key.
 export fn rsa_verify_pss(
-	public_key Bytes,
-	hash HashAlgorithm,
-	data,
-	signature Bytes,
+	public_key Bytes, hash HashAlgorithm, data, signature Bytes
 ) Bool {
 	return crypto_rsa_verify_pss(public_key, hash, data, signature)
 }

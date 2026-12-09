@@ -66,9 +66,7 @@ export fn line_of_offset(lines SourceLines, offset Int) Int {
 
 fn known_internal(rest String) Bool {
 	return (
-		rest == "data"
-		or rest == "clonable"
-		or rest.starts_with("status ")
+		rest == "data" or rest == "clonable" or rest.starts_with("status ")
 		or rest.starts_with("words ")
 	)
 }
@@ -149,8 +147,7 @@ export fn effect_matches(pattern, effect String) Bool {
 	if pattern.ends_with(".*") {
 		prefix := pattern.slice(0, pattern.length() - 2).clone()
 		return (
-			effect.starts_with(prefix)
-			and effect.length() > prefix.length()
+			effect.starts_with(prefix) and effect.length() > prefix.length()
 			and effect.slice(prefix.length(), prefix.length() + 1) == "."
 		)
 	}

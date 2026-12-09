@@ -8,22 +8,14 @@ import (
 
 fn graph_for(source String) ProjectGraph {
 	mod := Module(
-		id: 0,
-		path: "main.ms",
-		source: source.clone(),
-		ast: parse(0, source),
-		deps: [],
-		spec_to_dep: Map[String, UInt32](),
-		is_stdlib: false,
+		id: 0, path: "main.ms", source: source.clone(), ast: parse(0, source), deps: [],
+		spec_to_dep: Map[String, UInt32](), is_stdlib: false
 	)
 	var path_to_id = Map[String, UInt32]()
 	path_to_id["main.ms"] = 0
 	return ProjectGraph(
-		modules: [mod],
-		topo_order: [0],
-		path_to_id: path_to_id,
-		diags: [],
-		stdlib_root: "",
+		modules: [mod], topo_order: [0], path_to_id: path_to_id, diags: [],
+		stdlib_root: ""
 	)
 }
 
@@ -33,42 +25,24 @@ fn graph_with_deps(main_src, dep_a_src, dep_b_src String) ProjectGraph {
 	spec_to_dep["./b.ms"] = 2
 
 	main_mod := Module(
-		id: 0,
-		path: "main.ms",
-		source: main_src.clone(),
-		ast: parse(0, main_src),
-		deps: [1, 2],
-		spec_to_dep: spec_to_dep,
-		is_stdlib: false,
+		id: 0, path: "main.ms", source: main_src.clone(), ast: parse(0, main_src),
+		deps: [1, 2], spec_to_dep: spec_to_dep, is_stdlib: false
 	)
 	dep_a := Module(
-		id: 1,
-		path: "a.ms",
-		source: dep_a_src.clone(),
-		ast: parse(1, dep_a_src),
-		deps: [],
-		spec_to_dep: Map[String, UInt32](),
-		is_stdlib: false,
+		id: 1, path: "a.ms", source: dep_a_src.clone(), ast: parse(1, dep_a_src),
+		deps: [], spec_to_dep: Map[String, UInt32](), is_stdlib: false
 	)
 	dep_b := Module(
-		id: 2,
-		path: "b.ms",
-		source: dep_b_src.clone(),
-		ast: parse(2, dep_b_src),
-		deps: [],
-		spec_to_dep: Map[String, UInt32](),
-		is_stdlib: false,
+		id: 2, path: "b.ms", source: dep_b_src.clone(), ast: parse(2, dep_b_src),
+		deps: [], spec_to_dep: Map[String, UInt32](), is_stdlib: false
 	)
 	var path_to_id = Map[String, UInt32]()
 	path_to_id["main.ms"] = 0
 	path_to_id["a.ms"] = 1
 	path_to_id["b.ms"] = 2
 	return ProjectGraph(
-		modules: [main_mod, dep_a, dep_b],
-		topo_order: [1, 2, 0],
-		path_to_id: path_to_id,
-		diags: [],
-		stdlib_root: "",
+		modules: [main_mod, dep_a, dep_b], topo_order: [1, 2, 0],
+		path_to_id: path_to_id, diags: [], stdlib_root: ""
 	)
 }
 
@@ -87,8 +61,7 @@ test "public record, fn, and alias exposing private types report MS3000" {
 	expect_equal(fn_hir.diags.length(), 1)?
 	expect_equal(fn_hir.diags[0].code, "MS3000")?
 	expect_contains(
-		fn_hir.diags[0].message,
-		"public signature exposes private type PrivateToken",
+		fn_hir.diags[0].message, "public signature exposes private type PrivateToken"
 	)?
 
 	alias_src := "type Row {\n\tid Int\n}\n\nexport type Rows = List[Row]\n"
@@ -96,8 +69,7 @@ test "public record, fn, and alias exposing private types report MS3000" {
 	expect_equal(alias_hir.diags.length(), 1)?
 	expect_equal(alias_hir.diags[0].code, "MS3000")?
 	expect_contains(
-		alias_hir.diags[0].message,
-		"public signature exposes private type Row",
+		alias_hir.diags[0].message, "public signature exposes private type Row"
 	)?
 }
 

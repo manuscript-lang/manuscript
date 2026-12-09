@@ -141,9 +141,7 @@ fn stem_of(pat, w String, nonempty Bool) String? {
 		suf := bs(pat, p + 1, pat.length())
 		need := pre.length() + suf.length() + (if nonempty { 1 } else { 0 })
 		if w.length() < need { return null }
-		if not w.starts_with(
-			pre
-		) { return null }
+		if not w.starts_with(pre) { return null }
 		if not w.ends_with(suf) { return null }
 
 		return bs(w, pre.length(), w.length() - suf.length())
@@ -406,7 +404,9 @@ fn var Ctx.expand(text String) String! {
 				j += 1
 			}
 
-			if found < 0 { return error(self.fatal("unterminated variable reference")) }
+			if found < 0 {
+				return error(self.fatal("unterminated variable reference"))
+			}
 
 			inner := sub(cs, i + 2, found)
 			res += self.eval_ref(inner)?
@@ -696,14 +696,10 @@ fn var Ctx.close_rule() Void {
 
 	for t in self.r_targets {
 		if t.contains("%") {
-			self.pats.append(
-				PatRule(
-					t.clone(),
-					self.r_pre.clone(),
-					self.r_oo.clone(),
-					self.copy_cmds(self.r_cmds),
-				)
-			)
+			self.pats.append(PatRule(
+				t.clone(), self.r_pre.clone(), self.r_oo.clone(),
+				self.copy_cmds(self.r_cmds)
+			))
 			continue
 		}
 
@@ -850,12 +846,8 @@ fn var Ctx.parse(src List[String]) Void! {
 		rest := bs(text, fw.length(), text.length()).trim()
 
 		if (
-			fw == "ifdef"
-			or fw == "ifndef"
-			or fw == "ifeq"
-			or fw == "ifneq"
-			or fw == "endif"
-			or (fw == "else" and rest.length() == 0)
+			fw == "ifdef" or fw == "ifndef" or fw == "ifeq" or fw == "ifneq"
+			or fw == "endif" or (fw == "else" and rest.length() == 0)
 		) {
 			self.close_rule()
 
@@ -877,8 +869,7 @@ fn var Ctx.parse(src List[String]) Void! {
 
 				self.cstack[m - 1].seen_else = true
 				self.cstack[m - 1].active = (
-					self.cstack[m - 1].parent
-					and not self.cstack[m - 1].cond
+					self.cstack[m - 1].parent and not self.cstack[m - 1].cond
 				)
 				continue
 			}
@@ -1066,10 +1057,11 @@ fn Ctx.default_goal() String {
 
 fn Ctx.can_make(name String, d Int) Bool {
 	if (
-		self.files.contains(name)
-		or self.rules.contains(name)
+		self.files.contains(name) or self.rules.contains(name)
 		or self.phony.contains(name)
-	) { return true }
+	) {
+		return true
+	}
 	if d >= 8 { return false }
 
 	return self.find_pat(name, d) >= 0
@@ -1113,11 +1105,7 @@ fn Ctx.resolve(t String) Resolved {
 		r := self.rules.get_or(t, Rule(List[String](), List[String](), List[Cmd]()))
 		if r.cmds.length() > 0 {
 			return Resolved(
-				true,
-				r.pre.clone(),
-				r.oo.clone(),
-				self.copy_cmds(r.cmds),
-				"",
+				true, r.pre.clone(), r.oo.clone(), self.copy_cmds(r.cmds), ""
 			)
 		}
 	}
@@ -1209,11 +1197,7 @@ fn var Ctx.simulate(cmd String) Int {
 }
 
 fn var Ctx.run_recipe(
-	t String,
-	r Resolved,
-	pre List[String],
-	was_in Bool,
-	mt Int,
+	t String, r Resolved, pre List[String], was_in Bool, mt Int
 ) Void! {
 	self.ran += 1
 
@@ -1312,11 +1296,9 @@ fn var Ctx.update(t, needed String) Bool! {
 		}
 
 		path.append(t.clone())
-		return error(
-			Error(
-				f"make: *** Circular dependency detected: {path.join(" -> ")}.  Stop."
-			)
-		)
+		return error(Error(
+			f"make: *** Circular dependency detected: {path.join(" -> ")}.  Stop."
+		))
 	}
 
 	r := self.resolve(t)
@@ -1333,11 +1315,9 @@ fn var Ctx.update(t, needed String) Bool! {
 		}
 
 		if needed.length() > 0 {
-			return error(
-				Error(
-					f"make: *** No rule to make target '{t}', needed by '{needed}'.  Stop."
-				)
-			)
+			return error(Error(
+				f"make: *** No rule to make target '{t}', needed by '{needed}'.  Stop."
+			))
 		}
 
 		return error(Error(f"make: *** No rule to make target '{t}'.  Stop."))
@@ -1404,10 +1384,7 @@ fn var Ctx.do_build(goals_in List[String]) Void! {
 
 			if (
 				r.cmds.length() > 0
-				or (
-					self.files.contains(g)
-					and not self.phony.contains(g)
-				)
+				or (self.files.contains(g) and not self.phony.contains(g))
 			) {
 				self.out.append(f"make: '{g}' is up to date.")
 			} else {
@@ -1438,11 +1415,9 @@ fn var Ctx.deps_visit(t String, path List[String]) Void! {
 			}
 
 			cyc.append(p.clone())
-			return error(
-				Error(
-					f"make: *** Circular dependency detected: {cyc.join(" -> ")}.  Stop."
-				)
-			)
+			return error(Error(
+				f"make: *** Circular dependency detected: {cyc.join(" -> ")}.  Stop."
+			))
 		}
 
 		if self.dseen.contains(p) { continue }

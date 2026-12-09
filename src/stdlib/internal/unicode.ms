@@ -412,8 +412,7 @@ fn unicode_props(scalar Int) Int {
 	mo := (scalar / 16) % 32
 	mp := ti * 97 + mo * 3
 	mi := (
-		(mid.get(mp).to_int() - 48) * 256
-		+ (mid.get(mp + 1).to_int() - 48) * 16
+		(mid.get(mp).to_int() - 48) * 256 + (mid.get(mp + 1).to_int() - 48) * 16
 		+ (mid.get(mp + 2).to_int() - 48)
 	)
 	leaf := ucd_leaf().view_bytes()
@@ -421,10 +420,8 @@ fn unicode_props(scalar Int) Int {
 	pal := ucd_palette().view_bytes()
 	pp := (li / 16) * 65 + (li % 16) * 4
 	return (
-		(pal.get(pp).to_int() - 48) * 4096
-		+ (pal.get(pp + 1).to_int() - 48) * 256
-		+ (pal.get(pp + 2).to_int() - 48) * 16
-		+ (pal.get(pp + 3).to_int() - 48)
+		(pal.get(pp).to_int() - 48) * 4096 + (pal.get(pp + 1).to_int() - 48) * 256
+		+ (pal.get(pp + 2).to_int() - 48) * 16 + (pal.get(pp + 3).to_int() - 48)
 	)
 }
 
@@ -438,8 +435,7 @@ export fn unicode_is_alphabetic(scalar Int) Bool {
 export fn unicode_is_alphanumeric(scalar Int) Bool {
 	if scalar >= 0 and scalar < 128 {
 		return (
-			(scalar >= 48 and scalar <= 57)
-			or (scalar >= 65 and scalar <= 90)
+			(scalar >= 48 and scalar <= 57) or (scalar >= 65 and scalar <= 90)
 			or (scalar >= 97 and scalar <= 122)
 		)
 	}
@@ -554,17 +550,11 @@ export fn unicode_display_width(text String) Int! {
 				b3 := bytes.get(at + 3).to_int()
 
 				if (
-					b1 >= lo
-					and b1 <= hi
-					and b2 >= 0x80
-					and b2 <= 0xBF
-					and b3 >= 0x80
+					b1 >= lo and b1 <= hi and b2 >= 0x80 and b2 <= 0xBF and b3 >= 0x80
 					and b3 <= 0xBF
 				) {
 					rune = (
-						(b0 - 0xF0) * 262144
-						+ (b1 - 0x80) * 4096
-						+ (b2 - 0x80) * 64
+						(b0 - 0xF0) * 262144 + (b1 - 0x80) * 4096 + (b2 - 0x80) * 64
 						+ (b3 - 0x80)
 					)
 					step = 4
@@ -574,9 +564,7 @@ export fn unicode_display_width(text String) Int! {
 
 		at += step
 		if (
-			rune < 0x20
-			or (rune >= 0x7F and rune < 0xA0)
-			or rune == 0x2028
+			rune < 0x20 or (rune >= 0x7F and rune < 0xA0) or rune == 0x2028
 			or rune == 0x2029
 		) {
 			return error(Error("invalid data", kind: "EBADMSG"))

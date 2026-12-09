@@ -42,11 +42,8 @@ fn plain_pass(lines List[String]) Bool {
 // quiet stderr and only the runner's own RUN and PASS lines on stdout.
 fn batchable(fx Fixture) Bool {
 	if (
-		fx.phase != "test"
-		or fx.is_dir
-		or not fx.args.is_empty()
-		or fx.stdin.length() > 0
-		or fx.timeout > 0
+		fx.phase != "test" or fx.is_dir or not fx.args.is_empty()
+		or fx.stdin.length() > 0 or fx.timeout > 0
 	) {
 		return false
 	}
@@ -54,16 +51,14 @@ fn batchable(fx Fixture) Bool {
 	if string_member(fx.expected, "stderr") != "" { return false }
 
 	report := fx.expected.get("report")
-	if report == null or fx.expected.get(
-		"exit_code"
-	) == null { return false }
-	if stringify(fx.expected.get("exit_code") or JsonValue.Null).get() != "0" { return false }
+	if report == null or fx.expected.get("exit_code") == null { return false }
+	if stringify(fx.expected.get("exit_code") or JsonValue.Null).get() != "0" {
+		return false
+	}
 
 	for line in string_member(report, "stdout").split("\n") {
 		quiet := (
-			line == ""
-			or line.starts_with("RUN ")
-			or line.starts_with("PASS ")
+			line == "" or line.starts_with("RUN ") or line.starts_with("PASS ")
 			or line.ends_with(" tests, 0 failed")
 		)
 		if not quiet { return false }
@@ -113,9 +108,7 @@ fn slice(report JsonValue, entry String) JsonValue? {
 	}
 	fields.add(
 		"tests",
-		JsonValue.ArrayValue(
-			(0..picked.length()).map(at => reindexed(picked[at], at))
-		),
+		JsonValue.ArrayValue((0..picked.length()).map(at => reindexed(picked[at], at)))
 	)
 
 	var summary = Map[String, JsonValue]()
@@ -180,9 +173,9 @@ fn matched(ms String, group List[Fixture], build_type String) List[String] {
 	out := invoke(ms, group[0], args, work.clone(), "".to_bytes())
 	report := read_report(out, work.clone())
 	var ids = List[String]()
-	if out.code != 0 or out.stderr != "" or report.get(
-		"unparsable_json"
-	) != null { return ids }
+	if out.code != 0 or out.stderr != "" or report.get("unparsable_json") != null {
+		return ids
+	}
 
 	for fx in group {
 		cut := slice(report, fx.entry.clone())
@@ -216,13 +209,9 @@ export fn proven(ms String, chunk List[Fixture], build_type String) List[String]
 
 		while at < entry.value.length() {
 			end := (at + size).min(entry.value.length())
-			ids.extend(
-				matched(
-					ms.clone(),
-					entry.value.slice(at, end).get().clone(),
-					build_type.clone(),
-				)
-			)
+			ids.extend(matched(
+				ms.clone(), entry.value.slice(at, end).get().clone(), build_type.clone()
+			))
 			at = end
 		}
 	}

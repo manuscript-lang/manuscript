@@ -46,12 +46,8 @@ export fn decode_bmp(data Bytes, max_pixels Int?) Raster! {
 	offset := le32(data, 10)
 	header := le32(data, 14)
 	if (
-		header != 12
-		and header != 40
-		and header != 52
-		and header != 56
-		and header != 108
-		and header != 124
+		header != 12 and header != 40 and header != 52 and header != 56
+		and header != 108 and header != 124
 	) {
 		return error(unsupported(f"BMP header size {header}"))
 	}
@@ -127,10 +123,8 @@ export fn decode_bmp(data Bytes, max_pixels Int?) Raster! {
 	var masks = [0, 0, 0, 0]
 	if bitfields {
 		masks = [
-			le32(data, 54),
-			le32(data, 58),
-			le32(data, 62),
-			if header >= 56 { le32(data, 66) } else { 0 },
+			le32(data, 54), le32(data, 58), le32(data, 62),
+			if header >= 56 { le32(data, 66) } else { 0 }
 		]
 	}
 
@@ -201,8 +195,7 @@ export fn decode_bmp(data Bytes, max_pixels Int?) Raster! {
 				bit := x * bits
 				shift := 8 - bits - bit % 8
 				index := (
-					(data.get(base + bit / 8).to_int() >>> shift)
-					& ((1 << bits) - 1)
+					(data.get(base + bit / 8).to_int() >>> shift) & ((1 << bits) - 1)
 				)
 				if index >= palette_size {
 					return error(bad("BMP palette index out of range"))

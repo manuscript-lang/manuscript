@@ -24,9 +24,9 @@ import (
 
 // The text after `prefix` on every line that starts with it.
 fn after(text, prefix String) List[String] {
-	found := text.split("\n").filter(
-		line => line.starts_with(prefix)
-	).map(line => (line.slice(prefix.length(), line.length()).clone()))
+	found := text.split("\n").filter(line => line.starts_with(prefix)).map(
+		line => (line.slice(prefix.length(), line.length()).clone())
+	)
 	return found
 }
 
@@ -63,8 +63,7 @@ fn main() Int {
 
 		for build in ["debug", "release"] {
 			ran := run(
-				ms.clone(),
-				["run", f"{root}/{f}", "--build-type", build.clone()],
+				ms.clone(), ["run", f"{root}/{f}", "--build-type", build.clone()]
 			).wait()
 			checked += 1
 

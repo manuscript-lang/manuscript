@@ -53,19 +53,17 @@ export fn children(ast Ast, id UInt32) List[UInt32] {
 	if tag == NK_LIST_LIT { return extras(ast, a.to_int(), bi) }
 	if tag == NK_MAP_LIT { return extras(ast, a.to_int(), bi * 2) }
 	if (
-		tag == NK_RETURN
-		or tag == NK_EXPR_STMT
-		or tag == NK_VOID_STMT
-		or tag == NK_MEMBER
-		or tag == NK_TRY
-	) { return [a] }
+		tag == NK_RETURN or tag == NK_EXPR_STMT or tag == NK_VOID_STMT
+		or tag == NK_MEMBER or tag == NK_TRY
+	) {
+		return [a]
+	}
 	if (
-		tag == NK_LET
-		or tag == NK_VAR
-		or tag == NK_ASSIGN
-		or tag == NK_UNARY
+		tag == NK_LET or tag == NK_VAR or tag == NK_ASSIGN or tag == NK_UNARY
 		or tag == NK_NAMED_ARG
-	) { return [b] }
+	) {
+		return [b]
+	}
 	if tag == NK_WHILE or tag == NK_ASSIGN_TARGET or tag == NK_INDEX or tag == NK_RANGE {
 		return [a, b]
 	}
@@ -95,7 +93,9 @@ export fn children(ast Ast, id UInt32) List[UInt32] {
 		return [a].concat(extras(ast, bi + 1, count * 2))
 	}
 
-	if tag == NK_INTERFACE_DECL { return extras(ast, bi + 2, ast.extra[bi + 1].to_int()) }
+	if tag == NK_INTERFACE_DECL {
+		return extras(ast, bi + 2, ast.extra[bi + 1].to_int())
+	}
 
 	if tag == NK_FN_DECL {
 		count := ast.extra[bi + 2].to_int()
@@ -107,9 +107,7 @@ export fn children(ast Ast, id UInt32) List[UInt32] {
 
 fn is_name_char(b UInt8) Bool {
 	return (
-		(b >= 97 and b <= 122)
-		or (b >= 65 and b <= 90)
-		or (b >= 48 and b <= 57)
+		(b >= 97 and b <= 122) or (b >= 65 and b <= 90) or (b >= 48 and b <= 57)
 		or b == 95
 	)
 }
@@ -152,11 +150,7 @@ export fn interpolation_words(text String) List[String] {
 // end of the token after the node (a node that is one token ends at its own end), so
 // the node ends at the token before that one, newlines aside.
 export fn exact_end(
-	starts,
-	ends List[UInt32],
-	kinds List[UInt8],
-	start,
-	span_end UInt32,
+	starts, ends List[UInt32], kinds List[UInt8], start, span_end UInt32
 ) UInt32 {
 	var low = 0
 	var high = ends.length()
@@ -178,7 +172,9 @@ export fn exact_end(
 	while low + 1 < ends.length() and ends[low + 1] == span_end { low += 1 }
 
 	// The node is the single token it ends at.
-	if starts[low] >= start and (low == 0 or starts[low - 1] < start) { return span_end }
+	if starts[low] >= start and (low == 0 or starts[low - 1] < start) {
+		return span_end
+	}
 
 	var k = low - 1
 	while k > 0 and kinds[k] == TK_NEWLINE {

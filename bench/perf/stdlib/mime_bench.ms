@@ -16,7 +16,9 @@ fn consume(body Bytes, chunk, count, size Int) Int! {
 		part := next
 
 		if part != null {
-			if part.data.length() != size { return error(Error("wrong multipart size")) }
+			if part.data.length() != size {
+				return error(Error("wrong multipart size"))
+			}
 
 			seen += 1
 			bytes += part.data.length()
@@ -51,12 +53,8 @@ fn make_fixture() BenchData {
 	data_5 := body(65536)
 	data_6 := body(128, 100)
 	return BenchData(
-		data: data,
-		data_2: data_2,
-		data_3: data_3,
-		data_4: data_4,
-		data_5: data_5,
-		data_6: data_6,
+		data: data, data_2: data_2, data_3: data_3, data_4: data_4, data_5: data_5,
+		data_6: data_6
 	)
 }
 

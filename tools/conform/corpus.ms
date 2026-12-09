@@ -96,21 +96,13 @@ export fn parent_length(path String) Int {
 // a comment or blank.
 export fn parse_meta(text String) Meta {
 	var meta = Meta(
-		tags: [],
-		phase: "",
-		phases: [],
-		args: [],
-		timeout: 0,
-		entry: "",
-		origin: "",
-		deterministic: false,
+		tags: [], phase: "", phases: [], args: [], timeout: 0, entry: "", origin: "",
+		deterministic: false
 	)
 
 	for line in text.split("\n") {
 		trimmed := line.trim()
-		if trimmed == "" or trimmed.starts_with(
-			"#"
-		) { continue }
+		if trimmed == "" or trimmed.starts_with("#") { continue }
 
 		if not trimmed.starts_with("// conform:") {
 			if trimmed.starts_with("//") { continue }
@@ -177,16 +169,15 @@ export fn fixtures(root, phase String, filters List[String]) List[Fixture] {
 		[]
 	).map(
 		entry => entry.path.slice(
-			0,
-			entry.path.length() - "conform.meta".length(),
+			0, entry.path.length() - "conform.meta".length()
 		).clone()
 	)
 	var candidates = List[String]()
 
 	for entry in glob(root, GlobOptions(patterns: fixture_files())).get_or([]) {
-		if entry.path.contains(
-			"/support/"
-		) or entry.path.starts_with("support/") { continue }
+		if entry.path.contains("/support/") or entry.path.starts_with("support/") {
+			continue
+		}
 
 		candidates.append(entry.path.clone())
 	}
@@ -199,8 +190,7 @@ export fn fixtures(root, phase String, filters List[String]) List[Fixture] {
 
 		if candidate.ends_with("conform.meta") {
 			id = candidate.slice(
-				0,
-				candidate.length() - "/conform.meta".length(),
+				0, candidate.length() - "/conform.meta".length()
 			).clone()
 			is_dir = true
 		} else {
@@ -233,25 +223,17 @@ export fn fixtures(root, phase String, filters List[String]) List[Fixture] {
 
 		var stdin = "".to_bytes()
 		stdin_path := if is_dir { f"{path}/conform.stdin" } else { f"{root}/{id}.stdin" }
-		if access(stdin_path, 0).is_ok() { stdin = read_file(stdin_path).wait().get() }
-		found.append(
-			Fixture(
-				id: id.clone(),
-				phase: phase.clone(),
-				path: path.clone(),
-				is_dir: is_dir,
-				entry: meta.entry.clone(),
-				args: meta.args.clone(),
-				stdin: stdin,
-				timeout: meta.timeout,
-				tags: meta.tags.clone(),
-				deterministic: meta.deterministic,
-				sidecar: sidecar.clone(),
-				expected: expected.clone(),
-				inline: inline.clone(),
-				secondary: meta.phase != phase,
-			)
-		)
+		if access(stdin_path, 0).is_ok() {
+			stdin = read_file(stdin_path).wait().get()
+		}
+		found.append(Fixture(
+			id: id.clone(), phase: phase.clone(), path: path.clone(), is_dir: is_dir,
+			entry: meta.entry.clone(), args: meta.args.clone(), stdin: stdin,
+			timeout: meta.timeout, tags: meta.tags.clone(),
+			deterministic: meta.deterministic, sidecar: sidecar.clone(),
+			expected: expected.clone(), inline: inline.clone(),
+			secondary: meta.phase != phase
+		))
 	}
 
 	return found
@@ -271,9 +253,7 @@ export fn under_project(id String, projects List[String]) Bool {
 export fn materialize(fx Fixture, work String) Void {
 	if fx.is_dir {
 		void copy(
-			fx.path.clone(),
-			work.clone(),
-			CopyOptions(recursive: true, replace: true),
+			fx.path.clone(), work.clone(), CopyOptions(recursive: true, replace: true)
 		).get()
 		for name in ["conform.meta", "expected.json", "conform.stdin"] {
 			void remove(f"{work}/{name}")
@@ -286,9 +266,7 @@ export fn materialize(fx Fixture, work String) Void {
 	support := f"{fx.path.slice(0, parent_length(fx.path))}/support"
 	if access(support, 0).is_ok() {
 		void copy(
-			support,
-			f"{work}/support",
-			CopyOptions(recursive: true, replace: true),
+			support, f"{work}/support", CopyOptions(recursive: true, replace: true)
 		).get()
 	}
 }
@@ -320,24 +298,20 @@ export fn candidate_ids(root String) List[String] {
 		[]
 	).map(
 		entry => entry.path.slice(
-			0,
-			entry.path.length() - "conform.meta".length(),
+			0, entry.path.length() - "conform.meta".length()
 		).clone()
 	)
 	var ids = List[String]()
 
 	for entry in glob(root, GlobOptions(patterns: fixture_files())).get_or([]) {
-		if entry.path.contains(
-			"/support/"
-		) or entry.path.starts_with(
-			"support/"
-		) { continue }
+		if entry.path.contains("/support/") or entry.path.starts_with("support/") {
+			continue
+		}
 
 		if entry.path.ends_with("conform.meta") {
 			ids.append(
 				entry.path.slice(
-					0,
-					entry.path.length() - "/conform.meta".length(),
+					0, entry.path.length() - "/conform.meta".length()
 				).clone()
 			)
 			continue

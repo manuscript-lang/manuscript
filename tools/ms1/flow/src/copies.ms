@@ -29,10 +29,7 @@ import (
 
 fn scalar_copies(ty UInt32) Bool {
 	if (
-		ty == TY_ERROR
-		or ty == TY_NEVER
-		or ty == TY_VOID
-		or ty == TY_BOOL
+		ty == TY_ERROR or ty == TY_NEVER or ty == TY_VOID or ty == TY_BOOL
 		or ty == TY_NULL
 	) {
 		return true
@@ -44,7 +41,9 @@ fn scalar_copies(ty UInt32) Bool {
 
 fn type_copies_depth(hir HirModule, ty UInt32, depth Int) Bool {
 	if depth > 16 { return false }
-	if is_nullable_ty(ty) { return type_copies_depth(hir, nullable_inner(ty), depth + 1) }
+	if is_nullable_ty(ty) {
+		return type_copies_depth(hir, nullable_inner(ty), depth + 1)
+	}
 
 	if is_struct_ty(ty) {
 		st := hir.structs[struct_idx(ty)]
@@ -113,10 +112,7 @@ export fn close_structs(hir HirModule) Set[UInt32] {
 // Whether a value of `ty` owns a resource with a `close()` method (directly or inside
 // a record, enum, list, map, nullable, or result).
 export fn type_has_close(
-	hir HirModule,
-	close_st Set[UInt32],
-	ty UInt32,
-	depth Int,
+	hir HirModule, close_st Set[UInt32], ty UInt32, depth Int
 ) Bool {
 	if close_st.is_empty() or depth >= 8 { return false }
 
@@ -126,14 +122,14 @@ export fn type_has_close(
 
 		st := hir.structs[si]
 		if st.is_iface { return false }
-		if close_st.contains(
-			st.id
-		) { return true }
+		if close_st.contains(st.id) { return true }
 
 		for fi in 0..st.field_types.length() {
 			if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] { continue }
 			if fi < st.field_borrows.length() and st.field_borrows[fi] { continue }
-			if type_has_close(hir, close_st, st.field_types[fi], depth + 1) { return true }
+			if type_has_close(hir, close_st, st.field_types[fi], depth + 1) {
+				return true
+			}
 		}
 
 		return false

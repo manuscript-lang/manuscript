@@ -140,9 +140,7 @@ fn append_u16(var out BytesBuilder, v Int) Void {
 fn build_query(id Int, name String, qtype Int) Bytes? {
 	raw := name.view_bytes()
 	var length = raw.length()
-	if length > 0 and raw.get(
-		length - 1
-	).to_int() == 46 { length -= 1 }
+	if length > 0 and raw.get(length - 1).to_int() == 46 { length -= 1 }
 	if length > DNS_NAME_LIMIT { return null }
 
 	var out = BytesBuilder()
@@ -224,8 +222,7 @@ fn read_name(msg Bytes, start Int) ReadNameResult? {
 
 	if used == 0 { out.append(46) }
 	return ReadNameResult(
-		text: out.drain_string() or "",
-		next: if end != 0 { end } else { at },
+		text: out.drain_string() or "", next: if end != 0 { end } else { at }
 	)
 }
 
@@ -261,29 +258,15 @@ type ReadRecordOutcome {
 
 fn skip_record(kind DnsKind) ReadRecordOutcome {
 	return ReadRecordOutcome(
-		ok: true,
-		keep: false,
-		record: DnsRecord(
-			kind: kind,
-			value: "",
-			priority: 0,
-			weight: 0,
-			port: 0,
-		),
+		ok: true, keep: false,
+		record: DnsRecord(kind: kind, value: "", priority: 0, weight: 0, port: 0)
 	)
 }
 
 fn bad_record(kind DnsKind) ReadRecordOutcome {
 	return ReadRecordOutcome(
-		ok: false,
-		keep: false,
-		record: DnsRecord(
-			kind: kind,
-			value: "",
-			priority: 0,
-			weight: 0,
-			port: 0,
-		),
+		ok: false, keep: false,
+		record: DnsRecord(kind: kind, value: "", priority: 0, weight: 0, port: 0)
 	)
 }
 
@@ -295,15 +278,8 @@ fn read_record(msg Bytes, qtype Int, kind DnsKind, data, length Int) ReadRecordO
 
 		addr := ip_text(ParsedIp(v6: v6, bytes: msg.view(data, data + length).clone()))
 		return ReadRecordOutcome(
-			ok: true,
-			keep: true,
-			record: DnsRecord(
-				kind: kind,
-				value: addr,
-				priority: 0,
-				weight: 0,
-				port: 0,
-			),
+			ok: true, keep: true,
+			record: DnsRecord(kind: kind, value: addr, priority: 0, weight: 0, port: 0)
 		)
 	}
 
@@ -315,11 +291,7 @@ fn read_record(msg Bytes, qtype Int, kind DnsKind, data, length Int) ReadRecordO
 			ok: true,
 			keep: true,
 			record: DnsRecord(
-				kind: kind,
-				value: rn.text,
-				priority: 0,
-				weight: 0,
-				port: 0,
+				kind: kind, value: rn.text, priority: 0, weight: 0, port: 0
 			),
 		)
 	}
@@ -335,11 +307,7 @@ fn read_record(msg Bytes, qtype Int, kind DnsKind, data, length Int) ReadRecordO
 			ok: true,
 			keep: true,
 			record: DnsRecord(
-				kind: kind,
-				value: rn.text,
-				priority: prio,
-				weight: 0,
-				port: 0,
+				kind: kind, value: rn.text, priority: prio, weight: 0, port: 0
 			),
 		)
 	}
@@ -357,11 +325,7 @@ fn read_record(msg Bytes, qtype Int, kind DnsKind, data, length Int) ReadRecordO
 			ok: true,
 			keep: true,
 			record: DnsRecord(
-				kind: kind,
-				value: rn.text,
-				priority: prio,
-				weight: weight,
-				port: port,
+				kind: kind, value: rn.text, priority: prio, weight: weight, port: port
 			),
 		)
 	}
@@ -382,11 +346,8 @@ fn read_record(msg Bytes, qtype Int, kind DnsKind, data, length Int) ReadRecordO
 		ok: true,
 		keep: true,
 		record: DnsRecord(
-			kind: kind,
-			value: lossy_utf8(joined.build()),
-			priority: 0,
-			weight: 0,
-			port: 0,
+			kind: kind, value: lossy_utf8(joined.build()), priority: 0, weight: 0,
+			port: 0
 		),
 	)
 }
@@ -510,9 +471,7 @@ fn next_word(line Bytes, start Int) WordResult? {
 fn add_server(var servers List[String], address Bytes) Void {
 	var zone = 0
 	n := address.length()
-	while zone < n and address.get(
-		zone
-	).to_int() != 37 { zone += 1 }
+	while zone < n and address.get(zone).to_int() != 37 { zone += 1 }
 
 	host := address.view(0, zone)
 	if ip_parse(host) == null { return }
@@ -562,9 +521,7 @@ fn parse_resolv_conf(text Bytes) DnsConfig {
 
 	while line_start < n {
 		var line_end = line_start
-		while line_end < n and text.get(
-			line_end
-		).to_int() != 10 { line_end += 1 }
+		while line_end < n and text.get(line_end).to_int() != 10 { line_end += 1 }
 
 		line := text.view(line_start, line_end)
 		line_start = line_end + 1
@@ -658,11 +615,7 @@ fn same_peer(sender, server String) Bool {
 }
 
 fn exchange_udp(
-	dns_net NativeNetwork,
-	server String,
-	query Bytes,
-	id,
-	deadline Int,
+	dns_net NativeNetwork, server String, query Bytes, id, deadline Int
 ) Bytes! {
 	hp := split_host_port(server)
 	if hp == null { return error(invalid_input()) }
@@ -676,13 +629,10 @@ fn exchange_udp(
 
 	while true {
 		wire := msstd_net_datagram_receive(
-			udp.sock,
-			DNS_UDP_MAX,
-			nanoseconds(turn_ns(deadline)),
+			udp.sock, DNS_UDP_MAX, nanoseconds(turn_ns(deadline))
 		)?
 		if (
-			wire.data.length() >= 2
-			and same_peer(wire.address, server)
+			wire.data.length() >= 2 and same_peer(wire.address, server)
 			and get_u16(wire.data, 0) == id
 		) {
 			return ok(wire.data)
@@ -696,9 +646,7 @@ fn read_exact(conn NativeConnection, count, deadline Int) Bytes! {
 	while out.length() < count {
 		need := count - out.length()
 		chunk := msstd_net_connection_read(
-			conn,
-			need,
-			nanoseconds(remaining_ns(deadline)),
+			conn, need, nanoseconds(remaining_ns(deadline))
 		)?
 		if chunk == null or chunk.is_empty() { return error(closed_error()) }
 
@@ -709,10 +657,7 @@ fn read_exact(conn NativeConnection, count, deadline Int) Bytes! {
 }
 
 fn exchange_tcp(
-	dns_net NativeNetwork,
-	server String,
-	query Bytes,
-	deadline Int,
+	dns_net NativeNetwork, server String, query Bytes, deadline Int
 ) Bytes! {
 	tcp := DnsTcpGuard(
 		conn: net_connect(dns_net, server, nanoseconds(remaining_ns(deadline)))?
@@ -721,9 +666,7 @@ fn exchange_tcp(
 	append_u16(framed, query.length())
 	framed.append_bytes(query)
 	msstd_net_connection_write_bytes(
-		tcp.conn,
-		framed.build(),
-		nanoseconds(remaining_ns(deadline)),
+		tcp.conn, framed.build(), nanoseconds(remaining_ns(deadline))
 	)?
 
 	head := read_exact(tcp.conn, 2, deadline)?
@@ -732,12 +675,7 @@ fn exchange_tcp(
 }
 
 fn ask_server(
-	dns_net NativeNetwork,
-	server,
-	name String,
-	qtype Int,
-	kind DnsKind,
-	deadline Int,
+	dns_net NativeNetwork, server, name String, qtype Int, kind DnsKind, deadline Int
 ) DnsAnswer! {
 	id := random_u16()
 	query := build_query(id, name, qtype)
@@ -764,12 +702,8 @@ type AskServersOutcome {
 }
 
 fn ask_servers(
-	dns_net NativeNetwork,
-	servers List[String],
-	name String,
-	qtype Int,
-	kind DnsKind,
-	deadline Int,
+	dns_net NativeNetwork, servers List[String], name String, qtype Int, kind DnsKind,
+	deadline Int
 ) AskServersOutcome! {
 	var last_err = io_error("DNS query failed")
 
@@ -807,9 +741,7 @@ fn candidate_names(name String, config DnsConfig) List[String] {
 	raw := name.view_bytes()
 	var dots = 0
 	for i in 0..raw.length() {
-		if raw.get(
-			i
-		).to_int() == 46 { dots += 1 }
+		if raw.get(i).to_int() == 46 { dots += 1 }
 	}
 
 	rooted := raw.length() > 0 and raw.get(raw.length() - 1).to_int() == 46
@@ -859,12 +791,7 @@ fn dns_resolve(server, name String, kind DnsKind, timeout_ns Int) List[DnsRecord
 
 	for i in 0..names.length() {
 		outcome := ask_servers(
-			dns_net.net,
-			config.servers,
-			names[i],
-			qtype,
-			kind,
-			deadline,
+			dns_net.net, config.servers, names[i], qtype, kind, deadline
 		)?
 		if outcome.exists { found = true }
 		if (
@@ -881,16 +808,11 @@ fn dns_resolve(server, name String, kind DnsKind, timeout_ns Int) List[DnsRecord
 }
 
 export fn net_resolve_dns(
-	net NativeNetwork,
-	name String,
-	kind DnsKind,
-	max_records Int?,
-	timeout Duration?,
+	net NativeNetwork, name String, kind DnsKind, max_records Int?, timeout Duration?
 ) List[DnsRecord]! {
 	if not msstd_net_network_is_open(net) { return error(closed_error()) }
 	if (
-		name.is_empty()
-		or name.view_bytes().index_of_byte(0) != null
+		name.is_empty() or name.view_bytes().index_of_byte(0) != null
 		or (max_records != null and max_records < 0)
 	) {
 		return error(invalid_input())
@@ -905,17 +827,11 @@ export fn net_resolve_dns(
 	if addresses and resolver.is_empty() {
 		family := if kind == DnsKind.A { 4 } else { 6 }
 		addrs := net_lookup_family(net, name, family, max_records, timeout)?
-		return ok(
-			addrs.map(
-				addr => DnsRecord(
-					kind: kind,
-					value: addr.clone(),
-					priority: 0,
-					weight: 0,
-					port: 0,
-				)
+		return ok(addrs.map(
+			addr => DnsRecord(
+				kind: kind, value: addr.clone(), priority: 0, weight: 0, port: 0
 			)
-		)
+		))
 	}
 
 	var timeout_ns = -1

@@ -28,20 +28,14 @@ test "shape_image builds target-independent record and list shape images" {
 	module := MirModule(
 		funcs: [],
 		list_elems: [MIR_TY_INT],
-		structs: [
-			MirStruct(
-				name: "Row",
-				field_names: ["id", "name", "scores"],
-				field_types: [MIR_TY_INT, MIR_TY_STRING, list_int],
-			)
-		],
+		structs: [MirStruct(
+			name: "Row", field_names: ["id", "name", "scores"],
+			field_types: [MIR_TY_INT, MIR_TY_STRING, list_int]
+		)],
 	)
 	var b = ShapeBuild(
-		shapes: [],
-		members: [],
-		strings: [],
-		names: Map[String, Int](),
-		index: Map[Int, Int](),
+		shapes: [], members: [], strings: [], names: Map[String, Int](),
+		index: Map[Int, Int]()
 	)
 	root := shape_of(module, b, MIR_TY_STRUCT_BASE)
 	expect_equal(b.shapes[root].kind, SK_RECORD)?
@@ -71,15 +65,10 @@ test "is_desc_kind recognizes NS_SHAPE alongside NS_VALUE_DESC" {
 test "shape_image sets text and json hook flags and locates NS_ADDR_IN param" {
 	module := MirModule(
 		funcs: [],
-		structs: [
-			MirStruct(
-				name: "Money",
-				field_names: ["cents"],
-				field_types: [MIR_TY_INT],
-				text_hook_fn: 3,
-				json_hook_fn: 4,
-			)
-		],
+		structs: [MirStruct(
+			name: "Money", field_names: ["cents"], field_types: [MIR_TY_INT],
+			text_hook_fn: 3, json_hook_fn: 4
+		)],
 	)
 	var b = ShapeBuild()
 	root := shape_of(module, b, MIR_TY_STRUCT_BASE)

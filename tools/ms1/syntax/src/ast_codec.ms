@@ -430,9 +430,7 @@ export fn decode_ast_header(raw Bytes) AstHeader? {
 
 	expected_digest := sha256(data)
 	for i in 0..AST_TRAILER_LEN {
-		if raw.get(
-			payload_len + i
-		) != expected_digest.get(i) { return null }
+		if raw.get(payload_len + i) != expected_digest.get(i) { return null }
 	}
 
 	has_diags_byte := get_u8(data, r).to_int()
@@ -445,10 +443,8 @@ export fn decode_ast_header(raw Bytes) AstHeader? {
 	if not r.ok or r.at >= payload_len { return null }
 
 	return AstHeader(
-		has_diags: has_diags_byte == 1,
-		import_paths: import_paths,
-		intrinsic_specs: intrinsic_specs,
-		body_offset: r.at,
+		has_diags: has_diags_byte == 1, import_paths: import_paths,
+		intrinsic_specs: intrinsic_specs, body_offset: r.at
 	)
 }
 
@@ -565,23 +561,12 @@ export fn decode_ast_verified(raw Bytes, file_id UInt32, header AstHeader) Ast? 
 			notes.append(DiagNote(nsp, nmsg))
 		}
 
-		diags.append(
-			Diagnostic(
-				phase: phase,
-				span: sp,
-				message: msg,
-				code: code,
-				notes: notes,
-				has_end: has_end,
-				has_fix: has_fix,
-				fix_span: fix_sp,
-				fix_replacement: fix_rep,
-				fix_kind: fkind,
-				fix_literal: fix_lit,
-				fix_atomic: fix_atom,
-				late: late,
-			)
-		)
+		diags.append(Diagnostic(
+			phase: phase, span: sp, message: msg, code: code, notes: notes,
+			has_end: has_end, has_fix: has_fix, fix_span: fix_sp,
+			fix_replacement: fix_rep, fix_kind: fkind, fix_literal: fix_lit,
+			fix_atomic: fix_atom, late: late
+		))
 	}
 
 	name_spans := get_span_map(data, r, file_id)
@@ -651,41 +636,21 @@ export fn decode_ast_verified(raw Bytes, file_id UInt32, header AstHeader) Ast? 
 		if d.to_int() >= nc { return null }
 	}
 	return Ast(
-		tags: tags,
-		a: a,
-		b: b,
-		extra: extra,
-		spans: spans,
-		ints: ints,
-		strings: strings,
-		decls: decls,
-		diags: diags,
-		name_spans: name_spans,
-		let_head_spans: let_head_spans,
-		bench_decls: bench_decls,
-		bench_per: bench_per,
-		tparam_decls: tparam_decls,
-		tparam_starts: tparam_starts,
-		tparam_counts: tparam_counts,
-		tparam_names: tparam_names,
-		tparam_bound_counts: tparam_bound_counts,
-		tparam_bounds: tparam_bounds,
-		tparam_defaults: tparam_defaults,
-		opaque_decls: opaque_decls,
-		exported_aliases: exported_aliases,
-		extern_decls: extern_decls,
-		packed_decls: packed_decls,
-		union_decls: union_decls,
-		variadic_decls: variadic_decls,
-		extern_link_names: extern_link_names,
-		union_types: union_types,
-		iface_method_decls: iface_method_decls,
+		tags: tags, a: a, b: b, extra: extra, spans: spans, ints: ints,
+		strings: strings, decls: decls, diags: diags, name_spans: name_spans,
+		let_head_spans: let_head_spans, bench_decls: bench_decls, bench_per: bench_per,
+		tparam_decls: tparam_decls, tparam_starts: tparam_starts,
+		tparam_counts: tparam_counts, tparam_names: tparam_names,
+		tparam_bound_counts: tparam_bound_counts, tparam_bounds: tparam_bounds,
+		tparam_defaults: tparam_defaults, opaque_decls: opaque_decls,
+		exported_aliases: exported_aliases, extern_decls: extern_decls,
+		packed_decls: packed_decls, union_decls: union_decls,
+		variadic_decls: variadic_decls, extern_link_names: extern_link_names,
+		union_types: union_types, iface_method_decls: iface_method_decls,
 		iface_method_modes: iface_method_modes,
-		iface_method_starts: iface_method_starts,
-		receiver_decls: receiver_decls,
+		iface_method_starts: iface_method_starts, receiver_decls: receiver_decls,
 		receiver_param_counts: receiver_param_counts,
-		receiver_arg_decls: receiver_arg_decls,
-		receiver_arg_nodes: receiver_arg_nodes,
+		receiver_arg_decls: receiver_arg_decls, receiver_arg_nodes: receiver_arg_nodes
 	)
 }
 

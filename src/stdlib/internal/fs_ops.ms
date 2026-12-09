@@ -124,49 +124,23 @@ export fn fs_build_file_info(name String, raw NativeStat) FileInfo {
 		Timestamp(0, 0)
 	}
 	exact := {
-		"size": big_int_of_int(raw.size),
-		"mode": big_int_of_int(raw.mode),
-		"device": bigint_from_u64(raw.device),
-		"inode": bigint_from_u64(raw.inode),
-		"links": bigint_from_u64(raw.links),
-		"uid": bigint_from_u64(raw.uid),
-		"gid": bigint_from_u64(raw.gid),
-		"block_size": big_int_of_int(raw.block_size),
-		"blocks": big_int_of_int(raw.blocks),
-		"rdev": bigint_from_u64(raw.rdev),
-		"accessed_ns": bigint_from_seconds_nanos(
-			accessed.seconds,
-			accessed.nanos,
-		),
-		"modified_ns": bigint_from_seconds_nanos(
-			modified.seconds,
-			modified.nanos,
-		),
+		"size": big_int_of_int(raw.size), "mode": big_int_of_int(raw.mode),
+		"device": bigint_from_u64(raw.device), "inode": bigint_from_u64(raw.inode),
+		"links": bigint_from_u64(raw.links), "uid": bigint_from_u64(raw.uid),
+		"gid": bigint_from_u64(raw.gid), "block_size": big_int_of_int(raw.block_size),
+		"blocks": big_int_of_int(raw.blocks), "rdev": bigint_from_u64(raw.rdev),
+		"accessed_ns": bigint_from_seconds_nanos(accessed.seconds, accessed.nanos),
+		"modified_ns": bigint_from_seconds_nanos(modified.seconds, modified.nanos),
 		"changed_ns": bigint_from_seconds_nanos(changed.seconds, changed.nanos),
-		"created_ns": bigint_from_seconds_nanos(
-			created_ts.seconds,
-			created_ts.nanos,
-		)
+		"created_ns": bigint_from_seconds_nanos(created_ts.seconds, created_ts.nanos)
 	}
 	return FileInfo(
-		name: name.clone(),
-		size: raw.size,
-		kind: kind_of_mode(raw.mode),
-		modified: modified,
-		accessed: accessed,
-		changed: changed,
-		mode: raw.mode,
-		permissions: raw.mode % 4096,
-		block_size: raw.block_size,
-		blocks: raw.blocks,
-		rdev: raw.rdev,
-		exact: exact,
-		device: raw.device,
-		inode: raw.inode,
-		links: raw.links,
-		uid: raw.uid,
-		gid: raw.gid,
-		created: if has_created { created_ts } else { null },
+		name: name.clone(), size: raw.size, kind: kind_of_mode(raw.mode),
+		modified: modified, accessed: accessed, changed: changed, mode: raw.mode,
+		permissions: raw.mode % 4096, block_size: raw.block_size, blocks: raw.blocks,
+		rdev: raw.rdev, exact: exact, device: raw.device, inode: raw.inode,
+		links: raw.links, uid: raw.uid, gid: raw.gid,
+		created: if has_created { created_ts } else { null }
 	)
 }
 
@@ -204,16 +178,12 @@ fn resolve_entry(dir Bytes, raw NativeDirEntry) DirectoryEntry {
 	}
 
 	return DirectoryEntry(
-		name: lossy_utf8(raw.name),
-		directory: is_dir,
-		symlink: is_link,
+		name: lossy_utf8(raw.name), directory: is_dir, symlink: is_link
 	)
 }
 
 fn scan_directory_entries(
-	path String,
-	max_entries Int?,
-	sorted Bool,
+	path String, max_entries Int?, sorted Bool
 ) List[DirectoryEntry]! {
 	if max_entries != null and max_entries < 0 { return error(invalid_fs()) }
 
@@ -429,12 +399,7 @@ export fn fs_temporary_remove(path String) Void! {
 
 export fn fs_rename(source, destination String) Void! {
 	res := msstd_fs_path_op(
-		2,
-		source.view_bytes(),
-		destination.view_bytes(),
-		0,
-		0,
-		false,
+		2, source.view_bytes(), destination.view_bytes(), 0, 0, false
 	)
 	if res.is_ok() { return res }
 
@@ -443,12 +408,7 @@ export fn fs_rename(source, destination String) Void! {
 
 export fn fs_hard_link(source, destination String) Void! {
 	return msstd_fs_path_op(
-		3,
-		source.view_bytes(),
-		destination.view_bytes(),
-		0,
-		0,
-		false,
+		3, source.view_bytes(), destination.view_bytes(), 0, 0, false
 	)
 }
 
@@ -512,9 +472,7 @@ fn raw_tmpdir() String! {
 fn random_u32() Int {
 	if buf := c_memory[UInt8](4) {
 		if RAND_bytes(buf.pointer(), 4) == 1 {
-			if v := buf.to_bytes().uint32_le(
-				0
-			) { return v.to_int() }
+			if v := buf.to_bytes().uint32_le(0) { return v.to_int() }
 		}
 	}
 
@@ -540,8 +498,7 @@ fn valid_temp_prefix(prefix String) Bool {
 	if raw.is_empty() { return false }
 
 	return (
-		raw.index_of_byte(47) == null
-		and raw.index_of_byte(92) == null
+		raw.index_of_byte(47) == null and raw.index_of_byte(92) == null
 		and raw.index_of_byte(0) == null
 	)
 }
@@ -561,9 +518,7 @@ export fn fs_temporary_directory(pattern String) String! {
 		suffix = pattern.slice(star + 1, pattern.length())
 	}
 
-	sep := if root.ends_with(
-		"/"
-	) or root.ends_with("\\") { "" } else { "/" }
+	sep := if root.ends_with("/") or root.ends_with("\\") { "" } else { "/" }
 	var tries = 0
 
 	while tries < 10000 {
@@ -572,12 +527,7 @@ export fn fs_temporary_directory(pattern String) String! {
 		digits := random_u32()
 		candidate := f"{root}{sep}{prefix}{digits}{suffix}"
 		made := msstd_fs_path_op(
-			0,
-			candidate.view_bytes(),
-			empty_bytes(),
-			448,
-			0,
-			false,
+			0, candidate.view_bytes(), empty_bytes(), 448, 0, false
 		)
 		if made.is_ok() { return ok(candidate) }
 
@@ -634,9 +584,7 @@ export fn fs_file_write_at(file NativeFile, offset Int, data Bytes) Void! {
 }
 
 export fn fs_file_read_vectors(
-	file NativeFile,
-	sizes List[Int],
-	offset Int,
+	file NativeFile, sizes List[Int], offset Int
 ) List[Bytes]! {
 	var total = 0
 	var bad = offset < -1
@@ -671,9 +619,7 @@ export fn fs_file_read_vectors(
 }
 
 export fn fs_file_write_vectors(
-	file NativeFile,
-	buffers List[Bytes],
-	offset Int,
+	file NativeFile, buffers List[Bytes], offset Int
 ) Void! {
 	if offset < -1 {
 		return msstd_fs_file_pwrite(file, -1, empty_bytes(), true)
@@ -698,11 +644,7 @@ type SnapEntry {
 }
 
 fn snapshot_visit(
-	path Bytes,
-	depth Int,
-	recursive Bool,
-	max Int,
-	var snap List[SnapEntry],
+	path Bytes, depth Int, recursive Bool, max Int, var snap List[SnapEntry]
 ) Void! {
 	if snap.length() >= max or depth > FS_OPS_MAX_DEPTH {
 		return error(overflow_fs())
@@ -721,15 +663,10 @@ fn snapshot_visit(
 	}
 
 	raw := res.get()
-	snap.append(
-		SnapEntry(
-			path: path.clone(),
-			mode: raw.mode,
-			size: raw.size,
-			seconds: raw.m_sec,
-			nanos: raw.m_ns,
-		)
-	)
+	snap.append(SnapEntry(
+		path: path.clone(), mode: raw.mode, size: raw.size, seconds: raw.m_sec,
+		nanos: raw.m_ns
+	))
 	if raw.mode / 4096 != 4 or (depth > 0 and not recursive) { return ok() }
 
 	entries := msstd_fs_scandir_typed(path)?
@@ -749,9 +686,7 @@ fn snapshot_take(root String, recursive Bool, max Int) List[SnapEntry]! {
 
 fn same_snap(a, b SnapEntry) Bool {
 	return (
-		a.mode == b.mode
-		and a.size == b.size
-		and a.seconds == b.seconds
+		a.mode == b.mode and a.size == b.size and a.seconds == b.seconds
 		and a.nanos == b.nanos
 	)
 }
@@ -852,10 +787,7 @@ fn move PollWatchSource.close() Void! {
 }
 
 export fn fs_watch_poll(
-	path String,
-	recursive Bool,
-	interval Duration,
-	max_entries Int?,
+	path String, recursive Bool, interval Duration, max_entries Int?
 ) ReadStream[FileEvent]! {
 	ns := interval.to_nanoseconds()
 	if max_entries != null and max_entries < 0 { return error(invalid_fs()) }
@@ -870,27 +802,16 @@ export fn fs_watch_poll(
 	}
 
 	return ok(
-		ReadStream[FileEvent](
-			PollWatchSource(
-				root: path.clone(),
-				recursive: recursive,
-				interval_ns: ns,
-				max_entries: limit,
-				before: snap_res.get(),
-				pending: [],
-				gone: false,
-				closed: false,
-			)
-		)
+		ReadStream[FileEvent](PollWatchSource(
+			root: path.clone(), recursive: recursive, interval_ns: ns,
+			max_entries: limit, before: snap_res.get(), pending: [], gone: false,
+			closed: false
+		))
 	)
 }
 
 export fn fs_watch_native_checked(
-	path String,
-	recursive Bool,
-	max_entries,
-	max_events Int?,
-	overflow String,
+	path String, recursive Bool, max_entries, max_events Int?, overflow String
 ) RawWatcher! {
 	if max_entries != null and max_entries < 0 { return error(invalid_fs()) }
 	if max_entries != null and max_entries <= 0 { return error(invalid_fs()) }

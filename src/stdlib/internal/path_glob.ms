@@ -272,7 +272,9 @@ fn parse_range(fields List[Bytes]) RangeSpec? {
 		high = second_int
 	} else {
 		if first.length() != 1 or second.length() != 1 { return null }
-		if not is_ascii_alpha(first[0]) or not is_ascii_alpha(second[0]) { return null }
+		if not is_ascii_alpha(first[0]) or not is_ascii_alpha(second[0]) {
+			return null
+		}
 
 		low = first[0].to_int()
 		high = second[0].to_int()
@@ -280,9 +282,7 @@ fn parse_range(fields List[Bytes]) RangeSpec? {
 	}
 
 	if (
-		low < (-RANGE_LIMIT)
-		or low > RANGE_LIMIT
-		or high < (-RANGE_LIMIT)
+		low < (-RANGE_LIMIT) or low > RANGE_LIMIT or high < (-RANGE_LIMIT)
 		or high > RANGE_LIMIT
 	) {
 		return null
@@ -296,11 +296,7 @@ fn parse_range(fields List[Bytes]) RangeSpec? {
 	width = pad_width(first, width)
 	width = pad_width(second, width)
 	return RangeSpec(
-		low: low,
-		high: high,
-		step: step,
-		alphabetic: alphabetic,
-		width: width,
+		low: low, high: high, step: step, alphabetic: alphabetic, width: width
 	)
 }
 
@@ -342,11 +338,7 @@ fn concat3(prefix, middle, suffix Bytes) Bytes {
 }
 
 fn expand_alternative(
-	prefix,
-	middle,
-	suffix Bytes,
-	depth Int,
-	var out List[Bytes],
+	prefix, middle, suffix Bytes, depth Int, var out List[Bytes]
 ) Void! {
 	whole := concat3(prefix, middle, suffix)
 	expanded := expand_braces(whole, depth + 1)?
@@ -527,16 +519,10 @@ fn parse_class(chars List[Int], start, limit Int) ParsedAtom! {
 		ranges.append(ClassRange(low: low_m.code, high: high))
 	}
 
-	return ok(
-		ParsedAtom(
-			atom: GlobAtom(
-				kind: AtomKind.Class,
-				negated: negated,
-				ranges: ranges,
-			),
-			used: tok_end - start,
-		)
-	)
+	return ok(ParsedAtom(
+		atom: GlobAtom(kind: AtomKind.Class, negated: negated, ranges: ranges),
+		used: tok_end - start
+	))
 }
 
 fn is_group_start(chars List[Int], at, limit Int) Bool {
@@ -588,16 +574,12 @@ fn parse_group(chars List[Int], start, limit, depth Int) ParsedAtom! {
 	}
 
 	alternatives.append(parse_sequence(chars, alt_start, end_idx, depth + 1)?)
-	return ok(
-		ParsedAtom(
-			atom: GlobAtom(
-				kind: AtomKind.Group,
-				group_kind: chars[start],
-				alternatives: alternatives,
-			),
-			used: end_idx + 1 - start,
-		)
-	)
+	return ok(ParsedAtom(
+		atom: GlobAtom(
+			kind: AtomKind.Group, group_kind: chars[start], alternatives: alternatives
+		),
+		used: end_idx + 1 - start,
+	))
 }
 
 fn parse_atom(chars List[Int], start, limit, depth Int) ParsedAtom! {
@@ -612,15 +594,9 @@ fn parse_atom(chars List[Int], start, limit, depth Int) ParsedAtom! {
 
 	if c == 92 {
 		if start + 1 >= limit { return error(invalid_glob()) }
-		return ok(
-			ParsedAtom(
-				atom: GlobAtom(
-					kind: AtomKind.Literal,
-					literal: chars[start + 1],
-				),
-				used: 2,
-			)
-		)
+		return ok(ParsedAtom(
+			atom: GlobAtom(kind: AtomKind.Literal, literal: chars[start + 1]), used: 2
+		))
 	}
 
 	return ok(ParsedAtom(atom: GlobAtom(kind: AtomKind.Literal, literal: c), used: 1))
@@ -819,12 +795,7 @@ fn class_matches(atom GlobAtom, c Int) Bool {
 }
 
 fn step_character(
-	value List[Int],
-	start,
-	len Int,
-	atom GlobAtom,
-	from Positions,
-	var next Positions,
+	value List[Int], start, len Int, atom GlobAtom, from Positions, var next Positions
 ) Void {
 	for at in 0..len {
 		if not from.has(at) { continue }
@@ -840,13 +811,8 @@ fn step_character(
 }
 
 fn repeat_group(
-	value List[Int],
-	start,
-	len Int,
-	atom GlobAtom,
-	accepted Positions,
-	at Int,
-	var next Positions,
+	value List[Int], start, len Int, atom GlobAtom, accepted Positions, at Int,
+	var next Positions
 ) Void {
 	var seen = positions_new(len)
 	var pending = positions_new(len)
@@ -885,12 +851,7 @@ fn repeat_group(
 }
 
 fn step_group(
-	value List[Int],
-	start,
-	len Int,
-	atom GlobAtom,
-	from Positions,
-	var next Positions,
+	value List[Int], start, len Int, atom GlobAtom, from Positions, var next Positions
 ) Void {
 	var accepted = positions_new(len)
 	var reached = positions_new(len)
@@ -924,12 +885,7 @@ fn step_group(
 }
 
 fn step_atom(
-	value List[Int],
-	start,
-	len Int,
-	atom GlobAtom,
-	from Positions,
-	var next Positions,
+	value List[Int], start, len Int, atom GlobAtom, from Positions, var next Positions
 ) Void {
 	match atom.kind {
 		Star => {
@@ -948,12 +904,7 @@ fn step_atom(
 }
 
 fn seq_ends(
-	value List[Int],
-	start,
-	len Int,
-	seq GlobSeq,
-	from_pos Int,
-	var out Positions,
+	value List[Int], start, len Int, seq GlobSeq, from_pos Int, var out Positions
 ) Void {
 	var first = positions_new(len)
 	var second = positions_new(len)
@@ -1014,9 +965,7 @@ fn parse_segment(text Bytes) GlobSegment! {
 	if double_star {
 		return ok(
 			GlobSegment(
-				double_star: true,
-				leading_dot: false,
-				seq: GlobSeq(atoms: []),
+				double_star: true, leading_dot: false, seq: GlobSeq(atoms: [])
 			)
 		)
 	}
@@ -1090,10 +1039,7 @@ fn part_is_dotted(parts PathParts, j Int) Bool {
 }
 
 fn step_segment(
-	parts PathParts,
-	segment GlobSegment,
-	previous Positions,
-	var next Positions,
+	parts PathParts, segment GlobSegment, previous Positions, var next Positions
 ) Void {
 	n := parts.starts.length()
 
@@ -1115,12 +1061,7 @@ fn step_segment(
 		from := parts.starts[j - 1]
 		if (
 			open
-			and matches_whole(
-				parts.chars,
-				from,
-				parts.ends[j - 1] - from,
-				segment.seq,
-			)
+			and matches_whole(parts.chars, from, parts.ends[j - 1] - from, segment.seq)
 		) {
 			next.insert(j)
 		}

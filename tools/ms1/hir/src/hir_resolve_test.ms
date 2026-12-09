@@ -18,39 +18,20 @@ fn test_checker() Checker {
 }
 
 fn add_iface(
-	var cx Checker,
-	name,
-	method_name String,
-	in_scope Bool,
-	decl_node UInt32,
+	var cx Checker, name, method_name String, in_scope Bool, decl_node UInt32
 ) UInt32 {
 	sid := cx.hir.structs.length().to_uint32() or 0
 	fid := cx.hir.funcs.length().to_uint32() or 0
-	cx.hir.funcs.append(
-		HirFunc(
-			id: fid,
-			name: f"{name}__{method_name}",
-			exported: false,
-			is_extern: false,
-			purity: PURITY_TOTAL,
-			param_names: ["self"],
-			param_types: [TY_STRUCT_BASE + sid],
-			ret_type: TY_STRING,
-			body: 0,
-			local_names: ["self"],
-			local_types: [TY_STRUCT_BASE + sid],
-			local_mut: [false],
-			span: Span(0, 0, 0),
-		)
-	)
+	cx.hir.funcs.append(HirFunc(
+		id: fid, name: f"{name}__{method_name}", exported: false, is_extern: false,
+		purity: PURITY_TOTAL, param_names: ["self"],
+		param_types: [TY_STRUCT_BASE + sid], ret_type: TY_STRING, body: 0,
+		local_names: ["self"], local_types: [TY_STRUCT_BASE + sid], local_mut: [false],
+		span: Span(0, 0, 0)
+	))
 	cx.hir.structs.append(
 		HirStruct(
-			sid,
-			name.clone(),
-			[],
-			[],
-			is_iface: true,
-			iface_methods: [fid],
+			sid, name.clone(), [], [], is_iface: true, iface_methods: [fid]
 		)
 	)
 	cx.iface_types[TY_STRUCT_BASE + sid] = true

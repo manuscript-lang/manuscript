@@ -3,20 +3,9 @@
 // method, so the inliner can fold the method into it
 // (design/proposals/self-host-interface-thunks.md).
 import (
-	MIR_NONE,
-	MIR_TY_ENUM_BASE,
-	MIR_TY_LIST_BASE,
-	MIR_TY_STRUCT_BASE,
-	MIR_TY_VOID,
-	MOP_CALL,
-	MOP_IFACE_BOX,
-	MOP_LOCAL_LOAD,
-	MOP_RET,
-	MirBlock,
-	MirFunc,
-	MirModule,
-	THUNK_MARK,
-	mir_func_new
+	MIR_NONE, MIR_TY_ENUM_BASE, MIR_TY_LIST_BASE, MIR_TY_STRUCT_BASE, MIR_TY_VOID,
+	MOP_CALL, MOP_IFACE_BOX, MOP_LOCAL_LOAD, MOP_RET, MirBlock, MirFunc, MirModule,
+	THUNK_MARK, mir_func_new
 ) from "@mir/mir.ms"
 
 fn short_name(full String) String {
@@ -30,11 +19,7 @@ fn short_name(full String) String {
 // not fit the slot exactly: a `var` receiver (the inliner never folds those), another
 // parameter or result type, or a parameter taken by address.
 fn build_thunk(
-	module MirModule,
-	cty UInt32,
-	isid Int,
-	slot MirFunc,
-	method_id Int,
+	module MirModule, cty UInt32, isid Int, slot MirFunc, method_id Int
 ) MirFunc? {
 	m := module.funcs[method_id]
 	n := m.param_count.to_int()
@@ -49,11 +34,7 @@ fn build_thunk(
 
 	ltypes := (0..n).map(k => m.local_types[k])
 	var t = mir_func_new(
-		f"{m.name}{THUNK_MARK}{isid}",
-		false,
-		n.to_uint32() or 0,
-		ltypes,
-		m.ret_type,
+		f"{m.name}{THUNK_MARK}{isid}", false, n.to_uint32() or 0, ltypes, m.ret_type
 	)
 	t.param_is_var = (0..n).map(k => k == 0)
 	t.span = m.span.clone()
@@ -61,12 +42,8 @@ fn build_thunk(
 	entry := t.new_block()
 	args := (0..n).map(
 		k => t.emit(
-			entry,
-			MOP_LOCAL_LOAD,
-			m.local_types[k],
-			k.to_uint32() or 0,
-			0,
-			m.span.clone(),
+			entry, MOP_LOCAL_LOAD, m.local_types[k], k.to_uint32() or 0, 0,
+			m.span.clone()
 		)
 	)
 	mex := t.push_extra(n.to_uint32() or 0)
@@ -75,19 +52,11 @@ fn build_thunk(
 	}
 
 	result := t.emit(
-		entry,
-		MOP_CALL,
-		m.ret_type,
-		method_id.to_uint32() or 0,
-		mex,
-		m.span.clone(),
+		entry, MOP_CALL, m.ret_type, method_id.to_uint32() or 0, mex, m.span.clone()
 	)
 	t.terminate(
-		entry,
-		MOP_RET,
-		if m.ret_type == MIR_TY_VOID { MIR_NONE } else { result },
-		0,
-		m.span.clone(),
+		entry, MOP_RET, if m.ret_type == MIR_TY_VOID { MIR_NONE } else { result }, 0,
+		m.span.clone()
 	)
 	return t
 }
@@ -156,11 +125,7 @@ export fn add_iface_thunks(var module MirModule) Void {
 					if target == null { continue }
 
 					made := build_thunk(
-						module,
-						cty,
-						isid,
-						module.funcs[slot_id],
-						target,
+						module, cty, isid, module.funcs[slot_id], target
 					)
 					if made == null { continue }
 

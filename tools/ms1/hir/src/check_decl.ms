@@ -51,10 +51,7 @@ import (
 )
 
 export fn bind_non_int_const(
-	var cx Checker,
-	ast Ast,
-	decl UInt32,
-	bind_name String,
+	var cx Checker, ast Ast, decl UInt32, bind_name String
 ) UInt32 {
 	if cx.locals.get(bind_name) != null { return HIR_NONE }
 
@@ -79,9 +76,7 @@ export fn bind_non_int_const(
 }
 
 export fn prepend_const_defs(
-	var cx Checker,
-	const_defs List[UInt32],
-	body_hir UInt32,
+	var cx Checker, const_defs List[UInt32], body_hir UInt32
 ) UInt32 {
 	if const_defs.is_empty() or body_hir == HIR_NONE { return body_hir }
 
@@ -136,11 +131,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 			cx.scopes[0].structs[sname.clone()] = sid
 			cx.hir.structs.append(
 				HirStruct(
-					sid,
-					sname,
-					[],
-					[],
-					is_iface: tag == NK_INTERFACE_DECL,
+					sid, sname, [], [], is_iface: tag == NK_INTERFACE_DECL
 				)
 			)
 			cx.struct_decl_nodes.append(decl)
@@ -220,10 +211,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 			fdefs.append(
 				if fd_node != AST_NONE {
 					coerce_expr(
-						cx,
-						check_expr(cx, ast, fd_node),
-						ft,
-						ast.span(decl).clone(),
+						cx, check_expr(cx, ast, fd_node), ft, ast.span(decl).clone()
 					)
 				} else {
 					HIR_NONE
@@ -295,43 +283,22 @@ export fn check_ast_impl(ast Ast) HirModule {
 				cx.body_mod_ids.append(0)
 				cx.fn_decl_nodes.append(mdecl)
 				cx.fn_substs.append(Map[String, UInt32]())
-				cx.hir.funcs.append(
-					HirFunc(
-						id: mid_fn,
-						name: mmangled,
-						exported: true,
-						is_extern: true,
-						purity: PURITY_EFFECTFUL,
-						param_names: mpnames,
-						param_types: mptypes,
-						ret_type: mret_ty,
-						ret_borrow: ret_is_borrow(
-							ast,
-							mex,
-							mpcount,
-						),
-						local_names: [],
-						local_types: [],
-						local_mut: [],
-						body: HIR_NONE,
-						span: ast.span(mdecl).clone(),
-						param_is_var: mpvars,
-						param_modes: iface_param_modes(
-							ast,
-							mdecl,
-							mpcount,
-						),
-						param_defaults: mpdefs,
-					)
-				)
+				cx.hir.funcs.append(HirFunc(
+					id: mid_fn, name: mmangled, exported: true, is_extern: true,
+					purity: PURITY_EFFECTFUL, param_names: mpnames,
+					param_types: mptypes, ret_type: mret_ty,
+					ret_borrow: ret_is_borrow(ast, mex, mpcount), local_names: [],
+					local_types: [], local_mut: [], body: HIR_NONE,
+					span: ast.span(mdecl).clone(), param_is_var: mpvars,
+					param_modes: iface_param_modes(ast, mdecl, mpcount),
+					param_defaults: mpdefs
+				))
 			}
 
 			continue
 		}
 
-		if ast.tag(
-			decl
-		) != NK_FN_DECL { continue }
+		if ast.tag(decl) != NK_FN_DECL { continue }
 
 		is_generic := not ast.type_params(decl).is_empty()
 		raw_name := ast.strings.get(ast.lhs(decl)).clone()
@@ -381,14 +348,10 @@ export fn check_ast_impl(ast Ast) HirModule {
 				cx.resolve_type(pt_name)
 			}
 			if pt == TY_ERROR and not is_generic and cx.hir.diags.length() == reported {
-				cx.hir.diags.append(
-					Diagnostic(
-						"resolution",
-						ast.span(decl).clone(),
-						f"unknown type `{pt_name}`",
-						code: "MS2001",
-					)
-				)
+				cx.hir.diags.append(Diagnostic(
+					"resolution", ast.span(decl).clone(), f"unknown type `{pt_name}`",
+					code: "MS2001"
+				))
 			}
 			pnames.append(pn)
 			ptypes.append(pt)
@@ -404,18 +367,13 @@ export fn check_ast_impl(ast Ast) HirModule {
 			cx.resolve_type(ret_name)
 		}
 		if (
-			ret_ty == TY_ERROR
-			and not is_generic
+			ret_ty == TY_ERROR and not is_generic
 			and cx.hir.diags.length() == reported_ret
 		) {
-			cx.hir.diags.append(
-				Diagnostic(
-					"resolution",
-					ast.span(decl).clone(),
-					f"unknown return type `{ret_name}`",
-					code: "MS2001",
-				)
-			)
+			cx.hir.diags.append(Diagnostic(
+				"resolution", ast.span(decl).clone(),
+				f"unknown return type `{ret_name}`", code: "MS2001"
+			))
 		}
 
 		saved_ret := cx.current_ret
@@ -431,10 +389,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 
 			start_n := cx.hir.tags.length()
 			val := coerce_expr(
-				cx,
-				check_expr(cx, ast, pd),
-				ptypes[i],
-				ast.span(decl).clone(),
+				cx, check_expr(cx, ast, pd), ptypes[i], ast.span(decl).clone()
 			)
 			var lazy = false
 
@@ -462,27 +417,15 @@ export fn check_ast_impl(ast Ast) HirModule {
 
 		id := cx.hir.funcs.length().to_uint32() or 0
 		cx.scopes[0].fns[name.clone()] = id
-		cx.hir.funcs.append(
-			HirFunc(
-				id: id,
-				name: name,
-				exported: (flags % 2) == 1,
-				is_extern: is_ext,
-				purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },
-				param_names: pnames,
-				param_types: ptypes,
-				ret_type: ret_ty,
-				ret_borrow: ret_is_borrow(ast, ex, pcount),
-				local_names: [],
-				local_types: [],
-				local_mut: [],
-				body: HIR_NONE,
-				span: ast.span(decl).clone(),
-				param_is_var: pvars,
-				param_modes: pmodes,
-				param_defaults: pdefs,
-			)
-		)
+		cx.hir.funcs.append(HirFunc(
+			id: id, name: name, exported: (flags % 2) == 1, is_extern: is_ext,
+			purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },
+			param_names: pnames, param_types: ptypes, ret_type: ret_ty,
+			ret_borrow: ret_is_borrow(ast, ex, pcount), local_names: [],
+			local_types: [], local_mut: [], body: HIR_NONE,
+			span: ast.span(decl).clone(), param_is_var: pvars, param_modes: pmodes,
+			param_defaults: pdefs
+		))
 	}
 
 	// Pass 2: type-check each function body and populate ModuleSummary.
@@ -499,9 +442,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 
 		if (
 			decl_i != AST_NONE
-			and ast.type_params(decl_i).any(
-				tp => not cx.fn_substs[i].contains(tp)
-			)
+			and ast.type_params(decl_i).any(tp => not cx.fn_substs[i].contains(tp))
 		) {
 			i += 1
 			continue
@@ -593,14 +534,10 @@ export fn check_ast_impl(ast Ast) HirModule {
 		cx.hir.funcs[i].local_temp = cx.local_temp.clone()
 		cx.hir.funcs[i].local_is_ptr = cx.local_is_ptr.clone()
 		if cx.hir.funcs[i].exported {
-			cx.hir.summary.exports.append(
-				FnSummary(
-					cx.hir.funcs[i].name.clone(),
-					cx.hir.funcs[i].param_types.clone(),
-					cx.hir.funcs[i].ret_type,
-					cx.hir.funcs[i].purity,
-				)
-			)
+			cx.hir.summary.exports.append(FnSummary(
+				cx.hir.funcs[i].name.clone(), cx.hir.funcs[i].param_types.clone(),
+				cx.hir.funcs[i].ret_type, cx.hir.funcs[i].purity
+			))
 		}
 		i += 1
 	}

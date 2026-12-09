@@ -91,8 +91,7 @@ export fn is_unsigned_ty(ty UInt32) Bool => (ty >= MIR_TY_UINT8 and ty <= MIR_TY
 // A runtime object held as one word (BigInt): natives take and return it by value.
 export fn is_word_ty(module MirModule, ty UInt32) Bool {
 	return (
-		ty >= MIR_TY_STRUCT_BASE
-		and ty < MIR_TY_ENUM_BASE
+		ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE
 		and module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()].is_word
 	)
 }
@@ -106,8 +105,7 @@ export fn is_unit_enum(module MirModule, ty UInt32) Bool {
 	if idx >= module.enums.length() { return false }
 
 	return (
-		not module.enums[idx].boxed
-		and module.enums[idx].flat_field_types.is_empty()
+		not module.enums[idx].boxed and module.enums[idx].flat_field_types.is_empty()
 	)
 }
 
@@ -123,8 +121,7 @@ export fn is_int_record(module MirModule, ty UInt32) Bool {
 export fn is_extern_direct(ty UInt32) Bool => (ty == MIR_TY_VOID or is_scalar_ty(ty))
 
 export fn has_sret(ret_type UInt32) Bool => (
-	ret_type != MIR_TY_VOID
-	and not is_scalar_ty(ret_type)
+	ret_type != MIR_TY_VOID and not is_scalar_ty(ret_type)
 )
 
 export fn cl_scalar_ty(ty UInt32) UInt32 {
@@ -294,9 +291,7 @@ export fn type_layout(module MirModule, ty UInt32) TypeLayout {
 		or ty == MIR_TY_UINT64
 		or ty == MIR_TY_FLOAT64
 		or (
-			ty < MIR_TY_STRUCT_BASE
-			and ty != MIR_TY_STRING
-			and not mir_is_bytes(ty)
+			ty < MIR_TY_STRUCT_BASE and ty != MIR_TY_STRING and not mir_is_bytes(ty)
 			and ty != TY_ERROR_VAL
 		)
 	) {
@@ -327,9 +322,7 @@ export fn type_layout(module MirModule, ty UInt32) TypeLayout {
 	}
 	if ty >= MIR_TY_PROMISE_BASE and ty < MIR_TY_FN_BASE {
 		return result_layout(
-			module,
-			result_ok_type(module, ty),
-			result_err_type(module, ty),
+			module, result_ok_type(module, ty), result_err_type(module, ty)
 		)
 	}
 	if is_boxed_opt(module, ty) { return TypeLayout(8, 8, [0]) }
@@ -349,9 +342,7 @@ export fn type_layout(module MirModule, ty UInt32) TypeLayout {
 
 	if ty >= MIR_TY_RESULT_BASE {
 		return result_layout(
-			module,
-			result_ok_type(module, ty),
-			result_err_type(module, ty),
+			module, result_ok_type(module, ty), result_err_type(module, ty)
 		)
 	}
 
@@ -511,8 +502,7 @@ export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 		raw_record := is_raw_record(kinds, ki, limit, pty)
 		span := kind_span(module, kinds, ki, limit, pty)
 		by_address := (
-			ki < limit
-			and (kinds[ki] == NS_ADDR_MUT or kinds[ki] == NS_ADDR_IN)
+			ki < limit and (kinds[ki] == NS_ADDR_MUT or kinds[ki] == NS_ADDR_IN)
 		)
 		ki += span
 
@@ -523,11 +513,7 @@ export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 			}
 		} else if (
 			by_address
-			or (
-				pty >= MIR_TY_FN_BASE
-				and pty < MIR_TY_RESULT_BASE
-				and not is_var
-			)
+			or (pty >= MIR_TY_FN_BASE and pty < MIR_TY_RESULT_BASE and not is_var)
 		) {
 			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 		} else if is_var {

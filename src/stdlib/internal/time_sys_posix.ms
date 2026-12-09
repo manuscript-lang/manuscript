@@ -73,7 +73,7 @@ export fn sys_windows_zone() String {
 export fn sys_localtime_file() Bytes {
 	fp := fopen(
 		bytes_ptr("/etc/localtime\u{0000}".view_bytes()),
-		bytes_ptr("rb\u{0000}".view_bytes()),
+		bytes_ptr("rb\u{0000}".view_bytes())
 	)
 	if fp == null { return Bytes([]) }
 

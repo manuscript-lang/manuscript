@@ -217,10 +217,7 @@ extern fn msrt_list_replace_check(length, index Int) Void
 // Replaces `count` elements of `list` from `start` with those of `replacement`, which
 // the call consumes.
 export extern fn msrt_list_splice[T](
-	var list List[T],
-	start,
-	count Int,
-	move replacement List[T],
+	var list List[T], start, count Int, move replacement List[T]
 ) Void
 
 // Whether `count` elements fit in a list of `length` elements from `start`; faults when
@@ -230,10 +227,7 @@ extern fn msrt_list_splice_check(length, start, count Int) Void
 // Removes `count` elements of `list` from `start`, puts those of `replacement` in their
 // place and returns the removed ones in a list, for the caller to close.
 export extern fn msrt_list_splice_take[T](
-	var list List[T],
-	start,
-	count Int,
-	move replacement List[T],
+	var list List[T], start, count Int, move replacement List[T]
 ) List[T]
 
 // Removes the element of `list` at `index` and returns it in a list of one, for the
@@ -741,9 +735,7 @@ extern fn msrt_map_reserve[K Hashable, V](var map Map[K, V], extra Int) Void
 
 // Stores `value` under `key` only when the key is absent; the map takes both.
 extern fn msrt_map_add_default[K Hashable, V](
-	var map Map[K, V],
-	move key K,
-	move value V,
+	var map Map[K, V], move key K, move value V
 ) Void
 
 // Removes every entry.
@@ -788,9 +780,7 @@ extern fn msrt_map_merge[K Hashable, V](var map Map[K, V], hold other Map[K, V])
 extern fn msrt_map_remove_take[K Hashable, V](var map Map[K, V], key K) List[V]
 
 extern fn msrt_map_add_take[K Hashable, V](
-	var map Map[K, V],
-	move key K,
-	move value V,
+	var map Map[K, V], move key K, move value V
 ) List[V]
 
 extern fn msrt_map_clear_take[K Hashable, V](var map Map[K, V]) List[V]

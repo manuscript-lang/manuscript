@@ -76,9 +76,7 @@ fn sha256(data List[Int]) Int {
 		for i in 0..16 {
 			j := block + i * 4
 			w[i] = (
-				(msg[j] << 24)
-				| (msg[j + 1] << 16)
-				| ((msg[j + 2] << 8) | msg[j + 3])
+				(msg[j] << 24) | (msg[j + 1] << 16) | ((msg[j + 2] << 8) | msg[j + 3])
 			)
 		}
 

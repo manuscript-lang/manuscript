@@ -37,8 +37,7 @@ fn main() Void {
 	print(f"name bytes: {name_bytes}")
 	for e in scores.entries().sorted(
 		(
-			a,
-			b,
+			a, b
 		) => if a.value != b.value { b.value - a.value } else { a.key.compare(b.key) }
 	).slice(0, 5).get() {
 		print(f"{e.key} {e.value}")

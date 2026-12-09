@@ -27,7 +27,6 @@ export fn tls_d2i_x509(u8 ConstPtr[UInt8], len Int) Ptr[Void]? {
 
 export fn tls_trust_system(store Ptr[Void]) Void {
 	void X509_STORE_load_store(
-		store,
-		bytes_ptr("org.openssl.winstore://\u{0000}".view_bytes()),
+		store, bytes_ptr("org.openssl.winstore://\u{0000}".view_bytes())
 	)
 }

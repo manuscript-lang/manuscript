@@ -2,25 +2,10 @@
 // leave that much room below the limit. A bound, not a layout: the backends lay values
 // out differently, and only the check needs to be on the safe side of both.
 import (
-	MIR_TY_ENUM_BASE,
-	MIR_TY_FN_BASE,
-	MIR_TY_LIST_BASE,
-	MIR_TY_MAP_BASE,
-	MIR_TY_NULLABLE_BASE,
-	MIR_TY_PROMISE_BASE,
-	MIR_TY_RESULT_BASE,
-	MIR_TY_STRING,
-	MIR_TY_STRUCT_BASE,
-	MIR_TY_VOID,
-	MOP_CALL,
-	MOP_IFACE_CALL,
-	MOP_INDIRECT_CALL,
-	MirFunc,
-	MirModule,
-	is_boxed_opt,
-	mir_is_bytes,
-	mir_result_err,
-	mir_result_ok
+	MIR_TY_ENUM_BASE, MIR_TY_FN_BASE, MIR_TY_LIST_BASE, MIR_TY_MAP_BASE,
+	MIR_TY_NULLABLE_BASE, MIR_TY_PROMISE_BASE, MIR_TY_RESULT_BASE, MIR_TY_STRING,
+	MIR_TY_STRUCT_BASE, MIR_TY_VOID, MOP_CALL, MOP_IFACE_CALL, MOP_INDIRECT_CALL,
+	MirFunc, MirModule, is_boxed_opt, mir_is_bytes, mir_result_err, mir_result_ok
 ) from "./mir.ms"
 
 // A word is the most a scalar takes, and the unit the bound counts a value in.
@@ -119,7 +104,9 @@ export fn frame_bound(module MirModule, f MirFunc) Int {
 			}
 
 			op := f.ops[i]
-			if op != MOP_CALL and op != MOP_INDIRECT_CALL and op != MOP_IFACE_CALL { continue }
+			if op != MOP_CALL and op != MOP_INDIRECT_CALL and op != MOP_IFACE_CALL {
+				continue
+			}
 
 			for arg in call_args(f, i) {
 				copy := sizes.of(module, f.tys[arg.to_int()])

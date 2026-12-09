@@ -76,9 +76,7 @@ fn move FailAfter.close() Void! {
 // with `cause`, even if `input` has ended. Use it to check that a parser reports a
 // truncated or broken source instead of treating it as a clean end of input.
 export fn fail_after(
-	move input ReadStream[Bytes],
-	after Int,
-	move cause Error,
+	move input ReadStream[Bytes], after Int, move cause Error
 ) ReadStream[Bytes] {
 	return ReadStream[Bytes](FailAfter(input, after, cause))
 }
@@ -118,9 +116,7 @@ fn move FailingSink.close() Void! {
 // the write that fits under the limit, and then fails that write and every later one
 // with `cause`. Use it to check error handling on a full disk or closed pipe.
 export fn fail_writer_after(
-	move output WriteStream[Bytes],
-	after Int,
-	move cause Error,
+	move output WriteStream[Bytes], after Int, move cause Error
 ) WriteStream[Bytes] {
 	return WriteStream[Bytes](FailingSink(output, after, cause))
 }
@@ -168,8 +164,7 @@ export fn check_reader(
 	after_end := again.next()
 	if after_end.is_error() or (after_end.get() != null) {
 		return fail(
-			"check_reader: a read after end of input must return null again",
-			site,
+			"check_reader: a read after end of input must return null again", site
 		)
 	}
 	if total != expected.length() {

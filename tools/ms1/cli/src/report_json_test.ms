@@ -14,10 +14,8 @@ import (
 // `diagnostics`).
 test "a run document writes reason before diagnostics, as C does" {
 	diagnostic := JsonDiag(
-		"MS3001",
-		"type",
-		"expected Int, found String (in the return value)",
-		JsonPos("bad.ms", 2, 12, 24),
+		"MS3001", "type", "expected Int, found String (in the return value)",
+		JsonPos("bad.ms", 2, 12, 24)
 	)
 	text := render_run(RunDocument(1, "/tmp", 1, "", "", [diagnostic], "compile_error"))
 	expect_equal(text, """
@@ -54,21 +52,10 @@ test "a run document without a reason leaves it out" {
 }
 
 test "a failed build document writes reason before artifacts, as C does" {
-	text := render_build(
-		BuildDocument(
-			1,
-			"build",
-			"Debug",
-			"/tmp",
-			"/tmp/out",
-			false,
-			1,
-			[BuildArtifact("executable", "/tmp/out", "absent")],
-			"",
-			[],
-			"compile_error",
-		)
-	)
+	text := render_build(BuildDocument(
+		1, "build", "Debug", "/tmp", "/tmp/out", false, 1,
+		[BuildArtifact("executable", "/tmp/out", "absent")], "", [], "compile_error"
+	))
 	expect_equal(
 		text,
 		"{\n  \"format\": 1,\n  \"command\": \"build\",\n  \"build_type\": \"Debug\",\n  \"source_root\": \"/tmp\",\n  \"output\": \"/tmp/out\",\n  \"completed\": false,\n  \"exit_code\": 1,\n  \"reason\": \"compile_error\",\n  \"artifacts\": [\n    {\n      \"kind\": \"executable\",\n      \"path\": \"/tmp/out\",\n      \"state\": \"absent\"\n    }\n  ],\n  \"stdout\": \"\",\n  \"diagnostics\": []\n}",

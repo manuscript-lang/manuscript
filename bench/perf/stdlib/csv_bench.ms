@@ -21,11 +21,7 @@ fn make_fixture() BenchData {
 	value := "a\"".repeat(8000)
 	text := f"\"{value.replace("\"", "\"\"")}\"\n"
 	return BenchData(
-		rows: rows,
-		rows_2: rows_2,
-		csv_text: csv_text.clone(),
-		value: value,
-		text: text,
+		rows: rows, rows_2: rows_2, csv_text: csv_text.clone(), value: value, text: text
 	)
 }
 

@@ -42,7 +42,7 @@ test "canonical symbols are stable when module order changes" {
 		funcs: [fa1, fb1],
 		structs: [
 			MirStruct(name: "m0__Item", field_types: [MIR_TY_INT]),
-			MirStruct(name: "m1__Box", field_types: [MIR_TY_INT]),
+			MirStruct(name: "m1__Box", field_types: [MIR_TY_INT])
 		],
 		source_files: ["pkg/a.ms", "pkg/b.ms"],
 	)
@@ -52,7 +52,7 @@ test "canonical symbols are stable when module order changes" {
 		funcs: [fb2, fa2],
 		structs: [
 			MirStruct(name: "m0__Box", field_types: [MIR_TY_INT]),
-			MirStruct(name: "m1__Item", field_types: [MIR_TY_INT]),
+			MirStruct(name: "m1__Item", field_types: [MIR_TY_INT])
 		],
 		source_files: ["pkg/b.ms", "pkg/a.ms"],
 	)
@@ -64,7 +64,7 @@ test "canonical symbols are stable when module order changes" {
 	expect_equal(p1.struct_ir_names[1], p2.struct_ir_names[0])?
 	expect_equal(
 		cgu_type_desc_sym(mod1, p1, MIR_TY_STRUCT_BASE),
-		cgu_type_desc_sym(mod2, p2, MIR_TY_STRUCT_BASE + 1),
+		cgu_type_desc_sym(mod2, p2, MIR_TY_STRUCT_BASE + 1)
 	)?
 	expect_equal(p1.cgus.length(), 3)?
 	expect_equal(p1.cgus[0].name, "__ms_common")?
@@ -148,9 +148,7 @@ test "Set[T] and Map[T, Bool] keep distinct keys/shapes/vtables while sharing Ms
 	m := MirModule(
 		funcs: [f0, f1],
 		structs: [MirStruct(name: "m0__Show", field_types: [], is_iface: true)],
-		map_keys: [MIR_TY_INT],
-		map_vals: [MIR_TY_BOOL],
-		source_files: ["a.ms", "b.ms"],
+		map_keys: [MIR_TY_INT], map_vals: [MIR_TY_BOOL], source_files: ["a.ms", "b.ms"]
 	)
 	p := build_cgu_plan(m, true)
 	map_ty := MIR_TY_MAP_BASE
@@ -172,11 +170,9 @@ test "Promise[T] collects module.error_struct_ty into worker CGU used_structs" {
 
 	fb := const_fn("m1__other", 1, 2)
 	m := MirModule(
-		funcs: [fp, fb],
-		structs: [MirStruct(name: "Error", field_types: [MIR_TY_INT])],
-		promise_inners: [MIR_TY_INT],
-		error_struct_ty: MIR_TY_STRUCT_BASE,
-		source_files: ["a.ms", "b.ms"],
+		funcs: [fp, fb], structs: [MirStruct(name: "Error", field_types: [MIR_TY_INT])],
+		promise_inners: [MIR_TY_INT], error_struct_ty: MIR_TY_STRUCT_BASE,
+		source_files: ["a.ms", "b.ms"]
 	)
 	p := build_cgu_plan(m, true)
 	expect_true(p.cgus[1].used_structs.contains(0))?

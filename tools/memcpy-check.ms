@@ -33,24 +33,20 @@ fn main() Int {
 	root := working_directory().get()
 	ms := tool_ms(root.clone())
 	budget := (
-		read_file(f"{root}/tools/memcpy-budget.txt").wait().get().decode_utf8()
-		or ""
+		read_file(f"{root}/tools/memcpy-budget.txt").wait().get().decode_utf8() or ""
 	)
 	var failing = 0
 	var checked = 0
 
 	for line in budget.split("\n") {
-		if line.is_empty() or line.starts_with(
-			"#"
-		) { continue }
+		if line.is_empty() or line.starts_with("#") { continue }
 
 		columns := line.split("\t")
 		allowed := columns[0].parse_int() or 0
 		program := columns[1].clone()
 		out := run(
-			ms.clone(),
-			["build", "--emit", "ir", f"{root}/{program}", "--opt"],
-			RunOptions(timeout: seconds(120)),
+			ms.clone(), ["build", "--emit", "ir", f"{root}/{program}", "--opt"],
+			RunOptions(timeout: seconds(120))
 		).wait().get()
 		checked += 1
 
