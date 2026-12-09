@@ -203,8 +203,6 @@ typedef struct Reach {
   size_t typed_len, bindings, hook_count;
   MsName hooks[HOOK_COUNT];
   bool any_done;
-  uint64_t *consts; /* standard constants whose initializers were already walked */
-  size_t const_len, const_cap;
 } Reach;
 
 static void reach_node(Reach *reach, uint32_t module, uint32_t node) {
@@ -262,35 +260,8 @@ static void reach_type(Reach *reach, MsTy ty) {
   }
 }
 
-static void reach_expr(void *ctx, const MsExpr *expr);
-
-/* A standard constant's initializer may call a deferred standard function, so reaching the constant reaches it too. */
-static void reach_constant(Reach *reach, const MsRef *ref) {
-  const uint32_t module = ref->decl.module;
-  if (ref->kind != MS_REF_CONSTANT || module < reach->program->user_modules || module >= reach->program->modules.len) return;
-  const uint64_t key = node_key(module, ref->decl.node);
-  for (size_t i = 0; i < reach->const_len; i++) if (reach->consts[i] == key) return;
-  if (reach->const_len == reach->const_cap) {
-    reach->const_cap = reach->const_cap == 0 ? 16 : reach->const_cap * 2;
-    reach->consts = ms_realloc(reach->consts, reach->const_cap * sizeof *reach->consts);
-  }
-  reach->consts[reach->const_len++] = key;
-  const MsModule *tree = reach->program->modules.ptr[module].tree;
-  for (uint32_t i = 0; tree != NULL && i < tree->ndecls; i++) {
-    const MsDecl *decl = tree->decls[i];
-    if (decl->kind != MS_D_CONST || decl->id != ref->decl.node) continue;
-    const uint32_t outer = reach->module;
-    reach->module = module;
-    ms_walk_decl(&(MsVisitor){.ctx = reach, .expr = reach_expr}, decl);
-    reach->module = outer;
-    return;
-  }
-}
-
 static void reach_ref(Reach *reach, const MsRef *ref) {
-  if (ref == NULL || ref->kind == MS_REF_NONE) return;
-  reach_node(reach, ref->decl.module, ref->decl.node);
-  reach_constant(reach, ref);
+  if (ref != NULL && ref->kind != MS_REF_NONE) reach_node(reach, ref->decl.module, ref->decl.node);
 }
 
 static void reach_expr(void *ctx, const MsExpr *expr) {
@@ -353,7 +324,6 @@ static void restore_reached(MsCheckProgram *program) {
     for (; reach.bindings < program->bindings.len; reach.bindings++) reach_type(&reach, program->bindings.ptr[reach.bindings].ty);
   } while (queue.len > 0);
   ms_free(reach.typed);
-  ms_free(reach.consts);
   ms_deferred_body_list_free(&queue);
 }
 

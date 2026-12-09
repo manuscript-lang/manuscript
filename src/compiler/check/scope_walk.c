@@ -120,7 +120,8 @@ static void walk_expr(Walk *pass, const MsExpr *expr) {
     return;
   case MS_E_MEMBER: walk_expr(pass, expr->u.member.left); return;
   case MS_E_APPLY:
-    walk_expr(pass, expr->u.apply.left);
+    /* `Array[T, N]` is a type written in an expression (the callee of `Array[T, N](fill: v)`), not a binding. */
+    if (expr->u.apply.types.len != 1 || expr->u.apply.types.ptr[0]->kind != MS_TYPE_ARRAY) walk_expr(pass, expr->u.apply.left);
     if (expr->u.apply.value != NULL) {
       pass->site.type_reading = expr->u.apply.value->kind == MS_E_NAME;
       walk_expr(pass, expr->u.apply.value);

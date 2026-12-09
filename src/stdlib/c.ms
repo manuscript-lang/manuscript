@@ -8,6 +8,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	panic from "@std/core.ms",
 
+	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 	append_utf8 from "@std/internal/utf8.ms",
 )
 
@@ -359,22 +360,11 @@ fn var CMemory[T].set(index Int, value T) Void { ... }
 // Copies the raw bytes of this buffer into a new `Bytes` value.
 fn CMemory[T].to_bytes() Bytes {
 	p := self.raw
+	if p == null or self.len <= 0 { return Bytes() }
 
-	if p != null and self.len > 0 {
-		total := self.len * c_size[T]()
-		var copy List[UInt8] = []
-		var i = 0
-
-		while i < total {
-			copy.append(0)
-			i += 1
-		}
-
-		void memcpy(list_ptr(copy), p, total.to_uint64() or 0)
-		return Bytes(copy)
-	}
-
-	return Bytes()
+	void_ptr Ptr[Void] := p
+	bytes Ptr[UInt8] := void_ptr
+	return msrt_bytes_from_ptr(bytes.as_const(), self.len * c_size[T]())
 }
 
 // Passes a mutable pointer to this buffer's elements to an `extern fn` call. Valid

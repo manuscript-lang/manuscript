@@ -37,7 +37,7 @@ static MsTypeRef *copy_type(Parser *p, const MsTypeRef *t) {
 MS_NODISCARD static bool named_type(Parser *p, MsTypeRef **out);
 
 /* `Array[T, N]`: a fixed-size inline C array of N elements of type T. */
-MS_NODISCARD static bool array_type(Parser *p, MsToken name, MsTypeRef **out) {
+MS_NODISCARD bool parse_array_type(Parser *p, MsToken name, MsTypeRef **out) {
   MsTypeRef *elem = NULL;
   MsToken len_tok = {0};
   if (!parse_need(p, MS_T_LBracket) || !parse_typ(p, &elem))
@@ -114,7 +114,7 @@ MS_NODISCARD static bool named_type(Parser *p, MsTypeRef **out) {
         p, parse_peek(p),
         ms_span_of_text("there is no Nullable[T] spelling; write T? instead, e.g. Int? or (fn(Int) Int)?"));
   if (parse_kind(p) == MS_T_LBracket && ms_span_is_text(full_s, "Array"))
-    return array_type(p, name, out);
+    return parse_array_type(p, name, out);
   if (parse_take(p, MS_T_LBracket) &&
       ((p->speculative > 0 && !parse_type_bracket(p, p->at - 1)) || !parse_type_args(p, &args)))
     return false;

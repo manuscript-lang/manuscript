@@ -602,6 +602,8 @@ static MirValue call_body(LowerFn *fn, const MsExpr *expr, CallBufs *bufs) {
 }
 
 static MirValue call_expr(LowerFn *fn, const MsExpr *expr) {
+  const MsExpr *callee = expr->u.call.callee;
+  if (callee->kind == MS_E_APPLY && callee->u.apply.types.len == 1 && callee->u.apply.types.ptr[0]->kind == MS_TYPE_ARRAY) return fn_array_fill(fn, expr);
   const MsCall *found = ms_facts_call(fn->facts, expr->id);
   const uint32_t count = found != NULL && found->arg_count > LOWER_MAX_ARGS ? found->arg_count : LOWER_MAX_ARGS;
   MirValue args_s[LOWER_MAX_ARGS], held_s[LOWER_MAX_ARGS];

@@ -76,6 +76,38 @@ static void lower_list_drops(LowerCx *cx, MirFunc *func) {
   }
 }
 
+/* A record owns the storage of its array fields: a block `TypeNew` allocates and moves the array into, and `TypeSet`
+ * overwrites in place (the old elements are already released). The record keeps the block's address, so reading
+ * `record.cells[i]` is the frame array's address arithmetic. */
+static bool hold_array_fields(LowerCx *cx, MirFunc *func, MirInstList *out, MirInst *inst) {
+  const bool set = inst->op == MOP_TypeSet;
+  const MirTy record = set ? mir_value_ty(func, inst->args[0]) : MIR_NONE;
+  const MirTypeDef *def = set ? &cx->module->type_defs.ptr[mir_ty_data(cx->module, record)->id] : &cx->module->type_defs.ptr[inst->imm.a];
+  MirValue *args = NULL;
+  for (uint32_t a = set ? 1 : 0; a < inst->nargs; a++) {
+    const MirTy array = mir_value_ty(func, inst->args[a]);
+    if (mir_ty_data(cx->module, array)->kind != MK_ARRAY) continue;
+    const uint32_t field = set ? inst->imm.b : a;
+    if (field >= def->nfields || def->fields[field].ty != array || def->fields[field].borrowed) continue;
+    if (args == NULL) args = mir_args_copy(cx->module, inst->args, inst->nargs);
+    const uint32_t bytes = mir_type_mem(&cx->layouts, mir_ty_data(cx->module, array)->elem).size * mir_ty_data(cx->module, array)->id;
+    const MirValue size = add(cx, func, out, MOP_IConst, NULL, 0, mir_imm_int(bytes), MIR_INT, inst->loc);
+    MirValue block;
+    if (set) {
+      block = add(cx, func, out, MOP_TypeGet, inst->args, 1, inst->imm, array, inst->loc);
+    } else {
+      const MirTy int_p = MIR_INT;
+      block = add(cx, func, out, MOP_CallRt, &size, 1, mir_imm_ext(rt_extern(cx, &cx->alloc, "msrt_alloc", &int_p, 1, MIR_PTR)), array, inst->loc);
+    }
+    const MirValue copy[3] = {block, inst->args[a], size};
+    (void)add(cx, func, out, MOP_MemCopy, copy, 3, mir_imm_none(), MIR_NONE, inst->loc);
+    (void)add(cx, func, out, MOP_Forget, &inst->args[a], 1, mir_imm_none(), MIR_NONE, inst->loc);
+    args[a] = block;
+  }
+  if (args != NULL) inst->args = args;
+  return args != NULL;
+}
+
 /* An array is the address of its inline storage: an element is at `index * stride`, and a set drops the old one. */
 static void lower_array_ops(LowerCx *cx, MirFunc *func) {
   for (size_t bi = 0; bi < func->blocks.len; bi++) {
@@ -84,6 +116,12 @@ static void lower_array_ops(LowerCx *cx, MirFunc *func) {
     for (size_t ii = 0; ii < func->blocks.ptr[bi].insts.len; ii++) {
       const MirInst inst = func->blocks.ptr[bi].insts.ptr[ii];
       const bool clone = inst.op == MOP_Clone && mir_ty_data(cx->module, mir_value_ty(func, inst.args[0]))->kind == MK_ARRAY;
+      if (inst.op == MOP_TypeNew || inst.op == MOP_TypeSet) {
+        MirInst held = inst;
+        if (hold_array_fields(cx, func, &out, &held)) changed = true;
+        mir_inst_list_push(&out, held);
+        continue;
+      }
       if (inst.op != MOP_ArrayGet && inst.op != MOP_ArraySet && !clone) { mir_inst_list_push(&out, inst); continue; }
       const MirTy array = mir_value_ty(func, inst.args[0]);
       const MirTy elem = mir_ty_data(cx->module, array)->elem;
