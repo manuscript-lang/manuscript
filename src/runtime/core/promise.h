@@ -33,7 +33,6 @@ typedef bool (*MsPromiseRetry)(MsPromise id, uintptr_t state, uint32_t bits);
 typedef void (*MsPromiseUnread)(int64_t pipe, void *block, const MsTypeDesc *desc);
 
 void ms_promise_set_unread(MsPromiseUnread unread);
-void ms_promise_hooks(MsSchedHooks *hooks) MS_NONNULL;
 
 /* ---- lifecycle & work ---- */
 
@@ -81,7 +80,6 @@ void ms_promise_on_drop(MsPromise id, MsPromiseRetry cancel, uintptr_t state) MS
 void ms_promise_set_remote_wake(MsPromise id);
 void ms_promise_watch(MsPromise id, uint64_t token);
 int64_t ms_promise_watch_outcome(MsPromise id, uint64_t token);
-void ms_promises_teardown(void);
 
 /* ---- remote promise ops (promise_end.c) ---- */
 
@@ -118,7 +116,6 @@ void ms_group_free(int64_t group);
 int64_t ms_promise_run_watched(MsPromise id, int64_t group, const MsPromise *ids, size_t count, size_t from);
 void ms_group_finished(MsPromise id, bool failed);
 void ms_group_member_remote(MsPromise id);
-void ms_group_hooks(MsSchedHooks *hooks) MS_NONNULL;
 void ms_groups_teardown(void);
 
 #define MS_MAIL_SWITCH 0x42u

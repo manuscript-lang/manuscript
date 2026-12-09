@@ -273,7 +273,7 @@ void ms_group_free(int64_t group_id) {
   grp_id_list_push(&grp_groups.free_ids, (uint32_t)(group_id - 1));
 }
 
-static bool grp_park_begin(uint64_t token) {
+bool ms_group_park_begin(uint64_t token) {
   GrpWatch *const watch = ms_task_watch();
   if (grp_find(watch->group) == NULL) {
     return false;
@@ -292,7 +292,7 @@ static bool grp_park_begin(uint64_t token) {
   return false;
 }
 
-static bool grp_park_end(void) {
+bool ms_group_park_end(void) {
   GrpWatch *const watch = ms_task_watch();
   GrpGroup *const group = grp_find(watch->group);
   if (group == NULL) {
@@ -316,11 +316,6 @@ int64_t ms_promise_run_watched(MsPromise id, int64_t group, const MsPromise *ids
     return MS_RUN_RAN;
   }
   return ms_promise_probe(id) != MS_PROMISE_PENDING ? MS_RUN_DONE : MS_RUN_NOTHING;
-}
-
-void ms_group_hooks(MsSchedHooks *hooks) {
-  hooks->park_begin = grp_park_begin;
-  hooks->park_end = grp_park_end;
 }
 
 void ms_groups_teardown(void) {

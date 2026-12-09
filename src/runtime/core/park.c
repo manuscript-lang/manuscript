@@ -238,8 +238,8 @@ static bool prk_kill_live(void *context, MsTimer timer) {
 }
 
 static bool prk_external_live(void *context, MsTimer timer) {
-  const MsSched *const sched = context;
-  return sched->hooks.timer_live(timer.handle, timer.deadline);
+  (void)context;
+  return promise_timer_live(timer.handle, timer.deadline);
 }
 
 static void prk_arm_timer(MsTimers *timers, size_t *limit, uint64_t id, int64_t at_ns,
@@ -280,8 +280,8 @@ void ms_park_expire(MsSched *sched, int64_t now) {
   MsTimer due = {0};
   while (ms_timers_peek(&sched->external, &due) && due.deadline <= now) {
     ms_timers_pop(&sched->external);
-    if (sched->hooks.timer_live(due.handle, due.deadline)) {
-      sched->hooks.timer_fire(due.handle, due.deadline);
+    if (promise_timer_live(due.handle, due.deadline)) {
+      promise_timer_fire(due.handle, due.deadline);
     }
   }
   while (ms_timers_peek(&sched->kills, &due) && due.deadline <= now) {
@@ -443,10 +443,8 @@ bool ms_park_drain_mail(MsSched *sched) {
       ms_free(mail);
     } else if (ms_isolate_mail_kind(mail->kind) != NULL) {
       ms_isolate_mail_kind(mail->kind)->handle(mail);
-    } else if (sched->hooks.mail != NULL) {
-      sched->hooks.mail(mail);
     } else {
-      ms_free(mail);
+      promise_mail(mail);
     }
     mail = next;
   }
@@ -482,14 +480,12 @@ static void prk_idle_until_ready(MsSched *sched) {
       return;
     }
     int64_t timeout_ns = timed ? prk_next_timeout(sched, now) : -1;
-    if (sched->hooks.idle != NULL) {
-      int64_t wait_ns = -1;
-      if (sched->hooks.idle(&wait_ns)) {
-        return;
-      }
-      if (wait_ns >= 0 && (timeout_ns < 0 || wait_ns < timeout_ns)) {
-        timeout_ns = wait_ns;
-      }
+    int64_t wait_ns = -1;
+    if (promise_idle_work(&wait_ns)) {
+      return;
+    }
+    if (wait_ns >= 0 && (timeout_ns < 0 || wait_ns < timeout_ns)) {
+      timeout_ns = wait_ns;
     }
     if (timeout_ns < 0 && sched->fd_waiting == 0 && sched->remote_tokens == 0 && !sched->hooks.service) {
       prk_abandon_wait(sched);
@@ -502,7 +498,7 @@ static void prk_idle_until_ready(MsSched *sched) {
     if (!ms_isolate_idle_enter()) {
       continue;
     }
-    if (sched->hooks.pending != NULL && sched->hooks.pending()) {
+    if (promise_work_pending()) {
       ms_isolate_idle_leave();
       continue;
     }
@@ -513,9 +509,7 @@ static void prk_idle_until_ready(MsSched *sched) {
 
 void ms_park_idle(MsSched *sched) {
   prk_idle_until_ready(sched);
-  if (sched->hooks.idle_over != NULL) {
-    sched->hooks.idle_over();
-  }
+  promise_idle_over();
 }
 
 uint32_t ms_task_wait_fd_at(int fd, uint32_t events, int64_t at_ns) {
@@ -686,10 +680,10 @@ static bool prk_take_post(MsToken *token, uint64_t *value) {
   return true;
 }
 
-static bool prk_watch_begin(const MsSched *sched, const MsTask *task, uint64_t word, bool *watched) {
-  *watched = task->watch != NULL && !ms_task_shielded(task) && sched->hooks.park_begin != NULL;
-  if (*watched && sched->hooks.park_begin(word)) {
-    (void)sched->hooks.park_end();
+static bool prk_watch_begin(const MsTask *task, uint64_t word, bool *watched) {
+  *watched = task->watch != NULL && !ms_task_shielded(task);
+  if (*watched && ms_group_park_begin(word)) {
+    (void)ms_group_park_end();
     return true;
   }
   return false;
@@ -714,7 +708,7 @@ MsTokenStatus ms_token_park_at(uint64_t id, int64_t at_ns, uint64_t *value, uint
     return MS_TOKEN_BUSY;
   }
   bool watched = false;
-  if (prk_watch_begin(sched, task, id, &watched)) {
+  if (prk_watch_begin(task, id, &watched)) {
     *result = MS_WAIT_CANCELLED;
     return MS_TOKEN_OK;
   }
@@ -729,7 +723,7 @@ MsTokenStatus ms_token_park_at(uint64_t id, int64_t at_ns, uint64_t *value, uint
   if (*result == 0 && (token == NULL || !prk_take_post(token, value))) {
     return MS_TOKEN_NO_SUCH_TOKEN;
   }
-  if (watched && sched->hooks.park_end()) {
+  if (watched && ms_group_park_end()) {
     *result = MS_WAIT_CANCELLED;
   }
   return MS_TOKEN_OK;
@@ -749,7 +743,7 @@ uint32_t ms_task_park_word(int64_t at_ns, bool remote) {
   }
   const uint64_t word = PRK_WORD_TASK | task->handle;
   bool watched = false;
-  if (prk_watch_begin(sched, task, word, &watched)) {
+  if (prk_watch_begin(task, word, &watched)) {
     return MS_WAIT_CANCELLED;
   }
   task->wait_token = word;
@@ -760,7 +754,7 @@ uint32_t ms_task_park_word(int64_t at_ns, bool remote) {
   task->state = MS_STATE_WAITING;
   ms_task_switch_away(sched);
   const uint32_t result = task->wait_result;
-  return watched && sched->hooks.park_end() ? MS_WAIT_CANCELLED : result;
+  return watched && ms_group_park_end() ? MS_WAIT_CANCELLED : result;
 }
 
 void ms_token_post(uint64_t id, uint64_t value) {

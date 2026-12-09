@@ -319,4 +319,19 @@ bool ms_token_is_remote(const MsSched *sched, uint64_t id);
 void ms_task_switch_away(MsSched *sched);
 void ms_task_enqueue(MsSched *sched, MsTask *task);
 
+/* ---- the promise layer the scheduler calls (promise*.c, group.c) ---- */
+
+void promise_end_started(uint64_t base);
+bool promise_timer_live(uint64_t id, int64_t deadline);
+void promise_timer_fire(uint64_t id, int64_t deadline);
+void promise_mail(MsMail *mail);
+void promise_discard_mail(MsMail *mail);
+bool promise_idle_work(int64_t *wait_ns);
+void promise_idle_over(void);
+void promise_start_queued(void);
+bool promise_work_pending(void);
+bool ms_group_park_begin(uint64_t token);
+bool ms_group_park_end(void);
+void ms_promises_teardown(void);
+
 #endif

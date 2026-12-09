@@ -73,19 +73,7 @@ typedef struct MsSchedHooks {
   void (*fault)(MsFaultKind kind, const char *message);
   void (*exit_process)(int status);
   void (*flush_output)(void);
-  void (*end_started)(uint64_t base);
   void (*task_fault)(const MsFaultText *message);
-  bool (*timer_live)(uint64_t id, int64_t deadline);
-  void (*timer_fire)(uint64_t id, int64_t deadline);
-  bool (*park_begin)(uint64_t token);
-  bool (*park_end)(void);
-  void (*mail)(MsMail *mail);
-  void (*teardown)(void);
-  void (*discard_mail)(MsMail *mail);
-  bool (*idle)(int64_t *wait_ns);
-  void (*idle_over)(void);
-  bool (*pending)(void);
-  void (*start_queued)(void);
   bool service;
 } MsSchedHooks;
 

@@ -155,11 +155,9 @@ void ms_sched_teardown(void) {
     return;
   }
   if (ms_isolate_self() != MS_NO_ISOLATE) {
-    ms_isolate_unregister(ms_isolate_self(), sched->hooks.discard_mail);
+    ms_isolate_unregister(ms_isolate_self(), promise_discard_mail);
   }
-  if (sched->hooks.teardown != NULL) {
-    sched->hooks.teardown();
-  }
+  ms_promises_teardown();
   for (size_t i = 0; i < sched->slots.len; i++) {
     if (sched->slots.ptr[i].task != NULL) {
       ms_task_destroy(sched, sched->slots.ptr[i].task);
@@ -340,9 +338,7 @@ static void tsk_publish_region(MsTask *task) {
 static void tsk_service(MsSched *sched) {
   if (sched->starts_queued) {
     sched->starts_queued = false;
-    if (sched->hooks.start_queued != NULL) {
-      sched->hooks.start_queued();
-    }
+    promise_start_queued();
   }
   if (ms_sched_stop_request() != 0) {
     (void)ms_park_cancel_all(sched);

@@ -73,8 +73,7 @@ MS_ALWAYS_INLINE MsGuardStatus ms_guard_call(void (*code)(void *), void *data, M
   code(data);
   if (!ms_unwinding_take()) return MS_GUARD_OK;
   u->held_unwinding = false;
-  const MsSched *const sched = ms_sched();
-  if (sched->hooks.end_started != NULL) sched->hooks.end_started(mark);
+  promise_end_started(mark);
   if (u->pending.detail == NULL) return MS_GUARD_CANCELLED;
   if (message != NULL)
     *message = u->pending;
