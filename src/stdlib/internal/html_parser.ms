@@ -63,8 +63,7 @@ export type Parser {
 	delegate_im Int = -1
 	implied_ty, implied_atom Int = 0
 	// The atom of the start tag just read, or -1; `load_token` uses it once.
-	tag_atom Int = -1
-	original_im Int = -1
+	tag_atom, original_im Int = -1
 	foster_parenting, quirks Bool = false
 }
 
