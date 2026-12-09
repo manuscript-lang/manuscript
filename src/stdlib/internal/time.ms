@@ -9,6 +9,7 @@ import (
 	max_int, min_int from "@std/math/math.ms",
 	Date, Instant, Timestamp from "@std/time.ms",
 
+	ascii_digit from "@std/internal/ascii.ms",
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 	to_csize from "@std/internal/c_int.ms",
 	invalid_data, out_of_range from "@std/internal/errors.ms",
@@ -344,7 +345,7 @@ fn parse_fraction(bytes Bytes, at UInt) Fraction! {
 
 	fstart := at + 1
 	var fend UInt = fstart
-	while fend < bytes.length() and is_digit_byte(bytes.get(fend).to_int()) {
+	while fend < bytes.length() and ascii_digit(bytes.get(fend).to_int()) {
 		fend += 1
 	}
 
@@ -354,10 +355,6 @@ fn parse_fraction(bytes Bytes, at UInt) Fraction! {
 	var frac = parse_digits(bytes, fstart, fend)
 	for i in width..9 { frac *= 10 }
 	return ok(Fraction(nanos: frac, end: fend))
-}
-
-fn is_digit_byte(b Int) Bool {
-	return b >= 48 and b <= 57
 }
 
 // Reads the `Z` or `+hh:mm` offset that fills `bytes[at..]`, in seconds.

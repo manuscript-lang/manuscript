@@ -16,6 +16,7 @@ import (
 	CertificateInfo from "@std/net/tls.ms",
 	Timestamp from "@std/time.ms",
 
+	hex_lower_char from "@std/internal/ascii.ms",
 	memory_prefix, msrt_bytes_from_ptr, scratch from "@std/internal/c_bytes.ms",
 	count_of, to_cint, to_csize from "@std/internal/c_int.ms",
 	auth_failed,
@@ -268,14 +269,9 @@ fn is_printable(c Int) Bool {
 	return " '()+,-./:=?".view_bytes().index_of_byte(c.to_uint8() or 0) != null
 }
 
-fn hex_nibble(n Int) UInt8 {
-	if n < 10 { return (48 + n).to_uint8() or 0 }
-	return (87 + n).to_uint8() or 0
-}
-
 fn append_hex_byte(var out BytesBuilder, b Int) Void {
-	out.append(hex_nibble(b / 16))
-	out.append(hex_nibble(b % 16))
+	out.append(hex_lower_char(b / 16))
+	out.append(hex_lower_char(b % 16))
 }
 
 fn is_plain_text(val Bytes) Bool {

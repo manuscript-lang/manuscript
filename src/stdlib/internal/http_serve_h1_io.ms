@@ -5,6 +5,7 @@ import (
 	Ptr, bytes_ptr from "@std/c.ms",
 	Error from "@std/core.ms",
 
+	ascii_lower, ascii_upper from "@std/internal/ascii.ms",
 	ms_serve_rt_conn_consume,
 	ms_serve_rt_conn_fill,
 	ms_serve_rt_conn_get,
@@ -21,8 +22,6 @@ import (
 	h1_write_header_str,
 	h1_write_status_line from "@std/internal/http_h1_resp.ms",
 	HeaderStore,
-	header_ascii_lower,
-	header_ascii_upper,
 	header_store_contains,
 	header_store_new from "@std/internal/http_headers.ms",
 	CONN_UNREAD_LEN,
@@ -50,8 +49,8 @@ export fn cmp_canonical(hold bv Bytes, aoff, alen, boff, blen UInt) Int {
 	while k < n {
 		ab := bv[aoff + k].to_int()
 		bb := bv[boff + k].to_int()
-		ca := if a_up { header_ascii_upper(ab) } else { header_ascii_lower(ab) }
-		cb := if b_up { header_ascii_upper(bb) } else { header_ascii_lower(bb) }
+		ca := if a_up { ascii_upper(ab) } else { ascii_lower(ab) }
+		cb := if b_up { ascii_upper(bb) } else { ascii_lower(bb) }
 		if ca != cb { return ca - cb }
 
 		a_up = ab == 45

@@ -7,6 +7,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	HttpHeaders from "@std/net/http.ms",
 
+	ascii_alnum from "@std/internal/ascii.ms",
 	header_eq_ci,
 	header_eq_ci_range,
 	header_token_byte from "@std/internal/http_headers.ms",
@@ -21,12 +22,8 @@ export fn starts_with_ci(s, prefix Bytes) Bool {
 	return header_eq_ci_range(s, 0, n, prefix)
 }
 
-fn is_alnum_byte(b Int) Bool {
-	return (b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122)
-}
-
 fn is_authority_byte(b Int) Bool {
-	if is_alnum_byte(b) { return true }
+	if ascii_alnum(b) { return true }
 	return AUTHORITY_PUNCT.view_bytes().index_of_byte(b.to_uint8() or 0) != null
 }
 
@@ -44,7 +41,7 @@ fn valid_authority(value Bytes) Bool {
 }
 
 fn is_base64_byte(b Int) Bool {
-	return is_alnum_byte(b) or b == 43 or b == 47
+	return ascii_alnum(b) or b == 43 or b == 47
 }
 
 // Whether `text` is the Base64 text of 16 bytes.

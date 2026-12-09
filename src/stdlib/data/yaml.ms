@@ -11,7 +11,9 @@
 import (
 	quote_text from "@std/data/quote.ms",
 
-	Context, count, invalid, within, yaml_invalid from "@std/internal/yaml_base.ms",
+	ascii_digit from "@std/internal/ascii.ms",
+	within from "@std/internal/count.ms",
+	Context, count, invalid, yaml_invalid from "@std/internal/yaml_base.ms",
 	block from "@std/internal/yaml_blocks.ms",
 	Parser from "@std/internal/yaml_build.ms",
 	close_document,
@@ -262,10 +264,6 @@ fn is_word(code Int) Bool {
 	return (code >= 97 and code <= 122) or (code >= 65 and code <= 90) or code == 95
 }
 
-fn is_digit(code Int) Bool {
-	return code >= 48 and code <= 57
-}
-
 // Whether every scalar of `key` is a letter, digit, `_` or `-`, and the first is a
 // letter or `_`.
 fn bare_chars(key String) Bool {
@@ -273,8 +271,8 @@ fn bare_chars(key String) Bool {
 
 	while at < key.length() {
 		code := key.scalar_at(at, default: 0)
-		if not (is_word(code) or is_digit(code) or code == 45) { return false }
-		if at == 0 and (is_digit(code) or code == 45) { return false }
+		if not (is_word(code) or ascii_digit(code) or code == 45) { return false }
+		if at == 0 and (ascii_digit(code) or code == 45) { return false }
 
 		at += 1
 	}
@@ -307,7 +305,7 @@ fn plain_integer(text String) Bool {
 
 	while at < count {
 		code := text.scalar_at(at, default: 0)
-		if not (is_digit(code) or (at == 0 and (code == 45 or code == 43))) {
+		if not (ascii_digit(code) or (at == 0 and (code == 45 or code == 43))) {
 			return false
 		}
 

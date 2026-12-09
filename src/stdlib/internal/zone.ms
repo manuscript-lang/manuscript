@@ -3,6 +3,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 
+	ascii_digit, ascii_letter from "@std/internal/ascii.ms",
 	days_from_civil,
 	floor_div,
 	floor_mod,
@@ -186,14 +187,6 @@ fn be_signed(data Bytes, at, width UInt) Int {
 	return be_i32(data, at) * 4294967296 + (be(data, at + 4, 4).to_int() or 0)
 }
 
-fn is_alpha(c Int) Bool {
-	return (c >= 65 and c <= 90) or (c >= 97 and c <= 122)
-}
-
-fn is_digit(c Int) Bool {
-	return c >= 48 and c <= 57
-}
-
 // A reader over the text of a POSIX TZ rule. A malformed rule sets `bad`.
 type Scan {
 	text Bytes
@@ -225,7 +218,7 @@ fn var Scan.number() Int {
 	var n = 0
 	var digits = 0
 
-	while is_digit(self.peek()) and digits < 3 {
+	while ascii_digit(self.peek()) and digits < 3 {
 		n = n * 10 + self.peek() - 48
 		self.pos += 1
 		digits += 1
@@ -251,7 +244,7 @@ fn var Scan.name() String {
 		return self.text.decode_utf8_range(start, finish) or ""
 	}
 
-	while is_alpha(self.peek()) {
+	while ascii_letter(self.peek()) {
 		self.pos += 1
 	}
 	if self.pos - start < 3 { self.bad = true }
@@ -526,7 +519,7 @@ fn fixed_offset(text String) Int? {
 
 	var offsets List[UInt] = [1, 2, 4, 5]
 	for i in offsets {
-		if not is_digit(data.get(i).to_int()) { return null }
+		if not ascii_digit(data.get(i).to_int()) { return null }
 	}
 
 	hours := (data.get(1).to_int() - 48) * 10 + data.get(2).to_int() - 48

@@ -1,6 +1,8 @@
 import (
 	Bytes from "@std/bytes.ms",
 	panic from "@std/core.ms",
+
+	utf8_width from "@std/internal/utf8.ms",
 )
 
 /*
@@ -21,7 +23,7 @@ export fn is_valid(data Bytes) Bool {
 		value := decode_at(data, at, n)
 		if value < 0 { return false }
 
-		at += scalar_width(value)
+		at += utf8_width(value)
 	}
 
 	return true
@@ -123,14 +125,6 @@ fn continuation_ok(byte, lead Int, step UInt) Bool {
 	return byte >= 128 and byte <= 191
 }
 
-fn scalar_width(value Int) UInt {
-	if value < 128 { return 1 }
-	if value < 2048 { return 2 }
-	if value < 65536 { return 3 }
-
-	return 4
-}
-
 // Finds the scalar that ends at stop by trying each possible start, shortest suffix
 // first.
 fn decode_ending(data Bytes, stop UInt) Int {
@@ -141,7 +135,7 @@ fn decode_ending(data Bytes, stop UInt) Int {
 		if value == INCOMPLETE {
 			incomplete = true
 		}
-		if value >= 0 and scalar_width(value) == width { return value }
+		if value >= 0 and utf8_width(value) == width { return value }
 	}
 
 	return if incomplete { INCOMPLETE } else { INVALID }
@@ -151,7 +145,7 @@ fn decoded(value Int) Utf8Decode {
 	if value == INCOMPLETE { return Utf8Decode.Incomplete }
 	if value < 0 { return Utf8Decode.InvalidData }
 
-	return Utf8Decode.Scalar(Utf8Scalar(value, scalar_width(value)))
+	return Utf8Decode.Scalar(Utf8Scalar(value, utf8_width(value)))
 }
 
 /*

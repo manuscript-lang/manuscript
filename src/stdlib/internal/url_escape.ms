@@ -4,25 +4,11 @@
 // information, 5 query component, 6 fragment. Text is held as bytes because it may be
 // invalid UTF-8 after unescaping.
 
-import Bytes, BytesBuilder from "@std/bytes.ms"
+import (
+	Bytes, BytesBuilder from "@std/bytes.ms",
 
-export fn is_alnum(c Int) Bool {
-	return (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122)
-}
-
-// The value of a hexadecimal digit, or -1.
-export fn hex_value(c Int) Int {
-	if c >= 48 and c <= 57 { return c - 48 }
-	if c >= 65 and c <= 70 { return c - 55 }
-	if c >= 97 and c <= 102 { return c - 87 }
-
-	return -1
-}
-
-export fn hex_digit(value Int) UInt8 {
-	if value < 10 { return (48 + value).to_uint8() or 0 }
-	return (55 + value).to_uint8() or 0
-}
+	ascii_alnum, hex_upper_char, hex_value from "@std/internal/ascii.ms",
+)
 
 // The punctuation each escaping mode leaves as it is, by mode. Letters, digits and
 // `-._~` are never escaped; the query mode escapes everything else.
@@ -39,7 +25,7 @@ fn in_set(set String, byte Int) Bool {
 // Whether byte c is percent-escaped in mode m (0..6).
 export fn should_escape(c, mode Int) Bool {
 	if c >= 128 { return true }
-	if is_alnum(c) or in_set("-._~", c) { return false }
+	if ascii_alnum(c) or in_set("-._~", c) { return false }
 
 	return not in_set(SAFE_PUNCTUATION[mode], c)
 }
@@ -67,8 +53,8 @@ export fn escape(text Bytes, mode Int) Bytes {
 			out.append(43)
 		} else if should_escape(c, mode) {
 			out.append(37)
-			out.append(hex_digit(c / 16))
-			out.append(hex_digit(c % 16))
+			out.append(hex_upper_char(c / 16))
+			out.append(hex_upper_char(c % 16))
 		} else {
 			out.append(c.to_uint8() or 0)
 		}
@@ -177,10 +163,6 @@ export fn empty() Bytes {
 	return "".to_bytes()
 }
 
-export fn is_alpha(c Int) Bool {
-	return (c >= 65 and c <= 90) or (c >= 97 and c <= 122)
-}
-
 // The index of the last `byte` in `data`, or null.
 export fn last_index(data Bytes, byte Int) UInt? {
 	var i = data.length()
@@ -207,7 +189,7 @@ export fn has_control(data Bytes) Bool {
 }
 
 export fn userinfo_byte(c Int) Bool {
-	return is_alnum(c) or in_set("!$%&'()*+,-.:;=@_~", c)
+	return ascii_alnum(c) or in_set("!$%&'()*+,-.:;=@_~", c)
 }
 
 export fn valid_userinfo(data Bytes) Bool {

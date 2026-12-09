@@ -16,7 +16,7 @@ import (
 	BASE64_VALUES,
 	HEX_SYMBOLS,
 	HEX_VALUES from "@std/internal/encoding_tables.ms",
-	append_utf8 from "@std/internal/utf8.ms",
+	append_utf8, utf8_width from "@std/internal/utf8.ms",
 )
 
 /*
@@ -596,15 +596,6 @@ fn append_unit(var out BytesBuilder, code Int, little_endian Bool) Void {
 	}
 }
 
-// UTF-8 byte length of one scalar.
-fn utf8_length(scalar Int) UInt {
-	if scalar < 128 { return 1 }
-	if scalar < 2048 { return 2 }
-	if scalar < 65536 { return 3 }
-
-	return 4
-}
-
 // Decodes UTF-16 bytes, little-endian unless `little_endian` is false. An odd length or
 // an unpaired surrogate returns `EBADMSG`; decoded text longer than `max_bytes` UTF-8
 // bytes returns `EOVERFLOW`.
@@ -622,7 +613,7 @@ export fn utf16_decode(data Bytes, little_endian Bool = true, max_bytes UInt?) S
 		scalar := utf16_scalar(data, little_endian, index, unit_count)?
 		index += 1
 		if scalar > 65535 { index += 1 }
-		size += utf8_length(scalar)
+		size += utf8_width(scalar)
 		if size > limit { return error(Error("limit exceeded", kind: "EOVERFLOW")) }
 
 		if not reserved {

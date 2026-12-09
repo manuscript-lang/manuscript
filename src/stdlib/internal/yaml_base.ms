@@ -2,6 +2,11 @@
 // Nothing here mentions `YamlValue`, so the line, scalar and structure modules can use
 // it freely.
 
+import (
+	within from "@std/internal/count.ms",
+	utf8_width from "@std/internal/utf8.ms",
+)
+
 // No source row: a Context row field that is not set.
 export NO_ROW UInt := 18446744073709551615
 
@@ -111,13 +116,6 @@ export fn blank_trim(text String) String {
 	return blank_trim_view(text).clone()
 }
 
-export fn within(value UInt, limit UInt?) Bool {
-	maximum := limit
-	if maximum != null { return value <= maximum }
-
-	return true
-}
-
 fn exceeded() Error {
 	return Error("YAML limit exceeded", kind: "EOVERFLOW")
 }
@@ -183,14 +181,6 @@ export fn invalid(context Context, reason String) Error {
 // A byte position as a column or indentation.
 export fn col_of(position UInt) Int {
 	return position.to_int() or 0
-}
-
-export fn utf8_width(code Int) UInt {
-	if code < 128 { return 1 }
-	if code < 2048 { return 2 }
-	if code < 65536 { return 3 }
-
-	return 4
 }
 
 export fn peek(flow Flow) String {

@@ -4,6 +4,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	CFn, CInt, CSize, ConstPtr, Ptr, bytes_ptr, c_fn from "@std/c.ms",
 
+	hex_lower_char from "@std/internal/ascii.ms",
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 	to_csize from "@std/internal/c_int.ms",
 )
@@ -225,11 +226,6 @@ GROUPS UInt := 8
 OCTETS UInt := 4
 MAPPED_PREFIX UInt := 10
 
-fn hex_char(v Int) UInt8 {
-	if v < 10 { return (48 + v).to_uint8() or 0 }
-	return (87 + v).to_uint8() or 0
-}
-
 fn append_u16_hex(var out BytesBuilder, value Int) Void {
 	if value == 0 {
 		out.append(48)
@@ -240,7 +236,7 @@ fn append_u16_hex(var out BytesBuilder, value Int) Void {
 	var v = value
 
 	while v > 0 {
-		digits.append(hex_char(v % 16))
+		digits.append(hex_lower_char(v % 16))
 		v /= 16
 	}
 

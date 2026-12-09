@@ -5,6 +5,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	is_valid from "@std/data/utf8.ms",
 
+	ascii_lower, hex_value from "@std/internal/ascii.ms",
 	to_u8 from "@std/internal/c_int.ms",
 )
 
@@ -74,11 +75,6 @@ fn u8(hold data Bytes, i UInt) Int {
 	return data[i].to_int()
 }
 
-fn lower(b Int) Int {
-	if b >= 65 and b <= 90 { return b + 32 }
-	return b
-}
-
 fn eq_lit_ci(hold data Bytes, off, end UInt, lit String) Bool {
 	lb := lit.view_bytes()
 	ln UInt := lb.length()
@@ -87,7 +83,9 @@ fn eq_lit_ci(hold data Bytes, off, end UInt, lit String) Bool {
 	var i UInt = 0
 
 	while i < ln {
-		if lower(u8(data, off + i)) != lower(lb[i].to_int()) { return false }
+		if ascii_lower(u8(data, off + i)) != ascii_lower(lb[i].to_int()) {
+			return false
+		}
 
 		i += 1
 	}
@@ -351,14 +349,6 @@ export fn http_valid_authority(hold data Bytes, off, len UInt) Bool {
 	return valid_plain_authority(data, off, off + len)
 }
 
-fn hex_val(b Int) Int {
-	if b >= 48 and b <= 57 { return b - 48 }
-	if b >= 65 and b <= 70 { return b - 55 }
-	if b >= 97 and b <= 102 { return b - 87 }
-
-	return -1
-}
-
 // Whether `data[start..stop]` is the path segment `.` or `..`.
 fn is_dot_segment(hold data Bytes, start, stop UInt) Bool {
 	n := stop - start
@@ -504,8 +494,8 @@ fn percent_decode_path(hold data Bytes, off, len UInt, var out BytesBuilder) UIn
 		if b == 37 {
 			if i + 2 >= len { return null }
 
-			h1 := hex_val(u8(data, off + i + 1))
-			h2 := hex_val(u8(data, off + i + 2))
+			h1 := hex_value(u8(data, off + i + 1))
+			h2 := hex_value(u8(data, off + i + 2))
 			if h1 < 0 or h2 < 0 { return null }
 
 			dv = (h1 * 16) + h2

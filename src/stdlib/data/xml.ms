@@ -1,6 +1,7 @@
 import (
+	utf8_width from "@std/internal/utf8.ms",
 	Reader from "@std/internal/xml_reader.ms",
-	decode, invalid_at, is_xml_char, utf8_width from "@std/internal/xml_text.ms",
+	decode, invalid_at, is_xml_char from "@std/internal/xml_text.ms",
 )
 
 /*

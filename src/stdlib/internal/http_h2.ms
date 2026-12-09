@@ -13,6 +13,7 @@ import (
 	c_size,
 	pointer_to from "@std/c.ms",
 
+	ascii_lower from "@std/internal/ascii.ms",
 	to_csize, to_u8 from "@std/internal/c_int.ms",
 	build_callbacks,
 	build_options,
@@ -52,7 +53,7 @@ import (
 	h2_free_event_list,
 	h2_free_u8,
 	remove_out from "@std/internal/http_h2_nodes.ms",
-	HeaderStore, header_ascii_lower from "@std/internal/http_headers.ms",
+	HeaderStore from "@std/internal/http_headers.ms",
 )
 
 export fn h2_session_new(max_header_bytes Int) Ptr[NgH2State]? {
@@ -196,7 +197,7 @@ fn lower_bytes_copy(hold src Bytes, off, len UInt) Bytes {
 	var i UInt = 0
 
 	while i < len {
-		out.append(to_u8(header_ascii_lower(src[off + i].to_int())))
+		out.append(to_u8(ascii_lower(src[off + i].to_int())))
 		i += 1
 	}
 

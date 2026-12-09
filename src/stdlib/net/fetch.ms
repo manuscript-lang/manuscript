@@ -21,6 +21,7 @@ import (
 	TlsOptions from "@std/net/tls.ms",
 	Duration, Instant, monotonic, seconds from "@std/time.ms",
 
+	within from "@std/internal/count.ms",
 	NativeHttpClient, msstd_http_client_share from "@std/internal/http.ms",
 	CurlRequest, http_client_send from "@std/internal/http_client.ms",
 	CurlBody from "@std/internal/http_client_body.ms",
@@ -180,7 +181,7 @@ fn drain(move body CurlBody, options FetchOptions, started Instant) FetchRespons
 	open := body
 	metadata := open.metadata()
 	whole := open.read_all().map_error(cause => read_failure(cause, options, started))?
-	if limit_exceeded(whole.length(), options.max_response_bytes) {
+	if not within(whole.length(), options.max_response_bytes) {
 		return error(Error("limit exceeded", kind: "EOVERFLOW"))
 	}
 
@@ -199,13 +200,6 @@ fn read_failure(cause Error, options FetchOptions, started Instant) Error {
 type Outgoing {
 	headers HttpHeaders
 	body Bytes
-}
-
-fn limit_exceeded(total UInt, limit UInt?) Bool {
-	max := limit
-	if max != null { return total > max }
-
-	return false
 }
 
 fn expired(started Instant, timeout Duration?) Bool {

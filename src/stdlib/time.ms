@@ -13,6 +13,7 @@ import (
 	out_of_range from "@std/internal/errors.ms",
 	msrt_promise_sleep from "@std/internal/promises.ms",
 	LocalFields,
+	is_leap,
 	time_clock_now,
 	time_duration_abs,
 	time_duration_add,
@@ -493,7 +494,7 @@ export type CalendarDate {
 
 // Reports whether this date's year is a Gregorian leap year.
 fn CalendarDate.is_leap_year() Bool {
-	return is_leap_year(self.year)
+	return is_leap(self.year)
 }
 
 // Returns the day of the week, 0 (Sunday) through 6 (Saturday).
@@ -625,13 +626,9 @@ export fn parse_date(text String) CalendarDate! {
 	return ok(CalendarDate(year: y, month: m, day: d))
 }
 
-fn is_leap_year(year Int) Bool {
-	return (year % 4 == 0 and year % 100 != 0) or year % 400 == 0
-}
-
 fn days_in_month(year, month Int) Int {
 	match month {
-		2 => return if is_leap_year(year) { 29 } else { 28 }
+		2 => return if is_leap(year) { 29 } else { 28 }
 		4 => return 30
 		6 => return 30
 		9 => return 30
