@@ -5,14 +5,17 @@ import (
 	CInt, CSize, CUInt, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	header_ascii_lower_text from "@std/internal/http_headers.ms",
 )
 
 CURLUE_OK := 0
 CURLUPART_URL := 0
 CURLUPART_SCHEME := 1
-CURLUPART_HOST := 5
-CURLUPART_PORT := 6
-CURLU_DEFAULT_PORT := 1
+export CURLUPART_HOST := 5
+export CURLUPART_PORT := 6
+export CURLUPART_PATH := 7
+export CURLUPART_QUERY := 8
+export CURLU_DEFAULT_PORT := 1
 CURLU_PATH_AS_IS := 16
 
 extern fn curl_url() Ptr[Void]?
@@ -47,19 +50,6 @@ fn terminated(b Bytes) Bytes {
 	out.append_bytes(b)
 	out.append(0)
 	return out.build()
-}
-
-fn ascii_lower(text String) String {
-	raw := text.view_bytes()
-	var out = BytesBuilder()
-	out.reserve(raw.length())
-
-	for i in 0..raw.length() {
-		b := raw.get(i)
-		out.append(if b >= 65 and b <= 90 { b + 32 } else { b })
-	}
-
-	return out.build().decode_utf8() or ""
 }
 
 fn url_part(raw ConstPtr[Void], which, flags Int) String {
@@ -148,34 +138,34 @@ export fn http_url_resolve(base HttpUrl, location Bytes) HttpUrl? {
 	return wrap_url(handle)
 }
 
-export fn http_url_text(url HttpUrl) String {
+// One part of the URL as text, "" when absent: `which` is a `CURLUPART_*` value and
+// `flags` may add `CURLU_DEFAULT_PORT`.
+export fn http_url_part(url HttpUrl, which, flags Int) String {
 	raw := url.raw
 	if raw == null { return "" }
 
-	return url_part(raw.as_const(), CURLUPART_URL, 0)
+	return url_part(raw.as_const(), which, flags)
+}
+
+export fn http_url_text(url HttpUrl) String {
+	return http_url_part(url, CURLUPART_URL, 0)
 }
 
 export fn http_url_host(url HttpUrl) String {
-	raw := url.raw
-	if raw == null { return "" }
-
-	host := url_part(raw.as_const(), CURLUPART_HOST, 0)
+	host := http_url_part(url, CURLUPART_HOST, 0)
 	b := host.view_bytes()
 	n := b.length()
 
 	if n >= 2 and b.get(0) == 91 and b.get(n - 1) == 93 {
 		inner := b.view(1, n - 1).decode_utf8() or ""
-		return ascii_lower(inner)
+		return header_ascii_lower_text(inner)
 	}
 
-	return ascii_lower(host)
+	return header_ascii_lower_text(host)
 }
 
 export fn http_url_is_https(url HttpUrl) Bool {
-	raw := url.raw
-	if raw == null { return false }
-
-	return url_part(raw.as_const(), CURLUPART_SCHEME, 0) == "https"
+	return http_url_part(url, CURLUPART_SCHEME, 0) == "https"
 }
 
 export fn http_url_same_origin(a, b HttpUrl) Bool {
