@@ -10,6 +10,23 @@
 
 /* ---- stopping and ending ---- */
 
+/* Drops the closure a deferred or claimed-from-queue promise will never run. */
+static void pend_drop_closure(Hot *hot, Cold *cold) {
+  hot->flags &= (uint16_t)~FLAG_DEFERRED;
+  MsObj *const closure = cold->closure;
+  cold->closure = NULL;
+  if (closure != NULL) msrt_obj_drop(closure);
+}
+
+/* Settles `id` as cancelled if it is still pending, waking its waiters. */
+static void pend_cancelled(MsPromise id) {
+  const ptrdiff_t again = promise_row_of(id);
+  if (again >= 0 && promise_table.hot.ptr[again].state == STATE_PENDING) {
+    promise_table.hot.ptr[again].state = STATE_CANCELLED;
+    promise_wake((size_t)again);
+  }
+}
+
 void promise_request_cancel(MsPromise id) {
   ptrdiff_t found = promise_row_of(id);
   if (found < 0) return;
@@ -18,15 +35,8 @@ void promise_request_cancel(MsPromise id) {
   Cold *cold = &promise_table.cold.ptr[row];
   if ((hot->flags & FLAG_QUEUED) != 0) {
     if (promise_claim_queued(row)) {
-      hot->flags &= (uint16_t)~FLAG_DEFERRED;
-      MsObj *const closure = cold->closure;
-      cold->closure = NULL;
-      if (closure != NULL) msrt_obj_drop(closure);
-      const ptrdiff_t again = promise_row_of(id);
-      if (again >= 0 && promise_table.hot.ptr[again].state == STATE_PENDING) {
-        promise_table.hot.ptr[again].state = STATE_CANCELLED;
-        promise_wake((size_t)again);
-      }
+      pend_drop_closure(hot, cold);
+      pend_cancelled(id);
       return;
     }
     hot = &promise_table.hot.ptr[row];
@@ -69,20 +79,11 @@ void promise_stop(MsPromise id) {
     promise_request_cancel(id);
     return;
   }
-  if ((hot->flags & FLAG_DEFERRED) != 0) {
-    hot->flags &= (uint16_t)~FLAG_DEFERRED;
-    MsObj *const closure = cold->closure;
-    cold->closure = NULL;
-    msrt_obj_drop(closure);
-  }
+  if ((hot->flags & FLAG_DEFERRED) != 0) pend_drop_closure(hot, cold);
   MsPromiseRetry retry = cold->retry;
   cold->retry = NULL;
   if (retry != NULL) (void)retry(id, cold->retry_state, MS_WAIT_CANCELLED);
-  const ptrdiff_t again = promise_row_of(id);
-  if (again >= 0 && promise_table.hot.ptr[again].state == STATE_PENDING) {
-    promise_table.hot.ptr[again].state = STATE_CANCELLED;
-    promise_wake((size_t)again);
-  }
+  pend_cancelled(id);
 }
 
 void ms_promise_cancel(MsPromise id) {
@@ -156,12 +157,7 @@ bool ms_promise_end(MsPromise id) {
     cold->cancel = 0;
   }
   if ((hot->flags & FLAG_QUEUED) != 0) (void)promise_claim_queued((size_t)found);
-  if ((hot->flags & FLAG_DEFERRED) != 0) {
-    hot->flags &= (uint16_t)~FLAG_DEFERRED;
-    MsObj *const closure = cold->closure;
-    cold->closure = NULL;
-    msrt_obj_drop(closure);
-  }
+  if ((hot->flags & FLAG_DEFERRED) != 0) pend_drop_closure(hot, cold);
   if (hot->state == STATE_PENDING && cold->retry != NULL) {
     MsPromiseRetry retry = cold->retry;
     cold->retry = NULL;
@@ -307,12 +303,6 @@ struct PremAsk {
   uint64_t token;
 };
 
-static void prem_shielded_park(uint64_t token) {
-  ms_shield_enter();
-  for (uint32_t result = 1; result != 0 && result != MS_WAIT_FAILED;) result = ms_token_park(token, -1);
-  ms_shield_exit();
-}
-
 static bool prem_ask_owner(PremAsk *ask) {
   const uint32_t owner = (uint32_t)((uint64_t)ask->id >> ISOLATE_SHIFT);
   ask->token = ms_token_new(MS_TOKEN_REMOTE);
@@ -324,7 +314,7 @@ static bool prem_ask_owner(PremAsk *ask) {
     ms_token_free(ask->token);
     return false;
   }
-  prem_shielded_park(ask->token);
+  ms_token_park_shielded(ask->token);
   ms_token_free(ask->token);
   return true;
 }

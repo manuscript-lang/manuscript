@@ -15,7 +15,6 @@ void *msrt_alloc(size_t size);
 void *msrt_realloc(void *block, size_t size);
 void msrt_free(void *block);
 void msrt_ops_add(int64_t count);
-int64_t ms_core_operations(void);
 
 #ifdef MS_STATS
 bool ms_stats_park(void);

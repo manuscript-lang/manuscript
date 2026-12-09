@@ -13,12 +13,7 @@
 #include "runtime/core/fault.h"
 #include "runtime/std/shape_text.h"
 
-MsObj *msstd_big_wrap(void *bn);
 void msrt_bigint_to_string(const MsObj *a, MsString *out);
-uint64_t msstd_bigint_hash(const MsObj *a);
-void msstd_decimal_make(uint64_t lo, int64_t hi, int64_t exp, MsDecimal *out);
-void msstd_decimal_from_int(int64_t n, MsDecimal *out);
-void msstd_decimal_from_uint(int64_t n, MsDecimal *out);
 #define TO_DEC(n, f)                                   \
   void msrt_##n##_to_decimal(int64_t v, MsDecimal *o); \
   void msrt_##n##_to_decimal(int64_t v, MsDecimal *o) { f(v, o); }

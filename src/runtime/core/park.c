@@ -636,6 +636,26 @@ void ms_token_free(uint64_t id) {
     ms_index_list_push(&sched->free_tokens, (uint32_t)((id & 0xffffffffu) - 1));
 }
 
+void ms_token_park_shielded(uint64_t id) {
+  ms_shield_enter();
+  for (uint32_t result = 1; result != 0 && result != MS_WAIT_FAILED;) result = ms_token_park(id, -1);
+  ms_shield_exit();
+}
+
+uint64_t ms_wake_slot_arm(_Atomic(uint64_t) *slot) {
+  const uint64_t token = ms_token_new(MS_TOKEN_REMOTE);
+  atomic_store(slot, token);
+  return token;
+}
+void ms_wake_slot_wake(_Atomic(uint64_t) *slot) {
+  const uint64_t token = atomic_exchange(slot, 0);
+  if (token != 0) ms_token_post_remote(token);
+}
+void ms_wake_slot_disarm(_Atomic(uint64_t) *slot, uint64_t token) {
+  atomic_store(slot, 0);
+  ms_token_free(token);
+}
+
 void ms_token_free_all(MsSched *sched) {
   ms_token_list_free(&sched->tokens);
   ms_index_list_free(&sched->free_tokens);

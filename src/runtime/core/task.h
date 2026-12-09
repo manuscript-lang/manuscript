@@ -119,8 +119,15 @@ uint64_t ms_token_new(uint32_t flags);
  * for a post), or MS_WAIT_FAILED for a token that is gone or already has a waiter. */
 uint32_t ms_token_park_at(uint64_t id, int64_t at_ns);
 uint32_t ms_token_park(uint64_t id, int64_t timeout_ns);
+/* Parks shielded from cancellation until the token is posted (or gone). */
+void ms_token_park_shielded(uint64_t id);
 void ms_token_post(uint64_t id);
 void ms_token_free(uint64_t id);
+/* A wake slot holds the token one task parks on while any thread may wake it. Arm it before checking what the wake
+ * reports: a wake between the check and the park is kept by the token. Disarm after the park. */
+uint64_t ms_wake_slot_arm(_Atomic(uint64_t) *slot);
+void ms_wake_slot_wake(_Atomic(uint64_t) *slot);
+void ms_wake_slot_disarm(_Atomic(uint64_t) *slot, uint64_t token);
 
 /* ---- exported task ABI ---- */
 

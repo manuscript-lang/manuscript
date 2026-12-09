@@ -28,20 +28,7 @@
 
 typedef int32_t (*MsIpParseCb)(const uint8_t *ptr, int64_t len, void *out18);
 typedef int32_t (*MsIpTextCb)(const uint8_t *raw18, void *out64);
-MsObj *msstd_net_ip_new(const MsBytes *raw);
-void msstd_net_ip_bytes(const MsObj *o, MsBytes *out);
-void ms_net_tls_ctx_setup(void *ssl_ctx, uint8_t server);
-int32_t ms_net_tls_ctx_add_chain(void *ssl_ctx, void *x509);
-int32_t ms_net_tls_ctx_system_roots(void *ssl_ctx);
-void *ms_net_tls_ctx_wrap(void *ssl_ctx, uint8_t has_alpn, uint8_t server, const uint8_t *alpn, int64_t alpn_len);
-uint8_t ms_net_ssl_verified(const void *ssl);
-void *ms_net_conn_ssl(const MsObj *h);
-void ms_net_listener_set_tls(const MsObj *listener, void *ctx);
 typedef struct MsHttpMutex MsHttpMutex;
-MsHttpMutex *ms_http_mutex_new(void);
-void ms_http_mutex_free(MsHttpMutex *m);
-void ms_http_mutex_lock(MsHttpMutex *m);
-void ms_http_mutex_unlock(MsHttpMutex *m);
 
 typedef struct NetAddrCell {
   MsObj header;
@@ -225,9 +212,7 @@ void ms_net_run_sync(MsNetOp *op) {
     op->token = ms_token_new(MS_TOKEN_REMOTE);
     if (op->token != 0) {
       enqueue(op);
-      ms_shield_enter();
-      for (uint32_t r = 1; r != 0 && r != MS_WAIT_FAILED;) r = ms_token_park(op->token, -1);
-      ms_shield_exit();
+      ms_token_park_shielded(op->token);
       op_unref(op);
       return;
     }

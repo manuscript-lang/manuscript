@@ -103,11 +103,16 @@ static inline bool ms_fs_limit(uint8_t present, int64_t value, int64_t *out) {
   *out = present == 0 ? MS_FS_UNLIMITED : value;
   return present == 0 || value >= 0;
 }
+/* One blocking read or write of up to `size` bytes at `at` (-1: the current offset), retried when a signal cuts
+ * it short: the byte count, or a libuv error. */
 static inline int64_t xfer_sync(uv_file fd, uint8_t *bytes, size_t size, bool wr, int64_t at) {
   const uv_buf_t buf = uv_buf_init((char *)bytes, (unsigned)(size > (size_t)INT_MAX ? (size_t)INT_MAX : size));
-  uv_fs_t r;
-  return (int64_t)uv_done(
-      &r, (int)(wr ? uv_fs_write(NULL, &r, fd, &buf, 1, at, NULL) : uv_fs_read(NULL, &r, fd, &buf, 1, at, NULL)));
+  int64_t n = 0;
+  do {
+    uv_fs_t r;
+    n = uv_done(&r, (int)(wr ? uv_fs_write(NULL, &r, fd, &buf, 1, at, NULL) : uv_fs_read(NULL, &r, fd, &buf, 1, at, NULL)));
+  } while (n == UV_EINTR);
+  return n;
 }
 static inline void fill_stat_raw(MsFsStatRaw *out, const uv_stat_t *st) {
   *out = (MsFsStatRaw){(int64_t)st->st_size,
