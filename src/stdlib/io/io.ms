@@ -249,10 +249,11 @@ fn var DescriptorSource.next() Bytes?! {
 		if kind == 1 { return ok(null) }
 		if kind == 3 { return error(Error(err, kind: "EIO")) }
 
-		p := msrt_fd_wait(self.id, 1)
-		code := msrt_promise_wait(p, -1)
-		msrt_promise_drop(p)
-		if code != 0 { return error(Error("stream: read timed out", kind: "ETIMEDOUT")) }
+		waited := adopt[Int](msrt_fd_wait(self.id, 1)).wait()
+		if waited.is_error() {
+			return error(Error("stream: read timed out", kind: "ETIMEDOUT"))
+		}
+		if waited.get() == 0 { return ok(null) }
 	}
 }
 
@@ -311,7 +312,8 @@ fn flush_sink_pending(var s DescriptorSink) Void! {
 	while s.out_start < s.out.length() {
 		if drain_sink_now(s) { break }
 
-		void adopt[Int](msrt_fd_wait(s.id, 2)).wait()?
+		bits := adopt[Int](msrt_fd_wait(s.id, 2)).wait()?
+		if bits == 0 { break }
 	}
 
 	if not s.err.is_empty() { return error(Error(s.err.clone(), kind: "EIO")) }

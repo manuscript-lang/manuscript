@@ -64,11 +64,11 @@ static atomic_uintptr_t g_ip_cbs[4];
 static const MsObjectCodec *object_codec(const char *name);
 int32_t msstd_net_codecs_ready(void) { return atomic_load_explicit(&g_ip_cbs[0], memory_order_acquire) != 0 ? 1 : 0; }
 void msstd_net_set_ip_codecs(MsIpParseCb pi, MsIpParseCb pc, MsIpTextCb ti, MsIpTextCb tc) {
-  ms_shape_set_object_codec(object_codec);
   atomic_store_explicit(&g_ip_cbs[1], (uintptr_t)pc, memory_order_relaxed);
   atomic_store_explicit(&g_ip_cbs[2], (uintptr_t)ti, memory_order_relaxed);
   atomic_store_explicit(&g_ip_cbs[3], (uintptr_t)tc, memory_order_relaxed);
   atomic_store_explicit(&g_ip_cbs[0], (uintptr_t)pi, memory_order_release);
+  ms_shape_set_object_codec(object_codec);
 }
 static uint8_t codec_dec(size_t slot, const MsString *text, MsObj **out) {
   if (atomic_load_explicit(&g_ip_cbs[0], memory_order_acquire) == 0) return MS_STATUS_INVALID_INPUT;
