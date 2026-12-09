@@ -82,6 +82,17 @@ fn Array[T, N].view() ListView[T]             // borrowed view, length forgotten
 
 **Large arrays.** Frames follow the existing large-frame rule (`tests/lang/misc/stack-growth-large-frames.ms`); no new cap.
 
+## Stage 2 design: owned elements (inline, no heap)
+
+Verified (`7c750833`+): MIR records are flat by-value aggregates with drop glue generated once in `mir_glue.c` (`design/wiki/compiler/whether-a-type-needs-a-drop-is-decided-once-in-mir.md`). Allowing `Array[String, 2]` today fails in lowering with `Ptr.set needs a C value or C struct` (`lower_c.c` `c_store_val`) because arrays are C-layout byte blocks.
+
+- **Representation.** An array whose element is not a C value lowers to a non-C `MirTypeDef` of `N` uniform fields `e`, in MIR layout (`lower_types.c`, `lower_record`). An array of C values keeps its C layout, so FFI is unchanged. Drop, copy and move glue come from the existing record machinery; no new MIR kind and no change in the backends.
+- **Read `a[i]`.** Bounds-check, take the array's storage address, `PtrAdd` by `i * stride` (`mir_type_mem` of the element), load. The result is a borrow of the owner's element, like `List` index; nothing is copied or dropped.
+- **Write `a[i] = v`.** Bounds-check, load the old element, store the moved-in `v`, then drop the old element with the element's drop glue. It works on the owner's storage, never a rebuilt aggregate, so unchanged elements are not copied.
+- **Drop.** Glue over `N` fields is a loop for uniform fields, not `N` unrolled drops (`mir_glue.c` field walk at the record glue). This is needed before large `N` is usable.
+- **Checker.** `a[i]` is a part-of read like `List`; moving one element out is rejected with "use take(i, replacement)".
+- **Risks.** The ownership pass (`mir_elab.c`) and verifier must see element stores as drop-old-then-move-in. The `ownership-counts` and `leak_check` fixtures are the gate.
+
 ## Components touched
 
 | Component | Change | Test |
