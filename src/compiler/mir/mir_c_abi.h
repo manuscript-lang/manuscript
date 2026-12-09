@@ -17,6 +17,19 @@ MirCAbi mir_c_abi_host(void);
  * arm64 (whose fixed arguments otherwise follow AAPCS64, so mir_c_abi_host does not say it). */
 bool mir_c_abi_variadic_floats_in_ints(void);
 
+/* How a back end that places arguments itself (Cranelift) passes one scalar argument of a C variadic call after the
+ * declared parameters. The value is already promoted (lower_extern.c): an int or wider, or a double. A back end that
+ * lets the compiler library do it (LLVM's `...` call) needs none of this. */
+typedef enum MirCVarKind {
+  MIR_CVAR_SCALAR,     /* in its own register type */
+  MIR_CVAR_SEXT64,     /* widened to 64 bits (Apple arm64 gives every variadic argument an 8-byte stack slot) */
+  MIR_CVAR_ZEXT64,
+  MIR_CVAR_FLOAT_BITS, /* the double's bits in an integer register (Windows) */
+} MirCVarKind;
+MirCVarKind mir_c_vararg_kind(MirCAbi abi, MirLeaf leaf);
+/* Apple arm64 passes every variadic argument on the stack: a caller fills the 8 integer and 8 float registers first. */
+bool mir_c_vararg_stack_only(MirCAbi abi);
+
 /* The C layout of the leaves of `ty`: each field at its natural alignment in declaration order, a nested struct
  * aligned and padded as a whole. `offsets` receives one offset per leaf of `ty` (mir_leaves). */
 MirMemLayout mir_c_layout(MirLayouts *layouts, MirTy ty, uint32_t *offsets);

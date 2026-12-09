@@ -9,45 +9,23 @@
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "variadic argument has type Int16, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)",
+        "message": "variadic argument has type Bool, which C does not pass through `...`; use a number (Int8 to Int64, UInt8 to UInt64, Float32, Float64) or a Ptr/ConstPtr",
         "position": {
           "file": "c-varargs-checks.ms",
-          "line": 14,
+          "line": 12,
           "column": 22,
-          "offset": 303
+          "offset": 268
         }
       },
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "variadic argument has type Bool, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)",
+        "message": "variadic argument has type String, which C does not pass through `...`; use a number (Int8 to Int64, UInt8 to UInt64, Float32, Float64) or a Ptr/ConstPtr",
         "position": {
           "file": "c-varargs-checks.ms",
-          "line": 15,
+          "line": 13,
           "column": 22,
-          "offset": 328
-        }
-      },
-      {
-        "code": "MS3000",
-        "phase": "type",
-        "message": "variadic argument has type Float32, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)",
-        "position": {
-          "file": "c-varargs-checks.ms",
-          "line": 16,
-          "column": 22,
-          "offset": 352
-        }
-      },
-      {
-        "code": "MS3000",
-        "phase": "type",
-        "message": "variadic argument has type String, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)",
-        "position": {
-          "file": "c-varargs-checks.ms",
-          "line": 17,
-          "column": 22,
-          "offset": 378
+          "offset": 292
         }
       },
       {
@@ -56,16 +34,16 @@
         "message": "missing argument fmt: ConstPtr[UInt8] in call to printf; add 'fmt: <ConstPtr[UInt8]>'",
         "position": {
           "file": "c-varargs-checks.ms",
-          "line": 21,
+          "line": 17,
           "column": 10,
-          "offset": 413
+          "offset": 327
         }
       }
     ],
     "text": {
       "exit_code": 1,
       "stdout": "",
-      "stderr": "<DIR>/c-varargs-checks.ms:14:22: type: variadic argument has type Int16, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)\n    |\n 14 |     void printf(fmt, small)\n    |                      ^\n<DIR>/c-varargs-checks.ms:15:22: type: variadic argument has type Bool, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)\n    |\n 15 |     void printf(fmt, flag)\n    |                      ^\n<DIR>/c-varargs-checks.ms:16:22: type: variadic argument has type Float32, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)\n    |\n 16 |     void printf(fmt, single)\n    |                      ^\n<DIR>/c-varargs-checks.ms:17:22: type: variadic argument has type String, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)\n    |\n 17 |     void printf(fmt, text)\n    |                      ^\n<DIR>/c-varargs-checks.ms:21:10: type: missing argument fmt: ConstPtr[UInt8] in call to printf; add 'fmt: <ConstPtr[UInt8]>'\n    |\n 21 |     void printf()\n    |          ^\n5 errors; fix them and re-run\n"
+      "stderr": "<DIR>/c-varargs-checks.ms:12:22: type: variadic argument has type Bool, which C does not pass through `...`; use a number (Int8 to Int64, UInt8 to UInt64, Float32, Float64) or a Ptr/ConstPtr\n    |\n 12 |     void printf(fmt, flag)\n    |                      ^\n<DIR>/c-varargs-checks.ms:13:22: type: variadic argument has type String, which C does not pass through `...`; use a number (Int8 to Int64, UInt8 to UInt64, Float32, Float64) or a Ptr/ConstPtr\n    |\n 13 |     void printf(fmt, text)\n    |                      ^\n<DIR>/c-varargs-checks.ms:17:10: type: missing argument fmt: ConstPtr[UInt8] in call to printf; add 'fmt: <ConstPtr[UInt8]>'\n    |\n 17 |     void printf()\n    |          ^\n3 errors; fix them and re-run\n"
     }
   }
 }

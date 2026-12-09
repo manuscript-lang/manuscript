@@ -502,6 +502,16 @@ const MsExpr *body_c_ptr_arg_root(const Body *body, MsRef ref, const MsExpr *exp
 
 bool body_is_c_memory(const Body *body, MsTy ty) { return is_c_module_type(body, ty, "CMemory"); }
 
+/* The numbers C accepts through `...`; narrower ones are promoted at lowering (lower_extern.c). */
+static bool is_c_vararg_number(MsBuiltin b) {
+  switch (b) {
+    case MS_BUILTIN_Int: case MS_BUILTIN_Int8: case MS_BUILTIN_Int16: case MS_BUILTIN_Int32: case MS_BUILTIN_Int64:
+    case MS_BUILTIN_UInt8: case MS_BUILTIN_UInt16: case MS_BUILTIN_UInt32: case MS_BUILTIN_UInt64:
+    case MS_BUILTIN_Float: case MS_BUILTIN_Float32: case MS_BUILTIN_Float64: return true;
+    default: return false;
+  }
+}
+
 void body_extend_variadic(Body *body, const MsExpr *call, Target *target) {
   if (target->ref.kind != MS_REF_NATIVE) return;
   const MsSymbol *sym = symbol_for_decl(body, target->ref.decl);
@@ -526,12 +536,10 @@ void body_extend_variadic(Body *body, const MsExpr *call, Target *target) {
                          "this variadic argument has no C type; give it one with a typed local, e.g. `x CInt := 1`, and pass that");
       }
       const MsBuiltin b = ms_ty_builtin(types, ty);
-      const bool v_ok = body_is_raw_ptr(types, ty) || is_nullable_ptr(types, ty) || b == MS_BUILTIN_Int ||
-                        b == MS_BUILTIN_Int32 || b == MS_BUILTIN_Int64 || b == MS_BUILTIN_UInt32 ||
-                        b == MS_BUILTIN_UInt64 || b == MS_BUILTIN_Float || b == MS_BUILTIN_Float64;
+      const bool v_ok = body_is_raw_ptr(types, ty) || is_nullable_ptr(types, ty) || is_c_vararg_number(b);
       if (ty != MS_TY_NONE && !ms_ty_is_invalid(types, ty) && !v_ok) {
         ms_check_reportf(body->program, body->module, arg->value->pos, MS_CHECK_TYPE,
-                         "variadic argument has type %T, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)", ty);
+                         "variadic argument has type %T, which C does not pass through `...`; use a number (Int8 to Int64, UInt8 to UInt64, Float32, Float64) or a Ptr/ConstPtr", ty);
       }
     }
     ms_ty_param_list_push(&params, (MsTyParam){.name = ms_names_intern(body->program->names, ms_span_of_text("_")),
