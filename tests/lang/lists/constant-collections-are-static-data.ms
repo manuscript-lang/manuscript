@@ -15,7 +15,10 @@ NESTED := {"a": {1: 2}, "b": {3: 4, 5: 6}}
 LISTED := [{1: 10}, {2: 20}]
 WIDE List[Int32] := [1, 2]
 NARROW := [1, 2]
-DUP := {1: 10, 1: 20}
+DUP := {1: 10, 2: 5, 1: 20}
+BITS := [LIMIT_BITS / 3, LIMIT_BITS % 4, LIMIT_BITS & 6, LIMIT_BITS | 8, LIMIT_BITS ^ 5, 1 << 4, -16 >> 2, -16 >>> 60, ~LIMIT_BITS, 1 << 70]
+LIMIT_BITS := 13
+SPLIT := [7.0 / 2.0]
 LIMIT := 7
 COMPUTED := [LIMIT * 2 + 1, -LIMIT, 3 - 10]
 SCALED := [1.5 * 2.0, 0.5 + 0.25]
@@ -36,6 +39,10 @@ fn main() Int {
 	print(f"{NESTED.get("b") or {}} {LISTED[1].get(2) or 0} {WIDE[1]} {NARROW[1]}\n")
 
 	print(f"{COMPUTED} {SCALED} {LABELS} {TABLE_OF_OPS.get("k7") or 0} {TABLE_OF_OPS.get("sum") or 0}\n")
+
+	var shift = 4
+	var rt = [LIMIT_BITS / 3, LIMIT_BITS % 4, LIMIT_BITS & 6, LIMIT_BITS | 8, LIMIT_BITS ^ 5, 1 << shift, -16 >> 2, -16 >>> (shift + 56), ~LIMIT_BITS, 1 << (shift + 66)]
+	print(f"{BITS == rt} {BITS} {SPLIT} {DUP.length()} {DUP.keys()}\n")
 
 	var names = NAMES.clone()
 	names.append("e")

@@ -46,17 +46,35 @@ static bool literal_bits(LowerFn *fn, const MsExpr *expr, MirTy ty, bool negate,
 
 static bool eval_number(LowerFn *fn, const MsExpr *expr, MirTy ty, uint64_t *bits);
 
-/* The value of a constant arithmetic expression on Int or Float: literals, names of constants, `+`, unary `-`
- * and `+`, and `+ - *` that do not overflow. Anything the runtime would fault on or round in a way the
- * compiler does not reproduce is left to the run-time evaluation. */
+/* One Int operation as the run time does it (MOP_*Chk, shifts in lower_native.c). False where the run time faults
+ * (overflow, division by zero, a negative shift count): that fault belongs to the use, so it is not folded. */
+static bool int_binary(int op, int64_t x, int64_t y, int64_t *out) {
+  switch (op) {
+  case MS_B_ADD: return !__builtin_add_overflow(x, y, out);
+  case MS_B_SUB: return !__builtin_sub_overflow(x, y, out);
+  case MS_B_MUL: return !__builtin_mul_overflow(x, y, out);
+  case MS_B_DIV: if (y == 0 || (x == INT64_MIN && y == -1)) return false; *out = x / y; return true;
+  case MS_B_REM: if (y == 0) return false; *out = y == -1 ? 0 : x % y; return true;
+  case MS_B_BITAND: *out = x & y; return true;
+  case MS_B_BITOR: *out = x | y; return true;
+  case MS_B_BITXOR: *out = x ^ y; return true;
+  case MS_B_SHL: if (y < 0) return false; *out = y > 63 ? 0 : (int64_t)((uint64_t)x << y); return true;
+  case MS_B_SHR: if (y < 0) return false; *out = x >> (y > 63 ? 63 : y); return true;
+  case MS_B_USHR: if (y < 0) return false; *out = y > 63 ? 0 : (int64_t)((uint64_t)x >> y); return true;
+  default: return false;
+  }
+}
+
+/* The value of a constant arithmetic expression on Int or Float: literals, names of constants, unary `-` `+`
+ * (`~` on Int), and the binary operators of int_binary (`+ - * /` on Float, IEEE as at run time). */
 static bool eval_operator(LowerFn *fn, const MsExpr *expr, MirTy ty, uint64_t *bits) {
   const bool unary = expr->kind == MS_E_UNARY;
-  if (unary && expr->op != MS_U_NEG && expr->op != MS_U_PLUS) return false;
-  if (!unary && expr->op != MS_B_ADD && expr->op != MS_B_SUB && expr->op != MS_B_MUL) return false;
+  if (unary && expr->op != MS_U_NEG && expr->op != MS_U_PLUS && !(expr->op == MS_U_BITNOT && ty == MIR_INT)) return false;
   uint64_t left = 0, right = 0;
   if (!eval_number(fn, expr->u.bin.left, ty, &left)) return false;
   if (unary) {
     if (expr->op == MS_U_PLUS) { *bits = left; return true; }
+    if (expr->op == MS_U_BITNOT) { *bits = ~left; return true; }
     if (ty == MIR_INT) return !__builtin_sub_overflow((int64_t)0, (int64_t)left, (int64_t *)bits);
     double d = 0;
     __builtin_memcpy(&d, &left, sizeof d);
@@ -65,16 +83,12 @@ static bool eval_operator(LowerFn *fn, const MsExpr *expr, MirTy ty, uint64_t *b
     return true;
   }
   if (!eval_number(fn, expr->u.bin.right, ty, &right)) return false;
-  if (ty == MIR_INT) {
-    int64_t *out = (int64_t *)bits;
-    return expr->op == MS_B_ADD ? !__builtin_add_overflow((int64_t)left, (int64_t)right, out)
-         : expr->op == MS_B_SUB ? !__builtin_sub_overflow((int64_t)left, (int64_t)right, out)
-                                : !__builtin_mul_overflow((int64_t)left, (int64_t)right, out);
-  }
+  if (ty == MIR_INT) return int_binary(expr->op, (int64_t)left, (int64_t)right, (int64_t *)bits);
+  if (expr->op != MS_B_ADD && expr->op != MS_B_SUB && expr->op != MS_B_MUL && expr->op != MS_B_DIV) return false;
   double a = 0, b = 0;
   __builtin_memcpy(&a, &left, sizeof a);
   __builtin_memcpy(&b, &right, sizeof b);
-  const double r = expr->op == MS_B_ADD ? a + b : expr->op == MS_B_SUB ? a - b : a * b;
+  const double r = expr->op == MS_B_ADD ? a + b : expr->op == MS_B_SUB ? a - b : expr->op == MS_B_MUL ? a * b : a / b;
   __builtin_memcpy(bits, &r, sizeof r);
   return true;
 }
@@ -135,20 +149,36 @@ static bool encode_text(LowerFn *fn, const MsExpr *expr, ConstRecipe *out) {
   return ok;
 }
 
-/* Keys of a constant map are Int or String, whose hashes the data stage computes. A repeated key is not
- * encoded: the map built at run time decides which entry wins. */
+/* Keys of a constant map are Int or String, whose hashes the data stage computes. A repeated key keeps its first
+ * position with its last value, as inserting into a map at run time does. */
 static bool encode_map(LowerFn *fn, const MsExpr *expr, const MirTyData *map, ConstRecipe *out) {
   const MirTy key_ty = map->args[0], value_ty = map->args[1];
   if (key_ty != MIR_INT && key_ty != MIR_STR) return false;
-  push(out, expr->u.map.len);
-  size_t *key_at = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, size_t, (size_t)expr->u.map.len + 1);
-  for (uint32_t i = 0; i < expr->u.map.len; i++) {
+  const uint32_t count = expr->u.map.len;
+  ConstRecipe *keys = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, ConstRecipe, (size_t)count + 1);
+  ConstRecipe *values = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, ConstRecipe, (size_t)count + 1);
+  uint32_t distinct = 0;
+  bool ok = true;
+  for (uint32_t i = 0; ok && i < count; i++) {
     const MsMapEntry *entry = &expr->u.map.ptr[i];
-    key_at[i] = out->words.len;
-    if (entry->value == NULL || !encode(fn, entry->key, key_ty, out) || !encode(fn, entry->value, value_ty, out)) return false;
-    for (uint32_t before = 0; before < i; before++) if (out->words.ptr[key_at[before]] == out->words.ptr[key_at[i]]) return false;
+    ConstRecipe key = {0}, value = {0};
+    ok = entry->value != NULL && encode(fn, entry->key, key_ty, &key) && encode(fn, entry->value, value_ty, &value);
+    uint32_t at = 0;
+    while (ok && at < distinct && keys[at].words.ptr[0] != key.words.ptr[0]) at++;
+    if (!ok) { mir_int64list_free(&key.words); mir_int64list_free(&value.words); continue; }
+    if (at == distinct) { keys[distinct] = key; values[distinct++] = value; continue; }
+    mir_int64list_free(&key.words);
+    mir_int64list_free(&values[at].words);
+    values[at] = value;
   }
-  return true;
+  if (ok) push(out, distinct);
+  for (uint32_t i = 0; i < distinct; i++) {
+    for (size_t w = 0; ok && w < keys[i].words.len; w++) push(out, keys[i].words.ptr[w]);
+    for (size_t w = 0; ok && w < values[i].words.len; w++) push(out, values[i].words.ptr[w]);
+    mir_int64list_free(&keys[i].words);
+    mir_int64list_free(&values[i].words);
+  }
+  return ok;
 }
 
 static bool encode(LowerFn *fn, const MsExpr *expr, MirTy ty, ConstRecipe *out) {
