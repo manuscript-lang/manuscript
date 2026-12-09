@@ -83,7 +83,7 @@ static void own_vars(LowerFn *fn, uint32_t scope) {
     const LowerOwnedVar *e = &fn->owned_vars[at - 1];
     if (e->scope != scope || e->released || e->pinned != MIR_NONE) continue;
     const MirValue v = mir_b_use_var(&fn->b, e->var);
-    if (e->moved == 0 && !e->leaves) fn_own(fn, scope, v);
+    if (e->moved == 0 && (!e->leaves || fn_val_kind(fn, v) == MK_OPT)) fn_own(fn, scope, v);
     else mir_b_disown(&fn->b, v);
   }
 }
@@ -96,6 +96,8 @@ static void settle_moved_vars(LowerFn *fn, uint32_t scope, uint32_t closes_seq, 
     MirValue val = mir_b_use_var(&fn->b, e->var);
     MsTy checked = e->checked;
     MirBlock join = 0;
+    /* An optional no part left is owned whole (own_vars): testing it here would read a value a move may have taken. */
+    if (e->moved == 0 && fn_val_kind(fn, val) == MK_OPT) continue;
     if (fn_val_kind(fn, val) == MK_OPT) {
       const MirBlock present = mir_b_new_block(&fn->b), absent = mir_b_new_block(&fn->b);
       join = mir_b_new_block(&fn->b);

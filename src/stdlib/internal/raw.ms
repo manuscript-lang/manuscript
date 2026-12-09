@@ -26,6 +26,15 @@ export fn raw_take[T](slot Ptr[T]) T { ... }
 // ms: effect ffi
 export fn raw_put[T](slot Ptr[T], move value T) Void { ... }
 
+// Reads the bytes of `whole` as a `P`. Both types take the same bytes and `P` owns
+// nothing: `whole` still owns what the copy points at.
+// ms: effect ffi
+export fn raw_parts[C, P](whole C) P { ... }
+
+// Writes `parts` over the bytes of `whole`. Nothing `whole` held is dropped.
+// ms: effect ffi
+export fn raw_set_parts[C, P](var whole C, parts P) Void { ... }
+
 // Returns `index` when `index < length`, and faults like an out-of-range list
 // index otherwise.
 export fn raw_index(index, length UInt) UInt { ... }

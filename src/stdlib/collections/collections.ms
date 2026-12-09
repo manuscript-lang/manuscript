@@ -1,4 +1,19 @@
-import panic from "@std/core.ms"
+import (
+	Ptr from "@std/c.ms",
+	panic from "@std/core.ms",
+
+	list_parts_reserve,
+	list_parts_shift,
+	ListParts from "@std/internal/list_edit.ms",
+	raw_at,
+	raw_parts,
+	raw_put,
+	raw_set_parts,
+	raw_take from "@std/internal/raw.ms",
+)
+
+// Posts the fault of an index outside a list; the call does not come back.
+extern fn msrt_post_list_index(op Int, index, length UInt) Never
 
 /*
 An ordered mutable collection with indexing, iteration and transformations.
@@ -35,32 +50,100 @@ fn List[T].is_empty() Bool { ... }
 
 // Inserts `value` at index 0 in place, shifting existing elements one position
 // later.
-fn var List[T].prepend(move value T) Void { ... }
+// ms: allow_effect ffi
+fn var List[T].prepend(move value T) Void {
+	self.insert(0, value)
+}
 
 // Inserts `value` before `index` in place. Requires 0 <= index <= length(). An index
 // of length() appends; any other index faults.
-fn var List[T].insert(index UInt, move value T) Void { ... }
+// ms: allow_effect ffi
+fn var List[T].insert(index UInt, move value T) Void {
+	var parts = raw_parts[List[T], ListParts[T]](self)
+
+	if index > parts.len { msrt_post_list_index(0, index, parts.len) }
+
+	list_parts_reserve[T](parts, 1)
+	list_parts_shift[T](
+		raw_at[T](parts.ptr, index + 1), raw_at[T](parts.ptr, index), parts.len - index
+	)
+	raw_put[T](raw_at[T](parts.ptr, index), value)
+	parts.len += 1
+	raw_set_parts[List[T], ListParts[T]](self, parts)
+}
 
 // Removes and returns the last element in place, or `null` for an empty list.
-fn var List[T].pop() T? { ... }
+// ms: allow_effect ffi
+fn var List[T].pop() T? {
+	var parts = raw_parts[List[T], ListParts[T]](self)
+	if parts.len == 0 { return null }
+
+	parts.len -= 1
+	raw_set_parts[List[T], ListParts[T]](self, parts)
+	return raw_take[T](raw_at[T](parts.ptr, parts.len))
+}
 
 // Replaces an element in place. An index outside 0 <= index < length() faults.
-fn var List[T].set(index UInt, move value T) Void { ... }
+// ms: allow_effect ffi
+fn var List[T].set(index UInt, move value T) Void {
+	parts := raw_parts[List[T], ListParts[T]](self)
+
+	if index >= parts.len { msrt_post_list_index(2, index, parts.len) }
+
+	slot := raw_at[T](parts.ptr, index)
+	old := raw_take[T](slot)
+	raw_put[T](slot, value)
+}
 
 // Stores `value` at `index` in place and returns the element that was there. Both
 // move without copying. An index outside 0 <= index < length() faults.
-fn var List[T].replace(index UInt, move value T) T { ... }
+// ms: allow_effect ffi
+fn var List[T].replace(index UInt, move value T) T {
+	parts := raw_parts[List[T], ListParts[T]](self)
+	if index >= parts.len { msrt_post_list_index(4, index, parts.len) }
+
+	slot := raw_at[T](parts.ptr, index)
+	old := raw_take[T](slot)
+	raw_put[T](slot, value)
+	return old
+}
 
 // Exchanges the elements at `i` and `j` in place without copying them; equal indexes
 // change nothing. An index outside 0 <= index < length() faults.
-fn var List[T].swap(i, j UInt) Void { ... }
+// ms: allow_effect ffi
+fn var List[T].swap(i, j UInt) Void {
+	parts := raw_parts[List[T], ListParts[T]](self)
+
+	if i >= parts.len or j >= parts.len {
+		msrt_post_list_index(3, if i >= parts.len { i } else { j }, parts.len)
+	}
+
+	first := raw_at[T](parts.ptr, i)
+	second := raw_at[T](parts.ptr, j)
+	a := raw_take[T](first)
+	b := raw_take[T](second)
+	raw_put[T](first, b)
+	raw_put[T](second, a)
+}
 
 /*
 Removes the element at `index` in place. An index outside 0 <= index < length()
 faults.
 Later elements shift down. Values left in spare backing capacity are not cleared.
 */
-fn var List[T].remove(index UInt) Void { ... }
+// ms: allow_effect ffi
+fn var List[T].remove(index UInt) Void {
+	var parts = raw_parts[List[T], ListParts[T]](self)
+
+	if index >= parts.len { msrt_post_list_index(1, index, parts.len) }
+
+	gone := raw_take[T](raw_at[T](parts.ptr, index))
+	parts.len -= 1
+	list_parts_shift[T](
+		raw_at[T](parts.ptr, index), raw_at[T](parts.ptr, index + 1), parts.len - index
+	)
+	raw_set_parts[List[T], ListParts[T]](self, parts)
+}
 
 // Reverses this list in place.
 fn var List[T].reverse() Void {
@@ -207,7 +290,17 @@ fn var List[T].clear() Void {
 // Keeps the first `length` elements and drops the rest in place; the capacity stays.
 // A `length` at or above the current length changes nothing; a negative `length`
 // faults.
-fn var List[T].truncate(length UInt) Void { ... }
+// ms: allow_effect ffi
+fn var List[T].truncate(length UInt) Void {
+	var parts = raw_parts[List[T], ListParts[T]](self)
+
+	while parts.len > length {
+		parts.len -= 1
+		raw_set_parts[List[T], ListParts[T]](self, parts)
+
+		gone := raw_take[T](raw_at[T](parts.ptr, parts.len))
+	}
+}
 
 // Returns a new list of the zero-based indexes 0 through length() - 1.
 fn List[T].keys() List[UInt] {

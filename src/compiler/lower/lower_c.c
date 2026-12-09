@@ -187,21 +187,37 @@ bool fn_is_raw_function(LowerFn *fn, MsSymbolId id) {
 }
 
 /* @std/internal/raw.ms: each operation is one plain MIR op over a slot of `T` in MIR layout. */
-MirValue fn_raw_function(LowerFn *fn, MsSymbolId id, const MsCall *call, const MirValue *args, uint32_t argc) {
+MirValue fn_raw_function(LowerFn *fn, MsSymbolId id, const MsExpr *expr, const MsCall *call, const MirValue *args, uint32_t argc) {
   const MsSpan name = ms_names_span(fn->cx->program->names, fn->cx->program->symbols.ptr[id].name);
   if (ms_span_is_text(name, "raw_index") && argc == 2) {
     const MirValue checked = fn_checked_emit2(fn, MOP_BoundsChk, c_as_int(fn, args[0]), c_as_int(fn, args[1]), mir_imm_none(), MIR_INT);
     return mir_b_emit1(&fn->b, MOP_Conv, checked, mir_imm_none(), MIR_UINT64);
   }
+  MirLayouts layouts;
+  if ((ms_span_is_text(name, "raw_parts") || ms_span_is_text(name, "raw_set_parts")) && expr != NULL && call != NULL && call->type_arg_count == 2) {
+    /* The bytes of a value read as another type of the same size, and written back over the place they came from. */
+    const bool set = argc == 2;
+    const MirTy whole = fn_type(fn, call->type_args[0]), parts = fn_type(fn, call->type_args[1]);
+    mir_layouts_init(&layouts, fn->cx->module);
+    const bool same = mir_type_mem(&layouts, whole).size == mir_type_mem(&layouts, parts).size;
+    mir_layouts_free(&layouts);
+    if (!same || mir_needs_drop(fn->cx->module, parts)) return fn_fail_val(fn, "`%.*s` needs two types of one size, the second with nothing to drop", (int)name.len, (const char *)name.ptr);
+    const MirValue slot = mir_b_slot(&fn->b, set ? parts : whole);
+    mir_b_store(&fn->b, slot, args[set ? 1 : 0]);
+    if (!set) return mir_b_load(&fn->b, slot, parts);
+    const MsExpr *place = expr->u.call.args.ptr[0].value;
+    MirValue old = MIR_NONE;
+    if (!fn_take_place(fn, place, &old)) return MIR_NONE;
+    return fn_put_place(fn, place, mir_b_take(&fn->b, slot, whole)) ? mir_b_unit(&fn->b) : MIR_NONE;
+  }
   if (call == NULL || call->type_arg_count != 1) return fn_fail_val(fn, "`%.*s` needs its element type", (int)name.len, (const char *)name.ptr);
   const MirTy elem = fn_type(fn, call->type_args[0]);
-  if (ms_span_is_text(name, "raw_take") && argc == 1) return mir_b_take(&fn->b, args[0], elem);
+  if (ms_span_is_text(name, "raw_take") && argc == 1) { const MirValue taken = mir_b_take(&fn->b, args[0], elem); fn_own_if_drop(fn, taken); return taken; }
   if (ms_span_is_text(name, "raw_view") && argc == 1) return mir_b_load(&fn->b, args[0], elem);
   if (ms_span_is_text(name, "raw_put") && argc == 2) {
     /* The slot becomes the value's owner, as a list element's slot does. */
     return mir_b_store_or_put(&fn->b, args[0], args[1], mir_needs_drop(fn->cx->module, elem)), mir_b_unit(&fn->b);
   }
-  MirLayouts layouts;
   mir_layouts_init(&layouts, fn->cx->module);
   const int64_t bytes = (int64_t)mir_type_mem(&layouts, elem).size;
   mir_layouts_free(&layouts);

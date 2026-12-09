@@ -306,11 +306,18 @@ static bool lower_args(LowerFn *fn, const MsExpr *expr, const MsCall *call, MirV
     const bool is_wr = arg->source == MS_ARG_WRITTEN;
     const bool by_slot = is_wr && slots != NULL &&
                          (((arg->flags & MS_PARAM_VAR) != 0 && (index > 0 || call->callee.kind == MS_REF_FUNCTION || call->callee.kind == MS_REF_NATIVE)) || (index == 0 && receiver_var)) && *nslots < call->arg_count;
-    const uint32_t phase = by_slot ? 1 : (arg->source == MS_ARG_DEFAULT ? 2 : 0);
-    const MsExpr *written = (is_wr && (step < call->arg_count || phase == step / call->arg_count)) ? fn_written_arg(expr, arg->node.node) : NULL;
+    /* A changeable place is lent after the plain arguments are read; a temporary is made in written order. */
+    const MsExpr *named = is_wr ? fn_written_arg(expr, arg->node.node) : NULL;
+    const uint32_t phase = by_slot && named != NULL && fn_place_changeable(fn, named) ? 1 : (arg->source == MS_ARG_DEFAULT ? 2 : 0);
+    const MsExpr *written = step < call->arg_count || phase == step / call->arg_count ? named : NULL;
     if (step < call->arg_count && written != NULL &&
         (by_slot || (index == 0 && (call->callee.kind == MS_REF_METHOD || call->callee.kind == MS_REF_NATIVE)) || (arg->flags & MS_PARAM_VAR) != 0)) {
       fn_presolve_keys(fn, written);
+      /* A missing map entry on the way to a lent place faults here, before the arguments written after it run. */
+      const MsExpr *entry = fn_place_root(written, false, true);
+      MsExpr *ctr = NULL, *key = NULL;
+      MirValue found = MIR_NONE; MirTy ety = MIR_VOID;
+      if (by_slot && call->arg_count > 1 && ms_expr_index(entry, &ctr, &key) && !fn_is_list(fn, ctr)) (void)fn_place_address(fn, entry, &found, &ety);
     }
     if (phase != step / call->arg_count) continue;
     if (by_slot) {

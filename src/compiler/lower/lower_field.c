@@ -364,16 +364,6 @@ static void drop_and_store(LowerFn *fn, MirValue address, MirTy ty, MirValue val
 static bool set_element(LowerFn *fn, const MsExpr *container, const MsExpr *key, MirValue value) {
   MsTyTable *types = &fn->cx->program->types;
   const MsTy owner = fn_subst(fn, ms_facts_type(fn->facts, container->id));
-  if (fn_ty_data(fn, fn_type(fn, owner))->kind == MK_TYPE && !fn_c_array_info(fn, owner, NULL, NULL)) {
-    /* The type's own `fn var set(key K, move value V)` changes it in place. */
-    const uint32_t method = lower_named_method(fn->cx, owner, MS_HOOK_SET);
-    MirValue self = MIR_NONE; MirTy self_ty = MIR_VOID;
-    if (method == MIR_NONE || !fn_place_address(fn, container, &self, &self_ty)) return fn_fail(fn, "this type has no `set` to assign an element with");
-    const MirValue slot = fn_expr(fn, key, LW_BORROW);
-    if (slot == MIR_NONE) return false;
-    fn_unwind_site(fn, mir_b_call(&fn->b, method, (const MirValue[]){self, slot, value}, 3));
-    return true;
-  }
   const MirValue receiver = fn_expr(fn, container, LW_BORROW);
   const MirValue at = receiver == MIR_NONE ? MIR_NONE : fn_expr(fn, key, LW_BORROW);
   if (at == MIR_NONE) return false;
