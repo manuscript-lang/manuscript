@@ -2,7 +2,7 @@
 
 `T?` is a nullable: a plain `T` converts, `null` is absent, there is no `some(...)`. A nullable has no methods; test it with `x == null` / `x != null` (afterwards an immutable `x` reads as its payload, and a `x == null` test that returns leaves it present for the rest of the block), give a fallback with `x or d`, and turn it into a Result with `ok_or(x, Error("what"))`. `if v := x { ... }` unwraps a Result, not a nullable. Postfix `?` unwraps a Result or a nullable and leaves the function on error or absence (`return null`, or just return in a `Void` function), so `a?.field` is `(a?).field` and needs a nullable, `Void`, or Result return that matches the operand. `m.get(k) or d` is `m.get_or(k, d)`.
 
-`T!` is a `T` or an `Error`. The failure is always `Error`: no other type may follow the `!`, and there is no `Result[...]` spelling. Return `ok(value)` or `error(Error("what"))`; a `Void!` function may fall off the end. Error is a record: `Error("message", kind: "EINVAL")`; read `.message`.
+`T!` is a `T` or an `Error`. The failure is always `Error`: no other type may follow the `!`, and there is no `Result[...]` spelling. Return `ok(value)` or `error(Error("what"))`, never `Result.ok(..)`; a lone binding names its type, `r Int! := error(cause)`; a `Void!` function may fall off the end. Error is a record: `Error("message", kind: "EINVAL")`; read `.message`.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript

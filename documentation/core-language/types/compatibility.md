@@ -73,7 +73,7 @@ The checker rejects an expression whose type it cannot determine.
 
 A list whose independently typed elements disagree is rejected.
 
-Operators and `?` normally require operands to determine their own types first. The exception is [arithmetic over numeric literals](../basics/numbers-and-booleans.md#sized-numbers): it takes an expected sized numeric type, including the payload of an expected optional, without changing numeric kind or narrowing a named value.
+Operators and `?` normally require operands to determine their own types first, and `==` and `!=` need both operands to have one type (an optional also compares with its payload type). One exception is a list or map literal or a case of a generic enum beside `==` or `!=`: it takes the other operand's type, so `r == error(cause)` and `slot == Empty` need no annotation. The other is [arithmetic over numeric literals](../basics/numbers-and-booleans.md#sized-numbers): it takes an expected sized numeric type, including the payload of an expected optional, without changing numeric kind or narrowing a named value.
 
 <!-- manuscript-example: {"mode":"error","contains":"cannot infer","given":[]} -->
 ```manuscript

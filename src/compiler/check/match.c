@@ -117,7 +117,10 @@ static void check_alternative_arm(Body *body, ArmState *state, const MsArm *arm)
     state->wildcard = true;
     return;
   }
-  if (arm->path != NULL && arm->path->kind == MS_E_MEMBER && !qualifier_matches(body, arm->path->u.member.left, state->scrutinee)) {
+  if (arm->path != NULL && arm->path->kind == MS_E_MEMBER && ms_ty_is(types, state->scrutinee, MS_BUILTIN_Result)) {
+    ms_check_reportf(program, body->module, arm->pos, MS_CHECK_TYPE,
+                     "a result has no qualified cases; match it with bare ok(value) and error(cause) arms");
+  } else if (arm->path != NULL && arm->path->kind == MS_E_MEMBER && !qualifier_matches(body, arm->path->u.member.left, state->scrutinee)) {
     ms_check_reportf(program, body->module, arm->pos, MS_CHECK_TYPE,
                      ms_ty_is(types, state->scrutinee, MS_BUILTIN_Nullable)
                          ? "a nullable has no qualified cases; match its value with a bare name and its absence with null"

@@ -432,8 +432,9 @@ static bool operands_differ(const Body *body, MsBinaryOp op, MsTy left, MsTy rig
   const MsTyTable *types = &body->program->types;
   if (left == right) return false;
   if (is_simple(types, left) && is_simple(types, right)) return true;
-  if ((op == MS_B_EQ || op == MS_B_NE) && (ms_ty_unwrap_nullable(types, left) == right || ms_ty_unwrap_nullable(types, right) == left)) {
-    return false;
+  if (op == MS_B_EQ || op == MS_B_NE) {
+    return ms_ty_unwrap_nullable(types, left) != right && ms_ty_unwrap_nullable(types, right) != left &&
+           !ms_ty_is(types, left, MS_BUILTIN_Never) && !ms_ty_is(types, right, MS_BUILTIN_Never);
   }
   return odd_beside_simple(types, left, right) || odd_beside_simple(types, right, left);
 }
@@ -797,9 +798,13 @@ bool body_report_type_member(Body *body, MsPos pos, MsTy owner, MsName name, boo
   const MsDef *def = body_def(body, owner);
   const bool optional = ms_ty_is(types, owner, MS_BUILTIN_Nullable), contract = ms_ty_kind(types, owner) == MS_TY_CONTRACT;
   const bool prim = def == NULL && ms_builtin_primitive(ms_names_span(body->program->names, ms_ty_row(types, owner)->name)) != MS_BUILTIN_NONE;
-  if (!optional && !contract && !prim && !(call && def != NULL && def->cases.len == 0)) return false;
+  const bool result = ms_ty_is(types, owner, MS_BUILTIN_Result);
+  if (!optional && !result && !contract && !prim && !(call && def != NULL && def->cases.len == 0)) return false;
   if (body->quiet) return true;
-  if (optional) {
+  if (result) {
+    ms_check_reportf(body->program, body->module, pos, MS_CHECK_RESOLUTION,
+                     "Result has no qualified cases; write ok(value) or error(cause), and put the type on the binding when nothing else gives it, e.g. r Int! := error(cause)");
+  } else if (optional) {
     ms_check_reportf(body->program, body->module, pos, MS_CHECK_RESOLUTION,
                      "Nullable has no qualified cases; write null or the plain value where a T? is expected, and put the type on the binding, e.g. x Int? := null");
   } else if (contract) {

@@ -8,9 +8,7 @@ import (
 
 fn second_error(cause Cause[Int]) Error => Error(f"second {cause.value}")
 
-export fn second() Int! => erase(Result[Int].error(make()).map_error(second_error))
+export fn second() Int! => erase(error(make()).map_error(second_error))
 
-export fn second_generic() Int! => forward(
-	Result[Int].error(make()).map_error(second_error)
-)
+export fn second_generic() Int! => forward(error(make()).map_error(second_error))
 // expect-error: MS2002 4:1 cannot find module ./domain.ms (looked for domain.ms); check the spelling, make sure the file exists, and that the path is relative to the importing file

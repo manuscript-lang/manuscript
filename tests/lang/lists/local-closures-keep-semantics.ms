@@ -41,13 +41,13 @@ fn lookup(limit Int) Int {
 fn parse(text String) Int! {
 	guard := fn(number Int) Int! {
 		if number < 0 {
-			return Result[Int].error(Error("negative"))
+			return error(Error("negative"))
 		}
-		return Result[Int].ok(number)
+		return ok(number)
 	}
 
 	checked := guard(number: (text.length().to_int() or 0))?
-	return Result[Int].ok(checked + 1)
+	return ok(checked + 1)
 }
 
 fn labels(prefix String) String {
@@ -74,7 +74,7 @@ fn nested(n Int) Int {
 test "local closures" {
 	expect_true((bump(factor: 3) == 105))?
 	expect_true((lookup(limit: 3) == 0 + 2 + 4 + 100 + 100))?
-	expect_true((parse(text: "abc") == Result[Int].ok(4)))?
+	expect_true((parse(text: "abc") == ok(4)))?
 	expect_true((labels(prefix: ">") == ">a-b"))?
 	expect_true((reordered() == 5))?
 	expect_true((passed().length() == 3 and passed()[2] == 6))?
