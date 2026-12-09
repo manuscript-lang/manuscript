@@ -387,6 +387,8 @@ const MsSymbol *lower_find_std_fn(const Lower *cx, MsSpan name, bool require_ext
 bool fn_panic_with_repr(LowerFn *fn, const char *prefix, MirValue val, MirTy ty);
 
 bool fn_is_c_function(LowerFn *fn, MsSymbolId id);
+bool fn_is_raw_function(LowerFn *fn, MsSymbolId id);
+MirValue fn_raw_function(LowerFn *fn, MsSymbolId id, const MsCall *call, const MirValue *args, uint32_t argc);
 MirValue fn_c_function(LowerFn *fn, MsSymbolId id, const MsExpr *expr, const MsCall *call, const MirValue *args, uint32_t argc, MirTy ret);
 bool fn_is_c_memory(LowerFn *fn, MsTy owner);
 MirValue fn_c_memory_get(LowerFn *fn, MirValue memory, MirValue index, MirTy elem_ty);
