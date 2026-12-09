@@ -1,0 +1,16 @@
+[project]
+name = "p"
+source = "./src"
+entry = "./src/main.ms"
+
+[lint.rules]
+MSL139 = "error"
+MSL140 = "off"
+
+[lint.limits]
+function_lines = 8
+parameters = 2
+nesting_depth = 2
+cyclomatic = 3
+cognitive = 3
+project_lines = 20

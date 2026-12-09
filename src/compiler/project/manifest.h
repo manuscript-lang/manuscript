@@ -3,6 +3,7 @@
 #ifndef MS_PROJECT_MANIFEST_H
 #define MS_PROJECT_MANIFEST_H
 
+#include "compiler/project/lint_config.h"
 #include "compiler/project/project.h"
 
 /* ---- semver requirements ---- */
@@ -72,6 +73,7 @@ typedef struct MsAllowedEffects {
 
 MS_LIST_DEFINE(AllowedEffectsList, allowed_effects_list, MsAllowedEffects)
 MS_LIST_DEFINE(ManifestSpanList, manifest_span_list, MsSpan)
+MS_LIST_DEFINE(LintSettingList, lint_setting_list, MsLintSetting)
 
 /* A package a project reaches: a fetched copy checked against the lock, or a workspace member. */
 typedef struct MsPackageFile {
@@ -111,6 +113,8 @@ typedef struct MsManifest {
   ManifestSpanList members;             /* [workspace] members, as written */
   bool has_version;                     /* [project] version */
   MsVersion version;
+  MsLintConfig lint;                    /* [lint], [lint.rules], [lint.limits]; the defaults without them */
+  LintSettingList lint_settings;        /* the entries `lint.rules` points at */
   const MsSpan *effects;                /* [project] effects */
   size_t neffects;
 } MsManifest;

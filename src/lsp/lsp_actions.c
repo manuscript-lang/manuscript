@@ -179,7 +179,7 @@ static void lexical_fixes(Actions *actions, MsArena *arena) {
 
 static void unused_imports(Actions *actions, LspAnalysis *analysis) {
   MsLintFindingList lint = {0};
-  ms_lint_modules(analysis->arena, &analysis->checked.program, &lint);
+  ms_lint_modules(analysis->arena, &analysis->checked.program, &analysis->checked.graph.lint, &lint);
   for (size_t i = 0; i < lint.len; i++) {
     const MsLintFinding *item = &lint.ptr[i];
     if (!item->has_fix || !ms_span_is_text(ms_span_of_text(item->code), "MSL102")) continue;

@@ -1,0 +1,29 @@
+<DIR>/src/main.ms:1:1: warning MSL138: `busy`: lines of code 15, limit 8 (lint.limits.function_lines in ms.toml)
+   |
+ 1 | fn busy(a Int, b Int, c Int) Int {
+   | ^
+<DIR>/src/main.ms:1:1: MSL139: `busy`: parameters 3, limit 2 (lint.limits.parameters in ms.toml)
+   |
+ 1 | fn busy(a Int, b Int, c Int) Int {
+   | ^
+<DIR>/src/main.ms:1:1: warning MSL141: `busy`: cyclomatic complexity 6, limit 3 (lint.limits.cyclomatic in ms.toml)
+   |
+ 1 | fn busy(a Int, b Int, c Int) Int {
+   | ^
+<DIR>/src/main.ms:1:1: warning MSL142: `busy`: cognitive complexity 12, limit 3 (lint.limits.cognitive in ms.toml)
+   |
+ 1 | fn busy(a Int, b Int, c Int) Int {
+   | ^
+<DIR>/src/main.ms:1:1: warning MSL154: the project has 31 lines of code; the limit is 20 (lint.limits.project_lines in ms.toml)
+   |
+ 1 | fn busy(a Int, b Int, c Int) Int {
+   | ^
+<DIR>/src/main.ms:28:1: MSL155: `// ms: allow MSL139` needs a reason after the code
+    |
+ 28 | // ms: allow MSL139
+    | ^
+<DIR>/src/main.ms:29:1: MSL139: `two`: parameters 3, limit 2 (lint.limits.parameters in ms.toml)
+    |
+ 29 | fn two(a Int, b Int, c Int) Int {
+    | ^
+4 warnings; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them

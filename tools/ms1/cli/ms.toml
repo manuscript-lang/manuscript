@@ -27,3 +27,13 @@ effects = ["ffi", "std.clock.read", "std.console.read", "std.console.write", "st
 "@emit" = ["ffi"]
 "@emit_cl" = ["ffi"]
 "@link" = ["std.fs.delete", "std.fs.read", "std.fs.write", "std.process.read", "std.process.run", "std.system.read"]
+
+# ms1 is an experimental side project; the size and complexity limits stay off here (decision 2026-12-08).
+[lint.rules]
+MSL137 = "off"
+MSL138 = "off"
+MSL139 = "off"
+MSL140 = "off"
+MSL141 = "off"
+MSL142 = "off"
+MSL154 = "off"

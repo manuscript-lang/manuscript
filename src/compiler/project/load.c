@@ -1,5 +1,6 @@
 /* compiler/project/load.c: workspaces, package effect checks/wiring, and the parsed module graph loader. */
 #include <errno.h>
+#include <string.h>
 
 #include "base/dir.h"
 #include "base/fatal.h"
@@ -762,7 +763,7 @@ static void load_graph(Loader *loader, MsSpan filename, MsSpan target, bool is_m
 }
 
 void ms_project_load(MsArena *arena, MsNames *names, MsSpan filename, const MsLoadOptions *options, MsGraph *out) {
-  *out = (MsGraph){0};
+  *out = (MsGraph){.lint = ms_lint_config_default()};
   MsProjectError error = {0};
   MsSpan absolute = {0}, root = {0}, man_path = {0};
   MsManifest manifest = {0};
@@ -792,6 +793,12 @@ void ms_project_load(MsArena *arena, MsNames *names, MsSpan filename, const MsLo
     out->library = manifest.entry.len == 0;
     out->manifest_file = manifest.file;
     out->manifest_position = manifest.location;
+    out->lint = manifest.lint;
+    if (manifest.lint.rule_count > 0) {
+      MsLintSetting *rules = MS_ARENA_NEW_ARRAY(arena, MsLintSetting, manifest.lint.rule_count);
+      memcpy(rules, manifest.lint.rules, manifest.lint.rule_count * sizeof *rules);
+      out->lint.rules = rules;
+    }
     if (manifest.link_files.len > 0) {
       MsSpan *files = MS_ARENA_NEW_ARRAY(arena, MsSpan, manifest.link_files.len);
       for (size_t i = 0; i < manifest.link_files.len; i++) files[i] = manifest.link_files.ptr[i].path;

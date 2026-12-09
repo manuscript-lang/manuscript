@@ -461,7 +461,7 @@ static MsString diagnostics_of(LspDoc *doc, const LspDocList *docs) {
   /* The advisories: the lint rules over the checked program, or the lexical ones alone when it did not load. */
   MsLintFindingList lint = {0};
   if (analysis.resolved) {
-    ms_lint_modules(analysis.arena, &analysis.checked.program, &lint);
+    ms_lint_modules(analysis.arena, &analysis.checked.program, &analysis.checked.graph.lint, &lint);
   } else {
     ms_lint_source(analysis.arena, ms_string_span(&doc->path), source, &lint);
   }

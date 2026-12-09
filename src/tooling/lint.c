@@ -59,7 +59,11 @@ static bool is_standard(MsSpan file) {
   return ms_span_starts_with_text(file, "@std/");
 }
 
-void ms_lint_modules(MsArena *arena, const MsCheckProgram *program, MsLintFindingList *findings) {
+void ms_lint_modules(MsArena *arena, const MsCheckProgram *program, const MsLintConfig *given,
+                     MsLintFindingList *findings) {
+  const MsLintConfig defaults = ms_lint_config_default();
+  const MsLintConfig *config = given != NULL ? given : &defaults;
+  const size_t first = findings->len;
   for (size_t i = 0; i < program->modules.len; i++) {
     const MsModuleInfo *module = &program->modules.ptr[i];
     const MsSpan file = ms_names_span(program->names, module->file);
@@ -78,9 +82,11 @@ void ms_lint_modules(MsArena *arena, const MsCheckProgram *program, MsLintFindin
         ms_lint_promises(arena, program, i, findings);
         ms_lint_recursion(arena, program, i, findings);
         ms_lint_terse(arena, program, i, findings);
+        ms_lint_metrics(arena, program, i, config, findings);
       }
     }
     ms_lint_effects(arena, program, findings);
+    ms_lint_project_size(arena, program, config, findings);
     /* No new findings leaves `ptr` null; adding zero to it is undefined. */
     if (findings->len - lexical > 1) {
       ms_sort((uint8_t *)(findings->ptr + lexical), findings->len - lexical, sizeof(MsLintFinding), compare_semantic,
@@ -94,5 +100,6 @@ void ms_lint_modules(MsArena *arena, const MsCheckProgram *program, MsLintFindin
     }
     findings->len = kept;
   }
+  ms_lint_apply_settings(arena, program, config, first, findings);
   ms_sort((uint8_t *)findings->ptr, findings->len, sizeof(MsLintFinding), compare_position, NULL);
 }

@@ -35,7 +35,7 @@ project_lines = 50000
 file_lines = 600
 function_lines = 60
 parameters = 5
-nesting_depth = 4
+nesting_depth = 3
 cyclomatic = 10
 cognitive = 15
 ```
@@ -55,11 +55,11 @@ One site is allowed with a mandatory reason, on the line above: `// ms: allow MS
 
 | Code | Finding | Default |
 | --- | --- | --- |
-| MSL137 | file lines | 600 |
-| MSL154 | project lines (all project `.ms` files, tests included, blank and comment lines excluded) | 50,000 |
-| MSL138 | function lines (signature to closing brace) | 60 |
+| MSL137 | file lines of code | 600 |
+| MSL154 | project lines (checked `.ms` modules; lines of code) | 50,000 |
+| MSL138 | function lines of code (signature to closing brace) | 60 |
 | MSL139 | parameters | 5 |
-| MSL140 | nesting depth of blocks, loops, matches | 4 |
+| MSL140 | nesting depth of blocks, loops, matches | 3 |
 | MSL141 | cyclomatic: 1 + `if`, `else if`, `for`, `while`, match arm, `and`, `or`, `?` | 10 |
 | MSL142 | cognitive: each branch +1, plus its nesting depth; `else` +1; a sequence of the same `and`/`or` counts once | 15 |
 
@@ -107,6 +107,10 @@ Each message states the cost, for example `xs.contains is O(n) inside a loop ove
 
    One matcher (about 300 lines) binds `$name` to subtrees, checks the `where` types from the checker's `MsCheckProgram`, and emits the finding plus the `--fix` edit from the replacement. The matcher states: `$x` repeated means equal subtrees; patterns match an expression or one statement; `where` is a type guard. Rules that need use counts, siblings, source spans or control flow stay in C: MSL121, 123, 124, 127 (multi-statement), 128, 112, 103, 111, 114, 116, 143, 145, 146. Edits keep today's CRLF handling; each ported rule gets a CRLF fixture and an apply-twice test.
 4. **Measure, no promise**: report `lint*.c` lines after stage 1 and stage 4. The matcher PR lands only if the port shows a net drop. Expect 400 to 600 lines of `lint_terse_stmts.c` to stay. Files stay under 1,000 lines.
+
+### Status of the limits
+
+Owner decision (2026-12-08): defaults on, and the existing hits are fixed first. The defaults flag thousands of functions in `tools/`, `tools/ms1` and the stdlib (measured: `make repo-check` with the limits on), so the config PR is held until those trees are clean. Nothing is frozen or skipped.
 
 ## Components touched
 

@@ -8,6 +8,7 @@
 #include "base/arena.h"
 #include "base/list.h"
 #include "compiler/check/program.h"
+#include "compiler/project/lint_config.h"
 #include "tooling/lint_rules.h"
 
 typedef struct MsLintFinding {
@@ -24,8 +25,11 @@ typedef struct MsLintFinding {
 MS_LIST_DEFINE(MsLintFindingList, ms_lint_finding_list, MsLintFinding)
 
 /* Everything `ms check --only lint` reports for a checked program, outside `@std/`: lexical findings per module, then
- * semantic ones, ordered by file, line and column. */
-void ms_lint_modules(MsArena *arena, const MsCheckProgram *program, MsLintFindingList *findings);
+ * semantic ones, ordered by file, line and column. `config` is the project's `[lint]` tables (NULL for the defaults):
+ * it sets limits and severities, and a rule set "off" reports nothing. A finding whose line is directly preceded by
+ * `// ms: allow <code> <reason>` is dropped. */
+void ms_lint_modules(MsArena *arena, const MsCheckProgram *program, const MsLintConfig *config,
+                     MsLintFindingList *findings);
 
 /* The nested matches (MSL107) of a parsed module, which needs no type checking. */
 void ms_lint_nested_matches(const MsModule *tree, MsSpan file, MsLintFindingList *findings);
@@ -54,6 +58,13 @@ void ms_lint_calls(MsArena *arena, const MsCheckProgram *program, uint32_t modul
 void ms_lint_promises(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);
 void ms_lint_recursion(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);
 void ms_lint_terse(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);
+void ms_lint_metrics(MsArena *arena, const MsCheckProgram *program, uint32_t module, const MsLintConfig *config,
+                     MsLintFindingList *findings);
+void ms_lint_project_size(MsArena *arena, const MsCheckProgram *program, const MsLintConfig *config,
+                          MsLintFindingList *findings);
+/* Applies `config` and the allow comments to `findings[from..]` (lint_settings.c). */
+void ms_lint_apply_settings(MsArena *arena, const MsCheckProgram *program, const MsLintConfig *config, size_t from,
+                            MsLintFindingList *findings);
 void ms_lint_effects(MsArena *arena, const MsCheckProgram *program, MsLintFindingList *findings);
 
 #endif
