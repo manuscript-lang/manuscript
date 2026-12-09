@@ -51,6 +51,34 @@ Entries are `key: value`, and trailing commas are allowed. Keys are expressions:
 - Entries evaluate once, in written order, key before value.
 - Duplicate keys keep their first position and last value, like `add`.
 
+## Fixed-size arrays
+
+`Array[T, N]` holds exactly `N` values of `T` inline, with no heap allocation, so a board, a matrix or an RGB triple states its length in its type. An expected `Array` type turns a list literal into an array, and the literal must have exactly `N` elements.
+
+<!-- manuscript-example: {"mode":"check"} -->
+```manuscript
+type Board {
+    cells Array[Int, 9]
+}
+
+fn sum(a Array[Int, 3]) Int {
+    var total = 0
+    for x in a {
+        total += x
+    }
+    return total
+}
+
+fn main() Void {
+    row Array[Int, 3] := [1, 2, 3]
+    var board = Board(cells: [0, 0, 0, 0, 0, 0, 0, 0, 0])
+    board.cells[4] = sum(row)
+    print(board.cells.length())
+}
+```
+
+`a[i]` and `a[i] = v` are bounds-checked and fault like a list; `length()` is a constant. Arrays move and borrow like other values, and `.clone()` copies. `Array[Int, 3]` and `Array[Int, 4]` are different types. For now an array outside an `extern type` holds numbers, `Bool` or other arrays; use a `List` for anything else.
+
 ## Element requirements
 
 Lists and map values accept functions, interface values, builders, and resources. Moving a resource into a collection transfers its cleanup duty to that collection; [aggregate cleanup](../cleanup/closeable.md#types-and-collections-close-what-they-hold) closes owned resources at scope end. Map keys and set elements also require `Hashable`.

@@ -380,18 +380,28 @@ MsTy resolver_function(Resolver *resolver, MsParams params, const MsTypeRef *res
   return function;
 }
 
+/* Outside `extern type` an array holds plain values: sized numbers, Float, Bool and other arrays. */
+static bool plain_element(const MsCheckProgram *program, MsTy elem) {
+  if (ms_ty_kind(&program->types, elem) == MS_TY_TYPE) {
+    const MsDef *def = ms_defs_get(&program->defs, ms_ty_row(&program->types, elem)->def);
+    return def->c_array_len > 0;
+  }
+  const MsBuiltin b = ms_ty_builtin(&program->types, elem);
+  return ms_builtin_is_int(b) || ms_builtin_is_float(b) || b == MS_BUILTIN_Bool;
+}
+
 static MsTy resolver_array(Resolver *resolver, const MsTypeRef *type) {
   MsCheckProgram *program = resolver->program;
-  if (!resolver->allow_c_array) {
-    if (resolver->report) ms_check_reportf(program, resolver->module, type->pos, MS_CHECK_TYPE, "fixed-size Array[T, N] is only allowed in extern type fields; use List[T] or CMemory[T]");
-    return MS_TY_NONE;
-  }
   if (type->array_len == 0) {
     if (resolver->report) ms_check_reportf(program, resolver->module, type->pos, MS_CHECK_TYPE, "fixed-size array length must be positive");
     return MS_TY_NONE;
   }
   const MsTy elem = resolver_type(resolver, type->result);
   if (elem == MS_TY_NONE || ms_ty_is_invalid(&program->types, elem)) return MS_TY_NONE;
+  if (!resolver->allow_c_array && !plain_element(program, elem)) {
+    if (resolver->report) ms_check_reportf(program, resolver->module, type->pos, MS_CHECK_TYPE, "Array[T, N] holds numbers, Bool or other arrays outside extern type fields; use List[T] for %T", elem);
+    return MS_TY_NONE;
+  }
   MsStrBuild buf = ms_strbuild_new();
   ms_strbuild_append_text(&buf, "Array[");
   ms_ty_show(&buf, program->names, &program->types, elem);
