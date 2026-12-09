@@ -608,15 +608,17 @@ static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, u
       out->wanted[out->count++] = operands[i];
       continue;
     }
-    out->wanted[out->count++] = by_addr ? fn_spill_operand(fn, operands[i], moved)
+    out->wanted[out->count++] = by_addr && op_ty == MIR_VOID ? mir_b_slot(&fn->b, MIR_INT) /* a `Void` value is no bytes, but the native still takes an address */
+                              : by_addr ? fn_spill_operand(fn, operands[i], moved)
                                         : moved ? fn_move_out_of_scope(fn, operands[i]) : operands[i];
-    if (!described && mir_ty_is_map_or_set(fn->cx->module, op_ty) && k->nargs > 0) {
+    if (!described && !by_addr && mir_ty_is_map_or_set(fn->cx->module, op_ty) && k->nargs > 0) {
       out->wanted[out->count++] = mir_b_type_desc(&fn->b, k->args[0]);
       if (k->nargs > 1) out->wanted[out->count++] = mir_b_type_desc(&fn->b, k->args[1]);
       described = true;
     } else if (!described && (k->kind == MK_LIST || by_addr) && (k->kind == MK_LIST || sym->decl->u.fn.type_params.len > 0)) {
-      out->wanted[out->count++] = mir_b_type_desc(&fn->b, k->kind == MK_LIST ? k->elem : op_ty);
-      list_elem = k->kind == MK_LIST ? k->elem : MIR_NONE;
+      const bool collection = k->kind == MK_LIST && !by_addr; /* a bare `T` that happens to be a list is described as a whole */
+      out->wanted[out->count++] = mir_b_type_desc(&fn->b, collection ? k->elem : op_ty);
+      list_elem = collection ? k->elem : MIR_NONE;
       described = true;
     }
   }

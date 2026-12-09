@@ -545,11 +545,11 @@ MirValue fn_extern_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
   const bool status = fn_status_call(fn, name, sym->module, args, call->arg_count, ret, &generic, &checked);
   fn->native_arg_moves = 0;
   if (status) return checked;
-  if (optional_extern_call(fn, name, sym->module, args, call->arg_count, ret, &checked)) return checked;
   fn->native_arg_moves = fn_arg_move_mask(call, 0);
   const bool declared = fn_declared_generic_call(fn, name, args, call->arg_count, ret, &checked);
   fn->native_arg_moves = 0;
   if (declared) return checked;
+  if (optional_extern_call(fn, name, sym->module, args, call->arg_count, ret, &checked)) return checked;
   fn->native_view_of = ms_own_declared_view_result(fn->cx->program, &call->callee) ? name : 0;
   const MirTy first_ta = call->type_arg_count > 0 ? fn_type(fn, call->type_args[0]) : MIR_NONE;
   const bool described = value_extern_call(fn, name, args, call->arg_count, ret, first_ta, &checked) ||
