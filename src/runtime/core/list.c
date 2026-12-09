@@ -57,7 +57,8 @@ void msrt_post_list_index(int64_t op, int64_t index, int64_t length) {
 }
 
 void msrt_post_destructure(int64_t names, int64_t elements) {
-  ms_fault_postf(MS_FAULT_KIND_FAULT, "destructuring length mismatch; the pattern binds %lld names but the list has %lld elements",
+  ms_fault_postf(MS_FAULT_KIND_FAULT,
+                 "destructuring length mismatch; the pattern binds %lld names but the list has %lld elements",
                  (long long)names, (long long)elements);
 }
 
@@ -256,8 +257,9 @@ void msrt_list_drain(MsList *v, const MsTypeDesc *d, int64_t start, int64_t end,
     splice_raw(v, d, (size_t)start, (size_t)(end - start), NULL, out);
     return;
   }
-  ms_fault_postf(MS_FAULT_KIND_FAULT, "List.drain: start/end must satisfy 0 <= start <= end <= %zu; found start %lld and end %lld",
-                 v->len, (long long)start, (long long)end);
+  ms_fault_postf(MS_FAULT_KIND_FAULT,
+                 "List.drain: start/end must satisfy 0 <= start <= end <= %zu; found start %lld and end %lld", v->len,
+                 (long long)start, (long long)end);
   *out = empty_list;
 }
 
@@ -268,7 +270,8 @@ static bool slice_bounds(const MsList *v, int64_t start, int64_t end, MsString *
   if (ms_resolve_bounds(v->len, start, end, from, to)) return true;
   if (err != NULL) {
     MsStrBuild msg = ms_strbuild_new();
-    ms_strbuild_printf(&msg, "slice(%lld, %lld) of a list with %zu items: bounds must satisfy 0 <= start <= end <= length",
+    ms_strbuild_printf(&msg,
+                       "slice(%lld, %lld) of a list with %zu items: bounds must satisfy 0 <= start <= end <= length",
                        (long long)start, (long long)end, v->len);
     *err = ms_strbuild_finish(&msg);
   }
@@ -568,7 +571,8 @@ void msrt_bytesbuilder_set(MsBytes *b, int64_t index, int64_t value) {
     return;
   }
   if (value < 0 || value > UINT8_MAX) {
-    ms_fault_postf(MS_FAULT_KIND_FAULT, "BytesBuilder.set: value must be between 0 and 255, found %lld", (long long)value);
+    ms_fault_postf(MS_FAULT_KIND_FAULT, "BytesBuilder.set: value must be between 0 and 255, found %lld",
+                   (long long)value);
     return;
   }
   b->ptr[pos] = (uint8_t)value;

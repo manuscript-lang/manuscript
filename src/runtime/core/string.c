@@ -489,7 +489,8 @@ int64_t msrt_string_scalar_at(const MsString *s, int64_t offset, uint8_t has_def
   if (offset >= 0 && (uint64_t)offset < text.len && !ms_utf8_is_continuation(text.ptr[offset]))
     return (int64_t)ms_utf8_decode(text.ptr + offset, text.len - (size_t)offset).rune;
   if (has_default != 0) return fallback;
-  ms_fault_postf(MS_FAULT_KIND_FAULT, "String.scalar_at: offset %lld does not start a scalar of the %zu byte text; pass a default",
+  ms_fault_postf(MS_FAULT_KIND_FAULT,
+                 "String.scalar_at: offset %lld does not start a scalar of the %zu byte text; pass a default",
                  (long long)offset, text.len);
   return 0;
 }

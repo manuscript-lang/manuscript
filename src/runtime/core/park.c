@@ -382,8 +382,7 @@ void ms_sched_drain_mail(void) { (void)ms_park_drain_mail(ms_sched()); }
 bool ms_sched_can_park(void) {
   if (ms_isolate_self() == MS_NO_ISOLATE) return false;
   const MsSched *const sched = ms_sched();
-  return sched->current != NULL && sched->current->state == MS_STATE_RUNNING && sched->polled &&
-         !sched->draining_mail;
+  return sched->current != NULL && sched->current->state == MS_STATE_RUNNING && sched->polled && !sched->draining_mail;
 }
 
 static void prk_idle_until_ready(MsSched *sched) {

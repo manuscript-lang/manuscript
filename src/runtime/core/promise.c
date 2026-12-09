@@ -440,13 +440,11 @@ static inline MS_ALWAYS_INLINE bool prm_queue_work(MsPromise id, MsObj *closure,
   cold->started_at = ms_started_next();
   prm_keep_started(cold, site);
   prm_link_started(row);
-  if (single) {
-    hot->flags |= FLAG_DEFERRED | FLAG_QUEUED;
+  hot->flags |= FLAG_DEFERRED | FLAG_QUEUED | (single ? 0 : FLAG_REMOTE_WAKE);
+  if (single)
     ms_sched_note_queued();
-    return true;
-  }
-  hot->flags |= FLAG_DEFERRED | FLAG_QUEUED | FLAG_REMOTE_WAKE;
-  ms_workers_nudge();
+  else
+    ms_workers_nudge();
   return true;
 }
 

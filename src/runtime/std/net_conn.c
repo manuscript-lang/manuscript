@@ -380,7 +380,9 @@ static int turn_take(MsNetCore *c, int64_t deadline) {
     if (!queued) turn_give(c);
   }
   ms_token_free(me.token);
-  return result == 0 ? 0 : ((result & MS_WAIT_CANCELLED) != 0 ? MS_NET_CANCELLED : MS_NET_TIMED_OUT);
+  if ((result & MS_WAIT_CANCELLED) != 0) return MS_NET_CANCELLED;
+  if ((result & MS_WAIT_TIMEOUT) != 0) return MS_NET_TIMED_OUT;
+  return result == 0 ? 0 : MS_NET_CLOSED;
 }
 static int64_t write_once(MsNetCore *c, MsSpan data, bool shutting, bool *reads) {
   *reads = false;

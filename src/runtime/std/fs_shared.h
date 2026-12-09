@@ -110,7 +110,8 @@ static inline int64_t xfer_sync(uv_file fd, uint8_t *bytes, size_t size, bool wr
   int64_t n = 0;
   do {
     uv_fs_t r;
-    n = uv_done(&r, (int)(wr ? uv_fs_write(NULL, &r, fd, &buf, 1, at, NULL) : uv_fs_read(NULL, &r, fd, &buf, 1, at, NULL)));
+    n = uv_done(&r,
+                (int)(wr ? uv_fs_write(NULL, &r, fd, &buf, 1, at, NULL) : uv_fs_read(NULL, &r, fd, &buf, 1, at, NULL)));
   } while (n == UV_EINTR);
   return n;
 }

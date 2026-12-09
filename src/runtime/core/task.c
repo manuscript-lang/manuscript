@@ -398,9 +398,7 @@ MsTaskHandle ms_task_spawn(MsTaskEntry entry, void *arg, uint32_t flags, size_t 
   const size_t length = stack_bytes == MS_TASK_ROOT_STACK ? MS_STACK_REGION : MS_STACK_SLOT;
   uint8_t *base = NULL;
   MsStackBounds bounds = {0};
-  if (!ms_stacks_acquire(&sched->stacks, length, &base)) {
-    return 0;
-  }
+  if (!ms_stacks_acquire(&sched->stacks, length, &base)) return 0;
   if (!ms_stack_prepare(base, length, tsk_main, &bounds)) {
     ms_stacks_release(&sched->stacks, base, length);
     return 0;
