@@ -69,3 +69,109 @@ test "a closure borrows an array" {
 	f := () => a.length()
 	expect_equal(f(), 2)?
 }
+
+type Board {
+	name String
+	cells Array[String, 3]
+}
+
+type Dot {
+	x Int
+}
+
+type Sheet {
+	dots Array[Dot, 2]
+	title String
+}
+
+type Game {
+	board Board
+	turn Int
+}
+
+fn make_board(n Int) Board {
+	return Board(name: "b" + n.to_string(), cells: [n.to_string() + "a", n.to_string() + "b", n.to_string() + "c"])
+}
+
+fn mark(var b Board, i Int) Void {
+	b.cells[i] = b.cells[i] + "!"
+}
+
+fn reset(var b Board) Void {
+	b.cells = ["r" + "1", "r" + "2", "r" + "3"]
+}
+
+fn first_len(b Board) Int => b.cells[0].length()
+
+test "an array field is stored in its record and indexed in place" {
+	var b = make_board(1)
+	mark(b, 1)
+	expect_equal(first_len(b), 2)?
+	expect_equal(b.cells[1], "1b!")?
+	expect_equal(b.cells.length(), 3)?
+	b.cells[2] = "z" + "z"
+	expect_equal(b.cells[2], "zz")?
+}
+
+test "assigning an array field replaces its elements" {
+	var b = make_board(2)
+	reset(b)
+	expect_equal(b.cells[0], "r1")?
+	b.cells = ["s" + "1", "s" + "2", "s" + "3"]
+	expect_equal(b.cells[2], "s3")?
+}
+
+test "a record with an array of plain records is freed too" {
+	var s = Sheet(dots: [Dot(x: 1), Dot(x: 2)], title: "t" + "1")
+	s.dots[0] = Dot(x: 7)
+	expect_equal(s.dots[0].x + s.dots[1].x, 9)?
+	copy := s.clone()
+	expect_equal(copy.dots[0].x, 7)?
+}
+
+test "a record clone copies the array and a record nests one" {
+	var g = Game(board: make_board(3), turn: 1)
+	g.board.cells[0] = "n" + "w"
+	h := g.clone()
+	g.board.cells[0] = "o" + "ld"
+	expect_equal(h.board.cells[0], "nw")?
+	expect_equal(g.board.cells[0], "old")?
+	g.board.cells = ["x" + "1", "x" + "2", "x" + "3"]
+	expect_equal(g.board.cells[1], "x2")?
+}
+
+test "records with array fields live in a list and are walked" {
+	var boards List[Board] = []
+	for i in 0..4 {
+		boards.append(make_board(i))
+	}
+	var seen = ""
+	for b in boards {
+		for c in b.cells {
+			seen = seen + c
+		}
+	}
+	expect_equal(seen.length(), 4 * 3 * 2)?
+	boards.remove(0)
+	boards[0] = make_board(9)
+	expect_equal(boards[0].cells[2], "9c")?
+}
+
+test "building and dropping a hundred thousand records leaves nothing live" {
+	var total = 0
+	for i in 0..100000 {
+		b := make_board(i)
+		total = total + b.name.length() + b.cells[2].length()
+	}
+	expect_equal(total, 1177780)?
+}
+
+type View {
+	cells &Array[String, 2]
+}
+
+test "a borrowed array field shares the owner's storage and frees nothing" {
+	a Array[String, 2] := ["a" + "1", "b" + "2"]
+	v := View(cells: a)
+	expect_equal(v.cells[1], "b2")?
+}

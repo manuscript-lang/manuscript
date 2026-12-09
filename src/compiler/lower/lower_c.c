@@ -320,6 +320,18 @@ MirValue fn_c_array_set(LowerFn *fn, MirValue arr, MirValue idx, MirValue val, M
   return c_load_val(fn, slot, arr_ty);
 }
 
+/* Moves the elements of `src` into the block `dst` (a record's array field) and forgets `src`; both are `array_ty`. */
+void fn_array_move_into(LowerFn *fn, MirValue dst, MirValue src, MirTy array_ty) {
+  MirLayouts layouts;
+  mir_layouts_init(&layouts, fn->cx->module);
+  const MirTyData *data = fn_ty_data(fn, array_ty);
+  const uint32_t bytes = mir_type_mem(&layouts, data->elem).size * data->id;
+  mir_layouts_free(&layouts);
+  const MirValue args[3] = {dst, src, mir_b_iconst(&fn->b, bytes)};
+  (void)mir_b_emit(&fn->b, MOP_MemCopy, args, 3, mir_imm_none(), MIR_NONE);
+  mir_b_forget(&fn->b, src);
+}
+
 bool fn_array_store(LowerFn *fn, MirValue arr, MirValue at, MirValue item, uint32_t len) {
   (void)fn_checked_emit2(fn, MOP_BoundsChk, at, mir_b_iconst(&fn->b, (int64_t)len), mir_imm_none(), MIR_INT);
   mir_b_emit3(&fn->b, MOP_ArraySet, arr, at, item, mir_imm_none(), MIR_NONE);

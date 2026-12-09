@@ -63,6 +63,8 @@ MS_NODISCARD bool ms_check_decided_by_method(MsCheckProgram *program, MsTy ty, M
 
 /* Whether `ty` is, or holds anywhere in its arguments, fields or cases, a closeable value. */
 MS_NODISCARD bool ms_check_holds_resource(MsCheckProgram *program, MsTy ty);
+/* An `Array[T, N]` whose elements are Strings or records: its storage belongs to one holder, so a field cannot be moved out. */
+MS_NODISCARD bool ms_check_owned_array(const MsCheckProgram *program, MsTy ty);
 
 /* The definition of a nominal type, or NULL, and one of its field types as `ty` has it. */
 const MsDef *ms_check_def_of(const MsCheckProgram *program, MsTy ty);

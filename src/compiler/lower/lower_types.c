@@ -359,6 +359,7 @@ static bool synth_finish(LowerFn *fn, uint32_t slot, MirValue result, const char
 
 static MirValue hash_value(LowerFn *fn, MirValue value) {
   const MirTy ty = fn_val_ty(fn, value);
+  if (fn_ty_data(fn, ty)->kind == MK_ARRAY) return mir_b_iconst(&fn->b, 0); /* never Hashable; the glue only has to be well formed */
   return fn_rt_cstr2(fn, "msrt_slot_hash", mir_b_type_desc(&fn->b, ty), mir_b_slot_with(&fn->b, ty, value, false), MIR_INT);
 }
 

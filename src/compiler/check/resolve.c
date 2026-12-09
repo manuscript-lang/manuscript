@@ -369,14 +369,14 @@ static bool plain_element(const MsCheckProgram *program, MsTy elem) {
   return ms_ty_array(&program->types, elem, NULL, NULL) || ms_builtin_is_int(b) || ms_builtin_is_float(b) || b == MS_BUILTIN_Bool;
 }
 
-/* An array of Strings or records is a pointer to frame storage until holders carry it inline, so it may not escape its frame. */
-static bool owned_array(const MsCheckProgram *program, MsTy ty) {
+/* An array of Strings or records is a pointer to frame storage (or, as a record field, to a block the record owns), so it may not be a type argument. */
+bool ms_check_owned_array(const MsCheckProgram *program, MsTy ty) {
   MsTy elem = MS_TY_NONE;
   return ms_ty_array(&program->types, ty, NULL, &elem) && !plain_element(program, elem) && ms_ty_kind(&program->types, elem) != MS_TY_VARIABLE;
 }
 
 static void reject_escaping_array(Resolver *resolver, MsPos pos, MsTy ty, const char *where) {
-  if (resolver->report && owned_array(resolver->program, ty)) {
+  if (resolver->report && ms_check_owned_array(resolver->program, ty)) {
     ms_check_reportf(resolver->program, resolver->module, pos, MS_CHECK_TYPE,
                      "%T cannot be %s yet: its storage lives in the frame that made it; pass it as a parameter or use List[T]", ty, where);
   }
@@ -581,9 +581,6 @@ static void resolve_symbol(Resolver *resolver, MsSymbol *symbol) {
     resolver->allow_c_array = decl->u.type.external;
     resolver_params(resolver, decl->u.type.fields, &def->fields);
     resolver->allow_c_array = prev_arr;
-    for (uint32_t i = 0; !decl->u.type.external && i < def->fields.len && i < decl->u.type.fields.len; i++) {
-      if (decl->u.type.fields.ptr[i]->ty != NULL) reject_escaping_array(resolver, decl->u.type.fields.ptr[i]->ty->pos, def->fields.ptr[i].ty, "a field");
-    }
     break;
   }
   case MS_D_ENUM:

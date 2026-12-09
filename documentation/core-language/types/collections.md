@@ -87,7 +87,20 @@ fn main() Void {
 }
 ```
 
-For now such an array may be a local, a parameter or a function result, but not a field or a type argument (`List[Array[String, 2]]`), and a closure may not return one: its storage lives in the frame that made it. The compiler says so; use a `List` there.
+Such an array may be a local, a parameter, a function result or a record field, but not a type argument (`List[Array[String, 2]]`), and a closure may not return one. A record owns the storage of its array fields: it is allocated with the record and freed with it, so `board.cells[i]` and `board.cells[i] = v` work in place. A field cannot be moved out of its record; read it in place or write `board.cells.clone()`.
+
+```
+type Board {
+    name String
+    cells Array[String, 3]
+}
+
+fn main() Void {
+    var b = Board(name: "b", cells: ["x", "y", "z"])
+    b.cells[0] = "w"
+    print(b.cells[0])
+}
+```
 
 ## Element requirements
 
