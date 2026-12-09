@@ -2,7 +2,7 @@
 
 * Status: **Accepted** (2026-12-09): Chinmay chose plain dot, like Go, over `->`, generated methods, or a view block. He then approved `Ptr.write` for a pointer to a plain number or a whole value ("okay let’s do read and write"). Skeptical review: three bugs found and fixed (a `ConstPtr` write through a `var` argument or `fn var` receiver; a crash when a closure writes through a captured pointer; the language server lost `p.f` references); the dangling claim was narrowed to item 4 below.
 * Authors: Claude for [chinmaymk](https://github.com/chinmaymk)
-* Implementation: this PR (language); the stdlib migration follows in its own PR.
+* Implementation: this PR, language and the stdlib migration (`http_serve`, `http_h2`, `ws`, `compress`).
 * Direction: Chinmay, 2026-12-08: "I should be able to read a ptr" with zero copy; "the big question is how do we
   ensure pointers dont dangle"; "no boxes" (no `CBox`, no new pointer type names).
 
@@ -29,6 +29,10 @@ store_ex(p, ex)            // memcpy(p, const_pointer_to(ex), 280): two more cop
 - The stdlib carries 172 `read()` calls, 15 `store_*` helpers that exist only to write back, and three record types
   (`ServeExFast`, `ServeExTarget`, `ServeExHdrs`) that read a prefix of one allocation to copy less. Each is a
   workaround for the missing operation.
+- Migrated (2026-12-09, Release, x86-64): the 14 helpers and three prefix types are gone; `serve_exchange_send`'s
+  frame drops 1576 → 1016 B and `flush_h1_first` 1352 → 824 B. 10k idle connections stay at 157 MB (Go: 198 MB
+  on the same machine): every parked task's stack keeps one page dirtied by libuv's `uv__io_poll` (15.6 KB frame),
+  which runs on whichever task parks. That is a runtime issue, not a pointer one.
 - `m[1].inner.y = 7` on a `CMemory` fails with "internal compiler error: only a list or a map can be probed".
 
 ## Detailed design

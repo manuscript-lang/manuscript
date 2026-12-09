@@ -11,7 +11,6 @@ import (
 	c_fn,
 	c_memory,
 	c_size,
-	const_pointer_to,
 	pointer_to from "@std/c.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
@@ -252,30 +251,6 @@ fn to_u8(v Int) UInt8 {
 	return v.to_uint8() or 0
 }
 
-fn store_state(dst Ptr[NgH2State], value NgH2State) Void {
-	void memcpy(dst, const_pointer_to(value), csize(c_size[NgH2State]()))
-}
-
-fn store_out(dst Ptr[NgH2Out], value NgH2Out) Void {
-	void memcpy(dst, const_pointer_to(value), csize(c_size[NgH2Out]()))
-}
-
-fn store_nv(dst Ptr[H2NvNode], value H2NvNode) Void {
-	void memcpy(dst, const_pointer_to(value), csize(c_size[H2NvNode]()))
-}
-
-fn store_ev(dst Ptr[H2EventNode], value H2EventNode) Void {
-	void memcpy(dst, const_pointer_to(value), csize(c_size[H2EventNode]()))
-}
-
-fn store_chunk(dst Ptr[H2ChunkNode], value H2ChunkNode) Void {
-	void memcpy(dst, const_pointer_to(value), csize(c_size[H2ChunkNode]()))
-}
-
-fn store_u32(dst Ptr[UInt32], value UInt32) Void {
-	void memcpy(dst, const_pointer_to(value), csize(4))
-}
-
 export fn h2_free_u8(ptr Ptr[UInt8]?) Void {
 	if ptr != null { free(ptr) }
 }
@@ -285,14 +260,12 @@ export fn h2_chunk_wrap(data Ptr[UInt8]?, len Int) Ptr[H2ChunkNode]? {
 	if raw == null { return null }
 
 	np Ptr[H2ChunkNode] := raw
-	store_chunk(np, H2ChunkNode(data: data, len: len, next: null))
+	np.write(H2ChunkNode(data: data, len: len, next: null))
 	return np
 }
 
 export fn h2_chunk_set_next(node Ptr[H2ChunkNode], next Ptr[H2ChunkNode]?) Void {
-	var c = node.read()
-	c.next = next
-	store_chunk(node, c)
+	node.next = next
 }
 
 export fn h2_chunk_free(node Ptr[H2ChunkNode]?) Void {
@@ -354,14 +327,12 @@ export fn h2_free_fields_list(fields Ptr[H2NvNode]?) Void {
 }
 
 fn free_staged_fields(st Ptr[NgH2State]) Void {
-	var s = st.read()
-	h2_free_fields_list(s.hdr_head)
-	s.hdr_head = null
-	s.hdr_tail = null
-	s.hdr_stream = 0
-	s.hdr_bytes = 0
-	s.hdr_oversized = 0
-	store_state(st, s)
+	h2_free_fields_list(st.hdr_head)
+	st.hdr_head = null
+	st.hdr_tail = null
+	st.hdr_stream = 0
+	st.hdr_bytes = 0
+	st.hdr_oversized = 0
 }
 
 export fn h2_free_event_list(head Ptr[H2EventNode]?) Void {
@@ -394,21 +365,17 @@ fn push_event(st Ptr[NgH2State], ev H2EventNode) CInt {
 	if raw == null { return -1 }
 
 	node Ptr[H2EventNode] := raw
-	store_ev(node, ev)
+	node.write(ev)
 
-	var s = st.read()
-	tail := s.ev_tail
+	tail := st.ev_tail
 
 	if tail != null {
-		var t = tail.read()
-		t.next = node
-		store_ev(tail, t)
+		tail.next = node
 	} else {
-		s.ev_head = node
+		st.ev_head = node
 	}
 
-	s.ev_tail = node
-	store_state(st, s)
+	st.ev_tail = node
 	return 0
 }
 
@@ -419,9 +386,8 @@ fn free_out_node(node Ptr[NgH2Out]) Void {
 }
 
 fn remove_out(st Ptr[NgH2State], stream_id Int32) Void {
-	var s = st.read()
 	var prev Ptr[NgH2Out]? = null
-	var cur = s.outs
+	var cur = st.outs
 
 	while cur != null {
 		c := cur
@@ -433,12 +399,9 @@ fn remove_out(st Ptr[NgH2State], stream_id Int32) Void {
 			p := prev
 
 			if p != null {
-				var pn = p.read()
-				pn.next = n.next
-				store_out(p, pn)
+				p.next = n.next
 			} else {
-				s.outs = n.next
-				store_state(st, s)
+				st.outs = n.next
 			}
 
 			free_out_node(c)
@@ -472,12 +435,9 @@ fn cb_on_begin_headers(sess Ptr[Void], frame Ptr[NgHeaders], user Ptr[Void]) CIn
 	if hd.frame_type.to_int() != H2_FRAME_HEADERS { return 0 }
 
 	free_staged_fields(st)
-
-	var s = st.read()
-	s.hdr_stream = hd.stream_id
-	s.hdr_bytes = 0
-	s.hdr_oversized = 0
-	store_state(st, s)
+	st.hdr_stream = hd.stream_id
+	st.hdr_bytes = 0
+	st.hdr_oversized = 0
 	return 0
 }
 
@@ -490,23 +450,19 @@ fn cb_on_header(
 	valuelen CSize,
 ) CInt {
 	st Ptr[NgH2State] := user
-	var s = st.read()
-	if s.hdr_stream != stream_id or s.hdr_oversized != 0 { return 0 }
+	if st.hdr_stream != stream_id or st.hdr_oversized != 0 { return 0 }
 
 	nl := namelen.to_int() or 0
 	vl := valuelen.to_int() or 0
-	s.hdr_bytes += nl + vl + 32
+	st.hdr_bytes += nl + vl + 32
 
-	if s.max_header_bytes > 0 and s.hdr_bytes > s.max_header_bytes {
-		s.hdr_oversized = 1
-		store_state(st, s)
+	if st.max_header_bytes > 0 and st.hdr_bytes > st.max_header_bytes {
+		st.hdr_oversized = 1
 		return 0
 	}
 
 	raw := calloc(csize(1), csize(c_size[H2NvNode]()))
-
 	if raw == null {
-		store_state(st, s)
 		return -902
 	}
 
@@ -517,34 +473,29 @@ fn cb_on_header(
 		h2_free_u8(ncopy)
 		h2_free_u8(vcopy)
 		free(raw)
-		store_state(st, s)
 		return -902
 	}
 
 	node Ptr[H2NvNode] := raw
-	store_nv(
-		node,
+	node.write(
 		H2NvNode(
 			name: ncopy,
 			value: vcopy,
 			namelen: nl,
 			valuelen: vl,
 			next: null,
-		),
+		)
 	)
 
-	tail := s.hdr_tail
+	tail := st.hdr_tail
 
 	if tail != null {
-		var t = tail.read()
-		t.next = node
-		store_nv(tail, t)
+		tail.next = node
 	} else {
-		s.hdr_head = node
+		st.hdr_head = node
 	}
 
-	s.hdr_tail = node
-	store_state(st, s)
+	st.hdr_tail = node
 	return 0
 }
 
@@ -594,19 +545,17 @@ fn cb_on_frame_recv(sess, frame, user Ptr[Void]) CInt {
 	has_end := (hd.flags.to_int() % 2) != 0
 
 	if ftype == H2_FRAME_HEADERS {
-		var s = st.read()
 		hp Ptr[NgHeaders] := frame
 		cat := hp.read().cat.to_int()
 
-		if s.hdr_stream == hd.stream_id and cat == H2_HCAT_REQUEST {
-			fields := s.hdr_head
-			over := s.hdr_oversized
-			s.hdr_head = null
-			s.hdr_tail = null
-			s.hdr_stream = 0
-			s.hdr_bytes = 0
-			s.hdr_oversized = 0
-			store_state(st, s)
+		if st.hdr_stream == hd.stream_id and cat == H2_HCAT_REQUEST {
+			fields := st.hdr_head
+			over := st.hdr_oversized
+			st.hdr_head = null
+			st.hdr_tail = null
+			st.hdr_stream = 0
+			st.hdr_bytes = 0
+			st.hdr_oversized = 0
 
 			var use_fields = fields
 
@@ -700,9 +649,7 @@ fn cb_on_frame_recv(sess, frame, user Ptr[Void]) CInt {
 	if ftype == H2_FRAME_GOAWAY {
 		gp Ptr[NgGoaway] := frame
 		g := gp.read()
-		var s = st.read()
-		s.peer_gone = 1
-		store_state(st, s)
+		st.peer_gone = 1
 
 		rc := push_event(
 			st,
@@ -781,49 +728,45 @@ fn cb_read_body(
 	source Ptr[Void],
 ) Int64 {
 	node Ptr[NgH2Out] := source
-	var out = node.read()
-	head := out.chunks_head
+	head := node.chunks_head
 
 	if head != null {
-		var ch = head.read()
 		cap := length.to_int() or 0
 
-		if ch.len <= cap {
-			take := ch.len
-			dp := ch.data
+		if head.len <= cap {
+			take := head.len
+			dp := head.data
 			if take > 0 and dp != null {
 				void memcpy(buf, dp.as_const(), csize(take))
 			}
 
-			next := ch.next
-			out.chunks_head = next
-			if next == null { out.chunks_tail = null }
+			next := head.next
+			node.chunks_head = next
+			if next == null { node.chunks_tail = null }
 			h2_free_u8(dp)
 			free(head)
-			store_out(node, out)
-			if next == null and out.eof != 0 {
-				store_u32(data_flags, to_u32(H2_DATA_EOF))
+			if next == null and node.eof != 0 {
+				data_flags.write(to_u32(H2_DATA_EOF))
 			}
 			return take
 		}
 
-		dp := ch.data
+		dp := head.data
 
 		if dp != null {
-			tmp := msrt_bytes_from_ptr(dp.as_const(), ch.len)
+			tmp := msrt_bytes_from_ptr(dp.as_const(), head.len)
 			if cap > 0 { void memcpy(buf, bytes_ptr(tmp.view(0, cap)), csize(cap)) }
 
-			rem := ch.len - cap
-			void memcpy(dp, bytes_ptr(tmp.view(cap, ch.len)), csize(rem))
-			ch.len = rem
-			store_chunk(head, ch)
+			rem := head.len - cap
+			void memcpy(dp, bytes_ptr(tmp.view(cap, head.len)), csize(rem))
+			head.len = rem
 		}
 
 		return cap
 	}
 
-	if out.eof != 0 {
-		store_u32(data_flags, to_u32(H2_DATA_EOF))
+	if node.eof != 0 {
+		data_flags.write(to_u32(H2_DATA_EOF))
 		return 0
 	}
 
@@ -870,8 +813,7 @@ export fn h2_session_new(max_header_bytes Int) Ptr[NgH2State]? {
 	if raw == null { return null }
 
 	st Ptr[NgH2State] := raw
-	store_state(
-		st,
+	st.write(
 		NgH2State(
 			ng: null,
 			max_header_bytes: max_header_bytes,
@@ -884,7 +826,7 @@ export fn h2_session_new(max_header_bytes Int) Ptr[NgH2State]? {
 			ev_head: null,
 			ev_tail: null,
 			outs: null,
-		),
+		)
 	)
 
 	cbs := build_callbacks()
@@ -919,9 +861,7 @@ export fn h2_session_new(max_header_bytes Int) Ptr[NgH2State]? {
 		return null
 	}
 
-	var s = st.read()
-	s.ng = ng_val
-	store_state(st, s)
+	st.ng = ng_val
 
 	settings_res := c_memory[NgSettingsEntry](2)
 
@@ -1046,8 +986,7 @@ export fn h2_submit_head(
 	nosniff,
 	has_body Bool,
 ) Bool {
-	var s = st.read()
-	ng := s.ng
+	ng := st.ng
 	if ng == null { return false }
 
 	var val_keep List[Bytes] = []
@@ -1143,18 +1082,16 @@ export fn h2_submit_head(
 		if raw == null { return false }
 
 		np Ptr[NgH2Out] := raw
-		store_out(
-			np,
+		np.write(
 			NgH2Out(
 				stream_id: to_i32(stream_id),
 				eof: 0,
 				chunks_head: null,
 				chunks_tail: null,
-				next: s.outs,
-			),
+				next: st.outs,
+			)
 		)
-		s.outs = np
-		store_state(st, s)
+		st.outs = np
 		out_ptr = np
 	}
 
@@ -1183,7 +1120,6 @@ export fn h2_write_data(st Ptr[NgH2State], stream_id Int, hold data Bytes) Bool 
 	if node == null { return false }
 
 	len := data.length()
-	var out = node.read()
 	var off = 0
 
 	while off < len {
@@ -1199,19 +1135,17 @@ export fn h2_write_data(st Ptr[NgH2State], stream_id Int, hold data Bytes) Bool 
 			return false
 		}
 
-		tail := out.chunks_tail
+		tail := node.chunks_tail
 
 		if tail != null {
 			h2_chunk_set_next(tail, cp)
 		} else {
-			out.chunks_head = cp
+			node.chunks_head = cp
 		}
 
-		out.chunks_tail = cp
+		node.chunks_tail = cp
 		off += take
 	}
-
-	store_out(node, out)
 
 	ng := st.read().ng
 	if ng != null {
@@ -1224,9 +1158,7 @@ export fn h2_finish_out(st Ptr[NgH2State], stream_id Int) Void {
 	node := find_out(st, to_i32(stream_id))
 
 	if node != null {
-		var out = node.read()
-		out.eof = 1
-		store_out(node, out)
+		node.eof = 1
 
 		ng := st.read().ng
 		if ng != null {
@@ -1257,12 +1189,10 @@ export fn h2_submit_goaway(st Ptr[NgH2State], last_stream_id, err_code Int) Void
 }
 
 export fn h2_ev_take_all(st Ptr[NgH2State]) Ptr[H2EventNode]? {
-	var s = st.read()
-	head := s.ev_head
+	head := st.ev_head
 	if head == null { return null }
 
-	s.ev_head = null
-	s.ev_tail = null
-	store_state(st, s)
+	st.ev_head = null
+	st.ev_tail = null
 	return head
 }

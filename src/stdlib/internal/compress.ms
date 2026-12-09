@@ -10,8 +10,7 @@ import (
 	ConstPtr,
 	Ptr,
 	bytes_ptr,
-	c_size,
-	const_pointer_to from "@std/c.ms",
+	c_size from "@std/c.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 )
@@ -169,13 +168,6 @@ fn copy_input_slice(in_buf Ptr[UInt8], data Bytes, in_off, in_step Int) Void {
 }
 
 // Stores a stream or header struct into the C allocation `dst` points at.
-fn store_stream(dst Ptr[ZStream], value ZStream) Void {
-	void memcpy(dst, const_pointer_to(value), to_csize(c_size[ZStream]()))
-}
-
-fn store_header(dst Ptr[GzHeader], value GzHeader) Void {
-	void memcpy(dst, const_pointer_to(value), to_csize(c_size[GzHeader]()))
-}
 
 export type ZlibEncoder {
 	active, finished Bool
@@ -227,17 +219,12 @@ fn var ZlibEncoder.encode_bytes(data Bytes, flush_code Int) Bytes {
 		last := in_step == in_rem
 		flush := if last { flush_code } else { Z_NO_FLUSH }
 		copy_input_slice(in_buf, data, in_off, in_step)
-
-		var s_in = strm.read()
-		s_in.next_in = if in_step == 0 { null } else { in_buf.as_const() }
-		s_in.avail_in = to_cuint(in_step)
-		store_stream(strm, s_in)
+		strm.next_in = if in_step == 0 { null } else { in_buf.as_const() }
+		strm.avail_in = to_cuint(in_step)
 
 		while true {
-			var s = strm.read()
-			s.next_out = out_buf
-			s.avail_out = to_cuint(OUTPUT_CHUNK)
-			store_stream(strm, s)
+			strm.next_out = out_buf
+			strm.avail_out = to_cuint(OUTPUT_CHUNK)
 			void deflate(strm, to_cint(flush))
 
 			s2 := strm.read()
@@ -317,9 +304,7 @@ export fn zlib_encoder_new(format, level Int) ZlibEncoder! {
 		}
 
 		hptr Ptr[GzHeader] := head_raw
-		var h = hptr.read()
-		h.os = to_cint(UNKNOWN_OS)
-		store_header(hptr, h)
+		hptr.os = to_cint(UNKNOWN_OS)
 		head = hptr
 	}
 
@@ -377,17 +362,12 @@ export fn zlib_compress(data Bytes, format, level Int, max_bytes Int?) Bytes! {
 		last := in_step == in_rem
 		flush := if last { Z_FINISH } else { Z_NO_FLUSH }
 		copy_input_slice(in_buf, data, in_off, in_step)
-
-		var s_in = strm.read()
-		s_in.next_in = if in_step == 0 { null } else { in_buf.as_const() }
-		s_in.avail_in = to_cuint(in_step)
-		store_stream(strm, s_in)
+		strm.next_in = if in_step == 0 { null } else { in_buf.as_const() }
+		strm.avail_in = to_cuint(in_step)
 
 		while true {
-			var s = strm.read()
-			s.next_out = out_buf
-			s.avail_out = to_cuint(OUTPUT_CHUNK)
-			store_stream(strm, s)
+			strm.next_out = out_buf
+			strm.avail_out = to_cuint(OUTPUT_CHUNK)
 			void deflate(strm, to_cint(flush))
 
 			s2 := strm.read()
@@ -487,21 +467,16 @@ fn var ZlibDecoder.step(data Bytes, eof Bool) Bytes! {
 		in_rem := in_len - in_off
 		in_step := if in_rem > INPUT_CHUNK { INPUT_CHUNK } else { in_rem }
 		copy_input_slice(in_buf, data, in_off, in_step)
-
-		var s_in = strm.read()
-		s_in.next_in = if in_step == 0 { null } else { in_buf.as_const() }
-		s_in.avail_in = to_cuint(in_step)
-		store_stream(strm, s_in)
+		strm.next_in = if in_step == 0 { null } else { in_buf.as_const() }
+		strm.avail_in = to_cuint(in_step)
 
 		var last_code = Z_OK
 		var avail_in_after = 0
 
 		while true {
 			out_step := self.room_for(OUTPUT_CHUNK)
-			var s = strm.read()
-			s.next_out = out_buf
-			s.avail_out = to_cuint(out_step)
-			store_stream(strm, s)
+			strm.next_out = out_buf
+			strm.avail_out = to_cuint(out_step)
 
 			code := inflate(strm, to_cint(Z_NO_FLUSH)).to_int()
 			s2 := strm.read()
