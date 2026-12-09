@@ -268,6 +268,11 @@ type Landing {
 	line, column Int
 }
 
+// A non-negative `Int` as a `UInt`; a negative one reads as 0.
+fn unsigned(value Int) UInt {
+	return value.to_uint64() or 0
+}
+
 fn landing_of(
 	target JsonValue, root String, var sources Map[String, List[String]]
 ) Landing? {
@@ -279,9 +284,9 @@ fn landing_of(
 	if line == 0 and from == 0 { return null }
 
 	name := uri.as_string() or ""
-	text := line_of(root, name.clone(), line.to_uint64() or 0, sources)
-	start := from.to_uint64() or 0
-	stop := to.to_uint64() or 0
+	text := line_of(root, name.clone(), unsigned(line), sources)
+	start := unsigned(from)
+	stop := unsigned(to)
 	spelled := if start <= stop and stop <= text.length() {
 		text.slice(start, stop).clone()
 	} else {

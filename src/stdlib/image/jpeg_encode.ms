@@ -127,7 +127,7 @@ fn bit_length(value Int) UInt {
 // The matrix is symmetric: row 7 - k is row k with the sign of odd columns flipped.
 // So a column's sum over eight inputs is a sum over four sums (even columns) or
 // four differences (odd columns) of mirrored inputs, half the multiplications.
-fn jpeg_rows(plane List[Int], stride, x0, y0 Int) List[Int] {
+fn jpeg_rows(plane List[Int], stride, x0, y0 UInt) List[Int] {
 	var tmp = jpeg_zeros(64)
 	var mirror = jpeg_zeros(8)
 
@@ -156,7 +156,7 @@ fn jpeg_rows(plane List[Int], stride, x0, y0 Int) List[Int] {
 
 // Forward DCT and quantization of the 8x8 block at (x0, y0); returns 64 levels in
 // jpeg_zigzag order.
-fn jpeg_forward(plane List[Int], stride, x0, y0 Int, quant List[Int]) List[Int] {
+fn jpeg_forward(plane List[Int], stride, x0, y0 UInt, quant List[UInt]) List[Int] {
 	tmp := jpeg_rows(plane, stride, x0, y0)
 
 	// Sums (indices 0..31) and differences (32..63) of rows k and 7 - k, per column.
@@ -273,23 +273,23 @@ fn jpeg_scaled(base List[UInt], quality UInt) List[UInt] {
 export type JpegSettings {
 	// 1 (smallest file) to 100 (best quality); outside that range `jpeg_encode` returns
 	// EINVAL.
-	quality Int
+	quality UInt
 	// Subsample color chroma 4:2:0; gray ignores it.
 	quarter Bool
 	// MCUs between restart markers, 0 through 65535, or 0 for none.
-	restart_interval Int
+	restart_interval UInt
 }
 
 // The image split into planes and the sizes that follow from the chroma layout.
 type JpegPlanes {
-	width, height, pw, ph, cw, unit_size, mcus_x, mcus_y Int
+	width, height, pw, ph, cw, unit_size, mcus_x, mcus_y UInt
 	color, sub Bool
 	luma, cb, cr List[Int]
 }
 
 // Stores the pixel at `at` of `pixels` as luma (and chroma for color) at plane index
 // `i`.
-fn var JpegPlanes.set_pixel(pixels List[UInt8], at, i Int) Void {
+fn var JpegPlanes.set_pixel(pixels List[UInt8], at, i UInt) Void {
 	if not self.color {
 		self.luma[i] = pixels[at].to_int()
 		return
@@ -303,17 +303,17 @@ fn var JpegPlanes.set_pixel(pixels List[UInt8], at, i Int) Void {
 	self.cr[i] = (32768 * r - 27439 * g - 5329 * b + 8421376) >> 16
 }
 
-fn jpeg_check(width, height, channels Int, settings JpegSettings) Void! {
+fn jpeg_check(width, height, channels UInt, settings JpegSettings) Void! {
 	if channels % 2 == 0 {
 		return error(Error(
 			"image: JPEG cannot store alpha; convert to Rgb or Gray first",
 			kind: "EINVAL"
 		))
 	}
-	if settings.quality < 1 or settings.quality > 100 {
+	if settings.quality == 0 or settings.quality > 100 {
 		return error(Error("image: JPEG quality must be 1 to 100", kind: "EINVAL"))
 	}
-	if settings.restart_interval < 0 or settings.restart_interval > 65535 {
+	if settings.restart_interval > 65535 {
 		return error(
 			Error(
 				"image: JPEG restart interval must be 0 to 65535", kind: "EINVAL"
@@ -326,7 +326,7 @@ fn jpeg_check(width, height, channels Int, settings JpegSettings) Void! {
 }
 
 // Averages each 2x2 block of the full-resolution chroma `plane` (`pw` wide, `ph` tall).
-fn jpeg_halved(plane List[Int], pw, ph Int) List[Int] {
+fn jpeg_halved(plane List[Int], pw, ph UInt) List[Int] {
 	cw := pw / 2
 	var small = jpeg_zeros(cw * (ph / 2))
 
@@ -345,7 +345,7 @@ fn jpeg_halved(plane List[Int], pw, ph Int) List[Int] {
 // Splits the pixels into luma and chroma planes, edge-replicated to whole MCUs, and
 // halves the chroma when subsampling.
 fn jpeg_planes(
-	width, height, channels Int, pixels List[UInt8], quarter Bool
+	width, height, channels UInt, pixels List[UInt8], quarter Bool
 ) JpegPlanes {
 	color := channels == 3
 	sub := color and quarter
@@ -356,16 +356,19 @@ fn jpeg_planes(
 	mcus_y := (height + unit_size - 1) / unit_size
 	pw := mcus_x * unit_size
 	ph := mcus_y * unit_size
+	var chroma_area UInt = 0
+	if color { chroma_area = pw * ph }
+
 	var planes = JpegPlanes(
 		width: width, height: height, pw: pw, ph: ph, cw: pw, unit_size: unit_size,
 		mcus_x: mcus_x, mcus_y: mcus_y, color: color, sub: sub,
-		luma: jpeg_zeros(pw * ph), cb: jpeg_zeros(if color { pw * ph } else { 0 }),
-		cr: jpeg_zeros(if color { pw * ph } else { 0 })
+		luma: jpeg_zeros(pw * ph), cb: jpeg_zeros(chroma_area),
+		cr: jpeg_zeros(chroma_area)
 	)
 
 	for y in 0..ph {
 		for x in 0..pw {
-			at := (min_of(y, height - 1) * width + min_of(x, width - 1)) * channels
+			at := (y.min(height - 1) * width + x.min(width - 1)) * channels
 			planes.set_pixel(pixels, at, y * pw + x)
 		}
 	}
@@ -380,11 +383,11 @@ fn jpeg_planes(
 }
 
 // A quantization table marker: `id` 0 for luma, 1 for chroma.
-fn jpeg_table_marker(var out BytesBuilder, id Int, table List[Int]) Void {
+fn jpeg_table_marker(var out BytesBuilder, id UInt, table List[UInt]) Void {
 	var body = BytesBuilder()
-	body.append(byte(id))
+	body.append(byte_up(id))
 	for q in table {
-		body.append(byte(q))
+		body.append(byte_up(q))
 	}
 	jpeg_marker(out, 219, body.build())
 }
@@ -463,24 +466,25 @@ fn jpeg_headers(var out BytesBuilder, planes JpegPlanes, settings JpegSettings) 
 type JpegScan {
 	w JpegWriter
 	p_y, p_cb, p_cr Int
-	q_luma, q_chroma List[Int]
+	q_luma, q_chroma List[UInt]
 	dc_luma, ac_luma, dc_chroma, ac_chroma JpegCodes
 }
 
 // Ends the interval: pads to a byte, writes restart marker number `n`, and resets the
 // DC predictions.
-fn var JpegScan.restart(n Int) Void {
+fn var JpegScan.restart(n UInt) Void {
 	self.w.align()
 	self.w.out.append(byte(255))
-	self.w.out.append(byte(208 + n % 8))
+	self.w.out.append(byte_up(208 + n % 8))
 	self.p_y = 0
 	self.p_cb = 0
 	self.p_cr = 0
 }
 
 // Codes the MCU at (`mx`, `my`): its luma blocks, then one block per chroma plane.
-fn var JpegScan.mcu(planes JpegPlanes, mx, my Int) Void {
-	blocks := if planes.sub { 2 } else { 1 }
+fn var JpegScan.mcu(planes JpegPlanes, mx, my UInt) Void {
+	var blocks UInt = 1
+	if planes.sub { blocks = 2 }
 
 	for by in 0..blocks {
 		for bx in 0..blocks {
@@ -504,7 +508,7 @@ fn var JpegScan.mcu(planes JpegPlanes, mx, my Int) Void {
 	self.p_cr = lr[0]
 }
 
-fn jpeg_scan(move out BytesBuilder, quality Int) JpegScan {
+fn jpeg_scan(move out BytesBuilder, quality UInt) JpegScan {
 	return JpegScan(
 		w: JpegWriter(out, 0, 0), p_y: 0, p_cb: 0, p_cr: 0,
 		q_luma: jpeg_scaled(jpeg_base_luma, quality),
@@ -522,7 +526,7 @@ fn jpeg_scan(move out BytesBuilder, quality Int) JpegScan {
 // outside 1 through 100 and a `restart_interval` outside 0 through 65535 return EINVAL,
 // and a width or height above 65535 returns EOVERFLOW.
 export fn jpeg_encode(
-	width, height, channels Int, pixels List[UInt8], settings JpegSettings
+	width, height, channels UInt, pixels List[UInt8], settings JpegSettings
 ) Bytes! {
 	jpeg_check(width, height, channels, settings)?
 
@@ -531,7 +535,7 @@ export fn jpeg_encode(
 	jpeg_headers(out, planes, settings)
 
 	var scan = jpeg_scan(out, settings.quality)
-	var mcu = 0
+	var mcu UInt = 0
 
 	for my in 0..planes.mcus_y {
 		for mx in 0..planes.mcus_x {

@@ -91,25 +91,25 @@ fn decode_at(data Bytes, start, stop UInt) Int {
 }
 
 // The length of the sequence a lead byte starts.
-fn sequence_size(lead Int) Int {
+fn sequence_size(lead Int) UInt {
 	if lead < 224 { return 2 }
 	return if lead < 240 { 3 } else { 4 }
 }
 
 // The lead byte of a sequence of `size` bytes with no payload bits.
-fn lead_base(size Int) Int {
+fn lead_base(size UInt) Int {
 	if size == 2 { return 192 }
 	return if size == 3 { 224 } else { 240 }
 }
 
 // Whether `byte` may sit at position `step` of a sequence led by `lead`: the second
 // byte has lead-specific bounds that rule out overlongs and surrogates.
-fn continuation_ok(byte, lead, step Int) Bool {
+fn continuation_ok(byte, lead Int, step UInt) Bool {
 	if step == 1 { return byte >= second_low(lead) and byte <= second_high(lead) }
 	return byte >= 128 and byte <= 191
 }
 
-fn scalar_width(value Int) Int {
+fn scalar_width(value Int) UInt {
 	if value < 128 { return 1 }
 	if value < 2048 { return 2 }
 	if value < 65536 { return 3 }

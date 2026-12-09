@@ -11,49 +11,49 @@ import (
 
 DIGITS List[UInt8] := [48, 49, 50, 51, 52, 53, 54, 55, 56, 57]
 
-export fn h1_write_u64(var out BytesBuilder, val Int) Void {
+export fn h1_write_u64(var out BytesBuilder, val UInt) Void {
 	if val == 0 {
 		out.append(48)
 		return
 	}
 
 	var rev List[UInt8] = []
-	var n = val
+	var n UInt = val
 
 	while n > 0 {
-		rev.append(to_u8(48 + (n % 10)))
+		rev.append((48 + (n % 10)).to_uint8() or 0)
 		n /= 10
 	}
 
-	var k = rev.length() - 1
+	var k = rev.length()
 
-	while k >= 0 {
-		out.append(rev[k])
+	while k > 0 {
 		k -= 1
+		out.append(rev[k])
 	}
 }
 
-export fn h1_write_hex(var out BytesBuilder, val Int) Void {
+export fn h1_write_hex(var out BytesBuilder, val UInt) Void {
 	if val == 0 {
 		out.append(48)
 		return
 	}
 
 	var rev List[UInt8] = []
-	var n = val
+	var n UInt = val
 
 	while n > 0 {
 		d := n % 16
 		ch := if d < 10 { 48 + d } else { 87 + d }
-		rev.append(to_u8(ch))
+		rev.append(ch.to_uint8() or 0)
 		n /= 16
 	}
 
-	var k = rev.length() - 1
+	var k = rev.length()
 
-	while k >= 0 {
-		out.append(rev[k])
+	while k > 0 {
 		k -= 1
+		out.append(rev[k])
 	}
 }
 
@@ -110,23 +110,27 @@ STATUS_LINES List[String] := [
 	"HTTP/1.1 505 HTTP Version Not Supported\r\n"
 ]
 
-// The index of `code` in `STATUS_CODES`, or -1.
-fn status_index(code Int) Int {
+// The index of `code` in `STATUS_CODES`, or null.
+fn status_index(code Int) UInt? {
 	for i in 0..STATUS_CODES.length() {
 		if STATUS_CODES[i] == code { return i }
 	}
-	return -1
+	return null
 }
 
 export fn h1_status_text(code Int) String {
 	i := status_index(code)
-	return if i < 0 { "" } else { STATUS_TEXTS[i].clone() }
+	if i == null { return "" }
+
+	return STATUS_TEXTS[i].clone()
 }
 
 // The whole `HTTP/1.1` status line of `code`, or empty when it has no reason phrase.
 fn h1_status_line_str(code Int) String {
 	i := status_index(code)
-	return if i < 0 { "" } else { STATUS_LINES[i].clone() }
+	if i == null { return "" }
+
+	return STATUS_LINES[i].clone()
 }
 
 fn append_two_digits(var out BytesBuilder, val Int) Void {
@@ -161,11 +165,11 @@ export fn h1_format_date(unix_sec Int) Bytes {
 	var out = BytesBuilder()
 	out.reserve(37)
 	out.append_bytes("Date: ".view_bytes())
-	out.append_bytes(WEEKDAYS[dow].view_bytes())
+	out.append_bytes(WEEKDAYS[dow.to_uint64() or 0].view_bytes())
 	out.append_bytes(", ".view_bytes())
 	append_two_digits(out, day)
 	out.append(32)
-	out.append_bytes(MONTHS[mon - 1].view_bytes())
+	out.append_bytes(MONTHS[(mon - 1).to_uint64() or 0].view_bytes())
 	out.append(32)
 	append_two_digits(out, y / 100)
 	append_two_digits(out, y % 100)
@@ -181,7 +185,7 @@ export fn h1_format_date(unix_sec Int) Bytes {
 
 export fn h1_write_status_line(var out BytesBuilder, status Int) Void {
 	out.append_bytes("HTTP/1.1 ".view_bytes())
-	h1_write_u64(out, status)
+	h1_write_u64(out, status.to_uint64() or 0)
 
 	text := h1_status_text(status)
 
@@ -193,7 +197,7 @@ export fn h1_write_status_line(var out BytesBuilder, status Int) Void {
 	out.append_bytes("\r\n".view_bytes())
 }
 
-export fn h1_write_header_number(var out BytesBuilder, name String, val Int) Void {
+export fn h1_write_header_number(var out BytesBuilder, name String, val UInt) Void {
 	out.append_bytes(name.view_bytes())
 	out.append_bytes(": ".view_bytes())
 	h1_write_u64(out, val)
@@ -245,7 +249,7 @@ fn put_status_line(var out BytesBuilder, status Int) Void {
 }
 
 // Appends the decimal `blen`, with the short lengths done by digit.
-fn put_length(var out BytesBuilder, blen Int) Void {
+fn put_length(var out BytesBuilder, blen UInt) Void {
 	if blen < 10 {
 		out.append(DIGITS[blen])
 	} else if blen < 100 {

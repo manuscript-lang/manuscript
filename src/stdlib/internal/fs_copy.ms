@@ -38,7 +38,7 @@ import (
 	wrap_fs_error from "@std/internal/fs_path.ms",
 )
 
-COPY_CHUNK_BYTES := 65536
+COPY_CHUNK_BYTES UInt := 65536
 
 fn remove_ignoring_missing(path Bytes) Void! {
 	if not valid_fs_bytes(path) { return error(invalid_fs()) }
@@ -177,7 +177,7 @@ fn is_same_entry(info FileInfo, previous FileInfo?) Bool {
 }
 
 type Copier {
-	entries, bytes Int
+	entries, bytes UInt
 	destination Bytes
 	ancestors List[Bytes]
 }
@@ -306,7 +306,7 @@ fn var Copier.finish_directory(
 }
 
 fn var Copier.copy_directory(
-	source, destination Bytes, stat CopyStat, depth Int, options CopyOptions
+	source, destination Bytes, stat CopyStat, depth UInt, options CopyOptions
 ) Void! {
 	canon := self.check_directory(source, stat.previous, options)?
 	exists := stat.previous != null
@@ -329,7 +329,7 @@ fn var Copier.copy_directory(
 }
 
 fn var Copier.copy_children(
-	source, destination Bytes, depth Int, options CopyOptions
+	source, destination Bytes, depth UInt, options CopyOptions
 ) Void! {
 	children := fs_scandir_names(source)?
 
@@ -341,9 +341,9 @@ fn var Copier.copy_children(
 }
 
 fn var Copier.copy_entry(
-	source, destination Bytes, depth Int, options CopyOptions
+	source, destination Bytes, depth UInt, options CopyOptions
 ) Void! {
-	if depth > FS_MAX_DEPTH or self.entries <= 0 { return error(overflow_fs()) }
+	if depth > FS_MAX_DEPTH or self.entries == 0 { return error(overflow_fs()) }
 
 	self.entries -= 1
 	if is_filtered_out(source, destination, options) { return ok() }
@@ -378,16 +378,6 @@ fn run_copy(source, destination String, options CopyOptions) Void! {
 
 // Copies a file or directory tree from `source` to `destination` under `options`.
 export fn fs_copy(source, destination String, options CopyOptions) Void! {
-	max_entries := options.max_entries
-	if max_entries != null and max_entries < 0 {
-		return error(invalid_fs())
-	}
-
-	max_bytes := options.max_bytes
-	if max_bytes != null and max_bytes < 0 {
-		return error(invalid_fs())
-	}
-
 	res := run_copy(source, destination, options)
 	if res.is_ok() { return res }
 

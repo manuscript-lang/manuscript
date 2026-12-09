@@ -102,7 +102,7 @@ export fn string_replace_first_impl(hold text, old, rep String) String {
 }
 
 // The encoded size a lead byte announces, or 0 for a byte that leads no sequence.
-fn utf8_size(b0 Int) Int {
+fn utf8_size(b0 Int) UInt {
 	if b0 >= 0xC2 and b0 <= 0xDF { return 2 }
 	if b0 >= 0xE0 and b0 <= 0xEF { return 3 }
 	if b0 >= 0xF0 and b0 <= 0xF4 { return 4 }
@@ -128,7 +128,7 @@ fn second_high(b0 Int) Int {
 }
 
 // The scalar at `bytes[at]` and its width, or U+FFFD with width 1 for invalid UTF-8.
-fn decode_rune(bytes Bytes, at, n Int) Utf8Rune {
+fn decode_rune(bytes Bytes, at, n UInt) Utf8Rune {
 	b0 := bytes[at].to_int()
 	if b0 < 0x80 { return Utf8Rune(b0, 1) }
 
@@ -139,7 +139,7 @@ fn decode_rune(bytes Bytes, at, n Int) Utf8Rune {
 	if b1 < second_low(b0) or b1 > second_high(b0) { return Utf8Rune(0xFFFD, 1) }
 
 	// The lead byte marks the size with that many high one bits: 0xC0, 0xE0 or 0xF0.
-	var rune = (b0 - (0x100 - (0x100 >> size))) * 64 + (b1 - 0x80)
+	var rune = (b0 - (0x100 - (0x100 >> (size.to_int() or 0)))) * 64 + (b1 - 0x80)
 
 	for k in 2..size {
 		b := bytes[at + k].to_int()
@@ -231,7 +231,7 @@ fn set_has(s ScalarSet, scalar Int) Bool {
 
 // The offset of the first ASCII byte of `tb` in `set`, or null; other bytes never
 // match.
-fn index_any_ascii(tb Bytes, ss ScalarSet) Int? {
+fn index_any_ascii(tb Bytes, ss ScalarSet) UInt? {
 	for at in 0..tb.length() {
 		b := tb[at].to_int()
 		if b < 128 and set_has_ascii(ss, b) { return at }
@@ -262,7 +262,7 @@ export fn msrt_string_index_any(text, set String) UInt? {
 }
 
 // The offset after the leading scalars of `tb[begin..end]` that are in `ss`.
-fn trim_start_offset(tb Bytes, ss ScalarSet, begin, end Int) Int {
+fn trim_start_offset(tb Bytes, ss ScalarSet, begin, end UInt) UInt {
 	var at = begin
 
 	while at < end {
@@ -276,7 +276,7 @@ fn trim_start_offset(tb Bytes, ss ScalarSet, begin, end Int) Int {
 }
 
 // The offset where the trailing scalars of `tb[begin..end]` that are in `ss` begin.
-fn trim_end_offset(tb Bytes, ss ScalarSet, begin, end Int) Int {
+fn trim_end_offset(tb Bytes, ss ScalarSet, begin, end UInt) UInt {
 	var at = end
 
 	while at > begin {
@@ -366,26 +366,27 @@ fn compose_pair(ucd Bytes, first, second Int) Int {
 	return table_compose(ucd, first, second)
 }
 
-fn sort_marks(var scalars, infos List[Int], from, to Int) Void {
-	if to - from <= 32 {
-		for i in from + 1..to {
-			sc := scalars[i]
-			inf := infos[i]
-			ccc := inf % 256
-			var at UInt = i
+// Sorts a short run of marks by combining class with an insertion sort.
+fn insertion_sort_marks(var scalars, infos List[Int], from, to UInt) Void {
+	for i in from + 1..to {
+		sc := scalars[i]
+		inf := infos[i]
+		ccc := inf % 256
+		var at UInt = i
 
-			while at > from and (infos[at - 1] % 256) > ccc {
-				scalars[at] = scalars[at - 1]
-				infos[at] = infos[at - 1]
-				at -= 1
-			}
-
-			scalars[at] = sc
-			infos[at] = inf
+		while at > from and (infos[at - 1] % 256) > ccc {
+			scalars[at] = scalars[at - 1]
+			infos[at] = infos[at - 1]
+			at -= 1
 		}
 
-		return
+		scalars[at] = sc
+		infos[at] = inf
 	}
+}
+
+fn sort_marks(var scalars, infos List[Int], from, to UInt) Void {
+	if to - from <= 32 { return insertion_sort_marks(scalars, infos, from, to) }
 
 	count := to - from
 	var copy_s = List[Int](reserve: count)
@@ -478,7 +479,7 @@ fn compose_segment(ucd Bytes, var scalars, infos List[Int]) Void {
 type Normalizer {
 	ucd Bytes
 	compose, compat Bool
-	limit Int
+	limit UInt
 	out BytesBuilder
 	scalars, infos List[Int]
 }
@@ -518,13 +519,13 @@ fn var Normalizer.push_hangul(hangul Int) Void! {
 }
 
 // The UTF-16 unit at `at` of the decomposition table.
-fn Normalizer.unit(at Int) Int {
+fn Normalizer.unit(at UInt) Int {
 	return self.ucd.uint16_le(63558 + at * 2).get_or(0).to_int()
 }
 
 // Adds the `units` UTF-16 units of the decomposition of `scalar` that start at `off`.
-fn var Normalizer.push_decomposed(scalar Int, rec NormRec, off, units Int) Void! {
-	var ui = 0
+fn var Normalizer.push_decomposed(scalar Int, rec NormRec, off, units UInt) Void! {
+	var ui UInt = 0
 
 	while ui < units {
 		var unit = self.unit(off + ui)
@@ -558,13 +559,13 @@ fn var Normalizer.add_scalar(scalar Int) Void! {
 
 // Copies an ASCII run of `tb` at `at` straight to the output, keeping the last byte of
 // a run that a later mark may follow; returns the bytes copied.
-fn var Normalizer.copy_ascii(tb Bytes, at Int) Int! {
+fn var Normalizer.copy_ascii(tb Bytes, at UInt) UInt! {
 	n := tb.length()
 	var run_end = at + 1
 	while run_end < n and tb[run_end] < 128 { run_end += 1 }
 
 	direct := if run_end == n { run_end - at } else { run_end - at - 1 }
-	if direct <= 0 { return ok(0) }
+	if direct == 0 { return ok(0) }
 
 	self.flush()?
 	self.out.append_bytes(tb.view(at, at + direct))
@@ -574,7 +575,7 @@ fn var Normalizer.copy_ascii(tb Bytes, at Int) Int! {
 }
 
 // Normalizes the scalar or ASCII run at `tb[at]`; returns the bytes consumed.
-fn var Normalizer.consume(tb Bytes, at Int) Int! {
+fn var Normalizer.consume(tb Bytes, at UInt) UInt! {
 	if tb[at] < 128 {
 		direct := self.copy_ascii(tb, at)?
 		if direct > 0 { return ok(direct) }
@@ -595,7 +596,7 @@ fn quick_check_mask(kind Int) Int {
 }
 
 // True when `tb` from `start` on (after an ASCII prefix) is already in the form.
-fn is_normalized(ucd, tb Bytes, start, kind Int) Bool {
+fn is_normalized(ucd, tb Bytes, start UInt, kind Int) Bool {
 	not_yes := quick_check_mask(kind)
 	n := tb.length()
 	var prev = 0
@@ -623,14 +624,14 @@ fn is_normalized(ucd, tb Bytes, start, kind Int) Bool {
 }
 
 // The length of the ASCII prefix of `tb`.
-fn ascii_prefix(tb Bytes) Int {
-	var at = 0
+fn ascii_prefix(tb Bytes) UInt {
+	var at UInt = 0
 	while at < tb.length() and tb[at] < 128 { at += 1 }
 	return at
 }
 
 // The text itself when it fits `max_bytes`, else a limit error.
-fn within_limit(text String, max_bytes Int?) String! {
+fn within_limit(text String, max_bytes UInt?) String! {
 	if max_bytes != null and text.length() > max_bytes {
 		return error(limit_exceeded())
 	}
@@ -638,7 +639,7 @@ fn within_limit(text String, max_bytes Int?) String! {
 }
 
 // A normalizer for the form code `kind`, whose output may not pass `max_bytes`.
-fn new_normalizer(move ucd Bytes, kind Int, max_bytes Int?) Normalizer {
+fn new_normalizer(move ucd Bytes, kind Int, max_bytes UInt?) Normalizer {
 	return Normalizer(
 		ucd: ucd, compose: kind == 0 or kind == 2, compat: kind == 2 or kind == 3,
 		limit: (max_bytes or 1073741824).min(1073741824), out: BytesBuilder(),
@@ -647,9 +648,7 @@ fn new_normalizer(move ucd Bytes, kind Int, max_bytes Int?) Normalizer {
 }
 
 // Normalizes `text` using a form code (0 NFC, 1 NFD, 2 NFKC, 3 NFKD).
-export fn msrt_string_normalize_kind(text String, kind Int, max_bytes Int?) String! {
-	if (max_bytes or 0) < 0 { return error(invalid_input()) }
-
+export fn msrt_string_normalize_kind(text String, kind Int, max_bytes UInt?) String! {
 	tb := text.view_bytes()
 	ascii_end := ascii_prefix(tb)
 	ucd := msrt_ucd_bytes()
@@ -658,7 +657,7 @@ export fn msrt_string_normalize_kind(text String, kind Int, max_bytes Int?) Stri
 	}
 
 	var nz = new_normalizer(ucd, kind, max_bytes)
-	var at = 0
+	var at UInt = 0
 	while at < tb.length() {
 		at += nz.consume(tb, at)?
 	}

@@ -5,13 +5,16 @@
 import (
 	Context,
 	Flow,
+	NO_ROW,
 	blank_trim_start,
 	blank_trim_start_view,
 	blank_trim_view,
+	col_of,
 	collection_key,
 	count,
 	cursor_position,
 	invalid,
+	pos_of,
 	source_column,
 	source_line,
 	utf8_width,
@@ -33,7 +36,7 @@ import (
 )
 
 export fn pad(width Int) String {
-	return "".pad_start(width, " ")
+	return "".pad_start(pos_of(width), " ")
 }
 
 // The facts about one `- ` entry of a block sequence line.
@@ -43,17 +46,17 @@ export type SeqHead {
 	column Int = 0
 	// Columns of the nested sequence levels opened by consecutive compact `- `
 	// indicators.
-	chain List[Int] = []
+	chain List[UInt] = []
 }
 
 // Columns of the nested sequence levels opened by consecutive compact `- ` indicators.
-fn nested_columns(line String, base Int) List[Int] {
+fn nested_columns(line String, base Int) List[UInt] {
 	chars := line.split("")
-	var columns List[Int] = []
-	var marker = base
+	var columns List[UInt] = []
+	var marker UInt = pos_of(base)
 
 	while chars.get_or(marker, "") == "-" {
-		var next = marker + 1
+		var next UInt = marker + 1
 		while chars.get_or(next, "") == " " { next += 1 }
 		if next == marker + 1 or chars.get_or(next, "") != "-" { break }
 
@@ -70,10 +73,10 @@ fn nested_columns(line String, base Int) List[Int] {
 // The facts about the entry whose line is `line` and whose text after the indicator is
 // `item`. Only a compact entry needs the line itself.
 fn seq_head(line String, move item String, fast, compact Bool, base Int) SeqHead {
-	var chain List[Int] = []
+	var chain List[UInt] = []
 	if item.starts_with("-") { chain = nested_columns(line, base) }
 
-	column := line.scalar_length() - item.scalar_length() + 1
+	column := col_of(line.scalar_length() - item.scalar_length()) + 1
 	return SeqHead(
 		found: true, fast: fast, compact: compact, column: column,
 		line: if compact { line.clone() } else { "" }, item: item, chain: chain
@@ -85,7 +88,7 @@ fn fast_seq_head(context Context, base Int) SeqHead {
 	if line_indent != base or not context.dash[context.index] { return SeqHead() }
 
 	line := context.lines[context.index]
-	item := blank_trim_start_view(line.view(line_indent + 1, line.length())).clone()
+	item := blank_trim_start_view(line.view(pos_of(line_indent + 1), line.length())).clone()
 	compact := (context.col[context.index] >= 0 or sequence(item) or explicit_key(item))
 	return seq_head(line, item, true, compact, base)
 }
@@ -101,7 +104,7 @@ fn slow_seq_head(context Context, base Int) SeqHead! {
 	after := trimmed.view(1, trimmed.length())
 	item := blank_trim_start_view(after).clone()
 	compact := (
-		sequence(item) or explicit_key(item) or boundary(item, colon: true) >= 0
+		sequence(item) or explicit_key(item) or boundary(item, colon: true) != null
 	)
 
 	// A tab cannot indent a nested sequence: `-<tab>- x` is invalid.
@@ -125,8 +128,8 @@ export fn sequence_head(var context Context, base Int) SeqHead! {
 // Counts the levels a run of compact sequence indicators (`- - x`) opens and rewrites
 // the line once, keeping its comments in the virtual line so plain continuation can see
 // them.
-export fn chain_open(var context Context, chain List[Int], depth Int) Void! {
-	var level = 1
+export fn chain_open(var context Context, chain List[UInt], depth UInt) Void! {
+	var level UInt = 1
 
 	while level <= chain.length() {
 		count(context, depth + level)?
@@ -137,7 +140,7 @@ export fn chain_open(var context Context, chain List[Int], depth Int) Void! {
 	raw := context.lines[context.index].clone()
 	context.simple.set(context.index, false)
 	context.lines.set(
-		context.index, pad(innermost).concat(raw.slice(innermost, raw.length()))
+		context.index, pad(col_of(innermost)).concat(raw.slice(innermost, raw.length()))
 	)
 }
 
@@ -171,7 +174,7 @@ export fn compact_open(var context Context, head SeqHead, base Int) Int {
 	if gap == 0 { gap = 1 }
 
 	column := base + 1 + gap
-	shift := column - (head.line.scalar_length() - head.item.scalar_length())
+	shift := column - col_of(head.line.scalar_length() - head.item.scalar_length())
 	note_shift(context, shift)
 	if head.fast { move_facts(context, head.item, column, shift) }
 
@@ -203,12 +206,14 @@ export fn block_lead(context Context) BlockLead! {
 		lead.sequence = sequence(lead.first)
 		lead.colon = (
 			not lead.sequence
-			and (boundary(lead.first, colon: true) >= 0 or indicator(lead.first, 63))
+			and (
+				boundary(lead.first, colon: true) != null or indicator(lead.first, 63)
+			)
 		)
 	}
 
 	if (
-		context.split_line >= 0 and context.index == context.split_line + 1
+		context.split_line != NO_ROW and context.index == context.split_line + 1
 		and (lead.sequence or lead.colon)
 	) {
 		return error(invalid(
@@ -229,17 +234,18 @@ export type MappingHead {
 
 fn fast_mapping_head(context Context, base Int) MappingHead {
 	line_indent := context.ind[context.index]
-	colon := context.col[context.index]
-	if line_indent != base or context.dash[context.index] or colon < 0 {
+	colon_col := context.col[context.index]
+	if line_indent != base or context.dash[context.index] or colon_col < 0 {
 		return MappingHead()
 	}
 
+	colon := pos_of(colon_col)
 	raw := context.lines[context.index]
 	text := blank_trim_start_view(raw.view(colon + 1, raw.length())).clone()
-	column := raw.length() - text.length() + 1
+	column := col_of(raw.length() - text.length()) + 1
 	return MappingHead(
 		found: true, indent: line_indent, text: text, column: column,
-		name: blank_trim_view(raw.view(line_indent, colon)).clone()
+		name: blank_trim_view(raw.view(pos_of(line_indent), colon)).clone()
 	)
 }
 
@@ -250,10 +256,10 @@ fn slow_mapping_head(context Context, base Int) MappingHead! {
 	if line_indent != base or sequence(content) { return ok(MappingHead()) }
 
 	colon := boundary(content, colon: true)
-	if colon < 0 { return ok(MappingHead()) }
+	if colon == null { return ok(MappingHead()) }
 
 	text := blank_trim_start_view(content.view(colon + 1, content.length())).clone()
-	column := line.scalar_length() - text.scalar_length() + 1
+	column := col_of(line.scalar_length() - text.scalar_length()) + 1
 	return ok(MappingHead(
 		found: true, indent: line_indent, text: text, column: column,
 		name: blank_trim_view(content.view(0, colon)).clone()
@@ -281,8 +287,8 @@ type KeyProps {
 }
 
 // The offset of the first scalar of `name` that is a space or tab, or its length.
-fn word_end(name String) Int {
-	var at = 0
+fn word_end(name String) UInt {
+	var at UInt = 0
 
 	while at < name.scalar_length() {
 		ch := name.scalar_at(at, default: 0)
@@ -399,9 +405,9 @@ export fn explicit_key_part(context Context) ExplicitPart! {
 	if lead.scalar_at(0, default: 0) != 63 { return ok(ExplicitPart()) }
 
 	rest := blank_trim_start(lead.slice(1, lead.length()))
-	column := start.scalar_length() - rest.scalar_length() + 1
+	column := col_of(start.scalar_length() - rest.scalar_length()) + 1
 	text := uncomment(rest)
-	if sequence(text) or (text != "" and boundary(text, colon: true) >= 0) {
+	if sequence(text) or (text != "" and boundary(text, colon: true) != null) {
 		return error(collection_key(source_line(context, context.index)))
 	}
 
@@ -421,9 +427,9 @@ export fn explicit_value_part(context Context, base Int) ExplicitPart {
 	text := uncomment(rest)
 	return ExplicitPart(
 		found: true,
-		column: row.scalar_length() - rest.scalar_length() + 1,
+		column: col_of(row.scalar_length() - rest.scalar_length()) + 1,
 		collection: sequence(text) or (
-			text != "" and boundary(text, colon: true) >= 0
+			text != "" and boundary(text, colon: true) != null
 		),
 		text: text,
 	)
@@ -453,7 +459,7 @@ fn repeats_properties(props NodeProps, content String) Bool {
 		return false
 	}
 
-	return boundary(content, colon: true) < 0
+	return boundary(content, colon: true) == null
 }
 
 // The indentation of the block that follows a node with no content of its own on the
@@ -483,7 +489,7 @@ fn at_directive(context Context) Bool {
 	)
 }
 
-fn version_directive(context Context, words List[String], seen Bool, line Int) Void! {
+fn version_directive(context Context, words List[String], seen Bool, line UInt) Void! {
 	if seen { return error(invalid(context, "duplicate %YAML directive")) }
 
 	var parts List[String] = []
@@ -545,19 +551,9 @@ fn directives(var context Context) Void! {
 	}
 }
 
-// Rejects a negative limit.
-export fn check_limits(max_bytes, max_depth, max_values Int?) Void! {
-	for limit in [max_bytes, max_depth, max_values] {
-		value := limit
-		if value != null and value < 0 {
-			return error(Error("invalid YAML input", kind: "EINVAL"))
-		}
-	}
-}
-
 // Rejects a control character other than tab, line feed and NEL.
 fn check_controls(text String) Void! {
-	var at = 0
+	var at UInt = 0
 	limit := text.length()
 
 	while at < limit {
@@ -580,7 +576,7 @@ fn check_controls(text String) Void! {
 
 // The parser context of the stream `text`: line endings normalized, a byte order mark
 // dropped and per-line facts classified.
-export fn open_text(text String, max_depth, max_values Int?) Context! {
+export fn open_text(text String, max_depth, max_values UInt?) Context! {
 	var normalized = text.replace("\r\n", "\n").replace("\r", "\n")
 	if normalized.starts_with("\u{feff}") {
 		normalized = normalized.slice(3, normalized.length())
@@ -590,7 +586,7 @@ export fn open_text(text String, max_depth, max_values Int?) Context! {
 	var context = Context(
 		lines: normalized.split("\n").clone(), final_break: normalized.ends_with("\n"),
 		index: 0, max_depth: max_depth, max_values: max_values, values: 0,
-		sizes: Map[String, Int](), simple: [], blank: [], dash: [], ind: [], col: []
+		sizes: Map[String, UInt](), simple: [], blank: [], dash: [], ind: [], col: []
 	)
 
 	// split's synthetic terminal empty line is not scalar content.
@@ -625,7 +621,7 @@ fn at_marker(context Context, marker String) Bool {
 // Reads the directives and `---` marker that open a document, and reports whether a
 // marker was present. Anchors and the value budget belong to a single document.
 export fn open_document(var context Context) Bool! {
-	context.sizes = Map[String, Int]()
+	context.sizes = Map[String, UInt]()
 	context.tag_handles = Map[String, String]()
 	context.values = 0
 	context.explicit_end = false

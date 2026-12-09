@@ -278,7 +278,7 @@ test "in-process reads retain the unread body after a bounded chunk" {
 }
 
 fn read_sizes(var exchange HttpExchange, params RouteParams) Void! {
-	limit Int? := if params.get_or("mode", "") == "default" { null } else { 100000 }
+	limit UInt? := if params.get_or("mode", "") == "default" { null } else { 100000 }
 	first := exchange.read(limit)?
 	second := exchange.read(limit)?
 	end := exchange.read(limit)?

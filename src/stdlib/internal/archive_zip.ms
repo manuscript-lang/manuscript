@@ -114,13 +114,13 @@ type Zip64Need {
 
 // A byte range of the archive.
 type Span {
-	start, end Int
+	start, end UInt
 }
 
 // Reads the 8-byte values of one zip64 extra field into `file`, in the order size,
 // compressed size, offset, for those still needed.
 fn apply_field(data Bytes, field Span, var file ZipFile, var need Zip64Need) Bool {
-	var at = field.start
+	var at UInt = field.start
 
 	if need.size {
 		need.size = false
@@ -142,7 +142,7 @@ fn apply_field(data Bytes, field Span, var file ZipFile, var need Zip64Need) Boo
 		need.offset = false
 		if field.end - at < 8 { return false }
 
-		file.offset = u64le_u64(data, at).to_int() or -1
+		file.offset = u64le_u64(data, at)
 	}
 
 	return true
@@ -150,7 +150,7 @@ fn apply_field(data Bytes, field Span, var file ZipFile, var need Zip64Need) Boo
 
 // Applies the zip64 extra fields in `extra`; false when a needed value is missing.
 fn apply_zip64(data Bytes, extra Span, var file ZipFile, need Zip64Need) Bool {
-	var pos = extra.start
+	var pos UInt = extra.start
 	var left = need
 
 	while extra.end - pos >= 4 {
@@ -236,26 +236,22 @@ type EndRecord {
 
 // True when the end record holds a value too large for it, which the zip64 end holds.
 fn needs_zip64(end EndRecord) Bool {
-	u16_max_u64 := 65535.to_uint64() or 0
-	u32_max_u64 := 4294967295.to_uint64() or 0
-	return (
-		end.records == u16_max_u64 or end.size == u32_max_u64
-		or end.offset == u32_max_u64
-	)
+	return end.records == U16_MAX or end.size == U32_MAX or end.offset == U32_MAX
 }
 
-fn is_zip64_locator(data Bytes, loc Int) Bool {
-	if u32le_int(data, loc) != DIR64_LOC_SIG { return false }
-	return u32le_int(data, loc + 4) == 0 and u32le_int(data, loc + 16) == 1
+fn is_zip64_locator(data Bytes, loc UInt) Bool {
+	if u32le(data, loc) != DIR64_LOC_SIG { return false }
+	return u32le(data, loc + 4) == 0 and u32le(data, loc + 16) == 1
 }
 
-fn is_zip64_end(data Bytes, p Int) Bool {
-	if p < 0 or p > data.length() or data.length() - p < DIR64_END_LEN { return false }
-	return u32le_int(data, p) == DIR64_END_SIG
+fn is_zip64_end(data Bytes, p UInt) Bool {
+	if p > data.length() or data.length() - p < DIR64_END_LEN { return false }
+	return u32le(data, p) == DIR64_END_SIG
 }
 
-fn read_zip64_end(data Bytes, var end_offset Int, var end EndRecord) Bool {
+fn read_zip64_end(data Bytes, var end_offset UInt, var end EndRecord) Bool {
 	if not needs_zip64(end) { return true }
+	if end_offset < DIR64_LOC_LEN { return true }
 
 	loc := end_offset - DIR64_LOC_LEN
 	if loc + DIR64_LOC_LEN > data.length() { return false }
@@ -292,18 +288,28 @@ fn directory_base(data Bytes, end_offset UInt, end EndRecord) Int? {
 }
 
 // The counts of the end-of-directory record whose fields start at `b`.
-fn end_record(data Bytes, b Int) EndRecord {
+fn end_record(data Bytes, b UInt) EndRecord {
 	return EndRecord(
-		records: u16le(data, b + 6).to_uint64() or 0,
-		size: u32le_int(data, b + 8).to_uint64() or 0,
-		offset: u32le_int(data, b + 12).to_uint64() or 0
+		records: u16le(data, b + 6), size: u32le(data, b + 8),
+		offset: u32le(data, b + 12)
 	)
 }
 
+// An offset moved by the signed `base`; an offset moved below zero becomes the largest
+// word, which no read accepts.
+fn shifted(offset UInt, base Int) UInt {
+	if base >= 0 { return offset + (base.to_uint64() or 0) }
+
+	back := (0 - base).to_uint64() or 0
+	if offset < back { return 18446744073709551615 }
+
+	return offset - back
+}
+
 // The members of the central directory at `start`, with offsets moved by `base`.
-fn read_directory(data Bytes, start, base Int) List[ZipFile]! {
+fn read_directory(data Bytes, start UInt, base Int) List[ZipFile]! {
 	var files List[ZipFile] = []
-	var rd_pos = start
+	var rd_pos UInt = start
 
 	while true {
 		step := read_dir_header(data, rd_pos, data.length())
@@ -331,9 +337,9 @@ export fn zip_open(data Bytes) List[ZipFile]! {
 	if base_opt == null { return error(invalid_data()) }
 
 	base := base_opt
-	start := msrt_bits_wrapping_add(base, end.offset.to_int() or 0)
+	start := shifted(end.offset, base)
 	files := read_directory(data, start, base)?
-	low_count := (files.length() % 65536).to_uint64() or 0
+	low_count := files.length() % 65536
 	if low_count != end.records % 65536 { return error(invalid_data()) }
 
 	return ok(files)
@@ -346,7 +352,7 @@ fn mode_is_irregular(mode Int) Bool {
 }
 
 // Whether the archive's creator system records Unix modes.
-fn is_unix_creator(creator Int) Bool {
+fn is_unix_creator(creator UInt) Bool {
 	return creator == CREATOR_UNIX or creator == CREATOR_MAC
 }
 
@@ -408,38 +414,32 @@ fn member_bytes(file ZipFile, move stored Bytes) Bytes! {
 }
 
 // Checks the CRC a data descriptor after the member's `body` records.
-fn descriptor_crc_ok(file ZipFile, data Bytes, body Int, sum UInt32) Bool {
-	dlen_u64 := data.length().to_uint64() or 0
-	if file.compressed_size > dlen_u64 { return false }
-
-	csize := file.compressed_size.to_int() or 0
-	if body > data.length() - csize { return false }
+fn descriptor_crc_ok(file ZipFile, data Bytes, body UInt, sum UInt32) Bool {
+	csize := file.compressed_size
+	if csize > data.length() or body > data.length() - csize { return false }
 
 	at := body + csize
 	avail := (data.length() - at).min(16)
-	signed_desc := avail >= 4 and u32le_int(data, at) == DATA_DESC_SIG
-	crc_at := if signed_desc { 4 } else { 0 }
-	need := if signed_desc { 16 } else { 12 }
+	signed_desc := avail >= 4 and u32le(data, at) == DATA_DESC_SIG
+	crc_at UInt := if signed_desc { 4 } else { 0 }
+	need UInt := if signed_desc { 16 } else { 12 }
 	return (
 		avail >= need and u32le_u32(data, at + crc_at) == file.crc32
 		and sum == file.crc32
 	)
 }
 
-fn crc_ok(file ZipFile, data Bytes, body Int, sum UInt32) Bool {
+fn crc_ok(file ZipFile, data Bytes, body UInt, sum UInt32) Bool {
 	if (file.flags & 8) == 0 { return sum == file.crc32 }
 	return descriptor_crc_ok(file, data, body, sum)
 }
 
 // The member's stored bytes, cut short at the end of the archive.
-fn stored_bytes(file ZipFile, data Bytes, body Int) Bytes {
-	avail_len := if body <= data.length() { data.length() - body } else { 0 }
-	avail_u64 := avail_len.to_uint64() or 0
-	stored_len := if file.compressed_size < avail_u64 {
-		file.compressed_size.to_int() or 0
-	} else {
-		avail_len
-	}
+fn stored_bytes(file ZipFile, data Bytes, body UInt) Bytes {
+	var avail_len UInt = 0
+	if body <= data.length() { avail_len = data.length() - body }
+
+	stored_len := file.compressed_size.min(avail_len)
 	if stored_len == 0 { return Bytes([]) }
 
 	return data.view(body, body + stored_len).clone()
@@ -541,17 +541,17 @@ fn member_body(m ZipMember, var body BytesBuilder) UInt! {
 
 // Appends the data descriptor that follows a member's body.
 fn put_descriptor(
-	var out BytesBuilder, crc UInt32, compressed_size, size Int, zip64 Bool
+	var out BytesBuilder, crc UInt32, compressed_size, size UInt, zip64 Bool
 ) Void {
-	put32_int(out, DATA_DESC_SIG)
+	put32(out, DATA_DESC_SIG)
 	put32_u32(out, crc)
 
 	if zip64 {
-		put64_int(out, compressed_size)
-		put64_int(out, size)
+		put64(out, compressed_size)
+		put64(out, size)
 	} else {
-		put32_int(out, compressed_size)
-		put32_int(out, size)
+		put32(out, compressed_size)
+		put32(out, size)
 	}
 }
 

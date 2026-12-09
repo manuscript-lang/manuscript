@@ -38,6 +38,7 @@ import (
 	RAW_NONE,
 	SCOPE_BUTTON,
 	T_START from "@std/internal/html_consts.ms",
+	NONE,
 	Parser,
 	afe_remove,
 	afe_truncate_pop,
@@ -59,7 +60,7 @@ export fn parse_generic_raw_text_element(var p Parser) Void {
 	p.im = IM_TEXT
 }
 
-export fn add_child(var p Parser, n Int) Void {
+export fn add_child(var p Parser, n UInt) Void {
 	if should_foster_parent(p) {
 		foster_parent(p, n)
 	} else {
@@ -75,54 +76,53 @@ export fn should_foster_parent(p Parser) Bool {
 	return p.foster_parenting and is_table_context(top_atom(p))
 }
 
-export fn oe_last_atom(p Parser, atom Int) Int {
-	var i = p.oe.length() - 1
+export fn oe_last_atom(p Parser, atom Int) UInt {
+	var i UInt = p.oe.length()
 
-	while i >= 0 {
-		if p.atom[p.oe[i]] == atom { return i }
-
+	while i > 0 {
 		i -= 1
+		if p.atom[p.oe[i]] == atom { return i }
 	}
 
-	return -1
+	return NONE
 }
 
-// The open template that takes foster-parented nodes instead of the table, or -1.
-fn foster_template(p Parser, table_i Int) Int {
+// The open template that takes foster-parented nodes instead of the table, or `NONE`.
+fn foster_template(p Parser, table_i UInt) UInt {
 	template_j := oe_last_atom(p, A_TEMPLATE)
-	if template_j >= 0 and (table_i < 0 or template_j > table_i) {
+	if template_j != NONE and (table_i == NONE or template_j > table_i) {
 		return p.oe[template_j]
 	}
 
-	return -1
+	return NONE
 }
 
 // The parent that foster-parented nodes go under, for the table at open-element index
 // `table_i`.
-fn foster_parent_of(p Parser, table, table_i Int) Int {
-	if table < 0 { return p.oe[0] }
-	if p.parent[table] >= 0 { return p.parent[table] }
+fn foster_parent_of(p Parser, table, table_i UInt) UInt {
+	if table == NONE { return p.oe[0] }
+	if p.parent[table] != NONE { return p.parent[table] }
 
 	return p.oe[table_i - 1]
 }
 
-export fn foster_parent(var p Parser, n Int) Void {
+export fn foster_parent(var p Parser, n UInt) Void {
 	table_i := oe_last_atom(p, A_TABLE)
 	template := foster_template(p, table_i)
 
-	if template >= 0 {
+	if template != NONE {
 		append_child(p, template, n)
 		return
 	}
 
-	var table = -1
-	if table_i >= 0 { table = p.oe[table_i] }
+	var table UInt = NONE
+	if table_i != NONE { table = p.oe[table_i] }
 
 	parent := foster_parent_of(p, table, table_i)
-	var before = p.last[parent]
-	if table >= 0 { before = p.prev[table] }
+	var before UInt = p.last[parent]
+	if table != NONE { before = p.prev[table] }
 
-	if before >= 0 and p.kind[before] == K_TEXT and p.kind[n] == K_TEXT {
+	if before != NONE and p.kind[before] == K_TEXT and p.kind[n] == K_TEXT {
 		p.data[before] = p.data[before].concat(p.data[n])
 		p.data[n] = ""
 		return
@@ -143,7 +143,7 @@ export fn add_text(var p Parser, text String) Void {
 	t := top(p)
 	l := p.last[t]
 
-	if l >= 0 and p.kind[l] == K_TEXT {
+	if l != NONE and p.kind[l] == K_TEXT {
 		p.data[l] = p.data[l].concat(text)
 		return
 	}
@@ -163,7 +163,7 @@ export fn append_doc_comment(var p Parser) Void {
 }
 
 // Copies the current token's attributes onto node `id`, which has none yet.
-export fn set_token_attributes(var p Parser, id Int) Void {
+export fn set_token_attributes(var p Parser, id UInt) Void {
 	p.attr_start[id] = p.akey.length()
 
 	for i in 0..p.tok_n {
@@ -184,7 +184,7 @@ export fn add_element(var p Parser) Void {
 
 // Whether node `n` and the current token have the same attributes (name, namespace and
 // value), in any order.
-export fn same_attributes(p Parser, n Int) Bool {
+export fn same_attributes(p Parser, n UInt) Bool {
 	count := p.attr_count[n]
 	if count != p.tok_n { return false }
 
@@ -238,7 +238,7 @@ export fn add_formatting_element(var p Parser) Void {
 export fn clear_active_formatting_elements(var p Parser) Void {
 	while true {
 		n := afe_truncate_pop(p)
-		if p.afe.is_empty() or n < 0 or p.kind[n] == K_MARKER { return }
+		if p.afe.is_empty() or n == NONE or p.kind[n] == K_MARKER { return }
 	}
 }
 
@@ -246,28 +246,25 @@ export fn reconstruct_active_formatting_elements(var p Parser) Void {
 	if p.afe.is_empty() { return }
 
 	top := p.afe[p.afe.length() - 1]
-	if p.kind[top] == K_MARKER or oe_index(p, top) >= 0 { return }
+	if p.kind[top] == K_MARKER or oe_index(p, top) != NONE { return }
 
-	var n = top
+	// Rewind to the entry after the last marker or open element.
 	var i = p.afe.length() - 1
 
-	while p.kind[n] != K_MARKER and oe_index(p, n) < 0 {
-		if i == 0 {
-			i = -1
-			break
-		}
+	while i > 0 {
+		n := p.afe[i - 1]
+		if p.kind[n] == K_MARKER or oe_index(p, n) != NONE { break }
 
 		i -= 1
-		n = p.afe[i]
 	}
 
 	while true {
-		i += 1
-
 		clone := clone_node(p, p.afe[i])
 		add_child(p, clone)
 		p.afe[i] = clone
 		if i == p.afe.length() - 1 { break }
+
+		i += 1
 	}
 }
 
@@ -284,13 +281,15 @@ RESET_MODES := [
 
 // The insertion mode for a select open element: in a table unless a template
 // intervenes.
-fn select_mode(p Parser, n Int) Int {
+fn select_mode(p Parser, n UInt) Int {
 	first := p.oe[0]
-	var ancestor = n
+	var ancestor UInt = n
 
 	while ancestor != first {
 		idx := oe_index(p, ancestor)
-		ancestor = p.oe[(idx - 1).max(0)]
+		var at UInt = 0
+		if idx != NONE and idx > 0 { at = idx - 1 }
+		ancestor = p.oe[at]
 
 		anc := p.atom[ancestor]
 		if anc == A_TEMPLATE { return IM_IN_SELECT }
@@ -302,7 +301,7 @@ fn select_mode(p Parser, n Int) Int {
 
 // The insertion mode for an open template: its own, or in body without one; -1 for
 // foreign.
-fn template_mode(p Parser, n Int) Int {
+fn template_mode(p Parser, n UInt) Int {
 	if p.ns[n] != NS_HTML { return -1 }
 	if p.template_stack.is_empty() { return IM_IN_BODY }
 
@@ -310,7 +309,7 @@ fn template_mode(p Parser, n Int) Int {
 }
 
 // The insertion mode the open element at index `i` selects, or -1 to keep looking.
-fn mode_of_open_element(p Parser, i Int) Int {
+fn mode_of_open_element(p Parser, i UInt) Int {
 	n := p.oe[i]
 	a := p.atom[n]
 	if a == A_SELECT and i > 0 { return select_mode(p, n) }
@@ -318,7 +317,7 @@ fn mode_of_open_element(p Parser, i Int) Int {
 	if a == A_TEMPLATE { return template_mode(p, n) }
 
 	if a == A_HTML {
-		if p.head < 0 { return IM_BEFORE_HEAD }
+		if p.head == NONE { return IM_BEFORE_HEAD }
 		return IM_AFTER_HEAD
 	}
 
@@ -331,22 +330,22 @@ fn mode_of_open_element(p Parser, i Int) Int {
 }
 
 export fn reset_insertion_mode(var p Parser) Void {
-	var i = p.oe.length() - 1
+	var i UInt = p.oe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
+
 		mode := mode_of_open_element(p, i)
 
 		if mode >= 0 {
 			p.im = mode
 			return
 		}
-
-		i -= 1
 	}
 }
 
 // Adds the current token's attributes that node `dst` lacks, after its own.
-export fn copy_attributes(var p Parser, dst Int) Void {
+export fn copy_attributes(var p Parser, dst UInt) Void {
 	if p.tok_n == 0 { return }
 
 	count := p.attr_count[dst]

@@ -2,11 +2,14 @@
 // Nothing here mentions `YamlValue`, so the line, scalar and structure modules can use
 // it freely.
 
+// No source row: a Context row field that is not set.
+export NO_ROW UInt := 18446744073709551615
+
 export type Context {
 	lines List[String]
 	final_break Bool
-	index, values Int
-	sizes Map[String, Int]
+	index, values UInt
+	sizes Map[String, UInt]
 	/*
     Per-line facts computed once from the document bytes. A simple line is ASCII with no
     control character (so no tab), quote, bracket, brace or `#`, no trailing space and no
@@ -20,7 +23,7 @@ export type Context {
 	dash List[Bool]
 	ind List[Int]
 	col List[Int]
-	max_depth, max_values Int?
+	max_depth, max_values UInt?
 	// Prefixes declared by %TAG directives, keyed by handle (`!`, `!!`, `!name!`).
 	tag_handles Map[String, String] = Map[String, String]()
 	// Whether the document just read ended with an explicit `...` marker.
@@ -31,23 +34,24 @@ export type Context {
 	// Diagnostic projection for virtual lines (a line rewritten or split during
 	// parsing): these shift reported line and column numbers back to the source;
 	// parsing continues to use the same bases.
-	split_line, shift_row Int = -1
+	split_line, shift_row UInt = NO_ROW
 	shift_column Int = 0
 }
 
 export type SourcePosition {
-	line, column Int
+	line UInt
+	column Int
 }
 
 // A cursor over the text of one flow value.
 export type Flow {
 	text String
-	pos, line Int
+	pos, line UInt
 	delimited Bool
 	column Int = 1
 	// Byte offsets where stripped comments terminate an already-started plain leaf.
-	stops List[Int] = []
-	next_stop Int = 0
+	stops List[UInt] = []
+	next_stop UInt = 0
 	// A `!!str` or `!` tag on the next plain leaf keeps its text a string.
 	force_string Bool = false
 }
@@ -61,7 +65,7 @@ export fn blank(code Int) Bool {
 // `text` without leading spaces and tabs, borrowed from `text`.
 export fn blank_trim_start_view(hold text String) &String {
 	count := text.length()
-	var from = 0
+	var from UInt = 0
 	while from < count and blank(text.scalar_at(from, default: 0)) {
 		from += 1
 	}
@@ -80,7 +84,7 @@ export fn blank_trim_end_view(hold text String) &String {
 // `text` without leading and trailing spaces and tabs, borrowed from `text`.
 export fn blank_trim_view(hold text String) &String {
 	count := text.length()
-	var from = 0
+	var from UInt = 0
 	while from < count and blank(text.scalar_at(from, default: 0)) {
 		from += 1
 	}
@@ -107,7 +111,7 @@ export fn blank_trim(text String) String {
 	return blank_trim_view(text).clone()
 }
 
-export fn within(value Int, limit Int?) Bool {
+export fn within(value UInt, limit UInt?) Bool {
 	maximum := limit
 	if maximum != null { return value <= maximum }
 
@@ -120,32 +124,32 @@ fn exceeded() Error {
 
 // Counts an alias expansion against the value budget before the aliased value is
 // copied, so nested aliases cannot grow exponentially ahead of the limit.
-export fn charge(var context Context, size Int) Void! {
+export fn charge(var context Context, size UInt) Void! {
 	context.values += size
 	if not within(context.values, context.max_values) { return error(exceeded()) }
 }
 
-export fn count(var context Context, depth Int) Void! {
+export fn count(var context Context, depth UInt) Void! {
 	if not within(depth, context.max_depth) { return error(exceeded()) }
 
 	context.values += 1
 	if not within(context.values, context.max_values) { return error(exceeded()) }
 }
 
-export fn source_line(context Context, row Int) Int {
-	if context.split_line >= 0 and row > context.split_line { return row }
+export fn source_line(context Context, row UInt) UInt {
+	if context.split_line != NO_ROW and row > context.split_line { return row }
 	return row + 1
 }
 
-export fn source_column(context Context, row, column Int) Int {
+export fn source_column(context Context, row UInt, column Int) Int {
 	var result = column
-	if context.split_line >= 0 and row == context.split_line + 1 { result += 4 }
+	if context.split_line != NO_ROW and row == context.split_line + 1 { result += 4 }
 	if row == context.shift_row { result += context.shift_column }
 	return result
 }
 
 // A malformed-input error at a one-based source position.
-export fn yaml_invalid(line, column Int, reason String) Error {
+export fn yaml_invalid(line UInt, column Int, reason String) Error {
 	return Error(
 		f"YAML {line}:{column}: {reason}",
 		kind: "EBADMSG",
@@ -157,7 +161,7 @@ export fn yaml_invalid(line, column Int, reason String) Error {
 }
 
 // An error for syntax this configuration parser does not support.
-export fn yaml_unsupported(line Int, reason String) Error {
+export fn yaml_unsupported(line UInt, reason String) Error {
 	return Error(
 		f"YAML {line}: {reason}", kind: "ENOTSUP",
 		details: {"line": line.to_string(), "reason": reason.clone()}
@@ -165,7 +169,7 @@ export fn yaml_unsupported(line Int, reason String) Error {
 }
 
 // The error for a collection used as a mapping key, on source line `line`.
-export fn collection_key(line Int) Error {
+export fn collection_key(line UInt) Error {
 	return yaml_unsupported(line, "mapping keys must be scalars, not a collection")
 }
 
@@ -176,7 +180,17 @@ export fn invalid(context Context, reason String) Error {
 	)
 }
 
-export fn utf8_width(code Int) Int {
+// A column or indentation, which can sit left of every column (-1), as a byte position.
+export fn pos_of(column Int) UInt {
+	return column.to_uint64() or 0
+}
+
+// A byte position as a column or indentation.
+export fn col_of(position UInt) Int {
+	return position.to_int() or 0
+}
+
+export fn utf8_width(code Int) UInt {
 	if code < 128 { return 1 }
 	if code < 2048 { return 2 }
 	if code < 65536 { return 3 }
@@ -225,10 +239,10 @@ export fn flow_space(var flow Flow) Void {
 
 // The source line and column of byte offset `cursor` in `text`, which starts at `line`
 // and `column`. Called only to build errors, so valid input needs no position scan.
-export fn cursor_position(text String, cursor, line, column Int) SourcePosition {
-	var breaks = 0
-	var width = 0
-	var at = 0
+export fn cursor_position(text String, cursor, line UInt, column Int) SourcePosition {
+	var breaks UInt = 0
+	var width UInt = 0
+	var at UInt = 0
 	limit := text.length()
 
 	while at < cursor and at < limit {
@@ -246,16 +260,16 @@ export fn cursor_position(text String, cursor, line, column Int) SourcePosition 
 
 	return SourcePosition(
 		line: line + breaks,
-		column: if breaks == 0 { column + width } else { width + 1 }
+		column: if breaks == 0 { column + col_of(width) } else { col_of(width) + 1 }
 	)
 }
 
-export fn flow_position(flow Flow, cursor Int) SourcePosition {
+export fn flow_position(flow Flow, cursor UInt) SourcePosition {
 	return cursor_position(flow.text, cursor, flow.line, flow.column)
 }
 
-export fn flow_invalid(flow Flow, reason String, cursor Int = -1) Error {
-	position := flow_position(flow, if cursor < 0 { flow.pos } else { cursor })
+export fn flow_invalid(flow Flow, reason String, cursor UInt? = null) Error {
+	position := flow_position(flow, cursor or flow.pos)
 	return yaml_invalid(line: position.line, column: position.column, reason: reason)
 }
 
@@ -270,26 +284,27 @@ export fn flow_indicator(code Int) Bool {
 	return code == 44 or code == 91 or code == 93 or code == 123 or code == 125
 }
 
-// The result of a structure scan. `marker` is the offset of the requested marker, or -1
-// when the scan reached the end first. `closed` is meaningful only in that case: it is
-// true when no quote or flow collection is left open.
+// The result of a structure scan. `marker` is the offset of the requested marker, or
+// null when the scan reached the end first. `closed` is meaningful only in that case:
+// it is true when no quote or flow collection is left open.
 export type StructureScan {
-	marker Int
 	closed Bool
+	marker UInt? = null
 }
 
 // State shared by consecutive physical lines of a flow value.
 export type StructureState {
-	quote, depth Int = 0
+	quote Int = 0
+	depth UInt = 0
 	node_start Bool = true
 	json_node, tag Bool = false
 }
 
 // The number of spaces, tabs and line feeds just before the cursor.
-export fn blank_before(flow Flow) Int {
-	var trailing = 0
+export fn blank_before(flow Flow) UInt {
+	var trailing UInt = 0
 
-	while flow.pos - trailing > 0 {
+	while trailing < flow.pos {
 		code := flow.text.scalar_at(flow.pos - trailing - 1, default: 0)
 		if code != 32 and code != 9 and code != 10 { break }
 

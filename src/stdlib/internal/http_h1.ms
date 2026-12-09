@@ -13,12 +13,12 @@ export type H1Scan {
 export fn h1_scan(hdrs HeaderStore) H1Scan {
 	var res = partial_raw()
 	bv := hdrs.blob.view(0, hdrs.blob.length())
-	var g = 0
+	var g UInt = 0
 
 	while g < hdrs.groups.length() / 4 {
 		kind := header_kind(bv, hdrs.groups[g * 4], hdrs.groups[(g * 4) + 1])
 		vfirst := hdrs.groups[(g * 4) + 2]
-		var v = 0
+		var v UInt = 0
 
 		while kind > 0 and v < hdrs.groups[(g * 4) + 3] {
 			vi := (vfirst + v) * 2

@@ -18,7 +18,7 @@ export WS_OP_BINARY := 2
 export WS_OP_CLOSE := 8
 export WS_OP_PING := 9
 export WS_OP_PONG := 10
-export WS_MAX_CONTROL := 125
+export WS_MAX_CONTROL UInt := 125
 export WS_CLOSE_NORMAL := 1000
 export WS_CLOSE_GOING_AWAY := 1001
 export WS_CLOSE_PROTOCOL_ERROR := 1002
@@ -59,8 +59,8 @@ export fn valid_received_close_code(code Int) Bool {
 }
 
 fn close_name(code Int) String {
-	i := CLOSE_NAME_CODES.index_of(code) or -1
-	if i < 0 { return "" }
+	i := CLOSE_NAME_CODES.index_of(code)
+	if i == null { return "" }
 
 	return CLOSE_NAMES[i].clone()
 }
@@ -113,15 +113,17 @@ fn new_mask_key() MaskKey? {
 }
 
 // Writes the length byte and any extended length of a frame.
-fn append_length(var out BytesBuilder, mask_bit, plen Int) Void {
+fn append_length(var out BytesBuilder, mask_bit Int, plen UInt) Void {
+	plen_int := plen.to_int() or 0
+
 	if plen < 126 {
-		out.append((mask_bit + plen).to_uint8() or 0)
+		out.append((mask_bit + plen_int).to_uint8() or 0)
 	} else if plen <= 65535 {
 		out.append((mask_bit + 126).to_uint8() or 0)
-		out.append_uint16_be(plen.to_uint16() or 0)
+		out.append_uint16_be(plen_int.to_uint16() or 0)
 	} else {
 		out.append((mask_bit + 127).to_uint8() or 0)
-		out.append_int64_be(plen)
+		out.append_int64_be(plen_int)
 	}
 }
 
@@ -139,7 +141,7 @@ fn append_frame(
 
 	out.append_bytes(key.raw)
 
-	var i = 0
+	var i UInt = 0
 
 	while i < payload.length() {
 		kb := key.raw.get(i % 4).to_int()

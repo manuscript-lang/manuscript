@@ -13,6 +13,7 @@ import (
 	c_size from "@std/c.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	signed from "@std/internal/count.ms",
 	invalid_data,
 	invalid_input,
 	limit_exceeded,
@@ -138,7 +139,7 @@ fn check_level(level Int) Void! {
 // Copies the next `in_step` bytes of `data` into the C input buffer and points the
 // stream at them.
 fn load_input(
-	strm Ptr[ZStream], in_buf Ptr[UInt8], data Bytes, in_off, in_step Int
+	strm Ptr[ZStream], in_buf Ptr[UInt8], data Bytes, in_off, in_step UInt
 ) Void {
 	if in_step > 0 {
 		void memcpy(
@@ -155,8 +156,8 @@ fn load_input(
 // to `acc`, and returns the byte count.
 fn deflate_pending(
 	strm Ptr[ZStream], out_buf Ptr[UInt8], flush Int, var acc BytesBuilder
-) Int {
-	var total = 0
+) UInt {
+	var total UInt = 0
 
 	while true {
 		var s = strm.read()
@@ -165,18 +166,18 @@ fn deflate_pending(
 		void deflate(strm, to_cint(flush))
 
 		s2 := strm.read()
-		produced := OUTPUT_CHUNK - s2.avail_out.to_int()
+		produced := OUTPUT_CHUNK - s2.avail_out.to_uint64()
 		total += produced
 		if produced > 0 {
 			acc.append_bytes(msrt_bytes_from_ptr(out_buf.as_const(), produced))
 		}
-		if s2.avail_out.to_int() != 0 { break }
+		if s2.avail_out.to_uint64() != 0 { break }
 	}
 
 	return total
 }
 
-fn over_limit(total Int, max_bytes Int?) Bool {
+fn over_limit(total UInt, max_bytes UInt?) Bool {
 	if max_bytes == null { return false }
 
 	limit := max_bytes
@@ -219,7 +220,7 @@ fn move ZlibEncoder.close() Void! {
 
 // Compresses `data` and ends it with `flush_code`; more than `max_bytes` of output is
 // an error.
-fn var ZlibEncoder.deflate_all(data Bytes, flush_code Int, max_bytes Int?) Bytes! {
+fn var ZlibEncoder.deflate_all(data Bytes, flush_code Int, max_bytes UInt?) Bytes! {
 	if not self.active or self.finished { return ok(Bytes([])) }
 
 	strm := self.strm
@@ -228,8 +229,8 @@ fn var ZlibEncoder.deflate_all(data Bytes, flush_code Int, max_bytes Int?) Bytes
 	if strm == null or in_buf == null or out_buf == null { return ok(Bytes([])) }
 
 	var acc = BytesBuilder()
-	var in_off = 0
-	var total = 0
+	var in_off UInt = 0
+	var total UInt = 0
 
 	while true {
 		in_rem := data.length() - in_off
@@ -322,7 +323,7 @@ export fn zlib_encoder_new(format, level Int) ZlibEncoder! {
 	ret := deflateInit2_(
 		strm, to_cint(level), to_cint(Z_DEFLATED), to_cint(wbits),
 		to_cint(DEF_MEM_LEVEL), to_cint(Z_DEFAULT_STRATEGY), zlibVersion(),
-		to_cint(c_size[ZStream]().to_int() or 0)
+		to_cint(signed(c_size[ZStream]()))
 	)
 	if ret != to_cint(Z_OK) { return error(failed()) }
 
@@ -335,19 +336,15 @@ export fn zlib_encoder_new(format, level Int) ZlibEncoder! {
 	return ok(enc)
 }
 
-export fn zlib_compress(data Bytes, format, level Int, max_bytes Int?) Bytes! {
-	if max_bytes != null {
-		m := max_bytes
-		if m < 0 { return error(invalid_input()) }
-	}
-
+export fn zlib_compress(data Bytes, format, level Int, max_bytes UInt?) Bytes! {
 	var enc = zlib_encoder_new(format, level)?
 	return enc.deflate_all(data, Z_FINISH, max_bytes)
 }
 
 // Where one `inflate` run stopped: its return code and the input it left unread.
 type InflateStop {
-	code, avail_in Int
+	code Int
+	avail_in UInt
 }
 
 export type ZlibDecoder {
@@ -400,7 +397,7 @@ fn var ZlibDecoder.corrupt() Error {
 }
 
 // Counts `produced` output bytes against the limit.
-fn var ZlibDecoder.account(produced Int) Void! {
+fn var ZlibDecoder.account(produced UInt) Void! {
 	self.total = if self.total > I64_MAX - produced { I64_MAX } else { self.total + produced }
 
 	if self.has_max and self.total > self.max_bytes {
@@ -421,7 +418,7 @@ fn var ZlibDecoder.inflate_pending(
 
 		code := inflate(strm, to_cint(Z_NO_FLUSH)).to_int()
 		s2 := strm.read()
-		produced := out_step - s2.avail_out.to_int()
+		produced := out_step - s2.avail_out.to_uint64()
 		if produced > 0 {
 			acc.append_bytes(msrt_bytes_from_ptr(out_buf.as_const(), produced))
 		}
@@ -429,8 +426,8 @@ fn var ZlibDecoder.inflate_pending(
 		if code != Z_OK and code != Z_STREAM_END and code != Z_BUF_ERROR {
 			return error(self.corrupt())
 		}
-		if not (code == Z_OK and s2.avail_out.to_int() == 0) {
-			return ok(InflateStop(code: code, avail_in: s2.avail_in.to_int()))
+		if not (code == Z_OK and s2.avail_out.to_uint64() == 0) {
+			return ok(InflateStop(code: code, avail_in: s2.avail_in.to_uint64()))
 		}
 	}
 }
@@ -460,7 +457,7 @@ fn var ZlibDecoder.drive(
 ) Bytes! {
 	var acc = BytesBuilder()
 	in_len := data.length()
-	var in_off = 0
+	var in_off UInt = 0
 
 	while true {
 		if self.at_end(strm, in_off == in_len)? { break }

@@ -207,23 +207,23 @@ fn parse_in(windows Bool, original String) PathParts {
 // Where the base lies in the text: bytes [start, end), with the directory ending at
 // `directory_end`.
 type BaseSpan {
-	start, end, directory_end Int
+	start, end, directory_end UInt
 }
 
-fn locate_base(windows Bool, data Bytes, root_len Int) BaseSpan {
+fn locate_base(windows Bool, data Bytes, root_len UInt) BaseSpan {
 	end := trim_slash_end(data, data.length())
 	root_core := trim_slash_end(data, root_len)
 	if end <= root_core { return BaseSpan(start: 0, end: 0, directory_end: root_len) }
 
-	var at = end - 1
-	while at >= 0 and data[at].to_int() != 47 { at -= 1 }
+	var at = end
+	while at > 0 and data[at - 1].to_int() != 47 { at -= 1 }
 
-	var start = 0
-	var directory_end = 0
+	var start UInt = 0
+	var directory_end UInt = 0
 
-	if at >= 0 {
-		start = at + 1
-		directory_end = at
+	if at > 0 {
+		start = at
+		directory_end = at - 1
 	} else if windows and root_len == 2 {
 		start = 2
 		directory_end = root_len
@@ -235,17 +235,18 @@ fn locate_base(windows Bool, data Bytes, root_len Int) BaseSpan {
 
 // The extension starts at the last dot of the base, unless that dot is the base's first
 // byte or the base is `..`; with none it is empty, starting at the base's end.
-fn extension_start(data Bytes, base_start, base_end Int) Int {
-	var dot = base_end - 1
-	while dot >= base_start and data[dot].to_int() != 46 { dot -= 1 }
+fn extension_start(data Bytes, base_start, base_end UInt) UInt {
+	// `dot_end` is one past the last dot of the base, or `base_start` without one.
+	var dot_end = base_end
+	while dot_end > base_start and data[dot_end - 1].to_int() != 46 { dot_end -= 1 }
 
 	is_parent := (
-		base_end - base_start == 2 and dot == base_start + 1
+		base_end - base_start == 2 and dot_end == base_start + 2
 		and data[base_start].to_int() == 46
 	)
-	if dot < base_start or dot == base_start or is_parent { return base_end }
+	if dot_end <= base_start + 1 or is_parent { return base_end }
 
-	return dot
+	return dot_end - 1
 }
 
 // Splits by byte positions, so every field is one view of `original` decoded; `text` is

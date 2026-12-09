@@ -15,6 +15,8 @@ import (
 	JsonValue, parse, stringify from "@std/data/json.ms",
 	big_int_of_int from "@std/math/math.ms",
 	now from "@std/time.ms",
+
+	signed from "@std/internal/count.ms",
 )
 
 // Selects how a token is signed. A verifier names the one it accepts; it never trusts
@@ -143,7 +145,7 @@ export fn verify_token[T Data = JsonValue](
 }
 
 // Rejects a token longer than `limit` or without exactly three dot-separated parts.
-fn check_shape(token String, limit Int?) Void! {
+fn check_shape(token String, limit UInt?) Void! {
 	if limit != null and token.length() > limit {
 		return error(Error("jwt: malformed token", kind: "EBADMSG"))
 	}
@@ -360,8 +362,12 @@ fn date_compare(text, boundary String) Int {
 	target := boundary.view_bytes()
 	negative := bytes.get(0) == 45
 	target_negative := target.get(0) == 45
-	target_first := if target_negative { 1 } else { 0 }
-	mantissa := if negative { 1 } else { 0 }
+	var target_first UInt = 0
+	if target_negative { target_first = 1 }
+
+	var mantissa UInt = 0
+	if negative { mantissa = 1 }
+
 	end := mantissa_end(bytes, mantissa)
 	run := skip_zero_run(bytes, mantissa, end)
 	decided := compare_signs(
@@ -370,9 +376,10 @@ fn date_compare(text, boundary String) Int {
 	if decided != null { return decided }
 
 	order := (
-		digits_before_point(bytes, mantissa, end) - run.zeros + exponent_of(bytes, end)
+		signed(digits_before_point(bytes, mantissa, end)) - signed(run.zeros)
+		+ exponent_of(bytes, end)
 	)
-	target_order := target.length() - target_first
+	target_order := signed(target.length() - target_first)
 	var comparison = if order < target_order { -1 } else if order > target_order { 1 } else { 0 }
 	if comparison == 0 {
 		comparison = compare_digits(bytes, run.first, end, target, target_first)
@@ -392,7 +399,7 @@ fn compare_signs(zero, negative, target_zero, target_negative Bool) Int? {
 
 // The offset where the mantissa of the number at `start` ends: at its exponent mark or
 // the end of the text.
-fn mantissa_end(bytes Bytes, start Int) Int {
+fn mantissa_end(bytes Bytes, start UInt) UInt {
 	var end = start
 
 	while end < bytes.length() {
@@ -406,7 +413,7 @@ fn mantissa_end(bytes Bytes, start Int) Int {
 }
 
 // The count of mantissa bytes before the decimal point.
-fn digits_before_point(bytes Bytes, start, end Int) Int {
+fn digits_before_point(bytes Bytes, start, end UInt) UInt {
 	for at in start..end {
 		if bytes.get(at) == 46 { return at - start }
 	}
@@ -416,12 +423,12 @@ fn digits_before_point(bytes Bytes, start, end Int) Int {
 // The leading run of zeros and points in a mantissa: where the first other byte is, and
 // how many zeros the run held.
 type ZeroRun {
-	first, zeros Int
+	first, zeros UInt
 }
 
-fn skip_zero_run(bytes Bytes, start, end Int) ZeroRun {
+fn skip_zero_run(bytes Bytes, start, end UInt) ZeroRun {
 	var first = start
-	var zeros = 0
+	var zeros UInt = 0
 
 	while first < end {
 		byte := bytes.get(first)
@@ -438,9 +445,9 @@ fn skip_zero_run(bytes Bytes, start, end Int) ZeroRun {
 // comparison shortcut, not a limit on accepted dates: an exponent beyond token length +
 // 21 dominates any coefficient offset and the boundary's <= 20 digits, so its power of
 // ten is never constructed.
-fn exponent_of(bytes Bytes, end Int) Int {
+fn exponent_of(bytes Bytes, end UInt) Int {
 	cap := bytes.length() + 21
-	var exponent = 0
+	var exponent UInt = 0
 	var at = end + 1
 	sign := at < bytes.length() and (bytes.get(at) == 43 or bytes.get(at) == 45)
 	negative := sign and bytes.get(at) == 45
@@ -458,12 +465,13 @@ fn exponent_of(bytes Bytes, end Int) Int {
 		at += 1
 	}
 
-	return if negative { -exponent } else { exponent }
+	signed_exponent := exponent.to_int() or 0
+	return if negative { -signed_exponent } else { signed_exponent }
 }
 
 // Compares the mantissa digits in `first..end` with those of `target`, both of equal
 // order: a missing digit is zero.
-fn compare_digits(bytes Bytes, first, end Int, target Bytes, target_first Int) Int {
+fn compare_digits(bytes Bytes, first, end UInt, target Bytes, target_first UInt) Int {
 	var digit_at = target_first
 
 	for at in first..end {
@@ -494,12 +502,12 @@ fn includes_audience(claim JsonValue, audience String) Bool {
 
 // Appends the DER INTEGER at `at` to `out` as a `width`-byte big-endian number and
 // returns the offset after it.
-fn append_der_integer(der Bytes, at, width Int, var out BytesBuilder) Int! {
+fn append_der_integer(der Bytes, at, width UInt, var out BytesBuilder) UInt! {
 	if at + 2 > der.length() or der.get(at).to_int() != 2 {
 		return error(jwt_invalid_key())
 	}
 
-	var size = der.get(at + 1).to_int()
+	var size = der.get(at + 1).to_uint64()
 	var start = at + 2
 	if start + size > der.length() or size > width + 1 {
 		return error(jwt_invalid_key())
@@ -516,14 +524,16 @@ fn append_der_integer(der Bytes, at, width Int, var out BytesBuilder) Int! {
 	for place in 0..size {
 		out.append(der.get(start + place))
 	}
-	return ok(at + 2 + der.get(at + 1).to_int())
+	return ok(at + 2 + der.get(at + 1).to_uint64())
 }
 
 // Converts an ASN.1 DER ECDSA signature to the fixed-width `r || s` form JWS uses.
 fn der_to_raw(der Bytes, width UInt) Bytes! {
 	if der.length() < 8 or der.get(0).to_int() != 48 { return error(jwt_invalid_key()) }
 
-	var at = if der.get(1).to_int() >= 128 { 3 } else { 2 }
+	var at UInt = 2
+	if der.get(1).to_int() >= 128 { at = 3 }
+
 	var out = BytesBuilder()
 	for side in 0..2 {
 		at = append_der_integer(der, at, width, out)?

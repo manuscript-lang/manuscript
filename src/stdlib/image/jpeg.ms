@@ -1,6 +1,6 @@
 import (
 	Bytes from "@std/bytes.ms",
-	Raster, bad, max_of, pixel_count, unsupported from "@std/image/codec.ms",
+	Raster, bad, pixel_count, unsupported from "@std/image/codec.ms",
 	jpeg_zeros, jpeg_zigzag from "@std/image/jpeg_tables.ms",
 
 	JpegBits,
@@ -12,14 +12,21 @@ import (
 	jpeg_raster from "@std/internal/jpeg_raster.ms",
 )
 
-fn be16(data Bytes, at Int) Int {
-	return data.get(at).to_int() * 256 + data.get(at + 1).to_int()
+// Marks a missing component or Huffman code; compare with `==` and `!=` only.
+NO_CODE UInt := 18446744073709551615
+// Coefficients in one 8x8 block.
+BLOCK_COEFS UInt := 64
+// The longest Huffman code length, in bits.
+HUFFMAN_LENGTHS UInt := 16
+
+fn be16(data Bytes, at UInt) UInt {
+	return data.get(at).to_uint64() * 256 + data.get(at + 1).to_uint64()
 }
 
 // A scan header: the scan and the Huffman table selectors of each member component.
 type JpegScanHeader {
 	scan JpegScan
-	dc_ids, ac_ids List[Int]
+	dc_ids, ac_ids List[UInt]
 }
 
 fn jpeg_decoder() JpegDecoder {
@@ -38,7 +45,7 @@ fn jpeg_decoder() JpegDecoder {
 		have_frame: false,
 		have_scan: false,
 		restart: 0,
-		adobe: -1,
+		adobe: NO_CODE,
 		jfif: false,
 		hmax: 1,
 		vmax: 1,
@@ -49,30 +56,30 @@ fn jpeg_decoder() JpegDecoder {
 
 // The quantization table of 64 entries (bytes or, with `precision` 1, 16-bit values) at
 // `at`, in natural order.
-fn jpeg_quant_table(data Bytes, at, precision Int) List[Int]! {
-	var table = [0].repeated(64)
+fn jpeg_quant_table(data Bytes, at, precision UInt) List[Int]! {
+	var table = jpeg_zeros(BLOCK_COEFS)
 
-	for zi in 0..64 {
+	for zi in 0..BLOCK_COEFS {
 		v := if precision == 1 {
 			be16(data, at + zi * 2)
 		} else {
-			data.get(at + zi).to_int()
+			data.get(at + zi).to_uint64()
 		}
 		if v == 0 { return error(bad("zero JPEG quantizer")) }
 
-		table[jpeg_zigzag[zi]] = v
+		table[jpeg_zigzag[zi]] = v.to_int() or 0
 	}
 
 	return ok(table)
 }
 
 // Whether `marker` stands alone, with no length or body: TEM, RSTn and the padding 0.
-fn is_standalone_marker(marker Int) Bool {
+fn is_standalone_marker(marker UInt) Bool {
 	return marker == 1 or (marker >= 208 and marker <= 215) or marker == 0
 }
 
 // The length of the segment whose length field is at `at`, checked against the data.
-fn segment_length(data Bytes, at Int) Int! {
+fn segment_length(data Bytes, at UInt) UInt! {
 	if at + 2 > data.length() { return error(bad("truncated JPEG segment")) }
 
 	length := be16(data, at)
@@ -88,25 +95,26 @@ type JpegDecoder {
 	quants List[List[Int]]
 	dc_tables, ac_tables List[JpegHuffman]
 	comps List[JpegComponent]
-	width, height Int
+	width, height UInt
 	progressive, have_frame, have_scan Bool
-	restart, adobe Int
+	restart, adobe UInt
 	jfif Bool
-	hmax, vmax, mcus_x, mcus_y Int
+	hmax, vmax, mcus_x, mcus_y UInt
 }
 
 // A DQT segment: one or more tables.
-fn var JpegDecoder.read_quant(data Bytes, body, end Int) Void! {
-	var p = body
+fn var JpegDecoder.read_quant(data Bytes, body, end UInt) Void! {
+	var p UInt = body
 
 	while p < end {
-		precision := data.get(p).to_int() / 16
-		id := data.get(p).to_int() % 16
+		precision := data.get(p).to_uint64() / 16
+		id := data.get(p).to_uint64() % 16
 		if id > 3 or precision > 1 {
 			return error(bad("bad JPEG quantization table"))
 		}
 
-		size := if precision == 1 { 128 } else { 64 }
+		var size UInt = 64
+		if precision == 1 { size = 128 }
 		if p + 1 + size > end {
 			return error(bad("truncated JPEG quantization table"))
 		}
@@ -117,23 +125,23 @@ fn var JpegDecoder.read_quant(data Bytes, body, end Int) Void! {
 }
 
 // A DHT segment: one or more tables.
-fn var JpegDecoder.read_huffman(data Bytes, body, end Int) Void! {
-	var p = body
+fn var JpegDecoder.read_huffman(data Bytes, body, end UInt) Void! {
+	var p UInt = body
 
 	while p < end {
 		if p + 17 > end { return error(bad("truncated JPEG Huffman table")) }
 
-		table_class := data.get(p).to_int() / 16
-		id := data.get(p).to_int() % 16
+		table_class := data.get(p).to_uint64() / 16
+		id := data.get(p).to_uint64() % 16
 		if table_class > 1 or id > 3 { return error(bad("bad JPEG Huffman table")) }
 
-		counts := (0..16).map(zi => data.get(p + 1 + zi).to_int())
+		counts := (0..HUFFMAN_LENGTHS).map(zi => data.get(p + 1 + zi).to_uint64())
 		total := counts.sum()
 		if total > 256 or p + 17 + total > end {
 			return error(bad("truncated JPEG Huffman table"))
 		}
 
-		values := (0..total).map(zi => data.get(p + 17 + zi).to_int())
+		values := (0..total).map(zi => data.get(p + 17 + zi).to_uint64())
 		table := build_huffman(counts, values)?
 
 		if table_class == 0 { self.dc_tables[id] = table } else { self.ac_tables[id] = table }
@@ -143,16 +151,16 @@ fn var JpegDecoder.read_huffman(data Bytes, body, end Int) Void! {
 }
 
 // Checks the frame header at `body` and records the size; returns the component count.
-fn var JpegDecoder.frame_header(data Bytes, body, length Int) Int! {
+fn var JpegDecoder.frame_header(data Bytes, body, length UInt) UInt! {
 	if length < 8 { return error(bad("truncated JPEG frame header")) }
-	if data.get(body).to_int() != 8 {
+	if data.get(body).to_uint64() != 8 {
 		return error(unsupported(f"JPEG sample precision {data.get(body)}"))
 	}
 
 	self.height = be16(data, body + 1)
 	self.width = be16(data, body + 3)
 
-	count := data.get(body + 5).to_int()
+	count := data.get(body + 5).to_uint64()
 	if self.height == 0 {
 		return error(unsupported("JPEG with deferred height (DNL)"))
 	}
@@ -165,26 +173,24 @@ fn var JpegDecoder.frame_header(data Bytes, body, length Int) Int! {
 }
 
 // Adds the component whose frame header entry starts at `q`.
-fn var JpegDecoder.add_component(data Bytes, q Int) Void! {
-	h := data.get(q + 1).to_int() / 16
-	v := data.get(q + 1).to_int() % 16
-	tq := data.get(q + 2).to_int()
+fn var JpegDecoder.add_component(data Bytes, q UInt) Void! {
+	h := data.get(q + 1).to_uint64() / 16
+	v := data.get(q + 1).to_uint64() % 16
+	tq := data.get(q + 2).to_uint64()
 	if h < 1 or h > 4 or v < 1 or v > 4 or tq > 3 {
 		return error(bad("bad JPEG component"))
 	}
 
-	self.comps.append(
-		JpegComponent(
-			data.get(q).to_int(), h, v, tq, 0, 0, List[Int](), List[Int](), 0
-		)
-	)
-	self.hmax = max_of(self.hmax, h)
-	self.vmax = max_of(self.vmax, v)
+	self.comps.append(JpegComponent(
+		data.get(q).to_uint64(), h, v, tq, 0, 0, List[Int](), List[Int](), 0
+	))
+	self.hmax = self.hmax.max(h)
+	self.vmax = self.vmax.max(v)
 }
 
 // An SOF segment. Only one frame is allowed.
 fn var JpegDecoder.read_frame(
-	data Bytes, marker, body, length Int, max_pixels Int?
+	data Bytes, marker, body, length UInt, max_pixels UInt?
 ) Void! {
 	if self.have_frame { return error(bad("multiple JPEG frames")) }
 
@@ -206,7 +212,7 @@ fn var JpegDecoder.read_frame(
 }
 
 // Segments that only record a table or a flag: DQT, DHT, DRI, Adobe APP14 and JFIF.
-fn var JpegDecoder.read_misc(data Bytes, marker, body, length Int) Void! {
+fn var JpegDecoder.read_misc(data Bytes, marker, body, length UInt) Void! {
 	if marker == 219 { return self.read_quant(data, body, body + length - 2) }
 	if marker == 196 { return self.read_huffman(data, body, body + length - 2) }
 	if marker == 221 { return self.read_restart_interval(data, body, length) }
@@ -216,7 +222,7 @@ fn var JpegDecoder.read_misc(data Bytes, marker, body, length Int) Void! {
 }
 
 // Reads the restart interval of a DRI segment.
-fn var JpegDecoder.read_restart_interval(data Bytes, body, length Int) Void! {
+fn var JpegDecoder.read_restart_interval(data Bytes, body, length UInt) Void! {
 	if length != 4 { return error(bad("bad JPEG restart interval")) }
 
 	self.restart = be16(data, body)
@@ -224,18 +230,18 @@ fn var JpegDecoder.read_restart_interval(data Bytes, body, length Int) Void! {
 
 // Reads the colour transform of an Adobe APP14 segment; other APP14 segments are
 // ignored.
-fn var JpegDecoder.read_adobe(data Bytes, body, length Int) Void {
-	if length < 14 or data.get(body).to_int() != 65 { return }
-	if data.get(body + 1).to_int() != 100 or data.get(body + 2).to_int() != 111 {
+fn var JpegDecoder.read_adobe(data Bytes, body, length UInt) Void {
+	if length < 14 or data.get(body).to_uint64() != 65 { return }
+	if data.get(body + 1).to_uint64() != 100 or data.get(body + 2).to_uint64() != 111 {
 		return
 	}
 
-	self.adobe = data.get(body + 11).to_int()
+	self.adobe = data.get(body + 11).to_uint64()
 }
 
-// The index of the component with frame id `id`, or -1; the last of several wins.
-fn JpegDecoder.component_index(id Int) Int {
-	var found = -1
+// The index of the component with frame id `id`, or NO_CODE; the last of several wins.
+fn JpegDecoder.component_index(id UInt) UInt {
+	var found UInt = NO_CODE
 	for c in 0..self.comps.length() {
 		if self.comps[c].id == id { found = c }
 	}
@@ -243,22 +249,24 @@ fn JpegDecoder.component_index(id Int) Int {
 }
 
 // The member components and table selectors of the SOS header at `body`.
-fn JpegDecoder.scan_members(data Bytes, body, ns Int) JpegScanHeader! {
-	var members = List[Int]()
-	var dc_ids = List[Int]()
-	var ac_ids = List[Int]()
+fn JpegDecoder.scan_members(data Bytes, body, ns UInt) JpegScanHeader! {
+	var members = List[UInt]()
+	var dc_ids = List[UInt]()
+	var ac_ids = List[UInt]()
 
 	for i in 0..ns {
 		q := body + 1 + i * 2
-		found := self.component_index(data.get(q).to_int())
-		if found < 0 { return error(bad("JPEG scan names an unknown component")) }
+		found := self.component_index(data.get(q).to_uint64())
+		if found == NO_CODE {
+			return error(bad("JPEG scan names an unknown component"))
+		}
 		if members.contains(found) {
 			return error(bad("JPEG scan repeats a component"))
 		}
 
 		members.append(found)
-		dc_ids.append(data.get(q + 1).to_int() / 16)
-		ac_ids.append(data.get(q + 1).to_int() % 16)
+		dc_ids.append(data.get(q + 1).to_uint64() / 16)
+		ac_ids.append(data.get(q + 1).to_uint64() % 16)
 		if dc_ids[i] > 3 or ac_ids[i] > 3 {
 			return error(bad("bad JPEG table selector"))
 		}
@@ -272,13 +280,13 @@ fn JpegDecoder.scan_members(data Bytes, body, ns Int) JpegScanHeader! {
 }
 
 // Reads a progressive scan's spectral selection and approximation bits at `tail`.
-fn var JpegDecoder.read_spectral(data Bytes, tail Int, var head JpegScanHeader) Void! {
+fn var JpegDecoder.read_spectral(data Bytes, tail UInt, var head JpegScanHeader) Void! {
 	if not self.progressive { return ok(void) }
 
-	ss := data.get(tail).to_int()
-	se := data.get(tail + 1).to_int()
-	ah := data.get(tail + 2).to_int() / 16
-	al := data.get(tail + 2).to_int() % 16
+	ss := data.get(tail).to_uint64()
+	se := data.get(tail + 1).to_uint64()
+	ah := data.get(tail + 2).to_uint64() / 16
+	al := data.get(tail + 2).to_uint64() % 16
 	if ss > se or se > 63 or ah > 13 or al > 13 {
 		return error(bad("bad JPEG spectral selection"))
 	}
@@ -294,10 +302,10 @@ fn var JpegDecoder.read_spectral(data Bytes, tail Int, var head JpegScanHeader) 
 }
 
 // The SOS header at `body`, with its length checked.
-fn var JpegDecoder.scan_header(data Bytes, body, length Int) JpegScanHeader! {
+fn var JpegDecoder.scan_header(data Bytes, body, length UInt) JpegScanHeader! {
 	if not self.have_frame { return error(bad("JPEG scan before frame header")) }
 
-	ns := data.get(body).to_int()
+	ns := data.get(body).to_uint64()
 	if ns < 1 or ns > 4 or length != 6 + ns * 2 {
 		return error(bad("bad JPEG scan header"))
 	}
@@ -308,16 +316,16 @@ fn var JpegDecoder.scan_header(data Bytes, body, length Int) JpegScanHeader! {
 }
 
 // Blocks a lone component codes, not padded to whole MCUs.
-fn JpegDecoder.single_blocks_wide(c Int) Int {
+fn JpegDecoder.single_blocks_wide(c UInt) UInt {
 	return ((self.width * self.comps[c].h + self.hmax - 1) / self.hmax + 7) / 8
 }
 
-fn JpegDecoder.single_blocks_high(c Int) Int {
+fn JpegDecoder.single_blocks_high(c UInt) UInt {
 	return ((self.height * self.comps[c].v + self.vmax - 1) / self.vmax + 7) / 8
 }
 
 // Blocks the scan codes in total.
-fn JpegDecoder.coded_blocks(members List[Int]) Int {
+fn JpegDecoder.coded_blocks(members List[UInt]) UInt {
 	if members.length() == 1 {
 		return self.single_blocks_wide(members[0]) * self.single_blocks_high(members[0])
 	}
@@ -328,7 +336,7 @@ fn JpegDecoder.coded_blocks(members List[Int]) Int {
 
 // Allocates the coefficients of component `c` on its first scan; a progressive image
 // has to start with a DC scan.
-fn var JpegDecoder.allocate_member(head JpegScanHeader, c Int) Void! {
+fn var JpegDecoder.allocate_member(head JpegScanHeader, c UInt) Void! {
 	if self.progressive and (head.scan.ss != 0 or head.scan.ah != 0) {
 		return error(bad("progressive scan precedes its DC scan"))
 	}
@@ -343,7 +351,7 @@ fn var JpegDecoder.allocate_member(head JpegScanHeader, c Int) Void! {
 }
 
 // Allocates member `m`'s coefficients on its first scan and checks the tables it needs.
-fn var JpegDecoder.ready_member(head JpegScanHeader, m Int) Void! {
+fn var JpegDecoder.ready_member(head JpegScanHeader, m UInt) Void! {
 	c := head.scan.members[m]
 	if self.comps[c].coef.is_empty() { self.allocate_member(head, c)? }
 
@@ -364,11 +372,11 @@ fn var JpegDecoder.ready_member(head JpegScanHeader, m Int) Void! {
 fn var JpegDecoder.restart_at(data Bytes, var bits JpegBits) Void! {
 	bits.count = 0
 	bits.acc = 0
-	if bits.pos + 1 >= data.length() or data.get(bits.pos).to_int() != 255 {
+	if bits.pos + 1 >= data.length() or data.get(bits.pos).to_uint64() != 255 {
 		return error(bad("missing JPEG restart marker"))
 	}
 
-	rst := data.get(bits.pos + 1).to_int()
+	rst := data.get(bits.pos + 1).to_uint64()
 	if rst < 208 or rst > 215 { return error(bad("missing JPEG restart marker")) }
 
 	bits.pos += 2
@@ -380,15 +388,15 @@ fn var JpegDecoder.restart_at(data Bytes, var bits JpegBits) Void! {
 
 // Decodes the blocks of the scan's unit (MCU, or lone-component block) at (`ux`, `uy`).
 fn var JpegDecoder.decode_unit(
-	data Bytes, var bits JpegBits, head JpegScanHeader, ux, uy Int
+	data Bytes, var bits JpegBits, head JpegScanHeader, ux, uy UInt
 ) Void {
 	single := head.scan.members.length() == 1
 
 	for m in 0..head.scan.members.length() {
 		c := head.scan.members[m]
 		wide := self.comps[c].blocks_wide
-		rows := if single { 1 } else { self.comps[c].v }
-		cols := if single { 1 } else { self.comps[c].h }
+		rows UInt := if single { 1 } else { self.comps[c].v }
+		cols UInt := if single { 1 } else { self.comps[c].h }
 
 		for v in 0..rows {
 			for h in 0..cols {
@@ -404,7 +412,7 @@ fn var JpegDecoder.decode_unit(
 
 // Decodes `units` units in `across` columns, honoring restart intervals.
 fn var JpegDecoder.decode_units(
-	data Bytes, var bits JpegBits, head JpegScanHeader, units, across Int
+	data Bytes, var bits JpegBits, head JpegScanHeader, units, across UInt
 ) Void! {
 	for step in 0..units {
 		if self.restart > 0 and step > 0 and step % self.restart == 0 {
@@ -416,7 +424,7 @@ fn var JpegDecoder.decode_units(
 }
 
 // An SOS segment and its entropy-coded data; returns where the data ends.
-fn var JpegDecoder.read_scan(data Bytes, body, end, length Int) Int! {
+fn var JpegDecoder.read_scan(data Bytes, body, end, length UInt) UInt! {
 	head := self.scan_header(data, body, length)?
 	members := head.scan.members
 	single := members.length() == 1
@@ -439,7 +447,7 @@ fn var JpegDecoder.read_scan(data Bytes, body, end, length Int) Int! {
 
 // Handles the segment of `marker` whose length field is at `at`; returns where the next
 // marker starts.
-fn var JpegDecoder.segment(data Bytes, marker, at Int, max_pixels Int?) Int! {
+fn var JpegDecoder.segment(data Bytes, marker, at UInt, max_pixels UInt?) UInt! {
 	if marker == 216 { return error(bad("nested JPEG start marker")) }
 	if is_standalone_marker(marker) { return ok(at) }
 
@@ -462,26 +470,26 @@ fn var JpegDecoder.segment(data Bytes, marker, at Int, max_pixels Int?) Int! {
 }
 
 // Whether `marker` starts an arithmetic-coded, lossless or otherwise unsupported frame.
-fn jpeg_unsupported(marker Int) Bool {
+fn jpeg_unsupported(marker UInt) Bool {
 	if marker == 195 { return true }
 	return marker >= 197 and marker <= 207 and marker != 200 and marker != 204
 }
 
 // The marker at `at`, skipping fill bytes, and where its segment starts:
 // `[marker, next]`.
-fn jpeg_next_marker(data Bytes, from Int) List[Int]! {
-	var at = from
+fn jpeg_next_marker(data Bytes, from UInt) List[UInt]! {
+	var at UInt = from
 	if at >= data.length() { return error(bad("truncated JPEG: missing EOI")) }
-	if data.get(at).to_int() != 255 {
+	if data.get(at).to_uint64() != 255 {
 		return error(bad(f"expected a JPEG marker at byte {at}"))
 	}
 
-	while at < data.length() and data.get(at).to_int() == 255 {
+	while at < data.length() and data.get(at).to_uint64() == 255 {
 		at += 1
 	}
 	if at >= data.length() { return error(bad("truncated JPEG marker")) }
 
-	return ok([data.get(at).to_int(), at + 1])
+	return ok([data.get(at).to_uint64(), at + 1])
 }
 
 // Decodes a baseline or progressive Huffman-coded JPEG with 8-bit samples into a raster
@@ -489,13 +497,16 @@ fn jpeg_next_marker(data Bytes, from Int) List[Int]! {
 // data returns EBADMSG. An unsupported feature, such as arithmetic coding or another
 // sample precision, returns ENOTSUP, and dimensions past `max_pixels` or the hard
 // ceiling return EOVERFLOW.
-export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
-	if data.length() < 4 or data.get(0).to_int() != 255 or data.get(1).to_int() != 216 {
+export fn decode_jpeg(data Bytes, max_pixels UInt?) Raster! {
+	if (
+		data.length() < 4 or data.get(0).to_uint64() != 255
+		or data.get(1).to_uint64() != 216
+	) {
 		return error(bad("not a JPEG"))
 	}
 
 	var decoder = jpeg_decoder()
-	var at = 2
+	var at UInt = 2
 
 	while true {
 		found := jpeg_next_marker(data, at)?

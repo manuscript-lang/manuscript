@@ -83,14 +83,14 @@ fn batchable(fx Fixture) Bool {
 }
 
 // `test` with its `index` replaced.
-fn reindexed(one JsonValue, index Int) JsonValue {
+fn reindexed(one JsonValue, index UInt) JsonValue {
 	match one {
 		ObjectValue(fields) => {
 			var out = Map[String, JsonValue]()
 
 			for field in fields.entries() {
 				if field.key == "index" {
-					out.add("index", number(index))
+					out.add("index", number(index.to_int() or 0))
 				} else {
 					out.add(field.key.clone(), field.value.clone())
 				}
@@ -119,17 +119,14 @@ fn slice(report JsonValue, entry String) JsonValue? {
 	}
 	fields.add(
 		"tests",
-		JsonValue.ArrayValue(
-			(0..picked.length()).map(
-				at => reindexed(picked[at], at.to_int() or 0)
-			)
-		),
+		JsonValue.ArrayValue((0..picked.length()).map(at => reindexed(picked[at], at)))
 	)
 
 	var summary = Map[String, JsonValue]()
-	summary.add("available", number(picked.length().to_int() or 0))
-	summary.add("selected", number(picked.length().to_int() or 0))
-	summary.add("passed", number(picked.length().to_int() or 0))
+	total := picked.length().to_int() or 0
+	summary.add("available", number(total))
+	summary.add("selected", number(total))
+	summary.add("passed", number(total))
 	summary.add("failed", number(0))
 	summary.add("skipped", number(0))
 	summary.add("not_run", number(0))

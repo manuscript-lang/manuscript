@@ -5,9 +5,9 @@
 import Bytes from "@std/bytes.ms"
 
 // The number of lines in `raw`: one per `\n`, plus an unterminated last line.
-export fn fs_line_total(raw Bytes) Int {
-	var total = 0
-	var at = 0
+export fn fs_line_total(raw Bytes) UInt {
+	var total UInt = 0
+	var at UInt = 0
 
 	while at < raw.length() {
 		total += 1
@@ -31,7 +31,7 @@ export fn fs_ends_with_newline(raw Bytes) Bool {
 export fn fs_split_lines(text String, terminated Bool) List[String] {
 	raw := text.view_bytes()
 	var out = List[String]()
-	var start = 0
+	var start UInt = 0
 
 	while start < raw.length() {
 		nl := raw.index_of_byte(10, start)

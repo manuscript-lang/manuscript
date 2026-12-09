@@ -183,15 +183,15 @@ export fn in_select_im(var p Parser) Bool {
 
 // Pops the open elements up to and including the nearest select.
 fn pop_to_select(var p Parser) Void {
-	var i = p.oe.length() - 1
+	var i = p.oe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
+
 		if p.atom[p.oe[i]] == A_SELECT {
 			oe_truncate(p, i)
 			return
 		}
-
-		i -= 1
 	}
 }
 
@@ -236,17 +236,17 @@ fn template_start(var p Parser) Bool {
 
 // Pops the open elements up to and including the nearest HTML template.
 fn pop_to_template(var p Parser) Void {
-	var i = p.oe.length() - 1
+	var i = p.oe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
+
 		n := p.oe[i]
 
 		if p.ns[n] == NS_HTML and p.atom[n] == A_TEMPLATE {
 			oe_truncate(p, i)
 			return
 		}
-
-		i -= 1
 	}
 }
 

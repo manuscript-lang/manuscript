@@ -242,7 +242,7 @@ fn check_parts(parts Parts, split HostPort) Int! {
 }
 
 // The port in the digits `host[from..]`, or EBADMSG when it passes 65535.
-fn port_number(host Bytes, from Int) Int! {
+fn port_number(host Bytes, from UInt) Int! {
 	var port = 0
 
 	for i in from..host.length() {
@@ -412,7 +412,7 @@ export fn decode_component(text String) String! {
 // Percent-encodes one URL component using UTF-8 bytes.
 export fn encode_component(text String) String {
 	data := text.view_bytes()
-	var first = 0
+	var first UInt = 0
 	while first < data.length() and is_unreserved(data.get(first).to_int()) {
 		first += 1
 	}

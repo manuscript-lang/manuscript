@@ -29,8 +29,8 @@ fn public_id_valid(text String) Bool {
 // A byte-offset cursor over the normalized document.
 export type Reader {
 	text String
-	at Int
-	max_depth Int?
+	at UInt
+	max_depth UInt?
 }
 
 fn Reader.code() Int {
@@ -44,7 +44,7 @@ fn Reader.looking_at(literal String) Bool {
 }
 
 // The document text from byte `start` up to `end`.
-fn Reader.span(start, end Int) String {
+fn Reader.span(start, end UInt) String {
 	return self.text.slice(start, end)
 }
 
@@ -75,7 +75,7 @@ fn var Reader.expect(literal String) Void! {
 
 // Returns the text up to `stop` and consumes it, or fails when `stop` never appears;
 // `what` names the construct in that error, which points at `opened`, where it began.
-fn var Reader.take_until(stop, what String, opened Int) String! {
+fn var Reader.take_until(stop, what String, opened UInt) String! {
 	start := self.at
 	hit := self.text.view(start, self.text.length()).index_of(stop)
 	if hit == null {
@@ -351,7 +351,7 @@ fn var Reader.doctype() Void! {
 
 // Whether a `<?xml` declaration may start here: only the prolog may have one, before
 // any whitespace or other markup.
-fn Reader.declaration_here(allowed Bool, start Int) Bool {
+fn Reader.declaration_here(allowed Bool, start UInt) Bool {
 	return (
 		allowed and self.at == start and self.looking_at("<?xml")
 		and is_space_code(self.text.scalar_at(self.at + 5, default: -1))
@@ -381,7 +381,7 @@ fn var Reader.skip_misc(declaration_allowed, doctype_allowed Bool = false) Void!
 }
 
 // A `<?` item: the XML declaration where one is allowed, else a processing instruction.
-fn var Reader.prolog_instruction(declaration_allowed Bool, start Int) Void! {
+fn var Reader.prolog_instruction(declaration_allowed Bool, start UInt) Void! {
 	if self.declaration_here(declaration_allowed, start) { return self.declaration() }
 	return self.instruction()
 }

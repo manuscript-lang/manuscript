@@ -102,7 +102,7 @@ fn any_hit(
 fn has_glob_character(part String) Bool {
 	raw := part.view_bytes()
 	table := GLOB_CHARACTERS.view_bytes()
-	var i = 0
+	var i UInt = 0
 
 	while i < raw.length() {
 		if table.index_of_byte(raw[i]) != null { return true }
@@ -162,6 +162,13 @@ fn collect_starts(root Bytes, patterns List[String]) List[Bytes] {
 	}
 
 	return starts
+}
+
+fn compare_counts(a, b UInt) Int {
+	if a < b { return -1 }
+	if a > b { return 1 }
+
+	return 0
 }
 
 fn select_starts(root Bytes, patterns List[String]) List[Bytes] {
@@ -303,8 +310,12 @@ fn var GlobWalk.record_path(
 	return ok(is_excluded)
 }
 
-fn var GlobWalk.visit_path(path Bytes, depth Int, exclude (fn(PathEntry) Bool)?) Void! {
-	if self.remaining <= 0 or depth > FS_MAX_DEPTH {
+fn var GlobWalk.visit_path(
+	path Bytes,
+	depth UInt,
+	exclude (fn(PathEntry) Bool)?,
+) Void! {
+	if self.remaining == 0 or depth > FS_MAX_DEPTH {
 		return error(overflow_fs())
 	}
 
@@ -358,8 +369,6 @@ fn run_glob_walk(
 ) List[PathEntry]! {
 	max_entries := options.max_entries or LIMIT_UNBOUNDED
 	max_results := options.max_results or LIMIT_UNBOUNDED
-	if max_entries < 0 or max_results < 0 { return error(invalid_fs()) }
-
 	patterns := compile_pattern_list(options.patterns)?
 	excluded := compile_pattern_list(options.exclude)?
 	if path.is_empty() { return error(invalid_fs()) }

@@ -2,6 +2,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
 	msrt_bytes_read_word from "@std/internal/bytes.ms",
+	signed from "@std/internal/count.ms",
 	msrt_bytes_builder_with_capacity from "@std/internal/encoding.ms",
 	ASCII85_VALUES,
 	BASE32_HEX_SYMBOLS,
@@ -47,14 +48,16 @@ export fn ascii85_encode(data Bytes) String {
 	// A last group of fewer than four bytes is padded with zeros.
 	if at < size {
 		left := size - at
-		put_digits(out, big_endian_word(data, at, left) << (8 * (4 - left)), left + 1)
+		put_digits(
+			out, big_endian_word(data, at, left) << signed(8 * (4 - left)), left + 1
+		)
 	}
 
 	return out.build().decode_utf8() or ""
 }
 
 // The `count` bytes of `data` from `at` as a big-endian number.
-fn big_endian_word(data Bytes, at, count Int) Int {
+fn big_endian_word(data Bytes, at, count UInt) Int {
 	var word = 0
 	for k in 0..count {
 		word = word * 256 + data.get(at + k).to_int()
@@ -68,7 +71,7 @@ fn digit_byte(d Int) UInt8 {
 }
 
 // Appends the first `count` of the five base-85 digits of the 32-bit `word`.
-fn put_digits(var out BytesBuilder, word, count UInt) Void {
+fn put_digits(var out BytesBuilder, word Int, count UInt) Void {
 	d0 := word / 52200625
 	r0 := word % 52200625
 	d1 := r0 / 614125
@@ -87,14 +90,12 @@ Decodes unframed ASCII85. ASCII bytes 0 through 32 are ignored, and `z` is valid
 Rejects Adobe delimiters, one-digit tails, invalid characters and groups that overflow 32 bits.
 Decoded output above it returns `EOVERFLOW` before the output is allocated.
 */
-export fn ascii85_decode(text String, max_bytes Int?) Bytes! {
-	if is_negative(max_bytes) { return invalid_input() }
-
+export fn ascii85_decode(text String, max_bytes UInt?) Bytes! {
 	data := text.view_bytes()
 	var state = Ascii85State(
 		out: BytesBuilder(), room: budget(max_bytes), made: 0, word: 0, digits: 0
 	)
-	var i = 0
+	var i UInt = 0
 
 	while i < data.length() {
 		// Five digits in a row are a whole group without the per-byte state.
@@ -111,8 +112,8 @@ export fn ascii85_decode(text String, max_bytes Int?) Bytes! {
 }
 
 // Appends the first `count` bytes of the 32-bit `word`, most significant first.
-fn put_group(var out BytesBuilder, word, count Int) Void {
-	for k in 0..count {
+fn put_group(var out BytesBuilder, word Int, count UInt) Void {
+	for k in 0..signed(count) {
 		out.append(((word >>> (24 - 8 * k)) & 255).to_uint8() or 0)
 	}
 }
@@ -121,18 +122,19 @@ fn put_group(var out BytesBuilder, word, count Int) Void {
 // five digits being read.
 type Ascii85State {
 	out BytesBuilder
-	room, made, word, digits Int
+	room, made, digits UInt
+	word Int
 }
 
 // Fails when `count` more bytes would pass the output budget.
-fn Ascii85State.check_room(count Int) Void! {
+fn Ascii85State.check_room(count UInt) Void! {
 	if count > self.room - self.made { return limit_exceeded() }
 }
 
 // Reads the five digits at `data[i]` as a whole group when all are digits; returns
 // whether it did. A digit is under 85 and any other byte is 255, so no byte is a digit
 // exactly when the or of the five has bit 7 set.
-fn var Ascii85State.fast_group(data Bytes, i Int) Bool! {
+fn var Ascii85State.fast_group(data Bytes, i UInt) Bool! {
 	if i + 5 > data.length() { return ok(false) }
 
 	d0 := ASCII85_VALUES[data.get(i).to_int()]
@@ -155,7 +157,7 @@ fn var Ascii85State.fast_group(data Bytes, i Int) Bool! {
 }
 
 // Appends the `count` bytes of the group read so far.
-fn var Ascii85State.emit(count Int) Void! {
+fn var Ascii85State.emit(count UInt) Void! {
 	if self.word > 4294967295 { return invalid_data() }
 
 	self.check_room(count)?
@@ -273,7 +275,7 @@ export fn base32_decode(
 
 	values List[Int] := if options.hex_alphabet { BASE32_HEX_VALUES } else { BASE32_VALUES }
 	var out = BytesBuilder()
-	var at = 0
+	var at UInt = 0
 
 	while at + 8 <= count {
 		word := base32_block(values, data, at)?
@@ -289,7 +291,7 @@ export fn base32_decode(
 
 // The error for Base32 text that decodes past the budget; an `=` before the padding is
 // bad data whatever the budget.
-fn over_budget(data Bytes, count Int) Bytes! {
+fn over_budget(data Bytes, count UInt) Bytes! {
 	for i in 0..count {
 		if data.get(i) == 61 { return invalid_data() }
 	}
@@ -297,14 +299,14 @@ fn over_budget(data Bytes, count Int) Bytes! {
 }
 
 // Whether a last Base32 block of `tail` symbols holds whole bytes.
-fn is_block_tail(tail Int) Bool {
+fn is_block_tail(tail UInt) Bool {
 	return tail == 0 or tail == 2 or tail == 4 or tail == 5 or tail == 7
 }
 
 // Checks the padding of Base32 text and returns the count of symbols before it. Padding
 // belongs only to padded text and completes its last block; a last block of 1, 3 or 6
 // symbols holds no bytes.
-fn base32_symbol_count(data Bytes, options Base32Options) Int! {
+fn base32_symbol_count(data Bytes, options Base32Options) UInt! {
 	size := data.length()
 	var padding UInt = 0
 	while padding < size and data.get(size - 1 - padding) == 61 { padding += 1 }
@@ -324,7 +326,7 @@ fn base32_symbol_count(data Bytes, options Base32Options) Int! {
 }
 
 // Reads the eight symbols at `data[at]` as one 40-bit word.
-fn base32_block(values List[Int], data Bytes, at Int) Int! {
+fn base32_block(values List[Int], data Bytes, at UInt) Int! {
 	d0 := values[data.get(at).to_int()]
 	d1 := values[data.get(at + 1).to_int()]
 	d2 := values[data.get(at + 2).to_int()]
@@ -347,7 +349,7 @@ fn base32_block(values List[Int], data Bytes, at Int) Int! {
 // Decodes the symbols `data[at..count]` of a last short block; unused bits must be
 // zero.
 fn base32_tail(
-	var out BytesBuilder, values List[Int], data Bytes, at, count Int
+	var out BytesBuilder, values List[Int], data Bytes, at, count UInt
 ) Void! {
 	var accumulator = 0
 	var held = 0
@@ -380,7 +382,7 @@ fn b64_has_ws(data Bytes) Bool {
 
 // Encodes the last one or two bytes at `data[i]`, with `=` padding when `padded`.
 fn base64_encode_tail(
-	var out BytesBuilder, symbols List[UInt8], data Bytes, i Int, padded Bool
+	var out BytesBuilder, symbols List[UInt8], data Bytes, i UInt, padded Bool
 ) Void {
 	rem := data.length() - i
 	if rem == 0 { return }
@@ -403,8 +405,6 @@ Malformed text returns `EBADMSG`; `max_bytes` behaves as in `base32_decode`.
 export fn base64_decode(
 	text String, url_safe Bool = false, padded Bool = true, max_bytes UInt? = null
 ) Bytes! {
-	if is_negative(max_bytes) { return invalid_input() }
-
 	raw := text.view_bytes()
 	layout := base64_layout(raw, padded, budget(max_bytes))?
 	if layout.decoded == 0 { return ok(Bytes([])) }
@@ -417,8 +417,8 @@ export fn base64_decode(
 }
 
 // Decodes the whole four-symbol blocks in `raw[0..count]`.
-fn base64_blocks(var out BytesBuilder, table List[Int], raw Bytes, count Int) Void! {
-	var i = 0
+fn base64_blocks(var out BytesBuilder, table List[Int], raw Bytes, count UInt) Void! {
+	var i UInt = 0
 
 	while i + 4 <= count {
 		a := table[raw.get(i).to_uint64()]
@@ -438,11 +438,11 @@ fn base64_blocks(var out BytesBuilder, table List[Int], raw Bytes, count Int) Vo
 // How much Base64 text holds: the count of symbols before the padding and the bytes
 // they decode to.
 type Base64Layout {
-	count, decoded Int
+	count, decoded UInt
 }
 
 // Checks the padding of Base64 text against `padded` and the output budget `room`.
-fn base64_layout(raw Bytes, padded Bool, room Int) Base64Layout! {
+fn base64_layout(raw Bytes, padded Bool, room UInt) Base64Layout! {
 	n := raw.length()
 
 	if not padded {
@@ -454,7 +454,7 @@ fn base64_layout(raw Bytes, padded Bool, room Int) Base64Layout! {
 		return ok(Base64Layout(count: n, decoded: decoded))
 	}
 
-	var padding = 0
+	var padding UInt = 0
 	while padding < n and raw.get(n - 1 - padding) == 61 { padding += 1 }
 	if padding > 2 or n % 4 != 0 { return invalid_data() }
 
@@ -469,12 +469,12 @@ fn base64_layout(raw Bytes, padded Bool, room Int) Base64Layout! {
 }
 
 // Whether the unused low bits of the last symbol of a short Base64 block are set.
-fn has_unused_bits(rem, b, c Int) Bool {
+fn has_unused_bits(rem UInt, b, c Int) Bool {
 	return if rem == 2 { (b & 15) != 0 } else { (c & 3) != 0 }
 }
 
 // Decodes the last two or three symbols at `raw[i]`; unused bits must be zero.
-fn base64_tail(var out BytesBuilder, table List[Int], raw Bytes, i, rem Int) Void! {
+fn base64_tail(var out BytesBuilder, table List[Int], raw Bytes, i, rem UInt) Void! {
 	if rem < 2 { return ok() }
 
 	a := table[raw.get(i).to_int()]
@@ -614,7 +614,6 @@ fn byte_of(n Int) UInt8 {
 // bytes returns `EOVERFLOW`.
 export fn utf16_decode(data Bytes, little_endian Bool = true, max_bytes UInt?) String! {
 	limit := budget(max_bytes)
-	if limit < 0 { return error(Error("invalid input", kind: "EINVAL")) }
 	if data.length() % 2 != 0 { return error(encoding_invalid_data()) }
 
 	unit_count := data.length() / 2
@@ -625,7 +624,8 @@ export fn utf16_decode(data Bytes, little_endian Bool = true, max_bytes UInt?) S
 
 	while index < unit_count {
 		scalar := utf16_scalar(data, little_endian, index, unit_count)?
-		index += if scalar > 65535 { 2 } else { 1 }
+		index += 1
+		if scalar > 65535 { index += 1 }
 		size += utf8_length(scalar)
 		if size > limit { return error(Error("limit exceeded", kind: "EOVERFLOW")) }
 
@@ -643,14 +643,14 @@ export fn utf16_decode(data Bytes, little_endian Bool = true, max_bytes UInt?) S
 }
 
 // The 16-bit unit at `index`.
-fn utf16_unit(data Bytes, little_endian Bool, index Int) Int {
+fn utf16_unit(data Bytes, little_endian Bool, index UInt) Int {
 	low := data.get(index * 2).to_int()
 	high := data.get(index * 2 + 1).to_int()
 	return if little_endian { low + high * 256 } else { low * 256 + high }
 }
 
 // The scalar that starts at unit `index`: one unit, or a high and a low surrogate.
-fn utf16_scalar(data Bytes, little_endian Bool, index, unit_count Int) Int! {
+fn utf16_scalar(data Bytes, little_endian Bool, index, unit_count UInt) Int! {
 	code := utf16_unit(data, little_endian, index)
 	if code >= 56320 and code < 57344 { return error(encoding_invalid_data()) }
 	if code < 55296 or code >= 56320 { return ok(code) }

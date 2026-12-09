@@ -35,7 +35,7 @@ export fn quote_ascii(text String) String {
 }
 
 // Bytes in the UTF-8 encoding of scalar `c`.
-fn encoded_width(c Int) Int {
+fn encoded_width(c Int) UInt {
 	if c < 128 { return 1 }
 	if c < 2048 { return 2 }
 	if c < 65536 { return 3 }
@@ -106,11 +106,12 @@ fn is_hex_digit(c Int) Bool {
 
 // The value of a `\u{hex}` escape and where the text continues after it.
 type UnicodeEscape {
-	value, next Int
+	value Int
+	next UInt
 }
 
 // Reads the 1 to 6 hex digits at `from` up to the closing `}` before `end`.
-fn unicode_escape(cs List[Int], from, end Int) UnicodeEscape! {
+fn unicode_escape(cs List[Int], from, end UInt) UnicodeEscape! {
 	var j = from
 	var hex = List[Int]()
 
@@ -132,7 +133,7 @@ fn unicode_escape(cs List[Int], from, end Int) UnicodeEscape! {
 }
 
 // Reads the escape whose backslash is at `at`, before the closing quote at `end`.
-fn read_escape(cs List[Int], at, end Int) UnicodeEscape! {
+fn read_escape(cs List[Int], at, end UInt) UnicodeEscape! {
 	if at + 1 >= end { return error(invalid_input()) }
 
 	simple := simple_escape(cs[at + 1])

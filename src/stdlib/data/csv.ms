@@ -128,15 +128,18 @@ fn check_options(options CsvOptions) Void! {
 }
 
 // The next position of one byte value at or after a cursor, searched again only once
-// passed.
+// passed. It is stored plus one, so 0 means nothing is cached yet.
 type ByteScan {
 	byte UInt8
-	at Int
+	at UInt
 }
 
-fn var ByteScan.next(data Bytes, from Int) Int {
-	if self.at < from { self.at = data.index_of_byte(self.byte, from) or data.length() }
-	return self.at
+fn var ByteScan.next(data Bytes, from UInt) UInt {
+	if self.at > from { return self.at - 1 }
+
+	found := data.index_of_byte(self.byte, from) or data.length()
+	self.at = found + 1
+	return found
 }
 
 // Cuts a byte stream at the line ends outside quotes and parses each complete block of
@@ -164,8 +167,8 @@ fn var CsvRows.boundary(data Bytes) UInt {
 	var previous UInt = self.pending_size
 	self.longest = 0
 
-	var quotes = ByteScan(byte: 34, at: -1)
-	var lines = ByteScan(byte: 10, at: -1)
+	var quotes = ByteScan(byte: 34, at: 0)
+	var lines = ByteScan(byte: 10, at: 0)
 
 	while pos < total {
 		quote := quotes.next(data, pos)
@@ -217,7 +220,7 @@ fn var CsvRows.hold(move value Bytes) Void! {
 
 // The text of the complete records in `value` up to `cut` (and the pending bytes before
 // it); the rest stays pending.
-fn var CsvRows.take_records(move value Bytes, cut Int) String! {
+fn var CsvRows.take_records(move value Bytes, cut UInt) String! {
 	rest := value.length() - cut
 	var data = value
 	var end UInt = cut

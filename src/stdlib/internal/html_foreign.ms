@@ -17,6 +17,7 @@ import (
 	T_ERROR,
 	T_START,
 	T_TEXT from "@std/internal/html_consts.ms",
+	NONE,
 	Parser,
 	delegate,
 	oe_pop,
@@ -65,7 +66,7 @@ export fn adjust_foreign_attributes(var p Parser) Void {
 	}
 }
 
-export fn html_integration_point(p Parser, n Int) Bool {
+export fn html_integration_point(p Parser, n UInt) Bool {
 	if p.kind[n] != K_ELEMENT { return false }
 
 	if p.ns[n] == NS_MATH {
@@ -93,7 +94,7 @@ export fn html_integration_point(p Parser, n Int) Bool {
 	return false
 }
 
-export fn math_text_integration_point(p Parser, n Int) Bool {
+export fn math_text_integration_point(p Parser, n UInt) Bool {
 	return p.ns[n] == NS_MATH and is_math_text_atom(p.atom[n])
 }
 
@@ -125,9 +126,11 @@ fn is_breakout(p Parser) Bool {
 
 // Pops foreign elements until an HTML element or an integration point is current.
 fn pop_foreign(var p Parser) Void {
-	var i = p.oe.length() - 1
+	var i = p.oe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
+
 		n := p.oe[i]
 
 		if (
@@ -137,8 +140,6 @@ fn pop_foreign(var p Parser) Void {
 			oe_truncate(p, i + 1)
 			return
 		}
-
-		i -= 1
 	}
 }
 
@@ -182,9 +183,11 @@ fn foreign_start(var p Parser) Bool {
 // An end tag in foreign content closes the matching foreign element, or runs in the
 // mode.
 fn foreign_end(var p Parser) Bool {
-	var i = p.oe.length() - 1
+	var i = p.oe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
+
 		n := p.oe[i]
 		if p.ns[n] == NS_HTML { return delegate(p, p.im) }
 
@@ -192,8 +195,6 @@ fn foreign_end(var p Parser) Bool {
 			oe_truncate(p, i)
 			break
 		}
-
-		i -= 1
 	}
 
 	return true
@@ -216,14 +217,14 @@ fn math_text_exits(p Parser) Bool {
 }
 
 // Whether the node is a MathML annotation-xml and the token an svg start tag.
-fn annotation_svg(p Parser, n Int) Bool {
+fn annotation_svg(p Parser, n UInt) Bool {
 	if p.ns[n] != NS_MATH or p.atom[n] != A_ANNOTATION_XML { return false }
 	return p.tok_ty == T_START and p.tok_atom == A_SVG
 }
 
 export fn in_foreign_content(p Parser) Bool {
 	n := oe_top(p)
-	if n < 0 or p.ns[n] == NS_HTML { return false }
+	if n == NONE or p.ns[n] == NS_HTML { return false }
 	if math_text_integration_point(p, n) and math_text_exits(p) { return false }
 	if annotation_svg(p, n) { return false }
 	if html_integration_point(p, n) and (p.tok_ty == T_START or p.tok_ty == T_TEXT) {

@@ -52,7 +52,7 @@ import (
 	in_row_im,
 	in_table_body_im,
 	in_table_im from "@std/internal/html_im_table.ms",
-	Parser, oe_top, tag_name from "@std/internal/html_parser.ms",
+	NONE, Parser, oe_top, tag_name from "@std/internal/html_parser.ms",
 	load_token, next_token from "@std/internal/html_token.ms",
 )
 
@@ -64,9 +64,6 @@ misnested tags are repaired, as in a browser. Invalid input is not an error, onl
 or option violation is. Use `escape` before putting text in markup and `unescape` to read
 character references back.
 */
-
-// A position or id that is absent.
-NONE UInt := 18446744073709551615
 
 // Limits for `parse` on input bytes, tree depth and node count. A field set to null
 // adds no limit. The defaults are a depth of 10,000 and 1,000,000 nodes, with no limit
@@ -240,7 +237,7 @@ fn parse_current_token(var p Parser) Void {
 fn run(var p Parser) Void {
 	while true {
 		n := oe_top(p)
-		p.allow_cdata = n >= 0 and p.ns[n] != NS_HTML
+		p.allow_cdata = n != NONE and p.ns[n] != NS_HTML
 
 		_type := next_token(p)
 		load_token(p)
@@ -312,7 +309,7 @@ export fn parse(text String, options HtmlOptions = HtmlOptions()) HtmlNode! {
 }
 
 // The namespace name of an element node: `svg`, `math`, or empty text for HTML.
-fn namespace_name(p Parser, id Int) String {
+fn namespace_name(p Parser, id UInt) String {
 	if p.ns[id] == NS_MATH { return "math" }
 	if p.ns[id] == NS_SVG { return "svg" }
 
@@ -320,7 +317,7 @@ fn namespace_name(p Parser, id Int) String {
 }
 
 // Copies a doctype node, reading its identifiers from its attributes.
-fn doctype_node(p Parser, id Int) HtmlNode {
+fn doctype_node(p Parser, id UInt) HtmlNode {
 	var public_id = ""
 	var system_id = ""
 	start := p.attr_start[id]

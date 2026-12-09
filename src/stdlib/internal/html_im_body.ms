@@ -37,6 +37,7 @@ import (
 	in_body_end_tag_other from "@std/internal/html_im_adopt.ms",
 	in_body_start_tag from "@std/internal/html_im_body_start.ms",
 	in_head_im from "@std/internal/html_im_head.ms",
+	NONE,
 	Parser,
 	imply,
 	oe_contains,
@@ -60,7 +61,7 @@ fn in_body_text(var p Parser) Void {
 	var d = p.tok_data.clone()
 	t := oe_top(p)
 
-	if t >= 0 and p.first[t] < 0 {
+	if t != NONE and p.first[t] == NONE {
 		a := p.atom[t]
 		if a == A_PRE or a == A_LISTING { d = strip_leading_newline(d) }
 	}
@@ -111,7 +112,7 @@ export fn in_body_im(var p Parser) Bool {
 fn end_form(var p Parser) Bool {
 	if oe_contains(p, A_TEMPLATE) {
 		i := scope_index(p, SCOPE_DEFAULT, A_FORM, -1, -1)
-		if i < 0 { return true }
+		if i == NONE { return true }
 
 		generate_implied_end_tags(p, -1)
 		if p.atom[p.oe[i]] != A_FORM { return true }
@@ -121,10 +122,10 @@ fn end_form(var p Parser) Bool {
 	}
 
 	node := p.form
-	p.form = -1
+	p.form = NONE
 
 	i := scope_index(p, SCOPE_DEFAULT, A_FORM, -1, -1)
-	if node < 0 or i < 0 or p.oe[i] != node { return true }
+	if node == NONE or i == NONE or p.oe[i] != node { return true }
 
 	generate_implied_end_tags(p, -1)
 	oe_remove(p, node)
@@ -211,7 +212,7 @@ export fn text_im(var p Parser) Bool {
 	} else if p.tok_ty == T_TEXT {
 		var d = p.tok_data.clone()
 		t := oe_top(p)
-		if t >= 0 and p.atom[t] == A_TEXTAREA and p.first[t] < 0 {
+		if t != NONE and p.atom[t] == A_TEXTAREA and p.first[t] == NONE {
 			d = strip_leading_newline(d)
 		}
 		if d == "" { return true }

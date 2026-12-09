@@ -112,18 +112,23 @@ extern fn OPENSSL_cleanse(ptr Ptr[Void], len CSize) Void
 
 extern fn CRYPTO_memcmp(in_a, in_b ConstPtr[Void], len CSize) CInt
 
-EVP_MAX_MD_SIZE := 64
+EVP_MAX_MD_SIZE UInt := 64
 
-export fn to_csize(n Int) CSize {
-	return (if n > 0 { n } else { 0 }).to_uint64() or 0
+export fn to_csize(n UInt) CSize {
+	return n
 }
 
 export fn to_cint(n Int) CInt {
 	return n.to_int32() or 0
 }
 
+// A count or length as a C int; one that does not fit reads as 0.
+export fn to_cint_count(n UInt) CInt {
+	return to_cint(n.to_int() or 0)
+}
+
 // The first `n` bytes at `ptr`, copied.
-export fn crypto_bytes_from(ptr Ptr[Void], n Int) Bytes {
+export fn crypto_bytes_from(ptr Ptr[Void], n UInt) Bytes {
 	u8 Ptr[UInt8] := ptr
 	return msrt_bytes_from_ptr(u8.as_const(), n)
 }
@@ -260,7 +265,7 @@ export fn crypto_hmac(alg HashAlgorithm, key, data Bytes) Bytes! {
 		return error(crypto_failed())
 	}
 
-	out := crypto_bytes_from(buf, n.to_int() or 0)
+	out := crypto_bytes_from(buf, n)
 	free(buf)
 	return ok(out)
 }
@@ -270,7 +275,7 @@ export fn crypto_derive_key(
 ) Bytes! {
 	md := md_of(alg_index(alg))
 	if md == null { return error(crypto_unsupported()) }
-	if (iterations <= 0 or iterations > 2147483647 or length <= 0 or length > 1048576) {
+	if (iterations == 0 or iterations > 2147483647 or length == 0 or length > 1048576) {
 		return error(crypto_invalid_input())
 	}
 
@@ -278,8 +283,9 @@ export fn crypto_derive_key(
 	if buf == null { return error(crypto_failed()) }
 
 	ret := PKCS5_PBKDF2_HMAC(
-		bytes_ptr(password), to_cint(password.length()), bytes_ptr(salt),
-		to_cint(salt.length()), to_cint(iterations), md, to_cint(length), buf
+		bytes_ptr(password), to_cint_count(password.length()), bytes_ptr(salt),
+		to_cint_count(salt.length()), to_cint_count(iterations), md,
+		to_cint_count(length), buf
 	)
 
 	if ret != 1 {
@@ -301,8 +307,8 @@ export fn crypto_hkdf(alg HashAlgorithm, secret, salt, info Bytes, length UInt) 
 	name := md_name_cstr(idx)
 	if md == null or name == null { return error(crypto_unsupported()) }
 
-	size := EVP_MD_get_size(md).to_int()
-	if length <= 0 or length > 255 * size { return error(crypto_invalid_input()) }
+	size := EVP_MD_get_size(md).to_int().to_uint64() or 0
+	if length == 0 or length > 255 * size { return error(crypto_invalid_input()) }
 
 	prk_raw := calloc(to_csize(EVP_MAX_MD_SIZE), to_csize(1))
 	block_raw := calloc(to_csize(EVP_MAX_MD_SIZE), to_csize(1))
@@ -516,9 +522,9 @@ fn hmac_prk(prk HkdfPrk, data Bytes, out Ptr[Void]) CSize? {
 	return n
 }
 
-fn zero_bytes(count Int) Bytes {
+fn zero_bytes(count UInt) Bytes {
 	var zeros = BytesBuilder()
-	var i = 0
+	var i UInt = 0
 
 	while i < count {
 		zeros.append(0)
@@ -530,7 +536,7 @@ fn zero_bytes(count Int) Bytes {
 
 // HKDF-Extract: the pseudo-random key from `secret` under `salt` (or `size` zero bytes)
 // into `prk_raw`.
-fn hkdf_extract(idx Int, salt, secret Bytes, size Int, prk_raw Ptr[Void]) HkdfPrk? {
+fn hkdf_extract(idx Int, salt, secret Bytes, size UInt, prk_raw Ptr[Void]) HkdfPrk? {
 	name := md_name_cstr(idx)
 	if name == null { return null }
 
@@ -546,7 +552,7 @@ fn hkdf_extract(idx Int, salt, secret Bytes, size Int, prk_raw Ptr[Void]) HkdfPr
 
 // One HKDF-Expand block, T(counter) = HMAC(prk, T(counter - 1) | info | counter), into
 // `block`. Its length, or null.
-fn hkdf_block(prk HkdfPrk, block Ptr[Void], prev, info Bytes, counter Int) Int? {
+fn hkdf_block(prk HkdfPrk, block Ptr[Void], prev, info Bytes, counter Int) UInt? {
 	var msg = BytesBuilder()
 	msg.append_bytes(prev)
 	msg.append_bytes(info)
@@ -555,13 +561,13 @@ fn hkdf_block(prk HkdfPrk, block Ptr[Void], prev, info Bytes, counter Int) Int? 
 	n := hmac_prk(prk, msg.build(), block)
 	if n == null { return null }
 
-	return n.to_int() or 0
+	return n
 }
 
-fn hkdf_expand(prk HkdfPrk, block Ptr[Void], info Bytes, length Int) Bytes! {
+fn hkdf_expand(prk HkdfPrk, block Ptr[Void], info Bytes, length UInt) Bytes! {
 	var prev = Bytes([])
 	var out = BytesBuilder()
-	var made = 0
+	var made UInt = 0
 	var counter = 1
 
 	while made < length {

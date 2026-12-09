@@ -9,19 +9,23 @@ import (
 	StructureState,
 	blank_trim_end_view,
 	blank_trim_start,
+	col_of,
 	invalid,
+	pos_of,
 	separates_colon from "@std/internal/yaml_base.ms",
 	byte_at_scalar from "@std/internal/yaml_scalar.ms",
 )
 
-// Marks a scan step that found nothing to report.
-keep_going := -2
+// Marks a scan step that found nothing to report; no offset equals it.
+KEEP_GOING UInt := 18446744073709551615
 
 // A scan over the scalar values of one text, with the state that carries over between
 // consecutive lines of one flow value.
 type Scanner {
 	chars List[Int]
-	index, quote, depth Int = 0
+	index UInt = 0
+	quote Int = 0
+	depth UInt = 0
 	node_start Bool = true
 	json_node, tag Bool = false
 }
@@ -161,7 +165,7 @@ fn scan_structural(var scan Scanner, c, next Int) Void {
 
 // Handles a colon, which is a mapping colon when it follows a JSON-like node or a
 // blank.
-fn scan_colon(var scan Scanner, next Int, target String) Int {
+fn scan_colon(var scan Scanner, next Int, target String) UInt {
 	if scan.json_node or separates_colon(next, scan.depth > 0) {
 		if target == ":" and scan.depth == 0 { return scan.index }
 
@@ -172,12 +176,12 @@ fn scan_colon(var scan Scanner, next Int, target String) Int {
 
 	scan.json_node = false
 	scan.index += 1
-	return keep_going
+	return KEEP_GOING
 }
 
 // Handles a comment, which ends at the next line feed, or returns its offset when the
 // target is a comment.
-fn scan_comment(var scan Scanner, target String) Int {
+fn scan_comment(var scan Scanner, target String) UInt {
 	if target == "#" { return scan.index }
 
 	while scan.index < scan.chars.length() and scan.chars[scan.index] != 10 {
@@ -185,37 +189,39 @@ fn scan_comment(var scan Scanner, target String) Int {
 	}
 	scan.node_start = true
 	scan.json_node = false
-	return keep_going
+	return KEEP_GOING
 }
 
 // Whether a `#` at the cursor starts a comment: at the start or after a blank.
 fn comment_start(scan Scanner) Bool {
-	before := scan.chars.get_or(scan.index - 1, 0)
-	return scan.index == 0 or before == 32 or before == 9 or before == 10
+	if scan.index == 0 { return true }
+
+	before := scan.chars[scan.index - 1]
+	return before == 32 or before == 9 or before == 10
 }
 
 // One step outside a quote: returns the offset of the requested marker, or
-// `keep_going`.
-fn scan_token(var scan Scanner, target String) Int {
+// `KEEP_GOING`.
+fn scan_token(var scan Scanner, target String) UInt {
 	c := scan.chars[scan.index]
 	next := scan.chars.get_or(scan.index + 1, 0)
 	if c == 35 and comment_start(scan) { return scan_comment(scan, target) }
 
 	if scan.node_start and (c == 38 or c == 33) {
 		scan_property(scan, c, next)
-		return keep_going
+		return KEEP_GOING
 	}
 
 	if c == 58 { return scan_colon(scan, next, target) }
 
 	scan_structural(scan, c, next)
 	scan.index += 1
-	return keep_going
+	return KEEP_GOING
 }
 
 // Runs the scan to the first `target` marker (`:` or `#`) outside quotes and flow
-// collections, returning its scalar offset or -1.
-fn scan_run(var scan Scanner, target String) Int {
+// collections, returning its scalar offset or null.
+fn scan_run(var scan Scanner, target String) UInt? {
 	while scan.index < scan.chars.length() {
 		if scan.tag {
 			if not finish_tag(scan) { break }
@@ -229,10 +235,10 @@ fn scan_run(var scan Scanner, target String) Int {
 		}
 
 		found := scan_token(scan, target)
-		if found != keep_going { return found }
+		if found != KEEP_GOING { return found }
 	}
 
-	return -1
+	return null
 }
 
 export fn scan_structure(text, target String) StructureScan {
@@ -253,9 +259,9 @@ export fn scan_structure_part(
 	state = StructureState(
 		scan.quote, scan.depth, scan.node_start, scan.json_node, scan.tag
 	)
-	if marker >= 0 { return StructureScan(marker, closed: false) }
+	if marker != null { return StructureScan(marker: marker, closed: false) }
 
-	return StructureScan(-1, closed: scan.quote == 0 and scan.depth == 0)
+	return StructureScan(closed: scan.quote == 0 and scan.depth == 0)
 }
 
 export fn quoted_or_nested(text String) Bool {
@@ -267,12 +273,12 @@ export fn quoted_or_nested(text String) Bool {
 
 // Whether the colon at offset `at` is part of an anchor or alias name (the word it ends
 // starts with `&` or `*`; such a name runs to a blank), so it is not a mapping colon.
-fn names_node(text String, at Int) Bool {
+fn names_node(text String, at UInt) Bool {
 	// Quoted or bracketed text is scanned structurally, where a blank can sit inside
 	// it.
 	if quoted_or_nested(text) { return false }
 
-	var start = at
+	var start UInt = at
 
 	while start > 0 {
 		before := text.scalar_at(start - 1, default: 32)
@@ -288,7 +294,7 @@ fn names_node(text String, at Int) Bool {
 // Whether the marker at offset `at` counts: a colon followed by a blank or the end, or
 // a
 // `#` at the start of the text or after a blank.
-fn marker_applies(text String, at Int, colon Bool) Bool {
+fn marker_applies(text String, at UInt, colon Bool) Bool {
 	if colon {
 		after := text.scalar_at(at + 1, -1)
 		return (
@@ -297,21 +303,23 @@ fn marker_applies(text String, at Int, colon Bool) Bool {
 		)
 	}
 
+	if at == 0 { return true }
+
 	before := text.scalar_at(at - 1, -1)
-	return at == 0 or before == 32 or before == 9 or before == 10
+	return before == 32 or before == 9 or before == 10
 }
 
-// The offset of the first marker in text with no quotes or brackets, or -1. With
+// The offset of the first marker in text with no quotes or brackets, or null. With
 // `colon`, the marker is a `:` followed by a blank or the end; otherwise it is a `#`
 // at the start of the text or after a blank.
-fn plain_boundary(text String, colon Bool) Int {
+fn plain_boundary(text String, colon Bool) UInt? {
 	marker := if colon { ":" } else { "#" }
-	var offset = 0
+	var offset UInt = 0
 
 	while true {
 		rest := text.view(offset, text.length())
-		found := rest.index_of(marker) or (-1)
-		if found < 0 { return -1 }
+		found := rest.index_of(marker)
+		if found == null { return null }
 
 		// A marker is one ASCII byte; a byte before it inside a longer scalar is no
 		// blank.
@@ -323,21 +331,21 @@ fn plain_boundary(text String, colon Bool) Int {
 }
 
 // The offset of the first mapping colon (with `colon`) or comment `#` outside quoted
-// and flow values, or -1.
-export fn boundary(text String, colon Bool) Int {
+// and flow values, or null.
+export fn boundary(text String, colon Bool) UInt? {
 	// Without the marker nothing can match; without quotes or brackets the first
 	// candidate decides.
-	if colon and not text.contains(":") { return -1 }
-	if not colon and not text.contains("#") { return -1 }
+	if colon and not text.contains(":") { return null }
+	if not colon and not text.contains("#") { return null }
 	if not quoted_or_nested(text) { return plain_boundary(text, colon) }
 
 	// The first candidate also decides when no quote or bracket precedes it.
 	first := plain_boundary(text, colon)
-	if first < 0 { return -1 }
+	if first == null { return null }
 	if not quoted_or_nested(text.slice(0, first)) { return first }
 
 	marker := scan_structure(text, if colon { ":" } else { "#" }).marker
-	if marker < 0 { return marker }
+	if marker == null { return null }
 
 	return byte_at_scalar(text, marker)
 }
@@ -352,7 +360,7 @@ export fn complete(text String) Bool {
 export fn uncomment(text String) String {
 	index := boundary(text, colon: false)
 
-	if index < 0 {
+	if index == null {
 		if not (text.ends_with(" ") or text.ends_with("\t")) { return text.clone() }
 		if not complete(text) { return text.clone() }
 
@@ -364,7 +372,7 @@ export fn uncomment(text String) String {
 
 export fn indent(text String) Int {
 	var result = 0
-	while text.scalar_at(result, default: 0) == 32 { result += 1 }
+	while text.scalar_at(pos_of(result), default: 0) == 32 { result += 1 }
 	return result
 }
 
@@ -409,13 +417,13 @@ export fn indicator(text String, code Int) Bool {
 export fn indentation(context Context, text String) Int! {
 	spaces := indent(text)
 
-	if text.scalar_at(spaces, -1) == 9 {
+	if text.scalar_at(pos_of(spaces), -1) == 9 {
 		rest := blank_trim_start(text)
 		if (
 			rest != ""
 			and (
 				sequence(rest) or rest.starts_with("?")
-				or boundary(rest, colon: true) >= 0
+				or boundary(rest, colon: true) != null
 			)
 		) {
 			return error(invalid(context, "tabs cannot indent YAML"))
@@ -445,19 +453,19 @@ fn complex_byte(b UInt8) Bool {
 }
 
 // Whether the byte at `at` is a colon followed by a space or the end of the line.
-fn key_colon(data Bytes, at, end Int) Bool {
+fn key_colon(data Bytes, at, end UInt) Bool {
 	return data.get(at) == 58 and (at + 1 == end or data.get(at + 1) == 32)
 }
 
 // Whether the byte at `at` starts a sequence entry: a dash followed by a space or the
 // end.
-fn dash_start(data Bytes, at, end Int) Bool {
+fn dash_start(data Bytes, at, end UInt) Bool {
 	return data.get(at) == 45 and (at + 1 == end or data.get(at + 1) == 32)
 }
 
 // The offset of the first byte of line `pos` to `end` that is not a space.
-fn first_nonspace(data Bytes, pos, end Int) Int {
-	var at = pos
+fn first_nonspace(data Bytes, pos, end UInt) UInt {
+	var at UInt = pos
 	while at < end and data.get(at) == 32 { at += 1 }
 	return at
 }
@@ -473,9 +481,9 @@ fn next_named(b UInt8, token, named Bool) Bool {
 
 // The mapping-colon offset of the simple line bytes `start` to `end` (relative to the
 // line start `pos`), -1 for none, or -2 when a byte makes the line not simple.
-fn simple_colon(data Bytes, pos, start, end Int) Int {
+fn simple_colon(data Bytes, pos, start, end UInt) Int {
 	var colon = -1
-	var at = start
+	var at UInt = start
 
 	// An anchor or alias name runs to a blank, so a colon inside one is no key colon.
 	var named = false
@@ -489,7 +497,7 @@ fn simple_colon(data Bytes, pos, start, end Int) Int {
 			b == 58 and colon < 0 and not named
 			and (at + 1 == end or data.get(at + 1) == 32)
 		) {
-			colon = at - pos
+			colon = col_of(at - pos)
 		}
 		named = next_named(b, token, named)
 		token = b == 32
@@ -500,7 +508,7 @@ fn simple_colon(data Bytes, pos, start, end Int) Int {
 }
 
 // Appends the facts of the line at bytes `pos` to `end` of the document.
-fn classify_line(var context Context, data Bytes, pos, end Int) Void {
+fn classify_line(var context Context, data Bytes, pos, end UInt) Void {
 	at := first_nonspace(data, pos, end)
 	var simple = at < end and data.get(at) != 63
 	var colon = -1
@@ -515,7 +523,7 @@ fn classify_line(var context Context, data Bytes, pos, end Int) Void {
 	context.simple.append(simple)
 	context.blank.append(at == end)
 	context.dash.append(simple and dash_start(data, at, end))
-	context.ind.append(at - pos)
+	context.ind.append(col_of(at - pos))
 	context.col.append(colon)
 }
 
@@ -529,7 +537,7 @@ export fn classify(var context Context, data Bytes) Void {
 	context.col = []
 
 	total := data.length()
-	var pos = 0
+	var pos UInt = 0
 
 	while context.simple.length() < context.lines.length() {
 		end := data.index_of_byte(10, pos) or total

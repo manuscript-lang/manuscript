@@ -119,8 +119,13 @@ fn to_cuint(v Int) CUInt {
 	return v.to_uint32() or 0
 }
 
-fn to_csize(v Int) CSize {
-	return (if v > 0 { v } else { 0 }).to_uint64() or 0
+fn to_csize(v UInt) CSize {
+	return v
+}
+
+// A length returned by OpenSSL as a signed int: negative values read as 0.
+fn count_of(v Int) UInt {
+	return v.to_uint64() or 0
 }
 
 fn invalid_input() Error {
@@ -171,7 +176,7 @@ fn find_newline(s Bytes, at UInt) UInt {
 // A read position in trimmed PEM text.
 type PemCursor {
 	raw Bytes
-	at Int = 0
+	at UInt = 0
 }
 
 fn var PemCursor.skip_space() Void {
@@ -226,7 +231,7 @@ fn decode_certificate(encoded String) Bytes! {
 	return error(invalid_data())
 }
 
-fn pem_certificates(pem String, max Int) List[Bytes]! {
+fn pem_certificates(pem String, max UInt?) List[Bytes]! {
 	var ders List[Bytes] = []
 	var cursor = PemCursor(raw: ascii_trim_view(pem.view_bytes()))
 	begin_marker := "-----BEGIN CERTIFICATE-----".view_bytes()
@@ -238,7 +243,7 @@ fn pem_certificates(pem String, max Int) List[Bytes]! {
 		if cursor.next_line() != begin_marker { return error(invalid_data()) }
 
 		der := decode_certificate(cursor.read_body(end_marker))?
-		if max >= 0 and ders.length() >= max { return error(limit_exceeded()) }
+		if max != null and ders.length() >= max { return error(limit_exceeded()) }
 
 		ders.append(der)
 	}
@@ -300,7 +305,7 @@ fn is_plain_text(val Bytes) Bool {
 }
 
 // Appends the DER length octets of `n`.
-fn append_der_length(var header BytesBuilder, n Int) Void {
+fn append_der_length(var header BytesBuilder, n UInt) Void {
 	if n < 128 {
 		header.append(n.to_uint8() or 0)
 		return
@@ -316,11 +321,11 @@ fn append_der_length(var header BytesBuilder, n Int) Void {
 
 	header.append((0x80 + digits.length()).to_uint8() or 0)
 
-	var k = digits.length() - 1
+	var k = digits.length()
 
-	while k >= 0 {
-		header.append(digits[k])
+	while k > 0 {
 		k -= 1
+		header.append(digits[k])
 	}
 }
 
@@ -380,7 +385,7 @@ fn entry_value(data ConstPtr[Void]) Bytes? {
 	var val = Bytes([])
 
 	if uptr != null {
-		if len > 0 { val = msrt_bytes_from_ptr(uptr.as_const(), len) }
+		if len > 0 { val = msrt_bytes_from_ptr(uptr.as_const(), count_of(len)) }
 		CRYPTO_free(uptr, null, to_cint(0))
 	}
 
@@ -391,7 +396,7 @@ fn entry_value(data ConstPtr[Void]) Bytes? {
 fn entry_oid(oid_buf Ptr[UInt8], obj ConstPtr[Void]) String {
 	void OBJ_obj2txt(oid_buf, to_cint(80), obj, to_cint(1))
 
-	olen := strlen(oid_buf.as_const()).to_int() or 0
+	olen := strlen(oid_buf.as_const())
 	oid_bytes := msrt_bytes_from_ptr(oid_buf.as_const(), olen)
 	return oid_bytes.decode_utf8() or ""
 }
@@ -497,12 +502,12 @@ fn dn_text(name ConstPtr[Void]?) String {
 
 	rdns := parts.rdns()
 	var out = BytesBuilder()
-	var idx = rdns.length() - 1
+	var idx = rdns.length()
 
-	while idx >= 0 {
-		if idx < rdns.length() - 1 { out.append(44) }
-		append_rdn(out, rdns[idx])
+	while idx > 0 {
 		idx -= 1
+		if idx + 1 < rdns.length() { out.append(44) }
+		append_rdn(out, rdns[idx])
 	}
 
 	return out.drain_string() or ""

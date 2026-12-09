@@ -26,17 +26,17 @@ export RIGHT_BRACE := 125
 // derived from it only when an error is reported.
 export type Lexer {
 	data Bytes
-	pos Int
+	pos UInt
 }
 
 // The byte at `pos` as an Int, or -1 past either end of the document.
-export fn byte_at(data Bytes, pos Int) Int {
-	if pos < 0 or pos >= data.length() { return -1 }
+export fn byte_at(data Bytes, pos UInt) Int {
+	if pos >= data.length() { return -1 }
 	return data.get(pos).to_int()
 }
 
 // The cursor as its own value, which stays valid while the lexer moves.
-export fn cursor(lex Lexer) Int {
+export fn cursor(lex Lexer) UInt {
 	return lex.pos
 }
 
@@ -45,7 +45,7 @@ export fn peek(lex Lexer) Int {
 	return byte_at(lex.data, lex.pos)
 }
 
-export fn ahead(lex Lexer, offset Int) Int {
+export fn ahead(lex Lexer, offset UInt) Int {
 	return byte_at(lex.data, lex.pos + offset)
 }
 
@@ -57,7 +57,7 @@ export fn advance(var lex Lexer) Int {
 }
 
 // The 1-based line and scalar column of the byte offset.
-export fn locate(data Bytes, pos Int) List[Int] {
+export fn locate(data Bytes, pos UInt) List[Int] {
 	var line = 1
 	var column = 1
 
@@ -83,7 +83,7 @@ export fn toml_invalid(line, column Int, reason String) Error {
 	)
 }
 
-export fn invalid_at(lex Lexer, pos Int, reason String) Error {
+export fn invalid_at(lex Lexer, pos UInt, reason String) Error {
 	place := locate(lex.data, pos)
 	return toml_invalid(line: place[0], column: place[1], reason: reason)
 }
@@ -93,7 +93,7 @@ export fn invalid(lex Lexer, reason String) Error {
 }
 
 // The text between two byte offsets of the document.
-export fn slice_text(lex Lexer, start, end Int) String {
+export fn slice_text(lex Lexer, start, end UInt) String {
 	return lex.data.decode_utf8_range(start, end) or ""
 }
 
@@ -213,7 +213,7 @@ fn skip_line_continuation(var lex Lexer) Void! {
 	while blank_or_newline(peek(lex)) { advance(lex) }
 }
 
-fn unicode_escape(var lex Lexer, count Int) String! {
+fn unicode_escape(var lex Lexer, count UInt) String! {
 	digits_start := cursor(lex)
 	for ignored in 0..count {
 		if not hex_digit(advance(lex)) {

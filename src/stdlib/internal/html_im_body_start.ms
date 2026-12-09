@@ -62,6 +62,7 @@ import (
 	adjust_svg_attributes from "@std/internal/html_foreign.ms",
 	in_body_end_tag_formatting from "@std/internal/html_im_adopt.ms",
 	in_head_im from "@std/internal/html_im_head.ms",
+	NONE,
 	Parser,
 	afe_remove,
 	detach,
@@ -92,9 +93,11 @@ fn pop_void(var p Parser) Void {
 
 // Close an open list item (or `dd`/`dt`) before a new one starts.
 fn close_list_item(var p Parser, a1, a2 Int) Void {
-	var i = p.oe.length() - 1
+	var i = p.oe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
+
 		node := p.oe[i]
 		a := p.atom[node]
 
@@ -103,7 +106,6 @@ fn close_list_item(var p Parser, a1, a2 Int) Void {
 		} else if (
 			a == A_ADDRESS or a == A_DIV or a == A_P or not is_special_element(p, node)
 		) {
-			i -= 1
 			continue
 		}
 
@@ -189,7 +191,7 @@ fn start_block_like(var p Parser, rule Int) Bool {
 
 // A form start tag.
 fn start_form(var p Parser) Bool {
-	if p.form >= 0 and not oe_contains(p, A_TEMPLATE) { return true }
+	if p.form != NONE and not oe_contains(p, A_TEMPLATE) { return true }
 
 	pop_p(p)
 	add_element(p)

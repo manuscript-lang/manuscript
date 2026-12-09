@@ -380,7 +380,7 @@ void rg_rel_known(const RgFa *fa, MirValue a, MirValue b, const RgEnv *env, bool
   *le = rg_same_value(fa, a, b);
   for (uint32_t i = 0; i < env->nrel; i++) {
     const RgRel *r = &env->rel[i];
-    if (rg_same_value(fa, r->a, a) && rg_same_value(fa, r->b, b)) {
+    if (!r->uns && rg_same_value(fa, r->a, a) && rg_same_value(fa, r->b, b)) {
       *lt = *lt || r->strict;
       *le = true;
     }
@@ -472,6 +472,7 @@ static bool rg_prove_scaled(const RgFa *fa, const MirInst *def, RgGoal goal, RgW
   if (c < 1) return false;
   for (uint32_t i = 0; i < env->nrel; i++) {
     const RgRel *r = &env->rel[i];
+    if (r->uns) continue;
     const MirInst *q = rg_def_inst(fa, r->b);
     int64_t qc = 0;
     if (!rg_same_value(fa, r->a, u) || q == NULL || (q->op != MOP_SDiv && q->op != MOP_SDivChk) ||
@@ -554,11 +555,11 @@ static bool rg_prove_le(RgProof *p, MirValue v, RgGoal goal, RgWide d, const RgE
   }
   for (uint32_t i = 0; i < env->nrel; i++) {
     const RgRel *r = &env->rel[i];
-    if (rg_same_value(fa, r->a, v) && rg_prove_le(p, r->b, goal, d + (r->strict ? 1 : 0), env)) return true;
+    if (!r->uns && rg_same_value(fa, r->a, v) && rg_prove_le(p, r->b, goal, d + (r->strict ? 1 : 0), env)) return true;
   }
   for (uint32_t i = 0; i < env->nrel; i++) {
     const RgRel *r = &env->rel[i];
-    const MirInst *shifted = rg_def_inst(fa, r->a);
+    const MirInst *shifted = r->uns ? NULL : rg_def_inst(fa, r->a);
     MirValue x = 0;
     RgWide c = 0;
     if (shifted != NULL && (shifted->op == MOP_IAdd || shifted->op == MOP_IAddChk || shifted->op == MOP_UAddChk) &&

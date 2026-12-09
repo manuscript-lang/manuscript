@@ -71,7 +71,7 @@ fn deterministic_bound() BigInt {
 	return msstd_bigint_parse("3317044064679887385961981", 10, null).get_or(small(0))
 }
 
-export fn bigint_probable_prime(n BigInt, rounds Int) Bool {
+export fn bigint_probable_prime(n BigInt, rounds UInt) Bool {
 	if n.compare(small(2)) < 0 { return false }
 	if is_small_prime(n) { return true }
 	if has_small_factor(n) { return false }
@@ -83,7 +83,7 @@ export fn bigint_probable_prime(n BigInt, rounds Int) Bool {
 	return random_bases_pass(n, parts, rounds)
 }
 
-fn fixed_bases_pass(n BigInt, parts TwoAdic, rounds Int) Bool {
+fn fixed_bases_pass(n BigInt, parts TwoAdic, rounds UInt) Bool {
 	primes := small_primes()
 	fixed := if rounds < primes.length() { rounds } else { primes.length() }
 	for index in 0..fixed {
@@ -94,7 +94,7 @@ fn fixed_bases_pass(n BigInt, parts TwoAdic, rounds Int) Bool {
 	return true
 }
 
-fn random_bases_pass(n BigInt, parts TwoAdic, rounds Int) Bool {
+fn random_bases_pass(n BigInt, parts TwoAdic, rounds UInt) Bool {
 	for _round in 0..rounds {
 		if not strong_probable(n, random_base(n), parts.odd, parts.twos) {
 			return false

@@ -44,8 +44,10 @@ extern fn RAND_bytes(buf Ptr[UInt8], num CInt) CInt
 
 extern fn uv_hrtime() UInt64
 
-export FS_OPS_MAX_DEPTH := 4096
-FS_READ_CHUNK := 65536
+export FS_OPS_MAX_DEPTH UInt := 4096
+FS_READ_CHUNK UInt := 65536
+// A native offset the host rejects with EINVAL, for UInt values above the signed range.
+OUT_OF_RANGE_OFFSET Int := -2
 FS_OPEN_FLAGS := ["r", "r+", "w", "wx", "w+", "wx+", "a", "ax", "a+", "ax+"]
 
 // NOTE: Keep this module free of `// ms: effect` annotations so
@@ -67,7 +69,7 @@ fn bigint_from_seconds_nanos(seconds, nanoseconds Int) BigInt {
 
 export fn fs_open_mode_code(flags String) Int {
 	for i in 0..FS_OPEN_FLAGS.length() {
-		if FS_OPEN_FLAGS[i] == flags { return i }
+		if FS_OPEN_FLAGS[i] == flags { return i.to_int() or -1 }
 	}
 	return -1
 }
@@ -172,8 +174,6 @@ fn resolve_entry(dir Bytes, raw NativeDirEntry) DirectoryEntry {
 fn scan_directory_entries(
 	path String, max_entries UInt?, sorted Bool
 ) List[DirectoryEntry]! {
-	if max_entries != null and max_entries < 0 { return error(invalid_fs()) }
-
 	raw_path := path.view_bytes()
 	if not valid_fs_bytes(raw_path) { return error(invalid_fs()) }
 
@@ -231,7 +231,7 @@ fn mkdir_after_parent(path Bytes) Void! {
 	return retry
 }
 
-fn mkdir_recursive(path Bytes, depth Int) Void! {
+fn mkdir_recursive(path Bytes, depth UInt) Void! {
 	res := mkdir_one(path)
 	if res.is_ok() { return res }
 
@@ -340,7 +340,7 @@ fn remove_leaf(path Bytes) Void! {
 	return msstd_fs_path_op(1, path, empty_bytes(), 0, 0, false)
 }
 
-fn remove_child(child Bytes, depth Int) Void! {
+fn remove_child(child Bytes, depth UInt) Void! {
 	st := msstd_fs_stat_raw(child, false)
 
 	if st.is_ok() {
@@ -452,14 +452,12 @@ export fn fs_truncate(path String, size UInt) Void! {
 
 fn tmpdir_text(buf CMemory[UInt8], sz CSize) String! {
 	ms_path_from_os(buf.pointer(), sz)
-
-	n := sz.to_int() or 0
-	return ok(lossy_utf8(buf.to_bytes().slice(0, n)?))
+	return ok(lossy_utf8(buf.to_bytes().slice(0, sz)?))
 }
 
 // Retries `uv_os_tmpdir` with the buffer size it asked for.
-fn tmpdir_grown(need Int) String! {
-	var sz CSize = need.to_uint64() or 0
+fn tmpdir_grown(need UInt) String! {
+	var sz CSize = need
 	buf := c_memory[UInt8](need)?
 	rc := uv_os_tmpdir(buf.pointer(), pointer_to(sz))
 	if rc != 0 { return ok("") }
@@ -586,7 +584,7 @@ export fn fs_file_read_at(file NativeFile, offset UInt, max_bytes UInt?) Bytes! 
 	limit := max_bytes
 
 	if limit != null {
-		if limit <= 0 { return error(invalid_fs()) }
+		if limit == 0 { return error(invalid_fs()) }
 
 		if limit < want { want = limit }
 	}
@@ -598,14 +596,12 @@ export fn fs_file_write_at(file NativeFile, offset UInt, data Bytes) Void! {
 	return msstd_fs_file_pwrite(file, offset, data, true)
 }
 
-// Whether the offset or sizes cannot describe a vectored read.
-fn vectors_invalid(sizes List[Int], offset Int) Bool {
-	if offset < -1 { return true }
-
-	var total = 0
+// Whether the sizes cannot describe a vectored read.
+fn vectors_invalid(sizes List[UInt]) Bool {
+	var total UInt = 0
 
 	for sz in sizes {
-		if sz < 0 or sz > LIMIT_UNBOUNDED - total { return true }
+		if sz > LIMIT_UNBOUNDED - total { return true }
 
 		total += sz
 	}
@@ -613,7 +609,7 @@ fn vectors_invalid(sizes List[Int], offset Int) Bool {
 	return false
 }
 
-fn read_each(file NativeFile, sizes List[Int], offset Int) List[Bytes]! {
+fn read_each(file NativeFile, sizes List[UInt], offset UInt?) List[Bytes]! {
 	var cur = offset
 	var out = List[Bytes]()
 
@@ -627,10 +623,11 @@ fn read_each(file NativeFile, sizes List[Int], offset Int) List[Bytes]! {
 	return ok(out)
 }
 
+// Reads consecutive buffers; a null `offset` reads from the current position.
 export fn fs_file_read_vectors(
-	file NativeFile, sizes List[Int], offset Int
+	file NativeFile, sizes List[UInt], offset UInt?
 ) List[Bytes]! {
-	bad := vectors_invalid(sizes, offset)
+	bad := vectors_invalid(sizes)
 
 	if bad or sizes.is_empty() {
 		void msstd_fs_file_pread(file, 0, 0, false)?
@@ -642,6 +639,7 @@ export fn fs_file_read_vectors(
 	return read_each(file, sizes, offset)
 }
 
+// Writes every buffer; a null `offset` uses the current position.
 export fn fs_file_write_vectors(
 	file NativeFile, buffers List[Bytes], offset UInt?
 ) Void! {

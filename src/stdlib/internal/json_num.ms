@@ -6,6 +6,9 @@ import (
 	byte_is, digits_end, sign_end from "@std/internal/json_lex.ms",
 )
 
+// Marks a missing position; compared only with `==` and `!=`.
+NO_POS UInt := 18446744073709551615
+
 export type U64Res {
 	ok, neg Bool
 	mag UInt64
@@ -19,7 +22,7 @@ export type I64Res {
 export fn parse_u64_span(s String) U64Res {
 	raw := s.view_bytes()
 	n := raw.length()
-	var i = 0
+	var i UInt = 0
 	var neg = false
 
 	if i < n {
@@ -68,14 +71,14 @@ export fn parse_i64_span(s String) I64Res {
 	return I64Res(ok: true, val: r.mag.to_int() or 0)
 }
 
-// The index after a valid exponent starting at `i`, `i` when there is none, or -1 when
-// an exponent marker has no digits.
-fn exponent_end(raw Bytes, n, i Int) Int {
+// The index after a valid exponent starting at `i`, `i` when there is none, or `NO_POS`
+// when an exponent marker has no digits.
+fn exponent_end(raw Bytes, n, i UInt) UInt {
 	if not (byte_is(raw, n, i, 101) or byte_is(raw, n, i, 69)) { return i }
 
 	s := sign_end(raw, n, i + 1)
 	e := digits_end(raw, n, s)
-	return if e > s { e } else { -1 }
+	return if e > s { e } else { NO_POS }
 }
 
 // Whether `s` is `[+-]digits[.digits][e[+-]digits]` with at least one mantissa digit.
@@ -85,7 +88,7 @@ export fn valid_float_text(s String) Bool {
 	start := sign_end(raw, n, 0)
 	int_end := digits_end(raw, n, start)
 	var j = int_end
-	var frac = 0
+	var frac UInt = 0
 
 	if byte_is(raw, n, j, 46) {
 		j = digits_end(raw, n, j + 1)

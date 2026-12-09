@@ -10,12 +10,12 @@ import (
 
 // The atom of the lower-cased name `src[start, end)`, or 0 when it is not a known tag
 // name.
-export fn atom_of_range(src Bytes, start, end Int) Int {
+export fn atom_of_range(src Bytes, start, end UInt) Int {
 	length := end - start
-	if length <= 0 { return 0 }
+	if length == 0 { return 0 }
 
 	if length <= 6 {
-		var key = length
+		var key = length.to_int() or 0
 		for i in start..end {
 			key = key * 256 + lower_byte(src.get(i).to_int())
 		}
@@ -165,15 +165,19 @@ export ATOM_NAMES := [
 
 // The name of an atom.
 export fn atom_name(atom Int) String {
-	if atom <= 0 or atom >= ATOM_NAMES.length() { return "" }
-	return ATOM_NAMES[atom].clone()
+	if atom <= 0 { return "" }
+
+	at := atom.to_uint64()
+	if at == null or at >= ATOM_NAMES.length() { return "" }
+
+	return ATOM_NAMES[at].clone()
 }
 
 // The atom stored for `key` in an open-addressing table: linear probing from
 // `key % size`, with key 0 marking an empty slot. Returns 0 when absent.
 fn lookup(keys, ids List[Int], key Int) Int {
 	size := keys.length()
-	var at = key % size
+	var at UInt = (key.to_uint64() or 0) % size
 
 	while true {
 		probe := keys[at]

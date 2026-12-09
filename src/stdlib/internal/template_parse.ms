@@ -13,10 +13,10 @@ FILTERS := [
 	"upper", "lower", "trim", "title", "length", "join", "json", "default", "escape",
 	"raw", "first", "last", "reverse", "keys", "contains", "replace", "truncate"
 ]
-MAX_DEPTH := 64
+MAX_DEPTH UInt := 64
 
 // How many arguments each filter takes besides its input, checked when compiling.
-fn filter_arity(name String) Int {
+fn filter_arity(name String) UInt {
 	if name == "replace" { return 2 }
 	if name == "join" or name == "default" or name == "contains" or name == "truncate" {
 		return 1
@@ -36,7 +36,7 @@ fn is_comparison(t Tok) Bool {
 type ExprParser {
 	toks List[Tok]
 	end Tok
-	at, line Int
+	at, line UInt
 }
 
 fn hold ExprParser.peek() &Tok {
@@ -192,7 +192,7 @@ fn var ExprParser.primary() Expr! {
 	return error(self.fail("expected a value"))
 }
 
-fn parse_expr(text String, line Int) Expr! {
+fn parse_expr(text String, line UInt) Expr! {
 	toks := lex(text, line)?
 	var parser = ExprParser(
 		toks: toks, end: Tok(kind: "end", text: ""), at: 0, line: line
@@ -217,7 +217,7 @@ export type BlockEnd {
 	nodes List[Node]
 	// "" at end of input, otherwise "end", "else" or "else if".
 	end, cond String
-	line Int
+	line UInt
 }
 
 // The block terminator an action word stands for: "end", "else", "else if", or "".
@@ -241,11 +241,11 @@ fn valid_loop_names(first, second String, two Bool) Bool {
 
 export type Builder {
 	tokens List[Token]
-	at Int
+	at UInt
 	html Bool
 }
 
-fn var Builder.statement(word, rest String, token Token, depth Int) Node! {
+fn var Builder.statement(word, rest String, token Token, depth UInt) Node! {
 	if word == "if" { return self.conditional(rest, token.line, depth) }
 	if word == "for" { return self.for_block(rest, token.line, depth) }
 	if word == "include" {
@@ -255,7 +255,7 @@ fn var Builder.statement(word, rest String, token Token, depth Int) Node! {
 	return self.emit(token.body, token.line)
 }
 
-fn var Builder.block(depth Int) BlockEnd! {
+fn var Builder.block(depth UInt) BlockEnd! {
 	var nodes = List[Node]()
 	if depth > MAX_DEPTH {
 		return error(syntax_error(line: 0, reason: "nested too deeply"))
@@ -284,7 +284,7 @@ fn var Builder.block(depth Int) BlockEnd! {
 	return ok(BlockEnd(nodes: nodes, end: "", cond: "", line: 0))
 }
 
-fn Builder.emit(body String, line Int) Node! {
+fn Builder.emit(body String, line UInt) Node! {
 	var expr = parse_expr(body, line)?
 	var escape_output = self.html
 	last := trailing_filter(expr)
@@ -301,14 +301,14 @@ fn Builder.emit(body String, line Int) Node! {
 
 // Parses the branch after an `else` up to its `end`; `reason` is the error when the
 // block never ends.
-fn var Builder.final_branch(line, depth Int, reason String) List[Node]! {
+fn var Builder.final_branch(line, depth UInt, reason String) List[Node]! {
 	tail := self.block(depth + 1)?
 	if tail.end != "end" { return error(syntax_error(line: line, reason: reason)) }
 
 	return ok(tail.nodes)
 }
 
-fn var Builder.conditional(cond String, line, depth Int) Node! {
+fn var Builder.conditional(cond String, line, depth UInt) Node! {
 	var branches = List[Branch]()
 	var otherwise = List[Node]()
 	var guard = parse_expr(cond, line)?
@@ -334,7 +334,7 @@ fn var Builder.conditional(cond String, line, depth Int) Node! {
 	return ok(Node.If(branches, otherwise))
 }
 
-fn var Builder.for_block(header String, line, depth Int) Node! {
+fn var Builder.for_block(header String, line, depth UInt) Node! {
 	at := header.index_of(" in ")
 	if at == null {
 		return error(syntax_error(line: line, reason: "for needs `name in value`"))

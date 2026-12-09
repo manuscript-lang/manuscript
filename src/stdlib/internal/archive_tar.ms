@@ -4,12 +4,12 @@ import (
 	invalid_data from "@std/internal/errors.ms",
 )
 
-export BLOCK := 512
-export NAME_FIELD := 100
-export PREFIX_FIELD := 155
-MAX_SPECIAL := 1048576
-export MAX_USTAR_SIZE := 8589934592
-I64_MAX := 9223372036854775807
+export BLOCK UInt := 512
+export NAME_FIELD UInt := 100
+export PREFIX_FIELD UInt := 155
+MAX_SPECIAL UInt := 1048576
+export MAX_USTAR_SIZE UInt := 8589934592
+I64_MAX UInt := 9223372036854775807
 export TAR_TYPE_REG_A := 0
 export TAR_TYPE_REG := 48
 TAR_TYPE_LINK := 49
@@ -63,7 +63,7 @@ fn u64_max() UInt64 {
 }
 
 fn i64_max_u64() UInt64 {
-	return u64_of(I64_MAX)
+	return I64_MAX
 }
 
 fn u64_to_i64_wrapping(x UInt64) Int {
@@ -74,7 +74,7 @@ fn u64_to_i64_wrapping(x UInt64) Int {
 }
 
 // The bytes of data after the header of `item`: none for links, devices and the like.
-fn body_size_of(item TarItem) Int {
+fn body_size_of(item TarItem) UInt {
 	return if is_header_only(item.typeflag) { 0 } else { item.size }
 }
 
@@ -82,7 +82,7 @@ fn is_header_only(typeflag Int) Bool {
 	return typeflag >= 49 and typeflag <= 54
 }
 
-export fn padding(size Int) Int {
+export fn padding(size UInt) UInt {
 	rem := size % BLOCK
 	if rem == 0 { return 0 }
 
@@ -154,15 +154,15 @@ fn is_pad_byte(c Int) Bool {
 
 // The field `data[start..start + width]` without the spaces and NULs around it, up to
 // its first NUL.
-fn trimmed_field(data Bytes, start, width Int) Bytes {
-	var from = start
-	var end = start + width
+fn trimmed_field(data Bytes, start, width UInt) Bytes {
+	var from UInt = start
+	var end UInt = start + width
 	while from < end and is_pad_byte(data.get(from).to_int()) { from += 1 }
 	while end > from and is_pad_byte(data.get(end - 1).to_int()) { end -= 1 }
 	return parse_c_string(data, from, end - from)
 }
 
-fn parse_octal(data Bytes, start, width Int) Int! {
+fn parse_octal(data Bytes, start, width UInt) Int! {
 	s := trimmed_field(data, start, width)
 	limit := (u64_max() - u64_of(7)) / u64_of(8)
 	eight := u64_of(8)
@@ -180,7 +180,7 @@ fn parse_octal(data Bytes, start, width Int) Int! {
 
 // Reads the binary number of a field whose first byte has its high bit set: big-endian
 // two's complement, with `lead` bit 6 marking a negative number.
-fn parse_base256(data Bytes, start, width, lead Int) Int! {
+fn parse_base256(data Bytes, start, width UInt, lead Int) Int! {
 	inverse := if (lead & 64) != 0 { 255 } else { 0 }
 	top_limit := u64_of(72057594037927935)
 	mult256 := u64_of(256)
@@ -198,8 +198,8 @@ fn parse_base256(data Bytes, start, width, lead Int) Int! {
 	return ok(if inverse == 255 { -int_of(x) - 1 } else { int_of(x) })
 }
 
-fn parse_numeric(data Bytes, start, width Int) Int! {
-	if width <= 0 { return ok(0) }
+fn parse_numeric(data Bytes, start, width UInt) Int! {
+	if width == 0 { return ok(0) }
 
 	lead := data.get(start).to_int()
 	if (lead & 128) == 0 { return parse_octal(data, start, width) }
@@ -249,8 +249,8 @@ fn block_format(data Bytes, start UInt) Int {
 }
 
 // Checks that each (offset, width) pair of `fields` holds a number.
-fn check_numbers(data Bytes, start Int, fields List[Int]) Void! {
-	var k = 0
+fn check_numbers(data Bytes, start UInt, fields List[UInt]) Void! {
+	var k UInt = 0
 
 	while k < fields.length() {
 		void parse_numeric(data, start + fields[k], fields[k + 1])?
@@ -258,14 +258,15 @@ fn check_numbers(data Bytes, start Int, fields List[Int]) Void! {
 	}
 }
 
-fn validate_fields(data Bytes, start, format Int) Int! {
+fn validate_fields(data Bytes, start UInt, format Int) UInt! {
 	size := parse_numeric(data, start + 124, 12)?
 	check_numbers(data, start, [100, 8, 108, 8, 116, 8, 136, 12])?
-	if format == FORMAT_V7 { return ok(size) }
+	if size.to_uint64() == null { return error(invalid_data()) }
+	if format == FORMAT_V7 { return ok(size.to_uint64() or 0) }
 
 	check_numbers(data, start, [329, 8, 337, 8])?
 	if format == FORMAT_STAR { check_numbers(data, start, [476, 12, 488, 12])? }
-	return ok(size)
+	return ok(size.to_uint64() or 0)
 }
 
 fn times_ok(data Bytes, start, width UInt) Bool {
@@ -293,7 +294,7 @@ fn header_prefix(data Bytes, start UInt, format Int) Bytes {
 // A decimal number's sign and where its digits start.
 type Sign {
 	negative Bool
-	digits_at Int
+	digits_at UInt
 }
 
 fn decimal_sign(s Bytes) Sign {
@@ -328,7 +329,7 @@ fn signed_magnitude(x UInt64, negative Bool) Int! {
 	max_mag := if negative { i64_max_u64() + u64_of(1) } else { i64_max_u64() }
 	if x > max_mag { return error(invalid_data()) }
 	if not negative { return ok(int_of(x)) }
-	if x == max_mag { return ok(-I64_MAX - 1) }
+	if x == max_mag { return ok(-9223372036854775807 - 1) }
 
 	return ok(-(int_of(x)))
 }
@@ -348,20 +349,18 @@ fn pax_valid_record(key, value Bytes) Bool {
 // Where a PAX record's `key=value` body lies in the extended header text, and where the
 // record ends.
 type PaxSpan {
-	key_start, eq, value_end, next Int
+	key_start, eq, value_end, next UInt
 }
 
 // Finds the record that starts at `s[at]`: a decimal length, a space, `key=value`, and
 // a newline, the length counting the whole record.
-fn pax_span(s Bytes, at Int) PaxSpan! {
+fn pax_span(s Bytes, at UInt) PaxSpan! {
 	space := find_byte(s, at, s.length(), 32)
 	if space >= s.length() { return error(invalid_data()) }
 
-	n := parse_dec(s.view(at, space).clone())?
+	n := pax_length(s, at, space)?
 	space_rel := space - at
 	rem := s.length() - at
-	if n < 5 or n > rem or n < space_rel + 1 { return error(invalid_data()) }
-
 	body_len := n - (space_rel + 1)
 	if body_len == 0 or space_rel + 1 + body_len > rem { return error(invalid_data()) }
 	if s.get(space + body_len).to_int() != 10 { return error(invalid_data()) }
@@ -373,9 +372,20 @@ fn pax_span(s Bytes, at Int) PaxSpan! {
 	return ok(PaxSpan(key_start: space + 1, eq: eq, value_end: rec_end, next: at + n))
 }
 
+// The decimal length of the record at `s[at]`, whose length field ends at `space`: at
+// least the length field and a minimal body, and within the rest of `s`.
+fn pax_length(s Bytes, at, space UInt) UInt! {
+	n := parse_dec(s.view(at, space).clone())?.to_uint64() or 0
+	if n < 5 or n > s.length() - at or n < space - at + 1 {
+		return error(invalid_data())
+	}
+
+	return ok(n)
+}
+
 // The first index in `s[from..to]` holding `byte`, or `to` when none does.
-fn find_byte(s Bytes, from, to, byte Int) Int {
-	var at = from
+fn find_byte(s Bytes, from, to UInt, byte Int) UInt {
+	var at UInt = from
 	while at < to and s.get(at).to_int() != byte { at += 1 }
 	return at
 }
@@ -392,7 +402,7 @@ fn sparse_record_ok(key, value Bytes, seen Int) Bool {
 
 fn parse_pax(s Bytes) List[PaxRecord]! {
 	var out List[PaxRecord] = []
-	var at = 0
+	var at UInt = 0
 	var sparse_seen = 0
 
 	while at < s.length() {
@@ -471,7 +481,10 @@ fn merge_record(var item TarItem, record PaxRecord) Bool {
 	parsed := parse_dec(val)
 	if parsed.is_error() { return false }
 
-	item.size = parsed.get_or(0)
+	size := parsed.get_or(0).to_uint64()
+	if size == null { return false }
+
+	item.size = size
 	return true
 }
 
@@ -520,7 +533,7 @@ type Pending {
 
 // The start of the next header block, or nothing at the end of the archive; the end is
 // one zero block, or two.
-fn next_header(data Bytes, var r TarReader) Int?! {
+fn next_header(data Bytes, var r TarReader) UInt?! {
 	if take_bytes(data, r, r.pad) == null { return ok(null) }
 
 	r.pad = 0
@@ -545,7 +558,7 @@ fn check_end_marker(data Bytes, var r TarReader) Void! {
 }
 
 // The entry a header block describes, before extended headers adjust it.
-fn header_item(data Bytes, hdr_start, format, size Int) TarItem {
+fn header_item(data Bytes, hdr_start UInt, format Int, size UInt) TarItem {
 	prefix := header_prefix(data, hdr_start, format)
 	short_name := parse_c_string(data, hdr_start, NAME_FIELD)
 	var item = empty_tar_item()
@@ -567,7 +580,7 @@ fn header_item(data Bytes, hdr_start, format, size Int) TarItem {
 }
 
 // Takes the `declared` bytes of a special entry's body and returns where they start.
-fn special_body(data Bytes, var r TarReader, declared Int) Int! {
+fn special_body(data Bytes, var r TarReader, declared UInt) UInt! {
 	if declared > MAX_SPECIAL { return error(invalid_data()) }
 
 	bstart := take_bytes(data, r, declared)
@@ -579,7 +592,7 @@ fn special_body(data Bytes, var r TarReader, declared Int) Int! {
 // Reads a PAX extended header. A local one is kept for the next entry; a global one is
 // an entry of its own, returned as `true` with `item` set up for it.
 fn read_pax(
-	data Bytes, var r TarReader, var item TarItem, declared Int, var pending Pending
+	data Bytes, var r TarReader, var item TarItem, declared UInt, var pending Pending
 ) Bool! {
 	bstart := special_body(data, r, declared)?
 	pending.pax = parse_pax(data.view(bstart, bstart + declared).clone())?
@@ -596,7 +609,7 @@ fn read_pax(
 
 // Reads a GNU long name or long link entry; a long name is kept for the next entry.
 fn read_long(
-	data Bytes, var r TarReader, item TarItem, declared Int, var pending Pending
+	data Bytes, var r TarReader, item TarItem, declared UInt, var pending Pending
 ) Void! {
 	bstart := special_body(data, r, declared)?
 	if item.typeflag != TYPE_GNU_LONG_NAME { return ok() }
@@ -636,7 +649,7 @@ fn finish_item(
 	if item.typeflag == TAR_TYPE_REG_A { item.typeflag = old_style_type(item.name) }
 
 	body_size := body_size_of(item)
-	if body_size < 0 or (old_sparse and format != FORMAT_GNU) {
+	if old_sparse and format != FORMAT_GNU {
 		return error(invalid_data())
 	}
 
@@ -647,7 +660,7 @@ fn finish_item(
 // Reads the entry whose header block starts at `hdr_start`; returns nothing for an
 // extended header, which only informs the entry after it.
 fn read_entry(
-	data Bytes, var r TarReader, hdr_start Int, var pending Pending
+	data Bytes, var r TarReader, hdr_start UInt, var pending Pending
 ) TarItem?! {
 	format := block_format(data, hdr_start)
 	if format == FORMAT_UNKNOWN { return error(invalid_data()) }
@@ -655,8 +668,6 @@ fn read_entry(
 	size := validate_fields(data, hdr_start, format)?
 	var item = header_item(data, hdr_start, format, size)
 	declared := body_size_of(item)
-	if declared < 0 { return error(invalid_data()) }
-
 	r.pad = padding(declared)
 
 	if is_pax_header(item.typeflag) or is_long_header(item.typeflag) {
@@ -676,7 +687,7 @@ fn is_long_header(typeflag Int) Bool {
 // Reads a PAX or GNU long entry; returns whether it is a global header, which is an
 // entry of its own.
 fn read_extended(
-	data Bytes, var r TarReader, var item TarItem, declared Int, var pending Pending
+	data Bytes, var r TarReader, var item TarItem, declared UInt, var pending Pending
 ) Bool! {
 	if is_long_header(item.typeflag) {
 		read_long(data, r, item, declared, pending)?

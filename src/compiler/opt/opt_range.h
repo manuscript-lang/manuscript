@@ -57,6 +57,8 @@ typedef struct RgEnt {
 typedef struct RgRel {
   MirValue a, b;
   bool strict;
+  /* Holds in the unsigned order (from an unsigned compare); never read by the signed proofs. */
+  bool uns;
 } RgRel;
 
 typedef struct RgEnv {

@@ -356,15 +356,15 @@ type WaitAll[T] {
 	taken List[Bool]
 	members List[Int]
 	// The first promise not yet taken.
-	head Int
-	// The head a run was last tried for.
-	tried Int
+	head UInt
 	// 0 before the set is joined, then the result of `msrt_group_join`.
 	mode Int
+	// The head a run was last tried for.
+	tried UInt?
 }
 
 // Waits for the promise at `at` and keeps its result.
-fn var WaitAll[T].take(at Int) Void! {
+fn var WaitAll[T].take(at UInt) Void! {
 	value := self.pending[at].wait()?
 	self.slots[at] = Slot[T](value: value)
 	self.taken[at] = true
@@ -376,8 +376,8 @@ fn var WaitAll[T].join_next(set Int) Void! {
 	self.mode = msrt_group_join(set, self.members, self.head)
 	if joined_partly(self.mode) { return ok(void) }
 
-	at := msrt_group_next(set)
-	if at >= 0 and not self.taken[at] { self.take(at)? }
+	at := msrt_group_next(set).to_uint64()
+	if at != null and not self.taken[at] { self.take(at)? }
 }
 
 // Blocks until any remaining promise finishes, then takes every finished one.
@@ -404,7 +404,7 @@ fn var WaitAll[T].step(set Int) Void! {
 
 	// Running an unstarted promise looks through the queue, so ask once per head: a
 	// promise that was not there the first time never returns to it.
-	fresh := head != self.tried
+	fresh := self.tried != head
 	self.tried = head
 
 	ran := if fresh {
@@ -433,7 +433,7 @@ fn var WaitAll[T].step(set Int) Void! {
 export fn wait_all[T](move promises List[Promise[T]]) List[T]! {
 	count := promises.length()
 	var state = WaitAll[T](
-		pending: promises, slots: [], taken: [], members: [], head: 0, tried: -1,
+		pending: promises, slots: [], taken: [], members: [], head: 0, tried: null,
 		mode: 0
 	)
 	set := WaitSet(id: msrt_group_new())

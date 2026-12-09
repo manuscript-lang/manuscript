@@ -482,19 +482,7 @@ fn exact_bin_counts(values List[Float], low, high Float, bins UInt) List[Int] {
 
 	if multiplier := rat_of_int(signed(bins)).divide(span) {
 		for value in values {
-			var bin UInt = 0
-
-			if value >= high {
-				bin = bins - 1
-			} else {
-				position := finite_bin_rat(value).subtract(origin).multiply(multiplier)
-
-				// An index too large for Int belongs in the last bin.
-				hit := position.floor().to_int()
-				bin = bins - 1
-				if hit != null { bin = hit.to_uint64() or bins - 1 }
-			}
-
+			bin := exact_bin_of(value, high, origin, multiplier, bins)
 			counts.set(bin, counts[bin] + 1)
 		}
 
@@ -502,6 +490,17 @@ fn exact_bin_counts(values List[Float], low, high Float, bins UInt) List[Int] {
 	}
 
 	return counts
+}
+
+// The bin of one value; an index too large for Int belongs in the last bin.
+fn exact_bin_of(value, high Float, origin, multiplier BigRat, bins UInt) UInt {
+	if value >= high { return bins - 1 }
+
+	position := finite_bin_rat(value).subtract(origin).multiply(multiplier)
+	hit := position.floor().to_int()
+	if hit == null { return bins - 1 }
+
+	return hit.to_uint64() or bins - 1
 }
 
 fn finite_bin_rat(value Float) BigRat {

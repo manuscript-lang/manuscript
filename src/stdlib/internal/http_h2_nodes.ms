@@ -22,7 +22,7 @@ export fn h2_free_u8(ptr Ptr[UInt8]?) Void {
 	if ptr != null { free(ptr) }
 }
 
-export fn h2_chunk_wrap(data Ptr[UInt8]?, len Int) Ptr[H2ChunkNode]? {
+export fn h2_chunk_wrap(data Ptr[UInt8]?, len UInt) Ptr[H2ChunkNode]? {
 	raw := calloc(to_csize(1), to_csize(c_size[H2ChunkNode]()))
 	if raw == null { return null }
 
@@ -57,7 +57,7 @@ export fn h2_chunk_free_all(head Ptr[H2ChunkNode]?) Void {
 	}
 }
 
-export fn copy_c_bytes(src ConstPtr[UInt8], n Int) Ptr[UInt8]? {
+export fn copy_c_bytes(src ConstPtr[UInt8], n UInt) Ptr[UInt8]? {
 	alloc_sz := if n > 0 { n } else { 1 }
 	raw := malloc(to_csize(alloc_sz))
 	if raw == null { return null }
@@ -68,7 +68,7 @@ export fn copy_c_bytes(src ConstPtr[UInt8], n Int) Ptr[UInt8]? {
 	return dst
 }
 
-export fn copy_bytes_slice_to_c(hold b Bytes, off, n Int) Ptr[UInt8]? {
+export fn copy_bytes_slice_to_c(hold b Bytes, off, n UInt) Ptr[UInt8]? {
 	alloc_sz := if n > 0 { n } else { 1 }
 	raw := malloc(to_csize(alloc_sz))
 	if raw == null { return null }

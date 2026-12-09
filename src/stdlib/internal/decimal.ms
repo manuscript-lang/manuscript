@@ -123,7 +123,9 @@ fn msstd_decimal_from_big(hold coeff BigInt, exp Int, var out Decimal) UInt8 {
 	}
 
 	cur_exp := exp + tz
-	if n > DEC_DIGITS or cur_exp < DEC_MIN_Q or cur_exp + n - 1 > 6144 { return 2 }
+	if signed(n) > DEC_DIGITS or cur_exp < DEC_MIN_Q or cur_exp + signed(n) - 1 > 6144 {
+		return 2
+	}
 
 	trimmed := if tz > 0 { coeff.abs() / pow10(tz) } else { coeff.abs() }
 	return store_coeff(trimmed, s < 0, cur_exp, out)
@@ -134,12 +136,14 @@ DEC_MIN_Q := -6176
 
 // `dig` (`n` digits, no trailing zeros) as a plain decimal with adjusted exponent
 // `adj_exp`.
-fn plain_notation(prefix, dig String, n, adj_exp Int) String {
+fn plain_notation(prefix, dig String, n UInt, adj_exp Int) String {
 	pt := adj_exp + 1
-	if pt <= 0 { return prefix + "0." + "0".repeat(-pt) + dig }
-	if pt >= n { return prefix + dig + "0".repeat(pt - n) }
+	if pt <= 0 { return prefix + "0." + "0".repeat((-pt).to_uint64() or 0) + dig }
 
-	return prefix + dig.slice(0, pt) + "." + dig.slice(pt, n)
+	point := pt.to_uint64() or 0
+	if point >= n { return prefix + dig + "0".repeat(point - n) }
+
+	return prefix + dig.slice(0, point) + "." + dig.slice(point, n)
 }
 
 export fn msstd_decimal_to_string(value Decimal) String {
@@ -184,7 +188,7 @@ export fn msstd_decimal_to_float(value Decimal) Float {
 	if s == 0 { return 0.0 }
 
 	raw := coeff.abs().to_string()
-	adj := exp + raw.length() - 1
+	adj := exp + signed(raw.length()) - 1
 	if adj > 309 { return saturated(s, true) }
 	if adj < -325 { return saturated(s, false) }
 
@@ -277,8 +281,8 @@ type Scaled {
 fn aligned_sum(hold ca BigInt, ea Int, hold cb BigInt, eb Int) Scaled {
 	if ea == eb { return Scaled(coeff: ca + cb, exp: ea) }
 
-	top_a := ea + ca.abs().to_string().length() - 1
-	top_b := eb + cb.abs().to_string().length() - 1
+	top_a := ea + signed(ca.abs().to_string().length()) - 1
+	top_b := eb + signed(cb.abs().to_string().length()) - 1
 
 	if top_a - top_b > 38 {
 		exp := top_a - 38

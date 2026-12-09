@@ -1,6 +1,5 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	Error from "@std/core.ms",
 	is_valid from "@std/data/utf8.ms",
 
 	to_u8 from "@std/internal/c_int.ms",
@@ -175,16 +174,16 @@ export fn header_store_append_canonical(
 }
 
 // Whether `n` bytes at both `aoff` and `boff` lie inside `blob`.
-fn spans_inside(hold blob Bytes, aoff, boff, n Int) Bool {
-	if n <= 0 or aoff < 0 or boff < 0 { return false }
+fn spans_inside(hold blob Bytes, aoff, boff, n UInt) Bool {
+	if n == 0 { return false }
 	return aoff + n <= blob.length() and boff + n <= blob.length()
 }
 
-fn span_cmp(hold blob Bytes, aoff, alen, boff, blen Int) Int {
-	n := if alen < blen { alen } else { blen }
+fn span_cmp(hold blob Bytes, aoff, alen, boff, blen UInt) Int {
+	n UInt := if alen < blen { alen } else { blen }
 
 	if spans_inside(blob, aoff, boff, n) {
-		var i = 0
+		var i UInt = 0
 
 		while i < n {
 			ab := blob[aoff + i].to_int()
@@ -481,7 +480,7 @@ export fn header_store_names(hold store HeaderStore) List[String] {
 }
 
 // Appends `n` zeros to `list`, which a reset store keeps the capacity of.
-fn append_zeros(var list List[Int], n Int) Void {
+fn append_zeros(var list List[UInt], n UInt) Void {
 	for i in 0..n {
 		list.append(0)
 	}
@@ -490,20 +489,25 @@ fn append_zeros(var list List[Int], n Int) Void {
 // One header as it was appended to the blob: where its canonical name and its value
 // start, and their lengths.
 type StoredHeader {
-	noff, nlen, voff, vlen Int
+	noff, nlen, voff, vlen UInt
 }
 
 // How many groups and values the store holds so far, while it fills.
 type StoreFill {
-	gc, vc Int
+	gc, vc UInt
 }
 
-// Binary search of the first `gc` groups, which are sorted by name, for `name`: the
-// index of the group with that name, or `-1 - low` for the index where one belongs.
-fn find_group(hold store HeaderStore, item StoredHeader, gc Int) Int {
-	var low = 0
+// The result of searching the groups: the index of the group with the name, or `NO_POS`
+// when there is none, and the index `low` where such a group belongs.
+type GroupSearch {
+	hit, low UInt
+}
+
+// Binary search of the first `gc` groups, which are sorted by name, for `name`.
+fn find_group(hold store HeaderStore, item StoredHeader, gc UInt) GroupSearch {
+	var low UInt = 0
 	var high = gc
-	if gc == 0 { return -1 }
+	if gc == 0 { return GroupSearch(NO_POS, 0) }
 
 	bv := store.blob.view(0, store.blob.length())
 
@@ -513,25 +517,25 @@ fn find_group(hold store HeaderStore, item StoredHeader, gc Int) Int {
 		order := span_cmp(
 			bv, item.noff, item.nlen, store.groups[mbase], store.groups[mbase + 1]
 		)
-		if order == 0 { return mid }
+		if order == 0 { return GroupSearch(mid, low) }
 
 		if order > 0 { low = mid + 1 } else { high = mid }
 	}
 
-	return -1 - low
+	return GroupSearch(NO_POS, low)
 }
 
 // Adds the value of `item` to the existing group `hit`, shifting later values and the
 // groups that point past them.
 fn add_to_group(
-	var store HeaderStore, var fill StoreFill, hit Int, item StoredHeader
+	var store HeaderStore, var fill StoreFill, hit UInt, item StoredHeader
 ) Void {
 	hbase := hit * 4
 	vcnt := store.groups[hbase + 3]
 	at := store.groups[hbase + 2] + vcnt
 
 	if at < fill.vc {
-		var mv = fill.vc
+		var mv UInt = fill.vc
 
 		while mv > at {
 			store.vals[mv * 2] = store.vals[(mv - 1) * 2]
@@ -554,9 +558,9 @@ fn add_to_group(
 
 // Inserts a new group for `item` at index `low`, shifting later groups up.
 fn add_group(
-	var store HeaderStore, var fill StoreFill, low Int, item StoredHeader
+	var store HeaderStore, var fill StoreFill, low UInt, item StoredHeader
 ) Void {
-	var mg = fill.gc
+	var mg UInt = fill.gc
 
 	while mg > low {
 		db := mg * 4
@@ -586,7 +590,7 @@ export fn header_store_from_spans(
 	header_store_reset(store)
 	if count == 0 { return }
 
-	var total = 0
+	var total UInt = 0
 	for i in 0..count {
 		total += spans[i * 4 + 1] + spans[i * 4 + 3]
 	}
@@ -604,6 +608,8 @@ export fn header_store_from_spans(
 		header_store_append_canonical(store.blob, raw, spans[sbase], nlen)
 
 		found := find_group(store, StoredHeader(noff, nlen, 0, 0), fill.gc)
+		hit := found.hit
+		low := found.low
 		voff := store.blob.length()
 		if vlen > 0 {
 			store.blob.append_bytes(raw.view(spans[sbase + 2], spans[sbase + 2] + vlen))
@@ -611,10 +617,10 @@ export fn header_store_from_spans(
 
 		item := StoredHeader(noff, nlen, voff, vlen)
 
-		if found >= 0 {
-			add_to_group(store, fill, found, item)
+		if hit != NO_POS {
+			add_to_group(store, fill, hit, item)
 		} else {
-			add_group(store, fill, -1 - found, item)
+			add_group(store, fill, low, item)
 		}
 	}
 
@@ -627,11 +633,11 @@ export fn header_store_is_text(hold store HeaderStore) Bool {
 	if blen == 0 { return true }
 
 	bv := store.blob.view(0, blen)
-	vlen UInt := bv.length()
+	nbytes UInt := bv.length()
 	var i UInt = 0
 	var ascii = true
 
-	while i < vlen {
+	while i < nbytes {
 		if bv[i].to_int() >= 128 {
 			ascii = false
 			break

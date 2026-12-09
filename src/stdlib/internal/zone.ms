@@ -440,27 +440,27 @@ fn read_footer(data Bytes, at UInt) Footer! {
 // Reads TZif data: the 64-bit block of the bundled database, or, when `whole` is set, a
 // whole file with its 32-bit block first (the system's own zone file).
 // Whether the `n` bytes of `data` from `first`, `stride` apart, are all below `limit`.
-fn bytes_below(data Bytes, first, stride, n, limit Int) Bool {
+fn bytes_below(data Bytes, first, stride, n, limit UInt) Bool {
 	for i in 0..n {
-		if data.get(first + i * stride).to_int() >= limit { return false }
+		if data.get(first + i * stride).to_uint64() >= limit { return false }
 	}
 	return true
 }
 
 // Bytes per transition time: 4 in the 32-bit block of an old file read whole, else 8.
-fn tzif_width(data Bytes, whole Bool) Int {
+fn tzif_width(data Bytes, whole Bool) UInt {
 	if whole and data.get(4).to_int() < 50 { return 4 }
 	return 8
 }
 
 // Whether the type count is 1 through 256 and the data ends inside the `size` bytes.
-fn tzif_counts_ok(types, finish, size Int) Bool {
+fn tzif_counts_ok(types, finish, size UInt) Bool {
 	return types >= 1 and types <= 256 and finish <= size
 }
 
 // Where the data block to read starts: 0, or the second, 64-bit block of a version 2 or
 // later file when `whole` says to read the whole file.
-fn tzif_base(data Bytes, whole Bool) Int! {
+fn tzif_base(data Bytes, whole Bool) UInt! {
 	if not whole or data.get(4).to_int() < 50 { return ok(0) }
 
 	base := (

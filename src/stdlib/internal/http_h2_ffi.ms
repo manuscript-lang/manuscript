@@ -22,7 +22,7 @@ export H2_FRAME_WINDOW_UPDATE := 8
 export H2_HCAT_REQUEST := 0
 export H2_ERR_DEFERRED := -508
 export H2_DATA_EOF := 1
-export H2_CHUNK_MAX := 16384
+export H2_CHUNK_MAX UInt := 16384
 
 export extern type NgNv {
 	name, value ConstPtr[UInt8]?
@@ -71,13 +71,13 @@ export extern type NgSettingsEntry {
 
 export extern type H2NvNode {
 	name, value Ptr[UInt8]?
-	namelen, valuelen Int64
+	namelen, valuelen UInt64
 	next Ptr[H2NvNode]?
 }
 
 export extern type H2ChunkNode {
 	data Ptr[UInt8]?
-	len Int64
+	len UInt64
 	next Ptr[H2ChunkNode]?
 }
 
@@ -86,7 +86,7 @@ export extern type H2EventNode {
 	end_stream, oversized UInt8
 	error_code UInt32
 	data Ptr[UInt8]?
-	data_len Int64
+	data_len UInt64
 	fields Ptr[H2NvNode]?
 	next Ptr[H2EventNode]?
 }
@@ -110,7 +110,7 @@ export extern type NgH2State {
 }
 
 export type H2SendChunk {
-	len Int
+	len UInt
 	ok Bool
 	ptr ConstPtr[UInt8]?
 }

@@ -45,11 +45,12 @@ fn bits_per_digit(radix Int) Int {
 // How a radix is split into chunks that fit a machine word: `chunk` digits make
 // `chunk_pow` (radix to the power `chunk`).
 type Chunks {
-	radix, chunk, chunk_pow Int
+	radix, chunk_pow Int
+	chunk UInt
 }
 
 fn chunks_of(radix Int) Chunks {
-	var k = 0
+	var k UInt = 0
 	var p = 1
 	limit := 1152921504606846976 / radix
 
@@ -70,7 +71,7 @@ type Parser {
 }
 
 // Reads `raw[start..end]` chunk by chunk, most significant first.
-fn Parser.linear(start, end Int) BigInt {
+fn Parser.linear(start, end UInt) BigInt {
 	var acc = msstd_bigint_from_int(0)
 	chunk := self.chunks.chunk
 	radix := self.chunks.radix
@@ -78,7 +79,7 @@ fn Parser.linear(start, end Int) BigInt {
 	var at = start
 
 	while at < end {
-		take := if end - at < chunk { end - at } else { chunk }
+		take := (end - at).min(chunk)
 		var word = 0
 		var scale = 1
 
@@ -97,16 +98,16 @@ fn Parser.linear(start, end Int) BigInt {
 
 // Reads `raw[start..end]` by splitting it into a high and a low half, using the first
 // `max_lvl` powers.
-fn Parser.divide(start, end, max_lvl Int) BigInt {
+fn Parser.divide(start, end, max_lvl UInt) BigInt {
 	chunk := self.chunks.chunk
 	if end - start <= chunk * 8 { return self.linear(start, end) }
 
-	var lvl = 0
-	while lvl + 1 < max_lvl and (chunk << (lvl + 1)) < end - start {
+	var lvl UInt = 0
+	while lvl + 1 < max_lvl and (chunk << ((lvl + 1).to_int() or 0)) < end - start {
 		lvl += 1
 	}
 
-	lo_len := chunk << lvl
+	lo_len := chunk << (lvl.to_int() or 0)
 	if lo_len >= end - start { return self.linear(start, end) }
 
 	mid := end - lo_len
@@ -116,10 +117,10 @@ fn Parser.divide(start, end, max_lvl Int) BigInt {
 }
 
 // Parses digits of a power-of-two radix by placing each digit's bits directly.
-fn parse_pow2(raw Bytes, start, radix Int, neg Bool) BigInt {
+fn parse_pow2(raw Bytes, start UInt, radix Int, neg Bool) BigInt {
 	total := raw.length()
 	len := total - start
-	bpd := bits_per_digit(radix)
+	bpd := bits_per_digit(radix).to_uint64() or 0
 	nbytes := (len * bpd + 7) / 8 + 1
 	zero UInt8 := 0
 	var mag = [zero].repeated(nbytes)
@@ -128,10 +129,12 @@ fn parse_pow2(raw Bytes, start, radix Int, neg Bool) BigInt {
 		v := digit_of(raw.get(total - 1 - i).to_int())
 
 		for k in 0..bpd {
-			if ((v >>> k) & 1) == 0 { continue }
+			if ((v >>> (k.to_int() or 0)) & 1) == 0 { continue }
 
 			bit := i * bpd + k
-			mag[bit / 8] = (mag[bit / 8].to_int() | (1 << (bit % 8))).to_uint8() or zero
+			byte_idx := bit / 8
+			bit_idx := (bit % 8).to_int() or 0
+			mag[byte_idx] = (mag[byte_idx].to_int() | (1 << bit_idx)).to_uint8() or zero
 		}
 	}
 
@@ -139,7 +142,7 @@ fn parse_pow2(raw Bytes, start, radix Int, neg Bool) BigInt {
 }
 
 // Parses digits of any other radix by chunks, halving long runs.
-fn parse_chunked(raw Bytes, start, radix Int) BigInt {
+fn parse_chunked(raw Bytes, start UInt, radix Int) BigInt {
 	total := raw.length()
 	chunks := chunks_of(radix)
 	var powers = [msstd_bigint_from_int(chunks.chunk_pow)]
@@ -158,27 +161,29 @@ fn parse_chunked(raw Bytes, start, radix Int) BigInt {
 
 // The most digits to read, from the radix and the optional bound; EINVAL when either is
 // out of range.
-fn digit_limit(radix Int, max_digits Int?) Int! {
+fn digit_limit(radix Int, max_digits UInt?) UInt! {
 	lim := max_digits or 9223372036854775807
-	if radix < 2 or radix > 36 or lim < 0 { return einval() }
+	if radix < 2 or radix > 36 { return einval() }
 
 	return ok(lim)
 }
 
 // Whether every byte of `raw[start..]` is a digit of `radix`.
-fn all_digits(raw Bytes, start, radix Int) Bool {
+fn all_digits(raw Bytes, start UInt, radix Int) Bool {
 	for i in start..raw.length() {
 		if digit_of(raw.get(i).to_int()) >= radix { return false }
 	}
 	return true
 }
 
-export fn msstd_bigint_parse(text String, radix Int, max_digits Int?) BigInt! {
+export fn msstd_bigint_parse(text String, radix Int, max_digits UInt?) BigInt! {
 	lim := digit_limit(radix, max_digits)?
 	raw := text.view_bytes()
 	total := raw.length()
 	first := if total > 0 { raw.get(0).to_int() } else { 0 }
-	start := if first == 45 or first == 43 { 1 } else { 0 }
+	var start UInt = 0
+	if first == 45 or first == 43 { start = 1 }
+
 	neg := first == 45
 	if total - start > lim { return eoverflow() }
 	if total == start { return ebadmsg() }
@@ -189,11 +194,26 @@ export fn msstd_bigint_parse(text String, radix Int, max_digits Int?) BigInt! {
 	return ok(if neg { -val } else { val })
 }
 
+// The digit `i` of the little-endian magnitude `mag`, `bpd` bits wide.
+fn pow2_digit(mag List[UInt8], i, bpd UInt) UInt {
+	var dig = 0
+
+	for k in 0..bpd {
+		bit := i * bpd + k
+		bit_idx := (bit % 8).to_int() or 0
+		dig = dig | (((mag[bit / 8].to_int() >>> bit_idx) & 1) << (k.to_int() or 0))
+	}
+
+	return dig.to_uint64() or 0
+}
+
 // Formats the magnitude of `a` in a power-of-two radix by reading digit bits directly.
 fn format_pow2(hold a BigInt, radix Int, neg Bool) String {
-	bpd := bits_per_digit(radix)
-	bits := msstd_big_bits(a)
-	count := if bits == 0 { 1 } else { (bits + bpd - 1) / bpd }
+	bpd := bits_per_digit(radix).to_uint64() or 0
+	bits := msstd_big_bits(a).to_uint64() or 0
+	var count UInt = 1
+	if bits != 0 { count = (bits + bpd - 1) / bpd }
+
 	nbytes := (count * bpd) / 8 + 1
 	zero UInt8 := 0
 	var mag = [zero].repeated(nbytes)
@@ -203,31 +223,24 @@ fn format_pow2(hold a BigInt, radix Int, neg Bool) String {
 	var out = BytesBuilder()
 	if neg { out.append(45) }
 
-	var i = count - 1
+	var i = count
 
-	while i >= 0 {
-		var dig = 0
-
-		for k in 0..bpd {
-			bit := i * bpd + k
-			dig = dig | (((mag[bit / 8].to_int() >>> (bit % 8)) & 1) << k)
-		}
-
-		out.append(dbytes.get(dig))
+	while i > 0 {
 		i -= 1
+		out.append(dbytes.get(pow2_digit(mag, i, bpd)))
 	}
 
 	return out.drain_string() or ""
 }
 
 // Appends `val` in `radix`, left-padded with zeros to `pad` digits.
-fn format_leaf(val, radix, pad Int, var out BytesBuilder) Void {
+fn format_leaf(val, radix Int, pad UInt, var out BytesBuilder) Void {
 	dbytes := DIGITS.view_bytes()
 	var tmp List[UInt8] = []
 	var v = val
 
 	while v > 0 {
-		tmp.append(dbytes.get(v % radix))
+		tmp.append(dbytes.get((v % radix).to_uint64() or 0))
 		v /= radix
 	}
 
@@ -238,11 +251,11 @@ fn format_leaf(val, radix, pad Int, var out BytesBuilder) Void {
 		return
 	}
 
-	var i = tmp.length() - 1
+	var i = tmp.length()
 
-	while i >= 0 {
-		out.append(tmp[i])
+	while i > 0 {
 		i -= 1
+		out.append(tmp[i])
 	}
 }
 
@@ -254,14 +267,14 @@ type Writer {
 }
 
 // Writes `a` in `pad` digits or more, splitting at the power for level `lvl`.
-fn Writer.emit(hold a BigInt, lvl, pad Int, var out BytesBuilder) Void {
+fn Writer.emit(hold a BigInt, lvl, pad UInt, var out BytesBuilder) Void {
 	if lvl == 0 {
 		v := msstd_bigint_to_int(a) or 0
 		format_leaf(v, self.chunks.radix, pad, out)
 		return
 	}
 
-	lo_digits := self.chunks.chunk << (lvl - 1)
+	lo_digits := self.chunks.chunk << ((lvl - 1).to_int() or 0)
 	split := self.powers[lvl - 1].clone()
 
 	if a.compare(split) < 0 {
@@ -276,7 +289,7 @@ fn Writer.emit(hold a BigInt, lvl, pad Int, var out BytesBuilder) Void {
 }
 
 // Appends `count` zero digits.
-fn Writer.zeros(count Int, var out BytesBuilder) Void {
+fn Writer.zeros(count UInt, var out BytesBuilder) Void {
 	for _z in 0..count { out.append(48) }
 }
 

@@ -248,7 +248,7 @@ export type RequestOptions {
 	headers HttpHeaders = headers()
 	// Largest accepted response body in bytes. A longer body returns EOVERFLOW; null
 	// sets no limit.
-	max_bytes Int? = null
+	max_bytes UInt? = null
 	// Time budget for the whole request; ETIMEDOUT when it elapses. null waits
 	// indefinitely.
 	timeout Duration? = null

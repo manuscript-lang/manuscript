@@ -663,7 +663,7 @@ test "to_exponential matches the exact decimal expansion" {
 				exponent_sign := if shown < 0 { "-" } else { "+" }
 				magnitude := if shown < 0 { -shown } else { shown }
 				expect_equal(
-					x.to_exponential(digits),
+					x.to_exponential(digits.to_int() or 0),
 					f"{sign}{mantissa}e{exponent_sign}{magnitude}"
 				)?
 			}

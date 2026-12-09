@@ -61,7 +61,7 @@ extern fn BN_bn2lebinpad(a ConstPtr[Void], to Ptr[UInt8], tolen CInt) CInt
 extern fn memset(dst Ptr[UInt8], c CInt, n CSize) Ptr[UInt8]?
 
 MAX_BITS := 16777216
-I64_MAX := 9223372036854775807
+export I64_MAX UInt := 9223372036854775807
 export DIGITS := "0123456789abcdefghijklmnopqrstuvwxyz"
 
 export fn einval[T]() T! {
@@ -167,8 +167,13 @@ fn msstd_big_rshift_mag(a BigInt, count Int) BigInt {
 	return msstd_big_wrap(r)
 }
 
-export fn msstd_big_to_le(hold a BigInt, var dst List[UInt8], len Int) Int {
-	if len <= 0 { return 0 }
+// A count from a signed bit or byte measure; negative values read as 0.
+export fn uint_of(n Int) UInt {
+	return n.to_uint64() or 0
+}
+
+export fn msstd_big_to_le(hold a BigInt, var dst List[UInt8], len UInt) Int {
+	if len == 0 { return 0 }
 
 	p := msstd_big_bn(a)
 
@@ -182,8 +187,8 @@ export fn msstd_big_to_le(hold a BigInt, var dst List[UInt8], len Int) Int {
 	return 0
 }
 
-export fn msstd_big_from_le(neg UInt8, src Bytes, len Int) BigInt {
-	if len <= 0 { return msstd_big_wrap(null) }
+export fn msstd_big_from_le(neg UInt8, src Bytes, len UInt) BigInt {
+	if len == 0 { return msstd_big_wrap(null) }
 
 	bn := BN_lebin2bn(bytes_ptr(src), (len.to_int() or 0).to_int32() or 0, null)
 	bn_ok(bn != null)
@@ -459,7 +464,7 @@ export fn msstd_bigint_to_int(hold a BigInt) Int? {
 
 // Whether any of the lowest `count` bits of the little-endian bytes `raw` is set.
 fn low_bits_set(raw List[UInt8], count Int) Bool {
-	full := count / 8
+	full := uint_of(count / 8)
 	for k in 0..full {
 		if raw[k] != 0 { return true }
 	}
@@ -492,7 +497,7 @@ export fn msstd_bigint_to_float(hold a BigInt) Float {
 	shift := bits - 64
 	var word = word_at(a, shift)
 	zero UInt8 := 0
-	nbytes := (bits + 7) / 8
+	nbytes := uint_of((bits + 7) / 8)
 	var raw = [zero].repeated(nbytes)
 	void msstd_big_to_le(a, raw, nbytes)
 

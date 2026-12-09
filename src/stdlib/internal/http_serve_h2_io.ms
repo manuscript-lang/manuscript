@@ -74,7 +74,7 @@ export fn h2_writer_loop(raw Ptr[Void]) Void {
 
 		chunk := h2_send_next(ng)
 
-		if not chunk.ok or chunk.len < 0 {
+		if not chunk.ok {
 			ms_serve_rt_conn_close(rc)
 			break
 		}
@@ -129,8 +129,8 @@ fn park_h2(token UInt64, deadline Int) Void! {
 }
 
 // The bytes of an inbox chunk from `pos`, `take` of them.
-fn copy_h2_chunk(dp Ptr[UInt8]?, chunk_len, pos, take Int) Bytes {
-	if dp == null or take <= 0 { return Bytes() }
+fn copy_h2_chunk(dp Ptr[UInt8]?, chunk_len, pos, take UInt) Bytes {
+	if dp == null or take == 0 { return Bytes() }
 	if pos == 0 { return msrt_bytes_from_ptr(dp.as_const(), take) }
 
 	full := msrt_bytes_from_ptr(dp.as_const(), chunk_len)
@@ -139,7 +139,7 @@ fn copy_h2_chunk(dp Ptr[UInt8]?, chunk_len, pos, take Int) Bytes {
 
 // Moves the stream past `take` bytes of its first inbox chunk, freeing the chunk once
 // it is used up, and gives the window back to the peer.
-fn consume_h2_inbox(var s H2Stream, head Ptr[H2ChunkNode], take Int) Void {
+fn consume_h2_inbox(var s H2Stream, head Ptr[H2ChunkNode], take UInt) Void {
 	ch := head.read()
 	s.inbox_pos += take
 
@@ -160,18 +160,18 @@ fn consume_h2_inbox(var s H2Stream, head Ptr[H2ChunkNode], take Int) Void {
 
 // Reads from the first inbox chunk of the stream.
 fn pop_h2_chunk(
-	box_ptr Ptr[ServeEx], sp Ptr[H2Stream], head Ptr[H2ChunkNode], has_max Bool, max Int
+	box_ptr Ptr[ServeEx], sp Ptr[H2Stream], head Ptr[H2ChunkNode], has_max Bool,
+	max UInt
 ) Bytes! {
 	var box = box_ptr.read()
 	var s = sp.read()
 	ch := head.read()
 	avail := ch.len - s.inbox_pos
 	take := if has_max and max < avail { max } else { avail }
+	max_body := box.max_body.to_uint64()
 
-	if box.max_body >= 0 {
-		rem := box.max_body - box.body_read
-
-		if rem <= 0 or take > rem {
+	if max_body != null {
+		if box.body_read >= max_body or take > max_body - box.body_read {
 			box.body_oversized = 1
 			return error(Error("request body too large", kind: "EOVERFLOW"))
 		}
@@ -183,7 +183,7 @@ fn pop_h2_chunk(
 	return ok(out)
 }
 
-export fn read_h2_body(box_ptr Ptr[ServeEx], has_max Bool, max Int) Bytes?! {
+export fn read_h2_body(box_ptr Ptr[ServeEx], has_max Bool, max UInt) Bytes?! {
 	box := box_ptr.read()
 	sp := box.h2_stream
 	if sp == null { return error(Error("closed", kind: "EBADF")) }
@@ -207,15 +207,15 @@ export fn read_h2_body(box_ptr Ptr[ServeEx], has_max Bool, max Int) Bytes?! {
 // Sends as much of `data[sent..]` as the peer's window allows, or waits for the window
 // to open. Returns the bytes sent.
 fn send_h2_window(
-	box_ptr Ptr[ServeEx], o H2Out, hold data Bytes, sent Int, end_now Bool
-) Int! {
+	box_ptr Ptr[ServeEx], o H2Out, hold data Bytes, sent UInt, end_now Bool
+) UInt! {
 	var box = box_ptr.read()
 	s := o.sp.read()
 	if s.reset != 0 { return error(Error("stream reset", kind: "EIO")) }
 
-	win := h2_window_available(o.ng, o.sid)
+	win := count_of(h2_window_available(o.ng, o.sid))
 
-	if win <= 0 {
+	if win == 0 {
 		h2_flush_writer(o.cptr)
 		park_h2(s.token, box.deadline_ns)?
 		return ok(0)
@@ -247,7 +247,7 @@ export fn write_h2_body(box_ptr Ptr[ServeEx], hold data Bytes, end_now Bool) Voi
 		return ok()
 	}
 
-	var sent = 0
+	var sent UInt = 0
 	while sent < data.length() {
 		sent += send_h2_window(box_ptr, out, data, sent, end_now)?
 	}
@@ -261,7 +261,7 @@ type H2HeadValues {
 // The values the response head adds on top of the staged headers.
 fn h2_head_values(
 	var box ServeEx, slots Ptr[Void], hold staged HeaderStore, hold first Bytes,
-	length Int
+	length UInt?
 ) H2HeadValues {
 	allowed := body_allowed(box.status)
 	date_val := if header_store_contains(staged, "Date") {
@@ -270,7 +270,7 @@ fn h2_head_values(
 		date_value_str(slots, box.dcache_sec)
 	}
 	has_cl := (
-		allowed and length >= 0 and box.is_head == 0
+		allowed and length != null and box.is_head == 0
 		and not header_store_contains(staged, "Content-Length")
 	)
 	wants_ct := (
@@ -282,7 +282,7 @@ fn h2_head_values(
 }
 
 export fn flush_h2_first(
-	box_ptr Ptr[ServeEx], hold first Bytes, length Int, end_now Bool
+	box_ptr Ptr[ServeEx], hold first Bytes, length UInt?, end_now Bool
 ) Void! {
 	var box = box_ptr.read()
 	out := h2_out_of(box)
@@ -299,8 +299,8 @@ export fn flush_h2_first(
 	)
 	head := H2Head(
 		status: box.status, content_type: vals.ct_val.clone(),
-		date: vals.date_val.clone(), has_content_len: vals.has_cl, content_len: length,
-		nosniff: false, has_body: not head_only
+		date: vals.date_val.clone(), has_content_len: vals.has_cl,
+		content_len: length or 0, nosniff: false, has_body: not head_only
 	)
 	ok_sub := h2_submit_head(out.ng, out.sid, staged, head)
 	swap_staged(out.slots, staged)
@@ -309,6 +309,11 @@ export fn flush_h2_first(
 	box.response_started = 1
 	h2_flush_writer(out.cptr)
 	if not head_only { write_h2_body(box_ptr, first, end_now)? }
+}
+
+// A length returned by a C library as a signed int: negative values read as 0.
+fn count_of(v Int) UInt {
+	return v.to_uint64() or 0
 }
 
 export fn send_h2_error(

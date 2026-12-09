@@ -71,6 +71,11 @@ fn place_of(text String, offset UInt) String {
 	return f"{line}:{column}"
 }
 
+// A non-negative `Int` as a `UInt`; a negative one reads as 0.
+fn unsigned(value Int) UInt {
+	return value.to_uint64() or 0
+}
+
 // The place of one diagnostic of `ms check --json` that is in the file at `path`, and
 // whether its code is a syntax or import error (MS1xx or MS2xx).
 fn reference_place(item JsonValue, path, source String) Reference? {
@@ -87,7 +92,7 @@ fn reference_place(item JsonValue, path, source String) Reference? {
 
 	kind := code.as_string() or ""
 	return Reference(
-		places: [place_of(source, (offset.as_int() or 0).to_uint64() or 0)],
+		places: [place_of(source, unsigned(offset.as_int() or 0))],
 		early: kind.starts_with("MS1") or kind.starts_with("MS2")
 	)
 }

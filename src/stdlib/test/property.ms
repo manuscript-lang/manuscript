@@ -479,19 +479,24 @@ fn Shrinker[T].has_budget() Bool {
 }
 
 // Tries deleting each span of `size` choices, from the end.
-fn var Shrinker[T].delete_spans(gen Gen[T], property fn(T) Void!, size Int) Void {
-	var start = self.best.length() - size
+fn var Shrinker[T].delete_spans(gen Gen[T], property fn(T) Void!, size UInt) Void {
+	if self.best.length() < size { return }
 
-	while start >= 0 and self.has_budget() {
+	// Counts down from the last start without going below zero.
+	var from = self.best.length() - size + 1
+
+	while from > 0 and self.has_budget() {
+		from -= 1
+
+		start := from
 		self.try(
 			gen, property, self.best.take(start).concat(self.best.drop(start + size))
 		)
-		start -= 1
 	}
 }
 
 // Tries lowering the choice at `index` to zero, half, and one less.
-fn var Shrinker[T].lower(gen Gen[T], property fn(T) Void!, index Int) Void {
+fn var Shrinker[T].lower(gen Gen[T], property fn(T) Void!, index UInt) Void {
 	current := self.best[index]
 
 	for target in [0, current / 2, current - 1] {
@@ -519,7 +524,9 @@ fn shrink[T](
 
 	while run.progress and run.has_budget() {
 		run.progress = false
-		for size in [8, 4, 2, 1] {
+
+		sizes List[UInt] := [8, 4, 2, 1]
+		for size in sizes {
 			run.delete_spans(gen, property, size)
 		}
 

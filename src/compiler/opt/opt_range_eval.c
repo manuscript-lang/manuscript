@@ -53,15 +53,15 @@ static bool rg_eval_add_sub_mul(const RgFa *fa, const MirInst *inst, const RgEnv
 static bool rg_eval_unsigned(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) {
   RgItv x, y;
   if (!rg_get(fa, inst->args[0], env, &x) || !rg_get(fa, inst->args[1], env, &y)) return false;
+  if (inst->op == MOP_USubChk && x.lo >= 0) {
+    /* A subtraction that does not fault never exceeds its minuend, whatever the subtrahend is. */
+    const RgWide lo = y.lo >= 0 ? (RgWide)x.lo - y.hi : 0;
+    *out = (RgItv){(int64_t)(lo > 0 ? lo : 0), x.hi};
+    return true;
+  }
   if (x.lo < 0 || y.lo < 0) { *out = RG_TOP; return true; }
   RgWide lo, hi;
-  if (inst->op == MOP_USubChk) {
-    lo = (RgWide)x.lo - y.hi;
-    lo = lo > 0 ? lo : 0;
-    hi = x.hi;
-  } else {
-    rg_sum_range((MirOp)inst->op, x, y, &lo, &hi);
-  }
+  rg_sum_range((MirOp)inst->op, x, y, &lo, &hi);
   *out = rg_exact_itv(lo, hi);
   return true;
 }
@@ -278,13 +278,13 @@ void rg_env_narrow(RgEnv *e, MirValue v, RgWide lo, RgWide hi) {
   e->nent++;
 }
 
-static void rg_env_add_rel(RgEnv *e, MirValue a, MirValue b, bool strict) {
-  OPT_PUSH(e->arena, e->rel, e->nrel, e->crel, RgRel, ((RgRel){a, b, strict}));
+static void rg_env_add_rel(RgEnv *e, MirValue a, MirValue b, bool strict, bool uns) {
+  OPT_PUSH(e->arena, e->rel, e->nrel, e->crel, RgRel, ((RgRel){a, b, strict, uns}));
 }
 
 static bool rg_env_has_rel(const RgEnv *e, const RgRel *r) {
   for (uint32_t i = 0; i < e->nrel; i++) {
-    if (e->rel[i].a == r->a && e->rel[i].b == r->b && e->rel[i].strict == r->strict) return true;
+    if (e->rel[i].a == r->a && e->rel[i].b == r->b && e->rel[i].strict == r->strict && e->rel[i].uns == r->uns) return true;
   }
   return false;
 }
@@ -442,7 +442,7 @@ static bool rg_refine_param(RgFa *fa, MirValue cond, bool truth, RgEnv *env) {
   rg_refine_cond(fa, viable->args[pi], truth, &e);
   for (uint32_t i = 0; i < e.nent; i++) rg_env_narrow(env, e.ent[i].v, e.ent[i].itv.lo, e.ent[i].itv.hi);
   for (uint32_t i = 0; i < e.nrel; i++) {
-    if (!rg_env_has_rel(env, &e.rel[i])) rg_env_add_rel(env, e.rel[i].a, e.rel[i].b, e.rel[i].strict);
+    if (!rg_env_has_rel(env, &e.rel[i])) rg_env_add_rel(env, e.rel[i].a, e.rel[i].b, e.rel[i].strict, e.rel[i].uns);
   }
   return true;
 }
@@ -507,6 +507,8 @@ static void rg_refine_cmp(RgFa *fa, MirCc cc, MirValue a, MirValue b, RgEnv *env
   if (!rg_get(fa, a, env, &ia) || !rg_get(fa, b, env, &ib)) return;
   cc = rg_signed_cc(cc, ia, ib);
   if (cc >= MCC_ULT) {
+    const bool flip = cc == MCC_UGT || cc == MCC_UGE;
+    rg_env_add_rel(env, flip ? b : a, flip ? a : b, cc == MCC_ULT || cc == MCC_UGT, true);
     if (cc == MCC_ULT && ib.lo >= 0) rg_env_narrow(env, a, 0, (RgWide)ib.hi - 1);
     else if (cc == MCC_ULE && ib.lo >= 0) rg_env_narrow(env, a, 0, ib.hi);
     else if (cc == MCC_UGT && ia.lo >= 0) rg_env_narrow(env, b, 0, (RgWide)ia.hi - 1);
@@ -522,12 +524,12 @@ static void rg_refine_cmp(RgFa *fa, MirCc cc, MirValue a, MirValue b, RgEnv *env
     const RgWide adj = cc == MCC_LT ? 1 : 0;
     rg_narrow_back(fa, env, a, INT64_MIN, (RgWide)ib.hi - adj);
     rg_narrow_back(fa, env, b, (RgWide)ia.lo + adj, INT64_MAX);
-    rg_env_add_rel(env, a, b, cc == MCC_LT);
+    rg_env_add_rel(env, a, b, cc == MCC_LT, false);
   } else if (cc == MCC_EQ) {
     rg_narrow_back(fa, env, a, ib.lo, ib.hi);
     rg_narrow_back(fa, env, b, ia.lo, ia.hi);
-    rg_env_add_rel(env, a, b, false);
-    rg_env_add_rel(env, b, a, false);
+    rg_env_add_rel(env, a, b, false, false);
+    rg_env_add_rel(env, b, a, false, false);
   } else if (cc == MCC_NE) {
     rg_refine_ne(fa, env, a, ia, ib);
     rg_refine_ne(fa, env, b, ib, ia);
@@ -583,8 +585,24 @@ static void rg_edit_op(const RgSite *s, MirOp op) {
   rg_push_edit(s->fa, s->out, (RgEdit){.kind = RG_EDIT_OP, .op = (uint8_t)op, .block = s->bi, .index = s->ii});
 }
 
+/* Whether an unsigned compare on the path showed `lo <= hi` (the two sides may be equal constants). */
+static bool rg_unsigned_le(const RgFa *fa, MirValue lo, MirValue hi, const RgEnv *env) {
+  for (uint32_t i = 0; i < env->nrel; i++) {
+    const RgRel *r = &env->rel[i];
+    int64_t k = 0, l = 0;
+    const bool a_ok = r->a == lo || (rg_constant(fa, r->a, &k) && rg_constant(fa, lo, &l) && k == l);
+    const bool b_ok = r->b == hi || (rg_constant(fa, r->b, &k) && rg_constant(fa, hi, &l) && k == l);
+    if (r->uns && a_ok && b_ok) return true;
+  }
+  return false;
+}
+
 static void rg_edit_arith(const RgSite *s, bool is_signed) {
   RgItv x, y;
+  if (s->inst->op == MOP_USubChk && rg_unsigned_le(s->fa, s->inst->args[1], s->inst->args[0], s->env)) {
+    rg_edit_op(s, MOP_ISub);
+    return;
+  }
   if (!rg_get(s->fa, s->inst->args[0], s->env, &x) || !rg_get(s->fa, s->inst->args[1], s->env, &y)) return;
   if (!is_signed && (x.lo < 0 || y.lo < 0)) return;
   RgWide lo, hi;

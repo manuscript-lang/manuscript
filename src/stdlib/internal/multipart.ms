@@ -4,8 +4,8 @@ import (
 )
 
 // The length of the SP/HT run RFC 2046 permits before a delimiter line's CRLF.
-fn space_run(section Bytes) Int {
-	var padding = 0
+fn space_run(section Bytes) UInt {
+	var padding UInt = 0
 
 	while padding < section.length() {
 		byte := section.get(padding)
@@ -18,29 +18,32 @@ fn space_run(section Bytes) Int {
 }
 
 // Where the blank line ends a header block in `inner` (just after the CRLF that opens
-// it): 0 for no headers, the offset of the CRLFCRLF, or -1 if there is none.
-fn blank_line_at(inner Bytes) Int {
+// it): 0 for no headers, the offset of the CRLFCRLF, or null if there is none.
+fn blank_line_at(inner Bytes) UInt? {
 	if inner.starts_with("\r\n".view_bytes()) { return 0 }
-	return inner.index_of("\r\n\r\n".view_bytes()) or (-1)
+	return inner.index_of("\r\n\r\n".view_bytes())
 }
 
 // Returns the byte offset where a part's body begins once the blank line after its
-// headers has arrived, or -1 if more bytes are needed.
-export fn find_part_data_start(section Bytes) Int {
+// headers has arrived, or null if more bytes are needed.
+export fn find_part_data_start(section Bytes) UInt? {
 	padding := space_run(section)
 	framed := section.view(padding, section.length())
-	if framed.length() < 2 or not framed.starts_with("\r\n".view_bytes()) { return -1 }
+	if framed.length() < 2 or not framed.starts_with("\r\n".view_bytes()) {
+		return null
+	}
 
 	blank := blank_line_at(framed.view(2, framed.length()))
-	if blank < 0 { return -1 }
+	if blank == null { return null }
+	if blank == 0 { return padding + 4 }
 
-	return padding + 2 + (if blank == 0 { 2 } else { blank + 4 })
+	return padding + 2 + blank + 4
 }
 
 // A cursor over the characters of a Content-Disposition value.
 type ParamScan {
 	cs List[String]
-	at Int
+	at UInt
 }
 
 // The character at the cursor, or "" at the end.
@@ -81,7 +84,7 @@ fn var ParamScan.read_quoted() String {
 	count := self.cs.length()
 
 	while self.at < count {
-		var end = self.at + 1
+		var end UInt = self.at + 1
 		while end < count and (self.cs[end] == " " or self.cs[end] == "\t") { end += 1 }
 
 		if self.cs[self.at] == "\"" and (end >= count or self.cs[end] == ";") {
@@ -157,8 +160,14 @@ export fn make_part_with_body(section Bytes, move body Bytes?) Part! {
 
 	// Without a blank line the section is only headers (RFC 2046 makes the blank line
 	// and body optional): the last header line's break is the delimiter's own.
-	header_end := if blank < 0 { inner.length() } else { blank }
-	data_start := if blank < 0 { inner.length() } else if blank == 0 { 2 } else { blank + 4 }
+	var header_end UInt = inner.length()
+	var data_start UInt = inner.length()
+
+	if blank != null {
+		header_end = blank
+		data_start = if blank == 0 { 2 } else { blank + 4 }
+	}
+
 	header_text := inner.decode_utf8_range(0, header_end)
 	if header_text == null { return error(invalid_body()) }
 
@@ -183,9 +192,9 @@ fn invalid_body() Error {
 export type MultipartParts {
 	delimiter, buffer, head_bytes Bytes
 	pending BytesBuilder
-	pending_size Int
+	pending_size UInt
 	in_part, done Bool
-	max_part_bytes Int?
+	max_part_bytes UInt?
 }
 
 // True when the incoming chunk cannot complete a delimiter across the seam with the
@@ -223,13 +232,13 @@ fn MultipartParts.closes(rem Bytes) Bool {
 	return rem.length() >= 2 and rem.starts_with("--".view_bytes())
 }
 
-// Fails once a part of `size` more bytes would pass `max_part_bytes`, keeping `rem` for
-// a later read.
-fn var MultipartParts.check_limit(rem Bytes, size Int) Void! {
+// Fails once a part of `held` bytes would pass `max_part_bytes`, keeping `rem` for a
+// later read.
+fn var MultipartParts.check_limit(rem Bytes, held UInt) Void! {
 	limit := self.max_part_bytes
 
 	if limit != null {
-		if self.pending_size + size > limit {
+		if held > limit {
 			self.buffer = rem.clone()
 			return error(Error("MIME: limit exceeded", kind: "EOVERFLOW"))
 		}
@@ -238,11 +247,11 @@ fn var MultipartParts.check_limit(rem Bytes, size Int) Void! {
 
 // Keeps the first `stop` bytes of `rem` as part data, splitting off the header block
 // when its blank line is in them.
-fn var MultipartParts.absorb(rem Bytes, stop Int) Void {
+fn var MultipartParts.absorb(rem Bytes, stop UInt) Void {
 	if self.head_bytes.is_empty() and self.pending_size == 0 {
 		data_start := find_part_data_start(rem.view(0, stop))
 
-		if data_start > 0 {
+		if data_start != null and data_start > 0 {
 			self.head_bytes = rem.view(0, data_start).clone()
 			self.pending.append_bytes(rem.view(data_start, stop))
 			self.pending_size += stop
@@ -260,7 +269,7 @@ fn var MultipartParts.hold_tail(rem Bytes) Void! {
 
 	if not self.in_part {
 		// Preamble text is ignored; keep only a tail that could start the delimiter.
-		keep := delim_len - 1
+		keep UInt := delim_len - 1
 		size := rem.length()
 		self.buffer = if size > keep {
 			rem.view(size - keep, size).clone()
@@ -270,12 +279,14 @@ fn var MultipartParts.hold_tail(rem Bytes) Void! {
 		return ok()
 	}
 
-	self.check_limit(rem, rem.length() - delim_len)?
+	held := self.pending_size + rem.length()
+	if held > delim_len { self.check_limit(rem, held - delim_len)? }
 
 	// Only the trailing delimiter-length minus one bytes can match a future chunk.
-	stop := rem.length() - delim_len + 1
+	var stop UInt = 0
+	if rem.length() + 1 > delim_len { stop = rem.length() + 1 - delim_len }
 
-	if stop <= 0 {
+	if stop == 0 {
 		self.buffer = rem.clone()
 		return ok()
 	}
@@ -285,7 +296,7 @@ fn var MultipartParts.hold_tail(rem Bytes) Void! {
 }
 
 // Completes the part whose header block was kept apart and whose body is in `pending`.
-fn var MultipartParts.finish_with_head(rem Bytes, end Int, var out List[Part]) Void! {
+fn var MultipartParts.finish_with_head(rem Bytes, end UInt, var out List[Part]) Void! {
 	self.pending.append_bytes(rem.view(0, end))
 
 	body := self.pending.drain()
@@ -302,7 +313,7 @@ fn var MultipartParts.finish_with_head(rem Bytes, end Int, var out List[Part]) V
 }
 
 // Completes a part whose bytes were buffered without a separate header block.
-fn var MultipartParts.finish_buffered(rem Bytes, end Int, var out List[Part]) Void! {
+fn var MultipartParts.finish_buffered(rem Bytes, end UInt, var out List[Part]) Void! {
 	self.pending.append_bytes(rem.view(0, end))
 
 	section := self.pending.drain()
@@ -320,8 +331,8 @@ fn var MultipartParts.finish_buffered(rem Bytes, end Int, var out List[Part]) Vo
 }
 
 // Completes the part that ends at the delimiter `end` bytes into `rem`.
-fn var MultipartParts.finish_part(rem Bytes, end Int, var out List[Part]) Void! {
-	self.check_limit(rem, end)?
+fn var MultipartParts.finish_part(rem Bytes, end UInt, var out List[Part]) Void! {
+	self.check_limit(rem, self.pending_size + end)?
 	if not self.head_bytes.is_empty() { return self.finish_with_head(rem, end, out) }
 
 	if self.pending_size == 0 {
@@ -337,7 +348,7 @@ fn var MultipartParts.step(move value Bytes, var out List[Part]) Void! {
 
 	delim_len := self.delimiter.length()
 	cur := self.take_input(value)
-	var pos = 0
+	var pos UInt = 0
 	total := cur.length()
 
 	while true {

@@ -6,6 +6,7 @@ import (
 	Curve, HashAlgorithm from "@std/crypto/crypto.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	count_of from "@std/internal/c_int.ms",
 	alg_index,
 	crypto_bytes_from,
 	crypto_digest,
@@ -88,8 +89,8 @@ NID_UNDEF := 0
 NID_P256 := 415
 NID_P384 := 715
 NID_P521 := 716
-ECDH_SECRET_MAX := 66
-EC_SIG_MAX := 160
+ECDH_SECRET_MAX UInt := 66
+EC_SIG_MAX UInt := 160
 
 export fn crypto_ecdsa_generate(curve Curve) Bytes! {
 	cidx := curve_index(curve)
@@ -253,7 +254,7 @@ fn public_der_25519(key Ptr[EvpPkey], kind Int) Bytes! {
 		return error(crypto_invalid_input())
 	}
 
-	pub_bytes := crypto_bytes_from(pub_raw, n.to_int() or 0)
+	pub_bytes := crypto_bytes_from(pub_raw, n)
 	free(pub_raw)
 
 	var out = BytesBuilder()
@@ -287,7 +288,7 @@ fn ec_sign_digest(key Ptr[EvpPkey], digest Bytes) Bytes! {
 		return error(crypto_invalid_input())
 	}
 
-	out := crypto_bytes_from(sig_buf, sn.to_int() or 0)
+	out := crypto_bytes_from(sig_buf, sn)
 	free(sig_buf)
 	return ok(out)
 }
@@ -339,7 +340,7 @@ fn ecdh_derive(a, b Ptr[EvpPkey]) Bytes! {
 		return error(crypto_invalid_input())
 	}
 
-	out := crypto_bytes_from(secret_buf, n.to_int() or 0)
+	out := crypto_bytes_from(secret_buf, n)
 	OPENSSL_cleanse(secret_buf, to_csize(ECDH_SECRET_MAX))
 	free(secret_buf)
 	return ok(out)

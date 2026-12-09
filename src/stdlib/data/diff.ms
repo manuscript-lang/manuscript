@@ -160,8 +160,8 @@ type Step {
 
 // The longest-common-subsequence table: `table[i][j]` is the length of the longest
 // common subsequence of `old[i..]` and `new[j..]`.
-fn lcs_table(old, new List[String]) List[List[Int]] {
-	var table = (0..old.length() + 1).map(_row => [0].repeated(new.length() + 1))
+fn lcs_table(old, new List[String]) List[List[UInt]] {
+	var table = (0..old.length() + 1).map(_row => zeros(new.length() + 1))
 
 	for row in 0..old.length() {
 		i := old.length() - 1 - row
@@ -177,14 +177,14 @@ fn lcs_table(old, new List[String]) List[List[Int]] {
 
 // One cell of the table: one more than the diagonal when the lines match, else the
 // better neighbor.
-fn lcs_cell(table List[List[Int]], same Bool, i, j Int) Int {
+fn lcs_cell(table List[List[UInt]], same Bool, i, j UInt) UInt {
 	if same { return table[i + 1][j + 1] + 1 }
 	return table[i + 1][j].max(table[i][j + 1])
 }
 
 // Walks the longest common subsequence table to list the steps that turn `old` into
 // `new`, deletions before insertions within a change.
-fn middle_steps(old, new List[String], shift Int) List[Step] {
+fn middle_steps(old, new List[String], shift UInt) List[Step] {
 	table := lcs_table(old, new)
 	var steps List[Step] = []
 	var a UInt = 0
@@ -203,7 +203,7 @@ fn middle_steps(old, new List[String], shift Int) List[Step] {
 
 // The step at `a`, `b`: keep (0) a matching line, else delete (1) or insert (2),
 // whichever keeps the longer common subsequence, preferring deletion.
-fn step_kind(old, new List[String], table List[List[Int]], a, b Int) Int {
+fn step_kind(old, new List[String], table List[List[UInt]], a, b UInt) Int {
 	if a < old.length() and b < new.length() and old[a] == new[b] { return 0 }
 
 	deletes := (
@@ -280,9 +280,9 @@ export fn unified_diff(
 	steps := line_steps(old, new)
 	if not steps.any(step => step.kind != 0) { return "" }
 
-	keep := kept_steps(steps, options.context.max(0))
+	keep := kept_steps(steps, options.context)
 	var out = f"--- {options.old_name}\n+++ {options.new_name}\n"
-	var i = 0
+	var i UInt = 0
 
 	while i < steps.length() {
 		if not keep[i] {
@@ -300,20 +300,22 @@ export fn unified_diff(
 }
 
 // Which steps appear in the output: every change and `context` steps around it.
-fn kept_steps(steps List[Step], context Int) List[Bool] {
+fn kept_steps(steps List[Step], context UInt) List[Bool] {
 	var keep = [false].repeated(steps.length())
 
 	for i in 0..steps.length() {
 		if steps[i].kind == 0 { continue }
 
-		from := (i - context).max(0)
+		var from UInt = 0
+		if i > context { from = i - context }
+
 		to := i + context.min(steps.length() - 1 - i)
 
 		// Windows move right: the first marked position joins the prior window.
-		var j = to
+		var j = to + 1
 
-		while j >= from and not keep[j] {
-			keep.set(j, true)
+		while j > from and not keep[j - 1] {
+			keep.set(j - 1, true)
 			j -= 1
 		}
 	}
@@ -322,9 +324,9 @@ fn kept_steps(steps List[Step], context Int) List[Bool] {
 }
 
 // One hunk: the `@@` header and the lines of `steps[start..end]`.
-fn hunk_text(steps List[Step], start, end Int) String {
-	var old_length = 0
-	var new_length = 0
+fn hunk_text(steps List[Step], start, end UInt) String {
+	var old_length UInt = 0
+	var new_length UInt = 0
 
 	for j in start..end {
 		if steps[j].kind != 2 { old_length += 1 }

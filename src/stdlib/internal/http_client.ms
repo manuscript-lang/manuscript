@@ -54,7 +54,7 @@ extern fn ms_sys_monotonic_ns() Int
 // the deadline.
 export type CurlRequest {
 	method String
-	max_response_bytes Int?
+	max_response_bytes UInt?
 	timeout Duration?
 }
 
@@ -137,7 +137,7 @@ type HopState {
 	method String
 	headers HttpHeaders
 	keep_body Bool
-	followed Int
+	followed UInt
 }
 
 // One answered hop: its transfer, the decoded head, and the header lines that were
@@ -161,18 +161,10 @@ type Redirect {
 	location Bytes
 }
 
-fn nonneg(value Int?) Bool {
-	return value == null or value >= 0
-}
-
 fn client_limits_valid(options HttpClientOptions) Bool {
-	if not nonneg(options.max_redirects) or not nonneg(options.max_idle_connections) {
-		return false
-	}
-
 	mh := options.max_header_bytes
 	it := options.idle_timeout
-	if mh != null and mh <= 0 { return false }
+	if mh != null and mh == 0 { return false }
 
 	return it == null or it.to_nanoseconds() >= 0
 }
@@ -183,9 +175,7 @@ fn duration_ns_or_zero(d Duration?) Int {
 }
 
 fn request_valid(request CurlRequest, fields HttpHeaders) Bool {
-	max := request.max_response_bytes
 	timeout := request.timeout
-	if max != null and max < 0 { return false }
 	if timeout != null and timeout.to_nanoseconds() < 0 { return false }
 
 	return valid_header_name(request.method) and outgoing_headers_valid(fields)
@@ -262,7 +252,7 @@ fn send_hop(client NativeHttpClient, hop HopState, body Bytes, deadline Int?) Se
 // The URL a redirect to `loc` leads to from the current hop, or the error that stops
 // it.
 fn redirect_target(
-	client NativeHttpClient, hop HopState, loc Bytes, max_redirects Int
+	client NativeHttpClient, hop HopState, loc Bytes, max_redirects UInt?
 ) HttpUrl! {
 	target := http_url_resolve(hop.current, loc)
 
@@ -274,7 +264,7 @@ fn redirect_target(
 		))
 	}
 
-	if max_redirects >= 0 and hop.followed >= max_redirects {
+	if max_redirects != null and hop.followed >= max_redirects {
 		return error(Error("redirect limit exceeded", kind: "EIO"))
 	}
 	if http_url_is_https(hop.current) and not http_url_is_https(target) {
@@ -307,7 +297,7 @@ fn follow_redirect(
 	client NativeHttpClient, var hop HopState, first_url HttpUrl, fields HttpHeaders,
 	sent SentHop
 ) Bool! {
-	max_redirects := msstd_curl_client_max_redirects(client)
+	max_redirects := msstd_curl_client_max_redirects(client).to_uint64()
 	if max_redirects == 0 { return ok(false) }
 
 	redirect := redirect_of(sent, hop.method)
@@ -330,7 +320,7 @@ fn follow_redirect(
 }
 
 // The body of a final answer, with the headers handed to the caller.
-fn open_body(move sent SentHop, method String, max_response_bytes Int?) CurlBody! {
+fn open_body(move sent SentHop, method String, max_response_bytes UInt?) CurlBody! {
 	gzip := is_decodes_gzip(sent.plan.add_gzip, method, sent.head.fields)
 	delivered_headers := finish_headers(sent.head.fields, gzip)?
 	meta := HttpResponseMetadata(

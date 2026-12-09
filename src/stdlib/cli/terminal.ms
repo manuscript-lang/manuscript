@@ -277,7 +277,7 @@ fn concat_all(parts List[String]) String {
 
 // A CSI sequence whose final byte `c` is at `j`: a bracketed-paste start, a key, or an
 // unknown sequence to skip.
-fn csi_final(buf List[String], at, j, c Int) Parsed {
+fn csi_final(buf List[String], at, j UInt, c Int) Parsed {
 	params := concat_all(buf.slice(at + 2, j).clone().get_or(List[String]()))
 	if c == 126 and params == "200" { return parsed(4, j + 1 - at) }
 
@@ -435,7 +435,7 @@ fn var TerminalDecoder.take_paste(
 
 // Drops a character of an overlong CSI sequence; the sequence ends at a final byte or
 // any character that is not part of one. Returns where reading resumes.
-fn var TerminalDecoder.skip_discarded(b, i Int) Int {
+fn var TerminalDecoder.skip_discarded(b Int, i UInt) UInt {
 	if b >= 32 and b <= 126 {
 		if b >= 64 { self.discarding = false }
 		return i + 1
@@ -445,16 +445,16 @@ fn var TerminalDecoder.skip_discarded(b, i Int) Int {
 	return i
 }
 
-// Reads the escape sequence at `i`; returns where reading resumes, or -1 when it is
-// incomplete and was kept for the next call.
+// Reads the escape sequence at `i`; returns where reading resumes, or `null` when it
+// is incomplete and was kept for the next call.
 fn var TerminalDecoder.take_escape(
-	buf List[String], i Int, var out List[TerminalEvent]
-) Int {
+	buf List[String], i UInt, var out List[TerminalEvent]
+) UInt? {
 	r := escape_at(buf, i)
 
 	if r.kind == 0 {
 		self.pending = buf.drop(i)
-		return -1
+		return null
 	}
 
 	if r.kind == 3 { self.discarding = true }
@@ -469,10 +469,10 @@ fn var TerminalDecoder.take_escape(
 	return i + r.used
 }
 
-// Handles the character at `i`; returns where reading resumes, or -1 to stop.
+// Handles the character at `i`; returns where reading resumes, or `null` to stop.
 fn var TerminalDecoder.step(
-	buf List[String], i Int, var run List[String], var out List[TerminalEvent]
-) Int {
+	buf List[String], i UInt, var run List[String], var out List[TerminalEvent]
+) UInt? {
 	b := code_of(buf[i])
 	if self.pasting { return self.take_paste(buf, i, out) }
 	if self.discarding { return self.skip_discarded(b, i) }
@@ -502,8 +502,10 @@ fn var TerminalDecoder.decode(text String) List[TerminalEvent] {
 	var i UInt = 0
 
 	while i < buf.length() {
-		i = self.step(buf, i, run, out)
-		if i < 0 { return out }
+		next := self.step(buf, i, run, out)
+		if next == null { return out }
+
+		i = next
 	}
 
 	end_run(run, out)

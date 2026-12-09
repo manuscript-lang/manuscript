@@ -1,4 +1,8 @@
-import count_ones, trailing_zeros from "@std/math/bits.ms"
+import (
+	count_ones, trailing_zeros from "@std/math/bits.ms",
+
+	signed from "@std/internal/count.ms",
+)
 
 /*
 A set of small non-negative integers stored one bit each: 8 bytes per 64 candidates, with O(1) add, remove and contains.

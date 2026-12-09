@@ -12,6 +12,7 @@ import (
 	re_named_capture_pairs,
 	re_split from "@std/internal/regex.ms",
 	re_compile from "@std/internal/regex_compile.ms",
+	NO_POS from "@std/internal/regex_engine.ms",
 	re_replace from "@std/internal/regex_replace.ms",
 )
 

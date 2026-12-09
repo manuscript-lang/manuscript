@@ -13,7 +13,7 @@ import (
 	GlobSeq, decode_chars, parse_sequence from "@std/internal/path_glob_syntax.ms",
 )
 
-MAX_PATTERN_BYTES := 4096
+MAX_PATTERN_BYTES UInt := 4096
 
 type GlobSegment {
 	double_star, leading_dot Bool
@@ -121,7 +121,7 @@ fn step_double_star(parts PathParts, previous Positions, var next Positions) Voi
 }
 
 fn segment_matches(
-	parts PathParts, segment GlobSegment, previous Positions, j Int
+	parts PathParts, segment GlobSegment, previous Positions, j UInt
 ) Bool {
 	if not previous.has(j - 1) { return false }
 	if part_is_dotted(parts, j) and not segment.leading_dot { return false }

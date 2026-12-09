@@ -206,7 +206,7 @@ fn raw_reply_once(var listener Listener, move raw Bytes) Void! {
 // ms: allow_effect std.net.listen
 fn send_raw_and_request(
 	client HttpClient, raw Bytes, method HttpMethod = HttpMethod.Get,
-	req_headers HttpHeaders = headers(), max_bytes Int? = null
+	req_headers HttpHeaders = headers(), max_bytes UInt? = null
 ) StreamingResponse! {
 	var listener = listen("127.0.0.1:0")?
 	url := f"http://{listener.address()}/"

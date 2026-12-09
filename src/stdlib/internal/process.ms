@@ -185,7 +185,7 @@ fn spec_valid(spec CommandSpec) Bool {
 }
 
 export fn msstd_process_command_run(
-	spec CommandSpec, input Bytes, max_output_bytes Int?, timeout Duration?
+	spec CommandSpec, input Bytes, max_output_bytes UInt?, timeout Duration?
 ) CommandOutput! {
 	if not spec_valid(spec) { return einval() }
 
@@ -402,14 +402,14 @@ export fn msstd_process_replace(
 
 // Whether `uv_exepath` filled a buffer of `cap` bytes, as opposed to needing a bigger
 // one.
-fn exe_path_complete(rc CInt, sz CSize, cap Int) Bool {
+fn exe_path_complete(rc CInt, sz CSize, cap UInt) Bool {
 	if msstd_uv_is_err(rc, "ENOBUFS") { return false }
-	return not (rc == 0 and (sz.to_int() or cap) >= cap - 1)
+	return not (rc == 0 and sz >= cap - 1)
 }
 
 // The path of the running executable.
 fn executable_path() String! {
-	var cap = 1024
+	var cap UInt = 1024
 	var sz CSize = 0
 	var buf = c_memory[UInt8](cap)?
 	var rc CInt = 0
@@ -424,7 +424,7 @@ fn executable_path() String! {
 	}
 
 	msstd_uv_fail(rc.to_int(), "executable", "")?
-	return decode_utf8_or_enotsup(buf.to_bytes().slice(0, sz.to_int() or 0)?)
+	return decode_utf8_or_enotsup(buf.to_bytes().slice(0, sz)?)
 }
 
 export fn msstd_process_info() ProcessInfo! {

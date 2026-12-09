@@ -304,14 +304,14 @@ fn tar_size(block Bytes) UInt {
 	return size
 }
 
-// The decimal number in `from` up to `to` of `data`, or -1 when a byte is not a digit
-// or there are more than `limit` + 1 digits.
-fn pax_digits(data Bytes, from, to, limit Int) Int {
-	var value = 0
+// The decimal number in `from` up to `to` of `data`, or `NO_POS` when a byte is not a
+// digit or there are more than `limit` + 1 digits.
+fn pax_digits(data Bytes, from, to, limit UInt) UInt {
+	var value UInt = 0
 
 	for i in from..to {
-		digit := data.get_or(i, 0).to_int()
-		if digit < 48 or digit > 57 or i - from > limit { return -1 }
+		digit := data.get_or(i, 0).to_uint64()
+		if digit < 48 or digit > 57 or i - from > limit { return NO_POS }
 
 		value = value * 10 + digit - 48
 	}
@@ -319,19 +319,19 @@ fn pax_digits(data Bytes, from, to, limit Int) Int {
 	return value
 }
 
-// The size a `key=value` record carries from just after its `space` to `end`, or -1
-// when it is not a valid `size` record.
-fn pax_record_size(data Bytes, space, end Int) Int {
+// The size a `key=value` record carries from just after its `space` to `end`, or
+// `NO_POS` when it is not a valid `size` record.
+fn pax_record_size(data Bytes, space, end UInt) UInt {
 	eq := data.index_of_byte(61, space + 1)
-	if eq == null or eq >= end { return -1 }
-	if data.view(space + 1, eq) != "size".view_bytes() { return -1 }
-	if eq + 1 >= end { return -1 }
+	if eq == null or eq >= end { return NO_POS }
+	if data.view(space + 1, eq) != "size".view_bytes() { return NO_POS }
+	if eq + 1 >= end { return NO_POS }
 
 	return pax_digits(data, eq + 1, end, 14)
 }
 
 // Internal: the decimal `size` among the `length key=value\n` records of a PAX
-// extended header, or -1.
+// extended header, or `NO_POS`.
 fn pax_size(data Bytes) UInt {
 	var found UInt = NO_POS
 	var pos UInt = 0
@@ -341,11 +341,11 @@ fn pax_size(data Bytes) UInt {
 		if space == null { break }
 
 		length := pax_digits(data, pos, space, 9)
-		if length < 0 { return found }
+		if length == NO_POS { return found }
 		if length < 5 or pos + length > data.length() { break }
 
 		value := pax_record_size(data, space, pos + length - 1)
-		if value >= 0 { found = value }
+		if value != NO_POS { found = value }
 		pos += length
 	}
 
@@ -360,7 +360,7 @@ fn tar_is_zero(block Bytes) Bool {
 }
 
 // Whether `value` is over `cap`, when there is one.
-fn over_cap(value Int, cap Int?) Bool {
+fn over_cap(value UInt, cap UInt?) Bool {
 	if cap == null { return false }
 	return value > cap
 }
@@ -373,7 +373,8 @@ fn tar_extension(flag Int) Bool {
 // A tar header as framing needs it: its type flag and data size, and the padded bytes
 // of data that follow.
 type TarHeader {
-	flag, size, padded Int
+	flag Int
+	size, padded UInt
 	extension Bool
 }
 
@@ -395,7 +396,7 @@ type TarEntries {
 
 // Internal: fails with `EOVERFLOW` when a member of `size` data bytes exceeds
 // `max_entry_bytes` or would take the archive past `max_bytes`.
-fn TarEntries.check_size(size Int) Void! {
+fn TarEntries.check_size(size UInt) Void! {
 	if over_cap(size, self.options.max_entry_bytes) {
 		return error(limit_exceeded())
 	}
@@ -410,16 +411,16 @@ fn TarEntries.check_totals() Void! {
 	if over_cap(self.total, self.options.max_bytes) { return error(limit_exceeded()) }
 }
 
-// The header block at `at`, with `override` (a PAX size, or -1) applied to a real
-// member.
-fn TarEntries.header(at, override Int) TarHeader! {
+// The header block at `at`, with `override` (a PAX size, or `NO_POS`) applied to a
+// real member.
+fn TarEntries.header(at, override UInt) TarHeader! {
 	block := self.buffer.slice(at, at + 512)?
 	flag := block.get_or(156, 0).to_int()
 	var size = tar_size(block)
-	if size < 0 { return error(Error("invalid archive", kind: "EBADMSG")) }
+	if size == NO_POS { return error(Error("invalid archive", kind: "EBADMSG")) }
 
 	extension := tar_extension(flag)
-	if not extension and override >= 0 { size = override }
+	if not extension and override != NO_POS { size = override }
 
 	var padded = (size + 511) / 512 * 512
 
@@ -434,8 +435,9 @@ fn TarEntries.header(at, override Int) TarHeader! {
 
 // The length of a final member the input ended inside: whole when its data is complete
 // but its padding is short, as `unpack` accepts it; otherwise 0.
-fn TarEntries.short_member(head TarHeader, at Int, ended Bool) Int {
-	slack := if head.padded > 0 { head.padded - head.size } else { 0 }
+fn TarEntries.short_member(head TarHeader, at UInt, ended Bool) UInt {
+	var slack UInt = 0
+	if head.padded > 0 { slack = head.padded - head.size }
 	if ended and not head.extension and self.buffer.length() >= at - slack {
 		return self.buffer.length()
 	}
@@ -463,7 +465,7 @@ fn TarEntries.member_length(ended Bool) UInt! {
 		if head.flag == 120 {
 			start := at - head.padded
 			found := pax_size(self.buffer.slice(start, start + head.size)?)
-			if found >= 0 { override = found }
+			if found != NO_POS { override = found }
 		}
 	}
 }
@@ -493,7 +495,7 @@ fn var TarEntries.admit(path String, directory Bool) Void! {
 
 // Splits the first `length` bytes off the buffer and unpacks them as one member into
 // `out`.
-fn var TarEntries.take(length Int, var out List[ArchiveEntry]) Void! {
+fn var TarEntries.take(length UInt, var out List[ArchiveEntry]) Void! {
 	var member = self.buffer.slice(0, length)?
 	self.buffer = self.buffer.slice(length, self.buffer.length())?
 

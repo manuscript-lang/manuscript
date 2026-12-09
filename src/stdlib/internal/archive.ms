@@ -147,7 +147,7 @@ fn ArchiveNames.has_conflict() Bool {
 fn member_name(entry ArchiveEntry) Bytes {
 	cbytes := clean_path_bytes(entry.path.to_bytes(), entry.directory)
 	var arch = BytesBuilder()
-	arch.reserve(cbytes.length() + (if entry.directory { 1 } else { 0 }))
+	arch.reserve(cbytes.length() + 1)
 	arch.append_bytes(cbytes)
 	if entry.directory { arch.append(47) }
 	return arch.build()
@@ -158,7 +158,7 @@ fn known_format(format Int) Bool {
 }
 
 // Whether `size` is over `cap`, when there is one.
-fn over_cap(size Int, cap Int?) Bool {
+fn over_cap(size UInt, cap UInt?) Bool {
 	if cap == null { return false }
 	return size > cap
 }
@@ -201,7 +201,7 @@ fn pack_zip(var out BytesBuilder, entries List[ArchiveEntry]) Void! {
 	zip_pack(out, members)?
 }
 
-fn pack_tar(var out BytesBuilder, entries List[ArchiveEntry], max_bytes Int?) Void! {
+fn pack_tar(var out BytesBuilder, entries List[ArchiveEntry], max_bytes UInt?) Void! {
 	for entry in entries {
 		if not tar_write_entry(out, member_name(entry), entry.data, entry.directory) {
 			return error(limit_exceeded())
@@ -212,9 +212,7 @@ fn pack_tar(var out BytesBuilder, entries List[ArchiveEntry], max_bytes Int?) Vo
 	tar_finish(out)
 }
 
-export fn archive_pack(entries List[ArchiveEntry], format Int, max_bytes Int?) Bytes! {
-	if max_bytes != null and max_bytes < 0 { return error(invalid_input()) }
-
+export fn archive_pack(entries List[ArchiveEntry], format Int, max_bytes UInt?) Bytes! {
 	pack_check(entries)?
 	if not known_format(format) { return error(unsupported()) }
 
@@ -232,7 +230,7 @@ export fn archive_pack(entries List[ArchiveEntry], format Int, max_bytes Int?) B
 	return ok(packed)
 }
 
-fn exceeds_u64_bound(size UInt64, limit Int?) Bool {
+fn exceeds_u64_bound(size UInt64, limit UInt?) Bool {
 	if limit == null { return false }
 	return size > limit
 }
@@ -240,32 +238,25 @@ fn exceeds_u64_bound(size UInt64, limit Int?) Bool {
 // The caller's caps on an unpack: entries, bytes per entry, and the bytes still allowed
 // in total.
 type ArchiveLimits {
-	max_entries, max_entry, remaining Int?
+	max_entries, max_entry, remaining UInt?
 }
 
-fn ArchiveLimits.exceeds_entry(size Int) Bool {
+fn ArchiveLimits.exceeds_entry(size UInt) Bool {
 	if self.max_entry == null { return false }
 	return size > (self.max_entry or 0)
 }
 
-fn ArchiveLimits.exceeds_total(size Int) Bool {
+fn ArchiveLimits.exceeds_total(size UInt) Bool {
 	if self.remaining == null { return false }
 	return size > (self.remaining or 0)
 }
 
 // Whether `size` is over the per-entry or the remaining total cap.
-fn ArchiveLimits.exceeds(size Int) Bool {
+fn ArchiveLimits.exceeds(size UInt) Bool {
 	return self.exceeds_entry(size) or self.exceeds_total(size)
 }
 
-fn ArchiveLimits.is_valid() Bool {
-	if self.max_entries != null and (self.max_entries or 0) < 0 { return false }
-	if self.max_entry != null and (self.max_entry or 0) < 0 { return false }
-
-	return self.remaining == null or (self.remaining or 0) >= 0
-}
-
-fn var ArchiveLimits.spend(size Int) Void {
+fn var ArchiveLimits.spend(size UInt) Void {
 	if self.remaining != null { self.remaining = (self.remaining or 0) - size }
 }
 
@@ -392,7 +383,6 @@ export fn archive_unpack(
 	limits := ArchiveLimits(
 		max_entries: max_entries, max_entry: max_entry_bytes, remaining: max_total_bytes
 	)
-	if not limits.is_valid() { return error(invalid_input()) }
 	if not known_format(format) { return error(unsupported()) }
 
 	var state = Unpacked(

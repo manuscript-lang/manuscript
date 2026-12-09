@@ -5,6 +5,7 @@ import (
 	CInt, CSize, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
 	HashAlgorithm from "@std/crypto/crypto.ms",
 
+	count_of from "@std/internal/c_int.ms",
 	EvpMd,
 	alg_index,
 	crypto_auth_failed,
@@ -139,7 +140,7 @@ export fn crypto_rsa_encrypt(
 	key := rsa_public(public_key)
 	if key == null { return error(crypto_invalid_input()) }
 
-	max_out := EVP_PKEY_get_size(key).to_int()
+	max_out := count_of(EVP_PKEY_get_size(key).to_int())
 	ctx := oaep_ctx(key, md, true)
 	buf := if max_out > 0 { malloc(to_csize(max_out)) } else { null }
 
@@ -164,7 +165,7 @@ export fn crypto_rsa_encrypt(
 		return error(crypto_invalid_input())
 	}
 
-	out := crypto_bytes_from(buf, n.to_int() or 0)
+	out := crypto_bytes_from(buf, n)
 	free(buf)
 	return ok(out)
 }
@@ -178,7 +179,7 @@ export fn crypto_rsa_decrypt(
 	key := rsa_private(private_key)
 	if key == null { return error(crypto_invalid_input()) }
 
-	max_out := EVP_PKEY_get_size(key).to_int()
+	max_out := count_of(EVP_PKEY_get_size(key).to_int())
 	ctx := oaep_ctx(key, md, false)
 	buf := if max_out > 0 { malloc(to_csize(max_out)) } else { null }
 
@@ -205,7 +206,7 @@ export fn crypto_rsa_decrypt(
 		return error(crypto_auth_failed())
 	}
 
-	out := crypto_bytes_from(buf, n.to_int() or 0)
+	out := crypto_bytes_from(buf, n)
 	OPENSSL_cleanse(buf, n)
 	free(buf)
 	return ok(out)
@@ -285,8 +286,8 @@ fn rsa_configure(ctx Ptr[EvpPkeyCtx], md Ptr[EvpMd], pss Bool) Bool {
 
 // The RSA signature of `digest` under `key`, which stays the caller's.
 fn rsa_sign_digest(key Ptr[EvpPkey], md Ptr[EvpMd], digest Bytes, pss Bool) Bytes! {
-	max_sig := EVP_PKEY_get_size(key).to_int()
-	if max_sig <= 0 { return error(crypto_invalid_input()) }
+	max_sig := count_of(EVP_PKEY_get_size(key).to_int())
+	if max_sig == 0 { return error(crypto_invalid_input()) }
 
 	sig_buf := malloc(to_csize(max_sig))
 	ctx := EVP_PKEY_CTX_new(key, null)
@@ -312,7 +313,7 @@ fn rsa_sign_digest(key Ptr[EvpPkey], md Ptr[EvpMd], digest Bytes, pss Bool) Byte
 		return error(crypto_invalid_input())
 	}
 
-	out := crypto_bytes_from(sig_buf, sn.to_int() or 0)
+	out := crypto_bytes_from(sig_buf, sn)
 	free(sig_buf)
 	return ok(out)
 }

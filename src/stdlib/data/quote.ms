@@ -42,7 +42,7 @@ fn may_need_escape(bytes Bytes, i UInt, escape_c1, html_safe Bool) Bool {
 
 // Whether the bytes at `i` are the lead and a continuation of a C1 control (U+0080 to
 // U+009F).
-fn starts_c1(bytes Bytes, i Int) Bool {
+fn starts_c1(bytes Bytes, i UInt) Bool {
 	if bytes.get(i).to_int() != 0xC2 or i + 1 >= bytes.length() { return false }
 
 	next := bytes.get(i + 1).to_int()

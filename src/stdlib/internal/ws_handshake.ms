@@ -314,7 +314,7 @@ fn add_caller_values(
 
 // Sorts the fields by name, bytewise and stable.
 fn sort_fields(var pairs List[SendField]) Void {
-	var i = 1
+	var i UInt = 1
 
 	while i < pairs.length() {
 		moved := pairs[i].clone()
@@ -369,9 +369,9 @@ fn bad_head() ParsedHead {
 	return ParsedHead(kind: 2, status: 0, fields: headers(), used: 0)
 }
 
-fn find_crlf(buf Bytes, start Int) Int? {
+fn find_crlf(buf Bytes, start UInt) UInt? {
 	n := buf.length()
-	var i = start
+	var i UInt = start
 
 	while i + 1 < n {
 		if buf.get(i).to_int() == 13 and buf.get(i + 1).to_int() == 10 { return i }
@@ -425,14 +425,14 @@ fn parse_header_line(line Bytes, var parsed HttpHeaders) Bool {
 }
 
 // The state of a head that has not ended yet: kind 2 once it exceeds `limit`.
-fn unfinished_head(buf Bytes, limit Int) ParsedHead {
+fn unfinished_head(buf Bytes, limit UInt) ParsedHead {
 	return ParsedHead(
 		kind: if buf.length() > limit { 2 } else { 0 }, status: 0, fields: headers(),
 		used: 0
 	)
 }
 
-export fn ws_parse_response_head(buf Bytes, limit Int) ParsedHead {
+export fn ws_parse_response_head(buf Bytes, limit UInt) ParsedHead {
 	first_crlf := find_crlf(buf, 0)
 	if first_crlf == null { return unfinished_head(buf, limit) }
 

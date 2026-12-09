@@ -48,7 +48,7 @@ export enum TomlValue {
 
 // Limits for `parse` on input bytes, nesting depth and parsed values. A field set to
 // null adds no limit. The defaults, depth 10,000 and 1,000,000 values, guard against
-// deeply nested or very large documents. A negative limit returns `EINVAL`.
+// deeply nested or very large documents.
 export type TomlOptions {
 	// Maximum UTF-8 input bytes before CRLF normalization; null adds no budget.
 	max_bytes UInt? = null
@@ -62,8 +62,8 @@ export type TomlOptions {
 
 // Counts the values of the finished document against the limits.
 type Budget {
-	values Int
-	max_depth, max_values Int?
+	values UInt
+	max_depth, max_values UInt?
 }
 
 fn within(value UInt, limit UInt?) Bool {
@@ -88,7 +88,7 @@ fn scalar_value(value Scalar) TomlValue {
 }
 
 fn table_value(
-	doc Document, id, depth Int, var budget Budget
+	doc Document, id, depth UInt, var budget Budget
 ) Result[TomlValue, Error] {
 	var entries = Map[String, TomlValue]()
 	for entry in doc.entries[id] {
@@ -100,7 +100,7 @@ fn table_value(
 }
 
 fn array_value(
-	doc Document, values List[Node], depth Int, var budget Budget
+	doc Document, values List[Node], depth UInt, var budget Budget
 ) Result[TomlValue, Error] {
 	var result List[TomlValue] = []
 	for value in values { result.append(materialize(doc, value, (depth + 1), budget)?) }
@@ -108,7 +108,7 @@ fn array_value(
 }
 
 fn table_array_value(
-	doc Document, slot, depth Int, var budget Budget
+	doc Document, slot, depth UInt, var budget Budget
 ) Result[TomlValue, Error] {
 	var result List[TomlValue] = []
 	for id in doc.arrays[slot] {
@@ -117,7 +117,7 @@ fn table_array_value(
 	return ok(TomlValue.ArrayValue(result))
 }
 
-fn materialize(doc Document, node Node, depth Int, var budget Budget) TomlValue! {
+fn materialize(doc Document, node Node, depth UInt, var budget Budget) TomlValue! {
 	if not within(depth, budget.max_depth) { return error(limit_exceeded()) }
 
 	budget.values += 1
@@ -133,20 +133,10 @@ fn materialize(doc Document, node Node, depth Int, var budget Budget) TomlValue!
 	}
 }
 
-fn check_options(options TomlOptions) Void! {
-	for limit in [options.max_bytes, options.max_depth, options.max_values] {
-		value := limit
-		if value != null {
-			if value < 0 { return error(Error("invalid TOML input", kind: "EINVAL")) }
-		}
-	}
-}
-
 // Parses a TOML document into a `TableValue`, which is empty for an empty document.
 // Invalid TOML returns an `Error` with kind `EBADMSG` that reports the source line and
 // column. A limit in `options` that the document exceeds returns `EOVERFLOW`.
 export fn parse(text String, options TomlOptions = TomlOptions()) TomlValue! {
-	check_options(options)?
 	if not within(text.length(), options.max_bytes) {
 		return error(limit_exceeded())
 	}

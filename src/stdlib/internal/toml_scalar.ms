@@ -124,8 +124,7 @@ fn zoned_time_valid(rest String) Bool {
 	}
 	if not rest.contains("+") and not rest.contains("-") { return time_valid(rest) }
 
-	var index = rest.index_of("+") or (-1)
-	if index < 0 { index = rest.index_of("-") or (-1) }
+	index := rest.index_of("+") or rest.index_of("-") or 0
 	if not zone_valid(rest.slice(index + 1, rest.length())) { return false }
 
 	return time_valid(rest.slice(0, index))
@@ -164,7 +163,7 @@ fn alphabet_of(radix Int) String {
 }
 
 // A prefixed integer such as `0xFF`; `clean` has no sign, which these may not carry.
-fn prefixed_int(lex Lexer, clean String, signed Bool, at Int) Scalar! {
+fn prefixed_int(lex Lexer, clean String, signed Bool, at UInt) Scalar! {
 	radix := radix_of(clean)
 	body := clean.slice(2, clean.length())
 	if signed or not digits(body, alphabet_of(radix)) {
@@ -177,7 +176,7 @@ fn prefixed_int(lex Lexer, clean String, signed Bool, at Int) Scalar! {
 	return error(invalid_at(lex, at, "integer out of range"))
 }
 
-fn check_exponent(lex Lexer, exponent String, at Int) Void! {
+fn check_exponent(lex Lexer, exponent String, at UInt) Void! {
 	var digits_text = exponent.clone()
 	if digits_text.starts_with("+") or digits_text.starts_with("-") {
 		digits_text = digits_text.slice(1, digits_text.length())
@@ -187,7 +186,7 @@ fn check_exponent(lex Lexer, exponent String, at Int) Void! {
 	}
 }
 
-fn check_mantissa(lex Lexer, mantissa String, at Int) Void! {
+fn check_mantissa(lex Lexer, mantissa String, at UInt) Void! {
 	fraction := mantissa.split(".")
 	if fraction.length() > 2 or not decimal_part(fraction.first().clone() or "") {
 		return error(invalid_at(lex, at, "invalid float"))
@@ -198,7 +197,7 @@ fn check_mantissa(lex Lexer, mantissa String, at Int) Void! {
 }
 
 // Checks the shape of a float token that is not `inf` or `nan`.
-fn check_float(lex Lexer, clean String, at Int) Void! {
+fn check_float(lex Lexer, clean String, at UInt) Void! {
 	parts := clean.lower().split("e")
 	if parts.length() > 2 { return error(invalid_at(lex, at, "invalid float")) }
 
@@ -206,7 +205,7 @@ fn check_float(lex Lexer, clean String, at Int) Void! {
 	return check_mantissa(lex, parts.first().clone() or "", at)
 }
 
-fn float_scalar(lex Lexer, text, clean String, at Int) Scalar! {
+fn float_scalar(lex Lexer, text, clean String, at UInt) Scalar! {
 	if clean == "inf" {
 		var infinity = -log(0.0)
 		if text.starts_with("-") { infinity = -infinity }
@@ -238,7 +237,7 @@ fn number_start(clean String) Bool {
 	return first >= 48 and first <= 57
 }
 
-fn decimal_int(lex Lexer, text, clean String, at Int) Scalar! {
+fn decimal_int(lex Lexer, text, clean String, at UInt) Scalar! {
 	if not decimal_part(clean) { return error(invalid_at(lex, at, "invalid value")) }
 	if value := parse_int(text.replace("_", ""), 10) {
 		return ok(Scalar.IntScalar(value))
@@ -248,7 +247,7 @@ fn decimal_int(lex Lexer, text, clean String, at Int) Scalar! {
 }
 
 // Classifies a bare token. Errors are reported at byte offset `at`.
-export fn classify(lex Lexer, text String, at Int) Scalar! {
+export fn classify(lex Lexer, text String, at UInt) Scalar! {
 	if text == "true" { return ok(Scalar.BoolScalar(true)) }
 	if text == "false" { return ok(Scalar.BoolScalar(false)) }
 	if datetime_valid(text) { return ok(Scalar.DateScalar(text.clone())) }

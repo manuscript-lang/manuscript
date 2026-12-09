@@ -295,7 +295,7 @@ fn Image.convert(target ColorMode) Image {
 
 // Appends the pixel of the scaled image at (`x`, `y`) of `width` by `height` that is
 // nearest in this image.
-fn Image.resample_nearest(x, y, width, height Int, var out List[UInt8]) Void {
+fn Image.resample_nearest(x, y, width, height UInt, var out List[UInt8]) Void {
 	n := self.mode.channels()
 	sx := x * self.width / width
 	sy := y * self.height / height
@@ -306,29 +306,36 @@ fn Image.resample_nearest(x, y, width, height Int, var out List[UInt8]) Void {
 }
 
 // The channel `c` of the pixel at column `x`, row `y` of this image.
-fn Image.channel_at(x, y, c Int) Int {
-	return self.pixels[(y * self.width + x) * self.mode.channels() + c].to_int()
+fn Image.channel_at(x, y, c UInt) UInt {
+	return self.pixels[(y * self.width + x) * self.mode.channels() + c].to_uint64()
 }
 
 // Appends the pixel of the scaled image at (`x`, `y`) of `width` by `height`, blended
 // from the four nearest source pixels.
-fn Image.resample_bilinear(x, y, width, height Int, var out List[UInt8]) Void {
+fn Image.resample_bilinear(x, y, width, height UInt, var out List[UInt8]) Void {
 	// Sample centers, in 1/256ths, clamped to the source.
-	fx := max_of(0, ((2 * x + 1) * self.width * 128) / width - 128)
-	fy := max_of(0, ((2 * y + 1) * self.height * 128) / height - 128)
-	x0 := min_of(fx / 256, self.width - 1)
-	y0 := min_of(fy / 256, self.height - 1)
-	x1 := min_of(x0 + 1, self.width - 1)
-	y1 := min_of(y0 + 1, self.height - 1)
-	wx := if x0 == x1 { 0 } else { fx % 256 }
-	wy := if y0 == y1 { 0 } else { fy % 256 }
+	center_x := ((2 * x + 1) * self.width * 128) / width
+	center_y := ((2 * y + 1) * self.height * 128) / height
+	var fx UInt = 0
+	var fy UInt = 0
+	if center_x > 128 { fx = center_x - 128 }
+	if center_y > 128 { fy = center_y - 128 }
+
+	x0 := (fx / 256).min(self.width - 1)
+	y0 := (fy / 256).min(self.height - 1)
+	x1 := (x0 + 1).min(self.width - 1)
+	y1 := (y0 + 1).min(self.height - 1)
+	var wx UInt = 0
+	var wy UInt = 0
+	if x0 != x1 { wx = fx % 256 }
+	if y0 != y1 { wy = fy % 256 }
 
 	for c in 0..self.mode.channels() {
 		top := self.channel_at(x0, y0, c) * (256 - wx) + self.channel_at(x1, y0, c) * wx
 		bottom := (
 			self.channel_at(x0, y1, c) * (256 - wx) + self.channel_at(x1, y1, c) * wx
 		)
-		out.append(byte((top * (256 - wy) + bottom * wy + 32768) / 65536))
+		out.append(byte_up((top * (256 - wy) + bottom * wy + 32768) / 65536))
 	}
 }
 

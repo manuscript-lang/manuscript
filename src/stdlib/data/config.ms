@@ -143,12 +143,14 @@ fn quote_for(lead Int) String? {
 // A quoted value and the index of the line after its closing quote.
 type Quoted {
 	value String
-	next Int
+	next UInt
 }
 
 // Reads a quoted value that opens on `number` and may span lines. Only the newest line
 // is searched for the closing quote, so a long value stays linear.
-fn read_quoted(lines List[String], start Int, value, quote String, number Int) Quoted! {
+fn read_quoted(
+	lines List[String], start UInt, value, quote String, number UInt
+) Quoted! {
 	var index = start
 	var parts = [value.view(1, value.length()).clone()]
 	var closing = parts[0].index_of(quote)
@@ -174,7 +176,7 @@ fn read_quoted(lines List[String], start Int, value, quote String, number Int) Q
 	return ok(Quoted(value: body.view(0, end).clone(), next: index))
 }
 
-fn section_name(entry String, number Int) String! {
+fn section_name(entry String, number UInt) String! {
 	if not entry.ends_with("]") {
 		return error(config_error(number, "unterminated section header"))
 	}
@@ -185,7 +187,7 @@ type IniPair {
 	key, value String
 }
 
-fn ini_pair(entry String, number Int) IniPair! {
+fn ini_pair(entry String, number UInt) IniPair! {
 	split := first_assignment(entry)
 	if split == null { return error(config_error(number, "expected key = value")) }
 
@@ -197,7 +199,7 @@ fn ini_pair(entry String, number Int) IniPair! {
 	))
 }
 
-fn first_assignment(entry String) Int? {
+fn first_assignment(entry String) UInt? {
 	eq := entry.index_of("=")
 	colon := entry.index_of(":")
 	if eq == null { return colon }

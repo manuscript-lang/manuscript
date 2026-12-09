@@ -540,7 +540,7 @@ fn radix_prefix(raw Bytes, at, n UInt) Int {
 }
 
 // Returns 1 when `raw` starts with a `+` or `-` sign, else 0.
-fn sign_width(raw Bytes) Int {
+fn sign_width(raw Bytes) UInt {
 	if raw.length() == 0 { return 0 }
 
 	first := raw[0].to_int()
@@ -549,7 +549,7 @@ fn sign_width(raw Bytes) Int {
 	return 0
 }
 
-fn digits_below(raw Bytes, from, base Int) Bool {
+fn digits_below(raw Bytes, from UInt, base Int) Bool {
 	var at = from
 
 	while at < raw.length() {
@@ -574,7 +574,7 @@ fn radix_for(radix, prefixed Int) Int {
 
 // Accumulates the digits as a negative value, which holds every Int including
 // min_int, and reports ERANGE past the limit for the sign.
-fn accumulate_negative(raw Bytes, from, base Int, neg Bool) Int! {
+fn accumulate_negative(raw Bytes, from UInt, base Int, neg Bool) Int! {
 	limit := if neg { min_int } else { -max_int }
 	cutoff := limit / base
 	cutlim := -(limit % base)

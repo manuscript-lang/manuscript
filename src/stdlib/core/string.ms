@@ -221,21 +221,21 @@ fn String.fields_by(is_separator fn(String) Bool) List[String] {
 // The runs of ASCII `text` between separators.
 fn ascii_fields(text String, is_separator fn(String) Bool) List[String] {
 	var out = List[String]()
-	var start = -1
-	var i = 0
+	var start UInt? = null
+	var i UInt = 0
 
 	for c in text.chars() {
 		if not is_separator(c) {
-			if start < 0 { start = i }
-		} else if start >= 0 {
-			out.append(text.view(start, i).clone())
-			start = -1
+			if start == null { start = i }
+		} else if start != null {
+			out.append(text.view(start or 0, i).clone())
+			start = null
 		}
 
 		i += 1
 	}
 
-	if start >= 0 { out.append(text.view(start, i).clone()) }
+	if start != null { out.append(text.view(start or 0, i).clone()) }
 	return out
 }
 
@@ -250,7 +250,7 @@ fn String.equal_fold(other String) Bool {
 	left := self.view_bytes()
 	right := other.view_bytes()
 	shared := left.length().min(right.length())
-	var at = 0
+	var at UInt = 0
 
 	while at < shared {
 		a := left.get(at)
@@ -364,7 +364,7 @@ fn title_ascii(text String, bytes Bytes) String {
 		if word and not in_word and is_ascii_letter(b) {
 			out += lowered.view(copied, i)
 
-			letter := if b <= 90 { b.to_int() - 65 } else { b.to_int() - 97 }
+			letter := if b <= 90 { b.to_uint64() - 65 } else { b.to_uint64() - 97 }
 			out += "ABCDEFGHIJKLMNOPQRSTUVWXYZ".view(letter, letter + 1)
 			copied = i + 1
 		}
@@ -537,8 +537,8 @@ fn String.replace_each(pairs Map[String, String]) String {
 	var out = ""
 	out.reserve(n)
 
-	var copied = 0
-	var i = 0
+	var copied UInt = 0
+	var i UInt = 0
 
 	while i < n {
 		at := nearest_key(bytes, keys, nexts, i)
@@ -547,7 +547,6 @@ fn String.replace_each(pairs Map[String, String]) String {
 		i = at
 
 		hit := matching_key(bytes, keys, nexts, i)
-
 		matched := hit or n
 
 		if hit == null {
@@ -566,20 +565,22 @@ fn String.replace_each(pairs Map[String, String]) String {
 }
 
 // The next offset at or after `i` where some key's first byte occurs, or the length.
-fn nearest_key(bytes Bytes, keys List[Bytes], var nexts List[Int], i Int) Int {
+fn nearest_key(bytes Bytes, keys List[Bytes], var nexts List[UInt], i UInt) UInt {
 	n := bytes.length()
 	var at = n
 
 	for j in 0..keys.length() {
-		if nexts[j] < i { nexts[j] = bytes.index_of_byte(keys[j].get(0), i) or n }
+		if nexts[j] < i or nexts[j] == NOT_LOCATED {
+			nexts[j] = bytes.index_of_byte(keys[j].get(0), i) or n
+		}
 		if nexts[j] < at { at = nexts[j] }
 	}
 
 	return at
 }
 
-// The earliest key in map order that matches at `i`, or -1.
-fn matching_key(bytes Bytes, keys List[Bytes], nexts List[Int], i Int) Int {
+// The earliest key in map order that matches at `i`, or null.
+fn matching_key(bytes Bytes, keys List[Bytes], nexts List[UInt], i UInt) UInt? {
 	for j in 0..keys.length() {
 		if nexts[j] != i { continue }
 
@@ -587,7 +588,7 @@ fn matching_key(bytes Bytes, keys List[Bytes], nexts List[Int], i Int) Int {
 		if end <= bytes.length() and bytes.view(i, end) == keys[j] { return j }
 	}
 
-	return -1
+	return null
 }
 
 fn is_word_scalar(c String) Bool {

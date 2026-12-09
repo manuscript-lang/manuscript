@@ -210,7 +210,7 @@ export type H2Head {
 	status Int
 	content_type, date String
 	has_content_len Bool
-	content_len Int
+	content_len UInt
 	nosniff, has_body Bool
 }
 
@@ -224,11 +224,11 @@ fn add_field(var fields H2Fields, name String, move value Bytes) Void {
 	fields.values.append(value)
 }
 
-fn add_group(var fields H2Fields, hold hdrs HeaderStore, hold bv Bytes, g Int) Void {
+fn add_group(var fields H2Fields, hold hdrs HeaderStore, hold bv Bytes, g UInt) Void {
 	gb := g * 4
 	lname := lower_bytes_copy(bv, hdrs.groups[gb], hdrs.groups[gb + 1])
 	vfirst := hdrs.groups[gb + 2]
-	var v = 0
+	var v UInt = 0
 
 	while v < hdrs.groups[gb + 3] {
 		vi := (vfirst + v) * 2
@@ -253,7 +253,7 @@ fn head_fields(hold hdrs HeaderStore, head H2Head) H2Fields {
 	}
 
 	bv := hdrs.blob.view(0, hdrs.blob.length())
-	var g = 0
+	var g UInt = 0
 
 	while g < hdrs.groups.length() / 4 {
 		add_group(fields, hdrs, bv, g)
@@ -272,7 +272,7 @@ fn head_fields(hold hdrs HeaderStore, head H2Head) H2Fields {
 
 // Points each nghttp2 name and value at the field bytes; empty ones point at `dummy`.
 fn fill_nva(var nva CMemory[NgNv], hold fields H2Fields, dummy ConstPtr[UInt8]) Void {
-	var j = 0
+	var j UInt = 0
 
 	while j < fields.names.length() {
 		nlen := fields.names[j].length()
