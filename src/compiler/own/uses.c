@@ -210,7 +210,7 @@ static void visit_call(Uses *pass, const MsExpr *call) {
     const MsCallArg *arg = fact == NULL ? NULL : ms_own_call_arg_for(fact, value, &arg_idx);
     if (constructor && stored_param(pass, value)) set_use(pass, value->id, MS_USE_MOVE);
     if (arg != NULL && ms_own_look_field(pass->program, fact, arg_idx)) continue;
-    if (constructor || (arg != NULL && ((arg->flags & MS_PARAM_MOVE) != 0 || ms_own_call_takes(pass->program, fact, arg_idx)))) {
+    if (constructor || (arg != NULL && (arg->flags & MS_PARAM_MOVE) != 0)) {
       mark_move(pass, value);
     }
   }
@@ -525,16 +525,12 @@ static void prep_first_expr(void *ctx, const MsExpr *expr) {
   prep_expr(ctx, expr);
 }
 
-/* Whether `expr` reads what the escape pass decided after the first run: a method value that escapes, or a call
- * that hands a callback to a parameter the callee holds. A callable with neither is marked the same as before. */
+/* Whether `expr` reads what the escape pass decided after the first run: a method value that escapes, which takes
+ * its receiver with it. A callable with none is marked the same as before. */
 static void note_escape_input(void *ctx, const MsExpr *expr) {
   Uses *pass = ctx;
-  if (expr->kind == MS_E_MEMBER) {
-    pass->dirty = pass->dirty || (ms_facts_use(pass->facts, expr->id) == MS_USE_MOVE && ms_own_is_method_value(pass->facts, expr));
-    return;
-  }
-  const MsCall *fact = ms_facts_call(pass->facts, expr->id);
-  for (uint32_t i = 0; !pass->dirty && fact != NULL && i < fact->arg_count; i++) pass->dirty = ms_own_call_takes(pass->program, fact, i);
+  pass->dirty = pass->dirty || (expr->kind == MS_E_MEMBER && ms_facts_use(pass->facts, expr->id) == MS_USE_MOVE &&
+                                ms_own_is_method_value(pass->facts, expr));
 }
 
 static bool consume_enter_stmt(void *ctx, const MsStmt *stmt) {

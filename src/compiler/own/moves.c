@@ -3,7 +3,7 @@
 #include "base/sort.h"
 #include "compiler/own/own_internal.h"
 enum {
-  BF_VAR = 1u << 0, BF_READ = 1u << 1, BF_MOVING = 1u << 2, BF_TAKING = 1u << 3,
+  BF_VAR = 1u << 0, BF_READ = 1u << 1, BF_MOVING = 1u << 2,
   BF_PLAINPARAM = 1u << 4, BF_VARPARAM = 1u << 5, BF_BORROWED = 1u << 6, BF_PART = 1u << 7, BF_OWNER = 1u << 8,
 };
 
@@ -23,7 +23,6 @@ typedef struct Moves {
   MsBindIdList touched, outer, marks;
   uint32_t assigning, depth;
   bool ref_result, hold_result, instance, found;
-  uint64_t taken;
   const MsTy *subst_vars, *subst_args;
   uint32_t nsubst;
   MsPos at;
@@ -345,7 +344,7 @@ static bool owner_at_last_use(Moves *pass, const MsExpr *name, bool allow_var) {
   const MsRef *ref = ms_facts_ref(pass->facts, name->id);
   const MsUseLive *use = ms_live_map_get(&pass->live->uses, ms_live_key(name->id, binding));
   const bool owner = ref != NULL && (ref->kind == MS_REF_PARAM
-                                         ? flag_has(pass, binding, BF_MOVING | BF_TAKING)
+                                         ? flag_has(pass, binding, BF_MOVING)
                                          : ref->kind == MS_REF_LOCAL &&
                                                flag_has(pass, binding, (uint16_t)(BF_OWNER | (allow_var ? BF_VAR : 0))));
   return owner && use != NULL && use->last && !use->stored;
@@ -438,7 +437,7 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
                       call_borrows_place(pass, expr->u.match.scrutinee, false) ||
                       (ms_own_is_name(subject) && ms_bind_of(pass->facts, subject->id, &binding) &&
                        (flag_has(pass, binding, BF_BORROWED) ||
-                        (flag_has(pass, binding, BF_PLAINPARAM | BF_VARPARAM) && !flag_has(pass, binding, BF_TAKING)))));
+                        flag_has(pass, binding, BF_PLAINPARAM | BF_VARPARAM))));
   const bool owns = !views && subject != NULL && subject == expr->u.match.scrutinee && mark_last_use(pass, subject);
   for (uint32_t arm = 0; (views || owns) && arm < expr->u.match.arms.len; arm++) {
     for (uint32_t at = 0; at < expr->u.match.arms.ptr[arm]->bindings.len; at++) {
@@ -532,7 +531,7 @@ static void note_var_borrow(Moves *pass, const MsStmt *stmt) {
       !ms_own_is_move_ty(pass->classes, ty) || ms_ty_kind(&pass->program->types, ty) == MS_TY_FUNCTION) {
     return;
   }
-  if (ms_own_is_name(value) && (flag_has(pass, binding, BF_TAKING) || ms_ty_has_variable(&pass->program->types, ty) ||
+  if (ms_own_is_name(value) && (ms_ty_has_variable(&pass->program->types, ty) ||
                                 !ms_class_holds_memory(pass->classes, ty))) {
     return;
   }
@@ -639,12 +638,10 @@ static void release(Moves *pass, bool drop) {
 static void check_callable(void *ctx, const MsOwnCallable *c) {
   Moves *pass = ctx;
   if (c->body.len == 0) { release(pass, false); return; }
-  pass->taken = c->func != NULL ? ms_own_held_params(pass->program, pass->module, c->node, c->method != NULL) : 0;
   pass->ref_result = c->func != NULL && ms_own_result_is_borrowed(pass->program, pass->module, c->node);
   pass->hold_result = c->func != NULL && ms_own_result_borrow_mask(pass->program, pass->module, c->node) != 0;
   if (c->method != NULL && c->method->consuming) flag_set(pass, c->node, BF_MOVING);
   for (uint32_t i = 0; i < c->params.len; i++) {
-    if (!c->params.ptr[i]->moving && ms_own_bit(pass->taken, i)) flag_set(pass, c->params.ptr[i]->id, BF_TAKING);
     flag_set(pass, c->params.ptr[i]->id,
              c->params.ptr[i]->moving ? BF_MOVING : (c->params.ptr[i]->is_mutable ? BF_VARPARAM : BF_PLAINPARAM));
   }
