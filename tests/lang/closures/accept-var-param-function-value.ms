@@ -13,7 +13,7 @@ fn child(var c Ch) Int {
 fn run(entry fn(var Ch) Int) Int {
 	var c = Ch(buf: [])
 	n := entry(c) + entry(c)
-	return n + c.buf.length()
+	return n + (c.buf.length().to_int() or 0)
 }
 
 export fn main() Int {

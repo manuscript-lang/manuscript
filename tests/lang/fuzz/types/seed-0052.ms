@@ -6,10 +6,10 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -18,8 +18,7 @@ fn gcd(a Int, b Int) Int {
 
 export fn main() Int {
 	f1 := (
-		((6.0e11 + 745.381) * (4.0e-7 * 821.25))
-		+ ((0.0 + 4.0e10) * (331.787 + 0.0))
+		((6.0e11 + 745.381) * (4.0e-7 * 821.25)) + ((0.0 + 4.0e10) * (331.787 + 0.0))
 	)
 	say(f"f1 = {f1}")
 	say(f"gcd(1122, 4728) = {gcd(1122, 4728)}")
@@ -35,4 +34,4 @@ export fn main() Int {
 	say(f"f4 = {f4}")
 	return 0
 }
-// expect-error: MS3001 33:16 expected Int, found String (in the initializer of 'bad')
+// expect-error: MS3001 32:16 expected Int, found String (in the initializer of 'bad')

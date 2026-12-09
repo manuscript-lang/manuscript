@@ -49,7 +49,7 @@ test "Base64 encodes every byte and empty views" {
 	expect_equal(base64_decode(base64_encode(data, true), true)?, data)?
 }
 
-fn padded_input(length Int) Bytes {
+fn padded_input(length UInt) Bytes {
 	var out = BytesBuilder()
 	out.append(42)
 
@@ -63,10 +63,12 @@ fn padded_input(length Int) Bytes {
 }
 
 test "Base64 preserves tails across small and batch boundaries" {
-	for length in [
+	length_list List[UInt] := [
 		31, 32, 33, 34, 35, 12285, 12286, 12287, 12288, 12289, 12290, 12291, 24573,
 		24574, 24575, 24576, 24577, 24578, 24579
-	] {
+	]
+
+	for length in length_list {
 		data := padded_input(length)
 		expect_equal(data.length(), length)?
 
@@ -93,8 +95,9 @@ test "Base64 padding and alphabets preserve nested views" {
 	url := ["", "-w==", "-_8=", "-_8A"]
 	raw := ["", "+w", "+/8", "+/8A"]
 	url_raw := ["", "-w", "-_8", "-_8A"]
+	length_end UInt := 4
 
-	for length in 0..4 {
+	for length in 0..length_end {
 		part := data.view(0, length)
 		expect_equal(base64_encode(part), standard[length])?
 		expect_equal(base64_encode(part, true), url[length])?

@@ -167,7 +167,7 @@ fn scan_tree(repo String) List[Candidate] {
 // The ```manuscript fences of one Markdown file as candidates.
 fn fences_of(relative, stem, text String) List[Candidate] {
 	var found = List[Candidate]()
-	var start = 0
+	var start UInt = 0
 	var body = List[String]()
 	var inside = false
 
@@ -257,7 +257,7 @@ fn verdict_of(report JsonValue) Verdict {
 	return verdict
 }
 
-fn check_candidate(ms, scratch String, index Int, candidate Candidate) Verdict {
+fn check_candidate(ms, scratch String, index UInt, candidate Candidate) Verdict {
 	work := f"{scratch}/c{index}"
 	void remove(work, recursive: true)
 
@@ -286,7 +286,7 @@ fn check_candidate(ms, scratch String, index Int, candidate Candidate) Verdict {
 	return verdict_of(report)
 }
 
-fn check_chunk(ms, scratch String, base Int, chunk List[Candidate]) List[Verdict] {
+fn check_chunk(ms, scratch String, base UInt, chunk List[Candidate]) List[Verdict] {
 	verdicts := (0..chunk.length()).map(
 		offset => check_candidate(ms, scratch, base + offset, chunk[offset])
 	)
@@ -325,7 +325,7 @@ fn header(origin, phase, text String, extra List[String]) Meta {
 
 fn strip_headers(source String) String {
 	var lines = source.split("\n")
-	var skipped_lines = 0
+	var skipped_lines UInt = 0
 	while (
 		skipped_lines < lines.length()
 		and lines[skipped_lines].starts_with("// conform:")
@@ -444,10 +444,10 @@ fn unique_candidates(candidates List[Candidate]) List[Candidate] {
 }
 
 // The verdict of each candidate, checked by `jobs` workers over contiguous chunks.
-fn check_all(ms, scratch String, unique List[Candidate], jobs Int) List[Verdict] {
+fn check_all(ms, scratch String, unique List[Candidate], jobs UInt) List[Verdict] {
 	size := (unique.length() + jobs - 1) / jobs
 	var tasks = List[Promise[List[Verdict]]]()
-	var start = 0
+	var start UInt = 0
 
 	while start < unique.length() {
 		end := if start + size > unique.length() { unique.length() } else { start + size }
@@ -515,7 +515,7 @@ export fn harvest(root, corpus String, args Args) Int {
 	duplicates := candidates.length() - unique.length()
 	scratch := temporary("ms-conform-harvest-").get()
 	jobs := number(args, "jobs", system_info().cpu_count).clamp(1, 8)
-	verdicts := check_all(ms, scratch.path(), unique.clone(), jobs)
+	verdicts := check_all(ms, scratch.path(), unique.clone(), jobs.to_uint64() or 0)
 	var used = List[String]()
 	var problems = List[String]()
 	var by_phase = Map[String, Int]()
@@ -543,6 +543,6 @@ export fn harvest(root, corpus String, args Args) Int {
 		}
 	}
 
-	print_summary(by_phase, duplicates, problems)
+	print_summary(by_phase, duplicates.to_int() or 0, problems)
 	return 0
 }

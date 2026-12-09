@@ -9,24 +9,9 @@ test "rotation preserves order across ring positions and signed boundaries" {
 	for size in [0, 1, 2, 3, 4, 7, 8, 9, 17] {
 		for advance in [0, 1, 5] {
 			for count in [
-				-9223372036854775808,
-				-100,
-				-size - 1,
-				-size,
-				-size + 1,
-				-(size / 2) - 1,
-				-(size / 2),
-				-(size / 2) + 1,
-				-1,
-				0,
-				1,
-				size / 2,
-				size / 2 + 1,
-				size - 1,
-				size,
-				size + 1,
-				100,
-				9223372036854775807,
+				-9223372036854775808, -100, -size - 1, -size, -size + 1,
+				-(size / 2) - 1, -(size / 2), -(size / 2) + 1, -1, 0, 1, size / 2,
+				size / 2 + 1, size - 1, size, size + 1, 100, 9223372036854775807
 			] {
 				var q = Deque[Int]()
 				for i in 0..size {
@@ -41,15 +26,17 @@ test "rotation preserves order across ring positions and signed boundaries" {
 				}
 
 				q.rotate(count)
-				expect_equal(q.length(), size)?
+				expect_equal(q.length().to_int() or 0, size)?
 
 				if size > 0 {
 					shift := (count % size + size + advance % size) % size
 					for i in 0..size {
-						expect_equal(q.get(i) or (-1), (i + shift) % size)?
+						expect_equal(
+							q.get(i.to_uint64() or 0) or (-1), (i + shift) % size
+						)?
 					}
 					expect_equal(q.front(), q.get(0))?
-					expect_equal(q.back(), q.get(size - 1))?
+					expect_equal(q.back(), q.get((size - 1).to_uint64() or 0))?
 				}
 			}
 		}
@@ -81,9 +68,9 @@ test "positive near-whole rotations preserve full and partial rings" {
 		for unused in 0..100 {
 			q.rotate(size - 1)
 		}
-		expect_equal(q.length(), size)?
+		expect_equal(q.length().to_int() or 0, size)?
 		for i in 0..size {
-			expect_equal(q.get(i) or (-1), (i + size - 100) % size)?
+			expect_equal(q.get(i.to_uint64() or 0) or (-1), (i + size - 100) % size)?
 		}
 		q.push_back(size)
 		expect_equal(q.pop_back(), size)?

@@ -120,7 +120,7 @@ fn turn_ns(deadline Int) Int {
 	return DNS_ATTEMPT_NS
 }
 
-fn random_u16() Int {
+fn random_u16() UInt {
 	raw := malloc(to_csize(2))
 	if raw == null { return 0 }
 
@@ -151,12 +151,12 @@ fn same_peer(sender, server String) Bool {
 	return ia.v6 == ib.v6 and ia.bytes == ib.bytes
 }
 
-fn is_reply(data Bytes, sender, server String, id Int) Bool {
+fn is_reply(data Bytes, sender, server String, id UInt) Bool {
 	return data.length() >= 2 and same_peer(sender, server) and get_u16(data, 0) == id
 }
 
 fn exchange_udp(
-	dns_net NativeNetwork, server String, query Bytes, id, deadline Int
+	dns_net NativeNetwork, server String, query Bytes, id UInt, deadline Int
 ) Bytes! {
 	hp := split_host_port(server)
 	if hp == null { return error(invalid_input()) }
@@ -176,7 +176,7 @@ fn exchange_udp(
 	}
 }
 
-fn read_exact(conn NativeConnection, count, deadline Int) Bytes! {
+fn read_exact(conn NativeConnection, count UInt, deadline Int) Bytes! {
 	var out = BytesBuilder()
 
 	while out.length() < count {
@@ -211,7 +211,7 @@ fn exchange_tcp(
 }
 
 type DnsQuestion {
-	qtype Int
+	qtype UInt
 	kind DnsKind
 }
 
@@ -243,7 +243,7 @@ type AskServersOutcome {
 	records List[DnsRecord]
 }
 
-fn usable_rcode(rcode Int) Bool {
+fn usable_rcode(rcode UInt) Bool {
 	return rcode == 0 or rcode == DNS_RCODE_NAME_ERROR
 }
 
@@ -295,8 +295,8 @@ fn ask_servers(
 	return error(ask_failure(last_err, deadline))
 }
 
-fn count_dots(raw Bytes) Int {
-	var dots = 0
+fn count_dots(raw Bytes) UInt {
+	var dots UInt = 0
 	for i in 0..raw.length() {
 		if raw.get(i).to_int() == 46 { dots += 1 }
 	}
@@ -366,18 +366,13 @@ fn dns_resolve(server, name String, kind DnsKind, timeout_ns Int) List[DnsRecord
 	return query_all(dns_net.net, config.servers, names, question, deadline)
 }
 
-fn invalid_request(name String, max_records Int?) Bool {
-	return (
-		name.is_empty() or name.view_bytes().index_of_byte(0) != null
-		or (max_records != null and max_records < 0)
-	)
+fn invalid_request(name String) Bool {
+	return name.is_empty() or name.view_bytes().index_of_byte(0) != null
 }
 
-fn request_error(
-	net NativeNetwork, name String, kind DnsKind, max_records Int?
-) Error? {
+fn request_error(net NativeNetwork, name String, kind DnsKind) Error? {
 	if not msstd_net_network_is_open(net) { return closed_error() }
-	if invalid_request(name, max_records) { return invalid_input() }
+	if invalid_request(name) { return invalid_input() }
 	if kind != DnsKind.PTR and not net_allows_host(net, name) {
 		return permission_denied()
 	}
@@ -409,7 +404,7 @@ fn keep_record(net NativeNetwork, rec DnsRecord) Bool {
 }
 
 fn filter_records(
-	net NativeNetwork, move found List[DnsRecord], max_records Int?
+	net NativeNetwork, move found List[DnsRecord], max_records UInt?
 ) List[DnsRecord] {
 	var kept List[DnsRecord] = []
 
@@ -423,9 +418,9 @@ fn filter_records(
 }
 
 export fn net_resolve_dns(
-	net NativeNetwork, name String, kind DnsKind, max_records Int?, timeout Duration?
+	net NativeNetwork, name String, kind DnsKind, max_records UInt?, timeout Duration?
 ) List[DnsRecord]! {
-	failure := request_error(net, name, kind, max_records)
+	failure := request_error(net, name, kind)
 	if failure != null { return error(failure) }
 
 	resolver := msstd_net_network_resolver(net)

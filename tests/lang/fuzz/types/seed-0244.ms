@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
@@ -14,8 +14,7 @@ export fn main() Int {
 	say(f"b1 = {b1}")
 
 	b2 := (
-		((true and b1) or "quote\"d".is_empty())
-		or ((not true) and "héllo".is_empty())
+		((true and b1) or "quote\"d".is_empty()) or ((not true) and "héllo".is_empty())
 	)
 	say(f"b2 = {b2}")
 
@@ -36,4 +35,4 @@ export fn main() Int {
 	)
 	return 0
 }
-// expect-error: MS3001 28:16 expected Int, found String (in entry 2 of the literal, whose entries share one type)
+// expect-error: MS3001 27:16 expected Int, found String (in entry 2 of the literal, whose entries share one type)

@@ -2,7 +2,7 @@
 // conform: phase=run
 import memory_usage from "@std/os/system.ms"
 
-fn big(n Int) String {
+fn big(n UInt) String {
 	return "x".repeat(20000000 + n)
 }
 

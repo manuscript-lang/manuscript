@@ -14,6 +14,6 @@ fn pair(handlers List[Handler]) List[Handler] {
 export fn main() Int {
 	first := Handler(name: "double", run: x => x * 2)
 	again := first.clone()
-	return again.run(2) + pair([first]).length()
+	return again.run(2) + (pair([first]).length().to_int() or 0)
 }
 // expect-exit: 0

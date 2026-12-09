@@ -35,7 +35,7 @@ export fn quote_ascii(text String) String {
 }
 
 // Bytes in the UTF-8 encoding of scalar `c`.
-fn encoded_width(c Int) Int {
+fn encoded_width(c Int) UInt {
 	if c < 128 { return 1 }
 	if c < 2048 { return 2 }
 	if c < 65536 { return 3 }
@@ -66,8 +66,8 @@ fn quote_escape(c Int, ascii_only Bool) String? {
 
 fn quote_with(text String, ascii_only Bool) String {
 	var out = "\""
-	var run_start = 0
-	var i = 0
+	var run_start UInt = 0
+	var i UInt = 0
 	total := text.length()
 
 	while i < total {
@@ -106,11 +106,12 @@ fn is_hex_digit(c Int) Bool {
 
 // The value of a `\u{hex}` escape and where the text continues after it.
 type UnicodeEscape {
-	value, next Int
+	value Int
+	next UInt
 }
 
 // Reads the 1 to 6 hex digits at `from` up to the closing `}` before `end`.
-fn unicode_escape(cs List[Int], from, end Int) UnicodeEscape! {
+fn unicode_escape(cs List[Int], from, end UInt) UnicodeEscape! {
 	var j = from
 	var hex = List[Int]()
 
@@ -132,7 +133,7 @@ fn unicode_escape(cs List[Int], from, end Int) UnicodeEscape! {
 }
 
 // Reads the escape whose backslash is at `at`, before the closing quote at `end`.
-fn read_escape(cs List[Int], at, end Int) UnicodeEscape! {
+fn read_escape(cs List[Int], at, end UInt) UnicodeEscape! {
 	if at + 1 >= end { return error(invalid_input()) }
 
 	simple := simple_escape(cs[at + 1])
@@ -157,7 +158,7 @@ export fn unquote(text String) String! {
 	}
 
 	var out = List[Int]()
-	var i = 1
+	var i UInt = 1
 	end := cs.length() - 1
 
 	while i < end {
@@ -183,7 +184,7 @@ type ScalarSource {
 	// The UTF-8 text, encoded once by `scalars`.
 	bytes Bytes
 	// Byte offset of the next scalar, always on a scalar boundary.
-	at Int
+	at UInt
 }
 
 // The next scalar as a one-scalar String, or null at the end.
@@ -202,7 +203,7 @@ fn move ScalarSource.close() Void! {
 }
 
 // Bytes in the scalar a lead byte starts.
-fn scalar_width(lead Int) Int {
+fn scalar_width(lead Int) UInt {
 	if lead < 128 { return 1 }
 	if lead < 224 { return 2 }
 	if lead < 240 { return 3 }

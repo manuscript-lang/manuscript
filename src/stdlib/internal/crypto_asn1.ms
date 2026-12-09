@@ -8,13 +8,13 @@ V_ASN1_SEQUENCE := 48
 
 // The length of the DER SEQUENCE at the start of `der` (header included), or 0 when it
 // is not well formed.
-export fn first_element(der Bytes) Int {
+export fn first_element(der Bytes) UInt {
 	n := der.length()
 	if n < 2 or der.get(0).to_int() != V_ASN1_SEQUENCE { return 0 }
 
-	b1 := der.get(1).to_int()
-	var len = 0
-	var hdr = 2
+	b1 := der.get(1).to_uint64()
+	var len UInt = 0
+	var hdr UInt = 2
 
 	if b1 < 0x80 {
 		len = b1
@@ -23,7 +23,7 @@ export fn first_element(der Bytes) Int {
 		if k < 1 or k > 4 or n < 2 + k { return 0 }
 
 		for i in 0..k {
-			len = len * 256 + der.get(2 + i).to_int()
+			len = len * 256 + der.get(2 + i).to_uint64()
 		}
 		hdr = 2 + k
 	}
@@ -37,19 +37,20 @@ export fn first_element(der Bytes) Int {
 // next element starts.
 export type DerTlv {
 	ok Bool
-	tag, content_start, content_len, next Int
+	tag Int
+	content_start, content_len, next UInt
 }
 
-fn read_der_tlv(bytes Bytes, start, limit Int) DerTlv {
+fn read_der_tlv(bytes Bytes, start, limit UInt) DerTlv {
 	bad := DerTlv(ok: false, tag: 0, content_start: 0, content_len: 0, next: 0)
 	if start + 2 > limit { return bad }
 
 	tag := bytes.get(start).to_int()
 	if (tag % 32) == 31 { return bad }
 
-	b1 := bytes.get(start + 1).to_int()
-	var len = 0
-	var hdr = 2
+	b1 := bytes.get(start + 1).to_uint64()
+	var len UInt = 0
+	var hdr UInt = 2
 
 	if b1 < 0x80 {
 		len = b1
@@ -58,13 +59,13 @@ fn read_der_tlv(bytes Bytes, start, limit Int) DerTlv {
 		if k < 1 or k > 4 or start + 2 + k > limit { return bad }
 
 		for i in 0..k {
-			len = len * 256 + bytes.get(start + 2 + i).to_int()
+			len = len * 256 + bytes.get(start + 2 + i).to_uint64()
 		}
 		hdr = 2 + k
 	}
 
 	cstart := start + hdr
-	if len < 0 or len > limit - cstart { return bad }
+	if cstart > limit or len > limit - cstart { return bad }
 
 	return DerTlv(
 		ok: true, tag: tag, content_start: cstart, content_len: len, next: cstart + len
@@ -80,14 +81,14 @@ fn ver_is_one(ibytes Bytes, ver DerTlv) Bool {
 
 fn scalar_in_range(scalar DerTlv) Bool {
 	return (
-		scalar.ok and scalar.tag == V_ASN1_OCTET_STRING and scalar.content_len > 0
+		scalar.ok and scalar.tag == V_ASN1_OCTET_STRING and scalar.content_len != 0
 		and scalar.content_len <= 66
 	)
 }
 
 // The private scalar element of an ECPrivateKey DER of `inner_len` bytes, or a TLV that
 // is not ok.
-export fn ec_scalar_tlv(ibytes Bytes, inner_len Int) DerTlv {
+export fn ec_scalar_tlv(ibytes Bytes, inner_len UInt) DerTlv {
 	bad := DerTlv(ok: false, tag: 0, content_start: 0, content_len: 0, next: 0)
 	if first_element(ibytes) != inner_len { return bad }
 
@@ -138,27 +139,30 @@ export fn append_spki_25519_prefix(var out BytesBuilder, last_oid Int) Void {
 	out.append(0x00)
 }
 
+PKCS8_25519_PREFIX UInt := 16
+SPKI_25519_PREFIX UInt := 12
+
 export fn bytes_match_25519_pkcs8(der Bytes, last_oid Int) Bool {
-	if der.length() < 16 { return false }
+	if der.length() < PKCS8_25519_PREFIX { return false }
 
 	var want = BytesBuilder()
 	append_pkcs8_25519_prefix(want, last_oid)
 
 	prefix := want.build()
-	for i in 0..16 {
+	for i in 0..PKCS8_25519_PREFIX {
 		if der.get(i) != prefix.get(i) { return false }
 	}
 	return true
 }
 
 export fn bytes_match_25519_spki(der Bytes, last_oid Int) Bool {
-	if der.length() < 12 { return false }
+	if der.length() < SPKI_25519_PREFIX { return false }
 
 	var want = BytesBuilder()
 	append_spki_25519_prefix(want, last_oid)
 
 	prefix := want.build()
-	for i in 0..12 {
+	for i in 0..SPKI_25519_PREFIX {
 		if der.get(i) != prefix.get(i) { return false }
 	}
 	return true

@@ -98,24 +98,24 @@ export fn group_runs[T Clonable, K Equal & Clonable](
 
 /*
 Returns every ordering of `size` items chosen from the list, in lexicographic order of position. Items are told apart by position, not value.
-Omit `size` for full-length orderings. A `size` outside 0 through the list length has no orderings and gives an empty list.
+Omit `size` for full-length orderings. A `size` above the list length has no orderings and gives an empty list.
 Example: `permutations([1, 2, 3], 2)` is `[[1, 2], [1, 3], [2, 1], [2, 3], [3, 1], [3, 2]]`.
 */
-export fn permutations[T Clonable](values List[T], size Int? = null) List[List[T]] {
+export fn permutations[T Clonable](values List[T], size UInt? = null) List[List[T]] {
 	n := values.length()
 	k := size or n
 	if k == 0 { return [[]] }
-	if k < 0 or k > n { return [] }
+	if k > n { return [] }
 
 	var out List[List[T]] = []
 	var used = [false].repeated(n)
-	var chosen List[Int] = []
+	var chosen List[UInt] = []
 	extend_permutations(values, k, used, chosen, out)
 	return out
 }
 
 fn extend_permutations[T Clonable](
-	values List[T], k Int, var used List[Bool], var chosen List[Int],
+	values List[T], k UInt, var used List[Bool], var chosen List[UInt],
 	var out List[List[T]]
 ) Void {
 	if chosen.length() == k {
@@ -136,11 +136,11 @@ fn extend_permutations[T Clonable](
 
 /*
 Returns every selection of `size` items, each in its original order, in lexicographic order of position. Items are told apart by position, not value.
-A `size` outside 0 through the list length has no selections and gives an empty list.
+A `size` above the list length has no selections and gives an empty list.
 Example: `combinations([1, 2, 3], 2)` is `[[1, 2], [1, 3], [2, 3]]`.
 */
-export fn combinations[T Clonable](values List[T], size Int) List[List[T]] {
-	if size < 0 or size > values.length() { return [] }
+export fn combinations[T Clonable](values List[T], size UInt) List[List[T]] {
+	if size > values.length() { return [] }
 
 	var out List[List[T]] = []
 	var chosen = 0..size
@@ -149,12 +149,13 @@ export fn combinations[T Clonable](values List[T], size Int) List[List[T]] {
 		out.append(chosen.map(i => values[i].clone()))
 
 		// Advance the rightmost position with room, then reset its suffix.
-		var pivot = size - 1
-		while pivot >= 0 and chosen[pivot] == values.length() - size + pivot {
-			pivot -= 1
+		var end = size
+		while end > 0 and chosen[end - 1] == values.length() - size + end - 1 {
+			end -= 1
 		}
-		if pivot < 0 { return out }
+		if end == 0 { return out }
 
+		pivot := end - 1
 		chosen[pivot] += 1
 		for i in pivot + 1..size {
 			chosen[i] = chosen[i - 1] + 1

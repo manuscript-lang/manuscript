@@ -45,8 +45,8 @@ fn parse_line(line String) Row? {
 	var amt = ""
 
 	if line.starts_with("\"") {
-		end := line.slice(1, line.length()).index_of("\"") or (-1)
-		if end < 0 { return null }
+		end := line.slice(1, line.length()).index_of("\"")
+		if end == null { return null }
 
 		close := end + 1
 		if line.slice(close + 1, close + 2) != "," { return null }

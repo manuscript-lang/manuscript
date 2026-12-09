@@ -5,8 +5,12 @@ import (
 
 // Whether the atom is flagged in a membership table indexed by atom.
 fn in_set(flags List[Int], atom Int) Bool {
-	if atom <= 0 or atom >= flags.length() { return false }
-	return flags[atom] == 1
+	if atom <= 0 { return false }
+
+	at := atom.to_uint64() or 0
+	if at >= flags.length() { return false }
+
+	return flags[at] == 1
 }
 
 // Membership flags indexed by atom for `is_special_atom`.

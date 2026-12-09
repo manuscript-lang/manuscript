@@ -16,7 +16,7 @@ CFILES := ["main.c", "10", "util.c", "12", "util.h", "5"]
 fn mk(makefile String, files, reqs List[String]) String {
 	mf := strip_nl(makefile.replace("<T>", "\t"))
 	var file_lines = ""
-	var k = 0
+	var k UInt = 0
 
 	while k < files.length() {
 		file_lines += files[k] + " " + files[k + 1] + "\n"
@@ -28,7 +28,7 @@ fn mk(makefile String, files, reqs List[String]) String {
 
 fn strip_nl(text String) String {
 	var chars = text.chars().clone()
-	var start = 0
+	var start UInt = 0
 	var end = chars.length()
 	while start < end and chars[start] == "\n" {
 		start += 1

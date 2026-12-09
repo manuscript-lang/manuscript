@@ -6,12 +6,12 @@ type Box {
 	label String
 }
 
-fn good_sync(f fn() Int) Int {
+fn good_sync(f fn() UInt) UInt {
 	g := f
 	return g()
 }
 
-fn twice(f fn(Int) Int, n Int) Int {
+fn twice(f fn(UInt) UInt, n UInt) UInt {
 	g := f
 	h := g
 	return h(g(n))
@@ -36,7 +36,7 @@ fn main() Void {
 	print(good_sync(() => box.label.length()))
 	print(h())
 
-	k := 3
+	k UInt := 3
 	print(twice(x => x + k + s.length(), 1))
 	print(pick(() => s.clone(), () => box.label.clone(), true))
 	print(pick(() => s.clone(), () => box.label.clone(), false))

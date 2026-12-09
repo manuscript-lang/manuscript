@@ -62,7 +62,7 @@ test "scalars, strings, fields and returns" {
 	expect_equal(run_int(g), 3)?
 }
 
-fn each_len[T](xs List[T], f fn(var T) Void) Int {
+fn each_len[T](xs List[T], f fn(var T) Void) UInt {
 	return xs.length()
 }
 

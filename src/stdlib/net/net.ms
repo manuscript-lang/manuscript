@@ -521,7 +521,7 @@ fn Network.with_resolver(address String) Network! {
 // Per-call settings of a DNS query: how many records to accept and a time budget.
 export type DnsOptions {
 	// More records than this returns EOVERFLOW; null sets no limit.
-	max_records Int? = null
+	max_records UInt? = null
 	// Time budget for the query; ETIMEDOUT when it elapses. null waits indefinitely.
 	timeout Duration? = null
 }

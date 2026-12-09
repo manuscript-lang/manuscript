@@ -13,7 +13,7 @@ fn analyze(n Int) Res {
 	return Res([f"a{n}"], [f"d{n}"])
 }
 
-fn run(n Int, skip Bool) Int {
+fn run(n Int, skip Bool) UInt {
 	var found = List[String]()
 	var next = List[String]()
 

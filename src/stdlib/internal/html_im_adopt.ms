@@ -1,6 +1,7 @@
 import (
 	is_table_context from "@std/internal/html_atomsets.ms",
 	K_MARKER, SCOPE_DEFAULT from "@std/internal/html_consts.ms",
+	NONE,
 	Parser,
 	afe_index,
 	afe_remove,
@@ -23,15 +24,17 @@ import (
 
 // The state of one round of the adoption agency algorithm.
 type Adopt {
-	formatting, furthest, bookmark, last_node Int
+	formatting, furthest, bookmark, last_node UInt
 }
 
 // Close the most recent open element named by a tag the way an end tag does, stopping
 // at special elements.
 export fn in_body_end_tag_other(var p Parser, tag_atom Int, tag_text String) Void {
-	var i = p.oe.length() - 1
+	var i UInt = p.oe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
+
 		n := p.oe[i]
 
 		if p.atom[n] == tag_atom and (tag_atom != 0 or p.data[n] == tag_text) {
@@ -40,51 +43,50 @@ export fn in_body_end_tag_other(var p Parser, tag_atom Int, tag_text String) Voi
 		}
 
 		if is_special_element(p, n) { break }
-
-		i -= 1
 	}
 }
 
-// The latest formatting element after the last marker with this tag, or -1.
-fn adopt_find_formatting(p Parser, tag_atom Int) Int {
-	var j = p.afe.length() - 1
+// The latest formatting element after the last marker with this tag, or `NONE`.
+fn adopt_find_formatting(p Parser, tag_atom Int) UInt {
+	var j UInt = p.afe.length()
 
-	while j >= 0 {
-		n := p.afe[j]
-		if p.kind[n] == K_MARKER { return -1 }
-		if p.atom[n] == tag_atom { return n }
-
+	while j > 0 {
 		j -= 1
+
+		n := p.afe[j]
+		if p.kind[n] == K_MARKER { return NONE }
+		if p.atom[n] == tag_atom { return n }
 	}
 
-	return -1
+	return NONE
 }
 
-// The topmost special element at or below the formatting element's stack index, or -1.
-fn adopt_find_furthest(p Parser, fe_index Int) Int {
+// The topmost special element at or below the formatting element's stack index, or
+// `NONE`.
+fn adopt_find_furthest(p Parser, fe_index UInt) UInt {
 	for k in fe_index..p.oe.length() {
 		if is_special_element(p, p.oe[k]) { return p.oe[k] }
 	}
-	return -1
+	return NONE
 }
 
 // Pop the stack through the formatting element and drop it from the list.
-fn adopt_pop_through(var p Parser, formatting Int) Void {
+fn adopt_pop_through(var p Parser, formatting UInt) Void {
 	while true {
 		e := oe_pop(p)
-		if e == formatting or e < 0 { break }
+		if e == formatting or e == NONE { break }
 	}
 
 	afe_remove(p, formatting)
 }
 
 // Replace a node in both lists with a clone and move the last node under the clone.
-fn adopt_replace(var p Parser, var s Adopt, node, ni Int) Void {
+fn adopt_replace(var p Parser, var s Adopt, node, ni UInt) Void {
 	clone := clone_node(p, node)
 	p.afe[ni] = clone
 
 	oi := oe_index(p, node)
-	if oi >= 0 { oe_set(p, oi, clone) }
+	if oi != NONE { oe_set(p, oi, clone) }
 	if s.last_node == s.furthest {
 		s.bookmark = afe_index(p, clone) + 1
 	}
@@ -95,17 +97,17 @@ fn adopt_replace(var p Parser, var s Adopt, node, ni Int) Void {
 
 // Visit one node of the inner loop: drop it, or clone it and carry the last node into
 // it.
-fn adopt_visit(var p Parser, var s Adopt, node, steps Int) Void {
+fn adopt_visit(var p Parser, var s Adopt, node UInt, steps Int) Void {
 	ni := afe_index(p, node)
 
-	if ni < 0 {
+	if ni == NONE {
 		oe_remove(p, node)
 		return
 	}
 
 	if steps > 3 {
 		afe_remove(p, node)
-		if ni <= s.bookmark { s.bookmark -= 1 }
+		if ni <= s.bookmark and s.bookmark > 0 { s.bookmark -= 1 }
 		return
 	}
 
@@ -114,7 +116,7 @@ fn adopt_visit(var p Parser, var s Adopt, node, steps Int) Void {
 
 // Walk down the stack from the furthest block to the formatting element.
 fn adopt_inner_loop(var p Parser, var s Adopt) Void {
-	var x = oe_index(p, s.furthest)
+	var x UInt = oe_index(p, s.furthest)
 	var steps = 0
 
 	while true {
@@ -129,7 +131,7 @@ fn adopt_inner_loop(var p Parser, var s Adopt) Void {
 }
 
 // Insert the last node at the appropriate place in the common ancestor.
-fn adopt_place_last(var p Parser, common_ancestor, last_node Int) Void {
+fn adopt_place_last(var p Parser, common_ancestor, last_node UInt) Void {
 	detach(p, last_node)
 
 	if is_table_context(p.atom[common_ancestor]) {
@@ -143,23 +145,23 @@ fn adopt_place_last(var p Parser, common_ancestor, last_node Int) Void {
 fn adopt_finish(var p Parser, s Adopt) Void {
 	formatting := s.formatting
 	furthest := s.furthest
-	var bookmark = s.bookmark
+	var bookmark UInt = s.bookmark
 	clone := clone_node(p, formatting)
 	reparent_children(p, clone, furthest)
 	append_child(p, furthest, clone)
 
 	old := afe_index(p, formatting)
-	if old >= 0 and old < bookmark { bookmark -= 1 }
+	if old != NONE and old < bookmark { bookmark -= 1 }
 	afe_remove(p, formatting)
 
-	var at = bookmark
-	if at < 0 { at = 0 }
+	var at UInt = bookmark
+	if at == NONE { at = 0 }
 	if at > p.afe.length() { at = p.afe.length() }
 	p.afe.insert(at, clone)
 	oe_remove(p, formatting)
 
 	fi := oe_index(p, furthest)
-	place := if fi >= 0 { fi + 1 } else { 0 }
+	place := if fi != NONE { fi + 1 } else { 0 }
 	oe_insert(p, place, clone)
 }
 
@@ -167,14 +169,14 @@ fn adopt_finish(var p Parser, s Adopt) Void {
 fn adopt_round(var p Parser, tag_atom Int, tag_text String) Bool {
 	formatting := adopt_find_formatting(p, tag_atom)
 
-	if formatting < 0 {
+	if formatting == NONE {
 		in_body_end_tag_other(p, tag_atom, tag_text)
 		return false
 	}
 
 	fe_index := oe_index(p, formatting)
 
-	if fe_index < 0 {
+	if fe_index == NONE {
 		afe_remove(p, formatting)
 		return false
 	}
@@ -183,7 +185,7 @@ fn adopt_round(var p Parser, tag_atom Int, tag_text String) Bool {
 
 	furthest := adopt_find_furthest(p, fe_index)
 
-	if furthest < 0 {
+	if furthest == NONE {
 		adopt_pop_through(p, formatting)
 		return false
 	}
@@ -203,7 +205,10 @@ fn adopt_round(var p Parser, tag_atom Int, tag_text String) Bool {
 export fn in_body_end_tag_formatting(var p Parser, tag_atom Int, tag_text String) Void {
 	current := oe_top(p)
 
-	if (current >= 0 and tag_name(p, current) == tag_text and afe_index(p, current) < 0) {
+	if (
+		current != NONE and tag_name(p, current) == tag_text
+		and afe_index(p, current) == NONE
+	) {
 		void oe_pop(p)
 		return
 	}

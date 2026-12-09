@@ -39,7 +39,7 @@ DAYS_PER_ERA := 146097
 DAYS_FROM_YEAR_0000_TO_1970 := 719468
 THURSDAY := 4
 MONOTONIC_DOMAIN := 1
-ZONE_NAME_MAX := 4096
+ZONE_NAME_MAX UInt := 4096
 
 fn overflow_fault(op_name, left_label, right_label String, left, right Int) Void {
 	scale := right_label == "factor" or right_label == "divisor"
@@ -284,7 +284,7 @@ fn fields_valid(f LocalFields) Bool {
 	return date_valid(f) and time_valid(f)
 }
 
-fn append_padded(var out BytesBuilder, number, width Int) Void {
+fn append_padded(var out BytesBuilder, number Int, width UInt) Void {
 	var rev List[UInt8] = []
 	var n = number
 	if n == 0 { rev.append(48) }
@@ -296,27 +296,30 @@ fn append_padded(var out BytesBuilder, number, width Int) Void {
 		n /= 10
 	}
 
-	sign := if number < 0 { 1 } else { 0 }
+	count := rev.length()
+	sign UInt := if number < 0 { 1 } else { 0 }
 	if number < 0 { out.append(45) }
-	for i in 0..width - rev.length() - sign { out.append(48) }
 
-	var k = rev.length() - 1
+	padding := if width > count + sign { width - count - sign } else { 0 }
+	for _pad in 0..padding { out.append(48) }
 
-	while k >= 0 {
-		out.append(rev[k])
+	var k = count
+
+	while k > 0 {
 		k -= 1
+		out.append(rev[k])
 	}
 }
 
-fn append_padded_digits_list(number, width Int) List[UInt8] {
+fn append_padded_digits_list(number Int, width UInt) List[UInt8] {
 	var b = BytesBuilder()
 	append_padded(b, number, width)
 	return b.build().values()
 }
 
-fn parse_digits(bytes Bytes, start, stop Int) Int {
+fn parse_digits(bytes Bytes, start, stop UInt) Int {
 	var result = 0
-	var i = start
+	var i UInt = start
 
 	while i < stop {
 		ch := bytes.get(i).to_int()
@@ -331,15 +334,16 @@ fn parse_digits(bytes Bytes, start, stop Int) Int {
 
 // A fractional second read from text: its nanoseconds and where it ends.
 type Fraction {
-	nanos, end Int
+	nanos Int
+	end UInt
 }
 
 // Reads the optional `.fraction` of one to nine digits at `at`.
-fn parse_fraction(bytes Bytes, at Int) Fraction! {
+fn parse_fraction(bytes Bytes, at UInt) Fraction! {
 	if bytes.get(at).to_int() != 46 { return ok(Fraction(nanos: 0, end: at)) }
 
 	fstart := at + 1
-	var fend = fstart
+	var fend UInt = fstart
 	while fend < bytes.length() and is_digit_byte(bytes.get(fend).to_int()) {
 		fend += 1
 	}
@@ -357,7 +361,7 @@ fn is_digit_byte(b Int) Bool {
 }
 
 // Reads the `Z` or `+hh:mm` offset that fills `bytes[at..]`, in seconds.
-fn parse_offset(bytes Bytes, at Int) Int! {
+fn parse_offset(bytes Bytes, at UInt) Int! {
 	rem := bytes.length() - at
 	if rem == 1 and bytes.get(at).to_int() == 90 { return ok(0) }
 	if rem != 6 or bytes.get(at + 3).to_int() != 58 { return error(invalid_data()) }
@@ -369,7 +373,7 @@ fn parse_offset(bytes Bytes, at Int) Int! {
 }
 
 // Reads the `hh:mm` of an offset at `bytes[at + 1..at + 6]`, in seconds.
-fn parse_clock_offset(bytes Bytes, at Int, negative Bool) Int! {
+fn parse_clock_offset(bytes Bytes, at UInt, negative Bool) Int! {
 	off_h := parse_digits(bytes, at + 1, at + 3)
 	off_m := parse_digits(bytes, at + 4, at + 6)
 	if off_h < 0 or off_h > 23 or off_m < 0 or off_m > 59 {
@@ -461,7 +465,7 @@ export fn time_timestamp_calendar(value Timestamp, offset Int, zone String) Date
 	)
 }
 
-fn starts_with_ascii(bytes Bytes, at Int, token Bytes) Bool {
+fn starts_with_ascii(bytes Bytes, at UInt, token Bytes) Bool {
 	tlen := token.length()
 	if bytes.length() - at < tlen { return false }
 
@@ -492,7 +496,7 @@ fn append_offset(var out BytesBuilder, offset_seconds Int) Void {
 DATE_TOKENS := ["YYYY", "MM", "DD", "HH", "mm", "ss"]
 
 // The value of the date token `index` of `DATE_TOKENS` in `c`.
-fn date_token_value(c Civil, index Int) Int {
+fn date_token_value(c Civil, index UInt) Int {
 	values := [c.year, c.month, c.day, c.hour, c.minute, c.second]
 	return values[index]
 }
@@ -507,7 +511,7 @@ type Rendering {
 }
 
 // Writes the pattern token at `p[at]` and returns how many pattern bytes it covers.
-fn var Rendering.token(p Bytes, at Int) Int {
+fn var Rendering.token(p Bytes, at UInt) UInt {
 	for index in 0..DATE_TOKENS.length() {
 		token := DATE_TOKENS[index].view_bytes()
 		if not starts_with_ascii(p, at, token) { continue }
@@ -546,7 +550,7 @@ export fn time_timestamp_format(
 		offset: offset, zone: zone.view_bytes().clone()
 	)
 	p := pattern.view_bytes()
-	var at = 0
+	var at UInt = 0
 	while at < p.length() { at += run.token(p, at) }
 	return run.out.build().decode_utf8() or ""
 }
@@ -578,33 +582,33 @@ extern type Be32 {
 	b0, b1, b2, b3 UInt8
 }
 
-fn be_u32(at Int) Int {
+fn be_u32(at UInt) UInt {
 	var w = Be32(b0: 0, b1: 0, b2: 0, b3: 0)
 	void memcpy(pointer_to(w), ms_tzdata_at(to_csize(at)), 4)
 	return (
-		w.b0.to_int() * 16777216 + w.b1.to_int() * 65536 + w.b2.to_int() * 256
-		+ w.b3.to_int()
+		w.b0.to_uint64() * 16777216 + w.b1.to_uint64() * 65536 + w.b2.to_uint64() * 256
+		+ w.b3.to_uint64()
 	)
 }
 
-fn read_u8(at Int) Int {
+fn read_u8(at UInt) UInt {
 	var b UInt8 = 0
 	void memcpy(pointer_to(b), ms_tzdata_at(to_csize(at)), 1)
-	return b.to_int()
+	return b.to_uint64()
 }
 
 // The zone data whose offset and length are stored at `data_at`, or nothing when they
 // reach past the `total` bytes of the database.
-fn zone_payload(data_at, total Int) Bytes {
+fn zone_payload(data_at, total UInt) Bytes {
 	off := be_u32(data_at)
 	len := be_u32(data_at + 4)
-	if off < 0 or len < 0 or off + len > total { return Bytes([]) }
+	if off + len > total { return Bytes([]) }
 
 	return msrt_bytes_from_ptr(ms_tzdata_at(to_csize(off)), len)
 }
 
 // Whether the zone entry at `at` of the embedded database is named `wanted`.
-fn zone_entry_named(at, length Int, wanted Bytes) Bool {
+fn zone_entry_named(at, length UInt, wanted Bytes) Bool {
 	if length != wanted.length() { return false }
 	if length == 0 { return true }
 
@@ -616,7 +620,7 @@ fn zone_entry_named(at, length Int, wanted Bytes) Bool {
 }
 
 export fn time_zone_data(name String) Bytes {
-	total := ms_tzdata_len().to_int() or 0
+	total := ms_tzdata_len()
 	if total < 12 { return Bytes([]) }
 
 	wanted := name.view_bytes()
@@ -625,7 +629,7 @@ export fn time_zone_data(name String) Bytes {
 
 	var at = version_end + 4
 
-	for i in 0..be_u32(version_end) {
+	for _entry in 0..be_u32(version_end) {
 		if at + 1 > total { return Bytes([]) }
 
 		length := read_u8(at)
@@ -641,13 +645,13 @@ export fn time_zone_data(name String) Bytes {
 	return Bytes([])
 }
 
-fn after_zoneinfo(data Bytes, start Int) Int? {
+fn after_zoneinfo(data Bytes, start UInt) UInt? {
 	marker := "zoneinfo/".view_bytes()
 	mlen := marker.length()
 	n := data.length()
 	if n - start < mlen { return null }
 
-	var found Int? = null
+	var found UInt? = null
 	var i = start
 
 	while i <= n - mlen {
@@ -669,7 +673,7 @@ fn finish_prefixed_zone(prefix String, bytes Bytes) String {
 	return prefix + name
 }
 
-fn prefixed_zone(prefix String, bytes Bytes, start Int) String {
+fn prefixed_zone(prefix String, bytes Bytes, start UInt) String {
 	len := bytes.length() - start
 	if len > ZONE_NAME_MAX { return "" }
 	if start == 0 { return finish_prefixed_zone(prefix, bytes) }
@@ -682,7 +686,8 @@ fn prefixed_zone(prefix String, bytes Bytes, start Int) String {
 
 // The zone named by the `TZ` setting `tz`.
 fn zone_from_env(tz Bytes) String {
-	start := if not tz.is_empty() and tz.get(0).to_int() == 58 { 1 } else { 0 }
+	var start UInt = 0
+	if not tz.is_empty() and tz.get(0).to_int() == 58 { start = 1 }
 	if tz.length() - start > ZONE_NAME_MAX { return "" }
 
 	cut := after_zoneinfo(tz, start) or start

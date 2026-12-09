@@ -64,8 +64,10 @@ START_CLASSES := [
 
 // In-body start-tag rule for an atom, as one of the `S_*` constants (0 for none).
 export fn body_start_class(atom Int) Int {
-	if atom <= 0 or atom >= START_CLASSES.length() { return 0 }
-	return START_CLASSES[atom]
+	i := atom.to_uint64() or 0
+	if i == 0 or i >= START_CLASSES.length() { return 0 }
+
+	return START_CLASSES[i]
 }
 
 // Rule ids indexed by atom for `body_end_class` (0 for none).
@@ -88,6 +90,8 @@ END_CLASSES := [
 
 // In-body end-tag rule for an atom, as one of the `E_*` constants (0 for none).
 export fn body_end_class(atom Int) Int {
-	if atom <= 0 or atom >= END_CLASSES.length() { return 0 }
-	return END_CLASSES[atom]
+	i := atom.to_uint64() or 0
+	if i == 0 or i >= END_CLASSES.length() { return 0 }
+
+	return END_CLASSES[i]
 }

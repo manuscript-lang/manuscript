@@ -68,7 +68,7 @@ import (
 	sh_str_at from "@std/internal/json_shape.ms",
 )
 
-JSON_INDENT_CEILING := 10
+JSON_INDENT_CEILING UInt := 10
 MAX_DEPTH := 200000
 WRITTEN := 0
 PUSHED := 1
@@ -87,9 +87,14 @@ extern fn msstd_json_write_ready() CInt
 extern fn msstd_json_write_register(cb CFn[fn(ConstPtr[Void]) UInt8]) Void
 
 extern fn msstd_sh_json_hook(
-	table ConstPtr[Void], idx Int, slot ConstPtr[Void], limit, width, base_depth Int,
+	table ConstPtr[Void], idx UInt, slot ConstPtr[Void], limit, width, base_depth UInt,
 	html_safe UInt8, rc_out Ptr[CInt], status_out, lost_out Ptr[UInt8]
 ) String
+
+// The address `off` bytes past `base`.
+fn sh_at(base ConstPtr[Void], off UInt) ConstPtr[Void] {
+	return msstd_sh_add(base, off.to_int() or 0)
+}
 
 fn no_form(var w JsonWriter) Int {
 	w.lost = true
@@ -104,11 +109,11 @@ fn member_offset(raw UInt32) Int {
 }
 
 fn is_plain_alt(
-	table ConstPtr[Void], kind, first, count Int, var mem_buf List[UInt32]
+	table ConstPtr[Void], kind Int, first, count UInt, var mem_buf List[UInt32]
 ) Bool {
 	if kind != SH_ALTERNATIVE or count == 0 { return false }
 
-	var i = 0
+	var i UInt = 0
 
 	while i < count {
 		sh_member(table, first + i, mem_buf)
@@ -121,15 +126,15 @@ fn is_plain_alt(
 }
 
 fn is_keyable(
-	table ConstPtr[Void], key_idx Int, var sh_buf, mem_buf List[UInt32]
+	table ConstPtr[Void], key_idx UInt, var sh_buf, mem_buf List[UInt32]
 ) Bool {
 	sh_shape(table, key_idx, sh_buf)
 
 	w0 := sh_buf[0].to_int()
 	k_kind := w0 & 255
 	k_flags := (w0 >>> 8) & 255
-	k_first := sh_buf[3].to_int()
-	k_count := sh_buf[4].to_int()
+	k_first := sh_buf[3].to_uint64()
+	k_count := sh_buf[4].to_uint64()
 	if (
 		k_kind == SH_STRING or k_kind == SH_INT or k_kind == SH_UINT
 		or k_kind == SH_BOOL or k_kind == SH_FLOAT or k_kind == SH_DECIMAL
@@ -144,7 +149,9 @@ fn is_keyable(
 // One open container on the explicit stack: the next element to write and how to find
 // it.
 type EncodeFrame {
-	kind, index, count, first, stride, key_off, val_off, elem_shape, val_shape, k_kind, depth Int
+	kind Int
+	index, count, first, stride, key_off, val_off, elem_shape, val_shape UInt
+	k_kind, depth Int
 	k_plain, close_twice Bool
 	ptr ConstPtr[Void]
 }
@@ -156,12 +163,13 @@ type Encoder {
 	table ConstPtr[Void]
 	frames List[EncodeFrame]
 	sh_buf, mem_buf List[UInt32]
-	map_buf List[Int]
-	cur_shape, cur_depth, cur_name Int
+	map_buf List[UInt]
+	cur_shape, cur_name UInt
+	cur_depth Int
 	cur_slot ConstPtr[Void]
 }
 
-fn new_frame(kind, count, depth Int, ptr ConstPtr[Void]) EncodeFrame {
+fn new_frame(kind Int, count UInt, depth Int, ptr ConstPtr[Void]) EncodeFrame {
 	return EncodeFrame(
 		kind: kind, index: 0, count: count, first: 0, stride: 0, key_off: 0, val_off: 0,
 		elem_shape: 0, val_shape: 0, k_kind: 0, depth: depth, k_plain: false,
@@ -187,16 +195,16 @@ fn push_frame(var e Encoder, move f EncodeFrame) Int {
 	return PUSHED
 }
 
-fn open_list(var e Encoder, list_shape Int, value ConstPtr[Void]) Int {
+fn open_list(var e Encoder, list_shape UInt, value ConstPtr[Void]) Int {
 	sh_shape(e.table, list_shape, e.sh_buf)
 
-	elem_idx := e.sh_buf[5].to_int()
+	elem_idx := e.sh_buf[5].to_uint64()
 	sh_shape(e.table, elem_idx, e.sh_buf)
 
-	elem_size := e.sh_buf[1].to_int()
+	elem_size := e.sh_buf[1].to_uint64()
 	ptr := sh_opt_cptr(value, 0)
-	n := sh_read_i64(msstd_sh_add(value, 8), 8)
-	if not begin_nonempty(e.w, 91, 93, ptr == null or n <= 0) { return WRITTEN }
+	n := sh_read_u64(sh_at(value, 8), 8)
+	if not begin_nonempty(e.w, 91, 93, ptr == null or n == 0) { return WRITTEN }
 
 	var f = new_frame(FRAME_LIST, n, e.cur_depth, ptr or value)
 	f.stride = elem_size
@@ -204,13 +212,13 @@ fn open_list(var e Encoder, list_shape Int, value ConstPtr[Void]) Int {
 	return push_frame(e, f)
 }
 
-fn open_set(var e Encoder, set_shape Int, value ConstPtr[Void]) Int {
+fn open_set(var e Encoder, set_shape UInt, value ConstPtr[Void]) Int {
 	sh_shape(e.table, set_shape, e.sh_buf)
 
-	elem_idx := e.sh_buf[5].to_int()
+	elem_idx := e.sh_buf[5].to_uint64()
 	slots := sh_map_view(e.table, set_shape, value, e.map_buf)
 	used := e.map_buf[0]
-	if not begin_nonempty(e.w, 91, 93, slots == null or used <= 0) { return WRITTEN }
+	if not begin_nonempty(e.w, 91, 93, slots == null or used == 0) { return WRITTEN }
 
 	var f = new_frame(FRAME_SET, used, e.cur_depth, slots or value)
 	f.stride = e.map_buf[1]
@@ -219,22 +227,22 @@ fn open_set(var e Encoder, set_shape Int, value ConstPtr[Void]) Int {
 	return push_frame(e, f)
 }
 
-fn open_map(var e Encoder, map_shape Int, value ConstPtr[Void]) Int {
+fn open_map(var e Encoder, map_shape UInt, value ConstPtr[Void]) Int {
 	sh_shape(e.table, map_shape, e.sh_buf)
 
-	elem_idx := e.sh_buf[5].to_int()
-	val_idx := e.sh_buf[6].to_int()
+	elem_idx := e.sh_buf[5].to_uint64()
+	val_idx := e.sh_buf[6].to_uint64()
 	if not is_keyable(e.table, elem_idx, e.sh_buf, e.mem_buf) { return no_form(e.w) }
 
 	sh_shape(e.table, elem_idx, e.sh_buf)
 
 	k_kind := e.sh_buf[0].to_int() & 255
 	k_plain := is_plain_alt(
-		e.table, k_kind, e.sh_buf[3].to_int(), e.sh_buf[4].to_int(), e.mem_buf
+		e.table, k_kind, e.sh_buf[3].to_uint64(), e.sh_buf[4].to_uint64(), e.mem_buf
 	)
 	slots := sh_map_view(e.table, map_shape, value, e.map_buf)
 	used := e.map_buf[0]
-	if not begin_nonempty(e.w, 123, 125, slots == null or used <= 0) { return WRITTEN }
+	if not begin_nonempty(e.w, 123, 125, slots == null or used == 0) { return WRITTEN }
 
 	var f = new_frame(FRAME_MAP, used, e.cur_depth, slots or value)
 	f.stride = e.map_buf[1]
@@ -256,14 +264,14 @@ fn open_container(var e Encoder, kind Int, value ConstPtr[Void]) Int {
 	return FALL
 }
 
-fn uint_text(value ConstPtr[Void], size Int) String {
+fn uint_text(value ConstPtr[Void], size UInt) String {
 	v := sh_read_u64(value, size)
 	if size == 8 { return v.to_string() }
 
 	return (v.to_int() or 0).to_string()
 }
 
-fn float_text(value ConstPtr[Void], size Int) String {
+fn float_text(value ConstPtr[Void], size UInt) String {
 	if size == 4 {
 		fv := sh_read_f32(value)
 		return if not fv.is_finite() { "null" } else { fv.to_string() }
@@ -274,7 +282,7 @@ fn float_text(value ConstPtr[Void], size Int) String {
 }
 
 // Scalars; FALL for any other kind.
-fn write_scalar(var w JsonWriter, kind, size Int, value ConstPtr[Void]) Int {
+fn write_scalar(var w JsonWriter, kind Int, size UInt, value ConstPtr[Void]) Int {
 	if kind == SH_BOOL {
 		w_put(w, if sh_read_u8(value) != 0 { "true" } else { "false" })
 	} else if kind == SH_UINT {
@@ -316,7 +324,7 @@ fn step_json_hook(var e Encoder) Int {
 // One case of a tree-shaped alternative (JSON null, bool, number, string, array,
 // object, or another nested value).
 fn step_tree_payload(
-	var e Encoder, case_num, payload_shape Int, payload ConstPtr[Void]
+	var e Encoder, case_num, payload_shape UInt, payload ConstPtr[Void]
 ) Int {
 	if case_num == 1 {
 		w_put(e.w, if sh_read_u8(payload) != 0 { "true" } else { "false" })
@@ -342,7 +350,7 @@ fn step_tree_payload(
 	return DESCEND
 }
 
-fn step_tree(var e Encoder, first_case Int) Int {
+fn step_tree(var e Encoder, first_case UInt) Int {
 	base := sh_resolve(e.table, e.cur_shape, e.cur_slot)
 	which_idx := sh_active_case(e.table, e.cur_shape, base)
 	case_num := which_idx - first_case
@@ -353,15 +361,15 @@ fn step_tree(var e Encoder, first_case Int) Int {
 	}
 
 	sh_member(e.table, which_idx, e.mem_buf)
-	sh_member(e.table, e.mem_buf[4].to_int(), e.mem_buf)
+	sh_member(e.table, e.mem_buf[4].to_uint64(), e.mem_buf)
 
-	payload_shape := e.mem_buf[1].to_int()
+	payload_shape := e.mem_buf[1].to_uint64()
 	payload := msstd_sh_add(base, member_offset(e.mem_buf[2]))
 	return step_tree_payload(e, case_num, payload_shape, payload)
 }
 
 fn step_optional(var e Encoder, value ConstPtr[Void]) Int {
-	elem := e.sh_buf[5].to_int()
+	elem := e.sh_buf[5].to_uint64()
 	some := sh_some(e.table, e.cur_shape, value)
 
 	if some == null {
@@ -376,9 +384,9 @@ fn step_optional(var e Encoder, value ConstPtr[Void]) Int {
 }
 
 fn open_record(var e Encoder, value ConstPtr[Void]) Int {
-	first := e.sh_buf[3].to_int()
-	count := e.sh_buf[4].to_int()
-	if not begin_nonempty(e.w, 123, 125, count <= 0) { return WRITTEN }
+	first := e.sh_buf[3].to_uint64()
+	count := e.sh_buf[4].to_uint64()
+	if not begin_nonempty(e.w, 123, 125, count == 0) { return WRITTEN }
 
 	var f = new_frame(FRAME_MEMBERS, count, e.cur_depth, value)
 	f.first = first
@@ -391,9 +399,9 @@ fn open_alternative(var e Encoder, value ConstPtr[Void]) Int {
 	case_idx := sh_active_case(e.table, e.cur_shape, value)
 	sh_member(e.table, case_idx, e.mem_buf)
 
-	cname := sh_str_at(e.table, e.mem_buf[0].to_int())
-	c_first := e.mem_buf[4].to_int()
-	c_count := e.mem_buf[5].to_int()
+	cname := sh_str_at(e.table, e.mem_buf[0].to_uint64())
+	c_first := e.mem_buf[4].to_uint64()
+	c_count := e.mem_buf[5].to_uint64()
 
 	if c_count == 0 {
 		w_quoted(e.w, cname, false)
@@ -437,7 +445,7 @@ fn step_composite(var e Encoder, kind Int, value ConstPtr[Void]) Int {
 	return no_form(e.w)
 }
 
-fn step_kind(var e Encoder, kind, size Int) Int {
+fn step_kind(var e Encoder, kind Int, size UInt) Int {
 	value := sh_resolve(e.table, e.cur_shape, e.cur_slot)
 	scalar := write_scalar(e.w, kind, size, value)
 	if scalar != FALL { return scalar }
@@ -466,13 +474,13 @@ fn encode_step(var e Encoder) Int {
 	}
 
 	if (flags & SH_FLAG_JSON_TREE) != 0 and kind == SH_ALTERNATIVE {
-		return step_tree(e, e.sh_buf[3].to_int())
+		return step_tree(e, e.sh_buf[3].to_uint64())
 	}
 
-	return step_kind(e, kind, e.sh_buf[1].to_int())
+	return step_kind(e, kind, e.sh_buf[1].to_uint64())
 }
 
-fn encode_value(var e Encoder, shape Int, slot ConstPtr[Void], depth Int) Int {
+fn encode_value(var e Encoder, shape UInt, slot ConstPtr[Void], depth Int) Int {
 	e.cur_shape = shape
 	e.cur_slot = slot
 	e.cur_depth = depth
@@ -483,14 +491,14 @@ fn encode_value(var e Encoder, shape Int, slot ConstPtr[Void], depth Int) Int {
 	}
 }
 
-fn push_next(var e Encoder, f EncodeFrame, next Int) Void {
+fn push_next(var e Encoder, f EncodeFrame, next UInt) Void {
 	var g = f
 	g.index = next
 	e.frames.append(g)
 }
 
 // An array element: a value without a JSON form becomes `null`.
-fn emit_element(var e Encoder, shape Int, slot ConstPtr[Void], depth Int) Void {
+fn emit_element(var e Encoder, shape UInt, slot ConstPtr[Void], depth Int) Void {
 	w_separate(e.w)
 
 	if encode_value(e, shape, slot, depth) == NO_FORM {
@@ -502,18 +510,18 @@ fn emit_element(var e Encoder, shape Int, slot ConstPtr[Void], depth Int) Void {
 
 // An object member: a value without a JSON form drops the whole member.
 fn emit_member(
-	var e Encoder, key String, shape Int, slot ConstPtr[Void], depth Int
+	var e Encoder, key String, shape UInt, slot ConstPtr[Void], depth Int
 ) Void {
 	w_key(e.w, key)
 	if encode_value(e, shape, slot, depth) == NO_FORM { w_undo(e.w) }
 }
 
 // The index of the first live slot of a set or map frame at or after its position.
-fn next_live(f EncodeFrame) Int {
+fn next_live(f EncodeFrame) UInt {
 	var idx = f.index
 
 	while idx < f.count {
-		if sh_map_live(msstd_sh_add(f.ptr, idx * f.stride)) { return idx }
+		if sh_map_live(sh_at(f.ptr, idx * f.stride)) { return idx }
 
 		idx += 1
 	}
@@ -527,7 +535,7 @@ fn step_list(var e Encoder, f EncodeFrame) Void {
 		return
 	}
 
-	item := msstd_sh_add(f.ptr, f.index * f.stride)
+	item := sh_at(f.ptr, f.index * f.stride)
 	push_next(e, f, f.index + 1)
 	emit_element(e, f.elem_shape, item, f.depth + 1)
 }
@@ -540,7 +548,7 @@ fn step_set(var e Encoder, f EncodeFrame) Void {
 		return
 	}
 
-	elem := msstd_sh_add(msstd_sh_add(f.ptr, idx * f.stride), f.key_off)
+	elem := sh_at(sh_at(f.ptr, idx * f.stride), f.key_off)
 	push_next(e, f, idx + 1)
 	emit_element(e, f.elem_shape, elem, f.depth + 1)
 }
@@ -552,7 +560,7 @@ fn map_key_text(var e Encoder, f EncodeFrame, key_ptr ConstPtr[Void]) String {
 		k_val := sh_resolve(e.table, f.elem_shape, key_ptr)
 		case_idx := sh_active_case(e.table, f.elem_shape, k_val)
 		sh_member(e.table, case_idx, e.mem_buf)
-		return sh_str_at(e.table, e.mem_buf[0].to_int())
+		return sh_str_at(e.table, e.mem_buf[0].to_uint64())
 	}
 
 	return msstd_sh_text_at(e.table, f.elem_shape, key_ptr)
@@ -566,19 +574,19 @@ fn step_map(var e Encoder, f EncodeFrame) Void {
 		return
 	}
 
-	entry := msstd_sh_add(f.ptr, idx * f.stride)
-	key := map_key_text(e, f, msstd_sh_add(entry, f.key_off))
-	val_slot := msstd_sh_add(entry, f.val_off)
+	entry := sh_at(f.ptr, idx * f.stride)
+	key := map_key_text(e, f, sh_at(entry, f.key_off))
+	val_slot := sh_at(entry, f.val_off)
 	push_next(e, f, idx + 1)
 	emit_member(e, key, f.val_shape, val_slot, f.depth + 1)
 }
 
 // Loads member `idx` of the frame into `cur_*`; false when it is an absent optional,
 // which an object leaves out.
-fn load_member(var e Encoder, f EncodeFrame, idx Int) Bool {
+fn load_member(var e Encoder, f EncodeFrame, idx UInt) Bool {
 	sh_member(e.table, f.first + idx, e.mem_buf)
-	e.cur_name = e.mem_buf[0].to_int()
-	e.cur_shape = e.mem_buf[1].to_int()
+	e.cur_name = e.mem_buf[0].to_uint64()
+	e.cur_shape = e.mem_buf[1].to_uint64()
 	e.cur_slot = msstd_sh_add(f.ptr, member_offset(e.mem_buf[2]))
 	sh_shape(e.table, e.cur_shape, e.sh_buf)
 
@@ -591,7 +599,7 @@ fn load_member(var e Encoder, f EncodeFrame, idx Int) Bool {
 	if some == null { return false }
 
 	e.cur_slot = some
-	e.cur_shape = e.sh_buf[5].to_int()
+	e.cur_shape = e.sh_buf[5].to_uint64()
 	return true
 }
 
@@ -632,28 +640,32 @@ fn run_frames(var e Encoder) Void {
 	}
 }
 
-// The byte limit, or -1 when the requested limit is negative.
-fn size_limit(has_max Bool, max_bytes Int) Int {
-	if not has_max or max_bytes >= STRING_MAX_LENGTH { return STRING_MAX_LENGTH }
-	if max_bytes < 0 { return -1 }
+// The byte limit, or null when the requested limit is negative.
+fn size_limit(has_max Bool, max_bytes Int) UInt? {
+	if not has_max { return STRING_MAX_LENGTH }
 
-	return max_bytes
+	mb := max_bytes.to_uint64()
+	if mb == null { return null }
+
+	return if mb >= STRING_MAX_LENGTH { STRING_MAX_LENGTH } else { mb }
 }
 
-// The indent width capped at the ceiling, or -1 when the requested indent is negative.
-fn indent_width(has_indent Bool, indent Int) Int {
+// The indent width capped at the ceiling, or null when the requested indent is
+// negative.
+fn indent_width(has_indent Bool, indent Int) UInt? {
 	if not has_indent { return 0 }
-	if indent < 0 { return -1 }
 
-	return if indent > JSON_INDENT_CEILING { JSON_INDENT_CEILING } else { indent }
+	ind := indent.to_uint64()
+	if ind == null { return null }
+
+	return if ind > JSON_INDENT_CEILING { JSON_INDENT_CEILING } else { ind }
 }
 
-fn new_writer(limit, width, base_depth Int, html_safe Bool) JsonWriter {
-	bad := limit < 0 or width < 0
+fn new_writer(limit, width UInt?, base_depth Int, html_safe Bool) JsonWriter {
+	bad := limit == null or width == null
 	return JsonWriter(
-		out: BytesBuilder(), levels: [],
-		limit: if limit < 0 { STRING_MAX_LENGTH } else { limit },
-		width: if width < 0 { 0 } else { width }, base_depth: base_depth,
+		out: BytesBuilder(), levels: [], limit: limit or STRING_MAX_LENGTH,
+		width: width or 0, base_depth: base_depth.to_uint64() or 0,
 		status: if bad { MS_STATUS_INVALID_INPUT } else { MS_STATUS_OK },
 		html_safe: html_safe, lost: false
 	)

@@ -79,7 +79,7 @@ fn Url.format() String! {
 	// A bare scheme would read as an opaque URL, so an empty hierarchical part keeps
 	// `//` unless the URL was read without one.
 	if parts.host.is_empty() and parts.path.is_empty() and not parts.omit_host {
-		at := parts.scheme.length() + 1
+		at UInt := parts.scheme.length() + 1
 		return text_of(
 			sub(text, 0, at).concat("//".to_bytes()).concat(
 				sub(text, at, text.length())
@@ -119,8 +119,8 @@ fn text_of(data Bytes) String! {
 }
 
 // One `key=value` part of a query as a decoded entry, or null when it is malformed.
-fn query_entry(data Bytes, start, stop Int) QueryEntry? {
-	found := data.index_of_byte(61, start) or stop
+fn query_entry(data Bytes, start, stop UInt) QueryEntry? {
+	found UInt := data.index_of_byte(61, start) or stop
 	split := if found < stop { found } else { stop }
 	key := unescape(data.view(start, split), 5)
 	if key == null { return null }
@@ -136,21 +136,21 @@ fn query_entry(data Bytes, start, stop Int) QueryEntry? {
 }
 
 type HostPort {
-	name_at, name_stop, port_at Int
+	name_at, name_stop, port_at UInt
 }
 
 fn split_host_port(host_port Bytes) HostPort {
-	size := host_port.length()
-	var stop = size
-	var port_at = size
+	size UInt := host_port.length()
+	var stop UInt = size
+	var port_at UInt = size
 	colon := last_index(host_port, 58)
 
-	if colon >= 0 and valid_optional_port(host_port.view(colon, size)) {
+	if colon != null and valid_optional_port(host_port.view(colon, size)) {
 		port_at = colon + 1
 		stop = colon
 	}
 
-	var at = 0
+	var at UInt = 0
 
 	if (
 		stop >= 2 and host_port.get(0).to_int() == 91
@@ -167,11 +167,11 @@ fn split_host_port(host_port Bytes) HostPort {
 // U+FFFD, and each scalar takes its first lowercase scalar.
 fn go_lower(data Bytes) Bytes {
 	var out = BytesBuilder()
-	var i = 0
+	var i UInt = 0
 
 	while i < data.length() {
 		c := data.get(i).to_int()
-		var width = if c < 128 { 1 } else { sequence_width(c) }
+		var width UInt = if c < 128 { 1 } else { sequence_width(c) }
 		scalar := if width > 1 and i + width <= data.length() {
 			data.decode_utf8_range(i, i + width)
 		} else {
@@ -196,7 +196,7 @@ fn go_lower(data Bytes) Bytes {
 // Lowercases a hostname but keeps an IPv6 zone identifier (after the first `%`), which
 // is case-sensitive.
 fn go_lower_host(host Bytes) Bytes {
-	percent := host.index_of_byte(37, 0) or host.length()
+	percent UInt := host.index_of_byte(37, 0) or host.length()
 	return go_lower(sub(host, 0, percent)).concat(sub(host, percent, host.length()))
 }
 
@@ -242,7 +242,7 @@ fn check_parts(parts Parts, split HostPort) Int! {
 }
 
 // The port in the digits `host[from..]`, or EBADMSG when it passes 65535.
-fn port_number(host Bytes, from Int) Int! {
+fn port_number(host Bytes, from UInt) Int! {
 	var port = 0
 
 	for i in from..host.length() {
@@ -385,7 +385,7 @@ export fn decode_component(text String) String! {
 
 	data := text.view_bytes()
 	var out = BytesBuilder()
-	var i = 0
+	var i UInt = 0
 
 	while i < data.length() {
 		byte := data.get(i)
@@ -412,7 +412,7 @@ export fn decode_component(text String) String! {
 // Percent-encodes one URL component using UTF-8 bytes.
 export fn encode_component(text String) String {
 	data := text.view_bytes()
-	var first = 0
+	var first UInt = 0
 	while first < data.length() and is_unreserved(data.get(first).to_int()) {
 		first += 1
 	}
@@ -473,16 +473,14 @@ export fn parse(text String) Url! {
 }
 
 // Parses a query string, preserving duplicate keys and their input order.
-export fn parse_query(text String, max_entries Int? = null) List[QueryEntry]! {
+export fn parse_query(text String, max_entries UInt? = null) List[QueryEntry]! {
 	limit := max_entries
-	if limit != null and limit < 0 { return invalid_input() }
-
 	data := text.view_bytes()
 	var entries = List[QueryEntry]()
-	var start = 0
+	var start UInt = 0
 
 	while start < data.length() {
-		stop := data.index_of_byte(38, start) or data.length()
+		stop UInt := data.index_of_byte(38, start) or data.length()
 
 		if stop > start {
 			if limit != null and entries.length() >= limit {

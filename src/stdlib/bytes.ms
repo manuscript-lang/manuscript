@@ -68,19 +68,21 @@ fn Bytes.split(separator Bytes) List[Bytes] {
 	}
 
 	var parts = List[Bytes]()
-	var start = 0
+	var start UInt = 0
 
 	while start <= n {
-		var pos = -1
+		var found UInt? = null
 
 		if sep_len == 1 {
-			pos = msrt_bytes_index_of_byte(self, separator[0].to_int(), start) or -1
+			found = msrt_bytes_index_of_byte(self, separator[0].to_int(), start)
 		} else {
-			rel := msrt_bytes_find(self.view(start, n), separator)
-			if rel >= 0 { pos = start + rel }
+			rel := msrt_bytes_find(self.view(start, n), separator).to_uint64()
+			if rel != null { found = start + rel }
 		}
 
-		if pos < 0 {
+		pos := found
+
+		if pos == null {
 			parts.append(self.view(start, n).clone())
 			break
 		}
@@ -97,8 +99,8 @@ Selects [start, end) in bytes.
 Bounds outside 0 <= start <= end <= length() return an `Error` of kind `ERANGE`.
 The result is a new copy; `view` borrows instead.
 */
-fn Bytes.slice(start, end Int) Bytes! {
-	if start < 0 or end < start or end > self.length() {
+fn Bytes.slice(start, end UInt) Bytes! {
+	if end < start or end > self.length() {
 		return error(out_of_range())
 	}
 	return ok(self.view(start, end).clone())
@@ -109,43 +111,37 @@ Borrows [start, end) of the receiver without copying.
 Bounds outside 0 <= start <= end <= length() raise a fault. Like `xs[i]`, the result borrows
 the receiver, which cannot change while the view is used; `.clone()` keeps the bytes.
 */
-fn hold Bytes.view(start, end Int) &Bytes { ... }
+fn hold Bytes.view(start, end UInt) &Bytes { ... }
 
 // Returns an unsigned byte. An
 // out-of-range index raises a fault.
-fn Bytes.get(index Int) UInt8 {
+fn Bytes.get(index UInt) UInt8 {
 	return self[index]
 }
 
 // Returns an unsigned byte, or `default` when the index is out of range.
-fn Bytes.get_or(index Int, default UInt8) UInt8 {
-	if index >= 0 and index < self.length() {
+fn Bytes.get_or(index UInt, default UInt8) UInt8 {
+	if index < self.length() {
 		return self[index]
 	}
 	return default
 }
 
 // Returns the first matching byte offset or `null`; empty `value` matches at zero.
-fn Bytes.index_of(value Bytes) Int? {
-	at := msrt_bytes_find(self, value)
-	if at < 0 { return null }
-
-	return at
+fn Bytes.index_of(value Bytes) UInt? {
+	return msrt_bytes_find(self, value).to_uint64()
 }
 
 // Returns the first offset at or after `start` holding the byte `value`, or `null`.
-// A `start` past length() gives `null`; a negative `start` counts as zero.
-fn Bytes.index_of_byte(value UInt8, start Int = 0) Int? {
+// A `start` past length() gives `null`.
+fn Bytes.index_of_byte(value UInt8, start UInt = 0) UInt? {
 	return msrt_bytes_index_of_byte(self, value.to_int(), start)
 }
 
 // Returns the last matching byte offset or `null`; empty `value` matches at
 // length().
-fn Bytes.last_index_of(value Bytes) Int? {
-	at := msrt_bytes_rfind(self, value)
-	if at < 0 { return null }
-
-	return at
+fn Bytes.last_index_of(value Bytes) UInt? {
+	return msrt_bytes_rfind(self, value).to_uint64()
 }
 
 // Tests whether the receiver begins with these bytes.
@@ -182,7 +178,7 @@ fn Bytes.reversed() Bytes {
 
 // Returns a copy with one byte replaced.
 // An out-of-range index faults.
-fn Bytes.with_value(index Int, value UInt8) Bytes {
+fn Bytes.with_value(index UInt, value UInt8) Bytes {
 	var out = BytesBuilder()
 	out.reserve(self.length())
 	out.append_bytes(self)
@@ -205,7 +201,7 @@ fn Bytes.concat(other Bytes) Bytes {
 }
 
 // Returns the number of bytes, not the number of Unicode characters.
-fn Bytes.length() Int { ... }
+fn Bytes.length() UInt { ... }
 
 // Decodes valid UTF-8 as text, or returns `null` when the bytes are invalid.
 fn Bytes.decode_utf8() String? {
@@ -214,9 +210,9 @@ fn Bytes.decode_utf8() String? {
 
 // Decodes [start, end) as `decode_utf8` does, without copying the range into a new
 // Bytes first. Bounds outside 0 <= start <= end <= length() raise a fault.
-fn Bytes.decode_utf8_range(start, end Int) String? {
+fn Bytes.decode_utf8_range(start, end UInt) String? {
 	n := self.length()
-	if start < 0 or end < start or end > n {
+	if end < start or end > n {
 		panic(f"Bytes.decode_utf8_range: bounds {start}..{end} are outside 0..{n}")
 	}
 	return self.view(start, end).decode_utf8()
@@ -224,84 +220,84 @@ fn Bytes.decode_utf8_range(start, end Int) String? {
 
 // Reads one signed byte at `at`; a missing byte returns an `Error` of kind
 // `ERANGE`. Offsets are absolute, so a negative `at` is out of range.
-fn Bytes.int8(at Int) Int8! {
+fn Bytes.int8(at UInt) Int8! {
 	raw := msrt_bytes_read_word(self, at, 1, true)?
 	return ok(signed(raw, 128).to_int8() or 0)
 }
 
 // Reads one unsigned byte at `at`; a missing byte returns an `Error` of kind
 // `ERANGE`.
-fn Bytes.uint8(at Int) UInt8! {
+fn Bytes.uint8(at UInt) UInt8! {
 	raw := msrt_bytes_read_word(self, at, 1, true)?
 	return ok(raw.to_uint8() or 0)
 }
 
 // Reads a signed 16-bit little-endian integer from two bytes at `at`; missing bytes
 // return an `Error` of kind `ERANGE`.
-fn Bytes.int16_le(at Int) Int16! {
+fn Bytes.int16_le(at UInt) Int16! {
 	raw := msrt_bytes_read_word(self, at, 2, true)?
 	return ok(signed(raw, 32768).to_int16() or 0)
 }
 
 // Reads an unsigned 16-bit little-endian integer from two bytes at `at`; missing
 // bytes return an `Error` of kind `ERANGE`.
-fn Bytes.uint16_le(at Int) UInt16! {
+fn Bytes.uint16_le(at UInt) UInt16! {
 	raw := msrt_bytes_read_word(self, at, 2, true)?
 	return ok(raw.to_uint16() or 0)
 }
 
 // Reads a signed 16-bit big-endian integer from two bytes at `at`; missing bytes
 // return an `Error` of kind `ERANGE`.
-fn Bytes.int16_be(at Int) Int16! {
+fn Bytes.int16_be(at UInt) Int16! {
 	raw := msrt_bytes_read_word(self, at, 2, false)?
 	return ok(signed(raw, 32768).to_int16() or 0)
 }
 
 // Reads an unsigned 16-bit big-endian integer from two bytes at `at`; missing bytes
 // return an `Error` of kind `ERANGE`.
-fn Bytes.uint16_be(at Int) UInt16! {
+fn Bytes.uint16_be(at UInt) UInt16! {
 	raw := msrt_bytes_read_word(self, at, 2, false)?
 	return ok(raw.to_uint16() or 0)
 }
 
 // Reads a signed 32-bit little-endian integer from four bytes at `at`; missing
 // bytes return an `Error` of kind `ERANGE`.
-fn Bytes.int32_le(at Int) Int32! {
+fn Bytes.int32_le(at UInt) Int32! {
 	raw := msrt_bytes_read_word(self, at, 4, true)?
 	return ok(signed(raw, 2147483648).to_int32() or 0)
 }
 
 // Reads an unsigned 32-bit little-endian integer from four bytes at `at`; missing
 // bytes return an `Error` of kind `ERANGE`.
-fn Bytes.uint32_le(at Int) UInt32! {
+fn Bytes.uint32_le(at UInt) UInt32! {
 	raw := msrt_bytes_read_word(self, at, 4, true)?
 	return ok(raw.to_uint32() or 0)
 }
 
 // Reads a signed 32-bit big-endian integer from four bytes at `at`; missing bytes
 // return an `Error` of kind `ERANGE`.
-fn Bytes.int32_be(at Int) Int32! {
+fn Bytes.int32_be(at UInt) Int32! {
 	raw := msrt_bytes_read_word(self, at, 4, false)?
 	return ok(signed(raw, 2147483648).to_int32() or 0)
 }
 
 // Reads an unsigned 32-bit big-endian integer from four bytes at `at`; missing
 // bytes return an `Error` of kind `ERANGE`.
-fn Bytes.uint32_be(at Int) UInt32! {
+fn Bytes.uint32_be(at UInt) UInt32! {
 	raw := msrt_bytes_read_word(self, at, 4, false)?
 	return ok(raw.to_uint32() or 0)
 }
 
 // Reads a signed 64-bit little-endian integer from eight bytes at `at`; missing
 // bytes return an `Error` of kind `ERANGE`.
-fn Bytes.int64_le(at Int) Int! {
+fn Bytes.int64_le(at UInt) Int! {
 	raw := msrt_bytes_read_word(self, at, 8, true)?
 	return ok(raw)
 }
 
 // Reads a signed 64-bit big-endian integer from eight bytes at `at`; missing bytes
 // return an `Error` of kind `ERANGE`.
-fn Bytes.int64_be(at Int) Int! {
+fn Bytes.int64_be(at UInt) Int! {
 	raw := msrt_bytes_read_word(self, at, 8, false)?
 	return ok(raw)
 }
@@ -309,14 +305,14 @@ fn Bytes.int64_be(at Int) Int! {
 // Reads an unsigned 64-bit little-endian integer from eight bytes at `at`,
 // including the full UInt64 range. Negative offsets or missing bytes return an
 // `Error` of kind `ERANGE`.
-fn Bytes.uint64_le(at Int) UInt64! {
+fn Bytes.uint64_le(at UInt) UInt64! {
 	return read_uint64(self, at, true)
 }
 
 // Reads an unsigned 64-bit big-endian integer from eight bytes at `at`, including
 // the full UInt64 range. Negative offsets or missing bytes return an `Error` of
 // kind `ERANGE`.
-fn Bytes.uint64_be(at Int) UInt64! {
+fn Bytes.uint64_be(at UInt) UInt64! {
 	return read_uint64(self, at, false)
 }
 
@@ -325,8 +321,8 @@ Reads an unsigned base-128 integer, least-significant group first, starting at b
 Reads at most ten bytes, and the tenth must be 0 or 1. Accepts nonminimal encodings and ignores trailing bytes.
 An offset outside 0 <= at <= length() returns `ERANGE`; input that ends before the encoding does returns `EBADMSG`.
 */
-fn Bytes.uvarint(at Int) VarintRead[UInt64]! {
-	if at < 0 or at > self.length() {
+fn Bytes.uvarint(at UInt) VarintRead[UInt64]! {
+	if at > self.length() {
 		return error(Error("invalid varint offset", kind: "ERANGE"))
 	}
 
@@ -334,17 +330,19 @@ fn Bytes.uvarint(at Int) VarintRead[UInt64]! {
 	var word = 0
 
 	for i in 0..10 {
-		if i >= remaining {
+		if (i.to_uint64() or 0) >= remaining {
 			return error(Error("incomplete varint", kind: "EBADMSG"))
 		}
 
-		byte := self.get(at + i).to_int()
+		byte := self.get(at + (i.to_uint64() or 0)).to_int()
 		if i == 9 and byte > 1 {
 			return error(Error("varint overflows 64 bits", kind: "ERANGE"))
 		}
 
 		word = word | ((byte & 127) << (i * 7))
-		if byte < 128 { return ok(VarintRead(unsigned_word(word), at + i + 1)) }
+		if byte < 128 {
+			return ok(VarintRead(unsigned_word(word), at + (i.to_uint64() or 0) + 1))
+		}
 	}
 
 	return error(Error("varint overflows 64 bits", kind: "ERANGE"))
@@ -353,7 +351,7 @@ fn Bytes.uvarint(at Int) VarintRead[UInt64]! {
 // Reads a signed 64-bit zigzag integer: the encoded values 0, 1, 2, 3 decode to 0,
 // -1, 1, -2. Offsets, the ten-byte bound, nonminimal encodings and errors are the
 // same as for `uvarint`.
-fn Bytes.varint(at Int) VarintRead[Int]! {
+fn Bytes.varint(at UInt) VarintRead[Int]! {
 	raw := self.uvarint(at)?
 	half := (raw.value / 2).to_int() or 0
 	if raw.value % 2 == 1 { return ok(VarintRead(-half - 1, raw.next_offset)) }
@@ -363,28 +361,28 @@ fn Bytes.varint(at Int) VarintRead[Int]! {
 
 // Reads an IEEE 754 binary32 little-endian float from four bytes at `at`; missing
 // bytes return an `Error` of kind `ERANGE`.
-fn Bytes.float32_le(at Int) Float32! {
+fn Bytes.float32_le(at UInt) Float32! {
 	raw := msrt_bytes_read_word(self, at, 4, true)?
 	return ok(msrt_float32_from_bits(raw).to_float32() or 0.0)
 }
 
 // Reads an IEEE 754 binary32 big-endian float from four bytes at `at`; missing
 // bytes return an `Error` of kind `ERANGE`.
-fn Bytes.float32_be(at Int) Float32! {
+fn Bytes.float32_be(at UInt) Float32! {
 	raw := msrt_bytes_read_word(self, at, 4, false)?
 	return ok(msrt_float32_from_bits(raw).to_float32() or 0.0)
 }
 
 // Reads an IEEE 754 binary64 little-endian float from eight bytes at `at`; missing
 // bytes return an `Error` of kind `ERANGE`.
-fn Bytes.float64_le(at Int) Float! {
+fn Bytes.float64_le(at UInt) Float! {
 	raw := msrt_bytes_read_word(self, at, 8, true)?
 	return ok(msrt_float_from_bits(raw))
 }
 
 // Reads an IEEE 754 binary64 big-endian float from eight bytes at `at`; missing
 // bytes return an `Error` of kind `ERANGE`.
-fn Bytes.float64_be(at Int) Float! {
+fn Bytes.float64_be(at UInt) Float! {
 	raw := msrt_bytes_read_word(self, at, 8, false)?
 	return ok(msrt_float_from_bits(raw))
 }
@@ -432,7 +430,7 @@ fn var BytesBuilder.drain_string() String? {
 }
 
 // Returns the number of bytes appended so far.
-fn BytesBuilder.length() Int { ... }
+fn BytesBuilder.length() UInt { ... }
 
 // Removes every appended byte and keeps the allocated capacity for reuse.
 fn var BytesBuilder.clear() Void {
@@ -440,26 +438,26 @@ fn var BytesBuilder.clear() Void {
 }
 
 // Makes room for `extra` more bytes, so appends up to that count do not reallocate. The
-// bytes and length are unchanged; `extra` of zero or below does nothing.
-fn var BytesBuilder.reserve(extra Int) Void {
+// bytes and length are unchanged; `extra` of zero does nothing.
+fn var BytesBuilder.reserve(extra UInt) Void {
 	msrt_bytesbuilder_reserve(self, extra)
 }
 
 // Borrows [start, end) of the appended bytes without copying.
 // Bounds outside 0 <= start <= end <= length() fault. The builder
 // cannot change while the view is used.
-fn hold BytesBuilder.view(start, end Int) &Bytes { ... }
+fn hold BytesBuilder.view(start, end UInt) &Bytes { ... }
 
 // Returns the appended byte at `index`. An
 // out-of-range index faults.
-fn BytesBuilder.get(index Int) UInt8 {
+fn BytesBuilder.get(index UInt) UInt8 {
 	return self.view(0, self.length())[index]
 }
 
 // Overwrites the appended byte at `index` in place, for patching a length prefix or
 // header after the content is written. An
 // out-of-range index faults.
-fn var BytesBuilder.set(index Int, value UInt8) Void {
+fn var BytesBuilder.set(index UInt, value UInt8) Void {
 	msrt_bytesbuilder_set(self, index, value.to_int())
 }
 
@@ -579,14 +577,14 @@ export type VarintRead[T] {
 	value T
 	// The first byte after the encoding, relative to the receiver, including for a
 	// slice.
-	next_offset Int
+	next_offset UInt
 }
 
 // Appends the low `width` bytes of `value` in the requested byte order.
-fn put_word(var out BytesBuilder, value, width Int, little Bool) Void {
+fn put_word(var out BytesBuilder, value Int, width UInt, little Bool) Void {
 	for i in 0..width {
 		place := if little { i } else { width - 1 - i }
-		out.append(((value >> (8 * place)) & 255).to_uint8() or 0)
+		out.append(((value >> ((8 * place).to_int() or 0)) & 255).to_uint8() or 0)
 	}
 }
 
@@ -604,8 +602,8 @@ fn unsigned_word(raw Int) UInt64 {
 }
 
 // Reads the full word and preserves its unsigned upper half.
-fn read_uint64(data Bytes, at Int, little Bool) UInt64! {
-	if at < 0 or at > data.length() - 8 {
+fn read_uint64(data Bytes, at UInt, little Bool) UInt64! {
+	if data.length() < 8 or at > data.length() - 8 {
 		return error(Error("out of range", kind: "ERANGE"))
 	}
 	return ok(unsigned_word(msrt_bytes_read_word(data, at, 8, little)?))
@@ -626,11 +624,11 @@ fn put_uint64(var out BytesBuilder, value UInt64, little Bool) Void {
 }
 
 // Borrows `[start, end)` of `bytes`; a bound outside the bytes faults.
-extern fn msrt_bytes_view(hold bytes Bytes, start, end Int) &Bytes
+extern fn msrt_bytes_view(hold bytes Bytes, start, end UInt) &Bytes
 
 // Borrows `[start, end)` of the appended bytes of `builder`; a bound outside them
 // faults.
-extern fn msrt_bytesbuilder_view(hold builder BytesBuilder, start, end Int) &Bytes
+extern fn msrt_bytesbuilder_view(hold builder BytesBuilder, start, end UInt) &Bytes
 
 // Appends one byte to `builder`.
 extern fn msrt_bytesbuilder_append(var builder BytesBuilder, value UInt8) Void

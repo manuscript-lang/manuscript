@@ -1,4 +1,8 @@
-import count_ones, trailing_zeros from "@std/math/bits.ms"
+import (
+	count_ones, trailing_zeros from "@std/math/bits.ms",
+
+	signed from "@std/internal/count.ms",
+)
 
 /*
 A set of small non-negative integers stored one bit each: 8 bytes per 64 candidates, with O(1) add, remove and contains.
@@ -12,10 +16,10 @@ export type BitSet {
 	words List[Int] = []
 }
 
-// Adds an index. A negative index, or one above 1073741823, is `EINVAL` and changes
+// Adds an index. An index above 1073741823 is `EINVAL` and changes
 // nothing.
-fn var BitSet.add(index Int) Void! {
-	if index < 0 or index > 1073741823 {
+fn var BitSet.add(index UInt) Void! {
+	if index > 1073741823 {
 		return error(Error(
 			f"BitSet: index must be between 0 and 1073741823, found {index}",
 			kind: "EINVAL"
@@ -26,27 +30,27 @@ fn var BitSet.add(index Int) Void! {
 	while self.words.length() <= word {
 		self.words.append(0)
 	}
-	self.words.set(word, self.words[word] | (1 << (index % 64)))
+	self.words.set(word, self.words[word] | (1 << signed(index % 64)))
 }
 
 // Removes an index; absent and out-of-range indexes change nothing.
-fn var BitSet.remove(index Int) Void {
-	if index < 0 or index / 64 >= self.words.length() { return }
+fn var BitSet.remove(index UInt) Void {
+	if index / 64 >= self.words.length() { return }
 
 	word := index / 64
-	self.words.set(word, self.words[word] & (~(1 << (index % 64))))
+	self.words.set(word, self.words[word] & (~(1 << signed(index % 64))))
 	trim(self)
 }
 
 // Reports whether the index is a member; out-of-range indexes are not members.
-fn BitSet.contains(index Int) Bool {
-	if index < 0 or index / 64 >= self.words.length() { return false }
-	return (self.words[index / 64] & (1 << (index % 64))) != 0
+fn BitSet.contains(index UInt) Bool {
+	if index / 64 >= self.words.length() { return false }
+	return (self.words[index / 64] & (1 << signed(index % 64))) != 0
 }
 
 // Returns the number of members.
-fn BitSet.length() Int {
-	return self.words.map(word => count_ones(word)).sum()
+fn BitSet.length() UInt {
+	return self.words.map(word => count_ones(word).to_uint64() or 0).sum()
 }
 
 // Reports whether the set has no members.
@@ -61,15 +65,15 @@ fn var BitSet.clear() Void {
 
 // Returns the smallest member that is at least `from`, or `null` when there is no
 // such member.
-fn BitSet.next(from Int = 0) Int? {
-	start := from.max(0)
+fn BitSet.next(from UInt = 0) UInt? {
+	start := from
 	var word = start / 64
 	if word >= self.words.length() { return null }
 
-	var bits = self.words[word] & ((-1) << (start % 64))
+	var bits = self.words[word] & ((-1) << signed(start % 64))
 
 	while true {
-		if bits != 0 { return word * 64 + trailing_zeros(bits) }
+		if bits != 0 { return word * 64 + (trailing_zeros(bits).to_uint64() or 0) }
 
 		word += 1
 		if word >= self.words.length() { return null }
@@ -79,15 +83,15 @@ fn BitSet.next(from Int = 0) Int? {
 }
 
 // Returns a new list of the members in ascending order.
-fn BitSet.values() List[Int] {
-	var out = List[Int](reserve: self.length())
+fn BitSet.values() List[UInt] {
+	var out = List[UInt](reserve: self.length())
 
 	for word in 0..self.words.length() {
 		var bits = self.words[word]
 
 		while bits != 0 {
 			low := trailing_zeros(bits)
-			out.append(word * 64 + low)
+			out.append(word * 64 + (low.to_uint64() or 0))
 			bits = bits & (~(1 << low))
 		}
 	}

@@ -63,14 +63,14 @@ export fn main() Int {
 
 	say(f"acc7 = {acc7}")
 
-	i8 := ((-175257091772) + (l6.length() * (41 % (-8))))
+	i8 := ((-175257091772) + ((l6.length().to_int() or 0) * (41 % (-8))))
 	say(f"i8 = {i8}")
 	say(f"fib(5) = {fib(5)}")
 
 	s9 := ("gamma".reverse().lower() + s3)
 	say(f"s9 = [{s9}]")
 	say(
-		f"{(l6.length() * (487549 * 783386))} {i8} {((l6.length() * (487549 * 783386)) < i8)} sum {(l6.length() * (487549 * 783386)) + i8}"
+		f"{((l6.length().to_int() or 0) * (487549 * 783386))} {i8} {(((l6.length().to_int() or 0) * (487549 * 783386)) < i8)} sum {((l6.length().to_int() or 0) * (487549 * 783386)) + i8}"
 	)
 
 	if (s9.is_empty() or (236.25 == 960.079)) {

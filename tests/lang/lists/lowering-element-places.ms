@@ -4,8 +4,7 @@
 import expect_equal from "@std/test/test.ms"
 
 type Pt {
-	x Int
-	y Int
+	x, y Int
 }
 
 type Row {
@@ -17,11 +16,11 @@ fn shift(var p Pt, dx Int) Void {
 	p.x += dx
 }
 
-fn shift_at(var pts List[Pt], i Int, dx Int) Void {
+fn shift_at(var pts List[Pt], i, dx Int) Void {
 	shift(pts[i], dx)
 }
 
-fn grow(var rows List[Row], i Int, j Int) Void {
+fn grow(var rows List[Row], i, j Int) Void {
 	rows[i].cells.append(j)
 	rows[i].pt.y = j
 }
@@ -70,7 +69,6 @@ test "an eager list get default is released on every path" {
 	xs := [[1, 2], [3]]
 	expect_equal(xs.get_or(0, [9, 9]), [1, 2])?
 	expect_equal(xs.get_or(5, [9, 9]), [9, 9])?
-	expect_equal(xs.get_or(-1, [9, 9]), [9, 9])?
 	expect_equal(xs.get_or(1, [9, 9]), [3])?
 
 	words := "a,b".split(",")

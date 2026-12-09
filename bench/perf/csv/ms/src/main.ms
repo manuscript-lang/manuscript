@@ -31,7 +31,7 @@ fn main() Void {
 			started := monotonic()
 			result := parse(text)
 			elapsed := monotonic().difference(started).to_nanoseconds()
-			count = result.get().length()
+			count = result.get().length().to_int() or 0
 			if elapsed < best { best = elapsed }
 		}
 
@@ -46,7 +46,7 @@ fn main() Void {
 			started := monotonic()
 			encoded := stringify(rows)
 			elapsed := monotonic().difference(started).to_nanoseconds()
-			written = encoded.get().length()
+			written = encoded.get().length().to_int() or 0
 			if elapsed < best_write { best_write = elapsed }
 		}
 

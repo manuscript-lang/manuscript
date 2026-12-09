@@ -50,7 +50,7 @@ export fn main() Int {
 		f"{((-i4) + ((-3) * 33))} {(-98762)} {(((-i4) + ((-3) * 33)) < (-98762))} sum {((-i4) + ((-3) * 33)) + (-98762)}"
 	)
 
-	i8 := s6.scalar_length()
+	i8 := (s6.scalar_length().to_int() or 0)
 	say(f"i8 = {i8}")
 	return 0
 }

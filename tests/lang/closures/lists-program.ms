@@ -10,7 +10,7 @@ fn build(count Int) List[Int] {
 	return values
 }
 
-fn index(values List[Int], count Int) Int {
+fn index(values List[Int], count UInt) Int {
 	var total = 0
 	for i in 0..count {
 		total += values[i % values.length()]
@@ -41,7 +41,7 @@ fn sorted(values List[Int]) List[Int] {
 	return values.sorted(compare)
 }
 
-fn compare(left Int, right Int) Int {
+fn compare(left, right Int) Int {
 	if left < right { return -1 }
 	if left > right { return 1 }
 

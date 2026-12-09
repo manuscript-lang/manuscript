@@ -20,12 +20,12 @@ fn local(entry fn() Int!) Int! {
 
 fn main() Void! {
 	s := "hello".clone()
-	p := my(() => ok(s.length()))
+	p := my(() => ok(s.length().to_int() or 0))
 	print(p.wait()?)
 
-	q := fwd(() => ok(s.length()))
+	q := fwd(() => ok(s.length().to_int() or 0))
 	print(q.wait()?)
-	print(local(() => ok(s.length()))?)
+	print(local(() => ok(s.length().to_int() or 0))?)
 	print(s)
 }
 // expect-error: MS3000 8:7 the body keeps `entry`, so the signature must say so: write `move entry fn(...) Type`

@@ -7,6 +7,7 @@
 // bench/perf/tools/copy_report.ms -- <project ms.toml|file.ms>... (MS picks the
 // compiler)
 import (
+	panic from "@std/core.ms",
 	arguments, set_environment from "@std/os/env.ms",
 	temporary from "@std/os/fs.ms",
 
@@ -17,13 +18,13 @@ import (
 // by `%N`.
 fn block_params(line String, defs Map[String, String]) Map[String, String] {
 	var out = defs.clone()
-	open := line.index_of("(") or (-1)
-	close := line.last_index_of(")") or (-1)
-	if open < 0 or close < open { return out }
+	open := line.index_of("(")
+	close := line.last_index_of(")")
+	if open == null or close == null or close < open { return out }
 
 	for part in line.slice(open + 1, close).split(", ") {
-		colon := part.index_of(":") or (-1)
-		if colon > 0 and part.starts_with("%") {
+		colon := part.index_of(":")
+		if colon != null and colon > 0 and part.starts_with("%") {
 			out.add(part.slice(0, colon), "param")
 		}
 	}
@@ -41,9 +42,11 @@ fn report(mir String) List[String] {
 		} else if line.starts_with("b") and line.contains("(") {
 			defs = block_params(line, defs)
 		} else if line.starts_with("  %") and line.contains(" = ") {
-			colon := line.index_of(":") or (-1)
+			colon := line.index_of(":") or panic("copy_report: line without a type")
 			id := line.slice(2, colon)
-			eq := line.index_of(" = ") or (-1)
+			eq := (
+				line.index_of(" = ") or panic("copy_report: line without a definition")
+			)
 			words := line.slice(eq + 3, line.length()).split(" ")
 			op := words[0].clone()
 			defs.add(id.clone(), op.clone())

@@ -4,9 +4,16 @@ import (
 	rotate_right, wrapping_add from "@std/math/bits.ms",
 )
 
+MESSAGE_WORDS UInt := 16
+STATE_WORDS UInt := 8
+ROUND_STEPS UInt := 8
+SCHEDULE_ROWS UInt := 10
+BLAKE2B_ROUNDS UInt := 12
+BLAKE2S_ROUNDS UInt := 10
+
 // The column or diagonal mixed at `step` of a round: indexes into the 16-word state.
-fn mix_indexes(step Int) List[Int] {
-	shift := if step < 4 { 0 } else { 1 }
+fn mix_indexes(step UInt) List[UInt] {
+	shift UInt := if step < 4 { 0 } else { 1 }
 	return [
 		step % 4, 4 + (step + shift) % 4, 8 + (step + 2 * shift) % 4,
 		12 + (step + 3 * shift) % 4
@@ -14,7 +21,7 @@ fn mix_indexes(step Int) List[Int] {
 }
 
 // One BLAKE2b mixing step on state words `idx` with message words `x` and `y`.
-fn mix64(var v List[Int], idx List[Int], x, y Int) Void {
+fn mix64(var v List[Int], idx List[UInt], x, y Int) Void {
 	var va = v[idx[0]]
 	var vb = v[idx[1]]
 	var vc = v[idx[2]]
@@ -34,7 +41,7 @@ fn mix64(var v List[Int], idx List[Int], x, y Int) Void {
 }
 
 // One BLAKE2s mixing step.
-fn mix32(var v List[Int], idx List[Int], x, y Int) Void {
+fn mix32(var v List[Int], idx List[UInt], x, y Int) Void {
 	var va = v[idx[0]]
 	var vb = v[idx[1]]
 	var vc = v[idx[2]]
@@ -55,18 +62,22 @@ fn mix32(var v List[Int], idx List[Int], x, y Int) Void {
 
 // Folds the working state `v` into the chaining value `h`.
 fn fold(var h List[Int], v List[Int]) Void {
-	for index in 0..8 {
-		h.set(index, h[index] ^ v[index] ^ v[index + 8])
+	for index in 0..STATE_WORDS {
+		h.set(index, h[index] ^ v[index] ^ v[index + STATE_WORDS])
 	}
 }
 
 // The first `length` bytes of `h`, each word little-endian `width` bytes wide.
-fn digest(h List[Int], length, width Int) Bytes {
+fn digest(h List[Int], length, width UInt) Bytes {
 	var out = BytesBuilder()
 
 	for index in 0..length {
 		w := h[index / width]
-		out.append(((w >>> (8 * (index % width))) & 255).to_uint8() or 0)
+		out.append(
+			(
+				(w >>> ((8 * (index % width)).to_int() or 0)) & 255
+			).to_uint8() or 0
+		)
 	}
 
 	return out.build()
@@ -75,22 +86,22 @@ fn digest(h List[Int], length, width Int) Bytes {
 // The starting state: the chaining value followed by the initial vector.
 fn start_state(h, iv List[Int]) List[Int] {
 	var v = h.clone()
-	for index in 0..8 {
+	for index in 0..STATE_WORDS {
 		v.append(iv[index])
 	}
 	return v
 }
 
 // One BLAKE2b compression of message words `m` with `counted` bytes so far.
-fn compress64(var h List[Int], iv, m List[Int], counted Int, last Bool) Void {
+fn compress64(var h List[Int], iv, m List[Int], counted UInt, last Bool) Void {
 	schedule := sigma()
 	var v = start_state(h, iv)
-	v.set(12, v[12] ^ counted)
+	v.set(12, v[12] ^ (counted.to_int() or 0))
 	if last { v.set(14, v[14] ^ (-1)) }
 
-	for round in 0..12 {
-		s := schedule[round % 10]
-		for step in 0..8 {
+	for round in 0..BLAKE2B_ROUNDS {
+		s := schedule[round % SCHEDULE_ROWS]
+		for step in 0..ROUND_STEPS {
 			mix64(v, mix_indexes(step), m[s[2 * step]], m[s[2 * step + 1]])
 		}
 	}
@@ -99,16 +110,17 @@ fn compress64(var h List[Int], iv, m List[Int], counted Int, last Bool) Void {
 }
 
 // One BLAKE2s compression.
-fn compress32(var h List[Int], iv, m List[Int], counted Int, last Bool) Void {
+fn compress32(var h List[Int], iv, m List[Int], counted UInt, last Bool) Void {
 	schedule := sigma()
 	var v = start_state(h, iv)
-	v.set(12, v[12] ^ (counted & 4294967295))
-	v.set(13, v[13] ^ (counted >>> 32))
+	signed_count := counted.to_int() or 0
+	v.set(12, v[12] ^ (signed_count & 4294967295))
+	v.set(13, v[13] ^ (signed_count >>> 32))
 	if last { v.set(14, v[14] ^ 4294967295) }
 
-	for round in 0..10 {
+	for round in 0..BLAKE2S_ROUNDS {
 		s := schedule[round]
-		for step in 0..8 {
+		for step in 0..ROUND_STEPS {
 			mix32(v, mix_indexes(step), m[s[2 * step]], m[s[2 * step + 1]])
 		}
 	}
@@ -121,7 +133,7 @@ Returns the BLAKE2b digest (RFC 7693) of `data`, `length` bytes long (default 64
 `length` must be 1 through 64 and `key` at most 64 bytes, or the call faults.
 `blake2b("abc".to_bytes())` begins with the bytes ba80a53f981c4d0d.
 */
-export fn blake2b(data Bytes, key Bytes = Bytes([]), length Int = 64) Bytes {
+export fn blake2b(data Bytes, key Bytes = Bytes([]), length UInt = 64) Bytes {
 	check(length, key, 64)
 
 	iv := [
@@ -130,20 +142,28 @@ export fn blake2b(data Bytes, key Bytes = Bytes([]), length Int = 64) Bytes {
 		2270897969802886507, 6620516959819538809
 	]
 	var h = iv.clone()
-	h.set(0, h[0] ^ (16842752 + key.length() * 256 + length))
+	h.set(0, h[0] ^ parameter_word(key.length(), length))
 
 	message := padded(key, data, 128)
 	blocks := message.length() / 128
-	total := data.length() + (if key.is_empty() { 0 } else { 128 })
+	var total = data.length()
+	if not key.is_empty() { total += 128 }
 
 	for block in 0..blocks {
 		last := block == blocks - 1
-		counted := if last { total } else { (block + 1) * 128 }
-		m := (0..16).map(index => word(message, block * 128 + index * 8, 8))
+		var counted = (block + 1) * 128
+		if last { counted = total }
+
+		m := (0..MESSAGE_WORDS).map(index => word(message, block * 128 + index * 8, 8))
 		compress64(h, iv, m, counted, last)
 	}
 
 	return digest(h, length, 8)
+}
+
+// The first parameter word: digest length, key length, fanout 1 and depth 1.
+fn parameter_word(key_length, length UInt) Int {
+	return 16842752 + ((key_length * 256 + length).to_int() or 0)
 }
 
 // Rotates a 32-bit word toward the low end.
@@ -156,7 +176,7 @@ Returns the BLAKE2s digest (RFC 7693) of `data`, `length` bytes long (default 32
 `length` must be 1 through 32 and `key` at most 32 bytes, or the call faults.
 `blake2s("abc".to_bytes())` begins with the bytes 508c5e8c327c14e2.
 */
-export fn blake2s(data Bytes, key Bytes = Bytes([]), length Int = 32) Bytes {
+export fn blake2s(data Bytes, key Bytes = Bytes([]), length UInt = 32) Bytes {
 	check(length, key, 32)
 
 	iv := [
@@ -164,16 +184,19 @@ export fn blake2s(data Bytes, key Bytes = Bytes([]), length Int = 32) Bytes {
 		528734635, 1541459225
 	]
 	var h = iv.clone()
-	h.set(0, h[0] ^ (16842752 + key.length() * 256 + length))
+	h.set(0, h[0] ^ parameter_word(key.length(), length))
 
 	message := padded(key, data, 64)
 	blocks := message.length() / 64
-	total := data.length() + (if key.is_empty() { 0 } else { 64 })
+	var total = data.length()
+	if not key.is_empty() { total += 64 }
 
 	for block in 0..blocks {
 		last := block == blocks - 1
-		counted := if last { total } else { (block + 1) * 64 }
-		m := (0..16).map(index => word(message, block * 64 + index * 4, 4))
+		var counted = (block + 1) * 64
+		if last { counted = total }
+
+		m := (0..MESSAGE_WORDS).map(index => word(message, block * 64 + index * 4, 4))
 		compress32(h, iv, m, counted, last)
 	}
 
@@ -182,7 +205,7 @@ export fn blake2s(data Bytes, key Bytes = Bytes([]), length Int = 32) Bytes {
 
 // Message word schedule shared by BLAKE2b (12 rounds, rows 0-9 then 0-1 again) and
 // BLAKE2s (10 rounds).
-fn sigma() List[List[Int]] {
+fn sigma() List[List[UInt]] {
 	return [
 		[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
 		[14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3],
@@ -199,13 +222,13 @@ fn sigma() List[List[Int]] {
 
 // Reads a little-endian word of `width` bytes at `at`, zero padding past the end of
 // `data`.
-fn word(data Bytes, at, width Int) Int {
+fn word(data Bytes, at, width UInt) Int {
 	var value = 0
 
 	for offset in 0..width {
 		index := at + offset
 		if index < data.length() {
-			value = value | (data.get(index).to_int() << (8 * offset))
+			value = value | (data.get(index).to_int() << ((8 * offset).to_int() or 0))
 		}
 	}
 
@@ -214,7 +237,7 @@ fn word(data Bytes, at, width Int) Int {
 
 // The padded input: the key block (if any) followed by the data, zero filled to a whole
 // number of blocks (at least one).
-fn padded(key, data Bytes, block Int) Bytes {
+fn padded(key, data Bytes, block UInt) Bytes {
 	var out = BytesBuilder()
 
 	if not key.is_empty() {
@@ -226,7 +249,9 @@ fn padded(key, data Bytes, block Int) Bytes {
 
 	out.append_bytes(data)
 
-	written := if not key.is_empty() { block + data.length() } else { data.length() }
+	var written = data.length()
+	if not key.is_empty() { written = block + data.length() }
+
 	var fill_to = ((written + block - 1) / block) * block
 	if fill_to == 0 {
 		fill_to = block
@@ -237,7 +262,7 @@ fn padded(key, data Bytes, block Int) Bytes {
 	return out.build()
 }
 
-fn check(length Int, key Bytes, max Int) Void {
+fn check(length UInt, key Bytes, max UInt) Void {
 	if length < 1 or length > max {
 		panic(f"blake2: digest length must be 1 through {max}")
 	}

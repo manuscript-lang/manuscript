@@ -1,4 +1,4 @@
-// conform: tags=control-flow,faults,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=control-flow,faults,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 292
 // conform: deterministic=true
@@ -9,7 +9,7 @@ fn say(text String) Void {
 	void stdout().write(f"{text}\n")
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -53,7 +53,7 @@ export fn main() Int {
 	i7 := 30
 	say(f"i7 = {i7}")
 
-	i8 := (-l5.length())
+	i8 := (-(l5.length().to_int() or 0))
 	say(f"i8 = {i8}")
 
 	b9 := "  padded  ".replace("  padded  ", "line\nbreak").is_empty()

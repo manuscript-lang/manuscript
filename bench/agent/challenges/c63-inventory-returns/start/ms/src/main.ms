@@ -122,7 +122,7 @@ fn report(w Warehouse) String {
 		}
 	}
 
-	count := fn(s String) Int => orders.count(o => o.status == s)
+	count := fn(s String) UInt => orders.count(o => o.status == s)
 	rows := w.stock.keys().sorted((a, b) => a.compare(b)).map(
 		k => f"{k} stock={(w.stock.get(k) or panic("called Optional.get() on null"))} price={money(w.price.get(k) or panic("called Optional.get() on null"))} reserved={reserved.get_or(k, 0)}"
 	)
@@ -133,9 +133,10 @@ fn report(w Warehouse) String {
 fn run_command(var w Warehouse, line String) String {
 	t := line.split(" ")
 	name := t[0]
-	arity := (
-		{"stock": 3, "price": 3, "cancel": 2, "ship": 2, "report": 1}.get(name) or 0
-	)
+	arities Map[String, UInt] := {
+		"stock": 3, "price": 3, "cancel": 2, "ship": 2, "report": 1
+	}
+	arity := arities.get(name) or 0
 	if arity == 0 and name != "order" { return "error: unknown command" }
 	if (if name == "order" { t.length() < 3 } else { t.length() != arity }) {
 		return "error: usage"

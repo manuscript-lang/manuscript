@@ -47,7 +47,6 @@ test "decimal scale extremes and invalid requests return typed errors" {
 	expect_equal(0d.round(6177), invalid_round)?
 
 	invalid_fixed String! := error(Error("invalid input", kind: "EINVAL"))
-	expect_equal(0d.to_fixed(-1), invalid_fixed)?
 	expect_equal(0d.to_fixed(6177), invalid_fixed)?
 
 	overflow Decimal! := error(Error("value out of range", kind: "ERANGE"))
@@ -56,11 +55,8 @@ test "decimal scale extremes and invalid requests return typed errors" {
 
 test "exact rounding retains values at every supported precision" {
 	for mode in [
-		RoundingMode.HalfEven,
-		RoundingMode.HalfAwayFromZero,
-		RoundingMode.TowardZero,
-		RoundingMode.Floor,
-		RoundingMode.Ceil,
+		RoundingMode.HalfEven, RoundingMode.HalfAwayFromZero, RoundingMode.TowardZero,
+		RoundingMode.Floor, RoundingMode.Ceil
 	] {
 		for value in [0d, 1.25d, -1.25d, 1e6144d, -1e6144d] {
 			expect_equal((value.round(6176, mode)?), value)?

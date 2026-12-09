@@ -38,14 +38,12 @@ test "large affix cuts preserve text and reject missing affixes" {
 	text := "start:".concat(middle).concat(":end")
 	(
 		expect_equal(
-			expect_value(text.cut_prefix("start:").clone())?,
-			middle.concat(":end"),
+			expect_value(text.cut_prefix("start:").clone())?, middle.concat(":end")
 		)?
 	)
 	(
 		expect_equal(
-			expect_value(text.cut_suffix(":end").clone())?,
-			"start:".concat(middle),
+			expect_value(text.cut_suffix(":end").clone())?, "start:".concat(middle)
 		)?
 	)
 	expect_null(text.cut_prefix("absent"))?
@@ -64,15 +62,22 @@ fn check_affix(text, affix String, prefix Bool) Void! {
 
 	text_bytes := text.to_bytes()
 	affix_bytes := affix.to_bytes()
-	start := if prefix { 0 } else { text.length() - affix.length() }
+	var start UInt = 0
+	if not prefix { start = text.length() - affix.length() }
 	for offset in 0..affix.length() {
 		if text_bytes[start + offset] != affix_bytes[offset] {
 			return expect_null(actual)
 		}
 	}
 
-	kept_start := if prefix { affix.length() } else { 0 }
-	kept_end := if prefix { text.length() } else { start }
+	var kept_start UInt = 0
+	var kept_end = start
+
+	if prefix {
+		kept_start = affix.length()
+		kept_end = text.length()
+	}
+
 	expected := text.slice(kept_start, kept_end)
 	return (expect_equal(expect_value(actual)?, expected))
 }

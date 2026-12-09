@@ -2,7 +2,7 @@
 // conform: phase=test,parse
 // conform: origin=tests/e2e/mutation_aliases_test.go:11 TestMutationAliasesRetainSpliceFaults
 test "new start" {
-	[1].splice(-1, 0, [])
+	[1].splice(5, 0, [])
 }
 
 test "new count" {
@@ -18,7 +18,7 @@ test "bound start" {
 test "bound count" {
 	var items = [1]
 	splice := items.splice
-	splice(0, -1, [])
+	splice(0, 5, [])
 }
 
 test "continues" {

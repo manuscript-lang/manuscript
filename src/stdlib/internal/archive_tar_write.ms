@@ -15,6 +15,9 @@ import (
 	padding from "@std/internal/archive_tar.ms",
 )
 
+CHECKSUM_START UInt := 148
+CHECKSUM_END UInt := 156
+
 fn make_zero_block() BytesBuilder {
 	var blk = BytesBuilder()
 	blk.reserve(BLOCK)
@@ -24,7 +27,7 @@ fn make_zero_block() BytesBuilder {
 	return blk
 }
 
-fn put_string(var blk BytesBuilder, offset, field_length Int, s Bytes) Void {
+fn put_string(var blk BytesBuilder, offset, field_length UInt, s Bytes) Void {
 	slen := s.length()
 	n := if slen < field_length { slen } else { field_length }
 	for i in 0..n {
@@ -43,7 +46,7 @@ fn put_string(var blk BytesBuilder, offset, field_length Int, s Bytes) Void {
 	}
 }
 
-fn put_octal(var blk BytesBuilder, offset, field_length, val Int) Void {
+fn put_octal(var blk BytesBuilder, offset, field_length, val UInt) Void {
 	var digits List[UInt8] = []
 	var x = val
 
@@ -71,13 +74,13 @@ fn put_octal(var blk BytesBuilder, offset, field_length, val Int) Void {
 }
 
 fn finish_block(var blk BytesBuilder) Void {
-	for i in 148..156 {
+	for i in CHECKSUM_START..CHECKSUM_END {
 		blk.set(i, 32)
 	}
 
-	var unsigned_sum = 0
+	var unsigned_sum UInt = 0
 	for i in 0..BLOCK {
-		unsigned_sum += blk.get(i).to_int()
+		unsigned_sum += blk.get(i).to_uint64()
 	}
 	put_octal(blk, 148, 7, unsigned_sum)
 	blk.set(155, 32)
@@ -87,10 +90,10 @@ type SplitUstar {
 	prefix, suffix Bytes
 }
 
-// The index of the slash where `name` splits into a ustar prefix and name, or -1. The
+// The index of the slash where `name` splits into a ustar prefix and name, or null. The
 // prefix may hold 155 bytes, so the split is the last slash within the first 156.
-fn ustar_slash(name Bytes) Int {
-	var length = name.length()
+fn ustar_slash(name Bytes) UInt? {
+	var length UInt = name.length()
 
 	if length > 156 {
 		length = 156
@@ -98,17 +101,22 @@ fn ustar_slash(name Bytes) Int {
 		length -= 1
 	}
 
-	var i = length
+	var i UInt = length
 	while i > 0 and name.get(i - 1).to_int() != 47 { i -= 1 }
+
+	// No slash, or one at index 0, leaves no prefix.
+	if i < 2 { return null }
+
 	return i - 1
 }
 
 fn split_ustar(name Bytes) SplitUstar? {
 	if name.length() <= NAME_FIELD or not is_ascii(name) { return null }
 
-	i := ustar_slash(name)
-	if i <= 0 { return null }
+	slash := ustar_slash(name)
+	if slash == null { return null }
 
+	i := slash
 	suffix_length := name.length() - i - 1
 	if suffix_length > NAME_FIELD or suffix_length == 0 or i > PREFIX_FIELD {
 		return null
@@ -119,7 +127,7 @@ fn split_ustar(name Bytes) SplitUstar? {
 	)
 }
 
-fn append_uint_decimal(var out BytesBuilder, value Int) Void {
+fn append_uint_decimal(var out BytesBuilder, value UInt) Void {
 	text := f"{value}".to_bytes()
 	out.append_bytes(text)
 }
@@ -147,7 +155,7 @@ fn append_pax_record(var out BytesBuilder, key, value Bytes) Void {
 }
 
 // Whether `seg` is `count` dots: `.` or `..`.
-fn is_dots(seg Bytes, count Int) Bool {
+fn is_dots(seg Bytes, count UInt) Bool {
 	if seg.length() != count { return false }
 
 	for i in 0..count {
@@ -174,7 +182,7 @@ fn push_segment(var stack List[Bytes], seg Bytes) Void {
 
 // Adds the segments of the slash-separated `part` to `stack`.
 fn push_segments(var stack List[Bytes], part Bytes) Void {
-	var start = 0
+	var start UInt = 0
 
 	for i in 0..(part.length() + 1) {
 		if i < part.length() and part.get(i).to_int() != 47 { continue }
@@ -220,9 +228,9 @@ fn pax_header_name(name Bytes) Bytes {
 	return out.build()
 }
 
-fn append_ascii(s Bytes, limit Int) Bytes {
+fn append_ascii(s Bytes, limit UInt) Bytes {
 	var out = BytesBuilder()
-	var kept = 0
+	var kept UInt = 0
 
 	for i in 0..s.length() {
 		if kept >= limit { break }
@@ -244,7 +252,7 @@ fn pad_block(var out BytesBuilder) Void {
 	}
 }
 
-fn common_fields(var blk BytesBuilder, mode, size, flag Int, devices Bool) Void {
+fn common_fields(var blk BytesBuilder, mode, size UInt, flag Int, devices Bool) Void {
 	put_octal(blk, 100, 8, mode)
 	put_octal(blk, 108, 8, 0)
 	put_octal(blk, 116, 8, 0)
@@ -311,13 +319,16 @@ fn pax_member_name(name Bytes) Bytes {
 }
 
 export fn tar_write_entry(var out BytesBuilder, name, data Bytes, directory Bool) Bool {
-	size := if directory { 0 } else { data.length() }
+	var size UInt = 0
+	if not directory { size = data.length() }
 	if size >= MAX_USTAR_SIZE { return false }
 
 	var blk = make_zero_block()
 	put_name(out, blk, name)
 
-	mode := if directory { 448 } else { 384 }
+	var mode UInt = 384
+	if directory { mode = 448 }
+
 	flag := if directory { TAR_TYPE_DIR } else { TAR_TYPE_REG }
 	common_fields(blk, mode, size, flag, true)
 	out.append_bytes(blk.build())

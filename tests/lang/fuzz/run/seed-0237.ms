@@ -33,7 +33,7 @@ export fn main() Int {
 
 	say(f"acc4 = {acc4}")
 	say(
-		f"{(((-13) * (-32)) / s2.scalar_length())} {(-32)} {((((-13) * (-32)) / s2.scalar_length()) < (-32))} sum {(((-13) * (-32)) / s2.scalar_length()) + (-32)}"
+		f"{(((-13) * (-32)) / (s2.scalar_length().to_int() or 0))} {(-32)} {((((-13) * (-32)) / (s2.scalar_length().to_int() or 0)) < (-32))} sum {(((-13) * (-32)) / (s2.scalar_length().to_int() or 0)) + (-32)}"
 	)
 
 	f5 := f1
@@ -42,7 +42,7 @@ export fn main() Int {
 	i6 := ((((-30) * 263193305825) + ((-846042) + (-38))) * ((29 + (-32)) + (19 + 18)))
 	say(f"i6 = {i6}")
 
-	i8 := (s2.scalar_length() + s2.scalar_length())
+	i8 := ((s2.scalar_length().to_int() or 0) + (s2.scalar_length().to_int() or 0))
 	say(f"i8 = {i8}")
 
 	s9 := "alpha"
@@ -54,7 +54,10 @@ export fn main() Int {
 	i11 := ((((-110998) - i6) + (i8 - i8)) * ((i8 + 9) / 44))
 	say(f"i11 = {i11}")
 
-	i12 := ((i8 - s9.scalar_length()) + ((9 + 16) - s9.scalar_length()))
+	i12 := (
+		(i8 - (s9.scalar_length().to_int() or 0))
+		+ ((9 + 16) - (s9.scalar_length().to_int() or 0))
+	)
 	say(f"i12 = {i12}")
 	return 0
 }

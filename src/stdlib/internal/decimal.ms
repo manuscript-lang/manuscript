@@ -6,6 +6,7 @@ import (
 	Decimal, RoundingMode from "@std/math/decimal.ms",
 	BigInt, big_int_of_int, infinity, parse_float from "@std/math/math.ms",
 
+	signed from "@std/internal/count.ms",
 	invalid_input, out_of_range from "@std/internal/errors.ms",
 	msrt_post_fault,
 	msstd_big_bn,
@@ -122,7 +123,9 @@ fn msstd_decimal_from_big(hold coeff BigInt, exp Int, var out Decimal) UInt8 {
 	}
 
 	cur_exp := exp + tz
-	if n > DEC_DIGITS or cur_exp < DEC_MIN_Q or cur_exp + n - 1 > 6144 { return 2 }
+	if signed(n) > DEC_DIGITS or cur_exp < DEC_MIN_Q or cur_exp + signed(n) - 1 > 6144 {
+		return 2
+	}
 
 	trimmed := if tz > 0 { coeff.abs() / pow10(tz) } else { coeff.abs() }
 	return store_coeff(trimmed, s < 0, cur_exp, out)
@@ -133,12 +136,14 @@ DEC_MIN_Q := -6176
 
 // `dig` (`n` digits, no trailing zeros) as a plain decimal with adjusted exponent
 // `adj_exp`.
-fn plain_notation(prefix, dig String, n, adj_exp Int) String {
+fn plain_notation(prefix, dig String, n UInt, adj_exp Int) String {
 	pt := adj_exp + 1
-	if pt <= 0 { return prefix + "0." + "0".repeat(-pt) + dig }
-	if pt >= n { return prefix + dig + "0".repeat(pt - n) }
+	if pt <= 0 { return prefix + "0." + "0".repeat((-pt).to_uint64() or 0) + dig }
 
-	return prefix + dig.slice(0, pt) + "." + dig.slice(pt, n)
+	point := pt.to_uint64() or 0
+	if point >= n { return prefix + dig + "0".repeat(point - n) }
+
+	return prefix + dig.slice(0, point) + "." + dig.slice(point, n)
 }
 
 export fn msstd_decimal_to_string(value Decimal) String {
@@ -148,7 +153,7 @@ export fn msstd_decimal_to_string(value Decimal) String {
 	if s == 0 { return "0" }
 
 	raw := coeff.abs().to_string()
-	adj_exp := exp + raw.length() - 1
+	adj_exp := exp + signed(raw.length()) - 1
 	raw_bytes := raw.to_bytes()
 	var n = raw.length()
 	while n > 1 and raw_bytes[n - 1] == 48 {
@@ -183,7 +188,7 @@ export fn msstd_decimal_to_float(value Decimal) Float {
 	if s == 0 { return 0.0 }
 
 	raw := coeff.abs().to_string()
-	adj := exp + raw.length() - 1
+	adj := exp + signed(raw.length()) - 1
 	if adj > 309 { return saturated(s, true) }
 	if adj < -325 { return saturated(s, false) }
 
@@ -204,8 +209,8 @@ export fn msstd_decimal_compare(left, right Decimal) Int {
 		return ca.compare(cb)
 	}
 
-	la := ea + ca.abs().to_string().length() - 1
-	lb := eb + cb.abs().to_string().length() - 1
+	la := ea + signed(ca.abs().to_string().length()) - 1
+	lb := eb + signed(cb.abs().to_string().length()) - 1
 
 	if la != lb {
 		if sa < 0 { return if la < lb { 1 } else { -1 } }
@@ -236,7 +241,7 @@ fn round_dec_big(hold coeff BigInt, exp Int, var out Decimal) Bool {
 
 	neg := s < 0
 	var kept = coeff.abs()
-	digs := kept.to_string().length()
+	digs := signed(kept.to_string().length())
 	q := exp + digs - DEC_DIGITS
 	quantum := if q > DEC_MIN_Q { q } else { DEC_MIN_Q }
 	drop := quantum - exp
@@ -276,8 +281,8 @@ type Scaled {
 fn aligned_sum(hold ca BigInt, ea Int, hold cb BigInt, eb Int) Scaled {
 	if ea == eb { return Scaled(coeff: ca + cb, exp: ea) }
 
-	top_a := ea + ca.abs().to_string().length() - 1
-	top_b := eb + cb.abs().to_string().length() - 1
+	top_a := ea + signed(ca.abs().to_string().length()) - 1
+	top_b := eb + signed(cb.abs().to_string().length()) - 1
 
 	if top_a - top_b > 38 {
 		exp := top_a - 38
@@ -351,7 +356,10 @@ export fn msstd_decimal_divide(left, right Decimal) Decimal {
 	neg := (sa < 0) != (sb < 0)
 	aa := ca.abs()
 	ab := cb.abs()
-	raw_sh := DEC_DIGITS + 2 + ab.to_string().length() - aa.to_string().length()
+	raw_sh := (
+		DEC_DIGITS + 2 + signed(ab.to_string().length())
+		- signed(aa.to_string().length())
+	)
 	sh := if raw_sh > 0 { raw_sh } else { 0 }
 	var exp = ea - eb - sh
 	scaled := aa * pow10(sh)
@@ -446,9 +454,9 @@ export fn msstd_decimal_round(value Decimal, places Int, mode RoundingMode?) Dec
 }
 
 export fn msstd_decimal_to_fixed(
-	value Decimal, digits Int, mode RoundingMode?
+	value Decimal, digits UInt, mode RoundingMode?
 ) String! {
-	if digits < 0 or digits > 6176 {
+	if digits > 6176 {
 		return error(invalid_input())
 	}
 
@@ -458,7 +466,7 @@ export fn msstd_decimal_to_fixed(
 	var scaled = big_int_of_int(0)
 
 	if coeff.sign() != 0 {
-		shift := exp + digits
+		shift := exp + signed(digits)
 
 		if shift >= 0 {
 			scaled = coeff * pow10(shift)
@@ -469,7 +477,9 @@ export fn msstd_decimal_to_fixed(
 
 	neg := scaled.sign() < 0
 	raw := scaled.abs().to_string()
-	padded := if raw.length() > digits { raw.length() } else { digits + 1 }
+	var padded = digits + 1
+	if raw.length() > digits { padded = raw.length() }
+
 	full := "0".repeat(padded - raw.length()) + raw
 	body := if digits == 0 {
 		full

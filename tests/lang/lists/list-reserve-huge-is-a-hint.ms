@@ -9,11 +9,5 @@ test "a reserve far beyond memory is a hint and the list still grows" {
 	xs.append(2)
 	expect_equal(xs.length(), 2)?
 }
-
-test "negative reserve preallocates nothing" {
-	var xs = List[Int](reserve: -5)
-	xs.append(7)
-	expect_equal(xs[0], 7)?
-}
 // expect-exit: 0
-// expect-tests: passed=2 failed=0
+// expect-tests: passed=1 failed=0

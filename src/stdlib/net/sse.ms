@@ -25,15 +25,15 @@ export type SseEvent {
 // positive.
 export type SseLimits {
 	// Largest line in bytes, excluding its line ending; null sets no limit.
-	max_line_bytes Int?
+	max_line_bytes UInt?
 	// Largest total of all field lines in one event, excluding line endings and
 	// comments; null sets no limit.
-	max_event_bytes Int?
+	max_event_bytes UInt?
 }
 
 // The position of the next `byte` at or after `from`, reusing `known` while it is still
 // ahead.
-fn next_at(chunk Bytes, byte UInt8, known, from Int) Int {
+fn next_at(chunk Bytes, byte UInt8, known, from UInt) UInt {
 	if known >= from { return known }
 	return chunk.index_of_byte(byte, from) or chunk.length()
 }
@@ -45,9 +45,9 @@ type Decoder {
 	// Internal: bytes of the line being assembled.
 	line BytesBuilder
 	// Internal: length of the line being assembled.
-	line_bytes Int
+	line_bytes UInt
 	// Internal: bytes counted against the event budget.
-	event_bytes Int
+	event_bytes UInt
 	// Internal: True when the previous byte was CR, so an immediately following LF is
 	// part of the same ending.
 	carriage Bool
@@ -81,7 +81,9 @@ fn var Decoder.remember(step Void!) Void! {
 
 // Handles the terminator at `end` of the line starting at `start`; a LF straight after
 // a CR is the second half of one CRLF and ends nothing.
-fn var Decoder.terminate(chunk Bytes, start, end Int, var events List[SseEvent]) Void! {
+fn var Decoder.terminate(
+	chunk Bytes, start, end UInt, var events List[SseEvent]
+) Void! {
 	byte := chunk.get(end)
 
 	if byte == 10 and self.carriage and end == start {
@@ -97,7 +99,7 @@ fn var Decoder.terminate(chunk Bytes, start, end Int, var events List[SseEvent])
 // Completes every line that ends inside `chunk`, then holds the unterminated tail.
 fn var Decoder.lines(chunk Bytes, var events List[SseEvent]) Void! {
 	total := chunk.length()
-	var start = 0
+	var start UInt = 0
 	var lf = chunk.index_of_byte(10, 0) or total
 	var cr = chunk.index_of_byte(13, 0) or total
 
@@ -220,14 +222,14 @@ export fn sse_events(
 	)
 }
 
-fn positive(limit Int?) Bool {
+fn positive(limit UInt?) Bool {
 	maximum := limit
 	if maximum != null { return maximum > 0 }
 
 	return true
 }
 
-fn exceeds(value Int, limit Int?) Bool {
+fn exceeds(value UInt, limit UInt?) Bool {
 	maximum := limit
 	if maximum != null { return value > maximum }
 
@@ -237,7 +239,7 @@ fn exceeds(value Int, limit Int?) Bool {
 // Finishes the line `chunk[start, end)` that ends at a terminator, joining it with any
 // bytes held from earlier chunks.
 fn complete(
-	var decoder Decoder, chunk Bytes, start, end Int, var events List[SseEvent]
+	var decoder Decoder, chunk Bytes, start, end UInt, var events List[SseEvent]
 ) Void! {
 	if decoder.line_bytes == 0 {
 		if exceeds(end - start, decoder.limits.max_line_bytes) {
@@ -254,7 +256,7 @@ fn complete(
 }
 
 fn end_line(
-	var decoder Decoder, bytes Bytes, start, end Int, var events List[SseEvent]
+	var decoder Decoder, bytes Bytes, start, end UInt, var events List[SseEvent]
 ) Void! {
 	var from = start
 
@@ -286,7 +288,7 @@ fn end_line(
 }
 
 // The value after the colon, skipping one leading space when `spaced`.
-fn value_after(line String, colon_end Int, spaced Bool) String {
+fn value_after(line String, colon_end UInt, spaced Bool) String {
 	if spaced { return line.slice(colon_end + 1, line.length()) }
 	return line.slice(colon_end, line.length())
 }

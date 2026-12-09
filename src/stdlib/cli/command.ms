@@ -306,7 +306,7 @@ export enum Parsed {
 }
 
 // The command reached by following `path` from `from` on, or null for an unknown word.
-fn node_at(hold node Command, path List[String], from Int) &Command? {
+fn node_at(hold node Command, path List[String], from UInt) &Command? {
 	if from >= path.length() { return node }
 
 	next := node.child(path[from])
@@ -319,7 +319,8 @@ fn node_at(hold node Command, path List[String], from Int) &Command? {
 // and the persistent flags `inherited` so far; an unknown word is an error naming the
 // path reached.
 fn help_at(
-	node Command, words List[String], from Int, names List[String], inherited List[Flag]
+	node Command, words List[String], from UInt, names List[String],
+	inherited List[Flag]
 ) String! {
 	if from >= words.length() { return ok(render_help(node, names, inherited)) }
 
@@ -457,7 +458,7 @@ fn store(var values Map[String, List[String]], flag Flag, value String) Result[
 }
 
 // The index of the child of `node` called `word`, or null.
-fn child_index(node Command, word String) Int? {
+fn child_index(node Command, word String) UInt? {
 	for index in 0..node.children.length() {
 		if node.children[index].name == word { return index }
 	}
@@ -471,7 +472,7 @@ enum Step {
 	// Parsing ends with this outcome.
 	Stop(outcome Parsed)
 	// The token names the child at this index; continue there.
-	Enter(child Int)
+	Enter(child UInt)
 }
 
 // A flag found by name and whether it was written `--no-name`.
@@ -516,13 +517,13 @@ type Walk {
 	style UsageStyle
 	values Map[String, List[String]]
 	words List[String]
-	index Int
+	index UInt
 	literal Bool
 }
 
 // Applies a Bool flag: `--no-name` clears it, `--name=value` sets it, `--name` sets it
 // true. `at` is where the `=` is in `body`, if there is one.
-fn var Walk.apply_bool(flag Flag, negated Bool, body String, at Int?) Void! {
+fn var Walk.apply_bool(flag Flag, negated Bool, body String, at UInt?) Void! {
 	if negated {
 		self.values[flag.name.clone()] = ["false"]
 		return ok()
@@ -643,7 +644,7 @@ fn walk_from(node Command, move state Walk) Parsed! {
 
 // Assigns one positional word to an argument, or the rest of them to a rest argument.
 fn bind_arg(
-	arg Arg, words List[String], var values Map[String, List[String]], var next Int
+	arg Arg, words List[String], var values Map[String, List[String]], var next UInt
 ) Void! {
 	if arg.rest {
 		remaining := words.drop(next)
@@ -677,7 +678,7 @@ fn bind(
 	node Command, words List[String], var values Map[String, List[String]],
 	path List[String]
 ) Void! {
-	var next = 0
+	var next UInt = 0
 	for arg in node.args {
 		bind_arg(arg, words, values, next)?
 	}

@@ -13,29 +13,29 @@ fn json_doc(count Int) String {
 	return sb
 }
 
-fn encoded_length(value JsonValue) Int {
+fn encoded_length(value JsonValue) UInt {
 	if text := stringify(value) { return text.length() }
 	return 0
 }
 
 // Reads three nested fields of one row in place, without copying any subtree.
-fn row_weight(tree JsonValue, index Int) Int {
+fn row_weight(tree JsonValue, index UInt) UInt {
 	row := tree.get_index(index)
 
 	if row != null {
-		var weight = 0
+		var weight UInt = 0
 		id := row.get("id")
 		if id != null {
-			weight += id.as_int() or 0
+			weight += (id.as_int() or 0).to_uint64() or 0
 		}
 
 		tags := row.get("tags")
 
 		if tags != null {
-			last := tags.get_index(-1)
+			items := tags.as_list()
 
-			if last != null {
-				tag := last.as_string()
+			if items != null and not items.is_empty() {
+				tag := items[items.length() - 1].as_string()
 				if tag != null {
 					weight += tag.length()
 				}
@@ -69,8 +69,9 @@ bench "json.roundtrip" per 5000 {
 }
 
 bench "json.navigate" per 100000 {
-	var total = 0
-	for i in 0..100000 {
+	var total UInt = 0
+	rounds UInt := 100000
+	for i in 0..rounds {
 		total += row_weight(fixture.tree, i % 5000)
 	}
 	total

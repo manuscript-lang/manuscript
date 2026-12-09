@@ -22,21 +22,21 @@ fn make_text(n Int) String {
 	return sb
 }
 
-fn walk(v JsonValue) Int {
+fn walk(v JsonValue) UInt {
 	match v {
 		Null => return 1
 		BoolValue(_) => return 1
-		NumberValue(t) => return t.parse_int() or 0
+		NumberValue(t) => return (t.parse_int() or 0).to_uint64() or 0
 		StringValue(s) => return s.length()
 		ArrayValue(items) => {
-			var t = 0
+			var t UInt = 0
 			for item in items {
 				t += walk(item)
 			}
 			return t
 		}
 		ObjectValue(members) => {
-			var t = 0
+			var t UInt = 0
 			for e in members.entries() {
 				t += e.key.length() + walk(e.value)
 			}
@@ -47,8 +47,8 @@ fn walk(v JsonValue) Int {
 
 fn main() Void {
 	text := make_text(120000)
-	var total = 0
-	var out_len = 0
+	var total UInt = 0
+	var out_len UInt = 0
 
 	for pass in 0..3 {
 		doc := parse[JsonValue](text).get()

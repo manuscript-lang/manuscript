@@ -1,6 +1,8 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	constant_time_equal from "@std/crypto/crypto.ms",
+
+	signed from "@std/internal/count.ms",
 )
 
 /*
@@ -9,8 +11,8 @@ Encrypts or decrypts `data` with the ChaCha20 stream cipher (RFC 8439); the same
 Returns EINVAL for a wrong key or nonce length, a `counter` outside 0 through 2^32 - 1, or data that needs more blocks than the 32-bit counter has left.
 Never reuse a key and nonce pair.
 */
-export fn chacha20(key, nonce Bytes, counter Int, data Bytes) Bytes! {
-	if not check_key_nonce(key, nonce) or counter < 0 or counter > 4294967295 {
+export fn chacha20(key, nonce Bytes, counter UInt, data Bytes) Bytes! {
+	if not check_key_nonce(key, nonce) or counter > 4294967295 {
 		return error(Error("crypto: invalid input", kind: "EINVAL"))
 	}
 	if not fits_counter(counter, data.length()) {
@@ -20,7 +22,14 @@ export fn chacha20(key, nonce Bytes, counter Int, data Bytes) Bytes! {
 	return ok(xor_stream(key, counter, nonce, data))
 }
 
-fn limbs_load(data Bytes, at, shift Int) Int {
+WORD_BYTES UInt := 4
+LENGTH_BYTES UInt := 8
+MAC_BLOCK UInt := 16
+KEY_WORDS UInt := 8
+NONCE_WORDS UInt := 3
+STATE_WORDS UInt := 16
+
+fn limbs_load(data Bytes, at UInt, shift Int) Int {
 	return le32(data, at) >>> shift
 }
 
@@ -38,7 +47,7 @@ export fn poly1305(key, data Bytes) Bytes! {
 		r2: limbs_load(key, 6, 4) & 67092735, r3: limbs_load(key, 9, 6) & 66076671,
 		r4: limbs_load(key, 12, 8) & 1048575, h0: 0, h1: 0, h2: 0, h3: 0, h4: 0
 	)
-	var position = 0
+	var position UInt = 0
 
 	while position < data.length() {
 		state.absorb(
@@ -53,12 +62,12 @@ export fn poly1305(key, data Bytes) Bytes! {
 
 // The 16-byte block of `data` at `position`; a short final block gets a 1 byte, then
 // zeros.
-fn message_block(data Bytes, position Int) Bytes {
+fn message_block(data Bytes, position UInt) Bytes {
 	var chunk = BytesBuilder()
 	remaining := data.length() - position
 
-	if remaining >= 16 {
-		for offset in 0..16 {
+	if remaining >= MAC_BLOCK {
+		for offset in 0..MAC_BLOCK {
 			chunk.append(data.get(position + offset))
 		}
 		return chunk.build()
@@ -68,7 +77,7 @@ fn message_block(data Bytes, position Int) Bytes {
 		chunk.append(data.get(position + offset))
 	}
 	chunk.append(1)
-	for offset in remaining + 1..16 {
+	for offset in remaining + 1..MAC_BLOCK {
 		chunk.append(0)
 	}
 	return chunk.build()
@@ -186,25 +195,30 @@ fn var Poly.tag(key Bytes) Bytes {
 
 	var out = BytesBuilder()
 	for word in [f0, f1, f2, f3] {
-		for offset in 0..4 {
-			out.append(((word >>> (8 * offset)) & 255).to_uint8() or 0)
+		for offset in 0..WORD_BYTES {
+			out.append(((word >>> byte_shift(offset)) & 255).to_uint8() or 0)
 		}
 	}
 	return out.build()
 }
 
-fn pad16(var out BytesBuilder, length Int) Void {
-	for index in length % 16..16 {
+fn pad16(var out BytesBuilder, length UInt) Void {
+	for index in length % 16..MAC_BLOCK {
 		if length % 16 != 0 {
 			out.append(0)
 		}
 	}
 }
 
-fn put_le64(var out BytesBuilder, value Int) Void {
-	for offset in 0..8 {
-		out.append(((value >>> (8 * offset)) & 255).to_uint8() or 0)
+fn put_le64(var out BytesBuilder, value UInt) Void {
+	for offset in 0..LENGTH_BYTES {
+		out.append(((value >>> byte_shift(offset)) & 255).to_uint8() or 0)
 	}
+}
+
+// The bit shift that selects byte `offset` of a word.
+fn byte_shift(offset UInt) Int {
+	return (8 * offset).to_int() or 0
 }
 
 fn tag_for(key, nonce, associated_data, ciphertext Bytes) Bytes! {
@@ -262,15 +276,15 @@ fn rotl32(value, count Int) Int {
 	return ((value << count) | (value >>> (32 - count))) & 4294967295
 }
 
-fn le32(data Bytes, at Int) Int {
+fn le32(data Bytes, at UInt) Int {
 	var value = 0
-	for offset in 0..4 {
-		value = value | (data.get(at + offset).to_int() << (8 * offset))
+	for offset in 0..WORD_BYTES {
+		value = value | (data.get(at + offset).to_int() << byte_shift(offset))
 	}
 	return value
 }
 
-fn quarter(var state List[Int], a, b, c, d Int) Void {
+fn quarter(var state List[Int], a, b, c, d UInt) Void {
 	var va = state[a]
 	var vb = state[b]
 	var vc = state[c]
@@ -291,13 +305,13 @@ fn quarter(var state List[Int], a, b, c, d Int) Void {
 
 // The 16-word ChaCha20 input state (RFC 8439): constants, the key, the 32-bit counter
 // and the 12-byte nonce.
-fn initial_state(key Bytes, counter Int, nonce Bytes) List[Int] {
+fn initial_state(key Bytes, counter UInt, nonce Bytes) List[Int] {
 	var initial = [1634760805, 857760878, 2036477234, 1797285236]
-	for index in 0..8 {
+	for index in 0..KEY_WORDS {
 		initial.append(le32(key, index * 4))
 	}
-	initial.append(counter)
-	for index in 0..3 {
+	initial.append(counter.to_int() or 0)
+	for index in 0..NONCE_WORDS {
 		initial.append(le32(nonce, index * 4))
 	}
 	return initial
@@ -318,7 +332,7 @@ fn keystream(initial List[Int]) List[Int] {
 		quarter(state, 3, 4, 9, 14)
 	}
 
-	for index in 0..16 {
+	for index in 0..STATE_WORDS {
 		state.set(index, (state[index] + initial[index]) & 4294967295)
 	}
 	return state
@@ -326,12 +340,12 @@ fn keystream(initial List[Int]) List[Int] {
 
 // One 64-byte ChaCha20 keystream block for a 32-byte key, 32-bit counter and 12-byte
 // nonce.
-fn block(key Bytes, counter Int, nonce Bytes) Bytes {
+fn block(key Bytes, counter UInt, nonce Bytes) Bytes {
 	words := keystream(initial_state(key, counter, nonce))
 	var out = BytesBuilder()
 	for word in words {
-		for offset in 0..4 {
-			out.append(((word >>> (8 * offset)) & 255).to_uint8() or 0)
+		for offset in 0..WORD_BYTES {
+			out.append(((word >>> byte_shift(offset)) & 255).to_uint8() or 0)
 		}
 	}
 	return out.build()
@@ -343,20 +357,20 @@ fn check_key_nonce(key, nonce Bytes) Bool {
 
 // Whether `length` bytes fit in the block counter space left from `counter` (RFC 8439
 // counters are 32 bits).
-fn fits_counter(counter, length Int) Bool {
+fn fits_counter(counter, length UInt) Bool {
 	return (length + 63) / 64 <= 4294967296 - counter
 }
 
 // XORs the keystream block `words` into `data` from `position` on, into `out`; returns
 // the position after the last byte used.
-fn xor_words(var out BytesBuilder, data Bytes, words List[Int], position Int) Int {
+fn xor_words(var out BytesBuilder, data Bytes, words List[Int], position UInt) UInt {
 	var at = position
 
 	for word in words {
 		room := data.length() - at
 
 		for offset in 0..(if room < 4 { room } else { 4 }) {
-			pad := (word >>> (8 * offset)) & 255
+			pad := (word >>> (8 * signed(offset))) & 255
 			out.append((data.get(at).to_int() ^ pad).to_uint8() or 0)
 			at += 1
 		}
@@ -365,14 +379,14 @@ fn xor_words(var out BytesBuilder, data Bytes, words List[Int], position Int) In
 	return at
 }
 
-fn xor_stream(key Bytes, counter Int, nonce, data Bytes) Bytes {
+fn xor_stream(key Bytes, counter UInt, nonce, data Bytes) Bytes {
 	var out = BytesBuilder()
 	var state = initial_state(key, counter, nonce)
-	var position = 0
+	var position UInt = 0
 	var index = counter
 
 	while position < data.length() {
-		state.set(12, index)
+		state.set(12, signed(index))
 		position = xor_words(out, data, keystream(state), position)
 		index += 1
 	}

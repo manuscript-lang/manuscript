@@ -21,7 +21,7 @@ fn list_size(
 
 fn flag(value Bool?) Bool => value or panic("called get() on null")
 
-fn success(value Int!Error?) Int {
+fn success(value Int!Error?) UInt {
 	return (value or panic("called get() on null")).get_or(-1)
 }
 
@@ -171,7 +171,7 @@ test "queue capacity accepts a plain value or omission" {
 
 	var unbounded = Queue[Int]()
 	var absent = Queue[Int]()
-	capacity Int? := 4
+	capacity UInt? := 4
 	var explicit = Queue[Int](capacity)
 
 	for value in [1, 2, 3, 4, 5] {
@@ -198,7 +198,7 @@ test "queue capacity accepts a plain value or omission" {
 // expect-formatted:
 // expect-formatted: fn flag(value Bool?) Bool => value or panic("called get() on null")
 // expect-formatted:
-// expect-formatted: fn success(value Int!?) Int {
+// expect-formatted: fn success(value Int!?) UInt {
 // expect-formatted: \treturn (value or panic("called get() on null")).get_or(-1)
 // expect-formatted: }
 // expect-formatted:
@@ -341,7 +341,7 @@ test "queue capacity accepts a plain value or omission" {
 // expect-formatted:
 // expect-formatted: \tvar unbounded = Queue[Int]()
 // expect-formatted: \tvar absent = Queue[Int]()
-// expect-formatted: \tcapacity Int? := 4
+// expect-formatted: \tcapacity UInt? := 4
 // expect-formatted: \tvar explicit = Queue[Int](capacity)
 // expect-formatted:
 // expect-formatted: \tfor value in [1, 2, 3, 4, 5] {

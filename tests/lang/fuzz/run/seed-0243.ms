@@ -1,4 +1,4 @@
-// conform: tags=closures,control-flow,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=closures,control-flow,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 243
 // conform: deterministic=true
@@ -27,16 +27,14 @@ export fn main() Int {
 	say(f"l3 = {l3} len {l3.length()}")
 
 	f4 := (
-		((0.0 * 87.369) + (357.028 - 891.25))
-		* ((6.078 / 884.320) + (838.993 + 508.25))
+		((0.0 * 87.369) + (357.028 - 891.25)) * ((6.078 / 884.320) + (838.993 + 508.25))
 	)
 	say(f"f4 = {f4}")
 	say(
-		f"{(l3.length() + ((-36) + (-36)))} {(((-20) - 607209652637) + (-7))} {((l3.length() + ((-36) + (-36))) < (((-20) - 607209652637) + (-7)))} sum {(l3.length() + ((-36) + (-36))) + (((-20) - 607209652637) + (-7))}"
+		f"{((l3.length().to_int() or 0) + ((-36) + (-36)))} {(((-20) - 607209652637) + (-7))} {(((l3.length().to_int() or 0) + ((-36) + (-36))) < (((-20) - 607209652637) + (-7)))} sum {((l3.length().to_int() or 0) + ((-36) + (-36))) + (((-20) - 607209652637) + (-7))}"
 	)
 
-	var l5 = l3.clone()
-	l5.append(53)
+	l5 := l3.concat([53])
 	say(f"l5 = {l5} len {l5.length()}")
 
 	l6 := l3.take(3)
@@ -52,7 +50,7 @@ export fn main() Int {
 	l9 := l3.map(x => x * 6)
 	say(f"l9 = {l9} len {l9.length()}")
 	say(
-		f"{s1.scalar_length()} {((902445856851 + (-31)) % l3[0])} {(s1.scalar_length() < ((902445856851 + (-31)) % l3[0]))} sum {s1.scalar_length() + ((902445856851 + (-31)) % l3[0])}"
+		f"{(s1.scalar_length().to_int() or 0)} {((902445856851 + (-31)) % l3[0])} {((s1.scalar_length().to_int() or 0) < ((902445856851 + (-31)) % l3[0]))} sum {(s1.scalar_length().to_int() or 0) + ((902445856851 + (-31)) % l3[0])}"
 	)
 
 	var acc10 = 0
@@ -61,7 +59,7 @@ export fn main() Int {
 	}
 	say(f"acc10 = {acc10}")
 
-	i11 := s1.scalar_length()
+	i11 := (s1.scalar_length().to_int() or 0)
 	say(f"i11 = {i11}")
 
 	f12 := f7

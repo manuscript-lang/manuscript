@@ -95,11 +95,13 @@ fn TestExchange.query() String {
 	return self.request.query.clone()
 }
 
-fn var TestExchange.read(max_bytes Int?) Bytes?! {
+fn var TestExchange.read(max_bytes UInt?) Bytes?! {
 	requested := max_bytes or 65536
-	if requested <= 0 { return error(invalid_input()) }
+	if requested == 0 { return error(invalid_input()) }
 
-	max := if requested > 65536 { 65536 } else { requested }
+	var max = requested
+	if max > 65536 { max = 65536 }
+
 	var guard = hold[TestState](self.state)
 	if guard.items[0].closed {
 		return error(resource_closed())
@@ -113,7 +115,8 @@ fn var TestExchange.read(max_bytes Int?) Bytes?! {
 	if bytes != null {
 		if bytes.length() == 0 { return ok(null) }
 
-		n := if max < bytes.length() { max } else { bytes.length() }
+		var n = bytes.length()
+		if max < n { n = max }
 		if n < bytes.length() {
 			guard.items[0].unread = bytes.slice(n, bytes.length()).get()
 		}
@@ -159,7 +162,7 @@ fn var TestExchange.send(status Int, headers HttpHeaders, body Bytes) Void! {
 }
 
 fn var TestExchange.upgrade(
-	allowed_origins, subprotocols List[String], max_message_bytes Int?
+	allowed_origins, subprotocols List[String], max_message_bytes UInt?
 ) WebSocket! {
 	return error(Error("router: WebSocket upgrades need a server", kind: "ENOTSUP"))
 }
@@ -208,7 +211,7 @@ export type TapState {
 	// The status the response went out with; zero before it is sent.
 	status Int
 	// The body bytes sent so far.
-	bytes Int
+	bytes UInt
 }
 
 // An exchange that passes everything to `inner`, adds `extra` to the headers of its
@@ -221,7 +224,7 @@ type Tap {
 
 // The body bytes the exchange transmits: null for HEAD or a status that forbids a
 // body.
-fn Tap.sent_length(status, length Int) Int {
+fn Tap.sent_length(status Int, length UInt) UInt {
 	if self.inner.method() == HttpMethod.Head or not has_body(status) { return 0 }
 	return length
 }
@@ -262,7 +265,7 @@ fn Tap.query() String {
 	return self.inner.query()
 }
 
-fn var Tap.read(max_bytes Int?) Bytes?! {
+fn var Tap.read(max_bytes UInt?) Bytes?! {
 	return self.inner.read(max_bytes)
 }
 
@@ -277,7 +280,7 @@ fn var Tap.send(status Int, headers HttpHeaders, body Bytes) Void! {
 }
 
 fn var Tap.upgrade(
-	allowed_origins, subprotocols List[String], max_message_bytes Int?
+	allowed_origins, subprotocols List[String], max_message_bytes UInt?
 ) WebSocket! {
 	return self.inner.upgrade(allowed_origins, subprotocols, max_message_bytes)
 }
@@ -306,7 +309,7 @@ export fn test_exchange(move request HttpRequest, state Int) HttpExchange {
 	return TestExchange(request: request, state: state)
 }
 
-fn counted(status, bytes Int, slot Int?) Void {
+fn counted(status Int, bytes UInt, slot Int?) Void {
 	state := slot
 
 	if state != null {

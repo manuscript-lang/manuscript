@@ -2,7 +2,7 @@
 // conform: phase=test
 import expect_equal, expect_false, expect_true from "@std/test/test.ms"
 
-fn pad(n Int) String {
+fn pad(n UInt) String {
 	return "x".repeat(n)
 }
 
@@ -25,7 +25,7 @@ test "string order agrees across inline, static and heap forms" {
 	expect_true("é" > "z")?
 	expect_equal(
 		["pear", "fig", "apple", pad(18), "fi"].sorted(),
-		["apple", "fi", "fig", "pear", pad(18)],
+		["apple", "fi", "fig", "pear", pad(18)]
 	)?
 }
 

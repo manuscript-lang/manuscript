@@ -1,7 +1,7 @@
 // Template errors. Each message names the line, path, filter or partial but never
 // echoes values.
 
-export fn syntax_error(line Int, reason String) Error {
+export fn syntax_error(line UInt, reason String) Error {
 	return Error(
 		f"template: line {line}: {reason}", kind: "EBADMSG",
 		details: {"line": f"{line}"}
@@ -22,7 +22,7 @@ export fn invalid_filter_error(name, reason String) Error {
 	)
 }
 
-export fn partial_depth_error(name String, limit Int) Error {
+export fn partial_depth_error(name String, limit UInt) Error {
 	return Error(
 		f"template: partial {name} is nested more than {limit} deep; a partial may include itself",
 		kind: "EOVERFLOW",

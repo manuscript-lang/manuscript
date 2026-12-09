@@ -1,4 +1,4 @@
-// conform: tags=control-flow,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=control-flow,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 388
 // conform: deterministic=true
@@ -37,7 +37,7 @@ export fn main() Int {
 		say("Tab\there".reverse())
 	}
 
-	i4 := (l3.length() * (i2 * (-46)))
+	i4 := ((l3.length().to_int() or 0) * (i2 * (-46)))
 	say(f"i4 = {i4}")
 	say(f"fib(42) = {fib(42)}")
 

@@ -1,4 +1,4 @@
-// conform: tags=closures,control-flow,fuzz,interpolation,lists,numbers,stdlib-io,tier-stdlib
+// conform: tags=closures,control-flow,fuzz,interpolation,lists,numbers,stdlib-io,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 192
 // conform: deterministic=true
@@ -37,7 +37,7 @@ export fn main() Int {
 	l7 := l6.map(x => x + 3).filter(x => x % 2 == 0)
 	say(f"l7 = {l7} len {l7.length()}")
 
-	i8 := l6.length()
+	i8 := (l6.length().to_int() or 0)
 	say(f"i8 = {i8}")
 	return 0
 }

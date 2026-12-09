@@ -372,6 +372,8 @@ MsTy body_std_type(Body *body, const char *name, const MsTy *args, size_t count)
 
 static MsTy expected_arg(const Body *body, MsTy expected, MsBuiltin builtin, size_t at) {
   const MsTyTable *types = &body->program->types;
+  const MsTy present = expected != MS_TY_NONE ? ms_ty_unwrap_nullable(types, expected) : MS_TY_NONE;
+  if (present != MS_TY_NONE) expected = present;
   return expected != MS_TY_NONE && ms_ty_is(types, expected, builtin) && ms_ty_arg_count(types, expected) > at
              ? ms_ty_args(types, expected)[at] : MS_TY_NONE;
 }

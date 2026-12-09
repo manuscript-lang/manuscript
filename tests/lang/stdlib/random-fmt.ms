@@ -10,9 +10,6 @@ import (
 test "random bytes returns the requested count and rejects out-of-range counts" {
 	expect_equal((random_bytes(16)?).length(), 16)?
 	expect_equal((random_bytes(0)?).length(), 0)?
-
-	invalid Int! := error(Error("invalid input", kind: "EINVAL"))
-	expect_equal(random_bytes(-1).map(bytes => bytes.length()), invalid)?
 }
 
 test "secure_int stays in range and rejects an empty range" {
@@ -52,9 +49,6 @@ test "float shuffle and choice use operating system entropy" {
 // expect-formatted: test "random bytes returns the requested count and rejects out-of-range counts" {
 // expect-formatted: \texpect_equal((random_bytes(16)?).length(), 16)?
 // expect-formatted: \texpect_equal((random_bytes(0)?).length(), 0)?
-// expect-formatted:
-// expect-formatted: \tinvalid Int! := error(Error("invalid input", kind: "EINVAL"))
-// expect-formatted: \texpect_equal(random_bytes(-1).map(bytes => bytes.length()), invalid)?
 // expect-formatted: }
 // expect-formatted:
 // expect-formatted: test "secure_int stays in range and rejects an empty range" {

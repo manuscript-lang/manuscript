@@ -13,7 +13,7 @@ export fn main() Int {
 	s1 := "hello world"
 	say(f"s1 = [{s1}]")
 	say(
-		f"{((-8) - 1)} {s1.scalar_length()} {(((-8) - 1) < s1.scalar_length())} sum {((-8) - 1) + s1.scalar_length()}"
+		f"{((-8) - 1)} {(s1.scalar_length().to_int() or 0)} {(((-8) - 1) < (s1.scalar_length().to_int() or 0))} sum {((-8) - 1) + (s1.scalar_length().to_int() or 0)}"
 	)
 
 	i2 := ((-27) + 10)

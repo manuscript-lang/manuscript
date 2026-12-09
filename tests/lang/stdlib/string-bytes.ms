@@ -30,7 +30,6 @@ test "Unicode scalar offsets differ from scalar count" {
 test "repeat is plain text and clamps nonpositive counts" {
 	expect_equal("ab".repeat(2), "abab")?
 	expect_equal("ab".repeat(0), "")?
-	expect_equal("ab".repeat(-3), "")?
 	expect_equal("".repeat(5), "")?
 	expect_equal("x".pad_start(3, "ab"), "abx")?
 	expect_equal("x".pad_end(3, "ab"), "xab")?
@@ -52,11 +51,9 @@ test "bytes copy slice search and UTF8 validation" {
 	expect_equal(data.index_of(Bytes([1])), 1)?
 	expect_equal(data.last_index_of(Bytes([1])), 3)?
 	expect_equal(data.slice(1, 3).get(), Bytes([1, 255]))?
-	expect_equal(data.slice(-3, -1).is_error(), true)?
 
 	byte_range Bytes! := error(Error("value out of range", kind: "ERANGE"))
 	expect_equal(data.slice(1, 10), byte_range)?
-	expect_equal(data.slice(-10, 2), byte_range)?
 	expect_equal(data.reversed(), Bytes([1, 255, 1, 0]))?
 
 	copied := data.clone().with_value(0, 42)
@@ -87,11 +84,7 @@ test "Bytes values direct and bound calls return independent lists" {
 
 test "String slice uses byte offsets with relative bounds and clamps out-of-range ones" {
 	text := "aé🙂z"
-	expect_equal(text.slice(-5, 8), "🙂z")?
-	expect_equal(text.slice(0, -1), "aé🙂")?
 	expect_equal(text.slice(8, 8), "")?
-	expect_equal(text.slice(-5, 10), "🙂z")?
-	expect_equal(text.slice(-100, 8), "aé🙂z")?
 	expect_equal(text.slice(3, 1), "")?
 	expect_false(text.index_of("🙂") != 3 or text.last_index_of("") != 8)?
 	expect_equal(text.slice(2, 8), "🙂z")?
@@ -130,14 +123,19 @@ test "offset walks over long strings match scalar_values" {
 
 	for text in [a, b] {
 		var walked = 0
-		var offset = 0
+		var offset UInt = 0
 
 		while offset < text.length() {
 			code := text.scalar_at(offset, -1)
 			walked += code
-			offset += (
-				if code < 128 { 1 } else { if code < 2048 { 2 } else { if code < 65536 { 3 } else { 4 } } }
-			)
+
+			var width UInt = 4
+
+			if code < 128 { width = 1 }
+			else if code < 2048 { width = 2 }
+			else if code < 65536 { width = 3 }
+
+			offset += width
 		}
 
 		var total = 0
@@ -156,21 +154,25 @@ test "offsets and slicing in long mixed-width text agree with the scalar walk" {
 	expect_equal(text.scalar_length(), 2400)?
 
 	var forward = 0
-	var offset = 0
+	var offset UInt = 0
 
 	while offset < text.length() {
 		code := text.scalar_at(offset, -1)
 		forward += code
-		offset += (
-			if code < 128 { 1 } else { if code < 2048 { 2 } else { if code < 65536 { 3 } else { 4 } } }
-		)
+
+		var width UInt = 4
+
+		if code < 128 { width = 1 }
+		else if code < 2048 { width = 2 }
+		else if code < 65536 { width = 3 }
+
+		offset += width
 	}
 
 	expect_equal(forward, 600 * (97 + 233 + 8364 + 128578))?
 	expect_false(
 		(
-			text.scalar_at(3000, -1) != 97
-			or text.scalar_at(5996, -1) != 128578
+			text.scalar_at(3000, -1) != 97 or text.scalar_at(5996, -1) != 128578
 			or text.scalar_at(5993, -1) != 8364
 		)
 	)?
@@ -210,10 +212,12 @@ test "builder appends literals of every short length across growth" {
 test "builder appends variable text of every length across growth" {
 	base := "0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz"
 	var sb = ""
-	var want = 0
+	var want UInt = 0
 
 	for round in 0..3 {
-		for n in 0..70 {
+		n_end UInt := 70
+
+		for n in 0..n_end {
 			piece := base.slice(0, n)
 			sb += piece
 			want += n
@@ -227,16 +231,16 @@ test "builder appends variable text of every length across growth" {
 
 test "search indexes are byte offsets for ascii, inline and unicode text" {
 	long := "a".repeat(100).concat("!").concat("é").concat("!")
-	expect_equal(long.index_of("!") or (-1), 100)?
-	expect_equal(long.last_index_of("!") or (-1), 103)?
+	expect_equal(long.index_of("!"), 100)?
+	expect_equal(long.last_index_of("!"), 103)?
 
 	ascii := "a".repeat(100).concat("!")
-	expect_equal(ascii.index_of("!") or (-1), 100)?
-	expect_equal(ascii.last_index_of("!") or (-1), 100)?
-	expect_equal(ascii.last_index_of("a") or (-1), 99)?
-	expect_equal("ab!".last_index_of("!") or (-1), 2)?
-	expect_equal("é!".last_index_of("!") or (-1), 2)?
-	expect_equal(ascii.last_index_of("?") or (-1), -1)?
+	expect_equal(ascii.index_of("!"), 100)?
+	expect_equal(ascii.last_index_of("!"), 100)?
+	expect_equal(ascii.last_index_of("a"), 99)?
+	expect_equal("ab!".last_index_of("!"), 2)?
+	expect_equal("é!".last_index_of("!"), 2)?
+	expect_equal(ascii.last_index_of("?"), null)?
 }
 
 test "count matches split for nonempty parts and counts scalars plus one for an empty part" {

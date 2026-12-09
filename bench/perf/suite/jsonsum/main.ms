@@ -19,7 +19,7 @@ fn main() Void {
 	var scores = Map[String, Int]()
 	var tags = Map[String, Int]()
 	var active = 0
-	var name_bytes = 0
+	var name_bytes UInt = 0
 
 	for r in recs {
 		scores.update(r.user, 0, v => v + r.score)

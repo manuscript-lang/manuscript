@@ -49,7 +49,7 @@ export fn valid_header_name(name String) Bool {
 	return true
 }
 
-export fn slice_bytes(data Bytes, start, end Int) Bytes {
+export fn slice_bytes(data Bytes, start, end UInt) Bytes {
 	if sliced := data.slice(start, end) { return sliced }
 	return Bytes([])
 }
@@ -80,8 +80,8 @@ export fn ascii_str_eq_fold(a, b String) Bool {
 }
 
 // The index of the first byte of `data` that is not optional whitespace (space or tab).
-fn leading_ows_end(data Bytes) Int {
-	var start = 0
+fn leading_ows_end(data Bytes) UInt {
+	var start UInt = 0
 
 	while start < data.length() {
 		b := data.get(start).to_int()
@@ -95,7 +95,7 @@ fn leading_ows_end(data Bytes) Int {
 
 // The index after the last byte of `data` past `start` that is not whitespace (space,
 // tab, CR or LF).
-fn trimmed_end(data Bytes, start Int) Int {
+fn trimmed_end(data Bytes, start UInt) UInt {
 	var end = data.length()
 
 	while end > start {

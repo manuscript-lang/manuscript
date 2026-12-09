@@ -51,8 +51,6 @@ export fn main() Int {
 	print(d.scalar_at(0, -1))
 	print(d.scalar_at(4, -1))
 	print(d.scalar_at(5, -1))
-	print(d.scalar_at(-1, -1))
-	print(d.scalar_at(-6, -2))
 	print(c.scalar_at(1, -1))
 	print(c.scalar_at(2, -1))
 	print(c.scalar_at(3, -1))
@@ -103,8 +101,6 @@ export fn main() Int {
 // expect-stdout: 104
 // expect-stdout: 111
 // expect-stdout: -1
-// expect-stdout: -1
-// expect-stdout: -2
 // expect-stdout: 233
 // expect-stdout: -1
 // expect-stdout: 108

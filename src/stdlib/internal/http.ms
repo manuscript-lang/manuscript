@@ -22,8 +22,8 @@ export extern fn msstd_http_client_close(handle NativeHttpClient) Void
 export extern fn msstd_http_client_share(handle NativeHttpClient) NativeHttpClient
 
 export extern fn msstd_curl_client_open(
-	net NativeNetwork, limit_redirects Bool, max_redirects Int, limit_idle Bool,
-	max_idle, max_header_bytes Int, expire_idle Bool, idle_timeout_ns Int, decompress,
+	net NativeNetwork, limit_redirects Bool, max_redirects UInt, limit_idle Bool,
+	max_idle, max_header_bytes UInt, expire_idle Bool, idle_timeout_ns Int, decompress,
 	cookies Bool, roots_pem, cert_pem, key_pem String
 ) NativeHttpClient!
 
@@ -46,7 +46,7 @@ export extern fn msstd_curl_transfer_start(
 
 export extern fn msstd_curl_transfer_head(t NativeCurlTransfer) Bytes
 
-export extern fn msstd_curl_transfer_read(t NativeCurlTransfer, max Int) Bytes?!
+export extern fn msstd_curl_transfer_read(t NativeCurlTransfer, max UInt) Bytes?!
 
 export extern fn msstd_curl_transfer_discard(t NativeCurlTransfer) Void
 
@@ -57,7 +57,7 @@ export extern fn msstd_serve_rt_new(
 	max_requests,
 	max_body,
 	max_response,
-	max_header,
+	max_header UInt,
 	timeout_ns,
 	grace_ns Int,
 	tls_ctx Ptr[Void],
@@ -110,12 +110,12 @@ export extern fn ms_serve_rt_conn_handshake(conn Ptr[Void], timeout_ns Int) UInt
 
 export extern fn msstd_serve_rt_conn_unread(conn Ptr[Void]) Bytes
 
-export extern fn ms_serve_rt_conn_consume(conn Ptr[Void], n Int) Void
+export extern fn ms_serve_rt_conn_consume(conn Ptr[Void], n UInt) Void
 
 export extern fn ms_serve_rt_conn_fill(conn Ptr[Void], deadline_ns Int) UInt8
 
 export extern fn ms_serve_rt_conn_write_ptr(
-	conn Ptr[Void], ptr ConstPtr[UInt8]?, len, deadline_ns Int
+	conn Ptr[Void], ptr ConstPtr[UInt8]?, len UInt, deadline_ns Int
 ) UInt8
 
 export extern fn ms_serve_rt_conn_shutdown_write(conn Ptr[Void]) Void
@@ -135,7 +135,7 @@ export extern fn msstd_serve_slot_swap_bb(
 ) Void
 
 export extern fn msstd_serve_slot_swap_ints(
-	slots Ptr[Void], idx Int, var val List[Int]
+	slots Ptr[Void], idx Int, var val List[UInt]
 ) Void
 
 export extern fn msstd_serve_slot_swap_str(
@@ -144,15 +144,15 @@ export extern fn msstd_serve_slot_swap_str(
 
 export extern fn msstd_serve_slot_clone_bb(slots Ptr[Void], idx Int) BytesBuilder
 
-export extern fn msstd_serve_slot_clone_ints(slots Ptr[Void], idx Int) List[Int]
+export extern fn msstd_serve_slot_clone_ints(slots Ptr[Void], idx Int) List[UInt]
 
 export extern fn msstd_serve_slot_clone_str(slots Ptr[Void], idx Int) String
 
-export extern fn msstd_serve_copy_bb(src Ptr[Void], len Int) BytesBuilder
+export extern fn msstd_serve_copy_bb(src Ptr[Void], len UInt) BytesBuilder
 
-export extern fn msstd_serve_copy_ints(src Ptr[Void], len Int) List[Int]
+export extern fn msstd_serve_copy_ints(src Ptr[Void], len UInt) List[UInt]
 
-export extern fn msstd_serve_copy_str(src Ptr[Void], len Int) String
+export extern fn msstd_serve_copy_str(src Ptr[Void], len UInt) String
 
 export extern fn ms_serve_rt_conn_take_h2(conn Ptr[Void]) Ptr[Void]?
 

@@ -52,7 +52,7 @@ import (
 	in_row_im,
 	in_table_body_im,
 	in_table_im from "@std/internal/html_im_table.ms",
-	Parser, oe_top, tag_name from "@std/internal/html_parser.ms",
+	NONE, Parser, oe_top, tag_name from "@std/internal/html_parser.ms",
 	load_token, next_token from "@std/internal/html_token.ms",
 )
 
@@ -71,13 +71,13 @@ character references back.
 // returns `EOVERFLOW`.
 export type HtmlOptions {
 	// Maximum UTF-8 input bytes before parsing; null adds no input-size budget.
-	max_bytes Int? = null
+	max_bytes UInt? = null
 	// Maximum normalized node depth; the document is depth zero and direct children
 	// depth one.
-	max_depth Int? = 10000
+	max_depth UInt? = 10000
 	// Maximum returned nodes, including document/text/comment/doctype and implied
 	// element nodes.
-	max_nodes Int? = 1000000
+	max_nodes UInt? = 1000000
 }
 
 // An HTML attribute with its name, namespace and decoded value.
@@ -237,7 +237,7 @@ fn parse_current_token(var p Parser) Void {
 fn run(var p Parser) Void {
 	while true {
 		n := oe_top(p)
-		p.allow_cdata = n >= 0 and p.ns[n] != NS_HTML
+		p.allow_cdata = n != NONE and p.ns[n] != NS_HTML
 		void next_token(p)
 		load_token(p)
 
@@ -258,21 +258,17 @@ fn limit_error() Error {
 }
 
 // A limit as a count: null is unlimited and a negative limit is an `EINVAL` error.
-fn budget(limit Int?) Int! {
+fn budget(limit UInt?) UInt! {
 	if limit == null { return ok(9223372036854775807) }
-
-	n := limit
-	if n < 0 { return error(Error("HTML: invalid input", kind: "EINVAL")) }
-
-	return ok(n)
+	return ok(limit)
 }
 
 // Whether the tree under the document has at most `max_nodes` reachable nodes and nests
 // at most `max_depth` levels (the document is level zero).
-fn within_limits(p Parser, max_depth, max_nodes Int) Bool {
-	var stack List[Int] = [1]
-	var depths List[Int] = [0]
-	var count = 0
+fn within_limits(p Parser, max_depth, max_nodes UInt) Bool {
+	var stack List[UInt] = [1]
+	var depths List[UInt] = [0]
+	var count UInt = 0
 
 	while not stack.is_empty() {
 		id := stack.pop() or 1
@@ -280,9 +276,9 @@ fn within_limits(p Parser, max_depth, max_nodes Int) Bool {
 		count += 1
 		if count > max_nodes or depth > max_depth { return false }
 
-		var child = p.first[id]
+		var child UInt = p.first[id]
 
-		while child >= 0 {
+		while child != NONE {
 			stack.append(child)
 			depths.append(depth + 1)
 			child = p.next[child]
@@ -312,7 +308,7 @@ export fn parse(text String, options HtmlOptions = HtmlOptions()) HtmlNode! {
 }
 
 // The namespace name of an element node: `svg`, `math`, or empty text for HTML.
-fn namespace_name(p Parser, id Int) String {
+fn namespace_name(p Parser, id UInt) String {
 	if p.ns[id] == NS_MATH { return "math" }
 	if p.ns[id] == NS_SVG { return "svg" }
 
@@ -320,7 +316,7 @@ fn namespace_name(p Parser, id Int) String {
 }
 
 // Copies a doctype node, reading its identifiers from its attributes.
-fn doctype_node(p Parser, id Int) HtmlNode {
+fn doctype_node(p Parser, id UInt) HtmlNode {
 	var public_id = ""
 	var system_id = ""
 	start := p.attr_start[id]
@@ -334,7 +330,7 @@ fn doctype_node(p Parser, id Int) HtmlNode {
 }
 
 // Copies node `id`, and everything under it, into an `HtmlNode`.
-fn node(p Parser, id Int) HtmlNode {
+fn node(p Parser, id UInt) HtmlNode {
 	kind := p.kind[id]
 	if kind == K_ELEMENT {
 		return HtmlNode.Element(
@@ -348,11 +344,11 @@ fn node(p Parser, id Int) HtmlNode {
 	return HtmlNode.Document(children(p, id))
 }
 
-fn children(p Parser, id Int) List[HtmlNode] {
+fn children(p Parser, id UInt) List[HtmlNode] {
 	var out List[HtmlNode] = []
-	var at = p.first[id]
+	var at UInt = p.first[id]
 
-	while at >= 0 {
+	while at != NONE {
 		out.append(node(p, at))
 		at = p.next[at]
 	}
@@ -360,7 +356,7 @@ fn children(p Parser, id Int) List[HtmlNode] {
 	return out
 }
 
-fn attributes(p Parser, id Int) List[HtmlAttribute] {
+fn attributes(p Parser, id UInt) List[HtmlAttribute] {
 	var out List[HtmlAttribute] = []
 	start := p.attr_start[id]
 	for i in 0..p.attr_count[id] {

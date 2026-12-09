@@ -41,7 +41,7 @@ fn gen(depth Int, var x Int, var out String) Void {
 fn tokenize(text String) List[Tok] {
 	var toks List[Tok] = []
 	n := text.length()
-	var i = 0
+	var i UInt = 0
 
 	while i < n {
 		c := text.scalar_at(i)
@@ -111,10 +111,11 @@ fn eval(e Expr) Int {
 fn main() Void {
 	var x = 3
 	var total = 0
-	var tokens = 0
-	var chars = 0
+	var tokens UInt = 0
+	var chars UInt = 0
+	i_end UInt := 60000
 
-	for i in 0..60000 {
+	for i in 0..i_end {
 		var sb = ""
 		gen(9, x, sb)
 

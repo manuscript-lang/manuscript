@@ -6,9 +6,9 @@ import (
 	expect_ok, expect_true from "@std/test/test.ms",
 )
 
-fn faulting() Int! {
+fn faulting() UInt! {
 	big := "x".repeat(1000000)
-	xs List[Int] := []
+	xs List[UInt] := []
 	n := xs[big.length()]
 	return ok(big.length() + n)
 }
@@ -16,7 +16,7 @@ fn faulting() Int! {
 test "a promise that faults releases the values its frames own" {
 	before := (expect_ok(memory_usage())?).resident
 	for i in 0..60 {
-		void promise[Int](() => faulting()).wait()
+		void promise[UInt](() => faulting()).wait()
 	}
 
 	// Each leaked fault kept 1 MB, so 60 faults would grow the process by 60 MB.

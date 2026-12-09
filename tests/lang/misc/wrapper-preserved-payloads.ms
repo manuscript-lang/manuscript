@@ -84,7 +84,7 @@ test "preserved resource payloads transfer exactly once" {
 	transformed_then(log.clone())?
 	expect_equal(
 		read_file(log).wait().get().decode_utf8() or "",
-		"1,2,3,4,5,6,7,8,9,10,11,12,13,",
+		"1,2,3,4,5,6,7,8,9,10,11,12,13,"
 	)?
 }
 
@@ -172,7 +172,7 @@ type Box {
 
 fn hold Box.read[T](_tag T) &List[Int] => self.items
 
-fn var Box.change[T](_tag T) Int {
+fn var Box.change[T](_tag T) UInt {
 	self.items.append(3)
 	return self.items.length()
 }

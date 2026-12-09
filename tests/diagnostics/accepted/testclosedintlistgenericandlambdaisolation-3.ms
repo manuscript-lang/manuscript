@@ -7,6 +7,6 @@ fn probe() Int {
 	for item in values {
 		sum += item
 	}
-	return sum + values.length()
+	return sum + (values.length().to_int() or 0)
 }
 // expect-exit: 0

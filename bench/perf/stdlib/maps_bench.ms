@@ -51,7 +51,7 @@ bench "map.get_let" per 100000 {
 		m.add(k.clone(), k.clone())
 	}
 
-	var n = 0
+	var n UInt = 0
 
 	for k in keys {
 		found := m.get(k)
@@ -70,7 +70,7 @@ bench "map.get_if_let" per 100000 {
 		m.add(k.clone(), k.clone())
 	}
 
-	var n = 0
+	var n UInt = 0
 
 	for k in keys {
 		v := m.get(k)
@@ -89,7 +89,7 @@ bench "map.get_chain" per 100000 {
 		m.add(k.clone(), k.clone())
 	}
 
-	var n = 0
+	var n UInt = 0
 	for k in keys {
 		n += m.get_or(k, "").length()
 	}
@@ -103,7 +103,7 @@ bench "map.get_or" per 100000 {
 		m.add(k.clone(), k.clone())
 	}
 
-	var n = 0
+	var n UInt = 0
 	for k in keys {
 		n += m.get_or(key: k, fallback: "").length()
 	}

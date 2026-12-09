@@ -54,7 +54,8 @@ bench "bytes.builder" per 100000 {
 
 bench "bytes.read_int32_le" per 25000 {
 	var sum = 0
-	for j in 0..25000 {
+	iters UInt := 25000
+	for j in 0..iters {
 		sum += fixture.packed.int32_le(j * 4).get_or(0).to_int()
 	}
 	sum
@@ -62,7 +63,8 @@ bench "bytes.read_int32_le" per 25000 {
 
 bench "bytes.read_uint32_le" per 25000 {
 	var sum = 0
-	for j in 0..25000 {
+	iters UInt := 25000
+	for j in 0..iters {
 		sum += fixture.packed.uint32_le(j * 4).get_or(0).to_int()
 	}
 	sum

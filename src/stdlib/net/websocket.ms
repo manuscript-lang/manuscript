@@ -127,7 +127,7 @@ export type WebSocketOptions {
 	// Subprotocols to offer, in preference order.
 	subprotocols List[String] = []
 	// Largest message accepted or sent, in bytes. Must be positive; null sets no limit.
-	max_message_bytes Int? = null
+	max_message_bytes UInt? = null
 	// Time budget for connecting and completing the opening handshake. null waits
 	// indefinitely and a negative duration is rejected.
 	timeout Duration? = null
@@ -159,7 +159,7 @@ export type WebSocketWire {
 	max_message_bytes_present Bool
 	// Maximum incoming message size in bytes when `max_message_bytes_present` is true;
 	// ignored otherwise.
-	max_message_bytes Int
+	max_message_bytes UInt
 	// True when the caller sets an explicit handshake timeout; false waits without a
 	// deadline.
 	timeout_present Bool

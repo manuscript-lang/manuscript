@@ -10,8 +10,8 @@ import (
 
 type Chunks {
 	data Bytes
-	size Int
-	at Int = 0
+	size UInt
+	at UInt = 0
 }
 
 fn var Chunks.next() Bytes?! {
@@ -32,13 +32,13 @@ fn move Chunks.close() Void! {
 type Case {
 	name String
 	data Bytes
-	chunk Int
+	chunk UInt
 	expected String
 	operations Int = 4
 	malformed Bool = false
 }
 
-fn read(item Case) Int! {
+fn read(item Case) UInt! {
 	var rows = csv_rows(ReadStream[Bytes](Chunks(item.data.clone(), item.chunk)))
 	first := rows.next()
 
@@ -64,13 +64,13 @@ fn measure(item Case) Void! {
 
 	for sample in 0..6 {
 		started := monotonic()
-		var checksum = 0
+		var checksum UInt = 0
 		for _iteration in 0..item.operations {
 			checksum += read(item)?
 		}
 
 		ns := monotonic().difference(started).to_nanoseconds()
-		if checksum != length * item.operations {
+		if checksum != length * (item.operations.to_uint64() or 0) {
 			return error(Error("wrong checksum"))
 		}
 
@@ -81,8 +81,12 @@ fn measure(item Case) Void! {
 }
 
 fn main() Void {
-	for chunk in [1, 64, 1000000] {
-		for length in [4096, 8192, 16384, 32768, 65536] {
+	chunk_list List[UInt] := [1, 64, 1000000]
+
+	for chunk in chunk_list {
+		length_list List[UInt] := [4096, 8192, 16384, 32768, 65536]
+
+		for length in length_list {
 			expected := "x".repeat(length)
 			measure(Case("plain", f"{expected}\n".to_bytes(), chunk, expected)).get()
 		}
@@ -90,11 +94,14 @@ fn main() Void {
 
 	quoted := "é\"日\n".repeat(2048)
 	encoded := f"\"{quoted.replace("\"", "\"\"")}\"\r\n".to_bytes()
-	for chunk in [1, 64, 1000000] {
+	chunk_list List[UInt] := [1, 64, 1000000]
+	for chunk in chunk_list {
 		measure(Case("quoted", encoded.clone(), chunk, quoted.clone())).get()
 	}
 
-	for chunk in [1, 4, 1000000] {
+	chunk_list List[UInt] := [1, 4, 1000000]
+
+	for chunk in chunk_list {
 		for field in ["x", "a,b", "é\"日\n"] {
 			data := f"\"{field.replace("\"", "\"\"")}\"\r\n".to_bytes()
 			measure(Case("small-quoted", data, chunk, field.clone(), operations: 20000)).get()

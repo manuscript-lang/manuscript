@@ -32,11 +32,11 @@ fn table(n Int) List[Int] {
 
 	for k in [1, 2, 3] {
 		var cur = List[Int]()
-		j = 0
+		var at UInt = 0
 
-		while j < prev.length() {
-			cur.append(prev[j] + k)
-			j += 1
+		while at < prev.length() {
+			cur.append(prev[at] + k)
+			at += 1
 		}
 
 		prev = cur

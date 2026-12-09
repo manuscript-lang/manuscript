@@ -186,7 +186,7 @@ fn sweep(ms, root, build_type String, files List[String]) List[String] {
 	return lines
 }
 
-fn sweep_build_type(ms, root, build_type String, files List[String], jobs Int) Bool {
+fn sweep_build_type(ms, root, build_type String, files List[String], jobs UInt) Bool {
 	// A promise reads its captures until it is dropped, so the chunks outlive the loop
 	// that starts them.
 	var chunks = List[List[String]]()
@@ -257,7 +257,7 @@ fn run_leak_check(options LeakCheckOptions) Int! {
 
 	var all_ok = true
 	for build_type in build_types {
-		if not sweep_build_type(ms, root, build_type, files, jobs) {
+		if not sweep_build_type(ms, root, build_type, files, jobs.to_uint64() or 1) {
 			all_ok = false
 		}
 	}

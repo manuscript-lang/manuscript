@@ -7,7 +7,7 @@ import (
 )
 
 fn limit() Int {
-	return 1 / "".length()
+	return 1 / ("".length().to_int() or 0)
 }
 
 fn probe(input ReadStream[Bytes]) Bool {

@@ -19,7 +19,7 @@ fn Box[A].own[B = A, C = B]() List[C] => return []
 
 fn Box[A].copies[B = Self]() List[B] => return []
 
-fn exercise() Int {
+fn exercise() UInt {
 	box := Box(7)
 	read := box.read()
 	nested := box.nested()
@@ -88,13 +88,13 @@ test "type defaults validate local and recursive interface implementations" {
 	expect_equal(read(Value(7)), 7)?
 }
 
-fn from_bound[S Reader[Int]](source S) Int {
+fn from_bound[S Reader[Int]](source S) UInt {
 	values := source.read()
 	ints List[Int] := values
 	return ints.length()
 }
 
-fn alternate_receivers() Int {
+fn alternate_receivers() UInt {
 	int_box := Box(7)
 	text_box := Box("value")
 	first := int_box.own()

@@ -20,15 +20,16 @@ import (
 	wrap_fs_error from "@std/internal/fs_path.ms",
 )
 
-WATCH_MAX_EVENTS := 1048576
+WATCH_MAX_EVENTS UInt := 1048576
 
 type SnapEntry {
 	path Bytes
-	mode, size, seconds, nanos Int
+	mode, seconds, nanos Int
+	size UInt
 }
 
 // Stats `path`; a path that vanished below the root yields null.
-fn snapshot_stat(path Bytes, depth Int) NativeStat?! {
+fn snapshot_stat(path Bytes, depth UInt) NativeStat?! {
 	res := msstd_fs_stat_raw(path, false)
 	if res.is_ok() { return ok(res.get()) }
 
@@ -40,13 +41,13 @@ fn snapshot_stat(path Bytes, depth Int) NativeStat?! {
 
 fn snapshot_entry(path Bytes, raw NativeStat) SnapEntry {
 	return SnapEntry(
-		path: path.clone(), mode: raw.mode, size: raw.size, seconds: raw.m_sec,
-		nanos: raw.m_ns
+		path: path.clone(), mode: raw.mode, size: raw.size.to_uint64() or 0,
+		seconds: raw.m_sec, nanos: raw.m_ns
 	)
 }
 
 fn snapshot_children(
-	path Bytes, depth Int, recursive Bool, max Int, var snap List[SnapEntry]
+	path Bytes, depth UInt, recursive Bool, max UInt, var snap List[SnapEntry]
 ) Void! {
 	entries := msstd_fs_scandir_typed(path)?
 	for entry in entries {
@@ -55,7 +56,7 @@ fn snapshot_children(
 }
 
 fn snapshot_visit(
-	path Bytes, depth Int, recursive Bool, max Int, var snap List[SnapEntry]
+	path Bytes, depth UInt, recursive Bool, max UInt, var snap List[SnapEntry]
 ) Void! {
 	if snap.length() >= max or depth > FS_OPS_MAX_DEPTH {
 		return error(overflow_fs())
@@ -73,7 +74,7 @@ fn snapshot_visit(
 	return snapshot_children(path, depth, recursive, max, snap)
 }
 
-fn snapshot_take(root String, recursive Bool, max Int) List[SnapEntry]! {
+fn snapshot_take(root String, recursive Bool, max UInt) List[SnapEntry]! {
 	var snap = List[SnapEntry]()
 	snapshot_visit(root.view_bytes(), 0, recursive, max, snap)?
 	if snap.length() > 1 {
@@ -95,8 +96,8 @@ fn push_event(var out List[FileEvent], path Bytes, kind String) Void {
 
 fn snapshot_diff(before, now List[SnapEntry]) List[FileEvent] {
 	var out = List[FileEvent]()
-	var i = 0
-	var j = 0
+	var i UInt = 0
+	var j UInt = 0
 	nb := before.length()
 	nn := now.length()
 
@@ -136,7 +137,8 @@ fn snapshot_diff(before, now List[SnapEntry]) List[FileEvent] {
 type PollWatchSource {
 	root String
 	recursive Bool
-	interval_ns, max_entries Int
+	interval_ns Int
+	max_entries UInt
 	before List[SnapEntry]
 	pending List[FileEvent]
 	gone, closed Bool
@@ -186,10 +188,9 @@ fn move PollWatchSource.close() Void! {
 }
 
 export fn fs_watch_poll(
-	path String, recursive Bool, interval Duration, max_entries Int?
+	path String, recursive Bool, interval Duration, max_entries UInt?
 ) ReadStream[FileEvent]! {
 	ns := interval.to_nanoseconds()
-	if max_entries != null and max_entries < 0 { return error(invalid_fs()) }
 	if ns <= 0 or path.is_empty() or path.view_bytes().index_of_byte(0) != null {
 		return error(invalid_fs())
 	}
@@ -209,8 +210,8 @@ export fn fs_watch_poll(
 	)
 }
 
-fn watch_limits_valid(max_entries, max_events Int?) Bool {
-	if max_entries != null and max_entries <= 0 { return false }
+fn watch_limits_valid(max_entries, max_events UInt?) Bool {
+	if max_entries != null and max_entries == 0 { return false }
 	return max_events == null or (max_events > 0 and max_events <= WATCH_MAX_EVENTS)
 }
 
@@ -222,7 +223,7 @@ fn watch_target_valid(path, overflow String) Bool {
 }
 
 export fn fs_watch_native_checked(
-	path String, recursive Bool, max_entries, max_events Int?, overflow String
+	path String, recursive Bool, max_entries, max_events UInt?, overflow String
 ) RawWatcher! {
 	if not watch_limits_valid(max_entries, max_events) { return error(invalid_fs()) }
 	if not watch_target_valid(path, overflow) { return error(invalid_fs()) }

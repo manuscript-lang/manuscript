@@ -3,7 +3,7 @@
 // while generating.
 import (
 	Checked, MAX_INT, MIN_INT, Rng, below, chance, checked_difference, checked_product,
-	checked_quotient, checked_remainder, checked_sum, pick, range, rng_new
+	checked_quotient, checked_remainder, checked_sum, index_below, pick, range, rng_new
 ) from "./fuzz_rng.ms"
 
 export WORDS List[String] := [
@@ -82,7 +82,7 @@ export fn int_literal(var rng Rng) Int {
 	if bucket < 98 { return range(rng, -1000000000000, 1000000000000) }
 
 	choices List[Int] := [MAX_INT, MIN_INT, MAX_INT - 1, MIN_INT + 1, 0, 1, -1]
-	return choices[below(rng, choices.length())]
+	return choices[index_below(rng, choices.length())]
 }
 
 // Source text of an Int literal; negatives are parenthesized so they nest anywhere.
@@ -112,8 +112,8 @@ export fn float_literal(var rng Rng) String {
 }
 
 // The characters of `word` once escapes are processed.
-export fn escaped_len(word String) Int {
-	var n = 0
+export fn escaped_len(word String) UInt {
+	var n UInt = 0
 	var skip = false
 
 	for c in word.chars() {
@@ -131,7 +131,7 @@ export fn escaped_len(word String) Int {
 
 export fn int_leaf(var g Gen) IntExpr {
 	if not g.ints.is_empty() and chance(g.rng, 55) {
-		v := g.ints[below(g.rng, g.ints.length())].clone()
+		v := g.ints[index_below(g.rng, g.ints.length())].clone()
 		return IntExpr(code: v.name.clone(), ok: true, value: v.value)
 	}
 
@@ -186,21 +186,27 @@ fn int_negation(var g Gen, depth Int) IntExpr {
 fn int_string_length(var g Gen) IntExpr {
 	if g.strs.is_empty() { return int_leaf(g) }
 
-	s := g.strs[below(g.rng, g.strs.length())].clone()
+	s := g.strs[index_below(g.rng, g.strs.length())].clone()
 	g.tags.append("strings")
-	return IntExpr(code: f"{s.name}.scalar_length()", ok: s.chars >= 0, value: s.chars)
+	return IntExpr(
+		code: f"({s.name}.scalar_length().to_int() or 0)", ok: s.chars >= 0,
+		value: s.chars
+	)
 }
 
 fn int_list_read(var g Gen) IntExpr {
 	if g.lists.is_empty() { return int_leaf(g) }
 
-	l := g.lists[below(g.rng, g.lists.length())].clone()
+	l := g.lists[index_below(g.rng, g.lists.length())].clone()
 	g.tags.append("lists")
 	if chance(g.rng, 50) or l.items.is_empty() {
-		return IntExpr(code: f"{l.name}.length()", ok: true, value: l.items.length())
+		return IntExpr(
+			code: f"({l.name}.length().to_int() or 0)", ok: true,
+			value: (l.items.length().to_int() or 0)
+		)
 	}
 
-	i := below(g.rng, l.items.length())
+	i := index_below(g.rng, l.items.length())
 	return IntExpr(code: f"{l.name}[{i}]", ok: true, value: l.items[i])
 }
 
@@ -247,12 +253,12 @@ export fn float_expr(var g Gen, depth Int) String {
 
 fn str_leaf(var g Gen) StrExpr {
 	if not g.strs.is_empty() and chance(g.rng, 45) {
-		v := g.strs[below(g.rng, g.strs.length())].clone()
+		v := g.strs[index_below(g.rng, g.strs.length())].clone()
 		return StrExpr(code: v.name.clone(), chars: v.chars)
 	}
 
 	word := pick(g.rng, WORDS)
-	return StrExpr(code: "\"" + word + "\"", chars: escaped_len(word))
+	return StrExpr(code: "\"" + word + "\"", chars: (escaped_len(word).to_int() or 0))
 }
 
 // The methods of a String that return a String, picked by `which` 3..6; `trim` is the
@@ -385,7 +391,7 @@ fn list_rewrite(var g Gen, base ListVar, which Int) ListExpr {
 // numbered `which` (4..8).
 fn list_combine(var g Gen, base ListVar, which Int) ListExpr {
 	if which == 4 {
-		other := g.lists[below(g.rng, g.lists.length())].clone()
+		other := g.lists[index_below(g.rng, g.lists.length())].clone()
 		return ListExpr(
 			code: f"{base.name}.concat({other.name})",
 			items: base.items.concat(other.items)
@@ -394,7 +400,10 @@ fn list_combine(var g Gen, base ListVar, which Int) ListExpr {
 
 	if which <= 6 {
 		n := range(g.rng, 0, 4)
-		keep := (0..base.items.length()).filter(index => (index < n) == (which == 5))
+		limit := n.to_uint64() or 0
+		keep := (0..base.items.length()).filter(
+			index => (index < limit) == (which == 5)
+		)
 		method := if which == 5 { "take" } else { "drop" }
 		return ListExpr(
 			code: f"{base.name}.{method}({n})",
@@ -429,7 +438,7 @@ export fn list_expr(var g Gen, depth Int) ListExpr {
 		return ListExpr(code: list_code(items), items: items)
 	}
 
-	base := g.lists[below(g.rng, g.lists.length())].clone()
+	base := g.lists[index_below(g.rng, g.lists.length())].clone()
 	g.tags.append("closures")
 
 	which := below(g.rng, 9)

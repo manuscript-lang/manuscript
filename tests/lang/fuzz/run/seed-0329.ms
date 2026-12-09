@@ -13,7 +13,7 @@ export fn main() Int {
 	s1 := "back\\slash"
 	say(f"s1 = [{s1}]")
 
-	i2 := s1.scalar_length()
+	i2 := (s1.scalar_length().to_int() or 0)
 	say(f"i2 = {i2}")
 
 	l3 := [(-7)]
@@ -33,12 +33,7 @@ export fn main() Int {
 
 	b6 := (
 		(18 <= (i2 * (-8)))
-		or (
-			"  padded  ".replace("brace{s}", "quote\"d") != (
-				f"{(354932 + i2)}:"
-				+ s1
-			)
-		)
+		or ("  padded  ".replace("brace{s}", "quote\"d") != (f"{(354932 + i2)}:" + s1))
 	)
 	say(f"b6 = {b6}")
 
@@ -47,9 +42,7 @@ export fn main() Int {
 
 	s8 := "x"
 	say(f"s8 = [{s8}]")
-	say(
-		f"{(l3[0] + i2)} {i2} {((l3[0] + i2) < i2)} sum {(l3[0] + i2) + i2}"
-	)
+	say(f"{(l3[0] + i2)} {i2} {((l3[0] + i2) < i2)} sum {(l3[0] + i2) + i2}")
 
 	b9 := (("42" == "gamma".replace("ms", s1)) or false)
 	say(f"b9 = {b9}")

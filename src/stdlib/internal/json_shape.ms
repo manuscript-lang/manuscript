@@ -37,11 +37,11 @@ export extern fn msstd_sh_read_str(value ConstPtr[Void]) String
 export extern fn msstd_sh_read_bytes(value ConstPtr[Void]) Bytes
 
 export extern fn msstd_sh_text_at(
-	table ConstPtr[Void], idx Int, value ConstPtr[Void]
+	table ConstPtr[Void], idx UInt, value ConstPtr[Void]
 ) String
 
 export extern fn msstd_sh_object_text(
-	table ConstPtr[Void], idx Int, value ConstPtr[Void], found Ptr[CInt]
+	table ConstPtr[Void], idx UInt, value ConstPtr[Void], found Ptr[CInt]
 ) String
 
 export extern fn msstd_sh_set_str(dst Ptr[Void], s String) Void
@@ -51,23 +51,28 @@ export fn sh_read_u8(p ConstPtr[Void]) UInt8 {
 	return q.read()
 }
 
-export fn sh_u32(p ConstPtr[Void], off Int) Int {
-	q ConstPtr[UInt32] := msstd_sh_add(p, off)
+// The address `off` bytes past `base`.
+fn sh_at(base ConstPtr[Void], off UInt) ConstPtr[Void] {
+	return msstd_sh_add(base, off.to_int() or 0)
+}
+
+export fn sh_u32(p ConstPtr[Void], off UInt) UInt {
+	q ConstPtr[UInt32] := sh_at(p, off)
+	return q.read().to_uint64()
+}
+
+export fn sh_i32(p ConstPtr[Void], off UInt) Int {
+	q ConstPtr[Int32] := sh_at(p, off)
 	return q.read().to_int()
 }
 
-export fn sh_i32(p ConstPtr[Void], off Int) Int {
-	q ConstPtr[Int32] := msstd_sh_add(p, off)
-	return q.read().to_int()
-}
-
-export fn sh_cptr(p ConstPtr[Void], off Int) ConstPtr[Void] {
-	q ConstPtr[ConstPtr[Void]?] := msstd_sh_add(p, off)
+export fn sh_cptr(p ConstPtr[Void], off UInt) ConstPtr[Void] {
+	q ConstPtr[ConstPtr[Void]?] := sh_at(p, off)
 	return q.read() or p
 }
 
-export fn sh_opt_cptr(p ConstPtr[Void], off Int) ConstPtr[Void]? {
-	q ConstPtr[ConstPtr[Void]?] := msstd_sh_add(p, off)
+export fn sh_opt_cptr(p ConstPtr[Void], off UInt) ConstPtr[Void]? {
+	q ConstPtr[ConstPtr[Void]?] := sh_at(p, off)
 	return q.read()
 }
 
@@ -75,38 +80,38 @@ export fn sh_img(table ConstPtr[Void]) ConstPtr[Void] {
 	return sh_cptr(table, 0)
 }
 
-export fn sh_root(table ConstPtr[Void]) Int {
+export fn sh_root(table ConstPtr[Void]) UInt {
 	return sh_u32(sh_img(table), 28)
 }
 
-export fn sh_shape_ptr(table ConstPtr[Void], idx Int) ConstPtr[Void] {
+export fn sh_shape_ptr(table ConstPtr[Void], idx UInt) ConstPtr[Void] {
 	img := sh_img(table)
-	return msstd_sh_add(img, sh_u32(img, 4) + idx * 32)
+	return sh_at(img, sh_u32(img, 4) + idx * 32)
 }
 
-export fn sh_member_ptr(table ConstPtr[Void], idx Int) ConstPtr[Void] {
+export fn sh_member_ptr(table ConstPtr[Void], idx UInt) ConstPtr[Void] {
 	img := sh_img(table)
-	return msstd_sh_add(img, sh_u32(img, 12) + idx * 32)
+	return sh_at(img, sh_u32(img, 12) + idx * 32)
 }
 
-export fn sh_shape(table ConstPtr[Void], idx Int, var out List[UInt32]) Void {
+export fn sh_shape(table ConstPtr[Void], idx UInt, var out List[UInt32]) Void {
 	void memcpy(list_ptr(out), sh_shape_ptr(table, idx), 32)
 }
 
-export fn sh_member(table ConstPtr[Void], idx Int, var out List[UInt32]) Void {
+export fn sh_member(table ConstPtr[Void], idx UInt, var out List[UInt32]) Void {
 	void memcpy(list_ptr(out), sh_member_ptr(table, idx), 32)
 }
 
-export fn sh_str_at(table ConstPtr[Void], name_off Int) String {
-	if name_off == 4294967295 or name_off < 0 { return "" }
+export fn sh_str_at(table ConstPtr[Void], name_off UInt) String {
+	if name_off == 4294967295 { return "" }
 
 	img := sh_img(table)
-	cstr ConstPtr[CChar] := msstd_sh_add(img, sh_u32(img, 20) + name_off)
+	cstr ConstPtr[CChar] := sh_at(img, sh_u32(img, 20) + name_off)
 	return cstr.decode_utf8() or ""
 }
 
 export fn sh_resolve(
-	table ConstPtr[Void], idx Int, slot ConstPtr[Void]
+	table ConstPtr[Void], idx UInt, slot ConstPtr[Void]
 ) ConstPtr[Void] {
 	flags := (sh_u32(sh_shape_ptr(table, idx), 0) >>> 8) & 255
 	if (flags & 1) != 0 { return sh_cptr(slot, 0) }
@@ -114,7 +119,7 @@ export fn sh_resolve(
 	return slot
 }
 
-export fn sh_some(table ConstPtr[Void], idx Int, val ConstPtr[Void]) ConstPtr[Void]? {
+export fn sh_some(table ConstPtr[Void], idx UInt, val ConstPtr[Void]) ConstPtr[Void]? {
 	sp := sh_shape_ptr(table, idx)
 	flags := (sh_u32(sp, 0) >>> 8) & 255
 	if (flags & 32) != 0 { return sh_opt_cptr(val, 0) }
@@ -129,14 +134,14 @@ export fn sh_some(table ConstPtr[Void], idx Int, val ConstPtr[Void]) ConstPtr[Vo
 	return msstd_sh_add(val, sh_i32(sp, 28))
 }
 
-export fn sh_active_case(table ConstPtr[Void], idx Int, base ConstPtr[Void]) Int {
+export fn sh_active_case(table ConstPtr[Void], idx UInt, base ConstPtr[Void]) UInt {
 	sp := sh_shape_ptr(table, idx)
 	flags := (sh_u32(sp, 0) >>> 8) & 255
 	first := sh_u32(sp, 12)
 	cnt := sh_u32(sp, 16)
-	tp := msstd_sh_add(base, sh_u32(sp, 28))
-	tag := if (flags & 2) != 0 { sh_read_u8(tp).to_int() } else { sh_read_i64(tp, 8) }
-	var k = 0
+	tp := sh_at(base, sh_u32(sp, 28))
+	tag := if (flags & 2) != 0 { sh_read_u8(tp).to_uint64() } else { sh_read_u64(tp, 8) }
+	var k UInt = 0
 
 	while k < cnt {
 		if sh_u32(sh_member_ptr(table, first + k), 12) == tag { return first + k }
@@ -147,20 +152,20 @@ export fn sh_active_case(table ConstPtr[Void], idx Int, base ConstPtr[Void]) Int
 	return first
 }
 
-export fn align_up(n, a Int) Int {
+export fn align_up(n, a UInt) UInt {
 	return ((n + a - 1) / a) * a
 }
 
 export fn sh_map_view(
-	table ConstPtr[Void], idx Int, val ConstPtr[Void], var out4 List[Int]
+	table ConstPtr[Void], idx UInt, val ConstPtr[Void], var out4 List[UInt]
 ) ConstPtr[Void]? {
 	sp := sh_shape_ptr(table, idx)
-	kind := sh_u32(sp, 0) & 255
+	kind := (sh_u32(sp, 0) & 255).to_int() or 0
 	k_sp := sh_shape_ptr(table, sh_u32(sp, 20))
 	k_sz := sh_u32(k_sp, 4)
 	k_al := (sh_u32(k_sp, 0) >>> 16) & 65535
-	var v_sz = 0
-	var v_al = 1
+	var v_sz UInt = 0
+	var v_al UInt = 1
 
 	if kind == SH_MAP {
 		v_sp := sh_shape_ptr(table, sh_u32(sp, 24))
@@ -168,20 +173,24 @@ export fn sh_map_view(
 		v_al = (sh_u32(v_sp, 0) >>> 16) & 65535
 	}
 
-	ka := if k_al > 8 { k_al } else { 8 }
+	var ka = k_al
+	if ka < 8 { ka = 8 }
+
 	key_off := align_up(8, ka)
-	va := if v_al < 1 { 1 } else { v_al }
+	var va = v_al
+	if va < 1 { va = 1 }
+
 	val_off := align_up(key_off + k_sz, va)
-	sa0 := if ka > va { ka } else { va }
-	sa := if sa0 > 8 { sa0 } else { 8 }
-	out4[0] = sh_read_i64(msstd_sh_add(val, 24), 8)
+	var sa = if ka > va { ka } else { va }
+	if sa < 8 { sa = 8 }
+	out4[0] = sh_read_u64(sh_at(val, 24), 8)
 	out4[1] = align_up(val_off + v_sz, sa)
 	out4[2] = key_off
 	out4[3] = val_off
 	return sh_opt_cptr(val, 0)
 }
 
-export fn sh_read_i64(p ConstPtr[Void], size Int) Int {
+export fn sh_read_i64(p ConstPtr[Void], size UInt) Int {
 	if size == 1 {
 		q ConstPtr[Int8] := p
 		return q.read().to_int()
@@ -201,7 +210,7 @@ export fn sh_read_i64(p ConstPtr[Void], size Int) Int {
 	return q.read()
 }
 
-export fn sh_read_u64(p ConstPtr[Void], size Int) UInt64 {
+export fn sh_read_u64(p ConstPtr[Void], size UInt) UInt64 {
 	if size == 1 {
 		q ConstPtr[UInt8] := p
 		return q.read().to_int().to_uint64() or 0

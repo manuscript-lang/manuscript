@@ -1,4 +1,4 @@
-// conform: tags=control-flow,fuzz,interpolation,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=control-flow,fuzz,interpolation,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 135
 // conform: deterministic=true
@@ -62,7 +62,7 @@ export fn main() Int {
 	i11 := ((-729850) * (i4 + (22 - (-501379))))
 	say(f"i11 = {i11}")
 
-	i12 := s7.scalar_length()
+	i12 := (s7.scalar_length().to_int() or 0)
 	say(f"i12 = {i12}")
 	say(
 		f"{((i4 + 508476) % (-i11))} {17} {(((i4 + 508476) % (-i11)) < 17)} sum {((i4 + 508476) % (-i11)) + 17}"

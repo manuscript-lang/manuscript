@@ -37,10 +37,10 @@ export fn main() Int {
 	l8 := [1, 2, 3].take(0)
 	say(f"l8 = {l8} len {l8.length()}")
 
-	i9 := (i5 - l8.length())
+	i9 := (i5 - (l8.length().to_int() or 0))
 	say(f"i9 = {i9}")
 	say(
-		f"{((i5 * i9) - l8.length())} {((-i5) + (8 + i9))} {(((i5 * i9) - l8.length()) < ((-i5) + (8 + i9)))} sum {((i5 * i9) - l8.length()) + ((-i5) + (8 + i9))}"
+		f"{((i5 * i9) - (l8.length().to_int() or 0))} {((-i5) + (8 + i9))} {(((i5 * i9) - (l8.length().to_int() or 0)) < ((-i5) + (8 + i9)))} sum {((i5 * i9) - (l8.length().to_int() or 0)) + ((-i5) + (8 + i9))}"
 	)
 
 	b10 := false
@@ -52,7 +52,7 @@ export fn main() Int {
 		say("naïve")
 	}
 
-	i11 := (i9 - l8.length())
+	i11 := (i9 - (l8.length().to_int() or 0))
 	say(f"i11 = {i11}")
 
 	f12 := ((f3 * (f1 * f3)) * 12.386)

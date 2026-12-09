@@ -4,8 +4,8 @@
 // stack.
 enum Op {
 	Push(v Int)
-	Load(slot Int)
-	Store(slot Int)
+	Load(slot UInt)
+	Store(slot UInt)
 	Add
 	Mul
 	Mod

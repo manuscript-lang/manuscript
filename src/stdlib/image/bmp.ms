@@ -3,27 +3,38 @@ import (
 	Raster,
 	bad,
 	byte,
+	byte_up,
 	pixel_count,
 	too_big,
 	unsupported,
 	zeroed from "@std/image/codec.ms",
+
+	signed from "@std/internal/count.ms",
 )
 
 // ---- BMP ----
 
-fn le16(data Bytes, at Int) Int {
-	return data.get(at).to_int() + data.get(at + 1).to_int() * 256
+fn le16(data Bytes, at UInt) UInt {
+	return data.get(at).to_uint64() + data.get(at + 1).to_uint64() * 256
 }
 
-fn le32(data Bytes, at Int) Int {
+fn le32(data Bytes, at UInt) UInt {
 	return le16(data, at) + le16(data, at + 2) * 65536
 }
 
-fn signed32(value Int) Int {
-	return if value >= 2147483648 { value - 4294967296 } else { value }
+fn signed32(value UInt) Int {
+	if value >= 2147483648 { return (value.to_int() or 0) - 4294967296 }
+	return value.to_int() or 0
 }
 
-fn mask_shift(mask Int) Int {
+// A dimension at `at16` as a 16-bit field of the old header, or at `at32` as a signed
+// 32-bit field of the newer ones.
+fn bmp_raw_dimension(data Bytes, old Bool, at16, at32 UInt) Int {
+	if old { return signed(le16(data, at16)) }
+	return signed32(le32(data, at32))
+}
+
+fn mask_shift(mask UInt) Int {
 	var shift = 0
 	while ((mask >>> shift) & 1) == 0 { shift += 1 }
 	return shift
@@ -31,35 +42,43 @@ fn mask_shift(mask Int) Int {
 
 // Extracts a bit-field channel at `shift` with maximum value `peak` and scales it to
 // eight bits.
-fn mask_channel(value, shift, peak Int) Int {
+fn mask_channel(value UInt, shift Int, peak UInt) UInt {
 	return (((value >>> shift) & peak) * 255 + peak / 2) / peak
 }
 
 // What the BMP headers say: sizes, depth, where the palette and pixels sit, and the
 // bit-field masks of a 32-bit image.
 type BmpInfo {
-	width, height, bits, compression, colors, offset, header Int
+	width, height, bits, compression, colors, offset, header UInt
+	// The dimensions as read, signed, with the height's sign dropped (top_down keeps
+	// it).
+	raw_width, raw_height Int
 	top_down, bitfields, alpha Bool
 	// Bytes per palette entry, entries in use, and where the palette starts.
-	entry, palette_size, palette_at Int
+	entry, palette_size, palette_at UInt
 	// Red, green, blue and alpha masks, and each one's shift and largest value.
-	masks, shifts, peaks List[Int]
+	masks, peaks List[UInt]
+	shifts List[Int]
 }
 
 // The fields of the info header: the old 12-byte header has 16-bit sizes and no
 // compression.
-fn bmp_fields(data Bytes, header Int) BmpInfo {
+fn bmp_fields(data Bytes, header UInt) BmpInfo {
 	old := header == 12
-	height := if old { le16(data, 20) } else { signed32(le32(data, 22)) }
+	raw_width := bmp_raw_dimension(data, old, 18, 18)
+	raw_height := bmp_raw_dimension(data, old, 20, 22)
+	height := if raw_height < 0 { 0 - raw_height } else { raw_height }
 	return BmpInfo(
-		width: if old { le16(data, 18) } else { signed32(le32(data, 18)) },
-		height: if height < 0 { 0 - height } else { height },
+		width: raw_width.to_uint64() or 0,
+		height: height.to_uint64() or 0,
+		raw_width: raw_width,
+		raw_height: height,
 		bits: if old { le16(data, 24) } else { le16(data, 28) },
 		compression: if old { 0 } else { le32(data, 30) },
 		colors: if old { 0 } else { le32(data, 46) },
 		offset: le32(data, 10),
 		header: header,
-		top_down: height < 0,
+		top_down: raw_height < 0,
 		bitfields: false,
 		alpha: false,
 		entry: if old {
@@ -82,10 +101,12 @@ fn bmp_supported(info BmpInfo) Void! {
 	if info.compression != 0 and (info.compression != 3 or info.bits != 32) {
 		return error(unsupported(f"BMP compression {info.compression}"))
 	}
-	if not [1, 4, 8, 24, 32].contains(info.bits) {
+
+	var depths List[UInt] = [1, 4, 8, 24, 32]
+	if not depths.contains(info.bits) {
 		return error(unsupported(f"BMP depth {info.bits}"))
 	}
-	if info.width < 1 or info.width > 2147483647 or info.height > 2147483647 {
+	if info.raw_width < 1 or info.raw_width > 2147483647 or info.raw_height > 2147483647 {
 		return error(bad("BMP dimensions out of range"))
 	}
 }
@@ -95,7 +116,8 @@ fn bmp_header(data Bytes) BmpInfo! {
 	if data.length() < 26 { return error(bad("truncated BMP header")) }
 
 	header := le32(data, 14)
-	if not [12, 40, 52, 56, 108, 124].contains(header) {
+	var sizes List[UInt] = [12, 40, 52, 56, 108, 124]
+	if not sizes.contains(header) {
 		return error(unsupported(f"BMP header size {header}"))
 	}
 	if data.length() < 14 + header { return error(bad("truncated BMP header")) }
@@ -106,13 +128,20 @@ fn bmp_header(data Bytes) BmpInfo! {
 }
 
 // The number of palette entries in use for a palette image, or zero.
-fn bmp_palette_size(info BmpInfo) Int! {
+fn bmp_palette_size(info BmpInfo) UInt! {
 	if info.bits > 8 { return ok(0) }
 
-	size := if info.colors == 0 { 1 << info.bits } else { info.colors }
-	if size > (1 << info.bits) { return error(bad("BMP palette too large")) }
+	full := bmp_palette_full(info.bits)
+	size := if info.colors == 0 { full } else { info.colors }
+	if size > full { return error(bad("BMP palette too large")) }
 
 	return ok(size)
+}
+
+// The entries a palette of `bits` bits can hold.
+fn bmp_palette_full(bits UInt) UInt {
+	shift := bits.to_int() or 0
+	return (1 << shift).to_uint64() or 0
 }
 
 // Places the palette and pixel rows, and checks they fit in the file.
@@ -126,9 +155,8 @@ fn bmp_layout(var info BmpInfo, data Bytes) Void! {
 		return error(unsupported(f"BMP bit fields in a {info.header}-byte header"))
 	}
 
-	info.palette_at = (
-		14 + info.header + (if info.bitfields and info.header == 40 { 12 } else { 0 })
-	)
+	info.palette_at = 14 + info.header
+	if info.bitfields and info.header == 40 { info.palette_at += 12 }
 	if info.palette_at + info.palette_size * info.entry > data.length() {
 		return error(bad("truncated BMP palette"))
 	}
@@ -143,12 +171,12 @@ fn bmp_layout(var info BmpInfo, data Bytes) Void! {
 }
 
 // The bytes of one pixel row, padded to four.
-fn bmp_row(info BmpInfo) Int {
+fn bmp_row(info BmpInfo) UInt {
 	return ((info.width * info.bits + 31) / 32) * 4
 }
 
 // Records the shift and largest value of mask `k`, which must be contiguous.
-fn bmp_set_field(var info BmpInfo, k Int) Void! {
+fn bmp_set_field(var info BmpInfo, k UInt) Void! {
 	if info.masks[k] == 0 { return ok(void) }
 
 	shift := mask_shift(info.masks[k])
@@ -171,7 +199,7 @@ fn bmp_check_masks(info BmpInfo) Void! {
 	}
 
 	// Each channel needs bits of its own.
-	for k in 1..4 {
+	for k in 1..info.masks.length() {
 		for j in 0..k {
 			if (info.masks[j] & info.masks[k]) != 0 {
 				return error(bad("BMP bit fields overlap"))
@@ -189,7 +217,7 @@ fn bmp_masks(var info BmpInfo, data Bytes) Void! {
 			if info.header >= 56 { le32(data, 66) } else { 0 }
 		]
 	}
-	for k in 0..4 {
+	for k in 0..info.masks.length() {
 		bmp_set_field(info, k)?
 	}
 	bmp_check_masks(info)?
@@ -197,7 +225,7 @@ fn bmp_masks(var info BmpInfo, data Bytes) Void! {
 }
 
 // The [r, g, b, a] of the 24- or 32-bit pixel at `at`.
-fn bmp_direct(info BmpInfo, data Bytes, at Int) List[Int] {
+fn bmp_direct(info BmpInfo, data Bytes, at UInt) List[UInt] {
 	if info.bitfields {
 		v := le32(data, at)
 		a := if info.alpha { mask_channel(v, info.shifts[3], info.peaks[3]) } else { 255 }
@@ -208,17 +236,21 @@ fn bmp_direct(info BmpInfo, data Bytes, at Int) List[Int] {
 		]
 	}
 
-	a := if info.alpha { data.get(at + 3).to_int() } else { 255 }
+	a := if info.alpha { data.get(at + 3).to_uint64() } else { 255 }
 	return [
-		data.get(at + 2).to_int(), data.get(at + 1).to_int(), data.get(at).to_int(), a
+		data.get(at + 2).to_uint64(), data.get(at + 1).to_uint64(),
+		data.get(at).to_uint64(), a
 	]
 }
 
 // The [r, g, b, a] of the palette pixel `x` of the row starting at `base`.
-fn bmp_indexed(info BmpInfo, data Bytes, base, x Int) List[Int]! {
+fn bmp_indexed(info BmpInfo, data Bytes, base, x UInt) List[UInt]! {
 	bit := x * info.bits
-	shift := 8 - info.bits - bit % 8
-	index := (data.get(base + bit / 8).to_int() >>> shift) & ((1 << info.bits) - 1)
+	shift := (8 - info.bits - bit % 8).to_int() or 0
+	index := (
+		(data.get(base + bit / 8).to_uint64() >>> shift)
+		& (bmp_palette_full(info.bits) - 1)
+	)
 	if index >= info.palette_size {
 		return error(bad("BMP palette index out of range"))
 	}
@@ -226,14 +258,14 @@ fn bmp_indexed(info BmpInfo, data Bytes, base, x Int) List[Int]! {
 	p := info.palette_at + index * info.entry
 	return ok(
 		[
-			data.get(p + 2).to_int(), data.get(p + 1).to_int(), data.get(p).to_int(),
-			255
+			data.get(p + 2).to_uint64(), data.get(p + 1).to_uint64(),
+			data.get(p).to_uint64(), 255
 		]
 	)
 }
 
 // The [r, g, b, a] of pixel (`x`, `y`), counting rows from the top of the picture.
-fn bmp_pixel(info BmpInfo, data Bytes, x, y Int) List[Int]! {
+fn bmp_pixel(info BmpInfo, data Bytes, x, y UInt) List[UInt]! {
 	source_row := if info.top_down { y } else { info.height - 1 - y }
 	base := info.offset + source_row * bmp_row(info)
 	if info.bits < 24 { return bmp_indexed(info, data, base, x) }
@@ -246,13 +278,15 @@ fn bmp_pixel(info BmpInfo, data Bytes, x, y Int) List[Int]! {
 // RGB. Malformed data returns EBADMSG, an unsupported feature such as RLE compression
 // returns ENOTSUP, and dimensions past `max_pixels` or the hard ceiling return
 // EOVERFLOW.
-export fn decode_bmp(data Bytes, max_pixels Int?) Raster! {
+export fn decode_bmp(data Bytes, max_pixels UInt?) Raster! {
 	var info = bmp_header(data)?
 	count := pixel_count(info.width, info.height, max_pixels)?
 	bmp_layout(info, data)?
 	bmp_masks(info, data)?
 
-	m := if info.alpha { 4 } else { 3 }
+	var m UInt = 3
+	if info.alpha { m = 4 }
+
 	var pixels = zeroed(count * m)
 
 	for y in 0..info.height {
@@ -260,7 +294,7 @@ export fn decode_bmp(data Bytes, max_pixels Int?) Raster! {
 			rgba := bmp_pixel(info, data, x, y)?
 			out := (y * info.width + x) * m
 			for c in 0..m {
-				pixels[out + c] = byte(rgba[c])
+				pixels[out + c] = byte_up(rgba[c])
 			}
 		}
 	}
@@ -271,7 +305,7 @@ export fn decode_bmp(data Bytes, max_pixels Int?) Raster! {
 
 // Legacy 32-bit BI_RGB alpha is often unused zero; treat an all-zero channel as opaque.
 // An explicit alpha mask is always honored.
-fn bmp_opaque_legacy(info BmpInfo, var pixels List[UInt8], count Int) Void {
+fn bmp_opaque_legacy(info BmpInfo, var pixels List[UInt8], count UInt) Void {
 	if not info.alpha or info.bitfields or bmp_has_alpha(pixels, count) { return }
 
 	for i in 0..count {
@@ -280,25 +314,25 @@ fn bmp_opaque_legacy(info BmpInfo, var pixels List[UInt8], count Int) Void {
 }
 
 // Whether any of the `count` RGBA pixels has a nonzero alpha.
-fn bmp_has_alpha(pixels List[UInt8], count Int) Bool {
+fn bmp_has_alpha(pixels List[UInt8], count UInt) Bool {
 	for i in 0..count {
 		if pixels[i * 4 + 3] != 0 { return true }
 	}
 	return false
 }
 
-fn put16(var out BytesBuilder, value Int) Void {
-	out.append(byte(value & 255))
-	out.append(byte((value >>> 8) & 255))
+fn put16(var out BytesBuilder, value UInt) Void {
+	out.append(byte_up(value & 255))
+	out.append(byte_up((value >>> 8) & 255))
 }
 
-fn put32(var out BytesBuilder, value Int) Void {
+fn put32(var out BytesBuilder, value UInt) Void {
 	put16(out, value & 65535)
 	put16(out, (value >>> 16) & 65535)
 }
 
 // The 14-byte file header: signature, file size, and where the pixels start.
-fn bmp_file_header(var out BytesBuilder, size, header Int) Void {
+fn bmp_file_header(var out BytesBuilder, size, header UInt) Void {
 	out.append(byte(66))
 	out.append(byte(77))
 	put32(out, size)
@@ -307,7 +341,7 @@ fn bmp_file_header(var out BytesBuilder, size, header Int) Void {
 }
 
 // The info header's fixed fields; a 32-bit image declares bit-field compression.
-fn bmp_info_header(var out BytesBuilder, header, width, height, bytes_per Int) Void {
+fn bmp_info_header(var out BytesBuilder, header, width, height, bytes_per UInt) Void {
 	row := ((width * bytes_per * 8 + 31) / 32) * 4
 	put32(out, header)
 	put32(out, width)
@@ -335,7 +369,7 @@ fn bmp_masks_block(var out BytesBuilder) Void {
 
 // Appends the pixel at `at` as blue, green, red and, with alpha, its alpha; gray
 // pixels are stored as RGB.
-fn bmp_store_pixel(var out BytesBuilder, pixels List[UInt8], at, channels Int) Void {
+fn bmp_store_pixel(var out BytesBuilder, pixels List[UInt8], at, channels UInt) Void {
 	red := pixels[at].to_int()
 	green := if channels >= 3 { pixels[at + 1].to_int() } else { red }
 	blue := if channels >= 3 { pixels[at + 2].to_int() } else { red }
@@ -348,16 +382,19 @@ fn bmp_store_pixel(var out BytesBuilder, pixels List[UInt8], at, channels Int) V
 // Encodes pixels as a 24-bit BMP, or as a 32-bit BMP when `channels` is 2 or 4 (alpha).
 // Gray pixels are stored as RGB. A size past the BMP limits (2^31 - 1 per dimension, or
 // 4 GiB in total) returns EOVERFLOW.
-export fn encode_bmp(width, height, channels Int, pixels List[UInt8]) Bytes! {
+export fn encode_bmp(width, height, channels UInt, pixels List[UInt8]) Bytes! {
 	if width > 2147483647 or height > 2147483647 {
 		return error(too_big("BMP dimensions too large"))
 	}
 
 	alpha := channels % 2 == 0
-	bytes_per := if alpha { 4 } else { 3 }
+	var bytes_per UInt = 3
+	if alpha { bytes_per = 4 }
 
 	// Alpha uses a 108-byte BITMAPV4HEADER with explicit masks so other readers see it.
-	header := if alpha { 108 } else { 40 }
+	var header UInt = 40
+	if alpha { header = 108 }
+
 	row := ((width * bytes_per * 8 + 31) / 32) * 4
 	size := 14 + header + row * height
 	if size > 4294967295 { return error(too_big("BMP is larger than 4 GiB")) }

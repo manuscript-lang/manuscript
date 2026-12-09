@@ -57,8 +57,9 @@ type H2Head {
 	reason, method, auth String
 	target Bytes
 	has_method, has_path, has_scheme, has_auth, saw_regular Bool
-	cl_val, fcount Int
-	spans List[Int]
+	cl_val Int
+	fcount UInt
+	spans List[UInt]
 	raw BytesBuilder
 }
 
@@ -253,11 +254,11 @@ fn regular_field_problem(hold nb, vb Bytes) String {
 
 // Which pseudo-header the name is (see `H2Head.pseudo`), or 0.
 fn pseudo_kind(hold nb Bytes) Int {
-	var k = 0
+	var k UInt = 0
 
 	while k < PSEUDO_HEADERS.length() {
 		if header_eq_ci_range(nb, 0, nb.length(), PSEUDO_HEADERS[k].view_bytes()) {
-			return k + 1
+			return (k + 1).to_int() or 0
 		}
 
 		k += 1
@@ -359,12 +360,12 @@ fn finish_h2_stream(
 		h2_submit_rst(ng, sid, if failure == 3 { H2_CANCEL } else { H2_INTERNAL_ERROR })
 		h2_flush_writer(cptr)
 	} else if after.response_started == 0 {
-		var length = 0
+		var length UInt? = 0
 
 		if after.headers_sent == 0 {
 			after.status = 204
 			after.headers_sent = 1
-			length = -1
+			length = null
 		}
 
 		void flush_h2_first(ex_ptr, Bytes(), length, true)

@@ -69,9 +69,8 @@ export fn main() Int {
 	say(f"b12 = {b12}")
 
 	b13 := (
-		(s4.scalar_length() + (i5 - (-36))) >= (
-			s11.scalar_length()
-			* s4.scalar_length()
+		((s4.scalar_length().to_int() or 0) + (i5 - (-36))) >= (
+			(s11.scalar_length().to_int() or 0) * (s4.scalar_length().to_int() or 0)
 		)
 	)
 	say(f"b13 = {b13}")

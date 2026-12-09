@@ -29,7 +29,7 @@ fn updating() Bool {
 fn first_difference(expected, actual String) String {
 	want := expected.split("\n")
 	got := actual.split("\n")
-	var line = 0
+	var line UInt = 0
 
 	while line < want.length() and line < got.length() {
 		if want[line] != got[line] {
@@ -100,7 +100,7 @@ export fn expect_golden_bytes(
 	expected := stored.get()
 	if expected == actual { return ok() }
 
-	var offset = 0
+	var offset UInt = 0
 	shared := if expected.length() < actual.length() { expected.length() } else { actual.length() }
 	while offset < shared and expected.get(offset) == actual.get(offset) {
 		offset += 1

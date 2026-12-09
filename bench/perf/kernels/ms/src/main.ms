@@ -21,9 +21,9 @@ fn say(text String) Void {
 	_ignored := stdout().write(text.clone())
 }
 
-fn sieve(n Int) Int {
+fn sieve(n UInt) Int {
 	var flags List[Bool] = List[Bool]()
-	var i = 0
+	var i UInt = 0
 
 	while i <= n {
 		flags.append(true)
@@ -56,7 +56,7 @@ fn advance(var bodies List[Body], steps Int) Float {
 	var s = 0
 
 	while s < steps {
-		var i = 0
+		var i UInt = 0
 
 		while i < n {
 			var a = bodies[i].clone()
@@ -98,7 +98,7 @@ fn advance(var bodies List[Body], steps Int) Float {
 	}
 
 	var e = 0.0
-	var k = 0
+	var k UInt = 0
 
 	while k < n {
 		a := bodies[k]
@@ -297,7 +297,7 @@ fn wordfreq(n Int) Int {
 		i += 1
 	}
 
-	return m.length()
+	return m.length().to_int() or 0
 }
 
 type Cx {
@@ -340,7 +340,7 @@ type Particle {
 	x, y, vx, vy Float
 }
 
-fn particles(n, steps Int) Float {
+fn particles(n UInt, steps Int) Float {
 	var ps = List[Particle]()
 
 	for i in 0..n {
@@ -374,13 +374,13 @@ enum Op {
 	Dup
 	Swap
 	Pop
-	JmpNz(target Int)
+	JmpNz(target UInt)
 	Dec
 }
 
 fn run_vm(code List[Op], iters Int) Int {
 	var stack = List[Int]()
-	var pc = 0
+	var pc UInt = 0
 	var acc = 0
 	stack.append(iters)
 
@@ -494,11 +494,11 @@ fn closures(n Int) Int {
 	return t
 }
 
-fn stencil(n, iters Int) Int {
+fn stencil(n UInt, iters Int) Int {
 	var a = [0].repeated(n * n)
 	var b = [0].repeated(n * n)
 	for i in 0..(n * n) {
-		a.set(i, i % 17)
+		a.set(i, (i % 17).to_int() or 0)
 	}
 
 	for _it in 0..iters {

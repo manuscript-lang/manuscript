@@ -3,9 +3,9 @@
 // A split that is only read in place keeps its pieces in the frame (up to eight) or
 // finds only the first piece; longer results, longer texts, other separators and kept
 // lists behave the same.
-fn fields(line, sep String) Int {
+fn fields(line, sep String) UInt {
 	f := line.split(sep)
-	var n = 0
+	var n UInt = 0
 	for p in f {
 		n += p.length()
 	}
@@ -30,14 +30,8 @@ fn kept(line String) List[String] {
 fn main() Int {
 	long := "a-fairly-long-piece-of-text another-long-piece-of-text-here and-a-third-one-to-be-safe"
 	for line in [
-		"",
-		"a",
-		"a b",
-		"a b c d e f g h",
-		"a b c d e f g h i",
-		long.clone(),
-		"x  y",
-		" lead trail ",
+		"", "a", "a b", "a b c d e f g h", "a b c d e f g h i", long.clone(), "x  y",
+		" lead trail "
 	] {
 		print(f"{fields(line, " ")} {first(line, " ")}|")
 	}

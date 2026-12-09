@@ -28,7 +28,6 @@ import (
 
 ARCHIVE_TAR := 0
 ARCHIVE_ZIP := 1
-I64_MAX := 9223372036854775807
 
 fn has_bad_path_bytes(raw Bytes) Bool {
 	for i in 0..raw.length() {
@@ -39,8 +38,8 @@ fn has_bad_path_bytes(raw Bytes) Bool {
 	return false
 }
 
-fn components_valid(raw Bytes, len Int) Bool {
-	var start = 0
+fn components_valid(raw Bytes, len UInt) Bool {
+	var start UInt = 0
 
 	for i in 0..(len + 1) {
 		if i < len and raw.get(i).to_int() != 47 { continue }
@@ -71,7 +70,7 @@ fn path_valid(raw Bytes, directory Bool) Bool {
 	}
 
 	slash := raw.get(n - 1).to_int() == 47
-	var check_len = n
+	var check_len UInt = n
 
 	if directory {
 		if slash { check_len = n - 1 }
@@ -97,7 +96,7 @@ fn clean_path_string(raw Bytes, directory Bool) String? {
 }
 
 fn strip_dot_slash(raw Bytes) Bytes {
-	var at = 0
+	var at UInt = 0
 	n := raw.length()
 	while at + 1 < n and raw.get(at).to_int() == 46 and raw.get(at + 1).to_int() == 47 {
 		at += 2
@@ -148,7 +147,7 @@ fn ArchiveNames.has_conflict() Bool {
 fn member_name(entry ArchiveEntry) Bytes {
 	cbytes := clean_path_bytes(entry.path.to_bytes(), entry.directory)
 	var arch = BytesBuilder()
-	arch.reserve(cbytes.length() + (if entry.directory { 1 } else { 0 }))
+	arch.reserve(cbytes.length() + 1)
 	arch.append_bytes(cbytes)
 	if entry.directory { arch.append(47) }
 	return arch.build()
@@ -159,7 +158,7 @@ fn known_format(format Int) Bool {
 }
 
 // Whether `size` is over `cap`, when there is one.
-fn over_cap(size Int, cap Int?) Bool {
+fn over_cap(size UInt, cap UInt?) Bool {
 	if cap == null { return false }
 	return size > cap
 }
@@ -202,7 +201,7 @@ fn pack_zip(var out BytesBuilder, entries List[ArchiveEntry]) Void! {
 	zip_pack(out, members)?
 }
 
-fn pack_tar(var out BytesBuilder, entries List[ArchiveEntry], max_bytes Int?) Void! {
+fn pack_tar(var out BytesBuilder, entries List[ArchiveEntry], max_bytes UInt?) Void! {
 	for entry in entries {
 		if not tar_write_entry(out, member_name(entry), entry.data, entry.directory) {
 			return error(limit_exceeded())
@@ -213,9 +212,7 @@ fn pack_tar(var out BytesBuilder, entries List[ArchiveEntry], max_bytes Int?) Vo
 	tar_finish(out)
 }
 
-export fn archive_pack(entries List[ArchiveEntry], format Int, max_bytes Int?) Bytes! {
-	if max_bytes != null and max_bytes < 0 { return error(invalid_input()) }
-
+export fn archive_pack(entries List[ArchiveEntry], format Int, max_bytes UInt?) Bytes! {
 	pack_check(entries)?
 	if not known_format(format) { return error(unsupported()) }
 
@@ -233,40 +230,33 @@ export fn archive_pack(entries List[ArchiveEntry], format Int, max_bytes Int?) B
 	return ok(packed)
 }
 
-fn exceeds_u64_bound(size UInt64, limit Int?) Bool {
+fn exceeds_u64_bound(size UInt64, limit UInt?) Bool {
 	if limit == null { return false }
-	return size > (limit.to_uint64() or 0)
+	return size > limit
 }
 
 // The caller's caps on an unpack: entries, bytes per entry, and the bytes still allowed
 // in total.
 type ArchiveLimits {
-	max_entries, max_entry, remaining Int?
+	max_entries, max_entry, remaining UInt?
 }
 
-fn ArchiveLimits.exceeds_entry(size Int) Bool {
+fn ArchiveLimits.exceeds_entry(size UInt) Bool {
 	if self.max_entry == null { return false }
 	return size > (self.max_entry or 0)
 }
 
-fn ArchiveLimits.exceeds_total(size Int) Bool {
+fn ArchiveLimits.exceeds_total(size UInt) Bool {
 	if self.remaining == null { return false }
 	return size > (self.remaining or 0)
 }
 
 // Whether `size` is over the per-entry or the remaining total cap.
-fn ArchiveLimits.exceeds(size Int) Bool {
+fn ArchiveLimits.exceeds(size UInt) Bool {
 	return self.exceeds_entry(size) or self.exceeds_total(size)
 }
 
-fn ArchiveLimits.is_valid() Bool {
-	if self.max_entries != null and (self.max_entries or 0) < 0 { return false }
-	if self.max_entry != null and (self.max_entry or 0) < 0 { return false }
-
-	return self.remaining == null or (self.remaining or 0) >= 0
-}
-
-fn var ArchiveLimits.spend(size Int) Void {
+fn var ArchiveLimits.spend(size UInt) Void {
 	if self.remaining != null { self.remaining = (self.remaining or 0) - size }
 }
 
@@ -388,12 +378,11 @@ fn move Unpacked.finish() List[ArchiveEntry]! {
 }
 
 export fn archive_unpack(
-	data Bytes, format Int, max_entries, max_entry_bytes, max_total_bytes Int?
+	data Bytes, format Int, max_entries, max_entry_bytes, max_total_bytes UInt?
 ) List[ArchiveEntry]! {
 	limits := ArchiveLimits(
 		max_entries: max_entries, max_entry: max_entry_bytes, remaining: max_total_bytes
 	)
-	if not limits.is_valid() { return error(invalid_input()) }
 	if not known_format(format) { return error(unsupported()) }
 
 	var state = Unpacked(

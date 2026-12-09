@@ -1,4 +1,4 @@
-// conform: tags=control-flow,faults,fuzz,interpolation,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=control-flow,faults,fuzz,interpolation,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 212
 // conform: deterministic=true
@@ -41,7 +41,7 @@ export fn main() Int {
 	b7 := (not b3)
 	say(f"b7 = {b7}")
 	say(
-		f"{(((-7) * i2) + s4.scalar_length())} {(i2 - (-i2))} {((((-7) * i2) + s4.scalar_length()) < (i2 - (-i2)))} sum {(((-7) * i2) + s4.scalar_length()) + (i2 - (-i2))}"
+		f"{(((-7) * i2) + (s4.scalar_length().to_int() or 0))} {(i2 - (-i2))} {((((-7) * i2) + (s4.scalar_length().to_int() or 0)) < (i2 - (-i2)))} sum {(((-7) * i2) + (s4.scalar_length().to_int() or 0)) + (i2 - (-i2))}"
 	)
 
 	big8 := 9223372036854775807

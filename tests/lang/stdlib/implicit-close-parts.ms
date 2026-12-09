@@ -55,22 +55,22 @@ fn holds_fields(move log String) Int {
 	return p.first.id
 }
 
-fn holds_list(move log String) Int {
+fn holds_list(move log String) UInt {
 	xs := [track(log.clone(), 1), track(log.clone(), 2), track(log, 3)]
 	return xs.length()
 }
 
-fn holds_map(move log String) Int {
+fn holds_map(move log String) UInt {
 	var m = Map[String, Tracked]()
 	m.add("a", track(log.clone(), 1))
 	m.add("b", track(log, 2))
 	return m.length()
 }
 
-fn holds_nested(move log String) Int {
+fn holds_nested(move log String) UInt {
 	n := Nested(
 		Pair(track(log.clone(), 1), track(log.clone(), 2)),
-		[track(log.clone(), 3), track(log, 4)],
+		[track(log.clone(), 3), track(log, 4)]
 	)
 	return n.all.length()
 }

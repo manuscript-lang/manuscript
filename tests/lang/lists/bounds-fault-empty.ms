@@ -8,13 +8,13 @@ fn last_after_loop(a List[Int]) Int {
 	for i in 0..a.length() {
 		t += a[i]
 	}
-	return t + a[a.length() - 1]
+	return t + a[a.length()]
 }
 
 fn main() Void {
 	void stdout().write(f"{last_after_loop([])}\n")
 }
 // expect-exit: 134
-// expect-stderr: index -1 out of range for length 0; use get_or(index, default) to avoid the fault
+// expect-stderr: index 0 out of range for length 0; use get_or(index, default) to avoid the fault
 // expect-stderr:   at bounds-fault-empty.ms:11 in last_after_loop
 // expect-stderr:   at bounds-fault-empty.ms:15 in main

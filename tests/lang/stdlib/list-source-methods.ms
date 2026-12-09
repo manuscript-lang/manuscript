@@ -31,13 +31,13 @@ test "a comparator-less call and a comparator call share a name" {
 
 test "the bound is carried through a generic function" {
 	expect_equal(smallest(["b", "a"]), "a")?
-	expect_true(smallest(List[Int]()) == null)?
+	expect_true(smallest(List[UInt]()) == null)?
 }
 
 test "keys of a temporary list is built and released once" {
 	expect_equal([7, 8, 9].keys(), [0, 1, 2])?
 	expect_equal(["a", "b"].keys().length() + ["c"].keys().length(), 3)?
-	expect_equal(List[Int]().keys(), List[Int]())?
+	expect_equal(List[UInt]().keys(), List[UInt]())?
 }
 // expect-exit: 0
 // expect-tests: passed=4 failed=0

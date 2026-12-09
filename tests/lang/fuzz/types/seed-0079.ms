@@ -6,10 +6,10 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -26,11 +26,12 @@ export fn main() Int {
 		say(("beta" + "delta"))
 	}
 
-	bad := Map[Int, Int]().get_or(1, 2, 3)
+	bad := Map[Int, Int]().get(1, 2, 3)
 	say(f"gcd(4638, 395) = {gcd(4638, 395)}")
 
 	i2 := (((i1 * i1) * (i1 % i1)) - ((i1 + i1) / i1))
 	say(f"i2 = {i2}")
 	return 0
 }
-// expect-error: MS3000 29:41 too many positional arguments; every parameter is already supplied, so remove this argument
+// expect-error: MS3000 29:28-29:31 too many positional arguments; `get` takes no fallback, write `get_or` to supply one; did you mean 'get_or'?
+// expect-fix: 29:28-29:31 "get_or"

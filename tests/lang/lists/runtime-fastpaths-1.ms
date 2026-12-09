@@ -6,7 +6,7 @@ import (
 	parse_int from "@std/math/math.ms",
 )
 
-fn compare(left Int, right Int) Int {
+fn compare(left, right Int) Int {
 	if left < right { return -1 }
 	if left > right { return 1 }
 
@@ -66,7 +66,7 @@ fn main() Void {
 	say(f"{sorted[0]} {sorted[100]} {sorted[199]}\n")
 
 	var ordered = true
-	var j = 1
+	var j UInt = 1
 
 	while j < sorted.length() {
 		if sorted[j - 1] > sorted[j] {

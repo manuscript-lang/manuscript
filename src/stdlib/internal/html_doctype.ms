@@ -28,11 +28,11 @@ type DoctypeIds {
 	values List[String] = []
 	// The keyword being read: `public`, `system`, or empty once both are read.
 	key String = ""
-	pos Int = 0
+	pos UInt = 0
 }
 
 // The first position at or after `pos` that is not whitespace.
-fn skip_whitespace(b Bytes, size, pos Int) Int {
+fn skip_whitespace(b Bytes, size, pos UInt) UInt {
 	var at = pos
 	while at < size and is_html_whitespace(b.get(at).to_int()) {
 		at += 1
@@ -41,7 +41,7 @@ fn skip_whitespace(b Bytes, size, pos Int) Int {
 }
 
 // The position of the next `quote` byte at or after `pos`, or `size`.
-fn find_quote(b Bytes, size, pos, quote Int) Int {
+fn find_quote(b Bytes, size, pos UInt, quote Int) UInt {
 	var at = pos
 	while at < size and b.get(at).to_int() != quote {
 		at += 1
@@ -50,7 +50,7 @@ fn find_quote(b Bytes, size, pos, quote Int) Int {
 }
 
 // Reads one quoted identifier for the current keyword; false when none follows.
-fn read_identifier(b Bytes, size Int, var ids DoctypeIds) Bool {
+fn read_identifier(b Bytes, size UInt, var ids DoctypeIds) Bool {
 	ids.pos = skip_whitespace(b, size, ids.pos)
 	if ids.pos >= size { return false }
 
@@ -74,7 +74,7 @@ fn read_identifier(b Bytes, size Int, var ids DoctypeIds) Bool {
 
 // Reads the `public` and `system` identifiers that follow the name, starting at the
 // keyword.
-fn read_identifiers(b Bytes, size, pos Int) DoctypeIds {
+fn read_identifiers(b Bytes, size, pos UInt) DoctypeIds {
 	var ids = DoctypeIds()
 	ids.key = go_lower(b.decode_utf8_range(pos, pos + 6) or "")
 	ids.pos = pos + 6
@@ -88,7 +88,7 @@ fn read_identifiers(b Bytes, size, pos Int) DoctypeIds {
 
 // Whether a public identifier puts the document in quirks mode, given how many
 // identifiers there are.
-fn public_id_quirky(public_id String, count Int) Bool {
+fn public_id_quirky(public_id String, count UInt) Bool {
 	if QUIRKY_EXACT.contains(public_id) { return true }
 
 	for id in QUIRKY_IDS {
@@ -114,7 +114,7 @@ fn identifiers_quirky(keys, values List[String]) Bool {
 }
 
 // Records the identifiers as the doctype node's attributes.
-fn add_identifiers(var p Parser, node Int, ids DoctypeIds) Void {
+fn add_identifiers(var p Parser, node UInt, ids DoctypeIds) Void {
 	p.attr_start[node] = p.akey.length()
 	p.attr_count[node] = ids.keys.length()
 
@@ -130,7 +130,7 @@ fn add_identifiers(var p Parser, node Int, ids DoctypeIds) Void {
 export fn add_doctype(var p Parser, text String) Bool {
 	b := text.view_bytes()
 	size := b.length()
-	var space = 0
+	var space UInt = 0
 	while space < size and not is_html_whitespace(b.get(space).to_int()) {
 		space += 1
 	}

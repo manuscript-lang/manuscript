@@ -9,7 +9,7 @@ fn say(text String) Void {
 	void stdout().write(f"{text}\n")
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -38,8 +38,7 @@ export fn main() Int {
 	say(f"b1 = {b1}")
 
 	s2 := (
-		f"{(36 + (-41))}:"
-		+ (("brace{s}" + "ms") + (f"{(14 - 610622)}:" + "quote\"d"))
+		f"{(36 + (-41))}:" + (("brace{s}" + "ms") + (f"{(14 - 610622)}:" + "quote\"d"))
 	)
 	say(f"s2 = [{s2}]")
 	say(f"collatz(745) = {collatz(745)}")
@@ -66,7 +65,7 @@ export fn main() Int {
 	l6 := [5, (-16), (-4)]
 	say(f"l6 = {l6} len {l6.length()}")
 
-	i7 := l3.length()
+	i7 := (l3.length().to_int() or 0)
 	say(f"i7 = {i7}")
 
 	if ("back\\slash" + s2).is_empty() {
@@ -94,8 +93,7 @@ export fn main() Int {
 	say(f"i11 = {i11}")
 	say(f"fact(9) = {fact(9)}")
 
-	var l12 = l3.clone()
-	l12.append(46)
+	l12 := l3.concat([46])
 	say(f"l12 = {l12} len {l12.length()}")
 
 	b13 := (((f10 - f9) + f9) < ((316.060 * 316.133) - f10))

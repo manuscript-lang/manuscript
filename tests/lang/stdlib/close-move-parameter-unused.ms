@@ -20,7 +20,7 @@ fn ignore(move d Door) Int {
 	return 1
 }
 
-fn read(move d Door) Int {
+fn read(move d Door) UInt {
 	return d.name.length()
 }
 
@@ -40,7 +40,7 @@ fn identity[T](move x T) T {
 	return x
 }
 
-fn second[T](move x T, move y T) T {
+fn second[T](move x, y T) T {
 	return y
 }
 

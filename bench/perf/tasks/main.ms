@@ -38,7 +38,7 @@ fn descend(depth, acc Int) Int {
 
 	scratch List[Int] := [acc, depth, acc + depth]
 	below := descend(depth - 1, acc + scratch[1])
-	return below + scratch.length()
+	return below + (scratch.length().to_int() or 0)
 }
 
 fn park_deep(a Int) Int! {
@@ -50,7 +50,7 @@ fn park_deep(a Int) Int! {
 fn park_read(a Int) Int! {
 	data := read_file("/proc/self/stat", null).wait()?
 	sleep(seconds(1000)).wait()?
-	return ok(data.length() + a)
+	return ok((data.length().to_int() or 0) + a)
 }
 
 fn main() Void {

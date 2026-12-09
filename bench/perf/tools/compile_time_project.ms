@@ -47,7 +47,7 @@ fn deps(var rng SeededRandom, files, p, f Int) List[Dep] {
 fn call_of(prefix String, d List[Dep], k, own Int, qualified Bool) String {
 	if d.is_empty() { return "0" }
 
-	dep := d[k % d.length()]
+	dep := d[(k.to_uint64() or 0) % d.length()]
 	pk := if qualified and dep.pkg != own { f"p{dep.pkg}." } else { "" }
 	return f"{pk}{prefix}_{dep.pkg}_{dep.file}_0(acc % 1000)"
 }
@@ -144,7 +144,7 @@ fn go_fn(p, f, k Int, d List[Dep]) String {
 fn rs_call(d List[Dep], k Int) String {
 	if d.is_empty() { return "0" }
 
-	dep := d[k % d.length()]
+	dep := d[(k.to_uint64() or 0) % d.length()]
 	return f"crate::p{dep.pkg}::f{dep.file}::w_{dep.pkg}_{dep.file}_0(acc % 1000)"
 }
 

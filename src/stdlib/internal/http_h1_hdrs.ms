@@ -7,17 +7,26 @@ import (
 	CANON_LOWER, CANON_UPPER, header_eq_ci_range from "@std/internal/http_headers.ms",
 )
 
+// A missing group.
+NO_POS UInt := 18446744073709551615
+
 export type H1RawHdrs {
 	blob BytesBuilder
-	groups List[Int]
-	gc Int
-	vals List[Int]
-	vc Int
+	groups List[UInt]
+	gc UInt
+	vals List[UInt]
+	vc UInt
 }
 
-export fn h1_make_ints(cap Int) List[Int] {
-	var out List[Int] = []
-	var i = 0
+// Where a name is in the sorted groups, or where it belongs when absent.
+export type GroupSearch {
+	found Bool
+	at UInt
+}
+
+export fn h1_make_ints(cap UInt) List[UInt] {
+	var out List[UInt] = []
+	var i UInt = 0
 
 	while i < cap {
 		out.append(0)
@@ -27,7 +36,7 @@ export fn h1_make_ints(cap Int) List[Int] {
 	return out
 }
 
-export fn h1_ensure_ints(var buf List[Int], need Int) Void {
+export fn h1_ensure_ints(var buf List[UInt], need UInt) Void {
 	cur := buf.length()
 	if cur >= need { return }
 
@@ -36,7 +45,7 @@ export fn h1_ensure_ints(var buf List[Int], need Int) Void {
 		next *= 2
 	}
 
-	var i = cur
+	var i UInt = cur
 
 	while i < next {
 		buf.append(0)
@@ -44,7 +53,7 @@ export fn h1_ensure_ints(var buf List[Int], need Int) Void {
 	}
 }
 
-fn cmp_len(alen, blen Int) Int {
+fn cmp_len(alen, blen UInt) Int {
 	if alen == blen { return 0 }
 	if alen < blen { return -1 }
 
@@ -55,7 +64,7 @@ fn cmp_exact(hold a, b Bytes) Int {
 	alen := a.length()
 	blen := b.length()
 	n := if alen < blen { alen } else { blen }
-	var i = 0
+	var i UInt = 0
 
 	while i < n {
 		d := a[i].to_int() - b[i].to_int()
@@ -75,7 +84,7 @@ fn cmp_canon(hold a, b Bytes) Int {
 	n := if alen < blen { alen } else { blen }
 	var a_up = true
 	var b_up = true
-	var i = 0
+	var i UInt = 0
 
 	while i < n {
 		ab := a[i].to_int()
@@ -93,11 +102,11 @@ fn cmp_canon(hold a, b Bytes) Int {
 }
 
 // Searches the sorted groups for the name `probe`. Group names live in `src`. A hit
-// returns the group index, a miss returns `-(insert point) - 1`.
+// returns the group index, a miss returns the insert point.
 // `canon` says the probe and every group name are already in canonical case.
-export fn h1_group_search(hold rh H1RawHdrs, hold src, probe Bytes, canon Bool) Int {
-	var low = 0
-	var high = rh.gc
+export fn h1_group_search(hold rh H1RawHdrs, hold src, probe Bytes, canon Bool) GroupSearch {
+	var low UInt = 0
+	var high UInt = rh.gc
 
 	while low < high {
 		mid := low + ((high - low) / 2)
@@ -111,27 +120,27 @@ export fn h1_group_search(hold rh H1RawHdrs, hold src, probe Bytes, canon Bool) 
 		} else if order < 0 {
 			high = mid
 		} else {
-			return mid
+			return GroupSearch(found: true, at: mid)
 		}
 	}
 
-	return -low - 1
+	return GroupSearch(found: false, at: low)
 }
 
-// The group index of a canonical-case header name, or -1.
-export fn find_raw_group_exact(hold rh H1RawHdrs, hold canon_name Bytes) Int {
+// The group index of a canonical-case header name, or `NO_POS`.
+export fn find_raw_group_exact(hold rh H1RawHdrs, hold canon_name Bytes) UInt {
 	bv := rh.blob.view(0, rh.blob.length())
 	g := h1_group_search(rh, bv, canon_name, true)
-	if g < 0 { return -1 }
+	if not g.found { return NO_POS }
 
-	return g
+	return g.at
 }
 
-fn shift_groups_up(var rh H1RawHdrs, at Int) Void {
+fn shift_groups_up(var rh H1RawHdrs, at UInt) Void {
 	var mg = rh.gc
 
 	while mg > at {
-		var k = 0
+		var k UInt = 0
 
 		while k < 4 {
 			rh.groups[(mg * 4) + k] = rh.groups[((mg - 1) * 4) + k]
@@ -143,7 +152,7 @@ fn shift_groups_up(var rh H1RawHdrs, at Int) Void {
 }
 
 // Stores a value and returns its index.
-export fn h1_push_value(var rh H1RawHdrs, voff, vlen Int) Int {
+export fn h1_push_value(var rh H1RawHdrs, voff, vlen UInt) UInt {
 	h1_ensure_ints(rh.vals, (rh.vc + 1) * 2)
 	rh.vals[rh.vc * 2] = voff
 	rh.vals[(rh.vc * 2) + 1] = vlen
@@ -152,7 +161,7 @@ export fn h1_push_value(var rh H1RawHdrs, voff, vlen Int) Int {
 }
 
 // Adds a group named `noff`/`nlen` holding the value `vidx` at sorted position `at`.
-export fn h1_group_insert(var rh H1RawHdrs, at, noff, nlen, vidx Int) Void {
+export fn h1_group_insert(var rh H1RawHdrs, at, noff, nlen, vidx UInt) Void {
 	h1_ensure_ints(rh.groups, (rh.gc + 1) * 4)
 	shift_groups_up(rh, at)
 	rh.groups[at * 4] = noff
@@ -163,7 +172,7 @@ export fn h1_group_insert(var rh H1RawHdrs, at, noff, nlen, vidx Int) Void {
 }
 
 // Moves the values from index `at` up by one and the groups that start there with them.
-fn open_value_slot(var rh H1RawHdrs, g, at Int) Void {
+fn open_value_slot(var rh H1RawHdrs, g, at UInt) Void {
 	var mv = rh.vc
 
 	while mv > at {
@@ -172,7 +181,7 @@ fn open_value_slot(var rh H1RawHdrs, g, at Int) Void {
 		mv -= 1
 	}
 
-	var j = 0
+	var j UInt = 0
 
 	while j < rh.gc {
 		if j != g and rh.groups[(j * 4) + 2] >= at {
@@ -183,7 +192,7 @@ fn open_value_slot(var rh H1RawHdrs, g, at Int) Void {
 }
 
 // Appends a value to group `g`, keeping its values contiguous.
-export fn h1_group_add_value(var rh H1RawHdrs, g, voff, vlen Int) Void {
+export fn h1_group_add_value(var rh H1RawHdrs, g, voff, vlen UInt) Void {
 	h1_ensure_ints(rh.vals, (rh.vc + 1) * 2)
 
 	base := g * 4
@@ -197,7 +206,7 @@ export fn h1_group_add_value(var rh H1RawHdrs, g, voff, vlen Int) Void {
 }
 
 // Removes `n` values starting at value index `from`; groups after them move up.
-fn drop_values(var rh H1RawHdrs, from, n Int) Void {
+fn drop_values(var rh H1RawHdrs, from, n UInt) Void {
 	var mv = from
 
 	while mv + n < rh.vc {
@@ -208,7 +217,7 @@ fn drop_values(var rh H1RawHdrs, from, n Int) Void {
 
 	rh.vc -= n
 
-	var k = 0
+	var k UInt = 0
 
 	while k < rh.gc {
 		if rh.groups[(k * 4) + 2] >= from + n {
@@ -220,14 +229,14 @@ fn drop_values(var rh H1RawHdrs, from, n Int) Void {
 
 export fn h1_raw_hdrs_remove(var rh H1RawHdrs, hold canon_name Bytes) Void {
 	g := find_raw_group_exact(rh, canon_name)
-	if g < 0 { return }
+	if g == NO_POS { return }
 
 	vfirst := rh.groups[(g * 4) + 2]
 	vcount := rh.groups[(g * 4) + 3]
 	var j = g
 
 	while j + 1 < rh.gc {
-		var k = 0
+		var k UInt = 0
 
 		while k < 4 {
 			rh.groups[(j * 4) + k] = rh.groups[((j + 1) * 4) + k]
@@ -246,7 +255,7 @@ export fn h1_raw_hdrs_set(var rh H1RawHdrs, hold canon_name, val Bytes) Void {
 	g := find_raw_group_exact(rh, canon_name)
 	vlen := val.length()
 
-	if g < 0 {
+	if g == NO_POS {
 		noff := rh.blob.length()
 		rh.blob.append_bytes(canon_name)
 
@@ -254,7 +263,7 @@ export fn h1_raw_hdrs_set(var rh H1RawHdrs, hold canon_name, val Bytes) Void {
 		rh.blob.append_bytes(val)
 
 		bv := rh.blob.view(0, rh.blob.length())
-		at := -h1_group_search(rh, bv, canon_name, true) - 1
+		at := h1_group_search(rh, bv, canon_name, true).at
 		h1_group_insert(
 			rh, at, noff, canon_name.length(), h1_push_value(rh, voff, vlen)
 		)
@@ -275,9 +284,9 @@ export fn h1_raw_hdrs_set(var rh H1RawHdrs, hold canon_name, val Bytes) Void {
 
 // Whether the comma or space separated list at `bv[off..off+len]` has `target` as a
 // token, ignoring case.
-export fn has_token_ci(hold bv Bytes, off, len Int, target String) Bool {
+export fn has_token_ci(hold bv Bytes, off, len UInt, target String) Bool {
 	tb := target.view_bytes()
-	var i = 0
+	var i UInt = 0
 
 	while i < len {
 		while i < len and is_separator(bv[off + i]) {

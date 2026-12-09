@@ -15,7 +15,7 @@ import (
 
 fn faulting(var exchange HttpExchange) Void! {
 	big := "x".repeat(40000000)
-	xs List[Int] := []
+	xs List[UInt] := []
 	n := xs[big.length()]
 	if big.length() + n > 5 { return ok() }
 }

@@ -1,4 +1,4 @@
-// conform: tags=control-flow,faults,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=control-flow,faults,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 343
 // conform: deterministic=true
@@ -43,7 +43,7 @@ export fn main() Int {
 		f"{((i5 * i5) % (0 + i1))} {l3[1]} {(((i5 * i5) % (0 + i1)) < l3[1])} sum {((i5 * i5) % (0 + i1)) + l3[1]}"
 	)
 
-	i10 := ((l3.length() * i5) * (l3[1] / ((-29) - i5)))
+	i10 := (((l3.length().to_int() or 0) * i5) * (l3[1] / ((-29) - i5)))
 	say(f"i10 = {i10}")
 
 	f11 := (((f6 - f6) + (f6 - f6)) / 195.787)

@@ -202,10 +202,11 @@ test "to_fixed matches the exact decimal expansion" {
 	for x in finite_float_boundaries() {
 		if x.abs() < 1e21 {
 			exact := rat_of_float(x) or rat_of_int(0)
+			digits_list List[UInt] := [0, 1, 2, 5, 20]
 
-			for digits in [0, 1, 2, 5, 20] {
+			for digits in digits_list {
 				expected := exact.to_fixed(digits)?
-				actual := x.to_fixed(digits)
+				actual := x.to_fixed(digits.to_int() or 0)
 
 				// A negative value that rounds to zero prints as `-0`, as in C; compare
 				// it without the sign.
@@ -407,10 +408,12 @@ test "bit counts match the binary expansion" {
 		}
 		expect_equal(count_ones(a), ones)?
 
-		expected_leading := if a == 0 { 64 } else { 64 - digits.length() }
+		expected_leading := if a == 0 { 64 } else { 64 - (digits.length().to_int() or 0) }
 		expect_equal(leading_zeros(a), expected_leading)?
 
-		trailing := digits.length() - ((digits.last_index_of("1") or 0) + 1)
+		trailing := (
+			(digits.length() - ((digits.last_index_of("1") or 0) + 1)).to_int() or 0
+		)
 		expect_equal(trailing_zeros(a), if a == 0 { 64 } else { trailing })?
 	}
 }
@@ -464,8 +467,10 @@ test "Float text round-trips exactly" {
 			expect_true(same_float(back or 1.5, x))?
 		}
 
-		for digits in [1, 17, 100] {
-			text := x.to_precision(digits)
+		digits_list List[UInt] := [1, 17, 100]
+
+		for digits in digits_list {
+			text := x.to_precision(digits.to_int() or 0)
 			if x.is_finite() and digits >= 17 {
 				expect_true(same_float(text.parse_float() or 1.5, x))?
 			}
@@ -643,7 +648,9 @@ test "to_exponential matches the exact decimal expansion" {
 				exponent -= 1
 			}
 
-			for digits in [0, 3, 16, 17, 20] {
+			digits_list List[UInt] := [0, 3, 16, 17, 20]
+
+			for digits in digits_list {
 				var mantissa = exact.multiply(ten_pow(-exponent)).to_fixed(digits)?
 				var shown = exponent
 
@@ -656,7 +663,7 @@ test "to_exponential matches the exact decimal expansion" {
 				exponent_sign := if shown < 0 { "-" } else { "+" }
 				magnitude := if shown < 0 { -shown } else { shown }
 				expect_equal(
-					x.to_exponential(digits),
+					x.to_exponential(digits.to_int() or 0),
 					f"{sign}{mantissa}e{exponent_sign}{magnitude}"
 				)?
 			}

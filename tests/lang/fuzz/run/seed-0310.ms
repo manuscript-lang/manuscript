@@ -9,7 +9,7 @@ fn say(text String) Void {
 	void stdout().write(f"{text}\n")
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -26,7 +26,7 @@ fn collatz(start Int) Int {
 	return steps
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -91,13 +91,15 @@ export fn main() Int {
 	i8 := ((((-22) * (-32)) % 46390) - ((256779 + i2) - (-39)))
 	say(f"i8 = {i8}")
 
-	i9 := l4.length()
+	i9 := (l4.length().to_int() or 0)
 	say(f"i9 = {i9}")
 
 	l10 := [15, (-10)]
 	say(f"l10 = {l10} len {l10.length()}")
 
-	s11 := (f"{l4.length()}:" + s7.replace(s7, s7).replace("", "Tab\there"))
+	s11 := (
+		f"{(l4.length().to_int() or 0)}:" + s7.replace(s7, s7).replace("", "Tab\there")
+	)
 	say(f"s11 = [{s11}]")
 
 	i12 := (i2 + i2)

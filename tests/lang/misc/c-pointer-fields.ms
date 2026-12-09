@@ -50,7 +50,7 @@ fn total(p ConstPtr[Rec]) Int64 {
 }
 
 test "a binding of read() borrows the C struct, so changes reach C memory" {
-	raw := calloc(1, (c_size[Rec]()).to_uint64() or 0)
+	raw := calloc(1, c_size[Rec]())
 	if raw == null { return }
 
 	p Ptr[Rec] := raw
@@ -74,18 +74,22 @@ test "a binding of read() borrows the C struct, so changes reach C memory" {
 }
 
 test "write replaces the contents" {
-	raw := calloc(2, (c_size[Rec]()).to_uint64() or 0)
+	raw := calloc(2, c_size[Rec]())
 	if raw == null { return }
 
 	first Ptr[Rec] := raw
 	first.write(Rec(a: 5, inner: Inner(x: 1, y: 2)))
+
 	var r = first.read()
 	r.next = first
+
 	next := r.next
+
 	if next != null {
 		var n = next.read()
 		n.a = 6
 	}
+
 	expect_equal(r.a, 6)?
 	r = Rec(a: 9)
 	expect_equal(first.read().a, 9)?
@@ -110,7 +114,7 @@ test "a field of a CMemory element is changed where it lies" {
 }
 
 test "a field of C memory passed as a var argument is changed where it lies" {
-	raw := calloc(1, (c_size[Rec]()).to_uint64() or 0)
+	raw := calloc(1, c_size[Rec]())
 	if raw == null { return }
 
 	p Ptr[Rec] := raw

@@ -56,7 +56,7 @@ fn sha256(data List[Int]) Int {
 		0x1f83d9ab, 0x5be0cd19
 	]
 	var msg = data.clone()
-	bits := data.length() * 8
+	bits := (data.length() * 8).to_int() or 0
 	msg.append(128)
 	while msg.length() % 64 != 56 {
 		msg.append(0)
@@ -70,17 +70,19 @@ fn sha256(data List[Int]) Int {
 		w.append(0)
 	}
 
-	var block = 0
+	var block UInt = 0
+	lanes UInt := 16
+	rounds UInt := 64
 
 	while block < msg.length() {
-		for i in 0..16 {
+		for i in 0..lanes {
 			j := block + i * 4
 			w[i] = (
 				(msg[j] << 24) | (msg[j + 1] << 16) | ((msg[j + 2] << 8) | msg[j + 3])
 			)
 		}
 
-		for i in 16..64 {
+		for i in lanes..rounds {
 			x := w[i - 15]
 			y := w[i - 2]
 			s0 := rotr(x, 7) ^ rotr(x, 18) ^ (x >>> 3)
@@ -97,7 +99,7 @@ fn sha256(data List[Int]) Int {
 		var g = h[6]
 		var hh = h[7]
 
-		for i in 0..64 {
+		for i in 0..rounds {
 			big1 := rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)
 			ch := (e & f) ^ ((e ^ mask) & g)
 			t1 := (hh + big1 + ch + kconst[i] + w[i]) & mask

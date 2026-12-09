@@ -3,9 +3,8 @@
 import (
 	BytesBuilder from "@std/bytes.ms",
 	CSize, Ptr, bytes_ptr, c_size from "@std/c.ms",
-	Error from "@std/core.ms",
 
-	to_csize from "@std/internal/c_int.ms",
+	count_of, to_csize from "@std/internal/c_int.ms",
 	timed_out from "@std/internal/errors.ms",
 	ms_sched_now,
 	ms_serve_int_to_ptr,
@@ -28,7 +27,7 @@ import (
 	HeaderStore from "@std/internal/http_headers.ms",
 )
 
-export DRAIN_LIMIT := 262144
+export DRAIN_LIMIT UInt := 262144
 export MS_STATUS_OK := 0
 export MS_STATUS_CLOSED := 10
 export MS_STATUS_TIMED_OUT := 13
@@ -74,7 +73,8 @@ export extern type H2Stream {
 	stream_id Int64
 	token, task UInt64
 	inbox_head, inbox_tail Ptr[H2ChunkNode]?
-	inbox_pos, end_in, reset, end_stream_init, deadline_ns Int64
+	inbox_pos UInt64
+	end_in, reset, end_stream_init, deadline_ns Int64
 	fields Ptr[H2NvNode]?
 	next Ptr[H2Stream]?
 }
@@ -90,14 +90,25 @@ export extern type H2Conn {
 export extern type ServeEx {
 	slots Ptr[Void]?
 	rt_conn Ptr[Void]?
-	method_code, minor, dec_mode, decoded_pos Int64
-	dcache_sec, deadline_ns, max_response, resp_written, status Int64
+	method_code, minor, dec_mode Int64
+	decoded_pos UInt64
+	dcache_sec, deadline_ns, max_response Int64
+	resp_written UInt64
+	status Int64
 	is_h2, is_head, keep_alive, expect_continue, headers_sent, response_started, response_complete, response_closed UInt8
 	chunked_out, upgraded, upgrade_rejected, body_bad, body_oversized, response_oversized, use_raw_req_hdrs, use_raw_target UInt8
-	req_blob_addr, raw_path_off, raw_path_len, raw_query_off, raw_query_len Int64
-	req_blob_len, req_groups_addr, req_groups_len, req_vals_addr, req_vals_len Int64
+	req_blob_addr Int64
+	raw_path_off, raw_path_len, raw_query_off, raw_query_len UInt64
+	req_blob_len UInt64
+	req_groups_addr Int64
+	req_groups_len UInt64
+	req_vals_addr Int64
+	req_vals_len UInt64
 	h2_stream Ptr[H2Stream]?
-	ws_shared, dec_state, dec_remaining, dec_size_len, dec_trailer_len, has_tls, continue_sent, max_body, max_header, body_read Int64
+	ws_shared, dec_state Int64
+	dec_remaining, dec_size_len, dec_trailer_len UInt64
+	has_tls, continue_sent, max_body, max_header Int64
+	body_read UInt64
 }
 
 export fn serve_addr_to_int(a UInt64) Int {
@@ -121,16 +132,16 @@ export fn serve_drain_peer(c Ptr[Void]) Void {
 
 	ms_serve_rt_conn_shutdown_write(c)
 
-	pre := ms_serve_rt_conn_get(c, CONN_UNREAD_LEN)
+	pre := count_of(ms_serve_rt_conn_get(c, CONN_UNREAD_LEN))
 	if pre > 0 { ms_serve_rt_conn_consume(c, pre) }
 
 	dl := serve_deadline_after(50000000)
-	var d = 0
+	var d UInt = 0
 
 	while d < 4096 and ms_serve_rt_conn_get(c, CONN_EOF) == 0 {
 		if ms_serve_rt_conn_fill(c, dl).to_int() != 0 { break }
 
-		n := ms_serve_rt_conn_get(c, CONN_UNREAD_LEN)
+		n := count_of(ms_serve_rt_conn_get(c, CONN_UNREAD_LEN))
 		d += n
 		if n > 0 { ms_serve_rt_conn_consume(c, n) }
 	}

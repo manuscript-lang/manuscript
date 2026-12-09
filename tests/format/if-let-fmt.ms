@@ -52,7 +52,7 @@ test "if let takes else when absent and keeps falsy payloads" {
 	if value != null { return fail(message: f"unexpected {value}") }
 }
 
-fn parse(text String) Int! {
+fn parse(text String) UInt! {
 	if text == "" { return error(Error("empty")) }
 	return ok(text.length())
 }

@@ -10,7 +10,7 @@ type Pair {
 fn joined(a Array[String, 3]) String {
 	var out = ""
 	for s in a {
-		out = out + s
+		out += s
 	}
 	return out
 }
@@ -90,18 +90,21 @@ type Game {
 }
 
 fn make_board(n Int) Board {
-	return Board(name: "b" + n.to_string(), cells: [n.to_string() + "a", n.to_string() + "b", n.to_string() + "c"])
+	return Board(
+		name: "b" + n.to_string(),
+		cells: [n.to_string() + "a", n.to_string() + "b", n.to_string() + "c"]
+	)
 }
 
 fn mark(var b Board, i Int) Void {
-	b.cells[i] = b.cells[i] + "!"
+	b.cells[i] += "!"
 }
 
 fn reset(var b Board) Void {
 	b.cells = ["r" + "1", "r" + "2", "r" + "3"]
 }
 
-fn first_len(b Board) Int => b.cells[0].length()
+fn first_len(b Board) Int => (b.cells[0].length().to_int() or 0)
 
 test "an array field is stored in its record and indexed in place" {
 	var b = make_board(1)
@@ -125,6 +128,7 @@ test "a record with an array of plain records is freed too" {
 	var s = Sheet(dots: [Dot(x: 1), Dot(x: 2)], title: "t" + "1")
 	s.dots[0] = Dot(x: 7)
 	expect_equal(s.dots[0].x + s.dots[1].x, 9)?
+
 	copy := s.clone()
 	expect_equal(copy.dots[0].x, 7)?
 }
@@ -132,6 +136,7 @@ test "a record with an array of plain records is freed too" {
 test "a record clone copies the array and a record nests one" {
 	var g = Game(board: make_board(3), turn: 1)
 	g.board.cells[0] = "n" + "w"
+
 	h := g.clone()
 	g.board.cells[0] = "o" + "ld"
 	expect_equal(h.board.cells[0], "nw")?
@@ -145,10 +150,11 @@ test "records with array fields live in a list and are walked" {
 	for i in 0..4 {
 		boards.append(make_board(i))
 	}
+
 	var seen = ""
 	for b in boards {
 		for c in b.cells {
-			seen = seen + c
+			seen += c
 		}
 	}
 	expect_equal(seen.length(), 4 * 3 * 2)?
@@ -158,11 +164,13 @@ test "records with array fields live in a list and are walked" {
 }
 
 test "building and dropping a hundred thousand records leaves nothing live" {
-	var total = 0
+	var total UInt = 0
+
 	for i in 0..100000 {
 		b := make_board(i)
 		total = total + b.name.length() + b.cells[2].length()
 	}
+
 	expect_equal(total, 1177780)?
 }
 
@@ -183,10 +191,12 @@ test "arrays and records holding them compare and hash elementwise" {
 	expect_equal(a == b, true)?
 	expect_equal(a == c, false)?
 	expect_equal(a != c, true)?
+
 	x := make_board(1)
 	y := make_board(1)
 	expect_equal(x == y, true)?
 	expect_equal(x == make_board(2), false)?
+
 	var seen Set[Board] = Set()
 	seen.add(x)
 	expect_equal(seen.contains(y), true)?
@@ -196,25 +206,31 @@ test "arrays and records holding them compare and hash elementwise" {
 test "fill builds every element and the original moves into the last slot" {
 	nums := Array[Int, 4](fill: 7)
 	expect_equal(nums[3] + nums.length(), 11)?
+
 	names := Array[String, 3](fill: "k" + "k")
 	var names2 = names.clone()
 	names2[0] = "z" + "z"
 	expect_equal(names[0], "kk")?
 	expect_equal(names2[0], "zz")?
 	expect_equal(names[2], "kk")?
+
 	dots := Array[Dot, 2](fill: Dot(x: 4))
 	expect_equal(dots[0].x + dots[1].x, 8)?
+
 	one := Array[String, 1](fill: "o" + "k")
 	expect_equal(one[0], "ok")?
+
 	b := Board(name: "f" + "b", cells: Array[String, 3](fill: "c" + "c"))
 	expect_equal(b.cells[1], "cc")?
 }
 
 test "a hundred thousand filled arrays leave nothing live" {
-	var total = 0
+	var total UInt = 0
+
 	for i in 0..100000 {
 		a := Array[String, 3](fill: i.to_string())
-		total = total + a[2].length()
+		total += a[2].length()
 	}
+
 	expect_equal(total, 488890)?
 }

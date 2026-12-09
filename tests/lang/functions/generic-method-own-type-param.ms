@@ -19,7 +19,7 @@ fn var Counter.rotate[T](move values List[T]) List[T] {
 	return out
 }
 
-fn Counter.size_of[T](values List[T]) Int {
+fn Counter.size_of[T](values List[T]) UInt {
 	return values.length()
 }
 
@@ -29,8 +29,6 @@ fn main() Void {
 	words := c.rotate(["a", "b"])
 	if ints != [4, 1, 2, 3] { panic(f"ints {ints}") }
 	if words != ["b", "a"] { panic(f"words {words}") }
-	if c.size_of(
-		[1.5, 2.5, 3.5]
-	) != 3 { panic("size") }
+	if c.size_of([1.5, 2.5, 3.5]) != 3 { panic("size") }
 	if c.hits != 4 { panic(f"hits {c.hits}") }
 }

@@ -56,7 +56,7 @@ export fn sys_localtime_link() Bytes? {
 	}
 
 	u8 Ptr[UInt8] := raw
-	out := msrt_bytes_from_ptr(u8.as_const(), n)
+	out := msrt_bytes_from_ptr(u8.as_const(), n.to_uint64() or 0)
 	free(raw)
 	return out
 }
@@ -86,7 +86,7 @@ export fn sys_localtime_file() Bytes {
 	var failed = false
 
 	while true {
-		n := fread(raw, to_csize(1), to_csize(4096), fp).to_int() or 0
+		n := fread(raw, to_csize(1), to_csize(4096), fp)
 		if n > 0 {
 			out.append_bytes(msrt_bytes_from_ptr(u8.as_const(), n))
 		}

@@ -9,7 +9,7 @@ fn say(text String) Void {
 	void stdout().write(f"{text}\n")
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -42,7 +42,7 @@ export fn main() Int {
 	l3 := [(-30), (-6), (-9), 22]
 	say(f"l3 = {l3} len {l3.length()}")
 	say(
-		f"{(((-49) + (-40)) - l3.length())} {((-553449) + (-38))} {((((-49) + (-40)) - l3.length()) < ((-553449) + (-38)))} sum {(((-49) + (-40)) - l3.length()) + ((-553449) + (-38))}"
+		f"{(((-49) + (-40)) - (l3.length().to_int() or 0))} {((-553449) + (-38))} {((((-49) + (-40)) - (l3.length().to_int() or 0)) < ((-553449) + (-38)))} sum {(((-49) + (-40)) - (l3.length().to_int() or 0)) + ((-553449) + (-38))}"
 	)
 
 	i4 := 12
@@ -57,7 +57,7 @@ export fn main() Int {
 	i7 := (((-1) + (14791 + i4)) + (((-22) * i4) + (i4 + i6)))
 	say(f"i7 = {i7}")
 
-	b8 := (("42" == "naïve".trim()) and ((i4 / 32) > l3.length()))
+	b8 := (("42" == "naïve".trim()) and ((i4 / 32) > (l3.length().to_int() or 0)))
 	say(f"b8 = {b8}")
 
 	b9 := ("  padded  " + "  padded  ").ends_with("  padded  ")

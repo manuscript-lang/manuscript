@@ -6,19 +6,19 @@ import syntax_error from "@std/internal/template_error.ms"
 export type Token {
 	action Bool
 	body String
-	line Int
+	line UInt
 }
 
 export type Tok {
 	kind, text String
 }
 
-fn count_lines(text String) Int {
+fn count_lines(text String) UInt {
 	return text.count("\n")
 }
 
 // Whether the scalar that starts at byte `at` is a space, tab or line break.
-fn is_blank_at(text String, at Int) Bool {
+fn is_blank_at(text String, at UInt) Bool {
 	code := text.scalar_at(at, -1)
 	return code == 32 or code == 9 or code == 10 or code == 13
 }
@@ -30,7 +30,7 @@ type ActionText {
 	closed Bool
 }
 
-fn read_action(pieces List[String], var index Int) ActionText {
+fn read_action(pieces List[String], var index UInt) ActionText {
 	var chunks = List[String]()
 
 	while index < pieces.length() {
@@ -87,8 +87,8 @@ export fn tokenize(source String) List[Token]! {
 	// delimiter.
 	pieces := source.split("{{")
 	var literal = pieces[0].clone()
-	var index = 1
-	var line = 1
+	var index UInt = 1
+	var line UInt = 1
 	var trim_next = false
 
 	while index < pieces.length() {
@@ -141,10 +141,10 @@ fn is_digit(c String) Bool {
 // A token and the index of the first character after it.
 type Lexed {
 	tok Tok
-	next Int
+	next UInt
 }
 
-fn lex_symbol(chars List[String], i Int) Lexed? {
+fn lex_symbol(chars List[String], i UInt) Lexed? {
 	c := chars[i]
 	two := i + 1 < chars.length() and chars[i + 1] == "="
 	if two and "=!<>".contains(c) {
@@ -164,9 +164,9 @@ fn unescaped(e String) String {
 	return e.clone()
 }
 
-fn lex_string(chars List[String], start, line Int) Lexed! {
+fn lex_string(chars List[String], start, line UInt) Lexed! {
 	var out = ""
-	var i = start + 1
+	var i UInt = start + 1
 
 	while i < chars.length() {
 		if chars[i] == "\"" {
@@ -192,9 +192,9 @@ fn continues_token(kind, c String) Bool {
 
 // A number or word token: its first character, then every character `kind` continues
 // with.
-fn lex_span(chars List[String], start Int, move kind String) Lexed {
+fn lex_span(chars List[String], start UInt, move kind String) Lexed {
 	var out = chars[start].clone()
-	var i = start + 1
+	var i UInt = start + 1
 
 	while i < chars.length() and continues_token(kind, chars[i]) {
 		out = f"{out}{chars[i]}"
@@ -204,12 +204,12 @@ fn lex_span(chars List[String], start Int, move kind String) Lexed {
 	return Lexed(tok: Tok(kind: kind, text: out), next: i)
 }
 
-fn starts_number(chars List[String], i Int) Bool {
+fn starts_number(chars List[String], i UInt) Bool {
 	if is_digit(chars[i]) { return true }
 	return chars[i] == "-" and i + 1 < chars.length() and is_digit(chars[i + 1])
 }
 
-fn lex_token(chars List[String], i, line Int) Lexed! {
+fn lex_token(chars List[String], i, line UInt) Lexed! {
 	symbol := lex_symbol(chars, i)
 	if symbol != null { return ok(symbol) }
 	if chars[i] == "\"" { return lex_string(chars, i, line) }
@@ -219,10 +219,10 @@ fn lex_token(chars List[String], i, line Int) Lexed! {
 	return error(syntax_error(line: line, reason: "unexpected character"))
 }
 
-export fn lex(text String, line Int) List[Tok]! {
+export fn lex(text String, line UInt) List[Tok]! {
 	var toks = List[Tok]()
 	chars := text.chars()
-	var i = 0
+	var i UInt = 0
 
 	while i < chars.length() {
 		if is_blank(chars[i]) {

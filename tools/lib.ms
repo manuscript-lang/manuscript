@@ -171,9 +171,11 @@ fn stats_archives(root, stats, separator String) List[String] {
 		list := line.slice(prefix.length(), line.last_index_of("\"") or line.length())
 
 		for archive in list.split(separator) {
-			name := archive.slice(
-				(archive.last_index_of("/") or -1) + 1, archive.length()
-			)
+			slash := archive.last_index_of("/")
+			var name_start UInt = 0
+			if slash != null { name_start = slash + 1 }
+
+			name := archive.slice(name_start, archive.length())
 			ours := name.starts_with("libms_")
 			archives.append(
 				if ours {
@@ -208,7 +210,7 @@ export fn lsp_frame(body String) String {
 // is not JSON is skipped.
 export fn json_frames(output Bytes) List[JsonValue] {
 	var found = List[JsonValue]()
-	var at = 0
+	var at UInt = 0
 	total := output.length()
 	marker := "\r\n\r\n".to_bytes()
 
@@ -219,7 +221,10 @@ export fn json_frames(output Bytes) List[JsonValue] {
 
 		head := rest.view(0, head_end).decode_utf8() or ""
 		colon := head.index_of(":") or 0
-		length := head.slice(colon + 1, head.length()).trim().parse_int() or 0
+		length := (
+			(head.slice(colon + 1, head.length()).trim().parse_int() or 0).to_uint64()
+			or 0
+		)
 		body_start := at + head_end + 4
 		body := output.view(body_start, body_start + length).decode_utf8() or ""
 		at = body_start + length

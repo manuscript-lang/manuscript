@@ -22,7 +22,7 @@ export fn main() Int {
 	s3 := "a".reverse().reverse()
 	say(f"s3 = [{s3}]")
 	say(
-		f"{((i2 - i1) / s3.scalar_length())} {(-737741393135)} {(((i2 - i1) / s3.scalar_length()) < (-737741393135))} sum {((i2 - i1) / s3.scalar_length()) + (-737741393135)}"
+		f"{((i2 - i1) / (s3.scalar_length().to_int() or 0))} {(-737741393135)} {(((i2 - i1) / (s3.scalar_length().to_int() or 0)) < (-737741393135))} sum {((i2 - i1) / (s3.scalar_length().to_int() or 0)) + (-737741393135)}"
 	)
 
 	l4 := [(-2)]
@@ -49,7 +49,7 @@ export fn main() Int {
 	l10 := l4.sorted((a, b) => a.compare(b))
 	say(f"l10 = {l10} len {l10.length()}")
 
-	s11 := s6.clone()
+	s11 := s6
 	say(f"s11 = [{s11}]")
 	say(
 		f"{((47 * (-572545)) - ((-569457) + i5))} {(-10)} {(((47 * (-572545)) - ((-569457) + i5)) < (-10))} sum {((47 * (-572545)) - ((-569457) + i5)) + (-10)}"

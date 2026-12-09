@@ -7,7 +7,7 @@ fn replace_text(var key String) Int {
 	return 5
 }
 
-fn replace_number(var key Int) Int {
+fn replace_number(var key UInt) Int {
 	key = 2
 	return 5
 }
@@ -22,16 +22,20 @@ test "a counter retains its explicitly cloned mutable key" {
 
 test "a commuted counter lookup can select a new mutable key" {
 	var values = {1: 1, 2: 20}
-	var key = 1
-	values.add(key, replace_number(key) + values.get_or(key, 0))
+	var key UInt = 1
+	values.add(
+		key.to_int() or 0, replace_number(key) + values.get_or(key.to_int() or 0, 0)
+	)
 	expect_equal(values[1], 25)?
 	expect_equal(values[2], 20)?
 }
 
 test "a counter reads its old scalar key before the next operand" {
 	var values = {1: 1, 2: 20}
-	var key = 1
-	values.add(key, values.get_or(key, 0) + replace_number(key))
+	var key UInt = 1
+	values.add(
+		key.to_int() or 0, values.get_or(key.to_int() or 0, 0) + replace_number(key)
+	)
 	expect_equal(values[1], 6)?
 	expect_equal(values[2], 20)?
 }
@@ -80,7 +84,7 @@ test "already nullable counter keys retain their representation" {
 
 fn consume_text(move key String) Int {
 	values := [key]
-	return values.length() + 4
+	return (values.length().to_int() or 0) + 4
 }
 
 test "an immutable counter key can be consumed after its lookup" {
@@ -104,7 +108,7 @@ test "a map add default retains its key while its source is consumed" {
 	expect_equal(values["long-dynamic-map-key-1"], 5)?
 }
 
-fn consume_keys(move keys List[String]) Int {
+fn consume_keys(move keys List[String]) UInt {
 	nested := [keys]
 	return nested.length() + 4
 }
@@ -112,7 +116,7 @@ fn consume_keys(move keys List[String]) Int {
 test "an indexed key clone survives consuming its container" {
 	var values Map[String, Int] = Map()
 	keys := [f"long-dynamic-map-key-{1}"]
-	values.add(keys[0].clone(), consume_keys(keys))
+	values.add(keys[0].clone(), consume_keys(keys).to_int() or 0)
 	expect_equal(values["long-dynamic-map-key-1"], 5)?
 }
 
@@ -160,9 +164,9 @@ test "an owned native argument transfers after a later try succeeds" {
 	var values Map[String, Int] = Map()
 
 	// Referencing the owner prevents borrowed-key elision, as in TOML materialization.
-	values.add(key.clone(), successful_value(key.length())?)
-	values.add_default(key.clone(), successful_value(key.length() + 1)?)
-	expect_equal(values[key], key.length())?
+	values.add(key.clone(), successful_value(key.length().to_int() or 0)?)
+	values.add_default(key.clone(), successful_value((key.length() + 1).to_int() or 0)?)
+	expect_equal(values[key], key.length().to_int() or 0)?
 }
 
 test "a moved native argument survives a later try without rereading its source" {
@@ -198,8 +202,7 @@ test "counter fusion preserves faults from an equal-valued source clone" {
 test "native borrowers retain owned arguments after a later try" {
 	separator := f"long-dynamic-map-key-{1}"
 	pieces := "before-long-dynamic-map-key-1-after".replace_first(
-		old: separator.clone(),
-		new: f"{successful_value(2)?}",
+		old: separator.clone(), new: f"{successful_value(2)?}"
 	)
 	expect_equal(pieces, "before-2-after")?
 }

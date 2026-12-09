@@ -22,10 +22,10 @@ export fn main() Int {
 	f4 := ((970.25 - (433.194 - 362.523)) - (5.0e-9 * (0.0 / 666.818)))
 	say(f"f4 = {f4}")
 
-	i5 := s1.scalar_length()
+	i5 := (s1.scalar_length().to_int() or 0)
 	say(f"i5 = {i5}")
 
-	s6 := ((f"{s1.scalar_length()}:" + s1) + s1)
+	s6 := ((f"{(s1.scalar_length().to_int() or 0)}:" + s1) + s1)
 	say(f"s6 = [{s6}]")
 
 	f7 := ((709.084 + (f4 / f4)) + ((f4 / f4) + (f4 * f4)))

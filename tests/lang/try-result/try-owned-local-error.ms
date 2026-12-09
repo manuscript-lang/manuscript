@@ -8,7 +8,7 @@ type Door {
 	name String
 }
 
-fn heap(label String, n Int) String {
+fn heap(label String, n UInt) String {
 	return f"{label}-a-string-long-enough-to-live-on-the-heap-{n}-aaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 }
 
@@ -17,7 +17,7 @@ fn open(move name String, fail Bool) Door!String {
 	return ok(Door(name))
 }
 
-fn length_of(move name String, fail Bool) Int!String {
+fn length_of(move name String, fail Bool) UInt!String {
 	door := open(name, fail)
 	length := (door?).name.length()
 	return ok(length)

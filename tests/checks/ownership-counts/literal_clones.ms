@@ -12,5 +12,5 @@ export fn main() Int {
 	for i in 0..1000 {
 		events.append(Event(i, "an-event-name-over-sixteen-bytes"))
 	}
-	return events.length() - 1000
+	return (events.length() - 1000).to_int() or 1
 }

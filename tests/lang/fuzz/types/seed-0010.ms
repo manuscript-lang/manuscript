@@ -6,21 +6,20 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
 	l1 := [1, 2, 3].take(0)
 	say(f"l1 = {l1} len {l1.length()}")
 	say(
-		f"{((470528 - (-19)) - (-786852))} {l1.length()} {(((470528 - (-19)) - (-786852)) < l1.length())} sum {((470528 - (-19)) - (-786852)) + l1.length()}"
+		f"{((470528 - (-19)) - (-786852))} {(l1.length().to_int() or 0)} {(((470528 - (-19)) - (-786852)) < (l1.length().to_int() or 0))} sum {((470528 - (-19)) - (-786852)) + (l1.length().to_int() or 0)}"
 	)
 
 	f2 := (((885.625 / 561.961) * 0.0) + ((0.0 + 270.012) - (8.0e-7 + 133.25)))
 	say(f"f2 = {f2}")
 
-	var l3 = l1.clone()
-	l3.append(24)
+	l3 := l1.concat([24])
 	say(f"l3 = {l3} len {l3.length()}")
 
 	bad := missing_function(3)
@@ -34,4 +33,4 @@ export fn main() Int {
 	say(f"s6 = [{s6}]")
 	return 0
 }
-// expect-error: MS2001 26:12 unknown binding missing_function; declare it with 'missing_function := ...' before use, define 'fn missing_function(...) T { ... }', or import it from a module
+// expect-error: MS2001 25:12 unknown binding missing_function; declare it with 'missing_function := ...' before use, define 'fn missing_function(...) T { ... }', or import it from a module

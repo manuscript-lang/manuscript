@@ -15,7 +15,9 @@ fn chunk_checksum(chunk Int) Int! {
 
 	for i in 0..200000 {
 		x = (x * 48271) % 2147483647
-		hist[x % 256] = hist[x % 256] + 1
+
+		slot := (x % 256).to_uint64() or 0
+		hist[slot] += 1
 		h = (h * 31 + x) % 1000000007
 	}
 

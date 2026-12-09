@@ -1,17 +1,17 @@
 // conform: tags=scope-cleanup,tier-core
 // conform: phase=run
 // `r := xs.get_or(i, make())` names a view of the element or of the temporary default. The default lives as
-// long as the name, whichever one the name views, and every resource closes once: on a hit, on a miss, in a loop,
-// and when the block is left early.
+// long as the name, whichever one the name views, and every resource closes once: on a
+// hit, on a miss, in a loop, and when the block is left early.
 type Marker {
-	id Int
+	id UInt
 }
 
 fn move Marker.close() Void! {
 	print(f"closed-{self.id}")
 }
 
-fn mk(id Int) Marker {
+fn mk(id UInt) Marker {
 	print(f"made-{id}")
 	return Marker(id)
 }
@@ -35,8 +35,9 @@ fn list_miss() Void {
 }
 
 fn map_hit_and_miss() Void {
-	var items = Map[Int, Marker]()
+	var items = Map[UInt, Marker]()
 	items.add(1, mk(5))
+
 	hit := items.get_or(1, mk(6))
 	miss := items.get_or(2, mk(7))
 	show(hit)
@@ -46,19 +47,23 @@ fn map_hit_and_miss() Void {
 
 fn in_loop() Void {
 	var items = [mk(8)]
-	for i in 0..2 {
+	i_end UInt := 2
+
+	for i in 0..i_end {
 		found := items.get_or(i, mk(9 + i))
 		show(found)
 	}
+
 	print("end-loop")
 }
 
-fn leaves_early(stop Bool) Int {
+fn leaves_early(stop Bool) UInt {
 	var items = [mk(11)]
 	found := items.get_or(0, mk(12))
 	if stop {
 		return found.id
 	}
+
 	missing := items.get_or(3, mk(13))
 	show(missing)
 	return missing.id

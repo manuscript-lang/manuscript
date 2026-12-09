@@ -44,18 +44,18 @@ fn bump(var value Int, amount Int) Void {
 }
 
 fn nested_try(var rows List[List[Int]], var events List[Int]) Void! {
-	rows[9].set(mark(events, 1), fail(events)?)
+	rows[9].set(mark(events, 1).to_uint64() or 0, fail(events)?)
 }
 
 test "an earlier list fault prevents a later index" {
 	var rows = [[0]]
-	message := expect_fault(() => rows[9][later_fault()] = 7)?
+	message := expect_fault(() => rows[9][(later_fault().to_uint64() or 0)] = 7)?
 	expect_contains(message, "out of range")?
 }
 
 test "an earlier map fault prevents a later index" {
 	var rows Map[String, List[Int]] = {"present": [0]}
-	message := expect_fault(() => rows["missing"][later_fault()] = 7)?
+	message := expect_fault(() => rows["missing"][(later_fault().to_uint64() or 0)] = 7)?
 	expect_contains(message, "map key not found")?
 }
 

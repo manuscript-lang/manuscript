@@ -125,7 +125,7 @@ fn job_count() Int {
 }
 
 // Starts one sweep per worker, each over every `jobs`-th test.
-fn start_sweeps(ms String, tests List[String], jobs Int) List[Promise[List[String]]] {
+fn start_sweeps(ms String, tests List[String], jobs UInt) List[Promise[List[String]]] {
 	var tasks = List[Promise[List[String]]]()
 
 	for worker in 0..jobs {
@@ -142,7 +142,7 @@ fn start_sweeps(ms String, tests List[String], jobs Int) List[Promise[List[Strin
 fn main() Int {
 	root := working_directory().get()
 	tests := with_tests(files_to_stress())
-	tasks := start_sweeps(tool_ms(root), tests, job_count())
+	tasks := start_sweeps(tool_ms(root), tests, job_count().to_uint64() or 1)
 	var ran = 0
 	var broken = 0
 

@@ -21,7 +21,7 @@ fn items(value TomlValue) List[TomlValue]! {
 	}
 }
 
-fn limits(bytes, depth, values Int?) TomlOptions {
+fn limits(bytes, depth, values UInt?) TomlOptions {
 	return TomlOptions(max_bytes: bytes, max_depth: depth, max_values: values)
 }
 
@@ -46,11 +46,9 @@ test "TOML multiline strings Unicode escapes arrays and inline tables" {
 	root := (
 		entries(
 			(
-				expect_ok(
-					parse(
-						text: "basic = \"\"\"\nhello \\\n    world\\u0021\"\"\"\nliteral = '''\nraw\\text\nnext'''\narray = [1, # first\n true, {name = 'Ada', meta.age = 37},]\n"
-					)
-				)?
+				expect_ok(parse(
+					text: "basic = \"\"\"\nhello \\\n    world\\u0021\"\"\"\nliteral = '''\nraw\\text\nnext'''\narray = [1, # first\n true, {name = 'Ada', meta.age = 37},]\n"
+				))?
 			)
 		)?
 	)
@@ -208,16 +206,14 @@ test "TOML rejects malformed data redefinitions and closed inline tables" {
 		(
 			expect_false(
 				(
-					cause.details["line"].parse_int()
-					or panic("called get() on null")
+					cause.details["line"].parse_int() or panic("called get() on null")
 				) < 1
 			)?
 		)
 		(
 			expect_false(
 				(
-					cause.details["column"].parse_int()
-					or panic("called get() on null")
+					cause.details["column"].parse_int() or panic("called get() on null")
 				) < 1
 			)?
 		)
@@ -227,61 +223,44 @@ test "TOML rejects malformed data redefinitions and closed inline tables" {
 
 test "TOML optional limits include implicit tables and zero" {
 	limited TomlValue! := error(Error("TOML limit exceeded", kind: "EOVERFLOW"))
-	invalid TomlValue! := error(Error("invalid TOML input", kind: "EINVAL"))
 	expect_false(
 		(
 			parse(
-				text: "a=1",
-				options: limits(bytes: 2, depth: null, values: null),
+				text: "a=1", options: limits(bytes: 2, depth: null, values: null)
 			) != limited
 		)
 	)?
 	expect_false(
 		(
 			parse(
-				text: "a.b=1",
-				options: limits(bytes: null, depth: 2, values: null),
+				text: "a.b=1", options: limits(bytes: null, depth: 2, values: null)
 			) != limited
 		)
 	)?
 	expect_false(
 		(
 			parse(
-				text: "a.b=1",
-				options: limits(bytes: null, depth: null, values: 2),
+				text: "a.b=1", options: limits(bytes: null, depth: null, values: 2)
 			) != limited
 		)
 	)?
 	expect_false(
 		(
 			parse(
-				text: "",
-				options: limits(bytes: 0, depth: 1, values: 1),
+				text: "", options: limits(bytes: 0, depth: 1, values: 1)
 			) != parse(text: "")
 		)
 	)?
 	(
 		expect_equal(
-			parse(
-				text: "",
-				options: limits(bytes: null, depth: null, values: 0),
-			),
-			limited,
+			parse(text: "", options: limits(bytes: null, depth: null, values: 0)),
+			limited
 		)?
 	)
 	expect_false(
 		(
 			parse(
-				text: "",
-				options: limits(bytes: null, depth: -1, values: null),
-			) != invalid
-		)
-	)?
-	expect_false(
-		(
-			parse(
-				text: "a=1",
-				options: limits(bytes: 3, depth: 2, values: 2),
+				text: "a=1", options: limits(bytes: 3, depth: 2, values: 2)
 			) != parse(text: "a=1")
 		)
 	)?
@@ -291,11 +270,9 @@ test "TOML nonfinite floats CRLF and repeated separators" {
 	root := (
 		entries(
 			(
-				expect_ok(
-					parse(
-						text: "positive=inf\r\nnegative=-inf\r\nnan=+nan\r\ninteger=1_000_000\r\n"
-					)
-				)?
+				expect_ok(parse(
+					text: "positive=inf\r\nnegative=-inf\r\nnan=+nan\r\ninteger=1_000_000\r\n"
+				))?
 			)
 		)?
 	)
@@ -334,8 +311,7 @@ fn failure(text String) String {
 test "TOML errors report the offending line and column" {
 	(
 		expect_equal(
-			failure("x = 1\ny = \"a\u{1}b\""),
-			"TOML 2:7: invalid control character",
+			failure("x = 1\ny = \"a\u{1}b\""), "TOML 2:7: invalid control character"
 		)?
 	)
 	expect_equal(failure("x = 1\ny = 2\rz = 3"), "TOML 2:6: bare carriage return")?
@@ -389,7 +365,6 @@ test "TOML stringify requires a table root and honors max_bytes" {
 
 	exact String! := ok("a = 1\n")
 	expect_equal(stringify(value: root, max_bytes: 6), exact)?
-	expect_equal(stringify(value: root, max_bytes: -1), wrong)?
 }
 
 fn repeated(text String, count Int) String {
@@ -434,7 +409,10 @@ test "TOML stringify rejects invalid date-time text" {
 
 test "TOML deeply nested inline tables parse in linear time" {
 	n := 6000
-	text := "a = " + "{ b = ".repeat(n) + "1" + " }".repeat(n)
+	text := (
+		"a = " + "{ b = ".repeat(n.to_uint64() or 0) + "1"
+		+ " }".repeat(n.to_uint64() or 0)
+	)
 	started := monotonic()
 	parsed := parse(text, TomlOptions())
 	elapsed := monotonic().difference(started).to_milliseconds()
@@ -445,7 +423,9 @@ test "TOML deeply nested inline tables parse in linear time" {
 
 test "TOML parse without options stops deep nesting and none lifts it" {
 	deep := "a = " + "[".repeat(20000) + "]".repeat(20000)
-	if parse(deep).is_ok() { return fail("nesting over the default depth was accepted") }
+	if parse(deep).is_ok() {
+		return fail("nesting over the default depth was accepted")
+	}
 
 	lifted := parse(deep, TomlOptions(max_depth: null, max_values: null))
 	expect_true(lifted.is_ok())?

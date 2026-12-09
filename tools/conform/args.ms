@@ -15,7 +15,7 @@ export type Args {
 
 export fn parse_args(words List[String]) Args {
 	var args = Args(values: Map[String, List[String]](), positional: [], problem: "")
-	var at = 0
+	var at UInt = 0
 
 	while at < words.length() {
 		word := words[at].clone()
@@ -27,11 +27,11 @@ export fn parse_args(words List[String]) Args {
 		}
 
 		flag := word.slice(2, word.length())
-		equals := flag.index_of("=") or (-1)
+		equals := flag.index_of("=")
 		var name = flag.clone()
 		var value = ""
 
-		if equals >= 0 {
+		if equals != null {
 			name = flag.slice(0, equals).clone()
 			value = flag.slice(equals + 1, flag.length()).clone()
 		} else if not SWITCHES.contains(flag) {

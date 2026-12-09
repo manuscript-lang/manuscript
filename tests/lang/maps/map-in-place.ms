@@ -7,8 +7,8 @@ type Order {
 	items List[String]
 }
 
-fn count_placed(orders Map[String, Order]) Int {
-	var n = 0
+fn count_placed(orders Map[String, Order]) UInt {
+	var n UInt = 0
 	for e in orders.entries() {
 		if e.value.status == "placed" {
 			n += e.value.items.length()

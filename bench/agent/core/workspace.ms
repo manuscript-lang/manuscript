@@ -150,7 +150,8 @@ export fn read_log(ws String) BuildLog {
 	}
 
 	return BuildLog(
-		builds.length(), first_ok, fixed_ok, checks.length(), last_ok, codes, errors
+		builds.length().to_int() or 0, first_ok, fixed_ok,
+		checks.length().to_int() or 0, last_ok, codes, errors
 	)
 }
 
@@ -166,8 +167,8 @@ export fn grade(ch Challenge, lang Lang, ws String) Grade {
 			built.err.length()
 		)
 		return Grade(
-			built: false, passed: 0, total: cases.length(), pass: false, error: tail,
-			failed: null, code_tokens: tokens, llm_tokens: null
+			built: false, passed: 0, total: cases.length().to_int() or 0, pass: false,
+			error: tail, failed: null, code_tokens: tokens, llm_tokens: null
 		)
 	}
 
@@ -185,8 +186,8 @@ export fn grade(ch Challenge, lang Lang, ws String) Grade {
 	}
 
 	return Grade(
-		built: true, passed: passed, total: cases.length(),
-		pass: passed == cases.length(), error: null, failed: failed.take(10),
-		code_tokens: tokens, llm_tokens: null
+		built: true, passed: passed, total: cases.length().to_int() or 0,
+		pass: passed == (cases.length().to_int() or 0), error: null,
+		failed: failed.take(10), code_tokens: tokens, llm_tokens: null
 	)
 }

@@ -5,8 +5,8 @@ import stdout from "@std/io/io.ms"
 
 fn next_sum(a List[Int]) Int {
 	var t = 0
-	for i in 0..a.length() - 1 {
-		t += a[i + 1]
+	for i in 0..a.length() {
+		if i + 1 < a.length() { t += a[i + 1] }
 	}
 	return t
 }
@@ -32,11 +32,11 @@ fn stride(a List[Int]) Int {
 	return t
 }
 
-fn search(a List[Int], want Int) Int {
-	var lo = 0
-	var hi = a.length() - 1
+fn search(a List[Int], want Int) UInt? {
+	var lo UInt = 0
+	var hi = a.length()
 
-	while lo <= hi {
+	while lo < hi {
 		mid := lo + (hi - lo) / 2
 		if a[mid] == want {
 			return mid
@@ -45,11 +45,11 @@ fn search(a List[Int], want Int) Int {
 		if a[mid] < want {
 			lo = mid + 1
 		} else {
-			hi = mid - 1
+			hi = mid
 		}
 	}
 
-	return -1
+	return null
 }
 
 fn nested(g List[List[Int]]) Int {
@@ -62,7 +62,12 @@ fn nested(g List[List[Int]]) Int {
 	return t
 }
 
-fn checked(a List[Int], i Int) Int {
+fn found(at UInt?) String {
+	if at == null { return "-1" }
+	return f"{at}"
+}
+
+fn checked(a List[Int], i UInt) Int {
 	return a.get_or(index: i, -1)
 }
 
@@ -72,7 +77,7 @@ fn main() Void {
 		f"{next_sum(a.clone())} {mirror(a.clone())} {stride(a.clone())}\n"
 	)
 	void stdout().write(
-		f"{search([1, 3, 5, 7, 9, 11], 7)} {search([1, 3, 5, 7, 9, 11], 4)} {search([], 1)}\n"
+		f"{found(search([1, 3, 5, 7, 9, 11], 7))} {found(search([1, 3, 5, 7, 9, 11], 4))} {found(search([], 1))}\n"
 	)
 	void stdout().write(f"{nested([[1, 2, 3], [], [4, 5]])} {nested([])}\n")
 	void stdout().write(

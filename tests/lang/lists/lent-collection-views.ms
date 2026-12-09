@@ -17,11 +17,11 @@ fn total(xs List[Int]) Int {
 	return s
 }
 
-fn window(xs List[Int], a Int, b Int) Int {
+fn window(xs List[Int], a, b UInt) Int {
 	return total(xs.slice(a, b).get())
 }
 
-fn keep_window(xs List[Int], a Int, b Int) List[Int] {
+fn keep_window(xs List[Int], a, b UInt) List[Int] {
 	return xs.slice(a, b).get().clone()
 }
 
@@ -52,7 +52,7 @@ export fn main() Int {
 
 	var longest = 0
 	for k in m.keys() {
-		longest = longest.max(k.length())
+		longest = longest.max(k.length().to_int() or 0)
 	}
 	print(longest)
 
@@ -66,7 +66,8 @@ export fn main() Int {
 	print(page.names.length())
 
 	var windows = List[List[Int]]()
-	for i in 0..3 {
+	i_end UInt := 3
+	for i in 0..i_end {
 		windows.append(xs.slice(i, i + 2).get().clone())
 	}
 	xs.set(0, -1)

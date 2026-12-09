@@ -6,125 +6,125 @@ import (
 )
 
 type Box {
-	f fn() Int
+	f fn() UInt
 }
 
 interface Sink {
-	var fn put(move f fn() Int) Void
-	fn total() Int
+	var fn put(move f fn() UInt) Void
+	fn total() UInt
 }
 
 type ListSink {
-	fs List[fn() Int]
+	fs List[fn() UInt]
 }
 
-fn var ListSink.put(move f fn() Int) Void {
+fn var ListSink.put(move f fn() UInt) Void {
 	self.fs.append(f)
 }
 
-fn ListSink.total() Int {
-	var t = 0
+fn ListSink.total() UInt {
+	var t UInt = 0
 	for f in self.fs {
 		t += f()
 	}
 	return t
 }
 
-fn mk(move f fn() Int) Box {
+fn mk(move f fn() UInt) Box {
 	return Box(f: f)
 }
 
-fn c1(move text String) Int {
+fn c1(move text String) UInt {
 	var out = text.split(",").map(
-		fn(move p String) => mk(fn() Int => return p.length())
+		fn(move p String) => mk(fn() UInt => return p.length())
 	)
-	var t = 0
+	var t UInt = 0
 	for b in out {
 		t += b.f()
 	}
 	return t
 }
 
-fn c2(text String) Int {
-	var m Map[Int, fn() Int] = {}
-	var i = 0
+fn c2(text String) UInt {
+	var m Map[UInt, fn() UInt] = {}
+	var i UInt = 0
 
 	for p in text.split(",").clone() {
-		m[i] = fn() Int => return p.length()
+		m[i] = fn() UInt => return p.length()
 		i += 1
 	}
 
-	var t = 0
+	var t UInt = 0
 	for k in m.keys() {
 		t += (m.get(k) or panic("called get() on null"))()
 	}
 	return t
 }
 
-fn c3(text String) Int {
-	var g fn() Int = fn() Int => 0
+fn c3(text String) UInt {
+	var g fn() UInt = fn() UInt => 0
 	for p in text.split(",").clone() {
-		g = fn() Int => return p.length()
+		g = fn() UInt => return p.length()
 	}
 	return g()
 }
 
-fn c4(text String) Int {
-	var b = Box(f: fn() Int => 0)
+fn c4(text String) UInt {
+	var b = Box(f: fn() UInt => 0)
 	for p in text.split(",").clone() {
-		b.f = fn() Int => return p.length()
+		b.f = fn() UInt => return p.length()
 	}
 	return b.f()
 }
 
-fn c5(text String) Int {
+fn c5(text String) UInt {
 	var sink = ListSink(fs: [])
 	for p in text.split(",").clone() {
-		sink.put(fn() Int => return p.length())
+		sink.put(fn() UInt => return p.length())
 	}
 	return sink.total()
 }
 
-fn outer(move text String) fn() Int {
+fn outer(move text String) fn() UInt {
 	var held = text.split(",").length()
-	inner := fn() Int => return held + text.length()
-	return fn() Int => return inner()
+	inner := fn() UInt => return held + text.length()
+	return fn() UInt => return inner()
 }
 
-fn c6(move text String) Int {
+fn c6(move text String) UInt {
 	return outer(text)()
 }
 
-fn c7(text String) Int {
-	var fs List[fn() Int] = []
+fn c7(text String) UInt {
+	var fs List[fn() UInt] = []
 
 	for p in text.split(",").clone() {
-		f := fn() Int => return p.length()
+		f := fn() UInt => return p.length()
 		fs.append(f)
 	}
 
-	var t = 0
+	var t UInt = 0
 	for f in fs {
 		t += f()
 	}
 	return t
 }
 
-fn maker(move text String) fn() fn() Int {
-	return fn() fn() Int {
+fn maker(move text String) fn() fn() UInt {
+	return fn() fn() UInt {
 		n := text.length()
-		return fn() Int => return n + n
+		return fn() UInt => return n + n
 	}
 }
 
-fn c8(move text String) Int {
+fn c8(move text String) UInt {
 	return maker(text)()()
 }
 
-fn c9(text String) (fn() Int)? {
-	var r (fn() Int)? = null
+fn c9(text String) (fn() UInt)? {
+	var r (fn() UInt)? = null
 	for p in text.split(",").clone() {
-		r = fn() Int => return p.length()
+		r = fn() UInt => return p.length()
 	}
 	return r
 }

@@ -5,16 +5,16 @@ import expect_equal from "@std/test/test.ms"
 // `place[key] = value` consumes `key` at the store, after `value` ran, so `value` may read it.
 type Bag {
 	keys List[String]
-	total Int = 0
+	total UInt = 0
 }
 
-fn var Bag.set(move key String, value Int) Void {
+fn var Bag.set(move key String, value UInt) Void {
 	self.total += value
 	self.keys.append(key)
 }
 
-fn count_words(words List[String]) Map[String, Int] {
-	var counts = Map[String, Int]()
+fn count_words(words List[String]) Map[String, UInt] {
+	var counts = Map[String, UInt]()
 
 	for w in words {
 		key := w.clone()
@@ -31,7 +31,7 @@ test "the value of a map store reads the key" {
 }
 
 test "the key is read by a method of the value" {
-	var sizes = Map[String, Int]()
+	var sizes = Map[String, UInt]()
 	k := "four"
 	sizes[k] = k.length()
 	expect_equal(sizes.get_or("four", 0), 4)?

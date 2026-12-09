@@ -1,4 +1,4 @@
-// conform: tags=control-flow,functions,fuzz,interpolation,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=control-flow,functions,fuzz,interpolation,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 295
 // conform: deterministic=true
@@ -59,7 +59,9 @@ export fn main() Int {
 	say(f"b8 = {b8}")
 	say(f"fib(28) = {fib(28)}")
 
-	i9 := ((((-50) - (-27)) + ((-40) * (-13))) - (s3.scalar_length() - i1))
+	i9 := (
+		(((-50) - (-27)) + ((-40) * (-13))) - ((s3.scalar_length().to_int() or 0) - i1)
+	)
 	say(f"i9 = {i9}")
 	return 0
 }

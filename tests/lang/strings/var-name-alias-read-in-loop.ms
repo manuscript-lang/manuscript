@@ -1,6 +1,6 @@
 // conform: tags=strings,tier-core
 // conform: phase=run
-fn size(text String) Int {
+fn size(text String) UInt {
 	return text.length()
 }
 
@@ -17,7 +17,7 @@ fn main() Void {
 	json += "]"
 
 	text := json
-	var total = 0
+	var total UInt = 0
 	for i in 0..3 {
 		total += size(text)
 	}

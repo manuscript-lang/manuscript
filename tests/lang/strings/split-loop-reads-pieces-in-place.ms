@@ -35,7 +35,7 @@ fn main() Void {
 	show("multibyte separator", pieces("x→y→→z", "→"))
 	show(
 		"long pieces",
-		pieces("a long piece of text,another long piece of text,short", ","),
+		pieces("a long piece of text,another long piece of text,short", ",")
 	)
 
 	var seen = 0
@@ -47,7 +47,7 @@ fn main() Void {
 
 	print(f"seen {seen}")
 
-	var skipped = 0
+	var skipped UInt = 0
 
 	for piece in "a,,b,,c".split(",") {
 		if piece.is_empty() { continue }

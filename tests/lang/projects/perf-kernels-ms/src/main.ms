@@ -4,40 +4,33 @@ import (
 )
 
 type Body {
-	x Float
-	y Float
-	z Float
-	vx Float
-	vy Float
-	vz Float
-	mass Float
+	x, y, z, vx, vy, vz, mass Float
 }
 
 type Grid {
-	width Int
-	height Int
+	width, height Int
 	cells List[Int]
 }
 
 enum Tree {
 	Leaf
-	Node(left Tree, right Tree)
+	Node(left, right Tree)
 }
 
 fn say(text String) Void {
 	_ignored := stdout().write(text.clone())
 }
 
-fn sieve(n Int) Int {
+fn sieve(n UInt) UInt {
 	var flags List[Bool] = List[Bool]()
-	var i = 0
+	var i UInt = 0
 
 	while i <= n {
 		flags.append(true)
 		i += 1
 	}
 
-	var count = 0
+	var count UInt = 0
 	i = 2
 
 	while i <= n {
@@ -63,7 +56,7 @@ fn advance(var bodies List[Body], steps Int) Float {
 	var s = 0
 
 	while s < steps {
-		var i = 0
+		var i UInt = 0
 
 		while i < n {
 			var a = bodies[i].clone()
@@ -105,7 +98,7 @@ fn advance(var bodies List[Body], steps Int) Float {
 	}
 
 	var e = 0.0
-	var k = 0
+	var k UInt = 0
 
 	while k < n {
 		a := bodies[k]
@@ -116,13 +109,13 @@ fn advance(var bodies List[Body], steps Int) Float {
 	return e
 }
 
-fn cell(g Grid, x Int, y Int) Int {
+fn cell(g Grid, x, y Int) Int {
 	wx := (x + g.width) % g.width
 	wy := (y + g.height) % g.height
 	return g.cells[wy * g.width + wx]
 }
 
-fn neighbors(g Grid, x Int, y Int) Int {
+fn neighbors(g Grid, x, y Int) Int {
 	var n = 0
 	var dy = -1
 
@@ -190,7 +183,7 @@ fn life(gens Int) Int {
 		n += 1
 	}
 
-	return g.cells.fold(0, fn(acc Int, v Int) Int => return acc + v)
+	return g.cells.fold(0, fn(acc, v Int) Int => return acc + v)
 }
 
 fn matmul(n Int) Float {
@@ -294,7 +287,7 @@ fn collatz(limit Int) Int {
 	return best
 }
 
-fn wordfreq(n Int) Int {
+fn wordfreq(n Int) UInt {
 	var m = Map[Int, Int]()
 	var i = 0
 
@@ -314,7 +307,7 @@ fn timed(name String, run fn() Int) Void {
 }
 
 fn main() Int {
-	timed("sieve_5M", fn() Int => return sieve(5000000))
+	timed("sieve_5M", fn() Int => return sieve(5000000).to_int() or 0)
 
 	timed(
 		"nbody_200k",
@@ -324,7 +317,7 @@ fn main() Int {
 				Body(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0),
 				Body(0.0, 2.0, 0.0, 1.0, 0.0, 0.0, 1.0),
 				Body(0.0, 0.0, 3.0, 0.0, 0.0, 1.0, 1.0),
-				Body(4.0, 4.0, 0.0, 0.0, 0.0, 0.0, 0.5),
+				Body(4.0, 4.0, 0.0, 0.0, 0.0, 0.0, 0.5)
 			]
 			return (advance(bodies, 200000) * 1000.0).truncate_to_int() or 0
 		}
@@ -334,6 +327,6 @@ fn main() Int {
 	timed("matmul_200", fn() Int => return matmul(200).truncate_to_int() or 0)
 	timed("trees_d16_x20", fn() Int => return trees(20))
 	timed("collatz_1M", fn() Int => return collatz(1000000))
-	timed("map_count_2M", fn() Int => return wordfreq(2000000))
+	timed("map_count_2M", fn() Int => return wordfreq(2000000).to_int() or 0)
 	return 0
 }

@@ -50,7 +50,7 @@ fn var BenchData.after_all() Void! {
 }
 
 bench "fs.write_file_64k" per 200 {
-	var n = 0
+	var n UInt = 0
 	for path in fixture.scratch_files {
 		if write_file(path, fixture.data, replace: true).wait().is_ok() {
 			n += 1
@@ -60,7 +60,7 @@ bench "fs.write_file_64k" per 200 {
 }
 
 bench "fs.read_file_64k" per 200 {
-	var n = 0
+	var n UInt = 0
 	for path in fixture.files {
 		if b := read_file(path).wait() {
 			n += b.length()
@@ -70,7 +70,7 @@ bench "fs.read_file_64k" per 200 {
 }
 
 bench "fs.stat" per 200 {
-	var n = 0
+	var n UInt = 0
 	for path in fixture.files {
 		if stat(path, follow_links: true).is_ok() {
 			n += 1
@@ -85,7 +85,7 @@ bench "fs.list_200" {
 }
 
 bench "log.info" per 20000 {
-	var n = 0
+	var n UInt = 0
 	for i in 0..20000 {
 		if fixture.logger.info(f"request {i} handled").is_ok() {
 			n += 1

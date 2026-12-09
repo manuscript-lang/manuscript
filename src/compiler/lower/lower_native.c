@@ -82,9 +82,10 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
     *out = mir_b_emit1(&fn->b, mop, args[0], mir_imm_int(p), ret);
     return true;
   case SK_LEN:
-    if (argc != 1 || ret != (p ? MIR_BOOL : MIR_INT) || !(mop == MOP_StrBytes ? t0 == MIR_STR : (t0 == MIR_BYTES || fn_ty_data(fn, t0)->kind == MK_LIST))) return false;
+    if (argc != 1 || ret != (p ? MIR_BOOL : MIR_UINT64) || !(mop == MOP_StrBytes ? t0 == MIR_STR : (t0 == MIR_BYTES || fn_ty_data(fn, t0)->kind == MK_LIST))) return false;
     *out = emit1(fn, mop, args[0], MIR_INT);
     if (p) *out = mir_b_icmp(&fn->b, MCC_EQ, *out, mir_b_iconst(&fn->b, 0));
+    else *out = mir_b_emit1(&fn->b, MOP_Conv, *out, mir_imm_none(), MIR_UINT64);
     return true;
   case SK_FSIGN:
     if (argc != 1 || !is_float(t0) || ret != t0) return false;
@@ -128,7 +129,9 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
       *out = emit1(fn, MOP_NarrowChk, mir_b_select(&fn->b, mir_b_icmp(&fn->b, MCC_LT, w, mir_b_iconst(&fn->b, 0)), emit1(fn, MOP_INeg, w, MIR_INT), w), ret); }
     return true;
   case SK_WIDEN:
-    if (argc != 1 || !is_int(t0) || !is_int(ret) || t0 == MIR_UINT64 || ret == MIR_UINT64) return false;
+    if (argc != 1 || !is_int(t0) || !is_int(ret) || t0 == MIR_UINT64) return false;
+    /* A signed source would reinterpret its negatives as huge `UInt` values. */
+    if (ret == MIR_UINT64 && (t0 == MIR_INT || t0 == MIR_INT8 || t0 == MIR_INT16 || t0 == MIR_INT32)) return false;
     *out = t0 == ret ? args[0] : emit1(fn, MOP_Conv, args[0], ret);
     return true;
   case SK_NARROW:
@@ -327,6 +330,7 @@ static bool list_edit_put(LowerFn *fn, const ListEdit *ed, MirValue updated) {
 }
 
 static MirValue checked_index(LowerFn *fn, MirValue index, MirValue length, int64_t kind) {
+  if (fn_val_ty(fn, index) == MIR_UINT64) index = mir_b_emit1(&fn->b, MOP_Conv, index, mir_imm_none(), MIR_INT);
   const MirBlock hit = lower_branch_fail(&fn->b, mir_b_emit2(&fn->b, MOP_ICmp, index, length, mir_imm_cc(MCC_ULT), MIR_BOOL), false, false);
   (void)fn_rt_cstr3(fn, "msrt_post_list_index", mir_b_iconst(&fn->b, kind), index, length, MIR_VOID);
   fn_unwind_exit(fn);
@@ -435,7 +439,7 @@ static void native_precheck(LowerFn *fn, MsName name, MsTy owner, uint32_t argc,
   if (check == 0) return;
   MirValue checked[4] = {mir_b_list_len(&fn->b, args[0])};
   uint32_t count = 1;
-  for (uint32_t at = 1; at < argc && count < 4; at++) if (fn_val_ty(fn, args[at]) == MIR_INT) checked[count++] = args[at];
+  for (uint32_t at = 1; at < argc && count < 4; at++) if (fn_val_ty(fn, args[at]) == MIR_INT || fn_val_ty(fn, args[at]) == MIR_UINT64) checked[count++] = args[at];
   (void)fn_runtime_call(fn, check, checked, count, MIR_VOID);
   LowerTaken taken[LOWER_MAX_ARGS];
   uint32_t ntaken = 0;
@@ -524,11 +528,12 @@ static MirValue call_changing(LowerFn *fn, const MsExpr *place, MsName name, Mir
 
 static MirValue scalar_at_inline(LowerFn *fn, MsName name, const MirValue *args, MirValue *wanted, uint32_t count, MirTy ret,
                                  MirValue result_slot) {
-  const MirValue inside = fn_emit2(fn, MOP_ICmp, args[1], fn_emit1(fn, MOP_StrBytes, args[0], mir_imm_none(), MIR_INT), mir_imm_cc(MCC_ULT), MIR_BOOL);
+  const MirValue at = fn_val_ty(fn, args[1]) == MIR_UINT64 ? mir_b_emit1(&fn->b, MOP_Conv, args[1], mir_imm_none(), MIR_INT) : args[1];
+  const MirValue inside = fn_emit2(fn, MOP_ICmp, at, fn_emit1(fn, MOP_StrBytes, args[0], mir_imm_none(), MIR_INT), mir_imm_cc(MCC_ULT), MIR_BOOL);
   const MirBlock probe = mir_b_new_block(&fn->b), slow = mir_b_new_block(&fn->b), join = mir_b_new_block(&fn->b);
   const MirValue result = mir_b_add_block_param(&fn->b, join, MIR_INT, MM_BORROW);
   mir_b_cond_enter(&fn->b, inside, probe, slow);
-  const MirValue byte = mir_b_str_byte(&fn->b, args[0], args[1]);
+  const MirValue byte = mir_b_str_byte(&fn->b, args[0], at);
   mir_b_br_if(&fn->b, mir_b_icmp(&fn->b, MCC_LT, byte, mir_b_iconst(&fn->b, 128)), join, &byte, 1, slow, NULL, 0);
   mir_b_enter(&fn->b, slow);
   const MirValue other = call_native(fn, name, wanted, count, ret, result_slot);

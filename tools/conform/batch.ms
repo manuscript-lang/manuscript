@@ -24,7 +24,7 @@ import (
 )
 
 // The most fixtures one `ms test` builds.
-size := 12
+size UInt := 12
 // Modules whose tests depend on the process, the clock or the network and so keep a
 // process of their own.
 solitary := ["@std/os/", "@std/net/", "@std/process", "@std/time", "@std/concurrency/"]
@@ -83,14 +83,14 @@ fn batchable(fx Fixture) Bool {
 }
 
 // `test` with its `index` replaced.
-fn reindexed(one JsonValue, index Int) JsonValue {
+fn reindexed(one JsonValue, index UInt) JsonValue {
 	match one {
 		ObjectValue(fields) => {
 			var out = Map[String, JsonValue]()
 
 			for field in fields.entries() {
 				if field.key == "index" {
-					out.add("index", number(index))
+					out.add("index", number(index.to_int() or 0))
 				} else {
 					out.add(field.key.clone(), field.value.clone())
 				}
@@ -123,9 +123,10 @@ fn slice(report JsonValue, entry String) JsonValue? {
 	)
 
 	var summary = Map[String, JsonValue]()
-	summary.add("available", number(picked.length()))
-	summary.add("selected", number(picked.length()))
-	summary.add("passed", number(picked.length()))
+	total := picked.length().to_int() or 0
+	summary.add("available", number(total))
+	summary.add("selected", number(total))
+	summary.add("passed", number(total))
 	summary.add("failed", number(0))
 	summary.add("skipped", number(0))
 	summary.add("not_run", number(0))
@@ -216,7 +217,7 @@ export fn proven(ms String, chunk List[Fixture], build_type String) List[String]
 	var ids = List[String]()
 
 	for entry in directories.entries() {
-		var at = 0
+		var at UInt = 0
 
 		while at < entry.value.length() {
 			end := (at + size).min(entry.value.length())

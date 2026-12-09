@@ -10,7 +10,7 @@ fn normalize(form NormalizationForm, text String) String! {
 	return form.normalize(text)
 }
 
-fn call[T](operation fn(String, Int?) T, text String) T {
+fn call[T](operation fn(String, UInt?) T, text String) T {
 	return operation(text, null)
 }
 
@@ -49,7 +49,6 @@ test "typed normalization keeps UTF-8 byte budgets and domain errors" {
 	expect_equal(
 		form.normalize("x", 0).err(), Error("limit exceeded", kind: "EOVERFLOW")
 	)?
-	expect_equal(form.normalize("", -1).err(), Error("invalid input", kind: "EINVAL"))?
 	expect_equal("x".normalize("nfc").err(), Error("invalid input", kind: "EINVAL"))?
 }
 // expect-exit: 0

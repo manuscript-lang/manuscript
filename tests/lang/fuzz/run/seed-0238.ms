@@ -24,7 +24,7 @@ fn fib(n Int) Int {
 	return a
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -42,12 +42,7 @@ export fn main() Int {
 	say(f"b3 = {b3}")
 
 	b4 := (
-		(
-			"gamma".replace("quote\"d", "hello world") != (
-				f"{(i1 * (-16))}:"
-				+ ""
-			)
-		)
+		("gamma".replace("quote\"d", "hello world") != (f"{(i1 * (-16))}:" + ""))
 		and "alpha".is_empty()
 	)
 	say(f"b4 = {b4}")
@@ -101,4 +96,4 @@ export fn main() Int {
 // expect-stdout: gcd(4156, 450) = 2
 // expect-stdout: i13 = 0
 // expect-stderr: remainder by zero; right must be nonzero, found 0
-// expect-stderr:   at seed-0238.ms:85 in main
+// expect-stderr:   at seed-0238.ms:80 in main

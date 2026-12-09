@@ -25,7 +25,7 @@ export fn main() Int {
 	i5 := ((-(i2 * i2)) + i2)
 	say(f"i5 = {i5}")
 
-	s6 := (f"{l4.length()}:" + "alpha".trim().lower())
+	s6 := (f"{(l4.length().to_int() or 0)}:" + "alpha".trim().lower())
 	say(f"s6 = [{s6}]")
 
 	b7 := ("日本語" == s6)

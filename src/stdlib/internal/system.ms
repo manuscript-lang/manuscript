@@ -104,9 +104,9 @@ fn query_uv_text(homedir Bool) String! {
 	var rc = fill_uv_text(homedir, buf, sz)
 
 	if rc < 0 and msstd_uv_is_err(rc, "ENOBUFS") {
-		need := sz.to_int() or 2048
+		need := sz
 		buf = c_memory[UInt8](need)?
-		sz = need.to_uint64() or 2048
+		sz = need
 		rc = fill_uv_text(homedir, buf, sz)
 	}
 
@@ -138,7 +138,7 @@ export fn msstd_system_metrics() MetricsSnapshot! {
 
 export fn msstd_system_network_interfaces() List[NetworkInterface]! {
 	var items = msstd_system_network_interfaces_raw()?
-	var i = 1
+	var i UInt = 1
 
 	while i < items.length() {
 		var j = i
