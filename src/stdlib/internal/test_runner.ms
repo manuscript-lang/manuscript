@@ -231,24 +231,26 @@ fn report(results String, index Int, started Instant, outcome Void!) Void {
 	nanos := monotonic().difference(started).nanos
 
 	if not outcome.is_error() {
-		line(results, index, "pass", nanos, "", "")
+		line(results, f"{index} pass {nanos}", "", "")
 		return
 	}
 
 	cause := outcome.err()
 
 	if cause.kind == "ESKIP" {
-		line(results, index, "skip", nanos, cause.message, "")
+		line(results, f"{index} skip {nanos}", cause.message, "")
 		return
 	}
 
-	line(results, index, "fail", nanos, cause.message, cause.details.get_or("site", ""))
+	line(
+		results, f"{index} fail {nanos}", cause.message,
+		cause.details.get_or("site", "")
+	)
 }
 
-fn line(
-	results String, index Int, status String, nanos Int, message, site String
-) Void {
-	record(results, f"\u{1}MSTEST {index} {status} {nanos}\u{1}{message}\u{1}{site}\n")
+// Records one result line: `head` is `<index> <status> <nanos>`.
+fn line(results, head, message, site String) Void {
+	record(results, f"\u{1}MSTEST {head}\u{1}{message}\u{1}{site}\n")
 }
 
 // Records `text` as the output of `key` (a test index, or `f` and a file number).
