@@ -376,15 +376,42 @@ static void prk_deliver(MsSched *sched, int fd, uint32_t bits) {
   }
 }
 
-void ms_park_poll(MsSched *sched, int64_t timeout_ns) {
+typedef struct PrkPoll {
+  MsSched *sched;
+  int64_t timeout_ns;
+} PrkPoll;
+
+static void prk_poll_here(void *argument) {
+  const PrkPoll *const poll = argument;
+  MsSched *const sched = poll->sched;
   MsPollReady ready[PRK_READY_BATCH];
-  const long count = sched->poll.wait(timeout_ns, ready, MS_COUNT_OF(ready));
+  const long count = sched->poll.wait(poll->timeout_ns, ready, MS_COUNT_OF(ready));
   ms_watch_turn();
   for (long i = 0; i < count; i++) {
     if (ready[i].fd < sched->fd_queues.len) {
       prk_deliver(sched, (int)ready[i].fd, ready[i].bits);
     }
   }
+}
+
+/* The poll (libuv's included, about 16 KiB of frames) runs on the scheduler's own slot, not on the parking task's
+ * stack: otherwise every parked task keeps a page the poll dirtied far below its own frames. The poll switches no
+ * task and runs no generated code, so the slot needs no published header. */
+void ms_park_poll(MsSched *sched, int64_t timeout_ns) {
+  PrkPoll poll = {.sched = sched, .timeout_ns = timeout_ns};
+  if (sched->current == NULL) {
+    prk_poll_here(&poll);
+    return;
+  }
+  if (sched->poll_stack == NULL) {
+    uint8_t *slot = NULL;
+    if (!ms_stacks_acquire(&sched->stacks, MS_STACK_SLOT, &slot) || !ms_stack_commit_top(slot, MS_STACK_SLOT)) {
+      sched->hooks.fault(MS_FAULT_KIND_OUT_OF_MEMORY, "out of memory: cannot map the scheduler's poll stack");
+      return;
+    }
+    sched->poll_stack = slot;
+  }
+  ms_ctx_run_on_slot(sched->poll_stack, prk_poll_here, &poll);
 }
 
 /* ---- idle path & mail ---- */

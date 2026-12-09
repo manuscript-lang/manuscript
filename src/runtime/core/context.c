@@ -430,6 +430,17 @@ MsTaskStatus ms_task_grow(void (*shim)(void *), void *block) {
   return MS_TASK_OK;
 }
 
+void ms_ctx_run_on_slot(uint8_t *base, void (*function)(void *), void *argument) {
+  uintptr_t teb[2 * MS_CTX_TEB_WORDS] = {0};
+  const uintptr_t top = ms_stack_top(base, MS_STACK_SLOT);
+  teb[0] = top;
+  teb[1] = top - MS_STACK_INITIAL_COMMIT;
+  teb[2] = (uintptr_t)base;
+  ms_ctx_teb_stack(&teb[MS_CTX_TEB_WORDS]);
+  uintptr_t left_at = 0;
+  ms_ctx_call_on_stack(top, function, argument, &left_at, teb);
+}
+
 typedef struct StackCall {
   void (*fn)(void *);
   void *arg;
