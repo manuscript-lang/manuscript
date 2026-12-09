@@ -11,7 +11,7 @@ typedef struct SwapCand { const MsExpr *expr; uint32_t key; uint8_t state; } Swa
 MS_LIST_DEFINE(SwapCandList, swap_cand_list, SwapCand)
 
 typedef struct SeenModule { uint8_t *uses; uint64_t *taken; size_t count; } SeenModule;
-typedef struct MsUsesSeen { unsigned runs; SeenModule *modules; size_t count; } MsUsesSeen;
+typedef struct MsUsesSeen { SeenModule *modules; size_t count; } MsUsesSeen;
 
 typedef struct Uses {
   const MsUsesSeen *seen; /* the run before, or NULL when every callable is marked */
@@ -277,6 +277,12 @@ static bool hands_payload_on(const Uses *pass, const MsStmt *stmt) {
          last_use_outside_loops(pass, pass->params, pass->body, stmt, cond);
 }
 
+static bool hands_whole_value(const Uses *pass, const MsStmt *stmt) {
+  return stmt->u.bind.pattern->kind == MS_P_TYPE && ms_own_is_name(stmt->u.bind.value) &&
+         (!stmt->u.bind.is_mutable ||
+          ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, stmt->u.bind.value->id)));
+}
+
 static void visit_stmt(void *ctx, const MsStmt *stmt) {
   Uses *pass = ctx;
   if (stmt->kind == MS_S_RETURN) {
@@ -288,9 +294,7 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
                                             : (stmt->u.bind.value->kind == MS_E_MEMBER
                                                    ? stmt->u.bind.value
                                                    : bound_local_source(pass, stmt->u.bind.value)));
-  } else if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_TYPE && ms_own_is_name(stmt->u.bind.value) &&
-             (!stmt->u.bind.is_mutable ||
-              ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, stmt->u.bind.value->id)))) {
+  } else if (stmt->kind == MS_S_BIND && hands_whole_value(pass, stmt)) {
     mark_move(pass, stmt->u.bind.value);
   } else if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME &&
              (stmt->u.bind.value->kind == MS_E_MATCH ||
@@ -321,8 +325,8 @@ static void collect_views(void *ctx, const MsStmt *stmt) {
       ms_own_is_name(stmt->u.bind.value->u.bin.left) && !owns_place(pass, stmt->u.bind.value->u.bin.left)) {
     ms_walk_pattern(stmt->u.bind.pattern, add_view_name, pass);
   }
-  const bool handed = stmt->kind == MS_S_BIND && ms_own_is_name(stmt->u.bind.value) &&
-                      ms_facts_use(pass->facts, stmt->u.bind.value->id) == MS_USE_MOVE;
+  const bool handed = stmt->kind == MS_S_BIND && hands_whole_value(pass, stmt) && place_root(pass, stmt->u.bind.value) &&
+                      !is_view(pass, stmt->u.bind.value) && !ms_own_is_copy_expr(pass->classes, pass->facts, stmt->u.bind.value);
   if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind != MS_P_NAME && !handed &&
       (stmt->u.bind.value->kind == MS_E_NAME || stmt->u.bind.value->kind == MS_E_MEMBER)) {
     ms_walk_pattern(stmt->u.bind.pattern, add_view_name, pass);
@@ -607,10 +611,8 @@ static void uses_seen_free(MsUsesSeen *seen) {
 }
 
 static MsUsesSeen *take_seen(MsCheckProgram *program, MsUsesSeen *old) {
-  const unsigned runs = old == NULL ? 1 : old->runs + 1;
   uses_seen_free(old);
   MsUsesSeen *seen = ms_alloc_zeroed(sizeof *seen);
-  seen->runs = runs;
   seen->count = program->modules.len;
   seen->modules = ms_alloc_zeroed((seen->count + 1) * sizeof *seen->modules);
   for (size_t m = 0; m < seen->count; m++) {
@@ -742,19 +744,15 @@ static void report_taken_callable(void *ctx, const MsOwnCallable *c) {
 
 /* ---- public entry points ---- */
 
-/* The snapshot a rerun may skip clean callables against, or NULL for a full run. A destructuring bind reads its
- * value's mark from the run before (collect_views), so marks settle only after two full runs. */
-static const MsUsesSeen *settled(const MsUsesSeen *seen) { return seen->runs >= 2 ? seen : NULL; }
-
 void ms_own_uses_infer(MsCheckProgram *program, MsClassifier *classes) {
   run_uses(program, classes, false, NULL);
   MsUsesSeen *seen = take_seen(program, NULL);
   while (run_taken(program)) {
-    run_uses(program, classes, false, settled(seen));
+    run_uses(program, classes, false, seen);
     seen = take_seen(program, seen);
   }
   ms_own_escapes(program);
-  run_uses(program, classes, false, settled(seen));
+  run_uses(program, classes, false, seen);
   uses_seen_free(seen);
 }
 
