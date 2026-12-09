@@ -217,6 +217,7 @@ static void reach_node(Reach *reach, uint32_t module, uint32_t node) {
 }
 
 static void reach_target(void *ctx, uint32_t module, uint32_t node) { reach_node(ctx, module, node); }
+static void reach_method(void *ctx, const MsMethodEntry *entry) { reach_node(ctx, entry->module, entry->source->id); }
 
 static void reach_type(Reach *reach, MsTy ty) {
   MsCheckProgram *program = reach->program;
@@ -232,7 +233,7 @@ static void reach_type(Reach *reach, MsTy ty) {
   if (ms_ty_kind(&program->types, ty) != MS_TY_VARIABLE) {
     const uint32_t head = ms_check_method_head(program, ty);
     for (size_t hook = 0; hook < reach->hook_count; hook++) {
-      ms_check_head_methods(program, reach->hooks[hook], head, !reach->any_done, reach_target, reach);
+      ms_check_head_methods(program, reach->hooks[hook], head, !reach->any_done, reach_method, reach);
     }
     reach->any_done = true;
   }

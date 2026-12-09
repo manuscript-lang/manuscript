@@ -390,7 +390,7 @@ uint32_t ms_check_method_head(const MsCheckProgram *program, MsTy ty) {
   return 1u | (uint32_t)row->kind << 8 | (uint32_t)row->builtin << 16;
 }
 
-void ms_check_head_methods(const MsCheckProgram *program, MsName name, uint32_t head, bool any_head, MsTargetFn visit, void *ctx) {
+void ms_check_head_methods(const MsCheckProgram *program, MsName name, uint32_t head, bool any_head, MsMethodFn visit, void *ctx) {
   const MsMethodKeyList *list = &program->method_index.by_head;
   const uint64_t own = (uint64_t)name << 32 | head, any = (uint64_t)name << 32 | MS_METHOD_HEAD_ANY;
   size_t at = head != MS_METHOD_HEAD_ANY ? ms_method_key_lower_bound(list, own) : list->len;
@@ -401,7 +401,7 @@ void ms_check_head_methods(const MsCheckProgram *program, MsName name, uint32_t 
     if (!take_own && !take_any) return;
     const bool first = take_own && (!take_any || list->ptr[at].entry < list->ptr[open].entry);
     const MsMethodEntry *entry = &program->methods.ptr[list->ptr[first ? at++ : open++].entry];
-    if (entry->source != NULL) visit(ctx, entry->module, entry->source->id);
+    if (entry->source != NULL) visit(ctx, entry);
   }
 }
 

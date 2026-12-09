@@ -19,9 +19,15 @@ static const MsDef *contract_def(const MsCheckProgram *program, MsTy ty) {
   return row->kind == MS_TY_CONTRACT && row->def != 0 ? ms_defs_get(&program->defs, row->def) : NULL;
 }
 
+typedef struct TargetVisit { MsTargetFn visit; void *ctx; } TargetVisit;
+static void visit_target(void *ctx, const MsMethodEntry *entry) {
+  const TargetVisit *target = ctx;
+  target->visit(target->ctx, entry->module, entry->source->id);
+}
+
 void ms_check_method_targets(const MsCheckProgram *program, MsTy ty, MsName name, MsTargetFn visit, void *ctx) {
   if (ty == MS_TY_NONE || ms_ty_kind(&program->types, ty) == MS_TY_VARIABLE) return;
-  ms_check_head_methods(program, name, ms_check_method_head(program, ty), true, visit, ctx);
+  ms_check_head_methods(program, name, ms_check_method_head(program, ty), true, visit_target, &(TargetVisit){visit, ctx});
 }
 
 static void implementors(const MsCheckProgram *program, const MsDef *contract, MsTy concrete, MsTargetFn visit, void *ctx) {

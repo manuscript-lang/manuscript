@@ -36,35 +36,41 @@ static void interpolated_number(Scan *scan, const MsExpr *text) {
 }
 
 /* Whether `ty` is a closeable type with a zero-argument `flush` or `commit` method returning a Result. */
+/* Which of a resource's own methods a scan has seen: a consuming `close`, and `flush` or else `commit`. */
+typedef struct Closing { const MsCheckProgram *program; bool has_close; const char *flush_name; } Closing;
+
+static void note_closing(void *ctx, const MsMethodEntry *entry) {
+  Closing *closing = ctx;
+  const MsTyTable *types = &closing->program->types;
+  if (entry->ty == MS_TY_NONE || ms_ty_kind(types, entry->ty) != MS_TY_FUNCTION || ms_ty_param_count(types, entry->ty) != 0 ||
+      !ms_ty_is(types, ms_ty_result(types, entry->ty), MS_BUILTIN_Result)) {
+    return;
+  }
+  const MsSpan name = ms_names_span(closing->program->names, entry->name);
+  if (entry->source->consuming && ms_span_is_text(name, "close")) {
+    closing->has_close = true;
+  } else if (ms_span_is_text(name, "flush")) {
+    closing->flush_name = "flush";
+  } else if (ms_span_is_text(name, "commit") && closing->flush_name == NULL) {
+    closing->flush_name = "commit";
+  }
+}
+
+/* The method a resource type must have called before its scope closes it, or NULL. */
 static const char *unflushed_method(const MsCheckProgram *program, MsTy ty) {
-  const MsDef *def = ms_check_def_of(program, ty);
-  if (def == NULL) {
+  if (ms_check_def_of(program, ty) == NULL) {
     return NULL;
   }
-  bool has_close = false;
-  const char *flush_name = NULL;
-  const MsTyTable *types = &program->types;
-  for (size_t i = 0; i < program->methods.len; i++) {
-    const MsMethodEntry *entry = &program->methods.ptr[i];
-    const MsDef *rdef = ms_check_def_of(program, entry->receiver);
-    if (rdef == NULL || rdef->symbol != def->symbol || entry->ty == MS_TY_NONE ||
-        ms_ty_kind(types, entry->ty) != MS_TY_FUNCTION || ms_ty_param_count(types, entry->ty) != 0) {
-      continue;
-    }
-    const MsTy ret = ms_ty_result(types, entry->ty);
-    if (!ms_ty_is(types, ret, MS_BUILTIN_Result)) {
-      continue;
-    }
-    const MsSpan name = ms_names_span(program->names, entry->name);
-    if (entry->source != NULL && entry->source->consuming && ms_span_is_text(name, "close")) {
-      has_close = true;
-    } else if (ms_span_is_text(name, "flush")) {
-      flush_name = "flush";
-    } else if (ms_span_is_text(name, "commit") && flush_name == NULL) {
-      flush_name = "commit";
+  Closing closing = {.program = program};
+  const uint32_t head = ms_check_method_head(program, ty);
+  static const char *const NAMES[] = {"close", "flush", "commit"};
+  for (size_t i = 0; i < MS_COUNT_OF(NAMES); i++) {
+    MsName name = MS_NAME_EMPTY;
+    if (ms_names_find(program->names, ms_span_of_text(NAMES[i]), &name)) {
+      ms_check_head_methods(program, name, head, false, note_closing, &closing);
     }
   }
-  return has_close ? flush_name : NULL;
+  return closing.has_close ? closing.flush_name : NULL;
 }
 
 typedef struct FlushUse {
