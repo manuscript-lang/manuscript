@@ -15,7 +15,36 @@ NESTED := {"a": {1: 2}, "b": {3: 4, 5: 6}}
 LISTED := [{1: 10}, {2: 20}]
 WIDE List[Int32] := [1, 2]
 NARROW := [1, 2]
-DUP := {1: 10, 1: 20}
+DUP := {1: 10, 2: 5, 1: 20}
+BITS := [LIMIT_BITS / 3, LIMIT_BITS % 4, LIMIT_BITS & 6, LIMIT_BITS | 8, LIMIT_BITS ^ 5, 1 << 4, -16 >> 2, -16 >>> 60, ~LIMIT_BITS, 1 << 70]
+LIMIT_BITS := 13
+SPLIT := [7.0 / 2.0]
+LIMIT := 7
+COMPUTED := [LIMIT * 2 + 1, -LIMIT, 3 - 10]
+SCALED := [1.5 * 2.0, 0.5 + 0.25]
+LABELS := ["v" + "1", f"limit {LIMIT}", f"{NAMES_FIRST}-{true}"]
+NAMES_FIRST := "alpha"
+TABLE_OF_OPS := {"sum": LIMIT + 1, f"k{LIMIT}": LIMIT * LIMIT}
+
+enum Color {
+	Red
+	Green
+	Blue
+}
+
+enum Shape {
+	Dot
+	Ring(radius Int)
+}
+
+OPT_INTS List[Int?] := [1, null, LIMIT_BITS]
+OPT_TEXT List[String?] := ["a", null, "a-string-longer-than-fifteen-bytes", ""]
+OPT_LISTS List[List[Int]?] := [[1, 2], null]
+COLORS := [Color.Red, Color.Blue, Color.Green]
+COLOR_OF := {1: Color.Green, 2: Color.Red}
+SHAPES List[Shape] := [Shape.Dot, Shape.Dot]
+MAYBE_COLOR List[Color?] := [Color.Blue, null]
+BY_NAME_OPT Map[String, Int?] := {"x": 1, "none": null}
 
 fn main() Int {
 	var total = 0
@@ -28,6 +57,17 @@ fn main() Int {
 	print(f"{TABLES.get("odds") or []} {BY_KEY.length()} {DUP.get(1) or 0}\n")
 
 	print(f"{NESTED.get("b") or {}} {LISTED[1].get(2) or 0} {WIDE[1]} {NARROW[1]}\n")
+
+	print(f"{COMPUTED} {SCALED} {LABELS} {TABLE_OF_OPS.get("k7") or 0} {TABLE_OF_OPS.get("sum") or 0}\n")
+
+	var shift = 4
+	var rt = [LIMIT_BITS / 3, LIMIT_BITS % 4, LIMIT_BITS & 6, LIMIT_BITS | 8, LIMIT_BITS ^ 5, 1 << shift, -16 >> 2, -16 >>> (shift + 56), ~LIMIT_BITS, 1 << (shift + 66)]
+	print(f"{BITS == rt} {BITS} {SPLIT} {DUP.length()} {DUP.keys()}\n")
+
+	print(f"{OPT_INTS} {OPT_TEXT} {OPT_LISTS} {COLORS} {COLOR_OF.get(1) or Color.Red} {SHAPES.length()} {MAYBE_COLOR} {BY_NAME_OPT.get("none")}\n")
+	var rt_ints List[Int?] = [1, null, LIMIT_BITS]
+	var rt_text List[String?] = ["a", null, "a-string-longer-than-fifteen-bytes", ""]
+	print(f"{OPT_INTS == rt_ints} {OPT_TEXT == rt_text} {COLORS == [Color.Red, Color.Blue, Color.Green]}\n")
 
 	var names = NAMES.clone()
 	names.append("e")
