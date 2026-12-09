@@ -71,7 +71,7 @@ fn route(request HttpRequest) HttpResponse {
 }
 
 fn try_append(var fields HttpHeaders, name, value String) Void {
-	_ignored := fields.append(name, value)
+	void fields.append(name, value)
 }
 
 test "fetch returns a buffered text response" {

@@ -813,7 +813,7 @@ fn check_lambda(
 		)
 		cex := cx.hir.push_extra(cap_gets.length().to_uint32() or 0)
 		cap_extra_start = cx.hir.extra.length()
-		for g in cap_gets { _p := cx.hir.push_extra(g) }
+		for g in cap_gets { void cx.hir.push_extra(g) }
 		env_init = cx.hir.add_node(HK_STRUCT_INIT, env_ty, env_sid, cex, span.clone())
 	}
 
@@ -870,7 +870,7 @@ fn check_lambda(
 	var lam_pvars = [true]
 	var lam_pmodes List[UInt32] = [0]
 	var lam_pdefs = [HIR_NONE]
-	_eid := cx.declare_temp("__env", env_ty, true)
+	void cx.declare_temp("__env", env_ty, true)
 
 	for k in 0..pcount {
 		lam_pnames.append(pnames[k].clone())
@@ -930,7 +930,7 @@ fn check_lambda(
 
 			bex := cx.hir.extra.length().to_uint32() or 0
 			for st in prelude {
-				_p := cx.hir.push_extra(st)
+				void cx.hir.push_extra(st)
 			}
 			body_hir = cx.hir.add_node(
 				HK_BLOCK, TY_VOID, bex, prelude.length().to_uint32() or 0, span.clone()
@@ -960,7 +960,7 @@ fn check_lambda(
 
 		bex := cx.hir.extra.length().to_uint32() or 0
 		for st in prelude {
-			_p := cx.hir.push_extra(st)
+			void cx.hir.push_extra(st)
 		}
 		body_hir = cx.hir.add_node(
 			HK_BLOCK, TY_VOID, bex, prelude.length().to_uint32() or 0, span.clone()
@@ -1018,7 +1018,7 @@ fn check_lambda(
 
 		bex := cx.hir.extra.length().to_uint32() or 0
 		for st in prelude {
-			_p := cx.hir.push_extra(st)
+			void cx.hir.push_extra(st)
 		}
 		body_hir = cx.hir.add_node(
 			HK_BLOCK, TY_VOID, bex, prelude.length().to_uint32() or 0, span.clone()
@@ -1208,7 +1208,7 @@ fn check_nested_fn_decl(var cx Checker, ast Ast, node UInt32, move span Span) UI
 
 	for k in 0..cap_lids.length() {
 		gn := cx.hir.add_node(HK_LOCAL_GET, cap_types[k], cap_lids[k], 0, span.clone())
-		_ea := cx.hir.push_extra(gn)
+		void cx.hir.push_extra(gn)
 	}
 
 	env_init := cx.hir.add_node(HK_STRUCT_INIT, env_ty, env_sid, eex, span.clone())
@@ -1248,7 +1248,7 @@ fn check_nested_fn_decl(var cx Checker, ast Ast, node UInt32, move span Span) UI
 	var lam_pvars = [true]
 	var lam_pmodes List[UInt32] = [0]
 	var lam_pdefs = [HIR_NONE]
-	_eid := cx.declare_temp("__env", env_ty, true)
+	void cx.declare_temp("__env", env_ty, true)
 
 	for k in 0..pcount {
 		lam_pnames.append(pnames[k].clone())
@@ -1256,8 +1256,7 @@ fn check_nested_fn_decl(var cx Checker, ast Ast, node UInt32, move span Span) UI
 		lam_pvars.append(pvars[k])
 		lam_pmodes.append(pmodes[k])
 		lam_pdefs.append(HIR_NONE)
-
-		_pid := cx.declare_local(pnames[k].clone(), ptypes[k], pvars[k])
+		void cx.declare_local(pnames[k].clone(), ptypes[k], pvars[k])
 	}
 
 	var pre_stmts = List[UInt32]()
@@ -1283,7 +1282,7 @@ fn check_nested_fn_decl(var cx Checker, ast Ast, node UInt32, move span Span) UI
 
 			bex := cx.hir.extra.length().to_uint32() or 0
 			for st in pre_stmts {
-				_p := cx.hir.push_extra(st)
+				void cx.hir.push_extra(st)
 			}
 			body_hir = cx.hir.add_node(
 				HK_BLOCK, TY_VOID, bex, pre_stmts.length().to_uint32() or 0,
@@ -1303,7 +1302,7 @@ fn check_nested_fn_decl(var cx Checker, ast Ast, node UInt32, move span Span) UI
 		pre_stmts.append(ret_s)
 
 		bex := cx.hir.extra.length().to_uint32() or 0
-		for st in pre_stmts { _p := cx.hir.push_extra(st) }
+		for st in pre_stmts { void cx.hir.push_extra(st) }
 		body_hir = cx.hir.add_node(
 			HK_BLOCK, TY_VOID, bex, pre_stmts.length().to_uint32() or 0, span.clone()
 		)
@@ -1736,7 +1735,7 @@ fn try_bound_method(
 					target
 				}
 				eex := cx.hir.push_extra(1)
-				_ea := cx.hir.push_extra(kept)
+				void cx.hir.push_extra(kept)
 				env_init = cx.hir.add_node(
 					HK_STRUCT_INIT, env_ty, env_sid, eex, span.clone()
 				)
@@ -1815,10 +1814,10 @@ fn try_bound_method(
 				}
 
 				hir_ex := cx.hir.push_extra(midx)
-				_f := cx.hir.push_extra(fid)
-				_ac := cx.hir.push_extra((call_args.length() - 1).to_uint32() or 0)
+				void cx.hir.push_extra(fid)
+				void cx.hir.push_extra((call_args.length() - 1).to_uint32() or 0)
 				for ci in 1..call_args.length() {
-					_p := cx.hir.push_extra(call_args[ci])
+					void cx.hir.push_extra(call_args[ci])
 				}
 				call_h = cx.hir.add_node(
 					HK_IFACE_CALL, mf.ret_type, self_v, hir_ex, span.clone()
@@ -1826,7 +1825,7 @@ fn try_bound_method(
 			} else {
 				cex := cx.hir.push_extra(call_args.length().to_uint32() or 0)
 				for ca in call_args {
-					_p := cx.hir.push_extra(ca)
+					void cx.hir.push_extra(ca)
 				}
 				cx.note_status_call(fid)
 				cx.pending_funcs.append(fid)
@@ -2020,7 +2019,7 @@ fn try_bound_method(
 		}
 
 		eex := cx.hir.push_extra(1)
-		_ea := cx.hir.push_extra(env_val)
+		void cx.hir.push_extra(env_val)
 		env_init = cx.hir.add_node(HK_STRUCT_INIT, env_ty, env_sid, eex, span.clone())
 	}
 
@@ -2058,7 +2057,8 @@ fn try_bound_method(
 	var wpvars = [true]
 	var wpmodes List[UInt32] = [0]
 	var wpdefs = [HIR_NONE]
-	_eid := cx.declare_temp("__env", env_ty, true)
+	void cx.declare_temp("__env", env_ty, true)
+
 	var b_args = List[UInt32]()
 	b_pnames := bound_builtin_param_names(tty, fname)
 
@@ -2269,7 +2269,7 @@ fn emit_indirect_call(
 	}
 
 	hir_ex := cx.hir.push_extra(args.length().to_uint32() or 0)
-	for a in args { _p := cx.hir.push_extra(a) }
+	for a in args { void cx.hir.push_extra(a) }
 	return cx.hir.add_node(HK_INDIRECT_CALL, ret_ty, callee_h, hir_ex, span)
 }
 
@@ -2879,8 +2879,7 @@ export fn instantiate_struct(
 				if cx.hir.tags[ni] == HK_LOCAL_GET { val = HIR_NONE }
 			}
 			fdefs.append(val)
-
-			_lid := cx.declare_local(fname, ft, true)
+			void cx.declare_local(fname, ft, true)
 		}
 
 		cx.locals = saved_locals
@@ -3681,7 +3680,7 @@ fn set_from_list(var cx Checker, ast Ast, arg, elem UInt32, move span Span) UInt
 	cx.note_status_call(inst)
 
 	cex := cx.hir.push_extra(1)
-	_a := cx.hir.push_extra(list_h)
+	void cx.hir.push_extra(list_h)
 	return cx.hir.add_node(
 		HK_CALL, cx.hir.funcs[inst.to_int()].ret_type, inst, cex, span
 	)
@@ -5035,7 +5034,7 @@ export fn check_block(
 
 	hir_ex := cx.hir.extra.length().to_uint32() or 0
 	for s in stmts {
-		_p := cx.hir.push_extra(s)
+		void cx.hir.push_extra(s)
 	}
 	return cx.hir.add_node(
 		HK_BLOCK, TY_VOID, hir_ex, stmts.length().to_uint32() or 0,
@@ -5210,7 +5209,8 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 							)
 							or_rhs_h := check_expr(cx, ast, or_rhs)
 							iex := cx.hir.push_extra(or_rhs_h)
-							_ie := cx.hir.push_extra(HIR_NONE)
+							void cx.hir.push_extra(HIR_NONE)
+
 							chk := cx.hir.add_node(
 								HK_IF, TY_VOID, miss, iex, span.clone()
 							)
@@ -5263,7 +5263,8 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 							)
 							or_rhs_h := check_expr(cx, ast, or_rhs)
 							iex := cx.hir.push_extra(or_rhs_h)
-							_ie := cx.hir.push_extra(HIR_NONE)
+							void cx.hir.push_extra(HIR_NONE)
+
 							chk := cx.hir.add_node(
 								HK_IF, TY_VOID, oob, iex, span.clone()
 							)
@@ -5553,7 +5554,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 					}
 					rhs := coerce_expr(cx, raw_rhs, ety, span.clone())
 					ex := cx.hir.push_extra(idx_h)
-					_r := cx.hir.push_extra(rhs)
+					void cx.hir.push_extra(rhs)
 					return cx.hir.add_node(HK_LIST_SET, TY_VOID, base_ptr, ex, span)
 				}
 
@@ -5574,7 +5575,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 					)
 					vh := coerce_expr(cx, raw_rhs, vt, span.clone())
 					ex := cx.hir.push_extra(kh)
-					_r := cx.hir.push_extra(vh)
+					void cx.hir.push_extra(vh)
 					return cx.hir.add_node(HK_MAP_SET, TY_VOID, base_ptr, ex, span)
 				}
 
@@ -5614,9 +5615,10 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 							HK_LOCAL_GET, vt, v_tid, 0, span.clone()
 						)
 						cex := cx.hir.push_extra(3)
-						_a0 := cx.hir.push_extra(base_ptr)
-						_a1 := cx.hir.push_extra(kh)
-						_a2 := cx.hir.push_extra(v_get)
+						void cx.hir.push_extra(base_ptr)
+						void cx.hir.push_extra(kh)
+						void cx.hir.push_extra(v_get)
+
 						call_n := cx.hir.add_node(
 							HK_CALL, cx.hir.funcs[set_fid.to_int()].ret_type, set_fid,
 							cex, span.clone()
@@ -5721,8 +5723,8 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			cx.locals = saved_locals
 
 			fex := cx.hir.push_extra(start_h)
-			_e1 := cx.hir.push_extra(end_h)
-			_e2 := cx.hir.push_extra(body_h)
+			void cx.hir.push_extra(end_h)
+			void cx.hir.push_extra(body_h)
 			return cx.hir.add_node(HK_FOR_RANGE, TY_VOID, vid, fex, span)
 		}
 
@@ -5739,7 +5741,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			cx.locals = saved_locals
 
 			fex := cx.hir.push_extra(iter_h)
-			_b := cx.hir.push_extra(body_h)
+			void cx.hir.push_extra(body_h)
 			return cx.hir.add_node(HK_FOR_LIST, TY_VOID, vid, fex, span)
 		}
 
@@ -5756,7 +5758,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			cx.locals = saved_locals
 
 			fex := cx.hir.push_extra(entries_h)
-			_b := cx.hir.push_extra(body_h)
+			void cx.hir.push_extra(body_h)
 			return cx.hir.add_node(HK_FOR_LIST, TY_VOID, vid, fex, span)
 		}
 
@@ -5772,7 +5774,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			cx.locals = saved_locals
 
 			fex := cx.hir.push_extra(members)
-			_b := cx.hir.push_extra(body_h)
+			void cx.hir.push_extra(body_h)
 			return cx.hir.add_node(HK_FOR_LIST, TY_VOID, vid, fex, span)
 		}
 
@@ -5842,7 +5844,8 @@ fn bench_sink_stmt(var cx Checker, expr UInt32, move span Span) UInt32 {
 	cx.pending_funcs.append(sink)
 
 	args_ex := cx.hir.push_extra(1)
-	_arg := cx.hir.push_extra(expr)
+	void cx.hir.push_extra(expr)
+
 	call := cx.hir.add_node(HK_CALL, TY_VOID, sink, args_ex, span.clone())
 	return cx.emit_discard_close(call, span)
 }
@@ -6171,18 +6174,18 @@ fn emit_next_call(
 
 	if cx.iface_types.contains(ity) {
 		iex := cx.hir.push_extra(iface_method_index(cx, ity, fid))
-		_f := cx.hir.push_extra(fid)
-		_ac := cx.hir.push_extra(rest.length().to_uint32() or 0)
+		void cx.hir.push_extra(fid)
+		void cx.hir.push_extra(rest.length().to_uint32() or 0)
 		for a in rest {
-			_p := cx.hir.push_extra(a)
+			void cx.hir.push_extra(a)
 		}
 		return cx.hir.add_node(HK_IFACE_CALL, next_ty, recv_arg, iex, span)
 	}
 
 	cex := cx.hir.push_extra((1 + rest.length()).to_uint32() or 0)
-	_r0 := cx.hir.push_extra(recv_arg)
+	void cx.hir.push_extra(recv_arg)
 	for a in rest {
-		_p := cx.hir.push_extra(a)
+		void cx.hir.push_extra(a)
 	}
 	cx.pending_funcs.append(fid)
 	return cx.hir.add_node(HK_CALL, next_ty, fid, cex, span)
@@ -6291,7 +6294,8 @@ fn check_for_iterator(
 	ended := cx.hir.add_node(HK_NOT, TY_BOOL, present, 0, span.clone())
 	brk := cx.hir.add_node(HK_BREAK, TY_VOID, 0, 0, span.clone())
 	bex := cx.hir.push_extra(brk)
-	_be := cx.hir.push_extra(HIR_NONE)
+	void cx.hir.push_extra(HIR_NONE)
+
 	leave := cx.hir.add_node(HK_IF, TY_VOID, ended, bex, span.clone())
 	r_get2 := cx.hir.add_node(HK_LOCAL_GET, opt_ty, r_id, 0, span.clone())
 	item := cx.hir.add_node(HK_NULLABLE_UNWRAP, vty, r_get2, 0, span.clone())
@@ -6444,8 +6448,8 @@ fn check_if_expr(
 		var then_stmts = [b_def, then_body]
 
 		if entry.valid {
-			_pw := cx.writebacks.pop()
-			_pl := cx.writeback_loops.pop()
+			void cx.writebacks.pop()
+			void cx.writeback_loops.pop()
 			then_stmts.append(wb)
 		} else if not hir_ends_early(cx, then_body) {
 			var fi = b_frame.length() - 1
@@ -6459,7 +6463,7 @@ fn check_if_expr(
 
 		tex := cx.hir.push_extra(then_stmts[0])
 		for ts_i in 1..then_stmts.length() {
-			_tb := cx.hir.push_extra(then_stmts[ts_i])
+			void cx.hir.push_extra(then_stmts[ts_i])
 		}
 
 		then_hir := cx.hir.add_node(
@@ -6475,18 +6479,19 @@ fn check_if_expr(
 		}
 
 		iex := cx.hir.push_extra(then_hir)
-		_ie := cx.hir.push_extra(else_hir)
+		void cx.hir.push_extra(else_hir)
+
 		if_h := cx.hir.add_node(HK_IF, TY_VOID, cond_h, iex, span.clone())
 
 		if entry.valid {
 			kex := cx.hir.push_extra(entry.key_def)
-			_kt := cx.hir.push_extra(def_tmp)
-			_ki := cx.hir.push_extra(if_h)
+			void cx.hir.push_extra(def_tmp)
+			void cx.hir.push_extra(if_h)
 			return cx.hir.add_node(HK_BLOCK, TY_VOID, kex, 3, span)
 		}
 
 		bex := cx.hir.push_extra(def_tmp)
-		_bi := cx.hir.push_extra(if_h)
+		void cx.hir.push_extra(if_h)
 		return cx.hir.add_node(HK_BLOCK, TY_VOID, bex, 2, span)
 	}
 
@@ -6529,7 +6534,8 @@ fn check_if_expr(
 	}
 
 	hir_ex := cx.hir.push_extra(then_hir)
-	_e := cx.hir.push_extra(else_hir)
+	void cx.hir.push_extra(else_hir)
+
 	var res_ty = infer_if_ty(cx.hir, then_hir, else_hir)
 
 	if res_ty == TY_VOID and else_hir != HIR_NONE {
@@ -6606,10 +6612,10 @@ fn check_declared_method_call(
 		}
 
 		hir_ex := cx.hir.push_extra(midx)
-		_f := cx.hir.push_extra(fid)
-		_ac := cx.hir.push_extra(rest.length().to_uint32() or 0)
+		void cx.hir.push_extra(fid)
+		void cx.hir.push_extra(rest.length().to_uint32() or 0)
 		for a in rest {
-			_p := cx.hir.push_extra(a)
+			void cx.hir.push_extra(a)
 		}
 
 		icall := cx.hir.add_node(
@@ -6680,9 +6686,9 @@ fn check_declared_method_call(
 
 	rest := res.args
 	hir_ex := cx.hir.push_extra((1 + rest.length()).to_uint32() or 0)
-	_r0 := cx.hir.push_extra(recv_arg)
+	void cx.hir.push_extra(recv_arg)
 	for a in rest {
-		_p := cx.hir.push_extra(a)
+		void cx.hir.push_extra(a)
 	}
 	cx.note_status_call(fid)
 
@@ -7122,7 +7128,7 @@ fn check_list_map_filter_call(
 		cx.locals = saved
 
 		hex := cx.hir.push_extra(recv_val)
-		_b := cx.hir.push_extra(body_h)
+		void cx.hir.push_extra(body_h)
 
 		if mname == "map" {
 			out_lty := cx.intern_list_ty(cx.hir.ty(body_h))
@@ -7195,7 +7201,8 @@ fn check_list_map_filter_call(
 		g_f := cx.hir.add_node(HK_LOCAL_GET, fty, fn_id, 0, span.clone())
 		g_e0 := cx.hir.add_node(HK_LOCAL_GET, ety, el_id, 0, span.clone())
 		cex := cx.hir.push_extra(1)
-		_ca := cx.hir.push_extra(g_e0)
+		void cx.hir.push_extra(g_e0)
+
 		call_v := cx.hir.add_node(HK_INDIRECT_CALL, ret_t, g_f, cex, span.clone())
 		var step_h = HIR_NONE
 
@@ -7212,7 +7219,7 @@ fn check_list_map_filter_call(
 			)
 			tb := cx.emit_block_expr(TY_VOID, [app_h], span.clone())
 			ie := cx.hir.push_extra(tb)
-			_el := cx.hir.push_extra(HIR_NONE)
+			void cx.hir.push_extra(HIR_NONE)
 			step_h = cx.hir.add_node(HK_IF, TY_VOID, call_v, ie, span.clone())
 		}
 
@@ -7355,8 +7362,8 @@ fn check_member_call(
 
 				out_lty := cx.intern_list_ty(cx.hir.ty(body_h))
 				hex := cx.hir.push_extra(st_h)
-				_e1 := cx.hir.push_extra(en_h)
-				_e2 := cx.hir.push_extra(body_h)
+				void cx.hir.push_extra(en_h)
+				void cx.hir.push_extra(body_h)
 				return cx.hir.add_node(HK_RANGE_MAP, out_lty, item_loc, hex, span)
 			}
 		}
@@ -7514,9 +7521,9 @@ fn check_member_call(
 			}
 
 			hir_ex := cx.hir.push_extra(cidx.to_uint32() or 0)
-			_ac := cx.hir.push_extra(args.length().to_uint32() or 0)
+			void cx.hir.push_extra(args.length().to_uint32() or 0)
 			for a in args {
-				_p := cx.hir.push_extra(a)
+				void cx.hir.push_extra(a)
 			}
 			return enum_case_node(cx, ety, hir_ex, span)
 		}
@@ -7566,7 +7573,7 @@ fn check_member_call(
 			cx.locals = saved
 
 			hex := cx.hir.push_extra(recv_val)
-			_p := cx.hir.push_extra(pred_h)
+			void cx.hir.push_extra(pred_h)
 			return cx.hir.add_node(
 				HK_STR_FIND_CHAR, make_nullable_ty(TY_INT), item_loc, hex, span
 			)
@@ -7911,8 +7918,7 @@ fn check_type_apply_call(
 			if cx.hir.tag(a) == HK_LOCAL_GET and cx.needs_close(cx.hir.ty(a)) {
 				cx.moved_locals[cx.hir.lhs(a)] = true
 			}
-
-			_p := cx.hir.push_extra(a)
+			void cx.hir.push_extra(a)
 		}
 
 		init_h := cx.hir.add_node(
@@ -7993,7 +7999,7 @@ fn check_type_apply_call(
 
 		hir_ex := cx.hir.push_extra(args.length().to_uint32() or 0)
 		for a in args {
-			_p := cx.hir.push_extra(a)
+			void cx.hir.push_extra(a)
 		}
 		cx.note_status_call(mono_fid)
 
@@ -8137,7 +8143,8 @@ fn check_member_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt3
 
 			if cidx >= 0 {
 				ex := cx.hir.push_extra(cidx.to_uint32() or 0)
-				_ac := cx.hir.push_extra(0)
+				void cx.hir.push_extra(0)
+
 				ety := enum_case_instance(
 					cx, eid, cidx, [], expected_instance_of(cx, eid, cx.expected_enum)
 				)
@@ -8386,7 +8393,7 @@ fn check_ident_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32
 
 			if cidx >= 0 and en.case_field_types[cidx].is_empty() {
 				eex := cx.hir.push_extra(cidx.to_uint32() or 0)
-				_ac := cx.hir.push_extra(0)
+				void cx.hir.push_extra(0)
 				return cx.hir.add_node(HK_ENUM_INIT, TY_ENUM_BASE + eid, eid, eex, span)
 			}
 		}
@@ -8445,7 +8452,7 @@ fn check_list_lit(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 
 	lty := cx.intern_list_ty(ety)
 	hir_ex := cx.hir.push_extra(elems.length().to_uint32() or 0)
-	for e in elems { _p := cx.hir.push_extra(e) }
+	for e in elems { void cx.hir.push_extra(e) }
 	return cx.hir.add_node(HK_LIST_LIT, lty, hir_ex, 0, span)
 }
 
@@ -9191,7 +9198,7 @@ fn check_match_arms(
 				if discard_value or bty == TY_VOID or bty == TY_NEVER {
 					cex := cx.hir.push_extra(body_hir)
 					for cs in arm_closes {
-						_p := cx.hir.push_extra(cs)
+						void cx.hir.push_extra(cs)
 					}
 					body_hir = cx.hir.add_node(
 						HK_BLOCK, TY_VOID, cex,
@@ -9213,10 +9220,9 @@ fn check_match_arms(
 					)
 					cex := cx.hir.push_extra(vdef)
 					for cs in arm_closes {
-						_p := cx.hir.push_extra(cs)
+						void cx.hir.push_extra(cs)
 					}
-
-					_pv := cx.hir.push_extra(vst)
+					void cx.hir.push_extra(vst)
 					body_hir = cx.hir.add_node(
 						HK_BLOCK, bty, cex, (2 + arm_closes.length()).to_uint32() or 0,
 						ast.span(body_ast).clone()
@@ -9227,7 +9233,7 @@ fn check_match_arms(
 
 		if bare_bind_def != HIR_NONE {
 			wex := cx.hir.push_extra(bare_bind_def)
-			_wb := cx.hir.push_extra(body_hir)
+			void cx.hir.push_extra(body_hir)
 			body_hir = cx.hir.add_node(
 				HK_BLOCK, bty, wex, 2, ast.span(body_ast).clone()
 			)
@@ -9372,10 +9378,10 @@ fn check_match_arms(
 
 	hir_ex := cx.hir.push_extra(arm_count.to_uint32() or 0)
 	for v in null_packed {
-		_p := cx.hir.push_extra(v)
+		void cx.hir.push_extra(v)
 	}
 	for v in other_packed {
-		_p := cx.hir.push_extra(v)
+		void cx.hir.push_extra(v)
 	}
 	if not bad_arm {
 		check_match_exhaustiveness(cx, ast, scrut_ty, node, span.clone())
@@ -9384,7 +9390,7 @@ fn check_match_arms(
 
 	match_h := cx.hir.add_node(HK_MATCH, res_ty, scrut_ref, hir_ex, span.clone())
 	bex := cx.hir.push_extra(scrut_def)
-	_bm := cx.hir.push_extra(match_h)
+	void cx.hir.push_extra(match_h)
 	return cx.hir.add_node(HK_BLOCK, res_ty, bex, 2, span)
 }
 
@@ -9517,7 +9523,8 @@ fn check_entry_probe(
 		oob := cx.emit_int_lit(TY_INT, 9223372036854775807, span.clone())
 		is_neg := cx.hir.add_node(HK_CMP_LT, TY_BOOL, g0, zero, span.clone())
 		iex := cx.hir.push_extra(oob)
-		_ie := cx.hir.push_extra(g1)
+		void cx.hir.push_extra(g1)
+
 		clamped := cx.hir.add_node(HK_IF, kt, is_neg, iex, span.clone())
 		key_h = cx.emit_block_expr(kt, [raw_def, clamped], span.clone())
 	}
@@ -9572,7 +9579,7 @@ fn absent_guard(var cx Checker, opt_h UInt32, move span Span) UInt32 {
 	then_ex := cx.hir.push_extra(leave)
 	then_h := cx.hir.add_node(HK_BLOCK, TY_VOID, then_ex, 1, span.clone())
 	iex := cx.hir.push_extra(then_h)
-	_e := cx.hir.push_extra(HIR_NONE)
+	void cx.hir.push_extra(HIR_NONE)
 	return cx.hir.add_node(HK_IF, TY_VOID, absent, iex, span)
 }
 
@@ -9581,7 +9588,7 @@ fn guarded_value(var cx Checker, guard, value UInt32, move span Span) UInt32 {
 	vty := cx.hir.ty(value)
 	stmt := cx.hir.add_node(HK_EXPR_STMT, vty, value, 0, span.clone())
 	ex := cx.hir.push_extra(guard)
-	_v := cx.hir.push_extra(stmt)
+	void cx.hir.push_extra(stmt)
 	return cx.hir.add_node(HK_BLOCK, vty, ex, 2, span)
 }
 
@@ -9874,7 +9881,8 @@ fn lvalue_ptr_in(var cx Checker, ast Ast, expr, place UInt32, move span Span) UI
 			msg := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, pref, k_str, span.clone())
 			panic_h := cx.panic_call(msg, span.clone())
 			iex := cx.hir.push_extra(panic_h)
-			_ie := cx.hir.push_extra(HIR_NONE)
+			void cx.hir.push_extra(HIR_NONE)
+
 			chk := cx.hir.add_node(HK_IF, TY_VOID, miss, iex, span.clone())
 			g_mp := cx.hir.add_node(HK_LOCAL_ADDR, lty, mp_id, 0, span.clone())
 			g_k2 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
@@ -10154,7 +10162,7 @@ fn check_var_expr(
 			taddr := cx.hir.add_node(HK_LOCAL_ADDR, rty, tid, 0, span.clone())
 			tes := cx.hir.add_node(HK_EXPR_STMT, rty, taddr, 0, span.clone())
 			bex := cx.hir.push_extra(tdef)
-			_b2 := cx.hir.push_extra(tes)
+			void cx.hir.push_extra(tes)
 			return cx.hir.add_node(HK_BLOCK, rty, bex, 2, span)
 		}
 
@@ -10280,7 +10288,7 @@ fn check_map_lit(
 
 		mptr := cx.hir.add_node(HK_LOCAL_ADDR, mty, mlid, 0, span.clone())
 		mex := cx.hir.push_extra(kh)
-		_mv := cx.hir.push_extra(vh)
+		void cx.hir.push_extra(vh)
 		stmts.append(cx.hir.add_node(HK_MAP_SET, TY_VOID, mptr, mex, span.clone()))
 	}
 
@@ -10288,7 +10296,7 @@ fn check_map_lit(
 	stmts.append(cx.hir.add_node(HK_EXPR_STMT, mty, mget, 0, span.clone()))
 
 	bex := cx.hir.extra.length().to_uint32() or 0
-	for st in stmts { _p := cx.hir.push_extra(st) }
+	for st in stmts { void cx.hir.push_extra(st) }
 	return cx.hir.add_node(HK_BLOCK, mty, bex, stmts.length().to_uint32() or 0, span)
 }
 
@@ -10474,7 +10482,7 @@ fn check_expr_expected_inner(var cx Checker, ast Ast, node, expected UInt32) UIn
 		}
 
 		hir_ex := cx.hir.push_extra(elems.length().to_uint32() or 0)
-		for e in elems { _p := cx.hir.push_extra(e) }
+		for e in elems { void cx.hir.push_extra(e) }
 		return cx.hir.add_node(HK_LIST_LIT, expected, hir_ex, 0, span)
 	}
 
@@ -10508,7 +10516,7 @@ fn check_expr_expected_inner(var cx Checker, ast Ast, node, expected UInt32) UIn
 		}
 
 		hir_ex := cx.hir.push_extra(elems.length().to_uint32() or 0)
-		for e in elems { _p := cx.hir.push_extra(e) }
+		for e in elems { void cx.hir.push_extra(e) }
 		return cx.hir.add_node(HK_LIST_LIT, expected, hir_ex, 0, span)
 	}
 
@@ -10712,7 +10720,7 @@ fn wrap_arg_pre(
 			)
 			eh := cx.hir.add_node(HK_RES_ERR, ety, ev, 0, span.clone())
 			iex := cx.hir.push_extra(body)
-			_eb := cx.hir.push_extra(eh)
+			void cx.hir.push_extra(eh)
 			body = cx.hir.add_node(HK_IF, ety, ok_c, iex, span.clone())
 			ti -= 1
 		}
@@ -10938,7 +10946,7 @@ fn resolve_call_args(
 						}
 						lget := cx.hir.add_node(ref_tag, kty, pl, 0, span.clone())
 						bex := cx.hir.push_extra(ldef)
-						_bg := cx.hir.push_extra(lget)
+						void cx.hir.push_extra(lget)
 						out[k] = cx.hir.add_node(HK_BLOCK, kty, bex, 2, span.clone())
 					}
 
@@ -11407,8 +11415,7 @@ fn check_call(
 			) {
 				cx.moved_locals[cx.hir.lhs(a)] = true
 			}
-
-			_p := cx.hir.push_extra(a)
+			void cx.hir.push_extra(a)
 		}
 
 		void cx.opaque_denied(
@@ -11489,7 +11496,7 @@ fn check_call(
 				resolved := res.args
 				hir_ex := cx.hir.push_extra(resolved.length().to_uint32() or 0)
 				for a in resolved {
-					_p := cx.hir.push_extra(a)
+					void cx.hir.push_extra(a)
 				}
 
 				icall := cx.hir.add_node(
@@ -11587,8 +11594,8 @@ fn check_call(
 				}
 
 				hir_ex := cx.hir.push_extra(cidx.to_uint32() or 0)
-				_ac := cx.hir.push_extra(args.length().to_uint32() or 0)
-				for a in args { _p := cx.hir.push_extra(a) }
+				void cx.hir.push_extra(args.length().to_uint32() or 0)
+				for a in args { void cx.hir.push_extra(a) }
 				return cx.hir.add_node(
 					HK_ENUM_INIT, TY_ENUM_BASE + eid, eid, hir_ex, span
 				)
@@ -11714,7 +11721,7 @@ fn check_call(
 
 	hir_ex := cx.hir.push_extra(args.length().to_uint32() or 0)
 	for a in args {
-		_p := cx.hir.push_extra(a)
+		void cx.hir.push_extra(a)
 	}
 	cx.note_status_call(fn_id)
 
@@ -11746,7 +11753,8 @@ fn emit_bytes_index(var cx Checker, target, idx UInt32, move span Span) UInt32 {
 	shifted2 := cx.hir.add_node(HK_ADD_CHECKED, TY_INT, g_i2, g_l1, span.clone())
 	g_i3 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, i_id, 0, span.clone())
 	iex := cx.hir.push_extra(shifted2)
-	_ie := cx.hir.push_extra(g_i3)
+	void cx.hir.push_extra(g_i3)
+
 	adj := cx.hir.add_node(HK_IF, TY_INT, use_shifted, iex, span.clone())
 	g_b1 := cx.hir.add_node(HK_LOCAL_GET, TY_BYTES, b_id, 0, span.clone())
 	got := cx.hir.add_node(HK_LIST_GET, TY_UINT8, g_b1, adj, span.clone())
@@ -11786,14 +11794,16 @@ fn assign_nested_c_array(
 	col_h := check_expr(cx, ast, ast.rhs(target))
 	rhs := coerce_expr(cx, raw_rhs, elem_ty, span.clone())
 	set_ex := cx.hir.push_extra(col_h)
-	_set_v := cx.hir.push_extra(rhs)
+	void cx.hir.push_extra(rhs)
+
 	set_col := cx.hir.add_node(HK_LIST_SET, TY_VOID, row_addr, set_ex, span.clone())
 	g_idx_write := cx.hir.add_node(
 		HK_LOCAL_GET, cx.hir.ty(row_idx_h), row_idx_id, 0, span.clone()
 	)
 	g_row := cx.hir.add_node(HK_LOCAL_GET, row_ty, row_id, 0, span.clone())
 	back_ex := cx.hir.push_extra(g_idx_write)
-	_back_v := cx.hir.push_extra(g_row)
+	void cx.hir.push_extra(g_row)
+
 	set_row := cx.hir.add_node(HK_LIST_SET, TY_VOID, outer_ptr, back_ex, span.clone())
 	return cx.emit_block_expr(TY_VOID, [d_idx, d_row, set_col, set_row], span)
 }
@@ -11876,7 +11886,8 @@ fn emit_map_index(var cx Checker, target, tty, idx UInt32, move span Span) UInt3
 	msg := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, pref, k_str, span.clone())
 	panic_h := cx.panic_call(msg, span.clone())
 	iex := cx.hir.push_extra(panic_h)
-	_ie := cx.hir.push_extra(HIR_NONE)
+	void cx.hir.push_extra(HIR_NONE)
+
 	chk := cx.hir.add_node(HK_IF, TY_VOID, miss, iex, span.clone())
 	g_m1 := cx.hir.add_node(HK_LOCAL_GET, tty, m_id, 0, span.clone())
 	g_k2 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
@@ -12040,8 +12051,8 @@ export fn synthesize_pending_iface_boxes(var cx Checker) Void {
 			cx.current_ret = TY_STRING
 			cx.current_purity = PURITY_TOTAL
 			cx.loop_depth = 0
+			void cx.declare_local("__self", ety, true)
 
-			_sid := cx.declare_local("__self", ety, true)
 			sp0 := Span(0, 0, 0)
 			self_g := cx.hir.add_node(HK_LOCAL_GET, ety, 0, 0, sp0.clone())
 			str_h := if ety == TY_STRING {
@@ -12141,7 +12152,8 @@ export fn synthesize_pending_iface_boxes(var cx Checker) Void {
 			var wpvars = [self_is_var]
 			var wpmodes List[UInt32] = [0]
 			var wpdefs = [HIR_NONE]
-			_sid := cx.declare_local("self", ety, self_is_var)
+			void cx.declare_local("self", ety, self_is_var)
+
 			var b_args = List[UInt32]()
 
 			for pi in 1..mf.param_types.length() {

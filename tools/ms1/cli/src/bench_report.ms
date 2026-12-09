@@ -280,7 +280,7 @@ export fn read_baseline(text, path String) Map[String, JsonValue]! {
 
 fn is_array(value JsonValue) Bool {
 	match value {
-		ArrayValue(_items) => return true
+		ArrayValue(_) => return true
 		_ => return false
 	}
 }

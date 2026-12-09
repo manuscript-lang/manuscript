@@ -115,18 +115,18 @@ fn finish_atomic(
 	closed := out.close()
 
 	if synced.is_error() {
-		_removed := remove(temporary)
+		void remove(temporary)
 		return synced
 	}
 
 	if closed.is_error() {
-		_removed := remove(temporary)
+		void remove(temporary)
 		return closed
 	}
 
 	moved := rename(temporary, path)
 	if moved.is_error() {
-		_cleaned := remove(temporary)
+		void remove(temporary)
 	}
 	return moved
 }
@@ -143,7 +143,7 @@ export fn fs_move_by_copy(source, destination String, cause Error) Void! {
 	)
 
 	if copied.is_error() {
-		_partial := remove(destination, recursive: true)
+		void remove(destination, recursive: true)
 		return copied
 	}
 

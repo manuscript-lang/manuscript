@@ -6,6 +6,6 @@ type Callback {
 }
 
 fn example() Void {
-	_callback := Callback(value => value + 1)
+	void Callback(value => value + 1)
 }
 // expect-exit: 0

@@ -45,7 +45,7 @@ fn checked(value Resource?) Int! {
 
 fn broken(value Resource?) Void {
 	if value != null {
-		_invalid := [1][past_end()]
+		void [1][past_end()]
 	}
 }
 
@@ -63,7 +63,7 @@ fn retained(path String) Void! {
 }
 
 fn error_exit(path String) Void! {
-	_value := checked(present(path, 8))?
+	void checked(present(path, 8))?
 }
 
 test "borrowed source helpers close intact owned wrapper temporaries once" {
@@ -93,7 +93,7 @@ test "borrowed wrapper temporaries close on expected errors and source faults" {
 	write_file(path, "").wait()?
 	expect_equal(error_exit(path).is_error(), true)?
 
-	_fault := expect_fault(() => broken(present(path, 9)))?
+	void expect_fault(() => broken(present(path, 9)))?
 	expect_equal(log_text(path)?, "8,9,")?
 }
 
@@ -117,7 +117,7 @@ test "whole transfer keeps newer argument cleanups active until statement end" {
 	path := f"{directory.path()}/log"
 	write_file(path, "").wait()?
 
-	_fault := expect_fault(() => transferred_then_faulted(path))?
+	void expect_fault(() => transferred_then_faulted(path))?
 	expect_equal(log_text(path)?, "10,11,")?
 	write_file(path, "", replace: true).wait()?
 	transfer_first(path)?
@@ -173,11 +173,11 @@ fn scalar_present() ScalarResource? => ScalarResource(1)
 fn scalar_observed(value ScalarResource?) Bool => value != null
 
 fn scalar_observer() Void {
-	_value := scalar_observed(scalar_present())
+	void scalar_observed(scalar_present())
 }
 
 test "scalar wrapper payloads retain their source-call close obligation" {
-	_fault := expect_fault(scalar_observer)?
+	void expect_fault(scalar_observer)?
 }
 
 fn extra(other Int, value Resource?) Bool => (value != null) and other == 1
@@ -202,7 +202,7 @@ test "whole transferred locals retain their fault cleanup" {
 	path := f"{directory.path()}/log"
 	write_file(path, "").wait()?
 
-	_fault := expect_fault(() => named_transferred_fault(path))?
+	void expect_fault(() => named_transferred_fault(path))?
 	expect_equal(log_text(path)?, "40,")?
 }
 
@@ -220,7 +220,7 @@ test "retiring a borrowed input does not erase an unrelated result owner" {
 	path := f"{directory.path()}/log"
 	write_file(path, "").wait()?
 
-	_fault := expect_fault(() => fresh_then_faulted(path))?
+	void expect_fault(() => fresh_then_faulted(path))?
 	expect_equal(log_text(path)?, "50,51,")?
 }
 
@@ -244,7 +244,7 @@ test "source-reader temporaries finish on each loop condition and short circuit"
 fn number_failure() Int! => error(Error("expected operand error"))
 
 fn later_try_fails(path String) Void! {
-	_value := extra(value: present(path, 70), other: number_failure()?)
+	void extra(value: present(path, 70), other: number_failure()?)
 }
 
 fn pair_observed(first, second Resource?) Bool {
@@ -258,7 +258,7 @@ fn observes_with_default(value Resource?, count Int = bad_default()) Bool {
 }
 
 fn default_fault(path String) Void {
-	_value := observes_with_default(present(path, 82))
+	void observes_with_default(present(path, 82))
 }
 
 test "later argument errors and default faults close acquired wrapper owners" {
@@ -267,7 +267,7 @@ test "later argument errors and default faults close acquired wrapper owners" {
 	write_file(path, "").wait()?
 	expect_equal(later_try_fails(path).is_error(), true)?
 
-	_fault := expect_fault(() => default_fault(path))?
+	void expect_fault(() => default_fault(path))?
 	expect_equal(log_text(path)?, "70,82,")?
 }
 
@@ -298,7 +298,7 @@ fn faulty_observed(value FaultyResource?) Bool => value != null
 
 fn close_fault(path String) Void {
 	_outer := Resource(99, path.clone())
-	_observed := faulty_observed(faulty_present(path))
+	void faulty_observed(faulty_present(path))
 }
 
 test "a failed temporary close leaves older lexical cleanup registered" {
@@ -306,7 +306,7 @@ test "a failed temporary close leaves older lexical cleanup registered" {
 	path := f"{directory.path()}/log"
 	write_file(path, "").wait()?
 
-	_fault := expect_fault(() => close_fault(path))?
+	void expect_fault(() => close_fault(path))?
 	expect_equal(log_text(path)?, "98,99,")?
 }
 
@@ -350,12 +350,12 @@ fn no_resource() Resource?! => error(Error("expected"))
 
 fn borrowed_conversion_error(path String) Void! {
 	named := Resource(123, path.clone())
-	_used := pair(named, no_resource()?)
+	void pair(named, no_resource()?)
 }
 
 fn borrowed_conversion_fault(path String) Void {
 	named := Resource(124, path.clone())
-	_used := pair(named, present(path, [1][past_end()]))
+	void pair(named, present(path, [1][past_end()]))
 }
 
 test "borrowed optional transport copies leave fault cleanup with original owner" {
@@ -364,7 +364,7 @@ test "borrowed optional transport copies leave fault cleanup with original owner
 	write_file(path, "").wait()?
 	expect_equal(borrowed_conversion_error(path).is_error(), true)?
 
-	_fault := expect_fault(() => borrowed_conversion_fault(path))?
+	void expect_fault(() => borrowed_conversion_fault(path))?
 	expect_equal(log_text(path)?, "123,124,")?
 }
 
@@ -387,7 +387,7 @@ fn retained_conversion(path String) Void! {
 
 fn borrowed_default_fault(path String) Void {
 	named := Resource(131, path.clone())
-	_used := with_faulting_default(named)
+	void with_faulting_default(named)
 }
 
 fn named_default_reads(path String) Void! {
@@ -403,7 +403,7 @@ test "optional conversion provenance distinguishes retained moves from borrowed 
 	write_file(path, "").wait()?
 	retained_conversion(path)?
 
-	_fault := expect_fault(() => borrowed_default_fault(path))?
+	void expect_fault(() => borrowed_default_fault(path))?
 	named_default_reads(path)?
 	expect_equal(log_text(path)?, "130,131,132,")?
 }

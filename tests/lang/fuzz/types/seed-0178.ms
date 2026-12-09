@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	_written := stdout().write(f"{text}\n")
+	void stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
@@ -19,7 +19,7 @@ export fn main() Int {
 	i3 := ((i2 + (1 - 187487)) - i2)
 	say(f"i3 = {i3}")
 
-	_bad := say
+	void say
 	return 0
 }
 // expect-exit: 0

@@ -40,7 +40,7 @@ fn fetch(address String, path String) String {
 
 	if var conn = connect(address).wait() {
 		connected := monotonic().difference(began).to_milliseconds()
-		_sent := send(
+		void send(
 			conn,
 			f"GET {path} HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n",
 		)
@@ -90,14 +90,14 @@ fn run(label String, grace_ms Int) Bool {
 		slow := fetch(server.address(), "/slow")
 		elapsed_ms := monotonic().difference(start).to_milliseconds()
 		fast := fetch(server.address(), "/fast")
-		_slow := stdout().write(
+		void stdout().write(
 			f"{label} slow: {slow.starts_with("HTTP/1.1 504")} prompt: {elapsed_ms < 2000}\n"
 		)
 		if not slow.starts_with("HTTP/1.1 504") {
-			_seen := stderr().write(f"{label} slow answer: {slow}\n")
+			void stderr().write(f"{label} slow answer: {slow}\n")
 		}
 
-		_fast := stdout().write(
+		void stdout().write(
 			f"{label} fast: {fast.starts_with("HTTP/1.1 200 OK")}\n"
 		)
 		void server.close()

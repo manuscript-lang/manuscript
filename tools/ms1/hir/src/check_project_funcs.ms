@@ -904,7 +904,7 @@ export fn register_project_funcs(
 				if saved_self != null {
 					cx.type_subst["Self"] = saved_self
 				} else {
-					_old := cx.type_subst.remove("Self")
+					void cx.type_subst.remove("Self")
 				}
 
 				continue

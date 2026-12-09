@@ -139,8 +139,8 @@ fn fine() Int!String {
 
 test "circuit opens after threshold and recovers after cooldown" {
 	var breaker = CircuitBreaker(threshold: 2, cooldown: milliseconds(20))
-	_first := expect_error(breaker.call(boom))?
-	_second := expect_error(breaker.call(boom))?
+	void expect_error(breaker.call(boom))?
+	void expect_error(breaker.call(boom))?
 	third := expect_error(breaker.call(fine))?
 	expect_equal(third, CircuitError[String].Open)?
 	void sleep(milliseconds(30)).wait()

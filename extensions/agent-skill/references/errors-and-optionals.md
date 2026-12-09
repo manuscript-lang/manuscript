@@ -26,7 +26,7 @@ fn main() Int {
 
     bad := parse("bad")
 
-    if _value := bad {
+    if _ := bad {
         return 3
     } else {
         if bad.err().message != "expected an integer" { return 4 }

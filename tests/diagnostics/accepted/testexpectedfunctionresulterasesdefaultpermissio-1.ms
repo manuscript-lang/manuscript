@@ -4,6 +4,7 @@
 fn from_callback[T](factory fn() T) T => factory()
 
 fn first() Void {
-	_callback fn(Int) Int := from_callback(() => fn(value Int = 4) => value)
+	callback fn(Int) Int := from_callback(() => fn(value Int = 4) => value)
+	void callback
 }
 // expect-exit: 0

@@ -89,8 +89,8 @@ test "ordinary filesystem misuse retains typed cases" {
 	temporary := expect_ok(temporary("manuscript-errors-"))?
 	directory := f"{temporary.path()}/directory"
 	file := f"{temporary.path()}/file"
-	_created := expect_ok(create_directory(path: directory, recursive: false))?
-	_child := (
+	void expect_ok(create_directory(path: directory, recursive: false))?
+	void (
 		expect_ok(
 			write_file(
 				path: f"{directory}/child",
@@ -99,7 +99,7 @@ test "ordinary filesystem misuse retains typed cases" {
 			).wait()
 		)?
 	)
-	_written := expect_ok(write_file(path: file, data: "abc", replace: false).wait())?
+	void expect_ok(write_file(path: file, data: "abc", replace: false).wait())?
 	(
 		expect_fs_error(
 			remove(path: directory, recursive: false),
@@ -141,7 +141,7 @@ test "filesystem scoped temporary directories and bounded file reads" {
 	directory = temporary.path()
 
 	path := f"{directory}/data.txt"
-	_written := (
+	void (
 		expect_ok(write_file(path: path, data: "hello", replace: false).wait())?
 	)
 	(
@@ -185,7 +185,7 @@ test "filesystem scoped temporary directories and bounded file reads" {
 test "file handles positional I/O stream adapters and closed errors" {
 	temporary := expect_ok(temporary("manuscript-handles-"))?
 	path := f"{temporary.path()}/data.txt"
-	_written := (
+	void (
 		expect_ok(
 			write_file(path: path, data: "abcdef", replace: false).wait()
 		)?
@@ -203,10 +203,10 @@ test "file handles positional I/O stream adapters and closed errors" {
 	)
 	expect_ok(handle.write_at(offset: 1, data: "XY"))?
 
-	_resized := expect_ok(handle.truncate(4))?
+	void expect_ok(handle.truncate(4))?
 	expect_equal((expect_ok(handle.stat())?).size, 4)?
 
-	_sought := expect_ok(handle.seek(offset: 0, origin: Seek.Start))?
+	void expect_ok(handle.seek(offset: 0, origin: Seek.Start))?
 	contents := expect_ok(read_all(input: handle.reader()?, max_bytes: null))?
 	expect_equal(contents, "aXYd".to_bytes())?
 	handle.close()?

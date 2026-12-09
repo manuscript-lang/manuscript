@@ -6,14 +6,14 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	_written := stdout().write(f"{text}\n")
+	void stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
 	b1 := (((404.174 + 293.187) != (631.802 * 382.672)) and "gamma".contains("emoji 😀"))
 	say(f"b1 = {b1}")
 
-	_bad := say
+	void say
 	l2 := [1, 2, 3].take(0)
 	say(f"l2 = {l2} len {l2.length()}")
 	return 0

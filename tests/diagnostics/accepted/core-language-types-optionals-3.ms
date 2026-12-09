@@ -4,7 +4,10 @@
 import Queue from "@std/collections/queue.ms"
 
 fn main() Void {
-	var _bounded = Queue[Int](capacity: 4)
-	var _unbounded = Queue[Int]()
+	var bounded = Queue[Int](capacity: 4)
+	void bounded
+
+	var unbounded = Queue[Int]()
+	void unbounded
 }
 // expect-exit: 0

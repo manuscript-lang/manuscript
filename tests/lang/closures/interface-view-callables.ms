@@ -123,7 +123,8 @@ test "match receiver side effects and callable body remain ordered" {
 	var log = Log("")
 
 	view Read[Int] := match present(mark(log, "select;", 1)) {
-		_value => {
+		unused1 => {
+			void unused1
 			mark(log, "chosen;", 0)
 			Reader(fn() Int => 9)
 		}

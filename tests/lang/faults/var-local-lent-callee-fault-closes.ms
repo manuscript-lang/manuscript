@@ -10,7 +10,7 @@ fn move Resource.close() Void! {
 }
 
 fn plain(var value Resource) Void {
-	_bad := [value.id][past_end()]
+	void [value.id][past_end()]
 }
 
 fn main() Void {

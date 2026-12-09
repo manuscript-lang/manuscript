@@ -92,7 +92,7 @@ export fn fuse_string_joins(var f MirFunc) Bool {
 
 			ex := f.push_extra(parts.length().to_uint32() or 0)
 			for p in parts {
-				_e := f.push_extra(p)
+				void f.push_extra(p)
 			}
 			f.ops[i] = MOP_STR_JOIN
 			f.a[i] = 0

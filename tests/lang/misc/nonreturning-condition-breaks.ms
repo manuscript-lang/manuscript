@@ -64,7 +64,7 @@ fn callback() Int {
 
 fn result_branch() Int {
 	while true {
-		if _value := result(panic("stop")) { break }
+		if _ := result(panic("stop")) { break }
 	}
 }
 

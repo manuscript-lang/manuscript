@@ -6,14 +6,14 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	_written := stdout().write(f"{text}\n")
+	void stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
 	f1 := (716.25 + 0.0)
 	say(f"f1 = {f1}")
+	void [(-23), (-18), (-24), 19, 6]
 
-	_l2 := [(-23), (-18), (-24), 19, 6]
 	f3 := ((372.732 / (993.25 + f1)) - (f1 * (f1 * f1)))
 	say(f"f3 = {f3}")
 

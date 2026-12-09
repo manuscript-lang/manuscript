@@ -6,7 +6,7 @@ fn f() Int {
 }
 
 fn g() Int {
-	_x := 1
+	void 1
 	return 2
 }
 // expect-exit: 0

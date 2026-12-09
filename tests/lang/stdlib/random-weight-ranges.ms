@@ -12,7 +12,7 @@ fn compare_draws(weights, ordinary List[Float]) Void! {
 	var draws = seeded(1)
 
 	for draw in 0..1000 {
-		_point := draws.float()
+		void draws.float()
 		expect_equal(
 			scaled.weighted_choice([0, 1], weights),
 			reference.weighted_choice([0, 1], ordinary),

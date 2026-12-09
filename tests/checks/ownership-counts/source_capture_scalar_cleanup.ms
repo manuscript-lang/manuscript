@@ -61,8 +61,7 @@ fn borrowed_owner() Void {
 	value := marker(4)
 	answer := borrow(value)
 	print(f"borrowed {answer}")
-
-	_still_present := value.id
+	void value.id
 }
 
 fn shared(var value Marker) Int {
@@ -75,8 +74,7 @@ fn shared_owner() Void {
 	var value = marker(5)
 	answer := shared(value)
 	print(f"shared {answer}")
-
-	_still_present := value.id
+	void value.id
 }
 
 fn main() Void {

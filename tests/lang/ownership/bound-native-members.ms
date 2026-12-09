@@ -54,7 +54,7 @@ test "abs of the minimum overflows" {
 	smallest := 0 - 9223372036854775807 - 1
 	message := expect_fault(
 		() => {
-			_ignored := smallest.abs()
+			void smallest.abs()
 		}
 	)?
 	expect_contains(message, "Int overflow")?

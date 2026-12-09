@@ -93,11 +93,10 @@ test "rejects invalid evidence" {
 	cases.add("noninteger time", ["ms list_append 1000000 nan"].concat(rest))
 	cases.add("blank", good.concat([""]))
 	for entry in cases.entries() {
-		_cause := expect_error(summarize(entry.value, 1))?
+		void expect_error(summarize(entry.value, 1))?
 	}
-
-	_zero := expect_error(summarize(good, 0))?
-	_negative := expect_error(summarize(good, -1))?
+	void expect_error(summarize(good, 0))?
+	void expect_error(summarize(good, -1))?
 }
 
 test "a late bad sample produces no report" {

@@ -61,7 +61,7 @@ test "plain C omits map_count and reports n/a" {
 	)?
 
 	with_map := trials(versions, "kernels", 100).concat(["c map_count_2M 100 1"])
-	_extra := expect_error(summarize(with_map, "kernels", 1, versions))?
+	void expect_error(summarize(with_map, "kernels", 1, versions))?
 }
 
 test "rejects invalid evidence" {
@@ -101,11 +101,10 @@ test "rejects invalid evidence" {
 		good.concat(["unrecognized output"]),
 	]
 	for lines in cases {
-		_cause := expect_error(summarize(lines, "kernels", 1, versions))?
+		void expect_error(summarize(lines, "kernels", 1, versions))?
 	}
-
-	_zero := expect_error(summarize(good, "kernels", 0, versions))?
-	_short := expect_error(summarize(good, "kernels", 1, base_versions()))?
+	void expect_error(summarize(good, "kernels", 0, versions))?
+	void expect_error(summarize(good, "kernels", 1, base_versions()))?
 }
 
 test "a late checksum mismatch produces no report" {
@@ -118,13 +117,15 @@ test "a late checksum mismatch produces no report" {
 
 test "a producer that fails or prints nothing is rejected" {
 	failed := Ran(true, 42, "", "boom")
-	_failure := expect_error(must("producer", failed))?
+	void expect_error(must("producer", failed))?
+
 	missing := Ran(false, 125, "", "cannot start")
-	_start := expect_error(must("producer", missing))?
+	void expect_error(must("producer", missing))?
+
 	fine := Ran(true, 0, "ok", "")
 	expect_equal(expect_ok(must("producer", fine))?, "ok")?
 
 	versions := kernel_versions()
 	empty := trials(versions.slice(0, 5).get_or([]), "kernels", 100)
-	_empty := expect_error(summarize(empty, "kernels", 1, versions))?
+	void expect_error(summarize(empty, "kernels", 1, versions))?
 }

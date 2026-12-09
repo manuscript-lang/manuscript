@@ -39,7 +39,7 @@ fn events(log String) String! {
 }
 
 fn borrowed_call(log String) Void {
-	_n := keep(Item(2, log.clone()), failing(log))
+	void keep(Item(2, log.clone()), failing(log))
 }
 
 fn consuming_call(log String) Void {
@@ -48,7 +48,7 @@ fn consuming_call(log String) Void {
 
 fn interface_call(log String) Void {
 	sink Sink := Counter(1)
-	_n := sink.put(Item(4, log.clone()), failing(log))
+	void sink.put(Item(4, log.clone()), failing(log))
 }
 
 test "a failing later operand closes a borrowed resource argument" {

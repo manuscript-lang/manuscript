@@ -32,7 +32,7 @@ test "presence retains limits" {
 test "presence and text reads share buffered consumption" {
 	temporary := expect_ok(temporary("manuscript-presence-"))?
 	path := f"{temporary.path()}/lines"
-	_written := expect_ok(write_file(path, "\nλ\r\nlast").wait())?
+	void expect_ok(write_file(path, "\nλ\r\nlast").wait())?
 	handle := expect_ok(open(path, OpenMode.Read, OpenOptions(permissions: 384)))?
 	var input = lines(handle.reader()?)
 	expect_true(expect_ok(present(input))?)?

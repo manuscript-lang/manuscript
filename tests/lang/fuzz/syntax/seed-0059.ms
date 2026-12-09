@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	_written := stdout().write(f"{text}\n")
+	void stdout().write(f"{text}\n")
 }
 
 fn fib(n Int) Int {
@@ -25,7 +25,8 @@ fn fib(n Int) Int {
 }
 
 export fn main() Int {
-	_i1 := ((-6) / ((227939817206 * (-35)) * (1 * (-38))))
+	void ((-6) / ((227939817206 * (-35)) * (1 * (-38))))
+
 	s2 := ("naïve" + "alpha").reverse().reverse()
 	say(f"s2 = [{s2}]")
 

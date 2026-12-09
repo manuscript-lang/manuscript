@@ -20,8 +20,8 @@ static bool unknown_callee(const Walk *pass, const MsExpr *callee);
 
 static void set_kind(Walk *pass, MsBindingKind kind) { pass->scope.ptr[pass->scope.len - 1].kind = kind; }
 
-static void declare(Walk *pass, MsName name, MsPos decl, bool mutable_, MsBindingOrigin origin) {
-  const MsBinding binding = {.name = name, .decl = decl, .mutable_ = mutable_, .origin = origin, .depth = pass->depth, .anchor = pass->anchor};
+static void declare(Walk *pass, MsName name, MsPos decl, bool mutable_, MsBindingOrigin origin, MsNode node) {
+  const MsBinding binding = {.node = node, .name = name, .decl = decl, .mutable_ = mutable_, .origin = origin, .depth = pass->depth, .anchor = pass->anchor};
   ms_binding_list_push(&pass->scope, binding);
   if (pass->visitor->declared != NULL) pass->visitor->declared(pass->visitor->context, &binding, &pass->scope);
 }
@@ -52,7 +52,7 @@ const MsBinding *ms_scope_lookup(const MsBindingList *scope, MsName name) {
 
 static void declare_pattern(Walk *pass, const MsPattern *pattern, bool mutable_, MsBindingOrigin origin) {
   switch ((MsPatternKind)pattern->kind) {
-  case MS_P_NAME: declare(pass, pattern->u.name, pattern->pos, mutable_, origin); return;
+  case MS_P_NAME: declare(pass, pattern->u.name, pattern->pos, mutable_, origin, pattern->id); return;
   case MS_P_LIST: for (uint32_t i = 0; i < pattern->u.list.len; i++) declare_pattern(pass, pattern->u.list.ptr[i], mutable_, origin); return;
   case MS_P_TYPE: for (uint32_t i = 0; i < pattern->u.fields.len; i++) declare_pattern(pass, pattern->u.fields.ptr[i].pattern, mutable_, origin); return;
   }
@@ -62,7 +62,7 @@ static void declare_params(Walk *pass, MsParams params) {
   for (uint32_t i = 0; i < params.len; i++) {
     const MsParam *p = params.ptr[i];
     if (p->def != NULL) walk_expr(pass, p->def);
-    declare(pass, p->name, p->pos, p->is_mutable, MS_BIND_OTHER);
+    declare(pass, p->name, p->pos, p->is_mutable, MS_BIND_OTHER, 0);
     set_kind(pass, p->moving ? MS_BK_OWNED_PARAM : MS_BK_PARAM);
     if (pass->visitor->invalid_param != NULL && pass->visitor->invalid_param(pass->visitor->context, p)) {
       pass->scope.ptr[pass->scope.len - 1].invalid = true;
@@ -101,7 +101,7 @@ static void walk_match(Walk *pass, const MsExpr *expr) {
     const bool variant = arm->bare && arm->bindings.len == 1 && pass->visitor->variant_name != NULL &&
                          pass->visitor->variant_name(pass->visitor->context, arm->bindings.ptr[0].name);
     for (uint32_t at = 0; !variant && at < arm->bindings.len; at++) {
-      declare(pass, arm->bindings.ptr[at].name, arm->bindings.ptr[at].pos, false, MS_BIND_PAYLOAD);
+      declare(pass, arm->bindings.ptr[at].name, arm->bindings.ptr[at].pos, false, MS_BIND_PAYLOAD, 0);
     }
     walk_stmts(pass, arm->body);
     if (arm->value != NULL) walk_expr(pass, arm->value);
@@ -208,7 +208,7 @@ static void walk_stmt(Walk *pass, const MsStmt *stmt) {
     walk_expr(pass, stmt->u.each.iter);
     const size_t mark = pass->scope.len;
     pass->depth++;
-    declare(pass, stmt->u.each.name, stmt->pos, false, MS_BIND_OTHER);
+    declare(pass, stmt->u.each.name, stmt->pos, false, MS_BIND_OTHER, 0);
     pass->depth--;
     set_kind(pass, MS_BK_LOOP);
     walk_scoped(pass, stmt->u.each.body);
@@ -225,7 +225,7 @@ static void walk_stmts(Walk *pass, MsStmts body) {
 static void walk_callable(Walk *pass, const MsFunc *func, const MsMethod *method) {
   const size_t mark = pass->scope.len;
   if (method != NULL) {
-    declare(pass, pass->self, method->pos, method->mutating, MS_BIND_OTHER);
+    declare(pass, pass->self, method->pos, method->mutating, MS_BIND_OTHER, 0);
     set_kind(pass, method->consuming ? MS_BK_OWNED_PARAM : MS_BK_SELF);
   }
   declare_params(pass, func->params);
@@ -509,7 +509,7 @@ typedef struct Shadow { MsCheckProgram *program; uint32_t module; } Shadow;
 static void shadow_declared(void *context, const MsBinding *binding, const MsBindingList *scope) {
   Shadow *pass = context;
   const MsSpan name = ms_names_span(pass->program->names, binding->name);
-  if ((name.len != 0 && name.ptr[0] == '_') || ms_span_is_text(name, "self")) return;
+  if (ms_span_is_text(name, "_") || ms_span_is_text(name, "self")) return;
   bool outer = false;
   for (uint32_t at = scope->ptr[scope->len - 1].shadowed; at != 0 && !outer; at = scope->ptr[at - 1].shadowed) {
     outer = scope->ptr[at - 1].depth < binding->depth;

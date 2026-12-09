@@ -45,7 +45,7 @@ test "cancelling a recursive watch after a burst of events releases the watcher 
 	work := promise(() => follow(path.clone(), last.clone(), ready.writer())).with(
 		options: PromiseOptions(cancel: switch.signal())
 	)
-	_registered := reader.next()?
+	void reader.next()?
 	var i = 0
 
 	while i < 20 {
@@ -53,7 +53,7 @@ test "cancelling a recursive watch after a burst of events releases the watcher 
 		i += 1
 	}
 
-	_arrived := reader.next()?
+	void reader.next()?
 	switch.cancel()
 	expect_true(work.wait().is_error())?
 }

@@ -71,13 +71,13 @@ fn ptr_at(b UInt64, base, off UInt32) UInt32 {
 fn call_slot_drop(b UInt64, dt ClDataTable, var rt ClRt, ty, slot UInt32) Void {
 	desc := ms_cl_data_addr(b, type_desc_data_id(dt, ty))
 	fn_id := rt_declare(rt, "msrt_slot_drop", [CL_I64, CL_I64], CL_NO_RET)
-	_r := ms_cl_call(b, fn_id, [desc, slot], 0)
+	void ms_cl_call(b, fn_id, [desc, slot], 0)
 }
 
 fn call_slot_copy(b UInt64, dt ClDataTable, var rt ClRt, ty, src, dst UInt32) Void {
 	desc := ms_cl_data_addr(b, type_desc_data_id(dt, ty))
 	fn_id := rt_declare(rt, "msrt_slot_copy", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
-	_r := ms_cl_call(b, fn_id, [desc, src, dst], 0)
+	void ms_cl_call(b, fn_id, [desc, src, dst], 0)
 }
 
 fn emit_drop_body(
@@ -162,7 +162,7 @@ fn emit_drop_body(
 		ms_cl_enter(b, done_blk)
 
 		if boxed {
-			_fr := ms_cl_call(b, rt_free(rt), [base], 0)
+			void ms_cl_call(b, rt_free(rt), [base], 0)
 			ms_cl_jump(b, outer_done, empty)
 			ms_cl_enter(b, outer_done)
 		}
@@ -183,8 +183,7 @@ fn emit_drop_body(
 			if type_needs_drop(module, inner) {
 				call_slot_drop(b, dt, rt, inner, blk)
 			}
-
-			_fr := ms_cl_call(b, rt_free(rt), [blk], 0)
+			void ms_cl_call(b, rt_free(rt), [blk], 0)
 			ms_cl_jump(b, done_blk, empty)
 			ms_cl_enter(b, done_blk)
 			return
@@ -483,7 +482,7 @@ export fn emit_cl_glue_funcs(
 				ms_cl_enter(b, grow_blk)
 
 				grow_fn := rt_declare(rt, "msrt_task_grow", [CL_I64, CL_I64], CL_NO_RET)
-				_g := ms_cl_call(b, grow_fn, [ms_cl_func_addr(b, dfid), slot], 0)
+				void ms_cl_call(b, grow_fn, [ms_cl_func_addr(b, dfid), slot], 0)
 				ms_cl_ret(b, empty)
 				ms_cl_enter(b, body_blk)
 			}
@@ -527,7 +526,7 @@ export fn emit_cl_glue_funcs(
 				ms_cl_store(b, CL_NOTRAP_ALIGNED, dst, args, 8)
 
 				grow_fn := rt_declare(rt, "msrt_task_grow", [CL_I64, CL_I64], CL_NO_RET)
-				_g := ms_cl_call(b, grow_fn, [ms_cl_func_addr(b, shim_fid), args], 0)
+				void ms_cl_call(b, grow_fn, [ms_cl_func_addr(b, shim_fid), args], 0)
 				ms_cl_ret(b, empty)
 				ms_cl_enter(b, body_blk)
 			}
@@ -546,7 +545,7 @@ export fn emit_cl_glue_funcs(
 				gargs := ms_cl_block_param(b, sent, 0)
 				gsrc := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, gargs, 0)
 				gdst := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, gargs, 8)
-				_c := ms_cl_call(b, cfid, [gsrc, gdst], 0)
+				void ms_cl_call(b, cfid, [gsrc, gdst], 0)
 				ms_cl_ret(b, empty)
 				ms_cl_seal_all(b)
 				if ms_cl_fn_end(b) != 0 {

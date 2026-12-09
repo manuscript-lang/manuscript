@@ -106,7 +106,7 @@ fn main() Void! {
     parsed := ok_or("7".parse_int(), Error("bad number"))?
     grid List[List[Int]] := [[parsed]]
     r Int! := ok(3)
-    _checked := r?
+    void r?
     if r.is_error() { return error(Error("bad")) }
 
     print(f"{brace}{esc}{flag.length()}{grid.length()}")

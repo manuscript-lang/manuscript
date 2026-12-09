@@ -30,7 +30,7 @@ fn call_fn(move name String, exported Bool, callee Int) MirFunc {
 	var f = mir_func_new(name, exported, 0, [], MIR_TY_VOID)
 	b := f.new_block()
 	ex := f.push_extra(0)
-	_c := f.emit(b, MOP_CALL, MIR_TY_INT, callee.to_uint32() or 0, ex, span_none())
+	void f.emit(b, MOP_CALL, MIR_TY_INT, callee.to_uint32() or 0, ex, span_none())
 	f.terminate(b, MOP_RET, 0, 0, span_none())
 	return f
 }

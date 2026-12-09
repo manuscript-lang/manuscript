@@ -3,7 +3,8 @@
 // conform: origin=pkg/tooling/lsp/features_test.go:178 TestWildcardBindingsRemainSafeAcrossEditorFeatures
 fn answer(value Int?) Int {
 	match value {
-		_value => {
+		unused1 => {
+			void unused1
 			return 1
 		}
 		null => {

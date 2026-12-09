@@ -6,9 +6,9 @@ fn label(value Int) String {
 }
 
 test "methods" {
-	_labels := [1].map(transform: label)
-	_convert := [2].map[String]
-	_text := " hello ".trim()
+	void [1].map(transform: label)
+	void [2].map[String]
+	void " hello ".trim()
 }
 // expect-exit: 0
 // expect-tests: passed=1 failed=0

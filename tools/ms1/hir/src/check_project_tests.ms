@@ -242,8 +242,9 @@ fn synthesize_bench_closure(
 	per_id := cx.hir.add_int(per)
 	per_lit := cx.hir.add_node(HK_INT_LIT, TY_INT, per_id, 0, sp.clone())
 	call_ex := cx.hir.push_extra(2)
-	_body := cx.hir.push_extra(body_val)
-	_per := cx.hir.push_extra(per_lit)
+	void cx.hir.push_extra(body_val)
+	void cx.hir.push_extra(per_lit)
+
 	call := cx.hir.add_node(HK_CALL, res_void, run_bench, call_ex, sp.clone())
 	ret := cx.hir.add_node(HK_RETURN, TY_VOID, call, 0, sp.clone())
 	body_ex := cx.hir.push_extra(ret)
@@ -281,9 +282,10 @@ fn synthesize_bench_fixture_closure(
 	// A `var` argument is passed as the address of the local that holds it.
 	held := cx.hir.add_node(HK_LOCAL_ADDR, mod_fx.fixture_ty, 1, 0, sp.clone())
 	call_ex := cx.hir.push_extra(3)
-	_body := cx.hir.push_extra(body_val)
-	_per := cx.hir.push_extra(per_lit)
-	_held := cx.hir.push_extra(held)
+	void cx.hir.push_extra(body_val)
+	void cx.hir.push_extra(per_lit)
+	void cx.hir.push_extra(held)
+
 	call := cx.hir.add_node(HK_CALL, res_void, run_bench, call_ex, sp.clone())
 	ret := cx.hir.add_node(HK_RETURN, TY_VOID, call, 0, sp.clone())
 	body_ex := cx.hir.push_extra(ret)
@@ -315,11 +317,11 @@ fn synthesize_file_runner(
 	test_list := cx.intern_list_ty(cx.intern_fn_ty([], cx.make_result_ty(TY_VOID)))
 	runner_ty := cx.intern_fn_ty([int_list, TY_STRING], TY_VOID)
 	tests_ex := cx.hir.push_extra(closures.length().to_uint32() or 0)
-	for c in closures { _p := cx.hir.push_extra(c) }
+	for c in closures { void cx.hir.push_extra(c) }
 
 	tests_lit := cx.hir.add_node(HK_LIST_LIT, test_list, tests_ex, 0, sp.clone())
 	indices_ex := cx.hir.push_extra(indices.length().to_uint32() or 0)
-	for n in indices { _p := cx.hir.push_extra(n) }
+	for n in indices { void cx.hir.push_extra(n) }
 
 	indices_lit := cx.hir.add_node(HK_LIST_LIT, int_list, indices_ex, 0, sp.clone())
 	file_id := cx.hir.add_int(file)
@@ -328,7 +330,7 @@ fn synthesize_file_runner(
 	results := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, 2, 0, sp.clone())
 	args := [file_lit, tests_lit, indices_lit, selected, results]
 	call_ex := cx.hir.push_extra(args.length().to_uint32() or 0)
-	for a in args { _p := cx.hir.push_extra(a) }
+	for a in args { void cx.hir.push_extra(a) }
 
 	call := cx.hir.add_node(
 		HK_CALL, cx.hir.funcs[run_plain.to_int()].ret_type, run_plain, call_ex,
@@ -364,11 +366,11 @@ fn synthesize_fixture_file_runner(
 		cx, file, "after_all", mod_fx.after_all, mod_fx.fixture_ty, res_void
 	)
 	tests_ex := cx.hir.push_extra(closures.length().to_uint32() or 0)
-	for c in closures { _p := cx.hir.push_extra(c) }
+	for c in closures { void cx.hir.push_extra(c) }
 
 	tests_lit := cx.hir.add_node(HK_LIST_LIT, test_list, tests_ex, 0, sp.clone())
 	indices_ex := cx.hir.push_extra(indices.length().to_uint32() or 0)
-	for n in indices { _p := cx.hir.push_extra(n) }
+	for n in indices { void cx.hir.push_extra(n) }
 
 	indices_lit := cx.hir.add_node(HK_LIST_LIT, int_list, indices_ex, 0, sp.clone())
 	file_id := cx.hir.add_int(file)
@@ -380,7 +382,7 @@ fn synthesize_fixture_file_runner(
 		indices_lit, selected, results
 	]
 	call_ex := cx.hir.push_extra(args.length().to_uint32() or 0)
-	for a in args { _p := cx.hir.push_extra(a) }
+	for a in args { void cx.hir.push_extra(a) }
 
 	call := cx.hir.add_node(
 		HK_CALL, cx.hir.funcs[run_fixture_inst.to_int()].ret_type, run_fixture_inst,
@@ -456,11 +458,12 @@ export fn synthesize_test_main(
 		cx.intern_fn_ty([cx.intern_list_ty(TY_INT), TY_STRING], TY_VOID)
 	)
 	list_ex := cx.hir.push_extra(runners.length().to_uint32() or 0)
-	for r in runners { _p := cx.hir.push_extra(r) }
+	for r in runners { void cx.hir.push_extra(r) }
 
 	runners_lit := cx.hir.add_node(HK_LIST_LIT, runner_list, list_ex, 0, sp.clone())
 	call_ex := cx.hir.push_extra(1)
-	_arg := cx.hir.push_extra(runners_lit)
+	void cx.hir.push_extra(runners_lit)
+
 	call := cx.hir.add_node(
 		HK_CALL, cx.hir.funcs[run_files.to_int()].ret_type, run_files, call_ex,
 		sp.clone()

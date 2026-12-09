@@ -320,7 +320,7 @@ fn var Copier.copy_directory(
 	self.ancestors.append(canon)
 
 	children_res := self.copy_children(source, destination, depth, options)
-	_popped := self.ancestors.pop()
+	void self.ancestors.pop()
 	if children_res.is_error() { return children_res }
 
 	return self.finish_directory(

@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	_written := stdout().write(f"{text}\n")
+	void stdout().write(f"{text}\n")
 }
 
 fn fact(n Int) Int {
@@ -22,7 +22,7 @@ export fn main() Int {
 		f"{(-(-497041928210))} {(8 * (502953 % (-101580214352)))} {((-(-497041928210)) < (8 * (502953 % (-101580214352))))} sum {(-(-497041928210)) + (8 * (502953 % (-101580214352)))}"
 	)
 
-	_bad := say
+	void say
 	return 0
 }
 // expect-exit: 0

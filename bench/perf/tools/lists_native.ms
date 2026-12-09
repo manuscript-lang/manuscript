@@ -66,7 +66,7 @@ fn run(opts Map[String, String], runs Int) Result[String, Error] {
 		write_text(program, source.replace("export fn main() Int: return 0\n", body(w)))
 
 		binary := f"{out}/{label}"
-		_build := must(
+		void must(
 			"ms build",
 			capture(
 				cli.clone(),
@@ -76,14 +76,15 @@ fn run(opts Map[String, String], runs Int) Result[String, Error] {
 				],
 			),
 		)?
-		_emit := must(
+		void must(
 			"ms build --emit mir",
 			capture(
 				cli.clone(),
 				["build", "--emit", "mir", program.clone(), "-o", f"{out}/{label}.mir"]
 			),
 		)?
-		_warm := must(label, capture(binary.clone(), []))?
+		void must(label, capture(binary.clone(), []))?
+
 		var seconds = List[Float]()
 		var peaks = List[Float]()
 		var samples = List[JsonValue]()

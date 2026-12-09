@@ -61,7 +61,7 @@ fn hold_fault_and_break(move dir String, id Int) Void {
 
 fn cancel_a_holder(dir String, id Int, pause Bool) Void {
 	work := promise(() => ok(hold_and_wait(dir.clone(), id, pause)))
-	_ignored := work.with(
+	void work.with(
 		options: PromiseOptions(timeout: nanoseconds(20000000))
 	).wait()
 }
@@ -125,7 +125,7 @@ test "a faulted promise closes its binding before wait reports" {
 	temporary := expect_ok(temporary("manuscript-shield-"))?
 	dir := temporary.path()
 	work := promise(() => faulting_holder(dir.clone(), 4))
-	_reason := expect_error(work.wait())?
+	void expect_error(work.wait())?
 	expect_true(closed(dir, "4"))?
 }
 

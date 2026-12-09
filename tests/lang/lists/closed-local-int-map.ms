@@ -52,7 +52,7 @@ test "closed map arguments retain written evaluation order" {
 }
 
 test "missing local lookups keep nullable faults" {
-	expect_contains(expect_fault(() => _ignored := missing())?, "get")?
+	expect_contains(expect_fault(() => void missing())?, "get")?
 }
 
 test "escaped map results keep insertion order" {

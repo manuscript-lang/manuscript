@@ -19,7 +19,7 @@ fn check_services() Void! {
 	expect_false(now().unix_seconds() <= 0)?
 	expect_false(system_info().cpu_count <= 0)?
 
-	_variables := environment()?
+	void environment()?
 
 	match random_bytes(0) {
 		ok(data) => {

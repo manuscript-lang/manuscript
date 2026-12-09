@@ -50,7 +50,8 @@ fn emit_result_get(var cx Checker, recv_val, rty UInt32, move span Span) UInt32 
 	msg := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m1, m2, core_span.clone())
 	panic_h := cx.panic_call(msg, core_span.clone())
 	pex := cx.hir.push_extra(panic_h)
-	_pe := cx.hir.push_extra(HIR_NONE)
+	void cx.hir.push_extra(HIR_NONE)
+
 	chk := cx.hir.add_node(HK_IF, TY_VOID, is_err, pex, core_span.clone())
 	g_r2 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, core_span.clone())
 	unw := cx.hir.add_node(HK_RES_UNWRAP_OK, ok_ty, g_r2, 0, core_span.clone())
@@ -92,7 +93,8 @@ export fn emit_result_method(
 		wrap := cx.hir.add_node(HK_NULLABLE_WRAP, opt_ty, unw, 0, span.clone())
 		nil_h := cx.hir.add_node(HK_NULL, opt_ty, 0, 0, span.clone())
 		iex := cx.hir.push_extra(wrap)
-		_e := cx.hir.push_extra(nil_h)
+		void cx.hir.push_extra(nil_h)
+
 		if_h := cx.hir.add_node(HK_IF, opt_ty, cond, iex, span.clone())
 		return cx.emit_block_expr(opt_ty, [d_r, if_h], span)
 	}
@@ -133,11 +135,12 @@ export fn emit_result_method(
 			0
 		}
 		cex := cx.hir.push_extra(argc_f.to_uint32() or 0)
-		if argc_f >= 1 { _a := cx.hir.push_extra(err_v) }
+		if argc_f >= 1 { void cx.hir.push_extra(err_v) }
 
 		call_h := cx.hir.add_node(HK_INDIRECT_CALL, ok_ty, fn_h, cex, core_span.clone())
 		iex := cx.hir.push_extra(ok_v)
-		_e := cx.hir.push_extra(call_h)
+		void cx.hir.push_extra(call_h)
+
 		if_h := cx.hir.add_node(HK_IF, ok_ty, cond, iex, core_span)
 		scoped := cx.wrap_inline_scope(
 			"Result.get_or_else", core_file, span.clone(), if_h
@@ -163,7 +166,8 @@ export fn emit_result_method(
 		cond := cx.hir.add_node(HK_RES_IS_OK, TY_BOOL, g_r0, 0, core_span.clone())
 		ok_v := cx.hir.add_node(HK_RES_UNWRAP_OK, ok_ty, g_r1, 0, core_span.clone())
 		cex := cx.hir.push_extra(1)
-		_a := cx.hir.push_extra(ok_v)
+		void cx.hir.push_extra(ok_v)
+
 		mapped := cx.hir.add_node(
 			HK_INDIRECT_CALL, out_ok, fn_h, cex, core_span.clone()
 		)
@@ -171,7 +175,8 @@ export fn emit_result_method(
 		err_v := cx.hir.add_node(HK_RES_UNWRAP_ERR, err_ty, g_r2, 0, core_span.clone())
 		err_res := cx.hir.add_node(HK_RES_ERR, out_rty, err_v, 0, core_span.clone())
 		iex := cx.hir.push_extra(ok_res)
-		_e := cx.hir.push_extra(err_res)
+		void cx.hir.push_extra(err_res)
+
 		if_h := cx.hir.add_node(HK_IF, out_rty, cond, iex, core_span)
 		scoped := cx.wrap_inline_scope("Result.map", core_file, span.clone(), if_h)
 		return cx.emit_block_expr(out_rty, [d_r, scoped], span)
@@ -195,11 +200,13 @@ export fn emit_result_method(
 		ok_res := cx.hir.add_node(HK_RES_OK, out_rty, ok_v, 0, span.clone())
 		err_v := cx.hir.add_node(HK_RES_UNWRAP_ERR, err_ty, g_r2, 0, span.clone())
 		cex := cx.hir.push_extra(1)
-		_a := cx.hir.push_extra(err_v)
+		void cx.hir.push_extra(err_v)
+
 		mapped_e := cx.hir.add_node(HK_INDIRECT_CALL, out_err, fn_h, cex, span.clone())
 		err_res := cx.hir.add_node(HK_RES_ERR, out_rty, mapped_e, 0, span.clone())
 		iex := cx.hir.push_extra(ok_res)
-		_e := cx.hir.push_extra(err_res)
+		void cx.hir.push_extra(err_res)
+
 		if_h := cx.hir.add_node(HK_IF, out_rty, cond, iex, span.clone())
 		return cx.emit_block_expr(out_rty, [d_r, if_h], span)
 	}
@@ -223,12 +230,14 @@ export fn emit_result_method(
 		cond := cx.hir.add_node(HK_RES_IS_OK, TY_BOOL, g_r0, 0, span.clone())
 		ok_v := cx.hir.add_node(HK_RES_UNWRAP_OK, ok_ty, g_r1, 0, span.clone())
 		cex := cx.hir.push_extra(1)
-		_a := cx.hir.push_extra(ok_v)
+		void cx.hir.push_extra(ok_v)
+
 		next_r := cx.hir.add_node(HK_INDIRECT_CALL, out_rty, fn_h, cex, span.clone())
 		err_v := cx.hir.add_node(HK_RES_UNWRAP_ERR, err_ty, g_r2, 0, span.clone())
 		err_res := cx.hir.add_node(HK_RES_ERR, out_rty, err_v, 0, span.clone())
 		iex := cx.hir.push_extra(next_r)
-		_e := cx.hir.push_extra(err_res)
+		void cx.hir.push_extra(err_res)
+
 		if_h := cx.hir.add_node(HK_IF, out_rty, cond, iex, span.clone())
 		return cx.emit_block_expr(out_rty, [d_r, if_h], span)
 	}
@@ -254,11 +263,12 @@ export fn emit_result_method(
 			0
 		}
 		cex := cx.hir.push_extra(argc_f.to_uint32() or 0)
-		if argc_f >= 1 { _a := cx.hir.push_extra(err_v) }
+		if argc_f >= 1 { void cx.hir.push_extra(err_v) }
 
 		alt_r := cx.hir.add_node(HK_INDIRECT_CALL, rty, g_f, cex, span.clone())
 		iex := cx.hir.push_extra(g_r1)
-		_e := cx.hir.push_extra(alt_r)
+		void cx.hir.push_extra(alt_r)
+
 		if_h := cx.hir.add_node(HK_IF, rty, cond, iex, span.clone())
 		return cx.emit_block_expr(rty, [d_r, d_f, if_h], span)
 	}

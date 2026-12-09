@@ -28,7 +28,7 @@ test "closing an unused cause does not lose the retained receiver on fault" {
 	log := f"{tmp.path()}/log"
 	write_file(log, "").wait()?
 
-	_fault := expect_fault(() => discard(log.clone()))?
+	void expect_fault(() => discard(log.clone()))?
 	expect_equal(read_file(log).wait().get().decode_utf8() or "", "2,1,")?
 }
 

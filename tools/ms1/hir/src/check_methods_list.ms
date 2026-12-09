@@ -92,7 +92,8 @@ fn emit_list_search(
 	set_r := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, res_id, bt, span.clone())
 	then_b := cx.emit_block_expr(TY_VOID, [set_r], span.clone())
 	ie := cx.hir.push_extra(then_b)
-	_el := cx.hir.push_extra(HIR_NONE)
+	void cx.hir.push_extra(HIR_NONE)
+
 	if_eq := cx.hir.add_node(HK_IF, TY_VOID, eq, ie, span.clone())
 	g_i2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 	one := cx.emit_int_lit(TY_INT, 1, span.clone())
@@ -117,7 +118,8 @@ fn emit_list_search(
 	some := cx.hir.add_node(HK_NULLABLE_WRAP, opt_ty, at, 0, span.clone())
 	none := cx.hir.add_node(HK_NULL, opt_ty, 0, 0, span.clone())
 	fex := cx.hir.push_extra(some)
-	_fe := cx.hir.push_extra(none)
+	void cx.hir.push_extra(none)
+
 	found := cx.hir.add_node(HK_IF, opt_ty, g_r1, fex, span.clone())
 	return cx.emit_block_expr(
 		opt_ty, [d_src, d_ndl, d_res, d_idx, d_len, wloop, found], span
@@ -518,8 +520,9 @@ export fn emit_list_method(
 				cx.pending_funcs.append(cmp_fid)
 
 				cex := cx.hir.push_extra(2)
-				_a0 := cx.hir.push_extra(g_e0)
-				_a1 := cx.hir.push_extra(g_b0)
+				void cx.hir.push_extra(g_e0)
+				void cx.hir.push_extra(g_b0)
+
 				cv := cx.hir.add_node(HK_CALL, TY_INT, cmp_fid, cex, span.clone())
 				z2 := cx.emit_int_lit(TY_INT, 0, span.clone())
 				cmp_h = cx.hir.add_node(
@@ -572,7 +575,8 @@ export fn emit_list_method(
 		set_b := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, best_id, g_e1, span.clone())
 		tb := cx.emit_block_expr(TY_VOID, [set_b], span.clone())
 		ie2 := cx.hir.push_extra(tb)
-		_el2 := cx.hir.push_extra(HIR_NONE)
+		void cx.hir.push_extra(HIR_NONE)
+
 		if_better := cx.hir.add_node(HK_IF, TY_VOID, cmp_h, ie2, span.clone())
 		g_i2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 		one1 := cx.emit_int_lit(TY_INT, 1, span.clone())
@@ -584,7 +588,8 @@ export fn emit_list_method(
 		wrap := cx.hir.add_node(HK_NULLABLE_WRAP, opt_ty, g_b1, 0, span.clone())
 		else_b := cx.emit_block_expr(opt_ty, [d_best, d_idx, wloop, wrap], span.clone())
 		ie := cx.hir.push_extra(nil_h)
-		_eb := cx.hir.push_extra(else_b)
+		void cx.hir.push_extra(else_b)
+
 		if_h := cx.hir.add_node(HK_IF, opt_ty, is_emp, ie, span.clone())
 		return cx.emit_block_expr(opt_ty, [d_src, d_len, if_h], span)
 	}

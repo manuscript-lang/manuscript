@@ -9,14 +9,14 @@ type Resource {
 }
 
 fn move Resource.close() Void! {
-	_ignored := self.output.write(f"close {self.label}\n")
+	void self.output.write(f"close {self.label}\n")
 }
 
 fn main() Void {
 	var output = stdout()
 	var _resource = Resource("parent", stdout())
 	_child := Resource("child", stdout())
-	_ignored := output.write("ready\n")
+	void output.write("ready\n")
 	while true {
 		continue
 	}

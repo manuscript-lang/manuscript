@@ -79,9 +79,8 @@ fn exercise() Int! {
 	)
 	expect_equal(pair.first + pair.second, 3)?
 
-	var _resource = Resource(label: "normal", output: stdout())
-	_completed := void
-	_resource.close()?
+	var normal = Resource(label: "normal", output: stdout())
+	normal.close()?
 	void stdout().write(value: "after normal\n")
 
 	var count = 0
@@ -104,7 +103,7 @@ fn exercise() Int! {
 			fail(message: "Unexpected case")?
 		}
 		error(_) => {
-			_completed := void
+			void 0
 		}
 	}
 
@@ -118,7 +117,7 @@ export fn main() Int {
 	match exercise() {
 		ok(status) => return status
 		error(cause) => {
-			_written := stderr().write(f"{cause.message}\n")
+			void stderr().write(f"{cause.message}\n")
 			return 1
 		}
 	}

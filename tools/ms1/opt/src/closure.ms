@@ -160,7 +160,7 @@ fn call_directly(
 
 		if not makes_address(f.ops[env.to_int()]) {
 			spill := f.add_local(f.tys[env.to_int()])
-			_s := emit_before(
+			void emit_before(
 				f, blk, pos, MOP_LOCAL_STORE, MIR_TY_VOID, spill, env,
 				i.to_uint32() or 0
 			)
@@ -173,7 +173,7 @@ fn call_directly(
 	}
 
 	ex := f.push_extra(passed.length().to_uint32() or 0)
-	for arg in passed { _p := f.push_extra(arg) }
+	for arg in passed { void f.push_extra(arg) }
 	f.ops[i] = MOP_CALL
 	f.a[i] = target.to_uint32() or 0
 	f.b[i] = ex
@@ -317,7 +317,7 @@ fn call_args(f MirFunc, c Int) List[UInt32] {
 fn set_call(var f MirFunc, blk, pos, target Int, args List[UInt32]) Void {
 	i := f.blocks[blk].insts[pos].to_int()
 	ex := f.push_extra(args.length().to_uint32() or 0)
-	for arg in args { _p := f.push_extra(arg) }
+	for arg in args { void f.push_extra(arg) }
 	f.ops[i] = MOP_CALL
 	f.a[i] = target.to_uint32() or 0
 	f.b[i] = ex
@@ -498,7 +498,7 @@ fn specialise_call(
 				and not makes_address(module.funcs[fi].ops[env.to_int()])
 			) {
 				spill := module.funcs[fi].add_local(env_ty)
-				_s := emit_before(
+				void emit_before(
 					module.funcs[fi], b, pos, MOP_LOCAL_STORE, MIR_TY_VOID, spill, env,
 					id
 				)

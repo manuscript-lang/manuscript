@@ -15,5 +15,5 @@ export fn exercise_shared(
 		Pair(Door(first.clone().clone()), Door(second.clone())),
 		Pair(Door(third.clone()), Door(fourth.clone())),
 	)
-	_borrowed_path := held.first.first.path
+	void held.first.first.path
 }
