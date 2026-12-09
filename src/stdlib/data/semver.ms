@@ -1,18 +1,3 @@
-// A parsed semantic version as defined by Semantic Versioning 2.0.0.
-export type Version {
-	// Major version number; incremented for incompatible changes.
-	major Int
-	// Minor version number; incremented for compatible additions.
-	minor Int
-	// Patch version number; incremented for compatible fixes.
-	patch Int
-	// Dot-separated pre-release identifiers in input order; empty for a release
-	// version.
-	prerelease List[String] = []
-	// Dot-separated build metadata identifiers in input order; ignored by compare.
-	build List[String] = []
-}
-
 // Compares the pre-release identifiers: a release sorts after any pre-release,
 // identifiers compare pairwise, and the longer list wins when the shared ones are
 // equal.
@@ -29,6 +14,21 @@ fn compare_prerelease(left, right List[String]) Int {
 	}
 
 	return compare_ints(left.length(), right.length())
+}
+
+// A parsed semantic version as defined by Semantic Versioning 2.0.0.
+export type Version {
+	// Major version number; incremented for incompatible changes.
+	major Int
+	// Minor version number; incremented for compatible additions.
+	minor Int
+	// Patch version number; incremented for compatible fixes.
+	patch Int
+	// Dot-separated pre-release identifiers in input order; empty for a release
+	// version.
+	prerelease List[String] = []
+	// Dot-separated build metadata identifiers in input order; ignored by compare.
+	build List[String] = []
 }
 
 // Compares two versions by SemVer precedence, returning -1, 0 or 1. Build metadata is

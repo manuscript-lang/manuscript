@@ -51,11 +51,6 @@ export fn poly1305(key, data Bytes) Bytes! {
 	return ok(state.tag(key))
 }
 
-// The Poly1305 accumulator `h` and clamped key `r`, each in five 26-bit limbs.
-type Poly {
-	r0, r1, r2, r3, r4, h0, h1, h2, h3, h4 Int
-}
-
 // The 16-byte block of `data` at `position`; a short final block gets a 1 byte, then
 // zeros.
 fn message_block(data Bytes, position Int) Bytes {
@@ -77,6 +72,11 @@ fn message_block(data Bytes, position Int) Bytes {
 		chunk.append(0)
 	}
 	return chunk.build()
+}
+
+// The Poly1305 accumulator `h` and clamped key `r`, each in five 26-bit limbs.
+type Poly {
+	r0, r1, r2, r3, r4, h0, h1, h2, h3, h4 Int
 }
 
 // Adds block `m` (with the high bit `hibit`) to the accumulator and multiplies by `r`
