@@ -1,3 +1,4 @@
+// ms: allow_effect std.console.write
 // ms: allow_effect std.fs.delete
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
@@ -143,244 +144,215 @@ fn unrecordable(observed JsonValue) String {
 	return ""
 }
 
-// Records each fixture of `chunk`: one `wrote`, `same`, `kept` or `REJECT <id>: <why>`
-// line apiece.
-fn record_chunk(
-	ms,
-	build_type String,
-	chunk List[Fixture],
-	version String,
-	stable,
-	only_missing,
-	prune,
-	inline Bool,
-) List[String] {
-	var lines = List[String]()
-
-	for fx in chunk {
-		if fx.secondary {
-			lines.append("kept")
-			continue
-		}
-
-		if only_missing and (not fx.inline.is_empty() or access(fx.sidecar, 0).is_ok()) {
-			lines.append("kept")
-			continue
-		}
-
-		first := observe(ms, fx, build_type)
-		why := unrecordable(first)
-		var rejected = why
-		if rejected == "" and stable and not fx.deterministic {
-			if not same(first, observe(ms, fx, build_type)) { rejected = "unstable between runs" }
-		}
-
-		if rejected != "" {
-			if prune { void remove(fx.path, recursive: true) }
-			if prune and not fx.is_dir { void remove(fx.sidecar) }
-			lines.append(f"REJECT {fx.id}: {rejected}")
-			continue
-		}
-
-		if inline or not fx.inline.is_empty() {
-			// A directory fixture keeps its expectation in `conform.meta`.
-			target := if fx.is_dir { f"{fx.path}/conform.meta" } else { fx.path.clone() }
-			var expectation = render_phase(fx.phase, first)
-			current := read_text(target)
-			var text = with_lines(current, expectation)
-
-			// Lines after a program move a diagnostic reported at the end of the file,
-			// so a parse or check expectation is observed again until it is stable.
-			var rounds = 0
-			positional := fx.phase == "check" or fx.phase == "parse"
-
-			while positional and not fx.is_dir and text != current and rounds < 3 {
-				void write_file(target, text, replace: true).wait().get()
-
-				again := render_phase(fx.phase, observe(ms, fx, build_type))
-				if again == expectation { break }
-
-				expectation = again.clone()
-				text = with_lines(text, expectation)
-				rounds += 1
-			}
-
-			if text == current {
-				lines.append("same")
-			} else {
-				void write_file(target, text, replace: true).wait().get()
-				void remove(fx.sidecar)
-				lines.append("wrote")
-			}
-
-			continue
-		}
-
-		var document = Map[String, JsonValue]()
-		document.add("format", number(1))
-		document.add("phase", text_value(fx.phase))
-		document.add("oracle", text_value(version))
-		document.add("expected", recorded_form(first))
-
-		text := (
-			stringify(
-				JsonValue.ObjectValue(document),
-				StringifyOptions(indent: 2),
-			).get()
-			+ "\n"
-		)
-
-		if read_text(fx.sidecar) == text {
-			lines.append("same")
-			continue
-		}
-
-		void write_file(fx.sidecar, text, replace: true).wait().get()
-		lines.append("wrote")
-	}
-
-	return lines
+// What recording needs besides the fixtures: the ms and build type, the oracle's
+// version to store, and the flags.
+type Recording {
+	ms, build_type, version String
+	stable, only_missing, prune, inline Bool
 }
 
-fn main() Int {
-	root := working_directory().get()
-	var phase = "parse"
+// Whether `fx` keeps its recorded expectation.
+fn is_kept(rec Recording, fx Fixture) Bool {
+	if fx.secondary { return true }
+	return (
+		rec.only_missing
+		and (not fx.inline.is_empty() or access(fx.sidecar, 0).is_ok())
+	)
+}
 
-	// One fixture per processor, at most 8: every fixture builds with clang-sized
-	// tools, so more jobs than processors stretch each one's wall time past its timeout
-	// on a loaded 4-core runner.
-	var jobs = system_info().cpu_count
-	if jobs > 8 { jobs = 8 }
+// Why `fx` cannot be recorded from `first`, or "": a failed observation, or one that
+// differs from the next.
+fn rejection(rec Recording, fx Fixture, first JsonValue) String {
+	why := unrecordable(first)
+	if why != "" { return why }
+	if (
+		rec.stable
+		and not fx.deterministic
+		and not same(first, observe(rec.ms, fx, rec.build_type))
+	) {
+		return "unstable between runs"
+	}
 
-	var recording = false
-	var only_missing = false
-	var stable = true
-	var prune = false
-	var inline = false
-	var filters = List[String]()
-	words := arguments().map(word => word.clone())
+	return ""
+}
+
+// Writes the expectation into the fixture's own header (`conform.meta` for a
+// directory), observing a parse or check expectation again until lines added after the
+// program no longer move a diagnostic reported at the end of the file.
+fn record_inline(rec Recording, fx Fixture, first JsonValue) String {
+	target := if fx.is_dir { f"{fx.path}/conform.meta" } else { fx.path.clone() }
+	var expectation = render_phase(fx.phase, first)
+	current := read_text(target)
+	var text = with_lines(current, expectation)
+	var rounds = 0
+	positional := fx.phase == "check" or fx.phase == "parse"
+
+	while positional and not fx.is_dir and text != current and rounds < 3 {
+		void write_file(target, text, replace: true).wait().get()
+
+		again := render_phase(fx.phase, observe(rec.ms, fx, rec.build_type))
+		if again == expectation { break }
+
+		expectation = again.clone()
+		text = with_lines(text, expectation)
+		rounds += 1
+	}
+
+	if text == current { return "same" }
+
+	void write_file(target, text, replace: true).wait().get()
+	void remove(fx.sidecar)
+	return "wrote"
+}
+
+// Writes the expectation into the sidecar beside the fixture.
+fn record_sidecar(rec Recording, fx Fixture, first JsonValue) String {
+	var document = Map[String, JsonValue]()
+	document.add("format", number(1))
+	document.add("phase", text_value(fx.phase))
+	document.add("oracle", text_value(rec.version))
+	document.add("expected", recorded_form(first))
+
+	text := (
+		stringify(
+			JsonValue.ObjectValue(document),
+			StringifyOptions(indent: 2),
+		).get()
+		+ "\n"
+	)
+	if read_text(fx.sidecar) == text { return "same" }
+
+	void write_file(fx.sidecar, text, replace: true).wait().get()
+	return "wrote"
+}
+
+// The report line of recording `fx`: `wrote`, `same`, `kept` or `REJECT <id>: <why>`.
+fn record_one(rec Recording, fx Fixture) String {
+	if is_kept(rec, fx) { return "kept" }
+
+	first := observe(rec.ms, fx, rec.build_type)
+	rejected := rejection(rec, fx, first)
+
+	if rejected != "" {
+		if rec.prune { void remove(fx.path, recursive: true) }
+		if rec.prune and not fx.is_dir { void remove(fx.sidecar) }
+		return f"REJECT {fx.id}: {rejected}"
+	}
+
+	if rec.inline or not fx.inline.is_empty() { return record_inline(rec, fx, first) }
+
+	return record_sidecar(rec, fx, first)
+}
+
+// Records each fixture of `chunk`: one `wrote`, `same`, `kept` or `REJECT <id>: <why>`
+// line apiece.
+fn record_chunk(rec Recording, chunk List[Fixture]) List[String] {
+	return chunk.map(fx => record_one(rec, fx))
+}
+
+// What the command line asked for.
+type Request {
+	phase String
+	jobs Int
+	recording, only_missing, stable, prune, inline Bool
+	filters List[String]
+}
+
+// Sets the flag `word` names; false when it is not a flag.
+fn apply_flag(var request Request, word String) Bool {
+	if word == "--record" { request.recording = true }
+	else if word == "--only-missing" { request.only_missing = true }
+	else if word == "--no-stable-check" { request.stable = false }
+	else if word == "--prune" { request.prune = true }
+	else if word == "--inline" { request.inline = true }
+	else { return false }
+
+	return true
+}
+
+fn parse_request(words List[String], cpus Int) Request {
+	var request = Request(
+		phase: "parse",
+		jobs: if cpus > 8 { 8 } else { cpus },
+		recording: false,
+		only_missing: false,
+		stable: true,
+		prune: false,
+		inline: false,
+		filters: [],
+	)
 	var at = 0
 
 	while at < words.length() {
-		if words[at] == "--phase" {
-			at += 1
-			phase = words[at].clone()
-		} else if words[at] == "--jobs" {
-			at += 1
-			jobs = words[at].parse_int() or jobs
-		} else if words[at] == "--record" {
-			recording = true
-		} else if words[at] == "--only-missing" {
-			only_missing = true
-		} else if words[at] == "--no-stable-check" {
-			stable = false
-		} else if words[at] == "--prune" {
-			prune = true
-		} else if words[at] == "--inline" {
-			inline = true
-		} else {
-			filters.append(words[at].clone())
-		}
-
+		word := words[at].clone()
 		at += 1
-	}
 
-	if phase != "parse" and phase != "check" and phase != "run" and phase != "test" {
-		print(f"conform-run: unknown phase {phase}")
-		return 64
-	}
+		value := if at < words.length() { words[at].clone() } else { "" }
 
-	ms := tool_ms(root.clone())
-	var build_type = "Release"
-	configured := environment().get_or(Map[String, String]()).get("CONFORM_BUILD_TYPE")
-	if configured != null { build_type = configured.clone() }
-
-	show_diff := environment().get_or(Map[String, String]()).get("CONFORM_DIFF") != null
-	var chosen = List[Fixture]()
-
-	for fx in fixtures(f"{root}/tests", phase, filters) {
-		if phase != "parse" and not recording and fx.tags.contains(
-			"aliasing"
-		) { continue }
-
-		chosen.append(fx.clone())
-	}
-
-	var jobs_count = jobs
-	if jobs_count < 1 { jobs_count = 1 }
-
-	// A promise reads its captures until it is dropped, so the chunks outlive the loop
-	// that starts them.
-	var chunks = List[List[Fixture]]()
-
-	for worker in 0..jobs_count {
-		mine := (0..chosen.length()).filter(
-			index => index % jobs_count == worker
-		).map(index => chosen[index].clone())
-		chunks.append(mine)
-	}
-
-	if recording {
-		version := oracle_version(ms.clone())
-
-		// A promise keeps what it captures, so each one gets its own copies.
-		stable_now := stable
-		only_missing_now := only_missing
-		prune_now := prune
-		inline_now := inline
-		var recorders = List[Promise[List[String]]]()
-
-		for worker in 0..jobs_count {
-			tool := ms.clone()
-			kind := build_type.clone()
-			mine := chunks[worker].clone()
-			release := version.clone()
-			recorders.append(
-				promise(
-					() => ok(
-						record_chunk(
-							tool,
-							kind,
-							mine,
-							release,
-							stable_now,
-							only_missing_now,
-							prune_now,
-							inline_now,
-						)
-					)
-				)
-			)
+		if word == "--phase" {
+			request.phase = value
+			at += 1
+		} else if word == "--jobs" {
+			request.jobs = value.parse_int() or request.jobs
+			at += 1
+		} else if not apply_flag(request, word) {
+			request.filters.append(word)
 		}
-
-		var counts = Map[String, Int]()
-
-		for task in recorders {
-			for line in task.wait().get_or(List[String]()) {
-				if line.starts_with("REJECT") {
-					print(line)
-					counts.add("rejected", (counts.get("rejected") or 0) + 1)
-				} else {
-					counts.add(line.clone(), (counts.get(line) or 0) + 1)
-				}
-			}
-		}
-
-		print(
-			f"{phase}: wrote {(counts.get("wrote") or 0)}, same {(counts.get("same") or 0)}, kept {(counts.get("kept") or 0)}, rejected {(counts.get("rejected") or 0)}"
-		)
-		if (counts.get("rejected") or 0) > 0 { return 1 }
-
-		return 0
 	}
 
+	return request
+}
+
+// `items` dealt to `count` chunks round-robin. A promise reads its captures until it is
+// dropped, so the chunks outlive the loop that starts them.
+fn dealt(items List[Fixture], count Int) List[List[Fixture]] {
+	return (0..count).map(
+		worker => (0..items.length()).filter(
+			index => index % count == worker
+		).map(index => items[index].clone())
+	)
+}
+
+// Counts a record line under its outcome; a rejection is printed too.
+fn count_line(var counts Map[String, Int], line String) Void {
+	key := if line.starts_with(
+		"REJECT"
+	) { "rejected" } else { line.clone() }
+	if key == "rejected" { print(line) }
+	counts.add(key.clone(), (counts.get(key) or 0) + 1)
+}
+
+// Records `chunks` in parallel and prints the counts; nonzero when a fixture is
+// rejected.
+fn record_all(rec Recording, chunks List[List[Fixture]], phase String) Int {
+	// A promise keeps what it captures, so each one gets its own copy.
+	var recorders = List[Promise[List[String]]]()
+
+	for chunk in chunks {
+		mine := chunk.clone()
+		own := rec.clone()
+		recorders.append(promise(() => ok(record_chunk(own, mine))))
+	}
+
+	var counts = Map[String, Int]()
+	for task in recorders {
+		for line in task.wait().get_or(List[String]()) { count_line(counts, line) }
+	}
+	print(
+		f"{phase}: wrote {(counts.get("wrote") or 0)}, same {(counts.get("same") or 0)}, kept {(counts.get("kept") or 0)}, rejected {(counts.get("rejected") or 0)}"
+	)
+	return if (counts.get("rejected") or 0) > 0 { 1 } else { 0 }
+}
+
+// Replays `chunks` in parallel and prints each failure; the number of fixtures that
+// pass.
+fn replay_all(ms, build_type String, chunks List[List[Fixture]], detail Bool) Int {
 	var tasks = List[Promise[List[String]]]()
 
-	for worker in 0..jobs_count {
+	for chunk in chunks {
 		tool := ms.clone()
 		kind := build_type.clone()
-		mine := chunks[worker].clone()
-		detail := show_diff
+		mine := chunk.clone()
 		tasks.append(promise(() => ok(sweep(tool, kind, mine, detail))))
 	}
 
@@ -396,6 +368,50 @@ fn main() Int {
 		}
 	}
 
+	return passed
+}
+
+fn main() Int {
+	root := working_directory().get()
+
+	// One fixture per processor, at most 8: every fixture builds with clang-sized
+	// tools, so more jobs than processors stretch each one's wall time past its timeout
+	// on a loaded 4-core runner.
+	request := parse_request(
+		arguments().map(word => word.clone()),
+		system_info().cpu_count,
+	)
+	phase := request.phase.clone()
+
+	if not ["parse", "check", "run", "test"].contains(phase) {
+		print(f"conform-run: unknown phase {phase}")
+		return 64
+	}
+
+	ms := tool_ms(root.clone())
+	env := environment().get_or(Map[String, String]())
+	build_type := (env.get("CONFORM_BUILD_TYPE") or "Release").clone()
+	chosen := fixtures(f"{root}/tests", phase, request.filters.clone()).filter(
+		fx => phase == "parse" or request.recording or not fx.tags.contains(
+			"aliasing"
+		)
+	)
+	chunks := dealt(chosen.clone(), if request.jobs < 1 { 1 } else { request.jobs })
+
+	if request.recording {
+		rec := Recording(
+			ms: ms.clone(),
+			build_type: build_type.clone(),
+			version: oracle_version(ms.clone()),
+			stable: request.stable,
+			only_missing: request.only_missing,
+			prune: request.prune,
+			inline: request.inline,
+		)
+		return record_all(rec, chunks, phase)
+	}
+
+	passed := replay_all(ms, build_type, chunks, env.get("CONFORM_DIFF") != null)
 	print(f"{phase}: {passed}/{chosen.length()}")
 	if passed != chosen.length() { return 1 }
 
