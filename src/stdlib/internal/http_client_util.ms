@@ -5,28 +5,8 @@ import Bytes from "@std/bytes.ms"
 
 TOKEN_SPECIALS := "!#$%&'*+-.^_`|~"
 
-export fn invalid_input() Error {
-	return Error("invalid input", kind: "EINVAL")
-}
-
 export fn closed_error() Error {
 	return Error("closed", kind: "EBADF")
-}
-
-export fn denied_error() Error {
-	return Error("permission denied", kind: "EACCES")
-}
-
-export fn timed_out_error() Error {
-	return Error("operation timed out", kind: "ETIMEDOUT")
-}
-
-export fn overflow_error() Error {
-	return Error("limit exceeded", kind: "EOVERFLOW")
-}
-
-export fn bad_data_error() Error {
-	return Error("invalid data", kind: "EBADMSG")
 }
 
 // Whether `b` is a byte of an RFC 9110 token, the characters of a method or a header

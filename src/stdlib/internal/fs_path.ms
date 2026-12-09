@@ -29,18 +29,6 @@ FS_ERROR_WORDS := [
 	"authentication failed"
 ]
 
-export fn invalid_fs() Error {
-	return Error("invalid input", kind: "EINVAL")
-}
-
-export fn overflow_fs() Error {
-	return Error("limit exceeded", kind: "EOVERFLOW")
-}
-
-export fn exists_fs() Error {
-	return Error("already exists", kind: "EEXIST")
-}
-
 fn fs_words(kind String) String? {
 	for i in 0..FS_ERROR_KINDS.length() {
 		if FS_ERROR_KINDS[i] == kind { return FS_ERROR_WORDS[i].clone() }

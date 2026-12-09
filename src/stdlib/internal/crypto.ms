@@ -6,6 +6,8 @@ import (
 	Curve, HashAlgorithm from "@std/crypto/crypto.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	to_cint, to_csize from "@std/internal/c_int.ms",
+	invalid_input, unsupported from "@std/internal/errors.ms",
 )
 
 export extern type EvpMd
@@ -114,14 +116,6 @@ extern fn CRYPTO_memcmp(in_a, in_b ConstPtr[Void], len CSize) CInt
 
 EVP_MAX_MD_SIZE UInt := 64
 
-export fn to_csize(n UInt) CSize {
-	return n
-}
-
-export fn to_cint(n Int) CInt {
-	return n.to_int32() or 0
-}
-
 // A count or length as a C int; one that does not fit reads as 0.
 export fn to_cint_count(n UInt) CInt {
 	return to_cint(n.to_int() or 0)
@@ -138,20 +132,8 @@ export fn free_opt(ptr Ptr[Void]?) Void {
 	if ptr != null { free(ptr) }
 }
 
-export fn crypto_invalid_input() Error {
-	return Error("invalid input", kind: "EINVAL")
-}
-
-export fn crypto_unsupported() Error {
-	return Error("operation not supported", kind: "ENOTSUP")
-}
-
 export fn crypto_failed() Error {
 	return Error("failed", kind: "EIO")
-}
-
-export fn crypto_auth_failed() Error {
-	return Error("authentication failed", kind: "EAUTH")
 }
 
 export fn alg_index(alg HashAlgorithm) Int {
@@ -253,7 +235,7 @@ export fn sha1_digest(data Bytes) Bytes {
 export fn crypto_hmac(alg HashAlgorithm, key, data Bytes) Bytes! {
 	idx := alg_index(alg)
 	name := md_name_cstr(idx)
-	if md_of(idx) == null or name == null { return error(crypto_unsupported()) }
+	if md_of(idx) == null or name == null { return error(unsupported()) }
 
 	buf := malloc(to_csize(EVP_MAX_MD_SIZE))
 	if buf == null { return error(crypto_failed()) }
@@ -274,9 +256,9 @@ export fn crypto_derive_key(
 	alg HashAlgorithm, password, salt Bytes, iterations, length UInt
 ) Bytes! {
 	md := md_of(alg_index(alg))
-	if md == null { return error(crypto_unsupported()) }
+	if md == null { return error(unsupported()) }
 	if (iterations == 0 or iterations > 2147483647 or length == 0 or length > 1048576) {
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	buf := malloc(to_csize(length))
@@ -305,10 +287,10 @@ export fn crypto_hkdf(alg HashAlgorithm, secret, salt, info Bytes, length UInt) 
 	idx := alg_index(alg)
 	md := md_of(idx)
 	name := md_name_cstr(idx)
-	if md == null or name == null { return error(crypto_unsupported()) }
+	if md == null or name == null { return error(unsupported()) }
 
 	size := EVP_MD_get_size(md).to_int().to_uint64() or 0
-	if length == 0 or length > 255 * size { return error(crypto_invalid_input()) }
+	if length == 0 or length > 255 * size { return error(invalid_input()) }
 
 	prk_raw := calloc(to_csize(EVP_MAX_MD_SIZE), to_csize(1))
 	block_raw := calloc(to_csize(EVP_MAX_MD_SIZE), to_csize(1))

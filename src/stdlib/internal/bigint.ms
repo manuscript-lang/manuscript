@@ -6,6 +6,7 @@ import (
 	panic from "@std/core.ms",
 	BigInt from "@std/math/math.ms",
 
+	count_of from "@std/internal/c_int.ms",
 	invalid_data, invalid_input, limit_exceeded from "@std/internal/errors.ms",
 	ldexp, log2 from "@std/internal/libm.ms",
 	msrt_post_fault,
@@ -165,11 +166,6 @@ fn msstd_big_rshift_mag(a BigInt, count Int) BigInt {
 	msstd_bn_must(BN_rshift(r, p, count.to_int32() or 0))
 	BN_set_negative(r, 0)
 	return msstd_big_wrap(r)
-}
-
-// A count from a signed bit or byte measure; negative values read as 0.
-export fn uint_of(n Int) UInt {
-	return n.to_uint64() or 0
 }
 
 export fn msstd_big_to_le(hold a BigInt, var dst List[UInt8], len UInt) Int {
@@ -464,7 +460,7 @@ export fn msstd_bigint_to_int(hold a BigInt) Int? {
 
 // Whether any of the lowest `count` bits of the little-endian bytes `raw` is set.
 fn low_bits_set(raw List[UInt8], count Int) Bool {
-	full := uint_of(count / 8)
+	full := count_of(count / 8)
 	for k in 0..full {
 		if raw[k] != 0 { return true }
 	}
@@ -497,7 +493,7 @@ export fn msstd_bigint_to_float(hold a BigInt) Float {
 	shift := bits - 64
 	var word = word_at(a, shift)
 	zero UInt8 := 0
-	nbytes := uint_of((bits + 7) / 8)
+	nbytes := count_of((bits + 7) / 8)
 	var raw = [zero].repeated(nbytes)
 	void msstd_big_to_le(a, raw, nbytes)
 
@@ -602,7 +598,7 @@ export fn msstd_bigint_shift_right(hold a BigInt, count Int) BigInt! {
 	if s > 0 { return ok(mag) }
 
 	zero UInt8 := 0
-	nbytes := uint_of((bits + 7) / 8)
+	nbytes := count_of((bits + 7) / 8)
 	var raw = [zero].repeated(nbytes)
 	void msstd_big_to_le(a, raw, nbytes)
 	if low_bits_set(raw, count) { return ok(-mag - msstd_bigint_from_int(1)) }
@@ -634,7 +630,7 @@ fn bitwise_op(hold a, b BigInt, op Int) BigInt {
 	ba := msstd_big_bits(a)
 	bb := msstd_big_bits(b)
 	mb := ba.max(bb)
-	len := uint_of(mb / 8 + 1)
+	len := count_of(mb / 8 + 1)
 	la := to_twos_le(a, len)
 	lb := to_twos_le(b, len)
 	zero UInt8 := 0

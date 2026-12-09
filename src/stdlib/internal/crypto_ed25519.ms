@@ -4,10 +4,9 @@ import (
 	Bytes from "@std/bytes.ms",
 	CInt, CSize, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
 
-	crypto_bytes_from,
-	crypto_invalid_input,
-	to_cint,
-	to_csize from "@std/internal/crypto.ms",
+	to_cint, to_csize from "@std/internal/c_int.ms",
+	crypto_bytes_from from "@std/internal/crypto.ms",
+	invalid_input from "@std/internal/errors.ms",
 )
 
 extern type EvpPkey
@@ -61,7 +60,7 @@ extern fn EVP_DigestVerify(
 EVP_PKEY_ED25519 := 1087
 
 export fn crypto_sign(seed, data Bytes) Bytes! {
-	if seed.length() != 32 { return error(crypto_invalid_input()) }
+	if seed.length() != 32 { return error(invalid_input()) }
 
 	key := EVP_PKEY_new_raw_private_key(
 		to_cint(EVP_PKEY_ED25519), null, bytes_ptr(seed), 32
@@ -73,7 +72,7 @@ export fn crypto_sign(seed, data Bytes) Bytes! {
 		EVP_MD_CTX_free(ctx)
 		EVP_PKEY_free(key)
 		if sig_buf != null { free(sig_buf) }
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	var n CSize = 64
@@ -88,7 +87,7 @@ export fn crypto_sign(seed, data Bytes) Bytes! {
 
 	if not is_ok {
 		free(sig_buf)
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	out := crypto_bytes_from(sig_buf, n)
@@ -97,7 +96,7 @@ export fn crypto_sign(seed, data Bytes) Bytes! {
 }
 
 export fn crypto_public_key(seed Bytes) Bytes! {
-	if seed.length() != 32 { return error(crypto_invalid_input()) }
+	if seed.length() != 32 { return error(invalid_input()) }
 
 	key := EVP_PKEY_new_raw_private_key(
 		to_cint(EVP_PKEY_ED25519), null, bytes_ptr(seed), 32
@@ -107,7 +106,7 @@ export fn crypto_public_key(seed Bytes) Bytes! {
 	if key == null or pub_buf == null {
 		EVP_PKEY_free(key)
 		if pub_buf != null { free(pub_buf) }
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	var n CSize = 32
@@ -116,7 +115,7 @@ export fn crypto_public_key(seed Bytes) Bytes! {
 
 	if not is_ok {
 		free(pub_buf)
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	out := crypto_bytes_from(pub_buf, n)

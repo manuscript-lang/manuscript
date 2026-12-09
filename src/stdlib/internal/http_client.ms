@@ -8,6 +8,7 @@ import (
 	HttpResponseMetadata from "@std/net/http.ms",
 	Duration from "@std/time.ms",
 
+	invalid_input, permission_denied, timed_out from "@std/internal/errors.ms",
 	NativeCurlTransfer,
 	NativeHttpClient,
 	msstd_curl_client_decompress,
@@ -32,11 +33,7 @@ import (
 	build_curl_header_lines,
 	outgoing_headers_valid,
 	redirect_hop_headers from "@std/internal/http_client_headers.ms",
-	closed_error,
-	denied_error,
-	invalid_input,
-	timed_out_error,
-	valid_header_name from "@std/internal/http_client_util.ms",
+	closed_error, valid_header_name from "@std/internal/http_client_util.ms",
 	HttpUrl,
 	http_url_clone,
 	http_url_host,
@@ -89,7 +86,7 @@ export fn http_client_send(
 	first_url := http_url_parse(url)
 	if first_url == null { return error(invalid_input()) }
 	if not curl_host_allowed(client, http_url_host(first_url)) {
-		return error(denied_error())
+		return error(permission_denied())
 	}
 
 	deadline := deadline_of(request.timeout)
@@ -99,7 +96,7 @@ export fn http_client_send(
 	)
 
 	while true {
-		if deadline_passed(deadline) { return error(timed_out_error()) }
+		if deadline_passed(deadline) { return error(timed_out()) }
 
 		sent := send_hop(client, hop, body, deadline)?
 		redirected := follow_redirect(client, hop, first_url, fields, sent)?

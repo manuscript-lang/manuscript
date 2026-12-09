@@ -36,7 +36,7 @@ import (
 	normalize from "@std/os/path.ms",
 	Duration, Timestamp, milliseconds, monotonic, sleep from "@std/time.ms",
 
-	limit_exceeded from "@std/internal/errors.ms",
+	invalid_input, limit_exceeded from "@std/internal/errors.ms",
 	NativeFile,
 	NativeWatcher,
 	msstd_fs_admit,
@@ -715,14 +715,6 @@ fn move WritePermit.close() Void! {
 		self.held = false
 		msstd_fs_release()
 	}
-}
-
-fn already_exists() Error {
-	return Error("already exists", kind: "EEXIST")
-}
-
-fn invalid_input() Error {
-	return Error("invalid input", kind: "EINVAL")
 }
 
 // Starts reading a file fully into memory and returns its promise. Supply `max_bytes`
