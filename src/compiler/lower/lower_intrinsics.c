@@ -69,7 +69,7 @@ const char *fn_native_repr(MsSpan type) {
 /* The natives that read a value by its shape table and have no declaration: lowering builds their calls itself
  * (`msstd_value_text` and `to_string`). */
 bool fn_shape_native(MsSpan name) {
-  static const char *const names[] = {"msstd_value_text"};
+  static const char *const names[] = {"msstd_value_text", "msstd_value_to_string"};
   for (size_t at = 0; at < MS_COUNT_OF(names); at++) {
     if (ms_span_is_text(name, names[at])) return true;
   }

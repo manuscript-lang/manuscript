@@ -28,19 +28,8 @@
 
 typedef int32_t (*MsIpParseCb)(const uint8_t *ptr, int64_t len, void *out18);
 typedef int32_t (*MsIpTextCb)(const uint8_t *raw18, void *out64);
-int32_t msstd_net_codecs_ready(void);
-void msstd_net_set_ip_codecs(MsIpParseCb pi, MsIpParseCb pc, MsIpTextCb ti, MsIpTextCb tc);
 MsObj *msstd_net_ip_new(const MsBytes *raw);
-MsObj *msstd_net_cidr_new(const MsBytes *raw);
 void msstd_net_ip_bytes(const MsObj *o, MsBytes *out);
-void msstd_net_cidr_bytes(const MsObj *o, MsBytes *out);
-void msstd_net_connection_close_if_last(const MsObj *h);
-MsObj *msstd_net_connection_share(const MsObj *h);
-void msstd_net_connection_local_address(const MsObj *h, MsString *out);
-void msstd_net_datagram_address(const MsObj *h, MsString *out);
-void msstd_net_datagram_close(const MsObj *h);
-void msstd_net_datagram_close_if_last(const MsObj *h);
-MsObj *msstd_net_datagram_share(const MsObj *h);
 void ms_net_tls_ctx_setup(void *ssl_ctx, uint8_t server);
 int32_t ms_net_tls_ctx_add_chain(void *ssl_ctx, void *x509);
 int32_t ms_net_tls_ctx_system_roots(void *ssl_ctx);
@@ -48,8 +37,6 @@ void *ms_net_tls_ctx_wrap(void *ssl_ctx, uint8_t has_alpn, uint8_t server, const
 uint8_t ms_net_ssl_verified(const void *ssl);
 void *ms_net_conn_ssl(const MsObj *h);
 void ms_net_listener_set_tls(const MsObj *listener, void *ctx);
-uint8_t msstd_net_tls_upgrade(const MsObj *h, void *ctx, const MsString *name, uint8_t consume, uint8_t ht, int64_t to,
-                              MsObj **out, MsString *err);
 typedef struct MsHttpMutex MsHttpMutex;
 MsHttpMutex *ms_http_mutex_new(void);
 void ms_http_mutex_free(MsHttpMutex *m);

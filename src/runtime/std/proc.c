@@ -62,29 +62,6 @@ typedef struct {
   atomic_uint_least64_t parked;
 } MsSignalWatcher;
 
-uint8_t msstd_process_command_run_raw(const MsString *prog, const MsList *args, const MsList *input, int64_t limit,
-                                      int64_t timeout_ns, uint8_t has_cwd, const MsString *cwd, uint8_t has_env,
-                                      const MsList *env_pairs, MsCommandOut *out, MsString *err);
-uint8_t msstd_process_command_spawn_raw(const MsString *prog, const MsList *args, int64_t in_m, int64_t out_m,
-                                        int64_t err_m, uint8_t has_cwd, const MsString *cwd, uint8_t has_env,
-                                        const MsList *env_pairs, MsObj **out, MsString *err);
-int64_t msstd_process_subprocess_stream_id(MsObj *handle, int64_t which);
-int64_t msstd_process_subprocess_max_resident(MsObj *handle);
-int64_t msstd_process_subprocess_pid(MsObj *handle);
-uint8_t msstd_process_subprocess_signal(MsObj *handle, int64_t signal, MsString *err);
-void msstd_process_subprocess_close(MsObj *handle);
-uint8_t msstd_process_subprocess_wait(MsObj *handle, uint8_t has_timeout, int64_t timeout_ns, int64_t *out,
-                                      MsString *err);
-uint8_t msstd_process_replace_raw(const MsString *prog, const MsList *args, const MsList *env_pairs, MsString *err);
-uint8_t msstd_process_watch_signals(const MsList *signals, uint8_t has_cap, int64_t cap, MsObj **out, MsString *err);
-uint8_t msstd_process_signal_next(MsObj *object, int64_t *out, MsString *err);
-void msstd_process_signal_close(MsObj *object);
-int64_t msrt_fd_prep(int64_t fd, int64_t flags, int64_t *file_left);
-int64_t msrt_fd_read_step(int64_t fd, int64_t cap, uint8_t check_ready, MsBytes *out, MsString *err);
-int64_t msrt_fd_write_step(int64_t fd, const MsList *data, int64_t start, MsString *err);
-void msrt_fd_close(int64_t fd);
-uint8_t msrt_task_reads_whole(void);
-
 static const MsString *str_at(const MsList *l, size_t i) { return (const MsString *)(const void *)l->ptr + i; }
 static char **cvec(const MsList *list, const MsString *head) {
   const size_t n = list->len + (head != NULL ? 1 : 0);

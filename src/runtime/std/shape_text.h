@@ -60,9 +60,6 @@ uint8_t msstd_json_w_value(void *writer, const MsShapeTable *table, const void *
 uint8_t msstd_json_stringify(const MsShapeTable *table, const void *value, uint8_t has_max_bytes, int64_t max_bytes,
                              uint8_t has_indent, int64_t indent, uint8_t strict, uint8_t html_safe, MsString *out,
                              MsString *err);
-uint8_t msstd_json_decode(const MsShapeTable *table, const MsString *text, uint8_t has_max_bytes, int64_t max_bytes,
-                          uint8_t has_max_depth, int64_t max_depth, uint8_t has_max_values, int64_t max_values,
-                          uint8_t ignore_unknown_fields, void *out, MsString *err);
 typedef int64_t (*JsonCtorFn)(int64_t kind, uint8_t *payload, uint8_t *out);
 uint8_t msstd_json_parse_tree(const MsString *text, uint8_t has_max_bytes, int64_t max_bytes, uint8_t has_max_depth,
                               int64_t max_depth, uint8_t has_max_values, int64_t max_values, const MsTypeDesc *desc,

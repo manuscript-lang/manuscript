@@ -74,12 +74,10 @@ void msrt_post_rem_zero(void);
 void msrt_post_div_overflow(int64_t a, int64_t b);
 MS_NORETURN void msrt_fault_posted(void);
 void msrt_panic(const MsString *message);
-void msrt_post_fault(int64_t kind, const MsString *message);
 void msrt_shield_enter(void);
 void msrt_shield_exit(void);
 void msrt_unwinding_pause(void);
 void msrt_unwinding_resume(void);
 uint8_t msrt_unwinding(void);
-void msrt_native_failed(uint8_t status);
 
 #endif

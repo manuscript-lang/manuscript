@@ -228,6 +228,9 @@ void msstd_test_repr(const MsShapeTable *table, const void *value, MsString *out
 void msstd_value_text(const MsShapeTable *table, const void *value, MsString *out) {
   ms_shape_text_of(table, value, false, out);
 }
+void msstd_value_to_string(const MsShapeTable *table, const void *value, MsString *out) {
+  ms_shape_text_of(table, value, false, out);
+}
 
 typedef struct {
   void *gen, *code, *ctx;
@@ -249,9 +252,7 @@ static void re_drop(void *p, void *c) {
   pcre2_general_context_free((pcre2_general_context *)s->gen);
   ms_free(s);
 }
-void *msstd_re_gen(void);
 void *msstd_re_gen(void) { return pcre2_general_context_create(re_alloc, re_free, NULL); }
-MsObj *msstd_re_wrap(void *gen, void *code, void *ctx, int64_t slots);
 MsObj *msstd_re_wrap(void *gen, void *code, void *ctx, int64_t slots) {
   ReState *s = ms_alloc(sizeof *s);
   *s = (ReState){gen, code, ctx, slots};
@@ -321,29 +322,6 @@ static const MsObjectCodec *find_codec(const void *t, int64_t idx) {
   const MsObjectCodecFn fn = (MsObjectCodecFn)atomic_load_explicit(&g_obj_codec, memory_order_acquire);
   return fn != NULL ? fn(ms_shape_text(t, ms_shape_at(t, (uint32_t)idx)->name)) : NULL;
 }
-int32_t msstd_json_write_ready(void);
-void msstd_json_write_register(JsonWriteCb cb);
-int32_t msstd_json_read_ready(void);
-void msstd_json_read_register(JsonTreeCb tree_cb, JsonDecodeCb decode_cb);
-void *msstd_sh_add(const void *base, int64_t off);
-void msstd_sh_read_str(const void *value, MsString *out);
-void msstd_sh_read_bytes(const void *value, MsBytes *out);
-void msstd_sh_set_str(void *dst, const MsString *s);
-void msstd_sh_set_bytes(void *dst, const MsBytes *b);
-void msstd_sh_text_at(const void *table, int64_t idx, const void *value, MsString *out);
-void msstd_sh_object_text(const void *table, int64_t idx, const void *value, int32_t *found, MsString *out);
-void msstd_sh_json_hook(const void *table, int64_t idx, const void *slot, int64_t limit, int64_t width,
-                        int64_t base_depth, uint8_t html_safe, int32_t *rc_out, uint8_t *status_out, uint8_t *lost_out,
-                        MsString *out);
-int32_t msstd_jr_parse_object(const void *table, int64_t idx, int32_t is_str, const MsString *s, void *slot);
-int32_t msstd_jr_run_default(const void *table, int64_t mem_idx, void *slot, const void *base);
-void msstd_jr_drop_slot(const void *table, int64_t idx, void *slot);
-void msstd_jr_list_op(int32_t op, void *slot, const void *table, int64_t elem_idx, int64_t count, int64_t *elem_sz_out);
-int32_t msstd_jr_map_op(int32_t op, void *slot, const void *table, int64_t k_idx, int64_t v_idx, int64_t count, void *a,
-                        void *b);
-void msstd_jr_ctor_prim(const void *ctor, int64_t kind, uint8_t b, const MsString *s, void *out);
-void *msstd_jr_tree_arr_op(int32_t op, void *list_slot, const void *arg, int64_t a, int64_t b, void *out);
-void *msstd_jr_tree_map_op(int32_t op, void *map_slot, const void *desc, const MsString *key, int64_t count, void *arg);
 
 static const MsTypeDesc *desc_of(const MsShapeTable *t, uint32_t idx) {
   const MsShapeHook *hk = ms_shape_hook(t, idx);

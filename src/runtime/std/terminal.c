@@ -58,16 +58,6 @@ typedef struct {
 static _Atomic(MsTerminal *) active_term = NULL;
 static atomic_flag exit_reg = ATOMIC_FLAG_INIT;
 
-int64_t msstd_terminal_tty_bits(void);
-uint8_t msstd_terminal_size(MsTerminalSize *out);
-uint8_t msstd_terminal_raw_mode(MsObj **out, MsString *err);
-MsObj *msstd_terminal_raw_terminal_share(const MsObj *handle);
-void msstd_terminal_raw_terminal_close(const MsObj *handle);
-void msstd_terminal_raw_terminal_set_restore(const MsObj *handle, const MsString *text);
-uint8_t msstd_terminal_raw_terminal_size(const MsObj *handle, MsTerminalSize *out);
-uint8_t msstd_terminal_raw_terminal_write(const MsObj *handle, const MsString *text, MsString *err);
-uint8_t msstd_terminal_raw_terminal_read_bytes(const MsObj *handle, uint8_t quick, MsBytes *out);
-
 static bool is_tty(int fd) { return uv_guess_handle(fd) == UV_TTY; }
 static bool fd_nb(int fd) {
   bool on = false;

@@ -20,27 +20,6 @@
 #include "runtime/io/io.h"
 #include "runtime/std/net_rt.h"
 
-MsObj *msstd_net_network(void);
-void msstd_net_network_close(const MsObj *net);
-uint8_t msstd_net_network_is_open(const MsObj *net);
-uint8_t msstd_net_network_is_restricted(const MsObj *net);
-uint8_t msstd_net_network_allow_listen(const MsObj *net);
-void msstd_net_network_resolver(const MsObj *net, MsString *out);
-uint8_t msstd_net_network_allows_host(const MsObj *net, const MsString *fh, uint8_t is_ip, uint8_t v6,
-                                      const MsBytes *b);
-uint8_t msstd_net_network_allows_ip(const MsObj *net, uint8_t v6, const MsBytes *b);
-uint8_t msstd_net_network_restrict(const MsObj *net, const MsList *fh, const MsBytes *cidrs, uint8_t allow_listen,
-                                   MsObj **out, MsString *err);
-uint8_t msstd_net_network_with_resolver(const MsObj *net, const MsString *addr, MsObj **out, MsString *err);
-uint8_t msstd_net_network_dial(const MsObj *net, const MsString *target, int64_t port, uint8_t has_to, int64_t to,
-                               MsObj **out, MsString *err);
-uint8_t msstd_net_network_bind_listener(const MsObj *net, const MsString *target, int64_t port, uint8_t flags,
-                                        MsObj **out, MsString *err);
-uint8_t msstd_net_network_bind_dgram(const MsObj *net, const MsString *target, int64_t port, uint8_t flags, MsObj **out,
-                                     MsString *err);
-uint8_t msstd_net_network_lookup_sys(const MsObj *net, const MsString *name, int64_t fam, uint8_t has_max, int64_t max,
-                                     uint8_t has_to, int64_t to, MsList *out, MsString *err);
-
 /* ---- Network handle, membership, and system DNS lookup ---- */
 typedef struct Member {
   MsObj *object;

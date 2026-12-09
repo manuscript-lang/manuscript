@@ -79,7 +79,6 @@ size_t ms_task_count(void);
 void ms_task_yield(void);
 
 uint32_t ms_task_wait_fd(int fd, uint32_t events, int64_t timeout_ns);
-MS_NODISCARD int64_t msrt_fd_wait(int64_t fd, int64_t events);
 uint32_t ms_task_wait_fd_at(int fd, uint32_t events, int64_t at_ns);
 uint32_t ms_task_sleep(int64_t ns);
 void ms_task_wake_fd(MsTaskHandle handle, int fd);
@@ -129,9 +128,6 @@ MsTokenStatus ms_token_free(uint64_t id);
 
 /* ---- exported task ABI ---- */
 
-int64_t msrt_task_read_limit(int64_t timeout_ns);
-int64_t msrt_task_read_whole(int64_t on);
-void msrt_task_read_limit_restore(int64_t previous);
 void msrt_task_grow(void (*shim)(void *), void *block);
 
 #endif

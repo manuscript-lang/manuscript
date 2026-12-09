@@ -28,9 +28,15 @@ int main(int argc, char **argv) {
   char path[LINE_LENGTH];
   while (fgets(path, sizeof path, list) != NULL) {
     lint_text_chomp(path);
+    lint_natives_collect(&lint, path);
+  }
+  rewind(list);
+  while (fgets(path, sizeof path, list) != NULL) {
+    lint_text_chomp(path);
     if (path[0] == '\0') continue;
     lint_check_repo_file(&lint, path);
     lint_check_file(&lint, path);
+    lint_natives_check(&lint, path);
   }
   (void)fclose(list);
   (void)printf("ms_lint: %zu violations (banned calls %zu, layering %zu)\n", lint.violations,

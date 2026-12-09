@@ -1,13 +1,18 @@
 # Target helpers and the one warning set for every C target. Warnings are errors from the first commit; there
-# is no exemption list.
+# is no exemption list. Under src/runtime, ms_lint's native-entry rule (src/lint/natives.c) replaces
+# -Wmissing-prototypes: a native that only Manuscript calls has its contract in the stdlib `extern fn`, not in a C
+# prototype.
 set(MS_C_WARNINGS
   -Wall -Wextra -Wpedantic -Werror
   -Wconversion -Wsign-conversion -Wshadow -Wvla -Wcast-qual -Wcast-align
   -Wstrict-prototypes -Wmissing-prototypes -Wundef)
 
-# Adds the warning set and the shared include root to a target.
-function(ms_target_defaults target)
+# Adds the warning set and the shared include root to a target whose sources are under src/<dir>.
+function(ms_target_defaults target dir)
   target_compile_options(${target} PRIVATE ${MS_C_WARNINGS})
+  if(dir MATCHES "^runtime(/|$)")
+    target_compile_options(${target} PRIVATE -Wno-missing-prototypes)
+  endif()
   target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src")
 endfunction()
 
@@ -37,7 +42,7 @@ function(ms_library name dir)
   cmake_parse_arguments(PARSE_ARGV 2 arg "" "" "SOURCES;LINK")
   ms_prefix_sources(sources ${dir} ${arg_SOURCES})
   add_library(${name} STATIC ${sources})
-  ms_target_defaults(${name})
+  ms_target_defaults(${name} ${dir})
   set_target_properties(${name} PROPERTIES ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/src/${dir}")
   target_link_libraries(${name} PUBLIC ${arg_LINK})
 endfunction()
@@ -47,7 +52,7 @@ function(ms_executable name dir)
   cmake_parse_arguments(PARSE_ARGV 2 arg "" "" "SOURCES;LINK")
   ms_prefix_sources(sources ${dir} ${arg_SOURCES})
   add_executable(${name} ${sources})
-  ms_target_defaults(${name})
+  ms_target_defaults(${name} ${dir})
   set_target_properties(${name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/src/${dir}")
   target_link_libraries(${name} PRIVATE ${arg_LINK})
   if(MS_LIBC STREQUAL "musl")

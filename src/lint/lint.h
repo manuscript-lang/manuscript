@@ -1,7 +1,7 @@
 /* ms_lint: the rules that read C files and the repository file list.
  *
  * Owns what `ms_lint` checks: banned libc calls, layering from src/layers.txt, file size,
- * portable paths (printable ASCII, no Windows-reserved names),
+ * portable paths (printable ASCII, no Windows-reserved names), native entries (natives.c),
  * and scripts or workflow steps outside the baseline. Every violation is printed as
  * `path:line: rule: message` and counted. */
 #ifndef MS_LINT_LINT_H
@@ -36,6 +36,12 @@ void lint_check_file(Lint *lint, const char *path);
 /* Prints a violation and counts it. */
 void lint_report(Lint *lint, const char *path, size_t line, const char *rule, const char *message);
 
+
+/* The native-entry rule (natives.c): collect reads every header's declarations and includes and the standard
+ * library's `extern fn` names, for every path before any check; check reports a non-static runtime function that
+ * is neither a program entry nor declared in a header the file reaches. */
+void lint_natives_collect(const Lint *lint, const char *path);
+void lint_natives_check(Lint *lint, const char *path);
 
 /* Checks scripts and workflow steps: no new .py, .sh, .bash, .ps1 or .bat file outside
  * src/lint/script-baseline.txt, and no multi-line `run:` step in the C workflows. */

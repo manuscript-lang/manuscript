@@ -30,20 +30,10 @@
 #include "runtime/io/io.h"
 #include "runtime/std/net_rt.h"
 
-uint8_t msstd_net_connection_read(const MsObj *h, uint8_t has_max, int64_t max, uint8_t has_to, int64_t to,
-                                  MsBytes *out, MsString *err);
-uint8_t msstd_net_connection_is_closed(const MsObj *h);
-void msstd_net_connection_peer_address(const MsObj *h, MsString *out);
-uint8_t msstd_net_listen_ip(const MsString *ip, int64_t port, uint8_t v6, uint8_t any, MsObj **out, MsString *err);
-uint8_t msstd_net_listener_accept(const MsObj *h, uint8_t has_to, int64_t to, MsObj **out, MsString *err);
 typedef struct MsDatagramWire {
   MsBytes data;
   MsString sender;
 } MsDatagramWire;
-uint8_t msstd_net_datagram_receive(const MsObj *h, uint8_t has_max, int64_t max, uint8_t has_to, int64_t to,
-                                   MsDatagramWire *out, MsString *err);
-uint8_t msstd_net_datagram_send_ip(const MsObj *h, const MsBytes *d, const MsString *ip, int64_t port, uint8_t v6,
-                                   uint8_t has_to, int64_t to, MsString *err);
 
 enum { READ_DEFAULT = 64 * 1024, BACKLOG = 511 };
 static _Thread_local uint8_t scratch[READ_DEFAULT];

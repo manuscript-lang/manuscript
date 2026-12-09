@@ -36,10 +36,7 @@ MsObj *msrt_obj_clone(MsObj *object);
 void msrt_obj_drop(MsObj *object);
 void ms_obj_install_bounded_drop(void);
 MsObj *msrt_refbox_new(void *ptr, void (*on_drop)(void *ptr, void *cache));
-void *msrt_refbox_raw(const void *object);
 void *msrt_refbox_ptr(const void *object);
-void *msrt_refbox_take_cache(const void *object);
-uint8_t msrt_refbox_put_cache(const void *object, void *value);
 
 int64_t msrt_drop_enter(void);
 void msrt_drop_defer(void (*run)(uint8_t *block), uint8_t *block);

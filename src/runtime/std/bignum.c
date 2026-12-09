@@ -13,18 +13,10 @@
 #include "runtime/core/fault.h"
 #include "runtime/std/shape_text.h"
 
-const void *msstd_big_bn(const MsObj *a);
 MsObj *msstd_big_wrap(void *bn);
-void *msstd_bn_ctx(void);
-void msstd_bn_must(int32_t ok);
-uint8_t msstd_bn_is_no_inverse(void);
-uint8_t msstd_bigint_equal(const MsObj *a, const MsObj *b);
 void msrt_bigint_to_string(const MsObj *a, MsString *out);
 uint64_t msstd_bigint_hash(const MsObj *a);
-uint8_t msstd_bigint_parse_dec(const MsString *text, MsObj **out);
-void msstd_decimal_parts(const MsDecimal *d, uint64_t *lo, int64_t *hi, int64_t *exp);
 void msstd_decimal_make(uint64_t lo, int64_t hi, int64_t exp, MsDecimal *out);
-uint8_t msstd_decimal_parse(const MsString *text, MsDecimal *out);
 void msstd_decimal_from_int(int64_t n, MsDecimal *out);
 void msstd_decimal_from_uint(int64_t n, MsDecimal *out);
 #define TO_DEC(n, f)                                   \
