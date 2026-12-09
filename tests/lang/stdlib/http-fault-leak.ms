@@ -98,6 +98,7 @@ test "a fetch cancelled by its timeout frees the request state its frames own" {
 	// moves it by a few kilobytes in one round. So the check fails only when no round
 	// came back near where it started.
 	var least = 0
+	var seen = ""
 
 	for round in 0..3 {
 		before := (expect_ok(memory_usage())?).heap_used
@@ -115,7 +116,9 @@ test "a fetch cancelled by its timeout frees the request state its frames own" {
 
 		// The method, URLs, header vectors and pool key leaked about 340 bytes per
 		// cancelled fetch.
-		grown := (expect_ok(memory_usage())?).heap_used - before
+		first := (expect_ok(memory_usage())?).heap_used - before
+		grown := settled_growth(before, 2000 * 64)?
+		seen = seen + f" {first}->{grown}"
 		if round == 0 or grown < least {
 			least = grown
 		}
@@ -124,8 +127,28 @@ test "a fetch cancelled by its timeout frees the request state its frames own" {
 	if least > 2000 * 64 {
 		return error(Error(
 			f"heap grew at least {least} bytes in every round of 2000 cancelled fetches"
+				+ f" (each round, at close and after settling:{seen})"
 		))
 	}
+}
+
+// How far the heap stays above `before`. A cancelled fetch's connection and the
+// listener's unclaimed connections close on the network thread after the fetch
+// returns, so their memory comes back a little later; a leak never does. So this
+// looks again for up to a second while the heap is above `limit`, and keeps the
+// lowest figure.
+fn settled_growth(before, limit Int) Int! {
+	var least = (expect_ok(memory_usage())?).heap_used - before
+	var looks = 0
+
+	while least > limit and looks < 50 {
+		sleep(20.milliseconds()).wait()?
+		now := (expect_ok(memory_usage())?).heap_used - before
+		if now < least { least = now }
+		looks += 1
+	}
+
+	return ok(least)
 }
 
 test "a fetch cancelled while it waits for the response frees the cancellation error" {
