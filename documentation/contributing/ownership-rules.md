@@ -35,7 +35,7 @@ The ownership layer (`src/compiler/own`) enforces Manuscript's one-owner memory 
 
 - **Closures:** non-escaping closures borrow captures (exclusively if mutated). Escaping closures (returned, stored, or passed to a `move` parameter) own their captures and move them at creation; function types carry `move` parameter positions (`fn(move T)`).
 - **Interfaces:** values convert implicitly when own methods match the interface signature (including `var`, `move`, and `hold` modes). Converting a borrowed value to a non-mutating interface builds an interface view (`iface.borrow`) without copying; mutating (`var fn`) interfaces copy when converted from a borrow.
-- **Promises:** a closure passed to a `Promise`-returning function reads its captures read-only (`fn var` calls on captures are rejected) and borrows them until the promise holder's scope ends (or moves if the promise escapes/is returned).
+- **Promises and other resources built from a callback:** a closure passed to a `move` parameter of a call whose result is a resource (`promise(move entry)`) is held by that result. It reads its captures read-only (`fn var` calls on captures are rejected) and borrows them while the result stays in its scope; if the result is returned, stored, renamed or moved, the captures move with it.
 
 ## Verification
 

@@ -99,11 +99,7 @@ static uint32_t target_params(const Lower *cx, const LowerTarget *target, MsTyPa
   uint32_t count = 0;
   if (target->receiver != MS_TY_NONE) out[count++] = (MsTyParam){0, target->receiver, target->receiver_flags};
   const uint32_t declared = (uint32_t)ms_ty_param_count(types, target->ty);
-  const uint64_t taken = ms_own_held_params(cx->program, target->module, target->node, target->receiver != MS_TY_NONE);
-  for (uint32_t i = 0; i < declared && count < LOWER_MAX_PARAMS; i++) {
-    out[count] = ms_ty_params(types, target->ty)[i];
-    out[count++].flags |= i < 64 && (taken >> i & UINT64_C(1)) != 0 ? MS_PARAM_MOVE : 0;
-  }
+  for (uint32_t i = 0; i < declared && count < LOWER_MAX_PARAMS; i++) out[count++] = ms_ty_params(types, target->ty)[i];
   return count;
 }
 
@@ -294,10 +290,10 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
       if (ret != MIR_VOID && mir_needs_drop(cx->module, ret)) func.ret_view = true;
     }
   }
-  const uint64_t taken = ms_own_held_params(cx->program, target->module, target->node, target->receiver != MS_TY_NONE);
-  const uint32_t offset = target->receiver != MS_TY_NONE ? 1 : 0;
-  for (uint32_t i = 0; i < count && taken != 0; i++) {
-    func.keeps_scoped |= i >= offset && i - offset < 64 && (taken >> (i - offset) & UINT64_C(1)) != 0 && mir_ty_data(cx->module, mp[i].ty)->kind == MK_FN;
+  /* A resource result holds the callbacks moved into the call, so they may be closures into the caller's frame. */
+  const bool holds = ms_check_holds_resource(cx->program, ms_ty_subst(&cx->program->types, ms_ty_result(types, target->ty), subst.vars, subst.args, subst.count));
+  for (uint32_t i = 0; holds && i < count; i++) {
+    func.keeps_scoped |= mp[i].mode == MM_MOVE && mir_ty_data(cx->module, mp[i].ty)->kind == MK_FN;
   }
   return mir_add_func(cx->module, &func);
 }

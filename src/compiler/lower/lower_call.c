@@ -229,7 +229,7 @@ bool fn_arg_moves(LowerFn *fn, const MsExpr *expr, const MsCall *call, uint32_t 
     const MsMethodEntry *e = fn_method_entry(fn->cx, call->callee.decl.module, call->callee.decl.node);
     if (e != NULL && e->source->consuming) return true;
   }
-  return (call->args[index].flags & MS_PARAM_MOVE) != 0 || ms_own_call_takes(fn->cx->program, call, index);
+  return (call->args[index].flags & MS_PARAM_MOVE) != 0;
 }
 
 static bool written_before(const MsExpr *call, const MsCall *fact, uint32_t a, uint32_t b) {
