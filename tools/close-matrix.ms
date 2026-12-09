@@ -347,13 +347,14 @@ fn main() Int {
 	scratch := temporary("ms-close-matrix-").get()
 	words := arguments().map(word => word.clone())
 	show := words.contains("rejects")
-	filter := words.filter(word => word != "rejects").last() or ""
+	filter := (words.filter(word => word != "rejects").last() or "").clone()
 
 	// Each combination compiles and links two programs, so the matrix is bound by the
 	// build, not by this loop: run as many at a time as there are cores.
 	scratch_path := scratch.path()
+	cells := cells_of(filter.clone())
 	tallies := map_concurrent(
-		cells_of(filter.clone()),
+		cells,
 		system_info().cpu_count,
 		cell => verify(
 			ms.clone(),
