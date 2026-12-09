@@ -24,10 +24,11 @@ extern fn calloc(count, size UInt64) Ptr[Void]?
 extern fn free(memory Ptr[Void]) Void
 
 fn bump(p Ptr[Rec]) Void {
-	p.a += 1
-	p.inner.y = p.inner.x * 2
-	p.small[2] = 9
-	p.small[1] += 1
+	var r = p.read()
+	r.a += 1
+	r.inner.y = r.inner.x * 2
+	r.small[2] = 9
+	r.small[1] += 1
 }
 
 fn add_one(var n Int64) Void {
@@ -44,53 +45,51 @@ fn next_index(var calls Int) Int {
 }
 
 fn total(p ConstPtr[Rec]) Int64 {
-	return p.a + p.inner.y.to_int64() + p.small[2].to_int64()
+	r := p.read()
+	return r.a + r.inner.y.to_int64() + r.small[2].to_int64()
 }
 
-test "a field through a Ptr is read and written in place" {
+test "a binding of read() borrows the C struct, so changes reach C memory" {
 	raw := calloc(1, (c_size[Rec]()).to_uint64() or 0)
 	if raw == null { return }
 
 	p Ptr[Rec] := raw
-	p.tag = 7
-	p.a = 40
-	p.inner.x = 3
-	p.flag = true
+	var r = p.read()
+	r.tag = 7
+	r.a = 40
+	r.inner.x = 3
+	r.flag = true
 	bump(p)
-	expect_equal(p.tag, 7)?
-	expect_equal(p.a, 41)?
-	expect_equal(p.inner.y, 6)?
-	expect_equal(p.small[1], 1)?
-	expect_equal(p.small[2], 9)?
-	expect_equal(p.flag, true)?
+	expect_equal(r.a, 41)?
+	expect_equal(p.read().tag, 7)?
+	expect_equal(p.read().inner.y, 6)?
+	expect_equal(p.read().small[1], 1)?
+	expect_equal(p.read().small[2], 9)?
+	expect_equal(p.read().flag, true)?
 	expect_equal(total(p.as_const()), 56)?
 
-	copy := p.read()
-	expect_equal(copy.a, 41)?
-	expect_equal(copy.inner.y, 6)?
+	copy := r.inner
+	expect_equal(copy.y, 6)?
 	free(raw)
 }
 
-test "a pointer field of a C struct is followed after a null check" {
+test "write replaces the contents" {
 	raw := calloc(2, (c_size[Rec]()).to_uint64() or 0)
 	if raw == null { return }
 
 	first Ptr[Rec] := raw
 	first.write(Rec(a: 5, inner: Inner(x: 1, y: 2)))
-	first.next = first
-
-	next := first.next
+	var r = first.read()
+	r.next = first
+	next := r.next
 	if next != null {
-		next.a = 6
+		var n = next.read()
+		n.a = 6
 	}
-	expect_equal(first.a, 6)?
-	expect_equal(first.inner.y, 2)?
-	free(raw)
-}
-
-test "write stores a whole C value" {
-	raw := calloc(1, 8)
-	if raw == null { return }
+	expect_equal(r.a, 6)?
+	r = Rec(a: 9)
+	expect_equal(first.read().a, 9)?
+	expect_equal(first.read().inner.y, 0)?
 
 	n Ptr[Int32] := raw
 	n.write(-12)
@@ -110,16 +109,17 @@ test "a field of a CMemory element is changed where it lies" {
 	memory.close()
 }
 
-test "a C place passed as a var argument is changed where it lies" {
+test "a field of C memory passed as a var argument is changed where it lies" {
 	raw := calloc(1, (c_size[Rec]()).to_uint64() or 0)
 	if raw == null { return }
 
 	p Ptr[Rec] := raw
-	add_one(p.a)
-	add_one(p.a)
-	bump_inner(p.inner)
-	expect_equal(p.a, 2)?
-	expect_equal(p.inner.x, 10)?
+	var r = p.read()
+	add_one(r.a)
+	add_one(r.a)
+	bump_inner(r.inner)
+	expect_equal(p.read().a, 2)?
+	expect_equal(p.read().inner.x, 10)?
 
 	var memory = c_memory[Rec](2)?
 	var calls = 0
@@ -129,17 +129,5 @@ test "a C place passed as a var argument is changed where it lies" {
 	memory.close()
 	free(raw)
 }
-
-test "a closure writes through a pointer it captures" {
-	raw := calloc(1, (c_size[Rec]()).to_uint64() or 0)
-	if raw == null { return }
-
-	p Ptr[Rec] := raw
-	set := fn(value Int64) Void { p.a = value }
-	set(12)
-	set(13)
-	expect_equal(p.a, 13)?
-	free(raw)
-}
 // expect-exit: 0
-// expect-tests: passed=6 failed=0
+// expect-tests: passed=4 failed=0

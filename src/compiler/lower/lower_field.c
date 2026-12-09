@@ -39,6 +39,7 @@ static bool closing_cell(const LowerFn *fn, const MsExpr *place, MirValue *slot,
 bool fn_owned_local(LowerFn *fn, const MsExpr *place, MirVar *out) {
   const MsRef *ref = fn_name_fact(fn, place);
   if (ref == NULL || fn_closing_at(fn, ref, place->u.sym) != UINT32_MAX) return false;
+  if (ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->c_view[ref->local] != MIR_VOID) return false; /* C memory: read, not moved */
   if (ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->vars[ref->local] != 0) { *out = fn->vars[ref->local] - 1; return true; }
   if (ref->kind != MS_REF_PARAM || fn->default_call != NULL || fn->param_vars == NULL) return false;
   if (fn->lambda != NULL) {

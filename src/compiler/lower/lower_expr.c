@@ -82,6 +82,7 @@ static MirValue lower_constant(LowerFn *fn, const MsRef *ref) {
 
 MirValue fn_name_ref(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
   MirValue cap = MIR_NONE;
+  if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->c_view[ref->local] != MIR_VOID) return fn_c_view_read(fn, ref->local);
   const MsName sym = expr != NULL && expr->kind == MS_E_NAME ? expr->u.sym : 0;
   if (fn_lambda_name(fn, expr, ref, &cap) || fn_cell_old_read(fn, ref, sym, &cap) || fn_closing_read(fn, ref, sym, &cap)) return cap;
   if (ref != NULL && ref->kind == MS_REF_PARAM && fn->default_call != NULL) {

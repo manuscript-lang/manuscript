@@ -478,13 +478,7 @@ static bool refuses_change(const MsBinding *b, bool by_argument) {
 
 static void changes_check_place(Changes *pass, const MsExpr *place, const MsBindingList *scope, bool by_argument) {
   const MsExpr *root = ms_own_place_root(place, NULL);
-  const MsTy pointer = ms_own_place_pointer(pass->program, &pass->program->modules.ptr[pass->module].facts, place);
-  if (ms_ty_is(&pass->program->types, pointer, MS_BUILTIN_ConstPtr)) {
-    ms_own_reportf(pass->program, pass->module, place->pos,
-                   "cannot assign through a ConstPtr, which is read-only; take a Ptr[T] to write C memory");
-    return;
-  }
-  if (!ms_own_is_name(root) || pointer != MS_TY_NONE) return; /* a write through a pointer changes C memory, not a binding */
+  if (!ms_own_is_name(root)) return;
   const MsBinding *binding = ms_scope_lookup(scope, root->u.sym);
   if (binding != NULL && refuses_change(binding, by_argument)) {
     report_change(pass, place, root, binding, place->pos);

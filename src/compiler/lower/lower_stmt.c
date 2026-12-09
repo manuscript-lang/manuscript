@@ -153,6 +153,7 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
   const MsPattern *pat = stmt->u.bind.pattern;
   if (pat->kind != MS_P_NAME) return bind_pattern(fn, stmt);
   const MsRef *pat_ref = ms_facts_ref(fn->facts, pat->id);
+  if (pat_ref != NULL && pat_ref->kind == MS_REF_LOCAL && fn_bind_c_view(fn, pat_ref->local, stmt->u.bind.value)) return !fn->failed;
   MsExpr *ctr = NULL, *key = NULL;
   const MirTy entry = fn_node_ty(fn, pat->id);
   if (stmt->u.bind.is_mutable && fn->closing != NULL && pat_ref != NULL && pat_ref->kind == MS_REF_LOCAL && pat_ref->local < fn->nvars &&
@@ -253,6 +254,10 @@ static void name_read_expr(void *ctx, const MsExpr *e) {
 static bool lower_assign(LowerFn *fn, const MsStmt *stmt) {
   if (stmt->u.assign.member_target) return fn_assign_member(fn, stmt);
   const MsRef *ref = ms_facts_ref(fn->facts, stmt->u.assign.target != NULL ? stmt->u.assign.target->id : stmt->id);
+  if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->c_view[ref->local] != MIR_VOID) {
+    const MirValue value = fn_expr(fn, stmt->u.assign.value, LW_BORROW);
+    return value != MIR_NONE && fn_c_view_assign(fn, ref->local, value) && !fn->failed;
+  }
   const MsName assigned = stmt->u.assign.target != NULL && stmt->u.assign.target->kind == MS_E_NAME ? stmt->u.assign.target->u.sym : stmt->u.assign.name;
   bool resource = false;
   if (fn_closing_at(fn, ref, assigned) != UINT32_MAX) {

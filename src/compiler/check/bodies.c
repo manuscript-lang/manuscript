@@ -222,6 +222,17 @@ static void stmt_bind(Body *body, const MsStmt *stmt) {
     body_report_uninferred_none(body, stmt->u.bind.value->pos);
   }
   const MsExpr *named = stmt->u.bind.value;
+  const MsExpr *callee = named->kind == MS_E_CALL ? named->u.call.callee : NULL;
+  if (stmt->u.bind.is_mutable && callee != NULL && callee->kind == MS_E_MEMBER &&
+      ms_span_is_text(ms_names_span(body->program->names, callee->u.member.name), "read")) {
+    MsTy pointer = ms_facts_type(body->facts, callee->u.member.left->id);
+    if (ms_ty_is(&body->program->types, pointer, MS_BUILTIN_Nullable)) pointer = ms_ty_args(&body->program->types, pointer)[0];
+    if (ms_ty_is(&body->program->types, pointer, MS_BUILTIN_ConstPtr) && ms_ty_kind(&body->program->types, value) == MS_TY_TYPE) {
+      ms_check_reportf(body->program, body->module, named->pos, MS_CHECK_TYPE,
+                       "`var` borrows what a ConstPtr points at to change it, but a ConstPtr is read-only; bind it with "
+                       "`:=`, or take a Ptr[T] to change C memory");
+    }
+  }
   if (declared == MS_TY_NONE && named->kind == MS_E_MEMBER && !body->quiet) {
     MsMethodMatchList found = {0};
     const MsTy receiver = ms_facts_type(body->facts, named->u.member.left->id);

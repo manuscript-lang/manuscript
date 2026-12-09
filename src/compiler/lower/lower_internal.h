@@ -44,6 +44,7 @@ enum { LOWER_MAX_CLOSING_PARAMS = 32, LOWER_MAX_ARGS = 64 };
 typedef struct LowerCapture {
   uint8_t kind;
   bool shared, cell;
+  MirTy c_view; /* the C struct a captured `p.read()` binding names; its address is captured */
   uint32_t index;
   MsName name;
   const MsExpr *use;
@@ -112,7 +113,7 @@ typedef struct LowerFnLocals {
   uint8_t *local_owns, *shared, *holds_value;
   MirValue *closing;
   bool *closing_var;
-  MirTy *closing_types;
+  MirTy *closing_types, *c_view;
   uint32_t nvars;
 } LowerFnLocals;
 
@@ -165,6 +166,7 @@ typedef struct LowerFn {
   uint8_t *local_owns, *shared, *holds_value;
   bool *closing_var;
   MirTy *closing_types;
+  MirTy *c_view; /* per local bound to `p.read()`: the C struct type; its variable holds the address */
   const DefaultExit *call_exit, *default_exit;
   const MsCall *default_call;
   const MsParams *default_params;
@@ -388,9 +390,12 @@ MirValue fn_c_array_get(LowerFn *fn, MirValue arr, MirValue idx, MirTy arr_ty, u
 MirValue fn_c_array_set(LowerFn *fn, MirValue arr, MirValue idx, MirValue val, MirTy arr_ty, uint32_t len, MirTy elem_ty);
 bool fn_c_native_call(LowerFn *fn, MsTy receiver, MsSpan operation, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out);
 bool fn_c_array_call(LowerFn *fn, const MsExpr *expr, const MsExpr *callee, MirValue *out);
-/* A field or fixed-array element in C memory reached through a `Ptr`, `ConstPtr` or `CMemory` element: its address,
+/* A field or fixed-array element of a `CMemory` element: its address,
  * a read (one load), a write (one store), an element set, and a `var` argument copied in and stored back once. */
 bool fn_is_c_place(LowerFn *fn, const MsExpr *expr);
+bool fn_bind_c_view(LowerFn *fn, uint32_t local, const MsExpr *value);
+bool fn_c_view_assign(LowerFn *fn, uint32_t local, MirValue value);
+MirValue fn_c_view_read(LowerFn *fn, uint32_t local);
 MirValue fn_c_place_address(LowerFn *fn, const MsExpr *place);
 MirValue fn_c_place_read(LowerFn *fn, const MsExpr *place);
 bool fn_c_place_write(LowerFn *fn, const MsExpr *place, MirValue value);
@@ -517,7 +522,7 @@ static inline uint32_t fn_scope(const LowerFn *fn) { return fn->open[fn->nopen -
 static inline void fn_own(LowerFn *fn, uint32_t scope, MirValue v) { mir_b_emit1(&fn->b, MOP_ScopeOwn, v, (MirImm){.tag = MI_SCOPE, .a = scope, .b = 0}, MIR_NONE); }
 static inline bool fn_scope_own_var(LowerFn *fn, MirVar var, MsTy leaves) { return fn_scope_own_var_in(fn, fn_scope(fn), var, leaves); }
 static inline void fn_loop_push(LowerFn *fn, MirBlock b, MirBlock c) { FN_PUSH(fn, fn->loops, fn->nloops, fn->loops_cap, ((LowerLoop){b, c, fn->nopen})); }
-static inline LowerFnLocals fn_locals_save(const LowerFn *fn) { return (LowerFnLocals){fn->vars, fn->local_owns, fn->shared, fn->holds_value, fn->closing, fn->closing_var, fn->closing_types, fn->nvars}; }
+static inline LowerFnLocals fn_locals_save(const LowerFn *fn) { return (LowerFnLocals){fn->vars, fn->local_owns, fn->shared, fn->holds_value, fn->closing, fn->closing_var, fn->closing_types, fn->c_view, fn->nvars}; }
 static inline void fn_unwind_site(LowerFn *fn, MirValue r) { fn_unwind_site_forgetting(fn, r, NULL, 0); }
 static inline MirValue fn_relay_clone(LowerFn *fn, MirValue v) { return mir_b_clone(&fn->b, v, fn_val_ty(fn, v)); }
 static inline bool fn_bind_closing(LowerFn *fn, uint32_t local, MsTy checked, MirValue val, bool var) { return fn_bind_closing_in(fn, fn_scope(fn), local, checked, val, var); }

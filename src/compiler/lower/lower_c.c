@@ -328,18 +328,52 @@ bool fn_c_array_call(LowerFn *fn, const MsExpr *expr, const MsExpr *callee, MirV
   return false;
 }
 
-/* ---- C places: a field or array element in C memory, reached through a `Ptr`, a `ConstPtr` or a `CMemory` ---- */
+/* ---- C places: C memory named by `p.read()` or a `CMemory` element ---- */
 
-/* Whether `expr` names a place in C memory: `p.f` with `p` a C pointer, `m[i].f` with `m` a `CMemory`, and any field
- * or fixed-array element below one of them. A bare `m[i]` is `CMemory.get`/`set`, not a place here. */
+/* The pointer `p` when `expr` is `p.read()` of a C struct: `read` borrows the struct, so nothing is copied. */
+static const MsExpr *c_read_pointer(LowerFn *fn, const MsExpr *expr) {
+  const MsExpr *callee = expr->kind == MS_E_CALL ? expr->u.call.callee : NULL;
+  if (callee == NULL || callee->kind != MS_E_MEMBER || expr->u.call.args.len != 0 ||
+      !ms_span_is_text(ms_names_span(fn->cx->program->names, callee->u.member.name), "read") ||
+      !fn_is_c_ptr_builtin(&fn->cx->program->types, fn_subst(fn, fn_read_type(fn, callee->u.member.left))))
+    return NULL;
+  return mir_is_c_struct(fn->cx->module, fn_type(fn, ms_facts_type(fn->facts, expr->id))) ? callee->u.member.left : NULL;
+}
+
+static bool is_c_view(const LowerFn *fn, const MsExpr *expr) {
+  const MsRef *ref = expr->kind == MS_E_NAME ? ms_facts_ref(fn->facts, expr->id) : NULL;
+  return ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->c_view[ref->local] != MIR_VOID;
+}
+
+/* `e := p.read()` and `var e = p.read()` name the C struct at `p`: `e.f` loads, `e.f = v` and `e = v` store. */
+bool fn_bind_c_view(LowerFn *fn, uint32_t local, const MsExpr *value) {
+  const MsExpr *pointer = local < fn->nvars ? c_read_pointer(fn, value) : NULL;
+  if (pointer == NULL) return false;
+  const MirValue address = fn_expr(fn, pointer, LW_BORROW);
+  if (address != MIR_NONE) mir_b_def_var(&fn->b, fn_local(fn, local, MIR_PTR), address);
+  fn->c_view[local] = fn_type(fn, ms_facts_type(fn->facts, value->id));
+  return true;
+}
+
+MirValue fn_c_view_read(LowerFn *fn, uint32_t local) {
+  return c_load_val(fn, mir_b_use_var(&fn->b, fn->vars[local] - 1), fn->c_view[local]);
+}
+
+bool fn_c_view_assign(LowerFn *fn, uint32_t local, MirValue value) {
+  return c_store_val(fn, mir_b_use_var(&fn->b, fn->vars[local] - 1), value, fn_val_ty(fn, value));
+}
+
+/* Whether `expr` names a place in C memory: a `p.read()` or a name bound to one, `m[i].f` with `m` a `CMemory`,
+ * and any field or fixed-array element below one. A bare `m[i]` is `CMemory.get`/`set`, not a place here. */
 bool fn_is_c_place(LowerFn *fn, const MsExpr *expr) {
   MsExpr *container = NULL;
   MsExpr *key = NULL;
+  if (is_c_view(fn, expr) || c_read_pointer(fn, expr) != NULL) return true;
   if (expr->kind == MS_E_MEMBER) {
     const MsRef *ref = ms_facts_ref(fn->facts, expr->id);
     if (ref == NULL || ref->kind != MS_REF_FIELD) return false;
     const MsExpr *left = expr->u.member.left;
-    if (fn_is_c_ptr_builtin(&fn->cx->program->types, fn_subst(fn, fn_read_type(fn, left))) || fn_is_c_place(fn, left)) return true;
+    if (fn_is_c_place(fn, left)) return true;
     return ms_expr_index(left, &container, &key) && fn_is_c_memory(fn, fn_subst(fn, ms_facts_type(fn->facts, container->id)));
   }
   return ms_expr_index(expr, &container, &key) && fn_c_array_info(fn, ms_facts_type(fn->facts, container->id), NULL, NULL) &&
@@ -372,12 +406,7 @@ static bool c_field_offset(LowerFn *fn, MirTy ty, uint32_t index, uint32_t *offs
 static MirValue c_place_base(LowerFn *fn, const MsExpr *left, MirTy *ty) {
   MsExpr *container = NULL;
   MsExpr *key = NULL;
-  const MsTy checked = fn_subst(fn, fn_read_type(fn, left));
-  if (fn_is_c_ptr_builtin(&fn->cx->program->types, checked)) {
-    *ty = fn_type(fn, ms_ty_args(&fn->cx->program->types, checked)[0]);
-    return fn_expr(fn, left, LW_BORROW);
-  }
-  *ty = fn_type(fn, checked);
+  *ty = fn_type(fn, fn_subst(fn, ms_facts_type(fn->facts, left->id)));
   if (fn_is_c_place(fn, left)) return fn_c_place_address(fn, left);
   if (!ms_expr_index(left, &container, &key)) return fn_fail_val(fn, "a C place has no C memory under it");
   const MirValue memory = fn_expr(fn, container, LW_BORROW);
@@ -402,6 +431,8 @@ static MirValue c_array_element(LowerFn *fn, MirValue base, const MsExpr *array,
 MirValue fn_c_place_address(LowerFn *fn, const MsExpr *place) {
   MsExpr *container = NULL;
   MsExpr *key = NULL;
+  if (is_c_view(fn, place)) return mir_b_use_var(&fn->b, fn->vars[ms_facts_ref(fn->facts, place->id)->local] - 1);
+  if (c_read_pointer(fn, place) != NULL) return fn_expr(fn, c_read_pointer(fn, place), LW_BORROW);
   if (ms_expr_index(place, &container, &key)) {
     MirTy elem_ty = MIR_VOID;
     return c_array_element(fn, fn_c_place_address(fn, container), container, key, &elem_ty);

@@ -301,14 +301,6 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
     else if (expr->op == MS_B_LT || expr->op == MS_B_LE || expr->op == MS_B_GT || expr->op == MS_B_GE) {
       note_implicit_method(e, ms_facts_type(facts, expr->u.bin.left->id), "compare", expr->pos, false);
     }
-  } else if (expr->kind == MS_E_MEMBER && expr->u.member.left->id < facts->node_count) {
-    /* a field through a C pointer is a read (or write) of C memory: it carries the effect of the pointer's `read` */
-    const MsTy left = ms_facts_read_type(facts, expr->u.member.left->id);
-    const MsRef *field = ms_facts_ref(facts, expr->id);
-    if (field != NULL && field->kind == MS_REF_FIELD &&
-        (ms_ty_is(&e->program->types, left, MS_BUILTIN_Ptr) || ms_ty_is(&e->program->types, left, MS_BUILTIN_ConstPtr))) {
-      note_implicit_method(e, left, "read", expr->pos, false);
-    }
   } else if (expr->kind == MS_E_TEXT) {
     for (uint32_t i = 0; i < expr->u.text.len; i++) {
       if (expr->u.text.ptr[i].expr != NULL) note_implicit_method(e, ms_facts_type(facts, expr->u.text.ptr[i].expr->id), "to_string", expr->u.text.ptr[i].expr->pos, false);

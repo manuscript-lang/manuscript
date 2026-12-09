@@ -336,14 +336,6 @@ static MsTy member_expr(Body *body, const MsExpr *expr, MsTy expected) {
     body_set_ref(body, expr->id, (MsRef){.kind = MS_REF_FIELD, .index = index, .owner = receiver});
     return ty;
   }
-  /* `p.field` on a `Ptr[T]` or `ConstPtr[T]` to a C struct is the field where it lies in C memory: one load, or one
-   * store when assigned, never a copy of the struct (design/proposals/c-pointer-field-access.md). */
-  const MsTyTable *types = &body->program->types;
-  if (body_is_raw_ptr(types, receiver) && body_is_c_struct(body, ms_ty_args(types, receiver)[0]) &&
-      body_field(body, ms_ty_args(types, receiver)[0], expr->u.member.name, &ty, &index)) {
-    body_set_ref(body, expr->id, (MsRef){.kind = MS_REF_FIELD, .index = index, .owner = ms_ty_args(types, receiver)[0]});
-    return ty;
-  }
   if (set_field(body, receiver, expr->u.member.name, &ty)) return ty;
   MsMethodMatchList found = {0};
   ms_check_find_method(body->program, receiver, expr->u.member.name, &found);
@@ -351,6 +343,7 @@ static MsTy member_expr(Body *body, const MsExpr *expr, MsTy expected) {
     ty = body_bound_method_type(body, &found.ptr[0], receiver);
     const MsRef mref = body_method_ref(&found.ptr[0], receiver);
     body_set_ref(body, expr->id, mref);
+    const MsTyTable *types = &body->program->types;
     if ((ms_ty_is(types, receiver, MS_BUILTIN_Ptr) || ms_ty_is(types, receiver, MS_BUILTIN_ConstPtr) ||
          ms_ty_is(types, receiver, MS_BUILTIN_CFn)) && mref.kind == MS_REF_NATIVE && !body->quiet) {
       body_report_c_value(body, expr->pos, ms_names_span(body->program->names, expr->u.member.name));

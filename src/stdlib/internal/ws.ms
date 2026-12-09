@@ -164,7 +164,9 @@ fn move ReadGuard.close() Void! {
 
 		if lock != null {
 			ms_http_mutex_lock(lock)
-			sh.reading = 0
+
+			var s = sh.read()
+			s.reading = 0
 			ms_http_mutex_unlock(lock)
 		}
 	}
@@ -186,12 +188,14 @@ fn move FlushGuard.close() Void! {
 
 		if lock != null {
 			ms_http_mutex_lock(lock)
-			drain_queue_nodes(sh.head)
-			sh.head = null
-			sh.tail = null
-			sh.flushing = 0
-			if sh.write_kind == STATUS_OK {
-				sh.write_kind = STATUS_EBADF
+
+			var s = sh.read()
+			drain_queue_nodes(s.head)
+			s.head = null
+			s.tail = null
+			s.flushing = 0
+			if s.write_kind == STATUS_OK {
+				s.write_kind = STATUS_EBADF
 			}
 			ms_http_mutex_unlock(lock)
 		}
@@ -751,9 +755,11 @@ fn ws_shared_release(sh Ptr[WsShared]) Void {
 	}
 
 	ms_http_mutex_lock(lock)
-	sh.refs -= 1
 
-	rem := sh.refs
+	var s = sh.read()
+	s.refs -= 1
+
+	rem := s.refs
 	ms_http_mutex_unlock(lock)
 
 	if rem == 0 {
@@ -770,9 +776,11 @@ fn ws_shared_release_handle(sh Ptr[WsShared], conn NativeConnection) Void {
 	if lock == null { return }
 
 	ms_http_mutex_lock(lock)
-	sh.handles -= 1
 
-	last := sh.handles == 0
+	var s = sh.read()
+	s.handles -= 1
+
+	last := s.handles == 0
 	ms_http_mutex_unlock(lock)
 	if last { ws_close_session(sh, conn) }
 	ws_shared_release(sh)
@@ -811,7 +819,9 @@ fn ws_guard_attach(ws_ref WsExchangeRef, sh Ptr[WsShared]) Void {
 	if lock == null { return }
 
 	ms_http_mutex_lock(lock)
-	sh.refs += 1
+
+	var s = sh.read()
+	s.refs += 1
 	ms_http_mutex_unlock(lock)
 	serve_exchange_set_ws_shared(addr, ms_serve_ptr_to_int(sh))
 }
@@ -1044,14 +1054,16 @@ fn remember_write_fault(sh Ptr[WsShared], kind Int, msg String) Void {
 
 	msg_ptr := if kind == STATUS_EIO { alloc_c_bytes(msg.to_bytes()) } else { null }
 	ms_http_mutex_lock(lock)
-	free_u8(sh.write_err_ptr)
-	sh.write_kind = kind
-	sh.write_err_ptr = msg_ptr
-	sh.write_err_len = if msg_ptr != null { msg.to_bytes().length() } else { 0 }
-	drain_queue_nodes(sh.head)
-	sh.head = null
-	sh.tail = null
-	sh.flushing = 0
+
+	var s = sh.read()
+	free_u8(s.write_err_ptr)
+	s.write_kind = kind
+	s.write_err_ptr = msg_ptr
+	s.write_err_len = if msg_ptr != null { msg.to_bytes().length() } else { 0 }
+	drain_queue_nodes(s.head)
+	s.head = null
+	s.tail = null
+	s.flushing = 0
 	ms_http_mutex_unlock(lock)
 }
 
@@ -1062,10 +1074,12 @@ fn ws_mark_close_sent(sh Ptr[WsShared]) Void {
 	sent := "websocket: close sent"
 	msg_ptr := alloc_c_bytes(sent.to_bytes())
 	ms_http_mutex_lock(lock)
-	free_u8(sh.write_err_ptr)
-	sh.write_kind = STATUS_EIO
-	sh.write_err_ptr = msg_ptr
-	sh.write_err_len = if msg_ptr != null { sent.to_bytes().length() } else { 0 }
+
+	var s = sh.read()
+	free_u8(s.write_err_ptr)
+	s.write_kind = STATUS_EIO
+	s.write_err_ptr = msg_ptr
+	s.write_err_len = if msg_ptr != null { sent.to_bytes().length() } else { 0 }
 	ms_http_mutex_unlock(lock)
 }
 
@@ -1075,17 +1089,18 @@ fn next_queued_chunk(sh Ptr[WsShared]) Bytes? {
 
 	ms_http_mutex_lock(lock)
 
-	head := sh.head
+	var s = sh.read()
+	head := s.head
 
 	if head == null {
-		sh.flushing = 0
+		s.flushing = 0
 		ms_http_mutex_unlock(lock)
 		return null
 	}
 
 	node := head.read()
-	sh.head = node.next
-	if sh.head == null { sh.tail = null }
+	s.head = node.next
+	if s.head == null { s.tail = null }
 	ms_http_mutex_unlock(lock)
 
 	bptr := node.buf
@@ -1118,28 +1133,31 @@ fn ws_session_write(
 
 	ms_http_mutex_lock(lock)
 
-	if sh.write_kind != STATUS_OK {
+	var s = sh.read()
+
+	if s.write_kind != STATUS_OK {
 		sticky := error_from_kind(
-			sh.write_kind,
-			err_str_from_c(sh.write_err_ptr, sh.write_err_len),
+			s.write_kind,
+			err_str_from_c(s.write_err_ptr, s.write_err_len),
 		)
 		ms_http_mutex_unlock(lock)
 		free_node(node)
 		return error(sticky)
 	}
 
-	tail := sh.tail
+	tail := s.tail
 
 	if tail == null {
-		sh.head = node
+		s.head = node
 	} else {
-		tail.next = node
+		var t = tail.read()
+		t.next = node
 	}
 
-	sh.tail = node
+	s.tail = node
 
-	busy := sh.flushing != 0
-	sh.flushing = 1
+	busy := s.flushing != 0
+	s.flushing = 1
 	ms_http_mutex_unlock(lock)
 	if busy { return ok() }
 
@@ -1175,7 +1193,9 @@ fn ws_session_fail(sh Ptr[WsShared], conn NativeConnection) Void {
 
 	if lock != null {
 		ms_http_mutex_lock(lock)
-		sh.failed = 1
+
+		var s = sh.read()
+		s.failed = 1
 		ms_http_mutex_unlock(lock)
 	}
 
@@ -1188,13 +1208,15 @@ fn ws_close_session(sh Ptr[WsShared], conn NativeConnection) Void {
 
 	ms_http_mutex_lock(lock)
 
-	if sh.closed != 0 {
+	var s = sh.read()
+
+	if s.closed != 0 {
 		ms_http_mutex_unlock(lock)
 		return
 	}
 
-	client := sh.client
-	sh.closed = 1
+	client := s.client
+	s.closed = 1
 	ms_http_mutex_unlock(lock)
 	msrt_shield_enter()
 
@@ -1282,8 +1304,10 @@ export fn ws_session_share(native NativeWebSocket) NativeWebSocket {
 
 		if lock != null {
 			ms_http_mutex_lock(lock)
-			sh.handles += 1
-			sh.refs += 1
+
+			var s = sh.read()
+			s.handles += 1
+			s.refs += 1
 			ms_http_mutex_unlock(lock)
 		}
 	}
@@ -1445,12 +1469,14 @@ export fn ws_session_receive(
 
 	ms_http_mutex_lock(lock)
 
-	if sh.reading != 0 {
+	var s = sh.read()
+
+	if s.reading != 0 {
 		ms_http_mutex_unlock(lock)
 		return error(Error("websocket: concurrent receive", kind: "EIO"))
 	}
 
-	sh.reading = 1
+	s.reading = 1
 	ms_http_mutex_unlock(lock)
 
 	_rguard := ReadGuard(shared: sh, active: true)
@@ -1537,7 +1563,9 @@ export fn ws_session_receive(
 
 				if lock2 != null {
 					ms_http_mutex_lock(lock2)
-					sh.failed = 1
+
+					var s2 = sh.read()
+					s2.failed = 1
 					ms_http_mutex_unlock(lock2)
 				}
 

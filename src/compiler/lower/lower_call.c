@@ -26,6 +26,7 @@ static void fn_locals_restore(LowerFn *fn, const LowerFnLocals *saved) {
   fn->shared = saved->shared;
   fn->holds_value = saved->holds_value;
   fn->closing_types = saved->closing_types;
+  fn->c_view = saved->c_view;
   fn->nvars = saved->nvars;
 }
 

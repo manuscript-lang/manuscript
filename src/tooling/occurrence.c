@@ -538,11 +538,6 @@ static void use_member(Builder *b, const MsExpr *expr, const MsRef *ref, MsTy ty
     if (ms_ty_is(&b->program->types, receiver, MS_BUILTIN_Nullable) && ms_ty_arg_count(&b->program->types, receiver) == 1) {
       receiver = ms_ty_args(&b->program->types, receiver)[0];
     }
-    /* A field read or written through a C pointer belongs to the C struct it points at. */
-    if ((ms_ty_is(&b->program->types, receiver, MS_BUILTIN_Ptr) || ms_ty_is(&b->program->types, receiver, MS_BUILTIN_ConstPtr)) &&
-        ms_ty_arg_count(&b->program->types, receiver) == 1) {
-      receiver = ms_ty_args(&b->program->types, receiver)[0];
-    }
     const MsSymbolId parent = ms_ty_kind(&b->program->types, receiver) == MS_TY_TYPE ? ms_occ_type_symbol(b, receiver) : 0;
     if (parent != 0) {
       ms_occ_add(b, ms_message_format(b->arena, "field:%S:%S", ms_occ_symbol_key(b, parent), name), name, b->module, expr->pos.offset, false, write,
