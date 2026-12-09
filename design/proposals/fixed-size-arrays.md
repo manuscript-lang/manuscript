@@ -97,6 +97,8 @@ Design, therefore a new MIR kind, not a flag:
 - Checker: moving one element out is a new diagnostic with the fix "use take(i, replacement)".
 - Stage 2 gates: `leak_check`, `ownership-counts`, both backends, a 100k-element `Array[String, N]` fixture.
 
+Placement (compiler-shrink thread, 2026-12-09): `ArrayGet`/`ArraySet`/array drop and clone lower to core ops (`PtrAdd`, `Load`, `Store`, a loop) in `mir_expand.c`/`mir_lower_ops.c`, the place that already simplifies aggregate ops before the backends, so neither backend gets new cases; they move into `mir_legalize` when that lands. The new front end folds the `c_array` paths (`fn_c_array_*`, the `for` array source) into the general array path.
+
 ## Components touched
 
 | Component | Change | Test |
