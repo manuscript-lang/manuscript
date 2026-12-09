@@ -121,25 +121,8 @@ export fn file_sha256(path String) String {
 // rebuilt: the vendored libraries come from the ci tree. Returns a nonzero status when
 // a build fails.
 export fn use_stats_runtime() Int {
-	for step in [
-		["--preset", "stats"],
-		["--build", "--preset", "stats", "--target", "stats-runtime"],
-	] {
-		out := run("cmake", step.clone()).wait()
-
-		if out.is_error() or out.get().exit_code != 0 {
-			note("cmake " + step.join(" ") + " failed")
-			if out.is_ok() {
-				note(
-					(out.get().stderr.decode_utf8() or "") + (
-						out.get().stdout.decode_utf8()
-						or ""
-					)
-				)
-			}
-			return 1
-		}
-	}
+	code := build_stats_runtime()
+	if code != 0 { return code }
 
 	root := working_directory().get()
 	stats := f"{root}/.artifacts/build/stats"
@@ -150,10 +133,44 @@ export fn use_stats_runtime() Int {
 		or ""
 	)
 	separator := if host() == "windows" { ";" } else { ":" }
-	var archives = List[String]()
+	void set_environment(
+		"MS_RUNTIME",
+		runtime_archives(paths, root, stats, separator).join(separator),
+	).get()
+	return 0
+}
 
-	for line in paths.split("\n") {
-		prefix := "#define MS_BUILD_RUNTIME \""
+// Configures and builds the counting runtime; a nonzero status names a failed step.
+fn build_stats_runtime() Int {
+	for step in [
+		["--preset", "stats"],
+		["--build", "--preset", "stats", "--target", "stats-runtime"],
+	] {
+		out := run("cmake", step.clone()).wait()
+		if out.is_ok() and out.get().exit_code == 0 { continue }
+
+		note("cmake " + step.join(" ") + " failed")
+		if out.is_ok() {
+			note(
+				(out.get().stderr.decode_utf8() or "") + (
+					out.get().stdout.decode_utf8()
+					or ""
+				)
+			)
+		}
+		return 1
+	}
+
+	return 0
+}
+
+// The runtime archives the stats build header lists, its own `libms_` ones kept and the
+// vendored ones taken from the ci tree.
+fn runtime_archives(header, root, stats, separator String) List[String] {
+	var archives = List[String]()
+	prefix := "#define MS_BUILD_RUNTIME \""
+
+	for line in header.split("\n") {
 		if not line.starts_with(prefix) { continue }
 
 		// Up to the closing quote: a Windows header may end the line with CR LF.
@@ -164,17 +181,18 @@ export fn use_stats_runtime() Int {
 				(archive.last_index_of("/") or -1) + 1,
 				archive.length(),
 			)
-
-			if name.starts_with("libms_") {
-				archives.append(archive.clone())
-			} else {
-				archives.append(archive.replace(stats, f"{root}/.artifacts/build/ci"))
-			}
+			ours := name.starts_with("libms_")
+			archives.append(
+				if ours {
+					archive.clone()
+				} else {
+					archive.replace(stats, f"{root}/.artifacts/build/ci")
+				}
+			)
 		}
 	}
 
-	void set_environment("MS_RUNTIME", archives.join(separator)).get()
-	return 0
+	return archives
 }
 
 // The ms that runs the programs under test: `MS` (resolved against `root` when

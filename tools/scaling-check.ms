@@ -228,8 +228,8 @@ fn time_of(job Job, index Int) Float {
 }
 
 // A test shape has one size and only has to pass.
-fn check_test_shape(var tally Tally, ms, shape, file String, units, limit Int) Void {
-	took := measure(ms.clone(), "test", file.clone(), [], limit)
+fn check_test_shape(var tally Tally, job Job, shape String, units Int) Void {
+	took := measure(job.ms.clone(), "test", job.files[0].clone(), [], job.limit)
 	tally.checked += 1
 
 	if took >= 0.0 {
@@ -239,7 +239,7 @@ fn check_test_shape(var tally Tally, ms, shape, file String, units, limit Int) V
 
 	tally.failures += 1
 	say(
-		f"fail: {shape} did not pass at {units} units within {limit}s; run ms test on the generated input\n"
+		f"fail: {shape} did not pass at {units} units within {job.limit}s; run ms test on the generated input\n"
 	)
 }
 
@@ -311,39 +311,46 @@ fn check_command(
 	}
 }
 
+// What every shape is checked with.
+type Settings {
+	ms, directory String
+	bound Float
+	limit Int
+}
+
 // One shape: write its inputs, then time each command that measures it.
-fn check_shape(
-	var tally Tally,
-	ms,
-	directory,
-	shape String,
-	bound Float,
-	limit Int,
-) Void {
+fn check_shape(var tally Tally, cfg Settings, shape String) Void {
 	var files = List[String]()
 	sizes_of := sizes(shape.clone())
 
 	for n in sizes_of {
-		file := f"{directory}/{shape}_{n}.ms"
+		file := f"{cfg.directory}/{shape}_{n}.ms"
 		void write_file(file, generate(shape, n)).wait().get()
 		files.append(file)
 	}
 
 	if sizes_of.length() == 1 {
-		check_test_shape(tally, ms, shape, files[0], sizes_of[0], limit)
+		job := Job(
+			ms: cfg.ms.clone(),
+			command: "test",
+			files: files,
+			extra: [],
+			limit: cfg.limit,
+		)
+		check_test_shape(tally, job, shape, sizes_of[0])
 		return
 	}
 
 	for spec in commands(shape.clone()) {
 		extra List[String] := spec.slice(1, spec.length()).clone().get_or([])
 		job := Job(
-			ms: ms.clone(),
+			ms: cfg.ms.clone(),
 			command: spec[0].clone(),
 			files: files.clone(),
 			extra: extra,
-			limit: limit,
+			limit: cfg.limit,
 		)
-		check_command(tally, job, shape, sizes_of, bound)
+		check_command(tally, job, shape, sizes_of, cfg.bound)
 	}
 }
 
@@ -395,8 +402,14 @@ fn main() Int {
 
 	scratch := temporary("ms-scaling-").get()
 	var tally = Tally(checked: 0, failures: 0)
+	cfg := Settings(
+		ms: ms.clone(),
+		directory: scratch.path(),
+		bound: bound,
+		limit: limit,
+	)
 	for shape in shapes {
-		check_shape(tally, ms, scratch.path(), shape, bound, limit)
+		check_shape(tally, cfg, shape)
 	}
 	if not compile_only { check_containers(tally, ms, root, bound, limit) }
 	say(f"checked {tally.checked} measurements, {tally.failures} failing\n")
