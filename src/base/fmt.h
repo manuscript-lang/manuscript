@@ -28,8 +28,8 @@ MS_NODISCARD bool ms_fmt_i64(int64_t value, uint8_t *out, size_t capacity, size_
 MS_NONNULL size_t ms_fmt_i64_fixed(int64_t value, uint8_t out[static MS_FMT_INTEGER_CAPACITY]);
 
 /* Lowercase digits in radix 2..=36 of the magnitude, with a leading '-' when `negative` is set. */
-MS_NODISCARD bool ms_fmt_radix(uint64_t magnitude, uint32_t radix, uint8_t negative, uint8_t *out,
-                               size_t capacity, size_t *length);
+MS_NODISCARD bool ms_fmt_radix(uint64_t magnitude, uint32_t radix, uint8_t negative, uint8_t *out, size_t capacity,
+                               size_t *length);
 
 /* Float.to_string: the shortest text that reads back as the same value. */
 MS_NODISCARD bool ms_fmt_float(double value, uint8_t *out, size_t capacity, size_t *length);
@@ -39,7 +39,7 @@ MS_NODISCARD bool ms_fmt_float32(double value, uint8_t *out, size_t capacity, si
 
 /* to_precision ('g', digits 1..=100), to_exponential ('e') and to_fixed ('f') with digits 0..=100. Rounds
  * half to even on the exact value. */
-MS_NODISCARD bool ms_fmt_float_precision(double value, uint8_t format, int64_t digits, uint8_t *out,
-                                         size_t capacity, size_t *length);
+MS_NODISCARD bool ms_fmt_float_precision(double value, uint8_t format, int64_t digits, uint8_t *out, size_t capacity,
+                                         size_t *length);
 
 #endif

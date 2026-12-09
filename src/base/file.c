@@ -15,13 +15,13 @@
 enum { READ_CHUNK = 16384, FILE_MODE = 0666, DIRECTORY_MODE = 0777, MS_PATH_BUFFER = 4096 };
 
 /* Runs one synchronous call and cleans its request up; the result is the libuv status (negative on failure). */
-#define FS_CALL(call, name, ...)                                                                                      \
-  do {                                                                                                                \
-    MsOsText text_ = ms_os_text_new(name);                                                                            \
-    uv_fs_t request_;                                                                                                 \
-    result_ = call(NULL, &request_, text_.ptr, __VA_ARGS__);                                                          \
-    uv_fs_req_cleanup(&request_);                                                                                     \
-    ms_os_text_free(&text_);                                                                                          \
+#define FS_CALL(call, name, ...)                             \
+  do {                                                       \
+    MsOsText text_ = ms_os_text_new(name);                   \
+    uv_fs_t request_;                                        \
+    result_ = call(NULL, &request_, text_.ptr, __VA_ARGS__); \
+    uv_fs_req_cleanup(&request_);                            \
+    ms_os_text_free(&text_);                                 \
   } while (0)
 
 static int open_file(MsSpan path, int flags, int mode) {
@@ -190,12 +190,12 @@ void ms_path_remove_tree(MsSpan path) {
  * the C library, which the Windows implementation does not, so a caller reading errno would see a stale value. */
 static int errno_of_status(int status) {
   switch (status) {
-  case UV_ENOENT: return ENOENT;
-  case UV_ENOTDIR: return ENOTDIR;
-  case UV_EACCES: return EACCES;
-  case UV_ELOOP: return ELOOP;
-  case UV_ENAMETOOLONG: return ENAMETOOLONG;
-  default: return EIO;
+    case UV_ENOENT: return ENOENT;
+    case UV_ENOTDIR: return ENOTDIR;
+    case UV_EACCES: return EACCES;
+    case UV_ELOOP: return ELOOP;
+    case UV_ENAMETOOLONG: return ENAMETOOLONG;
+    default: return EIO;
   }
 }
 

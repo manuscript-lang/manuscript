@@ -35,8 +35,7 @@ bool ms_fmt_i64(int64_t value, uint8_t *out, size_t capacity, size_t *length) {
 #define MS_RADIX_MAX 36
 #define MS_RADIX_DIGITS 64
 
-bool ms_fmt_radix(uint64_t magnitude, uint32_t radix, uint8_t negative, uint8_t *out, size_t capacity,
-                  size_t *length) {
+bool ms_fmt_radix(uint64_t magnitude, uint32_t radix, uint8_t negative, uint8_t *out, size_t capacity, size_t *length) {
   if (radix < MS_RADIX_MIN || radix > MS_RADIX_MAX) {
     return false;
   }

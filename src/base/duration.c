@@ -6,12 +6,10 @@ typedef struct Unit {
   int64_t nanoseconds;
 } Unit;
 
-static const Unit UNITS[] = {{"ns", 1},          {"us", 1000},          {"\xc2\xb5s", 1000}, {"\xce\xbcs", 1000},
-                             {"ms", 1000000},    {"s", 1000000000},     {"m", 60000000000},  {"h", 3600000000000}};
+static const Unit UNITS[] = {{"ns", 1},       {"us", 1000},      {"\xc2\xb5s", 1000}, {"\xce\xbcs", 1000},
+                             {"ms", 1000000}, {"s", 1000000000}, {"m", 60000000000},  {"h", 3600000000000}};
 
-static bool is_digit(uint8_t c) {
-  return c >= '0' && c <= '9';
-}
+static bool is_digit(uint8_t c) { return c >= '0' && c <= '9'; }
 
 static size_t digits(MsSpan text, size_t at) {
   size_t end = at;

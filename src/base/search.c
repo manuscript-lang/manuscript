@@ -48,20 +48,13 @@ static inline size_t memchr_short(uint8_t c, const uint8_t *hay, size_t n) {
 
 /* Higher = more common. Branches, not a table: no data relocation or initialiser. */
 static inline unsigned ms_rank(uint8_t b) {
-  if (b == 0 || b == ' ')
-    return 255;
+  if (b == 0 || b == ' ') return 255;
   if (b >= 'a' && b <= 'z')
-    return (b == 'e' || b == 't' || b == 'a' || b == 'o' || b == 'i' || b == 'n' || b == 's' || b == 'r')
-               ? 240
-               : 200;
-  if (b >= '0' && b <= '9')
-    return 180;
-  if (b == '\n' || b == ',' || b == '.' || b == '"' || b == '/' || b == '_' || b == '-' || b == '=')
-    return 170;
-  if (b >= 'A' && b <= 'Z')
-    return 140;
-  if (b >= 0x80)
-    return b == 0xFF ? 230 : 150;
+    return (b == 'e' || b == 't' || b == 'a' || b == 'o' || b == 'i' || b == 'n' || b == 's' || b == 'r') ? 240 : 200;
+  if (b >= '0' && b <= '9') return 180;
+  if (b == '\n' || b == ',' || b == '.' || b == '"' || b == '/' || b == '_' || b == '-' || b == '=') return 170;
+  if (b >= 'A' && b <= 'Z') return 140;
+  if (b >= 0x80) return b == 0xFF ? 230 : 150;
   return 100;
 }
 
@@ -100,18 +93,15 @@ static size_t ms_two_way(const uint8_t *hay, size_t n, const uint8_t *nd, size_t
     size_t memory = 0;
     while (j <= last) {
       i = suffix > memory ? suffix : memory;
-      while (i < m && nd[i] == hay[i + j])
-        i++;
+      while (i < m && nd[i] == hay[i + j]) i++;
       if (i < m) {
         j += i - suffix + 1;
         memory = 0;
         continue;
       }
       i = suffix - 1; /* may wrap to SIZE_MAX; comparisons below are wrap-safe */
-      while (memory < i + 1 && nd[i] == hay[i + j])
-        i--;
-      if (i + 1 < memory + 1)
-        return j;
+      while (memory < i + 1 && nd[i] == hay[i + j]) i--;
+      if (i + 1 < memory + 1) return j;
       j += period;
       memory = m - period;
     }
@@ -119,17 +109,14 @@ static size_t ms_two_way(const uint8_t *hay, size_t n, const uint8_t *nd, size_t
     period = (suffix > m - suffix ? suffix : m - suffix) + 1;
     while (j <= last) {
       i = suffix;
-      while (i < m && nd[i] == hay[i + j])
-        i++;
+      while (i < m && nd[i] == hay[i + j]) i++;
       if (i < m) {
         j += i - suffix + 1;
         continue;
       }
       i = suffix - 1;
-      while (i != SIZE_MAX && nd[i] == hay[i + j])
-        i--;
-      if (i == SIZE_MAX)
-        return j;
+      while (i != SIZE_MAX && nd[i] == hay[i + j]) i--;
+      if (i == SIZE_MAX) return j;
       j += period;
     }
   }
@@ -184,8 +171,7 @@ static void pair_probe_init(PairProbe *probe, const uint8_t *needle, size_t leng
 
 /* 0xff in lane k when the needle's two bytes sit at start + k; reads 16 bytes at each offset. The lanes leave
  * as two 64-bit halves: GCC on aarch64 crashes on a function that takes or returns a vector. */
-static inline void probe_window(const uint8_t *hay, size_t start, const PairProbe *probe,
-                                uint64_t halves[2]) {
+static inline void probe_window(const uint8_t *hay, size_t start, const PairProbe *probe, uint64_t halves[2]) {
   const MsByteVector rare = *(const MsByteVectorLoad *)(hay + start + probe->rare_offset);
   const MsByteVector last = *(const MsByteVectorLoad *)(hay + start + probe->last_offset);
   const MsByteVector lanes = (rare == probe->rare_byte) & (last == probe->last_byte);
@@ -201,8 +187,7 @@ static inline bool any_candidate(const uint8_t *hay, size_t start, const PairPro
 }
 
 /* The candidate mask of fewer than sixteen starts, one scalar test each: bit 7 of byte k of half k / 8. */
-static void probe_tail(const uint8_t *hay, size_t start, size_t starts, const PairProbe *probe,
-                       uint64_t halves[2]) {
+static void probe_tail(const uint8_t *hay, size_t start, size_t starts, const PairProbe *probe, uint64_t halves[2]) {
   const uint8_t *rare = hay + probe->rare_offset, *last = hay + probe->last_offset;
   for (size_t k = 0; k < starts; k++) {
     if (rare[start + k] == probe->rare_value && last[start + k] == probe->last_value) {
@@ -244,7 +229,7 @@ static size_t find_long(const uint8_t *hay, size_t n, const uint8_t *nd, size_t 
         if (__builtin_memcmp(hay + candidate, nd, m) == 0) {
           return candidate;
         }
-        work += 4 + m;                      /* a false candidate: the compare, plus the loop's own cost */
+        work += 4 + m; /* a false candidate: the compare, plus the loop's own cost */
         if ((work >> 2) > candidate + 64) { /* false candidates cost > ~4 units/byte: go linear */
           return two_way_from(hay, n, nd, m, candidate + 1);
         }

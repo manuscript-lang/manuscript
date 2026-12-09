@@ -5,11 +5,12 @@
 
 #define MS_U64_DIGITS 20
 
-static const char decimal_pairs[] = "0001020304050607080910111213141516171819"
-                                    "2021222324252627282930313233343536373839"
-                                    "4041424344454647484950515253545556575859"
-                                    "6061626364656667686970717273747576777879"
-                                    "8081828384858687888990919293949596979899";
+static const char decimal_pairs[] =
+    "0001020304050607080910111213141516171819"
+    "2021222324252627282930313233343536373839"
+    "4041424344454647484950515253545556575859"
+    "6061626364656667686970717273747576777879"
+    "8081828384858687888990919293949596979899";
 _Static_assert(sizeof decimal_pairs == 201, "two digits for each of 0..99 and the terminator");
 
 static const uint64_t powers_of_ten[MS_U64_DIGITS] = {
@@ -40,8 +41,7 @@ static const uint64_t powers_of_ten[MS_U64_DIGITS] = {
  * is below 10^estimate (Hacker's Delight, "Integer Log"). `estimate` is at most 19 for 64 bits, inside the
  * table. */
 size_t ms_fmt_decimal_length(uint64_t value) {
-  const uint64_t nonzero =
-      value | 1; /* clz of 0 is undefined; 0 and 1 both have one digit, and the powers are even */
+  const uint64_t nonzero = value | 1; /* clz of 0 is undefined; 0 and 1 both have one digit, and the powers are even */
   const unsigned bits = 64 - (unsigned)__builtin_clzll(nonzero);
   const size_t estimate = ((size_t)bits * 1233) >> 12;
   return estimate + (nonzero >= powers_of_ten[estimate] ? 1 : 0);

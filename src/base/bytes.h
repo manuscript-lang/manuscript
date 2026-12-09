@@ -13,16 +13,12 @@ typedef MsList MsBytes;
 MsBytes ms_bytes_from_span(MsSpan span);
 
 /* The bytes of the buffer, valid until it changes or is freed. */
-static inline MsSpan ms_bytes_span(const MsBytes *bytes) {
-  return ms_span_of(bytes->ptr, bytes->len);
-}
+static inline MsSpan ms_bytes_span(const MsBytes *bytes) { return ms_span_of(bytes->ptr, bytes->len); }
 
 static inline MsBytes ms_bytes_view(MsSpan span) {
   return (MsBytes){.ptr = (uint8_t *)(uintptr_t)span.ptr, .len = span.len, .cap = 0};
 }
 
-static inline void ms_bytes_free(MsBytes *bytes) {
-  ms_list_free(bytes);
-}
+static inline void ms_bytes_free(MsBytes *bytes) { ms_list_free(bytes); }
 
 #endif

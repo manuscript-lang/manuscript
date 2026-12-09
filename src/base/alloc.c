@@ -23,34 +23,22 @@ static _Atomic bool hooked = false;
 #endif
 static void refresh_hooked(void);
 
-static void *mimalloc_allocate(size_t size) {
-  return mi_malloc(size);
-}
-static void *mimalloc_reallocate(void *block, size_t size) {
-  return mi_realloc(block, size);
-}
-static void mimalloc_release(void *block) {
-  mi_free(block);
-}
+static void *mimalloc_allocate(size_t size) { return mi_malloc(size); }
+static void *mimalloc_reallocate(void *block, size_t size) { return mi_realloc(block, size); }
+static void mimalloc_release(void *block) { mi_free(block); }
 
 static const MsAllocator mimalloc_allocator = {mimalloc_allocate, mimalloc_reallocate, mimalloc_release};
 
 #ifdef MS_STATS
 /* MS_ALLOC_LIBC=1 (the counting runtime only): blocks come from libc malloc, so valgrind and the libc heap checks see
  * every use after free, double free and read of uninitialized memory that mimalloc's own pages would hide. */
-static void *libc_allocate(size_t size) {
-  return malloc(size);
-}
-static void *libc_reallocate(void *block, size_t size) {
-  return realloc(block, size);
-}
-static void libc_release(void *block) {
-  free(block);
-}
+static void *libc_allocate(size_t size) { return malloc(size); }
+static void *libc_reallocate(void *block, size_t size) { return realloc(block, size); }
+static void libc_release(void *block) { free(block); }
 static const MsAllocator libc_allocator = {libc_allocate, libc_reallocate, libc_release};
 static bool use_libc = false;
 __attribute__((constructor(101))) static void read_libc_choice(void) {
-  use_libc = getenv("MS_ALLOC_LIBC") != NULL; // NOLINT(concurrency-mt-unsafe): runs before main
+  use_libc = getenv("MS_ALLOC_LIBC") != NULL;  // NOLINT(concurrency-mt-unsafe): runs before main
 }
 #else
 #define use_libc false
@@ -123,7 +111,7 @@ __attribute__((constructor(101))) static void read_allocator_environment(void) {
     mi_option_t option;
   } settable[] = {{"MIMALLOC_SHOW_STATS", mi_option_show_stats}, {"MIMALLOC_VERBOSE", mi_option_verbose}};
   for (size_t i = 0; i < sizeof settable / sizeof settable[0]; i++) {
-    const char *value = getenv(settable[i].name); // NOLINT(concurrency-mt-unsafe): runs before main
+    const char *value = getenv(settable[i].name);  // NOLINT(concurrency-mt-unsafe): runs before main
     if (value != NULL) {
       mi_option_set(settable[i].option, value[0] == '0' ? 0 : 1);
     }
@@ -154,9 +142,7 @@ static void live_add(int64_t delta) {
 }
 
 #ifdef MS_STATS
-static void block_add(int64_t delta) {
-  atomic_fetch_add_explicit(&stripe()->blocks, delta, memory_order_relaxed);
-}
+static void block_add(int64_t delta) { atomic_fetch_add_explicit(&stripe()->blocks, delta, memory_order_relaxed); }
 
 /* MS_STATS_TRACE=1: remembers the allocation site (the callers' return addresses, read through the frame pointers the
  * stats build keeps) of every live block, so the report can name what leaked. A fixed table: a program with more live

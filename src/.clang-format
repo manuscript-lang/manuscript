@@ -1,4 +1,4 @@
-# The layout of the runtime's C: one statement per line within 120 columns (design/wiki/repository/c-line-counts-are-one-statement-per-line.md).
+# The layout of Manuscript's C: one statement per line within 120 columns, checked by `cmake --build --preset ci --target format-check` (cmake/FormatCheck.cmake; design/wiki/repository/c-line-counts-are-one-statement-per-line.md).
 BasedOnStyle: Google
 ColumnLimit: 120
 IndentWidth: 2

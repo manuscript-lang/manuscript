@@ -3,9 +3,7 @@
 
 #include "base/list.h"
 
-static bool is_separator(uint8_t byte) {
-  return byte == '/' || byte == '\\';
-}
+static bool is_separator(uint8_t byte) { return byte == '/' || byte == '\\'; }
 
 void ms_path_append_joined(MsStrBuild *out, MsSpan left, MsSpan right) {
   ms_strbuild_append(out, left);

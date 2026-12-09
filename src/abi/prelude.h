@@ -5,12 +5,12 @@
 
 #include "base/safe.h"
 
-MS_UNUSED static const char *const MS_PRIMITIVE_TYPES[] = {"Bool",   "Int",    "Float",   "Int8",    "Int16",   "Int32",
-                                                           "Int64",  "UInt8",  "UInt16",  "UInt32",  "UInt64",  "UInt",   "Float32",
-                                                           "Float64", "String", "Void",    "Never"};
-MS_UNUSED static const char *const MS_PRELUDE_TYPES[] = {"Equal", "Stringable", "Comparable", "Hashable", "Clonable", "Callable",
-                                                         "Nullable", "Result", "Error", "List", "Map", "Set",
-                                                         "ListEntry", "MapEntry"};
+MS_UNUSED static const char *const MS_PRIMITIVE_TYPES[] = {"Bool",    "Int",     "Float",  "Int8",   "Int16",  "Int32",
+                                                           "Int64",   "UInt8",   "UInt16", "UInt32", "UInt64", "UInt",
+                                                           "Float32", "Float64", "String", "Void",   "Never"};
+MS_UNUSED static const char *const MS_PRELUDE_TYPES[] = {"Equal",    "Stringable", "Comparable", "Hashable", "Clonable",
+                                                         "Callable", "Nullable",   "Result",     "Error",    "List",
+                                                         "Map",      "Set",        "ListEntry",  "MapEntry"};
 
 #define MS_PRIMITIVE_TYPE_COUNT (sizeof MS_PRIMITIVE_TYPES / sizeof MS_PRIMITIVE_TYPES[0])
 #define MS_PRELUDE_TYPE_COUNT (sizeof MS_PRELUDE_TYPES / sizeof MS_PRELUDE_TYPES[0])

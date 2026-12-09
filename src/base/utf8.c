@@ -105,8 +105,8 @@ bool ms_utf8_is_space(uint32_t c) {
   if (c < 0x80) {
     return c == ' ' || (c >= 9 && c <= 13);
   }
-  return c == 0x85 || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) || c == 0x2028 ||
-         c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000;
+  return c == 0x85 || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 ||
+         c == 0x202F || c == 0x205F || c == 0x3000;
 }
 
 /* The byte offset reached by moving `count` scalars forward from the start of the n bytes at s, or n when
