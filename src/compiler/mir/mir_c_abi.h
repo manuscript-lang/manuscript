@@ -13,6 +13,9 @@ typedef enum MirCAbi { MIR_CABI_SYSV, MIR_CABI_AAPCS64, MIR_CABI_WIN64, MIR_CABI
 
 /* The C ABI of the machine the compiler runs on, which is the machine it builds for. */
 MirCAbi mir_c_abi_host(void);
+/* True where a variadic call passes floating-point arguments in integer registers: Windows on x86-64 and on
+ * arm64 (whose fixed arguments otherwise follow AAPCS64, so mir_c_abi_host does not say it). */
+bool mir_c_abi_variadic_floats_in_ints(void);
 
 /* The C layout of the leaves of `ty`: each field at its natural alignment in declaration order, a nested struct
  * aligned and padded as a whole. `offsets` receives one offset per leaf of `ty` (mir_leaves). */
