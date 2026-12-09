@@ -5,6 +5,7 @@ import (
 	CSize, Ptr, pointer_to from "@std/c.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	to_csize from "@std/internal/c_int.ms",
 )
 
 ERROR_BUFFER_OVERFLOW := 111
@@ -33,10 +34,6 @@ extern fn malloc(size CSize) Ptr[Void]?
 extern fn free(ptr Ptr[Void]?) Void
 
 extern fn GetNetworkParams(info Ptr[Void]?, len Ptr[UInt32]) UInt32
-
-fn to_csize(v Int) CSize {
-	return (if v > 0 { v } else { 0 }).to_uint64() or 0
-}
 
 type CMemGuard {
 	raw Ptr[Void]?

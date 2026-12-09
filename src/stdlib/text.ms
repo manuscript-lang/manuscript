@@ -3,6 +3,8 @@ import (
 	ReadStream from "@std/io/io.ms",
 	parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
+
+	invalid_input from "@std/internal/errors.ms",
 )
 
 /*
@@ -91,7 +93,7 @@ Any other escape, or text that is not fully quoted, returns `EINVAL`.
 export fn unquote(text String) String! {
 	cs := text.scalar_values()
 	if cs.length() < 2 or cs[0] != 34 or cs[cs.length() - 1] != 34 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	var out = List[Int]()
@@ -100,13 +102,13 @@ export fn unquote(text String) String! {
 
 	while i < end {
 		c := cs[i]
-		if c == 34 { return error(Error("invalid input", kind: "EINVAL")) }
+		if c == 34 { return error(invalid_input()) }
 
 		if c != 92 {
 			out.append(c)
 			i += 1
 		} else if i + 1 >= end {
-			return error(Error("invalid input", kind: "EINVAL"))
+			return error(invalid_input())
 		} else {
 			e := cs[i + 1]
 			i += 2
@@ -135,7 +137,7 @@ export fn unquote(text String) String! {
 							or (digit >= 97 and digit <= 102)
 						)
 					) {
-						return error(Error("invalid input", kind: "EINVAL"))
+						return error(invalid_input())
 					}
 
 					hex.append(digit)
@@ -143,19 +145,19 @@ export fn unquote(text String) String! {
 				}
 
 				if j >= end or hex.is_empty() {
-					return error(Error("invalid input", kind: "EINVAL"))
+					return error(invalid_input())
 				}
 
 				digits := from_scalars(hex)?
 				value := parse_int(digits, 16)
 				if value.is_error() {
-					return error(Error("invalid input", kind: "EINVAL"))
+					return error(invalid_input())
 				}
 
 				out.append(value.get_or(0))
 				i = j + 1
 			} else {
-				return error(Error("invalid input", kind: "EINVAL"))
+				return error(invalid_input())
 			}
 		}
 	}

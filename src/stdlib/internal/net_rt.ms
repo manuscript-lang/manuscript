@@ -2,6 +2,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Duration from "@std/time.ms",
 
+	invalid_input, permission_denied, resource_closed from "@std/internal/errors.ms",
 	NativeConnection,
 	NativeDatagramSocket,
 	NativeListener,
@@ -30,18 +31,6 @@ import (
 	parse_port,
 	split_host_port from "@std/internal/net_ip.ms",
 )
-
-fn invalid_input() Error {
-	return Error("invalid input", kind: "EINVAL")
-}
-
-fn closed_error() Error {
-	return Error("resource is closed", kind: "EBADF")
-}
-
-fn denied_error() Error {
-	return Error("permission denied", kind: "EACCES")
-}
 
 export fn net_allows_host(net NativeNetwork, host String) Bool {
 	folded := fold_host(host)
@@ -83,11 +72,11 @@ export fn net_datagram_send(
 export fn net_connect(
 	net NativeNetwork, address String, timeout Duration?
 ) NativeConnection! {
-	if not msstd_net_network_is_open(net) { return error(closed_error()) }
+	if not msstd_net_network_is_open(net) { return error(resource_closed()) }
 
 	hp := split_host_port(address)
 	if hp != null and not net_allows_host(net, hp.host) {
-		return error(denied_error())
+		return error(permission_denied())
 	}
 	if hp == null or hp.host.is_empty() or hp.host.view_bytes().index_of_byte(
 		0
@@ -114,12 +103,12 @@ type BindSpec {
 }
 
 fn parse_bind_target(net NativeNetwork, address String) BindSpec! {
-	if not msstd_net_network_is_open(net) { return error(closed_error()) }
+	if not msstd_net_network_is_open(net) { return error(resource_closed()) }
 
 	hp := split_host_port(address)
 
 	if hp == null {
-		if msstd_net_network_is_restricted(net) { return error(denied_error()) }
+		if msstd_net_network_is_restricted(net) { return error(permission_denied()) }
 		return error(invalid_input())
 	}
 
@@ -130,11 +119,13 @@ fn parse_bind_target(net NativeNetwork, address String) BindSpec! {
 			not msstd_net_network_allow_listen(net) or hp.host.is_empty()
 			or port == null
 		) {
-			return error(denied_error())
+			return error(permission_denied())
 		}
 
 		ip := ip_parse(hp.host.view_bytes())
-		if ip == null or not net_allows_ip(net, ip) { return error(denied_error()) }
+		if ip == null or not net_allows_ip(net, ip) {
+			return error(permission_denied())
+		}
 
 		return ok(BindSpec(ip: ip_text(ip), port: port, v6: ip.v6, any_host: false))
 	}
@@ -193,14 +184,14 @@ export fn net_listen_plain(address String) NativeListener! {
 export fn net_lookup_family(
 	net NativeNetwork, name String, family Int, max_records Int?, timeout Duration?
 ) List[String]! {
-	if not msstd_net_network_is_open(net) { return error(closed_error()) }
+	if not msstd_net_network_is_open(net) { return error(resource_closed()) }
 	if (
 		name.is_empty() or name.view_bytes().index_of_byte(0) != null
 		or (max_records != null and max_records < 0)
 	) {
 		return error(invalid_input())
 	}
-	if not net_allows_host(net, name) { return error(denied_error()) }
+	if not net_allows_host(net, name) { return error(permission_denied()) }
 
 	return msstd_net_network_lookup_sys(net, name, family, max_records, timeout)
 }
@@ -214,7 +205,7 @@ export fn net_lookup(
 export fn net_restrict(
 	net NativeNetwork, hosts, cidrs List[String], allow_listen Bool
 ) NativeNetwork! {
-	if not msstd_net_network_is_open(net) { return error(closed_error()) }
+	if not msstd_net_network_is_open(net) { return error(resource_closed()) }
 
 	folded := hosts.map(h => fold_host(h))
 	var packed = BytesBuilder()
@@ -232,7 +223,7 @@ export fn net_restrict(
 }
 
 export fn net_with_resolver(net NativeNetwork, address String) NativeNetwork! {
-	if not msstd_net_network_is_open(net) { return error(closed_error()) }
+	if not msstd_net_network_is_open(net) { return error(resource_closed()) }
 
 	hp := split_host_port(address)
 	if hp == null { return error(invalid_input()) }
@@ -241,7 +232,7 @@ export fn net_with_resolver(net NativeNetwork, address String) NativeNetwork! {
 	port := parse_port(hp.port)
 	if ip == null or port == null { return error(invalid_input()) }
 	if not net_allows_host(net, hp.host) or not net_allows_ip(net, ip) {
-		return error(denied_error())
+		return error(permission_denied())
 	}
 
 	return msstd_net_network_with_resolver(net, address)

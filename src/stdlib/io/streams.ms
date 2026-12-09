@@ -5,6 +5,7 @@ import (
 	join_errors from "@std/core.ms",
 	ReadStream, WriteStream from "@std/io/io.ms",
 
+	limit_exceeded from "@std/internal/errors.ms",
 	msrt_task_read_whole from "@std/internal/promises.ms",
 )
 
@@ -85,7 +86,7 @@ export fn collect[T](move input ReadStream[T], max_items Int? = null) List[T]! {
 		limit := max_items
 		if limit != null {
 			if items.length() > limit {
-				return error(Error("limit exceeded", kind: "EOVERFLOW"))
+				return error(limit_exceeded())
 			}
 		}
 	}
@@ -115,7 +116,7 @@ fn read_chunks(move input ReadStream[Bytes], max_bytes Int?) Bytes! {
 		limit := max_bytes
 		if limit != null {
 			if total > limit {
-				return error(Error("limit exceeded", kind: "EOVERFLOW"))
+				return error(limit_exceeded())
 			}
 		}
 
