@@ -3,6 +3,17 @@ import (
 
 	msrt_bytes_read_word from "@std/internal/bytes.ms",
 	msrt_bytes_builder_with_capacity from "@std/internal/encoding.ms",
+	ASCII85_VALUES,
+	BASE32_HEX_SYMBOLS,
+	BASE32_HEX_VALUES,
+	BASE32_SYMBOLS,
+	BASE32_VALUES,
+	BASE64_SYMBOLS,
+	BASE64_URL_SYMBOLS,
+	BASE64_URL_VALUES,
+	BASE64_VALUES,
+	HEX_SYMBOLS,
+	HEX_VALUES from "@std/internal/encoding_tables.ms",
 	append_utf8 from "@std/internal/utf8.ms",
 )
 
@@ -23,43 +34,37 @@ export fn ascii85_encode(data Bytes) String {
 	var at = 0
 
 	while at + 4 <= size {
-		word := (
-			data.get(at).to_int() * 16777216 + data.get(at + 1).to_int() * 65536
-			+ data.get(at + 2).to_int() * 256 + data.get(at + 3).to_int()
-		)
+		word := big_endian_word(data, at, 4)
 		at += 4
 
 		if word == 0 {
 			out.append(122)
-			continue
+		} else {
+			put_digits(out, word, 5)
 		}
-
-		r0 := word % 52200625
-		r1 := r0 % 614125
-		r2 := r1 % 7225
-		out.append((33 + word / 52200625).to_uint8() or 0)
-		out.append((33 + r0 / 614125).to_uint8() or 0)
-		out.append((33 + r1 / 7225).to_uint8() or 0)
-		out.append((33 + r2 / 85).to_uint8() or 0)
-		out.append((33 + r2 % 85).to_uint8() or 0)
 	}
 
+	// A last group of fewer than four bytes is padded with zeros.
 	if at < size {
-		var word = 0
-
-		for k in 0..4 {
-			byte := if at + k < size {
-				data.get(at + k).to_int()
-			} else {
-				0
-			}
-			word = word * 256 + byte
-		}
-
-		put_digits(out, word, size - at + 1)
+		left := size - at
+		put_digits(out, big_endian_word(data, at, left) << (8 * (4 - left)), left + 1)
 	}
 
 	return out.build().decode_utf8() or ""
+}
+
+// The `count` bytes of `data` from `at` as a big-endian number.
+fn big_endian_word(data Bytes, at, count Int) Int {
+	var word = 0
+	for k in 0..count {
+		word = word * 256 + data.get(at + k).to_int()
+	}
+	return word
+}
+
+// The byte for base-85 digit `d`.
+fn digit_byte(d Int) UInt8 {
+	return (33 + d).to_uint8() or 0
 }
 
 // Appends the first `count` of the five base-85 digits of the 32-bit `word`.
@@ -70,13 +75,11 @@ fn put_digits(var out BytesBuilder, word, count Int) Void {
 	r1 := r0 % 614125
 	d2 := r1 / 7225
 	r2 := r1 % 7225
-	d3 := r2 / 85
-	d4 := r2 % 85
-	out.append((33 + d0).to_uint8() or 0)
-	out.append((33 + d1).to_uint8() or 0)
-	if count > 2 { out.append((33 + d2).to_uint8() or 0) }
-	if count > 3 { out.append((33 + d3).to_uint8() or 0) }
-	if count > 4 { out.append((33 + d4).to_uint8() or 0) }
+	out.append(digit_byte(d0))
+	out.append(digit_byte(d1))
+	if count > 2 { out.append(digit_byte(d2)) }
+	if count > 3 { out.append(digit_byte(r2 / 85)) }
+	if count > 4 { out.append(digit_byte(r2 % 85)) }
 }
 
 /*
@@ -87,99 +90,112 @@ A negative `max_bytes` returns `EINVAL`; decoded output above it returns `EOVERF
 export fn ascii85_decode(text String, max_bytes Int?) Bytes! {
 	if is_negative(max_bytes) { return invalid_input() }
 
-	room := budget(max_bytes)
 	data := text.view_bytes()
-	size := data.length()
-	var out = BytesBuilder()
-	var made = 0
-	var word = 0
-	var digits = 0
+	var state = Ascii85State(
+		out: BytesBuilder(), room: budget(max_bytes), made: 0, word: 0, digits: 0
+	)
 	var i = 0
 
-	while i < size {
-		if digits == 0 and i + 5 <= size {
-			// Five digits in a row: a whole group without the per-byte state. A digit
-			// is under 85 and any other byte is 255, so no byte is a digit exactly when
-			// the or of the five has bit 7 set.
-			d0 := ASCII85_VALUES[data.get(i).to_int()]
-			d1 := ASCII85_VALUES[data.get(i + 1).to_int()]
-			d2 := ASCII85_VALUES[data.get(i + 2).to_int()]
-			d3 := ASCII85_VALUES[data.get(i + 3).to_int()]
-			d4 := ASCII85_VALUES[data.get(i + 4).to_int()]
-
-			if ((d0 | d1 | (d2 | d3 | d4)) < 128) {
-				group := (
-					(
-						((masked(d0) * 85 + masked(d1)) * 85 + masked(d2)) * 85
-						+ masked(d3)
-					) * 85
-					+ masked(d4)
-				)
-				if group > 4294967295 { return invalid_data() }
-				if 4 > room - made { return limit_exceeded() }
-
-				out.append((group >>> 24).to_uint8() or 0)
-				out.append(((group >>> 16) & 255).to_uint8() or 0)
-				out.append(((group >>> 8) & 255).to_uint8() or 0)
-				out.append((group & 255).to_uint8() or 0)
-				made += 4
-				i += 5
-				continue
-			}
-		}
-
-		c := data.get(i).to_int()
-		i += 1
-		if c <= 32 { continue }
-
-		if c == 122 {
-			if digits != 0 { return invalid_data() }
-			if 4 > room - made { return limit_exceeded() }
-
-			for zero in 0..4 { out.append(0) }
-			made += 4
+	while i < data.length() {
+		// Five digits in a row are a whole group without the per-byte state.
+		if state.digits == 0 and state.fast_group(data, i)? {
+			i += 5
 			continue
 		}
 
-		if c < 33 or c > 117 { return invalid_data() }
-
-		word = word * 85 + (c - 33)
-		digits += 1
-
-		if digits == 5 {
-			if word > 4294967295 { return invalid_data() }
-			if 4 > room - made { return limit_exceeded() }
-
-			put_group(out, word, 4)
-			made += 4
-			word = 0
-			digits = 0
-		}
+		state.step(data.get(i).to_int())?
+		i += 1
 	}
 
-	if digits == 1 { return invalid_data() }
-
-	if digits > 1 {
-		for pad in digits..5 { word = word * 85 + 84 }
-		if word > 4294967295 { return invalid_data() }
-		if digits - 1 > room - made { return limit_exceeded() }
-
-		put_group(out, word, digits - 1)
-	}
-
-	return ok(out.build())
+	return state.finish()
 }
 
 // Appends the first `count` bytes of the 32-bit `word`, most significant first.
 fn put_group(var out BytesBuilder, word, count Int) Void {
-	out.append(((word >>> 24) & 255).to_uint8() or 0)
-	if count > 1 {
-		out.append(((word >>> 16) & 255).to_uint8() or 0)
+	for k in 0..count {
+		out.append(((word >>> (24 - 8 * k)) & 255).to_uint8() or 0)
 	}
-	if count > 2 {
-		out.append(((word >>> 8) & 255).to_uint8() or 0)
+}
+
+// The state of an ASCII85 decode: the output, the output budget, and the group of up to
+// five digits being read.
+type Ascii85State {
+	out BytesBuilder
+	room, made, word, digits Int
+}
+
+// Fails when `count` more bytes would pass the output budget.
+fn Ascii85State.check_room(count Int) Void! {
+	if count > self.room - self.made { return limit_exceeded() }
+}
+
+// Reads the five digits at `data[i]` as a whole group when all are digits; returns
+// whether it did. A digit is under 85 and any other byte is 255, so no byte is a digit
+// exactly when the or of the five has bit 7 set.
+fn var Ascii85State.fast_group(data Bytes, i Int) Bool! {
+	if i + 5 > data.length() { return ok(false) }
+
+	d0 := ASCII85_VALUES[data.get(i).to_int()]
+	d1 := ASCII85_VALUES[data.get(i + 1).to_int()]
+	d2 := ASCII85_VALUES[data.get(i + 2).to_int()]
+	d3 := ASCII85_VALUES[data.get(i + 3).to_int()]
+	d4 := ASCII85_VALUES[data.get(i + 4).to_int()]
+	if (d0 | d1 | (d2 | d3 | d4)) >= 128 { return ok(false) }
+
+	group := (
+		(((masked(d0) * 85 + masked(d1)) * 85 + masked(d2)) * 85 + masked(d3)) * 85
+		+ masked(d4)
+	)
+	if group > 4294967295 { return invalid_data() }
+
+	self.check_room(4)?
+	put_group(self.out, group, 4)
+	self.made += 4
+	return ok(true)
+}
+
+// Appends the `count` bytes of the group read so far.
+fn var Ascii85State.emit(count Int) Void! {
+	if self.word > 4294967295 { return invalid_data() }
+
+	self.check_room(count)?
+	put_group(self.out, self.word, count)
+	self.made += count
+	self.word = 0
+	self.digits = 0
+}
+
+// Reads one byte: whitespace is skipped, `z` is four zero bytes, and a digit joins the
+// group.
+fn var Ascii85State.step(c Int) Void! {
+	if c <= 32 { return ok() }
+
+	if c == 122 {
+		if self.digits != 0 { return invalid_data() }
+
+		self.check_room(4)?
+		put_group(self.out, 0, 4)
+		self.made += 4
+		return ok()
 	}
-	if count > 3 { out.append((word & 255).to_uint8() or 0) }
+
+	if c < 33 or c > 117 { return invalid_data() }
+
+	self.word = self.word * 85 + (c - 33)
+	self.digits += 1
+	if self.digits == 5 { return self.emit(4) }
+}
+
+// Ends the decode: a last group of two to four digits is padded with the highest digit.
+fn move Ascii85State.finish() Bytes! {
+	if self.digits == 1 { return invalid_data() }
+
+	if self.digits > 1 {
+		for pad in self.digits..5 { self.word = self.word * 85 + 84 }
+		self.emit(self.digits - 1)?
+	}
+
+	return ok(self.out.build())
 }
 
 // Alphabet and padding for `base32_encode` and `base32_decode`.
@@ -253,63 +269,88 @@ export fn base32_decode(
 	if is_negative(max_bytes) { return invalid_input() }
 
 	data := text.view_bytes()
+	count := base32_symbol_count(data, options)?
+	decoded := count / 8 * 5 + count % 8 * 5 / 8
+	if decoded > budget(max_bytes) { return over_budget(data, count) }
+
+	values List[Int] := if options.hex_alphabet { BASE32_HEX_VALUES } else { BASE32_VALUES }
+	var out = BytesBuilder()
+	var at = 0
+
+	while at + 8 <= count {
+		word := base32_block(values, data, at)?
+		if at == 0 { out = msrt_bytes_builder_with_capacity(decoded) }
+		at += 8
+		put_group(out, word >>> 8, 4)
+		out.append((word & 255).to_uint8() or 0)
+	}
+
+	base32_tail(out, values, data, at, count)?
+	return ok(out.build())
+}
+
+// The error for Base32 text that decodes past the budget; an `=` before the padding is
+// bad data whatever the budget.
+fn over_budget(data Bytes, count Int) Bytes! {
+	for i in 0..count {
+		if data.get(i) == 61 { return invalid_data() }
+	}
+	return limit_exceeded()
+}
+
+// Whether a last Base32 block of `tail` symbols holds whole bytes.
+fn is_block_tail(tail Int) Bool {
+	return tail == 0 or tail == 2 or tail == 4 or tail == 5 or tail == 7
+}
+
+// Checks the padding of Base32 text and returns the count of symbols before it. Padding
+// belongs only to padded text and completes its last block; a last block of 1, 3 or 6
+// symbols holds no bytes.
+fn base32_symbol_count(data Bytes, options Base32Options) Int! {
 	size := data.length()
 	var padding = 0
 	while padding < size and data.get(size - 1 - padding) == 61 { padding += 1 }
 
 	count := size - padding
-
-	// Padding belongs only to padded text and completes its last block; a last block of
-	// 1, 3 or 6 symbols holds no bytes.
 	tail := count % 8
-	tail_ok := tail == 0 or tail == 2 or tail == 4 or tail == 5 or tail == 7
-	if (
-		(padding > 0 and not options.padded) or (options.padded and size % 8 != 0)
-		or not tail_ok or (options.padded and padding != (8 - tail) % 8)
-	) {
-		return invalid_data()
+	if not is_block_tail(tail) { return invalid_data() }
+
+	if not options.padded {
+		if padding > 0 { return invalid_data() }
+		return ok(count)
 	}
 
-	decoded := count / 8 * 5 + tail * 5 / 8
+	if size % 8 != 0 or padding != (8 - tail) % 8 { return invalid_data() }
 
-	if decoded > budget(max_bytes) {
-		// An `=` before the padding is bad data whatever the budget.
-		for i in 0..count {
-			if data.get(i) == 61 { return invalid_data() }
-		}
-		return limit_exceeded()
-	}
+	return ok(count)
+}
 
-	values := if options.hex_alphabet { BASE32_HEX_VALUES } else { BASE32_VALUES }
-	var out = BytesBuilder()
-	var at = 0
+// Reads the eight symbols at `data[at]` as one 40-bit word.
+fn base32_block(values List[Int], data Bytes, at Int) Int! {
+	d0 := values[data.get(at).to_int()]
+	d1 := values[data.get(at + 1).to_int()]
+	d2 := values[data.get(at + 2).to_int()]
+	d3 := values[data.get(at + 3).to_int()]
+	d4 := values[data.get(at + 4).to_int()]
+	d5 := values[data.get(at + 5).to_int()]
+	d6 := values[data.get(at + 6).to_int()]
+	d7 := values[data.get(at + 7).to_int()]
+	if (d0 | d1 | (d2 | d3) | (d4 | d5 | (d6 | d7))) > 31 { return invalid_data() }
 
-	while at + 8 <= count {
-		d0 := values[data.get(at).to_int()]
-		d1 := values[data.get(at + 1).to_int()]
-		d2 := values[data.get(at + 2).to_int()]
-		d3 := values[data.get(at + 3).to_int()]
-		d4 := values[data.get(at + 4).to_int()]
-		d5 := values[data.get(at + 5).to_int()]
-		d6 := values[data.get(at + 6).to_int()]
-		d7 := values[data.get(at + 7).to_int()]
-		if ((d0 | d1 | (d2 | d3) | (d4 | d5 | (d6 | d7))) > 31) {
-			return invalid_data()
-		}
+	return ok(
+		masked(d0) * 34359738368 + masked(d1) * 1073741824 + masked(
+			d2
+		) * 33554432 + masked(d3) * 1048576 + masked(d4) * 32768 + masked(
+			d5
+		) * 1024 + masked(d6) * 32 + masked(d7)
+	)
+}
 
-		if at == 0 { out = msrt_bytes_builder_with_capacity(decoded) }
-
-		word := (
-			masked(d0) * 34359738368 + masked(d1) * 1073741824 + masked(d2) * 33554432
-			+ masked(d3) * 1048576 + masked(d4) * 32768 + masked(d5) * 1024
-			+ masked(d6) * 32 + masked(d7)
-		)
-		at += 8
-		for k in 0..5 {
-			out.append(((word >>> (32 - 8 * k)) & 255).to_uint8() or 0)
-		}
-	}
-
+// Decodes the symbols `data[at..count]` of a last short block; unused bits must be
+// zero.
+fn base32_tail(
+	var out BytesBuilder, values List[Int], data Bytes, at, count Int
+) Void! {
 	var accumulator = 0
 	var held = 0
 
@@ -328,8 +369,6 @@ export fn base32_decode(
 	}
 
 	if accumulator != 0 { return invalid_data() }
-
-	return ok(out.build())
 }
 
 fn b64_has_ws(data Bytes) Bool {
@@ -339,6 +378,23 @@ fn b64_has_ws(data Bytes) Bool {
 	}
 
 	return false
+}
+
+// Encodes the last one or two bytes at `data[i]`, with `=` padding when `padded`.
+fn base64_encode_tail(
+	var out BytesBuilder, symbols List[UInt8], data Bytes, i Int, padded Bool
+) Void {
+	rem := data.length() - i
+	if rem == 0 { return }
+
+	b0 := data.get(i).to_int()
+	b1 := if rem == 2 { data.get(i + 1).to_int() } else { 0 }
+	out.append(symbols[(b0 >>> 2) & 63])
+	out.append(symbols[(((b0 & 3) << 4) | ((b1 >>> 4) & 15)) & 63])
+	if rem == 2 { out.append(symbols[((b1 & 15) << 2) & 63]) }
+	if padded {
+		for pad in rem..3 { out.append(61) }
+	}
 }
 
 /*
@@ -351,36 +407,19 @@ export fn base64_decode(
 ) Bytes! {
 	if is_negative(max_bytes) { return invalid_input() }
 
-	room := budget(max_bytes)
 	raw := text.view_bytes()
-	n := raw.length()
-	var count = n
-	var decoded_len = 0
+	layout := base64_layout(raw, padded, budget(max_bytes))?
+	if layout.decoded == 0 { return ok(Bytes([])) }
 
-	if padded {
-		var padding = 0
-		while padding < n and raw.get(n - 1 - padding) == 61 { padding += 1 }
-		if padding > 2 or n % 4 != 0 { return invalid_data() }
+	table List[Int] := if url_safe { BASE64_URL_VALUES } else { BASE64_VALUES }
+	var out = msrt_bytes_builder_with_capacity(layout.decoded)
+	base64_blocks(out, table, raw, layout.count)?
+	base64_tail(out, table, raw, layout.count - layout.count % 4, layout.count % 4)?
+	return ok(out.build())
+}
 
-		decoded_len = (n / 4) * 3 - padding
-
-		if decoded_len > room {
-			if b64_has_ws(raw) { return invalid_data() }
-			return limit_exceeded()
-		}
-
-		count = n - padding
-	} else {
-		if n % 4 == 1 { return invalid_data() }
-
-		decoded_len = (n / 4) * 3 + ((n % 4) * 6) / 8
-		if decoded_len > room { return limit_exceeded() }
-	}
-
-	if decoded_len == 0 { return ok(Bytes([])) }
-
-	table := if url_safe { BASE64_URL_VALUES } else { BASE64_VALUES }
-	var out = msrt_bytes_builder_with_capacity(decoded_len)
+// Decodes the whole four-symbol blocks in `raw[0..count]`.
+fn base64_blocks(var out BytesBuilder, table List[Int], raw Bytes, count Int) Void! {
 	var i = 0
 
 	while i + 4 <= count {
@@ -396,26 +435,61 @@ export fn base64_decode(
 		out.append((g & 255).to_uint8() or 0)
 		i += 4
 	}
+}
 
-	rem := count - i
+// How much Base64 text holds: the count of symbols before the padding and the bytes
+// they decode to.
+type Base64Layout {
+	count, decoded Int
+}
 
-	if rem == 2 {
-		a := table[raw.get(i).to_int()]
-		b := table[raw.get(i + 1).to_int()]
-		if ((a | b) & 128) != 0 or (b & 15) != 0 { return invalid_data() }
+// Checks the padding of Base64 text against `padded` and the output budget `room`.
+fn base64_layout(raw Bytes, padded Bool, room Int) Base64Layout! {
+	n := raw.length()
 
-		out.append((((a & 63) << 2) | ((b & 63) >>> 4)).to_uint8() or 0)
-	} else if rem == 3 {
-		a := table[raw.get(i).to_int()]
-		b := table[raw.get(i + 1).to_int()]
-		c := table[raw.get(i + 2).to_int()]
-		if ((a | b | c) & 128) != 0 or (c & 3) != 0 { return invalid_data() }
+	if not padded {
+		if n % 4 == 1 { return invalid_data() }
 
-		out.append((((a & 63) << 2) | ((b & 63) >>> 4)).to_uint8() or 0)
-		out.append(((((b & 63) << 4) | ((c & 63) >>> 2)) & 255).to_uint8() or 0)
+		decoded := (n / 4) * 3 + ((n % 4) * 6) / 8
+		if decoded > room { return limit_exceeded() }
+
+		return ok(Base64Layout(count: n, decoded: decoded))
 	}
 
-	return ok(out.build())
+	var padding = 0
+	while padding < n and raw.get(n - 1 - padding) == 61 { padding += 1 }
+	if padding > 2 or n % 4 != 0 { return invalid_data() }
+
+	decoded := (n / 4) * 3 - padding
+
+	if decoded > room {
+		if b64_has_ws(raw) { return invalid_data() }
+		return limit_exceeded()
+	}
+
+	return ok(Base64Layout(count: n - padding, decoded: decoded))
+}
+
+// Whether the unused low bits of the last symbol of a short Base64 block are set.
+fn has_unused_bits(rem, b, c Int) Bool {
+	return if rem == 2 { (b & 15) != 0 } else { (c & 3) != 0 }
+}
+
+// Decodes the last two or three symbols at `raw[i]`; unused bits must be zero.
+fn base64_tail(var out BytesBuilder, table List[Int], raw Bytes, i, rem Int) Void! {
+	if rem < 2 { return ok() }
+
+	a := table[raw.get(i).to_int()]
+	b := table[raw.get(i + 1).to_int()]
+	c := if rem == 3 { table[raw.get(i + 2).to_int()] } else { 0 }
+	if ((a | b | c) & 128) != 0 or has_unused_bits(rem, b, c) {
+		return invalid_data()
+	}
+
+	out.append((((a & 63) << 2) | ((b & 63) >>> 4)).to_uint8() or 0)
+	if rem == 3 {
+		out.append(((((b & 63) << 4) | ((c & 63) >>> 2)) & 255).to_uint8() or 0)
+	}
 }
 
 // The budget as a count: no budget is the largest `Int`, and a negative budget stays
@@ -453,24 +527,7 @@ export fn base64_encode(data Bytes, url_safe Bool = false, padded Bool = true) S
 		i += 3
 	}
 
-	if rem == 1 {
-		b0 := data.get(i).to_int()
-		out.append(symbols[(b0 >>> 2) & 63])
-		out.append(symbols[((b0 & 3) << 4) & 63])
-
-		if padded {
-			out.append(61)
-			out.append(61)
-		}
-	} else if rem == 2 {
-		b0 := data.get(i).to_int()
-		b1 := data.get(i + 1).to_int()
-		out.append(symbols[(b0 >>> 2) & 63])
-		out.append(symbols[(((b0 & 3) << 4) | ((b1 >>> 4) & 15)) & 63])
-		out.append(symbols[((b1 & 15) << 2) & 63])
-		if padded { out.append(61) }
-	}
-
+	base64_encode_tail(out, symbols, data, i, padded)
 	return out.build().decode_utf8() or ""
 }
 
@@ -560,40 +617,19 @@ fn byte_of(n Int) UInt8 {
 export fn utf16_decode(data Bytes, little_endian Bool = true, max_bytes Int?) String! {
 	limit := budget(max_bytes)
 	if limit < 0 { return error(Error("invalid input", kind: "EINVAL")) }
+	if data.length() % 2 != 0 { return error(encoding_invalid_data()) }
 
-	total_bytes := data.length()
-	if total_bytes % 2 != 0 { return error(encoding_invalid_data()) }
-
-	unit_count := total_bytes / 2
+	unit_count := data.length() / 2
 	var out = BytesBuilder()
 	var reserved = false
 	var size = 0
 	var index = 0
 
 	while index < unit_count {
-		low := data.get(index * 2).to_int()
-		high := data.get(index * 2 + 1).to_int()
-		code := if little_endian { low + high * 256 } else { low * 256 + high }
-		var scalar = code
-		index += 1
-		if code >= 56320 and code < 57344 { return error(encoding_invalid_data()) }
-
-		if code >= 55296 and code < 56320 {
-			if index >= unit_count { return error(encoding_invalid_data()) }
-
-			nlow := data.get(index * 2).to_int()
-			nhigh := data.get(index * 2 + 1).to_int()
-			next := if little_endian { nlow + nhigh * 256 } else { nlow * 256 + nhigh }
-			if next < 56320 or next >= 57344 { return error(encoding_invalid_data()) }
-
-			scalar = 65536 + (code - 55296) * 1024 + (next - 56320)
-			index += 1
-		}
-
+		scalar := utf16_scalar(data, little_endian, index, unit_count)?
+		index += if scalar > 65535 { 2 } else { 1 }
 		size += utf8_length(scalar)
-		if size > limit {
-			return error(Error("limit exceeded", kind: "EOVERFLOW"))
-		}
+		if size > limit { return error(Error("limit exceeded", kind: "EOVERFLOW")) }
 
 		if not reserved {
 			out = msrt_bytes_builder_with_capacity(
@@ -606,6 +642,26 @@ export fn utf16_decode(data Bytes, little_endian Bool = true, max_bytes Int?) St
 	}
 
 	return ok(out.build().decode_utf8() or "")
+}
+
+// The 16-bit unit at `index`.
+fn utf16_unit(data Bytes, little_endian Bool, index Int) Int {
+	low := data.get(index * 2).to_int()
+	high := data.get(index * 2 + 1).to_int()
+	return if little_endian { low + high * 256 } else { low * 256 + high }
+}
+
+// The scalar that starts at unit `index`: one unit, or a high and a low surrogate.
+fn utf16_scalar(data Bytes, little_endian Bool, index, unit_count Int) Int! {
+	code := utf16_unit(data, little_endian, index)
+	if code >= 56320 and code < 57344 { return error(encoding_invalid_data()) }
+	if code < 55296 or code >= 56320 { return ok(code) }
+	if index + 1 >= unit_count { return error(encoding_invalid_data()) }
+
+	next := utf16_unit(data, little_endian, index + 1)
+	if next < 56320 or next >= 57344 { return error(encoding_invalid_data()) }
+
+	return ok(65536 + (code - 55296) * 1024 + (next - 56320))
 }
 
 // Checks eight bytes at a time for any high bit (0x80..0xFF).
@@ -703,133 +759,6 @@ fn limit_exceeded[T]() T! {
 	return error(Error("limit exceeded", kind: "EOVERFLOW"))
 }
 
-BASE32_SYMBOLS List[UInt8] := [
-	65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85,
-	86, 87, 88, 89, 90, 50, 51, 52, 53, 54, 55
-]
-BASE32_HEX_SYMBOLS List[UInt8] := [
-	48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75,
-	76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86
-]
-HEX_SYMBOLS List[UInt8] := [
-	48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102
-]
-BASE32_VALUES List[Int] := [
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 26,
-	27, 28, 29, 30, 31, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 1, 2, 3, 4, 5,
-	6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255
-]
-BASE32_HEX_VALUES List[Int] := [
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 1, 2, 3, 4,
-	5, 6, 7, 8, 9, 255, 255, 255, 255, 255, 255, 255, 10, 11, 12, 13, 14, 15, 16, 17,
-	18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255
-]
-HEX_VALUES List[Int] := [
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 1, 2, 3, 4,
-	5, 6, 7, 8, 9, 255, 255, 255, 255, 255, 255, 255, 10, 11, 12, 13, 14, 15, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 10, 11, 12, 13, 14, 15, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255
-]
-ASCII85_VALUES List[Int] := [
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0,
-	1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-	24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44,
-	45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65,
-	66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255
-]
-
 fn encoding_invalid_data() Error {
 	return Error("invalid data", kind: "EBADMSG")
 }
-
-BASE64_SYMBOLS List[UInt8] := [
-	65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85,
-	86, 87, 88, 89, 90, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109,
-	110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 48, 49, 50, 51, 52,
-	53, 54, 55, 56, 57, 43, 47
-]
-BASE64_URL_SYMBOLS List[UInt8] := [
-	65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85,
-	86, 87, 88, 89, 90, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109,
-	110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 48, 49, 50, 51, 52,
-	53, 54, 55, 56, 57, 45, 95
-]
-BASE64_VALUES List[Int] := [
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 62, 255, 255, 255, 63, 52, 53, 54, 55,
-	56, 57, 58, 59, 60, 61, 255, 255, 255, 255, 255, 255, 255, 0, 1, 2, 3, 4, 5, 6, 7,
-	8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 255, 255, 255,
-	255, 255, 255, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42,
-	43, 44, 45, 46, 47, 48, 49, 50, 51, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255
-]
-BASE64_URL_VALUES List[Int] := [
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 62, 255, 255, 52, 53, 54, 55,
-	56, 57, 58, 59, 60, 61, 255, 255, 255, 255, 255, 255, 255, 0, 1, 2, 3, 4, 5, 6, 7,
-	8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 255, 255, 255,
-	255, 63, 255, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42,
-	43, 44, 45, 46, 47, 48, 49, 50, 51, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-	255, 255, 255, 255, 255
-]
