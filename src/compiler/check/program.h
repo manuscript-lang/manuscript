@@ -199,9 +199,9 @@ typedef struct MsCheckProgram {
   MsNameIndex spare_names; /* owned: an all-zero name index for the next scope stack (ms_name_index_take) */
   MsNameIndex case_names; /* owned: per name, 1 when an enum of the first `case_names_modules` modules has that case */
   size_t case_names_modules;
-  /* owned by ms_own_check while it runs, else NULL: ms_own_look_record's answers by type, `stamp` 1 once known.
-   * Declarations are final by then and type rows never change, so an answer holds for the whole ownership check. */
-  MsHeldList *look_records;
+  /* owned by ms_own_check while it runs, else NULL: answers the ownership check asks again and again (own.c). The
+   * declarations are final by then and type rows never change, so an answer holds for the whole check. */
+  struct MsOwnMemo *own_memo;
 } MsCheckProgram;
 
 /* The program's spare all-zero index, or an empty one while it is in use (nested walks). */
