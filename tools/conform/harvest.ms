@@ -39,9 +39,9 @@ SKIP_DIRS List[String] := [
 
 // What can be fixtured: a single source, or a project directory (has `ms.toml`).
 type Candidate {
-	// Where it came from, recorded in the place header.
+	// Where it came from, recorded in the fixture header.
 	origin String
-	// Directory (`snippets`, `e2e`, ...) and slug that make the place id.
+	// Directory (`snippets`, `e2e`, ...) and slug that make the fixture id.
 	category, slug String
 	is_project Bool
 	text, dir String
@@ -91,7 +91,7 @@ fn category_of(relative String) List[String] {
 }
 
 // The directory of `tests/` that a harvested category lands in;
-// `tools/conform.ms retag` and a later regrouping move a place to its feature.
+// `tools/conform.ms retag` and a later regrouping move a fixture to its feature.
 fn placed(category String) String {
 	if category == "e2e/stdlib" { return "lang/stdlib" }
 	if category == "e2e/projects" { return "lang/projects" }
@@ -100,7 +100,7 @@ fn placed(category String) String {
 	return f"lang/{category.replace("/", "-")}"
 }
 
-// Whether `path` is inside the place directories of `tests/`.
+// Whether `path` is inside the fixture directories of `tests/`.
 fn in_corpus(path String) Bool {
 	return (
 		path.starts_with("tests/lang/")
@@ -362,7 +362,7 @@ fn strip_headers(source String) String {
 	return lines.drop(skipped_lines).join("\n")
 }
 
-// Where one place is written and what it is made from.
+// Where one fixture is written and what it is made from.
 type Place {
 	corpus, id, origin String
 }
@@ -376,7 +376,7 @@ fn write_source(place Place, phase, body String, extra List[String]) Bool {
 	return write_file(path, text, replace: true).wait().is_ok()
 }
 
-// The phase a place runs in: tests, then a program with `main`, else just checked.
+// The phase a fixture runs in: tests, then a program with `main`, else just checked.
 fn run_phase(text String) String {
 	if has_test_blocks(text) { return "test" }
 	if not hostile(text) and has_main(text) { return "run" }
