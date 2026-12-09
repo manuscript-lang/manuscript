@@ -197,7 +197,7 @@ project_lines  = 50000
 file_lines     = 600
 function_lines = 60
 parameters     = 5
-nesting_depth  = 4
+nesting_depth  = 3
 cyclomatic     = 10
 cognitive      = 15
 ```

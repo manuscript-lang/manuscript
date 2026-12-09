@@ -35,7 +35,7 @@ project_lines = 50000
 file_lines = 600
 function_lines = 60
 parameters = 5
-nesting_depth = 4
+nesting_depth = 3
 cyclomatic = 10
 cognitive = 15
 ```
@@ -59,7 +59,7 @@ One site is allowed with a mandatory reason, on the line above: `// ms: allow MS
 | MSL154 | project lines (checked `.ms` modules; lines of code) | 50,000 |
 | MSL138 | function lines of code (signature to closing brace) | 60 |
 | MSL139 | parameters | 5 |
-| MSL140 | nesting depth of blocks, loops, matches | 4 |
+| MSL140 | nesting depth of blocks, loops, matches | 3 |
 | MSL141 | cyclomatic: 1 + `if`, `else if`, `for`, `while`, match arm, `and`, `or`, `?` | 10 |
 | MSL142 | cognitive: each branch +1, plus its nesting depth; `else` +1; a sequence of the same `and`/`or` counts once | 15 |
 

@@ -8,7 +8,7 @@ const MsLintLimitInfo MS_LINT_LIMITS[MS_LIMIT_COUNT] = {
     [MS_LIMIT_FILE_LINES] = {"file_lines", 600},
     [MS_LIMIT_FUNCTION_LINES] = {"function_lines", 60},
     [MS_LIMIT_PARAMETERS] = {"parameters", 5},
-    [MS_LIMIT_NESTING_DEPTH] = {"nesting_depth", 4},
+    [MS_LIMIT_NESTING_DEPTH] = {"nesting_depth", 3},
     [MS_LIMIT_CYCLOMATIC] = {"cyclomatic", 10},
     [MS_LIMIT_COGNITIVE] = {"cognitive", 15},
 };
