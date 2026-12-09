@@ -489,6 +489,14 @@ MirCAbi mir_c_abi_host(void) {
 #endif
 }
 
+bool mir_c_abi_variadic_floats_in_ints(void) {
+#if defined(_WIN32)
+  return true;
+#else
+  return false;
+#endif
+}
+
 bool mir_is_c_struct(const MirModule *module, MirTy ty) {
   const MirTyData *data = mir_ty_data(module, ty);
   return data->kind == MK_TYPE && module->type_defs.ptr[data->id].c_struct;

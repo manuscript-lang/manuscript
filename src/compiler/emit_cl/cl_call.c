@@ -208,7 +208,7 @@ static bool call_variadic(ClCx *cx, const MirInst *inst, const MirExtern *def) {
       args[count++] = cl_cast(f, leaf == MIR_LEAF_N32 ? CL_SEXTEND : CL_UEXTEND, CL_I64, clx_c_scalar_arg(cx, leaf, value));
       ints++;
     } else if (leaf == MIR_LEAF_F64 || (leaf == MIR_LEAF_F32 && arg >= def->nfixed)) {
-      if (arg >= def->nfixed && abi == MIR_CABI_WIN64) {
+      if (arg >= def->nfixed && mir_c_abi_variadic_floats_in_ints()) {
         cl_sig_param(cl, sig, CL_I64, CL_EXT_NONE);
         args[count++] = cl_cast(f, CL_BITCAST, CL_I64, value);
         ints++;

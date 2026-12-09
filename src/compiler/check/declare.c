@@ -114,7 +114,7 @@ void ms_check_appendf_va(const MsCheckProgram *program, MsStrBuild *out, MsCheck
     switch (*p) {
     case '%': ms_strbuild_append_byte(out, '%'); break;
     case 's': { const char *t = va_arg(*ap, const char *); if (t != NULL) ms_strbuild_append_text(out, t); break; }
-    case 'S': ms_strbuild_append(out, va_arg(*ap, MsSpan)); break;
+    case 'S': ms_strbuild_append(out, *va_arg(*ap, const MsSpan *)); break;
     case 'N': ms_strbuild_append(out, ms_names_span(program->names, va_arg(*ap, MsName))); break;
     case 'T': ms_ty_show(out, program->names, &program->types, va_arg(*ap, MsTy)); break;
     case 'u': ms_strbuild_append_u64(out, va_arg(*ap, unsigned)); break;
@@ -126,11 +126,11 @@ void ms_check_appendf_va(const MsCheckProgram *program, MsStrBuild *out, MsCheck
   }
 }
 
-void ms_check_appendf(const MsCheckProgram *program, MsStrBuild *out, const char *fmt, ...) {
+void ms_check_appendf_(const MsCheckProgram *program, MsStrBuild *out, const char *fmt, ...) {
   va_list ap; va_start(ap, fmt); ms_check_appendf_va(program, out, NULL, fmt, &ap); va_end(ap);
 }
 
-void ms_check_reportf(MsCheckProgram *program, uint32_t module, MsPos pos, MsCheckPhase phase, const char *fmt, ...) {
+void ms_check_reportf_(MsCheckProgram *program, uint32_t module, MsPos pos, MsCheckPhase phase, const char *fmt, ...) {
   MsStrBuild text = ms_strbuild_new();
   va_list ap; va_start(ap, fmt); ms_check_appendf_va(program, &text, NULL, fmt, &ap); va_end(ap);
   ms_check_report(program, module, pos, phase, ms_strbuild_finish(&text));
