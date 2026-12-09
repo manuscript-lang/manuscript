@@ -6,6 +6,8 @@ import (
 	Curve, HashAlgorithm from "@std/crypto/crypto.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	to_cint, to_csize from "@std/internal/c_int.ms",
+	auth_failed, invalid_input, unsupported from "@std/internal/errors.ms",
 )
 
 export extern type EvpMd
@@ -214,28 +216,8 @@ EVP_CTRL_AEAD_SET_TAG := 17
 EVP_PKEY_ED25519 := 1087
 AES_CHUNK_MAX := 1048576
 
-fn to_csize(n Int) CSize {
-	return (if n > 0 { n } else { 0 }).to_uint64() or 0
-}
-
-fn to_cint(n Int) CInt {
-	return n.to_int32() or 0
-}
-
-export fn crypto_invalid_input() Error {
-	return Error("invalid input", kind: "EINVAL")
-}
-
-export fn crypto_unsupported() Error {
-	return Error("operation not supported", kind: "ENOTSUP")
-}
-
 export fn crypto_failed() Error {
 	return Error("failed", kind: "EIO")
-}
-
-export fn crypto_auth_failed() Error {
-	return Error("authentication failed", kind: "EAUTH")
 }
 
 export fn alg_index(alg HashAlgorithm) Int {
@@ -321,7 +303,7 @@ export fn sha1_digest(data Bytes) Bytes {
 export fn crypto_hmac(alg HashAlgorithm, key, data Bytes) Bytes! {
 	idx := alg_index(alg)
 	name := md_name_cstr(idx)
-	if md_of(idx) == null or name == null { return error(crypto_unsupported()) }
+	if md_of(idx) == null or name == null { return error(unsupported()) }
 
 	buf := malloc(to_csize(EVP_MAX_MD_SIZE))
 	if buf == null { return error(crypto_failed()) }
@@ -349,9 +331,9 @@ export fn crypto_derive_key(
 	alg HashAlgorithm, password, salt Bytes, iterations, length Int
 ) Bytes! {
 	md := md_of(alg_index(alg))
-	if md == null { return error(crypto_unsupported()) }
+	if md == null { return error(unsupported()) }
 	if (iterations <= 0 or iterations > 2147483647 or length <= 0 or length > 1048576) {
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	buf := malloc(to_csize(length))
@@ -379,10 +361,10 @@ export fn crypto_hkdf(alg HashAlgorithm, secret, salt, info Bytes, length Int) B
 	idx := alg_index(alg)
 	md := md_of(idx)
 	name := md_name_cstr(idx)
-	if md == null or name == null { return error(crypto_unsupported()) }
+	if md == null or name == null { return error(unsupported()) }
 
 	size := EVP_MD_get_size(md).to_int()
-	if length <= 0 or length > 255 * size { return error(crypto_invalid_input()) }
+	if length <= 0 or length > 255 * size { return error(invalid_input()) }
 
 	prk_raw := calloc(to_csize(EVP_MAX_MD_SIZE), to_csize(1))
 	block_raw := calloc(to_csize(EVP_MAX_MD_SIZE), to_csize(1))
@@ -650,7 +632,7 @@ fn aes_cbc_cipher(key_len Int) Ptr[EvpCipher]? {
 export fn crypto_seal(key, nonce, data, aad Bytes) Bytes! {
 	data_len := data.length()
 	if (not aes_key_ok(key) or nonce.length() != 12 or data_len > 68719476704) {
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	alloc_len := if data_len > 0 { data_len } else { 1 }
@@ -663,7 +645,7 @@ export fn crypto_seal(key, nonce, data, aad Bytes) Bytes! {
 		EVP_CIPHER_CTX_free(ctx)
 		if buf != null { free(buf) }
 		if tail_buf != null { free(tail_buf) }
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	u8 Ptr[UInt8] := buf
@@ -703,7 +685,7 @@ export fn crypto_seal(key, nonce, data, aad Bytes) Bytes! {
 	if not is_ok {
 		free(buf)
 		free(tail_buf)
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	var out = BytesBuilder()
@@ -718,9 +700,9 @@ export fn crypto_seal(key, nonce, data, aad Bytes) Bytes! {
 
 export fn crypto_open(key, nonce, data, aad Bytes) Bytes! {
 	if not aes_key_ok(key) or nonce.length() != 12 {
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
-	if data.length() < 16 { return error(crypto_auth_failed()) }
+	if data.length() < 16 { return error(auth_failed()) }
 
 	len := data.length() - 16
 	alloc_len := if len > 0 { len } else { 1 }
@@ -733,7 +715,7 @@ export fn crypto_open(key, nonce, data, aad Bytes) Bytes! {
 		EVP_CIPHER_CTX_free(ctx)
 		if buf != null { free(buf) }
 		if tag_buf != null { free(tag_buf) }
-		return error(crypto_auth_failed())
+		return error(auth_failed())
 	}
 
 	void memcpy(tag_buf, bytes_ptr(data.view(len, len + 16)), 16)
@@ -778,7 +760,7 @@ export fn crypto_open(key, nonce, data, aad Bytes) Bytes! {
 	if not is_ok {
 		OPENSSL_cleanse(buf, to_csize(alloc_len))
 		free(buf)
-		return error(crypto_auth_failed())
+		return error(auth_failed())
 	}
 
 	if len == 0 {
@@ -793,7 +775,7 @@ export fn crypto_open(key, nonce, data, aad Bytes) Bytes! {
 }
 
 export fn crypto_aes_ctr(key, iv, data Bytes) Bytes! {
-	if not aes_key_ok(key) or iv.length() != 16 { return error(crypto_invalid_input()) }
+	if not aes_key_ok(key) or iv.length() != 16 { return error(invalid_input()) }
 	if data.is_empty() { return ok(Bytes([])) }
 
 	data_len := data.length()
@@ -864,7 +846,7 @@ export fn crypto_aes_ctr(key, iv, data Bytes) Bytes! {
 }
 
 export fn crypto_aes_cbc_encrypt(key, iv, data Bytes) Bytes! {
-	if not aes_key_ok(key) or iv.length() != 16 { return error(crypto_invalid_input()) }
+	if not aes_key_ok(key) or iv.length() != 16 { return error(invalid_input()) }
 
 	data_len := data.length()
 	chunk_cap := if data_len > AES_CHUNK_MAX { AES_CHUNK_MAX } else { if data_len > 0 { data_len } else { 16 } }
@@ -922,7 +904,7 @@ export fn crypto_aes_cbc_encrypt(key, iv, data Bytes) Bytes! {
 export fn crypto_aes_cbc_decrypt(key, iv, data Bytes) Bytes! {
 	data_len := data.length()
 	if (not aes_key_ok(key) or iv.length() != 16 or data_len == 0 or data_len % 16 != 0) {
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	cipher := aes_cbc_cipher(key.length())
@@ -980,7 +962,7 @@ export fn crypto_aes_cbc_decrypt(key, iv, data Bytes) Bytes! {
 	if not is_ok { return error(crypto_failed()) }
 
 	plain := out.build()
-	if plain.length() != data_len { return error(crypto_auth_failed()) }
+	if plain.length() != data_len { return error(auth_failed()) }
 
 	pad := plain.get(data_len - 1).to_int()
 	var good = pad != 0 and pad <= 16 and pad <= data_len
@@ -991,19 +973,19 @@ export fn crypto_aes_cbc_decrypt(key, iv, data Bytes) Bytes! {
 		i += 1
 	}
 
-	if not good { return error(crypto_auth_failed()) }
+	if not good { return error(auth_failed()) }
 
 	len := data_len - pad
 	if len == 0 { return ok(Bytes([])) }
 	if sliced := plain.slice(0, len) { return ok(sliced) }
 
-	return error(crypto_auth_failed())
+	return error(auth_failed())
 }
 
 // ---- Ed25519 ----
 
 export fn crypto_sign(seed, data Bytes) Bytes! {
-	if seed.length() != 32 { return error(crypto_invalid_input()) }
+	if seed.length() != 32 { return error(invalid_input()) }
 
 	key := EVP_PKEY_new_raw_private_key(
 		to_cint(EVP_PKEY_ED25519), null, bytes_ptr(seed), 32
@@ -1015,7 +997,7 @@ export fn crypto_sign(seed, data Bytes) Bytes! {
 		EVP_MD_CTX_free(ctx)
 		EVP_PKEY_free(key)
 		if sig_buf != null { free(sig_buf) }
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	var n CSize = 64
@@ -1030,7 +1012,7 @@ export fn crypto_sign(seed, data Bytes) Bytes! {
 
 	if not is_ok {
 		free(sig_buf)
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	u8 Ptr[UInt8] := sig_buf
@@ -1040,7 +1022,7 @@ export fn crypto_sign(seed, data Bytes) Bytes! {
 }
 
 export fn crypto_public_key(seed Bytes) Bytes! {
-	if seed.length() != 32 { return error(crypto_invalid_input()) }
+	if seed.length() != 32 { return error(invalid_input()) }
 
 	key := EVP_PKEY_new_raw_private_key(
 		to_cint(EVP_PKEY_ED25519), null, bytes_ptr(seed), 32
@@ -1050,7 +1032,7 @@ export fn crypto_public_key(seed Bytes) Bytes! {
 	if key == null or pub_buf == null {
 		EVP_PKEY_free(key)
 		if pub_buf != null { free(pub_buf) }
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	var n CSize = 32
@@ -1059,7 +1041,7 @@ export fn crypto_public_key(seed Bytes) Bytes! {
 
 	if not is_ok {
 		free(pub_buf)
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	u8 Ptr[UInt8] := pub_buf

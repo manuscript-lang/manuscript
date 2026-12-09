@@ -3,6 +3,8 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	ReadStream from "@std/io/io.ms",
+
+	limit_exceeded from "@std/internal/errors.ms",
 )
 
 // Steps for streams. Each takes its input first, so a pipeline can be written with
@@ -28,7 +30,7 @@ type Lines {
 fn Lines.check(size Int) Void! {
 	limit := self.max_bytes
 	if limit != null {
-		if size > limit { return error(Error("limit exceeded", kind: "EOVERFLOW")) }
+		if size > limit { return error(limit_exceeded()) }
 	}
 }
 

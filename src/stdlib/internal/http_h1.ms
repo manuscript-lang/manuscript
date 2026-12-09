@@ -1,6 +1,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
+	to_u8 from "@std/internal/c_int.ms",
 	CANON_LOWER,
 	CANON_UPPER,
 	HeaderStore,
@@ -91,10 +92,6 @@ export fn h1_ensure_ints(var buf List[Int], need Int) Void {
 		buf.append(0)
 		i += 1
 	}
-}
-
-fn to_u8(v Int) UInt8 {
-	return v.to_uint8() or 0
 }
 
 fn u8(hold b Bytes, i Int) Int {

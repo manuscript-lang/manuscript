@@ -99,3 +99,9 @@ Apply when: tuning request parsing. Cut cost around llhttp (field collection, he
 Verified (2026-11-29): the web benchmark load sends only `Host`, which hid that header handling grew with every field. With eight browser fields, a `/health` request cost 28.0k instructions against 9.3k with `Host` alone; storing each header set as one text buffer plus slice arrays (`http_headers.c`) cut it to 16.8k.
 
 Apply when: measuring a server change. Run callgrind with a browser-like head as well as the bare one.
+
+## One set of header helpers
+
+Verified (2026-12-09): the HTTP client and the websocket handshake carried their own token checks, case folding, canonical names, status text, date and URL parsing. They now call `internal/http_headers.ms` (`header_eq_ci`, `header_valid_name`, `header_valid_text`, `header_canonical_name`), `http_h1.ms` (`h1_status_text`, `h1_format_date`) and `http_url.ms` (`http_url_parse`, `http_url_part`). `header_eq_ci_range` keeps its `CANON_LOWER` table: a branchy ASCII lowercase compare was about 35% slower in Release.
+
+Apply when: adding HTTP or websocket code. Import these helpers instead of writing another byte loop.

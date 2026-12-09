@@ -6,6 +6,7 @@ import (
 	adopt from "@std/concurrency/promise.ms",
 	Duration, monotonic from "@std/time.ms",
 
+	resource_closed from "@std/internal/errors.ms",
 	msstd_io_redirect_null, msstd_io_stdout_status from "@std/internal/io.ms",
 	msrt_fd_close,
 	msrt_fd_prep,
@@ -172,7 +173,7 @@ type ClosedSink[T] {
 }
 
 fn var ClosedSink[T].write(move value T) Void! {
-	return error(Error("resource is closed", kind: "EBADF"))
+	return error(resource_closed())
 }
 
 fn var ClosedSink[T].flush() Void! {

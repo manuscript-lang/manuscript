@@ -10,8 +10,15 @@ import (
 	Duration, nanoseconds from "@std/time.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	to_cint, to_csize from "@std/internal/c_int.ms",
 	zlib_ws_deflate, zlib_ws_inflate from "@std/internal/compress.ms",
+	invalid_data,
+	invalid_input,
+	limit_exceeded,
+	resource_closed,
+	timed_out from "@std/internal/errors.ms",
 	ms_serve_int_to_ptr from "@std/internal/http.ms",
+	header_valid_name from "@std/internal/http_headers.ms",
 	serve_addr_to_int,
 	serve_exchange_hijack,
 	serve_exchange_hijacked,
@@ -38,8 +45,7 @@ import (
 	ws_handshake_headers_valid,
 	ws_parse_response_head,
 	ws_parse_url,
-	ws_rejected_response,
-	ws_valid_token from "@std/internal/ws_handshake.ms",
+	ws_rejected_response from "@std/internal/ws_handshake.ms",
 )
 
 WS_OP_CONT := 0
@@ -615,15 +621,6 @@ fn var WsDecoder.poll() WsPollResult {
 	}
 }
 
-fn to_cint(value Int) CInt {
-	return value.to_int32() or 0
-}
-
-fn to_csize(value Int) CSize {
-	positive := if value > 0 { value } else { 0 }
-	return positive.to_uint64() or 0
-}
-
 fn lock_of(shared Ptr[WsShared]) Ptr[Void]? {
 	return shared.read().lock
 }
@@ -688,12 +685,12 @@ fn err_str_from_c(ptr Ptr[UInt8]?, len Int) String {
 }
 
 fn error_from_kind(kind Int, msg String) Error {
-	if kind == STATUS_EBADF { return Error("resource is closed", kind: "EBADF") }
-	if kind == STATUS_EINVAL { return Error("invalid input", kind: "EINVAL") }
-	if kind == STATUS_EOVERFLOW { return Error("limit exceeded", kind: "EOVERFLOW") }
-	if kind == STATUS_EBADMSG { return Error("invalid data", kind: "EBADMSG") }
+	if kind == STATUS_EBADF { return resource_closed() }
+	if kind == STATUS_EINVAL { return invalid_input() }
+	if kind == STATUS_EOVERFLOW { return limit_exceeded() }
+	if kind == STATUS_EBADMSG { return invalid_data() }
 	if kind == STATUS_ETIMEDOUT {
-		return Error("operation timed out", kind: "ETIMEDOUT")
+		return timed_out()
 	}
 
 	return Error(if msg.is_empty() { "failed" } else { msg.clone() }, kind: "EIO")
@@ -980,12 +977,12 @@ fn ws_encode_message(opcode Int, payload Bytes, masked, compress Bool) Bytes? {
 
 fn map_write_error(err Error, on_timeout String) Error {
 	kind := err.kind.clone() or ""
-	if kind == "EBADF" { return Error("resource is closed", kind: "EBADF") }
-	if kind == "EINVAL" { return Error("invalid input", kind: "EINVAL") }
+	if kind == "EBADF" { return resource_closed() }
+	if kind == "EINVAL" { return invalid_input() }
 
 	if kind == "ETIMEDOUT" {
 		if not on_timeout.is_empty() { return Error(on_timeout.clone(), kind: "EIO") }
-		return Error("operation timed out", kind: "ETIMEDOUT")
+		return timed_out()
 	}
 
 	if kind == "EIO" { return Error(err.message.clone(), kind: "EIO") }
@@ -1083,7 +1080,7 @@ fn ws_session_write(
 
 	if lock == null {
 		free_node(node)
-		return error(Error("resource is closed", kind: "EBADF"))
+		return error(resource_closed())
 	}
 
 	ms_http_mutex_lock(lock)
@@ -1194,7 +1191,7 @@ fn ws_session_control(
 	timeout_ns Int, on_timeout String
 ) Void! {
 	frame := ws_encode_control(opcode, payload, client)
-	if frame == null { return error(Error("invalid input", kind: "EINVAL")) }
+	if frame == null { return error(invalid_input()) }
 
 	ws_session_write(sh, conn, frame, timeout_ns, on_timeout)?
 	if opcode == WS_OP_CLOSE { ws_mark_close_sent(sh) }
@@ -1253,13 +1250,13 @@ export fn ws_session_share(native NativeWebSocket) NativeWebSocket {
 export fn ws_session_send(native NativeWebSocket, data Bytes, text Bool) Void! {
 	sh := native.shared
 	if sh == null or ws_session_ended(sh, native.conn) {
-		return error(Error("resource is closed", kind: "EBADF"))
+		return error(resource_closed())
 	}
 	if native.has_limit and data.length() > native.max_message_bytes {
-		return error(Error("limit exceeded", kind: "EOVERFLOW"))
+		return error(limit_exceeded())
 	}
 	if text and not is_valid(data) {
-		return error(Error("invalid data", kind: "EBADMSG"))
+		return error(invalid_data())
 	}
 
 	wire := ws_encode_message(
@@ -1276,7 +1273,7 @@ export fn ws_session_send(native NativeWebSocket, data Bytes, text Bool) Void! {
 export fn ws_session_ping(native NativeWebSocket, data Bytes) Void! {
 	sh := native.shared
 	if sh == null or ws_session_ended(sh, native.conn) {
-		return error(Error("resource is closed", kind: "EBADF"))
+		return error(resource_closed())
 	}
 
 	return ws_session_control(
@@ -1288,7 +1285,7 @@ export fn ws_session_ping(native NativeWebSocket, data Bytes) Void! {
 fn finish_receive(sh Ptr[WsShared], conn NativeConnection, move cause Error) Error {
 	local := sh.read().closed != 0 or msstd_net_connection_is_closed(conn)
 	ws_session_fail(sh, conn)
-	if local { return Error("resource is closed", kind: "EBADF") }
+	if local { return resource_closed() }
 
 	return cause
 }
@@ -1333,14 +1330,14 @@ fn handle_decode_error(
 				WS_CONTROL_WRITE_NS
 			)
 		}
-		if not derr.body { cause = Error("limit exceeded", kind: "EOVERFLOW") }
+		if not derr.body { cause = limit_exceeded() }
 	} else if derr.kind == DEC_ERR_INVALID_PAYLOAD {
 		ws_send_close(
 			sh, conn, client, WS_CLOSE_INVALID_PAYLOAD, Bytes([]), WS_CONTROL_WRITE_NS
 		)
-		cause = Error("invalid data", kind: "EBADMSG")
+		cause = invalid_data()
 	} else if derr.kind == DEC_ERR_OVERFLOW {
-		cause = Error("limit exceeded", kind: "EOVERFLOW")
+		cause = limit_exceeded()
 	}
 
 	return finish_receive(sh, conn, cause)
@@ -1351,11 +1348,11 @@ export fn ws_session_receive(
 ) RawWebSocketMessage?! {
 	sh := native.shared
 	if sh == null or ws_session_ended(sh, native.conn) {
-		return error(Error("resource is closed", kind: "EBADF"))
+		return error(resource_closed())
 	}
 
 	lock := lock_of(sh)
-	if lock == null { return error(Error("resource is closed", kind: "EBADF")) }
+	if lock == null { return error(resource_closed()) }
 
 	ms_http_mutex_lock(lock)
 
@@ -1382,9 +1379,7 @@ export fn ws_session_receive(
 				cause := got.err()
 				ek := cause.kind.clone() or ""
 				if ek == "EBADF" {
-					return error(finish_receive(
-						sh, native.conn, Error("resource is closed", kind: "EBADF")
-					))
+					return error(finish_receive(sh, native.conn, resource_closed()))
 				}
 
 				if ek == "EIO" {
@@ -1449,7 +1444,7 @@ export fn ws_session_receive(
 					WS_CLOSE_WRITE_NS
 				)
 				msstd_net_connection_close(native.conn)
-				return error(Error("invalid data", kind: "EBADMSG"))
+				return error(invalid_data())
 			}
 
 			return ok(RawWebSocketMessage(data: ev.data.clone(), text: ev.text))
@@ -1524,22 +1519,22 @@ export fn ws_dial(
 	tls TlsOptions, compression Bool, max_message_bytes, timeout_ns Int?
 ) NativeWebSocket! {
 	if max_message_bytes != null and max_message_bytes <= 0 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 	if timeout_ns != null and timeout_ns < 0 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	parsed := ws_parse_url(url)
-	if parsed == null { return error(Error("invalid input", kind: "EINVAL")) }
+	if parsed == null { return error(invalid_input()) }
 
 	for proto in subprotocols {
-		if not ws_valid_token(proto.view_bytes()) {
-			return error(Error("invalid input", kind: "EINVAL"))
+		if not header_valid_name(proto.view_bytes()) {
+			return error(invalid_input())
 		}
 	}
 	if not ws_handshake_headers_valid(headers) {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	has_timeout := timeout_ns != null
@@ -1638,15 +1633,15 @@ export fn ws_server_upgrade(
 	max_message_bytes Int?, ws_ref WsExchangeRef
 ) NativeWebSocket! {
 	if max_message_bytes != null and max_message_bytes <= 0 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	flags := serve_exchange_upgrade_flags(exchange_addr)
-	if flags % 2 == 0 { return error(Error("invalid input", kind: "EINVAL")) }
+	if flags % 2 == 0 { return error(invalid_input()) }
 
 	for proto in subprotocols {
-		if not ws_valid_token(proto.view_bytes()) {
-			return error(Error("invalid input", kind: "EINVAL"))
+		if not header_valid_name(proto.view_bytes()) {
+			return error(invalid_input())
 		}
 	}
 

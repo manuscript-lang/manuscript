@@ -18,27 +18,15 @@ import (
 	zip_open,
 	zip_pack,
 	zip_read from "@std/internal/archive_zip.ms",
+	invalid_data,
+	invalid_input,
+	limit_exceeded,
+	unsupported from "@std/internal/errors.ms",
 )
 
 ARCHIVE_TAR := 0
 ARCHIVE_ZIP := 1
 I64_MAX := 9223372036854775807
-
-fn invalid_input() Error {
-	return Error("invalid input", kind: "EINVAL")
-}
-
-fn limit_exceeded() Error {
-	return Error("limit exceeded", kind: "EOVERFLOW")
-}
-
-fn invalid_data() Error {
-	return Error("invalid data", kind: "EBADMSG")
-}
-
-fn unsupported() Error {
-	return Error("operation not supported", kind: "ENOTSUP")
-}
 
 fn has_bad_path_bytes(raw Bytes) Bool {
 	for i in 0..raw.length() {

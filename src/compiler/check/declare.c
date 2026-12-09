@@ -52,11 +52,37 @@ MsSymbolId ms_check_decl_symbol(MsCheckProgram *program, uint32_t module, uint32
 
 static void free_facts(MsFacts *facts) {
   ms_call_list_free(&facts->calls);
+  ms_free(facts->call_at);
   ms_conversion_list_free(&facts->conversions);
   ms_closer_list_free(&facts->closers);
 }
 
+MsNameIndex ms_name_index_take(MsCheckProgram *program) {
+  const MsNameIndex index = program->spare_names;
+  program->spare_names = (MsNameIndex){0};
+  return index;
+}
+
+void ms_name_index_give(MsCheckProgram *program, MsNameIndex *index) {
+  if (program->spare_names.at == NULL) program->spare_names = *index;
+  else ms_free(index->at);
+  *index = (MsNameIndex){0};
+}
+
+uint32_t *ms_name_index_slot(MsNameIndex *index, MsName name) {
+  if (name >= index->len) {
+    size_t grown = index->len == 0 ? 64 : index->len;
+    while (grown <= name) grown *= 2;
+    index->at = ms_realloc(index->at, grown * sizeof *index->at);
+    __builtin_memset(index->at + index->len, 0, (grown - index->len) * sizeof *index->at);
+    index->len = grown;
+  }
+  return &index->at[name];
+}
+
 void ms_check_program_free(MsCheckProgram *program) {
+  ms_free(program->spare_names.at);
+  ms_free(program->case_names.at);
   for (size_t i = 0; i < program->modules.len; i++) {
     ms_scope_free(&program->modules.ptr[i].scope);
     ms_scope_free(&program->modules.ptr[i].imports);
@@ -84,6 +110,7 @@ void ms_check_program_free(MsCheckProgram *program) {
   ms_check_lazy_std_free(program);
   ms_methods_free(&program->methods);
   ms_method_key_list_free(&program->method_index.by_name);
+  ms_method_key_list_free(&program->method_index.by_head);
   ms_method_key_list_free(&program->method_index.by_decl);
   ms_property_memo_free(&program->properties);
   ms_free(program->decl_symbols);

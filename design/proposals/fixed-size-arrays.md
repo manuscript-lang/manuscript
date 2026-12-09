@@ -2,7 +2,7 @@
 
 * Status: **Proposed** (2026-12-08, checked against `7c750833`). Skeptical review 1 rejected the "list with fixed length" form (no `N` parameter, two layouts under one name); this revision follows it.
 * Authors: Claude for [Chinmay](https://github.com/chinmaymk)
-* Implementation: not yet implemented
+* Implementation: stage 2 first cut (locals and parameters of `String` and record elements) in the owned-array PR; results and record fields follow
 * Direction (Chinmay, 2026-12-08): "this should be a real thing we can use everywhere, c ffi just happens to use it"; "arrays should not have heap allocating, that defeats the purpose". Spelling `Array[T, N]` chosen in #8613.
 
 ## Summary
@@ -81,6 +81,45 @@ fn Array[T, N].view() ListView[T]             // borrowed view, length forgotten
 **Lowering.** MIR gets one array type: element type and length. Index, get and set are bounds check plus address arithmetic; drop is a loop for owned elements, not unrolled. The existing `fn_c_array_*` paths (`lower_c.c`) become this path. Both backends read the same MIR type.
 
 **Large arrays.** Frames follow the existing large-frame rule (`tests/lang/misc/stack-growth-large-frames.ms`); no new cap.
+
+## Stage 2 design: owned elements (inline, no heap)
+
+Skeptical review 2 (2026-12-09) rejected the first draft ("records give drop glue for free"). Verified facts:
+- A non-indirect MIR record is an SSA value with one register per leaf; `TypeGet`/`TypeSet` take constant field indexes (`emit_values.c:200-262`). There is no dynamic-index op, and drop/clone are unrolled per field (`mir_expand.c:583-598`, `mir_glue.c:385-396`).
+- Existing in-place paths cover constant fields only (`lower_field.c:136-175`); `a[i] = v` today rebuilds and re-stores the whole aggregate (`fn_c_array_set`).
+- Values over 16 bytes pass as the address of a copy; `MIR_LAYOUT_MAX_LEAVES` is `1<<20` (`mir_layout.h:124`), so large `N` of `String` cannot be a leaf bag.
+
+Design, therefore a new MIR kind, not a flag:
+- `MK_ARRAY(elem, len)`: memory-backed (a frame slot or a field's storage), never a leaf bag; passed by address, which is already how borrows pass.
+- New ops `ArrayGet(arr, i)` (borrow of the element, after the checked bound) and `ArraySet(arr, i, v)` (take old element, store new, drop old: the `drop_and_store` order in `lower_field.c:354`).
+- Drop and clone glue for `MK_ARRAY` is a loop over the elements (`mir_glue.c`), not unrolled; both backends lower `ArrayGet/Set` to address arithmetic.
+- C-value arrays keep today's C-layout path; both paths read the same `Array[T, N]` type.
+- Checker: moving one element out is a new diagnostic with the fix "use take(i, replacement)".
+- Stage 2 gates: `leak_check`, `ownership-counts`, both backends, a 100k-element `Array[String, N]` fixture.
+
+Placement (compiler-shrink thread, 2026-12-09): `ArrayGet`/`ArraySet`/array drop and clone lower to core ops (`PtrAdd`, `Load`, `Store`, a loop) in `mir_expand.c`/`mir_lower_ops.c`, the place that already simplifies aggregate ops before the backends, so neither backend gets new cases; they move into `mir_legalize` when that lands. The new front end folds the `c_array` paths (`fn_c_array_*`, the `for` array source) into the general array path.
+
+### Stage 2 revision (2026-12-09, after skeptical review 3, recommended by Fable at Chinmay's direction)
+
+Replaces the "array is a raw place" addendum, which review 3 rejected (pure `TypeGet`/`TypeSet`, a post-elaboration return rewrite, no slot rule, unclear moves).
+
+**Representation.** `MK_ARRAY(elem, len)` has a one-word shape, like `def->indirect` records (`mir_layout.c:296`). Ownership is SSA value semantics, as for `List`. Storage is a front-end `Slot` with a byte-size immediate in the entry block; byte-size slots already count in the frame bound and skip promotion (`mir_depth.c:143,442`, `opt_fuse.c:263`). Wide cells are rejected: leaf-driven, capped at 2^20 leaves, whole-cell copy per block edge, no dynamic index.
+
+**Ops** (copy `ListGetU`/`ListSetU`, `mir_ops.def:82,84`; declared effects keep them out of pure CSE, `opt_simplify.c:341`):
+- `ArrayGet(a, i)`: READS. Borrow of the element after the checked bound.
+- `ArraySet(a, i, v) -> a'`: READS|WRITES|OWNERSHIP. Take old, store new, drop old.
+- `ArrayMove(dst, a) -> a'`: READS|WRITES. A move is this op, never a bare `MemCopy`.
+All three are `MM_MOVE` in `mir_arg_modes` (`mir_analysis.c:71`), so `consume_args` (`mir_elab.c:184`) consumes the source and the result owns: no new elaborator state.
+
+**Lowering** in `mir_lower_ops.c` next to `lower_list_drops` (`:52`), to `PtrAdd`/`Load`/`Store`/`MemCopy`, before depth marking and elaboration (`:410`). Drop and clone glue is a loop (`mir_glue.c`, request at `:764`). No backend case.
+
+**Results.** The front end gives a function returning an array a leading `ret` pointer parameter (including `MK_FN` types); the callee returns `ArrayMove(ret, local)`, each caller passes its own `Slot`.
+
+**Record fields.** A record holding an array gets indirect layout with frame or holder storage (a no-alloc flag); existing indirect `TypeGet`/`TypeSet` paths apply and the field is reached by `PtrField`. `mir_record_block` needs a blob field of `N*stride` bytes and `TypeNew`/`Free` skip the heap for the flag; backends may need a small touch here. Optionals, alternatives and captures of arrays stay a compile error.
+
+**Open, to verify when building:** optimizer position, `opt_lastuse.c:149` on byte-size slots, thread sends of an array (allowed only when the element is sendable).
+
+**PRs.** 1: `MK_ARRAY`, the three ops, glue loops, locals and params. 2: results via `ret`, then record fields. 3: leak and ownership-count tests, 100k fixture, docs.
 
 ## Components touched
 

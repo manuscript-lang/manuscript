@@ -27,33 +27,27 @@ static void declare(Walk *pass, MsName name, MsPos decl, bool mutable_, MsBindin
 }
 
 void ms_binding_list_push(MsBindingList *list, MsBinding binding) {
-  if (binding.name >= list->nlatest) {
-    size_t grown = list->nlatest == 0 ? 64 : list->nlatest;
-    while (grown <= binding.name) grown *= 2;
-    list->latest = ms_realloc(list->latest, grown * sizeof *list->latest);
-    __builtin_memset(list->latest + list->nlatest, 0, (grown - list->nlatest) * sizeof *list->latest);
-    list->nlatest = grown;
-  }
-  binding.shadowed = list->latest[binding.name];
+  uint32_t *latest = ms_name_index_slot(&list->latest, binding.name);
+  binding.shadowed = *latest;
   ms_list_push((MsList *)(void *)list, sizeof binding, &binding);
-  list->latest[binding.name] = (uint32_t)list->len;
+  *latest = (uint32_t)list->len;
 }
 
 static void ms_binding_list_truncate(MsBindingList *list, size_t len) {
   while (list->len > len) {
     const MsBinding *top = &list->ptr[--list->len];
-    list->latest[top->name] = top->shadowed;
+    list->latest.at[top->name] = top->shadowed;
   }
 }
 
 void ms_binding_list_free(MsBindingList *list) {
   ms_list_free((MsList *)(void *)list);
-  ms_free(list->latest);
+  ms_free(list->latest.at);
   *list = (MsBindingList){0};
 }
 
 const MsBinding *ms_scope_lookup(const MsBindingList *scope, MsName name) {
-  return name < scope->nlatest && scope->latest[name] != 0 ? &scope->ptr[scope->latest[name] - 1] : NULL;
+  return name < scope->latest.len && scope->latest.at[name] != 0 ? &scope->ptr[scope->latest.at[name] - 1] : NULL;
 }
 
 static void declare_pattern(Walk *pass, const MsPattern *pattern, bool mutable_, MsBindingOrigin origin) {
@@ -258,9 +252,13 @@ static void walk_decl(Walk *pass, const MsDecl *decl) {
   }
 }
 
-void ms_scope_walk_module(const MsModule *tree, const MsScopeVisitor *visitor, MsNames *names) {
-  Walk pass = {.visitor = visitor, .self = ms_names_intern(names, ms_span_of_text("self"))};
+void ms_scope_walk_module(MsCheckProgram *program, uint32_t module, const MsScopeVisitor *visitor) {
+  const MsModule *tree = program->modules.ptr[module].tree;
+  Walk pass = {.visitor = visitor, .self = ms_names_intern(program->names, ms_span_of_text("self")),
+               .scope.latest = ms_name_index_take(program)};
   for (uint32_t i = 0; i < tree->ndecls; i++) walk_decl(&pass, tree->decls[i]);
+  ms_binding_list_truncate(&pass.scope, 0);
+  ms_name_index_give(program, &pass.scope.latest);
   ms_binding_list_free(&pass.scope);
 }
 
@@ -399,17 +397,21 @@ static bool always_known(MsSpan text) {
   return ms_is_prelude_type(text);
 }
 
-bool ms_check_is_case_name(const MsCheckProgram *program, MsName name) {
-  for (size_t m = 0; m < program->modules.len; m++) {
-    const MsModule *tree = program->modules.ptr[m].tree;
-    for (uint32_t i = 0; i < tree->ndecls; i++) {
-      const MsDecl *d = tree->decls[i];
-      for (uint32_t at = 0; d->kind == MS_D_ENUM && at < d->u.enumeration.cases.len; at++) {
-        if (d->u.enumeration.cases.ptr[at]->name == name) return true;
+/* The case names are gathered once per added module, so a lookup does not scan every enum of every module. */
+bool ms_check_is_case_name(MsCheckProgram *program, MsName name) {
+  if (program->case_names_modules != program->modules.len) {
+    for (size_t m = program->case_names_modules; m < program->modules.len; m++) {
+      const MsModule *tree = program->modules.ptr[m].tree;
+      for (uint32_t i = 0; i < tree->ndecls; i++) {
+        const MsDecl *d = tree->decls[i];
+        for (uint32_t at = 0; d->kind == MS_D_ENUM && at < d->u.enumeration.cases.len; at++) {
+          *ms_name_index_slot(&program->case_names, d->u.enumeration.cases.ptr[at]->name) = 1;
+        }
       }
     }
+    program->case_names_modules = program->modules.len;
   }
-  return false;
+  return name < program->case_names.len && program->case_names.at[name] != 0;
 }
 
 static bool is_declared(const Names *pass, MsName name) {
@@ -464,7 +466,7 @@ static bool has_broken_type(void *context, const MsParam *param) {
 void ms_check_names(MsCheckProgram *program, uint32_t module) {
   Names pass = {.program = program, .module = module};
   const MsScopeVisitor visitor = {.context = &pass, .name = read_name, .assign = assign_name, .invalid_param = has_broken_type, .unknown = was_reported};
-  ms_scope_walk_module(program->modules.ptr[module].tree, &visitor, program->names);
+  ms_scope_walk_module(program, module, &visitor);
 }
 
 /* ---- mutability & shadowing passes ---- */
@@ -498,7 +500,7 @@ static void check_assign(void *context, const MsStmt *stmt, const MsBindingList 
 
 void ms_check_mutation(MsCheckProgram *program, uint32_t module, MsSpan source) {
   Mutate pass = {.program = program, .module = module, .source = source};
-  ms_scope_walk_module(program->modules.ptr[module].tree, &(MsScopeVisitor){.context = &pass, .assign = check_assign}, program->names);
+  ms_scope_walk_module(program, module, &(MsScopeVisitor){.context = &pass, .assign = check_assign});
 }
 
 typedef struct Shadow { MsCheckProgram *program; uint32_t module; } Shadow;
@@ -528,7 +530,7 @@ static bool variant_name(void *context, MsName name) {
 
 void ms_check_shadowing(MsCheckProgram *program, uint32_t module) {
   Shadow pass = {.program = program, .module = module};
-  ms_scope_walk_module(program->modules.ptr[module].tree, &(MsScopeVisitor){.context = &pass, .declared = shadow_declared, .variant_name = variant_name}, program->names);
+  ms_scope_walk_module(program, module, &(MsScopeVisitor){.context = &pass, .declared = shadow_declared, .variant_name = variant_name});
 }
 
 /* ---- reachable-fallthrough & return-statement passes ---- */

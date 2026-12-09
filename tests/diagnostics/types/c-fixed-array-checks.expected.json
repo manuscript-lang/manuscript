@@ -9,7 +9,7 @@
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "Array[T, N] holds numbers, Bool or other arrays outside extern type fields; use List[T] for String",
+        "message": "Array[String, 4] cannot be a field yet: its storage lives in the frame that made it; pass it as a parameter or use List[T]",
         "position": {
           "file": "c-fixed-array-checks.ms",
           "line": 6,
@@ -26,17 +26,6 @@
           "line": 10,
           "column": 11,
           "offset": 160
-        }
-      },
-      {
-        "code": "MS3000",
-        "phase": "type",
-        "message": "Array[T, N] holds numbers, Bool or other arrays outside extern type fields; use List[T] for String",
-        "position": {
-          "file": "c-fixed-array-checks.ms",
-          "line": 25,
-          "column": 16,
-          "offset": 346
         }
       },
       {
@@ -76,7 +65,7 @@
     "text": {
       "exit_code": 1,
       "stdout": "",
-      "stderr": "<DIR>/c-fixed-array-checks.ms:6:9: type: Array[T, N] holds numbers, Bool or other arrays outside extern type fields; use List[T] for String\n   |\n 6 |     bad Array[String, 4]\n   |         ^\n<DIR>/c-fixed-array-checks.ms:10:11: type: fixed-size array length must be positive\n    |\n 10 |     empty Array[UInt8, 0]\n    |           ^\n<DIR>/c-fixed-array-checks.ms:25:16: type: Array[T, N] holds numbers, Bool or other arrays outside extern type fields; use List[T] for String\n    |\n 25 | fn bad_param(x Array[String, 4]) Void {\n    |                ^\n<DIR>/c-fixed-array-checks.ms:14:5: type: field ptrs of C struct NonNullPtrArr has non-null pointer type Ptr[Int32]; zero-initialized C structs hold null, so write Ptr[Int32]?\n    |\n 14 |     ptrs Array[Ptr[Int32], 2]\n    |     ^\n<DIR>/c-fixed-array-checks.ms:18:5: type: field names of C struct NonCArr has type String, which C cannot hold; a C struct's fields are sized numbers, Int, Float, Bool, Ptr and other C structs (extern types with fields)\n    |\n 18 |     names Array[String, 2]\n    |     ^\n<DIR>/c-fixed-array-checks.ms:30:23: type: fixed-size array Array[Int32, 4] expects 4 elements, found 2\n    |\n 30 |     _s := Small(vals: [1, 2])\n    |                       ^\n6 errors; fix them and re-run\n"
+      "stderr": "<DIR>/c-fixed-array-checks.ms:6:9: type: Array[String, 4] cannot be a field yet: its storage lives in the frame that made it; pass it as a parameter or use List[T]\n   |\n 6 |     bad Array[String, 4]\n   |         ^\n<DIR>/c-fixed-array-checks.ms:10:11: type: fixed-size array length must be positive\n    |\n 10 |     empty Array[UInt8, 0]\n    |           ^\n<DIR>/c-fixed-array-checks.ms:14:5: type: field ptrs of C struct NonNullPtrArr has non-null pointer type Ptr[Int32]; zero-initialized C structs hold null, so write Ptr[Int32]?\n    |\n 14 |     ptrs Array[Ptr[Int32], 2]\n    |     ^\n<DIR>/c-fixed-array-checks.ms:18:5: type: field names of C struct NonCArr has type String, which C cannot hold; a C struct's fields are sized numbers, Int, Float, Bool, Ptr and other C structs (extern types with fields)\n    |\n 18 |     names Array[String, 2]\n    |     ^\n<DIR>/c-fixed-array-checks.ms:30:23: type: fixed-size array Array[Int32, 4] expects 4 elements, found 2\n    |\n 30 |     _s := Small(vals: [1, 2])\n    |                       ^\n5 errors; fix them and re-run\n"
     }
   }
 }

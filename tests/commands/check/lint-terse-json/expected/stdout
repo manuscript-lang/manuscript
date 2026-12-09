@@ -160,7 +160,7 @@
     {
       "code": "MSL123",
       "severity": "warning",
-      "message": "Loop over the list directly: `for item in xs:` instead of indexing xs[j]",
+      "message": "Loop over the list directly: `for item in xs { ... }` instead of indexing xs[j]",
       "position": {
         "file": "main.ms",
         "line": 46,

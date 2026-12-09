@@ -36,6 +36,11 @@ import (
 	normalize from "@std/os/path.ms",
 	Duration, Timestamp, milliseconds, monotonic, now, sleep from "@std/time.ms",
 
+	already_exists,
+	invalid_data,
+	invalid_input,
+	limit_exceeded,
+	resource_closed from "@std/internal/errors.ms",
 	NativeFile,
 	NativeWatcher,
 	msstd_fs_admit,
@@ -392,7 +397,7 @@ fn FileHandle.read_lines(max_bytes, max_lines Int?) List[String]! {
 
 	data := self.read_file(max_bytes)?
 	text := data.into_string()
-	if text == null { return error(Error("invalid data", kind: "EBADMSG")) }
+	if text == null { return error(invalid_data()) }
 
 	raw := text.view_bytes()
 	len := raw.length()
@@ -413,7 +418,7 @@ fn FileHandle.read_lines(max_bytes, max_lines Int?) List[String]! {
 	}
 
 	if max_lines != null and line_count > max_lines {
-		return error(Error("limit exceeded", kind: "EOVERFLOW"))
+		return error(limit_exceeded())
 	}
 
 	var out = List[String]()
@@ -496,7 +501,7 @@ fn Directory.path() String {
 // `... | filter(...) | collect(null)`. Closing the stream closes the directory.
 fn var Directory.next() DirectoryEntry?! {
 	if self.closed {
-		return error(Error("resource is closed", kind: "EBADF"))
+		return error(resource_closed())
 	}
 	if self.index >= self.entries.length() { return ok(null) }
 
@@ -777,14 +782,6 @@ fn move WritePermit.close() Void! {
 		self.held = false
 		msstd_fs_release()
 	}
-}
-
-fn already_exists() Error {
-	return Error("already exists", kind: "EEXIST")
-}
-
-fn invalid_input() Error {
-	return Error("invalid input", kind: "EINVAL")
 }
 
 // Starts reading a file fully into memory and returns its promise. Supply `max_bytes`

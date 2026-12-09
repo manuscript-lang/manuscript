@@ -9,6 +9,8 @@ import (
 	Date, Instant, Timestamp from "@std/time.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	to_csize from "@std/internal/c_int.ms",
+	invalid_data, out_of_range from "@std/internal/errors.ms",
 	sys_env_tz,
 	sys_localtime_file,
 	sys_localtime_link,
@@ -326,14 +328,6 @@ fn parse_digits(bytes Bytes, start, stop Int) Int {
 	return result
 }
 
-fn invalid_data() Error {
-	return Error("invalid data", kind: "EBADMSG")
-}
-
-fn out_of_range() Error {
-	return Error("value out of range", kind: "ERANGE")
-}
-
 export fn time_parse_timestamp(text String) Timestamp! {
 	bytes := text.view_bytes()
 	n := bytes.length()
@@ -584,10 +578,6 @@ export fn time_from_local(local, nanosecond, offset Int) Timestamp! {
 
 extern type Be32 {
 	b0, b1, b2, b3 UInt8
-}
-
-fn to_csize(n Int) CSize {
-	return (if n > 0 { n } else { 0 }).to_uint64() or 0
 }
 
 fn be_u32(at Int) Int {

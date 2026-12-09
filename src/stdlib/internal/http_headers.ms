@@ -1,6 +1,10 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Error from "@std/core.ms",
+	is_valid from "@std/data/utf8.ms",
+
+	to_u8 from "@std/internal/c_int.ms",
+	invalid_input from "@std/internal/errors.ms",
 )
 
 // ms: clonable
@@ -36,10 +40,6 @@ export CANON_LOWER List[UInt8] := [
 	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 ]
-
-fn to_u8(v Int) UInt8 {
-	return v.to_uint8() or 0
-}
 
 export fn header_token_byte(b Int) Bool {
 	return b >= 0 and b < 256 and CANON_LOWER[b] != 0
@@ -109,6 +109,36 @@ export fn header_eq_ci_range(hold a Bytes, aoff, alen Int, hold b Bytes) Bool {
 	}
 
 	return true
+}
+
+export fn header_eq_ci(hold a Bytes, b String) Bool {
+	return header_eq_ci_range(a, 0, a.length(), b.view_bytes())
+}
+
+// Header values must be free of control bytes and valid UTF-8.
+export fn header_valid_text(hold value Bytes) Bool {
+	return header_valid_value_range(value, 0, value.length()) and is_valid(value)
+}
+
+// Title-cases a token name (`content-type` -> `Content-Type`); other names pass
+// through.
+export fn header_canonical_name(name Bytes) String {
+	if not header_valid_name(name) { return name.decode_utf8() or "" }
+
+	var out = BytesBuilder()
+	out.reserve(name.length())
+	header_store_append_canonical(out, name, 0, name.length())
+	return out.build().decode_utf8() or ""
+}
+
+export fn header_ascii_lower_text(text String) String {
+	raw := text.view_bytes()
+	var out = BytesBuilder()
+	out.reserve(raw.length())
+	for i in 0..raw.length() {
+		out.append(to_u8(header_ascii_lower(raw[i].to_int())))
+	}
+	return out.build().decode_utf8() or ""
 }
 
 export fn header_store_append_canonical(
@@ -269,7 +299,7 @@ fn add_raw(var store HeaderStore, hold name, value Bytes) Void {
 export fn header_store_append(var store HeaderStore, name String, value Bytes) Void! {
 	nb := name.view_bytes()
 	if not header_valid_name(nb) {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	add_raw(store, nb, value)

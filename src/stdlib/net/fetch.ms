@@ -20,6 +20,7 @@ import (
 	TlsOptions from "@std/net/tls.ms",
 	Duration, Instant, monotonic, seconds from "@std/time.ms",
 
+	timed_out from "@std/internal/errors.ms",
 	NativeHttpClient, msstd_http_client_share from "@std/internal/http.ms",
 	CurlBody, http_client_send from "@std/internal/http_client.ms",
 )
@@ -184,7 +185,7 @@ fn drain(move body CurlBody, options FetchOptions, started Instant) FetchRespons
 // passed.
 fn read_failure(cause Error, options FetchOptions, started Instant) Error {
 	if expired(started, options.timeout) {
-		return Error("operation timed out", kind: "ETIMEDOUT")
+		return timed_out()
 	}
 	return cause.clone()
 }
