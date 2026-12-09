@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot change `items` while the loop at 16:5 iterates it; apply the change after the loop, or loop over indexes (`for i in 0..xs.length()`); a `.clone()` to loop over copies everything",
+        "position": {
+          "file": "std-indexed-loop-holds-its-collection.ms",
+          "line": 18,
+          "column": 13,
+          "offset": 370
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/std-indexed-loop-holds-its-collection.ms:18:13: type: cannot change `items` while the loop at 16:5 iterates it; apply the change after the loop, or loop over indexes (`for i in 0..xs.length()`); a `.clone()` to loop over copies everything\n    |\n 18 |             items.append(Item(\"b\", 2))\n    |             ^\n1 error; fix them and re-run\n"
+    }
+  }
+}

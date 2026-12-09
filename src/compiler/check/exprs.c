@@ -1,6 +1,7 @@
 /* compiler/check/exprs.c: names, members, applications, lists, maps, indexing and lambdas. */
 #include "compiler/check/body.h"
 #include "compiler/check/check_internal.h"
+#include "compiler/check/hooks.h"
 #include "compiler/check/methods.h"
 
 static MsName intern(const Body *body, const char *text) {
@@ -561,6 +562,25 @@ static bool explicit_method_value(Body *body, const MsExpr *expr, MsTy *ty) {
   return ok;
 }
 
+/* A type is indexed through its own `fn hold at(key K) &V`: `x[k]` looks at the value `at` returns. */
+bool body_index_method(Body *body, MsTy receiver, MsTy *key, MsTy *value) {
+  const MsTyTable *types = &body->program->types;
+  MsName name = MS_NAME_EMPTY;
+  if (ms_ty_is_invalid(types, receiver) || !ms_names_find(body->program->names, ms_span_of_text(ms_hook_name(MS_HOOK_AT)), &name)) return false;
+  MsMethodMatchList found = {0};
+  ms_check_find_method(body->program, receiver, name, &found);
+  bool any = false;
+  for (size_t i = 0; i < found.len && !any; i++) {
+    const MsTy sig = found.ptr[i].ty;
+    if (found.ptr[i].entry == NULL || ms_ty_param_count(types, sig) != 1 || !ms_ty_result_ref(types, sig)) continue;
+    *key = ms_ty_params(types, sig)[0].ty;
+    *value = ms_ty_result(types, sig);
+    any = true;
+  }
+  ms_method_match_list_free(&found);
+  return any;
+}
+
 static MsTy index_expr(Body *body, const MsExpr *expr) {
   MsExpr *left = NULL, *index = NULL;
   MsTy fn = MS_TY_NONE;
@@ -573,6 +593,11 @@ static MsTy index_expr(Body *body, const MsExpr *expr) {
   const bool list = ms_ty_is(types, receiver, MS_BUILTIN_List) && ms_ty_arg_count(types, receiver) == 1;
   MsTy c_arr_elem = MS_TY_NONE;
   const bool c_arr = body_c_array_info(body, receiver, NULL, &c_arr_elem), memory = body_is_c_memory(body, receiver);
+  MsTy own_key = MS_TY_NONE, own_value = MS_TY_NONE;
+  if (!map && !list && !c_arr && !memory && !ms_ty_is(types, receiver, MS_BUILTIN_Bytes) && body_index_method(body, receiver, &own_key, &own_value)) {
+    (void)body_expect(body, index, own_key, (Context){0});
+    return own_value;
+  }
   const MsTy key = map ? ms_ty_args(types, receiver)[0] : body_primitive(body, MS_BUILTIN_Int);
   if (!map && (list || c_arr || memory || ms_ty_is(types, receiver, MS_BUILTIN_Bytes))) body_subscript(body, index);
   else (void)(map ? body_expect(body, index, key, (Context){0}) : body_expr(body, index, key));

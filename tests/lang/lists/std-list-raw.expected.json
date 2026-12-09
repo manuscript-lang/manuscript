@@ -43,19 +43,29 @@
           "index": 6,
           "name": "std-list-raw.ms::a moved or replaced list is dropped once",
           "status": "passed"
+        },
+        {
+          "index": 7,
+          "name": "std-list-raw.ms::x[k] reads and x[k] = v writes through at and set",
+          "status": "passed"
+        },
+        {
+          "index": 8,
+          "name": "std-list-raw.ms::for walks a type with length and at by index",
+          "status": "passed"
         }
       ],
       "summary": {
-        "available": 7,
-        "selected": 7,
-        "passed": 7,
+        "available": 9,
+        "selected": 9,
+        "passed": 9,
         "failed": 0,
         "skipped": 0,
         "not_run": 0
       },
       "completed": true,
       "exit_code": 0,
-      "stdout": "7 tests, 0 failed\n",
+      "stdout": "9 tests, 0 failed\n",
       "diagnostics": []
     },
     "shape": [

@@ -10,6 +10,7 @@ typedef struct ForSource {
   uint32_t cursor_type, entry_fn, array_len;
   MirVar width, var;
   MapIterKind map_kind;
+  uint32_t at_fn; /* `at` of a type walked by index, plus one */
   bool has_var, cursor, range, chars, split, array;
 } ForSource;
 
@@ -258,6 +259,7 @@ static MirValue element(LowerFn *fn, const ForSource *src, MirValue index, MirVa
     return mir_b_load(&fn->b, src->entry_slot, src->elem);
   }
   if (src->range) return index;
+  if (src->at_fn != 0) { const MirValue item = mir_b_call2(&fn->b, src->at_fn - 1, src->list, index); fn_unwind_site(fn, item); return item; }
   if (src->array) return fn_c_array_get(fn, src->list, index, src->array_ty, src->array_len, src->elem);
   if (src->chars || src->split) {
     const char *sym = src->chars ? "msrt_string_scalar_text" : "msrt_string_split_at";
@@ -373,6 +375,22 @@ static bool for_iterator(LowerFn *fn, const MsStmt *stmt, const MsRef *binding) 
   return ok && !fn->failed;
 }
 
+/* A type with `length()` and `at(index)` and no `next` is walked by index, borrowing each element. */
+static bool source_indexed(LowerFn *fn, const MsExpr *iter, ForSource *src, MirTy *counter) {
+  const MsTy type = fn_subst(fn, fn_read_type(fn, iter));
+  const uint32_t at = lower_named_method(fn->cx, type, MS_HOOK_AT), length = lower_named_method(fn->cx, type, MS_HOOK_LENGTH);
+  if (at == MIR_NONE || length == MIR_NONE || lower_named_method(fn->cx, type, MS_HOOK_NEXT) != MIR_NONE) return true;
+  const MirFunc *get = &fn->cx->module->funcs.ptr[at];
+  if (get->nparams != 2 || fn->cx->module->funcs.ptr[length].nparams != 1) return true;
+  const MirValue on = fn_expr(fn, iter, LW_BORROW);
+  if (on == MIR_NONE) return false;
+  *counter = get->params[1].ty;
+  const MirValue count = mir_b_call1(&fn->b, length, on);
+  fn_unwind_site(fn, count);
+  *src = (ForSource){.at_fn = at + 1, .list = on, .elem = get->ret, .len = count, .start = mir_b_emit0(&fn->b, MOP_IConst, (MirImm){.tag = MI_INT, .i = 0}, *counter)};
+  return true;
+}
+
 bool fn_for(LowerFn *fn, const MsStmt *stmt) {
   const MsRef *binding = ms_facts_ref(fn->facts, stmt->id);
   if (binding == NULL || binding->kind != MS_REF_LOCAL) return fn_fail(fn, "a `for` loop has no loop variable");
@@ -395,22 +413,25 @@ bool fn_for(LowerFn *fn, const MsStmt *stmt) {
                       .start = mir_b_iconst(&fn->b, 0), .len = mir_b_iconst(&fn->b, (int64_t)array_len)};
   } else if (!map_ok) {
     const MirTy iter_ty = counted || chars != NULL || split != NULL ? MIR_INT : fn_type(fn, fn_read_type(fn, iter));
-    if (iter_ty != MIR_INT && fn_ty_data(fn, iter_ty)->kind != MK_LIST && !mir_ty_is_map_or_set(fn->cx->module, iter_ty)) return for_iterator(fn, stmt, binding);
-    bool sourced = false;
-    if (chars != NULL || split != NULL) sourced = source_string_walk(fn, chars != NULL ? chars : split, split != NULL ? iter->u.call.args.ptr[0].value : NULL, &src);
+    const bool other = iter_ty != MIR_INT && fn_ty_data(fn, iter_ty)->kind != MK_LIST && !mir_ty_is_map_or_set(fn->cx->module, iter_ty);
+    if (other && !source_indexed(fn, iter, &src, &counter_ty)) return false;
+    if (other && src.at_fn == 0) return for_iterator(fn, stmt, binding);
+    bool sourced = src.at_fn != 0;
+    if (sourced) { /* walked by index through its own `at` */ }
+    else if (chars != NULL || split != NULL) sourced = source_string_walk(fn, chars != NULL ? chars : split, split != NULL ? iter->u.call.args.ptr[0].value : NULL, &src);
     else if (counted) {
       const MirValue from = fn_expr(fn, iter->u.call.args.ptr[0].value, LW_BORROW), to = fn_expr(fn, iter->u.call.args.ptr[1].value, LW_BORROW);
       sourced = from != MIR_NONE && to != MIR_NONE;
       src = (ForSource){.start = from, .len = to, .elem = counter_ty, .range = true};
     } else sourced = source_list(fn, iter, &src);
     if (!sourced) return false;
-    if (!src.range && !src.chars && !src.split) {
+    if (!src.range && !src.chars && !src.split && src.at_fn == 0) {
       src.start = mir_b_iconst(&fn->b, 0);
       const MirValue list = src.cursor ? mir_b_load(&fn->b, mir_b_ptr_field(&fn->b, src.slot, src.cursor_type, 0), src.list_ty) : src.list;
       src.len = mir_b_list_len(&fn->b, list);
     }
   }
-  const MirTy index_ty = src.range ? counter_ty : MIR_INT;
+  const MirTy index_ty = src.range || src.at_fn != 0 ? counter_ty : MIR_INT;
   const MirValue one = index_ty == MIR_INT ? mir_b_iconst(&fn->b, 1) : mir_b_emit0(&fn->b, MOP_IConst, (MirImm){.tag = MI_INT, .i = 1}, index_ty);
   const MirVar index = mir_b_declare_var(&fn->b, index_ty, MM_BORROW);
   mir_b_def_var(&fn->b, index, src.start);

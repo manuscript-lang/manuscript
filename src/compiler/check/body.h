@@ -178,6 +178,7 @@ MsTy body_unary(Body *body, const MsExpr *expr, MsTy expected);
 MsTy body_binary(Body *body, const MsExpr *expr, MsTy expected);
 void body_check_constant_index(Body *body, const MsExpr *expr, const MsExpr *list, const MsExpr *index);
 MsTy body_subscript(Body *body, const MsExpr *index);
+bool body_index_method(Body *body, MsTy receiver, MsTy *key, MsTy *value);
 
 /* ---- externs.c ---- */
 static inline bool body_is_raw_ptr(const MsTyTable *types, MsTy ty) {

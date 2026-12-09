@@ -172,6 +172,13 @@ MirValue fn_index(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   }
   if (fn_is_c_memory(fn, ms_facts_type(fn->facts, left->id))) return fn_c_memory_get(fn, list, at, fn_type(fn, ms_ty_args(&fn->cx->program->types, ms_facts_type(fn->facts, left->id))[0]));
   if (data->kind == MK_BYTES) return fn_checked_emit2(fn, MOP_ListGet, list, at, mir_imm_none(), MIR_UINT8);
+  if (data->kind == MK_TYPE) { /* the type's own `at`: a look at the value it returns */
+    const uint32_t method = lower_named_method(fn->cx, fn_node_checked(fn, left->id), MS_HOOK_AT);
+    if (method == MIR_NONE) return fn_fail_val(fn, "this type has no `at` to index it with");
+    const MirValue item = mir_b_call2(&fn->b, method, list, at);
+    fn_unwind_site(fn, item);
+    return (want == LW_MOVE && item != MIR_NONE && fn_val_drops(fn, item)) ? fn_implicit_clone(fn, item, true) : item;
+  }
   if (data->kind != MK_LIST) return fn_fail_val(fn, "only a list or bytes can be indexed for now");
   const MirValue elem = fn_checked_emit2(fn, MOP_ListGet, list, at, mir_imm_none(), data->elem);
   return (want == LW_MOVE && fn_drops(fn, data->elem)) ? fn_implicit_clone(fn, elem, true) : elem;

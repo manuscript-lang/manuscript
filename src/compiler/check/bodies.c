@@ -1,5 +1,6 @@
 /* compiler/check/bodies.c: walking declarations and statements, and the locals in scope. */
 #include "compiler/check/body.h"
+#include "compiler/check/hooks.h"
 #include "base/alloc.h"
 #include "compiler/check/check_internal.h"
 #include "compiler/syntax/walk.h"
@@ -112,6 +113,15 @@ static MsTy element_type(Body *body, MsTy iterable, MsTy *stream_result) {
     if (element != MS_TY_NONE) *stream_result = raw;
   }
   ms_method_match_list_free(&found);
+  /* A type with `length()` and `at(index)` is walked by index, like a list. */
+  MsTy key = MS_TY_NONE, value = MS_TY_NONE;
+  MsName length = MS_NAME_EMPTY;
+  if (element == MS_TY_NONE && body_index_method(body, iterable, &key, &value) && ms_builtin_is_int(ms_ty_builtin(types, key)) &&
+      ms_names_find(body->program->names, ms_span_of_text(ms_hook_name(MS_HOOK_LENGTH)), &length)) {
+    ms_check_find_method(body->program, iterable, length, &found);
+    if (found.len != 0 && ms_ty_param_count(types, found.ptr[0].ty) == 0 && ms_ty_result(types, found.ptr[0].ty) == key) element = value;
+    ms_method_match_list_free(&found);
+  }
   return element;
 }
 

@@ -1,7 +1,7 @@
 // conform: tags=lists,tier-stdlib
 // conform: phase=test
 import (
-	expect_equal, expect_fault from "@std/test/test.ms",
+	expect_contains, expect_equal, expect_fault from "@std/test/test.ms",
 
 	StdList from "@std/internal/list.ms",
 )
@@ -117,4 +117,59 @@ test "a moved or replaced list is dropped once" {
 	expect_equal(ys.length(), 3)?
 	xs = fill(2)
 	expect_equal(xs.length(), 2)?
+}
+
+fn set_past_end() Void {
+	var ys = StdList[Int]()
+	ys.append(1)
+	ys[9] = 1
+}
+
+fn read_past_end() Void {
+	ys := fill(2)
+	print(ys[2].name)
+}
+
+test "x[k] reads and x[k] = v writes through at and set" {
+	var xs = StdList[Int]()
+	var items = fill(5)
+	for i in 0..5 {
+		xs.append(i * 10)
+	}
+	expect_equal(xs[3] + xs[4], 70)?
+	expect_equal(items[2].name, "item 2")?
+	xs[1] = 77
+	items[0] = Item("zero", 0)
+	expect_equal(xs[1], 77)?
+	expect_equal(items[0].name, "zero")?
+	expect_contains(expect_fault(() => void set_past_end())?, "out of range")?
+	expect_contains(expect_fault(() => void read_past_end())?, "out of range")?
+}
+
+test "for walks a type with length and at by index" {
+	var xs = StdList[Int]()
+	for i in 0..6 {
+		xs.append(i)
+	}
+	var total = 0
+	for x in xs {
+		if x == 1 {
+			continue
+		}
+		if x == 5 {
+			break
+		}
+		total += x
+	}
+	expect_equal(total, 9)?
+	var names = ""
+	for item in fill(3) {
+		names += item.name + ";"
+	}
+	expect_equal(names, "item 0;item 1;item 2;")?
+	var none = 0
+	for x in StdList[Int]() {
+		none += x + 1
+	}
+	expect_equal(none, 0)?
 }
