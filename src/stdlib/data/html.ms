@@ -4431,380 +4431,65 @@ fn atom_long(hash Int) Int {
 	}
 }
 
+// Atom names, indexed by atom; 0 is no atom.
+ATOM_NAMES := [
+	"", "a", "abbr", "accept", "accept-charset", "accesskey", "acronym", "action",
+	"address", "align", "allowfullscreen", "allowpaymentrequest", "allowusermedia",
+	"alt", "annotation", "annotation-xml", "applet", "area", "article", "as", "aside",
+	"async", "audio", "autocomplete", "autofocus", "autoplay", "b", "base", "basefont",
+	"bdi", "bdo", "bgsound", "big", "blink", "blockquote", "body", "br", "button",
+	"canvas", "caption", "center", "challenge", "charset", "checked", "cite", "class",
+	"code", "col", "colgroup", "color", "cols", "colspan", "command", "content",
+	"contenteditable", "contextmenu", "controls", "coords", "crossorigin", "data",
+	"datalist", "datetime", "dd", "default", "defer", "del", "desc", "details", "dfn",
+	"dialog", "dir", "dirname", "disabled", "div", "dl", "download", "draggable",
+	"dropzone", "dt", "em", "embed", "enctype", "face", "fieldset", "figcaption",
+	"figure", "font", "footer", "for", "foreignObject", "foreignobject", "form",
+	"formaction", "formenctype", "formmethod", "formnovalidate", "formtarget", "frame",
+	"frameset", "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "headers",
+	"height", "hgroup", "hidden", "high", "hr", "href", "hreflang", "html",
+	"http-equiv", "i", "icon", "id", "iframe", "image", "img", "input", "inputmode",
+	"ins", "integrity", "is", "isindex", "ismap", "itemid", "itemprop", "itemref",
+	"itemscope", "itemtype", "kbd", "keygen", "keytype", "kind", "label", "lang",
+	"legend", "li", "link", "list", "listing", "loop", "low", "main", "malignmark",
+	"manifest", "map", "mark", "marquee", "math", "max", "maxlength", "media",
+	"mediagroup", "menu", "menuitem", "meta", "meter", "method", "mglyph", "mi", "min",
+	"minlength", "mn", "mo", "ms", "mtext", "multiple", "muted", "name", "nav", "nobr",
+	"noembed", "noframes", "nomodule", "nonce", "noscript", "novalidate", "object",
+	"ol", "onabort", "onafterprint", "onautocomplete", "onautocompleteerror",
+	"onauxclick", "onbeforeprint", "onbeforeunload", "onblur", "oncancel", "oncanplay",
+	"oncanplaythrough", "onchange", "onclick", "onclose", "oncontextmenu", "oncopy",
+	"oncuechange", "oncut", "ondblclick", "ondrag", "ondragend", "ondragenter",
+	"ondragexit", "ondragleave", "ondragover", "ondragstart", "ondrop",
+	"ondurationchange", "onemptied", "onended", "onerror", "onfocus", "onhashchange",
+	"oninput", "oninvalid", "onkeydown", "onkeypress", "onkeyup", "onlanguagechange",
+	"onload", "onloadeddata", "onloadedmetadata", "onloadend", "onloadstart",
+	"onmessage", "onmessageerror", "onmousedown", "onmouseenter", "onmouseleave",
+	"onmousemove", "onmouseout", "onmouseover", "onmouseup", "onmousewheel",
+	"onoffline", "ononline", "onpagehide", "onpageshow", "onpaste", "onpause", "onplay",
+	"onplaying", "onpopstate", "onprogress", "onratechange", "onrejectionhandled",
+	"onreset", "onresize", "onscroll", "onsecuritypolicyviolation", "onseeked",
+	"onseeking", "onselect", "onshow", "onsort", "onstalled", "onstorage", "onsubmit",
+	"onsuspend", "ontimeupdate", "ontoggle", "onunhandledrejection", "onunload",
+	"onvolumechange", "onwaiting", "onwheel", "open", "optgroup", "optimum", "option",
+	"output", "p", "param", "pattern", "picture", "ping", "placeholder", "plaintext",
+	"playsinline", "poster", "pre", "preload", "progress", "prompt", "public", "q",
+	"radiogroup", "rb", "readonly", "referrerpolicy", "rel", "required", "reversed",
+	"rows", "rowspan", "rp", "rt", "rtc", "ruby", "s", "samp", "sandbox", "scope",
+	"scoped", "script", "seamless", "search", "section", "select", "selected", "shape",
+	"size", "sizes", "slot", "small", "sortable", "sorted", "source", "spacer", "span",
+	"spellcheck", "src", "srcdoc", "srclang", "srcset", "start", "step", "strike",
+	"strong", "style", "sub", "summary", "sup", "svg", "system", "tabindex", "table",
+	"target", "tbody", "td", "template", "textarea", "tfoot", "th", "thead", "time",
+	"title", "tr", "track", "translate", "tt", "type", "typemustmatch", "u", "ul",
+	"updateviacache", "usemap", "value", "var", "video", "wbr", "width", "workertype",
+	"wrap", "xmp"
+]
+
 // The name of an atom.
 fn atom_name(atom Int) String {
-	match atom {
-		1 => return "a"
-		2 => return "abbr"
-		3 => return "accept"
-		4 => return "accept-charset"
-		5 => return "accesskey"
-		6 => return "acronym"
-		7 => return "action"
-		8 => return "address"
-		9 => return "align"
-		10 => return "allowfullscreen"
-		11 => return "allowpaymentrequest"
-		12 => return "allowusermedia"
-		13 => return "alt"
-		14 => return "annotation"
-		15 => return "annotation-xml"
-		16 => return "applet"
-		17 => return "area"
-		18 => return "article"
-		19 => return "as"
-		20 => return "aside"
-		21 => return "async"
-		22 => return "audio"
-		23 => return "autocomplete"
-		24 => return "autofocus"
-		25 => return "autoplay"
-		26 => return "b"
-		27 => return "base"
-		28 => return "basefont"
-		29 => return "bdi"
-		30 => return "bdo"
-		31 => return "bgsound"
-		32 => return "big"
-		33 => return "blink"
-		34 => return "blockquote"
-		35 => return "body"
-		36 => return "br"
-		37 => return "button"
-		38 => return "canvas"
-		39 => return "caption"
-		40 => return "center"
-		41 => return "challenge"
-		42 => return "charset"
-		43 => return "checked"
-		44 => return "cite"
-		45 => return "class"
-		46 => return "code"
-		47 => return "col"
-		48 => return "colgroup"
-		49 => return "color"
-		50 => return "cols"
-		51 => return "colspan"
-		52 => return "command"
-		53 => return "content"
-		54 => return "contenteditable"
-		55 => return "contextmenu"
-		56 => return "controls"
-		57 => return "coords"
-		58 => return "crossorigin"
-		59 => return "data"
-		60 => return "datalist"
-		61 => return "datetime"
-		62 => return "dd"
-		63 => return "default"
-		64 => return "defer"
-		65 => return "del"
-		66 => return "desc"
-		67 => return "details"
-		68 => return "dfn"
-		69 => return "dialog"
-		70 => return "dir"
-		71 => return "dirname"
-		72 => return "disabled"
-		73 => return "div"
-		74 => return "dl"
-		75 => return "download"
-		76 => return "draggable"
-		77 => return "dropzone"
-		78 => return "dt"
-		79 => return "em"
-		80 => return "embed"
-		81 => return "enctype"
-		82 => return "face"
-		83 => return "fieldset"
-		84 => return "figcaption"
-		85 => return "figure"
-		86 => return "font"
-		87 => return "footer"
-		88 => return "for"
-		89 => return "foreignObject"
-		90 => return "foreignobject"
-		91 => return "form"
-		92 => return "formaction"
-		93 => return "formenctype"
-		94 => return "formmethod"
-		95 => return "formnovalidate"
-		96 => return "formtarget"
-		97 => return "frame"
-		98 => return "frameset"
-		99 => return "h1"
-		100 => return "h2"
-		101 => return "h3"
-		102 => return "h4"
-		103 => return "h5"
-		104 => return "h6"
-		105 => return "head"
-		106 => return "header"
-		107 => return "headers"
-		108 => return "height"
-		109 => return "hgroup"
-		110 => return "hidden"
-		111 => return "high"
-		112 => return "hr"
-		113 => return "href"
-		114 => return "hreflang"
-		115 => return "html"
-		116 => return "http-equiv"
-		117 => return "i"
-		118 => return "icon"
-		119 => return "id"
-		120 => return "iframe"
-		121 => return "image"
-		122 => return "img"
-		123 => return "input"
-		124 => return "inputmode"
-		125 => return "ins"
-		126 => return "integrity"
-		127 => return "is"
-		128 => return "isindex"
-		129 => return "ismap"
-		130 => return "itemid"
-		131 => return "itemprop"
-		132 => return "itemref"
-		133 => return "itemscope"
-		134 => return "itemtype"
-		135 => return "kbd"
-		136 => return "keygen"
-		137 => return "keytype"
-		138 => return "kind"
-		139 => return "label"
-		140 => return "lang"
-		141 => return "legend"
-		142 => return "li"
-		143 => return "link"
-		144 => return "list"
-		145 => return "listing"
-		146 => return "loop"
-		147 => return "low"
-		148 => return "main"
-		149 => return "malignmark"
-		150 => return "manifest"
-		151 => return "map"
-		152 => return "mark"
-		153 => return "marquee"
-		154 => return "math"
-		155 => return "max"
-		156 => return "maxlength"
-		157 => return "media"
-		158 => return "mediagroup"
-		159 => return "menu"
-		160 => return "menuitem"
-		161 => return "meta"
-		162 => return "meter"
-		163 => return "method"
-		164 => return "mglyph"
-		165 => return "mi"
-		166 => return "min"
-		167 => return "minlength"
-		168 => return "mn"
-		169 => return "mo"
-		170 => return "ms"
-		171 => return "mtext"
-		172 => return "multiple"
-		173 => return "muted"
-		174 => return "name"
-		175 => return "nav"
-		176 => return "nobr"
-		177 => return "noembed"
-		178 => return "noframes"
-		179 => return "nomodule"
-		180 => return "nonce"
-		181 => return "noscript"
-		182 => return "novalidate"
-		183 => return "object"
-		184 => return "ol"
-		185 => return "onabort"
-		186 => return "onafterprint"
-		187 => return "onautocomplete"
-		188 => return "onautocompleteerror"
-		189 => return "onauxclick"
-		190 => return "onbeforeprint"
-		191 => return "onbeforeunload"
-		192 => return "onblur"
-		193 => return "oncancel"
-		194 => return "oncanplay"
-		195 => return "oncanplaythrough"
-		196 => return "onchange"
-		197 => return "onclick"
-		198 => return "onclose"
-		199 => return "oncontextmenu"
-		200 => return "oncopy"
-		201 => return "oncuechange"
-		202 => return "oncut"
-		203 => return "ondblclick"
-		204 => return "ondrag"
-		205 => return "ondragend"
-		206 => return "ondragenter"
-		207 => return "ondragexit"
-		208 => return "ondragleave"
-		209 => return "ondragover"
-		210 => return "ondragstart"
-		211 => return "ondrop"
-		212 => return "ondurationchange"
-		213 => return "onemptied"
-		214 => return "onended"
-		215 => return "onerror"
-		216 => return "onfocus"
-		217 => return "onhashchange"
-		218 => return "oninput"
-		219 => return "oninvalid"
-		220 => return "onkeydown"
-		221 => return "onkeypress"
-		222 => return "onkeyup"
-		223 => return "onlanguagechange"
-		224 => return "onload"
-		225 => return "onloadeddata"
-		226 => return "onloadedmetadata"
-		227 => return "onloadend"
-		228 => return "onloadstart"
-		229 => return "onmessage"
-		230 => return "onmessageerror"
-		231 => return "onmousedown"
-		232 => return "onmouseenter"
-		233 => return "onmouseleave"
-		234 => return "onmousemove"
-		235 => return "onmouseout"
-		236 => return "onmouseover"
-		237 => return "onmouseup"
-		238 => return "onmousewheel"
-		239 => return "onoffline"
-		240 => return "ononline"
-		241 => return "onpagehide"
-		242 => return "onpageshow"
-		243 => return "onpaste"
-		244 => return "onpause"
-		245 => return "onplay"
-		246 => return "onplaying"
-		247 => return "onpopstate"
-		248 => return "onprogress"
-		249 => return "onratechange"
-		250 => return "onrejectionhandled"
-		251 => return "onreset"
-		252 => return "onresize"
-		253 => return "onscroll"
-		254 => return "onsecuritypolicyviolation"
-		255 => return "onseeked"
-		256 => return "onseeking"
-		257 => return "onselect"
-		258 => return "onshow"
-		259 => return "onsort"
-		260 => return "onstalled"
-		261 => return "onstorage"
-		262 => return "onsubmit"
-		263 => return "onsuspend"
-		264 => return "ontimeupdate"
-		265 => return "ontoggle"
-		266 => return "onunhandledrejection"
-		267 => return "onunload"
-		268 => return "onvolumechange"
-		269 => return "onwaiting"
-		270 => return "onwheel"
-		271 => return "open"
-		272 => return "optgroup"
-		273 => return "optimum"
-		274 => return "option"
-		275 => return "output"
-		276 => return "p"
-		277 => return "param"
-		278 => return "pattern"
-		279 => return "picture"
-		280 => return "ping"
-		281 => return "placeholder"
-		282 => return "plaintext"
-		283 => return "playsinline"
-		284 => return "poster"
-		285 => return "pre"
-		286 => return "preload"
-		287 => return "progress"
-		288 => return "prompt"
-		289 => return "public"
-		290 => return "q"
-		291 => return "radiogroup"
-		292 => return "rb"
-		293 => return "readonly"
-		294 => return "referrerpolicy"
-		295 => return "rel"
-		296 => return "required"
-		297 => return "reversed"
-		298 => return "rows"
-		299 => return "rowspan"
-		300 => return "rp"
-		301 => return "rt"
-		302 => return "rtc"
-		303 => return "ruby"
-		304 => return "s"
-		305 => return "samp"
-		306 => return "sandbox"
-		307 => return "scope"
-		308 => return "scoped"
-		309 => return "script"
-		310 => return "seamless"
-		311 => return "search"
-		312 => return "section"
-		313 => return "select"
-		314 => return "selected"
-		315 => return "shape"
-		316 => return "size"
-		317 => return "sizes"
-		318 => return "slot"
-		319 => return "small"
-		320 => return "sortable"
-		321 => return "sorted"
-		322 => return "source"
-		323 => return "spacer"
-		324 => return "span"
-		325 => return "spellcheck"
-		326 => return "src"
-		327 => return "srcdoc"
-		328 => return "srclang"
-		329 => return "srcset"
-		330 => return "start"
-		331 => return "step"
-		332 => return "strike"
-		333 => return "strong"
-		334 => return "style"
-		335 => return "sub"
-		336 => return "summary"
-		337 => return "sup"
-		338 => return "svg"
-		339 => return "system"
-		340 => return "tabindex"
-		341 => return "table"
-		342 => return "target"
-		343 => return "tbody"
-		344 => return "td"
-		345 => return "template"
-		346 => return "textarea"
-		347 => return "tfoot"
-		348 => return "th"
-		349 => return "thead"
-		350 => return "time"
-		351 => return "title"
-		352 => return "tr"
-		353 => return "track"
-		354 => return "translate"
-		355 => return "tt"
-		356 => return "type"
-		357 => return "typemustmatch"
-		358 => return "u"
-		359 => return "ul"
-		360 => return "updateviacache"
-		361 => return "usemap"
-		362 => return "value"
-		363 => return "var"
-		364 => return "video"
-		365 => return "wbr"
-		366 => return "width"
-		367 => return "workertype"
-		368 => return "wrap"
-		369 => return "xmp"
-		_ => return ""
-	}
+	if atom <= 0 or atom >= ATOM_NAMES.length() { return "" }
+	return ATOM_NAMES[atom].clone()
 }
 
 // HTML special elements (by atom).
@@ -5232,110 +4917,63 @@ fn body_end_class(atom Int) Int {
 	}
 }
 
+// SVG element names that keep mixed case, keyed by their lower-case form.
+SVG_TAGS := {
+	"altglyph": "altGlyph", "altglyphdef": "altGlyphDef",
+	"altglyphitem": "altGlyphItem", "animatecolor": "animateColor",
+	"animatemotion": "animateMotion", "animatetransform": "animateTransform",
+	"clippath": "clipPath", "feblend": "feBlend", "fecolormatrix": "feColorMatrix",
+	"fecomponenttransfer": "feComponentTransfer", "fecomposite": "feComposite",
+	"feconvolvematrix": "feConvolveMatrix", "fediffuselighting": "feDiffuseLighting",
+	"fedisplacementmap": "feDisplacementMap", "fedistantlight": "feDistantLight",
+	"feflood": "feFlood", "fefunca": "feFuncA", "fefuncb": "feFuncB",
+	"fefuncg": "feFuncG", "fefuncr": "feFuncR", "fegaussianblur": "feGaussianBlur",
+	"feimage": "feImage", "femerge": "feMerge", "femergenode": "feMergeNode",
+	"femorphology": "feMorphology", "feoffset": "feOffset",
+	"fepointlight": "fePointLight", "fespecularlighting": "feSpecularLighting",
+	"fespotlight": "feSpotLight", "fetile": "feTile", "feturbulence": "feTurbulence",
+	"foreignobject": "foreignObject", "glyphref": "glyphRef",
+	"lineargradient": "linearGradient", "radialgradient": "radialGradient",
+	"textpath": "textPath"
+}
+
 fn svg_tag(name String) String {
-	match name {
-		"altglyph" => return "altGlyph"
-		"altglyphdef" => return "altGlyphDef"
-		"altglyphitem" => return "altGlyphItem"
-		"animatecolor" => return "animateColor"
-		"animatemotion" => return "animateMotion"
-		"animatetransform" => return "animateTransform"
-		"clippath" => return "clipPath"
-		"feblend" => return "feBlend"
-		"fecolormatrix" => return "feColorMatrix"
-		"fecomponenttransfer" => return "feComponentTransfer"
-		"fecomposite" => return "feComposite"
-		"feconvolvematrix" => return "feConvolveMatrix"
-		"fediffuselighting" => return "feDiffuseLighting"
-		"fedisplacementmap" => return "feDisplacementMap"
-		"fedistantlight" => return "feDistantLight"
-		"feflood" => return "feFlood"
-		"fefunca" => return "feFuncA"
-		"fefuncb" => return "feFuncB"
-		"fefuncg" => return "feFuncG"
-		"fefuncr" => return "feFuncR"
-		"fegaussianblur" => return "feGaussianBlur"
-		"feimage" => return "feImage"
-		"femerge" => return "feMerge"
-		"femergenode" => return "feMergeNode"
-		"femorphology" => return "feMorphology"
-		"feoffset" => return "feOffset"
-		"fepointlight" => return "fePointLight"
-		"fespecularlighting" => return "feSpecularLighting"
-		"fespotlight" => return "feSpotLight"
-		"fetile" => return "feTile"
-		"feturbulence" => return "feTurbulence"
-		"foreignobject" => return "foreignObject"
-		"glyphref" => return "glyphRef"
-		"lineargradient" => return "linearGradient"
-		"radialgradient" => return "radialGradient"
-		"textpath" => return "textPath"
-		_ => return ""
-	}
+	return (SVG_TAGS.get(name) or "").clone()
+}
+
+// SVG attribute names that keep mixed case, keyed by their lower-case form.
+SVG_ATTRIBUTES := {
+	"attributename": "attributeName", "attributetype": "attributeType",
+	"basefrequency": "baseFrequency", "baseprofile": "baseProfile",
+	"calcmode": "calcMode", "clippathunits": "clipPathUnits",
+	"diffuseconstant": "diffuseConstant", "edgemode": "edgeMode",
+	"filterunits": "filterUnits", "glyphref": "glyphRef",
+	"gradienttransform": "gradientTransform", "gradientunits": "gradientUnits",
+	"kernelmatrix": "kernelMatrix", "kernelunitlength": "kernelUnitLength",
+	"keypoints": "keyPoints", "keysplines": "keySplines", "keytimes": "keyTimes",
+	"lengthadjust": "lengthAdjust", "limitingconeangle": "limitingConeAngle",
+	"markerheight": "markerHeight", "markerunits": "markerUnits",
+	"markerwidth": "markerWidth", "maskcontentunits": "maskContentUnits",
+	"maskunits": "maskUnits", "numoctaves": "numOctaves", "pathlength": "pathLength",
+	"patterncontentunits": "patternContentUnits",
+	"patterntransform": "patternTransform", "patternunits": "patternUnits",
+	"pointsatx": "pointsAtX", "pointsaty": "pointsAtY", "pointsatz": "pointsAtZ",
+	"preservealpha": "preserveAlpha", "preserveaspectratio": "preserveAspectRatio",
+	"primitiveunits": "primitiveUnits", "refx": "refX", "refy": "refY",
+	"repeatcount": "repeatCount", "repeatdur": "repeatDur",
+	"requiredextensions": "requiredExtensions", "requiredfeatures": "requiredFeatures",
+	"specularconstant": "specularConstant", "specularexponent": "specularExponent",
+	"spreadmethod": "spreadMethod", "startoffset": "startOffset",
+	"stddeviation": "stdDeviation", "stitchtiles": "stitchTiles",
+	"surfacescale": "surfaceScale", "systemlanguage": "systemLanguage",
+	"tablevalues": "tableValues", "targetx": "targetX", "targety": "targetY",
+	"textlength": "textLength", "viewbox": "viewBox", "viewtarget": "viewTarget",
+	"xchannelselector": "xChannelSelector", "ychannelselector": "yChannelSelector",
+	"zoomandpan": "zoomAndPan"
 }
 
 fn svg_attribute(name String) String {
-	match name {
-		"attributename" => return "attributeName"
-		"attributetype" => return "attributeType"
-		"basefrequency" => return "baseFrequency"
-		"baseprofile" => return "baseProfile"
-		"calcmode" => return "calcMode"
-		"clippathunits" => return "clipPathUnits"
-		"diffuseconstant" => return "diffuseConstant"
-		"edgemode" => return "edgeMode"
-		"filterunits" => return "filterUnits"
-		"glyphref" => return "glyphRef"
-		"gradienttransform" => return "gradientTransform"
-		"gradientunits" => return "gradientUnits"
-		"kernelmatrix" => return "kernelMatrix"
-		"kernelunitlength" => return "kernelUnitLength"
-		"keypoints" => return "keyPoints"
-		"keysplines" => return "keySplines"
-		"keytimes" => return "keyTimes"
-		"lengthadjust" => return "lengthAdjust"
-		"limitingconeangle" => return "limitingConeAngle"
-		"markerheight" => return "markerHeight"
-		"markerunits" => return "markerUnits"
-		"markerwidth" => return "markerWidth"
-		"maskcontentunits" => return "maskContentUnits"
-		"maskunits" => return "maskUnits"
-		"numoctaves" => return "numOctaves"
-		"pathlength" => return "pathLength"
-		"patterncontentunits" => return "patternContentUnits"
-		"patterntransform" => return "patternTransform"
-		"patternunits" => return "patternUnits"
-		"pointsatx" => return "pointsAtX"
-		"pointsaty" => return "pointsAtY"
-		"pointsatz" => return "pointsAtZ"
-		"preservealpha" => return "preserveAlpha"
-		"preserveaspectratio" => return "preserveAspectRatio"
-		"primitiveunits" => return "primitiveUnits"
-		"refx" => return "refX"
-		"refy" => return "refY"
-		"repeatcount" => return "repeatCount"
-		"repeatdur" => return "repeatDur"
-		"requiredextensions" => return "requiredExtensions"
-		"requiredfeatures" => return "requiredFeatures"
-		"specularconstant" => return "specularConstant"
-		"specularexponent" => return "specularExponent"
-		"spreadmethod" => return "spreadMethod"
-		"startoffset" => return "startOffset"
-		"stddeviation" => return "stdDeviation"
-		"stitchtiles" => return "stitchTiles"
-		"surfacescale" => return "surfaceScale"
-		"systemlanguage" => return "systemLanguage"
-		"tablevalues" => return "tableValues"
-		"targetx" => return "targetX"
-		"targety" => return "targetY"
-		"textlength" => return "textLength"
-		"viewbox" => return "viewBox"
-		"viewtarget" => return "viewTarget"
-		"xchannelselector" => return "xChannelSelector"
-		"ychannelselector" => return "yChannelSelector"
-		"zoomandpan" => return "zoomAndPan"
-		_ => return ""
-	}
+	return (SVG_ATTRIBUTES.get(name) or "").clone()
 }
 
 // ---- public parse ----
