@@ -496,33 +496,6 @@ MirValue fn_checked_emit(LowerFn *fn, MirOp op, const MirValue *args, uint32_t n
 
 /* ---- resource temporaries (absorbed from lower_temp.c) ---- */
 
-typedef struct Consumed { const MsFacts *facts; uint32_t param; bool found, moving, ref_result; } Consumed;
-
-static void note_consumed(void *ctx, const MsExpr *expr) {
-  Consumed *s = ctx;
-  const MsRef *ref = fn_name_fact(&(const LowerFn){.facts = s->facts}, expr);
-  s->found |= s->moving && ref != NULL && ref->kind == MS_REF_PARAM && ref->local == s->param && ms_facts_use(s->facts, expr->id) == MS_USE_MOVE;
-}
-
-static void note_handed_on(void *ctx, const MsStmt *stmt) {
-  const MsExpr *v = stmt->kind == MS_S_BIND ? stmt->u.bind.value : stmt->kind == MS_S_ASSIGN ? stmt->u.assign.value : stmt->kind == MS_S_RETURN ? stmt->u.expr : NULL;
-  if (v == NULL) return;
-  note_consumed(ctx, v);
-  Consumed *s = ctx;
-  const MsRef *ref = v->kind == MS_E_NAME ? ms_facts_ref(s->facts, v->id) : NULL;
-  s->found |= ref != NULL && ref->kind == MS_REF_PARAM && ref->local == s->param && !(s->ref_result && !s->moving && stmt->kind == MS_S_RETURN);
-}
-
-static bool callee_consumes(LowerFn *fn, const MsCall *call, uint32_t index) {
-  LowerTarget target;
-  if (!fn_callee_target(fn, call, &target)) return false;
-  Consumed state = {&fn->cx->program->modules.ptr[target.module].facts, index, false,
-                    index < target.func->params.len && target.func->params.ptr[index]->moving,
-                    ms_own_result_is_borrowed(fn->cx->program, target.module, target.node)};
-  ms_walk_block(&(const MsVisitor){.ctx = &state, .expr = note_consumed, .stmt = note_handed_on}, target.func->body);
-  return state.found;
-}
-
 static bool part_of_place(LowerFn *fn, const MsExpr *call, uint32_t depth) {
   const MsCall *fact = depth < 8 ? ms_facts_call(fn->facts, call->id) : NULL;
   if (fact == NULL || (fact->callee.kind != MS_REF_METHOD && fact->callee.kind != MS_REF_NATIVE && fact->callee.kind != MS_REF_FUNCTION)) return false;
@@ -548,7 +521,7 @@ static bool temp_type(LowerFn *fn, const MsExpr *expr, uint32_t index, const MsE
   const MsCall *call = ms_facts_call(fn->facts, expr->id);
   MsTyTable *types = &fn->cx->program->types;
   if (call == NULL || (written->kind != MS_E_CALL && !(written->kind == MS_E_LIST && callee_has_body(fn, call))) ||
-      fn_arg_moves(fn, expr, call, index, written) || callee_consumes(fn, call, index) ||
+      fn_arg_moves(fn, expr, call, index, written) ||
       ms_own_native_get(fn->cx->program, fn->facts, written) == MS_NATIVE_GET_MAP || part_of_place(fn, written, 0)) return false;
   const MsTy result = fn_node_checked(fn, expr->id);
   if (result == MS_TY_NONE || (ms_check_holds_resource(fn->cx->program, result) && fn->temps_keep &&
@@ -661,7 +634,7 @@ static bool temp_scan_enter(void *ctx, const MsExpr *expr) {
     if (w == NULL) continue;
     MsTy checked = MS_TY_NONE;
     const MsTy cty = w->kind == MS_E_CALL ? fn_subst_or_none(scan->fn, fn_read_type(scan->fn, w)) : MS_TY_NONE;
-    const bool clos = cty != MS_TY_NONE && !fn_arg_moves(scan->fn, expr, call, i, w) && !callee_consumes(scan->fn, call, i) &&
+    const bool clos = cty != MS_TY_NONE && !fn_arg_moves(scan->fn, expr, call, i, w) &&
                       ms_ty_kind(&scan->fn->cx->program->types, cty) == MS_TY_FUNCTION && fn_drops(scan->fn, fn_type(scan->fn, cty));
     scan->found = temp_type(scan->fn, expr, i, w, &checked) || clos;
   }
