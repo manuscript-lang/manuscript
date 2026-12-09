@@ -353,8 +353,12 @@ MirValue fn_value_operation(LowerFn *fn, MsSpan operation, const MirValue *args,
     if (fn_ty_data(fn, receiver)->kind == MK_IFACE) return fn_value_text(fn, args[0], receiver);
     if (receiver == MIR_STR) return fn_clone(fn, args[0], MIR_STR);
   }
+  if (nargs == 1 && ms_span_is_text(operation, "hash")) {
+    const MirValue slots[2] = {mir_b_type_desc(&fn->b, receiver), mir_b_slot_with(&fn->b, receiver, args[0], false)};
+    return fn_runtime_call(fn, lower_fmt_name(fn->cx, "msrt_slot_hash"), slots, 2, ret);
+  }
   /* The operations a value answers through its shape table: `msstd_value_<operation>` of the runtime. */
-  static const char *const shape_operations[] = {"text", "to_string", "equals", "hash"};
+  static const char *const shape_operations[] = {"text", "to_string"};
   bool shaped = false;
   for (size_t at = 0; at < sizeof shape_operations / sizeof shape_operations[0]; at++) shaped = shaped || ms_span_is_text(operation, shape_operations[at]);
   if (!shaped) return MIR_NONE;

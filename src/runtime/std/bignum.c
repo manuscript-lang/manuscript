@@ -23,7 +23,7 @@ void msstd_bn_must(int32_t ok);
 uint8_t msstd_bn_is_no_inverse(void);
 uint8_t msstd_bigint_equal(const MsObj *a, const MsObj *b);
 void msrt_bigint_to_string(const MsObj *a, MsString *out);
-uint64_t ms_bigint_hash(const MsObj *a);
+uint64_t msstd_bigint_hash(const MsObj *a);
 uint8_t msstd_bigint_parse_dec(const MsString *text, MsObj **out);
 void msstd_decimal_parts(const MsDecimal *d, uint64_t *lo, int64_t *hi, int64_t *exp);
 void msstd_decimal_make(uint64_t lo, int64_t hi, int64_t exp, MsDecimal *out);
@@ -43,9 +43,7 @@ static void bn_must(int ok) {
 }
 static const BIGNUM *bn_of(const MsObj *a) { return msrt_refbox_ptr(a); }
 static void cell_text(const void *c, MsString *out) { msrt_bigint_to_string(c, out); }
-static uint8_t cell_equal(const void *a, const void *b) { return msstd_bigint_equal(a, b); }
-static uint64_t cell_hash(const void *c) { return ms_bigint_hash(c); }
-static const MsShapeBigIntOps big_ops = {cell_text, cell_equal, cell_hash};
+static const MsShapeBigIntOps big_ops = {cell_text};
 static void bn_drop(void *p, void *c) {
   (void)c;
   if (p != NULL) BN_free((BIGNUM *)p);
@@ -90,7 +88,7 @@ void msrt_bigint_to_string(const MsObj *a, MsString *out) {
   *out = ms_string_from_span(ms_span_of_text(s));
   OPENSSL_free(s);
 }
-uint64_t ms_bigint_hash(const MsObj *a) {
+uint64_t msstd_bigint_hash(const MsObj *a) {
   const BIGNUM *bn = bn_of(a);
   const uint64_t sh = ms_hash_int((uint64_t)(bn == NULL ? 1 : (BN_is_negative(bn) ? 0 : 2)));
   if (bn == NULL) return ms_hash_combine(sh, ms_hash_int(0));

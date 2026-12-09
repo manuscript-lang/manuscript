@@ -288,14 +288,15 @@ static bool holds_interface(const MsTyTable *types, MsTy ty) {
   return false;
 }
 
-static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc *func, const MsMethod *method) {
+static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc *func, const MsMethod *method,
+                            const Reached *found) {
   const MsParams params = func->params;
   const uint64_t declared = declared_mask(pass, func, method), holds = declared & ~MS_RESULT_BORROWED;
   if ((declared & MS_RESULT_BORROWED) != 0 && holds == 0) {
     ms_own_reportf(pass->program, module, pos, "a `&` result points into an argument; mark that argument `hold`, or return an owned value");
     return;
   }
-  const Reached reached = reached_by(pass, params, func->body, MS_TY_NONE);
+  const Reached reached = *found;
   if (!reached.known) return;
   const uint64_t moved = moved_positions(pass, params) | (method != NULL && method->consuming ? UINT64_C(1) : 0);
   const uint64_t used = reached.all.mask & ~moved & ~function_positions(pass, params) & ~MS_RESULT_BORROWED;
@@ -334,8 +335,7 @@ static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc
   }
 }
 
-static bool report_mixed(Pass *pass, uint32_t module, MsNode node, MsParams params, MsStmts body, const MsTypeRef *result_ref) {
-  const Reached reached = reached_by(pass, params, body, written_type(pass, result_ref));
+static bool report_mixed(Pass *pass, uint32_t module, MsNode node, Reached reached) {
   if (!reached.known || reached.borrowed == NULL || reached.fresh == NULL) return false;
   ms_own_reportf(pass->program, module, reached.fresh->pos,
                  "this function returns a reference into its arguments at %u:%u but a new value here; return "
@@ -392,8 +392,10 @@ static void mixed_callable(void *ctx, const MsOwnCallable *c) {
   pass->look_receiver = c->method != NULL && pass->written != NULL &&
                         ms_own_look_record(pass->program, written_type(pass, c->decl->u.impl.receiver));
   const MsPos pos = c->method != NULL ? c->method->pos : c->decl->pos;
-  if (!report_mixed(pass, pass->self_module, c->node, c->params, c->body, c->func->result)) {
-    report_declared(pass, pass->self_module, pos, c->func, c->method);
+  /* the result type narrows only the fresh/borrowed pair report_mixed names; report_declared reads the rest */
+  const Reached reached = reached_by(pass, c->params, c->body, written_type(pass, c->func->result));
+  if (!report_mixed(pass, pass->self_module, c->node, reached)) {
+    report_declared(pass, pass->self_module, pos, c->func, c->method, &reached);
   }
 }
 
