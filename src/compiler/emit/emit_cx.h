@@ -56,6 +56,7 @@ typedef struct EmitCx {
   bool unwind_byte;
   const bool *parks;        /* mir_parking_funcs of the module */
   const bool *unwind_entry; /* mir_unwind_entries of the function; NULL when it does not read the flag or may run while unwinding */
+  const bool *flag_tested; /* blocks entered only by the clear edge of a flag test */
   const int64_t *iconst;
   const bool *narrow;
   const bool *low;
