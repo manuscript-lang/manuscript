@@ -91,10 +91,6 @@ export fn header_valid_value_range(hold b Bytes, off, len Int) Bool {
 	return true
 }
 
-export fn header_valid_value(hold b Bytes) Bool {
-	return header_valid_value_range(b, 0, b.length())
-}
-
 export fn header_eq_ci_range(hold a Bytes, aoff, alen Int, hold b Bytes) Bool {
 	blen := b.length()
 	if alen < 0 or alen != blen or aoff < 0 or aoff + alen > a.length() { return false }
@@ -617,8 +613,4 @@ export fn header_store_is_text(hold store HeaderStore) Bool {
 	}
 
 	return true
-}
-
-export fn header_store_group_count(hold store HeaderStore) Int {
-	return store.groups.length() / 4
 }

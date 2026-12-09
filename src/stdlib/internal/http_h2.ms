@@ -180,8 +180,6 @@ extern fn nghttp2_session_mem_recv2(
 
 extern fn nghttp2_session_mem_send2(sess Ptr[Void], out Ptr[ConstPtr[UInt8]?]) Int64
 
-extern fn nghttp2_session_want_read(sess Ptr[Void]) CInt
-
 extern fn nghttp2_session_want_write(sess Ptr[Void]) CInt
 
 extern fn nghttp2_session_consume(sess Ptr[Void], stream_id Int32, size CSize) CInt
@@ -844,13 +842,6 @@ export fn h2_send_next(st Ptr[NgH2State]) H2SendChunk {
 	if got < 0 { return H2SendChunk(ptr: null, len: got, ok: false) }
 
 	return H2SendChunk(ptr: dp, len: got, ok: true)
-}
-
-export fn h2_want_read(st Ptr[NgH2State]) Bool {
-	ng := st.read().ng
-	if ng == null { return false }
-
-	return nghttp2_session_want_read(ng) != 0
 }
 
 export fn h2_want_write(st Ptr[NgH2State]) Bool {
