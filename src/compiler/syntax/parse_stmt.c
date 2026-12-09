@@ -5,9 +5,7 @@
 
 static MsPattern *new_pattern(Parser *p, MsPos pos, MsPatternKind k) {
   MsPattern *pt = MS_ARENA_NEW(p->arena, MsPattern);
-  pt->id = parse_new_id(p);
-  pt->pos = pos;
-  pt->kind = (uint8_t)k;
+  *pt = (MsPattern){.id = parse_new_id(p), .pos = pos, .kind = (uint8_t)k};
   return pt;
 }
 
@@ -29,8 +27,10 @@ MS_NODISCARD static bool pattern_inner(Parser *p, MsPattern **out) {
     if (!parse_take(p, MS_T_RBracket)) {
       size_t m = parse_mark(p);
       for (;;) {
-        if (!parse_push_pattern(p))
+        MsPattern *el = NULL;
+        if (!parse_pattern(p, &el))
           return false;
+        parse_push_ptr(p, el);
         if (parse_list_stop(p, MS_T_RBracket))
           break;
       }
@@ -98,18 +98,15 @@ MsStmt *parse_finish_stmt(Parser *p, const MsStmt *st) {
 MsStmt *parse_destructure(Parser *p, MsPattern *pat, MsName hidden) {
   MsPos pos = pat->pos;
   MsExpr *value = parse_mk_name(p, pos, hidden);
-  MsStmt *s = MS_ARENA_NEW(p->arena, MsStmt);
-  *s = (MsStmt){.id = parse_new_id(p), .pos = pos, .kind = MS_S_BIND, .u.bind = {.pattern = pat, .value = value}};
-  return s;
+  return parse_finish_stmt(
+      p, &((MsStmt){.pos = pos, .kind = MS_S_BIND, .u.bind = {.pattern = pat, .value = value}}));
 }
 
 static bool typed_binding_ahead(const Parser *p) {
   MsToken second_token = parse_ahead(p, 1);
   MsTok second = (MsTok)second_token.kind;
-  bool spaced_paren = second == MS_T_LParen && second_token.lo != parse_peek(p).hi;
-  if (second != MS_T_Name && second != MS_T_Fn && !spaced_paren) {
+  if (second != MS_T_Name && second != MS_T_Fn && !(second == MS_T_LParen && second_token.lo != parse_peek(p).hi))
     return false;
-  }
   size_t depth = 0;
   for (size_t i = p->at + 1; i < p->ntokens; i++) {
     switch (p->tokens[i].kind) {
@@ -159,12 +156,11 @@ MS_NODISCARD bool parse_binding(Parser *p, bool is_mutable, const MsPos *group, 
     if (named && parse_kind(p) != MS_T_ColonAssign && parse_kind(p) != MS_T_Assign &&
         !parse_name_type(p, parse_previous(p), &ty))
       return false;
-    if (parse_kind(p) == MS_T_ColonAssign) {
+    if (parse_kind(p) == MS_T_ColonAssign)
       return parse_fail_fix(
           p, parse_peek(p),
           ms_span_of_text("'var' binds with '=': write 'var x = value'; ':=' declares an immutable binding"),
           ms_span_of_text("="));
-    }
     if (!parse_need(p, MS_T_Assign))
       return false;
   } else {
@@ -187,30 +183,28 @@ MS_NODISCARD bool parse_binding(Parser *p, bool is_mutable, const MsPos *group, 
   return true;
 }
 
-MS_NODISCARD bool parse_binding_group(Parser *p, MsToken keyword, MsStmts *out) {
+MS_NODISCARD static bool binding_group(Parser *p, MsToken keyword, MsStmts *out) {
   uint32_t indent = keyword.pos.column;
   for (long i = (long)p->at - 2; i >= 0 && p->tokens[i].pos.line == keyword.pos.line && p->tokens[i].kind != MS_T_Newline;
        i--) {
     indent = p->tokens[i].pos.column;
   }
   const char *kw = ms_tok_str((MsTok)keyword.kind);
-  if (p->inline_statement) {
+  if (p->inline_statement)
     return parse_fail(p, parse_peek(p),
                       parse_fmt(p,
                                 "a binding group needs its own lines; put '%s (' on a line of its own with one "
                                 "binding per indented line, or write single '%s name = value' bindings",
                                 kw, kw));
-  }
   if (!parse_need(p, MS_T_LParen))
     return false;
-  if (parse_kind(p) != MS_T_Newline) {
+  if (parse_kind(p) != MS_T_Newline)
     return parse_fail(
         p, parse_peek(p),
         parse_fmt(p,
                   "a binding group starts its entries on the next line; write '%s (' then one 'name = value' "
                   "per indented line, or destructure with '%s [a, b] = value' or '%s {x, y} = value'",
                   kw, kw, kw));
-  }
   parse_next(p);
   size_t m = parse_mark(p);
   uint32_t count = 0;
@@ -218,11 +212,10 @@ MS_NODISCARD bool parse_binding_group(Parser *p, MsToken keyword, MsStmts *out) 
     parse_newlines(p);
     MsToken t = parse_peek(p);
     if (t.kind == MS_T_RParen) {
-      if (t.pos.column != indent) {
+      if (t.pos.column != indent)
         return parse_fail(p, t,
                           parse_fmt(p, "the closing ')' of a binding group aligns with its '%s' line, at column %u",
                                     kw, indent));
-      }
       break;
     }
     if (t.kind == MS_T_Eof) {
@@ -233,24 +226,24 @@ MS_NODISCARD bool parse_binding_group(Parser *p, MsToken keyword, MsStmts *out) 
                         parse_fmt(p, "binding group entries are indented four spaces past the '%s' line, to column %u",
                                   kw, indent + 4));
     }
-    if (!parse_push_binding(p, true, &keyword.pos, parse_peek(p).pos))
+    MsStmt *entry = NULL;
+    if (!parse_binding(p, true, &keyword.pos, parse_peek(p).pos, &entry))
       return false;
-    if (parse_kind(p) == MS_T_Comma) {
+    parse_push_ptr(p, entry);
+    if (parse_kind(p) == MS_T_Comma)
       return parse_fail(p, parse_peek(p),
                         parse_fmt(p,
                                   "a binding group holds one 'name = value' per line, not a comma list; to "
                                   "destructure write '%s [a, b] = value' or '%s {x, y} = value'",
                                   kw, kw));
-    }
     if (parse_previous(p).kind != MS_T_BlockClose && !parse_need(p, MS_T_Newline))
       return false;
     count++;
   }
-  if (count == 0) {
+  if (count == 0)
     return parse_fail(
         p, parse_peek(p),
         ms_span_of_text("a binding group cannot be empty; add 'name = value' lines or remove the group"));
-  }
   if (!parse_need(p, MS_T_RParen) || !parse_end(p))
     return false;
   out->ptr = parse_finish(p, m, &out->len, sizeof(void *), _Alignof(void *));
@@ -262,9 +255,8 @@ MS_NODISCARD bool parse_statements(Parser *p, bool allow_value) {
   if (!parse_statement(p, allow_value, &s))
     return false;
   parse_push_ptr(p, s);
-  for (uint32_t i = 0; i < p->nqueued; i++) {
+  for (uint32_t i = 0; i < p->nqueued; i++)
     parse_push_ptr(p, p->queued[i]);
-  }
   p->queued = NULL;
   p->nqueued = 0;
   return true;
@@ -325,8 +317,7 @@ static bool report_foreign_keyword(Parser *p, MsToken t, MsSpan n) {
     for (size_t j = 0; j < MS_COUNT_OF(e->words) && e->words[j] != NULL; j++) {
       if (ms_span_is_text(n, e->words[j])) {
         MsSpan advice = e->quotes_word ? parse_fmt(p, e->advice, n) : ms_span_of_text(e->advice);
-        return !(e->fix != NULL ? parse_fail_fix(p, t, advice, ms_span_of_text(e->fix))
-                                : parse_fail(p, t, advice));
+        return !(e->fix != NULL ? parse_fail_fix(p, t, advice, ms_span_of_text(e->fix)) : parse_fail(p, t, advice));
       }
     }
   }
@@ -339,9 +330,8 @@ static bool starts_binding_target(MsTok k) {
 
 static bool report_removed_let(Parser *p, MsToken first, MsSpan message) {
   MsToken name = parse_ahead(p, 1), eq = parse_ahead(p, 2);
-  if (name.kind == MS_T_Name && eq.kind == MS_T_Assign) {
+  if (name.kind == MS_T_Name && eq.kind == MS_T_Assign)
     return parse_fail_fix_range(p, first, eq, message, parse_fmt(p, "%S :=", parse_text(p, name)));
-  }
   return parse_fail(p, first, message);
 }
 
@@ -371,12 +361,11 @@ MS_NODISCARD static bool expression_statement(Parser *p, MsToken t, bool allow_v
     if (!p->inline_return && !is_call && !try_call && !allow_value) {
       if (e->kind == MS_E_NAME && report_foreign_keyword(p, t, ms_names_span(p->names, e->u.sym)))
         return false;
-      if (parse_kind(p) == MS_T_Comma) {
+      if (parse_kind(p) == MS_T_Comma)
         return parse_fail(
             p, t,
             ms_span_of_text("a statement cannot start with a comma-separated list of names: write one binding "
                             "per line ('a := f()'), or destructure one value with '[a, b] := value'"));
-      }
       return parse_fail(p, t,
                         ms_span_of_text("only a call, a call followed by '?', or match can be a standalone expression statement; "
                                         "use 'name := ...' to keep the value, 'return' to return it, or call a function"));
@@ -419,16 +408,16 @@ MS_NODISCARD static bool local_fn_statement(Parser *p, MsToken t, MsStmt *st, Ms
   MsToken name = {0};
   if (!parse_need_token(p, MS_T_Name, &name))
     return false;
-  if (parse_kind(p) == MS_T_LBracket) {
+  if (parse_kind(p) == MS_T_LBracket)
     return parse_fail(p, parse_peek(p),
                       ms_span_of_text("a local fn cannot take type parameters; declare a generic function at module level"));
-  }
   MsParams params = {0};
   MsTypeRef *result = NULL;
   MsStmts body = {0};
   if (!parse_parameters(p, true, false, &params) || !parse_result_type(p, &result) ||
-      !parse_statement_suite(p, true, false, &body))
+      !parse_statement_suite(p, true, false, &body)) {
     return false;
+  }
   uint32_t pid = parse_new_id(p);
   MsExpr *value = parse_mk(p, t.pos, MS_E_LAMBDA);
   value->u.lambda.params = params;
@@ -461,16 +450,14 @@ MS_NODISCARD static bool if_statement(Parser *p, MsToken t, MsStmt *st, MsStmt *
     MsPattern *pat = NULL;
     if (!parse_pattern(p, &pat))
       return false;
-    if (pat->kind != MS_P_NAME) {
+    if (pat->kind != MS_P_NAME)
       return parse_fail(p, t,
                         ms_span_of_text("an if binding takes one name; write 'if value := result { ... }' and destructure "
                                         "the value inside the branch"));
-    }
-    if (parse_kind(p) == MS_T_LParen) {
+    if (parse_kind(p) == MS_T_LParen)
       return parse_fail(p, t,
                         ms_span_of_text("an if binding unwraps a Result into one name; it does not match alternative "
                                         "cases. Write 'match value { ... }' with a 'Case(x) => ...' arm, or 'if value := result { ... }'"));
-    }
     bind = pat;
     if (!parse_need(p, is_mutable ? MS_T_Assign : MS_T_ColonAssign))
       return false;
@@ -506,12 +493,11 @@ MS_NODISCARD static bool while_statement(Parser *p, MsStmt *st, MsStmt **out) {
   MsExpr *cond = NULL;
   if (!parse_expression(p, 0, &cond))
     return false;
-  if (parse_kind(p) == MS_T_ColonAssign) {
+  if (parse_kind(p) == MS_T_ColonAssign)
     return parse_fail(
         p, parse_peek(p),
         ms_span_of_text("while takes a condition, not a binding; to loop while a value is present write 'while "
                         "true { ... }', test it inside with 'if value != null { ... }' (or 'if name := result { ... }'), and leave with 'else { break }'"));
-  }
   MsStmts body = {0};
   if (!parse_suite(p, &body))
     return false;
@@ -524,20 +510,18 @@ MS_NODISCARD static bool while_statement(Parser *p, MsStmt *st, MsStmt **out) {
 
 MS_NODISCARD static bool for_statement(Parser *p, MsStmt *st, MsStmt **out) {
   p->at++;
-  if (parse_kind(p) == MS_T_LParen) {
+  if (parse_kind(p) == MS_T_LParen)
     return parse_fail(p, parse_peek(p),
                       ms_span_of_text("for does not take parentheses or a counter clause; write 'for item in "
                                       "items { ... }' to visit a List, or 'for i in 0..n { ... }' to count"));
-  }
-  if (parse_kind(p) == MS_T_Var) {
+  if (parse_kind(p) == MS_T_Var)
     return parse_fail(p, parse_peek(p),
                       ms_span_of_text("a loop element is read-only, so 'for' takes no 'var'; to change the elements, loop over "
                                       "their positions: 'for i in 0..items.length() { items[i].update() }'"));
-  }
   MsName name = 0;
   MsPattern *pat = NULL;
   if (parse_kind(p) == MS_T_LBracket || parse_kind(p) == MS_T_LBrace) {
-    name = parse_intern(p, PARSE_HIDDEN_ITEM);
+    name = parse_intern(p, "for item");
     if (!parse_pattern(p, &pat))
       return false;
   } else {
@@ -546,15 +530,13 @@ MS_NODISCARD static bool for_statement(Parser *p, MsStmt *st, MsStmt **out) {
       return false;
     name = parse_sym(p, name_token);
   }
-  if (parse_kind(p) == MS_T_Name && parse_text_is(p, parse_peek(p), "of")) {
+  if (parse_kind(p) == MS_T_Name && parse_text_is(p, parse_peek(p), "of"))
     return parse_fail(p, parse_peek(p), ms_span_of_text("for uses 'in', not 'of'; write 'for item in items { ... }'"));
-  }
-  if (parse_kind(p) == MS_T_Comma) {
+  if (parse_kind(p) == MS_T_Comma)
     return parse_fail(p, parse_peek(p),
                       ms_span_of_text("for binds one name or one pattern; to read positions, loop over the entries, e.g. 'for "
                                       "entry in items.entries() { ... }' and use entry.index and entry.value (a Map's entries() give "
                                       "entry.key and entry.value), or destructure each element with 'for [a, b] in pairs { ... }'"));
-  }
   MsExpr *iter = NULL;
   MsStmts body = {0};
   if (!parse_need(p, MS_T_In) || !parse_expression(p, 0, &iter) || !parse_suite(p, &body))
@@ -578,18 +560,16 @@ MS_NODISCARD bool parse_statement(Parser *p, bool allow_value, MsStmt **out) {
   MsToken t = parse_peek(p);
   MsStmt st = {.pos = t.pos};
   *out = NULL;
-  if (t.kind == MS_T_Underscore && parse_ahead(p, 1).kind == MS_T_ColonAssign) {
+  if (t.kind == MS_T_Underscore && parse_ahead(p, 1).kind == MS_T_ColonAssign)
     return parse_fail_fix_range(p, t, parse_ahead(p, 1),
                                 ms_span_of_text("'_ := value' was removed; write 'void value' to run an expression "
                                                 "and drop its result on purpose"),
                                 ms_span_of_text("void"));
-  }
-  if (t.kind == MS_T_Name && parse_text_is(p, t, "let") && starts_binding_target((MsTok)parse_ahead(p, 1).kind)) {
+  if (t.kind == MS_T_Name && parse_text_is(p, t, "let") && starts_binding_target((MsTok)parse_ahead(p, 1).kind))
     return report_removed_let(
         p, t,
         ms_span_of_text("'let' was removed; bind with 'x := value' (or 'x Type := value'), destructure with "
                         "'[a, b] := value', and use 'var x = value' for a mutable binding"));
-  }
   if (starts_binding_target((MsTok)t.kind) && parse_binding_ahead(p)) {
     MsStmt *s = NULL;
     if (!parse_binding(p, false, NULL, t.pos, &s) || !parse_end(p))
@@ -606,7 +586,7 @@ MS_NODISCARD bool parse_statement(Parser *p, bool allow_value, MsStmt **out) {
     p->at++;
     if (parse_kind(p) == MS_T_LParen) {
       MsStmts entries = {0};
-      if (!parse_binding_group(p, t, &entries))
+      if (!binding_group(p, t, &entries))
         return false;
       p->nqueued = entries.len - 1;
       p->queued = entries.ptr + 1;
@@ -664,9 +644,8 @@ static bool last_in_suite(const Parser *p) {
          parse_ahead(p, n).kind != MS_T_BlockClose) {
     n++;
   }
-  while (parse_ahead(p, n).kind == MS_T_Newline) {
+  while (parse_ahead(p, n).kind == MS_T_Newline)
     n++;
-  }
   return parse_ahead(p, n).kind == MS_T_BlockClose || parse_ahead(p, n).kind == MS_T_Eof;
 }
 
@@ -677,10 +656,9 @@ MS_NODISCARD static bool statement_suite_inner(Parser *p, bool is_expression, bo
   const bool arrow = value_body && parse_kind(p) == MS_T_FatArrow;
   if (arrow) {
     p->at++;
-    if (parse_kind(p) == MS_T_Newline || parse_kind(p) == MS_T_Ellipsis) {
+    if (parse_kind(p) == MS_T_Newline || parse_kind(p) == MS_T_Ellipsis)
       return parse_fail(p, parse_peek(p),
                         ms_span_of_text("'=>' takes one expression on the same line; write a longer body inside braces"));
-    }
   }
   if (arrow && parse_kind(p) != MS_T_BlockOpen) {
     if (parse_kind(p) == MS_T_If) {
@@ -688,18 +666,14 @@ MS_NODISCARD static bool statement_suite_inner(Parser *p, bool is_expression, bo
       MsPos at_pos = parse_peek(p).pos;
       Checkpoint checkpoint = parse_checkpoint_take(p);
       MsExpr *value = NULL;
-      bool ok = parse_expression(p, 0, &value) && (is_expression || parse_end(p));
-      if (!ok) {
-        parse_checkpoint_restore(p, &checkpoint);
-        p->at = start;
-      } else {
-        MsStmt *s = MS_ARENA_NEW(p->arena, MsStmt);
-        *s = (MsStmt){.id = parse_new_id(p), .pos = at_pos, .kind = MS_S_RETURN, .u.expr = value};
+      if (parse_expression(p, 0, &value) && (is_expression || parse_end(p))) {
         MsStmts result = {MS_ARENA_NEW_ARRAY(p->arena, MsStmt *, 1), 1};
-        result.ptr[0] = s;
+        result.ptr[0] = parse_finish_stmt(p, &((MsStmt){.pos = at_pos, .kind = MS_S_RETURN, .u.expr = value}));
         *out = result;
         return true;
       }
+      parse_checkpoint_restore(p, &checkpoint);
+      p->at = start;
     }
     if (parse_kind(p) == MS_T_While || parse_kind(p) == MS_T_For) {
       MsToken t = parse_peek(p);
@@ -716,12 +690,11 @@ MS_NODISCARD static bool statement_suite_inner(Parser *p, bool is_expression, bo
     *out = body;
     return true;
   }
-  if (value_body && parse_kind(p) == MS_T_Colon && parse_ahead(p, 1).kind != MS_T_Newline) {
+  if (value_body && parse_kind(p) == MS_T_Colon && parse_ahead(p, 1).kind != MS_T_Newline)
     return parse_fail_fix(p, parse_peek(p),
                           ms_span_of_text("a one-line function body is written with '=>', as in fn f() Int => 1; a "
                                           "longer body goes in braces"),
                           ms_span_of_text(" =>"));
-  }
   if (!parse_need(p, MS_T_BlockOpen))
     return false;
   parse_newlines(p);
@@ -748,11 +721,10 @@ MS_NODISCARD static bool statement_suite_inner(Parser *p, bool is_expression, bo
     return false;
   MsStmts body;
   body.ptr = parse_finish(p, m, &body.len, sizeof(void *), _Alignof(void *));
-  if (body.len == 0) {
+  if (body.len == 0)
     return parse_fail(p, parse_previous(p),
                       ms_span_of_text("a block cannot be empty; add at least one statement, or write '...' inside "
                                       "the braces for a runtime-bound declaration"));
-  }
   *out = body;
   return true;
 }
