@@ -53,14 +53,20 @@ fn hold String.cut_suffix(suffix String) &String? {
 // else is `null`.
 fn String.parse_bool() Bool? {
 	word := self.trim().lower()
-	if word == "true" or word == "t" or word == "1" or word == "yes" or word == "on" {
-		return true
-	}
-	if word == "false" or word == "f" or word == "0" or word == "no" or word == "off" {
-		return false
-	}
+	if is_true_word(word) { return true }
+	if is_false_word(word) { return false }
 
 	return null
+}
+
+fn is_true_word(word String) Bool {
+	return word == "true" or word == "t" or word == "1" or word == "yes" or word == "on"
+}
+
+fn is_false_word(word String) Bool {
+	return (
+		word == "false" or word == "f" or word == "0" or word == "no" or word == "off"
+	)
 }
 
 // The text before and after the first (or last) separator, as returned by
@@ -186,52 +192,47 @@ fn scalar_width(code Int) Int {
 // Splits around runs of characters (one-scalar strings) for which `is_separator`
 // returns true. The result has no empty items.
 fn String.fields_by(is_separator fn(String) Bool) List[String] {
-	var out = List[String]()
-
 	// ASCII text: a scalar index is a byte offset, so each field is one copy of its run
 	// instead of a builder per field.
-	if self.length() == self.scalar_length() {
-		var start = -1
-		var i = 0
+	if self.length() == self.scalar_length() { return ascii_fields(self, is_separator) }
 
-		for c in self.chars() {
-			if is_separator(c) {
-				if start >= 0 {
-					out.append(self.view(start, i).clone())
-					start = -1
-				}
-			} else if start < 0 {
-				start = i
-			}
-
-			i += 1
-		}
-
-		if start >= 0 {
-			out.append(self.view(start, i).clone())
-		}
-		return out
-	}
-
+	var out = List[String]()
 	var current = ""
 	var open = false
 
 	for c in self.chars() {
-		if is_separator(c) {
-			if open {
-				out.append(current)
-				current = ""
-				open = false
-			}
-		} else {
+		if not is_separator(c) {
 			current += c
 			open = true
+		} else if open {
+			out.append(current)
+			current = ""
+			open = false
 		}
 	}
 
-	if open {
-		out.append(current)
+	if open { out.append(current) }
+	return out
+}
+
+// The runs of ASCII `text` between separators.
+fn ascii_fields(text String, is_separator fn(String) Bool) List[String] {
+	var out = List[String]()
+	var start = -1
+	var i = 0
+
+	for c in text.chars() {
+		if not is_separator(c) {
+			if start < 0 { start = i }
+		} else if start >= 0 {
+			out.append(text.view(start, i).clone())
+			start = -1
+		}
+
+		i += 1
 	}
+
+	if start >= 0 { out.append(text.view(start, i).clone()) }
 	return out
 }
 
@@ -245,21 +246,14 @@ fn String.equal_fold(other String) Bool {
 	// side hands the whole comparison to the full case mapping.
 	left := self.view_bytes()
 	right := other.view_bytes()
-	var shared = left.length()
-	if right.length() < shared { shared = right.length() }
-
+	shared := left.length().min(right.length())
 	var at = 0
 
 	while at < shared {
 		a := left.get(at)
 		b := right.get(at)
 		if a >= 128 or b >= 128 { return fold_key(self) == fold_key(other) }
-
-		if a != b {
-			low_a := if a >= 65 and a <= 90 { a + 32 } else { a }
-			low_b := if b >= 65 and b <= 90 { b + 32 } else { b }
-			if low_a != low_b { return false }
-		}
+		if ascii_lower(a) != ascii_lower(b) { return false }
 
 		at += 1
 	}
@@ -267,6 +261,10 @@ fn String.equal_fold(other String) Bool {
 	// A longer text keeps scalars the shorter one lacks, and no case mapping erases a
 	// scalar, so the keys differ in length.
 	return left.length() == right.length()
+}
+
+fn ascii_lower(b UInt8) UInt8 {
+	return if b >= 65 and b <= 90 { b + 32 } else { b }
 }
 
 // Capital sharp s (U+1E9E) uppercases to itself but is the capital form of "ß", so it
@@ -341,25 +339,29 @@ fn String.title() String {
 	while at < count and bytes.get(at) < 128 { at += 1 }
 	if at < count { return title_scalars(self) }
 
-	// ASCII text: lowercase it once and copy the lowercase runs between the first
-	// letters of words, which come from the uppercase alphabet by index.
-	lowered := self.lower()
+	return title_ascii(self, bytes)
+}
+
+fn is_ascii_letter(b UInt8) Bool {
+	return (b >= 97 and b <= 122) or (b >= 65 and b <= 90)
+}
+
+// `title` for ASCII text: lowercase it once and copy the lowercase runs between the
+// first letters of words, which come from the uppercase alphabet by index.
+fn title_ascii(text String, bytes Bytes) String {
+	lowered := text.lower()
 	var out = ""
 	var copied = 0
 	var in_word = false
 
-	for i in 0..count {
+	for i in 0..bytes.length() {
 		b := bytes.get(i)
-		word := (
-			(b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122)
-			or b == 39
-		)
+		word := is_ascii_letter(b) or (b >= 48 and b <= 57) or b == 39
 
-		if word and not in_word and ((b >= 97 and b <= 122) or (b >= 65 and b <= 90)) {
+		if word and not in_word and is_ascii_letter(b) {
 			out += lowered.view(copied, i)
 
-			var letter = b.to_int() - 97
-			if b <= 90 { letter = b.to_int() - 65 }
+			letter := if b <= 90 { b.to_int() - 65 } else { b.to_int() - 97 }
 			out += "ABCDEFGHIJKLMNOPQRSTUVWXYZ".view(letter, letter + 1)
 			copied = i + 1
 		}
@@ -367,7 +369,7 @@ fn String.title() String {
 		in_word = word
 	}
 
-	out += lowered.view(copied, count)
+	out += lowered.view(copied, bytes.length())
 	return out
 }
 
@@ -448,17 +450,8 @@ fn greek_titlecase_of(code Int) Int {
 // `ʼN`).
 fn title_scalar(c String) String {
 	code := c.scalar_at(0, -1)
-	if code >= 0x01C4 and code <= 0x01C6 { return "ǅ" }
-	if code >= 0x01C7 and code <= 0x01C9 { return "ǈ" }
-	if code >= 0x01CA and code <= 0x01CC { return "ǋ" }
-	if code >= 0x01F1 and code <= 0x01F3 { return "ǲ" }
-
-	// The Greek letters with ypogegrammeni have their own titlecase letters (category
-	// Lt).
-	if greek_titlecase(code) { return c.clone() }
-
-	mapped := greek_titlecase_of(code)
-	if mapped > 0 { return from_scalars([mapped]).get_or(c.clone()) }
+	special := special_title(code, c)
+	if special != null { return special }
 
 	upper := c.upper()
 
@@ -473,17 +466,26 @@ fn title_scalar(c String) String {
 
 	for u in upper.chars() {
 		cased := u.lower() != u or u.upper() != u
-
-		if cased and seen_cased {
-			out += u.lower()
-		} else {
-			out += u
-		}
-
+		out += if cased and seen_cased { u.lower() } else { u.clone() }
 		if cased { seen_cased = true }
 	}
 
 	return out
+}
+
+// The titlecase of a scalar with its own titlecase letter: the four digraph families
+// and the Greek letters with ypogegrammeni (category Lt); null for any other.
+fn special_title(code Int, c String) String? {
+	if code >= 0x01C4 and code <= 0x01CC {
+		return ["ǅ", "ǈ", "ǋ"][(code - 0x01C4) / 3].clone()
+	}
+	if code >= 0x01F1 and code <= 0x01F3 { return "ǲ" }
+	if greek_titlecase(code) { return c.clone() }
+
+	mapped := greek_titlecase_of(code)
+	if mapped > 0 { return from_scalars([mapped]).get_or(c.clone()) }
+
+	return null
 }
 
 // Replaces each scalar (a one-scalar string) with the result of `transform`; an
@@ -534,40 +536,14 @@ fn String.replace_each(pairs Map[String, String]) String {
 
 	var copied = 0
 	var i = 0
-	count := keys.length()
 
 	while i < n {
-		var at = n
-		var first = 0
-
-		for j in 0..count {
-			if nexts[j] < i {
-				nexts[j] = bytes.index_of_byte(keys[j].get(0), i) or n
-			}
-
-			if nexts[j] < at {
-				at = nexts[j]
-				first = j
-			}
-		}
-
+		at := nearest_key(bytes, keys, nexts, i)
 		if at >= n { break }
 
 		i = at
 
-		// The earliest key in map order whose first byte is here goes first.
-		var hit = -1
-
-		for j in first..count {
-			if nexts[j] != i { continue }
-
-			end := i + keys[j].length()
-
-			if end <= n and bytes.view(i, end) == keys[j] {
-				hit = j
-				break
-			}
-		}
+		hit := matching_key(bytes, keys, nexts, i)
 
 		if hit < 0 {
 			i += 1
@@ -582,6 +558,31 @@ fn String.replace_each(pairs Map[String, String]) String {
 
 	out += self.view(copied, n)
 	return out
+}
+
+// The next offset at or after `i` where some key's first byte occurs, or the length.
+fn nearest_key(bytes Bytes, keys List[Bytes], var nexts List[Int], i Int) Int {
+	n := bytes.length()
+	var at = n
+
+	for j in 0..keys.length() {
+		if nexts[j] < i { nexts[j] = bytes.index_of_byte(keys[j].get(0), i) or n }
+		if nexts[j] < at { at = nexts[j] }
+	}
+
+	return at
+}
+
+// The earliest key in map order that matches at `i`, or -1.
+fn matching_key(bytes Bytes, keys List[Bytes], nexts List[Int], i Int) Int {
+	for j in 0..keys.length() {
+		if nexts[j] != i { continue }
+
+		end := i + keys[j].length()
+		if end <= bytes.length() and bytes.view(i, end) == keys[j] { return j }
+	}
+
+	return -1
 }
 
 fn is_word_scalar(c String) Bool {

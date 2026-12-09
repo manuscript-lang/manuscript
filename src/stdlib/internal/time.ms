@@ -253,53 +253,53 @@ fn civil_of(local_seconds, nanosecond Int) Civil {
 	)
 }
 
-fn local_seconds(year, month, day, hour, minute, second Int) Int {
+// The calendar fields of a local time.
+export type CalendarFields {
+	year, month, day, hour, minute, second, nanosecond Int
+}
+
+fn local_seconds(f CalendarFields) Int {
 	return (
-		days_from_civil(year, month, day) * SECONDS_PER_DAY + hour * 3600 + minute * 60
-		+ second
+		days_from_civil(f.year, f.month, f.day) * SECONDS_PER_DAY + f.hour * 3600
+		+ f.minute * 60 + f.second
 	)
 }
 
-// ---- RFC 3339 parsing, formatting, and Date breakdown ----
+// Whether the fields name a real date of years 1 through 9999.
+fn date_valid(f CalendarFields) Bool {
+	if f.year < 1 or f.year > 9999 or f.month < 1 or f.month > 12 { return false }
+	return f.day >= 1 and f.day <= days_in_month(f.year, f.month)
+}
+
+// Whether the fields name a real time of day.
+fn time_valid(f CalendarFields) Bool {
+	if f.hour < 0 or f.hour > 23 or f.minute < 0 or f.minute > 59 { return false }
+	if f.second < 0 or f.second > 59 { return false }
+
+	return f.nanosecond >= 0 and f.nanosecond < NANOS_PER_SECOND
+}
+
+fn fields_valid(f CalendarFields) Bool {
+	return date_valid(f) and time_valid(f)
+}
 
 fn append_padded(var out BytesBuilder, number, width Int) Void {
 	var rev List[UInt8] = []
-	var neg = false
+	var n = number
+	if n == 0 { rev.append(48) }
 
-	if number == 0 {
-		rev.append(48)
-	} else if number < 0 {
-		neg = true
-
-		var n = number
-
-		while n != 0 {
-			d := -(n % 10)
-			rev.append((48 + d).to_uint8() or 0)
-			n /= 10
-		}
-	} else {
-		var n = number
-
-		while n != 0 {
-			d := n % 10
-			rev.append((48 + d).to_uint8() or 0)
-			n /= 10
-		}
+	// The remainder of a negative number is negative, so take its magnitude.
+	while n != 0 {
+		d := n % 10
+		rev.append((48 + (if d < 0 { -d } else { d })).to_uint8() or 0)
+		n /= 10
 	}
 
-	count := rev.length()
-	sign := if neg { 1 } else { 0 }
-	if neg {
-		out.append(45)
-	}
+	sign := if number < 0 { 1 } else { 0 }
+	if number < 0 { out.append(45) }
+	for i in 0..width - rev.length() - sign { out.append(48) }
 
-	padding := if width > count + sign { width - count - sign } else { 0 }
-	for i in 0..padding {
-		out.append(48)
-	}
-
-	var k = count - 1
+	var k = rev.length() - 1
 
 	while k >= 0 {
 		out.append(rev[k])
@@ -328,93 +328,84 @@ fn parse_digits(bytes Bytes, start, stop Int) Int {
 	return result
 }
 
+// A fractional second read from text: its nanoseconds and where it ends.
+type Fraction {
+	nanos, end Int
+}
+
+// Reads the optional `.fraction` of one to nine digits at `at`.
+fn parse_fraction(bytes Bytes, at Int) Fraction! {
+	if bytes.get(at).to_int() != 46 { return ok(Fraction(nanos: 0, end: at)) }
+
+	fstart := at + 1
+	var fend = fstart
+	while fend < bytes.length() and is_digit_byte(bytes.get(fend).to_int()) {
+		fend += 1
+	}
+
+	width := fend - fstart
+	if width < 1 or width > 9 { return error(invalid_data()) }
+
+	var frac = parse_digits(bytes, fstart, fend)
+	for i in width..9 { frac *= 10 }
+	return ok(Fraction(nanos: frac, end: fend))
+}
+
+fn is_digit_byte(b Int) Bool {
+	return b >= 48 and b <= 57
+}
+
+// Reads the `Z` or `+hh:mm` offset that fills `bytes[at..]`, in seconds.
+fn parse_offset(bytes Bytes, at Int) Int! {
+	rem := bytes.length() - at
+	if rem == 1 and bytes.get(at).to_int() == 90 { return ok(0) }
+	if rem != 6 or bytes.get(at + 3).to_int() != 58 { return error(invalid_data()) }
+
+	sign_b := bytes.get(at).to_int()
+	if sign_b != 43 and sign_b != 45 { return error(invalid_data()) }
+
+	return parse_clock_offset(bytes, at, sign_b == 45)
+}
+
+// Reads the `hh:mm` of an offset at `bytes[at + 1..at + 6]`, in seconds.
+fn parse_clock_offset(bytes Bytes, at Int, negative Bool) Int! {
+	off_h := parse_digits(bytes, at + 1, at + 3)
+	off_m := parse_digits(bytes, at + 4, at + 6)
+	if off_h < 0 or off_h > 23 or off_m < 0 or off_m > 59 {
+		return error(invalid_data())
+	}
+
+	secs := off_h * 3600 + off_m * 60
+	return ok(if negative { -secs } else { secs })
+}
+
+// Whether the punctuation of `YYYY-MM-DDThh:mm:ss` is in place.
+fn has_timestamp_shape(bytes Bytes) Bool {
+	if bytes.get(4).to_int() != 45 or bytes.get(7).to_int() != 45 { return false }
+	if bytes.get(10).to_int() != 84 or bytes.get(13).to_int() != 58 { return false }
+
+	return bytes.get(16).to_int() == 58
+}
+
 export fn time_parse_timestamp(text String) Timestamp! {
 	bytes := text.view_bytes()
-	n := bytes.length()
-	if n < 20 or n > 35 { return error(invalid_data()) }
-	if (
-		bytes.get(4).to_int() != 45 or bytes.get(7).to_int() != 45
-		or bytes.get(10).to_int() != 84 or bytes.get(13).to_int() != 58
-		or bytes.get(16).to_int() != 58
-	) {
-		return error(invalid_data())
-	}
+	if bytes.length() < 20 or bytes.length() > 35 { return error(invalid_data()) }
+	if not has_timestamp_shape(bytes) { return error(invalid_data()) }
 
-	year := parse_digits(bytes, 0, 4)
-	month := parse_digits(bytes, 5, 7)
-	day := parse_digits(bytes, 8, 10)
-	hour := parse_digits(bytes, 11, 13)
-	minute := parse_digits(bytes, 14, 16)
-	second := parse_digits(bytes, 17, 19)
-	if (
-		year < 1 or month < 1 or month > 12 or day < 1 or hour < 0 or hour > 23
-		or minute < 0 or minute > 59 or second < 0 or second > 59
-	) {
-		return error(invalid_data())
-	}
+	fraction := parse_fraction(bytes, 19)?
+	offset := parse_offset(bytes, fraction.end)?
+	fields := CalendarFields(
+		year: parse_digits(bytes, 0, 4), month: parse_digits(bytes, 5, 7),
+		day: parse_digits(bytes, 8, 10), hour: parse_digits(bytes, 11, 13),
+		minute: parse_digits(bytes, 14, 16), second: parse_digits(bytes, 17, 19),
+		nanosecond: fraction.nanos
+	)
+	if not fields_valid(fields) { return error(invalid_data()) }
 
-	var at = 19
-	var nanos = 0
-
-	if bytes.get(at).to_int() == 46 {
-		fstart := at + 1
-		var fend = fstart
-
-		while fend < n {
-			b := bytes.get(fend).to_int()
-			if b < 48 or b > 57 { break }
-
-			fend += 1
-		}
-
-		width := fend - fstart
-		if width < 1 or width > 9 { return error(invalid_data()) }
-
-		var frac = parse_digits(bytes, fstart, fend)
-		if frac < 0 { return error(invalid_data()) }
-
-		for i in width..9 {
-			frac *= 10
-		}
-		nanos = frac
-		at = fend
-	}
-
-	var offset = 0
-	rem := n - at
-
-	if rem == 1 and bytes.get(at).to_int() == 90 {
-		offset = 0
-	} else {
-		sign_b := if rem == 6 { bytes.get(at).to_int() } else { 0 }
-		if (
-			rem != 6 or (sign_b != 43 and sign_b != 45)
-			or bytes.get(at + 3).to_int() != 58
-		) {
-			return error(invalid_data())
-		}
-
-		off_h := parse_digits(bytes, at + 1, at + 3)
-		off_m := parse_digits(bytes, at + 4, at + 6)
-		if off_h < 0 or off_h > 23 or off_m < 0 or off_m > 59 {
-			return error(invalid_data())
-		}
-
-		secs := off_h * 3600 + off_m * 60
-		offset = if sign_b == 45 { -secs } else { secs }
-	}
-
-	if (
-		year < 1 or month < 1 or month > 12 or day < 1
-		or day > days_in_month(year, month) or hour > 23 or minute > 59 or second > 59
-	) {
-		return error(invalid_data())
-	}
-
-	unix := local_seconds(year, month, day, hour, minute, second) - offset
+	unix := local_seconds(fields) - offset
 	if unix < MIN_SECONDS or unix > MAX_SECONDS { return error(out_of_range()) }
 
-	return ok(Timestamp(seconds: unix, nanos: nanos))
+	return ok(Timestamp(seconds: unix, nanos: fraction.nanos))
 }
 
 export fn time_timestamp_to_string(value Timestamp) String {
@@ -496,66 +487,72 @@ fn append_offset(var out BytesBuilder, offset_seconds Int) Void {
 	append_padded(out, minutes, 2)
 }
 
+// The format tokens that print one calendar field, in the order of `date_token_value`.
+DATE_TOKENS := ["YYYY", "MM", "DD", "HH", "mm", "ss"]
+
+// The value of the date token `index` of `DATE_TOKENS` in `c`.
+fn date_token_value(c Civil, index Int) Int {
+	values := [c.year, c.month, c.day, c.hour, c.minute, c.second]
+	return values[index]
+}
+
+// A timestamp being written by a format pattern: the output, the local calendar fields,
+// the offset and the zone name.
+type Rendering {
+	out BytesBuilder
+	c Civil
+	offset Int
+	zone Bytes
+}
+
+// Writes the pattern token at `p[at]` and returns how many pattern bytes it covers.
+fn var Rendering.token(p Bytes, at Int) Int {
+	for index in 0..DATE_TOKENS.length() {
+		token := DATE_TOKENS[index].view_bytes()
+		if not starts_with_ascii(p, at, token) { continue }
+
+		append_padded(
+			self.out, date_token_value(self.c, index), if index == 0 { 4 } else { 2 }
+		)
+		return token.length()
+	}
+
+	if starts_with_ascii(p, at, "SSS".view_bytes()) {
+		append_padded(self.out, self.c.nanosecond / 1000000, 3)
+		return 3
+	}
+
+	if starts_with_ascii(p, at, "ZZ".view_bytes()) {
+		append_offset(self.out, self.offset)
+		return 2
+	}
+
+	if starts_with_ascii(p, at, "zone".view_bytes()) {
+		self.out.append_bytes(self.zone)
+		return 4
+	}
+
+	self.out.append(p.get(at))
+	return 1
+}
+
 export fn time_timestamp_format(
 	value Timestamp, pattern String, offset Int, zone String
 ) String {
-	local := saturating_local(value.seconds, offset)
-	c := civil_of(local, value.nanos)
+	var run = Rendering(
+		out: BytesBuilder(),
+		c: civil_of(saturating_local(value.seconds, offset), value.nanos),
+		offset: offset, zone: zone.view_bytes().clone()
+	)
 	p := pattern.view_bytes()
-	z := zone.view_bytes()
-	n := p.length()
-	var out = BytesBuilder()
 	var at = 0
-
-	while at < n {
-		if starts_with_ascii(p, at, "YYYY".view_bytes()) {
-			append_padded(out, c.year, 4)
-			at += 4
-		} else if starts_with_ascii(p, at, "MM".view_bytes()) {
-			append_padded(out, c.month, 2)
-			at += 2
-		} else if starts_with_ascii(p, at, "DD".view_bytes()) {
-			append_padded(out, c.day, 2)
-			at += 2
-		} else if starts_with_ascii(p, at, "HH".view_bytes()) {
-			append_padded(out, c.hour, 2)
-			at += 2
-		} else if starts_with_ascii(p, at, "mm".view_bytes()) {
-			append_padded(out, c.minute, 2)
-			at += 2
-		} else if starts_with_ascii(p, at, "ss".view_bytes()) {
-			append_padded(out, c.second, 2)
-			at += 2
-		} else if starts_with_ascii(p, at, "SSS".view_bytes()) {
-			append_padded(out, c.nanosecond / 1000000, 3)
-			at += 3
-		} else if starts_with_ascii(p, at, "ZZ".view_bytes()) {
-			append_offset(out, offset)
-			at += 2
-		} else if starts_with_ascii(p, at, "zone".view_bytes()) {
-			out.append_bytes(z)
-			at += 4
-		} else {
-			out.append(p.get(at))
-			at += 1
-		}
-	}
-
-	return out.build().decode_utf8() or ""
+	while at < p.length() { at += run.token(p, at) }
+	return run.out.build().decode_utf8() or ""
 }
 
-export fn time_local_from_calendar(
-	year, month, day, hour, minute, second, nanosecond Int
-) Int! {
-	if (
-		year < 1 or year > 9999 or month < 1 or month > 12 or day < 1 or hour < 0
-		or hour > 23 or minute < 0 or minute > 59 or second < 0 or second > 59
-		or nanosecond < 0 or nanosecond >= NANOS_PER_SECOND
-		or day > days_in_month(year, month)
-	) {
-		return error(out_of_range())
-	}
-	return ok(local_seconds(year, month, day, hour, minute, second))
+export fn time_local_from_calendar(fields CalendarFields) Int! {
+	if not fields_valid(fields) { return error(out_of_range()) }
+	return ok(local_seconds(fields))
 }
 
 export fn time_from_local(local, nanosecond, offset Int) Timestamp! {
@@ -595,39 +592,46 @@ fn read_u8(at Int) Int {
 	return b.to_int()
 }
 
+// The zone data whose offset and length are stored at `data_at`, or nothing when they
+// reach past the `total` bytes of the database.
+fn zone_payload(data_at, total Int) Bytes {
+	off := be_u32(data_at)
+	len := be_u32(data_at + 4)
+	if off < 0 or len < 0 or off + len > total { return Bytes([]) }
+
+	return msrt_bytes_from_ptr(ms_tzdata_at(to_csize(off)), len)
+}
+
+// Whether the zone entry at `at` of the embedded database is named `wanted`.
+fn zone_entry_named(at, length Int, wanted Bytes) Bool {
+	if length != wanted.length() { return false }
+	if length == 0 { return true }
+
+	return (
+		memcmp(
+			ms_tzdata_at(to_csize(at + 1)), bytes_ptr(wanted), to_csize(length)
+		) == 0
+	)
+}
+
 export fn time_zone_data(name String) Bytes {
 	total := ms_tzdata_len().to_int() or 0
 	if total < 12 { return Bytes([]) }
 
 	wanted := name.view_bytes()
-	wlen := wanted.length()
 	version_end := 8 + be_u32(4)
 	if version_end + 4 > total { return Bytes([]) }
 
-	count := be_u32(version_end)
 	var at = version_end + 4
 
-	for i in 0..count {
+	for i in 0..be_u32(version_end) {
 		if at + 1 > total { return Bytes([]) }
 
 		length := read_u8(at)
 		data_at := at + 1 + length
 		if data_at + 8 > total { return Bytes([]) }
-
-		if (
-			length == wlen
-			and (
-				length == 0
-				or memcmp(
-					ms_tzdata_at(to_csize(at + 1)), bytes_ptr(wanted), to_csize(length)
-				) == 0
-			)
-		) {
-			off := be_u32(data_at)
-			len := be_u32(data_at + 4)
-			if off < 0 or len < 0 or off + len > total { return Bytes([]) }
-
-			return msrt_bytes_from_ptr(ms_tzdata_at(to_csize(off)), len)
+		if zone_entry_named(at, length, wanted) {
+			return zone_payload(data_at, total)
 		}
 
 		at = data_at + 8
@@ -675,39 +679,39 @@ fn prefixed_zone(prefix String, bytes Bytes, start Int) String {
 	return ""
 }
 
+// The zone named by the `TZ` setting `tz`.
+fn zone_from_env(tz Bytes) String {
+	start := if not tz.is_empty() and tz.get(0).to_int() == 58 { 1 } else { 0 }
+	if tz.length() - start > ZONE_NAME_MAX { return "" }
+
+	cut := after_zoneinfo(tz, start) or start
+	if cut == tz.length() { return "tz:UTC" }
+
+	return prefixed_zone("tz:", tz, cut)
+}
+
+// The zone named by the Windows zone setting `wzone`.
+fn zone_from_windows(wzone String) String {
+	wbytes := wzone.view_bytes()
+	if wbytes.length() > ZONE_NAME_MAX or not is_valid(wbytes) { return "" }
+
+	return "windows:" + wzone
+}
+
 export fn time_system_zone() String {
 	tz := sys_env_tz()
-
-	if tz != null {
-		start := if not tz.is_empty() and tz.get(0).to_int() == 58 { 1 } else { 0 }
-		if tz.length() - start > ZONE_NAME_MAX { return "" }
-
-		after := after_zoneinfo(tz, start)
-		cut := after or start
-		if cut == tz.length() { return "tz:UTC" }
-
-		return prefixed_zone("tz:", tz, cut)
-	}
+	if tz != null { return zone_from_env(tz) }
 
 	wzone := sys_windows_zone()
-
-	if not wzone.is_empty() {
-		wbytes := wzone.view_bytes()
-		if wbytes.length() > ZONE_NAME_MAX or not is_valid(wbytes) { return "" }
-
-		return "windows:" + wzone
-	}
+	if not wzone.is_empty() { return zone_from_windows(wzone) }
 
 	link := sys_localtime_link()
+	if link == null { return "" }
 
-	if link != null {
-		after := after_zoneinfo(link, 0)
-		if after != null {
-			return prefixed_zone("link:", link, after)
-		}
-	}
+	after := after_zoneinfo(link, 0)
+	if after == null { return "" }
 
-	return ""
+	return prefixed_zone("link:", link, after)
 }
 
 export fn time_system_zone_file() Bytes! {

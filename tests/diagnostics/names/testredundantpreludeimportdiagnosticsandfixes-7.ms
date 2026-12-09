@@ -8,4 +8,4 @@ import (
 ) from "@std/collections/collections.ms"
 // expect-error: MS2003 5:5-5:9 redundant prelude import List; remove List from this import and use its prelude declaration directly
 // expect-fix: 5:5-6:6 "  // collection\n\t"
-// expect-error: MS2002 7:5-7:10 module does not export range; @std/collections/collections.ms exports: List, ListEntry, Map, MapEntry, Numeric, Pair, Partition, SearchResult, Set, filled, flatten, map_from_entries; namespace imports are unsupported, so import individual exports with 'import Name, OtherName from "@std/collections/collections.ms"'
+// expect-error: MS2002 7:5-7:10 module does not export range; @std/collections/collections.ms exports: List, ListEntry, Numeric, Pair, Partition, SearchResult, filled, flatten, map_from_entries; namespace imports are unsupported, so import individual exports with 'import Name, OtherName from "@std/collections/collections.ms"'

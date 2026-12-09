@@ -131,7 +131,7 @@ static bool load_std_module(MsCheckProgram *program, MsSpan importer, MsSpan req
   return true;
 }
 
-static const char *const PRELUDE_MODULES[] = {"@std/core.ms", "@std/collections/collections.ms", "@std/intrinsics.ms", "@std/collections/ordering.ms"};
+static const char *const PRELUDE_MODULES[] = {"@std/core.ms", "@std/collections/collections.ms", "@std/intrinsics.ms", "@std/collections/ordering.ms", "@std/collections/map.ms", "@std/collections/set.ms"};
 
 static void scan_test_needs(const MsCheckProgram *program, bool *tests, bool *bench, bool *fixture) {
   *tests = *bench = *fixture = false;
@@ -207,6 +207,29 @@ static void report_collision(MsCheckProgram *program, uint32_t module, const MsI
   program->stage = stage;
 }
 
+/* A prelude name imported from a prelude module that no longer declares it (Map and Set moved out of
+ * collections.ms): the declaration in another prelude module, so the import is still reported as redundant. */
+static MsSymbolId prelude_symbol_elsewhere(MsCheckProgram *program, uint32_t target, MsName name) {
+  for (size_t i = 0; i < MS_COUNT_OF(PRELUDE_MODULES); i++) {
+    uint32_t other = 0;
+    if (!find_module(program, ms_names_intern(program->names, ms_span_of_text(PRELUDE_MODULES[i])), &other) || other == target) continue;
+    const MsSymbolId *found = ms_scope_get(&program->modules.ptr[other].scope, name);
+    if (found != NULL && program->symbols.ptr[*found].module == other && program->symbols.ptr[*found].exported &&
+        ms_check_is_prelude_symbol(program, &program->symbols.ptr[*found])) {
+      return *found;
+    }
+  }
+  return 0;
+}
+
+static bool is_prelude_module(const MsCheckProgram *program, uint32_t module) {
+  const MsSpan id = ms_names_span(program->names, program->modules.ptr[module].id);
+  for (size_t i = 0; i < MS_COUNT_OF(PRELUDE_MODULES); i++) {
+    if (ms_span_is_text(id, PRELUDE_MODULES[i])) return true;
+  }
+  return false;
+}
+
 void ms_check_bind_imports(MsCheckProgram *program, uint32_t module) {
   const MsModule *tree = program->modules.ptr[module].tree;
   for (uint32_t i = 0; i < tree->nimports; i++) {
@@ -216,6 +239,7 @@ void ms_check_bind_imports(MsCheckProgram *program, uint32_t module) {
     if (import_target(program, module, i, true, &target)) {
       const MsSymbolId *found = ms_scope_get(&program->modules.ptr[target].scope, import->name);
       if (found != NULL && program->symbols.ptr[*found].module == target && program->symbols.ptr[*found].exported) symbol = *found;
+      if (symbol == 0 && is_prelude_module(program, target)) symbol = prelude_symbol_elsewhere(program, target, import->name);
     }
     const MsSymbolId *earlier = ms_scope_get(&program->modules.ptr[module].imports, import->local);
     if (earlier != NULL && ms_check_is_user_module(program, module)) report_collision(program, module, import, *earlier);
@@ -626,7 +650,8 @@ static MsString export_message(const ImportView *view, uint32_t target) {
 }
 
 bool ms_check_is_prelude_declaration(MsSpan file, MsSpan name) {
-  return (ms_span_is_text(file, "@std/core.ms") || ms_span_is_text(file, "@std/collections/collections.ms")) &&
+  return (ms_span_is_text(file, "@std/core.ms") || ms_span_is_text(file, "@std/collections/collections.ms") ||
+          ms_span_is_text(file, "@std/collections/map.ms") || ms_span_is_text(file, "@std/collections/set.ms")) &&
          ms_is_prelude_type(name);
 }
 

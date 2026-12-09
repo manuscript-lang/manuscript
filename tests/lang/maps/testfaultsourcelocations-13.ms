@@ -12,5 +12,5 @@ export fn main() Int {
 // expect-exit: 134
 // expect-stderr: division by zero; right must be nonzero, found 0
 // expect-stderr:   at testfaultsourcelocations-13.ms:5 in crash
-// expect-stderr:   at @std/collections/collections.ms:<LINE> in Map.filter
+// expect-stderr:   at @std/collections/map.ms:<LINE> in Map.filter
 // expect-stderr:   at testfaultsourcelocations-13.ms:10 in main

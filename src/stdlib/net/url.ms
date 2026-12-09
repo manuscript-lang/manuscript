@@ -2,6 +2,27 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	panic from "@std/core.ms",
 	JsonValue from "@std/data/json.ms",
+
+	empty,
+	escape,
+	hex_digit,
+	hex_value,
+	is_alnum,
+	is_alpha,
+	last_index,
+	lower_ascii,
+	sequence_width,
+	starts_with,
+	sub,
+	unescape,
+	valid_optional_port,
+	valid_query from "@std/internal/url_escape.ms",
+	Parts,
+	escaped_path,
+	new_parts,
+	parse_parts,
+	render,
+	resolve_reference from "@std/internal/url_parts.ms",
 )
 
 // URLs follow RFC 3986 as Go's `net/url` reads it, not the WHATWG URL Standard that
@@ -82,12 +103,6 @@ fn Url.resolve(reference String) Url! {
 	return components(resolve_reference(built, parsed))
 }
 
-// ---- percent escaping, by the rules of Go's net/url ----
-//
-// The escaping modes are ints: 0 path, 1 path segment, 2 host, 3 IPv6 zone, 4 user
-// information, 5 query component, 6 fragment. Text is held as bytes because it may be
-// invalid UTF-8 after unescaping.
-
 fn invalid_data[T]() T! {
 	return error(Error("URL: invalid data", kind: "EBADMSG"))
 }
@@ -101,175 +116,6 @@ fn text_of(data Bytes) String! {
 	if text == null { return invalid_data() }
 
 	return ok(text)
-}
-
-fn is_alnum(c Int) Bool {
-	return (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122)
-}
-
-// The value of a hexadecimal digit, or -1.
-fn hex_value(c Int) Int {
-	if c >= 48 and c <= 57 { return c - 48 }
-	if c >= 65 and c <= 70 { return c - 55 }
-	if c >= 97 and c <= 102 { return c - 87 }
-
-	return -1
-}
-
-fn hex_digit(value Int) UInt8 {
-	if value < 10 { return (48 + value).to_uint8() or 0 }
-	return (55 + value).to_uint8() or 0
-}
-
-// Whether byte c is percent-escaped in mode m (0..6).
-fn should_escape(c, mode Int) Bool {
-	if c >= 128 { return true }
-	if is_alnum(c) or c == 45 or c == 46 or c == 95 or c == 126 { return false }
-	if mode == 5 { return true }
-	if mode == 2 or mode == 3 {
-		return not (
-			c == 33 or c == 34 or c == 36 or (c >= 38 and c <= 44) or c == 58 or c == 59
-			or c == 60 or c == 61 or c == 62 or c == 91 or c == 93
-		)
-	}
-	if mode == 6 {
-		return not (
-			c == 33 or c == 36 or c == 38 or (c >= 40 and c <= 44) or c == 47 or c == 58
-			or c == 59 or c == 61 or c == 63 or c == 64
-		)
-	}
-	if c == 36 or c == 38 or c == 43 or c == 61 { return false }
-	if mode == 0 {
-		return not (c == 44 or c == 47 or c == 58 or c == 59 or c == 64)
-	}
-	if mode == 1 { return not (c == 58 or c == 64) }
-
-	return not (c == 44 or c == 59)
-}
-
-fn escape(text Bytes, mode Int) Bytes {
-	var plain = true
-
-	for i in 0..text.length() {
-		c := text.get(i).to_int()
-
-		if should_escape(c, mode) {
-			plain = false
-			break
-		}
-	}
-
-	if plain { return text.clone() }
-
-	var out = BytesBuilder()
-
-	for i in 0..text.length() {
-		c := text.get(i).to_int()
-
-		if c == 32 and mode == 5 {
-			out.append(43)
-		} else if should_escape(c, mode) {
-			out.append(37)
-			out.append(hex_digit(c / 16))
-			out.append(hex_digit(c % 16))
-		} else {
-			out.append(c.to_uint8() or 0)
-		}
-	}
-
-	return out.build()
-}
-
-// Whether the escape at `text[i..i + 3]`, already well formed, is allowed in `mode`.
-fn escape_allowed(text Bytes, i, mode Int) Bool {
-	high := hex_value(text.get(i + 1).to_int())
-	percent25 := text.get(i + 1).to_int() == 50 and text.get(i + 2).to_int() == 53
-	if mode == 2 and high < 8 and not percent25 { return false }
-
-	if mode == 3 {
-		value := high * 16 + hex_value(text.get(i + 2).to_int())
-		if not percent25 and value != 32 and should_escape(value, 2) { return false }
-	}
-
-	return true
-}
-
-// Go's unescape: null for a malformed escape or a byte the mode forbids.
-fn unescape(text Bytes, mode Int) Bytes? {
-	size := text.length()
-
-	// Nothing to validate or rewrite without `%`, a query `+` or a host byte to check.
-	if (
-		mode != 2 and mode != 3 and text.index_of_byte(37, 0) == null
-		and (mode != 5 or text.index_of_byte(43, 0) == null)
-	) {
-		return text.clone()
-	}
-
-	var rewrite = false
-	var i = 0
-
-	while i < size {
-		c := text.get(i).to_int()
-
-		if c == 37 {
-			rewrite = true
-			if i + 2 >= size { return null }
-			if (
-				hex_value(text.get(i + 1).to_int()) < 0
-				or hex_value(text.get(i + 2).to_int()) < 0
-			) {
-				return null
-			}
-			if not escape_allowed(text, i, mode) { return null }
-
-			i += 3
-			continue
-		}
-
-		if c == 43 {
-			if mode == 5 { rewrite = true }
-		} else if (mode == 2 or mode == 3) and c < 128 and should_escape(c, mode) {
-			return null
-		}
-
-		i += 1
-	}
-
-	if not rewrite { return text.clone() }
-
-	var out = BytesBuilder()
-	i = 0
-
-	while i < size {
-		c := text.get(i).to_int()
-
-		if c == 37 {
-			out.append(
-				(
-					hex_value(text.get(i + 1).to_int()) * 16
-					+ hex_value(text.get(i + 2).to_int())
-				).to_uint8() or 0
-			)
-			i += 3
-		} else {
-			if c == 43 and mode == 5 {
-				out.append(32)
-			} else {
-				out.append(c.to_uint8() or 0)
-			}
-
-			i += 1
-		}
-	}
-
-	return out.build()
-}
-
-// The bytes `data[start..stop]`.
-fn sub(data Bytes, start, stop Int) Bytes {
-	if start < 0 or start > stop or stop > data.length() { return empty() }
-	return data.view(start, stop).clone()
 }
 
 // One `key=value` part of a query as a decoded entry, or null when it is malformed.
@@ -287,553 +133,6 @@ fn query_entry(data Bytes, start, stop Int) QueryEntry? {
 	if key_text == null or value_text == null { return null }
 
 	return QueryEntry(key_text, value_text)
-}
-
-// ---- the parsed form: Go's url.URL over bytes ----
-
-type Parts {
-	scheme, opaque, host, path, raw_path, raw_query, fragment, raw_fragment, username, password Bytes
-	has_user, password_set, omit_host, force_query Bool
-}
-
-fn empty() Bytes {
-	return "".to_bytes()
-}
-
-fn new_parts() Parts {
-	return Parts(
-		empty(), empty(), empty(), empty(), empty(), empty(), empty(), empty(), empty(),
-		empty(), false, false, false, false
-	)
-}
-
-fn is_alpha(c Int) Bool {
-	return (c >= 65 and c <= 90) or (c >= 97 and c <= 122)
-}
-
-// The index of the last `byte` in `data`, or -1.
-fn last_index(data Bytes, byte Int) Int {
-	var i = data.length() - 1
-
-	while i >= 0 {
-		if data.get(i).to_int() == byte { return i }
-
-		i -= 1
-	}
-
-	return -1
-}
-
-fn starts_with(data Bytes, prefix String) Bool {
-	return data.starts_with(prefix.view_bytes())
-}
-
-// Go's getScheme: the length of the scheme (0 for none), or -1 for an empty scheme
-// before `:`.
-fn scheme_length(raw Bytes) Int {
-	for i in 0..raw.length() {
-		c := raw.get(i).to_int()
-		if is_alpha(c) { continue }
-
-		if (c >= 48 and c <= 57) or c == 43 or c == 45 or c == 46 {
-			if i == 0 { return 0 }
-
-			continue
-		}
-
-		if c == 58 { return if i == 0 { -1 } else { i } }
-
-		return 0
-	}
-
-	return 0
-}
-
-fn has_control(data Bytes) Bool {
-	for i in 0..data.length() {
-		c := data.get(i).to_int()
-		if c < 32 or c == 127 { return true }
-	}
-
-	return false
-}
-
-fn userinfo_byte(c Int) Bool {
-	return (
-		is_alnum(c) or (c >= 36 and c <= 46 and c != 34) or c == 33 or c == 58
-		or c == 59 or c == 61 or c == 64 or c == 95 or c == 126
-	)
-}
-
-fn valid_userinfo(data Bytes) Bool {
-	for i in 0..data.length() {
-		if not userinfo_byte(data.get(i).to_int()) { return false }
-	}
-	return true
-}
-
-// Whether `port` is empty or `:` and digits.
-fn valid_optional_port(port Bytes) Bool {
-	if port.is_empty() { return true }
-	if port.get(0).to_int() != 58 { return false }
-
-	for i in 1..port.length() {
-		c := port.get(i).to_int()
-		if c < 48 or c > 57 { return false }
-	}
-
-	return true
-}
-
-fn is_canonical(text Bytes, mode Int) Bool {
-	for i in 0..text.length() {
-		c := text.get(i).to_int()
-		if c == 37 or should_escape(c, mode) { return false }
-	}
-
-	return true
-}
-
-// Whether `text` is a valid encoding in `mode`: every byte is allowed or an escape.
-fn valid_encoded(text Bytes, mode Int) Bool {
-	for i in 0..text.length() {
-		c := text.get(i).to_int()
-		if (c >= 97 and c <= 122) or (c >= 65 and c <= 90) or (c >= 48 and c <= 57) {
-			continue
-		}
-		if c == 45 or c == 46 or c == 95 or c == 126 { continue }
-
-		allowed := (
-			c == 33 or c == 37 or c == 58 or c == 64 or c == 91 or c == 93
-			or (c >= 36 and c <= 44 and c != 34 and c != 35)
-		)
-		if not allowed and should_escape(c, mode) { return false }
-	}
-
-	return true
-}
-
-// The host with its zone unescaped by the zone rules; `close` is the index of the last
-// `]`.
-fn parse_bracketed_host(host Bytes, close Int) Bytes? {
-	var i = 0
-
-	while i + 3 <= close {
-		if (
-			host.get(i).to_int() == 37 and host.get(i + 1).to_int() == 50
-			and host.get(i + 2).to_int() == 53
-		) {
-			before := unescape(host.view(0, i), 2)
-			zone := unescape(host.view(i, close), 3)
-			after := unescape(host.view(close, host.length()), 2)
-			if before == null or zone == null or after == null { return null }
-
-			return before.concat(zone).concat(after)
-		}
-
-		i += 1
-	}
-
-	return unescape(host, 2)
-}
-
-fn parse_host(host Bytes) Bytes? {
-	if starts_with(host, "[") {
-		at := last_index(host, 93)
-		if at < 0 or not valid_optional_port(host.view(at + 1, host.length())) {
-			return null
-		}
-
-		return parse_bracketed_host(host, at)
-	}
-
-	colon := last_index(host, 58)
-	if colon >= 0 and not valid_optional_port(host.view(colon, host.length())) {
-		return null
-	}
-
-	return unescape(host, 2)
-}
-
-fn parse_authority(authority Bytes, var url Parts) Bool {
-	at := last_index(authority, 64)
-	host := parse_host(
-		authority.view(if at >= 0 { at + 1 } else { 0 }, authority.length())
-	)
-	if host == null { return false }
-
-	url.host = host
-	if at < 0 { return true }
-
-	userinfo := authority.view(0, at)
-	if not valid_userinfo(userinfo) { return false }
-
-	colon := userinfo.index_of_byte(58, 0)
-	url.has_user = true
-	url.password_set = colon != null
-
-	name := unescape(userinfo.view(0, colon or userinfo.length()), 4)
-	if name == null { return false }
-
-	url.username = name
-	if colon == null { return true }
-
-	password := unescape(userinfo.view(colon + 1, userinfo.length()), 4)
-	if password == null { return false }
-
-	url.password = password
-	return true
-}
-
-fn set_path(var url Parts, path Bytes) Bool {
-	if is_canonical(path, 0) {
-		url.path = path.clone()
-		url.raw_path = empty()
-		return true
-	}
-
-	decoded := unescape(path, 0)
-	if decoded == null { return false }
-
-	url.raw_path = if escape(decoded, 0) != path { path.clone() } else { empty() }
-	url.path = decoded
-	return true
-}
-
-fn set_fragment(var url Parts, fragment Bytes) Bool {
-	if is_canonical(fragment, 6) {
-		url.fragment = fragment.clone()
-		return true
-	}
-
-	decoded := unescape(fragment, 6)
-	if decoded == null { return false }
-
-	if escape(decoded, 6) != fragment { url.raw_fragment = fragment.clone() }
-	url.fragment = decoded
-	return true
-}
-
-// The part after the scheme and query: the authority, then the path.
-fn parse_hierarchy(rest Bytes, var url Parts) Bool {
-	var path_start = 0
-
-	if (
-		starts_with(rest, "//")
-		and not (starts_with(rest, "///") and url.scheme.is_empty())
-	) {
-		slash := rest.view(2, rest.length()).index_of_byte(47, 0) or rest.length() - 2
-		path_start = slash + 2
-		if not parse_authority(rest.view(2, path_start), url) { return false }
-	} else if not url.scheme.is_empty() and starts_with(rest, "/") {
-		url.omit_host = true
-	}
-
-	return set_path(url, rest.view(path_start, rest.length()))
-}
-
-fn count_byte(data Bytes, byte Int) Int {
-	var count = 0
-	for i in 0..data.length() {
-		if data.get(i).to_int() == byte { count += 1 }
-	}
-	return count
-}
-
-fn is_star(data Bytes) Bool {
-	return data.length() == 1 and data.get(0).to_int() == 42
-}
-
-// 1 for ".", 2 for "..", else 0.
-fn dot_count_range(data Bytes, start, end Int) Int {
-	n := end - start
-	if n == 0 or n > 2 { return 0 }
-
-	for i in start..end {
-		if data.get(i).to_int() != 46 { return 0 }
-	}
-	return n
-}
-
-fn lower_ascii(data Bytes) Bytes {
-	var out = BytesBuilder()
-
-	for i in 0..data.length() {
-		c := data.get(i).to_int()
-		out.append((if c >= 65 and c <= 90 { c + 32 } else { c }).to_uint8() or 0)
-	}
-
-	return out.build()
-}
-
-fn parse_inner(raw Bytes, var url Parts) Bool {
-	if has_control(raw) { return false }
-
-	if is_star(raw) {
-		url.path = raw.clone()
-		return true
-	}
-
-	size := scheme_length(raw)
-	if size < 0 { return false }
-
-	start := if size > 0 { size + 1 } else { 0 }
-	var stop = raw.length()
-	url.scheme = lower_ascii(raw.view(0, size))
-
-	if (
-		stop > start and raw.get(stop - 1).to_int() == 63
-		and count_byte(raw.view(start, stop), 63) == 1
-	) {
-		url.force_query = true
-		stop -= 1
-	} else {
-		mark := raw.view(start, stop).index_of_byte(63, 0)
-
-		if mark != null {
-			url.raw_query = sub(raw, start + mark + 1, stop)
-			stop = start + mark
-		}
-	}
-
-	rest := raw.view(start, stop)
-
-	if not starts_with(rest, "/") {
-		if not url.scheme.is_empty() {
-			url.opaque = rest.clone()
-			url.omit_host = true
-			return true
-		}
-
-		slash := rest.index_of_byte(47, 0) or rest.length()
-		if rest.view(0, slash).index_of_byte(58, 0) != null { return false }
-	}
-
-	return parse_hierarchy(rest, url)
-}
-
-// Go's url.Parse; null when the text is malformed.
-fn parse_parts(raw Bytes, var url Parts) Bool {
-	hash := raw.index_of_byte(35, 0) or raw.length()
-	if not parse_inner(raw.view(0, hash), url) { return false }
-
-	return (
-		hash + 1 >= raw.length() or set_fragment(url, raw.view(hash + 1, raw.length()))
-	)
-}
-
-// ---- rendering, resolving and the public record ----
-
-fn user_text(url Parts) Bytes {
-	var out = BytesBuilder()
-	out.append_bytes(escape(url.username, 4))
-
-	if url.password_set {
-		out.append(58)
-		out.append_bytes(escape(url.password, 4))
-	}
-
-	return out.build()
-}
-
-// Whether `raw` is a non-empty valid encoding of exactly `plain` in `mode`.
-fn raw_matches(raw, plain Bytes, mode Int) Bool {
-	if raw.is_empty() or not valid_encoded(raw, mode) { return false }
-
-	decoded := unescape(raw, mode)
-	return decoded != null and decoded == plain
-}
-
-fn escaped_path(url Parts) Bytes {
-	if raw_matches(url.raw_path, url.path, 0) { return url.raw_path.clone() }
-	if is_star(url.path) { return url.path.clone() }
-
-	return escape(url.path, 0)
-}
-
-fn escaped_fragment(url Parts) Bytes {
-	if raw_matches(url.raw_fragment, url.fragment, 6) {
-		return url.raw_fragment.clone()
-	}
-	return escape(url.fragment, 6)
-}
-
-// Go's URL.String.
-fn render(url Parts) Bytes {
-	var out = BytesBuilder()
-
-	if not url.scheme.is_empty() {
-		out.append_bytes(url.scheme)
-		out.append(58)
-	}
-
-	if not url.opaque.is_empty() {
-		out.append_bytes(url.opaque)
-	} else {
-		render_hierarchy(url, out)
-	}
-
-	if url.force_query or not url.raw_query.is_empty() {
-		out.append(63)
-		out.append_bytes(url.raw_query)
-	}
-
-	if not url.fragment.is_empty() {
-		out.append(35)
-		out.append_bytes(escaped_fragment(url))
-	}
-
-	return out.build()
-}
-
-// Appends the authority and path of a hierarchical URL to `out`.
-fn render_hierarchy(url Parts, var out BytesBuilder) Void {
-	host_empty := url.host.is_empty()
-	has_authority := not host_empty or not url.path.is_empty() or url.has_user
-	has_head := (
-		(not url.scheme.is_empty() or not host_empty or url.has_user)
-		and not (url.omit_host and host_empty and not url.has_user) and has_authority
-	)
-
-	if has_head {
-		out.append(47)
-		out.append(47)
-
-		if url.has_user {
-			out.append_bytes(user_text(url))
-			out.append(64)
-		}
-
-		out.append_bytes(escape(url.host, 2))
-	}
-
-	path := escaped_path(url)
-	if not path.is_empty() and path.get(0).to_int() != 47 and not host_empty {
-		out.append(47)
-	}
-
-	segment := path.view(0, path.index_of_byte(47, 0) or path.length())
-
-	if url.scheme.is_empty() and not has_head and segment.index_of_byte(58, 0) != null {
-		out.append(46)
-		out.append(47)
-	}
-
-	out.append_bytes(path)
-}
-
-// Go's resolvePath: `base` and `reference` are escaped paths.
-fn resolve_path(base, reference Bytes) Bytes {
-	var full = reference.clone()
-
-	if reference.is_empty() {
-		full = base.clone()
-	} else if reference.get(0).to_int() != 47 {
-		full = sub(base, 0, last_index(base, 47) + 1).concat(reference)
-	}
-
-	if full.is_empty() { return empty() }
-
-	var starts List[Int] = []
-	var ends List[Int] = []
-	var pos = 0
-	var last_dots = 0
-	var more = true
-
-	while more {
-		slash := full.index_of_byte(47, pos)
-		more = slash != null
-
-		seg_end := slash or full.length()
-		dots := dot_count_range(full, pos, seg_end)
-		last_dots = dots
-
-		if dots == 1 {
-			void
-		} else if dots == 2 {
-			if not starts.is_empty() {
-				starts.pop()
-				ends.pop()
-			}
-		} else {
-			starts.append(pos)
-			ends.append(seg_end)
-		}
-
-		pos = seg_end + 1
-	}
-
-	first_seg := if not starts.is_empty() and ends[0] == starts[0] { 1 } else { 0 }
-	var out = BytesBuilder()
-	out.append(47)
-
-	for i in first_seg..starts.length() {
-		if i > first_seg { out.append(47) }
-		out.append_bytes(full.view(starts[i], ends[i]))
-	}
-
-	if last_dots > 0 and starts.length() > first_seg {
-		out.append(47)
-	}
-	return out.build()
-}
-
-fn set_resolved(var url Parts, base, reference Bytes) Void {
-	set_path(url, resolve_path(base, reference))
-}
-
-fn clear_authority(var url Parts) Void {
-	url.has_user = false
-	url.password_set = false
-	url.username = empty()
-	url.password = empty()
-	url.host = empty()
-	url.path = empty()
-}
-
-fn copy_parts(p Parts) Parts {
-	return Parts(
-		p.scheme.clone(), p.opaque.clone(), p.host.clone(), p.path.clone(),
-		p.raw_path.clone(), p.raw_query.clone(), p.fragment.clone(),
-		p.raw_fragment.clone(), p.username.clone(), p.password.clone(), p.has_user,
-		p.password_set, p.omit_host, p.force_query
-	)
-}
-
-// Go's ResolveReference.
-fn resolve_reference(base, r Parts) Parts {
-	var url = copy_parts(r)
-	reference_path := escaped_path(r)
-	if r.scheme.is_empty() { url.scheme = base.scheme.clone() }
-
-	if not r.scheme.is_empty() or not r.host.is_empty() or r.has_user {
-		set_resolved(url, reference_path, empty())
-	} else if not r.opaque.is_empty() {
-		clear_authority(url)
-	} else {
-		if r.path.is_empty() and not r.force_query and r.raw_query.is_empty() {
-			url.raw_query = base.raw_query.clone()
-
-			if r.fragment.is_empty() {
-				url.fragment = base.fragment.clone()
-				url.raw_fragment = base.raw_fragment.clone()
-			}
-		}
-
-		if r.path.is_empty() and not base.opaque.is_empty() {
-			url.opaque = base.opaque.clone()
-			clear_authority(url)
-		} else {
-			url.host = base.host.clone()
-			url.has_user = base.has_user
-			url.password_set = base.password_set
-			url.username = base.username.clone()
-			url.password = base.password.clone()
-			set_resolved(url, escaped_path(base), reference_path)
-		}
-	}
-
-	return url
 }
 
 type HostPort {
@@ -862,33 +161,6 @@ fn split_host_port(host_port Bytes) HostPort {
 	}
 
 	return HostPort(at, stop, port_at)
-}
-
-fn valid_query(query Bytes) Bool {
-	for i in 0..query.length() {
-		c := query.get(i).to_int()
-		if c == 35 or c == 32 or c < 32 or c == 127 { return false }
-		if (
-			c == 37
-			and (
-				i + 2 >= query.length() or hex_value(query.get(i + 1).to_int()) < 0
-				or hex_value(query.get(i + 2).to_int()) < 0
-			)
-		) {
-			return false
-		}
-	}
-
-	return true
-}
-
-// The width of the UTF-8 sequence a lead byte starts, or 0.
-fn sequence_width(lead Int) Int {
-	if lead >= 194 and lead <= 223 { return 2 }
-	if lead >= 224 and lead <= 239 { return 3 }
-	if lead >= 240 and lead <= 244 { return 4 }
-
-	return 0
 }
 
 // Go's strings.ToLower for text that may hold invalid UTF-8: each bad byte becomes
@@ -931,27 +203,9 @@ fn go_lower_host(host Bytes) Bytes {
 // The record for `parts`, or EBADMSG for user information, an opaque URL, no scheme, a
 // bad port or bad text.
 fn components(parts Parts) Url! {
-	if parts.has_user or not parts.opaque.is_empty() or parts.scheme.is_empty() {
-		return invalid_data()
-	}
-
 	split := split_host_port(parts.host)
-	size := parts.host.length()
-	var port = 0
-
-	for i in split.port_at..size {
-		port = port * 10 + parts.host.get(i).to_int() - 48
-		if port > 65535 { return invalid_data() }
-	}
-
-	bracketed := starts_with(parts.host, "[")
-	if parts.path.decode_utf8() == null or not valid_query(parts.raw_query) {
-		return invalid_data()
-	}
-
+	port := check_parts(parts, split)?
 	name := parts.host.view(split.name_at, split.name_stop)
-	if name.index_of_byte(58, 0) != null and not bracketed { return invalid_data() }
-
 	path := text_of(escaped_path(parts))?
 	fragment := text_of(parts.fragment)?
 	host := text_of(go_lower_host(name))?
@@ -962,44 +216,57 @@ fn components(parts Parts) Url! {
 	}
 
 	var number Int? = null
-	if split.port_at < size { number = port }
+	if split.port_at < parts.host.length() { number = port }
 	return ok(Url(scheme, host, path, fragment, query, number, parts.omit_host))
+}
+
+// Checks that `parts` can be a record and returns its port number: no user information,
+// opaque part or missing scheme, a port in range, UTF-8 path text, a valid query, and a
+// colon in the host only inside brackets.
+fn check_parts(parts Parts, split HostPort) Int! {
+	if parts.has_user or not parts.opaque.is_empty() or parts.scheme.is_empty() {
+		return invalid_data()
+	}
+
+	port := port_number(parts.host, split.port_at)?
+	if parts.path.decode_utf8() == null or not valid_query(parts.raw_query) {
+		return invalid_data()
+	}
+
+	name := parts.host.view(split.name_at, split.name_stop)
+	if name.index_of_byte(58, 0) != null and not starts_with(parts.host, "[") {
+		return invalid_data()
+	}
+
+	return ok(port)
+}
+
+// The port in the digits `host[from..]`, or EBADMSG when it passes 65535.
+fn port_number(host Bytes, from Int) Int! {
+	var port = 0
+
+	for i in from..host.length() {
+		port = port * 10 + host.get(i).to_int() - 48
+		if port > 65535 { return invalid_data() }
+	}
+
+	return ok(port)
 }
 
 // The `Parts` of a record once its cheap checks pass (Go's JoinHostPort, path unescape,
 // query and host validity); null rejects it.
 fn build_parts(v Url, var url Parts) Bool {
-	host := v.host.to_bytes()
-	var joined = if host.index_of_byte(58, 0) != null {
-		"[".to_bytes().concat(host).concat("]".to_bytes())
-	} else {
-		host
-	}
-	port := v.port
-
-	if port != null {
-		if port < 0 or port > 65535 { return false }
-
-		joined = joined.concat(":".to_bytes()).concat(port.to_string().to_bytes())
-	}
+	joined := join_host_port(v)
+	if joined == null { return false }
 
 	raw := v.path.to_bytes()
-	if joined.is_empty() and not raw.is_empty() and raw.get(0).to_int() != 47 {
-		return false
-	}
+	if not rooted_or_hosted(joined, raw) { return false }
 
 	path := unescape(raw, 1)
 	if path == null or path.decode_utf8() == null { return false }
 
-	address := joined.view(0, joined.index_of_byte(37, 0) or joined.length())
 	query := (v.query or "").to_bytes()
-	if not valid_query(query) { return false }
-	if (
-		address.index_of_byte(32, 0) != null or address.index_of_byte(60, 0) != null
-		or address.index_of_byte(62, 0) != null or address.index_of_byte(34, 0) != null
-	) {
-		return false
-	}
+	if not valid_query(query) or not valid_address(joined) { return false }
 
 	url.scheme = v.scheme.to_bytes()
 	url.host = joined
@@ -1009,6 +276,38 @@ fn build_parts(v Url, var url Parts) Bool {
 	url.raw_query = query
 	url.fragment = v.fragment.to_bytes()
 	url.omit_host = v.omit_host
+	return true
+}
+
+// Whether a path can follow `host`: without a host it has to be empty or start with
+// `/`.
+fn rooted_or_hosted(host, path Bytes) Bool {
+	return not host.is_empty() or path.is_empty() or path.get(0).to_int() == 47
+}
+
+// Go's JoinHostPort for a record: the host in brackets when it holds a colon, then the
+// port; null when the port is out of range.
+fn join_host_port(v Url) Bytes? {
+	host := v.host.to_bytes()
+	var joined = if host.index_of_byte(58, 0) != null {
+		"[".to_bytes().concat(host).concat("]".to_bytes())
+	} else {
+		host
+	}
+	port := v.port
+	if port == null { return joined }
+	if port < 0 or port > 65535 { return null }
+
+	return joined.concat(":".to_bytes()).concat(port.to_string().to_bytes())
+}
+
+// Whether the host and port of a joined address, before any zone, hold none of the
+// bytes that would end or change a URL authority.
+fn valid_address(joined Bytes) Bool {
+	address := joined.view(0, joined.index_of_byte(37, 0) or joined.length())
+	for byte in " <>\"".view_bytes().values() {
+		if address.index_of_byte(byte, 0) != null { return false }
+	}
 	return true
 }
 
@@ -1063,11 +362,9 @@ fn reparses(u Parts, rendered Bytes) Bool {
 	}
 	if not parsed.opaque.is_empty() or parsed.has_user { return false }
 
-	for i in 0..u.host.length() {
-		c := u.host.get(i).to_int()
-		if c == 47 or c == 64 or c == 92 or c == 13 or c == 10 { return false }
+	for byte in "/@\\\r\n".view_bytes().values() {
+		if u.host.index_of_byte(byte, 0) != null { return false }
 	}
-
 	return true
 }
 
@@ -1115,37 +412,35 @@ export fn decode_component(text String) String! {
 // Percent-encodes one URL component using UTF-8 bytes.
 export fn encode_component(text String) String {
 	data := text.view_bytes()
-	n := data.length()
 	var first = 0
-
-	while first < n {
-		c := data.get(first).to_int()
-		if not (is_alnum(c) or c == 45 or c == 46 or c == 95 or c == 126) { break }
-
+	while first < data.length() and is_unreserved(data.get(first).to_int()) {
 		first += 1
 	}
-
-	if first == n { return text.clone() }
+	if first == data.length() { return text.clone() }
 
 	var out = BytesBuilder()
-	if first > 0 {
-		out.append_bytes(data.view(0, first))
-	}
+	out.append_bytes(data.view(0, first))
 
-	for i in first..n {
+	for i in first..data.length() {
 		byte := data.get(i)
 		c := byte.to_int()
 
-		if is_alnum(c) or c == 45 or c == 46 or c == 95 or c == 126 {
+		if is_unreserved(c) {
 			out.append(byte)
-		} else {
-			out.append(37)
-			out.append(hex_digit(c / 16))
-			out.append(hex_digit(c % 16))
+			continue
 		}
+
+		out.append(37)
+		out.append(hex_digit(c / 16))
+		out.append(hex_digit(c % 16))
 	}
 
 	return out.build().decode_utf8() or ""
+}
+
+// Whether `c` is a letter, a digit or one of `-._~`, which a component never escapes.
+fn is_unreserved(c Int) Bool {
+	return is_alnum(c) or c == 45 or c == 46 or c == 95 or c == 126
 }
 
 // Encodes query entries as a query string.

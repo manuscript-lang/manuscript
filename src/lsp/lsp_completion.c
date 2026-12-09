@@ -294,7 +294,7 @@ static void scope_items(Completer *c) {
     add_scope_symbols(c, &program->modules.ptr[c->module].scope, false);
     add_scope_symbols(c, &program->modules.ptr[c->module].imports, false);
   }
-  static const char *const PRELUDE_MODULES[] = {"@std/core.ms", "@std/collections/collections.ms"};
+  static const char *const PRELUDE_MODULES[] = {"@std/core.ms", "@std/collections/collections.ms", "@std/collections/map.ms", "@std/collections/set.ms"};
   for (size_t m = 0; m < sizeof PRELUDE_MODULES / sizeof PRELUDE_MODULES[0]; m++) {
     const MsName file = ms_names_intern(program->names, ms_span_of_text(PRELUDE_MODULES[m]));
     for (size_t i = 0; i < program->modules.len; i++) {

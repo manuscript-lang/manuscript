@@ -466,42 +466,45 @@ static uint32_t lower_fixture_runner(TestRun *run, uint32_t mod, uint32_t file, 
   const uint32_t f_run = lower_sym_inst(cx, module_symbol(cx->program, "internal/test_runner.ms", "run_fixture_file"), &fixture, 1);
   if (f_run == MIR_NONE) return MIR_NONE;
   const MirParam *rp = cx->module->funcs.ptr[f_run].params;
-  const MirTy test_fn = mir_ty_data(cx->module, rp[6].ty)->elem;
+  const MirTyData *record = mir_ty_data(cx->module, rp[0].ty);
+  const MirTypeDef *def = &cx->module->type_defs.ptr[record->id];
+  /* Fixture[F] fields: make, before_all, before_each, after_each, after_all, tests. */
+  const MirTy test_fn = mir_ty_data(cx->module, def->fields[5].ty)->elem;
   const uint32_t *tests = lower_test_list(run, mod, decls, count, test_fn, fixture);
   const uint32_t make_fn = tests != NULL ? lower_sym_inst(cx, factory, NULL, 0) : MIR_NONE;
-  const uint32_t make = make_fn != MIR_NONE ? lower_forwarding_closure(cx, rp[1].ty, make_fn) : MIR_NONE;
+  const uint32_t make = make_fn != MIR_NONE ? lower_forwarding_closure(cx, def->fields[0].ty, make_fn) : MIR_NONE;
   if (make == MIR_NONE) return MIR_NONE;
-  MirValue prefix[5];
-  prefix[0] = (MirValue)make;
+  uint32_t hooks[5];
+  hooks[0] = make;
   for (uint32_t i = 0; i < 4; i++) {
     const uint32_t m = lower_named_method(cx, fixture, HOOKS[i]);
     uint32_t h = MIR_NONE;
     if (m != MIR_NONE) {
-      h = lower_forwarding_closure(cx, rp[2 + i].ty, m);
+      h = lower_forwarding_closure(cx, def->fields[1 + i].ty, m);
     } else {
       MirValue p[2];
-      LowerFn hook = test_closure_begin(cx, mod, rp[2 + i].ty, 0, false, &h, p, 2);
+      LowerFn hook = test_closure_begin(cx, mod, def->fields[1 + i].ty, 0, false, &h, p, 2);
       const MirValue done = fn_result_wrap(&hook, MIR_NONE);
       h = test_fn_finish(&hook, h, true, MFK_CLOSURE, ML_INTERNAL, done, true, "a test function could not be built");
     }
     if (h == MIR_NONE) return MIR_NONE;
-    prefix[1 + i] = (MirValue)h;
+    hooks[1 + i] = h;
   }
-  /* Pass resolved closure values after opening runner builder via a tiny loop over saved func ids: wait — `prefix` holds func ids; emit ClosureNew inside lower_runner_call? No: prefix[0..4] have distinct types rp[1..5].ty! Let's lower directly: */
   uint32_t slot = MIR_NONE;
-  MirValue params[3], args[10];
+  MirValue params[3], args[5], fields[6];
   LowerFn fn = test_closure_begin(cx, mod, run->runner_fn, 0, false, &slot, params, 3);
-  args[0] = mir_b_iconst(&fn.b, file);
-  for (uint32_t i = 0; i < 5; i++) args[1 + i] = fn_emit0(&fn, MOP_ClosureNew, mir_imm_func((uint32_t)prefix[i]), rp[1 + i].ty);
-  args[6] = closures_list(&fn, tests, count, test_fn, rp[6].ty);
+  for (uint32_t i = 0; i < 5; i++) fields[i] = fn_emit0(&fn, MOP_ClosureNew, mir_imm_func(hooks[i]), def->fields[i].ty);
+  fields[5] = closures_list(&fn, tests, count, test_fn, def->fields[5].ty);
+  args[0] = fn_emit(&fn, MOP_TypeNew, fields, 6, mir_imm_type(record->id), rp[0].ty);
+  args[1] = mir_b_iconst(&fn.b, file);
   MirValue *idx = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)count + 1);
   for (uint32_t i = 0; i < count; i++) idx[i] = mir_b_iconst(&fn.b, (int64_t)first_index + i);
-  args[7] = count == 0 ? mir_b_list_new(&fn.b, MIR_INT, mir_b_iconst(&fn.b, 0))
-                       : fn_emit(&fn, MOP_ListLit, idx, count, mir_imm_none(), rp[7].ty);
-  if (count == 0) fn_own_result(&fn, args[7]);
-  args[8] = params[1];
-  args[9] = params[2];
-  fn_own_result(&fn, mir_b_call(&fn.b, f_run, args, 10));
+  args[2] = count == 0 ? mir_b_list_new(&fn.b, MIR_INT, mir_b_iconst(&fn.b, 0))
+                       : fn_emit(&fn, MOP_ListLit, idx, count, mir_imm_none(), rp[2].ty);
+  if (count == 0) fn_own_result(&fn, args[2]);
+  args[3] = params[1];
+  args[4] = params[2];
+  fn_own_result(&fn, mir_b_call(&fn.b, f_run, args, 5));
   return test_fn_finish(&fn, slot, true, MFK_CLOSURE, ML_INTERNAL, MIR_NONE, true, "a test function could not be built");
 }
 
