@@ -55,7 +55,8 @@ static int sock_error(void) { return uv_translate_sys_error(WSAGetLastError()); 
 static void sock_close(Sock s) { (void)closesocket(s); }
 static Sock sock_ready(Sock s) {
   u_long on = 1;
-  if (s != NO_SOCK && (ioctlsocket(s, FIONBIO, &on) != 0 || !SetHandleInformation((HANDLE)s, HANDLE_FLAG_INHERIT, 0))) {
+  if (s != NO_SOCK &&
+      (ioctlsocket(s, (long)FIONBIO, &on) != 0 || !SetHandleInformation((HANDLE)s, HANDLE_FLAG_INHERIT, 0))) {
     const int code = WSAGetLastError();
     sock_close(s);
     WSASetLastError(code);
@@ -681,11 +682,12 @@ uint8_t msstd_net_datagram_receive(const MsObj *h, uint8_t has_max, int64_t max,
       ms_net_address_text((const struct sockaddr *)(const void *)&from, &out->sender);
       return ms_net_finish(ms_net_core_leave(c, 0), "receive", err);
     }
-    const int code = sock_error();
 #ifdef _WIN32
     /* An earlier send's ICMP port-unreachable surfaces here on Windows; it says nothing about this receive. */
-    const bool retry = code == UV_EMSGSIZE || code == UV_ECONNRESET || code == UV_ENETRESET;
+    const int raw = WSAGetLastError(), code = uv_translate_sys_error(raw);
+    const bool retry = code == UV_EMSGSIZE || raw == WSAECONNRESET || raw == WSAENETRESET;
 #else
+    const int code = sock_error();
     const bool retry = code == UV_EMSGSIZE || code == UV_EINTR;
 #endif
     const int r = retry ? 0 : (pending(code) ? ms_net_wait(c, MS_NET_FOR_READ, edge, deadline) : code);
