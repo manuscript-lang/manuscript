@@ -171,20 +171,24 @@ static void scan_module(Scan *scan, const MsModule *tree) {
   }
 }
 
-/* Whether any use of the module resolves to the declaration of `symbol`. */
-static bool referenced(const MsFacts *facts, const MsSymbol *symbol) {
-  if (symbol->decl == NULL) {
-    return true; /* nothing to compare with: do not claim it unused */
+MS_MAP_DEFINE(DeclUses, decl_uses, uint64_t, uint8_t, ms_hash_u64_key, ms_equal_u64_key)
+
+static uint64_t decl_key(uint32_t module, MsNode node) { return (uint64_t)module << 32 | node; }
+
+/* Marks every imported declaration that some name of the module resolves to, in one pass over its references. */
+static void mark_referenced(const MsFacts *facts, DeclUses *uses) {
+  if (uses->table.len == 0) {
+    return;
   }
   for (uint32_t node = 0; node < facts->node_count; node++) {
     const MsRef *ref = &facts->refs[node];
     const bool symbol_kind = ref->kind == MS_REF_FUNCTION || ref->kind == MS_REF_TYPE ||
                              ref->kind == MS_REF_CONSTANT || ref->kind == MS_REF_NATIVE;
-    if (symbol_kind && ref->decl.module == symbol->module && ref->decl.node == symbol->decl->id) {
-      return true;
+    uint8_t *used = symbol_kind ? decl_uses_get(uses, decl_key(ref->decl.module, ref->decl.node)) : NULL;
+    if (used != NULL) {
+      *used = 1;
     }
   }
-  return false;
 }
 
 static size_t skip_blank(MsSpan source, size_t at) {
@@ -371,20 +375,37 @@ void ms_lint_imports(MsArena *arena, const MsCheckProgram *program, uint32_t mod
   Scan scan = {.names = program->names};
   scan_module(&scan, tree);
   bool *unused = MS_ARENA_NEW_ARRAY(arena, bool, tree->nimports);
+  const MsSymbol **symbols = MS_ARENA_NEW_ARRAY(arena, const MsSymbol *, tree->nimports);
+  DeclUses uses = {0};
+  for (uint32_t i = 0; i < tree->nimports; i++) {
+    const MsSymbolId *id = ms_scope_get(&module->imports, tree->imports[i].local);
+    symbols[i] = id != NULL && *id != 0 ? &program->symbols.ptr[*id] : NULL;
+    if (symbols[i] != NULL && symbols[i]->decl != NULL) {
+      decl_uses_put(&uses, decl_key(symbols[i]->module, symbols[i]->decl->id), 0);
+    }
+  }
+  mark_referenced(&module->facts, &uses);
+  bool any_unused = false;
   for (uint32_t i = 0; i < tree->nimports; i++) {
     const MsImport *import = &tree->imports[i];
-    const MsSymbolId *id = ms_scope_get(&module->imports, import->local);
-    const MsSymbol *symbol = id != NULL && *id != 0 ? &program->symbols.ptr[*id] : NULL;
+    const MsSymbol *symbol = symbols[i];
     const MsSpan name = ms_names_span(program->names, import->name);
-    bool used = symbol != NULL && referenced(&module->facts, symbol);
+    /* a symbol with no declaration has nothing to compare with: do not claim it unused */
+    bool used = symbol != NULL &&
+                (symbol->decl == NULL || *decl_uses_get(&uses, decl_key(symbol->module, symbol->decl->id)) != 0);
     used = used || (symbol != NULL && name_has(&scan.types, import->local));
     used = used || (symbol != NULL && ((scan.list && ms_span_is_text(name, "List")) ||
                                        (scan.map && ms_span_is_text(name, "Map")) ||
                                        (scan.decimal && ms_span_is_text(name, "Decimal"))));
     unused[i] = !used;
+    any_unused = any_unused || unused[i];
   }
+  decl_uses_free(&uses);
   name_set_free(&scan.types);
   const MsSpan file = ms_names_span(program->names, module->file);
+  if (!any_unused) {
+    return;
+  }
   MsLexed lexed = {0};
   MsDiag diag = {0};
   const bool lexable = ms_lex(arena, module->source, &lexed, &diag);
