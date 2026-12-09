@@ -83,7 +83,7 @@ ms_library(ms_opt compiler/opt
     opt_copyelim.c opt_deadfn.c opt_fuse.c
     opt_lastuse.c opt_pipeline.c opt_probe.c
     opt_range.c opt_range_eval.c opt_range_prove.c opt_simplify.c
-    opt_simplify_fold.c opt_sortgen.c opt_strfast.c opt_strfuse.c opt_unwind.c
+    opt_simplify_fold.c opt_sortgen.c opt_sortthunk.c opt_strfast.c opt_strfuse.c opt_unwind.c
   LINK ms_mir ms_base m)
 
 ms_executable(opt_unit compiler/opt SOURCES opt_fuse_unit.c LINK ms_opt ms_mir ms_base)

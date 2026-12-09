@@ -190,6 +190,7 @@ bool opt_range_func(MirModule *m, MirFunc *f);
 bool opt_entry_ranges(MirModule *m);
 bool opt_simplify_func(MirModule *m, MirFunc *f);
 bool opt_sortgen(MirModule *m);
+bool opt_sortgen_thunks(MirModule *m);
 bool opt_viewfast(MirModule *m);
 bool opt_strfast(MirModule *m);
 bool opt_pushreserve(MirModule *m);
