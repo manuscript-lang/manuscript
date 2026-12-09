@@ -319,9 +319,30 @@ static bool prem_ask_owner(PremAsk *ask) {
   return true;
 }
 
-static bool prem_can_inline_cancel(const PremAsk *ask);
-static bool prem_can_inline_on_cancel(const PremAsk *ask);
-static bool prem_can_inline_drop(const PremAsk *ask);
+static bool prem_can_inline_cancel(const PremAsk *ask) {
+  const MsPromise id = ask->id;
+  const ptrdiff_t row = promise_row_of(id);
+  if (row < 0 || promise_table.hot.ptr[row].state != STATE_PENDING) return true;
+  const Hot *const hot = &promise_table.hot.ptr[row];
+  const Cold *const cold = &promise_table.cold.ptr[row];
+  return (hot->flags & (FLAG_DEFERRED | FLAG_QUEUED)) == 0 && cold->retry == NULL &&
+         (cold->closure != NULL || (hot->flags & FLAG_REMOTE) != 0);
+}
+
+static bool prem_can_inline_on_cancel(const PremAsk *ask) {
+  return !ms_cancel_fired(ask->argument) || prem_can_inline_cancel(ask);
+}
+
+static bool prem_can_inline_drop(const PremAsk *ask) {
+  const ptrdiff_t row = promise_row_of(ask->id);
+  if (row < 0) return true;
+  if (!promise_row_settled((size_t)row)) return false;
+  Cold *const cold = &promise_table.cold.ptr[row];
+  if (promise_result_bytes(cold) == NULL || cold->desc == NULL) return true;
+  const MsKind kind = (MsKind)cold->desc->kind;
+  return kind <= MS_KIND_BOOL || kind == MS_KIND_POD || kind == MS_KIND_STRING || kind == MS_KIND_BYTES;
+}
+
 static bool prem_always(const PremAsk *ask) {
   (void)ask;
   return true;
@@ -408,30 +429,6 @@ int64_t ms_remote_wait(MsPromise id, int64_t timeout_ns) {
       return MS_PROMISE_TIMEOUT;
     }
   }
-}
-
-static bool prem_can_inline_cancel(const PremAsk *ask) {
-  const MsPromise id = ask->id;
-  const ptrdiff_t row = promise_row_of(id);
-  if (row < 0 || promise_table.hot.ptr[row].state != STATE_PENDING) return true;
-  const Hot *const hot = &promise_table.hot.ptr[row];
-  const Cold *const cold = &promise_table.cold.ptr[row];
-  return (hot->flags & (FLAG_DEFERRED | FLAG_QUEUED)) == 0 && cold->retry == NULL &&
-         (cold->closure != NULL || (hot->flags & FLAG_REMOTE) != 0);
-}
-
-static bool prem_can_inline_on_cancel(const PremAsk *ask) {
-  return !ms_cancel_fired(ask->argument) || prem_can_inline_cancel(ask);
-}
-
-static bool prem_can_inline_drop(const PremAsk *ask) {
-  const ptrdiff_t row = promise_row_of(ask->id);
-  if (row < 0) return true;
-  if (!promise_row_settled((size_t)row)) return false;
-  Cold *const cold = &promise_table.cold.ptr[row];
-  if (promise_result_bytes(cold) == NULL || cold->desc == NULL) return true;
-  const MsKind kind = (MsKind)cold->desc->kind;
-  return kind <= MS_KIND_BOOL || kind == MS_KIND_POD || kind == MS_KIND_STRING || kind == MS_KIND_BYTES;
 }
 
 static bool prem_can_inline_ask(const PremAsk *ask) {

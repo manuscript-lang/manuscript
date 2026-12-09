@@ -235,14 +235,9 @@ static MsChild *spawn_child(const MsString *prog, const MsList *args, uint8_t ha
     c->descriptors[i] = -1;
     parent[i] = -1;
   }
-  if (uv_mutex_init(&c->lock) != 0) {
-    free_run(run);
-    ms_free(c);
-    ms_fail_text(fail, "cannot start the process");
-    return NULL;
-  }
-  if (uv_loop_init(&c->loop) != 0) {
-    uv_mutex_destroy(&c->lock);
+  const bool locked = uv_mutex_init(&c->lock) == 0;
+  if (!locked || uv_loop_init(&c->loop) != 0) {
+    if (locked) uv_mutex_destroy(&c->lock);
     free_run(run);
     ms_free(c);
     ms_fail_text(fail, "cannot start the process");

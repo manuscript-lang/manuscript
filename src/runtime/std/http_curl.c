@@ -16,8 +16,6 @@
 #include "runtime/std/net_rt.h"
 #include "runtime/sys/sys.h"
 
-void msstd_curl_transfer_close(const MsObj *obj);
-
 enum { DEFAULT_MAX_HEADER_BYTES = 1 << 20, STAGE_HIGH = 256 * 1024, REDIRECT_SLURP = 2048 };
 typedef struct MsCurlClient {
   atomic_int refs, handles;
@@ -540,6 +538,14 @@ static void transfer_close_sync(MsCurlTransfer *t) {
     submit(CMD_CANCEL, t, NULL, true);
   }
 }
+void msstd_curl_transfer_close(const MsObj *obj) {
+  TransferHandle *h = (TransferHandle *)(uintptr_t)obj;
+  if (h->transfer != NULL) {
+    transfer_close_sync(h->transfer);
+    transfer_unref(h->transfer);
+    h->transfer = NULL;
+  }
+}
 static void transfer_handle_drop(MsObj *obj) {
   msstd_curl_transfer_close(obj);
   ms_free(obj);
@@ -727,12 +733,4 @@ void msstd_curl_transfer_discard(const MsObj *obj) {
     submit(CMD_RESUME, t, NULL, false);
   }
   transfer_unref(t);
-}
-void msstd_curl_transfer_close(const MsObj *obj) {
-  TransferHandle *h = (TransferHandle *)(uintptr_t)obj;
-  if (h->transfer != NULL) {
-    transfer_close_sync(h->transfer);
-    transfer_unref(h->transfer);
-    h->transfer = NULL;
-  }
 }
