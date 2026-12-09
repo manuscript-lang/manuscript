@@ -17,7 +17,7 @@ MS_WINAPI int CloseHandle(uintptr_t handle);
 MS_WINAPI void RtlCaptureContext(void *context);
 MS_WINAPI void *RtlLookupFunctionEntry(uintptr_t pc, uintptr_t *image, void *history);
 MS_WINAPI void *RtlVirtualUnwind(uint32_t kind, uintptr_t image, uintptr_t pc, void *entry, void *context,
-                                void **handler_data, uintptr_t *establisher, void *pointers);
+                                 void **handler_data, uintptr_t *establisher, void *pointers);
 MS_WINAPI void GetCurrentThreadStackLimits(uintptr_t *low, uintptr_t *high);
 extern int _setmode(int fd, int mode);
 extern int _write(int fd, const void *buffer, unsigned count);
@@ -43,13 +43,18 @@ void *ms_sys_map_region(size_t len) {
   const size_t slots = REGION_WINDOW / len;
   for (size_t attempt = 0; attempt < slots; attempt++) {
     const size_t slot = next_region++ % slots;
-    void *const region = VirtualAlloc((void *)(REGION_BASE + slot * len), len, MEM_RESERVE, PAGE_NOACCESS); // NOLINT(performance-no-int-to-ptr)
+    void *const region = VirtualAlloc((void *)(REGION_BASE + slot * len), len, MEM_RESERVE,
+                                      PAGE_NOACCESS);  // NOLINT(performance-no-int-to-ptr)
     if (region != NULL) return region;
   }
   return NULL;
 }
 
-bool ms_sys_guard(void *p, size_t len) { (void)p; (void)len; return true; } // NOLINT(readability-non-const-parameter)
+bool ms_sys_guard(void *p, size_t len) {
+  (void)p;
+  (void)len;
+  return true;
+}  // NOLINT(readability-non-const-parameter)
 
 static uintptr_t stack_limit(void) {
   uintptr_t limit = 0;
@@ -81,7 +86,10 @@ bool ms_sys_commit_guard(void *p) {
 
 bool ms_sys_commit(void *p, size_t len) { return VirtualAlloc(p, len, MEM_COMMIT, PAGE_READWRITE) != NULL; }
 void ms_sys_release(void *p, size_t len) { VirtualFree(p, len, MEM_DECOMMIT); }
-void ms_sys_unmap(void *p, size_t len) { (void)len; VirtualFree(p, 0, MEM_RELEASE); }
+void ms_sys_unmap(void *p, size_t len) {
+  (void)len;
+  VirtualFree(p, 0, MEM_RELEASE);
+}
 void ms_sys_yield(void) { SwitchToThread(); }
 
 /* ---- stack walking ---- */
@@ -92,7 +100,7 @@ static bool unwind_leaf(Context *regs, uintptr_t high) {
 #if defined(__x86_64__)
   const uintptr_t sp = context_word(regs, CONTEXT_SP);
   if (sp + sizeof(uintptr_t) > high) return false;
-  const uintptr_t pc = *(const uintptr_t *)(const void *)sp; // NOLINT(performance-no-int-to-ptr)
+  const uintptr_t pc = *(const uintptr_t *)(const void *)sp;  // NOLINT(performance-no-int-to-ptr)
   const uintptr_t next = sp + sizeof(uintptr_t);
   __builtin_memcpy(regs->bytes + CONTEXT_PC, &pc, sizeof pc);
   __builtin_memcpy(regs->bytes + CONTEXT_SP, &next, sizeof next);
@@ -141,8 +149,8 @@ enum {
   WRITE_FAILED = 5,
   WRITE_CHUNK = 1 << 30
 };
-#define INVALID_HANDLE ((uintptr_t)-1)
-#define STD_ERROR_HANDLE ((uint32_t)-12)
+#define INVALID_HANDLE ((uintptr_t) - 1)
+#define STD_ERROR_HANDLE ((uint32_t) - 12)
 
 static void write_all(uintptr_t handle, MsSpan bytes) {
   for (size_t done = 0; done < bytes.len;) {
@@ -161,7 +169,8 @@ void ms_sys_fault_record_write(MsSpan bytes) {
   uint16_t path[PATH_CAPACITY];
   const uint32_t length = GetEnvironmentVariableW(name, path, PATH_CAPACITY);
   if (length == 0 || length >= PATH_CAPACITY) return;
-  const uintptr_t handle = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+  const uintptr_t handle =
+      CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
   if (handle == INVALID_HANDLE) return;
   write_all(handle, bytes);
   (void)CloseHandle(handle);
@@ -169,10 +178,14 @@ void ms_sys_fault_record_write(MsSpan bytes) {
 
 void ms_sys_exit_now(int status) {
   (void)TerminateProcess(GetCurrentProcess(), (uint32_t)status);
-  for (;;) {}
+  for (;;) {
+  }
 }
 
-void ms_sys_stdout_prepare(void) { (void)_setmode(STDOUT_FD, MODE_BINARY); (void)_setmode(STDERR_FD, MODE_BINARY); }
+void ms_sys_stdout_prepare(void) {
+  (void)_setmode(STDOUT_FD, MODE_BINARY);
+  (void)_setmode(STDERR_FD, MODE_BINARY);
+}
 
 int ms_sys_stdout_write(MsSpan bytes) {
   for (size_t done = 0; done < bytes.len;) {

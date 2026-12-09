@@ -40,7 +40,8 @@ void msrt_post_index(int64_t index, int64_t length) {
 void msrt_post_collection_index(const char *op, int64_t length, int64_t index) {
   MsStrBuild msg = ms_strbuild_new();
   ms_strbuild_append_text(&msg, op);
-  if (length == 0) ms_strbuild_append_text(&msg, ": index has no valid value for an empty collection, found ");
+  if (length == 0)
+    ms_strbuild_append_text(&msg, ": index has no valid value for an empty collection, found ");
   else {
     ms_strbuild_append_text(&msg, ": index must be between 0 and ");
     ms_strbuild_append_i64(&msg, length - 1);
@@ -51,8 +52,15 @@ void msrt_post_collection_index(const char *op, int64_t length, int64_t index) {
 }
 
 void msrt_post_list_index(int64_t op, int64_t index, int64_t length) {
-  const char *name = op == 0 ? "List.insert" : op == 1 ? "List.remove" : op == 3 ? "List.swap" : op == 4 ? "List.replace" : "List.set";
-  if (op != 0 && length == 0) { msrt_post_collection_index(name, 0, index); return; }
+  const char *name = op == 0   ? "List.insert"
+                     : op == 1 ? "List.remove"
+                     : op == 3 ? "List.swap"
+                     : op == 4 ? "List.replace"
+                               : "List.set";
+  if (op != 0 && length == 0) {
+    msrt_post_collection_index(name, 0, index);
+    return;
+  }
   MsStrBuild msg = ms_strbuild_new();
   ms_strbuild_append_text(&msg, name);
   ms_strbuild_append_text(&msg, ": index must be between 0 and ");
@@ -89,21 +97,33 @@ void msrt_list_clone(const MsList *v, const MsTypeDesc *d, MsList *out) {
 }
 
 void msrt_list_shadow(const MsList *v, const MsTypeDesc *d, MsList *out) {
-  if (v->len == 0) { *out = empty_list; return; }
+  if (v->len == 0) {
+    *out = empty_list;
+    return;
+  }
   size_t bytes = 0;
   if (!ms_size_mul(v->len, d->size == 0 ? 1 : d->size, &bytes)) {
-    post_overflow("list size overflow"); *out = empty_list; return;
+    post_overflow("list size overflow");
+    *out = empty_list;
+    return;
   }
   *out = (MsList){.ptr = ms_alloc(bytes), .len = v->len, .cap = v->len};
   __builtin_memcpy(out->ptr, v->ptr, v->len * d->size);
 }
 
-void msrt_list_free_raw(MsList *v) { ms_free(v->ptr); *v = empty_list; }
+void msrt_list_free_raw(MsList *v) {
+  ms_free(v->ptr);
+  *v = empty_list;
+}
 
 void msrt_list_sort_commit(MsList *v, MsList *items, const MsTypeDesc *d) {
   if (!ms_unwinding() && items->len == v->len && v->len != 0) {
     if (v->cap != 0 && items->cap != 0) {
-      ms_free(v->ptr); v->ptr = items->ptr; v->cap = items->cap; *items = empty_list; return;
+      ms_free(v->ptr);
+      v->ptr = items->ptr;
+      v->cap = items->cap;
+      *items = empty_list;
+      return;
     }
     __builtin_memcpy(v->ptr, items->ptr, v->len * d->size);
   }
@@ -138,7 +158,10 @@ void msrt_list_set(MsList *v, const MsTypeDesc *d, int64_t index, const uint8_t 
   size_t pos = 0;
   if (!resolve_op(2, v->len, index, false, &pos)) return;
   uint8_t *slot = ms_list_slot(v, d, pos);
-  if (ms_desc_is_plain(d)) { ms_copy_slot(slot, e, d->size); return; }
+  if (ms_desc_is_plain(d)) {
+    ms_copy_slot(slot, e, d->size);
+    return;
+  }
   MsrtScratch old;
   msrt_scratch_open(&old, d->size);
   ms_copy_slot(old.ptr, slot, d->size);
@@ -149,7 +172,10 @@ void msrt_list_set(MsList *v, const MsTypeDesc *d, int64_t index, const uint8_t 
 
 void msrt_list_replace(MsList *v, const MsTypeDesc *d, int64_t index, uint8_t *e, uint8_t *out) {
   size_t pos = 0;
-  if (!resolve_op(4, v->len, index, false, &pos)) { __builtin_memset(out, 0, d->size); return; }
+  if (!resolve_op(4, v->len, index, false, &pos)) {
+    __builtin_memset(out, 0, d->size);
+    return;
+  }
   uint8_t *slot = ms_list_slot(v, d, pos);
   ms_copy_slot(out, slot, d->size);
   ms_copy_slot(slot, e, d->size);
@@ -161,8 +187,12 @@ void msrt_list_swap(MsList *v, const MsTypeDesc *d, int64_t i, int64_t j) {
   uint8_t *a = ms_list_slot(v, d, first), *b = ms_list_slot(v, d, second), tmp[INLINE_COPY_BYTES];
   for (size_t sz = d->size; sz != 0;) {
     const size_t step = sz < sizeof tmp ? sz : sizeof tmp;
-    __builtin_memcpy(tmp, a, step); __builtin_memcpy(a, b, step); __builtin_memcpy(b, tmp, step);
-    a += step; b += step; sz -= step;
+    __builtin_memcpy(tmp, a, step);
+    __builtin_memcpy(a, b, step);
+    __builtin_memcpy(b, tmp, step);
+    a += step;
+    b += step;
+    sz -= step;
   }
 }
 
@@ -192,7 +222,10 @@ static void splice_raw(MsList *v, const MsTypeDesc *d, size_t from, size_t remov
   }
   const size_t rep_len = rep != NULL ? rep->len : 0;
   size_t new_len = 0;
-  if (!ms_size_add(v->len - removed, rep_len, &new_len)) { post_overflow("list size overflow"); return; }
+  if (!ms_size_add(v->len - removed, rep_len, &new_len)) {
+    post_overflow("list size overflow");
+    return;
+  }
   if (new_len > v->cap) ms_list_reserve(v, d->size, new_len - v->len);
   const size_t tail = v->len - from - removed;
   if (tail != 0) {
@@ -205,7 +238,10 @@ static void splice_raw(MsList *v, const MsTypeDesc *d, size_t from, size_t remov
 
 void msrt_list_remove_take(MsList *v, const MsTypeDesc *d, int64_t index, MsList *taken) {
   size_t pos = 0;
-  if (!resolve_op(1, v->len, index, false, &pos)) { *taken = empty_list; return; }
+  if (!resolve_op(1, v->len, index, false, &pos)) {
+    *taken = empty_list;
+    return;
+  }
   splice_raw(v, d, pos, 1, NULL, taken);
 }
 
@@ -221,7 +257,10 @@ void msrt_list_splice(MsList *v, const MsTypeDesc *d, int64_t start, int64_t cou
 }
 
 void msrt_list_splice_take(MsList *v, const MsTypeDesc *d, int64_t start, int64_t count, MsList *rep, MsList *taken) {
-  if (!splice_inside((int64_t)v->len, start, count)) { *taken = empty_list; return; }
+  if (!splice_inside((int64_t)v->len, start, count)) {
+    *taken = empty_list;
+    return;
+  }
   splice_raw(v, d, (size_t)start, (size_t)count, rep, taken);
 }
 
@@ -284,7 +323,8 @@ uint8_t msrt_list_slice(const MsList *v, const MsTypeDesc *d, int64_t start, int
   return MS_STATUS_OK;
 }
 
-uint8_t msrt_list_slice_view(const MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out, MsString *err) {
+uint8_t msrt_list_slice_view(const MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out,
+                             MsString *err) {
   size_t from = 0, to = 0;
   if (!slice_bounds(v, start, end, err, &from, &to)) return MS_STATUS_OUT_OF_RANGE;
   const size_t n = to - from;
@@ -302,7 +342,8 @@ static bool seen_before(MsMap *seen, const MsList *result, const MsTypeDesc *d, 
     msrt_scratch_close(&copy);
     return false;
   }
-  for (size_t j = 0; j < result->len; j++) if (ms_slot_equal(d, ms_list_slot(result, d, j), elem)) return true;
+  for (size_t j = 0; j < result->len; j++)
+    if (ms_slot_equal(d, ms_list_slot(result, d, j), elem)) return true;
   return false;
 }
 
@@ -323,34 +364,56 @@ void msrt_list_distinct(const MsList *v, const MsTypeDesc *d, MsList *out) {
 
 uint8_t msrt_list_join_fast(const MsList *v, const MsTypeDesc *d, const MsString *sep, MsString *out) {
   if (d->kind != MS_KIND_STRING) return 0;
-  if (v->len == 0) { *out = ms_string_empty(); return 1; }
+  if (v->len == 0) {
+    *out = ms_string_empty();
+    return 1;
+  }
   const MsString *items = (const MsString *)(const void *)v->ptr;
-  if (v->len == 1) { *out = ms_string_clone(&items[0]); return 1; }
+  if (v->len == 1) {
+    *out = ms_string_clone(&items[0]);
+    return 1;
+  }
   const MsSpan sp = msrt_text(sep);
   size_t total = 0;
   if (sp.len != 0 && (!ms_size_mul(sp.len, v->len - 1, &total) || total > MSRT_STRING_LIMIT)) {
-    msrt_string_limit_post(); *out = ms_string_empty(); return 1;
+    msrt_string_limit_post();
+    *out = ms_string_empty();
+    return 1;
   }
   bool ascii = msrt_string_is_known_ascii(sep);
   for (size_t i = 0; i < v->len; i++) {
     ascii = ascii && msrt_string_is_known_ascii(&items[i]);
     if (!ms_size_add(total, ms_string_length(&items[i]), &total) || total > MSRT_STRING_LIMIT) {
-      msrt_string_limit_post(); *out = ms_string_empty(); return 1;
+      msrt_string_limit_post();
+      *out = ms_string_empty();
+      return 1;
     }
   }
   MsString res = ms_string_empty();
   const bool small = total <= MS_STRING_INLINE_MAX;
   uint8_t *cur = small ? res.inline_bytes : msrt_string_block(total, &res);
   const MsSpan first = msrt_text(&items[0]);
-  if (first.len != 0) { __builtin_memcpy(cur, first.ptr, first.len); cur += first.len; }
-  for (size_t i = 1; i < v->len; i++) {
-    if (sp.len == 1) *cur++ = sp.ptr[0];
-    else if (sp.len != 0) { __builtin_memcpy(cur, sp.ptr, sp.len); cur += sp.len; }
-    const MsSpan p = msrt_text(&items[i]);
-    if (p.len != 0) { __builtin_memcpy(cur, p.ptr, p.len); cur += p.len; }
+  if (first.len != 0) {
+    __builtin_memcpy(cur, first.ptr, first.len);
+    cur += first.len;
   }
-  if (small) res.tagged |= (uint64_t)total << MS_STRING_INLINE_SHIFT;
-  else if (ascii) msrt_string_mark_ascii(&res);
+  for (size_t i = 1; i < v->len; i++) {
+    if (sp.len == 1)
+      *cur++ = sp.ptr[0];
+    else if (sp.len != 0) {
+      __builtin_memcpy(cur, sp.ptr, sp.len);
+      cur += sp.len;
+    }
+    const MsSpan p = msrt_text(&items[i]);
+    if (p.len != 0) {
+      __builtin_memcpy(cur, p.ptr, p.len);
+      cur += p.len;
+    }
+  }
+  if (small)
+    res.tagged |= (uint64_t)total << MS_STRING_INLINE_SHIFT;
+  else if (ascii)
+    msrt_string_mark_ascii(&res);
   *out = res;
   return 1;
 }
@@ -366,21 +429,28 @@ void msrt_list_sorted(const MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uin
   msrt_list_sort(out, d, cmp, env);
 }
 
-void msrt_list_sorted_by_difference(const MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env,
-                                    int64_t desc, MsList *out) {
+void msrt_list_sorted_by_difference(const MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env, int64_t desc,
+                                    MsList *out) {
   ms_list_clone_desc(v, d, out);
   if (out->len < 2) return;
   int64_t lo = INT64_MAX, hi = INT64_MIN, spread = 0;
   for (size_t i = 0; i < out->len; i++) {
-    int64_t val; __builtin_memcpy(&val, out->ptr + i * sizeof val, sizeof val);
+    int64_t val;
+    __builtin_memcpy(&val, out->ptr + i * sizeof val, sizeof val);
     if (val < lo) lo = val;
     if (val > hi) hi = val;
   }
-  if (__builtin_sub_overflow(hi, lo, &spread)) msrt_list_sort(out, d, cmp, env);
-  else msrt_list_sort_ints(out, desc);
+  if (__builtin_sub_overflow(hi, lo, &spread))
+    msrt_list_sort(out, d, cmp, env);
+  else
+    msrt_list_sort_ints(out, desc);
 }
 
-static inline int64_t load_i64(const uint8_t *p, size_t i) { int64_t v; __builtin_memcpy(&v, p + i * 8, 8); return v; }
+static inline int64_t load_i64(const uint8_t *p, size_t i) {
+  int64_t v;
+  __builtin_memcpy(&v, p + i * 8, 8);
+  return v;
+}
 static inline void store_i64(uint8_t *p, size_t i, int64_t v) { __builtin_memcpy(p + i * 8, &v, 8); }
 static inline uint64_t order_key(int64_t v) { return (uint64_t)v ^ ((uint64_t)1 << 63); }
 
@@ -395,11 +465,18 @@ static int64_t *lsd_sort(int64_t *items, int64_t *spare, size_t count, unsigned 
     bool varies = true;
     for (size_t b = 0; b <= mask; b++) {
       varies = varies && offsets[b] != count;
-      const size_t sz = offsets[b]; offsets[b] = run; run += sz;
+      const size_t sz = offsets[b];
+      offsets[b] = run;
+      run += sz;
     }
     if (!varies) continue;
-    for (size_t i = 0; i < count; i++) { const int64_t val = from[i]; to[offsets[(order_key(val) >> shift) & mask]++] = val; }
-    int64_t *swap = from; from = to; to = swap;
+    for (size_t i = 0; i < count; i++) {
+      const int64_t val = from[i];
+      to[offsets[(order_key(val) >> shift) & mask]++] = val;
+    }
+    int64_t *swap = from;
+    from = to;
+    to = swap;
   }
   return from;
 }
@@ -410,7 +487,10 @@ static void partition_sort_ints(int64_t *items, int64_t *spare, size_t count, un
   for (size_t i = 0; i < count; i++) starts[((order_key(items[i]) >> shift) & (RADIX_BUCKETS - 1)) + 1]++;
   for (size_t b = 0; b < RADIX_BUCKETS; b++) starts[b + 1] += starts[b];
   __builtin_memcpy(next, starts, sizeof next);
-  for (size_t i = 0; i < count; i++) { const int64_t v = items[i]; spare[next[(order_key(v) >> shift) & (RADIX_BUCKETS - 1)]++] = v; }
+  for (size_t i = 0; i < count; i++) {
+    const int64_t v = items[i];
+    spare[next[(order_key(v) >> shift) & (RADIX_BUCKETS - 1)]++] = v;
+  }
   for (size_t b = 0; b < RADIX_BUCKETS; b++) {
     const size_t start = starts[b], sz = starts[b + 1] - start;
     int64_t *sorted = spare + start;
@@ -425,21 +505,29 @@ void msrt_list_sort_ints(MsList *v, int64_t desc) {
     for (size_t i = 1; i < v->len; i++) {
       const int64_t held = load_i64(v->ptr, i);
       size_t j = i;
-      while (j > 0 && load_i64(v->ptr, j - 1) > held) { store_i64(v->ptr, j, load_i64(v->ptr, j - 1)); j--; }
+      while (j > 0 && load_i64(v->ptr, j - 1) > held) {
+        store_i64(v->ptr, j, load_i64(v->ptr, j - 1));
+        j--;
+      }
       store_i64(v->ptr, j, held);
     }
   } else {
     int64_t *items = (int64_t *)__builtin_assume_aligned(v->ptr, _Alignof(int64_t));
     uint64_t any = 0, all = ~(uint64_t)0;
-    for (size_t i = 0; i < v->len; i++) { const uint64_t k = order_key(items[i]); any |= k; all &= k; }
+    for (size_t i = 0; i < v->len; i++) {
+      const uint64_t k = order_key(items[i]);
+      any |= k;
+      all &= k;
+    }
     const uint64_t differ = any ^ all;
     if (differ != 0) {
       const unsigned low = (unsigned)__builtin_ctzll(differ), high = 63U - (unsigned)__builtin_clzll(differ);
       int64_t stack_spare[STACK_SPARE_ITEMS];
       const bool on_stack = v->len <= STACK_SPARE_ITEMS;
-      int64_t *spare = on_stack ? stack_spare
-                                : (int64_t *)__builtin_assume_aligned(ms_alloc(v->len * 8), _Alignof(int64_t));
-      if (v->len >= PARTITION_MIN && high - low >= RADIX_BITS * 2) partition_sort_ints(items, spare, v->len, low, high);
+      int64_t *spare =
+          on_stack ? stack_spare : (int64_t *)__builtin_assume_aligned(ms_alloc(v->len * 8), _Alignof(int64_t));
+      if (v->len >= PARTITION_MIN && high - low >= RADIX_BITS * 2)
+        partition_sort_ints(items, spare, v->len, low, high);
       else {
         int64_t *sorted = lsd_sort(items, spare, v->len, low, high);
         if (sorted != items) __builtin_memcpy(items, sorted, v->len * 8);
@@ -462,13 +550,21 @@ void msrt_list_sort_ints(MsList *v, int64_t desc) {
 void msrt_bytes_copy(const MsBytes *b, MsBytes *out) { *out = ms_bytes_from_span(ms_bytes_span(b)); }
 const uint8_t *msrt_bytes_data(const MsBytes *b) { return b->ptr; }
 void msrt_bytesbuilder_clear(MsBytes *b) { b->len = 0; }
-void msrt_bytesbuilder_reserve(MsBytes *b, int64_t extra) { if (extra > 0) ms_list_reserve(b, 1, (size_t)extra); }
+void msrt_bytesbuilder_reserve(MsBytes *b, int64_t extra) {
+  if (extra > 0) ms_list_reserve(b, 1, (size_t)extra);
+}
 void msrt_bytesbuilder_append(MsBytes *b, uint8_t value) { ms_list_push(b, 1, &value); }
 void msrt_bytesbuilder_append_bytes(MsBytes *b, const MsBytes *vals) {
   if (vals->len != 0) __builtin_memcpy(ms_list_extend(b, 1, vals->len), vals->ptr, vals->len);
 }
-void msrt_bytes_builder_with_capacity(int64_t cap, MsBytes *out) { *out = empty_list; if (cap > 0) ms_list_reserve(out, 1, (size_t)cap); }
-void msrt_bytesbuilder_build(MsBytes *b, MsBytes *out) { *out = *b; *b = empty_list; }
+void msrt_bytes_builder_with_capacity(int64_t cap, MsBytes *out) {
+  *out = empty_list;
+  if (cap > 0) ms_list_reserve(out, 1, (size_t)cap);
+}
+void msrt_bytesbuilder_build(MsBytes *b, MsBytes *out) {
+  *out = *b;
+  *b = empty_list;
+}
 void msrt_bytesbuilder_drain(MsBytes *b, MsBytes *out) { msrt_bytesbuilder_build(b, out); }
 
 uint8_t msrt_bytes_index_of_byte(const MsBytes *b, int64_t val, int64_t start, int64_t *out) {
@@ -480,8 +576,14 @@ uint8_t msrt_bytes_index_of_byte(const MsBytes *b, int64_t val, int64_t start, i
   return 1;
 }
 
-int64_t msrt_bytes_find(const MsBytes *b, const MsBytes *v) { const size_t at = ms_find(b->ptr, b->len, v->ptr, v->len); return at == SIZE_MAX ? -1 : (int64_t)at; }
-int64_t msrt_bytes_rfind(const MsBytes *b, const MsBytes *v) { const size_t at = ms_rfind(b->ptr, b->len, v->ptr, v->len); return at == SIZE_MAX ? -1 : (int64_t)at; }
+int64_t msrt_bytes_find(const MsBytes *b, const MsBytes *v) {
+  const size_t at = ms_find(b->ptr, b->len, v->ptr, v->len);
+  return at == SIZE_MAX ? -1 : (int64_t)at;
+}
+int64_t msrt_bytes_rfind(const MsBytes *b, const MsBytes *v) {
+  const size_t at = ms_rfind(b->ptr, b->len, v->ptr, v->len);
+  return at == SIZE_MAX ? -1 : (int64_t)at;
+}
 
 static void bytes_view_of(const MsBytes *b, int64_t start, int64_t end, MsBytes *out) {
   size_t from = 0, to = 0;
@@ -500,11 +602,16 @@ static void bytes_view_of(const MsBytes *b, int64_t start, int64_t end, MsBytes 
 }
 
 void msrt_bytes_view(const MsBytes *b, int64_t start, int64_t end, MsBytes *out) { bytes_view_of(b, start, end, out); }
-void msrt_bytesbuilder_view(const MsBytes *b, int64_t start, int64_t end, MsBytes *out) { bytes_view_of(b, start, end, out); }
+void msrt_bytesbuilder_view(const MsBytes *b, int64_t start, int64_t end, MsBytes *out) {
+  bytes_view_of(b, start, end, out);
+}
 
 void msrt_bytesbuilder_set(MsBytes *b, int64_t index, int64_t value) {
   size_t pos = 0;
-  if (!ms_resolve_index(b->len, index, &pos)) { msrt_post_collection_index("BytesBuilder.set", (int64_t)b->len, index); return; }
+  if (!ms_resolve_index(b->len, index, &pos)) {
+    msrt_post_collection_index("BytesBuilder.set", (int64_t)b->len, index);
+    return;
+  }
   if (value < 0 || value > UINT8_MAX) {
     MsStrBuild msg = ms_strbuild_new();
     ms_strbuild_append_text(&msg, "BytesBuilder.set: value must be between 0 and 255, found ");
@@ -517,8 +624,14 @@ void msrt_bytesbuilder_set(MsBytes *b, int64_t index, int64_t value) {
 
 void msrt_bytes_concat(const MsBytes *a, const MsBytes *b, MsBytes *out) {
   size_t total = 0;
-  if (!ms_size_add(a->len, b->len, &total)) { post_overflow("bytes size overflow"); return; }
-  if (total == 0) { *out = empty_list; return; }
+  if (!ms_size_add(a->len, b->len, &total)) {
+    post_overflow("bytes size overflow");
+    return;
+  }
+  if (total == 0) {
+    *out = empty_list;
+    return;
+  }
   uint8_t *buf = ms_alloc(total);
   if (a->len != 0) __builtin_memcpy(buf, a->ptr, a->len);
   if (b->len != 0) __builtin_memcpy(buf + a->len, b->ptr, b->len);
@@ -526,27 +639,40 @@ void msrt_bytes_concat(const MsBytes *a, const MsBytes *b, MsBytes *out) {
 }
 
 void msrt_bytes_concat_grow(MsBytes *a, const MsBytes *b, MsBytes *out) {
-  if (b->len == 0) { *out = (a->cap != 0 || a->len == 0) ? *a : ms_bytes_from_span(ms_bytes_span(a)); return; }
+  if (b->len == 0) {
+    *out = (a->cap != 0 || a->len == 0) ? *a : ms_bytes_from_span(ms_bytes_span(a));
+    return;
+  }
   size_t total = 0;
-  if (!ms_size_add(a->len, b->len, &total)) { post_overflow("bytes size overflow"); return; }
+  if (!ms_size_add(a->len, b->len, &total)) {
+    post_overflow("bytes size overflow");
+    return;
+  }
   const bool inside = a->cap != 0 && b->ptr >= a->ptr && b->ptr < a->ptr + a->cap;
   MsBytes held = {0};
   const MsBytes *piece = b;
-  if (inside) { held = ms_bytes_from_span(ms_bytes_span(b)); piece = &held; }
+  if (inside) {
+    held = ms_bytes_from_span(ms_bytes_span(b));
+    piece = &held;
+  }
   __builtin_memcpy(ms_list_extend_grow(a, 1, piece->len), piece->ptr, piece->len);
   if (inside) ms_bytes_free(&held);
   *out = *a;
 }
 
 void msrt_bytes_from_ints(const MsList *vals, MsBytes *out) {
-  if (vals->len == 0) { *out = empty_list; return; }
+  if (vals->len == 0) {
+    *out = empty_list;
+    return;
+  }
   uint8_t *dst = ms_alloc(vals->len);
   for (size_t i = 0; i < vals->len; i++) dst[i] = (uint8_t)load_i64(vals->ptr, i);
   *out = (MsBytes){.ptr = dst, .len = vals->len, .cap = vals->len};
 }
 
 uint8_t msrt_bytes_read_word(const MsBytes *b, int64_t at, int64_t width, uint8_t little, int64_t *out) {
-  if (at < 0 || (uint64_t)at > b->len || (width != 1 && width != 2 && width != 4 && width != 8)) return MS_STATUS_OUT_OF_RANGE;
+  if (at < 0 || (uint64_t)at > b->len || (width != 1 && width != 2 && width != 4 && width != 8))
+    return MS_STATUS_OUT_OF_RANGE;
   const size_t start = (size_t)at, count = (size_t)width;
   if (b->len - start < count) return MS_STATUS_OUT_OF_RANGE;
   uint64_t raw = 0;
@@ -557,7 +683,10 @@ uint8_t msrt_bytes_read_word(const MsBytes *b, int64_t at, int64_t width, uint8_
 }
 
 void msrt_bytes_from_ptr(const uint8_t *src, int64_t len, MsBytes *out) {
-  if (len <= 0 || src == NULL) { *out = empty_list; return; }
+  if (len <= 0 || src == NULL) {
+    *out = empty_list;
+    return;
+  }
   const size_t sz = (size_t)len;
   uint8_t *buf = ms_alloc(sz);
   __builtin_memcpy(buf, src, sz);
@@ -571,7 +700,10 @@ uint8_t msrt_bytes_decode_utf8(const MsBytes *b, MsString *out) {
 }
 
 uint8_t msrt_bytes_decode_utf8_take(MsBytes *b, MsString *out) {
-  if (!ms_utf8_is_valid(b->ptr, b->len)) { ms_bytes_free(b); return 0; }
+  if (!ms_utf8_is_valid(b->ptr, b->len)) {
+    ms_bytes_free(b);
+    return 0;
+  }
   if (b->cap == 0 || b->len <= MS_STRING_INLINE_MAX) {
     *out = msrt_string_make(ms_bytes_span(b));
     ms_bytes_free(b);

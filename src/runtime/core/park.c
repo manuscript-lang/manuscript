@@ -682,8 +682,7 @@ uint64_t ms_token_new(uint32_t flags) {
   if (remote) {
     sched->remote_tokens++;
   }
-  return (uint64_t)sched->isolate << MS_TOKEN_ISOLATE_SHIFT | (uint64_t)token->generation << 32 |
-         (uint64_t)(index + 1);
+  return (uint64_t)sched->isolate << MS_TOKEN_ISOLATE_SHIFT | (uint64_t)token->generation << 32 | (uint64_t)(index + 1);
 }
 
 static bool prk_take_post(MsToken *token, uint64_t *value) {

@@ -21,7 +21,7 @@ typedef void (*MsTaskEntry)(void *);
 #define MS_WAIT_CANCELLED 16u
 #define MS_WAIT_FAILED 64u
 #define MS_WAIT_PROMISE 128u /* internal: descriptor waiter is a promise */
-#define MS_WAIT_EDGE 256u    /* wait for poller's next edge */
+#define MS_WAIT_EDGE 256u /* wait for poller's next edge */
 
 #define MS_SPAWN_DETACHED 1u
 #define MS_SPAWN_FATAL 2u

@@ -337,7 +337,9 @@ void promise_post_watches(size_t row) {
   hot->flags &= (uint16_t)~FLAG_WATCHED;
 }
 
-static void pend_drop_queued_work(void *work) { msrt_obj_drop((MsObj *)__builtin_assume_aligned(work, _Alignof(MsObj))); }
+static void pend_drop_queued_work(void *work) {
+  msrt_obj_drop((MsObj *)__builtin_assume_aligned(work, _Alignof(MsObj)));
+}
 
 void ms_promises_teardown(void) {
   ms_queue_release(ms_sched()->isolate, pend_drop_queued_work);
@@ -422,7 +424,9 @@ void ms_remote_cancel(MsPromise id) { (void)prem_simple(id, PREM_ASK_CANCEL, 0, 
 void ms_remote_limit(MsPromise id, int64_t timeout_ns) { (void)prem_simple(id, PREM_ASK_LIMIT, timeout_ns, 0); }
 bool ms_remote_end(MsPromise id) { return prem_simple(id, PREM_ASK_END, 0, 0) != 0; }
 void ms_remote_drop(MsPromise id) { (void)prem_simple(id, PREM_ASK_DROP, 0, 0); }
-MsPromiseProbe ms_remote_probe(MsPromise id) { return (MsPromiseProbe)prem_simple(id, PREM_ASK_PROBE, 0, MS_PROMISE_GONE); }
+MsPromiseProbe ms_remote_probe(MsPromise id) {
+  return (MsPromiseProbe)prem_simple(id, PREM_ASK_PROBE, 0, MS_PROMISE_GONE);
+}
 void ms_remote_on_cancel(MsPromise id, int64_t cancel) { (void)prem_simple(id, PREM_ASK_ON_CANCEL, cancel, 0); }
 void ms_remote_set_grouped(MsPromise id, bool grouped) { (void)prem_simple(id, PREM_ASK_GROUPED, grouped ? 1 : 0, 0); }
 bool ms_remote_run_inline(MsPromise id) { return prem_simple(id, PREM_ASK_RUN, 0, 0) != 0; }
@@ -480,42 +484,18 @@ int64_t ms_remote_wait(MsPromise id, int64_t timeout_ns) {
 
 static void prem_answer(PremAsk *ask) {
   switch (ask->op) {
-  case PREM_ASK_DONE:
-    ask->answer = ms_promise_done(ask->id) ? 1 : 0;
-    break;
-  case PREM_ASK_WATCH_OUTCOME:
-    ask->answer = ms_promise_watch_outcome(ask->id, (uint64_t)ask->argument);
-    break;
-  case PREM_ASK_TAKE:
-    ask->answer = ms_promise_take(ask->id, ask->desc, ask->out) ? 1 : 0;
-    break;
-  case PREM_ASK_CANCEL:
-    ms_promise_cancel(ask->id);
-    break;
-  case PREM_ASK_LIMIT:
-    ms_promise_limit(ask->id, ask->argument);
-    break;
-  case PREM_ASK_END:
-    ask->answer = ms_promise_end(ask->id) ? 1 : 0;
-    break;
-  case PREM_ASK_DROP:
-    ms_promise_drop(ask->id);
-    break;
-  case PREM_ASK_REPORT:
-    ask->text = ms_promise_fault_report(ask->id);
-    break;
-  case PREM_ASK_PROBE:
-    ask->answer = (int64_t)ms_promise_probe(ask->id);
-    break;
-  case PREM_ASK_ON_CANCEL:
-    ms_promise_on_cancel(ask->id, ask->argument);
-    break;
-  case PREM_ASK_GROUPED:
-    ms_promise_set_grouped(ask->id, ask->argument != 0);
-    break;
-  case PREM_ASK_RUN:
-    ask->answer = ms_promise_run_inline(ask->id) ? 1 : 0;
-    break;
+    case PREM_ASK_DONE: ask->answer = ms_promise_done(ask->id) ? 1 : 0; break;
+    case PREM_ASK_WATCH_OUTCOME: ask->answer = ms_promise_watch_outcome(ask->id, (uint64_t)ask->argument); break;
+    case PREM_ASK_TAKE: ask->answer = ms_promise_take(ask->id, ask->desc, ask->out) ? 1 : 0; break;
+    case PREM_ASK_CANCEL: ms_promise_cancel(ask->id); break;
+    case PREM_ASK_LIMIT: ms_promise_limit(ask->id, ask->argument); break;
+    case PREM_ASK_END: ask->answer = ms_promise_end(ask->id) ? 1 : 0; break;
+    case PREM_ASK_DROP: ms_promise_drop(ask->id); break;
+    case PREM_ASK_REPORT: ask->text = ms_promise_fault_report(ask->id); break;
+    case PREM_ASK_PROBE: ask->answer = (int64_t)ms_promise_probe(ask->id); break;
+    case PREM_ASK_ON_CANCEL: ms_promise_on_cancel(ask->id, ask->argument); break;
+    case PREM_ASK_GROUPED: ms_promise_set_grouped(ask->id, ask->argument != 0); break;
+    case PREM_ASK_RUN: ask->answer = ms_promise_run_inline(ask->id) ? 1 : 0; break;
   }
 }
 
@@ -551,23 +531,18 @@ static bool prem_can_inline_ask(const PremAsk *ask) {
     return false;
   }
   switch (ask->op) {
-  case PREM_ASK_WATCH_OUTCOME:
-  case PREM_ASK_TAKE:
-  case PREM_ASK_LIMIT:
-  case PREM_ASK_REPORT:
-  case PREM_ASK_PROBE:
-  case PREM_ASK_GROUPED:
-    return true;
-  case PREM_ASK_CANCEL:
-    return prem_can_inline_cancel(ask->id);
-  case PREM_ASK_ON_CANCEL:
-    return !ms_cancel_fired(ask->argument) || prem_can_inline_cancel(ask->id);
-  case PREM_ASK_DROP:
-    return prem_can_inline_drop(ask->id);
-  case PREM_ASK_DONE:
-  case PREM_ASK_END:
-  case PREM_ASK_RUN:
-    return false;
+    case PREM_ASK_WATCH_OUTCOME:
+    case PREM_ASK_TAKE:
+    case PREM_ASK_LIMIT:
+    case PREM_ASK_REPORT:
+    case PREM_ASK_PROBE:
+    case PREM_ASK_GROUPED: return true;
+    case PREM_ASK_CANCEL: return prem_can_inline_cancel(ask->id);
+    case PREM_ASK_ON_CANCEL: return !ms_cancel_fired(ask->argument) || prem_can_inline_cancel(ask->id);
+    case PREM_ASK_DROP: return prem_can_inline_drop(ask->id);
+    case PREM_ASK_DONE:
+    case PREM_ASK_END:
+    case PREM_ASK_RUN: return false;
   }
   return false;
 }

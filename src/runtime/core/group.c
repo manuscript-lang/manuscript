@@ -602,7 +602,8 @@ void ms_cancel_fire(int64_t id) {
     if ((value >> 1) != can_generation_of(id) || (value & 1u) != 0) {
       return;
     }
-  } while (!atomic_compare_exchange_weak_explicit(state, &value, value | 1u, memory_order_acq_rel, memory_order_acquire));
+  } while (
+      !atomic_compare_exchange_weak_explicit(state, &value, value | 1u, memory_order_acq_rel, memory_order_acquire));
   if (can_isolate_of(id) == can_own_isolate()) {
     can_notify(id);
   } else {
@@ -624,35 +625,30 @@ void ms_cancel_serve(MsMail *mail) {
   const int64_t id = (int64_t)mail->b;
   const MsPromise promise = (MsPromise)mail->c;
   switch ((mail->a >> 8) & 0xffu) {
-  case SWITCH_FIRE:
-    can_notify(id);
-    break;
-  case SWITCH_REGISTER:
-    if (can_is_fired(id)) {
-      if (can_owns_promise(promise)) {
-        ms_promise_cancel(promise);
+    case SWITCH_FIRE: can_notify(id); break;
+    case SWITCH_REGISTER:
+      if (can_is_fired(id)) {
+        if (can_owns_promise(promise)) {
+          ms_promise_cancel(promise);
+        } else {
+          can_post_cancel(promise);
+        }
       } else {
-        can_post_cancel(promise);
+        CanSwitch *const item = can_find(id);
+        if (item != NULL) {
+          can_add_listener(item, promise);
+        }
       }
-    } else {
+      break;
+    case SWITCH_UNREGISTER: {
       CanSwitch *const item = can_find(id);
       if (item != NULL) {
-        can_add_listener(item, promise);
+        can_remove_listener(item, promise);
       }
+      break;
     }
-    break;
-  case SWITCH_UNREGISTER: {
-    CanSwitch *const item = can_find(id);
-    if (item != NULL) {
-      can_remove_listener(item, promise);
-    }
-    break;
-  }
-  case SWITCH_FREE:
-    can_release(id);
-    break;
-  default:
-    break;
+    case SWITCH_FREE: can_release(id); break;
+    default: break;
   }
   ms_free(mail);
 }

@@ -25,14 +25,11 @@ MsString msrt_string_join(const MsSpan *parts, size_t count);
 uint8_t *msrt_string_block(size_t length, MsString *out);
 MsString msrt_string_from_block(uint8_t *block, size_t length);
 
-static inline bool msrt_string_owns(const MsString *string) {
-  return (string->tagged >> MS_STRING_TAG_SHIFT) == 0;
-}
+static inline bool msrt_string_owns(const MsString *string) { return (string->tagged >> MS_STRING_TAG_SHIFT) == 0; }
 
 static inline bool msrt_string_is_known_ascii(const MsString *string) {
   if (ms_string_is_inline(string)) {
-    return ((string->low_bits & UINT64_C(0x8080808080808080)) |
-            (string->tagged & UINT64_C(0x0080808080808080))) == 0;
+    return ((string->low_bits & UINT64_C(0x8080808080808080)) | (string->tagged & UINT64_C(0x0080808080808080))) == 0;
   }
   return (string->tagged & MS_STRING_ASCII_FLAG) != 0;
 }
@@ -107,5 +104,21 @@ uint8_t msrt_uint_to_string_radix(int64_t v, int64_t radix, MsString *out);
 void msrt_float_to_string(double v, MsString *out);
 void msrt_float32_to_string(double v, MsString *out);
 void msrt_bool_to_string(uint8_t v, MsString *out);
+
+/* Building blocks shared by string.c and string_text.c. */
+static inline MsSpan msrt_string_between(MsSpan t, size_t start, size_t end) {
+  return ms_span_of(t.ptr + start, end - start);
+}
+
+static inline uint8_t *msrt_string_out_buf(size_t total, uint8_t *small, MsString *res, bool post) {
+  *res = ms_string_empty();
+  if (total <= MS_STRING_INLINE_MAX) return small;
+  return post ? msrt_string_block_post(total, res) : msrt_string_block(total, res);
+}
+static inline MsString msrt_string_out_finish(size_t total, const uint8_t *small, MsString res, bool ascii) {
+  if (total <= MS_STRING_INLINE_MAX) return msrt_string_make(ms_span_of(small, total));
+  if (ascii) msrt_string_mark_ascii(&res);
+  return res;
+}
 
 #endif
