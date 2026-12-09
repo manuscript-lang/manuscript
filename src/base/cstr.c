@@ -3,6 +3,4 @@
 
 #include <string.h>
 
-bool ms_cstr_equal(const char *left, const char *right) {
-  return strcmp(left, right) == 0;
-}
+bool ms_cstr_equal(const char *left, const char *right) { return strcmp(left, right) == 0; }

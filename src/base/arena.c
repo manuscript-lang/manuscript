@@ -19,9 +19,7 @@ struct MsArenaChunk {
 
 _Static_assert(sizeof(MsArenaChunk) % MS_ARENA_MAX_ALIGNMENT == 0, "chunk header keeps 16-byte alignment");
 
-static uint8_t *chunk_data(MsArenaChunk *chunk) {
-  return (uint8_t *)(void *)(chunk + 1);
-}
+static uint8_t *chunk_data(MsArenaChunk *chunk) { return (uint8_t *)(void *)(chunk + 1); }
 
 static MsArenaChunk *chunk_new(size_t size) {
   MsArenaChunk *chunk = mi_malloc_aligned(sizeof *chunk + size, MS_ARENA_MAX_ALIGNMENT);

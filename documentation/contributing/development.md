@@ -15,7 +15,7 @@ make verify
 ```
 
 - `make doctor` first builds `ms`, then reports available and missing prerequisites (git, tar, cmake, ninja, clang, a C compiler, Python, Node, Hugo). If you already have a built compiler, run `.artifacts/build/ci/src/cli/ms run tools/doctor.ms` to inspect the environment directly.
-- `make verify` runs `make repo-check`, `make bench-check` (benchmark sources and tool tests), `make docs-check`, and `make licenses-check`. `ctest --preset ci` runs the C tests and `cmake --build --preset ci --target lint` runs `ms_lint` (banned calls, layering).
+- `make verify` runs `make repo-check`, `make bench-check` (benchmark sources and tool tests), `make docs-check`, and `make licenses-check`. `ctest --preset ci` runs the C tests and `cmake --build --preset ci --target lint` runs `ms_lint` (banned calls, layering). `cmake --build --preset ci --target format-check` checks the C layout against `src/.clang-format` with clang-format 18, and `--target format` rewrites it.
 - `make build` configures and builds the `ci` preset into `.artifacts/build/ci/src/cli/ms`; `cmake --preset release` builds the release `ms` that CI packages.
 - `make docs`, `make licenses`, and `ms fmt` write corrections and generated output explicitly.
 

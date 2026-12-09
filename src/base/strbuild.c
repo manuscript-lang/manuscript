@@ -11,9 +11,7 @@ void ms_strbuild_append(MsStrBuild *builder, MsSpan text) {
   }
 }
 
-void ms_strbuild_append_byte(MsStrBuild *builder, uint8_t byte) {
-  ms_list_push(&builder->bytes, 1, &byte);
-}
+void ms_strbuild_append_byte(MsStrBuild *builder, uint8_t byte) { ms_list_push(&builder->bytes, 1, &byte); }
 
 void ms_strbuild_append_string(MsStrBuild *builder, const MsString *string) {
   ms_strbuild_append(builder, ms_string_span(string));
@@ -76,6 +74,4 @@ MsString ms_strbuild_finish(MsStrBuild *builder) {
   return (MsString){.owned = owned, .tagged = len};
 }
 
-void ms_strbuild_free(MsStrBuild *builder) {
-  ms_list_free(&builder->bytes);
-}
+void ms_strbuild_free(MsStrBuild *builder) { ms_list_free(&builder->bytes); }

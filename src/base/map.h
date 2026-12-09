@@ -23,12 +23,12 @@
 #include "base/hash.h"
 
 typedef struct MsMap {
-  uint8_t *slots;         /* owned: append-only entries: hash word (top bit set when live), key, value */
-  uint64_t *index;        /* owned: open-addressing index */
-  size_t len;             /* live entries */
-  size_t used;            /* slots used so far, removed ones included */
-  size_t cap;             /* slot capacity */
-  size_t mask;            /* index size minus one; 0 when there is no index */
+  uint8_t *slots; /* owned: append-only entries: hash word (top bit set when live), key, value */
+  uint64_t *index; /* owned: open-addressing index */
+  size_t len; /* live entries */
+  size_t used; /* slots used so far, removed ones included */
+  size_t cap; /* slot capacity */
+  size_t mask; /* index size minus one; 0 when there is no index */
   const MsTypeDesc *desc; /* the creator's key descriptor, or NULL */
 } MsMap;
 
@@ -52,8 +52,7 @@ static inline size_t ms_map_align_up(size_t n, size_t align) { return (n + align
 
 /* The layout for a key and (value_size 0 for a set) value of the given sizes and alignments. Constant
  * folded when the arguments are. */
-static inline MsMapLayout ms_map_layout_of(size_t key_size, size_t key_align, size_t value_size,
-                                           size_t value_align) {
+static inline MsMapLayout ms_map_layout_of(size_t key_size, size_t key_align, size_t value_size, size_t value_align) {
   const size_t key_aligned = key_align > 8 ? key_align : 8;
   const size_t key_offset = ms_map_align_up(8, key_aligned);
   const size_t value_aligned = value_align < 1 ? 1 : value_align;
@@ -69,8 +68,7 @@ static inline MsMapLayout ms_map_layout_of(size_t key_size, size_t key_align, si
 
 /* The layout of a map with keys `key` and values `value` (NULL for a set). */
 static inline MsMapLayout ms_map_layout(const MsTypeDesc *key, const MsTypeDesc *value) {
-  return ms_map_layout_of(key->size, key->align, value != NULL ? value->size : 0,
-                          value != NULL ? value->align : 1);
+  return ms_map_layout_of(key->size, key->align, value != NULL ? value->size : 0, value != NULL ? value->align : 1);
 }
 
 static inline uint8_t *ms_table_entry(const MsMap *map, const MsMapLayout *layout, size_t number) {
@@ -137,9 +135,7 @@ static inline void ms_table_publish_at(MsMap *map, uint64_t hash, size_t slot) {
 }
 
 /* Links the entry written at ms_table_next_entry into the index, so lookups find it. */
-static inline void ms_table_publish(MsMap *map, uint64_t hash) {
-  ms_table_publish_at(map, hash, SIZE_MAX);
-}
+static inline void ms_table_publish(MsMap *map, uint64_t hash) { ms_table_publish_at(map, hash, SIZE_MAX); }
 
 /* Marks entry `number` (found with `hash`) removed; the caller dropped its key and value. May compact. */
 void ms_table_unlink(MsMap *map, const MsMapLayout *layout, uint64_t hash, size_t number);
@@ -162,17 +158,15 @@ typedef struct MsKeyOps {
 } MsKeyOps;
 
 /* The hash a table stores for a key: its key hash with the live bit. */
-static inline MS_ALWAYS_INLINE uint64_t ms_table_hash(const MsKeyOps *ops, const void *context,
-                                                      const uint8_t *key) {
+static inline MS_ALWAYS_INLINE uint64_t ms_table_hash(const MsKeyOps *ops, const void *context, const uint8_t *key) {
   return ops->hash(context, key) | MS_MAP_LIVE;
 }
 
 /* The number of the entry holding `key` (whose stored hash is `hash`), or MS_MAP_NO_ENTRY. When absent,
  * `*slot_out` receives the first empty or removed index slot so an insert without growth publishes in one probe
  * (SIZE_MAX when the table has no index yet). */
-static inline MS_ALWAYS_INLINE size_t ms_table_find_slot(const MsKeyOps *ops, const void *context,
-                                                         const MsMap *map, const MsMapLayout *layout,
-                                                         const uint8_t *key, uint64_t hash,
+static inline MS_ALWAYS_INLINE size_t ms_table_find_slot(const MsKeyOps *ops, const void *context, const MsMap *map,
+                                                         const MsMapLayout *layout, const uint8_t *key, uint64_t hash,
                                                          size_t *slot_out) {
   if (map->index == NULL) {
     *slot_out = SIZE_MAX;
@@ -206,8 +200,7 @@ static inline MS_ALWAYS_INLINE size_t ms_table_find_slot(const MsKeyOps *ops, co
 
 /* The number of the entry holding `key` (whose stored hash is `hash`), or MS_MAP_NO_ENTRY. */
 static inline MS_ALWAYS_INLINE size_t ms_table_find(const MsKeyOps *ops, const void *context, const MsMap *map,
-                                                    const MsMapLayout *layout, const uint8_t *key,
-                                                    uint64_t hash) {
+                                                    const MsMapLayout *layout, const uint8_t *key, uint64_t hash) {
   if (map->len == 0) {
     return MS_MAP_NO_ENTRY;
   }
@@ -245,13 +238,11 @@ typedef struct MsMapProbe {
   size_t entry; /* MS_MAP_NO_ENTRY when the key is absent */
 } MsMapProbe;
 
-MsMapProbe ms_map_probe(const MsMap *map, const MsTypeDesc *key, const MsMapLayout *layout,
-                        const uint8_t *key_slot);
+MsMapProbe ms_map_probe(const MsMap *map, const MsTypeDesc *key, const MsMapLayout *layout, const uint8_t *key_slot);
 
 /* Adds `key` and `value` (both moved in; `value` may be NULL for a set), or replaces the value of an equal
  * key and drops `key`. */
-void ms_map_insert(MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, uint8_t *key_slot,
-                   uint8_t *value_slot);
+void ms_map_insert(MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, uint8_t *key_slot, uint8_t *value_slot);
 
 /* Inserts only when `key_slot` is absent (and not unwinding), consuming both slots on true and leaving
  * them untouched on false so the caller can drop or handle the duplicate without a second probe. */
@@ -261,8 +252,7 @@ bool ms_map_insert_if_absent(MsMap *map, const MsTypeDesc *key, const MsTypeDesc
 bool ms_map_has(const MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, const uint8_t *key_slot);
 
 /* The value stored for `key`, or NULL; valid until the map changes. A set has no values. */
-const uint8_t *ms_map_get(const MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value,
-                          const uint8_t *key_slot);
+const uint8_t *ms_map_get(const MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, const uint8_t *key_slot);
 
 /* Removes `key`, dropping the stored key and value. True when it was present. */
 bool ms_map_remove(MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, const uint8_t *key_slot);
@@ -282,8 +272,8 @@ void ms_map_reserve(MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, 
 /* Iteration in insertion order: start with *cursor = 0; each true result gives the next live entry's key and
  * (for a map) value, and advances the cursor. */
 MS_NODISCARD MS_NONNULL_ARGS(1, 2, 4, 5, 6) bool ms_map_next(const MsMap *map, const MsTypeDesc *key,
-                                                        const MsTypeDesc *value, size_t *cursor,
-                                                        const uint8_t **key_slot, const uint8_t **value_slot);
+                                                             const MsTypeDesc *value, size_t *cursor,
+                                                             const uint8_t **key_slot, const uint8_t **value_slot);
 
 /* ---- specialized tier ---- */
 
@@ -292,81 +282,75 @@ MS_NODISCARD MS_NONNULL_ARGS(1, 2, 4, 5, 6) bool ms_map_next(const MsMap *map, c
  *   MS_MAP_DEFINE(SymbolMap, symbol_map, SymbolId, Symbol*, ms_hash_u32_key, ms_equal_u32_key)
  * defines symbol_map_put, _get (pointer to the value or NULL), _has, _remove, _free, _reserve and _next.
  * `hash(const K *)` returns uint64_t, `equal(const K *, const K *)` returns bool. A zeroed map is empty. */
-#define MS_MAP_DEFINE(Name, prefix, K, V, hash_fn, equal_fn)                                                  \
-  typedef struct Name {                                                                                       \
-    MsMap table;                                                                                              \
-  } Name;                                                                                                     \
-  MS_UNUSED static inline uint64_t prefix##_hash_(const void *context, const uint8_t *key) {                 \
-    (void)context;                                                                                            \
-    return hash_fn((const K *)(const void *)key);                                                             \
-  }                                                                                                           \
-  MS_UNUSED static inline bool prefix##_equal_(const void *context, const uint8_t *stored,                    \
-                                               const uint8_t *key) {                                          \
-    (void)context;                                                                                            \
-    return equal_fn((const K *)(const void *)stored, (const K *)(const void *)key);                          \
-  }                                                                                                           \
-  static const MsKeyOps prefix##_ops_ = {.cheap_equal = true, .hash = prefix##_hash_,                        \
-                                         .equal = prefix##_equal_};                                          \
-  MS_UNUSED static inline MsMapLayout prefix##_layout_(void) {                                                \
-    return ms_map_layout_of(sizeof(K), _Alignof(K), sizeof(V), _Alignof(V));                                  \
-  }                                                                                                           \
-  MS_UNUSED static inline V *prefix##_get(const Name *map, K key) {                                           \
-    const MsMapLayout layout = prefix##_layout_();                                                            \
-    const uint64_t hash = ms_table_hash(&prefix##_ops_, NULL, (const uint8_t *)&key);                         \
-    const size_t number =                                                                                     \
-        ms_table_find(&prefix##_ops_, NULL, &map->table, &layout, (const uint8_t *)&key, hash);               \
-    return number == MS_MAP_NO_ENTRY                                                                          \
-               ? NULL                                                                                         \
-               : (V *)(void *)(ms_table_entry(&map->table, &layout, number) + layout.value_offset);           \
-  }                                                                                                           \
-  MS_UNUSED static inline bool prefix##_has(const Name *map, K key) { return prefix##_get(map, key) != NULL; } \
-  /* Adds or replaces; the previous value is not dropped (V is plain). */                                     \
-  MS_UNUSED static inline void prefix##_put(Name *map, K key, V value) {                                      \
-    const MsMapLayout layout = prefix##_layout_();                                                            \
-    const uint64_t hash = ms_table_hash(&prefix##_ops_, NULL, (const uint8_t *)&key);                         \
-    size_t slot = SIZE_MAX;                                                                                   \
-    const size_t number =                                                                                     \
-        ms_table_find_slot(&prefix##_ops_, NULL, &map->table, &layout, (const uint8_t *)&key, hash, &slot);   \
-    if (number != MS_MAP_NO_ENTRY) {                                                                          \
-      __builtin_memcpy(ms_table_entry(&map->table, &layout, number) + layout.value_offset, &value,            \
-                       sizeof(V));                                                                            \
-      return;                                                                                                 \
-    }                                                                                                         \
-    uint8_t *entry = ms_table_next_entry_slot(&map->table, &layout, &slot);                                   \
-    ms_store64(entry, hash);                                                                                  \
-    __builtin_memcpy(entry + layout.key_offset, &key, sizeof(K));                                             \
-    __builtin_memcpy(entry + layout.value_offset, &value, sizeof(V));                                         \
-    ms_table_publish_at(&map->table, hash, slot);                                                             \
-  }                                                                                                           \
-  MS_UNUSED static inline bool prefix##_remove(Name *map, K key) {                                            \
-    const MsMapLayout layout = prefix##_layout_();                                                            \
-    const uint64_t hash = ms_table_hash(&prefix##_ops_, NULL, (const uint8_t *)&key);                         \
-    const size_t number =                                                                                     \
-        ms_table_find(&prefix##_ops_, NULL, &map->table, &layout, (const uint8_t *)&key, hash);               \
-    if (number == MS_MAP_NO_ENTRY) {                                                                          \
-      return false;                                                                                           \
-    }                                                                                                         \
-    ms_table_unlink(&map->table, &layout, hash, number);                                                      \
-    return true;                                                                                              \
-  }                                                                                                           \
-  MS_UNUSED static inline void prefix##_reserve(Name *map, size_t count) {                                    \
-    const MsMapLayout layout = prefix##_layout_();                                                            \
-    ms_table_reserve(&map->table, &layout, count);                                                            \
-  }                                                                                                           \
-  /* Iteration in insertion order: *cursor starts at 0. */                                                    \
-  MS_UNUSED MS_NODISCARD static inline bool prefix##_next(const Name *map, size_t *cursor, K *key,            \
-                                                          V **value) {                                        \
-    const MsMapLayout layout = prefix##_layout_();                                                            \
-    while (*cursor < map->table.used) {                                                                       \
-      uint8_t *entry = ms_table_entry(&map->table, &layout, (*cursor)++);                                     \
-      if (ms_table_entry_is_live(entry)) {                                                                    \
-        __builtin_memcpy(key, entry + layout.key_offset, sizeof(K));                                          \
-        *value = (V *)(void *)(entry + layout.value_offset);                                                  \
-        return true;                                                                                          \
-      }                                                                                                       \
-    }                                                                                                         \
-    return false;                                                                                             \
-  }                                                                                                           \
+#define MS_MAP_DEFINE(Name, prefix, K, V, hash_fn, equal_fn)                                                      \
+  typedef struct Name {                                                                                           \
+    MsMap table;                                                                                                  \
+  } Name;                                                                                                         \
+  MS_UNUSED static inline uint64_t prefix##_hash_(const void *context, const uint8_t *key) {                      \
+    (void)context;                                                                                                \
+    return hash_fn((const K *)(const void *)key);                                                                 \
+  }                                                                                                               \
+  MS_UNUSED static inline bool prefix##_equal_(const void *context, const uint8_t *stored, const uint8_t *key) {  \
+    (void)context;                                                                                                \
+    return equal_fn((const K *)(const void *)stored, (const K *)(const void *)key);                               \
+  }                                                                                                               \
+  static const MsKeyOps prefix##_ops_ = {.cheap_equal = true, .hash = prefix##_hash_, .equal = prefix##_equal_};  \
+  MS_UNUSED static inline MsMapLayout prefix##_layout_(void) {                                                    \
+    return ms_map_layout_of(sizeof(K), _Alignof(K), sizeof(V), _Alignof(V));                                      \
+  }                                                                                                               \
+  MS_UNUSED static inline V *prefix##_get(const Name *map, K key) {                                               \
+    const MsMapLayout layout = prefix##_layout_();                                                                \
+    const uint64_t hash = ms_table_hash(&prefix##_ops_, NULL, (const uint8_t *)&key);                             \
+    const size_t number = ms_table_find(&prefix##_ops_, NULL, &map->table, &layout, (const uint8_t *)&key, hash); \
+    return number == MS_MAP_NO_ENTRY                                                                              \
+               ? NULL                                                                                             \
+               : (V *)(void *)(ms_table_entry(&map->table, &layout, number) + layout.value_offset);               \
+  }                                                                                                               \
+  MS_UNUSED static inline bool prefix##_has(const Name *map, K key) { return prefix##_get(map, key) != NULL; }    \
+  /* Adds or replaces; the previous value is not dropped (V is plain). */                                         \
+  MS_UNUSED static inline void prefix##_put(Name *map, K key, V value) {                                          \
+    const MsMapLayout layout = prefix##_layout_();                                                                \
+    const uint64_t hash = ms_table_hash(&prefix##_ops_, NULL, (const uint8_t *)&key);                             \
+    size_t slot = SIZE_MAX;                                                                                       \
+    const size_t number =                                                                                         \
+        ms_table_find_slot(&prefix##_ops_, NULL, &map->table, &layout, (const uint8_t *)&key, hash, &slot);       \
+    if (number != MS_MAP_NO_ENTRY) {                                                                              \
+      __builtin_memcpy(ms_table_entry(&map->table, &layout, number) + layout.value_offset, &value, sizeof(V));    \
+      return;                                                                                                     \
+    }                                                                                                             \
+    uint8_t *entry = ms_table_next_entry_slot(&map->table, &layout, &slot);                                       \
+    ms_store64(entry, hash);                                                                                      \
+    __builtin_memcpy(entry + layout.key_offset, &key, sizeof(K));                                                 \
+    __builtin_memcpy(entry + layout.value_offset, &value, sizeof(V));                                             \
+    ms_table_publish_at(&map->table, hash, slot);                                                                 \
+  }                                                                                                               \
+  MS_UNUSED static inline bool prefix##_remove(Name *map, K key) {                                                \
+    const MsMapLayout layout = prefix##_layout_();                                                                \
+    const uint64_t hash = ms_table_hash(&prefix##_ops_, NULL, (const uint8_t *)&key);                             \
+    const size_t number = ms_table_find(&prefix##_ops_, NULL, &map->table, &layout, (const uint8_t *)&key, hash); \
+    if (number == MS_MAP_NO_ENTRY) {                                                                              \
+      return false;                                                                                               \
+    }                                                                                                             \
+    ms_table_unlink(&map->table, &layout, hash, number);                                                          \
+    return true;                                                                                                  \
+  }                                                                                                               \
+  MS_UNUSED static inline void prefix##_reserve(Name *map, size_t count) {                                        \
+    const MsMapLayout layout = prefix##_layout_();                                                                \
+    ms_table_reserve(&map->table, &layout, count);                                                                \
+  }                                                                                                               \
+  /* Iteration in insertion order: *cursor starts at 0. */                                                        \
+  MS_UNUSED MS_NODISCARD static inline bool prefix##_next(const Name *map, size_t *cursor, K *key, V **value) {   \
+    const MsMapLayout layout = prefix##_layout_();                                                                \
+    while (*cursor < map->table.used) {                                                                           \
+      uint8_t *entry = ms_table_entry(&map->table, &layout, (*cursor)++);                                         \
+      if (ms_table_entry_is_live(entry)) {                                                                        \
+        __builtin_memcpy(key, entry + layout.key_offset, sizeof(K));                                              \
+        *value = (V *)(void *)(entry + layout.value_offset);                                                      \
+        return true;                                                                                              \
+      }                                                                                                           \
+    }                                                                                                             \
+    return false;                                                                                                 \
+  }                                                                                                               \
   MS_UNUSED static inline void prefix##_free(Name *map) { ms_table_free(&map->table); }
 
 /* Typed set: a map whose value is a one-byte unit (so its stride is larger than an erased set's: tables of

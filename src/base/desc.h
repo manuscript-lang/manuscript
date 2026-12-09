@@ -16,16 +16,16 @@
 
 /* What a slot holds. */
 typedef enum MsKind {
-  MS_KIND_INT = 0,    /* 8 bytes of plain bits */
-  MS_KIND_FLOAT = 1,  /* 8 bytes, or 4 for a Float32; plain bits */
-  MS_KIND_BOOL = 2,   /* 1 byte */
+  MS_KIND_INT = 0, /* 8 bytes of plain bits */
+  MS_KIND_FLOAT = 1, /* 8 bytes, or 4 for a Float32; plain bits */
+  MS_KIND_BOOL = 2, /* 1 byte */
   MS_KIND_STRING = 3, /* an MsString (16 bytes): copy duplicates, drop frees, content equality and hash */
-  MS_KIND_BYTES = 4,  /* an MsBytes: copy duplicates the buffer */
+  MS_KIND_BYTES = 4, /* an MsBytes: copy duplicates the buffer */
   MS_KIND_SHARED = 5, /* a nullable pointer to an MsObj (closures, handles): copy and drop call its entries */
   MS_KIND_POD = 6, /* plain bits without ownership; memcmp equality and byte hash unless `eq`/`hash` is set */
-  MS_KIND_LIST = 7,   /* an MsList whose elements are described by `inner0` */
-  MS_KIND_MAP = 8,    /* an MsMap with keys `inner0` and values `inner1` */
-  MS_KIND_SET = 9,    /* an MsMap with elements `inner0` */
+  MS_KIND_LIST = 7, /* an MsList whose elements are described by `inner0` */
+  MS_KIND_MAP = 8, /* an MsMap with keys `inner0` and values `inner1` */
+  MS_KIND_SET = 9, /* an MsMap with elements `inner0` */
   MS_KIND_CUSTOM = 10 /* records, alternatives and the rest: all behaviour through the function pointers */
 } MsKind;
 
@@ -41,21 +41,20 @@ typedef uint8_t (*MsSlotEqFn)(const uint8_t *a, const uint8_t *b);
 typedef int64_t (*MsSlotHashFn)(const uint8_t *slot);
 
 struct MsTypeDesc {
-  uint32_t size;  /* slot size in bytes, a multiple of `align`; zero for Void */
+  uint32_t size; /* slot size in bytes, a multiple of `align`; zero for Void */
   uint32_t align; /* 1, 2, 4, 8 or 16 */
-  uint32_t kind;  /* an MsKind */
+  uint32_t kind; /* an MsKind */
   uint32_t reserved;
   const MsTypeDesc *inner0; /* element or key descriptor of a list, map or set */
   const MsTypeDesc *inner1; /* value descriptor of a map */
-  MsSlotDropFn drop;        /* MS_KIND_CUSTOM: NULL when the value owns nothing */
-  MsSlotCopyFn copy;        /* MS_KIND_CUSTOM: NULL means a bitwise copy */
-  MsSlotEqFn eq;            /* MS_KIND_SHARED, POD and CUSTOM: overrides the default equality */
-  MsSlotHashFn hash;        /* MS_KIND_SHARED, POD and CUSTOM: overrides the default hash */
+  MsSlotDropFn drop; /* MS_KIND_CUSTOM: NULL when the value owns nothing */
+  MsSlotCopyFn copy; /* MS_KIND_CUSTOM: NULL means a bitwise copy */
+  MsSlotEqFn eq; /* MS_KIND_SHARED, POD and CUSTOM: overrides the default equality */
+  MsSlotHashFn hash; /* MS_KIND_SHARED, POD and CUSTOM: overrides the default hash */
 };
 
 _Static_assert(sizeof(MsTypeDesc) == 64, "descriptor layout is ABI");
-_Static_assert(offsetof(MsTypeDesc, inner0) == 16 && offsetof(MsTypeDesc, drop) == 32,
-               "descriptor layout is ABI");
+_Static_assert(offsetof(MsTypeDesc, inner0) == 16 && offsetof(MsTypeDesc, drop) == 32, "descriptor layout is ABI");
 
 /* The 16-byte header every heap object starts with. `clone` is null for a value with one owner; `drop`
  * drops the children and frees the object. */

@@ -87,9 +87,9 @@ static void arguments_free(Arguments *arguments) {
 typedef struct Environment {
   uv_env_item_t *items; /* the inherited variables, from libuv */
   int count;
-  MsOsText *texts;      /* owned: the spec's own variables */
-  char **pointers;      /* owned: NULL-terminated */
-  char **joined;        /* owned strings for the inherited variables */
+  MsOsText *texts; /* owned: the spec's own variables */
+  char **pointers; /* owned: NULL-terminated */
+  char **joined; /* owned strings for the inherited variables */
   size_t joined_count;
 } Environment;
 
@@ -237,9 +237,10 @@ static bool spawn_and_wait(const MsProcessSpec *spec, const int fds[2], int *exi
   }
   Arguments arguments = arguments_new(spec);
   MsOsText directory = ms_os_text_new(spec->directory);
-  uv_stdio_container_t stdio[3] = {{.flags = spec->inherit ? UV_INHERIT_FD : UV_IGNORE, .data.fd = 0},
-                                   {.flags = UV_INHERIT_FD, .data.fd = spec->inherit ? 1 : fds[0]},
-                                   {.flags = UV_INHERIT_FD, .data.fd = spec->inherit || spec->inherit_error ? 2 : fds[1]}};
+  uv_stdio_container_t stdio[3] = {
+      {.flags = spec->inherit ? UV_INHERIT_FD : UV_IGNORE, .data.fd = 0},
+      {.flags = UV_INHERIT_FD, .data.fd = spec->inherit ? 1 : fds[0]},
+      {.flags = UV_INHERIT_FD, .data.fd = spec->inherit || spec->inherit_error ? 2 : fds[1]}};
   Exit done = {.status = -1, .signal = 0, .spec = spec};
   uv_process_t process = {.data = &done};
   done.process = &process;
