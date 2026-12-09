@@ -464,8 +464,7 @@ void ms_remote_serve(MsMail *mail) {
     ms_token_post_remote(token);
     return;
   }
-  MsTaskStatus status = MS_TASK_OK;
-  if (ms_task_spawn(prem_serve_entry, ask, MS_SPAWN_DETACHED, 0, &status) == 0) ms_token_post_remote(ask->token);
+  if (ms_task_spawn(prem_serve_entry, ask, MS_SPAWN_DETACHED, 0) == 0) ms_token_post_remote(ask->token);
 }
 
 void ms_remote_watch(MsMail *mail) {

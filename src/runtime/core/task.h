@@ -65,8 +65,8 @@ bool ms_sched_can_park(void);
 
 /* ---- tasks ---- */
 
-MsTaskHandle ms_task_spawn(MsTaskEntry entry, void *arg, uint32_t flags, size_t stack_bytes, MsTaskStatus *status)
-    MS_NONNULL_ARGS(1, 5);
+/* 0 when no stack can be had for the task. */
+MsTaskHandle ms_task_spawn(MsTaskEntry entry, void *arg, uint32_t flags, size_t stack_bytes) MS_NONNULL_ARGS(1);
 MsTaskHandle ms_task_current(void);
 size_t ms_task_count(void);
 void ms_task_yield(void);

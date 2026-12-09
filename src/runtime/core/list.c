@@ -28,27 +28,18 @@ static const MsList empty_list = {0};
 /* ---- shared index and list faults ---- */
 
 void msrt_post_index(int64_t index, int64_t length) {
-  MsStrBuild msg = ms_strbuild_new();
-  ms_strbuild_append_text(&msg, "index ");
-  ms_strbuild_append_i64(&msg, index);
-  ms_strbuild_append_text(&msg, " out of range for length ");
-  ms_strbuild_append_i64(&msg, length);
-  ms_strbuild_append_text(&msg, "; use get_or(index, default) to avoid the fault");
-  ms_fault_post_built(MS_FAULT_KIND_INDEX_OUT_OF_RANGE, &msg);
+  ms_fault_postf(MS_FAULT_KIND_INDEX_OUT_OF_RANGE,
+                 "index %lld out of range for length %lld; use get_or(index, default) to avoid the fault",
+                 (long long)index, (long long)length);
 }
 
 void msrt_post_collection_index(const char *op, int64_t length, int64_t index) {
-  MsStrBuild msg = ms_strbuild_new();
-  ms_strbuild_append_text(&msg, op);
   if (length == 0)
-    ms_strbuild_append_text(&msg, ": index has no valid value for an empty collection, found ");
-  else {
-    ms_strbuild_append_text(&msg, ": index must be between 0 and ");
-    ms_strbuild_append_i64(&msg, length - 1);
-    ms_strbuild_append_text(&msg, ", found ");
-  }
-  ms_strbuild_append_i64(&msg, index);
-  ms_fault_post_built(MS_FAULT_KIND_INDEX_OUT_OF_RANGE, &msg);
+    ms_fault_postf(MS_FAULT_KIND_INDEX_OUT_OF_RANGE, "%s: index has no valid value for an empty collection, found %lld",
+                   op, (long long)index);
+  else
+    ms_fault_postf(MS_FAULT_KIND_INDEX_OUT_OF_RANGE, "%s: index must be between 0 and %lld, found %lld", op,
+                   (long long)(length - 1), (long long)index);
 }
 
 void msrt_post_list_index(int64_t op, int64_t index, int64_t length) {
@@ -61,23 +52,13 @@ void msrt_post_list_index(int64_t op, int64_t index, int64_t length) {
     msrt_post_collection_index(name, 0, index);
     return;
   }
-  MsStrBuild msg = ms_strbuild_new();
-  ms_strbuild_append_text(&msg, name);
-  ms_strbuild_append_text(&msg, ": index must be between 0 and ");
-  ms_strbuild_append_i64(&msg, op == 0 ? length : length - 1);
-  ms_strbuild_append_text(&msg, ", found ");
-  ms_strbuild_append_i64(&msg, index);
-  ms_fault_post_built(MS_FAULT_KIND_INDEX_OUT_OF_RANGE, &msg);
+  ms_fault_postf(MS_FAULT_KIND_INDEX_OUT_OF_RANGE, "%s: index must be between 0 and %lld, found %lld", name,
+                 (long long)(op == 0 ? length : length - 1), (long long)index);
 }
 
 void msrt_post_destructure(int64_t names, int64_t elements) {
-  MsStrBuild msg = ms_strbuild_new();
-  ms_strbuild_append_text(&msg, "destructuring length mismatch; the pattern binds ");
-  ms_strbuild_append_i64(&msg, names);
-  ms_strbuild_append_text(&msg, " names but the list has ");
-  ms_strbuild_append_i64(&msg, elements);
-  ms_strbuild_append_text(&msg, " elements");
-  ms_fault_post_built(MS_FAULT_KIND_FAULT, &msg);
+  ms_fault_postf(MS_FAULT_KIND_FAULT, "destructuring length mismatch; the pattern binds %lld names but the list has %lld elements",
+                 (long long)names, (long long)elements);
 }
 
 static bool resolve_op(int64_t op, size_t length, int64_t index, bool allow_end, size_t *pos) {
@@ -199,13 +180,9 @@ void msrt_list_swap(MsList *v, const MsTypeDesc *d, int64_t i, int64_t j) {
 static bool splice_inside(int64_t length, int64_t start, int64_t count) {
   if (start >= 0 && start <= length && count >= 0 && count <= length - start) return true;
   const bool bad_start = start < 0 || start > length;
-  MsStrBuild msg = ms_strbuild_new();
-  ms_strbuild_append_text(&msg, bad_start ? "List.splice: start must be between 0 and "
-                                          : "List.splice: delete_count must be between 0 and ");
-  ms_strbuild_append_i64(&msg, bad_start ? length : length - start);
-  ms_strbuild_append_text(&msg, ", found ");
-  ms_strbuild_append_i64(&msg, bad_start ? start : count);
-  ms_fault_post_built(MS_FAULT_KIND_FAULT, &msg);
+  ms_fault_postf(MS_FAULT_KIND_FAULT, "List.splice: %s must be between 0 and %lld, found %lld",
+                 bad_start ? "start" : "delete_count", (long long)(bad_start ? length : length - start),
+                 (long long)(bad_start ? start : count));
   return false;
 }
 
@@ -265,10 +242,7 @@ void msrt_list_splice_take(MsList *v, const MsTypeDesc *d, int64_t start, int64_
 
 void msrt_list_truncate(MsList *v, const MsTypeDesc *d, int64_t length) {
   if (length < 0) {
-    MsStrBuild msg = ms_strbuild_new();
-    ms_strbuild_append_text(&msg, "List.truncate: length must be 0 or more, found ");
-    ms_strbuild_append_i64(&msg, length);
-    ms_fault_post_built(MS_FAULT_KIND_FAULT, &msg);
+    ms_fault_postf(MS_FAULT_KIND_FAULT, "List.truncate: length must be 0 or more, found %lld", (long long)length);
     return;
   }
   if ((uint64_t)length >= v->len) return;
@@ -282,14 +256,8 @@ void msrt_list_drain(MsList *v, const MsTypeDesc *d, int64_t start, int64_t end,
     splice_raw(v, d, (size_t)start, (size_t)(end - start), NULL, out);
     return;
   }
-  MsStrBuild msg = ms_strbuild_new();
-  ms_strbuild_append_text(&msg, "List.drain: start/end must satisfy 0 <= start <= end <= ");
-  ms_strbuild_append_i64(&msg, (int64_t)v->len);
-  ms_strbuild_append_text(&msg, "; found start ");
-  ms_strbuild_append_i64(&msg, start);
-  ms_strbuild_append_text(&msg, " and end ");
-  ms_strbuild_append_i64(&msg, end);
-  ms_fault_post_built(MS_FAULT_KIND_FAULT, &msg);
+  ms_fault_postf(MS_FAULT_KIND_FAULT, "List.drain: start/end must satisfy 0 <= start <= end <= %zu; found start %lld and end %lld",
+                 v->len, (long long)start, (long long)end);
   *out = empty_list;
 }
 
@@ -300,13 +268,8 @@ static bool slice_bounds(const MsList *v, int64_t start, int64_t end, MsString *
   if (ms_resolve_bounds(v->len, start, end, from, to)) return true;
   if (err != NULL) {
     MsStrBuild msg = ms_strbuild_new();
-    ms_strbuild_append_text(&msg, "slice(");
-    ms_strbuild_append_i64(&msg, start);
-    ms_strbuild_append_text(&msg, ", ");
-    ms_strbuild_append_i64(&msg, end);
-    ms_strbuild_append_text(&msg, ") of a list with ");
-    ms_strbuild_append_i64(&msg, (int64_t)v->len);
-    ms_strbuild_append_text(&msg, " items: bounds must satisfy 0 <= start <= end <= length");
+    ms_strbuild_printf(&msg, "slice(%lld, %lld) of a list with %zu items: bounds must satisfy 0 <= start <= end <= length",
+                       (long long)start, (long long)end, v->len);
     *err = ms_strbuild_finish(&msg);
   }
   return false;
@@ -589,14 +552,8 @@ static void bytes_view_of(const MsBytes *b, int64_t start, int64_t end, MsBytes 
     *out = from == to ? empty_list : ms_bytes_view(ms_span_of(b->ptr + from, to - from));
     return;
   }
-  MsStrBuild msg = ms_strbuild_new();
-  ms_strbuild_append_text(&msg, "Bytes.view: bounds ");
-  ms_strbuild_append_i64(&msg, start);
-  ms_strbuild_append_text(&msg, "..");
-  ms_strbuild_append_i64(&msg, end);
-  ms_strbuild_append_text(&msg, " are outside a length of ");
-  ms_strbuild_append_i64(&msg, (int64_t)b->len);
-  ms_fault_post_built(MS_FAULT_KIND_FAULT, &msg);
+  ms_fault_postf(MS_FAULT_KIND_FAULT, "Bytes.view: bounds %lld..%lld are outside a length of %zu", (long long)start,
+                 (long long)end, b->len);
 }
 
 void msrt_bytes_view(const MsBytes *b, int64_t start, int64_t end, MsBytes *out) { bytes_view_of(b, start, end, out); }
@@ -611,10 +568,7 @@ void msrt_bytesbuilder_set(MsBytes *b, int64_t index, int64_t value) {
     return;
   }
   if (value < 0 || value > UINT8_MAX) {
-    MsStrBuild msg = ms_strbuild_new();
-    ms_strbuild_append_text(&msg, "BytesBuilder.set: value must be between 0 and 255, found ");
-    ms_strbuild_append_i64(&msg, value);
-    ms_fault_post_built(MS_FAULT_KIND_FAULT, &msg);
+    ms_fault_postf(MS_FAULT_KIND_FAULT, "BytesBuilder.set: value must be between 0 and 255, found %lld", (long long)value);
     return;
   }
   b->ptr[pos] = (uint8_t)value;

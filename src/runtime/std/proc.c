@@ -624,12 +624,8 @@ static int64_t fd_xfer(uv_file fd, uint8_t *dst, const uint8_t *src, size_t len)
 }
 static MsString fd_err_text(const char *op, int code) {
   MsStrBuild b = ms_strbuild_new();
-  ms_strbuild_append_text(&b, op);
-  ms_strbuild_append_text(&b, ": ");
-  ms_strbuild_append_text(&b, code != 0 ? uv_strerror(code) : "accepted no bytes");
-  MsString out = ms_strbuild_finish(&b);
-  ms_strbuild_free(&b);
-  return out;
+  ms_strbuild_printf(&b, "%s: %s", op, code != 0 ? uv_strerror(code) : "accepted no bytes");
+  return ms_strbuild_finish(&b);
 }
 int64_t msrt_fd_prep(int64_t fd, int64_t flags, int64_t *file_left) {
   *file_left = 0;

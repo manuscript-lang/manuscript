@@ -56,6 +56,8 @@ MS_NORETURN void ms_fault_text(MsFaultKind kind, const char *message);
 void ms_fault_post(MsFaultKind kind, MsSpan message);
 void ms_fault_post_built(MsFaultKind kind, MsStrBuild *message) MS_NONNULL;
 void ms_fault_post_text(MsFaultKind kind, const char *message);
+/* Posts a fault whose message is `format` filled as ms_strbuild_printf fills it. */
+void ms_fault_postf(MsFaultKind kind, const char *format, ...) MS_PRINTF(2, 3);
 MS_NORETURN void ms_fault_fatal(MsFaultKind kind, MsSpan message);
 MS_NORETURN void ms_fault_exit(MsFaultText *text) MS_NONNULL;
 void ms_fault_install_base_hook(void);

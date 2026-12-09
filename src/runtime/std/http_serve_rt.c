@@ -224,8 +224,7 @@ static void take_mail(MsMail *m) {
   r->from = m->p;
   r->to = (ServeIdle *)(uintptr_t)(const void *)m->q;
   ms_free(m);
-  MsTaskStatus st = MS_TASK_OK;
-  if (ms_task_spawn(take_entry, r, MS_SPAWN_DETACHED, 0, &st) == 0) {
+  if (ms_task_spawn(take_entry, r, MS_SPAWN_DETACHED, 0) == 0) {
     atomic_store(&r->from->taking, false);
     idle_release(r->from);
     idle_release(r->to);
@@ -366,8 +365,7 @@ static bool worker_adopt_internal(ServeWorker *w, MsObj *net_conn, bool h2, MsBy
   if (c->next != NULL) c->next->prev = c;
   w->conns = c;
   w->count++;
-  MsTaskStatus st = MS_TASK_OK;
-  c->task = ms_task_spawn(conn_task, c, MS_SPAWN_DETACHED, 0, &st);
+  c->task = ms_task_spawn(conn_task, c, MS_SPAWN_DETACHED, 0);
   if (c->task == 0) {
     w->conns = c->next;
     if (w->conns != NULL) w->conns->prev = NULL;
@@ -697,8 +695,7 @@ static void watch_peer_task(void *arg) {
 }
 static void start_peer_watch(void *arg) {
   PeerWatch *pw = arg;
-  MsTaskStatus st = MS_TASK_OK;
-  if (!pw->conn->eof) pw->watcher = ms_task_spawn(watch_peer_task, pw, 0, 0, &st);
+  if (!pw->conn->eof) pw->watcher = ms_task_spawn(watch_peer_task, pw, 0, 0);
 }
 static void guard_req_body(void *arg) {
   GuardReq *r = arg;
@@ -747,8 +744,7 @@ void ms_serve_rt_conn_set_h2_state(void *p, void *session, void *ng_session, uin
   atomic_store(&c->h2_handed, false);
 }
 uint64_t ms_serve_rt_spawn(void (*entry)(void *), void *arg, uint8_t detached) {
-  MsTaskStatus st = MS_TASK_OK;
-  return ms_task_spawn(entry, arg, detached != 0 ? (MS_SPAWN_DETACHED | MS_SPAWN_FRONT) : 0u, 0, &st);
+  return ms_task_spawn(entry, arg, detached != 0 ? (MS_SPAWN_DETACHED | MS_SPAWN_FRONT) : 0u, 0);
 }
 void ms_serve_rt_task_join(uint64_t handle) {
   if (handle == 0) return;

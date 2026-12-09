@@ -5,6 +5,8 @@
 #ifndef MS_BASE_STRBUILD_H
 #define MS_BASE_STRBUILD_H
 
+#include <stdarg.h>
+
 #include "base/list.h"
 #include "base/string.h"
 
@@ -30,6 +32,7 @@ void ms_strbuild_append_utf8(MsStrBuild *builder, uint32_t scalar);
 /* Appends `format` with its arguments. Verbs: %u (unsigned), %d (int), %zu (size_t), %llu, %lld, %s (a C
  * string), %.*s (an int length then a pointer), %%. Nothing else is read; the compiler checks the types. */
 void ms_strbuild_printf(MsStrBuild *builder, const char *format, ...) MS_PRINTF(2, 3);
+void ms_strbuild_vprintf(MsStrBuild *builder, const char *format, va_list args) MS_PRINTF(2, 0);
 static inline size_t ms_strbuild_length(const MsStrBuild *builder) { return builder->bytes.len; }
 
 /* The text so far; invalidated by the next append. */
