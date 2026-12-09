@@ -534,8 +534,32 @@ static bool consume_enter_stmt(void *ctx, const MsStmt *stmt) {
   return true;
 }
 
+/* Whether `expr` meets what the reporting pass needs before it can report it: a field of a call whose result is
+ * borrowed, or `.clone()` of a value that looks at another. Most callables have neither, so the reporting pass skips
+ * them after this one light walk. */
+static void note_reportable(void *ctx, const MsExpr *expr) {
+  Uses *pass = ctx;
+  const MsCall *fact = NULL;
+  const MsExpr *owner = NULL;
+  if (expr->kind == MS_E_MEMBER && call_field_owner(pass, expr, &fact, &owner) &&
+      ms_own_result_is_borrowed(pass->program, fact->callee.decl.module, fact->callee.decl.node)) {
+    pass->dirty = true;
+  }
+  const MsExpr *callee = expr->kind == MS_E_CALL ? expr->u.call.callee : NULL;
+  if (callee != NULL && expr->u.call.args.len == 0 && callee->kind == MS_E_MEMBER &&
+      ms_span_is_text(ms_names_span(pass->names, callee->u.member.name), "clone") &&
+      ms_own_look_record(pass->program, ms_facts_type(pass->facts, callee->u.member.left->id))) {
+    pass->dirty = true;
+  }
+}
+
 static void mark_callable(void *ctx, const MsOwnCallable *c) {
   Uses *pass = ctx;
+  if (pass->report) {
+    pass->dirty = false;
+    ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = note_reportable}, c->params, c->body);
+    if (!pass->dirty) return;
+  }
   if (pass->seen != NULL) {
     pass->dirty = false;
     ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = note_changed_input}, c->params, c->body);
