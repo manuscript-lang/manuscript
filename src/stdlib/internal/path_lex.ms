@@ -104,8 +104,7 @@ fn span_end(packed Int) Int {
 fn span_is_parent(data Bytes, packed Int) Bool {
 	start := span_start(packed)
 	return (
-		span_end(packed) - start == 2
-		and data[start].to_int() == 46
+		span_end(packed) - start == 2 and data[start].to_int() == 46
 		and data[start + 1].to_int() == 46
 	)
 }
@@ -174,20 +173,19 @@ fn same_text(windows Bool, left, right String) Bool {
 export fn namespaced_in(windows Bool, text String) String {
 	root := root_in(windows, text)
 	if (
-		not windows
-		or not is_absolute_in(true, text)
-		or root == "/"
-		or text.starts_with("\\\\?\\")
-		or text.starts_with("\\\\.\\")
-	) { return text.clone() }
+		not windows or not is_absolute_in(true, text) or root == "/"
+		or text.starts_with("\\\\?\\") or text.starts_with("\\\\.\\")
+	) {
+		return text.clone()
+	}
 
 	resolved := resolve_inner(true, text, [])
 	if resolved == null { return text.clone() }
 
 	value := resolved
-	if value.starts_with(
-		"\\\\"
-	) { return f"\\\\?\\UNC\\{value.view(2, value.length())}" }
+	if value.starts_with("\\\\") {
+		return f"\\\\?\\UNC\\{value.view(2, value.length())}"
+	}
 
 	return f"\\\\?\\{value}"
 }
@@ -296,20 +294,14 @@ fn is_clean(data Bytes) Bool {
 // segments vanish, `..` removes the previous segment unless that is itself `..`, and a
 // leading `..` survives only under a relative root.
 fn push_segment(
-	var stack List[Int],
-	data Bytes,
-	start,
-	end Int,
-	root_ends_slash Bool,
+	var stack List[Int], data Bytes, start, end Int, root_ends_slash Bool
 ) Void {
 	size := end - start
 	dot := size == 1 and data[start].to_int() == 46
 	if size == 0 or dot { return }
 
 	parent := (
-		size == 2
-		and data[start].to_int() == 46
-		and data[start + 1].to_int() == 46
+		size == 2 and data[start].to_int() == 46 and data[start + 1].to_int() == 46
 	)
 
 	if not parent {
@@ -390,9 +382,7 @@ fn keeps_trailing_slash(text String, stack List[Int], root_ends_slash Bool) Bool
 
 // The root as written to the result; a UNC root without a trailing separator gets one.
 fn root_head(text, root String, unc Bool) String {
-	if unc and root.ends_with(
-		"/"
-	) { return canonical_unc_root(root) }
+	if unc and root.ends_with("/") { return canonical_unc_root(root) }
 	if unc { return canonical_unc_root(root) + "/" }
 
 	return text.view(0, root.length()).clone()
@@ -424,7 +414,7 @@ export fn normalize_in(windows Bool, raw String) String {
 		if is_device(text) and text.view(4, text.length()).starts_with("/") {
 			return normalize_core(
 				true,
-				f"{text.view(0, 4)}{trim_start_slashes(text.view(4, text.length()))}",
+				f"{text.view(0, 4)}{trim_start_slashes(text.view(4, text.length()))}"
 			)
 		}
 
@@ -474,9 +464,7 @@ fn resolve_windows(base String, parts List[String]) String? {
 
 		part := slash(true, components[at])
 		if part.is_empty() { continue }
-		if state.add(
-			part
-		) { break }
+		if state.add(part) { break }
 	}
 
 	if not state.absolute { return null }
@@ -532,9 +520,7 @@ fn has_nul(parts List[String]) Bool {
 // Resolves `parts` against the absolute `base`; null when `base` is not absolute or any
 // text holds NUL.
 export fn resolve_inner(windows Bool, base String, parts List[String]) String? {
-	if not is_absolute_in(windows, base) or base.contains(
-		"\u{0}"
-	) { return null }
+	if not is_absolute_in(windows, base) or base.contains("\u{0}") { return null }
 	if has_nul(parts) { return null }
 
 	if windows {
@@ -591,7 +577,9 @@ fn basename_inner(windows Bool, raw, suffix String, strip Bool) String {
 	if at != null {
 		base = base.view(at + 1, base.length()).clone()
 	}
-	if not strip or suffix.is_empty() or suffix.length() > raw.length() { return base }
+	if not strip or suffix.is_empty() or suffix.length() > raw.length() {
+		return base
+	}
 
 	stripped := strip_suffix(raw, suffix, base, prefix)
 	if stripped != null { return stripped }
@@ -639,9 +627,7 @@ fn join_nonempty(items List[String]) String {
 fn starts_with_unc_server(items List[String]) Bool {
 	first := slash(true, first_nonempty(items))
 	return (
-		first.length() > 2
-		and first.starts_with("//")
-		and first.scalar_at(2, -1) != 47
+		first.length() > 2 and first.starts_with("//") and first.scalar_at(2, -1) != 47
 	)
 }
 
@@ -651,8 +637,7 @@ export fn join_in(windows Bool, items List[String]) String {
 	// Windows text joined to a `//` start stays UNC only when the first part is a UNC
 	// server path; otherwise it collapses to one leading separator.
 	if (
-		windows
-		and slash(true, joined).starts_with("//")
+		windows and slash(true, joined).starts_with("//")
 		and not starts_with_unc_server(items)
 	) {
 		joined = f"/{trim_start_slashes(slash(true, joined))}"
@@ -683,10 +668,11 @@ fn shared_prefix(windows Bool, base_rest, target_rest String) SharedPrefix {
 		base_end := base_data.index_of_byte(47, base_at) or base_count
 		target_end := target_data.index_of_byte(47, target_at) or target_count
 		if not same_text(
-			windows,
-			base_rest.view(base_at, base_end),
-			target_rest.view(target_at, target_end),
-		) { break }
+			windows, base_rest.view(base_at, base_end),
+			target_rest.view(target_at, target_end)
+		) {
+			break
+		}
 
 		base_at = base_end + 1
 		target_at = target_end + 1

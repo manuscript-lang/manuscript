@@ -43,9 +43,7 @@ extern fn CRYPTO_free(ptr Ptr[Void]?, file ConstPtr[Void]?, line CInt) Void
 extern fn RAND_bytes(buf Ptr[Void], num CInt) CInt
 
 extern fn EVP_PKEY_get_raw_public_key(
-	pkey Ptr[EvpPkey],
-	pub Ptr[Void],
-	len Ptr[CSize],
+	pkey Ptr[EvpPkey], pub Ptr[Void], len Ptr[CSize]
 ) CInt
 
 extern fn EVP_PKEY_free(pkey Ptr[EvpPkey]?) Void
@@ -53,9 +51,7 @@ extern fn EVP_PKEY_free(pkey Ptr[EvpPkey]?) Void
 extern fn EVP_PKEY_CTX_new(pkey Ptr[EvpPkey], impl Ptr[Void]?) Ptr[EvpPkeyCtx]?
 
 extern fn EVP_PKEY_CTX_new_from_name(
-	libctx Ptr[Void]?,
-	name ConstPtr[Void],
-	propq ConstPtr[Void]?,
+	libctx Ptr[Void]?, name ConstPtr[Void], propq ConstPtr[Void]?
 ) Ptr[EvpPkeyCtx]?
 
 extern fn EVP_PKEY_CTX_free(ctx Ptr[EvpPkeyCtx]?) Void
@@ -67,21 +63,15 @@ extern fn EVP_PKEY_generate(ctx Ptr[EvpPkeyCtx], ppkey Ptr[Ptr[EvpPkey]?]) CInt
 extern fn EVP_PKEY_sign_init(ctx Ptr[EvpPkeyCtx]) CInt
 
 extern fn EVP_PKEY_sign(
-	ctx Ptr[EvpPkeyCtx],
-	sig Ptr[Void],
-	siglen Ptr[CSize],
-	tbs ConstPtr[Void],
-	tbslen CSize,
+	ctx Ptr[EvpPkeyCtx], sig Ptr[Void], siglen Ptr[CSize], tbs ConstPtr[Void],
+	tbslen CSize
 ) CInt
 
 extern fn EVP_PKEY_verify_init(ctx Ptr[EvpPkeyCtx]) CInt
 
 extern fn EVP_PKEY_verify(
-	ctx Ptr[EvpPkeyCtx],
-	sig ConstPtr[Void],
-	siglen CSize,
-	tbs ConstPtr[Void],
-	tbslen CSize,
+	ctx Ptr[EvpPkeyCtx], sig ConstPtr[Void], siglen CSize, tbs ConstPtr[Void],
+	tbslen CSize
 ) CInt
 
 extern fn EVP_PKEY_derive_init(ctx Ptr[EvpPkeyCtx]) CInt
@@ -162,10 +152,7 @@ export fn crypto_ecdsa_sign(private_key Bytes, alg HashAlgorithm, data Bytes) By
 }
 
 export fn crypto_ecdsa_verify(
-	public_key Bytes,
-	alg HashAlgorithm,
-	data,
-	signature Bytes,
+	public_key Bytes, alg HashAlgorithm, data, signature Bytes
 ) Bool {
 	if md_of(alg_index(alg)) == null { return false }
 
@@ -290,11 +277,7 @@ fn ec_sign_digest(key Ptr[EvpPkey], digest Bytes) Bytes! {
 	is_ok := (
 		EVP_PKEY_sign_init(ctx) == 1
 		and EVP_PKEY_sign(
-			ctx,
-			sig_buf,
-			pointer_to(sn),
-			bytes_ptr(digest),
-			to_csize(digest.length()),
+			ctx, sig_buf, pointer_to(sn), bytes_ptr(digest), to_csize(digest.length())
 		) == 1
 	)
 	EVP_PKEY_CTX_free(ctx)
@@ -320,11 +303,8 @@ fn ec_verify_digest(key Ptr[EvpPkey], digest, signature Bytes) Bool {
 	is_ok := (
 		EVP_PKEY_verify_init(ctx) == 1
 		and EVP_PKEY_verify(
-			ctx,
-			bytes_ptr(signature),
-			to_csize(signature.length()),
-			bytes_ptr(digest),
-			to_csize(digest.length()),
+			ctx, bytes_ptr(signature), to_csize(signature.length()), bytes_ptr(digest),
+			to_csize(digest.length())
 		) == 1
 	)
 	EVP_PKEY_CTX_free(ctx)
@@ -346,8 +326,7 @@ fn ecdh_derive(a, b Ptr[EvpPkey]) Bytes! {
 
 	var n CSize = to_csize(ECDH_SECRET_MAX)
 	is_ok := (
-		EVP_PKEY_derive_init(ctx) == 1
-		and EVP_PKEY_derive_set_peer(ctx, b) == 1
+		EVP_PKEY_derive_init(ctx) == 1 and EVP_PKEY_derive_set_peer(ctx, b) == 1
 		and EVP_PKEY_derive(ctx, secret_buf, pointer_to(n)) == 1
 	)
 	EVP_PKEY_CTX_free(ctx)

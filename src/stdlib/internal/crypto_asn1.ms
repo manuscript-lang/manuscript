@@ -10,9 +10,7 @@ V_ASN1_SEQUENCE := 48
 // is not well formed.
 export fn first_element(der Bytes) Int {
 	n := der.length()
-	if n < 2 or der.get(
-		0
-	).to_int() != V_ASN1_SEQUENCE { return 0 }
+	if n < 2 or der.get(0).to_int() != V_ASN1_SEQUENCE { return 0 }
 
 	b1 := der.get(1).to_int()
 	var len = 0
@@ -69,28 +67,20 @@ fn read_der_tlv(bytes Bytes, start, limit Int) DerTlv {
 	if len < 0 or len > limit - cstart { return bad }
 
 	return DerTlv(
-		ok: true,
-		tag: tag,
-		content_start: cstart,
-		content_len: len,
-		next: cstart + len,
+		ok: true, tag: tag, content_start: cstart, content_len: len, next: cstart + len
 	)
 }
 
 fn ver_is_one(ibytes Bytes, ver DerTlv) Bool {
 	return (
-		ver.ok
-		and ver.tag == V_ASN1_INTEGER
-		and ver.content_len == 1
+		ver.ok and ver.tag == V_ASN1_INTEGER and ver.content_len == 1
 		and ibytes.get(ver.content_start).to_int() == 1
 	)
 }
 
 fn scalar_in_range(scalar DerTlv) Bool {
 	return (
-		scalar.ok
-		and scalar.tag == V_ASN1_OCTET_STRING
-		and scalar.content_len > 0
+		scalar.ok and scalar.tag == V_ASN1_OCTET_STRING and scalar.content_len > 0
 		and scalar.content_len <= 66
 	)
 }

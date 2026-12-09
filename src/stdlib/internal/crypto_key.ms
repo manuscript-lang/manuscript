@@ -46,24 +46,15 @@ extern fn OPENSSL_cleanse(ptr Ptr[Void], len CSize) Void
 extern fn CRYPTO_free(ptr Ptr[Void]?, file ConstPtr[Void]?, line CInt) Void
 
 extern fn CRYPTO_clear_free(
-	ptr Ptr[Void]?,
-	num CSize,
-	file ConstPtr[Void]?,
-	line CInt,
+	ptr Ptr[Void]?, num CSize, file ConstPtr[Void]?, line CInt
 ) Void
 
 extern fn EVP_PKEY_new_raw_private_key(
-	key_type CInt,
-	impl Ptr[Void]?,
-	priv ConstPtr[Void],
-	len CSize,
+	key_type CInt, impl Ptr[Void]?, priv ConstPtr[Void], len CSize
 ) Ptr[EvpPkey]?
 
 extern fn EVP_PKEY_new_raw_public_key(
-	key_type CInt,
-	impl Ptr[Void]?,
-	point_ptr ConstPtr[Void],
-	len CSize,
+	key_type CInt, impl Ptr[Void]?, point_ptr ConstPtr[Void], len CSize
 ) Ptr[EvpPkey]?
 
 extern fn EVP_PKEY_free(pkey Ptr[EvpPkey]?) Void
@@ -71,18 +62,13 @@ extern fn EVP_PKEY_free(pkey Ptr[EvpPkey]?) Void
 extern fn EVP_PKEY_get_base_id(pkey Ptr[EvpPkey]) CInt
 
 extern fn EVP_PKEY_get_group_name(
-	pkey Ptr[EvpPkey],
-	name Ptr[Void],
-	name_sz CSize,
-	gname_len Ptr[CSize]?,
+	pkey Ptr[EvpPkey], name Ptr[Void], name_sz CSize, gname_len Ptr[CSize]?
 ) CInt
 
 extern fn EVP_PKEY_CTX_new(pkey Ptr[EvpPkey], impl Ptr[Void]?) Ptr[EvpPkeyCtx]?
 
 extern fn EVP_PKEY_CTX_new_from_name(
-	libctx Ptr[Void]?,
-	name ConstPtr[Void],
-	propq ConstPtr[Void]?,
+	libctx Ptr[Void]?, name ConstPtr[Void], propq ConstPtr[Void]?
 ) Ptr[EvpPkeyCtx]?
 
 extern fn EVP_PKEY_CTX_free(ctx Ptr[EvpPkeyCtx]?) Void
@@ -90,10 +76,7 @@ extern fn EVP_PKEY_CTX_free(ctx Ptr[EvpPkeyCtx]?) Void
 extern fn EVP_PKEY_fromdata_init(ctx Ptr[EvpPkeyCtx]) CInt
 
 extern fn EVP_PKEY_fromdata(
-	ctx Ptr[EvpPkeyCtx],
-	ppkey Ptr[Ptr[EvpPkey]?],
-	selection CInt,
-	params Ptr[OsslParam],
+	ctx Ptr[EvpPkeyCtx], ppkey Ptr[Ptr[EvpPkey]?], selection CInt, params Ptr[OsslParam]
 ) CInt
 
 extern fn EVP_PKEY_check(ctx Ptr[EvpPkeyCtx]) CInt
@@ -105,23 +88,15 @@ extern fn EVP_PKEY_private_check(ctx Ptr[EvpPkeyCtx]) CInt
 extern fn OSSL_PARAM_BLD_new() Ptr[OsslParamBld]?
 
 extern fn OSSL_PARAM_BLD_push_utf8_string(
-	bld Ptr[OsslParamBld],
-	key,
-	buf ConstPtr[Void],
-	bsize CSize,
+	bld Ptr[OsslParamBld], key, buf ConstPtr[Void], bsize CSize
 ) CInt
 
 extern fn OSSL_PARAM_BLD_push_BN(
-	bld Ptr[OsslParamBld],
-	key ConstPtr[Void],
-	bn ConstPtr[Bignum],
+	bld Ptr[OsslParamBld], key ConstPtr[Void], bn ConstPtr[Bignum]
 ) CInt
 
 extern fn OSSL_PARAM_BLD_push_octet_string(
-	bld Ptr[OsslParamBld],
-	key,
-	buf ConstPtr[Void],
-	bsize CSize,
+	bld Ptr[OsslParamBld], key, buf ConstPtr[Void], bsize CSize
 ) CInt
 
 extern fn OSSL_PARAM_BLD_to_param(bld Ptr[OsslParamBld]) Ptr[OsslParam]?
@@ -139,21 +114,13 @@ extern fn EC_POINT_new(group Ptr[EcGroup]) Ptr[EcPoint]?
 extern fn EC_POINT_free(point Ptr[EcPoint]?) Void
 
 extern fn EC_POINT_mul(
-	group Ptr[EcGroup],
-	r Ptr[EcPoint],
-	n ConstPtr[Bignum],
-	q Ptr[EcPoint]?,
-	m Ptr[Bignum]?,
-	ctx Ptr[Void]?,
+	group Ptr[EcGroup], r Ptr[EcPoint], n ConstPtr[Bignum], q Ptr[EcPoint]?,
+	m Ptr[Bignum]?, ctx Ptr[Void]?
 ) CInt
 
 extern fn EC_POINT_point2oct(
-	group Ptr[EcGroup],
-	p Ptr[EcPoint],
-	form CInt,
-	buf Ptr[Void],
-	len CSize,
-	ctx Ptr[Void]?,
+	group Ptr[EcGroup], p Ptr[EcPoint], form CInt, buf Ptr[Void], len CSize,
+	ctx Ptr[Void]?
 ) CSize
 
 extern fn BN_bin2bn(s ConstPtr[Void], len CInt, ret Ptr[Bignum]?) Ptr[Bignum]?
@@ -169,18 +136,13 @@ extern fn EVP_PKEY2PKCS8(pkey Ptr[EvpPkey]) Ptr[Pkcs8PrivKeyInfo]?
 extern fn EVP_PKCS82PKEY(p8 Ptr[Pkcs8PrivKeyInfo]) Ptr[EvpPkey]?
 
 extern fn PKCS8_pkey_get0(
-	ppkoid Ptr[ConstPtr[Asn1Object]?],
-	pk Ptr[ConstPtr[UInt8]?],
-	ppklen Ptr[CInt],
-	pa Ptr[ConstPtr[X509Algor]?],
-	p8 Ptr[Pkcs8PrivKeyInfo],
+	ppkoid Ptr[ConstPtr[Asn1Object]?], pk Ptr[ConstPtr[UInt8]?], ppklen Ptr[CInt],
+	pa Ptr[ConstPtr[X509Algor]?], p8 Ptr[Pkcs8PrivKeyInfo]
 ) CInt
 
 extern fn X509_ALGOR_get0(
-	paobj Ptr[ConstPtr[Asn1Object]?],
-	pptype Ptr[CInt],
-	ppval Ptr[ConstPtr[Void]?],
-	algor ConstPtr[X509Algor],
+	paobj Ptr[ConstPtr[Asn1Object]?], pptype Ptr[CInt], ppval Ptr[ConstPtr[Void]?],
+	algor ConstPtr[X509Algor]
 ) Void
 
 extern fn OBJ_obj2nid(o ConstPtr[Asn1Object]?) CInt
@@ -306,17 +268,13 @@ fn ec_kind(key Ptr[EvpPkey]) Int {
 		kind = K_P256
 	} else if (
 		memcmp(
-			buf.as_const(),
-			bytes_ptr("secp384r1\u{0000}".view_bytes()),
-			10,
+			buf.as_const(), bytes_ptr("secp384r1\u{0000}".view_bytes()), 10
 		) == 0
 	) {
 		kind = K_P384
 	} else if (
 		memcmp(
-			buf.as_const(),
-			bytes_ptr("secp521r1\u{0000}".view_bytes()),
-			10,
+			buf.as_const(), bytes_ptr("secp521r1\u{0000}".view_bytes()), 10
 		) == 0
 	) {
 		kind = K_P521
@@ -331,12 +289,8 @@ fn der_equal(enc Ptr[UInt8]?, enc_len Int, der Bytes, len Int, clear Bool) Bool 
 	if enc_nn == null { return false }
 
 	same := (
-		enc_len >= 0
-		and enc_len == len
-		and (
-			len == 0
-			or memcmp(enc_nn.as_const(), bytes_ptr(der), to_csize(len)) == 0
-		)
+		enc_len >= 0 and enc_len == len
+		and (len == 0 or memcmp(enc_nn.as_const(), bytes_ptr(der), to_csize(len)) == 0)
 	)
 
 	if clear and enc_len > 0 {
@@ -373,12 +327,8 @@ fn ec_point_encode(group Ptr[EcGroup], d ConstPtr[Bignum], buf Ptr[Void]) Int {
 	var len CSize = 0
 	if EC_POINT_mul(group, point, d, null, null, null) == 1 {
 		len = EC_POINT_point2oct(
-			group,
-			point,
-			to_cint(POINT_CONVERSION_UNCOMPRESSED),
-			buf,
-			to_csize(EC_POINT_MAX),
-			null,
+			group, point, to_cint(POINT_CONVERSION_UNCOMPRESSED), buf,
+			to_csize(EC_POINT_MAX), null
 		)
 	}
 	EC_POINT_free(point)
@@ -400,10 +350,7 @@ fn ec_public_point(d ConstPtr[Bignum], curve Int, buf Ptr[Void]) Int {
 // the named group. The parameters refer to their key names until the key is built, so
 // the builder and `fromdata` share this frame.
 fn ec_key_from_params(
-	d ConstPtr[Bignum],
-	name_cstr String,
-	point_ptr ConstPtr[Void],
-	point_len Int,
+	d ConstPtr[Bignum], name_cstr String, point_ptr ConstPtr[Void], point_len Int
 ) Ptr[EvpPkey]? {
 	bld := OSSL_PARAM_BLD_new()
 	if bld == null { return null }
@@ -411,21 +358,14 @@ fn ec_key_from_params(
 	var params Ptr[OsslParam]? = null
 	if (
 		OSSL_PARAM_BLD_push_utf8_string(
-			bld,
-			bytes_ptr("group\u{0000}".view_bytes()),
-			bytes_ptr(name_cstr.view_bytes()),
-			0,
+			bld, bytes_ptr("group\u{0000}".view_bytes()),
+			bytes_ptr(name_cstr.view_bytes()), 0
 		) != 0
 		and OSSL_PARAM_BLD_push_BN(
-			bld,
-			bytes_ptr("priv\u{0000}".view_bytes()),
-			d,
+			bld, bytes_ptr("priv\u{0000}".view_bytes()), d
 		) != 0
 		and OSSL_PARAM_BLD_push_octet_string(
-			bld,
-			bytes_ptr("pub\u{0000}".view_bytes()),
-			point_ptr,
-			to_csize(point_len),
+			bld, bytes_ptr("pub\u{0000}".view_bytes()), point_ptr, to_csize(point_len)
 		) != 0
 	) {
 		params = OSSL_PARAM_BLD_to_param(bld)
@@ -449,10 +389,7 @@ fn ec_key_fromdata(params Ptr[OsslParam]) Ptr[EvpPkey]? {
 	if (
 		EVP_PKEY_fromdata_init(ctx) != 1
 		or EVP_PKEY_fromdata(
-			ctx,
-			pointer_to(key),
-			to_cint(EVP_PKEY_KEYPAIR),
-			params,
+			ctx, pointer_to(key), to_cint(EVP_PKEY_KEYPAIR), params
 		) != 1
 	) {
 		EVP_PKEY_free(key)
@@ -466,10 +403,7 @@ fn ec_key_fromdata(params Ptr[OsslParam]) Ptr[EvpPkey]? {
 // The key pair of the scalar `d`, with its public point computed into `buf`
 // (EC_POINT_MAX bytes).
 fn ec_pair_with_point(
-	d ConstPtr[Bignum],
-	curve Int,
-	name_cstr String,
-	buf Ptr[Void],
+	d ConstPtr[Bignum], curve Int, name_cstr String, buf Ptr[Void]
 ) Ptr[EvpPkey]? {
 	point_len := ec_public_point(d, curve, buf)
 	if point_len <= 0 { return null }
@@ -496,8 +430,7 @@ fn ec_private_scalar(inner ConstPtr[UInt8], inner_len Int) Ptr[Bignum]? {
 	return BN_bin2bn(
 		bytes_ptr(
 			ibytes.view(
-				scalar.content_start,
-				scalar.content_start + scalar.content_len,
+				scalar.content_start, scalar.content_start + scalar.content_len
 			)
 		),
 		to_cint(scalar.content_len),
@@ -547,10 +480,7 @@ fn private_25519(v Bytes, last_oid, key_type, kind Int) ParsedKey {
 	if not bytes_match_25519_pkcs8(v, last_oid) { return no_key() }
 
 	k := EVP_PKEY_new_raw_private_key(
-		to_cint(key_type),
-		null,
-		bytes_ptr(v.view(16, 48)),
-		32,
+		to_cint(key_type), null, bytes_ptr(v.view(16, 48)), 32
 	)
 	if k == null { return no_key() }
 
@@ -561,10 +491,7 @@ fn public_25519(v Bytes, last_oid, key_type, kind Int) ParsedKey {
 	if not bytes_match_25519_spki(v, last_oid) { return no_key() }
 
 	k := EVP_PKEY_new_raw_public_key(
-		to_cint(key_type),
-		null,
-		bytes_ptr(v.view(12, 44)),
-		32,
+		to_cint(key_type), null, bytes_ptr(v.view(12, 44)), 32
 	)
 	if k == null { return no_key() }
 
@@ -609,11 +536,8 @@ fn pkcs8_parts(info Ptr[Pkcs8PrivKeyInfo]) Pkcs8Parts? {
 	var alg ConstPtr[X509Algor]? = null
 	if (
 		PKCS8_pkey_get0(
-			pointer_to(alg_oid),
-			pointer_to(inner),
-			pointer_to(inner_len),
-			pointer_to(alg),
-			info,
+			pointer_to(alg_oid), pointer_to(inner), pointer_to(inner_len),
+			pointer_to(alg), info
 		) == 0
 	) {
 		return null
@@ -624,18 +548,12 @@ fn pkcs8_parts(info Ptr[Pkcs8PrivKeyInfo]) Pkcs8Parts? {
 	alg_nn := alg
 	if alg_nn != null {
 		X509_ALGOR_get0(
-			pointer_to(alg_oid),
-			pointer_to(param_type),
-			pointer_to(param),
-			alg_nn,
+			pointer_to(alg_oid), pointer_to(param_type), pointer_to(param), alg_nn
 		)
 	}
 	return Pkcs8Parts(
-		alg_oid: alg_oid,
-		inner: inner,
-		inner_len: inner_len.to_int(),
-		param_type: param_type.to_int(),
-		param: param,
+		alg_oid: alg_oid, inner: inner, inner_len: inner_len.to_int(),
+		param_type: param_type.to_int(), param: param
 	)
 }
 

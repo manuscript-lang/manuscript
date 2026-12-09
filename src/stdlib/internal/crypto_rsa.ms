@@ -38,9 +38,7 @@ extern fn EVP_PKEY_get_size(pkey Ptr[EvpPkey]) CInt
 extern fn EVP_PKEY_CTX_new(pkey Ptr[EvpPkey], impl Ptr[Void]?) Ptr[EvpPkeyCtx]?
 
 extern fn EVP_PKEY_CTX_new_from_name(
-	libctx Ptr[Void]?,
-	name ConstPtr[Void],
-	propq ConstPtr[Void]?,
+	libctx Ptr[Void]?, name ConstPtr[Void], propq ConstPtr[Void]?
 ) Ptr[EvpPkeyCtx]?
 
 extern fn EVP_PKEY_CTX_free(ctx Ptr[EvpPkeyCtx]?) Void
@@ -52,41 +50,29 @@ extern fn EVP_PKEY_generate(ctx Ptr[EvpPkeyCtx], ppkey Ptr[Ptr[EvpPkey]?]) CInt
 extern fn EVP_PKEY_sign_init(ctx Ptr[EvpPkeyCtx]) CInt
 
 extern fn EVP_PKEY_sign(
-	ctx Ptr[EvpPkeyCtx],
-	sig Ptr[Void],
-	siglen Ptr[CSize],
-	tbs ConstPtr[Void],
-	tbslen CSize,
+	ctx Ptr[EvpPkeyCtx], sig Ptr[Void], siglen Ptr[CSize], tbs ConstPtr[Void],
+	tbslen CSize
 ) CInt
 
 extern fn EVP_PKEY_verify_init(ctx Ptr[EvpPkeyCtx]) CInt
 
 extern fn EVP_PKEY_verify(
-	ctx Ptr[EvpPkeyCtx],
-	sig ConstPtr[Void],
-	siglen CSize,
-	tbs ConstPtr[Void],
-	tbslen CSize,
+	ctx Ptr[EvpPkeyCtx], sig ConstPtr[Void], siglen CSize, tbs ConstPtr[Void],
+	tbslen CSize
 ) CInt
 
 extern fn EVP_PKEY_encrypt_init(ctx Ptr[EvpPkeyCtx]) CInt
 
 extern fn EVP_PKEY_encrypt(
-	ctx Ptr[EvpPkeyCtx],
-	out Ptr[Void],
-	outlen Ptr[CSize],
-	in_data ConstPtr[Void],
-	inlen CSize,
+	ctx Ptr[EvpPkeyCtx], out Ptr[Void], outlen Ptr[CSize], in_data ConstPtr[Void],
+	inlen CSize
 ) CInt
 
 extern fn EVP_PKEY_decrypt_init(ctx Ptr[EvpPkeyCtx]) CInt
 
 extern fn EVP_PKEY_decrypt(
-	ctx Ptr[EvpPkeyCtx],
-	out Ptr[Void],
-	outlen Ptr[CSize],
-	in_data ConstPtr[Void],
-	inlen CSize,
+	ctx Ptr[EvpPkeyCtx], out Ptr[Void], outlen Ptr[CSize], in_data ConstPtr[Void],
+	inlen CSize
 ) CInt
 
 extern fn EVP_PKEY_CTX_set_rsa_keygen_bits(ctx Ptr[EvpPkeyCtx], bits CInt) CInt
@@ -133,27 +119,19 @@ export fn crypto_rsa_sign_pss(private_key Bytes, alg HashAlgorithm, data Bytes) 
 }
 
 export fn crypto_rsa_verify(
-	public_key Bytes,
-	alg HashAlgorithm,
-	data,
-	signature Bytes,
+	public_key Bytes, alg HashAlgorithm, data, signature Bytes
 ) Bool {
 	return rsa_verify_with(public_key, alg, data, signature, false)
 }
 
 export fn crypto_rsa_verify_pss(
-	public_key Bytes,
-	alg HashAlgorithm,
-	data,
-	signature Bytes,
+	public_key Bytes, alg HashAlgorithm, data, signature Bytes
 ) Bool {
 	return rsa_verify_with(public_key, alg, data, signature, true)
 }
 
 export fn crypto_rsa_encrypt(
-	public_key Bytes,
-	alg HashAlgorithm,
-	message Bytes,
+	public_key Bytes, alg HashAlgorithm, message Bytes
 ) Bytes! {
 	md := md_of(alg_index(alg))
 	if md == null { return error(crypto_unsupported()) }
@@ -175,11 +153,7 @@ export fn crypto_rsa_encrypt(
 	var n CSize = to_csize(max_out)
 	is_ok := (
 		EVP_PKEY_encrypt(
-			ctx,
-			buf,
-			pointer_to(n),
-			bytes_ptr(message),
-			to_csize(message.length()),
+			ctx, buf, pointer_to(n), bytes_ptr(message), to_csize(message.length())
 		) == 1
 	)
 	EVP_PKEY_CTX_free(ctx)
@@ -196,9 +170,7 @@ export fn crypto_rsa_encrypt(
 }
 
 export fn crypto_rsa_decrypt(
-	private_key Bytes,
-	alg HashAlgorithm,
-	ciphertext Bytes,
+	private_key Bytes, alg HashAlgorithm, ciphertext Bytes
 ) Bytes! {
 	md := md_of(alg_index(alg))
 	if md == null { return error(crypto_unsupported()) }
@@ -220,11 +192,8 @@ export fn crypto_rsa_decrypt(
 	var n CSize = to_csize(max_out)
 	is_ok := (
 		EVP_PKEY_decrypt(
-			ctx,
-			buf,
-			pointer_to(n),
-			bytes_ptr(ciphertext),
-			to_csize(ciphertext.length()),
+			ctx, buf, pointer_to(n), bytes_ptr(ciphertext),
+			to_csize(ciphertext.length())
 		) == 1
 	)
 	EVP_PKEY_CTX_free(ctx)
@@ -287,11 +256,7 @@ fn rsa_sign_with(private_key Bytes, alg HashAlgorithm, data Bytes, pss Bool) Byt
 }
 
 fn rsa_verify_with(
-	public_key Bytes,
-	alg HashAlgorithm,
-	data,
-	signature Bytes,
-	pss Bool,
+	public_key Bytes, alg HashAlgorithm, data, signature Bytes, pss Bool
 ) Bool {
 	md := md_of(alg_index(alg))
 	if md == null { return false }
@@ -313,10 +278,7 @@ fn rsa_configure(ctx Ptr[EvpPkeyCtx], md Ptr[EvpMd], pss Bool) Bool {
 	if not pss { return true }
 
 	return (
-		EVP_PKEY_CTX_set_rsa_pss_saltlen(
-			ctx,
-			to_cint(RSA_PSS_SALTLEN_DIGEST),
-		) == 1
+		EVP_PKEY_CTX_set_rsa_pss_saltlen(ctx, to_cint(RSA_PSS_SALTLEN_DIGEST)) == 1
 		and EVP_PKEY_CTX_set_rsa_mgf1_md(ctx, md) == 1
 	)
 }
@@ -340,11 +302,7 @@ fn rsa_sign_digest(key Ptr[EvpPkey], md Ptr[EvpMd], digest Bytes, pss Bool) Byte
 		EVP_PKEY_sign_init(ctx) == 1
 		and rsa_configure(ctx, md, pss)
 		and EVP_PKEY_sign(
-			ctx,
-			sig_buf,
-			pointer_to(sn),
-			bytes_ptr(digest),
-			to_csize(digest.length()),
+			ctx, sig_buf, pointer_to(sn), bytes_ptr(digest), to_csize(digest.length())
 		) == 1
 	)
 	EVP_PKEY_CTX_free(ctx)
@@ -360,11 +318,7 @@ fn rsa_sign_digest(key Ptr[EvpPkey], md Ptr[EvpMd], digest Bytes, pss Bool) Byte
 }
 
 fn rsa_verify_digest(
-	key Ptr[EvpPkey],
-	md Ptr[EvpMd],
-	digest,
-	signature Bytes,
-	pss Bool,
+	key Ptr[EvpPkey], md Ptr[EvpMd], digest, signature Bytes, pss Bool
 ) Bool {
 	ctx := EVP_PKEY_CTX_new(key, null)
 
@@ -377,11 +331,8 @@ fn rsa_verify_digest(
 		EVP_PKEY_verify_init(ctx) == 1
 		and rsa_configure(ctx, md, pss)
 		and EVP_PKEY_verify(
-			ctx,
-			bytes_ptr(signature),
-			to_csize(signature.length()),
-			bytes_ptr(digest),
-			to_csize(digest.length()),
+			ctx, bytes_ptr(signature), to_csize(signature.length()), bytes_ptr(digest),
+			to_csize(digest.length())
 		) == 1
 	)
 	EVP_PKEY_CTX_free(ctx)
@@ -399,10 +350,7 @@ fn oaep_ctx(key Ptr[EvpPkey], md Ptr[EvpMd], encrypt Bool) Ptr[EvpPkeyCtx]? {
 	}
 	is_ok := (
 		init_ret == 1
-		and EVP_PKEY_CTX_set_rsa_padding(
-			ctx,
-			to_cint(RSA_PKCS1_OAEP_PADDING),
-		) == 1
+		and EVP_PKEY_CTX_set_rsa_padding(ctx, to_cint(RSA_PKCS1_OAEP_PADDING)) == 1
 		and EVP_PKEY_CTX_set_rsa_oaep_md(ctx, md) == 1
 		and EVP_PKEY_CTX_set_rsa_mgf1_md(ctx, md) == 1
 	)

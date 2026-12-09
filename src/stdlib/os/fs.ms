@@ -353,9 +353,7 @@ fn FileHandle.lock(exclusive Bool, timeout Duration?) Bool! {
 
 		limit := timeout
 		if limit != null {
-			if monotonic().difference(
-				started
-			).compare(limit) >= 0 { return ok(false) }
+			if monotonic().difference(started).compare(limit) >= 0 { return ok(false) }
 		}
 		sleep(milliseconds(5)).wait()?
 	}
@@ -870,7 +868,7 @@ export fn write_file(path String, data Writable, replace Bool = false) Promise[V
 	owned := path.clone()
 	return promise(
 		() => write_held(owned, payload, replace, held),
-		options: PromiseOptions(placement: Placement.Here),
+		options: PromiseOptions(placement: Placement.Here)
 	)
 }
 
@@ -901,7 +899,7 @@ export fn append_file(path String, data Writable) Promise[Void] {
 	owned := path.clone()
 	return promise(
 		() => append_held(owned, payload, held),
-		options: PromiseOptions(placement: Placement.Here),
+		options: PromiseOptions(placement: Placement.Here)
 	)
 }
 
@@ -939,16 +937,10 @@ export fn truncate(path String, size Int) Void! {
 // host lacks it, such as Windows.
 // ms: effect std.fs.write
 export fn set_times(
-	path String,
-	accessed,
-	modified Timestamp,
-	follow_links Bool = true,
+	path String, accessed, modified Timestamp, follow_links Bool = true
 ) Void! {
 	return msstd_fs_set_times(
-		path.view_bytes(),
-		accessed,
-		modified,
-		follow: follow_links,
+		path.view_bytes(), accessed, modified, follow: follow_links
 	)
 }
 
@@ -986,14 +978,10 @@ file.close()?
 // ms: effect std.fs.read
 // ms: effect std.fs.write
 export fn open(
-	path String,
-	mode OpenMode = OpenMode.Read,
-	options OpenOptions = OpenOptions(),
+	path String, mode OpenMode = OpenMode.Read, options OpenOptions = OpenOptions()
 ) FileHandle! {
 	native := fs_open_raw(
-		path.view_bytes(),
-		open_flags(mode, options.exclusive),
-		options.permissions,
+		path.view_bytes(), open_flags(mode, options.exclusive), options.permissions
 	)?
 	return ok(FileHandle(native: native))
 }
@@ -1007,10 +995,7 @@ export fn open_directory(path String) Directory! {
 	entries := fs_open_directory_entries(path)?
 	return ok(
 		Directory(
-			dir_path: path.clone(),
-			entries: entries,
-			index: 0,
-			closed: false,
+			dir_path: path.clone(), entries: entries, index: 0, closed: false
 		)
 	)
 }
@@ -1028,7 +1013,7 @@ export fn write_atomic(path String, data Writable) Promise[Void] {
 	owned := path.clone()
 	return promise(
 		() => replace_atomically(owned, payload),
-		options: PromiseOptions(placement: Placement.Here),
+		options: PromiseOptions(placement: Placement.Here)
 	)
 }
 
@@ -1085,23 +1070,17 @@ fn replace_atomically(link String, data Bytes) Void! {
 
 	while attempt < 16 {
 		temporary := temporary_name(
-			path,
-			f"{stamp.unix_seconds()}.{stamp.nanoseconds()}.{attempt}",
+			path, f"{stamp.unix_seconds()}.{stamp.nanoseconds()}.{attempt}"
 		)
 		attempt += 1
 
 		opened := open(
-			temporary,
-			OpenMode.Write,
-			OpenOptions(exclusive: true, permissions: mode),
+			temporary, OpenMode.Write, OpenOptions(exclusive: true, permissions: mode)
 		)
 		if opened.is_ok() {
 			return finish_atomic(
-				opened.get(),
-				temporary,
-				path,
-				data,
-				if existing.is_ok() { mode } else { null },
+				opened.get(), temporary, path, data,
+				if existing.is_ok() { mode } else { null }
 			)
 		}
 		if opened.err().kind != "EEXIST" { return error(opened.err().clone()) }
@@ -1113,11 +1092,7 @@ fn replace_atomically(link String, data Bytes) Void! {
 // Writes, syncs, closes and renames the temporary file, removing it when any step
 // fails.
 fn finish_atomic(
-	move file FileHandle,
-	temporary,
-	path String,
-	data Bytes,
-	mode Int?,
+	move file FileHandle, temporary, path String, data Bytes, mode Int?
 ) Void! {
 	var out = file
 	var prepared = out.write(data)
@@ -1168,12 +1143,12 @@ export fn move(source, destination String) Void! {
 fn move_by_copy(source, destination String, cause Error) Void! {
 	info := stat(source, follow_links: false)
 	if info.is_error() { return error(cause.clone()) }
-	if stat(destination, follow_links: false).is_ok() { return error(already_exists()) }
+	if stat(destination, follow_links: false).is_ok() {
+		return error(already_exists())
+	}
 
 	copied := copy(
-		source,
-		destination,
-		CopyOptions(recursive: info.get().is_directory()),
+		source, destination, CopyOptions(recursive: info.get().is_directory())
 	)
 
 	if copied.is_error() {
@@ -1204,9 +1179,7 @@ watcher.close()?
 */
 // ms: effect std.fs.read
 export fn watch(
-	path String,
-	recursive Bool = false,
-	options WatchOptions = WatchOptions(),
+	path String, recursive Bool = false, options WatchOptions = WatchOptions()
 ) ReadStream[FileEvent]! {
 	interval := options.interval
 
@@ -1217,17 +1190,12 @@ export fn watch(
 		return fs_watch_poll(path, recursive, interval, options.max_entries)
 	}
 
-	return ok(
-		watch_stream(
-			fs_watch_native_checked(
-				path,
-				recursive,
-				options.max_entries,
-				options.max_events,
-				options.overflow or "rescan",
-			)?
-		)
-	)
+	return ok(watch_stream(
+		fs_watch_native_checked(
+			path, recursive, options.max_entries, options.max_events,
+			options.overflow or "rescan"
+		)?
+	))
 }
 
 // Creates a new temporary directory that is removed, with its contents, when it is

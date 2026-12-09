@@ -37,9 +37,7 @@ fn parse_segment(text Bytes) GlobSegment! {
 	if double_star {
 		return ok(
 			GlobSegment(
-				double_star: true,
-				leading_dot: false,
-				seq: GlobSeq(atoms: []),
+				double_star: true, leading_dot: false, seq: GlobSeq(atoms: [])
 			)
 		)
 	}
@@ -123,10 +121,7 @@ fn step_double_star(parts PathParts, previous Positions, var next Positions) Voi
 }
 
 fn segment_matches(
-	parts PathParts,
-	segment GlobSegment,
-	previous Positions,
-	j Int,
+	parts PathParts, segment GlobSegment, previous Positions, j Int
 ) Bool {
 	if not previous.has(j - 1) { return false }
 	if part_is_dotted(parts, j) and not segment.leading_dot { return false }
@@ -137,10 +132,7 @@ fn segment_matches(
 }
 
 fn step_segment(
-	parts PathParts,
-	segment GlobSegment,
-	previous Positions,
-	var next Positions,
+	parts PathParts, segment GlobSegment, previous Positions, var next Positions
 ) Void {
 	if segment.double_star {
 		step_double_star(parts, previous, next)

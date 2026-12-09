@@ -185,11 +185,7 @@ type Copier {
 // Clones `input` into `output` when the file system supports it. Returns false
 // after closing and removing `output` when the copy should fall back to reading.
 fn var Copier.try_clone(
-	output,
-	input NativeFile,
-	destination Bytes,
-	info FileInfo,
-	require Bool,
+	output, input NativeFile, destination Bytes, info FileInfo, require Bool
 ) Bool! {
 	cl_res := msstd_fs_file_clone_into(output, input)
 
@@ -236,11 +232,8 @@ fn var Copier.copy_stream(output, input NativeFile) Void! {
 }
 
 fn var Copier.fill_output(
-	move output NativeFile,
-	input NativeFile,
-	destination Bytes,
-	info FileInfo,
-	clone CloneMode,
+	move output NativeFile, input NativeFile, destination Bytes, info FileInfo,
+	clone CloneMode
 ) NativeFile! {
 	if clone == CloneMode.Off {
 		self.copy_stream(output, input)?
@@ -259,11 +252,7 @@ fn var Copier.fill_output(
 }
 
 fn var Copier.copy_file_bytes(
-	source,
-	destination Bytes,
-	info FileInfo,
-	exists Bool,
-	options CopyOptions,
+	source, destination Bytes, info FileInfo, exists Bool, options CopyOptions
 ) Void! {
 	input := open_source(source, info)?
 	if exists { remove_ignoring_missing(destination)? }
@@ -279,11 +268,7 @@ fn var Copier.copy_file_bytes(
 }
 
 fn var Copier.copy_leaf(
-	source,
-	destination Bytes,
-	info FileInfo,
-	exists Bool,
-	options CopyOptions,
+	source, destination Bytes, info FileInfo, exists Bool, options CopyOptions
 ) Void! {
 	if exists and not options.replace { return error(exists_fs()) }
 	if info.is_symlink() {
@@ -296,9 +281,7 @@ fn var Copier.copy_leaf(
 }
 
 fn var Copier.check_directory(
-	source Bytes,
-	previous FileInfo?,
-	options CopyOptions,
+	source Bytes, previous FileInfo?, options CopyOptions
 ) Bytes! {
 	if not options.recursive { return error(invalid_fs()) }
 	if previous != null and not previous.is_directory() { return error(invalid_fs()) }
@@ -314,10 +297,7 @@ fn var Copier.check_directory(
 }
 
 fn var Copier.finish_directory(
-	destination Bytes,
-	info FileInfo,
-	exists,
-	preserve_timestamps Bool,
+	destination Bytes, info FileInfo, exists, preserve_timestamps Bool
 ) Void! {
 	if not exists { fs_chmod(destination, info.permissions, true)? }
 	if preserve_timestamps {
@@ -326,11 +306,7 @@ fn var Copier.finish_directory(
 }
 
 fn var Copier.copy_directory(
-	source,
-	destination Bytes,
-	stat CopyStat,
-	depth Int,
-	options CopyOptions,
+	source, destination Bytes, stat CopyStat, depth Int, options CopyOptions
 ) Void! {
 	canon := self.check_directory(source, stat.previous, options)?
 	exists := stat.previous != null
@@ -348,18 +324,12 @@ fn var Copier.copy_directory(
 	if children_res.is_error() { return children_res }
 
 	return self.finish_directory(
-		destination,
-		stat.info,
-		exists,
-		options.preserve_timestamps,
+		destination, stat.info, exists, options.preserve_timestamps
 	)
 }
 
 fn var Copier.copy_children(
-	source,
-	destination Bytes,
-	depth Int,
-	options CopyOptions,
+	source, destination Bytes, depth Int, options CopyOptions
 ) Void! {
 	children := fs_scandir_names(source)?
 
@@ -371,10 +341,7 @@ fn var Copier.copy_children(
 }
 
 fn var Copier.copy_entry(
-	source,
-	destination Bytes,
-	depth Int,
-	options CopyOptions,
+	source, destination Bytes, depth Int, options CopyOptions
 ) Void! {
 	if depth > FS_MAX_DEPTH or self.entries <= 0 { return error(overflow_fs()) }
 
@@ -404,10 +371,7 @@ fn run_copy(source, destination String, options CopyOptions) Void! {
 	max_entries := options.max_entries or LIMIT_UNBOUNDED
 	max_bytes := options.max_bytes or LIMIT_UNBOUNDED
 	var copier = Copier(
-		entries: max_entries,
-		bytes: max_bytes,
-		destination: resolved_dst,
-		ancestors: [],
+		entries: max_entries, bytes: max_bytes, destination: resolved_dst, ancestors: []
 	)
 	return copier.copy_entry(src_bytes, dst_bytes, 0, options)
 }

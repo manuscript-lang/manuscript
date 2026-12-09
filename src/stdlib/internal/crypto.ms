@@ -47,12 +47,8 @@ extern fn EVP_sha3_512() Ptr[EvpMd]?
 extern fn EVP_MD_get_size(md Ptr[EvpMd]) CInt
 
 extern fn EVP_Digest(
-	data ConstPtr[Void],
-	count CSize,
-	md Ptr[Void],
-	size Ptr[UInt32]?,
-	digest Ptr[EvpMd],
-	impl Ptr[Void]?,
+	data ConstPtr[Void], count CSize, md Ptr[Void], size Ptr[UInt32]?,
+	digest Ptr[EvpMd], impl Ptr[Void]?
 ) CInt
 
 extern fn EVP_MD_CTX_new() Ptr[EvpMdCtx]?
@@ -68,24 +64,13 @@ extern fn EVP_DigestUpdate(ctx Ptr[EvpMdCtx], data ConstPtr[Void], count CSize) 
 extern fn EVP_DigestFinal_ex(ctx Ptr[EvpMdCtx], md Ptr[Void], size Ptr[UInt32]?) CInt
 
 extern fn EVP_Q_mac(
-	libctx Ptr[Void]?,
-	name ConstPtr[Void],
-	propq ConstPtr[Void]?,
-	subalg ConstPtr[Void],
-	params Ptr[OsslParam]?,
-	key ConstPtr[Void],
-	keylen CSize,
-	data ConstPtr[Void],
-	datalen CSize,
-	out Ptr[Void],
-	outsize CSize,
-	outlen Ptr[CSize]?,
+	libctx Ptr[Void]?, name ConstPtr[Void], propq ConstPtr[Void]?,
+	subalg ConstPtr[Void], params Ptr[OsslParam]?, key ConstPtr[Void], keylen CSize,
+	data ConstPtr[Void], datalen CSize, out Ptr[Void], outsize CSize, outlen Ptr[CSize]?
 ) Ptr[Void]?
 
 extern fn EVP_MAC_fetch(
-	libctx Ptr[Void]?,
-	algorithm ConstPtr[Void],
-	properties ConstPtr[Void]?,
+	libctx Ptr[Void]?, algorithm ConstPtr[Void], properties ConstPtr[Void]?
 ) Ptr[EvpMac]?
 
 extern fn EVP_MAC_free(mac Ptr[EvpMac]?) Void
@@ -97,28 +82,19 @@ extern fn EVP_MAC_CTX_free(ctx Ptr[EvpMacCtx]?) Void
 extern fn EVP_MAC_CTX_dup(src Ptr[EvpMacCtx]) Ptr[EvpMacCtx]?
 
 extern fn EVP_MAC_init(
-	ctx Ptr[EvpMacCtx],
-	key ConstPtr[Void],
-	keylen CSize,
-	params Ptr[OsslParam]?,
+	ctx Ptr[EvpMacCtx], key ConstPtr[Void], keylen CSize, params Ptr[OsslParam]?
 ) CInt
 
 extern fn EVP_MAC_update(ctx Ptr[EvpMacCtx], data ConstPtr[Void], datalen CSize) CInt
 
 extern fn EVP_MAC_final(
-	ctx Ptr[EvpMacCtx],
-	out Ptr[Void],
-	outl Ptr[CSize]?,
-	outsize CSize,
+	ctx Ptr[EvpMacCtx], out Ptr[Void], outl Ptr[CSize]?, outsize CSize
 ) CInt
 
 extern fn OSSL_PARAM_BLD_new() Ptr[OsslParamBld]?
 
 extern fn OSSL_PARAM_BLD_push_utf8_string(
-	bld Ptr[OsslParamBld],
-	key,
-	buf ConstPtr[Void],
-	bsize CSize,
+	bld Ptr[OsslParamBld], key, buf ConstPtr[Void], bsize CSize
 ) CInt
 
 extern fn OSSL_PARAM_BLD_to_param(bld Ptr[OsslParamBld]) Ptr[OsslParam]?
@@ -128,14 +104,8 @@ extern fn OSSL_PARAM_BLD_free(bld Ptr[OsslParamBld]?) Void
 extern fn OSSL_PARAM_free(params Ptr[OsslParam]?) Void
 
 extern fn PKCS5_PBKDF2_HMAC(
-	pass ConstPtr[Void],
-	passlen CInt,
-	salt ConstPtr[Void],
-	saltlen,
-	iter CInt,
-	digest Ptr[EvpMd],
-	keylen CInt,
-	out Ptr[Void],
+	pass ConstPtr[Void], passlen CInt, salt ConstPtr[Void], saltlen, iter CInt,
+	digest Ptr[EvpMd], keylen CInt, out Ptr[Void]
 ) CInt
 
 extern fn OPENSSL_cleanse(ptr Ptr[Void], len CSize) Void
@@ -260,12 +230,7 @@ export fn crypto_digest(alg HashAlgorithm, data Bytes) Bytes {
 
 	if (
 		EVP_Digest(
-			bytes_ptr(data),
-			to_csize(data.length()),
-			buf,
-			pointer_to(n),
-			md,
-			null,
+			bytes_ptr(data), to_csize(data.length()), buf, pointer_to(n), md, null
 		) != 0
 	) {
 		u8 Ptr[UInt8] := buf
@@ -301,11 +266,7 @@ export fn crypto_hmac(alg HashAlgorithm, key, data Bytes) Bytes! {
 }
 
 export fn crypto_derive_key(
-	alg HashAlgorithm,
-	password,
-	salt Bytes,
-	iterations,
-	length Int,
+	alg HashAlgorithm, password, salt Bytes, iterations, length Int
 ) Bytes! {
 	md := md_of(alg_index(alg))
 	if md == null { return error(crypto_unsupported()) }
@@ -317,14 +278,8 @@ export fn crypto_derive_key(
 	if buf == null { return error(crypto_failed()) }
 
 	ret := PKCS5_PBKDF2_HMAC(
-		bytes_ptr(password),
-		to_cint(password.length()),
-		bytes_ptr(salt),
-		to_cint(salt.length()),
-		to_cint(iterations),
-		md,
-		to_cint(length),
-		buf,
+		bytes_ptr(password), to_cint(password.length()), bytes_ptr(salt),
+		to_cint(salt.length()), to_cint(iterations), md, to_cint(length), buf
 	)
 
 	if ret != 1 {
@@ -437,10 +392,7 @@ fn var CryptoHasher.finish() Bytes {
 		if mac_cur != null and mac_init != null {
 			var out_len CSize = 0
 			void EVP_MAC_final(
-				mac_cur,
-				buf,
-				pointer_to(out_len),
-				to_csize(EVP_MAX_MD_SIZE),
+				mac_cur, buf, pointer_to(out_len), to_csize(EVP_MAX_MD_SIZE)
 			)
 			n = out_len.to_int() or 0
 			self.mac_cur = null
@@ -461,9 +413,7 @@ export fn crypto_hasher_new(alg HashAlgorithm) CryptoHasher {
 	md_cur := EVP_MD_CTX_new()
 
 	if (
-		md == null
-		or md_init == null
-		or md_cur == null
+		md == null or md_init == null or md_cur == null
 		or EVP_DigestInit_ex(md_init, md, null) == 0
 		or EVP_MD_CTX_copy_ex(md_cur, md_init) == 0
 	) {
@@ -494,10 +444,8 @@ export fn crypto_hmac_hasher_new(alg HashAlgorithm, key Bytes) CryptoHasher {
 	if (
 		bld != null
 		and OSSL_PARAM_BLD_push_utf8_string(
-			bld,
-			bytes_ptr("digest\u{0000}".view_bytes()),
-			bytes_ptr(name.view_bytes()),
-			0,
+			bld, bytes_ptr("digest\u{0000}".view_bytes()), bytes_ptr(name.view_bytes()),
+			0
 		) != 0
 	) {
 		params_v = OSSL_PARAM_BLD_to_param(bld)
@@ -507,12 +455,7 @@ export fn crypto_hmac_hasher_new(alg HashAlgorithm, key Bytes) CryptoHasher {
 	params := params_v
 	started := (
 		params != null
-		and EVP_MAC_init(
-			mac_init,
-			bytes_ptr(key),
-			to_csize(key.length()),
-			params,
-		) != 0
+		and EVP_MAC_init(mac_init, bytes_ptr(key), to_csize(key.length()), params) != 0
 	)
 	OSSL_PARAM_free(params)
 
@@ -529,10 +472,7 @@ export fn crypto_hmac_hasher_new(alg HashAlgorithm, key Bytes) CryptoHasher {
 	}
 
 	return CryptoHasher(
-		md_init: null,
-		md_cur: null,
-		mac_init: mac_init,
-		mac_cur: mac_cur,
+		md_init: null, md_cur: null, mac_init: mac_init, mac_cur: mac_cur
 	)
 }
 
@@ -549,18 +489,10 @@ type HkdfPrk {
 fn hmac_raw(name String, key, data Bytes, out Ptr[Void]) CSize? {
 	var n CSize = 0
 	ok_ptr := EVP_Q_mac(
-		null,
-		bytes_ptr("HMAC\u{0000}".view_bytes()),
-		null,
-		bytes_ptr(name.view_bytes()),
-		null,
-		bytes_ptr(key),
-		to_csize(key.length()),
-		bytes_ptr(data),
-		to_csize(data.length()),
-		out,
-		to_csize(EVP_MAX_MD_SIZE),
-		pointer_to(n),
+		null, bytes_ptr("HMAC\u{0000}".view_bytes()), null,
+		bytes_ptr(name.view_bytes()), null, bytes_ptr(key), to_csize(key.length()),
+		bytes_ptr(data), to_csize(data.length()), out, to_csize(EVP_MAX_MD_SIZE),
+		pointer_to(n)
 	)
 	if ok_ptr == null { return null }
 
@@ -574,18 +506,10 @@ fn hmac_prk(prk HkdfPrk, data Bytes, out Ptr[Void]) CSize? {
 
 	var n CSize = 0
 	ok_ptr := EVP_Q_mac(
-		null,
-		bytes_ptr("HMAC\u{0000}".view_bytes()),
-		null,
-		bytes_ptr(name.view_bytes()),
-		null,
-		prk.ptr.as_const(),
-		prk.len,
-		bytes_ptr(data),
-		to_csize(data.length()),
-		out,
-		to_csize(EVP_MAX_MD_SIZE),
-		pointer_to(n),
+		null, bytes_ptr("HMAC\u{0000}".view_bytes()), null,
+		bytes_ptr(name.view_bytes()), null, prk.ptr.as_const(), prk.len,
+		bytes_ptr(data), to_csize(data.length()), out, to_csize(EVP_MAX_MD_SIZE),
+		pointer_to(n)
 	)
 	if ok_ptr == null { return null }
 

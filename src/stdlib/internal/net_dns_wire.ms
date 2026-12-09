@@ -114,8 +114,7 @@ fn pointer_ok(n, at, hops Int) Bool {
 fn name_result(var out BytesBuilder, used, end, at Int) ReadNameResult {
 	if used == 0 { out.append(46) }
 	return ReadNameResult(
-		text: out.drain_string() or "",
-		next: if end != 0 { end } else { at },
+		text: out.drain_string() or "", next: if end != 0 { end } else { at }
 	)
 }
 
@@ -207,11 +206,7 @@ fn kept_record(move record DnsRecord) ReadRecordOutcome {
 }
 
 fn read_address(
-	msg Bytes,
-	qtype Int,
-	kind DnsKind,
-	data,
-	length Int,
+	msg Bytes, qtype Int, kind DnsKind, data, length Int
 ) ReadRecordOutcome {
 	v6 := qtype == DNS_AAAA
 	want := if v6 { 16 } else { 4 }
@@ -237,11 +232,7 @@ fn read_mx(msg Bytes, kind DnsKind, data, length Int) ReadRecordOutcome {
 
 	return kept_record(
 		DnsRecord(
-			kind: kind,
-			value: rn.text,
-			priority: prio,
-			weight: 0,
-			port: 0,
+			kind: kind, value: rn.text, priority: prio, weight: 0, port: 0
 		)
 	)
 }
@@ -255,15 +246,9 @@ fn read_srv(msg Bytes, kind DnsKind, data, length Int) ReadRecordOutcome {
 	rn := read_name(msg, data + 6)
 	if rn == null { return bad_record(kind) }
 
-	return kept_record(
-		DnsRecord(
-			kind: kind,
-			value: rn.text,
-			priority: prio,
-			weight: weight,
-			port: port,
-		)
-	)
+	return kept_record(DnsRecord(
+		kind: kind, value: rn.text, priority: prio, weight: weight, port: port
+	))
 }
 
 // TXT: length-prefixed chunks, joined then decoded as lossy UTF-8.
@@ -318,11 +303,7 @@ fn skip_questions(msg Bytes, count, start Int) Int {
 // Reads one answer starting at `at`; returns the offset after it, or -1 when
 // the message is malformed.
 fn read_answer(
-	msg Bytes,
-	qtype Int,
-	kind DnsKind,
-	at Int,
-	var records List[DnsRecord],
+	msg Bytes, qtype Int, kind DnsKind, at Int, var records List[DnsRecord]
 ) Int {
 	n := msg.length()
 	named := read_name(msg, at)
@@ -359,10 +340,8 @@ export fn parse_response(msg Bytes, qtype Int, kind DnsKind) DnsAnswer? {
 	}
 
 	return DnsAnswer(
-		id: get_u16(msg, 0),
-		truncated: (flags / 512) % 2 == 1,
-		rcode: flags % 16,
-		records: records,
+		id: get_u16(msg, 0), truncated: (flags / 512) % 2 == 1, rcode: flags % 16,
+		records: records
 	)
 }
 

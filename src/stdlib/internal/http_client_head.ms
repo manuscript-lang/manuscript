@@ -43,13 +43,9 @@ export fn decode_head(raw Bytes) ParsedHead! {
 	records := head_records(raw)?
 	status_line := parse_status_line(records[0])?
 	fields := head_fields(records)?
-	return ok(
-		ParsedHead(
-			status: status_line.status,
-			protocol: status_line.protocol,
-			fields: fields,
-		)
-	)
+	return ok(ParsedHead(
+		status: status_line.status, protocol: status_line.protocol, fields: fields
+	))
 }
 
 // Whether the Content-Length fields of a response are all well formed and agree.

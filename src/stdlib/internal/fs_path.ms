@@ -130,21 +130,14 @@ fn after_element(end, n Int) Int {
 
 fn prefix_span(kind, length Int, verbatim, implicit_root Bool) ParsedPrefix {
 	return ParsedPrefix(
-		kind: kind,
-		length: length,
-		verbatim: verbatim,
-		physical_root: false,
-		implicit_root: implicit_root,
-		body: 0,
+		kind: kind, length: length, verbatim: verbatim, physical_root: false,
+		implicit_root: implicit_root, body: 0
 	)
 }
 
 fn starts_verbatim(path Bytes) Bool {
 	return (
-		path.length() >= 4
-		and path[0] == 92
-		and path[1] == 92
-		and path[2] == 63
+		path.length() >= 4 and path[0] == 92 and path[1] == 92 and path[2] == 63
 		and path[3] == 92
 	)
 }
@@ -166,9 +159,7 @@ fn unc_end(path Bytes, start Int, verbatim Bool) Int {
 
 fn is_verbatim_unc(path Bytes, at, first_end Int) Bool {
 	return (
-		first_end - at == 3
-		and path[at] == 85
-		and path[at + 1] == 78
+		first_end - at == 3 and path[at] == 85 and path[at + 1] == 78
 		and path[at + 2] == 67
 	)
 }
@@ -198,7 +189,9 @@ fn windows_prefix(path Bytes) ParsedPrefix {
 	if two_seps and starts_device(path) {
 		return prefix_span(PREFIX_OTHER, element_end(path, 4, false), false, true)
 	}
-	if two_seps { return prefix_span(PREFIX_OTHER, unc_end(path, 2, false), false, true) }
+	if two_seps {
+		return prefix_span(PREFIX_OTHER, unc_end(path, 2, false), false, true)
+	}
 	if starts_disk(path) { return prefix_span(PREFIX_DISK, 2, false, false) }
 
 	return prefix_span(PREFIX_NONE, 0, false, false)
@@ -212,16 +205,12 @@ export fn parse_prefix(path Bytes, windows Bool) ParsedPrefix {
 	}
 	at := span.length
 	physical_root := (
-		at < path.length()
-		and fs_is_sep_byte(path[at], windows, span.verbatim)
+		at < path.length() and fs_is_sep_byte(path[at], windows, span.verbatim)
 	)
 	return ParsedPrefix(
-		kind: span.kind,
-		length: at,
-		verbatim: span.verbatim,
-		physical_root: physical_root,
-		implicit_root: span.implicit_root,
-		body: if physical_root { at + 1 } else { at },
+		kind: span.kind, length: at, verbatim: span.verbatim,
+		physical_root: physical_root, implicit_root: span.implicit_root,
+		body: if physical_root { at + 1 } else { at }
 	)
 }
 
@@ -375,9 +364,7 @@ export fn bytes_to_slashes(path Bytes) Bytes {
 
 fn is_same_disk(first, second Bytes, head, tail ParsedPrefix) Bool {
 	return (
-		head.kind == PREFIX_DISK
-		and tail.kind == PREFIX_DISK
-		and head.length == 2
+		head.kind == PREFIX_DISK and tail.kind == PREFIX_DISK and head.length == 2
 		and tail.length == 2
 		and ascii_lower_byte(first[0]) == ascii_lower_byte(second[0])
 	)
@@ -390,10 +377,7 @@ fn replaces_head(tail ParsedPrefix, same_disk, windows Bool) Bool {
 }
 
 fn append_first_with_separator(
-	var joined BytesBuilder,
-	first Bytes,
-	head ParsedPrefix,
-	windows Bool,
+	var joined BytesBuilder, first Bytes, head ParsedPrefix, windows Bool
 ) Void {
 	last := first[first.length() - 1]
 	bare_disk := windows and head.kind == PREFIX_DISK and first.length() == head.length

@@ -294,11 +294,7 @@ fn parse_range(fields List[Bytes]) RangeSpec? {
 	width = pad_width(fields[0], width)
 	width = pad_width(fields[1], width)
 	return RangeSpec(
-		low: low,
-		high: high,
-		step: step,
-		alphabetic: ends.alphabetic,
-		width: width,
+		low: low, high: high, step: step, alphabetic: ends.alphabetic, width: width
 	)
 }
 
@@ -340,11 +336,7 @@ fn concat3(prefix, middle, suffix Bytes) Bytes {
 }
 
 fn expand_alternative(
-	prefix,
-	middle,
-	suffix Bytes,
-	depth Int,
-	var out List[Bytes],
+	prefix, middle, suffix Bytes, depth Int, var out List[Bytes]
 ) Void! {
 	whole := concat3(prefix, middle, suffix)
 	expanded := expand_braces(whole, depth + 1)?

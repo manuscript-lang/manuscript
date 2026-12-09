@@ -100,9 +100,7 @@ extern fn X509_VERIFY_PARAM_set_purpose(param Ptr[Void], purpose CInt) CInt
 extern fn X509_VERIFY_PARAM_set_hostflags(param Ptr[Void], flags CUInt) Void
 
 extern fn X509_VERIFY_PARAM_set1_host(
-	param Ptr[Void],
-	name ConstPtr[UInt8],
-	namelen CSize,
+	param Ptr[Void], name ConstPtr[UInt8], namelen CSize
 ) CInt
 
 extern fn X509_VERIFY_PARAM_set1_ip_asc(param Ptr[Void], ipasc ConstPtr[UInt8]) CInt
@@ -178,7 +176,9 @@ type PemCursor {
 
 fn var PemCursor.skip_space() Void {
 	n := self.raw.length()
-	while self.at < n and is_ascii_space(self.raw.get(self.at).to_int()) { self.at += 1 }
+	while self.at < n and is_ascii_space(self.raw.get(self.at).to_int()) {
+		self.at += 1
+	}
 }
 
 fn PemCursor.done() Bool {
@@ -443,35 +443,22 @@ fn DnParts.rdns() List[DnRdn] {
 	)
 	for g in 0..7 {
 		if not self.groups[g].is_empty() {
-			rdns.append(
-				DnRdn(
-					is_extra: false,
-					label: group_label(g),
-					values: self.groups[g].clone(),
-					extra: null,
-				)
-			)
+			rdns.append(DnRdn(
+				is_extra: false, label: group_label(g), values: self.groups[g].clone(),
+				extra: null
+			))
 		}
 	}
 	if self.has_common {
-		rdns.append(
-			DnRdn(
-				is_extra: false,
-				label: "CN",
-				values: [self.common.clone()],
-				extra: null,
-			)
-		)
+		rdns.append(DnRdn(
+			is_extra: false, label: "CN", values: [self.common.clone()], extra: null
+		))
 	}
 	if self.has_serial {
-		rdns.append(
-			DnRdn(
-				is_extra: false,
-				label: "SERIALNUMBER",
-				values: [self.serial.clone()],
-				extra: null,
-			)
-		)
+		rdns.append(DnRdn(
+			is_extra: false, label: "SERIALNUMBER", values: [self.serial.clone()],
+			extra: null
+		))
 	}
 	return rdns
 }
@@ -533,10 +520,7 @@ fn asn1_time_seconds(time ConstPtr[Void]?) Int? {
 	var secs CInt = 0
 	ok := (
 		ASN1_TIME_diff(
-			pointer_to(days),
-			pointer_to(secs),
-			epoch.as_const(),
-			time,
+			pointer_to(days), pointer_to(secs), epoch.as_const(), time
 		).to_int() == 1
 	)
 	ASN1_TIME_free(epoch)
@@ -609,18 +593,14 @@ fn describe_der(der Bytes) CertificateInfo? {
 	dns_names := dns_names_of(cert.as_const())
 	X509_free(cert)
 	return CertificateInfo(
-		subject: subject,
-		issuer: issuer,
-		dns_names: dns_names,
+		subject: subject, issuer: issuer, dns_names: dns_names,
 		not_before: Timestamp(seconds: from, nanos: 0),
-		not_after: Timestamp(seconds: to, nanos: 0),
-		der: der.clone(),
+		not_after: Timestamp(seconds: to, nanos: 0), der: der.clone()
 	)
 }
 
 export fn tls_parse_certificates(
-	pem String,
-	max_certificates Int?,
+	pem String, max_certificates Int?
 ) List[CertificateInfo]! {
 	if max_certificates != null and max_certificates < 0 {
 		return error(invalid_input())
@@ -699,14 +679,11 @@ fn set_verify_name(param Ptr[Void], server_name String) Bool {
 		ok = X509_VERIFY_PARAM_set1_ip_asc(param, u8.as_const()).to_int() == 1
 	} else {
 		X509_VERIFY_PARAM_set_hostflags(
-			param,
-			to_cuint(X509_CHECK_FLAG_NEVER_CHECK_SUBJECT),
+			param, to_cuint(X509_CHECK_FLAG_NEVER_CHECK_SUBJECT)
 		)
 		ok = (
 			X509_VERIFY_PARAM_set1_host(
-				param,
-				u8.as_const(),
-				to_csize(n),
+				param, u8.as_const(), to_csize(n)
 			).to_int() == 1
 		)
 	}
@@ -751,11 +728,7 @@ fn load_roots(store Ptr[Void]?, roots List[Bytes]) Bool {
 }
 
 fn run_verify(
-	guard VerifyGuard,
-	leaf,
-	untrusted Ptr[Void],
-	now Timestamp,
-	server_name String,
+	guard VerifyGuard, leaf, untrusted Ptr[Void], now Timestamp, server_name String
 ) Bool {
 	ctx := guard.ctx
 	store := guard.store
@@ -773,10 +746,7 @@ fn run_verify(
 }
 
 export fn tls_verify_certificates(
-	chain_pem,
-	roots_pem,
-	server_name String,
-	now Timestamp,
+	chain_pem, roots_pem, server_name String, now Timestamp
 ) Void! {
 	if server_name.is_empty() { return error(invalid_input()) }
 

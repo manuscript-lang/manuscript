@@ -40,20 +40,13 @@ fn snapshot_stat(path Bytes, depth Int) NativeStat?! {
 
 fn snapshot_entry(path Bytes, raw NativeStat) SnapEntry {
 	return SnapEntry(
-		path: path.clone(),
-		mode: raw.mode,
-		size: raw.size,
-		seconds: raw.m_sec,
-		nanos: raw.m_ns,
+		path: path.clone(), mode: raw.mode, size: raw.size, seconds: raw.m_sec,
+		nanos: raw.m_ns
 	)
 }
 
 fn snapshot_children(
-	path Bytes,
-	depth Int,
-	recursive Bool,
-	max Int,
-	var snap List[SnapEntry],
+	path Bytes, depth Int, recursive Bool, max Int, var snap List[SnapEntry]
 ) Void! {
 	entries := msstd_fs_scandir_typed(path)?
 	for entry in entries {
@@ -62,11 +55,7 @@ fn snapshot_children(
 }
 
 fn snapshot_visit(
-	path Bytes,
-	depth Int,
-	recursive Bool,
-	max Int,
-	var snap List[SnapEntry],
+	path Bytes, depth Int, recursive Bool, max Int, var snap List[SnapEntry]
 ) Void! {
 	if snap.length() >= max or depth > FS_OPS_MAX_DEPTH {
 		return error(overflow_fs())
@@ -95,9 +84,7 @@ fn snapshot_take(root String, recursive Bool, max Int) List[SnapEntry]! {
 
 fn same_snap(a, b SnapEntry) Bool {
 	return (
-		a.mode == b.mode
-		and a.size == b.size
-		and a.seconds == b.seconds
+		a.mode == b.mode and a.size == b.size and a.seconds == b.seconds
 		and a.nanos == b.nanos
 	)
 }
@@ -199,10 +186,7 @@ fn move PollWatchSource.close() Void! {
 }
 
 export fn fs_watch_poll(
-	path String,
-	recursive Bool,
-	interval Duration,
-	max_entries Int?,
+	path String, recursive Bool, interval Duration, max_entries Int?
 ) ReadStream[FileEvent]! {
 	ns := interval.to_nanoseconds()
 	if max_entries != null and max_entries < 0 { return error(invalid_fs()) }
@@ -217,18 +201,11 @@ export fn fs_watch_poll(
 	}
 
 	return ok(
-		ReadStream[FileEvent](
-			PollWatchSource(
-				root: path.clone(),
-				recursive: recursive,
-				interval_ns: ns,
-				max_entries: limit,
-				before: snap_res.get(),
-				pending: [],
-				gone: false,
-				closed: false,
-			)
-		)
+		ReadStream[FileEvent](PollWatchSource(
+			root: path.clone(), recursive: recursive, interval_ns: ns,
+			max_entries: limit, before: snap_res.get(), pending: [], gone: false,
+			closed: false
+		))
 	)
 }
 
@@ -245,11 +222,7 @@ fn watch_target_valid(path, overflow String) Bool {
 }
 
 export fn fs_watch_native_checked(
-	path String,
-	recursive Bool,
-	max_entries,
-	max_events Int?,
-	overflow String,
+	path String, recursive Bool, max_entries, max_events Int?, overflow String
 ) RawWatcher! {
 	if not watch_limits_valid(max_entries, max_events) { return error(invalid_fs()) }
 	if not watch_target_valid(path, overflow) { return error(invalid_fs()) }

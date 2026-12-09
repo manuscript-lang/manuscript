@@ -187,10 +187,7 @@ fn with_modifiers(event TerminalEvent, modifier Int) TerminalEvent {
 	match event {
 		Key(name, _ctrl, _alt, _shift) => {
 			return key(
-				name.clone(),
-				bits / 4 % 2 == 1,
-				bits / 2 % 2 == 1,
-				bits % 2 == 1,
+				name.clone(), bits / 4 % 2 == 1, bits / 2 % 2 == 1, bits % 2 == 1
 			)
 		}
 		Text(_text) => return event.clone()
@@ -402,9 +399,7 @@ fn var TerminalDecoder.flush() List[TerminalEvent] {
 
 // Takes pasted characters from `buf` at `at`; returns where ordinary input resumes.
 fn var TerminalDecoder.take_paste(
-	buf List[String],
-	at Int,
-	var out List[TerminalEvent],
+	buf List[String], at Int, var out List[TerminalEvent]
 ) Int {
 	old := self.paste.length()
 	var taken = at
@@ -507,10 +502,8 @@ fn var TerminalDecoder.decode(text String) List[TerminalEvent] {
 // A decoder with nothing pending.
 export fn terminal_decoder() TerminalDecoder {
 	return TerminalDecoder(
-		pending: List[String](),
-		pasting: false,
-		paste: List[String](),
-		discarding: false,
+		pending: List[String](), pasting: false, paste: List[String](),
+		discarding: false
 	)
 }
 
@@ -648,18 +641,11 @@ fn move RawTerminal.close() Void! {
 // cancellation and promise timeouts. The stream ends with an error once the
 // terminal is closed; closing the stream leaves the terminal open.
 fn RawTerminal.events() ReadStream[TerminalEvent] {
-	return ReadStream[TerminalEvent](
-		TerminalEvents(
-			RawHandle(
-				msstd_terminal_raw_terminal_share(self.handle.native)
-			),
-			terminal_decoder(),
-			List[TerminalEvent](),
-			0,
-			read_size(self.handle.native),
-			"".to_bytes(),
-		)
-	)
+	return ReadStream[TerminalEvent](TerminalEvents(
+		RawHandle(msstd_terminal_raw_terminal_share(self.handle.native)),
+		terminal_decoder(), List[TerminalEvent](), 0, read_size(self.handle.native),
+		"".to_bytes()
+	))
 }
 
 // Returns the current terminal size, or `EBADF` after close.
@@ -757,10 +743,8 @@ export fn terminal_capabilities() TerminalCapabilities {
 	return TerminalCapabilities(
 		input_is_terminal: raw.input_is_terminal,
 		output_is_terminal: raw.output_is_terminal,
-		error_is_terminal: raw.error_is_terminal,
-		raw_mode: raw.raw_mode,
-		resize_events: raw.resize_events,
-		colors: raw.colors,
+		error_is_terminal: raw.error_is_terminal, raw_mode: raw.raw_mode,
+		resize_events: raw.resize_events, colors: raw.colors
 	)
 }
 
@@ -784,12 +768,10 @@ export fn raw_mode(alternate_screen Bool = false) RawTerminal! {
 	// The restore text runs on close, at scope exit and at process exit: cursor, key
 	// protocols, paste, screen.
 	msstd_terminal_raw_terminal_set_restore(
-		native,
-		f"{esc}[?25h{esc}[<u{esc}[>4;0m{esc}[?2004l{leave}",
+		native, f"{esc}[?25h{esc}[<u{esc}[>4;0m{esc}[?2004l{leave}"
 	)
 	msstd_terminal_raw_terminal_write(
-		native,
-		f"{enter}{esc}[?2004h{esc}[>4;2m{esc}[>1u",
+		native, f"{enter}{esc}[?2004h{esc}[>4;2m{esc}[>1u"
 	)?
 	return ok(RawTerminal(handle: RawHandle(native)))
 }

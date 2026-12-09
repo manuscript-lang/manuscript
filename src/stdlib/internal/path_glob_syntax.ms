@@ -86,8 +86,7 @@ fn parse_class_range(chars List[Int], pos, tok_end Int) ParsedRange? {
 	if low_m == null { return null }
 	if low_m.next >= tok_end or chars[low_m.next] != 45 {
 		return ParsedRange(
-			range: ClassRange(low: low_m.code, high: low_m.code),
-			next: low_m.next,
+			range: ClassRange(low: low_m.code, high: low_m.code), next: low_m.next
 		)
 	}
 
@@ -95,8 +94,7 @@ fn parse_class_range(chars List[Int], pos, tok_end Int) ParsedRange? {
 	if high_m == null { return null }
 
 	return ParsedRange(
-		range: ClassRange(low: low_m.code, high: high_m.code),
-		next: high_m.next,
+		range: ClassRange(low: low_m.code, high: high_m.code), next: high_m.next
 	)
 }
 
@@ -121,16 +119,10 @@ fn parse_class(chars List[Int], start, limit Int) ParsedAtom! {
 		ranges.append(parsed.range)
 	}
 
-	return ok(
-		ParsedAtom(
-			atom: GlobAtom(
-				kind: AtomKind.Class,
-				negated: negated,
-				ranges: ranges,
-			),
-			used: tok_end - start,
-		)
-	)
+	return ok(ParsedAtom(
+		atom: GlobAtom(kind: AtomKind.Class, negated: negated, ranges: ranges),
+		used: tok_end - start
+	))
 }
 
 fn is_group_start(chars List[Int], at, limit Int) Bool {
@@ -182,16 +174,12 @@ fn parse_group(chars List[Int], start, limit, depth Int) ParsedAtom! {
 	}
 
 	alternatives.append(parse_sequence(chars, alt_start, end_idx, depth + 1)?)
-	return ok(
-		ParsedAtom(
-			atom: GlobAtom(
-				kind: AtomKind.Group,
-				group_kind: chars[start],
-				alternatives: alternatives,
-			),
-			used: end_idx + 1 - start,
-		)
-	)
+	return ok(ParsedAtom(
+		atom: GlobAtom(
+			kind: AtomKind.Group, group_kind: chars[start], alternatives: alternatives
+		),
+		used: end_idx + 1 - start,
+	))
 }
 
 fn parse_atom(chars List[Int], start, limit, depth Int) ParsedAtom! {
@@ -206,15 +194,9 @@ fn parse_atom(chars List[Int], start, limit, depth Int) ParsedAtom! {
 
 	if c == 92 {
 		if start + 1 >= limit { return error(invalid_glob()) }
-		return ok(
-			ParsedAtom(
-				atom: GlobAtom(
-					kind: AtomKind.Literal,
-					literal: chars[start + 1],
-				),
-				used: 2,
-			)
-		)
+		return ok(ParsedAtom(
+			atom: GlobAtom(kind: AtomKind.Literal, literal: chars[start + 1]), used: 2
+		))
 	}
 
 	return ok(ParsedAtom(atom: GlobAtom(kind: AtomKind.Literal, literal: c), used: 1))

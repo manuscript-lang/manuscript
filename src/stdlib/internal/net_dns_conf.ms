@@ -32,9 +32,7 @@ fn next_word(line Bytes, start Int) WordResult? {
 fn add_server(var servers List[String], address Bytes) Void {
 	var zone = 0
 	n := address.length()
-	while zone < n and address.get(
-		zone
-	).to_int() != 37 { zone += 1 }
+	while zone < n and address.get(zone).to_int() != 37 { zone += 1 }
 
 	host := address.view(0, zone)
 	if ip_parse(host) == null { return }

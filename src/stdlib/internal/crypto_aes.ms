@@ -50,47 +50,31 @@ extern fn EVP_CIPHER_CTX_new() Ptr[EvpCipherCtx]?
 extern fn EVP_CIPHER_CTX_free(ctx Ptr[EvpCipherCtx]?) Void
 
 extern fn EVP_EncryptInit_ex(
-	ctx Ptr[EvpCipherCtx],
-	cipher Ptr[EvpCipher],
-	impl Ptr[Void]?,
-	key,
-	iv ConstPtr[Void],
+	ctx Ptr[EvpCipherCtx], cipher Ptr[EvpCipher], impl Ptr[Void]?, key,
+	iv ConstPtr[Void]
 ) CInt
 
 extern fn EVP_EncryptUpdate(
-	ctx Ptr[EvpCipherCtx],
-	out Ptr[Void]?,
-	outl Ptr[CInt]?,
-	in_data ConstPtr[Void],
-	inl CInt,
+	ctx Ptr[EvpCipherCtx], out Ptr[Void]?, outl Ptr[CInt]?, in_data ConstPtr[Void],
+	inl CInt
 ) CInt
 
 extern fn EVP_EncryptFinal_ex(
-	ctx Ptr[EvpCipherCtx],
-	out Ptr[Void],
-	outl Ptr[CInt]?,
+	ctx Ptr[EvpCipherCtx], out Ptr[Void], outl Ptr[CInt]?
 ) CInt
 
 extern fn EVP_DecryptInit_ex(
-	ctx Ptr[EvpCipherCtx],
-	cipher Ptr[EvpCipher],
-	impl Ptr[Void]?,
-	key,
-	iv ConstPtr[Void],
+	ctx Ptr[EvpCipherCtx], cipher Ptr[EvpCipher], impl Ptr[Void]?, key,
+	iv ConstPtr[Void]
 ) CInt
 
 extern fn EVP_DecryptUpdate(
-	ctx Ptr[EvpCipherCtx],
-	out Ptr[Void]?,
-	outl Ptr[CInt]?,
-	in_data ConstPtr[Void],
-	inl CInt,
+	ctx Ptr[EvpCipherCtx], out Ptr[Void]?, outl Ptr[CInt]?, in_data ConstPtr[Void],
+	inl CInt
 ) CInt
 
 extern fn EVP_DecryptFinal_ex(
-	ctx Ptr[EvpCipherCtx],
-	out Ptr[Void],
-	outl Ptr[CInt]?,
+	ctx Ptr[EvpCipherCtx], out Ptr[Void], outl Ptr[CInt]?
 ) CInt
 
 extern fn EVP_CIPHER_CTX_ctrl(ctx Ptr[EvpCipherCtx], cmd, p1 CInt, p2 Ptr[Void]?) CInt
@@ -109,8 +93,7 @@ export fn crypto_seal(key, nonce, data, aad Bytes) Bytes! {
 	}
 
 	run := aes_run_new(
-		aes_gcm_cipher(key.length()),
-		if data_len > 0 { data_len } else { 1 },
+		aes_gcm_cipher(key.length()), if data_len > 0 { data_len } else { 1 }
 	)
 	tail := malloc(to_csize(GCM_TAG))
 
@@ -158,8 +141,7 @@ export fn crypto_open(key, nonce, data, aad Bytes) Bytes! {
 	void memcpy(tag, bytes_ptr(data.view(len, len + GCM_TAG)), to_csize(GCM_TAG))
 
 	is_ok := (
-		gcm_open(run, key, nonce, aad, data.view(0, len))
-		and gcm_open_tag(run, tag)
+		gcm_open(run, key, nonce, aad, data.view(0, len)) and gcm_open_tag(run, tag)
 	)
 	free(tag)
 
@@ -283,21 +265,13 @@ fn cipher_init(run AesRun, key, iv Bytes, dec Bool) Bool {
 	if dec {
 		return (
 			EVP_DecryptInit_ex(
-				run.ctx,
-				run.cipher,
-				null,
-				bytes_ptr(key),
-				bytes_ptr(iv),
+				run.ctx, run.cipher, null, bytes_ptr(key), bytes_ptr(iv)
 			) != 0
 		)
 	}
 	return (
 		EVP_EncryptInit_ex(
-			run.ctx,
-			run.cipher,
-			null,
-			bytes_ptr(key),
-			bytes_ptr(iv),
+			run.ctx, run.cipher, null, bytes_ptr(key), bytes_ptr(iv)
 		) != 0
 	)
 }
@@ -307,19 +281,11 @@ fn cipher_update(ctx Ptr[EvpCipherCtx], buf Ptr[Void]?, input Bytes, dec Bool) I
 	var n CInt = 0
 	ret := if dec {
 		EVP_DecryptUpdate(
-			ctx,
-			buf,
-			pointer_to(n),
-			bytes_ptr(input),
-			to_cint(input.length()),
+			ctx, buf, pointer_to(n), bytes_ptr(input), to_cint(input.length())
 		)
 	} else {
 		EVP_EncryptUpdate(
-			ctx,
-			buf,
-			pointer_to(n),
-			bytes_ptr(input),
-			to_cint(input.length()),
+			ctx, buf, pointer_to(n), bytes_ptr(input), to_cint(input.length())
 		)
 	}
 	if ret == 0 { return null }
@@ -409,10 +375,7 @@ fn gcm_seal_tag(run AesRun, tail Ptr[Void]) Bool {
 
 	return (
 		EVP_CIPHER_CTX_ctrl(
-			run.ctx,
-			to_cint(EVP_CTRL_AEAD_GET_TAG),
-			to_cint(GCM_TAG),
-			tail,
+			run.ctx, to_cint(EVP_CTRL_AEAD_GET_TAG), to_cint(GCM_TAG), tail
 		) != 0
 	)
 }
@@ -431,10 +394,7 @@ fn gcm_open(run AesRun, key, nonce, aad, cipher_text Bytes) Bool {
 fn gcm_open_tag(run AesRun, tag Ptr[Void]) Bool {
 	if (
 		EVP_CIPHER_CTX_ctrl(
-			run.ctx,
-			to_cint(EVP_CTRL_AEAD_SET_TAG),
-			to_cint(GCM_TAG),
-			tag,
+			run.ctx, to_cint(EVP_CTRL_AEAD_SET_TAG), to_cint(GCM_TAG), tag
 		) == 0
 	) {
 		return false
@@ -455,9 +415,9 @@ fn pkcs7_unpad(plain Bytes, data_len Int) Bytes! {
 	var i = 0
 
 	while i < pad {
-		if plain.get(
-			data_len - 1 - i
-		).to_int() != pad { return error(crypto_auth_failed()) }
+		if plain.get(data_len - 1 - i).to_int() != pad {
+			return error(crypto_auth_failed())
+		}
 
 		i += 1
 	}

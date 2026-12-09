@@ -129,11 +129,8 @@ fn Dialect.with_extension(path, extension String) String {
 	return format_in(
 		self.windows,
 		PathParts(
-			root: parts.root.clone(),
-			directory: parts.directory.clone(),
-			base: "",
-			extension: extension.clone(),
-			name: parts.name.clone(),
+			root: parts.root.clone(), directory: parts.directory.clone(), base: "",
+			extension: extension.clone(), name: parts.name.clone()
 		),
 	)
 }
@@ -243,8 +240,7 @@ fn extension_start(data Bytes, base_start, base_end Int) Int {
 	while dot >= base_start and data[dot].to_int() != 46 { dot -= 1 }
 
 	is_parent := (
-		base_end - base_start == 2
-		and dot == base_start + 1
+		base_end - base_start == 2 and dot == base_start + 1
 		and data[base_start].to_int() == 46
 	)
 	if dot < base_start or dot == base_start or is_parent { return base_end }
@@ -265,7 +261,7 @@ fn parse_core(windows Bool, text, original String) PathParts {
 		directory: text_of(source, 0, base.directory_end),
 		base: text_of(source, base.start, base.end),
 		extension: text_of(source, dot, base.end),
-		name: text_of(source, base.start, dot),
+		name: text_of(source, base.start, dot)
 	)
 }
 
@@ -389,15 +385,10 @@ export fn with_extension(path, extension String) String {
 	parts := parse(path)
 	if parts.name.is_empty() { return path.clone() }
 
-	return format(
-		PathParts(
-			root: parts.root.clone(),
-			directory: parts.directory.clone(),
-			base: "",
-			extension: extension.clone(),
-			name: parts.name.clone(),
-		)
-	)
+	return format(PathParts(
+		root: parts.root.clone(), directory: parts.directory.clone(), base: "",
+		extension: extension.clone(), name: parts.name.clone()
+	))
 }
 
 // Returns the host's path separator.

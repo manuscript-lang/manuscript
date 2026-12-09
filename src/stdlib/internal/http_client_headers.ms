@@ -39,9 +39,7 @@ export fn outgoing_headers_valid(fields HttpHeaders) Bool {
 }
 
 export fn build_curl_header_lines(
-	fields HttpHeaders,
-	decompress,
-	wants_body Bool,
+	fields HttpHeaders, decompress, wants_body Bool
 ) CurlHeaderPlan {
 	var lines = field_lines(fields)
 	add_gzip := decompress and not has_header(fields, "Accept-Encoding")
@@ -61,11 +59,7 @@ export fn build_curl_header_lines(
 // their scope. `first` is the URL of the original request and `current` the one that
 // redirected to `next`.
 export fn redirect_hop_headers(
-	hop HttpHeaders,
-	first,
-	current,
-	next HttpUrl,
-	keep_body Bool,
+	hop HttpHeaders, first, current, next HttpUrl, keep_body Bool
 ) HttpHeaders {
 	sub := domain_or_subdomain(http_url_host(next), http_url_host(first))
 	same := http_url_same_origin(next, current)
@@ -83,10 +77,7 @@ export fn redirect_hop_headers(
 // Adds the Referer of a redirect to `out`: the one `initial` set, or else the
 // redirecting URL when both URLs share an origin. An HTTPS to HTTP hop carries none.
 export fn add_referer(
-	var out HttpHeaders,
-	initial HttpHeaders,
-	current,
-	next HttpUrl,
+	var out HttpHeaders, initial HttpHeaders, current, next HttpUrl
 ) Void {
 	if http_url_is_https(current) and not http_url_is_https(next) { return }
 
@@ -110,8 +101,7 @@ fn valid_header_value(value Bytes) Bool {
 
 fn is_reserved_header(name String) Bool {
 	return (
-		ascii_str_eq_fold(name, "Host")
-		or ascii_str_eq_fold(name, "Content-Length")
+		ascii_str_eq_fold(name, "Host") or ascii_str_eq_fold(name, "Content-Length")
 		or ascii_str_eq_fold(name, "Transfer-Encoding")
 	)
 }
@@ -173,9 +163,7 @@ fn domain_or_subdomain(sub, parent String) Bool {
 
 	sn := sub.view_bytes().length()
 	pn := parent.view_bytes().length()
-	if sn <= pn or sub.view_bytes().get(
-		sn - pn - 1
-	).to_int() != 46 { return false }
+	if sn <= pn or sub.view_bytes().get(sn - pn - 1).to_int() != 46 { return false }
 
 	tail := slice_bytes(sub.view_bytes(), sn - pn, sn)
 	return ascii_eq_fold(tail, parent.view_bytes())
@@ -194,15 +182,13 @@ fn is_credential(name String) Bool {
 	return (
 		ascii_str_eq_fold(name, "Authorization")
 		or ascii_str_eq_fold(name, "Www-Authenticate")
-		or ascii_str_eq_fold(name, "Cookie")
-		or ascii_str_eq_fold(name, "Cookie2")
+		or ascii_str_eq_fold(name, "Cookie") or ascii_str_eq_fold(name, "Cookie2")
 	)
 }
 
 fn is_origin_credential(name String) Bool {
 	return (
-		ascii_str_eq_fold(name, "Authorization")
-		or ascii_str_eq_fold(name, "Cookie")
+		ascii_str_eq_fold(name, "Authorization") or ascii_str_eq_fold(name, "Cookie")
 		or ascii_str_eq_fold(name, "Proxy-Authorization")
 	)
 }
@@ -210,8 +196,7 @@ fn is_origin_credential(name String) Bool {
 fn redirect_drops(name String, keep_body, sub, same Bool) Bool {
 	if ascii_str_eq_fold(name, "Referer") { return true }
 	return (
-		(not keep_body and describes_body(name))
-		or (not sub and is_credential(name))
+		(not keep_body and describes_body(name)) or (not sub and is_credential(name))
 		or (not same and is_origin_credential(name))
 	)
 }

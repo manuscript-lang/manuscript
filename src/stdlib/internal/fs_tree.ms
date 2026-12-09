@@ -46,9 +46,7 @@ fn without_dot_segments(pattern String) String {
 		parts.append(seg.clone())
 	}
 
-	leading := if pattern.starts_with(
-		"/"
-	) { "/" } else { "" }
+	leading := if pattern.starts_with("/") { "/" } else { "" }
 	return f"{leading}{parts.join("/")}"
 }
 
@@ -63,14 +61,10 @@ fn compile_pattern_one(pattern String) GlobPatternSpec! {
 	if cleaned.length() > 3 and cleaned.ends_with("/**") {
 		beyond = compile_glob_raw(false, f"{cleaned}/*")?
 	}
-	return ok(
-		GlobPatternSpec(
-			glob: glob,
-			directories_only: pattern.ends_with("/"),
-			absolute: pattern.starts_with("/"),
-			beyond: beyond,
-		)
-	)
+	return ok(GlobPatternSpec(
+		glob: glob, directories_only: pattern.ends_with("/"),
+		absolute: pattern.starts_with("/"), beyond: beyond
+	))
 }
 
 fn compile_pattern_list(patterns List[String]) List[GlobPatternSpec]! {
@@ -82,10 +76,7 @@ fn compile_pattern_list(patterns List[String]) List[GlobPatternSpec]! {
 }
 
 fn pattern_hit(
-	spec GlobPatternSpec,
-	rel_val,
-	abs_val String,
-	names_directory Bool,
+	spec GlobPatternSpec, rel_val, abs_val String, names_directory Bool
 ) Bool! {
 	if spec.directories_only and not names_directory { return ok(false) }
 
@@ -97,11 +88,8 @@ fn pattern_hit(
 }
 
 fn any_hit(
-	specs List[GlobPatternSpec],
-	rel_val,
-	abs_val String,
-	names_directory,
-	skip_relative Bool,
+	specs List[GlobPatternSpec], rel_val, abs_val String, names_directory,
+	skip_relative Bool
 ) Bool! {
 	for spec in specs {
 		if skip_relative and not spec.absolute { continue }
@@ -182,8 +170,7 @@ fn select_starts(root Bytes, patterns List[String]) List[Bytes] {
 	all.sort(
 		fn(a, b Bytes) Int {
 			if a.length() != b.length() { return a.length() - b.length() } return compare_bytes(
-				a,
-				b,
+				a, b
 			)
 		}
 	)
@@ -226,9 +213,8 @@ fn glob_entry(path Bytes, move rel String, info FileInfo) PathEntry {
 	return PathEntry(
 		path: rel,
 		entry: DirectoryEntry(
-			name: lossy_utf8(bytes_basename(path)),
-			directory: info.is_directory(),
-			symlink: info.is_symlink(),
+			name: lossy_utf8(bytes_basename(path)), directory: info.is_directory(),
+			symlink: info.is_symlink()
 		),
 	)
 }
@@ -309,8 +295,7 @@ fn var GlobWalk.record_path(
 	names_dir := names_directory(path, info)
 	by_pattern := any_hit(self.excluded, rel, abs, names_dir, false)?
 	is_selected := (
-		not by_pattern
-		and any_hit(self.patterns, rel, abs, names_dir, rel == ".")?
+		not by_pattern and any_hit(self.patterns, rel, abs, names_dir, rel == ".")?
 	)
 	entry := glob_entry(path, rel, info)
 	is_excluded := by_pattern or call_exclude(exclude, entry)
@@ -381,14 +366,9 @@ fn run_glob_walk(
 
 	root := fs_absolute_bytes(path.view_bytes().clone())
 	var walk = GlobWalk(
-		follow_links: options.follow_links,
-		remaining: max_entries,
-		max_results: max_results,
-		patterns: patterns,
-		excluded: excluded,
-		root: root.clone(),
-		ancestors: [],
-		found: [],
+		follow_links: options.follow_links, remaining: max_entries,
+		max_results: max_results, patterns: patterns, excluded: excluded,
+		root: root.clone(), ancestors: [], found: []
 	)
 	for start in select_starts(root, options.patterns) {
 		walk.visit_start(start, exclude)?

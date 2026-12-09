@@ -228,15 +228,9 @@ fn move CurlBodyReader.close() Void! {
 
 export fn curl_body_reader(move body CurlBody) CurlBodyReader {
 	return CurlBodyReader(
-		body: body,
-		decoder: zlib_decoder_inactive(),
-		decoder_init: false,
-		pending: Bytes([]),
-		pending_pos: 0,
-		total: 0,
-		overflow: false,
-		eof: false,
-		closed: false,
+		body: body, decoder: zlib_decoder_inactive(), decoder_init: false,
+		pending: Bytes([]), pending_pos: 0, total: 0, overflow: false, eof: false,
+		closed: false
 	)
 }
 
