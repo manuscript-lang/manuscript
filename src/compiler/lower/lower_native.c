@@ -739,11 +739,13 @@ static bool is_universal_operation(const LowerFn *fn, MsTy receiver, MsSpan oper
 
 MirValue fn_builtin_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, const MirValue *args, MirTy ret) {
   const MsSymbolId id = fn_symbol_at(fn->cx, call->callee.decl);
+  if (fn_is_raw_function(fn, id)) return fn_raw_function(fn, id, call, args, call->arg_count);
   return fn_is_c_function(fn, id) ? fn_c_function(fn, id, expr, call, args, call->arg_count, ret) : fn_builtin_named(fn, id, call->arg_count, args, ret);
 }
 
 MirValue fn_builtin_named(LowerFn *fn, MsSymbolId id, uint32_t argc, const MirValue *args, MirTy ret) {
   if (fn_is_c_function(fn, id)) return fn_c_function(fn, id, NULL, NULL, args, argc, ret);
+  if (fn_is_raw_function(fn, id)) return fn_raw_function(fn, id, NULL, args, argc);
   const MsSpan sname = ms_names_span(fn->cx->program->names, fn->cx->program->symbols.ptr[id].name);
   const MsName name = lower_fmt_name(fn->cx, "msrt_%.*s", (int)sname.len, (const char *)sname.ptr);
   fn_note_value_type(fn, args, argc);

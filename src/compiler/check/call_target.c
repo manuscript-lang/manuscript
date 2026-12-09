@@ -474,6 +474,8 @@ static bool infer(MsCheckProgram *program, MsTy callee, const MsTy *variables, s
       (void)unify_commit(types, pat, wanted, variables, nvars, bound);
     }
   }
+  /* A written type argument is the instance: the expected result may widen only what was inferred. */
+  for (size_t at = 0; at < nexplicit; at++) if (from_arguments.ptr[at] != MS_TY_NONE) bound[at] = from_arguments.ptr[at];
   for (size_t at = 0; at < nvars; at++) {
     const MsTyVariable *rec = ms_ty_variable(types, variables[at]);
     if (from_arguments.ptr[at] == MS_TY_NONE && bound[at] != MS_TY_NONE && rec != NULL && rec->default_ty != MS_TY_NONE &&
