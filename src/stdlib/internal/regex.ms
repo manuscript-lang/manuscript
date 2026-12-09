@@ -2,7 +2,7 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CInt, ConstPtr, Ptr, bytes_ptr, list_ptr, pointer_to from "@std/c.ms",
+	CInt, CSize, ConstPtr, Ptr, bytes_ptr, list_ptr, pointer_to from "@std/c.ms",
 	Regex from "@std/regex.ms",
 
 	msrt_bytes_builder_with_capacity from "@std/internal/encoding.ms",
@@ -11,31 +11,140 @@ import (
 RE_PATTERN_MAX := 1048576
 I64_MAX := 9223372036854775807
 STRING_MAX_LENGTH := 2147483647
+PCRE2_NEWLINE_LF := 2
+PCRE2_COMPILE_OPTS := 0x001A0010  // PCRE2_UTF | PCRE2_UCP | PCRE2_DOLLAR_ENDONLY | PCRE2_NEVER_BACKSLASH_C
+PCRE2_NO_UTF_CHECK := 0x40000000
+PCRE2_INFO_BACKREFMAX := 2
+PCRE2_INFO_CAPTURECOUNT := 4
+PCRE2_INFO_NAMECOUNT := 17
+PCRE2_INFO_NAMEENTRYSIZE := 18
+PCRE2_INFO_NAMETABLE := 19
+PCRE2_MATCH_LIMIT := 10000000
+PCRE2_DEPTH_LIMIT := 250000
+PCRE2_HEAP_LIMIT := 32768
 
-extern fn msstd_regex_compile(pattern String) Regex!
+extern type ReState {
+	gen, code, ctx Ptr[Void]?
+	slots Int64
+}
 
-extern fn ms_re_slots(re Regex) Int
+extern type OvPair {
+	start, end Int64
+}
 
-extern fn msstd_re_group_name(re Regex, group Int) String
+extern fn msrt_refbox_raw(box Regex) Ptr[Void]
 
-extern fn ms_re_scratch_borrow(re Regex, var raw Ptr[Void]?) Ptr[Void]?
+extern fn msrt_refbox_ptr(box Regex) ConstPtr[ReState]
 
-extern fn ms_re_scratch_return(re, data Ptr[Void]?) Void
+extern fn msrt_refbox_take_cache(box Ptr[Void]) Ptr[Void]?
 
-extern fn ms_re_has_match(re Regex, ptr ConstPtr[UInt8], len Int) CInt
+extern fn msrt_refbox_put_cache(box, value Ptr[Void]) UInt8
 
-extern fn ms_re_step(
-	re Regex,
-	data Ptr[Void],
-	ptr ConstPtr[UInt8],
-	len Int,
-	pos,
-	prev_end,
-	s_out,
-	e_out Ptr[Int],
+extern fn msstd_re_gen() Ptr[Void]?
+
+extern fn msstd_re_wrap(gen, code, ctx Ptr[Void], slots Int64) Regex
+
+extern fn pcre2_general_context_free_8(g Ptr[Void]) Void
+
+extern fn pcre2_compile_context_create_8(g Ptr[Void]) Ptr[Void]?
+
+extern fn pcre2_compile_context_free_8(cc Ptr[Void]) Void
+
+extern fn pcre2_set_newline_8(cc Ptr[Void], value UInt32) CInt
+
+extern fn pcre2_compile_8(
+	pat ConstPtr[UInt8],
+	len CSize,
+	opts UInt32,
+	err Ptr[CInt],
+	off Ptr[CSize],
+	cc Ptr[Void],
+) Ptr[Void]?
+
+extern fn pcre2_code_free_8(code Ptr[Void]) Void
+
+extern fn pcre2_pattern_info_8(code ConstPtr[Void], what UInt32, where Ptr[Void]) CInt
+
+extern fn pcre2_match_context_create_8(g Ptr[Void]) Ptr[Void]?
+
+extern fn pcre2_set_match_limit_8(mc Ptr[Void], limit UInt32) CInt
+
+extern fn pcre2_set_depth_limit_8(mc Ptr[Void], limit UInt32) CInt
+
+extern fn pcre2_set_heap_limit_8(mc Ptr[Void], limit UInt32) CInt
+
+extern fn pcre2_get_error_message_8(code CInt, buf Ptr[UInt8], len CSize) CInt
+
+extern fn pcre2_match_data_create_8(ovec UInt32, g Ptr[Void]) Ptr[Void]?
+
+extern fn pcre2_match_data_free_8(md Ptr[Void]) Void
+
+extern fn pcre2_match_8(
+	code ConstPtr[Void],
+	subj ConstPtr[UInt8],
+	len,
+	start CSize,
+	opts UInt32,
+	md,
+	mc Ptr[Void],
 ) CInt
 
-extern fn ms_re_copy_slots(re Regex, data Ptr[Void], slots Ptr[Int]) Void
+extern fn pcre2_get_ovector_pointer_8(md Ptr[Void]) ConstPtr[Void]
+
+fn c_u32(v Int) UInt32 {
+	return v.to_uint32() or 0
+}
+
+fn c_size_of(v Int) CSize {
+	return v.to_uint64() or 0
+}
+
+fn re_state(re Regex) ReState {
+	return msrt_refbox_ptr(re).read()
+}
+
+fn ms_re_slots(re Regex) Int {
+	return re_state(re).slots.to_int()
+}
+
+fn msstd_re_group_name(re Regex, group Int) String {
+	code := re_state(re).code
+	if code == null { return "" }
+
+	var count UInt32 = 0
+	var size UInt32 = 0
+	var tbl_raw Ptr[Void]? = null
+	cptr := code.as_const()
+	void pcre2_pattern_info_8(cptr, c_u32(PCRE2_INFO_NAMECOUNT), pointer_to(count))
+	void pcre2_pattern_info_8(cptr, c_u32(PCRE2_INFO_NAMEENTRYSIZE), pointer_to(size))
+	void pcre2_pattern_info_8(cptr, c_u32(PCRE2_INFO_NAMETABLE), pointer_to(tbl_raw))
+
+	n := count.to_int()
+	stride := size.to_int()
+	tbl_nn := tbl_raw
+	if n == 0 or stride <= 2 or tbl_nn == null { return "" }
+
+	tbl ConstPtr[UInt8] := tbl_nn.as_const()
+	bytes := tbl.copy(n * stride)
+
+	for k in 0..n {
+		at := k * stride
+		id := (bytes[at].to_int() << 8) | bytes[at + 1].to_int()
+		if id != group { continue }
+
+		var out = BytesBuilder()
+		var p = at + 2
+
+		while p < at + stride and bytes[p] != 0 {
+			out.append(bytes[p])
+			p += 1
+		}
+
+		return out.drain_string() or ""
+	}
+
+	return ""
+}
 
 type ScratchGuard {
 	re, data Ptr[Void]?
@@ -43,14 +152,112 @@ type ScratchGuard {
 
 fn move ScratchGuard.close() Void! {
 	d := self.data
+	r := self.re
 	self.data = null
-	if d != null { ms_re_scratch_return(self.re, d) }
+	self.re = null
+	if d != null and r != null and msrt_refbox_put_cache(r, d) == 0 {
+		pcre2_match_data_free_8(d)
+	}
 }
 
 fn borrow_guard(re Regex) ScratchGuard {
-	var raw Ptr[Void]? = null
-	d := ms_re_scratch_borrow(re, raw)
-	return ScratchGuard(re: raw, data: d)
+	raw := msrt_refbox_raw(re)
+	cached := msrt_refbox_take_cache(raw)
+	if cached != null { return ScratchGuard(re: raw, data: cached) }
+
+	st := re_state(re)
+	gen := st.gen
+	if gen == null { return ScratchGuard(re: raw, data: null) }
+
+	md := pcre2_match_data_create_8(c_u32(st.slots.to_int()), gen)
+	return ScratchGuard(re: raw, data: md)
+}
+
+fn run_pcre2_match(re Regex, md Ptr[Void], raw Bytes, start Int) CInt {
+	st := re_state(re)
+	code := st.code
+	ctx := st.ctx
+	if code == null or ctx == null { return -2 }
+
+	rc := pcre2_match_8(
+		code.as_const(),
+		bytes_ptr(raw),
+		c_size_of(raw.length()),
+		c_size_of(start),
+		c_u32(PCRE2_NO_UTF_CHECK),
+		md,
+		ctx,
+	)
+	if rc >= 0 { return 1 }
+	if rc == -1 { return 0 }
+	if rc == -47 or rc == -53 or rc == -63 or rc == -48 { return -1 }
+
+	return -2
+}
+
+fn ms_re_has_match(re Regex, raw Bytes) CInt {
+	guard := borrow_guard(re)
+	md := guard.data
+	if md == null { return -1 }
+
+	return run_pcre2_match(re, md, raw, 0)
+}
+
+fn ms_re_step(
+	re Regex,
+	data Ptr[Void],
+	raw Bytes,
+	var pos,
+	prev_end,
+	s_out,
+	e_out Int,
+) CInt {
+	len := raw.length()
+
+	while pos <= len {
+		rc := run_pcre2_match(re, data, raw, pos)
+		if rc != 1 { return rc }
+
+		ov_ptr ConstPtr[OvPair] := pcre2_get_ovector_pointer_8(data)
+		pair := ov_ptr.read()
+		s := pair.start.to_int()
+		e := pair.end.to_int()
+		accept := e != pos or s != prev_end
+
+		if e == pos {
+			var step = 1
+			while pos + step < len and (raw.get(pos + step).to_int() & 0xC0) == 0x80 {
+				step += 1
+			}
+			pos += step
+		} else {
+			pos = e
+		}
+
+		prev_end = e
+
+		if accept {
+			s_out = s
+			e_out = e
+			return 1
+		}
+	}
+
+	return 0
+}
+
+fn ms_re_copy_slots(re Regex, data Ptr[Void], var slots List[Int]) Void {
+	pair_count := ms_re_slots(re)
+	p ConstPtr[Int64] := pcre2_get_ovector_pointer_8(data)
+	ov := p.copy(pair_count * 2)
+
+	for i in 0..pair_count {
+		k := i * 2
+		s := ov[k].to_int()
+		e := ov[k + 1].to_int()
+		slots[k] = if s < 0 { -1 } else { s }
+		slots[k + 1] = if e < 0 { -1 } else { e }
+	}
 }
 
 fn limit_exceeded[T]() T! {
@@ -430,54 +637,119 @@ fn duplicate_name(pat Bytes) Int {
 	return 0
 }
 
-fn invalid_pattern[T](pat Bytes, raw_err String) T! {
-	mark := raw_err.index_of("pcre2:")
-	if mark == null { return error(Error(raw_err.clone(), kind: "EBADMSG")) }
-
-	rest := raw_err.slice(mark + 6, raw_err.length())
-	c1 := rest.index_of(":")
-	if c1 == null { return error(Error(raw_err.clone(), kind: "EBADMSG")) }
-
-	tail := rest.slice(c1 + 1, rest.length())
-	c2 := tail.index_of(":")
-	if c2 == null { return error(Error(raw_err.clone(), kind: "EBADMSG")) }
-
-	code := rest.slice(0, c1).parse_int() or 0
-	off := tail.slice(0, c2).parse_int() or 0
-	msg := tail.slice(c2 + 1, tail.length())
-
-	if code == 114 {
-		col := column_of(pat, unclosed_group(pat))
-		return error(
-			Error(
-				f"invalid data: unclosed group at column {col}",
-				kind: "EBADMSG",
-			)
-		)
+fn compile_pcre2(pat Bytes) Regex! {
+	gen := msstd_re_gen()
+	if gen == null {
+		return error(Error("invalid data: out of memory at column 1", kind: "EBADMSG"))
 	}
 
-	if code == 143 {
-		col := column_of(pat, duplicate_name(pat))
-		return error(
-			Error(
-				f"invalid data: duplicate capture group name at column {col}",
-				kind: "EBADMSG",
-			)
-		)
+	opt := pcre2_compile_context_create_8(gen)
+
+	if opt == null {
+		pcre2_general_context_free_8(gen)
+		return error(Error("invalid data: out of memory at column 1", kind: "EBADMSG"))
 	}
 
-	if code == 106 {
-		col := column_of(pat, unclosed_class(pat))
-		return error(
-			Error(
-				f"invalid data: unclosed character class at column {col}",
-				kind: "EBADMSG",
+	void pcre2_set_newline_8(opt, c_u32(PCRE2_NEWLINE_LF))
+
+	var ce CInt = 0
+	var off CSize = 0
+	code := pcre2_compile_8(
+		bytes_ptr(pat),
+		c_size_of(pat.length()),
+		c_u32(PCRE2_COMPILE_OPTS),
+		pointer_to(ce),
+		pointer_to(off),
+		opt,
+	)
+	pcre2_compile_context_free_8(opt)
+
+	if code == null {
+		pcre2_general_context_free_8(gen)
+
+		code_i := ce.to_int()
+
+		if code_i == 114 {
+			col := column_of(pat, unclosed_group(pat))
+			return error(
+				Error(
+					f"invalid data: unclosed group at column {col}",
+					kind: "EBADMSG",
+				)
 			)
-		)
+		}
+
+		if code_i == 143 {
+			col := column_of(pat, duplicate_name(pat))
+			return error(
+				Error(
+					f"invalid data: duplicate capture group name at column {col}",
+					kind: "EBADMSG",
+				)
+			)
+		}
+
+		if code_i == 106 {
+			col := column_of(pat, unclosed_class(pat))
+			return error(
+				Error(
+					f"invalid data: unclosed character class at column {col}",
+					kind: "EBADMSG",
+				)
+			)
+		}
+
+		b0 UInt8 := 0
+		var mbuf = [b0].repeated(160)
+		mlen := pcre2_get_error_message_8(ce, list_ptr(mbuf), c_size_of(160)).to_int()
+		var msg = "invalid pattern"
+
+		if mlen >= 0 {
+			var bb = BytesBuilder()
+			for k in 0..mlen {
+				bb.append(mbuf[k])
+			}
+			msg = bb.drain_string() or "invalid pattern"
+		}
+
+		col := column_of(pat, off.to_int() or 0)
+		return error(Error(f"invalid data: {msg} at column {col}", kind: "EBADMSG"))
 	}
 
-	col := column_of(pat, off)
-	return error(Error(f"invalid data: {msg} at column {col}", kind: "EBADMSG"))
+	var backref UInt32 = 0
+	var captures UInt32 = 0
+	void pcre2_pattern_info_8(
+		code.as_const(),
+		c_u32(PCRE2_INFO_BACKREFMAX),
+		pointer_to(backref),
+	)
+	void pcre2_pattern_info_8(
+		code.as_const(),
+		c_u32(PCRE2_INFO_CAPTURECOUNT),
+		pointer_to(captures),
+	)
+
+	ctx := if backref.to_int() == 0 { pcre2_match_context_create_8(gen) } else { null }
+
+	if ctx == null {
+		pcre2_code_free_8(code)
+		pcre2_general_context_free_8(gen)
+		if backref.to_int() != 0 {
+			return error(
+				Error(
+					"invalid data: back-references and subroutine calls are not supported at column 1",
+					kind: "EBADMSG",
+				)
+			)
+		}
+
+		return error(Error("invalid data: out of memory at column 1", kind: "EBADMSG"))
+	}
+
+	void pcre2_set_match_limit_8(ctx, c_u32(PCRE2_MATCH_LIMIT))
+	void pcre2_set_depth_limit_8(ctx, c_u32(PCRE2_DEPTH_LIMIT))
+	void pcre2_set_heap_limit_8(ctx, c_u32(PCRE2_HEAP_LIMIT))
+	return ok(msstd_re_wrap(gen, code, ctx, captures.to_int() + 1))
 }
 
 export fn re_compile(pattern String) Regex! {
@@ -503,17 +775,13 @@ export fn re_compile(pattern String) Regex! {
 		)
 	}
 
-	res := msstd_regex_compile(pattern)
-	if res.is_error() { return invalid_pattern(pat, res.err().message) }
-
-	return res
+	return compile_pcre2(pat)
 }
 
 // ---- matching, captures, spans, split, replace ----
 
 export fn re_matches(re Regex, text String) Bool {
-	raw := text.view_bytes()
-	return ms_re_has_match(re, bytes_ptr(raw), raw.length()).to_int() == 1
+	return ms_re_has_match(re, text.view_bytes()).to_int() == 1
 }
 
 export fn re_find_span(re Regex, text String) List[Int]? {
@@ -526,16 +794,7 @@ export fn re_find_span(re Regex, text String) List[Int]? {
 	var prev_end = -1
 	var s = 0
 	var e = 0
-	rc := ms_re_step(
-		re,
-		data,
-		bytes_ptr(raw),
-		raw.length(),
-		pointer_to(pos),
-		pointer_to(prev_end),
-		pointer_to(s),
-		pointer_to(e),
-	)
+	rc := ms_re_step(re, data, raw, pos, prev_end, s, e)
 	if rc == 1 { return [s, e] }
 
 	return null
@@ -549,7 +808,7 @@ export fn re_find_all(re Regex, text String, max_matches Int?) List[String]! {
 	len := raw.length()
 
 	if limit == 0 {
-		if ms_re_has_match(re, bytes_ptr(raw), len) != 0 { return limit_exceeded() }
+		if ms_re_has_match(re, raw) != 0 { return limit_exceeded() }
 		return ok([])
 	}
 
@@ -564,16 +823,7 @@ export fn re_find_all(re Regex, text String, max_matches Int?) List[String]! {
 	var e = 0
 
 	while true {
-		rc := ms_re_step(
-			re,
-			data,
-			bytes_ptr(raw),
-			len,
-			pointer_to(pos),
-			pointer_to(prev_end),
-			pointer_to(s),
-			pointer_to(e),
-		)
+		rc := ms_re_step(re, data, raw, pos, prev_end, s, e)
 		if rc == 0 { break }
 		if rc < 0 { return engine_error(rc) }
 		if out.length() == limit { return limit_exceeded() }
@@ -592,7 +842,7 @@ export fn re_find_all_spans(re Regex, text String, max_matches Int?) List[Int]! 
 	len := raw.length()
 
 	if limit == 0 {
-		if ms_re_has_match(re, bytes_ptr(raw), len) != 0 { return limit_exceeded() }
+		if ms_re_has_match(re, raw) != 0 { return limit_exceeded() }
 		return ok([])
 	}
 
@@ -608,16 +858,7 @@ export fn re_find_all_spans(re Regex, text String, max_matches Int?) List[Int]! 
 	var matches = 0
 
 	while true {
-		rc := ms_re_step(
-			re,
-			data,
-			bytes_ptr(raw),
-			len,
-			pointer_to(pos),
-			pointer_to(prev_end),
-			pointer_to(s),
-			pointer_to(e),
-		)
+		rc := ms_re_step(re, data, raw, pos, prev_end, s, e)
 		if rc == 0 { break }
 		if rc < 0 { return engine_error(rc) }
 		if matches == limit { return limit_exceeded() }
@@ -652,16 +893,7 @@ export fn re_split(re Regex, text String, max_pieces Int?) List[String]! {
 	var piece_start = 0
 
 	while true {
-		rc := ms_re_step(
-			re,
-			data,
-			bytes_ptr(raw),
-			len,
-			pointer_to(pos),
-			pointer_to(prev_end),
-			pointer_to(s),
-			pointer_to(e),
-		)
+		rc := ms_re_step(re, data, raw, pos, prev_end, s, e)
 		if rc == 0 { break }
 		if rc < 0 { return engine_error(rc) }
 		if out.length() == match_limit { return limit_exceeded() }
@@ -684,21 +916,12 @@ export fn re_captures(re Regex, text String) List[String] {
 	var prev_end = -1
 	var s = 0
 	var e = 0
-	rc := ms_re_step(
-		re,
-		data,
-		bytes_ptr(raw),
-		raw.length(),
-		pointer_to(pos),
-		pointer_to(prev_end),
-		pointer_to(s),
-		pointer_to(e),
-	)
+	rc := ms_re_step(re, data, raw, pos, prev_end, s, e)
 	if rc != 1 { return [] }
 
 	pair_count := ms_re_slots(re)
 	var slots = [0].repeated(pair_count * 2)
-	ms_re_copy_slots(re, data, list_ptr(slots))
+	ms_re_copy_slots(re, data, slots)
 
 	var out = List[String](reserve: pair_count)
 
@@ -719,7 +942,7 @@ export fn re_captures_all(re Regex, text String, max_matches Int?) List[List[Str
 	len := raw.length()
 
 	if limit == 0 {
-		if ms_re_has_match(re, bytes_ptr(raw), len) != 0 { return limit_exceeded() }
+		if ms_re_has_match(re, raw) != 0 { return limit_exceeded() }
 		return ok([])
 	}
 
@@ -736,21 +959,12 @@ export fn re_captures_all(re Regex, text String, max_matches Int?) List[List[Str
 	var e = 0
 
 	while true {
-		rc := ms_re_step(
-			re,
-			data,
-			bytes_ptr(raw),
-			len,
-			pointer_to(pos),
-			pointer_to(prev_end),
-			pointer_to(s),
-			pointer_to(e),
-		)
+		rc := ms_re_step(re, data, raw, pos, prev_end, s, e)
 		if rc == 0 { break }
 		if rc < 0 { return engine_error(rc) }
 		if out.length() == limit { return limit_exceeded() }
 
-		ms_re_copy_slots(re, data, list_ptr(slots))
+		ms_re_copy_slots(re, data, slots)
 
 		var row = List[String](reserve: pair_count)
 
@@ -776,21 +990,12 @@ export fn re_named_capture_pairs(re Regex, text String) List[String] {
 	var prev_end = -1
 	var s = 0
 	var e = 0
-	rc := ms_re_step(
-		re,
-		data,
-		bytes_ptr(raw),
-		raw.length(),
-		pointer_to(pos),
-		pointer_to(prev_end),
-		pointer_to(s),
-		pointer_to(e),
-	)
+	rc := ms_re_step(re, data, raw, pos, prev_end, s, e)
 	if rc != 1 { return [] }
 
 	pair_count := ms_re_slots(re)
 	var slots = [0].repeated(pair_count * 2)
-	ms_re_copy_slots(re, data, list_ptr(slots))
+	ms_re_copy_slots(re, data, slots)
 
 	var out List[String] = []
 
@@ -818,7 +1023,7 @@ export fn re_capture_spans(re Regex, text String, max_captures Int?) List[Int]! 
 	len := raw.length()
 
 	if pair_count > limit {
-		if ms_re_has_match(re, bytes_ptr(raw), len) != 0 { return limit_exceeded() }
+		if ms_re_has_match(re, raw) != 0 { return limit_exceeded() }
 		return ok([])
 	}
 
@@ -830,21 +1035,12 @@ export fn re_capture_spans(re Regex, text String, max_captures Int?) List[Int]! 
 	var prev_end = -1
 	var s = 0
 	var e = 0
-	rc := ms_re_step(
-		re,
-		data,
-		bytes_ptr(raw),
-		len,
-		pointer_to(pos),
-		pointer_to(prev_end),
-		pointer_to(s),
-		pointer_to(e),
-	)
+	rc := ms_re_step(re, data, raw, pos, prev_end, s, e)
 	if rc == 0 { return ok([]) }
 	if rc < 0 { return engine_error(rc) }
 
 	var slots = [0].repeated(pair_count * 2)
-	ms_re_copy_slots(re, data, list_ptr(slots))
+	ms_re_copy_slots(re, data, slots)
 
 	var out = List[Int](reserve: 1 + pair_count * 2)
 	out.append(pair_count)
@@ -867,7 +1063,7 @@ export fn re_capture_all_spans(
 	len := raw.length()
 
 	if m_limit == 0 or pair_count > c_limit {
-		if ms_re_has_match(re, bytes_ptr(raw), len) != 0 { return limit_exceeded() }
+		if ms_re_has_match(re, raw) != 0 { return limit_exceeded() }
 		return ok([])
 	}
 
@@ -885,21 +1081,12 @@ export fn re_capture_all_spans(
 	var e = 0
 
 	while true {
-		rc := ms_re_step(
-			re,
-			data,
-			bytes_ptr(raw),
-			len,
-			pointer_to(pos),
-			pointer_to(prev_end),
-			pointer_to(s),
-			pointer_to(e),
-		)
+		rc := ms_re_step(re, data, raw, pos, prev_end, s, e)
 		if rc == 0 { break }
 		if rc < 0 { return engine_error(rc) }
 		if matches == m_limit or pair_count > c_limit - used { return limit_exceeded() }
 
-		ms_re_copy_slots(re, data, list_ptr(slots))
+		ms_re_copy_slots(re, data, slots)
 		if out.is_empty() {
 			out.append(pair_count)
 		}
@@ -1073,16 +1260,7 @@ export fn re_replace(re Regex, text, with String, expand Bool, max_bytes Int?) S
 	var names List[String] = []
 
 	while true {
-		rc := ms_re_step(
-			re,
-			data,
-			bytes_ptr(raw),
-			len,
-			pointer_to(pos),
-			pointer_to(prev_end),
-			pointer_to(s),
-			pointer_to(e),
-		)
+		rc := ms_re_step(re, data, raw, pos, prev_end, s, e)
 		if rc == 0 { break }
 		if rc < 0 { return engine_error(rc) }
 
@@ -1106,7 +1284,7 @@ export fn re_replace(re Regex, text, with String, expand Bool, max_bytes Int?) S
 		}
 
 		if use_template {
-			ms_re_copy_slots(re, data, list_ptr(slots))
+			ms_re_copy_slots(re, data, slots)
 			if not expand_template(out, limit, raw, repl, slots, group_count, names) {
 				return limit_exceeded()
 			}

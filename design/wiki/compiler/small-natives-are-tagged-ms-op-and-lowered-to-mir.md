@@ -7,7 +7,7 @@ Verified: the runtime is a prebuilt archive linked without LTO, so a call to a o
 How it works:
 - Add the native to `native_ops` in `src/compiler/lower/lower_intrinsics.c` (`{"msrt_float32_abs", "fabs"}`, read by `fn_native_op`). The operation names are the keys of `fn_inline_scalar_op` in `src/compiler/lower/lower_native.c`.
 - `native_on` (`x.abs()`, bodiless standard operations) and `fn_extern_call` (`extern fn`, such as `math.sqrt`) both ask for the listed operation before they call. An operation emits MIR (`fabs`, `inarrow.opt`, `icmp`, `i2f`, `list.len`) and returns false, emitting nothing, when the operand types are not what it expects; the native is then called, so the C function must stay while the table lists it.
-- Keep an `ms-sig:` line only when the native needs it for something else: out-parameters (range conversions), descriptors, a domain for failures, or passing a list or string by address (`list_length`). A pure scalar native has just its `native_ops` entry.
+- Every native is an ordinary C-ABI `extern fn` declaration; there is no signature table. Descriptors, out slots and shape tables follow the declared parameters. A pure scalar native has just its `native_ops` entry.
 - Faults keep their text and location: `Int.abs` of the lowest value is `ineg.chk` (integer overflow), a sized `abs` is `narrow.chk` (out of range).
 
 Apply when: adding a small runtime native, or seeing a tiny `msrt_` call in a hot loop's MIR (`ms build --emit mir file.ms`).

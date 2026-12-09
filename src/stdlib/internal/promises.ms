@@ -137,29 +137,30 @@ export extern fn msrt_pipe_close_writer(pipe Int) Void
 
 export extern fn msrt_pipe_close_reader(pipe Int) Void
 
-// The native stream table: descriptor-backed byte
-// streams. Flags of msrt_streams_open: 1 reads, 2 writes, 4 closing the stream closes
-// the descriptor.
-export extern fn msrt_streams_open(fd, flags Int) Int
+// Raw descriptor wait + step primitives backing DescriptorSource and DescriptorSink in
+// @std/io/io.ms.
+export extern fn msrt_fd_wait(fd, events Int) Int
 
-// A promise for the next chunk (take it with msrt_promise_take[Bytes]); no value at the
-// end or after a failure.
-export extern fn msrt_streams_read(stream Int) Int
+export extern fn msrt_fd_prep(fd, flags Int, var file_left Int) Int
 
-// Queues bytes; 0 admitted, 1 closed or not writable. Check msrt_streams_error for
-// terminal write failures. Never waits.
-export extern fn msrt_streams_write(stream Int, data Bytes) Int
+export extern fn msrt_fd_read_step(
+	fd,
+	cap Int,
+	check_ready Bool,
+	var out Bytes,
+	var err String,
+) Int
 
-// A promise that finishes when the write buffer has drained.
-export extern fn msrt_streams_flush(stream Int) Int
+export extern fn msrt_fd_write_step(
+	fd Int,
+	hold data Bytes,
+	start Int,
+	var err String,
+) Int
 
-export extern fn msrt_streams_buffered(stream Int) Int
+export extern fn msrt_fd_close(fd Int) Void
 
-// The last read failure or the terminal write failure (retained until close), or an
-// empty string.
-export extern fn msrt_streams_error(stream Int) String
-
-export extern fn msrt_streams_close(stream Int) Void
+export extern fn msrt_task_reads_whole() Bool
 
 // A new promise whose work runs in the first task that waits on it, called with the
 // promise's id.

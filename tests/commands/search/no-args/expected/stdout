@@ -1,7 +1,7 @@
 Standard modules (prelude needs no import).
 `ms search <module>` lists one, `ms search <module>.<Name>` shows a declaration, `ms search <words>` searches.
 
-prelude      Bool, Clonable, Comparable +27
+prelude      Bool, Callable, Clonable +28
 bytes        Bytes, BytesBuilder +2
 c            CChar, CErrno, CFn, CInt +26
 dl           Library, open_library +1
@@ -19,7 +19,7 @@ queue        HeapEntry, PriorityQueue +1
 sorted       SortedEntry, SortedItem +3
 promise      Cancel, Placement, Promise +12
 resilience   CircuitBreaker +7
-core         Clonable, Closeable +29
+core         Callable, Clonable +31
 blake2       blake2b, blake2s
 chacha20poly1305 chacha20 +3
 crypto       Curve, HashAlgorithm +30

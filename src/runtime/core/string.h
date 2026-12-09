@@ -43,8 +43,6 @@ static inline void msrt_string_mark_ascii(MsString *string) {
 
 static inline MsSpan msrt_text(const MsString *string) { return ms_string_span(string); }
 
-/* ms-sig: msrt_string_clone(s: *const StrVal, out: *mut StrVal) @op=clone
- */
 void msrt_string_clone(const MsString *s, MsString *out);
 void msrt_string_free(const MsString *s);
 void msrt_string_concat(const MsString *a, const MsString *b, MsString *out);
@@ -78,31 +76,36 @@ void msrt_string_chars(const MsString *s, MsList *out);
 void msrt_string_lines(const MsString *s, MsList *out);
 void msrt_string_fields(const MsString *s, MsList *out);
 void msrt_string_to_bytes(const MsString *s, MsList *out);
-/* ms-sig: msrt_string_into_bytes(s: *mut StrVal, out: *mut VecVal) @end */
 void msrt_string_into_bytes(MsString *s, MsList *out);
 void msrt_string_view_bytes(const MsString *s, MsList *out);
-/* ms-sig: msrt_string_scalar_at(s: *const StrVal, offset: i64, has_default: HasRaw, default: i64) -> i64
- * @inline=scalar_at */
 int64_t msrt_string_scalar_at(const MsString *s, int64_t offset, uint8_t has_default, int64_t fallback);
 
 void msrt_string_upper(const MsString *s, MsString *out);
 void msrt_string_lower(const MsString *s, MsString *out);
-/* ms-sig: msrt_string_upper_take(s: *mut StrVal, out: *mut StrVal) @end */
 void msrt_string_upper_take(MsString *s, MsString *out);
-/* ms-sig: msrt_string_lower_take(s: *mut StrVal, out: *mut StrVal) @end */
 void msrt_string_lower_take(MsString *s, MsString *out);
 void msrt_string_quote(const MsString *s, MsString *out);
 
 void msrt_string_split(const MsString *s, const MsString *sep, MsList *out);
-/* ms-sig: msrt_string_split_view_into(s: *const StrVal, sep: *const StrVal, buf: *mut FrameBuf<StrVal, 8>,
- * out: *mut VecVal) @borrows @end */
 void msrt_string_split_view_into(const MsString *s, const MsString *sep, MsString *buffer, MsList *out);
-/* ms-sig: msrt_string_split_first(s: *const StrVal, sep: *const StrVal, out: *mut StrVal) @borrows */
 void msrt_string_split_first(const MsString *s, const MsString *sep, MsString *out);
 void msrt_string_split_at(const MsString *s, const MsString *sep, int64_t at, MsString *out);
 void msrt_string_replace(const MsString *s, const MsString *old, const MsString *replacement, MsString *out);
-/* ms-sig: msrt_string_replace_take(s: *mut StrVal, old: *const StrVal, new: *const StrVal, out: *mut StrVal)
- * @end */
 void msrt_string_replace_take(MsString *s, const MsString *old, const MsString *replacement, MsString *out);
+
+uint8_t msrt_float_to_float32(double v, float *out);
+void msrt_float_to_precision(double v, int64_t digits, MsString *out);
+void msrt_float_to_exponential(double v, int64_t digits, MsString *out);
+void msrt_float_to_fixed(double v, int64_t digits, MsString *out);
+uint8_t msrt_numbers_parse_float(const MsString *text, double *out);
+uint8_t msrt_string_parse_int(const MsString *s, int64_t *out);
+uint8_t msrt_string_parse_float(const MsString *s, double *out);
+void msrt_int_to_string(int64_t v, MsString *out);
+void msrt_uint_to_string(int64_t v, MsString *out);
+uint8_t msrt_int_to_string_radix(int64_t v, int64_t radix, MsString *out);
+uint8_t msrt_uint_to_string_radix(int64_t v, int64_t radix, MsString *out);
+void msrt_float_to_string(double v, MsString *out);
+void msrt_float32_to_string(double v, MsString *out);
+void msrt_bool_to_string(uint8_t v, MsString *out);
 
 #endif

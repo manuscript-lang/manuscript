@@ -77,8 +77,7 @@ void ms_promise_io_done_unit(MsPromise id);
 void ms_promise_io_done(MsPromise id);
 void ms_promise_io_done_int(MsPromise id, int64_t value);
 void ms_promise_io_done_block(MsPromise id, void *block, const MsTypeDesc *desc, int64_t pipe) MS_NONNULL_ARGS(2, 3);
-MS_NODISCARD bool ms_promise_io_on_ready(MsPromise id, int fd, uint32_t events, int64_t timeout_ns,
-                                         MsPromiseRetry retry, uintptr_t state) MS_NONNULL_ARGS(5);
+MS_NODISCARD int64_t msrt_fd_wait(int64_t fd, int64_t events);
 void ms_promise_on_drop(MsPromise id, MsPromiseRetry cancel, uintptr_t state) MS_NONNULL_ARGS(2);
 void ms_promise_set_remote_wake(MsPromise id);
 void ms_promise_watch(MsPromise id, uint64_t token);
@@ -157,7 +156,6 @@ uint8_t msrt_promise_close(int64_t id);
 void msrt_promise_fault_report(int64_t id, MsString *out);
 void msrt_promise_limit(int64_t id, int64_t timeout_ns);
 void msrt_promise_on_cancel(int64_t id, int64_t cancel);
-/* ms-sig: msrt_promise_put(id: i64, value: *mut u8, d: ValueDesc, failed: i64) @end */
 void msrt_promise_put(int64_t id, uint8_t *value, const MsTypeDesc *d, int64_t failed);
 int64_t msrt_promise_run_watched(int64_t id, int64_t group, const MsList *ids, int64_t from);
 int64_t msrt_promise_sleep(int64_t ns);

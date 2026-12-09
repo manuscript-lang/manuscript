@@ -3,16 +3,17 @@
 #define MS_RUNTIME_CORE_LIST_H
 
 #include "abi/status.h"
+#include "base/bytes.h"
 #include "base/desc.h"
 #include "base/map.h"
 #include "base/safe.h"
+#include "base/string.h"
 
 /* Compares two elements: negative when `a` sorts first. `env` is the comparator closure. It is program code,
  * so it can fault or park; the sorts below are not leaf functions. */
 typedef int64_t (*MsCompareFn)(uint8_t *env, const uint8_t *a, const uint8_t *b);
 
-/* ms-sig: msrt_list_copy(v: *const VecVal, d: ElemDesc, out: *mut VecVal) @method=List.clone */
-void msrt_list_copy(const MsList *v, const MsTypeDesc *d, MsList *out);
+void msrt_list_clone(const MsList *v, const MsTypeDesc *d, MsList *out);
 void msrt_list_shadow(const MsList *v, const MsTypeDesc *d, MsList *out);
 void msrt_list_free_raw(MsList *v);
 void msrt_list_sort_commit(MsList *v, MsList *items, const MsTypeDesc *d);
@@ -28,8 +29,6 @@ void msrt_list_remove_take(MsList *v, const MsTypeDesc *d, int64_t index, MsList
 void msrt_list_swap(MsList *v, const MsTypeDesc *d, int64_t i, int64_t j);
 void msrt_list_remove(MsList *v, const MsTypeDesc *d, int64_t index);
 void msrt_list_splice(MsList *v, const MsTypeDesc *d, int64_t start, int64_t count, MsList *replacement);
-/* ms-sig: msrt_list_splice_take(v: *mut VecVal, d: ElemDesc, start: i64, count: i64, replacement: *mut VecVal,
- * out: *mut VecVal) @keeps @checks=msrt_list_splice_check */
 void msrt_list_splice_take(MsList *v, const MsTypeDesc *d, int64_t start, int64_t count, MsList *replacement,
                            MsList *taken);
 void msrt_list_drain(MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out);
@@ -42,8 +41,6 @@ void msrt_list_splice_check(int64_t length, int64_t start, int64_t count);
 
 uint8_t msrt_list_slice(const MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out,
                         MsString *err);
-/* ms-sig: msrt_list_slice_view(v: *const VecVal, d: ElemDesc, start: i64, end: i64, out: *mut VecVal, err:
- * ErrSlot) -> u8 @borrows @end */
 uint8_t msrt_list_slice_view(const MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out,
                              MsString *err);
 void msrt_list_distinct(const MsList *v, const MsTypeDesc *d, MsList *out);
@@ -55,9 +52,32 @@ void msrt_list_sorted_by_difference(const MsList *v, const MsTypeDesc *d, MsComp
                                     int64_t desc, MsList *out);
 
 void msrt_post_destructure(int64_t names, int64_t elements);
-
 void msrt_post_index(int64_t index, int64_t length);
 void msrt_post_list_index(int64_t operation, int64_t index, int64_t length);
 void msrt_post_collection_index(const char *operation, int64_t length, int64_t index);
+
+const uint8_t *msrt_bytes_data(const MsList *b);
+int64_t msrt_bytes_find(const MsList *b, const MsList *v);
+int64_t msrt_bytes_rfind(const MsList *b, const MsList *v);
+void msrt_bytes_copy(const MsList *b, MsList *out);
+uint8_t msrt_bytes_index_of_byte(const MsList *b, int64_t value, int64_t start, int64_t *out);
+void msrt_bytes_view(const MsList *b, int64_t start, int64_t end, MsList *out);
+void msrt_bytesbuilder_view(const MsList *b, int64_t start, int64_t end, MsList *out);
+void msrt_bytes_concat(const MsList *a, const MsList *b, MsList *out);
+void msrt_bytes_concat_grow(MsList *a, const MsList *b, MsList *out);
+void msrt_bytes_from_ints(const MsList *values, MsList *out);
+void msrt_bytesbuilder_append(MsList *b, uint8_t value);
+void msrt_bytesbuilder_append_bytes(MsList *b, const MsList *values);
+void msrt_bytes_builder_with_capacity(int64_t capacity, MsList *out);
+uint8_t msrt_bytes_read_word(const MsList *b, int64_t at, int64_t width, uint8_t little, int64_t *out);
+uint8_t msrt_bytes_decode_utf8(const MsList *b, MsString *out);
+uint8_t msrt_bytes_decode_utf8_take(MsList *b, MsString *out);
+uint8_t msrt_bytesbuilder_drain_string(MsList *b, MsString *out);
+void msrt_bytesbuilder_build(MsList *b, MsList *out);
+void msrt_bytesbuilder_drain(MsList *b, MsList *out);
+void msrt_bytesbuilder_clear(MsList *b);
+void msrt_bytesbuilder_reserve(MsList *b, int64_t extra);
+void msrt_bytesbuilder_set(MsList *b, int64_t index, int64_t value);
+void msrt_bytes_from_ptr(const uint8_t *src, int64_t len, MsList *out);
 
 #endif

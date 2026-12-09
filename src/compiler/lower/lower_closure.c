@@ -586,7 +586,7 @@ MirValue fn_bound_method(LowerFn *fn, const MsExpr *expr, const MsRef *ref, cons
   if (data->kind == MK_FN && (ref->kind == MS_REF_NATIVE || ref->kind == MS_REF_METHOD) && !fn_callee_target(fn, &call, &target)) {
     const MsTy owner = fn_node_checked(fn, left->id);
     const MsSpan op = ms_names_span(cx->program->names, expr->u.member.name);
-    const bool changes = fn_native_changes_receiver(fn, owner, op, data->elem);
+    const bool changes = fn_native_changes_receiver(fn, owner, op);
     MirValue recv = MIR_NONE; MirTy sty = MIR_VOID;
     if (changes) {
       const MsRef *p = fn_name_fact(fn, left);

@@ -245,6 +245,7 @@ bool ms_check_implements(MsCheckProgram *program, MsTy receiver, MsTy contract) 
     for (size_t i = 0; i < rec->bounds.len; i++) if (rec->bounds.ptr[i] == contract) return true;
     return false;
   }
+  if (b == MS_BUILTIN_Callable) return ms_ty_kind(types, receiver) == MS_TY_FUNCTION;
   const MsBuiltin rb = ms_ty_builtin(types, receiver);
   if (b == MS_BUILTIN_Comparable && (ms_builtin_is_int(rb) || ms_builtin_is_float(rb) || rb == MS_BUILTIN_String ||
                                        rb == MS_BUILTIN_Decimal || rb == MS_BUILTIN_BigInt || rb == MS_BUILTIN_Timestamp)) return true;
@@ -409,6 +410,8 @@ void ms_check_unsatisfied_message(MsCheckProgram *program, MsTy ty, MsTy bound, 
     ms_check_appendf(program, out, "%Scollections have no Hashable implementation, so use a type as the key or join the elements into a String", lead);
   } else if (ms_ty_is(types, bound, MS_BUILTIN_Hashable) && ms_check_closeable(program, ty)) {
     ms_check_appendf(program, out, "%Sit is or holds a Closeable resource, which is closed once by its owner and cannot be a set element or map key; key on a plain value such as an Int id instead", lead);
+  } else if (ms_ty_is(types, bound, MS_BUILTIN_Callable)) {
+    ms_check_appendf(program, out, "%Swrite a function type, such as fn(Int) Int", lead);
   } else if (ms_ty_is(types, bound, MS_BUILTIN_Clonable) && !variable) {
     ms_check_appendf(program, out, "%Sit is or holds %s, so it cannot be cloned; move it, or use it in place", lead,
                      ms_check_closeable(program, ty) ? "a Closeable resource, which has one owner and closes once"

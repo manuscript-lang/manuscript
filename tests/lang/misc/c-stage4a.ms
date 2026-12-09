@@ -33,7 +33,7 @@ extern packed type PackedHdr {
 
 extern union IntOrBytes {
 	u UInt32
-	b[4]UInt8
+	b Array[UInt8, 4]
 }
 
 test "extern fn from link symbol" {

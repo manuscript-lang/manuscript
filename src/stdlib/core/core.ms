@@ -227,6 +227,15 @@ export extern fn msrt_list_splice[T](
 // not.
 extern fn msrt_list_splice_check(length, start, count Int) Void
 
+// Removes `count` elements of `list` from `start`, puts those of `replacement` in their
+// place and returns the removed ones in a list, for the caller to close.
+export extern fn msrt_list_splice_take[T](
+	var list List[T],
+	start,
+	count Int,
+	move replacement List[T],
+) List[T]
+
 // Removes the element of `list` at `index` and returns it in a list of one, for the
 // caller to close.
 export extern fn msrt_list_remove_take[T](var list List[T], index Int) List[T]
@@ -457,6 +466,11 @@ export interface Clonable {
 	fn clone() Self
 }
 
+// A function type. There is nothing to implement: `fn(Int) Int` is Callable, `Int` is
+// not. The bound `F Callable` restricts a type parameter to function types, as
+// `CFn[F Callable]` does.
+export interface Callable { ... }
+
 /*
 A type whose values are plain data: no resource, function, interface value or runtime handle
 anywhere inside. Bytes cross a boundary only as data, so `json.parse`, `json.stringify` and the
@@ -657,6 +671,29 @@ extern fn msrt_string_contains(hold a, v String) Bool
 
 // How many times `v` occurs in `a`, without overlap.
 extern fn msrt_string_count(hold a, v String) Int
+
+// The elements of `list` from `start` up to `end`, borrowed from it; a bad range is an
+// error.
+extern fn msrt_list_slice_view[T](hold list List[T], start, end Int) &List[T]!
+
+// An independent copy of `list`.
+extern fn msrt_list_clone[T](hold list List[T]) List[T]
+
+// The scalar at byte `offset`, or `default` when it is not the start of one; without a
+// default, a bad offset faults. Lowering reads an ASCII byte in line and calls this for
+// the rest.
+extern fn msrt_string_scalar_at(hold s String, offset Int, default Int?) Int
+
+// The UTF-8 bytes of `s`, taking its buffer when it is a heap string.
+extern fn msrt_string_into_bytes(move s String) Bytes
+
+// The `_take` twins of `upper`, `lower` and `replace`: a receiver that dies at the call
+// gives them its storage.
+extern fn msrt_string_upper_take(move s String) String
+
+extern fn msrt_string_lower_take(move s String) String
+
+extern fn msrt_string_replace_take(move s String, hold old, replacement String) String
 
 // `s` without leading and trailing white space, borrowed from `s`.
 extern fn msrt_string_trim(hold s String) &String

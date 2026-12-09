@@ -105,7 +105,7 @@ test "fields are changed in C memory" {
 
 A pointer can dangle, so who owns the memory decides the rule. Memory Manuscript allocates is a `CMemory`: `memory[i].f` needs `memory` alive, which the checker proves, so it needs no `ffi`. Memory C owns is reached by a `Ptr`, and only C knows when it frees it: every `p.f`, `read`, and `write` needs the `ffi` effect, and reading or writing through a dangling pointer is undefined, as in C. Manuscript never makes a dangling pointer itself: the pointers it creates live for one `extern fn` call, and a field access hands out a copy of the field, never a view into C memory.
 
-An `extern type` with fields is a C struct: its fields are laid out as C lays them out, in declaration order, and it passes to and from C by value, as the platform's C calling convention says, up to 16 bytes; a bigger one goes through a `Ptr`. Its fields are sized numbers, `Int`, `Float`, `Bool`, `Ptr?`/`ConstPtr?`, and other C structs. C's `div` returns its `div_t` by value:
+An `extern type` with fields is a C struct: its fields are laid out as C lays them out, in declaration order, and it passes to and from C by value, as the platform's C calling convention says, up to 16 bytes; a bigger one goes through a `Ptr`. Its fields are sized numbers, `Int`, `Float`, `Bool`, `Ptr?`/`ConstPtr?`, and other C structs. A C inline array field is written `Array[T, N]`, like `sun_path Array[CChar, 108]`; it is allowed only in `extern type` fields, and a nested array reads outward in as `Array[Array[Int16, 3], 2]` (two rows of three). C's `div` returns its `div_t` by value:
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript

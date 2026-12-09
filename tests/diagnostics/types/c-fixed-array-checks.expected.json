@@ -9,7 +9,7 @@
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "fixed-size array [N]T is only allowed in extern type fields; use List[T] or CMemory[T]",
+        "message": "fixed-size Array[T, N] is only allowed in extern type fields; use List[T] or CMemory[T]",
         "position": {
           "file": "c-fixed-array-checks.ms",
           "line": 6,
@@ -25,18 +25,18 @@
           "file": "c-fixed-array-checks.ms",
           "line": 10,
           "column": 11,
-          "offset": 152
+          "offset": 159
         }
       },
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "fixed-size array [N]T is only allowed in extern type fields; use List[T] or CMemory[T]",
+        "message": "fixed-size Array[T, N] is only allowed in extern type fields; use List[T] or CMemory[T]",
         "position": {
           "file": "c-fixed-array-checks.ms",
           "line": 25,
           "column": 16,
-          "offset": 310
+          "offset": 345
         }
       },
       {
@@ -47,7 +47,7 @@
           "file": "c-fixed-array-checks.ms",
           "line": 14,
           "column": 5,
-          "offset": 193
+          "offset": 207
         }
       },
       {
@@ -58,25 +58,25 @@
           "file": "c-fixed-array-checks.ms",
           "line": 18,
           "column": 5,
-          "offset": 238
+          "offset": 259
         }
       },
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "fixed-size array [4]Int32 expects 4 elements, found 2",
+        "message": "fixed-size array Array[Int32, 4] expects 4 elements, found 2",
         "position": {
           "file": "c-fixed-array-checks.ms",
           "line": 30,
           "column": 23,
-          "offset": 375
+          "offset": 417
         }
       }
     ],
     "text": {
       "exit_code": 1,
       "stdout": "",
-      "stderr": "<DIR>/c-fixed-array-checks.ms:6:9: type: fixed-size array [N]T is only allowed in extern type fields; use List[T] or CMemory[T]\n   |\n 6 |     bad [4]Int32\n   |         ^\n<DIR>/c-fixed-array-checks.ms:10:11: type: fixed-size array length must be positive\n    |\n 10 |     empty [0]UInt8\n    |           ^\n<DIR>/c-fixed-array-checks.ms:25:16: type: fixed-size array [N]T is only allowed in extern type fields; use List[T] or CMemory[T]\n    |\n 25 | fn bad_param(x [4]Int32) Void {\n    |                ^\n<DIR>/c-fixed-array-checks.ms:14:5: type: field ptrs of C struct NonNullPtrArr has non-null pointer type Ptr[Int32]; zero-initialized C structs hold null, so write Ptr[Int32]?\n    |\n 14 |     ptrs [2]Ptr[Int32]\n    |     ^\n<DIR>/c-fixed-array-checks.ms:18:5: type: field names of C struct NonCArr has type String, which C cannot hold; a C struct's fields are sized numbers, Int, Float, Bool, Ptr and other C structs (extern types with fields)\n    |\n 18 |     names [2]String\n    |     ^\n<DIR>/c-fixed-array-checks.ms:30:23: type: fixed-size array [4]Int32 expects 4 elements, found 2\n    |\n 30 |     _s := Small(vals: [1, 2])\n    |                       ^\n6 errors; fix them and re-run\n"
+      "stderr": "<DIR>/c-fixed-array-checks.ms:6:9: type: fixed-size Array[T, N] is only allowed in extern type fields; use List[T] or CMemory[T]\n   |\n 6 |     bad Array[Int32, 4]\n   |         ^\n<DIR>/c-fixed-array-checks.ms:10:11: type: fixed-size array length must be positive\n    |\n 10 |     empty Array[UInt8, 0]\n    |           ^\n<DIR>/c-fixed-array-checks.ms:25:16: type: fixed-size Array[T, N] is only allowed in extern type fields; use List[T] or CMemory[T]\n    |\n 25 | fn bad_param(x Array[Int32, 4]) Void {\n    |                ^\n<DIR>/c-fixed-array-checks.ms:14:5: type: field ptrs of C struct NonNullPtrArr has non-null pointer type Ptr[Int32]; zero-initialized C structs hold null, so write Ptr[Int32]?\n    |\n 14 |     ptrs Array[Ptr[Int32], 2]\n    |     ^\n<DIR>/c-fixed-array-checks.ms:18:5: type: field names of C struct NonCArr has type String, which C cannot hold; a C struct's fields are sized numbers, Int, Float, Bool, Ptr and other C structs (extern types with fields)\n    |\n 18 |     names Array[String, 2]\n    |     ^\n<DIR>/c-fixed-array-checks.ms:30:23: type: fixed-size array Array[Int32, 4] expects 4 elements, found 2\n    |\n 30 |     _s := Small(vals: [1, 2])\n    |                       ^\n6 errors; fix them and re-run\n"
     }
   }
 }

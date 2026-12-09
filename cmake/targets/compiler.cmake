@@ -7,25 +7,10 @@ ms_library(ms_mir compiler/mir
     mir_symbols.c mir_cgu.c
   LINK ms_base)
 
-# The runtime natives' parameter lists, generated from the ms-sig comments of src/runtime. The table is read by
-# lowering and by the ownership pass (which natives borrow their result).
-set(native_sigs ${MS_GEN}/native_sigs.c)
-file(GLOB_RECURSE runtime_headers CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/runtime/*.h)
-add_custom_command(
-  OUTPUT ${native_sigs}
-  COMMAND ${CMAKE_COMMAND} -DSRC_DIR=${CMAKE_SOURCE_DIR}/src/runtime -DOUTPUT=${native_sigs}
-          -P ${CMAKE_SOURCE_DIR}/cmake/EmbedNativeSigs.cmake
-  DEPENDS ${runtime_headers} ${CMAKE_SOURCE_DIR}/cmake/EmbedNativeSigs.cmake
-  COMMENT "Generating native signatures")
-ms_library(ms_native_sigs compiler/natives
-  SOURCES
-    native_sig.c ${native_sigs}
-  LINK ms_base)
-
 ms_library(ms_syntax compiler/syntax
   SOURCES
-    diag.c format.c format_layout.c format_passes.c lex.c lex_scan.c parse.c parse_decl.c parse_expr.c
-    parse_primary.c parse_stmt.c parse_type.c partial.c token.c walk.c
+    format.c format_layout.c format_passes.c lex.c lex_scan.c parse.c parse_decl.c parse_expr.c parse_stmt.c
+    parse_type.c partial.c syntax.c
   LINK ms_base)
 
 # The bundled standard library is generated from src/stdlib/ at build time.
@@ -47,7 +32,7 @@ add_custom_command(
   COMMENT "Indexing bundled function bodies")
 ms_library(ms_project compiler/project
   SOURCES
-    load.c lock.c manifest.c project.c solve.c toml.c ${std_embedded} ${std_bodies}
+    load.c manifest.c project.c solve.c ${std_embedded} ${std_bodies}
   LINK ms_syntax ms_base)
 
 ms_library(ms_llvm compiler/llvm
@@ -91,7 +76,7 @@ ms_library(ms_check compiler/check
 ms_library(ms_own compiler/own
   SOURCES
     borrows.c live.c look_stores.c moves.c own.c own_cache.c result_borrows.c uses.c
-  LINK ms_base ms_syntax ms_project ms_check ms_native_sigs)
+  LINK ms_base ms_syntax ms_project ms_check)
 
 ms_library(ms_opt compiler/opt
   SOURCES
@@ -113,4 +98,4 @@ ms_library(ms_lower compiler/lower
     lower_intrinsics.c lower_extern.c lower_for.c lower_close.c
     lower_list.c lower_closure.c
     lower_file.c
-  LINK ms_base ms_syntax ms_check ms_own ms_mir ms_native_sigs)
+  LINK ms_base ms_syntax ms_check ms_own ms_mir)

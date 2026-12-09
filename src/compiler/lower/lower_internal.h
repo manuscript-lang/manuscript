@@ -193,6 +193,8 @@ typedef struct LowerFn {
   uint32_t native_moves, update_thunk, bind_scope, nloops, loops_cap, nc_writebacks;
   bool keeps_scoped, default_has_self, has_last_receiver, read_moves, failed, returns_view, returns_borrow;
   bool decl_void, terminated, leaving, temps, temps_keep;
+  LowerTaken held[LOWER_MAX_ARGS]; /* operands of a native call taken out of their slots while its receiver is read: every exit gives them back */
+  uint32_t nheld;
 } LowerFn;
 
 #define lower_fail(cx, ...) (ms_strbuild_append_text((cx)->error, "internal compiler error: "), lower_user_fail(cx, __VA_ARGS__))
@@ -330,12 +332,10 @@ bool fn_call_never(const LowerFn *fn, const MsExpr *expr);
 MirValue fn_runtime_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret);
 MirValue fn_empty_map(LowerFn *fn, MirTy ty);
 MirRole fn_native_role(const MirModule *module, MsSpan name, MirTy first);
-struct MsNativeSig;
-bool fn_native_takes_dying(const struct MsNativeSig *sig);
 uint32_t fn_runtime_extern(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret);
 bool fn_native_on(LowerFn *fn, const MsExpr *place, MsTy owner, MsSpan operation, uint32_t argc, const MirValue *args, MirTy ret, MirValue *out);
 bool fn_native_through(LowerFn *fn, MirValue slot, MsTy owner, MsSpan operation, uint32_t argc, const MirValue *args, MirTy ret, MirValue *out);
-bool fn_native_changes_receiver(LowerFn *fn, MsTy owner, MsSpan operation, MirTy ret);
+bool fn_native_changes_receiver(LowerFn *fn, MsTy owner, MsSpan operation);
 bool lists_in_place(LowerFn *fn, const MsExpr *expr);
 MirValue fn_operand_slot(LowerFn *fn, const MsExpr *expr, bool lookup);
 bool fn_mutable_place_address(LowerFn *fn, const MsExpr *place, bool include_closing_local, bool include_element_field, MirValue *addr);
@@ -354,13 +354,12 @@ void fn_note_value_type(LowerFn *fn, const MirValue *args, uint32_t nargs);
 MirValue fn_spill_operand(LowerFn *fn, MirValue value, bool moved);
 uint32_t fn_closure_thunk(LowerFn *fn, MirTy closure, bool replaces);
 const char *fn_native_op(MsSpan name);
+bool fn_shape_native(MsSpan name);
 const char *fn_native_repr(MsSpan type);
 /* `type_arg` is the first type argument: a result of that type is `T?` of a nullable `T`, which the native writes whole. */
 bool fn_declared_generic_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t argc, MirTy ret, MirTy type_arg,
                               MirValue *out);
 void fn_native_returns_view(LowerFn *fn, MsTy owner, MsSpan operation, bool view);
-bool fn_signature_arguments(LowerFn *fn, const struct MsNativeSig *sig, const MirValue *args, uint32_t nargs, MirTy ret, MirValue *out, uint32_t *count);
-MirValue fn_scalar_result_slot(LowerFn *fn, const struct MsNativeSig *sig, MirTy ret);
 bool fn_list_group_by(LowerFn *fn, const MirValue *args, MirTy ret, MirValue *out);
 bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out);
 MirValue fn_optional_from_status(LowerFn *fn, MsName name, MirValue *wanted, uint32_t count, MirTy ret, MirValue slot);
@@ -369,6 +368,7 @@ MirValue fn_optional_from_status(LowerFn *fn, MsName name, MirValue *wanted, uin
 typedef struct StatusGeneric {
   MirTy type_arg;
   uint32_t by_address;
+  bool lists; /* the extern is generic over a list's element: the first list operand is followed by its element descriptor */
 } StatusGeneric;
 bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *args, uint32_t nargs, MirTy ret,
                     const StatusGeneric *generic, MirValue *out);
