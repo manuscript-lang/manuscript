@@ -267,6 +267,12 @@ static void add_methods(Context *ctx, const MsDecl *decl, MsTy receiver) {
       ms_check_reportf(program, ctx->module, method->pos, MS_CHECK_TYPE,
                        "a method takes at most 16 type parameters, its receiver's included; group related ones into a record type");
     }
+    if (method->consuming && ms_span_is_text(ms_names_span(program->names, method->func.name), "close") && sig != MS_TY_NONE &&
+        !ms_check_close_shape(program, sig)) {
+      ms_check_reportf(program, ctx->module, method->pos, MS_CHECK_TYPE,
+                       "`fn move %T.close` must be `close() Void!`: only that shape is closed at scope end, so this one would never run; return `ok()` when release cannot fail",
+                       receiver);
+    }
     MsMethodEntry entry = {.name = method->func.name, .receiver = receiver, .ty = sig, .module = ctx->module, .source = method,
                            .shared = (uint32_t)ctx->open.len};
     ms_ty_list_reserve(&entry.variables, ctx->open.len + own.len);
