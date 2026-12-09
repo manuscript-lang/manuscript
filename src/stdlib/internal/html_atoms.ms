@@ -1,7 +1,10 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	LONG_IDS, LONG_KEYS, SHORT_IDS, SHORT_KEYS from "@std/internal/html_atoms_data.ms",
+	LONG_SLOT_IDS,
+	LONG_SLOT_KEYS,
+	SHORT_SLOT_IDS,
+	SHORT_SLOT_KEYS from "@std/internal/html_atoms_data.ms",
 	bytes_equal_fold, lower_byte from "@std/internal/html_text.ms",
 )
 
@@ -103,38 +106,10 @@ export A_TITLE := 351
 export A_TR := 352
 export A_UL := 359
 export A_XMP := 369
-
 // Index of a key in a sorted key list, or -1.
-fn find_key(keys List[Int], key Int) Int {
-	var lo = 0
-	var hi = keys.length() - 1
-
-	while lo <= hi {
-		mid := (lo + hi) / 2
-		probe := keys[mid]
-		if probe == key { return mid }
-
-		if probe < key { lo = mid + 1 } else { hi = mid - 1 }
-	}
-
-	return -1
-}
-
 // Atom for a lower-case name packed as length then up to six bytes, or 0.
-export fn atom_short(key Int) Int {
-	at := find_key(SHORT_KEYS, key)
-	if at < 0 { return 0 }
-
-	return SHORT_IDS[at]
-}
 
 // Atom for a longer lower-case name from its hash; the caller verifies the name.
-export fn atom_long(hash Int) Int {
-	at := find_key(LONG_KEYS, hash)
-	if at < 0 { return 0 }
-
-	return LONG_IDS[at]
-}
 
 // Atom names, indexed by atom; 0 is no atom.
 export ATOM_NAMES := [
@@ -195,4 +170,32 @@ export ATOM_NAMES := [
 export fn atom_name(atom Int) String {
 	if atom <= 0 or atom >= ATOM_NAMES.length() { return "" }
 	return ATOM_NAMES[atom].clone()
+}
+
+// The atom stored for `key` in an open-addressing table: linear probing from
+// `key % size`, with key 0 marking an empty slot. Returns 0 when absent.
+fn lookup(keys, ids List[Int], key Int) Int {
+	size := keys.length()
+	var at = key % size
+
+	while true {
+		probe := keys[at]
+		if probe == key { return ids[at] }
+		if probe == 0 { return 0 }
+
+		at = if at + 1 == size { 0 } else { at + 1 }
+	}
+
+	return 0
+}
+
+// The atom of a lower-case name of at most six bytes, packed as length then bytes, or
+// 0.
+export fn atom_short(key Int) Int {
+	return lookup(SHORT_SLOT_KEYS, SHORT_SLOT_IDS, key)
+}
+
+// The atom whose name hashes to `hash`, or 0; the caller verifies the name.
+export fn atom_long(hash Int) Int {
+	return lookup(LONG_SLOT_KEYS, LONG_SLOT_IDS, hash)
 }
