@@ -103,7 +103,7 @@ export fn derived_call(
 	}
 
 	cex := cx.hir.push_extra(args.length().to_uint32() or 0)
-	for a in args { _p := cx.hir.push_extra(a) }
+	for a in args { void cx.hir.push_extra(a) }
 	cx.bump_purity(cx.hir.funcs[fid.to_int()].purity)
 	return cx.hir.add_node(HK_CALL, ret, fid, cex, span)
 }

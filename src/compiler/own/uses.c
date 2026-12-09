@@ -1,4 +1,5 @@
-/* compiler/own/uses.c: infers `uses`, `taken`, and escaping closures/fn params (see own_internal.h). */
+/* compiler/own/uses.c: marks each use as a borrow, move or clone from callee signatures, and checks that a body
+ * keeps only the parameters its own signature marks `move` (see own_internal.h). */
 #include "compiler/own/own_internal.h"
 
 #include "base/alloc.h"
@@ -11,21 +12,17 @@ enum { SWAP_LOCAL = 1, SWAP_PLACE = 2, SWAP_PENDING = 3 };
 typedef struct SwapCand { const MsExpr *expr; uint32_t key; uint8_t state; } SwapCand;
 MS_LIST_DEFINE(SwapCandList, swap_cand_list, SwapCand)
 
-typedef struct SeenModule { uint8_t *uses; uint64_t *taken; size_t count; } SeenModule;
-typedef struct MsUsesSeen { SeenModule *modules; size_t count; } MsUsesSeen;
-
-/* The calls, members and lambdas of each callable of a module, in the order the pass meets its callables; `ends[i]` is
- * where callable i's run stops. The first run fills it. The two skip tests of later runs read only these nodes, so
- * they scan the run and do not walk the tree. */
+/* The calls and members of each callable of a module, in the order the pass meets its callables; `ends[i]` is where
+ * callable i's run stops. The first run fills it. The two skip tests of later runs read only these nodes, so they scan
+ * the run and do not walk the tree. */
 typedef struct SkipNodes { MsExprPtrList nodes; MsWordList ends; } SkipNodes;
 struct MsUsesSkips { SkipNodes *modules; size_t count; };
 
 typedef struct Uses {
-  const MsUsesSeen *seen; /* the run before, or NULL when every callable is marked */
-  SkipNodes *skips;       /* this module's skip-test nodes */
-  bool first;             /* the first run, which fills `skips` */
-  uint32_t callable;      /* how many callables of the module the run has met */
-  bool dirty;             /* the callable being scanned reaches a changed input */
+  SkipNodes *skips;  /* this module's skip-test nodes */
+  bool first;        /* the first run, which fills `skips` and marks every callable */
+  uint32_t callable; /* how many callables of the module the run has met */
+  bool dirty;        /* the callable being scanned reads what the skip test looks for */
   MsCheckProgram *program;
   uint32_t module;
   bool report; /* reporting pass: reports moves out of a borrowed call result, discards markings */
@@ -522,31 +519,22 @@ static void prep_expr(void *ctx, const MsExpr *expr) { borrow_expr(ctx, expr); n
 /* The first run's `prep_expr` for a callable, which also records the nodes its skip tests read. */
 static void prep_first_expr(void *ctx, const MsExpr *expr) {
   Uses *pass = ctx;
-  if (expr->kind == MS_E_CALL || expr->kind == MS_E_MEMBER || expr->kind == MS_E_LAMBDA) {
+  if (expr->kind == MS_E_CALL || expr->kind == MS_E_MEMBER) {
     ms_expr_ptr_list_push(&pass->skips->nodes, expr);
   }
   prep_expr(ctx, expr);
 }
 
-static void note_changed_input(void *ctx, const MsExpr *expr) {
+/* Whether `expr` reads what the escape pass decided after the first run: a method value that escapes, or a call
+ * that hands a callback to a parameter the callee holds. A callable with neither is marked the same as before. */
+static void note_escape_input(void *ctx, const MsExpr *expr) {
   Uses *pass = ctx;
-  const MsUsesSeen *seen = pass->seen;
-  if (pass->dirty) return;
-  bool changed = false;
-  if (expr->kind == MS_E_LAMBDA || expr->kind == MS_E_MEMBER) {
-    const SeenModule *mine = &seen->modules[pass->module];
-    /* the pass reads a use only as `== MS_USE_MOVE`, so a NONE slot that escapes stamped BORROW changes nothing */
-    const MsUse was = expr->id < mine->count ? mine->uses[expr->id] : MS_USE_NONE, now = ms_facts_use(pass->facts, expr->id);
-    changed = was != now && (was != MS_USE_NONE || now == MS_USE_MOVE);
-  } else if (expr->kind == MS_E_CALL) {
-    const MsCall *fact = ms_facts_call(pass->facts, expr->id);
-    if (fact != NULL && ms_own_is_fn_or_method(fact->callee.kind)) {
-      const uint32_t module = fact->callee.decl.module, node = fact->callee.decl.node;
-      const uint64_t before = module < seen->count && node < seen->modules[module].count ? seen->modules[module].taken[node] : 0;
-      changed = before != ms_own_taken_mask(pass->program, module, node);
-    }
+  if (expr->kind == MS_E_MEMBER) {
+    pass->dirty = pass->dirty || (ms_facts_use(pass->facts, expr->id) == MS_USE_MOVE && ms_own_is_method_value(pass->facts, expr));
+    return;
   }
-  pass->dirty = pass->dirty || changed;
+  const MsCall *fact = ms_facts_call(pass->facts, expr->id);
+  for (uint32_t i = 0; !pass->dirty && fact != NULL && i < fact->arg_count; i++) pass->dirty = ms_own_call_takes(pass->program, fact, i);
 }
 
 static bool consume_enter_stmt(void *ctx, const MsStmt *stmt) {
@@ -587,7 +575,7 @@ static void mark_callable(void *ctx, const MsOwnCallable *c) {
     pass->dirty = false;
     for (uint32_t i = at == 0 ? 0 : skips->ends.ptr[at - 1]; i < skips->ends.ptr[at]; i++) {
       if (pass->report) note_reportable(pass, skips->nodes.ptr[i]);
-      else note_changed_input(pass, skips->nodes.ptr[i]);
+      else note_escape_input(pass, skips->nodes.ptr[i]);
     }
     if (!pass->dirty) return;
   }
@@ -606,12 +594,11 @@ static void mark_callable(void *ctx, const MsOwnCallable *c) {
   if (pass->first) ms_word_list_push(&pass->skips->ends, (uint32_t)pass->skips->nodes.len);
 }
 
-static void run_uses(MsCheckProgram *program, MsClassifier *classes, bool report, const MsUsesSeen *seen,
-                     MsUsesSkips *skips) {
+static void run_uses(MsCheckProgram *program, MsClassifier *classes, bool report, bool first, MsUsesSkips *skips) {
   for (uint32_t module = 0; module < program->modules.len; module++) {
     if (program->modules.ptr[module].own_cached) continue;
-    Uses pass = {.program = program, .module = module, .report = report, .seen = seen, .classes = classes,
-                 .skips = &skips->modules[module], .first = !report && seen == NULL,
+    Uses pass = {.program = program, .module = module, .report = report, .classes = classes,
+                 .skips = &skips->modules[module], .first = first,
                  .facts = &program->modules.ptr[module].facts, .names = program->names, .assigned = UINT32_MAX};
     if (pass.facts->uses == NULL) continue;
     const MsModule *tree = program->modules.ptr[module].tree;
@@ -626,33 +613,7 @@ static void run_uses(MsCheckProgram *program, MsClassifier *classes, bool report
   }
 }
 
-static void uses_seen_free(MsUsesSeen *seen) {
-  for (size_t m = 0; seen != NULL && m < seen->count; m++) {
-    ms_free(seen->modules[m].uses);
-    ms_free(seen->modules[m].taken);
-  }
-  if (seen != NULL) { ms_free(seen->modules); ms_free(seen); }
-}
-
-static MsUsesSeen *take_seen(MsCheckProgram *program, MsUsesSeen *old) {
-  uses_seen_free(old);
-  MsUsesSeen *seen = ms_alloc_zeroed(sizeof *seen);
-  seen->count = program->modules.len;
-  seen->modules = ms_alloc_zeroed((seen->count + 1) * sizeof *seen->modules);
-  for (size_t m = 0; m < seen->count; m++) {
-    if (program->modules.ptr[m].own_cached) continue;
-    const MsFacts *facts = &program->modules.ptr[m].facts;
-    SeenModule *mine = &seen->modules[m];
-    mine->count = facts->uses == NULL ? 0 : facts->node_count;
-    mine->uses = ms_alloc(mine->count + 1);
-    mine->taken = ms_alloc_zeroed((mine->count + 1) * sizeof *mine->taken);
-    if (mine->count != 0) __builtin_memcpy(mine->uses, facts->uses, mine->count);
-    if (mine->count != 0 && facts->taken != NULL) __builtin_memcpy(mine->taken, facts->taken, mine->count * sizeof *mine->taken);
-  }
-  return seen;
-}
-
-/* ---- taken parameters ---- */
+/* ---- parameters a body keeps ---- */
 
 typedef struct TakenScan {
   const MsFacts *facts;
@@ -696,15 +657,18 @@ static void taken_scan_stmt(void *ctx, const MsStmt *stmt) {
   scan->found |= param_bit(scan, value) & scan->closed_eligible;
 }
 
+/* The parameters the body keeps although the signature does not say `move`: a resource or a generic value it returns,
+ * binds, stores or hands to a `move` parameter. A `var` parameter and a callback have their own checks. */
 static uint64_t mask_of(MsCheckProgram *program, const MsFacts *facts, MsParams params, MsStmts body) {
   TakenScan scan = {.facts = facts, .count = params.len < 64 ? params.len : 64};
   for (uint32_t i = 0; i < scan.count; i++) {
     const MsParam *param = params.ptr[i];
     scan.param_nodes[i] = param->id;
     const MsTy ty = ms_facts_type(facts, param->id);
-    if (param->moving || !ms_own_is_param(facts, param->id, NULL) || ty == MS_TY_NONE ||
-        (ms_ty_kind(&program->types, ty) != MS_TY_VARIABLE && ms_ty_kind(&program->types, ty) != MS_TY_FUNCTION &&
-         !ms_ty_has_variable(&program->types, ty) && !ms_check_holds_resource(program, ty))) {
+    if (param->moving || param->is_mutable || !ms_own_is_param(facts, param->id, NULL) || ty == MS_TY_NONE ||
+        ms_ty_kind(&program->types, ty) == MS_TY_FUNCTION ||
+        (ms_ty_kind(&program->types, ty) != MS_TY_VARIABLE && !ms_ty_has_variable(&program->types, ty) &&
+         !ms_check_holds_resource(program, ty))) {
       continue;
     }
     const bool open = ms_ty_kind(&program->types, ty) == MS_TY_VARIABLE ||
@@ -718,25 +682,7 @@ static uint64_t mask_of(MsCheckProgram *program, const MsFacts *facts, MsParams 
   return scan.found;
 }
 
-typedef struct TakenCtx { MsCheckProgram *program; uint32_t module; MsFacts *facts; bool changed; } TakenCtx;
-
-static void take_callable(void *ctx, const MsOwnCallable *c) {
-  TakenCtx *tc = ctx;
-  if (c->node >= tc->facts->node_count) return;
-  const uint64_t next = tc->facts->taken[c->node] | mask_of(tc->program, tc->facts, c->params, c->body);
-  tc->changed |= tc->facts->taken[c->node] != next;
-  tc->facts->taken[c->node] = next;
-}
-
-static bool run_taken(MsCheckProgram *program) {
-  TakenCtx tc = {.program = program};
-  for (uint32_t m = 0; m < program->modules.len; m++) {
-    if (program->modules.ptr[m].own_cached) continue;
-    tc.facts = &program->modules.ptr[m].facts;
-    if (tc.facts->taken != NULL) ms_own_module_callables(program->modules.ptr[m].tree, MS_OWN_CALL_DEFERRED, take_callable, &tc);
-  }
-  return tc.changed;
-}
+typedef struct TakenCtx { MsCheckProgram *program; uint32_t module; } TakenCtx;
 
 static void report_taken_callable(void *ctx, const MsOwnCallable *c) {
   const TakenCtx *tc = ctx;
@@ -752,14 +698,10 @@ static void report_taken_callable(void *ctx, const MsOwnCallable *c) {
       }
     }
   }
-  const uint64_t mask = ms_own_taken_mask(tc->program, tc->module, c->node);
+  const uint64_t mask = mask_of(tc->program, facts, c->params, c->body);
   for (uint32_t i = 0; mask != 0 && i < c->params.len && i < 64; i++) {
     const MsParam *p = c->params.ptr[i];
-    const MsTy ty = ms_facts_type(facts, p->id);
-    if (p->moving || p->is_mutable || !ms_own_bit(mask, i) || ty == MS_TY_NONE ||
-        ms_ty_kind(&tc->program->types, ty) == MS_TY_FUNCTION) {
-      continue;
-    }
+    if (!ms_own_bit(mask, i)) continue;
     ms_own_reportf(tc->program, tc->module, p->pos,
                    "the body keeps `%N`, so the signature must say so: write `move %N Type` so the caller hands it over at its last use",
                    p->name, p->name);
@@ -772,26 +714,21 @@ MsUsesSkips *ms_own_uses_infer(MsCheckProgram *program, MsClassifier *classes) {
   MsUsesSkips *skips = ms_alloc_zeroed(sizeof *skips);
   skips->count = program->modules.len;
   skips->modules = ms_alloc_zeroed((skips->count + 1) * sizeof *skips->modules);
-  run_uses(program, classes, false, NULL, skips);
-  MsUsesSeen *seen = take_seen(program, NULL);
-  while (run_taken(program)) {
-    run_uses(program, classes, false, seen, skips);
-    seen = take_seen(program, seen);
-  }
+  run_uses(program, classes, false, true, skips);
   ms_own_escapes(program);
-  run_uses(program, classes, false, seen, skips);
-  uses_seen_free(seen);
+  run_uses(program, classes, false, false, skips);
   return skips;
 }
 
 void ms_own_uses_report(MsCheckProgram *program, MsClassifier *classes, bool report_taken, MsUsesSkips *skips) {
   if (report_taken) {
     for (uint32_t m = 0; m < program->modules.len; m++) {
+      if (program->modules.ptr[m].own_cached) continue; /* a module is cached only once it reported nothing */
       TakenCtx tc = {.program = program, .module = m};
       ms_own_module_callables(program->modules.ptr[m].tree, MS_OWN_CALL_DEFERRED, report_taken_callable, &tc);
     }
   }
-  run_uses(program, classes, true, NULL, skips);
+  run_uses(program, classes, true, false, skips);
   for (size_t m = 0; m < skips->count; m++) {
     ms_expr_ptr_list_free(&skips->modules[m].nodes);
     ms_word_list_free(&skips->modules[m].ends);

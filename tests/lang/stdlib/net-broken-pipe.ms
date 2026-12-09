@@ -23,7 +23,7 @@ test "writing to a closed connection returns an error" {
 
 		written := send(accepted, "ping")
 
-		if _sent := written {
+		if _ := written {
 			attempts += 0
 		} else {
 			return ok()

@@ -196,7 +196,7 @@ test "cross-origin redirect drops credentials and restricted network denies targ
 // ms: allow_effect std.clock.read
 fn raw_reply_once(var listener Listener, move raw Bytes) Void! {
 	var conn = listener.accept(5.seconds()).wait()?
-	_req := recv(conn, 2.seconds())?
+	void recv(conn, 2.seconds())?
 	conn.output.write(raw)?
 	conn.output.flush()?
 	return conn.close()

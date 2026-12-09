@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	_written := stdout().write(f"{text}\n")
+	void stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
@@ -32,7 +32,7 @@ export fn main() Int {
 	l5 := [14]
 	say(f"l5 = {l5} len {l5.length()}")
 
-	bad := say
+	void say
 	return 0
 }
 // expect-error: MS3000 35:5 local binding bad is never read; remove it, use it, or name it with a leading '_' to ignore it

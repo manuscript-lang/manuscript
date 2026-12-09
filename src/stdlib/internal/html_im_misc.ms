@@ -98,8 +98,8 @@ TEMPLATE_TABLE_TAGS := [A_CAPTION, A_COLGROUP, A_TBODY, A_TFOOT, A_THEAD]
 
 // Inserts an option or optgroup, closing the option or group it follows.
 fn select_open_option(var p Parser, a Int) Void {
-	if top_atom(p) == A_OPTION { _popped := oe_pop(p) }
-	if a == A_OPTGROUP and top_atom(p) == A_OPTGROUP { _popped := oe_pop(p) }
+	if top_atom(p) == A_OPTION { void oe_pop(p) }
+	if a == A_OPTGROUP and top_atom(p) == A_OPTGROUP { void oe_pop(p) }
 	add_element(p)
 }
 
@@ -149,7 +149,7 @@ fn select_end(var p Parser) Bool {
 	a := p.tok_atom
 
 	if a == A_OPTION {
-		if top_atom(p) == A_OPTION { _popped := oe_pop(p) }
+		if top_atom(p) == A_OPTION { void oe_pop(p) }
 		return true
 	}
 
@@ -257,8 +257,7 @@ fn template_eof(var p Parser) Bool {
 	generate_implied_end_tags(p, -1)
 	pop_to_template(p)
 	clear_active_formatting_elements(p)
-
-	_popped := p.template_stack.pop()
+	void p.template_stack.pop()
 	reset_insertion_mode(p)
 	return false
 }
@@ -309,8 +308,7 @@ fn frameset_start(var p Parser) Bool {
 
 	if a == A_FRAME {
 		add_element(p)
-
-		_popped := oe_pop(p)
+		void oe_pop(p)
 		p.has_self_closing = false
 	}
 
@@ -323,7 +321,7 @@ fn frameset_start(var p Parser) Bool {
 fn frameset_end(var p Parser) Bool {
 	if p.tok_atom != A_FRAMESET or oe_top_atom(p) == A_HTML { return true }
 
-	_popped := oe_pop(p)
+	void oe_pop(p)
 	if oe_top_atom(p) != A_FRAMESET { p.im = IM_AFTER_FRAMESET }
 	return true
 }

@@ -1601,10 +1601,11 @@ fn var State.cmd_view(rest String) String! {
 		spec := split_query(query)?
 		var nodes = List[Node]()
 		var refs = List[String]()
-		_root := parse_filter(self, spec.filter, nodes, refs)?
+		void parse_filter(self, spec.filter, nodes, refs)?
+
 		s := spec.sort
 		if s != null {
-			_keys := parse_sort(s)?
+			void parse_sort(s)?
 		}
 		if refs.contains(name) and (self.views.get(name) != null) {
 			return error(Error(f"view '{name}' would reference itself"))

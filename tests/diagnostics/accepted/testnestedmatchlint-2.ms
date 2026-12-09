@@ -3,7 +3,8 @@
 // conform: origin=pkg/tooling/nested_match_lint_test.go:18 TestNestedMatchLint
 fn use(value Int?) Int {
 	return match value {
-		_value => {
+		unused1 => {
+			void unused1
 			match value {
 				n => n
 				null => 0

@@ -47,28 +47,28 @@ fn list_splice(log String) Void {
 test "remove whose close fails closes the entry once" {
 	temp := temporary("w1-")?
 	log := f"{temp.path()}/log"
-	_f := expect_fault(() => list_remove(log.clone()))?
+	void expect_fault(() => list_remove(log.clone()))?
 	expect_equal(events(log)?, "1,")?
 }
 
 test "map add over an entry whose close fails closes each once" {
 	temp := temporary("w2-")?
 	log := f"{temp.path()}/log"
-	_f := expect_fault(() => map_add(log.clone()))?
+	void expect_fault(() => map_add(log.clone()))?
 	expect_equal(events(log)?, "1,2,")?
 }
 
 test "map remove whose close fails closes the entry once" {
 	temp := temporary("w3-")?
 	log := f"{temp.path()}/log"
-	_f := expect_fault(() => map_remove(log.clone()))?
+	void expect_fault(() => map_remove(log.clone()))?
 	expect_equal(events(log)?, "1,")?
 }
 
 test "splice over an entry whose close fails closes each once" {
 	temp := temporary("w4-")?
 	log := f"{temp.path()}/log"
-	_f := expect_fault(() => list_splice(log.clone()))?
+	void expect_fault(() => list_splice(log.clone()))?
 	expect_equal(events(log)?, "1,5,")?
 }
 

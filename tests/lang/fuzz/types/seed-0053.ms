@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	_written := stdout().write(f"{text}\n")
+	void stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
@@ -16,7 +16,7 @@ export fn main() Int {
 	i2 := (-7)
 	say(f"i2 = {i2}")
 
-	bad := say
+	void say
 	b3 := ("gamma".replace("héllo", "日本語") + "ms".upper()).contains("日本語")
 	say(f"b3 = {b3}")
 

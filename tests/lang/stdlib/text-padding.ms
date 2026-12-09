@@ -56,7 +56,7 @@ test "a table row needs no unwrap" {
 test "padding beyond the string limit faults" {
 	message := expect_fault(
 		() => {
-			_huge := "ab".pad_start(9223372036854775807, "xyz")
+			void "ab".pad_start(9223372036854775807, "xyz")
 		}
 	)?
 	expect_contains(message, "limit exceeded")?
@@ -73,28 +73,28 @@ test "fixed-digit float formatting returns a plain String" {
 test "a digit count outside the range faults" {
 	fixed := expect_fault(
 		() => {
-			_text := 1.0.to_fixed(101)
+			void 1.0.to_fixed(101)
 		}
 	)?
 	expect_contains(fixed, "to_fixed")?
 
 	negative := expect_fault(
 		() => {
-			_text := 1.0.to_fixed(-1)
+			void 1.0.to_fixed(-1)
 		}
 	)?
 	expect_contains(negative, "to_fixed")?
 
 	precision := expect_fault(
 		() => {
-			_text := 1.0.to_precision(0)
+			void 1.0.to_precision(0)
 		}
 	)?
 	expect_contains(precision, "to_precision")?
 
 	exponential := expect_fault(
 		() => {
-			_text := 1.0.to_exponential(101)
+			void 1.0.to_exponential(101)
 		}
 	)?
 	expect_contains(exponential, "to_exponential")?

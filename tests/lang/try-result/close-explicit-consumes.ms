@@ -17,7 +17,7 @@ fn move Gate.close() Void! {
 fn handled() Void! {
 	var g = Gate(0)
 	r := g.close()
-	if _ok := r {
+	if _ := r {
 		return error(Error("close should have failed"))
 	}
 }
@@ -41,7 +41,7 @@ fn relocked(second_fails Bool) Void! {
 }
 
 fn ok_of(r Void!) Bool {
-	if _ok := r {
+	if _ := r {
 		return true
 	}
 	return false

@@ -317,14 +317,13 @@ fn fetch_all(here String, seconds Int) Void! {
 	copy(f"{here}/fetch/ms", f"{w}/ms", CopyOptions(recursive: true, replace: true)).get()
 	create_directory(f"{w}/data", recursive: true).get()
 	write_text(f"{w}/data/small", "ok\n")
-
-	_big := must(
+	void must(
 		"big",
 		capture(
 			"sh", ["-c", "head -c 8388608 /dev/urandom > \"$0/data/big\"", w.clone()]
 		),
 	)?
-	_text := must(
+	void must(
 		"text",
 		capture(
 			"sh",

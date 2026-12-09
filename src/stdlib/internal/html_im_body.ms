@@ -117,7 +117,7 @@ fn end_form(var p Parser) Bool {
 		generate_implied_end_tags(p, -1)
 		if p.atom[p.oe[i]] != A_FORM { return true }
 
-		_popped := pop_until(p, SCOPE_DEFAULT, A_FORM, -1, -1)
+		void pop_until(p, SCOPE_DEFAULT, A_FORM, -1, -1)
 		return true
 	}
 
@@ -157,15 +157,15 @@ fn end_body_or_html(var p Parser, rule Int) Bool {
 // End tags that close an element in scope.
 fn end_scoped(var p Parser, rule, tag Int) Bool {
 	if rule == E_LI {
-		_popped := pop_until(p, SCOPE_LIST_ITEM, A_LI, -1, -1)
+		void pop_until(p, SCOPE_LIST_ITEM, A_LI, -1, -1)
 	} else if rule == E_HEADING {
-		_popped := pop_until(p, SCOPE_DEFAULT, -2, -1, -1)
+		void pop_until(p, SCOPE_DEFAULT, -2, -1, -1)
 	} else if rule == E_APPLET {
 		if pop_until(p, SCOPE_DEFAULT, tag, -1, -1) {
 			clear_active_formatting_elements(p)
 		}
 	} else {
-		_popped := pop_until(p, SCOPE_DEFAULT, tag, -1, -1)
+		void pop_until(p, SCOPE_DEFAULT, tag, -1, -1)
 	}
 
 	return true
@@ -208,7 +208,7 @@ export fn in_body_end_tag(var p Parser) Bool {
 
 export fn text_im(var p Parser) Bool {
 	if p.tok_ty == T_ERROR {
-		_popped := oe_pop(p)
+		void oe_pop(p)
 	} else if p.tok_ty == T_TEXT {
 		var d = p.tok_data.clone()
 		t := oe_top(p)
@@ -220,7 +220,7 @@ export fn text_im(var p Parser) Bool {
 		add_text(p, d)
 		return true
 	} else if p.tok_ty == T_END {
-		_popped := oe_pop(p)
+		void oe_pop(p)
 	}
 
 	p.im = IM_IN_BODY

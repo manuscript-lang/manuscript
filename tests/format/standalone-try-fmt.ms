@@ -18,7 +18,7 @@ type Failure {
 
 // Cleanup runs on a moved copy, so the marker file is the only way to observe it.
 fn move State.close() Void! {
-	_written := write_file(self.marker, "closed", true).wait()
+	void write_file(self.marker, "closed", true).wait()
 }
 
 fn operation(var state State, fail Bool) Void!Failure {

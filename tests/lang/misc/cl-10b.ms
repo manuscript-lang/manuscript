@@ -48,8 +48,10 @@ test "contract views and callbacks" {
 	identity ReadValue[Int] := forward_view(box.clone())
 	copied ReadValue[Int] := forward_view(box)
 	holder := ReaderHolder(identity)
-	_readers List[ReadValue[Int]] := [forward_view(box.clone())]
-	_optional ReadValue[Int]? := forward_view(box)
+	readers List[ReadValue[Int]] := [forward_view(box.clone())]
+	void readers
+	optional ReadValue[Int]? := forward_view(box)
+	void optional
 	callback := CallbackReader(seven)
 	callback_view ReadValue[Int] := callback
 	expect_equal(first.get(), 7)?

@@ -245,7 +245,7 @@ fn outgoing(options FetchOptions) Outgoing {
 	}
 
 	if kind != "" and not fields.contains("Content-Type") {
-		_ignored := fields.append("Content-Type", kind)
+		void fields.append("Content-Type", kind)
 	}
 	return Outgoing(headers: fields, body: data)
 }

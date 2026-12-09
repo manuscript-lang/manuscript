@@ -76,7 +76,8 @@ fn hidden(n Int) Int! {
 		return error(
 			Error(
 				match present(n) {
-					_value => {
+					unused1 => {
+						void unused1
 						return ok(9223372036854775807)
 					} null => "negative"
 				}
@@ -138,14 +139,14 @@ test "bounded successful Results preserve both branch budgets" {
 }
 
 test "Result payload bounds retain intermediate overflow" {
-	expect_contains(expect_fault(() => _ignored := prefix())?, "Int overflow")?
-	expect_contains(expect_fault(() => _ignored := peer())?, "Int overflow")?
+	expect_contains(expect_fault(() => void prefix())?, "Int overflow")?
+	expect_contains(expect_fault(() => void peer())?, "Int overflow")?
 }
 
 test "Result helper overflow still occurs in the original call" {
 	(
 		expect_contains(
-			expect_fault(() => _ignored := checked(9223372036854775807))?,
+			expect_fault(() => void checked(9223372036854775807))?,
 			"Int overflow",
 		)?
 	)
@@ -154,7 +155,7 @@ test "Result helper overflow still occurs in the original call" {
 test "hidden successful returns in error construction keep checks" {
 	(
 		expect_contains(
-			expect_fault(() => _ignored := hidden_success())?,
+			expect_fault(() => void hidden_success())?,
 			"Int overflow",
 		)?
 	)

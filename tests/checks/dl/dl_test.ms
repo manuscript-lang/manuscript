@@ -59,8 +59,7 @@ test "the running program is a library" {
 		kernel32 := open_library("kernel32.dll")?
 		pid := kernel32.symbol[fn() UInt32]("GetCurrentProcessId")?
 		expect_true(pid() > 0)?
-
-		_program := open_program()?
+		void open_program()?
 		return ok(void)
 	}
 
@@ -95,5 +94,5 @@ test "a missing library is an error" {
 
 test "a name with a NUL byte is rejected" {
 	lib := open_program()?
-	_failure := expect_error(lib.symbol[fn() Void]("a\u{0}b"))?
+	void expect_error(lib.symbol[fn() Void]("a\u{0}b"))?
 }

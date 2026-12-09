@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	_written := stdout().write(f"{text}\n")
+	void stdout().write(f"{text}\n")
 }
 
 fn gcd(a, b Int) Int {
@@ -27,7 +27,7 @@ export fn main() Int {
 
 	say(f"acc1 = {acc1}")
 
-	bad := say
+	void say
 	i2 := ((31 / (-36)) - ((501219160189 - 834825) + (-(-987398))))
 	say(f"i2 = {i2}")
 

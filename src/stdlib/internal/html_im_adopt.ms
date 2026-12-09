@@ -209,7 +209,7 @@ export fn in_body_end_tag_formatting(var p Parser, tag_atom Int, tag_text String
 		current != NONE and tag_name(p, current) == tag_text
 		and afe_index(p, current) == NONE
 	) {
-		_popped := oe_pop(p)
+		void oe_pop(p)
 		return
 	}
 

@@ -255,7 +255,7 @@ fn may_continue(context Context, base Int) Bool {
 
 // Checks that the continuation line `next`, at `context.index`, is not a collection.
 fn check_continuation(context Context, next String) Void! {
-	_indent := indentation(context, next)?
+	void indentation(context, next)?
 	if boundary(next, colon: true) != null {
 		return error(invalid(context, "unexpected indented collection"))
 	}

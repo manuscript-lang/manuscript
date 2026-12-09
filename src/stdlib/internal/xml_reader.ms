@@ -140,7 +140,7 @@ fn var Reader.instruction() Void! {
 		)
 	}
 
-	_data := self.take_until("?>", "processing instruction", start)?
+	void self.take_until("?>", "processing instruction", start)?
 }
 
 // Declaration values are literals, not entity-decoded XML attribute values.
@@ -282,7 +282,7 @@ fn var Reader.skip_declaration() Void! {
 // reference.
 fn var Reader.subset_item() Void! {
 	if self.looking_at("<!--") {
-		_comment := self.comment()?
+		void self.comment()?
 		return ok()
 	}
 
@@ -290,7 +290,7 @@ fn var Reader.subset_item() Void! {
 	if self.looking_at("<!") { return self.skip_declaration() }
 
 	if self.looking_at("%") {
-		_reference := self.take_until(";", "parameter entity reference", self.at)?
+		void self.take_until(";", "parameter entity reference", self.at)?
 		return ok()
 	}
 
@@ -335,8 +335,7 @@ fn var Reader.external_id() Void! {
 fn var Reader.doctype() Void! {
 	self.expect("<!DOCTYPE")?
 	self.require_space()?
-
-	_name := self.name()?
+	void self.name()?
 	self.skip_space()
 	self.external_id()?
 
@@ -370,7 +369,7 @@ fn var Reader.skip_misc(declaration_allowed, doctype_allowed Bool = false) Void!
 		if self.looking_at("<?") {
 			self.prolog_instruction(declaration_allowed, start)?
 		} else if self.looking_at("<!--") {
-			_comment := self.comment()?
+			void self.comment()?
 		} else if doctype_open and self.looking_at("<!DOCTYPE") {
 			self.doctype()?
 			doctype_open = false

@@ -7,11 +7,12 @@ export fn main() Int {
 		total += i
 	}
 
-	_x := 1
+	x0 := 1
+	void x0
 
 	if total > 0 {
-		_x := 2
-		total += _x
+		x := 2
+		total += x
 	}
 
 	return total

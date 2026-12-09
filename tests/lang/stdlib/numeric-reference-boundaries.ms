@@ -328,8 +328,8 @@ test "divide_wide and remainder_wide match exact division" {
 				numerator := ((big_of_word(high).shift_left(64)?) + big_of_word(low))
 
 				if divisor == 0 {
-					_failure := expect_error(divide_wide(high, low, divisor))?
-					_failure2 := expect_error(remainder_wide(high, low, divisor))?
+					void expect_error(divide_wide(high, low, divisor))?
+					void expect_error(remainder_wide(high, low, divisor))?
 				} else {
 					divisor_big := big_of_word(divisor)
 					remainder := remainder_wide(high, low, divisor)?
@@ -338,7 +338,7 @@ test "divide_wide and remainder_wide match exact division" {
 					)?
 
 					if high >= divisor {
-						_failure := expect_error(divide_wide(high, low, divisor))?
+						void expect_error(divide_wide(high, low, divisor))?
 					} else {
 						result := divide_wide(high, low, divisor)?
 						expect_equal(
@@ -603,9 +603,9 @@ test "BigInt shifts powers and bounds at the limits" {
 	}
 
 	negative_shift := one.shift_left(-1)
-	_e := expect_error(negative_shift)?
+	void expect_error(negative_shift)?
 	too_big := one.shift_left(16777217)
-	_e2 := expect_error(too_big)?
+	void expect_error(too_big)?
 	min := big_int_of_int(min_int)
 	expect_equal(min.negate().to_int(), null)?
 	expect_equal(min.abs().to_int(), null)?

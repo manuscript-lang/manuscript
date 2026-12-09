@@ -117,12 +117,12 @@ test "closed list reads preserve defaults and evaluation order" {
 test "recursive appends keep overflow checks" {
 	(
 		expect_contains(
-			expect_fault(() => _ignored := self_overflow())?, "Int overflow;"
+			expect_fault(() => void self_overflow())?, "Int overflow;"
 		)?
 	)
 	(
 		expect_contains(
-			expect_fault(() => _ignored := peer_overflow())?, "Int overflow;"
+			expect_fault(() => void peer_overflow())?, "Int overflow;"
 		)?
 	)
 }
@@ -130,17 +130,17 @@ test "recursive appends keep overflow checks" {
 test "list prefixes and nullable defaults keep overflow checks" {
 	(
 		expect_contains(
-			expect_fault(() => _ignored := prefix_overflow())?, "Int overflow;"
+			expect_fault(() => void prefix_overflow())?, "Int overflow;"
 		)?
 	)
 	(
 		expect_contains(
-			expect_fault(() => _ignored := optional_overflow(1))?, "Int overflow;"
+			expect_fault(() => void optional_overflow(1))?, "Int overflow;"
 		)?
 	)
 	(
 		expect_contains(
-			expect_fault(() => _ignored := optional_overflow(0))?, "Int overflow;"
+			expect_fault(() => void optional_overflow(0))?, "Int overflow;"
 		)?
 	)
 }
@@ -189,7 +189,7 @@ fn scalar_append_overflow() Int {
 fn match_length() UInt {
 	var values List[Int] = []
 
-	_ignored := match present(1) {
+	void match present(1) {
 		n => {
 			values.append(n)
 			n
@@ -208,20 +208,20 @@ fn singleton(var values List[Int]) List[Int] {
 fn default_length() UInt {
 	var values List[Int] = []
 	callback := fn(value List[Int] = singleton(values)) UInt => value.length()
-	_ignored := callback()
+	void callback()
 	return values.length()
 }
 
 test "reordered defaults and scalar append dependencies keep overflow checks" {
 	(
 		expect_contains(
-			expect_fault(() => _ignored := reordered_default_overflow())?,
+			expect_fault(() => void reordered_default_overflow())?,
 			"Int overflow;"
 		)?
 	)
 	(
 		expect_contains(
-			expect_fault(() => _ignored := scalar_append_overflow())?, "Int overflow;"
+			expect_fault(() => void scalar_append_overflow())?, "Int overflow;"
 		)?
 	)
 }

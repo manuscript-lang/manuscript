@@ -23,6 +23,7 @@ A fixture id is its path under `tests/` without extension. A `check` fixture sta
 | `commands/` | Recorded `ms` command runs (`tools/command-fixtures.ms`). |
 | `checks/` | Programs with their own gate: ownership counts, scaling, removed spellings, glibc floor, MIR verify. |
 | `lsp/`, `docs/` | Language-server tests and documentation-site tests. |
+| `unit/` | C unit tests of compiler internals, built and run by `ctest` (`cmake/targets/compiler.cmake`). |
 
 A header `phase=test,parse` names more than one phase: the first is the recorded one, and each later phase applies its default expectation to the same file (for `parse`, a clean parse that `ms fmt` leaves unchanged), so a formatter check needs no `-fmt` copy of the program. Metadata lives in `// conform: key=value` lines at the top of the file (or in `conform.meta`): `tags`, `phase`, `origin`, `args` (JSON array), `timeout` (seconds), `entry`, `deterministic`. The header is part of the source, so diagnostic positions are those of the file as stored.
 

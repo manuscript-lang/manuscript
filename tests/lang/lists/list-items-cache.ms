@@ -103,12 +103,13 @@ test "an out of range read or write inside a cached loop faults" {
 	read := expect_fault(
 		() => {
 			var i UInt = 0
-			var _total = 0
+			var total = 0
 
 			while i < 5 {
-				_total += values[i]
+				total += values[i]
 				i += 1
-			} }
+			} void total
+		}
 	)?
 
 	expect_contains(read, "out of range")?

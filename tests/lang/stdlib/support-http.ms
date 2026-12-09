@@ -10,11 +10,7 @@ import (
 export fn text_headers(fields Map[String, String]) HttpHeaders! {
 	var result = headers()
 	for name in fields.keys() {
-		_appended := (
-			result.append(
-				name, fields.get(name) or panic("called get() on null")
-			)
-		)?
+		void (result.append(name, fields.get(name) or panic("called get() on null")))?
 	}
 	return ok(result)
 }
@@ -23,7 +19,7 @@ export fn list_headers(fields Map[String, List[String]]) HttpHeaders! {
 	var result = headers()
 	for name in fields.keys() {
 		for item in (fields.get(name) or panic("called get() on null")) {
-			_appended := (result.append(name, item))?
+			void (result.append(name, item))?
 		}
 	}
 	return ok(result)

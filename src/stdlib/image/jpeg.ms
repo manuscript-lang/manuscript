@@ -195,7 +195,7 @@ fn var JpegDecoder.read_frame(
 	if self.have_frame { return error(bad("multiple JPEG frames")) }
 
 	count := self.frame_header(data, body, length)?
-	_total := pixel_count(self.width, self.height, max_pixels)?
+	void pixel_count(self.width, self.height, max_pixels)?
 	self.progressive = marker == 194
 	for i in 0..count {
 		self.add_component(data, body + 6 + i * 3)?

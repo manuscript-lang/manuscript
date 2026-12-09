@@ -14,7 +14,7 @@ import (
 
 fn reply_once(var listener Listener, response String) Void! {
 	var conn = listener.accept(5.seconds()).wait()?
-	_request := recv(conn, 2.seconds())?
+	void recv(conn, 2.seconds())?
 	conn.output.write(response.to_bytes())?
 	conn.output.flush()?
 	return conn.close()

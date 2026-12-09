@@ -41,19 +41,19 @@ fn tags(items List[Item]) String {
 
 fn main() Void {
 	v := [5, 3, 9, 1, 3, 8, -2, 7, 7, 0, 100, -50, 4, 6, 2, 11, 13, 12, 10, 15, 14]
-	_a := stdout().write(f"{v.sorted(ascending)}\n")
-	_b := stdout().write(f"{v.sorted(descending)}\n")
-	_c := stdout().write(f"{v.sorted(shifted)}\n")
-	_d := stdout().write(f"{v}\n")
+	void stdout().write(f"{v.sorted(ascending)}\n")
+	void stdout().write(f"{v.sorted(descending)}\n")
+	void stdout().write(f"{v.sorted(shifted)}\n")
+	void stdout().write(f"{v}\n")
 	null List[Int] := []
-	_e := stdout().write(f"{null.sorted(ascending)} {[4].sorted(descending)}\n")
+	void stdout().write(f"{null.sorted(ascending)} {[4].sorted(descending)}\n")
 	items := [
 		Item(key: 2, tag: "a"),
 		Item(key: 1, tag: "b"),
 		Item(key: 2, tag: "c"),
 		Item(key: 1, tag: "d"),
 	]
-	_f := stdout().write(f"{tags(items.sorted(by_key))}\n")
+	void stdout().write(f"{tags(items.sorted(by_key))}\n")
 }
 // expect-exit: 0
 // expect-stdout: [-50, -2, 0, 1, 2, 3, 3, 4, 5, 6, 7, 7, 8, 9, 10, 11, 12, 13, 14, 15, 100]

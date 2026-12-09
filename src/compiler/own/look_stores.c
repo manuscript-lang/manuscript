@@ -814,7 +814,7 @@ static void cl_on_callable(void *ctx, const MsOwnCallable *c) {
       add_closer(pass, c->method->id, MS_REF_PARAM, 0, e->receiver);
     }
   }
-  const uint64_t taken = ms_own_taken_mask(pass->program, pass->module, c->node);
+  const uint64_t taken = ms_own_held_params(pass->program, pass->module, c->node, c->method != NULL);
   for (uint32_t i = 0; i < c->params.len; i++) {
     const MsNode node = c->params.ptr[i]->id;
     uint32_t local = 0;
@@ -854,7 +854,10 @@ static void un_declared(void *ctx, const MsBinding *b, const MsBindingList *scop
   (void)scope;
   Unused *pass = ctx;
   const MsSpan text = ms_names_span(pass->program->names, b->name);
-  const bool exempt = (text.len != 0 && text.ptr[0] == '_') || (b->origin == MS_BIND_NARROWED && b->mutable_) ||
+  const MsFacts *facts = &pass->program->modules.ptr[pass->module].facts;
+  /* A resource's scope-end close() is an observable use, so a guard such as `permit := Permit()` needs no read. */
+  const bool exempt = ms_span_is_text(text, "_") ||
+                      (b->origin == MS_BIND_LOCAL && b->node != 0 && ms_check_holds_resource(pass->program, ms_facts_type(facts, b->node))) || (b->origin == MS_BIND_NARROWED && b->mutable_) ||
                       (b->origin == MS_BIND_PAYLOAD &&
                        (ms_scope_has(&pass->program->modules.ptr[pass->module].scope, b->name) ||
                         ms_check_is_case_name(pass->program, b->name)));
@@ -926,10 +929,10 @@ void ms_own_unused(MsCheckProgram *program) {
       } else if (c->fed) {
         ms_own_reportf(program, m, c->pos,
                        "local binding %N is never read: it is only read to compute its own next value, so nothing observes it; "
-                       "remove it, use it elsewhere, or name it with a leading '_' to ignore it", c->name);
+                       "remove it, use it elsewhere, or write '_' to ignore it", c->name);
       } else {
         ms_own_reportf(program, m, c->pos,
-                       "local binding %N is never read; remove it, use it, or name it with a leading '_' to ignore it", c->name);
+                       "local binding %N is never read; remove it, use it, or write '_' to ignore it", c->name);
       }
     }
     candidate_list_free(&pass.candidates); offset_map_free(&pass.by_offset);

@@ -213,7 +213,8 @@ export fn ms_binary() String {
 // Builds the Manuscript project in `dir` to `out` (a file name inside `dir`'s parent is
 // fine; pass an absolute path).
 export fn build_ms(dir, out String) Void! {
-	_stale := remove(f"{dir}/ms.lock")
+	void remove(f"{dir}/ms.lock")
+
 	ran := run_in(
 		dir, ms_binary(),
 		["build", "ms.toml", "-o", out.clone().clone().clone().clone()]

@@ -161,7 +161,8 @@ export fn emit_map_method(
 			g_k1 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
 			gh := cx.hir.add_node(HK_MAP_GET, vt, recv_val, g_k1, span.clone())
 			ie := cx.hir.push_extra(gh)
-			_e := cx.hir.push_extra(fh)
+			void cx.hir.push_extra(fh)
+
 			if_n := cx.hir.add_node(HK_IF, vt, has_k, ie, span.clone())
 			fin := cx.hir.add_node(HK_EXPR_STMT, vt, if_n, 0, span.clone())
 			return cx.emit_block_expr(vt, [d_k, fin], span)
@@ -259,8 +260,9 @@ export fn emit_map_method(
 			g_f := cx.hir.add_node(HK_LOCAL_GET, fty, fn_id, 0, span.clone())
 			g_k1 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
 			cex := cx.hir.push_extra(2)
-			_a0 := cx.hir.push_extra(g_k1)
-			_a1 := cx.hir.push_extra(val_arg)
+			void cx.hir.push_extra(g_k1)
+			void cx.hir.push_extra(val_arg)
+
 			call_h := cx.hir.add_node(HK_INDIRECT_CALL, TY_VOID, g_f, cex, span.clone())
 			call_st := cx.hir.add_node(HK_EXPR_STMT, TY_VOID, call_h, 0, span.clone())
 			g_i2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
@@ -306,8 +308,9 @@ export fn emit_map_method(
 		g_f := cx.hir.add_node(HK_LOCAL_GET, fty, fn_id, 0, span.clone())
 		g_k1 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
 		cex := cx.hir.push_extra(2)
-		_a0 := cx.hir.push_extra(g_k1)
-		_a1 := cx.hir.push_extra(vv)
+		void cx.hir.push_extra(g_k1)
+		void cx.hir.push_extra(vv)
+
 		pred := cx.hir.add_node(HK_INDIRECT_CALL, TY_BOOL, g_f, cex, span.clone())
 		trig := if mname == "all" {
 			cx.hir.add_node(HK_NOT, TY_BOOL, pred, 0, span.clone())
@@ -320,7 +323,8 @@ export fn emit_map_method(
 		set_r := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, res_id, new_b, span.clone())
 		tb := cx.emit_block_expr(TY_VOID, [set_r], span.clone())
 		ie := cx.hir.push_extra(tb)
-		_el := cx.hir.push_extra(HIR_NONE)
+		void cx.hir.push_extra(HIR_NONE)
+
 		if_h := cx.hir.add_node(HK_IF, TY_VOID, trig, ie, span.clone())
 		g_i2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 		one := cx.emit_int_lit(TY_INT, 1, span.clone())
@@ -338,12 +342,12 @@ export fn emit_map_method(
 	if ptr_h == HIR_NONE { return HIR_NONE }
 
 	if (mname == "add" or mname == "set") and argc == 2 {
-		if cx.needs_close(vt) { _vl := cx.intern_list_ty(vt) }
+		if cx.needs_close(vt) { void cx.intern_list_ty(vt) }
 
 		kh := coerce_expr(cx, args[0], kt, span.clone())
 		vh := coerce_expr(cx, args[1], vt, span.clone())
 		hex := cx.hir.push_extra(kh)
-		_v := cx.hir.push_extra(vh)
+		void cx.hir.push_extra(vh)
 		return cx.hir.add_node(HK_MAP_SET, TY_VOID, ptr_h, hex, span)
 	}
 
@@ -361,12 +365,14 @@ export fn emit_map_method(
 		g_k1 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
 		g_v1 := cx.hir.add_node(HK_LOCAL_GET, vt, v_id, 0, span.clone())
 		hex := cx.hir.push_extra(g_k1)
-		_v := cx.hir.push_extra(g_v1)
+		void cx.hir.push_extra(g_v1)
+
 		set_h := cx.hir.add_node(HK_MAP_SET, TY_VOID, ptr_h, hex, span.clone())
 		then_b := cx.emit_block_expr(TY_VOID, [set_h], span.clone())
 		else_b := cx.emit_block_expr(TY_VOID, [], span.clone())
 		iex := cx.hir.push_extra(then_b)
-		_eb := cx.hir.push_extra(else_b)
+		void cx.hir.push_extra(else_b)
+
 		if_h := cx.hir.add_node(HK_IF, TY_VOID, missing, iex, span.clone())
 		return cx.emit_block_expr(TY_VOID, [d_k, d_v, if_h], span)
 	}
@@ -385,27 +391,30 @@ export fn emit_map_method(
 		g_f := cx.hir.add_node(HK_LOCAL_GET, fty, f_id, 0, span.clone())
 		g_k1 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
 		cex := cx.hir.push_extra(1)
-		_ca := cx.hir.push_extra(g_k1)
+		void cx.hir.push_extra(g_k1)
+
 		vh := cx.hir.add_node(HK_INDIRECT_CALL, vt, g_f, cex, span.clone())
 		g_k2 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
 		hex := cx.hir.push_extra(g_k2)
-		_v := cx.hir.push_extra(vh)
+		void cx.hir.push_extra(vh)
+
 		set_h := cx.hir.add_node(HK_MAP_SET, TY_VOID, ptr_h, hex, span.clone())
 		then_b := cx.emit_block_expr(TY_VOID, [set_h], span.clone())
 		else_b := cx.emit_block_expr(TY_VOID, [], span.clone())
 		iex := cx.hir.push_extra(then_b)
-		_eb := cx.hir.push_extra(else_b)
+		void cx.hir.push_extra(else_b)
+
 		if_h := cx.hir.add_node(HK_IF, TY_VOID, missing, iex, span.clone())
 		return cx.emit_block_expr(TY_VOID, [d_k, d_f, if_h], span)
 	}
 
 	if mname == "clear" {
-		if cx.needs_close(vt) { _vl := cx.intern_list_ty(vt) }
+		if cx.needs_close(vt) { void cx.intern_list_ty(vt) }
 		return cx.hir.add_node(HK_MAP_CLEAR, TY_VOID, ptr_h, 0, span)
 	}
 
 	if mname == "remove" and argc == 1 {
-		if cx.needs_close(vt) { _vl := cx.intern_list_ty(vt) }
+		if cx.needs_close(vt) { void cx.intern_list_ty(vt) }
 
 		kh := coerce_expr(cx, args[0], kt, span.clone())
 		return cx.hir.add_node(HK_MAP_REMOVE, TY_VOID, ptr_h, kh, span)
@@ -415,8 +424,8 @@ export fn emit_map_method(
 		kh := coerce_expr(cx, args[0], kt, span.clone())
 		init_h := coerce_expr(cx, args[1], vt, span.clone())
 		uex := cx.hir.push_extra(kh)
-		_i := cx.hir.push_extra(init_h)
-		_f := cx.hir.push_extra(args[2])
+		void cx.hir.push_extra(init_h)
+		void cx.hir.push_extra(args[2])
 		return cx.hir.add_node(HK_MAP_UPDATE, TY_VOID, ptr_h, uex, span)
 	}
 
@@ -515,7 +524,8 @@ export fn emit_set_method(
 			o_addr := cx.hir.add_node(HK_LOCAL_ADDR, rty, out_id, 0, span.clone())
 			bt := cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 1, 0, span.clone())
 			hex := cx.hir.push_extra(el)
-			_v := cx.hir.push_extra(bt)
+			void cx.hir.push_extra(bt)
+
 			set_h := cx.hir.add_node(HK_MAP_SET, TY_VOID, o_addr, hex, span.clone())
 			__h8 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 			__h9 := cx.emit_int_lit(TY_INT, 1, span.clone())
@@ -577,11 +587,13 @@ export fn emit_set_method(
 			__h19i := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 			__h19 := cx.hir.add_node(HK_LIST_GET, ety, __h19k, __h19i, span.clone())
 			hex := cx.hir.push_extra(__h19)
-			_v := cx.hir.push_extra(bt)
+			void cx.hir.push_extra(bt)
+
 			set_h := cx.hir.add_node(HK_MAP_SET, TY_VOID, o_addr, hex, span.clone())
 			__h20 := cx.emit_block_expr(TY_VOID, [set_h], span.clone())
 			ie := cx.hir.push_extra(__h20)
-			_el := cx.hir.push_extra(HIR_NONE)
+			void cx.hir.push_extra(HIR_NONE)
+
 			if_h := cx.hir.add_node(HK_IF, TY_VOID, keep, ie, span.clone())
 			__h21 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 			__h22 := cx.emit_int_lit(TY_INT, 1, span.clone())
@@ -641,13 +653,15 @@ export fn emit_set_method(
 				)
 				__h34 := cx.hir.add_node(HK_LIST_GET, ety, __h34k, __h34i, span.clone())
 				hex2 := cx.hir.push_extra(__h34)
-				_v2 := cx.hir.push_extra(bt2)
+				void cx.hir.push_extra(bt2)
+
 				set_h2 := cx.hir.add_node(
 					HK_MAP_SET, TY_VOID, o_addr2, hex2, span.clone()
 				)
 				__h35 := cx.emit_block_expr(TY_VOID, [set_h2], span.clone())
 				ie2 := cx.hir.push_extra(__h35)
-				_el2 := cx.hir.push_extra(HIR_NONE)
+				void cx.hir.push_extra(HIR_NONE)
+
 				if_h2 := cx.hir.add_node(HK_IF, TY_VOID, keep2, ie2, span.clone())
 				__h36 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx2_id, 0, span.clone())
 				__h37 := cx.emit_int_lit(TY_INT, 1, span.clone())
@@ -718,7 +732,8 @@ export fn emit_set_method(
 		set_r := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, res_id, __h49, span.clone())
 		__h50 := cx.emit_block_expr(TY_VOID, [set_r], span.clone())
 		ie := cx.hir.push_extra(__h50)
-		_el := cx.hir.push_extra(HIR_NONE)
+		void cx.hir.push_extra(HIR_NONE)
+
 		if_h := cx.hir.add_node(HK_IF, TY_VOID, fail_c, ie, span.clone())
 		__h51 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 		__h52 := cx.emit_int_lit(TY_INT, 1, span.clone())
@@ -788,7 +803,8 @@ export fn emit_set_method(
 		d_el := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, el_id, el, span.clone())
 		cex := cx.hir.push_extra(1)
 		__h63 := cx.hir.add_node(HK_LOCAL_GET, ety, el_id, 0, span.clone())
-		_a := cx.hir.push_extra(__h63)
+		void cx.hir.push_extra(__h63)
+
 		col_file := cx.stdlib_file_id("@std/collections/collections.ms")
 		col_span := Span(col_file, 0, 1)
 		call_ty := if mname == "map" { out_et } else { TY_BOOL }
@@ -804,7 +820,7 @@ export fn emit_set_method(
 			)
 			hex := cx.hir.push_extra(call_v)
 			__h65 := cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 1, 0, col_span.clone())
-			_v := cx.hir.push_extra(__h65)
+			void cx.hir.push_extra(__h65)
 			step_h = cx.hir.add_node(HK_MAP_SET, TY_VOID, o_addr, hex, col_span.clone())
 		} else {
 			o_addr := cx.hir.add_node(
@@ -815,11 +831,12 @@ export fn emit_set_method(
 			__h66 := cx.hir.add_node(HK_LIST_GET, ety, __h66k, __h66i, col_span.clone())
 			hex := cx.hir.push_extra(__h66)
 			__h67 := cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 1, 0, col_span.clone())
-			_v := cx.hir.push_extra(__h67)
+			void cx.hir.push_extra(__h67)
+
 			set_h := cx.hir.add_node(HK_MAP_SET, TY_VOID, o_addr, hex, col_span.clone())
 			__h68 := cx.emit_block_expr(TY_VOID, [set_h], col_span.clone())
 			ie := cx.hir.push_extra(__h68)
-			_el := cx.hir.push_extra(HIR_NONE)
+			void cx.hir.push_extra(HIR_NONE)
 			step_h = cx.hir.add_node(HK_IF, TY_VOID, call_v, ie, col_span.clone())
 		}
 
@@ -842,7 +859,7 @@ export fn emit_set_method(
 		vh := coerce_expr(cx, args[0], ety, span.clone())
 		bt := cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 1, 0, span.clone())
 		hex := cx.hir.push_extra(vh)
-		_v := cx.hir.push_extra(bt)
+		void cx.hir.push_extra(bt)
 		return cx.hir.add_node(HK_MAP_SET, TY_VOID, ptr_h, hex, span)
 	}
 

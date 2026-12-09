@@ -1,4 +1,4 @@
-/* compiler/emit_cl/cranelift_shim.h: Manuscript `extern fn` C ABI bridge over `cranelift_inproc.h` and `cranelift.h`.
+/* tools/ms1/shim/cranelift_shim.h: Manuscript `extern fn` C ABI bridge over `cranelift_inproc.h` and `cranelift.h`.
  *
  * Opaque pointers (`cl *`, `cl_fn *`) cross as `uint64_t` handles (avoiding `extern type` `msrt_obj_release`); value
  * handles (`cl_val`, `cl_block`, `cl_slot`, `cl_sig`, `cl_func`, `cl_data`) cross as `uint32_t`; `cl_ovf_result` packs

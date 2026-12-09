@@ -7,7 +7,7 @@
 
 #include "compiler/check/program.h"
 #include "compiler/syntax/ast.h"
-#include "compiler/syntax/format.h"
+#include "tooling/format.h"
 #include "compiler/syntax/lex.h"
 #include "tooling/decl_header.h"
 

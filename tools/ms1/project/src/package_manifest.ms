@@ -393,7 +393,7 @@ export fn read_manifest(file String) PackageManifest! {
 			}
 
 			// Only the table of the OS being built for is read; every table is checked.
-			_files := string_list(
+			void string_list(
 				entry, "file", "files", "[\"native/libgreet.a\"]",
 				"\"native/libgreet.a\"", true
 			).map_error(why => fail(entry.value_at, "files", why))?

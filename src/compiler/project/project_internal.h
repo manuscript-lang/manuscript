@@ -79,12 +79,42 @@ static inline void ms_project_sort_spans(void *ptr, size_t count, size_t stride)
   ms_sort((uint8_t *)ptr, count, stride, ms_sort_compare_spans, NULL);
 }
 
-/* ---- semver, packages & lock internals (solve.c) ---- */
+/* ---- the TOML subset of ms.toml (manifest.c) ---- */
+
+typedef struct TomlTable { MsSpan name; MsPos at; } TomlTable;
+typedef enum TomlKind { TOML_OTHER, TOML_STRING, TOML_ARRAY, TOML_TABLE } TomlKind;
+typedef struct TomlValue { MsSpan key, text; bool is_string; MsPos at; } TomlValue;
+typedef struct TomlEntry {
+  int32_t table;
+  MsSpan key, text;
+  TomlKind kind;
+  size_t first, count;
+  MsPos key_at, value_at;
+} TomlEntry;
+
+MS_LIST_DEFINE(TomlTableList, toml_table_list, TomlTable)
+MS_LIST_DEFINE(TomlEntryList, toml_entry_list, TomlEntry)
+MS_LIST_DEFINE(TomlValueList, toml_value_list, TomlValue)
+
+typedef struct TomlDocument { TomlTableList tables; TomlEntryList entries; TomlValueList values; } TomlDocument;
+
+/* Parses `text` (its byte-order mark, `bom` bytes, already stripped). On failure fills the place and the reason. The
+ * caller frees `out` either way. */
+MS_NODISCARD bool ms_toml_parse(MsArena *arena, MsSpan text, size_t bom, TomlDocument *out, MsPos *error_at,
+                                MsSpan *error_text);
+void ms_toml_free(TomlDocument *document);
+/* The index of table `name` in `doc->tables`, or -1. */
+int32_t ms_toml_find_table(const TomlDocument *doc, MsSpan name);
+
+/* ---- semver, packages & lock internals (lock.c) ---- */
+
 
 MS_NODISCARD bool ms_version_parse(MsArena *arena, MsSpan text, MsVersion *out, MsSpan *why);
 MS_NODISCARD bool ms_version_of_tag(MsArena *arena, MsSpan tag, MsVersion *out);
 MsBucket ms_version_bucket(const MsVersion *version);
 int ms_version_compare(const MsVersion *a, const MsVersion *b);
+int ms_bucket_compare(MsBucket a, MsBucket b);
+MsSpan ms_version_text(MsArena *arena, const MsVersion *version);
 bool ms_requirement_matches(const MsRequirement *requirement, const MsVersion *version);
 MS_NODISCARD bool ms_package_check_spec(MsArena *arena, MsSpan spec, MsSpan *why);
 MS_NODISCARD bool ms_package_check_version(MsArena *arena, MsSpan url, MsSpan reference,

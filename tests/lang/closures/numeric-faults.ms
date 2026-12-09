@@ -20,7 +20,7 @@ fn flip(a Float) Float => return -a
 test "add high overflows" {
 	message := expect_fault(
 		() => {
-			_bad := add(a: 9223372036854775807, b: 1)
+			void add(a: 9223372036854775807, b: 1)
 		}
 	)?
 	expect_contains(message, "Int overflow;")?
@@ -29,7 +29,7 @@ test "add high overflows" {
 test "add low overflows" {
 	message := expect_fault(
 		() => {
-			_bad := add(a: -9223372036854775808, b: -1)
+			void add(a: -9223372036854775808, b: -1)
 		}
 	)?
 	expect_contains(message, "Int overflow;")?
@@ -38,7 +38,7 @@ test "add low overflows" {
 test "subtract high overflows" {
 	message := expect_fault(
 		() => {
-			_bad := subtract(a: 9223372036854775807, b: -1)
+			void subtract(a: 9223372036854775807, b: -1)
 		}
 	)?
 	expect_contains(message, "Int overflow;")?
@@ -47,7 +47,7 @@ test "subtract high overflows" {
 test "subtract low overflows" {
 	message := expect_fault(
 		() => {
-			_bad := subtract(a: -9223372036854775808, b: 1)
+			void subtract(a: -9223372036854775808, b: 1)
 		}
 	)?
 	expect_contains(message, "Int overflow;")?
@@ -56,7 +56,7 @@ test "subtract low overflows" {
 test "multiply high overflows" {
 	message := expect_fault(
 		() => {
-			_bad := multiply(a: 9223372036854775807, b: 2)
+			void multiply(a: 9223372036854775807, b: 2)
 		}
 	)?
 	expect_contains(message, "Int overflow;")?
@@ -65,7 +65,7 @@ test "multiply high overflows" {
 test "multiply minimum overflows" {
 	message := expect_fault(
 		() => {
-			_bad := multiply(a: -9223372036854775808, b: -1)
+			void multiply(a: -9223372036854775808, b: -1)
 		}
 	)?
 	expect_contains(message, "Int overflow;")?
@@ -74,7 +74,7 @@ test "multiply minimum overflows" {
 test "divide minimum overflows" {
 	message := expect_fault(
 		() => {
-			_bad := divide(a: -9223372036854775808, b: -1)
+			void divide(a: -9223372036854775808, b: -1)
 		}
 	)?
 	expect_contains(message, "division overflow;")?
@@ -83,7 +83,7 @@ test "divide minimum overflows" {
 test "divide by zero faults" {
 	message := expect_fault(
 		() => {
-			_bad := divide(a: 1, b: 0)
+			void divide(a: 1, b: 0)
 		}
 	)?
 	expect_contains(message, "division by zero;")?
@@ -92,7 +92,7 @@ test "divide by zero faults" {
 test "remainder by zero faults" {
 	message := expect_fault(
 		() => {
-			_bad := remainder(a: 1, b: 0)
+			void remainder(a: 1, b: 0)
 		}
 	)?
 	expect_contains(message, "remainder by zero;")?
@@ -116,7 +116,7 @@ test "negation" {
 test "negating the minimum overflows" {
 	message := expect_fault(
 		() => {
-			_bad := negate(a: -9223372036854775808)
+			void negate(a: -9223372036854775808)
 		}
 	)?
 	expect_contains(message, "Int overflow;")?

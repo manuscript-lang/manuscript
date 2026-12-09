@@ -3,9 +3,13 @@
 // conform: origin=internal/cli/advisory_lint_test.go:16 TestSafetyAdvisoriesDoNotBecomeCheckErrors
 fn use(value Int?) Void {
 	match value {
-		_value => {
+		unused1 => {
+			void unused1
 			match value {
-				_value => void
+				unused2 => {
+					void unused2
+					void
+				}
 				null => void
 			}
 		}

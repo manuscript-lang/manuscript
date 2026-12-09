@@ -14,7 +14,7 @@ fn bump(var values List[UInt]) Void {
 test "closure direct" {
 	var values List[UInt] = []
 	callback := fn() List[UInt] => singleton(values)
-	_r := callback()
+	void callback()
 	expect_equal(values.length(), 1)?
 }
 

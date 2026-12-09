@@ -87,7 +87,7 @@ import (
 
 // Pop the current element and clear the self-closing flag, for void elements.
 fn pop_void(var p Parser) Void {
-	_popped := oe_pop(p)
+	void oe_pop(p)
 	p.has_self_closing = false
 }
 
@@ -162,7 +162,7 @@ fn start_document_part(var p Parser, rule Int) Bool {
 fn start_block_like(var p Parser, rule Int) Bool {
 	if rule == S_HEADING {
 		pop_p(p)
-		if is_heading(top_atom(p)) { _popped := oe_pop(p) }
+		if is_heading(top_atom(p)) { void oe_pop(p) }
 		add_element(p)
 		return true
 	}
@@ -201,7 +201,7 @@ fn start_form(var p Parser) Bool {
 
 // A button start tag.
 fn start_button(var p Parser) Bool {
-	_popped := pop_until(p, SCOPE_DEFAULT, A_BUTTON, -1, -1)
+	void pop_until(p, SCOPE_DEFAULT, A_BUTTON, -1, -1)
 	reconstruct_active_formatting_elements(p)
 	add_element(p)
 	p.frameset_ok = false
@@ -332,7 +332,7 @@ fn start_select(var p Parser) Bool {
 // Start tags for option and ruby elements.
 fn start_option_ruby(var p Parser, rule Int) Bool {
 	if rule == S_OPTION {
-		if top_atom(p) == A_OPTION { _popped := oe_pop(p) }
+		if top_atom(p) == A_OPTION { void oe_pop(p) }
 		reconstruct_active_formatting_elements(p)
 	} else if element_in_scope(p, SCOPE_DEFAULT, A_RUBY, -1, -1) {
 		if rule == S_RUBY_BASE {

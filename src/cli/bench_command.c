@@ -18,7 +18,7 @@
 #include "tooling/json_value.h"
 #include "cli/pipeline.h"
 #include "cli/test_document.h"
-#include "cli/test_options.h"
+#include "cli/invocation.h"
 #include "cli/test_records.h"
 #include "cli/clock.h"
 
@@ -485,8 +485,7 @@ static void print_summary(MsArena *arena, const TestDocument *document) {
 
 static int bench_input(MsArena *arena, const MsInvocation *invocation) {
   const MsSpan input = invocation->filename;
-  MsTestOptions options;
-  ms_test_options_parse(&invocation->arguments, &options);
+  MsTestOptions options = invocation->test;
   if (options.ops) {
     /* The counter slows the program, so run once: the count does not need more. */
     options.bench_iterations = options.bench_iterations > 0 ? options.bench_iterations : 1;
@@ -499,7 +498,6 @@ static int bench_input(MsArena *arena, const MsInvocation *invocation) {
   const MsLoadOptions load = {.imports_only = ms_cache_mode_from_env() == MS_CACHE_ON};
   if (!ms_checked_input_load_graph(arena, &checked, input, MS_INPUT_TESTS, &load)) {
     const int status = fail_bench_compile(arena, &checked, input);
-    ms_test_options_free(&options);
     ms_checked_input_free(&checked);
     return status;
   }
@@ -516,7 +514,6 @@ static int bench_input(MsArena *arena, const MsInvocation *invocation) {
     if (!ms_checked_input_finish_check(arena, &checked, MS_INPUT_TESTS, &load)) {
       const int status = fail_bench_compile(arena, &checked, input);
       ms_span_list_free(&names);
-      ms_test_options_free(&options);
       ms_checked_input_free(&checked);
       return status;
     }
@@ -591,7 +588,6 @@ static int bench_input(MsArena *arena, const MsInvocation *invocation) {
     }
   }
   ms_span_list_free(&names);
-  ms_test_options_free(&options);
   ms_checked_input_free(&checked);
   return status;
 }
@@ -600,8 +596,7 @@ int ms_bench_command(int argc, char **argv) {
   MsArena arena = ms_arena_new();
   MsInvocation invocation = {0};
   int status = ms_invocation_parse(&arena, "bench", argc, argv, &invocation);
-  MsTestOptions options;
-  ms_test_options_parse(&invocation.arguments, &options);
+  const MsTestOptions options = invocation.test;
   MsStrBuild captured = ms_strbuild_new();
   if (status == 0 && !test_selection_valid(&arena, &options)) {
     status = STATUS_USAGE;
@@ -613,7 +608,6 @@ int ms_bench_command(int argc, char **argv) {
     test_output_capture(NULL);
   }
   ms_strbuild_free(&captured);
-  ms_test_options_free(&options);
   ms_invocation_free(&invocation);
   ms_arena_free(&arena);
   return status;

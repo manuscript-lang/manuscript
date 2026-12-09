@@ -9,13 +9,14 @@ B Int := A + 1
 fn main() Void {
 	x := 1
 	var (
-		_a = 10
+		a = 10
 		b = fn(y Int) Int {
 			return y + 1
 		}
 	)
 	c := 11
-	_d := "Hi"
-	_a += x + b(c)
+	void "Hi"
+	a += x + b(c)
+	void a
 }
 // expect-exit: 0

@@ -16,6 +16,6 @@ fn call(view Read) Void {
 	task := fn() Int {
 		return callback()
 	}
-	_result := run(task)
+	void run(task)
 }
 // expect-exit: 0

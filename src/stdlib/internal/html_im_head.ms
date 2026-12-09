@@ -95,7 +95,7 @@ fn head_start(var p Parser) Bool {
 
 // Pop the current element and clear the self-closing flag.
 fn pop_void_head(var p Parser) Void {
-	_popped := oe_pop(p)
+	void oe_pop(p)
 	p.has_self_closing = false
 }
 
@@ -119,8 +119,7 @@ fn head_template_end(var p Parser) Bool {
 	}
 
 	clear_active_formatting_elements(p)
-
-	_templates := p.template_stack.pop()
+	void p.template_stack.pop()
 	reset_insertion_mode(p)
 	return true
 }
@@ -130,7 +129,7 @@ fn head_end(var p Parser) Bool {
 	a := p.tok_atom
 
 	if a == A_HEAD {
-		_popped := oe_pop(p)
+		void oe_pop(p)
 		p.im = IM_AFTER_HEAD
 		return true
 	}

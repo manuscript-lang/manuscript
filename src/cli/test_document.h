@@ -6,7 +6,7 @@
 
 #include "base/strbuild.h"
 #include "tooling/json_value.h"
-#include "cli/test_options.h"
+#include "cli/invocation.h"
 
 typedef struct TestRegex TestRegex;
 

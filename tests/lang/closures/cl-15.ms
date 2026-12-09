@@ -28,8 +28,7 @@ test "derived value equality" {
 	expect_equal([1, 2], [1, 2])?
 	expect_not_equal([1, 2], [2, 1])?
 	expect_equal(preserve_key("key"), "key")?
-
-	_callback := Callback(increment)
+	void Callback(increment)
 }
 // expect-exit: 0
 // expect-tests: passed=1 failed=0

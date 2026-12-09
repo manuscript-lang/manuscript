@@ -106,10 +106,10 @@ test "UTF8 rejects invalid offsets without negative index wrapping" {
 
 	for offset in offset_list {
 		first_fault := () => {
-			_ignored := decode_first(data, offset)
+			void decode_first(data, offset)
 		}
 		last_fault := () => {
-			_ignored := decode_last(data, offset)
+			void decode_last(data, offset)
 		}
 		(
 			expect_contains(

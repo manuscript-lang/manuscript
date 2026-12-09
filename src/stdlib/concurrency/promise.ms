@@ -111,7 +111,7 @@ fn Promise[T].done() Bool {
 // result nobody took is dropped, which closes what it holds.
 fn move Promise[T].close() Void! {
 	if msrt_promise_close(self.id) {
-		_leftover := msrt_promise_take[Slot[T]](self.id)
+		void msrt_promise_take[Slot[T]](self.id)
 		msrt_promise_drop(self.id)
 	}
 }

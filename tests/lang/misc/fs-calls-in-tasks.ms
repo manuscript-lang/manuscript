@@ -53,7 +53,7 @@ test "file-system calls from concurrent tasks" {
 	text := read_file(f"{root}/one/c.txt").wait()?
 	expect_equal(text, "one!".to_bytes())?
 
-	_gone := remove(root, true)
+	void remove(root, true)
 }
 // expect-exit: 0
 // expect-tests: passed=1 failed=0

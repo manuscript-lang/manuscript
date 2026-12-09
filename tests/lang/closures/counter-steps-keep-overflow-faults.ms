@@ -59,7 +59,7 @@ test "counts reach the extreme without a fault" {
 test "reassigned counter still faults" {
 	message := expect_fault(
 		() => {
-			_ignored := reset_then_step()
+			void reset_then_step()
 		}
 	)?
 	expect_contains(message, "Int overflow;")?
@@ -68,7 +68,7 @@ test "reassigned counter still faults" {
 test "conditionally reassigned counter still faults" {
 	message := expect_fault(
 		() => {
-			_ignored := nested_reset(flag: true)
+			void nested_reset(flag: true)
 		}
 	)?
 	expect_contains(message, "Int overflow;")?

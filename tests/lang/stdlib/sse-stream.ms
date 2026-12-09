@@ -186,7 +186,7 @@ test "truncated streams fail and clean ends succeed" {
 	}
 
 	for source in ["", "data: a\n\n", ": keepalive\n", "data: a\r\n\r\n", "\n"] {
-		_events := decode([source.to_bytes()])?
+		void decode([source.to_bytes()])?
 	}
 }
 

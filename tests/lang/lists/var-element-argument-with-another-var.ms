@@ -23,7 +23,7 @@ fn adopt(var holder Holder, var count Int, move handle FileHandle) Void {
 test "an element and a local are both passed as var" {
 	root := expect_ok(temporary("manuscript-var-element-"))?
 	path := f"{root.path()}/f"
-	_written := expect_ok(write_file(path, "x").wait())?
+	void expect_ok(write_file(path, "x").wait())?
 	var holders = [Holder(), Holder()]
 	var count = 0
 	adopt(holders[1], count, expect_ok(open(path, OpenMode.Read))?)

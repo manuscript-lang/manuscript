@@ -21,7 +21,7 @@ type Resource {
 // Cleanup runs on the resource's own copy, so a marker file is how a caller observes
 // it.
 fn move Resource.close() Void! {
-	_written := write_file(self.marker, "closed", true).wait()
+	void write_file(self.marker, "closed", true).wait()
 }
 
 fn closed(marker String) Bool => read_file(marker).wait().is_ok()
@@ -35,7 +35,10 @@ fn generic[T Equal](left, right T) Bool => left == right
 
 fn returning_match() Bool {
 	return true == match present(1) {
-		_value => return false
+		unused2 => {
+			void unused2
+			return false
+		}
 		null => false
 	}
 }
@@ -88,7 +91,7 @@ fn defaulted(
 	value Int = match present(2) {
 		number => {
 			var _resource = Resource(marker.clone())
-			_used := void
+			void void
 			void _resource.close()
 			number
 		} null => 0
@@ -133,14 +136,15 @@ fn nested_results(marker String) Int! {
 		return ok(false)
 	}
 
-	_ignored := child()
+	void child()
 	value := failed()?
 	return ok(value)
 }
 
 fn statement_match_try(marker String) Int! {
 	match present(1) {
-		_value => {
+		unused1 => {
+			void unused1
 			_resource := Resource(marker.clone())
 			value := failed()?
 			return ok(value)
@@ -155,10 +159,10 @@ fn value_match_loop_try(marker String) Int! {
 	var index = 0
 
 	while index < 2 {
-		_selected := match present(index) {
+		void match present(index) {
 			number => {
 				var _resource = Resource(marker.clone())
-				_value := failed()?
+				void failed()?
 				void _resource.close()
 				number
 			}

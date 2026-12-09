@@ -366,7 +366,4 @@ void ms_check_cache_finish(struct MsCache *store, const char *label, uint32_t hi
                            const uint8_t (*keys)[32], const bool *eligible, uint32_t nuser, bool defer_prune,
                            MsStrBuild *keep_keys_out, bool *any_stored_out, bool stored_now);
 
-/* Removes `name:` from an argument written `name: name` when the call binds the same parameter without it (`ms fmt --drop-labels`). */
-MsSpan ms_drop_redundant_labels(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsSpan source);
-
 #endif

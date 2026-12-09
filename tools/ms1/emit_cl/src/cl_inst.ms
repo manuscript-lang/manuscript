@@ -837,7 +837,7 @@ fn emit_str_bytes_op(
 			rt, "msrt_string_scalar_text", [CL_I64, CL_I64, CL_I64], CL_NO_RET
 		)
 		out := alloc_slot_addr(b, module, MIR_TY_STRING)
-		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], cx.vals[bv.to_int()], out], 0)
+		void ms_cl_call(b, fn_id, [cx.vals[a.to_int()], cx.vals[bv.to_int()], out], 0)
 		cx.vals[i] = out
 		return true
 	}
@@ -846,7 +846,7 @@ fn emit_str_bytes_op(
 		sym := if op == MOP_STR_APPEND { "msrt_string_append" } else { "msrt_string_concat" }
 		fn_id := rt_declare(rt, sym, [CL_I64, CL_I64, CL_I64], CL_NO_RET)
 		out := alloc_slot_addr(b, module, MIR_TY_STRING)
-		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], cx.vals[bv.to_int()], out], 0)
+		void ms_cl_call(b, fn_id, [cx.vals[a.to_int()], cx.vals[bv.to_int()], out], 0)
 		cx.vals[i] = out
 		return true
 	}
@@ -904,7 +904,7 @@ fn emit_str_bytes_op(
 		}
 		fn_id := rt_declare(rt, name, [CL_I64, CL_I64], CL_NO_RET)
 		out := alloc_slot_addr(b, module, MIR_TY_STRING)
-		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], out], 0)
+		void ms_cl_call(b, fn_id, [cx.vals[a.to_int()], out], 0)
 		cx.vals[i] = out
 		return true
 	}
@@ -914,7 +914,7 @@ fn emit_str_bytes_op(
 		sym := if op == MOP_STR_VIEW { "msrt_string_view" } else { "msrt_string_slice" }
 		fn_id := rt_declare(rt, sym, [CL_I64, CL_I64, CL_I64, CL_I64], CL_NO_RET)
 		out := alloc_slot_addr(b, module, MIR_TY_STRING)
-		_r := ms_cl_call(
+		void ms_cl_call(
 			b,
 			fn_id,
 			[
@@ -933,7 +933,7 @@ fn emit_str_bytes_op(
 		fn_id := rt_declare(rt, sym, [CL_I64, CL_I64], CL_NO_RET)
 		w := widen_to_i64(b, aty, cx.vals[a.to_int()])
 		out := alloc_slot_addr(b, module, MIR_TY_STRING)
-		_r := ms_cl_call(b, fn_id, [w, out], 0)
+		void ms_cl_call(b, fn_id, [w, out], 0)
 		cx.vals[i] = out
 		return true
 	}
@@ -952,7 +952,7 @@ fn emit_str_bytes_op(
 			cx.vals[a.to_int()]
 		}
 		out := alloc_slot_addr(b, module, MIR_TY_STRING)
-		_r := ms_cl_call(b, fn_id, [fv, out], 0)
+		void ms_cl_call(b, fn_id, [fv, out], 0)
 		cx.vals[i] = out
 		return true
 	}
@@ -965,7 +965,7 @@ fn emit_str_bytes_op(
 		}
 		fn_id := rt_declare(rt, name, [CL_I64, CL_I64], CL_NO_RET)
 		out := alloc_slot_addr(b, module, ty)
-		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], out], 0)
+		void ms_cl_call(b, fn_id, [cx.vals[a.to_int()], out], 0)
 		cx.vals[i] = out
 		return true
 	}
@@ -975,7 +975,7 @@ fn emit_str_bytes_op(
 			rt, "msrt_string_split", [CL_I64, CL_I64, CL_I64], CL_NO_RET
 		)
 		out := alloc_slot_addr(b, module, ty)
-		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], cx.vals[bv.to_int()], out], 0)
+		void ms_cl_call(b, fn_id, [cx.vals[a.to_int()], cx.vals[bv.to_int()], out], 0)
 		cx.vals[i] = out
 		return true
 	}
@@ -986,7 +986,7 @@ fn emit_str_bytes_op(
 			rt, "msrt_string_line_at", [CL_I64, CL_I64, CL_I64, CL_I64], CL_NO_RET
 		)
 		out := alloc_slot_addr(b, module, MIR_TY_STRING)
-		_r := ms_cl_call(
+		void ms_cl_call(
 			b,
 			fn_id,
 			[
@@ -1005,7 +1005,7 @@ fn emit_str_bytes_op(
 			rt, "msrt_string_split_at", [CL_I64, CL_I64, CL_I64, CL_I64], CL_NO_RET
 		)
 		out := alloc_slot_addr(b, module, MIR_TY_STRING)
-		_r := ms_cl_call(
+		void ms_cl_call(
 			b,
 			fn_id,
 			[
@@ -1027,7 +1027,7 @@ fn emit_str_bytes_op(
 		// Room for the eight pieces the runtime puts in the frame.
 		buf := ms_cl_stack_addr(b, ms_cl_stack_slot(b, 8 * 16, 3), 0)
 		out := alloc_slot_addr(b, module, ty)
-		_r := ms_cl_call(
+		void ms_cl_call(
 			b, fn_id, [cx.vals[a.to_int()], cx.vals[bv.to_int()], buf, out], 0
 		)
 		cx.vals[i] = out
@@ -1040,7 +1040,7 @@ fn emit_str_bytes_op(
 			rt, "msrt_string_replace", [CL_I64, CL_I64, CL_I64, CL_I64], CL_NO_RET
 		)
 		out := alloc_slot_addr(b, module, MIR_TY_STRING)
-		_r := ms_cl_call(
+		void ms_cl_call(
 			b,
 			fn_id,
 			[
@@ -1058,7 +1058,7 @@ fn emit_str_bytes_op(
 			rt, "msrt_string_repeat", [CL_I64, CL_I64, CL_I64], CL_NO_RET
 		)
 		out := alloc_slot_addr(b, module, MIR_TY_STRING)
-		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], cx.vals[bv.to_int()], out], 0)
+		void ms_cl_call(b, fn_id, [cx.vals[a.to_int()], cx.vals[bv.to_int()], out], 0)
 		cx.vals[i] = out
 		return true
 	}
@@ -1100,7 +1100,7 @@ fn emit_str_bytes_op(
 			rt, "msrt_bytes_view", [CL_I64, CL_I64, CL_I64, CL_I64], CL_NO_RET
 		)
 		out := alloc_slot_addr(b, module, MIR_TY_BYTES)
-		_r := ms_cl_call(
+		void ms_cl_call(
 			b,
 			fn_id,
 			[
@@ -1239,7 +1239,7 @@ fn emit_list_op(
 		reserve_fn := rt_declare(
 			rt, "ms_list_reserve", [CL_I64, CL_I64, CL_I64], CL_NO_RET
 		)
-		_r := ms_cl_call(
+		void ms_cl_call(
 			b, reserve_fn, [lst, ms_cl_iconst(b, CL_I64, elem_sz.to_int()), cap], 0
 		)
 		cx.vals[i] = lst
@@ -1292,11 +1292,11 @@ fn emit_list_op(
 			ms_cl_brif(b, oob, trap_blk, empty, ok_blk, empty)
 			ms_cl_cold(b, trap_blk)
 			ms_cl_enter(b, trap_blk)
-
-			_p := ms_cl_call(
+			void ms_cl_call(
 				b, rt_declare(rt, "msrt_post_index", [CL_I64, CL_I64], CL_NO_RET),
 				[idx_val, len_v], 0
 			)
+
 			zv := zero_val(b, module, elem_ty)
 			ms_cl_jump(b, done_blk, [zv])
 			ms_cl_enter(b, ok_blk)
@@ -1385,8 +1385,7 @@ fn emit_list_op(
 			ms_cl_brif(b, oob, trap_blk, empty, ok_blk, empty)
 			ms_cl_cold(b, trap_blk)
 			ms_cl_enter(b, trap_blk)
-
-			_p := ms_cl_call(
+			void ms_cl_call(
 				b,
 				rt_declare(
 					rt, "msrt_post_list_index", [CL_I64, CL_I64, CL_I64], CL_NO_RET
@@ -1500,7 +1499,7 @@ fn emit_list_op(
 			rt, "msrt_list_join_fast", [CL_I64, CL_I64, CL_I64, CL_I64], CL_I8
 		)
 		out := alloc_slot_addr(b, module, MIR_TY_STRING)
-		_r := ms_cl_call(
+		void ms_cl_call(
 			b, fn_id, [cx.vals[a.to_int()], ed, cx.vals[bv.to_int()], out], 1
 		)
 		cx.vals[i] = out
@@ -1518,7 +1517,7 @@ fn emit_list_op(
 		out := alloc_slot_addr(b, module, ty)
 		desc := ms_cl_data_addr(b, type_desc_data_id(dt, ty))
 		fn_id := rt_declare(rt, "msrt_slot_copy", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
-		_r := ms_cl_call(b, fn_id, [desc, src, out], 0)
+		void ms_cl_call(b, fn_id, [desc, src, out], 0)
 		cx.vals[i] = if is_scalar_ty(ty) { load_val(b, module, ty, out, 0) } else { out }
 		return true
 	}
@@ -1528,7 +1527,7 @@ fn emit_list_op(
 		ed := ms_cl_data_addr(b, type_desc_data_id(dt, elem_ty))
 		fn_id := rt_declare(rt, "msrt_list_clone", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
 		out := alloc_slot_addr(b, module, ty)
-		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], ed, out], 0)
+		void ms_cl_call(b, fn_id, [cx.vals[a.to_int()], ed, out], 0)
 		cx.vals[i] = out
 		return true
 	}
@@ -1537,7 +1536,7 @@ fn emit_list_op(
 		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
 		ed := ms_cl_data_addr(b, type_desc_data_id(dt, elem_ty))
 		fn_id := rt_declare(rt, "msrt_list_extend", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
-		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], ed, cx.vals[bv.to_int()]], 0)
+		void ms_cl_call(b, fn_id, [cx.vals[a.to_int()], ed, cx.vals[bv.to_int()]], 0)
 		return true
 	}
 
@@ -1556,12 +1555,12 @@ fn emit_list_op(
 			)
 			ed := ms_cl_data_addr(b, type_desc_data_id(dt, elem_ty))
 			cmp := ms_cl_func_addr(b, cmp_id)
-			_r := ms_cl_call(
+			void ms_cl_call(
 				b, fn_id, [cx.vals[a.to_int()], ed, cmp, ms_cl_iconst(b, CL_I64, 0)], 0
 			)
 		} else {
 			fn_id := rt_declare(rt, "msrt_list_sort_ints", [CL_I64, CL_I64], CL_NO_RET)
-			_r := ms_cl_call(
+			void ms_cl_call(
 				b, fn_id, [cx.vals[a.to_int()], ms_cl_iconst(b, CL_I64, 0)], 0
 			)
 		}
@@ -1576,7 +1575,7 @@ fn emit_list_op(
 		)
 		ed := ms_cl_data_addr(b, type_desc_data_id(dt, elem_ty))
 		cmp := ms_cl_func_addr(b, sort_thunk(rt, elem_ty))
-		_r := ms_cl_call(
+		void ms_cl_call(
 			b, fn_id, [cx.vals[a.to_int()], ed, cmp, cx.vals[bv.to_int()]], 0
 		)
 		return true
@@ -1591,9 +1590,10 @@ fn emit_list_op(
 			fn_id := rt_declare(
 				rt, "msrt_list_remove_take", [CL_I64, CL_I64, CL_I64, CL_I64], CL_NO_RET
 			)
-			_r := ms_cl_call(
+			void ms_cl_call(
 				b, fn_id, [cx.vals[a.to_int()], ed, cx.vals[bv.to_int()], taken], 0
 			)
+
 			dp := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, taken, 0)
 			has_dp := ms_cl_icmp(b, CL_NE, dp, ms_cl_iconst(b, CL_I64, 0))
 			empty List[UInt32] := []
@@ -1606,7 +1606,7 @@ fn emit_list_op(
 			ms_cl_enter(b, load_blk)
 
 			lv := load_val(b, module, ty, dp, 0)
-			_fr := ms_cl_call(b, rt_free(rt), [dp], 0)
+			void ms_cl_call(b, rt_free(rt), [dp], 0)
 			ms_cl_jump(b, done_blk, [lv])
 			ms_cl_enter(b, nil_blk)
 
@@ -1618,7 +1618,7 @@ fn emit_list_op(
 		}
 
 		fn_id := rt_declare(rt, "msrt_list_remove", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
-		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], ed, cx.vals[bv.to_int()]], 0)
+		void ms_cl_call(b, fn_id, [cx.vals[a.to_int()], ed, cx.vals[bv.to_int()]], 0)
 		return true
 	}
 
@@ -1632,7 +1632,7 @@ fn emit_list_op(
 		fn_id := rt_declare(
 			rt, "msrt_list_insert", [CL_I64, CL_I64, CL_I64, CL_I64], CL_NO_RET
 		)
-		_r := ms_cl_call(
+		void ms_cl_call(
 			b, fn_id, [cx.vals[a.to_int()], ed, cx.vals[f.extra[ex].to_int()], slot], 0
 		)
 		return true
@@ -1653,7 +1653,7 @@ fn emit_list_op(
 				rt, "msrt_list_splice_take",
 				[CL_I64, CL_I64, CL_I64, CL_I64, CL_I64, CL_I64], CL_NO_RET
 			)
-			_r := ms_cl_call(
+			void ms_cl_call(
 				b, fn_id, [cx.vals[a.to_int()], ed, start_v, count_v, repl_ptr, out], 0
 			)
 			cx.vals[i] = out
@@ -1663,7 +1663,7 @@ fn emit_list_op(
 		fn_id := rt_declare(
 			rt, "msrt_list_splice", [CL_I64, CL_I64, CL_I64, CL_I64, CL_I64], CL_NO_RET
 		)
-		_r := ms_cl_call(
+		void ms_cl_call(
 			b, fn_id, [cx.vals[a.to_int()], ed, start_v, count_v, repl_ptr], 0
 		)
 		return true
@@ -1676,7 +1676,7 @@ fn emit_list_op(
 			rt, "msrt_list_repeat", [CL_I64, CL_I64, CL_I64, CL_I64], CL_NO_RET
 		)
 		out := alloc_slot_addr(b, module, ty)
-		_r := ms_cl_call(
+		void ms_cl_call(
 			b, fn_id, [cx.vals[a.to_int()], ed, cx.vals[bv.to_int()], out], 0
 		)
 		cx.vals[i] = out
@@ -1765,7 +1765,7 @@ fn emit_map_op(
 		if type_needs_drop(module, val_ty) {
 			ip := spill_to_ptr(b, module, val_ty, cx.vals[f.extra[ex + 1].to_int()])
 			drop_fn := rt_declare(rt, "msrt_slot_drop", [CL_I64, CL_I64], CL_NO_RET)
-			_d := ms_cl_call(b, drop_fn, [vd, ip], 0)
+			void ms_cl_call(b, drop_fn, [vd, ip], 0)
 		}
 
 		ms_cl_jump(b, done_blk, empty)
@@ -1784,14 +1784,14 @@ fn emit_map_op(
 			copy_fn := rt_declare(
 				rt, "msrt_slot_copy", [CL_I64, CL_I64, CL_I64], CL_NO_RET
 			)
-			_c := ms_cl_call(b, copy_fn, [kd, kp, copy_ptr], 0)
+			void ms_cl_call(b, copy_fn, [kd, kp, copy_ptr], 0)
 			stored_kp = copy_ptr
 		}
 
 		add := rt_declare(
 			rt, "msrt_map_add", [CL_I64, CL_I64, CL_I64, CL_I64, CL_I64], CL_NO_RET
 		)
-		_r := ms_cl_call(b, add, [mp, kd, vd, stored_kp, vp], 0)
+		void ms_cl_call(b, add, [mp, kd, vd, stored_kp, vp], 0)
 		ms_cl_jump(b, done_blk, empty)
 		ms_cl_enter(b, done_blk)
 		return true
@@ -1808,7 +1808,7 @@ fn emit_map_op(
 				rt, "msrt_map_add_take",
 				[CL_I64, CL_I64, CL_I64, CL_I64, CL_I64, CL_I64], CL_NO_RET
 			)
-			_r := ms_cl_call(b, fn_id, [mp, kd, vd, kp, vp, out], 0)
+			void ms_cl_call(b, fn_id, [mp, kd, vd, kp, vp, out], 0)
 			cx.vals[i] = out
 			return true
 		}
@@ -1816,7 +1816,7 @@ fn emit_map_op(
 		fn_id := rt_declare(
 			rt, "msrt_map_add", [CL_I64, CL_I64, CL_I64, CL_I64, CL_I64], CL_NO_RET
 		)
-		_r := ms_cl_call(b, fn_id, [mp, kd, vd, kp, vp], 0)
+		void ms_cl_call(b, fn_id, [mp, kd, vd, kp, vp], 0)
 		return true
 	}
 
@@ -1872,13 +1872,13 @@ fn emit_map_op(
 			fn_id := rt_declare(
 				rt, "msrt_map_clear_take", [CL_I64, CL_I64, CL_I64, CL_I64], CL_NO_RET
 			)
-			_r := ms_cl_call(b, fn_id, [mp, kd, vd, out], 0)
+			void ms_cl_call(b, fn_id, [mp, kd, vd, out], 0)
 			cx.vals[i] = out
 			return true
 		}
 
 		fn_id := rt_declare(rt, "msrt_map_clear", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
-		_r := ms_cl_call(b, fn_id, [mp, kd, vd], 0)
+		void ms_cl_call(b, fn_id, [mp, kd, vd], 0)
 		return true
 	}
 
@@ -1891,7 +1891,7 @@ fn emit_map_op(
 				rt, "msrt_map_remove_take", [CL_I64, CL_I64, CL_I64, CL_I64, CL_I64],
 				CL_NO_RET
 			)
-			_r := ms_cl_call(b, fn_id, [mp, kd, vd, kp, out], 0)
+			void ms_cl_call(b, fn_id, [mp, kd, vd, kp, out], 0)
 			cx.vals[i] = out
 			return true
 		}
@@ -1899,7 +1899,7 @@ fn emit_map_op(
 		fn_id := rt_declare(
 			rt, "msrt_map_remove", [CL_I64, CL_I64, CL_I64, CL_I64], CL_NO_RET
 		)
-		_r := ms_cl_call(b, fn_id, [mp, kd, vd, kp], 0)
+		void ms_cl_call(b, fn_id, [mp, kd, vd, kp], 0)
 		return true
 	}
 
@@ -1912,7 +1912,7 @@ fn emit_map_op(
 	}
 	fn_id := rt_declare(rt, name, [CL_I64, CL_I64, CL_I64, CL_I64], CL_NO_RET)
 	out := alloc_slot_addr(b, module, ty)
-	_r := ms_cl_call(b, fn_id, [mp, kd, vd, out], 0)
+	void ms_cl_call(b, fn_id, [mp, kd, vd, out], 0)
 	cx.vals[i] = out
 	return true
 }
@@ -2241,7 +2241,7 @@ fn emit_extern_call(
 	}
 
 	if ty == MIR_TY_VOID {
-		_r := call_native(b, module, rt, callee, callee_id, described, cargs, 0)
+		void call_native(b, module, rt, callee, callee_id, described, cargs, 0)
 		return
 	}
 
@@ -2338,8 +2338,7 @@ fn emit_extern_call(
 
 	out := zero_val(b, module, ty)
 	cargs.append(out)
-
-	_r := call_native(b, module, rt, callee, callee_id, described, cargs, 0)
+	void call_native(b, module, rt, callee, callee_id, described, cargs, 0)
 	cx.vals[i] = out
 }
 
@@ -2380,10 +2379,10 @@ fn emit_internal_call(
 	}
 
 	if has_sret(callee.ret_type) {
-		_r := ms_cl_call(b, callee_id, cargs, 0)
+		void ms_cl_call(b, callee_id, cargs, 0)
 		cx.vals[i] = sret
 	} else if callee.ret_type == MIR_TY_VOID {
-		_r := ms_cl_call(b, callee_id, cargs, 0)
+		void ms_cl_call(b, callee_id, cargs, 0)
 	} else {
 		rets := ms_cl_call(b, callee_id, cargs, 1)
 		cx.vals[i] = rets[0]
@@ -2421,7 +2420,7 @@ fn call_change(module MirModule, c, b UInt64, closure, ty, arg UInt32) UInt32 {
 	cargs.append(arg)
 
 	if has_sret(ty) {
-		_r := ms_cl_call_indirect(b, sig, fn_ptr, cargs, 0)
+		void ms_cl_call_indirect(b, sig, fn_ptr, cargs, 0)
 		return sret
 	}
 
@@ -2515,10 +2514,10 @@ fn emit_indirect_call(
 	}
 
 	if has_sret(ty) {
-		_r := ms_cl_call_indirect(b, sig, fn_ptr, cargs, 0)
+		void ms_cl_call_indirect(b, sig, fn_ptr, cargs, 0)
 		cx.vals[i] = sret
 	} else if ty == MIR_TY_VOID {
-		_r := ms_cl_call_indirect(b, sig, fn_ptr, cargs, 0)
+		void ms_cl_call_indirect(b, sig, fn_ptr, cargs, 0)
 	} else {
 		rets := ms_cl_call_indirect(b, sig, fn_ptr, cargs, 1)
 		cx.vals[i] = rets[0]
@@ -2891,7 +2890,7 @@ export fn emit_inst(
 		} else {
 			ms_cl_data_addr(b, dt.nl_str_id)
 		}
-		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], end_ptr], 0)
+		void ms_cl_call(b, fn_id, [cx.vals[a.to_int()], end_ptr], 0)
 		return
 	}
 
@@ -2902,9 +2901,10 @@ export fn emit_inst(
 		wfn := rt_declare(rt, "msrt_io_write_stdout_end", [CL_I64, CL_I64], CL_NO_RET)
 		w := widen_to_i64(b, aty, cx.vals[a.to_int()])
 		tmp := alloc_slot_addr(b, module, MIR_TY_STRING)
-		_r1 := ms_cl_call(b, itos, [w, tmp], 0)
+		void ms_cl_call(b, itos, [w, tmp], 0)
+
 		nl := ms_cl_data_addr(b, dt.nl_str_id)
-		_r2 := ms_cl_call(b, wfn, [tmp, nl], 0)
+		void ms_cl_call(b, wfn, [tmp, nl], 0)
 		return
 	}
 
@@ -3267,12 +3267,10 @@ export fn emit_inst(
 		)
 		sig := ms_cl_sig_new(rt.c)
 		ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
-
-		_r := ms_cl_call_indirect(b, sig, dfn, [dp], 0)
+		void ms_cl_call_indirect(b, sig, dfn, [dp], 0)
 		ms_cl_jump(b, done_blk, empty)
 		ms_cl_enter(b, bor_blk)
-
-		_fr := ms_cl_call(b, rt_free(rt), [dp], 0)
+		void ms_cl_call(b, rt_free(rt), [dp], 0)
 		ms_cl_jump(b, done_blk, empty)
 		ms_cl_enter(b, done_blk)
 		return
@@ -3333,13 +3331,12 @@ export fn emit_inst(
 
 		if module.uses_runtime {
 			dfn := rt_declare(rt, "msrt_obj_drop", [CL_I64], CL_NO_RET)
-			_r := ms_cl_call(b, dfn, [env_obj], 0)
+			void ms_cl_call(b, dfn, [env_obj], 0)
 		} else {
 			dfp := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, env_obj, 8)
 			sig := ms_cl_sig_new(rt.c)
 			ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
-
-			_r := ms_cl_call_indirect(b, sig, dfp, [env_obj], 0)
+			void ms_cl_call_indirect(b, sig, dfp, [env_obj], 0)
 		}
 
 		// The slot is left empty so that a second drop of it frees nothing.
@@ -3350,13 +3347,13 @@ export fn emit_inst(
 	}
 
 	if op == MOP_BOX_FREE {
-		_fr := ms_cl_call(b, rt_free(rt), [cx.vals[a.to_int()]], 0)
+		void ms_cl_call(b, rt_free(rt), [cx.vals[a.to_int()]], 0)
 		return
 	}
 
 	if op == MOP_LIST_FREE_RAW {
 		fn_id := rt_declare(rt, "msrt_list_free_raw", [CL_I64], CL_NO_RET)
-		_fr := ms_cl_call(b, fn_id, [cx.vals[a.to_int()]], 0)
+		void ms_cl_call(b, fn_id, [cx.vals[a.to_int()]], 0)
 		return
 	}
 
@@ -3374,7 +3371,7 @@ export fn emit_inst(
 		) {
 			desc := ms_cl_data_addr(b, type_desc_data_id(dt, cty))
 			cfn := rt_declare(rt, "msrt_slot_copy", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
-			_r := ms_cl_call(b, cfn, [desc, cx.vals[a.to_int()], new_p], 0)
+			void ms_cl_call(b, cfn, [desc, cx.vals[a.to_int()], new_p], 0)
 		} else if lay.size > 0 {
 			ms_cl_copy(b, new_p, cx.vals[a.to_int()], lay.size)
 		}
@@ -3401,7 +3398,7 @@ export fn emit_inst(
 		if type_needs_drop(module, ety) and module.uses_runtime {
 			desc := ms_cl_data_addr(b, type_desc_data_id(dt, ety))
 			cfn := rt_declare(rt, "msrt_slot_copy", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
-			_r := ms_cl_call(b, cfn, [desc, src_ep, dst_ep], 0)
+			void ms_cl_call(b, cfn, [desc, src_ep, dst_ep], 0)
 		} else if lay.size > 0 {
 			ms_cl_copy(b, dst_ep, src_ep, lay.size)
 		}
@@ -3445,7 +3442,7 @@ export fn emit_inst(
 		fp := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, clo, 0)
 		ep_raw := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, clo, 8)
 		ep := ms_cl_binary(b, CL_BAND, ep_raw, ms_cl_iconst(b, CL_I64, -2))
-		_r := ms_cl_call(b, fn_id, [fp, ep], 0)
+		void ms_cl_call(b, fn_id, [fp, ep], 0)
 		return
 	}
 
@@ -3573,10 +3570,10 @@ export fn emit_inst(
 		}
 
 		if has_sret(mf.ret_type) {
-			_r := ms_cl_call_indirect(b, tsig, fn_ptr, cargs, 0)
+			void ms_cl_call_indirect(b, tsig, fn_ptr, cargs, 0)
 			cx.vals[i] = sret
 		} else if mf.ret_type == MIR_TY_VOID {
-			_r := ms_cl_call_indirect(b, tsig, fn_ptr, cargs, 0)
+			void ms_cl_call_indirect(b, tsig, fn_ptr, cargs, 0)
 		} else {
 			rets := ms_cl_call_indirect(b, tsig, fn_ptr, cargs, 1)
 			cx.vals[i] = rets[0]
@@ -3694,20 +3691,20 @@ fn emit_cl_drop_slot(
 ) Void {
 	if ty == MIR_TY_STRING {
 		fn_id := rt_declare(rt, "msrt_string_free", [CL_I64], CL_NO_RET)
-		_r := ms_cl_call(b, fn_id, [slot], 0)
+		void ms_cl_call(b, fn_id, [slot], 0)
 		return
 	}
 
 	if mir_is_bytes(ty) {
 		fn_id := rt_declare(rt, "msrt_bytes_drop", [CL_I64], CL_NO_RET)
-		_r := ms_cl_call(b, fn_id, [slot], 0)
+		void ms_cl_call(b, fn_id, [slot], 0)
 		return
 	}
 
 	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
 		ed := ms_cl_data_addr(b, type_desc_data_id(dt, list_elem_ty(module, ty)))
 		fn_id := rt_declare(rt, "msrt_list_drop", [CL_I64, CL_I64], CL_NO_RET)
-		_r := ms_cl_call(b, fn_id, [slot, ed], 0)
+		void ms_cl_call(b, fn_id, [slot, ed], 0)
 		return
 	}
 
@@ -3716,7 +3713,7 @@ fn emit_cl_drop_slot(
 		kd := ms_cl_data_addr(b, type_desc_data_id(dt, module.map_keys[mi]))
 		vd := ms_cl_data_addr(b, type_desc_data_id(dt, module.map_vals[mi]))
 		fn_id := rt_declare(rt, "msrt_map_drop", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
-		_r := ms_cl_call(b, fn_id, [slot, kd, vd], 0)
+		void ms_cl_call(b, fn_id, [slot, kd, vd], 0)
 		return
 	}
 
@@ -3730,7 +3727,7 @@ fn emit_cl_drop_slot(
 		ms_cl_enter(b, run_blk)
 
 		fn_id := rt_declare(rt, "msrt_obj_drop", [CL_I64], CL_NO_RET)
-		_r := ms_cl_call(b, fn_id, [obj], 0)
+		void ms_cl_call(b, fn_id, [obj], 0)
 		ms_cl_jump(b, done_blk, empty)
 		ms_cl_enter(b, done_blk)
 		return
@@ -3739,7 +3736,7 @@ fn emit_cl_drop_slot(
 	if type_needs_drop(module, ty) {
 		desc := ms_cl_data_addr(b, type_desc_data_id(dt, ty))
 		fn_id := rt_declare(rt, "msrt_slot_drop", [CL_I64, CL_I64], CL_NO_RET)
-		_r := ms_cl_call(b, fn_id, [desc, slot], 0)
+		void ms_cl_call(b, fn_id, [desc, slot], 0)
 	}
 }
 
@@ -3828,14 +3825,14 @@ fn emit_str_join(
 		if f.tys[v.to_int()] == MIR_TY_STRING {
 			dst = ms_cl_call(b, write_fn, [part_ptrs[idx], dst], 1)[0]
 		} else {
-			_mc := ms_cl_call(b, memcpy_fn, [dst, part_ptrs[idx], part_lens[idx]], 1)
+			void ms_cl_call(b, memcpy_fn, [dst, part_ptrs[idx], part_lens[idx]], 1)
 			dst = ms_cl_binary(b, CL_IADD, dst, part_lens[idx])
 		}
 	}
 
 	if grow {
 		close_fn := rt_declare(rt, "msrt_string_close", [CL_I64], CL_NO_RET)
-		_cl := ms_cl_call(b, close_fn, [frame], 0)
+		void ms_cl_call(b, close_fn, [frame], 0)
 	}
 
 	return frame

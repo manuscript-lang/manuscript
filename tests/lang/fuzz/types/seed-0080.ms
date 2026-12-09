@@ -6,14 +6,14 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	_written := stdout().write(f"{text}\n")
+	void stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
 	b1 := ("gamma".ends_with("x") and ("gamma" + "naïve").is_empty())
 	say(f"b1 = {b1}")
 
-	bad := say
+	void say
 	i2 := 26
 	say(f"i2 = {i2}")
 

@@ -54,8 +54,8 @@ An argument for a standard `T?` parameter may be a plain `T`; it is wrapped as t
 import Queue from "@std/collections/queue.ms"
 
 fn main() Void {
-    var _bounded = Queue[Int](capacity: 4)
-    var _unbounded = Queue[Int]()
+    void Queue[Int](capacity: 4)
+    void Queue[Int]()
 }
 ```
 

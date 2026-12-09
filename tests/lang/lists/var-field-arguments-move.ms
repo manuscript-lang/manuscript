@@ -57,7 +57,7 @@ fn var Words.step() Void {
 test "native handles move between two fields of self" {
 	root := expect_ok(temporary("manuscript-var-fields-"))?
 	path := f"{root.path()}/f"
-	_written := expect_ok(write_file(path, "x").wait())?
+	void expect_ok(write_file(path, "x").wait())?
 	var pair = Pair()
 	pair.front.append(expect_ok(open(path, OpenMode.Read))?)
 	pair.rebalance()
@@ -68,7 +68,7 @@ test "native handles move between two fields of self" {
 test "native handles move between two fields of a local" {
 	root := expect_ok(temporary("manuscript-var-fields-"))?
 	path := f"{root.path()}/f"
-	_written := expect_ok(write_file(path, "x").wait())?
+	void expect_ok(write_file(path, "x").wait())?
 	var pair = Pair()
 	pair.front.append(expect_ok(open(path, OpenMode.Read))?)
 	shift(pair.front, pair.back)

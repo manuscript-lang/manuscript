@@ -296,7 +296,7 @@ fn flow_pair[V Clonable, B Build[V]](
 	if not colon {
 		run.frames[t].items.append(null_pair(p, name))
 		if cur(flow) != 93 {
-			_closing := separator(flow, run, 93, "expected sequence comma")?
+			void separator(flow, run, 93, "expected sequence comma")?
 		}
 		run.phase = 2
 		return ok()

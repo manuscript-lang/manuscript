@@ -424,19 +424,19 @@ fn move RotatingTransport.close() Void {
 // Shifts `path.1` to `path.2` and so on (dropping the oldest), then moves `path` to
 // `path.1`.
 fn rotate(path String, keep UInt) Void {
-	_oldest := remove(f"{path}.{keep}", recursive: false)
+	void remove(f"{path}.{keep}", recursive: false)
 	var index = keep
 
 	while index > 1 {
 		index -= 1
 
-		_shifted := rename(f"{path}.{index}", f"{path}.{index + 1}")
+		void rename(f"{path}.{index}", f"{path}.{index + 1}")
 	}
 
 	if keep >= 1 {
-		_aside := rename(path, f"{path}.1")
+		void rename(path, f"{path}.1")
 	} else {
-		_discarded := remove(path, recursive: false)
+		void remove(path, recursive: false)
 	}
 }
 

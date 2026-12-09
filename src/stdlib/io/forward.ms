@@ -25,8 +25,8 @@ fn var Forwarder[T].flush() Void! {
 fn move Forwarder[T].close() Void! {
 	// A copy that failed (the client left) was already reported to writers as EBADF, so
 	// closing is not a second failure.
-	_closed := self.inbox.close()
-	_copied := self.task.wait()
+	void self.inbox.close()
+	void self.task.wait()
 }
 
 // Internal: moves every item of `mail` to `out`, then flushes it.

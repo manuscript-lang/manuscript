@@ -18,11 +18,11 @@ fn describe_error(cause Error) String {
 }
 
 fn decode_generically() Void! {
-	_bytes := hex_decode(text: "zz", max_bytes: 10)?
+	void hex_decode(text: "zz", max_bytes: 10)?
 }
 
 fn propagate_generic() Void! {
-	_completed := decode_generically()?
+	void decode_generically()?
 }
 
 test "library errors carry a kind callers can branch on" {
@@ -77,7 +77,7 @@ fn failed_read() Void!ReadError {
 }
 
 fn propagate_read() Void!ReadError {
-	_completed := failed_read()?
+	void failed_read()?
 }
 
 test "a domain record is still a legal error value" {

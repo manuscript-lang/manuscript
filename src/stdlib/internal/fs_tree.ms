@@ -279,7 +279,7 @@ fn var GlobWalk.enter_directory(
 	self.ancestors.append(canon)
 
 	res := self.walk_children(path, depth, exclude)
-	_popped := self.ancestors.pop()
+	void self.ancestors.pop()
 	return res
 }
 

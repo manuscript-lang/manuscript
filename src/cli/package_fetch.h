@@ -3,7 +3,7 @@
 #ifndef MS_CLI_PACKAGE_FETCH_H
 #define MS_CLI_PACKAGE_FETCH_H
 
-#include "compiler/project/manifest.h"
+#include "cli/package_solve.h"
 #include "cli/package_git.h"
 
 typedef struct MsGitRemote {

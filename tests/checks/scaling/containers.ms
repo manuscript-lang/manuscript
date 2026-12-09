@@ -10,7 +10,7 @@ import (
 )
 
 fn say(text String) Void {
-	_ignored := stdout().write(text.clone())
+	void stdout().write(text.clone())
 }
 
 fn report(name String, started Instant) Void {

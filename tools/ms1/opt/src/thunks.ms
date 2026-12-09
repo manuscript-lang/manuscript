@@ -48,7 +48,7 @@ fn build_thunk(
 	)
 	mex := t.push_extra(n.to_uint32() or 0)
 	for a in args {
-		_p := t.push_extra(a)
+		void t.push_extra(a)
 	}
 
 	result := t.emit(

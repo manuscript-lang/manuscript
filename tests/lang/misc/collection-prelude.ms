@@ -92,7 +92,8 @@ test "map add captures receivers and arguments in written order" {
 	var visits = 0
 	original.add(
 		match present(1) {
-			_value => {
+			unused4 => {
+				void unused4
 				visits = 1
 				1
 			} null => 0
@@ -105,7 +106,8 @@ test "map add captures receivers and arguments in written order" {
 	original.add(
 		key,
 		match present(1) {
-			_value => {
+			unused3 => {
+				void unused3
 				key = 4
 				5
 			} null => 0
@@ -116,13 +118,15 @@ test "map add captures receivers and arguments in written order" {
 	var order = 0
 	original.add(
 		value: match present(1) {
-			_value => {
+			unused2 => {
+				void unused2
 				order = 1
 				7
 			} null => 0
 		},
 		key: match present(1) {
-			_value => {
+			unused1 => {
+				void unused1
 				expect_equal(order, 1)?
 				order = 2
 				6

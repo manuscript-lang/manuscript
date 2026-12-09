@@ -188,7 +188,7 @@ export fn main() Int {
 	match run_conformance(arguments()) {
 		ok(_) => return 0
 		error(cause) => {
-			_written := stdout().write(f"{cause.message}\n")
+			void stdout().write(f"{cause.message}\n")
 			return 1
 		}
 	}

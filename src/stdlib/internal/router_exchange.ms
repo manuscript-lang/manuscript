@@ -346,20 +346,21 @@ fn with_extra(sent, extra HttpHeaders) HttpHeaders {
 // reach.
 export fn new_slot[T](move value T) Int {
 	pipe := msrt_pipe_new(1)
-	_first := msrt_pipe_write(pipe, value)
+	void msrt_pipe_write(pipe, value)
 	return pipe
 }
 
 fn take_slot[T](slot Int) T {
 	read := msrt_pipe_read(slot)
-	_code := msrt_promise_wait(read, -1)
+	void msrt_promise_wait(read, -1)
+
 	value := msrt_promise_take[T](read) or panic("called get() on null")
 	msrt_promise_drop(read)
 	return value
 }
 
 fn put_slot[T](slot Int, move value T) Void {
-	_written := msrt_pipe_write(slot, value)
+	void msrt_pipe_write(slot, value)
 }
 
 // Ends the pipe of `slot`; call it once, when the last holder is done.

@@ -119,7 +119,7 @@ fn no_op() Void { ... }
 test "ordinary empty declarations and interface omission" {
 	no_op()
 
-	_marker := Marker()
+	void Marker()
 	view ReadWithDefault := Reader()
 	expect_false(view.get() != 5 or view.get(fallback: 7) != 7)?
 }

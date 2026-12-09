@@ -1,4 +1,6 @@
 /* Owns editor recovery parsing: line declaration rules, statement recovery, and independent chunk parsing. */
+#include "tooling/partial.h"
+
 #include "base/chars.h"
 #include "base/list.h"
 #include "base/sort.h"

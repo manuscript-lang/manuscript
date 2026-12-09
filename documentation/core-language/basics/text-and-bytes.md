@@ -90,9 +90,9 @@ fn text[T](value T) String {
 test "string conversion" {
     count := 3
     convert fn() String := count.to_string
-    _direct := count.to_string()
-    _bound := convert()
-    _embedded := f"{count}"
+    void count.to_string()
+    void convert()
+    void f"{count}"
 }
 ```
 

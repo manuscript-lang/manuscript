@@ -7,7 +7,8 @@ import (
 )
 
 fn failed_initializer() Never {
-	_impossible Int := panic(message: "initializer cannot return")
+	impossible Int := panic(message: "initializer cannot return")
+	void impossible
 }
 
 fn returned_failure() Int {
@@ -24,7 +25,7 @@ test "Never faults propagate through initializers and returned values" {
 	expect_contains(
 		expect_fault(
 			() => {
-				_impossible := failed_initializer()
+				void failed_initializer()
 			}
 		)?,
 		"initializer cannot return",
@@ -32,7 +33,7 @@ test "Never faults propagate through initializers and returned values" {
 	expect_contains(
 		expect_fault(
 			() => {
-				_impossible := returned_failure()
+				void returned_failure()
 			}
 		)?,
 		"result cannot return",

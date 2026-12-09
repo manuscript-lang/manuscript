@@ -227,7 +227,7 @@ fn CaptureTransport.duplicate() Transport! {
 }
 
 fn move CaptureTransport.close() Void {
-	_marked := write_file(f"{self.path}{self.suffix}", "closed", true).wait()
+	void write_file(f"{self.path}{self.suffix}", "closed", true).wait()
 }
 
 test "source transports receive complete records and close through their contract" {

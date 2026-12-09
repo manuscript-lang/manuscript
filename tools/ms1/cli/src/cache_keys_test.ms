@@ -63,7 +63,8 @@ fn build_two_file_mir(swap Bool, a_delta, b_val Int) MirModule {
 	bbb := fb.new_block()
 	bv := fb.emit(bbb, MOP_ICONST, MIR_TY_INT, fb.add_int(b_val), 0, fb.span.clone())
 	ex := fb.push_extra(1)
-	_ea := fb.push_extra(bv)
+	void fb.push_extra(bv)
+
 	callee_idx := if swap { 1 } else { 0 }
 	res := fb.emit(
 		bbb, MOP_CALL, MIR_TY_INT, callee_idx.to_uint32() or 0, ex, fb.span.clone()

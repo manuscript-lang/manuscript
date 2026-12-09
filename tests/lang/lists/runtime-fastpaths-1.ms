@@ -14,7 +14,7 @@ fn compare(left, right Int) Int {
 }
 
 fn say(text String) Void {
-	_ignored := stdout().write(text.clone())
+	void stdout().write(text.clone())
 }
 
 fn main() Void {

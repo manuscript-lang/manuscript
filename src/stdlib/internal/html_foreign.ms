@@ -173,7 +173,7 @@ fn foreign_start(var p Parser) Bool {
 	if v != NS_HTML { next_is_not_raw_text(p) }
 
 	if p.has_self_closing {
-		_popped := oe_pop(p)
+		void oe_pop(p)
 		p.has_self_closing = false
 	}
 

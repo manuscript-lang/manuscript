@@ -13,7 +13,7 @@ fn main() Void {
 	void stdout().write(f"{c}\n")
 }
 // expect-exit: 1
-// expect-stderr: <DIR>/unsigned-uint64-fault-mul.ms:9:5: type: local binding one is never read; remove it, use it, or name it with a leading '_' to ignore it
+// expect-stderr: <DIR>/unsigned-uint64-fault-mul.ms:9:5: type: local binding one is never read; remove it, use it, or write '_' to ignore it
 // expect-stderr:    |
 // expect-stderr:  9 |     one UInt64 := 1
 // expect-stderr:    |     ^

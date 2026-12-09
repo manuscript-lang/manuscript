@@ -173,14 +173,14 @@ fn with_modifiers(event TerminalEvent, modifier Int) TerminalEvent {
 	bits := modifier - 1
 
 	match event {
-		Key(name, _ctrl, _alt, _shift) => {
+		Key(name, _, _, _) => {
 			return key(
 				name.clone(), bits / 4 % 2 == 1, bits / 2 % 2 == 1, bits % 2 == 1
 			)
 		}
-		Text(_text) => return event.clone()
-		Resize(_columns, _rows) => return event.clone()
-		Paste(_text) => return event.clone()
+		Text(_) => return event.clone()
+		Resize(_, _) => return event.clone()
+		Paste(_) => return event.clone()
 	}
 }
 

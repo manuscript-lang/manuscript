@@ -7,7 +7,7 @@ import (
 )
 
 fn println(message String) Void {
-	_written := stdout().write(f"{message}\n").get()
+	void stdout().write(f"{message}\n").get()
 }
 
 type State {

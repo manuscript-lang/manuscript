@@ -29,7 +29,7 @@ export fn main() Int {
 			return 1
 		}
 
-		_ignored := server.wait()
+		void server.wait()
 		return 0
 	}
 

@@ -38,15 +38,15 @@ fn accepted() Int! => ok(1)
 fn faulted() Int => [1][past_end()]
 
 fn later_error(reader fn(Resource?, Resource?, Int) Bool, path String) Void! {
-	_used := reader(present(path, 10), present(path, 11), rejected()?)
+	void reader(present(path, 10), present(path, 11), rejected()?)
 }
 
 fn later_success(reader fn(Resource?, Resource?, Int) Bool, path String) Void! {
-	_used := reader(present(path, 12), present(path, 13), accepted()?)
+	void reader(present(path, 12), present(path, 13), accepted()?)
 }
 
 fn later_fault(reader fn(Resource?, Resource?, Int) Bool, path String) Void {
-	_used := reader(present(path, 14), present(path, 15), faulted())
+	void reader(present(path, 14), present(path, 15), faulted())
 }
 
 fn new_owner_fault(path String) Void {
@@ -56,14 +56,14 @@ fn new_owner_fault(path String) Void {
 	}
 
 	owner := create(present(path, 49), path)
-	_used := owner.id + faulted()
+	void owner.id + faulted()
 }
 
 fn failed_close(path String) Void {
 	owner := Resource(99, path.clone())
 	reader := fn(value Resource?) Bool => value != null
-	_used := reader(present(path, 98))
-	_id := owner.id
+	void reader(present(path, 98))
+	void owner.id
 }
 
 test "lambda and source function aliases close temporary wrappers once" {
@@ -95,7 +95,7 @@ test "function arguments remain protected through later try and faults" {
 	expect_equal(later_error(reader, path).is_error(), true)?
 	later_success(reader, path)?
 
-	_fault := expect_fault(() => later_fault(reader, path))?
+	void expect_fault(() => later_fault(reader, path))?
 	expect_equal(log_text(path)?, "11,10,13,12,15,14,")?
 }
 
@@ -110,12 +110,12 @@ test "function dispatch errors and faults retain temporary cleanup" {
 	}
 
 	broken := fn(value Resource?) Void {
-		if value != null { _bad := [1][past_end()] }
+		if value != null { void [1][past_end()] }
 	}
 	expect_equal(reject(present(path, 20)).is_error(), true)?
 
-	_fault := expect_fault(() => broken(present(path, 21)))?
-	_new := expect_fault(() => new_owner_fault(path))?
+	void expect_fault(() => broken(present(path, 21)))?
+	void expect_fault(() => new_owner_fault(path))?
 	expect_equal(log_text(path)?, "20,21,49,50,")?
 }
 
@@ -139,7 +139,7 @@ test "function failed temporary close retains older caller owner" {
 	path := f"{directory.path()}/log"
 	write_file(path, "").wait()?
 
-	_fault := expect_fault(() => failed_close(path))?
+	void expect_fault(() => failed_close(path))?
 	expect_equal(log_text(path)?, "98,99,")?
 }
 

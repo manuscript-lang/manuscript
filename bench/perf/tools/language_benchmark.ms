@@ -58,7 +58,7 @@ fn run(opts Map[String, String], runs Int) Result[String, Error] {
 		for label in ["before", "after"] {
 			cli := clis.get_or(label, "")
 			source := f"bench/perf/language/{name}.ms"
-			_bin := must(
+			void must(
 				f"ms build {name}",
 				capture(
 					cli.clone(),
@@ -68,7 +68,7 @@ fn run(opts Map[String, String], runs Int) Result[String, Error] {
 					],
 				),
 			)?
-			_emit := must(
+			void must(
 				f"ms build --emit mir {name}",
 				capture(
 					cli.clone(),

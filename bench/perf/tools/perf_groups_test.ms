@@ -20,9 +20,9 @@ test "parse and argv" {
 }
 
 test "bad lines" {
-	_a := expect_error(parse_groups("a | io | time | x"))?
-	_b := expect_error(parse_groups("a | io | fast | x | -"))?
-	_c := expect_error(parse_groups("a | io | probe | - | -\na | io | probe | - | -"))?
+	void expect_error(parse_groups("a | io | time | x"))?
+	void expect_error(parse_groups("a | io | fast | x | -"))?
+	void expect_error(parse_groups("a | io | probe | - | -\na | io | probe | - | -"))?
 }
 
 test "layout" {

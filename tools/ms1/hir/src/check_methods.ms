@@ -532,7 +532,8 @@ export fn emit_binary_op(
 			cond := cx.hir.add_node(HK_IS_NOT_NULL, TY_BOOL, g_t0, 0, span.clone())
 			rhs := coerce_expr(cx, rhs_raw, lty_raw, span.clone())
 			iex := cx.hir.push_extra(g_t1)
-			_e := cx.hir.push_extra(rhs)
+			void cx.hir.push_extra(rhs)
+
 			if_h := cx.hir.add_node(HK_IF, lty_raw, cond, iex, span.clone())
 			return cx.emit_block_expr(lty_raw, [d_t, if_h], span)
 		}
@@ -732,8 +733,8 @@ export fn emit_binary_op(
 					and cf.ret_type == TY_INT
 				) {
 					cex := cx.hir.push_extra(2)
-					_a0 := cx.hir.push_extra(lhs)
-					_a1 := cx.hir.push_extra(rhs)
+					void cx.hir.push_extra(lhs)
+					void cx.hir.push_extra(rhs)
 					cx.pending_funcs.append(cmp_fid)
 
 					call_h := cx.hir.add_node(
@@ -829,8 +830,8 @@ export fn emit_binary_op(
 			cx.bump_purity(PURITY_PARTIAL)
 
 			cex := cx.hir.push_extra(2)
-			_a0 := cx.hir.push_extra(lhs)
-			_a1 := cx.hir.push_extra(rhs)
+			void cx.hir.push_extra(lhs)
+			void cx.hir.push_extra(rhs)
 			return cx.hir.add_node(HK_CALL, lty, dfid, cex, span)
 		}
 	}

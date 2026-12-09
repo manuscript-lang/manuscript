@@ -64,14 +64,14 @@ fn check(fail Bool) Int!Oops {
 fn after_move(move r Room, fail Bool) List[Door]!Oops {
 	var xs List[Door] = []
 	xs.append(r.first)
-
-	_n := check(fail)?
+	void check(fail)?
 	say("after_move: ok")
 	return ok(xs)
 }
 
 fn before_move(move r Room, fail Bool) List[Door]!Oops {
-	_n := check(fail)?
+	void check(fail)?
+
 	var xs List[Door] = []
 	xs.append(r.second)
 	return ok(xs)

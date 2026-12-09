@@ -29,7 +29,7 @@ fn main() Void! {
     _worker := Worker(name: "worker")
     print("ready")
 
-    _signal := signals.next()?
+    void signals.next()?
     print("stopping")
     return ok()
 }

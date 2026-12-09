@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	_written := stdout().write(f"{text}\n")
+	void stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
@@ -19,7 +19,7 @@ export fn main() Int {
 	l3 := [(-30), 18]
 	say(f"l3 = {l3} len {l3.length()}")
 
-	bad := say
+	void say
 	i4 := (-((13 % 39) / l3[1]))
 	say(f"i4 = {i4}")
 
