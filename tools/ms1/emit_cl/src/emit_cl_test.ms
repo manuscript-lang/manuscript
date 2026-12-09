@@ -224,26 +224,30 @@ test "emit_cranelift_object emits valid object for aggregates and runtime" {
 	c1 := f.emit(b0, MOP_ICONST, MIR_TY_INT, f.add_int(20), 0, f.spans[0].clone())
 	c2 := f.emit(b0, MOP_ICONST, MIR_TY_INT, f.add_int(22), 0, f.spans[0].clone())
 	sum := f.emit(b0, MOP_ADD_CHK, MIR_TY_INT, c1, c2, f.spans[0].clone())
-	_fv := f.emit(
+	void f.emit(
 		b0, MOP_FCONST, MIR_TY_FLOAT64, f.add_string("3.14"), 0, f.spans[0].clone()
 	)
-	_sv := f.emit(
+	void f.emit(
 		b0, MOP_SCONST, MIR_TY_STRING, f.add_string("hello"), 0, f.spans[0].clone()
 	)
+
 	lst := f.emit(b0, MOP_LIST_NEW, MIR_TY_LIST_BASE, 0, 0, f.spans[0].clone())
-	_ll := f.emit(b0, MOP_LIST_LEN, MIR_TY_INT, lst, 0, f.spans[0].clone())
+	void f.emit(b0, MOP_LIST_LEN, MIR_TY_INT, lst, 0, f.spans[0].clone())
+
 	mp := f.emit(b0, MOP_MAP_NEW, MIR_TY_MAP_BASE, 0, 0, f.spans[0].clone())
-	_ml := f.emit(b0, MOP_MAP_LEN, MIR_TY_INT, mp, 0, f.spans[0].clone())
+	void f.emit(b0, MOP_MAP_LEN, MIR_TY_INT, mp, 0, f.spans[0].clone())
+
 	nw := f.emit(
 		b0, MOP_NULLABLE_WRAP, MIR_TY_NULLABLE_BASE + MIR_TY_INT, sum, 0,
 		f.spans[0].clone()
 	)
 	nu := f.emit(b0, MOP_NULLABLE_UNWRAP, MIR_TY_INT, nw, 0, f.spans[0].clone())
 	ro := f.emit(b0, MOP_RES_OK, MIR_TY_RESULT_BASE, nu, 0, f.spans[0].clone())
-	_rok := f.emit(b0, MOP_RES_IS_OK, MIR_TY_BOOL, ro, 0, f.spans[0].clone())
+	void f.emit(b0, MOP_RES_IS_OK, MIR_TY_BOOL, ro, 0, f.spans[0].clone())
+
 	ex := f.push_extra(1)
-	_e1 := f.push_extra(nu)
-	_st := f.emit(b0, MOP_STRUCT_INIT, MIR_TY_STRUCT_BASE, 0, ex, f.spans[0].clone())
+	void f.push_extra(nu)
+	void f.emit(b0, MOP_STRUCT_INIT, MIR_TY_STRUCT_BASE, 0, ex, f.spans[0].clone())
 	f.terminate(b0, MOP_RET, nu, 0, f.spans[0].clone())
 
 	mod := MirModule(
@@ -393,8 +397,9 @@ test "MOP_CAST lowers all float conversions cleanly" {
 	f64_from_f32 := f.emit(b0, MOP_CAST, MIR_TY_FLOAT64, f32_from_i8, 0, sp.clone())
 	f64_from_u8 := f.emit(b0, MOP_CAST, MIR_TY_FLOAT64, u8v, 0, sp.clone())
 	f32_from_f64 := f.emit(b0, MOP_CAST, MIR_TY_FLOAT32, f64_from_u8, 0, sp.clone())
-	_to_i8 := f.emit(b0, MOP_CAST, MIR_TY_INT8, f64_from_f32, 0, sp.clone())
-	_to_u64 := f.emit(b0, MOP_CAST, MIR_TY_UINT64, f32_from_f64, 0, sp.clone())
+	void f.emit(b0, MOP_CAST, MIR_TY_INT8, f64_from_f32, 0, sp.clone())
+	void f.emit(b0, MOP_CAST, MIR_TY_UINT64, f32_from_f64, 0, sp.clone())
+
 	to_i64 := f.emit(b0, MOP_CAST, MIR_TY_INT, f64_from_f32, 0, sp.clone())
 	f.terminate(b0, MOP_RET, to_i64, 0, sp)
 
@@ -432,7 +437,7 @@ test "interface thunk with narrow var scalar param lowers cleanly" {
 	val17 := conc_m.emit(
 		cb0, MOP_ICONST, MIR_TY_INT32, conc_m.add_int(17), 0, csp.clone()
 	)
-	_st := conc_m.emit(cb0, MOP_PTR_STORE, MIR_TY_VOID, out_ptr, val17, csp.clone())
+	void conc_m.emit(cb0, MOP_PTR_STORE, MIR_TY_VOID, out_ptr, val17, csp.clone())
 	conc_m.terminate(cb0, MOP_RET, 0, 0, csp)
 
 	// Func 2: main() Int
@@ -443,17 +448,20 @@ test "interface thunk with narrow var scalar param lowers cleanly" {
 	v10 := main_f.emit(
 		mb0, MOP_ICONST, MIR_TY_INT32, main_f.add_int(10), 0, msp.clone()
 	)
-	_sx := main_f.emit(mb0, MOP_LOCAL_STORE, MIR_TY_VOID, x_loc, v10, msp.clone())
+	void main_f.emit(mb0, MOP_LOCAL_STORE, MIR_TY_VOID, x_loc, v10, msp.clone())
+
 	ex_s := main_f.push_extra(1)
-	_e0 := main_f.push_extra(v10)
+	void main_f.push_extra(v10)
+
 	s_val := main_f.emit(mb0, MOP_STRUCT_INIT, s_ty, 0, ex_s, msp.clone())
 	w_val := main_f.emit(mb0, MOP_IFACE_BOX, w_ty, s_val, 1, msp.clone())
 	x_addr := main_f.emit(mb0, MOP_LOCAL_ADDR, MIR_TY_INT32, x_loc, 0, msp.clone())
 	ex_c := main_f.push_extra(0)
-	_e1 := main_f.push_extra(0)
-	_e2 := main_f.push_extra(1)
-	_e3 := main_f.push_extra(x_addr)
-	_ic := main_f.emit(mb0, MOP_IFACE_CALL, MIR_TY_VOID, w_val, ex_c, msp.clone())
+	void main_f.push_extra(0)
+	void main_f.push_extra(1)
+	void main_f.push_extra(x_addr)
+	void main_f.emit(mb0, MOP_IFACE_CALL, MIR_TY_VOID, w_val, ex_c, msp.clone())
+
 	xr := main_f.emit(mb0, MOP_LOCAL_LOAD, MIR_TY_INT32, x_loc, 0, msp.clone())
 	xi := main_f.emit(mb0, MOP_CAST, MIR_TY_INT, xr, 0, msp.clone())
 	main_f.terminate(mb0, MOP_RET, xi, 0, msp)
@@ -487,13 +495,15 @@ test "emits MOP_STR_JOIN and MOP_STR_JOIN_GROW in Cranelift" {
 	si := f.add_string("=")
 	sc := f.emit(bb, MOP_SCONST, MIR_TY_STRING, si, 0, msp.clone())
 	ex0 := f.push_extra(3)
-	_e0 := f.push_extra(sp)
-	_e1 := f.push_extra(sc)
-	_e2 := f.push_extra(iv)
+	void f.push_extra(sp)
+	void f.push_extra(sc)
+	void f.push_extra(iv)
+
 	j0 := f.emit(bb, MOP_STR_JOIN, MIR_TY_STRING, 0, ex0, msp.clone())
 	ex1 := f.push_extra(2)
-	_e3 := f.push_extra(j0)
-	_e4 := f.push_extra(sc)
+	void f.push_extra(j0)
+	void f.push_extra(sc)
+
 	j1 := f.emit(bb, MOP_STR_JOIN_GROW, MIR_TY_STRING, 0, ex1, msp.clone())
 	f.terminate(bb, MOP_RET, j1, 0, msp)
 
@@ -514,10 +524,10 @@ test "emits drop and copy glue for structs, enums, and nullables in Cranelift" {
 	bb := f.new_block()
 	msp := f.spans[0].clone()
 	rv := f.emit(bb, MOP_LOCAL_LOAD, rec_ty, 0, 0, msp.clone())
-	_rc := f.emit(bb, MOP_VALUE_COPY, rec_ty, rv, 0, msp.clone())
-	_d0 := f.emit(bb, MOP_DROP, rec_ty, 0, MIR_NONE, msp.clone())
-	_d1 := f.emit(bb, MOP_DROP, en_ty, 1, MIR_NONE, msp.clone())
-	_d2 := f.emit(bb, MOP_DROP, opt_ty, 2, MIR_NONE, msp.clone())
+	void f.emit(bb, MOP_VALUE_COPY, rec_ty, rv, 0, msp.clone())
+	void f.emit(bb, MOP_DROP, rec_ty, 0, MIR_NONE, msp.clone())
+	void f.emit(bb, MOP_DROP, en_ty, 1, MIR_NONE, msp.clone())
+	void f.emit(bb, MOP_DROP, opt_ty, 2, MIR_NONE, msp.clone())
 	f.terminate(bb, MOP_RET, 0, 0, msp)
 
 	mod := MirModule(
@@ -579,24 +589,28 @@ test "emits described externs with raw-record flattening and result_in_place" {
 	n1 := main_f.emit(bb, MOP_NULLABLE_WRAP, opt_int, lim_v, 0, sp.clone())
 	n2 := main_f.emit(bb, MOP_NULLABLE_WRAP, opt_int, lim_v, 0, sp.clone())
 	ex_lim := main_f.push_extra(3)
-	_l0 := main_f.push_extra(n0)
-	_l1 := main_f.push_extra(n1)
-	_l2 := main_f.push_extra(n2)
+	void main_f.push_extra(n0)
+	void main_f.push_extra(n1)
+	void main_f.push_extra(n2)
+
 	lim := main_f.emit(bb, MOP_STRUCT_INIT, limits_ty, 0, ex_lim, sp.clone())
 	ign := main_f.emit(bb, MOP_BCONST, MIR_TY_BOOL, 1, 0, sp.clone())
 	ex_dec := main_f.push_extra(3)
-	_d0 := main_f.push_extra(txt)
-	_d1 := main_f.push_extra(lim)
-	_d2 := main_f.push_extra(ign)
-	_dec_res := main_f.emit(bb, MOP_CALL, res_payload, 0, ex_dec, sp.clone())
+	void main_f.push_extra(txt)
+	void main_f.push_extra(lim)
+	void main_f.push_extra(ign)
+	void main_f.emit(bb, MOP_CALL, res_payload, 0, ex_dec, sp.clone())
+
 	v1 := main_f.emit(bb, MOP_ICONST, MIR_TY_INT, main_f.add_int(42), 0, sp.clone())
 	ex_pay := main_f.push_extra(1)
-	_p0 := main_f.push_extra(v1)
+	void main_f.push_extra(v1)
+
 	pay := main_f.emit(bb, MOP_STRUCT_INIT, payload_ty, 1, ex_pay, sp.clone())
 	ex_enc := main_f.push_extra(2)
-	_e0 := main_f.push_extra(pay)
-	_e1 := main_f.push_extra(ign)
-	_enc_res := main_f.emit(bb, MOP_CALL, res_str, 1, ex_enc, sp.clone())
+	void main_f.push_extra(pay)
+	void main_f.push_extra(ign)
+	void main_f.emit(bb, MOP_CALL, res_str, 1, ex_enc, sp.clone())
+
 	zero := main_f.emit(bb, MOP_ICONST, MIR_TY_INT, main_f.add_int(0), 0, sp.clone())
 	main_f.terminate(bb, MOP_RET, zero, 0, sp)
 
@@ -659,9 +673,10 @@ test "Float32 literals round once directly to binary32 in Cranelift" {
 	s1 := f.add_string("3.4028234663852886e+38")
 	s2 := f.add_string("1.0000000596046448")
 	s3 := f.add_string("7.0064923216240854e-46")
-	_v0 := f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s0, 0, sp.clone())
-	_v1 := f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s1, 0, sp.clone())
-	_v2 := f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s2, 0, sp.clone())
+	void f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s0, 0, sp.clone())
+	void f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s1, 0, sp.clone())
+	void f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s2, 0, sp.clone())
+
 	v3 := f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s3, 0, sp.clone())
 	f.terminate(bb, MOP_RET, v3, 0, sp)
 
@@ -722,7 +737,8 @@ test "emit_cl_cgu keeps unaffected per-file object byte-identical across edits a
 		bbb := fb.new_block()
 		bv := fb.emit(bbb, MOP_ICONST, MIR_TY_INT, fb.add_int(b_val), 0, spb.clone())
 		ex := fb.push_extra(1)
-		_ea := fb.push_extra(bv)
+		void fb.push_extra(bv)
+
 		callee_idx := if swap { 1 } else { 0 }
 		res := fb.emit(
 			bbb, MOP_CALL, MIR_TY_INT, callee_idx.to_uint32() or 0, ex, spb.clone()
@@ -794,9 +810,10 @@ test "emit_cl_object reuses slots across many block-local and cross-block sret t
 	c2 := f.emit(b0, MOP_ICONST, MIR_TY_INT, f.add_int(2), 0, sp.clone())
 	c3 := f.emit(b0, MOP_ICONST, MIR_TY_INT, f.add_int(3), 0, sp.clone())
 	ex_cross := f.push_extra(3)
-	_ec0 := f.push_extra(c1)
-	_ec1 := f.push_extra(c2)
-	_ec2 := f.push_extra(c3)
+	void f.push_extra(c1)
+	void f.push_extra(c2)
+	void f.push_extra(c3)
+
 	cross_val := f.emit(b0, MOP_STRUCT_INIT, triple_ty, 0, ex_cross, sp.clone())
 	f.terminate(b0, MOP_JMP, b1, 0, sp.clone())
 
@@ -805,9 +822,10 @@ test "emit_cl_object reuses slots across many block-local and cross-block sret t
 	for i in 0..120 {
 		ci := f.emit(b1, MOP_ICONST, MIR_TY_INT, f.add_int(i), 0, sp.clone())
 		ex := f.push_extra(3)
-		_e0 := f.push_extra(ci)
-		_e1 := f.push_extra(c2)
-		_e2 := f.push_extra(c3)
+		void f.push_extra(ci)
+		void f.push_extra(c2)
+		void f.push_extra(c3)
+
 		tmp := f.emit(b1, MOP_STRUCT_INIT, triple_ty, 0, ex, sp.clone())
 		fld := f.emit(b1, MOP_FIELD_GET, MIR_TY_INT, tmp, 0, sp.clone())
 		acc = f.emit(b1, MOP_ADD_CHK, MIR_TY_INT, acc, fld, sp.clone())

@@ -15,7 +15,7 @@ fn two_blocks() MirModule {
 	exit := f.new_block()
 	one := f.add_int(1)
 	first := f.emit(entry, MOP_ICONST, MIR_TY_INT, one, 0, span_none())
-	_second := f.emit(entry, MOP_ICONST, MIR_TY_INT, one, 0, span_none())
+	void f.emit(entry, MOP_ICONST, MIR_TY_INT, one, 0, span_none())
 	f.terminate(entry, MOP_RET, first, 0, span_none())
 
 	last := f.emit(exit, MOP_ICONST, MIR_TY_INT, one, 0, span_none())

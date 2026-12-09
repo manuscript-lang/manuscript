@@ -182,7 +182,7 @@ fn var Run.each(
 		self.frames.append(frame)
 
 		result := self.nodes(body, depth + 1)
-		_frame := self.frames.remove(self.frames.length() - 1)
+		void self.frames.remove(self.frames.length() - 1)
 		if result.is_error() { return result }
 	}
 }

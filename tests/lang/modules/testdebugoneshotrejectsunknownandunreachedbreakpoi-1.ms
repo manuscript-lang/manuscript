@@ -8,7 +8,7 @@ fn never() Int {
 }
 
 export fn main() Int {
-	_written := stdout().write("TARGET_RAN\n")
+	void stdout().write("TARGET_RAN\n")
 	return 0
 }
 // expect-exit: 0

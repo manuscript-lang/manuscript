@@ -75,7 +75,8 @@ fn handle_hir() HirModule {
 	// func 2: fn replace(var r Handle) Void with a reassignment scope_close on r
 	get_r := hir.add_node(HK_LOCAL_GET, hty, 0, 0, span_none())
 	cex := hir.push_extra(1)
-	_ca := hir.push_extra(get_r)
+	void hir.push_extra(get_r)
+
 	call_c := hir.add_node(HK_CALL, TY_VOID, 0, cex, span_none())
 	close_stmt := hir.add_node(HK_EXPR_STMT, TY_VOID, call_c, 0, span_none())
 	hir.scope_closes.append(close_stmt)
@@ -83,7 +84,8 @@ fn handle_hir() HirModule {
 
 	ret2 := hir.add_node(HK_RETURN, TY_VOID, HIR_NONE, 0, span_none())
 	ex2 := hir.push_extra(close_stmt)
-	_e2 := hir.push_extra(ret2)
+	void hir.push_extra(ret2)
+
 	body2 := hir.add_node(HK_BLOCK, TY_VOID, ex2, 2, span_none())
 	hir.funcs.append(HirFunc(
 		id: 2, name: "replace", exported: false, is_extern: false,
@@ -252,7 +254,8 @@ test "statement-end exit_drops emit MOP_DROP after HK_LOCAL_DEF" {
 	def_stmt := hir.add_node(HK_LOCAL_DEF, TY_VOID, 1, lit, span_none())
 	ret_stmt := hir.add_node(HK_RETURN, TY_VOID, HIR_NONE, 0, span_none())
 	ex := hir.push_extra(def_stmt)
-	_e := hir.push_extra(ret_stmt)
+	void hir.push_extra(ret_stmt)
+
 	body := hir.add_node(HK_BLOCK, TY_VOID, ex, 2, span_none())
 	hir.funcs.append(HirFunc(
 		id: 3, name: "drop_after_def", exported: false, is_extern: false,
@@ -301,7 +304,8 @@ test "closed struct local skips move-close field and drops only unclosed fields"
 	close_stmt := hir.add_node(HK_EXPR_STMT, TY_VOID, noop, 0, span_none())
 	ret3 := hir.add_node(HK_RETURN, TY_VOID, HIR_NONE, 0, span_none())
 	ex3 := hir.push_extra(close_stmt)
-	_e := hir.push_extra(ret3)
+	void hir.push_extra(ret3)
+
 	body3 := hir.add_node(HK_BLOCK, TY_VOID, ex3, 2, span_none())
 	hir.scope_closes.append(close_stmt)
 	hir.scope_close_locals.append(0)

@@ -20,10 +20,10 @@ fn failing(var exchange HttpExchange) Void! {
 
 fn fetch(address String) Bool {
 	if var conn = connect(address).wait() {
-		_sent := conn.output.write(
+		void conn.output.write(
 			"GET /x HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n".to_bytes()
 		)
-		_flushed := conn.output.flush()
+		void conn.output.flush()
 
 		while true {
 			read := conn.input.next()
@@ -48,7 +48,7 @@ export fn main() Int {
 		}
 		void server.close()
 
-		_line := stdout().write(f"answered {answered}\n")
+		void stdout().write(f"answered {answered}\n")
 		return 0
 	}
 

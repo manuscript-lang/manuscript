@@ -71,7 +71,7 @@ test "every open mode with and without exclusive creation opens" {
 		}
 
 		handle := open(path, mode, OpenOptions(permissions: 384))?
-		_fileinfo := handle.stat()?
+		void handle.stat()?
 	}
 
 	// Exclusive creation fails on an existing file and succeeds on a new one.
@@ -86,7 +86,7 @@ test "every open mode with and without exclusive creation opens" {
 		OpenMode.AppendRead,
 		OpenOptions(exclusive: true),
 	)?
-	_fresh_info := fresh.stat()?
+	void fresh.stat()?
 }
 
 test "full byte counts positions EOF and stream aliases retain their contracts" {
@@ -104,7 +104,7 @@ test "full byte counts positions EOF and stream aliases retain their contracts" 
 	expect_equal(((handle.read()?) or panic("called get() on null")).length(), 65536)?
 	expect_equal((handle.read_file()?).length(), 14464)?
 
-	_count := handle.seek(0, Seek.Start)?
+	void handle.seek(0, Seek.Start)?
 	handle.write("XY")?
 	expect_equal((handle.read_at(0, 2)?), "XY".to_bytes())?
 	expect_equal((handle.stat()?).size, 80000)?

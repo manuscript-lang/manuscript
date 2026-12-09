@@ -4811,7 +4811,7 @@ fn emit_func_with_dbg(
 
 							tail := (before..lines.length()).map(k => lines[k].clone())
 							while lines.length() > before {
-								_d := lines.pop()
+								void lines.pop()
 							}
 							lines.append(f"  br label %ms_loc_{site}")
 							lines.append(f"ms_loc_{site}:")
@@ -5457,7 +5457,7 @@ fn emit_debug_tables_and_cu(
 	local_files List[Int], fallback_cu_file String, var lines List[String]
 ) Void {
 	if dbg.str_len == 0 {
-		_z := dbg.intern_str("")
+		void dbg.intern_str("")
 	}
 
 	// A function entry has no end: the lookup takes the last entry at or below the

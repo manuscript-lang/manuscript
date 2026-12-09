@@ -88,10 +88,11 @@ test "emits MsString, print calls, and msrt_start when uses_runtime is true" {
 	bb := f.new_block()
 	s0 := f.add_string("hi")
 	sv := f.emit(bb, MOP_SCONST, MIR_TY_STRING, s0, 0, span_none())
-	_p1 := f.emit(bb, MOP_PRINT_STR, MIR_TY_VOID, sv, 0, span_none())
+	void f.emit(bb, MOP_PRINT_STR, MIR_TY_VOID, sv, 0, span_none())
+
 	c0 := f.add_int(42)
 	iv := f.emit(bb, MOP_ICONST, MIR_TY_INT, c0, 0, span_none())
-	_p2 := f.emit(bb, MOP_PRINT_INT, MIR_TY_VOID, iv, 0, span_none())
+	void f.emit(bb, MOP_PRINT_INT, MIR_TY_VOID, iv, 0, span_none())
 	f.terminate(bb, MOP_RET, 0, 0, span_none())
 
 	ir := emit_llvm_ir(MirModule(funcs: [f], uses_runtime: true))
@@ -109,8 +110,9 @@ test "emits nominal struct layout, field access, and method calls" {
 	v1 := f.emit(bb, MOP_ICONST, MIR_TY_INT, c1, 0, span_none())
 	v2 := f.emit(bb, MOP_ICONST, MIR_TY_INT, c2, 0, span_none())
 	ex := f.push_extra(2)
-	_a := f.push_extra(v1)
-	_b := f.push_extra(v2)
+	void f.push_extra(v1)
+	void f.push_extra(v2)
+
 	st := f.emit(bb, MOP_STRUCT_INIT, 100, 0, ex, span_none())
 	x := f.emit(bb, MOP_FIELD_GET, MIR_TY_INT, st, 0, span_none())
 	f.terminate(bb, MOP_RET, x, 0, span_none())
@@ -173,7 +175,7 @@ test "emits %MsList and ms_list_extend_grow for List[Int] append" {
 	c0 := f.add_int(42)
 	v0 := f.emit(bb, MOP_ICONST, MIR_TY_INT, c0, 0, span_none())
 	p0 := f.emit(bb, 25, 15000, 0, 0, span_none())
-	_a := f.emit(bb, 55, MIR_TY_VOID, p0, v0, span_none())
+	void f.emit(bb, 55, MIR_TY_VOID, p0, v0, span_none())
 	f.terminate(bb, MOP_RET, 0, 0, span_none())
 
 	ir := emit_llvm_ir(
@@ -249,10 +251,10 @@ test "emits a generic native with the value's address and its type descriptor" {
 	b := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(8), 0, span_none())
 	c := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(0), 0, span_none())
 	ex := f.push_extra(3)
-	_x0 := f.push_extra(a)
-	_x1 := f.push_extra(b)
-	_x2 := f.push_extra(c)
-	_call := f.emit(bb, MOP_CALL, MIR_TY_VOID, 1, ex, span_none())
+	void f.push_extra(a)
+	void f.push_extra(b)
+	void f.push_extra(c)
+	void f.emit(bb, MOP_CALL, MIR_TY_VOID, 1, ex, span_none())
 	f.terminate(bb, MOP_RET, 0, 0, span_none())
 
 	ir := emit_llvm_ir(MirModule(
@@ -281,9 +283,10 @@ test "sorts sized-int and float lists via msrt_list_sort_in_place with typed com
 	var f = mir_func_new("sort_demo", false, 0, [u_lty, f_lty], MIR_TY_VOID)
 	bb := f.new_block()
 	up := f.emit(bb, MOP_LOCAL_ADDR, u_lty, 0, 0, span_none())
-	_s0 := f.emit(bb, MOP_LIST_SORT, MIR_TY_VOID, up, 0, span_none())
+	void f.emit(bb, MOP_LIST_SORT, MIR_TY_VOID, up, 0, span_none())
+
 	fp := f.emit(bb, MOP_LOCAL_ADDR, f_lty, 1, 0, span_none())
-	_s1 := f.emit(bb, MOP_LIST_SORT, MIR_TY_VOID, fp, 0, span_none())
+	void f.emit(bb, MOP_LIST_SORT, MIR_TY_VOID, fp, 0, span_none())
 	f.terminate(bb, MOP_RET, 0, 0, span_none())
 
 	ir := emit_llvm_ir(MirModule(
@@ -306,11 +309,11 @@ test "emits MOP_DROP calls and MsTypeDesc drop glue for strings, collections, is
 		[MIR_TY_STRING, list_ty, map_ty, word_ty, rec_ty, MIR_TY_BOOL], MIR_TY_VOID
 	)
 	bb := f.new_block()
-	_d0 := f.emit(bb, MOP_DROP, MIR_TY_STRING, 0, MIR_NONE, span_none())
-	_d1 := f.emit(bb, MOP_DROP, list_ty, 1, 5, span_none())
-	_d2 := f.emit(bb, MOP_DROP, map_ty, 2, MIR_NONE, span_none())
-	_d3 := f.emit(bb, MOP_DROP, word_ty, 3, MIR_NONE, span_none())
-	_d4 := f.emit(bb, MOP_DROP, rec_ty, 4, MIR_NONE, span_none())
+	void f.emit(bb, MOP_DROP, MIR_TY_STRING, 0, MIR_NONE, span_none())
+	void f.emit(bb, MOP_DROP, list_ty, 1, 5, span_none())
+	void f.emit(bb, MOP_DROP, map_ty, 2, MIR_NONE, span_none())
+	void f.emit(bb, MOP_DROP, word_ty, 3, MIR_NONE, span_none())
+	void f.emit(bb, MOP_DROP, rec_ty, 4, MIR_NONE, span_none())
 	f.terminate(bb, MOP_RET, 0, 0, span_none())
 
 	ir := emit_llvm_ir(MirModule(
@@ -343,10 +346,11 @@ test "scalar runtime operations are one instruction or intrinsic each" {
 	bb := f.new_block()
 	x := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_INT, 0, 0, span_none())
 	y := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_INT, 1, 0, span_none())
-	_a := f.emit(bb, MOP_BIT_XOR, MIR_TY_INT, x, y, span_none())
-	_b := f.emit(bb, MOP_BIT_SHL, MIR_TY_INT, x, y, span_none())
-	_c := f.emit(bb, MOP_BIT_ROTL, MIR_TY_INT, x, y, span_none())
-	_d := f.emit(bb, MOP_BIT_POPCNT, MIR_TY_INT, x, 0, span_none())
+	void f.emit(bb, MOP_BIT_XOR, MIR_TY_INT, x, y, span_none())
+	void f.emit(bb, MOP_BIT_SHL, MIR_TY_INT, x, y, span_none())
+	void f.emit(bb, MOP_BIT_ROTL, MIR_TY_INT, x, y, span_none())
+	void f.emit(bb, MOP_BIT_POPCNT, MIR_TY_INT, x, 0, span_none())
+
 	r := f.emit(bb, MOP_WRAP_MUL, MIR_TY_INT, x, y, span_none())
 	f.terminate(bb, MOP_RET, r, 0, span_none())
 
@@ -387,7 +391,8 @@ test "a read-only split keeps its pieces in the frame" {
 	t := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_STRING, 0, 0, span_none())
 	sep := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_STRING, 1, 0, span_none())
 	lty := MIR_TY_LIST_BASE
-	_l := f.emit(bb, MOP_STR_SPLIT_FRAME, lty, t, sep, span_none())
+	void f.emit(bb, MOP_STR_SPLIT_FRAME, lty, t, sep, span_none())
+
 	z := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(0), 0, span_none())
 	f.terminate(bb, MOP_RET, z, 0, span_none())
 
@@ -407,7 +412,8 @@ test "split emits owning msrt_string_split" {
 	t := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_STRING, 0, 0, span_none())
 	sep := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_STRING, 1, 0, span_none())
 	lty := MIR_TY_LIST_BASE
-	_l := f.emit(bb, MOP_STR_SPLIT, lty, t, sep, span_none())
+	void f.emit(bb, MOP_STR_SPLIT, lty, t, sep, span_none())
+
 	z := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(0), 0, span_none())
 	f.terminate(bb, MOP_RET, z, 0, span_none())
 
@@ -427,8 +433,9 @@ test "scalar_at reads an ASCII byte in line" {
 	off := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_INT, 1, 0, span_none())
 	def := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(0), 0, span_none())
 	ex := f.push_extra(off)
-	_d := f.push_extra(def)
-	_h := f.push_extra(def)
+	void f.push_extra(def)
+	void f.push_extra(def)
+
 	r := f.emit(bb, MOP_STR_SCALAR_AT, MIR_TY_INT, t, ex, span_none())
 	f.terminate(bb, MOP_RET, r, 0, span_none())
 
@@ -441,7 +448,8 @@ test "a list that reserves room is built with its capacity" {
 	var f = mir_func_new("reserve_demo", false, 1, [MIR_TY_INT], MIR_TY_INT)
 	bb := f.new_block()
 	n := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_INT, 0, 0, span_none())
-	_l := f.emit(bb, MOP_LIST_NEW_CAP, MIR_TY_LIST_BASE, n, 0, span_none())
+	void f.emit(bb, MOP_LIST_NEW_CAP, MIR_TY_LIST_BASE, n, 0, span_none())
+
 	z := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(0), 0, span_none())
 	f.terminate(bb, MOP_RET, z, 0, span_none())
 
@@ -460,8 +468,9 @@ test "a lines walk asks the runtime once for a line and the next offset" {
 	at := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_INT, 1, 0, span_none())
 	nx := f.emit(bb, MOP_LOCAL_ADDR, MIR_TY_INT, 1, 0, span_none())
 	ex := f.push_extra(at)
-	_n := f.push_extra(nx)
-	_l := f.emit(bb, MOP_STR_LINE_AT, MIR_TY_STRING, t, ex, span_none())
+	void f.push_extra(nx)
+	void f.emit(bb, MOP_STR_LINE_AT, MIR_TY_STRING, t, ex, span_none())
+
 	z := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(0), 0, span_none())
 	f.terminate(bb, MOP_RET, z, 0, span_none())
 
@@ -479,7 +488,7 @@ test "emits MOP_MAP_ELEM_ADDR and stores entry pointer into pointer-backed var l
 	mp := f.emit(bb, MOP_LOCAL_ADDR, mty, 0, 0, span_none())
 	kv := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(1), 0, span_none())
 	ep := f.emit(bb, MOP_MAP_ELEM_ADDR, MIR_TY_STRING, mp, kv, span_none())
-	_st := f.emit(bb, MOP_LOCAL_STORE, MIR_TY_VOID, 1, ep, span_none())
+	void f.emit(bb, MOP_LOCAL_STORE, MIR_TY_VOID, 1, ep, span_none())
 	f.terminate(bb, MOP_RET, 0, 0, span_none())
 
 	ir := emit_llvm_ir(MirModule(
@@ -495,7 +504,7 @@ test "a copy of a boxed enum's case with no fields shares the static block, as t
 	enum_ty := MIR_TY_ENUM_BASE
 	var f = mir_func_new("copy_demo", false, 0, [enum_ty], MIR_TY_VOID)
 	bb := f.new_block()
-	_d := f.emit(bb, MOP_DROP, enum_ty, 0, MIR_NONE, span_none())
+	void f.emit(bb, MOP_DROP, enum_ty, 0, MIR_NONE, span_none())
 	f.terminate(bb, MOP_RET, 0, 0, span_none())
 
 	ir := emit_llvm_ir(MirModule(
@@ -529,14 +538,14 @@ test "deduplicates ms_loc_ blocks per (file, line, scope) and skips non-faulting
 	ex0 := f.push_extra(0)
 
 	// Two calls on line 1: should emit only one ms_loc_ split.
-	_c1 := f.emit(bb, MOP_CALL, MIR_TY_VOID, 0, ex0, sp1.clone())
-	_c2 := f.emit(bb, MOP_CALL, MIR_TY_VOID, 0, ex0, sp1)
+	void f.emit(bb, MOP_CALL, MIR_TY_VOID, 0, ex0, sp1.clone())
+	void f.emit(bb, MOP_CALL, MIR_TY_VOID, 0, ex0, sp1)
 
 	// Non-faulting runtime call on line 2: should not emit an ms_loc_ split.
-	_dr := f.emit(bb, MOP_DROP, MIR_TY_STRING, 0, MIR_NONE, sp2)
+	void f.emit(bb, MOP_DROP, MIR_TY_STRING, 0, MIR_NONE, sp2)
 
 	// Call on line 3: should emit a second ms_loc_ split.
-	_c3 := f.emit(bb, MOP_CALL, MIR_TY_VOID, 0, ex0, sp3)
+	void f.emit(bb, MOP_CALL, MIR_TY_VOID, 0, ex0, sp3)
 	f.terminate(bb, MOP_RET, 0, 0, span_none())
 
 	ir := emit_llvm_ir(MirModule(
@@ -557,10 +566,11 @@ test "Float32 literals round once directly to IEEE 754 binary32 bits" {
 	s2 := f.add_string("1.0000000596046448")
 	s3 := f.add_string("1.0000001192092896")
 	s4 := f.add_string("7.0064923216240854e-46")
-	_v0 := f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s0, 0, span_none())
-	_v1 := f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s1, 0, span_none())
-	_v2 := f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s2, 0, span_none())
-	_v3 := f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s3, 0, span_none())
+	void f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s0, 0, span_none())
+	void f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s1, 0, span_none())
+	void f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s2, 0, span_none())
+	void f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s3, 0, span_none())
+
 	v4 := f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s4, 0, span_none())
 	f.terminate(bb, MOP_RET, v4, 0, span_none())
 
@@ -593,16 +603,18 @@ test "opaque or multi-field Decimal extern calls pass by pointer without extract
 	bb := f.new_block()
 	n := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(42), 0, span_none())
 	ex0 := f.push_extra(1)
-	_a0 := f.push_extra(n)
+	void f.push_extra(n)
+
 	d := f.emit(bb, MOP_CALL, dec_opaque, 0, ex0, span_none())
 	ex1 := f.push_extra(1)
-	_a1 := f.push_extra(d)
+	void f.push_extra(d)
+
 	s := f.emit(bb, MOP_CALL, MIR_TY_STRING, 1, ex1, span_none())
 	p0 := f.emit(bb, MOP_LOCAL_LOAD, dec_inline, 0, 0, span_none())
 	ex2 := f.push_extra(2)
-	_a2 := f.push_extra(p0)
-	_a3 := f.push_extra(p0)
-	_c := f.emit(bb, MOP_CALL, MIR_TY_INT, 2, ex2, span_none())
+	void f.push_extra(p0)
+	void f.push_extra(p0)
+	void f.emit(bb, MOP_CALL, MIR_TY_INT, 2, ex2, span_none())
 	f.terminate(bb, MOP_RET, s, 0, span_none())
 
 	ir := emit_llvm_ir(MirModule(
@@ -635,7 +647,7 @@ test "emits line 0 and NO_FILE in MsLineEntry for synthetic span_none() calls" {
 
 	sbb := shim.new_block()
 	ex0 := shim.push_extra(0)
-	_c := shim.emit(sbb, MOP_CALL, MIR_TY_VOID, 0, ex0, span_none())
+	void shim.emit(sbb, MOP_CALL, MIR_TY_VOID, 0, ex0, span_none())
 	shim.terminate(sbb, MOP_RET, 0, 0, span_none())
 
 	ir := emit_llvm_ir(MirModule(
@@ -659,8 +671,9 @@ test "attaches MOP_STR_SCALAR_AT line entry to sa_slow trap block" {
 	off := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_INT, 1, 0, span_none())
 	def := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(0), 0, span_none())
 	ex := f.push_extra(off)
-	_d := f.push_extra(def)
-	_h := f.push_extra(def)
+	void f.push_extra(def)
+	void f.push_extra(def)
+
 	r := f.emit(
 		bb, MOP_STR_SCALAR_AT, MIR_TY_INT, t, ex, Span(file: 0, start: 22, end: 28)
 	)
@@ -690,7 +703,7 @@ test "excludes __fnref_ adapters from fault trace tables and inlined scopes" {
 
 	abb := adapter.new_block()
 	aex := adapter.push_extra(0)
-	_ac := adapter.emit(
+	void adapter.emit(
 		abb, MOP_CALL, MIR_TY_VOID, 0, aex, Span(file: 0, start: 12, end: 17)
 	)
 	adapter.terminate(abb, MOP_RET, 0, 0, span_none())
@@ -762,7 +775,7 @@ test "excludes __bm_ adapters and stack-check stubs from fault trace tables" {
 
 	sbb := stub.new_block()
 	sex := stub.push_extra(0)
-	_sc := stub.emit(sbb, MOP_CALL, MIR_TY_VOID, 0, sex, span_none())
+	void stub.emit(sbb, MOP_CALL, MIR_TY_VOID, 0, sex, span_none())
 	stub.terminate(sbb, MOP_RET, 0, 0, span_none())
 
 	// Standalone bound-method adapter (`__bm_*`): emits a size-0 sentinel and no `.bm_`
@@ -772,7 +785,7 @@ test "excludes __bm_ adapters and stack-check stubs from fault trace tables" {
 
 	bmbb := bm.new_block()
 	bmex := bm.push_extra(0)
-	_bmc := bm.emit(
+	void bm.emit(
 		bmbb, MOP_CALL, MIR_TY_VOID, 0, bmex, Span(file: 0, start: 22, end: 27)
 	)
 	bm.terminate(bmbb, MOP_RET, 0, 0, span_none())
@@ -819,14 +832,16 @@ test "untags closure env pointers in MOP_MAP_UPDATE and MOP_LIST_SORT_CMP" {
 	m_ptr := f.emit(bb, MOP_LOCAL_ADDR, map_ty, 1, 0, span_none())
 	clo_step := f.emit(bb, MOP_CLOSURE, fn_ty, 0, MIR_NONE, span_none())
 	uex := f.push_extra(k)
-	_i := f.push_extra(init_v)
-	_c := f.push_extra(clo_step)
-	_u := f.emit(bb, MOP_MAP_UPDATE, MIR_TY_VOID, m_ptr, uex, span_none())
+	void f.push_extra(init_v)
+	void f.push_extra(clo_step)
+	void f.emit(bb, MOP_MAP_UPDATE, MIR_TY_VOID, m_ptr, uex, span_none())
+
 	l_ptr := f.emit(bb, MOP_LOCAL_ADDR, list_ty, 2, 0, span_none())
 	clo_cmp := f.emit(bb, MOP_CLOSURE, fn_ty, 1, MIR_NONE, span_none())
-	_s1 := f.emit(bb, MOP_LIST_SORT_CMP, MIR_TY_VOID, l_ptr, clo_cmp, span_none())
+	void f.emit(bb, MOP_LIST_SORT_CMP, MIR_TY_VOID, l_ptr, clo_cmp, span_none())
+
 	p_cmp := f.emit(bb, MOP_LOCAL_LOAD, fn_ty, 0, 0, span_none())
-	_s2 := f.emit(bb, MOP_LIST_SORT_CMP, MIR_TY_VOID, l_ptr, p_cmp, span_none())
+	void f.emit(bb, MOP_LIST_SORT_CMP, MIR_TY_VOID, l_ptr, p_cmp, span_none())
 	f.terminate(bb, MOP_RET, 0, 0, span_none())
 
 	ir := emit_llvm_ir(MirModule(
@@ -862,7 +877,8 @@ test "emit_llvm_cgus keeps unaffected per-file IR byte-identical across edits an
 			bbb, MOP_ICONST, MIR_TY_INT, fb.add_int(b_val), 0, fb.span.clone()
 		)
 		ex := fb.push_extra(1)
-		_ea := fb.push_extra(bv)
+		void fb.push_extra(bv)
+
 		callee_idx := if swap { 1 } else { 0 }
 		res := fb.emit(
 			bbb, MOP_CALL, MIR_TY_INT, callee_idx.to_uint32() or 0, ex, fb.span.clone()
@@ -936,7 +952,7 @@ test "move-receiver interface vtable thunk frees heap box while borrowed method 
 	var caller = mir_func_new("use_box", true, 1, [box_ty], MIR_TY_VOID)
 	bb := caller.new_block()
 	bval := caller.emit(bb, MOP_LOCAL_LOAD, box_ty, 0, 0, span_none())
-	_boxed := caller.emit(bb, MOP_IFACE_BOX, iface_ty, bval, 0, span_none())
+	void caller.emit(bb, MOP_IFACE_BOX, iface_ty, bval, 0, span_none())
 	caller.terminate(bb, MOP_RET, MIR_NONE, 0, span_none())
 
 	ir := emit_llvm_ir(MirModule(
@@ -959,7 +975,7 @@ test "foreign is_word struct does not emit msrt_obj_drop on MOP_DROP" {
 	foreign_ty := MIR_TY_STRUCT_BASE + 0
 	var f = mir_func_new("drop_foreign", true, 1, [foreign_ty], MIR_TY_VOID)
 	bb := f.new_block()
-	_d := f.emit(bb, MOP_DROP, foreign_ty, 0, MIR_NONE, span_none())
+	void f.emit(bb, MOP_DROP, foreign_ty, 0, MIR_NONE, span_none())
 	f.terminate(bb, MOP_RET, MIR_NONE, 0, span_none())
 
 	ir := emit_llvm_ir(MirModule(
@@ -997,8 +1013,8 @@ test "emit_llvm_ir indexes boxed vtables across many MOP_IFACE_IS checks" {
 	boxed := f.emit(bb, MOP_IFACE_BOX, iface_ty, av, 0, span_none())
 
 	for _i in 0..200 {
-		_is_a := f.emit(bb, MOP_IFACE_IS, MIR_TY_BOOL, boxed, a_ty, span_none())
-		_is_b := f.emit(bb, MOP_IFACE_IS, MIR_TY_BOOL, boxed, b_ty, span_none())
+		void f.emit(bb, MOP_IFACE_IS, MIR_TY_BOOL, boxed, a_ty, span_none())
+		void f.emit(bb, MOP_IFACE_IS, MIR_TY_BOOL, boxed, b_ty, span_none())
 	}
 
 	ret0 := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(0), 0, span_none())

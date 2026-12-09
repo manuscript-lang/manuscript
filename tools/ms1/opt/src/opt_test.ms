@@ -144,7 +144,7 @@ test "preserves Int8 overflow trap and UInt64 comparison semantics" {
 	b0 := f.new_block()
 	c120 := f.emit(b0, MOP_ICONST, MIR_TY_INT8, f.add_int(120), 0, span_none())
 	c10 := f.emit(b0, MOP_ICONST, MIR_TY_INT8, f.add_int(10), 0, span_none())
-	_ov := f.emit(b0, MOP_ADD_CHK, MIR_TY_INT8, c120, c10, span_none())
+	void f.emit(b0, MOP_ADD_CHK, MIR_TY_INT8, c120, c10, span_none())
 
 	// UInt64 high-bit value (-1 as signed Int) compared with 0 must not fold as signed.
 	u_hi := f.emit(b0, MOP_ICONST, MIR_TY_UINT64, f.add_int(-1), 0, span_none())

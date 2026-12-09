@@ -12,11 +12,13 @@ fn outcome_value(move outcome Int!Error) Int {
 }
 
 test "data constructor context" {
-	_input := Input([null, "Ada"])
+	void Input([null, "Ada"])
 	success Int!Error := ok(3)
 	failure Int!Error := error(Error("unavailable"))
-	_absent Int? := null
-	_nested List[List[Int]] := [[], [1]]
+	absent Int? := null
+	void absent
+	nested List[List[Int]] := [[], [1]]
+	void nested
 	expect_equal(outcome_value(success.clone()), 3)?
 	expect_equal(outcome_value(failure), -1)?
 }

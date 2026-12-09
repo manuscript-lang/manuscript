@@ -35,14 +35,14 @@ test "cl_tables emits line 0 for synthetic ranges and exact lines for known span
 	shim.span.file = 0
 	shim.span.start = 62
 	shim.span.end = 70
+	void shim.new_block()
 
-	_b0 := shim.new_block()
 	var user = mir_func_new("forever", false, 0, [], MIR_TY_VOID)
 	user.span.file = 0
 	user.span.start = 42
 	user.span.end = 50
+	void user.new_block()
 
-	_b1 := user.new_block()
 	mod := MirModule(
 		funcs: [shim, user], source_files: ["test.ms"],
 		source_line_starts: [[0, 10, 20, 30, 40, 50, 60]]
@@ -88,8 +88,8 @@ test "cl_tables emits ABI 3 MsScopeEntry and line_scopes for nested inlined scop
 	call_add.start = 22
 	call_add.end = 28
 	caller.scopes = [MirScope("mid", 0, 0, call_mid), MirScope("add", 0, 1, call_add)]
+	void caller.new_block()
 
-	_b0 := caller.new_block()
 	mod := MirModule(
 		funcs: [caller], source_files: ["demo.ms"],
 		source_line_starts: [[0, 10, 20, 30, 40, 50, 60]]
@@ -125,30 +125,29 @@ test "cl_tables emits ABI 3 MsScopeEntry and line_scopes for nested inlined scop
 
 test "include_in_fault_tables excludes adapters, stack-check stubs, externs, and empty funcs" {
 	var normal = mir_func_new("m0__Item__run", false, 0, [], MIR_TY_VOID)
-	_nb := normal.new_block()
+	void normal.new_block()
 	expect_true(include_in_fault_tables(normal))?
 
 	var body = mir_func_new("m0__fat.body", false, 0, [], MIR_TY_VOID)
-	_bb := body.new_block()
+	void body.new_block()
 	expect_true(include_in_fault_tables(body))?
 
 	var fnref = mir_func_new("__fnref_m0__crash", false, 0, [], MIR_TY_VOID)
-	_fb := fnref.new_block()
+	void fnref.new_block()
 	expect_true(not include_in_fault_tables(fnref))?
 
 	var bm = mir_func_new("__bm_977", false, 0, [], MIR_TY_VOID)
-	_bmb := bm.new_block()
+	void bm.new_block()
 	expect_true(not include_in_fault_tables(bm))?
 
 	var stub = mir_func_new("m0__fat", false, 0, [], MIR_TY_VOID)
-	_sb := stub.new_block()
+	void stub.new_block()
 	stub.tail_callee = 1
 	expect_true(include_in_fault_tables(stub))?
 
 	var ext = mir_func_new("msrt_abort", false, 0, [], MIR_TY_VOID)
 	ext.is_extern = true
-
-	_eb := ext.new_block()
+	void ext.new_block()
 	expect_true(not include_in_fault_tables(ext))?
 
 	empty := mir_func_new("m0__decl_only", false, 0, [], MIR_TY_VOID)

@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	_written := stdout().write(f"{text}\n")
+	void stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
@@ -18,8 +18,8 @@ export fn main() Int {
 
 	s3 := "42"
 	say(f"s3 = [{s3}]")
+	void [8]
 
-	_l4 := [8]
 	s5 := "alpha"
 	say(f"s5 = [{s5}]")
 

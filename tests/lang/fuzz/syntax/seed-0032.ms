@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	_written := stdout().write(f"{text}\n")
+	void stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
@@ -18,8 +18,7 @@ export fn main() Int {
 	f2 := 345.25
 	say(f"f2 = {f2}")
 	say(f"{i1} {(-i1)} {(i1 < (-i1))} sum {i1 + (-i1)}")
-
-	_b3 := ((true or (false and true)) and (not "beta".contains("hello world")))
+	void ((true or (false and true)) and (not "beta".contains("hello world")))
 	say(f"{i1} {840178} {(i1 < 840178)} sum {i1 + 840178}")
 	return 0
 }

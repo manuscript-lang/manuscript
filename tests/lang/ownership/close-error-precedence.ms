@@ -176,7 +176,7 @@ fn forward_ok(log, payload String, fail Bool) String! {
 }
 
 fn mixed_error(source Int!) String! {
-	_number := source.clone()?
+	void source.clone()?
 	return ok("fresh success")
 }
 
@@ -221,7 +221,7 @@ fn consume(move value Failing) Int {
 
 fn consumed_parameter(move value Failing, payload String, take Bool) String! {
 	if take {
-		_number := consume(value)
+		void consume(value)
 	}
 	return ok(payload.clone())
 }
@@ -457,7 +457,7 @@ fn handled_result[T](log String, hold source T!) &T! {
 }
 
 fn nested_closure_result[T](log String, hold source T!) &T! {
-	_unused := () => {
+	void () => {
 		_resource := Failing(log.clone(), 1)
 		return
 	}
@@ -528,7 +528,8 @@ fn replacement_exit(log String) Int! {
 
 fn captured_result[T](log String, hold source T!) &T! {
 	resource := Failing(log.clone(), 1, fail: false)
-	_callbacks List[fn() Int] := [() => resource.id]
+	callbacks List[fn() Int] := [() => resource.id]
+	void callbacks
 	return source
 }
 

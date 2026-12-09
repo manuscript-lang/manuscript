@@ -170,7 +170,8 @@ test "written order before omitted defaults and body" {
 	selected := first(
 		early,
 		match present(0) {
-			_value => {
+			unused1 => {
+				void unused1
 				early = 9
 				0
 			} null => 0

@@ -6,7 +6,8 @@ fn absent[T]() T? {
 }
 
 test "result context infers function arguments" {
-	_value Int? := absent()
+	value Int? := absent()
+	void value
 }
 // expect-exit: 0
 // expect-tests: passed=1 failed=0

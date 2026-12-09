@@ -856,7 +856,7 @@ fn var Ctx.parse(src List[String]) Void! {
 					return error(self.fatal("extraneous 'endif'"))
 				}
 
-				_f := self.cstack.pop()
+				void self.cstack.pop()
 				continue
 			}
 
@@ -1344,10 +1344,10 @@ fn var Ctx.update(t, needed String) Bool! {
 	}
 
 	for p in dedup(r.oo) {
-		_c := self.update(p, t)?
+		void self.update(p, t)?
 	}
+	void self.bstack.pop()
 
-	_x := self.bstack.pop()
 	var changed = false
 
 	if self.phony.contains(t) or not self.files.contains(t) or any or newer {
@@ -1377,7 +1377,7 @@ fn var Ctx.do_build(goals_in List[String]) Void! {
 
 	for g in goals {
 		ran0 := self.ran
-		_ch := self.update(g, "")?
+		void self.update(g, "")?
 
 		if self.ran == ran0 {
 			r := self.resolve(g)
@@ -1437,7 +1437,7 @@ fn var Ctx.start(cv Map[String, String], src List[String]) Bool {
 
 	res := self.parse(src)
 
-	if _u := res {
+	if _ := res {
 		self.line = 0
 		return true
 	} else {
@@ -1537,7 +1537,7 @@ fn main() Void! {
 
 				r := ctx.do_build(goals)
 
-				if _u := r {
+				if _ := r {
 					void
 				} else {
 					ctx.out.append(r.err().message.clone())
@@ -1555,7 +1555,7 @@ fn main() Void! {
 
 				r := ctx.deps_visit(goals[0], List[String]())
 
-				if _u := r {
+				if _ := r {
 					if ctx.dres.length() == 0 {
 						ctx.out.append("(no prerequisites)")
 					}

@@ -2,7 +2,7 @@
 // conform: phase=check,parse
 // conform: origin=pkg/tooling/format/format_layout_test.go:161 TestFormatExpressionLayouts
 fn work() Void {
-	_values := [
+	void [
 		1,  // Keep the first value explained.
 		2,
 		3,

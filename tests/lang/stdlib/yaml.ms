@@ -872,14 +872,14 @@ test "YAML flow mapping keys without a colon map to null" {
 
 	match parse(text: "{x, x}") {
 		ok(_) => return fail("duplicate null keys")
-		error(_) => _ignored := void
+		error(_) => void void
 	}
 
 	limited := limits(bytes: null, depth: null, values: 2)
 
 	match parse(text: "{a, b, c}", options: limited) {
 		ok(_) => return fail("null keys count against the value limit")
-		error(_) => _ignored := void
+		error(_) => void void
 	}
 }
 

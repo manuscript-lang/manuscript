@@ -53,8 +53,8 @@ test "the verifier rejects a drop of a local ownership says is only a view" {
 	m.funcs[0].owner_locals = (0..m.funcs[0].local_types.length()).map(
 		i => i != view.to_int()
 	)
+	void m.funcs[0].emit(0, MOP_DROP, MIR_TY_STRING, view, MIR_NONE, span_none())
 
-	_d := m.funcs[0].emit(0, MOP_DROP, MIR_TY_STRING, view, MIR_NONE, span_none())
 	errors := verify_mir(m)
 	expect_true(errors.any(e => e.contains("owns nothing")))?
 }

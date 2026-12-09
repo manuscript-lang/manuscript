@@ -91,7 +91,7 @@ CELL_CLOSE_END := [A_TABLE, A_TBODY, A_TFOOT, A_THEAD, A_TR]
 
 // Pops the current element and switches to a mode.
 fn pop_to(var p Parser, im Int) Void {
-	_popped := oe_pop(p)
+	void oe_pop(p)
 	p.im = im
 }
 
@@ -167,8 +167,7 @@ fn table_input(var p Parser) Bool? {
 	if not tok_attr_is_hidden_input(p) { return null }
 
 	add_element(p)
-
-	_popped := oe_pop(p)
+	void oe_pop(p)
 	return true
 }
 
@@ -219,7 +218,7 @@ fn table_end(var p Parser) Bool? {
 	a := p.tok_atom
 
 	if a == A_TABLE {
-		_closed := pop_until_table(p)
+		void pop_until_table(p)
 		return true
 	}
 
@@ -306,8 +305,7 @@ fn column_group_start(var p Parser) Bool? {
 	if a != A_COL { return null }
 
 	add_element(p)
-
-	_popped := oe_pop(p)
+	void oe_pop(p)
 	p.has_self_closing = false
 	return true
 }
@@ -434,7 +432,7 @@ fn row_end(var p Parser) Bool? {
 	a := p.tok_atom
 
 	if a == A_TR {
-		_closed := leave_to(p, IM_IN_TABLE_BODY, A_TR, -1, -1)
+		void leave_to(p, IM_IN_TABLE_BODY, A_TR, -1, -1)
 		return true
 	}
 

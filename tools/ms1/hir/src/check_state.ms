@@ -463,7 +463,7 @@ fn var Checker.has_native(name String) Bool {
 
 // Whether the runtime native `name` returns a value borrowing from its argument.
 fn var Checker.is_native_borrows(name String) Bool {
-	_exists := self.has_native(name)
+	void self.has_native(name)
 	return self.native_borrows.contains(name)
 }
 
@@ -512,7 +512,7 @@ fn var Checker.extern_runtime_call(
 	self.bump_purity(PURITY_EFFECTFUL)
 
 	ex := self.hir.push_extra(args.length().to_uint32() or 0)
-	for a in args { _p := self.hir.push_extra(a) }
+	for a in args { void self.hir.push_extra(a) }
 	self.note_status_call(fid)
 	return self.hir.add_node(HK_CALL, rty, fid, ex, span)
 }
@@ -659,7 +659,7 @@ fn var Checker.emit_close_for_val(
 					self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
 				}
 				ex := self.hir.push_extra(1)
-				_r := self.hir.push_extra(recv)
+				void self.hir.push_extra(recv)
 				self.pending_funcs.append(cfid)
 
 				call_h := self.hir.add_node(
@@ -689,7 +689,7 @@ fn var Checker.emit_close_for_val(
 					)
 					panic_h := self.panic_call(msg, span.clone())
 					pex := self.hir.push_extra(panic_h)
-					_pe := self.hir.push_extra(HIR_NONE)
+					void self.hir.push_extra(HIR_NONE)
 					pre.append(
 						self.hir.add_node(
 							HK_IF, TY_VOID, is_err, pex, span.clone()
@@ -765,7 +765,7 @@ fn var Checker.emit_close_for_val(
 
 		t_blk := self.emit_block_expr(TY_VOID, [cl_in], span.clone())
 		ie := self.hir.push_extra(t_blk)
-		_e := self.hir.push_extra(HIR_NONE)
+		void self.hir.push_extra(HIR_NONE)
 		pre.append(self.hir.add_node(HK_IF, TY_VOID, has_v, ie, span.clone()))
 		if pre.length() == 1 { return pre[0] }
 
@@ -810,7 +810,8 @@ fn var Checker.emit_close_for_val(
 		kt := self.map_key(ty)
 		vt := self.map_val(ty)
 		klty := self.intern_list_ty(kt)
-		_vlty := self.intern_list_ty(vt)
+		void self.intern_list_ty(vt)
+
 		tag_n := self.hir.tags.length()
 		ks_id := self.declare_temp(f"__cmk_{tag_n}", klty, false)
 		idx_id := self.declare_temp(f"__cmi_{tag_n}", TY_INT, true)
@@ -912,7 +913,7 @@ fn var Checker.emit_close_for_val(
 
 		err_cl := HIR_NONE
 		ie := self.hir.push_extra(ok_cl)
-		_e := self.hir.push_extra(err_cl)
+		void self.hir.push_extra(err_cl)
 		pre.append(self.hir.add_node(HK_IF, TY_VOID, is_ok, ie, span.clone()))
 		if pre.length() == 1 { return pre[0] }
 
@@ -952,7 +953,7 @@ fn var Checker.emit_close_for_val(
 				eq := self.hir.add_node(HK_CMP_EQ, TY_BOOL, et, ci, span.clone())
 				tb := self.emit_block_expr(TY_VOID, c_stmts, span.clone())
 				ie := self.hir.push_extra(tb)
-				_e := self.hir.push_extra(HIR_NONE)
+				void self.hir.push_extra(HIR_NONE)
 				pre.append(self.hir.add_node(HK_IF, TY_VOID, eq, ie, span.clone()))
 			}
 		}
@@ -1048,10 +1049,11 @@ fn var Checker.emit_sign_cmp(a, b UInt32, move span Span) UInt32 {
 	p1 := self.emit_int_lit(TY_INT, 1, span.clone())
 	z0 := self.emit_int_lit(TY_INT, 0, span.clone())
 	ie2 := self.hir.push_extra(p1)
-	_e2 := self.hir.push_extra(z0)
+	void self.hir.push_extra(z0)
+
 	inner := self.hir.add_node(HK_IF, TY_INT, gt, ie2, span.clone())
 	ie1 := self.hir.push_extra(m1)
-	_e1 := self.hir.push_extra(inner)
+	void self.hir.push_extra(inner)
 	return self.hir.add_node(HK_IF, TY_INT, lt, ie1, span)
 }
 
@@ -1062,7 +1064,7 @@ fn var Checker.emit_str_lit(text String, move span Span) UInt32 {
 
 fn var Checker.emit_block_expr(ty UInt32, stmts List[UInt32], move span Span) UInt32 {
 	bex := self.hir.extra.length().to_uint32() or 0
-	for st in stmts { _p := self.hir.push_extra(st) }
+	for st in stmts { void self.hir.push_extra(st) }
 	return self.hir.add_node(HK_BLOCK, ty, bex, stmts.length().to_uint32() or 0, span)
 }
 
@@ -1154,9 +1156,9 @@ fn var Checker.emit_error_msg(msg String, move span Span) UInt32 {
 	kind_h := self.hir.add_node(HK_NULL, kind_ty, 0, 0, span.clone())
 	det_h := self.hir.add_node(HK_MAP_NEW, details_ty, 0, 0, span.clone())
 	ex := self.hir.push_extra(3)
-	_m := self.hir.push_extra(msg_h)
-	_k := self.hir.push_extra(kind_h)
-	_d := self.hir.push_extra(det_h)
+	void self.hir.push_extra(msg_h)
+	void self.hir.push_extra(kind_h)
+	void self.hir.push_extra(det_h)
 	return self.hir.add_node(HK_STRUCT_INIT, err_ty, sid.to_uint32() or 0, ex, span)
 }
 
@@ -1169,9 +1171,9 @@ fn var Checker.emit_error_with_kind(msg_h UInt32, kind String, move span Span) U
 	kind_h := self.hir.add_node(HK_NULLABLE_WRAP, kind_ty, kind_s, 0, span.clone())
 	det_h := self.hir.add_node(HK_MAP_NEW, details_ty, 0, 0, span.clone())
 	ex := self.hir.push_extra(3)
-	_m := self.hir.push_extra(msg_h)
-	_k := self.hir.push_extra(kind_h)
-	_d := self.hir.push_extra(det_h)
+	void self.hir.push_extra(msg_h)
+	void self.hir.push_extra(kind_h)
+	void self.hir.push_extra(det_h)
 	return self.hir.add_node(HK_STRUCT_INIT, err_ty, sid.to_uint32() or 0, ex, span)
 }
 
@@ -1554,7 +1556,7 @@ fn var Checker.emit_return_with_closes(
 	closes = stmts
 
 	bex := self.hir.extra.length().to_uint32() or 0
-	for st in closes { _p := self.hir.push_extra(st) }
+	for st in closes { void self.hir.push_extra(st) }
 	return self.hir.add_node(
 		HK_BLOCK, TY_VOID, bex, closes.length().to_uint32() or 0, span
 	)
@@ -1578,7 +1580,7 @@ fn var Checker.exit_with_writebacks(exit_h UInt32, move span Span) UInt32 {
 	stmts.append(exit_h)
 
 	bex := self.hir.extra.length().to_uint32() or 0
-	for st in stmts { _p := self.hir.push_extra(st) }
+	for st in stmts { void self.hir.push_extra(st) }
 	return self.hir.add_node(
 		HK_BLOCK, TY_VOID, bex, stmts.length().to_uint32() or 0, span
 	)
@@ -1732,8 +1734,8 @@ fn var Checker.ensure_struct_close_fn(sid Int, move span Span) Void {
 	self.loop_depth = 0
 	self.inferring_ret = false
 	self.in_lambda = false
+	void self.declare_temp("__self", ty, false)
 
-	_self_id := self.declare_temp("__self", ty, false)
 	body := self.emit_close_for_val(HIR_NONE, ty, 0, true, span.clone(), 0)
 	var stmts = List[UInt32]()
 	if body != HIR_NONE {

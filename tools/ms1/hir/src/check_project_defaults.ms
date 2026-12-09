@@ -125,7 +125,7 @@ fn synth_default_for_ty(var cx Checker, ty UInt32, move span Span) UInt32 {
 		fvals := ftys.map(fty => synth_default_for_ty(cx, fty, span.clone()))
 		hex := cx.hir.push_extra(fvals.length().to_uint32() or 0)
 		for fv in fvals {
-			_p := cx.hir.push_extra(fv)
+			void cx.hir.push_extra(fv)
 		}
 		return cx.hir.add_node(HK_STRUCT_INIT, ty, si.to_uint32() or 0, hex, span)
 	}

@@ -43,7 +43,7 @@ test "a var binding closes the value it ended with" {
 
 fn cancel_counter(log String) Void {
 	work := promise(() => ok(count_then_wait(log.clone())))
-	_ignored := work.with(
+	void work.with(
 		options: PromiseOptions(timeout: nanoseconds(20000000))
 	).wait()
 }

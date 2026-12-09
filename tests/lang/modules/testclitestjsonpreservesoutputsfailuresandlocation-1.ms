@@ -7,8 +7,8 @@ import (
 )
 
 test "first=pass" {
-	_out := stdout().write("PASS fake test\nuser stdout\n")
-	_err := stderr().write("user stderr\n")
+	void stdout().write("PASS fake test\nuser stdout\n")
+	void stderr().write("user stderr\n")
 }
 
 test "second=fails" {

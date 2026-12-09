@@ -122,7 +122,7 @@ fn run() Bool! {
 
 export fn main() Int {
 	served := run().get_or(false)
-	_out := stdout().write(f"others served during a long handler: {served}\n")
+	void stdout().write(f"others served during a long handler: {served}\n")
 	if served { return 0 }
 
 	return 1

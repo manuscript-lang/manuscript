@@ -6,14 +6,14 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	_written := stdout().write(f"{text}\n")
+	void stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
 	l1 := [18, (-22), 20]
 	say(f"l1 = {l1} len {l1.length()}")
 
-	_bad := say
+	void say
 
 	if ((851.465 * 617.113) < (0.0 + 0.0)) {
 		say(("日本語" + "ms"))

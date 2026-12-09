@@ -107,28 +107,28 @@ fn run(work String, n Int) Result[String, Error] {
 		copy(f"{source}/solutions/ms/main.ms.ref", f"{dir}/ms/src/main.ms")?
 		copy(f"{source}/solutions/go/main.go.ref", f"{dir}/go/main.go")?
 		copy(f"{source}/solutions/rust/main.rs.ref", f"{dir}/rs/main.rs")?
-
-		_mod := must(
+		void must(
 			"go mod init", run_in(f"{dir}/go", env("GO", "go"), ["mod", "init", "x"])
 		)?
-		_go := must(
+		void must(
 			"go build",
 			run_in(
 				f"{dir}/go", env("GO", "go"),
 				["build", "-buildvcs=false", "-o", "app", "."]
 			),
 		)?
-		_rs := must(
+		void must(
 			"rustc",
 			capture(
 				env("RUSTC", "rustc"),
 				["-O", "-o", f"{dir}/rs/app", f"{dir}/rs/main.rs"]
 			),
 		)?
-		_ms := must(
+		void must(
 			"ms build",
 			run_in(f"{dir}/ms", ms_binary(), ["build", "ms.toml", "-o", "app"])
 		)?
+
 		input := largest_input(f"{source}/hidden/cases.json")?
 		measured := measure(n, name, v => sample(f"{dir}/{v}/app", [], input))?
 		evidence(dir, name.clone(), n, input, measured)

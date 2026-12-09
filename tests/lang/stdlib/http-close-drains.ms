@@ -29,7 +29,7 @@ fn send(var conn Connection, text String) Void! {
 // reads the request, and concurrent runs never see each other's marker.
 fn handle(request HttpRequest) HttpResponse {
 	for dir in request.headers.get_all("x-marker-dir") {
-		_announced := write_file(f"{dir}/started", "started".to_bytes()).wait()
+		void write_file(f"{dir}/started", "started".to_bytes()).wait()
 	}
 	void sleep(nanoseconds(300000000)).wait()
 	return HttpResponse(200, "done\n".to_bytes())
@@ -41,7 +41,7 @@ export fn main() Int {
 		dir := temporary_directory("ms-http-close-drains-*").get_or("")
 
 		if var conn = connect(server.address()).wait() {
-			_sent := send(
+			void send(
 				conn,
 				f"GET /slow HTTP/1.1\r\nHost: t\r\nX-Marker-Dir: {dir}\r\n\r\n",
 			)
@@ -75,14 +75,14 @@ export fn main() Int {
 
 			void conn.close()
 
-			_removed := remove(dir, recursive: true)
-			_status := stdout().write(
+			void remove(dir, recursive: true)
+			void stdout().write(
 				f"answered: {text.starts_with("HTTP/1.1 200 OK")}\n"
 			)
-			_waited := stdout().write(
+			void stdout().write(
 				f"close waited for the handler: {close_ms >= 200}\n"
 			)
-			_prompt := stdout().write(f"close returned promptly: {close_ms < 2000}\n")
+			void stdout().write(f"close returned promptly: {close_ms < 2000}\n")
 			return 0
 		}
 	}

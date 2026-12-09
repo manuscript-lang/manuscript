@@ -819,7 +819,7 @@ export fn write_file(path String, data Writable, replace Bool = false) Promise[V
 // write ends, not when the promise is dropped: `permit` is a local that closes at the
 // end of the call.
 fn write_held(path String, data Bytes, replace, held Bool) Void! {
-	_permit := WritePermit(held: held)
+	permit := WritePermit(held: held)
 	return msstd_fs_write_file(path, data, replace)
 }
 
@@ -847,7 +847,7 @@ export fn append_file(path String, data Writable) Promise[Void] {
 }
 
 fn append_held(path String, data Bytes, held Bool) Void! {
-	_permit := WritePermit(held: held)
+	permit := WritePermit(held: held)
 	return msstd_fs_append_file(path, data)
 }
 

@@ -864,7 +864,7 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 
 		if all_ok {
 			hir_ex := cx.hir.push_extra(new_elems.length().to_uint32() or 0)
-			for e in new_elems { _p := cx.hir.push_extra(e) }
+			for e in new_elems { void cx.hir.push_extra(e) }
 			return cx.hir.add_node(HK_LIST_LIT, expected, hir_ex, 0, span)
 		}
 	}
@@ -1001,7 +1001,8 @@ fn coerce_fn_modes(var cx Checker, node, ety, expected UInt32, move span Span) U
 	cx.struct_method_decls.append([])
 
 	env_ex := cx.hir.push_extra(1)
-	_fn := cx.hir.push_extra(node)
+	void cx.hir.push_extra(node)
+
 	env_init := cx.hir.add_node(HK_STRUCT_INIT, env_ty, env_sid, env_ex, span.clone())
 	env_get := cx.hir.add_node(HK_LOCAL_GET, env_ty, 0, 0, span.clone())
 	inner_get := cx.hir.add_node(HK_FIELD_GET, ety, env_get, 0, span.clone())
@@ -1031,7 +1032,7 @@ fn coerce_fn_modes(var cx Checker, node, ety, expected UInt32, move span Span) U
 	}
 
 	cex := cx.hir.push_extra(call_args.length().to_uint32() or 0)
-	for ca in call_args { _p := cx.hir.push_extra(ca) }
+	for ca in call_args { void cx.hir.push_extra(ca) }
 
 	call_h := cx.hir.add_node(HK_INDIRECT_CALL, ret_ty, inner_get, cex, span.clone())
 	stmt_h := if ret_ty == TY_VOID {

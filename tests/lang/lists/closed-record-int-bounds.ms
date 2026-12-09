@@ -105,16 +105,16 @@ test "closed cell updates preserve each operation" {
 }
 
 test "closed cells retain prefix overflow" {
-	expect_contains(expect_fault(() => _ignored := prefix())?, "Int overflow")?
+	expect_contains(expect_fault(() => void prefix())?, "Int overflow")?
 }
 
 test "peer cells and scalar carries are not initial invariants" {
-	expect_contains(expect_fault(() => _ignored := peer())?, "Int overflow")?
-	expect_contains(expect_fault(() => _ignored := scalar_peer())?, "Int overflow")?
+	expect_contains(expect_fault(() => void peer())?, "Int overflow")?
+	expect_contains(expect_fault(() => void scalar_peer())?, "Int overflow")?
 }
 
 test "field resets keep ordinary overflow checks" {
-	expect_contains(expect_fault(() => _ignored := reset())?, "Int overflow")?
+	expect_contains(expect_fault(() => void reset())?, "Int overflow")?
 }
 
 test "record arguments execute exactly once before the update" {

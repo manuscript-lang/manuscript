@@ -328,7 +328,8 @@ export fn include_in_fault_tables(f MirFunc) Bool => (
 export fn define_tables(
 	c UInt64, module MirModule, fn_ids List[UInt32], data_id UInt32
 ) Void {
-	_w := ms_cl_wait(c)
+	void ms_cl_wait(c)
+
 	defined := (0..module.funcs.length()).filter(
 		i => include_in_fault_tables(module.funcs[i])
 	)
@@ -353,7 +354,8 @@ export fn define_tables(
 export fn define_tables_for(
 	c UInt64, module MirModule, cgu MirCgu, fn_ids List[UInt32], data_id UInt32
 ) Void {
-	_w := ms_cl_wait(c)
+	void ms_cl_wait(c)
+
 	defined := cgu.func_indices.filter(i => include_in_fault_tables(module.funcs[i]))
 	var sizes = List[Int]()
 	var ranges = List[List[UInt32]]()

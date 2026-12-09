@@ -94,7 +94,7 @@ test "direct methods" {
 	}
 
 	match tried(rect: rect, limit: 11) {
-		ok(_value) => return fail("expected failure")
+		ok(_) => return fail("expected failure")
 		error(cause) => expect_true(cause.message == "too big")?
 	}
 

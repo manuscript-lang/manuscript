@@ -20,7 +20,7 @@ type Reporter {
 }
 
 fn move Reporter.close() Void! {
-	_line := stdout().write(f"{self.name} cleanup ran\n")
+	void stdout().write(f"{self.name} cleanup ran\n")
 }
 
 fn handle(request HttpRequest) HttpResponse {
@@ -35,14 +35,14 @@ export fn main() Int {
 		var server = acquired
 
 		if var conn = connect(server.address()).wait() {
-			_sent := send(conn, "GET /slow HTTP/1.1\r\nHost: t\r\n\r\n")
+			void send(conn, "GET /slow HTTP/1.1\r\nHost: t\r\n\r\n")
 
 			// Let the handler start, then leave without waiting for the response.
 			void sleep(nanoseconds(100000000)).wait()
 			void conn.close()
 			void sleep(nanoseconds(500000000)).wait()
 
-			_done := stdout().write("done\n")
+			void stdout().write("done\n")
 			void server.close()
 			return 0
 		}

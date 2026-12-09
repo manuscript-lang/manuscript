@@ -12,7 +12,7 @@ fn show(s String) Void {
 		n += 1
 	}
 
-	_i := stdout().write(f"{out} {n}\n")
+	void stdout().write(f"{out} {n}\n")
 }
 
 fn first_o(s String) Int {
@@ -34,7 +34,7 @@ fn main() Void {
 	show("")
 	show("abc")
 
-	_i := stdout().write(f"{first_o("héllo wörld")} {first_o("xyz")}\n")
+	void stdout().write(f"{first_o("héllo wörld")} {first_o("xyz")}\n")
 	var kept List[String] = []
 
 	for c in "añb".chars() {
@@ -44,7 +44,7 @@ fn main() Void {
 		}
 	}
 
-	_j := stdout().write(f"{kept.length()} {kept[1]}\n")
+	void stdout().write(f"{kept.length()} {kept[1]}\n")
 	var total = 0
 
 	for a in "ab".chars() {
@@ -57,7 +57,7 @@ fn main() Void {
 		}
 	}
 
-	_k := stdout().write(f"{total}\n")
+	void stdout().write(f"{total}\n")
 }
 // expect-exit: 0
 // expect-stdout: [h][é][l][l][o][ ][w][ö][r][l][d][ ][✓][ ][😀][!] 16

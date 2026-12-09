@@ -2,7 +2,8 @@
 // conform: phase=check
 fn use(value Int?) Int {
 	return match value {
-		_value => {
+		unused1 => {
+			void unused1
 			callback := fn(
 				n Int = match value {
 					x => x

@@ -460,7 +460,7 @@ fn check_all_defaults(
 			cx.scope_locals.clear()
 			cx.moved_locals.clear()
 			if not is_gen {
-				_rec_lid := cx.declare_local("__rec", TY_STRUCT_BASE + sid, true)
+				void cx.declare_local("__rec", TY_STRUCT_BASE + sid, true)
 			}
 
 			var fi = 0
@@ -519,7 +519,7 @@ fn check_all_defaults(
 					}
 				}
 
-				_lid := cx.declare_local(fname, ft, true)
+				void cx.declare_local(fname, ft, true)
 				fi += 1
 			}
 
@@ -591,7 +591,7 @@ fn check_all_defaults(
 				not cx.hir.funcs[fid].param_is_var.is_empty()
 				and cx.hir.funcs[fid].param_is_var[0]
 			)
-			_sid := cx.declare_local("self", cx.hir.funcs[fid].param_types[0], self_mut)
+			void cx.declare_local("self", cx.hir.funcs[fid].param_types[0], self_mut)
 			slot_offset = 1
 		}
 
@@ -653,7 +653,7 @@ fn check_all_defaults(
 				slot < cx.hir.funcs[fid].param_is_var.length()
 				and cx.hir.funcs[fid].param_is_var[slot]
 			)
-			_pid := cx.declare_local(pn, pt, p_mut)
+			void cx.declare_local(pn, pt, p_mut)
 		}
 	}
 }
@@ -1095,15 +1095,16 @@ fn check_project_hir_opts(
 
 	// The runtime's cancel state, which lowering tests after a call that may park.
 	here := cx.hir.spans[0].clone()
-	_u := cx.runtime_fn("msrt_unwinding", [], TY_BOOL, here.clone())
-	_p := cx.runtime_fn("msrt_unwinding_pause", [], TY_VOID, here.clone())
-	_r := cx.runtime_fn("msrt_unwinding_resume", [], TY_VOID, here.clone())
-	_s := cx.runtime_fn("msrt_shield_enter", [], TY_VOID, here.clone())
-	_x := cx.runtime_fn("msrt_shield_exit", [], TY_VOID, here.clone())
-	_pn := cx.runtime_fn("msrt_panic", [TY_STRING], TY_VOID, here.clone())
-	_cb := cx.runtime_fn("msrt_c_callback_enter", [], TY_VOID, here.clone())
-	_ce := cx.runtime_fn("msrt_c_errno", [], TY_INT32, here.clone())
-	_cl := cx.runtime_fn("msrt_c_last_error", [], TY_UINT32, here)
+	void cx.runtime_fn("msrt_unwinding", [], TY_BOOL, here.clone())
+	void cx.runtime_fn("msrt_unwinding_pause", [], TY_VOID, here.clone())
+	void cx.runtime_fn("msrt_unwinding_resume", [], TY_VOID, here.clone())
+	void cx.runtime_fn("msrt_shield_enter", [], TY_VOID, here.clone())
+	void cx.runtime_fn("msrt_shield_exit", [], TY_VOID, here.clone())
+	void cx.runtime_fn("msrt_panic", [TY_STRING], TY_VOID, here.clone())
+	void cx.runtime_fn("msrt_c_callback_enter", [], TY_VOID, here.clone())
+	void cx.runtime_fn("msrt_c_errno", [], TY_INT32, here.clone())
+	void cx.runtime_fn("msrt_c_last_error", [], TY_UINT32, here)
+
 	var bodies = List[UInt32]()
 
 	for mod in graph.modules {

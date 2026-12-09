@@ -12,7 +12,7 @@ fn first(xs List[Int]) Int {
 fn total(text String) Int {
 	return match parse(text) {
 		ok(v) => v
-		error(_e) => 0
+		error(_) => 0
 	}
 }
 

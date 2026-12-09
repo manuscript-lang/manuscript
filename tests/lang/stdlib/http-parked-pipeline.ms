@@ -32,12 +32,12 @@ fn handle(request HttpRequest) HttpResponse {
 
 fn exchange(address String) String {
 	if var conn = connect(address).wait() {
-		_first := send(conn, "GET /slow HTTP/1.1\r\nHost: t\r\n\r\n")
+		void send(conn, "GET /slow HTTP/1.1\r\nHost: t\r\n\r\n")
 
 		// The slow handler is parked by now; the second request arrives while it waits.
 		void sleep(nanoseconds(50000000)).wait()
 
-		_second := send(
+		void send(
 			conn,
 			"GET /fast HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n",
 		)
@@ -69,13 +69,13 @@ export fn main() Int {
 		start := monotonic()
 		text := exchange(server.address())
 		elapsed_ms := monotonic().difference(start).to_milliseconds()
-		_count := stdout().write(
+		void stdout().write(
 			f"responses: {text.split("HTTP/1.1 200 OK").length() - 1}\n"
 		)
-		_order := stdout().write(
+		void stdout().write(
 			f"slow first: {(text.index_of("ok /slow") or (-1)) < (text.index_of("ok /fast") or (-1))}\n"
 		)
-		_prompt := stdout().write(f"prompt: {elapsed_ms < 2000}\n")
+		void stdout().write(f"prompt: {elapsed_ms < 2000}\n")
 		void server.close()
 		return 0
 	}

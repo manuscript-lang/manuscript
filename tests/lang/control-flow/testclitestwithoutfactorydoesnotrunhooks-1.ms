@@ -11,19 +11,19 @@ type UnusedFixture {
 }
 
 fn UnusedFixture.before_all() Void! {
-	_written := stdout().write("UNUSED before_all").get()
+	void stdout().write("UNUSED before_all").get()
 }
 
 fn UnusedFixture.before_each() Void! {
-	_written := stdout().write("UNUSED before_each").get()
+	void stdout().write("UNUSED before_each").get()
 }
 
 fn UnusedFixture.after_each() Void! {
-	_written := stdout().write("UNUSED after_each").get()
+	void stdout().write("UNUSED after_each").get()
 }
 
 fn UnusedFixture.after_all() Void! {
-	_written := stdout().write("UNUSED after_all").get()
+	void stdout().write("UNUSED after_all").get()
 }
 
 test "plain test" {

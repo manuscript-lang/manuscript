@@ -12,7 +12,7 @@ enum Envelope {
 
 fn use(value Envelope) Int {
 	match value {
-		Pair(_payload, NotFound) => return 1
+		Pair(_, NotFound) => return 1
 	}
 }
 // expect-exit: 0

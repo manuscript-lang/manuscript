@@ -22,8 +22,7 @@ fn faulting() Void {
 	a := Door("a")
 	b := Door("b")
 	xs.append(a)
-
-	_n := b.name.length()
+	void b.name.length()
 	panic("fault after the move")
 }
 

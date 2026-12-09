@@ -10,7 +10,10 @@ fn inner(value Int?) Int {
 
 fn use(value Int?) Int {
 	return match value {
-		_value => inner(value)
+		unused1 => {
+			void unused1
+			inner(value)
+		}
 		null => 0
 	}
 }

@@ -25,18 +25,19 @@ fn run(work String, n Int) Result[String, Error] {
 
 	cc := env("CC", "cc")
 	source := "bench/perf/listloops/c/kernels.c"
-	_sse2 := must(
+	void must(
 		"cc",
 		capture(
 			cc, ["-O3", "-ffp-contract=off", source.clone(), "-o", f"{work}/c-sse2"]
 		),
 	)?
-	_avx2 := must(
+	void must(
 		"cc",
 		capture(
 			cc, ["-O3", "-mavx2", "-ffp-contract=off", source, "-o", f"{work}/c-avx2"]
 		),
 	)?
+
 	var best = Map[String, Float]()
 
 	for _i in 0..n {

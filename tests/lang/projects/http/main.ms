@@ -31,7 +31,7 @@ export fn main() Int {
 			f"{server.address()}\n"
 		).is_error() { return 1 }
 
-		_ignored := server.wait()
+		void server.wait()
 		return 0
 	}
 

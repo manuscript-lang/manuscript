@@ -42,15 +42,16 @@ fn result_then() Void {
 }
 
 fn transformed_map() Void {
-	_mapped := success().map(item => item.id)
+	void success().map(item => item.id)
 }
 
 fn transformed_error() Void {
-	_mapped := failure().map_error(item => item.id)
+	void failure().map_error(item => item.id)
 }
 
 fn transformed_then() Void {
-	_mapped Int!Int := success().and_then(item => ok(item.id))
+	mapped Int!Int := success().and_then(item => ok(item.id))
+	void mapped
 }
 
 test "scalar retained wrapper branches retain their cleanup duty" {

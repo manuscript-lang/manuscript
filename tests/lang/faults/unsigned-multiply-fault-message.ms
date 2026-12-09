@@ -11,7 +11,7 @@ fn times(a, b UInt32) UInt32 {
 test "a UInt32 product above 63 bits names the sized range" {
 	message := expect_fault(
 		() => {
-			_bad := times(a: 3041828323, b: 3041828323)
+			void times(a: 3041828323, b: 3041828323)
 		}
 	)?
 	expect_contains(message, "sized integer type's range")?

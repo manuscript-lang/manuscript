@@ -6,7 +6,7 @@ fn choose(value Int) Int {
 }
 
 fn collect(fallback Int = choose(1)) String {
-	_callbacks := [
+	void [
 		fn(value Int = choose(2)) Int {
 			if value > 0 {
 				return choose(3)
@@ -14,7 +14,7 @@ fn collect(fallback Int = choose(1)) String {
 				return choose(4)
 			} }
 	]
-	_text := f"{choose(5)}"
+	void f"{choose(5)}"
 
 	match fallback {
 		_ => {

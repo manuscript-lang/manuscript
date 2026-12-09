@@ -2,6 +2,7 @@
 // conform: phase=check,parse
 // conform: origin=pkg/compiler/optional_test.go:27 TestNullableArgumentBoundaries
 fn call() Void {
-	_value Int? := 4
+	value Int? := 4
+	void value
 }
 // expect-exit: 0

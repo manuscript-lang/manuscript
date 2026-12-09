@@ -31,7 +31,8 @@ fn build_filter_hir(elem_ty UInt32, move structs List[HirStruct]) HirModule {
 	list_get := hir.add_node(HK_LOCAL_GET, list_ty, 0, 0, span_none())
 	pred := hir.add_node(HK_BOOL_LIT, TY_BOOL, 1, 0, span_none())
 	ex := hir.push_extra(list_get)
-	_e := hir.push_extra(pred)
+	void hir.push_extra(pred)
+
 	flt := hir.add_node(HK_LIST_FILTER, list_ty, 1, ex, span_none())
 	ret := hir.add_node(HK_RETURN, TY_VOID, flt, 0, span_none())
 	bex := hir.push_extra(ret)

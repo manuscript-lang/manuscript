@@ -19,7 +19,7 @@ test "a difference comparator sorts by value" {
 
 test "a difference comparator still faults when a subtraction overflows" {
 	wide := [9223372036854775807, -9223372036854775807, 0]
-	(expect_contains(expect_fault(() => _ignored := ascending(wide))?, "Int overflow")?)
+	(expect_contains(expect_fault(() => void ascending(wide))?, "Int overflow")?)
 
 	near := [9223372036854775807, 1, 0]
 	expect_equal(ascending(near), [0, 1, 9223372036854775807])?

@@ -3,7 +3,7 @@
 // conform: origin=pkg/lexer/lexer_test.go:132 TestDelimiterContinuationMayDedentBelowSuite
 fn f() Int {
 	if true {
-		_x := [1]
+		void [1]
 		return 0
 	}
 

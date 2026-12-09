@@ -84,9 +84,9 @@ export fn add_referer(
 	exp := initial.get_all_bytes("Referer")
 
 	if exp != null and not exp.is_empty() and not exp[0].is_empty() {
-		_ignored := out.append_bytes("Referer", exp[0].clone())
+		void out.append_bytes("Referer", exp[0].clone())
 	} else if http_url_same_origin(current, next) {
-		_ignored := out.append("Referer", http_url_text(current))
+		void out.append("Referer", http_url_text(current))
 	}
 }
 
@@ -151,7 +151,7 @@ fn copy_values(var out HttpHeaders, hop HttpHeaders, name String) Void {
 	if vals == null { return }
 
 	for v in vals {
-		_ignored := out.append_bytes(name, v.clone())
+		void out.append_bytes(name, v.clone())
 	}
 }
 

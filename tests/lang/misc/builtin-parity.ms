@@ -285,7 +285,8 @@ test "string methods use Unicode scalars" {
 	expect_equal("é🙂é".view(start: -2, end: 8), "é")?
 	expect_equal("é🙂é".scalar_at(offset: 2), 128578)?
 
-	_missing String? := null
+	missing String? := null
+	void missing
 	expect_equal("".scalar_at(offset: 0, default: 63), 63)?
 	expect_equal("é".scalar_at(offset: -9223372036854775808, default: 63), 63)?
 	expect_equal("é".scalar_at(offset: 1, default: 63), 63)?
@@ -319,7 +320,7 @@ test "string methods use Unicode scalars" {
 
 	match checked_expansion() {
 		ok(_) => {
-			_completed := void
+			void void
 		}
 		error(cause) => {
 			return fail(message: cause.message)
@@ -444,7 +445,7 @@ fn verify_text_and_numbers() Void! {
 test "normalization, empty separators, and precision formatting" {
 	match verify_text_and_numbers() {
 		ok(_) => {
-			_completed := void
+			void void
 		}
 		error(cause) => {
 			return fail(message: cause.message)
@@ -514,7 +515,7 @@ fn verify_bigint_and_regex() Void! {
 test "BigInt and Regex share function implementations with methods" {
 	match verify_bigint_and_regex() {
 		ok(_) => {
-			_completed := void
+			void void
 		}
 		error(cause) => {
 			return fail(message: cause.message)

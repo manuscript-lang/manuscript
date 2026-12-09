@@ -47,7 +47,7 @@ export fn count_ops(var mod MirModule) Void {
 			f.spans.append(where.clone())
 
 			call_args := f.push_extra(1)
-			_value := f.push_extra(made)
+			void f.push_extra(made)
 			f.ops.append(MOP_CALL)
 			f.tys.append(mir_ty_of(MIR_TY_VOID))
 			f.a.append(add)

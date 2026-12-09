@@ -402,7 +402,7 @@ export fn next_is_not_raw_text(var p Parser) Void {
 }
 
 export fn pop_p(var p Parser) Void {
-	_popped := pop_until(p, SCOPE_BUTTON, A_P, -1, -1)
+	void pop_until(p, SCOPE_BUTTON, A_P, -1, -1)
 }
 
 // Splits leading whitespace off a text token and adds it; true when nothing remains.
@@ -430,7 +430,7 @@ export fn trim_tok_left(var p Parser) Bool {
 }
 
 export fn set_template_top(var p Parser, im Int) Void {
-	_popped := p.template_stack.pop()
+	void p.template_stack.pop()
 	p.template_stack.append(im)
 	p.im = im
 }

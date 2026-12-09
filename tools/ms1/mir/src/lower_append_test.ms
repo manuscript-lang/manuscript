@@ -46,7 +46,8 @@ fn build_append_hir(
 	out_get := hir.add_node(HK_LOCAL_GET, out_ty, 0, 0, span_none())
 	ret := hir.add_node(HK_RETURN, TY_VOID, out_get, 0, span_none())
 	bex := hir.push_extra(append_node)
-	_r := hir.push_extra(ret)
+	void hir.push_extra(ret)
+
 	body := hir.add_node(HK_BLOCK, TY_VOID, bex, 2, span_none())
 	hir.funcs.append(HirFunc(
 		0, "push_item", false, false, PURITY_TOTAL, ["out", "item"], [out_ty, elem_ty],

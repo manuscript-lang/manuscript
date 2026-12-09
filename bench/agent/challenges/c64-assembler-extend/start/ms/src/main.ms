@@ -1041,7 +1041,7 @@ fn main() Void! {
 	for k in 0..src.length() {
 		r := asm.line(k + 1, src[k])
 
-		if _u := r {
+		if _ := r {
 			continue
 		} else {
 			err = r.err().message.clone()
@@ -1062,7 +1062,7 @@ fn main() Void! {
 	if err == "" {
 		r := asm.pass2(av, bv)
 
-		if _u := r {
+		if _ := r {
 			err = ""
 		} else {
 			err = r.err().message.clone()
