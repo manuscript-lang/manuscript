@@ -77,6 +77,7 @@ import (
 	h1_write_header_number,
 	h1_write_header_str,
 	h1_write_status_line from "@std/internal/http_h1_resp.ms",
+	H2Head,
 	h2_consume,
 	h2_drop_cb,
 	h2_ev_take_all,
@@ -1907,8 +1908,14 @@ fn flush_h2_first(
 	)
 	has_body := not end_headers_only
 	ok_sub := h2_submit_head(
-		ng, s.stream_id, box.status, staged, true, ct_val, date_val, has_cl, length,
-		false, has_body
+		ng,
+		s.stream_id,
+		staged,
+		H2Head(
+			status: box.status, content_type: ct_val, date: date_val,
+			has_content_len: has_cl, content_len: length, nosniff: false,
+			has_body: has_body
+		),
 	)
 	swap_hdrs(slots, SLOT_STAGED_BLOB, SLOT_STAGED_GROUPS, SLOT_STAGED_VALS, staged)
 	if not ok_sub { return error(Error("stream submit failed", kind: "EIO")) }
@@ -1936,8 +1943,14 @@ fn send_h2_error(
 	dval := h2_date_value_str(sec, cached)
 	empty := header_store_new()
 	ok_sub := h2_submit_head(
-		ng, stream_id, status, empty, false, "text/plain; charset=utf-8", dval, true,
-		bb.length(), true, true
+		ng,
+		stream_id,
+		empty,
+		H2Head(
+			status: status, content_type: "text/plain; charset=utf-8", date: dval,
+			has_content_len: true, content_len: bb.length(), nosniff: true,
+			has_body: true
+		),
 	)
 
 	if ok_sub {

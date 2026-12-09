@@ -4,7 +4,14 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	ConstPtr, Ptr, bytes_ptr, c_fn, c_memory, c_size, pointer_to from "@std/c.ms",
+	CMemory,
+	ConstPtr,
+	Ptr,
+	bytes_ptr,
+	c_fn,
+	c_memory,
+	c_size,
+	pointer_to from "@std/c.ms",
 
 	to_csize, to_u8 from "@std/internal/c_int.ms",
 	build_callbacks,
@@ -197,88 +204,80 @@ fn lower_bytes_copy(hold src Bytes, off, len Int) Bytes {
 	return out.build()
 }
 
-export fn h2_submit_head(
-	st Ptr[NgH2State], stream_id, status Int, hold hdrs HeaderStore, has_hdrs Bool,
-	content_type, date_val String, has_content_len Bool, content_len Int, nosniff,
-	has_body Bool
-) Bool {
-	var s = st.read()
-	ng := s.ng
-	if ng == null { return false }
+// What the response head carries beyond the header store.
+export type H2Head {
+	status Int
+	content_type, date String
+	has_content_len Bool
+	content_len Int
+	nosniff, has_body Bool
+}
 
-	var val_keep List[Bytes] = []
-	var name_keep List[Bytes] = []
-	name_keep.append(":status".to_bytes())
-	val_keep.append(f"{status}".to_bytes())
+// Response fields in wire order as parallel name and value byte lists.
+type H2Fields {
+	names, values List[Bytes]
+}
 
-	if not content_type.is_empty() {
-		name_keep.append("content-type".to_bytes())
-		val_keep.append(content_type.to_bytes())
-	}
+fn add_field(var fields H2Fields, name String, move value Bytes) Void {
+	fields.names.append(name.to_bytes())
+	fields.values.append(value)
+}
 
-	if has_hdrs {
-		gc := hdrs.groups.length() / 4
-		bv := hdrs.blob.view(0, hdrs.blob.length())
-		var g = 0
+fn add_group(var fields H2Fields, hold hdrs HeaderStore, hold bv Bytes, g Int) Void {
+	gb := g * 4
+	lname := lower_bytes_copy(bv, hdrs.groups[gb], hdrs.groups[gb + 1])
+	vfirst := hdrs.groups[gb + 2]
+	var v = 0
 
-		while g < gc {
-			gb := g * 4
-			noff := hdrs.groups[gb]
-			nlen := hdrs.groups[gb + 1]
-			vfirst := hdrs.groups[gb + 2]
-			vcount := hdrs.groups[gb + 3]
-			lname := lower_bytes_copy(bv, noff, nlen)
-			var v = 0
-
-			while v < vcount {
-				vi := (vfirst + v) * 2
-				vo := hdrs.vals[vi]
-				vl := hdrs.vals[vi + 1]
-				vbytes := if vl > 0 {
-					bv.view(vo, vo + vl).clone()
-				} else {
-					Bytes()
-				}
-				name_keep.append(lname.clone())
-				val_keep.append(vbytes)
-				v += 1
-			}
-
-			g += 1
+	while v < hdrs.groups[gb + 3] {
+		vi := (vfirst + v) * 2
+		vo := hdrs.vals[vi]
+		vl := hdrs.vals[vi + 1]
+		vbytes := if vl > 0 {
+			bv.view(vo, vo + vl).clone()
+		} else {
+			Bytes()
 		}
+		fields.names.append(lname.clone())
+		fields.values.append(vbytes)
+		v += 1
+	}
+}
+
+fn head_fields(hold hdrs HeaderStore, head H2Head) H2Fields {
+	var fields = H2Fields(names: [], values: [])
+	add_field(fields, ":status", f"{head.status}".to_bytes())
+	if not head.content_type.is_empty() {
+		add_field(fields, "content-type", head.content_type.to_bytes())
 	}
 
-	if has_content_len {
-		name_keep.append("content-length".to_bytes())
-		val_keep.append(f"{content_len}".to_bytes())
+	bv := hdrs.blob.view(0, hdrs.blob.length())
+	var g = 0
+
+	while g < hdrs.groups.length() / 4 {
+		add_group(fields, hdrs, bv, g)
+		g += 1
 	}
 
-	if not date_val.is_empty() {
-		name_keep.append("date".to_bytes())
-		val_keep.append(date_val.to_bytes())
+	if head.has_content_len {
+		add_field(fields, "content-length", f"{head.content_len}".to_bytes())
 	}
-
-	if nosniff {
-		name_keep.append("x-content-type-options".to_bytes())
-		val_keep.append("nosniff".to_bytes())
+	if not head.date.is_empty() { add_field(fields, "date", head.date.to_bytes()) }
+	if head.nosniff {
+		add_field(fields, "x-content-type-options", "nosniff".to_bytes())
 	}
+	return fields
+}
 
-	nv_count := name_keep.length()
-	nva_res := c_memory[NgNv](nv_count)
-	if nva_res.is_error() { return false }
-
-	var dummy = BytesBuilder()
-	dummy.append(0)
-
-	dummy_ptr := dummy.view(0, 1).data()
-	var nva = nva_res.get()
+// Points each nghttp2 name and value at the field bytes; empty ones point at `dummy`.
+fn fill_nva(var nva CMemory[NgNv], hold fields H2Fields, dummy ConstPtr[UInt8]) Void {
 	var j = 0
 
-	while j < nv_count {
-		nlen := name_keep[j].length()
-		vlen := val_keep[j].length()
-		nptr := if nlen > 0 { name_keep[j].data() } else { dummy_ptr }
-		vptr := if vlen > 0 { val_keep[j].data() } else { dummy_ptr }
+	while j < fields.names.length() {
+		nlen := fields.names[j].length()
+		vlen := fields.values[j].length()
+		nptr := if nlen > 0 { fields.names[j].data() } else { dummy }
+		vptr := if vlen > 0 { fields.values[j].data() } else { dummy }
 		nva.set(
 			j,
 			NgNv(
@@ -288,28 +287,51 @@ export fn h2_submit_head(
 		)
 		j += 1
 	}
+}
+
+fn new_out(st Ptr[NgH2State], stream_id Int32) Ptr[NgH2Out]? {
+	raw := calloc(to_csize(1), to_csize(c_size[NgH2Out]()))
+	if raw == null { return null }
+
+	var s = st.read()
+	np Ptr[NgH2Out] := raw
+	np.write(NgH2Out(
+		stream_id: stream_id, eof: 0, chunks_head: null, chunks_tail: null, next: s.outs
+	))
+	s.outs = np
+	return np
+}
+
+export fn h2_submit_head(
+	st Ptr[NgH2State], stream_id Int, hold hdrs HeaderStore, head H2Head
+) Bool {
+	ng := st.read().ng
+	if ng == null { return false }
+
+	var fields = head_fields(hdrs, head)
+	nv_count := fields.names.length()
+	nva_res := c_memory[NgNv](nv_count)
+	if nva_res.is_error() { return false }
+
+	var dummy = BytesBuilder()
+	dummy.append(0)
+
+	var nva = nva_res.get()
+	fill_nva(nva, fields, dummy.view(0, 1).data())
 
 	var out_ptr Ptr[NgH2Out]? = null
 
-	if has_body {
-		raw := calloc(to_csize(1), to_csize(c_size[NgH2Out]()))
-		if raw == null { return false }
-
-		np Ptr[NgH2Out] := raw
-		np.write(NgH2Out(
-			stream_id: to_i32(stream_id), eof: 0, chunks_head: null, chunks_tail: null,
-			next: s.outs
-		))
-		s.outs = np
-		out_ptr = np
+	if head.has_body {
+		out_ptr = new_out(st, to_i32(stream_id))
+		if out_ptr == null { return false }
 	}
 
 	rc := ms_serve_h2_submit_response(
 		ng, to_i32(stream_id), nva.pointer().as_const(), to_csize(nv_count), out_ptr,
 		c_fn(cb_read_body)
 	)
-	name_keep.clear()
-	val_keep.clear()
+	fields.names.clear()
+	fields.values.clear()
 	dummy.clear()
 
 	if rc != 0 {
