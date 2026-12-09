@@ -460,9 +460,19 @@ MS_LIST_DEFINE(EscBoundList, esc_bound_list, EscBound)
 enum {
   EF_OK = 1u << 0, EF_BAD = 1u << 1, EF_KEPT = 1u << 2, EF_HELD = 1u << 3,
   EF_MOVED = 1u << 4, EF_HOLDN = 1u << 5, EF_KEPT_RES = 1u << 6,
+  EF_SEEN = 1u << 7, /* the node is in `EscMod.flagged`; never cleared */
 };
 
-typedef struct EscMod { EscCallableList callables; EscTieList stored, ties; uint8_t *flags; } EscMod;
+/* `flagged` lists each node that has ever had a flag set, so a settling round clears those instead of every node. */
+typedef struct EscMod { EscCallableList callables; EscTieList stored, ties; uint8_t *flags; MsBindIdList flagged; } EscMod;
+
+static void esc_set(EscMod *mod, MsNode node, uint8_t bits) {
+  if (mod->flags[node] == 0) ms_bind_id_list_push(&mod->flagged, node);
+  mod->flags[node] |= (uint8_t)(bits | EF_SEEN);
+}
+static void esc_clear(EscMod *mod, uint8_t bits) {
+  for (size_t i = 0; i < mod->flagged.len; i++) mod->flags[mod->flagged.ptr[i]] &= (uint8_t)~bits;
+}
 typedef struct EscLoop { MsBindIdList declared; MsExprPtrList lambdas; } EscLoop;
 /* A statement or expression the settling rounds read, in walk order: they replay this list instead of walking. */
 typedef struct EscItem { const MsStmt *stmt; const MsExpr *expr; } EscItem;
@@ -523,7 +533,7 @@ static bool esc_joins(const Escapes *p, const MsCall *call, uint32_t idx) {
 }
 
 static void esc_flag(Escapes *p, MsNode node, uint8_t bit) {
-  if (node < p->program->modules.ptr[p->module].facts.node_count) p->modules[p->module].flags[node] |= bit;
+  if (node < p->program->modules.ptr[p->module].facts.node_count) esc_set(&p->modules[p->module], node, bit);
 }
 
 static void esc_mark_res_kept(Escapes *p, const MsExpr *e) {
@@ -584,7 +594,7 @@ static void esc_visit_call(Escapes *p, const MsExpr *call) {
       else if (holding && (unwrapped->kind == MS_E_LAMBDA || ms_own_is_method_value(facts, unwrapped))) {
         esc_tie_list_push(&mod->ties, (EscTie){unwrapped->id, call->id});
       } else if (holding && val->kind == MS_E_NAME && val->id < facts->node_count) {
-        mod->flags[val->id] |= EF_HOLDN;
+        esc_set(mod, val->id, EF_HOLDN);
         esc_tie_list_push(&mod->ties, (EscTie){val->id, call->id});
       } else if (val->kind == MS_E_NAME || unwrapped->kind == MS_E_LAMBDA || ms_own_is_method_value(facts, unwrapped)) {
         esc_flag(p, unwrapped->id, EF_OK);
@@ -600,9 +610,9 @@ static void esc_uses_expr(void *ctx, const MsExpr *e) {
   uint32_t b = 0;
   if (e->kind != MS_E_NAME || !ms_bind_of(facts, e->id, &b) || b >= facts->node_count || e->id >= facts->node_count) return;
   const uint8_t f = mod->flags[e->id];
-  if (facts->uses[e->id] == MS_USE_MOVE) mod->flags[b] |= EF_MOVED;
-  if ((f & EF_HOLDN) != 0) mod->flags[b] |= EF_HELD;
-  else if ((f & EF_OK) == 0) mod->flags[b] |= (EF_BAD | EF_KEPT);
+  if (facts->uses[e->id] == MS_USE_MOVE) esc_set(mod, b, EF_MOVED);
+  if ((f & EF_HOLDN) != 0) esc_set(mod, b, EF_HELD);
+  else if ((f & EF_OK) == 0) esc_set(mod, b, (EF_BAD | EF_KEPT));
 }
 
 static void esc_loop_stmt(void *ctx, const MsStmt *stmt) {
@@ -696,7 +706,7 @@ static void esc_settle(Escapes *p, uint32_t mod, EscScan *scan) {
   EscMod *st = &p->modules[mod];
   MsFacts *facts = &p->program->modules.ptr[mod].facts;
   p->module = mod;
-  for (uint32_t n = 0; n < facts->node_count; n++) st->flags[n] &= (uint8_t)~(EF_OK | EF_HOLDN | EF_KEPT_RES);
+  esc_clear(st, EF_OK | EF_HOLDN | EF_KEPT_RES);
   esc_tie_list_clear(&st->ties);
   esc_tie_list_clear(&st->stored);
   for (size_t i = 0; i < scan->items.len; i++) {
@@ -704,10 +714,10 @@ static void esc_settle(Escapes *p, uint32_t mod, EscScan *scan) {
     if (item->stmt != NULL) esc_roles_stmt(p, item->stmt);
     else if (item->expr->kind == MS_E_CALL) esc_visit_call(p, item->expr);
   }
-  for (size_t i = 0; i < scan->aliases.len; i++) if (scan->aliases.ptr[i].rhs < facts->node_count) st->flags[scan->aliases.ptr[i].rhs] |= EF_OK;
+  for (size_t i = 0; i < scan->aliases.len; i++) if (scan->aliases.ptr[i].rhs < facts->node_count) esc_set(st, scan->aliases.ptr[i].rhs, EF_OK);
   for (bool again = true; again;) {
     again = false;
-    for (uint32_t n = 0; n < facts->node_count; n++) st->flags[n] &= (uint8_t)~(EF_BAD | EF_KEPT | EF_HELD | EF_MOVED);
+    esc_clear(st, EF_BAD | EF_KEPT | EF_HELD | EF_MOVED);
     for (size_t i = 0; i < scan->items.len; i++) {
       if (scan->items.ptr[i].expr != NULL && scan->items.ptr[i].expr->kind == MS_E_NAME) esc_uses_expr(p, scan->items.ptr[i].expr);
     }
@@ -717,19 +727,19 @@ static void esc_settle(Escapes *p, uint32_t mod, EscScan *scan) {
       if (cl->kind == MS_E_MEMBER) {
         uint32_t recv = 0;
         if (cl->u.member.left->kind == MS_E_NAME && ms_bind_of(facts, cl->u.member.left->id, &recv) && recv < facts->node_count) {
-          st->flags[recv] |= (EF_BAD | EF_HELD);
+          esc_set(st, recv, (EF_BAD | EF_HELD));
         }
         continue;
       }
       MsBindIdList caps = ms_bind_captures(facts, cl);
-      for (size_t i = 0; i < caps.len; i++) if (caps.ptr[i] < facts->node_count) st->flags[caps.ptr[i]] |= (EF_BAD | EF_HELD);
+      for (size_t i = 0; i < caps.len; i++) if (caps.ptr[i] < facts->node_count) esc_set(st, caps.ptr[i], EF_BAD | EF_HELD);
       ms_bind_id_list_free(&caps);
     }
     for (size_t i = 0; i < st->ties.len; i++) {
       uint32_t b = 0;
       if (ms_bind_of(facts, st->ties.ptr[i].lambda, &b) && b < facts->node_count && (st->flags[b] & EF_KEPT) == 0 &&
           esc_result_escapes(st, facts, scan, st->ties.ptr[i].call)) {
-        st->flags[b] |= (EF_KEPT | EF_BAD);
+        esc_set(st, b, (EF_KEPT | EF_BAD));
       }
     }
     for (bool prop = true; prop;) {
@@ -738,9 +748,9 @@ static void esc_settle(Escapes *p, uint32_t mod, EscScan *scan) {
         const EscAlias a = scan->aliases.ptr[i];
         if (a.binding >= facts->node_count || a.target >= facts->node_count) continue;
         const uint8_t bf = st->flags[a.binding], tf = st->flags[a.target];
-        if ((bf & EF_KEPT) != 0 && (tf & EF_KEPT) == 0) { st->flags[a.target] |= (EF_KEPT | EF_BAD); prop = true; }
-        if ((bf & EF_HELD) != 0 && (tf & EF_HELD) == 0) { st->flags[a.target] |= (EF_HELD | EF_BAD); prop = true; }
-        if ((bf & EF_BAD) != 0 && (tf & EF_BAD) == 0) { st->flags[a.target] |= EF_BAD; prop = true; }
+        if ((bf & EF_KEPT) != 0 && (tf & EF_KEPT) == 0) { esc_set(st, a.target, (EF_KEPT | EF_BAD)); prop = true; }
+        if ((bf & EF_HELD) != 0 && (tf & EF_HELD) == 0) { esc_set(st, a.target, (EF_HELD | EF_BAD)); prop = true; }
+        if ((bf & EF_BAD) != 0 && (tf & EF_BAD) == 0) { esc_set(st, a.target, EF_BAD); prop = true; }
       }
     }
     for (size_t i = 0; i < scan->lambdas.len; i++) {
@@ -842,6 +852,7 @@ void ms_own_escapes(MsCheckProgram *program) {
     esc_callable_list_free(&pass.modules[m].callables);
     esc_tie_list_free(&pass.modules[m].ties);
     esc_tie_list_free(&pass.modules[m].stored);
+    ms_bind_id_list_free(&pass.modules[m].flagged);
     esc_bound_list_free(&scans[m].call_bound);
     esc_alias_list_free(&scans[m].aliases);
     esc_bound_list_free(&scans[m].bound);

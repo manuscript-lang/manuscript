@@ -36,11 +36,7 @@ import (
 	normalize from "@std/os/path.ms",
 	Duration, Timestamp, milliseconds, monotonic, now, sleep from "@std/time.ms",
 
-	already_exists,
-	invalid_data,
-	invalid_input,
-	limit_exceeded,
-	resource_closed from "@std/internal/errors.ms",
+	limit_exceeded from "@std/internal/errors.ms",
 	NativeFile,
 	NativeWatcher,
 	msstd_fs_admit,
@@ -62,6 +58,7 @@ import (
 	msstd_io_close,
 	msstd_io_read,
 	msstd_io_write_bytes from "@std/internal/fs.ms",
+	fs_copy from "@std/internal/fs_copy.ms",
 	fs_access,
 	fs_chmod,
 	fs_chown,
@@ -89,10 +86,9 @@ import (
 	fs_temporary_directory,
 	fs_temporary_remove,
 	fs_temporary_root,
-	fs_truncate,
-	fs_watch_native_checked,
-	fs_watch_poll from "@std/internal/fs_ops.ms",
-	fs_copy, fs_glob_entries from "@std/internal/fs_tree.ms",
+	fs_truncate from "@std/internal/fs_ops.ms",
+	fs_glob_entries from "@std/internal/fs_tree.ms",
+	fs_watch_native_checked, fs_watch_poll from "@std/internal/fs_watch.ms",
 )
 
 // The name and kind flags for one child returned by a directory listing.
@@ -397,7 +393,7 @@ fn FileHandle.read_lines(max_bytes, max_lines Int?) List[String]! {
 
 	data := self.read_file(max_bytes)?
 	text := data.into_string()
-	if text == null { return error(invalid_data()) }
+	if text == null { return error(Error("invalid data", kind: "EBADMSG")) }
 
 	raw := text.view_bytes()
 	if max_lines != null and line_total(raw) > max_lines {
@@ -512,7 +508,7 @@ fn Directory.path() String {
 // `... | filter(...) | collect(null)`. Closing the stream closes the directory.
 fn var Directory.next() DirectoryEntry?! {
 	if self.closed {
-		return error(resource_closed())
+		return error(Error("resource is closed", kind: "EBADF"))
 	}
 	if self.index >= self.entries.length() { return ok(null) }
 
@@ -793,6 +789,14 @@ fn move WritePermit.close() Void! {
 		self.held = false
 		msstd_fs_release()
 	}
+}
+
+fn already_exists() Error {
+	return Error("already exists", kind: "EEXIST")
+}
+
+fn invalid_input() Error {
+	return Error("invalid input", kind: "EINVAL")
 }
 
 // Starts reading a file fully into memory and returns its promise. Supply `max_bytes`

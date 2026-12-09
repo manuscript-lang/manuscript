@@ -511,6 +511,7 @@ static void c_mod_body(Codec *c, MsModuleInfo *info, size_t bindings_from, size_
     c_conv(c, &cv, nc, &prev_conv, i > 0);
     if (!c->enc && c->in.ok) ms_conversion_list_push(&facts->conversions, cv);
   }
+  if (!c->enc && c->in.ok) ms_facts_index_conversions(facts);
 
   if (c->enc) {
     uint32_t n_consts = 0;
@@ -644,7 +645,7 @@ done:
   ms_free(pending_consts); ms_free(c.tys); ms_free(c.strs); ms_free(c.str_names); ms_free(c.str_mods);
   if (body_started && !c.in.ok) {
     ms_call_list_free(&info->facts.calls); ms_conversion_list_free(&info->facts.conversions);
-    ms_closer_list_free(&info->facts.closers); ms_free(info->facts.call_at);
+    ms_closer_list_free(&info->facts.closers); ms_free(info->facts.call_at); ms_free(info->facts.conversion_bits);
     info->facts = (MsFacts){0};
     program->bindings.len = b_mark; program->type_refs.len = tr_mark; program->pending_bounds.len = pb_mark;
     rollback_diags(&program->diagnostics, d_mark); rollback_diags(&program->ownership, o_mark);
