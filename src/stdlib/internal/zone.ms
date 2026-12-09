@@ -301,34 +301,49 @@ fn var Scan.clock() Int {
 	return sign * seconds
 }
 
+// A `.` between the fields of `Mm.w.d`.
+fn var Scan.dot() Void {
+	if not self.eat(46) { self.bad = true }
+}
+
+// `m.w.d`: day `d` (0 is Sunday) of week `w` (5 is the last) of month `m`.
+fn var Scan.month_rule() Rule {
+	month := self.number()
+	self.dot()
+
+	week := self.number()
+	self.dot()
+
+	day := self.number()
+	if month < 1 or month > 12 or week < 1 or week > 5 or day > 6 { self.bad = true }
+	return Rule(kind: 0, month: month, week: week, day: day, time: 0)
+}
+
+// `n` after `J`: day 1 through 365, never counting February 29.
+fn var Scan.julian_rule() Rule {
+	day := self.number()
+	if day < 1 or day > 365 { self.bad = true }
+	return Rule(kind: 1, month: 0, week: 0, day: day, time: 0)
+}
+
+// `n`: day 0 through 365, counting February 29.
+fn var Scan.day_rule() Rule {
+	day := self.number()
+	if day > 365 { self.bad = true }
+	return Rule(kind: 2, month: 0, week: 0, day: day, time: 0)
+}
+
 // `Mm.w.d`, `Jn` or `n`, then an optional `/time`.
 fn var Scan.rule() Rule {
-	var kind = 2
-	var month = 0
-	var week = 0
-	var day = 0
-
-	if self.eat(77) {
-		kind = 0
-		month = self.number()
-		if not self.eat(46) { self.bad = true }
-		week = self.number()
-		if not self.eat(46) { self.bad = true }
-		day = self.number()
-		if month < 1 or month > 12 or week < 1 or week > 5 or day > 6 {
-			self.bad = true
-		}
+	var rule = if self.eat(77) {
+		self.month_rule()
 	} else if self.eat(74) {
-		kind = 1
-		day = self.number()
-		if day < 1 or day > 365 { self.bad = true }
+		self.julian_rule()
 	} else {
-		day = self.number()
-		if day > 365 { self.bad = true }
+		self.day_rule()
 	}
-
-	time := if self.eat(47) { self.clock() } else { 7200 }
-	return Rule(kind: kind, month: month, week: week, day: day, time: time)
+	rule.time = if self.eat(47) { self.clock() } else { 7200 }
+	return rule
 }
 
 // The POSIX rule of a footer: `std offset [dst [offset] , start , end]`.
@@ -422,25 +437,47 @@ fn read_footer(data Bytes, at Int) Footer! {
 
 // Reads TZif data: the 64-bit block of the bundled database, or, when `whole` is set, a
 // whole file with its 32-bit block first (the system's own zone file).
+// Whether the `n` bytes of `data` from `first`, `stride` apart, are all below `limit`.
+fn bytes_below(data Bytes, first, stride, n, limit Int) Bool {
+	for i in 0..n {
+		if data.get(first + i * stride).to_int() >= limit { return false }
+	}
+	return true
+}
+
+// Bytes per transition time: 4 in the 32-bit block of an old file read whole, else 8.
+fn tzif_width(data Bytes, whole Bool) Int {
+	if whole and data.get(4).to_int() < 50 { return 4 }
+	return 8
+}
+
+// Whether the type count is 1 through 256 and the data ends inside the `size` bytes.
+fn tzif_counts_ok(types, finish, size Int) Bool {
+	return types >= 1 and types <= 256 and finish <= size
+}
+
+// Where the data block to read starts: 0, or the second, 64-bit block of a version 2 or
+// later file when `whole` says to read the whole file.
+fn tzif_base(data Bytes, whole Bool) Int! {
+	if not whole or data.get(4).to_int() < 50 { return ok(0) }
+
+	base := (
+		44 + be(data, 32, 4) * 5 + be(data, 36, 4) * 6 + be(data, 40, 4)
+		+ be(data, 28, 4) * 8 + be(data, 24, 4) + be(data, 20, 4)
+	)
+	if data.length() < base + 44 or be(data, base, 4) != 1415211366 {
+		return error(bad_zone())
+	}
+
+	return ok(base)
+}
+
 fn from_tzif(name String, data Bytes, whole Bool) Zone! {
 	size := data.length()
 	if size < 44 or be(data, 0, 4) != 1415211366 { return error(bad_zone()) }
 
-	var base = 0
-	var width = 8
-
-	if whole and data.get(4).to_int() >= 50 {
-		base = (
-			44 + be(data, 32, 4) * 5 + be(data, 36, 4) * 6 + be(data, 40, 4)
-			+ be(data, 28, 4) * 8 + be(data, 24, 4) + be(data, 20, 4)
-		)
-		if size < base + 44 or be(data, base, 4) != 1415211366 {
-			return error(bad_zone())
-		}
-	} else if whole {
-		width = 4
-	}
-
+	base := tzif_base(data, whole)?
+	width := tzif_width(data, whole)
 	utc_flags := be(data, base + 20, 4)
 	std_flags := be(data, base + 24, 4)
 	leaps := be(data, base + 28, 4)
@@ -452,13 +489,10 @@ fn from_tzif(name String, data Bytes, whole Bool) Zone! {
 	type_at := indexes + count
 	abbrevs := type_at + types * 6
 	finish := abbrevs + chars
-	if types < 1 or types > 256 or finish > size { return error(bad_zone()) }
-
-	for i in 0..count {
-		if data.get(indexes + i).to_int() >= types { return error(bad_zone()) }
-	}
-	for t in 0..types {
-		if data.get(type_at + t * 6 + 5).to_int() >= chars { return error(bad_zone()) }
+	if not tzif_counts_ok(types, finish, size) { return error(bad_zone()) }
+	if not bytes_below(data, indexes, 1, count, types) { return error(bad_zone()) }
+	if not bytes_below(data, type_at + 5, 6, types, chars) {
+		return error(bad_zone())
 	}
 
 	var footer = bad_footer()
@@ -533,42 +567,46 @@ fn named(name String) Zone! {
 	return from_tzif(name, data, false)
 }
 
-// The host's zone from the system's setting; UTC when it cannot be told.
+// The host's zone from the system's setting; UTC when it cannot be told. The zone of a
+// `windows:` spec, which names a Windows zone the bundled data maps to IANA.
+fn windows_host_zone(spec String) Zone {
+	iana := time_zone_data(f"windows/{spec.view(8, spec.length())}").decode_utf8() or ""
+	if zone := named(iana) { return zone }
+
+	return plain_zone(0, "UTC", 0)
+}
+
+// The zone of a `tz:` spec: an IANA name or a POSIX rule such as
+// `EST5EDT,M3.2.0,M11.1.0`.
+fn tz_host_zone(spec String) Zone {
+	var text = spec.view(3, spec.length()).clone()
+	if text.starts_with(":") { text = text.view(1, text.length()).clone() }
+	if zone := named(text) { return zone }
+
+	footer := parse_rule(text.to_bytes())
+	if footer.ok { return rule_zone(footer) }
+
+	return plain_zone(0, "UTC", 0)
+}
+
+// The zone in the system zone file, UTC when there is none.
+fn file_host_zone() Zone {
+	file := time_system_zone_file().get_or("".to_bytes())
+	if file.is_empty() { return plain_zone(0, "UTC", 0) }
+	if zone := from_tzif("", file, true) { return zone }
+
+	return plain_zone(0, "UTC", 0)
+}
+
 fn host_zone() Zone {
 	spec := time_system_zone()
-
-	if spec.starts_with("windows:") {
-		iana := (
-			time_zone_data(f"windows/{spec.view(8, spec.length())}").decode_utf8() or ""
-		)
-		if zone := named(iana) { return zone }
-
-		return plain_zone(0, "UTC", 0)
-	}
-
-	if spec.starts_with("tz:") {
-		var text = spec.view(3, spec.length()).clone()
-		if text.starts_with(":") {
-			text = text.view(1, text.length()).clone()
-		}
-		if zone := named(text) { return zone }
-
-		// A POSIX rule such as `EST5EDT,M3.2.0,M11.1.0`.
-		footer := parse_rule(text.to_bytes())
-		if footer.ok { return rule_zone(footer) }
-
-		return plain_zone(0, "UTC", 0)
-	}
+	if spec.starts_with("windows:") { return windows_host_zone(spec) }
+	if spec.starts_with("tz:") { return tz_host_zone(spec) }
 
 	if spec.starts_with("link:") {
 		if zone := named(spec.view(5, spec.length())) { return zone }
 	}
-
-	file := time_system_zone_file().get_or("".to_bytes())
-	if not file.is_empty() {
-		if zone := from_tzif("", file, true) { return zone }
-	}
-	return plain_zone(0, "UTC", 0)
+	return file_host_zone()
 }
 
 // Resolves `UTC`, the empty string, `Local`, a fixed offset such as `+05:30` or an IANA
