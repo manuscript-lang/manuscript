@@ -26,6 +26,26 @@ LABELS := ["v" + "1", f"limit {LIMIT}", f"{NAMES_FIRST}-{true}"]
 NAMES_FIRST := "alpha"
 TABLE_OF_OPS := {"sum": LIMIT + 1, f"k{LIMIT}": LIMIT * LIMIT}
 
+enum Color {
+	Red
+	Green
+	Blue
+}
+
+enum Shape {
+	Dot
+	Ring(radius Int)
+}
+
+OPT_INTS List[Int?] := [1, null, LIMIT_BITS]
+OPT_TEXT List[String?] := ["a", null, "a-string-longer-than-fifteen-bytes", ""]
+OPT_LISTS List[List[Int]?] := [[1, 2], null]
+COLORS := [Color.Red, Color.Blue, Color.Green]
+COLOR_OF := {1: Color.Green, 2: Color.Red}
+SHAPES List[Shape] := [Shape.Dot, Shape.Dot]
+MAYBE_COLOR List[Color?] := [Color.Blue, null]
+BY_NAME_OPT Map[String, Int?] := {"x": 1, "none": null}
+
 fn main() Int {
 	var total = 0
 	for i in 0..100000 {
@@ -43,6 +63,11 @@ fn main() Int {
 	var shift = 4
 	var rt = [LIMIT_BITS / 3, LIMIT_BITS % 4, LIMIT_BITS & 6, LIMIT_BITS | 8, LIMIT_BITS ^ 5, 1 << shift, -16 >> 2, -16 >>> (shift + 56), ~LIMIT_BITS, 1 << (shift + 66)]
 	print(f"{BITS == rt} {BITS} {SPLIT} {DUP.length()} {DUP.keys()}\n")
+
+	print(f"{OPT_INTS} {OPT_TEXT} {OPT_LISTS} {COLORS} {COLOR_OF.get(1) or Color.Red} {SHAPES.length()} {MAYBE_COLOR} {BY_NAME_OPT.get("none")}\n")
+	var rt_ints List[Int?] = [1, null, LIMIT_BITS]
+	var rt_text List[String?] = ["a", null, "a-string-longer-than-fifteen-bytes", ""]
+	print(f"{OPT_INTS == rt_ints} {OPT_TEXT == rt_text} {COLORS == [Color.Red, Color.Blue, Color.Green]}\n")
 
 	var names = NAMES.clone()
 	names.append("e")

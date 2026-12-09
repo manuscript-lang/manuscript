@@ -181,20 +181,39 @@ static bool encode_map(LowerFn *fn, const MsExpr *expr, const MirTyData *map, Co
   return ok;
 }
 
+/* An option of a type that cannot contain itself (so never boxed): `null`, or a value lifted to `some`. */
+static bool encode_option(LowerFn *fn, const MsExpr *expr, const MirTyData *option, ConstRecipe *out) {
+  const MirTy inner = option->elem;
+  const MirTyData *inner_data = fn_ty_data(fn, inner);
+  const bool plain = inner == MIR_STR || mir_is_scalar(fn->cx->module, inner) || inner_data->kind == MK_LIST || mir_ty_is_map_or_set(fn->cx->module, inner);
+  if (!plain) return false;
+  if (expr->kind == MS_E_NAME && lower_name_is(fn->cx, expr->u.sym, "null")) { push(out, 0); return true; }
+  push(out, 1);
+  return encode(fn, expr, inner, out);
+}
+
+/* A case without a payload of an alternative, written as `Color.Red` or the bare case name. */
+static bool encode_case(LowerFn *fn, const MsExpr *expr, MirTy ty, const MirTyData *alt, ConstRecipe *out) {
+  const MsRef *ref = (expr->kind == MS_E_NAME || expr->kind == MS_E_MEMBER) ? ms_facts_ref(fn->facts, expr->id) : NULL;
+  const MsTy checked = ms_facts_type(fn->facts, expr->id);
+  if (ref == NULL || ref->kind != MS_REF_CASE || (checked != MS_TY_NONE && fn_type(fn, checked) != ty)) return false;
+  const MirAltDef *def = &fn->cx->module->alts.ptr[alt->id];
+  if (ref->index >= def->ncases || def->cases[ref->index].nfields != 0) return false;
+  push(out, ref->index);
+  return true;
+}
+
 static bool encode(LowerFn *fn, const MsExpr *expr, MirTy ty, ConstRecipe *out) {
   const MirTyData *data = fn_ty_data(fn, ty);
-  if (expr->kind == MS_E_NAME) {
-    const MsRef *ref = ms_facts_ref(fn->facts, expr->id);
-    if (ref == NULL || ref->kind != MS_REF_CONSTANT) return false;
-    const MsSymbolId id = fn_symbol_at(fn->cx, ref->decl);
-    const MsDecl *decl = id == 0 ? NULL : fn->cx->program->symbols.ptr[id].decl;
-    if (decl == NULL || decl->kind != MS_D_CONST || decl->u.konst.value == NULL) return false;
-    const MsFacts *facts = fn->facts;
-    fn->facts = &fn->cx->program->modules.ptr[ref->decl.module].facts;
-    const bool ok = encode(fn, decl->u.konst.value, ty, out);
-    fn->facts = facts;
+  const MsFacts *saved = fn->facts;
+  const MsExpr *init = constant_init(fn, expr, &saved);
+  if (init != NULL) {
+    const bool ok = encode(fn, init, ty, out);
+    fn->facts = saved;
     return ok;
   }
+  if (data->kind == MK_OPT) return encode_option(fn, expr, data, out);
+  if (data->kind == MK_ALT) return encode_case(fn, expr, ty, data, out);
   if (fn_type(fn, ms_facts_type(fn->facts, expr->id)) != ty) return false;
   if (data->kind == MK_LIST) {
     if (expr->kind != MS_E_LIST) return false;

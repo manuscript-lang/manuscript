@@ -5,14 +5,8 @@
 #include "abi/shape.h"
 #include "base/map.h"
 #include "base/string.h"
-#include "compiler/mir/mir_internal.h"
+#include "compiler/mir/mir_data_internal.h"
 
-typedef struct DataCx {
-  MirModule *module;
-  const MirGlue *glue;
-  MirLayouts *layouts;
-  MirData *data;
-} DataCx;
 
 void mir_data_free(MirData *data) {
   mir_data_sym_list_free(&data->syms);
@@ -25,12 +19,12 @@ void mir_data_free(MirData *data) {
   mir_desc_map_free(&data->shapes);
 }
 
-static uint32_t mird_add_sym(DataCx *cx, const MirDataSym *sym) {
+uint32_t mird_add_sym(DataCx *cx, const MirDataSym *sym) {
   mir_data_sym_list_push(&cx->data->syms, *sym);
   return (uint32_t)cx->data->syms.len - 1;
 }
 
-static MsSpan mird_name(DataCx *cx, const char *kind, uint32_t n) {
+MsSpan mird_name(DataCx *cx, const char *kind, uint32_t n) {
   char buf[64];
   const int len = snprintf(buf, sizeof buf, "ms.%s.%u", kind, n);
   const size_t nbytes = len > 0 ? ((size_t)len < sizeof buf ? (size_t)len : sizeof buf - 1) : 0;
@@ -77,7 +71,7 @@ void mir_str_lit_words(MsSpan text, bool *is_static, uint64_t *lo, uint64_t *hi)
 }
 
 /* The data symbol of long string literal `id` (created on first use), or MIR_NONE for a short one. */
-static uint32_t string_sym(DataCx *cx, uint32_t id) {
+uint32_t mird_string_sym(DataCx *cx, uint32_t id) {
   const MsSpan text = ms_names_span(&cx->module->strings, id);
   if (cx->data->strings.ptr[id] != MIR_NONE || text.len <= MS_STRING_INLINE_MAX) return cx->data->strings.ptr[id];
   uint8_t *bytes = MS_ARENA_NEW_ARRAY(&cx->module->arena, uint8_t, text.len + 1);
@@ -87,124 +81,10 @@ static uint32_t string_sym(DataCx *cx, uint32_t id) {
   return cx->data->strings.ptr[id] = mird_add_sym(cx, &sym);
 }
 
-MS_LIST_DEFINE(ConstRelocList, const_reloc_list, MirReloc)
-
-/* ---- constant collections: the image of a list or map literal of literals ---- */
-
-static void const_write(DataCx *cx, MirTy ty, const int64_t **w, uint8_t *dst, uint32_t base, ConstRelocList *relocs);
-
-/* A symbol holding `size` bytes and the relocations gathered while writing them. */
-static uint32_t const_sym(DataCx *cx, const char *kind, uint8_t *bytes, uint32_t size, uint32_t align, ConstRelocList *relocs) {
-  MirDataSym sym = {.name = mird_name(cx, kind, (uint32_t)cx->data->syms.len), .size = size, .align = align, .bytes = ms_span_of(bytes, size)};
-  sym.nrelocs = (uint32_t)relocs->len;
-  sym.relocs = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirReloc, relocs->len + 1);
-  for (size_t i = 0; i < relocs->len; i++) sym.relocs[i] = relocs->ptr[i];
-  const_reloc_list_free(relocs);
-  return mird_add_sym(cx, &sym);
-}
-
-static void const_put(uint8_t *dst, uint64_t bits, uint32_t width) {
-  for (uint32_t b = 0; b < width; b++) dst[b] = (uint8_t)(bits >> (8 * b));
-}
-
-/* The elements array of a list: `count` elements of `elem` read from the recipe. */
-static uint32_t const_elements(DataCx *cx, MirTy elem, uint32_t count, const int64_t **w) {
-  const MirMemLayout mem = mir_type_mem(cx->layouts, elem);
-  const uint32_t stride = mem.size, size = stride * count;
-  uint8_t *bytes = MS_ARENA_NEW_ARRAY(&cx->module->arena, uint8_t, size);
-  ConstRelocList relocs = {0};
-  for (uint32_t i = 0; i < count; i++) const_write(cx, elem, w, bytes + (size_t)i * stride, i * stride, &relocs);
-  return const_sym(cx, "cd", bytes, size, 16, &relocs);
-}
-
-/* The image of a map of `count` entries: the `MsMap` header, its entries and its index, laid out by the
- * runtime's own table code with the hashes the runtime computes, so lookups probe it like any map. Int and
- * String keys only (the lowering checks). */
-static uint32_t const_map(DataCx *cx, MirTy ty, uint32_t count, const int64_t **w) {
-  const MirTyData *d = mir_ty_data(cx->module, ty);
-  const MirMemLayout key = mir_type_mem(cx->layouts, d->args[0]), value = mir_type_mem(cx->layouts, d->args[1]);
-  const MsMapLayout layout = ms_map_layout_of(key.size, key.align, value.size, value.align);
-  uint8_t *image = MS_ARENA_NEW_ARRAY(&cx->module->arena, uint8_t, sizeof(MsMap));
-  ConstRelocList image_relocs = {0}, slot_relocs = {0};
-  MsMap table = {0};
-  if (count != 0) {
-    ms_table_reserve(&table, &layout, count);
-    for (uint32_t i = 0; i < count; i++) {
-      uint8_t *entry = ms_table_next_entry(&table, &layout);
-      const uint32_t at = (uint32_t)(entry - table.slots);
-      uint64_t hash = 0;
-      if (d->args[0] == MIR_STR) {
-        MsString text = ms_string_from_span(ms_names_span(&cx->module->strings, (MsName)(*w)[0]));
-        hash = ms_string_hash(&text);
-        ms_string_release(&text);
-      } else {
-        hash = ms_hash_int((uint64_t)(*w)[0]);
-      }
-      hash |= MS_MAP_LIVE;
-      mir_put_le64(entry, hash);
-      const_write(cx, d->args[0], w, entry + layout.key_offset, at + (uint32_t)layout.key_offset, &slot_relocs);
-      const_write(cx, d->args[1], w, entry + layout.value_offset, at + (uint32_t)layout.value_offset, &slot_relocs);
-      ms_table_publish(&table, hash);
-    }
-    const uint32_t slots_size = (uint32_t)(table.used * layout.stride), index_size = (uint32_t)((table.mask + 1) * 8);
-    uint8_t *slots = MS_ARENA_NEW_ARRAY(&cx->module->arena, uint8_t, slots_size), *index = MS_ARENA_NEW_ARRAY(&cx->module->arena, uint8_t, index_size);
-    __builtin_memcpy(slots, table.slots, slots_size);
-    __builtin_memcpy(index, table.index, index_size);
-    const_reloc_list_push(&image_relocs, (MirReloc){0, {.kind = MREF_DATA, .index = const_sym(cx, "cd", slots, slots_size, 16, &slot_relocs)}});
-    const_reloc_list_push(&image_relocs, (MirReloc){8, {.kind = MREF_DATA, .index = const_sym(cx, "cd", index, index_size, 8, &(ConstRelocList){0})}});
-    mir_put_le64(image + 16, table.len);
-    mir_put_le64(image + 24, table.used);
-    mir_put_le64(image + 32, table.used);
-    mir_put_le64(image + 40, table.mask);
-    ms_table_free(&table);
-  }
-  return const_sym(cx, "cd", image, sizeof(MsMap), 8, &image_relocs);
-}
-
-/* Writes the value of type `ty` read from the recipe at `*w` into `dst`, `base` bytes into its symbol. */
-static void const_write(DataCx *cx, MirTy ty, const int64_t **w, uint8_t *dst, uint32_t base, ConstRelocList *relocs) {
-  const MsSpan leaves = mir_leaves(cx->layouts, ty);
-  uint32_t offsets[4] = {0};
-  (void)mir_mem_layout(leaves, leaves.len <= 4 ? offsets : NULL);
-  const MirTyData *d = mir_ty_data(cx->module, ty);
-  const int64_t word = *(*w)++;
-  if (d->kind == MK_LIST) {
-    if (word != 0) const_reloc_list_push(relocs, (MirReloc){base + offsets[0], {.kind = MREF_DATA, .index = const_elements(cx, d->elem, (uint32_t)word, w)}});
-    const_put(dst + offsets[1], (uint64_t)word, 8);
-  } else if (mir_ty_is_map_or_set(cx->module, ty)) {
-    const uint32_t made = const_map(cx, ty, (uint32_t)word, w);
-    const MirDataSym *image = &cx->data->syms.ptr[made]; /* a map is its header inline: copy the image */
-    __builtin_memcpy(dst + offsets[0], image->bytes.ptr, sizeof(MsMap));
-    for (uint32_t r = 0; r < image->nrelocs; r++) {
-      MirReloc moved = image->relocs[r];
-      moved.offset += base + offsets[0];
-      const_reloc_list_push(relocs, moved);
-    }
-  } else if (ty == MIR_STR) {
-    bool is_static = false;
-    uint64_t lo = 0, hi = 0;
-    mir_str_lit_words(ms_names_span(&cx->module->strings, (MsName)word), &is_static, &lo, &hi);
-    if (is_static) const_reloc_list_push(relocs, (MirReloc){base + offsets[0], {.kind = MREF_DATA, .index = string_sym(cx, (uint32_t)word)}});
-    else const_put(dst + offsets[0], lo, 8);
-    const_put(dst + offsets[1], hi, 8);
-  } else {
-    uint64_t bits = (uint64_t)word;
-    if (leaves.ptr[0] == MIR_LEAF_F32) {
-      double wide = 0;
-      __builtin_memcpy(&wide, &bits, sizeof wide);
-      const float narrow = (float)wide;
-      uint32_t narrow_bits = 0;
-      __builtin_memcpy(&narrow_bits, &narrow, sizeof narrow_bits);
-      bits = narrow_bits;
-    }
-    const_put(dst + offsets[0], bits, mir_leaf_size(leaves.ptr[0]));
-  }
-}
-
 static void visit_constant(DataCx *cx, const MirFunc *func, const MirInst *inst) {
   MirModule *module = cx->module;
   if (inst->op == MOP_StrLit) {
-    (void)string_sym(cx, inst->imm.a);
+    (void)mird_string_sym(cx, inst->imm.a);
   } else if (inst->op == MOP_BytesLit) {
     const size_t id = (size_t)inst->imm.i;
     if (id >= module->blobs.len || cx->data->blobs.ptr[id] != MIR_NONE || module->blobs.ptr[id].len == 0) return;
@@ -212,13 +92,7 @@ static void visit_constant(DataCx *cx, const MirFunc *func, const MirInst *inst)
                             .align = 1, .bytes = module->blobs.ptr[id]};
     cx->data->blobs.ptr[id] = mird_add_sym(cx, &sym);
   } else if (inst->op == MOP_ConstView) {
-    const size_t id = (size_t)inst->imm.i;
-    if (id >= module->list_consts.len || cx->data->list_consts.ptr[id] != MIR_NONE || module->list_consts.ptr[id].count == 0) return;
-    const MirTy ty = mir_value_ty(func, inst->res);
-    const int64_t *w = &module->list_const_values.ptr[module->list_consts.ptr[id].start];
-    const uint32_t count = (uint32_t)*w++;
-    cx->data->list_consts.ptr[id] = mir_ty_is_map_or_set(module, ty) ? const_map(cx, ty, count, &w)
-                                                                       : const_elements(cx, mir_ty_data(module, ty)->elem, count, &w);
+    mird_const_view(cx, func, inst);
   }
 }
 
@@ -282,13 +156,10 @@ static void build_vtables(DataCx *cx) {
   }
 }
 
-static void visit_unit(DataCx *cx, const MirFunc *func, const MirInst *inst) {
-  if (inst->op != MOP_AltNew && inst->op != MOP_AltView) return;
-  const uint32_t alt = inst->imm.a, case_index = inst->imm.b;
+uint32_t mird_unit_sym(DataCx *cx, MirTy ty, uint32_t alt, uint32_t case_index) {
   uint32_t size = 0;
-  if (cx->module->alts.ptr[alt].cases[case_index].nfields != 0 ||
-      mir_data_unit(cx->data, alt, case_index) != MIR_NONE ||
-      !mir_boxed_block_size(cx->layouts, mir_value_ty(func, inst->res), &size)) return;
+  const uint32_t known = mir_data_unit(cx->data, alt, case_index);
+  if (known != MIR_NONE || cx->module->alts.ptr[alt].cases[case_index].nfields != 0 || !mir_boxed_block_size(cx->layouts, ty, &size)) return known;
   size = size < 8 ? 8 : size;
   uint8_t *bytes = MS_ARENA_NEW_ARRAY(&cx->module->arena, uint8_t, size);
   mir_put_le64(bytes, case_index);
@@ -297,7 +168,13 @@ static void visit_unit(DataCx *cx, const MirFunc *func, const MirInst *inst) {
   const size_t nbytes = len > 0 ? ((size_t)len < sizeof buf ? (size_t)len : sizeof buf - 1) : 0;
   const MirDataSym sym = {.name = ms_arena_copy(&cx->module->arena, ms_span_of((const uint8_t *)buf, nbytes)),
                           .size = size, .align = 8, .bytes = ms_span_of(bytes, size)};
-  mir_unit_list_push(&cx->data->units, (MirUnit){alt, case_index, mird_add_sym(cx, &sym)});
+  const uint32_t made = mird_add_sym(cx, &sym);
+  mir_unit_list_push(&cx->data->units, (MirUnit){alt, case_index, made});
+  return made;
+}
+
+static void visit_unit(DataCx *cx, const MirFunc *func, const MirInst *inst) {
+  if (inst->op == MOP_AltNew || inst->op == MOP_AltView) (void)mird_unit_sym(cx, mir_value_ty(func, inst->res), inst->imm.a, inst->imm.b);
 }
 
 /* ---- shape tables ---- */
