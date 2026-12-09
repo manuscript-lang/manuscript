@@ -74,7 +74,7 @@ static MirValue lower_constant(LowerFn *fn, const MsRef *ref) {
   fn->facts = &fn->cx->program->modules.ptr[ref->decl.module].facts;
   fn->module_index = ref->decl.module;
   fn->file = lower_file(fn->cx, ref->decl.module);
-  const MirValue view = fn_constant_list_view(fn, decl->u.konst.value);
+  const MirValue view = fn_constant_view(fn, decl->u.konst.value);
   const MirValue val = view != MIR_NONE ? view : fn_expr(fn, decl->u.konst.value, LW_BORROW);
   fn->facts = facts; fn->module_index = mod; fn->file = file;
   return val;
@@ -689,6 +689,7 @@ static MirValue take_ownership(LowerFn *fn, const MsExpr *expr, MirValue value, 
     }
     return value;
   }
+  if (ref != NULL && ref->kind == MS_REF_CONSTANT && !fn_fresh_owner(fn, value)) return fn_clone(fn, value, fn_val_ty(fn, value)); /* static data is only borrowed; a constant is a fresh value to its owner, so this copy is not hidden */
   MirVar pvar = 0;
   const bool borrowed_param = ref != NULL && ref->kind == MS_REF_PARAM && ref->local + (fn->lambda != NULL ? 1u : 0u) < fn->b.func.nparams &&
                               fn->b.func.params[ref->local + (fn->lambda != NULL ? 1u : 0u)].mode != MM_MOVE && !(expr->kind == MS_E_NAME && fn_owned_local(fn, expr, &pvar));

@@ -33,8 +33,7 @@ typedef struct Body {
   Resolver resolver;
   MsLocalList locals;
   BodyNarrowList narrowed;
-  uint32_t *local_latest;
-  size_t nlocal_latest;
+  MsNameIndex local_latest;
   uint32_t next_local;
   MsTy result, self_ty, hint, fixture_ty, returned;
   MsSpan source;

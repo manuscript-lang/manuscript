@@ -187,7 +187,7 @@ bool rg_list_length(const RgFa *fa, MirValue v, int64_t *out) {
   if (d == NULL) return false;
   switch ((MirOp)d->op) {
   case MOP_ListLit: *out = d->nargs; return true;
-  case MOP_ListConstView:
+  case MOP_ConstView:
     if (d->imm.tag != MI_INT) return false;
     *out = fa->m->list_consts.ptr[d->imm.i].count;
     return true;

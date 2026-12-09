@@ -458,13 +458,13 @@ static void hash_inst_canon(CanonHash *h, const MirInst *inst) {
     }
     return;
   }
-  case MOP_ListConstView: {
+  case MOP_ConstView: {
     const uint32_t id = (uint32_t)inst->imm.i;
     if (id < h->module->list_consts.len) {
       const uint32_t start = h->module->list_consts.ptr[id].start;
-      const uint32_t count = h->module->list_consts.ptr[id].count;
-      hash_u32(h->ctx, count);
-      for (uint32_t k = 0; k < count && (size_t)start + k < h->module->list_const_values.len; k++) {
+      const uint32_t words = h->module->list_consts.ptr[id].words;
+      hash_u32(h->ctx, words);
+      for (uint32_t k = 0; k < words && (size_t)start + k < h->module->list_const_values.len; k++) {
         hash_u64(h->ctx, (uint64_t)h->module->list_const_values.ptr[start + k]);
       }
     }

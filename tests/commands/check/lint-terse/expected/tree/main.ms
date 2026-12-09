@@ -69,6 +69,15 @@ fn bytes_text(b Bytes) String {
 	return b.to_string()
 }
 
+// Bytes is indexed, not iterated, so its index loop stays.
+fn byte_sum(b Bytes) Int {
+	var sum = 0
+	for i in 0..b.length() {
+		sum += b[i].to_int()
+	}
+	return sum
+}
+
 fn parse(text String) Int! {
 	return ok(1)
 }

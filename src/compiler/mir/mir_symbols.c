@@ -138,12 +138,12 @@ static void hash_normalized_body(MsSha256 *ctx, const MirModule *module, const M
         if (id < module->blobs.len) hash_span(ctx, module->blobs.ptr[id]);
         continue;
       }
-      if (inst->op == MOP_ListConstView) {
+      if (inst->op == MOP_ConstView) {
         const uint32_t id = (uint32_t)inst->imm.i;
         if (id < module->list_consts.len) {
-          const uint32_t start = module->list_consts.ptr[id].start, count = module->list_consts.ptr[id].count;
-          hash_u32(ctx, count);
-          for (uint32_t k = 0; k < count && (size_t)start + k < module->list_const_values.len; k++) {
+          const uint32_t start = module->list_consts.ptr[id].start, words = module->list_consts.ptr[id].words;
+          hash_u32(ctx, words);
+          for (uint32_t k = 0; k < words && (size_t)start + k < module->list_const_values.len; k++) {
             hash_u64(ctx, (uint64_t)module->list_const_values.ptr[start + k]);
           }
         }

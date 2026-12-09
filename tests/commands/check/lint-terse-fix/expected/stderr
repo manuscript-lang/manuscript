@@ -1,4 +1,4 @@
-<DIR>/main.ms:42:5: warning MSL123: Loop over the list directly: `for item in xs:` instead of indexing xs[j]
+<DIR>/main.ms:42:5: warning MSL123: Loop over the list directly: `for item in xs { ... }` instead of indexing xs[j]
     |
  42 |     for j in 0..xs.length() {
     |     ^

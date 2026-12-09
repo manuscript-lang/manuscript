@@ -344,7 +344,7 @@ void mir_print_module(const MirModule *module, MsStrBuild *out) {
   for (size_t i = 0; i < module->list_consts.len; i++) {
     const MirListConst *l = &module->list_consts.ptr[i];
     ms_strbuild_printf(out, "consts %zu [", i);
-    for (uint32_t k = 0; k < l->count; k++) { put_sep(out, k); ms_strbuild_append_i64(out, module->list_const_values.ptr[l->start + k]); }
+    for (uint32_t k = 0; k < l->words; k++) { put_sep(out, k); ms_strbuild_append_i64(out, module->list_const_values.ptr[l->start + k]); }
     put(out, "]\n");
   }
   for (size_t i = 0; i < module->type_defs.len; i++) {
