@@ -260,7 +260,7 @@ export fn http_detect_content_type_code(hold data Bytes) Int {
 
 export fn http_content_type_str(code Int) String {
 	if code < 0 or code >= CONTENT_TYPES.length() { return "application/octet-stream" }
-	return CONTENT_TYPES[code]
+	return CONTENT_TYPES[code].clone()
 }
 
 export fn http_detect_content_type(data Bytes) String {
