@@ -298,7 +298,7 @@ static MsTy arm_value(Body *body, const MsArm *arm, const ArmScope *kept, MsTy e
   for (size_t at = 0; at < kept->count; at++) body_push_local(body, kept->locals[at]);
   const bool settled = expected != MS_TY_NONE && !state->discarded && !body_has_foreign_variable(body, expected);
   const MsTy value = arm->value == NULL ? MS_TY_NONE
-                     : settled ? body_expect(body, arm->value, expected, (MsSpan){0})
+                     : settled ? body_expect(body, arm->value, expected, (Context){0})
                                : body_expr(body, arm->value, expected);
   body_scope_reset(body, mark);
   return value;

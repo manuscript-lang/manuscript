@@ -222,8 +222,7 @@ static void type_args(Body *body, const Target *target, const MsExpr *call, cons
     if ((lambda || adopts_late(target, param, arg->value)) != (pass >= 1) || typed[written]) continue;
     if (lambda && pass < nargs && function_params_open(body, target, param, bound)) continue;
     typed[written] = true;
-    MsStrBuild ctx = ms_strbuild_new();
-    body_argument_context(body, target, index, &ctx);
+    const Context ctx = {.target = target, .index = index};
     MsTy wanted = expected_param(body, target, param, bound);
     if (adopts_late(target, param, arg->value)) {
       const MsBuiltin fixed = ms_ty_builtin(types, wanted);
@@ -251,15 +250,14 @@ static void type_args(Body *body, const Target *target, const MsExpr *call, cons
                           ms_ty_is(types, wanted, MS_BUILTIN_Int);
     arg_tys[index] = position ? body_subscript(body, arg->value)
                      : open || by_hint ? body_expr(body, arg->value, lit_or_bare ? MS_TY_NONE : wanted)
-                                       : body_expect(body, arg->value, wanted, ms_strbuild_span(&ctx));
+                                       : body_expect(body, arg->value, wanted, ctx);
     body->c_ptr_arg = c_ptr_before; body->c_call_arg = c_call_before;
     body->quiet = quiet_before; body->defer_uninferred = defer_before;
     waited[index] = body->uninferred != uninferred;
     if (by_hint && arg_tys[index] != MS_TY_NONE && ms_ty_kind(types, arg_tys[index]) == MS_TY_FUNCTION &&
         ms_ty_param_count(types, arg_tys[index]) == ms_ty_param_count(types, wanted)) {
-      body_check_assignable(body, arg->value, arg_tys[index], wanted, ms_strbuild_span(&ctx));
+      body_check_assignable(body, arg->value, arg_tys[index], wanted, ctx);
     }
-    ms_strbuild_free(&ctx);
     arg_tys[index] = with_context_modes(body, param, unapplied(body, arg_tys[index]) ? MS_TY_NONE : arg_tys[index]);
     const bool echoes = open && arg_tys[index] == wanted;
     if (target->vars.len != 0 && target->vars.len <= 16 && arg_tys[index] != MS_TY_NONE && !echoes &&
@@ -301,10 +299,7 @@ static void type_args(Body *body, const Target *target, const MsExpr *call, cons
         ms_ty_kind(types, arg_tys[index]) == MS_TY_FUNCTION &&
         ms_ty_param_count(types, final) != ms_ty_param_count(types, arg_tys[index]) &&
         !mentions_vars(types, final, &target->vars)) {
-      MsStrBuild ctx = ms_strbuild_new();
-      body_argument_context(body, target, index, &ctx);
-      body_check_assignable(body, value, arg_tys[index], final, ms_strbuild_span(&ctx));
-      ms_strbuild_free(&ctx);
+      body_check_assignable(body, value, arg_tys[index], final, (Context){.target = target, .index = index});
     } else if (arg_tys[index] != MS_TY_NONE) {
       body_convert(body, value, arg_tys[index], final);
     }

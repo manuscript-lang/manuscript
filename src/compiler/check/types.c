@@ -758,12 +758,15 @@ MsDirectives ms_directives_header(MsSpan source) {
 }
 
 uint32_t *ms_line_starts(MsArena *arena, MsSpan source, uint32_t *count) {
+  const uint8_t *const text = (const uint8_t *)source.ptr, *const end = source.len == 0 ? text : text + source.len;
   uint32_t lines = 1;
-  for (size_t at = 0; at < source.len; at++) lines += source.ptr[at] == '\n' ? 1u : 0u;
+  for (const uint8_t *nl = text; nl < end && (nl = __builtin_memchr(nl, '\n', (size_t)(end - nl))) != NULL; nl++) lines++;
   uint32_t *starts = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, lines);
   uint32_t line = 1;
   starts[0] = 0;
-  for (size_t at = 0; at < source.len; at++) if (source.ptr[at] == '\n') starts[line++] = (uint32_t)at + 1;
+  for (const uint8_t *nl = text; nl < end && (nl = __builtin_memchr(nl, '\n', (size_t)(end - nl))) != NULL; nl++) {
+    starts[line++] = (uint32_t)(nl + 1 - text);
+  }
   *count = lines;
   return starts;
 }
