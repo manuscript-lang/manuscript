@@ -206,9 +206,10 @@ MsTy **ms_own_declared_borrows(MsCheckProgram *program);
 void ms_own_declared_free(MsCheckProgram *program, MsTy **written);
 void ms_own_result_mixed(MsCheckProgram *program, MsClassifier *classes, MsTy **written, uint32_t module);
 void ms_own_changes(MsCheckProgram *program, uint32_t module);
-void ms_own_borrows(MsCheckProgram *program, MsClassifier *classes, uint32_t module);
+/* Borrow conflicts and stored looks of one module from one table per body; findings go to the two tier lists. */
+void ms_own_flow(MsCheckProgram *program, MsClassifier *classes, uint32_t module, MsCheckDiagList *borrow_tier,
+                 MsCheckDiagList *store_tier);
 void ms_own_overlaps(MsCheckProgram *program, MsClassifier *classes, uint32_t module);
-void ms_own_look_stores(MsCheckProgram *program, uint32_t module);
 void ms_own_closers(MsCheckProgram *program, MsClassifier *classes, uint32_t module);
 void ms_own_moves(MsCheckProgram *program, MsClassifier *classes, uint32_t module);
 void ms_own_relays(MsCheckProgram *program, MsClassifier *classes, uint32_t module);

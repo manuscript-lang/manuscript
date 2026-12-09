@@ -62,8 +62,7 @@ void ms_own_module(MsOwnRun *run, uint32_t m) {
   }
   PASS(TIER_USES, ms_own_uses_report(program, classes, m, skips));
   PASS(TIER_CHANGES, ms_own_changes(program, m));
-  PASS(TIER_BORROWS, ms_own_borrows(program, classes, m));
-  PASS(TIER_STORES, ms_own_look_stores(program, m));
+  ms_own_flow(program, classes, m, &run->tiers[TIER_BORROWS], &run->tiers[TIER_STORES]);
   if (run->checked_clean) {
     PASS(TIER_MOVES, ms_own_moves(program, classes, m));
     if (program->diagnostics.len == 0) PASS(TIER_OVERLAPS, ms_own_overlaps(program, classes, m));
