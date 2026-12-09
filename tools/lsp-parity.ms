@@ -11,13 +11,13 @@
 // MS names the ms to run. Usage: ms run tools/lsp-parity.ms [-- every-nth-file]
 import (
 	Bytes from "@std/bytes.ms",
-	parse, stringify from "@std/data/json.ms",
+	JsonValue, parse, stringify from "@std/data/json.ms",
 	arguments, working_directory from "@std/os/env.ms",
 	GlobOptions, glob, read_file from "@std/os/fs.ms",
 	RunOptions, run from "@std/os/process.ms",
 	seconds from "@std/time.ms",
 
-	tool_ms from "./lib.ms",
+	json_frames, lsp_frame, tool_ms from "./lib.ms",
 )
 
 // One in this many fixtures is compared.
@@ -33,10 +33,6 @@ fn every() Int {
 fn file_uri(path String) String {
 	if path.starts_with("/") { return f"file://{path}" }
 	return f"file:///{path}"
-}
-
-fn frame(body String) String {
-	return f"Content-Length: {body.to_bytes().length()}\r\n\r\n{body}"
 }
 
 fn is_plain(text String) Bool {
@@ -77,6 +73,29 @@ fn place_of(text String, offset Int) String {
 	return f"{line}:{column}"
 }
 
+// The place of one diagnostic of `ms check --json` that is in the file at `path`, and
+// whether its code is a syntax or import error (MS1xx or MS2xx).
+fn reference_place(item JsonValue, path, source String) Reference? {
+	where := item.get("position")
+	code := item.get("code")
+	if where == null or code == null { return null }
+
+	offset := where.get("offset")
+	named := where.get("file")
+	if offset == null or named == null { return null }
+
+	// `ms check` of a project reports the other files too; only this file's problems are compared.
+	if not path.ends_with(
+		f"/{named.as_string() or ""}"
+	) { return null }
+
+	kind := code.as_string() or ""
+	return Reference(
+		places: [place_of(source, offset.as_int() or 0)],
+		early: kind.starts_with("MS1") or kind.starts_with("MS2"),
+	)
+}
+
 fn reference_of(ms, path, source String) Reference {
 	var found = Reference(places: List[String](), early: false)
 	finished := run(
@@ -86,175 +105,189 @@ fn reference_of(ms, path, source String) Reference {
 	).wait()
 	if not finished.is_ok() { return found }
 
-	text := finished.get().stdout.decode_utf8() or ""
-	doc := parse(text)
+	doc := parse(finished.get().stdout.decode_utf8() or "")
 	if not doc.is_ok() { return found }
 
 	list := doc.get().get("diagnostics")
 	if list == null { return found }
 
 	for item in list.as_list() or [] {
-		where := item.get("position")
-		code := item.get("code")
-		if where == null or code == null { continue }
+		one := reference_place(item, path, source)
+		if one == null { continue }
 
-		offset := where.get("offset")
-		named := where.get("file")
-		if offset == null or named == null { continue }
-
-		// `ms check` of a project reports the other files too; only this file's problems are compared.
-		if not path.ends_with(
-			f"/{named.as_string() or ""}"
-		) { continue }
-
-		found.places.append(place_of(source.clone(), offset.as_int() or 0))
-
-		kind := code.as_string() or ""
-		if kind.starts_with(
-			"MS1"
-		) or kind.starts_with("MS2") { found.early = true }
+		found.places.extend(one.places)
+		if one.early { found.early = true }
 	}
 
 	return found
+}
+
+// The place of a diagnostic of the server as `line:column` (one-based), when the server
+// is `manuscript`.
+fn published_place(item JsonValue) String? {
+	source := item.get("source")
+	if source == null or (source.as_string() or "") != "manuscript" { return null }
+
+	start := item.get_in(["range", "start"])
+	if start == null { return null }
+
+	line := start.get("line")
+	character := start.get("character")
+	if line == null or character == null { return null }
+
+	return f"{(line.as_int() or 0) + 1}:{(character.as_int() or 0) + 1}"
+}
+
+fn is_publish(doc JsonValue) Bool {
+	method := doc.get("method")
+	return (
+		method != null
+		and (method.as_string() or "") == "textDocument/publishDiagnostics"
+	)
+}
+
+// The uri and places of a `publishDiagnostics` message, or null for another message.
+fn published_in(doc JsonValue) Published? {
+	if not is_publish(doc) { return null }
+
+	params := doc.get("params")
+	if params == null { return null }
+
+	uri := params.get("uri")
+	list := params.get("diagnostics")
+	if uri == null or list == null { return null }
+
+	var places = List[String]()
+
+	for item in list.as_list() or [] {
+		place := published_place(item)
+		if place != null { places.append(place.clone()) }
+	}
+
+	return Published(uri: (uri.as_string() or "").clone(), places: places)
 }
 
 // The diagnostics the server published for each document, as `line:column` places
-// (one-based), by uri.
+// (one-based), by uri; the first message of a document wins.
 fn published_by(output Bytes) Map[String, List[String]] {
 	var found = Map[String, List[String]]()
-	var at = 0
-	total := output.length()
-	marker := "\r\n\r\n".to_bytes()
 
-	while at < total {
-		rest := output.view(at, total)
-		head_end := rest.index_of(marker)
-		if head_end == null { break }
-
-		head := rest.view(0, head_end).decode_utf8() or ""
-		colon := head.index_of(":") or 0
-		length := head.slice(colon + 1, head.length()).trim().parse_int() or 0
-		body_start := at + head_end + 4
-		body := output.view(body_start, body_start + length).decode_utf8() or ""
-		at = body_start + length
-
-		parsed := parse(body)
-		if not parsed.is_ok() { continue }
-
-		doc := parsed.get()
-		method := doc.get("method")
-		if (
-			method == null
-			or (
-				method.as_string()
-				or ""
-			) != "textDocument/publishDiagnostics"
-		) { continue }
-
-		params := doc.get("params")
-		if params == null { continue }
-
-		uri := params.get("uri")
-		list := params.get("diagnostics")
-		if uri == null or list == null { continue }
-
-		var places = List[String]()
-
-		for item in list.as_list() or [] {
-			source := item.get("source")
-			if source == null or (source.as_string() or "") != "manuscript" { continue }
-
-			start := item.get_in(["range", "start"])
-			if start == null { continue }
-
-			line := start.get("line")
-			character := start.get("character")
-			if line == null or character == null { continue }
-
-			places.append(f"{(line.as_int() or 0) + 1}:{(character.as_int() or 0) + 1}")
+	for doc in json_frames(output) {
+		message := published_in(doc)
+		if message != null and found.get(message.uri) == null {
+			found.add(message.uri.clone(), message.places.clone())
 		}
-
-		name := uri.as_string() or ""
-		if found.get(name) == null { found.add(name.clone(), places) }
 	}
 
 	return found
 }
 
-fn main() Int {
-	root := working_directory().get().clone()
-	ms := tool_ms(root.clone())
-	var files = List[String]()
+// A `publishDiagnostics` message: the document and the places it lists.
+type Published {
+	uri String
+	places List[String]
+}
+
+// The fixtures compared: every `every()`th plain-text one, with its text.
+fn chosen_fixtures(root String) List[List[String]] {
+	var paths = List[String]()
+
 	for dir in ["lang", "diagnostics", "format"] {
 		for found in glob(f"{root}/tests/{dir}", GlobOptions(patterns: ["**/*.ms"])).get_or(
 			[]
 		) {
-			files.append(f"{dir}/{found.path}")
+			path := f"{dir}/{found.path}"
+			if path.contains(
+				"/projects/"
+			) or path.contains(
+				"-fmt.ms"
+			) { continue }
+
+			paths.append(f"{root}/tests/{path}")
 		}
-	}
-
-	var paths = List[String]()
-
-	for file in files {
-		path := file.clone()
-		if path.contains(
-			"/projects/"
-		) or path.contains("-fmt.ms") { continue }
-
-		paths.append(f"{root}/tests/{path}")
 	}
 
 	paths.sort()
 
-	var chosen = List[String]()
-	var texts = List[String]()
+	var chosen = List[List[String]]()
 	var index = 0
 
 	while index < paths.length() {
 		text := (read_file(paths[index]).wait().get().decode_utf8() or "").clone()
-
 		if is_plain(text.clone()) {
-			chosen.append(paths[index].clone())
-			texts.append(text)
+			chosen.append([paths[index].clone(), text])
 		}
-
 		index += every()
 	}
 
+	return chosen
+}
+
+// The messages that open and close every chosen document.
+fn lsp_input(root String, chosen List[List[String]]) String {
 	var parts = List[String]()
 	parts.append(
-		frame(
+		lsp_frame(
 			"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"rootUri\":\""
-			+ file_uri(root.clone())
+			+ file_uri(root)
 			+ "\",\"capabilities\":{}}}"
 		)
 	)
 
-	for at in 0..chosen.length() {
-		encoded := stringify(texts[at].clone())
+	for entry in chosen {
+		encoded := stringify(entry[1].clone())
 		quoted := if encoded.is_ok() { encoded.get().clone() } else { "\"\"" }
+		uri := file_uri(entry[0].clone())
 		parts.append(
-			frame(
+			lsp_frame(
 				"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\""
-				+ file_uri(chosen[at].clone())
+				+ uri
 				+ "\",\"languageId\":\"manuscript\",\"version\":1,\"text\":"
 				+ quoted
 				+ "}}}"
 			)
 		)
 		parts.append(
-			frame(
+			lsp_frame(
 				"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didClose\",\"params\":{\"textDocument\":{\"uri\":\""
-				+ file_uri(chosen[at].clone())
+				+ uri
 				+ "\"}}}"
 			)
 		)
 	}
 
+	return parts.join("")
+}
+
+// The differences between what `ms check` reports and what the server published for one
+// document.
+fn differences(name String, expected Reference, got List[String]?) List[String] {
+	if got == null { return [f"NO REPLY {name}"] }
+
+	var found = expected.places.filter(place => not got.contains(place)).map(
+		place => f"MISSING {name}:{place}"
+	)
+	if expected.early { return found }
+
+	found.extend(
+		got.filter(
+			place => not expected.places.contains(place)
+		).map(place => f"EXTRA {name}:{place}")
+	)
+	return found
+}
+
+fn main() Int {
+	root := working_directory().get().clone()
+	ms := tool_ms(root.clone())
+	chosen := chosen_fixtures(root.clone())
 	finished := run(
-		ms,
+		ms.clone(),
 		["lsp"],
-		RunOptions(input: parts.join("").to_bytes(), timeout: seconds(600)),
+		RunOptions(
+			input: lsp_input(root.clone(), chosen.clone()).to_bytes(),
+			timeout: seconds(600),
+		),
 	).wait()
 
 	if not finished.is_ok() {
@@ -265,31 +298,15 @@ fn main() Int {
 	published := published_by(finished.get().stdout)
 	var failed = 0
 
-	for at in 0..chosen.length() {
-		expected := reference_of(ms.clone(), chosen[at].clone(), texts[at].clone())
-		got := published.get(file_uri(chosen[at].clone()))
-
-		if got == null {
-			failed += 1
-			print(f"NO REPLY {chosen[at]}")
-			continue
-		}
-
-		for place in expected.places {
-			if not got.contains(place) {
-				failed += 1
-				print(f"MISSING {chosen[at]}:{place}")
-			}
-		}
-
-		if not expected.early {
-			for place in got {
-				if not expected.places.contains(place) {
-					failed += 1
-					print(f"EXTRA {chosen[at]}:{place}")
-				}
-			}
-		}
+	for entry in chosen {
+		expected := reference_of(ms.clone(), entry[0].clone(), entry[1].clone())
+		found := differences(
+			entry[0].clone(),
+			expected,
+			published.get(file_uri(entry[0].clone())),
+		)
+		for line in found { print(line) }
+		failed += found.length()
 	}
 
 	print(f"lsp-parity: {chosen.length()} files, {failed} differences")

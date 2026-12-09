@@ -11,13 +11,13 @@
 // Usage: ms run tools/lsp-sweep.ms [-- bytes.ms os/path.ms]
 import (
 	Bytes from "@std/bytes.ms",
-	JsonValue, parse from "@std/data/json.ms",
+	JsonValue from "@std/data/json.ms",
 	arguments, working_directory from "@std/os/env.ms",
 	GlobOptions, glob, read_file from "@std/os/fs.ms",
 	RunOptions, run from "@std/os/process.ms",
 	seconds from "@std/time.ms",
 
-	tool_ms from "./lib.ms",
+	json_frames, lsp_frame, tool_ms from "./lib.ms",
 )
 
 // Identifiers with no hover that the sweep tolerates: none. Raise it never.
@@ -180,10 +180,6 @@ fn probes_of(module, text String) List[Probe] {
 	return found
 }
 
-fn frame(body String) String {
-	return f"Content-Length: {body.to_bytes().length()}\r\n\r\n{body}"
-}
-
 fn uri_of(module String) String {
 	name := if module.starts_with("core/") {
 		module.slice(5, module.length())
@@ -201,7 +197,7 @@ fn request(id Int, method, uri String, probe Probe) String {
 		+ f"{probe.column}"
 		+ "}"
 	)
-	return frame(
+	return lsp_frame(
 		"{\"jsonrpc\":\"2.0\",\"id\":"
 		+ f"{id}"
 		+ ",\"method\":\"textDocument/"
@@ -225,27 +221,10 @@ fn reply_id(doc JsonValue) Int? {
 // The replies the server wrote, by request id.
 fn replies_of(output Bytes) Map[Int, JsonValue] {
 	var replies = Map[Int, JsonValue]()
-	var at = 0
-	total := output.length()
-	marker := "\r\n\r\n".to_bytes()
 
-	while at < total {
-		rest := output.view(at, total)
-		head_end := rest.index_of(marker)
-		if head_end == null { break }
-
-		head := rest.view(0, head_end).decode_utf8() or ""
-		colon := head.index_of(":") or 0
-		length := head.slice(colon + 1, head.length()).trim().parse_int() or 0
-		body_start := at + head_end + 4
-		body := output.view(body_start, body_start + length).decode_utf8() or ""
-		at = body_start + length
-
-		doc := parse(body)
-		if doc.is_error() { continue }
-
-		number := reply_id(doc.get())
-		if number != null { replies.add(number, doc.get().clone()) }
+	for doc in json_frames(output) {
+		number := reply_id(doc.clone())
+		if number != null { replies.add(number, doc.clone()) }
 	}
 
 	return replies
@@ -358,7 +337,7 @@ fn has_hover(hover JsonValue?) Bool {
 fn lsp_input(root String, swept List[String], probes List[Probe]) String {
 	var parts = List[String]()
 	parts.append(
-		frame(
+		lsp_frame(
 			"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"rootUri\":\"file://"
 			+ root
 			+ "\",\"capabilities\":{}}}"
@@ -366,7 +345,7 @@ fn lsp_input(root String, swept List[String], probes List[Probe]) String {
 	)
 	for module in swept {
 		parts.append(
-			frame(
+			lsp_frame(
 				"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\""
 				+ uri_of(module)
 				+ "\",\"languageId\":\"manuscript\",\"version\":1,\"text\":\"\"}}}"
