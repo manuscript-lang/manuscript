@@ -40,7 +40,7 @@ declined Payment := Declined("Card rejected")
 - Multi-payload constructors follow the ordinary [call rules](../functions/declarations-and-calls.md#argument-names); every payload field appears exactly once.
 - Payloadless cases are values (`State.Ready`), without `()`. Tags do not convert to integers.
 
-Ordinary name lookup runs first: a local, declaration, or import with that spelling wins over case shorthand. Otherwise an unqualified case name must match exactly one case among the visible enums. If several enums declare it, qualify it, even when an annotation names the enum.
+Ordinary name lookup runs first: a local, declaration, or import with that spelling wins over case shorthand. Otherwise an unqualified case name must match exactly one case among the visible enums. If several enums declare it, qualify it, even when an annotation names the enum. A case cannot be named `ok`, `error`, or `null`: those always build a result or an optional.
 
 Once the case is unique, an expected enum type can supply generic arguments. A qualified case that contradicts the expected type is rejected, and matching payload shapes never make distinct enums compatible.
 

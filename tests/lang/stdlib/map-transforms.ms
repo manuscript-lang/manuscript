@@ -150,7 +150,7 @@ test "Map key transformation snapshots callbacks and keeps generic nesting" {
 	map := values.clone().map[Int?]
 	expect_true((map((k, v) => null)["a"] == null))?
 
-	nested := values.map((k, v) => Result[Int].error(Error("nested")))
+	nested Map[String, Int!] := values.map((k, v) => error(Error("nested")))
 	expect_equal(nested["a"].err().message, "nested")?
 }
 

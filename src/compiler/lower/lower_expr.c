@@ -719,7 +719,15 @@ static MirValue take_ownership(LowerFn *fn, const MsExpr *expr, MirValue value, 
   const bool borrowed_root = expr->kind == MS_E_MEMBER && root_is_param && !moved_param && !in_var_rec;
   const bool view_local = expr->kind == MS_E_NAME && ref != NULL && ref->kind == MS_REF_LOCAL && fn->local_owns != NULL && ref->local < fn->nvars && fn->local_owns[ref->local] == 2;
   for (uint32_t at = 0; expr->kind == MS_E_NAME && ref != NULL && ref->kind == MS_REF_PARAM && at < fn->nvar_params; at++) {
-    if (fn->var_params[at].var == fn->param_vars[ref->local] && fn->refilling_var != fn->param_vars[ref->local] + 1) return fn_implicit_clone(fn, value, true);
+    if (fn->var_params[at].var != fn->param_vars[ref->local]) continue;
+    if (fn->refilling_var != fn->param_vars[ref->local] + 1) return fn_implicit_clone(fn, value, true);
+    /* `b = f(b)`: the value leaves for good, so the binding holds the hole until the assignment refills it. An
+     * exit that unwinds in between writes the hole back to the caller's storage, never the value `f` consumed. */
+    const MirTy ty = fn_val_ty(fn, value);
+    fn_own(fn, fn_scope(fn), value);
+    fn->refill_hole = fn_hole(fn, ty);
+    mir_b_def_var(&fn->b, fn->var_params[at].var, fn->refill_hole);
+    return value;
   }
   if (in_var_rec && fn->moving_field == expr && !borrowed_param) {
     FN_PUSH(fn, fn->moved_fields, fn->nmoved_fields, fn->moved_fields_cap, expr);

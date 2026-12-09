@@ -217,6 +217,13 @@ bool body_only_callback_diagnostics(const MsCheckProgram *program, size_t before
   return true;
 }
 
+/* An uninferred call stays quiet when the result it leans on is unknown: a written result naming an unknown type
+ * is already reported, and a closure whose result no return has settled yet is checked again once one does, or
+ * at the closure's end when none did. */
+static bool result_pending(const Body *body) {
+  return body->settling || (body->result != MS_TY_NONE && ms_ty_has_invalid(&body->program->types, body->result));
+}
+
 static bool uninferable(const Body *body, const MsInstance *instance, const MsTy *arg_tys, const Matched *matched,
                         size_t before, MsTy callee) {
   const MsSpan message = ms_string_span(&instance->message);
@@ -225,7 +232,7 @@ static bool uninferable(const Body *body, const MsInstance *instance, const MsTy
   const bool unmet_bound = ms_span_find(message, ms_span_of_text(" does not satisfy "), &found) ||
                            ms_span_find(message, ms_span_of_text(" is not a member of the type set "), &found);
   if (body->quiet || !(unmet_bound || ms_span_starts_with_text(message, "cannot infer type argument")) ||
-      !body_only_callback_diagnostics(body->program, before) || ms_ty_has_invalid(types, body->result) ||
+      !body_only_callback_diagnostics(body->program, before) || result_pending(body) ||
       ms_ty_has_invalid(types, callee)) return false;
   if (body->program->diagnostics.len > before) return true;
   for (size_t i = 0; i < matched->count; i++) {
@@ -237,6 +244,12 @@ static bool uninferable(const Body *body, const MsInstance *instance, const MsTy
 static void report_uninferred(Body *body, const MsExpr *call, const Target *target, const MsInstance *instance) {
   if (!target->constructor || instance->unbound.len == 0) {
     ms_check_report(body->program, body->module, call->pos, MS_CHECK_TYPE, ms_string_from_span(ms_string_span(&instance->message)));
+    return;
+  }
+  if (target->ref.kind == MS_REF_CASE && ms_ty_is(&body->program->types, target->ref.owner, MS_BUILTIN_Result)) {
+    /* A result is never written with type arguments, so the type comes from where the value goes. */
+    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
+                     "cannot infer the success type of this result; annotate the binding, e.g. r Int! := error(cause), or pass it where a T! is expected");
     return;
   }
   for (size_t i = 0; i < instance->unbound.len; i++) {
@@ -333,6 +346,17 @@ bool body_report_call_fallback(Body *body, const MsExpr *call, const Target *tar
   if (target->sig != MS_TY_NONE && !ms_ty_is_invalid(types, target->sig) && ms_ty_kind(types, target->sig) != MS_TY_FUNCTION) {
     check_ignored_args(body, call);
     if (!body->quiet) {
+      const MsExpr *callee = call->u.call.callee;
+      MsTy owner = MS_TY_NONE;
+      uint32_t index = 0;
+      /* A local that hides a case of the same name (`error` hiding `error(cause)`) is the likely mistake. */
+      if (callee->kind == MS_E_NAME && body_find_local(body, callee->u.sym) != NULL &&
+          body_find_case(body, callee->u.sym, MS_TY_NONE, NULL, &owner, &index)) {
+        ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
+                         "%N is not a function (it has type %T); the local `%N` hides the case %N(...), so rename the local",
+                         callee->u.sym, target->sig, callee->u.sym, callee->u.sym);
+        return true;
+      }
       ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
                        "%S is not a function (it has type %T); only functions and methods can be called, so remove the (...) or call a function instead",
                        target->name.len != 0 ? target->name : ms_span_of_text("callee"), target->sig);

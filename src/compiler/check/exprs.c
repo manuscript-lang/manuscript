@@ -167,6 +167,13 @@ static MsTy generic_as_value(Body *body, const MsSymbol *symbol, MsTy expected) 
   return ms_ty_subst(types, symbol->ty, vars, bound, symbol->var_count);
 }
 
+/* The context a case of `owner` is read against: where a `T?` is expected, a case of T itself fills the payload. */
+static MsTy case_context(const Body *body, MsTy owner, MsTy expected) {
+  const MsTyTable *types = &body->program->types;
+  const MsTy payload = expected != MS_TY_NONE ? ms_ty_unwrap_nullable(types, expected) : MS_TY_NONE;
+  return payload != MS_TY_NONE && !ms_ty_is(types, owner, MS_BUILTIN_Nullable) ? payload : expected;
+}
+
 static void report_unknown(Body *body, MsPos pos, MsName name) {
   ms_check_reportf(body->program, body->module, pos, MS_CHECK_RESOLUTION,
                    "unknown binding %N; declare it with '%N := ...' before use, define 'fn %N(...) T { ... }', or import it from a module",
@@ -255,9 +262,9 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
   MsTy owner = MS_TY_NONE;
   uint32_t index = 0;
   if (body_find_case(body, name, expected, &expr->pos, &owner, &index)) {
-    const bool fits = expected != MS_TY_NONE &&
-                      ms_ty_row(&body->program->types, expected)->id == ms_ty_row(&body->program->types, owner)->id;
-    owner = fits ? expected : owner;
+    const MsTy want = case_context(body, owner, expected);
+    const bool fits = want != MS_TY_NONE && ms_ty_row(&body->program->types, want)->id == ms_ty_row(&body->program->types, owner)->id;
+    owner = fits ? want : owner;
     body_set_ref(body, expr->id, (MsRef){.kind = MS_REF_CASE, .index = index, .owner = owner});
     return owner;
   }
@@ -271,6 +278,7 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
 static MsTy infer_case_owner(Body *body, const MsExpr *expr, MsTy owner, MsTy expected) {
   const MsTyTable *types = &body->program->types;
   if (!body_has_foreign_variable(body, owner)) return owner;
+  expected = case_context(body, owner, expected);
   if (expected != MS_TY_NONE && ms_ty_kind(types, expected) == ms_ty_kind(types, owner) &&
       ms_ty_row(types, expected)->def == ms_ty_row(types, owner)->def && !ms_ty_is_invalid(types, expected)) {
     return expected;
@@ -292,6 +300,10 @@ static bool type_member(Body *body, const MsExpr *expr, MsTy expected, MsTy *ty)
   }
   if (symbol == NULL || symbol->kind != MS_SYMBOL_TYPE) return false;
   MsTy owner = symbol->ty;
+  if (ms_ty_is(&body->program->types, owner, MS_BUILTIN_Result) && body_report_type_member(body, expr->pos, owner, expr->u.member.name, false)) {
+    *ty = MS_TY_NONE;
+    return true;
+  }
   if (applied) {
     MsTyList args = {0};
     const bool fits = body_resolve_head_args(body, left, symbol, &args);
@@ -644,14 +656,20 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
                ? ms_ty_result(types, expected) : result;
   const MsTy saved_res = body->result, saved_hint = body->hint, saved_ret = body->returned;
   const MsExpr *const saved_ret_expr = body->returned_expr;
-  const bool saved_saw = body->saw_return;
+  const bool saved_saw = body->saw_return, saved_settling = body->settling;
   const size_t saved_tries = body->pending_tries.len;
   body->hint = result == MS_TY_NONE && shaped ? ms_ty_result(types, expected) : MS_TY_NONE;
   body->result = result;
   body->returned = MS_TY_NONE;
   body->returned_expr = NULL;
   body->saw_return = false;
+  body->settling = result == MS_TY_NONE;
   body_block(body, expr->u.lambda.body);
+  if (body->settling && body->returned_expr != NULL && ms_ty_has_invalid(types, body->returned)) {
+    body->settling = false; /* no return settled it: check the first one again so it reports what it could not infer */
+    body->returned = body_expr(body, body->returned_expr, body->hint);
+  }
+  body->settling = saved_settling;
   const bool unknown_return = result == MS_TY_NONE && body->saw_return && body->returned == MS_TY_NONE;
   result = result == MS_TY_NONE ? body->returned : result;
   const MsTy final_result = result != MS_TY_NONE || unknown_return ? result : body_primitive(body, MS_BUILTIN_Void);

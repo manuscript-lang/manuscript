@@ -47,7 +47,7 @@ test "callback inference retains captures and contextual metadata" {
 		}
 	)
 
-	expect_equal(failure, Result[Int].error(Error("expected")))?
+	expect_equal(failure, error(Error("expected")))?
 
 	failed Int! := apply(value: 9, transform: item => error(Error(item.to_string())))
 	expect_false(failed.is_ok())?
@@ -83,11 +83,11 @@ test "try rechecks the inferred enclosing result" {
 	value := from_callback(
 		() => {
 			number := operation()?
-			return Result[Int].ok(number)
+			return ok(number)
 		}
 	)
 
-	expect_equal(value, Result[Int].ok(4))?
+	expect_equal(value, ok(4))?
 }
 // expect-exit: 0
 // expect-tests: passed=3 failed=0

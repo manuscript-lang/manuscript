@@ -154,6 +154,7 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
       if (mir_needs_drop(cx->module, fields[i].ty)) return (void)lower_fail(cx, "a standard type with its own `drop` holds only fields that need no release"), result;
     }
     const uint32_t drop = lower_named_method(cx, ty, MS_HOOK_DROP);
+    if (drop != MIR_NONE && cx->module->funcs.ptr[drop].params[0].mode != MM_MOVE) return (void)lower_fail(cx, "a standard type's `drop` takes its receiver: write `fn move T.drop() Void`"), result;
     const uint32_t clone = ms_check_property(cx->program, ty, MS_PROPERTY_CLONABLE) ? lower_named_method(cx, ty, MS_HOOK_CLONE) : MIR_NONE;
     td = &cx->module->type_defs.ptr[id];
     td->drop_fn1 = drop != MIR_NONE ? drop + 1 : 0;

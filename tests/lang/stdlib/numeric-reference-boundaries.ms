@@ -678,17 +678,17 @@ test "Decimal arithmetic matches BigInt while the result fits 34 digits" {
 			y := b.to_decimal()
 			expect_equal(
 				(x + y).to_fixed(0),
-				Result.ok((big_int_of_int(a) + big_int_of_int(b)).to_string())
+				ok((big_int_of_int(a) + big_int_of_int(b)).to_string())
 			)?
 			expect_equal(
 				(x - y).to_fixed(0),
-				Result.ok((big_int_of_int(a) - big_int_of_int(b)).to_string())
+				ok((big_int_of_int(a) - big_int_of_int(b)).to_string())
 			)?
 			expect_equal(x.compare(y), a.compare(b))?
 
 			product := big_int_of_int(a) * big_int_of_int(b)
 			if product.abs().to_string().length() <= 34 {
-				expect_equal((x * y).to_fixed(0), Result.ok(product.to_string()))?
+				expect_equal((x * y).to_fixed(0), ok(product.to_string()))?
 			}
 		}
 	}

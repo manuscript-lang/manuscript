@@ -23,7 +23,8 @@ When Manuscript removes or renames something, the old spelling does not fail qui
 | `@std/concurrency/flow.ms` | `@std/concurrency/resilience.ms` |
 | `text.byte_length()` | `text.length()`, which counts bytes |
 | `Result[T, Error]` in a type | `T!`: `fn f() Int!`, `(fn() Int)!` |
+| `Result[Int].ok(1)`, `Result.error(cause)` and `Result.ok(v)` match arms | bare `ok(1)`, `error(cause)` and `ok(v)` arms; when nothing else gives the success type, annotate the binding: `r Int! := error(cause)` |
 | `T!E` and `Result[T, E]` with a failure type of your own | `T!` with `error(Error("...", kind: ...))`; the failure is always `Error`, so tell failures apart by `kind`, or return a plain enum when every outcome is expected |
 | `list.get(i)` | `list[i]`: a negative index or one past the last element faults, as `get` did; `list.get_or(i, default)` supplies a fallback |
 
-`ms check --only types --fix` rewrites every row except six (braced blocks, closures with parameters, `impl` blocks, host getters, a failure type of your own and `list.get(i)`), because the new spelling depends on the program. Each row has a test in `tests/checks/removed/`, run by `make removed-check`, which checks both the error and the fix. A change that removes or renames a spelling adds its row and its test.
+`ms check --only types --fix` rewrites every row except seven (braced blocks, closures with parameters, `impl` blocks, host getters, a failure type of your own, a qualified result case and `list.get(i)`), because the new spelling depends on the program. Each row has a test in `tests/checks/removed/`, run by `make removed-check`, which checks both the error and the fix. A change that removes or renames a spelling adds its row and its test.

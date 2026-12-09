@@ -209,13 +209,9 @@ static uint32_t drop_type(const GlCx *cx) {
   MirValue value;
   gl_begin(&b, cx->module, cx->name, &cx->param, 1, MIR_VOID, &value);
   const uint32_t own = cx->module->type_defs.ptr[cx->data->id].drop_fn1;
-  if (own != 0) {
-    /* The type's own `drop` changes the value in place, so it runs on a slot; the fields it leaves are released after. */
-    const MirValue slot = mir_b_slot_with(&b, cx->ty, value, true);
-    (void)mir_b_call1(&b, own - 1, slot);
-    value = mir_b_take(&b, slot, cx->ty);
-  }
-  mir_b_type_release(&b, value, cx->data->id, 0);
+  /* The type's own `drop` takes the value; its fields need no release (lower_record checks). */
+  if (own != 0) (void)mir_b_call1(&b, own - 1, value);
+  else mir_b_type_release(&b, value, cx->data->id, 0);
   return gl_ret(&b, MIR_NONE);
 }
 
@@ -321,11 +317,15 @@ static uint32_t drop_iface(const GlCx *cx) {
   MirBuilder b;
   MirValue value;
   gl_begin(&b, cx->module, cx->name, &cx->param, 1, MIR_VOID, &value);
-  const MirBlock owned = mir_b_new_block(&b), rest = mir_b_new_block(&b), boxed = mir_b_new_block(&b),
-                 done = mir_b_new_block(&b);
-  const MirValue tag = mir_b_emit1(&b, MOP_IfaceTag, value, mir_imm_none(), MIR_INT);
-  mir_b_cond(&b, mir_b_icmp(&b, MCC_EQ, tag, mir_b_iconst(&b, 0)), owned, rest);
+  const MirBlock owned = mir_b_new_block(&b), live = mir_b_new_block(&b), rest = mir_b_new_block(&b),
+                 boxed = mir_b_new_block(&b), done = mir_b_new_block(&b);
+  const MirValue tag = mir_b_emit1(&b, MOP_IfaceTag, value, mir_imm_none(), MIR_INT), zero = mir_b_iconst(&b, 0);
+  mir_b_cond(&b, mir_b_icmp(&b, MCC_EQ, tag, zero), owned, rest);
   mir_b_switch_to(&b, owned);
+  /* The zero of an interface (a hole left by a move) has no table to call: like every zero, it drops as nothing. */
+  const MirValue table = mir_b_emit1(&b, MOP_IfaceTable, value, mir_imm_none(), MIR_INT);
+  mir_b_cond(&b, mir_b_icmp(&b, MCC_EQ, table, zero), done, live);
+  mir_b_switch_to(&b, live);
   (void)mir_b_emit1(&b, MOP_IfaceDestroy, value, mir_imm_none(), MIR_NONE);
   mir_b_jmp(&b, done);
   mir_b_switch_to(&b, rest);

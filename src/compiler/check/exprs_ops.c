@@ -386,6 +386,31 @@ MsTy body_unary(Body *body, const MsExpr *expr, MsTy expected) {
   return ty;
 }
 
+/* An `==` operand whose own text may not settle its type: a list or map literal, or a bare case of a generic
+ * alternative (`error(cause)`, `Empty`). It takes the type of the other operand. */
+static bool takes_peer_type(Body *body, const MsExpr *e) {
+  if (e->kind == MS_E_LIST || e->kind == MS_E_MAP) return true;
+  if (e->kind == MS_E_MEMBER && e->u.member.left->kind == MS_E_NAME && body_find_local(body, e->u.member.left->u.sym) == NULL) {
+    const MsSymbol *type = body_find_symbol(body, e->u.member.left->u.sym);
+    const MsDef *named = type != NULL && type->kind == MS_SYMBOL_TYPE ? body_def(body, type->ty) : NULL;
+    return named != NULL && named->variables.len != 0;
+  }
+  const MsExpr *name = e->kind == MS_E_CALL ? e->u.call.callee : e;
+  MsTy owner = MS_TY_NONE;
+  uint32_t index = 0;
+  if (name->kind != MS_E_NAME || body_find_local(body, name->u.sym) != NULL || body_find_symbol(body, name->u.sym) != NULL ||
+      !body_find_case(body, name->u.sym, MS_TY_NONE, NULL, &owner, &index)) return false;
+  const MsDef *def = body_def(body, owner);
+  return def != NULL && def->variables.len != 0;
+}
+
+/* What a peer-typed operand is checked against: a case of some enum beside a nullable compares with the payload. */
+static MsTy peer_type(Body *body, const MsExpr *e, MsTy other) {
+  const MsTy payload = ms_ty_unwrap_nullable(&body->program->types, other);
+  const bool whole = payload == MS_TY_NONE || e->kind == MS_E_LIST || e->kind == MS_E_MAP || body_is_none_name(body, e);
+  return whole ? other : payload;
+}
+
 static void operand_types(Body *body, const MsExpr *expr, MsTy expected, MsTy *left, MsTy *right) {
   const MsBinaryOp op = (MsBinaryOp)expr->op;
   const MsExpr *l = expr->u.bin.left, *r = expr->u.bin.right;
@@ -397,7 +422,7 @@ static void operand_types(Body *body, const MsExpr *expr, MsTy expected, MsTy *l
     return;
   }
   const MsTy hint = op >= MS_B_ADD ? literal_hint(body, l, expected) : MS_TY_NONE;
-  const bool col_l = l->kind == MS_E_LIST || l->kind == MS_E_MAP, col_r = r->kind == MS_E_LIST || r->kind == MS_E_MAP;
+  const bool col_l = takes_peer_type(body, l), col_r = takes_peer_type(body, r);
   const bool eq = op == MS_B_EQ || op == MS_B_NE;
   if (hint != MS_TY_NONE && literal_hint(body, r, expected) != MS_TY_NONE) {
     *left = body_expr(body, l, hint);
@@ -408,15 +433,18 @@ static void operand_types(Body *body, const MsExpr *expr, MsTy expected, MsTy *l
     *left = body_expr(body, l, literal_hint(body, l, *right));
   } else if (col_l && !col_r && eq) {
     *right = body_expr(body, r, MS_TY_NONE);
-    *left = body_expr(body, l, *right);
+    *left = body_expr(body, l, peer_type(body, l, *right));
   } else {
     *left = body_expr(body, l, MS_TY_NONE);
     const MsTy lp = ms_ty_unwrap_nullable(types, *left);
     if (op == MS_B_OR && lp != MS_TY_NONE) { *right = body_expr(body, r, body_is_none_name(body, r) ? *left : lp); return; }
     const size_t narrow = body_narrow_mark(body);
     if (op == MS_B_AND || op == MS_B_OR) body_narrow(body, l, op == MS_B_AND);
-    *right = body_expr(body, r, (eq && (lp != MS_TY_NONE || col_r)) ? *left : literal_hint(body, r, *left));
+    *right = body_expr(body, r, (eq && (lp != MS_TY_NONE || col_r)) ? peer_type(body, r, *left) : literal_hint(body, r, *left));
     body_narrow_reset(body, narrow);
+    if (eq && col_l && body_has_foreign_variable(body, *left) && !ms_ty_has_invalid(types, *right) && !body_has_foreign_variable(body, *right)) {
+      *left = body_expr(body, l, *right);
+    }
   }
 }
 
@@ -531,7 +559,10 @@ MsTy body_binary(Body *body, const MsExpr *expr, MsTy expected) {
       ms_facts_add_conversion(body->facts, &(MsConversion){expr->u.bin.left->id, MS_CONV_OPTIONAL_WRAP, left, right});
     }
     const MsTy common = rp != MS_TY_NONE && lp == MS_TY_NONE ? right : left;
-    if (!ms_ty_is_invalid(types, common) && !body->quiet && !ms_check_property(body->program, common, MS_PROPERTY_EQUAL)) {
+    if (!body->quiet && body_has_foreign_variable(body, common)) {
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                       "cannot infer the type of these operands: %T leaves a type parameter open; bind one side to a name with its full type first", common);
+    } else if (!ms_ty_is_invalid(types, common) && !body->quiet && !ms_check_property(body->program, common, MS_PROPERTY_EQUAL)) {
       ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
                        "equality requires Equal operands; %T has no equality, so give it 'fn %T.equals(other: %T) Bool' or compare fields",
                        common, common, common);

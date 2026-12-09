@@ -7,7 +7,7 @@ weight = 1
 
 Write `T!` for an operation that succeeds with a `T` or fails with an expected error. The failure is always the prelude type [`Error`](#the-error-type); there is no custom error type. `ok`, `error`, and `Error` are in the prelude.
 
-Return `ok(value: ...)` for success and `error(cause: ...)` for failure. Both are ordinary values. A caller can test the Result with `is_error()`, read the success value with `if v := x`, or pass the error on with `?`. Validate runtime input with ordinary conditions before doing the work.
+Return `ok(value: ...)` for success and `error(cause: ...)` for failure. Both are ordinary values, and they take their type from where they go; a binding with nothing else to go by names it: `r Int! := error(cause)`. A caller can test the Result with `is_error()`, read the success value with `if v := x`, or pass the error on with `?`. Validate runtime input with ordinary conditions before doing the work.
 
 ## Validate a value and show the outcome
 

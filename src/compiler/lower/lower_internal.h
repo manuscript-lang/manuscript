@@ -184,6 +184,7 @@ typedef struct LowerFn {
   MirTy default_record_ty, ret, hint, comparing[8], native_value_ty, update_map;
   MsTy ret_checked;
   MirVar refilling_var;
+  MirValue refill_hole; /* the hole a `var` parameter holds while its value is moved into the assignment refilling it */
   MirBlock site_block;
   MsName native_view_of;
   uint64_t param_writes, param_moves;
@@ -594,6 +595,8 @@ static inline MirValue fn_rt_cstr2(LowerFn *fn, const char *text, MirValue a, Mi
 static inline MirValue fn_rt_cstr3(LowerFn *fn, const char *text, MirValue a, MirValue b, MirValue c, MirTy ret) { return fn_runtime_call(fn, fn_rt_name(fn, text), (const MirValue[3]){a, b, c}, 3, ret); }
 static inline void fn_switch_to(LowerFn *fn, MirBlock blk) { mir_b_switch_to(&fn->b, blk); fn->terminated = false; }
 static inline void fn_enter(LowerFn *fn, MirBlock blk) { mir_b_enter(&fn->b, blk); fn->terminated = false; }
+/* The hole of a type: its zero, which drops as nothing. It stands where a value was moved out of storage. */
+static inline MirValue fn_hole(LowerFn *fn, MirTy ty) { return mir_b_take(&fn->b, mir_b_slot(&fn->b, ty), ty); }
 static inline void fn_own_if_drop(LowerFn *fn, MirValue v) { if (fn_val_drops(fn, v)) fn_own(fn, fn_scope(fn), v); }
 static inline void fn_scope_finish(LowerFn *fn) { if (fn->terminated) fn->nopen--; else fn_scope_end(fn); }
 static inline void fn_disown_if_drop(LowerFn *fn, MirValue v) { if (fn_val_drops(fn, v)) mir_b_disown(&fn->b, v); }
