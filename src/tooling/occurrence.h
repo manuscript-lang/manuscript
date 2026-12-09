@@ -1,16 +1,44 @@
-/* tooling/occurrence.h: the occurrence index: every resolved declaration and use in the user's modules, keyed by
- * identity so that references, hover and type hints group by what a name denotes. The key spelling (`symbol:<file>:<offset>`, `field:`,
- * `case:`, `method:`, `operation:`, `parameter:`, `binding:`) is the oracle's, so entries sort as it sorts them.
+/* tooling/occurrence.h: the occurrence index: every resolved declaration and use in the user's modules, each with the
+ * identity of what its name denotes, so that references, hover and rename group by declaration.
  *
- * Ownership: every text lives in the arena the caller gives; the program must outlive the index. */
+ * Ownership: the index lives in the arena the caller gives; the program must outlive the index. */
 #ifndef MS_TOOLING_OCCURRENCE_H
 #define MS_TOOLING_OCCURRENCE_H
 
 #include "compiler/check/program.h"
 #include "tooling/avec.h"
 
+/* What a name denotes, in the order the entries at one offset are listed. */
+typedef enum MsIdentityKind {
+  MS_ID_NONE,
+  MS_ID_BINDING,        /* a local, a lambda parameter, a loop or match variable */
+  MS_ID_TYPE_PARAMETER,
+  MS_ID_CASE,           /* an enum case, or with `sub` one of its payload fields */
+  MS_ID_FIELD,
+  MS_ID_METHOD,
+  MS_ID_NATIVE,         /* a standard name with no declaration to point at */
+  MS_ID_OPERATION,      /* an interface operation, and every method that supplies it */
+  MS_ID_PARAMETER,
+  MS_ID_SYMBOL          /* a module-level type, function, constant or alias */
+} MsIdentityKind;
+
+/* Two names denote the same declaration when their identities are equal. Its names are interned per program, so compare
+ * identities of two checked programs with ms_identity_equal, which compares the names as text. */
+typedef struct MsIdentity {
+  uint8_t kind;    /* MsIdentityKind */
+  MsName file;     /* the file of the declaration (a member: of its type); MS_NAME_EMPTY for a native and its members */
+  uint32_t offset; /* where the declaration starts in `file`; a binding's node */
+  uint32_t index;  /* a parameter's position; a binding's local id */
+  MsName owner;    /* a field or case of a type with no declaration: the type */
+  MsName name;     /* native, field, case and operation: the name */
+  MsName sub;      /* a case's payload field */
+} MsIdentity;
+
+/* Whether `a` (its names in `names`) and `b` (its names in `other`) denote the same declaration. */
+bool ms_identity_equal(const MsNames *names, const MsIdentity *a, const MsNames *other, const MsIdentity *b);
+
 typedef struct MsOccurrence {
-  MsSpan key;      /* equal keys name the same declaration across files */
+  MsIdentity id;
   MsSpan name;     /* the written name */
   uint32_t module; /* index in the program's modules */
   uint32_t offset, end; /* byte range of the name */
@@ -18,7 +46,6 @@ typedef struct MsOccurrence {
   bool write;
   MsTy ty;         /* MS_TY_NONE when the checker has no type for it */
   MsSymbolId symbol; /* the module symbol it denotes, or 0 */
-  bool method;       /* it denotes a method or an operation */
 } MsOccurrence;
 
 MS_AVEC(MsOccurrences, ms_occurrences, MsOccurrence)
@@ -27,26 +54,20 @@ MS_AVEC(MsOccurrences, ms_occurrences, MsOccurrence)
 typedef struct MsWrittenType {
   uint32_t module, offset;
   MsTy ty;
-  bool named; /* a named type, not a function type */
 } MsWrittenType;
 
 MS_AVEC(MsWrittenTypes, ms_written_types, MsWrittenType)
 
-/* The index of the user's modules, sorted by file name, offset and key, one entry per (file, offset, key). */
-MsOccurrences ms_occurrence_index(MsArena *arena, MsCheckProgram *program);
-/* The same, and every written type of the user's modules whose type resolved, in `written` when it is not NULL. */
-MsOccurrences ms_occurrence_index_with_types(MsArena *arena, MsCheckProgram *program, MsWrittenTypes *written);
+/* The index of the user's modules, sorted by file name, offset and identity, one entry per (file, offset, identity);
+ * and every written type of those modules whose type resolved, in `written` when it is not NULL. The program must
+ * have been checked without the module cache, which keeps no name sites. */
+MsOccurrences ms_occurrence_index(MsArena *arena, MsCheckProgram *program, MsWrittenTypes *written);
 
-/* The checked type of one identifier, for the html map: a zero-based line and a UTF-16 column. */
-typedef struct MsTypeHint {
-  MsSpan file, ty;
-  size_t line, col, len;
-} MsTypeHint;
+/* The first entry of `module` whose name covers the byte `offset`, or NULL. */
+const MsOccurrence *ms_occurrence_at(const MsCheckProgram *program, const MsOccurrences *index, uint32_t module, size_t offset);
 
-MS_AVEC(MsTypeHints, ms_type_hints, MsTypeHint)
-
-/* The type of every identifier of the user's modules whose type resolved, in index order. */
-MsTypeHints ms_occurrence_type_hints(MsArena *arena, const MsCheckProgram *program, const MsOccurrences *index);
+/* The method a METHOD identity of this program names, or NULL. */
+const MsMethodEntry *ms_occurrence_method(const MsCheckProgram *program, const MsIdentity *id);
 
 /* The zero-based line and UTF-16 column of the byte `offset` of `source`. */
 void ms_source_position(MsSpan source, size_t offset, size_t *line, size_t *column);

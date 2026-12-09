@@ -319,7 +319,7 @@ void lsp_analyze_changed(const LspDocList *docs, const LspDoc *doc, const MsOver
   const MsCheckProgram *program = &out->checked.program;
   out->resolved = true;
   out->inspections = MS_ARENA_NEW(out->arena, LspInspections);
-  out->index = ms_occurrence_index_with_types(out->arena, &out->checked.program, &out->written);
+  out->index = ms_occurrence_index(out->arena, &out->checked.program, &out->written);
   out->paths = MS_ARENA_NEW_ARRAY(out->arena, MsSpan, program->user_modules == 0 ? 1 : program->user_modules);
   for (uint32_t m = 0; m < program->user_modules; m++) {
     const MsSpan name = ms_names_span(program->names, program->modules.ptr[m].file);
@@ -533,4 +533,14 @@ void lsp_publish_diagnostics(LspDocList *docs, void (*send)(MsStrBuild *message)
 
 void lsp_publish_empty(MsSpan uri, void (*send)(MsStrBuild *message)) {
   send_diagnostics(uri, 0, false, ms_span_of_text(""), send);
+}
+
+const MsOccurrence *lsp_occurrence_at(const LspAnalysis *analysis, const LspDoc *doc, size_t offset) {
+  const MsCheckProgram *program = &analysis->checked.program;
+  for (uint32_t m = 0; m < program->user_modules; m++) {
+    if (!ms_span_equal(analysis->paths[m], ms_string_span(&doc->path))) continue;
+    const MsOccurrence *entry = ms_occurrence_at(program, &analysis->index, m, offset);
+    if (entry != NULL) return entry;
+  }
+  return NULL;
 }

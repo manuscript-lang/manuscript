@@ -79,6 +79,9 @@ void lsp_analyze_changed(const LspDocList *docs, const LspDoc *doc, const MsOver
 bool lsp_rename_stays_checked(const LspDocList *docs, const LspDoc *doc, const MsOverlayFile *changed, size_t count,
                               MsStrBuild *error);
 void lsp_analysis_release(LspAnalysis *analysis);
+/* The first occurrence whose name covers the byte `offset` of `doc`, or NULL. */
+const MsOccurrence *lsp_occurrence_at(const LspAnalysis *analysis, const LspDoc *doc, size_t offset);
+
 /* Forgets the cached analysis: a file changed on disk. Open documents' edits need no call; their versions key the cache. */
 void lsp_analysis_invalidate(LspDocList *docs);
 

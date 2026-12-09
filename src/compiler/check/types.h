@@ -123,6 +123,7 @@ MS_LIST_DEFINE(MsTyRowList, ms_ty_row_list, MsTyRow)
 typedef struct MsTyVariable {
   MsTyList bounds; /* owned */
   MsTy default_ty; /* MS_TY_NONE when it has none */
+  uint32_t module, offset; /* where its name is declared; a receiver's variable takes its type's parameter. Offset 0: nowhere */
 } MsTyVariable;
 
 MS_LIST_DEFINE(MsTyVariableList, ms_ty_variable_list, MsTyVariable)

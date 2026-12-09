@@ -24,15 +24,9 @@ typedef struct Place {
 
 MS_LIST_DEFINE(PlaceList, place_list, Place)
 
-static const MsOccurrence *occurrence_at(const LspAnalysis *analysis, const LspDoc *doc, size_t offset) {
-  for (size_t i = 0; i < analysis->index.len; i++) {
-    const MsOccurrence *entry = &analysis->index.ptr[i];
-    if (offset >= entry->offset && offset < entry->end &&
-        ms_span_equal(analysis->paths[entry->module], ms_string_span(&doc->path))) {
-      return entry;
-    }
-  }
-  return NULL;
+/* Whether `entry` of `analysis` names what `selected` of `home` names. */
+static bool same(const LspAnalysis *analysis, const MsOccurrence *entry, const LspAnalysis *home, const MsOccurrence *selected) {
+  return ms_identity_equal(analysis->checked.program.names, &entry->id, home->checked.program.names, &selected->id);
 }
 
 static MsSpan source_of(const LspAnalysis *analysis, const MsOccurrence *entry) {
@@ -73,7 +67,7 @@ static void collect_places(LspAnalysis *analysis, const LspDocList *docs, const 
                            bool same_file_only, const LspDoc *doc, PlaceList *places) {
   for (size_t i = 0; i < analysis->index.len; i++) {
     const MsOccurrence *entry = &analysis->index.ptr[i];
-    if (!ms_span_equal(entry->key, selected->key) || (!include && entry->declaration)) continue;
+    if (!same(analysis, entry, analysis, selected) || (!include && entry->declaration)) continue;
     if (same_file_only && !ms_span_equal(analysis->paths[entry->module], ms_string_span(&doc->path))) continue;
     place_list_push(places, place_of(analysis, docs, entry));
   }
@@ -104,7 +98,7 @@ static bool select(const LspDocList *docs, const LspDoc *doc, LspPosition positi
   lsp_analyze(docs, doc, analysis);
   size_t offset;
   if (!analysis->resolved || !lsp_offset(ms_string_span(&doc->text), position, false, &offset)) return false;
-  *selected = occurrence_at(analysis, doc, offset);
+  *selected = lsp_occurrence_at(analysis, doc, offset);
   return *selected != NULL;
 }
 
@@ -112,44 +106,33 @@ static bool select(const LspDocList *docs, const LspDoc *doc, LspPosition positi
 static const MsOccurrence *declaration_of(const LspAnalysis *analysis, const MsOccurrence *selected) {
   for (size_t i = 0; i < analysis->index.len; i++) {
     const MsOccurrence *entry = &analysis->index.ptr[i];
-    if (entry->declaration && ms_span_equal(entry->key, selected->key)) return entry;
+    if (entry->declaration && same(analysis, entry, analysis, selected)) return entry;
   }
   return NULL;
 }
 
-/* A bundled declaration `selected` names (`symbol:@std/core.ms:<offset>` or `method:...`): the module's source and where the
- * declared name starts. The index lists only the user's modules, so these have no declaration occurrence. */
+/* A bundled function, type or method `selected` names by its declared name: the module's source and where that name
+ * starts. The index lists only the user's modules, so these have no declaration occurrence. */
 typedef struct StdDeclaration {
   MsSpan file, source; /* the module below `@std/`, and its text */
   size_t at;           /* the byte offset of the declared name */
 } StdDeclaration;
 
 static bool std_declaration(const LspAnalysis *analysis, const MsOccurrence *selected, StdDeclaration *out) {
-  const MsSpan key = selected->key;
-  size_t skip;
-  if (ms_span_starts_with_text(key, "symbol:@std/")) skip = 12;
-  else if (ms_span_starts_with_text(key, "method:@std/")) skip = 12;
-  else return false;
-  size_t colon = key.len;
-  while (colon > skip && key.ptr[colon - 1] != ':') colon--;
-  if (colon <= skip || colon == key.len) return false;
-  size_t offset = 0;
-  for (size_t i = colon; i < key.len; i++) {
-    if (key.ptr[i] < '0' || key.ptr[i] > '9') return false;
-    offset = offset * 10 + (size_t)(key.ptr[i] - '0');
-  }
-  const MsSpan file = ms_span_of(key.ptr + skip, colon - 1 - skip);
   const MsCheckProgram *program = &analysis->checked.program;
-  for (size_t i = program->user_modules; i < program->modules.len; i++) {
-    const MsSpan name = ms_names_span(program->names, program->modules.ptr[i].file);
-    if (!ms_span_starts_with_text(name, "@std/") || !ms_span_equal(ms_span_of(name.ptr + 5, name.len - 5), file)) continue;
-    const MsSpan source = program->modules.ptr[i].source;
-    size_t at;
-    if (!lsp_header(source, offset, selected->name, &at)) return false;
-    *out = (StdDeclaration){file, source, at};
-    return true;
+  const MsSymbol *symbol = selected->id.kind == MS_ID_SYMBOL ? &program->symbols.ptr[selected->symbol] : NULL;
+  const MsMethodEntry *method = ms_occurrence_method(program, &selected->id);
+  if (symbol == NULL && method == NULL) return false;
+  const uint32_t module = symbol != NULL ? symbol->module : method->module;
+  const MsName declared = symbol != NULL ? symbol->name : method->source->func.name;
+  const MsSpan file = ms_names_span(program->names, program->modules.ptr[module].file);
+  if (module < program->user_modules || !ms_span_starts_with_text(file, "@std/") ||
+      !ms_span_equal(ms_names_span(program->names, declared), selected->name)) {
+    return false;
   }
-  return false;
+  *out = (StdDeclaration){ms_span_of(file.ptr + 5, file.len - 5), program->modules.ptr[module].source,
+                          symbol != NULL ? symbol->decl->name_pos.offset : method->source->pos.offset};
+  return true;
 }
 
 /* The effects hover shows for a function declared at `line` (1-based) of `module`: what it reaches, what it permits. */
@@ -255,8 +238,7 @@ void lsp_nav_hover(const LspDocList *docs, const LspDoc *doc, LspPosition positi
     const MsOccurrence *header_at = declaration_of(&analysis, selected);
     StdDeclaration header_std;
     MsSpan header = {0};
-    const bool callable = ms_span_starts_with_text(selected->key, "symbol:") || ms_span_starts_with_text(selected->key, "method:") ||
-                          ms_span_starts_with_text(selected->key, "operation:");
+    const bool callable = selected->id.kind == MS_ID_SYMBOL || selected->id.kind == MS_ID_METHOD || selected->id.kind == MS_ID_OPERATION;
     if (!callable) {
     } else if (header_at != NULL) {
       header = ms_declaration_header(analysis.arena, source_of(&analysis, header_at), header_at->offset);
@@ -388,9 +370,8 @@ static bool self_definition(LspAnalysis *analysis, const LspDocList *docs, const
         if (method->pos.offset <= start && (enclosing == NULL || method->pos.offset > enclosing->pos.offset)) enclosing = method;
       }
     }
-    size_t at;
-    if (enclosing == NULL || !lsp_header(text, enclosing->pos.offset, ms_names_span(program->names, enclosing->func.name), &at)) return false;
-    const LspPosition place = lsp_position(text, at);
+    if (enclosing == NULL) return false;
+    const LspPosition place = lsp_position(text, enclosing->pos.offset);
     ms_strbuild_append_text(out, "[{\"uri\":");
     lsp_json_string(out, uri_of(analysis, docs, ms_string_span(&doc->path)));
     ms_strbuild_append_text(out, ",\"range\":");
@@ -407,7 +388,7 @@ void lsp_nav_definition(const LspDocList *docs, const LspDoc *doc, LspPosition p
   if (select(docs, doc, position, &analysis, &selected)) {
     for (size_t i = 0; i < analysis.index.len; i++) {
       const MsOccurrence *entry = &analysis.index.ptr[i];
-      if (!entry->declaration || !ms_span_equal(entry->key, selected->key)) continue;
+      if (!entry->declaration || !same(&analysis, entry, &analysis, selected)) continue;
       const Place place = place_of(&analysis, docs, entry);
       ms_strbuild_append_byte(out, '[');
       write_place(out, &place);
@@ -438,7 +419,7 @@ void lsp_nav_definition(const LspDocList *docs, const LspDoc *doc, LspPosition p
 
 /* Whether uses of `selected` can sit in files outside the document's own graph: not a local, not a private function. */
 static bool crosses_files(const LspAnalysis *analysis, const MsOccurrence *selected) {
-  if (ms_span_starts_with_text(selected->key, "binding:") || ms_span_starts_with_text(selected->key, "parameter:")) {
+  if (selected->id.kind == MS_ID_BINDING || selected->id.kind == MS_ID_TYPE_PARAMETER || selected->id.kind == MS_ID_PARAMETER) {
     return false;
   }
   const MsCheckProgram *program = &analysis->checked.program;
@@ -470,7 +451,7 @@ static void workspace_places(LspAnalysis *analysis, const LspDocList *docs, cons
     lsp_analyze_scan(docs, &entry, &other);
     for (size_t e = 0; other.resolved && e < other.index.len; e++) {
       const MsOccurrence *candidate = &other.index.ptr[e];
-      if (!ms_span_equal(candidate->key, selected->key) || (!include && candidate->declaration)) continue;
+      if (!same(&other, candidate, analysis, selected) || (!include && candidate->declaration)) continue;
       const MsSpan source = source_of(&other, candidate);
       place_list_push(places, (Place){uri_of(analysis, docs, other.paths[candidate->module]),
                                       {lsp_position(source, candidate->offset), lsp_position(source, candidate->end)}});
@@ -633,7 +614,7 @@ bool lsp_nav_rename(const LspDocList *docs, const LspDoc *doc, LspPosition posit
     goto done;
   }
   const MsCheckProgram *program = &analysis.checked.program;
-  if (ms_span_find(selected->key, ms_span_of_text(":@std/"), &(size_t){0}) || ms_span_starts_with_text(selected->key, "native:")) {
+  if (selected->id.kind == MS_ID_NATIVE || ms_span_starts_with_text(ms_names_span(program->names, selected->id.file), "@std/")) {
     refuse(error, "standard-library declarations are read-only");
     goto done;
   }
@@ -644,7 +625,7 @@ bool lsp_nav_rename(const LspDocList *docs, const LspDoc *doc, LspPosition posit
   }
   bool has_declaration = false;
   for (size_t i = 0; i < analysis.index.len; i++) {
-    has_declaration |= analysis.index.ptr[i].declaration && ms_span_equal(analysis.index.ptr[i].key, selected->key);
+    has_declaration |= analysis.index.ptr[i].declaration && same(&analysis, &analysis.index.ptr[i], &analysis, selected);
   }
   if (new_name.len == 0) {
     if (!has_declaration) {
@@ -677,7 +658,7 @@ bool lsp_nav_rename(const LspDocList *docs, const LspDoc *doc, LspPosition posit
   RenameFileList files = {0};
   for (size_t i = 0; i < analysis.index.len; i++) {
     const MsOccurrence *entry = &analysis.index.ptr[i];
-    if (!ms_span_equal(entry->key, selected->key)) continue;
+    if (!same(&analysis, entry, &analysis, selected)) continue;
     RenameFile *file = rename_file(&files, analysis.paths[entry->module]);
     if (file->source.ptr == NULL) {
       file->source = source_of(&analysis, entry);
@@ -707,7 +688,7 @@ bool lsp_nav_rename(const LspDocList *docs, const LspDoc *doc, LspPosition posit
       bool affected = false;
       for (size_t e = 0; other.resolved && e < other.index.len; e++) {
         const MsOccurrence *candidate = &other.index.ptr[e];
-        if (!ms_span_equal(candidate->key, selected->key)) continue;
+        if (!same(&other, candidate, &analysis, selected)) continue;
         affected = true;
         const MsSpan path = ms_arena_copy(analysis.arena, other.paths[candidate->module]);
         RenameFile *file = rename_file(&files, path);
@@ -816,10 +797,9 @@ void lsp_nav_type_definition(const LspDocList *docs, const LspDoc *doc, LspPosit
       /* A type of the bundled library has no occurrence in the index: point into its module. */
       const MsSymbol *declared = &program->symbols.ptr[symbol];
       const MsSpan file = ms_names_span(program->names, program->modules.ptr[declared->module].file);
-      size_t at;
-      if (declared->module >= program->user_modules && declared->decl != NULL && ms_span_starts_with_text(file, "@std/") &&
-          lsp_header(program->modules.ptr[declared->module].source, declared->decl->pos.offset, ms_names_span(program->names, declared->name), &at)) {
+      if (declared->module >= program->user_modules && declared->decl != NULL && ms_span_starts_with_text(file, "@std/")) {
         const MsSpan source = program->modules.ptr[declared->module].source;
+        const size_t at = declared->decl->name_pos.offset;
         const size_t name_length = ms_names_span(program->names, declared->name).len;
         ms_strbuild_append_text(out, "[{\"uri\":\"manuscript-stdlib:///");
         ms_strbuild_append(out, ms_span_of(file.ptr + 5, file.len - 5));
@@ -863,8 +843,7 @@ void lsp_nav_inlay_hints(const LspDocList *docs, const LspDoc *doc, LspRange ran
   const MsCheckProgram *program = &analysis.checked.program;
   for (size_t i = 0; analysis.resolved && i < analysis.index.len; i++) {
     const MsOccurrence *entry = &analysis.index.ptr[i];
-    if (!entry->declaration || !ms_span_starts_with_text(entry->key, "binding:") ||
-        ms_span_starts_with_text(entry->key, "binding:typeparam:") ||
+    if (!entry->declaration || entry->id.kind != MS_ID_BINDING ||
         !ms_span_equal(analysis.paths[entry->module], ms_string_span(&doc->path))) {
       continue;
     }

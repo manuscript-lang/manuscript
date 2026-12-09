@@ -113,7 +113,7 @@ static void enter_form_variables(Context *ctx, const MsSymbol *sym, const MsDecl
   MsCheckProgram *program = ctx->program;
   const MsTypeParams params = ms_check_decl_type_params(sym->decl);
   for (uint32_t i = 0; i < params.len; i++) {
-    const MsTy variable = ms_ty_variable_new(&program->types, params.ptr[i]->name, ms_check_unique_id(program, "var"));
+    const MsTy variable = ms_check_param_variable(program, sym->module, params.ptr[i]);
     ms_ty_list_push(&ctx->fresh, variable);
     const MsTypeRef *written = i < decl->u.impl.receiver->args.len ? decl->u.impl.receiver->args.ptr[i] : NULL;
     const bool nested = written != NULL && written->args.len + written->params.len != 0 && writes_name(written, params.ptr[i]->name);
@@ -227,7 +227,7 @@ static void enter_own_variables(Context *ctx, const MsMethod *method, MsTyList *
     if (ms_check_is_user_module(program, ctx->module) && ms_check_intrinsic_type_param(program, p->name)) {
       ms_check_report_type_param(program, ctx->module, p);
     }
-    const MsTy variable = ms_ty_variable_new(&program->types, p->name, ms_check_unique_id(program, "var"));
+    const MsTy variable = ms_check_param_variable(program, ctx->module, p);
     ms_ty_list_push(own, variable);
     ms_name_list_push(&ctx->resolver.names, p->name);
     ms_ty_list_push(&ctx->resolver.types, variable);

@@ -279,6 +279,7 @@ MS_NODISCARD static bool type_declaration(Parser *p, MsToken token, MsDecl **out
     if (!parse_end(p))
       return false;
     MsDecl *d = new_decl(p, token.pos, MS_D_ALIAS);
+    d->name_pos = name_tok.pos;
     d->u.alias.name = name;
     d->u.alias.type_params = tps;
     d->u.alias.targets = targets;
@@ -323,6 +324,7 @@ MS_NODISCARD static bool type_declaration(Parser *p, MsToken token, MsDecl **out
   }
   MsDecl *d = new_decl(p, token.pos,
                        token.kind == MS_T_Interface ? MS_D_INTERFACE : token.kind == MS_T_Enum ? MS_D_ENUM : MS_D_TYPE);
+  d->name_pos = name_tok.pos;
   if (token.kind == MS_T_Interface) {
     d->u.iface.name = name;
     d->u.iface.type_params = tps;
@@ -399,6 +401,7 @@ MS_NODISCARD static bool fn_declaration(Parser *p, MsToken token, MsDecl **out) 
   if (!fn_header(p, true, true, &name, &tps, &params, &result, NULL) || !parse_statement_suite(p, false, true, &body))
     return false;
   MsDecl *d = new_decl(p, token.pos, MS_D_FN);
+  d->name_pos = name.pos;
   d->u.fn = (MsFunc){.name = parse_sym(p, name),
                      .type_params = tps,
                      .params = params,
@@ -440,6 +443,7 @@ MS_NODISCARD static bool extern_type_declaration(Parser *p, MsToken token, MsDec
   if (!parse_end(p))
     return false;
   MsDecl *d = new_decl(p, token.pos, MS_D_TYPE);
+  d->name_pos = name_tok.pos;
   d->u.type.name = name;
   d->u.type.type_params = tps;
   d->u.type.external = true;
@@ -469,6 +473,7 @@ MS_NODISCARD static bool extern_fn_declaration(Parser *p, MsToken token, MsDecl 
   if (!parse_end(p))
     return false;
   MsDecl *d = new_decl(p, token.pos, MS_D_FN);
+  d->name_pos = name.pos;
   d->u.fn = (MsFunc){
       .name = parse_sym(p, name), .variadic = variadic, .type_params = tps, .params = params, .result = result, .external = true};
   *out = d;
@@ -486,6 +491,7 @@ MS_NODISCARD static bool constant_declaration(Parser *p, MsToken token, MsDecl *
   if (!parse_expression(p, 0, &value) || !parse_end(p))
     return false;
   MsDecl *d = new_decl(p, token.pos, MS_D_CONST);
+  d->name_pos = name.pos;
   d->u.konst.name = parse_sym(p, name);
   d->u.konst.ty = ty;
   d->u.konst.value = value;
