@@ -204,15 +204,11 @@ bool emit_narrow_inst(EmitCx *cx, const MirInst *inst) {
   return true;
 }
 
-/* ---- identity copy, constant, address round-trip and trivial phi forwarding ---- */
-
-typedef enum CopyKind { KIND_COPY, KIND_ADDRESS, KIND_CAST, KIND_PHI, KIND_OFFSET } CopyKind;
+/* ---- identity copy, constant and trivial phi forwarding ---- */
 
 typedef struct Copy {
-  size_t name, name_len, value, value_len, line, second, second_len, gep_base, gep_base_len;
-  int64_t gep_offset;
-  CopyKind kind;
-  bool constant, resolved, second_reg, gep;
+  size_t name, name_len, value, value_len, line;
+  bool phi, constant, resolved;
 } Copy;
 
 typedef struct CopyTable {
@@ -264,7 +260,6 @@ static bool parse_copy(const Line *line, Copy *copy) {
   if (!line_has(line, line->at, "  %")) return false;
   copy->name = line->at + 3;
   copy->name_len = name_end(line->text, copy->name, line->end) - copy->name;
-  copy->kind = KIND_COPY;
   copy->resolved = true;
   copy->line = line->at;
   size_t at = copy->name + copy->name_len;
@@ -299,6 +294,11 @@ static bool parse_copy(const Line *line, Copy *copy) {
     copy->value_len = one ? 4 : 5;
     return one || second_is(line, stop, "false");
   }
+  static const char address[] = " = getelementptr i8, ptr "; /* an address under another name; `null` is its constant */
+  if (line_has(line, at, address)) {
+    const size_t stop = read_first(line, at + sizeof address - 1, copy);
+    return copy->value_len != 0 && second_is(line, stop, "i64 0") && (!copy->constant || same_literal(line, copy, "null"));
+  }
   if (line_has(line, at, " = fadd double ")) {
     const size_t stop = read_first(line, at + 15, copy);
     if (copy->value_len == 0) return false;
@@ -309,40 +309,14 @@ static bool parse_copy(const Line *line, Copy *copy) {
   return false;
 }
 
-static bool parse_other(const Line *line, Copy *copy) {
+static bool parse_phi(const Line *line, Copy *copy) {
   if (!line_has(line, line->at, "  %")) return false;
   copy->name = line->at + 3;
   copy->name_len = name_end(line->text, copy->name, line->end) - copy->name;
-  const size_t at = copy->name + copy->name_len;
   copy->line = line->at;
   copy->resolved = copy->constant = false;
-  if (copy->name_len == 0) return false;
-  if (line_has(line, at, " = ptrtoint ptr %") || line_has(line, at, " = inttoptr i64 %")) {
-    const bool is_ptr = line->text[at + 3] == 'p';
-    copy->kind = is_ptr ? KIND_ADDRESS : KIND_CAST;
-    copy->value = at + 17;
-    copy->value_len = name_end(line->text, copy->value, line->end) - copy->value;
-    return copy->value_len != 0 && line_has(line, copy->value + copy->value_len, is_ptr ? " to i64" : " to ptr");
-  }
-  if (line_has(line, at, " = phi ")) {
-    copy->kind = KIND_PHI;
-    return true;
-  }
-  if (line_has(line, at, " = add i64 %")) {
-    copy->kind = KIND_OFFSET;
-    copy->value = at + 12;
-    copy->value_len = name_end(line->text, copy->value, line->end) - copy->value;
-    size_t stop = copy->value + copy->value_len;
-    if (copy->value_len == 0 || !line_has(line, stop, ", ")) return false;
-    stop += 2;
-    copy->second_reg = stop < line->end && line->text[stop] == '%';
-    copy->second = copy->second_reg ? stop + 1 : stop;
-    size_t end = copy->second;
-    while (end < line->end && num_or_name(line->text[end])) end++;
-    copy->second_len = end - copy->second;
-    return copy->second_len != 0 && end == line->end;
-  }
-  return false;
+  copy->phi = true;
+  return copy->name_len != 0 && line_has(line, copy->name + copy->name_len, " = phi ");
 }
 
 static Line line_at(const uint8_t *text, size_t at, size_t limit) {
@@ -363,7 +337,7 @@ static bool may_define(const Line *line) {
   const size_t at = name_end(line->text, line->at + 3, line->end);
   if (!line_has(line, at, " = ") || at + 3 >= line->end) return false;
   const uint8_t op = line->text[at + 3];
-  return op == 'o' || op == 'a' || op == 'f' || op == 'p' || op == 'i';
+  return op == 'o' || op == 'a' || op == 'f' || op == 'p' || op == 'g';
 }
 
 static Copy *find_entry(const CopyTable *t, const uint8_t *text, size_t at, size_t len) {
@@ -387,7 +361,7 @@ static Copy resolve_copy(const CopyTable *t, const uint8_t *text, size_t at, siz
   Copy r = {.value = at, .value_len = len};
   for (size_t hops = 0; hops <= t->len && !r.constant; hops++) {
     const Copy *c = find_entry(t, text, r.value, r.value_len);
-    if (c == NULL || c->kind == KIND_ADDRESS || !c->resolved) break;
+    if (c == NULL || !c->resolved) break;
     r.value = c->value;
     r.value_len = c->value_len;
     r.constant = c->constant;
@@ -432,61 +406,11 @@ static bool single_incoming(const CopyTable *t, const Line *line, Copy *self) {
   return true;
 }
 
-static bool parse_offset(const uint8_t *text, size_t at, size_t len, int64_t *out) {
-  if (!is_integer(text, at, len)) return false;
-  int64_t val = 0;
-  const bool neg = text[at] == '-';
-  for (size_t i = neg ? 1 : 0; i < len; i++) {
-    if (val > INT64_MAX / 10 - 1) return false;
-    val = val * 10 + (text[at + i] - '0');
-  }
-  *out = neg ? -val : val;
-  return true;
-}
-
-static bool address_plus(const CopyTable *t, const uint8_t *text, Copy *cast) {
-  Copy at = resolve_copy(t, text, cast->value, cast->value_len);
-  int64_t total = 0;
-  for (int hops = 0; hops < 16 && !at.constant; hops++) {
-    const Copy *e = find_entry(t, text, at.value, at.value_len);
-    if (e == NULL) return false;
-    if (e->kind == KIND_ADDRESS) {
-      cast->gep_base = e->value;
-      cast->gep_base_len = e->value_len;
-      cast->gep_offset = total;
-      return true;
-    }
-    if (e->kind != KIND_OFFSET) return false;
-    int64_t step = 0;
-    if (e->second_reg) {
-      const Copy second = resolve_copy(t, text, e->second, e->second_len);
-      if (!second.constant || !parse_offset(text, second.value, second.value_len, &step)) return false;
-    } else if (!parse_offset(text, e->second, e->second_len, &step)) {
-      return false;
-    }
-    total += step;
-    at = resolve_copy(t, text, e->value, e->value_len);
-  }
-  return false;
-}
-
 static bool forward_round(CopyTable *t, const uint8_t *text, size_t size) {
   bool changed = false;
   for (size_t i = 0; i < t->len; i++) {
     Copy *c = &t->copies[i];
-    if (c->resolved || c->kind == KIND_COPY || c->kind == KIND_ADDRESS || c->kind == KIND_OFFSET) continue;
-    if (c->kind == KIND_CAST) {
-      const Copy src = resolve_copy(t, text, c->value, c->value_len);
-      const Copy *addr = src.constant ? NULL : find_entry(t, text, src.value, src.value_len);
-      if (addr != NULL && addr->kind == KIND_ADDRESS) {
-        c->value = addr->value;
-        c->value_len = addr->value_len;
-        c->resolved = changed = true;
-      } else if (!c->gep && address_plus(t, text, c)) {
-        c->gep = true;
-      }
-      continue;
-    }
+    if (c->resolved || !c->phi) continue;
     const Line line = line_at(text, c->line, size);
     Copy single = *c;
     if (single_incoming(t, &line, &single)) {
@@ -515,16 +439,16 @@ void emit_forward_copies(MsStrBuild *body) {
   for (size_t at = 0; at < span.len;) {
     const Line line = line_at(text, at, span.len);
     Copy copy = {0};
-    if (may_define(&line) && (parse_copy(&line, &copy) || parse_other(&line, &copy))) insert_copy(&t, text, &copy);
+    if (may_define(&line) && (parse_copy(&line, &copy) || parse_phi(&line, &copy))) insert_copy(&t, text, &copy);
     at = line.full + 1;
   }
   for (int round = 0; round < 16 && forward_round(&t, text, span.len); round++) {}
   bool any_change = false;
-  for (size_t i = 0; i < t.len && !any_change; i++) any_change = t.copies[i].resolved || t.copies[i].gep;
+  for (size_t i = 0; i < t.len && !any_change; i++) any_change = t.copies[i].resolved;
   if (any_change) {
     for (size_t i = 0; i < t.len; i++) {
       Copy *c = &t.copies[i];
-      if (c->kind != KIND_ADDRESS && c->resolved && !c->constant) {
+      if (c->resolved && !c->constant) {
         const Copy dst = resolve_copy(&t, text, c->value, c->value_len);
         c->value = dst.value;
         c->value_len = dst.value_len;
@@ -537,33 +461,27 @@ void emit_forward_copies(MsStrBuild *body) {
       const Line line = line_at(text, at, span.len);
       const Copy *def = may_define(&line) ? find_entry(&t, text, line.at + 3, name_end(text, line.at + 3, line.end) - (line.at + 3)) : NULL;
       if (def != NULL && def->line != line.at) def = NULL;
-      if (def != NULL && def->kind != KIND_ADDRESS && def->resolved) {
+      if (def != NULL && def->resolved) {
         at = line.full + 1;
         continue;
       }
-      if (def != NULL && def->kind == KIND_CAST && def->gep) {
-        const Copy base = resolve_copy(&t, text, def->gep_base, def->gep_base_len);
-        ms_strbuild_printf(&out, "  %%%.*s = getelementptr i8, ptr %%%.*s, i64 %lld", (int)def->name_len,
-                           text + def->name, (int)base.value_len, text + base.value, (long long)def->gep_offset);
-      } else {
-        for (size_t pos = line.at; pos < line.end;) {
-          const uint8_t *pct = __builtin_memchr(text + pos, '%', line.end - pos);
-          if (pct == NULL) {
-            ms_strbuild_append(&out, slice_of(text, pos, line.end - pos));
-            break;
-          }
-          const size_t pct_at = (size_t)(pct - text);
-          if (pct_at > pos) ms_strbuild_append(&out, slice_of(text, pos, pct_at - pos));
-          const size_t start = pct_at + 1, length = name_end(text, start, line.end) - start;
-          const Copy *c = find_entry(&t, text, start, length);
-          if (c != NULL && c->kind != KIND_ADDRESS && c->resolved) {
-            if (!c->constant) ms_strbuild_append_byte(&out, '%');
-            ms_strbuild_append(&out, slice_of(text, c->value, c->value_len));
-          } else {
-            ms_strbuild_append(&out, slice_of(text, pct_at, 1 + length));
-          }
-          pos = start + length;
+      for (size_t pos = line.at; pos < line.end;) {
+        const uint8_t *pct = __builtin_memchr(text + pos, '%', line.end - pos);
+        if (pct == NULL) {
+          ms_strbuild_append(&out, slice_of(text, pos, line.end - pos));
+          break;
         }
+        const size_t pct_at = (size_t)(pct - text);
+        if (pct_at > pos) ms_strbuild_append(&out, slice_of(text, pos, pct_at - pos));
+        const size_t start = pct_at + 1, length = name_end(text, start, line.end) - start;
+        const Copy *c = find_entry(&t, text, start, length);
+        if (c != NULL && c->resolved) {
+          if (!c->constant) ms_strbuild_append_byte(&out, '%');
+          ms_strbuild_append(&out, slice_of(text, c->value, c->value_len));
+        } else {
+          ms_strbuild_append(&out, slice_of(text, pct_at, 1 + length));
+        }
+        pos = start + length;
       }
       ms_strbuild_append(&out, ms_span_of(text + line.end, line.full - line.end));
       ms_strbuild_append_byte(&out, '\n');

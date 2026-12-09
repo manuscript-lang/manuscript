@@ -18,6 +18,7 @@ static const EmitLeafKind LEAF_KINDS[MIR_LEAF_COUNT] = {
     [MIR_LEAF_N16] = {"i64", "i16", EMIT_SEXT},     [MIR_LEAF_N32] = {"i64", "i32", EMIT_SEXT},
     [MIR_LEAF_U8] = {"i64", "i8", EMIT_ZEXT},       [MIR_LEAF_U16] = {"i64", "i16", EMIT_ZEXT},
     [MIR_LEAF_U32] = {"i64", "i32", EMIT_ZEXT},     [MIR_LEAF_F32] = {"double", "float", EMIT_FPEXT},
+    [MIR_LEAF_PTR] = {"ptr", "ptr", EMIT_SAME},
 };
 
 const EmitLeafKind *emit_leaf_kind(MirLeaf leaf) { return &LEAF_KINDS[leaf < MIR_LEAF_COUNT ? leaf : MIR_LEAF_I64]; }
@@ -87,9 +88,12 @@ static bool write_ptr_word(EmitCx *cx, MirValue res, MirRef ref, const char *err
     cx->why = err;
     return false;
   }
-  ms_strbuild_printf(cx->out, "  %%v%u = ptrtoint ptr ", res);
+  MsStrBuild *out = cx->out, symbol = ms_strbuild_new();
+  cx->out = &symbol;
   write_ref(cx, ref);
-  ms_strbuild_append_text(cx->out, " to i64\n");
+  cx->out = out;
+  emit_define_leaf(cx, res, 0, MIR_LEAF_PTR, ms_strbuild_span(&symbol));
+  ms_strbuild_free(&symbol);
   return true;
 }
 
@@ -370,7 +374,7 @@ static void emit_declarations(EmitCx *cx) {
     if (!listed) declare_extern(cx, def);
   }
   static const struct { const char *name, *decl; } BUILTINS[] = {
-      {"msrt_alloc", "declare i64 @msrt_alloc(i64)\n"},
+      {"msrt_alloc", "declare ptr @msrt_alloc(i64)\n"},
       {"msrt_realloc", "declare i64 @msrt_realloc(i64, i64)\n"},
       {"msrt_free", "declare void @msrt_free(ptr)\n"},
       {"msrt_string_free", "declare void @msrt_string_free(ptr)\n"},

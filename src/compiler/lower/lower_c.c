@@ -36,7 +36,7 @@ static MirTy leaf_mir_ty(MirLeaf leaf) {
       [MIR_LEAF_I64] = MIR_INT,     [MIR_LEAF_F64] = MIR_FLOAT,   [MIR_LEAF_I8] = MIR_BOOL,
       [MIR_LEAF_N8] = MIR_INT8,     [MIR_LEAF_N16] = MIR_INT16,   [MIR_LEAF_N32] = MIR_INT32,
       [MIR_LEAF_U8] = MIR_UINT8,    [MIR_LEAF_U16] = MIR_UINT16,  [MIR_LEAF_U32] = MIR_UINT32,
-      [MIR_LEAF_F32] = MIR_FLOAT32,
+      [MIR_LEAF_F32] = MIR_FLOAT32, [MIR_LEAF_PTR] = MIR_PTR,
   };
   return leaf < MIR_LEAF_COUNT ? LEAF_TY[leaf] : MIR_INT;
 }
