@@ -228,22 +228,14 @@ fn var DescriptorSource.next() Bytes?! {
 	prepare_source(self)
 
 	while true {
-		whole := self.file_left > 65536 and msrt_task_reads_whole()
-		cap := if not whole {
-			65536
-		} else if self.file_left < 67108864 {
-			self.file_left
-		} else {
-			67108864
-		}
+		cap := read_cap(self.file_left)
 		check_ready := not self.regular and not self.nonblock
 		var chunk = Bytes()
 		var err = ""
 		kind := msrt_fd_read_step(self.id, cap, check_ready, chunk, err)
 
 		if kind == 0 {
-			got := chunk.length()
-			self.file_left = if got < self.file_left { self.file_left - got } else { 0 }
+			self.file_left = remaining(self.file_left, chunk.length())
 			return ok(chunk)
 		}
 
@@ -251,11 +243,26 @@ fn var DescriptorSource.next() Bytes?! {
 		if kind == 3 { return error(Error(err, kind: "EIO")) }
 
 		waited := msrt_fd_wait(self.id, 1)
+		if waited == 0 { return ok(null) }
 		if waited < 0 {
 			return error(Error("stream: read timed out", kind: "ETIMEDOUT"))
 		}
-		if waited == 0 { return ok(null) }
 	}
+}
+
+// What is left of a file of `left` bytes after reading `got`.
+fn remaining(left, got Int) Int {
+	if got < left { return left - got }
+	return 0
+}
+
+// The bytes to ask for in one read: a whole file at once (up to 64 MiB) when the task
+// may read it whole, else 64 KiB.
+fn read_cap(file_left Int) Int {
+	if file_left <= 65536 or not msrt_task_reads_whole() { return 65536 }
+	if file_left < 67108864 { return file_left }
+
+	return 67108864
 }
 
 // Releases the descriptor without waiting.

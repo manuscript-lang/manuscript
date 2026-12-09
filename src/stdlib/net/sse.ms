@@ -63,59 +63,67 @@ type Decoder {
 	failure Error?
 }
 
-fn var Decoder.step(move value Bytes, var out List[SseEvent]) Void! {
-	var events = List[SseEvent]()
-	failure := self.failure
-	if failure != null { return error(failure.clone()) }
-	if self.closed { return error(Error("SSE invalid input", kind: "EINVAL")) }
+// Records the first failure of `step` so later calls repeat it, and passes it on.
+fn var Decoder.remember(step Void!) Void! {
+	if step.is_ok() { return ok(void) }
 
-	chunk := value
+	failure := step.err().clone()
+	self.failure = failure.clone()
+	return error(failure)
+}
+
+// Handles the terminator at `end` of the line starting at `start`; a LF straight after
+// a CR is the second half of one CRLF and ends nothing.
+fn var Decoder.terminate(chunk Bytes, start, end Int, var events List[SseEvent]) Void! {
+	byte := chunk.get(end)
+
+	if byte == 10 and self.carriage and end == start {
+		self.carriage = false
+		return ok(void)
+	}
+
+	step := complete(self, chunk, start, end, events)
+	self.carriage = byte == 13
+	return self.remember(step)
+}
+
+// The position of the next `byte` at or after `from`, reusing `known` while it is still
+// ahead.
+fn next_at(chunk Bytes, byte UInt8, known, from Int) Int {
+	if known >= from { return known }
+	return chunk.index_of_byte(byte, from) or chunk.length()
+}
+
+// Completes every line that ends inside `chunk`, then holds the unterminated tail.
+fn var Decoder.lines(chunk Bytes, var events List[SseEvent]) Void! {
 	total := chunk.length()
 	var start = 0
 	var lf = chunk.index_of_byte(10, 0) or total
 	var cr = chunk.index_of_byte(13, 0) or total
 
 	while start < total {
-		var end = lf
-		if cr < end { end = cr }
+		end := if cr < lf { cr } else { lf }
 		if end == total { break }
 
-		byte := chunk.get(end)
-
-		if byte == 10 and self.carriage and end == start {
-			self.carriage = false
-		} else {
-			step := complete(self, chunk, start, end, events)
-			self.carriage = byte == 13
-
-			if step.is_error() {
-				failure := step.err().clone()
-				self.failure = failure.clone()
-				return error(failure)
-			}
-		}
-
+		self.terminate(chunk, start, end, events)?
 		start = end + 1
-		if lf < start {
-			lf = chunk.index_of_byte(10, start) or total
-		}
-		if cr < start {
-			cr = chunk.index_of_byte(13, start) or total
-		}
+		lf = next_at(chunk, 10, lf, start)
+		cr = next_at(chunk, 13, cr, start)
 	}
 
-	if start < total {
-		self.carriage = false
+	if start == total { return ok(void) }
 
-		step := self.hold(chunk.slice(start, total).get())
+	self.carriage = false
+	return self.remember(self.hold(chunk.slice(start, total).get()))
+}
 
-		if step.is_error() {
-			failure := step.err().clone()
-			self.failure = failure.clone()
-			return error(failure)
-		}
-	}
+fn var Decoder.step(move value Bytes, var out List[SseEvent]) Void! {
+	var events = List[SseEvent]()
+	failure := self.failure
+	if failure != null { return error(failure.clone()) }
+	if self.closed { return error(Error("SSE invalid input", kind: "EINVAL")) }
 
+	self.lines(value, events)?
 	out.extend(events)
 }
 
