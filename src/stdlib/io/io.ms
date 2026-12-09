@@ -199,6 +199,21 @@ fn prepare_source(var s DescriptorSource) Void {
 	s.file_left = left
 }
 
+// What is left of a file of `left` bytes after reading `got`.
+fn remaining(left, got Int) Int {
+	if got < left { return left - got }
+	return 0
+}
+
+// The bytes to ask for in one read: a whole file at once (up to 64 MiB) when the task
+// may read it whole, else 64 KiB.
+fn read_cap(file_left Int) Int {
+	if file_left <= 65536 or not msrt_task_reads_whole() { return 65536 }
+	if file_left < 67108864 { return file_left }
+
+	return 67108864
+}
+
 // Reads chunks from the runtime descriptor `id` (a pipe, socket or file)
 // until the end; a negative id is already at its end. Wrap it as
 // `ReadStream(DescriptorSource(id))` to get a stream.
@@ -248,21 +263,6 @@ fn var DescriptorSource.next() Bytes?! {
 			return error(Error("stream: read timed out", kind: "ETIMEDOUT"))
 		}
 	}
-}
-
-// What is left of a file of `left` bytes after reading `got`.
-fn remaining(left, got Int) Int {
-	if got < left { return left - got }
-	return 0
-}
-
-// The bytes to ask for in one read: a whole file at once (up to 64 MiB) when the task
-// may read it whole, else 64 KiB.
-fn read_cap(file_left Int) Int {
-	if file_left <= 65536 or not msrt_task_reads_whole() { return 65536 }
-	if file_left < 67108864 { return file_left }
-
-	return 67108864
 }
 
 // Releases the descriptor without waiting.

@@ -12,6 +12,13 @@ fn table_invalid(message String) Error {
 	return Error(f"table: {message}", kind: "EBADMSG")
 }
 
+// The index of the last non-empty cell in `row`, or -1 when all are empty.
+fn last_filled(row List[String]) Int {
+	var last = row.length() - 1
+	while last >= 0 and row[last].is_empty() { last -= 1 }
+	return last
+}
+
 /*
 Aligned text columns for terminal output. `columns` gives one alignment per column; `padding` is the
 number of spaces between columns (default 2, negative counts as 0) and `indent` the spaces before each
@@ -71,13 +78,6 @@ fn var Table.add(row List[String]) Void! {
 	}
 	self.cell_widths.append(measured)
 	self.rows.append(row.clone())
-}
-
-// The index of the last non-empty cell in `row`, or -1 when all are empty.
-fn last_filled(row List[String]) Int {
-	var last = row.length() - 1
-	while last >= 0 and row[last].is_empty() { last -= 1 }
-	return last
 }
 
 // One laid-out row: cells up to `last`, aligned per column, no trailing padding.

@@ -27,25 +27,6 @@ import RawTerminal, terminal_size from "@std/cli/terminal.ms"
 
 esc := "\u{1b}"
 
-// Rows drawn so far and where the cursor was left, for diffing the next draw.
-export opaque type Screen {
-	// The rows drawn last.
-	previous List[String]
-	// The row, within `previous`, where the cursor was left.
-	cursor_row Int
-	// Terminal height in rows, used to tell whether a changed row is still in view.
-	height Int
-}
-
-// Draws `rows` on `terminal` and leaves the cursor at `cursor_row` (an index into
-// `rows`; a negative value means the first row) and `cursor_column` (0 is the left
-// edge).
-fn var Screen.draw(
-	terminal RawTerminal, rows List[String], cursor_row, cursor_column Int
-) Void! {
-	return terminal.write(self.render(rows, cursor_row, cursor_column))
-}
-
 // Each row from `from` on, its line cleared first, joined by line breaks; the cursor
 // ends on the last row.
 fn redraw(rows List[String], from Int) String {
@@ -73,6 +54,25 @@ fn park(at, goal, column Int) String {
 fn approach_row(diff, last Int) Int {
 	target := if diff > last { last } else { diff }
 	return if target < 0 { 0 } else { target }
+}
+
+// Rows drawn so far and where the cursor was left, for diffing the next draw.
+export opaque type Screen {
+	// The rows drawn last.
+	previous List[String]
+	// The row, within `previous`, where the cursor was left.
+	cursor_row Int
+	// Terminal height in rows, used to tell whether a changed row is still in view.
+	height Int
+}
+
+// Draws `rows` on `terminal` and leaves the cursor at `cursor_row` (an index into
+// `rows`; a negative value means the first row) and `cursor_column` (0 is the left
+// edge).
+fn var Screen.draw(
+	terminal RawTerminal, rows List[String], cursor_row, cursor_column Int
+) Void! {
+	return terminal.write(self.render(rows, cursor_row, cursor_column))
 }
 
 // The bytes that turn what was drawn last into `rows`, which also become what was

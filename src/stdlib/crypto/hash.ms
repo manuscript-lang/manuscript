@@ -110,13 +110,6 @@ A 64-bit CRC built from ordered chunks, retaining no input bytes. Initial regist
 `var sum = Crc64(Crc64Polynomial.Ecma)` then `sum.update("123456789".to_bytes())` gives `sum.value()` = 11051210869376104954.
 Reading the value does not reset it. It detects accidental corruption; it does not authenticate data.
 */
-export type Crc64 {
-	// The polynomial this checksum uses.
-	polynomial Crc64Polynomial
-	// Register state, stored complemented so the empty checksum is zero.
-	state Int = 0
-}
-
 // Absorbs eight bytes of `data` at `index` into the register `crc` through the slicing
 // tables.
 fn crc64_word(crc Int, tables List[Int], data Bytes, index Int) Int {
@@ -170,6 +163,13 @@ fn crc64_bitwise(crc, poly Int, data Bytes) Int {
 	}
 
 	return state
+}
+
+export type Crc64 {
+	// The polynomial this checksum uses.
+	polynomial Crc64Polynomial
+	// Register state, stored complemented so the empty checksum is zero.
+	state Int = 0
 }
 
 // Appends these bytes to the checksum; an empty chunk leaves it unchanged.

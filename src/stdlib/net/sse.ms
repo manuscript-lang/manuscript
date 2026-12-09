@@ -31,6 +31,13 @@ export type SseLimits {
 	max_event_bytes Int?
 }
 
+// The position of the next `byte` at or after `from`, reusing `known` while it is still
+// ahead.
+fn next_at(chunk Bytes, byte UInt8, known, from Int) Int {
+	if known >= from { return known }
+	return chunk.index_of_byte(byte, from) or chunk.length()
+}
+
 // Internal transform state behind `sse_events`.
 type Decoder {
 	// Limits fixed when the decoder was created.
@@ -85,13 +92,6 @@ fn var Decoder.terminate(chunk Bytes, start, end Int, var events List[SseEvent])
 	step := complete(self, chunk, start, end, events)
 	self.carriage = byte == 13
 	return self.remember(step)
-}
-
-// The position of the next `byte` at or after `from`, reusing `known` while it is still
-// ahead.
-fn next_at(chunk Bytes, byte UInt8, known, from Int) Int {
-	if known >= from { return known }
-	return chunk.index_of_byte(byte, from) or chunk.length()
 }
 
 // Completes every line that ends inside `chunk`, then holds the unterminated tail.
