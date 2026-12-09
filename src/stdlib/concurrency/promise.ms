@@ -348,92 +348,117 @@ fn run_interrupted(result Int) Bool => result == 2
 // thread and are polled.
 fn joined_partly(result Int) Bool => result == 2
 
+// Internal: the progress of `wait_all`: the promises, each one's result once taken, and
+// where the in-order walk has reached.
+type WaitAll[T] {
+	pending List[Promise[T]]
+	slots List[Slot[T]?]
+	taken List[Bool]
+	members List[Int]
+	// The first promise not yet taken.
+	head Int
+	// The head a run was last tried for.
+	tried Int
+	// 0 before the set is joined, then the result of `msrt_group_join`.
+	mode Int
+}
+
+// Waits for the promise at `at` and keeps its result.
+fn var WaitAll[T].take(at Int) Void! {
+	value := self.pending[at].wait()?
+	self.slots[at] = Slot[T](value: value)
+	self.taken[at] = true
+}
+
+// Joins the remaining promises to the set (`mode` 1, or 2 when one cannot join and is
+// polled instead), then takes whichever finishes first.
+fn var WaitAll[T].join_next(set Int) Void! {
+	self.mode = msrt_group_join(set, self.members, self.head)
+	if joined_partly(self.mode) { return ok(void) }
+
+	at := msrt_group_next(set)
+	if at >= 0 and not self.taken[at] { self.take(at)? }
+}
+
+// Blocks until any remaining promise finishes, then takes every finished one.
+fn var WaitAll[T].poll_rest() Void! {
+	count := self.pending.length()
+	ids := (self.head..count).filter(at => not self.taken[at]).map(
+		at => (self.pending[at].id)
+	)
+	msrt_promise_wait_any(ids, -1)
+	for at in self.head..count {
+		if not self.taken[at] and self.pending[at].done() { self.take(at)? }
+	}
+}
+
+// One step of the walk at `head`: take a finished promise, run one that has not
+// started, or wait for the next to finish.
+fn var WaitAll[T].step(set Int) Void! {
+	head := self.head
+
+	if self.taken[head] {
+		self.head += 1
+		return ok(void)
+	}
+
+	// Running an unstarted promise looks through the queue, so ask once per head: a
+	// promise that was not there the first time never returns to it.
+	fresh := head != self.tried
+	self.tried = head
+
+	ran := if fresh {
+		msrt_promise_run_watched(self.pending[head].id, set, self.members, head)
+	} else {
+		0
+	}
+	if run_interrupted(ran) {
+		return error(first_failure(set, self.pending, self.taken, head))
+	}
+
+	if not ran_nothing(ran) or (not fresh and self.pending[head].done()) {
+		self.take(head)?
+		self.head += 1
+		return ok(void)
+	}
+
+	if not joined_partly(self.mode) { return self.join_next(set) }
+
+	return self.poll_rest()
+}
+
 // Waits for every promise and returns the results in order. The first promise to fail,
 // in time rather than list order, ends the wait: the promises still running are
 // cancelled and waited for before `wait_all` returns that error.
 export fn wait_all[T](move promises List[Promise[T]]) List[T]! {
-	var pending = promises
-	count := pending.length()
-	var slots List[Slot[T]?] = []
-	var taken List[Bool] = []
-	var members List[Int] = []
+	count := promises.length()
+	var state = WaitAll[T](
+		pending: promises, slots: [], taken: [], members: [], head: 0, tried: -1,
+		mode: 0
+	)
 	set := WaitSet(id: msrt_group_new())
 
 	for at in 0..count {
-		slots.append(null)
-		taken.append(false)
-		members.append(pending[at].id)
+		state.slots.append(null)
+		state.taken.append(false)
+		state.members.append(state.pending[at].id)
 	}
 
 	// Go through the list in order and take what is finished. A promise that has not
-	// started runs here. When it first waits, the rest join the set (`mode` 1, or 2
-	// when one cannot join and is polled with `wait_any` instead), so a failure behind
-	// a slow promise ends that run and the wait without waiting for the slow one. A run
-	// that never waits costs nothing for watching. When the next promise is not
-	// finished, block until any promise finishes and take it. The set reports each
+	// started runs here. When it first waits, the rest join the set, so a failure
+	// behind a slow promise ends that run and the wait without waiting for the slow
+	// one. A run that never waits costs nothing for watching. When the next promise is
+	// not finished, block until any promise finishes and take it. The set reports each
 	// finished promise once.
-	var head UInt = 0
-	var tried UInt? = null
-	var mode = 0
-
-	while head < count {
-		if taken[head] {
-			head += 1
-			continue
-		}
-
-		// Running an unstarted promise looks through the queue, so ask once per head: a
-		// promise that was not there the first time never returns to it.
-		fresh := tried != head
-		tried = head
-
-		ran := if fresh {
-			msrt_promise_run_watched(pending[head].id, set.id, members, head)
-		} else {
-			0
-		}
-		if run_interrupted(ran) {
-			return error(first_failure(set.id, pending, taken, head))
-		}
-
-		if not ran_nothing(ran) or (not fresh and pending[head].done()) {
-			value := pending[head].wait()?
-			slots[head] = Slot[T](value: value)
-			taken[head] = true
-			head += 1
-		} else if not joined_partly(mode) {
-			mode = msrt_group_join(set.id, members, head)
-
-			if not joined_partly(mode) {
-				at := msrt_group_next(set.id).to_uint64()
-
-				if at != null and not taken[at] {
-					value := pending[at].wait()?
-					slots[at] = Slot[T](value: value)
-					taken[at] = true
-				}
-			}
-		} else {
-			ids := (head..count).filter(at => not taken[at]).map(at => pending[at].id)
-			msrt_promise_wait_any(ids, -1)
-
-			for at in head..count {
-				if not taken[at] and pending[at].done() {
-					value := pending[at].wait()?
-					slots[at] = Slot[T](value: value)
-					taken[at] = true
-				}
-			}
-		}
+	while state.head < count {
+		state.step(set.id)?
 	}
 
 	var results List[T] = []
 
 	for at in 0..count {
-		slot := slots.pop()
-		if slot != null {
-			results.append(slot.value)
-		}
+		slot := state.slots.pop()
+		if slot != null { results.append(slot.value) }
 	}
 
 	results.reverse()

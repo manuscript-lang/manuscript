@@ -35,7 +35,6 @@ enum {
   RECORD_MODE = 0644,
   EDGE_PAGE = 64 * 1024
 };
-_Static_assert(sizeof(MsPollReady) == sizeof(MsIoReady), "the poller's ready entries are the reactor's");
 MS_LIST_DEFINE(StringList, string_list, MsString)
 
 typedef void (*StopFn)(void *argument);
@@ -175,24 +174,15 @@ static void on_stop(int signal_number) {
 static void on_grace_expired(void) {
   end_incomplete("incomplete cleanup: cleanup did not finish within 30s of the stop request");
 }
-static void hook_fault(MsFaultKind kind, const char *message) { ms_fault(kind, ms_span_of_text(message)); }
 static void hook_exit(int status) { finish_process(status); }
 static void hook_task_fault(const MsFaultText *message) {
   MsFaultText copy = ms_fault_text_clone(message);
   ms_fault_exit(&copy);
 }
-static int poll_watch(int fd, uint32_t events) { return (int)ms_io_watch(fd, events); }
-static void poll_unwatch(int fd) { ms_io_unwatch(fd); }
-static long poll_wait(int64_t timeout_ns, MsPollReady *out, size_t cap) {
-  size_t n = 0;
-  return ms_io_wait(timeout_ns, (MsIoReady *)out, cap, &n) ? (long)n : -1;
-}
 static void wake_reactor(void *arg) { ms_io_wake(arg); }
-static const MsPollOps poll_ops = {.watch = poll_watch, .unwatch = poll_unwatch, .wait = poll_wait};
 
 static MsSchedHooks scheduler_hooks(void) {
-  return (MsSchedHooks){
-      .fault = hook_fault, .exit_process = hook_exit, .flush_output = ms_stdout_flush, .task_fault = hook_task_fault};
+  return (MsSchedHooks){.exit_process = hook_exit, .flush_output = ms_stdout_flush, .task_fault = hook_task_fault};
 }
 
 static void main_task(void *argument) {
@@ -220,17 +210,16 @@ static void report_overflow(uintptr_t address) {
                    ms_span_of_text("stack overflow: recursion too deep or stack frames too large"));
 }
 
-MS_NODISCARD static bool open_poller(MsPollOps *poll, MsWakeFn *wake, void **wake_arg) {
+MS_NODISCARD static bool open_poller(MsWakeFn *wake, void **wake_arg) {
   MsIoReactor *reactor = NULL;
   if (!ms_io_open(&reactor)) return false;
-  *poll = poll_ops;
   *wake = wake_reactor;
   *wake_arg = reactor;
   return true;
 }
-static bool worker_setup(MsPollOps *poll, MsWakeFn *wake, void **wake_arg) {
+static bool worker_setup(MsWakeFn *wake, void **wake_arg) {
   (void)ms_sys_fault_handler_install(report_overflow);
-  return open_poller(poll, wake, wake_arg);
+  return open_poller(wake, wake_arg);
 }
 static void worker_finish(void) { ms_io_close(); }
 
@@ -260,13 +249,12 @@ static void report_stats(void) {
 static void runtime_thread(void *argument) {
   (void)argument;
   (void)ms_sys_fault_handler_install(report_overflow);
-  MsPollOps poll = {0};
   MsWakeFn wake = NULL;
   void *wake_arg = NULL;
-  if (!open_poller(&poll, &wake, &wake_arg))
+  if (!open_poller(&wake, &wake_arg))
     ms_fault_fatal(MS_FAULT_KIND_FAULT, ms_span_of_text("cannot open the event loop"));
   const MsSchedHooks hooks = scheduler_hooks();
-  ms_sched_set_hooks(&hooks, &poll);
+  ms_sched_set_hooks(&hooks);
   (void)ms_sched_attach(wake, wake_arg);
   ms_sched_set_stop_target();
   uint64_t wanted = env_u64("MS_THREADS", false);

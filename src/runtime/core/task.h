@@ -41,16 +41,10 @@ typedef enum MsTaskStatus {
   MS_TASK_STACK_OVERFLOW,
 } MsTaskStatus;
 
-typedef enum MsTokenStatus {
-  MS_TOKEN_OK = 0,
-  MS_TOKEN_NO_SUCH_TOKEN,
-  MS_TOKEN_BUSY,
-  MS_TOKEN_WAITED_ON,
-} MsTokenStatus;
-
 /* ---- scheduler ---- */
 
-void ms_sched_set_hooks(const MsSchedHooks *hooks, const MsPollOps *poll) MS_NONNULL;
+/* Sets the scheduler hooks of a thread that has opened its reactor (ms_io_open), so its tasks can park. */
+void ms_sched_set_hooks(const MsSchedHooks *hooks) MS_NONNULL;
 void ms_sched_teardown(void);
 void ms_sched_stop(uint8_t signal);
 void ms_sched_set_stop_target(void);
@@ -60,9 +54,7 @@ uint32_t ms_sched_attach(MsWakeFn wake, void *argument);
 int64_t ms_sched_now(void);
 
 static inline int64_t ms_sched_deadline_after(int64_t timeout_ns) {
-  if (timeout_ns < 0) {
-    return MS_NO_DEADLINE;
-  }
+  if (timeout_ns < 0) return MS_NO_DEADLINE;
   const int64_t now = ms_sched_now();
   return now > INT64_MAX - timeout_ns ? INT64_MAX : now + timeout_ns;
 }
@@ -74,14 +66,13 @@ bool ms_sched_can_park(void);
 
 /* ---- tasks ---- */
 
-MsTaskHandle ms_task_spawn(MsTaskEntry entry, void *arg, uint32_t flags, size_t stack_bytes, MsTaskStatus *status)
-    MS_NONNULL_ARGS(1, 5);
+/* 0 when no stack can be had for the task. */
+MsTaskHandle ms_task_spawn(MsTaskEntry entry, void *arg, uint32_t flags, size_t stack_bytes) MS_NONNULL_ARGS(1);
 MsTaskHandle ms_task_current(void);
 size_t ms_task_count(void);
 void ms_task_yield(void);
 
 uint32_t ms_task_wait_fd(int fd, uint32_t events, int64_t timeout_ns);
-MS_NODISCARD int64_t msrt_fd_wait(int64_t fd, int64_t events);
 uint32_t ms_task_wait_fd_at(int fd, uint32_t events, int64_t at_ns);
 uint32_t ms_task_sleep(int64_t ns);
 void ms_task_wake_fd(MsTaskHandle handle, int fd);
@@ -124,16 +115,22 @@ void ms_task_publish_limit(void);
 uint64_t ms_task_wait_word(void);
 uint32_t ms_task_park_word(int64_t at_ns, bool remote);
 uint64_t ms_token_new(uint32_t flags);
-MsTokenStatus ms_token_park_at(uint64_t id, int64_t at_ns, uint64_t *value, uint32_t *result) MS_NONNULL_ARGS(4);
-MsTokenStatus ms_token_park(uint64_t id, int64_t timeout_ns, uint64_t *value, uint32_t *result) MS_NONNULL_ARGS(4);
-void ms_token_post(uint64_t id, uint64_t value);
-MsTokenStatus ms_token_free(uint64_t id);
+/* Parks until the token is posted, the deadline passes or the task is cancelled: the MS_WAIT_* bits of the wake (0
+ * for a post), or MS_WAIT_FAILED for a token that is gone or already has a waiter. */
+uint32_t ms_token_park_at(uint64_t id, int64_t at_ns);
+uint32_t ms_token_park(uint64_t id, int64_t timeout_ns);
+/* Parks shielded from cancellation until the token is posted (or gone). */
+void ms_token_park_shielded(uint64_t id);
+void ms_token_post(uint64_t id);
+void ms_token_free(uint64_t id);
+/* A wake slot holds the token one task parks on while any thread may wake it. Arm it before checking what the wake
+ * reports: a wake between the check and the park is kept by the token. Disarm after the park. */
+uint64_t ms_wake_slot_arm(_Atomic(uint64_t) *slot);
+void ms_wake_slot_wake(_Atomic(uint64_t) *slot);
+void ms_wake_slot_disarm(_Atomic(uint64_t) *slot, uint64_t token);
 
 /* ---- exported task ABI ---- */
 
-int64_t msrt_task_read_limit(int64_t timeout_ns);
-int64_t msrt_task_read_whole(int64_t on);
-void msrt_task_read_limit_restore(int64_t previous);
 void msrt_task_grow(void (*shim)(void *), void *block);
 
 #endif

@@ -63,12 +63,9 @@ __attribute__((target("sha,sse4.1,ssse3"))) static void compress_x86(uint32_t st
 
 static bool x86_has_sha(void) {
   unsigned eax = 0, ebx = 0, ecx = 0, edx = 0;
-  if (!__get_cpuid(1, &eax, &ebx, &ecx, &edx) || (ecx & (1u << 9)) == 0 || (ecx & (1u << 19)) == 0) {
+  if (!__get_cpuid(1, &eax, &ebx, &ecx, &edx) || (ecx & (1u << 9)) == 0 || (ecx & (1u << 19)) == 0)
     return false; /* SSSE3 and SSE4.1 */
-  }
-  if (__get_cpuid_max(0, NULL) < 7) {
-    return false;
-  }
+  if (__get_cpuid_max(0, NULL) < 7) return false;
   __cpuid_count(7, 0, eax, ebx, ecx, edx);
   return (ebx & (1u << 29)) != 0;
 }

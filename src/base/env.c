@@ -18,15 +18,11 @@ bool ms_env_get(const char *name, MsString *out) {
     *out = ms_string_from_span(ms_span_of((const uint8_t *)stack, size));
     return true;
   }
-  if (code != UV_ENOBUFS) {
-    return false;
-  }
+  if (code != UV_ENOBUFS) return false;
   char *heap = ms_alloc(size);
   code = uv_os_getenv(name, heap, &size);
   const bool found = code == 0;
-  if (found) {
-    *out = ms_string_from_span(ms_span_of((const uint8_t *)heap, size));
-  }
+  if (found) *out = ms_string_from_span(ms_span_of((const uint8_t *)heap, size));
   ms_free(heap);
   return found;
 }

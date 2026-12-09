@@ -9,6 +9,7 @@ import (
 	HttpExchange,
 	HttpHeaders,
 	HttpMethod,
+	RequestOptions,
 	StreamingResponse,
 	headers,
 	read_body from "@std/net/http.ms",
@@ -107,8 +108,8 @@ test "redirect policies handle 301/302 HEAD/308, limits, bad Location, and Refer
 	// 301 drops body and Content-* headers, keeps same-origin credentials, sets
 	// Referer.
 	var r301 = expect_ok(client.request(
-		HttpMethod.Post, f"{base}/301", headers: post_h.clone(), body: "payload",
-		max_response_bytes: null, timeout: 5.seconds()
+		HttpMethod.Post, f"{base}/301", body: "payload",
+		options: RequestOptions(headers: post_h.clone(), timeout: 5.seconds())
 	))?
 	t301 := (expect_ok(read_to_end(r301.body))?).decode_utf8() or ""
 	expect_equal(t301, f"GET|||Bearer tok|a=1|Basic p|{base}/301|")?
@@ -116,16 +117,16 @@ test "redirect policies handle 301/302 HEAD/308, limits, bad Location, and Refer
 
 	// 302 on HEAD stays HEAD.
 	var rhead = expect_ok(client.request(
-		HttpMethod.Head, f"{base}/302-head", headers: headers(), body: "",
-		max_response_bytes: null, timeout: 5.seconds()
+		HttpMethod.Head, f"{base}/302-head",
+		options: RequestOptions(timeout: 5.seconds())
 	))?
 	expect_equal(rhead.metadata.headers.get("X-Saw-Method"), "HEAD")?
 	rhead.close()?
 
 	// 308 preserves POST and body + Content-Type.
 	var r308 = expect_ok(client.request(
-		HttpMethod.Post, f"{base}/308", headers: post_h.clone(), body: "kept-body",
-		max_response_bytes: null, timeout: 5.seconds()
+		HttpMethod.Post, f"{base}/308", body: "kept-body",
+		options: RequestOptions(headers: post_h.clone(), timeout: 5.seconds())
 	))?
 	t308 := (expect_ok(read_to_end(r308.body))?).decode_utf8() or ""
 	expect_equal(
@@ -136,8 +137,8 @@ test "redirect policies handle 301/302 HEAD/308, limits, bad Location, and Refer
 	// Explicit Referer is preserved on redirect.
 	var ref_h = build_headers([["Referer", "http://custom.example/page"]])?
 	var rref = expect_ok(client.request(
-		HttpMethod.Get, f"{base}/same-ref", headers: ref_h, body: "",
-		max_response_bytes: null, timeout: 5.seconds()
+		HttpMethod.Get, f"{base}/same-ref",
+		options: RequestOptions(headers: ref_h, timeout: 5.seconds())
 	))?
 	tref := (expect_ok(read_to_end(rref.body))?).decode_utf8() or ""
 	expect_equal(tref, "GET||||||http://custom.example/page|")?
@@ -146,14 +147,12 @@ test "redirect policies handle 301/302 HEAD/308, limits, bad Location, and Refer
 	// max_redirects exceeded and malformed Location fail with EIO.
 	capped := expect_ok(http_client(HttpClientOptions(max_redirects: 1)))?
 	loop_err := expect_error(capped.request(
-		HttpMethod.Get, f"{base}/loop-a", headers: headers(), body: "",
-		max_response_bytes: null, timeout: 5.seconds()
+		HttpMethod.Get, f"{base}/loop-a", options: RequestOptions(timeout: 5.seconds())
 	))?
 	expect_equal(loop_err.kind, "EIO")?
 
 	bad_loc_err := expect_error(client.request(
-		HttpMethod.Get, f"{base}/bad-loc", headers: headers(), body: "",
-		max_response_bytes: null, timeout: 5.seconds()
+		HttpMethod.Get, f"{base}/bad-loc", options: RequestOptions(timeout: 5.seconds())
 	))?
 	expect_equal(bad_loc_err.kind, "EIO")?
 }
@@ -177,8 +176,8 @@ test "cross-origin redirect drops credentials and restricted network denies targ
 		]
 	)?
 	var res = expect_ok(client.request(
-		HttpMethod.Get, f"{origin_base}/go", headers: cred_h, body: "",
-		max_response_bytes: null, timeout: 5.seconds()
+		HttpMethod.Get, f"{origin_base}/go",
+		options: RequestOptions(headers: cred_h, timeout: 5.seconds())
 	))?
 	body := (expect_ok(read_to_end(res.body))?).decode_utf8() or ""
 	expect_equal(body, "GET|||||||")?
@@ -188,8 +187,8 @@ test "cross-origin redirect drops credentials and restricted network denies targ
 	net := expect_ok(restrict(["localhost"], [], allow_listen: false))?
 	rclient := expect_ok(net.http_client(HttpClientOptions()))?
 	denied := expect_error(rclient.request(
-		HttpMethod.Get, f"http://localhost:{host_port}/go", headers: headers(),
-		body: "", max_response_bytes: null, timeout: 5.seconds()
+		HttpMethod.Get, f"http://localhost:{host_port}/go",
+		options: RequestOptions(timeout: 5.seconds())
 	))?
 	expect_equal(denied.kind, "EIO")?
 }
@@ -207,7 +206,7 @@ fn raw_reply_once(var listener Listener, move raw Bytes) Void! {
 // ms: allow_effect std.net.listen
 fn send_raw_and_request(
 	client HttpClient, raw Bytes, method HttpMethod = HttpMethod.Get,
-	req_headers HttpHeaders = headers(), max_bytes UInt? = null
+	req_headers HttpHeaders = headers(), max_bytes Int? = null
 ) StreamingResponse! {
 	var listener = listen("127.0.0.1:0")?
 	url := f"http://{listener.address()}/"
@@ -216,8 +215,11 @@ fn send_raw_and_request(
 		options: PromiseOptions(placement: Placement.Here)
 	)
 	res := client.request(
-		method, url, headers: req_headers, body: "", max_response_bytes: max_bytes,
-		timeout: 5.seconds()
+		method,
+		url,
+		options: RequestOptions(
+			headers: req_headers.clone(), max_bytes: max_bytes, timeout: 5.seconds()
+		),
 	)
 	void answered.wait()
 	return res
@@ -291,8 +293,8 @@ test "client rejects closed client/network, invalid options, forbidden headers, 
 	for forbidden in ["Host", "Content-Length", "Transfer-Encoding"] {
 		fh := build_headers([[forbidden, "x"]])?
 		err := expect_error(client.request(
-			HttpMethod.Get, "http://127.0.0.1:1/", headers: fh, body: "",
-			max_response_bytes: null, timeout: 1.seconds()
+			HttpMethod.Get, "http://127.0.0.1:1/",
+			options: RequestOptions(headers: fh, timeout: 1.seconds())
 		))?
 		expect_equal(err.kind, "EINVAL")?
 	}
@@ -313,8 +315,8 @@ test "client rejects closed client/network, invalid options, forbidden headers, 
 	net.close()
 
 	closed_err := expect_error(net_client.request(
-		HttpMethod.Get, "http://127.0.0.1:1/", headers: headers(), body: "",
-		max_response_bytes: null, timeout: 1.seconds()
+		HttpMethod.Get, "http://127.0.0.1:1/",
+		options: RequestOptions(timeout: 1.seconds())
 	))?
 	expect_equal(closed_err.kind, "EBADF")?
 

@@ -15,9 +15,8 @@ enum { MS_SPIN_BUSY_LOOPS = 256 };
 static inline void ms_spin_lock(MsSpin *lock) {
   unsigned spins = 0;
   while (atomic_exchange_explicit(&lock->held, true, memory_order_acquire)) {
-    while (atomic_load_explicit(&lock->held, memory_order_relaxed)) {
+    while (atomic_load_explicit(&lock->held, memory_order_relaxed))
       if (++spins >= MS_SPIN_BUSY_LOOPS) ms_sys_yield();
-    }
   }
 }
 

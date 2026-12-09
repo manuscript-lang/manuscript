@@ -13,19 +13,12 @@ enum { MS_ARRAY_MIN_CAPACITY = 16 };
  * amortised constant time. New items are uninitialised. */
 MS_NODISCARD MS_NONNULL static inline bool ms_array_reserve(void **items, size_t *capacity, size_t needed,
                                                             size_t item_size) {
-  if (needed <= *capacity) {
-    return true;
-  }
+  if (needed <= *capacity) return true;
   size_t grown = *capacity < MS_ARRAY_MIN_CAPACITY ? MS_ARRAY_MIN_CAPACITY : *capacity;
-  while (grown < needed) {
-    if (!ms_size_mul(grown, 2, &grown)) {
-      return false;
-    }
-  }
+  while (grown < needed)
+    if (!ms_size_mul(grown, 2, &grown)) return false;
   size_t bytes = 0;
-  if (!ms_size_mul(grown, item_size, &bytes)) {
-    return false;
-  }
+  if (!ms_size_mul(grown, item_size, &bytes)) return false;
   *items = ms_realloc(*items, bytes);
   *capacity = grown;
   return true;

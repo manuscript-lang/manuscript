@@ -137,6 +137,12 @@ MirValue fn_iflet_test(LowerFn *fn, MirValue value) {
   return fn_fail_val(fn, "`if` with a binding tests a nullable or a Result");
 }
 
+/* `null` reads as the absent case of a nullable: it holds nothing, so a borrowed result can yield it beside places. */
+static bool is_null_name(const LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
+  return expr->kind == MS_E_NAME && ref != NULL && ref->kind == MS_REF_CASE &&
+         ms_ty_is(&fn->cx->program->types, ms_facts_type(fn->facts, expr->id), MS_BUILTIN_Nullable);
+}
+
 static bool match_names_places(const LowerFn *fn, const MsExpr *expr) {
   bool yields = false;
   for (uint32_t i = 0; i < expr->u.match.arms.len; i++) {
@@ -144,6 +150,7 @@ static bool match_names_places(const LowerFn *fn, const MsExpr *expr) {
     if (arm->value == NULL) { if (arm->body.len == 0 || arm->body.ptr[arm->body.len - 1]->kind != MS_S_RETURN) return false; continue; }
     const MsExprKind k = (MsExprKind)arm->value->kind;
     const MsRef *ref = (k == MS_E_NAME || k == MS_E_MEMBER) ? ms_facts_ref(fn->facts, arm->value->id) : NULL;
+    if (arm->body.len == 0 && is_null_name(fn, arm->value, ref)) continue;
     const bool builds_value = ref != NULL && (ref->kind == MS_REF_FUNCTION || ref->kind == MS_REF_METHOD || ref->kind == MS_REF_CASE ||
                                               ref->kind == MS_REF_NATIVE || ref->kind == MS_REF_OPERATION);
     if (arm->body.len != 0 || builds_value || (k != MS_E_NAME && k != MS_E_MEMBER && !fn_is_text_literal(arm->value)) || ms_facts_use(fn->facts, arm->value->id) == MS_USE_MOVE) return false;

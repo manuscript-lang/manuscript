@@ -34,6 +34,36 @@ export fn quote_ascii(text String) String {
 	return quote_with(text, true)
 }
 
+// Bytes in the UTF-8 encoding of scalar `c`.
+fn encoded_width(c Int) Int {
+	if c < 128 { return 1 }
+	if c < 2048 { return 2 }
+	if c < 65536 { return 3 }
+
+	return 4
+}
+
+// Whether `c` is written as `\u{..}`: controls, bidi controls, U+2028 and U+2029, and
+// every non-ASCII scalar when `ascii_only`.
+fn needs_hex_escape(c Int, ascii_only Bool) Bool {
+	if c < 32 or (c >= 127 and c <= 159) { return true }
+	if (c >= 8232 and c <= 8238) or (c >= 8294 and c <= 8297) { return true }
+
+	return ascii_only and c > 127
+}
+
+// The escape written for scalar `c`, or null when it is written as is.
+fn quote_escape(c Int, ascii_only Bool) String? {
+	if c == 34 { return "\\\"" }
+	if c == 92 { return "\\\\" }
+	if c == 10 { return "\\n" }
+	if c == 13 { return "\\r" }
+	if c == 9 { return "\\t" }
+	if needs_hex_escape(c, ascii_only) { return "\\u{" + c.to_hex() + "}" }
+
+	return null
+}
+
 fn quote_with(text String, ascii_only Bool) String {
 	var out = "\""
 	var run_start UInt = 0
@@ -42,45 +72,12 @@ fn quote_with(text String, ascii_only Bool) String {
 
 	while i < total {
 		c := text.scalar_at(i)
-		var width UInt = 4
+		width := encoded_width(c)
+		escape := quote_escape(c, ascii_only)
 
-		if c < 128 {
-			width = 1
-		} else if c < 2048 {
-			width = 2
-		} else if c < 65536 {
-			width = 3
-		}
-
-		if c == 34 {
+		if escape != null {
 			if i > run_start { out += text.view(run_start, i) }
-			out += "\\\""
-			run_start = i + width
-		} else if c == 92 {
-			if i > run_start { out += text.view(run_start, i) }
-			out += "\\\\"
-			run_start = i + width
-		} else if c == 10 {
-			if i > run_start { out += text.view(run_start, i) }
-			out += "\\n"
-			run_start = i + width
-		} else if c == 13 {
-			if i > run_start { out += text.view(run_start, i) }
-			out += "\\r"
-			run_start = i + width
-		} else if c == 9 {
-			if i > run_start { out += text.view(run_start, i) }
-			out += "\\t"
-			run_start = i + width
-		} else if (
-			c < 32 or (c >= 127 and c <= 159) or c == 8232 or c == 8233
-			or (c >= 8234 and c <= 8238) or (c >= 8294 and c <= 8297)
-			or (ascii_only and c > 127)
-		) {
-			if i > run_start { out += text.view(run_start, i) }
-			out += "\\u{"
-			out += c.to_hex()
-			out += "}"
+			out += escape
 			run_start = i + width
 		}
 
@@ -90,6 +87,61 @@ fn quote_with(text String, ascii_only Bool) String {
 	if total > run_start { out += text.view(run_start, total) }
 	out += "\""
 	return out
+}
+
+// The scalar a `\x` escape of one character stands for, or -1 when `e` is not one.
+fn simple_escape(e Int) Int {
+	if e == 110 { return 10 }
+	if e == 114 { return 13 }
+	if e == 116 { return 9 }
+	if e == 48 { return 0 }
+	if e == 34 or e == 92 or e == 123 or e == 125 { return e }
+
+	return -1
+}
+
+fn is_hex_digit(c Int) Bool {
+	return (c >= 48 and c <= 57) or (c >= 65 and c <= 70) or (c >= 97 and c <= 102)
+}
+
+// The value of a `\u{hex}` escape and where the text continues after it.
+type UnicodeEscape {
+	value, next Int
+}
+
+// Reads the 1 to 6 hex digits at `from` up to the closing `}` before `end`.
+fn unicode_escape(cs List[Int], from, end Int) UnicodeEscape! {
+	var j = from
+	var hex = List[Int]()
+
+	while j < end and cs[j] != 125 {
+		if hex.length() == 6 or not is_hex_digit(cs[j]) {
+			return error(invalid_input())
+		}
+
+		hex.append(cs[j])
+		j += 1
+	}
+
+	if j >= end or hex.is_empty() { return error(invalid_input()) }
+
+	value := parse_int(from_scalars(hex)?, 16)
+	if value.is_error() { return error(invalid_input()) }
+
+	return ok(UnicodeEscape(value: value.get_or(0), next: j + 1))
+}
+
+// Reads the escape whose backslash is at `at`, before the closing quote at `end`.
+fn read_escape(cs List[Int], at, end Int) UnicodeEscape! {
+	if at + 1 >= end { return error(invalid_input()) }
+
+	simple := simple_escape(cs[at + 1])
+	if simple >= 0 { return ok(UnicodeEscape(value: simple, next: at + 2)) }
+	if cs[at + 1] != 117 or at + 2 >= end or cs[at + 2] != 123 {
+		return error(invalid_input())
+	}
+
+	return unicode_escape(cs, at + 3, end)
 }
 
 /*
@@ -115,59 +167,12 @@ export fn unquote(text String) String! {
 		if c != 92 {
 			out.append(c)
 			i += 1
-		} else if i + 1 >= end {
-			return error(invalid_input())
-		} else {
-			e := cs[i + 1]
-			i += 2
-
-			if e == 110 {
-				out.append(10)
-			} else if e == 114 {
-				out.append(13)
-			} else if e == 116 {
-				out.append(9)
-			} else if e == 48 {
-				out.append(0)
-			} else if e == 34 or e == 92 or e == 123 or e == 125 {
-				out.append(e)
-			} else if e == 117 and i < end and cs[i] == 123 {
-				var j = i + 1
-				var hex = List[Int]()
-
-				while j < end and cs[j] != 125 {
-					digit := cs[j]
-					if (
-						hex.length() == 6
-						or not (
-							(digit >= 48 and digit <= 57)
-							or (digit >= 65 and digit <= 70)
-							or (digit >= 97 and digit <= 102)
-						)
-					) {
-						return error(invalid_input())
-					}
-
-					hex.append(digit)
-					j += 1
-				}
-
-				if j >= end or hex.is_empty() {
-					return error(invalid_input())
-				}
-
-				digits := from_scalars(hex)?
-				value := parse_int(digits, 16)
-				if value.is_error() {
-					return error(invalid_input())
-				}
-
-				out.append(value.get_or(0))
-				i = j + 1
-			} else {
-				return error(invalid_input())
-			}
+			continue
 		}
+
+		escaped := read_escape(cs, i, end)?
+		out.append(escaped.value)
+		i = escaped.next
 	}
 
 	return from_scalars(out)

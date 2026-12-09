@@ -128,9 +128,7 @@ test "a streaming GET route answers HEAD, dropping the body writes" {
 
 	server := serve("127.0.0.1:0", r.handler(), HttpServerOptions())?
 	client := http_client(HttpClientOptions())?
-	var over_socket = client.request(
-		HttpMethod.Head, f"http://{server.address()}/s", headers()
-	)?
+	var over_socket = client.request(HttpMethod.Head, f"http://{server.address()}/s")?
 	expect_equal(over_socket.metadata.status, 200)?
 
 	rest := read_to_end(over_socket.body)?
@@ -280,7 +278,7 @@ test "in-process reads retain the unread body after a bounded chunk" {
 }
 
 fn read_sizes(var exchange HttpExchange, params RouteParams) Void! {
-	limit UInt? := if params.get_or("mode", "") == "default" { null } else { 100000 }
+	limit Int? := if params.get_or("mode", "") == "default" { null } else { 100000 }
 	first := exchange.read(limit)?
 	second := exchange.read(limit)?
 	end := exchange.read(limit)?
@@ -345,17 +343,13 @@ test "the router serves over a socket" {
 	handler := router().handler()
 	server := serve("127.0.0.1:0", handler, HttpServerOptions())?
 	client := http_client(HttpClientOptions())?
-	var response = client.request(
-		HttpMethod.Get, f"http://{server.address()}/users/9", headers()
-	)?
+	var response = client.request(HttpMethod.Get, f"http://{server.address()}/users/9")?
 	expect_equal(response.metadata.status, 200)?
 
 	body := read_to_end(response.body)?
 	expect_equal(body.decode_utf8() or "", "9|-")?
 
-	missing := client.request(
-		HttpMethod.Delete, f"http://{server.address()}/users", headers()
-	)?
+	missing := client.request(HttpMethod.Delete, f"http://{server.address()}/users")?
 	expect_equal(missing.metadata.status, 405)?
 }
 

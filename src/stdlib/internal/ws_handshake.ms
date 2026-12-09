@@ -1,5 +1,8 @@
 // ms: allow_effect ffi
 
+// The WebSocket opening handshake: checking an upgrade request, building the client's
+// request, and parsing and checking the server's response.
+
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	CInt, CSize, Ptr from "@std/c.ms",
@@ -9,11 +12,9 @@ import (
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 	to_cint from "@std/internal/c_int.ms",
 	sha1_digest from "@std/internal/crypto.ms",
-	h1_format_date, h1_status_text from "@std/internal/http_h1.ms",
+	h1_format_date, h1_status_text from "@std/internal/http_h1_resp.ms",
 	header_canonical_name,
 	header_eq_ci,
-	header_eq_ci_range,
-	header_token_byte,
 	header_valid_name,
 	header_valid_text from "@std/internal/http_headers.ms",
 	CURLUPART_HOST,
@@ -24,6 +25,15 @@ import (
 	http_url_host,
 	http_url_parse,
 	http_url_part from "@std/internal/http_url.ms",
+	DeflateOffer,
+	find_deflate,
+	in_string_list,
+	origin_allowed,
+	select_subprotocol,
+	starts_with_ci,
+	token_list_contains,
+	trim_ows,
+	valid_challenge_key from "@std/internal/ws_tokens.ms",
 )
 
 WS_GUID := "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -37,36 +47,6 @@ extern fn free(ptr Ptr[Void]) Void
 
 extern fn ms_serve_realtime_seconds() Int
 
-fn starts_with_ci(s, prefix Bytes) Bool {
-	n UInt := prefix.length()
-	if s.length() < n { return false }
-
-	return header_eq_ci_range(s, 0, n, prefix)
-}
-
-fn is_authority_byte(b Int) Bool {
-	if (b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) {
-		return true
-	}
-	return (
-		b == 33 or (b >= 36 and b <= 46) or b == 58 or b == 59 or b == 61 or b == 91
-		or b == 93 or b == 95 or b == 126
-	)
-}
-
-fn valid_authority(value Bytes) Bool {
-	var i UInt = 0
-	n UInt := value.length()
-
-	while i < n {
-		if not is_authority_byte(value.get(i).to_int()) { return false }
-
-		i += 1
-	}
-
-	return true
-}
-
 fn ws_accept_key(challenge Bytes) String {
 	var joined = BytesBuilder()
 	joined.append_bytes(challenge)
@@ -76,269 +56,23 @@ fn ws_accept_key(challenge Bytes) String {
 	return base64_encode(digest, url_safe: false, padded: true)
 }
 
+fn key_error() Error {
+	return Error("no random bytes for the handshake key", kind: "EIO")
+}
+
 export fn ws_generate_key() String! {
 	buf := malloc(16)
-	if buf == null {
-		return error(Error("no random bytes for the handshake key", kind: "EIO"))
-	}
+	if buf == null { return error(key_error()) }
 
 	if RAND_bytes(buf, to_cint(16)) != to_cint(1) {
 		free(buf)
-		return error(Error("no random bytes for the handshake key", kind: "EIO"))
+		return error(key_error())
 	}
 
 	u8 Ptr[UInt8] := buf
 	raw := msrt_bytes_from_ptr(u8.as_const(), 16)
 	free(buf)
 	return ok(base64_encode(raw, url_safe: false, padded: true))
-}
-
-fn valid_challenge_key(text Bytes) Bool {
-	if text.length() != 24 or text.get(
-		22
-	).to_int() != 61 or text.get(23).to_int() != 61 {
-		return false
-	}
-
-	var i UInt = 0
-
-	while i < 22 {
-		b := text.get(i).to_int()
-		digit := (
-			(b >= 65 and b <= 90) or (b >= 97 and b <= 122) or (b >= 48 and b <= 57)
-			or b == 43 or b == 47
-		)
-		if not digit { return false }
-
-		i += 1
-	}
-
-	return true
-}
-
-fn skip_space_at(s Bytes, start UInt) UInt {
-	var i UInt = start
-	n UInt := s.length()
-	while i < n and (s.get(i).to_int() == 32 or s.get(i).to_int() == 9) {
-		i += 1
-	}
-	return i
-}
-
-fn next_token_end(s Bytes, start UInt) UInt {
-	var i UInt = start
-	n UInt := s.length()
-	while i < n and header_token_byte(s.get(i).to_int()) {
-		i += 1
-	}
-	return i
-}
-
-fn skip_token_or_quoted(s Bytes, start UInt) UInt {
-	n UInt := s.length()
-	if start >= n or s.get(start).to_int() != 34 { return next_token_end(s, start) }
-
-	var escape = false
-	var i UInt = start + 1
-
-	while i < n {
-		b := s.get(i).to_int()
-
-		if escape {
-			escape = false
-		} else if b == 92 {
-			escape = true
-		} else if b == 34 {
-			return i + 1
-		}
-
-		i += 1
-	}
-
-	return n
-}
-
-fn line_has_token(line, value Bytes) Bool {
-	n UInt := line.length()
-	var pos UInt = 0
-
-	while true {
-		tstart UInt := skip_space_at(line, pos)
-		tend UInt := next_token_end(line, tstart)
-		pos = skip_space_at(line, tend)
-		if tend == tstart or (pos < n and line.get(pos).to_int() != 44) {
-			return false
-		}
-		if header_eq_ci_range(line, tstart, tend - tstart, value) { return true }
-		if pos >= n { return false }
-
-		pos += 1
-	}
-}
-
-fn token_list_contains(fields HttpHeaders, name, value String) Bool {
-	lines := fields.get_all_bytes(name)
-	if lines == null { return false }
-
-	needle := value.view_bytes()
-	for line in lines {
-		if line_has_token(line, needle) { return true }
-	}
-	return false
-}
-
-type DeflateOffer {
-	found, server_no_context_takeover, client_no_context_takeover Bool
-}
-
-fn find_deflate_in_line(line Bytes, offer DeflateOffer) DeflateOffer {
-	var out = offer
-	n UInt := line.length()
-	var pos UInt = 0
-
-	while true {
-		nstart UInt := skip_space_at(line, pos)
-		nend UInt := next_token_end(line, nstart)
-		if nend == nstart { return out }
-
-		pos = skip_space_at(line, nend)
-
-		var srv = false
-		var cli = false
-
-		while pos < n and line.get(pos).to_int() == 59 {
-			kstart UInt := skip_space_at(line, pos + 1)
-			kend UInt := next_token_end(line, kstart)
-			if kend == kstart { return out }
-
-			var after UInt = skip_space_at(line, kend)
-
-			if after < n and line.get(after).to_int() == 61 {
-				vstart := skip_space_at(line, after + 1)
-				vend := skip_token_or_quoted(line, vstart)
-				after = skip_space_at(line, vend)
-			}
-
-			if (
-				after < n and line.get(after).to_int() != 44
-				and line.get(after).to_int() != 59
-			) {
-				return out
-			}
-
-			key := line.view(kstart, kend)
-			if key == "server_no_context_takeover".view_bytes() { srv = true }
-			if key == "client_no_context_takeover".view_bytes() { cli = true }
-			pos = after
-		}
-
-		if pos < n and line.get(pos).to_int() != 44 { return out }
-
-		if (
-			not out.found
-			and line.view(nstart, nend) == "permessage-deflate".view_bytes()
-		) {
-			out = DeflateOffer(
-				found: true, server_no_context_takeover: srv,
-				client_no_context_takeover: cli
-			)
-		}
-		if pos >= n { return out }
-
-		pos += 1
-	}
-}
-
-fn find_deflate(fields HttpHeaders) DeflateOffer {
-	var offer = DeflateOffer(
-		found: false, server_no_context_takeover: false,
-		client_no_context_takeover: false
-	)
-	lines := fields.get_all_bytes("Sec-WebSocket-Extensions")
-	if lines == null { return offer }
-
-	for line in lines {
-		offer = find_deflate_in_line(line, offer)
-	}
-	return offer
-}
-
-fn trim_ows(s Bytes) Bytes {
-	n UInt := s.length()
-	start UInt := skip_space_at(s, 0)
-	var stop UInt = n
-	while (
-		stop > start
-		and (s.get(stop - 1).to_int() == 32 or s.get(stop - 1).to_int() == 9)
-	) {
-		stop -= 1
-	}
-	if stop <= start { return Bytes([]) }
-
-	return s.view(start, stop).clone()
-}
-
-fn select_subprotocol(fields HttpHeaders, offered List[String]) String {
-	lines := fields.get_all_bytes("Sec-WebSocket-Protocol")
-	if lines == null or lines.is_empty() { return "" }
-
-	line := trim_ows(lines[0])
-	n UInt := line.length()
-	if n == 0 { return "" }
-
-	for proto in offered {
-		pbytes := proto.view_bytes()
-		var start UInt = 0
-		var j UInt = 0
-
-		while j <= n {
-			if j == n or line.get(j).to_int() == 44 {
-				part := trim_ows(line.view(start, j).clone())
-				if part == pbytes { return proto.clone() }
-
-				start = j + 1
-			}
-
-			j += 1
-		}
-	}
-
-	return ""
-}
-
-fn in_string_list(list List[String], value String) Bool {
-	for item in list {
-		if item == value { return true }
-	}
-	return false
-}
-
-fn origin_allowed(
-	fields HttpHeaders, host String, tls Bool, allowed List[String]
-) Bool {
-	origins := fields.get_all_bytes("Origin")
-	if origins == null or origins.is_empty() { return true }
-
-	origin := origins[0]
-	if origin.is_empty() { return true }
-
-	sep := origin.index_of("://".to_bytes())
-	if sep == null { return false }
-
-	scheme := origin.view(0, sep)
-	if (not header_eq_ci(scheme, "http") and not header_eq_ci(scheme, "https")) {
-		return false
-	}
-
-	authority := origin.view(sep + 3, origin.length())
-	if authority.is_empty() or not valid_authority(authority) { return false }
-
-	origin_str := origin.decode_utf8() or ""
-	if in_string_list(allowed, origin_str) { return true }
-	if not allowed.is_empty() { return false }
-
-	expected_scheme := if tls { "https" } else { "http" }
-	return (header_eq_ci(scheme, expected_scheme) and header_eq_ci(authority, host))
 }
 
 export type WsAcceptOutcome {
@@ -356,11 +90,15 @@ fn reject_outcome(status Int, message String) WsAcceptOutcome {
 	)
 }
 
-export fn ws_accept_request(
-	method, host String, tls, http11 Bool, fields HttpHeaders, allowed_origins,
-	subprotocols List[String]
-) WsAcceptOutcome {
-	if not http11 {
+// What the server knows about the upgrade request besides its headers.
+export type WsRequestFacts {
+	method, host String
+	tls, http11 Bool
+}
+
+// The rejection a request's upgrade headers and method earn, or null.
+fn upgrade_problem(facts WsRequestFacts, fields HttpHeaders) WsAcceptOutcome? {
+	if not facts.http11 {
 		return reject_outcome(400, "websocket: upgrade needs HTTP/1.1")
 	}
 	if not token_list_contains(fields, "Connection", "upgrade") {
@@ -373,19 +111,36 @@ export fn ws_accept_request(
 			400, "websocket: 'Upgrade' header lacks the 'websocket' token"
 		)
 	}
-	if method != "GET" {
+	if facts.method != "GET" {
 		return reject_outcome(405, "websocket: upgrade method is not GET")
 	}
+	if token_list_contains(fields, "Sec-WebSocket-Version", "13") { return null }
 
-	if not token_list_contains(fields, "Sec-WebSocket-Version", "13") {
-		has := fields.contains("Sec-WebSocket-Version")
-		return reject_outcome(
-			if has { 426 } else { 400 },
-			"websocket: 'Sec-WebSocket-Version' header must include 13"
-		)
+	return reject_outcome(
+		if fields.contains("Sec-WebSocket-Version") { 426 } else { 400 },
+		"websocket: 'Sec-WebSocket-Version' header must include 13"
+	)
+}
+
+fn switching_response(accept, chosen String) Bytes {
+	var resp = BytesBuilder()
+	resp.append_bytes(
+		"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n".view_bytes()
+	)
+	resp.append_bytes(f"Sec-WebSocket-Accept: {accept}\r\n".view_bytes())
+	if not chosen.is_empty() {
+		resp.append_bytes(f"Sec-WebSocket-Protocol: {chosen}\r\n".view_bytes())
 	}
+	resp.append_bytes("\r\n".view_bytes())
+	return resp.build()
+}
 
-	if not origin_allowed(fields, host, tls, allowed_origins) {
+export fn ws_accept_request(
+	facts WsRequestFacts, fields HttpHeaders, allowed_origins, subprotocols List[String]
+) WsAcceptOutcome {
+	problem := upgrade_problem(facts, fields)
+	if problem != null { return problem }
+	if not origin_allowed(fields, facts.host, facts.tls, allowed_origins) {
 		return reject_outcome(403, "websocket: request origin not allowed")
 	}
 
@@ -399,18 +154,9 @@ export fn ws_accept_request(
 
 	chosen := select_subprotocol(fields, subprotocols)
 	accept := ws_accept_key(keys[0])
-	var resp = BytesBuilder()
-	resp.append_bytes(
-		"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n".view_bytes()
-	)
-	resp.append_bytes(f"Sec-WebSocket-Accept: {accept}\r\n".view_bytes())
-	if not chosen.is_empty() {
-		resp.append_bytes(f"Sec-WebSocket-Protocol: {chosen}\r\n".view_bytes())
-	}
-	resp.append_bytes("\r\n".view_bytes())
 	return WsAcceptOutcome(
-		ok: true, status: 101, message: "", subprotocol: chosen, compress: false,
-		response: resp.build()
+		ok: true, status: 101, message: "", subprotocol: chosen.clone(),
+		compress: false, response: switching_response(accept, chosen)
 	)
 }
 
@@ -456,23 +202,31 @@ export fn ws_parse_url(url String) ParsedWsUrl? {
 	)
 }
 
+// Whether a caller-set header may be sent: not one the handshake owns.
+fn settable_header(nb Bytes) Bool {
+	if not header_valid_name(nb) { return false }
+	if starts_with_ci(nb, "sec-websocket-".view_bytes()) { return false }
+
+	return not (
+		header_eq_ci(nb, "upgrade") or header_eq_ci(nb, "connection")
+		or header_eq_ci(nb, "host")
+	)
+}
+
+fn values_valid(fields HttpHeaders, name String) Bool {
+	vals := fields.get_all_bytes(name)
+	if vals == null { return true }
+
+	for val in vals {
+		if not header_valid_text(val) { return false }
+	}
+	return true
+}
+
 export fn ws_handshake_headers_valid(fields HttpHeaders) Bool {
 	for name in fields.names() {
-		nb := name.view_bytes()
-		if (
-			not header_valid_name(nb) or header_eq_ci(nb, "upgrade")
-			or header_eq_ci(nb, "connection") or header_eq_ci(nb, "host")
-			or starts_with_ci(nb, "sec-websocket-".view_bytes())
-		) {
-			return false
-		}
-
-		vals := fields.get_all_bytes(name)
-		if vals != null {
-			for val in vals {
-				if not header_valid_text(val) { return false }
-			}
-		}
+		if not settable_header(name.view_bytes()) { return false }
+		if not values_valid(fields, name) { return false }
 	}
 
 	return true
@@ -511,10 +265,10 @@ fn join_subprotocols(subprotocols List[String]) Bytes {
 	return out.build()
 }
 
-export fn ws_build_client_request(
-	target, host, key String, subprotocols List[String], fields HttpHeaders,
-	compression Bool
-) Bytes {
+// The fields every client handshake sends.
+fn handshake_fields(
+	key String, subprotocols List[String], compression Bool
+) List[SendField] {
 	var pairs List[SendField] = [
 		SendField(name: "Connection", value: "Upgrade".to_bytes()),
 		SendField(name: "Sec-WebSocket-Key", value: key.to_bytes()),
@@ -531,32 +285,36 @@ export fn ws_build_client_request(
 			name: "Sec-WebSocket-Extensions", value: WS_DEFLATE_RESPONSE.to_bytes()
 		))
 	}
+	return pairs
+}
 
-	var agent = "ms-http".to_bytes()
+// Adds the caller's values for the header `name`; returns the user agent they set, or
+// `agent` when they did not.
+fn add_caller_values(
+	var pairs List[SendField], fields HttpHeaders, name String, agent Bytes
+) Bytes {
+	vals := fields.get_all_bytes(name)
+	if vals == null { return agent.clone() }
 
-	for name in fields.names() {
-		nb := name.view_bytes()
-		vals := fields.get_all_bytes(name)
+	nb := name.view_bytes()
+	var out = agent.clone()
 
-		if vals != null {
-			for val in vals {
-				cleaned := clean_header_value(val)
+	for val in vals {
+		cleaned := clean_header_value(val)
 
-				if header_eq_ci(nb, "user-agent") {
-					agent = cleaned
-				} else {
-					pairs.append(
-						SendField(
-							name: header_canonical_name(nb), value: cleaned
-						)
-					)
-				}
-			}
+		if header_eq_ci(nb, "user-agent") {
+			out = cleaned
+		} else {
+			pairs.append(SendField(name: header_canonical_name(nb), value: cleaned))
 		}
 	}
 
-	// Insertion sort pairs by name bytewise (stable).
-	var i UInt = 1
+	return out
+}
+
+// Sorts the fields by name, bytewise and stable.
+fn sort_fields(var pairs List[SendField]) Void {
+	var i = 1
 
 	while i < pairs.length() {
 		moved := pairs[i].clone()
@@ -570,10 +328,22 @@ export fn ws_build_client_request(
 		pairs[at] = moved
 		i += 1
 	}
+}
+
+export fn ws_build_client_request(
+	url ParsedWsUrl, key String, subprotocols List[String], fields HttpHeaders,
+	compression Bool
+) Bytes {
+	var pairs = handshake_fields(key, subprotocols, compression)
+	var agent = "ms-http".to_bytes()
+	for name in fields.names() {
+		agent = add_caller_values(pairs, fields, name, agent)
+	}
+	sort_fields(pairs)
 
 	var head = BytesBuilder()
 	head.append_bytes(
-		f"GET {target} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: ".view_bytes()
+		f"GET {url.target} HTTP/1.1\r\nHost: {url.authority}\r\nUser-Agent: ".view_bytes()
 	)
 	head.append_bytes(agent)
 	head.append_bytes("\r\n".view_bytes())
@@ -595,9 +365,13 @@ export type ParsedHead {
 	used UInt
 }
 
-fn find_crlf(buf Bytes, start UInt) UInt? {
-	n UInt := buf.length()
-	var i UInt = start
+fn bad_head() ParsedHead {
+	return ParsedHead(kind: 2, status: 0, fields: headers(), used: 0)
+}
+
+fn find_crlf(buf Bytes, start Int) Int? {
+	n := buf.length()
+	var i = start
 
 	while i + 1 < n {
 		if buf.get(i).to_int() == 13 and buf.get(i + 1).to_int() == 10 { return i }
@@ -632,19 +406,38 @@ fn parse_status_line(line Bytes) Int? {
 	return value
 }
 
-export fn ws_parse_response_head(buf Bytes, limit UInt) ParsedHead {
+// Adds one header line to `parsed`; false when the line is malformed.
+fn parse_header_line(line Bytes, var parsed HttpHeaders) Bool {
+	first_b := line.get(0).to_int()
+	if first_b == 32 or first_b == 9 { return false }
+
+	colon := line.index_of_byte(58)
+	if colon == null { return false }
+
+	name_bytes := line.view(0, colon)
+	if not header_valid_name(name_bytes) { return false }
+
+	val_bytes := trim_ows(line.view(colon + 1, line.length()).clone())
+	if not header_valid_text(val_bytes) { return false }
+
+	name_str := name_bytes.decode_utf8() or ""
+	return not parsed.append_bytes(name_str, val_bytes).is_error()
+}
+
+// The state of a head that has not ended yet: kind 2 once it exceeds `limit`.
+fn unfinished_head(buf Bytes, limit Int) ParsedHead {
+	return ParsedHead(
+		kind: if buf.length() > limit { 2 } else { 0 }, status: 0, fields: headers(),
+		used: 0
+	)
+}
+
+export fn ws_parse_response_head(buf Bytes, limit Int) ParsedHead {
 	first_crlf := find_crlf(buf, 0)
-	if first_crlf == null {
-		return ParsedHead(
-			kind: if buf.length() > limit { 2 } else { 0 }, status: 0,
-			fields: headers(), used: 0
-		)
-	}
+	if first_crlf == null { return unfinished_head(buf, limit) }
 
 	status := parse_status_line(buf.view(0, first_crlf))
-	if status == null {
-		return ParsedHead(kind: 2, status: 0, fields: headers(), used: 0)
-	}
+	if status == null { return bad_head() }
 
 	var parsed = headers()
 	var pos UInt = first_crlf + 2
@@ -658,37 +451,10 @@ export fn ws_parse_response_head(buf Bytes, limit UInt) ParsedHead {
 
 		line := buf.view(pos, crlf)
 		pos = crlf + 2
-
-		first_b := line.get(0).to_int()
-		if first_b == 32 or first_b == 9 {
-			return ParsedHead(kind: 2, status: 0, fields: headers(), used: 0)
-		}
-
-		colon := line.index_of_byte(58)
-		if colon == null {
-			return ParsedHead(kind: 2, status: 0, fields: headers(), used: 0)
-		}
-
-		name_bytes := line.view(0, colon)
-		if not header_valid_name(name_bytes) {
-			return ParsedHead(kind: 2, status: 0, fields: headers(), used: 0)
-		}
-
-		val_bytes := trim_ows(line.view(colon + 1, line.length()).clone())
-		if not header_valid_text(val_bytes) {
-			return ParsedHead(kind: 2, status: 0, fields: headers(), used: 0)
-		}
-
-		name_str := name_bytes.decode_utf8() or ""
-		if parsed.append_bytes(name_str, val_bytes).is_error() {
-			return ParsedHead(kind: 2, status: 0, fields: headers(), used: 0)
-		}
+		if not parse_header_line(line, parsed) { return bad_head() }
 	}
 
-	return ParsedHead(
-		kind: if buf.length() > limit { 2 } else { 0 }, status: 0, fields: headers(),
-		used: 0
-	)
+	return unfinished_head(buf, limit)
 }
 
 export type WsCheckOutcome {
@@ -697,47 +463,42 @@ export type WsCheckOutcome {
 	compress Bool
 }
 
+fn check_failure(code Int, message String) WsCheckOutcome {
+	return WsCheckOutcome(
+		code: code, subprotocol: "", message: message.clone(), compress: false
+	)
+}
+
+// The first value of the header `name`, or empty.
+fn first_value(fields HttpHeaders, name String) Bytes {
+	vals := fields.get_all_bytes(name)
+	if vals == null or vals.is_empty() { return Bytes([]) }
+
+	return vals[0].clone()
+}
+
+// A deflate offer must be absent or fix both context takeovers.
+fn offer_acceptable(offer DeflateOffer) Bool {
+	if not offer.found { return true }
+	return offer.server_no_context_takeover and offer.client_no_context_takeover
+}
+
 export fn ws_check_response(
 	status Int, fields HttpHeaders, key String, offered List[String]
 ) WsCheckOutcome {
-	accept_vals := fields.get_all_bytes("Sec-WebSocket-Accept")
-	var accept = Bytes([])
-	if accept_vals != null {
-		if not accept_vals.is_empty() {
-			accept = accept_vals[0].clone()
-		}
-	}
-
-	proto_vals := fields.get_all_bytes("Sec-WebSocket-Protocol")
-	var protocol = ""
-	if proto_vals != null {
-		if not proto_vals.is_empty() {
-			protocol = proto_vals[0].decode_utf8() or ""
-		}
-	}
-
+	accept := first_value(fields, "Sec-WebSocket-Accept")
+	protocol := first_value(fields, "Sec-WebSocket-Protocol").decode_utf8() or ""
 	expected := ws_accept_key(key.view_bytes()).to_bytes()
 	good := (
 		status == 101 and token_list_contains(fields, "Upgrade", "websocket")
 		and token_list_contains(fields, "Connection", "upgrade") and accept == expected
 		and (protocol.is_empty() or in_string_list(offered, protocol))
 	)
-	if not good {
-		return WsCheckOutcome(
-			code: 1, subprotocol: "", message: "websocket: bad handshake",
-			compress: false
-		)
-	}
+	if not good { return check_failure(1, "websocket: bad handshake") }
 
 	offer := find_deflate(fields)
-	if (
-		offer.found
-		and not (offer.server_no_context_takeover and offer.client_no_context_takeover)
-	) {
-		return WsCheckOutcome(
-			code: 2, subprotocol: "",
-			message: "websocket: invalid compression negotiation", compress: false
-		)
+	if not offer_acceptable(offer) {
+		return check_failure(2, "websocket: invalid compression negotiation")
 	}
 
 	return WsCheckOutcome(

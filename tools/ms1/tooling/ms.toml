@@ -12,3 +12,13 @@ effects = ["std.env.read", "std.fs.read"]
 
 [effects]
 "@project" = ["std.env.read", "std.fs.read"]
+
+# ms1 is an experimental side project; the size and complexity limits stay off here (decision 2026-12-08).
+[lint.rules]
+MSL137 = "off"
+MSL138 = "off"
+MSL139 = "off"
+MSL140 = "off"
+MSL141 = "off"
+MSL142 = "off"
+MSL154 = "off"

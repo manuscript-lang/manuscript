@@ -348,14 +348,14 @@ static void append_same_print_detail(const Body *body, MsStrBuild *out, MsTy act
                    ms_ty_row(&p->types, first)->name, mod_a, mod_b);
 }
 
-void body_check_assignable(Body *body, const MsExpr *expr, MsTy actual, MsTy expected, MsSpan context) {
+void body_check_assignable(Body *body, const MsExpr *expr, MsTy actual, MsTy expected, Context context) {
   if (body->quiet || expected == MS_TY_NONE || actual == MS_TY_NONE || assignable(body, actual, expected)) return;
   const bool is_null = body_is_none_type(body, actual);
   if (is_null && ms_ty_kind(&body->program->types, expected) == MS_TY_CONTRACT) { body_report_uninferred_none(body, expr->pos); return; }
   MsStrBuild text = ms_strbuild_new();
   if (is_null) ms_check_appendf(body->program, &text, "expected %T, found null", expected);
   else ms_check_appendf(body->program, &text, "expected %T, found %T", expected, actual);
-  if (context.len != 0) ms_check_appendf(body->program, &text, " (in %S)", context);
+  body_context_append(body, context, &text);
   if (is_null) {
     ms_check_appendf(body->program, &text, "; null is absent, so it fits only a nullable position: declare the target %T? or give a value", expected);
   } else {
@@ -366,7 +366,7 @@ void body_check_assignable(Body *body, const MsExpr *expr, MsTy actual, MsTy exp
   if (!is_null) attach_fix(body, expr, actual, expected);
 }
 
-MsTy body_expect(Body *body, const MsExpr *expr, MsTy expected, MsSpan context) {
+MsTy body_expect(Body *body, const MsExpr *expr, MsTy expected, Context context) {
   const MsTy actual = body_expr(body, expr, expected);
   const MsTyTable *types = &body->program->types;
   const bool closed = expr->kind == MS_E_LAMBDA && expected != MS_TY_NONE && actual != MS_TY_NONE &&

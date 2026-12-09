@@ -17,7 +17,7 @@ typedef struct WatchRow {
 } WatchRow;
 typedef struct MsFsWatcher {
   MsObj header;
-  uint64_t token;
+  _Atomic(uint64_t) token;
   uv_mutex_t lock;
   WatchEvent *queue;
   size_t head, count, capacity;
@@ -30,22 +30,12 @@ typedef struct MsFsWatcher {
   bool recursive, closed, ended, lock_ready, ignore_overflow, rescan_overflow, loop_ready, stop_ready, rescan_ready,
       thread_started, ready;
 } MsFsWatcher;
-static void watcher_wake(MsFsWatcher *w) {
-  if (w->lock_ready) {
-    uv_mutex_lock(&w->lock);
-    if (w->token != 0) ms_token_post_remote(w->token, 1);
-    uv_mutex_unlock(&w->lock);
-  }
-}
-static bool watcher_wait(MsFsWatcher *w, uint64_t tok, int64_t to, uint32_t *res) {
-  uint64_t v = 0;
-  *res = 0;
-  (void)ms_token_park(tok, to, &v, res);
-  uv_mutex_lock(&w->lock);
-  w->token = 0;
-  uv_mutex_unlock(&w->lock);
-  (void)ms_token_free(tok);
-  return (*res & MS_WAIT_CANCELLED) == 0;
+static void watcher_wake(MsFsWatcher *w) { ms_wake_slot_wake(&w->token); }
+/* Parks on the armed `tok` up to `to`; false when cancelled. */
+static bool watcher_wait(MsFsWatcher *w, uint64_t tok, int64_t to) {
+  const uint32_t res = ms_token_park(tok, to);
+  ms_wake_slot_disarm(&w->token, tok);
+  return (res & MS_WAIT_CANCELLED) == 0;
 }
 static void set_terminal(MsFsWatcher *w, uint8_t st, const char *txt) {
   uv_mutex_lock(&w->lock);
@@ -333,10 +323,9 @@ static void native_wait_ready(MsFsWatcher *w, MsSpan root) {
     (void)uv_fs_close(NULL, &req, (uv_file)fd, NULL);
     uv_fs_req_cleanup(&req);
     uv_mutex_lock(&w->lock);
-    const uint64_t tok = w->ready ? 0 : (w->token = ms_token_new(MS_TOKEN_REMOTE));
+    const uint64_t tok = w->ready ? 0 : ms_wake_slot_arm(&w->token);
     uv_mutex_unlock(&w->lock);
-    uint32_t res = 0;
-    if (tok == 0 || !watcher_wait(w, tok, READY_SLICE_NS, &res)) break;
+    if (tok == 0 || !watcher_wait(w, tok, READY_SLICE_NS)) break;
   }
   uv_fs_t req;
   (void)uv_fs_unlink(NULL, &req, text.ptr, NULL);
@@ -442,19 +431,15 @@ uint8_t msstd_fs_watch_next(MsObj *handle, MsList *out, MsString *err) {
       *err = ms_string_empty();
       return MS_STATUS_NONE;
     }
-    const uint64_t tok = (w->token = ms_token_new(MS_TOKEN_REMOTE));
+    const uint64_t tok = ms_wake_slot_arm(&w->token);
     uv_mutex_unlock(&w->lock);
     if (ms_fail_poll_cancel(&fail) || ms_task_read_limit_passed()) {
       const bool lim = ms_task_read_limit_passed() && !ms_fail_failed(&fail);
-      uv_mutex_lock(&w->lock);
-      w->token = 0;
-      uv_mutex_unlock(&w->lock);
-      (void)ms_token_free(tok);
+      ms_wake_slot_disarm(&w->token, tok);
       if (lim) ms_fail_status(&fail, MS_STATUS_TIMED_OUT);
       return ms_fail_finish(&fail, err);
     }
-    uint32_t res = 0;
-    if (!watcher_wait(w, tok, -1, &res)) {
+    if (!watcher_wait(w, tok, -1)) {
       ms_fail_text(&fail, "cancelled");
       return ms_fail_finish(&fail, err);
     }

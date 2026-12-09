@@ -3,8 +3,7 @@
 
 import Bytes from "@std/bytes.ms"
 
-fn ucd_top() String {
-	return """
+UCD_TOP := """
         000102030405060708090:0;0<0=0>0?101112131415161718191:1:1:1:1:1:
         1:1:1:1:1:1:1;1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:
         1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1<1=1>1?1:1:1:1:1:1:1:1:1:1:
@@ -74,10 +73,7 @@ fn ucd_top() String {
         2222222222222222222222222222222222222222222222222222222222222222
         2222222222222222222222222222222222222222222222222222222222222222
         """
-}
-
-fn ucd_mid() String {
-	return """
+UCD_MID := """
         00000100200300400500600700800900:00;00<00=00>00?01001001001101201001001301401501601701801901001:
         01001001001;01<00>00>00>00>01=00>01>01?02002102202302302302302402302502602702802900>02:02;01002<
         00<00<00<00>00>00>01001002=01001001002>01001001001001001002?00<03000>00>031032023033034035036037
@@ -184,10 +180,7 @@ fn ucd_mid() String {
         0:?0:?0:?0:?0:?0:?0:?1:31:41:41:41:41:41:41:41:41:41:41:41:41:41:41:41:41:41:41:41:41:41:41:41:4
         001001001001001001001001001001001001001001001001023023023023023023023023023023023023023023023001
         """
-}
-
-fn ucd_leaf() String {
-	return """
+UCD_LEAF := """
         #########$$$$$##################%&&'(&&&&&'(&&&&))))))))))&&(((&
         &**************************&&&(&(++++++++++++++++++++++++++&(&(,
         ,,,,,%,,,,,,,,,,,,,,,,,,,,,,,,,,%&(((((&(-+&(#-(((..(+&&(.+&...&
@@ -393,15 +386,11 @@ fn ucd_leaf() String {
         <<<<<<<<<<<MLLL<CCCCCCCCCMMLLLLL(((,((((((((((((..........(,,,,,
         6IIIIIIIIIIIIIIIIIIIIIIIIIIIII,,66666666666IIIII################
         """
-}
-
-fn ucd_palette() String {
-	return """
+UCD_PALETTE := """
         00000080088008010901080209100848082808000;02081008080004002<000<
         080<00080804100808180;010;280858083813021001084:0;4:082:0?021002
         1702108010181301101000011000104810280:00120011020000000000000000
         """
-}
 
 // A table digit: the byte's offset from `0`.
 fn table_digit(table Bytes, at UInt) UInt {
@@ -411,21 +400,20 @@ fn table_digit(table Bytes, at UInt) UInt {
 fn unicode_props(scalar Int) UInt {
 	if scalar < 0 or scalar > 0x10FFFF { return 0 }
 
-	code := scalar.to_uint64() or 0
-	top := ucd_top().view_bytes()
-	t := code / 512
+	top := UCD_TOP.view_bytes()
+	t := scalar / 512
 	tp := (t / 32) * 65 + (t % 32) * 2
-	ti := table_digit(top, tp) * 16 + table_digit(top, tp + 1)
-	mid := ucd_mid().view_bytes()
-	mo := (code / 16) % 32
+	ti := (top.get(tp).to_int() - 48) * 16 + (top.get(tp + 1).to_int() - 48)
+	mid := UCD_MID.view_bytes()
+	mo := (scalar / 16) % 32
 	mp := ti * 97 + mo * 3
 	mi := (
 		table_digit(mid, mp) * 256 + table_digit(mid, mp + 1) * 16
 		+ table_digit(mid, mp + 2)
 	)
-	leaf := ucd_leaf().view_bytes()
-	li := leaf.get((mi / 4) * 65 + (mi % 4) * 16 + (code % 16)).to_uint64() - 35
-	pal := ucd_palette().view_bytes()
+	leaf := UCD_LEAF.view_bytes()
+	li := leaf.get((mi / 4) * 65 + (mi % 4) * 16 + (scalar % 16)).to_int() - 35
+	pal := UCD_PALETTE.view_bytes()
 	pp := (li / 16) * 65 + (li % 16) * 4
 	return (
 		table_digit(pal, pp) * 4096 + table_digit(pal, pp + 1) * 256
@@ -490,137 +478,186 @@ export fn unicode_in_category(scalar Int, category String) Bool {
 	return false
 }
 
-// Display width of text (ambiguous characters narrow); controls, U+2028 and U+2029 are
-// EBADMSG.
-export fn unicode_display_width(text String) UInt! {
-	bytes := text.view_bytes()
-	n := bytes.length()
-	var at UInt = 0
+// One decoded UTF-8 scalar and the bytes it took; invalid bytes decode as U+FFFD, one
+// at a time.
+type Decoded {
+	rune, step Int
+}
 
-	while at < n {
+// The byte at `at` when it is inside `bytes` and within `lo` through `hi`, else -1.
+fn utf8_byte(bytes Bytes, at, lo, hi Int) Int {
+	if at >= bytes.length() { return -1 }
+
+	b := bytes.get(at).to_int()
+	if b < lo or b > hi { return -1 }
+
+	return b
+}
+
+fn invalid_scalar() Decoded {
+	return Decoded(rune: 0xFFFD, step: 1)
+}
+
+fn decode_two(bytes Bytes, at, b0 Int) Decoded {
+	b1 := utf8_byte(bytes, at + 1, 0x80, 0xBF)
+	if b1 < 0 { return invalid_scalar() }
+
+	return Decoded(rune: (b0 - 0xC0) * 64 + (b1 - 0x80), step: 2)
+}
+
+fn decode_three(bytes Bytes, at, b0 Int) Decoded {
+	lo := if b0 == 0xE0 { 0xA0 } else { 0x80 }
+	hi := if b0 == 0xED { 0x9F } else { 0xBF }
+	b1 := utf8_byte(bytes, at + 1, lo, hi)
+	b2 := utf8_byte(bytes, at + 2, 0x80, 0xBF)
+	if b1 < 0 or b2 < 0 { return invalid_scalar() }
+
+	return Decoded(rune: (b0 - 0xE0) * 4096 + (b1 - 0x80) * 64 + (b2 - 0x80), step: 3)
+}
+
+fn decode_four(bytes Bytes, at, b0 Int) Decoded {
+	lo := if b0 == 0xF0 { 0x90 } else { 0x80 }
+	hi := if b0 == 0xF4 { 0x8F } else { 0xBF }
+	b1 := utf8_byte(bytes, at + 1, lo, hi)
+	b2 := utf8_byte(bytes, at + 2, 0x80, 0xBF)
+	b3 := utf8_byte(bytes, at + 3, 0x80, 0xBF)
+	if b1 < 0 or b2 < 0 or b3 < 0 { return invalid_scalar() }
+
+	return Decoded(
+		rune: (b0 - 0xF0) * 262144 + (b1 - 0x80) * 4096 + (b2 - 0x80) * 64 + (
+			b3 - 0x80
+		),
+		step: 4,
+	)
+}
+
+// The scalar starting at byte `at`.
+fn decode_scalar(bytes Bytes, at Int) Decoded {
+	b0 := bytes.get(at).to_int()
+	if b0 < 0x80 { return Decoded(rune: b0, step: 1) }
+	if b0 >= 0xC2 and b0 <= 0xDF { return decode_two(bytes, at, b0) }
+	if b0 >= 0xE0 and b0 <= 0xEF { return decode_three(bytes, at, b0) }
+	if b0 >= 0xF0 and b0 <= 0xF4 { return decode_four(bytes, at, b0) }
+
+	return invalid_scalar()
+}
+
+// Whether `rune` is an emoji skin tone modifier.
+fn is_skin_tone(rune Int) Bool {
+	return rune >= 0x1F3FB and rune <= 0x1F3FF
+}
+
+// Whether a display width cannot be taken: controls, U+2028 and U+2029.
+fn is_unwidthable(rune Int) Bool {
+	return (
+		rune < 0x20 or (rune >= 0x7F and rune < 0xA0) or rune == 0x2028
+		or rune == 0x2029
+	)
+}
+
+// A scan after the ASCII prefix of `at` printable bytes; a digit, `#` or `*` may start
+// a keycap sequence.
+fn width_scan_after(bytes Bytes, at Int) WidthScan {
+	if at == 0 {
+		return WidthScan(total: 0, head: 0, previous: 0, in_emoji: false, joiner: false)
+	}
+
+	last := bytes.get(at - 1).to_int()
+	keycap := last == 35 or last == 42 or (last >= 48 and last <= 57)
+	return WidthScan(
+		total: at, head: if keycap { 1 } else { 0 }, previous: last, in_emoji: keycap,
+		joiner: false
+	)
+}
+
+// The width so far, and what the next scalar needs to know: the last scalar, whether
+// the last cluster is an emoji, how wide its first scalar made it, and whether a joiner
+// just followed.
+type WidthScan {
+	total, head, previous Int
+	in_emoji, joiner Bool
+}
+
+// Widens the cluster to two columns.
+fn var WidthScan.widen() Void {
+	self.total += 2 - self.head
+	self.head = 2
+}
+
+// Whether `rune` turns the emoji cluster after `prev` wide: a variation selector 16
+// after a base with emoji presentation, or a skin tone modifier after a modifier base.
+fn WidthScan.completes(rune, prev Int) Bool {
+	if not self.in_emoji { return false }
+	if rune == 0xFE0F { return (unicode_props(prev) / 256) % 2 != 0 }
+
+	return is_skin_tone(rune) and (unicode_props(prev) / 1024) % 2 != 0
+}
+
+// Counts the columns of the next scalar.
+fn var WidthScan.add(rune Int) Void {
+	prev := self.previous
+	self.previous = rune
+
+	joined := self.joiner
+	self.joiner = false
+
+	if rune == 0x200D {
+		self.joiner = self.in_emoji
+		return
+	}
+
+	props := unicode_props(rune)
+	if joined and self.head == 2 and (is_skin_tone(rune) or (props / 512) % 2 != 0) {
+		return
+	}
+
+	if self.completes(rune, prev) {
+		self.widen()
+		return
+	}
+
+	columns := props / 2048
+	self.total += columns
+
+	if columns > 0 {
+		self.in_emoji = (props / 256) % 2 != 0
+		self.head = if self.in_emoji { columns } else { 0 }
+	}
+}
+
+// The length of the printable ASCII prefix of `bytes`.
+fn ascii_prefix(bytes Bytes) Int {
+	var at = 0
+
+	while at < bytes.length() {
 		b := bytes.get(at).to_int()
 		if b < 0x20 or b >= 0x7F { break }
 
 		at += 1
 	}
 
+	return at
+}
+
+// Display width of text (ambiguous characters narrow); controls, U+2028 and U+2029 are
+// EBADMSG.
+export fn unicode_display_width(text String) Int! {
+	bytes := text.view_bytes()
+	n := bytes.length()
+	var at = ascii_prefix(bytes)
 	if at == n { return ok(n) }
 
-	var total = at
-	var head UInt = 0
-	var previous = 0
-	var in_emoji = false
-	var joiner = false
-
-	if at > 0 {
-		last := bytes.get(at - 1).to_int()
-		previous = last
-		in_emoji = last == 35 or last == 42 or (last >= 48 and last <= 57)
-		head = if in_emoji { 1 } else { 0 }
-	}
+	var scan = width_scan_after(bytes, at)
 
 	while at < n {
-		b0 := bytes.get(at).to_int()
-		var rune = 0xFFFD
-		var step UInt = 1
-
-		if b0 < 0x80 {
-			rune = b0
-		} else if b0 >= 0xC2 and b0 <= 0xDF {
-			if at + 1 < n {
-				b1 := bytes.get(at + 1).to_int()
-
-				if b1 >= 0x80 and b1 <= 0xBF {
-					rune = (b0 - 0xC0) * 64 + (b1 - 0x80)
-					step = 2
-				}
-			}
-		} else if b0 >= 0xE0 and b0 <= 0xEF {
-			lo := if b0 == 0xE0 { 0xA0 } else { 0x80 }
-			hi := if b0 == 0xED { 0x9F } else { 0xBF }
-
-			if at + 2 < n {
-				b1 := bytes.get(at + 1).to_int()
-				b2 := bytes.get(at + 2).to_int()
-
-				if b1 >= lo and b1 <= hi and b2 >= 0x80 and b2 <= 0xBF {
-					rune = (b0 - 0xE0) * 4096 + (b1 - 0x80) * 64 + (b2 - 0x80)
-					step = 3
-				}
-			}
-		} else if b0 >= 0xF0 and b0 <= 0xF4 {
-			lo := if b0 == 0xF0 { 0x90 } else { 0x80 }
-			hi := if b0 == 0xF4 { 0x8F } else { 0xBF }
-
-			if at + 3 < n {
-				b1 := bytes.get(at + 1).to_int()
-				b2 := bytes.get(at + 2).to_int()
-				b3 := bytes.get(at + 3).to_int()
-
-				if (
-					b1 >= lo and b1 <= hi and b2 >= 0x80 and b2 <= 0xBF and b3 >= 0x80
-					and b3 <= 0xBF
-				) {
-					rune = (
-						(b0 - 0xF0) * 262144 + (b1 - 0x80) * 4096 + (b2 - 0x80) * 64
-						+ (b3 - 0x80)
-					)
-					step = 4
-				}
-			}
-		}
-
-		at += step
-		if (
-			rune < 0x20 or (rune >= 0x7F and rune < 0xA0) or rune == 0x2028
-			or rune == 0x2029
-		) {
+		next := decode_scalar(bytes, at)
+		at += next.step
+		if is_unwidthable(next.rune) {
 			return error(Error("invalid data", kind: "EBADMSG"))
 		}
 
-		prev := previous
-		previous = rune
-
-		joined := joiner
-		joiner = false
-
-		if rune == 0x200D {
-			joiner = in_emoji
-			continue
-		}
-
-		props := unicode_props(rune)
-
-		if joined and head == 2 {
-			is_join_mod := rune >= 0x1F3FB and rune <= 0x1F3FF
-			is_picto := (props / 512) % 2 != 0
-			if is_join_mod or is_picto { continue }
-		}
-
-		if rune == 0xFE0F and in_emoji {
-			if (unicode_props(prev) / 256) % 2 != 0 {
-				total += 2 - head
-				head = 2
-				continue
-			}
-		}
-
-		if rune >= 0x1F3FB and rune <= 0x1F3FF and in_emoji {
-			if (unicode_props(prev) / 1024) % 2 != 0 {
-				total += 2 - head
-				head = 2
-				continue
-			}
-		}
-
-		columns := props / 2048
-		total += columns
-
-		if columns > 0 {
-			in_emoji = (props / 256) % 2 != 0
-			head = if in_emoji { columns } else { 0 }
-		}
+		scan.add(next.rune)
 	}
 
-	return ok(total)
+	return ok(scan.total)
 }

@@ -6,6 +6,7 @@ import (
 	HttpExchange,
 	HttpMethod,
 	HttpServerOptions,
+	RequestOptions,
 	buffered,
 	headers from "@std/net/http.ms",
 	http_client, serve, web_socket from "@std/net/net.ms",
@@ -64,8 +65,8 @@ fn exercise() Void! {
 	)
 	var client = http_client(options: client_options)?
 	response := client.request(
-		method: HttpMethod.Get, url: f"http://{server.address()}/", headers: headers(),
-		body: "", max_response_bytes: 1024, timeout: 2.seconds()
+		method: HttpMethod.Get, url: f"http://{server.address()}/",
+		options: RequestOptions(max_bytes: 1024, timeout: 2.seconds())
 	)?
 	expect_equal(response.metadata().status, 200)?
 

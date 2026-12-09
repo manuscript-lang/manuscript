@@ -83,9 +83,7 @@ static void test_erased_set_of_lists(void) {
     MsString key = number_text(i % 10);
     const bool added = ms_map_insert_if_absent(&set, &ms_desc_string, NULL, (uint8_t *)&key, NULL);
     CHECK(added == (i < 10));
-    if (!added) {
-      ms_string_release(&key);
-    }
+    if (!added) ms_string_release(&key);
   }
   CHECK(set.len == 10);
   ms_map_drop(&set, &ms_desc_string, NULL);
@@ -100,9 +98,7 @@ static void test_specialized(void) {
   }
   CHECK(map.table.len == 5000 && set.table.len == 100);
   CHECK(*id_map_get(&map, 4999) == 9998 && id_map_get(&map, 5000) == NULL);
-  for (uint32_t i = 0; i < 5000; i += 2) {
-    CHECK(id_map_remove(&map, i));
-  }
+  for (uint32_t i = 0; i < 5000; i += 2) CHECK(id_map_remove(&map, i));
   CHECK(map.table.len == 2500 && !id_map_has(&map, 4) && id_map_has(&map, 5));
   size_t cursor = 0;
   uint32_t key = 0;
@@ -122,9 +118,7 @@ static void test_erased_int_set_tombstones(void) {
     CHECK(!ms_map_insert_if_absent(&set, &ms_desc_int, NULL, (uint8_t *)&key, NULL));
   }
   CHECK(set.len == 40 && set.used == 40 && set.cap == 64);
-  for (int64_t i = 0; i < 15; i++) {
-    CHECK(ms_map_remove(&set, &ms_desc_int, NULL, (const uint8_t *)&i));
-  }
+  for (int64_t i = 0; i < 15; i++) CHECK(ms_map_remove(&set, &ms_desc_int, NULL, (const uint8_t *)&i));
   CHECK(set.len == 25 && set.used == 40 && set.cap == 64);
   for (int64_t i = 0; i < 15; i++) {
     CHECK(!ms_map_has(&set, &ms_desc_int, NULL, (const uint8_t *)&i));
@@ -134,9 +128,7 @@ static void test_erased_int_set_tombstones(void) {
     CHECK(ms_map_has(&set, &ms_desc_int, NULL, (const uint8_t *)&key));
   }
   CHECK(set.len == 40 && set.cap == 64); /* reused tombstone slots without growing */
-  for (int64_t i = 0; i < 40; i++) {
-    CHECK(ms_map_has(&set, &ms_desc_int, NULL, (const uint8_t *)&i));
-  }
+  for (int64_t i = 0; i < 40; i++) CHECK(ms_map_has(&set, &ms_desc_int, NULL, (const uint8_t *)&i));
   ms_map_drop(&set, &ms_desc_int, NULL);
 
   MsMap str_set = {0};

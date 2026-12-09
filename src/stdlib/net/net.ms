@@ -10,18 +10,16 @@ import (
 	HttpClient,
 	HttpClientOptions,
 	HttpExchange,
-	HttpHeaders,
 	HttpMethod,
 	HttpServer,
 	HttpServerOptions,
-	headers,
+	RequestOptions,
 	native_handler from "@std/net/http.ms",
 	DnsKind, DnsRecord from "@std/net/ip.ms",
 	TlsInfo, TlsOptions from "@std/net/tls.ms",
 	WebSocket, WebSocketOptions, web_socket_from from "@std/net/websocket.ms",
 	Duration, nanoseconds, sleep from "@std/time.ms",
 
-	invalid_input from "@std/internal/errors.ms",
 	NativeAccepted,
 	NativeServing,
 	NativeWorker,
@@ -34,8 +32,10 @@ import (
 	msstd_serve_rt_worker_adopt,
 	msstd_serve_rt_worker_close,
 	msstd_serve_rt_worker_new from "@std/internal/http.ms",
-	http_client_open, http_one_shot_request from "@std/internal/http_client.ms",
-	http_serving_new from "@std/internal/http_serve.ms",
+	CurlRequest,
+	http_client_open,
+	http_one_shot_request from "@std/internal/http_client.ms",
+	ServeConfig, http_serving_new from "@std/internal/http_serve.ms",
 	NativeConnection,
 	NativeDatagramSocket,
 	NativeListener,
@@ -76,7 +76,7 @@ import (
 	tls_info_of,
 	tls_listen,
 	tls_start from "@std/internal/net_tls.ms",
-	ws_dial from "@std/internal/ws.ms",
+	WsDialOptions, ws_dial from "@std/internal/ws_open.ms",
 )
 
 type ConnectionSource {
@@ -130,7 +130,7 @@ fn ConnectionInfo.tls_info() TlsInfo! {
 	info := self.tls
 	if info != null { return ok(info.clone()) }
 
-	return error(invalid_input())
+	return error(Error("invalid input", kind: "EINVAL"))
 }
 
 /*
@@ -187,7 +187,7 @@ export fn start_tls(
 	var plain Connection, options TlsOptions = TlsOptions(), timeout Duration? = null
 ) Connection! {
 	if options.server_name.is_empty() {
-		return error(invalid_input())
+		return error(Error("invalid input", kind: "EINVAL"))
 	}
 
 	upgraded := tls_start(plain.native, options, timeout)?
@@ -395,7 +395,7 @@ fn Network.connect(
 
 	if options != null {
 		if options.server_name.is_empty() {
-			return error(invalid_input())
+			return error(Error("invalid input", kind: "EINVAL"))
 		}
 		return ok(connection(tls_connect(self.native, address, options, timeout)?))
 	}
@@ -457,9 +457,12 @@ fn Network.request(
 	method HttpMethod, url String, body Writable = "",
 	options RequestOptions = RequestOptions()
 ) ClientResponse! {
+	request := CurlRequest(
+		method: method.to_string(), max_response_bytes: options.max_bytes,
+		timeout: options.timeout.clone()
+	)
 	return http_one_shot_request(
-		self.native, method.to_string(), url, options.headers, body.as_bytes(),
-		options.max_bytes, options.timeout
+		self.native, url, request, options.headers, body.as_bytes()
 	)
 }
 
@@ -498,10 +501,12 @@ fn Network.web_socket(
 		timeout_ns = to.to_nanoseconds()
 	}
 
-	native := ws_dial(
-		self.native, url, options.headers, options.subprotocols, options.tls,
-		options.compression, options.max_message_bytes, timeout_ns
-	)?
+	dial := WsDialOptions(
+		headers: options.headers.clone(), subprotocols: options.subprotocols.clone(),
+		tls: options.tls.clone(), compression: options.compression,
+		max_message_bytes: options.max_message_bytes, timeout_ns: timeout_ns
+	)
+	native := ws_dial(self.native, url, dial)?
 	return ok(web_socket_from(native))
 }
 
@@ -511,21 +516,6 @@ fn Network.web_socket(
 // address that is not an IP literal with a port returns EINVAL.
 fn Network.with_resolver(address String) Network! {
 	return ok(Network(native: net_with_resolver(self.native, address)?))
-}
-
-/*
-Per-call settings of a buffered `request`: the headers to send, a bound on the response body, and a time budget.
-*/
-export type RequestOptions {
-	// The header fields to send with the request; empty by default. Transport headers
-	// such as `Host` and `Content-Length` are set by the request itself.
-	headers HttpHeaders = headers()
-	// Largest accepted response body in bytes. A longer body returns EOVERFLOW; null
-	// sets no limit.
-	max_bytes UInt? = null
-	// Time budget for the whole request; ETIMEDOUT when it elapses. null waits
-	// indefinitely.
-	timeout Duration? = null
 }
 
 // Per-call settings of a DNS query: how many records to accept and a time budget.
@@ -688,11 +678,13 @@ export fn serve(
 	move handler fn(var HttpExchange) Void!,
 	options HttpServerOptions = HttpServerOptions()
 ) HttpServer! {
-	serving := http_serving_new(
-		address, options.max_requests, options.max_body_bytes,
-		options.max_response_bytes, options.max_header_bytes, options.timeout,
-		options.grace, options.tls, native_handler(handler)
-	)?
+	config := ServeConfig(
+		max_requests: options.max_requests, max_body_bytes: options.max_body_bytes,
+		max_response_bytes: options.max_response_bytes,
+		max_header_bytes: options.max_header_bytes, timeout: options.timeout.clone(),
+		grace: options.grace.clone(), tls: options.tls.clone()
+	)
+	serving := http_serving_new(address, config, native_handler(handler))?
 	bound := msstd_serve_rt_address(serving)
 	listening := ServingHandle(serving: serving)
 

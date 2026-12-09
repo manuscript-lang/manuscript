@@ -6,9 +6,10 @@ import (
 	HttpRequest,
 	HttpResponse,
 	HttpServer,
+	RequestOptions,
 	buffered,
 	headers from "@std/net/http.ms",
-	RequestOptions, request, serve from "@std/net/net.ms",
+	request, serve from "@std/net/net.ms",
 	TestHooks, expect_equal, expect_ok from "@std/test/test.ms",
 )
 

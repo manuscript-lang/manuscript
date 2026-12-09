@@ -8,6 +8,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	append_utf8 from "@std/internal/utf8.ms",
 )
 
 // C `int` (32-bit signed integer on all supported targets).
@@ -145,32 +146,6 @@ fn ConstPtr[CChar].decode_utf8() String? {
 
 fn low_byte(n Int) UInt8 {
 	return n.to_uint8() or 0
-}
-
-// Appends the UTF-8 encoding of scalar value `cp` to `out`.
-fn append_utf8(var out BytesBuilder, cp Int) Void {
-	if cp < 0x80 {
-		out.append(low_byte(cp))
-		return
-	}
-
-	if cp < 0x800 {
-		out.append(low_byte((0xC0 + (cp / 64))))
-		out.append(low_byte((0x80 + (cp % 64))))
-		return
-	}
-
-	if cp < 0x10000 {
-		out.append(low_byte((0xE0 + (cp / 4096))))
-		out.append(low_byte((0x80 + ((cp / 64) % 64))))
-		out.append(low_byte((0x80 + (cp % 64))))
-		return
-	}
-
-	out.append(low_byte((0xF0 + (cp / 262144))))
-	out.append(low_byte((0x80 + ((cp / 4096) % 64))))
-	out.append(low_byte((0x80 + ((cp / 64) % 64))))
-	out.append(low_byte((0x80 + (cp % 64))))
 }
 
 // The scalar value of the UTF-16 unit `unit` at index `i`, joining a surrogate pair

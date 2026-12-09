@@ -14,15 +14,16 @@ import (
 	HttpHeaders,
 	HttpMethod,
 	HttpResponseMetadata,
+	RequestOptions,
 	StreamingResponse,
 	headers from "@std/net/http.ms",
 	Network, http_client from "@std/net/net.ms",
 	TlsOptions from "@std/net/tls.ms",
 	Duration, Instant, monotonic, seconds from "@std/time.ms",
 
-	timed_out from "@std/internal/errors.ms",
 	NativeHttpClient, msstd_http_client_share from "@std/internal/http.ms",
-	CurlBody, http_client_send from "@std/internal/http_client.ms",
+	CurlRequest, http_client_send from "@std/internal/http_client.ms",
+	CurlBody from "@std/internal/http_client_body.ms",
 )
 
 // The request body: empty, text, raw bytes, or JSON text; `fetch` derives a default
@@ -158,8 +159,13 @@ fn Fetcher.stream(
 ) StreamingResponse! {
 	sent := outgoing(options)
 	return self.client.request(
-		options.method.clone(), url, sent.headers, sent.body,
-		options.max_response_bytes, options.timeout
+		options.method.clone(),
+		url,
+		sent.body,
+		RequestOptions(
+			headers: sent.headers, max_bytes: options.max_response_bytes,
+			timeout: options.timeout.clone()
+		),
 	)
 }
 
@@ -185,7 +191,7 @@ fn drain(move body CurlBody, options FetchOptions, started Instant) FetchRespons
 // passed.
 fn read_failure(cause Error, options FetchOptions, started Instant) Error {
 	if expired(started, options.timeout) {
-		return timed_out()
+		return Error("operation timed out", kind: "ETIMEDOUT")
 	}
 	return cause.clone()
 }
@@ -291,9 +297,10 @@ fn fetched(url String, options FetchOptions) FetchResponse! {
 fn sent(native NativeHttpClient, url String, options FetchOptions) FetchResponse! {
 	started := monotonic()
 	outbound := outgoing(options)
-	body := http_client_send(
-		native, options.method.to_string(), url, outbound.headers, outbound.body,
-		options.max_response_bytes, options.timeout
-	)?
+	request := CurlRequest(
+		method: options.method.to_string(),
+		max_response_bytes: options.max_response_bytes, timeout: options.timeout.clone()
+	)
+	body := http_client_send(native, url, request, outbound.headers, outbound.body)?
 	return drain(body, options, started)
 }

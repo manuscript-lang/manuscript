@@ -56,6 +56,8 @@ MS_NORETURN void ms_fault_text(MsFaultKind kind, const char *message);
 void ms_fault_post(MsFaultKind kind, MsSpan message);
 void ms_fault_post_built(MsFaultKind kind, MsStrBuild *message) MS_NONNULL;
 void ms_fault_post_text(MsFaultKind kind, const char *message);
+/* Posts a fault whose message is `format` filled as ms_strbuild_printf fills it. */
+void ms_fault_postf(MsFaultKind kind, const char *format, ...) MS_PRINTF(2, 3);
 MS_NORETURN void ms_fault_fatal(MsFaultKind kind, MsSpan message);
 MS_NORETURN void ms_fault_exit(MsFaultText *text) MS_NONNULL;
 void ms_fault_install_base_hook(void);
@@ -74,12 +76,10 @@ void msrt_post_rem_zero(void);
 void msrt_post_div_overflow(int64_t a, int64_t b);
 MS_NORETURN void msrt_fault_posted(void);
 void msrt_panic(const MsString *message);
-void msrt_post_fault(int64_t kind, const MsString *message);
 void msrt_shield_enter(void);
 void msrt_shield_exit(void);
 void msrt_unwinding_pause(void);
 void msrt_unwinding_resume(void);
 uint8_t msrt_unwinding(void);
-void msrt_native_failed(uint8_t status);
 
 #endif

@@ -191,8 +191,10 @@ void ms_liveness_free(MsLiveness *liveness);
 
 /* ---- ownership subpasses ---- */
 
-void ms_own_uses_infer(MsCheckProgram *program, MsClassifier *classes);
-void ms_own_uses_report(MsCheckProgram *program, MsClassifier *classes, bool report_taken);
+/* Inference returns the nodes its skip tests read; the report, which runs the same tests, takes and frees them. */
+typedef struct MsUsesSkips MsUsesSkips;
+MsUsesSkips *ms_own_uses_infer(MsCheckProgram *program, MsClassifier *classes);
+void ms_own_uses_report(MsCheckProgram *program, MsClassifier *classes, bool report_taken, MsUsesSkips *skips);
 void ms_own_escapes(MsCheckProgram *program);
 void ms_own_result_borrows(MsCheckProgram *program, MsClassifier *classes, bool check_mixed);
 void ms_own_changes(MsCheckProgram *program);

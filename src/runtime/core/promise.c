@@ -14,9 +14,7 @@ void ms_promise_set_unread(MsPromiseUnread unread) { prm_unread_hook = unread; }
 /* ---- rows ---- */
 
 static inline MS_ALWAYS_INLINE void prm_keep_started(Cold *cold, const MsString *site) {
-  if (site == NULL) {
-    return;
-  }
+  if (site == NULL) return;
   const uint64_t tag = site->tagged >> MS_STRING_TAG_SHIFT;
   cold->started = tag == MS_STRING_TAG_STATIC || tag == MS_STRING_TAG_INLINE ? *site : ms_string_clone(site);
 }
@@ -74,12 +72,8 @@ static inline MS_ALWAYS_INLINE void prm_wake_row(size_t row) {
   }
   const uint64_t token = hot->token;
   hot->token = 0;
-  if (token != 0) {
-    ms_token_post(token, 1);
-  }
-  if ((hot->flags & FLAG_WATCHED) != 0 && hot->state != STATE_PENDING) {
-    promise_post_watches(row);
-  }
+  if (token != 0) ms_token_post(token);
+  if ((hot->flags & FLAG_WATCHED) != 0 && hot->state != STATE_PENDING) promise_post_watches(row);
 }
 
 void promise_wake(size_t row) { prm_wake_row(row); }
@@ -87,9 +81,7 @@ void promise_wake(size_t row) { prm_wake_row(row); }
 /* ---- completion ---- */
 
 static void prm_drop_block(void *block, const MsTypeDesc *desc, int64_t pipe) {
-  if (block == NULL) {
-    return;
-  }
+  if (block == NULL) return;
   if (pipe != 0 && prm_unread_hook != NULL) {
     prm_unread_hook(pipe, block, desc);
     return;
@@ -112,9 +104,7 @@ static void prm_complete(size_t row, void *block, const MsTypeDesc *desc, bool f
   Hot *const hot = &promise_table.hot.ptr[row];
   Cold *const cold = &promise_table.cold.ptr[row];
   if (hot->state != STATE_PENDING || (hot->flags & FLAG_HELD) != 0) {
-    if (block != NULL) {
-      prm_drop_block(block, desc, pipe);
-    }
+    if (block != NULL) prm_drop_block(block, desc, pipe);
     return;
   }
   cold->result = block;
@@ -158,9 +148,7 @@ typedef struct PrmTaken {
 } PrmTaken;
 
 static void prm_taken_drop_result(PrmTaken *taken) {
-  if (!taken->has_result) {
-    return;
-  }
+  if (!taken->has_result) return;
   if (taken->small_result) {
     ms_slot_drop_owned(taken->desc, (uint8_t *)taken->small);
   } else if (taken->block != NULL) {
@@ -183,9 +171,7 @@ static void prm_send_done(MsPromise id, void *block, const MsTypeDesc *desc, boo
                      .c = (uint64_t)pipe,
                      .p = block,
                      .q = desc};
-    if (ms_isolate_post(owner, mail)) {
-      return;
-    }
+    if (ms_isolate_post(owner, mail)) return;
     ms_free(mail);
   }
   prm_drop_block(block, desc, pipe);
@@ -240,11 +226,10 @@ void ms_promise_io_done_block(MsPromise id, void *block, const MsTypeDesc *desc,
 
 void ms_promise_io_done(MsPromise id) {
   const ptrdiff_t row = promise_row_of(id);
-  if (row >= 0) {
+  if (row >= 0)
     prm_complete((size_t)row, NULL, NULL, false, 0);
-  } else if (promise_is_foreign(id)) {
+  else if (promise_is_foreign(id))
     prm_send_done(id, NULL, NULL, false, 0);
-  }
 }
 
 void ms_promise_io_done_int(MsPromise id, int64_t value) {
@@ -262,9 +247,7 @@ void ms_promise_io_done_unit(MsPromise id) { ms_promise_io_done_int(id, 0); }
 
 MS_ALWAYS_INLINE bool promise_take_row(size_t row, const MsTypeDesc *desc, uint8_t *out) {
   Cold *const cold = &promise_table.cold.ptr[row];
-  if (promise_result_bytes(cold) == NULL) {
-    return false;
-  }
+  if (promise_result_bytes(cold) == NULL) return false;
   if (cold->small_result) {
     ms_copy_slot(out, cold->small, desc->size);
     cold->small_result = false;
@@ -275,16 +258,12 @@ MS_ALWAYS_INLINE bool promise_take_row(size_t row, const MsTypeDesc *desc, uint8
   }
   cold->desc = NULL;
   promise_table.hot.ptr[row].state = STATE_TAKEN;
-  if (promise_row_settled(row)) {
-    promise_free_row(row);
-  }
+  if (promise_row_settled(row)) promise_free_row(row);
   return true;
 }
 
 bool ms_promise_take(MsPromise id, const MsTypeDesc *desc, uint8_t *out) {
-  if (promise_is_foreign(id)) {
-    return ms_remote_take(id, desc, out);
-  }
+  if (promise_is_foreign(id)) return ms_remote_take(id, desc, out);
   const ptrdiff_t row = promise_row_of(id);
   return row >= 0 && promise_take_row((size_t)row, desc, out);
 }
@@ -295,9 +274,7 @@ void ms_promise_set_remote_wake(MsPromise id) {
     Hot *const hot = &promise_table.hot.ptr[row];
     const bool grouped_now = (hot->flags & (FLAG_GROUPED | FLAG_REMOTE_WAKE)) == FLAG_GROUPED;
     hot->flags |= FLAG_REMOTE_WAKE;
-    if (grouped_now) {
-      ms_group_member_remote(id);
-    }
+    if (grouped_now) ms_group_member_remote(id);
   }
 }
 
@@ -318,23 +295,18 @@ static inline MS_ALWAYS_INLINE void prm_link_started(size_t row) {
   const uint32_t old = ms_task_started_swap(cold->creator, (uint32_t)row + 1);
   cold->next_started = old;
   cold->prev_started = 0;
-  if (old != 0) {
-    promise_table.cold.ptr[old - 1].prev_started = (uint32_t)row + 1;
-  }
+  if (old != 0) promise_table.cold.ptr[old - 1].prev_started = (uint32_t)row + 1;
 }
 
 static inline MS_ALWAYS_INLINE void prm_unlink_started(size_t row, MsTaskHandle creator) {
   Cold *const cold = &promise_table.cold.ptr[row];
   const uint32_t prev = cold->prev_started;
   const uint32_t next = cold->next_started;
-  if (prev != 0) {
+  if (prev != 0)
     promise_table.cold.ptr[prev - 1].next_started = next;
-  } else if (ms_task_started_head(creator) == (uint32_t)row + 1) {
+  else if (ms_task_started_head(creator) == (uint32_t)row + 1)
     (void)ms_task_started_swap(creator, next);
-  }
-  if (next != 0) {
-    promise_table.cold.ptr[next - 1].prev_started = prev;
-  }
+  if (next != 0) promise_table.cold.ptr[next - 1].prev_started = prev;
   cold->next_started = 0;
   cold->prev_started = 0;
 }
@@ -357,9 +329,8 @@ static void prm_work_ended(MsPromise id, MsGuardStatus status, MsFaultText messa
   Hot *const hot = &promise_table.hot.ptr[row];
   Cold *const cold = &promise_table.cold.ptr[row];
   MsObj *const closure = cold->closure;
-  if (status == MS_GUARD_FAULT && !ms_string_is_empty(&cold->started)) {
+  if (status == MS_GUARD_FAULT && !ms_string_is_empty(&cold->started))
     ms_fault_text_add_started(&message, ms_string_span(&cold->started));
-  }
   promise_release_started(cold);
   if (closure != NULL) {
     msrt_obj_drop(closure);
@@ -383,9 +354,7 @@ static void prm_work_ended(MsPromise id, MsGuardStatus status, MsFaultText messa
   const bool interrupted = (hot->flags & (FLAG_TIMED_OUT | FLAG_STOPPED)) != 0;
   if (hot->state == STATE_PENDING && (hot->flags & FLAG_HELD) != 0) {
     const bool error = (hot->flags & FLAG_HELD_ERROR) != 0;
-    if (error && interrupted) {
-      promise_release_result(row);
-    }
+    if (error && interrupted) promise_release_result(row);
     hot->state = error ? (interrupted ? STATE_CANCELLED : STATE_ERROR) : STATE_OK;
     hot->flags &= (uint16_t) ~(FLAG_HELD | FLAG_HELD_ERROR);
   } else if (hot->state == STATE_PENDING) {
@@ -408,27 +377,21 @@ static void prm_work_ended(MsPromise id, MsGuardStatus status, MsFaultText messa
 }
 
 static void prm_finish_report(size_t row, MsGuardStatus status, MsFaultText *message) {
-  if (status != MS_GUARD_FAULT) {
-    return;
-  }
+  if (status != MS_GUARD_FAULT) return;
   Cold *const cold = &promise_table.cold.ptr[row];
   if (!ms_string_is_empty(&cold->started)) {
     ms_fault_text_add_started(message, ms_string_span(&cold->started));
     promise_release_started(cold);
   }
   const uint64_t capture = ms_task_capture();
-  if (capture != 0) {
-    ms_test_keep_fault(capture, message);
-  }
+  if (capture != 0) ms_test_keep_fault(capture, message);
 }
 
 static void prm_work_entry(void *argument) {
   const MsPromise id =
       (MsPromise)(uintptr_t)argument;  // NOLINT(performance-no-int-to-ptr): the id travels as the argument word
   const ptrdiff_t row = promise_row_of(id);
-  if (row < 0 || promise_table.cold.ptr[row].closure == NULL) {
-    return;
-  }
+  if (row < 0 || promise_table.cold.ptr[row].closure == NULL) return;
   MsFaultText message = {0};
   PrmWork work = {.id = id, .closure = promise_table.cold.ptr[row].closure};
   const MsGuardStatus status = ms_guard_call(prm_run_work, &work, &message);
@@ -446,10 +409,9 @@ static bool prm_start_task(MsPromise id, MsObj *closure, const MsString *site) {
   cold->started_at = ms_started_next();
   prm_keep_started(cold, site);
   prm_link_started(row);
-  MsTaskStatus status = MS_TASK_OK;
   void *const argument =
       (void *)(uintptr_t)id;  // NOLINT(performance-no-int-to-ptr): the id travels as the argument word
-  const MsTaskHandle task = ms_task_spawn(prm_work_entry, argument, MS_SPAWN_DETACHED, 0, &status);
+  const MsTaskHandle task = ms_task_spawn(prm_work_entry, argument, MS_SPAWN_DETACHED, 0);
   if (task == 0) {
     prm_unlink_started(row, cold->creator);
     cold->closure = NULL;
@@ -472,21 +434,17 @@ static inline MS_ALWAYS_INLINE bool prm_queue_work(MsPromise id, MsObj *closure,
   const bool pushed =
       single ? ms_queue_push_local(ms_sched()->isolate, (uint64_t)id, closure, &cold->queue_sequence)
              : ms_queue_push(ms_sched()->isolate, (uint64_t)id, closure, ms_workers_stress(), &cold->queue_sequence);
-  if (!pushed) {
-    return false;
-  }
+  if (!pushed) return false;
   cold->closure = closure;
   cold->creator = ms_task_current();
   cold->started_at = ms_started_next();
   prm_keep_started(cold, site);
   prm_link_started(row);
-  if (single) {
-    hot->flags |= FLAG_DEFERRED | FLAG_QUEUED;
+  hot->flags |= FLAG_DEFERRED | FLAG_QUEUED | (single ? 0 : FLAG_REMOTE_WAKE);
+  if (single)
     ms_sched_note_queued();
-    return true;
-  }
-  hot->flags |= FLAG_DEFERRED | FLAG_QUEUED | FLAG_REMOTE_WAKE;
-  ms_workers_nudge();
+  else
+    ms_workers_nudge();
   return true;
 }
 
@@ -497,9 +455,7 @@ MsPromise ms_promise_start_here(MsObj *closure, const MsString *site) {
 
 MS_ALWAYS_INLINE MsPromise ms_promise_start(MsObj *closure, const MsString *site) {
   const MsPromise id = prm_new_promise();
-  if (!prm_queue_work(id, closure, site) && !prm_start_task(id, closure, site)) {
-    return 0;
-  }
+  if (!prm_queue_work(id, closure, site) && !prm_start_task(id, closure, site)) return 0;
   return id;
 }
 
@@ -527,9 +483,7 @@ static bool prm_send_work(MsPromise id, MsObj *closure, const MsString *site, ui
 MsPromise ms_promise_start_spread(MsObj *closure, const MsString *site) {
   const MsPromise id = ms_promise_new();
   const uint32_t target = ms_workers_spread_pick();
-  if (target == MS_NO_ISOLATE) {
-    return prm_start_task(id, closure, site) ? id : 0;
-  }
+  if (target == MS_NO_ISOLATE) return prm_start_task(id, closure, site) ? id : 0;
   if (target == ms_sched()->isolate) {
     if (!prm_start_task(id, closure, site)) {
       ms_workers_spread_release(target);
@@ -601,41 +555,28 @@ static inline MS_ALWAYS_INLINE ptrdiff_t prm_end_guarded_run(MsPromise id, MsGua
 
 static inline MS_ALWAYS_INLINE bool prm_run_row(MsPromise id, size_t row, int64_t deadline, bool guarded,
                                                 ptrdiff_t *after) {
-  if ((promise_table.hot.ptr[row].flags & FLAG_DEFERRED) == 0) {
-    return false;
-  }
+  if ((promise_table.hot.ptr[row].flags & FLAG_DEFERRED) == 0) return false;
   const bool was_queued = (promise_table.hot.ptr[row].flags & FLAG_QUEUED) != 0;
-  if ((was_queued && deadline != NO_TIME) || (was_queued && ms_workers_stress())) {
-    return false;
-  }
-  if (was_queued && !prm_claim_row(row, id)) {
-    return false;
-  }
+  if ((was_queued && deadline != NO_TIME) || (was_queued && ms_workers_stress())) return false;
+  if (was_queued && !prm_claim_row(row, id)) return false;
   guarded = guarded || was_queued;
   promise_table.hot.ptr[row].flags &= (uint16_t)~FLAG_DEFERRED;
   MsObj *const closure = promise_table.cold.ptr[row].closure;
   promise_table.cold.ptr[row].closure = NULL;
   int64_t until = deadline;
-  if (promise_table.cold.ptr[row].limit < until) {
-    until = promise_table.cold.ptr[row].limit;
-  }
+  if (promise_table.cold.ptr[row].limit < until) until = promise_table.cold.ptr[row].limit;
   const int64_t inherited = ms_task_defer_deadline();
   const bool tighter = until < inherited;
-  if (tighter) {
-    (void)ms_task_set_defer_deadline(until);
-  }
+  if (tighter) (void)ms_task_set_defer_deadline(until);
   MsFaultText message = {0};
   MsGuardStatus status = MS_GUARD_OK;
   PrmWork work = {.id = id, .closure = closure};
-  if (guarded) {
+  if (guarded)
     status = ms_guard_call(prm_run_work, &work, &message);
-  } else {
+  else
     prm_run_work(&work);
-  }
   msrt_obj_drop(closure);
-  if (tighter) {
-    (void)ms_task_set_defer_deadline(inherited);
-  }
+  if (tighter) (void)ms_task_set_defer_deadline(inherited);
   *after = prm_end_guarded_run(id, status, message);
   return true;
 }
@@ -673,16 +614,12 @@ static void prm_taken_entry(void *argument) {
   MsMail *const started = ms_alloc(sizeof *started);
   *started =
       (MsMail){.kind = MS_MAIL_PROMISE, .a = MAIL_STARTED, .b = (uint64_t)taken->work.id, .c = ms_task_current()};
-  if (!ms_isolate_post_quiet((uint32_t)((uint64_t)taken->work.id >> ISOLATE_SHIFT), started)) {
-    ms_free(started);
-  }
+  if (!ms_isolate_post_quiet((uint32_t)((uint64_t)taken->work.id >> ISOLATE_SHIFT), started)) ms_free(started);
   ms_task_set_taken(taken);
   MsFaultText message = {0};
   const MsGuardStatus status = ms_guard_call(prm_run_work, &taken->work, &message);
   ms_task_set_taken(NULL);
-  if (status == MS_GUARD_FAULT && ms_task_capture() != 0) {
-    ms_test_keep_fault(ms_task_capture(), &message);
-  }
+  if (status == MS_GUARD_FAULT && ms_task_capture() != 0) ms_test_keep_fault(ms_task_capture(), &message);
   ms_shield_enter();
   msrt_obj_drop(taken->work.closure);
   taken->work.closure = NULL;
@@ -693,10 +630,7 @@ static void prm_taken_entry(void *argument) {
 bool promise_run_taken(MsPromise id, MsObj *closure) {
   PrmTaken *const taken = ms_alloc(sizeof *taken);
   *taken = (PrmTaken){.work = {.id = id, .closure = closure}};
-  MsTaskStatus status = MS_TASK_OK;
-  if (ms_task_spawn(prm_taken_entry, taken, MS_SPAWN_DETACHED, 0, &status) != 0) {
-    return true;
-  }
+  if (ms_task_spawn(prm_taken_entry, taken, MS_SPAWN_DETACHED, 0) != 0) return true;
   static const char prm_no_stacks_text[] = "cannot start the work: out of stacks";
   MsFaultText message = {.bytes = ms_alloc(sizeof prm_no_stacks_text - 1), .length = sizeof prm_no_stacks_text - 1};
   __builtin_memcpy(message.bytes, prm_no_stacks_text, sizeof prm_no_stacks_text - 1);
@@ -708,16 +642,13 @@ bool promise_run_taken(MsPromise id, MsObj *closure) {
 
 bool promise_run_own(MsPromise id) {
   const ptrdiff_t found = promise_row_of(id);
-  if (found < 0) {
-    return false;
-  }
+  if (found < 0) return false;
   const size_t row = (size_t)found;
   Cold *const cold = &promise_table.cold.ptr[row];
   promise_table.hot.ptr[row].flags &= (uint16_t) ~(FLAG_DEFERRED | FLAG_QUEUED);
-  MsTaskStatus status = MS_TASK_OK;
   void *const argument =
       (void *)(uintptr_t)id;  // NOLINT(performance-no-int-to-ptr): the id travels as the argument word
-  cold->task = ms_task_spawn(prm_work_entry, argument, MS_SPAWN_DETACHED, 0, &status);
+  cold->task = ms_task_spawn(prm_work_entry, argument, MS_SPAWN_DETACHED, 0);
   return cold->task != 0;
 }
 
@@ -748,19 +679,17 @@ void promise_mail(MsMail *mail) {
   }
   if (op != MAIL_CANCEL) {
     const ptrdiff_t queued = promise_row_of(id);
-    if (queued >= 0 && (promise_table.hot.ptr[queued].flags & FLAG_QUEUED) != 0) {
+    if (queued >= 0 && (promise_table.hot.ptr[queued].flags & FLAG_QUEUED) != 0)
       (void)promise_claim_queued((size_t)queued);
-    }
   }
   if (op == MAIL_CANCEL) {
     ms_task_cancel((MsTaskHandle)mail->b);
   } else if (op == MAIL_DONE) {
     const ptrdiff_t row = promise_row_of(id);
-    if (row >= 0) {
+    if (row >= 0)
       prm_complete((size_t)row, mail->p, (const MsTypeDesc *)mail->q, (mail->a >> 16 & 1u) != 0, (int64_t)mail->c);
-    } else {
+    else
       prm_drop_block(mail->p, (const MsTypeDesc *)mail->q, (int64_t)mail->c);
-    }
   } else if (op == MAIL_STARTED) {
     const ptrdiff_t row = promise_row_of(id);
     if (row >= 0 && (promise_table.hot.ptr[row].flags & FLAG_REMOTE) != 0) {
@@ -777,11 +706,10 @@ void promise_mail(MsMail *mail) {
     const ptrdiff_t row = promise_row_of(id);
     if (row >= 0) {
       if (taken->has_result) {
-        if (taken->small_result) {
+        if (taken->small_result)
           prm_complete_small((size_t)row, (const uint8_t *)taken->small, taken->desc, taken->failed);
-        } else {
+        else
           prm_complete((size_t)row, taken->block, taken->desc, taken->failed, 0);
-        }
         taken->has_result = false;
         taken->small_result = false;
         taken->block = NULL;
@@ -797,9 +725,7 @@ void promise_mail(MsMail *mail) {
 }
 
 void promise_discard_mail(MsMail *mail) {
-  if (mail->kind != MS_MAIL_PROMISE) {
-    return;
-  }
+  if (mail->kind != MS_MAIL_PROMISE) return;
   const uint32_t op = (uint32_t)(mail->a & 0xffu);
   if (op == MAIL_DONE && mail->p != NULL) {
     ms_slot_drop_owned((const MsTypeDesc *)mail->q, mail->p);

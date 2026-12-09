@@ -3,6 +3,7 @@
 #include <stdatomic.h>
 #include <uv.h>
 #include "abi/status.h"
+#include "base/cstr.h"
 #include "base/alloc.h"
 #include "base/bytes.h"
 #include "base/desc.h"
@@ -13,6 +14,7 @@
 #include "runtime/core/isolate.h"
 #include "runtime/core/task.h"
 #include "runtime/std/fail.h"
+#include "runtime/std/fs_shared.h"
 #include "runtime/sys/process.h"
 #include "runtime/sys/sys.h"
 
@@ -47,7 +49,7 @@ typedef struct {
   uv_thread_t thread;
   MsSysGroup *group;
   MsRun *run;
-  uint64_t token;
+  _Atomic(uint64_t) token;
   int64_t pid, code, max_resident;
   int descriptors[3];
   bool exited, finished, stopped, loop_ready, started;
@@ -58,45 +60,16 @@ typedef struct {
   uint8_t *queue;
   size_t capacity, head, count;
   bool closed;
-  atomic_uint_least64_t parked;
+  _Atomic(uint64_t) parked;
 } MsSignalWatcher;
 
-uint8_t msstd_process_command_run_raw(const MsString *prog, const MsList *args, const MsList *input, int64_t limit,
-                                      int64_t timeout_ns, uint8_t has_cwd, const MsString *cwd, uint8_t has_env,
-                                      const MsList *env_pairs, MsCommandOut *out, MsString *err);
-uint8_t msstd_process_command_spawn_raw(const MsString *prog, const MsList *args, int64_t in_m, int64_t out_m,
-                                        int64_t err_m, uint8_t has_cwd, const MsString *cwd, uint8_t has_env,
-                                        const MsList *env_pairs, MsObj **out, MsString *err);
-int64_t msstd_process_subprocess_stream_id(MsObj *handle, int64_t which);
-int64_t msstd_process_subprocess_max_resident(MsObj *handle);
-int64_t msstd_process_subprocess_pid(MsObj *handle);
-uint8_t msstd_process_subprocess_signal(MsObj *handle, int64_t signal, MsString *err);
-void msstd_process_subprocess_close(MsObj *handle);
-uint8_t msstd_process_subprocess_wait(MsObj *handle, uint8_t has_timeout, int64_t timeout_ns, int64_t *out,
-                                      MsString *err);
-uint8_t msstd_process_replace_raw(const MsString *prog, const MsList *args, const MsList *env_pairs, MsString *err);
-uint8_t msstd_process_watch_signals(const MsList *signals, uint8_t has_cap, int64_t cap, MsObj **out, MsString *err);
-uint8_t msstd_process_signal_next(MsObj *object, int64_t *out, MsString *err);
-void msstd_process_signal_close(MsObj *object);
-int64_t msrt_fd_prep(int64_t fd, int64_t flags, int64_t *file_left);
-int64_t msrt_fd_read_step(int64_t fd, int64_t cap, uint8_t check_ready, MsBytes *out, MsString *err);
-int64_t msrt_fd_write_step(int64_t fd, const MsList *data, int64_t start, MsString *err);
-void msrt_fd_close(int64_t fd);
-uint8_t msrt_task_reads_whole(void);
-
 static const MsString *str_at(const MsList *l, size_t i) { return (const MsString *)(const void *)l->ptr + i; }
-static char *cstr_of(MsSpan s) {
-  char *p = ms_alloc(s.len + 1);
-  if (s.len > 0) __builtin_memcpy(p, s.ptr, s.len);
-  p[s.len] = '\0';
-  return p;
-}
 static char **cvec(const MsList *list, const MsString *head) {
   const size_t n = list->len + (head != NULL ? 1 : 0);
   char **v = ms_alloc_zeroed((n + 1) * sizeof(char *));
   size_t k = 0;
-  if (head != NULL) v[k++] = cstr_of(ms_string_span(head));
-  for (size_t i = 0; i < list->len; i++) v[k++] = cstr_of(ms_string_span(str_at(list, i)));
+  if (head != NULL) v[k++] = ms_cstr_from_span(ms_string_span(head));
+  for (size_t i = 0; i < list->len; i++) v[k++] = ms_cstr_from_span(ms_string_span(str_at(list, i)));
   return v;
 }
 static void free_cvec(char **v) {
@@ -118,24 +91,6 @@ static void start_fail(MsFail *f, int rc, const char *verb, const char *prog) {
     f->status = MS_STATUS_FAILED;
     f->message = ms_strbuild_finish(&b);
   }
-}
-static uint64_t child_arm(MsChild *c) {
-  const uint64_t t = ms_token_new(MS_TOKEN_REMOTE);
-  uv_mutex_lock(&c->lock);
-  c->token = t;
-  uv_mutex_unlock(&c->lock);
-  return t;
-}
-static void child_disarm(MsChild *c, uint64_t t) {
-  uv_mutex_lock(&c->lock);
-  c->token = 0;
-  uv_mutex_unlock(&c->lock);
-  (void)ms_token_free(t);
-}
-static void child_wake(MsChild *c) {
-  uv_mutex_lock(&c->lock);
-  if (c->token != 0) ms_token_post_remote(c->token, 1);
-  uv_mutex_unlock(&c->lock);
 }
 static void child_kill_group(MsChild *c) {
   if (c->group != NULL) ms_sys_group_kill(c->group);
@@ -192,7 +147,7 @@ static void on_delay(uv_timer_t *t) {
   close_once((uv_handle_t *)&c->run->deadline);
   close_once((uv_handle_t *)&c->run->delay);
   for (int s = 0; s < 3; s++) close_pipe(c->run, s);
-  child_wake(c);
+  ms_wake_slot_wake(&c->token);
 }
 static void on_deadline(uv_timer_t *t) {
   MsChild *c = t->data;
@@ -215,7 +170,7 @@ static void child_progress(MsChild *c) {
         uv_timer_start(&r->delay, on_delay, DELAY_MS, 0);
     }
   }
-  child_wake(c);
+  ms_wake_slot_wake(&c->token);
 }
 static void sample_rss(uv_timer_t *t) {
   MsChild *c = t->data;
@@ -268,7 +223,7 @@ static void loop_thread(void *p) {
   uv_mutex_lock(&c->lock);
   c->finished = true;
   uv_mutex_unlock(&c->lock);
-  child_wake(c);
+  ms_wake_slot_wake(&c->token);
 }
 static MsChild *spawn_child(const MsString *prog, const MsList *args, uint8_t has_cwd, const MsString *cwd,
                             uint8_t has_env, const MsList *env_pairs, const int64_t modes[3], int pipe_flags,
@@ -280,21 +235,16 @@ static MsChild *spawn_child(const MsString *prog, const MsList *args, uint8_t ha
     c->descriptors[i] = -1;
     parent[i] = -1;
   }
-  if (uv_mutex_init(&c->lock) != 0) {
-    free_run(run);
-    ms_free(c);
-    ms_fail_text(fail, "cannot start the process");
-    return NULL;
-  }
-  if (uv_loop_init(&c->loop) != 0) {
-    uv_mutex_destroy(&c->lock);
+  const bool locked = uv_mutex_init(&c->lock) == 0;
+  if (!locked || uv_loop_init(&c->loop) != 0) {
+    if (locked) uv_mutex_destroy(&c->lock);
     free_run(run);
     ms_free(c);
     ms_fail_text(fail, "cannot start the process");
     return NULL;
   }
   c->loop_ready = true;
-  char *p = cstr_of(ms_string_span(prog)), *d = has_cwd ? cstr_of(ms_string_span(cwd)) : NULL;
+  char *p = ms_cstr_from_span(ms_string_span(prog)), *d = has_cwd ? ms_cstr_from_span(ms_string_span(cwd)) : NULL;
   char **av = cvec(args, prog), **ev = has_env ? cvec(env_pairs, NULL) : NULL;
   uv_stdio_container_t stdio[3];
   int theirs[3] = {-1, -1, -1};
@@ -404,14 +354,13 @@ uint8_t msstd_process_command_run_raw(const MsString *prog, const MsList *args, 
     ms_fail_text(&fail, "cannot start the process thread");
   else
     for (;;) {
-      const uint64_t tok = child_arm(c);
+      const uint64_t tok = ms_wake_slot_arm(&c->token);
       uv_mutex_lock(&c->lock);
       const bool fin = c->finished;
       uv_mutex_unlock(&c->lock);
       uint32_t res = 0;
-      uint64_t val = 0;
-      if (!fin) (void)ms_token_park(tok, -1, &val, &res);
-      child_disarm(c, tok);
+      if (!fin) res = ms_token_park(tok, -1);
+      ms_wake_slot_disarm(&c->token, tok);
       if (fin) {
         child_join(c);
         if (r->overflow)
@@ -510,16 +459,15 @@ uint8_t msstd_process_subprocess_wait(MsObj *h, uint8_t has_timeout, int64_t tim
   }
   const int64_t dl = has_timeout != 0 ? (int64_t)uv_hrtime() + timeout_ns : -1;
   for (;;) {
-    const uint64_t tok = child_arm(c);
+    const uint64_t tok = ms_wake_slot_arm(&c->token);
     uv_mutex_lock(&c->lock);
     const bool exited = c->exited;
     const int64_t code = c->code;
     uv_mutex_unlock(&c->lock);
     const int64_t left = dl >= 0 ? dl - (int64_t)uv_hrtime() : -1;
     uint32_t res = 0;
-    uint64_t val = 0;
-    if (!exited && (dl < 0 || left > 0)) (void)ms_token_park(tok, left, &val, &res);
-    child_disarm(c, tok);
+    if (!exited && (dl < 0 || left > 0)) res = ms_token_park(tok, left);
+    ms_wake_slot_disarm(&c->token, tok);
     if (exited) {
       *out = code;
       break;
@@ -542,7 +490,7 @@ uint8_t msstd_process_replace_raw(const MsString *prog, const MsList *args, cons
   else if (args->len == 0)
     ms_fail_status(&fail, MS_STATUS_INVALID_INPUT);
   else {
-    char *p = cstr_of(ms_string_span(prog)), **av = cvec(args, NULL), **ev = cvec(env_pairs, NULL);
+    char *p = ms_cstr_from_span(ms_string_span(prog)), **av = cvec(args, NULL), **ev = cvec(env_pairs, NULL);
     const int rc = ms_sys_process_exec(p, av, ev);
     if (rc == UV_ENOTSUP)
       ms_fail_status(&fail, MS_STATUS_UNSUPPORTED);
@@ -560,11 +508,7 @@ static void sig_drop(MsObj *o) {
   ms_free(w->queue);
   ms_free(w);
 }
-static void sig_notify(void *p) {
-  MsSignalWatcher *w = p;
-  const uint64_t t = atomic_exchange(&w->parked, 0);
-  if (t != 0) ms_token_post_remote(t, 1);
-}
+static void sig_notify(void *p) { ms_wake_slot_wake(&((MsSignalWatcher *)p)->parked); }
 uint8_t msstd_process_watch_signals(const MsList *signals, uint8_t has_cap, int64_t cap, MsObj **out, MsString *err) {
   const int64_t sz = has_cap != 0 ? cap : DEF_CAP;
   MsFail fail = ms_fail_new();
@@ -622,14 +566,9 @@ uint8_t msstd_process_signal_next(MsObj *o, int64_t *out, MsString *err) {
     if (fd >= 0)
       res = ms_task_wait_fd(fd, MS_WAIT_READ, -1);
     else {
-      const uint64_t tok = ms_token_new(MS_TOKEN_REMOTE);
-      atomic_store(&w->parked, tok);
-      if (!w->closed && !ms_sys_signals_pending(w->observer)) {
-        uint64_t v = 0;
-        (void)ms_token_park(tok, -1, &v, &res);
-      }
-      atomic_store(&w->parked, 0);
-      (void)ms_token_free(tok);
+      const uint64_t tok = ms_wake_slot_arm(&w->parked);
+      if (!w->closed && !ms_sys_signals_pending(w->observer)) res = ms_token_park(tok, -1);
+      ms_wake_slot_disarm(&w->parked, tok);
     }
     if ((res & MS_WAIT_CANCELLED) != 0) {
       ms_fail_text(&f, "cancelled");
@@ -644,25 +583,10 @@ void msstd_process_signal_close(MsObj *o) {
     ms_sys_signals_stop(w->observer);
   }
 }
-static int64_t fd_xfer(uv_file fd, uint8_t *dst, const uint8_t *src, size_t len) {
-  const unsigned n = len > (size_t)INT32_MAX ? (unsigned)INT32_MAX : (unsigned)len;
-  const uv_buf_t buf = uv_buf_init(dst != NULL ? (char *)dst : (char *)(uintptr_t)src, n);
-  int64_t r = 0;
-  do {
-    uv_fs_t req;
-    r = dst != NULL ? uv_fs_read(NULL, &req, fd, &buf, 1, -1, NULL) : uv_fs_write(NULL, &req, fd, &buf, 1, -1, NULL);
-    uv_fs_req_cleanup(&req);
-  } while (r == UV_EINTR);
-  return r;
-}
 static MsString fd_err_text(const char *op, int code) {
   MsStrBuild b = ms_strbuild_new();
-  ms_strbuild_append_text(&b, op);
-  ms_strbuild_append_text(&b, ": ");
-  ms_strbuild_append_text(&b, code != 0 ? uv_strerror(code) : "accepted no bytes");
-  MsString out = ms_strbuild_finish(&b);
-  ms_strbuild_free(&b);
-  return out;
+  ms_strbuild_printf(&b, "%s: %s", op, code != 0 ? uv_strerror(code) : "accepted no bytes");
+  return ms_strbuild_finish(&b);
 }
 int64_t msrt_fd_prep(int64_t fd, int64_t flags, int64_t *file_left) {
   *file_left = 0;
@@ -685,7 +609,7 @@ int64_t msrt_fd_read_step(int64_t fd, int64_t cap, uint8_t check_ready, MsBytes 
   if (check_ready != 0 && !ms_sys_fd_readable_now((int)fd)) return 2;
   const size_t c = cap > 0 ? (size_t)cap : 65536;
   uint8_t *blk = ms_alloc(c);
-  const int64_t r = fd_xfer((uv_file)fd, blk, NULL, c);
+  const int64_t r = xfer_sync((uv_file)fd, blk, c, false, -1);
   if (r > 0) {
     const size_t n = (size_t)r;
     if (n < c / 2) {
@@ -706,7 +630,7 @@ int64_t msrt_fd_read_step(int64_t fd, int64_t cap, uint8_t check_ready, MsBytes 
 int64_t msrt_fd_write_step(int64_t fd, const MsList *data, int64_t start, MsString *err) {
   *err = ms_string_empty();
   if (fd < 0 || start < 0 || (size_t)start >= data->len) return 0;
-  const int64_t r = fd_xfer((uv_file)fd, NULL, (const uint8_t *)data->ptr + (size_t)start, data->len - (size_t)start);
+  const int64_t r = xfer_sync((uv_file)fd, (uint8_t *)data->ptr + (size_t)start, data->len - (size_t)start, true, -1);
   if (r > 0) return r;
   if (r == UV_EAGAIN) return 0;
   *err = fd_err_text("write", r < 0 ? (int)r : 0);

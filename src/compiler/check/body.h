@@ -86,8 +86,12 @@ bool body_expr_is_atomic(const MsExpr *expr);
 bool body_is_none_type(const Body *body, MsTy ty);
 void body_report_uninferred_none(Body *body, MsPos pos);
 void body_report_empty_literal(Body *body, const MsExpr *expr);
-MsTy body_expect(Body *body, const MsExpr *expr, MsTy expected, MsSpan context);
-void body_check_assignable(Body *body, const MsExpr *expr, MsTy actual, MsTy expected, MsSpan context);
+/* Where a checked value sits, kept as data and rendered by `body_context_append` only when a mismatch is reported:
+ * fixed `text`, argument `index` of `target`, the initializer of `name`, or literal entry `index` (`entry`). */
+typedef struct Context { const char *text; const struct Target *target; size_t index; MsName name; bool entry; } Context;
+#define CONTEXT_TEXT(literal) ((Context){.text = (literal)})
+MsTy body_expect(Body *body, const MsExpr *expr, MsTy expected, Context context);
+void body_check_assignable(Body *body, const MsExpr *expr, MsTy actual, MsTy expected, Context context);
 void body_convert(Body *body, const MsExpr *expr, MsTy actual, MsTy expected);
 bool body_report_operand_mismatch(Body *body, const MsExpr *expr, MsTy left, MsTy right);
 bool body_report_type_member(Body *body, MsPos pos, MsTy owner, MsName name, bool call);
@@ -144,7 +148,7 @@ MsName target_param_name(const Body *body, const Target *target, size_t index);
 bool target_positional(const Body *body, const Target *target, size_t index);
 void body_report_arguments(Body *body, const Target *target, const MsExpr *call, const Matched *matched);
 bool body_param_omittable(const Body *body, const MsParam *param);
-void body_argument_context(Body *body, const Target *target, size_t index, MsStrBuild *context);
+void body_context_append(Body *body, Context context, MsStrBuild *out);
 bool body_only_callback_diagnostics(const MsCheckProgram *program, size_t before);
 void body_report_own_variables(Body *body, const MsExpr *call, const Target *target, const MsInstance *instance, size_t before);
 void body_report_conflict(Body *body, const MsExpr *call, const Target *target, const MsInstance *instance,

@@ -18,42 +18,10 @@ export fn is_valid(data Bytes) Bool {
 	var at UInt = 0
 
 	while at < n {
-		lead := data.get(at).to_int()
+		value := decode_at(data, at, n)
+		if value < 0 { return false }
 
-		if lead < 128 {
-			at += 1
-			continue
-		}
-
-		if lead < 194 or lead > 244 { return false }
-
-		if lead < 224 {
-			if at + 1 >= n { return false }
-
-			b1 := data.get(at + 1).to_int()
-			if b1 < 128 or b1 > 191 { return false }
-
-			at += 2
-		} else if lead < 240 {
-			if at + 2 >= n { return false }
-
-			b1 := data.get(at + 1).to_int()
-			b2 := data.get(at + 2).to_int()
-			if b1 < second_low(lead) or b1 > second_high(lead) { return false }
-			if b2 < 128 or b2 > 191 { return false }
-
-			at += 3
-		} else {
-			if at + 3 >= n { return false }
-
-			b1 := data.get(at + 1).to_int()
-			b2 := data.get(at + 2).to_int()
-			b3 := data.get(at + 3).to_int()
-			if b1 < second_low(lead) or b1 > second_high(lead) { return false }
-			if b2 < 128 or b2 > 191 or b3 < 128 or b3 > 191 { return false }
-
-			at += 4
-		}
+		at += scalar_width(value)
 	}
 
 	return true
@@ -107,26 +75,14 @@ fn decode_at(data Bytes, start, stop UInt) Int {
 	if lead < 128 { return lead }
 	if lead < 194 or lead > 244 { return INVALID }
 
-	var size UInt = 4
-	var value = lead - 240
-
-	if lead < 240 {
-		size = 3
-		value = lead - 224
-	}
-
-	if lead < 224 {
-		size = 2
-		value = lead - 192
-	}
+	size := sequence_size(lead)
+	var value = lead - lead_base(size)
 
 	for step in 1..size {
 		if start + step >= stop { return INCOMPLETE }
 
 		byte := data.get(start + step).to_int()
-		low := if step == 1 { second_low(lead) } else { 128 }
-		high := if step == 1 { second_high(lead) } else { 191 }
-		if byte < low or byte > high { return INVALID }
+		if not continuation_ok(byte, lead, step) { return INVALID }
 
 		value = value * 64 + byte - 128
 	}
@@ -134,7 +90,26 @@ fn decode_at(data Bytes, start, stop UInt) Int {
 	return value
 }
 
-fn scalar_width(value Int) UInt {
+// The length of the sequence a lead byte starts.
+fn sequence_size(lead Int) Int {
+	if lead < 224 { return 2 }
+	return if lead < 240 { 3 } else { 4 }
+}
+
+// The lead byte of a sequence of `size` bytes with no payload bits.
+fn lead_base(size Int) Int {
+	if size == 2 { return 192 }
+	return if size == 3 { 224 } else { 240 }
+}
+
+// Whether `byte` may sit at position `step` of a sequence led by `lead`: the second
+// byte has lead-specific bounds that rule out overlongs and surrogates.
+fn continuation_ok(byte, lead, step Int) Bool {
+	if step == 1 { return byte >= second_low(lead) and byte <= second_high(lead) }
+	return byte >= 128 and byte <= 191
+}
+
+fn scalar_width(value Int) Int {
 	if value < 128 { return 1 }
 	if value < 2048 { return 2 }
 	if value < 65536 { return 3 }

@@ -14,13 +14,9 @@
 
 MsOsText ms_os_text_new(MsSpan span) {
   size_t size = 0;
-  if (!ms_size_add(span.len, 1, &size)) {
-    ms_fatal(MS_FATAL_OVERFLOW, "os text size");
-  }
+  if (!ms_size_add(span.len, 1, &size)) ms_fatal(MS_FATAL_OVERFLOW, "os text size");
   uint8_t *bytes = ms_alloc(size);
-  if (span.len != 0) {
-    __builtin_memcpy(bytes, span.ptr, span.len);
-  }
+  if (span.len != 0) __builtin_memcpy(bytes, span.ptr, span.len);
   bytes[span.len] = 0;
   return (MsOsText){.ptr = (char *)bytes};
 }

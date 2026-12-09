@@ -24,9 +24,7 @@ static void append_unsigned(MsStrBuild *builder, va_list *args, Length length) {
 static void append_counted(MsStrBuild *builder, va_list *args) {
   int length = va_arg(*args, int);
   const char *text = va_arg(*args, const char *);
-  if (length > 0) {
-    ms_strbuild_append(builder, ms_span_of((const uint8_t *)text, (size_t)length));
-  }
+  if (length > 0) ms_strbuild_append(builder, ms_span_of((const uint8_t *)text, (size_t)length));
 }
 
 /* Formats the verb at `format` (just past the `%`); returns the characters it used. */
@@ -56,12 +54,17 @@ static size_t append_verb(MsStrBuild *builder, const char *format, va_list *args
 void ms_strbuild_printf(MsStrBuild *builder, const char *format, ...) {
   va_list args;
   va_start(args, format);
+  ms_strbuild_vprintf(builder, format, args);
+  va_end(args);
+}
+
+void ms_strbuild_vprintf(MsStrBuild *builder, const char *format, va_list args) {
+  va_list copy;
+  va_copy(copy, args);
   while (*format != '\0') {
     if (*format != '%') {
       const char *run = format;
-      while (*format != '\0' && *format != '%') {
-        format++;
-      }
+      while (*format != '\0' && *format != '%') format++;
       ms_strbuild_append(builder, ms_span_of((const uint8_t *)run, (size_t)(format - run)));
       continue;
     }
@@ -71,7 +74,7 @@ void ms_strbuild_printf(MsStrBuild *builder, const char *format, ...) {
       format++;
       continue;
     }
-    format += append_verb(builder, format, &args);
+    format += append_verb(builder, format, &copy);
   }
-  va_end(args);
+  va_end(copy);
 }

@@ -9,8 +9,10 @@ import (
 	JsonValue from "@std/data/json.ms",
 	ReadStream from "@std/io/io.ms",
 
-	invalid_data, out_of_range from "@std/internal/errors.ms",
+	parse_duration_nanos from "@std/internal/duration_parse.ms",
+	out_of_range from "@std/internal/errors.ms",
 	msrt_promise_sleep from "@std/internal/promises.ms",
+	LocalFields,
 	time_clock_now,
 	time_duration_abs,
 	time_duration_add,
@@ -35,6 +37,16 @@ import (
 	time_wall_clock_now from "@std/internal/time.ms",
 	load, local_name from "@std/internal/zone.ms",
 )
+
+// The text of a span under one second: nanoseconds, microseconds or milliseconds.
+fn subsecond_text(nanos Int) String {
+	if nanos < 1000 { return f"{nanos}ns" }
+	if nanos < 1000000 {
+		return f"{duration_decimal(nanos / 1000, nanos % 1000, 3)}µs"
+	}
+
+	return f"{duration_decimal(nanos / 1000000, nanos % 1000000, 6)}ms"
+}
 
 // A span of elapsed time, counted in signed nanoseconds.
 export type Duration {
@@ -142,13 +154,7 @@ fn Duration.to_string() String {
 	sign := if total < 0 { "-" } else { "" }
 	whole := total / 1000000000 * step
 	sub := total % 1000000000 * step
-	if whole == 0 and sub < 1000 { return f"{sign}{sub}ns" }
-	if whole == 0 and sub < 1000000 {
-		return f"{sign}{duration_decimal(sub / 1000, sub % 1000, 3)}µs"
-	}
-	if whole == 0 {
-		return f"{sign}{duration_decimal(sub / 1000000, sub % 1000000, 6)}ms"
-	}
+	if whole == 0 { return f"{sign}{subsecond_text(sub)}" }
 
 	hours := whole / 3600
 	minutes := whole % 3600 / 60
@@ -259,11 +265,17 @@ fn duration_of(whole, rest Int) Duration! {
 		r -= 1000000000
 	}
 
-	if w > 9223372036 or w < -9223372036 { return error(out_of_range()) }
-	if w == 9223372036 and r > 854775807 { return error(out_of_range()) }
-	if w == -9223372036 and r < -854775808 { return error(out_of_range()) }
+	if not within_duration(w, r) { return error(out_of_range()) }
 
 	return ok(Duration(nanos: w * 1000000000 + r))
+}
+
+// True when `w` seconds and `r` nanoseconds of the same sign fit an Int of nanoseconds.
+fn within_duration(w, r Int) Bool {
+	if w > 9223372036 or w < -9223372036 { return false }
+	if w == 9223372036 and r > 854775807 { return false }
+
+	return not (w == -9223372036 and r < -854775808)
 }
 
 // A wall-clock time with Unix seconds and nanoseconds.
@@ -330,43 +342,40 @@ fn Timestamp.shift(duration Duration) Timestamp! {
 	return ok(Timestamp(seconds: seconds, nanos: nanos))
 }
 
+// True when the fields are normalized and within about 126,000 years of the epoch.
+fn Timestamp.is_near() Bool {
+	if self.nanos < 0 or self.nanos >= 1000000000 { return false }
+	return self.seconds < 4000000000000 and self.seconds > -4000000000000
+}
+
+// The difference in nanoseconds of normalized fields of nearby timestamps, where the
+// subtraction and product cannot overflow, or null for any other pair.
+fn Timestamp.near_difference(other Timestamp) Int? {
+	if not (self.is_near() and other.is_near()) { return null }
+
+	close := self.seconds - other.seconds
+	if close <= -9000000000 or close >= 9000000000 { return null }
+
+	return close * 1000000000 + self.nanos - other.nanos
+}
+
 // Returns this timestamp minus `other` as a duration. A result that does not fit a
 // Duration returns `ERANGE`.
 fn Timestamp.difference(other Timestamp) Duration! {
-	// Normalized fields of nearby timestamps: the subtraction and product cannot
-	// overflow.
-	if (
-		self.nanos >= 0 and self.nanos < 1000000000 and other.nanos >= 0
-		and other.nanos < 1000000000
-	) {
-		if (
-			self.seconds < 4000000000000 and self.seconds > -4000000000000
-			and other.seconds < 4000000000000 and other.seconds > -4000000000000
-		) {
-			close := self.seconds - other.seconds
-			if close > -9000000000 and close < 9000000000 {
-				return ok(
-					Duration(
-						nanos: close * 1000000000 + self.nanos - other.nanos
-					)
-				)
-			}
-		}
-	}
+	near := self.near_difference(other)
+	if near != null { return ok(Duration(nanos: near)) }
 
 	// Seconds of opposite sign can overflow when subtracted; the result would be far
 	// outside a Duration anyway.
-	if (
-		self.seconds >= 0 and other.seconds < 0
-		and self.seconds > 9223372036854775807 + other.seconds
-	) {
-		return error(out_of_range())
+	if self.seconds >= 0 and other.seconds < 0 {
+		if self.seconds > 9223372036854775807 + other.seconds {
+			return error(out_of_range())
+		}
 	}
-	if (
-		self.seconds < 0 and other.seconds > 0
-		and self.seconds < -9223372036854775807 + other.seconds - 1
-	) {
-		return error(out_of_range())
+	if self.seconds < 0 and other.seconds > 0 {
+		if self.seconds < -9223372036854775807 + other.seconds - 1 {
+			return error(out_of_range())
+		}
 	}
 
 	sd := self.seconds - other.seconds
@@ -523,14 +532,10 @@ fn CalendarDate.days_between(other CalendarDate) Int {
 // Returns the date `days` days after this one (`days` may be negative). Returns
 // `ERANGE` if the result falls outside `0001-01-01` through `9999-12-31`.
 fn CalendarDate.add_days(days Int) CalendarDate! {
-	if days < -3652059 or days > 3652059 {
-		return error(Error("date out of range", kind: "ERANGE"))
-	}
+	if days < -3652059 or days > 3652059 { return error(date_out_of_range()) }
 
 	target := days_from_civil(self.year, self.month, self.day) + days
-	if target < -719162 or target > 2932896 {
-		return error(Error("date out of range", kind: "ERANGE"))
-	}
+	if target < -719162 or target > 2932896 { return error(date_out_of_range()) }
 
 	return ok(civil_from_days(target))
 }
@@ -539,14 +544,10 @@ fn CalendarDate.add_days(days Int) CalendarDate! {
 // the day to the last day of the target month (e.g. Jan 31 + 1 month is Feb 28/29).
 // Returns `ERANGE` if the result falls outside years 1 through 9999.
 fn CalendarDate.add_months(months Int) CalendarDate! {
-	if months < -120000 or months > 120000 {
-		return error(Error("date out of range", kind: "ERANGE"))
-	}
+	if months < -120000 or months > 120000 { return error(date_out_of_range()) }
 
 	total := (self.year - 1) * 12 + (self.month - 1) + months
-	if total < 0 or total > 119987 {
-		return error(Error("date out of range", kind: "ERANGE"))
-	}
+	if total < 0 or total > 119987 { return error(date_out_of_range()) }
 
 	year := total / 12 + 1
 	month := total % 12 + 1
@@ -558,14 +559,10 @@ fn CalendarDate.add_months(months Int) CalendarDate! {
 // Feb 29 to Feb 28 in non-leap years. Returns `ERANGE` if the result falls outside
 // years 1 through 9999.
 fn CalendarDate.add_years(years Int) CalendarDate! {
-	if years < -10000 or years > 10000 {
-		return error(Error("date out of range", kind: "ERANGE"))
-	}
+	if years < -10000 or years > 10000 { return error(date_out_of_range()) }
 
 	year := self.year + years
-	if year < 1 or year > 9999 {
-		return error(Error("date out of range", kind: "ERANGE"))
-	}
+	if year < 1 or year > 9999 { return error(date_out_of_range()) }
 
 	day := self.day.min(days_in_month(year, self.month))
 	return ok(CalendarDate(year: year, month: self.month, day: day))
@@ -587,7 +584,13 @@ fn CalendarDate.to_json() JsonValue {
 // Converts this date to midnight (`00:00:00`) in `zone` (default `"UTC"`), using the
 // same zone rules as `from_calendar`.
 fn CalendarDate.to_timestamp(zone String = "UTC") Timestamp! {
-	return from_calendar(self.year, self.month, self.day, 0, 0, 0, 0, zone)
+	return from_calendar(
+		CalendarFields(year: self.year, month: self.month, day: self.day), zone
+	)
+}
+
+fn date_out_of_range() Error {
+	return Error("date out of range", kind: "ERANGE")
 }
 
 // Validates and constructs a Gregorian `CalendarDate` for years 1 through 9999.
@@ -611,12 +614,10 @@ export fn parse_date(text String) CalendarDate! {
 		return error(Error("invalid date", kind: "EBADMSG"))
 	}
 
+	// A field that is not all digits is -1, which no valid field is.
 	y := parse_ascii_digits(raw, 0, 4)
 	m := parse_ascii_digits(raw, 5, 2)
 	d := parse_ascii_digits(raw, 8, 2)
-	if y == null or m == null or d == null {
-		return error(Error("invalid date", kind: "EBADMSG"))
-	}
 	if y < 1 or m < 1 or m > 12 or d < 1 or d > days_in_month(y, m) {
 		return error(Error("invalid date", kind: "EBADMSG"))
 	}
@@ -666,12 +667,13 @@ fn civil_from_days(days Int) CalendarDate {
 	return CalendarDate(year: year, month: month, day: day)
 }
 
-fn parse_ascii_digits(data Bytes, start, count UInt) Int? {
+// The number written by `count` ASCII digits at `start`, or -1 when one is not a digit.
+fn parse_ascii_digits(data Bytes, start, count Int) Int {
 	var total = 0
 
 	for i in 0..count {
 		ch := data.get(start + i).to_int()
-		if ch < 48 or ch > 57 { return null }
+		if ch < 48 or ch > 57 { return -1 }
 
 		total = total * 10 + (ch - 48)
 	}
@@ -750,138 +752,7 @@ Whitespace, exponents, missing units and other syntax return `EBADMSG`, even aft
 A well-formed span outside -9223372036854775808 through 9223372036854775807 nanoseconds returns `ERANGE`.
 */
 export fn parse_duration(text String) Duration! {
-	data := text.view_bytes()
-	size := data.length()
-	if size == 0 { return error(invalid_data()) }
-
-	var pos UInt = 0
-	negative := data.get(0).to_int() == 45
-	if negative or data.get(0).to_int() == 43 { pos += 1 }
-	if pos == size { return error(invalid_data()) }
-	if size - pos == 1 and data.get(pos).to_int() == 48 { return ok(nanoseconds(0)) }
-
-	// Accumulate negatively: the minimum Duration has no positive counterpart.
-	limit := if negative { -9223372036854775807 - 1 } else { -9223372036854775807 }
-	var total = 0
-	var overflow = false
-
-	while pos < size {
-		start := pos
-		var whole = 0
-
-		while pos < size {
-			digit := data.get(pos).to_int() - 48
-			if digit < 0 or digit > 9 { break }
-
-			if not overflow {
-				if (
-					whole < -922337203685477580
-					or (whole == -922337203685477580 and digit > 8)
-				) {
-					overflow = true
-				} else {
-					whole = whole * 10 - digit
-				}
-			}
-
-			pos += 1
-		}
-
-		has_whole := pos > start
-		var fraction_start = pos
-
-		if pos < size and data.get(pos).to_int() == 46 {
-			pos += 1
-			fraction_start = pos
-
-			while pos < size {
-				digit := data.get(pos).to_int() - 48
-				if digit < 0 or digit > 9 { break }
-
-				pos += 1
-			}
-		}
-
-		fraction_end := pos
-		if not has_whole and fraction_start == fraction_end {
-			return error(invalid_data())
-		}
-		if pos == size { return error(invalid_data()) }
-
-		var scale = 0
-		suffix := data.get(pos).to_int()
-		pos += 1
-
-		if suffix == 104 {
-			scale = 3600000000000
-		} else if suffix == 115 {
-			scale = 1000000000
-		} else if suffix == 109 {
-			scale = 60000000000
-
-			if pos < size and data.get(pos).to_int() == 115 {
-				scale = 1000000
-				pos += 1
-			}
-		} else if suffix == 110 or suffix == 117 {
-			if pos == size or data.get(pos).to_int() != 115 {
-				return error(invalid_data())
-			}
-
-			scale = if suffix == 110 { 1 } else { 1000 }
-			pos += 1
-		} else if suffix == 194 or suffix == 206 {
-			second := if suffix == 194 { 181 } else { 188 }
-			if (
-				size - pos < 2 or data.get(pos).to_int() != second
-				or data.get(pos + 1).to_int() != 115
-			) {
-				return error(invalid_data())
-			}
-
-			scale = 1000
-			pos += 2
-		} else {
-			return error(invalid_data())
-		}
-
-		// Continue syntax validation after overflow, but skip further arithmetic.
-		if overflow { continue }
-
-		if whole < limit / scale {
-			overflow = true
-			continue
-		}
-
-		integral := whole * scale
-
-		if total < limit - integral {
-			overflow = true
-			continue
-		}
-
-		total += integral
-
-		// Reverse decimal evaluation gives floor(fraction * scale) exactly for
-		// arbitrarily many digits. Each intermediate is less than 10 * scale.
-		var fraction = 0
-		var cursor = fraction_end
-
-		while cursor > fraction_start {
-			cursor -= 1
-			fraction = ((data.get(cursor).to_int() - 48) * scale + fraction) / 10
-		}
-
-		if total < limit + fraction {
-			overflow = true
-		} else {
-			total -= fraction
-		}
-	}
-
-	if overflow { return error(out_of_range()) }
-
-	return ok(nanoseconds(if negative { total } else { -total }))
+	return ok(nanoseconds(parse_duration_nanos(text)?))
 }
 
 // Parses an RFC 3339 timestamp with an explicit time zone.
@@ -889,19 +760,36 @@ export fn parse_timestamp(text String) Timestamp! {
 	return time_parse_timestamp(text)
 }
 
+// The calendar fields `from_calendar` reads; the time of day defaults to midnight.
+export type CalendarFields {
+	// The year, 1 through 9999.
+	year Int
+	// The month, 1 (January) through 12.
+	month Int
+	// The day of the month, starting at 1.
+	day Int
+	// The hour, 0 through 23.
+	hour Int = 0
+	// The minute, 0 through 59.
+	minute Int = 0
+	// The second, 0 through 59.
+	second Int = 0
+	// The nanosecond within the second, 0 through 999999999.
+	nanosecond Int = 0
+}
+
 /*
 Builds a timestamp from calendar fields interpreted in a time zone (see `Timestamp.calendar` for zone names).
 Fields outside their calendar range, such as month 13 or February 30, return `ERANGE`; an unknown zone returns `EINVAL`.
 A local time skipped or repeated by a daylight-saving change resolves to the earlier valid offset.
 */
-export fn from_calendar(
-	year, month, day, hour, minute, second, nanosecond Int, zone String
-) Timestamp! {
+export fn from_calendar(fields CalendarFields, zone String) Timestamp! {
 	resolved := load(zone)?
-	local := time_local_from_calendar(
-		year, month, day, hour, minute, second, nanosecond
-	)?
-	return time_from_local(local, nanosecond, resolved.offset_for_local(local))
+	local := time_local_from_calendar(LocalFields(
+		year: fields.year, month: fields.month, day: fields.day, hour: fields.hour,
+		minute: fields.minute, second: fields.second, nanosecond: fields.nanosecond
+	))?
+	return time_from_local(local, fields.nanosecond, resolved.offset_for_local(local))
 }
 
 // Returns the host's local time zone name, or `UTC` when it cannot be determined.

@@ -3,6 +3,8 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	ReadStream, through from "@std/io/io.ms",
+
+	MultipartParts, make_part from "@std/internal/multipart.ms",
 )
 
 /*
@@ -94,6 +96,43 @@ export type Part {
 	filename String = ""
 }
 
+// One `extension=media type` pair per line. The first line of a media type holds the
+// extension `extension_for_media_type` returns.
+MEDIA_TYPES := """
+html=text/html; charset=utf-8
+htm=text/html; charset=utf-8
+css=text/css; charset=utf-8
+js=text/javascript; charset=utf-8
+mjs=text/javascript; charset=utf-8
+txt=text/plain; charset=utf-8
+csv=text/csv; charset=utf-8
+md=text/markdown; charset=utf-8
+xml=text/xml; charset=utf-8
+json=application/json
+pdf=application/pdf
+zip=application/zip
+gz=application/gzip
+tar=application/x-tar
+wasm=application/wasm
+toml=application/toml
+yaml=application/yaml
+yml=application/yaml
+png=image/png
+jpg=image/jpeg
+jpeg=image/jpeg
+gif=image/gif
+webp=image/webp
+svg=image/svg+xml
+ico=image/x-icon
+mp3=audio/mpeg
+wav=audio/wav
+mp4=video/mp4
+webm=video/webm
+woff=font/woff
+woff2=font/woff2
+ttf=font/ttf
+"""
+
 // Returns the media type for a file extension, with or without the leading dot and in
 // any case, or null when unknown. Text types include `charset=utf-8`, as in
 // `text/html; charset=utf-8`.
@@ -101,41 +140,12 @@ export fn media_type_for_extension(extension String) String? {
 	lowered := extension.lower()
 	key := lowered.cut_prefix(".") or lowered
 
-	match key {
-		"html" => return "text/html; charset=utf-8"
-		"htm" => return "text/html; charset=utf-8"
-		"css" => return "text/css; charset=utf-8"
-		"js" => return "text/javascript; charset=utf-8"
-		"mjs" => return "text/javascript; charset=utf-8"
-		"txt" => return "text/plain; charset=utf-8"
-		"csv" => return "text/csv; charset=utf-8"
-		"md" => return "text/markdown; charset=utf-8"
-		"xml" => return "text/xml; charset=utf-8"
-		"json" => return "application/json"
-		"pdf" => return "application/pdf"
-		"zip" => return "application/zip"
-		"gz" => return "application/gzip"
-		"tar" => return "application/x-tar"
-		"wasm" => return "application/wasm"
-		"toml" => return "application/toml"
-		"yaml" => return "application/yaml"
-		"yml" => return "application/yaml"
-		"png" => return "image/png"
-		"jpg" => return "image/jpeg"
-		"jpeg" => return "image/jpeg"
-		"gif" => return "image/gif"
-		"webp" => return "image/webp"
-		"svg" => return "image/svg+xml"
-		"ico" => return "image/x-icon"
-		"mp3" => return "audio/mpeg"
-		"wav" => return "audio/wav"
-		"mp4" => return "video/mp4"
-		"webm" => return "video/webm"
-		"woff" => return "font/woff"
-		"woff2" => return "font/woff2"
-		"ttf" => return "font/ttf"
-		_ => return null
+	for line in MEDIA_TYPES.lines() {
+		at := line.index_of("=") or 0
+		if line.view(0, at) == key { return line.view(at + 1, line.length()).clone() }
 	}
+
+	return null
 }
 
 // Returns the first extension, with its dot, registered for a media type (parameters
@@ -143,37 +153,13 @@ export fn media_type_for_extension(extension String) String? {
 export fn extension_for_media_type(media_type String) String? {
 	wanted := media_type.split(";")[0].trim().lower()
 
-	match wanted {
-		"text/html" => return ".html"
-		"text/css" => return ".css"
-		"text/javascript" => return ".js"
-		"text/plain" => return ".txt"
-		"text/csv" => return ".csv"
-		"text/markdown" => return ".md"
-		"text/xml" => return ".xml"
-		"application/json" => return ".json"
-		"application/pdf" => return ".pdf"
-		"application/zip" => return ".zip"
-		"application/gzip" => return ".gz"
-		"application/x-tar" => return ".tar"
-		"application/wasm" => return ".wasm"
-		"application/toml" => return ".toml"
-		"application/yaml" => return ".yaml"
-		"image/png" => return ".png"
-		"image/jpeg" => return ".jpg"
-		"image/gif" => return ".gif"
-		"image/webp" => return ".webp"
-		"image/svg+xml" => return ".svg"
-		"image/x-icon" => return ".ico"
-		"audio/mpeg" => return ".mp3"
-		"audio/wav" => return ".wav"
-		"video/mp4" => return ".mp4"
-		"video/webm" => return ".webm"
-		"font/woff" => return ".woff"
-		"font/woff2" => return ".woff2"
-		"font/ttf" => return ".ttf"
-		_ => return null
+	for line in MEDIA_TYPES.lines() {
+		at := line.index_of("=") or 0
+		essence := line.view(at + 1, line.length()).split(";")[0]
+		if essence == wanted { return f".{line.view(0, at)}" }
 	}
+
+	return null
 }
 
 // Parses `type/subtype; name=value; name="quoted value"`. Names and the essence are
@@ -292,74 +278,9 @@ fn quote_value(value String) String {
 	return f"\"{escaped}\""
 }
 
-// The parameters of a part's Content-Disposition, read as browsers write them (the HTML
-// multipart/form-data encoding): a quoted value takes every character literally, a
-// backslash included, so `C:\x\y.txt` survives, and ends at the first quote followed by
-// `;` or the end of the header. Browsers escape a quote in a name as `%22`, so no quote
-// inside a value precedes a `;`. Names are lower-cased and the first of a repeated name
-// wins.
-fn disposition_params(text String) Map[String, String] {
-	cs := text.chars()
-	var params = Map[String, String]()
-	count := cs.length()
-	var at UInt = 0
-	while at < count and cs[at] != ";" { at += 1 }
-
-	while at < count {
-		at += 1
-
-		var name = ""
-
-		while at < count and cs[at] != "=" and cs[at] != ";" {
-			name += cs[at]
-			at += 1
-		}
-
-		if at >= count or cs[at] == ";" { continue }
-
-		at += 1
-		while at < count and (cs[at] == " " or cs[at] == "\t") { at += 1 }
-
-		var value = ""
-
-		if at < count and cs[at] == "\"" {
-			at += 1
-
-			var closed = false
-
-			while at < count and not closed {
-				var end = at + 1
-				while end < count and (cs[end] == " " or cs[end] == "\t") { end += 1 }
-
-				if cs[at] == "\"" and (end >= count or cs[end] == ";") {
-					closed = true
-					at = end
-				} else {
-					value += cs[at]
-					at += 1
-				}
-			}
-		} else {
-			while at < count and cs[at] != ";" {
-				value += cs[at]
-				at += 1
-			}
-
-			value = value.trim().clone()
-		}
-
-		key := name.trim().lower()
-		if not key.is_empty() and params.get(key) == null {
-			params.add(key, value)
-		}
-	}
-
-	return params
-}
-
 // A form field or file name as browsers write it in Content-Disposition: always quoted,
 // a quote, CR and LF as
-// `%22`, `%0D` and `%0A`, everything else, a backslash included, as it is. `disposition_params` reads it back.
+// `%22`, `%0D` and `%0A`, everything else, a backslash included, as it is. `parse_multipart` reads it back.
 fn form_value(value String) String {
 	safe := value.replace("\r", "%0D").replace("\n", "%0A").replace("\"", "%22")
 	return f"\"{safe}\""
@@ -413,94 +334,6 @@ export fn multipart_boundary(content_type String) String? {
 	return media.params.get("boundary")
 }
 
-// Returns the byte offset where a part's body begins once the blank line after its
-// headers has arrived, or null if more bytes are needed.
-fn find_part_data_start(section Bytes) UInt? {
-	crlf := "\r\n".view_bytes()
-	var padding UInt = 0
-
-	while padding < section.length() {
-		byte := section.get(padding)
-		if byte != 32 and byte != 9 { break }
-
-		padding += 1
-	}
-
-	framed := section.view(padding, section.length())
-	if framed.length() < 2 or not framed.starts_with(crlf) { return null }
-
-	inner := framed.view(2, framed.length())
-	if inner.starts_with(crlf) { return padding + 4 }
-
-	blank := inner.index_of("\r\n\r\n".view_bytes())
-	if blank == null { return null }
-
-	return padding + 2 + blank + 4
-}
-
-// Builds one part from the bytes after a delimiter line's boundary: optional SP/HT, a
-// CRLF, headers, a blank line and the body. When `body` is non-null, `section` holds
-// only the header block and `body` is moved directly into `Part.data`.
-fn make_part_with_body(section Bytes, move body Bytes?) Part! {
-	crlf := "\r\n".view_bytes()
-
-	// RFC 2046 permits transport-added SP/HT before this delimiter line's CRLF.
-	var padding UInt = 0
-
-	while padding < section.length() {
-		byte := section.get(padding)
-		if byte != 32 and byte != 9 { break }
-
-		padding += 1
-	}
-
-	framed := section.view(padding, section.length())
-
-	// The next delimiter right after this one's line: a part with no headers and no
-	// body.
-	if framed.is_empty() and body == null { return ok(Part(data: "".to_bytes())) }
-	if not framed.starts_with(crlf) {
-		return error(Error("MIME: invalid multipart body", kind: "EBADMSG"))
-	}
-
-	inner := framed.view(2, framed.length())
-	var blank UInt? = 0
-	if not inner.starts_with(crlf) { blank = inner.index_of("\r\n\r\n".view_bytes()) }
-
-	// Without a blank line the section is only headers (RFC 2046 makes the blank line
-	// and body optional): the last header line's break is the delimiter's own.
-	var header_end = inner.length()
-	var data_start = inner.length()
-
-	if blank != null {
-		header_end = blank or 0
-		data_start = header_end + 4
-		if header_end == 0 { data_start = 2 }
-	}
-
-	header_text := inner.decode_utf8_range(0, header_end)
-	if header_text == null {
-		return error(Error("MIME: invalid multipart body", kind: "EBADMSG"))
-	}
-
-	headers := parse_headers(header_text)?
-	data := body or inner.view(data_start, inner.length()).clone()
-	var part = Part(headers: headers, data: data)
-	disposition := part.headers.get("Content-Disposition")
-
-	if disposition != null {
-		params := disposition_params(disposition)
-		part.name = params.get_or("name", "").clone()
-		part.filename = params.get_or("filename", "").clone()
-	}
-
-	return ok(part)
-}
-
-fn make_part(section Bytes) Part! {
-	return make_part_with_body(section, null)
-}
-
 /*
 Splits a multipart body into parts using `boundary`. Text before the first delimiter and after the
 closing delimiter is ignored. Parts keep their body bytes exactly; headers are parsed as `Headers`.
@@ -523,183 +356,6 @@ export fn parse_multipart(body Bytes, boundary String) List[Part]! {
 		parts.append(part)
 	}
 
-	return error(Error("MIME: invalid multipart body", kind: "EBADMSG"))
-}
-
-// Cuts a byte stream at delimiter lines, buffering one part at a time. Confirmed bytes
-// go into `pending`; only a delimiter-overlap suffix stays in `buffer` between chunks.
-// Once a multi-chunk part's blank line is seen, its header block stays in `head_bytes`
-// and `pending` holds only body bytes so finishing the part moves the body directly.
-// `in_part` is false until the first delimiter has passed; `done` after the closing delimiter.
-type MultipartParts {
-	delimiter, buffer, head_bytes Bytes
-	pending BytesBuilder
-	pending_size UInt
-	in_part, done Bool
-	max_part_bytes UInt?
-}
-
-fn var MultipartParts.step(move value Bytes, var out List[Part]) Void! {
-	if self.done { return ok() }
-
-	delim_len := self.delimiter.length()
-	var cur = "".to_bytes()
-
-	if (
-		self.in_part and self.pending_size > 0 and not self.buffer.is_empty()
-		and value.length() >= delim_len
-	) {
-		// Check only the narrow overlap seam between `self.buffer` and `value`; when
-		// the delimiter does not cross the seam we avoid concatenating the incoming
-		// chunk.
-		seam := self.buffer.concat(value.view(0, delim_len - 1))
-
-		if seam.index_of(self.delimiter) == null {
-			self.pending.append_bytes(self.buffer)
-			self.pending_size += self.buffer.length()
-			self.buffer = "".to_bytes()
-			cur = value
-		} else {
-			cur = self.buffer.concat(value)
-			self.buffer = "".to_bytes()
-		}
-	} else if self.buffer.is_empty() {
-		cur = value
-	} else {
-		cur = self.buffer.concat(value)
-		self.buffer = "".to_bytes()
-	}
-
-	var pos UInt = 0
-	total := cur.length()
-
-	while true {
-		rem := cur.view(pos, total)
-
-		if (
-			self.in_part and self.pending_size == 0 and rem.length() >= 2
-			and rem.starts_with("--".view_bytes())
-		) {
-			self.done = true
-			break
-		}
-
-		if self.in_part and rem.length() < 2 {
-			self.buffer = rem.clone()
-			break
-		}
-
-		at := rem.index_of(self.delimiter)
-
-		if at == null {
-			if not self.in_part {
-				// Preamble text is ignored; keep only a tail that could start the
-				// delimiter.
-				keep := delim_len - 1
-				size := rem.length()
-				self.buffer = if size > keep {
-					rem.view(size - keep, size).clone()
-				} else {
-					rem.clone()
-				}
-				break
-			}
-
-			limit := self.max_part_bytes
-
-			if limit != null {
-				held := self.pending_size + rem.length()
-
-				if held > delim_len and held - delim_len > limit {
-					self.buffer = rem.clone()
-					return error(Error("MIME: limit exceeded", kind: "EOVERFLOW"))
-				}
-			}
-
-			// Only the trailing delimiter-length minus one bytes can match a future
-			// chunk.
-			var stop UInt = 0
-			if rem.length() + 1 > delim_len { stop = rem.length() + 1 - delim_len }
-
-			if stop > 0 {
-				if self.head_bytes.is_empty() and self.pending_size == 0 {
-					data_start := find_part_data_start(rem.view(0, stop)) or 0
-
-					if data_start > 0 {
-						self.head_bytes = rem.view(0, data_start).clone()
-						self.pending.append_bytes(rem.view(data_start, stop))
-						self.pending_size += stop
-					} else {
-						self.pending.append_bytes(rem.view(0, stop))
-						self.pending_size += stop
-					}
-				} else {
-					self.pending.append_bytes(rem.view(0, stop))
-					self.pending_size += stop
-				}
-
-				self.buffer = rem.view(stop, rem.length()).clone()
-			} else {
-				self.buffer = rem.clone()
-			}
-
-			break
-		}
-
-		end := at
-
-		if self.in_part {
-			limit := self.max_part_bytes
-
-			if limit != null {
-				if self.pending_size + end > limit {
-					self.buffer = rem.clone()
-					return error(Error("MIME: limit exceeded", kind: "EOVERFLOW"))
-				}
-			}
-
-			if not self.head_bytes.is_empty() {
-				self.pending.append_bytes(rem.view(0, end))
-
-				body := self.pending.drain()
-				part := make_part_with_body(self.head_bytes, body)
-
-				if part.is_error() {
-					self.buffer = rem.clone()
-					return error(part.err().clone())
-				}
-
-				self.head_bytes = "".to_bytes()
-				self.pending_size = 0
-				out.append(part.get())
-			} else if self.pending_size == 0 {
-				out.append(make_part(rem.view(0, end))?)
-			} else {
-				self.pending.append_bytes(rem.view(0, end))
-
-				section := self.pending.drain()
-				part := make_part(section)
-
-				if part.is_error() {
-					// A caller may read again after a failed step; preserve its
-					// held bytes.
-					self.pending.append_bytes(section.view(0, self.pending_size))
-					self.buffer = rem.clone()
-					return error(part.err().clone())
-				}
-
-				self.pending_size = 0
-				out.append(part.get())
-			}
-		}
-
-		pos += end + delim_len
-		self.in_part = true
-	}
-}
-
-fn var MultipartParts.finish(var out List[Part]) Void! {
-	if self.done { return ok() }
 	return error(Error("MIME: invalid multipart body", kind: "EBADMSG"))
 }
 

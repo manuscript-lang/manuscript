@@ -20,30 +20,12 @@ void msrt_list_sort_commit(MsList *v, MsList *items, const MsTypeDesc *d);
 int64_t msrt_list_length(const MsList *v);
 uint8_t msrt_list_is_empty(const MsList *v);
 void msrt_list_append(MsList *v, const MsTypeDesc *d, const uint8_t *e);
-void msrt_list_prepend(MsList *v, const MsTypeDesc *d, const uint8_t *e);
 void msrt_list_insert(MsList *v, const MsTypeDesc *d, int64_t index, const uint8_t *e);
 uint8_t msrt_list_pop(MsList *v, const MsTypeDesc *d, uint8_t *out);
 void msrt_list_set(MsList *v, const MsTypeDesc *d, int64_t index, const uint8_t *e);
 void msrt_list_replace(MsList *v, const MsTypeDesc *d, int64_t index, uint8_t *e, uint8_t *out);
-void msrt_list_remove_take(MsList *v, const MsTypeDesc *d, int64_t index, MsList *taken);
 void msrt_list_swap(MsList *v, const MsTypeDesc *d, int64_t i, int64_t j);
-void msrt_list_remove(MsList *v, const MsTypeDesc *d, int64_t index);
-void msrt_list_splice(MsList *v, const MsTypeDesc *d, int64_t start, int64_t count, MsList *replacement);
-void msrt_list_splice_take(MsList *v, const MsTypeDesc *d, int64_t start, int64_t count, MsList *replacement,
-                           MsList *taken);
-void msrt_list_drain(MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out);
-void msrt_list_truncate(MsList *v, const MsTypeDesc *d, int64_t length);
 
-void msrt_list_set_check(int64_t length, int64_t index);
-void msrt_list_replace_check(int64_t length, int64_t index);
-void msrt_list_insert_check(int64_t length, int64_t index);
-void msrt_list_splice_check(int64_t length, int64_t start, int64_t count);
-
-uint8_t msrt_list_slice(const MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out, MsString *err);
-uint8_t msrt_list_slice_view(const MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out,
-                             MsString *err);
-void msrt_list_distinct(const MsList *v, const MsTypeDesc *d, MsList *out);
-uint8_t msrt_list_join_fast(const MsList *v, const MsTypeDesc *d, const MsString *sep, MsString *out);
 void msrt_list_sort(MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env);
 void msrt_list_sort_ints(MsList *v, int64_t desc);
 void msrt_list_sorted(const MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env, MsList *out);
@@ -55,28 +37,15 @@ void msrt_post_index(int64_t index, int64_t length);
 void msrt_post_list_index(int64_t operation, int64_t index, int64_t length);
 void msrt_post_collection_index(const char *operation, int64_t length, int64_t index);
 
-const uint8_t *msrt_bytes_data(const MsList *b);
-int64_t msrt_bytes_find(const MsList *b, const MsList *v);
-int64_t msrt_bytes_rfind(const MsList *b, const MsList *v);
 void msrt_bytes_copy(const MsList *b, MsList *out);
 uint8_t msrt_bytes_index_of_byte(const MsList *b, int64_t value, int64_t start, int64_t *out);
-void msrt_bytes_view(const MsList *b, int64_t start, int64_t end, MsList *out);
-void msrt_bytesbuilder_view(const MsList *b, int64_t start, int64_t end, MsList *out);
 void msrt_bytes_concat(const MsList *a, const MsList *b, MsList *out);
 void msrt_bytes_concat_grow(MsList *a, const MsList *b, MsList *out);
 void msrt_bytes_from_ints(const MsList *values, MsList *out);
 void msrt_bytesbuilder_append(MsList *b, uint8_t value);
-void msrt_bytesbuilder_append_bytes(MsList *b, const MsList *values);
-void msrt_bytes_builder_with_capacity(int64_t capacity, MsList *out);
 uint8_t msrt_bytes_read_word(const MsList *b, int64_t at, int64_t width, uint8_t little, int64_t *out);
-uint8_t msrt_bytes_decode_utf8(const MsList *b, MsString *out);
 uint8_t msrt_bytes_decode_utf8_take(MsList *b, MsString *out);
-uint8_t msrt_bytesbuilder_drain_string(MsList *b, MsString *out);
 void msrt_bytesbuilder_build(MsList *b, MsList *out);
-void msrt_bytesbuilder_drain(MsList *b, MsList *out);
-void msrt_bytesbuilder_clear(MsList *b);
 void msrt_bytesbuilder_reserve(MsList *b, int64_t extra);
-void msrt_bytesbuilder_set(MsList *b, int64_t index, int64_t value);
-void msrt_bytes_from_ptr(const uint8_t *src, int64_t len, MsList *out);
 
 #endif

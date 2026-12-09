@@ -341,7 +341,7 @@ bool ms_property_of_builtin(MsBuiltin builtin, MsProperty *out) {
 
 void ms_property_memo_free(MsPropertyMemo *memo) {
   ms_property_key_list_free(&memo->active);
-  ms_property_key_list_free(&memo->done);
+  ms_property_answers_free(&memo->done);
   ms_held_list_free(&memo->held);
   ms_shape_map_free(&memo->shapes);
   ms_ty_list_free(&memo->shared_sets);
@@ -684,15 +684,15 @@ static bool property_in(MsCheckProgram *program, MsTy ty, MsProperty property) {
   }
   if ((property == MS_PROPERTY_HASHABLE || property == MS_PROPERTY_CLONABLE) && ms_check_holds_resource(program, ty)) return false;
   MsPropertyMemo *memo = &program->properties;
-  const MsPropertyKey *known = find_key(&memo->done, ty, property);
-  if (known != NULL && known->methods == program->methods.len) return known->result;
+  const uint64_t key = (uint64_t)ty << 2 | (uint64_t)property;
+  const MsHeld *known = ms_property_answers_get(&memo->done, key);
+  if (known != NULL && known->stamp == program->methods.len) return known->result;
   if (find_key(&memo->active, ty, property) != NULL) return property != MS_PROPERTY_HASHABLE;
   ms_property_key_list_push(&memo->active, (MsPropertyKey){.ty = ty, .property = (uint8_t)property});
   const bool result = compute(program, ty, property);
   ms_property_key_list_truncate(&memo->active, memo->active.len - 1);
   if (memo->active.len == 0) {
-    ms_property_key_list_push(&memo->done, (MsPropertyKey){.ty = ty, .property = (uint8_t)property, .result = result,
-                                                           .methods = (uint32_t)program->methods.len});
+    ms_property_answers_put(&memo->done, key, (MsHeld){.stamp = (uint32_t)program->methods.len, .result = result});
   }
   return result;
 }
@@ -733,7 +733,8 @@ static void read_line(MsDirectives *d, MsSpan line, size_t offset, uint32_t line
     if (arg.len == 0) { push_bad(d, offset, line_no, rest); return; }
     ms_span_list_push(&d->declared, arg);
   } else if (!ms_span_is_text(rest, "data") && !ms_span_is_text(rest, "clonable") &&
-             !ms_span_starts_with_text(rest, "status ") && !ms_span_starts_with_text(rest, "words ")) {
+             !ms_span_starts_with_text(rest, "status ") && !ms_span_starts_with_text(rest, "words ") &&
+             !ms_span_starts_with_text(rest, "allow ")) {  /* `allow <lint code> <reason>`: read by tooling/lint_settings.c */
     push_bad(d, offset, line_no, rest);
   }
 }
@@ -758,12 +759,15 @@ MsDirectives ms_directives_header(MsSpan source) {
 }
 
 uint32_t *ms_line_starts(MsArena *arena, MsSpan source, uint32_t *count) {
+  const uint8_t *const text = (const uint8_t *)source.ptr, *const end = source.len == 0 ? text : text + source.len;
   uint32_t lines = 1;
-  for (size_t at = 0; at < source.len; at++) lines += source.ptr[at] == '\n' ? 1u : 0u;
+  for (const uint8_t *nl = text; nl < end && (nl = __builtin_memchr(nl, '\n', (size_t)(end - nl))) != NULL; nl++) lines++;
   uint32_t *starts = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, lines);
   uint32_t line = 1;
   starts[0] = 0;
-  for (size_t at = 0; at < source.len; at++) if (source.ptr[at] == '\n') starts[line++] = (uint32_t)at + 1;
+  for (const uint8_t *nl = text; nl < end && (nl = __builtin_memchr(nl, '\n', (size_t)(end - nl))) != NULL; nl++) {
+    starts[line++] = (uint32_t)(nl + 1 - text);
+  }
   *count = lines;
   return starts;
 }

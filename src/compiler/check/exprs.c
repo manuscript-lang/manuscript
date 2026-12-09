@@ -396,13 +396,10 @@ static MsTy none_widened(Body *body, MsExpr *const *entries, size_t count) {
 }
 
 static MsTy literal_entry(Body *body, const MsExpr *entry, size_t ordinal, MsTy expected, bool defer) {
-  MsStrBuild ctx = ms_strbuild_new();
-  ms_strbuild_printf(&ctx, "entry %zu of the literal, whose entries share one type", ordinal);
   const bool was = body->defer_uninferred;
   body->defer_uninferred = defer;
-  const MsTy item = body_expect(body, entry, expected, ms_strbuild_span(&ctx));
+  const MsTy item = body_expect(body, entry, expected, (Context){.index = ordinal, .entry = true});
   body->defer_uninferred = was;
-  ms_strbuild_free(&ctx);
   return item;
 }
 
@@ -533,7 +530,7 @@ static MsTy index_expr(Body *body, const MsExpr *expr) {
   const bool c_arr = body_c_array_info(body, receiver, NULL, &c_arr_elem), memory = body_is_c_memory(body, receiver);
   const MsTy key = map ? ms_ty_args(types, receiver)[0] : body_primitive(body, MS_BUILTIN_Int);
   if (!map && (list || c_arr || memory || ms_ty_is(types, receiver, MS_BUILTIN_Bytes))) body_subscript(body, index);
-  else (void)(map ? body_expect(body, index, key, (MsSpan){0}) : body_expr(body, index, key));
+  else (void)(map ? body_expect(body, index, key, (Context){0}) : body_expr(body, index, key));
   if (c_arr) return c_arr_elem;
   if (memory) return ms_ty_args(types, receiver)[0];
   if (list) { body_check_constant_index(body, expr, left, index); return ms_ty_args(types, receiver)[0]; }

@@ -1,6 +1,7 @@
 // conform: tags=testing,tier-stdlib
 // conform: phase=test
 import (
+	reverse_bits, reverse_bytes, wrapping_multiply from "@std/math/bits.ms",
 	BigInt,
 	big_int_of_int,
 	copy_sign,
@@ -12,11 +13,8 @@ import (
 	nan,
 	next_after,
 	parse_big_int,
-	reverse_bits,
-	reverse_bytes,
 	round_to_even,
-	sign_bit,
-	wrapping_multiply from "@std/math/math.ms",
+	sign_bit from "@std/math/math.ms",
 	expect_equal, expect_false, expect_true from "@std/test/test.ms",
 )
 
@@ -138,37 +136,34 @@ test "big integer square root is exact and rejects negative input" {
 test "modular exponentiation normalizes results and validates its domain" {
 	expect_equal(
 		(big_int_of_int(2).pow_mod(big_int_of_int(10), big_int_of_int(1000))?),
-		big_int_of_int(24),
+		big_int_of_int(24)
 	)?
 	expect_equal(
 		(big_int_of_int(-2).pow_mod(big_int_of_int(3), big_int_of_int(5))?),
-		big_int_of_int(2),
+		big_int_of_int(2)
 	)?
 	expect_equal(
 		(big_int_of_int(-2).pow_mod(big_int_of_int(4), big_int_of_int(5))?),
-		big_int_of_int(1),
+		big_int_of_int(1)
 	)?
 	expect_equal(
 		(big_int_of_int(0).pow_mod(big_int_of_int(0), big_int_of_int(7))?),
-		big_int_of_int(1),
+		big_int_of_int(1)
 	)?
 	expect_equal(
 		(big_int_of_int(0).pow_mod(big_int_of_int(0), big_int_of_int(1))?),
-		big_int_of_int(0),
+		big_int_of_int(0)
 	)?
 
 	invalid BigInt! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal(
-		big_int_of_int(2).pow_mod(big_int_of_int(-1), big_int_of_int(7)),
-		invalid,
+		big_int_of_int(2).pow_mod(big_int_of_int(-1), big_int_of_int(7)), invalid
 	)?
 	expect_equal(
-		big_int_of_int(2).pow_mod(big_int_of_int(3), big_int_of_int(0)),
-		invalid,
+		big_int_of_int(2).pow_mod(big_int_of_int(3), big_int_of_int(0)), invalid
 	)?
 	expect_equal(
-		big_int_of_int(2).pow_mod(big_int_of_int(3), big_int_of_int(-7)),
-		invalid,
+		big_int_of_int(2).pow_mod(big_int_of_int(3), big_int_of_int(-7)), invalid
 	)?
 }
 
@@ -192,8 +187,7 @@ test "big integer helpers scale from machine words to 4096-bit values" {
 
 	exponent := parse_big_int("184467440737095516160000000000000000000000", 10)?
 	expect_equal(
-		(big_int_of_int(2).pow_mod(exponent, big_int_of_int(7))?),
-		big_int_of_int(2),
+		(big_int_of_int(2).pow_mod(exponent, big_int_of_int(7))?), big_int_of_int(2)
 	)?
 }
 

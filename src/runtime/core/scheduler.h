@@ -188,7 +188,6 @@ typedef struct MsFdQueue {
 /* One-shot park slot; its id is `isolate << 52 | generation << 32 | (index + 1)`. */
 typedef struct MsToken {
   uint64_t waiter; /* handle of the task parked on it, or 0 */
-  uint64_t value; /* a delivered post the waiter has not taken yet (valid when has_post) */
   uint32_t generation;
   bool live;
   bool remote; /* expects a post from another thread that has not arrived */
@@ -205,7 +204,7 @@ MS_LIST_DEFINE(MsIndexList, ms_index_list, uint32_t)
 
 typedef struct MsSched {
   MsSchedHooks hooks;
-  MsPollOps poll;
+  bool polled; /* the thread has a reactor: its tasks can park */
   MsTask *current;
   MsTask *main_task;
   uint32_t isolate; /* registry index carried in token ids */

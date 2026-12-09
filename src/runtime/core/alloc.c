@@ -27,9 +27,7 @@ void ms_core_heap_stats(int64_t *used, int64_t *committed) {
 }
 
 void ms_core_heap_report(void) {
-  if (!mi_option_is_enabled(mi_option_show_stats)) {
-    return;
-  }
+  if (!mi_option_is_enabled(mi_option_show_stats)) return;
   mi_stats_print(NULL);
   mi_option_disable(mi_option_show_stats);
 }
@@ -69,9 +67,7 @@ bool ms_stats_park(void) {
     return false;
   }
   const bool hit = atomic_fetch_add_explicit(&stats_parks, 1, memory_order_relaxed) + 1 == stats_target();
-  if (!hit || (ms_task_running()->flags & MS_TASK_FLAG_BORN_SHIELDED) != 0) {
-    return false;
-  }
+  if (!hit || (ms_task_running()->flags & MS_TASK_FLAG_BORN_SHIELDED) != 0) return false;
   ms_cancel_set_task(1);
   return !ms_shielded();
 }
@@ -84,9 +80,7 @@ void ms_stats_copy(int kind, size_t bytes) {
 }
 
 void ms_stats_copies(uint64_t out[4]) {
-  for (int i = 0; i < 4; i++) {
-    out[i] = atomic_load_explicit(&stats_copies[i], memory_order_relaxed);
-  }
+  for (int i = 0; i < 4; i++) out[i] = atomic_load_explicit(&stats_copies[i], memory_order_relaxed);
 }
 #endif
 
@@ -102,26 +96,18 @@ static _Thread_local struct {
 _Static_assert(sizeof(void *) == sizeof(void (*)(void)), "the clone slot links the pending list");
 
 static void run_obj_drop(MsObj *object) {
-  if (object->drop == NULL) {
-    ms_fault_text(MS_FAULT_KIND_FAULT, "object without drop");
-  }
+  if (object->drop == NULL) ms_fault_text(MS_FAULT_KIND_FAULT, "object without drop");
   object->drop(object);
 }
 
 MsObj *msrt_obj_clone(MsObj *object) {
-  if (object == NULL) {
-    return NULL;
-  }
-  if (object->clone == NULL) {
-    ms_fault_text(MS_FAULT_KIND_FAULT, "copy of a value that has one owner");
-  }
+  if (object == NULL) return NULL;
+  if (object->clone == NULL) ms_fault_text(MS_FAULT_KIND_FAULT, "copy of a value that has one owner");
   return object->clone(object);
 }
 
 void msrt_obj_drop(MsObj *object) {
-  if (object == NULL) {
-    return;
-  }
+  if (object == NULL) return;
   if (obj_drops.depth >= MAX_OBJ_DROP_DEPTH) {
     __builtin_memcpy(&object->clone, &obj_drops.pending, sizeof(void *));
     obj_drops.pending = object;
@@ -129,9 +115,7 @@ void msrt_obj_drop(MsObj *object) {
   }
   obj_drops.depth++;
   run_obj_drop(object);
-  if (--obj_drops.depth != 0) {
-    return;
-  }
+  if (--obj_drops.depth != 0) return;
   while (obj_drops.pending != NULL) {
     MsObj *const next = obj_drops.pending;
     __builtin_memcpy(&obj_drops.pending, &next->clone, sizeof(void *));
@@ -203,9 +187,7 @@ static _Thread_local struct {
 } drop_queue;
 
 int64_t msrt_drop_enter(void) {
-  if (drop_queue.depth >= DEEP_DROP_LIMIT) {
-    return 1;
-  }
+  if (drop_queue.depth >= DEEP_DROP_LIMIT) return 1;
   drop_queue.depth++;
   return 0;
 }
@@ -220,9 +202,7 @@ void msrt_drop_defer(void (*run)(uint8_t *block), uint8_t *block) {
 
 void msrt_drop_leave(void) {
   drop_queue.depth = drop_queue.depth > 0 ? drop_queue.depth - 1 : 0;
-  if (drop_queue.depth != 0 || drop_queue.draining) {
-    return;
-  }
+  if (drop_queue.depth != 0 || drop_queue.draining) return;
   drop_queue.draining = true;
   while (drop_queue.count > 0) {
     const ParkedDrop p = drop_queue.pending[--drop_queue.count];
@@ -290,9 +270,7 @@ void ms_release_run(void) {
     ms_spin_lock(&release_reg.lock);
     const MsReleaseFn fn = release_reg.count == 0 ? NULL : release_reg.fns[--release_reg.count];
     ms_spin_unlock(&release_reg.lock);
-    if (fn == NULL) {
-      return;
-    }
+    if (fn == NULL) return;
     fn();
   }
 }
@@ -301,13 +279,9 @@ void ms_quiesce_run(void) {
   ms_spin_lock(&quiesce_reg.lock);
   const size_t count = quiesce_reg.count;
   MsReleaseFn fns[RELEASE_MAX];
-  for (size_t i = 0; i < count; i++) {
-    fns[i] = quiesce_reg.fns[i];
-  }
+  for (size_t i = 0; i < count; i++) fns[i] = quiesce_reg.fns[i];
   ms_spin_unlock(&quiesce_reg.lock);
-  for (size_t i = 0; i < count; i++) {
-    fns[i]();
-  }
+  for (size_t i = 0; i < count; i++) fns[i]();
 }
 
 /* ---- C ABI helpers ---- */

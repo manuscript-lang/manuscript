@@ -1,0 +1,9 @@
+<DIR>/ms.toml:10:1: MSL155: [lint.rules] sets MSL999, which is not a lint rule; `ms help` lists the rules
+    |
+ 10 | MSL999 = "off"
+    | ^
+<DIR>/src/main.ms:1:8: warning MSL102: Import sqrt is never used
+   |
+ 1 | import sqrt from "@std/math/math.ms"
+   |        ^
+1 warning; failing because of --deny-warnings

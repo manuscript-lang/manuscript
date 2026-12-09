@@ -1,4 +1,4 @@
-/* runtime/std/shape.c: shape-driven text formatting, equality, hashing, JSON ABI bridge, and PCRE2 refbox wrapper. */
+/* runtime/std/shape.c: shape-driven text formatting, JSON ABI bridge, and PCRE2 refbox wrapper. */
 #ifndef PCRE2_CODE_UNIT_WIDTH
 #define PCRE2_CODE_UNIT_WIDTH 8
 #endif
@@ -9,7 +9,6 @@
 #include "base/alloc.h"
 #include "base/bytes.h"
 #include "base/fatal.h"
-#include "base/hash.h"
 #include "base/list.h"
 #include "base/map.h"
 #include "base/strbuild.h"
@@ -18,7 +17,7 @@
 #include "runtime/core/string.h"
 #include "runtime/std/shape_text.h"
 
-enum { MAX_TEXT_DEPTH = 64, MAX_EQ_DEPTH = 256 };
+enum { MAX_TEXT_DEPTH = 64 };
 #define AT(type, address) ((const type *)(const void *)(address))
 typedef const void *MsConstPtr;
 typedef struct Text {
@@ -233,182 +232,6 @@ void msstd_value_to_string(const MsShapeTable *table, const void *value, MsStrin
   ms_shape_text_of(table, value, false, out);
 }
 
-static bool same_bytes(const uint8_t *a, const uint8_t *b, size_t n) {
-  return n == 0 || __builtin_memcmp(a, b, n) == 0;
-}
-static bool equal_at(const MsShapeTable *table, uint32_t shape_idx, const uint8_t *a, const uint8_t *b, int depth);
-static const uint8_t *find_entry(const MsShapeTable *table, const MsShape *shape, const MsMap *map,
-                                 const MsMapLayout *lo, const uint8_t *key, uint64_t hash, int depth) {
-  if (map->index != NULL) {
-    for (size_t pos = ms_table_home(map, hash);; pos = (pos + 1) & map->mask) {
-      const uint64_t w = map->index[pos];
-      if (w == 0) return NULL;
-      if (w != MS_MAP_INDEX_REMOVED && ((w ^ hash) >> 32) == 0) {
-        const uint8_t *e = ms_table_entry(map, lo, (size_t)((uint32_t)w - 1U));
-        if (ms_table_entry_hash(e) == hash && equal_at(table, shape->elem, e + lo->key_offset, key, depth + 1))
-          return e;
-      }
-    }
-  }
-  for (size_t i = 0; i < map->used; i++) {
-    const uint8_t *e = map->slots + i * lo->stride;
-    if ((*AT(uint64_t, e) & MS_MAP_LIVE) != 0 && equal_at(table, shape->elem, e + lo->key_offset, key, depth + 1))
-      return e;
-  }
-  return NULL;
-}
-static bool equal_fields(const MsShapeTable *table, uint32_t first, uint32_t count, const uint8_t *a, const uint8_t *b,
-                         int depth) {
-  for (uint32_t i = 0; i < count; i++) {
-    const MsShapeMember *f = ms_shape_member(table, first + i);
-    if (!equal_at(table, f->shape, ms_shape_member_at(a, f), ms_shape_member_at(b, f), depth + 1)) return false;
-  }
-  return true;
-}
-static bool equal_at(const MsShapeTable *table, uint32_t shape_idx, const uint8_t *a, const uint8_t *b, int depth) {
-  const MsShape *shape = ms_shape_at(table, shape_idx);
-  if (depth > MAX_EQ_DEPTH) return false;
-  switch (shape->kind) {
-    case MS_SHAPE_VOID: return true;
-    case MS_SHAPE_BOOL:
-    case MS_SHAPE_INT:
-    case MS_SHAPE_UINT: return same_bytes(a, b, shape->size);
-    case MS_SHAPE_FLOAT: return shape->size == 4 ? *AT(float, a) == *AT(float, b) : *AT(double, a) == *AT(double, b);
-    case MS_SHAPE_STRING: return ms_span_equal(ms_string_span(AT(MsString, a)), ms_string_span(AT(MsString, b)));
-    default: break;
-  }
-  const uint8_t *l = ms_shape_resolve(shape, a), *r = ms_shape_resolve(shape, b);
-  switch (shape->kind) {
-    case MS_SHAPE_BYTES: {
-      const MsList *x = AT(MsList, l), *y = AT(MsList, r);
-      return x->len == y->len && same_bytes(x->ptr, y->ptr, x->len);
-    }
-    case MS_SHAPE_LIST: {
-      const MsList *x = AT(MsList, l), *y = AT(MsList, r);
-      const MsShape *el = ms_shape_at(table, shape->elem);
-      if (x->len != y->len) return false;
-      for (size_t i = 0; i < x->len; i++)
-        if (!equal_at(table, shape->elem, (const uint8_t *)x->ptr + i * el->size,
-                      (const uint8_t *)y->ptr + i * el->size, depth + 1))
-          return false;
-      return true;
-    }
-    case MS_SHAPE_MAP:
-    case MS_SHAPE_SET: {
-      const bool is_map = shape->kind == MS_SHAPE_MAP;
-      const MsMap *x = AT(MsMap, l), *y = AT(MsMap, r);
-      if (x->len != y->len) return false;
-      const MsMapLayout lo = map_layout(table, shape);
-      for (size_t i = 0; i < x->used; i++) {
-        const uint8_t *e = x->slots + i * lo.stride;
-        const uint64_t h = ms_table_entry_hash(e);
-        if ((h & MS_MAP_LIVE) == 0) continue;
-        const uint8_t *o = find_entry(table, shape, y, &lo, e + lo.key_offset, h, depth);
-        if (o == NULL ||
-            (is_map && !equal_at(table, shape->value, e + lo.value_offset, o + lo.value_offset, depth + 1)))
-          return false;
-      }
-      return true;
-    }
-    case MS_SHAPE_OPTIONAL: {
-      const uint8_t *x = ms_shape_some(shape, l), *y = ms_shape_some(shape, r);
-      return (x == NULL || y == NULL) ? x == y : equal_at(table, shape->elem, x, y, depth + 1);
-    }
-    case MS_SHAPE_RECORD: return equal_fields(table, shape->first, shape->count, l, r, depth);
-    case MS_SHAPE_ALTERNATIVE: {
-      const MsShapeMember *x = ms_shape_active_case(table, shape, l), *y = ms_shape_active_case(table, shape, r);
-      return x == y && equal_fields(table, x->first, x->count, l, r, depth);
-    }
-    case MS_SHAPE_DECIMAL: return same_bytes(l, r, shape->size);
-    case MS_SHAPE_BIGINT: {
-      const MsShapeBigIntOps *ops = atomic_load_explicit(&g_bigint_ops, memory_order_acquire);
-      const void *ca = *AT(MsConstPtr, l), *cb = *AT(MsConstPtr, r);
-      return ops != NULL && ops->equal != NULL ? ops->equal(ca, cb) != 0 : ca == cb;
-    }
-    default: return l == r;
-  }
-}
-uint8_t msstd_value_equals(const MsShapeTable *table, const void *a, const void *b) {
-  return equal_at(table, table->image->root, a, b, 0) ? 1 : 0;
-}
-
-static uint64_t hash_at(const MsShapeTable *table, uint32_t shape_idx, const uint8_t *value, int depth);
-static uint64_t hash_fields(const MsShapeTable *table, uint32_t first, uint32_t count, const uint8_t *v, uint64_t h,
-                            int depth) {
-  for (uint32_t i = 0; i < count; i++) {
-    const MsShapeMember *f = ms_shape_member(table, first + i);
-    h = ms_hash_combine(h, hash_at(table, f->shape, ms_shape_member_at(v, f), depth + 1));
-  }
-  return h;
-}
-static uint64_t hash_at(const MsShapeTable *table, uint32_t shape_idx, const uint8_t *value, int depth) {
-  const MsShape *shape = ms_shape_at(table, shape_idx);
-  if (depth > MAX_EQ_DEPTH) return 0;
-  switch (shape->kind) {
-    case MS_SHAPE_VOID: return 0;
-    case MS_SHAPE_BOOL:
-    case MS_SHAPE_INT:
-    case MS_SHAPE_UINT: return ms_hash_span(ms_span_of(value, shape->size));
-    case MS_SHAPE_FLOAT: {
-      const double num = shape->size == 4 ? (double)*AT(float, value) : *AT(double, value), can = num == 0 ? 0.0 : num;
-      uint64_t bits = 0;
-      __builtin_memcpy(&bits, &can, sizeof bits);
-      return ms_hash_int(bits);
-    }
-    case MS_SHAPE_STRING: return ms_string_hash(AT(MsString, value));
-    default: break;
-  }
-  const uint8_t *res = ms_shape_resolve(shape, value);
-  switch (shape->kind) {
-    case MS_SHAPE_BYTES: {
-      const MsList *b = AT(MsList, res);
-      return ms_hash_span(ms_span_of(b->ptr, b->len));
-    }
-    case MS_SHAPE_LIST: {
-      const MsList *list = AT(MsList, res);
-      const MsShape *el = ms_shape_at(table, shape->elem);
-      uint64_t h = ms_hash_int(list->len);
-      for (size_t i = 0; i < list->len; i++)
-        h = ms_hash_combine(h, hash_at(table, shape->elem, (const uint8_t *)list->ptr + i * el->size, depth + 1));
-      return h;
-    }
-    case MS_SHAPE_MAP:
-    case MS_SHAPE_SET: {
-      const bool is_map = shape->kind == MS_SHAPE_MAP;
-      const MsMap *map = AT(MsMap, res);
-      const MsMapLayout lo = map_layout(table, shape);
-      uint64_t sum = 0;
-      for (size_t i = 0; i < map->used; i++) {
-        const uint8_t *e = map->slots + i * lo.stride;
-        if ((*AT(uint64_t, e) & MS_MAP_LIVE) == 0) continue;
-        uint64_t one = hash_at(table, shape->elem, e + lo.key_offset, depth + 1);
-        if (is_map) one = ms_hash_combine(one, hash_at(table, shape->value, e + lo.value_offset, depth + 1));
-        sum += one;
-      }
-      return ms_hash_combine(ms_hash_int(map->len), sum);
-    }
-    case MS_SHAPE_OPTIONAL: {
-      const uint8_t *s = ms_shape_some(shape, res);
-      return s == NULL ? 0 : ms_hash_combine(1, hash_at(table, shape->elem, s, depth + 1));
-    }
-    case MS_SHAPE_RECORD: return hash_fields(table, shape->first, shape->count, res, 0, depth);
-    case MS_SHAPE_ALTERNATIVE: {
-      const MsShapeMember *act = ms_shape_active_case(table, shape, res);
-      return hash_fields(table, act->first, act->count, res, ms_hash_int((uint64_t)(act - ms_shape_member(table, 0))),
-                         depth);
-    }
-    case MS_SHAPE_DECIMAL: return ms_hash_span(ms_span_of(res, shape->size));
-    case MS_SHAPE_BIGINT: {
-      const MsShapeBigIntOps *ops = atomic_load_explicit(&g_bigint_ops, memory_order_acquire);
-      return ops != NULL && ops->hash != NULL ? ops->hash(*AT(MsConstPtr, res)) : 0;
-    }
-    default: return ms_hash_int((uint64_t)(uintptr_t)res);
-  }
-}
-int64_t msstd_value_hash(const MsShapeTable *table, const void *value) {
-  return (int64_t)hash_at(table, table->image->root, value, 0);
-}
-
 typedef struct {
   void *gen, *code, *ctx;
   int64_t slots;
@@ -429,9 +252,7 @@ static void re_drop(void *p, void *c) {
   pcre2_general_context_free((pcre2_general_context *)s->gen);
   ms_free(s);
 }
-void *msstd_re_gen(void);
 void *msstd_re_gen(void) { return pcre2_general_context_create(re_alloc, re_free, NULL); }
-MsObj *msstd_re_wrap(void *gen, void *code, void *ctx, int64_t slots);
 MsObj *msstd_re_wrap(void *gen, void *code, void *ctx, int64_t slots) {
   ReState *s = ms_alloc(sizeof *s);
   *s = (ReState){gen, code, ctx, slots};
@@ -455,12 +276,36 @@ _Static_assert(sizeof(MsList) == 24 && offsetof(MsList, ptr) == 0 && offsetof(Ms
 _Static_assert(sizeof(MsTypeDesc) == 64 && offsetof(MsTypeDesc, size) == 0 && offsetof(MsTypeDesc, align) == 4, "desc");
 _Static_assert(offsetof(MsMap, slots) == 0 && offsetof(MsMap, used) == 24 && MS_MAP_LIVE == (UINT64_C(1) << 63), "map");
 
-typedef uint8_t (*JsonWriteCb)(const void *, const void *, uint8_t, int64_t, uint8_t, int64_t, int64_t, uint8_t,
-                               uint8_t, uint8_t *, uint8_t *, void *);
-typedef uint8_t (*JsonTreeCb)(const void *, uint8_t, int64_t, uint8_t, int64_t, uint8_t, int64_t, const void *,
-                              const void *, void *, void *);
-typedef uint8_t (*JsonDecodeCb)(const void *, const void *, uint8_t, int64_t, uint8_t, int64_t, uint8_t, int64_t,
-                                uint8_t, void *, void *);
+// Each Manuscript JSON callback takes one request struct, so the C ABI stays a single
+// pointer. Every field is an 8-byte slot; the stdlib mirrors the offsets.
+typedef struct JsonWriteReq {
+  const void *table, *value;
+  int64_t has_max, max_bytes, has_indent, indent, base_depth, strict, html_safe;
+  uint8_t *lost_out, *written_out;
+  void *out;
+} JsonWriteReq;
+typedef struct JsonReadReq {
+  const void *text;
+  int64_t has_b, max_b, has_d, max_d, has_v, max_v;
+  const void *table, *desc, *ctor;
+  int64_t ignore_unknown;
+  void *out, *err;
+} JsonReadReq;
+_Static_assert(sizeof(JsonWriteReq) == 96 && offsetof(JsonWriteReq, max_bytes) == 24 &&
+                   offsetof(JsonWriteReq, indent) == 40 && offsetof(JsonWriteReq, base_depth) == 48 &&
+                   offsetof(JsonWriteReq, strict) == 56 && offsetof(JsonWriteReq, html_safe) == 64 &&
+                   offsetof(JsonWriteReq, lost_out) == 72 && offsetof(JsonWriteReq, written_out) == 80 &&
+                   offsetof(JsonWriteReq, out) == 88,
+               "write req");
+_Static_assert(sizeof(JsonReadReq) == 104 && offsetof(JsonReadReq, has_b) == 8 && offsetof(JsonReadReq, max_v) == 48 &&
+                   offsetof(JsonReadReq, table) == 56 && offsetof(JsonReadReq, desc) == 64 &&
+                   offsetof(JsonReadReq, ctor) == 72 && offsetof(JsonReadReq, ignore_unknown) == 80 &&
+                   offsetof(JsonReadReq, out) == 88 && offsetof(JsonReadReq, err) == 96,
+               "read req");
+typedef uint8_t (*JsonWriteCb)(const JsonWriteReq *);
+typedef uint8_t (*JsonReadCb)(const JsonReadReq *);
+typedef JsonReadCb JsonTreeCb;
+typedef JsonReadCb JsonDecodeCb;
 typedef struct JsonHookCtx {
   int64_t limit, width, base_depth;
   uint8_t html_safe, status, lost;
@@ -477,29 +322,6 @@ static const MsObjectCodec *find_codec(const void *t, int64_t idx) {
   const MsObjectCodecFn fn = (MsObjectCodecFn)atomic_load_explicit(&g_obj_codec, memory_order_acquire);
   return fn != NULL ? fn(ms_shape_text(t, ms_shape_at(t, (uint32_t)idx)->name)) : NULL;
 }
-int32_t msstd_json_write_ready(void);
-void msstd_json_write_register(JsonWriteCb cb);
-int32_t msstd_json_read_ready(void);
-void msstd_json_read_register(JsonTreeCb tree_cb, JsonDecodeCb decode_cb);
-void *msstd_sh_add(const void *base, int64_t off);
-void msstd_sh_read_str(const void *value, MsString *out);
-void msstd_sh_read_bytes(const void *value, MsBytes *out);
-void msstd_sh_set_str(void *dst, const MsString *s);
-void msstd_sh_set_bytes(void *dst, const MsBytes *b);
-void msstd_sh_text_at(const void *table, int64_t idx, const void *value, MsString *out);
-void msstd_sh_object_text(const void *table, int64_t idx, const void *value, int32_t *found, MsString *out);
-void msstd_sh_json_hook(const void *table, int64_t idx, const void *slot, int64_t limit, int64_t width,
-                        int64_t base_depth, uint8_t html_safe, int32_t *rc_out, uint8_t *status_out, uint8_t *lost_out,
-                        MsString *out);
-int32_t msstd_jr_parse_object(const void *table, int64_t idx, int32_t is_str, const MsString *s, void *slot);
-int32_t msstd_jr_run_default(const void *table, int64_t mem_idx, void *slot, const void *base);
-void msstd_jr_drop_slot(const void *table, int64_t idx, void *slot);
-void msstd_jr_list_op(int32_t op, void *slot, const void *table, int64_t elem_idx, int64_t count, int64_t *elem_sz_out);
-int32_t msstd_jr_map_op(int32_t op, void *slot, const void *table, int64_t k_idx, int64_t v_idx, int64_t count, void *a,
-                        void *b);
-void msstd_jr_ctor_prim(const void *ctor, int64_t kind, uint8_t b, const MsString *s, void *out);
-void *msstd_jr_tree_arr_op(int32_t op, void *list_slot, const void *arg, int64_t a, int64_t b, void *out);
-void *msstd_jr_tree_map_op(int32_t op, void *map_slot, const void *desc, const MsString *key, int64_t count, void *arg);
 
 static const MsTypeDesc *desc_of(const MsShapeTable *t, uint32_t idx) {
   const MsShapeHook *hk = ms_shape_hook(t, idx);
@@ -680,8 +502,18 @@ uint8_t msstd_json_w_value(void *writer, const MsShapeTable *table, const void *
   const JsonWriteCb cb = (JsonWriteCb)atomic_load_explicit(&g_w_cb, memory_order_acquire);
   if (cb == NULL) return 1;
   uint8_t ok_w = 0;
-  ctx->status = cb(table, slot, 1, ctx->limit, ctx->width > 0 ? 1 : 0, ctx->width, ctx->base_depth, 0, ctx->html_safe,
-                   &ctx->lost, &ok_w, &ctx->out);
+  const JsonWriteReq req = {.table = table,
+                            .value = slot,
+                            .has_max = 1,
+                            .max_bytes = ctx->limit,
+                            .has_indent = ctx->width > 0,
+                            .indent = ctx->width,
+                            .base_depth = ctx->base_depth,
+                            .html_safe = ctx->html_safe,
+                            .lost_out = &ctx->lost,
+                            .written_out = &ok_w,
+                            .out = &ctx->out};
+  ctx->status = cb(&req);
   return ok_w != 0 ? 0 : 1;
 }
 uint8_t msstd_json_stringify(const MsShapeTable *table, const void *value, uint8_t has_max_bytes, int64_t max_bytes,
@@ -691,15 +523,37 @@ uint8_t msstd_json_stringify(const MsShapeTable *table, const void *value, uint8
   const JsonWriteCb cb = (JsonWriteCb)atomic_load_explicit(&g_w_cb, memory_order_acquire);
   if (cb == NULL) return MS_STATUS_FAILED;
   uint8_t lost = 0, ok_w = 0;
-  return cb(table, value, has_max_bytes, max_bytes, has_indent, indent, 0, strict, html_safe, &lost, &ok_w, out);
+  const JsonWriteReq req = {.table = table,
+                            .value = value,
+                            .has_max = has_max_bytes,
+                            .max_bytes = max_bytes,
+                            .has_indent = has_indent,
+                            .indent = indent,
+                            .strict = strict,
+                            .html_safe = html_safe,
+                            .lost_out = &lost,
+                            .written_out = &ok_w,
+                            .out = out};
+  return cb(&req);
 }
 uint8_t msstd_json_parse_tree(const MsString *text, uint8_t has_b, int64_t max_b, uint8_t has_d, int64_t max_d,
                               uint8_t has_v, int64_t max_v, const MsTypeDesc *desc, JsonCtorFn ctor, uint8_t *out,
                               MsString *err) {
   if (err != NULL) *err = ms_string_empty();
   const JsonTreeCb cb = (JsonTreeCb)atomic_load_explicit(&g_tree_cb, memory_order_acquire);
-  return cb == NULL ? MS_STATUS_FAILED
-                    : cb(text, has_b, max_b, has_d, max_d, has_v, max_v, desc, (const void *)(uintptr_t)ctor, out, err);
+  if (cb == NULL) return MS_STATUS_FAILED;
+  const JsonReadReq req = {.text = text,
+                           .has_b = has_b,
+                           .max_b = max_b,
+                           .has_d = has_d,
+                           .max_d = max_d,
+                           .has_v = has_v,
+                           .max_v = max_v,
+                           .desc = desc,
+                           .ctor = (const void *)(uintptr_t)ctor,
+                           .out = out,
+                           .err = err};
+  return cb(&req);
 }
 uint8_t msstd_json_decode(const MsShapeTable *table, const MsString *text, uint8_t has_b, int64_t max_b, uint8_t has_d,
                           int64_t max_d, uint8_t has_v, int64_t max_v, uint8_t ignore_unknown, void *out,
@@ -711,6 +565,17 @@ uint8_t msstd_json_decode(const MsShapeTable *table, const MsString *text, uint8
       hook->tree_ctor != NULL && hook->desc != NULL)
     return msstd_json_parse_tree(text, has_b, max_b, has_d, max_d, has_v, max_v, hook->desc, hook->tree_ctor, out, err);
   const JsonDecodeCb cb = (JsonDecodeCb)atomic_load_explicit(&g_dec_cb, memory_order_acquire);
-  return cb == NULL ? MS_STATUS_FAILED
-                    : cb(table, text, has_b, max_b, has_d, max_d, has_v, max_v, ignore_unknown, out, err);
+  if (cb == NULL) return MS_STATUS_FAILED;
+  const JsonReadReq req = {.text = text,
+                           .has_b = has_b,
+                           .max_b = max_b,
+                           .has_d = has_d,
+                           .max_d = max_d,
+                           .has_v = has_v,
+                           .max_v = max_v,
+                           .table = table,
+                           .ignore_unknown = ignore_unknown,
+                           .out = out,
+                           .err = err};
+  return cb(&req);
 }

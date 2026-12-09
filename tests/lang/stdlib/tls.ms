@@ -7,7 +7,8 @@ import (
 	HttpClientOptions,
 	HttpExchange,
 	HttpMethod,
-	HttpServerOptions from "@std/net/http.ms",
+	HttpServerOptions,
+	RequestOptions from "@std/net/http.ms",
 	Connection,
 	Listener,
 	accept_tls,
@@ -111,9 +112,11 @@ test "HTTPS trusts only the explicitly supplied local test root" {
 	)
 	var response = (
 		expect_ok(client.request(
-			method: HttpMethod.Get, url: f"https://{server.address()}/",
-			headers: (text_headers(Map[String, String]())?), body: "",
-			timeout: 2.seconds()
+			method: HttpMethod.Get,
+			url: f"https://{server.address()}/",
+			options: RequestOptions(
+				headers: (text_headers(Map[String, String]())?), timeout: 2.seconds()
+			),
 		))?
 	)
 	expect_false(
@@ -159,9 +162,11 @@ test "HTTP/2 negotiates through ALPN and reports the protocol on both sides" {
 	)
 	var response = (
 		expect_ok(client.request(
-			method: HttpMethod.Get, url: f"https://{server.address()}/",
-			headers: (text_headers(Map[String, String]())?), body: "",
-			timeout: 2.seconds()
+			method: HttpMethod.Get,
+			url: f"https://{server.address()}/",
+			options: RequestOptions(
+				headers: (text_headers(Map[String, String]())?), timeout: 2.seconds()
+			),
 		))?
 	)
 	expect_equal(response.metadata.protocol, "HTTP/2.0")?

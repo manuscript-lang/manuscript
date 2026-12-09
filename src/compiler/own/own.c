@@ -6,6 +6,12 @@
 
 enum { MS_CLASS_ACTIVE = 255 };
 
+/* A callee's declared borrows (declared_borrow): whether any position or its result borrows, and the positions it
+ * holds, receiver first. A callee with 63 or more parameters is not kept. */
+typedef struct DeclaredBorrow { uint64_t holds; bool any; } DeclaredBorrow;
+MS_MAP_DEFINE(DeclaredBorrows, declared_borrows, uint64_t, DeclaredBorrow, ms_hash_u64_key, ms_equal_u64_key)
+struct MsOwnMemo { MsHeldList look_records; DeclaredBorrows borrows; };
+
 void ms_own_check(MsCheckProgram *program) {
   const bool checked_clean = program->diagnostics.len == 0; /* an unresolved name leaves its uses unknown */
   if (checked_clean) {
@@ -14,12 +20,12 @@ void ms_own_check(MsCheckProgram *program) {
     }
     program->ownership.len = 0;
   }
-  MsHeldList look_records = {0};
-  program->look_records = &look_records;
+  struct MsOwnMemo memo = {0};
+  program->own_memo = &memo;
   MsClassifier classes = ms_class_new(program);
-  ms_own_uses_infer(program, &classes);
+  MsUsesSkips *skips = ms_own_uses_infer(program, &classes);
   ms_own_result_borrows(program, &classes, checked_clean);
-  ms_own_uses_report(program, &classes, checked_clean);
+  ms_own_uses_report(program, &classes, checked_clean, skips);
   ms_own_changes(program);
   ms_own_borrows(program, &classes);
   ms_own_look_stores(program);
@@ -31,8 +37,9 @@ void ms_own_check(MsCheckProgram *program) {
   ms_own_closers(program, &classes);
   ms_own_unused(program); /* a clean program only: any other diagnostic leaves unread bindings unreported */
   ms_class_free(&classes);
-  program->look_records = NULL;
-  ms_held_list_free(&look_records);
+  program->own_memo = NULL;
+  ms_held_list_free(&memo.look_records);
+  declared_borrows_free(&memo.borrows);
 }
 
 /* ---- value classes ---- */
@@ -153,8 +160,8 @@ bool ms_own_look_field(const MsCheckProgram *program, const MsCall *call, uint32
 }
 
 bool ms_own_look_record(const MsCheckProgram *program, MsTy ty) {
-  if (program->look_records == NULL) return ms_check_look_record(program, ty);
-  MsHeldList *known = program->look_records;
+  if (program->own_memo == NULL) return ms_check_look_record(program, ty);
+  MsHeldList *known = &program->own_memo->look_records;
   while (known->len <= ty) ms_held_list_push(known, (MsHeld){0});
   if (known->ptr[ty].stamp == 0) known->ptr[ty] = (MsHeld){.stamp = 1, .result = ms_check_look_record(program, ty)};
   return known->ptr[ty].result;
@@ -317,8 +324,8 @@ static bool ref_written(const MsTypeRef *t) {
   return t != NULL && (t->is_ref || (t->args.len >= 1 && ref_written(t->args.ptr[0])));
 }
 
-static bool declared_borrow(const MsCheckProgram *program, const MsCall *call, const MsFunc *declared,
-                            uint32_t position, bool *answer) {
+static bool declared_borrow_of(const MsCheckProgram *program, const MsCall *call, const MsFunc *declared,
+                               uint32_t position, bool *answer) {
   const MsMethod *method = find_method(program, &call->callee);
   const bool receiver = method != NULL;
   const MsMethodEntry *entry =
@@ -336,6 +343,28 @@ static bool declared_borrow(const MsCheckProgram *program, const MsCall *call, c
   }
   *answer = holds;
   return any;
+}
+
+static bool declared_borrow(const MsCheckProgram *program, const MsCall *call, const MsFunc *declared,
+                            uint32_t position, bool *answer) {
+  struct MsOwnMemo *memo = program->own_memo;
+  if (memo == NULL || call->callee.kind == MS_REF_OPERATION || declared->params.len >= 63) {
+    return declared_borrow_of(program, call, declared, position, answer);
+  }
+  const uint64_t key = (uint64_t)call->callee.decl.module << 32 | call->callee.decl.node;
+  const DeclaredBorrow *known = declared_borrows_get(&memo->borrows, key);
+  if (known == NULL) {
+    DeclaredBorrow found = {0};
+    for (uint32_t at = 0; at <= declared->params.len; at++) {
+      bool holds = false;
+      found.any = declared_borrow_of(program, call, declared, at, &holds);
+      found.holds |= holds ? UINT64_C(1) << at : 0;
+    }
+    declared_borrows_put(&memo->borrows, key, found);
+    known = declared_borrows_get(&memo->borrows, key);
+  }
+  *answer = ms_own_bit(known->holds, position);
+  return known->any;
 }
 
 bool ms_own_result_is_view(const MsCheckProgram *program, const MsCall *call) {

@@ -122,14 +122,14 @@ fn bit_length(value Int) UInt {
 	return n
 }
 
-// Forward DCT and quantization of the 8x8 block at (x0, y0); returns 64 levels in
-// jpeg_zigzag order.
-fn jpeg_forward(plane List[Int], stride, x0, y0 UInt, quant List[UInt]) List[Int] {
-	// The matrix is symmetric: row 7 - k is row k with the sign of odd columns flipped.
-	// So a column's sum over eight inputs is a sum over four sums (even columns) or
-	// four differences (odd columns) of mirrored inputs, half the multiplications.
-	var tmp = jpeg_zeros(BLOCK_AREA)
-	var mirror = jpeg_zeros(BLOCK)
+// The horizontal DCT of the 8 rows of the block at (x0, y0), row by row into `tmp`.
+//
+// The matrix is symmetric: row 7 - k is row k with the sign of odd columns flipped.
+// So a column's sum over eight inputs is a sum over four sums (even columns) or
+// four differences (odd columns) of mirrored inputs, half the multiplications.
+fn jpeg_rows(plane List[Int], stride, x0, y0 Int) List[Int] {
+	var tmp = jpeg_zeros(64)
+	var mirror = jpeg_zeros(8)
 
 	for y in 0..BLOCK {
 		row := (y0 + y) * stride + x0
@@ -150,6 +150,14 @@ fn jpeg_forward(plane List[Int], stride, x0, y0 UInt, quant List[UInt]) List[Int
 			tmp[y * 8 + u] = sum
 		}
 	}
+
+	return tmp
+}
+
+// Forward DCT and quantization of the 8x8 block at (x0, y0); returns 64 levels in
+// jpeg_zigzag order.
+fn jpeg_forward(plane List[Int], stride, x0, y0 Int, quant List[Int]) List[Int] {
+	tmp := jpeg_rows(plane, stride, x0, y0)
 
 	// Sums (indices 0..31) and differences (32..63) of rows k and 7 - k, per column.
 	var folded = jpeg_zeros(BLOCK_AREA)
@@ -260,25 +268,52 @@ fn jpeg_scaled(base List[UInt], quality UInt) List[UInt] {
 	return table
 }
 
-// Encodes baseline JPEG of `pixels`, which hold `channels` 1 (gray) or 3 (RGB) bytes
-// per pixel. `quarter` subsamples chroma 4:2:0, and `restart_interval` is the MCUs
-// between restart markers, or 0 for none. Alpha (an even `channels`), a `quality`
-// outside 1 through 100 and a `restart_interval` outside 0 through 65535 return EINVAL,
-// and a width or height above 65535 returns EOVERFLOW.
-export fn jpeg_encode(
-	width, height, channels UInt, pixels List[UInt8], quality UInt, quarter Bool,
-	restart_interval UInt
-) Bytes! {
+// How `jpeg_encode` compresses: `quality` 1 through 100, 4:2:0 chroma when `quarter`,
+// and the MCUs between restart markers (0 for none).
+export type JpegSettings {
+	// 1 (smallest file) to 100 (best quality); outside that range `jpeg_encode` returns
+	// EINVAL.
+	quality Int
+	// Subsample color chroma 4:2:0; gray ignores it.
+	quarter Bool
+	// MCUs between restart markers, 0 through 65535, or 0 for none.
+	restart_interval Int
+}
+
+// The image split into planes and the sizes that follow from the chroma layout.
+type JpegPlanes {
+	width, height, pw, ph, cw, unit_size, mcus_x, mcus_y Int
+	color, sub Bool
+	luma, cb, cr List[Int]
+}
+
+// Stores the pixel at `at` of `pixels` as luma (and chroma for color) at plane index
+// `i`.
+fn var JpegPlanes.set_pixel(pixels List[UInt8], at, i Int) Void {
+	if not self.color {
+		self.luma[i] = pixels[at].to_int()
+		return
+	}
+
+	r := pixels[at].to_int()
+	g := pixels[at + 1].to_int()
+	b := pixels[at + 2].to_int()
+	self.luma[i] = (19595 * r + 38470 * g + 7471 * b + 32768) >> 16
+	self.cb[i] = (0 - 11059 * r - 21709 * g + 32768 * b + 8421376) >> 16
+	self.cr[i] = (32768 * r - 27439 * g - 5329 * b + 8421376) >> 16
+}
+
+fn jpeg_check(width, height, channels Int, settings JpegSettings) Void! {
 	if channels % 2 == 0 {
 		return error(Error(
 			"image: JPEG cannot store alpha; convert to Rgb or Gray first",
 			kind: "EINVAL"
 		))
 	}
-	if quality == 0 or quality > 100 {
+	if settings.quality < 1 or settings.quality > 100 {
 		return error(Error("image: JPEG quality must be 1 to 100", kind: "EINVAL"))
 	}
-	if restart_interval > 65535 {
+	if settings.restart_interval < 0 or settings.restart_interval > 65535 {
 		return error(
 			Error(
 				"image: JPEG restart interval must be 0 to 65535", kind: "EINVAL"
@@ -288,7 +323,30 @@ export fn jpeg_encode(
 	if width > 65535 or height > 65535 {
 		return error(too_big("JPEG dimensions are limited to 65535"))
 	}
+}
 
+// Averages each 2x2 block of the full-resolution chroma `plane` (`pw` wide, `ph` tall).
+fn jpeg_halved(plane List[Int], pw, ph Int) List[Int] {
+	cw := pw / 2
+	var small = jpeg_zeros(cw * (ph / 2))
+
+	for y in 0..ph / 2 {
+		for x in 0..cw {
+			i := 2 * y * pw + 2 * x
+			small[y * cw + x] = (
+				(plane[i] + plane[i + 1] + plane[i + pw] + plane[i + pw + 1] + 2) / 4
+			)
+		}
+	}
+
+	return small
+}
+
+// Splits the pixels into luma and chroma planes, edge-replicated to whole MCUs, and
+// halves the chroma when subsampling.
+fn jpeg_planes(
+	width, height, channels Int, pixels List[UInt8], quarter Bool
+) JpegPlanes {
 	color := channels == 3
 	sub := color and quarter
 	var unit_size UInt = 8
@@ -298,185 +356,196 @@ export fn jpeg_encode(
 	mcus_y := (height + unit_size - 1) / unit_size
 	pw := mcus_x * unit_size
 	ph := mcus_y * unit_size
-
-	// Full-resolution planes, edge-replicated to whole MCUs.
-	var luma = jpeg_zeros(pw * ph)
-	var chroma_area UInt = 0
-	if color { chroma_area = pw * ph }
-
-	var cb = jpeg_zeros(chroma_area)
-	var cr = jpeg_zeros(chroma_area)
-	n := channels
+	var planes = JpegPlanes(
+		width: width, height: height, pw: pw, ph: ph, cw: pw, unit_size: unit_size,
+		mcus_x: mcus_x, mcus_y: mcus_y, color: color, sub: sub,
+		luma: jpeg_zeros(pw * ph), cb: jpeg_zeros(if color { pw * ph } else { 0 }),
+		cr: jpeg_zeros(if color { pw * ph } else { 0 })
+	)
 
 	for y in 0..ph {
-		sy := y.min(height - 1)
-
 		for x in 0..pw {
-			at := (sy * width + x.min(width - 1)) * n
-
-			if color {
-				r := pixels[at].to_int()
-				g := pixels[at + 1].to_int()
-				b := pixels[at + 2].to_int()
-				luma[y * pw + x] = (19595 * r + 38470 * g + 7471 * b + 32768) >> 16
-				cb[y * pw + x] = (0 - 11059 * r - 21709 * g + 32768 * b + 8421376) >> 16
-				cr[y * pw + x] = (32768 * r - 27439 * g - 5329 * b + 8421376) >> 16
-			} else {
-				luma[y * pw + x] = pixels[at].to_int()
-			}
+			at := (min_of(y, height - 1) * width + min_of(x, width - 1)) * channels
+			planes.set_pixel(pixels, at, y * pw + x)
 		}
 	}
-
-	var cw UInt = pw
 
 	if sub {
-		cw = pw / 2
-
-		var small_cb = jpeg_zeros(cw * (ph / 2))
-		var small_cr = jpeg_zeros(cw * (ph / 2))
-
-		for y in 0..ph / 2 {
-			for x in 0..cw {
-				i := 2 * y * pw + 2 * x
-				small_cb[y * cw + x] = (
-					(cb[i] + cb[i + 1] + cb[i + pw] + cb[i + pw + 1] + 2) / 4
-				)
-				small_cr[y * cw + x] = (
-					(cr[i] + cr[i + 1] + cr[i + pw] + cr[i + pw + 1] + 2) / 4
-				)
-			}
-		}
-
-		cb = small_cb
-		cr = small_cr
+		planes.cb = jpeg_halved(planes.cb, pw, ph)
+		planes.cr = jpeg_halved(planes.cr, pw, ph)
+		planes.cw = pw / 2
 	}
 
-	q_luma := jpeg_scaled(jpeg_base_luma, quality)
-	q_chroma := jpeg_scaled(jpeg_base_chroma, quality)
-	var out = BytesBuilder()
-	out.append(byte(255))
-	out.append(byte(216))
-	jpeg_marker(out, 224, Bytes([74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]))
+	return planes
+}
 
-	var table_bytes = BytesBuilder()
-	table_bytes.append(byte(0))
-	for q in q_luma {
-		table_bytes.append(byte_up(q))
+// A quantization table marker: `id` 0 for luma, 1 for chroma.
+fn jpeg_table_marker(var out BytesBuilder, id Int, table List[Int]) Void {
+	var body = BytesBuilder()
+	body.append(byte(id))
+	for q in table {
+		body.append(byte(q))
 	}
-	jpeg_marker(out, 219, table_bytes.build())
+	jpeg_marker(out, 219, body.build())
+}
 
-	if color {
-		var chroma_table = BytesBuilder()
-		chroma_table.append(byte(1))
-		for q in q_chroma {
-			chroma_table.append(byte_up(q))
-		}
-		jpeg_marker(out, 219, chroma_table.build())
-	}
-
+// The start-of-frame marker: 8-bit samples, the size, and each component's sampling.
+fn jpeg_frame_marker(var out BytesBuilder, planes JpegPlanes) Void {
 	var frame = BytesBuilder()
 	frame.append(byte(8))
-	put16_be(frame, height)
-	put16_be(frame, width)
-	frame.append(byte(if color { 3 } else { 1 }))
+	put16_be(frame, planes.height)
+	put16_be(frame, planes.width)
+	frame.append(byte(if planes.color { 3 } else { 1 }))
 	frame.append(byte(1))
-	frame.append(byte(if sub { 34 } else { 17 }))
+	frame.append(byte(if planes.sub { 34 } else { 17 }))
 	frame.append(byte(0))
 
-	if color {
-		frame.append(byte(2))
-		frame.append(byte(17))
-		frame.append(byte(1))
-		frame.append(byte(3))
-		frame.append(byte(17))
-		frame.append(byte(1))
+	if planes.color {
+		for id in [2, 3] {
+			frame.append(byte(id))
+			frame.append(byte(17))
+			frame.append(byte(1))
+		}
 	}
 
 	jpeg_marker(out, 192, frame.build())
-	jpeg_dht(out, 0, jpeg_dc_luma_counts, jpeg_dc_values)
-	jpeg_dht(out, 16, jpeg_ac_luma_counts, jpeg_ac_luma_values)
+}
 
-	if color {
-		jpeg_dht(out, 1, jpeg_dc_chroma_counts, jpeg_dc_values)
-		jpeg_dht(out, 17, jpeg_ac_chroma_counts, jpeg_ac_chroma_values)
-	}
-
-	if restart_interval > 0 {
-		var dri = BytesBuilder()
-		put16_be(dri, restart_interval)
-		jpeg_marker(out, 221, dri.build())
-	}
-
+// The start-of-scan marker: the components and their Huffman tables.
+fn jpeg_scan_marker(var out BytesBuilder, color Bool) Void {
 	var scan = BytesBuilder()
 	scan.append(byte(if color { 3 } else { 1 }))
 	scan.append(byte(1))
 	scan.append(byte(0))
 
 	if color {
-		scan.append(byte(2))
-		scan.append(byte(17))
-		scan.append(byte(3))
-		scan.append(byte(17))
+		for id in [2, 3] {
+			scan.append(byte(id))
+			scan.append(byte(17))
+		}
 	}
 
 	scan.append(byte(0))
 	scan.append(byte(63))
 	scan.append(byte(0))
 	jpeg_marker(out, 218, scan.build())
+}
 
-	dc_luma := jpeg_codes(jpeg_dc_luma_counts, jpeg_dc_values)
-	ac_luma := jpeg_codes(jpeg_ac_luma_counts, jpeg_ac_luma_values)
-	dc_chroma := jpeg_codes(jpeg_dc_chroma_counts, jpeg_dc_values)
-	ac_chroma := jpeg_codes(jpeg_ac_chroma_counts, jpeg_ac_chroma_values)
-	var w = JpegWriter(out, 0, 0)
-	var p_y = 0
-	var p_cb = 0
-	var p_cr = 0
-	var mcu UInt = 0
+// Everything before the entropy-coded data: signature, tables, frame and scan headers.
+fn jpeg_headers(var out BytesBuilder, planes JpegPlanes, settings JpegSettings) Void {
+	out.append(byte(255))
+	out.append(byte(216))
+	jpeg_marker(out, 224, Bytes([74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]))
+	jpeg_table_marker(out, 0, jpeg_scaled(jpeg_base_luma, settings.quality))
+	if planes.color {
+		jpeg_table_marker(out, 1, jpeg_scaled(jpeg_base_chroma, settings.quality))
+	}
+	jpeg_frame_marker(out, planes)
+	jpeg_dht(out, 0, jpeg_dc_luma_counts, jpeg_dc_values)
+	jpeg_dht(out, 16, jpeg_ac_luma_counts, jpeg_ac_luma_values)
 
-	for my in 0..mcus_y {
-		for mx in 0..mcus_x {
-			if (restart_interval > 0 and mcu > 0 and mcu % restart_interval == 0) {
-				w.align()
-				w.out.append(byte(255))
-				w.out.append(byte_up(208 + (mcu / restart_interval - 1) % 8))
-				p_y = 0
-				p_cb = 0
-				p_cr = 0
+	if planes.color {
+		jpeg_dht(out, 1, jpeg_dc_chroma_counts, jpeg_dc_values)
+		jpeg_dht(out, 17, jpeg_ac_chroma_counts, jpeg_ac_chroma_values)
+	}
+
+	if settings.restart_interval > 0 {
+		var dri = BytesBuilder()
+		put16_be(dri, settings.restart_interval)
+		jpeg_marker(out, 221, dri.build())
+	}
+
+	jpeg_scan_marker(out, planes.color)
+}
+
+// The entropy coder: its bit writer, the previous DC level of each component, and the
+// quantization and Huffman tables.
+type JpegScan {
+	w JpegWriter
+	p_y, p_cb, p_cr Int
+	q_luma, q_chroma List[Int]
+	dc_luma, ac_luma, dc_chroma, ac_chroma JpegCodes
+}
+
+// Ends the interval: pads to a byte, writes restart marker number `n`, and resets the
+// DC predictions.
+fn var JpegScan.restart(n Int) Void {
+	self.w.align()
+	self.w.out.append(byte(255))
+	self.w.out.append(byte(208 + n % 8))
+	self.p_y = 0
+	self.p_cb = 0
+	self.p_cr = 0
+}
+
+// Codes the MCU at (`mx`, `my`): its luma blocks, then one block per chroma plane.
+fn var JpegScan.mcu(planes JpegPlanes, mx, my Int) Void {
+	blocks := if planes.sub { 2 } else { 1 }
+
+	for by in 0..blocks {
+		for bx in 0..blocks {
+			levels := jpeg_forward(
+				planes.luma, planes.pw, mx * planes.unit_size + bx * 8,
+				my * planes.unit_size + by * 8, self.q_luma
+			)
+			jpeg_emit(self.w, levels, self.p_y, self.dc_luma, self.ac_luma)
+			self.p_y = levels[0]
+		}
+	}
+
+	if not planes.color { return }
+
+	lb := jpeg_forward(planes.cb, planes.cw, mx * 8, my * 8, self.q_chroma)
+	jpeg_emit(self.w, lb, self.p_cb, self.dc_chroma, self.ac_chroma)
+	self.p_cb = lb[0]
+
+	lr := jpeg_forward(planes.cr, planes.cw, mx * 8, my * 8, self.q_chroma)
+	jpeg_emit(self.w, lr, self.p_cr, self.dc_chroma, self.ac_chroma)
+	self.p_cr = lr[0]
+}
+
+fn jpeg_scan(move out BytesBuilder, quality Int) JpegScan {
+	return JpegScan(
+		w: JpegWriter(out, 0, 0), p_y: 0, p_cb: 0, p_cr: 0,
+		q_luma: jpeg_scaled(jpeg_base_luma, quality),
+		q_chroma: jpeg_scaled(jpeg_base_chroma, quality),
+		dc_luma: jpeg_codes(jpeg_dc_luma_counts, jpeg_dc_values),
+		ac_luma: jpeg_codes(jpeg_ac_luma_counts, jpeg_ac_luma_values),
+		dc_chroma: jpeg_codes(jpeg_dc_chroma_counts, jpeg_dc_values),
+		ac_chroma: jpeg_codes(jpeg_ac_chroma_counts, jpeg_ac_chroma_values)
+	)
+}
+
+// Encodes baseline JPEG of `pixels`, which hold `channels` 1 (gray) or 3 (RGB) bytes
+// per pixel. `settings.quarter` subsamples chroma 4:2:0, and `restart_interval` is the
+// MCUs between restart markers, or 0 for none. Alpha (an even `channels`), a `quality`
+// outside 1 through 100 and a `restart_interval` outside 0 through 65535 return EINVAL,
+// and a width or height above 65535 returns EOVERFLOW.
+export fn jpeg_encode(
+	width, height, channels Int, pixels List[UInt8], settings JpegSettings
+) Bytes! {
+	jpeg_check(width, height, channels, settings)?
+
+	planes := jpeg_planes(width, height, channels, pixels, settings.quarter)
+	var out = BytesBuilder()
+	jpeg_headers(out, planes, settings)
+
+	var scan = jpeg_scan(out, settings.quality)
+	var mcu = 0
+
+	for my in 0..planes.mcus_y {
+		for mx in 0..planes.mcus_x {
+			interval := settings.restart_interval
+			if interval > 0 and mcu > 0 and mcu % interval == 0 {
+				scan.restart(mcu / interval - 1)
 			}
-
-			var blocks_y UInt = 1
-			if sub { blocks_y = 2 }
-
-			for by in 0..blocks_y {
-				for bx in 0..blocks_y {
-					levels := jpeg_forward(
-						luma, pw, mx * unit_size + bx * 8, my * unit_size + by * 8,
-						q_luma
-					)
-					jpeg_emit(w, levels, p_y, dc_luma, ac_luma)
-					p_y = levels[0]
-				}
-			}
-
-			if color {
-				x0 := mx * 8
-				y0 := my * 8
-				lb := jpeg_forward(cb, cw, x0, y0, q_chroma)
-				jpeg_emit(w, lb, p_cb, dc_chroma, ac_chroma)
-				p_cb = lb[0]
-
-				lr := jpeg_forward(cr, cw, x0, y0, q_chroma)
-				jpeg_emit(w, lr, p_cr, dc_chroma, ac_chroma)
-				p_cr = lr[0]
-			}
-
+			scan.mcu(planes, mx, my)
 			mcu += 1
 		}
 	}
 
-	w.align()
-	w.out.append(byte(255))
-	w.out.append(byte(217))
-	return ok(w.out.build())
+	scan.w.align()
+	scan.w.out.append(byte(255))
+	scan.w.out.append(byte(217))
+	return ok(scan.w.out.build())
 }

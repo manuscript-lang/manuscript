@@ -31,9 +31,7 @@ MS_RETURNS_NONNULL void *ms_list_extend_grow(MsList *list, size_t element_size, 
 /* Appends `count` uninitialised elements and returns the address of the first. A list that owns a buffer with
  * room for them takes no call. */
 MS_RETURNS_NONNULL static inline void *ms_list_extend(MsList *list, size_t element_size, size_t count) {
-  if (list->cap == 0 || count > list->cap - list->len) {
-    return ms_list_extend_grow(list, element_size, count);
-  }
+  if (list->cap == 0 || count > list->cap - list->len) return ms_list_extend_grow(list, element_size, count);
   uint8_t *const first = list->ptr + list->len * element_size;
   list->len += count;
   return first;

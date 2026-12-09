@@ -13,9 +13,7 @@ extern MsInit __init_array_end[];  // NOLINT(bugprone-reserved-identifier)
 /* Runs the executable's constructors, each once with the process arguments. */
 void ms_glibc_run_init_array(int argc, char **argv, char **envp);
 void ms_glibc_run_init_array(int argc, char **argv, char **envp) {
-  for (MsInit *at = __init_array_start; at < __init_array_end; at++) {
-    (*at)(argc, argv, envp);
-  }
+  for (MsInit *at = __init_array_start; at < __init_array_end; at++) (*at)(argc, argv, envp);
 }
 
 #if defined(__x86_64__)

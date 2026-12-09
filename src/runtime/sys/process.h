@@ -6,12 +6,6 @@
 
 typedef enum MsSysIdentity { MS_SYS_ID_UID, MS_SYS_ID_GID, MS_SYS_ID_EUID, MS_SYS_ID_EGID } MsSysIdentity;
 
-int64_t ms_sys_process_identity(MsSysIdentity which);
-MS_NODISCARD MS_NONNULL int ms_sys_process_groups(int64_t **list, size_t *count);
-MS_NODISCARD int ms_sys_process_set_groups(const int64_t *list, size_t count);
-MS_NODISCARD int ms_sys_process_set_identity(MsSysIdentity which, uint32_t id);
-MS_NODISCARD MS_NONNULL int ms_sys_process_user_groups(const char *name, int64_t **list, size_t *count);
-
 typedef struct MsSysSignals MsSysSignals;
 enum { MS_SYS_SIGNAL_MAX = 64, MS_SYS_SIGNALS_FULL = -1 };
 typedef void (*MsSysSignalNotify)(void *context);

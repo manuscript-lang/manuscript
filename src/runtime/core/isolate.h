@@ -64,30 +64,16 @@ bool ms_isolate_take_nudge(void);
 void ms_isolate_look_begin(void);
 void ms_isolate_look_end(void);
 bool ms_isolate_any_looking(void);
-void ms_token_post_remote(uint64_t token, uint64_t value);
+void ms_token_post_remote(uint64_t token);
 
-/* ---- scheduler hooks & poller interface ---- */
+/* ---- scheduler hooks ---- */
 
 typedef struct MsSchedHooks {
-  void (*fault)(MsFaultKind kind, const char *message);
   void (*exit_process)(int status);
   void (*flush_output)(void);
   void (*task_fault)(const MsFaultText *message);
   bool service;
 } MsSchedHooks;
-
-typedef struct MsPollReady {
-  uintptr_t fd;
-  uint32_t bits;
-} MsPollReady;
-
-enum { MS_POLL_ARMED = 0, MS_POLL_ALWAYS = 1, MS_POLL_FAILED = -1 };
-
-typedef struct MsPollOps {
-  int (*watch)(int fd, uint32_t events);
-  void (*unwatch)(int fd);
-  long (*wait)(int64_t timeout_ns, MsPollReady *out, size_t capacity);
-} MsPollOps;
 
 /* ---- worker isolates ---- */
 
@@ -100,7 +86,7 @@ typedef struct MsWorkerEnv {
   bool stress;
   uint32_t limit;
   MsSchedHooks hooks;
-  bool (*setup)(MsPollOps *poll, MsWakeFn *wake, void **wake_argument);
+  bool (*setup)(MsWakeFn *wake, void **wake_argument); /* opens the worker thread's reactor */
   void (*finish)(void);
 } MsWorkerEnv;
 

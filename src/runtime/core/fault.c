@@ -312,6 +312,14 @@ void ms_fault_post(MsFaultKind kind, MsSpan message) { post_fault(kind, message,
 void ms_fault_post_built(MsFaultKind kind, MsStrBuild *message) {
   post_fault(kind, ms_strbuild_span(message), message->bytes.ptr);
 }
+void ms_fault_postf(MsFaultKind kind, const char *format, ...) {
+  MsStrBuild message = ms_strbuild_new();
+  va_list args;
+  va_start(args, format);
+  ms_strbuild_vprintf(&message, format, args);
+  va_end(args);
+  ms_fault_post_built(kind, &message);
+}
 void ms_fault_post_text(MsFaultKind kind, const char *message) { post_fault(kind, ms_span_of_text(message), NULL); }
 void ms_fault(MsFaultKind kind, MsSpan message) { raise_fault(kind, message, false, NULL); }
 void ms_fault_text(MsFaultKind kind, const char *message) { ms_fault(kind, ms_span_of_text(message)); }
@@ -377,13 +385,10 @@ void msrt_post_rem_zero(void) {
   ms_fault_post_text(MS_FAULT_KIND_DIVISION_BY_ZERO, "remainder by zero; right must be nonzero, found 0");
 }
 void msrt_post_div_overflow(int64_t a, int64_t b) {
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "division overflow; found left ");
-  ms_strbuild_append_i64(&text, a);
-  ms_strbuild_append_text(&text, " and right ");
-  ms_strbuild_append_i64(&text, b);
-  ms_strbuild_append_text(&text, "; result must be between -9223372036854775808 and 9223372036854775807");
-  ms_fault_post_built(MS_FAULT_KIND_OVERFLOW, &text);
+  ms_fault_postf(MS_FAULT_KIND_OVERFLOW,
+                 "division overflow; found left %lld and right %lld; result must be between -9223372036854775808 and "
+                 "9223372036854775807",
+                 (long long)a, (long long)b);
 }
 void msrt_fault_posted(void) {
   MsUnwind *const unwind = &ms_task_running()->unwind;

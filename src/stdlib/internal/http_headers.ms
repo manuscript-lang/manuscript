@@ -138,8 +138,8 @@ export fn header_ascii_lower_text(text String) String {
 	raw := text.view_bytes()
 	var out = BytesBuilder()
 	out.reserve(raw.length())
-	for i in 0..raw.length() {
-		out.append(to_u8(header_ascii_lower(raw[i].to_int())))
+	for b in raw.values() {
+		out.append(to_u8(header_ascii_lower(b.to_int())))
 	}
 	return out.build().decode_utf8() or ""
 }
@@ -174,12 +174,17 @@ export fn header_store_append_canonical(
 	}
 }
 
-fn span_cmp(hold blob Bytes, aoff, alen, boff, blen UInt) Int {
-	n UInt := if alen < blen { alen } else { blen }
-	total UInt := blob.length()
+// Whether `n` bytes at both `aoff` and `boff` lie inside `blob`.
+fn spans_inside(hold blob Bytes, aoff, boff, n Int) Bool {
+	if n <= 0 or aoff < 0 or boff < 0 { return false }
+	return aoff + n <= blob.length() and boff + n <= blob.length()
+}
 
-	if n > 0 and aoff + n <= total and boff + n <= total {
-		var i UInt = 0
+fn span_cmp(hold blob Bytes, aoff, alen, boff, blen Int) Int {
+	n := if alen < blen { alen } else { blen }
+
+	if spans_inside(blob, aoff, boff, n) {
+		var i = 0
 
 		while i < n {
 			ab := blob[aoff + i].to_int()
@@ -475,141 +480,146 @@ export fn header_store_names(hold store HeaderStore) List[String] {
 	return out
 }
 
+// Appends `n` zeros to `list`, which a reset store keeps the capacity of.
+fn append_zeros(var list List[Int], n Int) Void {
+	for i in 0..n {
+		list.append(0)
+	}
+}
+
+// One header as it was appended to the blob: where its canonical name and its value
+// start, and their lengths.
+type StoredHeader {
+	noff, nlen, voff, vlen Int
+}
+
+// How many groups and values the store holds so far, while it fills.
+type StoreFill {
+	gc, vc Int
+}
+
+// Binary search of the first `gc` groups, which are sorted by name, for `name`: the
+// index of the group with that name, or `-1 - low` for the index where one belongs.
+fn find_group(hold store HeaderStore, item StoredHeader, gc Int) Int {
+	var low = 0
+	var high = gc
+	if gc == 0 { return -1 }
+
+	bv := store.blob.view(0, store.blob.length())
+
+	while low < high {
+		mid := low + ((high - low) / 2)
+		mbase := mid * 4
+		order := span_cmp(
+			bv, item.noff, item.nlen, store.groups[mbase], store.groups[mbase + 1]
+		)
+		if order == 0 { return mid }
+
+		if order > 0 { low = mid + 1 } else { high = mid }
+	}
+
+	return -1 - low
+}
+
+// Adds the value of `item` to the existing group `hit`, shifting later values and the
+// groups that point past them.
+fn add_to_group(
+	var store HeaderStore, var fill StoreFill, hit Int, item StoredHeader
+) Void {
+	hbase := hit * 4
+	vcnt := store.groups[hbase + 3]
+	at := store.groups[hbase + 2] + vcnt
+
+	if at < fill.vc {
+		var mv = fill.vc
+
+		while mv > at {
+			store.vals[mv * 2] = store.vals[(mv - 1) * 2]
+			store.vals[(mv * 2) + 1] = store.vals[((mv - 1) * 2) + 1]
+			mv -= 1
+		}
+
+		for j in 0..fill.gc {
+			if j != hit and store.groups[(j * 4) + 2] >= at {
+				store.groups[(j * 4) + 2] = store.groups[(j * 4) + 2] + 1
+			}
+		}
+	}
+
+	store.vals[at * 2] = item.voff
+	store.vals[(at * 2) + 1] = item.vlen
+	fill.vc += 1
+	store.groups[hbase + 3] = vcnt + 1
+}
+
+// Inserts a new group for `item` at index `low`, shifting later groups up.
+fn add_group(
+	var store HeaderStore, var fill StoreFill, low Int, item StoredHeader
+) Void {
+	var mg = fill.gc
+
+	while mg > low {
+		db := mg * 4
+		sb := (mg - 1) * 4
+		store.groups[db] = store.groups[sb]
+		store.groups[db + 1] = store.groups[sb + 1]
+		store.groups[db + 2] = store.groups[sb + 2]
+		store.groups[db + 3] = store.groups[sb + 3]
+		mg -= 1
+	}
+
+	store.vals[fill.vc * 2] = item.voff
+	store.vals[(fill.vc * 2) + 1] = item.vlen
+
+	gb := low * 4
+	store.groups[gb] = item.noff
+	store.groups[gb + 1] = item.nlen
+	store.groups[gb + 2] = fill.vc
+	store.groups[gb + 3] = 1
+	fill.vc += 1
+	fill.gc += 1
+}
+
 export fn header_store_from_spans(
 	hold raw Bytes, spans List[UInt], count UInt, var store HeaderStore
 ) Void {
 	header_store_reset(store)
 	if count == 0 { return }
 
-	var total UInt = 0
-	var i UInt = 0
-
-	while i < count {
-		sbase := i * 4
-		total += spans[sbase + 1] + spans[sbase + 3]
-		i += 1
+	var total = 0
+	for i in 0..count {
+		total += spans[i * 4 + 1] + spans[i * 4 + 3]
 	}
-
 	store.blob.reserve(total)
+	append_zeros(store.groups, count * 4)
+	append_zeros(store.vals, count * 2)
 
-	var gc UInt = 0
-	var vc UInt = 0
-	var gidx UInt = 0
+	var fill = StoreFill(gc: 0, vc: 0)
 
-	while gidx < count * 4 {
-		store.groups.append(0)
-		gidx += 1
-	}
-
-	var vidx UInt = 0
-
-	while vidx < count * 2 {
-		store.vals.append(0)
-		vidx += 1
-	}
-
-	i = 0
-
-	while i < count {
+	for i in 0..count {
 		sbase := i * 4
-		noff_raw := spans[sbase]
-		nlen UInt := spans[sbase + 1]
-		voff_raw UInt := spans[sbase + 2]
-		vlen UInt := spans[sbase + 3]
-		noff UInt := store.blob.length()
-		header_store_append_canonical(store.blob, raw, noff_raw, nlen)
+		nlen := spans[sbase + 1]
+		vlen := spans[sbase + 3]
+		noff := store.blob.length()
+		header_store_append_canonical(store.blob, raw, spans[sbase], nlen)
 
-		var low UInt = 0
-		var high UInt = gc
-		var hit UInt = NO_POS
-
-		if gc > 0 {
-			bv := store.blob.view(0, store.blob.length())
-
-			while low < high {
-				mid UInt := low + ((high - low) / 2)
-				mbase := mid * 4
-				moff UInt := store.groups[mbase]
-				mlen UInt := store.groups[mbase + 1]
-				order := span_cmp(bv, noff, nlen, moff, mlen)
-
-				if order > 0 {
-					low = mid + 1
-				} else if order < 0 {
-					high = mid
-				} else {
-					hit = mid
-					break
-				}
-			}
-		}
-
-		voff UInt := store.blob.length()
+		found := find_group(store, StoredHeader(noff, nlen, 0, 0), fill.gc)
+		voff := store.blob.length()
 		if vlen > 0 {
-			store.blob.append_bytes(raw.view(voff_raw, voff_raw + vlen))
+			store.blob.append_bytes(raw.view(spans[sbase + 2], spans[sbase + 2] + vlen))
 		}
 
-		if hit != NO_POS {
-			hbase UInt := hit * 4
-			vfirst UInt := store.groups[hbase + 2]
-			vcnt UInt := store.groups[hbase + 3]
-			at UInt := vfirst + vcnt
+		item := StoredHeader(noff, nlen, voff, vlen)
 
-			if at < vc {
-				var mv UInt = vc
-
-				while mv > at {
-					store.vals[mv * 2] = store.vals[(mv - 1) * 2]
-					store.vals[(mv * 2) + 1] = store.vals[((mv - 1) * 2) + 1]
-					mv -= 1
-				}
-
-				var j UInt = 0
-
-				while j < gc {
-					if j != hit and store.groups[(j * 4) + 2] >= at {
-						store.groups[(j * 4) + 2] = store.groups[(j * 4) + 2] + 1
-					}
-					j += 1
-				}
-			}
-
-			store.vals[at * 2] = voff
-			store.vals[(at * 2) + 1] = vlen
-			vc += 1
-			store.groups[hbase + 3] = vcnt + 1
+		if found >= 0 {
+			add_to_group(store, fill, found, item)
 		} else {
-			if low < gc {
-				var mg UInt = gc
-
-				while mg > low {
-					db UInt := mg * 4
-					sb UInt := (mg - 1) * 4
-					store.groups[db] = store.groups[sb]
-					store.groups[db + 1] = store.groups[sb + 1]
-					store.groups[db + 2] = store.groups[sb + 2]
-					store.groups[db + 3] = store.groups[sb + 3]
-					mg -= 1
-				}
-			}
-
-			store.vals[vc * 2] = voff
-			store.vals[(vc * 2) + 1] = vlen
-
-			gb UInt := low * 4
-			store.groups[gb] = noff
-			store.groups[gb + 1] = nlen
-			store.groups[gb + 2] = vc
-			store.groups[gb + 3] = 1
-			vc += 1
-			gc += 1
+			add_group(store, fill, -1 - found, item)
 		}
-
-		i += 1
 	}
 
-	store.groups.truncate(gc * 4)
-	store.vals.truncate(vc * 2)
+	store.groups.truncate(fill.gc * 4)
+	store.vals.truncate(fill.vc * 2)
 }
 
 export fn header_store_is_text(hold store HeaderStore) Bool {

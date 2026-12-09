@@ -1,4 +1,5 @@
 /* compiler/lower/lower_expr.c: expressions, literals, arithmetic/equality, `try`, `or`, logicals, Result variants, and unlift. */
+#include "base/decimal_parse.h"
 #include "base/float_parse.h"
 #include "compiler/lower/lower_internal.h"
 #include <stdlib.h>
@@ -38,10 +39,14 @@ static MirValue lower_number(LowerFn *fn, const MsExpr *expr) {
   const MirTy ty = fn_node_ty(fn, expr->id);
   if (text.len > 0 && (text.ptr[text.len - 1] == 'd' || text.ptr[text.len - 1] == 'D') && !mir_is_scalar(fn->cx->module, ty)) {
     MsStrBuild digits = strip_number_text(text, true);
-    const MirValue lit = mir_b_str_lit(&fn->b, ms_strbuild_span(&digits)), slot = mir_b_slot(&fn->b, ty);
+    MsDecimal d = {0};
+    const bool exact = ms_decimal_parse(ms_strbuild_span(&digits), &d);
     ms_strbuild_free(&digits);
-    const uint32_t ext = lower_rt_extern(fn->cx, "msstd_decimal_parse", (const MirParam[]){{MIR_STR, (uint8_t)MM_BORROW}, {MIR_PTR, (uint8_t)MM_BORROW}}, 2, MIR_UINT8, false);
-    (void)mir_b_call_rt2(&fn->b, ext, lit, slot);
+    if (!exact) return fn_fail_val(fn, "a Decimal literal is not exact: more than 34 significant digits or an exponent out of range");
+    /* Folded here, so running the literal builds the value from three words instead of parsing text. */
+    static const MirParam make[] = {{MIR_INT, (uint8_t)MM_BORROW}, {MIR_INT, (uint8_t)MM_BORROW}, {MIR_INT, (uint8_t)MM_BORROW}, {MIR_PTR, (uint8_t)MM_BORROW}};
+    const MirValue slot = mir_b_slot(&fn->b, ty), args[] = {mir_b_iconst(&fn->b, (int64_t)d.low), mir_b_iconst(&fn->b, d.high), mir_b_iconst(&fn->b, d.exponent), slot};
+    (void)mir_b_call_rt(&fn->b, lower_rt_extern(fn->cx, "msstd_decimal_make", make, 4, MIR_VOID, false), args, 4);
     return mir_b_load(&fn->b, slot, ty);
   }
   if (ty == MIR_FLOAT || ty == MIR_FLOAT32) {

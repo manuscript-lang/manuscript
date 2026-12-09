@@ -6,6 +6,7 @@ import (
 	DescriptorSink, DescriptorSource, ReadStream, WriteStream from "@std/io/io.ms",
 	Duration from "@std/time.ms",
 
+	CommandSpec,
 	NativeSignals,
 	NativeSubprocess,
 	msstd_process_command_run,
@@ -313,9 +314,13 @@ fn environment_values(environment Map[String, String]) List[String] {
 fn run_command(
 	program String, arguments List[String], options RunOptions
 ) CommandOutput! {
+	spec := CommandSpec(
+		program: program.clone(), arguments: arguments.clone(),
+		cwd: options.cwd.clone(), env_names: environment_names(options.env),
+		env_values: environment_values(options.env)
+	)
 	return msstd_process_command_run(
-		program, arguments, options.input, options.max_output_bytes, options.timeout,
-		options.cwd, environment_names(options.env), environment_values(options.env)
+		spec, options.input, options.max_output_bytes, options.timeout
 	)
 }
 
@@ -349,9 +354,13 @@ export fn run(
 export fn spawn(
 	program String, arguments List[String] = [], options SpawnOptions = SpawnOptions()
 ) Subprocess! {
+	spec := CommandSpec(
+		program: program.clone(), arguments: arguments.clone(),
+		cwd: options.cwd.clone(), env_names: environment_names(options.env),
+		env_values: environment_values(options.env)
+	)
 	return msstd_process_command_spawn(
-		program, arguments, options.stdin, options.stdout, options.stderr, options.cwd,
-		environment_names(options.env), environment_values(options.env)
+		spec, options.stdin, options.stdout, options.stderr
 	)
 }
 

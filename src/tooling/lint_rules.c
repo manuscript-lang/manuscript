@@ -64,6 +64,22 @@ const MsLintRule MS_LINT_RULES[] = {
      "`bytes.to_string()` renders `Bytes(104, 105)`; write `ok_or(bytes.decode_utf8(), Error(\"not UTF-8\", kind: \"EBADMSG\"))?` for the text"},
     {"MSL136", "Invalid effect directive", MS_LINT_ERROR,
      "use `// ms: allow_effect <pattern>` or `// ms: effect <name>` (user declarations may not use the reserved `std.*` prefix)"},
+    {"MSL137", "File too long", MS_LINT_WARNING,
+     "split the file by responsibility, or raise `file_lines` under `[lint.limits]` in ms.toml"},
+    {"MSL138", "Function too long", MS_LINT_WARNING,
+     "extract a helper for each step, or raise `function_lines` under `[lint.limits]` in ms.toml"},
+    {"MSL139", "Too many parameters", MS_LINT_WARNING,
+     "group related parameters into a record, or raise `parameters` under `[lint.limits]` in ms.toml"},
+    {"MSL140", "Blocks nested too deeply", MS_LINT_WARNING,
+     "return early, use `?`, or move the inner block into a helper"},
+    {"MSL141", "Function too complex (cyclomatic)", MS_LINT_WARNING,
+     "split the branches into helpers, or raise `cyclomatic` under `[lint.limits]` in ms.toml"},
+    {"MSL142", "Function too complex (cognitive)", MS_LINT_WARNING,
+     "flatten nested branches with early exits and helpers, or raise `cognitive` under `[lint.limits]` in ms.toml"},
+    {"MSL154", "Project too large", MS_LINT_WARNING,
+     "split the project into packages, or raise `project_lines` under `[lint.limits]` in ms.toml"},
+    {"MSL155", "Unknown lint rule or malformed allow comment", MS_LINT_ERROR,
+     "name a rule `ms help` lists, and give `// ms: allow <code> <reason>` a reason"},
 };
 
 const size_t MS_LINT_RULE_COUNT = sizeof MS_LINT_RULES / sizeof MS_LINT_RULES[0];

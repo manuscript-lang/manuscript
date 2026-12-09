@@ -117,34 +117,11 @@ A failure returns an `Error` that says which check failed. Show callers one gene
 export fn verify_token[T Data = JsonValue](
 	token String, key Bytes, check JwtCheck = JwtCheck()
 ) T! {
-	limit := check.max_bytes
-	if limit != null and token.length() > limit {
-		return error(Error("jwt: malformed token", kind: "EBADMSG"))
-	}
+	check_shape(token, check.max_bytes)?
 
 	parts := token.split(".")
-	if parts.length() != 3 {
-		return error(Error("jwt: malformed token", kind: "EBADMSG"))
-	}
-
 	header := decode_json[JsonValue](parts[0], check.max_bytes)?
-	if not header_algorithm_matches(
-		header.get("alg").clone() or JsonValue.Null, check.algorithm
-	) {
-		return error(Error("jwt: wrong algorithm", kind: "EBADMSG"))
-	}
-
-	// No critical header extension is supported by this verifier.
-	if header.get("crit") != null {
-		return error(Error("jwt: unsupported critical header", kind: "EBADMSG"))
-	}
-
-	encoded := header.get("b64")
-	if encoded != null {
-		if not (encoded.as_bool() or (false)) {
-			return error(Error("jwt: unsupported payload encoding", kind: "EBADMSG"))
-		}
-	}
+	check_header(header, check)?
 
 	signature := base64_decode(
 		parts[2], url_safe: true, max_bytes: check.max_bytes, padded: false
@@ -163,6 +140,38 @@ export fn verify_token[T Data = JsonValue](
 	claims := decode_json[JsonValue](parts[1], check.max_bytes)?
 	check_claims(claims, check)?
 	return decode_json[T](parts[1], check.max_bytes)
+}
+
+// Rejects a token longer than `limit` or without exactly three dot-separated parts.
+fn check_shape(token String, limit Int?) Void! {
+	if limit != null and token.length() > limit {
+		return error(Error("jwt: malformed token", kind: "EBADMSG"))
+	}
+	if token.split(".").length() != 3 {
+		return error(Error("jwt: malformed token", kind: "EBADMSG"))
+	}
+}
+
+// Rejects a header that names another algorithm, a critical extension or an unencoded
+// payload.
+fn check_header(header JsonValue, check JwtCheck) Void! {
+	if not header_algorithm_matches(
+		header.get("alg").clone() or JsonValue.Null, check.algorithm
+	) {
+		return error(Error("jwt: wrong algorithm", kind: "EBADMSG"))
+	}
+
+	// No critical header extension is supported by this verifier.
+	if header.get("crit") != null {
+		return error(Error("jwt: unsupported critical header", kind: "EBADMSG"))
+	}
+
+	encoded := header.get("b64")
+	if encoded != null {
+		if not (encoded.as_bool() or (false)) {
+			return error(Error("jwt: unsupported payload encoding", kind: "EBADMSG"))
+		}
+	}
 }
 
 fn header_algorithm_matches(value JsonValue, algorithm JwtAlgorithm) Bool {
@@ -265,20 +274,20 @@ fn check_claims(claims JsonValue, check JwtCheck) Void! {
 		_ => return error(Error("jwt: claims must be an object", kind: "EBADMSG"))
 	}
 
-	var moment = 0
 	given := check.at
+	moment := given or now().seconds
+	check_times(claims, moment, check.leeway)?
+	check_issuer(claims, check.issuer)?
+	return check_audience(claims, check.audience)
+}
 
-	if given != null {
-		moment = given
-	} else {
-		moment = now().seconds
-	}
-
+// Rejects an expired token or one not yet valid at `moment`, allowing `leeway` seconds.
+fn check_times(claims JsonValue, moment, leeway Int) Void! {
 	exp := claims.get("exp")
 
 	if exp != null {
 		limit := numeric_date(exp, "exp")?
-		boundary := (big_int_of_int(moment) - big_int_of_int(check.leeway)).to_string()
+		boundary := (big_int_of_int(moment) - big_int_of_int(leeway)).to_string()
 		if date_compare(limit, boundary) <= 0 {
 			return error(Error("jwt: token expired", kind: "EBADMSG"))
 		}
@@ -288,44 +297,44 @@ fn check_claims(claims JsonValue, check JwtCheck) Void! {
 
 	if nbf != null {
 		start := numeric_date(nbf, "nbf")?
-		boundary := (big_int_of_int(moment) + big_int_of_int(check.leeway)).to_string()
+		boundary := (big_int_of_int(moment) + big_int_of_int(leeway)).to_string()
 		if date_compare(start, boundary) > 0 {
 			return error(Error("jwt: token not yet valid", kind: "EBADMSG"))
 		}
 	}
+}
 
-	issuer := check.issuer
-
+fn check_issuer(claims JsonValue, issuer String?) Void! {
 	if issuer != null {
 		actual := (claims.get("iss").clone() or JsonValue.Null).as_string()
 		if (actual == null) or (actual) != issuer {
 			return error(Error("jwt: wrong issuer", kind: "EBADMSG"))
 		}
 	}
+}
 
-	aud := claims.get("aud")
-
-	if aud != null {
-		if aud.as_string() == null {
-			many := aud.as_list()
-
-			if many != null {
-				if many.any(item => item.as_string() == null) {
-					return error(
-						Error(
-							"jwt: aud must hold only strings", kind: "EBADMSG"
-						)
-					)
-				}
-			} else {
-				return error(Error(
+// An `aud` claim is a string or a list of strings.
+fn check_audience_shape(aud JsonValue) Void! {
+	if aud.as_string() == null {
+		many := aud.as_list()
+		if many == null {
+			return error(
+				Error(
 					"jwt: aud must be a string or a list of strings", kind: "EBADMSG"
-				))
-			}
+				)
+			)
+		}
+		if many.any(item => item.as_string() == null) {
+			return error(Error("jwt: aud must hold only strings", kind: "EBADMSG"))
 		}
 	}
+}
 
-	audience := check.audience
+// Rejects a malformed `aud` claim, and one that lacks the `audience` the caller
+// requires.
+fn check_audience(claims JsonValue, audience String?) Void! {
+	aud := claims.get("aud")
+	if aud != null { check_audience_shape(aud)? }
 	if audience != null {
 		if not includes_audience(claims.get("aud").clone() or JsonValue.Null, audience) {
 			return error(Error("jwt: wrong audience", kind: "EBADMSG"))
@@ -351,58 +360,91 @@ fn date_compare(text, boundary String) Int {
 	target := boundary.view_bytes()
 	negative := bytes.get(0) == 45
 	target_negative := target.get(0) == 45
-	var target_first UInt = 0
-	if target_negative { target_first = 1 }
+	target_first := if target_negative { 1 } else { 0 }
+	mantissa := if negative { 1 } else { 0 }
+	end := mantissa_end(bytes, mantissa)
+	run := skip_zero_run(bytes, mantissa, end)
+	decided := compare_signs(
+		run.first == end, negative, boundary == "0", target_negative
+	)
+	if decided != null { return decided }
 
-	var first UInt = 0
-	if negative { first = 1 }
-
-	var end = first
-	var before_point UInt = 0
-	var fraction = false
-
-	while end < bytes.length() {
-		byte := bytes.get(end)
-		if byte == 101 or byte == 69 { break }
-
-		if byte == 46 {
-			fraction = true
-		} else if not fraction {
-			before_point += 1
-		}
-
-		end += 1
+	order := (
+		digits_before_point(bytes, mantissa, end) - run.zeros + exponent_of(bytes, end)
+	)
+	target_order := target.length() - target_first
+	var comparison = if order < target_order { -1 } else if order > target_order { 1 } else { 0 }
+	if comparison == 0 {
+		comparison = compare_digits(bytes, run.first, end, target, target_first)
 	}
+	return if negative { -comparison } else { comparison }
+}
 
-	var leading_zeros UInt = 0
-
-	while first < end {
-		byte := bytes.get(first)
-		if byte != 48 and byte != 46 { break }
-
-		if byte == 48 { leading_zeros += 1 }
-		first += 1
-	}
-
-	zero := first == end
-	target_zero := boundary == "0"
+// The sign-only answer when either side is zero or the signs differ, else null.
+fn compare_signs(zero, negative, target_zero, target_negative Bool) Int? {
 	if zero and target_zero { return 0 }
 	if zero { return if target_negative { 1 } else { -1 } }
 	if target_zero { return if negative { -1 } else { 1 } }
 	if negative != target_negative { return if negative { -1 } else { 1 } }
 
-	// Saturation is only a comparison shortcut, not a limit on accepted dates.
-	// An exponent beyond token length + 21 dominates any coefficient offset
-	// and the boundary's <= 20 digits. Never construct its power of ten.
-	cap := bytes.length() + 21
-	var exponent UInt = 0
-	var exponent_negative = false
-	var at = end + 1
+	return null
+}
 
-	if at < bytes.length() and (bytes.get(at) == 43 or bytes.get(at) == 45) {
-		exponent_negative = bytes.get(at) == 45
-		at += 1
+// The offset where the mantissa of the number at `start` ends: at its exponent mark or
+// the end of the text.
+fn mantissa_end(bytes Bytes, start Int) Int {
+	var end = start
+
+	while end < bytes.length() {
+		byte := bytes.get(end)
+		if byte == 101 or byte == 69 { break }
+
+		end += 1
 	}
+
+	return end
+}
+
+// The count of mantissa bytes before the decimal point.
+fn digits_before_point(bytes Bytes, start, end Int) Int {
+	for at in start..end {
+		if bytes.get(at) == 46 { return at - start }
+	}
+	return end - start
+}
+
+// The leading run of zeros and points in a mantissa: where the first other byte is, and
+// how many zeros the run held.
+type ZeroRun {
+	first, zeros Int
+}
+
+fn skip_zero_run(bytes Bytes, start, end Int) ZeroRun {
+	var first = start
+	var zeros = 0
+
+	while first < end {
+		byte := bytes.get(first)
+		if byte != 48 and byte != 46 { break }
+
+		if byte == 48 { zeros += 1 }
+		first += 1
+	}
+
+	return ZeroRun(first: first, zeros: zeros)
+}
+
+// The signed exponent after the mantissa ending at `end`. Saturation is only a
+// comparison shortcut, not a limit on accepted dates: an exponent beyond token length +
+// 21 dominates any coefficient offset and the boundary's <= 20 digits, so its power of
+// ten is never constructed.
+fn exponent_of(bytes Bytes, end Int) Int {
+	cap := bytes.length() + 21
+	var exponent = 0
+	var at = end + 1
+	sign := at < bytes.length() and (bytes.get(at) == 43 or bytes.get(at) == 45)
+	negative := sign and bytes.get(at) == 45
+	if sign { at += 1 }
 
 	while at < bytes.length() {
 		digit := bytes.get(at).to_uint64() - 48
@@ -416,45 +458,28 @@ fn date_compare(text, boundary String) Int {
 		at += 1
 	}
 
-	var exponent_signed = exponent.to_int() or 0
-	if exponent_negative { exponent_signed = -exponent_signed }
+	return if negative { -exponent } else { exponent }
+}
 
-	order := (
-		(before_point.to_int() or 0) - (leading_zeros.to_int() or 0) + exponent_signed
-	)
-	target_order := (target.length() - target_first).to_int() or 0
-	var comparison = if order < target_order { -1 } else if order > target_order { 1 } else { 0 }
+// Compares the mantissa digits in `first..end` with those of `target`, both of equal
+// order: a missing digit is zero.
+fn compare_digits(bytes Bytes, first, end Int, target Bytes, target_first Int) Int {
+	var digit_at = target_first
 
-	if comparison == 0 {
-		var digit_at = target_first
-		at = first
+	for at in first..end {
+		byte := bytes.get(at)
+		if byte == 46 { continue }
 
-		while at < end {
-			byte := bytes.get(at)
-			at += 1
-			if byte == 46 { continue }
+		other := if digit_at < target.length() { target.get(digit_at) } else { 48 }
+		if byte != other { return if byte < other { -1 } else { 1 } }
 
-			other := if digit_at < target.length() {
-				target.get(digit_at)
-			} else {
-				48
-			}
-
-			if byte != other {
-				comparison = if byte < other { -1 } else { 1 }
-				break
-			}
-
-			digit_at += 1
-		}
-
-		while comparison == 0 and digit_at < target.length() {
-			if target.get(digit_at) != 48 { comparison = -1 }
-			digit_at += 1
-		}
+		digit_at += 1
 	}
 
-	return if negative { -comparison } else { comparison }
+	for rest in digit_at..target.length() {
+		if target.get(rest) != 48 { return -1 }
+	}
+	return 0
 }
 
 fn includes_audience(claim JsonValue, audience String) Bool {
@@ -467,40 +492,42 @@ fn includes_audience(claim JsonValue, audience String) Bool {
 	return false
 }
 
+// Appends the DER INTEGER at `at` to `out` as a `width`-byte big-endian number and
+// returns the offset after it.
+fn append_der_integer(der Bytes, at, width Int, var out BytesBuilder) Int! {
+	if at + 2 > der.length() or der.get(at).to_int() != 2 {
+		return error(jwt_invalid_key())
+	}
+
+	var size = der.get(at + 1).to_int()
+	var start = at + 2
+	if start + size > der.length() or size > width + 1 {
+		return error(jwt_invalid_key())
+	}
+
+	while size > width {
+		start += 1
+		size -= 1
+	}
+
+	for fill in 0..(width - size) {
+		out.append(0)
+	}
+	for place in 0..size {
+		out.append(der.get(start + place))
+	}
+	return ok(at + 2 + der.get(at + 1).to_int())
+}
+
 // Converts an ASN.1 DER ECDSA signature to the fixed-width `r || s` form JWS uses.
 fn der_to_raw(der Bytes, width UInt) Bytes! {
 	if der.length() < 8 or der.get(0).to_int() != 48 { return error(jwt_invalid_key()) }
 
-	var at UInt = 2
-	if der.get(1).to_int() >= 128 { at = 3 }
-
+	var at = if der.get(1).to_int() >= 128 { 3 } else { 2 }
 	var out = BytesBuilder()
-
 	for side in 0..2 {
-		if at + 2 > der.length() or der.get(at).to_int() != 2 {
-			return error(jwt_invalid_key())
-		}
-
-		var size = der.get(at + 1).to_uint64()
-		var start = at + 2
-		if start + size > der.length() or size > width + 1 {
-			return error(jwt_invalid_key())
-		}
-
-		while size > width {
-			start += 1
-			size -= 1
-		}
-
-		for fill in 0..(width - size) {
-			out.append(0)
-		}
-		for place in 0..size {
-			out.append(der.get(start + place))
-		}
-		at = at + 2 + der.get(at + 1).to_uint64()
+		at = append_der_integer(der, at, width, out)?
 	}
-
 	return ok(out.build())
 }
 

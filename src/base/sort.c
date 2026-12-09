@@ -33,9 +33,7 @@ static void insertion_sort(uint8_t *items, uint8_t *spare, size_t count, size_t 
       j--;
     }
     ms_copy_slot(items + j * size, spare, size);
-    if (cmp->stopped) {
-      return;
-    }
+    if (cmp->stopped) return;
   }
 }
 
@@ -76,9 +74,8 @@ static void merge_halves(uint8_t *items, uint8_t *buf, size_t count, size_t mid,
     runs.left_end -= take_left;
     runs.right_end -= !take_left;
   }
-  if (count % 2 == 1) {
+  if (count % 2 == 1)
     ms_copy_slot(items + (count / 2) * size, buf + (runs.left < runs.left_end ? runs.left : runs.right) * size, size);
-  }
 }
 
 static void merge_sort(uint8_t *items, uint8_t *buf, size_t count, size_t size, Comparator *cmp) {
@@ -88,34 +85,24 @@ static void merge_sort(uint8_t *items, uint8_t *buf, size_t count, size_t size, 
   }
   const size_t mid = count / 2;
   merge_sort(items, buf, mid, size, cmp);
-  if (cmp->stopped) {
-    return;
-  }
+  if (cmp->stopped) return;
   merge_sort(items + mid * size, buf + mid * size, count - mid, size, cmp);
-  if (cmp->stopped || !less(cmp, items + mid * size, items + (mid - 1) * size) || cmp->stopped) {
-    return;
-  }
+  if (cmp->stopped || !less(cmp, items + mid * size, items + (mid - 1) * size) || cmp->stopped) return;
   merge_halves(items, buf, count, mid, size, cmp);
 }
 
 void ms_sort_checked(uint8_t *items, size_t count, size_t size, MsSortCompare compare, uint8_t *env, MsSortStop stop) {
-  if (count < 2) {
-    return;
-  }
+  if (count < 2) return;
   Comparator comparator = {.call = compare, .env = env, .stop = stop, .stopped = false};
   if (count <= INSERTION_LIMIT) {
     _Alignas(16) uint8_t inline_spare[64];
     uint8_t *spare = size <= sizeof inline_spare ? inline_spare : ms_alloc(size);
     insertion_sort(items, spare, count, size, &comparator);
-    if (spare != inline_spare) {
-      ms_free(spare);
-    }
+    if (spare != inline_spare) ms_free(spare);
     return;
   }
   size_t bytes = 0;
-  if (!ms_size_mul(count, size, &bytes)) {
-    ms_fatal(MS_FATAL_OVERFLOW, "sort: size overflow");
-  }
+  if (!ms_size_mul(count, size, &bytes)) ms_fatal(MS_FATAL_OVERFLOW, "sort: size overflow");
   uint8_t *scratch = ms_alloc(bytes);
   merge_sort(items, scratch, count, size, &comparator);
   ms_free(scratch);

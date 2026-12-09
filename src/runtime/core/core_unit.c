@@ -29,9 +29,8 @@ static void test_timers(void) {
   MsTimers timers = {0};
   MsTimer top;
   CHECK(!ms_timers_peek(&timers, &top));
-  for (uint64_t i = 0; i < 100; i++) {
+  for (uint64_t i = 0; i < 100; i++)
     ms_timers_push(&timers, (MsTimer){.deadline = (int64_t)((i * 37) % 101), .handle = i});
-  }
   ms_timers_retain(&timers, keep_even, NULL);
   int64_t previous = -1;
   size_t count = 0;
@@ -77,9 +76,8 @@ static void test_queue(void) {
   CHECK(!ms_queue_steal(1, 30, 100, &id, &work, &oldest) && oldest == 14 &&
         ms_queue_length(1) == 1); /* the third was first seen by the look at 14 */
   uint64_t sequence = 0;
-  for (uint64_t i = 10; i < 60; i++) { /* past the first capacity */
+  for (uint64_t i = 10; i < 60; i++) /* past the first capacity */
     CHECK(ms_queue_push(1, i, &a, i == 10, &sequence));
-  }
   CHECK(ms_queue_remove(1, 59, sequence) && ms_queue_push(1, 59, &a, false, &sequence)); /* found after a grow */
   CHECK(ms_queue_steal(1, 0, -1, &id, &work, NULL) && id == 3); /* any age */
   CHECK(ms_queue_steal(1, 31, 1000, &id, &work, NULL) && id == 10); /* pushed aged: taken at its first look */
@@ -99,9 +97,8 @@ static void test_queue(void) {
   /* One entry stays while the owner churns behind it: the ring grows once instead of losing it. */
   uint64_t kept = 0;
   CHECK(ms_queue_push(1, 5000, &b, false, &kept));
-  for (uint64_t i = 6000; i < 6100; i++) {
+  for (uint64_t i = 6000; i < 6100; i++)
     CHECK(ms_queue_push(1, i, &a, false, &sequence) && ms_queue_remove(1, i, sequence));
-  }
   CHECK(ms_queue_steal(1, 60, -1, &id, &work, NULL) && id == 5000 && work == &b && !ms_queue_remove(1, 5000, kept));
   ms_queue_release(1, NULL);
   /* Single-isolate local push/remove: head advances immediately on FIFO remove, and ring growth preserves live items. */
@@ -110,9 +107,7 @@ static void test_queue(void) {
     CHECK(ms_queue_length(1) == 0);
   }
   uint64_t seqs[40];
-  for (uint64_t i = 0; i < 40; i++) {
-    CHECK(ms_queue_push_local(1, 7000 + i, &a, &seqs[i]));
-  }
+  for (uint64_t i = 0; i < 40; i++) CHECK(ms_queue_push_local(1, 7000 + i, &a, &seqs[i]));
   CHECK(ms_queue_length(1) == 40);
   /* Remove out of order, then confirm double-remove fails and release sees none remaining. */
   for (uint64_t i = 40; i > 0; i--) {
@@ -154,30 +149,20 @@ static void note_wake(void *argument) { atomic_store(&woken_isolate, (int)(intpt
 
 static void sleeper(void *looks) {
   const uint32_t index = ms_isolate_register(note_wake, (void *)(intptr_t)atomic_load(&parked_count));
-  if (looks != NULL) {
-    ms_isolate_look_begin();
-  }
+  if (looks != NULL) ms_isolate_look_begin();
   CHECK(ms_isolate_idle_enter());
   atomic_fetch_add(&parked_count, 1);
-  while (!atomic_load(&wake_release)) {
-    ms_sys_yield();
-  }
-  if (looks != NULL) {
-    ms_isolate_look_end();
-  }
+  while (!atomic_load(&wake_release)) ms_sys_yield();
+  if (looks != NULL) ms_isolate_look_end();
   ms_isolate_idle_leave();
   (void)index;
 }
 
 static void test_wake_skips_looker(void) {
   MsSysThread *const looker = ms_sys_thread_spawn(0, sleeper, &woken_isolate);
-  while (atomic_load(&parked_count) < 1) {
-    ms_sys_yield();
-  }
+  while (atomic_load(&parked_count) < 1) ms_sys_yield();
   MsSysThread *const deep = ms_sys_thread_spawn(0, sleeper, NULL);
-  while (atomic_load(&parked_count) < 2) {
-    ms_sys_yield();
-  }
+  while (atomic_load(&parked_count) < 2) ms_sys_yield();
   CHECK(looker != NULL && deep != NULL);
   CHECK(ms_isolate_wake_one(MS_NO_ISOLATE));
   CHECK(atomic_load(&woken_isolate) == 2); /* the second isolate, though the first has the lower bit */
@@ -305,9 +290,7 @@ static void race_thief(void *unused) {
 static void test_queue_race(void) {
   MsSysThread *const thief = ms_sys_thread_spawn(0, race_thief, NULL);
   CHECK(thief != NULL);
-  if (thief == NULL) {
-    return;
-  }
+  if (thief == NULL) return;
   uint64_t removed = 0;
   uint64_t removed_sum = 0;
   uint64_t sequence[4] = {0};

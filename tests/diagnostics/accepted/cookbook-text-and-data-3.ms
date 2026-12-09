@@ -3,8 +3,8 @@
 // conform: origin=documentation/learn/common-tasks.md:240
 import (
 	stdout from "@std/io/io.ms",
-	HttpMethod, headers from "@std/net/http.ms",
-	RequestOptions, request from "@std/net/net.ms",
+	HttpMethod, RequestOptions, headers from "@std/net/http.ms",
+	request from "@std/net/net.ms",
 	arguments from "@std/os/env.ms",
 )
 
