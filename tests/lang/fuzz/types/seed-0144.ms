@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
@@ -21,10 +21,13 @@ export fn main() Int {
 
 	bad := [1, "two"]
 	say(
-		f"{(i2 * (i2 * i2))} {(((-40) - i2) + l3.length())} {((i2 * (i2 * i2)) < (((-40) - i2) + l3.length()))} sum {(i2 * (i2 * i2)) + (((-40) - i2) + l3.length())}"
+		f"{(i2 * (i2 * i2))} {(((-40) - i2) + (l3.length().to_int() or 0))} {((i2 * (i2 * i2)) < (((-40) - i2) + (l3.length().to_int() or 0)))} sum {(i2 * (i2 * i2)) + (((-40) - i2) + (l3.length().to_int() or 0))}"
 	)
 
-	i4 := ((l3.length() - l3.length()) - ((i2 * (-9)) * (i2 + i2)))
+	i4 := (
+		((l3.length().to_int() or 0) - (l3.length().to_int() or 0))
+		- ((i2 * (-9)) * (i2 + i2))
+	)
 	say(f"i4 = {i4}")
 
 	b5 := (not ("beta".is_empty() and (true or false)))

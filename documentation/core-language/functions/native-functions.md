@@ -92,7 +92,7 @@ fn hits(counter ConstPtr[Counter]) Int64 {
 }
 
 test "a borrowed C struct is changed in C memory" {
-    raw := calloc(1, (c_size[Counter]()).to_uint64() or 0)
+    raw := calloc(1, c_size[Counter]())
     if raw == null { return }
 
     counter Ptr[Counter] := raw

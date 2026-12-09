@@ -2,7 +2,7 @@
 // conform: phase=test
 import expect_equal from "@std/test/test.ms"
 
-fn swapped() Int {
+fn swapped() UInt {
 	var a = [1]
 	var b = [1, 2]
 	old := a

@@ -5,7 +5,7 @@ import (
 )
 
 bench "path.join_normalize" per 50000 {
-	var n = 0
+	var n UInt = 0
 	for i in 0..50000 {
 		n += normalize(join(["/a", "b/../c", "d.txt"])).length()
 	}
@@ -13,7 +13,7 @@ bench "path.join_normalize" per 50000 {
 }
 
 bench "path.basename" per 100000 {
-	var n = 0
+	var n UInt = 0
 	for i in 0..100000 {
 		n += basename("/a/b/c/file.txt").length()
 	}
@@ -22,7 +22,7 @@ bench "path.basename" per 100000 {
 
 bench "url.parse" per 20000 {
 	address := "https://example.com:8080/a/b?x=1&y=2#frag"
-	var n = 0
+	var n UInt = 0
 	for i in 0..20000 {
 		if parse(address).is_ok() { n += 1 }
 	}
@@ -30,7 +30,7 @@ bench "url.parse" per 20000 {
 }
 
 bench "url.encode_component" per 50000 {
-	var n = 0
+	var n UInt = 0
 	for i in 0..50000 {
 		n += encode_component("a b&c=d/é").length()
 	}

@@ -6,35 +6,35 @@ import (
 )
 
 type Counter {
-	calls Int
+	calls UInt
 }
 
 interface Defaults {
-	var fn add_default(move key String, value Int) Void
-	var fn add_default_from(move key String, create fn(String) Int) Void
+	var fn add_default(move key String, value UInt) Void
+	var fn add_default_from(move key String, create fn(String) UInt) Void
 }
 
 type DefaultAdapter {
-	values Map[String, Int]
+	values Map[String, UInt]
 }
 
-fn var DefaultAdapter.add_default(move key String, value Int) Void {
+fn var DefaultAdapter.add_default(move key String, value UInt) Void {
 	self.values.add_default(key, value)
 }
 
-fn var DefaultAdapter.add_default_from(move key String, create fn(String) Int) Void {
+fn var DefaultAdapter.add_default_from(move key String, create fn(String) UInt) Void {
 	self.values.add_default_from(key, create)
 }
 
-fn eager(var counter Counter) Int {
+fn eager(var counter Counter) UInt {
 	counter.calls += 1
 	return 99
 }
 
-fn key_length(key String) Int => key.length()
+fn key_length(key String) UInt => key.length()
 
 test "default insertion keeps eager and lazy calls and receiver identity" {
-	var values = Map[String, Int]()
+	var values = Map[String, UInt]()
 	values.add("a", 1)
 
 	var counter = Counter(0)
@@ -43,7 +43,7 @@ test "default insertion keeps eager and lazy calls and receiver identity" {
 	values.add("b", 2)
 	expect_equal(values.keys(), ["a", "b"])?
 
-	lazy fn(move String, fn(String) Int) Void := values.add_default_from
+	lazy fn(move String, fn(String) UInt) Void := values.add_default_from
 	lazy("a", key_length)
 	lazy("ccc", key_length)
 	values.add_default("d", 4)
@@ -58,7 +58,7 @@ test "default insertion keeps eager and lazy calls and receiver identity" {
 	expect_false(values.contains("copy") or not copy.contains("copy"))?
 	expect_equal(values.keys(), ["a", "b", "ccc", "d"])?
 
-	legacy fn(move String, move Int) Void := values.add_default
+	legacy fn(move String, move UInt) Void := values.add_default
 	legacy("a", 100)
 	values.add_default_from("ff", key_length)
 	expect_false(counter.calls != 1 or values.get("a") != 1)?
@@ -85,7 +85,7 @@ test "copy names preserve Bytes and collection storage" {
 	reversed.set(0, 9)
 	expect_false(values != [1, 2, 3] or reversed != [9, 2, 1])?
 
-	set := Set[Int]([1])
+	set := Set[UInt]([1])
 	set.clone().add(2)
 	expect_equal(set.values(), [1])?
 }

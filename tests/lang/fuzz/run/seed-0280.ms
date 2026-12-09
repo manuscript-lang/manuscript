@@ -9,7 +9,7 @@ fn say(text String) Void {
 	void stdout().write(f"{text}\n")
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -41,8 +41,7 @@ export fn main() Int {
 	say(f"b6 = {b6}")
 
 	s7 := (
-		("back\\slash".reverse() + s2.reverse())
-		+ (f"{(i4 + (-15))}:" + s2).reverse()
+		("back\\slash".reverse() + s2.reverse()) + (f"{(i4 + (-15))}:" + s2).reverse()
 	)
 	say(f"s7 = [{s7}]")
 

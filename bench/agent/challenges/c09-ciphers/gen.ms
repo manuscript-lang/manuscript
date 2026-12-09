@@ -15,7 +15,7 @@ LETTERS := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 fn shift(text String, keys List[Int], fixed Int, use_keys Bool, sign Int) String {
 	var out = List[Int]()
-	var i = 0
+	var i UInt = 0
 
 	for ch in text.scalar_values() {
 		lower := ch >= 97 and ch <= 122

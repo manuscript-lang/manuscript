@@ -15,7 +15,7 @@ export fn lower_byte(c Int) Int {
 }
 
 // Whether the bytes of `data` at `at` equal the lower-case `name`, ignoring ASCII case.
-export fn bytes_equal_fold(data Bytes, at Int, name Bytes) Bool {
+export fn bytes_equal_fold(data Bytes, at UInt, name Bytes) Bool {
 	for i in 0..name.length() {
 		if lower_byte(data.get(at + i).to_int()) != name.get(i).to_int() {
 			return false
@@ -25,7 +25,7 @@ export fn bytes_equal_fold(data Bytes, at Int, name Bytes) Bool {
 }
 
 // Whether `src[start, end)` has a byte that is an ASCII capital or at least 128.
-export fn needs_ascii_lowering(src Bytes, start, end Int) Bool {
+export fn needs_ascii_lowering(src Bytes, start, end UInt) Bool {
 	for i in start..end {
 		b := src.get(i).to_int()
 		if (b >= 65 and b <= 90) or b >= 128 { return true }
@@ -36,7 +36,7 @@ export fn needs_ascii_lowering(src Bytes, start, end Int) Bool {
 
 // The text of `src[start, end)` with ASCII capitals lower-cased (other scalars
 // unchanged).
-export fn lowered_text(src Bytes, start, end Int) String {
+export fn lowered_text(src Bytes, start, end UInt) String {
 	text := src.decode_utf8_range(start, end) or ""
 	if not needs_ascii_lowering(src, start, end) { return text }
 
@@ -76,9 +76,9 @@ export fn ascii_equal_fold(a, b String) Bool {
 }
 
 // The first byte that is not HTML whitespace, or the length of the text.
-export fn trim_left_len(text String) Int {
+export fn trim_left_len(text String) UInt {
 	b := text.view_bytes()
-	var i = 0
+	var i UInt = 0
 	while i < b.length() and is_space(b.get(i).to_int()) {
 		i += 1
 	}
@@ -174,7 +174,7 @@ export fn is_html_whitespace(b Int) Bool {
 }
 
 // Whether `pos` is the start of a UTF-8 scalar (or the end) in `b`.
-export fn valid_boundary(b Bytes, pos Int) Bool {
+export fn valid_boundary(b Bytes, pos UInt) Bool {
 	if pos >= b.length() { return true }
 	return b.get(pos).to_int() < 128 or b.get(pos).to_int() >= 192
 }

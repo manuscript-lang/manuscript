@@ -21,7 +21,7 @@ export type NativeTerminalCapabilities {
 
 // Terminal dimensions returned by the runtime.
 export type NativeTerminalSize {
-	columns, rows Int
+	columns, rows UInt
 }
 
 extern fn msstd_terminal_tty_bits() Int

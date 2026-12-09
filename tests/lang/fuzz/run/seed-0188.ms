@@ -1,4 +1,4 @@
-// conform: tags=control-flow,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=control-flow,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 188
 // conform: deterministic=true
@@ -24,7 +24,7 @@ fn fib(n Int) Int {
 	return a
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -66,7 +66,9 @@ export fn main() Int {
 
 	b9 := (i6 >= ((i6 - i5) * ((-280635) - 9)))
 	say(f"b9 = {b9}")
-	say(f"{11} {l8.length()} {(11 < l8.length())} sum {11 + l8.length()}")
+	say(
+		f"{11} {(l8.length().to_int() or 0)} {(11 < (l8.length().to_int() or 0))} sum {11 + (l8.length().to_int() or 0)}"
+	)
 	return 0
 }
 // expect-exit: 0

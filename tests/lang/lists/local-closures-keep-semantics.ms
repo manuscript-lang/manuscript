@@ -38,25 +38,25 @@ fn lookup(limit Int) Int {
 	return total
 }
 
-fn parse(text String) Int!Error {
-	guard := fn(number Int) Int!Error {
+fn parse(text String) Int! {
+	guard := fn(number Int) Int! {
 		if number < 0 {
 			return Result[Int, Error].error(Error("negative"))
 		}
 		return Result[Int, Error].ok(number)
 	}
 
-	checked := guard(number: text.length())?
+	checked := guard(number: (text.length().to_int() or 0))?
 	return Result[Int, Error].ok(checked + 1)
 }
 
 fn labels(prefix String) String {
-	join := fn(left String, right String) String => f"{prefix}{left}-{right}"
+	join := fn(left, right String) String => f"{prefix}{left}-{right}"
 	return join(left: "a", right: "b")
 }
 
 fn reordered() Int {
-	subtract := fn(left Int, right Int) Int => left - right
+	subtract := fn(left, right Int) Int => left - right
 	return subtract(right: 2, left: 7)
 }
 

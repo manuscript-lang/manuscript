@@ -6,13 +6,35 @@
 #include "base/intern.h"
 #include "cli/build_type.h"
 
+/* The selection options of `ms test` and `ms bench`. */
+enum { MS_TEST_DEFAULT_TIMEOUT_MS = 60000 };
+
+typedef struct MsTestOptions {
+  MsSpanList names;      /* --test: exact identities */
+  MsSpan matching, exclude, filter;
+  bool list, fail_fast, verbose; /* verbose: print RUN and PASS lines */
+  size_t repeat;         /* at least 1 */
+  bool shuffled;
+  int64_t shuffle_seed;
+  int64_t timeout_ms;    /* 0 disables */
+  bool timeout_set;
+  int64_t runs, seed, fuzz_ms; /* 0 when unset (a seed of 0 is set when `has_seed`) */
+  bool has_seed;
+  int64_t bench_time_ms, bench_samples, bench_iterations; /* `ms bench`; 0 when unset */
+  MsSpan baseline;
+  bool ops, has_fail_over;
+  double fail_over;      /* percent a work counter may rise over the baseline (3 unless set) */
+  MsSpanList program;    /* the program's own arguments */
+} MsTestOptions;
+
 typedef struct MsInvocation {
   MsSpan command;
   MsSpan filename;     /* the input, a directory already replaced by its ms.toml */
   MsSpanList targets;  /* `ms test` inputs; the first is `filename` */
   MsSpan output;       /* -o; empty for the default */
   MsSpanList link;     /* --link: extra objects and static libraries */
-  MsSpanList arguments; /* for the program (run), or the test executable's selection options and `--` arguments */
+  MsSpanList arguments; /* for the program (`ms run`); `ms test` and `ms bench` keep theirs in `test.program` */
+  MsTestOptions test;
   MsBuildType build_type;
   bool json, static_libc;
 } MsInvocation;

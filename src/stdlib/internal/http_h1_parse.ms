@@ -14,8 +14,8 @@ import (
 	CANON_LOWER, CANON_UPPER, header_eq_ci_range from "@std/internal/http_headers.ms",
 )
 
-I64_MAX := 9223372036854775807
-MAX_H1_BUF := 1073741824
+I64_MAX UInt := 9223372036854775807
+MAX_H1_BUF UInt := 1073741824
 export H1_PARSE_PARTIAL := 0
 export H1_PARSE_COMPLETE := 1
 export H1_PARSE_BAD := 2
@@ -29,7 +29,12 @@ KIND_NAMES List[String] := [
 ]
 
 export type H1ParseRawResult {
-	state, used, minor, method_code, method_len, target_off, target_len, bad_status, hosts, host_off, host_len Int
+	state Int
+	used UInt
+	minor, method_code Int
+	method_len, target_off, target_len UInt
+	bad_status Int
+	hosts, host_off, host_len UInt
 	has_close, has_keep_alive, expect_continue, has_upgrade, has_cl, has_te, text Bool
 	bad_reason String
 }
@@ -52,12 +57,14 @@ fn bad_raw(status Int, move reason String) H1ParseRawResult {
 }
 
 // The code of a well-known method (GET is 1), or 0.
-fn fast_method_code(hold raw Bytes, n Int) Int {
-	var k = 0
+fn fast_method_code(hold raw Bytes, n UInt) Int {
+	var k UInt = 0
 
 	while k < METHODS.length() {
 		m := METHODS[k].view_bytes()
-		if m.length() == n and header_matches(raw, 0, m) { return k + 1 }
+		if m.length() == n and header_matches(raw, 0, m) {
+			return (k + 1).to_int() or 0
+		}
 
 		k += 1
 	}
@@ -65,8 +72,8 @@ fn fast_method_code(hold raw Bytes, n Int) Int {
 	return 0
 }
 
-fn header_matches(hold raw Bytes, off Int, hold lit Bytes) Bool {
-	var i = 0
+fn header_matches(hold raw Bytes, off UInt, hold lit Bytes) Bool {
+	var i UInt = 0
 
 	while i < lit.length() {
 		if raw[off + i] != lit[i] { return false }
@@ -77,52 +84,53 @@ fn header_matches(hold raw Bytes, off Int, hold lit Bytes) Bool {
 	return true
 }
 
-// The index of the space ending the method, or -1 when the method is not a token.
-fn method_end(hold raw Bytes, line_end Int) Int {
-	var i = 0
+// The index of the space ending the method, or null when the method is not a token.
+fn method_end(hold raw Bytes, line_end UInt) UInt? {
+	var i UInt = 0
 
 	while i < line_end and raw[i] != 32 {
-		if CANON_LOWER[raw[i].to_int()] == 0 { return -1 }
+		if CANON_LOWER[raw[i].to_int()] == 0 { return null }
 
 		i += 1
 	}
 
-	if i == 0 or i >= line_end { return -1 }
+	if i == 0 or i >= line_end { return null }
 
 	return i
 }
 
-// The index of the space ending the request target, or -1.
-fn target_end(hold raw Bytes, from, line_end Int) Int {
+// The index of the space ending the request target, or null.
+fn target_end(hold raw Bytes, from, line_end UInt) UInt? {
 	var i = from
 
 	while i < line_end and raw[i] != 32 {
-		if raw[i] < 32 or raw[i] == 127 { return -1 }
+		if raw[i] < 32 or raw[i] == 127 { return null }
 
 		i += 1
 	}
 
-	if i == from or i >= line_end { return -1 }
+	if i == from or i >= line_end { return null }
 
 	return i
 }
 
-// `10 * major + minor` of an `HTTP/d.d` version at `raw[from..line_end]`, or -1.
-fn parse_version(hold raw Bytes, from, line_end Int) Int {
-	if line_end - from != 8 or not header_matches(raw, from, "HTTP/".view_bytes()) {
-		return -1
+// `10 * major + minor` of an `HTTP/d.d` version at `raw[from..line_end]`, or null.
+fn parse_version(hold raw Bytes, from, line_end UInt) Int? {
+	if from > line_end or line_end - from != 8 {
+		return null
 	}
+	if not header_matches(raw, from, "HTTP/".view_bytes()) { return null }
 
 	major := raw[from + 5].to_int() - 48
 	minor := raw[from + 7].to_int() - 48
 	if raw[from + 6] != 46 or major < 0 or major > 9 or minor < 0 or minor > 9 {
-		return -1
+		return null
 	}
 
 	return (major * 10) + minor
 }
 
-fn skip_blanks(hold raw Bytes, from Int) Int {
+fn skip_blanks(hold raw Bytes, from UInt) UInt {
 	var i = from
 	while i < raw.length() and (raw[i] == 32 or raw[i] == 9) {
 		i += 1
@@ -135,7 +143,7 @@ fn is_printable(b UInt8) Bool {
 }
 
 // Skips four printable bytes at a time.
-fn skip_printable(hold raw Bytes, from Int) Int {
+fn skip_printable(hold raw Bytes, from UInt) UInt {
 	var i = from
 	while (
 		i + 4 <= raw.length() and is_printable(raw[i]) and is_printable(raw[i + 1])
@@ -148,12 +156,14 @@ fn skip_printable(hold raw Bytes, from Int) Int {
 
 // Which headers the parser tracks: 1 Host, 2 Connection, 3 Expect, 4 Upgrade,
 // 5 Content-Length, 6 Transfer-Encoding, else 0.
-export fn header_kind(hold raw Bytes, pos, nlen Int) Int {
-	var k = 0
+export fn header_kind(hold raw Bytes, pos, nlen UInt) Int {
+	var k UInt = 0
 
 	while k < KIND_NAMES.length() {
 		n := KIND_NAMES[k].view_bytes()
-		if n.length() == nlen and header_eq_ci_range(raw, pos, nlen, n) { return k + 1 }
+		if n.length() == nlen and header_eq_ci_range(raw, pos, nlen, n) {
+			return (k + 1).to_int() or 0
+		}
 
 		k += 1
 	}
@@ -161,7 +171,7 @@ export fn header_kind(hold raw Bytes, pos, nlen Int) Int {
 	return 0
 }
 
-fn note_host(vpos, vlen Int, var res H1ParseRawResult) Void {
+fn note_host(vpos, vlen UInt, var res H1ParseRawResult) Void {
 	res.hosts += 1
 	if res.hosts > 1 { return }
 
@@ -169,14 +179,16 @@ fn note_host(vpos, vlen Int, var res H1ParseRawResult) Void {
 	res.host_len = vlen
 }
 
-fn note_connection(hold raw Bytes, vpos, vlen Int, var res H1ParseRawResult) Void {
+fn note_connection(hold raw Bytes, vpos, vlen UInt, var res H1ParseRawResult) Void {
 	if has_token_ci(raw, vpos, vlen, "close") { res.has_close = true }
 	if has_token_ci(raw, vpos, vlen, "keep-alive") { res.has_keep_alive = true }
 	if has_token_ci(raw, vpos, vlen, "upgrade") { res.has_upgrade = true }
 }
 
 // Records what the header `kind` (see `header_kind`) with this value implies.
-export fn note_header(hold raw Bytes, kind, vpos, vlen Int, var res H1ParseRawResult) Void {
+export fn note_header(
+	hold raw Bytes, kind Int, vpos, vlen UInt, var res H1ParseRawResult
+) Void {
 	if kind == 1 { note_host(vpos, vlen, res) }
 	if kind == 2 { note_connection(raw, vpos, vlen, res) }
 	if kind == 3 and header_eq_ci_range(raw, vpos, vlen, "100-continue".view_bytes()) {
@@ -189,14 +201,16 @@ export fn note_header(hold raw Bytes, kind, vpos, vlen Int, var res H1ParseRawRe
 
 // Rewrites every group name in the blob to canonical case ("content-type" becomes
 // "Content-Type").
-fn canonicalize_raw_groups(var blob BytesBuilder, hold groups List[Int], gc Int) Void {
-	var g = 0
+fn canonicalize_raw_groups(
+	var blob BytesBuilder, hold groups List[UInt], gc UInt
+) Void {
+	var g UInt = 0
 
 	while g < gc {
 		noff := groups[g * 4]
 		nlen := groups[(g * 4) + 1]
 		var upper = true
-		var i = 0
+		var i UInt = 0
 
 		while i < nlen {
 			b := blob.get(noff + i).to_int()
@@ -210,8 +224,8 @@ fn canonicalize_raw_groups(var blob BytesBuilder, hold groups List[Int], gc Int)
 	}
 }
 
-fn raw_vals_valid_utf8(hold bv Bytes, hold vals List[Int], vc Int) Bool {
-	var v = 0
+fn raw_vals_valid_utf8(hold bv Bytes, hold vals List[UInt], vc UInt) Bool {
+	var v UInt = 0
 
 	while v < vc {
 		vo := vals[v * 2]
@@ -225,7 +239,7 @@ fn raw_vals_valid_utf8(hold bv Bytes, hold vals List[Int], vc Int) Bool {
 }
 
 fn set_request_line(
-	var res H1ParseRawResult, hold raw Bytes, mend, tend, minor Int
+	var res H1ParseRawResult, hold raw Bytes, mend, tend UInt, minor Int
 ) Void {
 	res.minor = minor
 	res.method_len = mend
@@ -234,7 +248,7 @@ fn set_request_line(
 	res.target_len = tend - mend - 1
 }
 
-fn mark_complete(var res H1ParseRawResult, used Int, text Bool) Void {
+fn mark_complete(var res H1ParseRawResult, used UInt, text Bool) Void {
 	res.state = H1_PARSE_COMPLETE
 	res.used = used
 	res.text = text
@@ -242,7 +256,7 @@ fn mark_complete(var res H1ParseRawResult, used Int, text Bool) Void {
 
 // The state of one parse: where it is, what it has seen so far, and how it ended.
 type RawScan {
-	limit, len, pos Int
+	limit, len, pos UInt
 	all_canon, all_ascii, done Bool
 	res H1ParseRawResult
 }
@@ -264,7 +278,7 @@ fn var RawScan.stalled() Bool {
 }
 
 // Ends the parse at the invalid byte at `from`: the line may still be incomplete.
-fn var RawScan.bad_byte(hold raw Bytes, from Int) Bool {
+fn var RawScan.bad_byte(hold raw Bytes, from UInt) Bool {
 	nl := raw.index_of_byte(10, from)
 	if nl == null { return self.stalled() }
 	if nl >= self.limit { return self.bad(431, TOO_LARGE) }
@@ -272,15 +286,19 @@ fn var RawScan.bad_byte(hold raw Bytes, from Int) Bool {
 	return self.bad(400, MALFORMED)
 }
 
-fn var RawScan.request_line(hold raw Bytes, line_end Int) Bool {
-	mend := method_end(raw, line_end)
-	if mend < 0 { return self.bad(400, MALFORMED) }
+fn var RawScan.request_line(hold raw Bytes, line_end UInt) Bool {
+	mend0 := method_end(raw, line_end)
+	if mend0 == null { return self.bad(400, MALFORMED) }
 
-	tend := target_end(raw, mend + 1, line_end)
-	if tend < 0 { return self.bad(400, MALFORMED) }
+	mend UInt := mend0
+	tend0 := target_end(raw, mend + 1, line_end)
+	if tend0 == null { return self.bad(400, MALFORMED) }
 
-	ver := parse_version(raw, tend + 1, line_end)
-	if ver < 0 { return self.bad(400, MALFORMED) }
+	tend UInt := tend0
+	ver0 := parse_version(raw, tend + 1, line_end)
+	if ver0 == null { return self.bad(400, MALFORMED) }
+
+	ver Int := ver0
 	if ver / 10 == 0 { return self.bad(400, "unsupported HTTP version") }
 	if ver / 10 != 1 or ver % 10 > 1 {
 		return self.bad(505, "HTTP version not supported")
@@ -305,7 +323,7 @@ fn var RawScan.first_line(hold raw Bytes) Bool {
 }
 
 // Completes the parse: the blob takes a copy of the head with canonical names.
-fn var RawScan.finish(hold raw Bytes, used Int, var rh H1RawHdrs) Bool {
+fn var RawScan.finish(hold raw Bytes, used UInt, var rh H1RawHdrs) Bool {
 	rh.blob.clear()
 	rh.blob.append_bytes(raw.view(0, used))
 	if not self.all_canon { canonicalize_raw_groups(rh.blob, rh.groups, rh.gc) }
@@ -315,11 +333,11 @@ fn var RawScan.finish(hold raw Bytes, used Int, var rh H1RawHdrs) Bool {
 }
 
 // The length of the empty line ending the head at `pos`: 1 for a bare line feed,
-// 2 for CRLF, 0 when the line is a header, -1 when a final CR has no byte after it.
-fn var RawScan.blank_len(hold raw Bytes) Int {
+// 2 for CRLF, 0 when the line is a header, null when a final CR has no byte after it.
+fn var RawScan.blank_len(hold raw Bytes) UInt? {
 	if raw[self.pos] == 10 { return 1 }
 	if raw[self.pos] != 13 { return 0 }
-	if self.pos + 1 >= self.len { return -1 }
+	if self.pos + 1 >= self.len { return null }
 	if raw[self.pos + 1] == 10 { return 2 }
 
 	return 0
@@ -332,12 +350,14 @@ fn var RawScan.next_line(hold raw Bytes, var rh H1RawHdrs) Void {
 		return
 	}
 
-	n := self.blank_len(raw)
+	blank := self.blank_len(raw)
 
-	if n < 0 {
+	if blank == null {
 		self.stalled()
 		return
 	}
+
+	n UInt := blank
 
 	if n == 0 {
 		self.header_line(raw, rh)
@@ -352,8 +372,8 @@ fn var RawScan.next_line(hold raw Bytes, var rh H1RawHdrs) Void {
 	self.finish(raw, self.pos + n, rh)
 }
 
-// The index of the colon ending the header name at `pos`, or -1 when the parse ended.
-fn var RawScan.scan_name(hold raw Bytes) Int {
+// The index of the colon ending the header name at `pos`, or null when the parse ended.
+fn var RawScan.scan_name(hold raw Bytes) UInt? {
 	var upper = true
 	var k = self.pos
 
@@ -363,7 +383,7 @@ fn var RawScan.scan_name(hold raw Bytes) Int {
 
 		if c == 0 {
 			self.bad_byte(raw, self.pos)
-			return -1
+			return null
 		}
 
 		if c != raw[k] { self.all_canon = false }
@@ -373,19 +393,19 @@ fn var RawScan.scan_name(hold raw Bytes) Int {
 
 	if k >= self.len {
 		self.stalled()
-		return -1
+		return null
 	}
 
 	if k == self.pos {
 		self.bad_byte(raw, self.pos)
-		return -1
+		return null
 	}
 
 	return k
 }
 
-// The index of the line feed ending the value at `from`, or -1 when the parse ended.
-fn var RawScan.scan_value(hold raw Bytes, from Int) Int {
+// The index of the line feed ending the value at `from`, or null when the parse ended.
+fn var RawScan.scan_value(hold raw Bytes, from UInt) UInt? {
 	var k = skip_printable(raw, from)
 
 	while k < self.len {
@@ -401,21 +421,24 @@ fn var RawScan.scan_value(hold raw Bytes, from Int) Int {
 		}
 
 		self.bad_byte(raw, k)
-		return -1
+		return null
 	}
 
 	self.stalled()
-	return -1
+	return null
 }
 
 // Reads one header line at `pos` into the store.
 fn var RawScan.header_line(hold raw Bytes, var rh H1RawHdrs) Void {
-	colon := self.scan_name(raw)
-	if colon < 0 { return }
+	colon0 := self.scan_name(raw)
+	if colon0 == null { return }
 
+	colon UInt := colon0
 	vpos := skip_blanks(raw, colon + 1)
-	lnl := self.scan_value(raw, vpos)
-	if lnl < 0 { return }
+	lnl0 := self.scan_value(raw, vpos)
+	if lnl0 == null { return }
+
+	lnl UInt := lnl0
 
 	if lnl >= self.limit {
 		self.bad(431, TOO_LARGE)
@@ -430,23 +453,21 @@ fn var RawScan.header_line(hold raw Bytes, var rh H1RawHdrs) Void {
 	nlen := colon - self.pos
 	g := h1_group_search(rh, raw, raw.view(self.pos, colon), self.all_canon)
 
-	if g >= 0 {
-		h1_group_add_value(rh, g, vpos, vend - vpos)
+	if g.found {
+		h1_group_add_value(rh, g.at, vpos, vend - vpos)
 	} else {
-		h1_group_insert(
-			rh, -g - 1, self.pos, nlen, h1_push_value(rh, vpos, vend - vpos)
-		)
+		h1_group_insert(rh, g.at, self.pos, nlen, h1_push_value(rh, vpos, vend - vpos))
 	}
 
 	note_header(raw, header_kind(raw, self.pos, nlen), vpos, vend - vpos, self.res)
 	self.pos = lnl + 1
 }
 
-fn h1_parse_request_core(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1ParseRawResult {
+fn h1_parse_request_core(hold raw Bytes, max_header UInt, var rh H1RawHdrs) H1ParseRawResult {
 	len := raw.length()
 	limit := if max_header > 0 { max_header } else { I64_MAX }
 	if len > MAX_H1_BUF and len >= limit { return bad_raw(431, TOO_LARGE) }
-	if len <= 0 or len > MAX_H1_BUF { return bad_raw(500, "internal error") }
+	if len == 0 or len > MAX_H1_BUF { return bad_raw(500, "internal error") }
 
 	var s = RawScan(
 		limit: limit, len: len, pos: 0, all_canon: true, all_ascii: true, done: false,
@@ -462,7 +483,7 @@ fn h1_parse_request_core(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1Par
 	return s.res
 }
 
-export fn h1_parse_request_raw(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1ParseRawResult {
+export fn h1_parse_request_raw(hold raw Bytes, max_header UInt, var rh H1RawHdrs) H1ParseRawResult {
 	len := raw.length()
 	if len == 0 { return partial_raw() }
 

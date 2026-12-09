@@ -91,7 +91,7 @@ export fn crypto_sign(seed, data Bytes) Bytes! {
 		return error(crypto_invalid_input())
 	}
 
-	out := crypto_bytes_from(sig_buf, n.to_int() or 0)
+	out := crypto_bytes_from(sig_buf, n)
 	free(sig_buf)
 	return ok(out)
 }
@@ -119,7 +119,7 @@ export fn crypto_public_key(seed Bytes) Bytes! {
 		return error(crypto_invalid_input())
 	}
 
-	out := crypto_bytes_from(pub_buf, n.to_int() or 0)
+	out := crypto_bytes_from(pub_buf, n)
 	free(pub_buf)
 	return ok(out)
 }

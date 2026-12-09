@@ -7,7 +7,7 @@ import (
 )
 
 export type Scanner {
-	n, pos, count, max_depth, max_values Int
+	n, pos, count, max_depth, max_values UInt
 	limit_hit, duplicate Bool
 	open List[Int]
 }
@@ -17,8 +17,12 @@ export type StrRead {
 	value String
 }
 
+// Marks a missing position; compared only with `==` and `!=`.
+NO_POS UInt := 18446744073709551615
+
 type UPair {
-	pos, cp Int
+	pos UInt
+	cp Int
 }
 
 fn hex_val(b Int) Int {
@@ -29,8 +33,8 @@ fn hex_val(b Int) Int {
 	return -1
 }
 
-fn parse_hex4(raw Bytes, n, at Int) Int {
-	if at > n - 4 { return -1 }
+fn parse_hex4(raw Bytes, n, at UInt) Int {
+	if at + 4 > n { return -1 }
 
 	var v = 0
 	var i = at
@@ -48,7 +52,7 @@ fn parse_hex4(raw Bytes, n, at Int) Int {
 
 // The low half of a surrogate pair that must follow the high half ending at `pos`, or
 // -1.
-fn low_surrogate(raw Bytes, n, pos Int) Int {
+fn low_surrogate(raw Bytes, n, pos UInt) Int {
 	if (
 		pos + 2 >= n or raw.get(pos + 1).to_int() != 92
 		or raw.get(pos + 2).to_int() != 117
@@ -62,10 +66,10 @@ fn low_surrogate(raw Bytes, n, pos Int) Int {
 	return lo
 }
 
-// Decodes the `\u` escape whose `u` is at `u_pos`; `pos` is its last byte, or -1 when
-// invalid.
-fn decode_u_pair(raw Bytes, n, u_pos Int) UPair {
-	bad := UPair(pos: -1, cp: 0)
+// Decodes the `\u` escape whose `u` is at `u_pos`; `pos` is its last byte, or `NO_POS`
+// when invalid.
+fn decode_u_pair(raw Bytes, n, u_pos UInt) UPair {
+	bad := UPair(pos: NO_POS, cp: 0)
 	u := parse_hex4(raw, n, u_pos + 1)
 	if u < 0 or (u >= 0xDC00 and u <= 0xDFFF) { return bad }
 
@@ -79,18 +83,18 @@ fn decode_u_pair(raw Bytes, n, u_pos Int) UPair {
 }
 
 // The index of the escaped byte after the backslash at `i` (past a whole `\u` escape's
-// last byte), or -1 when the escape is malformed.
-fn skip_escape(raw Bytes, n, i Int) Int {
+// last byte), or `NO_POS` when the escape is malformed.
+fn skip_escape(raw Bytes, n, i UInt) UInt {
 	j := i + 1
-	if j >= n { return -1 }
+	if j >= n { return NO_POS }
 	if raw.get(j).to_int() != 117 { return j }
 
 	return decode_u_pair(raw, n, j).pos
 }
 
-export fn unicode_valid(raw Bytes, n Int) Bool {
+export fn unicode_valid(raw Bytes, n UInt) Bool {
 	var in_s = false
-	var i = 0
+	var i UInt = 0
 
 	while i < n {
 		c := raw.get(i).to_int()
@@ -99,7 +103,7 @@ export fn unicode_valid(raw Bytes, n Int) Bool {
 			in_s = not in_s
 		} else if in_s and c == 92 {
 			i = skip_escape(raw, n, i)
-			if i < 0 { return false }
+			if i == NO_POS { return false }
 		}
 
 		i += 1
@@ -120,7 +124,7 @@ export fn skip_space(raw Bytes, var sc Scanner) Void {
 	}
 }
 
-fn find_special_str(raw Bytes, n, start Int) Int {
+fn find_special_str(raw Bytes, n, start UInt) UInt {
 	var i = start
 
 	while i < n {
@@ -130,7 +134,7 @@ fn find_special_str(raw Bytes, n, start Int) Int {
 		i += 1
 	}
 
-	return -1
+	return NO_POS
 }
 
 // The byte a `\` escape of `e` stands for when it is a single-character escape, else
@@ -152,7 +156,7 @@ fn apply_escape(raw Bytes, var sc Scanner, var out BytesBuilder) Bool {
 
 	if e == 117 {
 		pr := decode_u_pair(raw, sc.n, sc.pos)
-		if pr.pos < 0 { return false }
+		if pr.pos == NO_POS { return false }
 
 		sc.pos = pr.pos + 1
 		append_utf8(out, pr.cp)
@@ -169,7 +173,7 @@ fn apply_escape(raw Bytes, var sc Scanner, var out BytesBuilder) Bool {
 
 // The slow path of `read_string`: `end` is the first byte at or after `start` that is
 // special, and it is not the closing quote.
-fn read_escaped(raw Bytes, var sc Scanner, start, end Int) StrRead {
+fn read_escaped(raw Bytes, var sc Scanner, start, end UInt) StrRead {
 	bad := StrRead(ok: false, value: "")
 	var out = BytesBuilder()
 	if end > start { out.append_bytes(raw.view(start, end)) }
@@ -190,7 +194,7 @@ fn read_escaped(raw Bytes, var sc Scanner, start, end Int) StrRead {
 		if sc.pos >= sc.n or not apply_escape(raw, sc, out) { return bad }
 
 		nxt := find_special_str(raw, sc.n, sc.pos)
-		if nxt < 0 { return bad }
+		if nxt == NO_POS { return bad }
 
 		if nxt > sc.pos { out.append_bytes(raw.view(sc.pos, nxt)) }
 		at = nxt
@@ -201,7 +205,7 @@ fn read_escaped(raw Bytes, var sc Scanner, start, end Int) StrRead {
 export fn read_string(text String, raw Bytes, var sc Scanner) StrRead {
 	start := sc.pos + 1
 	end := find_special_str(raw, sc.n, start)
-	if end < 0 { return StrRead(ok: false, value: "") }
+	if end == NO_POS { return StrRead(ok: false, value: "") }
 	if raw.get(end).to_int() != 34 { return read_escaped(raw, sc, start, end) }
 
 	sc.pos = end + 1
@@ -209,7 +213,7 @@ export fn read_string(text String, raw Bytes, var sc Scanner) StrRead {
 }
 
 // The index after the run of ASCII digits starting at `start`.
-export fn digits_end(raw Bytes, n, start Int) Int {
+export fn digits_end(raw Bytes, n, start UInt) UInt {
 	var i = start
 
 	while i < n {
@@ -222,11 +226,11 @@ export fn digits_end(raw Bytes, n, start Int) Int {
 	return i
 }
 
-export fn byte_is(raw Bytes, n, i, c Int) Bool {
+export fn byte_is(raw Bytes, n, i UInt, c Int) Bool {
 	return i < n and raw.get(i).to_int() == c
 }
 
-export fn sign_end(raw Bytes, n, i Int) Int {
+export fn sign_end(raw Bytes, n, i UInt) UInt {
 	if byte_is(raw, n, i, 43) or byte_is(raw, n, i, 45) { return i + 1 }
 	return i
 }
@@ -269,12 +273,12 @@ export fn scan_number(raw Bytes, var sc Scanner) Bool {
 	return scan_int_part(raw, sc) and scan_frac_part(raw, sc) and scan_exp_part(raw, sc)
 }
 
-export fn starts_with_bytes(raw Bytes, n, pos Int, target String) Bool {
+export fn starts_with_bytes(raw Bytes, n, pos UInt, target String) Bool {
 	tb := target.view_bytes()
 	tn := tb.length()
 	if pos + tn > n { return false }
 
-	var i = 0
+	var i UInt = 0
 
 	while i < tn {
 		if raw.get(pos + i) != tb.get(i) { return false }

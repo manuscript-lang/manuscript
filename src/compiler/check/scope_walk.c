@@ -573,97 +573,140 @@ static bool fall_is_unit(const MsCheckProgram *program, const MsTypeRef *type) {
           ms_span_is_text(ms_names_span(program->names, type->args.ptr[0]->name), "Void"));
 }
 
-typedef enum Reach { REACH_NO, REACH_MAYBE, REACH_YES } Reach;
+/* ---- how statements leave: shared by the fallthrough check and the unreachable-statement lint ---- */
+
+/* How an expression leaves: it never returns, a `break` of the enclosing loop is reachable inside it, or (`unsure`) it
+ * is a call that did not check, so whether it returns is unknown. */
+typedef struct ExprFlow { bool no_return, breaks, unsure; } ExprFlow;
 typedef struct FallCtx { const MsCheckProgram *program; const MsFacts *facts; } FallCtx;
-typedef struct Flow { Reach reach; bool breaks; } Flow;
 
-static Flow block_flow(const FallCtx *ctx, const MsStmts *body);
-static Flow statement_flow(const FallCtx *ctx, const MsStmt *stmt);
-static Flow expression_flow(const FallCtx *ctx, const MsExpr *expr);
-static Reach join_reach(Reach a, Reach b) { return a > b ? a : b; }
+static ExprFlow expr_flow(const FallCtx *ctx, const MsExpr *expr);
+static MsFlow stmt_flow(const FallCtx *ctx, const MsStmt *stmt);
 
-static Flow sequence(Flow before, Flow next) {
-  if (before.reach == REACH_NO) return before;
-  return (Flow){.reach = next.reach == REACH_NO ? REACH_NO : (before.reach == REACH_MAYBE ? REACH_MAYBE : next.reach),
-                .breaks = before.breaks || next.breaks};
+static ExprFlow either(ExprFlow a, ExprFlow b) {
+  return (ExprFlow){.no_return = a.no_return || b.no_return, .breaks = a.breaks || b.breaks, .unsure = a.unsure};
 }
 
-static Flow block_flow(const FallCtx *ctx, const MsStmts *body) {
-  Flow flow = {.reach = REACH_YES};
-  for (uint32_t i = 0; i < body->len; i++) flow = sequence(flow, statement_flow(ctx, body->ptr[i]));
+static MsFlow block_flow(const FallCtx *ctx, MsStmts body) {
+  MsFlow flow = {.falls = true};
+  for (uint32_t i = 0; i < body.len && flow.falls; i++) {
+    const MsFlow next = stmt_flow(ctx, body.ptr[i]);
+    flow = (MsFlow){.falls = next.falls, .breaks = flow.breaks || next.breaks, .unsure = next.falls && (flow.unsure || next.unsure)};
+  }
   return flow;
 }
 
-static Flow match_flow(const FallCtx *ctx, const MsExpr *match) {
-  Flow flow = {.reach = REACH_NO};
+/* Either of two paths: it falls through when one does, and is unsure only when no path surely falls through. */
+static MsFlow join_flow(MsFlow a, MsFlow b) {
+  const bool sure = (a.falls && !a.unsure) || (b.falls && !b.unsure);
+  return (MsFlow){.falls = a.falls || b.falls, .breaks = a.breaks || b.breaks, .unsure = !sure && (a.falls || b.falls)};
+}
+
+/* A match falls through when an arm does; one that does not never returns. */
+static ExprFlow match_flow(const FallCtx *ctx, const MsExpr *match) {
+  const ExprFlow scrutinee = expr_flow(ctx, match->u.match.scrutinee);
+  MsFlow arms = {0};
   for (uint32_t i = 0; i < match->u.match.arms.len; i++) {
     const MsArm *arm = match->u.match.arms.ptr[i];
-    Flow af = block_flow(ctx, &arm->body);
-    if (arm->value != NULL) af = sequence(af, expression_flow(ctx, arm->value));
-    flow = (Flow){.reach = join_reach(flow.reach, af.reach), .breaks = flow.breaks || af.breaks};
+    MsFlow path = block_flow(ctx, arm->body);
+    if (arm->value != NULL && path.falls) {
+      const ExprFlow value = expr_flow(ctx, arm->value);
+      path = (MsFlow){.falls = !value.no_return, .breaks = path.breaks || value.breaks,
+                      .unsure = !value.no_return && (path.unsure || value.unsure)};
+    }
+    arms = join_flow(arms, path);
+  }
+  return (ExprFlow){.no_return = scrutinee.no_return || !arms.falls,
+                    .breaks = scrutinee.breaks || (!scrutinee.no_return && arms.breaks),
+                    .unsure = !scrutinee.no_return && arms.unsure};
+}
+
+static ExprFlow expr_flow(const FallCtx *ctx, const MsExpr *expr) {
+  const MsTy ty = ms_facts_type(ctx->facts, expr->id);
+  ExprFlow flow = {.no_return = ty != MS_TY_NONE && ms_ty_is(&ctx->program->types, ty, MS_BUILTIN_Never)};
+  switch ((MsExprKind)expr->kind) {
+  case MS_E_TEXT:
+    for (uint32_t i = 0; i < expr->u.text.len; i++) {
+      if (expr->u.text.ptr[i].expr != NULL) flow = either(flow, expr_flow(ctx, expr->u.text.ptr[i].expr));
+    }
+    break;
+  case MS_E_MEMBER: flow = either(flow, expr_flow(ctx, expr->u.member.left)); break;
+  case MS_E_APPLY: flow = either(flow, expr_flow(ctx, expr->u.apply.left)); break;
+  case MS_E_INDEX: flow = either(flow, either(expr_flow(ctx, expr->u.bin.left), expr_flow(ctx, expr->u.bin.right))); break;
+  case MS_E_PROBE: case MS_E_UNARY: flow = either(flow, expr_flow(ctx, expr->u.bin.left)); break;
+  case MS_E_LIST:
+    for (uint32_t i = 0; i < expr->u.list.len; i++) flow = either(flow, expr_flow(ctx, expr->u.list.ptr[i]));
+    break;
+  case MS_E_MAP:
+    for (uint32_t i = 0; i < expr->u.map.len; i++) {
+      flow = either(flow, either(expr_flow(ctx, expr->u.map.ptr[i].key), expr_flow(ctx, expr->u.map.ptr[i].value)));
+    }
+    break;
+  case MS_E_BINARY: {
+    const bool logical = expr->op == MS_B_AND || expr->op == MS_B_OR;
+    const ExprFlow left = expr_flow(ctx, expr->u.bin.left), right = expr_flow(ctx, expr->u.bin.right);
+    flow.no_return = flow.no_return || left.no_return || (!logical && right.no_return);
+    flow.breaks = flow.breaks || left.breaks || right.breaks;
+    break;
+  }
+  case MS_E_CALL: {
+    const MsRef *callee = ty == MS_TY_NONE ? ms_facts_ref(ctx->facts, expr->u.call.callee->id) : NULL;
+    flow = either(flow, expr_flow(ctx, expr->u.call.callee));
+    for (uint32_t i = 0; i < expr->u.call.args.len; i++) flow = either(flow, expr_flow(ctx, expr->u.call.args.ptr[i].value));
+    flow.unsure = !flow.no_return && callee != NULL && callee->kind != MS_REF_NONE;
+    break;
+  }
+  case MS_E_MATCH: flow = match_flow(ctx, expr); break;
+  case MS_E_NUMBER: case MS_E_BOOL: case MS_E_VOID: case MS_E_NAME: case MS_E_LAMBDA: break;
   }
   return flow;
 }
 
-static Reach call_reach(const FallCtx *ctx, const MsExpr *call) {
-  const MsTy ty = ms_facts_type(ctx->facts, call->id);
-  if (ty == MS_TY_NONE) {
-    const MsRef *callee = ms_facts_ref(ctx->facts, call->u.call.callee->id);
-    return callee == NULL || callee->kind == MS_REF_NONE ? REACH_YES : REACH_MAYBE;
-  }
-  return ms_ty_is(&ctx->program->types, ty, MS_BUILTIN_Never) ? REACH_NO : REACH_YES;
-}
+/* A value a statement binds or assigns: an unchecked call in it is taken to return. */
+static MsFlow value_flow(ExprFlow flow) { return (MsFlow){.falls = !flow.no_return, .breaks = flow.breaks}; }
 
-static bool operand_never_returns(const FallCtx *ctx, const MsExpr *call) {
-  const MsExpr *callee = call->u.call.callee;
-  if (callee->kind == MS_E_MEMBER && expression_flow(ctx, callee->u.member.left).reach == REACH_NO) return true;
-  for (uint32_t i = 0; i < call->u.call.args.len; i++) {
-    if (expression_flow(ctx, call->u.call.args.ptr[i].value).reach == REACH_NO) return true;
-  }
-  return false;
-}
-
-static Flow expression_flow(const FallCtx *ctx, const MsExpr *expr) {
-  if (expr->kind == MS_E_MATCH) return match_flow(ctx, expr);
-  if (expr->kind != MS_E_CALL) return (Flow){.reach = REACH_YES};
-  return (Flow){.reach = operand_never_returns(ctx, expr) ? REACH_NO : call_reach(ctx, expr)};
-}
-
-static Flow value_flow(const FallCtx *ctx, const MsExpr *value) {
-  const MsTy ty = ms_facts_type(ctx->facts, value->id);
-  const bool never = ty != MS_TY_NONE && ms_ty_is(&ctx->program->types, ty, MS_BUILTIN_Never);
-  const bool ends = !never && (value->kind == MS_E_MATCH || value->kind == MS_E_CALL) && expression_flow(ctx, value).reach == REACH_NO;
-  return (Flow){.reach = never || ends ? REACH_NO : REACH_YES};
-}
-
-static Flow statement_flow(const FallCtx *ctx, const MsStmt *stmt) {
+static MsFlow stmt_flow(const FallCtx *ctx, const MsStmt *stmt) {
   switch ((MsStmtKind)stmt->kind) {
-  case MS_S_RETURN: case MS_S_CONTINUE: return (Flow){.reach = REACH_NO};
-  case MS_S_BREAK: return (Flow){.reach = REACH_NO, .breaks = true};
-  case MS_S_CALL: return expression_flow(ctx, stmt->u.expr);
+  case MS_S_BIND: return value_flow(expr_flow(ctx, stmt->u.bind.value));
+  case MS_S_ASSIGN: {
+    ExprFlow flow = expr_flow(ctx, stmt->u.assign.value);
+    if (stmt->u.assign.member_target) flow = either(flow, expr_flow(ctx, stmt->u.assign.target));
+    return value_flow(flow);
+  }
+  case MS_S_CALL: {
+    const ExprFlow flow = expr_flow(ctx, stmt->u.expr);
+    return (MsFlow){.falls = !flow.no_return, .breaks = flow.breaks, .unsure = flow.unsure};
+  }
+  case MS_S_RETURN: return (MsFlow){.breaks = stmt->u.expr != NULL && expr_flow(ctx, stmt->u.expr).breaks};
+  case MS_S_BREAK: return (MsFlow){.breaks = true};
+  case MS_S_CONTINUE: return (MsFlow){0};
   case MS_S_IF: {
-    if (stmt->u.branch.cond != NULL && expression_flow(ctx, stmt->u.branch.cond).reach == REACH_NO) return (Flow){.reach = REACH_NO};
-    const Flow then = block_flow(ctx, &stmt->u.branch.body);
-    const Flow other = stmt->u.branch.else_body.len != 0 ? block_flow(ctx, &stmt->u.branch.else_body) : (Flow){.reach = REACH_YES};
-    return (Flow){.reach = join_reach(then.reach, other.reach), .breaks = then.breaks || other.breaks};
+    const ExprFlow cond = expr_flow(ctx, stmt->u.branch.cond);
+    const MsFlow then = block_flow(ctx, stmt->u.branch.body);
+    const MsFlow paths = join_flow(then, stmt->u.branch.else_body.len != 0 ? block_flow(ctx, stmt->u.branch.else_body) : (MsFlow){.falls = true});
+    return (MsFlow){.falls = !cond.no_return && paths.falls, .breaks = cond.breaks || (!cond.no_return && paths.breaks),
+                    .unsure = !cond.no_return && paths.unsure};
   }
   case MS_S_WHILE: {
-    const Flow body = block_flow(ctx, &stmt->u.loop.body);
-    const MsExpr *cond = stmt->u.loop.cond;
-    return (Flow){.reach = !(cond->kind == MS_E_BOOL && cond->u.flag) || body.breaks ? REACH_YES : REACH_NO,
-                  .breaks = expression_flow(ctx, cond).breaks};
+    const ExprFlow cond = expr_flow(ctx, stmt->u.loop.cond);
+    const MsFlow body = block_flow(ctx, stmt->u.loop.body);
+    const bool forever = stmt->u.loop.cond->kind == MS_E_BOOL && stmt->u.loop.cond->u.flag;
+    return (MsFlow){.falls = !cond.no_return && (!forever || body.breaks), .breaks = cond.breaks};
   }
-  case MS_S_BIND: return value_flow(ctx, stmt->u.bind.value);
-  case MS_S_ASSIGN: return value_flow(ctx, stmt->u.assign.value);
-  case MS_S_FOR: return (Flow){.reach = REACH_YES};
+  case MS_S_FOR: return value_flow(expr_flow(ctx, stmt->u.each.iter));
   }
-  return (Flow){.reach = REACH_YES};
+  return (MsFlow){.falls = true};
+}
+
+MsFlow ms_check_stmt_flow(const MsCheckProgram *program, const MsFacts *facts, const MsStmt *stmt) {
+  return stmt_flow(&(FallCtx){.program = program, .facts = facts}, stmt);
 }
 
 static void fall_check_function(MsCheckProgram *program, uint32_t module, const MsFunc *func, MsPos pos) {
   if (func->external || func->result == NULL || fall_is_unit(program, func->result)) return;
   const FallCtx ctx = {.program = program, .facts = &program->modules.ptr[module].facts};
-  if (block_flow(&ctx, &func->body).reach != REACH_YES) return;
+  const MsFlow end = block_flow(&ctx, func->body);
+  if (!end.falls || end.unsure) return;
   MsStrBuild type = ms_strbuild_new();
   if (fall_type_text(program, module, func, func->result, &type)) {
     const MsSpan span = ms_strbuild_span(&type);

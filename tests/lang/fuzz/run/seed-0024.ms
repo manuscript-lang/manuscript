@@ -22,10 +22,10 @@ export fn main() Int {
 	s3 := "alpha"
 	say(f"s3 = [{s3}]")
 
-	i4 := (i2 * (s3.scalar_length() - (3 + i1)))
+	i4 := (i2 * ((s3.scalar_length().to_int() or 0) - (3 + i1)))
 	say(f"i4 = {i4}")
 	say(
-		f"{((i1 % (-802159)) * s3.scalar_length())} {s3.scalar_length()} {(((i1 % (-802159)) * s3.scalar_length()) < s3.scalar_length())} sum {((i1 % (-802159)) * s3.scalar_length()) + s3.scalar_length()}"
+		f"{((i1 % (-802159)) * (s3.scalar_length().to_int() or 0))} {(s3.scalar_length().to_int() or 0)} {(((i1 % (-802159)) * (s3.scalar_length().to_int() or 0)) < (s3.scalar_length().to_int() or 0))} sum {((i1 % (-802159)) * (s3.scalar_length().to_int() or 0)) + (s3.scalar_length().to_int() or 0)}"
 	)
 
 	f5 := 288.561

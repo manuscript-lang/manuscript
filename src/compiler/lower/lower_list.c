@@ -286,7 +286,7 @@ MirValue fn_map_literal(LowerFn *fn, const MsExpr *expr) {
 /* ---- interpolated text ---- */
 
 enum { TEXT_MAX_PIECES = 16 };
-typedef struct TextPiece { MirValue value; bool is_int, borrowed; } TextPiece;
+typedef struct TextPiece { MirValue value; MirTy ty; bool is_int, borrowed; } TextPiece;
 
 static MirValue call_join(LowerFn *fn, const char *name_text, const MirTy *params, uint32_t nparams, const MirValue *args, MirRole role) {
   MirParam *wanted = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirParam, (size_t)nparams + 1);
@@ -305,11 +305,11 @@ MirValue fn_string_concat(LowerFn *fn, MirValue left, MirValue right) {
 }
 
 static bool piece_of(LowerFn *fn, const MsTextPart *part, TextPiece *out) {
-  if (part->expr == NULL) { *out = (TextPiece){mir_b_str_lit(&fn->b, part->lit), false, false}; return true; }
+  if (part->expr == NULL) { *out = (TextPiece){mir_b_str_lit(&fn->b, part->lit), MIR_STR, false, false}; return true; }
   const MirValue value = fn_expr(fn, part->expr, LW_BORROW);
   if (value == MIR_NONE) return false;
   const MirTy ty = fn_val_ty(fn, value);
-  if (ty == MIR_INT || ty == MIR_STR) { *out = (TextPiece){value, ty == MIR_INT, ty == MIR_STR}; return true; }
+  if (ty == MIR_INT || ty == MIR_UINT64 || ty == MIR_STR) { *out = (TextPiece){value, ty, ty != MIR_STR, ty == MIR_STR}; return true; }
   const uint32_t own = lower_named_method(fn->cx, fn_node_checked(fn, part->expr->id), MS_HOOK_TO_STRING);
   MirValue text = MIR_NONE;
   if (own != MIR_NONE && fn->cx->module->funcs.ptr[own].ret == MIR_STR) {
@@ -318,7 +318,7 @@ static bool piece_of(LowerFn *fn, const MsTextPart *part, TextPiece *out) {
   } else {
     text = fn_value_text(fn, value, ty);
   }
-  *out = (TextPiece){text, false, false};
+  *out = (TextPiece){text, MIR_STR, false, false};
   return text != MIR_NONE;
 }
 
@@ -326,16 +326,19 @@ static MirValue lower_text_pieces(LowerFn *fn, const MsExpr *expr, MirValue pref
   const uint32_t count = expr->u.text.len, has_prefix = prefix != MIR_NONE ? 1u : 0u;
   if (count == 0 && !has_prefix) return mir_b_str_cstr(&fn->b, "");
   TextPiece *pieces = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, TextPiece, (size_t)count + has_prefix);
-  if (has_prefix) pieces[0] = (TextPiece){prefix, false, true};
+  if (has_prefix) pieces[0] = (TextPiece){prefix, MIR_STR, false, true};
   for (uint32_t i = 0; i < count; i++) if (!piece_of(fn, &expr->u.text.ptr[i], &pieces[i + has_prefix])) return MIR_NONE;
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
   const uint32_t total = count + has_prefix;
-  if (total == 1 && pieces[0].is_int) return call_join(fn, "msrt_int_to_string", &(const MirTy){MIR_INT}, 1, &pieces[0].value, MR_INT_TO_STRING);
+  if (total == 1 && pieces[0].is_int) {
+    return call_join(fn, pieces[0].ty == MIR_UINT64 ? "msrt_uint_to_string" : "msrt_int_to_string", &pieces[0].ty, 1, &pieces[0].value,
+                     MR_INT_TO_STRING);
+  }
   if (total == 1) return pieces[0].borrowed ? fn_clone(fn, pieces[0].value, MIR_STR) : pieces[0].value;
   MirTy params_buf[TEXT_MAX_PIECES], *wide = total <= TEXT_MAX_PIECES ? params_buf : MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirTy, total);
   MirValue args_buf[TEXT_MAX_PIECES], *values = total <= TEXT_MAX_PIECES ? args_buf : MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirValue, total);
   bool ints = false;
-  for (uint32_t i = 0; i < total; i++) { ints = ints || pieces[i].is_int; values[i] = pieces[i].value; wide[i] = pieces[i].is_int ? MIR_INT : MIR_STR; }
+  for (uint32_t i = 0; i < total; i++) { ints = ints || pieces[i].is_int; values[i] = pieces[i].value; wide[i] = pieces[i].ty; }
   return total == 2 && !ints ? call_join(fn, "msrt_string_concat", wide, 2, values, MR_STRING_CONCAT)
                              : call_join(fn, "msrt_string_join", wide, total, values, MR_STRING_JOIN);
 }

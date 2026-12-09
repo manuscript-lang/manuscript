@@ -24,30 +24,32 @@ import (
 )
 
 export type JsonNode {
-	kind, first, count Int
+	kind Int
+	first, count UInt
 	text String
 }
 
 export type JsonMember {
 	key String
-	val Int
+	val UInt
 }
 
 type JsonFrame {
 	arr Bool
-	start Int
+	start UInt
 }
 
 export type JsonDoc {
 	nodes List[JsonNode]
-	items List[Int]
+	items List[UInt]
 	members List[JsonMember]
-	pending List[Int]
+	pending List[UInt]
 	open_m List[JsonMember]
 	frames List[JsonFrame]
-	root Int
+	root UInt
 	has_err Bool
-	err_node, err_code Int
+	err_node UInt
+	err_code Int
 	err_text String
 }
 
@@ -87,11 +89,11 @@ fn doc_add(var d JsonDoc, move node JsonNode) Int {
 	return MS_STATUS_OK
 }
 
-fn dup_keys_small(d JsonDoc, start, cnt Int) Bool {
-	var i = 1
+fn dup_keys_small(d JsonDoc, start, cnt UInt) Bool {
+	var i UInt = 1
 
 	while i < cnt {
-		var j = 0
+		var j UInt = 0
 
 		while j < i {
 			if d.open_m[start + i].key == d.open_m[start + j].key { return true }
@@ -105,9 +107,9 @@ fn dup_keys_small(d JsonDoc, start, cnt Int) Bool {
 	return false
 }
 
-fn dup_keys_set(d JsonDoc, start, cnt Int) Bool {
+fn dup_keys_set(d JsonDoc, start, cnt UInt) Bool {
 	var seen = Set[String]()
-	var i = 0
+	var i UInt = 0
 
 	while i < cnt {
 		k := d.open_m[start + i].key
@@ -120,7 +122,7 @@ fn dup_keys_set(d JsonDoc, start, cnt Int) Bool {
 	return false
 }
 
-fn has_dup_keys(d JsonDoc, start, cnt Int) Bool {
+fn has_dup_keys(d JsonDoc, start, cnt UInt) Bool {
 	if cnt <= 8 { return dup_keys_small(d, start, cnt) }
 	return dup_keys_set(d, start, cnt)
 }
@@ -133,7 +135,7 @@ fn doc_open(var d JsonDoc, arr Bool) Void {
 fn close_array(var d JsonDoc, fr JsonFrame) Int {
 	n := d.pending.length() - fr.start
 	first := d.items.length()
-	var i = 0
+	var i UInt = 0
 
 	while i < n {
 		d.items.append(d.pending[fr.start + i])
@@ -225,7 +227,7 @@ fn scan_literal(raw Bytes, var sc Scanner, var d JsonDoc, c Int) Int {
 		return doc_add(d, JsonNode(kind: KIND_NULL, first: 0, count: 0, text: ""))
 	}
 
-	flag := if c == 116 { 1 } else { 0 }
+	flag UInt := if c == 116 { 1 } else { 0 }
 	return doc_add(d, JsonNode(kind: KIND_BOOL, first: flag, count: 0, text: ""))
 }
 
@@ -323,21 +325,21 @@ fn scan_doc(text String, raw Bytes, var sc Scanner, var d JsonDoc) Int {
 	}
 }
 
-fn hex4_upper(cp Int) String {
+fn hex4_upper(cp UInt) String {
 	digits := HEX_UPPER.view_bytes()
 	var out = BytesBuilder()
-	out.append(digits.get((cp >>> 12) & 15))
-	out.append(digits.get((cp >>> 8) & 15))
-	out.append(digits.get((cp >>> 4) & 15))
+	out.append(digits.get((cp >> 12) & 15))
+	out.append(digits.get((cp >> 8) & 15))
+	out.append(digits.get((cp >> 4) & 15))
 	out.append(digits.get(cp & 15))
 	return out.drain_string() or "0000"
 }
 
-fn is_continuation(raw Bytes, i Int) Bool {
+fn is_continuation(raw Bytes, i UInt) Bool {
 	return (raw.get(i).to_int() & 0xC0) == 0x80
 }
 
-fn utf8_width(b0 Int) Int {
+fn utf8_width(b0 Int) UInt {
 	if b0 < 0x80 { return 1 }
 	if b0 < 0xE0 { return 2 }
 	if b0 < 0xF0 { return 3 }
@@ -346,10 +348,10 @@ fn utf8_width(b0 Int) Int {
 }
 
 // A 1-based line and column (counted in characters) for byte offset `at`.
-fn line_column(raw Bytes, at Int) String {
-	var nl = 0
-	var ls = 0
-	var i = 0
+fn line_column(raw Bytes, at UInt) String {
+	var nl UInt = 0
+	var ls UInt = 0
+	var i UInt = 0
 
 	while i < at {
 		if raw.get(i).to_int() == 10 {
@@ -360,7 +362,7 @@ fn line_column(raw Bytes, at Int) String {
 		i += 1
 	}
 
-	var col = 1
+	var col UInt = 1
 	var j = ls
 
 	while j < at {
@@ -371,20 +373,26 @@ fn line_column(raw Bytes, at Int) String {
 	return f"line {nl + 1}, column {col}"
 }
 
-fn json_explain(text String, raw Bytes, stop_at Int, duplicate Bool) String {
+// `stop_at` clamped to the input, moved back to the start of the character it is inside.
+fn char_start(raw Bytes, stop_at UInt) UInt {
 	n := raw.length()
 	var at = if stop_at < n { stop_at } else { n }
 	while at > 0 and at < n and is_continuation(raw, at) {
 		at -= 1
 	}
+	return at
+}
 
+fn json_explain(text String, raw Bytes, stop_at UInt, duplicate Bool) String {
+	n := raw.length()
+	at := char_start(raw, stop_at)
 	pos := line_column(raw, at)
 	if duplicate { return f"{pos}: duplicate object key" }
 	if at == n { return f"{pos}: unexpected end of input" }
 
 	cp := text.scalar_at(at)
 	if cp < 0x20 or (cp >= 0x7F and cp <= 0x9F) {
-		return f"{pos}: unexpected character U+{hex4_upper(cp)}"
+		return f"{pos}: unexpected character U+{hex4_upper(cp.to_uint64() or 0)}"
 	}
 
 	ch := text.slice(at, at + utf8_width(raw.get(at).to_int()))
@@ -392,7 +400,7 @@ fn json_explain(text String, raw Bytes, stop_at Int, duplicate Bool) String {
 }
 
 export fn scan_into_doc(
-	text String, max_depth, max_values Int, var d JsonDoc, err Ptr[Void]?
+	text String, max_depth, max_values UInt, var d JsonDoc, err Ptr[Void]?
 ) Int {
 	raw := text.view_bytes()
 	var sc = Scanner(
@@ -417,11 +425,11 @@ export fn scan_into_doc(
 	return MS_STATUS_INVALID_DATA
 }
 
-export fn doc_child(d JsonDoc, id, idx Int) Int {
+export fn doc_child(d JsonDoc, id, idx UInt) UInt {
 	if d.nodes[id].kind == KIND_ARRAY { return d.items[d.nodes[id].first + idx] }
 	return d.members[d.nodes[id].first + idx].val
 }
 
-export fn doc_key(d JsonDoc, id, idx Int) String {
+export fn doc_key(d JsonDoc, id, idx UInt) String {
 	return d.members[d.nodes[id].first + idx].key.clone()
 }

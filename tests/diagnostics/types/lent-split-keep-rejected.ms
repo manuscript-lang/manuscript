@@ -18,7 +18,7 @@ fn kept_lines(hold text String) &List[String] {
 	return text.lines()
 }
 
-fn mutate_while_used(text String) Int {
+fn mutate_while_used(text String) UInt {
 	var line = text.clone()
 	parts := line.split(" ")
 	line = ""

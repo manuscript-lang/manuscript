@@ -9,7 +9,7 @@ fn Key.equals(other Key) Bool => true
 
 fn Key.hash() Int => 0
 
-fn probe() Int {
+fn probe() UInt {
 	var values = Map[Key, Int]()
 	values.add(Key(1), 10)
 	values.add(Key(2), 20)

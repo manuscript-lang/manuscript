@@ -58,7 +58,7 @@ fn h01(move f fn() Int) fn() Int {
 
 fn main() Void {
 	s := "hello".clone()
-	f := h01(() => s.length())
+	f := h01(() => (s.length().to_int() or 0))
 	print(s)
 	print(f())
 }

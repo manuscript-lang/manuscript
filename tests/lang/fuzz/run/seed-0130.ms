@@ -17,15 +17,14 @@ export fn main() Int {
 	say(f"s2 = [{s2}]")
 
 	b3 := (
-		"".trim().contains(s2)
-		and ("emoji 😀".upper() != ("  padded  " + "line\nbreak"))
+		"".trim().contains(s2) and ("emoji 😀".upper() != ("  padded  " + "line\nbreak"))
 	)
 	say(f"b3 = {b3}")
 
 	i4 := ((-758641) * l1[0])
 	say(f"i4 = {i4}")
 
-	i5 := (((-9) + (-30)) - (s2.scalar_length() - (-44)))
+	i5 := (((-9) + (-30)) - ((s2.scalar_length().to_int() or 0) - (-44)))
 	say(f"i5 = {i5}")
 
 	i6 := i4

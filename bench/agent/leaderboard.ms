@@ -182,7 +182,7 @@ fn read_trial(dir String) Trial? {
 			).as_list()
 			or []
 		)
-		turns = steps.count(s => text_at(s, "source") == "agent")
+		turns = steps.count(s => text_at(s, "source") == "agent").to_int() or 0
 
 		split := breakdown(steps)
 		cats := CATEGORIES
@@ -300,7 +300,7 @@ fn agg(rs List[Trial]) Agg {
 	ok := rs.filter(r => r.pass)
 	coded := ok.filter(r => r.code_tokens != null)
 	return Agg(
-		rs.length(), ok.length().to_float() / rs.length().to_float(),
+		rs.length().to_int() or 0, ok.length().to_float() / rs.length().to_float(),
 		rs.count(r => r.first_build_ok or (false)).to_float() / rs.length().to_float(),
 		mean_of(ok.map(r => (r.tokens_in + r.tokens_out).to_float())),
 		mean_of(ok.map(r => (r.turns.to_float()))),
@@ -336,7 +336,9 @@ fn table(title String, rs List[Trial], key fn(Trial) String, label String) Strin
 	keys := rs.map(key).distinct()
 	var rows = keys.map(k => Row(k.clone(), agg(rs.filter(t => key(t) == k))))
 	rows = rows.entries().sorted(
-		(a, b) => order(a.value, b.value, a.index, b.index)
+		(
+			a, b
+		) => order(a.value, b.value, a.index.to_int() or 0, b.index.to_int() or 0)
 	).map(e => (e.value.clone()))
 
 	for i in 0..rows.length() {

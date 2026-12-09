@@ -102,7 +102,7 @@ fn any_hit(
 fn has_glob_character(part String) Bool {
 	raw := part.view_bytes()
 	table := GLOB_CHARACTERS.view_bytes()
-	var i = 0
+	var i UInt = 0
 
 	while i < raw.length() {
 		if table.index_of_byte(raw[i]) != null { return true }
@@ -117,7 +117,7 @@ fn pattern_base(root Bytes, pattern String) Bytes {
 	windows := path_host_windows()
 	pat_bytes := pattern.view_bytes()
 	var base = root.clone()
-	var scan_from = 0
+	var scan_from UInt = 0
 
 	if bytes_is_absolute(pat_bytes) {
 		p := parse_prefix(pat_bytes, windows)
@@ -164,14 +164,21 @@ fn collect_starts(root Bytes, patterns List[String]) List[Bytes] {
 	return starts
 }
 
+fn compare_counts(a, b UInt) Int {
+	if a < b { return -1 }
+	if a > b { return 1 }
+
+	return 0
+}
+
 fn select_starts(root Bytes, patterns List[String]) List[Bytes] {
 	var all = collect_starts(root, patterns)
 
 	all.sort(
 		fn(a, b Bytes) Int {
-			if a.length() != b.length() { return a.length() - b.length() } return compare_bytes(
-				a, b
-			)
+			if a.length() != b.length() {
+				return compare_counts(a.length(), b.length())
+			} return compare_bytes(a, b)
 		}
 	)
 
@@ -195,7 +202,7 @@ fn select_starts(root Bytes, patterns List[String]) List[Bytes] {
 
 type GlobFound {
 	entry PathEntry
-	order Int
+	order UInt
 }
 
 fn is_target_directory(path Bytes) Bool {
@@ -240,7 +247,7 @@ fn should_enter(path Bytes, info FileInfo, follow_links Bool) Bool! {
 
 type GlobWalk {
 	follow_links Bool
-	remaining, max_results Int
+	remaining, max_results UInt
 	patterns List[GlobPatternSpec]
 	excluded List[GlobPatternSpec]
 	root Bytes
@@ -250,7 +257,7 @@ type GlobWalk {
 
 fn var GlobWalk.walk_children(
 	path Bytes,
-	depth Int,
+	depth UInt,
 	exclude (fn(PathEntry) Bool)?,
 ) Void! {
 	children := fs_scandir_names(path)?
@@ -263,7 +270,7 @@ fn var GlobWalk.walk_children(
 
 fn var GlobWalk.enter_directory(
 	path Bytes,
-	depth Int,
+	depth UInt,
 	exclude (fn(PathEntry) Bool)?,
 ) Void! {
 	canon := msstd_fs_canonicalize(path)?
@@ -303,8 +310,12 @@ fn var GlobWalk.record_path(
 	return ok(is_excluded)
 }
 
-fn var GlobWalk.visit_path(path Bytes, depth Int, exclude (fn(PathEntry) Bool)?) Void! {
-	if self.remaining <= 0 or depth > FS_MAX_DEPTH {
+fn var GlobWalk.visit_path(
+	path Bytes,
+	depth UInt,
+	exclude (fn(PathEntry) Bool)?,
+) Void! {
+	if self.remaining == 0 or depth > FS_MAX_DEPTH {
 		return error(overflow_fs())
 	}
 
@@ -332,7 +343,7 @@ fn var GlobWalk.sorted_entries() List[PathEntry] {
 	self.found.sort(
 		fn(a, b GlobFound) Int {
 			c := a.entry.path.compare(b.entry.path)
-			if c != 0 { return c } return a.order - b.order
+			if c != 0 { return c } return compare_counts(a.order, b.order)
 		}
 	)
 
@@ -358,8 +369,6 @@ fn run_glob_walk(
 ) List[PathEntry]! {
 	max_entries := options.max_entries or LIMIT_UNBOUNDED
 	max_results := options.max_results or LIMIT_UNBOUNDED
-	if max_entries < 0 or max_results < 0 { return error(invalid_fs()) }
-
 	patterns := compile_pattern_list(options.patterns)?
 	excluded := compile_pattern_list(options.exclude)?
 	if path.is_empty() { return error(invalid_fs()) }

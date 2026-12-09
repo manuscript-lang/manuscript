@@ -1,4 +1,4 @@
-// conform: tags=control-flow,faults,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=control-flow,faults,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 143
 // conform: deterministic=true
@@ -42,7 +42,7 @@ export fn main() Int {
 	s3 := "MiXeD CaSe".upper().reverse()
 	say(f"s3 = [{s3}]")
 
-	i4 := s3.scalar_length()
+	i4 := (s3.scalar_length().to_int() or 0)
 	say(f"i4 = {i4}")
 
 	i5 := (19 * 27)

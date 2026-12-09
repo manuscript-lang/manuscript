@@ -40,7 +40,7 @@ fn move_at_last() Int {
 	if x != null {
 		n := x.tail
 		saved = x.head
-		return n + saved.length()
+		return n + (saved.length().to_int() or 0)
 	}
 
 	return 0

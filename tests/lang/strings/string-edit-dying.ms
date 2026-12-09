@@ -8,7 +8,7 @@ fn edit_last(s String) String {
 	return s.trim().upper().replace("WORLD", "there")
 }
 
-fn borrowed_twice(s String) Int {
+fn borrowed_twice(s String) UInt {
 	a := s.trim()
 	b := s.upper()
 	return a.length() + b.length()
@@ -44,12 +44,11 @@ export fn main() Int {
 	print("aaaa bbbb aaaa bbbb aaaa bbbb".replace("aaaa", "cc").replace("bbbb", "ddd"))
 	print(
 		"grow the text, a heap string past inline".replace(
-			"text",
-			"much longer text",
+			"text", "much longer text"
 		)
 	)
 
-	var total = 0
+	var total UInt = 0
 
 	for i in 0..1000 {
 		line := f"  Hello, World number {i}  "

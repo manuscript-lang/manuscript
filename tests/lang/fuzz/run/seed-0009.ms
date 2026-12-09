@@ -59,7 +59,7 @@ export fn main() Int {
 	i8 := i3
 	say(f"i8 = {i8}")
 
-	i9 := l1.length()
+	i9 := (l1.length().to_int() or 0)
 	say(f"i9 = {i9}")
 
 	s10 := ("日本語" + "Tab\there").trim()

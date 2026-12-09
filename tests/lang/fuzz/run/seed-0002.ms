@@ -1,4 +1,4 @@
-// conform: tags=closures,control-flow,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=closures,control-flow,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 2
 // conform: deterministic=true
@@ -9,7 +9,7 @@ fn say(text String) Void {
 	void stdout().write(f"{text}\n")
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -26,7 +26,7 @@ fn collatz(start Int) Int {
 	return steps
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -44,8 +44,7 @@ export fn main() Int {
 	l3 := [21, 17, 7, (-21), 22]
 	say(f"l3 = {l3} len {l3.length()}")
 
-	var l4 = l3.clone()
-	l4.append(31)
+	l4 := l3.concat([31])
 	say(f"l4 = {l4} len {l4.length()}")
 
 	s5 := (("日本語" + "line\nbreak").reverse() + "日本語")

@@ -21,7 +21,7 @@ import (
 	SCOPE_TABLE,
 	SCOPE_TABLE_BODY,
 	SCOPE_TABLE_ROW from "@std/internal/html_consts.ms",
-	Parser, oe_truncate from "@std/internal/html_parser.ms",
+	NONE, Parser, oe_truncate from "@std/internal/html_parser.ms",
 )
 
 // Whether the atom is in the list.
@@ -32,13 +32,14 @@ export fn atom_in(set List[Int], a Int) Bool {
 	return false
 }
 
-// The index of the open `p` in button scope, or -1, from the cached scope marks.
-fn p_in_button_scope(p Parser) Int {
-	mark_p := p.oe_p.get_or(p.oe.length() - 1, 0)
-	mark_stop := p.oe_stop.get_or(p.oe.length() - 1, 0)
+// The index of the open `p` in button scope, or `NONE`, from the cached scope marks.
+fn p_in_button_scope(p Parser) UInt {
+	top := p.oe.length() - 1
+	mark_p := p.oe_p.get_or(top, 0)
+	mark_stop := p.oe_stop.get_or(top, 0)
 	if mark_p > mark_stop { return mark_p - 1 }
 
-	return -1
+	return NONE
 }
 
 // Whether an HTML element with the atom ends a search in a scope beyond the default
@@ -53,40 +54,40 @@ fn scope_blocks(s, a Int) Bool {
 }
 
 // The index of the nearest open element matching one of the atoms (-2 as the first atom
-// matches any heading) before a boundary of the scope, or -1.
-export fn scope_index(p Parser, s, m1, m2, m3 Int) Int {
+// matches any heading) before a boundary of the scope, or `NONE`.
+export fn scope_index(p Parser, s, m1, m2, m3 Int) UInt {
 	if s == SCOPE_BUTTON and m1 == A_P and m2 == -1 { return p_in_button_scope(p) }
 
-	var i = p.oe.length() - 1
+	var i = p.oe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
+
 		n := p.oe[i]
 		a := p.atom[n]
 		v := p.ns[n]
 
 		if v == NS_HTML {
 			if tag_matches(a, m1, m2, m3) { return i }
-			if scope_blocks(s, a) { return -1 }
+			if scope_blocks(s, a) { return NONE }
 		}
 
-		if s <= SCOPE_BUTTON and stop_atom(v, a) { return -1 }
-
-		i -= 1
+		if s <= SCOPE_BUTTON and stop_atom(v, a) { return NONE }
 	}
 
-	return -1
+	return NONE
 }
 
 export fn pop_until(var p Parser, s, m1, m2, m3 Int) Bool {
 	i := scope_index(p, s, m1, m2, m3)
-	if i < 0 { return false }
+	if i == NONE { return false }
 
 	oe_truncate(p, i)
 	return true
 }
 
 export fn element_in_scope(p Parser, s, m1, m2, m3 Int) Bool {
-	return scope_index(p, s, m1, m2, m3) >= 0
+	return scope_index(p, s, m1, m2, m3) != NONE
 }
 
 // Whether an element with the atom is where clearing the stack to a table context
@@ -103,15 +104,15 @@ fn context_stop(s, a Int) Bool {
 }
 
 export fn clear_stack_to_context(var p Parser, s Int) Void {
-	var i = p.oe.length() - 1
+	var i = p.oe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
+
 		if context_stop(s, p.atom[p.oe[i]]) {
 			oe_truncate(p, i + 1)
 			return
 		}
-
-		i -= 1
 	}
 }
 

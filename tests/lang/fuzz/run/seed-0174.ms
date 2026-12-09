@@ -72,7 +72,7 @@ export fn main() Int {
 	f9 := ((357.876 + (f4 * f4)) * (794.947 * f4))
 	say(f"f9 = {f9}")
 
-	i10 := l8.length()
+	i10 := (l8.length().to_int() or 0)
 	say(f"i10 = {i10}")
 
 	s11 := (("a" + "brace{s}") + "a".trim()).upper()

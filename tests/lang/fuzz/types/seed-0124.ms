@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
@@ -20,7 +20,7 @@ export fn main() Int {
 	say(f"s1 = [{s1}]")
 
 	bad := missing_function(3)
-	i2 := (6 * (s1.scalar_length() - (-11)))
+	i2 := (6 * ((s1.scalar_length().to_int() or 0) - (-11)))
 	say(f"i2 = {i2}")
 	return 0
 }

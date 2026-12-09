@@ -6,13 +6,12 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
 	f1 := (
-		((35.673 - 154.004) - (900.861 + 0.0))
-		- ((309.491 + 711.365) * (6.5 * 7.0e-3))
+		((35.673 - 154.004) - (900.861 + 0.0)) - ((309.491 + 711.365) * (6.5 * 7.0e-3))
 	)
 	say(f"f1 = {f1}")
 
@@ -33,8 +32,8 @@ export fn main() Int {
 	i3 := 9223372036854775806
 	say(f"i3 = {i3}")
 
-	i4 := (((547515 + 8) - i3) + s2.scalar_length())
+	i4 := (((547515 + 8) - i3) + (s2.scalar_length().to_int() or 0))
 	say(f"i4 = {i4}")
 	return 0
 }
-// expect-error: MS3001 19:20 operator operands require the same independently known type, found Bool < Int; convert one side so both have one type (e.g. interpolate into text with f"{value}", or convert between Int and Float)
+// expect-error: MS3001 18:20 operator operands require the same independently known type, found Bool < Int; convert one side so both have one type (e.g. interpolate into text with f"{value}", or convert between Int and Float)

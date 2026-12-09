@@ -272,7 +272,9 @@ fn cmd_run(opts Options, oracle Bool) Int! {
 		}
 	}
 
-	jobs := if oracle { 1 } else { if o.jobs < 1 { 1 } else { o.jobs } }
+	jobs := (
+		(if oracle { 1 } else { if o.jobs < 1 { 1 } else { o.jobs } }).to_uint64() or 1
+	)
 	tag := if oracle { "oracle" } else { o.tag.clone() }
 	var bad = 0
 	var running List[Promise[Int]] = []

@@ -4,11 +4,11 @@ type Job {
 	name String
 }
 
-fn work(move j Job) Int {
+fn work(move j Job) UInt {
 	return j.name.length()
 }
 
-fn make() fn() Int {
+fn make() fn() UInt {
 	copy := Job("abc")
 	return () => work(copy)
 }

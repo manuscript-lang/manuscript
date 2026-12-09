@@ -2,10 +2,10 @@
 // conform: phase=run
 
 type Counter {
-	n Int
+	n UInt
 }
 
-fn var Counter.next() Int {
+fn var Counter.next() UInt {
 	self.n += 1
 	return self.n
 }

@@ -16,7 +16,7 @@ fn fact(n Int) Int {
 	return n * fact(n - 1)
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -34,8 +34,7 @@ export fn main() Int {
 
 	b3 := (
 		(f"{((-35) / (-626112))}:" + ("42" + "quote\"d")) == (
-			s2.trim()
-			+ "ms".lower()
+			s2.trim() + "ms".lower()
 		)
 	)
 	say(f"b3 = {b3}")

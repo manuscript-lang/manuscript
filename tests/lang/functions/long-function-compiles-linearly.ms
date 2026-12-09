@@ -12,7 +12,7 @@ fn parse(text String) BigInt {
 fn main() Void {
 	a := parse("123456789012345678901234567890")
 	b := parse("987654321")
-	var total = 0
+	var total UInt = 0
 	total += a.add(b).to_string().length()
 	total += a.add(b).to_string().length()
 	total += a.add(b).to_string().length()

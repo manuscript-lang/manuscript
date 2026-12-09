@@ -47,7 +47,7 @@ test "borrowed helper iterables keep scalar and string elements in place" {
 	expect_equal(rows[0], [1, 2])?
 
 	words := [["a", "bb"]]
-	var length = 0
+	var length UInt = 0
 	for word in row(words, 0) {
 		length += word.length()
 	}

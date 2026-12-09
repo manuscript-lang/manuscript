@@ -4,21 +4,21 @@ import expect_equal from "@std/test/test.ms"
 
 type Index {
 	name String
-	words Map[String, Int]
+	words Map[String, UInt]
 }
 
 // A self-containing enum keeps its payload in a heap block, so a map, a set and a
 // record that holds a map have to move between their memory and the block's slots in
 // every backend.
 enum Tree {
-	Leaf(v Int)
-	Node(left Tree, right Tree)
+	Leaf(v UInt)
+	Node(left, right Tree)
 	Named(m Map[String, Tree])
-	Seen(s Set[Int])
+	Seen(s Set[UInt])
 	Held(index Index)
 }
 
-fn size(t Tree) Int {
+fn size(t Tree) UInt {
 	match t {
 		Leaf(v) => {
 			return v
@@ -27,7 +27,7 @@ fn size(t Tree) Int {
 			return size(l) + size(r)
 		}
 		Named(m) => {
-			var n = 0
+			var n UInt = 0
 			for k in m.keys() {
 				n += size(m.get_or(k, Tree.Leaf(0)))
 			}
@@ -47,15 +47,15 @@ fn build() Tree {
 	m.add("a", Tree.Leaf(3))
 	m.add("b", Tree.Node(Tree.Leaf(4), Tree.Leaf(5)))
 
-	var s = Set[Int]()
+	var s = Set[UInt]()
 	s.add(1)
 	s.add(2)
 
-	var words = Map[String, Int]()
+	var words = Map[String, UInt]()
 	words.add("x", 10)
 	return Tree.Node(
 		Tree.Node(Tree.Named(m), Tree.Seen(s)),
-		Tree.Held(Index(name: "x", words: words)),
+		Tree.Held(Index(name: "x", words: words))
 	)
 }
 

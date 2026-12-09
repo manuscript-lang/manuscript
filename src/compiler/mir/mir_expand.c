@@ -24,7 +24,7 @@ typedef struct Expander {
   MirModule *module;
   MirFunc *func;
   bool checks;
-  uint32_t join_open, join_extend, join_close, join_format, post_index, post_div_zero, post_div_ovf, post_rem_zero,
+  uint32_t join_open, join_extend, join_close, join_format, join_uformat, post_index, post_div_zero, post_div_ovf, post_rem_zero,
       post_int_range, fault_base, next, site_cap;
   MirBlockList out, faults;
   MirIdList joined;
@@ -383,7 +383,9 @@ static void expand_join(Expander *e, const MirInst *inst, MirBlockData *cur) {
   const bool grow = e->module->externs.ptr[inst->imm.a].role == MR_STRING_JOIN_GROW;
   const uint32_t first = grow ? 1 : 0;
   const MirTy int_params[2] = {MIR_INT, MIR_PTR};
+  const MirTy uint_params[2] = {MIR_UINT64, MIR_PTR};
   const uint32_t format = primitive(e, &e->join_format, "msrt_int_format", int_params, 2, MIR_INT);
+  const uint32_t uformat = primitive(e, &e->join_uformat, "msrt_uint_format", uint_params, 2, MIR_INT);
   MirValue *lens = MS_ARENA_NEW_ARRAY(&e->scratch, MirValue, inst->nargs);
   MirValue *data = MS_ARENA_NEW_ARRAY(&e->scratch, MirValue, inst->nargs);
   MirValue frame = MIR_NONE;
@@ -395,10 +397,11 @@ static void expand_join(Expander *e, const MirInst *inst, MirBlockData *cur) {
   MirValue total = MIR_NONE;
   for (uint32_t at = first; at < inst->nargs; at++) {
     const MirValue piece = inst->args[at];
-    if (mir_value_ty(e->func, piece) == MIR_INT) {
+    const MirTy piece_ty = mir_value_ty(e->func, piece);
+    if (piece_ty == MIR_INT || piece_ty == MIR_UINT64) {
       data[at] = emit_slot(e, cur, MIR_BYTES, loc);
       const MirValue written[2] = {piece, data[at]};
-      lens[at] = emit_call(e, cur, format, written, 2, MIR_INT, loc);
+      lens[at] = emit_call(e, cur, piece_ty == MIR_INT ? format : uformat, written, 2, MIR_INT, loc);
     } else {
       lens[at] = emit(e, cur, MOP_StrBytes, &piece, 1, mir_imm_none(), MIR_INT, loc);
       data[at] = emit(e, cur, MOP_StrData, &piece, 1, mir_imm_none(), MIR_PTR, loc);
@@ -520,7 +523,7 @@ bool mir_expand(MirModule *module, bool checks) {
     }
     if (!needs) continue;
     Expander e = {.module = module, .func = &module->funcs.ptr[i], .checks = checks,
-                  .join_open = MIR_NONE, .join_extend = MIR_NONE, .join_close = MIR_NONE, .join_format = MIR_NONE,
+                  .join_open = MIR_NONE, .join_extend = MIR_NONE, .join_close = MIR_NONE, .join_format = MIR_NONE, .join_uformat = MIR_NONE,
                   .post_index = MIR_NONE, .post_div_zero = MIR_NONE, .post_div_ovf = MIR_NONE,
                   .post_rem_zero = MIR_NONE, .post_int_range = MIR_NONE, .scratch = ms_arena_new()};
     expand_func(&e);

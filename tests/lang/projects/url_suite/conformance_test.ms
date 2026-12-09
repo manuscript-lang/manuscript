@@ -41,7 +41,9 @@ fn parse_ok(item Case) Bool {
 	if parsed.is_error() { return false }
 
 	url := parsed.get_or(Url("", "", "", "", null, null))
-	if url.scheme != field(item, "scheme") or url.host != field(item, "host") { return false }
+	if url.scheme != field(item, "scheme") or url.host != field(item, "host") {
+		return false
+	}
 	if port_text(url) != field(item, "port") { return false }
 
 	formatted := url.format()
@@ -105,7 +107,7 @@ fn query_ok(item Case) Bool {
 	return true
 }
 
-fn check(table String, index Int, item Case) Bool {
+fn check(table String, index UInt, item Case) Bool {
 	if table == "parse" { return parse_ok(item) }
 	if table == "parse_errors" { return parse_error_ok(item) }
 	if table == "resolve" { return resolve_ok(item) }

@@ -6,24 +6,24 @@ import Bytes from "@std/bytes.ms"
 
 export type ScreenRes {
 	why String
-	at, next Int
+	at, next UInt
 }
 
-fn clean(next Int) ScreenRes {
+fn clean(next UInt) ScreenRes {
 	return ScreenRes(why: "", at: 0, next: next)
 }
 
-fn flaw(move why String, at Int) ScreenRes {
+fn flaw(move why String, at UInt) ScreenRes {
 	return ScreenRes(why: why, at: at, next: at)
 }
 
-fn byte_at(pat Bytes, i Int) Int {
+fn byte_at(pat Bytes, i UInt) Int {
 	if i < pat.length() { return pat.get(i).to_int() }
 	return -1
 }
 
-export fn column_of(pat Bytes, offset Int) Int {
-	var col = 1
+export fn column_of(pat Bytes, offset UInt) UInt {
+	var col UInt = 1
 	limit := if offset < pat.length() { offset } else { pat.length() }
 
 	for i in 0..limit {
@@ -47,11 +47,11 @@ fn is_hex(c Int) Bool {
 	return is_digit(c) or (c >= 97 and c <= 102) or (c >= 65 and c <= 70)
 }
 
-fn hex_escape_ok(pat Bytes, i Int) Bool {
+fn hex_escape_ok(pat Bytes, i UInt) Bool {
 	n := pat.length()
 
 	if byte_at(pat, i + 2) == 123 {
-		var j = i + 3
+		var j UInt = i + 3
 		while j < n and is_hex(pat.get(j).to_int()) { j += 1 }
 		return j > i + 3 and byte_at(pat, j) == 125
 	}
@@ -59,20 +59,20 @@ fn hex_escape_ok(pat Bytes, i Int) Bool {
 	return is_hex(byte_at(pat, i + 2))
 }
 
-fn bad_hex_escape(pat Bytes, i Int) Bool {
+fn bad_hex_escape(pat Bytes, i UInt) Bool {
 	return byte_at(pat, i + 1) == 120 and not hex_escape_ok(pat, i)
 }
 
-fn skip_posix_class(pat Bytes, start Int) Int {
+fn skip_posix_class(pat Bytes, start UInt) UInt {
 	n := pat.length()
 	q := pat.get(start + 1)
-	var j = start + 2
+	var j UInt = start + 2
 	while j + 1 < n and not (pat.get(j) == q and pat.get(j + 1) == 93) { j += 1 }
 	return j + 2
 }
 
 // Offset past a `[` inside a class: a POSIX class `[:...:]` is skipped whole.
-fn skip_bracket(pat Bytes, j Int) Int {
+fn skip_bracket(pat Bytes, j UInt) UInt {
 	nx := byte_at(pat, j + 1)
 	if nx == 58 or nx == 46 or nx == 61 { return skip_posix_class(pat, j) }
 
@@ -80,16 +80,16 @@ fn skip_bracket(pat Bytes, j Int) Int {
 }
 
 // How far past the `[` at `at` a leading `^` and a literal `]` extend the class.
-fn class_lead(pat Bytes, at Int) Int {
-	var k = at
+fn class_lead(pat Bytes, at UInt) UInt {
+	var k UInt = at
 	if byte_at(pat, k + 1) == 94 { k += 1 }
 	if byte_at(pat, k + 1) == 93 { k += 1 }
 	return k - at
 }
 
-fn screen_class(pat Bytes, start Int) ScreenRes {
+fn screen_class(pat Bytes, start UInt) ScreenRes {
 	n := pat.length()
-	var j = start + 1 + class_lead(pat, start)
+	var j UInt = start + 1 + class_lead(pat, start)
 
 	while j < n and pat.get(j) != 93 {
 		b := pat.get(j).to_int()
@@ -146,14 +146,15 @@ fn is_flag_byte(c Int) Bool {
 	)
 }
 
-fn flag_flaw(pat Bytes, open Int) ScreenRes {
+fn flag_flaw(pat Bytes, open UInt) ScreenRes {
 	n := pat.length()
 	var seen = [false].repeated(256)
 	var negated = false
-	var j = open + 2
+	var j UInt = open + 2
 
 	while j < n {
 		c := pat.get(j).to_int()
+		cu := pat.get(j).to_uint64()
 		if c == 41 or c == 58 { return clean(open + 1) }
 
 		if c == 45 {
@@ -161,9 +162,9 @@ fn flag_flaw(pat Bytes, open Int) ScreenRes {
 
 			negated = true
 		} else if is_flag_byte(c) {
-			if seen[c] { return flaw("duplicate flag", j) }
+			if seen[cu] { return flaw("duplicate flag", j) }
 
-			seen[c] = true
+			seen[cu] = true
 		} else {
 			return clean(open + 1)
 		}
@@ -176,7 +177,7 @@ fn flag_flaw(pat Bytes, open Int) ScreenRes {
 
 // Screens the `(?` group at `start`: refused constructs, repeated flags, and `(?#...)`
 // comments (skipped whole).
-fn screen_extended(pat Bytes, start Int) ScreenRes {
+fn screen_extended(pat Bytes, start UInt) ScreenRes {
 	e := byte_at(pat, start + 2)
 	why := refused_group(e, byte_at(pat, start + 3))
 	if why != "" { return flaw(why, start) }
@@ -185,12 +186,12 @@ fn screen_extended(pat Bytes, start Int) ScreenRes {
 	if bad.why != "" { return bad }
 	if e != 35 { return clean(start + 1) }
 
-	var k = start + 3
+	var k UInt = start + 3
 	while k < pat.length() and pat.get(k) != 41 { k += 1 }
 	return clean(k)
 }
 
-fn screen_group(pat Bytes, start Int) ScreenRes {
+fn screen_group(pat Bytes, start UInt) ScreenRes {
 	d := byte_at(pat, start + 1)
 	if d == 42 { return flaw("verbs are not supported", start) }
 	if d == 63 { return screen_extended(pat, start) }
@@ -199,14 +200,14 @@ fn screen_group(pat Bytes, start Int) ScreenRes {
 }
 
 // Offset past the `\Q...\E` quotation whose body starts at `from`.
-fn skip_quoted(pat Bytes, from Int) Int {
+fn skip_quoted(pat Bytes, from UInt) UInt {
 	n := pat.length()
-	var i = from
+	var i UInt = from
 	while i < n and not (byte_at(pat, i) == 92 and byte_at(pat, i + 1) == 69) { i += 1 }
 	return i + 2
 }
 
-fn screen_escape(pat Bytes, i Int) ScreenRes {
+fn screen_escape(pat Bytes, i UInt) ScreenRes {
 	d := byte_at(pat, i + 1)
 	if d == 81 { return clean(skip_quoted(pat, i + 2)) }
 	if d == 103 or d == 107 {
@@ -217,7 +218,7 @@ fn screen_escape(pat Bytes, i Int) ScreenRes {
 	return clean(i + 2)
 }
 
-fn screen_item(pat Bytes, i, b Int) ScreenRes {
+fn screen_item(pat Bytes, i UInt, b Int) ScreenRes {
 	if b == 92 { return screen_escape(pat, i) }
 	if b == 91 { return screen_class(pat, i) }
 
@@ -226,7 +227,7 @@ fn screen_item(pat Bytes, i, b Int) ScreenRes {
 
 export fn screen_pattern(pat Bytes) ScreenRes {
 	n := pat.length()
-	var i = 0
+	var i UInt = 0
 
 	while i < n {
 		b := pat.get(i).to_int()
@@ -245,11 +246,11 @@ export fn screen_pattern(pat Bytes) ScreenRes {
 	return clean(i)
 }
 
-export fn unclosed_group(pat Bytes) Int {
+export fn unclosed_group(pat Bytes) UInt {
 	n := pat.length()
-	var stack List[Int] = []
+	var stack List[UInt] = []
 	var in_class = false
-	var at = 0
+	var at UInt = 0
 
 	while at < n {
 		b := pat.get(at).to_int()
@@ -276,11 +277,11 @@ export fn unclosed_group(pat Bytes) Int {
 	return stack[stack.length() - 1]
 }
 
-export fn unclosed_class(pat Bytes) Int {
+export fn unclosed_class(pat Bytes) UInt {
 	n := pat.length()
-	var open = 0
+	var open UInt = 0
 	var in_class = false
-	var at = 0
+	var at UInt = 0
 
 	while at < n {
 		b := pat.get(at).to_int()
@@ -305,7 +306,7 @@ export fn unclosed_class(pat Bytes) Int {
 }
 
 // Offset of the name in a `(?P<name>` or `(?<name>` group header at `at`, or 0.
-fn group_name_start(pat Bytes, at Int) Int {
+fn group_name_start(pat Bytes, at UInt) UInt {
 	if byte_at(pat, at) != 40 or byte_at(pat, at + 1) != 63 { return 0 }
 
 	c := byte_at(pat, at + 2)
@@ -323,10 +324,10 @@ fn has_name(seen List[Bytes], cur Bytes) Bool {
 	return false
 }
 
-export fn duplicate_name(pat Bytes) Int {
+export fn duplicate_name(pat Bytes) UInt {
 	n := pat.length()
 	var seen List[Bytes] = []
-	var at = 0
+	var at UInt = 0
 
 	while at + 3 < n {
 		if pat.get(at) == 92 {
@@ -341,7 +342,7 @@ export fn duplicate_name(pat Bytes) Int {
 			continue
 		}
 
-		var end = name
+		var end UInt = name
 		while end < n and pat.get(end) != 62 { end += 1 }
 
 		cur := pat.view(name, end)

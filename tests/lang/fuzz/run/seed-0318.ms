@@ -19,14 +19,13 @@ export fn main() Int {
 	l3 := [1, 2, 3].take(0)
 	say(f"l3 = {l3} len {l3.length()}")
 
-	var l4 = l1.clone()
-	l4.append(92)
+	l4 := l1.concat([92])
 	say(f"l4 = {l4} len {l4.length()}")
 
 	i5 := 172432
 	say(f"i5 = {i5}")
 	say(
-		f"{(-32)} {(l4.length() + (i2 + i5))} {((-32) < (l4.length() + (i2 + i5)))} sum {(-32) + (l4.length() + (i2 + i5))}"
+		f"{(-32)} {((l4.length().to_int() or 0) + (i2 + i5))} {((-32) < ((l4.length().to_int() or 0) + (i2 + i5)))} sum {(-32) + ((l4.length().to_int() or 0) + (i2 + i5))}"
 	)
 
 	b6 := "quote\"d".contains("héllo")

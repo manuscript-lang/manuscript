@@ -1,4 +1,4 @@
-// conform: tags=control-flow,faults,fuzz,interpolation,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=control-flow,faults,fuzz,interpolation,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 120
 // conform: deterministic=true

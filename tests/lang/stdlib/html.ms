@@ -61,7 +61,7 @@ test "HTML parses nested elements attributes entities and comments" {
 					attributes != [
 						HtmlAttribute("id", "", "main"),
 						HtmlAttribute("title", "", "A & B"),
-						HtmlAttribute("hidden", "", ""),
+						HtmlAttribute("hidden", "", "")
 					]
 				)
 			)?
@@ -75,10 +75,7 @@ test "HTML parses nested elements attributes entities and comments" {
 			expect_false(
 				(
 					items[4] != HtmlNode.Element(
-						tag: "br",
-						namespace: "",
-						attributes: [],
-						children: [],
+						tag: "br", namespace: "", attributes: [], children: []
 					)
 				)
 			)?
@@ -95,8 +92,7 @@ test "HTML recovers unclosed tags and inserts document and table structure" {
 	entries := children(nodes[0].clone())
 	expect_false(
 		(
-			entries.length() != 2
-			or text_content(entries[0].clone()) != "one"
+			entries.length() != 2 or text_content(entries[0].clone()) != "one"
 			or text_content(entries[1].clone()) != "two"
 		)
 	)?
@@ -122,9 +118,7 @@ test "HTML preserves doctypes foreign namespaces and raw script text" {
 	expect_false(
 		(
 			nodes[0] != HtmlNode.Doctype(
-				name: "html",
-				public_id: "public",
-				system_id: "system",
+				name: "html", public_id: "public", system_id: "system"
 			)
 		)
 	)?
@@ -145,11 +139,7 @@ test "HTML preserves doctypes foreign namespaces and raw script text" {
 			expect_false(
 				(
 					child_namespace != "svg"
-					or attributes[0] != HtmlAttribute(
-						"href",
-						"xlink",
-						"#icon",
-					)
+					or attributes[0] != HtmlAttribute("href", "xlink", "#icon")
 				)
 			)?
 		}
@@ -162,8 +152,7 @@ test "HTML preserves doctypes foreign namespaces and raw script text" {
 test "HTML honors optional byte depth and node limits" {
 	empty := parse("")?
 	expect_equal(
-		(parse("", HtmlOptions(max_bytes: 0, max_depth: 2, max_nodes: 4))?),
-		empty,
+		(parse("", HtmlOptions(max_bytes: 0, max_depth: 2, max_nodes: 4))?), empty
 	)?
 	expect_equal((parse("é", HtmlOptions())?), (parse("é")?))?
 
@@ -171,9 +160,6 @@ test "HTML honors optional byte depth and node limits" {
 	expect_equal(parse("é", HtmlOptions(max_bytes: 1)), limited)?
 	expect_equal(parse("", HtmlOptions(max_depth: 1)), limited)?
 	expect_equal(parse("", HtmlOptions(max_nodes: 3)), limited)?
-
-	invalid HtmlNode! := error(Error("HTML: invalid input", kind: "EINVAL"))
-	expect_equal(parse("", HtmlOptions(max_nodes: -1)), invalid)?
 	expect_not_equal(Error("HTML: invalid data", kind: "EBADMSG").message, "")?
 }
 

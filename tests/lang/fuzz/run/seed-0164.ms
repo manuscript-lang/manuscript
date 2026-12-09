@@ -31,7 +31,7 @@ export fn main() Int {
 	b5 := (not false)
 	say(f"b5 = {b5}")
 
-	i6 := ((22 * ((-11) - 868321)) % (l3.length() - (-39)))
+	i6 := ((22 * ((-11) - 868321)) % ((l3.length().to_int() or 0) - (-39)))
 	say(f"i6 = {i6}")
 
 	s7 := "brace{s}".lower()

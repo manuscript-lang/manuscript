@@ -9,7 +9,7 @@ esc := "\u{1b}"
 begin := f"{esc}[?2026h"
 end := f"{esc}[?2026l"
 
-fn sized_screen(height Int) Screen {
+fn sized_screen(height UInt) Screen {
 	var s = screen()
 	s.resize(height)
 	return s
@@ -19,8 +19,7 @@ test "the first draw writes every row and parks the cursor" {
 	var s = sized_screen(24)
 	out := s.render(["> hi", "status"], 0, 4)
 	expect_equal(
-		out,
-		f"{begin}\r{esc}[2K> hi\r\n{esc}[2Kstatus{esc}[J{esc}[1A\r{esc}[4C{end}",
+		out, f"{begin}\r{esc}[2K> hi\r\n{esc}[2Kstatus{esc}[J{esc}[1A\r{esc}[4C{end}"
 	)?
 }
 

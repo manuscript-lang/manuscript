@@ -1,9 +1,9 @@
 // Deterministic generator so failures reproduce from the seed in the message.
 export type Rng {
-	state Int
+	state UInt
 }
 
-export fn next(var rng Rng, bound Int) Int {
+export fn next(var rng Rng, bound UInt) UInt {
 	rng.state = (rng.state * 1103515245 + 12345) % 2147483648
 	return (rng.state / 65536) % bound
 }

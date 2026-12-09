@@ -36,9 +36,7 @@ test "bounds outside the text, negative bounds and empty pieces" {
 	s := grow("abc", 8)
 	expect_equal(s.slice(20, 99), "cabc")?
 	expect_equal("wxyz".slice(4, 9), "")?
-	expect_equal(s.slice(-3, 24), "abc")?
 	expect_equal(s.slice(2, 1), "")?
-	expect_equal(s.slice(-100, 2), "ab")?
 	expect_equal(s.slice(5, 500), s.slice(5, 24))?
 }
 

@@ -38,7 +38,7 @@ export type Zone {
 	// The fixed offset in seconds east of UTC.
 	fixed Int
 	data Bytes
-	count, times, time_size, indexes, types, abbrevs, abbrev_size Int
+	count, times, time_size, indexes, types, abbrevs, abbrev_size UInt
 	has_footer Bool
 	std_name String
 	std_offset Int
@@ -49,14 +49,14 @@ export type Zone {
 }
 
 // The transition time of entry `i`.
-fn Zone.time(i Int) Int {
+fn Zone.time(i UInt) Int {
 	return be_signed(self.data, self.times + i * self.time_size, self.time_size)
 }
 
 // The offset and abbreviation of local time type `t`.
-fn Zone.type_at(t Int) ZoneAt {
+fn Zone.type_at(t UInt) ZoneAt {
 	at := self.types + t * 6
-	start := self.abbrevs + self.data.get(at + 5).to_int()
+	start := self.abbrevs + self.data.get(at + 5).to_uint64()
 	limit := self.abbrevs + self.abbrev_size
 	var stop = start
 	while stop < limit and self.data.get(stop).to_int() != 0 {
@@ -110,7 +110,7 @@ fn Zone.at(unix Int) ZoneAt {
 	}
 
 	// The last transition at or before `unix`.
-	var low = 0
+	var low UInt = 0
 	var high = self.count
 
 	while high - low > 1 {
@@ -123,7 +123,7 @@ fn Zone.at(unix Int) ZoneAt {
 		}
 	}
 
-	return self.type_at(self.data.get(self.indexes + low).to_int())
+	return self.type_at(self.data.get(self.indexes + low).to_uint64())
 }
 
 // The offset that local seconds `local` (the fields read as UTC) belong to; a time
@@ -188,23 +188,25 @@ fn is_leap(year Int) Bool {
 }
 
 // An unsigned big-endian integer of `width` bytes.
-fn be(data Bytes, at, width Int) Int {
-	var n = 0
+fn be(data Bytes, at, width UInt) UInt {
+	var n UInt = 0
 	for i in 0..width {
-		n = n * 256 + data.get(at + i).to_int()
+		n = n * 256 + data.get(at + i).to_uint64()
 	}
 	return n
 }
 
-fn be_i32(data Bytes, at Int) Int {
-	n := be(data, at, 4)
-	return if n >= 2147483648 { n - 4294967296 } else { n }
+fn be_i32(data Bytes, at UInt) Int {
+	n := be(data, at, 4).to_int() or 0
+	if n >= 2147483648 { return n - 4294967296 }
+
+	return n
 }
 
 // A signed big-endian integer of `width` bytes, 4 or 8.
-fn be_signed(data Bytes, at, width Int) Int {
+fn be_signed(data Bytes, at, width UInt) Int {
 	if width == 4 { return be_i32(data, at) }
-	return be_i32(data, at) * 4294967296 + be(data, at + 4, 4)
+	return be_i32(data, at) * 4294967296 + (be(data, at + 4, 4).to_int() or 0)
 }
 
 fn is_alpha(c Int) Bool {
@@ -218,7 +220,7 @@ fn is_digit(c Int) Bool {
 // A reader over the text of a POSIX TZ rule. A malformed rule sets `bad`.
 type Scan {
 	text Bytes
-	pos Int
+	pos UInt
 	bad Bool
 }
 
@@ -422,7 +424,7 @@ fn rule_zone(footer Footer) Zone {
 
 // The footer of a TZif block that ends at `size`, from the `\n` that follows the data
 // at `at`.
-fn read_footer(data Bytes, at Int) Footer! {
+fn read_footer(data Bytes, at UInt) Footer! {
 	size := data.length()
 	if at >= size or data.get(at).to_int() != 10 { return ok(bad_footer()) }
 
@@ -438,27 +440,27 @@ fn read_footer(data Bytes, at Int) Footer! {
 // Reads TZif data: the 64-bit block of the bundled database, or, when `whole` is set, a
 // whole file with its 32-bit block first (the system's own zone file).
 // Whether the `n` bytes of `data` from `first`, `stride` apart, are all below `limit`.
-fn bytes_below(data Bytes, first, stride, n, limit Int) Bool {
+fn bytes_below(data Bytes, first, stride, n, limit UInt) Bool {
 	for i in 0..n {
-		if data.get(first + i * stride).to_int() >= limit { return false }
+		if data.get(first + i * stride).to_uint64() >= limit { return false }
 	}
 	return true
 }
 
 // Bytes per transition time: 4 in the 32-bit block of an old file read whole, else 8.
-fn tzif_width(data Bytes, whole Bool) Int {
+fn tzif_width(data Bytes, whole Bool) UInt {
 	if whole and data.get(4).to_int() < 50 { return 4 }
 	return 8
 }
 
 // Whether the type count is 1 through 256 and the data ends inside the `size` bytes.
-fn tzif_counts_ok(types, finish, size Int) Bool {
+fn tzif_counts_ok(types, finish, size UInt) Bool {
 	return types >= 1 and types <= 256 and finish <= size
 }
 
 // Where the data block to read starts: 0, or the second, 64-bit block of a version 2 or
 // later file when `whole` says to read the whole file.
-fn tzif_base(data Bytes, whole Bool) Int! {
+fn tzif_base(data Bytes, whole Bool) UInt! {
 	if not whole or data.get(4).to_int() < 50 { return ok(0) }
 
 	base := (
@@ -545,7 +547,8 @@ fn fixed_offset(text String) Int? {
 	sign := data.get(0).to_int()
 	if sign != 43 and sign != 45 { return null }
 
-	for i in [1, 2, 4, 5] {
+	var offsets List[UInt] = [1, 2, 4, 5]
+	for i in offsets {
 		if not is_digit(data.get(i).to_int()) { return null }
 	}
 

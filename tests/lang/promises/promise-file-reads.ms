@@ -6,7 +6,7 @@ import (
 	expect_equal, expect_ok from "@std/test/test.ms",
 )
 
-fn size(path String) Int! {
+fn size(path String) UInt! {
 	data := read_file(path).wait()?
 	return ok(data.length())
 }
@@ -18,9 +18,8 @@ test "blocking file reads work from promises on any thread" {
 
 	all := wait_all(
 		[
-			promise(() => size(path)),
-			promise(() => size(path)),
-			promise(() => size(path)),
+			promise(() => size(path)), promise(() => size(path)),
+			promise(() => size(path))
 		]
 	)
 	for n in all.get_or([]) {

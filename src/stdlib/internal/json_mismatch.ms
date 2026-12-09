@@ -15,7 +15,7 @@ import (
 )
 
 type DfsFrame {
-	nd, next Int
+	nd, next UInt
 }
 
 export fn kind_word(k Int) String {
@@ -29,7 +29,7 @@ export fn kind_word(k Int) String {
 	return "value"
 }
 
-export fn mismatch(var d JsonDoc, id, code Int, txt String) Bool {
+export fn mismatch(var d JsonDoc, id UInt, code Int, txt String) Bool {
 	d.has_err = true
 	d.err_node = id
 	d.err_code = code
@@ -37,7 +37,7 @@ export fn mismatch(var d JsonDoc, id, code Int, txt String) Bool {
 	return false
 }
 
-export fn expect_kind(var d JsonDoc, id, k Int) Bool {
+export fn expect_kind(var d JsonDoc, id UInt, k Int) Bool {
 	if d.nodes[id].kind == k { return true }
 	return mismatch(d, id, WHY_KIND, kind_word(k))
 }
@@ -71,7 +71,7 @@ fn find_err_path(d JsonDoc, var stk List[DfsFrame]) Bool {
 
 fn path_text(d JsonDoc, stk List[DfsFrame]) String {
 	var path = "invalid data: at $"
-	var lv = 0
+	var lv UInt = 0
 
 	while lv + 1 < stk.length() {
 		fr := stk[lv]

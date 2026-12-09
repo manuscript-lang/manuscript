@@ -42,15 +42,17 @@ fn map_set[T Hashable, U Hashable](values Set[T], transform fn(T) U) Set[U] {
 }
 
 test "core parity operations are callable" {
-	success Int!Error := ok(2)
-	failure Int!Error := error(Error("failed"))
+	success Int! := ok(2)
+	failure Int! := error(Error("failed"))
 	expect_false(not (success.is_ok()) or success.is_error())?
 	expect_false(success.get() != 2 or failure.err().message != "failed")?
 	expect_equal(failure.clone().get_or(7), 7)?
-	expect_equal(failure.get_or_else(cause => cause.message.scalar_length()), 6)?
+	expect_equal(
+		failure.get_or_else(cause => (cause.message.scalar_length().to_int() or 0)), 6
+	)?
 	expect_equal(success.clone().map(n => n + 1).get(), 3)?
 
-	chained String!Error := success.and_then(n => ok(n.to_string()))
+	chained String! := success.and_then(n => ok(n.to_string()))
 	expect_equal(chained.get(), "2")?
 
 	missing Int? := null
@@ -113,8 +115,8 @@ test "Result preserves unconstrained payloads and success-only composition" {
 	expect_equal(pending.values, [1, 2])?
 	expect_equal(collection_error.err().values, [1])?
 
-	limits := JsonOptions(max_bytes: -1)
-	record JsonOptions!Error := ok(limits.clone())
+	limits := JsonOptions(max_bytes: 1)
+	record JsonOptions! := ok(limits.clone())
 	var changed = record.clone().map(value => value).get().clone()
 	changed.max_values = 7
 	expect_equal(changed.max_values or panic("called get() on null"), 7)?
@@ -123,10 +125,10 @@ test "Result preserves unconstrained payloads and success-only composition" {
 	nested := success.clone().map(fn(n Int) Int? => n)
 	expect_equal(nested.get() or panic("called get() on null"), 0)?
 
-	unit_result Void!Error := ok()
+	unit_result Void! := ok()
 	expect_false(not (unit_result.is_ok()))?
 
-	bool_result Bool!Error := ok(false)
+	bool_result Bool! := ok(false)
 	expect_false(bool_result.get_or(true))?
 }
 
@@ -171,7 +173,10 @@ test "nullable composition keeps nesting identity and lazy callback counts" {
 	edited.calls = 2
 	expect_equal((mapped or panic("called get() on null")).calls, 1)?
 
-	chained := then_optional(fn(value Counter) Counter? => value.clone(), present.clone())
+	chained := then_optional(
+		fn(value Counter) Counter? => value.clone(),
+		present.clone()
+	)
 	expect_equal((chained or panic("called get() on null")).calls, 0)?
 
 	absent := then_optional(fn(unused Counter) Int? => null, present.clone())
@@ -181,8 +186,7 @@ test "nullable composition keeps nesting identity and lazy callback counts" {
 	unexpected_create := fn() Counter? => panic("fallback must stay lazy")
 	expect_equal(
 		(
-			(present.clone() or unexpected_create())
-			or panic("called get() on null")
+			(present.clone() or unexpected_create()) or panic("called get() on null")
 		).calls,
 		0,
 	)?
@@ -193,10 +197,9 @@ test "nullable composition keeps nesting identity and lazy callback counts" {
 	nested := map_optional(fn(unused Counter) Int? => null, present.clone())
 	expect_true(nested == null)?
 	expect_equal(
-		map_optional(
-			value => value.calls.to_string(),
-			mapped.clone(),
-		) or panic("called get() on null"),
+		map_optional(value => value.calls.to_string(), mapped.clone()) or panic(
+			"called get() on null"
+		),
 		"1",
 	)?
 	expect_false(
@@ -212,9 +215,7 @@ test "nullable composition keeps nesting identity and lazy callback counts" {
 test "Map filter copies ordered membership and get_or never inserts" {
 	var counter = Counter(0)
 	values Map[String, Counter] := {
-		"b": counter.clone(),
-		"a": Counter(2),
-		"c": Counter(3)
+		"b": counter.clone(), "a": Counter(2), "c": Counter(3)
 	}
 	var selected = values.clone().filter((k, v) => k != "a" and v.calls >= 0)
 	expect_false(selected.keys() != ["b", "c"] or values.length() != 3)?
@@ -278,8 +279,7 @@ test "Set filter and map copy snapshots and deduplicate in first-result order" {
 	mapped := map_set(input.clone(), n => Key(n % 2, n.to_string()))
 	expect_false(
 		(
-			mapped.length() != 2
-			or mapped.values()[0].label != "2"
+			mapped.length() != 2 or mapped.values()[0].label != "2"
 			or mapped.values()[1].label != "3"
 		)
 	)?

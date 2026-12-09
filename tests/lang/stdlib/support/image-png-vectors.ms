@@ -6,8 +6,7 @@ import (
 
 export type PngVector {
 	name String
-	width Int
-	height Int
+	width, height UInt
 	png String
 	rgba List[Int]
 }

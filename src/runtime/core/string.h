@@ -46,6 +46,7 @@ uint8_t *msrt_string_open(size_t total, MsString *out);
 uint8_t *msrt_string_extend(MsJoinFrame *frame, size_t extra);
 void msrt_string_close(MsJoinFrame *frame);
 size_t msrt_int_format(int64_t v, uint8_t *buffer);
+size_t msrt_uint_format(int64_t v, uint8_t *buffer);
 
 void msrt_string_slice(const MsString *s, int64_t start, int64_t end, MsString *out);
 

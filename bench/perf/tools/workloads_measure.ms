@@ -48,7 +48,7 @@ export fn measure(repeats Int, name String, run fn(String) String!) Measured! {
 	var samples = List[Sample]()
 
 	for trial in 0..repeats {
-		for v in rotate(versions(), trial % versions().length()) {
+		for v in rotate(versions(), (trial.to_uint64() or 0) % versions().length()) {
 			start := now_ns()
 			got := run(v)?
 			elapsed := now_ns() - start

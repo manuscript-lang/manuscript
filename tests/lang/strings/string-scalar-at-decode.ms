@@ -4,14 +4,19 @@ import expect_equal from "@std/test/test.ms"
 
 fn walk(text String) List[Int] {
 	var codes List[Int] = []
-	var offset = 0
+	var offset UInt = 0
 
 	while offset < text.length() {
 		code := text.scalar_at(offset, -1)
 		codes.append(code)
-		offset += (
-			if code < 128 { 1 } else { if code < 2048 { 2 } else { if code < 65536 { 3 } else { 4 } } }
-		)
+
+		var width UInt = 4
+
+		if code < 128 { width = 1 }
+		else if code < 2048 { width = 2 }
+		else if code < 65536 { width = 3 }
+
+		offset += width
 	}
 
 	return codes
@@ -33,7 +38,6 @@ test "an offset inside a scalar or outside the text gives the default" {
 	expect_equal(text.scalar_at(2, -1), -1)?
 	expect_equal(text.scalar_at(3, -1), -1)?
 	expect_equal(text.scalar_at(4, -1), -1)?
-	expect_equal(text.scalar_at(-1, -1), -1)?
 }
 
 test "a bound length is the byte length" {

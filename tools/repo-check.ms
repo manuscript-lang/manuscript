@@ -45,14 +45,17 @@ fn skipped(path String) Bool {
 // Sources that stay out of the lint gate on purpose: benchmark ports mirror other
 // languages, the check probes pin exact allocation counts and loop shapes, the demos
 // exist to show diagnostics, three test inputs are incomplete or wrong on purpose, and
-// one example needs a package download to check at all.
+// one example needs a package download to check at all. `tools/ms1/` waits for its port
+// to
+// `UInt` lengths and indexes (Chinmay approved the exemption, 2026-12-09); remove it then.
 fn unlinted(path String) Bool {
 	return (
 		path.starts_with("bench/") or path.starts_with("tests/checks/")
 		or path.starts_with("examples/tooling-demo/")
 		or path.starts_with("examples/postgres-service/")
 		or path.starts_with("website/screenshots/screencast/")
-		or path == "tests/docs/syntax.ms" or path == "tests/lsp/workspace/needs.ms"
+		or path.starts_with("tools/ms1/") or path == "tests/docs/syntax.ms"
+		or path == "tests/lsp/workspace/needs.ms"
 		or path == "tools/count-check-selftest/rejected.ms"
 	)
 }
@@ -86,7 +89,7 @@ fn text_of(path String) String {
 // command line stays short.
 fn batches(head, paths List[String]) List[List[String]] {
 	var found = List[List[String]]()
-	var at = 0
+	var at UInt = 0
 
 	while at < paths.length() {
 		var arguments = head.clone()
@@ -117,7 +120,7 @@ fn run_parallel(ms String, commands List[List[String]]) Int {
 	if jobs > 8 { jobs = 8 }
 	if jobs < 1 { jobs = 1 }
 
-	count := jobs
+	count := jobs.to_uint64() or 1
 
 	// A promise reads its captures until it is dropped, so the chunks outlive the loop
 	// that starts them.
@@ -233,12 +236,12 @@ fn calendar_error(version String) String {
 // The first `"version": "..."` value in a package.json text.
 fn manifest_version(manifest String) String {
 	marker := "\"version\": \""
-	at := manifest.index_of(marker) or (-1)
-	if at < 0 { return "" }
+	at := manifest.index_of(marker)
+	if at == null { return "" }
 
 	rest := manifest.slice(at + marker.length(), manifest.length())
-	close := rest.index_of("\"") or (-1)
-	if close < 0 { return "" }
+	close := rest.index_of("\"")
+	if close == null { return "" }
 
 	return rest.slice(0, close).clone()
 }
@@ -268,27 +271,28 @@ fn release_pins() List[String] {
 
 // ---- workflow triggers ----
 
-fn indent_of(line String) Int {
+fn indent_of(line String) UInt {
 	return line.length() - line.trim_start().length()
 }
 
 // The child lines of `key:` at `indent`, up to the next sibling; empty when the key is
 // absent.
-fn block(lines List[String], key String, indent Int) List[String]? {
+fn block(lines List[String], key String, indent UInt) List[String]? {
 	head := f"{" ".repeat(indent)}{key}:"
-	var start = -1
-	var at = 0
+	var found UInt? = null
+	var at UInt = 0
 
 	for line in lines {
 		if line.trim_end() == head or line.starts_with(f"{head} ") {
-			start = at
+			found = at
 			break
 		}
 
 		at += 1
 	}
 
-	if start < 0 { return null }
+	start := found
+	if start == null { return null }
 
 	var kept = List[String]()
 
@@ -369,7 +373,7 @@ fn strip_inline_code(line String) String {
 	chars := line.chars()
 	var out = ""
 	var open_ticks = 0
-	var i = 0
+	var i UInt = 0
 	n := chars.length()
 
 	while i < n {
@@ -401,7 +405,7 @@ fn strip_inline_code(line String) String {
 // dropped.
 fn line_targets(clean String) List[String] {
 	var targets = List[String]()
-	var at = 0
+	var at UInt = 0
 
 	while at < clean.length() {
 		rest := clean.slice(at, clean.length())

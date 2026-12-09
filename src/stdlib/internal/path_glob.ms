@@ -13,7 +13,7 @@ import (
 	GlobSeq, decode_chars, parse_sequence from "@std/internal/path_glob_syntax.ms",
 )
 
-MAX_PATTERN_BYTES := 4096
+MAX_PATTERN_BYTES UInt := 4096
 
 type GlobSegment {
 	double_star, leading_dot Bool
@@ -49,7 +49,7 @@ fn parse_segment(text Bytes) GlobSegment! {
 
 fn parse_alternative(text Bytes) GlobAlternative! {
 	var segments = List[GlobSegment]()
-	var start = 0
+	var start UInt = 0
 	len := text.length()
 
 	for i in 0..(len + 1) {
@@ -82,15 +82,15 @@ export fn compile_glob_raw(windows Bool, pattern String) CompiledGlob! {
 
 type PathParts {
 	chars List[Int]
-	starts List[Int]
-	ends List[Int]
+	starts List[UInt]
+	ends List[UInt]
 }
 
 fn split_parts(text Bytes) PathParts {
 	chars := decode_chars(text)
-	var starts = List[Int]()
-	var ends = List[Int]()
-	var start = 0
+	var starts = List[UInt]()
+	var ends = List[UInt]()
+	var start UInt = 0
 
 	for i in 0..chars.length() {
 		if chars[i] == 47 {
@@ -105,7 +105,7 @@ fn split_parts(text Bytes) PathParts {
 	return PathParts(chars: chars, starts: starts, ends: ends)
 }
 
-fn part_is_dotted(parts PathParts, j Int) Bool {
+fn part_is_dotted(parts PathParts, j UInt) Bool {
 	start := parts.starts[j - 1]
 	return start < parts.ends[j - 1] and parts.chars[start] == 46
 }
@@ -121,7 +121,7 @@ fn step_double_star(parts PathParts, previous Positions, var next Positions) Voi
 }
 
 fn segment_matches(
-	parts PathParts, segment GlobSegment, previous Positions, j Int
+	parts PathParts, segment GlobSegment, previous Positions, j UInt
 ) Bool {
 	if not previous.has(j - 1) { return false }
 	if part_is_dotted(parts, j) and not segment.leading_dot { return false }

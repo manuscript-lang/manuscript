@@ -49,7 +49,9 @@ fn main() Int {
 	var parts = List[String]()
 	parts.append(f"{here(() => ok(plain(200000)))}")
 	parts.append(f"{here(() => ok(even(200000)))}")
-	parts.append(f"{here(() => ok(label(200000, "x").length() + 199999))}")
+	parts.append(
+		f"{here(() => ok((label(200000, "x").length() + 199999).to_int() or 0))}"
+	)
 	parts.append(f"{here(() => ok(odd(200001) - 1))}")
 	parts.append(f"{here(() => ok(settle(200000)))}")
 	print(parts.join(" "))

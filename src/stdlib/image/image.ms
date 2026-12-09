@@ -1,13 +1,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 	decode_bmp, encode_bmp from "@std/image/bmp.ms",
-	Raster,
-	byte,
-	max_of,
-	min_of,
-	pixel_count,
-	unsupported,
-	zeroed from "@std/image/codec.ms",
+	Raster, byte, byte_up, pixel_count, unsupported, zeroed from "@std/image/codec.ms",
 	decode_jpeg from "@std/image/jpeg.ms",
 	JpegSettings, jpeg_encode from "@std/image/jpeg_encode.ms",
 	decode_png, encode_png from "@std/image/png.ms",
@@ -51,7 +45,7 @@ export enum ColorMode {
 }
 
 // Returns the number of byte channels per pixel in this color mode.
-fn ColorMode.channels() Int {
+fn ColorMode.channels() UInt {
 	match self {
 		Gray => return 1
 		GrayAlpha => return 2
@@ -73,9 +67,9 @@ export enum ImageFormat {
 // `img := new_image(2, 2, ColorMode.Rgb).get(); img.pixel(0, 0)` is opaque black.
 export type Image {
 	// Columns, at least 1.
-	width Int
+	width UInt
 	// Rows, at least 1.
-	height Int
+	height UInt
 	// The channel layout of `pixels`.
 	mode ColorMode
 	// `width * height * channels` bytes, row-major.
@@ -83,14 +77,14 @@ export type Image {
 }
 
 // Returns the number of byte channels per pixel.
-fn Image.channel_count() Int {
+fn Image.channel_count() UInt {
 	return self.mode.channels()
 }
 
 // Returns the pixel at `(x, y)` as RGBA, or null outside the image. Gray modes repeat
 // the luminance in red, green and blue, and modes without alpha report 255.
-fn Image.pixel(x, y Int) Rgba? {
-	if x < 0 or y < 0 or x >= self.width or y >= self.height { return null }
+fn Image.pixel(x, y UInt) Rgba? {
+	if x >= self.width or y >= self.height { return null }
 
 	n := self.mode.channels()
 	at := (y * self.width + x) * n
@@ -110,8 +104,10 @@ fn Image.pixel(x, y Int) Rgba? {
 
 // Writes `color` at `(x, y)`, converting to the image's mode (gray modes store Rec. 601
 // luma of the color). Returns false, and changes nothing, outside the image.
-fn var Image.set_pixel(x, y Int, color Rgba) Bool {
-	if x < 0 or y < 0 or x >= self.width or y >= self.height { return false }
+fn var Image.set_pixel(x, y UInt, color Rgba) Bool {
+	if x >= self.width or y >= self.height {
+		return false
+	}
 
 	n := self.mode.channels()
 	at := (y * self.width + x) * n
@@ -141,11 +137,11 @@ fn var Image.set_pixel(x, y Int, color Rgba) Bool {
 	return true
 }
 
-// Returns a copy of the pixels inside `area`. An `area` that is empty, has a negative
-// corner or leaves the image returns ERANGE.
+// Returns a copy of the pixels inside `area`. An `area` that is empty or leaves
+// the image returns ERANGE.
 fn Image.crop(area Rect) Image! {
-	if area.width < 1 or area.height < 1 or area.x < 0 or area.y < 0 {
-		return error(Error("image: crop area is empty or negative", kind: "ERANGE"))
+	if area.width == 0 or area.height == 0 {
+		return error(Error("image: crop area is empty", kind: "ERANGE"))
 	}
 	if area.x > self.width - area.width or area.y > self.height - area.height {
 		return error(Error("image: crop area leaves the image", kind: "ERANGE"))
@@ -299,7 +295,7 @@ fn Image.convert(target ColorMode) Image {
 
 // Appends the pixel of the scaled image at (`x`, `y`) of `width` by `height` that is
 // nearest in this image.
-fn Image.resample_nearest(x, y, width, height Int, var out List[UInt8]) Void {
+fn Image.resample_nearest(x, y, width, height UInt, var out List[UInt8]) Void {
 	n := self.mode.channels()
 	sx := x * self.width / width
 	sy := y * self.height / height
@@ -310,29 +306,36 @@ fn Image.resample_nearest(x, y, width, height Int, var out List[UInt8]) Void {
 }
 
 // The channel `c` of the pixel at column `x`, row `y` of this image.
-fn Image.channel_at(x, y, c Int) Int {
-	return self.pixels[(y * self.width + x) * self.mode.channels() + c].to_int()
+fn Image.channel_at(x, y, c UInt) UInt {
+	return self.pixels[(y * self.width + x) * self.mode.channels() + c].to_uint64()
 }
 
 // Appends the pixel of the scaled image at (`x`, `y`) of `width` by `height`, blended
 // from the four nearest source pixels.
-fn Image.resample_bilinear(x, y, width, height Int, var out List[UInt8]) Void {
+fn Image.resample_bilinear(x, y, width, height UInt, var out List[UInt8]) Void {
 	// Sample centers, in 1/256ths, clamped to the source.
-	fx := max_of(0, ((2 * x + 1) * self.width * 128) / width - 128)
-	fy := max_of(0, ((2 * y + 1) * self.height * 128) / height - 128)
-	x0 := min_of(fx / 256, self.width - 1)
-	y0 := min_of(fy / 256, self.height - 1)
-	x1 := min_of(x0 + 1, self.width - 1)
-	y1 := min_of(y0 + 1, self.height - 1)
-	wx := if x0 == x1 { 0 } else { fx % 256 }
-	wy := if y0 == y1 { 0 } else { fy % 256 }
+	center_x := ((2 * x + 1) * self.width * 128) / width
+	center_y := ((2 * y + 1) * self.height * 128) / height
+	var fx UInt = 0
+	var fy UInt = 0
+	if center_x > 128 { fx = center_x - 128 }
+	if center_y > 128 { fy = center_y - 128 }
+
+	x0 := (fx / 256).min(self.width - 1)
+	y0 := (fy / 256).min(self.height - 1)
+	x1 := (x0 + 1).min(self.width - 1)
+	y1 := (y0 + 1).min(self.height - 1)
+	var wx UInt = 0
+	var wy UInt = 0
+	if x0 != x1 { wx = fx % 256 }
+	if y0 != y1 { wy = fy % 256 }
 
 	for c in 0..self.mode.channels() {
 		top := self.channel_at(x0, y0, c) * (256 - wx) + self.channel_at(x1, y0, c) * wx
 		bottom := (
 			self.channel_at(x0, y1, c) * (256 - wx) + self.channel_at(x1, y1, c) * wx
 		)
-		out.append(byte((top * (256 - wy) + bottom * wy + 32768) / 65536))
+		out.append(byte_up((top * (256 - wy) + bottom * wy + 32768) / 65536))
 	}
 }
 
@@ -340,9 +343,9 @@ fn Image.resample_bilinear(x, y, width, height Int, var out List[UInt8]) Void {
 // size returns EINVAL, as `new_image` does, and a pixel count past `max_pixels` or the
 // 2^30 hard ceiling returns EOVERFLOW.
 fn Image.resize(
-	width, height Int, method Resampling = Resampling.Bilinear, max_pixels Int? = null
+	width, height UInt, method Resampling = Resampling.Bilinear, max_pixels UInt? = null
 ) Image! {
-	if width < 1 or height < 1 {
+	if width == 0 or height == 0 {
 		return error(Error("image: dimensions must be positive", kind: "EINVAL"))
 	}
 
@@ -399,7 +402,7 @@ fn Image.encode_jpeg(options JpegOptions = JpegOptions()) Bytes! {
 
 // Reports whether `image` has consistent dimensions for a rotation. Public fields allow
 // malformed images, so the check divides instead of multiplying unchecked sizes.
-fn rotation_shape(image Image, channels Int) Bool {
+fn rotation_shape(image Image, channels UInt) Bool {
 	if image.width < 1 or image.height < 1 { return false }
 	if image.pixels.length() % channels != 0 { return false }
 
@@ -429,25 +432,25 @@ export enum Chroma {
 export type JpegOptions {
 	// 1 (smallest file) to 100 (best quality); outside that range `Image.encode_jpeg`
 	// returns EINVAL.
-	quality Int = 85
+	quality UInt = 85
 	// Chroma resolution for color images; gray images ignore it.
 	chroma Chroma = Chroma.Quarter
 	// MCUs (minimum coded units, the blocks the encoder processes together) between
 	// restart markers, 0 through 65535, or 0 for none. Markers let readers recover from
 	// damage.
-	restart_interval Int = 0
+	restart_interval UInt = 0
 }
 
 // A rectangle in pixels: top-left corner and size.
 export type Rect {
 	// Column of the left edge, counted from 0.
-	x Int
+	x UInt
 	// Row of the top edge, counted from 0.
-	y Int
+	y UInt
 	// Columns covered; at least 1.
-	width Int
+	width UInt
 	// Rows covered; at least 1.
-	height Int
+	height UInt
 }
 
 // How `resize` samples the source.
@@ -459,8 +462,10 @@ export enum Resampling {
 // Creates an opaque black image: alpha modes are fully opaque. A non-positive size
 // returns EINVAL, and a pixel count past `max_pixels` or the 2^30 hard ceiling returns
 // EOVERFLOW.
-export fn new_image(width, height Int, mode ColorMode, max_pixels Int? = null) Image! {
-	if width < 1 or height < 1 {
+export fn new_image(
+	width, height UInt, mode ColorMode, max_pixels UInt? = null
+) Image! {
+	if width == 0 or height == 0 {
 		return error(Error("image: dimensions must be positive", kind: "EINVAL"))
 	}
 
@@ -494,7 +499,7 @@ fn format_of_magic(a, b Int) ImageFormat? {
 	return null
 }
 
-fn color_mode(channels Int) ColorMode {
+fn color_mode(channels UInt) ColorMode {
 	if channels == 1 { return ColorMode.Gray }
 	if channels == 2 { return ColorMode.GrayAlpha }
 	if channels == 3 { return ColorMode.Rgb }
@@ -511,7 +516,7 @@ fn image_of(move raster Raster) Image {
 // Decodes any supported format, detected from the leading bytes with
 // `detect_image_format`; an unrecognized format returns ENOTSUP. `max_pixels` rejects
 // larger images with EOVERFLOW before any allocation.
-export fn decode_image(data Bytes, max_pixels Int? = null) Image! {
+export fn decode_image(data Bytes, max_pixels UInt? = null) Image! {
 	format := detect_image_format(data)
 	f := format
 

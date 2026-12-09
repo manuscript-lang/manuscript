@@ -11,7 +11,7 @@ import stdout from "@std/io/io.ms"
 
 type Big {
 	name String
-	items List[Int]
+	items List[UInt]
 }
 
 type Wrap {
@@ -19,33 +19,33 @@ type Wrap {
 	tag Int
 }
 
-fn items_of(hold b Big) &List[Int] {
+fn items_of(hold b Big) &List[UInt] {
 	return b.items
 }
 
-fn size(xs List[Int]) Int {
+fn size(xs List[UInt]) UInt {
 	ys := xs
 	return ys.length()
 }
 
-fn both(b Big) Int {
+fn both(b Big) UInt {
 	n := size(b.items)
 	return n + b.name.length()
 }
 
-fn branch(b Big, flag Bool) Int {
+fn branch(b Big, flag Bool) UInt {
 	if flag { return size(b.items) }
 	return b.name.length() + b.items.length()
 }
 
-fn reinit(b Big) Int {
+fn reinit(b Big) UInt {
 	var c = b.clone()
 	n := size(c.items)
 	c.items = [n, n]
 	return c.items.length()
 }
 
-fn nested(hold w Wrap) &List[Int] {
+fn nested(hold w Wrap) &List[UInt] {
 	return w.inner.items
 }
 

@@ -3,8 +3,8 @@
 // conform: origin=range pass: relational bounds proofs
 import stdout from "@std/io/io.ms"
 
-fn search(a List[Int], want Int) Int {
-	var lo = 0
+fn search(a List[Int], want Int) UInt? {
+	var lo UInt = 0
 	var hi = a.length()
 
 	while lo <= hi {
@@ -20,7 +20,7 @@ fn search(a List[Int], want Int) Int {
 		}
 	}
 
-	return -1
+	return null
 }
 
 fn main() Void {

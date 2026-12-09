@@ -6,7 +6,7 @@ type Box {
 	items List[Int]
 }
 
-export fn main() Int {
+export fn main() UInt {
 	var xs = [1, 2, 3, 4]
 	boxed := Box(xs.slice(0, 2).get_or([]))
 	return boxed.items.length()

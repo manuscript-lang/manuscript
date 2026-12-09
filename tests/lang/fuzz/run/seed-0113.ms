@@ -25,14 +25,13 @@ export fn main() Int {
 		say("Tab\there".replace("héllo", "emoji 😀"))
 	}
 
-	var l4 = l1.clone()
-	l4.append(50)
+	l4 := l1.concat([50])
 	say(f"l4 = {l4} len {l4.length()}")
 
 	i5 := (-9223372036854775808)
 	say(f"i5 = {i5}")
 
-	i6 := l1.length()
+	i6 := (l1.length().to_int() or 0)
 	say(f"i6 = {i6}")
 
 	s7 := "gamma"

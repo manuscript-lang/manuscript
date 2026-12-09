@@ -1,4 +1,4 @@
-// conform: tags=closures,control-flow,diagnostics,functions,fuzz,interpolation,lists,tier-stdlib,types
+// conform: tags=closures,control-flow,diagnostics,functions,fuzz,interpolation,lists,tier-core,types
 // conform: phase=check
 // conform: origin=ms-conform fuzz-gen --kind type seed 122
 // conform: deterministic=true
@@ -6,10 +6,10 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -39,8 +39,7 @@ export fn main() Int {
 	say(f"acc2 = {acc2}")
 	say(f"collatz(2483) = {collatz(2483)}")
 
-	var l3 = l1.clone()
-	l3.append(47)
+	l3 := l1.concat([47])
 	say(f"l3 = {l3} len {l3.length()}")
 	say(
 		f"{((0 / (-39)) - (-394672826604))} {((-(-50)) - ((-36) % (-654058)))} {(((0 / (-39)) - (-394672826604)) < ((-(-50)) - ((-36) % (-654058))))} sum {((0 / (-39)) - (-394672826604)) + ((-(-50)) - ((-36) % (-654058)))}"
@@ -52,4 +51,4 @@ export fn main() Int {
 	)
 	return 0
 }
-// expect-error: MS3001 49:16 expected Int, found String (in entry 2 of the literal, whose entries share one type)
+// expect-error: MS3001 48:16 expected Int, found String (in entry 2 of the literal, whose entries share one type)

@@ -69,7 +69,7 @@ export type RunOptions {
 	input Bytes = "".to_bytes()
 	// Largest total output of both streams in bytes; null sets no cap. More returns
 	// EOVERFLOW.
-	max_output_bytes Int?
+	max_output_bytes UInt?
 	// How long the child may run; null waits without limit. Expiry returns ETIMEDOUT.
 	timeout Duration?
 	// The child's working directory; null inherits the caller's.

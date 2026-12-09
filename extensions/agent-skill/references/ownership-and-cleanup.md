@@ -81,7 +81,7 @@ A record with a `&` field is a *look*: it stores a pointer to a value that somet
 ```manuscript
 type Walk {
     items &List[String]
-    at Int
+    at UInt
 }
 
 fn var Walk.next() &String? {

@@ -256,11 +256,11 @@ fn var CircuitBreaker.call[T, E](operation fn() T!E) T!CircuitError[E] {
 // ```
 export fn map_concurrent[T, U](
 	items List[T],
-	limit Int,
+	limit UInt,
 	move work fn(T) U,
 	site String = caller_frame()
 ) List[U]! {
-	if limit < 1 {
+	if limit == 0 {
 		return error(Error(
 			f"map_concurrent: limit must be at least 1, found {limit}", kind: "EINVAL"
 		))

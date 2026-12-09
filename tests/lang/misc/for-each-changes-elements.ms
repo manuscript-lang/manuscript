@@ -50,7 +50,7 @@ test "a named function with a var parameter" {
 
 test "Map.for_each changes values in place" {
 	var m Map[String, Int] = {"a": 1, "b": 2}
-	m.for_each((k, var v) => v += k.length() * 10)
+	m.for_each((k, var v) => v += (k.length() * 10).to_int() or 0)
 	expect_equal(m["a"], 11)?
 	expect_equal(m["b"], 12)?
 }

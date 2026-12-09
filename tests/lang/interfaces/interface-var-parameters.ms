@@ -30,7 +30,7 @@ type Reader {
 }
 
 fn var Reader.step(value Int, var out Acc) Void! {
-	self.seen += out.items.length() + value
+	self.seen += (out.items.length().to_int() or 0) + value
 }
 
 type Holder {

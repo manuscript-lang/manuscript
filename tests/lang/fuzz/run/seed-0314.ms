@@ -48,7 +48,7 @@ export fn main() Int {
 	l9 := l4.reversed()
 	say(f"l9 = {l9} len {l9.length()}")
 
-	i10 := l4.length()
+	i10 := (l4.length().to_int() or 0)
 	say(f"i10 = {i10}")
 
 	b11 := (s3 != "line\nbreak".lower())

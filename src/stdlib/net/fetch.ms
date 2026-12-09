@@ -71,14 +71,14 @@ export type FetchOptions {
 	timeout Duration? = seconds(30)
 	// Largest accepted response body in bytes; null sets no cap. Larger bodies return
 	// `EOVERFLOW`.
-	max_response_bytes Int? = 16777216
+	max_response_bytes UInt? = 16777216
 }
 
 // Settings fixed when a `Fetcher` is created.
 export type FetcherOptions {
 	// Most redirects followed per request; 0 returns the redirect itself and null sets
 	// no cap.
-	max_redirects Int? = 20
+	max_redirects UInt? = 20
 	// Decode gzip responses, bounded by `max_response_bytes`.
 	decompress Bool = true
 	// Keep an in-memory cookie jar for the fetcher's lifetime.
@@ -201,7 +201,7 @@ type Outgoing {
 	body Bytes
 }
 
-fn limit_exceeded(total Int, limit Int?) Bool {
+fn limit_exceeded(total UInt, limit UInt?) Bool {
 	max := limit
 	if max != null { return total > max }
 

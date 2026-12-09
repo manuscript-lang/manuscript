@@ -32,7 +32,7 @@ fn resolve_hashes(oracle, script String) String {
 	}
 
 	var resolved = script.clone()
-	var n = 1
+	var n UInt = 1
 
 	while n <= shorts.length() {
 		resolved = resolved.replace(f"\{c{n}\}", shorts[n - 1].clone())
@@ -48,7 +48,7 @@ fn add(var cs Cases, name, script String) Void {
 
 fn strip_nl(text String) String {
 	var chars = text.chars().clone()
-	var start = 0
+	var start UInt = 0
 	var end = chars.length()
 	while start < end and chars[start] == "\n" {
 		start += 1

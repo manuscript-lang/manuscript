@@ -156,12 +156,17 @@ fn Gen.names(kind Int) List[String] {
 	return self.optionals.clone()
 }
 
+// A random index into `count` entries.
+fn var Gen.index(count UInt) UInt {
+	return self.rng.int(0, count.to_int() or 0).to_uint64() or 0
+}
+
 // A random name of a kind, or "" when there is none. A moved name is skipped.
 fn var Gen.any(kind Int) String {
 	live := self.names(kind).filter(n => not self.dead.contains(n)).map(n => n.clone())
 	if live.is_empty() { return "" }
 
-	return live[self.rng.int(0, live.length())].clone()
+	return live[self.index(live.length())].clone()
 }
 
 // A string to move: an owned name that dies here, else a copy of a borrowed one.
@@ -177,7 +182,7 @@ fn var Gen.moved() String {
 		return f"{borrowed}.clone()"
 	}
 
-	name := owned[self.rng.int(0, owned.length())].clone()
+	name := owned[self.index(owned.length())].clone()
 	self.dead.append(name.clone())
 	return name
 }
@@ -409,7 +414,7 @@ fn var Gen.capture(pick Int, n Names) Bool {
 	}
 
 	if pick < 37 {
-		body := TEMPORARIES[self.rng.int(0, TEMPORARIES.length())].replace(
+		body := TEMPORARIES[self.index(TEMPORARIES.length())].replace(
 			"K", f"{self.serial + 1}"
 		)
 		self.serial += 1

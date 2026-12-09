@@ -33,10 +33,10 @@ fn lcs(a, b String) Int {
 
 fn edit(a, b String) Int {
 	ys := b.chars()
-	var prev = List[Int]()
+	var prev = List[UInt]()
 	for j in 0..ys.length() + 1 { prev.append(j) }
 
-	var i = 0
+	var i UInt = 0
 
 	for x in a.chars() {
 		i += 1
@@ -44,22 +44,26 @@ fn edit(a, b String) Int {
 		var cur = [i]
 
 		for j in 1..ys.length() + 1 {
-			sub := prev[j - 1] + (if x != ys[j - 1] { 1 } else { 0 })
-			best := if prev[j] + 1 < cur[j - 1] + 1 { prev[j] + 1 } else { cur[j - 1] + 1 }
+			var sub = prev[j - 1]
+			if x != ys[j - 1] { sub += 1 }
+
+			var best = cur[j - 1] + 1
+			if prev[j] + 1 < best { best = prev[j] + 1 }
 			cur.append(if sub < best { sub } else { best })
 		}
 
 		prev = cur
 	}
 
-	return prev[prev.length() - 1]
+	return prev[prev.length() - 1].to_int() or 0
 }
 
 type Thing {
-	weight, value Int
+	weight UInt
+	value Int
 }
 
-fn knap(cap Int, items List[Thing]) Int {
+fn knap(cap UInt, items List[Thing]) Int {
 	var best = List[Int]()
 	for _c in 0..cap + 1 { best.append(0) }
 
@@ -76,7 +80,7 @@ fn knap(cap Int, items List[Thing]) Int {
 	return best[cap]
 }
 
-fn coins(amount Int, cs List[Int]) String {
+fn coins(amount UInt, cs List[UInt]) String {
 	inf := 1000000000
 	var best = [0]
 	for _a in 0..amount { best.append(inf) }
@@ -112,10 +116,14 @@ fn solve_line(line String) String {
 				return bad
 			}
 
-			items.append(Thing(p[0].parse_int() or 0, p[1].parse_int() or 0))
+			items.append(
+				Thing(
+					(p[0].parse_int() or 0).to_uint64() or 0, p[1].parse_int() or 0
+				)
+			)
 		}
 
-		return f"{knap(t[1].parse_int() or 0, items)}"
+		return f"{knap((t[1].parse_int() or 0).to_uint64() or 0, items)}"
 	}
 
 	if cmd == "coins" {
@@ -124,10 +132,12 @@ fn solve_line(line String) String {
 		rest := t.slice(1, t.length()).clone().get_or([])
 		if not rest.all(x => full_match(NUM, x)) { return bad }
 
-		cs := t.slice(2, t.length()).clone().get_or([]).map(x => x.parse_int() or 0)
+		cs := t.slice(2, t.length()).clone().get_or([]).map(
+			x => ((x.parse_int() or 0).to_uint64() or 0)
+		)
 		if (cs.min() or 0) < 1 { return bad }
 
-		return coins(t[1].parse_int() or 0, cs)
+		return coins((t[1].parse_int() or 0).to_uint64() or 0, cs)
 	}
 
 	return bad

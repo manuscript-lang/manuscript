@@ -16,7 +16,7 @@ export fn parse_dotenv(text String) Map[String, String]! {
 	// Split on LF alone: a CR before it stays until the parser knows it is outside a
 	// quoted value.
 	lines := (text.cut_prefix("\u{feff}") or text.clone()).split("\n")
-	var index = 0
+	var index UInt = 0
 
 	while index < lines.length() {
 		number := index + 1
@@ -67,7 +67,7 @@ export fn parse_ini(text String) Map[String, Map[String, String]]! {
 	sections.add("", Map[String, String]())
 
 	var current = ""
-	var number = 0
+	var number UInt = 0
 
 	for raw in (text.cut_prefix("\u{feff}") or text.clone()).lines() {
 		number += 1
@@ -96,7 +96,7 @@ export fn parse_ini(text String) Map[String, Map[String, String]]! {
 // `#` characters belong to the value.
 fn bare_value(value String) String {
 	var previous = " "
-	var at = 0
+	var at UInt = 0
 
 	for c in value.chars() {
 		if c == "#" and (previous == " " or previous == "\t") {
@@ -143,12 +143,14 @@ fn quote_for(lead Int) String? {
 // A quoted value and the index of the line after its closing quote.
 type Quoted {
 	value String
-	next Int
+	next UInt
 }
 
 // Reads a quoted value that opens on `number` and may span lines. Only the newest line
 // is searched for the closing quote, so a long value stays linear.
-fn read_quoted(lines List[String], start Int, value, quote String, number Int) Quoted! {
+fn read_quoted(
+	lines List[String], start UInt, value, quote String, number UInt
+) Quoted! {
 	var index = start
 	var parts = [value.view(1, value.length()).clone()]
 	var closing = parts[0].index_of(quote)
@@ -174,7 +176,7 @@ fn read_quoted(lines List[String], start Int, value, quote String, number Int) Q
 	return ok(Quoted(value: body.view(0, end).clone(), next: index))
 }
 
-fn section_name(entry String, number Int) String! {
+fn section_name(entry String, number UInt) String! {
 	if not entry.ends_with("]") {
 		return error(config_error(number, "unterminated section header"))
 	}
@@ -185,7 +187,7 @@ type IniPair {
 	key, value String
 }
 
-fn ini_pair(entry String, number Int) IniPair! {
+fn ini_pair(entry String, number UInt) IniPair! {
 	split := first_assignment(entry)
 	if split == null { return error(config_error(number, "expected key = value")) }
 
@@ -197,7 +199,7 @@ fn ini_pair(entry String, number Int) IniPair! {
 	))
 }
 
-fn first_assignment(entry String) Int? {
+fn first_assignment(entry String) UInt? {
 	eq := entry.index_of("=")
 	colon := entry.index_of(":")
 	if eq == null { return colon }
@@ -253,7 +255,7 @@ fn before_comment_quote(trimmed, quote String) String? {
 
 // Builds the error for a malformed line: `config: line <n>: <reason>`, with the line in
 // `details`.
-fn config_error(line Int, reason String) Error {
+fn config_error(line UInt, reason String) Error {
 	return Error(
 		f"config: line {line}: {reason}", kind: "EBADMSG", details: {"line": f"{line}"}
 	)

@@ -1,4 +1,4 @@
-// conform: tags=control-flow,faults,functions,fuzz,interpolation,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=control-flow,faults,functions,fuzz,interpolation,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 335
 // conform: deterministic=true
@@ -9,7 +9,7 @@ fn say(text String) Void {
 	void stdout().write(f"{text}\n")
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -42,7 +42,10 @@ export fn main() Int {
 	i7 := (-39)
 	say(f"i7 = {i7}")
 
-	i9 := ((-15) + (s4.scalar_length() + s4.scalar_length()))
+	i9 := (
+		(-15)
+		+ ((s4.scalar_length().to_int() or 0) + (s4.scalar_length().to_int() or 0))
+	)
 	say(f"i9 = {i9}")
 
 	f10 := 374.332
@@ -79,4 +82,4 @@ export fn main() Int {
 // expect-stdout: f11 = -4.679150000054351e-12
 // expect-stdout: i12 = 0
 // expect-stderr: Int overflow; the result does not fit in signed 64 bits, so bound the operands or use BigInt
-// expect-stderr:   at seed-0335.ms:64 in main
+// expect-stderr:   at seed-0335.ms:67 in main

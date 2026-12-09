@@ -1,4 +1,4 @@
-// conform: tags=closures,control-flow,faults,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=closures,control-flow,faults,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 398
 // conform: deterministic=true
@@ -28,7 +28,7 @@ export fn main() Int {
 	l5 := l4.filter(x => x > 2)
 	say(f"l5 = {l5} len {l5.length()}")
 
-	i6 := (-(i2 * l5.length()))
+	i6 := (-(i2 * (l5.length().to_int() or 0)))
 	say(f"i6 = {i6}")
 
 	l7 := l4.concat(l5)
@@ -37,11 +37,10 @@ export fn main() Int {
 	i8 := i6
 	say(f"i8 = {i8}")
 
-	var l9 = l5.clone()
-	l9.append(22)
+	l9 := l5.concat([22])
 	say(f"l9 = {l9} len {l9.length()}")
 
-	i10 := (l5.length() * 38)
+	i10 := ((l5.length().to_int() or 0) * 38)
 	say(f"i10 = {i10}")
 
 	b11 := "".reverse().is_empty()
@@ -99,4 +98,4 @@ export fn main() Int {
 // expect-stdout: s17 = [273250:日本語]
 // expect-stdout: l18 = [] len 0
 // expect-stderr: division by zero; right must be nonzero, found 0
-// expect-stderr:   at seed-0398.ms:78 in main
+// expect-stderr:   at seed-0398.ms:77 in main

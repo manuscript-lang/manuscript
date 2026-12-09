@@ -29,8 +29,7 @@ export fn main() Int {
 	l4 := l1.drop(1)
 	say(f"l4 = {l4} len {l4.length()}")
 
-	var l5 = l4.clone()
-	l5.append(83)
+	l5 := l4.concat([83])
 	say(f"l5 = {l5} len {l5.length()}")
 
 	i6 := ((-(i3 + 34)) * i3)
@@ -88,4 +87,4 @@ export fn main() Int {
 // expect-stdout: line
 // expect-stdout: break
 // expect-stderr: index 4 out of range for length 2; use get_or(index, default) to avoid the fault
-// expect-stderr:   at seed-0162.ms:70 in main
+// expect-stderr:   at seed-0162.ms:69 in main

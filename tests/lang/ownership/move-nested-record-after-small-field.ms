@@ -20,6 +20,7 @@ type Frame {
 fn rebuild(move tables Tables) Tables {
 	var frame = Frame([1], 0, tables: tables)
 	frame.tables.ids.append(7)
+
 	taken := frame.tables
 	frame.tables = Tables()
 	return taken
@@ -27,8 +28,9 @@ fn rebuild(move tables Tables) Tables {
 
 test "a nested record bound out of a record, then replaced, stays whole" {
 	var tables = Tables()
+	rounds UInt := 50
 
-	for round in 0..50 {
+	for round in 0..rounds {
 		tables = rebuild(tables)
 		expect_equal(tables.ids.length(), round + 1)?
 	}

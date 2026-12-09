@@ -9,7 +9,7 @@ import (
 	crypto_failed,
 	crypto_invalid_input,
 	free_opt,
-	to_cint,
+	to_cint_count,
 	to_csize from "@std/internal/crypto.ms",
 )
 
@@ -81,10 +81,10 @@ extern fn EVP_CIPHER_CTX_ctrl(ctx Ptr[EvpCipherCtx], cmd, p1 CInt, p2 Ptr[Void]?
 
 extern fn EVP_CIPHER_CTX_set_padding(ctx Ptr[EvpCipherCtx], pad CInt) CInt
 
-EVP_CTRL_AEAD_GET_TAG := 16
-EVP_CTRL_AEAD_SET_TAG := 17
-AES_CHUNK_MAX := 1048576
-GCM_TAG := 16
+EVP_CTRL_AEAD_GET_TAG UInt := 16
+EVP_CTRL_AEAD_SET_TAG UInt := 17
+AES_CHUNK_MAX UInt := 1048576
+GCM_TAG UInt := 16
 
 export fn crypto_seal(key, nonce, data, aad Bytes) Bytes! {
 	data_len := data.length()
@@ -206,7 +206,7 @@ type AesRun {
 	cipher Ptr[EvpCipher]
 	ctx Ptr[EvpCipherCtx]
 	buf Ptr[Void]
-	cap Int
+	cap UInt
 }
 
 fn aes_key_ok(key Bytes) Bool {
@@ -214,21 +214,21 @@ fn aes_key_ok(key Bytes) Bool {
 	return klen == 16 or klen == 24 or klen == 32
 }
 
-fn aes_gcm_cipher(key_len Int) Ptr[EvpCipher]? {
+fn aes_gcm_cipher(key_len UInt) Ptr[EvpCipher]? {
 	if key_len == 16 { return EVP_aes_128_gcm() }
 	if key_len == 24 { return EVP_aes_192_gcm() }
 
 	return EVP_aes_256_gcm()
 }
 
-fn aes_ctr_cipher(key_len Int) Ptr[EvpCipher]? {
+fn aes_ctr_cipher(key_len UInt) Ptr[EvpCipher]? {
 	if key_len == 16 { return EVP_aes_128_ctr() }
 	if key_len == 24 { return EVP_aes_192_ctr() }
 
 	return EVP_aes_256_ctr()
 }
 
-fn aes_cbc_cipher(key_len Int) Ptr[EvpCipher]? {
+fn aes_cbc_cipher(key_len UInt) Ptr[EvpCipher]? {
 	if key_len == 16 { return EVP_aes_128_cbc() }
 	if key_len == 24 { return EVP_aes_192_cbc() }
 
@@ -237,7 +237,7 @@ fn aes_cbc_cipher(key_len Int) Ptr[EvpCipher]? {
 
 // A context and a `cap`-byte buffer for `cipher`, or null (with nothing left allocated)
 // when any is missing.
-fn aes_run_new(cipher Ptr[EvpCipher]?, cap Int) AesRun? {
+fn aes_run_new(cipher Ptr[EvpCipher]?, cap UInt) AesRun? {
 	ctx := EVP_CIPHER_CTX_new()
 	buf := malloc(to_csize(cap))
 
@@ -277,24 +277,24 @@ fn cipher_init(run AesRun, key, iv Bytes, dec Bool) Bool {
 }
 
 // One update over `input` into `buf`: the bytes produced, or null on failure.
-fn cipher_update(ctx Ptr[EvpCipherCtx], buf Ptr[Void]?, input Bytes, dec Bool) Int? {
+fn cipher_update(ctx Ptr[EvpCipherCtx], buf Ptr[Void]?, input Bytes, dec Bool) UInt? {
 	var n CInt = 0
 	ret := if dec {
 		EVP_DecryptUpdate(
-			ctx, buf, pointer_to(n), bytes_ptr(input), to_cint(input.length())
+			ctx, buf, pointer_to(n), bytes_ptr(input), to_cint_count(input.length())
 		)
 	} else {
 		EVP_EncryptUpdate(
-			ctx, buf, pointer_to(n), bytes_ptr(input), to_cint(input.length())
+			ctx, buf, pointer_to(n), bytes_ptr(input), to_cint_count(input.length())
 		)
 	}
 	if ret == 0 { return null }
 
-	return n.to_int()
+	return n.to_int().to_uint64() or 0
 }
 
 // The last block into `buf`: the bytes produced, or null on failure.
-fn cipher_final(run AesRun, dec Bool) Int? {
+fn cipher_final(run AesRun, dec Bool) UInt? {
 	var n CInt = 0
 	ret := if dec {
 		EVP_DecryptFinal_ex(run.ctx, run.buf, pointer_to(n))
@@ -303,13 +303,13 @@ fn cipher_final(run AesRun, dec Bool) Int? {
 	}
 	if ret == 0 { return null }
 
-	return n.to_int()
+	return n.to_int().to_uint64() or 0
 }
 
 // Runs `data` through the context in AES_CHUNK_MAX pieces and appends the output to
 // `out`; false on failure.
 fn cipher_stream(run AesRun, data Bytes, dec Bool, var out BytesBuilder) Bool {
-	var at = 0
+	var at UInt = 0
 
 	while at < data.length() {
 		rem := data.length() - at
@@ -375,7 +375,7 @@ fn gcm_seal_tag(run AesRun, tail Ptr[Void]) Bool {
 
 	return (
 		EVP_CIPHER_CTX_ctrl(
-			run.ctx, to_cint(EVP_CTRL_AEAD_GET_TAG), to_cint(GCM_TAG), tail
+			run.ctx, to_cint_count(EVP_CTRL_AEAD_GET_TAG), to_cint_count(GCM_TAG), tail
 		) != 0
 	)
 }
@@ -394,7 +394,7 @@ fn gcm_open(run AesRun, key, nonce, aad, cipher_text Bytes) Bool {
 fn gcm_open_tag(run AesRun, tag Ptr[Void]) Bool {
 	if (
 		EVP_CIPHER_CTX_ctrl(
-			run.ctx, to_cint(EVP_CTRL_AEAD_SET_TAG), to_cint(GCM_TAG), tag
+			run.ctx, to_cint_count(EVP_CTRL_AEAD_SET_TAG), to_cint_count(GCM_TAG), tag
 		) == 0
 	) {
 		return false
@@ -406,16 +406,16 @@ fn gcm_open_tag(run AesRun, tag Ptr[Void]) Bool {
 
 // The plaintext of a CBC decryption without its PKCS#7 padding, or an error when the
 // padding is not valid
-fn pkcs7_unpad(plain Bytes, data_len Int) Bytes! {
+fn pkcs7_unpad(plain Bytes, data_len UInt) Bytes! {
 	if plain.length() != data_len { return error(crypto_auth_failed()) }
 
-	pad := plain.get(data_len - 1).to_int()
+	pad := plain.get(data_len - 1).to_uint64()
 	if pad == 0 or pad > 16 or pad > data_len { return error(crypto_auth_failed()) }
 
-	var i = 0
+	var i UInt = 0
 
 	while i < pad {
-		if plain.get(data_len - 1 - i).to_int() != pad {
+		if plain.get(data_len - 1 - i).to_uint64() != pad {
 			return error(crypto_auth_failed())
 		}
 

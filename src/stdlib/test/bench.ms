@@ -14,6 +14,7 @@ import (
 	fail from "@std/test/test.ms",
 	monotonic from "@std/time.ms",
 
+	signed from "@std/internal/count.ms",
 	msstd_bench_sink from "@std/internal/test.ms",
 )
 
@@ -38,7 +39,7 @@ type Settings {
 	// count until a sample takes this long.
 	target_nanoseconds Int
 	// Timed samples to take.
-	samples Int
+	samples UInt
 	// Fixed iterations per sample; 0 calibrates from the target duration.
 	iterations Int
 }
@@ -125,7 +126,7 @@ fn measure[F](operations Int, work fn(var F) Void!, var state F) Void! {
 	}
 
 	cpu_ns := cpu_per_operation(
-		cpu_before, cpu_usage()?, count * config.samples * operations
+		cpu_before, cpu_usage()?, count * signed(config.samples) * operations
 	)
 	stats := stat_fields(times)
 
@@ -169,7 +170,7 @@ fn settings() Settings {
 
 	text := environment.get("MS_BENCH_SAMPLES")
 	if text != null {
-		found.samples = max(text.parse_int() or 10, 1)
+		found.samples = max((text.parse_int() or 10).to_uint64() or 10, 1)
 	}
 
 	text := environment.get("MS_BENCH_ITERATIONS")

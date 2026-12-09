@@ -8,6 +8,7 @@
 #include "base/path.h"
 #include "compiler/project/project.h"
 #include "base/duration.h"
+#include "base/float_parse.h"
 #include "cli/invocation_rules.h"
 
 enum { STATUS_FAILED = 1, STATUS_USAGE = 2 };
@@ -19,6 +20,7 @@ typedef struct Parser {
   const MsSpan *args;
   size_t count;
   size_t at;
+  uint8_t runner; /* FOR_TEST, FOR_BENCH, or 0 for a command that takes no selection options */
   MsRawOptions raw;
 } Parser;
 
@@ -29,19 +31,63 @@ int ms_usage_error(MsArena *arena, MsSpan message) {
   return STATUS_USAGE;
 }
 
-static const char *const VALUE_OPTIONS[] = {
-    "-o",        "--output",    "--build-type", "--timeout",  "--filter",  "--test",  "--bench",
-    "--match",   "--exclude",   "--repeat",  "--shuffle",    "--runs",     "--seed",    "--fuzz",  "--time",
-    "--samples", "--iterations", "--baseline", "--fail-over", "--link"};
+typedef enum Kind { K_FLAG, K_TEXT, K_NAME, K_COUNT, K_POSITIVE, K_SEED, K_DURATION, K_PERCENT } Kind;
+enum { FOR_TEST = 1, FOR_BENCH = 2, FOR_BOTH = 3, NANOS_PER_MS = 1000000 };
+
+/* One selection option of `ms test` and `ms bench`: where its value goes in MsTestOptions and what it must be. */
+typedef struct Selection {
+  const char *name;
+  Kind kind;
+  uint8_t commands;
+  size_t at;           /* offset of the value */
+  size_t set;          /* offset of the bool the option sets beside its value, or 0 */
+  int64_t least;       /* K_DURATION: the smallest value, in nanoseconds */
+  const char *invalid; /* K_DURATION: the message for a bad value, which it quotes */
+  const char *example; /* shown when the value is missing; NULL points at the help page */
+} Selection;
+
+#define AT(field) offsetof(MsTestOptions, field)
+static const Selection SELECTIONS[] = {
+    {"--test", K_NAME, FOR_BOTH, AT(names), 0, 0, NULL, NULL},
+    {"--bench", K_NAME, FOR_BOTH, AT(names), 0, 0, NULL, NULL},
+    {"--match", K_TEXT, FOR_BOTH, AT(matching), 0, 0, NULL, NULL},
+    {"--exclude", K_TEXT, FOR_BOTH, AT(exclude), 0, 0, NULL, NULL},
+    {"--filter", K_TEXT, FOR_BOTH, AT(filter), 0, 0, NULL, "--filter \"test name\""},
+    {"--repeat", K_COUNT, FOR_BOTH, AT(repeat), 0, 0, NULL, NULL},
+    {"--shuffle", K_SEED, FOR_TEST, AT(shuffle_seed), AT(shuffled), 0, NULL, NULL},
+    {"--runs", K_POSITIVE, FOR_TEST, AT(runs), 0, 0, NULL, NULL},
+    {"--seed", K_SEED, FOR_TEST, AT(seed), AT(has_seed), 0, NULL, NULL},
+    {"--fuzz", K_DURATION, FOR_TEST, AT(fuzz_ms), 0, 1, "invalid --fuzz %S; use a positive duration such as 30s or 5m", NULL},
+    {"--time", K_DURATION, FOR_BENCH, AT(bench_time_ms), 0, NANOS_PER_MS,
+     "invalid --time %S; use a duration of at least 1ms such as 200ms or 1s", NULL},
+    {"--samples", K_POSITIVE, FOR_BENCH, AT(bench_samples), 0, 0, NULL, NULL},
+    {"--iterations", K_POSITIVE, FOR_BENCH, AT(bench_iterations), 0, 0, NULL, NULL},
+    {"--baseline", K_TEXT, FOR_BENCH, AT(baseline), 0, 0, NULL, NULL},
+    {"--fail-over", K_PERCENT, FOR_BENCH, AT(fail_over), AT(has_fail_over), 0, NULL, NULL},
+    {"--timeout", K_DURATION, FOR_BOTH, AT(timeout_ms), AT(timeout_set), 0,
+     "invalid --timeout %S; use a duration such as 30s or 2m, or 0 to disable", "--timeout 30s"},
+    {"--list", K_FLAG, FOR_BOTH, AT(list), 0, 0, NULL, NULL},
+    {"--fail-fast", K_FLAG, FOR_BOTH, AT(fail_fast), 0, 0, NULL, NULL},
+    {"--verbose", K_FLAG, FOR_BOTH, AT(verbose), 0, 0, NULL, NULL},
+    {"--ops", K_FLAG, FOR_BENCH, AT(ops), 0, 0, NULL, NULL},
+};
+#undef AT
+
+static const Selection *selection_named(MsSpan flag) {
+  for (size_t i = 0; i < sizeof SELECTIONS / sizeof SELECTIONS[0]; i++) {
+    if (ms_span_is_text(flag, SELECTIONS[i].name)) {
+      return &SELECTIONS[i];
+    }
+  }
+  return NULL;
+}
 
 /* Whether `flag` is an option that consumes the next argument as its value. */
 static bool ms_invocation_takes_value(MsSpan flag) {
-  for (size_t i = 0; i < sizeof VALUE_OPTIONS / sizeof VALUE_OPTIONS[0]; i++) {
-    if (ms_span_is_text(flag, VALUE_OPTIONS[i])) {
-      return true;
-    }
-  }
-  return false;
+  const Selection *selection = selection_named(flag);
+  return selection != NULL ? selection->kind != K_FLAG
+                           : ms_span_is_text(flag, "-o") || ms_span_is_text(flag, "--output") ||
+                                 ms_span_is_text(flag, "--build-type") || ms_span_is_text(flag, "--link");
 }
 
 bool ms_invocation_skips_value(MsSpan flag) {
@@ -86,59 +132,53 @@ static int usage(Parser *p, const char *format, MsSpan a, MsSpan b) {
   return ms_usage_error(p->arena, ms_message_format(p->arena, format, a, b));
 }
 
-static int check_selection_value(Parser *p, MsSpan flag, MsSpan value) {
+/* Reads the value of a selection option into its field of the test options. */
+static int selection_option(Parser *p, const Selection *s, bool inline_value, MsSpan inline_text) {
+  MsTestOptions *test = &p->out->test;
+  uint8_t *fields = (uint8_t *)test;
+  const MsSpan flag = ms_span_of_text(s->name);
+  MsSpan value = {0};
+  p->raw.selected = true;
+  if (p->raw.misplaced.len == 0 && (s->commands & p->runner) == 0) {
+    p->raw.misplaced = flag;
+  }
+  if (s->set != 0) {
+    *(bool *)(fields + s->set) = true;
+  }
+  if (s->kind == K_FLAG) {
+    *(bool *)(fields + s->at) = true;
+    return 0;
+  }
+  if (!required_value(p, inline_value, inline_text, &value)) {
+    return s->example != NULL ? usage(p, "%S requires a value, e.g. %S", flag, ms_span_of_text(s->example))
+                              : usage(p, "%S requires a value; run 'ms help test' for examples", flag, (MsSpan){0});
+  }
   int64_t number = 0;
-  const bool positive = ms_span_is_text(flag, "--repeat") || ms_span_is_text(flag, "--runs") ||
-                        ms_span_is_text(flag, "--samples") || ms_span_is_text(flag, "--iterations");
-  const bool integer = positive || ms_span_is_text(flag, "--shuffle") || ms_span_is_text(flag, "--seed");
-  if (integer && !ms_invocation_parse_int(value, &number)) {
-    return usage(p, positive ? "invalid %S; use a positive integer" : "invalid %S; use an integer seed", flag,
+  if (s->kind == K_NAME) {
+    ms_span_list_push(&test->names, value);
+  } else if (s->kind == K_TEXT) {
+    __builtin_memcpy(fields + s->at, &value, sizeof value);
+  } else if (s->kind == K_PERCENT) {
+    double percent = 0;
+    const MsSpan digits = ms_span_of(value.ptr, value.len - (value.ptr[value.len - 1] == '%' ? 1 : 0));
+    if (ms_parse_float(digits, &percent) != MS_PARSE_FLOAT_OK) {
+      percent = 0;
+    }
+    __builtin_memcpy(fields + s->at, &percent, sizeof percent);
+  } else if (s->kind == K_DURATION) {
+    if (!ms_duration_parse(value, &number) || number < s->least) {
+      return usage(p, s->invalid, ms_invocation_quote(p->arena, value), (MsSpan){0});
+    }
+    number /= NANOS_PER_MS;
+    __builtin_memcpy(fields + s->at, &number, sizeof number);
+  } else if (!ms_invocation_parse_int(value, &number) || (s->kind != K_SEED && number <= 0)) {
+    return usage(p, s->kind == K_SEED ? "invalid %S; use an integer seed" : "invalid %S; use a positive integer", flag,
                  (MsSpan){0});
-  }
-  if (positive && number <= 0) {
-    return usage(p, "invalid %S; use a positive integer", flag, (MsSpan){0});
-  }
-  int64_t nanoseconds = 0;
-  if (ms_span_is_text(flag, "--time") && (!ms_duration_parse(value, &nanoseconds) || nanoseconds < 1000000)) {
-    return usage(p, "invalid --time %S; use a duration of at least 1ms such as 200ms or 1s",
-                 ms_invocation_quote(p->arena, value), (MsSpan){0});
-  }
-  if (ms_span_is_text(flag, "--fuzz") && (!ms_duration_parse(value, &nanoseconds) || nanoseconds <= 0)) {
-    return usage(p, "invalid --fuzz %S; use a positive duration such as 30s or 5m",
-                 ms_invocation_quote(p->arena, value), (MsSpan){0});
-  }
-  return 0;
-}
-
-static int selection_option(Parser *p, MsSpan flag, bool inline_value, MsSpan inline_text) {
-  MsSpan value = {0};
-  if (!required_value(p, inline_value, inline_text, &value)) {
-    return usage(p, "%S requires a value; run 'ms help test' for examples", flag, (MsSpan){0});
-  }
-  const int status = check_selection_value(p, flag, value);
-  if (status != 0) {
-    return status;
-  }
-  const MsSpan name = ms_span_is_text(flag, "--bench") ? ms_span_of_text("--test") : flag;
-  ms_span_list_push(&p->raw.test_options, ms_message_format(p->arena, "%S=%S", name, value));
-  return 0;
-}
-
-static int timeout_or_filter(Parser *p, MsSpan flag, bool inline_value, MsSpan inline_text) {
-  MsSpan value = {0};
-  const bool timeout = ms_span_is_text(flag, "--timeout");
-  if (!required_value(p, inline_value, inline_text, &value)) {
-    return usage(p, "%S requires a value, e.g. %S", flag,
-                 ms_span_of_text(timeout ? "--timeout 30s" : "--filter \"test name\""));
-  }
-  int64_t nanoseconds = 0;
-  if (!timeout) {
-    p->raw.filter = value;
-  } else if (!ms_duration_parse(value, &nanoseconds) || nanoseconds < 0) {
-    return usage(p, "invalid --timeout %S; use a duration such as 30s or 2m, or 0 to disable",
-                 ms_invocation_quote(p->arena, value), (MsSpan){0});
+  } else if (s->kind == K_COUNT) {
+    const size_t count = (size_t)number;
+    __builtin_memcpy(fields + s->at, &count, sizeof count);
   } else {
-    p->raw.timeout = value;
+    __builtin_memcpy(fields + s->at, &number, sizeof number);
   }
   return 0;
 }
@@ -193,9 +233,6 @@ static int flag_option(Parser *p, MsSpan flag, bool inline_value, MsSpan value) 
     out->static_libc = true;
   } else if (ms_span_is_text(flag, "--json")) {
     out->json = true;
-  } else if (ms_span_is_text(flag, "--list") || ms_span_is_text(flag, "--fail-fast") || ms_span_is_text(flag, "--ops") ||
-             ms_span_is_text(flag, "--verbose")) {
-    ms_span_list_push(&p->raw.test_options, flag);
   } else if (ms_span_is_text(flag, "--build-type")) {
     return build_type_option(p, inline_value, value);
   } else if (ms_span_is_text(flag, "--link")) {
@@ -208,18 +245,6 @@ static int flag_option(Parser *p, MsSpan flag, bool inline_value, MsSpan value) 
     return -1;
   }
   return 0;
-}
-
-static bool selection_flag(MsSpan flag) {
-  static const char *const NAMES[] = {"--test", "--match", "--exclude", "--repeat", "--shuffle", "--runs", "--seed",
-                                      "--fuzz", "--time",  "--samples", "--iterations", "--bench", "--baseline",
-                                      "--fail-over"};
-  for (size_t i = 0; i < sizeof NAMES / sizeof NAMES[0]; i++) {
-    if (ms_span_is_text(flag, NAMES[i])) {
-      return true;
-    }
-  }
-  return false;
 }
 
 /* One argument at `p->at`. Returns 0, or a status; `*done` is set at `--`. */
@@ -239,11 +264,9 @@ static int one_option(Parser *p, bool *done) {
   if (flagged >= 0) {
     return flagged;
   }
-  if (selection_flag(flag)) {
-    return selection_option(p, flag, inline_value, value);
-  }
-  if (ms_span_is_text(flag, "--timeout") || ms_span_is_text(flag, "--filter")) {
-    return timeout_or_filter(p, flag, inline_value, value);
+  const Selection *selection = selection_named(flag);
+  if (selection != NULL) {
+    return selection_option(p, selection, inline_value, value);
   }
   if (ms_span_is_text(flag, "-o") || ms_span_is_text(flag, "--output")) {
     return path_option(p, flag, inline_value, value);
@@ -270,6 +293,8 @@ int ms_invocation_parse(MsArena *arena, const char *command, int argc, char **ar
     return normalized;
   }
   Parser p = {.arena = arena, .out = out, .command = ms_span_of_text(command), .args = args.ptr, .count = args.len};
+  p.runner = ms_span_is_text(p.command, "test") ? FOR_TEST : ms_span_is_text(p.command, "bench") ? FOR_BENCH : 0;
+  out->test = (MsTestOptions){.repeat = 1, .timeout_ms = MS_TEST_DEFAULT_TIMEOUT_MS, .fail_over = 3.0};
   out->command = p.command;
   out->filename = args.ptr[0];
   ms_span_list_push(&out->targets, out->filename);
@@ -280,7 +305,6 @@ int ms_invocation_parse(MsArena *arena, const char *command, int argc, char **ar
   if (status == 0) {
     status = ms_invocation_validate(arena, out, &p.raw);
   }
-  ms_span_list_free(&p.raw.test_options);
   ms_span_list_free(&args);
   return status;
 }
@@ -289,6 +313,8 @@ void ms_invocation_free(MsInvocation *invocation) {
   ms_span_list_free(&invocation->targets);
   ms_span_list_free(&invocation->link);
   ms_span_list_free(&invocation->arguments);
+  ms_span_list_free(&invocation->test.names);
+  ms_span_list_free(&invocation->test.program);
 }
 
 MsSpan ms_command_shown(MsSpan command) {

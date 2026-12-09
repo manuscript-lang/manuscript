@@ -7,7 +7,7 @@ import (
 )
 
 type Item {
-	id Int
+	id UInt
 	log String
 }
 
@@ -59,7 +59,7 @@ test "replace bounds fault closes the incoming resource first" {
 	expect_equal(events(log)?, "2,1,")?
 }
 
-fn failing_index(log String) Int {
+fn failing_index(log String) UInt {
 	panic("index operand failed")
 }
 

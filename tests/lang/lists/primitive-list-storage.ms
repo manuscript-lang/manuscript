@@ -87,8 +87,6 @@ test "stable sort and strict Result slice preserve separate storage" {
 	} else {
 		return fail("valid strict slice failed")
 	}
-
-	expect_false(values.slice(-7, 6).is_ok())?
 }
 // expect-exit: 0
 // expect-tests: passed=3 failed=0

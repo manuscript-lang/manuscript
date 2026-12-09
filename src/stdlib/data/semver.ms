@@ -1,3 +1,5 @@
+import signed from "@std/internal/count.ms"
+
 // Compares the pre-release identifiers: a release sorts after any pre-release,
 // identifiers compare pairwise, and the longer list wins when the shared ones are
 // equal.
@@ -13,7 +15,7 @@ fn compare_prerelease(left, right List[String]) Int {
 		if order != 0 { return order }
 	}
 
-	return compare_ints(left.length(), right.length())
+	return compare_ints(signed(left.length()), signed(right.length()))
 }
 
 // A parsed semantic version as defined by Semantic Versioning 2.0.0.
@@ -180,7 +182,7 @@ fn compare_identifier(left, right String) Int {
 	right_numeric := all_digits(right.scalar_values())
 
 	if left_numeric and right_numeric {
-		by_length := compare_ints(left.length(), right.length())
+		by_length := compare_ints(signed(left.length()), signed(right.length()))
 		if by_length != 0 { return by_length }
 
 		return left.compare(right)

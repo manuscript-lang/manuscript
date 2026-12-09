@@ -23,7 +23,9 @@ import (
 	TlsCtxGuard, tls_build_ctx from "@std/internal/net_tls.ms",
 )
 
-DEFAULT_HEADER_BYTES := 1048576
+DEFAULT_HEADER_BYTES UInt := 1048576
+// No limit.
+NO_LIMIT UInt := 18446744073709551615
 
 export fn serve_conn_entry_cb(rt_conn Ptr[Void]) Void {
 	timeout_ns := ms_serve_rt_conn_get(rt_conn, CONN_TIMEOUT_NS)
@@ -47,13 +49,13 @@ export fn serve_conn_entry_cb(rt_conn Ptr[Void]) Void {
 // The options `http.serve` hands to the server. Absent limits are unlimited, except the
 // header limit, which has a default.
 export type ServeConfig {
-	max_requests, max_body_bytes, max_response_bytes, max_header_bytes Int?
+	max_requests, max_body_bytes, max_response_bytes, max_header_bytes UInt?
 	timeout, grace Duration?
 	tls TlsOptions?
 }
 
-fn below(v Int?, floor Int) Bool {
-	return v != null and v < floor
+fn is_zero(v UInt?) Bool {
+	return v != null and v == 0
 }
 
 // The nanoseconds of an optional duration: -1 when absent, -2 when below `floor`.
@@ -67,11 +69,9 @@ fn duration_ns(d Duration?, floor Int) Int {
 }
 
 fn check_config(config ServeConfig) Void! {
-	limits_bad := (
-		below(config.max_requests, 1) or below(config.max_body_bytes, 0)
-		or below(config.max_response_bytes, 0) or below(config.max_header_bytes, 1)
-	)
-	if limits_bad { return error(invalid_input()) }
+	if is_zero(config.max_requests) or is_zero(config.max_header_bytes) {
+		return error(invalid_input())
+	}
 	if duration_ns(config.timeout, 1) == -2 or duration_ns(config.grace, 0) == -2 {
 		return error(invalid_input())
 	}
@@ -101,8 +101,8 @@ export fn http_serving_new(
 	tls_guard := build_tls(config.tls)?
 	listener := net_listen_plain(address)?
 	return msstd_serve_rt_new(
-		listener, config.max_requests or -1, config.max_body_bytes or -1,
-		config.max_response_bytes or -1,
+		listener, config.max_requests or NO_LIMIT, config.max_body_bytes or NO_LIMIT,
+		config.max_response_bytes or NO_LIMIT,
 		config.max_header_bytes or DEFAULT_HEADER_BYTES, duration_ns(config.timeout, 1),
 		duration_ns(config.grace, 0), tls_guard.ctx or ms_serve_int_to_ptr(0), handler,
 		c_fn(serve_conn_entry_cb), c_fn(h2_drop_cb)

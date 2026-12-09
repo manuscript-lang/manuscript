@@ -76,6 +76,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A generic call reads lambda arguments after the other arguments](a-generic-call-reads-lambda-arguments-after-the-other-arguments.md): MS3080, optional function contexts, and what is still open.
 - [Self-hosted checks read shared data instead of copying it](self-hosted-checks-read-shared-data-instead-of-copying-it.md): module scopes, one check per input, per-file line index, `view_bytes`.
 - [Whether a type needs a drop is decided once in MIR](whether-a-type-needs-a-drop-is-decided-once-in-mir.md): exact fixed point in `tools/ms1/mir/src/needs_drop.ms`; no per-backend depth cutoff.
+- [Ownership of a module reads its bodies and callee signatures only](ownership-of-a-module-reads-its-bodies-and-callee-signatures-only.md): per-module passes, facts cached under the module key, no body-derived cross-module fact.
 - [Ownership and drops read one flow graph per function](ownership-and-drops-read-one-flow-graph-per-function.md): `compiler/flow` events, move states and liveness; the single source for diagnostics and drops.
 - [A C struct crosses a call by the shared classifier](a-c-struct-crosses-by-the-shared-classifier.md): which `extern type` is a C struct, and why every back end follows one classifier.
 - [An extern type with no repr line is a one-word runtime handle](an-extern-type-without-a-repr-line-is-a-one-word-runtime-handle.md): why a handle read back empty or freed is a representation bug, not a drop bug.
@@ -128,6 +129,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [An indexed Int list literal is static data](an-indexed-int-list-literal-is-static-data.md): `MOP_LIST_CONST_VIEW`; module list constants are no longer rebuilt and leaked per read.
 - [Match arms share one value type](match-arms-share-one-value-type.md): `arms_disagree` reports an arm of another kind.
 - [Changing a non-var binding uses C's wording](changing-a-non-var-binding-uses-cs-wording.md): parameter, receiver and local messages with fixes, in hir.
+- [One analysis decides whether a statement falls through](one-analysis-decides-whether-a-statement-falls-through.md): the fallthrough check and the unreachable lint share `ms_check_stmt_flow`.
 - [Diagnostics are listed declaration by declaration](diagnostics-are-listed-declaration-by-declaration.md): body findings in walk order, fallthrough last, signatures first.
 - [Match arms share one value type](match-arms-share-one-value-type.md): `arms_disagree` reports an arm of another kind.
 - [Changing a non-var binding uses C's wording](changing-a-non-var-binding-uses-cs-wording.md): parameter, receiver and local messages with fixes, in hir.
@@ -171,6 +173,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Closing a name bound to a field view is rejected](closing-a-name-bound-to-a-field-view-is-rejected.md): `inner := h.inner` is a view; `inner.close()` would close the field twice.
 - [A nullable has no methods and says what to write](a-nullable-has-no-methods-and-says-what-to-write.md)
 - [A foreign keyword or reserved word says what to write](a-foreign-keyword-or-reserved-word-says-what-to-write.md)
+- [Every backend's objects go through one loop](every-backends-objects-go-through-one-loop.md): `ms_objects_make` keys, looks up, makes and stores units; a backend is a key and steps; LLVM's tables object is made last.
 - [Per-file CGUs need order-independent symbols and keys](per-file-cgus-need-order-independent-symbols-and-keys.md): canonical symbols/boxing, `canonical_source_path` buckets, `Span(0,0,0)` filtering, cross-CGU exports, `--build-id=sha1`, and non-optional `EmitCtx.plan`.
 - [`bench --ops` counts follow each compiler's MIR shape](mir-ops-counts-follow-the-mir-shape-of-each-compiler.md): C counts SSA MIR, ms1 counts slot-form MIR; not comparable across compilers.
 - [A function pointer comes from a pointer by `to_fn`](a-function-pointer-comes-from-a-pointer-by-to-fn.md): `dlsym` results become `CFn[F]` through one cast op; `CFn` calls take `.pointer()` arguments; dl tests run with ms1 in `dist-smoke`.

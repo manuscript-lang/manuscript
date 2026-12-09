@@ -32,7 +32,8 @@ import (
 )
 
 type LimitsResult {
-	status, max_depth, max_values Int
+	status Int
+	max_depth, max_values UInt
 }
 
 // The optional input-size, nesting and value-count bounds a caller passed.
@@ -48,20 +49,28 @@ fn negative_bound(b Bounds) Bool {
 	return b.has_v and b.max_v < 0
 }
 
-fn check_limits(len Int, b Bounds) LimitsResult {
+// Whether a text of `len` bytes exceeds the length limit or the caller's bound.
+fn too_long(len UInt, b Bounds) Bool {
+	return len > STRING_MAX_LENGTH or (b.has_b and len > (b.max_b.to_uint64() or 0))
+}
+
+fn check_limits(len UInt, b Bounds) LimitsResult {
 	if negative_bound(b) {
 		return LimitsResult(
 			status: MS_STATUS_INVALID_INPUT, max_depth: 0, max_values: 0
 		)
 	}
-	if len > STRING_MAX_LENGTH or (b.has_b and len > b.max_b) {
+
+	max_d := b.max_d.to_uint64() or 0
+	max_v := b.max_v.to_uint64() or 0
+	if too_long(len, b) {
 		return LimitsResult(
 			status: MS_STATUS_LIMIT_EXCEEDED, max_depth: 0, max_values: 0
 		)
 	}
 
-	lim_d := if b.has_d and b.max_d < JSON_DEPTH_CEILING { b.max_d } else { JSON_DEPTH_CEILING }
-	lim_v := if b.has_v { b.max_v } else { I64_MAX }
+	lim_d := if b.has_d and max_d < JSON_DEPTH_CEILING { max_d } else { JSON_DEPTH_CEILING }
+	lim_v := if b.has_v { max_v } else { I64_MAX }
 	return LimitsResult(status: MS_STATUS_OK, max_depth: lim_d, max_values: lim_v)
 }
 
@@ -128,7 +137,7 @@ fn cb_decode(req ConstPtr[Void]) UInt8 {
 	sh_shape(table, root, dc.sh)
 
 	out := sh_ptr_field(req, READ_OUT)
-	jr_zero(out, dc.sh[1].to_int())
+	jr_zero(out, dc.sh[1].to_uint64())
 	if decode_with(dc, root, dc.doc.root, out, 0) { return status_byte(MS_STATUS_OK) }
 
 	if err != null { msstd_sh_set_str(err, format_mismatch(dc.doc)) }

@@ -19,7 +19,7 @@ fn qty_ok(s String) Bool => (
 	full_match(NUM, s) and (s.parse_int() or 0) >= 1 and (s.parse_int() or 0) <= 100000
 )
 
-fn arity(c String) Int {
+fn arity(c String) UInt {
 	if c == "stock" or c == "price" { return 3 }
 	if c == "cancel" or c == "ship" { return 2 }
 	if c == "report" { return 1 }
@@ -250,7 +250,7 @@ export fn gen_c13() Void {
 		if r < 0.45 {
 			n += 1
 
-			count := rnd.randint(1, 3)
+			count := rnd.randint(1, 3).to_uint64() or 1
 			var parts = List[String]()
 			for k in rnd.sample(skus, count) {
 				parts.append(

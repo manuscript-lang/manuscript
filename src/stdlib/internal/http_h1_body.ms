@@ -17,28 +17,28 @@ H1_DEC_DATA := 1
 H1_DEC_DATA_END := 2
 H1_DEC_TRAILER := 3
 export H1_DEC_DONE := 4
-MAX_CHUNK_LINE := 4096
-MAX_TRAILER_BYTES := 8192
+MAX_CHUNK_LINE UInt := 4096
+MAX_TRAILER_BYTES UInt := 8192
 
 export type H1BodyFeedResult {
 	ok, progress Bool
-	used Int
+	used UInt
 	error_text String
 }
 
 // The result of feeding `used` bytes without a fault.
-fn fed(progress Bool, used Int) H1BodyFeedResult {
+fn fed(progress Bool, used UInt) H1BodyFeedResult {
 	return H1BodyFeedResult(ok: true, progress: progress, used: used, error_text: "")
 }
 
 // The result of a fault found after reading `used` bytes.
-fn faulted(used Int, text String) H1BodyFeedResult {
+fn faulted(used UInt, text String) H1BodyFeedResult {
 	return H1BodyFeedResult(
 		ok: false, progress: true, used: used, error_text: text.clone()
 	)
 }
 
-fn u8(hold b Bytes, i Int) Int {
+fn u8(hold b Bytes, i UInt) Int {
 	return b[i].to_int()
 }
 
@@ -57,8 +57,8 @@ fn is_blank(b Int) Bool {
 // The size in a chunk-size line, ignoring extensions and blanks around the digits, or
 // -1.
 fn parse_chunk_size_slice(hold bv Bytes) Int {
-	var end = bv.index_of_byte(59, 0) or bv.length()
-	var start = 0
+	var end UInt = bv.index_of_byte(59, 0) or bv.length()
+	var start UInt = 0
 	while start < end and is_blank(u8(bv, start)) { start += 1 }
 	while end > start and is_blank(u8(bv, end - 1)) { end -= 1 }
 	if end == start or (end - start) > 16 { return -1 }
@@ -81,8 +81,8 @@ fn has_bare_cr(hold bv Bytes) Bool {
 
 // Whether a trailer line is `token: value` with a plain value.
 fn valid_trailer_slice(hold bv Bytes) Bool {
-	colon := bv.index_of_byte(58, 0) or -1
-	if colon <= 0 { return false }
+	colon := bv.index_of_byte(58, 0) or 0
+	if colon == 0 { return false }
 
 	for i in 0..colon {
 		if not header_token_byte(u8(bv, i)) { return false }
@@ -97,7 +97,8 @@ fn valid_trailer_slice(hold bv Bytes) Bool {
 }
 
 export type H1BodyDecoder {
-	mode, state, remaining, size_len, trailer_len Int
+	mode, state Int
+	remaining, size_len, trailer_len UInt
 	line BytesBuilder
 }
 
@@ -124,7 +125,7 @@ fn var H1BodyDecoder.add_line_byte(b Int) String {
 
 // Ends a chunk-size line of `clean_len` bytes (without CRLF); returns the fault, or
 // empty.
-fn var H1BodyDecoder.end_size_line(clean_len Int) String {
+fn var H1BodyDecoder.end_size_line(clean_len UInt) String {
 	size := parse_chunk_size_slice(self.line.view(0, clean_len))
 	self.reset_line()
 	if size < 0 { return "invalid chunk size" }
@@ -132,7 +133,7 @@ fn var H1BodyDecoder.end_size_line(clean_len Int) String {
 	if size == 0 {
 		self.state = H1_DEC_TRAILER
 	} else {
-		self.remaining = size
+		self.remaining = size.to_uint64() or 0
 		self.state = H1_DEC_DATA
 	}
 
@@ -140,7 +141,7 @@ fn var H1BodyDecoder.end_size_line(clean_len Int) String {
 }
 
 // Ends a trailer line of `clean_len` bytes; an empty one ends the body.
-fn var H1BodyDecoder.end_trailer_line(clean_len Int) String {
+fn var H1BodyDecoder.end_trailer_line(clean_len UInt) String {
 	if clean_len == 0 {
 		self.line.clear()
 		self.state = H1_DEC_DONE
@@ -203,7 +204,7 @@ fn var H1BodyDecoder.control_byte(b Int) String {
 }
 
 // Moves chunk data from `raw[used..]` to `out`; returns how many bytes it took.
-fn var H1BodyDecoder.take_data(hold raw Bytes, used Int, var out BytesBuilder) Int {
+fn var H1BodyDecoder.take_data(hold raw Bytes, used UInt, var out BytesBuilder) UInt {
 	avail := raw.length() - used
 	take := if avail < self.remaining { avail } else { self.remaining }
 
@@ -224,7 +225,7 @@ fn var H1BodyDecoder.take_data(hold raw Bytes, used Int, var out BytesBuilder) I
 fn var H1BodyDecoder.feed_chunked(
 	hold raw Bytes, var out BytesBuilder
 ) H1BodyFeedResult {
-	var used = 0
+	var used UInt = 0
 	var progress = false
 
 	while used < raw.length() and self.state != H1_DEC_DONE {
@@ -246,7 +247,7 @@ fn var H1BodyDecoder.feed_chunked(
 	return fed(progress, used)
 }
 
-export fn h1_body_new(mode, remaining Int) H1BodyDecoder {
+export fn h1_body_new(mode Int, remaining UInt) H1BodyDecoder {
 	return H1BodyDecoder(
 		mode: mode,
 		state: if mode == H1_BODY_CHUNKED { H1_DEC_SIZE } else { H1_DEC_DONE },

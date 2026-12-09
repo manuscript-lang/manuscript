@@ -6,6 +6,6 @@ fn crash(key String, value Int) Bool {
 
 export fn main() Int {
 	value Map[String, Int] := {"a": 0}
-	return value.filter(crash).length()
+	return value.filter(crash).length().to_int() or 0
 }
 // expect-exit: 0

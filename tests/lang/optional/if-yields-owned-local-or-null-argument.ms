@@ -1,10 +1,10 @@
 // conform: tags=optional,ownership
 // conform: phase=run
-fn take(input String?) Int {
+fn take(input String?) UInt {
 	return (input or "").length()
 }
 
-fn pick(drop Bool) Int {
+fn pick(drop Bool) UInt {
 	var input = "abc".clone()
 	if drop { input = "hello".clone() }
 	return take(if drop { input } else { null })

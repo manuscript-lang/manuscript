@@ -43,7 +43,7 @@ fn main() Void {
 	print(plain() == plain())
 	print(plain() == detailed())
 
-	var seen = 0
+	var seen UInt = 0
 
 	for i in 0..4 {
 		r := fails(i)

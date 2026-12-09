@@ -18,9 +18,9 @@ export interface Build[V] {
 	fn key_text(value V) String?
 	// The entries a `<<` merge of `value` brings in: those of the mapping, or of each
 	// mapping in the sequence, the first of a repeated key winning.
-	fn merge_source(line, column Int, value V) Map[String, V]!
+	fn merge_source(line UInt, column Int, value V) Map[String, V]!
 	// Number of containers and leaves in a value, excluding keys.
-	fn size(value V) Int
+	fn size(value V) UInt
 	fn is_null(value V) Bool
 }
 
@@ -43,7 +43,7 @@ export fn define_anchor[V Clonable, B Build[V]](
 
 // Adds the entries a `<<` merge of `value` brings in to `target`, unless it has them.
 export fn merge_into[V Clonable, B Build[V]](
-	p Parser[V, B], line, column Int, var target Map[String, V], value V
+	p Parser[V, B], line UInt, column Int, var target Map[String, V], value V
 ) Void! {
 	source := p.build.merge_source(line, column, value)?
 	for entry in source {

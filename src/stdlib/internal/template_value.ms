@@ -122,8 +122,12 @@ fn member(value JsonValue, key String) JsonValue? {
 	found := value.get(key)
 	if found != null { return found.clone() }
 
-	index := key.parse_int()
-	if index != null { return value.get_index(index).clone() }
+	number := key.parse_int()
+
+	if number != null {
+		index := number.to_uint64()
+		if index != null { return value.get_index(index).clone() }
+	}
 
 	return null
 }

@@ -36,8 +36,7 @@ test "typed SHA selectors match their algorithms and retain bound operations" {
 	key := "key".to_bytes()
 	for algorithm in [HashAlgorithm.Sha256, HashAlgorithm.Sha384, HashAlgorithm.Sha512] {
 		expect_equal(
-			(algorithm.hmac(key, data)?).length(),
-			(algorithm.digest(data).length()),
+			(algorithm.hmac(key, data)?).length(), (algorithm.digest(data).length())
 		)?
 	}
 
@@ -49,9 +48,7 @@ test "typed compression preserves bytes limits and errors" {
 	data := "typed codecs typed codecs".to_bytes()
 
 	for format in [
-		CompressionFormat.Gzip,
-		CompressionFormat.Zlib,
-		CompressionFormat.Deflate,
+		CompressionFormat.Gzip, CompressionFormat.Zlib, CompressionFormat.Deflate
 	] {
 		for level in [0, 9] {
 			encoded := compress(data, format, CompressOptions(level: level))?
@@ -64,7 +61,6 @@ test "typed compression preserves bytes limits and errors" {
 
 		invalid Bytes! := error(Error("invalid input", kind: "EINVAL"))
 		expect_equal(compress(data, format, CompressOptions(level: -1)), invalid)?
-		expect_equal(compress(data, format, CompressOptions(max_bytes: -1)), invalid)?
 
 		zero Bytes! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 		expect_equal(compress(data, format, CompressOptions(max_bytes: 0)), zero)?
@@ -91,10 +87,8 @@ test "typed archives retain entry limits and validation" {
 
 		invalid Bytes! := error(Error("invalid input", kind: "EINVAL"))
 		expect_equal(
-			pack([ArchiveEntry("../escape", "".to_bytes(), false)], format),
-			invalid,
+			pack([ArchiveEntry("../escape", "".to_bytes(), false)], format), invalid
 		)?
-		expect_equal(pack(entries, format, -1), invalid)?
 	}
 }
 // expect-exit: 0

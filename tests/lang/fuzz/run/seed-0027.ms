@@ -14,8 +14,7 @@ export fn main() Int {
 	say(f"l1 = {l1} len {l1.length()}")
 
 	b2 := (
-		(f"{(-349096)}:" + "ms").is_empty()
-		or ("  padded  ".upper() == "hello world")
+		(f"{(-349096)}:" + "ms").is_empty() or ("  padded  ".upper() == "hello world")
 	)
 	say(f"b2 = {b2}")
 
@@ -58,7 +57,7 @@ export fn main() Int {
 	i10 := (((28 + (-42)) - (i9 + 226729)) + l1[2])
 	say(f"i10 = {i10}")
 
-	i11 := l3.length()
+	i11 := (l3.length().to_int() or 0)
 	say(f"i11 = {i11}")
 
 	i12 := (((-i11) + (205636 * 32)) + 2)

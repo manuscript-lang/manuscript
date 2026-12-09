@@ -12,7 +12,7 @@ fn invalid(name, reason String) Error {
 	return invalid_filter_error(name: name, reason: reason)
 }
 
-fn arg_text(name String, args List[JsonValue], at Int) String! {
+fn arg_text(name String, args List[JsonValue], at UInt) String! {
 	if at >= args.length() { return error(invalid(name.clone(), "missing argument")) }
 	return ok(to_text(args[at]))
 }
@@ -70,7 +70,7 @@ fn filter_truncate(name, text String, args List[JsonValue]) JsonValue! {
 		return error(invalid(name.clone(), "needs a count"))
 	}
 
-	return ok(text_value(truncated(text, limit)))
+	return ok(text_value(truncated(text, limit.to_uint64() or 0)))
 }
 
 export fn apply_filter(name String, input JsonValue, args List[JsonValue]) JsonValue! {
@@ -91,18 +91,18 @@ export fn apply_filter(name String, input JsonValue, args List[JsonValue]) JsonV
 
 // Keeps at most `limit` bytes of `text` and adds `...` when it cut anything. The cut
 // backs up to the start of a scalar, so a multi-byte character is dropped whole.
-fn truncated(text String, limit Int) String {
+fn truncated(text String, limit UInt) String {
 	if text.length() <= limit { return text.clone() }
 
 	raw := text.as_bytes()
-	var end = limit
+	var end UInt = limit
 	while end > 0 and raw.get(end).to_int() >= 128 and raw.get(end).to_int() < 192 {
 		end -= 1
 	}
 	return f"{text.view(0, end)}..."
 }
 
-fn length_of(value JsonValue) Int {
+fn length_of(value JsonValue) UInt {
 	list := value.as_list()
 	if list != null { return list.length() }
 
@@ -124,7 +124,9 @@ fn end_of(value JsonValue, first Bool) JsonValue {
 
 	if list != null {
 		if list.is_empty() { return JsonValue.Null }
-		return list[if first { 0 } else { list.length() - 1 }].clone()
+		if first { return list[0].clone() }
+
+		return list[list.length() - 1].clone()
 	}
 
 	return JsonValue.Null

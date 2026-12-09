@@ -24,7 +24,7 @@ fn fib(n Int) Int {
 	return a
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -71,10 +71,17 @@ export fn main() Int {
 	i7 := (-((i5 / i5) * ((-19) / i5)))
 	say(f"i7 = {i7}")
 
-	b8 := ((l4.length() + l4.length()) <= ((i5 + 46) % i5))
+	b8 := (
+		((l4.length().to_int() or 0) + (l4.length().to_int() or 0)) <= (
+			(i5 + 46) % i5
+		)
+	)
 	say(f"b8 = {b8}")
 
-	s9 := ((f"{l4.length()}:" + s3) + (f"{(i7 * (-30))}:" + "brace{s}").lower())
+	s9 := (
+		(f"{(l4.length().to_int() or 0)}:" + s3)
+		+ (f"{(i7 * (-30))}:" + "brace{s}").lower()
+	)
 	say(f"s9 = [{s9}]")
 
 	f10 := f2

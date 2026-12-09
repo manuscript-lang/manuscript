@@ -66,7 +66,7 @@ fn cb_on_begin_headers(sess Ptr[Void], frame Ptr[NgHeaders], user Ptr[Void]) CIn
 }
 
 fn new_field_node(
-	name ConstPtr[UInt8], nl Int, val ConstPtr[UInt8], vl Int
+	name ConstPtr[UInt8], nl UInt, val ConstPtr[UInt8], vl UInt
 ) Ptr[H2NvNode]? {
 	raw := calloc(to_csize(1), to_csize(c_size[H2NvNode]()))
 	if raw == null { return null }
@@ -113,9 +113,9 @@ fn cb_on_header(
 	var s = st.read()
 	if s.hdr_stream != stream_id or s.hdr_oversized != 0 { return 0 }
 
-	nl := namelen.to_int() or 0
-	vl := valuelen.to_int() or 0
-	s.hdr_bytes += nl + vl + 32
+	nl := namelen
+	vl := valuelen
+	s.hdr_bytes += (nl + vl + 32).to_int() or 0
 
 	if s.max_header_bytes > 0 and s.hdr_bytes > s.max_header_bytes {
 		s.hdr_oversized = 1
@@ -149,8 +149,8 @@ fn cb_on_data_chunk(
 	sess Ptr[Void], flags UInt8, stream_id Int32, data ConstPtr[UInt8], len CSize,
 	user Ptr[Void]
 ) CInt {
-	n := len.to_int() or 0
-	if n <= 0 { return 0 }
+	n := len
+	if n == 0 { return 0 }
 
 	st Ptr[NgH2State] := user
 	dcopy := copy_c_bytes(data, n)
@@ -267,7 +267,7 @@ fn drain_whole_chunk(
 ) Int64 {
 	var out = node.read()
 	ch := head.read()
-	take := ch.len
+	take UInt := ch.len
 	dp := ch.data
 	if take > 0 and dp != null { void memcpy(buf, dp.as_const(), to_csize(take)) }
 
@@ -277,11 +277,11 @@ fn drain_whole_chunk(
 	h2_free_u8(dp)
 	free(head)
 	if next == null and out.eof != 0 { data_flags.write(to_u32(H2_DATA_EOF)) }
-	return take
+	return take.to_int() or 0
 }
 
 // Copies the first `cap` bytes of a larger chunk and keeps the rest at its front.
-fn drain_partial_chunk(head Ptr[H2ChunkNode], buf Ptr[UInt8], cap Int) Int64 {
+fn drain_partial_chunk(head Ptr[H2ChunkNode], buf Ptr[UInt8], cap UInt) Int64 {
 	var ch = head.read()
 	dp := ch.data
 
@@ -294,7 +294,7 @@ fn drain_partial_chunk(head Ptr[H2ChunkNode], buf Ptr[UInt8], cap Int) Int64 {
 		ch.len = rem
 	}
 
-	return cap
+	return cap.to_int() or 0
 }
 
 // ms: allow MSL139 nghttp2 fixes the C signature of this callback
@@ -307,7 +307,7 @@ export fn cb_read_body(
 	head := out.chunks_head
 
 	if head != null {
-		cap := length.to_int() or 0
+		cap := length
 		if head.read().len <= cap {
 			return drain_whole_chunk(node, head, buf, data_flags)
 		}

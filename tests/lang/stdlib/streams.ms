@@ -33,14 +33,15 @@ test "from_list and collect bridge lists and streams" {
 
 test "read_all joins chunks and enforces its limit" {
 	expect_equal(
-		(read_all(from_bytes("abcdef".to_bytes(), 4), null)?),
-		"abcdef".to_bytes(),
+		(read_all(from_bytes("abcdef".to_bytes(), 4), null)?), "abcdef".to_bytes()
 	)?
 	expect_equal(read_all(from_bytes("abcdef".to_bytes(), 4), 5).is_error(), true)?
 }
 
 test "from_bytes rejects a chunk size below one instead of never ending" {
-	for size in [0, -1] {
+	size_list List[UInt] := [0]
+
+	for size in size_list {
 		var source = from_bytes("abc".to_bytes(), size)
 		first := expect_error(source.next())?
 		expect_equal(first.kind, "EINVAL")?

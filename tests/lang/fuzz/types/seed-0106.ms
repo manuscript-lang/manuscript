@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
@@ -16,7 +16,8 @@ export fn main() Int {
 	b2 := "ms".trim().is_empty()
 	say(f"b2 = {b2}")
 
-	bad := Map[Int, Int]().get_or(1, 2, 3)
+	bad := Map[Int, Int]().get(1, 2, 3)
 	return 0
 }
-// expect-error: MS3000 19:41 too many positional arguments; every parameter is already supplied, so remove this argument
+// expect-error: MS3000 19:28-19:31 too many positional arguments; `get` takes no fallback, write `get_or` to supply one; did you mean 'get_or'?
+// expect-fix: 19:28-19:31 "get_or"

@@ -44,7 +44,7 @@ export fn fresh_directory(path String) Void! {
 }
 
 // Trial order: rotated by the trial number and reversed on odd trials.
-export fn trial_order(labels List[String], trial Int) List[String] {
+export fn trial_order(labels List[String], trial UInt) List[String] {
 	n := labels.length()
 	var order = List[String]()
 	for i in 0..n {

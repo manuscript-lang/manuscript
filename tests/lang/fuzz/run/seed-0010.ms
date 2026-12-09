@@ -19,8 +19,7 @@ fn fact(n Int) Int {
 export fn main() Int {
 	b1 := (
 		(
-			f"{((-10) * 46)}:"
-			+ (f"{(5 / (-16))}:" + "héllo")
+			f"{((-10) * 46)}:" + (f"{(5 / (-16))}:" + "héllo")
 		) == "  padded  ".lower().trim()
 	)
 	say(f"b1 = {b1}")

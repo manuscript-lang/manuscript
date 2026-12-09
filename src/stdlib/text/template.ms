@@ -67,6 +67,8 @@ export opaque type Template {
 	html Bool
 }
 
+// A position or id that is absent.
+
 // Renders the template with `data` and the settings in `options`. When `data` is an
 // object, its members supply the root names.
 fn Template.render(data JsonValue, options RenderOptions = RenderOptions()) String! {
@@ -137,9 +139,9 @@ export type RenderOptions {
 	// empty.
 	strict Bool = true
 	// Optional maximum text length in bytes; `null` imposes no limit.
-	max_output Int? = null
+	max_output UInt? = null
 	// Optional maximum partial include depth; `null` imposes no limit.
-	max_depth Int? = 64
+	max_depth UInt? = 64
 }
 
 fn partial_nodes(partials Map[String, Template]) Map[String, List[Node]] {

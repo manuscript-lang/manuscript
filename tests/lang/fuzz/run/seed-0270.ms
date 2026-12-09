@@ -47,14 +47,14 @@ export fn main() Int {
 
 	say(f"acc7 = {acc7}")
 
-	s8 := s6.clone()
+	s8 := s6
 	say(f"s8 = [{s8}]")
 
 	s9 := (f"{(i5 + (-791878))}:" + s8.replace(s6, "line\nbreak").reverse())
 	say(f"s9 = [{s9}]")
 	say(f"{45} {l3[2]} {(45 < l3[2])} sum {45 + l3[2]}")
 
-	i10 := (l3.length() * (-(-(-633232))))
+	i10 := ((l3.length().to_int() or 0) * (-(-(-633232))))
 	say(f"i10 = {i10}")
 
 	l11 := l3.reversed()
@@ -63,7 +63,7 @@ export fn main() Int {
 	s12 := "MiXeD CaSe".lower()
 	say(f"s12 = [{s12}]")
 
-	i13 := ((-43) * (i5 - s12.scalar_length()))
+	i13 := ((-43) * (i5 - (s12.scalar_length().to_int() or 0)))
 	say(f"i13 = {i13}")
 
 	i14 := i10
@@ -76,8 +76,8 @@ export fn main() Int {
 	f16 := f4
 	say(f"f16 = {f16}")
 
-	big17 := s12.scalar_length() - s12.scalar_length()
-	say(f"{s12.scalar_length() % big17}")
+	big17 := (s12.scalar_length().to_int() or 0) - (s12.scalar_length().to_int() or 0)
+	say(f"{(s12.scalar_length().to_int() or 0) % big17}")
 	return 0
 }
 // expect-exit: 134

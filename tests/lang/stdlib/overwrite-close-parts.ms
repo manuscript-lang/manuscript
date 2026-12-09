@@ -35,19 +35,19 @@ fn replaces_field(move log String) Int {
 	return p.first.id
 }
 
-fn replaces_element(move log String) Int {
+fn replaces_element(move log String) UInt {
 	var xs = [track(log.clone(), 1), track(log.clone(), 2)]
 	xs.set(0, track(log, 3))
 	return xs.length()
 }
 
-fn replaces_last(move log String) Int {
+fn replaces_last(move log String) UInt {
 	var xs = [track(log.clone(), 1), track(log.clone(), 2)]
 	xs.set(xs.length() - 1, track(log, 3))
 	return xs.length()
 }
 
-fn removes_element(move log String) Int {
+fn removes_element(move log String) UInt {
 	var xs = [track(log.clone(), 1), track(log.clone(), 2), track(log, 3)]
 	xs.remove(1)
 	return xs.length()
@@ -81,7 +81,7 @@ test "remove closes the element it drops" {
 	expect_equal(closed(log), "2,3,1,")?
 }
 
-fn replaces_map_value(move log String) Int {
+fn replaces_map_value(move log String) UInt {
 	var m = Map[String, Tracked]()
 	m.add("a", track(log.clone(), 1))
 	m.add("b", track(log.clone(), 2))
@@ -89,14 +89,14 @@ fn replaces_map_value(move log String) Int {
 	return m.length()
 }
 
-fn adds_new_map_key(move log String) Int {
+fn adds_new_map_key(move log String) UInt {
 	var m = Map[String, Tracked]()
 	m.add("a", track(log.clone(), 1))
 	m.add("b", track(log, 2))
 	return m.length()
 }
 
-fn removes_map_value(move log String) Int {
+fn removes_map_value(move log String) UInt {
 	var m = Map[String, Tracked]()
 	m.add("a", track(log.clone(), 1))
 	m.add("b", track(log, 2))
@@ -105,7 +105,7 @@ fn removes_map_value(move log String) Int {
 	return m.length()
 }
 
-fn clears_map(move log String) Int {
+fn clears_map(move log String) UInt {
 	var m = Map[String, Tracked]()
 	m.add("a", track(log.clone(), 1))
 	m.add("b", track(log, 2))
@@ -141,18 +141,16 @@ test "clear closes every value, last inserted first" {
 	expect_equal(closed(log), "2,1,")?
 }
 
-fn splices_elements(move log String) Int {
+fn splices_elements(move log String) UInt {
 	var xs = [
-		track(log.clone(), 1),
-		track(log.clone(), 2),
-		track(log.clone(), 3),
-		track(log.clone(), 4),
+		track(log.clone(), 1), track(log.clone(), 2), track(log.clone(), 3),
+		track(log.clone(), 4)
 	]
 	xs.splice(1, 2, [track(log, 5)])
 	return xs.length()
 }
 
-fn pops_into_ignored(move log String) Int {
+fn pops_into_ignored(move log String) UInt {
 	var xs = [track(log.clone(), 1), track(log, 2)]
 	_last := xs.pop()
 	return xs.length()

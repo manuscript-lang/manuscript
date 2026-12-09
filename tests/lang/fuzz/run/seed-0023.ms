@@ -1,4 +1,4 @@
-// conform: tags=control-flow,fuzz,interpolation,lists,numbers,stdlib-io,tier-stdlib
+// conform: tags=control-flow,fuzz,interpolation,lists,numbers,stdlib-io,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 23
 // conform: deterministic=true
@@ -28,7 +28,7 @@ export fn main() Int {
 	b6 := ((not ("x" != "héllo")) and ("hello world" != "line\nbreak"))
 	say(f"b6 = {b6}")
 
-	i7 := (((i4 * i4) - 182007243) * l3.length())
+	i7 := (((i4 * i4) - 182007243) * (l3.length().to_int() or 0))
 	say(f"i7 = {i7}")
 
 	i8 := i4

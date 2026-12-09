@@ -263,6 +263,7 @@ struct MsStmt {
     } loop;
     struct {
       MsName name;
+      MsPos name_pos; /* the loop variable; unset when the loop destructures */
       MsExpr *iter;
       MsStmts body;
     } each;
@@ -329,6 +330,7 @@ typedef enum MsDeclKind {
 typedef struct MsDecl {
   uint32_t id;
   MsPos pos;
+  MsPos name_pos; /* where the declared name is written; unset for an impl or a test */
   bool is_exported;
   uint8_t kind;
   union {

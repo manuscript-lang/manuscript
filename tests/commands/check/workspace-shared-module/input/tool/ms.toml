@@ -1,0 +1,7 @@
+[project]
+name = "tool"
+source = "./src"
+entry = "./src/main.ms"
+
+[dependencies]
+"@greeter" = { path = "../libs/greeter" }

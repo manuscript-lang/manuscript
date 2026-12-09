@@ -41,12 +41,14 @@ export RAW_NAMES := [
 export fn set_raw_tag(var p Parser, tag Int) Void {
 	p.raw_tag = tag
 
-	if tag <= 0 or tag >= RAW_NAMES.length() {
+	idx := tag.to_uint64() or 0
+
+	if idx == 0 or idx >= RAW_NAMES.length() {
 		p.raw_name = Bytes(values: [])
 		return
 	}
 
-	p.raw_name = RAW_NAMES[tag].to_bytes()
+	p.raw_name = RAW_NAMES[idx].to_bytes()
 }
 
 export fn read_raw_end_tag(var p Parser) Bool {
@@ -143,7 +145,7 @@ export fn read_comment(var p Parser) Void {
 
 // How many trailing bytes of an unterminated comment body (`-`, `--` or `--!`) are not
 // data.
-fn abrupt_trailer_len(p Parser, body Int) Int {
+fn abrupt_trailer_len(p Parser, body UInt) UInt {
 	last := byte_at(p, p.raw_end - 1)
 	prior := byte_at(p, p.raw_end - 2)
 	before := byte_at(p, p.raw_end - 3)
@@ -154,7 +156,7 @@ fn abrupt_trailer_len(p Parser, body Int) Int {
 	return 0
 }
 
-export fn abrupt_comment_data_end(p Parser) Int {
+export fn abrupt_comment_data_end(p Parser) UInt {
 	length := p.raw_end - p.raw_start
 
 	// A comment cut off by the end of input drops a trailing `-`, `--` or `--!`
@@ -165,8 +167,8 @@ export fn abrupt_comment_data_end(p Parser) Int {
 	return p.raw_end - abrupt_trailer_len(p, length - 4)
 }
 
-export fn byte_at(p Parser, pos Int) Int {
-	if pos < 0 or pos >= p.size { return -1 }
+export fn byte_at(p Parser, pos UInt) Int {
+	if pos >= p.size { return -1 }
 	return p.src.get(pos).to_int()
 }
 
@@ -225,7 +227,7 @@ export fn read_markup_declaration(var p Parser) Int {
 export fn read_doctype(var p Parser) Bool {
 	word := "DOCTYPE".view_bytes()
 
-	for i in 0..7 {
+	for i in 0..word.length() {
 		c := read_byte(p)
 
 		if p.eof {
@@ -256,7 +258,7 @@ export fn read_doctype(var p Parser) Bool {
 export fn read_cdata(var p Parser) Bool {
 	word := "[CDATA[".view_bytes()
 
-	for i in 0..7 {
+	for i in 0..word.length() {
 		c := read_byte(p)
 
 		if p.eof {

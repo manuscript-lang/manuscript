@@ -3,17 +3,16 @@
 import expect_equal from "@std/test/test.ms"
 
 type Pair {
-	left Float32
-	right Float32
+	left, right Float32
 }
 
 fn sum_pair(p Pair) Float32 {
 	return p.left + p.right
 }
 
-fn dot(a List[Float32], b List[Float32]) Float32 {
+fn dot(a, b List[Float32]) Float32 {
 	var acc Float32 = 0.0
-	var i = 0
+	var i UInt = 0
 
 	while i < a.length() {
 		acc += a[i] * b[i]

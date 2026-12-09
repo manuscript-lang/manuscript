@@ -11,15 +11,15 @@ import (
 )
 
 type Wide {
-	a, b, c, d Int
+	a, b, c, d UInt
 	text String
 }
 
-fn text(n Int) String! {
+fn text(n UInt) String! {
 	return ok("x".repeat(n))
 }
 
-fn wide(n Int) Wide! {
+fn wide(n UInt) Wide! {
 	return ok(Wide(a: n, b: n, c: n, d: n, text: "y".repeat(n)))
 }
 
@@ -27,19 +27,19 @@ fn nothing() Void! {
 	return ok()
 }
 
-fn slow(n Int) String! {
+fn slow(n UInt) String! {
 	held := "z".repeat(64)
-	sleep(milliseconds(n)).wait()?
+	sleep(milliseconds(n.to_int() or 0)).wait()?
 	return ok(held)
 }
 
-fn boom(n Int) String! {
+fn boom(n UInt) String! {
 	held := "w".repeat(64)
-	xs List[Int] := []
+	xs List[UInt] := []
 	return ok(f"{held}{xs[n]}")
 }
 
-fn nested(n Int) String! {
+fn nested(n UInt) String! {
 	inner := promise(() => slow(n))
 	return inner.wait()
 }
@@ -62,21 +62,26 @@ test "a result nobody takes is dropped with its promise" {
 }
 
 test "a promise dropped before it starts frees its work" {
-	for i in 0..50 {
+	i_end UInt := 50
+
+	for i in 0..i_end {
 		unused := promise(() => text(64 + i))
 		unused.cancel()
 	}
 }
 
 test "a row is clean for the promise that reuses it" {
-	for i in 0..50 {
+	i_end UInt := 50
+
+	for i in 0..i_end {
 		left := promise(() => text(64))
 		while not left.done() {
 			void sleep(milliseconds(1)).wait()
 		}
 	}
 
-	for i in 0..50 {
+	i_end UInt := 50
+	for i in 0..i_end {
 		promise(() => nothing()).wait()?
 	}
 }

@@ -37,7 +37,7 @@ fn has_map(value JsonValue) Bool {
 	return value.as_map() != null
 }
 
-fn tag(d JsonValue, index Int) String? {
+fn tag(d JsonValue, index UInt) String? {
 	tags := d.get("user")
 
 	if tags != null {
@@ -68,7 +68,6 @@ test "JSON at indexes arrays from the front" {
 	expect_equal(tag(d, 0), "a")?
 	expect_equal(tag(d, 2), "c")?
 	expect_true(tag(d, 3) == null)?
-	expect_true(tag(d, -1) == null)?
 }
 
 test "JSON borrowed list and map views match the tree" {
@@ -153,7 +152,7 @@ test "JSON get_in reads a chain of members in place" {
 	tags := d.get_in(["user", "tags"])
 
 	if tags != null {
-		last := tags.get_index(-1)
+		last := tags.get_index(2)
 		if last != null { expect_equal(string_of(last), "c")? }
 	}
 

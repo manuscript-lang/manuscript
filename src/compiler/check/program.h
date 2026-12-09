@@ -65,6 +65,7 @@ typedef struct MsModuleInfo {
   MsFacts facts;
   MsFacts constant_scratch; /* node-indexed storage for typing module constants before the bodies run; allocated on first use, one per module */
   MsSpan source; /* the text the tree was parsed from; borrowed */
+  struct MsSourceFile *source_file; /* borrowed from the graph, for the text's digest; NULL for a bundled module */
   bool missing;  /* a stand-in for a file that does not exist: its import is already reported */
   const MsSpan *package_effects; /* program-arena copy of a fetched package's manifest effects */
   size_t package_effect_count;
@@ -72,9 +73,6 @@ typedef struct MsModuleInfo {
   uint32_t symbols_from, symbols_to; /* the symbol ids the declare pass gave this module's declarations */
   uint8_t mod_key[32]; /* check cache key populated by mod_cache.c (MS_CACHE_KEY_LEN) */
   bool has_mod_key;
-  uint8_t own_key[32]; /* own cache key populated by own_cache.c (MS_CACHE_KEY_LEN) */
-  bool has_own_key;
-  bool own_cached; /* true when ownership facts were hydrated from cache and need not be rechecked */
 } MsModuleInfo;
 
 MS_LIST_DEFINE(MsModuleList, ms_module_list, MsModuleInfo)
@@ -93,11 +91,16 @@ typedef struct MsLocalRecord {
 
 MS_LIST_DEFINE(MsLocalRecordList, ms_local_record_list, MsLocalRecord)
 
-/* A written type of a user module, as the resolver read it: the node id of the reference and its checked type. */
+/* A written type of a user module, as the resolver read it: the node id of the reference and its checked type. The
+ * written name's site (`offset`, `name`, `alias`) is kept for the tools that index names; a record restored from the
+ * module cache has none, so they check without that cache. */
 typedef struct MsTypeRefRecord {
   uint32_t module;
   MsNode node;
   MsTy ty;
+  uint32_t offset;  /* where the type is written */
+  MsName name;      /* the name written there; MS_NAME_EMPTY for a function or array type */
+  MsSymbolId alias; /* the alias the name resolved through, else 0 */
 } MsTypeRefRecord;
 
 MS_LIST_DEFINE(MsTypeRefRecordList, ms_type_ref_record_list, MsTypeRefRecord)
@@ -270,6 +273,9 @@ MsTypeParams ms_check_decl_type_params(const MsDecl *decl);
 /* A fresh name for a symbol or variable, unique across the program (`<prefix><serial>`). */
 MsName ms_check_unique_id(MsCheckProgram *program, const char *prefix);
 
+/* A fresh type variable for `param`, a type parameter written in `module`. */
+MsTy ms_check_param_variable(MsCheckProgram *program, uint32_t module, const MsTypeParam *param);
+
 /* Gives each type-like and generic declaration of `module` its type variables, and a nominal type that
  * carries them as arguments. */
 void ms_check_type_variables(MsCheckProgram *program, uint32_t module);
@@ -365,5 +371,11 @@ void ms_check_hash_sorted_mods(struct MsSha256 *h, MsModIdItem *items, size_t n,
 void ms_check_cache_finish(struct MsCache *store, const char *label, uint32_t hits, uint32_t misses,
                            const uint8_t (*keys)[32], const bool *eligible, uint32_t nuser, bool defer_prune,
                            MsStrBuild *keep_keys_out, bool *any_stored_out, bool stored_now);
+
+/* How a statement leaves: control falls through to the next one, a `break` of the enclosing loop is reachable in it,
+ * or (`unsure`, with `falls`) it holds a call that did not check, so it may not return. The fallthrough check and the
+ * unreachable-statement lint both read this. */
+typedef struct MsFlow { bool falls, breaks, unsure; } MsFlow;
+MsFlow ms_check_stmt_flow(const MsCheckProgram *program, const MsFacts *facts, const MsStmt *stmt);
 
 #endif

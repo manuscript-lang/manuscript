@@ -171,9 +171,9 @@ export fn quoted(var flow Flow) String! {
 // The byte offset of the scalar at position `index` of `text`; the length when the
 // position is past the end. The parser counts source columns in scalars and slices text
 // by bytes.
-export fn byte_at_scalar(text String, index Int) Int {
-	var at = 0
-	var seen = 0
+export fn byte_at_scalar(text String, index UInt) UInt {
+	var at UInt = 0
+	var seen UInt = 0
 
 	for c in text.chars() {
 		if seen == index { break }
@@ -317,7 +317,7 @@ export fn fold_plain(text String) String {
 	if not text.contains("\n") { return text.clone() }
 
 	var result = ""
-	var blanks = 0
+	var blanks UInt = 0
 	var first = true
 
 	for line in text.split("\n") {
@@ -396,7 +396,7 @@ fn tag_name(flow Flow, handles Map[String, String], name String) String! {
 }
 
 // The tag `!handle!rest`, whose handle ends at byte offset `bang` of `name`.
-fn handle_tag(flow Flow, handles Map[String, String], name String, bang Int) String! {
+fn handle_tag(flow Flow, handles Map[String, String], name String, bang UInt) String! {
 	prefix := handles.get(f"!{name.slice(0, bang + 1)}")
 	if prefix != null { return ok(f"{prefix}{name.slice(bang + 1, name.length())}") }
 
@@ -454,7 +454,7 @@ export fn explicit_start(flow Flow) Bool {
 }
 
 // Advances over a plain scalar to its end, `stop` or a delimiter or mapping colon.
-fn plain_end(var flow Flow, stop Int, key, pair Bool) Void! {
+fn plain_end(var flow Flow, stop UInt, key, pair Bool) Void! {
 	delimited := flow.delimited or key
 
 	while flow.pos < stop {
@@ -473,7 +473,7 @@ fn plain_end(var flow Flow, stop Int, key, pair Bool) Void! {
 }
 
 // Checks the text of a plain leaf that began at byte offset `start`.
-fn check_plain_leaf(flow Flow, text String, start Int, key Bool) Void! {
+fn check_plain_leaf(flow Flow, text String, start UInt, key Bool) Void! {
 	if text == "?" or text.starts_with("? ") or text.starts_with("?\t") {
 		return error(yaml_unsupported(
 			line: flow_position(flow, start).line,

@@ -7,10 +7,10 @@ import (
 
 // The helpers take what the fixture built, so the timing covers the regex work and its
 // checks only.
-fn captures_run(re Regex, text String, count Int) Int! {
+fn captures_run(re Regex, text String, count UInt) UInt! {
 	expected_row := ["word123", "word", "123"]
 	rows := re.capture_all(text)?
-	var checksum = 0
+	var checksum UInt = 0
 
 	for row in rows {
 		expect_equal(row, expected_row)?
@@ -23,23 +23,23 @@ fn captures_run(re Regex, text String, count Int) Int! {
 	return ok(checksum)
 }
 
-fn template_run(re Regex, text, expected, template String) Int! {
+fn template_run(re Regex, text, expected, template String) UInt! {
 	out := re.replace_template(text, template)?
 	expect_equal(out, expected)?
 	return ok(out.length())
 }
 
-fn named_run(re Regex, expected Map[String, String]) Int {
+fn named_run(re Regex, expected Map[String, String]) UInt {
 	out := re.capture_named("abcdefgh")
 	expect_equal(out, expected).get()
 	return out.length()
 }
 
-fn named_pattern(count Int) String {
+fn named_pattern(count UInt) String {
 	return if count == 1 { "(?P<a>a)" } else { "(?P<a>a)(?P<b>b)(?P<c>c)(?P<d>d)(?P<e>e)(?P<f>f)(?P<g>g)(?P<h>h)" }
 }
 
-fn named_expected(count Int) Map[String, String] {
+fn named_expected(count UInt) Map[String, String] {
 	names := ["a", "b", "c", "d", "e", "f", "g", "h"]
 	var expected = Map[String, String]()
 	for i in 0..count {

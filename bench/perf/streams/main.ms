@@ -21,7 +21,7 @@ fn report(name String, n Int, start Instant, sum Int) Void {
 // A list as a `Source`, read by index.
 type ListSource {
 	items List[Int]
-	at Int
+	at UInt
 }
 
 fn var ListSource.next() Int?! {
@@ -96,7 +96,7 @@ fn stdlib_map3(xs List[Int]) Int! {
 
 fn stdlib_collect(xs List[Int]) Int! {
 	all := collect(map(from_list(xs), x => x + 1), null)?
-	return ok(all.length())
+	return ok(all.length().to_int() or 0)
 }
 
 fn plain_filter(xs List[Int]) Int {
@@ -117,9 +117,9 @@ fn stdlib_filter(xs List[Int]) Int! {
 	return ok(total)
 }
 
-fn plain_take(xs List[Int], count Int) Int {
+fn plain_take(xs List[Int], count UInt) Int {
 	var total = 0
-	var seen = 0
+	var seen UInt = 0
 
 	for x in xs {
 		if seen >= count { break }
@@ -131,7 +131,7 @@ fn plain_take(xs List[Int], count Int) Int {
 	return total
 }
 
-fn stdlib_take(xs List[Int], count Int) Int! {
+fn stdlib_take(xs List[Int], count UInt) Int! {
 	var total = 0
 	for item in take(from_list(xs), count) {
 		total += item
@@ -144,8 +144,8 @@ fn stdlib_fold(xs List[Int]) Int! {
 }
 
 fn hand_lines(data Bytes) Int! {
-	var count = 0
-	var at = 0
+	var count UInt = 0
+	var at UInt = 0
 
 	while true {
 		end := data.index_of_byte(10, at)
@@ -160,19 +160,20 @@ fn hand_lines(data Bytes) Int! {
 		}
 	}
 
-	return ok(count)
+	return ok(count.to_int() or 0)
 }
 
 fn stdlib_lines(data Bytes) Int! {
-	var count = 0
+	var count UInt = 0
 	for line in lines(from_bytes(data.clone())) {
 		count += line.length()
 	}
-	return ok(count)
+	return ok(count.to_int() or 0)
 }
 
 fn main() Void {
 	n := 5000000
+	half := (n / 2).to_uint64() or 0
 	var xs = List[Int]()
 	for i in 0..n {
 		xs.append(i)
@@ -209,11 +210,11 @@ fn main() Void {
 	t = monotonic()
 	report("stream-filter", n, t, stdlib_filter(g).get_or(-1))
 	t = monotonic()
-	report("for-take", n, t, plain_take(xs, n / 2))
+	report("for-take", n, t, plain_take(xs, half))
 
 	h := xs.clone()
 	t = monotonic()
-	report("stream-take", n / 2, t, stdlib_take(h, n / 2).get_or(-1))
+	report("stream-take", n / 2, t, stdlib_take(h, half).get_or(-1))
 
 	k := xs.clone()
 	t = monotonic()

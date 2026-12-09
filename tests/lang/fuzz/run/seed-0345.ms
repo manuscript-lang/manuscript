@@ -9,7 +9,7 @@ fn say(text String) Void {
 	void stdout().write(f"{text}\n")
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -34,7 +34,7 @@ export fn main() Int {
 	l2 := [26, (-17), (-26), 11, 4]
 	say(f"l2 = {l2} len {l2.length()}")
 
-	i3 := (l2.length() + (-29))
+	i3 := ((l2.length().to_int() or 0) + (-29))
 	say(f"i3 = {i3}")
 
 	b4 := ("héllo" == (s1 + "delta").upper())
@@ -67,7 +67,7 @@ export fn main() Int {
 		say(("gamma" + s9))
 	}
 
-	i10 := ((l2.length() - (i5 / i5)) + (((-45) + i5) + (i5 + 41)))
+	i10 := (((l2.length().to_int() or 0) - (i5 / i5)) + (((-45) + i5) + (i5 + 41)))
 	say(f"i10 = {i10}")
 
 	f11 := (((560.117 + f6) + f6) - ((3.5 + 0.0) / f6))

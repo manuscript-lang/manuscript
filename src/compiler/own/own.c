@@ -12,34 +12,91 @@ typedef struct DeclaredBorrow { uint64_t holds; bool any; } DeclaredBorrow;
 MS_MAP_DEFINE(DeclaredBorrows, declared_borrows, uint64_t, DeclaredBorrow, ms_hash_u64_key, ms_equal_u64_key)
 struct MsOwnMemo { MsHeldList look_records; DeclaredBorrows borrows; };
 
-void ms_own_check(MsCheckProgram *program) {
-  const bool checked_clean = program->diagnostics.len == 0; /* an unresolved name leaves its uses unknown */
-  if (checked_clean) {
+/* The findings of one pass, held back until every module has run. Passes once ran one after another over the whole
+ * program, and several ran only while nothing had been reported; running module by module keeps that order and those
+ * gates by sorting findings into the pass that made them. */
+enum { TIER_MIXED, TIER_TAKEN, TIER_USES, TIER_CHANGES, TIER_BORROWS, TIER_STORES, TIER_MOVES, TIER_OVERLAPS, TIER_RELAYS,
+       TIER_CLOSERS, TIER_UNUSED, TIER_COUNT };
+static const bool tier_gated[TIER_COUNT] = {[TIER_CHANGES] = true, [TIER_BORROWS] = true, [TIER_STORES] = true,
+                                            [TIER_OVERLAPS] = true, [TIER_RELAYS] = true, [TIER_UNUSED] = true};
+
+struct MsOwnRun {
+  MsCheckProgram *program;
+  struct MsOwnMemo memo;
+  MsClassifier classes;
+  MsTy **written;
+  MsCheckDiagList tiers[TIER_COUNT];
+  bool checked_clean;
+};
+
+static void hold_back(MsOwnRun *run, unsigned tier, size_t from) {
+  MsCheckDiagList *found = &run->program->diagnostics;
+  for (size_t at = from; at < found->len; at++) ms_check_diag_list_push(&run->tiers[tier], found->ptr[at]);
+  found->len = from;
+}
+
+MsOwnRun *ms_own_begin(MsCheckProgram *program) {
+  MsOwnRun *run = ms_alloc_zeroed(sizeof *run);
+  run->program = program;
+  run->checked_clean = program->diagnostics.len == 0; /* an unresolved name leaves its uses unknown */
+  if (run->checked_clean) {
     for (size_t at = 0; at < program->ownership.len; at++) {
       ms_check_diag_list_push(&program->diagnostics, program->ownership.ptr[at]);
     }
     program->ownership.len = 0;
   }
-  struct MsOwnMemo memo = {0};
-  program->own_memo = &memo;
-  MsClassifier classes = ms_class_new(program);
-  MsUsesSkips *skips = ms_own_uses_infer(program, &classes);
-  ms_own_result_borrows(program, &classes, checked_clean);
-  ms_own_uses_report(program, &classes, checked_clean, skips);
-  ms_own_changes(program);
-  ms_own_borrows(program, &classes);
-  ms_own_look_stores(program);
-  if (checked_clean) {
-    ms_own_moves(program, &classes);
-    if (program->diagnostics.len == 0) ms_own_overlaps(program, &classes);
-    if (program->diagnostics.len == 0) ms_own_relays(program, &classes);
+  program->own_memo = &run->memo;
+  run->classes = ms_class_new(program);
+  run->written = ms_own_declared_borrows(program);
+  return run;
+}
+
+void ms_own_module(MsOwnRun *run, uint32_t m) {
+  MsCheckProgram *program = run->program;
+  MsClassifier *classes = &run->classes;
+#define PASS(tier, call) do { const size_t from = program->diagnostics.len; call; hold_back(run, tier, from); } while (0)
+  MsUsesSkips *skips = ms_own_uses_infer(program, classes, m);
+  if (run->checked_clean) {
+    PASS(TIER_MIXED, ms_own_result_mixed(program, classes, run->written, m));
+    PASS(TIER_TAKEN, ms_own_uses_taken(program, m));
   }
-  ms_own_closers(program, &classes);
-  ms_own_unused(program); /* a clean program only: any other diagnostic leaves unread bindings unreported */
-  ms_class_free(&classes);
+  PASS(TIER_USES, ms_own_uses_report(program, classes, m, skips));
+  PASS(TIER_CHANGES, ms_own_changes(program, m));
+  PASS(TIER_BORROWS, ms_own_borrows(program, classes, m));
+  PASS(TIER_STORES, ms_own_look_stores(program, m));
+  if (run->checked_clean) {
+    PASS(TIER_MOVES, ms_own_moves(program, classes, m));
+    if (program->diagnostics.len == 0) PASS(TIER_OVERLAPS, ms_own_overlaps(program, classes, m));
+    if (program->diagnostics.len == 0) PASS(TIER_RELAYS, ms_own_relays(program, classes, m));
+  }
+  PASS(TIER_CLOSERS, ms_own_closers(program, classes, m));
+  PASS(TIER_UNUSED, ms_own_unused(program, m));
+#undef PASS
+}
+
+void ms_own_end(MsOwnRun *run) {
+  MsCheckProgram *program = run->program;
+  for (unsigned t = 0; t < TIER_COUNT; t++) {
+    MsCheckDiagList *tier = &run->tiers[t];
+    const bool keep = !tier_gated[t] || program->diagnostics.len == 0;
+    for (size_t at = 0; at < tier->len; at++) {
+      if (keep) ms_check_diag_list_push(&program->diagnostics, tier->ptr[at]);
+      else { ms_string_release(&tier->ptr[at].message); ms_string_release(&tier->ptr[at].fix_text); }
+    }
+    ms_check_diag_list_free(tier);
+  }
+  ms_own_declared_free(program, run->written);
+  ms_class_free(&run->classes);
   program->own_memo = NULL;
-  ms_held_list_free(&memo.look_records);
-  declared_borrows_free(&memo.borrows);
+  ms_held_list_free(&run->memo.look_records);
+  declared_borrows_free(&run->memo.borrows);
+  ms_free(run);
+}
+
+void ms_own_check(MsCheckProgram *program) {
+  MsOwnRun *run = ms_own_begin(program);
+  for (uint32_t m = 0; m < program->modules.len; m++) ms_own_module(run, m);
+  ms_own_end(run);
 }
 
 /* ---- value classes ---- */
@@ -265,18 +322,6 @@ uint64_t ms_own_result_borrow_mask(const MsCheckProgram *program, uint32_t modul
   return f->result_borrows != NULL && node < f->node_count ? f->result_borrows[node] : 0;
 }
 
-/* The callbacks a callable holds: bit i is set when parameter i is a function its body puts in the promise it
- * returns, so the callable owns it as a `move` parameter is owned. The escape pass decides them, receiver first. */
-uint64_t ms_own_held_params(const MsCheckProgram *program, uint32_t module, MsNode node, bool method) {
-  if (module >= program->modules.len) return 0;
-  const MsFacts *f = &program->modules.ptr[module].facts;
-  return f->escape_held != NULL && node < f->node_count ? f->escape_held[node] >> (method ? 1 : 0) : 0;
-}
-
-bool ms_own_call_takes(const MsCheckProgram *program, const MsCall *call, uint32_t index) {
-  if (!ms_own_is_fn_or_method(call->callee.kind)) return false;
-  return ms_own_bit(ms_own_held_params(program, call->callee.decl.module, call->callee.decl.node, false), index);
-}
 
 
 static bool native_result_is_fresh(const MsCheckProgram *program, const MsCall *call) {

@@ -7,6 +7,7 @@ import (
 	advance,
 	blank_before,
 	charge,
+	col_of,
 	collection_key,
 	count,
 	cur,
@@ -26,7 +27,8 @@ import (
 
 // A flow container suspended while its child is read.
 type FlowFrame[V] {
-	kind, level Int = 0
+	kind Int = 0
+	level UInt = 0
 	anchors List[String] = []
 	items List[V] = []
 	entries Map[String, V] = Map[String, V]()
@@ -45,7 +47,8 @@ type FlowRun[V] {
 	frames List[FlowFrame[V]]
 	child_key Bool
 	empty_key, explicit_pair Bool = false
-	leaf_start, phase Int = 0
+	leaf_start UInt = 0
+	phase Int = 0
 }
 
 // What reading past a finished value leaves: the value to hand on, and whether the
@@ -59,17 +62,17 @@ type FlowNext[V] {
 type FlowProps {
 	as_string, is_key Bool
 	written List[String]
-	depth Int
+	depth UInt
 }
 
-fn innermost[V](run FlowRun[V]) Int {
+fn innermost[V](run FlowRun[V]) UInt {
 	return run.frames.length() - 1
 }
 
 // The text of the key of a one-entry mapping inside a flow sequence. An implicit key
 // must stay on one line from offset `from` to the cursor.
 fn pair_key_text[V Clonable, B Build[V]](
-	p Parser[V, B], flow Flow, key V, from Int, empty Bool
+	p Parser[V, B], flow Flow, key V, from UInt, empty Bool
 ) String! {
 	if flow.text.view(from, flow.pos).contains("\n") {
 		return error(
@@ -159,7 +162,7 @@ fn flow_property[V Clonable, B Build[V]](
 
 // Reads the tags, anchors and `? ` markers before a flow node at `depth`.
 fn flow_props[V Clonable, B Build[V]](
-	var p Parser[V, B], var flow Flow, var run FlowRun[V], depth Int
+	var p Parser[V, B], var flow Flow, var run FlowRun[V], depth UInt
 ) FlowProps! {
 	var props = FlowProps(
 		as_string: flow.force_string, is_key: run.child_key, written: [], depth: depth
@@ -254,7 +257,9 @@ fn flow_entry[V Clonable, B Build[V]](
 	run.frames[t].explicit.add(name.clone())
 
 	if name == "<<" and not run.frames[t].quoted_key {
-		merged := merge_into(p, flow.line, flow.pos + 1, run.frames[t].entries, value)
+		merged := merge_into(
+			p, flow.line, col_of(flow.pos) + 1, run.frames[t].entries, value
+		)
 		if merged.is_error() { return error(merge_failure(flow, merged.err().clone())) }
 	} else {
 		run.frames[t].entries.add(name, value.clone())
@@ -371,7 +376,7 @@ fn flow_empty_key[V Clonable, B Build[V]](
 
 // The text of the mapping key at the cursor, which must be a scalar.
 fn flow_key_name[V Clonable, B Build[V]](
-	var p Parser[V, B], var flow Flow, level Int
+	var p Parser[V, B], var flow Flow, level UInt
 ) String! {
 	start := flow.pos
 	key := flow_value(p, flow, level, true)?
@@ -461,7 +466,7 @@ fn flow_after[V Clonable, B Build[V]](
 // Parses a flow value at `depth`; with `key`, a mapping key, which cannot be a
 // container.
 export fn flow_value[V Clonable, B Build[V]](
-	var p Parser[V, B], var flow Flow, depth Int, key Bool
+	var p Parser[V, B], var flow Flow, depth UInt, key Bool
 ) V! {
 	var run = FlowRun[V](frames: [FlowFrame[V](level: depth)], child_key: key)
 	var done = p.build.null_value()

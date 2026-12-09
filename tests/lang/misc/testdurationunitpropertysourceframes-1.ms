@@ -10,7 +10,7 @@ test "negative unit overflow" {
 }
 
 test "receiver fault comes first" {
-	void (1 / "".length()).minutes()
+	void (1 / ("".length().to_int() or 0)).minutes()
 }
 
 test "continues with valid units" {

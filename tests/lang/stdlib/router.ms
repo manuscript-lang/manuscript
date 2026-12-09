@@ -278,7 +278,7 @@ test "in-process reads retain the unread body after a bounded chunk" {
 }
 
 fn read_sizes(var exchange HttpExchange, params RouteParams) Void! {
-	limit Int? := if params.get_or("mode", "") == "default" { null } else { 100000 }
+	limit UInt? := if params.get_or("mode", "") == "default" { null } else { 100000 }
 	first := exchange.read(limit)?
 	second := exchange.read(limit)?
 	end := exchange.read(limit)?
@@ -313,7 +313,9 @@ test "in-process reads report EOF immediately for an empty body" {
 }
 
 fn invalid_reads(var exchange HttpExchange, params RouteParams) Void! {
-	for limit in [0, -1] {
+	limit_list List[UInt] := [0]
+
+	for limit in limit_list {
 		read := exchange.read(limit)
 		if read.is_ok() {
 			return error(Error("invalid read size accepted", kind: "EIO"))

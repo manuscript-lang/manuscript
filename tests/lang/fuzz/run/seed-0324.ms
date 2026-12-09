@@ -37,7 +37,7 @@ export fn main() Int {
 	f8 := (((f3 - f3) - f3) + ((97.164 + 926.338) * (860.011 + f3)))
 	say(f"f8 = {f8}")
 
-	i9 := l4.length()
+	i9 := (l4.length().to_int() or 0)
 	say(f"i9 = {i9}")
 
 	l10 := l4.map(x => x * 4)

@@ -6,10 +6,10 @@ import (
 
 // The input is built by the fixture; each operation includes the source's owned body
 // copy.
-fn consume(body Bytes, chunk, count, size Int) Int! {
+fn consume(body Bytes, chunk, count, size UInt) UInt! {
 	var parts = multipart_parts(from_bytes(body.clone(), chunk), "XyZ", null)
-	var seen = 0
-	var bytes = 0
+	var seen UInt = 0
+	var bytes UInt = 0
 
 	while true {
 		next := parts.next()?
@@ -32,7 +32,7 @@ fn consume(body Bytes, chunk, count, size Int) Int! {
 	return ok(bytes)
 }
 
-fn body(size Int, count Int = 1) Bytes {
+fn body(size UInt, count Int = 1) Bytes {
 	payload := "x".repeat(size).to_bytes()
 	var parts List[Part] = []
 	for unused in 0..count {

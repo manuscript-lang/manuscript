@@ -13,6 +13,7 @@ import (
 	KIND_OBJECT,
 	KIND_STRING,
 	MAX_DECODE_DEPTH,
+	NO_SHAPE,
 	SH_ALTERNATIVE,
 	SH_BIGINT,
 	SH_BOOL,
@@ -82,40 +83,45 @@ export type Dec {
 
 // One shape-table entry unpacked into plain fields.
 type Shape {
-	idx, kind, flags, size, name, first, count, elem, value, extra Int
+	idx, size, name, first, count, elem, value UInt
+	kind, flags Int
+	extra UInt32
 }
 
 // A run of `cnt` members starting at `first`, decoded from object node `id` into
 // `base`.
 type Fields {
-	first, cnt, id Int
+	first, cnt, id UInt
 	base Ptr[Void]
 }
 
 type AltPick {
-	idx, pay Int
+	pay UInt
 	has_pay Bool
+	idx UInt?
 }
 
 type MapCtx {
 	key Shape
-	name, v_idx, vsz, id, depth Int
+	name, v_idx, vsz, id UInt
+	depth Int
 	slot, k_sl, v_sl Ptr[Void]
 }
 
 TREE_NONE := 0
 TREE_OK := 1
 TREE_FAIL := 2
-NO_NAME := 4294967295
+NO_NAME UInt := 4294967295
 
-fn load_shape(var dc Dec, idx Int) Shape {
+fn load_shape(var dc Dec, idx UInt) Shape {
 	sh_shape(dc.table, idx, dc.sh)
 
 	w0 := dc.sh[0].to_int()
 	return Shape(
-		idx: idx, kind: w0 & 255, flags: (w0 >>> 8) & 255, size: dc.sh[1].to_int(),
-		name: dc.sh[2].to_int(), first: dc.sh[3].to_int(), count: dc.sh[4].to_int(),
-		elem: dc.sh[5].to_int(), value: dc.sh[6].to_int(), extra: dc.sh[7].to_int()
+		idx: idx, kind: w0 & 255, flags: (w0 >>> 8) & 255, size: dc.sh[1].to_uint64(),
+		name: dc.sh[2].to_uint64(), first: dc.sh[3].to_uint64(),
+		count: dc.sh[4].to_uint64(), elem: dc.sh[5].to_uint64(),
+		value: dc.sh[6].to_uint64(), extra: dc.sh[7]
 	)
 }
 
@@ -133,39 +139,41 @@ fn kind_type_name(kind Int) String {
 	return "value"
 }
 
-fn type_name(table ConstPtr[Void], kind, name Int) String {
+fn type_name(table ConstPtr[Void], kind Int, name UInt) String {
 	if name != NO_NAME { return sh_str_at(table, name) }
 	return kind_type_name(kind)
 }
 
-fn misfit(var dc Dec, sp Shape, id Int) Bool {
+fn misfit(var dc Dec, sp Shape, id UInt) Bool {
 	return mismatch(dc.doc, id, WHY_TYPE, type_name(dc.table, sp.kind, sp.name))
 }
 
-fn member_offset(v Int) Int {
+fn member_offset(raw UInt32) Int {
+	v := raw.to_int()
 	if v >= 2147483648 { return v - 4294967296 }
+
 	return v
 }
 
 fn find_member(
-	table ConstPtr[Void], first, cnt Int, name String, var mem_buf List[UInt32]
-) Int {
-	var i = 0
+	table ConstPtr[Void], first, cnt UInt, name String, var mem_buf List[UInt32]
+) UInt? {
+	var i UInt = 0
 
 	while i < cnt {
 		sh_member(table, first + i, mem_buf)
-		if sh_str_at(table, mem_buf[0].to_int()) == name { return i }
+		if sh_str_at(table, mem_buf[0].to_uint64()) == name { return i }
 
 		i += 1
 	}
 
-	return -1
+	return null
 }
 
-// The index of the member of object node `id` named `name`, or -1.
-fn find_key(d JsonDoc, id Int, name String) Int {
+// The index of the member of object node `id` named `name`, or null.
+fn find_key(d JsonDoc, id UInt, name String) UInt? {
 	nd := d.nodes[id]
-	var j = 0
+	var j UInt = 0
 
 	while j < nd.count {
 		if d.members[nd.first + j].key == name { return j }
@@ -173,17 +181,17 @@ fn find_key(d JsonDoc, id Int, name String) Int {
 		j += 1
 	}
 
-	return -1
+	return null
 }
 
-fn decode_bool(var dc Dec, id Int, slot Ptr[Void]) Bool {
+fn decode_bool(var dc Dec, id UInt, slot Ptr[Void]) Bool {
 	if not expect_kind(dc.doc, id, KIND_BOOL) { return false }
 
 	jr_write_u8(slot, if dc.doc.nodes[id].first != 0 { 1 } else { 0 })
 	return true
 }
 
-fn decode_u64(var dc Dec, sp Shape, id Int, slot Ptr[Void]) Bool {
+fn decode_u64(var dc Dec, sp Shape, id UInt, slot Ptr[Void]) Bool {
 	text := dc.doc.nodes[id].text
 	if text.starts_with("-") { return misfit(dc, sp, id) }
 
@@ -196,17 +204,17 @@ fn decode_u64(var dc Dec, sp Shape, id Int, slot Ptr[Void]) Bool {
 
 // Whether `v` fits an integer `size` bytes wide that is unsigned when `kind` is
 // `SH_UINT`.
-fn int_fits(kind, size, v Int) Bool {
+fn int_fits(kind Int, size UInt, v Int) Bool {
 	if size >= 8 { return true }
 
-	bits := size * 8
+	bits := (size * 8).to_int() or 64
 	if kind == SH_UINT { return v >= 0 and v < (1 << bits) }
 
 	half := 1 << (bits - 1)
 	return v >= -half and v < half
 }
 
-fn decode_int(var dc Dec, sp Shape, id Int, slot Ptr[Void]) Bool {
+fn decode_int(var dc Dec, sp Shape, id UInt, slot Ptr[Void]) Bool {
 	if not expect_kind(dc.doc, id, KIND_NUMBER) { return false }
 	if sp.kind == SH_UINT and sp.size == 8 { return decode_u64(dc, sp, id, slot) }
 
@@ -217,7 +225,7 @@ fn decode_int(var dc Dec, sp Shape, id Int, slot Ptr[Void]) Bool {
 	return true
 }
 
-fn decode_float(var dc Dec, sp Shape, id Int, slot Ptr[Void]) Bool {
+fn decode_float(var dc Dec, sp Shape, id UInt, slot Ptr[Void]) Bool {
 	if not expect_kind(dc.doc, id, KIND_NUMBER) { return false }
 
 	text := dc.doc.nodes[id].text
@@ -245,14 +253,14 @@ fn decode_float(var dc Dec, sp Shape, id Int, slot Ptr[Void]) Bool {
 	return true
 }
 
-fn decode_string(var dc Dec, id Int, slot Ptr[Void]) Bool {
+fn decode_string(var dc Dec, id UInt, slot Ptr[Void]) Bool {
 	if not expect_kind(dc.doc, id, KIND_STRING) { return false }
 
 	msstd_sh_set_str(slot, dc.doc.nodes[id].text)
 	return true
 }
 
-fn decode_bytes(var dc Dec, sp Shape, id Int, slot Ptr[Void]) Bool {
+fn decode_bytes(var dc Dec, sp Shape, id UInt, slot Ptr[Void]) Bool {
 	if not expect_kind(dc.doc, id, KIND_STRING) { return false }
 
 	dec := base64_decode(dc.doc.nodes[id].text)
@@ -265,7 +273,7 @@ fn decode_bytes(var dc Dec, sp Shape, id Int, slot Ptr[Void]) Bool {
 	}
 }
 
-fn decode_scalar(var dc Dec, sp Shape, id Int, slot Ptr[Void]) Bool {
+fn decode_scalar(var dc Dec, sp Shape, id UInt, slot Ptr[Void]) Bool {
 	if sp.kind == SH_BOOL { return decode_bool(dc, id, slot) }
 	if sp.kind == SH_INT or sp.kind == SH_UINT { return decode_int(dc, sp, id, slot) }
 	if sp.kind == SH_FLOAT { return decode_float(dc, sp, id, slot) }
@@ -275,14 +283,14 @@ fn decode_scalar(var dc Dec, sp Shape, id Int, slot Ptr[Void]) Bool {
 	return misfit(dc, sp, id)
 }
 
-fn decode_list(var dc Dec, sp Shape, id Int, slot Ptr[Void], depth Int) Bool {
+fn decode_list(var dc Dec, sp Shape, id UInt, slot Ptr[Void], depth Int) Bool {
 	if not expect_kind(dc.doc, id, KIND_ARRAY) { return false }
 
 	cnt := dc.doc.nodes[id].count
-	var el_sz = 0
+	var el_sz UInt = 0
 	msstd_jr_list_op(0, slot, dc.table, sp.elem, cnt, pointer_to(el_sz))
 
-	var i = 0
+	var i UInt = 0
 
 	while i < cnt {
 		item := jr_ptr_field(slot, el_sz, i)
@@ -300,26 +308,26 @@ fn decode_list(var dc Dec, sp Shape, id Int, slot Ptr[Void], depth Int) Bool {
 	return true
 }
 
-fn decode_set(var dc Dec, sp Shape, id Int, slot Ptr[Void], depth Int) Bool {
+fn decode_set(var dc Dec, sp Shape, id UInt, slot Ptr[Void], depth Int) Bool {
 	if not expect_kind(dc.doc, id, KIND_ARRAY) { return false }
 
 	cnt := dc.doc.nodes[id].count
 	k_sz := load_shape(dc, sp.elem).size
-	void msstd_jr_map_op(0, slot, dc.table, sp.elem, -1, cnt, null, null)
+	void msstd_jr_map_op(0, slot, dc.table, sp.elem, NO_SHAPE, cnt, null, null)
 
 	item := jr_alloc(k_sz)
-	var i = 0
+	var i UInt = 0
 
 	while i < cnt {
 		jr_zero(item, k_sz)
 
 		if not decode_with(dc, sp.elem, doc_child(dc.doc, id, i), item, depth + 1) {
-			void msstd_jr_map_op(2, slot, dc.table, sp.elem, -1, 0, null, null)
+			void msstd_jr_map_op(2, slot, dc.table, sp.elem, NO_SHAPE, 0, null, null)
 			ms_free(item)
 			return false
 		}
 
-		void msstd_jr_map_op(1, slot, dc.table, sp.elem, -1, 0, item, item)
+		void msstd_jr_map_op(1, slot, dc.table, sp.elem, NO_SHAPE, 0, item, item)
 		i += 1
 	}
 
@@ -344,12 +352,12 @@ fn fill_int_key(key Shape, k_sl Ptr[Void], kn String) Bool {
 
 fn fill_alt_key(var dc Dec, key Shape, k_sl Ptr[Void], kn String) Bool {
 	idx := find_member(dc.table, key.first, key.count, kn, dc.mem)
-	if idx < 0 { return false }
+	if idx == null { return false }
 
 	sh_member(dc.table, key.first + idx, dc.mem)
 	if dc.mem[5].to_int() != 0 { return false }
 
-	jr_write_alt_tag(k_sl, key.flags, key.extra, dc.mem[3])
+	jr_write_alt_tag(k_sl, key.flags, key.extra.to_uint64(), dc.mem[3])
 	return true
 }
 
@@ -373,7 +381,7 @@ fn map_misfit(var dc Dec, mc MapCtx) Bool {
 	return mismatch(dc.doc, mc.id, WHY_TYPE, type_name(dc.table, SH_MAP, mc.name))
 }
 
-fn map_entry(var dc Dec, mc MapCtx, i Int) Bool {
+fn map_entry(var dc Dec, mc MapCtx, i UInt) Bool {
 	kn := doc_key(dc.doc, mc.id, i)
 	jr_zero(mc.k_sl, mc.key.size)
 	if not fill_key(dc, mc, kn) { return map_misfit(dc, mc) }
@@ -395,7 +403,7 @@ fn map_entry(var dc Dec, mc MapCtx, i Int) Bool {
 	return true
 }
 
-fn decode_map(var dc Dec, sp Shape, id Int, slot Ptr[Void], depth Int) Bool {
+fn decode_map(var dc Dec, sp Shape, id UInt, slot Ptr[Void], depth Int) Bool {
 	if not expect_kind(dc.doc, id, KIND_OBJECT) { return false }
 
 	key := load_shape(dc, sp.elem)
@@ -410,7 +418,7 @@ fn decode_map(var dc Dec, sp Shape, id Int, slot Ptr[Void], depth Int) Bool {
 		slot: slot, k_sl: k_sl, v_sl: v_sl
 	)
 	var ok = true
-	var i = 0
+	var i UInt = 0
 
 	while i < cnt and ok {
 		ok = map_entry(dc, mc, i)
@@ -425,14 +433,14 @@ fn decode_map(var dc Dec, sp Shape, id Int, slot Ptr[Void], depth Int) Bool {
 	return false
 }
 
-fn decode_container(var dc Dec, sp Shape, id Int, slot Ptr[Void], depth Int) Bool {
+fn decode_container(var dc Dec, sp Shape, id UInt, slot Ptr[Void], depth Int) Bool {
 	if sp.kind == SH_LIST { return decode_list(dc, sp, id, slot, depth) }
 	if sp.kind == SH_SET { return decode_set(dc, sp, id, slot, depth) }
 
 	return decode_map(dc, sp, id, slot, depth)
 }
 
-fn decode_heap_optional(var dc Dec, sp Shape, id Int, slot Ptr[Void], depth Int) Bool {
+fn decode_heap_optional(var dc Dec, sp Shape, id UInt, slot Ptr[Void], depth Int) Bool {
 	blk := jr_alloc(load_shape(dc, sp.elem).size)
 
 	if not decode_with(dc, sp.elem, id, blk, depth + 1) {
@@ -444,7 +452,7 @@ fn decode_heap_optional(var dc Dec, sp Shape, id Int, slot Ptr[Void], depth Int)
 	return true
 }
 
-fn decode_optional(var dc Dec, sp Shape, id Int, slot Ptr[Void], depth Int) Bool {
+fn decode_optional(var dc Dec, sp Shape, id UInt, slot Ptr[Void], depth Int) Bool {
 	if dc.doc.nodes[id].kind == KIND_NULL { return true }
 	if (sp.flags & SH_FLAG_HEAP_PAYLOAD) != 0 {
 		return decode_heap_optional(dc, sp, id, slot, depth)
@@ -461,11 +469,11 @@ fn decode_optional(var dc Dec, sp Shape, id Int, slot Ptr[Void], depth Int) Bool
 
 fn check_unknown_fields(var dc Dec, fl Fields) Bool {
 	obj_cnt := dc.doc.nodes[fl.id].count
-	var i = 0
+	var i UInt = 0
 
 	while i < obj_cnt {
 		name := doc_key(dc.doc, fl.id, i)
-		if find_member(dc.table, fl.first, fl.cnt, name, dc.mem) < 0 {
+		if find_member(dc.table, fl.first, fl.cnt, name, dc.mem) == null {
 			return mismatch(dc.doc, fl.id, WHY_UNKNOWN, "")
 		}
 
@@ -476,30 +484,30 @@ fn check_unknown_fields(var dc Dec, fl Fields) Bool {
 }
 
 // Drops the first `upto` fields of `fl` that were already decoded.
-fn drop_fields(var dc Dec, fl Fields, upto Int) Void {
-	var done = 0
+fn drop_fields(var dc Dec, fl Fields, upto UInt) Void {
+	var done UInt = 0
 
 	while done < upto {
 		sh_member(dc.table, fl.first + done, dc.mem)
 
-		e_shape := dc.mem[1].to_int()
-		e_off := member_offset(dc.mem[2].to_int())
+		e_shape := dc.mem[1].to_uint64()
+		e_off := member_offset(dc.mem[2])
 		msstd_jr_drop_slot(dc.table, e_shape, msstd_sh_add(fl.base.as_const(), e_off))
 		done += 1
 	}
 }
 
-fn decode_field(var dc Dec, fl Fields, i, depth Int) Bool {
+fn decode_field(var dc Dec, fl Fields, i UInt, depth Int) Bool {
 	sh_member(dc.table, fl.first + i, dc.mem)
 
-	f_shape := dc.mem[1].to_int()
-	f_off := member_offset(dc.mem[2].to_int())
+	f_shape := dc.mem[1].to_uint64()
+	f_off := member_offset(dc.mem[2])
 	f_flags := dc.mem[6].to_int()
-	fname := sh_str_at(dc.table, dc.mem[0].to_int())
+	fname := sh_str_at(dc.table, dc.mem[0].to_uint64())
 	slot := msstd_sh_add(fl.base.as_const(), f_off)
 	found := find_key(dc.doc, fl.id, fname)
 
-	if found >= 0 {
+	if found != null {
 		child := doc_child(dc.doc, fl.id, found)
 		return decode_with(dc, f_shape, child, slot, depth + 1)
 	}
@@ -519,7 +527,7 @@ fn decode_field(var dc Dec, fl Fields, i, depth Int) Bool {
 }
 
 fn decode_fields(var dc Dec, fl Fields, depth Int) Bool {
-	var i = 0
+	var i UInt = 0
 
 	while i < fl.cnt {
 		if not decode_field(dc, fl, i, depth) {
@@ -538,7 +546,7 @@ fn decode_fields_checked(var dc Dec, fl Fields, depth Int) Bool {
 	return decode_fields(dc, fl, depth)
 }
 
-fn decode_record(var dc Dec, sp Shape, id Int, base Ptr[Void], depth Int) Bool {
+fn decode_record(var dc Dec, sp Shape, id UInt, base Ptr[Void], depth Int) Bool {
 	if not expect_kind(dc.doc, id, KIND_OBJECT) { return false }
 
 	fl := Fields(first: sp.first, cnt: sp.count, id: id, base: base)
@@ -546,7 +554,7 @@ fn decode_record(var dc Dec, sp Shape, id Int, base Ptr[Void], depth Int) Bool {
 }
 
 // Finds the variant named by node `id`: a bare string, or an object with one key.
-fn pick_variant(var dc Dec, sp Shape, id Int) AltPick {
+fn pick_variant(var dc Dec, sp Shape, id UInt) AltPick {
 	nd := dc.doc.nodes[id]
 
 	if nd.kind == KIND_STRING {
@@ -555,22 +563,23 @@ fn pick_variant(var dc Dec, sp Shape, id Int) AltPick {
 	}
 
 	if nd.kind != KIND_OBJECT or nd.count != 1 {
-		return AltPick(idx: -1, pay: 0, has_pay: false)
+		return AltPick(idx: null, pay: 0, has_pay: false)
 	}
 
 	idx := find_member(dc.table, sp.first, sp.count, doc_key(dc.doc, id, 0), dc.mem)
 	return AltPick(idx: idx, pay: doc_child(dc.doc, id, 0), has_pay: true)
 }
 
-fn decode_alt(var dc Dec, sp Shape, id Int, base Ptr[Void], depth Int) Bool {
+fn decode_alt(var dc Dec, sp Shape, id UInt, base Ptr[Void], depth Int) Bool {
 	pk := pick_variant(dc, sp, id)
-	if pk.idx < 0 { return mismatch(dc.doc, id, WHY_VARIANT, "") }
+	pidx := pk.idx
+	if pidx == null { return mismatch(dc.doc, id, WHY_VARIANT, "") }
 
-	sh_member(dc.table, sp.first + pk.idx, dc.mem)
+	sh_member(dc.table, sp.first + pidx, dc.mem)
 
 	wh_tag := dc.mem[3]
-	wh_first := dc.mem[4].to_int()
-	wh_count := dc.mem[5].to_int()
+	wh_first := dc.mem[4].to_uint64()
+	wh_count := dc.mem[5].to_uint64()
 	if (wh_count == 0) == pk.has_pay { return misfit(dc, sp, id) }
 
 	if pk.has_pay {
@@ -580,11 +589,11 @@ fn decode_alt(var dc Dec, sp Shape, id Int, base Ptr[Void], depth Int) Bool {
 		if not decode_fields_checked(dc, fl, depth) { return false }
 	}
 
-	jr_write_alt_tag(base, sp.flags, sp.extra, wh_tag)
+	jr_write_alt_tag(base, sp.flags, sp.extra.to_uint64(), wh_tag)
 	return true
 }
 
-fn decode_aggregate(var dc Dec, sp Shape, id Int, slot Ptr[Void], depth Int) Bool {
+fn decode_aggregate(var dc Dec, sp Shape, id UInt, slot Ptr[Void], depth Int) Bool {
 	boxed := (sp.flags & SH_FLAG_BOXED) != 0
 	base := if boxed { jr_alloc(sp.value) } else { slot }
 	ok := if sp.kind == SH_RECORD {
@@ -603,19 +612,19 @@ fn decode_aggregate(var dc Dec, sp Shape, id Int, slot Ptr[Void], depth Int) Boo
 	return true
 }
 
-fn decode_sum(var dc Dec, sp Shape, id Int, slot Ptr[Void], depth Int) Bool {
+fn decode_sum(var dc Dec, sp Shape, id UInt, slot Ptr[Void], depth Int) Bool {
 	if sp.kind == SH_OPTIONAL { return decode_optional(dc, sp, id, slot, depth) }
 	return decode_aggregate(dc, sp, id, slot, depth)
 }
 
-fn decode_decimal(var dc Dec, sp Shape, id Int, slot Ptr[Void]) Bool {
+fn decode_decimal(var dc Dec, sp Shape, id UInt, slot Ptr[Void]) Bool {
 	if not expect_kind(dc.doc, id, KIND_NUMBER) { return false }
 	if msstd_decimal_parse(dc.doc.nodes[id].text, slot) == 0 { return true }
 
 	return misfit(dc, sp, id)
 }
 
-fn decode_bigint(var dc Dec, sp Shape, id Int, slot Ptr[Void]) Bool {
+fn decode_bigint(var dc Dec, sp Shape, id UInt, slot Ptr[Void]) Bool {
 	if not expect_kind(dc.doc, id, KIND_NUMBER) { return false }
 
 	var big Ptr[Void]? = null
@@ -632,7 +641,7 @@ fn decode_bigint(var dc Dec, sp Shape, id Int, slot Ptr[Void]) Bool {
 	return misfit(dc, sp, id)
 }
 
-fn decode_object(var dc Dec, sp Shape, id Int, slot Ptr[Void]) Bool {
+fn decode_object(var dc Dec, sp Shape, id UInt, slot Ptr[Void]) Bool {
 	nd := dc.doc.nodes[id]
 	res := msstd_jr_parse_object(
 		dc.table, sp.idx, if nd.kind == KIND_STRING { 1 } else { 0 }, nd.text, slot
@@ -643,7 +652,7 @@ fn decode_object(var dc Dec, sp Shape, id Int, slot Ptr[Void]) Bool {
 	return misfit(dc, sp, id)
 }
 
-fn decode_ext(var dc Dec, sp Shape, id Int, slot Ptr[Void]) Bool {
+fn decode_ext(var dc Dec, sp Shape, id UInt, slot Ptr[Void]) Bool {
 	if sp.kind == SH_DECIMAL { return decode_decimal(dc, sp, id, slot) }
 	if sp.kind == SH_BIGINT { return decode_bigint(dc, sp, id, slot) }
 	if sp.kind == SH_OBJECT { return decode_object(dc, sp, id, slot) }
@@ -653,13 +662,13 @@ fn decode_ext(var dc Dec, sp Shape, id Int, slot Ptr[Void]) Bool {
 
 // Decodes through the type's JSON tree constructor when the shape has one: `TREE_NONE`
 // when it has none, else `TREE_OK` or `TREE_FAIL`.
-fn decode_tree(var dc Dec, sp Shape, id Int, slot Ptr[Void]) Int {
+fn decode_tree(var dc Dec, sp Shape, id UInt, slot Ptr[Void]) Int {
 	if (sp.flags & SH_FLAG_JSON_TREE) == 0 { return TREE_NONE }
 
 	hooks := sh_opt_cptr(dc.table, 8)
 	if hooks == null { return TREE_NONE }
 
-	hk := msstd_sh_add(hooks, sp.idx * 40).as_const()
+	hk := msstd_sh_add(hooks, (sp.idx * 40).to_int() or 0).as_const()
 	desc := sh_opt_cptr(hk, 0)
 	ctor := sh_opt_cptr(hk, 32)
 	if desc == null or ctor == null { return TREE_NONE }
@@ -670,7 +679,7 @@ fn decode_tree(var dc Dec, sp Shape, id Int, slot Ptr[Void]) Int {
 }
 
 // Decodes node `id` into `slot` as shape `idx`; on failure `dc.doc` records where.
-export fn decode_with(var dc Dec, idx, id Int, slot Ptr[Void], depth Int) Bool {
+export fn decode_with(var dc Dec, idx, id UInt, slot Ptr[Void], depth Int) Bool {
 	sp := load_shape(dc, idx)
 	if depth >= MAX_DECODE_DEPTH { return misfit(dc, sp, id) }
 

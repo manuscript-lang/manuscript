@@ -35,13 +35,12 @@ fn room_owner(var inbox ReadStream[Command]) Void! {
 				members.append(out)
 			}
 			Command.Say(text) => {
-				var i = 0
+				var i UInt = 0
 
 				while i < members.length() {
 					if members[i].write(
 						WebSocketMessage(
-							text.to_bytes(),
-							WebSocketKind.Text,
+							text.to_bytes(), WebSocketKind.Text
 						)
 					).is_error() {
 						members.remove(i)
@@ -63,9 +62,8 @@ fn split_socket(move socket WebSocket, var cmds WriteStream[Command]) Void! {
 // on to the room until it leaves. The socket's two ends arrive together, so the record
 // splits at its last use.
 fn relay(
-	move input ReadStream[WebSocketMessage],
-	move output WriteStream[WebSocketMessage],
-	var cmds WriteStream[Command],
+	move input ReadStream[WebSocketMessage], move output WriteStream[WebSocketMessage],
+	var cmds WriteStream[Command]
 ) Void! {
 	cmds.write(Command.Join(forward(output)))?
 
@@ -90,12 +88,8 @@ fn relay(
 
 fn tls_options() TlsOptions {
 	return TlsOptions(
-		server_name: "",
-		roots_pem: "",
-		certificate_pem: "",
-		private_key_pem: "",
-		alpn: [],
-		require_client_certificate: false,
+		server_name: "", roots_pem: "", certificate_pem: "", private_key_pem: "",
+		alpn: [], require_client_certificate: false
 	)
 }
 
@@ -107,34 +101,23 @@ test "a room owner pushes each line to every connected websocket" {
 
 	handler := fn(var exchange HttpExchange) Void! {
 		socket := exchange.upgrade(
-			allowed_origins: [],
-			subprotocols: [],
-			max_message_bytes: 1024,
+			allowed_origins: [], subprotocols: [], max_message_bytes: 1024
 		)?
 		var cmds = room.writer()
 		return split_socket(socket, cmds)
 	}
 
 	server := serve(
-		address: "127.0.0.1:0",
-		handler: handler,
-		options: HttpServerOptions(
-			timeout: 5.seconds(),
-			grace: 0.seconds(),
-			tls: null,
-		),
+		address: "127.0.0.1:0", handler: handler,
+		options: HttpServerOptions(timeout: 5.seconds(), grace: 0.seconds(), tls: null)
 	)?
 	client_options := WebSocketOptions(
-		headers: (text_headers(Map[String, String]())?),
-		subprotocols: [],
-		max_message_bytes: 1024,
-		timeout: 2.seconds(),
-		tls: tls_options(),
-		compression: false,
+		headers: (text_headers(Map[String, String]())?), subprotocols: [],
+		max_message_bytes: 1024, timeout: 2.seconds(), tls: tls_options(),
+		compression: false
 	)
 	var alice = web_socket(
-		url: f"ws://{server.address()}/",
-		options: client_options.clone(),
+		url: f"ws://{server.address()}/", options: client_options.clone()
 	)?
 
 	// Each client waits to hear its own line, which proves the room holds its output,

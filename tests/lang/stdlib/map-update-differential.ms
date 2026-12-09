@@ -21,7 +21,7 @@ fn Tag.hash() Int {
 
 fn append_length(xs List[Int]) List[Int] {
 	var out = xs.clone()
-	out.append(xs.length())
+	out.append(xs.length().to_int() or 0)
 	return out
 }
 
@@ -36,8 +36,9 @@ test "update matches get_or and add for String keys" {
 
 	for index in 0..words.length() {
 		w := words[index]
-		once.update(w.clone(), 1, v => v * 2 - index)
-		twice.add(w.clone(), twice.get_or(w, 1) * 2 - index)
+		step := index.to_int() or 0
+		once.update(w.clone(), 1, v => v * 2 - step)
+		twice.add(w.clone(), twice.get_or(w, 1) * 2 - step)
 	}
 
 	expect_equal(once.length(), twice.length())?

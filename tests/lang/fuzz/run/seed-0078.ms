@@ -16,8 +16,7 @@ export fn main() Int {
 	l2 := l1.drop(1)
 	say(f"l2 = {l2} len {l2.length()}")
 
-	var l3 = l2.clone()
-	l3.append(78)
+	l3 := l2.concat([78])
 	say(f"l3 = {l3} len {l3.length()}")
 
 	var acc4 = 0
@@ -57,7 +56,7 @@ export fn main() Int {
 	s9 := "x"
 	say(f"s9 = [{s9}]")
 
-	i10 := s8.scalar_length()
+	i10 := (s8.scalar_length().to_int() or 0)
 	say(f"i10 = {i10}")
 
 	s11 := "MiXeD CaSe"
@@ -72,7 +71,7 @@ export fn main() Int {
 	i14 := 13
 	say(f"i14 = {i14}")
 
-	i15 := ((l3.length() * i6) - (l13.length() - i6))
+	i15 := (((l3.length().to_int() or 0) * i6) - ((l13.length().to_int() or 0) - i6))
 	say(f"i15 = {i15}")
 	return 0
 }

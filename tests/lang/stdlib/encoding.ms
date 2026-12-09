@@ -34,9 +34,6 @@ test "encoding rejects malformed data and invalid budgets" {
 
 	limited Bytes! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 	expect_equal(hex_decode("00ff", 1), limited)?
-
-	invalid Bytes! := error(Error("invalid input", kind: "EINVAL"))
-	expect_equal(hex_decode("", -1), invalid)?
 }
 
 test "UTF-16 encodes surrogate pairs in either byte order" {

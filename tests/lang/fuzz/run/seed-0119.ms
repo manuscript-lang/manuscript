@@ -9,7 +9,7 @@ fn say(text String) Void {
 	void stdout().write(f"{text}\n")
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -68,7 +68,7 @@ export fn main() Int {
 	l10 := l9.filter(x => x > (-2))
 	say(f"l10 = {l10} len {l10.length()}")
 
-	s11 := (f"{l9.length()}:" + "beta").trim()
+	s11 := (f"{(l9.length().to_int() or 0)}:" + "beta").trim()
 	say(f"s11 = [{s11}]")
 
 	s12 := (s11.trim() + "beta".reverse()).reverse()

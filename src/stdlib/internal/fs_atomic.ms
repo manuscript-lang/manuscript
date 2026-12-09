@@ -37,7 +37,7 @@ fn through_links(path String) String {
 // A sibling name for `path` that stays within the 255-byte file name limit: the file
 // name is cut to 32 characters.
 fn temporary_name(path, stamp String) String {
-	var split = 0
+	var split UInt = 0
 	slash := path.last_index_of("/")
 	if slash != null { split = slash + 1 }
 
@@ -52,9 +52,9 @@ fn temporary_name(path, stamp String) String {
 }
 
 // The first `count` scalars of `text`.
-fn leading_scalars(text String, count Int) String {
-	var end = 0
-	var seen = 0
+fn leading_scalars(text String, count UInt) String {
+	var end UInt = 0
+	var seen UInt = 0
 
 	for c in text.chars() {
 		if seen == count { break }
@@ -73,7 +73,7 @@ export fn fs_replace_atomically(link String, data Bytes) Void! {
 	if info := existing { mode = info.permissions }
 
 	stamp := now()
-	var attempt = 0
+	var attempt UInt = 0
 
 	while attempt < 16 {
 		temporary := temporary_name(

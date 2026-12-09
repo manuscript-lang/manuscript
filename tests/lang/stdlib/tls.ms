@@ -246,19 +246,19 @@ test "connect_tls trusts only the system roots and tls_info rejects plain TCP" {
 	expect_false(client.info.tls_info().is_ok())?
 }
 
-fn count_until_eof(listener Listener) Int {
+fn count_until_eof(listener Listener) UInt? {
 	var accepted = listener.accept(5.seconds()).wait()
-	if accepted.is_error() { return -1 }
+	if accepted.is_error() { return null }
 
 	var connection = accepted.get()
-	var total = 0
+	var total UInt = 0
 	var reads = 0
 
 	while reads < 100000 {
 		reads += 1
 
 		chunk := recv(connection, 5.seconds())
-		if chunk.is_error() { return -2 }
+		if chunk.is_error() { return null }
 		if chunk.get() == null { break }
 
 		total += (chunk.get() or Bytes([])).length()

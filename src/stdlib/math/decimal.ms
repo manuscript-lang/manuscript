@@ -133,7 +133,7 @@ Rounds exactly and formats in plain decimal notation with exactly `digits` fract
 `digits` ranges from 0 through 6176; any other value returns EINVAL.
 An omitted or `null` mode selects HalfEven. A result that rounds to zero has no minus sign.
 */
-fn Decimal.to_fixed(digits Int, mode RoundingMode?) String! {
+fn Decimal.to_fixed(digits UInt, mode RoundingMode?) String! {
 	return msstd_decimal_to_fixed(self, digits, mode)
 }
 

@@ -168,8 +168,11 @@ static bool promise_wait_fits(const Body *body, MsTy actual, MsTy expected) {
 
 static bool uncalled_function(const Body *body, MsTy actual, MsTy expected) {
   const MsTyTable *types = &body->program->types;
-  return ms_ty_kind(types, actual) == MS_TY_FUNCTION && ms_ty_kind(types, expected) != MS_TY_FUNCTION &&
-         ms_ty_param_count(types, actual) == 0 && ms_ty_result(types, actual) == expected;
+  if (ms_ty_kind(types, actual) != MS_TY_FUNCTION || ms_ty_kind(types, expected) == MS_TY_FUNCTION ||
+      ms_ty_param_count(types, actual) != 0) return false;
+  const MsTy result = ms_ty_result(types, actual);
+  /* `xs.length > 0`: the call would give a UInt where the other side is an Int, still the mistake of a missing `()`. */
+  return result == expected || (ms_builtin_is_int(ms_ty_builtin(types, result)) && ms_builtin_is_int(ms_ty_builtin(types, expected)));
 }
 
 static void append_hints(Body *body, MsStrBuild *out, MsTy actual, MsTy expected) {
@@ -207,7 +210,7 @@ static void append_hints(Body *body, MsStrBuild *out, MsTy actual, MsTy expected
                      ms_ty_args(types, actual)[0], expected);
     found = true;
   } else if (uncalled_function(body, actual, expected)) {
-    ms_check_appendf(body->program, &hint, "this is a method, not a property; call it with parentheses to get its %T result, as in `xs.length()`", expected);
+    ms_check_appendf(body->program, &hint, "this is a method, not a property; call it with parentheses to get its %T result, as in `xs.length()`", ms_ty_result(types, actual));
     found = true;
   }
   if (found) {

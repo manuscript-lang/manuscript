@@ -71,7 +71,7 @@ fn parse_line(line String) Pair? {
     return Pair(name: parts[0].clone(), count: count)
 }
 
-fn bump(var seen Set[String], move word String) Int {
+fn bump(var seen Set[String], move word String) UInt {
     seen.add(word)
     return seen.length()
 }

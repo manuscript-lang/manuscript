@@ -33,7 +33,7 @@ export fn main() Int {
 	l5 := [10, (-28)]
 	say(f"l5 = {l5} len {l5.length()}")
 
-	i6 := (l5.length() + ((i2 - i4) + (-(-29008966446))))
+	i6 := ((l5.length().to_int() or 0) + ((i2 - i4) + (-(-29008966446))))
 	say(f"i6 = {i6}")
 	return 0
 }

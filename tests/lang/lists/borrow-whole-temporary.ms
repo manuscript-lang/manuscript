@@ -7,11 +7,11 @@ import stdout from "@std/io/io.ms"
 
 type Big {
 	name String
-	items List[Int]
+	items List[UInt]
 }
 
-fn mk(n Int) Big {
-	var xs = List[Int]()
+fn mk(n UInt) Big {
+	var xs = List[UInt]()
 	for i in 0..n {
 		xs.append(i)
 	}
@@ -24,7 +24,7 @@ fn pass[T](hold x T) &T => x
 
 fn hold Big.me() &Big => return self
 
-fn first_of(b Big) Int {
+fn first_of(b Big) UInt {
 	return b.items[0]
 }
 

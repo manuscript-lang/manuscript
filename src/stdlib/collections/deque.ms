@@ -8,9 +8,9 @@ export type Deque[T] {
 	// operations, not this field.
 	slots List[T?] = []
 	// Index in `slots` of the front value. Internal state.
-	start Int = 0
+	start UInt = 0
 	// Number of values held. Internal state; read it with `length()`.
-	size Int = 0
+	size UInt = 0
 }
 
 // Reports whether the deque holds no values.
@@ -90,14 +90,15 @@ Example: with 1, 2, 3, 4 queued, `rotate(1)` leaves 2, 3, 4, 1.
 fn var Deque[T].rotate(by Int) Void {
 	if self.size < 2 { return }
 
-	var steps = by % self.size
+	count := self.size.to_int() or 0
+	var steps = by % count
 
 	// Choose the shorter direction after reducing the signed `by`.
 	// Half-turn ties keep their original direction; Int.min is never negated.
-	if steps > self.size / 2 {
-		steps -= self.size
-	} else if steps < -(self.size / 2) {
-		steps += self.size
+	if steps > count / 2 {
+		steps -= count
+	} else if steps < -(count / 2) {
+		steps += count
 	}
 
 	while steps > 0 {
@@ -132,13 +133,13 @@ fn Deque[T Clonable].to_list() List[T] {
 }
 
 // Returns the number of values in the deque.
-fn Deque[T].length() Int {
+fn Deque[T].length() UInt {
 	return self.size
 }
 
 // Returns the value at `index` counted from the front, or `null` when out of range.
-fn hold Deque[T].get(index Int) &T? {
-	if index < 0 or index >= self.size { return null }
+fn hold Deque[T].get(index UInt) &T? {
+	if index >= self.size { return null }
 	return self.slots[slot_of(self, index)]
 }
 
@@ -166,11 +167,9 @@ fn grow[T](var deque Deque[T]) Void {
 			deque.slots.swap(at, capacity + at)
 		}
 	} else {
-		var at = capacity - 1
-
-		while at >= deque.start {
+		for k in 0..capacity - deque.start {
+			at := capacity - 1 - k
 			deque.slots.swap(at, at + shift)
-			at -= 1
 		}
 
 		deque.start += shift
@@ -179,7 +178,7 @@ fn grow[T](var deque Deque[T]) Void {
 
 // Returns the ring-buffer index of the value `offset` places after the front. `offset`
 // is at most the capacity.
-fn slot_of[T](deque Deque[T], offset Int) Int {
+fn slot_of[T](deque Deque[T], offset UInt) UInt {
 	at := deque.start + offset
 	capacity := deque.slots.length()
 	if at >= capacity { return at - capacity }

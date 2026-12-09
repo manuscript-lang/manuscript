@@ -35,11 +35,11 @@ fn Map[T, U].fold[A](move initial A, step fn(A, T, U) A) A {
 fn Map[T, U].fold_right[A](move initial A, step fn(A, T, U) A) A {
 	var acc = initial
 	keys := self.keys()
-	var i = keys.length() - 1
+	var i = keys.length()
 
-	while i >= 0 {
-		acc = step(acc, keys[i], self[keys[i]])
+	while i > 0 {
 		i -= 1
+		acc = step(acc, keys[i], self[keys[i]])
 	}
 
 	return acc
@@ -100,7 +100,7 @@ fn Map[T, U].contains(key T) Bool { ... }
 fn hold Map[T, U].get(key T) &U? { ... }
 
 // Returns the number of entries.
-fn Map[T, U].length() Int { ... }
+fn Map[T, U].length() UInt { ... }
 
 // Inserts or replaces a value; replacement keeps the original key and insertion
 // position.
@@ -175,15 +175,15 @@ fn Map[T Hashable & Clonable, U Clonable].find_last(
 	predicate fn(T, U) Bool
 ) MapEntry[T, U]? {
 	keys := self.keys()
-	var i = keys.length() - 1
+	var i = keys.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
+
 		value := self[keys[i]]
 		if predicate(keys[i], value) {
 			return MapEntry(key: keys[i].clone(), value: value)
 		}
-
-		i -= 1
 	}
 
 	return null
@@ -198,7 +198,7 @@ fn hold Map[T Hashable, U].values() &List[U] { ... }
 fn Map[T Hashable & Clonable, U Clonable].entries() List[MapEntry[T, U]] {
 	var out = List[MapEntry[T, U]](reserve: self.length())
 	keys := self.keys()
-	var at = 0
+	var at UInt = 0
 
 	for value in self.values() {
 		out.append(MapEntry(key: keys[at].clone(), value: value.clone()))

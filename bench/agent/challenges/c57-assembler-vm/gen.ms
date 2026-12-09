@@ -12,7 +12,7 @@ JT := "\n.data\ntable:  .word case0, case1, case2\n.text\nmain:   in r5\n       
 
 fn strip_nl(text String) String {
 	var chars = text.chars().clone()
-	var start = 0
+	var start UInt = 0
 	var end = chars.length()
 	while start < end and chars[start] == "\n" {
 		start += 1
@@ -221,7 +221,7 @@ export fn gen_c57() Void {
 		"budget-bad", ".budget 0\nmain: halt", "equ-bad-name", ".equ 1x, 5\n",
 		"error-line-number", "; line 1\n\n  \nmain: nop ; four\n\n nope\n"
 	]
-	var k = 0
+	var k UInt = 0
 
 	while k < asm_errors.length() {
 		add(cs, "asm-" + asm_errors[k], asm_errors[k + 1].clone())

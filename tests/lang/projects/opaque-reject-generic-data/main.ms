@@ -8,6 +8,6 @@ fn wrap[T](v T) String {
 	return stringify(v).get_or("")
 }
 
-export fn main() Int {
+export fn main() UInt {
 	return wrap(approve("u")).length()
 }

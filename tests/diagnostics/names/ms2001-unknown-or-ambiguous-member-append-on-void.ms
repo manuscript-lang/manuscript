@@ -1,7 +1,7 @@
 // conform: tags=diagnostics
 // conform: phase=check
 test "new start" {
-	[1].splice(-1, 0, [])
+	[1].splice(1, 0, [])
 }
 
 test "new count" {
@@ -15,7 +15,7 @@ test "bound start" {
 
 test "bound count" {
 	splice := [1].splice
-	splice(0, -1, [])
+	splice(0, 1, [])
 }
 
 test "continues" {

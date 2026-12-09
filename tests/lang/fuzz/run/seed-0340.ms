@@ -9,7 +9,7 @@ fn say(text String) Void {
 	void stdout().write(f"{text}\n")
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -21,13 +21,12 @@ export fn main() Int {
 	say(f"l1 = {l1} len {l1.length()}")
 
 	b2 := (
-		"back\\slash".upper().ends_with("héllo")
-		and ("ms" != "42".replace("beta", ""))
+		"back\\slash".upper().ends_with("héllo") and ("ms" != "42".replace("beta", ""))
 	)
 	say(f"b2 = {b2}")
 	say(f"gcd(1287, 4784) = {gcd(1287, 4784)}")
 
-	i3 := l1.length()
+	i3 := (l1.length().to_int() or 0)
 	say(f"i3 = {i3}")
 
 	s4 := "Tab\there"
@@ -57,7 +56,7 @@ export fn main() Int {
 		say("ms".reverse())
 	}
 
-	i10 := s6.scalar_length()
+	i10 := (s6.scalar_length().to_int() or 0)
 	say(f"i10 = {i10}")
 
 	b11 := (("alpha" + s4).is_empty() and ((142.768 + f5) == f5))

@@ -14,7 +14,7 @@ fn digits(t String) Bool => (
 	not t.is_empty() and t.chars().all(c => "0123456789".contains(c))
 )
 
-fn arity(c String) Int {
+fn arity(c String) UInt {
 	if c == "open" or c == "deposit" or c == "withdraw" { return 3 }
 	if c == "transfer" { return 4 }
 	if c == "freeze" or c == "unfreeze" { return 2 }

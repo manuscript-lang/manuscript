@@ -8,7 +8,7 @@ Fixed-width number codecs for Bytes and BytesBuilder, written in Manuscript over
 They apply wherever Bytes and BytesBuilder are used, without an import.
 The `width` bytes at `at` (1, 2, 4 or 8) as an unsigned number; eight bytes keep their bit pattern as an Int.
 */
-export extern fn msrt_bytes_read_word(data Bytes, at, width Int, little Bool) Int!
+export extern fn msrt_bytes_read_word(data Bytes, at UInt, width Int, little Bool) Int!
 
 export extern fn msrt_float_from_bits(bits Int) Float
 
@@ -19,7 +19,7 @@ export extern fn msrt_float32_from_bits(bits Int) Float
 export extern fn msrt_float32_to_bits(value Float) Int
 
 // The C library's byte comparison: zero when the first `count` bytes of both are equal.
-export extern fn memcmp(left, right ConstPtr[UInt8], count Int) CInt
+export extern fn memcmp(left, right ConstPtr[UInt8], count UInt) CInt
 
 // The first offset of `needle` in `hay`, or -1; an empty needle matches at 0.
 export extern fn msrt_bytes_find(hay, needle Bytes) Int
@@ -34,7 +34,7 @@ export extern fn msrt_bytes_concat(hold bytes, other Bytes) Bytes
 export extern fn msrt_bytes_copy(hold bytes Bytes) List[UInt8]
 
 // The offset of the first byte equal to `value` at or after `start`, or none.
-export extern fn msrt_bytes_index_of_byte(hold bytes Bytes, value, start Int) Int?
+export extern fn msrt_bytes_index_of_byte(hold bytes Bytes, value Int, start UInt) UInt?
 
 // The bytes as text, or none when they are not valid UTF-8.
 export extern fn msrt_bytes_decode_utf8(hold bytes Bytes) String?
@@ -42,11 +42,13 @@ export extern fn msrt_bytes_decode_utf8(hold bytes Bytes) String?
 // Empties the builder and keeps its buffer.
 export extern fn msrt_bytesbuilder_clear(var builder BytesBuilder) Void
 
-// Makes room for `extra` more bytes; zero or below does nothing.
-export extern fn msrt_bytesbuilder_reserve(var builder BytesBuilder, extra Int) Void
+// Makes room for `extra` more bytes; zero does nothing.
+export extern fn msrt_bytesbuilder_reserve(var builder BytesBuilder, extra UInt) Void
 
 // Overwrites the appended byte at `index`; an index or value out of range faults.
-export extern fn msrt_bytesbuilder_set(var builder BytesBuilder, index, value Int) Void
+export extern fn msrt_bytesbuilder_set(
+	var builder BytesBuilder, index UInt, value Int
+) Void
 
 // The bytes as text without a copy, or none when they are not valid UTF-8. The bytes
 // are consumed either way.

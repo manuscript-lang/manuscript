@@ -9,7 +9,7 @@ fn say(text String) Void {
 	void stdout().write(f"{text}\n")
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -36,8 +36,7 @@ export fn main() Int {
 	say(f"l1 = {l1} len {l1.length()}")
 
 	b2 := (
-		((361.276 - 196.139) > (277.841 + 962.341))
-		or ((0 - (-31)) <= (139960 - 44))
+		((361.276 - 196.139) > (277.841 + 962.341)) or ((0 - (-31)) <= (139960 - 44))
 	)
 	say(f"b2 = {b2}")
 
@@ -50,14 +49,17 @@ export fn main() Int {
 	f5 := (((639.509 * 0.0) + 909.373) / ((996.741 * 6.0e17) + (1.5 * 4.5)))
 	say(f"f5 = {f5}")
 
-	s6 := s4.clone()
+	s6 := s4
 	say(f"s6 = [{s6}]")
 
 	i7 := i3
 	say(f"i7 = {i7}")
 	say(f"gcd(1334, 1596) = {gcd(1334, 1596)}")
 
-	i8 := ((((-1) - i7) * l1.length()) - (s4.scalar_length() % s6.scalar_length()))
+	i8 := (
+		(((-1) - i7) * (l1.length().to_int() or 0))
+		- ((s4.scalar_length().to_int() or 0) % (s6.scalar_length().to_int() or 0))
+	)
 	say(f"i8 = {i8}")
 	say(f"fib(10) = {fib(10)}")
 	return 0

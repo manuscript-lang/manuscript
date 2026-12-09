@@ -22,7 +22,7 @@ export fn main() Int {
 	i4 := 16
 	say(f"i4 = {i4}")
 
-	b5 := ((13 - (i4 - i4)) != (11 % s2.scalar_length()))
+	b5 := ((13 - (i4 - i4)) != (11 % (s2.scalar_length().to_int() or 0)))
 	say(f"b5 = {b5}")
 	say(
 		f"{(657217 * 38)} {(-(-21))} {((657217 * 38) < (-(-21)))} sum {(657217 * 38) + (-(-21))}"
@@ -47,7 +47,7 @@ export fn main() Int {
 	b9 := false
 	say(f"b9 = {b9}")
 
-	i10 := (((i4 / i4) * s2.scalar_length()) + ((31 + i4) - (44 * i4)))
+	i10 := (((i4 / i4) * (s2.scalar_length().to_int() or 0)) + ((31 + i4) - (44 * i4)))
 	say(f"i10 = {i10}")
 	return 0
 }

@@ -9,11 +9,10 @@ fn subtract(amount Int, deduction Int = 1) Int => amount - deduction
 
 fn first[T](hold left T, right T) &T => left
 
-fn size(values Map[String, Int]) Int => values.length()
+fn size(values Map[String, Int]) UInt => values.length()
 
-fn optional_size(values Map[String, Int]?) Int => (
-	values
-	or panic("called get() on null")
+fn optional_size(values Map[String, Int]?) UInt => (
+	values or panic("called get() on null")
 ).length()
 
 fn mark(var log List[Int], value Int) Int {

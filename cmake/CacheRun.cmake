@@ -9,7 +9,7 @@ file(WRITE "${WORK}/src/a.ms"
   "export fn compute_a(n Int) Int {\n  if n <= 1 { return n }\n  return compute_a(n - 1) + compute_a(n - 2)\n}\n")
 file(WRITE "${WORK}/src/b.ms"
   "export fn extra_b(k Int) String {\n  if k <= 0 { return \"initial long string literal in b.ms for cache test\" }\n  return extra_b(k - 1)\n}\n\n"
-  "export fn compute_b(n Int) Int {\n  if n <= 0 {\n    s := extra_b(1)\n    return 7 + s.length() - s.length()\n  }\n  return compute_b(n - 1) + n * 2\n}\n\n"
+  "export fn compute_b(n Int) Int {\n  if n <= 0 {\n    s := extra_b(1)\n    return 7 + ((s.length() - s.length()).to_int() or 0)\n  }\n  return compute_b(n - 1) + n * 2\n}\n\n"
   "export fn explode(x Int) Int {\n  if x < 0 { return explode(x + 1) }\n  xs := [1, 2, 3]\n  return xs[x]\n}\n")
 file(WRITE "${WORK}/src/c.ms"
   "export fn compute_c(n Int) Int {\n  if n <= 0 { return 11 }\n  return compute_c(n - 1) + n * 3\n}\n")
@@ -178,7 +178,7 @@ endif()
 # tables_set) must hit, AND early cutoff must keep a.ms, c.ms, and main.ms hitting `.msmod` (3 hit, 1 miss)!
 file(WRITE "${WORK}/src/b.ms"
   "export fn extra_b(k Int) String {\n  if k <= 0 { return \"edited long string literal in b.ms shifting data ids\" }\n  return extra_b(k - 1)\n}\n\n"
-  "export fn compute_b(n Int) Int {\n  if n <= 0 {\n    s := extra_b(1)\n    return 8 + s.length() - s.length()\n  }\n  return compute_b(n - 1) + n * 2\n}\n\n"
+  "export fn compute_b(n Int) Int {\n  if n <= 0 {\n    s := extra_b(1)\n    return 8 + ((s.length() - s.length()).to_int() or 0)\n  }\n  return compute_b(n - 1) + n * 2\n}\n\n"
   "export fn explode(x Int) Int {\n  if x < 0 { return explode(x + 1) }\n  xs := [1, 2, 3]\n  return xs[x]\n}\n")
 run_checked("debug 1-file edit" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/dbg3${exe_suffix}")
 if(NOT LAST_ERR MATCHES "cache: 4 hit, 1 miss")
@@ -306,7 +306,7 @@ endif()
 
 file(WRITE "${WORK}/src/b.ms"
   "export fn extra_b(k Int) String {\n  if k <= 0 { return \"second edited long string literal in b.ms for release check\" }\n  return extra_b(k - 1)\n}\n\n"
-  "export fn compute_b(n Int) Int {\n  if n <= 0 {\n    s := extra_b(1)\n    return 9 + s.length() - s.length()\n  }\n  return compute_b(n - 1) + n * 2\n}\n\n"
+  "export fn compute_b(n Int) Int {\n  if n <= 0 {\n    s := extra_b(1)\n    return 9 + ((s.length() - s.length()).to_int() or 0)\n  }\n  return compute_b(n - 1) + n * 2\n}\n\n"
   "export fn explode(x Int) Int {\n  if x < 0 { return explode(x + 1) }\n  xs := [1, 2, 3]\n  return xs[x]\n}\n")
 run_checked("release 1-file edit" "${MS_C}" build "${WORK}/ms.toml" --build-type Release -o "${WORK}/rel3${exe_suffix}")
 if(NOT LAST_ERR MATCHES "cache: [3-9][0-9]* hit, [1-9][0-9]* miss")
@@ -385,7 +385,7 @@ if(NOT LAST_ERR MATCHES "mod cache: 2 hit, 2 miss")
   message(FATAL_ERROR "expected interface receiver-flag edit to invalidate mod cache (2 hit, 2 miss: c.ms and its importer main.ms), got stderr:\n${LAST_ERR}")
 endif()
 
-# A private function added to c.ms changes no API or ownership summary: only c.ms itself is checked again, main.ms hits both mod and own caches.
+# A private function added to c.ms changes no API: only c.ms itself is checked again, main.ms hits both mod and own caches.
 file(READ "${WORK}/src/c.ms" c_text)
 file(WRITE "${WORK}/src/c.ms" "${c_text}\nfn private_probe() Int {\n  return 1\n}\n")
 run_checked("private function keeps importers cached" "${MS_C}" check --only types "${WORK}/ms.toml")
@@ -412,28 +412,98 @@ if(const_status EQUAL 0)
   message(FATAL_ERROR "expected a type error after a private constant changed type under an exported constant, got success (stale mod cache hit)\n${const_out}${const_err}")
 endif()
 
-# A body-only edit that changes a callee's ownership summary (borrowing -> taking a parameter) must invalidate the
-# importer's `.msown` cache even though the callee's type signature is unchanged.
+# A body-only edit that makes the callee keep a parameter its signature only borrows is an error in the callee, and
+# must be reported although the importer's ownership facts are still cached.
 set(OWN_WORK "${WORK}/own_probe")
 file(MAKE_DIRECTORY "${OWN_WORK}/src")
 file(WRITE "${OWN_WORK}/ms.toml" "[project]\nname = \"own_probe\"\nsource = \"src\"\nentry = \"src/main.ms\"\n")
 file(WRITE "${OWN_WORK}/src/b.ms"
-  "export fn use_list(xs List[Int]) Int {\n  return xs.length()\n}\n")
+  "export fn use_list(xs List[Int]) UInt {\n  return xs.length()\n}\n")
 file(WRITE "${OWN_WORK}/src/main.ms"
   "import use_list from \"./b.ms\"\n"
   "fn main() Void {\n  xs := [1, 2, 3]\n  a := use_list(xs)\n  b := xs.length()\n  print(f\"{a + b}\")\n}\n")
-run_checked("own summary cold" "${MS_C}" check --only types "${OWN_WORK}/ms.toml")
-run_checked("own summary warm" "${MS_C}" check --only types "${OWN_WORK}/ms.toml")
+run_checked("own body cold" "${MS_C}" check --only types "${OWN_WORK}/ms.toml")
+run_checked("own body warm" "${MS_C}" check --only types "${OWN_WORK}/ms.toml")
 if(NOT LAST_ERR MATCHES "own cache: 2 hit, 0 miss")
   message(FATAL_ERROR "expected warm own_probe to hit own cache (2 hit, 0 miss), got stderr:\n${LAST_ERR}")
 endif()
 file(WRITE "${OWN_WORK}/src/b.ms"
-  "export fn use_list(xs List[Int]) Int {\n  bag := [xs]\n  return bag.length()\n}\n")
+  "export fn use_list(xs List[Int]) UInt {\n  bag := [xs]\n  return bag.length()\n}\n")
 execute_process(COMMAND "${MS_C}" check --only types "${OWN_WORK}/ms.toml" WORKING_DIRECTORY "${OWN_WORK}"
   RESULT_VARIABLE own_status OUTPUT_VARIABLE own_out ERROR_VARIABLE own_err)
 if(own_status EQUAL 0)
   message(FATAL_ERROR "expected an ownership error after callee started taking xs, got success (stale own cache hit)\n${own_out}${own_err}")
 endif()
+
+# Ownership facts are stored under the module key, so a signature edit that changes only ownership (a parameter
+# becomes `move`) must re-run the importer's ownership: a stale hit would hide the use after the move.
+file(WRITE "${OWN_WORK}/src/b.ms"
+  "export fn use_list(xs List[Int]) Int {\n  return xs.length()\n}\n")
+run_checked("own signature cold" "${MS_C}" check --only types "${OWN_WORK}/ms.toml")
+run_checked("own signature warm" "${MS_C}" check --only types "${OWN_WORK}/ms.toml")
+if(NOT LAST_ERR MATCHES "own cache: 2 hit, 0 miss")
+  message(FATAL_ERROR "expected warm own_probe to hit own cache (2 hit, 0 miss), got stderr:\n${LAST_ERR}")
+endif()
+file(WRITE "${OWN_WORK}/src/b.ms"
+  "export fn use_list(move xs List[Int]) Int {\n  return xs.length()\n}\n")
+execute_process(COMMAND "${MS_C}" check --only types "${OWN_WORK}/ms.toml" WORKING_DIRECTORY "${OWN_WORK}"
+  RESULT_VARIABLE own_status OUTPUT_VARIABLE own_out ERROR_VARIABLE own_err)
+if(own_status EQUAL 0)
+  message(FATAL_ERROR "expected an ownership error after the callee's parameter became `move`, got success (stale own cache hit)\n${own_out}${own_err}")
+endif()
+
+# A `&` written inside a result (`&String!String`) or on a field is read by ownership only: each must change the
+# importer's key, or a stale hit hides the finding (the field case used to compile a use after a move).
+function(expect_own_error label dir)
+  execute_process(COMMAND "${MS_C}" check --only types "${dir}/ms.toml" WORKING_DIRECTORY "${dir}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE err)
+  if(status EQUAL 0)
+    message(FATAL_ERROR "${label}: expected an ownership error, got success (stale cache hit)\n${out}${err}")
+  endif()
+endfunction()
+set(REF_WORK "${WORK}/ref_probe")
+file(MAKE_DIRECTORY "${REF_WORK}/src")
+file(WRITE "${REF_WORK}/ms.toml" "[project]\nname = \"ref_probe\"\nsource = \"src\"\nentry = \"src/main.ms\"\n")
+file(WRITE "${REF_WORK}/src/b.ms"
+  "export fn first(hold xs List[String]) String!String {\n  if xs.length() == 0 { return error(\"empty\") }\n  return ok(xs[0].clone())\n}\n")
+file(WRITE "${REF_WORK}/src/main.ms"
+  "import first from \"./b.ms\"\n"
+  "fn pick(names List[String]) String!String {\n  text := first(names)?\n  return ok(text.clone())\n}\n"
+  "fn main() Void {\n  print(pick([\"a\"]).get_or(\"none\"))\n}\n")
+run_checked("result ref cold" "${MS_C}" check --only types "${REF_WORK}/ms.toml")
+run_checked("result ref warm" "${MS_C}" check --only types "${REF_WORK}/ms.toml")
+file(WRITE "${REF_WORK}/src/b.ms"
+  "export fn first(hold xs List[String]) &String!String {\n  if xs.length() == 0 { return error(\"empty\") }\n  return ok(xs[0])\n}\n")
+expect_own_error("a result that became `&String!String`" "${REF_WORK}")
+
+set(FIELD_WORK "${WORK}/field_probe")
+file(MAKE_DIRECTORY "${FIELD_WORK}/src")
+file(WRITE "${FIELD_WORK}/ms.toml" "[project]\nname = \"field_probe\"\nsource = \"src\"\nentry = \"src/main.ms\"\n")
+file(WRITE "${FIELD_WORK}/src/b.ms" "export type Cursor {\n  items &List[String]\n  at Int\n}\n")
+file(WRITE "${FIELD_WORK}/src/main.ms"
+  "import Cursor from \"./b.ms\"\n"
+  "fn main() Void {\n  names := [\"a\"]\n  c := Cursor(names, 0)\n  print(f\"{c.items.length()}\")\n  print(f\"{names.length()}\")\n}\n")
+run_checked("field ref cold" "${MS_C}" check --only types "${FIELD_WORK}/ms.toml")
+run_checked("field ref warm" "${MS_C}" check --only types "${FIELD_WORK}/ms.toml")
+file(WRITE "${FIELD_WORK}/src/b.ms" "export type Cursor {\n  items List[String]\n  at Int\n}\n")
+expect_own_error("a field that stopped being `&`" "${FIELD_WORK}")
+
+# A finding in one module stops later passes for the others, so nothing may be stored from that run: once a.ms is
+# fixed, the finding it was hiding in b.ms must still be reported.
+set(GATE_WORK "${WORK}/gate_probe")
+file(MAKE_DIRECTORY "${GATE_WORK}/src")
+file(WRITE "${GATE_WORK}/ms.toml" "[project]\nname = \"gate_probe\"\nsource = \"src\"\nentry = \"src/main.ms\"\n")
+file(WRITE "${GATE_WORK}/src/a.ms"
+  "type Counter {\n  n Int\n}\n\nfn var Counter.inc() Int {\n  self.n = self.n + 1\n  return self.n\n}\n\n"
+  "export fn bad() fn() Int {\n  var c = Counter(0)\n  return c.inc\n}\n")
+file(WRITE "${GATE_WORK}/src/b.ms"
+  "export fn relay(v Int!String) Int!String {\n  x := v?\n  return ok(x)\n}\n")
+file(WRITE "${GATE_WORK}/src/main.ms"
+  "import bad from \"./a.ms\"\nimport relay from \"./b.ms\"\n"
+  "fn main() Void {\n  f := bad()\n  print(f\"{f()}\")\n  print(f\"{relay(ok(1)).get_or(0)}\")\n}\n")
+expect_own_error("an escaping method value" "${GATE_WORK}")
+file(WRITE "${GATE_WORK}/src/a.ms" "export fn bad() fn() Int {\n  return () => 1\n}\n")
+expect_own_error("the finding the first one was hiding" "${GATE_WORK}")
 
 set(ENV{MS_CACHE} "verify")
 run_checked("mod and own cache verify after edits" "${MS_C}" check --only types "${WORK}/ms.toml")

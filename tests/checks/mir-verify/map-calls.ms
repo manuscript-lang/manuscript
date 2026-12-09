@@ -3,8 +3,8 @@
 // that lower to inline probes.
 fn main() Void {
 	var by_word Map[String, Int] = {}
-	var by_id Map[Int, Int] = {}
-	var wide Map[Int, List[Int]] = {}
+	var by_id Map[UInt, Int] = {}
+	var wide Map[UInt, List[Int]] = {}
 
 	for word in "a b a".fields_by(c => c == " ") {
 		by_word.update(word, 0, v => v + 1)
@@ -12,6 +12,10 @@ fn main() Void {
 	}
 
 	wide[1] = [1, 2]
-	print(by_word.get_or("a", 0) + by_id.get_or(1, 0) + wide.get_or(1, []).length())
+	print(
+		by_word.get_or("a", 0) + by_id.get_or(1, 0) + (
+			wide.get_or(1, []).length().to_int() or 0
+		)
+	)
 	print(by_word.contains("b"))
 }

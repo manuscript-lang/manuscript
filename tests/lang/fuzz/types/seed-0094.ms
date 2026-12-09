@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
@@ -25,7 +25,7 @@ export fn main() Int {
 		say("truthy")
 	}
 
-	i5 := (s4.scalar_length() + ((i2 / 183121) - 12))
+	i5 := ((s4.scalar_length().to_int() or 0) + ((i2 / 183121) - 12))
 	say(f"i5 = {i5}")
 	return 0
 }

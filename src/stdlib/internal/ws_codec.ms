@@ -19,7 +19,9 @@ import (
 	valid_received_close_code from "@std/internal/ws_frame.ms",
 )
 
-export I64_MAX := 9223372036854775807
+export I64_MAX UInt := 9223372036854775807
+// Marks a missing length; compared only with `==` and `!=`.
+NO_POS UInt := 18446744073709551615
 STAGE_HEADER := 0
 STAGE_PAYLOAD := 1
 PHASE_NONE := 0
@@ -59,15 +61,17 @@ export type WsPollResult {
 
 export type WsDecoder {
 	server, deflate, has_limit Bool
-	limit Int
+	limit UInt
 	input BytesBuilder
-	start, stage, opcode Int
+	start UInt
+	stage, opcode Int
 	fin, masked Bool
-	key0, key1, key2, key3, remaining, mask_pos Int
+	key0, key1, key2, key3 Int
+	remaining, mask_pos UInt
 	control BytesBuilder
 	message_phase, msg_kind Int
 	compressed Bool
-	wire_len Int
+	wire_len UInt
 	message BytesBuilder
 }
 
@@ -93,11 +97,11 @@ fn WsDecoder.in_message() Bool {
 	return self.message_phase != PHASE_NONE
 }
 
-fn WsDecoder.avail_len() Int {
+fn WsDecoder.avail_len() UInt {
 	return self.input.length() - self.start
 }
 
-fn WsDecoder.byte_at(offset Int) Int {
+fn WsDecoder.byte_at(offset UInt) Int {
 	return self.input.get(self.start + offset).to_int()
 }
 
@@ -144,9 +148,12 @@ fn WsDecoder.check_first_two(b0, b1 Int) WsPollResult? {
 	return self.fail_text(reasons)
 }
 
-fn var WsDecoder.accept_data_header(opcode, length Int, compressed Bool) WsPollResult? {
+fn var WsDecoder.accept_data_header(
+	opcode Int, length UInt, compressed Bool
+) WsPollResult? {
 	starts := opcode != WS_OP_CONT
-	base := if starts { 0 } else { self.wire_len }
+	var base UInt = 0
+	if not starts { base = self.wire_len }
 	if length > self.limit or base > self.limit - length { return self.fail_limit() }
 
 	self.wire_len = base + length
@@ -160,22 +167,24 @@ fn var WsDecoder.accept_data_header(opcode, length Int, compressed Bool) WsPollR
 	return null
 }
 
-// Reads the payload length of the frame at the front of the input, or -1 when it does
-// not fit.
-fn WsDecoder.read_length(short_len Int) Int {
+// Reads the payload length of the frame at the front of the input, or `NO_POS` when it
+// does not fit.
+fn WsDecoder.read_length(short_len Int) UInt {
 	if short_len == 126 {
 		return self.input.view(
 			self.start + 2, self.start + 4
-		).uint16_be(0).get_or(0).to_int()
-	}
-	if short_len == 127 {
-		return self.input.view(self.start + 2, self.start + 10).int64_be(0).get_or(-1)
+		).uint16_be(0).get_or(0).to_uint64()
 	}
 
-	return short_len
+	if short_len == 127 {
+		wide := self.input.view(self.start + 2, self.start + 10).int64_be(0).get_or(-1)
+		return wide.to_uint64() or NO_POS
+	}
+
+	return short_len.to_uint64() or 0
 }
 
-fn var WsDecoder.begin_payload(b0, b1, length, total Int) Void {
+fn var WsDecoder.begin_payload(b0, b1 Int, length, total UInt) Void {
 	opcode := b0 % 16
 	fin := (b0 / 128) % 2 == 1
 	ext := extended_length_bytes(b1 % 128)
@@ -211,11 +220,12 @@ fn var WsDecoder.step_header() WsPollResult? {
 
 	short_len := b1 % 128
 	ext := extended_length_bytes(short_len)
-	total := 2 + ext + (if b1 >= 128 { 4 } else { 0 })
+	var total = 2 + ext
+	if b1 >= 128 { total += 4 }
 	if avail < total { return waiting() }
 
 	length := self.read_length(short_len)
-	if length < 0 { return self.fail_limit() }
+	if length == NO_POS { return self.fail_limit() }
 	if not minimal_length(short_len, length) {
 		return self.fail_text("nonminimal payload length")
 	}
@@ -232,7 +242,7 @@ fn var WsDecoder.step_header() WsPollResult? {
 	return null
 }
 
-fn WsDecoder.key_at(phase Int) Int {
+fn WsDecoder.key_at(phase UInt) Int {
 	if phase == 0 { return self.key0 }
 	if phase == 1 { return self.key1 }
 	if phase == 2 { return self.key2 }
@@ -248,7 +258,7 @@ fn var WsDecoder.append_to(to_control Bool, x UInt8) Void {
 	}
 }
 
-fn var WsDecoder.append_masked(take Int, to_control Bool) Void {
+fn var WsDecoder.append_masked(take UInt, to_control Bool) Void {
 	var phase = self.mask_pos % 4
 
 	for i in 0..take {
@@ -260,7 +270,7 @@ fn var WsDecoder.append_masked(take Int, to_control Bool) Void {
 	self.mask_pos = phase
 }
 
-fn var WsDecoder.append_payload(take Int, to_control Bool) Void {
+fn var WsDecoder.append_payload(take UInt, to_control Bool) Void {
 	if self.masked {
 		self.append_masked(take, to_control)
 		return
@@ -316,7 +326,7 @@ fn var WsDecoder.finish_message() WsPollResult {
 	var data = self.message.drain()
 
 	if self.compressed {
-		max_opt Int? := if self.has_limit { self.limit } else { null }
+		max_opt UInt? := if self.has_limit { self.limit } else { null }
 		inf := zlib_ws_inflate(data, max_opt)
 
 		if inf.is_error() {
@@ -367,7 +377,7 @@ fn var WsDecoder.poll() WsPollResult {
 	}
 }
 
-export fn new_ws_decoder(server, deflate, has_limit Bool, limit Int) WsDecoder {
+export fn new_ws_decoder(server, deflate, has_limit Bool, limit UInt) WsDecoder {
 	return WsDecoder(
 		server: server, deflate: deflate, has_limit: has_limit, limit: limit,
 		input: BytesBuilder(), start: 0, stage: STAGE_HEADER, opcode: 0, fin: false,
@@ -409,7 +419,7 @@ fn reserved_reasons(b0, opcode Int, deflate Bool) String {
 // The reasons a control frame with first bytes `b0`, `b1` is invalid, or empty.
 fn control_reasons(b0, b1 Int) String {
 	var reasons = ""
-	if (b1 % 128) > WS_MAX_CONTROL {
+	if ((b1 % 128).to_uint64() or 0) > WS_MAX_CONTROL {
 		reasons = append_reason(reasons, "len > 125 for control")
 	}
 	if (b0 / 128) % 2 == 0 {
@@ -419,7 +429,7 @@ fn control_reasons(b0, b1 Int) String {
 }
 
 // The number of extended length bytes a 7-bit length announces.
-fn extended_length_bytes(short_len Int) Int {
+fn extended_length_bytes(short_len Int) UInt {
 	if short_len == 126 { return 2 }
 	if short_len == 127 { return 8 }
 
@@ -427,7 +437,7 @@ fn extended_length_bytes(short_len Int) Int {
 }
 
 // Whether `length` is encoded in the fewest bytes its size allows.
-fn minimal_length(short_len, length Int) Bool {
+fn minimal_length(short_len Int, length UInt) Bool {
 	if short_len == 126 { return length >= 126 }
 	if short_len == 127 { return length >= 65536 }
 

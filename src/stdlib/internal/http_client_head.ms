@@ -31,7 +31,8 @@ type StatusLine {
 }
 
 type DigitRun {
-	value, digits Int
+	value Int
+	digits UInt
 }
 
 type HeaderGroup {
@@ -113,11 +114,11 @@ fn invalid_status_line() Error {
 // field.
 fn head_records(raw Bytes) List[Bytes]! {
 	var records List[Bytes] = []
-	n := raw.length()
-	var at = 0
+	n UInt := raw.length()
+	var at UInt = 0
 
 	while at + 4 <= n {
-		rlen := raw.uint32_be(at).get_or(0).to_int()
+		rlen := raw.uint32_be(at).get_or(0).to_uint64()
 		at += 4
 		if at + rlen > n { return error(Error("malformed response head", kind: "EIO")) }
 
@@ -130,17 +131,17 @@ fn head_records(raw Bytes) List[Bytes]! {
 	return ok(records)
 }
 
-fn first_space(line Bytes) Int {
-	var space = 0
+fn first_space(line Bytes) UInt {
+	var space UInt = 0
 	while space < line.length() and line.get(space).to_int() != 32 {
 		space += 1
 	}
 	return space
 }
 
-fn read_digits(line Bytes, from Int) DigitRun {
+fn read_digits(line Bytes, from UInt) DigitRun {
 	var value = 0
-	var digits = 0
+	var digits UInt = 0
 
 	while from + digits < line.length() {
 		d := line.get(from + digits).to_int()
@@ -169,7 +170,7 @@ fn parse_status_line(line Bytes) StatusLine! {
 // is skipped.
 fn head_fields(records List[Bytes]) List[RawField]! {
 	var fields List[RawField] = []
-	var i = 1
+	var i UInt = 1
 
 	while i < records.length() {
 		line := records[i]
@@ -202,8 +203,8 @@ fn valid_content_length(val Bytes) Bool {
 	return true
 }
 
-fn count_field(fields List[RawField], target String) Int {
-	var count = 0
+fn count_field(fields List[RawField], target String) UInt {
+	var count UInt = 0
 	for f in fields {
 		if ascii_eq_fold_str(f.name, target) { count += 1 }
 	}
@@ -252,7 +253,7 @@ fn canonical_header_name(raw Bytes) String {
 }
 
 fn add_to_group(var groups List[HeaderGroup], canon String, value Bytes) Void {
-	var gi = 0
+	var gi UInt = 0
 
 	while gi < groups.length() {
 		if groups[gi].name == canon {

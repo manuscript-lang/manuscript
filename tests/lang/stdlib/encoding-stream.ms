@@ -15,8 +15,7 @@ import (
 // Hands out the chunks in order, then ends.
 type Chunks {
 	data Bytes
-	size Int
-	at Int
+	size, at UInt
 }
 
 fn var Chunks.next() Bytes?! {
@@ -34,13 +33,13 @@ fn move Chunks.close() Void! {
 	return ok()
 }
 
-fn chunked(move data Bytes, size Int) ReadStream[Bytes] {
+fn chunked(move data Bytes, size UInt) ReadStream[Bytes] {
 	return ReadStream[Bytes](Chunks(data, size, 0))
 }
 
 type Texts {
 	parts List[String]
-	at Int
+	at UInt
 }
 
 fn var Texts.next() String?! {
@@ -56,9 +55,9 @@ fn move Texts.close() Void! {
 }
 
 // Splits text into pieces of `size` characters.
-fn pieces(text String, size Int) List[String] {
+fn pieces(text String, size UInt) List[String] {
 	var out List[String] = []
-	var at = 0
+	var at UInt = 0
 
 	while at < text.length() {
 		var end = at + size
@@ -147,14 +146,9 @@ test "base64 decoding rejects data after padding at every chunk boundary" {
 			for cut in 0..text.length() + 1 {
 				left := text.slice(0, cut)
 				right := text.slice(cut, text.length())
-				got := join_bytes(
-					base64_decoded(
-						ReadStream[String](
-							Texts([left, "", right], 0)
-						),
-						url_safe,
-					)
-				)
+				got := join_bytes(base64_decoded(
+					ReadStream[String](Texts([left, "", right], 0)), url_safe
+				))
 				expect_equal(got.err().kind, "EBADMSG")?
 			}
 		}
@@ -167,19 +161,10 @@ test "base64 decoding permits empty chunks after terminal padding" {
 			for cut in 0..text.length() + 1 {
 				left := text.slice(0, cut)
 				right := text.slice(cut, text.length())
-				got := join_bytes(
-					base64_decoded(
-						ReadStream[String](
-							Texts(
-								[
-									"", left, "", right, "", ""
-								],
-								0,
-							)
-						),
-						url_safe,
-					)
-				)?
+				got := join_bytes(base64_decoded(
+					ReadStream[String](Texts(["", left, "", right, "", ""], 0)),
+					url_safe
+				))?
 				expect_equal(got, base64_decode(text, url_safe)?)?
 			}
 		}
@@ -197,10 +182,7 @@ test "base64 terminal padding survives a rejected read" {
 	var later_chunk = base64_decoded(
 		ReadStream[String](Texts(["Zg==", "A", "", "", "AAA", "", ""], 0))
 	)
-	expect_equal(
-		(later_chunk.next()?) or panic("called get() on null"),
-		"f".to_bytes(),
-	)?
+	expect_equal((later_chunk.next()?) or panic("called get() on null"), "f".to_bytes())?
 	expect_equal(later_chunk.next().err().kind, "EBADMSG")?
 	expect_equal(later_chunk.next().err().kind, "EBADMSG")?
 	expect_equal(later_chunk.next()?, null)?

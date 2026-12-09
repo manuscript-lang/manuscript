@@ -149,8 +149,6 @@ typedef struct MsFacts {
   size_t conversions_indexed;
   MsCloserList closers;         /* 6. sorted by node; filled by the ownership pass (own/closers.c) */
   uint64_t *result_borrows; /* per function or method declaration node: bit i set when the result borrows position i (own/result_borrows.c) */
-  uint64_t *escape_kept; /* per callable decl node: bit i set when param i is kept in an escaping closure (own/escapes.c) */
-  uint64_t *escape_held; /* per callable decl node: bit i set when param i is held in a returned closure (own/escapes.c) */
   uint32_t *local_counts; /* locals per function, indexed by the function declaration node id */
 } MsFacts;
 

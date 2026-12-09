@@ -78,7 +78,7 @@ export fn escape(text Bytes, mode Int) Bytes {
 }
 
 // Whether the escape at `text[i..i + 3]`, already well formed, is allowed in `mode`.
-fn escape_allowed(text Bytes, i, mode Int) Bool {
+fn escape_allowed(text Bytes, i UInt, mode Int) Bool {
 	high := hex_value(text.get(i + 1).to_int())
 	percent25 := text.get(i + 1).to_int() == 50 and text.get(i + 2).to_int() == 53
 	if mode == 2 and high < 8 and not percent25 { return false }
@@ -92,7 +92,7 @@ fn escape_allowed(text Bytes, i, mode Int) Bool {
 }
 
 // Whether the `%` at `text[i]` starts a complete escape that `mode` allows.
-fn escape_valid(text Bytes, i, mode Int) Bool {
+fn escape_valid(text Bytes, i UInt, mode Int) Bool {
 	if i + 2 >= text.length() { return false }
 	if hex_value(text.get(i + 1).to_int()) < 0 { return false }
 	if hex_value(text.get(i + 2).to_int()) < 0 { return false }
@@ -102,7 +102,7 @@ fn escape_valid(text Bytes, i, mode Int) Bool {
 
 // How many bytes the text at `text[i]` takes when it is valid in `mode`: 3 for an
 // escape, 1 for a byte, 0 when it is malformed or a host byte the mode forbids.
-fn unit_width(text Bytes, i, mode Int) Int {
+fn unit_width(text Bytes, i UInt, mode Int) UInt {
 	c := text.get(i).to_int()
 	if c == 37 { return if escape_valid(text, i, mode) { 3 } else { 0 } }
 
@@ -112,7 +112,7 @@ fn unit_width(text Bytes, i, mode Int) Int {
 
 // Whether `text` holds only valid escapes and bytes in `mode`.
 fn units_valid(text Bytes, mode Int) Bool {
-	var i = 0
+	var i UInt = 0
 
 	while i < text.length() {
 		width := unit_width(text, i, mode)
@@ -128,12 +128,12 @@ fn units_valid(text Bytes, mode Int) Bool {
 // space.
 fn decode_units(text Bytes, mode Int) Bytes {
 	var out = BytesBuilder()
-	var i = 0
+	var i UInt = 0
 
 	while i < text.length() {
 		c := text.get(i).to_int()
 		var byte = c
-		var width = 1
+		var width UInt = 1
 
 		if c == 37 {
 			byte = (
@@ -168,8 +168,8 @@ export fn unescape(text Bytes, mode Int) Bytes? {
 }
 
 // The bytes `data[start..stop]`.
-export fn sub(data Bytes, start, stop Int) Bytes {
-	if start < 0 or start > stop or stop > data.length() { return empty() }
+export fn sub(data Bytes, start, stop UInt) Bytes {
+	if start > stop or stop > data.length() { return empty() }
 	return data.view(start, stop).clone()
 }
 
@@ -181,17 +181,16 @@ export fn is_alpha(c Int) Bool {
 	return (c >= 65 and c <= 90) or (c >= 97 and c <= 122)
 }
 
-// The index of the last `byte` in `data`, or -1.
-export fn last_index(data Bytes, byte Int) Int {
-	var i = data.length() - 1
+// The index of the last `byte` in `data`, or null.
+export fn last_index(data Bytes, byte Int) UInt? {
+	var i = data.length()
 
-	while i >= 0 {
-		if data.get(i).to_int() == byte { return i }
-
+	while i > 0 {
 		i -= 1
+		if data.get(i).to_int() == byte { return i }
 	}
 
-	return -1
+	return null
 }
 
 export fn starts_with(data Bytes, prefix String) Bool {
@@ -249,8 +248,8 @@ export fn valid_encoded(text Bytes, mode Int) Bool {
 	return true
 }
 
-export fn count_byte(data Bytes, byte Int) Int {
-	var count = 0
+export fn count_byte(data Bytes, byte Int) UInt {
+	var count UInt = 0
 	for i in 0..data.length() {
 		if data.get(i).to_int() == byte { count += 1 }
 	}
@@ -262,8 +261,8 @@ export fn is_star(data Bytes) Bool {
 }
 
 // 1 for ".", 2 for "..", else 0.
-export fn dot_count_range(data Bytes, start, end Int) Int {
-	n := end - start
+export fn dot_count_range(data Bytes, start, end UInt) UInt {
+	n UInt := end - start
 	if n == 0 or n > 2 { return 0 }
 
 	for i in start..end {
@@ -302,7 +301,7 @@ export fn valid_query(query Bytes) Bool {
 }
 
 // The width of the UTF-8 sequence a lead byte starts, or 0.
-export fn sequence_width(lead Int) Int {
+export fn sequence_width(lead Int) UInt {
 	if lead >= 194 and lead <= 223 { return 2 }
 	if lead >= 224 and lead <= 239 { return 3 }
 	if lead >= 240 and lead <= 244 { return 4 }

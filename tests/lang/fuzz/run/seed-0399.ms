@@ -24,7 +24,7 @@ export fn main() Int {
 	s1 := (("delta" + "line\nbreak") + "brace{s}").lower()
 	say(f"s1 = [{s1}]")
 
-	i2 := ((s1.scalar_length() + (10 * (-4))) + 16)
+	i2 := (((s1.scalar_length().to_int() or 0) + (10 * (-4))) + 16)
 	say(f"i2 = {i2}")
 
 	f4 := (445.25 + 0.0)
@@ -37,7 +37,7 @@ export fn main() Int {
 	s6 := ("back\\slash" + s5)
 	say(f"s6 = [{s6}]")
 
-	s7 := s5.clone()
+	s7 := s5
 	say(f"s7 = [{s7}]")
 
 	s8 := ("Tab\there" + s5)

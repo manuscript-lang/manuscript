@@ -1,4 +1,4 @@
-// conform: tags=control-flow,faults,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=control-flow,faults,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 83
 // conform: deterministic=true
@@ -9,7 +9,7 @@ fn say(text String) Void {
 	void stdout().write(f"{text}\n")
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -50,7 +50,7 @@ export fn main() Int {
 	l6 := [10, (-9), (-26)]
 	say(f"l6 = {l6} len {l6.length()}")
 
-	s7 := (f"{l6.length()}:" + "héllo".replace("emoji 😀", "a"))
+	s7 := (f"{(l6.length().to_int() or 0)}:" + "héllo".replace("emoji 😀", "a"))
 	say(f"s7 = [{s7}]")
 
 	b8 := false

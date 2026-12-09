@@ -49,8 +49,7 @@ test "crypto known SHA256 HMAC and PBKDF2 vectors" {
 	)?
 
 	mac := HashAlgorithm.Sha256.hmac(
-		"key".to_bytes(),
-		"The quick brown fox jumps over the lazy dog".to_bytes(),
+		"key".to_bytes(), "The quick brown fox jumps over the lazy dog".to_bytes()
 	)?
 	expect_false(
 		(
@@ -75,8 +74,7 @@ test "authenticated encryption detects wrong associated data" {
 	nonce := "012345678901".to_bytes()
 	encrypted := seal(key, nonce, "secret".to_bytes(), "header".to_bytes())?
 	expect_equal(
-		(open(key, nonce, encrypted, "header".to_bytes())?),
-		"secret".to_bytes(),
+		(open(key, nonce, encrypted, "header".to_bytes())?), "secret".to_bytes()
 	)?
 
 	failed Bytes! := error(Error("authentication failed", kind: "EAUTH"))
@@ -99,20 +97,19 @@ test "Ed25519 signatures verify only the signed data" {
 test "additional hash algorithms match published vectors" {
 	abc := "abc".to_bytes()
 	expect_equal(
-		hex_encode(HashAlgorithm.Md5.digest(abc)),
-		"900150983cd24fb0d6963f7d28e17f72",
+		hex_encode(HashAlgorithm.Md5.digest(abc)), "900150983cd24fb0d6963f7d28e17f72"
 	)?
 	expect_equal(
 		hex_encode(HashAlgorithm.Sha1.digest(abc)),
-		"a9993e364706816aba3e25717850c26c9cd0d89d",
+		"a9993e364706816aba3e25717850c26c9cd0d89d"
 	)?
 	expect_equal(
 		hex_encode(HashAlgorithm.Sha224.digest(abc)),
-		"23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7",
+		"23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7"
 	)?
 	expect_equal(
 		hex_encode(HashAlgorithm.Sha3_256.digest(abc)),
-		"3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532",
+		"3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532"
 	)?
 	expect_equal(HashAlgorithm.Sha3_384.digest(abc).length(), 48)?
 	expect_equal(HashAlgorithm.Sha3_512.digest(abc).length(), 64)?
@@ -120,10 +117,7 @@ test "additional hash algorithms match published vectors" {
 
 test "key derivation supports PBKDF2 and HKDF across hashes" {
 	pbkdf2 := HashAlgorithm.Sha1.derive_key(
-		"password".to_bytes(),
-		"salt".to_bytes(),
-		1,
-		20,
+		"password".to_bytes(), "salt".to_bytes(), 1, 20
 	)?
 	expect_equal(hex_encode(pbkdf2), "0c60c80f961f0e71f3a9b524af6012062fe037a6")?
 
@@ -143,8 +137,9 @@ test "key derivation supports PBKDF2 and HKDF across hashes" {
 
 test "AES-GCM accepts 128 and 192 bit keys" {
 	nonce := "012345678901".to_bytes()
+	size_list List[UInt] := [16, 24]
 
-	for size in [16, 24] {
+	for size in size_list {
 		key := "0123456789012345678901234567890123".to_bytes().slice(0, size)?
 		boxed := seal(key, nonce, "secret".to_bytes(), "".to_bytes())?
 		expect_equal(open(key, nonce, boxed, "".to_bytes())?, "secret".to_bytes())?
@@ -163,7 +158,7 @@ test "incremental hashers match one-shot digests" {
 	mac.update("The quick brown fox jumps over the lazy dog".to_bytes())
 	expect_equal(
 		hex_encode(mac.finish()),
-		"f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8",
+		"f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
 	)?
 }
 

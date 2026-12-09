@@ -239,8 +239,8 @@ type SendField {
 
 fn clean_header_value(value Bytes) Bytes {
 	var out = BytesBuilder()
-	var i = 0
-	n := value.length()
+	var i UInt = 0
+	n UInt := value.length()
 
 	while i < n {
 		b := value.get(i).to_int()
@@ -254,7 +254,7 @@ fn clean_header_value(value Bytes) Bytes {
 
 fn join_subprotocols(subprotocols List[String]) Bytes {
 	var out = BytesBuilder()
-	var i = 0
+	var i UInt = 0
 
 	while i < subprotocols.length() {
 		if i > 0 { out.append_bytes(", ".view_bytes()) }
@@ -314,11 +314,11 @@ fn add_caller_values(
 
 // Sorts the fields by name, bytewise and stable.
 fn sort_fields(var pairs List[SendField]) Void {
-	var i = 1
+	var i UInt = 1
 
 	while i < pairs.length() {
 		moved := pairs[i].clone()
-		var at = i
+		var at UInt = i
 
 		while at > 0 and pairs[at - 1].name > moved.name {
 			pairs[at] = pairs[at - 1].clone()
@@ -362,16 +362,16 @@ export fn ws_build_client_request(
 export type ParsedHead {
 	kind, status Int
 	fields HttpHeaders
-	used Int
+	used UInt
 }
 
 fn bad_head() ParsedHead {
 	return ParsedHead(kind: 2, status: 0, fields: headers(), used: 0)
 }
 
-fn find_crlf(buf Bytes, start Int) Int? {
+fn find_crlf(buf Bytes, start UInt) UInt? {
 	n := buf.length()
-	var i = start
+	var i UInt = start
 
 	while i + 1 < n {
 		if buf.get(i).to_int() == 13 and buf.get(i + 1).to_int() == 10 { return i }
@@ -391,7 +391,7 @@ fn parse_status_line(line Bytes) Int? {
 	}
 
 	var value = 0
-	var i = 9
+	var i UInt = 9
 
 	while i < 12 {
 		b := line.get(i).to_int()
@@ -425,14 +425,14 @@ fn parse_header_line(line Bytes, var parsed HttpHeaders) Bool {
 }
 
 // The state of a head that has not ended yet: kind 2 once it exceeds `limit`.
-fn unfinished_head(buf Bytes, limit Int) ParsedHead {
+fn unfinished_head(buf Bytes, limit UInt) ParsedHead {
 	return ParsedHead(
 		kind: if buf.length() > limit { 2 } else { 0 }, status: 0, fields: headers(),
 		used: 0
 	)
 }
 
-export fn ws_parse_response_head(buf Bytes, limit Int) ParsedHead {
+export fn ws_parse_response_head(buf Bytes, limit UInt) ParsedHead {
 	first_crlf := find_crlf(buf, 0)
 	if first_crlf == null { return unfinished_head(buf, limit) }
 
@@ -440,7 +440,7 @@ export fn ws_parse_response_head(buf Bytes, limit Int) ParsedHead {
 	if status == null { return bad_head() }
 
 	var parsed = headers()
-	var pos = first_crlf + 2
+	var pos UInt = first_crlf + 2
 
 	while true {
 		crlf := find_crlf(buf, pos)

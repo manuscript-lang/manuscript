@@ -11,12 +11,12 @@ fn name_of(b Box) String {
 }
 
 export fn main() Int {
-	var total = 0
+	var total UInt = 0
 
 	for i in 0..20 {
 		b := Box(f"a name that is long enough to live on the heap {i}")
 		total += name_of(b).length()
 	}
 
-	return total - total
+	return (total - total).to_int() or 1
 }

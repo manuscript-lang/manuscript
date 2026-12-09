@@ -26,8 +26,6 @@ void ms_facts_init(MsFacts *facts, MsArena *arena, uint32_t module, uint32_t nod
   facts->uses = MS_ARENA_NEW_ARRAY(arena, uint8_t, node_count);
   facts->last = MS_ARENA_NEW_ARRAY(arena, uint8_t, node_count);
   facts->local_counts = MS_ARENA_NEW_ARRAY(arena, uint32_t, node_count);
-  facts->escape_kept = MS_ARENA_NEW_ARRAY(arena, uint64_t, node_count);
-  facts->escape_held = MS_ARENA_NEW_ARRAY(arena, uint64_t, node_count);
   facts->result_borrows = MS_ARENA_NEW_ARRAY(arena, uint64_t, node_count);
 }
 
@@ -490,6 +488,7 @@ void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph 
     const uint32_t added = ms_check_add_module(program, ms_names_intern(names, m->name), &m->syntax);
     program->modules.ptr[added].targets = m->targets;
     program->modules.ptr[added].source = m->source;
+    program->modules.ptr[added].source_file = m->file;
     program->modules.ptr[added].missing = m->missing;
     if (m->std_name.len != 0) {
       MsStrBuild id = ms_strbuild_new();

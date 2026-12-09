@@ -59,7 +59,7 @@ fn try_result(state Int, stay Bool) H1TryResult {
 // Answers a request that cannot be served and closes the connection after the reply.
 // `consume_n` bytes of the request are dropped first.
 fn reject_h1_unread(
-	ex_ptr Ptr[ServeEx], consume_n, status Int, reason String
+	ex_ptr Ptr[ServeEx], consume_n UInt, status Int, reason String
 ) H1TryResult {
 	rt_conn := ex_ptr.read().rt_conn
 	if rt_conn != null and consume_n > 0 {
@@ -74,7 +74,8 @@ type H1Head {
 	status Int
 	reason String
 	has_te Bool
-	kind, length Int
+	kind Int
+	length UInt
 }
 
 fn refuse_head(status Int, move reason String) H1Head {
@@ -113,7 +114,8 @@ fn check_h1_head(hold unread Bytes, pres H1ParseRawResult, hold rh H1RawHdrs) H1
 
 // How the request body is framed.
 type H1Body {
-	kind, length Int
+	kind Int
+	length UInt
 }
 
 // Where the request path and query are, or why the target is refused.
@@ -121,7 +123,7 @@ type H1Target {
 	status Int
 	reason String
 	use_raw UInt8
-	path_off, path_len, query_off, query_len Int
+	path_off, path_len, query_off, query_len UInt
 }
 
 fn target_refused(status Int, move reason String) H1Target {
@@ -250,7 +252,9 @@ fn late_h1_problem(
 	rt_conn Ptr[Void], pres H1ParseRawResult, head H1Body, lim H1Limits
 ) H1Head {
 	if not pres.text { return refuse_head(400, "invalid UTF-8 request") }
-	if head.kind == H1_BODY_LENGTH and lim.max_body >= 0 and head.length > lim.max_body {
+
+	body_limit := lim.max_body.to_uint64()
+	if head.kind == H1_BODY_LENGTH and body_limit != null and head.length > body_limit {
 		return refuse_head(413, "invalid or oversized request body")
 	}
 
@@ -280,6 +284,11 @@ fn run_h1_handler(
 	return finish_h1_request(ex_ptr, failure)
 }
 
+// Parses the request head in `unread` within the header limit of `lim`.
+fn parse_h1_unread(hold unread Bytes, lim H1Limits, var rh H1RawHdrs) H1ParseRawResult {
+	return h1_parse_request_raw(unread, lim.max_hdr.to_uint64() or 0, rh)
+}
+
 // Reads the request head at the front of the connection's input and, when it is
 // complete, runs the handler and finishes the request. The state of the result is 0
 // when more input is needed, 1 when the request was served, 2 when it was refused.
@@ -292,7 +301,7 @@ export fn try_h1_unread(
 	if rt_conn == null or slots == null { return try_result(2, false) }
 
 	unread := msstd_serve_rt_conn_unread(rt_conn)
-	pres := h1_parse_request_raw(unread, lim.max_hdr, rh)
+	pres := parse_h1_unread(unread, lim, rh)
 	if pres.state == H1_PARSE_PARTIAL { return try_result(0, true) }
 
 	ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 0)

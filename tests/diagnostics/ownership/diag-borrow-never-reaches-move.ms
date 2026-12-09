@@ -13,23 +13,23 @@ fn hold Item.label() &String {
 	return self.name
 }
 
-fn take_text(move text String) Int {
+fn take_text(move text String) UInt {
 	return text.length()
 }
 
-fn take_item(move item Item) Int {
+fn take_item(move item Item) UInt {
 	return item.name.length()
 }
 
-fn through_param(text String) Int {
+fn through_param(text String) UInt {
 	return take_text(text)
 }
 
-fn through_field(view View) Int {
+fn through_field(view View) UInt {
 	return take_item(view.item)
 }
 
-fn through_local(item Item) Int {
+fn through_local(item Item) UInt {
 	view := View(item)
 	return take_item(view.item)
 }

@@ -62,11 +62,11 @@ fn solve(s String) String {
 		levels[e.level.clone()] = levels.get_or(e.level, 0) + 1
 
 		first := f"{e.status}".view(0, 1)
-		class := if first == "2" {
-			0
-		} else {
-			if first == "3" { 1 } else { if first == "4" { 2 } else { if first == "5" { 3 } else { 4 } } }
-		}
+		var class UInt = 4
+		if first == "2" { class = 0 }
+		if first == "3" { class = 1 }
+		if first == "4" { class = 2 }
+		if first == "5" { class = 3 }
 		classes[class] += 1
 		lats.append(e.latency)
 		if (slow == null) or e.latency > (slow.clone() or e.clone()).latency {
@@ -122,7 +122,7 @@ fn good(var rnd Random, i Int) String {
 		]
 	)
 	statuses := [200, 200, 201, 301, 404, 500, 503]
-	pick := rnd.below(statuses.length())
+	pick := rnd.below_index(statuses.length())
 	lat := rnd.randint(0, 900)
 	return f"2024-05-01T10:{f"{i / 60 % 60}".pad_start(2, "0")}:{f"{i % 60}".pad_start(2, "0")} {level} {method} {path} {statuses[pick]} {lat}"
 }

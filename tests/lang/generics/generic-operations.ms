@@ -14,7 +14,7 @@ interface Picker[T] {
 fn Bag.pick[K Comparable](key fn(Int) K) Int? {
 	if self.items.is_empty() { return null }
 
-	var at = 0
+	var at UInt = 0
 	var best = key(self.items[0])
 
 	for i in 1..self.items.length() {
@@ -61,8 +61,8 @@ test "an inherent method takes type parameters of its own" {
 
 test "List max_by and min_by are source methods" {
 	words := ["bb", "a", "ccc", "dd"]
-	expect_equal(words.max_by(fn(w String) Int => w.length()), "ccc")?
-	expect_equal(words.min_by(fn(w String) Int => w.length()), "a")?
+	expect_equal(words.max_by(fn(w String) UInt => w.length()), "ccc")?
+	expect_equal(words.min_by(fn(w String) UInt => w.length()), "a")?
 }
 
 fn main() Void {

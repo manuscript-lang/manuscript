@@ -7,27 +7,27 @@ import (
 
 type Target {
 	host String
-	port Int
+	port UInt
 }
 
-fn length_of(address String) Int! {
+fn length_of(address String) UInt! {
 	return ok(address.length())
 }
 
-fn port_of(target Target) Int! {
+fn port_of(target Target) UInt! {
 	return ok(target.port + target.host.length())
 }
 
-fn start(move address String) Promise[Int] {
+fn start(move address String) Promise[UInt] {
 	return promise(() => length_of(address))
 }
 
-fn start_local() Promise[Int] {
+fn start_local() Promise[UInt] {
 	text := "local"
 	return promise(() => length_of(text))
 }
 
-fn start_target(move target Target) Promise[Int] {
+fn start_target(move target Target) Promise[UInt] {
 	return promise(() => port_of(target))
 }
 

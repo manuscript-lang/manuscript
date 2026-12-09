@@ -3,12 +3,12 @@ import (
 	AtomKind, GlobAtom, GlobSeq from "@std/internal/path_glob_syntax.ms",
 )
 
-export fn positions_new(n Int) Positions {
+export fn positions_new(n UInt) Positions {
 	words := n / 64 + 1
 	if words <= 2 { return Positions(words: words) }
 
 	var extra = List[Int]()
-	var i = 2
+	var i UInt = 2
 
 	while i < words {
 		extra.append(0)
@@ -21,17 +21,17 @@ export fn positions_new(n Int) Positions {
 export type Positions {
 	word0, word1 Int = 0
 	extra List[Int] = []
-	words Int = 0
+	words UInt = 0
 }
 
-fn Positions.get_word(w Int) Int {
+fn Positions.get_word(w UInt) Int {
 	if w == 0 { return self.word0 }
 	if w == 1 { return self.word1 }
 
 	return self.extra[w - 2]
 }
 
-fn var Positions.set_word(w, value Int) Void {
+fn var Positions.set_word(w UInt, value Int) Void {
 	if w == 0 {
 		self.word0 = value
 		return
@@ -53,44 +53,48 @@ fn var Positions.clear() Void {
 	}
 }
 
-fn var Positions.insert(i Int) Void {
+fn var Positions.insert(i UInt) Void {
 	w := i / 64
 
 	if w < self.words {
-		bit := 1 << (i % 64)
+		bit := 1 << ((i % 64).to_int() or 0)
 		self.set_word(w, self.get_word(w) | bit)
 	}
 }
 
-fn var Positions.remove(i Int) Void {
+fn var Positions.remove(i UInt) Void {
 	w := i / 64
 
 	if w < self.words {
-		mask := (1 << (i % 64)) ^ (-1)
+		mask := (1 << ((i % 64).to_int() or 0)) ^ (-1)
 		self.set_word(w, self.get_word(w) & mask)
 	}
 }
 
-fn Positions.has(i Int) Bool {
+fn Positions.has(i UInt) Bool {
 	w := i / 64
 	if w >= self.words { return false }
 
-	shifted := self.get_word(w) >>> (i % 64)
+	shifted := self.get_word(w) >>> ((i % 64).to_int() or 0)
 	return (shifted & 1) == 1
 }
 
-fn Positions.first() Int {
-	if self.word0 != 0 { return msrt_bits_trailing_zeros(self.word0) }
+fn Positions.first() UInt? {
+	if self.word0 != 0 { return msrt_bits_trailing_zeros(self.word0).to_uint64() }
 	if self.words > 1 and self.word1 != 0 {
-		return 64 + msrt_bits_trailing_zeros(self.word1)
+		return (64 + msrt_bits_trailing_zeros(self.word1)).to_uint64()
 	}
 
 	for i in 0..self.extra.length() {
 		word := self.extra[i]
-		if word != 0 { return (i + 2) * 64 + msrt_bits_trailing_zeros(word) }
+
+		if word != 0 {
+			zeros := msrt_bits_trailing_zeros(word).to_uint64() or 0
+			return (i + 2) * 64 + zeros
+		}
 	}
 
-	return -1
+	return null
 }
 
 fn var Positions.merge(other Positions) Void {
@@ -118,7 +122,7 @@ fn var Positions.assign(other Positions) Void {
 
 // A matched slice of the decoded path: `len` characters from index `start`.
 export type Frame {
-	start, len Int
+	start, len UInt
 }
 
 fn class_matches(atom GlobAtom, c Int) Bool {
@@ -153,19 +157,19 @@ fn step_character(
 // Scratch for one group step at position `at`.
 type GroupScratch {
 	accepted, reached Positions
-	at Int = 0
+	at UInt = 0
 }
 
-fn group_scratch_new(len Int) GroupScratch {
+fn group_scratch_new(len UInt) GroupScratch {
 	return GroupScratch(accepted: positions_new(len), reached: positions_new(len))
 }
 
 type RepeatState {
 	seen, pending, reached Positions
-	pos Int = 0
+	pos UInt = 0
 }
 
-fn var RepeatState.push(e Int) Void {
+fn var RepeatState.push(e UInt) Void {
 	if self.seen.has(e) { return }
 
 	self.seen.insert(e)
@@ -200,9 +204,10 @@ fn repeat_group(
 	}
 
 	while true {
-		state.pos = state.pending.first()
-		if state.pos < 0 { break }
+		first := state.pending.first()
+		if first == null { break }
 
+		state.pos = first
 		state.pending.remove(state.pos)
 		for alt in atom.alternatives {
 			repeat_alternative(chars, frame, alt, state, next)
@@ -256,9 +261,9 @@ fn step_group(
 	}
 }
 
-fn step_star(len Int, from Positions, var next Positions) Void {
+fn step_star(len UInt, from Positions, var next Positions) Void {
 	first := from.first()
-	if first < 0 { return }
+	if first == null { return }
 
 	for at in first..(len + 1) {
 		next.insert(at)
@@ -278,7 +283,7 @@ fn step_atom(
 }
 
 fn seq_ends(
-	chars List[Int], frame Frame, seq GlobSeq, from_pos Int, var out Positions
+	chars List[Int], frame Frame, seq GlobSeq, from_pos UInt, var out Positions
 ) Void {
 	var first = positions_new(frame.len)
 	var second = positions_new(frame.len)
@@ -288,12 +293,12 @@ fn seq_ends(
 
 	for atom in seq.atoms {
 		if use_first {
-			if first.first() < 0 { break }
+			if first.first() == null { break }
 
 			second.clear()
 			step_atom(chars, frame, atom, first, second)
 		} else {
-			if second.first() < 0 { break }
+			if second.first() == null { break }
 
 			first.clear()
 			step_atom(chars, frame, atom, second, first)

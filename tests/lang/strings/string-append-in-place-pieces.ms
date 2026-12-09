@@ -14,7 +14,9 @@ fn main() Void {
 	var s = "0123456789abcdef-header"
 
 	for i in 1..40 {
-		s += "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".slice(0, i % 20 + 1)
+		s += "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".slice(
+			0, (i % 20 + 1).to_uint64() or 0
+		)
 		lens += f"{s.length()},"
 	}
 
@@ -32,14 +34,12 @@ fn main() Void {
 	v += v.slice(0, 5)
 	v += v.slice(3, 9)
 	print(v)
-	print(
-		grow(
-			[
-				"a", "bb", "ccc", "dddd", "eeeee", "ffffff", "ggggggg", "hhhhhhhh",
-				"iiiiiiiii"
-			]
-		)
-	)
+	print(grow(
+		[
+			"a", "bb", "ccc", "dddd", "eeeee", "ffffff", "ggggggg", "hhhhhhhh",
+			"iiiiiiiii"
+		]
+	))
 
 	var w = grow(["é", "ab"])
 	w += "z"

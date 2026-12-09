@@ -33,7 +33,7 @@ fn order(move id String, n Int) Order {
 	return Order(id: id, items: items, status: "placed")
 }
 
-fn by_binding(orders Map[String, Order], id String) Int {
+fn by_binding(orders Map[String, Order], id String) UInt {
 	found := orders.get(id)
 	if found == null { return 0 }
 
@@ -41,14 +41,14 @@ fn by_binding(orders Map[String, Order], id String) Int {
 	return o.items.length() + o.status.length()
 }
 
-fn by_if_let(orders Map[String, Order], id String) Int {
+fn by_if_let(orders Map[String, Order], id String) UInt {
 	o := orders.get(id)
 	if o != null { return o.items.length() + o.status.length() }
 
 	return 0
 }
 
-fn by_chain(orders Map[String, Order], id String) Int {
+fn by_chain(orders Map[String, Order], id String) UInt {
 	if orders.get(id) == null { return 0 }
 
 	o := orders[id]
@@ -60,11 +60,11 @@ fn returned(orders Map[String, Order], id String) Order? {
 	return found.clone()
 }
 
-fn take_optional(o Order?) Int {
+fn take_optional(o Order?) UInt? {
 	v := o
 	if v != null { return v.items.length() }
 
-	return -1
+	return null
 }
 
 fn build() Map[String, Order] {
@@ -83,7 +83,6 @@ test "let and if let of a map entry read it in place" {
 	expect_equal(by_chain(orders, "a"), 8)?
 	expect_equal(by_chain(orders, "zz"), 0)?
 	expect_equal(take_optional(returned(orders, "b")), 3)?
-	expect_equal(take_optional(returned(orders, "zz")), -1)?
 
 	found := orders.get("a")
 	expect_equal(take_optional(found), 2)?
@@ -97,10 +96,7 @@ test "a lent entry of a local var map ends at its last use" {
 
 	c := m.get("c")
 	if c != null {
-		expect_equal(
-			(c.items.first() or panic("called get() on null")).sku,
-			"c-0",
-		)?
+		expect_equal((c.items.first() or panic("called get() on null")).sku, "c-0")?
 	}
 	m.remove("a")
 	expect_equal(m.get("a") == null, true)?
@@ -169,8 +165,7 @@ test "an entry whose optional is boxed is still read correctly" {
 	x := nodes.get("x")
 	expect_equal(
 		(
-			(x or panic("called get() on null")).next
-			or panic("called get() on null")
+			(x or panic("called get() on null")).next or panic("called get() on null")
 		).name,
 		"y",
 	)?
@@ -211,13 +206,7 @@ test "an entry read from a temporary map is an owned copy" {
 		kept.add("b", o.clone())
 	}
 	expect_equal((kept.get("b") or panic("called get() on null")).id, "b")?
-	expect_equal(
-		(
-			kept.get("b")
-			or panic("called get() on null")
-		).items.length(),
-		3,
-	)?
+	expect_equal((kept.get("b") or panic("called get() on null")).items.length(), 3)?
 }
 // expect-exit: 0
 // expect-tests: passed=8 failed=0

@@ -36,11 +36,11 @@ fn compare_op(op String, left, right JsonValue) Bool {
 
 export type Run {
 	out String
-	written Int
+	written UInt
 	frames List[Map[String, JsonValue]]
 	partials Map[String, List[Node]]
 	strict, html Bool
-	limit, max_depth Int?
+	limit, max_depth UInt?
 }
 
 fn var Run.write(text String) Void! {
@@ -55,17 +55,17 @@ fn var Run.write(text String) Void! {
 }
 
 fn Run.lookup(parts List[String]) JsonValue? {
-	var i = self.frames.length() - 1
+	var i = self.frames.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
+
 		found := self.frames[i].get(parts[0])
 
 		if found != null {
 			if parts.length() == 1 { return found.clone() }
 			return descend(found, parts)
 		}
-
-		i -= 1
 	}
 
 	return null
@@ -129,13 +129,13 @@ fn Run.call(name String, args List[Expr], strict Bool) JsonValue! {
 	return apply_filter(name.clone(), input, values)
 }
 
-fn var Run.nodes(items List[Node], depth Int) Void! {
+fn var Run.nodes(items List[Node], depth UInt) Void! {
 	for node in items {
 		self.node(node, depth)?
 	}
 }
 
-fn var Run.node(node Node, depth Int) Void! {
+fn var Run.node(node Node, depth UInt) Void! {
 	match node {
 		Text(text) => return self.write(text)
 		Emit(expr, escape_output) => return self.emit(expr, escape_output)
@@ -156,7 +156,7 @@ fn var Run.emit(expr Expr, escape_output Bool) Void! {
 	return self.write(text)
 }
 
-fn var Run.branch(branches List[Branch], otherwise List[Node], depth Int) Void! {
+fn var Run.branch(branches List[Branch], otherwise List[Node], depth UInt) Void! {
 	for branch in branches {
 		verdict := self.eval(branch.cond, false)?
 		if truthy(verdict) {
@@ -168,7 +168,7 @@ fn var Run.branch(branches List[Branch], otherwise List[Node], depth Int) Void! 
 }
 
 fn var Run.each(
-	names LoopNames, source Expr, body, otherwise List[Node], depth Int
+	names LoopNames, source Expr, body, otherwise List[Node], depth UInt
 ) Void! {
 	collection := self.eval(source, false)?
 	var rows = loop_rows(collection)
@@ -187,7 +187,7 @@ fn var Run.each(
 	}
 }
 
-fn var Run.include(name Expr, depth Int) Void! {
+fn var Run.include(name Expr, depth UInt) Void! {
 	key := to_text(self.eval(name, true)?)
 	limit := self.max_depth
 	if limit != null and depth > limit {
@@ -213,14 +213,14 @@ type LoopRows {
 	keys List[String]
 }
 
-fn LoopRows.count() Int {
+fn LoopRows.count() UInt {
 	if self.keys.is_empty() { return self.items.length() }
 	return self.keys.length()
 }
 
 // Binds the variables of iteration `i` into `frame`, moving the element out of the
 // rows.
-fn var LoopRows.bind(var frame Map[String, JsonValue], names LoopNames, i Int) Void {
+fn var LoopRows.bind(var frame Map[String, JsonValue], names LoopNames, i UInt) Void {
 	item := self.items.pop() or JsonValue.Null
 
 	if self.keys.is_empty() {
@@ -254,18 +254,18 @@ fn loop_rows(collection JsonValue) LoopRows {
 	return LoopRows(items: values, keys: keys)
 }
 
-fn loop_info(index, length Int) JsonValue {
+fn loop_info(index, length UInt) JsonValue {
 	var fields = Map[String, JsonValue]()
 	fields.add("index", JsonValue.NumberValue(f"{index}"))
 	fields.add("first", JsonValue.BoolValue(index == 0))
-	fields.add("last", JsonValue.BoolValue(index == length - 1))
+	fields.add("last", JsonValue.BoolValue(index + 1 == length))
 	fields.add("length", JsonValue.NumberValue(f"{length}"))
 	return JsonValue.ObjectValue(fields)
 }
 
 // Binds a list item: just the item, or its position and the item.
 fn bind_item(
-	var frame Map[String, JsonValue], names LoopNames, i Int, move item JsonValue
+	var frame Map[String, JsonValue], names LoopNames, i UInt, move item JsonValue
 ) Void {
 	if names.second.is_empty() {
 		frame.add(names.first.clone(), item)

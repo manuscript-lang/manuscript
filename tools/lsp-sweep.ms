@@ -38,17 +38,17 @@ fn skipped() List[String] {
 		"break", "continue", "defer", "move", "hold", "and", "or", "not", "true",
 		"false", "null", "void", "test", "bench", "const", "as", "is", "self", "Self",
 		"Int", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64",
-		"Float", "Float32", "Float64", "Bool", "String", "Void", "Never", "Bytes",
-		"Error", "ok", "error", "some", "default", "ms", "_", "std", "throws", "spawn",
-		"try", "catch", "yield", "await", "async", "unsafe", "pub", "static", "impl",
-		"where", "ref"
+		"UInt", "Float", "Float32", "Float64", "Bool", "String", "Void", "Never",
+		"Bytes", "Error", "ok", "error", "some", "default", "ms", "_", "std", "throws",
+		"spawn", "try", "catch", "yield", "await", "async", "unsafe", "pub", "static",
+		"impl", "where", "ref"
 	]
 }
 
 // One word asked about: where it is, and what the server answered.
 type Probe {
 	module String
-	line, column Int
+	line, column UInt
 	word String
 }
 
@@ -61,12 +61,12 @@ fn is_word_byte(b UInt8) Bool {
 
 // Where scanning continues after the token at a position, and what it was.
 type Token {
-	end Int
+	end UInt
 	word, in_block Bool
 }
 
 // Whether the two bytes at `at` are `first` then `second`.
-fn pair(bytes Bytes, at Int, first, second UInt8) Bool {
+fn pair(bytes Bytes, at UInt, first, second UInt8) Bool {
 	return (
 		at + 1 < bytes.length() and bytes.get(at) == first
 		and bytes.get(at + 1) == second
@@ -74,15 +74,17 @@ fn pair(bytes Bytes, at Int, first, second UInt8) Bool {
 }
 
 // The index after the text literal that opens at `at`.
-fn string_end(bytes Bytes, at Int) Int {
+fn string_end(bytes Bytes, at UInt) UInt {
 	var end = at + 1
+
 	while end < bytes.length() and bytes.get(end) != 34 {
-		end += if bytes.get(end) == 92 { 2 } else { 1 }
+		if bytes.get(end) == 92 { end += 2 } else { end += 1 }
 	}
+
 	return end + 1
 }
 
-fn word_end(bytes Bytes, at Int) Int {
+fn word_end(bytes Bytes, at UInt) UInt {
 	var end = at
 	while end < bytes.length() and is_word_byte(bytes.get(end)) { end += 1 }
 	return end
@@ -90,12 +92,12 @@ fn word_end(bytes Bytes, at Int) Int {
 
 // The token at `at`: a word (a name unless it starts with a digit), a comment, a text
 // literal, or one other byte. `in_block` says whether a block comment is open after it.
-fn next_token(bytes Bytes, at Int, in_block Bool) Token {
+fn next_token(bytes Bytes, at UInt, in_block Bool) Token {
 	if in_block {
 		closes := pair(bytes, at, 42, 47)
-		return Token(
-			end: at + if closes { 2 } else { 1 }, word: false, in_block: not closes
-		)
+		var width UInt = 1
+		if closes { width = 2 }
+		return Token(end: at + width, word: false, in_block: not closes)
 	}
 
 	if pair(bytes, at, 47, 47) {
@@ -116,7 +118,7 @@ fn next_token(bytes Bytes, at Int, in_block Bool) Token {
 
 // Whether `word`, ending at `end`, is a name: not a keyword, and not the `f` or `r` of
 // a prefixed text literal.
-fn is_name(word String, bytes Bytes, end Int) Bool {
+fn is_name(word String, bytes Bytes, end UInt) Bool {
 	prefix := (
 		(word == "f" or word == "r") and end < bytes.length() and bytes.get(end) == 34
 	)
@@ -129,12 +131,12 @@ type Scan {
 }
 
 // The identifiers written in code on one line.
-fn line_probes(module, line String, number Int, var scan Scan) List[Probe] {
+fn line_probes(module, line String, number UInt, var scan Scan) List[Probe] {
 	var found = List[Probe]()
 	bytes := line.to_bytes()
 	if (0..bytes.length()).any(i => bytes.get(i) >= 128) { return found }
 
-	var at = 0
+	var at UInt = 0
 
 	while at < bytes.length() {
 		token := next_token(bytes, at, scan.in_block)
@@ -232,7 +234,7 @@ fn source_lines(root, module String) List[String] {
 
 // The text of line `at` of the bundled module a `manuscript-stdlib:` URI names; the
 // module is read once.
-fn line_of(root, uri String, at Int, var sources Map[String, List[String]]) String {
+fn line_of(root, uri String, at UInt, var sources Map[String, List[String]]) String {
 	module := uri.replace("manuscript-stdlib:///", "")
 	if sources.get(module) == null {
 		sources.add(module.clone(), source_lines(root, module.clone()))
@@ -266,6 +268,11 @@ type Landing {
 	line, column Int
 }
 
+// A non-negative `Int` as a `UInt`; a negative one reads as 0.
+fn unsigned(value Int) UInt {
+	return value.to_uint64() or 0
+}
+
 fn landing_of(
 	target JsonValue, root String, var sources Map[String, List[String]]
 ) Landing? {
@@ -277,9 +284,11 @@ fn landing_of(
 	if line == 0 and from == 0 { return null }
 
 	name := uri.as_string() or ""
-	text := line_of(root, name.clone(), line, sources)
-	spelled := if from <= to and to <= text.length() {
-		text.slice(from, to).clone()
+	text := line_of(root, name.clone(), unsigned(line), sources)
+	start := unsigned(from)
+	stop := unsigned(to)
+	spelled := if start <= stop and stop <= text.length() {
+		text.slice(start, stop).clone()
 	} else {
 		""
 	}
@@ -385,10 +394,13 @@ fn main() Int {
 
 	for index in 0..probes.length() {
 		probe := probes[index].clone()
-		wrong.extend(wrong_jumps(
-			probe.clone(), replies.get(2 + index * 2), root.clone(), sources
-		))
-		if has_hover(replies.get(3 + index * 2)) { continue }
+		slot := (index * 2).to_int() or 0
+		wrong.extend(
+			wrong_jumps(
+				probe.clone(), replies.get(2 + slot), root.clone(), sources
+			)
+		)
+		if has_hover(replies.get(3 + slot)) { continue }
 
 		missing += 1
 		if missing <= shown_limit() {

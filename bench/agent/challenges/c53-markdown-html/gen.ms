@@ -183,7 +183,8 @@ export fn gen_c53() Void {
 	cs.push("stress-inline", inline)
 
 	var nested = ""
-	for i in 0..40 {
+	count UInt := 40
+	for i in 0..count {
 		nested += "  ".repeat(i % 4) + f"- item {i}\n"
 	}
 	cs.push("stress-nested-lists", nested)

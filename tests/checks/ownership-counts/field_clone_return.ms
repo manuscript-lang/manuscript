@@ -14,5 +14,5 @@ fn take(b Big) List[Int] {
 export fn main() Int {
 	b := Big(name: "a name that is long enough to live on the heap", items: [1, 2, 3])
 	xs := take(b)
-	return xs.length() - 3
+	return (xs.length() - 3).to_int() or 1
 }

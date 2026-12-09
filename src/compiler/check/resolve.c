@@ -289,7 +289,7 @@ static void resolve_alias(Resolver *resolver, MsSymbol *symbol) {
   ms_ty_list_free(&members);
 }
 
-static MsTy named_type(Resolver *resolver, const MsTypeRef *type) {
+static MsTy named_type(Resolver *resolver, const MsTypeRef *type, MsSymbolId *alias_out) {
   MsCheckProgram *program = resolver->program;
   const MsSpan text = ms_names_span(program->names, type->name);
   size_t dot = 0;
@@ -302,6 +302,7 @@ static MsTy named_type(Resolver *resolver, const MsTypeRef *type) {
   const MsSymbolId sym = find_symbol(resolver, type->name, &known);
   if (sym != 0 && program->symbols.ptr[sym].kind == MS_SYMBOL_ALIAS) {
     MsSymbol *alias = &program->symbols.ptr[sym];
+    *alias_out = sym;
     if (alias->ty == MS_TY_NONE && alias->module == resolver->module) resolve_alias(resolver, alias);
     if (alias->ty == MS_TY_NONE) return alias->ty;
     if (ms_ty_builtin(&program->types, alias->ty) == MS_BUILTIN_TypeSet) {
@@ -428,14 +429,17 @@ static MsTy resolver_array(Resolver *resolver, const MsTypeRef *type) {
 }
 
 MsTy resolver_type(Resolver *resolver, const MsTypeRef *type) {
+  MsSymbolId alias = 0;
   const MsTy resolved = type->kind == MS_TYPE_FN ? resolver_function(resolver, type->params, type->result)
-                        : type->kind == MS_TYPE_ARRAY ? resolver_array(resolver, type) : named_type(resolver, type);
+                        : type->kind == MS_TYPE_ARRAY ? resolver_array(resolver, type) : named_type(resolver, type, &alias);
   const MsTy *args = ms_ty_args(&resolver->program->types, resolved);
   for (uint32_t i = 0; resolved != MS_TY_NONE && !ms_ty_array(&resolver->program->types, resolved, NULL, NULL) && i < ms_ty_arg_count(&resolver->program->types, resolved) && i < type->args.len; i++) {
     reject_escaping_array(resolver, type->args.ptr[i]->pos, args[i], "held by another type");
   }
   if (resolver->module < resolver->program->user_modules) {
-    ms_type_ref_record_list_push(&resolver->program->type_refs, (MsTypeRefRecord){.module = resolver->module, .node = type->id, .ty = resolved});
+    ms_type_ref_record_list_push(&resolver->program->type_refs, (MsTypeRefRecord){
+        .module = resolver->module, .node = type->id, .ty = resolved, .offset = type->pos.offset,
+        .name = type->kind == MS_TYPE_NAMED ? type->name : MS_NAME_EMPTY, .alias = alias});
   }
   return resolved;
 }
@@ -454,6 +458,14 @@ void ms_check_report_type_param(MsCheckProgram *program, uint32_t module, const 
   ms_check_reportf(program, module, param->pos, MS_CHECK_RESOLUTION, "duplicate or intrinsic type parameter %N; choose a different type parameter name", param->name);
 }
 
+MsTy ms_check_param_variable(MsCheckProgram *program, uint32_t module, const MsTypeParam *param) {
+  const MsTy variable = ms_ty_variable_new(&program->types, param->name, ms_check_unique_id(program, "var"));
+  MsTyVariable *rec = ms_ty_variable(&program->types, variable);
+  rec->module = module;
+  rec->offset = param->pos.offset;
+  return variable;
+}
+
 void ms_check_type_variables(MsCheckProgram *program, uint32_t module) {
   const MsModuleInfo *info = &program->modules.ptr[module];
   for (MsSymbolId id = info->symbols_from; id < info->symbols_to; id++) {
@@ -466,7 +478,7 @@ void ms_check_type_variables(MsCheckProgram *program, uint32_t module) {
       if (ms_check_is_user_module(program, module) && (rep || ms_check_intrinsic_type_param(program, params.ptr[i]->name))) {
         ms_check_report_type_param(program, module, params.ptr[i]);
       }
-      ms_ty_list_push(&program->symbol_vars, ms_ty_variable_new(&program->types, params.ptr[i]->name, ms_check_unique_id(program, "var")));
+      ms_ty_list_push(&program->symbol_vars, ms_check_param_variable(program, module, params.ptr[i]));
     }
     sym->var_count = params.len;
     if (sym->def != 0 && sym->var_count != 0) {
@@ -546,7 +558,7 @@ static void resolve_interface(Resolver *resolver, MsDef *def, const MsDecl *decl
     MsTyList own = {0};
     for (uint32_t at = 0; at < m->func.type_params.len; at++) {
       const MsTypeParam *p = m->func.type_params.ptr[at];
-      const MsTy var = ms_ty_variable_new(&resolver->program->types, p->name, ms_check_unique_id(resolver->program, "var"));
+      const MsTy var = ms_check_param_variable(resolver->program, resolver->module, p);
       ms_ty_list_push(&own, var); ms_name_list_push(&resolver->names, p->name); ms_ty_list_push(&resolver->types, var);
     }
     for (uint32_t at = 0; at < m->func.type_params.len; at++) {

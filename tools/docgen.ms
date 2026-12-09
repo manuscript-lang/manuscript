@@ -450,7 +450,7 @@ fn flag(value Bool) String {
 
 // How many entries are described and pass the structural checks.
 type Counts {
-	total, described, qualified Int
+	total, described, qualified UInt
 }
 
 type Coverage {
@@ -510,7 +510,7 @@ type Options {
 
 fn options_of(words List[String]) Options! {
 	var o = Options()
-	var at = 0
+	var at UInt = 0
 
 	while at < words.length() {
 		word := words[at].trim_start_chars("-")

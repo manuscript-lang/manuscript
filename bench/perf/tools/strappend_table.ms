@@ -23,7 +23,7 @@ export fn checksum(name String) Int {
 	return 40 * (name.slice(4, name.length()).parse_int() or 0)
 }
 
-export fn summarize(lines List[String], repeats Int) String! {
+export fn summarize(lines List[String], repeats UInt) String! {
 	if repeats < 1 { return invalid("repeats must be positive") }
 
 	names := case_names()
@@ -46,7 +46,7 @@ export fn summarize(lines List[String], repeats Int) String! {
 		version := f[1].clone()
 		name := f[2].clone()
 		if (
-			(trial) < 0 or (trial) >= repeats
+			(trial.to_uint64() or repeats) >= repeats
 			or not (version == "ms" or version == "rust") or not names.contains(name)
 		) {
 			return invalid(f"unknown sample: {line.trim()}")

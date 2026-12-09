@@ -166,17 +166,18 @@ export fn parse_address_list(text String) List[Address]! {
 	return ok(out)
 }
 
-// Where the headers of a message end: the start of the first blank line (-1 when there
-// is none) and the start of the body after it.
+// Where the headers of a message end: the start of the first blank line (`null` when
+// there is none) and the start of the body after it.
 type HeaderEnd {
-	at, next Int
+	next UInt
+	at UInt?
 }
 
 // The first blank line ends the headers, whatever line ending each line uses, so a body
 // is never taken for header text after a mix of `\n` and `\r\n`.
 fn header_end(data Bytes) HeaderEnd {
 	size := data.length()
-	var line = 0
+	var line UInt = 0
 
 	while line < size {
 		var stop = line
@@ -186,14 +187,17 @@ fn header_end(data Bytes) HeaderEnd {
 
 		var text_end = stop
 		if text_end > line and data.get(text_end - 1).to_int() == 13 { text_end -= 1 }
+
 		if text_end == line {
-			return HeaderEnd(at: line, next: if stop < size { stop + 1 } else { size })
+			var next = size
+			if stop < size { next = stop + 1 }
+			return HeaderEnd(next: next, at: line)
 		}
 
 		line = stop + 1
 	}
 
-	return HeaderEnd(at: -1, next: size)
+	return HeaderEnd(next: size, at: null)
 }
 
 // Splits a raw message at the first blank line into headers and body. Both CRLF and LF
@@ -205,8 +209,15 @@ export fn parse_message(raw String) Message! {
 	}
 
 	end := header_end(raw.as_bytes())
-	head := if end.at >= 0 { raw.view(0, end.at).clone() } else { raw.clone() }
-	body := if end.at >= 0 { raw.view(end.next, raw.length()).clone() } else { "" }
+	split := end.at
+	var head = raw.clone()
+	var body = ""
+
+	if split != null {
+		head = raw.view(0, split).clone()
+		body = raw.view(end.next, raw.length()).clone()
+	}
+
 	headers := parse_headers(head)
 	if headers.is_error() {
 		return error(Error("mail: invalid message", kind: "EBADMSG"))
@@ -216,7 +227,7 @@ export fn parse_message(raw String) Message! {
 }
 
 // The decoded word at the fields after `index`, or null when they are not a word.
-fn encoded_word(fields List[String], index Int) String? {
+fn encoded_word(fields List[String], index UInt) String? {
 	if index + 4 >= fields.length() or not fields[index + 4].starts_with("=") {
 		return null
 	}
@@ -227,7 +238,7 @@ fn encoded_word(fields List[String], index Int) String? {
 type WordScan {
 	out, head, seg String
 	previous_encoded Bool
-	index Int
+	index UInt
 }
 
 // Whether the segment is plain text: the last field, or one that does not end a word
@@ -326,7 +337,7 @@ fn decode_word(charset, encoding, payload String) String? {
 fn q_decode(payload String) Bytes {
 	var out = BytesBuilder()
 	chars := payload.chars()
-	var i = 0
+	var i UInt = 0
 
 	while i < chars.length() {
 		c := chars[i]

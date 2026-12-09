@@ -25,7 +25,7 @@ export fn main() Int {
 	i5 := 45
 	say(f"i5 = {i5}")
 
-	s7 := s1.clone()
+	s7 := s1
 	say(f"s7 = [{s7}]")
 
 	i8 := 790626811094

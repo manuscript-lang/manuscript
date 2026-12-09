@@ -2,12 +2,11 @@
 // conform: phase=run
 import print from "@std/core.ms"
 
-fn tally(text String) Int {
-	var total = 0
+fn tally(text String) UInt {
+	var total UInt = 0
 
 	for c in text.chars() {
 		if c == "o" { continue }
-
 		if c == "!" { break }
 
 		total += c.length()
@@ -18,7 +17,6 @@ fn tally(text String) Int {
 
 fn main() Int {
 	var seen List[String] = []
-
 	for c in "aé日😀b".chars() { seen.append(c.clone()) }
 
 	empty := ""
@@ -30,7 +28,6 @@ fn main() Int {
 	for c in long.chars() {
 		if c == "o" { os += 1 }
 	}
-
 	print(f"{seen} {none} {os} {tally("foo bar! baz")} {tally("日本語o")}")
 	return 0
 }

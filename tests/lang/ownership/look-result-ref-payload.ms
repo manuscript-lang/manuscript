@@ -4,7 +4,7 @@ type Box {
 	names List[String]
 }
 
-fn hold Box.pick(i Int) &String! {
+fn hold Box.pick(i UInt) &String! {
 	if i >= self.names.length() { return error(Error("out of range")) }
 	return ok(self.names[i])
 }

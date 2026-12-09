@@ -12,16 +12,18 @@ fn table_invalid(message String) Error {
 	return Error(f"table: {message}", kind: "EBADMSG")
 }
 
-// The index of the last non-empty cell in `row`, or -1 when all are empty.
-fn last_filled(row List[String]) Int {
-	var last = row.length() - 1
-	while last >= 0 and row[last].is_empty() { last -= 1 }
-	return last
+// The index of the last non-empty cell in `row`, or null when all are empty.
+fn last_filled(row List[String]) UInt? {
+	var end = row.length()
+	while end > 0 and row[end - 1].is_empty() { end -= 1 }
+	if end == 0 { return null }
+
+	return end - 1
 }
 
 /*
 Aligned text columns for terminal output. `columns` gives one alignment per column; `padding` is the
-number of spaces between columns (default 2, negative counts as 0) and `indent` the spaces before each
+number of spaces between columns (default 2) and `indent` the spaces before each
 non-blank line. Rows are added one at a time and rendered as LF-separated lines with no final LF.
 
 <!-- manuscript-example: {"mode":"check"} -->
@@ -45,15 +47,15 @@ export type Table {
 	// One alignment per column; also fixes the number of cells every row must have.
 	columns List[Align]
 	// Spaces between columns; negative counts as 0.
-	padding Int = 2
+	padding UInt = 2
 	// Spaces before each non-blank line.
-	indent Int = 0
+	indent UInt = 0
 	// Internal state: the added rows.
 	rows List[List[String]] = []
 	// Internal state: the display width of every cell in `rows`.
-	cell_widths List[List[Int]] = []
+	cell_widths List[List[UInt]] = []
 	// Internal state: the widest cell of each column.
-	widths List[Int] = []
+	widths List[UInt] = []
 }
 
 // Appends a row of exactly one cell per column. A wrong cell count or a cell with
@@ -64,7 +66,7 @@ fn var Table.add(row List[String]) Void! {
 		return error(table_invalid(f"row has {row.length()} cells, expected {count}"))
 	}
 
-	var measured = List[Int]()
+	var measured = List[UInt]()
 	for cell in row {
 		measured.append(cell.display_width()?)
 	}
@@ -81,7 +83,7 @@ fn var Table.add(row List[String]) Void! {
 }
 
 // One laid-out row: cells up to `last`, aligned per column, no trailing padding.
-fn Table.render_row(index, last Int, lead, gap String) String {
+fn Table.render_row(index, last UInt, lead, gap String) String {
 	row := self.rows[index]
 	var out = ""
 	out += lead
@@ -109,7 +111,7 @@ fn Table.render() String {
 		if index > 0 { out += "\n" }
 
 		last := last_filled(self.rows[index])
-		if last < 0 { continue }
+		if last == null { continue }
 
 		out += self.render_row(index, last, lead, gap)
 	}
@@ -118,7 +120,7 @@ fn Table.render() String {
 }
 
 // Spaces placed before a cell: all spare for Right, half for Center, null for Left.
-fn Table.before(col, spare Int) Int {
+fn Table.before(col, spare UInt) UInt {
 	match self.columns[col] {
 		Left => return 0
 		Right => return spare

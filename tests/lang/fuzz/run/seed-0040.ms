@@ -76,7 +76,7 @@ export fn main() Int {
 	i12 := (-l10[4])
 	say(f"i12 = {i12}")
 
-	i13 := l10.length()
+	i13 := (l10.length().to_int() or 0)
 	say(f"i13 = {i13}")
 	say(f"{i13} {265351} {(i13 < 265351)} sum {i13 + 265351}")
 

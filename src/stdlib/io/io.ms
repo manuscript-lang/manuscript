@@ -191,7 +191,7 @@ fn prepare_source(var s DescriptorSource) Void {
 
 	s.prepared = true
 
-	var left = 0
+	var left UInt = 0
 	flags := 1 | (if s.nonblock { 8 } else { 0 })
 	mask := msrt_fd_prep(s.id, flags, left)
 	s.nonblock = (mask & 1) != 0
@@ -200,14 +200,14 @@ fn prepare_source(var s DescriptorSource) Void {
 }
 
 // What is left of a file of `left` bytes after reading `got`.
-fn remaining(left, got Int) Int {
+fn remaining(left, got UInt) UInt {
 	if got < left { return left - got }
 	return 0
 }
 
 // The bytes to ask for in one read: a whole file at once (up to 64 MiB) when the task
 // may read it whole, else 64 KiB.
-fn read_cap(file_left Int) Int {
+fn read_cap(file_left UInt) UInt {
 	if file_left <= 65536 or not msrt_task_reads_whole() { return 65536 }
 	if file_left < 67108864 { return file_left }
 
@@ -231,7 +231,7 @@ export type DescriptorSource {
 	// Whether `id` refers to a regular file (never poll-registered).
 	regular Bool = false
 	// Estimated unread bytes remaining when `regular` is true.
-	file_left Int = 0
+	file_left UInt = 0
 }
 
 // Waits for the next chunk of the descriptor. Returns `null` at its end and `EIO`
@@ -274,14 +274,14 @@ fn move DescriptorSource.close() Void! {
 }
 
 // Bytes a descriptor may hold queued before `write` waits for it to drain.
-HIGH_WATER := 1048576
+HIGH_WATER UInt := 1048576
 
 fn prepare_sink(var s DescriptorSink) Void {
 	if s.prepared or s.id < 0 { return }
 
 	s.prepared = true
 
-	var left = 0
+	var left UInt = 0
 	flags := 2 | (if s.nonblock { 8 } else { 0 })
 	mask := msrt_fd_prep(s.id, flags, left)
 	s.nonblock = (mask & 1) != 0
@@ -302,7 +302,7 @@ fn drain_sink_now(var s DescriptorSink) Bool {
 			return true
 		}
 
-		s.out_start += w
+		s.out_start += w.to_uint64() or 0
 	}
 
 	s.out.clear()
@@ -342,7 +342,7 @@ export type DescriptorSink {
 	// Queued bytes awaiting OS writes.
 	out BytesBuilder = BytesBuilder()
 	// Byte offset in `out` of the first unwritten byte.
-	out_start Int = 0
+	out_start UInt = 0
 	// Terminal OS write error message, if any.
 	err String = ""
 }
@@ -546,7 +546,8 @@ fn move PipeSource[T].close() Void! {
 
 // One writing end of a pipe; closing it releases that writer.
 type PipeSink[T] {
-	id, capacity Int
+	id Int
+	capacity UInt
 }
 
 fn var PipeSink[T].write(move value T) Void! {
@@ -581,7 +582,7 @@ export opaque type Pipe[T] {
 	// The runtime pipe's id.
 	id Int
 	// The queued values above which a write waits.
-	capacity Int
+	capacity UInt
 	// Whether `reader` has handed out the reading end.
 	taken Bool
 }
@@ -619,7 +620,7 @@ fn move Pipe[T].close() Void! {
 
 // Makes an in-memory pipe whose writers wait while more than `capacity` values are
 // queued.
-export fn pipe[T](capacity Int) Pipe[T] {
+export fn pipe[T](capacity UInt) Pipe[T] {
 	id := msrt_pipe_new(capacity)
 
 	// The runtime starts a pipe with one writer, which the Pipe value would hold;

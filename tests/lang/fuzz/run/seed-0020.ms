@@ -9,7 +9,7 @@ fn say(text String) Void {
 	void stdout().write(f"{text}\n")
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -36,7 +36,7 @@ export fn main() Int {
 	if (i2 >= i2) {
 		say("hello world")
 	} else {
-		say((f"{l1.length()}:" + "MiXeD CaSe"))
+		say((f"{(l1.length().to_int() or 0)}:" + "MiXeD CaSe"))
 	}
 
 	l3 := [(-11), (-14), (-4)]
@@ -65,7 +65,9 @@ export fn main() Int {
 
 	l11 := [(-20), 3, 5]
 	say(f"l11 = {l11} len {l11.length()}")
-	say(f"{14} {l3.length()} {(14 < l3.length())} sum {14 + l3.length()}")
+	say(
+		f"{14} {(l3.length().to_int() or 0)} {(14 < (l3.length().to_int() or 0))} sum {14 + (l3.length().to_int() or 0)}"
+	)
 
 	i12 := (((i5 - 957557) / (i8 + (-21))) * i10)
 	say(f"i12 = {i12}")

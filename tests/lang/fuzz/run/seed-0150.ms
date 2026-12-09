@@ -41,7 +41,7 @@ export fn main() Int {
 	f6 := ((f4 + (147.778 + f4)) * ((f4 + f4) / (f4 * f4)))
 	say(f"f6 = {f6}")
 
-	b7 := (((-40) - (i3 % i3)) == l5.length())
+	b7 := (((-40) - (i3 % i3)) == (l5.length().to_int() or 0))
 	say(f"b7 = {b7}")
 	say(f"fact(10) = {fact(10)}")
 

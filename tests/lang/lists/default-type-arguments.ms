@@ -8,7 +8,7 @@ type Box[T, U = T] {
 	second U
 }
 
-fn pick[T = Int](values List[T]) Int {
+fn pick[T = Int](values List[T]) UInt {
 	return values.length()
 }
 

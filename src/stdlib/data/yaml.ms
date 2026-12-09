@@ -14,7 +14,6 @@ import (
 	Context, count, invalid, within, yaml_invalid from "@std/internal/yaml_base.ms",
 	block from "@std/internal/yaml_blocks.ms",
 	Parser from "@std/internal/yaml_build.ms",
-	check_limits,
 	close_document,
 	has_body,
 	next_starts,
@@ -62,12 +61,12 @@ export enum YamlValue {
 // and a document that exceeds one returns `EOVERFLOW`.
 export type YamlOptions {
 	// Maximum UTF-8 input bytes before line-ending normalization; null adds no budget.
-	max_bytes Int? = null
+	max_bytes UInt? = null
 	// Maximum value depth, including scalar leaves, with the root at one.
-	max_depth Int? = 10000
+	max_depth UInt? = 10000
 	// Maximum containers and leaves, excluding keys; aliases count at each checked
 	// occurrence.
-	max_values Int? = 1000000
+	max_values UInt? = 1000000
 }
 
 // Builds `YamlValue`s for the generic parser.
@@ -113,13 +112,13 @@ fn Maker.key_text(value YamlValue) String? {
 	}
 }
 
-fn Maker.merge_source(line, column Int, value YamlValue) Map[String, YamlValue]! {
+fn Maker.merge_source(line UInt, column Int, value YamlValue) Map[String, YamlValue]! {
 	var target = Map[String, YamlValue]()
 	merge(line: line, column: column, target: target, value: value)?
 	return ok(target)
 }
 
-fn Maker.size(value YamlValue) Int {
+fn Maker.size(value YamlValue) UInt {
 	return tree_size(value)
 }
 
@@ -128,8 +127,8 @@ fn Maker.is_null(value YamlValue) Bool {
 }
 
 // Number of containers and leaves in a value, excluding keys.
-fn tree_size(value YamlValue) Int {
-	var total = 1
+fn tree_size(value YamlValue) UInt {
+	var total UInt = 1
 
 	match value {
 		ArrayValue(values) => {
@@ -144,7 +143,9 @@ fn tree_size(value YamlValue) Int {
 	return total
 }
 
-fn merge(line, column Int, var target Map[String, YamlValue], value YamlValue) Void! {
+fn merge(
+	line UInt, column Int, var target Map[String, YamlValue], value YamlValue
+) Void! {
 	values := match value {
 		ObjectValue(entries) => {
 			for entry in entries {
@@ -174,7 +175,7 @@ fn merge(line, column Int, var target Map[String, YamlValue], value YamlValue) V
 	}
 }
 
-fn validate(var context Context, value YamlValue, depth Int) Void! {
+fn validate(var context Context, value YamlValue, depth UInt) Void! {
 	count(context, depth)?
 
 	match value {
@@ -214,11 +215,9 @@ fn document(var p Parser[YamlValue, Maker], options YamlOptions) YamlValue! {
 }
 
 fn open_stream(text String, options YamlOptions) Context! {
-	check_limits(options.max_bytes, options.max_depth, options.max_values)?
 	if not within(text.length(), options.max_bytes) {
 		return error(Error("YAML limit exceeded", kind: "EOVERFLOW"))
 	}
-
 	return open_text(text, options.max_depth, options.max_values)
 }
 
@@ -270,7 +269,7 @@ fn is_digit(code Int) Bool {
 // Whether every scalar of `key` is a letter, digit, `_` or `-`, and the first is a
 // letter or `_`.
 fn bare_chars(key String) Bool {
-	var at = 0
+	var at UInt = 0
 
 	while at < key.length() {
 		code := key.scalar_at(at, default: 0)
@@ -304,7 +303,7 @@ fn plain_integer(text String) Bool {
 	count := text.length()
 	if text.is_empty() { return false }
 
-	var at = 0
+	var at UInt = 0
 
 	while at < count {
 		code := text.scalar_at(at, default: 0)
@@ -426,13 +425,8 @@ fn emit_block(var out String, value YamlValue, indent String) Result[Void, Error
 }
 
 // Writes a YAML value in block style with double-quoted strings. Output longer than
-// `max_bytes` returns `EOVERFLOW`, and a negative `max_bytes` returns `EINVAL`.
-export fn stringify(value YamlValue, max_bytes Int? = null) String! {
-	limit := max_bytes
-	if limit != null {
-		if limit < 0 { return error(Error("invalid YAML input", kind: "EINVAL")) }
-	}
-
+// `max_bytes` returns `EOVERFLOW`.
+export fn stringify(value YamlValue, max_bytes UInt? = null) String! {
 	var out = ""
 
 	if is_block(value) {

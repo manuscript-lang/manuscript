@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
@@ -26,7 +26,7 @@ export fn main() Int {
 	l5 := [(-5), (-6), 18, (-14)]
 	say(f"l5 = {l5} len {l5.length()}")
 
-	i6 := s3.scalar_length()
+	i6 := (s3.scalar_length().to_int() or 0)
 	say(f"i6 = {i6}")
 
 	s7 := (f"{i1}:" + (s3.lower() + "日本語"))

@@ -6,13 +6,12 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
 	i1 := (
-		(-(41 % 41))
-		/ (((-58875) - (-891267188196)) + ((-30) % 9223372036854775807))
+		(-(41 % 41)) / (((-58875) - (-891267188196)) + ((-30) % 9223372036854775807))
 	)
 	say(f"i1 = {i1}")
 
@@ -36,5 +35,5 @@ export fn main() Int {
 	say(f"l6 = {l6} len {l6.length()}")
 	return 0
 }
-// expect-error: MS3001 22:16 operator operands require the same independently known type, found Float + Int; convert the Int with value.to_float(), or the Float with value.truncate_to_int() (returns Int?)
-// expect-fix: 22:18-22:19 "2.0"
+// expect-error: MS3001 21:16 operator operands require the same independently known type, found Float + Int; convert the Int with value.to_float(), or the Float with value.truncate_to_int() (returns Int?)
+// expect-fix: 21:18-21:19 "2.0"

@@ -35,7 +35,7 @@ export fn main() Int {
 	i5 := (-29)
 	say(f"i5 = {i5}")
 
-	i6 := l3.length()
+	i6 := (l3.length().to_int() or 0)
 	say(f"i6 = {i6}")
 
 	f7 := (220.25 * ((945.25 + 574.25) * (0.0 + f2)))

@@ -1,15 +1,18 @@
 // LZ77 compress and decompress round trip over generated text-like bytes: flat tables,
 // byte lists, match copies.
-fn lcg(x Int) Int {
+// An empty hash slot: the largest `UInt`, as the Rust, Go and C ports use -1.
+NO_MATCH UInt := 18446744073709551615
+
+fn lcg(x UInt) UInt {
 	return (x * 1103515245 + 12345) % 2147483648
 }
 
-fn make_input(n Int) List[Int] {
-	var vocab List[List[Int]] = []
-	var x = 17
+fn make_input(n UInt) List[UInt] {
+	var vocab List[List[UInt]] = []
+	var x UInt = 17
 
 	for w in 0..200 {
-		var word List[Int] = []
+		var word List[UInt] = []
 		x = lcg(x)
 
 		for k in 0..(3 + x / 11 % 8) {
@@ -20,7 +23,7 @@ fn make_input(n Int) List[Int] {
 		vocab.append(word)
 	}
 
-	var out = List[Int](reserve: n + 16)  // workaround, #7169
+	var out = List[UInt](reserve: n + 16)  // workaround, #7169
 
 	while out.length() < n {
 		x = lcg(x)
@@ -33,27 +36,28 @@ fn make_input(n Int) List[Int] {
 
 // Tokens: a literal is one byte (0..255); a match is two entries, 256 + length then
 // distance.
-fn compress(data List[Int]) List[Int] {
-	var head List[Int] = []
-	for i in 0..65536 {
-		head.append(-1)
+fn compress(data List[UInt]) List[UInt] {
+	var head List[UInt] = []
+	i_end UInt := 65536
+	for i in 0..i_end {
+		head.append(NO_MATCH)
 	}
 
-	var out = List[Int](reserve: data.length())  // workaround, #7169
+	var out = List[UInt](reserve: data.length())  // workaround, #7169
 	n := data.length()
-	var i = 0
+	var i UInt = 0
 
 	while i < n {
-		var best = 0
-		var dist = 0
+		var best UInt = 0
+		var dist UInt = 0
 
 		if i + 3 <= n {
 			h := (data[i] * 506832829 + data[i + 1] * 65599 + data[i + 2]) % 65536
 			cand := head[h]
 			head[h] = i
 
-			if cand >= 0 and i - cand < 32768 {
-				var len = 0
+			if cand != NO_MATCH and i - cand < 32768 {
+				var len UInt = 0
 				while i + len < n and len < 255 and data[cand + len] == data[i + len] {
 					len += 1
 				}
@@ -78,9 +82,9 @@ fn compress(data List[Int]) List[Int] {
 	return out
 }
 
-fn decompress(tokens List[Int], size Int) List[Int] {
-	var out = List[Int](reserve: size)  // workaround, #7169
-	var i = 0
+fn decompress(tokens List[UInt], size UInt) List[UInt] {
+	var out = List[UInt](reserve: size)  // workaround, #7169
+	var i UInt = 0
 
 	while i < tokens.length() {
 		t := tokens[i]
@@ -103,7 +107,7 @@ fn decompress(tokens List[Int], size Int) List[Int] {
 
 fn main() Void {
 	data := make_input(4000000)
-	var checksum = 0
+	var checksum UInt = 0
 
 	for pass in 0..3 {
 		packed := compress(data)

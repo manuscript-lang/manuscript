@@ -23,16 +23,16 @@ fn supplied(var log List[String], hold data Bytes) &Bytes {
 	return data
 }
 
-fn size(data Bytes) Int {
+fn size(data Bytes) UInt {
 	return data.length()
 }
 
-fn take(move items List[Int]) Int {
+fn take(move items List[Int]) UInt {
 	return items.length()
 }
 
 test "a loop over a loop item of a temporary list leaves the items to the list" {
-	var total = 0
+	var total UInt = 0
 	for words in [["ab", "cd"], ["efg"]] {
 		for word in words {
 			total += word.length()
@@ -42,7 +42,7 @@ test "a loop over a loop item of a temporary list leaves the items to the list" 
 }
 
 test "moving a loop item of a temporary list copies it" {
-	var total = 0
+	var total UInt = 0
 	for items in [[1, 2], [3]] {
 		total += take(items)
 	}

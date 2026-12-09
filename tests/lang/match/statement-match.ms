@@ -4,7 +4,7 @@ import expect_equal from "@std/test/test.ms"
 
 enum Shape {
 	Circle(r Int)
-	Rect(w Int, h Int)
+	Rect(w, h Int)
 	Dot
 }
 
@@ -19,7 +19,7 @@ fn area(shape Shape) Int {
 }
 
 fn first_positive(values List[Int?]) Int {
-	var index = 0
+	var index UInt = 0
 
 	while index < values.length() {
 		item := values[index]
