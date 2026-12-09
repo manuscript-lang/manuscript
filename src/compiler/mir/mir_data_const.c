@@ -41,6 +41,7 @@ static void write_leaves(DataCx *cx, MirTy ty, const ConstLeafList *values, uint
   for (size_t i = 0; i < leaves.len && i < values->len; i++) {
     const ConstLeaf *leaf = &values->ptr[i];
     if (leaf->is_data) {
+      put_bits(dst + offsets[i], 0, 8); /* a backend that reads the addend from the bytes (Cranelift on Mach-O and COFF) must see 0 */
       const_reloc_list_push(relocs, (MirReloc){base + offsets[i], {.kind = MREF_DATA, .index = leaf->sym}});
       continue;
     }
@@ -87,6 +88,7 @@ static uint32_t const_map(DataCx *cx, MirTy ty, uint32_t count, const int64_t **
     for (uint32_t i = 0; i < count; i++) {
       uint8_t *entry = ms_table_next_entry(&table, &layout);
       const uint32_t at = (uint32_t)(entry - table.slots);
+      __builtin_memset(entry, 0, layout.stride); /* padding and relocated words are zero, so the image is the same on every host */
       uint64_t hash = 0;
       if (d->args[0] == MIR_STR) {
         MsString text = ms_string_from_span(ms_names_span(&cx->module->strings, (MsName)(*w)[0]));
