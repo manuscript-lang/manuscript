@@ -84,14 +84,13 @@ type Construct {
 
 fn shapes() List[Shape] {
 	return [
-		Shape("bare", "Marker", "mk(@ID@)"),
-		Shape("optional", "Marker?", "mk(@ID@)"),
+		Shape("bare", "Marker", "mk(@ID@)"), Shape("optional", "Marker?", "mk(@ID@)"),
 		Shape("list", "List[Marker]", "[mk(@ID@)]"),
 		Shape("record", "Holder", "Holder(mk(@ID@))"),
 		Shape("result", "Marker!Error", "ok(mk(@ID@))"),
 		Shape("map", "Map[Int, Marker]", "mk_map(@ID@)"),
 		Shape("enum", "Slot", "Full(mk(@ID@))"),
-		Shape("nested", "List[Marker?]", "mk_nested(@ID@)"),
+		Shape("nested", "List[Marker?]", "mk_nested(@ID@)")
 	]
 }
 
@@ -166,7 +165,7 @@ CONSTRUCTS := [
 	"field_overwrite | record |  | var h = @M1@\n    h.m = mk(2)\n    see(h)",
 	"list_for | list |  | xs := @M1@\n    for m in xs {\n        see_marker(m)\n    }",
 	"list_for_break | list |  | xs := @M1@\n    for m in xs {\n        break\n    }",
-	"result_match | result |  | r @TY@ := @M1@\n    match r {\n        ok(m) => see_marker(m)\n        error(e) => return ok()\n    }"
+	"result_match | result |  | r @TY@ := @M1@\n    match r {\n        ok(m) => see_marker(m)\n        error(e) => return ok()\n    }",
 ]
 
 // The `index`th `|`-separated field of a table row, trimmed.
@@ -177,10 +176,8 @@ fn field_of(row String, index Int) String {
 fn constructs() List[Construct] {
 	return CONSTRUCTS.map(
 		row => Construct(
-			name: field_of(row, 0),
-			only: field_of(row, 1),
-			defs: field_of(row, 2),
-			body: field_of(row, 3),
+			name: field_of(row, 0), only: field_of(row, 1), defs: field_of(row, 2),
+			body: field_of(row, 3)
 		)
 	)
 }
@@ -246,8 +243,7 @@ fn closed_once(lines List[String]) Bool {
 	return made.keys().all(
 		key => (
 			made.get_or(key.clone(), 0) == closed.get_or(
-				f"closed-{key.slice(5, key.length())}",
-				0,
+				f"closed-{key.slice(5, key.length())}", 0
 			)
 		)
 	)
@@ -354,15 +350,8 @@ fn main() Int {
 	scratch_path := scratch.path()
 	cells := cells_of(filter.clone())
 	tallies := map_concurrent(
-		cells,
-		system_info().cpu_count,
-		cell => verify(
-			ms.clone(),
-			scratch_path.clone(),
-			cell,
-			show,
-			filter.clone(),
-		),
+		cells, system_info().cpu_count,
+		cell => verify(ms.clone(), scratch_path.clone(), cell, show, filter.clone())
 	).get()
 	var total = Tally(0, 0, 0, [])
 	for tally in tallies { add(total, tally) }

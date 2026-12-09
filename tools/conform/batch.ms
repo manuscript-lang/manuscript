@@ -41,11 +41,8 @@ fn plain_pass(lines List[String]) Bool {
 // Whether `fx` is one source file run with no arguments, input or timeout.
 fn plain_run(fx Fixture) Bool {
 	return (
-		fx.phase == "test"
-		and not fx.is_dir
-		and fx.args.is_empty()
-		and fx.stdin.length() == 0
-		and fx.timeout <= 0
+		fx.phase == "test" and not fx.is_dir and fx.args.is_empty()
+		and fx.stdin.length() == 0 and fx.timeout <= 0
 	)
 }
 
@@ -53,16 +50,14 @@ fn plain_run(fx Fixture) Bool {
 // on stdout.
 fn quiet_report(fx Fixture) Bool {
 	report := fx.expected.get("report")
-	if report == null or fx.expected.get(
-		"exit_code"
-	) == null { return false }
-	if stringify(fx.expected.get("exit_code") or JsonValue.Null).get() != "0" { return false }
+	if report == null or fx.expected.get("exit_code") == null { return false }
+	if stringify(fx.expected.get("exit_code") or JsonValue.Null).get() != "0" {
+		return false
+	}
 
 	for line in string_member(report, "stdout").split("\n") {
 		quiet := (
-			line == ""
-			or line.starts_with("RUN ")
-			or line.starts_with("PASS ")
+			line == "" or line.starts_with("RUN ") or line.starts_with("PASS ")
 			or line.ends_with(" tests, 0 failed")
 		)
 		if not quiet { return false }
@@ -76,7 +71,9 @@ fn quiet_report(fx Fixture) Bool {
 fn batchable(fx Fixture) Bool {
 	if not plain_run(fx) { return false }
 	if not fx.inline.is_empty() { return plain_pass(fx.inline) }
-	if string_member(fx.expected, "stderr") != "" or not quiet_report(fx) { return false }
+	if string_member(fx.expected, "stderr") != "" or not quiet_report(fx) {
+		return false
+	}
 
 	source := read_text(fx.path)
 	for module in solitary {
@@ -122,9 +119,7 @@ fn slice(report JsonValue, entry String) JsonValue? {
 	}
 	fields.add(
 		"tests",
-		JsonValue.ArrayValue(
-			(0..picked.length()).map(at => reindexed(picked[at], at))
-		),
+		JsonValue.ArrayValue((0..picked.length()).map(at => reindexed(picked[at], at)))
 	)
 
 	var summary = Map[String, JsonValue]()
@@ -189,9 +184,9 @@ fn matched(ms String, group List[Fixture], build_type String) List[String] {
 	out := invoke(ms, group[0], args, work.clone(), "".to_bytes())
 	report := read_report(out, work.clone())
 	var ids = List[String]()
-	if out.code != 0 or out.stderr != "" or report.get(
-		"unparsable_json"
-	) != null { return ids }
+	if out.code != 0 or out.stderr != "" or report.get("unparsable_json") != null {
+		return ids
+	}
 
 	for fx in group {
 		cut := slice(report, fx.entry.clone())
@@ -225,13 +220,9 @@ export fn proven(ms String, chunk List[Fixture], build_type String) List[String]
 
 		while at < entry.value.length() {
 			end := (at + size).min(entry.value.length())
-			ids.extend(
-				matched(
-					ms.clone(),
-					entry.value.slice(at, end).get().clone(),
-					build_type.clone(),
-				)
-			)
+			ids.extend(matched(
+				ms.clone(), entry.value.slice(at, end).get().clone(), build_type.clone()
+			))
 			at = end
 		}
 	}

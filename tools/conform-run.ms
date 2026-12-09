@@ -130,16 +130,12 @@ fn oracle_version(ms String) String {
 // Why `observed` cannot be recorded, or "".
 fn unrecordable(observed JsonValue) String {
 	for key in ["harness_error", "spawn_error", "timed_out", "unparsable_json"] {
-		if observed.get(
-			key
-		) != null { return f"observation has {key}" }
+		if observed.get(key) != null { return f"observation has {key}" }
 	}
 
 	report := observed.get("report")
 	if report != null {
-		if report.get(
-			"unparsable_json"
-		) != null { return "ms test did not print JSON" }
+		if report.get("unparsable_json") != null { return "ms test did not print JSON" }
 	}
 	return ""
 }
@@ -155,8 +151,7 @@ type Recording {
 fn is_kept(rec Recording, fx Fixture) Bool {
 	if fx.secondary { return true }
 	return (
-		rec.only_missing
-		and (not fx.inline.is_empty() or access(fx.sidecar, 0).is_ok())
+		rec.only_missing and (not fx.inline.is_empty() or access(fx.sidecar, 0).is_ok())
 	)
 }
 
@@ -166,8 +161,7 @@ fn rejection(rec Recording, fx Fixture, first JsonValue) String {
 	why := unrecordable(first)
 	if why != "" { return why }
 	if (
-		rec.stable
-		and not fx.deterministic
+		rec.stable and not fx.deterministic
 		and not same(first, observe(rec.ms, fx, rec.build_type))
 	) {
 		return "unstable between runs"
@@ -214,10 +208,7 @@ fn record_sidecar(rec Recording, fx Fixture, first JsonValue) String {
 	document.add("expected", recorded_form(first))
 
 	text := (
-		stringify(
-			JsonValue.ObjectValue(document),
-			StringifyOptions(indent: 2),
-		).get()
+		stringify(JsonValue.ObjectValue(document), StringifyOptions(indent: 2)).get()
 		+ "\n"
 	)
 	if read_text(fx.sidecar) == text { return "same" }
@@ -272,14 +263,8 @@ fn apply_flag(var request Request, word String) Bool {
 
 fn parse_request(words List[String], cpus Int) Request {
 	var request = Request(
-		phase: "parse",
-		jobs: if cpus > 8 { 8 } else { cpus },
-		recording: false,
-		only_missing: false,
-		stable: true,
-		prune: false,
-		inline: false,
-		filters: [],
+		phase: "parse", jobs: if cpus > 8 { 8 } else { cpus }, recording: false,
+		only_missing: false, stable: true, prune: false, inline: false, filters: []
 	)
 	var at = 0
 
@@ -315,9 +300,7 @@ fn dealt(items List[Fixture], count Int) List[List[Fixture]] {
 
 // Counts a record line under its outcome; a rejection is printed too.
 fn count_line(var counts Map[String, Int], line String) Void {
-	key := if line.starts_with(
-		"REJECT"
-	) { "rejected" } else { line.clone() }
+	key := if line.starts_with("REJECT") { "rejected" } else { line.clone() }
 	if key == "rejected" { print(line) }
 	counts.add(key.clone(), (counts.get(key) or 0) + 1)
 }
@@ -378,8 +361,7 @@ fn main() Int {
 	// tools, so more jobs than processors stretch each one's wall time past its timeout
 	// on a loaded 4-core runner.
 	request := parse_request(
-		arguments().map(word => word.clone()),
-		system_info().cpu_count,
+		arguments().map(word => word.clone()), system_info().cpu_count
 	)
 	phase := request.phase.clone()
 
@@ -400,13 +382,10 @@ fn main() Int {
 
 	if request.recording {
 		rec := Recording(
-			ms: ms.clone(),
-			build_type: build_type.clone(),
-			version: oracle_version(ms.clone()),
-			stable: request.stable,
-			only_missing: request.only_missing,
-			prune: request.prune,
-			inline: request.inline,
+			ms: ms.clone(), build_type: build_type.clone(),
+			version: oracle_version(ms.clone()), stable: request.stable,
+			only_missing: request.only_missing, prune: request.prune,
+			inline: request.inline
 		)
 		return record_all(rec, chunks, phase)
 	}

@@ -410,8 +410,7 @@ fn var Gen.capture(pick Int, n Names) Bool {
 
 	if pick < 37 {
 		body := TEMPORARIES[self.rng.int(0, TEMPORARIES.length())].replace(
-			"K",
-			f"{self.serial + 1}",
+			"K", f"{self.serial + 1}"
 		)
 		self.serial += 1
 		self.temporary(body)

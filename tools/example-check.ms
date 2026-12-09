@@ -47,11 +47,8 @@ type Example {
 
 // The directories whose files are scanned, with the extension of the files read there.
 SCANNED := [
-	["documentation/", ".md"],
-	["design/wiki/", ".md"],
-	["extensions/agent-skill/", ".md"],
-	["skills/", ".md"],
-	["src/stdlib/", ".ms"],
+	["documentation/", ".md"], ["design/wiki/", ".md"],
+	["extensions/agent-skill/", ".md"], ["skills/", ".md"], ["src/stdlib/", ".ms"]
 ]
 
 // Where the examples live: the book, the standard-library descriptions, the agent
@@ -68,9 +65,9 @@ fn needs_marker(path String) Bool {
 
 fn is_open(line String) Bool {
 	for tag in ["```manuscript", "```ms"] {
-		if line == tag or line.starts_with(tag + " ") or line.starts_with(
-			tag + "{"
-		) { return true }
+		if line == tag or line.starts_with(tag + " ") or line.starts_with(tag + "{") {
+			return true
+		}
 	}
 	return false
 }
@@ -78,9 +75,7 @@ fn is_open(line String) Bool {
 // The marker JSON on a `<!-- manuscript-example: {...} -->` line, or empty.
 fn marker_json(line String) String {
 	head := "<!-- manuscript-example: "
-	if not line.starts_with(
-		head
-	) or not line.ends_with(" -->") { return "" }
+	if not line.starts_with(head) or not line.ends_with(" -->") { return "" }
 
 	return line.slice(head.length(), line.length() - 4).clone()
 }
@@ -125,23 +120,11 @@ fn apply_marker(var example Example, json String) Bool {
 
 // The example whose fence opens on line `at`, with what its marker above says.
 fn example_at(
-	path String,
-	lines List[String],
-	at Int,
-	commented Bool,
-	var problems List[String],
+	path String, lines List[String], at Int, commented Bool, var problems List[String]
 ) Example {
 	var example = Example(
-		file: path.clone(),
-		line: at + 1,
-		mode: "fragment",
-		given: [],
-		snippet: false,
-		typed: false,
-		context: "",
-		contains: "",
-		marked: false,
-		code: "",
+		file: path.clone(), line: at + 1, mode: "fragment", given: [], snippet: false,
+		typed: false, context: "", contains: "", marked: false, code: ""
 	)
 	if at == 0 { return example }
 
@@ -159,8 +142,7 @@ fn example_at(
 fn fence_end(lines List[String], from Int, commented Bool) Int {
 	var close = from
 	while (
-		close < lines.length()
-		and raw_line(lines[close], commented).trim_end() != "```"
+		close < lines.length() and raw_line(lines[close], commented).trim_end() != "```"
 	) {
 		close += 1
 	}
@@ -221,9 +203,7 @@ type Fragment {
 // How many brackets `line` opens more than it closes.
 fn balance(line String) Int {
 	return (
-		occurrences(line, "{")
-		+ occurrences(line, "(")
-		- occurrences(line, "}")
+		occurrences(line, "{") + occurrences(line, "(") - occurrences(line, "}")
 		- occurrences(line, ")")
 	)
 }
@@ -264,13 +244,8 @@ fn fragment_source(e Example, wrap Bool) String {
 	)
 	body := if silent { "return ok()" } else { parts.statements.join("\n") }
 	return (
-		head
-		+ parts.declarations.join("\n")
-		+ "\nfn example_fragment("
-		+ e.given.join(", ")
-		+ ") Void! {\n"
-		+ body
-		+ "\n}\n"
+		head + parts.declarations.join("\n") + "\nfn example_fragment("
+		+ e.given.join(", ") + ") Void! {\n" + body + "\n}\n"
 	)
 }
 
@@ -285,9 +260,7 @@ fn real_errors(text String) List[String] {
 	var found = List[String]()
 
 	for line in text.split("\n") {
-		if not line.contains(
-			".ms:"
-		) { continue }
+		if not line.contains(".ms:") { continue }
 		if line.contains("never read") { continue }
 
 		found.append(line.clone())
@@ -308,10 +281,7 @@ fn ms_run(ms, command, path String) Outcome {
 	if out := run(ms.clone(), args, opts).wait() {
 		return Outcome(
 			code: out.exit_code,
-			text: (out.stdout.decode_utf8() or "") + (
-				out.stderr.decode_utf8()
-				or ""
-			),
+			text: (out.stdout.decode_utf8() or "") + (out.stderr.decode_utf8() or "")
 		)
 	}
 
@@ -327,9 +297,7 @@ fn check_snippet(ms, scratch String, e Example, n Int) Outcome {
 		void write_file(path.clone(), fragment_source(e, false)).wait().get()
 
 		whole := ms_run(ms, "check", path)
-		if not whole.text.contains(
-			"parse:"
-		) { return whole }
+		if not whole.text.contains("parse:") { return whole }
 	}
 
 	wrapped_path := f"{scratch}/e{n}w.ms"
@@ -346,9 +314,7 @@ fn check_snippet(ms, scratch String, e Example, n Int) Outcome {
 // The reason a fragment is stale, or empty.
 fn fragment_verdict(ms, scratch String, e Example, n Int) String {
 	result := check_snippet(ms, scratch, e, n)
-	if not e.typed and not result.text.contains(
-		"parse:"
-	) { return "" }
+	if not e.typed and not result.text.contains("parse:") { return "" }
 	if result.code == 0 { return "" }
 
 	return first_line(result.text)
@@ -364,7 +330,9 @@ fn error_verdict(ms, scratch String, e Example, n Int) String {
 	} else {
 		ms_run(ms, "check", path)
 	}
-	if result.code == 0 { return "the example is marked `error` but passes `ms check`" }
+	if result.code == 0 {
+		return "the example is marked `error` but passes `ms check`"
+	}
 	if not result.text.contains(e.contains) {
 		return f"the diagnostic does not contain `{e.contains}`: {first_line(result.text)}"
 	}
@@ -378,9 +346,9 @@ fn verdict(ms, scratch String, e Example, n Int) String {
 	if e.mode == "error" { return error_verdict(ms, scratch, e, n) }
 
 	command := if e.mode == "test" { "test" } else { "check" }
-	if not ["check", "run", "bench", "test"].contains(
-		e.mode
-	) { return f"unknown mode `{e.mode}`" }
+	if not ["check", "run", "bench", "test"].contains(e.mode) {
+		return f"unknown mode `{e.mode}`"
+	}
 
 	path := f"{scratch}/e{n}.ms"
 	void write_file(path.clone(), e.code).wait().get()
@@ -404,9 +372,9 @@ fn files_to_scan() List[String] {
 	if not files.is_empty() { return files }
 
 	listing := capture(env("GIT", "git"), ["ls-files"])
-	return listing.split("\n").map(
-		line => line.trim().clone()
-	).filter(line => scanned(line))
+	return listing.split("\n").map(line => line.trim().clone()).filter(
+		line => scanned(line)
+	)
 }
 
 fn main() Int {

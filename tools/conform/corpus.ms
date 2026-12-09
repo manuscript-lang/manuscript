@@ -99,9 +99,7 @@ fn header_pairs(text String) List[List[String]] {
 
 	for line in text.split("\n") {
 		trimmed := line.trim()
-		if trimmed == "" or trimmed.starts_with(
-			"#"
-		) { continue }
+		if trimmed == "" or trimmed.starts_with("#") { continue }
 
 		if not trimmed.starts_with("// conform:") {
 			if trimmed.starts_with("//") { continue }
@@ -116,7 +114,7 @@ fn header_pairs(text String) List[List[String]] {
 		pairs.append(
 			[
 				rest.slice(0, at).trim().clone(),
-				rest.slice(at + 1, rest.length()).trim().clone(),
+				rest.slice(at + 1, rest.length()).trim().clone()
 			]
 		)
 	}
@@ -134,9 +132,9 @@ fn json_strings(value String) List[String] {
 fn apply_header(var meta Meta, key, value String) Void {
 	if key == "tags" {
 		meta.tags.extend(
-			value.split(",").map(
-				tag => tag.trim().clone()
-			).filter(tag => (tag != ""))
+			value.split(",").map(tag => tag.trim().clone()).filter(
+				tag => (tag != "")
+			)
 		)
 	} else if key == "phase" {
 		meta.phases = value.split(",").map(name => name.trim().clone())
@@ -158,14 +156,8 @@ fn apply_header(var meta Meta, key, value String) Void {
 // a comment or blank.
 export fn parse_meta(text String) Meta {
 	var meta = Meta(
-		tags: [],
-		phase: "",
-		phases: [],
-		args: [],
-		timeout: 0,
-		entry: "",
-		origin: "",
-		deterministic: false,
+		tags: [], phase: "", phases: [], args: [], timeout: 0, entry: "", origin: "",
+		deterministic: false
 	)
 	for pair in header_pairs(text) {
 		apply_header(meta, pair[0].clone(), pair[1].clone())
@@ -190,8 +182,7 @@ export fn read_text(path String) String {
 export fn project_roots(root String) List[String] {
 	return glob(root, GlobOptions(patterns: within("conform.meta"))).get_or([]).map(
 		entry => entry.path.slice(
-			0,
-			entry.path.length() - "conform.meta".length(),
+			0, entry.path.length() - "conform.meta".length()
 		).clone()
 	)
 }
@@ -203,8 +194,7 @@ fn candidate_files(root String) List[String] {
 		[]
 	).filter(
 		entry => not (
-			entry.path.contains("/support/")
-			or entry.path.starts_with("support/")
+			entry.path.contains("/support/") or entry.path.starts_with("support/")
 		)
 	).map(entry => entry.path.clone())
 	candidates.sort()
@@ -307,9 +297,7 @@ export fn under_project(id String, projects List[String]) Bool {
 export fn materialize(fx Fixture, work String) Void {
 	if fx.is_dir {
 		void copy(
-			fx.path.clone(),
-			work.clone(),
-			CopyOptions(recursive: true, replace: true),
+			fx.path.clone(), work.clone(), CopyOptions(recursive: true, replace: true)
 		).get()
 		for name in ["conform.meta", "expected.json", "conform.stdin"] {
 			void remove(f"{work}/{name}")
@@ -322,9 +310,7 @@ export fn materialize(fx Fixture, work String) Void {
 	support := f"{fx.path.slice(0, parent_length(fx.path))}/support"
 	if access(support, 0).is_ok() {
 		void copy(
-			support,
-			f"{work}/support",
-			CopyOptions(recursive: true, replace: true),
+			support, f"{work}/support", CopyOptions(recursive: true, replace: true)
 		).get()
 	}
 }
@@ -356,24 +342,20 @@ export fn candidate_ids(root String) List[String] {
 		[]
 	).map(
 		entry => entry.path.slice(
-			0,
-			entry.path.length() - "conform.meta".length(),
+			0, entry.path.length() - "conform.meta".length()
 		).clone()
 	)
 	var ids = List[String]()
 
 	for entry in glob(root, GlobOptions(patterns: fixture_files())).get_or([]) {
-		if entry.path.contains(
-			"/support/"
-		) or entry.path.starts_with(
-			"support/"
-		) { continue }
+		if entry.path.contains("/support/") or entry.path.starts_with("support/") {
+			continue
+		}
 
 		if entry.path.ends_with("conform.meta") {
 			ids.append(
 				entry.path.slice(
-					0,
-					entry.path.length() - "/conform.meta".length(),
+					0, entry.path.length() - "/conform.meta".length()
 				).clone()
 			)
 			continue

@@ -64,7 +64,9 @@ type Operation {
 
 fn setup_of(key String) String {
 	if key == "list" { return "var items = [mk(1)]" }
-	if key == "map" { return "var items = Map[Int, Marker]()\n    items.add(1, mk(1))" }
+	if key == "map" {
+		return "var items = Map[Int, Marker]()\n    items.add(1, mk(1))"
+	}
 	if key == "optional_present" { return "held Marker? := mk(1)" }
 	if key == "optional_absent" { return "held Marker? := null" }
 	if key == "result_ok" { return "held Marker!Error := ok(mk(1))" }
@@ -98,7 +100,7 @@ OPERATIONS := [
 	"result_get_lent | result_ok | held | get |  | r := | saw(r)",
 	"result_to_optional | result_ok | held | to_optional |  | r := | saw_opt(r)",
 	"result_error_ok | result_ok | held | error |  | r := | print(f\"{r.is_some()}\")",
-	"result_error_failed | result_error | held | error |  | r := | print(f\"{r.is_some()}\")"
+	"result_error_failed | result_error | held | error |  | r := | print(f\"{r.is_some()}\")",
 ]
 
 fn operations() List[Operation] {
@@ -145,7 +147,7 @@ fn exempt() List[String] {
 		"Set.contains: gap: the matrix has no Hashable resource, so sets are not exercised yet",
 		"Set.difference: gap: the matrix has no Hashable resource, so sets are not exercised yet",
 		"Set.filter: gap: the matrix has no Hashable resource, so sets are not exercised yet",
-		"Set.find: gap: the matrix has no Hashable resource, so sets are not exercised yet"
+		"Set.find: gap: the matrix has no Hashable resource, so sets are not exercised yet",
 	]
 }
 
@@ -217,7 +219,9 @@ fn declared_operations(ms, name String) List[String]! {
 	if all != null {
 		for entry in (all.as_list() or []) {
 			if field(entry, "kind") != "operation" { continue }
-			if not mentions_parameter(field(entry, "type"), names.clone()) { continue }
+			if not mentions_parameter(field(entry, "type"), names.clone()) {
+				continue
+			}
 
 			last := field(entry, "name").split(".")
 			found.append(f"{name}.{last[last.length() - 1]}")
@@ -335,10 +339,8 @@ type Case {
 
 // The `call form` and `argument form` combinations every operation is generated in.
 FORMS := [
-	["direct", "temporary"],
-	["direct", "named"],
-	["bound", "temporary"],
-	["bound", "named"],
+	["direct", "temporary"], ["direct", "named"], ["bound", "temporary"],
+	["bound", "named"]
 ]
 
 // Whether the checker accepts the program; a rejection is counted, and reported when it
@@ -389,8 +391,7 @@ fn run_build(var tally Tally, case Case, build String) Void {
 	tally.checked += 1
 
 	ran := run(
-		case.ms.clone(),
-		["run", case.file.clone(), "--build-type", build.clone()],
+		case.ms.clone(), ["run", case.file.clone(), "--build-type", build.clone()]
 	).wait()
 
 	if ran.is_error() {
@@ -423,17 +424,11 @@ fn run_build(var tally Tally, case Case, build String) Void {
 
 // Generates `o` in every form, checks it, and runs what the checker accepts.
 fn check_operation(
-	var tally Tally,
-	ms,
-	scratch String,
-	o Operation,
-	filter String,
+	var tally Tally, ms, scratch String, o Operation, filter String
 ) Void {
 	for form in FORMS {
 		name := f"{o.name}_{form[0]}_{form[1]}"
-		if filter != "" and not name.contains(
-			filter
-		) { continue }
+		if filter != "" and not name.contains(filter) { continue }
 
 		file := f"{scratch}/{name}.ms"
 		void write_file(file, program(o, form[0].clone(), form[1].clone())).wait().get()
@@ -453,9 +448,7 @@ fn main() Int {
 	for a in arguments() { filter = a.clone() }
 
 	var tally = Tally(
-		checked: 0,
-		rejected: 0,
-		failures: uncovered(ms.clone(), operations()),
+		checked: 0, rejected: 0, failures: uncovered(ms.clone(), operations())
 	)
 	for o in operations() {
 		check_operation(tally, ms.clone(), scratch.path(), o, filter)

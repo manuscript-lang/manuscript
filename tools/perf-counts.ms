@@ -84,9 +84,7 @@ fn collected(report String) Int {
 // Instructions `program` executed under callgrind, or -1 when it did not run.
 fn count(program, out_file String, own_path Bool, shape String) Int {
 	var command = [
-		"--tool=callgrind",
-		f"--callgrind-out-file={out_file}",
-		program.clone(),
+		"--tool=callgrind", f"--callgrind-out-file={out_file}", program.clone()
 	]
 	if own_path { command.append(program.clone()) }
 	if shape != "" { command.append(shape.clone()) }
@@ -121,22 +119,17 @@ fn targets(root String) List[List[String]] {
 	var all List[List[String]] = PROGRAMS.map(
 		name => [name.clone(), f"{root}/bench/perf/suite/{name}/main.ms", ""]
 	)
-	all.extend(
-		GUARDS.map(
-			name => [
-				f"guard-{name}", f"{root}/bench/perf/guards/{name}/main.ms", ""
-			]
-		)
-	)
-	all.extend(
-		SHAPES.map(
-			shape => [
-				f"guard-{shape[0]}",
-				f"{root}/bench/perf/guards/{shape[1]}/main.ms",
-				shape[2].clone(),
-			]
-		)
-	)
+	all.extend(GUARDS.map(
+		name => [
+			f"guard-{name}", f"{root}/bench/perf/guards/{name}/main.ms", ""
+		]
+	))
+	all.extend(SHAPES.map(
+		shape => [
+			f"guard-{shape[0]}", f"{root}/bench/perf/guards/{shape[1]}/main.ms",
+			shape[2].clone()
+		]
+	))
 	return all
 }
 
@@ -172,18 +165,13 @@ fn compare(var gate Gate, name String, now, before Int) Void {
 
 // Builds and counts one target, then compares it.
 fn check_target(
-	var gate Gate,
-	ms,
-	scratch String,
-	target List[String],
-	known Map[String, Int],
+	var gate Gate, ms, scratch String, target List[String], known Map[String, Int]
 ) Void {
 	name := target[0].clone()
 	binary := f"{scratch}/{name}"
 	built := run(
-		ms.clone(),
-		["build", target[1].clone(), "-o", binary.clone()],
-		RunOptions(timeout: seconds(600)),
+		ms.clone(), ["build", target[1].clone(), "-o", binary.clone()],
+		RunOptions(timeout: seconds(600))
 	).wait()
 
 	if built.is_error() or built.get().exit_code != 0 {
@@ -193,10 +181,8 @@ fn check_target(
 	}
 
 	now := count(
-		binary.clone(),
-		f"{scratch}/{name}.out",
-		SELF_PATH.contains(name),
-		target[2].clone(),
+		binary.clone(), f"{scratch}/{name}.out", SELF_PATH.contains(name),
+		target[2].clone()
 	)
 
 	if now < 0 {
@@ -229,7 +215,9 @@ fn main() Int {
 	// The CI nightly keeps what it measured, whether or not the gate passed, as the
 	// canonical numbers to refresh the committed file from.
 	measured := env("PERF_COUNTS_OUT", "")
-	if measured != "" { void write_file(measured, gate.report.clone(), true).wait().get() }
+	if measured != "" {
+		void write_file(measured, gate.report.clone(), true).wait().get()
+	}
 
 	if update {
 		void write_file(path, gate.report.clone(), true).wait().get()

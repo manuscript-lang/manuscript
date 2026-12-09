@@ -55,9 +55,7 @@ type Verdict {
 
 fn skipped(path String) Bool {
 	for part in path.split("/") {
-		if part.starts_with(
-			"."
-		) or SKIP_DIRS.contains(part) { return true }
+		if part.starts_with(".") or SKIP_DIRS.contains(part) { return true }
 	}
 	return false
 }
@@ -79,8 +77,7 @@ fn category_of(relative String) List[String] {
 		"repo"
 	}
 	joined := (
-		category.starts_with("e2e/")
-		or (category != "repo" and parts.length() > 1)
+		category.starts_with("e2e/") or (category != "repo" and parts.length() > 1)
 	)
 	rest := if joined {
 		parts.drop(1).join("-")
@@ -103,8 +100,7 @@ fn placed(category String) String {
 // Whether `path` is inside the fixture directories of `tests/`.
 fn in_corpus(path String) Bool {
 	return (
-		path.starts_with("tests/lang/")
-		or path.starts_with("tests/diagnostics/")
+		path.starts_with("tests/lang/") or path.starts_with("tests/diagnostics/")
 		or path.starts_with("tests/format/")
 	)
 }
@@ -130,8 +126,7 @@ fn loose_files(repo String, projects List[String]) List[String] {
 
 	for entry in glob(repo, GlobOptions(patterns: ["**/*.ms"])).get_or([]) {
 		if (
-			skipped(entry.path)
-			or entry.path.starts_with("src/stdlib/")
+			skipped(entry.path) or entry.path.starts_with("src/stdlib/")
 			or in_corpus(entry.path)
 		) {
 			continue
@@ -152,30 +147,18 @@ fn scan_tree(repo String) List[Candidate] {
 
 	for path in loose_files(repo.clone(), projects.clone()) {
 		parts := category_of(path.clone())
-		found.append(
-			Candidate(
-				origin: path.clone(),
-				category: parts[0].clone(),
-				slug: parts[1].clone(),
-				is_project: false,
-				text: read_text(f"{repo}/{path}"),
-				dir: "",
-			)
-		)
+		found.append(Candidate(
+			origin: path.clone(), category: parts[0].clone(), slug: parts[1].clone(),
+			is_project: false, text: read_text(f"{repo}/{path}"), dir: ""
+		))
 	}
 
 	for dir in projects {
 		parts := category_of(dir.clone())
-		found.append(
-			Candidate(
-				origin: dir.clone(),
-				category: parts[0].clone(),
-				slug: parts[1].clone(),
-				is_project: true,
-				text: "",
-				dir: f"{repo}/{dir}",
-			)
-		)
+		found.append(Candidate(
+			origin: dir.clone(), category: parts[0].clone(), slug: parts[1].clone(),
+			is_project: true, text: "", dir: f"{repo}/{dir}"
+		))
 	}
 
 	return found
@@ -208,16 +191,11 @@ fn fences_of(relative, stem, text String) List[Candidate] {
 			continue
 		}
 
-		found.append(
-			Candidate(
-				origin: f"{relative}:{start}",
-				category: "docs",
-				slug: f"{stem}-{found.length() + 1}",
-				is_project: false,
-				text: body.join("\n") + "\n",
-				dir: "",
-			)
-		)
+		found.append(Candidate(
+			origin: f"{relative}:{start}", category: "docs",
+			slug: f"{stem}-{found.length() + 1}", is_project: false,
+			text: body.join("\n") + "\n", dir: ""
+		))
 		inside = false
 	}
 
@@ -296,9 +274,8 @@ fn check_candidate(ms, scratch String, index Int, candidate Candidate) Verdict {
 	}
 
 	result := run(
-		ms,
-		["check", "--only", "types", entry, "--json"],
-		RunOptions(cwd: work.clone(), timeout: seconds(120)),
+		ms, ["check", "--only", "types", entry, "--json"],
+		RunOptions(cwd: work.clone(), timeout: seconds(120))
 	).wait()
 	void remove(work, recursive: true)
 	if result.is_error() { return unusable("check timed out or did not start") }
@@ -341,14 +318,8 @@ fn header(origin, phase, text String, extra List[String]) Meta {
 	var tags = tags_for(text, phase)
 	tags.extend(extra)
 	return Meta(
-		tags: sorted_unique(tags),
-		phase: phase.clone(),
-		phases: [phase.clone()],
-		args: [],
-		timeout: 0,
-		entry: "",
-		origin: origin.clone(),
-		deterministic: false,
+		tags: sorted_unique(tags), phase: phase.clone(), phases: [phase.clone()],
+		args: [], timeout: 0, entry: "", origin: origin.clone(), deterministic: false
 	)
 }
 
@@ -358,7 +329,9 @@ fn strip_headers(source String) String {
 	while (
 		skipped_lines < lines.length()
 		and lines[skipped_lines].starts_with("// conform:")
-	) { skipped_lines += 1 }
+	) {
+		skipped_lines += 1
+	}
 	return lines.drop(skipped_lines).join("\n")
 }
 
@@ -385,10 +358,7 @@ fn run_phase(text String) String {
 }
 
 fn write_single(
-	place Place,
-	candidate Candidate,
-	verdict Verdict,
-	twins Bool,
+	place Place, candidate Candidate, verdict Verdict, twins Bool
 ) List[String] {
 	body := strip_headers(candidate.text)
 	phase := if verdict.parse_errors {
@@ -404,9 +374,8 @@ fn write_single(
 	// A run/test/check program that is syntactically valid also pins the formatter.
 	if twins and not verdict.parse_errors {
 		twin := Place(
-			corpus: place.corpus.clone(),
-			id: f"{place.id}-fmt",
-			origin: place.origin.clone(),
+			corpus: place.corpus.clone(), id: f"{place.id}-fmt",
+			origin: place.origin.clone()
 		)
 		if write_source(twin, "parse", body, ["formatter"]) {
 			written.append("parse")
@@ -415,9 +384,8 @@ fn write_single(
 
 	if phase == "test" and has_main(body) {
 		extra := Place(
-			corpus: place.corpus.clone(),
-			id: f"{place.id}-run",
-			origin: place.origin.clone(),
+			corpus: place.corpus.clone(), id: f"{place.id}-run",
+			origin: place.origin.clone()
 		)
 		if write_source(extra, "run", body, []) {
 			written.append("run")
@@ -512,9 +480,7 @@ fn free_id(candidate Candidate, used List[String]) String {
 }
 
 fn print_summary(
-	by_phase Map[String, Int],
-	duplicates Int,
-	problems List[String],
+	by_phase Map[String, Int], duplicates Int, problems List[String]
 ) Void {
 	written := by_phase.values().sum()
 	print(
@@ -527,10 +493,7 @@ fn print_summary(
 }
 
 fn write_candidate(
-	place Place,
-	candidate Candidate,
-	verdict Verdict,
-	twins Bool,
+	place Place, candidate Candidate, verdict Verdict, twins Bool
 ) List[String] {
 	if candidate.is_project { return write_project(place, candidate, verdict) }
 	return write_single(place, candidate, verdict, twins)

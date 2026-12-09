@@ -29,9 +29,7 @@ fn text_of(path String) String {
 
 fn is_identifier(c String) Bool {
 	return (
-		(c >= "a" and c <= "z")
-		or (c >= "A" and c <= "Z")
-		or (c >= "0" and c <= "9")
+		(c >= "a" and c <= "z") or (c >= "A" and c <= "Z") or (c >= "0" and c <= "9")
 		or c == "_"
 	)
 }
@@ -173,11 +171,8 @@ fn declared_of(site Site, after_fn, params_from String) Declared {
 	}
 
 	return Declared(
-		line: site.line,
-		exported: site.exported,
-		owner: owner,
-		name: name,
-		params: parameters(params_from),
+		line: site.line, exported: site.exported, owner: owner, name: name,
+		params: parameters(params_from)
 	)
 }
 
@@ -188,9 +183,7 @@ fn method_of(lines List[String], at Int, owner String, exported Bool) Declared? 
 
 	site := Site(line: at + 1, exported: exported, owner: owner.clone())
 	return declared_of(
-		site,
-		rest.slice(3, rest.length()),
-		header_from(lines.clone(), at),
+		site, rest.slice(3, rest.length()), header_from(lines.clone(), at)
 	)
 }
 
@@ -199,8 +192,7 @@ fn function_of(lines List[String], at Int, exported Bool, rest String) Declared?
 	if not (lines[at].contains("extern fn ") or rest.starts_with("fn ")) { return null }
 
 	after := without_words(
-		rest.slice((rest.index_of("fn ") or 0) + 3, rest.length()),
-		["var", "move"],
+		rest.slice((rest.index_of("fn ") or 0) + 3, rest.length()), ["var", "move"]
 	)
 	site := Site(line: at + 1, exported: exported, owner: "")
 	return declared_of(site, after, header_from(lines.clone(), at))
@@ -219,18 +211,13 @@ fn declarations(text String) List[Declared] {
 
 		if line.starts_with("\t") and interface_name != "" {
 			method := method_of(
-				lines.clone(),
-				at,
-				interface_name.clone(),
-				interface_exported,
+				lines.clone(), at, interface_name.clone(), interface_exported
 			)
 			if method != null { found.append(method) }
 			continue
 		}
 
-		if line == "" or line.starts_with(
-			"\t"
-		) or line.starts_with("//") { continue }
+		if line == "" or line.starts_with("\t") or line.starts_with("//") { continue }
 
 		interface_name = ""
 
@@ -256,9 +243,7 @@ fn type_names(text String, only_exported Bool) List[String] {
 	var found = List[String]()
 
 	for line in text.split("\n") {
-		if line.starts_with(
-			"\t"
-		) or line.starts_with("//") { continue }
+		if line.starts_with("\t") or line.starts_with("//") { continue }
 
 		exported := line.starts_with("export ")
 		if only_exported and not exported { continue }
@@ -285,9 +270,9 @@ fn allow_list(path String) List[String] {
 
 // Findings not on the allow list, and allow-list lines that no longer match anything.
 fn shrinking(allowed, found List[String], list_path, describe String) List[String] {
-	var issues = found.filter(
-		entry => not allowed.contains(entry)
-	).map(entry => f"{entry}: {describe}")
+	var issues = found.filter(entry => not allowed.contains(entry)).map(
+		entry => f"{entry}: {describe}"
+	)
 	for entry in allowed {
 		if not found.contains(entry) {
 			issues.append(
@@ -320,9 +305,7 @@ fn is_visible(d Declared, exported_types List[String]) Bool {
 }
 
 fn optional_defaults(
-	path String,
-	declared List[Declared],
-	exported_types List[String],
+	path String, declared List[Declared], exported_types List[String]
 ) List[String] {
 	var found = List[String]()
 
@@ -341,9 +324,7 @@ fn optional_defaults(
 }
 
 fn stream_names(
-	path String,
-	declared List[Declared],
-	exported_types List[String],
+	path String, declared List[Declared], exported_types List[String]
 ) List[String] {
 	var found = List[String]()
 
@@ -351,9 +332,9 @@ fn stream_names(
 		if d.owner == "" or d.owner == "Iterator" { continue }
 		if not exported_types.contains(d.owner) { continue }
 
-		if banned_methods.contains(
-			d.name
-		) { found.append(f"{path} {d.owner}.{d.name}") }
+		if banned_methods.contains(d.name) {
+			found.append(f"{path} {d.owner}.{d.name}")
+		}
 	}
 
 	return found
@@ -440,7 +421,9 @@ fn contains_word(text, word String) Bool {
 		if (
 			(before == "" or not is_identifier(before))
 			and (after == "" or not is_identifier(after))
-		) { return true }
+		) {
+			return true
+		}
 
 		from = start + 1
 	}
@@ -454,9 +437,9 @@ fn extern_names(text String) List[String] {
 
 	for line in text.split("\n") {
 		rest := without_words(line.trim(), ["export"])
-		if rest.starts_with(
-			"extern fn "
-		) { names.append(leading_name(rest.slice(10, rest.length()))) }
+		if rest.starts_with("extern fn ") {
+			names.append(leading_name(rest.slice(10, rest.length())))
+		}
 	}
 
 	return names
@@ -537,13 +520,9 @@ export fn stdlib_issues(files List[String]) List[String] {
 		declared := declarations(text.clone())
 		exported_types := type_names(text.clone(), true)
 		if not path.starts_with("src/stdlib/internal/") {
-			optional_found.extend(
-				optional_defaults(
-					path.clone(),
-					declared.clone(),
-					exported_types.clone(),
-				)
-			)
+			optional_found.extend(optional_defaults(
+				path.clone(), declared.clone(), exported_types.clone()
+			))
 		}
 		if not stream_modules.contains(path) {
 			stream_found.extend(stream_names(path.clone(), declared, exported_types))
@@ -551,22 +530,18 @@ export fn stdlib_issues(files List[String]) List[String] {
 		issues.extend(adjacency(path.clone(), text))
 	}
 
-	issues.extend(
-		shrinking(
-			allow_list("tools/optional-defaults-allowed.txt"),
-			optional_found,
-			"tools/optional-defaults-allowed.txt",
-			"is an options parameter with no default; add `= Options()` so callers never pass it explicitly",
-		)
-	)
-	issues.extend(
-		shrinking(
-			allow_list("tools/stream-names-allowed.txt"),
-			stream_found,
-			"tools/stream-names-allowed.txt",
-			"has a stream-shaped name; return a ReadStream[T] or take a WriteStream[T] instead (see design/proposals/stream-redesign.md)",
-		)
-	)
+	issues.extend(shrinking(
+		allow_list("tools/optional-defaults-allowed.txt"),
+		optional_found,
+		"tools/optional-defaults-allowed.txt",
+		"is an options parameter with no default; add `= Options()` so callers never pass it explicitly",
+	))
+	issues.extend(shrinking(
+		allow_list("tools/stream-names-allowed.txt"),
+		stream_found,
+		"tools/stream-names-allowed.txt",
+		"has a stream-shaped name; return a ReadStream[T] or take a WriteStream[T] instead (see design/proposals/stream-redesign.md)",
+	))
 	issues.extend(internal_externs(sources, tests))
 	return issues
 }

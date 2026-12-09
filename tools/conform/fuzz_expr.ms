@@ -2,20 +2,8 @@
 // (`Gen`) and Int, Float, String, Bool and list expressions whose values are tracked
 // while generating.
 import (
-	Checked,
-	MAX_INT,
-	MIN_INT,
-	Rng,
-	below,
-	chance,
-	checked_difference,
-	checked_product,
-	checked_quotient,
-	checked_remainder,
-	checked_sum,
-	pick,
-	range,
-	rng_new
+	Checked, MAX_INT, MIN_INT, Rng, below, chance, checked_difference, checked_product,
+	checked_quotient, checked_remainder, checked_sum, pick, range, rng_new
 ) from "./fuzz_rng.ms"
 
 export WORDS List[String] := [
@@ -73,17 +61,8 @@ export type Gen {
 
 export fn gen_new(seed Int) Gen {
 	return Gen(
-		rng: rng_new(seed),
-		ints: [],
-		floats: [],
-		bools: [],
-		strs: [],
-		lists: [],
-		next_id: 0,
-		out: [],
-		helpers: [],
-		tags: ["fuzz"],
-		bounds: [],
+		rng: rng_new(seed), ints: [], floats: [], bools: [], strs: [], lists: [],
+		next_id: 0, out: [], helpers: [], tags: ["fuzz"], bounds: []
 	)
 }
 
@@ -162,9 +141,7 @@ export fn int_leaf(var g Gen) IntExpr {
 
 fn binary(code String, left, right IntExpr, result Checked) IntExpr {
 	return IntExpr(
-		code: code.clone(),
-		ok: left.ok and right.ok and result.ok,
-		value: result.value,
+		code: code.clone(), ok: left.ok and right.ok and result.ok, value: result.value
 	)
 }
 
@@ -194,10 +171,8 @@ fn int_arithmetic(var g Gen, which, depth Int) IntExpr {
 	b := int_expr(g, depth - 1)
 	index := arithmetic_index(which)
 	return binary(
-		f"({a.code} {ARITHMETIC_OPERATORS[index]} {b.code})",
-		a,
-		b,
-		arithmetic(index, a.value, b.value),
+		f"({a.code} {ARITHMETIC_OPERATORS[index]} {b.code})", a, b,
+		arithmetic(index, a.value, b.value)
 	)
 }
 
@@ -254,7 +229,9 @@ export fn safe_int(var g Gen, depth Int) IntExpr {
 
 export fn float_expr(var g Gen, depth Int) String {
 	if depth == 0 or chance(g.rng, 30) {
-		if not g.floats.is_empty() and chance(g.rng, 50) { return pick(g.rng, g.floats) }
+		if not g.floats.is_empty() and chance(g.rng, 50) {
+			return pick(g.rng, g.floats)
+		}
 		return float_literal(g.rng)
 	}
 
@@ -293,16 +270,14 @@ fn str_compound(var g Gen, a StrExpr, which, depth Int) StrExpr {
 	if which <= 6 {
 		method := STR_METHODS[which - 3]
 		return StrExpr(
-			code: f"{a.code}.{method}()",
-			chars: if which == 5 { -1 } else { a.chars },
+			code: f"{a.code}.{method}()", chars: if which == 5 { -1 } else { a.chars }
 		)
 	}
 
 	if which == 7 {
 		n := safe_int(g, 1)
 		return StrExpr(
-			code: "(f\"" + braced(n.code) + ":\" + " + a.code + ")",
-			chars: -1,
+			code: "(f\"" + braced(n.code) + ":\" + " + a.code + ")", chars: -1
 		)
 	}
 
@@ -383,8 +358,7 @@ fn list_rewrite(var g Gen, base ListVar, which Int) ListExpr {
 	if which == 0 {
 		k := range(g.rng, 2, 9)
 		return ListExpr(
-			code: f"{base.name}.map(x => x * {k})",
-			items: base.items.map(x => (x * k)),
+			code: f"{base.name}.map(x => x * {k})", items: base.items.map(x => (x * k))
 		)
 	}
 
@@ -392,7 +366,7 @@ fn list_rewrite(var g Gen, base ListVar, which Int) ListExpr {
 		k := range(g.rng, -5, 5)
 		return ListExpr(
 			code: f"{base.name}.filter(x => x > {int_code(k)})",
-			items: base.items.filter(x => x > k),
+			items: base.items.filter(x => x > k)
 		)
 	}
 
@@ -400,8 +374,7 @@ fn list_rewrite(var g Gen, base ListVar, which Int) ListExpr {
 		var items = base.items.clone()
 		items.sort()
 		return ListExpr(
-			code: f"{base.name}.sorted((a, b) => a.compare(b))",
-			items: items,
+			code: f"{base.name}.sorted((a, b) => a.compare(b))", items: items
 		)
 	}
 
@@ -415,7 +388,7 @@ fn list_combine(var g Gen, base ListVar, which Int) ListExpr {
 		other := g.lists[below(g.rng, g.lists.length())].clone()
 		return ListExpr(
 			code: f"{base.name}.concat({other.name})",
-			items: base.items.concat(other.items),
+			items: base.items.concat(other.items)
 		)
 	}
 
@@ -425,7 +398,7 @@ fn list_combine(var g Gen, base ListVar, which Int) ListExpr {
 		method := if which == 5 { "take" } else { "drop" }
 		return ListExpr(
 			code: f"{base.name}.{method}({n})",
-			items: keep.map(index => base.items[index]),
+			items: keep.map(index => base.items[index])
 		)
 	}
 
@@ -433,15 +406,14 @@ fn list_combine(var g Gen, base ListVar, which Int) ListExpr {
 		// append mutates its receiver and returns Void; concat returns a new list.
 		k := range(g.rng, -9, 99)
 		return ListExpr(
-			code: f"{base.name}.concat([{int_code(k)}])",
-			items: base.items.concat([k]),
+			code: f"{base.name}.concat([{int_code(k)}])", items: base.items.concat([k])
 		)
 	}
 
 	k := range(g.rng, 1, 4)
 	return ListExpr(
 		code: f"{base.name}.map(x => x + {k}).filter(x => x % 2 == 0)",
-		items: base.items.map(x => x + k).filter(x => x % 2 == 0),
+		items: base.items.map(x => x + k).filter(x => x % 2 == 0)
 	)
 }
 

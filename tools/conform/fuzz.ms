@@ -332,9 +332,9 @@ fn mutate(var rng Rng, line String, which Int) String {
 
 	if which == 1 and not chars.is_empty() {
 		skip := below(rng, chars.length())
-		return (0..chars.length()).filter(
-			index => index != skip
-		).map(index => chars[index].clone()).join("")
+		return (0..chars.length()).filter(index => index != skip).map(
+			index => chars[index].clone()
+		).join("")
 	}
 
 	if which == 2 { return line + ")" }
@@ -371,6 +371,6 @@ export fn syntax_error(seed Int) Generated {
 	lines[at] = mutate(rng, lines[at].clone(), below(rng, 9))
 	return Generated(
 		source: lines.join("\n") + "\n",
-		tags: ["diagnostics", "fuzz", "layout", "parser"],
+		tags: ["diagnostics", "fuzz", "layout", "parser"]
 	)
 }

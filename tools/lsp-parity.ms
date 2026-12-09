@@ -38,9 +38,7 @@ fn file_uri(path String) String {
 fn is_plain(text String) Bool {
 	bytes := text.to_bytes()
 	for index in 0..bytes.length() {
-		if bytes.get(
-			index
-		) >= 128 or bytes.get(index) == 13 { return false }
+		if bytes.get(index) >= 128 or bytes.get(index) == 13 { return false }
 	}
 	return true
 }
@@ -85,23 +83,20 @@ fn reference_place(item JsonValue, path, source String) Reference? {
 	if offset == null or named == null { return null }
 
 	// `ms check` of a project reports the other files too; only this file's problems are compared.
-	if not path.ends_with(
-		f"/{named.as_string() or ""}"
-	) { return null }
+	if not path.ends_with(f"/{named.as_string() or ""}") { return null }
 
 	kind := code.as_string() or ""
 	return Reference(
 		places: [place_of(source, offset.as_int() or 0)],
-		early: kind.starts_with("MS1") or kind.starts_with("MS2"),
+		early: kind.starts_with("MS1") or kind.starts_with("MS2")
 	)
 }
 
 fn reference_of(ms, path, source String) Reference {
 	var found = Reference(places: List[String](), early: false)
 	finished := run(
-		ms,
-		["check", "--only", "types", path.clone(), "--json"],
-		RunOptions(timeout: seconds(60)),
+		ms, ["check", "--only", "types", path.clone(), "--json"],
+		RunOptions(timeout: seconds(60))
 	).wait()
 	if not finished.is_ok() { return found }
 
@@ -197,11 +192,7 @@ fn chosen_fixtures(root String) List[List[String]] {
 			[]
 		) {
 			path := f"{dir}/{found.path}"
-			if path.contains(
-				"/projects/"
-			) or path.contains(
-				"-fmt.ms"
-			) { continue }
+			if path.contains("/projects/") or path.contains("-fmt.ms") { continue }
 
 			paths.append(f"{root}/tests/{path}")
 		}
@@ -226,34 +217,28 @@ fn chosen_fixtures(root String) List[List[String]] {
 // The messages that open and close every chosen document.
 fn lsp_input(root String, chosen List[List[String]]) String {
 	var parts = List[String]()
-	parts.append(
-		lsp_frame(
-			"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"rootUri\":\""
-			+ file_uri(root)
-			+ "\",\"capabilities\":{}}}"
-		)
-	)
+	parts.append(lsp_frame(
+		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"rootUri\":\""
+		+ file_uri(root)
+		+ "\",\"capabilities\":{}}}"
+	))
 
 	for entry in chosen {
 		encoded := stringify(entry[1].clone())
 		quoted := if encoded.is_ok() { encoded.get().clone() } else { "\"\"" }
 		uri := file_uri(entry[0].clone())
-		parts.append(
-			lsp_frame(
-				"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\""
-				+ uri
-				+ "\",\"languageId\":\"manuscript\",\"version\":1,\"text\":"
-				+ quoted
-				+ "}}}"
-			)
-		)
-		parts.append(
-			lsp_frame(
-				"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didClose\",\"params\":{\"textDocument\":{\"uri\":\""
-				+ uri
-				+ "\"}}}"
-			)
-		)
+		parts.append(lsp_frame(
+			"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\""
+			+ uri
+			+ "\",\"languageId\":\"manuscript\",\"version\":1,\"text\":"
+			+ quoted
+			+ "}}}"
+		))
+		parts.append(lsp_frame(
+			"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didClose\",\"params\":{\"textDocument\":{\"uri\":\""
+			+ uri
+			+ "\"}}}"
+		))
 	}
 
 	return parts.join("")
@@ -270,9 +255,9 @@ fn differences(name String, expected Reference, got List[String]?) List[String] 
 	if expected.early { return found }
 
 	found.extend(
-		got.filter(
-			place => not expected.places.contains(place)
-		).map(place => f"EXTRA {name}:{place}")
+		got.filter(place => not expected.places.contains(place)).map(
+			place => f"EXTRA {name}:{place}"
+		)
 	)
 	return found
 }
@@ -286,7 +271,7 @@ fn main() Int {
 		["lsp"],
 		RunOptions(
 			input: lsp_input(root.clone(), chosen.clone()).to_bytes(),
-			timeout: seconds(600),
+			timeout: seconds(600)
 		),
 	).wait()
 
@@ -301,9 +286,7 @@ fn main() Int {
 	for entry in chosen {
 		expected := reference_of(ms.clone(), entry[0].clone(), entry[1].clone())
 		found := differences(
-			entry[0].clone(),
-			expected,
-			published.get(file_uri(entry[0].clone())),
+			entry[0].clone(), expected, published.get(file_uri(entry[0].clone()))
 		)
 		for line in found { print(line) }
 		failed += found.length()

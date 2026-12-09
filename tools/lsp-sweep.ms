@@ -54,9 +54,7 @@ type Probe {
 
 fn is_word_byte(b UInt8) Bool {
 	return (
-		(b >= 97 and b <= 122)
-		or (b >= 65 and b <= 90)
-		or (b >= 48 and b <= 57)
+		(b >= 97 and b <= 122) or (b >= 65 and b <= 90) or (b >= 48 and b <= 57)
 		or b == 95
 	)
 }
@@ -70,8 +68,7 @@ type Token {
 // Whether the two bytes at `at` are `first` then `second`.
 fn pair(bytes Bytes, at Int, first, second UInt8) Bool {
 	return (
-		at + 1 < bytes.length()
-		and bytes.get(at) == first
+		at + 1 < bytes.length() and bytes.get(at) == first
 		and bytes.get(at + 1) == second
 	)
 }
@@ -97,19 +94,21 @@ fn next_token(bytes Bytes, at Int, in_block Bool) Token {
 	if in_block {
 		closes := pair(bytes, at, 42, 47)
 		return Token(
-			end: at + if closes { 2 } else { 1 },
-			word: false,
-			in_block: not closes,
+			end: at + if closes { 2 } else { 1 }, word: false, in_block: not closes
 		)
 	}
 
 	if pair(bytes, at, 47, 47) {
 		return Token(end: bytes.length(), word: false, in_block: false)
 	}
-	if pair(bytes, at, 47, 42) { return Token(end: at + 2, word: false, in_block: true) }
+	if pair(bytes, at, 47, 42) {
+		return Token(end: at + 2, word: false, in_block: true)
+	}
 
 	b := bytes.get(at)
-	if b == 34 { return Token(end: string_end(bytes, at), word: false, in_block: false) }
+	if b == 34 {
+		return Token(end: string_end(bytes, at), word: false, in_block: false)
+	}
 	if not is_word_byte(b) { return Token(end: at + 1, word: false, in_block: false) }
 
 	return Token(end: word_end(bytes, at), word: b < 48 or b > 57, in_block: false)
@@ -119,9 +118,7 @@ fn next_token(bytes Bytes, at Int, in_block Bool) Token {
 // a prefixed text literal.
 fn is_name(word String, bytes Bytes, end Int) Bool {
 	prefix := (
-		(word == "f" or word == "r")
-		and end < bytes.length()
-		and bytes.get(end) == 34
+		(word == "f" or word == "r") and end < bytes.length() and bytes.get(end) == 34
 	)
 	return not prefix and not skipped().contains(word)
 }
@@ -145,14 +142,9 @@ fn line_probes(module, line String, number Int, var scan Scan) List[Probe] {
 
 		word := line.slice(at, token.end)
 		if token.word and is_name(word, bytes, token.end) {
-			found.append(
-				Probe(
-					module: module.clone(),
-					line: number,
-					column: at,
-					word: word.clone(),
-				)
-			)
+			found.append(Probe(
+				module: module.clone(), line: number, column: at, word: word.clone()
+			))
 		}
 		at = token.end
 	}
@@ -191,11 +183,7 @@ fn uri_of(module String) String {
 
 fn request(id Int, method, uri String, probe Probe) String {
 	where := (
-		"{\"line\":"
-		+ f"{probe.line}"
-		+ ",\"character\":"
-		+ f"{probe.column}"
-		+ "}"
+		"{\"line\":" + f"{probe.line}" + ",\"character\":" + f"{probe.column}" + "}"
 	)
 	return lsp_frame(
 		"{\"jsonrpc\":\"2.0\",\"id\":"
@@ -279,9 +267,7 @@ type Landing {
 }
 
 fn landing_of(
-	target JsonValue,
-	root String,
-	var sources Map[String, List[String]],
+	target JsonValue, root String, var sources Map[String, List[String]]
 ) Landing? {
 	line := number_in(target, ["range", "start", "line"])
 	from := number_in(target, ["range", "start", "character"])
@@ -302,10 +288,7 @@ fn landing_of(
 
 // The `WRONG` reports of a definition reply: a jump that lands on other text.
 fn wrong_jumps(
-	probe Probe,
-	jump JsonValue?,
-	root String,
-	var sources Map[String, List[String]],
+	probe Probe, jump JsonValue?, root String, var sources Map[String, List[String]]
 ) List[String] {
 	var reports = List[String]()
 	if jump == null { return reports }
@@ -336,21 +319,17 @@ fn has_hover(hover JsonValue?) Bool {
 // for every probe (ids 2, 3, 4, ... in order).
 fn lsp_input(root String, swept List[String], probes List[Probe]) String {
 	var parts = List[String]()
-	parts.append(
-		lsp_frame(
-			"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"rootUri\":\"file://"
-			+ root
-			+ "\",\"capabilities\":{}}}"
-		)
-	)
+	parts.append(lsp_frame(
+		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"rootUri\":\"file://"
+		+ root
+		+ "\",\"capabilities\":{}}}"
+	))
 	for module in swept {
-		parts.append(
-			lsp_frame(
-				"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\""
-				+ uri_of(module)
-				+ "\",\"languageId\":\"manuscript\",\"version\":1,\"text\":\"\"}}}"
-			)
-		)
+		parts.append(lsp_frame(
+			"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\""
+			+ uri_of(module)
+			+ "\",\"languageId\":\"manuscript\",\"version\":1,\"text\":\"\"}}}"
+		))
 	}
 
 	var id = 1
@@ -366,18 +345,13 @@ fn lsp_input(root String, swept List[String], probes List[Probe]) String {
 
 // The probes of every module, whose lines are kept in `sources`.
 fn load_probes(
-	root String,
-	swept List[String],
-	var sources Map[String, List[String]],
+	root String, swept List[String], var sources Map[String, List[String]]
 ) List[Probe] {
 	var probes = List[Probe]()
 
 	for module in swept {
 		text := (
-			read_file(
-				f"{root}/src/stdlib/{module}"
-			).wait().get().decode_utf8()
-			or ""
+			read_file(f"{root}/src/stdlib/{module}").wait().get().decode_utf8() or ""
 		).clone()
 		sources.add(module.clone(), text.split("\n").map(line => line.clone()))
 		probes.extend(probes_of(module, text))
@@ -395,12 +369,8 @@ fn main() Int {
 		tool_ms(root.clone()),
 		["lsp"],
 		RunOptions(
-			input: lsp_input(
-				root.clone(),
-				swept,
-				probes.clone(),
-			).to_bytes(),
-			timeout: seconds(3000),
+			input: lsp_input(root.clone(), swept, probes.clone()).to_bytes(),
+			timeout: seconds(3000)
 		),
 	).wait()
 
@@ -415,14 +385,9 @@ fn main() Int {
 
 	for index in 0..probes.length() {
 		probe := probes[index].clone()
-		wrong.extend(
-			wrong_jumps(
-				probe.clone(),
-				replies.get(2 + index * 2),
-				root.clone(),
-				sources,
-			)
-		)
+		wrong.extend(wrong_jumps(
+			probe.clone(), replies.get(2 + index * 2), root.clone(), sources
+		))
 		if has_hover(replies.get(3 + index * 2)) { continue }
 
 		missing += 1
@@ -433,9 +398,7 @@ fn main() Int {
 		}
 	}
 
-	for report in wrong.take(
-		60
-	) { print(report) }
+	for report in wrong.take(60) { print(report) }
 	print(
 		f"lsp-sweep: {probes.length()} identifiers, {wrong.length()} wrong jumps, {missing} without hover (ceiling {ceiling()})"
 	)

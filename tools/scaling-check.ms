@@ -60,7 +60,9 @@ fn many_functions(n Int) String {
 
 fn many_branches(n Int) String {
 	var out = "export fn main() Int {\n    var t = 0\n    var x = 1\n"
-	for i in 0..n { out += f"    if x > {i} \{\n        t += 1\n    \} else \{\n        t += 2\n    \}\n" }
+	for i in 0..n {
+		out += f"    if x > {i} \{\n        t += 1\n    \} else \{\n        t += 2\n    \}\n"
+	}
 	return out + "    return t % 256\n}\n"
 }
 
@@ -109,18 +111,12 @@ fn big_literal(n Int) String {
 // The generator of each shape.
 fn generators() Map[String, fn(Int) String] {
 	return {
-		"long_function": long_function,
-		"many_locals": many_locals,
-		"long_interpolation": long_interpolation,
-		"many_impls": many_impls,
-		"many_functions": many_functions,
-		"many_branches": many_branches,
-		"test_owners": test_owners,
-		"test_branches": test_branches,
-		"release_loopfree": release_loopfree,
-		"map_adds": map_adds,
-		"release_map_adds": map_adds,
-		"big_literal": big_literal
+		"long_function": long_function, "many_locals": many_locals,
+		"long_interpolation": long_interpolation, "many_impls": many_impls,
+		"many_functions": many_functions, "many_branches": many_branches,
+		"test_owners": test_owners, "test_branches": test_branches,
+		"release_loopfree": release_loopfree, "map_adds": map_adds,
+		"release_map_adds": map_adds, "big_literal": big_literal
 	}
 }
 
@@ -219,11 +215,8 @@ type Job {
 
 fn time_of(job Job, index Int) Float {
 	return measure(
-		job.ms.clone(),
-		job.command.clone(),
-		job.files[index].clone(),
-		job.extra.clone(),
-		job.limit,
+		job.ms.clone(), job.command.clone(), job.files[index].clone(),
+		job.extra.clone(), job.limit
 	)
 }
 
@@ -266,11 +259,7 @@ fn settled_ratio(job Job, small, mid, big, shape_bound Float) Float {
 
 // One command on one shape: time three sizes and compare their growth with the bound.
 fn check_command(
-	var tally Tally,
-	job Job,
-	shape String,
-	sizes_of List[Int],
-	bound Float,
+	var tally Tally, job Job, shape String, sizes_of List[Int], bound Float
 ) Void {
 	// The smallest input is the fixed cost, and its first run pays for starting the
 	// tools a build uses: take the faster of two.
@@ -294,8 +283,7 @@ fn check_command(
 	// Linear work gives (big - small) / (mid - small) of the sizes' growth, about 11
 	// for 1k, 10k and 100k, where the bound is 30; the bound follows the sizes.
 	growth_of_sizes := (
-		(sizes_of[2] - sizes_of[0]).to_float()
-		/ (sizes_of[1] - sizes_of[0]).to_float()
+		(sizes_of[2] - sizes_of[0]).to_float() / (sizes_of[1] - sizes_of[0]).to_float()
 	)
 	shape_bound := bound * growth_of_sizes / 11.0
 	ratio := settled_ratio(job, small, mid, big, shape_bound)
@@ -331,11 +319,8 @@ fn check_shape(var tally Tally, cfg Settings, shape String) Void {
 
 	if sizes_of.length() == 1 {
 		job := Job(
-			ms: cfg.ms.clone(),
-			command: "test",
-			files: files,
-			extra: [],
-			limit: cfg.limit,
+			ms: cfg.ms.clone(), command: "test", files: files, extra: [],
+			limit: cfg.limit
 		)
 		check_test_shape(tally, job, shape, sizes_of[0])
 		return
@@ -344,11 +329,8 @@ fn check_shape(var tally Tally, cfg Settings, shape String) Void {
 	for spec in commands(shape.clone()) {
 		extra List[String] := spec.slice(1, spec.length()).clone().get_or([])
 		job := Job(
-			ms: cfg.ms.clone(),
-			command: spec[0].clone(),
-			files: files.clone(),
-			extra: extra,
-			limit: cfg.limit,
+			ms: cfg.ms.clone(), command: spec[0].clone(), files: files.clone(),
+			extra: extra, limit: cfg.limit
 		)
 		check_command(tally, job, shape, sizes_of, cfg.bound)
 	}
@@ -374,10 +356,7 @@ fn check_containers(var tally Tally, ms, root String, bound Float, limit Int) Vo
 		if not big.contains(name.clone()) { continue }
 
 		ratio := growth(
-			0.0,
-			mid[name.clone()].to_float(),
-			big[name.clone()].to_float(),
-			1000000.0,
+			0.0, mid[name.clone()].to_float(), big[name.clone()].to_float(), 1000000.0
 		)
 		say(
 			f"{name}: 10k {mid[name.clone()] / 1000}us 100k {big[name.clone()] / 1000}us ratio {show(ratio)}\n"
@@ -403,10 +382,7 @@ fn main() Int {
 	scratch := temporary("ms-scaling-").get()
 	var tally = Tally(checked: 0, failures: 0)
 	cfg := Settings(
-		ms: ms.clone(),
-		directory: scratch.path(),
-		bound: bound,
-		limit: limit,
+		ms: ms.clone(), directory: scratch.path(), bound: bound, limit: limit
 	)
 	for shape in shapes {
 		check_shape(tally, cfg, shape)
@@ -423,9 +399,8 @@ fn main() Int {
 fn run_phases(ms, program String, n, limit Int) Map[String, Int] {
 	var phases = Map[String, Int]()
 	ran := run(
-		ms.clone(),
-		["run", program.clone(), "--build-type", "Debug", "--", f"{n}"],
-		RunOptions(timeout: seconds(limit * 4)),
+		ms.clone(), ["run", program.clone(), "--build-type", "Debug", "--", f"{n}"],
+		RunOptions(timeout: seconds(limit * 4))
 	).wait()
 	if ran.is_error() { return phases }
 	if ran.get().exit_code != 0 { return phases }

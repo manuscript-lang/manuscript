@@ -164,9 +164,7 @@ fn duplicate_problems(fixtures List[Fixture]) List[String] {
 
 	for fx in fixtures {
 		key := f"{fx.id}|{fx.phase}"
-		if seen.contains(
-			key
-		) { problems.append(f"{fx.id}: duplicate id") }
+		if seen.contains(key) { problems.append(f"{fx.id}: duplicate id") }
 		seen.add(key)
 	}
 
@@ -182,9 +180,7 @@ fn orphan_problems(corpus String, sidecars List[String]) List[String] {
 		[]
 	) {
 		if roots.any(dir => entry.path.starts_with(dir)) { continue }
-		if sidecars.contains(
-			f"{corpus}/{entry.path}"
-		) { continue }
+		if sidecars.contains(f"{corpus}/{entry.path}") { continue }
 
 		problems.append(f"{entry.path}: expectation without a fixture")
 	}
@@ -233,15 +229,15 @@ fn retag_one(fx Fixture) Bool {
 
 	text := if fx.is_dir { project_text(fx.path) } else { source.clone() }
 	var meta = parse_meta(source)
-	var tags = meta.tags.filter(
-		tag => not tag.starts_with("tier-")
-	).map(tag => tag.clone())
+	var tags = meta.tags.filter(tag => not tag.starts_with("tier-")).map(
+		tag => tag.clone()
+	)
 	tags.append(tier_of(imports_of(text)))
 	tags.sort()
 
-	unique := (0..tags.length()).filter(
-		i => i == 0 or tags[i - 1] != tags[i]
-	).map(i => tags[i].clone())
+	unique := (0..tags.length()).filter(i => i == 0 or tags[i - 1] != tags[i]).map(
+		i => tags[i].clone()
+	)
 	if unique == meta.tags { return false }
 
 	meta.tags = unique

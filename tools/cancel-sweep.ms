@@ -57,10 +57,7 @@ fn counted(text String) List[Counted] {
 			if line.contains("terminated by signal") {
 				found.append(
 					Counted(
-						name: name.clone(),
-						parks: 0,
-						live: -1,
-						failed: true,
+						name: name.clone(), parks: 0, live: -1, failed: true
 					)
 				)
 			}
@@ -70,10 +67,7 @@ fn counted(text String) List[Counted] {
 			live := line.slice(27, line.length()).trim().parse_int() or 0
 			found.append(
 				Counted(
-					name: name.clone(),
-					parks: parks,
-					live: live,
-					failed: failed,
+					name: name.clone(), parks: parks, live: live, failed: failed
 				)
 			)
 		}
@@ -98,14 +92,11 @@ fn test_run(ms, file, filter String, cancel_at, threads Int) List[Counted] {
 		arguments = arguments.concat(["--test", filter.clone()])
 	}
 	if out := run(
-		ms.clone(),
-		arguments,
-		RunOptions(timeout: seconds(120), env: settings),
+		ms.clone(), arguments, RunOptions(timeout: seconds(120), env: settings)
 	).wait() {
 		return counted(
 			(out.stdout.decode_utf8() or "") + (
-				out.stderr.decode_utf8()
-				or ""
+				out.stderr.decode_utf8() or ""
 			)
 		)
 	}
@@ -117,9 +108,7 @@ fn test_run(ms, file, filter String, cancel_at, threads Int) List[Counted] {
 fn test_names(ms, file String) List[String] {
 	var names = List[String]()
 	if out := run(
-		ms.clone(),
-		["test", file.clone(), "--list"],
-		RunOptions(timeout: seconds(120)),
+		ms.clone(), ["test", file.clone(), "--list"], RunOptions(timeout: seconds(120))
 	).wait() {
 		for line in (out.stdout.decode_utf8() or "").split("\n") {
 			if line.contains("::") { names.append(line.clone()) }
@@ -208,12 +197,9 @@ fn sweep_test(ms, root, f, name String, most Int) List[String] {
 
 	last := if first.parks < most { first.parks } else { most }
 	base := Baseline(
-		file: file.clone(),
-		label: f.clone(),
-		name: first.name.clone(),
-		parks: first.parks,
-		reference: first.live,
-		normal_live: normal_counts(ms, file.clone(), first.clone()),
+		file: file.clone(), label: f.clone(), name: first.name.clone(),
+		parks: first.parks, reference: first.live,
+		normal_live: normal_counts(ms, file.clone(), first.clone())
 	)
 	for k in 1..last + 1 { lines.extend(cancelled_at(ms, base, k)) }
 	return lines
@@ -255,9 +241,9 @@ fn env_int(name String, fallback Int) Int {
 // `files` dealt to `jobs` workers round-robin.
 fn deal(files List[String], jobs Int) List[List[String]] {
 	return (0..jobs).map(
-		worker => (0..files.length()).filter(
-			i => i % jobs == worker
-		).map(i => files[i].clone())
+		worker => (0..files.length()).filter(i => i % jobs == worker).map(
+			i => files[i].clone()
+		)
 	)
 }
 

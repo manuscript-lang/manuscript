@@ -41,10 +41,11 @@ fn body(source String) String {
 
 	for line in source.lines() {
 		if (
-			line.starts_with("// removed: ")
-			or line.starts_with("// use: ")
+			line.starts_with("// removed: ") or line.starts_with("// use: ")
 			or line.starts_with("// fix: ")
-		) { continue }
+		) {
+			continue
+		}
 
 		kept.append(line.clone())
 	}
@@ -60,14 +61,11 @@ fn fix_problem(ms, name, source, old, fixed String) String {
 	void write_file(copy.clone(), body(source), replace: true).wait().get()
 
 	applied := run(
-		ms.clone(),
-		["check", "--only", "types", "--fix", copy.clone()],
-		RunOptions(timeout: seconds(60)),
+		ms.clone(), ["check", "--only", "types", "--fix", copy.clone()],
+		RunOptions(timeout: seconds(60))
 	).wait().get()
 	result := read_file(copy).wait().get().decode_utf8() or ""
-	if applied.exit_code == 0 and result.contains(
-		fixed
-	) { return "" }
+	if applied.exit_code == 0 and result.contains(fixed) { return "" }
 
 	return f"{name}: 'ms check --only types --fix' does not rewrite '{old}' to '{fixed}'"
 }
@@ -83,9 +81,8 @@ fn problem(ms, name, path, source String) String {
 	}
 
 	out := run(
-		ms.clone(),
-		["check", "--only", "types", path.clone()],
-		RunOptions(timeout: seconds(60)),
+		ms.clone(), ["check", "--only", "types", path.clone()],
+		RunOptions(timeout: seconds(60))
 	).wait().get()
 	text := out.stderr.decode_utf8() or ""
 	none := fixed.starts_with("none:")

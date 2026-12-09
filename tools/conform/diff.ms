@@ -29,8 +29,7 @@ fn compare_chunk(sides Sides, chunk List[Fixture]) List[String] {
 
 	for fx in chunk {
 		if same(
-			observe(sides.ms_a, fx, sides.type_a),
-			observe(sides.ms_b, fx, sides.type_b),
+			observe(sides.ms_a, fx, sides.type_a), observe(sides.ms_b, fx, sides.type_b)
 		) {
 			lines.append("ok")
 		} else {
@@ -50,9 +49,9 @@ export fn differing(sides Sides, chosen List[Fixture], jobs_wanted Int) List[Str
 	var chunks = List[List[Fixture]]()
 
 	for worker in 0..jobs {
-		mine := (0..chosen.length()).filter(
-			index => index % jobs == worker
-		).map(index => chosen[index].clone())
+		mine := (0..chosen.length()).filter(index => index % jobs == worker).map(
+			index => chosen[index].clone()
+		)
 		chunks.append(mine)
 	}
 
@@ -91,9 +90,8 @@ export fn run_diff(root, corpus String, filter Filter, args Args) Int {
 
 	chosen := select(corpus, filter)
 	different := differing(
-		Sides(ms_a: ms_a, type_a: type_a, ms_b: ms_b, type_b: type_b),
-		chosen,
-		number(args, "jobs", system_info().cpu_count),
+		Sides(ms_a: ms_a, type_a: type_a, ms_b: ms_b, type_b: type_b), chosen,
+		number(args, "jobs", system_info().cpu_count)
 	)
 	for id in different { print(f"DIFF {id}") }
 	print(

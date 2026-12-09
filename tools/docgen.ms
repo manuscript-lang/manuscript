@@ -48,9 +48,9 @@ type Snapshot {
 
 fn kind_label(d Declaration) String {
 	// A native type with receiver signatures keeps its source kind, a type.
-	if d.kind == "interface" and d.declaration.starts_with(
-		"type "
-	) { return "Native type" }
+	if d.kind == "interface" and d.declaration.starts_with("type ") {
+		return "Native type"
+	}
 	if d.kind == "fn" { return "Function" }
 	if d.kind == "constant" { return "Constant" }
 	if d.kind == "alternative" { return "Enum" }
@@ -66,14 +66,20 @@ fn quote(text String) String {
 }
 
 fn introduction(path String) String {
-	if path == "prelude" { return "Names available in every module; no import required.\n\n" }
+	if path == "prelude" {
+		return "Names available in every module; no import required.\n\n"
+	}
 
 	import_line := f"Import other names with `import Name from {quote(path.clone())}`.\n\n"
-	if path == "@std/core.ms" { return f"`Error`, `nullable`, `Result`, `Equal`, `Comparable`, and `Hashable` are prelude declarations; explicit imports of them are rejected.\n\n{import_line}" }
-	if path == "@std/collections/collections.ms" { return f"`List`, `Map`, `Set`, `ListEntry`, and `MapEntry` are prelude declarations; explicit imports of them are rejected.\n\n{import_line}" }
-	if path.starts_with(
-		"@std/"
-	) { return f"Import each required symbol with `import Name from {quote(path.clone())}`.\n\n" }
+	if path == "@std/core.ms" {
+		return f"`Error`, `nullable`, `Result`, `Equal`, `Comparable`, and `Hashable` are prelude declarations; explicit imports of them are rejected.\n\n{import_line}"
+	}
+	if path == "@std/collections/collections.ms" {
+		return f"`List`, `Map`, `Set`, `ListEntry`, and `MapEntry` are prelude declarations; explicit imports of them are rejected.\n\n{import_line}"
+	}
+	if path.starts_with("@std/") {
+		return f"Import each required symbol with `import Name from {quote(path.clone())}`.\n\n"
+	}
 
 	return ""
 }
@@ -128,10 +134,11 @@ fn full_markdown(modules List[Module]) String {
 fn source_of(path, source_path String) String {
 	if path == "prelude" { return "src/stdlib/core/core.ms" }
 	if (
-		source_path == "core.ms"
-		or source_path == "intrinsics.ms"
+		source_path == "core.ms" or source_path == "intrinsics.ms"
 		or source_path == "string.ms"
-	) { return f"src/stdlib/core/{source_path}" }
+	) {
+		return f"src/stdlib/core/{source_path}"
+	}
 
 	return f"src/stdlib/{source_path}"
 }
@@ -176,10 +183,7 @@ type Tree {
 // Adds a page, taking the two collections it changes rather than the whole tree so a
 // caller can walk another part of the tree meanwhile.
 fn put_page(
-	var files Map[String, String],
-	var order List[String],
-	path,
-	body String,
+	var files Map[String, String], var order List[String], path, body String
 ) Void {
 	if not files.contains(path) { order.append(path.clone()) }
 	files[path.clone()] = body.clone()
@@ -240,7 +244,11 @@ fn site_tree(modules List[Module]) Tree {
 		title := last_part(source_path.clone())
 		source := source_of(module.path.clone(), source_path.clone())
 		old := old_stem(module.path.clone())
-		aliases := if old != path { f"aliases = [\"/standard-library/reference/{old}/\"]\n" } else { "" }
+		aliases := if old != path {
+			f"aliases = [\"/standard-library/reference/{old}/\"]\n"
+		} else {
+			""
+		}
 		put_page(
 			tree.files,
 			tree.order,
@@ -254,10 +262,8 @@ fn site_tree(modules List[Module]) Tree {
 
 	for directory in tree.directory_order {
 		put_page(
-			tree.files,
-			tree.order,
-			f"{base}/{directory}/_index.md",
-			tree.directories.get_or(directory, "").clone(),
+			tree.files, tree.order, f"{base}/{directory}/_index.md",
+			tree.directories.get_or(directory, "").clone()
 		)
 	}
 	put_page(tree.files, tree.order, f"{base}/_index.md", tree.index.clone())
@@ -288,10 +294,7 @@ fn is_lower(c String) Bool {
 
 fn is_word(c String) Bool {
 	return (
-		is_upper(c.clone())
-		or is_lower(c.clone())
-		or (c >= "0" and c <= "9")
-		or c > "~"
+		is_upper(c.clone()) or is_lower(c.clone()) or (c >= "0" and c <= "9") or c > "~"
 	)
 }
 
@@ -325,9 +328,7 @@ fn description_words(text String) List[String] {
 fn without_markup(text String) String {
 	var trimmed = text.clone()
 	while (
-		trimmed.starts_with("#")
-		or trimmed.starts_with(" ")
-		or trimmed.starts_with("`")
+		trimmed.starts_with("#") or trimmed.starts_with(" ") or trimmed.starts_with("`")
 		or trimmed.starts_with("*")
 	) {
 		trimmed = trimmed.slice(1, trimmed.length()).clone()
@@ -357,14 +358,14 @@ fn description_problem(entry Entry, doc String) String {
 
 	trimmed := without_markup(text)
 	for placeholder in placeholders {
-		if trimmed.starts_with(
-			placeholder
-		) { return "placeholder description" }
+		if trimmed.starts_with(placeholder) { return "placeholder description" }
 	}
 
 	words := description_words(raw.clone())
 	if words.length() < 4 { return "description is too terse to state a contract" }
-	if only_restates(entry, words) { return "description only restates the API name or kind" }
+	if only_restates(entry, words) {
+		return "description only restates the API name or kind"
+	}
 
 	return ""
 }
@@ -373,27 +374,18 @@ fn description_problem(entry Entry, doc String) String {
 fn judged(draft Entry, doc String) Entry {
 	problem := description_problem(draft.clone(), doc)
 	return Entry(
-		module: draft.module.clone(),
-		declaration: draft.declaration.clone(),
-		kind: draft.kind.clone(),
-		name: draft.name.clone(),
-		contract: draft.contract.clone(),
-		described: doc.trim() != "",
-		qualified: problem == "",
-		problem: problem,
+		module: draft.module.clone(), declaration: draft.declaration.clone(),
+		kind: draft.kind.clone(), name: draft.name.clone(),
+		contract: draft.contract.clone(), described: doc.trim() != "",
+		qualified: problem == "", problem: problem
 	)
 }
 
 fn draft_of(module, declaration, kind, name, contract String) Entry {
 	return Entry(
-		module: module.clone(),
-		declaration: declaration.clone(),
-		kind: kind.clone(),
-		name: name.clone(),
-		contract: contract.clone(),
-		described: false,
-		qualified: false,
-		problem: "",
+		module: module.clone(), declaration: declaration.clone(), kind: kind.clone(),
+		name: name.clone(), contract: contract.clone(), described: false,
+		qualified: false, problem: ""
 	)
 }
 
@@ -402,31 +394,21 @@ fn inventory(modules List[Module]) List[Entry] {
 
 	for module in modules {
 		for d in module.declarations {
-			entries.append(
-				judged(
-					draft_of(
-						module.path.clone(),
-						d.name.clone(),
-						"declaration",
-						d.name.clone(),
-						"",
-					),
-					d.doc.clone(),
-				)
-			)
+			entries.append(judged(
+				draft_of(
+					module.path.clone(), d.name.clone(), "declaration", d.name.clone(),
+					""
+				),
+				d.doc.clone(),
+			))
 			for m in d.members {
-				entries.append(
-					judged(
-						draft_of(
-							module.path.clone(),
-							d.name.clone(),
-							m.kind.clone(),
-							m.name.clone(),
-							m.contract.clone(),
-						),
-						m.doc.clone(),
-					)
-				)
+				entries.append(judged(
+					draft_of(
+						module.path.clone(), d.name.clone(), m.kind.clone(),
+						m.name.clone(), m.contract.clone()
+					),
+					m.doc.clone(),
+				))
 			}
 		}
 	}
@@ -436,11 +418,8 @@ fn inventory(modules List[Module]) List[Entry] {
 
 fn description_key(e Entry) String {
 	return [
-		e.module.clone(),
-		e.declaration.clone(),
-		e.kind.clone(),
-		e.name.clone(),
-		e.contract.clone(),
+		e.module.clone(), e.declaration.clone(), e.kind.clone(), e.name.clone(),
+		e.contract.clone()
 	].join("|")
 }
 
@@ -480,16 +459,15 @@ type Coverage {
 
 fn counts_of(entries List[Entry]) Counts {
 	return Counts(
-		total: entries.length(),
-		described: entries.filter(e => e.described).length(),
-		qualified: entries.filter(e => e.qualified).length(),
+		total: entries.length(), described: entries.filter(e => e.described).length(),
+		qualified: entries.filter(e => e.qualified).length()
 	)
 }
 
 fn coverage_of(entries List[Entry]) Coverage {
 	return Coverage(
 		declarations: counts_of(entries.filter(e => e.kind == "declaration")),
-		members: counts_of(entries.filter(e => e.kind != "declaration")),
+		members: counts_of(entries.filter(e => e.kind != "declaration"))
 	)
 }
 
@@ -597,9 +575,9 @@ fn write_site(o Options, modules List[Module], entries List[Entry]) Void! {
 	}
 
 	// A report inside the retired tree is written again.
-	if o.coverage != "" and not exists(o.coverage.clone()).get_or(
-		false
-	) { write_coverage(o, entries.clone())? }
+	if o.coverage != "" and not exists(o.coverage.clone()).get_or(false) {
+		write_coverage(o, entries.clone())?
+	}
 	if o.downloads { return ok(void) }
 
 	tree := site_tree(modules.clone())

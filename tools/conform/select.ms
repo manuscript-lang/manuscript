@@ -30,7 +30,7 @@ fn parse_shard(shard String) Shard {
 
 	return Shard(
 		index: shard.slice(0, slash).parse_int() or (-1),
-		count: shard.slice(slash + 1, shard.length()).parse_int() or 0,
+		count: shard.slice(slash + 1, shard.length()).parse_int() or 0
 	)
 }
 

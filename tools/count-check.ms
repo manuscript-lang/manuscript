@@ -29,9 +29,9 @@ import (
 
 // The text after `prefix` on every line that starts with it.
 fn after(text, prefix String) List[String] {
-	found := text.split("\n").filter(
-		line => line.starts_with(prefix)
-	).map(line => (line.slice(prefix.length(), line.length()).clone()))
+	found := text.split("\n").filter(line => line.starts_with(prefix)).map(
+		line => (line.slice(prefix.length(), line.length()).clone())
+	)
 	return found
 }
 
@@ -111,11 +111,8 @@ fn check_output(var tally Tally, case Case, build String, child CommandOutput) V
 	}
 
 	check_counts(
-		tally,
-		case.f,
-		build,
-		case.source,
-		if counts.is_empty() { "" } else { counts[0].clone() },
+		tally, case.f, build, case.source,
+		if counts.is_empty() { "" } else { counts[0].clone() }
 	)
 
 	expected_out := after(case.source, "// expect-stdout: ")
@@ -132,8 +129,7 @@ fn check_output(var tally Tally, case Case, build String, child CommandOutput) V
 // One fixture in one build: it must exit zero, leak nothing and meet its headers.
 fn check_build(var tally Tally, case Case, build String) Void {
 	ran := run(
-		case.ms.clone(),
-		["run", case.path.clone(), "--build-type", build.clone()],
+		case.ms.clone(), ["run", case.path.clone(), "--build-type", build.clone()]
 	).wait()
 	tally.checked += 1
 
@@ -172,10 +168,8 @@ fn main() Int {
 			check_build(
 				tally,
 				Case(
-					ms: ms.clone(),
-					path: f"{root}/{f}",
-					f: f.clone(),
-					source: source.clone(),
+					ms: ms.clone(), path: f"{root}/{f}", f: f.clone(),
+					source: source.clone()
 				),
 				build,
 			)

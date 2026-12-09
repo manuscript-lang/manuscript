@@ -23,9 +23,7 @@ HOSTILE_IMPORTS List[String] := [
 IO_IMPORTS List[String] := ["fs", "path", "log", "system"]
 
 export fn tag_allowed(tag String) Bool {
-	if TAGS.contains(
-		tag
-	) { return true }
+	if TAGS.contains(tag) { return true }
 	return tag.starts_with("stdlib-") and tag.length() > "stdlib-".length()
 }
 
@@ -40,9 +38,7 @@ export fn hostile(text String) Bool {
 fn is_module_name(name String) Bool {
 	return (
 		name != ""
-		and name.chars().all(
-			c => ((c >= "a" and c <= "z") or (c >= "0" and c <= "9"))
-		)
+		and name.chars().all(c => ((c >= "a" and c <= "z") or (c >= "0" and c <= "9")))
 	)
 }
 
@@ -80,15 +76,15 @@ export fn imports_of(text String) List[String] {
 // The milestone tier of a program: stdout and the test harness are part of the core
 // language experience, so `io` and `testing` do not raise it.
 export fn tier_of(imports List[String]) String {
-	others := imports.filter(
-		name => name != "io" and name != "testing"
-	).map(name => name.clone())
+	others := imports.filter(name => name != "io" and name != "testing").map(
+		name => name.clone()
+	)
 	if others.is_empty() { return "tier-core" }
 
 	for name in others {
-		if IO_IMPORTS.contains(
-			name
-		) or HOSTILE_IMPORTS.contains(name) { return "tier-io" }
+		if IO_IMPORTS.contains(name) or HOSTILE_IMPORTS.contains(name) {
+			return "tier-io"
+		}
 	}
 	return "tier-stdlib"
 }
@@ -110,18 +106,14 @@ fn assigns_member(line String) Bool {
 // Whether the text changes a value in place.
 fn mutates_in_place(text String) Bool {
 	if MUTATING_CALLS.any(call => text.contains(call)) { return true }
-	if text.contains(
-		"[0] = "
-	) or text.contains("] = ") { return true }
+	if text.contains("[0] = ") or text.contains("] = ") { return true }
 
 	return text.split("\n").any(line => assigns_member(line))
 }
 
 // The text a `var x = v` or `x := v` line binds, or empty.
 fn bound_value(trimmed String) String {
-	mark := if trimmed.starts_with(
-		"var "
-	) { " = " } else { " := " }
+	mark := if trimmed.starts_with("var ") { " = " } else { " := " }
 	at := trimmed.index_of(mark) or (-1)
 	if at < 0 { return "" }
 
@@ -132,11 +124,8 @@ fn bound_value(trimmed String) String {
 fn is_plain(right String) Bool {
 	return right.chars().all(
 		c => (
-			(c >= "a" and c <= "z")
-			or (c >= "A" and c <= "Z")
-			or (c >= "0" and c <= "9")
-			or c == "_"
-			or c == "."
+			(c >= "a" and c <= "z") or (c >= "A" and c <= "Z")
+			or (c >= "0" and c <= "9") or c == "_" or c == "."
 		)
 	)
 }
@@ -144,9 +133,7 @@ fn is_plain(right String) Bool {
 // Programs whose answer can depend on assignment sharing: explicit `.clone()`, or a
 // binding of one name to another next to an in-place mutation. Over-tagging is safe.
 export fn aliasing_dependent(text String) Bool {
-	if text.contains(
-		".clone()"
-	) { return true }
+	if text.contains(".clone()") { return true }
 	if not mutates_in_place(text) { return false }
 
 	return text.split("\n").any(
@@ -158,31 +145,14 @@ export fn aliasing_dependent(text String) Bool {
 
 // Keyword rules: a text that contains the first of a pair gets the second as a tag.
 TAG_RULES List[List[String]] := [
-	["match ", "match"],
-	["try ", "try-result"],
-	["Result[", "try-result"],
-	["?", "optional"],
-	["some(", "optional"],
-	["interface ", "interfaces"],
-	["impl ", "interfaces"],
-	["case ", "alternatives"],
-	["fn(", "closures"],
-	[" -> ", "closures"],
-	["List[", "lists"],
-	["Map[", "maps"],
-	["Set[", "sets"],
-	["Decimal", "decimal"],
-	["Float", "numbers"],
-	["panic", "faults"],
-	[".get(", "faults"],
-	["for ", "control-flow"],
-	["while ", "control-flow"],
-	["if ", "control-flow"],
-	["type ", "records"],
-	["var ", "mutation"],
-	["test \"", "testing"],
-	["import ", "modules"],
-	["String", "strings"],
+	["match ", "match"], ["try ", "try-result"], ["Result[", "try-result"],
+	["?", "optional"], ["some(", "optional"], ["interface ", "interfaces"],
+	["impl ", "interfaces"], ["case ", "alternatives"], ["fn(", "closures"],
+	[" -> ", "closures"], ["List[", "lists"], ["Map[", "maps"], ["Set[", "sets"],
+	["Decimal", "decimal"], ["Float", "numbers"], ["panic", "faults"],
+	[".get(", "faults"], ["for ", "control-flow"], ["while ", "control-flow"],
+	["if ", "control-flow"], ["type ", "records"], ["var ", "mutation"],
+	["test \"", "testing"], ["import ", "modules"], ["String", "strings"]
 ]
 
 // Whether `line` has a text literal that holds a brace.
@@ -197,12 +167,10 @@ fn shape_tags(text String) List[String] {
 	if text.contains("fn ") and text.contains("[T") {
 		tags.append("generics")
 	}
-	if text.contains(
-		"] :="
-	) or text.contains("} :=") { tags.append("destructuring") }
-	if text.split("\n").any(
-		line => has_braced_text(line)
-	) { tags.append("interpolation") }
+	if text.contains("] :=") or text.contains("} :=") { tags.append("destructuring") }
+	if text.split("\n").any(line => has_braced_text(line)) {
+		tags.append("interpolation")
+	}
 	return tags
 }
 
@@ -217,9 +185,9 @@ fn phase_tag(phase String) String {
 
 // Feature tags from the source text (conservative keyword rules).
 export fn tags_for(text, phase String) List[String] {
-	var tags = TAG_RULES.filter(
-		rule => text.contains(rule[0])
-	).map(rule => rule[1].clone())
+	var tags = TAG_RULES.filter(rule => text.contains(rule[0])).map(
+		rule => rule[1].clone()
+	)
 	tags.extend(shape_tags(text))
 
 	imports := imports_of(text)
