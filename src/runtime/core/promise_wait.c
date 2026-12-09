@@ -2,7 +2,6 @@
 #include "runtime/core/promise_table.h"
 
 #include "runtime/core/fault.h"
-#include "runtime/core/fault_abi.h"
 #include "runtime/core/isolate.h"
 
 /* ---- waiting ---- */

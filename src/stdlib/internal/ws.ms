@@ -11,7 +11,8 @@ import (
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 	zlib_ws_deflate, zlib_ws_inflate from "@std/internal/compress.ms",
-	ms_serve_int_to_ptr, ms_serve_ptr_to_int from "@std/internal/http.ms",
+	ms_serve_int_to_ptr from "@std/internal/http.ms",
+	serve_addr_to_int,
 	serve_exchange_hijack,
 	serve_exchange_hijacked,
 	serve_exchange_method,
@@ -837,7 +838,7 @@ fn ws_guard_attach(ws_ref WsExchangeRef, sh Ptr[WsShared]) Void {
 	s.refs += 1
 	store_shared(sh, s)
 	ms_http_mutex_unlock(lock)
-	serve_exchange_set_ws_shared(addr, ms_serve_ptr_to_int(sh))
+	serve_exchange_set_ws_shared(addr, serve_addr_to_int(sh.address()))
 }
 
 fn is_control_opcode(opcode Int) Bool {
