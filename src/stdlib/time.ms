@@ -12,6 +12,7 @@ import (
 	parse_duration_nanos from "@std/internal/duration_parse.ms",
 	out_of_range from "@std/internal/errors.ms",
 	msrt_promise_sleep from "@std/internal/promises.ms",
+	CalendarFields,
 	time_clock_now,
 	time_duration_abs,
 	time_duration_add,
@@ -774,9 +775,10 @@ export fn from_calendar(
 	year, month, day, hour, minute, second, nanosecond Int, zone String
 ) Timestamp! {
 	resolved := load(zone)?
-	local := time_local_from_calendar(
-		year, month, day, hour, minute, second, nanosecond
-	)?
+	local := time_local_from_calendar(CalendarFields(
+		year: year, month: month, day: day, hour: hour, minute: minute, second: second,
+		nanosecond: nanosecond
+	))?
 	return time_from_local(local, nanosecond, resolved.offset_for_local(local))
 }
 
