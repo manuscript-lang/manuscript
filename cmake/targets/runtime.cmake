@@ -20,14 +20,14 @@ ms_library(ms_io runtime/io
 
 ms_library(ms_core runtime/core
   SOURCES
-    alloc.c stats.c context.c stack.c timers.c queue.c frames.c isolate.c watch.c unwind.c fault.c sched.c
-    segment.c park.c token.c task.c task_abi.c obj.c promise.c promise_end.c
-    promise_wait.c promise_abi.c promise_remote.c group.c pipe.c cancel.c worker.c drop_queue.c release.c c_abi.c
+    alloc.c context.c queue.c frames.c isolate.c unwind.c fault.c
+    park.c task.c promise.c promise_end.c
+    promise_wait.c group.c pipe.c
   LINK ms_sys ms_base mimalloc)
 # Tasks, promises and the queue call each other on every start and wait: they compile as one unit so those calls
 # inline. The other core files stay separate, so a file-local name there never meets one here.
-set(ms_core_hot queue.c sched.c token.c timers.c task.c task_abi.c promise.c promise_end.c promise_wait.c promise_abi.c
-    promise_remote.c cancel.c worker.c isolate.c unwind.c)
+set(ms_core_hot queue.c park.c task.c promise.c promise_end.c promise_wait.c
+    group.c isolate.c unwind.c)
 list(TRANSFORM ms_core_hot PREPEND "${CMAKE_SOURCE_DIR}/src/runtime/core/")
 set_target_properties(ms_core PROPERTIES UNITY_BUILD ON UNITY_BUILD_MODE GROUP)
 set_source_files_properties(${ms_core_hot} PROPERTIES UNITY_GROUP scheduling)

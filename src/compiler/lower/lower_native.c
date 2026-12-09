@@ -558,7 +558,8 @@ bool fn_native_changes_receiver(LowerFn *fn, MsTy owner, MsSpan operation) {
 
 typedef struct { MirValue wanted[2 * LOWER_MAX_ARGS + 4], result_slot; uint32_t count; bool mutating; } DeclaredCall;
 
-static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, uint32_t argc, MirTy ret, DeclaredCall *out) {
+static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, uint32_t argc, MirTy ret, MirTy type_arg,
+                               DeclaredCall *out) {
   MsCheckProgram *program = fn->cx->program;
   const MsSymbol *sym = lower_find_std_fn(fn->cx, ms_names_span(&fn->cx->module->names, name), true);
   if (sym == NULL || ms_ty_param_count(&program->types, sym->ty) != argc || argc == 0 || argc > 6) return false;
@@ -619,20 +620,23 @@ static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, u
   out->mutating = (params[0].flags & (MS_PARAM_VAR | MS_PARAM_MOVE)) != 0;
   const MirTyData *res = fn_ty_data(fn, ret);
   const bool optional = res->kind == MK_OPT && ms_ty_unwrap_nullable(&program->types, ms_ty_result(&program->types, sym->ty)) != MS_TY_NONE;
+  /* `pop` of a list of `T?` answers `T?`, not `T??`, and `take[T]` of a nullable `T` answers `T`: the payload is the whole value. */
+  const bool whole = optional && ((list_elem != MIR_NONE && ret == list_elem) || type_arg == ret);
+  const MirTy payload = whole ? ret : res->elem;
   if (!described && optional && sym->decl->u.fn.type_params.len > 0) {
-    out->wanted[out->count++] = mir_b_type_desc(&fn->b, res->elem);
+    out->wanted[out->count++] = mir_b_type_desc(&fn->b, payload);
   }
-  const bool whole = optional && list_elem != MIR_NONE && ret == list_elem;
   fn->native_value_ty = whole ? ret : fn->native_value_ty;
-  out->result_slot = optional ? mir_b_slot(&fn->b, whole ? ret : res->elem) : MIR_NONE;
+  out->result_slot = optional ? mir_b_slot(&fn->b, payload) : MIR_NONE;
   return true;
 }
 
-bool fn_declared_generic_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out) {
+bool fn_declared_generic_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t argc, MirTy ret, MirTy type_arg,
+                              MirValue *out) {
   const MsSpan span = ms_names_span(&fn->cx->module->names, name);
   const MsSymbol *sym = lower_find_std_fn(fn->cx, span, true);
   DeclaredCall d;
-  if (sym == NULL || sym->decl->u.fn.type_params.len == 0 || !declared_arguments(fn, name, args, argc, ret, &d)) {
+  if (sym == NULL || sym->decl->u.fn.type_params.len == 0 || !declared_arguments(fn, name, args, argc, ret, type_arg, &d)) {
     return false;
   }
   *out = call_native(fn, name, d.wanted, d.count, ret, d.result_slot);
@@ -674,7 +678,7 @@ static bool native_on_held(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy
   if (op != NULL && ms_span_is_text(ms_span_of_text(op), "scalar_at") && argc >= 2 && ret == MIR_INT &&
       fn_val_ty(fn, args[0]) == MIR_STR) {
     DeclaredCall declared;
-    if (declared_arguments(fn, name, args, argc, ret, &declared)) {
+    if (declared_arguments(fn, name, args, argc, ret, MIR_NONE, &declared)) {
       *out = scalar_at_inline(fn, name, args, declared.wanted, declared.count, ret, declared.result_slot);
       return true;
     }
@@ -689,7 +693,7 @@ static bool native_on_held(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy
     return true; /* `T!`: the status the native returns, its payload and the error it explains itself in */
   }
   DeclaredCall declared;
-  if (declared_arguments(fn, name, args, argc, ret, &declared)) {
+  if (declared_arguments(fn, name, args, argc, ret, MIR_NONE, &declared)) {
     *out = dispatch_call(fn, place, slot, owner, name, args, argc, declared.wanted, declared.count, ret, declared.result_slot, declared.mutating);
     return *out != MIR_NONE;
   }

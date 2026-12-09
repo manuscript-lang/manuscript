@@ -352,7 +352,9 @@ uint32_t fn_closure_thunk(LowerFn *fn, MirTy closure, bool replaces);
 const char *fn_native_op(MsSpan name);
 bool fn_shape_native(MsSpan name);
 const char *fn_native_repr(MsSpan type);
-bool fn_declared_generic_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out);
+/* `type_arg` is the first type argument: a result of that type is `T?` of a nullable `T`, which the native writes whole. */
+bool fn_declared_generic_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t argc, MirTy ret, MirTy type_arg,
+                              MirValue *out);
 void fn_native_returns_view(LowerFn *fn, MsTy owner, MsSpan operation, bool view);
 bool fn_list_group_by(LowerFn *fn, const MirValue *args, MirTy ret, MirValue *out);
 bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out);

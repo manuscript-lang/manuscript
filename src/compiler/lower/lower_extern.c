@@ -379,7 +379,8 @@ MirValue fn_extern_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
   fn->native_arg_moves = 0;
   if (status) return checked;
   fn->native_arg_moves = fn_arg_move_mask(call, 0);
-  const bool declared = fn_declared_generic_call(fn, name, args, call->arg_count, ret, &checked);
+  const bool declared = fn_declared_generic_call(fn, name, args, call->arg_count, ret,
+                                                 call->type_arg_count > 0 ? fn_type(fn, call->type_args[0]) : MIR_NONE, &checked);
   fn->native_arg_moves = 0;
   if (declared) return checked;
   if (optional_extern_call(fn, name, sym->module, args, call->arg_count, ret, &checked)) return checked;

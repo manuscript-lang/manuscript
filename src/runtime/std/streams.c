@@ -10,7 +10,7 @@
 #include "base/strbuild.h"
 #include "runtime/core/fault.h"
 #include "runtime/core/promise.h"
-#include "runtime/core/release.h"
+#include "runtime/core/alloc.h"
 #include "runtime/core/task.h"
 #include "runtime/sys/sys.h"
 
