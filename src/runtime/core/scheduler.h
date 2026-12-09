@@ -1,4 +1,4 @@
-/* scheduler.h: the scheduler's records, shared by task.c, park.c, token.c and unwind.c.:
+/* scheduler.h: the scheduler's records, shared by task.c, park.c, and unwind.c:
  * nothing outside the scheduler includes it; the rest of the runtime uses task.h.
  *
  * One scheduler per thread (an isolate), reached through ms_sched(). Its state is plain tables indexed by small
@@ -16,9 +16,90 @@
 
 #include <stdatomic.h>
 
-#include "runtime/core/stack.h"
+#include "abi/layout.h"
+#include "base/list.h"
+#include "base/safe.h"
 #include "runtime/core/task.h"
-#include "runtime/core/timers.h"
+
+/* ---- timers (park.c) ---- */
+
+typedef struct MsTimer {
+  int64_t deadline;
+  uint64_t handle;
+} MsTimer;
+
+MS_LIST_DEFINE(MsTimerList, ms_timer_list, MsTimer)
+
+typedef struct MsTimers {
+  MsTimerList heap;
+} MsTimers;
+
+void ms_timers_push(MsTimers *timers, MsTimer timer) MS_NONNULL;
+bool ms_timers_peek(const MsTimers *timers, MsTimer *out) MS_NONNULL;
+void ms_timers_pop(MsTimers *timers) MS_NONNULL;
+void ms_timers_retain(MsTimers *timers, bool (*keep)(void *context, MsTimer timer), void *context)
+    MS_NONNULL_ARGS(1, 2);
+void ms_timers_free(MsTimers *timers) MS_NONNULL;
+
+/* ---- context & stacks (context.c) ---- */
+
+#define MS_CTX_TEB_WORDS 3
+#define MS_STACK_INITIAL_COMMIT ((size_t)8192)
+
+typedef void (*MsCtxEntry)(void);
+
+void ms_ctx_switch(uintptr_t *save, uintptr_t next, const uintptr_t *teb) MS_NONNULL_ARGS(1);
+void ms_ctx_call_on_stack(uintptr_t top, void (*function)(void *), void *argument, uintptr_t *save,
+                          const uintptr_t *teb) MS_NONNULL_ARGS(2, 4);
+uintptr_t ms_ctx_initial_sp(uint8_t *top, MsCtxEntry entry) MS_NONNULL;
+void ms_ctx_teb_stack(uintptr_t out[MS_CTX_TEB_WORDS]) MS_NONNULL;
+
+typedef struct MsStackEntry {
+  uint8_t *base;
+  size_t length;
+} MsStackEntry;
+
+MS_LIST_DEFINE(MsStackPool, ms_stack_pool, MsStackEntry)
+MS_LIST_DEFINE(MsRegionList, ms_region_list, uint8_t *)
+
+typedef struct MsStacks {
+  MsStackPool pool;
+  size_t pool_clean;
+  uint8_t *carve;
+  uint8_t *carve_end;
+  MsRegionList regions;
+} MsStacks;
+
+typedef struct MsStackBounds {
+  uintptr_t low;
+  uintptr_t high;
+  uintptr_t sp;
+} MsStackBounds;
+
+MS_NODISCARD bool ms_stacks_acquire(MsStacks *stacks, size_t length, uint8_t **base) MS_NONNULL;
+void ms_stacks_release(MsStacks *stacks, uint8_t *base, size_t length) MS_NONNULL;
+void ms_stacks_trim(MsStacks *stacks, size_t warm) MS_NONNULL;
+void ms_stacks_destroy(MsStacks *stacks) MS_NONNULL;
+uintptr_t ms_stack_top(const uint8_t *base, size_t length);
+MS_NODISCARD bool ms_stack_commit_top(uint8_t *base, size_t length) MS_NONNULL;
+MS_NODISCARD bool ms_stack_prepare(uint8_t *base, size_t length, MsCtxEntry entry,
+                                   MsStackBounds *bounds) MS_NONNULL;
+uintptr_t ms_stack_limit(uintptr_t low, uintptr_t high);
+void ms_stack_publish(uint8_t *inside, void *header, uintptr_t limit) MS_NONNULL_ARGS(1);
+
+/* ---- unstarted-work queues (queue.c) ---- */
+
+MS_NODISCARD bool ms_queue_push(uint32_t isolate, uint64_t id, void *work, bool aged, uint64_t *sequence)
+    MS_NONNULL_ARGS(5);
+MS_NODISCARD bool ms_queue_push_local(uint32_t isolate, uint64_t id, void *work, uint64_t *sequence)
+    MS_NONNULL_ARGS(4);
+MS_NODISCARD bool ms_queue_remove_local(uint32_t isolate, uint64_t id, uint64_t sequence);
+MS_NODISCARD bool ms_queue_remove(uint32_t isolate, uint64_t id, uint64_t sequence);
+bool ms_queue_due(uint32_t isolate, int64_t now_ns, int64_t beat_ns);
+MS_NODISCARD bool ms_queue_steal(uint32_t isolate, int64_t now_ns, int64_t beat_ns, uint64_t *id, void **work,
+                                 int64_t *oldest_out) MS_NONNULL_ARGS(4, 5);
+size_t ms_queue_length(uint32_t isolate);
+void ms_queue_release(uint32_t isolate, void (*drop)(void *work));
 
 enum {
   MS_STATE_READY = 0,
@@ -213,42 +294,26 @@ static inline bool ms_task_shielded(const MsTask *task) {
 
 /* ---- park.c: waiting, timers, wake-ups ---- */
 
-/* Marks a waiting task runnable with the park result. */
 void ms_park_wake(MsSched *sched, MsTask *task, uint32_t result);
-/* Arms the timer of a park ending at `at_ns` (MS_NO_DEADLINE: never), limited by the task's read limit. */
 void ms_park_set_deadline(MsSched *sched, MsTask *task, int64_t at_ns);
-/* Registers the running task as a waiter of `fd` for `events`; false when `fd` cannot be waited on. On true,
- * `*ready_now` says it is ready at once and nothing was registered. */
-/* Handles the mail queued for this isolate; true when it made a task ready. */
 bool ms_park_drain_mail(MsSched *sched);
 MS_NODISCARD bool ms_park_watch(MsSched *sched, MsTask *task, int fd, uint32_t events, bool *ready_now);
-/* Cancels tasks whose time limit passed and wakes timers that expired. */
 void ms_park_expire(MsSched *sched, int64_t now);
-/* Wakes every waiting task that is not shielded with MS_WAIT_CANCELLED, the main task first. */
 bool ms_park_cancel_all(MsSched *sched);
-/* Delivers descriptor readiness, waiting at most `timeout_ns` (0 never blocks, negative waits for an event). */
 void ms_park_poll(MsSched *sched, int64_t timeout_ns);
-/* Blocks until at least one task is runnable (the idle path of the scheduler). */
 void ms_park_idle(MsSched *sched);
-/* Re-registers `fd` for what its waiters still ask. */
 void ms_park_rearm(MsSched *sched, int fd);
-/* Releases every table of park.c. */
 void ms_park_free(MsSched *sched);
-/* The running task's time limit: arms `at_ns` on the kill heap. */
 void ms_park_arm_kill(MsSched *sched, MsTask *task, int64_t at_ns);
 
-/* ---- token.c ---- */
+/* ---- tokens (park.c) ---- */
 
-/* Clears the wait a task leaves when its park is abandoned by a fault. */
 void ms_token_abandon(MsSched *sched, MsTask *task);
 void ms_token_free_all(MsSched *sched);
-/* Whether the token `id` is live and expects a post from another thread. */
 bool ms_token_is_remote(const MsSched *sched, uint64_t id);
 
 /* ---- task.c ---- */
 
-/* Runs the next runnable task; returns when the calling task is scheduled again. The caller has set its state
- * (Ready and queued, Waiting, or Done). */
 void ms_task_switch_away(MsSched *sched);
 void ms_task_enqueue(MsSched *sched, MsTask *task);
 

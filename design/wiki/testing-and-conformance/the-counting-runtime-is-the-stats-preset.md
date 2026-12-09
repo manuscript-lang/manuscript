@@ -10,5 +10,5 @@ Verified (2026-11-23): leak, cancel and count gates run against `cmake --preset 
 - Counters live behind `#ifdef MS_STATS`; normal presets compile them away.
 
 Apply when: adding process-global runtime state (free it in the stats exit path) or a runtime thread.
-Evidence: [proposal](../../proposals/c-runtime-stats-variant.md), [stats.c](../../../src/runtime/core/stats.c), [leak-check](../../../tools/leak-check.ms).
+Evidence: [proposal](../../proposals/c-runtime-stats-variant.md), [alloc.c](../../../src/runtime/core/alloc.c), [leak-check](../../../tools/leak-check.ms).
 Verify: `ms run tools/leak-check.ms` reports no leak a fix did not cause.

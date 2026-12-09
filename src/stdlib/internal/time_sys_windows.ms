@@ -92,10 +92,8 @@ export fn sys_wall_clock_now() Timestamp {
 	var ft = FileTime(low: 0, high: 0)
 	GetSystemTimePreciseAsFileTime(pointer_to(ft))
 
-	ticks := (
-		(ft.high.to_int() << 32)
-		| (ft.low.to_int() & 0xFFFFFFFF) - 116444736000000000
-	)
+	filetime := (ft.high.to_int() << 32) | (ft.low.to_int() & 0xFFFFFFFF)
+	ticks := filetime - 116444736000000000
 	seconds := floor_div(ticks, 10000000)
 	nanos := floor_mod(ticks, 10000000) * 100
 	return Timestamp(seconds: seconds, nanos: nanos)

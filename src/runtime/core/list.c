@@ -7,8 +7,7 @@
 #include "base/sort.h"
 #include "base/strbuild.h"
 #include "runtime/core/fault.h"
-#include "runtime/core/scratch.h"
-#include "runtime/core/stats.h"
+#include "runtime/core/alloc.h"
 #include "runtime/core/string.h"
 #include "runtime/core/unwind.h"
 

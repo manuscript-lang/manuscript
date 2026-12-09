@@ -1,12 +1,5 @@
-/* compiler/check/methods.c: registers a module's methods and finds the methods of a receiver.
- *
- * `fn Type[T: Bound].name(...)` becomes one entry: the receiver form (the written arguments, with a fresh
- * variable per type parameter the form leaves open), the method's own type parameters, and the signature with
- * `Self` read as the receiver. A method of a type another module declares, of an interface, or of a built-in
- * type is reported and not registered; the standard modules may extend built-in scalars and native types. */
+/* compiler/check/methods.c: registers a module's methods and finds the methods of a receiver. */
 #include "compiler/check/methods.h"
-
-#include <string.h>
 
 #include "base/alloc.h"
 #include "base/sort.h"
@@ -14,24 +7,14 @@
 
 MS_MAP_DEFINE(MsNameHeads, ms_name_heads, uint64_t, uint32_t, ms_hash_u64_key, ms_equal_u64_key)
 
-/* The entries this call registers, which the program's index does not cover yet, chained by name and receiver type
- * (forms of other types are never related), so that finding the earlier forms costs the entries of that name on that
- * type, not all of them: `heads` maps the key to its latest pending entry, `next[entry - first]` to the one before it
- * (or NO_ENTRY). */
-typedef struct Pending {
-  MsNameHeads heads;
-  uint32_t *next;
-  size_t first, len, cap;
-} Pending;
-
+typedef struct Pending { MsNameHeads heads; uint32_t *next; size_t first, len, cap; } Pending;
 #define NO_ENTRY UINT32_MAX
 
 typedef struct Context {
   Resolver resolver;
   MsCheckProgram *program;
   uint32_t module;
-  MsTyList fresh;       /* the receiver form's variables, in step with the symbol's */
-  MsTyList open;        /* the ones the receiver mentions */
+  MsTyList fresh, open;
   Pending pending;
 } Context;
 
@@ -39,7 +22,6 @@ static uint64_t pending_key(const MsCheckProgram *program, MsName name, MsTy rec
   return (uint64_t)name << 32 | ms_ty_row(&program->types, receiver)->id;
 }
 
-/* Notes entry `entry` (just pushed) under `key`. */
 static void pending_add(Pending *pending, uint64_t key, size_t entry) {
   if (pending->len == pending->cap) {
     pending->cap = pending->cap == 0 ? 64 : pending->cap * 2;
@@ -51,158 +33,119 @@ static void pending_add(Pending *pending, uint64_t key, size_t entry) {
   ms_name_heads_put(&pending->heads, key, (uint32_t)entry);
 }
 
-static void report(const Context *context, MsPos pos, const char *prefix, MsName name, const char *suffix) {
-  ms_check_reportf(context->program, context->module, pos, MS_CHECK_TYPE, "%s%N%s", prefix, name, suffix);
+static void report(const Context *ctx, MsPos pos, const char *prefix, MsName name, const char *suffix) {
+  ms_check_reportf(ctx->program, ctx->module, pos, MS_CHECK_TYPE, "%s%N%s", prefix, name, suffix);
 }
 
 void ms_methods_free(MsMethodList *methods) {
-  for (size_t index = 0; index < methods->len; index++) {
-    ms_ty_list_free(&methods->ptr[index].variables);
-  }
+  for (size_t i = 0; i < methods->len; i++) ms_ty_list_free(&methods->ptr[i].variables);
   ms_method_list_free(methods);
 }
 
 /* ---- receivers ---- */
 
-/* Whether the module writes a type, enum or interface declaration named `name`. */
-static bool declared_here(const MsCheckProgram *program, uint32_t module, const MsDecl *impl, MsName name) {
-  (void)impl;
+static bool declared_here(const MsCheckProgram *program, uint32_t module, MsName name) {
   const MsModule *tree = program->modules.ptr[module].tree;
-  for (uint32_t index = 0; index < tree->ndecls; index++) {
-    const MsDecl *decl = tree->decls[index];
-    const bool named = (decl->kind == MS_D_TYPE && decl->u.type.name == name) ||
-                       (decl->kind == MS_D_ENUM && decl->u.enumeration.name == name) ||
-                       (decl->kind == MS_D_INTERFACE && decl->u.iface.name == name);
-    if (named) {
-      return true;
-    }
+  for (uint32_t i = 0; i < tree->ndecls; i++) {
+    const MsDecl *d = tree->decls[i];
+    if ((d->kind == MS_D_TYPE && d->u.type.name == name) || (d->kind == MS_D_ENUM && d->u.enumeration.name == name) ||
+        (d->kind == MS_D_INTERFACE && d->u.iface.name == name)) return true;
   }
   return false;
 }
 
-/* Whether an earlier method block of this module already reported a receiver named `name` (true), else records it. */
 static bool receiver_reported(const MsCheckProgram *program, uint32_t module, const MsDecl *impl, MsName name) {
   const MsModule *tree = program->modules.ptr[module].tree;
-  for (uint32_t index = 0; index < tree->ndecls && tree->decls[index] != impl; index++) {
-    const MsDecl *earlier = tree->decls[index];
-    if (earlier->kind == MS_D_IMPL && earlier->u.impl.receiver->name == name) {
-      return true;
-    }
+  for (uint32_t i = 0; i < tree->ndecls && tree->decls[i] != impl; i++) {
+    if (tree->decls[i]->kind == MS_D_IMPL && tree->decls[i]->u.impl.receiver->name == name) return true;
   }
   return false;
 }
 
-/* The symbol that declares the type named by the receiver of `decl`, or 0 with the reason reported. The
- * standard modules may also name built-in types, which have no symbol: `*primitive` is then set. */
-static MsSymbolId receiver_symbol(Context *context, const MsDecl *decl, bool *primitive) {
-  const MsCheckProgram *program = context->program;
+static MsSymbolId receiver_symbol(Context *ctx, const MsDecl *decl, bool *primitive) {
+  const MsCheckProgram *program = ctx->program;
   const MsTypeRef *receiver = decl->u.impl.receiver;
-  const bool standard = !ms_check_is_user_module(program, context->module);
-  const MsSymbolId *own = ms_scope_get(&program->modules.ptr[context->module].scope, receiver->name);
-  const MsSymbolId *imported = ms_scope_get(&program->modules.ptr[context->module].imports, receiver->name);
+  const bool standard = !ms_check_is_user_module(program, ctx->module);
+  const MsSymbolId *own = ms_scope_get(&program->modules.ptr[ctx->module].scope, receiver->name);
+  const MsSymbolId *imported = ms_scope_get(&program->modules.ptr[ctx->module].imports, receiver->name);
   MsSymbolId id = own != NULL ? *own : 0;
   *primitive = false;
   if (id == 0 && standard) {
     id = imported != NULL ? *imported : 0;
     if (id == 0 && ms_builtin_primitive(ms_names_span(program->names, receiver->name)) != MS_BUILTIN_NONE) {
       *primitive = true;
-      return 1; /* a stand-in: the caller reads `primitive` */
+      return 1;
     }
   }
-  if (id == 0 && declared_here(program, context->module, decl, receiver->name)) {
-    /* The module declares a type of that name, but it reuses a prelude name and is not entered: the methods of one
-     * receiver form merge into a block, and the block is reported once. */
-    if (!receiver_reported(program, context->module, decl, receiver->name)) {
-      ms_check_reportf(context->program, context->module, decl->pos, MS_CHECK_TYPE,
+  if (id == 0 && declared_here(program, ctx->module, receiver->name)) {
+    if (!receiver_reported(program, ctx->module, decl, receiver->name)) {
+      ms_check_reportf(ctx->program, ctx->module, decl->pos, MS_CHECK_TYPE,
                        "implementation receiver must be nominal source data; declare methods on a type or enum you declare, such as 'fn Point.show() String { ... }', not on built-in or function types");
     }
     return 0;
   }
   if (id == 0 || program->symbols.ptr[id].kind != MS_SYMBOL_TYPE) {
-    report(context, decl->pos, "inherent methods belong in the module that declares ", receiver->name,
+    report(ctx, decl->pos, "inherent methods belong in the module that declares ", receiver->name,
            "; to add operations to another module's type, write a free function or a wrapper type");
     return 0;
   }
   return id;
 }
 
-/* The names `[T, U]` of a symbol's type parameters, for the argument-count message. */
-static void append_parameter_names(const Context *context, const MsSymbol *symbol, MsStrBuild *text) {
-  const MsTypeParams params = ms_check_decl_type_params(symbol->decl);
-  for (uint32_t index = 0; index < params.len; index++) {
-    ms_strbuild_append_text(text, index == 0 ? "[" : ", ");
-    ms_strbuild_append(text, ms_names_span(context->program->names, params.ptr[index]->name));
+static void append_parameter_names(const Context *ctx, const MsSymbol *sym, MsStrBuild *text) {
+  const MsTypeParams params = ms_check_decl_type_params(sym->decl);
+  for (uint32_t i = 0; i < params.len; i++) {
+    ms_strbuild_append_text(text, i == 0 ? "[" : ", ");
+    ms_strbuild_append(text, ms_names_span(ctx->program->names, params.ptr[i]->name));
   }
   ms_strbuild_append_text(text, params.len > 0 ? "]" : "");
 }
 
-/* Whether `name` is written inside `ref`, as a type or a type argument, in any nested position. */
 static bool writes_name(const MsTypeRef *ref, MsName name) {
-  if (ref == NULL) {
-    return false;
-  }
-  if (ref->name == name && ref->args.len == 0 && ref->params.len == 0) {
-    return true;
-  }
-  for (uint32_t index = 0; index < ref->args.len; index++) {
-    if (writes_name(ref->args.ptr[index], name)) {
-      return true;
-    }
-  }
-  for (uint32_t index = 0; index < ref->params.len; index++) {
-    if (writes_name(ref->params.ptr[index]->ty, name)) {
-      return true;
-    }
-  }
+  if (ref == NULL) return false;
+  if (ref->name == name && ref->args.len == 0 && ref->params.len == 0) return true;
+  for (uint32_t i = 0; i < ref->args.len; i++) if (writes_name(ref->args.ptr[i], name)) return true;
+  for (uint32_t i = 0; i < ref->params.len; i++) if (writes_name(ref->params.ptr[i]->ty, name)) return true;
   return writes_name(ref->result, name);
 }
 
-/* Gives the receiver form a fresh variable per type parameter of `symbol`, bounded as the declaration bounds it
- * (and as the form writes), and enters their names. */
-static void enter_form_variables(Context *context, const MsSymbol *symbol, const MsDecl *decl) {
-  MsCheckProgram *program = context->program;
-  const MsTypeParams params = ms_check_decl_type_params(symbol->decl);
-  for (uint32_t index = 0; index < params.len; index++) {
-    const MsName id = ms_check_unique_id(program, "var");
-    const MsTy variable = ms_ty_variable_new(&program->types, params.ptr[index]->name, id);
-    ms_ty_list_push(&context->fresh, variable);
-    /* The name is in scope only where the receiver writes it as a bare argument: `fn Box[Int].get() T` does not. */
-    const MsTypeRef *written = index < decl->u.impl.receiver->args.len ? decl->u.impl.receiver->args.ptr[index] : NULL;
-    const bool nested = written != NULL && written->args.len + written->params.len != 0 && writes_name(written, params.ptr[index]->name);
-    if (written != NULL && ((written->name == params.ptr[index]->name && written->args.len == 0) || nested)) {
-      ms_name_list_push(&context->resolver.names, params.ptr[index]->name);
-      ms_ty_list_push(&context->resolver.types, variable);
+static void enter_form_variables(Context *ctx, const MsSymbol *sym, const MsDecl *decl) {
+  MsCheckProgram *program = ctx->program;
+  const MsTypeParams params = ms_check_decl_type_params(sym->decl);
+  for (uint32_t i = 0; i < params.len; i++) {
+    const MsTy variable = ms_ty_variable_new(&program->types, params.ptr[i]->name, ms_check_unique_id(program, "var"));
+    ms_ty_list_push(&ctx->fresh, variable);
+    const MsTypeRef *written = i < decl->u.impl.receiver->args.len ? decl->u.impl.receiver->args.ptr[i] : NULL;
+    const bool nested = written != NULL && written->args.len + written->params.len != 0 && writes_name(written, params.ptr[i]->name);
+    if (written != NULL && ((written->name == params.ptr[i]->name && written->args.len == 0) || nested)) {
+      ms_name_list_push(&ctx->resolver.names, params.ptr[i]->name);
+      ms_ty_list_push(&ctx->resolver.types, variable);
     }
   }
-  /* A bound names the type's other parameters: where the form writes a type there, the bound names that type. */
   MsTyList shown = {0};
-  const bool report = context->resolver.report;
-  context->resolver.report = false;
-  for (uint32_t index = 0; index < params.len; index++) {
-    const MsTypeRef *written = index < decl->u.impl.receiver->args.len ? decl->u.impl.receiver->args.ptr[index] : NULL;
-    const bool bare = written != NULL && written->name == params.ptr[index]->name && written->args.len == 0;
-    const bool named = written != NULL && !bare && !writes_name(written, params.ptr[index]->name);
-    ms_ty_list_push(&shown, named ? resolver_type(&context->resolver, written) : context->fresh.ptr[index]);
-    if (shown.ptr[index] == MS_TY_NONE) {
-      shown.ptr[index] = context->fresh.ptr[index];
-    }
+  const bool report_mode = ctx->resolver.report;
+  ctx->resolver.report = false;
+  for (uint32_t i = 0; i < params.len; i++) {
+    const MsTypeRef *written = i < decl->u.impl.receiver->args.len ? decl->u.impl.receiver->args.ptr[i] : NULL;
+    const bool bare = written != NULL && written->name == params.ptr[i]->name && written->args.len == 0;
+    const bool named = written != NULL && !bare && !writes_name(written, params.ptr[i]->name);
+    ms_ty_list_push(&shown, named ? resolver_type(&ctx->resolver, written) : ctx->fresh.ptr[i]);
+    if (shown.ptr[i] == MS_TY_NONE) shown.ptr[i] = ctx->fresh.ptr[i];
   }
-  context->resolver.report = report;
-  for (uint32_t index = 0; index < params.len; index++) {
-    MsTyVariable *record = ms_ty_variable(&program->types, context->fresh.ptr[index]);
-    const MsTyVariable *declared =
-        ms_ty_variable(&program->types, program->symbol_vars.ptr[symbol->var_at + index]);
+  ctx->resolver.report = report_mode;
+  for (uint32_t i = 0; i < params.len; i++) {
+    MsTyVariable *rec = ms_ty_variable(&program->types, ctx->fresh.ptr[i]);
+    const MsTyVariable *declared = ms_ty_variable(&program->types, program->symbol_vars.ptr[sym->var_at + i]);
     for (size_t at = 0; at < declared->bounds.len; at++) {
-      ms_ty_list_push(&record->bounds,
-                      ms_ty_subst(&program->types, declared->bounds.ptr[at],
-                                  program->symbol_vars.ptr + symbol->var_at, shown.ptr, params.len));
+      ms_ty_list_push(&rec->bounds, ms_ty_subst(&program->types, declared->bounds.ptr[at],
+                                              program->symbol_vars.ptr + sym->var_at, shown.ptr, params.len));
     }
-    for (uint32_t written = 0; written < decl->u.impl.bounds.len; written++) {
-      const MsTypeParam *param = decl->u.impl.bounds.ptr[written];
-      for (uint32_t bound = 0; param->name == params.ptr[index]->name && bound < param->bounds.len; bound++) {
-        context->resolver.allow_type_set = true;
-        ms_ty_list_push(&record->bounds, resolver_type(&context->resolver, param->bounds.ptr[bound]));
-        context->resolver.allow_type_set = false;
+    for (uint32_t w = 0; w < decl->u.impl.bounds.len; w++) {
+      const MsTypeParam *param = decl->u.impl.bounds.ptr[w];
+      for (uint32_t b = 0; param->name == params.ptr[i]->name && b < param->bounds.len; b++) {
+        ctx->resolver.allow_type_set = true;
+        ms_ty_list_push(&rec->bounds, resolver_type(&ctx->resolver, param->bounds.ptr[b]));
+        ctx->resolver.allow_type_set = false;
       }
     }
   }
@@ -211,31 +154,16 @@ static void enter_form_variables(Context *context, const MsSymbol *symbol, const
 
 /* ---- one method ---- */
 
-/* How two receiver forms of one type compare: they could never match the same application, they could, or they
- * are the same form written twice (bare type parameters at the same positions, the same arguments elsewhere, the
- * same written bounds). Only forms under the same bounds can overlap. */
 typedef enum FormRelation { FORM_DISJOINT, FORM_OVERLAP, FORM_SAME } FormRelation;
 
-static bool is_variable(const MsTyTable *types, MsTy ty) {
-  return ms_ty_kind(types, ty) == MS_TY_VARIABLE;
-}
-
-static bool same_bounds(MsCheckProgram *program, MsTy mine, MsTy theirs, const MsTy *from, const MsTy *to,
-                        size_t count) {
-  const MsTyVariable *a = ms_ty_variable(&program->types, mine);
-  const MsTyVariable *b = ms_ty_variable(&program->types, theirs);
-  if (a->bounds.len != b->bounds.len) {
-    return false;
-  }
-  for (size_t index = 0; index < a->bounds.len; index++) {
-    const MsTy bound = ms_ty_subst(&program->types, a->bounds.ptr[index], from, to, count);
+static bool same_bounds(MsCheckProgram *program, MsTy mine, MsTy theirs, const MsTy *from, const MsTy *to, size_t count) {
+  const MsTyVariable *a = ms_ty_variable(&program->types, mine), *b = ms_ty_variable(&program->types, theirs);
+  if (a->bounds.len != b->bounds.len) return false;
+  for (size_t i = 0; i < a->bounds.len; i++) {
+    const MsTy bound = ms_ty_subst(&program->types, a->bounds.ptr[i], from, to, count);
     bool found = false;
-    for (size_t at = 0; at < b->bounds.len && !found; at++) {
-      found = b->bounds.ptr[at] == bound;
-    }
-    if (!found) {
-      return false;
-    }
+    for (size_t at = 0; at < b->bounds.len && !found; at++) found = b->bounds.ptr[at] == bound;
+    if (!found) return false;
   }
   return true;
 }
@@ -247,305 +175,229 @@ static FormRelation relate_forms(MsCheckProgram *program, MsTy mine, const MsMet
     return FORM_DISJOINT;
   }
   bool same = true;
-  MsTyList from = {0};
-  MsTyList to = {0};
-  for (size_t index = 0; index < ms_ty_arg_count(types, mine); index++) {
-    const MsTy a = ms_ty_args(types, mine)[index];
-    const MsTy b = ms_ty_args(types, theirs)[index];
-    if (is_variable(types, a) && is_variable(types, b)) {
-      ms_ty_list_push(&from, a);
-      ms_ty_list_push(&to, b);
+  MsTyList from = {0}, to = {0};
+  for (size_t i = 0; i < ms_ty_arg_count(types, mine); i++) {
+    const MsTy a = ms_ty_args(types, mine)[i], b = ms_ty_args(types, theirs)[i];
+    if (ms_ty_kind(types, a) == MS_TY_VARIABLE && ms_ty_kind(types, b) == MS_TY_VARIABLE) {
+      ms_ty_list_push(&from, a); ms_ty_list_push(&to, b);
     } else if (a != b) {
       same = false;
-      if (!ms_ty_has_variable(types, a) && !ms_ty_has_variable(types, b)) {
-        ms_ty_list_free(&from);
-        ms_ty_list_free(&to);
-        return FORM_DISJOINT;
-      }
+      if (!ms_ty_has_variable(types, a) && !ms_ty_has_variable(types, b)) { ms_ty_list_free(&from); ms_ty_list_free(&to); return FORM_DISJOINT; }
     }
   }
   bool bounds = true;
-  for (size_t index = 0; bounds && index < from.len; index++) {
-    bounds = same_bounds(program, from.ptr[index], to.ptr[index], from.ptr, to.ptr, from.len);
-  }
+  for (size_t i = 0; bounds && i < from.len; i++) bounds = same_bounds(program, from.ptr[i], to.ptr[i], from.ptr, to.ptr, from.len);
   ms_ty_list_free(&from);
   ms_ty_list_free(&to);
-  if (!bounds) {
-    return FORM_DISJOINT;
-  }
-  return same ? FORM_SAME : FORM_OVERLAP;
+  return !bounds ? FORM_DISJOINT : (same ? FORM_SAME : FORM_OVERLAP);
 }
 
-/* The strongest relation of `receiver` to one earlier entry of this module that declares the name. */
 static FormRelation relate_entry(MsCheckProgram *program, MsTy receiver, const MsMethodEntry *entry, FormRelation best) {
-  const FormRelation relation = entry->receiver == receiver ? FORM_SAME : relate_forms(program, receiver, entry);
-  return relation > best ? relation : best;
+  const FormRelation rel = entry->receiver == receiver ? FORM_SAME : relate_forms(program, receiver, entry);
+  return rel > best ? rel : best;
 }
 
-/* The relation of the strongest earlier form of this module that declares `name`: the entries the index covers, then
- * the ones this call registered before. */
-static FormRelation earlier_form(Context *context, MsTy receiver, MsName name) {
-  MsCheckProgram *program = context->program;
+static FormRelation earlier_form(Context *ctx, MsTy receiver, MsName name) {
+  MsCheckProgram *program = ctx->program;
   FormRelation result = FORM_DISJOINT;
   const MsMethodKeyList *named = &program->method_index.by_name;
   for (size_t slot = ms_method_key_lower_bound(named, name); slot < named->len && named->ptr[slot].key == name; slot++) {
     const MsMethodEntry *entry = &program->methods.ptr[named->ptr[slot].entry];
-    if (entry->module == context->module && ms_ty_row(&program->types, entry->receiver)->id == ms_ty_row(&program->types, receiver)->id) {
+    if (entry->module == ctx->module && ms_ty_row(&program->types, entry->receiver)->id == ms_ty_row(&program->types, receiver)->id) {
       result = relate_entry(program, receiver, entry, result);
     }
   }
-  const uint32_t *head = ms_name_heads_get(&context->pending.heads, pending_key(program, name, receiver));
-  for (uint32_t entry = head != NULL ? *head : NO_ENTRY; entry != NO_ENTRY;
-       entry = context->pending.next[entry - context->pending.first]) {
+  const uint32_t *head = ms_name_heads_get(&ctx->pending.heads, pending_key(program, name, receiver));
+  for (uint32_t entry = head != NULL ? *head : NO_ENTRY; entry != NO_ENTRY; entry = ctx->pending.next[entry - ctx->pending.first]) {
     result = relate_entry(program, receiver, &program->methods.ptr[entry], result);
   }
   return result;
 }
 
-/* The method's own type parameters, entered in scope and bounded; a name the receiver form already uses is
- * reported. */
-static void enter_own_variables(Context *context, const MsMethod *method, MsTyList *own) {
-  MsCheckProgram *program = context->program;
-  for (uint32_t index = 0; index < method->func.type_params.len; index++) {
-    const MsTypeParam *param = method->func.type_params.ptr[index];
-    for (size_t at = 0; at < context->resolver.names.len; at++) {
-      if (context->resolver.names.ptr[at] == param->name) {
-        report(context, param->pos, "type parameter ", param->name,
-               " shadows a type parameter of the receiver type; choose a different name");
+static void enter_own_variables(Context *ctx, const MsMethod *method, MsTyList *own) {
+  MsCheckProgram *program = ctx->program;
+  for (uint32_t i = 0; i < method->func.type_params.len; i++) {
+    const MsTypeParam *p = method->func.type_params.ptr[i];
+    for (size_t at = 0; at < ctx->resolver.names.len; at++) {
+      if (ctx->resolver.names.ptr[at] == p->name) {
+        report(ctx, p->pos, "type parameter ", p->name, " shadows a type parameter of the receiver type; choose a different name");
         break;
       }
     }
-    if (ms_check_is_user_module(program, context->module) && ms_check_intrinsic_type_param(program, param->name)) {
-      ms_check_report_type_param(program, context->module, param);
+    if (ms_check_is_user_module(program, ctx->module) && ms_check_intrinsic_type_param(program, p->name)) {
+      ms_check_report_type_param(program, ctx->module, p);
     }
-    const MsTy variable = ms_ty_variable_new(&program->types, param->name, ms_check_unique_id(program, "var"));
+    const MsTy variable = ms_ty_variable_new(&program->types, p->name, ms_check_unique_id(program, "var"));
     ms_ty_list_push(own, variable);
-    ms_name_list_push(&context->resolver.names, param->name);
-    ms_ty_list_push(&context->resolver.types, variable);
+    ms_name_list_push(&ctx->resolver.names, p->name);
+    ms_ty_list_push(&ctx->resolver.types, variable);
   }
-  for (uint32_t index = 0; index < method->func.type_params.len; index++) {
-    const MsTypeParam *param = method->func.type_params.ptr[index];
-    MsTyVariable *record = ms_ty_variable(&program->types, own->ptr[index]);
-    for (uint32_t bound = 0; bound < param->bounds.len; bound++) {
-      context->resolver.allow_type_set = true;
-      ms_ty_list_push(&record->bounds, resolver_type(&context->resolver, param->bounds.ptr[bound]));
-      context->resolver.allow_type_set = false;
+  for (uint32_t i = 0; i < method->func.type_params.len; i++) {
+    const MsTypeParam *p = method->func.type_params.ptr[i];
+    MsTyVariable *rec = ms_ty_variable(&program->types, own->ptr[i]);
+    for (uint32_t b = 0; b < p->bounds.len; b++) {
+      ctx->resolver.allow_type_set = true;
+      ms_ty_list_push(&rec->bounds, resolver_type(&ctx->resolver, p->bounds.ptr[b]));
+      ctx->resolver.allow_type_set = false;
     }
-    if (param->def != NULL) {
-      record->default_ty = resolver_type(&context->resolver, param->def);
-    }
+    if (p->def != NULL) rec->default_ty = resolver_type(&ctx->resolver, p->def);
   }
 }
 
-/* The checker and the lowerer bind a call's variables in 16-slot arrays: a method past them lost the extra variables
- * and failed in lowering. */
 enum { MAX_METHOD_VARIABLES = 16 };
 
-static void add_methods(Context *context, const MsDecl *decl, MsTy receiver) {
-  MsCheckProgram *program = context->program;
-  Resolver *resolver = &context->resolver;
+static void add_methods(Context *ctx, const MsDecl *decl, MsTy receiver) {
+  MsCheckProgram *program = ctx->program;
+  Resolver *resolver = &ctx->resolver;
   const size_t form_mark = resolver->names.len;
   resolver->self = receiver;
-  for (uint32_t index = 0; index < decl->u.impl.methods.len; index++) {
-    const MsMethod *method = decl->u.impl.methods.ptr[index];
+  for (uint32_t i = 0; i < decl->u.impl.methods.len; i++) {
+    const MsMethod *method = decl->u.impl.methods.ptr[i];
     MsTyList own = {0};
-    enter_own_variables(context, method, &own);
-    const MsTy signature = resolver_function(resolver, method->func.params, method->func.result);
-    const FormRelation relation = earlier_form(context, receiver, method->func.name);
-    if (relation == FORM_SAME) {
-      report(context, method->pos, "duplicate operation ", method->func.name, "; rename or remove one of them");
-    } else if (relation == FORM_OVERLAP) {
-      ms_check_reportf(program, context->module, method->pos, MS_CHECK_TYPE,
+    enter_own_variables(ctx, method, &own);
+    const MsTy sig = resolver_function(resolver, method->func.params, method->func.result);
+    const FormRelation relation = earlier_form(ctx, receiver, method->func.name);
+    if (relation == FORM_SAME) report(ctx, method->pos, "duplicate operation ", method->func.name, "; rename or remove one of them");
+    else if (relation == FORM_OVERLAP) {
+      ms_check_reportf(program, ctx->module, method->pos, MS_CHECK_TYPE,
                        "duplicate or overlapping implementation of %N on %N: another receiver form of the same type could match the same application",
                        method->func.name, ms_ty_row(&program->types, receiver)->name);
     }
-    if (context->open.len + own.len > MAX_METHOD_VARIABLES && context->resolver.report) {
-      ms_check_reportf(program, context->module, method->pos, MS_CHECK_TYPE,
+    if (ctx->open.len + own.len > MAX_METHOD_VARIABLES && ctx->resolver.report) {
+      ms_check_reportf(program, ctx->module, method->pos, MS_CHECK_TYPE,
                        "a method takes at most 16 type parameters, its receiver's included; group related ones into a record type");
     }
-    MsMethodEntry entry = {.name = method->func.name, .receiver = receiver, .ty = signature,
-                           .module = context->module, .source = method};
-    ms_ty_list_reserve(&entry.variables, context->open.len + own.len);
-    for (size_t at = 0; at < context->open.len; at++) {
-      ms_ty_list_push(&entry.variables, context->open.ptr[at]);
-    }
-    entry.shared = (uint32_t)context->open.len;
-    for (size_t at = 0; at < own.len; at++) {
-      ms_ty_list_push(&entry.variables, own.ptr[at]);
-    }
+    MsMethodEntry entry = {.name = method->func.name, .receiver = receiver, .ty = sig, .module = ctx->module, .source = method,
+                           .shared = (uint32_t)ctx->open.len};
+    ms_ty_list_reserve(&entry.variables, ctx->open.len + own.len);
+    for (size_t at = 0; at < ctx->open.len; at++) ms_ty_list_push(&entry.variables, ctx->open.ptr[at]);
+    for (size_t at = 0; at < own.len; at++) ms_ty_list_push(&entry.variables, own.ptr[at]);
     ms_method_list_push(&program->methods, entry);
-    pending_add(&context->pending, pending_key(program, method->func.name, receiver), program->methods.len - 1);
+    pending_add(&ctx->pending, pending_key(program, method->func.name, receiver), program->methods.len - 1);
     ms_ty_list_free(&own);
     ms_name_list_truncate(&resolver->names, form_mark);
     ms_ty_list_truncate(&resolver->types, form_mark);
   }
 }
 
-/* The variable a type-set method's receiver is: `fn Ordered.min(...)` over `type Ordered = Int | Float | ...` reads
- * as `fn[Self: Ordered] Self.min(...)`, so one body serves every member and lowering binds `Self` per call. It is
- * bounded by the set and by each standard interface all the members implement. */
-static MsTy set_receiver(Context *context, MsTy set, const MsTyList *members) {
-  MsCheckProgram *program = context->program;
+static MsTy set_receiver(Context *ctx, MsTy set, const MsTyList *members) {
+  MsCheckProgram *program = ctx->program;
   const MsTy self = ms_ty_variable_new(&program->types, ms_names_intern(program->names, ms_span_of_text("Self")),
                                        ms_check_unique_id(program, "var"));
-  ms_ty_list_push(&context->fresh, self);
-  ms_ty_list_push(&context->open, self);
-  MsTyVariable *record = ms_ty_variable(&program->types, self);
-  ms_ty_list_push(&record->bounds, set);
-  static const char *const contracts[] = {"Comparable", "Equal", "Hashable", "Clonable", "Data"};
-  for (size_t index = 0; index < MS_COUNT_OF(contracts); index++) {
-    const MsSymbolId symbol =
-        resolver_prelude_symbol(program, ms_names_intern(program->names, ms_span_of_text(contracts[index])));
-    bool all = symbol != 0 && program->symbols.ptr[symbol].ty != MS_TY_NONE;
-    for (size_t at = 0; all && at < members->len; at++) {
-      all = ms_check_implements(program, members->ptr[at], program->symbols.ptr[symbol].ty);
-    }
-    if (all) {
-      ms_ty_list_push(&record->bounds, program->symbols.ptr[symbol].ty);
-    }
+  ms_ty_list_push(&ctx->fresh, self);
+  ms_ty_list_push(&ctx->open, self);
+  MsTyVariable *rec = ms_ty_variable(&program->types, self);
+  ms_ty_list_push(&rec->bounds, set);
+  static const char *const CONTRACTS[] = {"Comparable", "Equal", "Hashable", "Clonable", "Data"};
+  for (size_t i = 0; i < MS_COUNT_OF(CONTRACTS); i++) {
+    const MsSymbolId sym = resolver_prelude_symbol(program, ms_names_intern(program->names, ms_span_of_text(CONTRACTS[i])));
+    bool all = sym != 0 && program->symbols.ptr[sym].ty != MS_TY_NONE;
+    for (size_t at = 0; all && at < members->len; at++) all = ms_check_implements(program, members->ptr[at], program->symbols.ptr[sym].ty);
+    if (all) ms_ty_list_push(&rec->bounds, program->symbols.ptr[sym].ty);
   }
   return self;
 }
 
-/* `fn Ordered.min(...)` over a type set: the method exists on every member. */
-static bool add_set_block(Context *context, const MsDecl *decl) {
-  MsCheckProgram *program = context->program;
-  const MsSymbolId *own = ms_scope_get(&program->modules.ptr[context->module].scope, decl->u.impl.receiver->name);
-  if (own == NULL || program->symbols.ptr[*own].kind != MS_SYMBOL_ALIAS || decl->u.impl.receiver->args.len != 0) {
-    return false;
-  }
+static bool add_set_block(Context *ctx, const MsDecl *decl) {
+  MsCheckProgram *program = ctx->program;
+  const MsSymbolId *own = ms_scope_get(&program->modules.ptr[ctx->module].scope, decl->u.impl.receiver->name);
+  if (own == NULL || program->symbols.ptr[*own].kind != MS_SYMBOL_ALIAS || decl->u.impl.receiver->args.len != 0) return false;
   const MsDecl *alias = program->symbols.ptr[*own].decl;
-  if (alias->u.alias.type_params.len != 0 || alias->u.alias.targets.len < 2) {
-    return false;
-  }
-  ms_name_list_truncate(&context->resolver.names, 0);
-  ms_ty_list_truncate(&context->resolver.types, 0);
-  ms_ty_list_truncate(&context->fresh, 0);
-  ms_ty_list_truncate(&context->open, 0);
+  if (alias->u.alias.type_params.len != 0 || alias->u.alias.targets.len < 2) return false;
+  ms_name_list_truncate(&ctx->resolver.names, 0);
+  ms_ty_list_truncate(&ctx->resolver.types, 0);
+  ms_ty_list_truncate(&ctx->fresh, 0);
+  ms_ty_list_truncate(&ctx->open, 0);
   MsTyList members = {0};
-  for (uint32_t index = 0; index < alias->u.alias.targets.len; index++) {
-    context->resolver.allow_type_set = true;
-    const MsTy member = resolver_type(&context->resolver, alias->u.alias.targets.ptr[index]);
-    context->resolver.allow_type_set = false;
-    if (member != MS_TY_NONE) {
-      ms_ty_list_push(&members, member);
-    }
+  for (uint32_t i = 0; i < alias->u.alias.targets.len; i++) {
+    ctx->resolver.allow_type_set = true;
+    const MsTy member = resolver_type(&ctx->resolver, alias->u.alias.targets.ptr[i]);
+    ctx->resolver.allow_type_set = false;
+    if (member != MS_TY_NONE) ms_ty_list_push(&members, member);
   }
-  context->resolver.allow_type_set = true;
-  const MsTy set = resolver_type(&context->resolver, decl->u.impl.receiver);
-  context->resolver.allow_type_set = false;
+  ctx->resolver.allow_type_set = true;
+  const MsTy set = resolver_type(&ctx->resolver, decl->u.impl.receiver);
+  ctx->resolver.allow_type_set = false;
   if (set != MS_TY_NONE && ms_ty_is(&program->types, set, MS_BUILTIN_TypeSet) && members.len != 0) {
-    add_methods(context, decl, set_receiver(context, set, &members));
+    add_methods(ctx, decl, set_receiver(ctx, set, &members));
   }
   ms_ty_list_free(&members);
   return true;
 }
 
-static void add_block(Context *context, const MsDecl *decl) {
-  MsCheckProgram *program = context->program;
-  Resolver *resolver = &context->resolver;
-  if (add_set_block(context, decl)) {
-    return;
-  }
+static void add_block(Context *ctx, const MsDecl *decl) {
+  MsCheckProgram *program = ctx->program;
+  Resolver *resolver = &ctx->resolver;
+  if (add_set_block(ctx, decl)) return;
   bool primitive = false;
-  const MsSymbolId id = receiver_symbol(context, decl, &primitive);
-  if (id == 0) {
-    return;
-  }
+  const MsSymbolId id = receiver_symbol(ctx, decl, &primitive);
+  if (id == 0) return;
   ms_name_list_truncate(&resolver->names, 0);
   ms_ty_list_truncate(&resolver->types, 0);
-  ms_ty_list_truncate(&context->fresh, 0);
-  ms_ty_list_truncate(&context->open, 0);
+  ms_ty_list_truncate(&ctx->fresh, 0);
+  ms_ty_list_truncate(&ctx->open, 0);
   MsTy receiver = MS_TY_NONE;
-  size_t receiver_start = 0;
-  size_t receiver_end = 0;
+  size_t receiver_start = 0, receiver_end = 0;
   if (primitive) {
     receiver = resolver_type(resolver, decl->u.impl.receiver);
   } else {
-    const MsSymbol *symbol = &program->symbols.ptr[id];
-    if (symbol->def != 0 && ms_defs_get(&program->defs, symbol->def)->kind == MS_TY_CONTRACT) {
-      ms_check_reportf(program, context->module, decl->pos, MS_CHECK_TYPE,
-                       "%N is an interface; a method belongs to a type, and a type whose methods match the interface satisfies it",
-                       symbol->name);
+    const MsSymbol *sym = &program->symbols.ptr[id];
+    if (sym->def != 0 && ms_defs_get(&program->defs, sym->def)->kind == MS_TY_CONTRACT) {
+      ms_check_reportf(program, ctx->module, decl->pos, MS_CHECK_TYPE,
+                       "%N is an interface; a method belongs to a type, and a type whose methods match the interface satisfies it", sym->name);
       return;
     }
-    if (decl->u.impl.receiver->args.len != symbol->var_count) {
+    if (decl->u.impl.receiver->args.len != sym->var_count) {
       MsStrBuild text = ms_strbuild_new();
-      ms_check_appendf(program, &text, "a method of %N names one receiver argument per type parameter, as in 'fn %N",
-                       symbol->name, symbol->name);
-      append_parameter_names(context, symbol, &text);
+      ms_check_appendf(program, &text, "a method of %N names one receiver argument per type parameter, as in 'fn %N", sym->name, sym->name);
+      append_parameter_names(ctx, sym, &text);
       ms_strbuild_append_text(&text, ".name()'");
-      ms_check_report(program, context->module, decl->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+      ms_check_report(program, ctx->module, decl->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
       return;
     }
-    enter_form_variables(context, symbol, decl);
+    enter_form_variables(ctx, sym, decl);
     receiver_start = program->diagnostics.len;
     receiver = resolver_type(resolver, decl->u.impl.receiver);
     receiver_end = program->diagnostics.len;
-    for (size_t at = 0; at < context->fresh.len; at++) {
-      if (ms_ty_mentions(&program->types, receiver, context->fresh.ptr[at])) {
-        ms_ty_list_push(&context->open, context->fresh.ptr[at]);
-      }
+    for (size_t at = 0; at < ctx->fresh.len; at++) {
+      if (ms_ty_mentions(&program->types, receiver, ctx->fresh.ptr[at])) ms_ty_list_push(&ctx->open, ctx->fresh.ptr[at]);
     }
   }
-  if (receiver == MS_TY_NONE) {
-    return;
-  }
-  add_methods(context, decl, receiver);
-  /* The oracle reports the receiver's own diagnostics after those of the signatures. */
+  if (receiver == MS_TY_NONE) return;
+  add_methods(ctx, decl, receiver);
   const size_t end = program->diagnostics.len;
   if (receiver_end > receiver_start && end > receiver_end) {
     MsCheckDiagList *list = &program->diagnostics;
     const size_t count = receiver_end - receiver_start;
     MsCheckDiag *held = MS_ARENA_NEW_ARRAY(&program->arena, MsCheckDiag, count);
-    memcpy(held, list->ptr + receiver_start, count * sizeof *held);
-    memmove(list->ptr + receiver_start, list->ptr + receiver_end, (end - receiver_end) * sizeof *held);
-    memcpy(list->ptr + (end - count), held, count * sizeof *held);
+    __builtin_memcpy(held, list->ptr + receiver_start, count * sizeof *held);
+    __builtin_memmove(list->ptr + receiver_start, list->ptr + receiver_end, (end - receiver_end) * sizeof *held);
+    __builtin_memcpy(list->ptr + (end - count), held, count * sizeof *held);
   }
 }
 
 static int64_t compare_keys(uint8_t *env, const uint8_t *left, const uint8_t *right) {
   (void)env;
-  const MsMethodKey *a = (const MsMethodKey *)(const void *)left;
-  const MsMethodKey *b = (const MsMethodKey *)(const void *)right;
-  if (a->key != b->key) {
-    return a->key < b->key ? -1 : 1;
-  }
-  return a->entry < b->entry ? -1 : a->entry > b->entry;
+  const MsMethodKey *a = (const MsMethodKey *)(const void *)left, *b = (const MsMethodKey *)(const void *)right;
+  return a->key != b->key ? (a->key < b->key ? -1 : 1) : (a->entry < b->entry ? -1 : a->entry > b->entry);
 }
 
-/* Adds the entries from `from` on to the sorted `list`: sorts the new keys and merges them in. */
 static void extend_index(MsMethodKeyList *list, const MsMethodList *methods, size_t from, bool by_name) {
-  MsMethodKeyList added = {0};
-  for (size_t index = from; index < methods->len; index++) {
-    const MsMethodEntry *entry = &methods->ptr[index];
-    const uint64_t key = by_name ? entry->name : (uint64_t)entry->module << 32 | entry->source->id;
-    ms_method_key_list_push(&added, (MsMethodKey){.key = key, .entry = (uint32_t)index});
+  MsMethodKeyList added = {0}, merged = {0};
+  for (size_t i = from; i < methods->len; i++) {
+    const MsMethodEntry *e = &methods->ptr[i];
+    ms_method_key_list_push(&added, (MsMethodKey){.key = by_name ? e->name : (uint64_t)e->module << 32 | e->source->id, .entry = (uint32_t)i});
   }
-  if (added.len > 1) {
-    ms_sort((uint8_t *)added.ptr, added.len, sizeof *added.ptr, compare_keys, NULL);
-  }
-  MsMethodKeyList merged = {0};
+  if (added.len > 1) ms_sort((uint8_t *)added.ptr, added.len, sizeof *added.ptr, compare_keys, NULL);
   ms_method_key_list_reserve(&merged, list->len + added.len);
-  size_t left = 0;
-  size_t right = 0;
-  while (left < list->len || right < added.len) {
-    const bool take_left = right == added.len || (left < list->len && compare_keys(NULL, (const uint8_t *)&list->ptr[left], (const uint8_t *)&added.ptr[right]) <= 0);
-    ms_method_key_list_push(&merged, take_left ? list->ptr[left++] : added.ptr[right++]);
+  size_t l = 0, r = 0;
+  while (l < list->len || r < added.len) {
+    const bool take_l = r == added.len || (l < list->len && compare_keys(NULL, (const uint8_t *)&list->ptr[l], (const uint8_t *)&added.ptr[r]) <= 0);
+    ms_method_key_list_push(&merged, take_l ? list->ptr[l++] : added.ptr[r++]);
   }
   ms_method_key_list_free(list);
   ms_method_key_list_free(&added);
   *list = merged;
-}
-
-static void index_methods(MsCheckProgram *program) {
-  MsMethodIndex *index = &program->method_index;
-  if (index->indexed == program->methods.len) {
-    return;
-  }
-  extend_index(&index->by_name, &program->methods, index->indexed, true);
-  extend_index(&index->by_decl, &program->methods, index->indexed, false);
-  index->indexed = program->methods.len;
 }
 
 const MsMethodEntry *ms_check_method_at(const MsCheckProgram *program, uint32_t module, uint32_t node) {
@@ -556,170 +408,99 @@ const MsMethodEntry *ms_check_method_at(const MsCheckProgram *program, uint32_t 
 }
 
 void ms_check_methods(MsCheckProgram *program, uint32_t module) {
-  Context context = {.program = program, .module = module, .pending = {.first = program->methods.len}};
-  resolver_init(&context.resolver, program, module);
+  Context ctx = {.program = program, .module = module, .pending = {.first = program->methods.len}};
+  resolver_init(&ctx.resolver, program, module);
   const MsModule *tree = program->modules.ptr[module].tree;
-  for (uint32_t index = 0; index < tree->ndecls; index++) {
-    if (tree->decls[index]->kind == MS_D_IMPL) {
-      add_block(&context, tree->decls[index]);
-    }
+  for (uint32_t i = 0; i < tree->ndecls; i++) if (tree->decls[i]->kind == MS_D_IMPL) add_block(&ctx, tree->decls[i]);
+  ms_ty_list_free(&ctx.fresh);
+  ms_ty_list_free(&ctx.open);
+  resolver_free(&ctx.resolver);
+  ms_name_heads_free(&ctx.pending.heads);
+  ms_free(ctx.pending.next);
+  MsMethodIndex *idx = &program->method_index;
+  if (idx->indexed != program->methods.len) {
+    extend_index(&idx->by_name, &program->methods, idx->indexed, true);
+    extend_index(&idx->by_decl, &program->methods, idx->indexed, false);
+    idx->indexed = program->methods.len;
   }
-  ms_ty_list_free(&context.fresh);
-  ms_ty_list_free(&context.open);
-  resolver_free(&context.resolver);
-  ms_name_heads_free(&context.pending.heads);
-  ms_free(context.pending.next);
-  index_methods(program);
 }
 
 /* ---- lookup ---- */
 
-bool ms_check_unify_ext(const MsTyTable *types, MsTy pattern, MsTy actual, const MsTy *vars, size_t count,
-                        MsTy *bound, bool tolerant) {
-  if (tolerant && (ms_ty_is_invalid(types, actual) || ms_ty_is_invalid(types, pattern))) {
-    return true;
-  }
-  for (size_t index = 0; index < count; index++) {
-    if (vars[index] != pattern) {
-      continue;
-    }
-    if (bound[index] != MS_TY_NONE) {
-      if (bound[index] == actual || (tolerant && ms_ty_is_invalid(types, bound[index]))) {
-        return true;
-      }
-      if (tolerant) {
-        return false;
-      }
-      /* `T?` is `T` or null, and `T??` is `T?`: the optional `Int?` unifies with `T?` as `T = Int` and as `T = Int?`,
-       * so a variable bound one way takes the other. */
-      const MsTy bound_inner = ms_ty_unwrap_nullable(types, bound[index]);
-      if (bound_inner != MS_TY_NONE && bound_inner == actual) {
-        return true;
-      }
-      if (ms_ty_unwrap_nullable(types, actual) == bound[index]) {
-        bound[index] = actual;
-        return true;
-      }
+bool ms_check_unify_ext(const MsTyTable *types, MsTy pattern, MsTy actual, const MsTy *vars, size_t count, MsTy *bound, bool tolerant) {
+  if (tolerant && (ms_ty_is_invalid(types, actual) || ms_ty_is_invalid(types, pattern))) return true;
+  for (size_t i = 0; i < count; i++) {
+    if (vars[i] != pattern) continue;
+    if (bound[i] != MS_TY_NONE) {
+      if (bound[i] == actual || (tolerant && ms_ty_is_invalid(types, bound[i]))) return true;
+      if (tolerant) return false;
+      const MsTy inner = ms_ty_unwrap_nullable(types, bound[i]);
+      if (inner != MS_TY_NONE && inner == actual) return true;
+      if (ms_ty_unwrap_nullable(types, actual) == bound[i]) { bound[i] = actual; return true; }
       return false;
     }
-    bound[index] = actual;
+    bound[i] = actual;
     return true;
   }
-  if (!ms_ty_has_variable(types, pattern)) {
-    return pattern == actual;
-  }
-  /* A pattern that is its own actual (a recursive call) still binds its variables, each to itself. */
-  const MsTyRow *want = ms_ty_row(types, pattern);
-  const MsTyRow *have = ms_ty_row(types, actual);
+  if (!ms_ty_has_variable(types, pattern)) return pattern == actual;
+  const MsTyRow *want = ms_ty_row(types, pattern), *have = ms_ty_row(types, actual);
   if (want->id != have->id || want->kind != have->kind || want->arg_count != have->arg_count ||
-      want->param_count != have->param_count || (!tolerant && want->result_ref != have->result_ref)) {
-    return false;
+      want->param_count != have->param_count || (!tolerant && want->result_ref != have->result_ref)) return false;
+  for (uint32_t i = 0; i < want->arg_count; i++) {
+    if (!ms_check_unify_ext(types, ms_ty_args(types, pattern)[i], ms_ty_args(types, actual)[i], vars, count, bound, tolerant)) return false;
   }
-  for (uint32_t index = 0; index < want->arg_count; index++) {
-    if (!ms_check_unify_ext(types, ms_ty_args(types, pattern)[index], ms_ty_args(types, actual)[index], vars, count,
-                            bound, tolerant)) {
-      return false;
-    }
+  for (uint32_t i = 0; i < want->param_count; i++) {
+    const MsTyParam *l = &ms_ty_params(types, pattern)[i], *r = &ms_ty_params(types, actual)[i];
+    if ((!tolerant && (l->flags & ~MS_PARAM_LIFTED) != (r->flags & ~MS_PARAM_LIFTED)) ||
+        !ms_check_unify_ext(types, l->ty, r->ty, vars, count, bound, tolerant)) return false;
   }
-  for (uint32_t index = 0; index < want->param_count; index++) {
-    const MsTyParam *left = &ms_ty_params(types, pattern)[index];
-    const MsTyParam *right = &ms_ty_params(types, actual)[index];
-    if ((!tolerant && (left->flags & ~MS_PARAM_LIFTED) != (right->flags & ~MS_PARAM_LIFTED)) ||
-        !ms_check_unify_ext(types, left->ty, right->ty, vars, count, bound, tolerant)) {
-      return false;
-    }
-  }
-  if (want->kind != MS_TY_FUNCTION) {
-    return true;
-  }
-  if (want->result == MS_TY_NONE || have->result == MS_TY_NONE) {
-    return tolerant;
-  }
-  return ms_check_unify_ext(types, want->result, have->result, vars, count, bound, tolerant);
+  if (want->kind != MS_TY_FUNCTION) return true;
+  return (want->result == MS_TY_NONE || have->result == MS_TY_NONE) ? tolerant : ms_check_unify_ext(types, want->result, have->result, vars, count, bound, tolerant);
 }
 
-/* Whether each of `variables` holds an argument that meets the variable's bounds. */
-bool ms_check_bounds_satisfied(MsCheckProgram *program, const MsTy *variables, size_t count, const MsTy *bound) {
-  for (size_t index = 0; index < count; index++) {
-    if (bound[index] == MS_TY_NONE) {
-      return false;
-    }
-    const MsTyVariable *record = ms_ty_variable(&program->types, variables[index]);
-    for (size_t at = 0; at < record->bounds.len; at++) {
-      const MsTy wanted = ms_ty_subst(&program->types, record->bounds.ptr[at], variables, bound, count);
-      if (!ms_check_implements(program, bound[index], wanted)) {
-        return false;
-      }
+bool ms_check_bounds_satisfied(MsCheckProgram *program, const MsTy *vars, size_t count, const MsTy *bound) {
+  for (size_t i = 0; i < count; i++) {
+    if (bound[i] == MS_TY_NONE) return false;
+    const MsTyVariable *rec = ms_ty_variable(&program->types, vars[i]);
+    for (size_t at = 0; at < rec->bounds.len; at++) {
+      if (!ms_check_implements(program, bound[i], ms_ty_subst(&program->types, rec->bounds.ptr[at], vars, bound, count))) return false;
     }
   }
   return true;
 }
 
-static void find_in_contract(MsCheckProgram *program, MsTy contract, MsName name, MsTy implementor,
-                             MsMethodMatchList *out) {
-  const MsOperation *operation = ms_check_find_operation(program, contract, name);
-  if (operation == NULL) {
-    return;
-  }
-  for (size_t index = 0; index < out->len; index++) {
-    if (out->ptr[index].operation == operation && out->ptr[index].contract == contract) {
-      return; /* one bound inherited twice does not make the operation ambiguous */
-    }
-  }
-  ms_method_match_list_push(out, (MsMethodMatch){
-      .ty = ms_check_operation_type(program, contract, operation, implementor), .contract = contract,
-      .operation = operation});
+static void find_in_contract(MsCheckProgram *program, MsTy contract, MsName name, MsTy implementor, MsMethodMatchList *out) {
+  const MsOperation *op = ms_check_find_operation(program, contract, name);
+  if (op == NULL) return;
+  for (size_t i = 0; i < out->len; i++) if (out->ptr[i].operation == op && out->ptr[i].contract == contract) return;
+  ms_method_match_list_push(out, (MsMethodMatch){.ty = ms_check_operation_type(program, contract, op, implementor), .contract = contract, .operation = op});
 }
 
 void ms_check_find_source_method(MsCheckProgram *program, MsTy receiver, MsName name, MsMethodMatchList *out) {
   const MsMethodKeyList *named = &program->method_index.by_name;
   const MsName recv_id = ms_ty_row(&program->types, receiver)->id;
   for (size_t slot = ms_method_key_lower_bound(named, name); slot < named->len && named->ptr[slot].key == name; slot++) {
-    const MsMethodEntry *entry = &program->methods.ptr[named->ptr[slot].entry];
-    const MsTyRow *erow = ms_ty_row(&program->types, entry->receiver);
-    if (erow->kind != MS_TY_VARIABLE && erow->id != recv_id) {
-      continue;
+    const MsMethodEntry *e = &program->methods.ptr[named->ptr[slot].entry];
+    const MsTyRow *erow = ms_ty_row(&program->types, e->receiver);
+    if (erow->kind != MS_TY_VARIABLE && erow->id != recv_id) continue;
+    MsTy stack_bound[MAX_METHOD_VARIABLES], *bound = e->shared > MAX_METHOD_VARIABLES ? ms_alloc_zeroed(e->shared * sizeof *bound) : stack_bound;
+    for (uint32_t at = 0; bound == stack_bound && at < e->shared; at++) bound[at] = MS_TY_NONE;
+    if (ms_check_unify(&program->types, e->receiver, receiver, e->variables.ptr, e->shared, bound) &&
+        ms_check_bounds_satisfied(program, e->variables.ptr, e->shared, bound)) {
+      ms_method_match_list_push(out, (MsMethodMatch){.ty = ms_ty_subst(&program->types, e->ty, e->variables.ptr, bound, e->shared), .entry = e});
     }
-    MsTy stack_bound[MAX_METHOD_VARIABLES];
-    MsTy *bound = stack_bound;
-    if (entry->shared > MAX_METHOD_VARIABLES) {
-      bound = ms_alloc_zeroed(entry->shared * sizeof *bound);
-    } else {
-      for (uint32_t at = 0; at < entry->shared; at++) {
-        bound[at] = MS_TY_NONE;
-      }
-    }
-    const bool fits = ms_check_unify(&program->types, entry->receiver, receiver, entry->variables.ptr, entry->shared,
-                                     bound) &&
-                      ms_check_bounds_satisfied(program, entry->variables.ptr, entry->shared, bound);
-    if (fits) {
-      ms_method_match_list_push(out, (MsMethodMatch){
-          .ty = ms_ty_subst(&program->types, entry->ty, entry->variables.ptr, bound, entry->shared),
-          .entry = entry});
-    }
-    if (bound != stack_bound) {
-      ms_free(bound);
-    }
+    if (bound != stack_bound) ms_free(bound);
   }
 }
 
 void ms_check_find_method(MsCheckProgram *program, MsTy receiver, MsName name, MsMethodMatchList *out) {
   const MsTyKind kind = ms_ty_kind(&program->types, receiver);
-  if (kind == MS_TY_CONTRACT) {
-    find_in_contract(program, receiver, name, receiver, out);
-    ms_check_find_native(program, receiver, name, out);
-    return;
-  }
-  if (kind == MS_TY_VARIABLE) {
-    const MsTyVariable *record = ms_ty_variable(&program->types, receiver);
-    for (size_t index = 0; index < record->bounds.len; index++) {
-      if (ms_ty_kind(&program->types, record->bounds.ptr[index]) == MS_TY_CONTRACT) {
-        find_in_contract(program, record->bounds.ptr[index], name, receiver, out);
-      }
+  if (kind == MS_TY_CONTRACT) find_in_contract(program, receiver, name, receiver, out);
+  else if (kind == MS_TY_VARIABLE) {
+    const MsTyVariable *rec = ms_ty_variable(&program->types, receiver);
+    for (size_t i = 0; i < rec->bounds.len; i++) {
+      if (ms_ty_kind(&program->types, rec->bounds.ptr[i]) == MS_TY_CONTRACT) find_in_contract(program, rec->bounds.ptr[i], name, receiver, out);
     }
-    ms_check_find_native(program, receiver, name, out);
-    return;
-  }
-  ms_check_find_source_method(program, receiver, name, out);
+  } else ms_check_find_source_method(program, receiver, name, out);
   ms_check_find_native(program, receiver, name, out);
 }
