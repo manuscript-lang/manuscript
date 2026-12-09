@@ -1,20 +1,113 @@
+// ms: allow_effect ffi
+
 import (
+	BytesBuilder from "@std/bytes.ms",
+	CInt, ConstPtr, Ptr, bytes_ptr, c_memory from "@std/c.ms",
 	Decimal, RoundingMode from "@std/math/decimal.ms",
 	BigInt, big_int_of_int, infinity, parse_float from "@std/math/math.ms",
 
-	msrt_post_fault from "@std/internal/math.ms",
+	msrt_post_fault,
+	msstd_big_bn,
+	msstd_big_wrap,
+	msstd_bn_must from "@std/internal/math.ms",
 )
 
 // Parses `text` into `value`; a nonzero status means the text is not exactly a Decimal.
 export extern fn msstd_decimal_parse(text String, var value Decimal) UInt8
 
-export extern fn msstd_decimal_negate(value Decimal) Decimal
-
 export extern fn msstd_decimal_from_int(value Int) Decimal
 
-extern fn msstd_decimal_split(value Decimal, var exp Int) BigInt
+extern fn msstd_decimal_parts(value Decimal, var lo UInt64, var hi, exp Int) Void
 
-extern fn msstd_decimal_from_big(hold coeff BigInt, exp Int, var out Decimal) UInt8
+extern fn msstd_decimal_make(lo UInt64, hi, exp Int) Decimal
+
+extern fn BN_lebin2bn(s ConstPtr[UInt8], len CInt, ret Ptr[Void]?) Ptr[Void]?
+
+extern fn BN_bn2lebinpad(a ConstPtr[Void], to Ptr[UInt8], tolen CInt) CInt
+
+extern fn BN_set_negative(b Ptr[Void], n CInt) Void
+
+type Pair128 {
+	lo UInt64
+	hi Int
+}
+
+fn neg128(lo UInt64, hi Int) Pair128 {
+	if lo == 0 { return Pair128(0, -hi) }
+	return Pair128((~lo) + 1, ~hi)
+}
+
+export fn msstd_decimal_negate(value Decimal) Decimal {
+	var lo UInt64 = 0
+	var hi = 0
+	var exp = 0
+	msstd_decimal_parts(value, lo, hi, exp)
+	if lo == 0 and hi == 0 { return msstd_decimal_make(0, 0, 0) }
+	n128 := neg128(lo, hi)
+	return msstd_decimal_make(n128.lo, n128.hi, exp)
+}
+
+fn msstd_decimal_split(value Decimal, var exp Int) BigInt {
+	var lo UInt64 = 0
+	var hi = 0
+	var e = 0
+	msstd_decimal_parts(value, lo, hi, e)
+	exp = e
+	if lo == 0 and hi == 0 { return big_int_of_int(0) }
+	neg := hi < 0
+	mag := if neg { neg128(lo, hi) } else { Pair128(lo, hi) }
+	var le = BytesBuilder()
+	le.append_uint64_le(mag.lo)
+	le.append_int64_le(mag.hi)
+	raw := le.build()
+	bn := BN_lebin2bn(bytes_ptr(raw), 16, null)
+	msstd_bn_must(if bn != null { 1 } else { 0 })
+	if neg and bn != null { BN_set_negative(bn, 1) }
+	return msstd_big_wrap(bn)
+}
+
+fn msstd_decimal_from_big(hold coeff BigInt, exp Int, var out Decimal) UInt8 {
+	s := coeff.sign()
+	if s == 0 {
+		out = msstd_decimal_make(0, 0, 0)
+		return 0
+	}
+	neg := s < 0
+	raw := coeff.abs().to_string()
+	rb := raw.view_bytes()
+	var n = rb.length()
+	var tz = 0
+	while n > 1 and rb[n - 1] == 48 {
+		n -= 1
+		tz += 1
+	}
+	cur_exp := exp + tz
+	if n > DEC_DIGITS or cur_exp < DEC_MIN_Q or cur_exp + n - 1 > 6144 { return 2 }
+	trimmed := if tz > 0 { coeff.abs() / pow10(tz) } else { coeff.abs() }
+	p := msstd_big_bn(trimmed)
+	buf := c_memory[UInt8](16)
+	if buf.is_error() {
+		msstd_bn_must(0)
+		return 2
+	}
+	mem := buf.get()
+	var ok_n CInt = 0
+	if p != null {
+		ok_n = BN_bn2lebinpad(p, mem.pointer(), 16)
+	}
+	msstd_bn_must(if ok_n >= 0 { 1 } else { 0 })
+	b := mem.to_bytes()
+	z64 UInt64 := 0
+	mlo := b.uint64_le(0).get_or(z64)
+	mhi := b.int64_le(8).get_or(0)
+	if neg {
+		n128 := neg128(mlo, mhi)
+		out = msstd_decimal_make(n128.lo, n128.hi, cur_exp)
+	} else {
+		out = msstd_decimal_make(mlo, mhi, cur_exp)
+	}
+	return 0
+}
 
 DEC_DIGITS := 34
 DEC_MIN_Q := -6176
