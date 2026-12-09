@@ -56,7 +56,31 @@ static void free_facts(MsFacts *facts) {
   ms_closer_list_free(&facts->closers);
 }
 
+MsNameIndex ms_name_index_take(MsCheckProgram *program) {
+  const MsNameIndex index = program->spare_names;
+  program->spare_names = (MsNameIndex){0};
+  return index;
+}
+
+void ms_name_index_give(MsCheckProgram *program, MsNameIndex *index) {
+  if (program->spare_names.at == NULL) program->spare_names = *index;
+  else ms_free(index->at);
+  *index = (MsNameIndex){0};
+}
+
+uint32_t *ms_name_index_slot(MsNameIndex *index, MsName name) {
+  if (name >= index->len) {
+    size_t grown = index->len == 0 ? 64 : index->len;
+    while (grown <= name) grown *= 2;
+    index->at = ms_realloc(index->at, grown * sizeof *index->at);
+    __builtin_memset(index->at + index->len, 0, (grown - index->len) * sizeof *index->at);
+    index->len = grown;
+  }
+  return &index->at[name];
+}
+
 void ms_check_program_free(MsCheckProgram *program) {
+  ms_free(program->spare_names.at);
   for (size_t i = 0; i < program->modules.len; i++) {
     ms_scope_free(&program->modules.ptr[i].scope);
     ms_scope_free(&program->modules.ptr[i].imports);

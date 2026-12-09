@@ -1,6 +1,5 @@
 /* Owns the unused-import rule of lint.h: MSL102, with the edit that removes the import. */
 #include "compiler/syntax/lex.h"
-#include "base/chars.h"
 #include "compiler/syntax/walk.h"
 #include "tooling/lint.h"
 
@@ -191,180 +190,6 @@ static void mark_referenced(const MsFacts *facts, DeclUses *uses) {
   }
 }
 
-static size_t skip_blank(MsSpan source, size_t at) {
-  while (at < source.len && ms_ascii_is_blank(source.ptr[at])) {
-    at++;
-  }
-  return at;
-}
-
-static size_t line_start_of(MsSpan source, size_t at) {
-  while (at > 0 && source.ptr[at - 1] != '\n') {
-    at--;
-  }
-  return at;
-}
-
-static bool all_space(MsSpan source, size_t from, size_t to) {
-  for (size_t i = from; i < to; i++) {
-    if (!ms_ascii_is_space(source.ptr[i])) {
-      return false;
-    }
-  }
-  return true;
-}
-
-/* The tokens of the statement an import starts, from its `import` keyword on. */
-typedef struct Statement {
-  const MsToken *ptr;
-  size_t len;
-} Statement;
-
-static Statement statement_of(const MsLexed *lexed, uint32_t offset) {
-  size_t low = 0;
-  size_t high = lexed->ntokens;
-  while (low < high) {
-    const size_t middle = low + (high - low) / 2;
-    if (lexed->tokens[middle].pos.offset < offset) {
-      low = middle + 1;
-    } else {
-      high = middle;
-    }
-  }
-  return (Statement){lexed->tokens + low, lexed->ntokens - low};
-}
-
-static bool in_group(MsSpan source, Statement rest) {
-  if (rest.len < 2 || rest.ptr[1].kind != MS_T_LParen) {
-    return false;
-  }
-  for (size_t i = 2; i < rest.len && rest.ptr[i].kind != MS_T_RParen; i++) {
-    const MsToken *token = &rest.ptr[i];
-    if (token->kind == MS_T_Name &&
-        ms_span_is_text(ms_span_of(source.ptr + token->pos.offset, token->end.offset - token->pos.offset), "from")) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/* The byte range that deletes this binding's clause from a grouped import, or the whole statement. */
-static bool group_removal(MsSpan source, const MsImport *import, Statement rest, bool statement, size_t *from,
-                          size_t *to) {
-  const size_t start = statement ? import->pos.offset : import->clause.offset;
-  size_t end = 0;
-  if (statement) {
-    size_t depth = 0;
-    bool closed = false;
-    for (size_t i = 1; i < rest.len && !closed; i++) {
-      if (rest.ptr[i].kind == MS_T_LParen) {
-        depth++;
-      } else if (rest.ptr[i].kind == MS_T_RParen) {
-        if (depth == 0) {
-          return false;
-        }
-        depth--;
-        if (depth == 0) {
-          end = rest.ptr[i].end.offset;
-          closed = true;
-        }
-      }
-    }
-    if (!closed) {
-      return false;
-    }
-  } else {
-    size_t first = 0;
-    while (first < rest.len && rest.ptr[first].pos.offset < import->clause.offset) {
-      first++;
-    }
-    while (first < rest.len && rest.ptr[first].kind != MS_T_String) {
-      first++;
-    }
-    if (first == rest.len) {
-      return false;
-    }
-    end = skip_blank(source, rest.ptr[first].end.offset);
-    if (end < source.len && source.ptr[end] == ',') {
-      end++;
-    }
-  }
-  const size_t line_start = line_start_of(source, start);
-  size_t line_end = end;
-  while (line_end < source.len && source.ptr[line_end] != '\n') {
-    line_end++;
-  }
-  if (all_space(source, line_start, start) && all_space(source, end, line_end)) {
-    *from = line_start;
-    *to = line_end + (line_end < source.len ? 1 : 0);
-    return true;
-  }
-  *from = start;
-  *to = end;
-  return true;
-}
-
-/* Deletes the whole `import ... from "path"` statement, with its line breaks. */
-static bool statement_removal(MsSpan source, const MsImport *import, Statement rest, size_t *from, size_t *to) {
-  const size_t start = import->pos.offset;
-  size_t path = 0;
-  while (path < rest.len && rest.ptr[path].kind != MS_T_String) {
-    path++;
-  }
-  if (path == rest.len) {
-    return false;
-  }
-  const size_t close = rest.ptr[path].end.offset;
-  size_t line_end = close;
-  while (line_end < source.len && source.ptr[line_end] != '\n') {
-    line_end++;
-  }
-  line_end += line_end < source.len ? 1 : 0;
-  const size_t line_start = line_start_of(source, start);
-  *from = all_space(source, line_start, start) ? line_start : start;
-  *to = line_end;
-  return true;
-}
-
-/* Deletes one name and its separator from an import list that keeps other names. */
-static bool name_removal(MsSpan source, const MsImport *import, size_t name_length, size_t *from, size_t *to) {
-  const size_t start = import->name_pos.offset;
-  const size_t end = start + name_length;
-  const size_t after = skip_blank(source, end);
-  if (after < source.len && source.ptr[after] == ',') {
-    const size_t next = skip_blank(source, after + 1);
-    const size_t line_start = line_start_of(source, start);
-    size_t newline = 0;
-    if (next + 1 < source.len && source.ptr[next] == '\r' && source.ptr[next + 1] == '\n') {
-      newline = 2;
-    } else if (next < source.len && source.ptr[next] == '\n') {
-      newline = 1;
-    }
-    if (newline > 0 && all_space(source, line_start, start)) {
-      *from = line_start;
-      *to = next + newline;
-    } else {
-      *from = start;
-      *to = next;
-    }
-    return true;
-  }
-  size_t before = start;
-  while (before > 0 && ms_ascii_is_blank(source.ptr[before - 1])) {
-    before--;
-  }
-  if (before == 0 || source.ptr[before - 1] != ',') {
-    return false;
-  }
-  *from = before - 1;
-  *to = end;
-  return true;
-}
-
-static bool same_pos(MsPos a, MsPos b) {
-  return a.offset == b.offset && a.line == b.line && a.column == b.column;
-}
-
 void ms_lint_imports(MsArena *arena, const MsCheckProgram *program, uint32_t module_index,
                      MsLintFindingList *findings) {
   const MsModuleInfo *module = &program->modules.ptr[module_index];
@@ -414,38 +239,20 @@ void ms_lint_imports(MsArena *arena, const MsCheckProgram *program, uint32_t mod
       continue;
     }
     const MsImport *import = &tree->imports[i];
-    const MsSpan name = ms_names_span(program->names, import->local);
-    bool whole = true;
-    bool statement_unused = true;
-    for (uint32_t k = 0; k < tree->nimports; k++) {
-      const MsImport *sibling = &tree->imports[k];
-      whole = whole && (!same_pos(sibling->clause, import->clause) || unused[k]);
-      statement_unused = statement_unused && (!same_pos(sibling->pos, import->pos) || unused[k]);
-    }
     MsStrBuild text = ms_strbuild_new();
     ms_strbuild_append_text(&text, "Import ");
-    ms_strbuild_append(&text, name);
+    ms_strbuild_append(&text, ms_names_span(program->names, import->local));
     ms_strbuild_append_text(&text, " is never used");
     MsLintFinding *found = ms_lint_add(findings, "MSL102", file, import->local_pos,
                                        ms_arena_copy(arena, ms_strbuild_span(&text)));
     ms_strbuild_free(&text);
-    const Statement rest = lexable ? statement_of(&lexed, import->pos.offset) : (Statement){0};
-    const bool grouped = whole && lexable && in_group(module->source, rest);
-    size_t from = 0;
-    size_t to = 0;
-    bool fixed = false;
-    if (grouped) {
-      fixed = group_removal(module->source, import, rest, statement_unused, &from, &to);
-    } else if (whole) {
-      fixed = lexable && statement_removal(module->source, import, rest, &from, &to);
-    } else {
-      fixed = name_removal(module->source, import, import->local_pos.offset + name.len - import->name_pos.offset, &from, &to);
-    }
-    if (fixed) {
+    MsImportFix fix = {0};
+    if (lexable && ms_check_import_fix(tree, i, module->source, lexed.tokens, lexed.ntokens, unused, &fix)) {
       found->has_fix = true;
-      found->fix_pos = ms_lint_pos_at(module->source, from);
-      found->fix_end = ms_lint_pos_at(module->source, to);
-      found->replacement = (MsSpan){0};
+      found->fix_pos = fix.pos;
+      found->fix_end = fix.end;
+      found->replacement = ms_arena_copy(arena, ms_string_span(&fix.text));
+      ms_string_release(&fix.text);
     }
   }
 }
