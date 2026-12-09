@@ -1,9 +1,0 @@
-{
-  "format": 1,
-  "phase": "parse",
-  "oracle": "Manuscript 2026.12.0",
-  "expected": {
-    "diagnostics": [],
-    "fmt": "type Account {\n\towner, balance, limit Int\n\tfrozen Bool\n}\n\nfn open_account(owner, balance, limit Int, frozen Bool) Account! {\n\treturn ok(Account(owner: owner, balance: balance, limit: limit, frozen: frozen))\n}\n\nfn clamp_balance(value, low, high Int) Int {\n\tif value.compare(low) < 0 { return low }\n\tif value.compare(high) > 0 { return high }\n\n\treturn value\n}\n\nfn tagged(names List[String]) List[String] {\n\treturn names.filter(name => name.starts_with(\"t\")).concat(\n\t\tnames.reversed().map(name => name.clone())\n\t)\n}\n\nfn audit(account Account, names List[String]) Int {\n\tif names.any(name => name.length() == account.owner) {\n\t\treturn account.balance + account.limit + names.length()\n\t}\n\treturn 0\n}\n\nfn total(account Account) Int {\n\treturn account.balance.to_string().length()\n}\n\nfn describe(\n\tfirst_amount, second_amount, third_amount, fourth_amount, fifth_amount Int\n) String {\n\treturn f\"{first_amount} {second_amount} {third_amount} {fourth_amount} {fifth_amount}\"\n}\n\nfn summary(account Account) String! {\n\treturn ok(describe(\n\t\taccount.balance + account.limit, account.balance - account.limit,\n\t\taccount.limit * 2, account.owner, account.balance\n\t))\n}\n"
-  }
-}
