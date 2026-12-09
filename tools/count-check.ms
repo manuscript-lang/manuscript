@@ -22,7 +22,7 @@ import (
 	set_environment,
 	working_directory from "@std/os/env.ms",
 	GlobOptions, glob, read_file, temporary from "@std/os/fs.ms",
-	run from "@std/os/process.ms",
+	CommandOutput, run from "@std/os/process.ms",
 
 	tool_ms, use_stats_runtime from "./lib.ms",
 )
@@ -75,33 +75,31 @@ fn check_counts(var tally Tally, f, build, source, counts String) Void {
 	}
 }
 
-// One fixture in one build: it must exit zero, leak nothing and meet its headers.
-fn check_build(var tally Tally, ms, root, f, source, build String) Void {
-	ran := run(ms.clone(), ["run", f"{root}/{f}", "--build-type", build.clone()]).wait()
-	tally.checked += 1
+// One fixture to run: the ms, the file `f` below the repository and its text.
+type Case {
+	ms, path, f, source String
+}
 
+// The problem of a fixture run that is not a clean exit, or empty: the run did not
+// start, or it exited nonzero.
+fn failed_run(case Case, build String, ran Result[CommandOutput, Error]) String {
 	if ran.is_error() {
-		tally.failures += 1
-
 		cause := ran.err().message.clone()
-		say(
-			f"run: {f} ({build}) could not run {ms}: {cause}; check MS and the fixture's process/output limits\n"
-		)
-		return
+		return f"run: {case.f} ({build}) could not run {case.ms}: {cause}; check MS and the fixture's process/output limits\n"
 	}
 
 	child := ran.get()
+	if child.exit_code == 0 { return "" }
+
+	err := child.stderr.decode_utf8() or ""
+	return f"exit: {case.f} ({build}) exited {child.exit_code}; fix the fixture failure\n{err}"
+}
+
+// The checks on what a clean run printed: no live blocks, the expected counts and
+// stdout.
+fn check_output(var tally Tally, case Case, build String, child CommandOutput) Void {
 	out := child.stdout.decode_utf8() or ""
 	err := child.stderr.decode_utf8() or ""
-
-	if child.exit_code != 0 {
-		tally.failures += 1
-		say(
-			f"exit: {f} ({build}) exited {child.exit_code}; fix the fixture failure\n{err}"
-		)
-		return
-	}
-
 	counts := after(err, "ms-rt counts: ")
 	live := after(err, "ms-rt live blocks at exit: ")
 
@@ -109,22 +107,41 @@ fn check_build(var tally Tally, ms, root, f, source, build String) Void {
 		tally.failures += 1
 
 		shown := if not live.is_empty() { live[0].clone() } else { "an unreported number of" }
-		print(f"leak: {f} ({build}) left {shown} live blocks")
+		print(f"leak: {case.f} ({build}) left {shown} live blocks")
 	}
 
 	check_counts(
-		tally, f, build, source, if counts.is_empty() { "" } else { counts[0].clone() }
+		tally, case.f, build, case.source,
+		if counts.is_empty() { "" } else { counts[0].clone() }
 	)
 
-	expected_out := after(source, "// expect-stdout: ")
+	expected_out := after(case.source, "// expect-stdout: ")
 	if expected_out.is_empty() { return }
 
 	tally.checked += 1
 
 	if out.trim_end() != expected_out.join("\n") {
 		tally.failures += 1
-		print(f"stdout: {f} ({build}) differs:\n{out}")
+		print(f"stdout: {case.f} ({build}) differs:\n{out}")
 	}
+}
+
+// One fixture in one build: it must exit zero, leak nothing and meet its headers.
+fn check_build(var tally Tally, case Case, build String) Void {
+	ran := run(
+		case.ms.clone(), ["run", case.path.clone(), "--build-type", build.clone()]
+	).wait()
+	tally.checked += 1
+
+	why := failed_run(case, build, ran)
+
+	if why != "" {
+		tally.failures += 1
+		say(why)
+		return
+	}
+
+	check_output(tally, case, build, ran.get())
 }
 
 fn main() Int {
@@ -148,7 +165,14 @@ fn main() Int {
 	for f in files {
 		source := read_file(f"{root}/{f}").wait().get().decode_utf8() or ""
 		for build in ["debug", "release"] {
-			check_build(tally, ms, root, f, source, build)
+			check_build(
+				tally,
+				Case(
+					ms: ms.clone(), path: f"{root}/{f}", f: f.clone(),
+					source: source.clone()
+				),
+				build,
+			)
 		}
 	}
 

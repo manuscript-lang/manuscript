@@ -8,8 +8,10 @@
 // Shared helpers for the repository tools in this directory. Run a tool from the
 // repository root with `ms run tools/<name>.ms [-- arguments]`.
 import (
+	Bytes from "@std/bytes.ms",
 	sha256 from "@std/crypto/crypto.ms",
 	hex_encode from "@std/data/encoding.ms",
+	JsonValue, parse from "@std/data/json.ms",
 	stderr from "@std/io/io.ms",
 	environment, set_environment, working_directory from "@std/os/env.ms",
 	read_file from "@std/os/fs.ms",
@@ -195,4 +197,36 @@ export fn tool_ms(root String) String {
 	if named.starts_with("/") or named.contains(":") { return named }
 
 	return f"{root}/{named}{exe()}"
+}
+
+// A language-server message: its `Content-Length` header, a blank line, then `body`.
+export fn lsp_frame(body String) String {
+	return f"Content-Length: {body.to_bytes().length()}\r\n\r\n{body}"
+}
+
+// The JSON bodies of the language-server messages in `output`, in order; a message that
+// is not JSON is skipped.
+export fn json_frames(output Bytes) List[JsonValue] {
+	var found = List[JsonValue]()
+	var at = 0
+	total := output.length()
+	marker := "\r\n\r\n".to_bytes()
+
+	while at < total {
+		rest := output.view(at, total)
+		head_end := rest.index_of(marker)
+		if head_end == null { break }
+
+		head := rest.view(0, head_end).decode_utf8() or ""
+		colon := head.index_of(":") or 0
+		length := head.slice(colon + 1, head.length()).trim().parse_int() or 0
+		body_start := at + head_end + 4
+		body := output.view(body_start, body_start + length).decode_utf8() or ""
+		at = body_start + length
+
+		doc := parse(body)
+		if doc.is_ok() { found.append(doc.get().clone()) }
+	}
+
+	return found
 }
