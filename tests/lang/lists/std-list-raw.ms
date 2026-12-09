@@ -38,8 +38,8 @@ test "values that own memory are dropped once" {
 		expect_equal(last.name, "item 49")?
 	}
 
-	var total = 0
-	var i = 0
+	var total UInt = 0
+	var i UInt = 0
 
 	while i < xs.length() {
 		total += xs.at(i).name.length()

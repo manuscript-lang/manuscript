@@ -7,7 +7,6 @@
 import (
 	Ptr from "@std/c.ms",
 
-	msrt_bits_wrapping_add from "@std/internal/math.ms",
 	raw_at,
 	raw_index,
 	raw_put,
@@ -16,7 +15,7 @@ import (
 	raw_view from "@std/internal/raw.ms",
 )
 
-extern fn msrt_realloc(block Ptr[UInt8]?, bytes Int) Ptr[UInt8]?
+extern fn msrt_realloc(block Ptr[UInt8]?, bytes UInt) Ptr[UInt8]?
 
 extern fn msrt_free(block Ptr[UInt8]?) Void
 
@@ -25,11 +24,11 @@ extern fn msrt_free(block Ptr[UInt8]?) Void
 // the empty list.
 export type StdList[T] {
 	ptr Ptr[T]? = null
-	len, cap Int = 0
+	len, cap UInt = 0
 }
 
 // The number of values.
-fn StdList[T].length() Int {
+fn StdList[T].length() UInt {
 	return self.len
 }
 
@@ -42,7 +41,7 @@ fn StdList[T].is_empty() Bool {
 // grows. The slot count and the byte size fault on overflow like any integer
 // arithmetic.
 fn grow[T](var list StdList[T]) Void {
-	cap := if list.cap == 0 { 4 } else { list.cap * 2 }
+	cap UInt := if list.cap == 0 { 4 } else { list.cap * 2 }
 	old Ptr[UInt8]? := list.ptr
 	fresh Ptr[T]? := msrt_realloc(old, cap * raw_size[T]())
 	list.ptr = fresh
@@ -53,18 +52,16 @@ fn grow[T](var list StdList[T]) Void {
 fn var StdList[T].append(move value T) Void {
 	if self.len == self.cap { grow(self) }
 	raw_put[T](raw_at[T](self.ptr, self.len), value)
-
-	// len < cap here, so the add cannot overflow.
-	self.len = msrt_bits_wrapping_add(self.len, 1)
+	self.len += 1
 }
 
-// The value at `index`. Faults when `index` is negative or not below the length.
-fn hold StdList[T].at(index Int) &T {
+// The value at `index`. Faults when `index` is not below the length.
+fn hold StdList[T].at(index UInt) &T {
 	return raw_view[T](raw_at[T](self.ptr, raw_index(index, self.len)))
 }
 
 // Replaces the value at `index`, dropping the old one. Faults like `at`.
-fn var StdList[T].set(index Int, move value T) Void {
+fn var StdList[T].set(index UInt, move value T) Void {
 	slot := raw_at[T](self.ptr, raw_index(index, self.len))
 	old := raw_take[T](slot)
 	raw_put[T](slot, value)

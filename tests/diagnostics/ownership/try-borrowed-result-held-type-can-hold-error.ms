@@ -27,7 +27,7 @@ fn copied(names List[String]) String!String {
 	return ok(text)
 }
 
-fn counted(rows List[List[Int]]) Int!String {
+fn counted(rows List[List[Int]]) UInt!String {
 	return ok(row(rows)?.length())
 }
 // expect-error: MS3000 21:13 the result of `first(..)` is a borrow of its arguments, so `?` cannot move its error out; take the error from an owner you can move, or handle it in place with `match`; `first(..).clone()?` relays a copy only as a last resort

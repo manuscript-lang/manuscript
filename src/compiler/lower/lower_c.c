@@ -189,7 +189,10 @@ bool fn_is_raw_function(LowerFn *fn, MsSymbolId id) {
 /* @std/internal/raw.ms: each operation is one plain MIR op over a slot of `T` in MIR layout. */
 MirValue fn_raw_function(LowerFn *fn, MsSymbolId id, const MsCall *call, const MirValue *args, uint32_t argc) {
   const MsSpan name = ms_names_span(fn->cx->program->names, fn->cx->program->symbols.ptr[id].name);
-  if (ms_span_is_text(name, "raw_index") && argc == 2) return fn_checked_emit2(fn, MOP_BoundsChk, args[0], args[1], mir_imm_none(), MIR_INT);
+  if (ms_span_is_text(name, "raw_index") && argc == 2) {
+    const MirValue checked = fn_checked_emit2(fn, MOP_BoundsChk, c_as_int(fn, args[0]), c_as_int(fn, args[1]), mir_imm_none(), MIR_INT);
+    return mir_b_emit1(&fn->b, MOP_Conv, checked, mir_imm_none(), MIR_UINT64);
+  }
   if (call == NULL || call->type_arg_count != 1) return fn_fail_val(fn, "`%.*s` needs its element type", (int)name.len, (const char *)name.ptr);
   const MirTy elem = fn_type(fn, call->type_args[0]);
   if (ms_span_is_text(name, "raw_take") && argc == 1) return mir_b_take(&fn->b, args[0], elem);
@@ -197,12 +200,12 @@ MirValue fn_raw_function(LowerFn *fn, MsSymbolId id, const MsCall *call, const M
   if (ms_span_is_text(name, "raw_put") && argc == 2) return mir_b_store(&fn->b, args[0], args[1]), mir_b_unit(&fn->b);
   MirLayouts layouts;
   mir_layouts_init(&layouts, fn->cx->module);
-  const MirValue stride = mir_b_iconst(&fn->b, (int64_t)mir_type_mem(&layouts, elem).size);
+  const int64_t bytes = (int64_t)mir_type_mem(&layouts, elem).size;
   mir_layouts_free(&layouts);
-  if (ms_span_is_text(name, "raw_size") && argc == 0) return stride;
+  if (ms_span_is_text(name, "raw_size") && argc == 0) return fn_emit0(fn, MOP_IConst, mir_imm_int(bytes), MIR_UINT64);
   if (ms_span_is_text(name, "raw_at") && argc == 2) {
     const MirValue base = fn_val_ty(fn, args[0]) == MIR_PTR ? args[0] : mir_b_opt_get(&fn->b, args[0], MIR_PTR);
-    return fn_emit2(fn, MOP_PtrAdd, base, mir_b_binop(&fn->b, MOP_IMul, args[1], stride), mir_imm_none(), MIR_PTR);
+    return fn_emit2(fn, MOP_PtrAdd, base, mir_b_binop(&fn->b, MOP_IMul, c_as_int(fn, args[1]), mir_b_iconst(&fn->b, bytes)), mir_imm_none(), MIR_PTR);
   }
   return fn_fail_val(fn, "@std/internal/raw.ms declares `%.*s`, which has no lowering", (int)name.len, (const char *)name.ptr);
 }

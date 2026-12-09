@@ -43,8 +43,8 @@ Measured (callgrind instructions; `StdList[T]` in `@std/internal/list.ms` is the
 ```manuscript
 export type List[T] {
 	ptr Ptr[T]? = null
-	len Int = 0
-	cap Int = 0      // 0 with a non-null ptr: a view or static data, never freed
+	len UInt = 0
+	cap UInt = 0      // 0 with a non-null ptr: a view or static data, never freed
 }
 ```
 
@@ -56,23 +56,23 @@ Rules the spike does not yet follow: a value with `cap` 0 and `len` above 0 is a
 
 | Primitive | MIR |
 | --- | --- |
-| `raw_size[T]() Int` | `iconst` (slot size from `mir_type_mem`) |
-| `raw_at[T](p Ptr[T]?, index Int) Ptr[T]` | `imul`, `ptr.add` |
+| `raw_size[T]() UInt` | `iconst` (slot size from `mir_type_mem`) |
+| `raw_at[T](p Ptr[T]?, index UInt) Ptr[T]` | `imul`, `ptr.add` |
 | `raw_view[T](hold p Ptr[T]) &T` | `load` (borrowed) |
 | `raw_take[T](p Ptr[T]) T` | `take` (moves out) |
 | `raw_put[T](p Ptr[T], move value T) Void` | `store` (no drop of the old value) |
-| `raw_index(index, length Int) Int` | `bounds.chk` |
-| unchecked add and multiply | `msrt_bits_wrapping_add/multiply` (exist) |
+| `raw_index(index, length UInt) UInt` | `bounds.chk` |
+| unchecked add | `msrt_bits_wrapping_add` exists for `Int` only; a `UInt` form is a stage 2 item |
 | `msrt_alloc`, `msrt_realloc`, `msrt_free` | `extern fn` (exist in the runtime) |
 
 ```manuscript
 fn var StdList[T].append(move value T) Void {
 	if self.len == self.cap { grow(self) }             // 4, then double: today's policy
 	raw_put[T](raw_at[T](self.ptr, self.len), value)
-	self.len = msrt_bits_wrapping_add(self.len, 1)      // len < cap, cannot overflow
+	self.len += 1      // checked today; stage 2 needs an unchecked UInt add (len < cap)
 }
 
-fn hold StdList[T].at(index Int) &T {
+fn hold StdList[T].at(index UInt) &T {
 	return raw_view[T](raw_at[T](self.ptr, raw_index(index, self.len)))
 }
 ```
@@ -101,7 +101,7 @@ fn hold StdList[T].at(index Int) &T {
 ### What still knows the type, and how
 
 - Shape tables (`mir/mir_data.c:500` builds `MS_SHAPE_LIST` from `MK_LIST`; `runtime/std/shape.c` prints and parses
-  through it; 19 runtime files take `MsList` with a type descriptor). Rule: a type that implements `Indexed[Int, T]`,
+  through it; 19 runtime files take `MsList` with a type descriptor). Rule: a type that implements `Indexed[UInt, T]`,
   `from_items` and `iterate` gets the sequence shape. Until String and Map move, the runtime reads the same 24 bytes.
 - Ownership and checker name-ties to remove with stage 4 (thread B owns `own/`): `own/own.c:254,430`, `uses.c:504`,
   `look_stores.c:561-721`, `moves.c:568`, `result_borrows.c:59`, `check/types.c:499,664`, `bodies.c:95,183`,
