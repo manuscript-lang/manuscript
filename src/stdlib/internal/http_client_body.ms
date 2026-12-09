@@ -10,13 +10,11 @@ import (
 	ZlibDecoder,
 	zlib_decoder_inactive,
 	zlib_decoder_new from "@std/internal/compress.ms",
+	invalid_data, limit_exceeded from "@std/internal/errors.ms",
 	NativeCurlTransfer,
 	msstd_curl_transfer_close,
 	msstd_curl_transfer_read from "@std/internal/http.ms",
-	bad_data_error,
-	closed_error,
-	overflow_error,
-	slice_bytes from "@std/internal/http_client_util.ms",
+	closed_error, slice_bytes from "@std/internal/http_client_util.ms",
 )
 
 BODY_CHUNK UInt := 65536
@@ -60,7 +58,7 @@ fn CurlBody.read_all_decoded() Bytes! {
 	}
 
 	msstd_curl_transfer_close(self.transfer)
-	return error(bad_data_error())
+	return error(invalid_data())
 }
 
 fn CurlBody.read_all_gzip(var dec ZlibDecoder) Bytes! {
@@ -89,7 +87,7 @@ fn CurlBody.read_all_plain() Bytes! {
 
 		if max != null and chunk.length() > max - total {
 			msstd_curl_transfer_close(self.transfer)
-			return error(overflow_error())
+			return error(limit_exceeded())
 		}
 
 		total += chunk.length()
@@ -145,7 +143,7 @@ fn var CurlBodyReader.next_chunk() Bytes?! {
 	if self.pending_pos < self.pending.length() {
 		return ok(self.emit_pending_slice())
 	}
-	if self.overflow { return error(overflow_error()) }
+	if self.overflow { return error(limit_exceeded()) }
 	if self.eof { return ok(null) }
 
 	self.ensure_decoder()?
@@ -213,7 +211,7 @@ fn var CurlBodyReader.plain_chunk(move chunk Bytes) Bytes?! {
 		msstd_curl_transfer_close(self.body.transfer)
 		if keep > 0 { return ok(chunk.slice(0, keep)?) }
 
-		return error(overflow_error())
+		return error(limit_exceeded())
 	}
 
 	self.total += chunk.length()

@@ -1,7 +1,11 @@
 /*
 Lexical path algorithms shared by `@std/os/path.ms`: roots, normalization, resolution, basenames, joins and relative paths. The functions take the dialect as a `windows` flag.
 */
-import Bytes from "@std/bytes.ms"
+import (
+	Bytes from "@std/bytes.ms",
+
+	invalid_input from "@std/internal/errors.ms",
+)
 
 fn is_letter(text String) Bool {
 	code := text.scalar_at(0, -1)
@@ -198,10 +202,6 @@ export fn root_in(windows Bool, text String) String {
 export fn is_absolute_in(windows Bool, text String) Bool {
 	root := root_in(windows, text)
 	return root.ends_with("/") or (windows and root.starts_with("//"))
-}
-
-fn invalid_input() Error {
-	return Error("invalid input", kind: "EINVAL")
 }
 
 // The drive root of a slash-normalized Windows path (`C:` or `C:/`), or empty.

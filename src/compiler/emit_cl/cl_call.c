@@ -169,6 +169,7 @@ void clx_c_scalar_param(cl *cl, cl_sig sig, MirLeaf leaf) {
       [MIR_LEAF_N16] = {CL_I16, CL_EXT_S},    [MIR_LEAF_N32] = {CL_I32, CL_EXT_NONE},
       [MIR_LEAF_U8] = {CL_I8, CL_EXT_U},      [MIR_LEAF_U16] = {CL_I16, CL_EXT_U},
       [MIR_LEAF_U32] = {CL_I32, CL_EXT_NONE}, [MIR_LEAF_F32] = {CL_F32, CL_EXT_NONE},
+      [MIR_LEAF_PTR] = {CL_I64, CL_EXT_NONE},
   };
   const uint32_t i = leaf < MIR_LEAF_COUNT ? leaf : MIR_LEAF_I64;
   cl_sig_param(cl, sig, MAP[i].type, MAP[i].ext);

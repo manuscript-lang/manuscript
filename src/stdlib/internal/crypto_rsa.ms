@@ -5,32 +5,22 @@ import (
 	CInt, CSize, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
 	HashAlgorithm from "@std/crypto/crypto.ms",
 
-	count_of from "@std/internal/c_int.ms",
+	memory_prefix, scratch from "@std/internal/c_bytes.ms",
+	count_of, to_cint, to_csize from "@std/internal/c_int.ms",
 	EvpMd,
 	alg_index,
-	crypto_auth_failed,
-	crypto_bytes_from,
 	crypto_digest,
-	crypto_invalid_input,
-	crypto_unsupported,
-	free_opt,
 	md_of,
-	to_cint,
-	to_csize from "@std/internal/crypto.ms",
+	secret_memory from "@std/internal/crypto.ms",
 	EvpPkey,
 	K_RSA,
 	export_generated,
 	parse_private,
 	parse_public from "@std/internal/crypto_key.ms",
+	auth_failed, invalid_input, unsupported from "@std/internal/errors.ms",
 )
 
 extern type EvpPkeyCtx
-
-extern fn malloc(size CSize) Ptr[Void]?
-
-extern fn free(ptr Ptr[Void]) Void
-
-extern fn OPENSSL_cleanse(ptr Ptr[Void], len CSize) Void
 
 extern fn EVP_PKEY_free(pkey Ptr[EvpPkey]?) Void
 
@@ -96,10 +86,10 @@ RSA_PKCS1_PSS_PADDING := 6
 RSA_PSS_SALTLEN_DIGEST := -1
 
 export fn crypto_rsa_generate(bits Int) Bytes! {
-	if bits < 2048 or bits > 8192 { return error(crypto_invalid_input()) }
+	if bits < 2048 or bits > 8192 { return error(invalid_input()) }
 
 	ctx := EVP_PKEY_CTX_new_from_name(null, bytes_ptr("RSA\u{0000}".view_bytes()), null)
-	if ctx == null { return error(crypto_invalid_input()) }
+	if ctx == null { return error(invalid_input()) }
 
 	var key Ptr[EvpPkey]? = null
 	gen_ok := (
@@ -135,81 +125,66 @@ export fn crypto_rsa_encrypt(
 	public_key Bytes, alg HashAlgorithm, message Bytes
 ) Bytes! {
 	md := md_of(alg_index(alg))
-	if md == null { return error(crypto_unsupported()) }
+	if md == null { return error(unsupported()) }
 
 	key := rsa_public(public_key)
-	if key == null { return error(crypto_invalid_input()) }
+	if key == null { return error(invalid_input()) }
 
 	max_out := count_of(EVP_PKEY_get_size(key).to_int())
 	ctx := oaep_ctx(key, md, true)
-	buf := if max_out > 0 { malloc(to_csize(max_out)) } else { null }
 
-	if ctx == null or buf == null {
+	if ctx == null or max_out == 0 {
 		EVP_PKEY_CTX_free(ctx)
 		EVP_PKEY_free(key)
-		free_opt(buf)
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
+	buf := scratch(max_out)
 	var n CSize = to_csize(max_out)
 	is_ok := (
 		EVP_PKEY_encrypt(
-			ctx, buf, pointer_to(n), bytes_ptr(message), to_csize(message.length())
+			ctx, buf.pointer(), pointer_to(n), bytes_ptr(message),
+			to_csize(message.length())
 		) == 1
 	)
 	EVP_PKEY_CTX_free(ctx)
 	EVP_PKEY_free(key)
+	if not is_ok { return error(invalid_input()) }
 
-	if not is_ok {
-		free(buf)
-		return error(crypto_invalid_input())
-	}
-
-	out := crypto_bytes_from(buf, n)
-	free(buf)
-	return ok(out)
+	return ok(memory_prefix(buf, n))
 }
 
 export fn crypto_rsa_decrypt(
 	private_key Bytes, alg HashAlgorithm, ciphertext Bytes
 ) Bytes! {
 	md := md_of(alg_index(alg))
-	if md == null { return error(crypto_unsupported()) }
+	if md == null { return error(unsupported()) }
 
 	key := rsa_private(private_key)
-	if key == null { return error(crypto_invalid_input()) }
+	if key == null { return error(invalid_input()) }
 
 	max_out := count_of(EVP_PKEY_get_size(key).to_int())
 	ctx := oaep_ctx(key, md, false)
-	buf := if max_out > 0 { malloc(to_csize(max_out)) } else { null }
 
-	if ctx == null or buf == null {
+	if ctx == null or max_out == 0 {
 		EVP_PKEY_CTX_free(ctx)
 		EVP_PKEY_free(key)
-		free_opt(buf)
-		return error(crypto_auth_failed())
+		return error(auth_failed())
 	}
 
+	plain := secret_memory(max_out)
 	var n CSize = to_csize(max_out)
 	is_ok := (
 		EVP_PKEY_decrypt(
-			ctx, buf, pointer_to(n), bytes_ptr(ciphertext),
+			ctx, plain.memory.pointer(), pointer_to(n), bytes_ptr(ciphertext),
 			to_csize(ciphertext.length())
 		) == 1
 	)
 	EVP_PKEY_CTX_free(ctx)
 	EVP_PKEY_free(key)
+	if not is_ok { return error(auth_failed()) }
 
-	if not is_ok {
-		OPENSSL_cleanse(buf, to_csize(max_out))
-		free(buf)
-		return error(crypto_auth_failed())
-	}
-
-	out := crypto_bytes_from(buf, n)
-	OPENSSL_cleanse(buf, n)
-	free(buf)
-	return ok(out)
+	return ok(memory_prefix(plain.memory, n))
 }
 
 fn rsa_private(v Bytes) Ptr[EvpPkey]? {
@@ -246,10 +221,10 @@ fn rsa_public(v Bytes) Ptr[EvpPkey]? {
 
 fn rsa_sign_with(private_key Bytes, alg HashAlgorithm, data Bytes, pss Bool) Bytes! {
 	md := md_of(alg_index(alg))
-	if md == null { return error(crypto_unsupported()) }
+	if md == null { return error(unsupported()) }
 
 	key := rsa_private(private_key)
-	if key == null { return error(crypto_invalid_input()) }
+	if key == null { return error(invalid_input()) }
 
 	out := rsa_sign_digest(key, md, crypto_digest(alg, data), pss)
 	EVP_PKEY_free(key)
@@ -287,35 +262,29 @@ fn rsa_configure(ctx Ptr[EvpPkeyCtx], md Ptr[EvpMd], pss Bool) Bool {
 // The RSA signature of `digest` under `key`, which stays the caller's.
 fn rsa_sign_digest(key Ptr[EvpPkey], md Ptr[EvpMd], digest Bytes, pss Bool) Bytes! {
 	max_sig := count_of(EVP_PKEY_get_size(key).to_int())
-	if max_sig == 0 { return error(crypto_invalid_input()) }
+	if max_sig == 0 { return error(invalid_input()) }
 
-	sig_buf := malloc(to_csize(max_sig))
 	ctx := EVP_PKEY_CTX_new(key, null)
 
-	if digest.is_empty() or sig_buf == null or ctx == null {
+	if digest.is_empty() or ctx == null {
 		EVP_PKEY_CTX_free(ctx)
-		free_opt(sig_buf)
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
+	sig_buf := scratch(max_sig)
 	var sn CSize = to_csize(max_sig)
 	is_ok := (
 		EVP_PKEY_sign_init(ctx) == 1
 		and rsa_configure(ctx, md, pss)
 		and EVP_PKEY_sign(
-			ctx, sig_buf, pointer_to(sn), bytes_ptr(digest), to_csize(digest.length())
+			ctx, sig_buf.pointer(), pointer_to(sn), bytes_ptr(digest),
+			to_csize(digest.length())
 		) == 1
 	)
 	EVP_PKEY_CTX_free(ctx)
+	if not is_ok { return error(invalid_input()) }
 
-	if not is_ok {
-		free(sig_buf)
-		return error(crypto_invalid_input())
-	}
-
-	out := crypto_bytes_from(sig_buf, sn)
-	free(sig_buf)
-	return ok(out)
+	return ok(memory_prefix(sig_buf, sn))
 }
 
 fn rsa_verify_digest(

@@ -483,6 +483,64 @@ bool *mir_parking_funcs(MsArena *arena, const MirModule *module) {
   return parks;
 }
 
+bool mir_unwind_step(const MirModule *module, const bool *parks, const MirInst *inst, MirUnwindState *state) {
+  if (inst->op == MOP_CallRt && inst->imm.tag == MI_EXT && module->externs.ptr[inst->imm.a].role == MR_UNWINDING) {
+    *state = (MirUnwindState){.site = MIR_NONE};
+    return true;
+  }
+  if (inst->op == MOP_FaultSite) *state = (MirUnwindState){.pending = state->pending, .faulted = true, .site = inst->res};
+  else if (mir_inst_parks(module, parks, inst)) state->pending = true;
+  return false;
+}
+
+/* The index of the parameter of `block` its conditional branch tests, when the block does nothing else: the
+ * join after an expanded checked operation, which the fault path enters passing true. */
+static bool fault_join(const MirBlockData *block, uint32_t *param) {
+  if (block->term.kind != MT_CONDBR || block->insts.len != 0) return false;
+  for (uint32_t i = 0; i < block->params.len; i++) {
+    if (block->params.ptr[i].value == block->term.value) { *param = i; return true; }
+  }
+  return false;
+}
+
+bool *mir_unwind_entries(MsArena *arena, const MirModule *module, const bool *parks, const MirFunc *func) {
+  const size_t n = func->blocks.len;
+  bool *entry = MS_ARENA_NEW_ARRAY(arena, bool, n + 1);
+  bool *is_true = MS_ARENA_NEW_ARRAY(arena, bool, func->values.len + 1);
+  for (size_t b = 0; b < n; b++) {
+    const MirInstList *insts = &func->blocks.ptr[b].insts;
+    for (size_t i = 0; i < insts->len; i++) {
+      if (insts->ptr[i].op == MOP_BConst && insts->ptr[i].res != MIR_NONE) is_true[insts->ptr[i].res] = insts->ptr[i].imm.a != 0;
+    }
+  }
+  for (bool changed = true; changed;) {
+    changed = false;
+    for (size_t b = 0; b < n; b++) {
+      const MirBlockData *block = &func->blocks.ptr[b];
+      MirUnwindState state = {.pending = entry[b], .site = MIR_NONE};
+      MirValue test = MIR_NONE;
+      for (size_t i = 0; i < block->insts.len; i++) {
+        if (mir_unwind_step(module, parks, &block->insts.ptr[i], &state)) test = block->insts.ptr[i].res;
+      }
+      const MirTerm *term = &block->term;
+      const bool branches = term->kind == MT_CONDBR, on_site = branches && state.site != MIR_NONE && term->value == state.site;
+      const bool tested = test != MIR_NONE && term->value == test;
+      for (uint32_t k = 0; k < mir_term_ntargets(term); k++) {
+        const bool clear_edge = branches && k == 1;
+        const bool set = (branches && tested && k == 0) || state.pending || (state.faulted && !(clear_edge && on_site));
+        const MirTarget *target = mir_term_target_const(term, k);
+        uint32_t param = 0;
+        /* A fault path into a join that tests it: the flag is set only where the join leaves for its exit. */
+        const MirBlockData *join = &func->blocks.ptr[target->block];
+        const bool posted = fault_join(join, &param) && param < target->nargs && is_true[target->args[param]];
+        const MirBlock to = posted ? mir_term_target_const(&join->term, 0)->block : target->block;
+        if (set && !entry[to]) entry[to] = changed = true;
+      }
+    }
+  }
+  return entry;
+}
+
 MirValue mir_block_emit(MirModule *module, MirFunc *func, MirBlockData *block, MirOp op, const MirValue *args,
                         uint32_t count, MirImm imm, MirTy ty, MirLoc loc) {
   const MirValue result = ty == MIR_NONE ? MIR_NONE : mir_new_value(func, ty);

@@ -10,7 +10,8 @@
 static cl_val clx_load_at(ClCx *cx, MirLeaf leaf, cl_val base, int32_t offset) {
   cl_fn *f = cx->fb;
   switch (leaf) {
-  case MIR_LEAF_I64: return cl_load(f, CL_I64, CL_NOTRAP, base, offset);
+  case MIR_LEAF_I64:
+  case MIR_LEAF_PTR: return cl_load(f, CL_I64, CL_NOTRAP, base, offset);
   case MIR_LEAF_F64: return cl_load(f, CL_F64, CL_NOTRAP, base, offset);
   case MIR_LEAF_I8: return cl_load(f, CL_I8, CL_NOTRAP, base, offset);
   case MIR_LEAF_N8: return cl_load_ext(f, 8, 1, CL_I64, CL_NOTRAP, base, offset);
@@ -27,6 +28,7 @@ static void clx_store_at(ClCx *cx, MirLeaf leaf, cl_val v, cl_val base, int32_t 
   cl_fn *f = cx->fb;
   switch (leaf) {
   case MIR_LEAF_I64:
+  case MIR_LEAF_PTR:
   case MIR_LEAF_F64:
   case MIR_LEAF_I8: cl_store(f, CL_NOTRAP, v, base, offset); return;
   case MIR_LEAF_N8:

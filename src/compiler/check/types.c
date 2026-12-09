@@ -407,17 +407,18 @@ static bool has_own_method(MsCheckProgram *program, MsTy ty, const char *name, s
   return any;
 }
 
+bool ms_check_close_shape(const MsCheckProgram *program, MsTy sig) {
+  const MsTy res = ms_ty_result(&program->types, sig);
+  return ms_ty_param_count(&program->types, sig) == 0 && ms_ty_is(&program->types, res, MS_BUILTIN_Result) &&
+         ms_ty_arg_count(&program->types, res) == 2 && ms_ty_is(&program->types, ms_ty_args(&program->types, res)[0], MS_BUILTIN_Void) &&
+         ms_ty_is(&program->types, ms_ty_args(&program->types, res)[1], MS_BUILTIN_Error);
+}
+
 static bool close_method(MsCheckProgram *program, MsTy ty) {
   MsMethodMatchList found = {0};
   bool any = false;
   ms_check_find_method(program, ty, name_of(program, "close"), &found);
-  for (size_t i = 0; i < found.len && !any; i++) {
-    const MsTy sig = found.ptr[i].ty, res = ms_ty_result(&program->types, sig);
-    any = ms_ty_param_count(&program->types, sig) == 0 && ms_ty_is(&program->types, res, MS_BUILTIN_Result) &&
-          ms_ty_arg_count(&program->types, res) == 2 &&
-          ms_ty_is(&program->types, ms_ty_args(&program->types, res)[0], MS_BUILTIN_Void) &&
-          ms_ty_is(&program->types, ms_ty_args(&program->types, res)[1], MS_BUILTIN_Error);
-  }
+  for (size_t i = 0; i < found.len && !any; i++) any = ms_check_close_shape(program, found.ptr[i].ty);
   ms_method_match_list_free(&found);
   return any;
 }

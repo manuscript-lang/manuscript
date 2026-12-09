@@ -136,9 +136,9 @@ bool mir_ty_opt_boxed(const MirModule *module, MirTy inner) {
 
 static const MirLeaf one_word[1] = {MIR_LEAF_I64};
 static const MirShape empty_shape = {0};
-static const MirLeaf slot_kinds[MIR_LEAF_COUNT] = {MIR_LEAF_I64, MIR_LEAF_F64, MIR_LEAF_F32, MIR_LEAF_N32,
-                                                   MIR_LEAF_U32, MIR_LEAF_N16, MIR_LEAF_U16, MIR_LEAF_N8,
-                                                   MIR_LEAF_U8,  MIR_LEAF_I8};
+static const MirLeaf slot_kinds[MIR_LEAF_COUNT] = {MIR_LEAF_I64, MIR_LEAF_PTR, MIR_LEAF_F64, MIR_LEAF_F32,
+                                                   MIR_LEAF_N32, MIR_LEAF_U32, MIR_LEAF_N16, MIR_LEAF_U16,
+                                                   MIR_LEAF_N8,  MIR_LEAF_U8,  MIR_LEAF_I8};
 
 uint32_t mir_leaf_size(MirLeaf leaf) {
   switch (leaf) {
@@ -277,7 +277,7 @@ static MirShape compute_shape(MirLayouts *layouts, MirTy ty) {
       [MK_BOOL] = MIR_LEAF_I8,     [MK_INT] = MIR_LEAF_I64,    [MK_FLOAT] = MIR_LEAF_F64,
       [MK_INT8] = MIR_LEAF_N8,     [MK_INT16] = MIR_LEAF_N16,  [MK_INT32] = MIR_LEAF_N32,
       [MK_FLOAT32] = MIR_LEAF_F32, [MK_UINT8] = MIR_LEAF_U8,   [MK_UINT16] = MIR_LEAF_U16,
-      [MK_UINT32] = MIR_LEAF_U32,  [MK_UINT64] = MIR_LEAF_I64, [MK_PTR] = MIR_LEAF_I64};
+      [MK_UINT32] = MIR_LEAF_U32,  [MK_UINT64] = MIR_LEAF_I64, [MK_PTR] = MIR_LEAF_PTR};
   static const MirLeaf words[MIR_MAP_WORDS] = {MIR_LEAF_I64, MIR_LEAF_I64, MIR_LEAF_I64, MIR_LEAF_I64,
                                                MIR_LEAF_I64, MIR_LEAF_I64, MIR_LEAF_I64};
   const MirModule *module = layouts->module;

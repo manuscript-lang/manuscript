@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "`fn move Door.close` must be `close() Void!`: only that shape is closed at scope end, so this one would never run; return `ok()` when release cannot fail",
+        "position": {
+          "file": "close-must-return-result.ms",
+          "line": 8,
+          "column": 14,
+          "offset": 181
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/close-must-return-result.ms:8:14: type: `fn move Door.close` must be `close() Void!`: only that shape is closed at scope end, so this one would never run; return `ok()` when release cannot fail\n   |\n 8 | fn move Door.close() Void {\n   |              ^\n1 error; fix them and re-run\n"
+    }
+  }
+}

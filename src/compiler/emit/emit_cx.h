@@ -1,7 +1,8 @@
 /* compiler/emit/emit_cx.h: the state of writing one function as LLVM IR text, and the helpers shared across emit/.
  *
- * A MIR value is a run of SSA registers, one per leaf (`%v7`, `%v7.1`, ...). Registers hold i64, double and
- * i1; sized integers and Float32 are widened in registers and narrowed only in memory. A value of at most
+ * A MIR value is a run of SSA registers, one per leaf (`%v7`, `%v7.1`, ...). Registers hold i64, double, i1 and
+ * ptr (a MIR `ptr`: slots, field addresses, `var` parameters); sized integers and Float32 are widened in registers
+ * and narrowed only in memory. A handle the runtime owns (a list buffer, a boxed block) stays an i64. A value of at most
  * EMIT_DIRECT_BYTES travels as its leaves; a larger one travels as the address of a copy. A result of more
  * than one leaf is written through a hidden first parameter. Checked arithmetic splits a block into pieces
  * (`b3`, `b3.1`, ...): the last piece is the predecessor the successors' phis name. */
@@ -29,6 +30,10 @@ typedef struct EmitPoison {
 #define EMIT_METADATA_EMPTY 900005
 #define EMIT_PROF_FIRST_COLD 900006
 #define EMIT_PROF_SECOND_COLD 900007
+/* TBAA tags: any memory the program can name (what a C pointer may point at), and the task's unwinding flag,
+ * which no pointer of the program reaches. */
+#define EMIT_TBAA_MEMORY_TAG 900009
+#define EMIT_TBAA_FLAG_TAG 900011
 
 typedef struct EmitCx {
   const MirModule *module;
@@ -49,6 +54,9 @@ typedef struct EmitCx {
   const bool *is_opt_none;
   const MirBlock *forward;
   bool unwind_byte;
+  const bool *parks;        /* mir_parking_funcs of the module */
+  const bool *unwind_entry; /* mir_unwind_entries of the function; NULL when it does not read the flag or may run while unwinding */
+  const bool *flag_tested; /* blocks entered only by the clear edge of a flag test */
   const int64_t *iconst;
   const bool *narrow;
   const bool *low;
@@ -125,6 +133,15 @@ uint32_t *emit_leaf_offsets(EmitCx *cx, MirValue value);
 void emit_leaves_at(EmitCx *cx, MirValue value, const char *base, bool load);
 void emit_store_value(EmitCx *cx, MirValue value, const char *base);
 void emit_load_value(EmitCx *cx, MirValue value, const char *base);
+/* Names leaf `leaf` of `value` as a `want` register: an address read as a word, or a word used as an address, is
+ * converted first. */
+void emit_leaf_as(EmitCx *cx, MirLeaf want, MirValue value, uint32_t leaf, char *name, size_t capacity);
+/* Defines leaf `leaf` of `res` from `source`, a register or constant of kind `have` (an address or a word). */
+void emit_define_leaf(EmitCx *cx, MirValue res, uint32_t leaf, MirLeaf have, MsSpan source);
+/* Defines `res` as `base` moved by `offset` (a word register or constant) bytes. */
+void emit_define_offset(EmitCx *cx, MirValue res, MirValue base, const char *offset);
+/* Calls `msrt_alloc(bytes)`: `name` receives the block's address, and `res`, when not MIR_NONE, is defined from it. */
+void emit_alloc(EmitCx *cx, MirValue res, const char *bytes, char *name, size_t capacity);
 void emit_pointer(EmitCx *cx, MirValue value, char *name, size_t capacity);
 void emit_copy_leaf(EmitCx *cx, MirValue dst, uint32_t out_index, MirValue src, uint32_t src_index);
 void emit_zero_leaf(EmitCx *cx, MirValue dst, uint32_t index, MirLeaf leaf);

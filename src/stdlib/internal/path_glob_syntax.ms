@@ -1,7 +1,8 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	MAX_NESTING, invalid_glob from "@std/internal/path_glob_brace.ms",
+	invalid_input from "@std/internal/errors.ms",
+	MAX_NESTING from "@std/internal/path_glob_brace.ms",
 )
 
 export type ClassRange {
@@ -101,7 +102,7 @@ fn parse_class_range(chars List[Int], pos, tok_end UInt) ParsedRange? {
 
 fn parse_class(chars List[Int], start, limit UInt) ParsedAtom! {
 	end_idx := class_end(chars, start, limit)
-	if end_idx == null { return error(invalid_glob()) }
+	if end_idx == null { return error(invalid_input()) }
 
 	tok_end := end_idx + 1
 	var pos UInt = start + 1
@@ -114,7 +115,7 @@ fn parse_class(chars List[Int], start, limit UInt) ParsedAtom! {
 		if pos < tok_end and chars[pos] == 93 and not ranges.is_empty() { break }
 
 		parsed := parse_class_range(chars, pos, tok_end)
-		if parsed == null { return error(invalid_glob()) }
+		if parsed == null { return error(invalid_input()) }
 
 		pos = parsed.next
 		ranges.append(parsed.range)
@@ -152,10 +153,10 @@ fn group_end(chars List[Int], start, limit UInt) UInt? {
 }
 
 fn parse_group(chars List[Int], start, limit UInt, depth Int) ParsedAtom! {
-	if depth >= MAX_NESTING { return error(invalid_glob()) }
+	if depth >= MAX_NESTING { return error(invalid_input()) }
 
 	end_idx := group_end(chars, start + 2, limit)
-	if end_idx == null { return error(invalid_glob()) }
+	if end_idx == null { return error(invalid_input()) }
 
 	var alternatives = List[GlobSeq]()
 	var nested = 0
@@ -194,7 +195,7 @@ fn parse_atom(chars List[Int], start, limit UInt, depth Int) ParsedAtom! {
 	if c == 63 { return ok(ParsedAtom(atom: GlobAtom(kind: AtomKind.Any), used: 1)) }
 
 	if c == 92 {
-		if start + 1 >= limit { return error(invalid_glob()) }
+		if start + 1 >= limit { return error(invalid_input()) }
 		return ok(ParsedAtom(
 			atom: GlobAtom(kind: AtomKind.Literal, literal: chars[start + 1]), used: 2
 		))

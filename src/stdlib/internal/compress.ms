@@ -13,6 +13,7 @@ import (
 	c_size from "@std/c.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	to_cint, to_csize, to_cuint from "@std/internal/c_int.ms",
 	signed from "@std/internal/count.ms",
 	invalid_data,
 	invalid_input,
@@ -110,18 +111,6 @@ fn failed() Error {
 fn failure_error(kind Int) Error {
 	if kind == 3 { return limit_exceeded() }
 	return invalid_data()
-}
-
-fn to_cint(value Int) CInt {
-	return value.to_int32() or 0
-}
-
-fn to_cuint(value UInt) CUInt {
-	return value.to_uint32() or 0
-}
-
-fn to_csize(value UInt) CSize {
-	return value
 }
 
 fn window_bits_for(format Int) Int! {

@@ -171,6 +171,29 @@ static void emit_block_facts(EmitCx *cx, uint32_t block) {
   }
 }
 
+static void flag_is_clear(EmitCx *cx, MsStrBuild *out) {
+  const uint32_t n = cx->next++;
+  ms_strbuild_printf(out, "  %%uc%u = load i8, ptr %%ubp, !tbaa !%d\n  %%uz%u = icmp eq i8 %%uc%u, 0\n  call void @llvm.assume(i1 %%uz%u)\n", n, EMIT_TBAA_FLAG_TAG, n, n, n);
+}
+
+/* Blocks LLVM can already see the flag is clear in: the only way in is the clear edge of a flag test. */
+static bool *flag_tested_blocks(MsArena *arena, const EmitCx *cx, const MirFunc *func) {
+  bool *tested = MS_ARENA_NEW_ARRAY(arena, bool, func->blocks.len + 1);
+  uint32_t *preds = MS_ARENA_NEW_ARRAY(arena, uint32_t, func->blocks.len + 1);
+  for (size_t b = 0; b < func->blocks.len; b++) {
+    const MirBlockData *block = &func->blocks.ptr[b];
+    MirUnwindState state = {.site = MIR_NONE};
+    MirValue test = MIR_NONE;
+    for (size_t i = 0; i < block->insts.len; i++) {
+      if (mir_unwind_step(cx->module, cx->parks, &block->insts.ptr[i], &state)) test = block->insts.ptr[i].res;
+    }
+    for (uint32_t k = 0; k < mir_term_ntargets(&block->term); k++) preds[mir_term_target_const(&block->term, k)->block]++;
+    if (block->term.kind == MT_CONDBR && test != MIR_NONE && block->term.value == test) tested[mir_term_target_const(&block->term, 1)->block] = true;
+  }
+  for (size_t b = 0; b < func->blocks.len; b++) tested[b] = tested[b] && preds[b] == 1;
+  return tested;
+}
+
 static bool emit_instruction(EmitCx *cx, const MirInst *inst) {
   bool handled = false;
   bool ok = emit_scalar_op(cx, inst, &handled);
@@ -225,6 +248,8 @@ static bool emit_block(EmitCx *cx, uint32_t block, size_t *phi_pos, uint32_t *la
   bool ok = true;
   cx->cur_block = block;
   cx->cur_part = 0;
+  MirUnwindState flag = {.pending = cx->unwind_entry == NULL || cx->unwind_entry[block], .site = MIR_NONE};
+  bool seen = cx->unwind_entry != NULL && cx->flag_tested[block]; /* LLVM knows the flag is clear here without being told */
   for (uint32_t index = 0; ok && index <= data->insts.len; index++) {
     const bool last_one = index == data->insts.len;
     const MirInst *inst = last_one ? NULL : &data->insts.ptr[index];
@@ -233,6 +258,8 @@ static bool emit_block(EmitCx *cx, uint32_t block, size_t *phi_pos, uint32_t *la
     cx->out = &piece;
     cx->cur_index = index;
     if (last_one) {
+      /* The same fact where the function returns: once inlined, it stands right before the caller's test. */
+      if (data->term.kind == MT_RET && !flag.pending && !flag.faulted && !seen) flag_is_clear(cx, &piece);
       ok = emit_terminator(cx, &data->term, block);
       for (uint32_t i = 0; ok && i < mir_term_ntargets(&data->term); i++) {
         if (edge_split(cx, &data->term, i)) {
@@ -243,6 +270,11 @@ static bool emit_block(EmitCx *cx, uint32_t block, size_t *phi_pos, uint32_t *la
         }
       }
     } else {
+      /* Normal code runs with the unwinding flag clear. Saying so before a call lets LLVM, once it has inlined
+       * the callee, skip the test after it on every path that posted no fault. Only a callee that can park has such a test. */
+      if (inst->op == MOP_Call && inst->imm.tag == MI_FUNC && cx->parks[inst->imm.a] && !flag.pending && !flag.faulted && !seen) flag_is_clear(cx, &piece);
+      if (mir_op_is_call(inst->op)) seen = false;
+      (void)mir_unwind_step(cx->module, cx->parks, inst, &flag);
       ok = emit_instruction(cx, inst);
       if (ok) {
         emit_wide_store(cx, inst->res);
@@ -358,6 +390,9 @@ bool emit_function(EmitCx *cx, uint32_t index) {
       }
     }
   }
+  /* Drop glue and unwind-only functions can be entered with the flag set. */
+  cx->unwind_entry = cx->unwind_byte && !func->glue && !func->raw_scratch && cx->parks[index] ? mir_unwind_entries(&scratch, cx->module, cx->parks, func) : NULL;
+  cx->flag_tested = cx->unwind_entry ? flag_tested_blocks(&scratch, cx, func) : NULL;
   cx->is_iconst = is_iconst;
   cx->is_opt_none = is_opt_none;
   cx->iconst = iconst;
@@ -432,6 +467,7 @@ bool emit_function(EmitCx *cx, uint32_t index) {
   cx->iconst = NULL;
   cx->poison = NULL;
   cx->unwind_byte = false;
+  cx->unwind_entry = cx->flag_tested = NULL;
   cx->ncells = cx->npoison = 0;
   emit_wide_end(cx);
   return ok;

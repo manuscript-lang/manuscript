@@ -183,7 +183,7 @@ typedef struct MsLiveness { MsLiveMap uses; } MsLiveness;
 static inline uint64_t ms_live_key(MsNode node, uint32_t binding) { return ((uint64_t)node << 32) | binding; }
 typedef struct MsLiveQuery { MsNode at; uint32_t binding; bool live_after; } MsLiveQuery;
 
-MsLiveness ms_live_compute(const MsFacts *facts, const MsNames *names, MsArena *arena, MsStmts body);
+MsLiveness ms_live_compute(const MsFacts *facts, const MsNames *names, MsStmts body);
 void ms_live_compute_queries(const MsFacts *facts, const MsNames *names, MsStmts body, MsLiveQuery *queries, size_t query_count);
 void ms_liveness_free(MsLiveness *liveness);
 

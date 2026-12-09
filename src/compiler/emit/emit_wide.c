@@ -6,6 +6,7 @@
 #include "base/fatal.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_pass.h"
+#include <stdio.h>
 
 struct EmitWide {
   bool *held, *incoming, *stored;
@@ -392,13 +393,17 @@ static void offset_pointer(EmitCx *cx, const char *base, uint32_t offset, char *
 
 bool emit_closure_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  char env[24], at[24], callee[24];
+  char env[40], at[24], callee[24], lead[48];
   switch ((MirOp)inst->op) {
-  case MOP_FuncAddr:
-    ms_strbuild_printf(cx->out, "  %%v%u = ptrtoint ptr ", inst->res);
+  case MOP_FuncAddr: {
+    MsStrBuild *out = cx->out, symbol = ms_strbuild_new();
+    cx->out = &symbol;
     emit_function_symbol(cx, inst->imm.a);
-    ms_strbuild_append_text(cx->out, " to i64\n");
+    cx->out = out;
+    emit_define_leaf(cx, inst->res, 0, MIR_LEAF_PTR, ms_strbuild_span(&symbol));
+    ms_strbuild_free(&symbol);
     return true;
+  }
   case MOP_ClosureCap:
   case MOP_ClosureCapAddr: {
     MirClosureLayout layout = mir_closure_layout(cx->layouts, cx->func);
@@ -406,7 +411,8 @@ bool emit_closure_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     if (index >= layout.ncaptures) { cx->why = "capture out of range"; return false; }
     uint32_t offset = layout.captures[index].offset;
     if (inst->op == MOP_ClosureCapAddr) {
-      ms_strbuild_printf(cx->out, "  %%v%u = add i64 %%v%u, %u\n", inst->res, inst->args[0], offset);
+      snprintf(at, sizeof at, "%u", offset);
+      emit_define_offset(cx, inst->res, inst->args[0], at);
     } else if (layout.captures[index].leaves.len != 0) {
       emit_pointer(cx, inst->args[0], env, sizeof env);
       offset_pointer(cx, env, offset, at, sizeof at);
@@ -419,7 +425,8 @@ bool emit_closure_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     emit_pointer(cx, inst->args[0], env, sizeof env);
     offset_pointer(cx, env, 16, at, sizeof at);
     { uint32_t n = cx->next++; ms_strbuild_printf(cx->out, "  %%k%u = load ptr, ptr %s\n", n, at); emit_register_name(callee, sizeof callee, "k", n); }
-    emit_call_to(cx, inst, callee, NULL);
+    snprintf(lead, sizeof lead, "ptr %s", env); /* a closure's function takes its environment as an address */
+    emit_call_to(cx, inst, callee, lead);
     return true;
   default:
     *handled = false;
@@ -428,6 +435,13 @@ bool emit_closure_op(EmitCx *cx, const MirInst *inst, bool *handled) {
 }
 
 enum { TAG_OWNED = 0, TAG_BOX = 1, TAG_VIEW = 2, TAG_MASK = 3 };
+
+/* The data block of `iface` as the address its vtable's functions take, written as a typed argument. */
+static void data_argument(EmitCx *cx, MirValue iface, char *out, size_t cap) {
+  char data[40];
+  emit_pointer(cx, iface, data, sizeof data);
+  snprintf(out, cap, "ptr %s", data);
+}
 
 static void untag(EmitCx *cx, MirValue iface, char *out, size_t cap) {
   uint32_t n = cx->next++;
@@ -447,7 +461,7 @@ static bool vtable_word(EmitCx *cx, uint32_t vtable, char *out, size_t cap) {
 
 bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  char table[24], object[24], slot[24], callee[24], lead[24];
+  char table[24], object[40], slot[24], callee[24], lead[48], bytes[24];
   switch ((MirOp)inst->op) {
   case MOP_IfaceNew:
   case MOP_IfaceBorrow: {
@@ -460,8 +474,8 @@ bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled) {
       ms_strbuild_printf(cx->out, "  %%v%u = ptrtoint ptr %s to i64\n", inst->res, object);
     } else {
       uint32_t size = mir_type_mem(cx->layouts, type).size;
-      ms_strbuild_printf(cx->out, "  %%v%u = call i64 @msrt_alloc(i64 %u)\n", inst->res, size > 0 ? size : 1);
-      emit_pointer(cx, inst->res, object, sizeof object);
+      snprintf(bytes, sizeof bytes, "%u", size > 0 ? size : 1);
+      emit_alloc(cx, inst->res, bytes, object, sizeof object);
     }
     if (emit_leaves(cx, type).len > 0) emit_store_value(cx, inst->args[0], object);
     ms_strbuild_printf(cx->out, "  %%v%u.1 = add i64 %s, %u\n", inst->res, table, tag);
@@ -475,11 +489,11 @@ bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     ms_strbuild_printf(cx->out,
                        "  %%t%ua = add i64 %s, %u\n  %%p%u = inttoptr i64 %%t%ua to ptr\n  %%k%u = load i64, ptr %%p%u\n"
                        "  %%z%u = icmp eq i64 %%k%u, 0\n  %%m%u = select i1 %%z%u, i64 1, i64 %%k%u\n"
-                       "  %%v%u = call i64 @msrt_alloc(i64 %%m%u)\n  %%d%u = inttoptr i64 %%v%u to ptr\n"
+                       "  %%d%u = call ptr @msrt_alloc(i64 %%m%u)\n  %%v%u = ptrtoint ptr %%d%u to i64\n"
                        "  %%from%u = inttoptr i64 %%v%u to ptr\n  call void @llvm.memcpy.p0.p0.i64(ptr %%d%u, ptr %%from%u, i64 %%k%u, i1 false)\n"
                        "  %%v%u.1 = add i64 %s, %u\n",
                        n, table, 8 * (2 + cx->module->ifaces.ptr[data->id].nmethods), n, n, n, n, n, n, n, n, n,
-                       inst->res, n, n, inst->res, n, inst->args[0], n, n, n, inst->res, table, TAG_BOX);
+                       n, n, inst->res, n, n, inst->args[0], n, n, n, inst->res, table, TAG_BOX);
     return true;
   }
   case MOP_CallMethod:
@@ -487,20 +501,20 @@ bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     { uint32_t n = cx->next++; ms_strbuild_printf(cx->out, "  %%p%u = inttoptr i64 %s to ptr\n", n, table); emit_register_name(table, sizeof table, "p", n); }
     offset_pointer(cx, table, 8 * (1 + inst->imm.b), slot, sizeof slot);
     { uint32_t code = cx->next++; ms_strbuild_printf(cx->out, "  %%k%u = load ptr, ptr %s\n", code, slot); emit_register_name(callee, sizeof callee, "k", code); }
-    lead[0] = 'i'; lead[1] = '6'; lead[2] = '4'; lead[3] = ' ';
-    emit_register_name(lead + 4, sizeof lead - 4, "v", inst->args[0]);
+    data_argument(cx, inst->args[0], lead, sizeof lead);
     emit_call_to(cx, inst, callee, lead);
     return true;
-  case MOP_IfaceData: ms_strbuild_printf(cx->out, "  %%v%u = add i64 %%v%u, 0\n", inst->res, inst->args[0]); return true;
+  case MOP_IfaceData: emit_copy_leaf(cx, inst->res, 0, inst->args[0], 0); return true;
   case MOP_IfaceTag: ms_strbuild_printf(cx->out, "  %%v%u = and i64 %%v%u.1, %d\n", inst->res, inst->args[0], TAG_MASK); return true;
   case MOP_Clone: {
     const MirTyData *data = mir_ty_data(cx->module, emit_value_type(cx, inst->args[0]));
     if (data->kind != MK_IFACE) { *handled = false; return true; }
     untag(cx, inst->args[0], table, sizeof table);
     uint32_t n = cx->next++;
+    data_argument(cx, inst->args[0], lead, sizeof lead);
     ms_strbuild_printf(cx->out, "  %%t%ua = add i64 %s, %u\n  %%p%u = inttoptr i64 %%t%ua to ptr\n  %%k%u = load ptr, ptr %%p%u\n"
-                                "  %%v%u = call i64 %%k%u(i64 %%v%u)\n  %%v%u.1 = add i64 %s, 0\n",
-                       n, table, 8 * (1 + cx->module->ifaces.ptr[data->id].nmethods), n, n, n, n, inst->res, n, inst->args[0], inst->res, table);
+                                "  %%c%u = call ptr %%k%u(%s)\n  %%v%u = ptrtoint ptr %%c%u to i64\n  %%v%u.1 = add i64 %s, 0\n",
+                       n, table, 8 * (1 + cx->module->ifaces.ptr[data->id].nmethods), n, n, n, n, n, n, lead, inst->res, n, inst->res, table);
     return true;
   }
   case MOP_IfaceIs: {
@@ -521,7 +535,8 @@ bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   }
   case MOP_IfaceDestroy:
     untag(cx, inst->args[0], table, sizeof table);
-    { uint32_t n = cx->next++; ms_strbuild_printf(cx->out, "  %%p%u = inttoptr i64 %s to ptr\n  %%k%u = load ptr, ptr %%p%u\n  call void %%k%u(i64 %%v%u)\n", n, table, n, n, n, inst->args[0]); }
+    data_argument(cx, inst->args[0], lead, sizeof lead);
+    { uint32_t n = cx->next++; ms_strbuild_printf(cx->out, "  %%p%u = inttoptr i64 %s to ptr\n  %%k%u = load ptr, ptr %%p%u\n  call void %%k%u(%s)\n", n, table, n, n, n, lead); }
     return true;
   default:
     *handled = false;
@@ -549,17 +564,21 @@ bool emit_string_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     ms_strbuild_printf(cx->out,
                        "  store i64 %%v%u, ptr %s\n  %%o%ua = getelementptr i8, ptr %s, i64 8\n"
                        "  store i64 %%v%u.1, ptr %%o%ua\n  %%o%uk = lshr i64 %%v%u.1, %d\n"
-                       "  %%o%ui = icmp eq i64 %%o%uk, %u\n  %%o%uy = ptrtoint ptr %s to i64\n"
-                       "  %%v%u = select i1 %%o%ui, i64 %%o%uy, i64 %%v%u\n",
+                       "  %%o%ui = icmp eq i64 %%o%uk, %u\n  %%o%uy = inttoptr i64 %%v%u to ptr\n"
+                       "  %%o%ux = select i1 %%o%ui, ptr %s, ptr %%o%uy\n",
                        inst->args[0], base, n, base, inst->args[0], n, n, inst->args[0], MS_STRING_TAG_SHIFT,
-                       n, n, MS_STRING_TAG_INLINE, n, base, inst->res, n, n, inst->args[0]);
+                       n, n, MS_STRING_TAG_INLINE, n, inst->args[0], n, n, base, n);
+    emit_text_name(base, sizeof base, "o", n, "x", MIR_NONE);
+    emit_define_leaf(cx, inst->res, 0, MIR_LEAF_PTR, ms_span_of_text(base));
     return true;
   }
-  case MOP_MemCopy:
-    ms_strbuild_printf(cx->out, "  %%o%ud = inttoptr i64 %%v%u to ptr\n  %%o%us = inttoptr i64 %%v%u to ptr\n"
-                                "  call void @llvm.memcpy.p0.p0.i64(ptr %%o%ud, ptr %%o%us, i64 %%v%u, i1 false)\n",
-                       n, inst->args[0], n, inst->args[1], n, n, inst->args[2]);
+  case MOP_MemCopy: {
+    char to[40], from[40];
+    emit_pointer(cx, inst->args[0], to, sizeof to);
+    emit_pointer(cx, inst->args[1], from, sizeof from);
+    ms_strbuild_printf(cx->out, "  call void @llvm.memcpy.p0.p0.i64(ptr %s, ptr %s, i64 %%v%u, i1 false)\n", to, from, inst->args[2]);
     return true;
+  }
   case MOP_BytesLit:
   case MOP_ConstView: {
     uint32_t id = (uint32_t)inst->imm.i;
