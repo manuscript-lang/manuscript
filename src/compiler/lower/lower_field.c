@@ -230,7 +230,7 @@ static bool consume_moved_field(LowerFn *fn, const MsExpr *place) {
 }
 
 static void field_hole(LowerFn *fn, MirValue address, MirTy ty) {
-  mir_b_put(&fn->b, address, mir_b_take(&fn->b, mir_b_slot(&fn->b, ty), ty));
+  mir_b_put(&fn->b, address, fn_hole(fn, ty));
 }
 
 static bool close_or_drop_replaced_field(LowerFn *fn, const MsExpr *place, MirValue old) {
@@ -292,7 +292,7 @@ bool fn_take_field_out(LowerFn *fn, const MsExpr *expr, MirValue *value) {
   if (fn->placing_member == expr || ms_facts_use(fn->facts, expr->id) != MS_USE_MOVE || !fn_drops(fn, ty) ||
       !field_path(fn, expr, fields, &count, &root, true) || !closing_cell(fn, root, &slot, &rty, NULL, NULL) ||
       !fn_take_field(fn, expr, &record, value)) return false;
-  return fn_put_field(fn, expr, record, mir_b_take(&fn->b, mir_b_slot(&fn->b, ty), ty));
+  return fn_put_field(fn, expr, record, fn_hole(fn, ty));
 }
 
 bool fn_late_field(LowerFn *fn, const MsExpr *expr, MsRef *out) {

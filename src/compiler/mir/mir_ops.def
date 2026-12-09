@@ -106,6 +106,7 @@ MIR_OP(IfaceOwn, "iface.own", MIR_K_NONE, 1, MIR_E_ALLOC|MIR_E_READS)
 MIR_OP(IfaceData, "iface.data", MIR_K_NONE, 1, 0)
 MIR_OP(IfaceIs, "iface.is", MIR_K_VTABLE, 1, 0)
 MIR_OP(IfaceTag, "iface.tag", MIR_K_NONE, 1, 0)
+MIR_OP(IfaceTable, "iface.table", MIR_K_NONE, 1, 0) /* the table word, tag bits and all: 0 only for the zero value */
 MIR_OP(IfaceDestroy, "iface.destroy", MIR_K_NONE, 0, MIR_E_READS|MIR_E_WRITES|MIR_E_OWNERSHIP)
 MIR_OP(Clone, "clone", MIR_K_NONE, 1, MIR_E_READS|MIR_E_ALLOC|MIR_E_OWNERSHIP)
 MIR_OP(Drop, "drop", MIR_K_NONE, 0, MIR_E_WRITES|MIR_E_OWNERSHIP)
