@@ -32,7 +32,6 @@ static inline MS_ALWAYS_INLINE void prm_reset_row(size_t row) {
   cold->deadline = NO_TIME;
   cold->limit = NO_TIME;
   cold->retry = NULL;
-  cold->fd = -1;
   cold->report = (MsFaultText){0};
   cold->cancel = 0;
   cold->started = ms_string_empty();
@@ -817,7 +816,6 @@ void ms_promise_hooks(MsSchedHooks *hooks) {
   hooks->end_started = promise_end_started;
   hooks->timer_live = promise_timer_live;
   hooks->timer_fire = promise_timer_fire;
-  hooks->fd_ready = promise_fd_ready;
   hooks->mail = prm_mail;
   hooks->idle = promise_idle_work;
   hooks->idle_over = promise_idle_over;

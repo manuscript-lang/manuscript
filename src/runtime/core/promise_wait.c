@@ -286,7 +286,7 @@ int64_t ms_promise_wait_any(const MsPromise *ids, size_t count, int64_t timeout_
   }
 }
 
-/* ---- sleeps, limits & descriptors ---- */
+/* ---- sleeps & limits ---- */
 
 MsPromise ms_promise_sleep(int64_t ns) {
   const MsPromise id = ms_promise_new();
@@ -295,14 +295,6 @@ MsPromise ms_promise_sleep(int64_t ns) {
   promise_table.cold.ptr[row].deadline = at;
   ms_sched_arm((uint64_t)id, at);
   return id;
-}
-
-static void pwait_readiness_timed_out(MsPromise id, size_t row) {
-  promise_leave_fd(id, row);
-  const ptrdiff_t again = promise_row_of(id);
-  if (again >= 0 && promise_table.hot.ptr[again].state == STATE_PENDING) {
-    ms_promise_io_done_int(id, MS_WAIT_TIMEOUT);
-  }
 }
 
 bool promise_timer_live(uint64_t id, int64_t deadline) {
@@ -324,52 +316,8 @@ void promise_timer_fire(uint64_t id, int64_t deadline) {
       promise_table.cold.ptr[row].deadline == deadline) {
     Cold *const cold = &promise_table.cold.ptr[row];
     cold->deadline = NO_TIME;
-    if (cold->fd >= 0) {
-      pwait_readiness_timed_out(promise, (size_t)row);
-    } else if (cold->events != 0) {
-      ms_promise_io_done_int(promise, cold->events);
-    } else {
-      ms_promise_io_done_unit(promise);
-    }
+    ms_promise_io_done_unit(promise);
   }
-}
-
-int64_t msrt_fd_wait(int64_t fd, int64_t events) {
-  const MsPromise id = ms_promise_new();
-  if (fd < 0) {
-    ms_promise_io_done_int(id, 0);
-    return id;
-  }
-  const int armed = ms_sched_fd_wait_begin((uint64_t)id, (int)fd, (uint32_t)events);
-  if (armed == MS_POLL_FAILED) {
-    ms_promise_io_done_int(id, 0);
-  } else if (armed == MS_POLL_ALWAYS) {
-    const int64_t at = ms_sched_now() + 2 * 1000 * 1000;
-    Cold *const cold = &promise_table.cold.ptr[promise_new_row(id)];
-    cold->events = (uint32_t)events;
-    cold->deadline = at;
-    ms_sched_arm((uint64_t)id, at);
-  } else {
-    Cold *const cold = &promise_table.cold.ptr[promise_new_row(id)];
-    cold->fd = (int)fd;
-    cold->events = (uint32_t)events;
-  }
-  return id;
-}
-
-bool promise_fd_ready(uint64_t id, uint32_t bits) {
-  const MsPromise promise = (MsPromise)id;
-  const ptrdiff_t found = promise_row_of(promise);
-  if (found < 0 || promise_table.hot.ptr[found].state != STATE_PENDING) {
-    return true;
-  }
-  const uint32_t wanted = bits & (promise_table.cold.ptr[found].events | MS_WAIT_HUP);
-  if (wanted == 0) {
-    return false;
-  }
-  promise_table.cold.ptr[found].fd = -1;
-  ms_promise_io_done_int(promise, wanted);
-  return true;
 }
 
 /* ---- idle work stealing ---- */

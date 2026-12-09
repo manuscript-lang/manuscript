@@ -11,8 +11,9 @@ enum {
   PRK_IDLE_TRIM_WARM = 256,
 };
 
-#define PRK_WAITER_PRIVATE ((uint32_t)MS_WAIT_PROMISE)
 #define PRK_WORD_TASK (UINT64_C(1) << 63)
+#define PRK_UNPOLLED_RETRY_NS \
+  (INT64_C(2) * 1000 * 1000) /* how long a stream waits before retrying an unpolled descriptor */
 
 static const char prk_deadlock_message[] =
     "deadlock: every task is waiting and nothing can wake them; a wait has no matching completion, timer, "
@@ -144,7 +145,7 @@ static void prk_unlink_node(MsSched *sched, MsFdQueue *queue, MsNode node) {
 
 static uint32_t prk_combined_events(const MsSched *sched, const MsFdQueue *queue, uint32_t asked) {
   for (MsNode node = queue->oldest; node != 0; node = sched->waiters.ptr[node - 1].next) {
-    const uint32_t other = sched->waiters.ptr[node - 1].events & ~PRK_WAITER_PRIVATE;
+    const uint32_t other = sched->waiters.ptr[node - 1].events;
     asked = ((asked | other) & ~MS_WAIT_EDGE) | (asked & other & MS_WAIT_EDGE);
   }
   return asked;
@@ -194,34 +195,6 @@ static void prk_leave_node(MsSched *sched, int fd, MsNode node) {
     sched->poll.unwatch(fd);
   } else {
     ms_park_rearm(sched, fd);
-  }
-}
-
-int ms_sched_fd_wait_begin(uint64_t id, int fd, uint32_t events) {
-  MsSched *const sched = ms_sched();
-  MsFdQueue *const queue = prk_queue_of(sched, fd);
-  const int armed = sched->poll.watch(fd, prk_combined_events(sched, queue, events));
-  if (armed != MS_POLL_ARMED) {
-    return armed;
-  }
-  const MsNode node = prk_node_alloc(sched);
-  sched->waiters.ptr[node - 1] = (MsWaiter){.owner = id, .events = events | MS_WAIT_PROMISE, .fd = fd};
-  prk_append_node(sched, queue, node);
-  sched->fd_waiting++;
-  return MS_POLL_ARMED;
-}
-
-void ms_sched_fd_wait_end(uint64_t id, int fd) {
-  MsSched *const sched = ms_sched();
-  if (fd < 0 || (size_t)fd >= sched->fd_queues.len) {
-    return;
-  }
-  for (MsNode node = sched->fd_queues.ptr[fd].oldest; node != 0; node = sched->waiters.ptr[node - 1].next) {
-    const MsWaiter *const waiter = &sched->waiters.ptr[node - 1];
-    if (waiter->owner == id && (waiter->events & MS_WAIT_PROMISE) != 0) {
-      prk_leave_node(sched, fd, node);
-      return;
-    }
   }
 }
 
@@ -353,16 +326,7 @@ static void prk_deliver(MsSched *sched, int fd, uint32_t bits) {
   MsNode node = sched->fd_queues.ptr[fd].oldest;
   while (node != 0) {
     const MsWaiter waiter = sched->waiters.ptr[node - 1];
-    const MsNode this_node = node;
     node = waiter.next;
-    if ((waiter.events & MS_WAIT_PROMISE) != 0) {
-      const uint32_t wanted = bits & (waiter.events | MS_WAIT_HUP) & (MS_WAIT_READ | MS_WAIT_WRITE | MS_WAIT_HUP);
-      const MsFdNotify notify = sched->hooks.fd_ready;
-      if (wanted != 0 && notify != NULL && notify(waiter.owner, wanted)) {
-        prk_leave_node(sched, fd, this_node);
-      }
-      continue;
-    }
     MsTask *const task = ms_task_lookup(sched, waiter.owner);
     if (task != NULL) {
       const uint32_t woken = bits & (task->wait_events | MS_WAIT_HUP);
@@ -566,7 +530,7 @@ uint32_t ms_task_wait_fd_at(int fd, uint32_t events, int64_t at_ns) {
       return MS_WAIT_FAILED;
     }
     if (ready_now) {
-      return events & (MS_WAIT_READ | MS_WAIT_WRITE);
+      return (events & (MS_WAIT_READ | MS_WAIT_WRITE)) | MS_WAIT_UNPOLLED;
     }
   }
   task->wait_events = events;
@@ -581,6 +545,32 @@ uint32_t ms_task_wait_fd(int fd, uint32_t events, int64_t timeout_ns) {
 }
 
 uint32_t ms_task_sleep(int64_t ns) { return ms_task_wait_fd(-1, 0, ns > 0 ? ns : 0); }
+
+/* The descriptor wait of @std/io streams: the ready bits, 0 when the descriptor cannot be watched, -1 when the
+ * task's read limit or an enclosing promise's deadline passed, -2 when the task was cancelled. A descriptor the
+ * poller cannot watch reads as ready after a short sleep, so a stream retrying it never spins. */
+int64_t msrt_fd_wait(int64_t fd, int64_t events) {
+  if (fd < 0) {
+    return 0;
+  }
+  const uint32_t asked = (uint32_t)events & (MS_WAIT_READ | MS_WAIT_WRITE);
+  const int64_t at = ms_task_defer_deadline();
+  uint32_t got = ms_task_wait_fd_at((int)fd, asked, at);
+  if ((got & MS_WAIT_UNPOLLED) != 0) {
+    const int64_t retry = ms_sched_deadline_after(PRK_UNPOLLED_RETRY_NS);
+    got = ms_task_wait_fd_at(-1, 0, retry < at ? retry : at);
+    if ((got & MS_WAIT_CANCELLED) == 0 && ms_sched_now() < at && !ms_task_read_limit_passed()) {
+      return asked;
+    }
+  }
+  if ((got & MS_WAIT_CANCELLED) != 0) {
+    return -2;
+  }
+  if ((got & MS_WAIT_TIMEOUT) != 0) {
+    return -1;
+  }
+  return (got & MS_WAIT_FAILED) != 0 ? 0 : (int64_t)(got & (MS_WAIT_READ | MS_WAIT_WRITE | MS_WAIT_HUP));
+}
 
 void ms_task_wake_fd(MsTaskHandle handle, int fd) {
   MsSched *const sched = ms_sched_if_any();
