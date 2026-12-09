@@ -254,11 +254,11 @@ fn civil_of(local_seconds, nanosecond Int) Civil {
 }
 
 // The calendar fields of a local time.
-export type CalendarFields {
+export type LocalFields {
 	year, month, day, hour, minute, second, nanosecond Int
 }
 
-fn local_seconds(f CalendarFields) Int {
+fn local_seconds(f LocalFields) Int {
 	return (
 		days_from_civil(f.year, f.month, f.day) * SECONDS_PER_DAY + f.hour * 3600
 		+ f.minute * 60 + f.second
@@ -266,20 +266,20 @@ fn local_seconds(f CalendarFields) Int {
 }
 
 // Whether the fields name a real date of years 1 through 9999.
-fn date_valid(f CalendarFields) Bool {
+fn date_valid(f LocalFields) Bool {
 	if f.year < 1 or f.year > 9999 or f.month < 1 or f.month > 12 { return false }
 	return f.day >= 1 and f.day <= days_in_month(f.year, f.month)
 }
 
 // Whether the fields name a real time of day.
-fn time_valid(f CalendarFields) Bool {
+fn time_valid(f LocalFields) Bool {
 	if f.hour < 0 or f.hour > 23 or f.minute < 0 or f.minute > 59 { return false }
 	if f.second < 0 or f.second > 59 { return false }
 
 	return f.nanosecond >= 0 and f.nanosecond < NANOS_PER_SECOND
 }
 
-fn fields_valid(f CalendarFields) Bool {
+fn fields_valid(f LocalFields) Bool {
 	return date_valid(f) and time_valid(f)
 }
 
@@ -394,7 +394,7 @@ export fn time_parse_timestamp(text String) Timestamp! {
 
 	fraction := parse_fraction(bytes, 19)?
 	offset := parse_offset(bytes, fraction.end)?
-	fields := CalendarFields(
+	fields := LocalFields(
 		year: parse_digits(bytes, 0, 4), month: parse_digits(bytes, 5, 7),
 		day: parse_digits(bytes, 8, 10), hour: parse_digits(bytes, 11, 13),
 		minute: parse_digits(bytes, 14, 16), second: parse_digits(bytes, 17, 19),
@@ -550,7 +550,7 @@ export fn time_timestamp_format(
 	return run.out.build().decode_utf8() or ""
 }
 
-export fn time_local_from_calendar(fields CalendarFields) Int! {
+export fn time_local_from_calendar(fields LocalFields) Int! {
 	if not fields_valid(fields) { return error(out_of_range()) }
 	return ok(local_seconds(fields))
 }

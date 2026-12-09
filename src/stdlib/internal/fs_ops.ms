@@ -4,7 +4,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	CInt, CMemory, CSize, Ptr, c_memory, pointer_to from "@std/c.ms",
 	BigInt, big_int_of_int from "@std/math/math.ms",
-	DirectoryEntry, FileInfo, FileKind from "@std/os/fs.ms",
+	DirectoryEntry, FileInfo, FileKind, OpenMode from "@std/os/fs.ms",
 	Timestamp from "@std/time.ms",
 
 	msstd_process_working_directory from "@std/internal/env.ms",
@@ -654,4 +654,21 @@ export fn fs_file_write_vectors(
 		msstd_fs_file_pwrite(file, if cur < 0 { 0 } else { cur }, buf, cur >= 0)?
 		if cur >= 0 { cur += buf.length() }
 	}
+}
+
+// The runtime's mode text: `x` after the first letter makes creation exclusive.
+export fn fs_open_flags(mode OpenMode, exclusive Bool) String {
+	base := match mode {
+		Read => "r"
+		ReadWrite => "r+"
+		Write => "w"
+		WriteRead => "w+"
+		Append => "a"
+		AppendRead => "a+"
+	}
+
+	if not exclusive or base.starts_with("r") { return base.clone() }
+	if base.starts_with("w") { return base.replace_first("w", "wx") }
+
+	return base.replace_first("a", "ax")
 }
