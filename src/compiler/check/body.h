@@ -38,6 +38,7 @@ typedef struct Body {
   MsTy result, self_ty, hint, fixture_ty, returned;
   MsSpan source;
   bool quiet, defer_uninferred, saw_return, c_call_arg;
+  bool settling; /* inside a closure whose result no return has settled yet: an uninferred call waits */
   uint32_t uninferred;
   const MsExpr *statement_match, *borrowing_probe, *returned_expr, *c_ptr_arg;
   MsPendingTryList pending_tries;

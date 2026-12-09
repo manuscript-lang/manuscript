@@ -135,11 +135,11 @@ test "match expressions preserve returns and cleanup" {
 	var temporary = expect_ok(temporary("manuscript-match-"))?
 	dir := temporary.path()
 	parsed := amount(text: "3", marker: f"{dir}/parsed")
-	expect_false(parsed != Result[Int].ok(value: 4))?
+	expect_false(parsed != ok(value: 4))?
 	expect_true(closed(f"{dir}/parsed"))?
 
 	invalid := amount(text: "invalid", marker: f"{dir}/invalid")
-	(expect_false(invalid != Result[Int].error(cause: Error("Invalid amount")))?)
+	(expect_false(invalid != error(cause: Error("Invalid amount")))?)
 	expect_true(closed(f"{dir}/invalid"))?
 	temporary.close()?
 
@@ -255,10 +255,11 @@ fn combine(first, second Int) Int => return first + second
 fn propagated(text String) Int! {
 	result := match text.parse_int() {
 		value => {
-			Result[Int].ok(value: value)?
+			ok(value: value)?
 		}
 		null => {
-			Result[Int].error(cause: Error("missing"))?
+			missing Int! := error(cause: Error("missing"))
+			missing?
 		}
 	}
 
@@ -286,8 +287,8 @@ fn returned_loop(value Int?) Int {
 test "expression exits preserve caller boundaries and evaluation order" {
 	var counter = Counter(count: 0)
 	expect_false((returned_argument(counter)?) != 17 or counter.count != 0)?
-	expect_equal(propagated("3"), Result[Int].ok(value: 3))?
-	expect_equal(propagated("no"), Result[Int].error(cause: Error("missing")))?
+	expect_equal(propagated("3"), ok(value: 3))?
+	expect_equal(propagated("no"), error(cause: Error("missing")))?
 
 	present Int? := 1
 	absent Int? := null

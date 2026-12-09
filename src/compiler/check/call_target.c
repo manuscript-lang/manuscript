@@ -286,6 +286,7 @@ static bool member_target(Body *body, const MsExpr *callee, Target *target) {
   if (named->kind == MS_E_NAME && body_find_local(body, named->u.sym) == NULL) {
     const MsSymbol *sym = body_find_symbol(body, named->u.sym);
     if (sym != NULL && sym->kind == MS_SYMBOL_TYPE) {
+      if (ms_ty_is(&body->program->types, sym->ty, MS_BUILTIN_Result) && body_report_type_member(body, callee->pos, sym->ty, callee->u.member.name, true)) return false;
       if (applied) {
         body_set_ref(body, named->id, body_symbol_ref(body, sym));
         if (!body_resolve_head_args(body, left, sym, &target->explicit_args)) return false;

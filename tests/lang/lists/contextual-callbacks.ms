@@ -61,7 +61,7 @@ test "contextual callbacks and inline returns" {
 	expect_equal(nested(2), 6)?
 
 	success := with_result(() => ok(4))
-	expect_equal(success, Result[Int].ok(4))?
+	expect_equal(success, ok(4))?
 
 	propagated := with_result(
 		() => {
@@ -70,7 +70,7 @@ test "contextual callbacks and inline returns" {
 		}
 	)
 
-	expect_equal(propagated, Result[Int].ok(5))?
+	expect_equal(propagated, ok(5))?
 
 	failed := with_result(
 		() => {
@@ -78,7 +78,7 @@ test "contextual callbacks and inline returns" {
 		}
 	)
 
-	expect_equal(failed, Result[Int].error(Error("expected")))?
+	expect_equal(failed, error(Error("expected")))?
 
 	subtract fn(Int, Int) Int := (a, b) => a - b
 	expect_equal(subtract(7, 2), 5)?

@@ -249,6 +249,10 @@ static MsBuiltin builtin_of(const MsCheckProgram *program, const MsSymbol *symbo
   return by_id;
 }
 
+static bool prelude_case_name(MsSpan text) {
+  return ms_span_is_text(text, "some") || ms_span_is_text(text, "null") || ms_span_is_text(text, "ok") || ms_span_is_text(text, "error");
+}
+
 void ms_check_declare(MsCheckProgram *program, uint32_t module) {
   const MsModule *tree = program->modules.ptr[module].tree;
   program->modules.ptr[module].symbols_from = (uint32_t)program->symbols.len;
@@ -258,7 +262,7 @@ void ms_check_declare(MsCheckProgram *program, uint32_t module) {
     MsName name = MS_NAME_EMPTY;
     if (!ms_decl_name(decl, &name)) continue;
     const MsSpan text = ms_names_span(program->names, name);
-    if (user && (ms_span_is_text(text, "some") || ms_span_is_text(text, "null") || ms_span_is_text(text, "ok") || ms_span_is_text(text, "error"))) {
+    if (user && prelude_case_name(text)) {
       ms_check_reportf(program, module, decl->pos, MS_CHECK_RESOLUTION,
                        "declaration %N reuses a prelude constructor name; rename it, because %N always refers to the prelude case", name, name);
     }
@@ -266,6 +270,12 @@ void ms_check_declare(MsCheckProgram *program, uint32_t module) {
       ms_check_reportf(program, module, decl->pos, MS_CHECK_RESOLUTION,
                        "declaration %N reuses a prelude name; rename it, because %N always refers to the standard declaration", name, name);
       continue;
+    }
+    for (uint32_t at = 0; user && decl->kind == MS_D_ENUM && at < decl->u.enumeration.cases.len; at++) {
+      const MsCase *kase = decl->u.enumeration.cases.ptr[at];
+      if (!prelude_case_name(ms_names_span(program->names, kase->name))) continue;
+      ms_check_reportf(program, module, kase->pos, MS_CHECK_RESOLUTION,
+                       "enum case %N reuses a prelude constructor name; rename it, because %N always refers to the prelude case", kase->name, kase->name);
     }
     if (ms_builtin_primitive(text) != MS_BUILTIN_NONE || ms_scope_has(&program->modules.ptr[module].scope, name)) {
       ms_check_reportf(program, module, decl->pos, MS_CHECK_RESOLUTION,

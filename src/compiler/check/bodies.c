@@ -210,6 +210,10 @@ static void stmt_bind(Body *body, const MsStmt *stmt) {
   const MsTy value = body_expect(body, stmt->u.bind.value, declared, ctx);
   if (stmt->u.bind.ty == NULL && body_is_none_type(body, value)) {
     body_report_uninferred_none(body, stmt->u.bind.value->pos);
+  } else if (stmt->u.bind.ty == NULL && value != MS_TY_NONE && !body->quiet && stmt->u.bind.value->kind != MS_E_MEMBER &&
+             body_has_foreign_variable(body, value)) {
+    ms_check_reportf(body->program, body->module, stmt->u.bind.value->pos, MS_CHECK_TYPE,
+                     "cannot infer the type of this value: %T leaves a type parameter open; annotate the binding with the full type", value);
   }
   const MsExpr *named = stmt->u.bind.value;
   const MsExpr *callee = named->kind == MS_E_CALL ? named->u.call.callee : NULL;
