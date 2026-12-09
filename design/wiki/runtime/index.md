@@ -68,3 +68,4 @@ Cancellation, cleanup, resources, networking, promises, and test helpers.
 - [Set and Bool-map inserts copy the entry by constant size](set-and-bool-map-inserts-copy-the-entry-by-constant-size.md): constant-size Int/String insert paths in `map.c`; 460 M to 281 M instructions.
 - [Frame tables are made at the first report, not at start-up](frame-tables-are-made-at-the-first-report.md): lazy join/sort; 12 ms off every run of a large program.
 - [A token is a latch; a wait word is not](a-token-is-a-latch-and-a-wait-word-is-not.md): token waits keep early posts and several callers rely on it; do not swap them for word parks without per-caller state.
+- [One shared I/O loop is not worth it](one-shared-io-loop-is-not-worth-it.md): merging stop, child and watcher loops into the net loop saves ~230 lines and costs spawn parallelism and Windows pipe safety.
