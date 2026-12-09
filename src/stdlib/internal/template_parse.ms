@@ -329,6 +329,11 @@ fn valid_loop_name(name String) Bool {
 	return is_word_start(name.chars()[0])
 }
 
+fn valid_loop_names(first, second String, two Bool) Bool {
+	if not valid_loop_name(first) { return false }
+	return not two or valid_loop_name(second)
+}
+
 fn var Builder.for_block(header String, line, depth Int) Node! {
 	at := header.index_of(" in ")
 	if at == null {
@@ -342,8 +347,7 @@ fn var Builder.for_block(header String, line, depth Int) Node! {
 
 	first := names[0].trim().clone()
 	second := if names.length() == 2 { names[1].trim().clone() } else { "" }
-	two := names.length() == 2
-	if not valid_loop_name(first) or (two and not valid_loop_name(second)) {
+	if not valid_loop_names(first, second, names.length() == 2) {
 		return error(syntax_error(line: line, reason: "bad loop name"))
 	}
 

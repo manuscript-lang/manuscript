@@ -368,11 +368,7 @@ fn var Reader.skip_misc(declaration_allowed, doctype_allowed Bool = false) Void!
 		self.skip_space()
 
 		if self.looking_at("<?") {
-			if self.declaration_here(declaration_allowed, start) {
-				self.declaration()?
-			} else {
-				self.instruction()?
-			}
+			self.prolog_instruction(declaration_allowed, start)?
 		} else if self.looking_at("<!--") {
 			_comment := self.comment()?
 		} else if doctype_open and self.looking_at("<!DOCTYPE") {
@@ -382,4 +378,10 @@ fn var Reader.skip_misc(declaration_allowed, doctype_allowed Bool = false) Void!
 			break
 		}
 	}
+}
+
+// A `<?` item: the XML declaration where one is allowed, else a processing instruction.
+fn var Reader.prolog_instruction(declaration_allowed Bool, start Int) Void! {
+	if self.declaration_here(declaration_allowed, start) { return self.declaration() }
+	return self.instruction()
 }

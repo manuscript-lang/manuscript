@@ -1,6 +1,8 @@
 // ms: allow_effect ffi
 
 import (
+	Bytes from "@std/bytes.ms",
+	Ptr from "@std/c.ms",
 	Regex from "@std/regex.ms",
 
 	I64_MAX,
@@ -289,6 +291,13 @@ export fn re_capture_all_spans(
 	data := guard.data
 	if data == null { return limit_exceeded() }
 
+	return collect_spans(re, data, raw, pair_count, budget)
+}
+
+// The slots of every match, led by the slot-pair count, within `budget`.
+fn collect_spans(
+	re Regex, data Ptr[Void], raw Bytes, pair_count Int, var budget SpanBudget
+) List[Int]! {
 	var slots = [0].repeated(pair_count * 2)
 	var out List[Int] = []
 	var sc = new_scan()
