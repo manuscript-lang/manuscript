@@ -5,7 +5,8 @@ import (
 	CInt, CSize, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
 	panic from "@std/core.ms",
 	is_valid from "@std/data/utf8.ms",
-	max_int, min_int, wrapping_subtract from "@std/math/math.ms",
+	wrapping_subtract from "@std/math/bits.ms",
+	max_int, min_int from "@std/math/math.ms",
 	Date, Instant, Timestamp from "@std/time.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",

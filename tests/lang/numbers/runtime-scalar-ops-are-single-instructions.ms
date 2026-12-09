@@ -5,19 +5,16 @@
 // values, counts of 0 and 63, a rotation by a negative count, and the counts of 0 and
 // -1.
 import (
-	ceil,
 	count_ones,
-	floor,
 	leading_zeros,
 	rotate_left,
 	rotate_right,
-	sqrt,
 	trailing_zeros,
-	truncate,
 	wrapping_add,
 	wrapping_multiply,
-	wrapping_subtract
-) from "@std/math/math.ms"
+	wrapping_subtract from "@std/math/bits.ms",
+	ceil, floor, sqrt, truncate from "@std/math/math.ms",
+)
 
 fn show(label String, value Int) Void {
 	print(f"{label} {value}\n")
@@ -25,14 +22,7 @@ fn show(label String, value Int) Void {
 
 fn main() Int {
 	values := [
-		0,
-		1,
-		-1,
-		255,
-		-256,
-		4294967295,
-		9223372036854775807,
-		-9223372036854775807 - 1,
+		0, 1, -1, 255, -256, 4294967295, 9223372036854775807, -9223372036854775807 - 1
 	]
 
 	for v in values {

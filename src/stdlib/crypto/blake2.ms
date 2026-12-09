@@ -1,7 +1,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	panic from "@std/core.ms",
-	rotate_right, wrapping_add from "@std/math/math.ms",
+	rotate_right, wrapping_add from "@std/math/bits.ms",
 )
 
 // The column or diagonal mixed at `step` of a round: indexes into the 16-word state.
