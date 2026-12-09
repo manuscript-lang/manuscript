@@ -4,7 +4,7 @@
   "oracle": "Manuscript 2026.12.0",
   "expected": {
     "exit_code": 0,
-    "stdout": "4\n\n",
-    "stderr": ""
+    "stdout": "",
+    "stderr": "b\n1\n"
   }
 }

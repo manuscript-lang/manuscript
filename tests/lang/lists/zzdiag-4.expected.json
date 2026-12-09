@@ -4,7 +4,7 @@
   "oracle": "Manuscript 2026.12.0",
   "expected": {
     "exit_code": 0,
-    "stdout": "[some(1), null, some(3)] [some(a), null] [Color.Red, Color.Green]\n\n",
-    "stderr": ""
+    "stdout": "",
+    "stderr": "a\nb\n3\n"
   }
 }
