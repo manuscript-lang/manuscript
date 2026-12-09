@@ -87,8 +87,7 @@ fn hold StdList[T].at(index UInt) &T {
    Constant literals stay static data (`ptr` at read-only data, `cap` 0).
 3. `for x in xs`: the existing `Iterator` expansion (`while true` over `next()`), no second protocol. `xs.iterate()`
    is a `hold` method returning a look type whose `var fn next() &T?` borrows each element; no allocation.
-4. `drop` (implemented): a standard-library record's own `fn var drop() Void` runs when a value's life ends, before
-   its fields are released (`MirTypeDef.drop_fn1`, `ms_check_drops`). It is found by method shape and only in bundled
+4. `drop` (implemented): a standard-library record's own `fn move drop() Void` takes the value when its life ends (`MirTypeDef.drop_fn1`, `ms_check_drops`). It is found by method shape and only in bundled
    modules, so no interface is exported; it is separate from `Closeable` (memory, cannot fail). Such a type is
    `Clonable` only through its own `clone()`, and its fields must need no release, so no field can be moved out
    from under `drop`. `clone` and `equals` are bounded method blocks, as `fn Nullable[T Clonable].clone()` is today.

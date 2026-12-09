@@ -209,13 +209,9 @@ static uint32_t drop_type(const GlCx *cx) {
   MirValue value;
   gl_begin(&b, cx->module, cx->name, &cx->param, 1, MIR_VOID, &value);
   const uint32_t own = cx->module->type_defs.ptr[cx->data->id].drop_fn1;
-  if (own != 0) {
-    /* The type's own `drop` changes the value in place, so it runs on a slot; the fields it leaves are released after. */
-    const MirValue slot = mir_b_slot_with(&b, cx->ty, value, true);
-    (void)mir_b_call1(&b, own - 1, slot);
-    value = mir_b_take(&b, slot, cx->ty);
-  }
-  mir_b_type_release(&b, value, cx->data->id, 0);
+  /* The type's own `drop` takes the value; its fields need no release (lower_record checks). */
+  if (own != 0) (void)mir_b_call1(&b, own - 1, value);
+  else mir_b_type_release(&b, value, cx->data->id, 0);
   return gl_ret(&b, MIR_NONE);
 }
 

@@ -471,6 +471,12 @@ static void bind_params(LowerFn *fn, const LowerTarget *target) {
       continue;
     }
     const bool recv = offset == 1 && i == 0;
+    if (recv && ms_span_is_text(ms_names_span(fn->cx->program->names, target->func->name), ms_hook_name(MS_HOOK_DROP)) && ms_check_drops(fn->cx->program, target->receiver)) {
+      /* Inside its own `drop` the value is already at the end of its life: the body changes it in place and nothing runs `drop` on it again. */
+      fn_bind_var_param(fn, &fn->param_vars[i], mir_b_slot_with(&fn->b, ty, values[i], false), ty);
+      mir_b_forget(&fn->b, values[i]);
+      continue;
+    }
     const MsParam *decl = !recv && i >= offset && i - offset < target->func->params.len ? target->func->params.ptr[i - offset] : NULL;
     const MsNode site = recv ? target->node : (decl == NULL ? 0 : decl->id);
     const MsCloser *closer = site == 0 ? NULL : ms_facts_closer(fn->facts, site);

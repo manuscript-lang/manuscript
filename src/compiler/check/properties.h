@@ -61,7 +61,7 @@ MS_NODISCARD bool ms_check_property(MsCheckProgram *program, MsTy ty, MsProperty
 MS_NODISCARD bool ms_check_close_shape(const MsCheckProgram *program, MsTy sig);
 /* Whether `ty` is, or holds, a value that must be closed once. */
 MS_NODISCARD bool ms_check_closeable(MsCheckProgram *program, MsTy ty);
-/* Whether `ty` is a standard-library type with its own `fn var drop() Void`: it owns raw memory its fields do not show,
+/* Whether `ty` is a standard-library type with its own `fn move drop() Void`: it owns raw memory its fields do not show,
  * so `drop` runs when a value's life ends and only its own `clone()` can copy it. Programs cannot declare one. */
 MS_NODISCARD bool ms_check_drops(MsCheckProgram *program, MsTy ty);
 /* Whether `ty` declares its own `equals(other: Self) Bool` (MS_PROPERTY_EQUAL) or `hash() Int` (MS_PROPERTY_HASHABLE). */
