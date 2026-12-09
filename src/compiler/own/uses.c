@@ -513,7 +513,9 @@ static void note_changed_input(void *ctx, const MsExpr *expr) {
   bool changed = false;
   if (expr->kind == MS_E_LAMBDA || expr->kind == MS_E_MEMBER) {
     const SeenModule *mine = &seen->modules[pass->module];
-    changed = expr->id < mine->count && mine->uses[expr->id] != pass->facts->uses[expr->id];
+    /* the pass reads a use only as `== MS_USE_MOVE`, so a NONE slot that escapes stamped BORROW changes nothing */
+    const MsUse was = expr->id < mine->count ? mine->uses[expr->id] : MS_USE_NONE, now = ms_facts_use(pass->facts, expr->id);
+    changed = was != now && (was != MS_USE_NONE || now == MS_USE_MOVE);
   } else if (expr->kind == MS_E_CALL) {
     const MsCall *fact = ms_facts_call(pass->facts, expr->id);
     if (fact != NULL && ms_own_is_fn_or_method(fact->callee.kind)) {
@@ -740,17 +742,19 @@ static void report_taken_callable(void *ctx, const MsOwnCallable *c) {
 
 /* ---- public entry points ---- */
 
+/* The snapshot a rerun may skip clean callables against, or NULL for a full run. A destructuring bind reads its
+ * value's mark from the run before (collect_views), so marks settle only after two full runs. */
+static const MsUsesSeen *settled(const MsUsesSeen *seen) { return seen->runs >= 2 ? seen : NULL; }
+
 void ms_own_uses_infer(MsCheckProgram *program, MsClassifier *classes) {
-  MsUsesSeen *seen = NULL;
   run_uses(program, classes, false, NULL);
-  seen = take_seen(program, seen);
+  MsUsesSeen *seen = take_seen(program, NULL);
   while (run_taken(program)) {
-    run_uses(program, classes, false, seen != NULL && seen->runs >= 2 ? seen : NULL);
+    run_uses(program, classes, false, settled(seen));
     seen = take_seen(program, seen);
   }
   ms_own_escapes(program);
-  run_uses(program, classes, false, seen != NULL && seen->runs >= 2 ? seen : NULL);
-  seen = take_seen(program, seen);
+  run_uses(program, classes, false, settled(seen));
   uses_seen_free(seen);
 }
 

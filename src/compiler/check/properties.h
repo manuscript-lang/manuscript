@@ -17,12 +17,10 @@ typedef enum MsProperty { MS_PROPERTY_EQUAL, MS_PROPERTY_HASHABLE, MS_PROPERTY_C
 /* The property a standard interface names, or false. */
 MS_NODISCARD bool ms_property_of_builtin(MsBuiltin builtin, MsProperty *out);
 
-/* The queries in flight and the answers known, kept by the program. */
+/* A property query in flight. */
 typedef struct MsPropertyKey {
   MsTy ty;
   uint8_t property;
-  bool result;      /* answers only */
-  uint32_t methods; /* answers only: the method table the answer was computed against */
 } MsPropertyKey;
 
 MS_LIST_DEFINE(MsPropertyKeyList, ms_property_key_list, MsPropertyKey)
@@ -34,6 +32,9 @@ typedef struct MsHeld {
 } MsHeld;
 
 MS_LIST_DEFINE(MsHeldList, ms_held_list, MsHeld)
+
+/* The answers known, keyed by `(type << 2) | property`; `stamp` is the method-table size the answer was computed at. */
+MS_MAP_DEFINE(MsPropertyAnswers, ms_property_answers, uint64_t, MsHeld, ms_hash_u64_key, ms_equal_u64_key)
 
 /* Whether a receiver implements a contract by shape, keyed by `(receiver << 32) | contract` until `shape_stamp`
  * changes (the method-table size + 1). */
@@ -47,7 +48,7 @@ typedef struct MsPropertyMemo {
   MsWordList std_types; /* implements.c: (name, symbol) pairs of the standard library's type symbols */
   size_t shared_stamp;  /* the symbol count both were collected at, plus one */
   MsPropertyKeyList active;
-  MsPropertyKeyList done;
+  MsPropertyAnswers done;
   MsTy closeable; /* the standard Closeable interface once found */
 } MsPropertyMemo;
 

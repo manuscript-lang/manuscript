@@ -341,7 +341,7 @@ bool ms_property_of_builtin(MsBuiltin builtin, MsProperty *out) {
 
 void ms_property_memo_free(MsPropertyMemo *memo) {
   ms_property_key_list_free(&memo->active);
-  ms_property_key_list_free(&memo->done);
+  ms_property_answers_free(&memo->done);
   ms_held_list_free(&memo->held);
   ms_shape_map_free(&memo->shapes);
   ms_ty_list_free(&memo->shared_sets);
@@ -684,15 +684,15 @@ static bool property_in(MsCheckProgram *program, MsTy ty, MsProperty property) {
   }
   if ((property == MS_PROPERTY_HASHABLE || property == MS_PROPERTY_CLONABLE) && ms_check_holds_resource(program, ty)) return false;
   MsPropertyMemo *memo = &program->properties;
-  const MsPropertyKey *known = find_key(&memo->done, ty, property);
-  if (known != NULL && known->methods == program->methods.len) return known->result;
+  const uint64_t key = (uint64_t)ty << 2 | (uint64_t)property;
+  const MsHeld *known = ms_property_answers_get(&memo->done, key);
+  if (known != NULL && known->stamp == program->methods.len) return known->result;
   if (find_key(&memo->active, ty, property) != NULL) return property != MS_PROPERTY_HASHABLE;
   ms_property_key_list_push(&memo->active, (MsPropertyKey){.ty = ty, .property = (uint8_t)property});
   const bool result = compute(program, ty, property);
   ms_property_key_list_truncate(&memo->active, memo->active.len - 1);
   if (memo->active.len == 0) {
-    ms_property_key_list_push(&memo->done, (MsPropertyKey){.ty = ty, .property = (uint8_t)property, .result = result,
-                                                           .methods = (uint32_t)program->methods.len});
+    ms_property_answers_put(&memo->done, key, (MsHeld){.stamp = (uint32_t)program->methods.len, .result = result});
   }
   return result;
 }
