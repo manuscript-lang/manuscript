@@ -360,7 +360,6 @@ typedef enum PremAskOp {
   PREM_ASK_REPORT,
   PREM_ASK_PROBE,
   PREM_ASK_ON_CANCEL,
-  PREM_ASK_GROUPED,
   PREM_ASK_RUN,
 } PremAskOp;
 
@@ -416,7 +415,6 @@ MsPromiseProbe ms_remote_probe(MsPromise id) {
   return (MsPromiseProbe)prem_simple(id, PREM_ASK_PROBE, 0, MS_PROMISE_GONE);
 }
 void ms_remote_on_cancel(MsPromise id, int64_t cancel) { (void)prem_simple(id, PREM_ASK_ON_CANCEL, cancel, 0); }
-void ms_remote_set_grouped(MsPromise id, bool grouped) { (void)prem_simple(id, PREM_ASK_GROUPED, grouped ? 1 : 0, 0); }
 bool ms_remote_run_inline(MsPromise id) { return prem_simple(id, PREM_ASK_RUN, 0, 0) != 0; }
 
 bool ms_remote_watch_post(MsPromise id, uint64_t token) {
@@ -482,7 +480,6 @@ static void prem_answer(PremAsk *ask) {
     case PREM_ASK_REPORT: ask->text = ms_promise_fault_report(ask->id); break;
     case PREM_ASK_PROBE: ask->answer = (int64_t)ms_promise_probe(ask->id); break;
     case PREM_ASK_ON_CANCEL: ms_promise_on_cancel(ask->id, ask->argument); break;
-    case PREM_ASK_GROUPED: ms_promise_set_grouped(ask->id, ask->argument != 0); break;
     case PREM_ASK_RUN: ask->answer = ms_promise_run_inline(ask->id) ? 1 : 0; break;
   }
 }
@@ -523,8 +520,7 @@ static bool prem_can_inline_ask(const PremAsk *ask) {
     case PREM_ASK_TAKE:
     case PREM_ASK_LIMIT:
     case PREM_ASK_REPORT:
-    case PREM_ASK_PROBE:
-    case PREM_ASK_GROUPED: return true;
+    case PREM_ASK_PROBE: return true;
     case PREM_ASK_CANCEL: return prem_can_inline_cancel(ask->id);
     case PREM_ASK_ON_CANCEL: return !ms_cancel_fired(ask->argument) || prem_can_inline_cancel(ask->id);
     case PREM_ASK_DROP: return prem_can_inline_drop(ask->id);

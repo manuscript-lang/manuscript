@@ -59,7 +59,6 @@ typedef enum MsPromiseProbe {
 MsPromiseProbe ms_promise_probe(MsPromise id);
 bool ms_promise_completes_elsewhere(MsPromise id);
 bool ms_promise_is_foreign(MsPromise id);
-void ms_promise_set_grouped(MsPromise id, bool grouped);
 bool ms_promise_run_inline(MsPromise id);
 int64_t ms_promise_wait_any(const MsPromise *ids, size_t count, int64_t timeout_ns);
 
@@ -97,7 +96,6 @@ void ms_remote_drop(MsPromise id);
 MsFaultText ms_remote_fault_report(MsPromise id);
 MsPromiseProbe ms_remote_probe(MsPromise id);
 void ms_remote_on_cancel(MsPromise id, int64_t cancel);
-void ms_remote_set_grouped(MsPromise id, bool grouped);
 bool ms_remote_run_inline(MsPromise id);
 bool ms_remote_watch_post(MsPromise id, uint64_t token);
 void ms_remote_serve(MsMail *mail);

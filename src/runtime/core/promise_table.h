@@ -31,6 +31,7 @@ enum {
   FLAG_WANT_CANCEL = 512,
   FLAG_WATCHED = 1024,
   FLAG_SPREAD = 2048,
+  FLAG_LISTENING = 4096,
 };
 
 enum PromiseMail {
@@ -56,7 +57,6 @@ enum { PROMISE_SMALL_WORDS = 3 };
 typedef struct Cold {
   uint8_t *result;
   uint64_t small[PROMISE_SMALL_WORDS];
-  bool small_result;
   const MsTypeDesc *desc;
   MsObj *closure;
   MsTaskHandle task;
@@ -73,6 +73,11 @@ typedef struct Cold {
   uint32_t next_started;
   uint32_t prev_started;
   uint32_t runner;
+  uint32_t group; /* wait group id while FLAG_GROUPED */
+  uint32_t group_tag;
+  uint32_t cancel_next; /* cancel-switch listener links while FLAG_LISTENING, 1-based rows */
+  uint32_t cancel_prev;
+  bool small_result;
   MsTaskHandle runner_task;
   MsString started;
 } Cold;

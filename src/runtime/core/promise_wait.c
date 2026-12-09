@@ -150,22 +150,6 @@ bool ms_promise_completes_elsewhere(MsPromise id) {
          (promise_table.hot.ptr[row].flags & FLAG_REMOTE_WAKE) != 0;
 }
 
-void ms_promise_set_grouped(MsPromise id, bool grouped) {
-  if (promise_is_foreign(id)) {
-    ms_remote_set_grouped(id, grouped);
-    return;
-  }
-  const ptrdiff_t row = promise_row_of(id);
-  if (row < 0) {
-    return;
-  }
-  if (grouped) {
-    promise_table.hot.ptr[row].flags |= FLAG_GROUPED;
-  } else {
-    promise_table.hot.ptr[row].flags &= (uint16_t)~FLAG_GROUPED;
-  }
-}
-
 bool ms_promise_run_inline(MsPromise id) {
   if (promise_is_foreign(id)) {
     return ms_remote_run_inline(id);

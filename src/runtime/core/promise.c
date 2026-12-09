@@ -295,7 +295,7 @@ void ms_promise_set_remote_wake(MsPromise id) {
     Hot *const hot = &promise_table.hot.ptr[row];
     const bool grouped_now = (hot->flags & (FLAG_GROUPED | FLAG_REMOTE_WAKE)) == FLAG_GROUPED;
     hot->flags |= FLAG_REMOTE_WAKE;
-    if (grouped_now && hot->state == STATE_PENDING) {
+    if (grouped_now) {
       ms_group_member_remote(id);
     }
   }
