@@ -23,6 +23,5 @@ export fn describe() String! {
 
 	bytes := memory.to_bytes()
 	line := f"Timespec size={c_size[Timespec]()} align={c_align[Timespec]()} sec={offset_of(bytes, 11)} nsec={offset_of(bytes, 22)}"
-	memory.close()
 	return ok(line)
 }

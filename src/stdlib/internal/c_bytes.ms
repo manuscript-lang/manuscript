@@ -26,5 +26,7 @@ export fn memory_prefix(memory CMemory[UInt8], count UInt) Bytes {
 // A zeroed scratch buffer of `count` bytes for one native call; it frees itself at
 // scope exit. Running out of memory faults, as any allocation does.
 export fn scratch(count UInt) CMemory[UInt8] {
-	return c_memory[UInt8](count).get()
+	if memory := c_memory[UInt8](count) { return memory }
+
+	panic(f"scratch: out of memory for {count} bytes")
 }

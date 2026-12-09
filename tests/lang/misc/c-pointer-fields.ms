@@ -110,7 +110,6 @@ test "a field of a CMemory element is changed where it lies" {
 	expect_equal(memory[1].inner.y, 7)?
 	expect_equal(memory[2].small[0], 4)?
 	expect_equal(memory[0].a, 0)?
-	memory.close()
 }
 
 test "a field of C memory passed as a var argument is changed where it lies" {
@@ -130,7 +129,6 @@ test "a field of C memory passed as a var argument is changed where it lies" {
 	add_one(memory[next_index(calls)].a)
 	expect_equal(memory[1].a, 1)?
 	expect_equal(calls, 1)?
-	memory.close()
 	free(raw)
 }
 // expect-exit: 0

@@ -100,17 +100,15 @@ export fn h2_session_new(max_header_bytes Int) Ptr[NgH2State]? {
 
 	var s = st.read()
 	s.ng = ng_val
-
-	settings_res := c_memory[NgSettingsEntry](2)
-
-	if settings_res.is_ok() {
-		var settings = settings_res.get()
-		settings.set(0, NgSettingsEntry(settings_id: 3, value: 100))
-		settings.set(1, NgSettingsEntry(settings_id: 4, value: 65535))
-		void nghttp2_submit_settings(ng_val, 0, settings.pointer(), to_csize(2))
-	}
-
+	void submit_settings(ng_val)
 	return st
+}
+
+fn submit_settings(ng Ptr[Void]) Void! {
+	var settings = c_memory[NgSettingsEntry](2)?
+	settings.set(0, NgSettingsEntry(settings_id: 3, value: 100))
+	settings.set(1, NgSettingsEntry(settings_id: 4, value: 65535))
+	void nghttp2_submit_settings(ng, 0, settings.pointer(), to_csize(2))
 }
 
 export fn h2_session_free(raw Ptr[NgH2State]?) Void {
@@ -306,25 +304,27 @@ fn new_out(st Ptr[NgH2State], stream_id Int32) Ptr[NgH2Out]? {
 export fn h2_submit_head(
 	st Ptr[NgH2State], stream_id Int, hold hdrs HeaderStore, head H2Head
 ) Bool {
+	return submit_head(st, stream_id, hdrs, head).get_or(false)
+}
+
+fn submit_head(
+	st Ptr[NgH2State], stream_id Int, hold hdrs HeaderStore, head H2Head
+) Bool! {
 	ng := st.read().ng
-	if ng == null { return false }
+	if ng == null { return ok(false) }
 
 	var fields = head_fields(hdrs, head)
 	nv_count := fields.names.length()
-	nva_res := c_memory[NgNv](nv_count)
-	if nva_res.is_error() { return false }
-
+	var nva = c_memory[NgNv](nv_count)?
 	var dummy = BytesBuilder()
 	dummy.append(0)
-
-	var nva = nva_res.get()
 	fill_nva(nva, fields, dummy.view(0, 1).data())
 
 	var out_ptr Ptr[NgH2Out]? = null
 
 	if head.has_body {
 		out_ptr = new_out(st, to_i32(stream_id))
-		if out_ptr == null { return false }
+		if out_ptr == null { return ok(false) }
 	}
 
 	rc := ms_serve_h2_submit_response(
@@ -337,10 +337,10 @@ export fn h2_submit_head(
 
 	if rc != 0 {
 		if out_ptr != null { remove_out(st, to_i32(stream_id)) }
-		return false
+		return ok(false)
 	}
 
-	return true
+	return ok(true)
 }
 
 export fn h2_write_data(st Ptr[NgH2State], stream_id Int, hold data Bytes) Bool {

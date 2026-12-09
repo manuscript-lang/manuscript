@@ -132,7 +132,7 @@ export type SecretMemory {
 	memory CMemory[UInt8]
 }
 
-fn move SecretMemory.close() Void {
+fn move SecretMemory.close() Void! {
 	OPENSSL_cleanse(self.memory.pointer(), to_csize(self.memory.length()))
 }
 
