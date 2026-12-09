@@ -1,5 +1,5 @@
 /* Owns the statement rules of the terse family: a default then an override (MSL121), a counter written as a while
- * (MSL122), an index loop (MSL123), loops that append or add (MSL124, MSL125), a binding returned on the next line
+ * an index loop (MSL123), loops that append or add (MSL124, MSL125), a binding returned on the next line
  * (MSL126) and a final return the function already makes (MSL128); and the entry point that runs every terse rule
  * over a module. */
 #include <stdlib.h>
@@ -100,35 +100,9 @@ static bool inside(const TerseScan *scan, const char *name) {
 
 /* ---- small helpers ---- */
 
-static bool is_trim_space(uint8_t c) {
-  return c == ' ' || c == '\t' || c == '\n' || c == '\r';
-}
-
-static bool blank(MsSpan text) {
-  for (size_t i = 0; i < text.len; i++) {
-    if (!is_trim_space(text.ptr[i])) {
-      return false;
-    }
-  }
-  return true;
-}
-
 static bool contains(MsSpan text, const char *part) {
   size_t at = 0;
   return ms_span_find(text, ms_span_of_text(part), &at);
-}
-
-static bool plain_number(const TerseScan *scan, const MsExpr *e) {
-  MsSpan text = {0};
-  if (e->kind != MS_E_NUMBER || !terse_span(scan, ms_expr_start(e).offset, e->end.offset, &text) || text.len == 0) {
-    return false;
-  }
-  for (size_t i = 0; i < text.len; i++) {
-    if (text.ptr[i] < '0' || text.ptr[i] > '9') {
-      return false;
-    }
-  }
-  return true;
 }
 
 static bool is_name(const MsExpr *e, MsName name) {
@@ -305,137 +279,6 @@ static void temp_return(const TerseScan *scan, MsStmts body, size_t at) {
                terse_keep(scan, &text));
 }
 
-/* The index just past the last '\n' before `offset`, or 0. */
-static size_t line_start(MsSpan source, size_t offset) {
-  while (offset > 0 && source.ptr[offset - 1] != '\n') {
-    offset--;
-  }
-  return offset;
-}
-
-static MsSpan trim_start(MsSpan text) {
-  size_t i = 0;
-  while (i < text.len && is_trim_space(text.ptr[i])) {
-    i++;
-  }
-  return ms_span_of(text.ptr + i, text.len - i);
-}
-
-/* The statement is `name += 1` or `name = name + 1`; the step expression, or NULL. */
-static const MsExpr *counter_step(const TerseScan *scan, const MsStmt *last, MsName name) {
-  if (last->kind != MS_S_ASSIGN || last->u.assign.member_target || last->u.assign.name != name) {
-    return NULL;
-  }
-  const MsExpr *step = last->u.assign.value;
-  MsSpan one = {0};
-  if (step->kind != MS_E_BINARY || step->op != MS_B_ADD || !is_name(step->u.bin.left, name) ||
-      !terse_expr_text(scan, step->u.bin.right, &one) || !ms_span_is_text(one, "1")) {
-    return NULL;
-  }
-  return step;
-}
-
-/* The `var i = 0` statement before the loop at `at`, as an index into `body`, or SIZE_MAX. */
-static size_t counter_bind(MsStmts body, size_t at, MsName name) {
-  for (size_t i = at; i-- > 0;) {
-    if (bound_name(body.ptr[i]) == name) {
-      return i;
-    }
-  }
-  return SIZE_MAX;
-}
-
-/* `var i = 0` / `while i < n { ... }` ... `i += 1` is `for i in 0..n { ... }`. */
-static void counter_while(const TerseScan *scan, MsStmts body, size_t at) {
-  const MsStmt *loop = body.ptr[at];
-  if (loop->kind != MS_S_WHILE || loop->u.loop.cond->kind != MS_E_BINARY || loop->u.loop.cond->op != MS_B_LT ||
-      loop->u.loop.cond->u.bin.left->kind != MS_E_NAME || loop->u.loop.body.len == 0) {
-    return;
-  }
-  const MsExpr *bound = loop->u.loop.cond->u.bin.right;
-  const MsName name = loop->u.loop.cond->u.bin.left->u.sym;
-  const size_t bind_at = counter_bind(body, at, name);
-  if (bind_at == SIZE_MAX) {
-    return;
-  }
-  const MsStmt *first = body.ptr[bind_at];
-  if (!first->u.bind.is_mutable || first->u.bind.ty != NULL || first->u.bind.has_group ||
-      !plain_number(scan, first->u.bind.value)) {
-    return;
-  }
-  const MsExpr *start = first->u.bind.value;
-  const Uses between = uses_in(scan, name, stmts_from(body, bind_at + 1), at - bind_at - 1);
-  if (between.reads + between.writes > 0) {
-    return;
-  }
-  const MsStmts inner = {.ptr = loop->u.loop.body.ptr, .len = loop->u.loop.body.len - 1};
-  const MsStmt *last = loop->u.loop.body.ptr[inner.len];
-  const MsExpr *step = counter_step(scan, last, name);
-  if (step == NULL) {
-    return;
-  }
-  const bool invariant = plain_number(scan, bound) ||
-                         (bound->kind == MS_E_NAME &&
-                          uses_in(scan, bound->u.sym, stmts_from(inner, 0), inner.len).writes == 0);
-  const Uses inside = uses_in(scan, name, stmts_from(inner, 0), inner.len);
-  const Uses after = uses_in(scan, name, stmts_from(body, at + 1), body.len - at - 1);
-  const MsSpan source = scan->module->source;
-  const size_t while_at = loop->pos.offset;
-  const size_t bind_line = line_start(source, first->pos.offset);
-  const bool bind_alone = blank(ms_span_of(source.ptr + bind_line, first->pos.offset - bind_line));
-  const size_t bind_end = start->end.offset;
-  size_t bind_eol = bind_end;
-  while (bind_eol < source.len && source.ptr[bind_eol] != '\n') {
-    bind_eol++;
-  }
-  MsSpan s_text = {0};
-  MsSpan n_text = {0};
-  if (!terse_expr_text(scan, start, &s_text) || !terse_expr_text(scan, bound, &n_text) || bind_eol >= source.len) {
-    return;
-  }
-  const MsSpan colon = trim_start(ms_span_of(source.ptr + bound->end.offset, source.len - bound->end.offset));
-  const size_t header_end = source.len - colon.len + 1;
-  const size_t last_line = line_start(source, last->pos.offset);
-  const bool last_alone = blank(ms_span_of(source.ptr + last_line, last->pos.offset - last_line));
-  const size_t step_end = step->end.offset;
-  size_t eol = step_end;
-  while (eol < source.len && source.ptr[eol] != '\n') {
-    eol++;
-  }
-  MsSpan whole = {0};
-  if (!terse_span(scan, bind_line, step_end, &whole) || !invariant || inside.writes > 0 ||
-      after.reads + after.writes > 0 || colon.len == 0 || colon.ptr[0] != ':' || !bind_alone ||
-      !blank(ms_span_of(source.ptr + bind_end, bind_eol - bind_end)) || !last_alone ||
-      !blank(ms_span_of(source.ptr + step_end, eol - step_end)) || contains(whole, "//") ||
-      contains(whole, "continue") || header_end > last_line) {
-    return;
-  }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append(&text, ms_span_of(source.ptr + bind_eol + 1, while_at - (bind_eol + 1)));
-  ms_strbuild_append_text(&text, "for ");
-  ms_strbuild_append(&text, ms_names_span(scan->program->names, name));
-  ms_strbuild_append_text(&text, " in ");
-  ms_strbuild_append(&text, s_text);
-  ms_strbuild_append_text(&text, "..");
-  ms_strbuild_append(&text, n_text);
-  ms_strbuild_append_byte(&text, ':');
-  ms_strbuild_append(&text, ms_span_of(source.ptr + header_end, last_line - header_end));
-  MsSpan whole_text = ms_strbuild_span(&text);
-  while (whole_text.len > 0 && (whole_text.ptr[whole_text.len - 1] == '\r' || whole_text.ptr[whole_text.len - 1] == '\n')) {
-    whole_text.len--;
-  }
-  size_t tail = eol;
-  while (tail > step_end && source.ptr[tail - 1] == '\r') {
-    tail--;
-  }
-  const MsSpan replacement = ms_arena_copy(scan->arena, whole_text);
-  ms_strbuild_free(&text);
-  /* The line's own `\r` stays in place, so the break keeps its CRLF. */
-  terse_report(scan, "MSL122",
-               text_of("Count with `for i in start..end { ... }` instead of a `var` and a `while` with `i += 1`"), first->pos,
-               bind_line, tail, replacement);
-}
-
 /* The furthest end offset of any expression below a statement. */
 static void ends_expr(void *context, const MsExpr *e) {
   size_t *end = context;
@@ -591,7 +434,6 @@ static void terse_block(TerseScan *scan, MsStmts body) {
   for (size_t at = 0; at < body.len; at++) {
     default_then_reassign(scan, body, at);
     temp_return(scan, body, at);
-    counter_while(scan, body, at);
     accumulate_loop(scan, body, at);
     index_loop(scan, body.ptr[at]);
     append_all(scan, body.ptr[at]);

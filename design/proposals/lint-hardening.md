@@ -31,6 +31,7 @@ MSL124 = "off"
 MSL141 = "error"
 
 [lint.limits]           # defaults
+project_lines = 50000
 file_lines = 600
 function_lines = 60
 parameters = 5
@@ -55,6 +56,7 @@ One site is allowed with a mandatory reason, on the line above: `// ms: allow MS
 | Code | Finding | Default |
 | --- | --- | --- |
 | MSL137 | file lines | 600 |
+| MSL154 | project lines (all project `.ms` files, tests included, blank and comment lines excluded) | 50,000 |
 | MSL138 | function lines (signature to closing brace) | 60 |
 | MSL139 | parameters | 5 |
 | MSL140 | nesting depth of blocks, loops, matches | 4 |

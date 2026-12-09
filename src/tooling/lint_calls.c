@@ -1,4 +1,4 @@
-/* Owns the call and resource rules of lint.h: `get()` without a default (MSL110), scope-closed resources with
+/* Owns the call and resource rules of lint.h: scope-closed resources with
  * an uncalled `flush`/`commit` (MSL114), and an integer literal interpolated into text (MSL117). */
 #include "base/message.h"
 #include "compiler/syntax/walk.h"
@@ -11,21 +11,6 @@ typedef struct Scan {
   MsSpan file;
   MsLintFindingList *findings;
 } Scan;
-
-/* `x.get()` on a nullable faults when the value is absent. */
-static void optional_get(Scan *scan, const MsExpr *call) {
-  const MsExpr *callee = call->u.call.callee;
-  if (callee->kind != MS_E_MEMBER || call->u.call.args.len != 0 ||
-      !ms_span_is_text(ms_names_span(scan->program->names, callee->u.member.name), "get")) {
-    return;
-  }
-  const MsTy ty = ms_facts_type(&scan->module->facts, callee->u.member.left->id);
-  if (ty != MS_TY_NONE && ms_ty_is(&scan->program->types, ty, MS_BUILTIN_Nullable)) {
-    ms_lint_add(scan->findings, "MSL110", scan->file, call->pos,
-                ms_span_of_text("get() on a nullable without a default faults when the value is absent; use 'if value := "
-                                "...', use get_or(default), or get_or_else"));
-  }
-}
 
 /* `f"\d{4}"` reads as a regex quantifier but interpolates the number 4. */
 static void interpolated_number(Scan *scan, const MsExpr *text) {
@@ -189,9 +174,7 @@ static void scan_block_resources(Scan *scan, MsStmts body) {
 
 static void visit(void *context, const MsExpr *expr) {
   Scan *scan = context;
-  if (expr->kind == MS_E_CALL) {
-    optional_get(scan, expr);
-  } else if (expr->kind == MS_E_TEXT) {
+  if (expr->kind == MS_E_TEXT) {
     interpolated_number(scan, expr);
   }
 }
