@@ -486,12 +486,7 @@ fn read_header(var reader Reader, root Int) Int! {
 	if array { advance(reader.lex) }
 
 	keys := key_path(reader.lex)?
-	if (
-		advance(reader.lex) != RIGHT_BRACKET
-		or (array and advance(reader.lex) != RIGHT_BRACKET)
-	) {
-		return error(reject(reader, "expected closing table bracket"))
-	}
+	close_header(reader, array)?
 
 	parent := descend(reader, root, keys)?
 	key := keys.last().clone() or ""
@@ -499,17 +494,29 @@ fn read_header(var reader Reader, root Int) Int! {
 		return error(reject(reader, "inline table is closed"))
 	}
 
-	var table = 0
 	reader.depth = keys.length() + 1
 
-	if array {
-		table = array_header(reader, parent, key)?
-		reader.depth += 1
-	} else {
-		table = table_header(reader, parent, key)?
-	}
-
+	table := open_header_table(reader, parent, key, array)?
 	budget(reader, reader.depth)?
+	return ok(table)
+}
+
+// Consumes the `]` or `]]` that ends a header.
+fn close_header(var reader Reader, array Bool) Void! {
+	if advance(reader.lex) != RIGHT_BRACKET {
+		return error(reject(reader, "expected closing table bracket"))
+	}
+	if array and advance(reader.lex) != RIGHT_BRACKET {
+		return error(reject(reader, "expected closing table bracket"))
+	}
+}
+
+// Creates the table or array element a header names; an array element is one deeper.
+fn open_header_table(var reader Reader, parent Int, key String, array Bool) Int! {
+	if not array { return table_header(reader, parent, key) }
+
+	table := array_header(reader, parent, key)?
+	reader.depth += 1
 	return ok(table)
 }
 

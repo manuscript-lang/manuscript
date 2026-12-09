@@ -182,17 +182,22 @@ type Replacement {
 	out BytesBuilder
 	limit, copied Int
 	ex Expansion
+	matched Bool
 }
 
-// Appends the subject text before the match `s..e` and the replacement for it.
-fn var Replacement.apply(re Regex, data Ptr[Void], raw, repl Bytes, s, e Int) Bool {
+// Appends the subject text before the match `s..e`; the match itself is then skipped.
+fn var Replacement.copy_before(raw Bytes, s, e Int) Bool {
 	if s > self.copied {
 		if not append_bounded(self.out, raw.view(self.copied, s), self.limit) {
 			return false
 		}
 	}
 	self.copied = e
+	return true
+}
 
+// Appends the replacement for the match whose slots `data` holds.
+fn var Replacement.emit(re Regex, data Ptr[Void], raw, repl Bytes) Bool {
 	if self.ex.group_count > 0 {
 		ms_re_copy_slots(re, data, self.ex.slots)
 		return expand_template(self.out, self.limit, raw, repl, self.ex)
@@ -201,6 +206,28 @@ fn var Replacement.apply(re Regex, data Ptr[Void], raw, repl Bytes, s, e Int) Bo
 	if repl.is_empty() { return true }
 
 	return append_bounded(self.out, repl, self.limit)
+}
+
+// Replaces every match of `re` in `raw`, expanding `$` references when `use_template`.
+fn var Replacement.run(
+	re Regex, data Ptr[Void], raw, repl Bytes, use_template Bool
+) Void! {
+	var sc = new_scan()
+
+	while true {
+		rc := sc.next(re, data, raw)
+		if rc == 0 { break }
+		if rc < 0 { return engine_error(rc) }
+
+		if not self.matched {
+			self.matched = true
+			self.out = msrt_bytes_builder_with_capacity(raw.length())
+			if use_template { self.ex = expansion_for(re) }
+		}
+
+		if not self.copy_before(raw, sc.s, sc.e) { return limit_exceeded() }
+		if not self.emit(re, data, raw, repl) { return limit_exceeded() }
+	}
 }
 
 export fn re_replace(re Regex, text, with String, expand Bool, max_bytes Int?) String! {
@@ -215,27 +242,12 @@ export fn re_replace(re Regex, text, with String, expand Bool, max_bytes Int?) S
 	data := guard.data
 	if data == null { return limit_exceeded() }
 
-	var sc = new_scan()
 	var rep = Replacement(
-		out: BytesBuilder(), limit: limit, copied: 0, ex: no_expansion()
+		out: BytesBuilder(), limit: limit, copied: 0, ex: no_expansion(), matched: false
 	)
-	var matched = false
+	rep.run(re, data, raw, repl, use_template)?
 
-	while true {
-		rc := sc.next(re, data, raw)
-		if rc == 0 { break }
-		if rc < 0 { return engine_error(rc) }
-
-		if not matched {
-			matched = true
-			rep.out = msrt_bytes_builder_with_capacity(len)
-			if use_template { rep.ex = expansion_for(re) }
-		}
-
-		if not rep.apply(re, data, raw, repl, sc.s, sc.e) { return limit_exceeded() }
-	}
-
-	if not matched {
+	if not rep.matched {
 		if len > limit { return limit_exceeded() }
 		return ok(text.clone())
 	}
