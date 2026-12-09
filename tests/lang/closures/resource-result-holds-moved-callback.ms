@@ -20,12 +20,12 @@ fn job(id Int, move work fn() Int) Job {
 
 fn escapes() Promise[Int] {
 	s := "hello".clone()
-	return promise(() => ok(s.length()))
+	return promise(() => ok(s.length().to_int() or 0))
 }
 
 fn main() Void! {
 	s := "hello".clone()
-	j := job(2, () => s.length())
+	j := job(2, () => s.length().to_int() or 0)
 	print(j.work())
 	print(s)
 
