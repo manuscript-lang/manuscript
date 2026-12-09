@@ -15,7 +15,7 @@
 #include "cli/invocation.h"
 #include "cli/pipeline.h"
 #include "cli/test_document.h"
-#include "cli/test_options.h"
+#include "cli/invocation.h"
 #include "cli/test_run.h"
 
 enum { STATUS_FAILED = 1, STATUS_USAGE = 2 };
@@ -213,8 +213,7 @@ static int test_input(MsArena *arena, const MsInvocation *invocation, MsSpan inp
     ms_checked_input_free(&checked);
     return status;
   }
-  MsTestOptions options;
-  ms_test_options_parse(&invocation->arguments, &options);
+  const MsTestOptions options = invocation->test;
   MsSpanList names = {0};
   const MsLinkCacheRequest probe_req = {
       .graph = &checked.graph,
@@ -227,7 +226,6 @@ static int test_input(MsArena *arena, const MsInvocation *invocation, MsSpan inp
     if (!ms_checked_input_finish_check(arena, &checked, MS_INPUT_TESTS, &load)) {
       status = fail_test_compile(arena, &checked, input);
       ms_span_list_free(&names);
-      ms_test_options_free(&options);
       ms_checked_input_free(&checked);
       return status;
     }
@@ -269,7 +267,6 @@ static int test_input(MsArena *arena, const MsInvocation *invocation, MsSpan inp
           ms_string_release(&directory);
           ms_string_release(&temp);
           ms_span_list_free(&names);
-          ms_test_options_free(&options);
           ms_checked_input_free(&checked);
           return status;
         }
@@ -288,7 +285,6 @@ static int test_input(MsArena *arena, const MsInvocation *invocation, MsSpan inp
     ms_string_release(&temp);
   }
   ms_span_list_free(&names);
-  ms_test_options_free(&options);
   ms_checked_input_free(&checked);
   return status;
 }
@@ -323,10 +319,8 @@ int ms_test_command(int argc, char **argv) {
   MsArena arena = ms_arena_new();
   MsInvocation invocation = {0};
   int status = ms_invocation_parse(&arena, "test", argc, argv, &invocation);
-  MsTestOptions options;
-  ms_test_options_parse(&invocation.arguments, &options);
   MsStrBuild captured = ms_strbuild_new();
-  if (status == 0 && !test_selection_valid(&arena, &options)) {
+  if (status == 0 && !test_selection_valid(&arena, &invocation.test)) {
     status = STATUS_USAGE;
   } else if (status == 0) {
     test_output_capture(invocation.json ? &captured : NULL);
@@ -334,7 +328,6 @@ int ms_test_command(int argc, char **argv) {
     test_output_capture(NULL);
   }
   ms_strbuild_free(&captured);
-  ms_test_options_free(&options);
   ms_invocation_free(&invocation);
   ms_arena_free(&arena);
   return status;

@@ -178,79 +178,26 @@ int ms_invocation_expand_workspaces(MsArena *arena, MsInvocation *invocation) {
   return 0;
 }
 
-static bool is_bench_only(MsSpan option) {
-  static const char *const NAMES[] = {"--time", "--samples", "--iterations", "--baseline", "--fail-over", "--ops"};
-  size_t name = 0;
-  while (name < option.len && option.ptr[name] != '=') {
-    name++;
-  }
-  for (size_t i = 0; i < sizeof NAMES / sizeof NAMES[0]; i++) {
-    if (ms_span_is_text(ms_span_of(option.ptr, name), NAMES[i])) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/* The selection options, `--timeout=` and `--filter=`, then the user's arguments after `--`. */
-static void test_arguments(MsArena *arena, MsInvocation *invocation, const MsRawOptions *raw) {
-  MsSpanList arguments = {0};
-  for (size_t i = 0; i < raw->test_options.len; i++) {
-    ms_span_list_push(&arguments, raw->test_options.ptr[i]);
-  }
-  if (raw->timeout.len > 0) {
-    ms_span_list_push(&arguments, ms_message_format(arena, "--timeout=%S", raw->timeout));
-  }
-  if (raw->filter.len > 0) {
-    ms_span_list_push(&arguments, ms_message_format(arena, "--filter=%S", raw->filter));
-  }
-  if (invocation->arguments.len > 0) {
-    ms_span_list_push(&arguments, ms_span_of_text("--"));
-    for (size_t i = 0; i < invocation->arguments.len; i++) {
-      ms_span_list_push(&arguments, invocation->arguments.ptr[i]);
-    }
-  }
-  ms_span_list_free(&invocation->arguments);
-  invocation->arguments = arguments;
-}
-
-static MsSpan option_name(MsSpan option) {
-  size_t name = 0;
-  while (name < option.len && option.ptr[name] != '=') {
-    name++;
-  }
-  return ms_span_of(option.ptr, name);
-}
-
-static bool is_test_only(MsSpan option) {
-  static const char *const NAMES[] = {"--runs", "--seed", "--fuzz", "--shuffle"};
-  return is_one_of(option_name(option), NAMES, 4);
-}
-
 static int selection_rules(MsArena *arena, MsInvocation *invocation, const MsRawOptions *raw) {
   const bool test = ms_span_is_text(invocation->command, "test");
   const bool bench = ms_span_is_text(invocation->command, "bench");
-  if (!test && !bench && (raw->timeout.len > 0 || raw->filter.len > 0 || raw->test_options.len > 0)) {
-    return ms_usage_error(arena, ms_message_format(arena, "test selection options are valid only for ms test and ms "
-                                                          "bench, not ms %S; run 'ms help %S' for the options this "
-                                                          "command accepts",
-                                                   invocation->command, invocation->command));
+  if (!test && !bench) {
+    return !raw->selected ? 0
+                          : ms_usage_error(arena, ms_message_format(arena, "test selection options are valid only for ms test and ms "
+                                                                           "bench, not ms %S; run 'ms help %S' for the options this "
+                                                                           "command accepts",
+                                                                    invocation->command, invocation->command));
   }
-  for (size_t i = 0; (test || bench) && i < raw->test_options.len; i++) {
-    const MsSpan option = raw->test_options.ptr[i];
-    if (test && is_bench_only(option)) {
-      return ms_usage_error(arena, ms_message_format(arena, "%S is valid only for ms bench; run 'ms help test' for the "
-                                                            "options this command accepts",
-                                                     option_name(option), (MsSpan){0}));
-    }
-    if (bench && is_test_only(option)) {
-      return ms_usage_error(arena, ms_message_format(arena, "%S is valid only for ms test; run 'ms help bench' for the "
-                                                            "options this command accepts",
-                                                     option_name(option), (MsSpan){0}));
-    }
+  if (raw->misplaced.len > 0) {
+    return ms_usage_error(arena, ms_message_format(arena, "%S is valid only for ms %s; run 'ms help %S' for the options "
+                                                          "this command accepts",
+                                                   raw->misplaced, test ? "bench" : "test", invocation->command));
   }
-  if (test || bench) {
-    test_arguments(arena, invocation, raw);
+  MsTestOptions *options = &invocation->test;
+  options->program = invocation->arguments;
+  invocation->arguments = (MsSpanList){0};
+  if (options->fuzz_ms > 0 && !options->timeout_set) {
+    options->timeout_ms = 0; /* a fuzz budget applies to every property, so the default limit would cut it short */
   }
   return 0;
 }

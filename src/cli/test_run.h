@@ -6,7 +6,7 @@
 #include "base/arena.h"
 #include "base/intern.h"
 #include "base/list.h"
-#include "cli/test_options.h"
+#include "cli/invocation.h"
 
 typedef enum TestKind { TEST_PASSED, TEST_NOT_RUN, TEST_SKIPPED, TEST_FAILED } TestKind;
 

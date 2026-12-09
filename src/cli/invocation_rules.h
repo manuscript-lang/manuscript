@@ -5,10 +5,11 @@
 
 #include "cli/invocation.h"
 
-/* The option values the loop collects and `ms_invocation_validate` turns into the request. */
+/* What the option loop saw that `ms_invocation_validate` rules on. */
 typedef struct MsRawOptions {
-  MsSpan build_type_name, timeout, filter;
-  MsSpanList test_options;
+  MsSpan build_type_name;
+  bool selected;    /* a selection option was given */
+  MsSpan misplaced; /* the first selection option the other of `ms test` and `ms bench` takes, or empty */
 } MsRawOptions;
 
 /* Prints `message` and returns the usage status 2. */
