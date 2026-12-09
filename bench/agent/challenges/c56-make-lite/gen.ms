@@ -16,7 +16,7 @@ CFILES := ["main.c", "10", "util.c", "12", "util.h", "5"]
 fn mk(makefile String, files, reqs List[String]) String {
 	mf := strip_nl(makefile.replace("<T>", "\t"))
 	var file_lines = ""
-	var k = 0
+	var k UInt = 0
 
 	while k < files.length() {
 		file_lines += files[k] + " " + files[k + 1] + "\n"
@@ -28,7 +28,7 @@ fn mk(makefile String, files, reqs List[String]) String {
 
 fn strip_nl(text String) String {
 	var chars = text.chars().clone()
-	var start = 0
+	var start UInt = 0
 	var end = chars.length()
 	while start < end and chars[start] == "\n" {
 		start += 1
@@ -46,11 +46,8 @@ fn add(var cs Cases, name, makefile String, files, reqs List[String]) Void {
 export fn gen_c56() Void {
 	var cs = Cases(build_oracle("c56-make-lite"))
 	add(
-		cs,
-		"c-project-full",
-		CPROJ,
-		CFILES,
-		["build", "build", "touch util.h", "build", "build app", "files"],
+		cs, "c-project-full", CPROJ, CFILES,
+		["build", "build", "touch util.h", "build", "build app", "files"]
 	)
 	add(
 		cs,
@@ -63,20 +60,12 @@ export fn gen_c56() Void {
 		["build", "files"],
 	)
 	add(
-		cs,
-		"c-project-dry-and-override",
-		CPROJ,
-		CFILES,
-		[
-			"dry", "build CC=clang CFLAGS=-g", "build", "build clean", "build", "files"
-		],
+		cs, "c-project-dry-and-override", CPROJ, CFILES,
+		["dry", "build CC=clang CFLAGS=-g", "build", "build clean", "build", "files"]
 	)
 	add(
-		cs,
-		"c-project-deps-targets",
-		CPROJ,
-		CFILES,
-		["deps app", "deps all", "deps main.c", "deps nothing", "targets"],
+		cs, "c-project-deps-targets", CPROJ, CFILES,
+		["deps app", "deps all", "deps main.c", "deps nothing", "targets"]
 	)
 	add(
 		cs,
@@ -91,90 +80,54 @@ export fn gen_c56() Void {
 		],
 	)
 	add(
-		cs,
-		"simple-up-to-date",
-		"a: b\n<T>@echo a\nb:\n<T>@echo b",
-		["a", "5", "b", "3"],
-		["build"],
+		cs, "simple-up-to-date", "a: b\n<T>@echo a\nb:\n<T>@echo b",
+		["a", "5", "b", "3"], ["build"]
 	)
 	add(
-		cs,
-		"simple-newer-prereq",
-		"a: b\n<T>@echo a\nb:\n<T>@echo b",
-		["a", "5", "b", "7"],
-		["build", "files"],
+		cs, "simple-newer-prereq", "a: b\n<T>@echo a\nb:\n<T>@echo b",
+		["a", "5", "b", "7"], ["build", "files"]
 	)
 	add(
-		cs,
-		"missing-target-rebuilds",
-		"a: b\n<T>echo a\nb: c\n<T>echo b",
-		["c", "1"],
-		["build", "files", "build"],
+		cs, "missing-target-rebuilds", "a: b\n<T>echo a\nb: c\n<T>echo b", ["c", "1"],
+		["build", "files", "build"]
 	)
 	add(cs, "no-rule", "a: b\n<T>echo a", [], ["build", "build b", "build a b"])
 	add(
-		cs,
-		"no-rule-needed-by",
-		"all: x y\n<T>echo all\nx:\n<T>echo x",
-		["x", "1"],
-		["build"],
+		cs, "no-rule-needed-by", "all: x y\n<T>echo all\nx:\n<T>echo x", ["x", "1"],
+		["build"]
 	)
 	add(
-		cs,
-		"source-only",
-		"a: s\n<T>echo a",
-		["s", "4"],
-		["build", "build s", "build", "build"],
+		cs, "source-only", "a: s\n<T>echo a", ["s", "4"],
+		["build", "build s", "build", "build"]
 	)
 	add(
-		cs,
-		"no-recipe-rule",
-		"a: b c\nb:\nc:\n<T>echo c",
-		[],
-		["build", "build", "build b"],
+		cs, "no-recipe-rule", "a: b c\nb:\nc:\n<T>echo c", [],
+		["build", "build", "build b"]
 	)
 	add(
-		cs,
-		"default-goal-skips-dot",
-		".PHONY: x\n.hidden:\n<T>echo no\nreal: x\n<T>echo real\nx:\n<T>echo x",
-		[],
-		["build", "targets"],
+		cs, "default-goal-skips-dot",
+		".PHONY: x\n.hidden:\n<T>echo no\nreal: x\n<T>echo real\nx:\n<T>echo x", [],
+		["build", "targets"]
 	)
 	add(cs, "no-targets", "A = 1", [], ["build", "targets"])
 	add(
-		cs,
-		"multi-goals",
-		"a:\n<T>echo a\nb:\n<T>echo b\nc: a\n<T>echo c",
-		[],
-		["build b a", "build c a", "build c c"],
+		cs, "multi-goals", "a:\n<T>echo a\nb:\n<T>echo b\nc: a\n<T>echo c", [],
+		["build b a", "build c a", "build c c"]
 	)
 	add(
-		cs,
-		"multi-target-rule",
-		"a b c: d\n<T>echo $@ from $<\nd:\n<T>echo d",
-		[],
-		["build c a", "targets", "build b"],
+		cs, "multi-target-rule", "a b c: d\n<T>echo $@ from $<\nd:\n<T>echo d", [],
+		["build c a", "targets", "build b"]
 	)
 	add(
-		cs,
-		"rule-merge",
-		"a: b\na: c\n<T>echo $^\na: d\nb c d:\n<T>echo $@",
-		[],
-		["build", "deps a"],
+		cs, "rule-merge", "a: b\na: c\n<T>echo $^\na: d\nb c d:\n<T>echo $@", [],
+		["build", "deps a"]
 	)
 	add(
-		cs,
-		"recipe-override-warning",
-		"a:\n<T>echo one\na:\n<T>echo two",
-		[],
-		["build"],
+		cs, "recipe-override-warning", "a:\n<T>echo one\na:\n<T>echo two", [], ["build"]
 	)
 	add(
-		cs,
-		"inline-recipe",
-		"a: ; echo inline $@\nb: a ; echo b\n<T>echo more",
-		[],
-		["build b"],
+		cs, "inline-recipe", "a: ; echo inline $@\nb: a ; echo b\n<T>echo more", [],
+		["build b"]
 	)
 	add(
 		cs,
@@ -186,32 +139,21 @@ export fn gen_c56() Void {
 		],
 	)
 	add(
-		cs,
-		"phony-always",
-		".PHONY: t\nt: f\n<T>echo test\nf:\n<T>touch f",
-		["f", "5"],
-		["build", "build", "files"],
+		cs, "phony-always", ".PHONY: t\nt: f\n<T>echo test\nf:\n<T>touch f", ["f", "5"],
+		["build", "build", "files"]
 	)
 	add(
-		cs,
-		"phony-forces-parent",
-		".PHONY: gen\nout: gen\n<T>echo out\ngen:\n<T>echo gen",
-		["out", "100"],
-		["build", "build out"],
+		cs, "phony-forces-parent",
+		".PHONY: gen\nout: gen\n<T>echo out\ngen:\n<T>echo gen", ["out", "100"],
+		["build", "build out"]
 	)
 	add(
-		cs,
-		"phony-file-exists",
-		".PHONY: clean\nclean:\n<T>echo cleaning",
-		["clean", "3"],
-		["build clean", "build clean"],
+		cs, "phony-file-exists", ".PHONY: clean\nclean:\n<T>echo cleaning",
+		["clean", "3"], ["build clean", "build clean"]
 	)
 	add(
-		cs,
-		"circular",
-		"a: b\n<T>echo a\nb: c\n<T>echo b\nc: a\n<T>echo c",
-		[],
-		["build", "deps a", "dry a"],
+		cs, "circular", "a: b\n<T>echo a\nb: c\n<T>echo b\nc: a\n<T>echo c", [],
+		["build", "deps a", "dry a"]
 	)
 	add(cs, "self-circular", "a: a\n<T>echo a", [], ["build"])
 	add(
@@ -222,18 +164,14 @@ export fn gen_c56() Void {
 		["build", "files", "build"],
 	)
 	add(
-		cs,
-		"failure-stops",
-		"all: a b c\n<T>echo all\na:\n<T>echo a\nb:\n<T>false\nc:\n<T>echo c",
-		[],
-		["build", "files", "build a c"],
+		cs, "failure-stops",
+		"all: a b c\n<T>echo all\na:\n<T>echo a\nb:\n<T>false\nc:\n<T>echo c", [],
+		["build", "files", "build a c"]
 	)
 	add(
-		cs,
-		"failure-ignored",
-		"all: a b\n<T>echo all\na:\n<T>-false\n<T>echo after\nb:\n<T>-exit 3",
-		[],
-		["build", "files"],
+		cs, "failure-ignored",
+		"all: a b\n<T>echo all\na:\n<T>-false\n<T>echo after\nb:\n<T>-exit 3", [],
+		["build", "files"]
 	)
 	add(cs, "exit-codes", "x:\n<T>echo start\n<T>exit 7\n<T>echo never", [], ["build"])
 	add(
@@ -253,18 +191,14 @@ export fn gen_c56() Void {
 	add(cs, "cp-missing", "a:\n<T>cp nothere there\n<T>echo not reached", [], ["build"])
 	add(cs, "echo-quotes", "a:\n<T>echo 'hello  world' \"x y\" z", [], ["build"])
 	add(
-		cs,
-		"pattern-basic",
+		cs, "pattern-basic",
 		"%.o: %.c\n<T>cc -c $< -o $@\nall: x.o y.o\n<T>@echo linked",
-		["x.c", "1", "y.c", "2", "y.o", "5"],
-		["build", "files"],
+		["x.c", "1", "y.c", "2", "y.o", "5"], ["build", "files"]
 	)
 	add(
-		cs,
-		"pattern-chain",
+		cs, "pattern-chain",
 		"app: a.o\n<T>link $^\n%.o: %.s\n<T>as $< -o $@\n%.s: %.c\n<T>cc -S $< -o $@",
-		["a.c", "3"],
-		["build", "files", "build"],
+		["a.c", "3"], ["build", "files", "build"]
 	)
 	add(
 		cs,
@@ -274,18 +208,13 @@ export fn gen_c56() Void {
 		["build"],
 	)
 	add(
-		cs,
-		"pattern-order",
+		cs, "pattern-order",
 		"%.o: %.c\n<T>cc $<\n%.o: %.cc\n<T>c++ $<\nall: a.o b.o\n<T>@echo done",
-		["a.c", "1", "a.cc", "1", "b.cc", "2"],
-		["build"],
+		["a.c", "1", "a.cc", "1", "b.cc", "2"], ["build"]
 	)
 	add(
-		cs,
-		"pattern-no-match",
-		"%.o: %.c\n<T>cc $<\nall: a.o\n<T>@echo done",
-		["a.h", "1"],
-		["build", "deps a.o"],
+		cs, "pattern-no-match", "%.o: %.c\n<T>cc $<\nall: a.o\n<T>@echo done",
+		["a.h", "1"], ["build", "deps a.o"]
 	)
 	add(
 		cs,
@@ -295,25 +224,18 @@ export fn gen_c56() Void {
 		["build", "deps b.o"],
 	)
 	add(
-		cs,
-		"explicit-beats-pattern",
+		cs, "explicit-beats-pattern",
 		"%.o: %.c\n<T>cc $<\na.o: a.c\n<T>special $<\nall: a.o b.o\n<T>@echo done",
-		["a.c", "1", "b.c", "1"],
-		["build"],
+		["a.c", "1", "b.c", "1"], ["build"]
 	)
 	add(
-		cs,
-		"auto-vars",
+		cs, "auto-vars",
 		"out: a b a c | d\n<T>echo '$@' '$<' '$^' '$?' '$|' '$$HOME'\nd:\n<T>touch d",
-		["out", "10", "a", "5", "b", "15", "c", "20"],
-		["build", "build"],
+		["out", "10", "a", "5", "b", "15", "c", "20"], ["build", "build"]
 	)
 	add(
-		cs,
-		"auto-newer-only",
-		"out: a b c\n<T>echo newer=$?\nb:\n<T>touch b",
-		["out", "10", "a", "5", "b", "3", "c", "20"],
-		["build", "build"],
+		cs, "auto-newer-only", "out: a b c\n<T>echo newer=$?\nb:\n<T>touch b",
+		["out", "10", "a", "5", "b", "3", "c", "20"], ["build", "build"]
 	)
 	add(
 		cs,
@@ -323,11 +245,8 @@ export fn gen_c56() Void {
 		["build"],
 	)
 	add(
-		cs,
-		"var-braces-single",
-		"X = hello\nY = ${X} world\nall:\n<T>echo ${Y} $(Y) $X $(X)x $$X",
-		[],
-		["build"],
+		cs, "var-braces-single",
+		"X = hello\nY = ${X} world\nall:\n<T>echo ${Y} $(Y) $X $(X)x $$X", [], ["build"]
 	)
 	add(
 		cs,
@@ -339,18 +258,12 @@ export fn gen_c56() Void {
 		],
 	)
 	add(
-		cs,
-		"var-recursive-error",
-		"A = $(B)\nB = $(A)\nall:\n<T>echo $(A)",
-		[],
-		["build"],
+		cs, "var-recursive-error", "A = $(B)\nB = $(A)\nall:\n<T>echo $(A)", [],
+		["build"]
 	)
 	add(
-		cs,
-		"var-recursive-parse-error",
-		"A = $(B)\nB = $(A)\nC := $(A)\nall:\n<T>echo c",
-		[],
-		["build"],
+		cs, "var-recursive-parse-error",
+		"A = $(B)\nB = $(A)\nC := $(A)\nall:\n<T>echo c", [], ["build"]
 	)
 	add(
 		cs,
@@ -367,11 +280,9 @@ export fn gen_c56() Void {
 		["build"],
 	)
 	add(
-		cs,
-		"var-in-targets",
+		cs, "var-in-targets",
 		"T1 = one\nT2 = two\n$(T1) $(T2): common\n<T>echo $@\ncommon:\n<T>echo common",
-		[],
-		["build two", "build one", "targets"],
+		[], ["build two", "build one", "targets"]
 	)
 	add(
 		cs,
@@ -412,11 +323,9 @@ export fn gen_c56() Void {
 		["build", "build bad"],
 	)
 	add(
-		cs,
-		"fn-error-parse",
-		"ifdef FAIL\n$(error stop at parse)\nendif\nall:\n<T>@echo fine",
-		[],
-		["build", "build FAIL=1"],
+		cs, "fn-error-parse",
+		"ifdef FAIL\n$(error stop at parse)\nendif\nall:\n<T>@echo fine", [],
+		["build", "build FAIL=1"]
 	)
 	add(
 		cs,
@@ -457,28 +366,20 @@ export fn gen_c56() Void {
 	add(cs, "cond-extraneous", "all:\n<T>echo x\nendif", [], ["build"])
 	add(cs, "cond-else-twice", "ifdef A\nelse\nelse\nendif", [], ["build"])
 	add(
-		cs,
-		"err-missing-separator",
-		"all:\n<T>echo ok\nthis is bad\n",
-		[],
-		["build", "targets"],
+		cs, "err-missing-separator", "all:\n<T>echo ok\nthis is bad\n", [],
+		["build", "targets"]
 	)
 	add(cs, "err-recipe-first", "<T>echo orphan\nall:\n<T>echo x", [], ["build"])
 	add(cs, "err-recipe-after-var", "A = 1\n<T>echo orphan\n", [], ["build"])
 	add(cs, "empty-makefile", "", [], ["build", "targets", "files", "build x"])
 	add(
-		cs,
-		"dry-run",
+		cs, "dry-run",
 		"all: a b\n<T>@echo all\na: s\n<T>@echo a\n<T>touch a\nb:\n<T>echo b",
-		["s", "5", "a", "9"],
-		["dry", "files", "dry a", "build", "dry", "dry all b"],
+		["s", "5", "a", "9"], ["dry", "files", "dry a", "build", "dry", "dry all b"]
 	)
 	add(
-		cs,
-		"dry-failing-recipes",
-		"all: x\n<T>echo all\nx:\n<T>false\n<T>exit 4",
-		[],
-		["dry", "build"],
+		cs, "dry-failing-recipes", "all: x\n<T>echo all\nx:\n<T>false\n<T>exit 4", [],
+		["dry", "build"]
 	)
 	add(
 		cs,
@@ -501,20 +402,13 @@ export fn gen_c56() Void {
 		],
 	)
 	add(
-		cs,
-		"rebuild-cascade",
-		"a: b\n<T>touch a\nb: c\n<T>touch b\nc: d\n<T>touch c",
+		cs, "rebuild-cascade", "a: b\n<T>touch a\nb: c\n<T>touch b\nc: d\n<T>touch c",
 		["a", "10", "b", "10", "c", "10", "d", "10"],
-		["build", "touch d 50", "build", "files", "build"],
+		["build", "touch d 50", "build", "files", "build"]
 	)
 	add(
-		cs,
-		"clock-after-touch",
-		"x:\n<T>touch y\ny: z\n<T>touch y",
-		["z", "100"],
-		[
-			"build", "files", "build y", "files", "touch z 200", "build y", "files"
-		],
+		cs, "clock-after-touch", "x:\n<T>touch y\ny: z\n<T>touch y", ["z", "100"],
+		["build", "files", "build y", "files", "touch z 200", "build y", "files"]
 	)
 	add(
 		cs,
@@ -531,9 +425,8 @@ export fn gen_c56() Void {
 		cs.make(
 			"ex-basic",
 			mk(
-				"all: a\n<T>@echo all done\na: b\n<T>cp b a\n",
-				["b", "3"],
-				["build", "build", "touch b", "build", "files"],
+				"all: a\n<T>@echo all done\na: b\n<T>cp b a\n", ["b", "3"],
+				["build", "build", "touch b", "build", "files"]
 			),
 		),
 		cs.make(

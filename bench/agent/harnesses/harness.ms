@@ -65,12 +65,7 @@ export fn int_at(doc JsonValue, key String) Int {
 // Runs the agent in `workspace`, saves its output to `transcript` and returns the
 // measured run.
 export fn run_agent(
-	h Harness,
-	prompt,
-	workspace String,
-	timeout_s Int,
-	transcript String,
-	model String?,
+	h Harness, prompt, workspace String, timeout_s Int, transcript String, model String?
 ) AgentRun {
 	argv := h.command(prompt, workspace, model)
 	wrapper := ["-c", "cd \"$0\" && exec \"$@\"", workspace.clone()].concat(argv)
@@ -81,18 +76,13 @@ export fn run_agent(
 
 	if usage.cost_source == "none" and (usage.tokens_in > 0 or usage.tokens_out > 0) {
 		usage.cost_usd = cost_from_tokens(
-			usage.tokens_in,
-			usage.tokens_cached,
-			usage.tokens_out,
-			model or "default",
+			usage.tokens_in, usage.tokens_cached, usage.tokens_out, model or "default"
 		)
 		usage.cost_source = "estimated"
 	}
 
 	return AgentRun(
-		usage,
-		round(ran.seconds * 100.0) / 100.0,
-		ran.code,
-		ran.code == 124 and ran.err == "timeout",
+		usage, round(ran.seconds * 100.0) / 100.0, ran.code,
+		ran.code == 124 and ran.err == "timeout"
 	)
 }

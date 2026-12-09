@@ -26,10 +26,7 @@ fn record_bad(found Directives, var findings List[LintFinding]) Void {
 // The issues of the directives above the declaration at `offset` and, for the first
 // declaration only, of the file header.
 fn declaration_issues(
-	lines SourceLines,
-	offset UInt32,
-	first Bool,
-	var findings List[LintFinding],
+	lines SourceLines, offset UInt32, first Bool, var findings List[LintFinding]
 ) Void {
 	if first { record_bad(directives_header(lines), findings) }
 
@@ -37,13 +34,11 @@ fn declaration_issues(
 	record_bad(above, findings)
 	for effect in above.declared {
 		if effect.starts_with("std.") {
-			findings.append(
-				lint_finding(
-					"MSL136",
-					offset,
-					f"effect `{effect}` uses the reserved `std.` prefix; choose a project-specific name such as `db.write`",
-				)
-			)
+			findings.append(lint_finding(
+				"MSL136",
+				offset,
+				f"effect `{effect}` uses the reserved `std.` prefix; choose a project-specific name such as `db.write`",
+			))
 		}
 	}
 }
@@ -75,18 +70,13 @@ export fn lint_effect_directives(source String) List[LintFinding] {
 			is_extern := ast.extern_decls.contains(decl)
 			functions := tag == NK_FN_DECL and not is_extern
 			others := (
-				tag == NK_TYPE_DECL
-				or tag == NK_ENUM_DECL
-				or tag == NK_CONST_DECL
+				tag == NK_TYPE_DECL or tag == NK_ENUM_DECL or tag == NK_CONST_DECL
 				or (tag == NK_FN_DECL and is_extern)
 			)
 
 			if (pass == 0 and functions) or (pass == 1 and others) {
 				declaration_issues(
-					lines,
-					declaration_pos(source, ast, decl),
-					first,
-					findings,
+					lines, declaration_pos(source, ast, decl), first, findings
 				)
 				first = false
 			}

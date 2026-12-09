@@ -12,7 +12,7 @@ JT := "\n.data\ntable:  .word case0, case1, case2\n.text\nmain:   in r5\n       
 
 fn strip_nl(text String) String {
 	var chars = text.chars().clone()
-	var start = 0
+	var start UInt = 0
 	var end = chars.length()
 	while start < end and chars[start] == "\n" {
 		start += 1
@@ -135,15 +135,13 @@ export fn gen_c57() Void {
 		"\n.equ BASE, 100\n.equ NEXT, BASE + 5\n.equ LATER, EARLY + 1\n.equ EARLY, 7\n.equ MIXED, 'a' - 'A' + 0x10 - 0b11\n.equ NEG, -BASE\nmain:   out BASE\n        out NEXT\n        out LATER\n        out MIXED\n        out NEG\n        out BASE-NEXT+ 1\n        out - 5\n        out 2147483648\n        halt\n",
 	)
 	add(
-		cs,
-		"entry-main-vs-zero",
-		"\n        out 1\n        halt\nmain:   out 2\n        halt\n",
+		cs, "entry-main-vs-zero",
+		"\n        out 1\n        halt\nmain:   out 2\n        halt\n"
 	)
 	add(cs, "no-main-starts-at-zero", "\nstart:  out 1\n        out 2\n        halt\n")
 	add(
-		cs,
-		"multiple-labels-one-line",
-		"\na: b: c: out 1\nd:\n        out 2\n        jmp c2\nc2: halt\n",
+		cs, "multiple-labels-one-line",
+		"\na: b: c: out 1\nd:\n        out 2\n        jmp c2\nc2: halt\n"
 	)
 	add(
 		cs,
@@ -223,7 +221,7 @@ export fn gen_c57() Void {
 		"budget-bad", ".budget 0\nmain: halt", "equ-bad-name", ".equ 1x, 5\n",
 		"error-line-number", "; line 1\n\n  \nmain: nop ; four\n\n nope\n"
 	]
-	var k = 0
+	var k UInt = 0
 
 	while k < asm_errors.length() {
 		add(cs, "asm-" + asm_errors[k], asm_errors[k + 1].clone())

@@ -1,4 +1,4 @@
-// conform: tags=closures,control-flow,faults,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=closures,control-flow,faults,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 61
 // conform: deterministic=true
@@ -62,8 +62,7 @@ export fn main() Int {
 
 	b8 := (
 		"gamma".replace("x", "  padded  ") == (
-			f"{(i2 + 168631)}:"
-			+ ("delta" + "naïve")
+			f"{(i2 + 168631)}:" + ("delta" + "naïve")
 		)
 	)
 	say(f"b8 = {b8}")
@@ -120,4 +119,4 @@ export fn main() Int {
 // expect-stdout: s13 = [delta]
 // expect-stdout: l14 = [-15, 6, 19, 24] len 4
 // expect-stderr: Int overflow; the result does not fit in signed 64 bits, so bound the operands or use BigInt
-// expect-stderr:   at seed-0061.ms:99 in main
+// expect-stderr:   at seed-0061.ms:98 in main

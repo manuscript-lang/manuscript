@@ -1,4 +1,4 @@
-// conform: tags=diagnostics,fuzz,layout,parser,tier-stdlib
+// conform: tags=diagnostics,fuzz,layout,parser,tier-core
 // conform: phase=parse
 // conform: origin=ms-conform fuzz-gen --kind syntax seed 113
 // conform: deterministic=true
@@ -18,8 +18,7 @@ export fn main() Int {
 
 	b3 := (
 		"emoji 😀".reverse().reverse() == (
-			(f"{(9 * (-30))}:" + "naïve")
-			+ ("héllo" + "quote\"d")
+			(f"{(9 * (-30))}:" + "naïve") + ("héllo" + "quote\"d")
 		)
 	)
 	say(f"b3 = {b3}")

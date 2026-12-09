@@ -56,7 +56,7 @@ export fn main() Int {
 	s10 := ("brace{s}" + s4.trim())
 	say(f"s10 = [{s10}]")
 
-	i11 := l7.length()
+	i11 := (l7.length().to_int() or 0)
 	say(f"i11 = {i11}")
 
 	s12 := "alpha".replace("日本語", "MiXeD CaSe")

@@ -6,10 +6,10 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -33,7 +33,7 @@ export fn main() Int {
 	s2 := "beta".upper()
 	say(f"s2 = [{s2}]")
 	say(
-		f"{(((-36) * 954458) * 301954)} {s2.scalar_length()} {((((-36) * 954458) * 301954) < s2.scalar_length())} sum {(((-36) * 954458) * 301954) + s2.scalar_length()}"
+		f"{(((-36) * 954458) * 301954)} {(s2.scalar_length().to_int() or 0)} {((((-36) * 954458) * 301954) < (s2.scalar_length().to_int() or 0))} sum {(((-36) * 954458) * 301954) + (s2.scalar_length().to_int() or 0)}"
 	)
 
 	bad := not 5

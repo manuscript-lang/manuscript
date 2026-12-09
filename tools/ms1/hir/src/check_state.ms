@@ -285,16 +285,8 @@ export type Checker {
 }
 
 export fn checker_new() Checker => Checker(
-	hir_module_new(),
-	[ModuleScope()],
-	0,
-	Map[String, UInt32](),
-	[],
-	[],
-	[],
-	TY_VOID,
-	PURITY_TOTAL,
-	0,
+	hir_module_new(), [ModuleScope()], 0, Map[String, UInt32](), [], [], [], TY_VOID,
+	PURITY_TOTAL, 0
 )
 
 fn var Checker.intern_list_ty(elem UInt32) UInt32 {
@@ -335,9 +327,7 @@ fn Checker.is_free_type_variable(ty UInt32) Bool {
 
 	sid := struct_idx(ty)
 	return (
-		sid >= 0
-		and sid < self.hir.structs.length()
-		and self.hir.structs[sid].unbounded
+		sid >= 0 and sid < self.hir.structs.length() and self.hir.structs[sid].unbounded
 	)
 }
 
@@ -356,18 +346,14 @@ fn var Checker.intern_promise_ty(inner UInt32) UInt32 {
 fn Checker.promise_inner(pty UInt32) UInt32 => self.hir.promise_inners[promise_idx(pty)]
 
 fn var Checker.intern_fn_ty_full(
-	params List[UInt32],
-	pvars List[Bool],
-	pmodes List[UInt32],
-	ret UInt32,
-	ret_borrow Bool = false,
+	params List[UInt32], pvars List[Bool], pmodes List[UInt32], ret UInt32,
+	ret_borrow Bool = false
 ) UInt32 {
 	for i in 0..self.hir.fn_sig_rets.length() {
 		if self.hir.fn_sig_rets[i] != ret { continue }
 
 		rb_old := (
-			i < self.hir.fn_sig_ret_borrows.length()
-			and self.hir.fn_sig_ret_borrows[i]
+			i < self.hir.fn_sig_ret_borrows.length() and self.hir.fn_sig_ret_borrows[i]
 		)
 		if rb_old != ret_borrow { continue }
 
@@ -383,7 +369,9 @@ fn var Checker.intern_fn_ty_full(
 			pv_new := k < pvars.length() and pvars[k]
 			pm_old := if k < pms.length() { pms[k] } else { 0 }
 			pm_new := if k < pmodes.length() { pmodes[k] } else { 0 }
-			if ps[k] != params[k] or pv_old != pv_new or pm_old != pm_new { same = false }
+			if ps[k] != params[k] or pv_old != pv_new or pm_old != pm_new {
+				same = false
+			}
 		}
 
 		if same { return TY_FN_BASE + (i.to_uint32() or 0) }
@@ -399,9 +387,7 @@ fn var Checker.intern_fn_ty_full(
 }
 
 fn var Checker.intern_fn_ty_vars(
-	params List[UInt32],
-	pvars List[Bool],
-	ret UInt32,
+	params List[UInt32], pvars List[Bool], ret UInt32
 ) UInt32 {
 	return self.intern_fn_ty_full(params, pvars, [], ret)
 }
@@ -418,10 +404,7 @@ fn var Checker.native_failure_ty() UInt32 {
 	sid := self.hir.structs.length().to_uint32() or 0
 	self.hir.structs.append(
 		HirStruct(
-			sid,
-			"NativeFailure",
-			["status", "said"],
-			[TY_UINT8, TY_STRING],
+			sid, "NativeFailure", ["status", "said"], [TY_UINT8, TY_STRING]
 		)
 	)
 	self.struct_decl_nodes.append(AST_NONE)
@@ -436,9 +419,7 @@ fn var Checker.native_failure_ty() UInt32 {
 fn var Checker.note_status_call(fid UInt32) Void {
 	callee := self.hir.funcs[fid.to_int()].clone()
 	if not callee.is_extern or not is_result_ty(callee.ret_type) { return }
-	if self.result_err(
-		callee.ret_type
-	) != self.hir.error_struct_ty { return }
+	if self.result_err(callee.ret_type) != self.hir.error_struct_ty { return }
 
 	if self.status_error_fid == -2 {
 		self.status_error_fid = -1
@@ -464,8 +445,7 @@ fn var Checker.note_status_call(fid UInt32) Void {
 	domain := self.native_domains.get(callee.name.split("__M")[0].clone())
 	if domain != null { self.hir.funcs[fid.to_int()].status_domain = domain.clone() }
 	self.hir.funcs[fid.to_int()].raw_ret_type = self.intern_result_ty(
-		self.result_ok(callee.ret_type),
-		self.native_failure_ty(),
+		self.result_ok(callee.ret_type), self.native_failure_ty()
 	)
 }
 
@@ -490,10 +470,7 @@ fn var Checker.is_native_borrows(name String) Bool {
 // The function of the runtime symbol `sym`, made on first use: no source declares it,
 // and its span is the first use.
 fn var Checker.runtime_fn(
-	sym String,
-	ptypes List[UInt32],
-	rty UInt32,
-	move span Span,
+	sym String, ptypes List[UInt32], rty UInt32, move span Span
 ) UInt32 {
 	existing := self.fn_id(sym)
 	var key = sym.clone()
@@ -519,36 +496,17 @@ fn var Checker.runtime_fn(
 	self.body_mod_ids.append(0)
 	self.fn_decl_nodes.append(AST_NONE)
 	self.fn_substs.append(Map[String, UInt32]())
-	self.hir.funcs.append(
-		HirFunc(
-			id: fid,
-			name: key,
-			exported: false,
-			is_extern: true,
-			purity: PURITY_EFFECTFUL,
-			param_names: pnames,
-			param_types: ptypes.clone(),
-			ret_type: rty,
-			local_names: [],
-			local_types: [],
-			local_mut: [],
-			body: HIR_NONE,
-			span: span,
-			param_is_var: pvars,
-			param_defaults: pdefs,
-			ret_borrow: borrows,
-			synthetic: true,
-		)
-	)
+	self.hir.funcs.append(HirFunc(
+		id: fid, name: key, exported: false, is_extern: true, purity: PURITY_EFFECTFUL,
+		param_names: pnames, param_types: ptypes.clone(), ret_type: rty,
+		local_names: [], local_types: [], local_mut: [], body: HIR_NONE, span: span,
+		param_is_var: pvars, param_defaults: pdefs, ret_borrow: borrows, synthetic: true
+	))
 	return fid
 }
 
 fn var Checker.extern_runtime_call(
-	sym String,
-	ptypes List[UInt32],
-	rty UInt32,
-	args List[UInt32],
-	move span Span,
+	sym String, ptypes List[UInt32], rty UInt32, args List[UInt32], move span Span
 ) UInt32 {
 	fid := self.runtime_fn(sym, ptypes, rty, span.clone())
 	self.bump_purity(PURITY_EFFECTFUL)
@@ -562,11 +520,7 @@ fn var Checker.extern_runtime_call(
 // A call that panics with `message`: the runtime's panic never returns.
 fn var Checker.panic_call(message UInt32, move span Span) UInt32 {
 	call := self.extern_runtime_call(
-		"msrt_panic",
-		[TY_STRING],
-		TY_VOID,
-		[message],
-		span,
+		"msrt_panic", [TY_STRING], TY_VOID, [message], span
 	)
 	self.hir.funcs[self.hir.lhs(call).to_int()].diverges = true
 	return call
@@ -590,10 +544,7 @@ fn var Checker.stdlib_file_id(display_path String) UInt32 {
 // Wraps `inner` in an inline fault-trace scope so faults inside it report
 // `name` in `file`, called from `call`.
 fn var Checker.wrap_inline_scope(
-	name String,
-	file UInt32,
-	move call Span,
-	inner UInt32,
+	name String, file UInt32, move call Span, inner UInt32
 ) UInt32 {
 	if inner == HIR_NONE { return inner }
 
@@ -680,18 +631,10 @@ fn var Checker.needs_close(ty UInt32, depth Int = 0) Bool {
 }
 
 fn var Checker.emit_close_for_val(
-	val_h,
-	ty,
-	local_lid UInt32,
-	has_local Bool,
-	move span Span,
-	depth Int = 0,
-	fault_on_err Bool = true,
+	val_h, ty, local_lid UInt32, has_local Bool, move span Span, depth Int = 0,
+	fault_on_err Bool = true
 ) UInt32 {
-	if depth >= 8 or not self.needs_close(
-		ty,
-		depth,
-	) { return HIR_NONE }
+	if depth >= 8 or not self.needs_close(ty, depth) { return HIR_NONE }
 
 	var lid = local_lid
 	var pre = List[UInt32]()
@@ -720,74 +663,45 @@ fn var Checker.emit_close_for_val(
 				self.pending_funcs.append(cfid)
 
 				call_h := self.hir.add_node(
-					HK_CALL,
-					cf.ret_type,
-					cfid,
-					ex,
-					span.clone(),
+					HK_CALL, cf.ret_type, cfid, ex, span.clone()
 				)
 
 				if (
-					fault_on_err
-					and is_result_ty(cf.ret_type)
+					fault_on_err and is_result_ty(cf.ret_type)
 					and not is_result_ty(self.current_ret)
 				) {
 					tag_r := self.hir.tags.length()
 					r_id := self.declare_compiler(f"__clr_{tag_r}", cf.ret_type, false)
-					pre.append(
-						self.hir.add_node(
-							HK_LOCAL_DEF,
-							TY_VOID,
-							r_id,
-							call_h,
-							span.clone(),
-						)
-					)
+					pre.append(self.hir.add_node(
+						HK_LOCAL_DEF, TY_VOID, r_id, call_h, span.clone()
+					))
 
 					g_r := self.hir.add_node(
-						HK_LOCAL_GET,
-						cf.ret_type,
-						r_id,
-						0,
-						span.clone(),
+						HK_LOCAL_GET, cf.ret_type, r_id, 0, span.clone()
 					)
 					is_ok := self.hir.add_node(
-						HK_RES_IS_OK,
-						TY_BOOL,
-						g_r,
-						0,
-						span.clone(),
+						HK_RES_IS_OK, TY_BOOL, g_r, 0, span.clone()
 					)
 					is_err := self.hir.add_node(HK_NOT, TY_BOOL, is_ok, 0, span.clone())
 					msg := self.emit_str_lit(
 						"a resource could not be closed: its close returned an error",
-						span.clone(),
+						span.clone()
 					)
 					panic_h := self.panic_call(msg, span.clone())
 					pex := self.hir.push_extra(panic_h)
 					_pe := self.hir.push_extra(HIR_NONE)
 					pre.append(
 						self.hir.add_node(
-							HK_IF,
-							TY_VOID,
-							is_err,
-							pex,
-							span.clone(),
+							HK_IF, TY_VOID, is_err, pex, span.clone()
 						)
 					)
 				} else {
 					if cf.ret_type != TY_VOID {
 						self.hir.close_temps.add(call_h)
 					}
-					pre.append(
-						self.hir.add_node(
-							HK_EXPR_STMT,
-							TY_VOID,
-							call_h,
-							0,
-							span.clone(),
-						)
-					)
+					pre.append(self.hir.add_node(
+						HK_EXPR_STMT, TY_VOID, call_h, 0, span.clone()
+					))
 				}
 
 				if pre.length() == 1 { return pre[0] }
@@ -821,20 +735,10 @@ fn var Checker.emit_close_for_val(
 			if self.needs_close(fty, depth + 1) {
 				g_s := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
 				fval := self.hir.add_node(
-					HK_FIELD_GET,
-					fty,
-					g_s,
-					fi.to_uint32() or 0,
-					span.clone(),
+					HK_FIELD_GET, fty, g_s, fi.to_uint32() or 0, span.clone()
 				)
 				fc := self.emit_close_for_val(
-					fval,
-					fty,
-					0,
-					false,
-					span.clone(),
-					depth + 1,
-					fault_on_err,
+					fval, fty, 0, false, span.clone(), depth + 1, fault_on_err
 				)
 				if fc != HIR_NONE { pre.append(fc) }
 			}
@@ -855,13 +759,7 @@ fn var Checker.emit_close_for_val(
 		g1 := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
 		unw := self.hir.add_node(HK_NULLABLE_UNWRAP, inner, g1, 0, span.clone())
 		cl_in := self.emit_close_for_val(
-			unw,
-			inner,
-			0,
-			false,
-			span.clone(),
-			depth + 1,
-			fault_on_err,
+			unw, inner, 0, false, span.clone(), depth + 1, fault_on_err
 		)
 		if cl_in == HIR_NONE { return HIR_NONE }
 
@@ -886,11 +784,7 @@ fn var Checker.emit_close_for_val(
 		start_i := self.hir.add_node(HK_SUB_CHECKED, TY_INT, ln, one0, span.clone())
 		pre.append(
 			self.hir.add_node(
-				HK_LOCAL_DEF,
-				TY_VOID,
-				idx_id,
-				start_i,
-				span.clone(),
+				HK_LOCAL_DEF, TY_VOID, idx_id, start_i, span.clone()
 			)
 		)
 
@@ -901,13 +795,7 @@ fn var Checker.emit_close_for_val(
 		g_i1 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 		el := self.hir.add_node(HK_LIST_GET, ety, g_l1, g_i1, span.clone())
 		cl_el := self.emit_close_for_val(
-			el,
-			ety,
-			0,
-			false,
-			span.clone(),
-			depth + 1,
-			fault_on_err,
+			el, ety, 0, false, span.clone(), depth + 1, fault_on_err
 		)
 		g_i2 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 		one1 := self.emit_int_lit(TY_INT, 1, span.clone())
@@ -939,11 +827,7 @@ fn var Checker.emit_close_for_val(
 		start_i := self.hir.add_node(HK_SUB_CHECKED, TY_INT, ln, one0, span.clone())
 		pre.append(
 			self.hir.add_node(
-				HK_LOCAL_DEF,
-				TY_VOID,
-				idx_id,
-				start_i,
-				span.clone(),
+				HK_LOCAL_DEF, TY_VOID, idx_id, start_i, span.clone()
 			)
 		)
 
@@ -955,11 +839,7 @@ fn var Checker.emit_close_for_val(
 		kv := self.hir.add_node(HK_LIST_GET, kt, g_k1, g_i1, span.clone())
 		g_m1 := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
 		gv := self.hir.add_node(
-			HK_MAP_GET,
-			make_nullable_ty(vt),
-			g_m1,
-			kv,
-			span.clone(),
+			HK_MAP_GET, make_nullable_ty(vt), g_m1, kv, span.clone()
 		)
 		direct_move_close := is_struct_ty(vt) and self.resource_close_fn(vt) != null
 		var wb_stmts = List[UInt32]()
@@ -977,20 +857,12 @@ fn var Checker.emit_close_for_val(
 			self.moved_locals[gv_id] = true
 			wb_stmts.append(
 				self.hir.add_node(
-					HK_LOCAL_DEF,
-					TY_VOID,
-					gv_id,
-					gv,
-					span.clone(),
+					HK_LOCAL_DEF, TY_VOID, gv_id, gv, span.clone()
 				)
 			)
 
 			gv_get := self.hir.add_node(
-				HK_LOCAL_GET,
-				make_nullable_ty(vt),
-				gv_id,
-				0,
-				span.clone(),
+				HK_LOCAL_GET, make_nullable_ty(vt), gv_id, 0, span.clone()
 			)
 			vv = if is_nullable_ty(vt) {
 				gv_get
@@ -1001,13 +873,7 @@ fn var Checker.emit_close_for_val(
 		}
 
 		cl_v := self.emit_close_for_val(
-			vv,
-			vt,
-			0,
-			false,
-			span.clone(),
-			depth + 1,
-			fault_on_err,
+			vv, vt, 0, false, span.clone(), depth + 1, fault_on_err
 		)
 		g_i2 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 		one := self.emit_int_lit(TY_INT, 1, span.clone())
@@ -1037,13 +903,7 @@ fn var Checker.emit_close_for_val(
 			g1 := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
 			uok := self.hir.add_node(HK_RES_UNWRAP_OK, ok_ty, g1, 0, span.clone())
 			c := self.emit_close_for_val(
-				uok,
-				ok_ty,
-				0,
-				false,
-				span.clone(),
-				depth + 1,
-				fault_on_err,
+				uok, ok_ty, 0, false, span.clone(), depth + 1, fault_on_err
 			)
 			if c != HIR_NONE {
 				ok_cl = self.emit_block_expr(TY_VOID, [c], span.clone())
@@ -1073,23 +933,11 @@ fn var Checker.emit_close_for_val(
 				if self.needs_close(fty, depth + 1) {
 					g_e := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
 					ef := self.hir.add_node(
-						HK_ENUM_FIELD,
-						fty,
-						g_e,
-						en.case_flat_offsets[cidx] + (
-							fi.to_uint32()
-							or 0
-						),
-						span.clone(),
+						HK_ENUM_FIELD, fty, g_e,
+						en.case_flat_offsets[cidx] + (fi.to_uint32() or 0), span.clone()
 					)
 					fc := self.emit_close_for_val(
-						ef,
-						fty,
-						0,
-						false,
-						span.clone(),
-						depth + 1,
-						fault_on_err,
+						ef, fty, 0, false, span.clone(), depth + 1, fault_on_err
 					)
 					if fc != HIR_NONE { c_stmts.append(fc) }
 				}
@@ -1139,18 +987,10 @@ fn var Checker.record_unwind_closes(fid UInt32, span Span) Void {
 		if lid < self.local_temp.length() and self.local_temp[lid] { continue }
 
 		lu := lid.to_uint32() or 0
-		if not self.needs_close(
-			self.local_types[lid]
-		) { continue }
+		if not self.needs_close(self.local_types[lid]) { continue }
 
 		stmt := self.emit_close_for_val(
-			HIR_NONE,
-			self.local_types[lid],
-			lu,
-			true,
-			span.clone(),
-			0,
-			false,
+			HIR_NONE, self.local_types[lid], lu, true, span.clone(), 0, false
 		)
 		if stmt == HIR_NONE { continue }
 
@@ -1169,8 +1009,7 @@ fn var Checker.emit_discard_close(expr UInt32, move span Span) UInt32 {
 	ety := self.hir.ty(expr)
 	etag := self.hir.tag(expr)
 	is_borrow_call := (
-		etag == HK_CALL
-		and self.hir.lhs(expr).to_int() < self.hir.funcs.length()
+		etag == HK_CALL and self.hir.lhs(expr).to_int() < self.hir.funcs.length()
 		and self.hir.funcs[self.hir.lhs(expr).to_int()].ret_borrow
 	)
 
@@ -1295,15 +1134,10 @@ fn var Checker.error_ty() UInt32 {
 	details_ty := self.intern_map_ty(TY_STRING, TY_STRING)
 	kind_def := self.hir.add_node(HK_NULL, kind_ty, 0, 0, span_none())
 	details_def := self.hir.add_node(HK_MAP_NEW, details_ty, 0, 0, span_none())
-	self.hir.structs.append(
-		HirStruct(
-			sid,
-			"Error",
-			["message", "kind", "details"],
-			[TY_STRING, kind_ty, details_ty],
-			field_defaults: [HIR_NONE, kind_def, details_def],
-		)
-	)
+	self.hir.structs.append(HirStruct(
+		sid, "Error", ["message", "kind", "details"], [TY_STRING, kind_ty, details_ty],
+		field_defaults: [HIR_NONE, kind_def, details_def]
+	))
 	self.struct_decl_nodes.append(AST_NONE)
 	self.struct_mod_ids.append(0)
 	self.struct_method_decls.append([])
@@ -1390,23 +1224,12 @@ fn var Checker.report(move span Span, code, message String) Void {
 }
 
 fn var Checker.report_with_fix(
-	move span Span,
-	code,
-	message String,
-	move fix_span Span,
-	replacement String,
+	move span Span, code, message String, move fix_span Span, replacement String
 ) Void {
-	self.hir.diags.append(
-		Diagnostic(
-			"type",
-			span,
-			message.clone(),
-			code: code.clone(),
-			has_fix: true,
-			fix_span: fix_span,
-			fix_replacement: replacement.clone(),
-		)
-	)
+	self.hir.diags.append(Diagnostic(
+		"type", span, message.clone(), code: code.clone(), has_fix: true,
+		fix_span: fix_span, fix_replacement: replacement.clone()
+	))
 }
 
 fn var Checker.report_resolution(move span Span, code, message String) Void {
@@ -1431,8 +1254,7 @@ fn Checker.has_error_ty(ty UInt32) Bool {
 	}
 	if is_map_ty(ty) {
 		return (
-			self.has_error_ty(self.map_key(ty))
-			or self.has_error_ty(self.map_val(ty))
+			self.has_error_ty(self.map_key(ty)) or self.has_error_ty(self.map_val(ty))
 		)
 	}
 	if is_promise_ty(ty) {
@@ -1513,13 +1335,13 @@ fn Checker.name_span(stmt_span Span, name String, keyword Bool) Span {
 	if keyword and stmt_span.file.to_int() < self.sources.length() {
 		bytes := self.sources[stmt_span.file.to_int()].view_bytes()
 		while (
-			bytes.get_or(at.to_int(), 32) != 32
-			and bytes.get_or(at.to_int(), 32) != 9
-		) { at += 1 }
-		while bytes.get_or(at.to_int(), 0) == 32 or bytes.get_or(
-			at.to_int(),
-			0,
-		) == 9 { at += 1 }
+			bytes.get_or(at.to_int(), 32) != 32 and bytes.get_or(at.to_int(), 32) != 9
+		) {
+			at += 1
+		}
+		while bytes.get_or(at.to_int(), 0) == 32 or bytes.get_or(at.to_int(), 0) == 9 {
+			at += 1
+		}
 	}
 
 	return Span(stmt_span.file, at, at + (name.length().to_uint32() or 0))
@@ -1527,10 +1349,7 @@ fn Checker.name_span(stmt_span Span, name String, keyword Bool) Span {
 
 // A binding written inside a block that reuses the name of one from an enclosing block.
 fn var Checker.check_shadow(
-	name String,
-	depth Int,
-	move stmt_span Span,
-	keyword Bool,
+	name String, depth Int, move stmt_span Span, keyword Bool
 ) Void {
 	if name.starts_with("_") or name == "self" or name.starts_with("__") { return }
 
@@ -1631,9 +1450,7 @@ fn Checker.plain_string_mention_line(file Int, after_start UInt32, name String) 
 		if sp.start <= after_start { continue }
 
 		off := sp.start.to_int()
-		if off < 0 or off >= bytes.length() or bytes.get(
-			off
-		) != 34 { continue }
+		if off < 0 or off >= bytes.length() or bytes.get(off) != 34 { continue }
 		if ast.strings.get(ast.a[ni]).contains(needle) {
 			return self.line_of_offset(file, sp.start)
 		}
@@ -1669,10 +1486,7 @@ fn var Checker.report_unread_bindings(is_stdlib List[Bool]) Void {
 }
 
 fn var Checker.emit_return_with_closes(
-	expr,
-	skip_lid UInt32,
-	has_skip Bool,
-	move span Span,
+	expr, skip_lid UInt32, has_skip Bool, move span Span
 ) UInt32 {
 	var closes = List[UInt32]()
 	var wi = self.writebacks.length() - 1
@@ -1727,11 +1541,8 @@ fn var Checker.emit_return_with_closes(
 	etag := self.hir.tag(expr)
 
 	if (
-		ety != TY_VOID
-		and ety != TY_NEVER
-		and etag != HK_LOCAL_GET
-		and etag != HK_INT_LIT
-		and etag != HK_STR_LIT
+		ety != TY_VOID and ety != TY_NEVER and etag != HK_LOCAL_GET
+		and etag != HK_INT_LIT and etag != HK_STR_LIT
 	) {
 		tmp := self.declare_temp("__ret", ety, false)
 		stmts.append(self.hir.add_node(HK_LOCAL_DEF, TY_VOID, tmp, expr, span.clone()))
@@ -1745,11 +1556,7 @@ fn var Checker.emit_return_with_closes(
 	bex := self.hir.extra.length().to_uint32() or 0
 	for st in closes { _p := self.hir.push_extra(st) }
 	return self.hir.add_node(
-		HK_BLOCK,
-		TY_VOID,
-		bex,
-		closes.length().to_uint32() or 0,
-		span,
+		HK_BLOCK, TY_VOID, bex, closes.length().to_uint32() or 0, span
 	)
 }
 
@@ -1773,11 +1580,7 @@ fn var Checker.exit_with_writebacks(exit_h UInt32, move span Span) UInt32 {
 	bex := self.hir.extra.length().to_uint32() or 0
 	for st in stmts { _p := self.hir.push_extra(st) }
 	return self.hir.add_node(
-		HK_BLOCK,
-		TY_VOID,
-		bex,
-		stmts.length().to_uint32() or 0,
-		span,
+		HK_BLOCK, TY_VOID, bex, stmts.length().to_uint32() or 0, span
 	)
 }
 
@@ -1844,8 +1647,7 @@ fn var Checker.opaque_denied(span Span, ty UInt32, what String) Bool {
 			bi := if base != null { (base or 0).to_int() } else { sid }
 
 			if (
-				bi >= 0
-				and bi < self.hir.structs.length()
+				bi >= 0 and bi < self.hir.structs.length()
 				and bi < self.struct_mod_ids.length()
 			) {
 				opaque = self.hir.structs[bi].is_opaque
@@ -1875,9 +1677,8 @@ fn var Checker.opaque_denied(span Span, ty UInt32, what String) Bool {
 	}
 	shown := type_show(self.hir, ty)
 	self.report(
-		span.clone(),
-		"MS3000",
-		f"{shown} is opaque outside {file}: {what}; use the functions {file} exports",
+		span.clone(), "MS3000",
+		f"{shown} is opaque outside {file}: {what}; use the functions {file} exports"
 	)
 	return true
 }
@@ -1894,9 +1695,7 @@ fn var Checker.ensure_struct_close_fn(sid Int, move span Span) Void {
 	if self.fn_id(cname) != null { return }
 
 	ty := TY_STRUCT_BASE + (sid.to_uint32() or 0)
-	if self.resource_close_fn(
-		ty
-	) != null { return }
+	if self.resource_close_fn(ty) != null { return }
 	if not self.needs_close(ty) { return }
 
 	saved_locals := self.locals
@@ -1949,26 +1748,14 @@ fn var Checker.ensure_struct_close_fn(sid Int, move span Span) Void {
 	self.fn_decl_nodes.append(AST_NONE)
 	self.fn_substs.append(Map[String, UInt32]())
 	self.method_fns[cname.clone()] = fid
-	self.hir.funcs.append(
-		HirFunc(
-			id: fid,
-			name: cname,
-			exported: true,
-			is_extern: false,
-			purity: PURITY_EFFECTFUL,
-			param_names: ["__self"],
-			param_types: [ty],
-			ret_type: TY_VOID,
-			local_names: self.local_names.clone(),
-			local_types: self.local_types.clone(),
-			local_mut: self.local_mut.clone(),
-			local_temp: self.local_temp.clone(),
-			body: blk,
-			span: span.clone(),
-			param_modes: [0],
-			local_is_ptr: self.local_is_ptr.clone(),
-		)
-	)
+	self.hir.funcs.append(HirFunc(
+		id: fid, name: cname, exported: true, is_extern: false,
+		purity: PURITY_EFFECTFUL, param_names: ["__self"], param_types: [ty],
+		ret_type: TY_VOID, local_names: self.local_names.clone(),
+		local_types: self.local_types.clone(), local_mut: self.local_mut.clone(),
+		local_temp: self.local_temp.clone(), body: blk, span: span.clone(),
+		param_modes: [0], local_is_ptr: self.local_is_ptr.clone()
+	))
 	self.locals = saved_locals
 	self.local_names = saved_lnames
 	self.local_sites = saved_lsites
@@ -1989,11 +1776,8 @@ fn var Checker.ensure_struct_close_fn(sid Int, move span Span) Void {
 }
 
 fn mark_fn_param_if_local(
-	hir HirModule,
-	node UInt32,
-	param_types List[UInt32],
-	local_closures Map[UInt32, UInt32],
-	var taken List[Bool],
+	hir HirModule, node UInt32, param_types List[UInt32],
+	local_closures Map[UInt32, UInt32], var taken List[Bool]
 ) Bool {
 	if node == HIR_NONE { return false }
 
@@ -2019,20 +1803,14 @@ fn mark_fn_param_if_local(
 
 	if tag == HK_CLOSURE {
 		env := hir.rhs(node)
-		if env == HIR_NONE or hir.tag(
-			env
-		) != HK_STRUCT_INIT { return false }
+		if env == HIR_NONE or hir.tag(env) != HK_STRUCT_INIT { return false }
 
 		ex := hir.rhs(env).to_int()
 		fc := hir.extra[ex].to_int()
 		var changed = false
 		for k in 0..fc {
 			if mark_fn_param_if_local(
-				hir,
-				hir.extra[ex + 1 + k],
-				param_types,
-				local_closures,
-				taken,
+				hir, hir.extra[ex + 1 + k], param_types, local_closures, taken
 			) {
 				changed = true
 			}
@@ -2044,11 +1822,8 @@ fn mark_fn_param_if_local(
 }
 
 fn scan_taken_fn_params(
-	hir HirModule,
-	root UInt32,
-	param_types List[UInt32],
-	all_taken List[List[Bool]],
-	var taken List[Bool],
+	hir HirModule, root UInt32, param_types List[UInt32], all_taken List[List[Bool]],
+	var taken List[Bool]
 ) Bool {
 	if root == HIR_NONE { return false }
 
@@ -2116,16 +1891,12 @@ fn scan_taken_fn_params(
 		} else if tag == HK_PROMISE_WAIT {
 			// An immediately awaited `promise(...)` does not outlive this statement,
 			// so its closure argument does not take captured `fn` parameters.
-			if a != HIR_NONE and hir.tag(
-				a
-			) != HK_CALL { stack.append(a) }
+			if a != HIR_NONE and hir.tag(a) != HK_CALL { stack.append(a) }
 		} else if tag == HK_NULLABLE_OR {
 			stack.append(a)
 			stack.append(b)
 		} else if (
-			tag == HK_RES_OK
-			or tag == HK_RES_ERR
-			or tag == HK_NULLABLE_WRAP
+			tag == HK_RES_OK or tag == HK_RES_ERR or tag == HK_NULLABLE_WRAP
 			or tag == HK_IFACE_BOX
 		) {
 			if mark_fn_param_if_local(hir, a, param_types, local_closures, taken) {
@@ -2210,16 +1981,11 @@ fn scan_taken_fn_params(
 				}
 
 				if (
-					cid < all_taken.length()
-					and k < all_taken[cid].length()
+					cid < all_taken.length() and k < all_taken[cid].length()
 					and all_taken[cid][k]
 				) {
 					if mark_fn_param_if_local(
-						hir,
-						arg,
-						param_types,
-						local_closures,
-						taken,
+						hir, arg, param_types, local_closures, taken
 					) {
 						changed = true
 					}
@@ -2246,10 +2012,7 @@ export fn taken_fn_params(hir HirModule) List[List[Bool]] {
 				is_fn_ty(f.param_types[p])
 				and (
 					f.is_extern
-					or (
-						p < f.param_modes.length()
-						and f.param_modes[p] == 1
-					)
+					or (p < f.param_modes.length() and f.param_modes[p] == 1)
 				)
 			)
 		)
@@ -2268,11 +2031,7 @@ export fn taken_fn_params(hir HirModule) List[List[Bool]] {
 			var row = all[i].clone()
 
 			if scan_taken_fn_params(
-				hir,
-				hir.funcs[i].body,
-				hir.funcs[i].param_types,
-				all,
-				row,
+				hir, hir.funcs[i].body, hir.funcs[i].param_types, all, row
 			) {
 				all[i] = row
 				changed = true

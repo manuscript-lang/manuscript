@@ -9,6 +9,7 @@ import (
 	JsonValue from "@std/data/json.ms",
 	ReadStream from "@std/io/io.ms",
 
+	invalid_data, out_of_range from "@std/internal/errors.ms",
 	msrt_promise_sleep from "@std/internal/promises.ms",
 	time_clock_now,
 	time_duration_abs,
@@ -107,9 +108,7 @@ fn hold Duration.clamp(hold low, high Duration) &Duration {
 	if low.compare(high) > 0 {
 		panic("clamp: low must not be greater than high")
 	}
-	if self.compare(
-		low
-	) < 0 { return low }
+	if self.compare(low) < 0 { return low }
 	if self.compare(high) > 0 { return high }
 
 	return self
@@ -147,7 +146,9 @@ fn Duration.to_string() String {
 	if whole == 0 and sub < 1000000 {
 		return f"{sign}{duration_decimal(sub / 1000, sub % 1000, 3)}µs"
 	}
-	if whole == 0 { return f"{sign}{duration_decimal(sub / 1000000, sub % 1000000, 6)}ms" }
+	if whole == 0 {
+		return f"{sign}{duration_decimal(sub / 1000000, sub % 1000000, 6)}ms"
+	}
 
 	hours := whole / 3600
 	minutes := whole % 3600 / 60
@@ -217,16 +218,10 @@ fn hold Instant.clamp(hold low, high Instant) &Instant {
 	if low.compare(high) > 0 {
 		panic("clamp: low must not be greater than high")
 	}
-	if self.compare(
-		low
-	) < 0 { return low }
+	if self.compare(low) < 0 { return low }
 	if self.compare(high) > 0 { return high }
 
 	return self
-}
-
-fn out_of_range() Error {
-	return Error("value out of range", kind: "ERANGE")
 }
 
 // Whole seconds and a nanosecond remainder of a nanosecond count, which may lie
@@ -341,16 +336,12 @@ fn Timestamp.difference(other Timestamp) Duration! {
 	// Normalized fields of nearby timestamps: the subtraction and product cannot
 	// overflow.
 	if (
-		self.nanos >= 0
-		and self.nanos < 1000000000
-		and other.nanos >= 0
+		self.nanos >= 0 and self.nanos < 1000000000 and other.nanos >= 0
 		and other.nanos < 1000000000
 	) {
 		if (
-			self.seconds < 4000000000000
-			and self.seconds > -4000000000000
-			and other.seconds < 4000000000000
-			and other.seconds > -4000000000000
+			self.seconds < 4000000000000 and self.seconds > -4000000000000
+			and other.seconds < 4000000000000 and other.seconds > -4000000000000
 		) {
 			close := self.seconds - other.seconds
 			if close > -9000000000 and close < 9000000000 {
@@ -366,15 +357,13 @@ fn Timestamp.difference(other Timestamp) Duration! {
 	// Seconds of opposite sign can overflow when subtracted; the result would be far
 	// outside a Duration anyway.
 	if (
-		self.seconds >= 0
-		and other.seconds < 0
+		self.seconds >= 0 and other.seconds < 0
 		and self.seconds > 9223372036854775807 + other.seconds
 	) {
 		return error(out_of_range())
 	}
 	if (
-		self.seconds < 0
-		and other.seconds > 0
+		self.seconds < 0 and other.seconds > 0
 		and self.seconds < -9223372036854775807 + other.seconds - 1
 	) {
 		return error(out_of_range())
@@ -391,8 +380,12 @@ fn Timestamp.difference(other Timestamp) Duration! {
 // Returns -1 when this timestamp is earlier than `other`, 0 when equal and 1 when
 // later, across the full calendar range.
 fn Timestamp.compare(other Timestamp) Int {
-	if self.seconds != other.seconds { return if self.seconds > other.seconds { 1 } else { -1 } }
-	if self.nanos != other.nanos { return if self.nanos > other.nanos { 1 } else { -1 } }
+	if self.seconds != other.seconds {
+		return if self.seconds > other.seconds { 1 } else { -1 }
+	}
+	if self.nanos != other.nanos {
+		return if self.nanos > other.nanos { 1 } else { -1 }
+	}
 
 	return 0
 }
@@ -417,9 +410,7 @@ fn hold Timestamp.clamp(hold low, high Timestamp) &Timestamp {
 	if low.compare(high) > 0 {
 		panic("clamp: low must not be greater than high")
 	}
-	if self.compare(
-		low
-	) < 0 { return low }
+	if self.compare(low) < 0 { return low }
 	if self.compare(high) > 0 { return high }
 
 	return self
@@ -505,15 +496,16 @@ fn CalendarDate.weekday() Int {
 fn CalendarDate.day_of_year() Int {
 	return (
 		days_from_civil(self.year, self.month, self.day)
-		- days_from_civil(self.year, 1, 1)
-		+ 1
+		- days_from_civil(self.year, 1, 1) + 1
 	)
 }
 
 // Returns -1 when this date is earlier than `other`, 0 when equal, and 1 when later.
 fn CalendarDate.compare(other CalendarDate) Int {
 	if self.year != other.year { return if self.year < other.year { -1 } else { 1 } }
-	if self.month != other.month { return if self.month < other.month { -1 } else { 1 } }
+	if self.month != other.month {
+		return if self.month < other.month { -1 } else { 1 }
+	}
 	if self.day != other.day { return if self.day < other.day { -1 } else { 1 } }
 
 	return 0
@@ -674,7 +666,7 @@ fn civil_from_days(days Int) CalendarDate {
 	return CalendarDate(year: year, month: month, day: day)
 }
 
-fn parse_ascii_digits(data Bytes, start, count Int) Int? {
+fn parse_ascii_digits(data Bytes, start, count UInt) Int? {
 	var total = 0
 
 	for i in 0..count {
@@ -760,14 +752,12 @@ A well-formed span outside -9223372036854775808 through 9223372036854775807 nano
 export fn parse_duration(text String) Duration! {
 	data := text.view_bytes()
 	size := data.length()
-	if size == 0 { return error(Error("invalid data", kind: "EBADMSG")) }
+	if size == 0 { return error(invalid_data()) }
 
-	var pos = 0
+	var pos UInt = 0
 	negative := data.get(0).to_int() == 45
-	if negative or data.get(
-		0
-	).to_int() == 43 { pos += 1 }
-	if pos == size { return error(Error("invalid data", kind: "EBADMSG")) }
+	if negative or data.get(0).to_int() == 43 { pos += 1 }
+	if pos == size { return error(invalid_data()) }
 	if size - pos == 1 and data.get(pos).to_int() == 48 { return ok(nanoseconds(0)) }
 
 	// Accumulate negatively: the minimum Duration has no positive counterpart.
@@ -814,9 +804,9 @@ export fn parse_duration(text String) Duration! {
 
 		fraction_end := pos
 		if not has_whole and fraction_start == fraction_end {
-			return error(Error("invalid data", kind: "EBADMSG"))
+			return error(invalid_data())
 		}
-		if pos == size { return error(Error("invalid data", kind: "EBADMSG")) }
+		if pos == size { return error(invalid_data()) }
 
 		var scale = 0
 		suffix := data.get(pos).to_int()
@@ -835,7 +825,7 @@ export fn parse_duration(text String) Duration! {
 			}
 		} else if suffix == 110 or suffix == 117 {
 			if pos == size or data.get(pos).to_int() != 115 {
-				return error(Error("invalid data", kind: "EBADMSG"))
+				return error(invalid_data())
 			}
 
 			scale = if suffix == 110 { 1 } else { 1000 }
@@ -843,17 +833,16 @@ export fn parse_duration(text String) Duration! {
 		} else if suffix == 194 or suffix == 206 {
 			second := if suffix == 194 { 181 } else { 188 }
 			if (
-				size - pos < 2
-				or data.get(pos).to_int() != second
+				size - pos < 2 or data.get(pos).to_int() != second
 				or data.get(pos + 1).to_int() != 115
 			) {
-				return error(Error("invalid data", kind: "EBADMSG"))
+				return error(invalid_data())
 			}
 
 			scale = 1000
 			pos += 2
 		} else {
-			return error(Error("invalid data", kind: "EBADMSG"))
+			return error(invalid_data())
 		}
 
 		// Continue syntax validation after overflow, but skip further arithmetic.
@@ -890,7 +879,7 @@ export fn parse_duration(text String) Duration! {
 		}
 	}
 
-	if overflow { return error(Error("value out of range", kind: "ERANGE")) }
+	if overflow { return error(out_of_range()) }
 
 	return ok(nanoseconds(if negative { total } else { -total }))
 }
@@ -906,24 +895,11 @@ Fields outside their calendar range, such as month 13 or February 30, return `ER
 A local time skipped or repeated by a daylight-saving change resolves to the earlier valid offset.
 */
 export fn from_calendar(
-	year,
-	month,
-	day,
-	hour,
-	minute,
-	second,
-	nanosecond Int,
-	zone String,
+	year, month, day, hour, minute, second, nanosecond Int, zone String
 ) Timestamp! {
 	resolved := load(zone)?
 	local := time_local_from_calendar(
-		year,
-		month,
-		day,
-		hour,
-		minute,
-		second,
-		nanosecond,
+		year, month, day, hour, minute, second, nanosecond
 	)?
 	return time_from_local(local, nanosecond, resolved.offset_for_local(local))
 }
@@ -948,10 +924,10 @@ export fn sleep(duration Duration) Promise[Void] {
 // extra nanoseconds into the seconds.
 export fn timestamp(seconds, nanoseconds Int) Timestamp! {
 	if nanoseconds < 0 or nanoseconds >= 1000000000 {
-		return error(Error("value out of range", kind: "ERANGE"))
+		return error(out_of_range())
 	}
 	if seconds < -62135596800 or seconds > 253402300799 {
-		return error(Error("value out of range", kind: "ERANGE"))
+		return error(out_of_range())
 	}
 
 	return ok(Timestamp(seconds: seconds, nanos: nanoseconds))

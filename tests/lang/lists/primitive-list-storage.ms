@@ -40,8 +40,7 @@ test "primitive storage retains generic record nullable and independent copies" 
 	nested List[Int?] := [7, null]
 	expect_false(
 		not (
-			(nested[0] or panic("called get() on null")) == 7
-			and (nested[1] == null)
+			(nested[0] or panic("called get() on null")) == 7 and (nested[1] == null)
 		)
 	)?
 }
@@ -62,9 +61,7 @@ test "Float Bool and String preserve mutation traversal and width" {
 
 	expect_false(
 		not (
-			seen == [1e-300, 1e300, 0.25]
-			and clone[1] == 1e300
-			and floats[1] == 0.5
+			seen == [1e-300, 1e300, 0.25] and clone[1] == 1e300 and floats[1] == 0.5
 		)
 	)?
 
@@ -90,8 +87,6 @@ test "stable sort and strict Result slice preserve separate storage" {
 	} else {
 		return fail("valid strict slice failed")
 	}
-
-	expect_false(values.slice(-7, 6).is_ok())?
 }
 // expect-exit: 0
 // expect-tests: passed=3 failed=0

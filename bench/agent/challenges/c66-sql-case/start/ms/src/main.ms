@@ -31,7 +31,7 @@ fn vkey(v Val) String {
 	return f"{v.k}:{v.n}:{v.s.length()}:{v.s}|"
 }
 
-fn rowkey(row List[Val], idxs List[Int]) String {
+fn rowkey(row List[Val], idxs List[UInt]) String {
 	var out = ""
 	for i in idxs {
 		out += vkey(row[i])
@@ -70,7 +70,7 @@ fn is_alpha(c Int) Bool => (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c 
 
 fn is_digit(c Int) Bool => c >= 48 and c <= 57
 
-fn sub(src Bytes, a, b Int) String => src.decode_utf8_range(a, b) or ""
+fn sub(src Bytes, a, b UInt) String => src.decode_utf8_range(a, b) or ""
 
 fn lex(src Bytes) List[Chunk] {
 	kws := keywords()
@@ -78,7 +78,7 @@ fn lex(src Bytes) List[Chunk] {
 	var toks = List[Token]()
 	var bad = false
 	n := src.length()
-	var i = 0
+	var i UInt = 0
 
 	while i < n {
 		c := src.get(i).to_int()
@@ -104,10 +104,7 @@ fn lex(src Bytes) List[Chunk] {
 			start := i
 			while (
 				i < n
-				and (
-					is_alpha(src.get(i).to_int())
-					or is_digit(src.get(i).to_int())
-				)
+				and (is_alpha(src.get(i).to_int()) or is_digit(src.get(i).to_int()))
 			) {
 				i += 1
 			}
@@ -187,10 +184,8 @@ fn lex(src Bytes) List[Chunk] {
 		}
 
 		two := (
-			(c == 60 and (nx == 61 or nx == 62))
-			or (c == 62 and nx == 61)
-			or (c == 33 and nx == 61)
-			or (c == 124 and nx == 124)
+			(c == 60 and (nx == 61 or nx == 62)) or (c == 62 and nx == 61)
+			or (c == 33 and nx == 61) or (c == 124 and nx == 124)
 		)
 
 		if two {
@@ -201,18 +196,8 @@ fn lex(src Bytes) List[Chunk] {
 		}
 
 		if (
-			c == 61
-			or c == 60
-			or c == 62
-			or c == 43
-			or c == 45
-			or c == 42
-			or c == 47
-			or c == 37
-			or c == 40
-			or c == 41
-			or c == 44
-			or c == 46
+			c == 61 or c == 60 or c == 62 or c == 43 or c == 45 or c == 42 or c == 47
+			or c == 37 or c == 40 or c == 41 or c == 44 or c == 46
 		) {
 			toks.append(Token(kind: 5, text: sub(src, i, i + 1)))
 			i += 1
@@ -250,7 +235,7 @@ type Node {
 	neg Bool = false
 	lit Val = Val()
 	qual, name String = ""
-	col Int = -1
+	col UInt = 0
 	args List[Int] = List[Int]()
 	star, distinct Bool = false
 }
@@ -310,16 +295,19 @@ type Parser {
 	nodes List[Node] = List[Node]()
 }
 
+// The token index `off` past the cursor, clamped to the last token.
+fn Parser.tok_at(off Int) UInt {
+	last := self.toks.length() - 1
+	i := (self.pos + off).to_uint64() or 0
+	return if i > last { last } else { i }
+}
+
 fn Parser.k(off Int = 0) Int {
-	var i = self.pos + off
-	if i >= self.toks.length() { i = self.toks.length() - 1 }
-	return self.toks[i].kind
+	return self.toks[self.tok_at(off)].kind
 }
 
 fn Parser.t(off Int = 0) String {
-	var i = self.pos + off
-	if i >= self.toks.length() { i = self.toks.length() - 1 }
-	return self.toks[i].text.clone()
+	return self.toks[self.tok_at(off)].text.clone()
 }
 
 fn Parser.num() Int => self.toks[self.pos].n
@@ -347,9 +335,7 @@ fn var Parser.accept_op(o String) Bool {
 }
 
 fn var Parser.expect_kw(w String) Void! {
-	if not self.accept_kw(
-		w
-	) { return error(syn()) }
+	if not self.accept_kw(w) { return error(syn()) }
 }
 
 fn var Parser.expect_op(o String) Void! {
@@ -365,7 +351,7 @@ fn var Parser.name() String! {
 }
 
 fn var Parser.add(n Node) Int {
-	id := self.nodes.length()
+	id := self.nodes.length().to_int() or 0
 	self.nodes.append(n.clone())
 	return id
 }
@@ -417,11 +403,7 @@ fn var Parser.parse_cmp() Int! {
 		op := self.t()
 
 		if (
-			op == "="
-			or op == "<>"
-			or op == "<"
-			or op == "<="
-			or op == ">"
+			op == "=" or op == "<>" or op == "<" or op == "<=" or op == ">"
 			or op == ">="
 		) {
 			self.pos += 1
@@ -567,8 +549,7 @@ fn var Parser.parse_primary() Int! {
 		if self.accept_op("(") {
 			up := name.upper()
 			var node = Node(
-				kind: if is_agg_name(up) { AGG } else { FUNC },
-				op: up.clone(),
+				kind: if is_agg_name(up) { AGG } else { FUNC }, op: up.clone()
 			)
 			if self.accept_op(")") { return ok(self.add(node)) }
 
@@ -853,7 +834,7 @@ type Table {
 	cols List[String] = List[String]()
 	types List[Int] = List[Int]()
 	nn List[Bool] = List[Bool]()
-	pk Int = -1
+	pk UInt? = null
 	rows List[List[Val]] = List[List[Val]]()
 }
 
@@ -867,13 +848,13 @@ fn get_table(db Map[String, Table], name String) Table! {
 // ---------- resolve ----------
 type ScopeCol {
 	alias, name String
-	idx, tbl Int
+	idx, tbl UInt
 }
 
 type Rctx {
 	cols List[ScopeCol]
 	allow_agg, aggregated Bool = false
-	gb List[Int] = List[Int]()
+	gb List[UInt] = List[UInt]()
 }
 
 fn has_agg(nodes List[Node], id Int) Bool {
@@ -894,7 +875,7 @@ fn resolve(var nodes List[Node], id Int, rc Rctx, in_agg Bool) Void! {
 	if kind == COL {
 		qual := nodes[id].qual.clone()
 		name := nodes[id].name.clone()
-		var found = -1
+		var found UInt = 0
 		var cnt = 0
 
 		for sc in rc.cols {
@@ -990,26 +971,25 @@ fn from_tern(t Int) Val {
 fn like_match(t, p Bytes) Bool {
 	tl := t.length()
 	pl := p.length()
-	var ti = 0
-	var pi = 0
-	var star = -1
-	var mark = 0
+	var ti UInt = 0
+	var pi UInt = 0
+	var star UInt = 0
+	var has_star = false
+	var mark UInt = 0
 
 	while ti < tl {
 		if pi < pl and p.get(pi).to_int() == 37 {
 			star = pi
+			has_star = true
 			mark = ti
 			pi += 1
 		} else if (
 			pi < pl
-			and (
-				p.get(pi).to_int() == 95
-				or p.get(pi).to_int() == t.get(ti).to_int()
-			)
+			and (p.get(pi).to_int() == 95 or p.get(pi).to_int() == t.get(ti).to_int())
 		) {
 			pi += 1
 			ti += 1
-		} else if star >= 0 {
+		} else if has_star {
 			pi = star + 1
 			mark += 1
 			ti = mark
@@ -1089,11 +1069,7 @@ fn eval(nodes List[Node], id Int, row List[Val], grp List[List[Val]]) Val! {
 
 		r := eval(nodes, nodes[id].args[1], row, grp)?
 		if (
-			op == "="
-			or op == "<>"
-			or op == "<"
-			or op == "<="
-			or op == ">"
+			op == "=" or op == "<>" or op == "<" or op == "<=" or op == ">"
 			or op == ">="
 		) {
 			return cmp_op(op, l, r)
@@ -1136,7 +1112,7 @@ fn eval(nodes List[Node], id Int, row List[Val], grp List[List[Val]]) Val! {
 		x := eval(nodes, nodes[id].args[0], row, grp)?
 		var anynull = false
 		var found = false
-		var i = 1
+		var i UInt = 1
 
 		while i < nodes[id].args.length() {
 			e := eval(nodes, nodes[id].args[i], row, grp)?
@@ -1216,7 +1192,7 @@ fn eval_func(nodes List[Node], id Int, row List[Val], grp List[List[Val]]) Val! 
 
 	if opn == "LENGTH" {
 		if vals[0].k != 2 { return error(type_error()) }
-		return ok(vint(vals[0].s.length()))
+		return ok(vint(vals[0].s.length().to_int() or 0))
 	}
 
 	if opn == "ABS" {
@@ -1225,15 +1201,17 @@ fn eval_func(nodes List[Node], id Int, row List[Val], grp List[List[Val]]) Val! 
 	}
 
 	// SUBSTR
-	if vals[0].k != 2 or vals[1].k != 1 or vals[2].k != 1 { return error(type_error()) }
+	if vals[0].k != 2 or vals[1].k != 1 or vals[2].k != 1 {
+		return error(type_error())
+	}
 
 	s := vals[0].s.clone()
 	start := vals[1].n
 	len := vals[2].n
 	if len <= 0 { return ok(vtext("")) }
 
-	lo := if start < 1 { 1 } else { start }
-	e := start + len - 1
+	lo := (if start < 1 { 1 } else { start }).to_uint64() or 1
+	e := (start + len - 1).to_uint64() or 0
 	hi := if e > s.length() { s.length() } else { e }
 	if lo > hi { return ok(vtext("")) }
 
@@ -1242,7 +1220,7 @@ fn eval_func(nodes List[Node], id Int, row List[Val], grp List[List[Val]]) Val! 
 
 fn eval_agg(nodes List[Node], id Int, grp List[List[Val]]) Val! {
 	opn := nodes[id].op.clone()
-	if nodes[id].star { return ok(vint(grp.length())) }
+	if nodes[id].star { return ok(vint(grp.length().to_int() or 0)) }
 
 	empty := List[List[Val]]()
 	var vals = List[Val]()
@@ -1262,7 +1240,7 @@ fn eval_agg(nodes List[Node], id Int, grp List[List[Val]]) Val! {
 		vals.append(v)
 	}
 
-	if opn == "COUNT" { return ok(vint(vals.length())) }
+	if opn == "COUNT" { return ok(vint(vals.length().to_int() or 0)) }
 	if vals.length() == 0 { return ok(vnull()) }
 
 	if opn == "SUM" {
@@ -1280,7 +1258,7 @@ fn eval_agg(nodes List[Node], id Int, grp List[List[Val]]) Val! {
 	var best = vals[0].clone()
 	if best.k != 1 and best.k != 2 { return error(type_error()) }
 
-	var i = 1
+	var i UInt = 1
 
 	while i < vals.length() {
 		c := cmp_vals(vals[i], best)?
@@ -1331,11 +1309,8 @@ fn concat(a, b List[Val]) List[Val] {
 }
 
 fn project(
-	nodes List[Node],
-	outn List[Int],
-	ords List[OrderSpec],
-	row List[Val],
-	grp List[List[Val]],
+	nodes List[Node], outn List[Int], ords List[OrderSpec], row List[Val],
+	grp List[List[Val]]
 ) OutRow! {
 	var vals = List[Val]()
 	for n in outn {
@@ -1358,9 +1333,9 @@ fn project(
 fn exec_select(db Map[String, Table], var st Stmt) String! {
 	var tables = List[Table]()
 	var scope = List[ScopeCol]()
-	var widths = List[Int]()
-	var offset = 0
-	var ti = 0
+	var widths = List[UInt]()
+	var offset UInt = 0
+	var ti UInt = 0
 
 	for tr in st.trefs {
 		t := get_table(db, tr.name)?
@@ -1368,17 +1343,12 @@ fn exec_select(db Map[String, Table], var st Stmt) String! {
 			if a.alias == tr.alias { return error(err(f"duplicate alias: {tr.alias}")) }
 		}
 
-		var ci = 0
+		var ci UInt = 0
 
 		for c in t.cols {
-			scope.append(
-				ScopeCol(
-					alias: tr.alias.clone(),
-					name: c.clone(),
-					idx: offset + ci,
-					tbl: ti,
-				)
-			)
+			scope.append(ScopeCol(
+				alias: tr.alias.clone(), name: c.clone(), idx: offset + ci, tbl: ti
+			))
 			ci += 1
 		}
 
@@ -1398,20 +1368,15 @@ fn exec_select(db Map[String, Table], var st Stmt) String! {
 	}
 
 	// joins
-	var j = 0
+	var j UInt = 0
 
 	for jn in st.joins {
 		var sc = List[ScopeCol]()
 		for c in scope {
 			if c.tbl <= j + 1 {
-				sc.append(
-					ScopeCol(
-						alias: c.alias.clone(),
-						name: c.name.clone(),
-						idx: c.idx,
-						tbl: c.tbl,
-					)
-				)
+				sc.append(ScopeCol(
+					alias: c.alias.clone(), name: c.name.clone(), idx: c.idx, tbl: c.tbl
+				))
 			}
 		}
 		resolve(st.nodes, jn.on, Rctx(cols: sc), false)?
@@ -1430,12 +1395,10 @@ fn exec_select(db Map[String, Table], var st Stmt) String! {
 			for c in scope {
 				if it.qual == "" or c.alias == it.qual {
 					matched = true
-					outn.append(st.nodes.length())
+					outn.append(st.nodes.length().to_int() or 0)
 					st.nodes.append(
 						Node(
-							kind: COL,
-							qual: c.alias.clone(),
-							name: c.name.clone(),
+							kind: COL, qual: c.alias.clone(), name: c.name.clone()
 						)
 					)
 					outnames.append(c.name.clone())
@@ -1460,7 +1423,7 @@ fn exec_select(db Map[String, Table], var st Stmt) String! {
 	}
 
 	// group by
-	var gb = List[Int]()
+	var gb = List[UInt]()
 
 	for g in st.groupby {
 		resolve(st.nodes, g, Rctx(cols: scope.clone()), false)?
@@ -1473,10 +1436,7 @@ fn exec_select(db Map[String, Table], var st Stmt) String! {
 	}
 
 	rc := Rctx(
-		cols: scope.clone(),
-		allow_agg: true,
-		aggregated: aggregated,
-		gb: gb.clone(),
+		cols: scope.clone(), allow_agg: true, aggregated: aggregated, gb: gb.clone()
 	)
 	for n in outn {
 		resolve(st.nodes, n, rc, false)?
@@ -1492,7 +1452,7 @@ fn exec_select(db Map[String, Table], var st Stmt) String! {
 		nd := st.nodes[o.expr].clone()
 
 		if nd.kind == LIT and nd.lit.k == 1 {
-			if nd.lit.n < 1 or nd.lit.n > outn.length() {
+			if nd.lit.n < 1 or nd.lit.n > (outn.length().to_int() or 0) {
 				return error(err("bad ORDER BY position"))
 			}
 
@@ -1525,7 +1485,7 @@ fn exec_select(db Map[String, Table], var st Stmt) String! {
 			rows.append(r.clone())
 		}
 
-		var k = 0
+		var k UInt = 0
 
 		for jn in st.joins {
 			var nulls = List[Val]()
@@ -1576,7 +1536,7 @@ fn exec_select(db Map[String, Table], var st Stmt) String! {
 		var groups = List[List[List[Val]]]()
 
 		if gb.length() > 0 {
-			var index = Map[String, Int]()
+			var index = Map[String, UInt]()
 
 			for r in rows {
 				key := rowkey(r, gb)
@@ -1615,7 +1575,7 @@ fn exec_select(db Map[String, Table], var st Stmt) String! {
 	if st.distinct {
 		var seen = Set[String]()
 		var uniq = List[OutRow]()
-		var allidx = List[Int]()
+		var allidx = List[UInt]()
 		for q in 0..outn.length() {
 			allidx.append(q)
 		}
@@ -1663,7 +1623,7 @@ fn exec_select(db Map[String, Table], var st Stmt) String! {
 }
 
 fn order_cmp(a, b OutRow, ords List[OrderSpec]) Int {
-	var i = 0
+	var i UInt = 0
 
 	while i < ords.length() {
 		c := sort_cmp(a.keys[i], b.keys[i])
@@ -1677,7 +1637,7 @@ fn order_cmp(a, b OutRow, ords List[OrderSpec]) Int {
 
 // ---------- DML ----------
 fn check_row(t Table, row List[Val]) Void! {
-	var i = 0
+	var i UInt = 0
 
 	while i < t.cols.length() {
 		v := row[i]
@@ -1693,15 +1653,16 @@ fn check_row(t Table, row List[Val]) Void! {
 }
 
 fn check_pk(t Table, rows List[List[Val]]) Void! {
-	if t.pk < 0 { return }
+	pk := t.pk
+	if pk == null { return }
 
 	var seen = Set[String]()
 
 	for r in rows {
-		key := vkey(r[t.pk])
-		if seen.contains(
-			key
-		) { return error(err(f"duplicate primary key: {val_str(r[t.pk])}")) }
+		key := vkey(r[pk])
+		if seen.contains(key) {
+			return error(err(f"duplicate primary key: {val_str(r[pk])}"))
+		}
 
 		seen.add(key)
 	}
@@ -1709,7 +1670,7 @@ fn check_pk(t Table, rows List[List[Val]]) Void! {
 
 fn table_scope(name String, t Table) List[ScopeCol] {
 	var sc = List[ScopeCol]()
-	var i = 0
+	var i UInt = 0
 
 	for c in t.cols {
 		sc.append(ScopeCol(alias: name.clone(), name: c.clone(), idx: i, tbl: 0))
@@ -1719,29 +1680,17 @@ fn table_scope(name String, t Table) List[ScopeCol] {
 	return sc
 }
 
-fn col_index(t Table, name String) Int {
-	var i = 0
-
-	for c in t.cols {
-		if c == name { return i }
-
-		i += 1
-	}
-
-	return -1
-}
+fn col_index(t Table, name String) UInt? => t.cols.find_index(c => c == name)
 
 fn exec_insert(var db Map[String, Table], var st Stmt) String! {
 	t := get_table(db, st.table)?
-	var colmap = List[Int]()
+	var colmap = List[UInt]()
 
 	if st.hascols {
 		for c in st.cols {
 			i := col_index(t, c)
-			if i < 0 { return error(err(f"no such column: {c}")) }
-			if colmap.contains(
-				i
-			) { return error(err(f"duplicate column: {c}")) }
+			if i == null { return error(err(f"no such column: {c}")) }
+			if colmap.contains(i) { return error(err(f"duplicate column: {c}")) }
 
 			colmap.append(i)
 		}
@@ -1763,7 +1712,7 @@ fn exec_insert(var db Map[String, Table], var st Stmt) String! {
 			row.append(vnull())
 		}
 
-		var k = 0
+		var k UInt = 0
 
 		for e in r {
 			resolve(st.nodes, e, rc, false)?
@@ -1795,11 +1744,11 @@ fn exec_insert(var db Map[String, Table], var st Stmt) String! {
 
 fn exec_update(var db Map[String, Table], var st Stmt) String! {
 	t := get_table(db, st.table)?
-	var idxs = List[Int]()
+	var idxs = List[UInt]()
 
 	for c in st.setcols {
 		i := col_index(t, c)
-		if i < 0 { return error(err(f"no such column: {c}")) }
+		if i == null { return error(err(f"no such column: {c}")) }
 
 		idxs.append(i)
 	}
@@ -1828,7 +1777,7 @@ fn exec_update(var db Map[String, Table], var st Stmt) String! {
 			count += 1
 
 			var nr = r.clone()
-			var k = 0
+			var k UInt = 0
 
 			for e in st.setexprs {
 				nr[idxs[k]] = eval(st.nodes, e, r, empty)?
@@ -1883,24 +1832,20 @@ fn exec_delete(var db Map[String, Table], var st Stmt) String! {
 }
 
 fn exec_create(var db Map[String, Table], st Stmt) String! {
-	if db.contains(
-		st.table
-	) { return error(err(f"table {st.table} already exists")) }
+	if db.contains(st.table) { return error(err(f"table {st.table} already exists")) }
 
 	var t = Table()
-	var i = 0
+	var i UInt = 0
 
 	for c in st.colnames {
-		if t.cols.contains(
-			c
-		) { return error(err(f"duplicate column: {c}")) }
+		if t.cols.contains(c) { return error(err(f"duplicate column: {c}")) }
 
 		t.cols.append(c.clone())
 		t.types.append(st.coltypes[i])
 		t.nn.append(st.colnn[i])
 
 		if st.colpk[i] {
-			if t.pk >= 0 { return error(err("multiple primary keys")) }
+			if t.pk != null { return error(err("multiple primary keys")) }
 
 			t.pk = i
 		}
@@ -1913,9 +1858,7 @@ fn exec_create(var db Map[String, Table], st Stmt) String! {
 }
 
 fn exec_drop(var db Map[String, Table], st Stmt) String! {
-	if not db.contains(
-		st.table
-	) { return error(err(f"no such table: {st.table}")) }
+	if not db.contains(st.table) { return error(err(f"no such table: {st.table}")) }
 
 	db.remove(st.table.clone())
 	return ok("ok")

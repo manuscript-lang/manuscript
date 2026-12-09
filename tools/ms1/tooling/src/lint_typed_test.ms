@@ -51,11 +51,7 @@ test "rewrites length comparisons to is_empty" {
 	hir := check_project_hir_tests(graph)
 	meta := type_meta(hir)
 	found := lint_typed(
-		graph.modules[0].source,
-		graph.modules[0].ast,
-		hir,
-		graph.modules[0].id,
-		meta,
+		graph.modules[0].source, graph.modules[0].ast, hir, graph.modules[0].id, meta
 	)
 	fixes := found.filter(f => f.has_fix).map(f => f.replacement.clone())
 	expect_equal(fixes, ["xs.is_empty()", "not m.is_empty()", "text.is_empty()"])?
@@ -71,8 +67,7 @@ test "reports a two-arm match of a nullable or a Result where the C lint does" {
 	source := graph.modules[0].source.clone()
 	found := lint_typed(source, graph.modules[0].ast, hir, graph.modules[0].id, meta)
 	expect_equal(
-		found.map(f => placed(source, f.code, f.start)),
-		["MSL108 6:12", "MSL109 13:12"],
+		found.map(f => placed(source, f.code, f.start)), ["MSL108 6:12", "MSL109 13:12"]
 	)?
 }
 
@@ -84,8 +79,7 @@ test "reports a dropped promise and a loop that never waits where the C lint doe
 	source := graph.modules[0].source.clone()
 	found := lint_typed(source, graph.modules[0].ast, hir, graph.modules[0].id, meta)
 	expect_equal(
-		found.map(f => placed(source, f.code, f.start)),
-		["MSL115 8:5", "MSL111 10:11"],
+		found.map(f => placed(source, f.code, f.start)), ["MSL115 8:5", "MSL111 10:11"]
 	)?
 }
 
@@ -107,8 +101,7 @@ test "reports a function that calls itself on every path where the C lint does" 
 	source := graph.modules[0].source.clone()
 	found := lint_typed(source, graph.modules[0].ast, hir, graph.modules[0].id, meta)
 	expect_equal(
-		found.map(f => placed(source, f.code, f.start)),
-		["MSL112 1:1", "MSL112 8:1"],
+		found.map(f => placed(source, f.code, f.start)), ["MSL112 1:1", "MSL112 8:1"]
 	)?
 }
 
@@ -130,8 +123,7 @@ test "reports a function that calls itself on every path where the C lint does" 
 	source := graph.modules[0].source.clone()
 	found := lint_typed(source, graph.modules[0].ast, hir, graph.modules[0].id, meta)
 	expect_equal(
-		found.map(f => placed(source, f.code, f.start)),
-		["MSL112 1:1", "MSL112 8:1"],
+		found.map(f => placed(source, f.code, f.start)), ["MSL112 1:1", "MSL112 8:1"]
 	)?
 }
 
@@ -146,7 +138,7 @@ test "reports a capitalized match binding that names a type or case where the C 
 	found := lint_typed(source, graph.modules[0].ast, hir, graph.modules[0].id, meta)
 	expect_equal(
 		found.map(f => placed(source, f.code, f.start)),
-		["MSL106 16:16", "MSL106 17:17", "MSL106 18:15"],
+		["MSL106 16:16", "MSL106 17:17", "MSL106 18:15"]
 	)?
 }
 
@@ -158,9 +150,9 @@ test "reports a resource closed without its flush where the C lint does" {
 	source := graph.modules[0].source.clone()
 	found := lint_typed(source, graph.modules[0].ast, hir, graph.modules[0].id, meta)
 	expect_equal(
-		found.filter(
-			f => f.code == "MSL114"
-		).map(f => placed(source, f.code, f.start)),
+		found.filter(f => f.code == "MSL114").map(
+			f => placed(source, f.code, f.start)
+		),
 		["MSL114 14:5"],
 	)?
 }

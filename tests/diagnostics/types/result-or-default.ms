@@ -1,7 +1,7 @@
 // conform: tags=diagnostics
 // conform: phase=check
 fn parse(text String) Int! {
-	return ok(text.length())
+	return ok(text.length().to_int() or 0)
 }
 
 fn main() Void {

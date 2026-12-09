@@ -116,7 +116,7 @@ test "resource map add and remove each select the owner once" {
 	expect_equal(logged(log), "1,2,9,")?
 }
 
-fn failed_argument(var events List[Int]) Int! {
+fn failed_argument(var events List[Int]) UInt! {
 	events.append(2)
 	return error(Error("stop"))
 }
@@ -137,8 +137,7 @@ test "a propagated resource argument preserves receiver effects and cleanup" {
 
 fn failing_remove(move log String, var calls Int) Void {
 	var rows = [
-		[Door(1, log.clone(), fail: true), Door(2, log.clone())],
-		[Door(3, log)],
+		[Door(1, log.clone(), fail: true), Door(2, log.clone())], [Door(3, log)]
 	]
 	rows[next(calls)].remove(0)
 }

@@ -39,8 +39,7 @@ fn deps(var rng SeededRandom, files, p, f Int) List[Dep] {
 
 	return found.sorted(
 		fn(
-			a,
-			b Dep,
+			a, b Dep
 		) Int => if a.pkg != b.pkg { a.pkg - b.pkg } else { a.file - b.file }
 	)
 }
@@ -48,7 +47,7 @@ fn deps(var rng SeededRandom, files, p, f Int) List[Dep] {
 fn call_of(prefix String, d List[Dep], k, own Int, qualified Bool) String {
 	if d.is_empty() { return "0" }
 
-	dep := d[k % d.length()]
+	dep := d[(k.to_uint64() or 0) % d.length()]
 	pk := if qualified and dep.pkg != own { f"p{dep.pkg}." } else { "" }
 	return f"{pk}{prefix}_{dep.pkg}_{dep.file}_0(acc % 1000)"
 }
@@ -79,26 +78,17 @@ fn ms_fn(p, f, k Int, d List[Dep]) String {
 		b = b.concat(
 			[
 				q(f"    r := R_{p}_{f}(x, f\"n‹x›\", [x, 1, 2])"),
-				"    var acc = r.score()",
-				"    while acc > 1000 {",
-				"        acc = acc / 2",
-				"    }",
-				f"    return acc + {call}",
+				"    var acc = r.score()", "    while acc > 1000 {",
+				"        acc = acc / 2", "    }", f"    return acc + {call}"
 			]
 		)
 	} else {
 		b = b.concat(
 			[
-				q("    s := f\"v‹x›\""),
-				"    var acc = s.length()",
-				"    if x > 50 {",
-				"        acc += x / 3",
-				"    } else if x > 10 {",
-				"        acc += x * 2",
-				"    } else {",
-				"        acc += 1",
-				"    }",
-				f"    return acc + {call}",
+				q("    s := f\"v‹x›\""), "    var acc = s.length()", "    if x > 50 {",
+				"        acc += x / 3", "    } else if x > 10 {",
+				"        acc += x * 2", "    } else {", "        acc += 1", "    }",
+				f"    return acc + {call}"
 			]
 		)
 	}
@@ -115,58 +105,34 @@ fn go_fn(p, f, k Int, d List[Dep]) String {
 	if shape == 0 {
 		b = b.concat(
 			[
-				"\tacc := x",
-				q("\tfor i := 0; i < 10; i++ ‹"),
-				q("\t\tif i%2 == 0 ‹"),
-				"\t\t\tacc += i * 3",
-				q("\t\t› else ‹"),
-				"\t\t\tacc -= 1",
-				"\t\t›",
-				"\t›",
-				f"\treturn acc%100000 + {call}",
+				"\tacc := x", q("\tfor i := 0; i < 10; i++ ‹"), q("\t\tif i%2 == 0 ‹"),
+				"\t\t\tacc += i * 3", q("\t\t› else ‹"), "\t\t\tacc -= 1", "\t\t›",
+				"\t›", f"\treturn acc%100000 + {call}"
 			]
 		)
 	} else if shape == 1 {
 		b = b.concat(
 			[
-				"\txs := []int" + q("‹›"),
-				q("\tfor i := 0; i < 8; i++ ‹"),
-				"\t\txs = append(xs, i+x)",
-				"\t›",
-				"\tt := 0",
-				q("\tfor _, v := range xs ‹"),
-				"\t\tt += v % 7",
-				"\t›",
-				"\tacc := t + len(xs)",
-				f"\treturn acc + {call}",
+				"\txs := []int" + q("‹›"), q("\tfor i := 0; i < 8; i++ ‹"),
+				"\t\txs = append(xs, i+x)", "\t›", "\tt := 0",
+				q("\tfor _, v := range xs ‹"), "\t\tt += v % 7", "\t›",
+				"\tacc := t + len(xs)", f"\treturn acc + {call}"
 			]
 		)
 	} else if shape == 2 {
 		b = b.concat(
 			[
-				q(
-					f"\tr := R_{p}_{f}‹x, fmt.Sprintf(\"n%d\", x), []int‹x, 1, 2››"
-				),
-				"\tacc := r.Score()",
-				q("\tfor acc > 1000 ‹"),
-				"\t\tacc = acc / 2",
-				"\t›",
-				f"\treturn acc + {call}",
+				q(f"\tr := R_{p}_{f}‹x, fmt.Sprintf(\"n%d\", x), []int‹x, 1, 2››"),
+				"\tacc := r.Score()", q("\tfor acc > 1000 ‹"), "\t\tacc = acc / 2",
+				"\t›", f"\treturn acc + {call}"
 			]
 		)
 	} else {
 		b = b.concat(
 			[
-				"\ts := fmt.Sprintf(\"v%d\", x)",
-				"\tacc := len(s)",
-				q("\tif x > 50 ‹"),
-				"\t\tacc += x / 3",
-				q("\t› else if x > 10 ‹"),
-				"\t\tacc += x * 2",
-				q("\t› else ‹"),
-				"\t\tacc += 1",
-				"\t›",
-				f"\treturn acc + {call}",
+				"\ts := fmt.Sprintf(\"v%d\", x)", "\tacc := len(s)", q("\tif x > 50 ‹"),
+				"\t\tacc += x / 3", q("\t› else if x > 10 ‹"), "\t\tacc += x * 2",
+				q("\t› else ‹"), "\t\tacc += 1", "\t›", f"\treturn acc + {call}"
 			]
 		)
 	}
@@ -178,7 +144,7 @@ fn go_fn(p, f, k Int, d List[Dep]) String {
 fn rs_call(d List[Dep], k Int) String {
 	if d.is_empty() { return "0" }
 
-	dep := d[k % d.length()]
+	dep := d[(k.to_uint64() or 0) % d.length()]
 	return f"crate::p{dep.pkg}::f{dep.file}::w_{dep.pkg}_{dep.file}_0(acc % 1000)"
 }
 
@@ -190,30 +156,19 @@ fn rs_fn(p, f, k Int, d List[Dep]) String {
 	if shape == 0 {
 		b = b.concat(
 			[
-				"    let mut acc = x;",
-				q("    for i in 0..10 ‹"),
-				q("        if i % 2 == 0 ‹"),
-				"            acc += i * 3;",
-				q("        › else ‹"),
-				"            acc -= 1;",
-				"        ›",
-				"    ›",
-				f"    acc % 100000 + {call}",
+				"    let mut acc = x;", q("    for i in 0..10 ‹"),
+				q("        if i % 2 == 0 ‹"), "            acc += i * 3;",
+				q("        › else ‹"), "            acc -= 1;", "        ›", "    ›",
+				f"    acc % 100000 + {call}"
 			]
 		)
 	} else if shape == 1 {
 		b = b.concat(
 			[
-				"    let mut xs: Vec<i64> = Vec::new();",
-				q("    for i in 0..8 ‹"),
-				"        xs.push(i + x);",
-				"    ›",
-				"    let mut t = 0;",
-				q("    for v in &xs ‹"),
-				"        t += v % 7;",
-				"    ›",
-				"    acc := t + xs.len() as i64;",
-				f"    acc + {call}",
+				"    let mut xs: Vec<i64> = Vec::new();", q("    for i in 0..8 ‹"),
+				"        xs.push(i + x);", "    ›", "    let mut t = 0;",
+				q("    for v in &xs ‹"), "        t += v % 7;", "    ›",
+				"    acc := t + xs.len() as i64;", f"    acc + {call}"
 			]
 		)
 	} else if shape == 2 {
@@ -232,16 +187,10 @@ fn rs_fn(p, f, k Int, d List[Dep]) String {
 	} else {
 		b = b.concat(
 			[
-				q("    s := format!(\"v‹›\", x);"),
-				"    let mut acc = s.len() as i64;",
-				q("    if x > 50 ‹"),
-				"        acc += x / 3;",
-				q("    › else if x > 10 ‹"),
-				"        acc += x * 2;",
-				q("    › else ‹"),
-				"        acc += 1;",
-				"    ›",
-				f"    acc + {call}",
+				q("    s := format!(\"v‹›\", x);"), "    let mut acc = s.len() as i64;",
+				q("    if x > 50 ‹"), "        acc += x / 3;",
+				q("    › else if x > 10 ‹"), "        acc += x * 2;", q("    › else ‹"),
+				"        acc += 1;", "    ›", f"    acc + {call}"
 			]
 		)
 	}
@@ -296,11 +245,9 @@ export fn generate(out String, packages, files, fns Int) Void {
 			for dpk in other.values().sorted() {
 				g.append(f"import \"bigprog/p{dpk}\"\n")
 			}
-			g.append(
-				q(
-					f"\nvar _ = fmt.Sprint\n\ntype R_{p}_{f} struct ‹\n\tA int\n\tB string\n\tC []int\n›\n\nfunc (r R_{p}_{f}) Score() int ‹\n\tt := r.A + len(r.B)\n\tfor _, v := range r.C ‹\n\t\tt += v\n\t›\n\treturn t\n›\n\n"
-				)
-			)
+			g.append(q(
+				f"\nvar _ = fmt.Sprint\n\ntype R_{p}_{f} struct ‹\n\tA int\n\tB string\n\tC []int\n›\n\nfunc (r R_{p}_{f}) Score() int ‹\n\tt := r.A + len(r.B)\n\tfor _, v := range r.C ‹\n\t\tt += v\n\t›\n\treturn t\n›\n\n"
+			))
 			for k in 0..fns {
 				g.append(go_fn(p, f, k, d) + "\n")
 			}
@@ -312,11 +259,9 @@ export fn generate(out String, packages, files, fns Int) Void {
 			write_text(f"{out}/go/p{p}/f{f}.go", g.join(""))
 
 			var r = ["#![allow(warnings)]\n\n"]
-			r.append(
-				q(
-					f"pub struct R_{p}_{f} ‹\n    pub a: i64,\n    pub b: String,\n    pub c: Vec<i64>,\n›\n\nimpl R_{p}_{f} ‹\n    pub fn score(&self) -> i64 ‹\n        let mut t = self.a + self.b.len() as i64;\n        for v in &self.c ‹\n            t += v;\n        ›\n        t\n    ›\n›\n\n"
-				)
-			)
+			r.append(q(
+				f"pub struct R_{p}_{f} ‹\n    pub a: i64,\n    pub b: String,\n    pub c: Vec<i64>,\n›\n\nimpl R_{p}_{f} ‹\n    pub fn score(&self) -> i64 ‹\n        let mut t = self.a + self.b.len() as i64;\n        for v in &self.c ‹\n            t += v;\n        ›\n        t\n    ›\n›\n\n"
+			))
 			for k in 0..fns {
 				r.append(rs_fn(p, f, k, d) + "\n")
 			}
@@ -377,7 +322,7 @@ export fn generate(out String, packages, files, fns Int) Void {
 	write_text(f"{out}/ms/src/main.ms", ms.join(""))
 	write_text(
 		f"{out}/ms/ms.toml",
-		"[project]\nname = \"big\"\nsource = \"./src\"\nentry = \"./src/main.ms\"\n",
+		"[project]\nname = \"big\"\nsource = \"./src\"\nentry = \"./src/main.ms\"\n"
 	)
 
 	var go = ["package main\n\nimport \"fmt\"\n"]
@@ -409,7 +354,7 @@ export fn generate(out String, packages, files, fns Int) Void {
 	write_text(f"{out}/rs/src/main.rs", rs.join(""))
 	write_text(
 		f"{out}/rs/Cargo.toml",
-		"[package]\nname = \"big\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+		"[package]\nname = \"big\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"
 	)
 }
 // Runs a build and prints its label with the elapsed seconds.

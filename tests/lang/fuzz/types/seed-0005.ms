@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
@@ -26,7 +26,7 @@ export fn main() Int {
 	say(f"i4 = {i4}")
 
 	bad := (1 < 2) < 3
-	i5 := (l3.length() + (((-6) + 49) + (-17)))
+	i5 := ((l3.length().to_int() or 0) + (((-6) + 49) + (-17)))
 	say(f"i5 = {i5}")
 
 	if false {

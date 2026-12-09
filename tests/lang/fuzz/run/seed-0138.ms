@@ -76,7 +76,7 @@ export fn main() Int {
 	s9 := ("日本語".upper() + ("brace{s}" + "gamma")).lower()
 	say(f"s9 = [{s9}]")
 
-	i10 := ((24 * ((-5) + i5)) + (l2.length() + 70269))
+	i10 := ((24 * ((-5) + i5)) + ((l2.length().to_int() or 0) + 70269))
 	say(f"i10 = {i10}")
 
 	l11 := l2.drop(0)

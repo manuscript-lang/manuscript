@@ -119,8 +119,7 @@ test "list callbacks" {
 // expect-formatted: \t\t\titems.fold(
 // expect-formatted: \t\t\t\tinitial: 0,
 // expect-formatted: \t\t\t\tstep: fn(accumulator, value Int) Int => (
-// expect-formatted: \t\t\t\t\taccumulator
-// expect-formatted: \t\t\t\t\t+ value
+// expect-formatted: \t\t\t\t\taccumulator + value
 // expect-formatted: \t\t\t\t)
 // expect-formatted: \t\t\t) == 10
 // expect-formatted: \t\t)
@@ -138,8 +137,7 @@ test "list callbacks" {
 // expect-formatted: \t\t\tcalled.fold(
 // expect-formatted: \t\t\t\tinitial: 0,
 // expect-formatted: \t\t\t\tstep: fn(accumulator, value Int) Int => (
-// expect-formatted: \t\t\t\t\taccumulator
-// expect-formatted: \t\t\t\t\t+ value
+// expect-formatted: \t\t\t\t\taccumulator + value
 // expect-formatted: \t\t\t\t)
 // expect-formatted: \t\t\t) == 10
 // expect-formatted: \t\t)

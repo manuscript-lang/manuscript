@@ -84,8 +84,7 @@ fn user_reply(path String) HttpResponse {
 	if id != null {
 		if id >= 0 and id < 1000 {
 			return reply(
-				200,
-				f"\{\"id\":{id},\"name\":\"user{id}\",\"score\":{score(id)}\}\n",
+				200, f"\{\"id\":{id},\"name\":\"user{id}\",\"score\":{score(id)}\}\n"
 			)
 		}
 	}
@@ -142,9 +141,7 @@ fn serve_here(port, dir String) Int {
 	options := HttpServerOptions()
 
 	if acquired := serve(
-		address: f"127.0.0.1:{port}",
-		handler: make_handler(dir),
-		options: options,
+		address: f"127.0.0.1:{port}", handler: make_handler(dir), options: options
 	) {
 		server := acquired
 		_ignored := server.wait()

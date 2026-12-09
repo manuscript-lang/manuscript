@@ -60,10 +60,7 @@ static uint32_t mvt_int_bits(const MvtCx *c, MirTy t) {
   }
 }
 static inline bool mvt_is_int(const MvtCx *c, MirTy t) { return mvt_int_bits(c, t) != 0; }
-static inline bool mvt_is_float(const MvtCx *c, MirTy t) {
-  MirTyKind k = mvt_kind(c, t);
-  return k == MK_FLOAT || k == MK_FLOAT32;
-}
+static inline bool mvt_is_float(const MvtCx *c, MirTy t) { MirTyKind k = mvt_kind(c, t); return k == MK_FLOAT || k == MK_FLOAT32; }
 static inline bool mvt_is_kind_id(const MvtCx *c, MirTy t, MirTyKind kind, uint32_t id) {
   const MirTyData *d = mir_ty_data(c->m, t);
   return d->kind == kind && d->id == id;
@@ -80,7 +77,7 @@ typedef enum MvtTy {
   MT_ANY = 0, MT_NO_RES, MT_VOID, MT_BOOL, MT_INT, MT_UINT64, MT_PTR,
   MT_STR, MT_ANY_INT, MT_ANY_FLT, MT_INT_OR_BOOL, MT_DROP,
   MT_LIST, MT_SEQ, MT_OPT, MT_ALT, MT_IFACE,
-  MT_SAME0, MT_ELEM, MT_OPT_ARG0, MT_OPT_INT, MT_OPT_ANY_INT, MT_IMM_TY
+  MT_ARRAY, MT_SAME0, MT_ELEM, MT_OPT_ARG0, MT_OPT_INT, MT_OPT_ANY_INT, MT_IMM_TY
 } MvtTy;
 typedef struct MvtRule { uint8_t mode, arity, imm, a[3], res; } MvtRule;
 
@@ -116,7 +113,7 @@ static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_AltNew] = R_C, [MOP_AltView] = R_C, [MOP_AltPlain] = R_C, [MOP_AltBorrow] = R_C,
   [MOP_AltTag] = R1(0, MT_ALT, MT_INT), [MOP_AltGet] = R_C, [MOP_AltUnbox] = R_C, [MOP_AltTake] = R_C,
   [MOP_AltRelease] = R_C, [MOP_Free] = R1(0, MT_ANY, MT_NO_RES), [MOP_ListNew] = R1(0, MT_INT, MT_LIST),
-  [MOP_ListLit] = R_C, [MOP_ListConstView] = R_C, [MOP_ListLen] = R1(0, MT_SEQ, MT_INT),
+  [MOP_ListLit] = R_C, [MOP_ConstView] = R_C, [MOP_ListLen] = R1(0, MT_SEQ, MT_INT),
   [MOP_ListGet] = R2(0, MT_SEQ, MT_INT, MT_ELEM),
   [MOP_ListGetU] = R2(0, MT_SEQ, MT_INT, MT_ELEM), [MOP_ListTake] = R2(0, MT_SEQ, MT_INT, MT_ELEM),
   [MOP_ListSetU] = R3(0, MT_LIST, MT_INT, MT_ELEM, MT_SAME0), [MOP_ListPush] = R2(0, MT_LIST, MT_ELEM, MT_SAME0),
@@ -134,6 +131,7 @@ static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_DropIf] = R2(0, MT_BOOL, MT_DROP, MT_NO_RES), [MOP_MoveOut] = R1(0, MT_DROP, MT_SAME0),
   [MOP_Forget] = R1(0, MT_ANY, MT_NO_RES), [MOP_Slot] = R_C, [MOP_Load] = R1(MI_TY, MT_PTR, MT_IMM_TY),
   [MOP_Take] = R1(MI_TY, MT_PTR, MT_IMM_TY), [MOP_Store] = R2(0, MT_PTR, MT_ANY, MT_NO_RES), [MOP_Put] = R2(0, MT_PTR, MT_ANY, MT_NO_RES),
+  [MOP_ArrayGet] = R2(0, MT_ARRAY, MT_INT, MT_ELEM), [MOP_ArraySet] = R3(0, MT_ARRAY, MT_INT, MT_ELEM, MT_NO_RES),
   [MOP_ListAddr] = R2(0, MT_SEQ, MT_INT, MT_PTR), [MOP_ListAddrU] = R2(0, MT_SEQ, MT_INT, MT_PTR),
   [MOP_PtrField] = R1(MI_FIELD, MT_PTR, MT_PTR),
   [MOP_PtrAdd] = R2(0, MT_PTR, MT_INT, MT_PTR), [MOP_PtrLoadU] = R_C, [MOP_PtrStoreU] = R_C,
@@ -149,13 +147,14 @@ static bool mvt_check_ty(const MvtCx *c, uint8_t spec, MirTy t, MirTy *elem) {
   case MT_ANY: return true;                   case MT_NO_RES: return false;
   case MT_VOID: return t == MIR_VOID;         case MT_BOOL: return t == MIR_BOOL;
   case MT_INT: return t == MIR_INT;           case MT_UINT64: return t == MIR_UINT64;
-  case MT_STR: return t == MIR_STR;
-  case MT_PTR: return t == MIR_PTR;           case MT_DROP: return mvt_drop(c, t);
+  case MT_STR: return t == MIR_STR;           case MT_PTR: return t == MIR_PTR || mvt_kind(c, t) == MK_ARRAY; /* an array is the address of its storage */
+  case MT_DROP: return mvt_drop(c, t);
   case MT_ANY_INT: return mvt_is_int(c, t);   case MT_ANY_FLT: return mvt_is_float(c, t);
   case MT_INT_OR_BOOL: return mvt_is_int(c, t) || t == MIR_BOOL;
   case MT_LIST: return mvt_elem_of(c, t, MK_LIST, elem);
   case MT_SEQ: if (mvt_kind(c, t) == MK_BYTES) { *elem = MIR_UINT8; return true; } return mvt_elem_of(c, t, MK_LIST, elem);
   case MT_OPT: return mvt_elem_of(c, t, MK_OPT, elem);
+  case MT_ARRAY: return mvt_elem_of(c, t, MK_ARRAY, elem);
   case MT_ALT: return mvt_kind(c, t) == MK_ALT; case MT_IFACE: return mvt_kind(c, t) == MK_IFACE;
   case MT_SAME0: return t == mvt_t(c, 0);     case MT_ELEM: return t == *elem;
   case MT_OPT_ARG0: return mvt_elem_of(c, t, MK_OPT, &inner) && inner == mvt_t(c, 0);
@@ -240,7 +239,7 @@ static const char *mvt_args_match(const MvtCx *c, const char *callee, uint32_t f
     MirTy want = 0;
     __builtin_memcpy(&want, (const uint8_t *)base + offset + (size_t)i * stride, sizeof(MirTy));
     if (mvt_t(c, first + i) != want) {
-      return mvt_mismatch(c, mvt_fmt(c->v->arena, "argument %u", i), mvt_t(c, first + i), want);
+      return mvt_mismatch(c, mvt_fmt(c->v->arena, "%s argument %u", callee, i), mvt_t(c, first + i), want);
     }
   }
   return NULL;
@@ -275,47 +274,38 @@ static const char *mvt_custom(const MvtCx *c) {
   const MirVtable *vt = NULL;
   MirTy elem = 0;
   switch ((MirOp)c->in->op) {
-  case MOP_BytesLit:
-    MVT_TRY(mvt_arity(c, 0));
+  case MOP_BytesLit: MVT_TRY(mvt_arity(c, 0));
     return mvt_want(im->tag == MI_INT && (uint64_t)im->i < c->m->blobs.len && mvt_res_is(c, MIR_BYTES), "bad bytes literal");
-  case MOP_IConst:
-    MVT_TRY(mvt_arity(c, 0));
-    return mvt_want(c->has_res && im->tag == MI_INT &&
-                    (mvt_is_int(c, c->res) || (im->i == 0 && c->res == MIR_PTR)), "bad integer constant");
-  case MOP_NarrowChk: {
-    MVT_TRY(mvt_arity(c, 1));
+  case MOP_IConst: MVT_TRY(mvt_arity(c, 0));
+    return mvt_want(c->has_res && im->tag == MI_INT && (mvt_is_int(c, c->res) || (im->i == 0 && c->res == MIR_PTR)),
+                    "bad integer constant");
+  case MOP_NarrowChk: { MVT_TRY(mvt_arity(c, 1));
     uint32_t bits = c->has_res ? mvt_int_bits(c, c->res) : 0;
     return mvt_want(mvt_t(c, 0) == MIR_INT && bits != 0 && bits < 64, "narrow.chk takes Int and yields a sized int");
   }
-  case MOP_Conv: {
-    MVT_TRY(mvt_arity(c, 1));
+  case MOP_Conv: { MVT_TRY(mvt_arity(c, 1));
     MirTy from = mvt_t(c, 0);
     bool opt = c->has_res &&
                ((from == MIR_PTR && mvt_elem_of(c, c->res, MK_OPT, &elem) && mir_layouts_opt_boxed(c->v->layouts, elem)) ||
                 (c->res == MIR_PTR && mvt_elem_of(c, from, MK_OPT, &elem) && mir_layouts_opt_boxed(c->v->layouts, elem)));
-    bool ok = c->has_res && ((mvt_is_int(c, from) && mvt_is_int(c, c->res)) ||
-                             (mvt_is_float(c, from) && mvt_is_float(c, c->res)) ||
+    bool ok = c->has_res && ((mvt_is_int(c, from) && mvt_is_int(c, c->res)) || (mvt_is_float(c, from) && mvt_is_float(c, c->res)) ||
                              (from == MIR_PTR && (c->res == MIR_UINT64 || mvt_kind(c, c->res) == MK_FN)) || opt);
     return mvt_want(ok, "conv takes matching int/float kinds or ptr/opt conversions");
   }
-  case MOP_Slot:
-    MVT_TRY(mvt_arity(c, 0));
-    return mvt_want(mvt_res_is(c, MIR_PTR) &&
-                    ((im->tag == MI_TY && im->a < c->m->types.kinds.len) || (im->tag == MI_INT && im->i > 0)),
+  case MOP_Slot: MVT_TRY(mvt_arity(c, 0));
+    return mvt_want((mvt_res_is(c, MIR_PTR) || (c->has_res && mvt_kind(c, c->res) == MK_ARRAY)) && ((im->tag == MI_TY && im->a < c->m->types.kinds.len) || (im->tag == MI_INT && im->i > 0)),
                     "bad slot");
-  case MOP_ICmp: {
-    MVT_TRY(mvt_arity(c, 2));
+  case MOP_ICmp: { MVT_TRY(mvt_arity(c, 2));
     if (im->tag != MI_CC || im->a > MCC_UGE) { return "missing condition"; }
     MirTy t = mvt_t(c, 0);
     MirTyKind k = mvt_kind(c, t);
     bool id = t == MIR_BOOL || k == MK_PTR || k == MK_OBJ || k == MK_IFACE || k == MK_FN;
-    return mvt_want(t == mvt_t(c, 1) && (mvt_is_int(c, t) || (id && (im->a == MCC_EQ || im->a == MCC_NE))) &&
-                    mvt_res_is(c, MIR_BOOL), "bad icmp");
+    return mvt_want(t == mvt_t(c, 1) && (mvt_is_int(c, t) || (id && (im->a == MCC_EQ || im->a == MCC_NE))) && mvt_res_is(c, MIR_BOOL),
+                    "bad icmp");
   }
-  case MOP_Select:
-    MVT_TRY(mvt_arity(c, 3));
-    return mvt_want(mvt_t(c, 0) == MIR_BOOL && mvt_t(c, 1) == mvt_t(c, 2) &&
-                    mvt_res_is(c, mvt_t(c, 1)) && !mvt_drop(c, mvt_t(c, 1)), "bad select");
+  case MOP_Select: MVT_TRY(mvt_arity(c, 3));
+    return mvt_want(mvt_t(c, 0) == MIR_BOOL && mvt_t(c, 1) == mvt_t(c, 2) && mvt_res_is(c, mvt_t(c, 1)) && !mvt_drop(c, mvt_t(c, 1)),
+                    "bad select");
   case MOP_TypeNew: {
     if (im->tag != MI_TYPE || im->a >= c->m->type_defs.len) { return "bad type"; }
     const MirTypeDef *d = &c->m->type_defs.ptr[im->a];
@@ -323,82 +313,56 @@ static const char *mvt_custom(const MvtCx *c) {
     return mvt_want(c->has_res && mvt_is_kind_id(c, c->res, MK_TYPE, im->a), "type.new yields the type");
   }
   case MOP_TypeGet: case MOP_TypeSet: {
-    if (im->tag != MI_FIELD || im->a >= c->m->type_defs.len || im->b >= c->m->type_defs.ptr[im->a].nfields) {
-      return "bad field";
-    }
+    if (im->tag != MI_FIELD || im->a >= c->m->type_defs.len || im->b >= c->m->type_defs.ptr[im->a].nfields) { return "bad field"; }
     const MirTypeDef *d = &c->m->type_defs.ptr[im->a];
     if (c->n == 0 || !mvt_is_kind_id(c, mvt_t(c, 0), MK_TYPE, im->a)) { return "bad type operand"; }
-    if (c->in->op == MOP_TypeGet) {
-      MVT_TRY(mvt_arity(c, 1));
-      return mvt_want(mvt_res_is(c, d->fields[im->b].ty), "type.get yields field type");
-    }
+    if (c->in->op == MOP_TypeGet) { MVT_TRY(mvt_arity(c, 1)); return mvt_want(mvt_res_is(c, d->fields[im->b].ty), "type.get yields field type"); }
     MVT_TRY(mvt_arity(c, 2));
     return mvt_want(mvt_t(c, 1) == d->fields[im->b].ty && mvt_res_is(c, mvt_t(c, 0)), "bad type field store");
   }
-  case MOP_TypeRelease:
-    MVT_TRY(mvt_arity(c, 1));
+  case MOP_TypeRelease: MVT_TRY(mvt_arity(c, 1));
     return mvt_want(im->tag == MI_TYPEMASK && im->a < c->m->type_defs.len && !c->has_res &&
-                    mvt_is_kind_id(c, mvt_t(c, 0), MK_TYPE, im->a) &&
-                    (im->c == 0 || (size_t)im->b + (size_t)im->c <= c->m->field_masks.len), "bad type.release");
+                    mvt_is_kind_id(c, mvt_t(c, 0), MK_TYPE, im->a) && (im->c == 0 || (size_t)im->b + (size_t)im->c <= c->m->field_masks.len),
+                    "bad type.release");
   case MOP_AltNew: case MOP_AltView:
     MVT_TRY(mvt_alt_case(c, MI_CASE, &alt, &kase));
     MVT_TRY(mvt_args_match(c, mvt_name(c, kase->name), 0, kase->fields, offsetof(MirField, ty), sizeof(MirField), kase->nfields));
     if (!c->has_res || !mvt_is_kind_id(c, c->res, MK_ALT, im->a)) { return "alt.new yields the alternative type"; }
     if (alt->borrowed != 0 && mvt_borrows(alt, im->b) != (c->in->op == MOP_AltView)) { return "bad borrowed alt case"; }
     return mvt_want(c->in->op == MOP_AltNew || !mir_layouts_alt_boxed(c->v->layouts, im->a), "alt.view cannot borrow boxed alt");
-  case MOP_AltPlain:
-    MVT_TRY(mvt_arity(c, 1));
-    return mvt_want(mvt_kind(c, mvt_t(c, 0)) == MK_ALT && c->has_res && mvt_kind(c, c->res) == MK_ALT &&
-                    mvt_plain_of(c), "bad alt.plain");
-  case MOP_AltBorrow: {
-    MVT_TRY(mvt_arity(c, 1));
+  case MOP_AltPlain: MVT_TRY(mvt_arity(c, 1));
+    return mvt_want(mvt_kind(c, mvt_t(c, 0)) == MK_ALT && c->has_res && mvt_kind(c, c->res) == MK_ALT && mvt_plain_of(c), "bad alt.plain");
+  case MOP_AltBorrow: { MVT_TRY(mvt_arity(c, 1));
     if (mvt_kind(c, mvt_t(c, 0)) != MK_ALT || !c->has_res || mvt_kind(c, c->res) != MK_ALT) { return "bad alt.borrow"; }
-    const MirAltDef *p = &c->m->alts.ptr[mir_ty_data(c->m, mvt_t(c, 0))->id];
-    const MirAltDef *v = &c->m->alts.ptr[mir_ty_data(c->m, c->res)->id];
+    const MirAltDef *p = &c->m->alts.ptr[mir_ty_data(c->m, mvt_t(c, 0))->id], *v = &c->m->alts.ptr[mir_ty_data(c->m, c->res)->id];
     return mvt_want(p->borrowed == 0 && v->borrowed != 0 && mvt_same_alt_name(c, p->name, v->name) &&
                     v->ncases == p->ncases + 1 && v->cases[p->ncases].nfields == p->cases[1].nfields, "bad alt.borrow");
   }
-  case MOP_AltRelease:
-    MVT_TRY(mvt_arity(c, 1));
-    MVT_TRY(mvt_alt_case(c, MI_ALTMASK, &alt, &kase));
-    return mvt_want(!mvt_borrows(alt, im->b) && kase->nfields <= 32 &&
-                    mvt_is_kind_id(c, mvt_t(c, 0), MK_ALT, im->a) && !c->has_res, "bad alt.release");
+  case MOP_AltRelease: MVT_TRY(mvt_arity(c, 1)); MVT_TRY(mvt_alt_case(c, MI_ALTMASK, &alt, &kase));
+    return mvt_want(!mvt_borrows(alt, im->b) && kase->nfields <= 32 && mvt_is_kind_id(c, mvt_t(c, 0), MK_ALT, im->a) && !c->has_res,
+                    "bad alt.release");
   case MOP_AltGet: case MOP_AltUnbox: case MOP_AltTake:
-    MVT_TRY(mvt_arity(c, 1));
-    MVT_TRY(mvt_alt_case(c, MI_ALTFIELD, &alt, &kase));
+    MVT_TRY(mvt_arity(c, 1)); MVT_TRY(mvt_alt_case(c, MI_ALTFIELD, &alt, &kase));
     if (im->c >= kase->nfields) { return "bad field index"; }
-    if ((c->in->op == MOP_AltTake || c->in->op == MOP_AltUnbox) && mvt_borrows(alt, im->b)) {
-      return "a borrowed case cannot be taken";
-    }
+    if ((c->in->op == MOP_AltTake || c->in->op == MOP_AltUnbox) && mvt_borrows(alt, im->b)) { return "a borrowed case cannot be taken"; }
     return mvt_want(mvt_is_kind_id(c, mvt_t(c, 0), MK_ALT, im->a) && mvt_res_is(c, kase->fields[im->c].ty), "bad alt field");
   case MOP_ListLit:
     if (!c->has_res || !mvt_elem_of(c, c->res, MK_LIST, &elem)) { return "list.lit yields a list"; }
-    for (uint32_t i = 0; i < c->n; i++) {
-      if (mvt_t(c, i) != elem) { return mvt_mismatch(c, "element", mvt_t(c, i), elem); }
-    }
+    for (uint32_t i = 0; i < c->n; i++) { if (mvt_t(c, i) != elem) { return mvt_mismatch(c, "element", mvt_t(c, i), elem); } }
     return NULL;
-  case MOP_ListConstView:
-    MVT_TRY(mvt_arity(c, 0));
-    if (!c->has_res || !mvt_elem_of(c, c->res, MK_LIST, &elem)) { return "list.const.view yields a list"; }
-    return mvt_want(im->tag == MI_INT && (uint64_t)im->i < c->m->list_consts.len &&
-                    (elem == MIR_BOOL || mvt_is_float(c, elem) || mvt_is_int(c, elem)), "bad list.const.view");
-  case MOP_OptView:
-    MVT_TRY(mvt_arity(c, 1));
+  case MOP_ConstView: MVT_TRY(mvt_arity(c, 0));
+    if (!c->has_res || !(mvt_elem_of(c, c->res, MK_LIST, &elem) || mir_ty_is_map_or_set(c->m, c->res))) { return "const.view yields a list or a map"; }
+    return mvt_want(im->tag == MI_INT && (uint64_t)im->i < c->m->list_consts.len, "bad const.view");
+  case MOP_OptView: MVT_TRY(mvt_arity(c, 1));
     return mvt_want(c->has_res && mvt_elem_of(c, c->res, MK_OPT, &elem) && elem == mvt_t(c, 0) &&
                     !mir_layouts_opt_boxed(c->v->layouts, mvt_t(c, 0)), "bad opt.view");
   case MOP_ClosureNew: return mvt_closure_new(c);
-  case MOP_ClosureCap: case MOP_ClosureCapAddr:
-    MVT_TRY(mvt_arity(c, 1));
+  case MOP_ClosureCap: case MOP_ClosureCapAddr: MVT_TRY(mvt_arity(c, 1));
     if (im->tag != MI_IDX || c->f->kind != MFK_CLOSURE || im->a >= c->f->ncaptures) { return "bad closure cap"; }
-    return mvt_want(mvt_t(c, 0) == MIR_PTR &&
-                    mvt_res_is(c, c->in->op == MOP_ClosureCap ? c->f->captures[im->a] : MIR_PTR), "bad closure cap");
-  case MOP_IfaceNew: case MOP_IfaceBorrow:
-    MVT_TRY(mvt_arity(c, 1));
-    MVT_TRY(mvt_vtable(c, &vt));
+    return mvt_want(mvt_t(c, 0) == MIR_PTR && mvt_res_is(c, c->in->op == MOP_ClosureCap ? c->f->captures[im->a] : MIR_PTR), "bad closure cap");
+  case MOP_IfaceNew: case MOP_IfaceBorrow: MVT_TRY(mvt_arity(c, 1)); MVT_TRY(mvt_vtable(c, &vt));
     return mvt_want(mvt_t(c, 0) == vt->data_ty && c->has_res && mvt_is_kind_id(c, c->res, MK_IFACE, vt->iface), "bad iface");
-  case MOP_IfaceIs:
-    MVT_TRY(mvt_arity(c, 1));
-    MVT_TRY(mvt_vtable(c, &vt));
+  case MOP_IfaceIs: MVT_TRY(mvt_arity(c, 1)); MVT_TRY(mvt_vtable(c, &vt));
     return mvt_want(mvt_is_kind_id(c, mvt_t(c, 0), MK_IFACE, vt->iface) && mvt_res_is(c, MIR_BOOL), "bad iface.is");
   case MOP_Call:
     if (im->tag != MI_FUNC || im->a >= c->m->funcs.len) { return "bad callee"; }
@@ -423,11 +387,10 @@ static const char *mvt_custom(const MvtCx *c) {
     MVT_TRY(mvt_args_match(c, mvt_name(c, sig->name), 1, sig->params, 0, sizeof(MirTy), sig->nparams));
     return mvt_want(mvt_res_is(c, sig->ret), "bad call.method result");
   }
-  case MOP_Clone: {
-    MVT_TRY(mvt_arity(c, 1));
+  case MOP_Clone: { MVT_TRY(mvt_arity(c, 1));
     const MirTyData *d = mir_ty_data(c->m, mvt_t(c, 0));
-    bool borrowed_alt = d->kind == MK_ALT && c->m->alts.ptr[d->id].borrowed != 0;
-    return mvt_want(mvt_res_is(c, mvt_t(c, 0)) && mvt_drop(c, mvt_t(c, 0)) && !borrowed_alt, "bad clone");
+    return mvt_want(mvt_res_is(c, mvt_t(c, 0)) && mvt_drop(c, mvt_t(c, 0)) &&
+                    !(d->kind == MK_ALT && c->m->alts.ptr[d->id].borrowed != 0), "bad clone");
   }
   case MOP_PtrLoadU: case MOP_PtrStoreU: {
     bool store = c->in->op == MOP_PtrStoreU;
@@ -436,11 +399,9 @@ static const char *mvt_custom(const MvtCx *c) {
     bool ok = w && mvt_t(c, 0) == MIR_PTR && (store ? mvt_t(c, 1) == MIR_INT && !c->has_res : mvt_res_is(c, MIR_INT));
     return mvt_want(ok, store ? "bad ptr.storeu" : "bad ptr.loadu");
   }
-  case MOP_StackNear:
-    MVT_TRY(mvt_arity(c, 0));
+  case MOP_StackNear: MVT_TRY(mvt_arity(c, 0));
     return mvt_want(im->tag == MI_INT && im->i >= 0 && mvt_res_is(c, MIR_BOOL), "bad stack.near");
-  case MOP_ScopeOwn:
-    MVT_TRY(mvt_arity(c, 1));
+  case MOP_ScopeOwn: MVT_TRY(mvt_arity(c, 1));
     if (im->tag != MI_SCOPE || c->has_res) { return "bad scope.own marker"; }
     return (im->b >= 2 && mvt_t(c, 0) == MIR_PTR) ? NULL : mvt_want(mvt_drop(c, mvt_t(c, 0)), "bad scope.own operand");
   default: return "missing custom type rule";

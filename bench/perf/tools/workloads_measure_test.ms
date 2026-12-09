@@ -24,7 +24,9 @@ fn var Producer.run(version String) String! {
 		return invalid(f"{version} exited 42")
 	}
 	if mine and self.mode == "wrong" { return ok("WRONG!!") }
-	if mine and self.mode == "wrong_first_trial" and count == 1 { return ok("WRONG!!") }
+	if mine and self.mode == "wrong_first_trial" and count == 1 {
+		return ok("WRONG!!")
+	}
 
 	return ok("correct")
 }
@@ -38,7 +40,7 @@ test "every trial rotates and retains samples" {
 	measured := expect_ok(measure(3, "workload", v => p.run(v)))?
 	expect_equal(
 		p.order,
-		["go", "ms", "rs", "ms", "go", "rs", "go", "rs", "ms", "rs", "ms", "go"],
+		["go", "ms", "rs", "ms", "go", "rs", "go", "rs", "ms", "rs", "ms", "go"]
 	)?
 	expect_equal(measured.samples.length(), 9)?
 	expect_equal(measured.samples.all(s => s.elapsed_ns > 0), true)?

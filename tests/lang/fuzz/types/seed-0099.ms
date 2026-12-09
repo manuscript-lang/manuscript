@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
@@ -25,7 +25,7 @@ export fn main() Int {
 	i4 := i3
 	say(f"i4 = {i4}")
 
-	i5 := (((-(-21)) * l2.length()) * (i3 * (i4 - i4)))
+	i5 := (((-(-21)) * (l2.length().to_int() or 0)) * (i3 * (i4 - i4)))
 	say(f"i5 = {i5}")
 
 	bad Bool := 1

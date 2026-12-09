@@ -10,8 +10,7 @@ test "parse and argv" {
 	groups := expect_ok(parse_groups(TEXT))?
 	expect_equal(groups.length(), 3)?
 	expect_equal(
-		commands(groups[1], "/bin/ms", 7),
-		[["/bin/ms", "run", "a.ms", "--", "7"]],
+		commands(groups[1], "/bin/ms", 7), [["/bin/ms", "run", "a.ms", "--", "7"]]
 	)?
 	expect_equal(groups[1].results, "")?
 	expect_equal(commands(groups[2], "/bin/ms", 7).length(), 0)?

@@ -88,11 +88,7 @@ export fn import_names(ast Ast, source String) List[ImportName] {
 
 				out.append(
 					ImportName(
-						spec.clone(),
-						orig,
-						local,
-						orig_start,
-						local_start,
+						spec.clone(), orig, local, orig_start, local_start
 					)
 				)
 			}
@@ -123,9 +119,7 @@ type Binding {
 
 fn is_word(b UInt8) Bool {
 	return (
-		(b >= 48 and b <= 57)
-		or (b >= 65 and b <= 90)
-		or (b >= 97 and b <= 122)
+		(b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122)
 		or b == 95
 	)
 }
@@ -166,8 +160,7 @@ export fn find_name(source String, from Int, name String) Int {
 
 		after := i + want.length()
 		if (
-			same
-			and (i == 0 or not is_word(bytes.get(i - 1)))
+			same and (i == 0 or not is_word(bytes.get(i - 1)))
 			and (after >= bytes.length() or not is_word(bytes.get(after)))
 		) {
 			return i
@@ -194,16 +187,10 @@ type Resolver {
 }
 
 fn var Resolver.declare(name String, start, end Int, kind UInt8) Void {
-	self.out.append(
-		Occurrence(
-			start: start,
-			end: end,
-			name: name.clone(),
-			def_start: start,
-			def_end: end,
-			kind: kind,
-		)
-	)
+	self.out.append(Occurrence(
+		start: start, end: end, name: name.clone(), def_start: start, def_end: end,
+		kind: kind
+	))
 
 	top := self.scopes.length() - 1
 	self.scopes[top].add(name.clone(), Binding(start: start, end: end, kind: kind))
@@ -219,16 +206,10 @@ fn var Resolver.see() Void {
 			if seen.contains(e.key) { continue }
 
 			seen.add(e.key.clone())
-			self.visible.append(
-				Occurrence(
-					start: e.value.start,
-					end: e.value.end,
-					name: e.key.clone(),
-					def_start: e.value.start,
-					def_end: e.value.end,
-					kind: e.value.kind,
-				)
-			)
+			self.visible.append(Occurrence(
+				start: e.value.start, end: e.value.end, name: e.key.clone(),
+				def_start: e.value.start, def_end: e.value.end, kind: e.value.kind
+			))
 		}
 
 		i -= 1
@@ -244,16 +225,10 @@ fn var Resolver.use(name String, start, end Int) Void {
 		found := self.scopes[i].get(name)
 
 		if found != null {
-			self.out.append(
-				Occurrence(
-					start: start,
-					end: end,
-					name: name.clone(),
-					def_start: found.start,
-					def_end: found.end,
-					kind: found.kind,
-				)
-			)
+			self.out.append(Occurrence(
+				start: start, end: end, name: name.clone(), def_start: found.start,
+				def_end: found.end, kind: found.kind
+			))
 			return
 		}
 
@@ -298,10 +273,7 @@ fn var Resolver.walk(node UInt32) Void {
 	if tag == NK_ASSIGN and self.ast.lhs(node) != 0 {
 		name := self.ast.strings.get(self.ast.lhs(node)).clone()
 		start := identifier_in(
-			self.tokens,
-			self.source,
-			self.ast.span(node).start.to_int(),
-			name,
+			self.tokens, self.source, self.ast.span(node).start.to_int(), name
 		)
 		if start >= 0 {
 			self.use(name, start, start + name.view_bytes().length())
@@ -323,9 +295,8 @@ fn var Resolver.walk(node UInt32) Void {
 	if tag == NK_IDENT {
 		span := self.ast.span(node)
 		self.use(
-			self.ast.strings.get(self.ast.lhs(node)).clone(),
-			span.start.to_int(),
-			span.end.to_int(),
+			self.ast.strings.get(self.ast.lhs(node)).clone(), span.start.to_int(),
+			span.end.to_int()
 		)
 		return
 	}
@@ -426,11 +397,7 @@ fn var Resolver.walk_lambda(node UInt32) Void {
 fn var Resolver.walk_types() Void {
 	for id in 1..self.ast.tags.length() {
 		node := id.to_uint32() or 0
-		if self.ast.tag(
-			node
-		) != NK_TYPE_REF or self.ast.lhs(
-			node
-		) == 0 { continue }
+		if self.ast.tag(node) != NK_TYPE_REF or self.ast.lhs(node) == 0 { continue }
 
 		name := self.ast.strings.get(self.ast.lhs(node)).clone()
 		start := self.ast.span(node).start.to_int()
@@ -463,21 +430,14 @@ fn var Resolver.type_use(name String, at Int, decl UInt32) Void {
 			if first < 0 { return }
 
 			fresh := Binding(
-				start: first,
-				end: first + name.view_bytes().length(),
-				kind: OCC_TYPE_PARAM,
+				start: first, end: first + name.view_bytes().length(),
+				kind: OCC_TYPE_PARAM
 			)
 			self.type_params[key] = fresh.clone()
-			self.out.append(
-				Occurrence(
-					start: fresh.start,
-					end: fresh.end,
-					name: name.clone(),
-					def_start: fresh.start,
-					def_end: fresh.end,
-					kind: OCC_TYPE_PARAM,
-				)
-			)
+			self.out.append(Occurrence(
+				start: fresh.start, end: fresh.end, name: name.clone(),
+				def_start: fresh.start, def_end: fresh.end, kind: OCC_TYPE_PARAM
+			))
 			def = fresh
 		} else {
 			def = bound.clone()
@@ -486,16 +446,10 @@ fn var Resolver.type_use(name String, at Int, decl UInt32) Void {
 
 	if at == def.start { return }
 
-	self.out.append(
-		Occurrence(
-			start: at,
-			end: end,
-			name: name.clone(),
-			def_start: def.start,
-			def_end: def.end,
-			kind: def.kind,
-		)
-	)
+	self.out.append(Occurrence(
+		start: at, end: end, name: name.clone(), def_start: def.start, def_end: def.end,
+		kind: def.kind
+	))
 }
 
 // Where the type declared in this file gives the parameter that method `decl` names
@@ -514,9 +468,7 @@ fn Resolver.receiver_param(decl UInt32, name String) Int {
 	for owner in self.ast.decls {
 		tag := self.ast.tag(owner)
 		if tag != NK_TYPE_DECL and tag != NK_ENUM_DECL { continue }
-		if self.ast.strings.get(
-			self.ast.lhs(owner)
-		) != recv { continue }
+		if self.ast.strings.get(self.ast.lhs(owner)) != recv { continue }
 
 		given := self.ast.type_params(owner)
 		if position >= given.length() { return -1 }
@@ -525,9 +477,7 @@ fn Resolver.receiver_param(decl UInt32, name String) Int {
 		if named < 0 { return -1 }
 
 		return find_name(
-			self.source,
-			named + recv.view_bytes().length(),
-			given[position],
+			self.source, named + recv.view_bytes().length(), given[position]
 		)
 	}
 
@@ -537,9 +487,7 @@ fn Resolver.receiver_param(decl UInt32, name String) Int {
 // The receiver type and the name of every method declaration, where they are written.
 fn var Resolver.walk_methods() Void {
 	for decl in self.ast.decls.clone() {
-		if self.ast.tag(
-			decl
-		) != NK_FN_DECL { continue }
+		if self.ast.tag(decl) != NK_FN_DECL { continue }
 
 		ex := self.ast.rhs(decl).to_int()
 		idx := ex + 4 + self.ast.extra[ex + 2].to_int() * 2
@@ -557,16 +505,10 @@ fn var Resolver.walk_methods() Void {
 		if name_at < 0 { continue }
 
 		end := name_at + name.view_bytes().length()
-		self.out.append(
-			Occurrence(
-				start: name_at,
-				end: end,
-				name: name,
-				def_start: name_at,
-				def_end: end,
-				kind: OCC_METHOD,
-			)
-		)
+		self.out.append(Occurrence(
+			start: name_at, end: end, name: name, def_start: name_at, def_end: end,
+			kind: OCC_METHOD
+		))
 	}
 }
 
@@ -582,9 +524,7 @@ fn var Resolver.walk_members() Void {
 		count := self.ast.extra[ex + 1].to_int()
 		var from = self.ast.span(decl).start.to_int()
 		from = find_name(
-			self.source,
-			from,
-			self.ast.strings.get(self.ast.lhs(decl)).clone(),
+			self.source, from, self.ast.strings.get(self.ast.lhs(decl)).clone()
 		)
 		if from < 0 { continue }
 
@@ -596,16 +536,10 @@ fn var Resolver.walk_members() Void {
 			if first < 0 { break }
 
 			from = first + name.view_bytes().length()
-			self.out.append(
-				Occurrence(
-					start: first,
-					end: from,
-					name: name,
-					def_start: first,
-					def_end: from,
-					kind: if tag == NK_TYPE_DECL { OCC_FIELD } else { OCC_CASE },
-				)
-			)
+			self.out.append(Occurrence(
+				start: first, end: from, name: name, def_start: first, def_end: from,
+				kind: if tag == NK_TYPE_DECL { OCC_FIELD } else { OCC_CASE }
+			))
 
 			if tag == NK_TYPE_DECL {
 				at += 3
@@ -621,16 +555,10 @@ fn var Resolver.walk_members() Void {
 					if written < 0 { break }
 
 					from = written + field.view_bytes().length()
-					self.out.append(
-						Occurrence(
-							start: written,
-							end: from,
-							name: field,
-							def_start: written,
-							def_end: from,
-							kind: OCC_FIELD,
-						)
-					)
+					self.out.append(Occurrence(
+						start: written, end: from, name: field, def_start: written,
+						def_end: from, kind: OCC_FIELD
+					))
 				}
 
 				at += 2 + fields * 2
@@ -656,11 +584,7 @@ fn var Resolver.walk_fn(decl UInt32) Void {
 
 	var from = self.ast.span(decl).start.to_int()
 	from = (
-		find_name(
-			self.source,
-			from,
-			self.ast.strings.get(self.ast.lhs(decl)).clone(),
-		)
+		find_name(self.source, from, self.ast.strings.get(self.ast.lhs(decl)).clone())
 		+ 1
 	)
 
@@ -691,12 +615,8 @@ export fn visible_at(ast Ast, source, probe String) List[Occurrence] {
 
 fn resolve(ast Ast, source, probe String) Resolver {
 	var r = Resolver(
-		ast: ast.clone(),
-		source: source.clone(),
-		tokens: lex(0, source).tokens,
-		scopes: [Map[String, Binding]()],
-		out: [],
-		probe: probe.clone(),
+		ast: ast.clone(), source: source.clone(), tokens: lex(0, source).tokens,
+		scopes: [Map[String, Binding]()], out: [], probe: probe.clone()
 	)
 
 	for item in import_names(ast, source) {
@@ -707,12 +627,8 @@ fn resolve(ast Ast, source, probe String) Resolver {
 	for decl in ast.decls {
 		tag := ast.tag(decl)
 		is_named := (
-			tag == NK_TYPE_DECL
-			or tag == NK_ENUM_DECL
-			or tag == NK_INTERFACE_DECL
-			or tag == NK_TYPE_ALIAS
-			or tag == NK_CONST_DECL
-			or tag == NK_EXTERN_TYPE
+			tag == NK_TYPE_DECL or tag == NK_ENUM_DECL or tag == NK_INTERFACE_DECL
+			or tag == NK_TYPE_ALIAS or tag == NK_CONST_DECL or tag == NK_EXTERN_TYPE
 		)
 
 		if is_named or tag == NK_FN_DECL {
@@ -722,7 +638,9 @@ fn resolve(ast Ast, source, probe String) Resolver {
 				if (
 					ex + 3 + pc * 2 + 1 < ast.extra.length()
 					and ast.extra[ex + 3 + pc * 2 + 1] != 0
-				) { continue }
+				) {
+					continue
+				}
 			}
 
 			r.declare_local(decl, ast.lhs(decl), OCC_TOP)

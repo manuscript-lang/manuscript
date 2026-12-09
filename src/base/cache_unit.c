@@ -130,12 +130,15 @@ static void test_generation_and_lru_prune(MsSpan tmp) {
   ms_cache_prune(&cache, keep, 1);
 
   /* Generations: oldest two (a, b) pruned; newest other (c) + active (d) kept. */
-  MsStrBuild ga = ms_strbuild_new(), gc = ms_strbuild_new();
+  MsStrBuild ga = ms_strbuild_new(), gb = ms_strbuild_new(), gc = ms_strbuild_new();
+  ms_path_append_joined(&gb, ms_strbuild_span(&root), ms_span_of_text("bbbbbbbbbbbbbbbb"));
   ms_path_append_joined(&ga, ms_strbuild_span(&root), ms_span_of_text("aaaaaaaaaaaaaaaa"));
   ms_path_append_joined(&gc, ms_strbuild_span(&root), ms_span_of_text("cccccccccccccccc"));
   check(!ms_dir_exists(ms_strbuild_span(&ga)), "oldest gen pruned");
+  check(!ms_dir_exists(ms_strbuild_span(&gb)), "idle gen beyond the kept count pruned");
   check(ms_dir_exists(ms_strbuild_span(&gc)), "latest prior gen kept");
   ms_strbuild_free(&ga);
+  ms_strbuild_free(&gb);
   ms_strbuild_free(&gc);
 
   /* LRU: total 150 > 100 -> target 80 -> k1 and k2 evicted, active k3 survives. */
@@ -146,6 +149,40 @@ static void test_generation_and_lru_prune(MsSpan tmp) {
   ms_strbuild_free(&p1);
   ms_strbuild_free(&p2);
   ms_strbuild_free(&p3);
+  ms_cache_close(&cache);
+  ms_strbuild_free(&root);
+}
+
+/* A generation another compiler touched a moment ago is in use by a running process: pruning keeps it even past the
+ * kept count, because removing it fails that process's link with a missing object file. */
+static void test_live_generation_survives_prune(MsSpan tmp) {
+  MsStrBuild root = ms_strbuild_new();
+  ms_path_append_joined(&root, tmp, ms_span_of_text("live-gen-test"));
+  const char *const others[] = {"aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"};
+  MsStrBuild dirs[2];
+  for (size_t i = 0; i < 2; i++) {
+    dirs[i] = ms_strbuild_new();
+    ms_path_append_joined(&dirs[i], ms_strbuild_span(&root), ms_span_of_text(others[i]));
+    check(ms_dir_make_all(ms_strbuild_span(&dirs[i])), "mkdir live gen");
+  }
+  /* Two compilers hold the other generations open, as `ms build` does while it stores and links. */
+  MsCache holders[2];
+  for (size_t i = 0; i < 2; i++) {
+    ms_cache_open(&holders[i], ms_strbuild_span(&root), ms_span_of_text(others[i]), MS_CACHE_ON, 100);
+  }
+  MsCache cache;
+  ms_cache_open(&cache, ms_strbuild_span(&root), ms_span_of_text("dddddddddddddddd"), MS_CACHE_ON, 100);
+  ms_cache_prune(&cache, NULL, 0);
+  check(ms_dir_exists(ms_strbuild_span(&dirs[0])) && ms_dir_exists(ms_strbuild_span(&dirs[1])),
+        "generations a compiler holds open survive prune");
+  /* Once nobody holds them, the excess one goes. */
+  ms_cache_close(&holders[0]);
+  ms_cache_close(&holders[1]);
+  ms_cache_prune(&cache, NULL, 0);
+  check(ms_dir_exists(ms_strbuild_span(&dirs[0])) != ms_dir_exists(ms_strbuild_span(&dirs[1])),
+        "an unheld generation beyond the kept ones is removed");
+  ms_strbuild_free(&dirs[0]);
+  ms_strbuild_free(&dirs[1]);
   ms_cache_close(&cache);
   ms_strbuild_free(&root);
 }
@@ -361,6 +398,7 @@ int main(void) {
   test_binary_id_and_keys(ms_string_span(&tmp));
   test_store_lookup_verify_corrupt(ms_string_span(&tmp));
   test_generation_and_lru_prune(ms_string_span(&tmp));
+  test_live_generation_survives_prune(ms_string_span(&tmp));
   test_mod_bucket_and_lru_prune(ms_string_span(&tmp));
   test_link_bucket_and_lru_prune(ms_string_span(&tmp));
   test_touch_throttling(ms_string_span(&tmp));

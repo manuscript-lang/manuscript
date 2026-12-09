@@ -14,7 +14,7 @@ fn add(var cs Cases, name, script String) Void {
 
 fn strip_nl(text String) String {
 	var chars = text.chars().clone()
-	var start = 0
+	var start UInt = 0
 	var end = chars.length()
 	while start < end and chars[start] == "\n" {
 		start += 1
@@ -28,7 +28,7 @@ fn strip_nl(text String) String {
 // `set KEY VALUE` lines for the flat list `pairs` of keys and values.
 fn sets(pairs List[String]) String {
 	var out = ""
-	var k = 0
+	var k UInt = 0
 
 	while k < pairs.length() {
 		out += "set " + pairs[k] + " " + pairs[k + 1] + "\n"

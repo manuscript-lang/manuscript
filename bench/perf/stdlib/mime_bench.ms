@@ -6,17 +6,19 @@ import (
 
 // The input is built by the fixture; each operation includes the source's owned body
 // copy.
-fn consume(body Bytes, chunk, count, size Int) Int! {
+fn consume(body Bytes, chunk, count, size UInt) UInt! {
 	var parts = multipart_parts(from_bytes(body.clone(), chunk), "XyZ", null)
-	var seen = 0
-	var bytes = 0
+	var seen UInt = 0
+	var bytes UInt = 0
 
 	while true {
 		next := parts.next()?
 		part := next
 
 		if part != null {
-			if part.data.length() != size { return error(Error("wrong multipart size")) }
+			if part.data.length() != size {
+				return error(Error("wrong multipart size"))
+			}
 
 			seen += 1
 			bytes += part.data.length()
@@ -30,7 +32,7 @@ fn consume(body Bytes, chunk, count, size Int) Int! {
 	return ok(bytes)
 }
 
-fn body(size Int, count Int = 1) Bytes {
+fn body(size UInt, count Int = 1) Bytes {
 	payload := "x".repeat(size).to_bytes()
 	var parts List[Part] = []
 	for unused in 0..count {
@@ -51,12 +53,8 @@ fn make_fixture() BenchData {
 	data_5 := body(65536)
 	data_6 := body(128, 100)
 	return BenchData(
-		data: data,
-		data_2: data_2,
-		data_3: data_3,
-		data_4: data_4,
-		data_5: data_5,
-		data_6: data_6,
+		data: data, data_2: data_2, data_3: data_3, data_4: data_4, data_5: data_5,
+		data_6: data_6
 	)
 }
 

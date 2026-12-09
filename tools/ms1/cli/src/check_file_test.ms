@@ -32,7 +32,7 @@ test "a manifest error is reported at its line and column with that line shown" 
 	manifest := join([root.clone(), "ms.toml"])
 	write_file(
 		manifest.clone(),
-		"[project]\nname = \"app\"\nsource = \"src\"\n  colour = \"red\"\n",
+		"[project]\nname = \"app\"\nsource = \"src\"\n  colour = \"red\"\n"
 	).wait()?
 
 	report := check_file_report(manifest, false, false)
@@ -85,7 +85,7 @@ test "load_project_cached hits on warm load, invalidates edited files, and recov
 	manifest := join([root.clone(), "ms.toml"])
 	write_file(
 		manifest.clone(),
-		"[project]\nname = \"app\"\nsource = \"src\"\nentry = \"src/main.ms\"\n",
+		"[project]\nname = \"app\"\nsource = \"src\"\nentry = \"src/main.ms\"\n"
 	).wait()?
 
 	lib_path := join([src_dir.clone(), "lib.ms"])
@@ -100,9 +100,8 @@ test "load_project_cached hits on warm load, invalidates edited files, and recov
 	cache_root := join([root.clone(), ".ms-cache"])
 	var cache = open_cache(cache_root, "0123456789abcdef", CacheMode.On, 67108864)
 	cfg := ModCacheConfig(
-		mod_dir: cache.mod_dir.clone(),
-		compiler_id: cache.compiler_id.clone(),
-		read_enabled: true,
+		mod_dir: cache.mod_dir.clone(), compiler_id: cache.compiler_id.clone(),
+		read_enabled: true
 	)
 
 	// Cold load: all misses, store each `.msmod`.
@@ -113,13 +112,9 @@ test "load_project_cached hits on warm load, invalidates edited files, and recov
 
 	for i in 0..cold_log.miss_keys.length() {
 		mi := cold_log.miss_mod_indices[i]
-		expect_true(
-			cache_mod_store(
-				cache,
-				cold_log.miss_keys[i],
-				encode_ast(cold_graph.modules[mi].ast),
-			)
-		)?
+		expect_true(cache_mod_store(
+			cache, cold_log.miss_keys[i], encode_ast(cold_graph.modules[mi].ast)
+		))?
 	}
 
 	// Warm load: 100% hits, 0 misses.
@@ -131,9 +126,7 @@ test "load_project_cached hits on warm load, invalidates edited files, and recov
 
 	// Edit one file: only that file misses.
 	write_file(
-		lib_path.clone(),
-		"export fn helper(x Int) Int => x + 2\n",
-		replace: true,
+		lib_path.clone(), "export fn helper(x Int) Int => x + 2\n", replace: true
 	).wait()?
 
 	var edit_log = ModCacheLog()
@@ -143,13 +136,9 @@ test "load_project_cached hits on warm load, invalidates edited files, and recov
 
 	edited_key := edit_log.miss_keys[0].clone()
 	edited_mi := edit_log.miss_mod_indices[0]
-	expect_true(
-		cache_mod_store(
-			cache,
-			edited_key.clone(),
-			encode_ast(edit_graph.modules[edited_mi].ast),
-		)
-	)?
+	expect_true(cache_mod_store(
+		cache, edited_key.clone(), encode_ast(edit_graph.modules[edited_mi].ast)
+	))?
 
 	// Corrupt that `.msmod`: falls back cleanly to fresh parse.
 	corrupt_path := cache_mod_path(cache, edited_key)
@@ -178,7 +167,7 @@ test "load_graph_for_build separates clean graph load from type checking and sur
 	bad_import := join([root.clone(), "bad_import.ms"])
 	write_file(
 		bad_import.clone(),
-		"import (missing from \"./nope.ms\")\nexport fn main() Void {\n\treturn\n}\n",
+		"import (missing from \"./nope.ms\")\nexport fn main() Void {\n\treturn\n}\n"
 	).wait()?
 
 	loaded_bad := load_graph_for_build(bad_import, false, false)
@@ -195,7 +184,7 @@ test "deferred .msmod v3 loading skips AST decode on warm hits and hydrates in p
 	manifest := join([root.clone(), "ms.toml"])
 	write_file(
 		manifest.clone(),
-		"[project]\nname = \"defer_demo\"\nsource = \"src\"\nentry = \"src/main.ms\"\n",
+		"[project]\nname = \"defer_demo\"\nsource = \"src\"\nentry = \"src/main.ms\"\n"
 	).wait()?
 
 	var imports = List[String]()
@@ -215,16 +204,11 @@ test "deferred .msmod v3 loading skips AST decode on warm hits and hydrates in p
 	).wait()?
 
 	var cache = open_cache(
-		join([root.clone(), ".ms-cache"]),
-		"testcid000000002",
-		CacheMode.On,
-		0,
+		join([root.clone(), ".ms-cache"]), "testcid000000002", CacheMode.On, 0
 	)
 	cfg := ModCacheConfig(
-		mod_dir: cache.mod_dir.clone(),
-		compiler_id: cache.compiler_id.clone(),
-		read_enabled: true,
-		defer_ast_decode: true,
+		mod_dir: cache.mod_dir.clone(), compiler_id: cache.compiler_id.clone(),
+		read_enabled: true, defer_ast_decode: true
 	)
 
 	// Cold load: all misses, `deferred_raw` must be empty (zero deferred hits).
@@ -235,16 +219,10 @@ test "deferred .msmod v3 loading skips AST decode on warm hits and hydrates in p
 
 	for i in 0..cold_log.miss_keys.length() {
 		mi := cold_log.miss_mod_indices[i]
-		expect_true(
-			cache_mod_store(
-				cache,
-				cold_log.miss_keys[i].clone(),
-				encode_ast(
-					cold_graph.modules[mi].ast,
-					cold_log.miss_intrinsic_specs[i],
-				),
-			)
-		)?
+		expect_true(cache_mod_store(
+			cache, cold_log.miss_keys[i].clone(),
+			encode_ast(cold_graph.modules[mi].ast, cold_log.miss_intrinsic_specs[i])
+		))?
 	}
 
 	// Warm load with `defer_ast_decode: true`: 100% hits, ASTs stay empty until
@@ -259,16 +237,13 @@ test "deferred .msmod v3 loading skips AST decode on warm hits and hydrates in p
 	// Parallel hydration (>= 8 deferred modules) restores all ASTs and clears raw
 	// buffers.
 	hydrated := hydrate_deferred_asts(
-		warm_graph,
-		warm_log.deferred_raw,
-		warm_log.deferred_headers,
-		4,
+		warm_graph, warm_log.deferred_raw, warm_log.deferred_headers, 4
 	)
 	expect_true(hydrated)?
 	expect_true(warm_log.deferred_raw.is_empty())?
 	expect_equal(
 		warm_graph.modules[0].ast.decls.length(),
-		cold_graph.modules[0].ast.decls.length(),
+		cold_graph.modules[0].ast.decls.length()
 	)?
 
 	// End-to-end `load_graph_for_build` + `check_loaded_graph` + cycle detection.
@@ -290,9 +265,8 @@ test "deferred .msmod v3 loading skips AST decode on warm hits and hydrates in p
 	// text.
 	m0_path := join([src_dir.clone(), "m0.ms"])
 	write_file(
-		m0_path,
-		"import main from \"./main.ms\"\nexport fn f0() Int => 0\n",
-		replace: true,
+		m0_path, "import main from \"./main.ms\"\nexport fn f0() Int => 0\n",
+		replace: true
 	).wait()?
 
 	cyc1 := load_graph_for_build(manifest.clone(), false, false)

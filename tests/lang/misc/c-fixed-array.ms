@@ -8,15 +8,15 @@ import (
 
 extern type SockAddrUn {
 	sun_family UInt16
-	sun_path[108]CChar
+	sun_path Array[CChar, 108]
 }
 
 extern type SmallArr {
-	vals[4]Int32
+	vals Array[Int32, 4]
 }
 
 extern type NestedArr {
-	mat[2][3]Int16
+	mat Array[Array[Int16, 3], 2]
 }
 
 extern type Point2 {
@@ -24,7 +24,7 @@ extern type Point2 {
 }
 
 extern type Poly2 {
-	pts[2]Point2
+	pts Array[Point2, 2]
 }
 
 extern fn memset(dst Ptr[Void], ch CInt, n UInt64) Ptr[Void]?

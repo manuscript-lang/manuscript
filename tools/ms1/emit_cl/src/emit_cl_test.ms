@@ -120,24 +120,17 @@ test "cl_abi C-ABI layouts match runtime structs" {
 		funcs: [],
 		structs: [
 			MirStruct(
-				name: "Mixed",
-				field_types: [MIR_TY_BOOL, MIR_TY_INT, MIR_TY_UINT8],
+				name: "Mixed", field_types: [MIR_TY_BOOL, MIR_TY_INT, MIR_TY_UINT8]
 			),
 			MirStruct(name: "Empty", field_types: []),
 			MirStruct(
-				name: "Reader",
-				field_types: [],
-				is_iface: true,
-				iface_methods: [],
+				name: "Reader", field_types: [], is_iface: true, iface_methods: []
 			),
 		],
-		enums: [
-			MirEnum(
-				name: "Shape",
-				flat_field_types: [MIR_TY_INT, MIR_TY_STRING],
-				case_flat_offsets: [0, 1],
-			)
-		],
+		enums: [MirEnum(
+			name: "Shape", flat_field_types: [MIR_TY_INT, MIR_TY_STRING],
+			case_flat_offsets: [0, 1]
+		)],
 		list_elems: [MIR_TY_INT],
 		map_keys: [MIR_TY_STRING],
 		map_vals: [MIR_TY_INT],
@@ -203,9 +196,8 @@ test "cl_abi C-ABI layouts match runtime structs" {
 
 	// Result[Int, String] and Result[Void, String]
 	rmod := MirModule(
-		funcs: [],
-		result_oks: [MIR_TY_INT, MIR_TY_VOID],
-		result_errs: [MIR_TY_STRING, MIR_TY_STRING],
+		funcs: [], result_oks: [MIR_TY_INT, MIR_TY_VOID],
+		result_errs: [MIR_TY_STRING, MIR_TY_STRING]
 	)
 	ri := type_layout(rmod, MIR_TY_RESULT_BASE)
 	expect_equal(ri.size, 32)?
@@ -223,8 +215,7 @@ test "cl_abi C-ABI layouts match runtime structs" {
 test "emit_cranelift_object emits valid object for aggregates and runtime" {
 	env := environment().get_or(Map[String, String]())
 	cl_lib := (
-		env.get("MS_CRANELIFT")
-		or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
+		env.get("MS_CRANELIFT") or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
 	)
 	if cl_lib == "" { return }
 
@@ -234,32 +225,18 @@ test "emit_cranelift_object emits valid object for aggregates and runtime" {
 	c2 := f.emit(b0, MOP_ICONST, MIR_TY_INT, f.add_int(22), 0, f.spans[0].clone())
 	sum := f.emit(b0, MOP_ADD_CHK, MIR_TY_INT, c1, c2, f.spans[0].clone())
 	_fv := f.emit(
-		b0,
-		MOP_FCONST,
-		MIR_TY_FLOAT64,
-		f.add_string("3.14"),
-		0,
-		f.spans[0].clone(),
+		b0, MOP_FCONST, MIR_TY_FLOAT64, f.add_string("3.14"), 0, f.spans[0].clone()
 	)
 	_sv := f.emit(
-		b0,
-		MOP_SCONST,
-		MIR_TY_STRING,
-		f.add_string("hello"),
-		0,
-		f.spans[0].clone(),
+		b0, MOP_SCONST, MIR_TY_STRING, f.add_string("hello"), 0, f.spans[0].clone()
 	)
 	lst := f.emit(b0, MOP_LIST_NEW, MIR_TY_LIST_BASE, 0, 0, f.spans[0].clone())
 	_ll := f.emit(b0, MOP_LIST_LEN, MIR_TY_INT, lst, 0, f.spans[0].clone())
 	mp := f.emit(b0, MOP_MAP_NEW, MIR_TY_MAP_BASE, 0, 0, f.spans[0].clone())
 	_ml := f.emit(b0, MOP_MAP_LEN, MIR_TY_INT, mp, 0, f.spans[0].clone())
 	nw := f.emit(
-		b0,
-		MOP_NULLABLE_WRAP,
-		MIR_TY_NULLABLE_BASE + MIR_TY_INT,
-		sum,
-		0,
-		f.spans[0].clone(),
+		b0, MOP_NULLABLE_WRAP, MIR_TY_NULLABLE_BASE + MIR_TY_INT, sum, 0,
+		f.spans[0].clone()
 	)
 	nu := f.emit(b0, MOP_NULLABLE_UNWRAP, MIR_TY_INT, nw, 0, f.spans[0].clone())
 	ro := f.emit(b0, MOP_RES_OK, MIR_TY_RESULT_BASE, nu, 0, f.spans[0].clone())
@@ -270,14 +247,9 @@ test "emit_cranelift_object emits valid object for aggregates and runtime" {
 	f.terminate(b0, MOP_RET, nu, 0, f.spans[0].clone())
 
 	mod := MirModule(
-		funcs: [f],
-		structs: [MirStruct(name: "Box", field_types: [MIR_TY_INT])],
-		uses_runtime: true,
-		list_elems: [MIR_TY_INT],
-		map_keys: [MIR_TY_STRING],
-		result_oks: [MIR_TY_INT],
-		result_errs: [MIR_TY_STRING],
-		map_vals: [MIR_TY_INT],
+		funcs: [f], structs: [MirStruct(name: "Box", field_types: [MIR_TY_INT])],
+		uses_runtime: true, list_elems: [MIR_TY_INT], map_keys: [MIR_TY_STRING],
+		result_oks: [MIR_TY_INT], result_errs: [MIR_TY_STRING], map_vals: [MIR_TY_INT]
 	)
 	obj_res := emit_cranelift_object(cl_lib, mod)
 	expect_true(not obj_res.is_error())?
@@ -318,8 +290,7 @@ test "exact float literal parsing avoids ULP drift" {
 	expect_equal(f"{"1.5e-3".replace("_", "").parse_float() or 0.0}", "0.0015")?
 	expect_equal(f"{"1.0e-10".replace("_", "").parse_float() or 0.0}", "1e-10")?
 	expect_equal(
-		f"{"1.23456789e15".replace("_", "").parse_float() or 0.0}",
-		"1234567890000000",
+		f"{"1.23456789e15".replace("_", "").parse_float() or 0.0}", "1234567890000000"
 	)?
 	expect_equal(f"{"1_000.25".replace("_", "").parse_float() or 0.0}", "1000.25")?
 }
@@ -327,8 +298,7 @@ test "exact float literal parsing avoids ULP drift" {
 test "emit_cranelift_object_with_debug emits DWARF .debug_line section" {
 	env := environment().get_or(Map[String, String]())
 	cl_lib := (
-		env.get("MS_CRANELIFT")
-		or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
+		env.get("MS_CRANELIFT") or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
 	)
 	if cl_lib == "" { return }
 
@@ -363,11 +333,7 @@ test "emit_cranelift_object_with_debug emits DWARF .debug_line section" {
 
 	mod := MirModule(funcs: [f], uses_runtime: false)
 	obj_res := emit_cranelift_object_with_debug(
-		cl_lib,
-		mod,
-		"/tmp",
-		["/tmp/probe.ms"],
-		[src],
+		cl_lib, mod, "/tmp", ["/tmp/probe.ms"], [src]
 	)
 	expect_true(not obj_res.is_error())?
 
@@ -379,8 +345,7 @@ test "emit_cranelift_object_with_debug emits DWARF .debug_line section" {
 test "MsTypeDesc registers distinct descriptors for Nullable, Result, and Promise" {
 	env := environment().get_or(Map[String, String]())
 	cl_lib := (
-		env.get("MS_CRANELIFT")
-		or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
+		env.get("MS_CRANELIFT") or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
 	)
 	if cl_lib == "" { return }
 
@@ -388,14 +353,9 @@ test "MsTypeDesc registers distinct descriptors for Nullable, Result, and Promis
 	ty_res_i := MIR_TY_RESULT_BASE
 	ty_prom_i := MIR_TY_PROMISE_BASE
 	mod := MirModule(
-		funcs: [],
-		uses_runtime: true,
-		list_elems: [ty_opt_i, ty_res_i],
-		map_keys: [MIR_TY_STRING],
-		map_vals: [ty_opt_i],
-		promise_inners: [MIR_TY_INT],
-		result_oks: [MIR_TY_INT],
-		result_errs: [MIR_TY_STRING],
+		funcs: [], uses_runtime: true, list_elems: [ty_opt_i, ty_res_i],
+		map_keys: [MIR_TY_STRING], map_vals: [ty_opt_i], promise_inners: [MIR_TY_INT],
+		result_oks: [MIR_TY_INT], result_errs: [MIR_TY_STRING]
 	)
 	expect_equal(type_layout(mod, ty_opt_i).size, 16)?
 	expect_equal(type_layout(mod, ty_res_i).size, 32)?
@@ -420,8 +380,7 @@ test "MsTypeDesc registers distinct descriptors for Nullable, Result, and Promis
 test "MOP_CAST lowers all float conversions cleanly" {
 	env := environment().get_or(Map[String, String]())
 	cl_lib := (
-		env.get("MS_CRANELIFT")
-		or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
+		env.get("MS_CRANELIFT") or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
 	)
 	if cl_lib == "" { return }
 
@@ -448,8 +407,7 @@ test "MOP_CAST lowers all float conversions cleanly" {
 test "interface thunk with narrow var scalar param lowers cleanly" {
 	env := environment().get_or(Map[String, String]())
 	cl_lib := (
-		env.get("MS_CRANELIFT")
-		or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
+		env.get("MS_CRANELIFT") or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
 	)
 	if cl_lib == "" { return }
 
@@ -460,11 +418,7 @@ test "interface thunk with narrow var scalar param lowers cleanly" {
 
 	// Func 0: interface stub Writer__write(self Writer, var out Int32) Void
 	var iface_m = mir_func_new(
-		"Writer__write",
-		false,
-		2,
-		[w_ty, MIR_TY_INT32],
-		MIR_TY_VOID,
+		"Writer__write", false, 2, [w_ty, MIR_TY_INT32], MIR_TY_VOID
 	)
 	iface_m.param_is_var = [false, true]
 
@@ -476,12 +430,7 @@ test "interface thunk with narrow var scalar param lowers cleanly" {
 	csp := conc_m.spans[0].clone()
 	out_ptr := conc_m.emit(cb0, MOP_LOCAL_ADDR, MIR_TY_INT32, 1, 0, csp.clone())
 	val17 := conc_m.emit(
-		cb0,
-		MOP_ICONST,
-		MIR_TY_INT32,
-		conc_m.add_int(17),
-		0,
-		csp.clone(),
+		cb0, MOP_ICONST, MIR_TY_INT32, conc_m.add_int(17), 0, csp.clone()
 	)
 	_st := conc_m.emit(cb0, MOP_PTR_STORE, MIR_TY_VOID, out_ptr, val17, csp.clone())
 	conc_m.terminate(cb0, MOP_RET, 0, 0, csp)
@@ -492,12 +441,7 @@ test "interface thunk with narrow var scalar param lowers cleanly" {
 	mb0 := main_f.new_block()
 	msp := main_f.spans[0].clone()
 	v10 := main_f.emit(
-		mb0,
-		MOP_ICONST,
-		MIR_TY_INT32,
-		main_f.add_int(10),
-		0,
-		msp.clone(),
+		mb0, MOP_ICONST, MIR_TY_INT32, main_f.add_int(10), 0, msp.clone()
 	)
 	_sx := main_f.emit(mb0, MOP_LOCAL_STORE, MIR_TY_VOID, x_loc, v10, msp.clone())
 	ex_s := main_f.push_extra(1)
@@ -519,10 +463,7 @@ test "interface thunk with narrow var scalar param lowers cleanly" {
 		structs: [
 			MirStruct(name: "S", field_types: [MIR_TY_INT32]),
 			MirStruct(
-				name: "Writer",
-				field_types: [],
-				is_iface: true,
-				iface_methods: [0],
+				name: "Writer", field_types: [], is_iface: true, iface_methods: [0]
 			),
 		],
 		uses_runtime: false,
@@ -537,11 +478,7 @@ test "emits MOP_STR_JOIN and MOP_STR_JOIN_GROW in Cranelift" {
 	if cl_lib.is_empty() { return }
 
 	var f = mir_func_new(
-		"str_join_demo",
-		false,
-		0,
-		[MIR_TY_STRING, MIR_TY_INT],
-		MIR_TY_STRING,
+		"str_join_demo", false, 0, [MIR_TY_STRING, MIR_TY_INT], MIR_TY_STRING
 	)
 	bb := f.new_block()
 	msp := f.spans[0].clone()
@@ -587,19 +524,14 @@ test "emits drop and copy glue for structs, enums, and nullables in Cranelift" {
 		funcs: [f],
 		structs: [
 			MirStruct(
-				name: "Holder",
-				field_types: [MIR_TY_STRING, MIR_TY_INT],
+				name: "Holder", field_types: [MIR_TY_STRING, MIR_TY_INT]
 			)
 		],
-		enums: [
-			MirEnum(
-				name: "Choice",
-				flat_field_types: [MIR_TY_STRING],
-				case_flat_offsets: [0, 1],
-				case_names: ["Text", "Empty"],
-				flat_field_names: ["s"],
-			)
-		],
+		enums: [MirEnum(
+			name: "Choice", flat_field_types: [MIR_TY_STRING],
+			case_flat_offsets: [0, 1], case_names: ["Text", "Empty"],
+			flat_field_names: ["s"]
+		)],
 		uses_runtime: true,
 	)
 	obj_res := emit_cranelift_object(cl_lib, mod)
@@ -610,8 +542,7 @@ test "emits drop and copy glue for structs, enums, and nullables in Cranelift" {
 test "emits described externs with raw-record flattening and result_in_place" {
 	env := environment().get_or(Map[String, String]())
 	cl_lib := (
-		env.get("MS_CRANELIFT")
-		or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
+		env.get("MS_CRANELIFT") or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
 	)
 	if cl_lib == "" { return }
 
@@ -623,21 +554,14 @@ test "emits described externs with raw-record flattening and result_in_place" {
 
 	// Func 0: extern decode(text String, limits Limits, ignore Bool) Payload!
 	var ext_dec = mir_func_new(
-		"msstd_test_decode__M0",
-		false,
-		3,
-		[MIR_TY_STRING, limits_ty, MIR_TY_BOOL],
-		res_payload,
+		"msstd_test_decode__M0", false, 3, [MIR_TY_STRING, limits_ty, MIR_TY_BOOL],
+		res_payload
 	)
 	ext_dec.is_extern = true
 
 	// Func 1: extern encode(value Payload, pretty Bool) String! (result_in_place)
 	var ext_enc = mir_func_new(
-		"msstd_test_encode__M0",
-		false,
-		2,
-		[payload_ty, MIR_TY_BOOL],
-		res_str,
+		"msstd_test_encode__M0", false, 2, [payload_ty, MIR_TY_BOOL], res_str
 	)
 	ext_enc.is_extern = true
 
@@ -646,20 +570,10 @@ test "emits described externs with raw-record flattening and result_in_place" {
 	bb := main_f.new_block()
 	sp := main_f.spans[0].clone()
 	txt := main_f.emit(
-		bb,
-		MOP_SCONST,
-		MIR_TY_STRING,
-		main_f.add_string("{}"),
-		0,
-		sp.clone(),
+		bb, MOP_SCONST, MIR_TY_STRING, main_f.add_string("{}"), 0, sp.clone()
 	)
 	lim_v := main_f.emit(
-		bb,
-		MOP_ICONST,
-		MIR_TY_INT,
-		main_f.add_int(1024),
-		0,
-		sp.clone(),
+		bb, MOP_ICONST, MIR_TY_INT, main_f.add_int(1024), 0, sp.clone()
 	)
 	n0 := main_f.emit(bb, MOP_NULLABLE_WRAP, opt_int, lim_v, 0, sp.clone())
 	n1 := main_f.emit(bb, MOP_NULLABLE_WRAP, opt_int, lim_v, 0, sp.clone())
@@ -700,14 +614,11 @@ test "emits described externs with raw-record flattening and result_in_place" {
 		funcs: [ext_dec, ext_enc, main_f],
 		structs: [
 			MirStruct(
-				name: "Limits",
-				field_names: ["max_bytes", "max_depth", "max_values"],
-				field_types: [opt_int, opt_int, opt_int],
+				name: "Limits", field_names: ["max_bytes", "max_depth", "max_values"],
+				field_types: [opt_int, opt_int, opt_int]
 			),
 			MirStruct(
-				name: "Payload",
-				field_names: ["id"],
-				field_types: [MIR_TY_INT],
+				name: "Payload", field_names: ["id"], field_types: [MIR_TY_INT]
 			),
 		],
 		result_oks: [payload_ty, MIR_TY_STRING],
@@ -737,8 +648,7 @@ test "Float32 literals round once directly to binary32 in Cranelift" {
 
 	env := environment().get_or(Map[String, String]())
 	cl_lib := (
-		env.get("MS_CRANELIFT")
-		or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
+		env.get("MS_CRANELIFT") or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
 	)
 	if cl_lib == "" { return }
 
@@ -763,15 +673,11 @@ test "Float32 literals round once directly to binary32 in Cranelift" {
 test "inline enum uses 8-byte discriminant layout matching LLVM and MsShape" {
 	mod := MirModule(
 		funcs: [],
-		enums: [
-			MirEnum(
-				name: "JsonLike",
-				flat_field_types: [MIR_TY_BOOL, MIR_TY_STRING],
-				case_flat_offsets: [0, 0, 1],
-				case_names: ["Null", "Bool", "Str"],
-				flat_field_names: ["b", "s"],
-			)
-		],
+		enums: [MirEnum(
+			name: "JsonLike", flat_field_types: [MIR_TY_BOOL, MIR_TY_STRING],
+			case_flat_offsets: [0, 0, 1], case_names: ["Null", "Bool", "Str"],
+			flat_field_names: ["b", "s"]
+		)],
 	)
 	lay := type_layout(mod, MIR_TY_ENUM_BASE)
 	expect_equal(lay.align, 8)?
@@ -785,8 +691,7 @@ test "inline enum uses 8-byte discriminant layout matching LLVM and MsShape" {
 test "emit_cl_cgu keeps unaffected per-file object byte-identical across edits and reordering" {
 	env := environment().get_or(Map[String, String]())
 	cl_lib := (
-		env.get("MS_CRANELIFT")
-		or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
+		env.get("MS_CRANELIFT") or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
 	)
 	if cl_lib == "" { return }
 
@@ -820,12 +725,7 @@ test "emit_cl_cgu keeps unaffected per-file object byte-identical across edits a
 		_ea := fb.push_extra(bv)
 		callee_idx := if swap { 1 } else { 0 }
 		res := fb.emit(
-			bbb,
-			MOP_CALL,
-			MIR_TY_INT,
-			callee_idx.to_uint32() or 0,
-			ex,
-			spb.clone(),
+			bbb, MOP_CALL, MIR_TY_INT, callee_idx.to_uint32() or 0, ex, spb.clone()
 		)
 		fb.terminate(bbb, MOP_RET, res, 0, spb.clone())
 
@@ -840,21 +740,14 @@ test "emit_cl_cgu keeps unaffected per-file object byte-identical across edits a
 		mex := fm.push_extra(0)
 		b_idx := if swap { 0 } else { 1 }
 		mv := fm.emit(
-			mbb,
-			MOP_CALL,
-			MIR_TY_INT,
-			b_idx.to_uint32() or 0,
-			mex,
-			spm.clone(),
+			mbb, MOP_CALL, MIR_TY_INT, b_idx.to_uint32() or 0, mex, spm.clone()
 		)
 		fm.terminate(mbb, MOP_RET, mv, 0, spm.clone())
 
 		funcs := if swap { [fb, fa, fm] } else { [fa, fb, fm] }
 		return MirModule(
-			funcs: funcs,
-			uses_runtime: true,
-			source_files: files,
-			source_line_starts: [[0, 12], [0, 12]],
+			funcs: funcs, uses_runtime: true, source_files: files,
+			source_line_starts: [[0, 12], [0, 12]]
 		)
 	}
 
@@ -866,8 +759,7 @@ test "emit_cl_cgu keeps unaffected per-file object byte-identical across edits a
 	cgu_a1 := emit_cl_cgu(cl_lib, m1, p1, 1, "/tmp", m1.source_files, [])?
 	cgu_b1 := emit_cl_cgu(cl_lib, m1, p1, 2, "/tmp", m1.source_files, [])?
 	tset1 := emit_cl_tables_set(
-		cl_lib,
-		[p1.cgus[1].table_symbol.clone(), p1.cgus[2].table_symbol.clone()],
+		cl_lib, [p1.cgus[1].table_symbol.clone(), p1.cgus[2].table_symbol.clone()]
 	)?
 	cgu_a2 := emit_cl_cgu(cl_lib, m2, p2, 1, "/tmp", m2.source_files, [])?
 	expect_true(common1.length() > 100)?
@@ -889,8 +781,7 @@ test "emits block parameters and edge arguments in Cranelift" {
 test "emit_cl_object reuses slots across many block-local and cross-block sret temporaries" {
 	env := environment().get_or(Map[String, String]())
 	cl_lib := (
-		env.get("MS_CRANELIFT")
-		or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
+		env.get("MS_CRANELIFT") or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
 	)
 	if cl_lib == "" { return }
 
@@ -930,14 +821,9 @@ test "emit_cl_object reuses slots across many block-local and cross-block sret t
 		cl_lib,
 		MirModule(
 			funcs: [f],
-			structs: [
-				MirStruct(
-					name: "Triple",
-					field_types: [
-						MIR_TY_INT, MIR_TY_INT, MIR_TY_INT
-					],
-				)
-			],
+			structs: [MirStruct(
+				name: "Triple", field_types: [MIR_TY_INT, MIR_TY_INT, MIR_TY_INT]
+			)],
 			uses_runtime: false,
 		),
 	)?

@@ -9,7 +9,7 @@ fn say(text String) Void {
 	_written := stdout().write(f"{text}\n")
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 

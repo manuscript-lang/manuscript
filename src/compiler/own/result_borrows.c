@@ -1,167 +1,95 @@
-/* compiler/own/result_borrows.c: computes result-borrow masks and reports mixed returns. */
+/* compiler/own/result_borrows.c: result-borrow masks, mixed return reporting, and borrowed error relays. */
 #include "base/alloc.h"
 #include "compiler/check/properties.h"
-#include "compiler/natives/native_sigs.h"
 #include "compiler/own/own_internal.h"
 #include "compiler/syntax/walk.h"
 
-MS_LIST_DEFINE(ExprPtrList, expr_ptr_list, const MsExpr *)
+/* ---- result-borrow masks & mixed returns ---- */
 
-typedef struct Returns {
-  ExprPtrList values;
-  uint32_t lambdas; /* open closures: what they return is theirs */
-} Returns;
+typedef struct Returns { MsExprPtrList values; uint32_t lambdas; } Returns;
 
 static void collect_return(void *ctx, const MsStmt *stmt) {
-  Returns *returns = ctx;
-  if (stmt->kind != MS_S_RETURN || stmt->u.expr == NULL || returns->lambdas != 0) {
-    return;
-  }
-  expr_ptr_list_push(&returns->values, stmt->u.expr);
+  Returns *r = ctx;
+  if (stmt->kind == MS_S_RETURN && stmt->u.expr != NULL && r->lambdas == 0) ms_expr_ptr_list_push(&r->values, stmt->u.expr);
 }
+static void enter_lambda(void *ctx, const MsExpr *e) { ((Returns *)ctx)->lambdas += e->kind == MS_E_LAMBDA ? 1u : 0u; }
+static void leave_lambda(void *ctx, const MsExpr *e) { ((Returns *)ctx)->lambdas -= e->kind == MS_E_LAMBDA ? 1u : 0u; }
 
-static void enter_lambda(void *ctx, const MsExpr *expr) {
-  Returns *returns = ctx;
-  returns->lambdas += expr->kind == MS_E_LAMBDA ? 1u : 0u;
-}
-
-static void leave_lambda(void *ctx, const MsExpr *expr) {
-  Returns *returns = ctx;
-  returns->lambdas -= expr->kind == MS_E_LAMBDA ? 1u : 0u;
-}
-
-/* What a returned expression carries: the positions it borrows, or that it is something the callable owns. */
-typedef struct Reach {
-  uint64_t mask;
-  bool owned;
-} Reach;
-
+typedef struct Reach { uint64_t mask; bool owned; } Reach;
 MS_LIST_DEFINE(ReachList, reach_list, Reach)
-
-/* A local that views another expression: an arm or `if` binding of a scrutinee, or `x := place`. */
-typedef struct View {
-  uint32_t local;
-  const MsExpr *source;
-} View;
-
+typedef struct View { uint32_t local; const MsExpr *source; } View;
 MS_LIST_DEFINE(ViewList, view_list, View)
 
 typedef struct Pass {
   ViewList views;
-  uint32_t depth;
+  uint32_t depth, self_module;
   MsCheckProgram *program;
   MsClassifier *classes;
   const MsFacts *facts;
-  MsNode self_node;
-  uint32_t self_module;
-  bool method;
-  bool call_views; /* the function answers a `&` result: a name bound from a call is a view of what the call borrows */
-  bool look_receiver; /* the method's receiver is a look record: a `&` result keeps its sources, not the receiver */
+  bool method, call_views, look_receiver;
   MsName self_name;
-  const MsExpr *lambda; /* the closure being judged: only its own parameters are positions, a captured one is not */
-  MsBindIdList captures; /* the bindings the closure captures: a part of one stays with the closure */
-  const MsTy *written; /* by node of this module: the type a written type resolved to (MS_TY_NONE, which is 0, if none) */
+  const MsExpr *lambda;
+  MsBindIdList captures;
+  const MsTy *written;
 } Pass;
 
-static Reach join(Reach left, Reach right) {
-  return (Reach){.mask = left.mask | right.mask, .owned = left.owned || right.owned};
-}
-
-static const Reach NEUTRAL = {0, false};
-static const Reach OWNED = {0, true};
-#define CAPTURED (UINT64_C(1) << 62) /* a part of a value the closure captures */
+static Reach join(Reach l, Reach r) { return (Reach){.mask = l.mask | r.mask, .owned = l.owned || r.owned}; }
+static const Reach NEUTRAL = {0, false}, OWNED = {0, true};
+#define CAPTURED (UINT64_C(1) << 62)
 
 static Reach classify(Pass *pass, const MsExpr *expr);
 
-/* The position of a name that is the receiver or a parameter, or -1. */
 static int position_of(const Pass *pass, const MsExpr *name) {
-  const MsRef *ref = ms_facts_ref(pass->facts, name->id);
-  if (ref == NULL || ref->kind != MS_REF_PARAM) {
-    return -1;
-  }
-  if (pass->method && name->u.sym == pass->self_name) {
-    return 0;
-  }
+  uint32_t local = 0;
+  if (!ms_own_is_param(pass->facts, name->id, &local)) return -1;
+  if (pass->method && name->u.sym == pass->self_name) return 0;
   const MsParams *own = pass->lambda != NULL ? &pass->lambda->u.lambda.params : NULL;
-  if (own != NULL && (ref->local >= own->len || own->ptr[ref->local]->name != name->u.sym)) {
-    return -1;
-  }
-  const uint32_t position = ref->local + (pass->method ? 1u : 0u);
-  return position < 62 ? (int)position : -1;
+  if (own != NULL && (local >= own->len || own->ptr[local]->name != name->u.sym)) return -1;
+  const uint32_t pos = local + (pass->method ? 1u : 0u);
+  return pos < 62 ? (int)pos : -1;
 }
 
-static void add_view(Pass *pass, uint32_t local, const MsExpr *source) {
-  view_list_push(&pass->views, (View){local, source});
-}
+static void add_view(Pass *pass, uint32_t local, const MsExpr *source) { view_list_push(&pass->views, (View){local, source}); }
 
-/* An element of a list or a value of a map is a part of its container. */
 static bool is_element(const Pass *pass, const MsExpr *expr, const MsExpr **container) {
-  MsExpr *base = NULL;
-  MsExpr *position = NULL;
-  if (!ms_expr_index(expr, &base, &position)) {
-    return false;
-  }
+  MsExpr *base = NULL, *pos = NULL;
+  if (!ms_expr_index(expr, &base, &pos)) return false;
   const MsTy ty = ms_facts_type(pass->facts, base->id);
   *container = base;
   return ms_ty_is(&pass->program->types, ty, MS_BUILTIN_List) || ms_ty_is(&pass->program->types, ty, MS_BUILTIN_Map);
 }
 
-static bool is_list_element(const Pass *pass, const MsExpr *expr) {
-  const MsExpr *container = NULL;
-  return is_element(pass, expr, &container);
-}
-
 static void view_stmt(void *ctx, const MsStmt *stmt) {
   Pass *pass = ctx;
+  const MsExpr *dummy = NULL;
+  uint32_t local = 0;
   if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL && stmt->u.branch.binding->kind == MS_P_NAME) {
-    const MsRef *ref = ms_facts_ref(pass->facts, stmt->u.branch.binding->id);
-    if (ref != NULL && ref->kind == MS_REF_LOCAL) {
-      add_view(pass, ref->local, stmt->u.branch.cond);
-    }
+    if (ms_own_is_local(pass->facts, stmt->u.branch.binding->id, &local)) add_view(pass, local, stmt->u.branch.cond);
   } else if (stmt->kind == MS_S_FOR && (stmt->u.each.iter->kind == MS_E_NAME || stmt->u.each.iter->kind == MS_E_MEMBER)) {
-    /* The loop variable of a walk over a place views one element of it. */
-    const MsRef *ref = ms_facts_ref(pass->facts, stmt->id);
-    if (ref != NULL && ref->kind == MS_REF_LOCAL) {
-      add_view(pass, ref->local, stmt->u.each.iter);
-    }
+    if (ms_own_is_local(pass->facts, stmt->id, &local)) add_view(pass, local, stmt->u.each.iter);
   } else if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME &&
-             (stmt->u.bind.value->kind == MS_E_NAME || stmt->u.bind.value->kind == MS_E_MEMBER || is_list_element(pass, stmt->u.bind.value) ||
-              (pass->call_views && (stmt->u.bind.value->kind == MS_E_CALL ||
-                                    (stmt->u.bind.value->kind == MS_E_UNARY && stmt->u.bind.value->op == MS_U_TRY)))) &&
-             /* a field read the callable moves out (`old := self.f; self.f = g`) is owned by the name, not viewed */
+             (stmt->u.bind.value->kind == MS_E_NAME || stmt->u.bind.value->kind == MS_E_MEMBER ||
+              is_element(pass, stmt->u.bind.value, &dummy) ||
+              (pass->call_views && (stmt->u.bind.value->kind == MS_E_CALL || ms_own_is_try(stmt->u.bind.value)))) &&
              !(stmt->u.bind.value->kind == MS_E_MEMBER && ms_facts_use(pass->facts, stmt->u.bind.value->id) == MS_USE_MOVE)) {
-    const MsRef *ref = ms_facts_ref(pass->facts, stmt->u.bind.pattern->id);
-    if (ref != NULL && ref->kind == MS_REF_LOCAL) {
-      add_view(pass, ref->local, stmt->u.bind.value);
-    }
-  }
-}
-
-/* A look moved into a local (`out.append(Ref(part, 0))`): the local looks at what the look does. */
-static void view_kept_looks(Pass *pass, const MsExpr *call) {
-  const MsExpr *callee = call->u.call.callee;
-  const MsCall *fact = ms_facts_call(pass->facts, call->id);
-  if (fact == NULL || callee->kind != MS_E_MEMBER || callee->u.member.left->kind != MS_E_NAME) {
-    return;
-  }
-  const MsRef *receiver = ms_facts_ref(pass->facts, callee->u.member.left->id);
-  if (receiver == NULL || receiver->kind != MS_REF_LOCAL) {
-    return;
-  }
-  for (uint32_t index = 0; index < call->u.call.args.len; index++) {
-    const MsExpr *value = call->u.call.args.ptr[index].value;
-    const MsCallArg *arg = ms_own_call_arg_for(fact, value, NULL);
-    if (arg != NULL && (arg->flags & MS_PARAM_MOVE) != 0 &&
-        ms_own_look_record(pass->program, ms_facts_type(pass->facts, value->id))) {
-      add_view(pass, receiver->local, value);
-    }
+    if (ms_own_is_local(pass->facts, stmt->u.bind.pattern->id, &local)) add_view(pass, local, stmt->u.bind.value);
   }
 }
 
 static void view_expr(void *ctx, const MsExpr *expr) {
   Pass *pass = ctx;
-  if (expr->kind == MS_E_CALL) {
-    view_kept_looks(pass, expr);
+  const MsExpr *recv = ms_own_call_receiver(expr);
+  const MsCall *fact = recv != NULL ? ms_facts_call(pass->facts, expr->id) : NULL;
+  uint32_t local = 0;
+  if (fact != NULL && ms_own_is_name(recv) && ms_own_is_local(pass->facts, recv->id, &local)) {
+    for (uint32_t i = 0; i < expr->u.call.args.len; i++) {
+      const MsExpr *value = expr->u.call.args.ptr[i].value;
+      const MsCallArg *arg = ms_own_call_arg_for(fact, value, NULL);
+      if (arg != NULL && (arg->flags & MS_PARAM_MOVE) != 0 &&
+          ms_own_look_record(pass->program, ms_facts_type(pass->facts, value->id))) {
+        add_view(pass, local, value);
+      }
+    }
   }
   for (uint32_t arm = 0; expr->kind == MS_E_MATCH && arm < expr->u.match.arms.len; arm++) {
     const MsArm *one = expr->u.match.arms.ptr[arm];
@@ -172,201 +100,144 @@ static void view_expr(void *ctx, const MsExpr *expr) {
   }
 }
 
-/* Whether `name` is bound outside the closure being judged. */
 static bool captured(const Pass *pass, const MsExpr *name) {
   uint32_t binding = 0;
-  return pass->lambda != NULL && name->kind == MS_E_NAME && ms_bind_of(pass->facts, name->id, &binding) &&
+  return pass->lambda != NULL && ms_own_is_name(name) && ms_bind_of(pass->facts, name->id, &binding) &&
          ms_bind_id_list_contains(&pass->captures, binding) &&
-         !ms_own_look_record(pass->program, ms_facts_type(pass->facts, name->id)); /* a captured look has its own report */
+         !ms_own_look_record(pass->program, ms_facts_type(pass->facts, name->id));
 }
 
 static Reach classify_place(Pass *pass, const MsExpr *expr) {
   const MsExpr *root = expr;
   for (;;) {
     const MsExpr *container = NULL;
-    if (root->kind == MS_E_MEMBER) {
-      root = root->u.member.left;
-    } else if (is_element(pass, root, &container)) {
-      root = container; /* an element of a list is a part of it */
-    } else {
-      break;
-    }
+    if (root->kind == MS_E_MEMBER) root = root->u.member.left;
+    else if (is_element(pass, root, &container)) root = container;
+    else break;
   }
-  if (root->kind != MS_E_NAME) {
-    return OWNED;
-  }
+  if (!ms_own_is_name(root)) return OWNED;
   const MsRef *ref = ms_facts_ref(pass->facts, root->id);
-  if (ref != NULL && ref->kind != MS_REF_PARAM && ref->kind != MS_REF_LOCAL) {
-    return NEUTRAL; /* a constant or a case such as `none` owns nothing */
-  }
-  if (root != expr && captured(pass, root)) {
-    return (Reach){.mask = CAPTURED, .owned = false};
-  }
+  if (ref != NULL && ref->kind != MS_REF_PARAM && ref->kind != MS_REF_LOCAL) return NEUTRAL;
+  if (root != expr && captured(pass, root)) return (Reach){.mask = CAPTURED, .owned = false};
   if (ref != NULL && ref->kind == MS_REF_LOCAL) {
     Reach joined = NEUTRAL;
     bool viewed = false;
-    for (size_t index = 0; index < pass->views.len; index++) {
-      if (pass->views.ptr[index].local == ref->local && pass->depth < 8) {
+    for (size_t i = 0; i < pass->views.len; i++) {
+      if (pass->views.ptr[i].local == ref->local && pass->depth < 8) {
         pass->depth++;
-        joined = join(joined, classify(pass, pass->views.ptr[index].source));
+        joined = join(joined, classify(pass, pass->views.ptr[i].source));
         pass->depth--;
         viewed = true;
       }
     }
     return viewed ? joined : OWNED;
   }
-  const int position = position_of(pass, root);
-  return position < 0 ? OWNED : (Reach){.mask = UINT64_C(1) << position, .owned = false};
+  const int pos = position_of(pass, root);
+  return pos < 0 ? OWNED : (Reach){.mask = UINT64_C(1) << pos, .owned = false};
 }
 
 static Reach classify_call(Pass *pass, const MsExpr *call) {
   const MsCall *fact = ms_facts_call(pass->facts, call->id);
-  if (fact == NULL) {
-    return OWNED;
-  }
+  if (fact == NULL) return OWNED;
   const MsRefKind kind = fact->callee.kind;
   if (kind == MS_REF_CASE) {
     const MsTyTable *types = &pass->program->types;
     const MsTy made = ms_facts_type(pass->facts, call->id);
     if (made == MS_TY_NONE || (!ms_ty_is(types, made, MS_BUILTIN_Nullable) && !ms_ty_is(types, made, MS_BUILTIN_Result))) {
-      return OWNED; /* a case of a user enum stores its payload: new storage */
+      return OWNED;
     }
   }
-  const MsTyTable *types = &pass->program->types;
-  const bool fn_value = kind != MS_REF_CASE && kind != MS_REF_FUNCTION && kind != MS_REF_METHOD && kind != MS_REF_NATIVE &&
-                        kind != MS_REF_TYPE && kind != MS_REF_OPERATION && fact->callee_ty != MS_TY_NONE &&
-                        ms_ty_kind(types, fact->callee_ty) == MS_TY_FUNCTION && ms_ty_result_ref(types, fact->callee_ty);
-  if (kind != MS_REF_CASE && kind != MS_REF_FUNCTION && kind != MS_REF_METHOD && kind != MS_REF_NATIVE && kind != MS_REF_TYPE &&
-      kind != MS_REF_OPERATION && !fn_value) {
-    return OWNED;
-  }
+  const bool fn_value = kind != MS_REF_CASE && !ms_own_is_value_ref(kind) &&
+                        ms_own_fn_returns_ref(&pass->program->types, fact->callee_ty);
+  if (kind != MS_REF_CASE && !ms_own_is_value_ref(kind) && !fn_value) return OWNED;
   const MsExpr *callee = call->u.call.callee;
   const bool receiver = callee->kind == MS_E_MEMBER && kind != MS_REF_FUNCTION && kind != MS_REF_CASE && !fn_value;
   Reach out = NEUTRAL;
   uint32_t position = 0;
   if (receiver) {
-    if (kind == MS_REF_CASE || ms_own_call_borrows(pass->program, fact, 0)) {
-      out = join(out, classify(pass, callee->u.member.left));
-    }
+    if (kind == MS_REF_CASE || ms_own_call_borrows(pass->program, fact, 0)) out = join(out, classify(pass, callee->u.member.left));
     position = 1;
   }
-  for (uint32_t index = 0; index < call->u.call.args.len; index++, position++) {
-    if (kind == MS_REF_CASE || ms_own_call_borrows(pass->program, fact, position)) {
-      out = join(out, classify(pass, call->u.call.args.ptr[index].value));
-    }
+  for (uint32_t i = 0; i < call->u.call.args.len; i++, position++) {
+    if (kind == MS_REF_CASE || ms_own_call_borrows(pass->program, fact, position)) out = join(out, classify(pass, call->u.call.args.ptr[i].value));
   }
-  /* A result that keeps nothing of its arguments is a new value, such as the copy `Set.values()` builds: a part of it
-   * dies with the statement, so it is no part of an argument. */
   return out.mask == 0 && !out.owned ? OWNED : out;
 }
 
 static Reach classify(Pass *pass, const MsExpr *expr) {
-  if (!ms_class_owns_memory(pass->facts, pass->classes, expr)) {
-    return NEUTRAL;
-  }
-  if (expr->kind == MS_E_NAME || expr->kind == MS_E_MEMBER) {
-    return classify_place(pass, expr);
-  }
-  if (expr->kind == MS_E_UNARY && expr->op == MS_U_TRY) {
-    return classify(pass, expr->u.bin.left);
-  }
+  if (!ms_class_owns_memory(pass->facts, pass->classes, expr)) return NEUTRAL;
+  if (expr->kind == MS_E_NAME || expr->kind == MS_E_MEMBER) return classify_place(pass, expr);
+  if (ms_own_is_try(expr)) return classify(pass, expr->u.bin.left);
   if (expr->kind == MS_E_BINARY && expr->op == MS_B_OR &&
       ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, expr->u.bin.left->id), MS_BUILTIN_Nullable)) {
-    /* `x or d` hands out the payload of `x`, which stays where `x` keeps it, or `d` where `d` is a place that stays too */
     const MsExpr *fallback = expr->u.bin.right;
-    const bool place = fallback->kind == MS_E_NAME || fallback->kind == MS_E_MEMBER;
     const Reach payload = classify(pass, expr->u.bin.left);
-    return place && expr->u.bin.left->kind == MS_E_CALL && payload.mask != 0 ? join(payload, classify(pass, fallback)) : payload;
+    return (fallback->kind == MS_E_NAME || fallback->kind == MS_E_MEMBER) && expr->u.bin.left->kind == MS_E_CALL &&
+                   payload.mask != 0
+               ? join(payload, classify(pass, fallback))
+               : payload;
   }
   const MsExpr *container = NULL;
   if (is_element(pass, expr, &container)) {
-    /* an element of a list is a part of it */
     return captured(pass, container) ? (Reach){.mask = CAPTURED, .owned = false} : classify(pass, container);
   }
   return expr->kind == MS_E_CALL ? classify_call(pass, expr) : OWNED;
 }
 
-/* What a callable's returns carry: the joined reach, and the first pair of returns that hand out the same case of the
- * result as a part of an argument and as a new value. A `Result` or a nullable keeps its cases apart, so
- * `ok(part)` beside `error(new)` is not a mix. */
-typedef struct Reached {
-  Reach all;
-  const MsExpr *borrowed;
-  const MsExpr *fresh;
-  bool known;
-  bool mixed; /* one returned value joins a part of an argument with a value the body owns */
-} Reached;
-
+typedef struct Reached { Reach all; const MsExpr *borrowed, *fresh; bool known, mixed; } Reached;
 enum { CASE_OK = 1, CASE_ERROR = 2, CASE_ALL = 3 };
 
 static uint32_t case_of(const Pass *pass, const MsExpr *value) {
   const MsExpr *callee = value->kind == MS_E_CALL ? value->u.call.callee : NULL;
-  if (callee == NULL || callee->kind != MS_E_NAME) {
-    return CASE_ALL;
-  }
+  if (!ms_own_is_name(callee)) return CASE_ALL;
   const MsSpan name = ms_names_span(pass->program->names, callee->u.sym);
   return ms_span_is_text(name, "ok") ? CASE_OK : ms_span_is_text(name, "error") ? CASE_ERROR : CASE_ALL;
 }
 
-/* The bit of every `move` parameter: what it holds is the callable's own, not a borrow. */
 static uint64_t moved_positions(const Pass *pass, MsParams params) {
   uint64_t mask = 0;
-  for (uint32_t index = 0; index < params.len; index++) {
-    const uint32_t position = index + (pass->method ? 1u : 0u);
-    if (params.ptr[index]->moving && position < 63) {
-      mask |= UINT64_C(1) << position;
-    }
+  for (uint32_t i = 0; i < params.len; i++) {
+    const uint32_t pos = i + (pass->method ? 1u : 0u);
+    if (params.ptr[i]->moving && pos < 63) mask |= UINT64_C(1) << pos;
   }
   return mask;
 }
 
-/* The bit of every parameter of function type: a function is not an owned value, so what a result makes of it is not
- * a part of an argument and no signature marks it. */
 static uint64_t function_positions(const Pass *pass, MsParams params) {
   uint64_t mask = 0;
-  for (uint32_t index = 0; index < params.len; index++) {
-    const uint32_t position = index + (pass->method ? 1u : 0u);
-    const MsTy ty = ms_facts_type(pass->facts, params.ptr[index]->id);
-    if (position < 63 && ty != MS_TY_NONE && ms_ty_kind(&pass->program->types, ty) == MS_TY_FUNCTION) {
-      mask |= UINT64_C(1) << position;
-    }
+  for (uint32_t i = 0; i < params.len; i++) {
+    const uint32_t pos = i + (pass->method ? 1u : 0u);
+    const MsTy ty = ms_facts_type(pass->facts, params.ptr[i]->id);
+    if (pos < 63 && ty != MS_TY_NONE && ms_ty_kind(&pass->program->types, ty) == MS_TY_FUNCTION) mask |= UINT64_C(1) << pos;
   }
   return mask;
 }
 
-static ExprPtrList collect_returns(Pass *pass, MsParams params, MsStmts body) {
+static MsExprPtrList collect_returns(Pass *pass, MsParams params, MsStmts body) {
   pass->views.len = 0;
   pass->depth = 0;
   ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = view_stmt, .expr = view_expr}, params, body);
   Returns returns = {0};
-  const MsVisitor visitor = {.ctx = &returns, .stmt = collect_return, .expr = enter_lambda, .leave_expr = leave_lambda};
-  ms_walk_block(&visitor, body);
+  ms_walk_block(&(MsVisitor){.ctx = &returns, .stmt = collect_return, .expr = enter_lambda, .leave_expr = leave_lambda}, body);
   return returns.values;
 }
 
 static Reached reached_by(Pass *pass, MsParams params, MsStmts body, MsTy result) {
-  ExprPtrList values = collect_returns(pass, params, body);
+  MsExprPtrList values = collect_returns(pass, params, body);
   Reached out = {.all = NEUTRAL, .known = values.len != 0};
   ReachList reaches = {0};
-  for (size_t index = 0; out.known && index < values.len; index++) {
-    const Reach r = classify(pass, values.ptr[index]);
+  for (size_t i = 0; out.known && i < values.len; i++) {
+    const Reach r = classify(pass, values.ptr[i]);
     reach_list_push(&reaches, r);
     out.all = join(out.all, r);
     out.mixed = out.mixed || (r.owned && r.mask != 0);
   }
   const uint64_t owned_params = moved_positions(pass, params);
-  /* An interface result is a view every path builds; a value converted on the way out (a type as its interface, a value as
-   * its nullable) is a new value, not a reference. */
   const bool view_result = result != MS_TY_NONE && ms_ty_kind(&pass->program->types, result) == MS_TY_CONTRACT;
   for (size_t fresh = 0; out.known && !view_result && fresh < values.len && out.fresh == NULL; fresh++) {
-    if (!reaches.ptr[fresh].owned || reaches.ptr[fresh].mask != 0) {
-      continue;
-    }
+    if (!reaches.ptr[fresh].owned || reaches.ptr[fresh].mask != 0) continue;
     for (size_t borrowed = 0; borrowed < values.len; borrowed++) {
-      const MsTy shown = ms_facts_type(pass->facts, values.ptr[borrowed]->id);
-      if (result != MS_TY_NONE && shown != result) {
-        continue;
-      }
+      if (result != MS_TY_NONE && ms_facts_type(pass->facts, values.ptr[borrowed]->id) != result) continue;
       if ((reaches.ptr[borrowed].mask & ~owned_params) != 0 &&
           (case_of(pass, values.ptr[fresh]) & case_of(pass, values.ptr[borrowed])) != 0) {
         out.fresh = values.ptr[fresh];
@@ -376,107 +247,65 @@ static Reached reached_by(Pass *pass, MsParams params, MsStmts body, MsTy result
     }
   }
   reach_list_free(&reaches);
-  expr_ptr_list_free(&values);
+  ms_expr_ptr_list_free(&values);
   return out;
-}
-
-static bool named_as(const Pass *pass, const MsTypeRef *t, const char *text) {
-  return t->kind == MS_TYPE_NAMED && ms_span_is_text(ms_names_span(pass->program->names, t->name), text);
 }
 
 static MsTy written_type(const Pass *pass, const MsTypeRef *ref) {
   return ref != NULL && ref->id < pass->facts->node_count ? pass->written[ref->id] : MS_TY_NONE;
 }
 
-/* Whether the result itself is a reference: `&T`, or the payload of `&T?` and `&T!`. */
 static bool ref_result(const Pass *pass, const MsTypeRef *t) {
-  if (t == NULL) {
-    return false;
-  }
-  if (t->is_ref || (pass->written != NULL && ms_own_look_record(pass->program, written_type(pass, t)))) {
-    return true; /* a record with a `&` field looks at what built it */
-  }
-  return t->args.len >= 1 && (named_as(pass, t, "Nullable") || named_as(pass, t, "Result")) && ref_result(pass, t->args.ptr[0]);
+  if (t == NULL) return false;
+  if (t->is_ref || (pass->written != NULL && ms_own_look_record(pass->program, written_type(pass, t)))) return true;
+  return t->args.len >= 1 && (ms_own_type_named(pass->program, t, "Nullable") || ms_own_type_named(pass->program, t, "Result")) &&
+         ref_result(pass, t->args.ptr[0]);
 }
 
-/* Whether a type parameter of the receiver also builds the result: a receiver handed over (`move`) carries what it
- * borrows into the result, as `Nullable[&List]`'s payload stays a part of the list. */
 static bool receiver_flows(const MsFunc *func, const MsMethod *method) {
-  for (uint32_t index = 0; index < method->receiver_args.len; index++) {
-    if (ms_own_writes_name(func->result, method->receiver_args.ptr[index]->name)) {
-      return true;
-    }
+  for (uint32_t i = 0; i < method->receiver_args.len; i++) {
+    if (ms_own_writes_name(func->result, method->receiver_args.ptr[i]->name)) return true;
   }
   return false;
 }
 
-/* The mask a signature states: the positions it holds, the positions handed over whose type the result is built from,
- * and the borrowed-result bit when the result is a reference. */
 static uint64_t declared_mask(const Pass *pass, const MsFunc *func, const MsMethod *method) {
   const bool receiver_holds = method != NULL && (method->holding || (pass->look_receiver && ref_result(pass, func->result)));
   uint64_t mask = receiver_holds && pass->method ? UINT64_C(1) : 0;
-  uint64_t flows = 0;
-  if (method != NULL && method->consuming && receiver_flows(func, method)) {
-    flows |= UINT64_C(1);
+  uint64_t flows = (method != NULL && method->consuming && receiver_flows(func, method)) ? UINT64_C(1) : 0;
+  for (uint32_t i = 0; i < func->params.len; i++) {
+    const uint32_t pos = i + (pass->method ? 1u : 0u);
+    if (pos < 63 && func->params.ptr[i]->holding) mask |= UINT64_C(1) << pos;
   }
-  for (uint32_t index = 0; index < func->params.len; index++) {
-    const uint32_t position = index + (pass->method ? 1u : 0u);
-    const MsParam *param = func->params.ptr[index];
-    if (position < 63 && param->holding) {
-      mask |= UINT64_C(1) << position;
-    }
-  }
-  /* What flows through a type parameter is a reference exactly when the value handed over is one; a result that is the
-   * bare parameter hands that value back, a wrapper around it holds a new owner. */
   const MsTypeRef *result = func->result;
   const bool bare = result != NULL && result->kind == MS_TYPE_NAMED && result->args.len == 0 && !result->is_ref;
   return mask | flows | ((flows != 0 && bare) || ref_result(pass, result) ? MS_RESULT_BORROWED : 0);
 }
 
-/* A signature's `hold` and `&` against its body: the body may return a part of a held argument only, and a `&` result
- * must be a part of one. */
-
-/* Whether a type is or wraps an interface: converting a part to one builds a new box, which is an owned value. */
 static bool holds_interface(const MsTyTable *types, MsTy ty) {
-  if (ms_ty_kind(types, ty) == MS_TY_CONTRACT) {
-    return true;
-  }
-  for (size_t index = 0; index < ms_ty_arg_count(types, ty); index++) {
-    if (holds_interface(types, ms_ty_args(types, ty)[index])) {
-      return true;
-    }
-  }
+  if (ms_ty_kind(types, ty) == MS_TY_CONTRACT) return true;
+  for (size_t i = 0; i < ms_ty_arg_count(types, ty); i++) if (holds_interface(types, ms_ty_args(types, ty)[i])) return true;
   return false;
 }
 
 static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc *func, const MsMethod *method) {
   const MsParams params = func->params;
-  const MsStmts body = func->body;
-  const uint64_t declared = declared_mask(pass, func, method);
-  const uint64_t holds = declared & ~MS_RESULT_BORROWED;
+  const uint64_t declared = declared_mask(pass, func, method), holds = declared & ~MS_RESULT_BORROWED;
   if ((declared & MS_RESULT_BORROWED) != 0 && holds == 0) {
-    ms_own_reportf(pass->program, module, pos,
-                   "a `&` result points into an argument; mark that argument `hold`, or return an owned value");
+    ms_own_reportf(pass->program, module, pos, "a `&` result points into an argument; mark that argument `hold`, or return an owned value");
     return;
   }
-  const Reached reached = reached_by(pass, params, body, MS_TY_NONE);
-  if (!reached.known) {
-    return;
-  }
-  const uint64_t moved = moved_positions(pass, params) | (method != NULL && method->consuming ? UINT64_C(1) : 0); /* a `move` receiver is the body's */
+  const Reached reached = reached_by(pass, params, func->body, MS_TY_NONE);
+  if (!reached.known) return;
+  const uint64_t moved = moved_positions(pass, params) | (method != NULL && method->consuming ? UINT64_C(1) : 0);
   const uint64_t used = reached.all.mask & ~moved & ~function_positions(pass, params) & ~MS_RESULT_BORROWED;
   for (uint32_t position = 0; position < 63; position++) {
-    const uint64_t bit = UINT64_C(1) << position;
-    if ((used & bit) == 0 || (holds & bit) != 0) {
-      continue;
-    }
+    if (!ms_own_bit(used, position) || ms_own_bit(holds, position)) continue;
     const bool is_self = pass->method && position == 0;
     MsSpan param_name = ms_span_of_text("self");
     if (!is_self) {
       const uint32_t index = position - (pass->method ? 1u : 0u);
-      if (index >= params.len) {
-        return;
-      }
+      if (index >= params.len) return;
       param_name = ms_names_span(pass->program->names, params.ptr[index]->name);
     }
     ms_own_reportf(pass->program, module, pos,
@@ -491,9 +320,7 @@ static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc
                    "result type to return the part as a borrow, or build a new value");
     return;
   }
-  if ((declared & MS_RESULT_BORROWED) != 0 && used == 0 && !reached.all.owned) {
-    return;
-  }
+  if ((declared & MS_RESULT_BORROWED) != 0 && used == 0 && !reached.all.owned) return;
   if ((declared & MS_RESULT_BORROWED) != 0 && reached.mixed && (used & holds) != 0) {
     ms_own_reportf(pass->program, module, pos,
                    "a `&` result must be a part of a `hold` argument, but this body also puts a value it owns "
@@ -507,56 +334,40 @@ static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc
   }
 }
 
-/* A callable that returns a part of its arguments on one path and a new value on another cannot say who owns its result. */
-
-/* Whether it reported a mixed return, which already says what to fix. */
 static bool report_mixed(Pass *pass, uint32_t module, MsNode node, MsParams params, MsStmts body, const MsTypeRef *result_ref) {
-  const MsTy result = written_type(pass, result_ref);
-  const Reached reached = reached_by(pass, params, body, result);
-  if (!reached.known || reached.borrowed == NULL || reached.fresh == NULL) {
-    return false;
-  }
+  const Reached reached = reached_by(pass, params, body, written_type(pass, result_ref));
+  if (!reached.known || reached.borrowed == NULL || reached.fresh == NULL) return false;
   ms_own_reportf(pass->program, module, reached.fresh->pos,
                  "this function returns a reference into its arguments at %u:%u but a new value here; return "
                  "a new value on every path, or a borrow on every path (`&` result)",
                  reached.borrowed->pos.line, reached.borrowed->pos.column);
-  if (node < pass->facts->node_count) {
-    pass->facts->result_borrows[node] = 0; /* callers see an owner, so one mistake is reported once */
-  }
+  if (node < pass->facts->node_count) pass->facts->result_borrows[node] = 0;
   return true;
 }
 
-/* A closure returns a new value unless its function type writes `&`; when it writes `&`, it may return a part of a
- * `hold` parameter (and always of a `move` parameter). Captures are never held by a call's result. */
 static void report_lambda(void *ctx, const MsExpr *expr) {
   Pass *pass = ctx;
   const MsTyTable *types = &pass->program->types;
   const MsTy ty = expr->kind == MS_E_LAMBDA ? ms_facts_type(pass->facts, expr->id) : MS_TY_NONE;
-  if (ty == MS_TY_NONE || ms_ty_kind(types, ty) != MS_TY_FUNCTION) {
-    return;
-  }
+  if (ty == MS_TY_NONE || ms_ty_kind(types, ty) != MS_TY_FUNCTION) return;
   const bool returns_ref = ms_ty_result_ref(types, ty);
   const MsParams params = expr->u.lambda.params;
   const MsExpr *outer = pass->lambda;
   const MsBindIdList outer_captures = pass->captures;
   pass->lambda = expr;
   pass->captures = ms_bind_captures(pass->facts, expr);
-  ExprPtrList values = collect_returns(pass, params, expr->u.lambda.body);
+  MsExprPtrList values = collect_returns(pass, params, expr->u.lambda.body);
   uint64_t used = 0;
-  for (size_t index = 0; index < values.len; index++) {
-    const MsExpr *value = values.ptr[index];
-    /* a call's borrowed result (`line.trim()`) has its own report, which names the view */
-    used |= value->kind == MS_E_CALL ? 0 : classify(pass, value).mask;
-  }
-  expr_ptr_list_free(&values);
+  for (size_t i = 0; i < values.len; i++) used |= values.ptr[i]->kind == MS_E_CALL ? 0 : classify(pass, values.ptr[i]).mask;
+  ms_expr_ptr_list_free(&values);
   ms_bind_id_list_free(&pass->captures);
   pass->lambda = outer;
   pass->captures = outer_captures;
   uint64_t handed = function_positions(pass, params);
-  for (uint32_t index = 0; index < params.len && index < ms_ty_param_count(types, ty) && index < 63; index++) {
-    const uint8_t flags = ms_ty_params(types, ty)[index].flags;
-    handed |= (flags & MS_PARAM_MOVE) != 0 ? UINT64_C(1) << index : 0;
-    handed |= returns_ref && (flags & MS_PARAM_HOLD) != 0 ? UINT64_C(1) << index : 0;
+  for (uint32_t i = 0; i < params.len && i < ms_ty_param_count(types, ty) && i < 63; i++) {
+    const uint8_t flags = ms_ty_params(types, ty)[i].flags;
+    handed |= (flags & MS_PARAM_MOVE) != 0 ? UINT64_C(1) << i : 0;
+    handed |= returns_ref && (flags & MS_PARAM_HOLD) != 0 ? UINT64_C(1) << i : 0;
   }
   used &= ~handed & ~MS_RESULT_BORROWED;
   if ((used & CAPTURED) != 0) {
@@ -564,40 +375,14 @@ static void report_lambda(void *ctx, const MsExpr *expr) {
                    "the closure's result is a part of a value it captures, but a closure returns a new value; build one from the part, or use the part in place without returning it");
     return;
   }
-  for (uint32_t index = 0; index < params.len && index < 63; index++) {
-    if ((used & (UINT64_C(1) << index)) == 0) {
-      continue;
-    }
+  for (uint32_t i = 0; i < params.len && i < 63; i++) {
+    if (!ms_own_bit(used, i)) continue;
     ms_own_reportf(pass->program, pass->self_module, expr->pos,
-                   returns_ref
-                       ? "the closure's result is a part of `%N`, which is not marked `hold`; mark the parameter `hold` so the result borrows it"
-                       : "the closure's result is a part of `%N`, but a closure returns a new value; build one from the part, or use the part in place",
-                   params.ptr[index]->name);
+                   returns_ref ? "the closure's result is a part of `%N`, which is not marked `hold`; mark the parameter `hold` so the result borrows it"
+                               : "the closure's result is a part of `%N`, but a closure returns a new value; build one from the part, or use the part in place",
+                   params.ptr[i]->name);
     return;
   }
-}
-
-static MsTy **all_written_types(const MsCheckProgram *program) {
-  MsTy **written = ms_alloc_zeroed((program->modules.len + 1) * sizeof *written);
-  for (uint32_t module = 0; module < program->modules.len; module++) {
-    const uint32_t count = program->modules.ptr[module].facts.node_count;
-    written[module] = ms_alloc_zeroed(((size_t)count + 1) * sizeof *written[module]);
-  }
-  for (size_t index = 0; index < program->type_refs.len; index++) {
-    const MsTypeRefRecord *record = &program->type_refs.ptr[index];
-    if (record->module < program->modules.len &&
-        record->node < program->modules.ptr[record->module].facts.node_count) {
-      written[record->module][record->node] = record->ty;
-    }
-  }
-  return written;
-}
-
-static void free_all_written_types(const MsCheckProgram *program, MsTy **written) {
-  for (uint32_t module = 0; module < program->modules.len; module++) {
-    ms_free(written[module]);
-  }
-  ms_free(written);
 }
 
 static void mixed_callable(void *ctx, const MsOwnCallable *c) {
@@ -606,16 +391,9 @@ static void mixed_callable(void *ctx, const MsOwnCallable *c) {
   pass->call_views = true;
   pass->look_receiver = c->method != NULL && pass->written != NULL &&
                         ms_own_look_record(pass->program, written_type(pass, c->decl->u.impl.receiver));
-  pass->self_node = c->node;
   const MsPos pos = c->method != NULL ? c->method->pos : c->decl->pos;
   if (!report_mixed(pass, pass->self_module, c->node, c->params, c->body, c->func->result)) {
     report_declared(pass, pass->self_module, pos, c->func, c->method);
-  }
-}
-
-static void store(MsFacts *facts, MsNode node, uint64_t mask) {
-  if (node < facts->node_count) {
-    facts->result_borrows[node] = mask;
   }
 }
 
@@ -625,37 +403,453 @@ static void result_borrow_callable(void *ctx, const MsOwnCallable *c) {
   pass->call_views = true;
   pass->look_receiver = c->method != NULL && pass->written != NULL &&
                         ms_own_look_record(pass->program, written_type(pass, c->decl->u.impl.receiver));
-  pass->self_node = c->node;
-  store(&pass->program->modules.ptr[pass->self_module].facts, c->node, declared_mask(pass, c->func, c->method));
+  if (c->node < pass->facts->node_count) pass->facts->result_borrows[c->node] = declared_mask(pass, c->func, c->method);
 }
 
 void ms_own_result_borrows(MsCheckProgram *program, MsClassifier *classes, bool check_mixed) {
-  MsTy **written = all_written_types(program);
-  const MsName self_name = ms_names_intern(program->names, ms_span_of_text("self"));
-  for (uint32_t module = 0; module < program->modules.len; module++) {
-    if (program->modules.ptr[module].own_cached || program->modules.ptr[module].facts.result_borrows == NULL) {
-      continue;
-    }
-    Pass pass = {.program = program, .facts = &program->modules.ptr[module].facts,
-                 .self_module = module, .self_name = self_name, .written = written[module]};
-    ms_own_module_callables(program->modules.ptr[module].tree, MS_OWN_CALL_DEFERRED, result_borrow_callable, &pass);
+  MsTy **written = ms_alloc_zeroed((program->modules.len + 1) * sizeof *written);
+  for (uint32_t m = 0; m < program->modules.len; m++) {
+    written[m] = ms_alloc_zeroed(((size_t)program->modules.ptr[m].facts.node_count + 1) * sizeof *written[m]);
   }
-  for (uint32_t module = 0; check_mixed && module < program->user_modules && module < program->modules.len; module++) {
-    if (!ms_check_is_user_module(program, module) || program->modules.ptr[module].own_cached ||
-        program->modules.ptr[module].facts.result_borrows == NULL) {
+  for (size_t i = 0; i < program->type_refs.len; i++) {
+    const MsTypeRefRecord *r = &program->type_refs.ptr[i];
+    if (r->module < program->modules.len && r->node < program->modules.ptr[r->module].facts.node_count) {
+      written[r->module][r->node] = r->ty;
+    }
+  }
+  const MsName self_name = ms_names_intern(program->names, ms_span_of_text("self"));
+  for (uint32_t m = 0; m < program->modules.len; m++) {
+    if (program->modules.ptr[m].own_cached || program->modules.ptr[m].facts.result_borrows == NULL) continue;
+    Pass pass = {.program = program, .facts = &program->modules.ptr[m].facts,
+                 .self_module = m, .self_name = self_name, .written = written[m]};
+    ms_own_module_callables(program->modules.ptr[m].tree, MS_OWN_CALL_DEFERRED, result_borrow_callable, &pass);
+  }
+  for (uint32_t m = 0; check_mixed && m < program->user_modules && m < program->modules.len; m++) {
+    if (!ms_check_is_user_module(program, m) || program->modules.ptr[m].own_cached ||
+        program->modules.ptr[m].facts.result_borrows == NULL) {
       continue;
     }
-    const MsModule *tree = program->modules.ptr[module].tree;
-    Pass pass = {.program = program, .classes = classes, .facts = &program->modules.ptr[module].facts,
-                 .self_module = module, .self_name = self_name, .written = written[module]};
-    for (uint32_t index = 0; index < tree->ndecls; index++) {
-      const MsDecl *decl = tree->decls[index];
+    const MsModule *tree = program->modules.ptr[m].tree;
+    Pass pass = {.program = program, .classes = classes, .facts = &program->modules.ptr[m].facts,
+                 .self_module = m, .self_name = self_name, .written = written[m]};
+    for (uint32_t i = 0; i < tree->ndecls; i++) {
       pass.method = false;
       pass.call_views = true;
-      ms_walk_decl(&(MsVisitor){.ctx = &pass, .expr = report_lambda}, decl);
-      (void)ms_own_decl_callables(decl, MS_OWN_CALL_DEFERRED, mixed_callable, &pass);
+      ms_walk_decl(&(MsVisitor){.ctx = &pass, .expr = report_lambda}, tree->decls[i]);
+      (void)ms_own_decl_callables(tree->decls[i], MS_OWN_CALL_DEFERRED, mixed_callable, &pass);
     }
     view_list_free(&pass.views);
   }
-  free_all_written_types(program, written);
+  for (uint32_t m = 0; m < program->modules.len; m++) ms_free(written[m]);
+  ms_free(written);
+}
+
+/* ---- escaping closures & parameter transfer modes ---- */
+
+typedef struct EscCallable { MsParams params; MsStmts body; MsNode id; uint32_t first; bool returns_promise; } EscCallable;
+typedef struct EscTie { MsNode lambda, call; } EscTie;
+typedef struct EscAlias { uint32_t binding; MsNode rhs; uint32_t target; } EscAlias;
+typedef struct EscBound { const MsExpr *lambda; MsNode binding; } EscBound;
+MS_LIST_DEFINE(EscCallableList, esc_callable_list, EscCallable)
+MS_LIST_DEFINE(EscTieList, esc_tie_list, EscTie)
+MS_LIST_DEFINE(EscAliasList, esc_alias_list, EscAlias)
+MS_LIST_DEFINE(EscBoundList, esc_bound_list, EscBound)
+
+enum {
+  EF_OK = 1u << 0, EF_BAD = 1u << 1, EF_KEPT = 1u << 2, EF_HELD = 1u << 3,
+  EF_MOVED = 1u << 4, EF_HOLDN = 1u << 5, EF_KEPT_RES = 1u << 6,
+};
+
+typedef struct EscMod { EscCallableList callables; EscTieList stored, ties; uint8_t *flags; } EscMod;
+typedef struct EscLoop { MsBindIdList declared; MsExprPtrList lambdas; } EscLoop;
+/* A statement or expression the settling rounds read, in walk order: they replay this list instead of walking. */
+typedef struct EscItem { const MsStmt *stmt; const MsExpr *expr; } EscItem;
+MS_LIST_DEFINE(EscItemList, esc_item_list, EscItem)
+MS_LIST_DEFINE(EscLoopList, esc_loop_list, EscLoop)
+
+typedef struct EscScan {
+  const MsFacts *facts;
+  EscLoopList loops;
+  EscBoundList bound, call_bound;
+  EscAliasList aliases;
+  MsExprPtrList lambdas;
+  EscItemList items; /* returns, bindings and assignments; calls and names */
+} EscScan;
+
+typedef struct Escapes { MsCheckProgram *program; EscMod *modules; uint32_t module; bool changed; } Escapes;
+
+static bool esc_bit(const uint64_t *arr, uint32_t count, MsNode node, uint32_t idx) {
+  return arr != NULL && node < count && idx < 64 && ms_own_bit(arr[node], idx);
+}
+static bool esc_kept(const Escapes *p, uint32_t m, MsNode n, uint32_t i) {
+  return esc_bit(p->program->modules.ptr[m].facts.escape_kept, p->program->modules.ptr[m].facts.node_count, n, i);
+}
+static bool esc_held(const Escapes *p, uint32_t m, MsNode n, uint32_t i) {
+  return esc_bit(p->program->modules.ptr[m].facts.escape_held, p->program->modules.ptr[m].facts.node_count, n, i);
+}
+
+static bool esc_result_is_promise(const MsCheckProgram *prog, const MsTypeRef *res) {
+  return res != NULL && res->kind == MS_TYPE_NAMED && ms_span_is_text(ms_names_span(prog->names, res->name), "Promise");
+}
+
+typedef struct EscCollect { Escapes *pass; EscCallableList *list; } EscCollect;
+static void esc_collect_cb(void *ctx, const MsOwnCallable *c) {
+  EscCollect *ec = ctx;
+  esc_callable_list_push(ec->list, (EscCallable){c->params, c->body, c->node, c->method != NULL ? 1u : 0u,
+                                                 c->func != NULL && esc_result_is_promise(ec->pass->program, c->func->result)});
+}
+
+static bool esc_keeps(const Escapes *p, const MsCall *call, const MsCallArg *arg, uint32_t idx) {
+  if ((arg->flags & MS_PARAM_MOVE) != 0) return true;
+  const MsRefKind k = call->callee.kind;
+  if (k == MS_REF_NATIVE || k == MS_REF_LOCAL || k == MS_REF_PARAM || k == MS_REF_NONE) return false;
+  if (k != MS_REF_FUNCTION && k != MS_REF_METHOD) return true;
+  const MsFunc *f = k == MS_REF_FUNCTION ? ms_own_find_func(p->program, &call->callee) : NULL;
+  return (f != NULL && f->external) || esc_kept(p, call->callee.decl.module, call->callee.decl.node, idx);
+}
+
+static bool esc_holds(const Escapes *p, const MsCall *call, uint32_t idx) {
+  return (call->callee.kind == MS_REF_FUNCTION || call->callee.kind == MS_REF_METHOD) &&
+         esc_held(p, call->callee.decl.module, call->callee.decl.node, idx);
+}
+
+static bool esc_joins(const Escapes *p, const MsCall *call, uint32_t idx) {
+  if (call->callee.kind != MS_REF_FUNCTION && call->callee.kind != MS_REF_METHOD) return false;
+  const MsFunc *f = call->callee.kind == MS_REF_FUNCTION ? ms_own_find_func(p->program, &call->callee) : NULL;
+  return (f == NULL || !f->external) && !esc_kept(p, call->callee.decl.module, call->callee.decl.node, idx) &&
+         !esc_held(p, call->callee.decl.module, call->callee.decl.node, idx);
+}
+
+static void esc_flag(Escapes *p, MsNode node, uint8_t bit) {
+  if (node < p->program->modules.ptr[p->module].facts.node_count) p->modules[p->module].flags[node] |= bit;
+}
+
+static void esc_mark_res_kept(Escapes *p, const MsExpr *e) {
+  if (e->kind == MS_E_CALL) esc_flag(p, e->id, EF_KEPT_RES);
+  for (uint32_t i = 0; e->kind == MS_E_LIST && i < e->u.list.len; i++) esc_mark_res_kept(p, e->u.list.ptr[i]);
+}
+
+static void esc_roles_stmt(void *ctx, const MsStmt *stmt) {
+  Escapes *p = ctx;
+  if (stmt->kind == MS_S_RETURN && stmt->u.expr != NULL) esc_mark_res_kept(p, stmt->u.expr);
+  else if (stmt->kind == MS_S_BIND && stmt->u.bind.value != NULL &&
+           (stmt->u.bind.is_mutable || stmt->u.bind.value->kind == MS_E_LIST)) {
+    esc_mark_res_kept(p, stmt->u.bind.value);
+  } else if (stmt->kind == MS_S_ASSIGN && stmt->u.assign.value != NULL) esc_mark_res_kept(p, stmt->u.assign.value);
+}
+
+static void esc_mark_elems_ok(Escapes *p, const MsExpr *list) {
+  for (uint32_t i = 0; i < list->u.list.len; i++) {
+    const MsExpr *el = list->u.list.ptr[i];
+    if (el->kind == MS_E_CALL || el->kind == MS_E_LAMBDA || el->kind == MS_E_NAME) esc_flag(p, el->id, EF_OK);
+  }
+}
+
+static bool esc_is_holder(const EscMod *m, const MsFacts *facts, const MsExpr *name) {
+  uint32_t b = 0;
+  if (!ms_bind_of(facts, name->id, &b)) return false;
+  for (size_t i = 0; i < m->stored.len; i++) if (m->stored.ptr[i].lambda == b) return true;
+  return false;
+}
+
+static void esc_visit_call(Escapes *p, const MsExpr *call) {
+  const MsExpr *callee = ms_own_unwrap_callable(call->u.call.callee);
+  if (callee->kind == MS_E_NAME || callee->kind == MS_E_LAMBDA || callee->kind == MS_E_MEMBER) esc_flag(p, callee->id, EF_OK);
+  const MsFacts *facts = &p->program->modules.ptr[p->module].facts;
+  EscMod *mod = &p->modules[p->module];
+  const MsCall *fact = ms_facts_call(facts, call->id);
+  for (uint32_t at = 0; at < call->u.call.args.len; at++) {
+    const MsExpr *val = call->u.call.args.ptr[at].value;
+    uint32_t idx = 0;
+    const MsCallArg *arg = fact == NULL ? NULL : ms_own_call_arg_for(fact, val, &idx);
+    if (arg != NULL && val->kind == MS_E_NAME && esc_is_holder(mod, facts, val) && esc_joins(p, fact, idx)) {
+      esc_flag(p, val->id, EF_OK);
+    } else if (arg != NULL && val->kind == MS_E_LIST && esc_joins(p, fact, idx)) {
+      esc_mark_elems_ok(p, val);
+    } else if (arg == NULL || esc_keeps(p, fact, arg, idx)) {
+      const MsRef *recv = callee->kind == MS_E_MEMBER && callee->u.member.left->kind == MS_E_NAME
+                              ? ms_facts_ref(facts, callee->u.member.left->id) : NULL;
+      uint32_t holder = 0;
+      if (val->kind == MS_E_CALL && fact != NULL && (fact->callee.kind == MS_REF_METHOD || fact->callee.kind == MS_REF_NATIVE) &&
+          recv != NULL && recv->kind == MS_REF_LOCAL && idx > 0 && ms_bind_of(facts, callee->u.member.left->id, &holder)) {
+        esc_tie_list_push(&mod->stored, (EscTie){holder, val->id});
+        esc_flag(p, callee->u.member.left->id, EF_OK);
+      } else esc_mark_res_kept(p, val);
+    } else {
+      const bool holding = esc_holds(p, fact, idx);
+      const MsExpr *unwrapped = ms_own_unwrap_callable(val);
+      if (val->kind == MS_E_LIST && !holding) esc_mark_elems_ok(p, val);
+      else if (holding && (unwrapped->kind == MS_E_LAMBDA || ms_own_is_method_value(facts, unwrapped))) {
+        esc_tie_list_push(&mod->ties, (EscTie){unwrapped->id, call->id});
+      } else if (holding && val->kind == MS_E_NAME && val->id < facts->node_count) {
+        mod->flags[val->id] |= EF_HOLDN;
+        esc_tie_list_push(&mod->ties, (EscTie){val->id, call->id});
+      } else if (val->kind == MS_E_NAME || unwrapped->kind == MS_E_LAMBDA || ms_own_is_method_value(facts, unwrapped)) {
+        esc_flag(p, unwrapped->id, EF_OK);
+      }
+    }
+  }
+}
+
+static void esc_uses_expr(void *ctx, const MsExpr *e) {
+  Escapes *p = ctx;
+  EscMod *mod = &p->modules[p->module];
+  const MsFacts *facts = &p->program->modules.ptr[p->module].facts;
+  uint32_t b = 0;
+  if (e->kind != MS_E_NAME || !ms_bind_of(facts, e->id, &b) || b >= facts->node_count || e->id >= facts->node_count) return;
+  const uint8_t f = mod->flags[e->id];
+  if (facts->uses[e->id] == MS_USE_MOVE) mod->flags[b] |= EF_MOVED;
+  if ((f & EF_HOLDN) != 0) mod->flags[b] |= EF_HELD;
+  else if ((f & EF_OK) == 0) mod->flags[b] |= (EF_BAD | EF_KEPT);
+}
+
+static void esc_loop_stmt(void *ctx, const MsStmt *stmt) {
+  EscLoop *l = ctx;
+  if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME) ms_bind_id_list_push(&l->declared, stmt->u.bind.pattern->id);
+  else if (stmt->kind == MS_S_FOR) ms_bind_id_list_push(&l->declared, stmt->id);
+  else if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL && stmt->u.branch.binding->kind == MS_P_NAME) {
+    ms_bind_id_list_push(&l->declared, stmt->u.branch.binding->id);
+  }
+}
+static void esc_loop_expr(void *ctx, const MsExpr *e) { if (e->kind == MS_E_LAMBDA) ms_expr_ptr_list_push(&((EscLoop *)ctx)->lambdas, e); }
+
+static void esc_scan_stmt(void *ctx, const MsStmt *stmt) {
+  EscScan *scan = ctx;
+  if (stmt->kind == MS_S_RETURN || stmt->kind == MS_S_BIND || stmt->kind == MS_S_ASSIGN) {
+    esc_item_list_push(&scan->items, (EscItem){.stmt = stmt});
+  }
+  if (stmt->kind == MS_S_WHILE || stmt->kind == MS_S_FOR) {
+    EscLoop loop = {0};
+    ms_walk_block(&(MsVisitor){.ctx = &loop, .stmt = esc_loop_stmt, .expr = esc_loop_expr},
+                  stmt->kind == MS_S_WHILE ? stmt->u.loop.body : stmt->u.each.body);
+    if (stmt->kind == MS_S_FOR) ms_bind_id_list_push(&loop.declared, stmt->id);
+    esc_loop_list_push(&scan->loops, loop);
+  }
+  const MsExpr *rhs = stmt->kind == MS_S_BIND ? ms_own_unwrap_callable(stmt->u.bind.value) : NULL;
+  if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME && rhs != NULL &&
+      (rhs->kind == MS_E_LAMBDA || ms_own_is_method_value(scan->facts, rhs))) {
+    esc_bound_list_push(&scan->bound, (EscBound){rhs, stmt->u.bind.pattern->id});
+  }
+  if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME &&
+      stmt->u.bind.value != NULL && stmt->u.bind.value->kind == MS_E_NAME &&
+      ms_facts_conversion(scan->facts, stmt->u.bind.value->id) == NULL) {
+    uint32_t b = 0, t = 0;
+    if (ms_bind_of(scan->facts, stmt->u.bind.pattern->id, &b) && ms_bind_of(scan->facts, stmt->u.bind.value->id, &t)) {
+      esc_alias_list_push(&scan->aliases, (EscAlias){b, stmt->u.bind.value->id, t});
+    }
+  }
+  if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME && stmt->u.bind.value != NULL &&
+      stmt->u.bind.value->kind == MS_E_CALL) {
+    esc_bound_list_push(&scan->call_bound, (EscBound){stmt->u.bind.value, stmt->u.bind.pattern->id});
+  }
+}
+
+static void esc_scan_expr(void *ctx, const MsExpr *e) {
+  EscScan *scan = ctx;
+  if (e->kind == MS_E_CALL || e->kind == MS_E_NAME) esc_item_list_push(&scan->items, (EscItem){.expr = e});
+  if (e->kind == MS_E_LAMBDA || (e->kind == MS_E_MEMBER && ms_own_is_method_value(scan->facts, e))) {
+    ms_expr_ptr_list_push(&scan->lambdas, e);
+  }
+}
+
+static bool esc_captures_loop_local(const MsFacts *facts, const EscScan *scan, const MsExpr *lambda) {
+  bool found = false;
+  MsBindIdList caps = ms_bind_captures(facts, lambda);
+  for (size_t at = 0; !found && at < scan->loops.len; at++) {
+    const EscLoop *l = &scan->loops.ptr[at];
+    bool inside = false;
+    for (size_t i = 0; i < l->lambdas.len; i++) inside = inside || l->lambdas.ptr[i] == lambda;
+    for (size_t i = 0; inside && !found && i < caps.len; i++) {
+      for (size_t one = 0; one < l->declared.len; one++) found = found || l->declared.ptr[one] == caps.ptr[i];
+    }
+  }
+  ms_bind_id_list_free(&caps);
+  return found;
+}
+
+static MsNode esc_bound_binding(const EscScan *scan, const MsExpr *lambda) {
+  for (size_t i = 0; i < scan->bound.len; i++) if (scan->bound.ptr[i].lambda == lambda) return scan->bound.ptr[i].binding;
+  return MS_NO_NODE;
+}
+
+static bool esc_result_escapes(const EscMod *st, const MsFacts *facts, const EscScan *scan, MsNode call) {
+  if (call >= facts->node_count || (st->flags[call] & EF_OK) != 0) return false;
+  if ((st->flags[call] & EF_KEPT_RES) != 0) return true;
+  for (size_t i = 0; i < st->stored.len; i++) if (st->stored.ptr[i].call == call) return (st->flags[st->stored.ptr[i].lambda] & EF_BAD) != 0;
+  for (size_t i = 0; i < scan->call_bound.len; i++) {
+    if (scan->call_bound.ptr[i].lambda->id == call) return (st->flags[scan->call_bound.ptr[i].binding] & EF_MOVED) != 0;
+  }
+  return false;
+}
+
+static bool esc_expr_escapes(const EscMod *st, const MsFacts *facts, const EscScan *scan, const MsExpr *e) {
+  const EscTie *tie = NULL;
+  for (size_t i = 0; i < st->ties.len && tie == NULL; i++) if (st->ties.ptr[i].lambda == e->id) tie = &st->ties.ptr[i];
+  if (tie != NULL) return esc_result_escapes(st, facts, scan, tie->call) || esc_captures_loop_local(facts, scan, e);
+  const MsNode b = esc_bound_binding(scan, e);
+  return (st->flags[e->id] & EF_OK) == 0 && (b == MS_NO_NODE || (st->flags[b] & EF_BAD) != 0);
+}
+
+static void esc_settle(Escapes *p, uint32_t mod, EscScan *scan) {
+  EscMod *st = &p->modules[mod];
+  MsFacts *facts = &p->program->modules.ptr[mod].facts;
+  p->module = mod;
+  for (uint32_t n = 0; n < facts->node_count; n++) st->flags[n] &= (uint8_t)~(EF_OK | EF_HOLDN | EF_KEPT_RES);
+  esc_tie_list_clear(&st->ties);
+  esc_tie_list_clear(&st->stored);
+  for (size_t i = 0; i < scan->items.len; i++) {
+    const EscItem *item = &scan->items.ptr[i];
+    if (item->stmt != NULL) esc_roles_stmt(p, item->stmt);
+    else if (item->expr->kind == MS_E_CALL) esc_visit_call(p, item->expr);
+  }
+  for (size_t i = 0; i < scan->aliases.len; i++) if (scan->aliases.ptr[i].rhs < facts->node_count) st->flags[scan->aliases.ptr[i].rhs] |= EF_OK;
+  for (bool again = true; again;) {
+    again = false;
+    for (uint32_t n = 0; n < facts->node_count; n++) st->flags[n] &= (uint8_t)~(EF_BAD | EF_KEPT | EF_HELD | EF_MOVED);
+    for (size_t i = 0; i < scan->items.len; i++) {
+      if (scan->items.ptr[i].expr != NULL && scan->items.ptr[i].expr->kind == MS_E_NAME) esc_uses_expr(p, scan->items.ptr[i].expr);
+    }
+    for (size_t at = 0; at < scan->lambdas.len; at++) {
+      const MsExpr *cl = scan->lambdas.ptr[at];
+      if (cl->id >= facts->node_count || facts->uses[cl->id] != MS_USE_MOVE) continue;
+      if (cl->kind == MS_E_MEMBER) {
+        uint32_t recv = 0;
+        if (cl->u.member.left->kind == MS_E_NAME && ms_bind_of(facts, cl->u.member.left->id, &recv) && recv < facts->node_count) {
+          st->flags[recv] |= (EF_BAD | EF_HELD);
+        }
+        continue;
+      }
+      MsBindIdList caps = ms_bind_captures(facts, cl);
+      for (size_t i = 0; i < caps.len; i++) if (caps.ptr[i] < facts->node_count) st->flags[caps.ptr[i]] |= (EF_BAD | EF_HELD);
+      ms_bind_id_list_free(&caps);
+    }
+    for (size_t i = 0; i < st->ties.len; i++) {
+      uint32_t b = 0;
+      if (ms_bind_of(facts, st->ties.ptr[i].lambda, &b) && b < facts->node_count && (st->flags[b] & EF_KEPT) == 0 &&
+          esc_result_escapes(st, facts, scan, st->ties.ptr[i].call)) {
+        st->flags[b] |= (EF_KEPT | EF_BAD);
+      }
+    }
+    for (bool prop = true; prop;) {
+      prop = false;
+      for (size_t i = 0; i < scan->aliases.len; i++) {
+        const EscAlias a = scan->aliases.ptr[i];
+        if (a.binding >= facts->node_count || a.target >= facts->node_count) continue;
+        const uint8_t bf = st->flags[a.binding], tf = st->flags[a.target];
+        if ((bf & EF_KEPT) != 0 && (tf & EF_KEPT) == 0) { st->flags[a.target] |= (EF_KEPT | EF_BAD); prop = true; }
+        if ((bf & EF_HELD) != 0 && (tf & EF_HELD) == 0) { st->flags[a.target] |= (EF_HELD | EF_BAD); prop = true; }
+        if ((bf & EF_BAD) != 0 && (tf & EF_BAD) == 0) { st->flags[a.target] |= EF_BAD; prop = true; }
+      }
+    }
+    for (size_t i = 0; i < scan->lambdas.len; i++) {
+      const MsExpr *lam = scan->lambdas.ptr[i];
+      const bool esc = esc_expr_escapes(st, facts, scan, lam);
+      const uint8_t use = esc ? MS_USE_MOVE : MS_USE_BORROW;
+      if (facts->uses[lam->id] != use && !(!esc && facts->uses[lam->id] == MS_USE_MOVE)) {
+        facts->uses[lam->id] = use;
+        again = true;
+        p->changed = true;
+      }
+    }
+  }
+  for (size_t at = 0; at < st->callables.len; at++) {
+    const EscCallable *c = &st->callables.ptr[at];
+    for (uint32_t i = 0; i < c->params.len; i++) {
+      const MsParam *param = c->params.ptr[i];
+      const MsTy ty = ms_facts_type(facts, param->id);
+      if (param->id >= facts->node_count || ty == MS_TY_NONE || ms_ty_kind(&p->program->types, ty) != MS_TY_FUNCTION) continue;
+      const uint32_t pos = c->first + i;
+      const uint8_t pf = st->flags[param->id];
+      if ((pf & EF_KEPT) != 0 && pos < 64 && facts->escape_kept != NULL && c->id < facts->node_count && !esc_kept(p, mod, c->id, pos)) {
+        facts->escape_kept[c->id] |= UINT64_C(1) << pos;
+        p->changed = true;
+      }
+      if ((pf & EF_HELD) != 0 && pos < 64 && facts->escape_held != NULL && c->id < facts->node_count && !esc_held(p, mod, c->id, pos)) {
+        facts->escape_held[c->id] |= UINT64_C(1) << pos;
+        p->changed = true;
+      }
+      if ((pf & EF_HELD) != 0 && i < 64 && facts->taken != NULL && c->id < facts->node_count) {
+        facts->taken[c->id] |= UINT64_C(1) << i;
+      }
+    }
+  }
+}
+
+static void esc_report_kept_fn_params(const Escapes *p, uint32_t mod) {
+  if (p->program->diagnostics.len != 0) return;
+  const EscMod *st = &p->modules[mod];
+  const MsFacts *facts = &p->program->modules.ptr[mod].facts;
+  for (size_t at = 0; at < st->callables.len; at++) {
+    const EscCallable *c = &st->callables.ptr[at];
+    for (uint32_t i = 0; i < c->params.len; i++) {
+      const MsParam *param = c->params.ptr[i];
+      const MsTy ty = ms_facts_type(facts, param->id);
+      if (param->moving || param->id >= facts->node_count || ty == MS_TY_NONE ||
+          ms_ty_kind(&p->program->types, ty) != MS_TY_FUNCTION) {
+        continue;
+      }
+      const uint32_t pos = c->first + i;
+      if (!esc_kept(p, mod, c->id, pos) && !(esc_held(p, mod, c->id, pos) && !c->returns_promise)) continue;
+      ms_own_reportf(p->program, mod, param->pos,
+                     "the body keeps `%N`, so the signature must say so: write `move %N fn(...) Type`",
+                     param->name, param->name);
+    }
+  }
+}
+
+void ms_own_escapes(MsCheckProgram *program) {
+  const size_t count = program->modules.len;
+  MsArena arena = ms_arena_new();
+  Escapes pass = {.program = program, .modules = MS_ARENA_NEW_ARRAY(&arena, EscMod, count + 1)};
+  EscScan *scans = MS_ARENA_NEW_ARRAY(&arena, EscScan, count + 1);
+  for (size_t m = 0; m < count; m++) {
+    MsFacts *facts = &program->modules.ptr[m].facts;
+    pass.modules[m] = (EscMod){0};
+    scans[m] = (EscScan){.facts = facts};
+    if (program->modules.ptr[m].own_cached || facts->uses == NULL) continue;
+    pass.modules[m].flags = MS_ARENA_NEW_ARRAY(&arena, uint8_t, facts->node_count + 1);
+    EscCollect ec = {.pass = &pass, .list = &pass.modules[m].callables};
+    ms_own_module_callables(program->modules.ptr[m].tree, MS_OWN_CALL_TESTS, esc_collect_cb, &ec);
+    for (size_t at = 0; at < pass.modules[m].callables.len; at++) {
+      ms_walk_callable(&(MsVisitor){.ctx = &scans[m], .stmt = esc_scan_stmt, .expr = esc_scan_expr},
+                       pass.modules[m].callables.ptr[at].params, pass.modules[m].callables.ptr[at].body);
+    }
+  }
+  do {
+    pass.changed = false;
+    for (size_t m = 0; m < count; m++) if (pass.modules[m].flags != NULL) esc_settle(&pass, (uint32_t)m, &scans[m]);
+  } while (pass.changed);
+  for (size_t m = 0; m < count; m++) {
+    const EscMod *st = &pass.modules[m];
+    const MsFacts *facts = &program->modules.ptr[m].facts;
+    if (st->flags == NULL) continue;
+    esc_report_kept_fn_params(&pass, (uint32_t)m);
+    for (size_t at = 0; at < scans[m].lambdas.len; at++) {
+      const MsExpr *expr = scans[m].lambdas.ptr[at];
+      if (expr->kind != MS_E_MEMBER || !esc_expr_escapes(st, facts, &scans[m], expr) ||
+          !ms_own_method_mutates(program, facts, expr, false)) {
+        continue;
+      }
+      ms_own_reportf(program, (uint32_t)m, expr->pos,
+                     "this method value changes `%E`, so it cannot be returned, stored or passed to a moving parameter; keep "
+                     "it local, or write a closure that returns a new value instead of changing `%E`",
+                     expr->u.member.left, expr->u.member.left);
+    }
+  }
+  for (size_t m = 0; m < count; m++) {
+    esc_callable_list_free(&pass.modules[m].callables);
+    esc_tie_list_free(&pass.modules[m].ties);
+    esc_tie_list_free(&pass.modules[m].stored);
+    esc_bound_list_free(&scans[m].call_bound);
+    esc_alias_list_free(&scans[m].aliases);
+    esc_bound_list_free(&scans[m].bound);
+    ms_expr_ptr_list_free(&scans[m].lambdas);
+    esc_item_list_free(&scans[m].items);
+    for (size_t at = 0; at < scans[m].loops.len; at++) {
+      ms_bind_id_list_free(&scans[m].loops.ptr[at].declared);
+      ms_expr_ptr_list_free(&scans[m].loops.ptr[at].lambdas);
+    }
+    esc_loop_list_free(&scans[m].loops);
+  }
+  ms_arena_free(&arena);
 }

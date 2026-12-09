@@ -88,7 +88,7 @@ export fn main() Int {
 	s14 := ("naïve".upper() + s3.trim().upper())
 	say(f"s14 = [{s14}]")
 
-	b15 := (i5 == (l10.length() * l10.length()))
+	b15 := (i5 == ((l10.length().to_int() or 0) * (l10.length().to_int() or 0)))
 	say(f"b15 = {b15}")
 	return 0
 }

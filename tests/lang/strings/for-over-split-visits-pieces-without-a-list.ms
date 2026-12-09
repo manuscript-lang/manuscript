@@ -32,7 +32,7 @@ fn main() Int {
 	show("x", "xyz")
 	show("one two  three", " ")
 
-	var total = 0
+	var total UInt = 0
 	var text = ""
 	for i in 0..1000 {
 		text += f"line{i}\n"

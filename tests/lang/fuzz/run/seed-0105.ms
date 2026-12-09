@@ -53,7 +53,7 @@ export fn main() Int {
 	s9 := "gamma"
 	say(f"s9 = [{s9}]")
 
-	i10 := (((i8 + (-17)) + (i3 + i3)) + l7.length())
+	i10 := (((i8 + (-17)) + (i3 + i3)) + (l7.length().to_int() or 0))
 	say(f"i10 = {i10}")
 
 	s11 := ("line\nbreak".lower().reverse() + "naïve")
@@ -62,7 +62,7 @@ export fn main() Int {
 	b12 := s9.reverse().reverse().ends_with("日本語")
 	say(f"b12 = {b12}")
 	say(
-		f"{(l7.length() - 3)} {((-i10) - (i2 - 867614800542))} {((l7.length() - 3) < ((-i10) - (i2 - 867614800542)))} sum {(l7.length() - 3) + ((-i10) - (i2 - 867614800542))}"
+		f"{((l7.length().to_int() or 0) - 3)} {((-i10) - (i2 - 867614800542))} {(((l7.length().to_int() or 0) - 3) < ((-i10) - (i2 - 867614800542)))} sum {((l7.length().to_int() or 0) - 3) + ((-i10) - (i2 - 867614800542))}"
 	)
 
 	f13 := (685.146 / 1.0e8)
@@ -71,7 +71,7 @@ export fn main() Int {
 	l14 := l7.reversed()
 	say(f"l14 = {l14} len {l14.length()}")
 	say(
-		f"{(2 + ((-37) * i8))} {s11.scalar_length()} {((2 + ((-37) * i8)) < s11.scalar_length())} sum {(2 + ((-37) * i8)) + s11.scalar_length()}"
+		f"{(2 + ((-37) * i8))} {(s11.scalar_length().to_int() or 0)} {((2 + ((-37) * i8)) < (s11.scalar_length().to_int() or 0))} sum {(2 + ((-37) * i8)) + (s11.scalar_length().to_int() or 0)}"
 	)
 
 	f15 := (((0.0 + 0.0) / (37.659 - f4)) * (f4 + f1))

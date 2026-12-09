@@ -16,7 +16,7 @@ type Tok {
 fn tokens(line String) List[Tok] {
 	var out = List[Tok]()
 	chars := line.chars()
-	var i = 0
+	var i UInt = 0
 
 	while i < chars.length() {
 		c := chars[i].clone()
@@ -45,7 +45,7 @@ fn tokens(line String) List[Tok] {
 // division by zero); once set the parser sees no more tokens, so every loop ends.
 type Parser {
 	toks List[Tok]
-	pos Int = 0
+	pos UInt = 0
 	div, bad Bool = false
 }
 
@@ -177,8 +177,7 @@ export fn gen_c05() Void {
 			mk("syntax-beats-div", "1/0 +\n(1/0\n1/0 2\n"),
 			mk("random-valid", good.join("\n") + "\n"),
 			mk(
-				"deep-parens",
-				"(".repeat(200) + "7" + ")".repeat(200) + "\n",
+				"deep-parens", "(".repeat(200) + "7" + ")".repeat(200) + "\n"
 			),
 			mk(
 				"big-numbers",

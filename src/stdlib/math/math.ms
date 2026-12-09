@@ -2,11 +2,41 @@
 // ms: allow_effect std.random.read
 
 import (
+	Bytes from "@std/bytes.ms",
 	CInt, pointer_to from "@std/c.ms",
 	panic from "@std/core.ms",
 	random_bytes from "@std/random.ms",
 
+	msstd_bigint_abs,
+	msstd_bigint_add,
+	msstd_bigint_bit_and,
+	msstd_bigint_bit_not,
+	msstd_bigint_bit_or,
+	msstd_bigint_bit_xor,
+	msstd_bigint_compare,
+	msstd_bigint_divide,
+	msstd_bigint_from_int,
+	msstd_bigint_gcd,
+	msstd_bigint_inverse_mod,
+	msstd_bigint_lcm,
+	msstd_bigint_modulo,
+	msstd_bigint_multiply,
+	msstd_bigint_negate,
+	msstd_bigint_parse,
+	msstd_bigint_pow,
+	msstd_bigint_pow_mod,
+	msstd_bigint_quotient,
+	msstd_bigint_remainder,
+	msstd_bigint_shift_left,
+	msstd_bigint_shift_right,
+	msstd_bigint_sign,
+	msstd_bigint_sqrt,
+	msstd_bigint_subtract,
+	msstd_bigint_to_float,
+	msstd_bigint_to_int,
+	msstd_bigint_to_string_radix from "@std/internal/bigint.ms",
 	msrt_float_to_bits from "@std/internal/bytes.ms",
+	invalid_data, invalid_input, out_of_range from "@std/internal/errors.ms",
 	acos as libm_acos,
 	acosh as libm_acosh,
 	asin as libm_asin,
@@ -49,36 +79,7 @@ import (
 	msrt_bits_wrapping_multiply,
 	msrt_bits_wrapping_subtract,
 	msrt_numbers_parse_float,
-	msrt_numbers_parse_int,
-	msstd_bigint_abs,
-	msstd_bigint_add,
-	msstd_bigint_bit_and,
-	msstd_bigint_bit_not,
-	msstd_bigint_bit_or,
-	msstd_bigint_bit_xor,
-	msstd_bigint_compare,
-	msstd_bigint_divide,
 	msstd_bigint_equal,
-	msstd_bigint_from_int,
-	msstd_bigint_gcd,
-	msstd_bigint_inverse_mod,
-	msstd_bigint_lcm,
-	msstd_bigint_modulo,
-	msstd_bigint_multiply,
-	msstd_bigint_negate,
-	msstd_bigint_parse,
-	msstd_bigint_pow,
-	msstd_bigint_pow_mod,
-	msstd_bigint_quotient,
-	msstd_bigint_remainder,
-	msstd_bigint_shift_left,
-	msstd_bigint_shift_right,
-	msstd_bigint_sign,
-	msstd_bigint_sqrt,
-	msstd_bigint_subtract,
-	msstd_bigint_to_float,
-	msstd_bigint_to_int,
-	msstd_bigint_to_string_radix,
 	msstd_math_ceil,
 	msstd_math_floor,
 	msstd_math_sqrt,
@@ -481,8 +482,7 @@ export fn is_integer(value Float) Bool {
 // Float represents integers exactly.
 export fn is_safe_integer(value Float) Bool {
 	return (
-		is_integer(value)
-		and value >= -9007199254740991.0
+		is_integer(value) and value >= -9007199254740991.0
 		and value <= 9007199254740991.0
 	)
 }
@@ -528,12 +528,91 @@ export fn parse_float(text String) Float! {
 	return msrt_numbers_parse_float(text)
 }
 
+fn ascii_digit_value(b Int) Int {
+	if b >= 48 and b <= 57 { return b - 48 }
+	if b >= 65 and b <= 90 { return b - 55 }
+	if b >= 97 and b <= 122 { return b - 87 }
+
+	return 36
+}
+
+fn radix_prefix(raw Bytes, at, n UInt) Int {
+	if at + 1 >= n or raw[at].to_int() != 48 { return 0 }
+
+	p := raw[at + 1].to_int()
+	if p == 120 or p == 88 { return 16 }
+	if p == 111 or p == 79 { return 8 }
+	if p == 98 or p == 66 { return 2 }
+
+	return 0
+}
+
 // Parses an integer with an optional sign in a radix from 2 through 36; `_` separators
 // and white space are not accepted. Radix 0 reads a `0x`, `0o` or `0b` prefix and
 // otherwise uses 10. A bad digit is EBADMSG, an overflow ERANGE and an unsupported
 // radix EINVAL.
 export fn parse_int(text String, radix Int = 10) Int! {
-	return msrt_numbers_parse_int(text, radix)
+	if radix != 0 and (radix < 2 or radix > 36) {
+		return error(invalid_input())
+	}
+
+	raw := text.view_bytes()
+	n := raw.length()
+	var i UInt = 0
+	var neg = false
+
+	if i < n {
+		c0 := raw[i].to_int()
+
+		if c0 == 45 or c0 == 43 {
+			neg = c0 == 45
+			i += 1
+		}
+	}
+
+	var base = radix
+
+	if radix == 0 {
+		prefixed := radix_prefix(raw, i, n)
+
+		if prefixed != 0 {
+			base = prefixed
+			i += 2
+		} else {
+			base = 10
+		}
+	}
+
+	if i >= n { return error(invalid_data()) }
+
+	var check = i
+
+	while check < n {
+		if ascii_digit_value(raw[check].to_int()) >= base {
+			return error(invalid_data())
+		}
+
+		check += 1
+	}
+
+	limit := if neg { min_int } else { -max_int }
+	cutoff := limit / base
+	cutlim := -(limit % base)
+	var acc = 0
+
+	while i < n {
+		d := ascii_digit_value(raw[i].to_int())
+		if acc < cutoff or (acc == cutoff and d > cutlim) {
+			return error(out_of_range())
+		}
+
+		acc = acc * base - d
+		i += 1
+	}
+
+	if neg { return ok(acc) }
+
+	return ok(-acc)
 }
 
 // Rotates the 64-bit pattern toward the high end; any `count` is reduced modulo 64.
@@ -567,8 +646,7 @@ export fn reverse_bits(value Int) Int {
 	x := reverse_bytes(value)
 	nibbles := ((x >>> 4) & 0x0F0F0F0F0F0F0F0F) | ((x & 0x0F0F0F0F0F0F0F0F) << 4)
 	pairs := (
-		((nibbles >>> 2) & 0x3333333333333333)
-		| ((nibbles & 0x3333333333333333) << 2)
+		((nibbles >>> 2) & 0x3333333333333333) | ((nibbles & 0x3333333333333333) << 2)
 	)
 	return ((pairs >>> 1) & 0x5555555555555555) | ((pairs & 0x5555555555555555) << 1)
 }
@@ -578,8 +656,7 @@ export fn reverse_bits(value Int) Int {
 export fn reverse_bytes(value Int) Int {
 	bytes := ((value >>> 8) & 0x00FF00FF00FF00FF) | ((value & 0x00FF00FF00FF00FF) << 8)
 	halves := (
-		((bytes >>> 16) & 0x0000FFFF0000FFFF)
-		| ((bytes & 0x0000FFFF0000FFFF) << 16)
+		((bytes >>> 16) & 0x0000FFFF0000FFFF) | ((bytes & 0x0000FFFF0000FFFF) << 16)
 	)
 	return msrt_bits_rotate_left(halves, 32)
 }
@@ -694,9 +771,9 @@ export fn multiply_wide(left, right UInt64) WideProduct {
 // quotient and remainder. A zero divisor returns EINVAL; otherwise high >= divisor
 // returns ERANGE because the quotient cannot fit.
 export fn divide_wide(high, low, divisor UInt64) WordDivision! {
-	if divisor == 0 { return error(Error("invalid input", kind: "EINVAL")) }
+	if divisor == 0 { return error(invalid_input()) }
 	if high >= divisor {
-		return error(Error("value out of range", kind: "ERANGE"))
+		return error(out_of_range())
 	}
 
 	var rem UInt64 = 0
@@ -708,7 +785,7 @@ export fn divide_wide(high, low, divisor UInt64) WordDivision! {
 // divisor. A zero divisor returns EINVAL; any nonzero divisor is valid, even when the
 // quotient would not fit in 64 bits.
 export fn remainder_wide(high, low, divisor UInt64) UInt64! {
-	if divisor == 0 { return error(Error("invalid input", kind: "EINVAL")) }
+	if divisor == 0 { return error(invalid_input()) }
 
 	var rem UInt64 = 0
 	void ms_wide_divide(high % divisor, low, divisor, pointer_to(rem))
@@ -791,7 +868,7 @@ fn BigInt.pow_mod(exponent, modulus BigInt) BigInt! {
 // modulus 1 gives zero. Variable-time; unsuitable for secret operands.
 fn BigInt.inverse_mod(modulus BigInt) BigInt?! {
 	if modulus.sign() <= 0 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 	return ok(msstd_bigint_inverse_mod(self, modulus))
 }
@@ -851,9 +928,7 @@ fn hold BigInt.clamp(hold low, high BigInt) &BigInt {
 	if low.compare(high) > 0 {
 		panic("clamp: low must not be greater than high")
 	}
-	if self.compare(
-		low
-	) < 0 { return low }
+	if self.compare(low) < 0 { return low }
 	if self.compare(high) > 0 { return high }
 
 	return self
@@ -953,10 +1028,10 @@ Reports whether this value is probably prime: trial division by the primes below
 with the first `rounds` primes as bases (at most 25, the primes below 100). The default 13 rounds is exact below 3.3e24.
 Above that bound, `rounds` more bases are drawn from operating-system entropy, so a composite passes with odds at most 4^-rounds
 even when it was built to fool fixed bases; an entropy failure is a fault.
-Values below 2, including negatives, are not prime. A `rounds` below 1 is a programming fault.
+Values below 2, including negatives, are not prime. A `rounds` of 0 is a programming fault.
 */
-fn BigInt.is_probable_prime(rounds Int = 13) Bool {
-	if rounds < 1 {
+fn BigInt.is_probable_prime(rounds UInt = 13) Bool {
+	if rounds == 0 {
 		panic("is_probable_prime: rounds must be at least 1")
 	}
 	return bigint_probable_prime(self, rounds)
@@ -980,14 +1055,14 @@ export fn big_int_of_int(value Int) BigInt {
 // and white space are not accepted. Pass `max_digits` to bound the work on untrusted
 // text. A bad digit or empty text is EBADMSG, more digits than `max_digits` is
 // EOVERFLOW, and an unsupported radix is EINVAL.
-export fn parse_big_int(text String, radix Int = 10, max_digits Int? = null) BigInt! {
+export fn parse_big_int(text String, radix Int = 10, max_digits UInt? = null) BigInt! {
 	return msstd_bigint_parse(text, radix, max_digits)
 }
 
 // Returns n! for a non-negative n; a negative n returns EINVAL. Work and result size
 // grow quickly with n.
 export fn factorial(n Int) BigInt! {
-	if n < 0 { return error(Error("invalid input", kind: "EINVAL")) }
+	if n < 0 { return error(invalid_input()) }
 	if n < 2 { return ok(msstd_bigint_from_int(1)) }
 
 	return ok(range_product(2, n))
@@ -1012,7 +1087,7 @@ fn range_product(low, high Int) BigInt {
 // negative n or k returns EINVAL.
 export fn binomial(n, k Int) BigInt! {
 	if n < 0 or k < 0 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 	if k > n { return ok(msstd_bigint_from_int(0)) }
 
@@ -1020,9 +1095,7 @@ export fn binomial(n, k Int) BigInt! {
 	var result = msstd_bigint_from_int(1)
 	for step in 0..choose {
 		result = (
-			result
-			* msstd_bigint_from_int(n - step)
-			/ msstd_bigint_from_int(step + 1)
+			result * msstd_bigint_from_int(n - step) / msstd_bigint_from_int(step + 1)
 		)
 	}
 	return ok(result)
@@ -1036,7 +1109,7 @@ fn bigint_is_even(value BigInt) Bool {
 	return (value % msstd_bigint_from_int(2)).sign() == 0
 }
 
-fn bigint_probable_prime(n BigInt, rounds Int) Bool {
+fn bigint_probable_prime(n BigInt, rounds UInt) Bool {
 	if n.compare(msstd_bigint_from_int(2)) < 0 { return false }
 
 	primes := [
@@ -1062,10 +1135,7 @@ fn bigint_probable_prime(n BigInt, rounds Int) Bool {
 	fixed := min(rounds, primes.length())
 	for index in 0..fixed {
 		if not bigint_strong_probable(
-			n,
-			msstd_bigint_from_int(primes[index]),
-			odd_part,
-			twos,
+			n, msstd_bigint_from_int(primes[index]), odd_part, twos
 		) {
 			return false
 		}
@@ -1093,9 +1163,7 @@ fn bigint_strong_probable(n, base, odd_part BigInt, twos Int) Bool {
 	one := msstd_bigint_from_int(1)
 	minus_one := n - one
 	var x = base.pow_mod(odd_part, n).get_or(bigint_zero())
-	if x.compare(
-		one
-	) == 0 or x.compare(minus_one) == 0 { return true }
+	if x.compare(one) == 0 or x.compare(minus_one) == 0 { return true }
 
 	for _step in 1..twos {
 		x = x * x % n
@@ -1136,7 +1204,7 @@ fn bigint_mod_sqrt(value, modulus BigInt) BigInt?! {
 	one := msstd_bigint_from_int(1)
 	two := msstd_bigint_from_int(2)
 	if modulus.compare(msstd_bigint_from_int(3)) < 0 or bigint_is_even(modulus) {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	var target = value % modulus
@@ -1157,8 +1225,7 @@ fn bigint_mod_sqrt(value, modulus BigInt) BigInt?! {
 
 	if (modulus % msstd_bigint_from_int(4)).compare(msstd_bigint_from_int(3)) == 0 {
 		root = target.pow_mod(
-			(modulus + one) / msstd_bigint_from_int(4),
-			modulus,
+			(modulus + one) / msstd_bigint_from_int(4), modulus
 		).get_or(bigint_zero())
 	} else {
 		var odd_part = minus_one.clone()
@@ -1177,7 +1244,7 @@ fn bigint_mod_sqrt(value, modulus BigInt) BigInt?! {
 
 			// A prime gives only +1 or -1 here; any other value proves compositeness.
 			if criterion.compare(one) != 0 {
-				return error(Error("invalid input", kind: "EINVAL"))
+				return error(invalid_input())
 			}
 
 			non_residue += one
@@ -1198,7 +1265,7 @@ fn bigint_mod_sqrt(value, modulus BigInt) BigInt?! {
 			}
 
 			if i == 0 or i >= m {
-				return error(Error("invalid input", kind: "EINVAL"))
+				return error(invalid_input())
 			}
 
 			b := bigint_square_times(c, m - i - 1, modulus)
@@ -1210,7 +1277,7 @@ fn bigint_mod_sqrt(value, modulus BigInt) BigInt?! {
 	}
 
 	if (root * root % modulus).compare(target) != 0 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	return ok(root)

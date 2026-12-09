@@ -44,7 +44,7 @@ export fn main() Int {
 		f"{((34 - i2) / (-i2))} {(18 % (i7 + (-65337)))} {(((34 - i2) / (-i2)) < (18 % (i7 + (-65337))))} sum {((34 - i2) / (-i2)) + (18 % (i7 + (-65337)))}"
 	)
 
-	i9 := s1.scalar_length()
+	i9 := (s1.scalar_length().to_int() or 0)
 	say(f"i9 = {i9}")
 
 	l10 := [(-5)]
@@ -53,7 +53,7 @@ export fn main() Int {
 	i11 := (i9 + i9)
 	say(f"i11 = {i11}")
 
-	b12 := ((l10[0] < l10.length()) or ("日本語" + s1).starts_with(s8))
+	b12 := ((l10[0] < (l10.length().to_int() or 0)) or ("日本語" + s1).starts_with(s8))
 	say(f"b12 = {b12}")
 
 	l13 := l10.concat(l10)

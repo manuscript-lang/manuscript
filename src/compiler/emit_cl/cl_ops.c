@@ -1,40 +1,140 @@
+/* Owns Cranelift leaf memory ops, checked/faulting ops, raw pointer ops, stack check, scalar ops, and string/bytes. */
 #include "compiler/emit_cl/cl_cx.h"
 
 #include "abi/layout.h"
-#include "compiler/mir/mir_analysis.h"
+#include "base/alloc.h"
+#include "base/fatal.h"
 
-/* Owns the operations that can fault: checked arithmetic and division, narrowing, and the cold blocks they branch
- * to; also the raw pointer operations and the stack check. */
+/* ---- leaf memory and slot operations ---- */
 
-
-/* The block the fault of the instruction being lowered leaves by: the true edge of the `fault.site` test that follows
- * it, whose block is the exit that closes what is owned there. False when the instruction has no such site, or the
- * exit takes arguments (a fault block has none to give). */
-static bool fault_exit(const ClCx *cx, uint32_t *exit) {
-  const MirBlockData *block = &cx->func->blocks.ptr[cx->cur_block];
-  if (cx->cur_index >= block->insts.len) {
-    return false;
+static cl_val clx_load_at(ClCx *cx, MirLeaf leaf, cl_val base, int32_t offset) {
+  cl_fn *f = cx->fb;
+  switch (leaf) {
+  case MIR_LEAF_I64: return cl_load(f, CL_I64, CL_NOTRAP, base, offset);
+  case MIR_LEAF_F64: return cl_load(f, CL_F64, CL_NOTRAP, base, offset);
+  case MIR_LEAF_I8: return cl_load(f, CL_I8, CL_NOTRAP, base, offset);
+  case MIR_LEAF_N8: return cl_load_ext(f, 8, 1, CL_I64, CL_NOTRAP, base, offset);
+  case MIR_LEAF_N16: return cl_load_ext(f, 16, 1, CL_I64, CL_NOTRAP, base, offset);
+  case MIR_LEAF_N32: return cl_load_ext(f, 32, 1, CL_I64, CL_NOTRAP, base, offset);
+  case MIR_LEAF_U8: return cl_load_ext(f, 8, 0, CL_I64, CL_NOTRAP, base, offset);
+  case MIR_LEAF_U16: return cl_load_ext(f, 16, 0, CL_I64, CL_NOTRAP, base, offset);
+  case MIR_LEAF_U32: return cl_load_ext(f, 32, 0, CL_I64, CL_NOTRAP, base, offset);
+  default: return cl_cast(f, CL_FPROMOTE, CL_F64, cl_load(f, CL_F32, CL_NOTRAP, base, offset));
   }
-  const MirValue result = block->insts.ptr[cx->cur_index].res;
-  if (result == MIR_NONE || block->term.kind != MT_CONDBR || block->term.a.nargs != 0) {
-    return false;
-  }
-  for (size_t at = cx->cur_index + 1; at < block->insts.len; at++) {
-    const MirInst *test = &block->insts.ptr[at];
-    if (test->op == MOP_FaultSite && test->args[0] == result && test->res == block->term.value) {
-      *exit = block->term.a.block;
-      return true;
-    }
-  }
-  return false;
 }
+
+static void clx_store_at(ClCx *cx, MirLeaf leaf, cl_val v, cl_val base, int32_t offset) {
+  cl_fn *f = cx->fb;
+  switch (leaf) {
+  case MIR_LEAF_I64:
+  case MIR_LEAF_F64:
+  case MIR_LEAF_I8: cl_store(f, CL_NOTRAP, v, base, offset); return;
+  case MIR_LEAF_N8:
+  case MIR_LEAF_U8: cl_store_trunc(f, 8, CL_NOTRAP, v, base, offset); return;
+  case MIR_LEAF_N16:
+  case MIR_LEAF_U16: cl_store_trunc(f, 16, CL_NOTRAP, v, base, offset); return;
+  case MIR_LEAF_N32:
+  case MIR_LEAF_U32: cl_store_trunc(f, 32, CL_NOTRAP, v, base, offset); return;
+  default: cl_store(f, CL_NOTRAP, cl_cast(f, CL_FDEMOTE, CL_F32, v), base, offset); return;
+  }
+}
+
+cl_val clx_get(ClCx *cx, MirValue value, uint32_t leaf) {
+  if (cx->cells != NULL && cx->cells[value].wide) {
+    return clx_load_at(cx, clx_value_leaves(cx, value).ptr[leaf], clx_cell(cx, value),
+                       (int32_t)cx->cells[value].offsets[leaf]);
+  }
+  return cx->regs[cx->first[value] + leaf];
+}
+
+void clx_set(ClCx *cx, MirValue value, uint32_t leaf, cl_val reg) {
+  if (cx->cells != NULL && cx->cells[value].wide) {
+    clx_store_at(cx, clx_value_leaves(cx, value).ptr[leaf], reg, clx_cell(cx, value),
+                 (int32_t)cx->cells[value].offsets[leaf]);
+    return;
+  }
+  cx->regs[cx->first[value] + leaf] = reg;
+}
+
+void clx_load_leaf(ClCx *cx, MirLeaf leaf, MirValue dst, uint32_t index, cl_val base, int32_t offset) {
+  clx_set(cx, dst, index, clx_load_at(cx, leaf, base, offset));
+}
+
+void clx_store_leaf(ClCx *cx, MirLeaf leaf, MirValue src, uint32_t index, cl_val base, int32_t offset) {
+  clx_store_at(cx, leaf, clx_get(cx, src, index), base, offset);
+}
+
+void clx_leaves_at(ClCx *cx, MirValue value, cl_val base, bool load) {
+  MsSpan leaves = clx_value_leaves(cx, value);
+  if (clx_is_wide(cx, value)) {
+    clx_copy_cell_bytes(cx, value, base, load);
+    return;
+  }
+  size_t bytes = 0;
+  if (!ms_size_mul(leaves.len + 1, sizeof(uint32_t), &bytes)) ms_fatal(MS_FATAL_OVERFLOW, "leaf count");
+  uint32_t *offsets = ms_alloc_zeroed(bytes);
+  (void)mir_mem_layout(leaves, offsets);
+  for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
+    if (load) clx_load_leaf(cx, leaves.ptr[leaf], value, leaf, base, (int32_t)offsets[leaf]);
+    else clx_store_leaf(cx, leaves.ptr[leaf], value, leaf, base, (int32_t)offsets[leaf]);
+  }
+  ms_free(offsets);
+}
+
+void clx_zero_leaf(ClCx *cx, MirValue dst, uint32_t index, MirLeaf leaf) {
+  cl_fn *f = cx->fb;
+  cl_type t = clx_reg_type(leaf);
+  clx_set(cx, dst, index, t == CL_F64 ? cl_f64const(f, 0.0) : (t == CL_I8 ? cl_iconst(f, CL_I8, 0) : cl_i64const(f, 0)));
+}
+
+void clx_copy_leaf(ClCx *cx, MirValue dst, uint32_t to, MirValue src, uint32_t from) {
+  cl_fn *f = cx->fb;
+  const cl_type want = clx_reg_type(clx_value_leaves(cx, dst).ptr[to]);
+  const cl_type have = clx_reg_type(clx_value_leaves(cx, src).ptr[from]);
+  cl_val v = clx_get(cx, src, from);
+  if (want != have) {
+    if (want == CL_I8) v = cl_icmp(f, CL_NE, v, cl_i64const(f, 0));
+    else if (have == CL_I8) v = cl_cast(f, CL_UEXTEND, CL_I64, v);
+    else v = cl_cast(f, CL_BITCAST, want, v);
+  }
+  clx_set(cx, dst, to, v);
+}
+
+bool clx_memory_op(ClCx *cx, const MirInst *inst, bool *handled) {
+  *handled = true;
+  switch ((MirOp)inst->op) {
+  case MOP_Slot:
+    if (inst->imm.tag == MI_INT) {
+      clx_set(cx, inst->res, 0, cl_stack_addr(cx->fb, cl_stack_slot(cx->fb, (uint32_t)inst->imm.i, 4), 0));
+    } else {
+      uint32_t bytes = clx_slot_bytes(cx, inst->imm.a);
+      cl_val addr = cl_stack_addr(cx->fb, cl_stack_slot(cx->fb, bytes, 3), 0);
+      cl_fill(cx->fb, addr, 0, bytes);
+      clx_set(cx, inst->res, 0, addr);
+    }
+    return true;
+  case MOP_Load:
+  case MOP_Take: clx_leaves_at(cx, inst->res, clx_arg(cx, inst, 0), true); return true;
+  case MOP_Store:
+  case MOP_Put: clx_leaves_at(cx, inst->args[1], clx_arg(cx, inst, 0), false); return true;
+  case MOP_PtrField: {
+    if (cx->module->type_defs.ptr[inst->imm.a].indirect) { cx->why = "record behind a pointer"; return false; }
+    const uint32_t off = inst->imm.c == 0 ? mir_field_offset(cx->layouts, inst->imm.a, inst->imm.b)
+                                          : mir_nested_field_offset(cx->layouts, inst->imm.a, inst->imm.b, inst->imm.c - 1);
+    clx_set(cx, inst->res, 0, cl_iadd(cx->fb, clx_arg(cx, inst, 0), clx_const(cx, off)));
+    return true;
+  }
+  default: *handled = false; return true;
+  }
+}
+
+/* ---- checked, pointer, and stack operations ---- */
 
 void clx_fault_if(ClCx *cx, cl_val condition, ClPost post, const cl_val *args, uint32_t nargs) {
   cl_fn *f = cx->fb;
   uint32_t exit = 0;
-  const bool leaves = fault_exit(cx, &exit);
-  const cl_block fault = cl_block_new(f);
-  const cl_block next = cl_block_new(f);
+  const bool leaves = mir_fault_exit(cx->func, cx->cur_block, cx->cur_index, &exit);
+  const cl_block fault = cl_block_new(f), next = cl_block_new(f);
   cl_cold(f, fault);
   cl_br(f, condition, fault, next);
   cl_enter(f, fault);
@@ -42,7 +142,6 @@ void clx_fault_if(ClCx *cx, cl_val condition, ClPost post, const cl_val *args, u
   if (leaves) {
     cl_jump0(f, cx->blocks[exit]);
   } else {
-    /* No exit to leave by (a function that only unwinds): the posted fault ends the program. */
     cl_call(f, clx_post_func(cx->mod, CLX_POST_FAULT_POSTED), NULL, 0, NULL);
     cl_trap(f, 1);
   }
@@ -50,245 +149,94 @@ void clx_fault_if(ClCx *cx, cl_val condition, ClPost post, const cl_val *args, u
   cx->cur = next;
 }
 
-/* The operations that overflow-check: the result is the first member of the pair and the second says whether it
- * overflowed. Signed overflow faults as overflow, unsigned as out of range. */
-typedef struct Overflow {
-  MirOp op;
-  cl_ovfop cl;
-  ClPost fault;
-} Overflow;
-
-static const Overflow overflows[] = {
-    {MOP_IAddChk, CL_SADD_OVF, CLX_POST_INT_OVERFLOW}, {MOP_ISubChk, CL_SSUB_OVF, CLX_POST_INT_OVERFLOW},
-    {MOP_IMulChk, CL_SMUL_OVF, CLX_POST_INT_OVERFLOW}, {MOP_INegChk, CL_SSUB_OVF, CLX_POST_INT_OVERFLOW},
-    {MOP_UAddChk, CL_UADD_OVF, CLX_POST_INT_RANGE},    {MOP_USubChk, CL_USUB_OVF, CLX_POST_INT_RANGE},
-    {MOP_UMulChk, CL_UMUL_OVF, CLX_POST_INT_RANGE},
-};
-
-static const Overflow *find_overflow(MirOp op) {
-  for (size_t index = 0; index < MS_COUNT_OF(overflows); index++) {
-    if (overflows[index].op == op) {
-      return &overflows[index];
-    }
-  }
-  return NULL;
-}
-
-static void checked_arith(ClCx *cx, const MirInst *inst, const Overflow *kind) {
-  cl_fn *f = cx->fb;
-  cl_val a = inst->op == MOP_INegChk ? clx_const(cx, 0) : clx_arg(cx, inst, 0);
-  cl_val b = inst->op == MOP_INegChk ? clx_arg(cx, inst, 0) : clx_arg(cx, inst, 1);
-  cl_ovf_result r = cl_ovf(f, kind->cl, a, b);
-  clx_set(cx, inst->res, 0, r.result);
-  int64_t lo = 0;
-  int64_t hi = 0;
-  const bool sized = mir_sized_result_range(cx->module, cx->func, inst, &lo, &hi);
-  clx_fault_if(cx, r.flag, sized ? CLX_POST_INT_RANGE : kind->fault, NULL, 0);
-}
-
-/* A check's result is defined before its fault branch, so the exit it leaves by may be joined by code that uses the
- * result (an inlined callee's exit continues in its caller); on the fault path it is a harmless value. A zero
- * divisor, and the one overflowing quotient, are replaced by 1 for the division itself. */
-
-/* `udiv.chk` and `urem.chk` fault on a zero divisor; the quotient and remainder of two unsigned values always fit. */
-static void checked_unsigned_div(ClCx *cx, const MirInst *inst) {
-  cl_fn *f = cx->fb;
-  const bool is_div = inst->op == MOP_UDivChk;
-  cl_val zero = cl_icmp(f, CL_EQ, clx_arg(cx, inst, 1), clx_const(cx, 0));
-  cl_val divisor = cl_select(f, zero, clx_const(cx, 1), clx_arg(cx, inst, 1));
-  clx_set(cx, inst->res, 0, is_div ? cl_udiv(f, clx_arg(cx, inst, 0), divisor) : cl_urem(f, clx_arg(cx, inst, 0), divisor));
-  clx_fault_if(cx, zero, is_div ? CLX_POST_DIV_ZERO : CLX_POST_REM_ZERO, NULL, 0);
-}
-
-/* `inarrow.opt`, `f2i.opt`: the optional is [fits, value]. The value leaf is the integer register itself (or
- * the saturating conversion of the float), which only means something when it fits. */
-static void opt_convert(ClCx *cx, const MirInst *inst) {
-  cl_fn *f = cx->fb;
-  const MirValue source = inst->args[0];
-  cl_val x = clx_get(cx, source, 0);
-  if (inst->op == MOP_INarrowOpt) {
-    int64_t lo = 0;
-    int64_t hi = 0;
-    const MirTy element = mir_ty_data(cx->module, clx_value_type(cx, inst->res))->elem;
-    mir_narrow_range(cx->module, clx_value_type(cx, source), element, &lo, &hi);
-    cl_val fits = cl_band(f, cl_icmp(f, CL_SGE, x, clx_const(cx, lo)), cl_icmp(f, CL_SLE, x, clx_const(cx, hi)));
-    clx_set(cx, inst->res, 0, fits);
-    clx_copy_leaf(cx, inst->res, 1, source, 0);
-    return;
-  }
-  cl_val ge = cl_fcmp(f, CL_FGE, x, cl_f64const(f, -9223372036854775808.0));
-  cl_val lt = cl_fcmp(f, CL_FLT, x, cl_f64const(f, 9223372036854775808.0));
-  clx_set(cx, inst->res, 0, cl_band(f, ge, lt));
-  clx_set(cx, inst->res, 1, cl_cast(f, CL_FCVT_TO_SINT_SAT, CL_I64, x));
-}
-
-/* `stack.low`, `stack.near`: whether the stack pointer is below the running segment's limit (plus the
- * headroom). The limit is the word at the end of the stack's region, which is aligned to its size, so one mask
- * of an address in the frame finds it. */
-static void stack_check(ClCx *cx, const MirInst *inst) {
-  cl_fn *f = cx->fb;
-  cl_val sp = cl_sp(f);
-  cl_val region = cl_band(f, sp, clx_const(cx, -(int64_t)MS_STACK_REGION));
-  cl_val cell = cl_iadd(f, region, clx_const(cx, (int64_t)(MS_STACK_REGION - MS_STACK_CELL_LIMIT)));
-  cl_val limit = cl_load(f, CL_I64, CL_NOTRAP, cell, 0);
-  if (inst->op == MOP_StackNear) {
-    limit = cl_iadd(f, limit, clx_const(cx, inst->imm.i));
-  }
-  clx_set(cx, inst->res, 0, cl_icmp(f, CL_ULT, sp, limit));
-}
-
-/* The memory type of an unsigned access `bytes` wide: `ptr.loadu` and `ptr.storeu` take 1, 2, 4 or 8, and any
- * other width is a word. */
-static uint32_t access_bits(int64_t bytes) {
-  return bytes == 1 || bytes == 2 || bytes == 4 ? (uint32_t)bytes * 8 : 64;
-}
-
-static void pointer_load(ClCx *cx, const MirInst *inst, uint32_t bits) {
-  cl_val base = clx_arg(cx, inst, 0);
-  clx_set(cx, inst->res, 0,
-         bits == 64 ? cl_load(cx->fb, CL_I64, CL_NOTRAP, base, 0)
-                    : cl_load_ext(cx->fb, bits, 0, CL_I64, CL_NOTRAP, base, 0));
-}
-
-static void pointer_store(ClCx *cx, const MirInst *inst, uint32_t bits) {
-  cl_val base = clx_arg(cx, inst, 0);
-  if (bits == 64) {
-    cl_store(cx->fb, CL_NOTRAP, clx_arg(cx, inst, 1), base, 0);
-    return;
-  }
-  cl_store_trunc(cx->fb, bits, CL_NOTRAP, clx_arg(cx, inst, 1), base, 0);
-}
-
-/* `ptr.add`, `ptr.loadu`, `ptr.storeu`, `free`; false when `inst` is none. */
-static bool pointer_op(ClCx *cx, const MirInst *inst) {
-  cl_fn *f = cx->fb;
-  const uint32_t bits = access_bits(inst->imm.tag == MI_INT ? inst->imm.i : 8);
-  switch ((MirOp)inst->op) {
-  case MOP_Free: {
-    if (inst->imm.tag != MI_NONE) {
-      return false; /* a collection field: clx_record_op */
-    }
-    cl_call(f, clx_runtime_func(cx->mod, "msrt_free", 1, false), (cl_val[]){clx_arg(cx, inst, 0)}, 1, NULL);
-    return true;
-  }
-  case MOP_PtrAdd:
-    clx_set(cx, inst->res, 0, cl_iadd(f, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1)));
-    return true;
-  case MOP_PtrLoadU:
-    pointer_load(cx, inst, bits);
-    return true;
-  case MOP_PtrStoreU:
-    pointer_store(cx, inst, bits);
-    return true;
-  default:
-    return false;
-  }
-}
-
 bool clx_checked_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  const Overflow *overflow = find_overflow((MirOp)inst->op);
-  if (overflow != NULL) {
-    checked_arith(cx, inst, overflow);
+  static const struct { MirOp op; cl_ovfop cl; ClPost fault; } OVERFLOWS[] = {
+      {MOP_IAddChk, CL_SADD_OVF, CLX_POST_INT_OVERFLOW}, {MOP_ISubChk, CL_SSUB_OVF, CLX_POST_INT_OVERFLOW},
+      {MOP_IMulChk, CL_SMUL_OVF, CLX_POST_INT_OVERFLOW}, {MOP_INegChk, CL_SSUB_OVF, CLX_POST_INT_OVERFLOW},
+      {MOP_UAddChk, CL_UADD_OVF, CLX_POST_INT_RANGE},    {MOP_USubChk, CL_USUB_OVF, CLX_POST_INT_RANGE},
+      {MOP_UMulChk, CL_UMUL_OVF, CLX_POST_INT_RANGE},
+  };
+  cl_fn *f = cx->fb;
+  for (size_t i = 0; i < MS_COUNT_OF(OVERFLOWS); i++) {
+    if (OVERFLOWS[i].op != (MirOp)inst->op) continue;
+    cl_val a = inst->op == MOP_INegChk ? clx_const(cx, 0) : clx_arg(cx, inst, 0);
+    cl_val b = inst->op == MOP_INegChk ? clx_arg(cx, inst, 0) : clx_arg(cx, inst, 1);
+    cl_ovf_result r = cl_ovf(f, OVERFLOWS[i].cl, a, b);
+    clx_set(cx, inst->res, 0, r.result);
+    int64_t lo = 0, hi = 0;
+    clx_fault_if(cx, r.flag, mir_sized_result_range(cx->module, cx->func, inst, &lo, &hi) ? CLX_POST_INT_RANGE : OVERFLOWS[i].fault, NULL, 0);
     return true;
   }
+  const int64_t w = inst->imm.tag == MI_INT ? inst->imm.i : 8;
+  const uint32_t bits = w == 1 || w == 2 || w == 4 ? (uint32_t)w * 8 : 64;
   switch ((MirOp)inst->op) {
   case MOP_UDivChk:
-  case MOP_URemChk:
-    checked_unsigned_div(cx, inst);
-    return true;
-  case MOP_FaultSite: /* the checked instruction before it reaches this block's exit by its cold path; this test is false */
-    clx_set(cx, inst->res, 0, cl_iconst(cx->fb, CL_I8, 0));
-    return true;
-  case MOP_INarrowOpt:
-  case MOP_F2IOpt:
-    opt_convert(cx, inst);
-    return true;
-  case MOP_StackNear:
-    stack_check(cx, inst);
-    return true;
-  default:
-    break;
-  }
-  if (pointer_op(cx, inst)) {
+  case MOP_URemChk: {
+    const bool is_div = inst->op == MOP_UDivChk;
+    cl_val zero = cl_icmp(f, CL_EQ, clx_arg(cx, inst, 1), clx_const(cx, 0));
+    cl_val div = cl_select(f, zero, clx_const(cx, 1), clx_arg(cx, inst, 1));
+    clx_set(cx, inst->res, 0, is_div ? cl_udiv(f, clx_arg(cx, inst, 0), div) : cl_urem(f, clx_arg(cx, inst, 0), div));
+    clx_fault_if(cx, zero, is_div ? CLX_POST_DIV_ZERO : CLX_POST_REM_ZERO, NULL, 0);
     return true;
   }
-  *handled = false;
-  return true;
+  case MOP_FaultSite: clx_set(cx, inst->res, 0, cl_iconst(f, CL_I8, 0)); return true;
+  case MOP_INarrowOpt: {
+    int64_t lo = 0, hi = 0;
+    const MirValue src = inst->args[0];
+    mir_narrow_range(cx->module, clx_value_type(cx, src), mir_ty_data(cx->module, clx_value_type(cx, inst->res))->elem, &lo, &hi);
+    cl_val x = clx_get(cx, src, 0);
+    clx_set(cx, inst->res, 0, cl_band(f, cl_icmp(f, CL_SGE, x, clx_const(cx, lo)), cl_icmp(f, CL_SLE, x, clx_const(cx, hi))));
+    clx_copy_leaf(cx, inst->res, 1, src, 0);
+    return true;
+  }
+  case MOP_F2IOpt: {
+    cl_val x = clx_arg(cx, inst, 0);
+    cl_val ge = cl_fcmp(f, CL_FGE, x, cl_f64const(f, -9223372036854775808.0));
+    cl_val lt = cl_fcmp(f, CL_FLT, x, cl_f64const(f, 9223372036854775808.0));
+    clx_set(cx, inst->res, 0, cl_band(f, ge, lt));
+    clx_set(cx, inst->res, 1, cl_cast(f, CL_FCVT_TO_SINT_SAT, CL_I64, x));
+    return true;
+  }
+  case MOP_StackNear: {
+    cl_val sp = cl_sp(f);
+    cl_val region = cl_band(f, sp, clx_const(cx, -(int64_t)MS_STACK_REGION));
+    cl_val cell = cl_iadd(f, region, clx_const(cx, (int64_t)(MS_STACK_REGION - MS_STACK_CELL_LIMIT)));
+    cl_val limit = cl_iadd(f, cl_load(f, CL_I64, CL_NOTRAP, cell, 0), clx_const(cx, inst->imm.i));
+    clx_set(cx, inst->res, 0, cl_icmp(f, CL_ULT, sp, limit));
+    return true;
+  }
+  case MOP_Free:
+    if (inst->imm.tag != MI_NONE) { *handled = false; return true; }
+    cl_call(f, clx_runtime_func(cx->mod, "msrt_free", 1, false), (cl_val[]){clx_arg(cx, inst, 0)}, 1, NULL);
+    return true;
+  case MOP_PtrAdd: clx_set(cx, inst->res, 0, cl_iadd(f, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1))); return true;
+  case MOP_PtrLoadU: {
+    cl_val base = clx_arg(cx, inst, 0);
+    clx_set(cx, inst->res, 0, bits == 64 ? cl_load(f, CL_I64, CL_NOTRAP, base, 0) : cl_load_ext(f, bits, 0, CL_I64, CL_NOTRAP, base, 0));
+    return true;
+  }
+  case MOP_PtrStoreU: {
+    cl_val base = clx_arg(cx, inst, 0);
+    if (bits == 64) cl_store(f, CL_NOTRAP, clx_arg(cx, inst, 1), base, 0);
+    else cl_store_trunc(f, bits, CL_NOTRAP, clx_arg(cx, inst, 1), base, 0);
+    return true;
+  }
+  default: *handled = false; return true;
+  }
 }
 
-/* Owns the arithmetic, comparison and constant operations that are one or a few Cranelift instructions. */
+/* ---- scalar and string operations ---- */
 
-/* A Float32 lives in an f64 register: round it once to binary32 and back. */
 static cl_val round_to_float32(ClCx *cx, cl_val v) {
-  return cl_cast(cx->fb, CL_FPROMOTE, CL_F64,
-                    cl_cast(cx->fb, CL_FDEMOTE, CL_F32, v));
+  return cl_cast(cx->fb, CL_FPROMOTE, CL_F64, cl_cast(cx->fb, CL_FDEMOTE, CL_F32, v));
 }
 
-static bool is_float32(ClCx *cx, MirValue value) {
-  MsSpan leaves = clx_value_leaves(cx, value);
+static bool is_float32(ClCx *cx, MirValue v) {
+  MsSpan leaves = clx_value_leaves(cx, v);
   return leaves.len == 1 && leaves.ptr[0] == MIR_LEAF_F32;
 }
 
-/* Operations that are one Cranelift instruction on their two operands. Shifts take their amount modulo the width in
- * Cranelift, as MIR's do. */
-typedef struct Binary {
-  MirOp op;
-  cl_binop cl;
-  bool is_float;
-} Binary;
-
-static const Binary binaries[] = {
-    {MOP_IAdd, CL_IADD, false}, {MOP_ISub, CL_ISUB, false}, {MOP_IMul, CL_IMUL, false},
-    {MOP_And, CL_BAND, false},  {MOP_Or, CL_BOR, false},    {MOP_Xor, CL_BXOR, false},
-    {MOP_Shl, CL_ISHL, false},  {MOP_Sshr, CL_SSHR, false}, {MOP_Ushr, CL_USHR, false},
-    {MOP_FAdd, CL_FADD, true},  {MOP_FSub, CL_FSUB, true},  {MOP_FMul, CL_FMUL, true},
-    {MOP_FDiv, CL_FDIV, true},  {MOP_SDiv, CL_SDIV, false}, {MOP_SRem, CL_SREM, false},
-    {MOP_Rotl, CL_ROTL, false}, {MOP_Rotr, CL_ROTR, false}, {MOP_UMulHi, CL_UMULHI, false},
-};
-
-static const Binary *find_binary(MirOp op) {
-  for (size_t index = 0; index < MS_COUNT_OF(binaries); index++) {
-    if (binaries[index].op == op) {
-      return &binaries[index];
-    }
-  }
-  return NULL;
-}
-
-static void binary_inst(ClCx *cx, const MirInst *inst, const Binary *binary) {
-  cl_val v = cl_binary(cx->fb, binary->cl, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1));
-  if (binary->is_float && is_float32(cx, inst->res)) {
-    v = round_to_float32(cx, v); /* computed in double (exact enough for + - * /), rounded once to binary32 */
-  }
-  clx_set(cx, inst->res, 0, v);
-}
-
-static cl_val float_function(ClCx *cx, const MirInst *inst) {
-  cl_unop op = CL_TRUNC;
-  switch ((MirOp)inst->op) {
-  case MOP_FSqrt:
-    op = CL_SQRT;
-    break;
-  case MOP_FAbs:
-    op = CL_FABS;
-    break;
-  case MOP_FFloor:
-    op = CL_FLOOR;
-    break;
-  case MOP_FCeil:
-    op = CL_CEIL;
-    break;
-  default:
-    break;
-  }
-  cl_val v = cl_unary(cx->fb, op, clx_arg(cx, inst, 0));
-  return inst->op == MOP_FSqrt && is_float32(cx, inst->res) ? round_to_float32(cx, v) : v;
-}
-
-/* An unsigned 64-bit integer to binary32 with one rounding: a value with the top bit set is halved, keeping the low bit
- * as a sticky bit so the rounding sees it, converted as a signed one, and doubled (exact). Cranelift's own unsigned
- * conversion to a 32-bit float does not lower on x64 (0.136). */
 static cl_val unsigned_to_float32(ClCx *cx, cl_val v) {
   cl_fn *f = cx->fb;
   cl_val top = cl_icmp(f, CL_SLT, v, clx_const(cx, 0));
@@ -297,176 +245,141 @@ static cl_val unsigned_to_float32(ClCx *cx, cl_val v) {
   return cl_select(f, top, cl_fadd(f, single, single), single);
 }
 
-/* One rounding, straight to binary32 for a Float32 result: through a double it would round twice at the midpoints. */
-static cl_val int_to_float(ClCx *cx, const MirInst *inst) {
-  const cl_castop convert = inst->op == MOP_U2F ? CL_FCVT_FROM_UINT : CL_FCVT_FROM_SINT;
-  if (clx_value_leaves(cx, inst->res).ptr[0] == MIR_LEAF_F32) {
-    const cl_val single = inst->op == MOP_U2F ? unsigned_to_float32(cx, clx_arg(cx, inst, 0))
-                                                 : cl_cast(cx->fb, convert, CL_F32, clx_arg(cx, inst, 0));
-    return cl_cast(cx->fb, CL_FPROMOTE, CL_F64, single);
+bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
+  *handled = true;
+  static const struct { MirOp op; cl_binop cl; bool is_float; } BINARIES[] = {
+      {MOP_IAdd, CL_IADD, false}, {MOP_ISub, CL_ISUB, false}, {MOP_IMul, CL_IMUL, false},
+      {MOP_And, CL_BAND, false},  {MOP_Or, CL_BOR, false},    {MOP_Xor, CL_BXOR, false},
+      {MOP_Shl, CL_ISHL, false},  {MOP_Sshr, CL_SSHR, false}, {MOP_Ushr, CL_USHR, false},
+      {MOP_FAdd, CL_FADD, true},  {MOP_FSub, CL_FSUB, true},  {MOP_FMul, CL_FMUL, true},
+      {MOP_FDiv, CL_FDIV, true},  {MOP_SDiv, CL_SDIV, false}, {MOP_SRem, CL_SREM, false},
+      {MOP_Rotl, CL_ROTL, false}, {MOP_Rotr, CL_ROTR, false}, {MOP_UMulHi, CL_UMULHI, false},
+  };
+  for (size_t i = 0; i < MS_COUNT_OF(BINARIES); i++) {
+    if (BINARIES[i].op != (MirOp)inst->op) continue;
+    cl_val v = cl_binary(cx->fb, BINARIES[i].cl, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1));
+    if (BINARIES[i].is_float && is_float32(cx, inst->res)) v = round_to_float32(cx, v);
+    clx_set(cx, inst->res, 0, v);
+    return true;
   }
-  return cl_cast(cx->fb, convert, CL_F64, clx_arg(cx, inst, 0));
-}
-
-/* `f.bits`: the bit pattern of a Float (64 bits) or Float32 (its 32 bits, as a non-negative Int). */
-static cl_val float_bits(ClCx *cx, const MirInst *inst) {
-  if (inst->imm.i == 32) {
-    cl_val narrow = cl_cast(cx->fb, CL_FDEMOTE, CL_F32, clx_arg(cx, inst, 0));
-    return cl_cast(cx->fb, CL_UEXTEND, CL_I64, cl_cast(cx->fb, CL_BITCAST, CL_I32, narrow));
-  }
-  return cl_cast(cx->fb, CL_BITCAST, CL_I64, clx_arg(cx, inst, 0));
-}
-
-/* `bits.f`: a Float of 64 bits, or a Float32 of the low 32 bits. */
-static cl_val bits_float(ClCx *cx, const MirInst *inst) {
-  if (inst->imm.i == 32) {
-    cl_val low = cl_cast(cx->fb, CL_IREDUCE, CL_I32, clx_arg(cx, inst, 0));
-    return cl_cast(cx->fb, CL_FPROMOTE, CL_F64, cl_cast(cx->fb, CL_BITCAST, CL_F32, low));
-  }
-  return cl_cast(cx->fb, CL_BITCAST, CL_F64, clx_arg(cx, inst, 0));
-}
-
-/* The one-operand operations; false when `inst` is not one. */
-static bool unary_inst(ClCx *cx, const MirInst *inst) {
   cl_fn *f = cx->fb;
   cl_val x = inst->nargs > 0 ? clx_arg(cx, inst, 0) : (cl_val){0};
-  cl_val v;
   switch ((MirOp)inst->op) {
-  case MOP_Not: {
-    const cl_type type = clx_value_reg_type(cx, inst->res);
-    v = cl_bxor(f, x, cl_iconst(f, type, 1));
-    break;
-  }
-  case MOP_FNeg:
-    v = cl_fneg(f, x);
-    break;
+  case MOP_Not: clx_set(cx, inst->res, 0, cl_bxor(f, x, cl_iconst(f, clx_value_reg_type(cx, inst->res), 1))); return true;
+  case MOP_FNeg: clx_set(cx, inst->res, 0, cl_fneg(f, x)); return true;
+  case MOP_B2I: clx_set(cx, inst->res, 0, cl_cast(f, CL_UEXTEND, CL_I64, x)); return true;
+  case MOP_INeg: clx_set(cx, inst->res, 0, cl_ineg(f, x)); return true;
+  case MOP_Clz: clx_set(cx, inst->res, 0, cl_clz(f, x)); return true;
+  case MOP_Ctz: clx_set(cx, inst->res, 0, cl_ctz(f, x)); return true;
+  case MOP_Popcnt: clx_set(cx, inst->res, 0, cl_popcnt(f, x)); return true;
   case MOP_I2F:
-  case MOP_U2F:
-    v = int_to_float(cx, inst);
-    break;
+  case MOP_U2F: {
+    const cl_castop conv = inst->op == MOP_U2F ? CL_FCVT_FROM_UINT : CL_FCVT_FROM_SINT;
+    if (clx_value_leaves(cx, inst->res).ptr[0] == MIR_LEAF_F32) {
+      cl_val s = inst->op == MOP_U2F ? unsigned_to_float32(cx, x) : cl_cast(f, conv, CL_F32, x);
+      clx_set(cx, inst->res, 0, cl_cast(f, CL_FPROMOTE, CL_F64, s));
+    } else {
+      clx_set(cx, inst->res, 0, cl_cast(f, conv, CL_F64, x));
+    }
+    return true;
+  }
   case MOP_FBits:
-    v = float_bits(cx, inst);
-    break;
+    clx_set(cx, inst->res, 0,
+            inst->imm.i == 32 ? cl_cast(f, CL_UEXTEND, CL_I64, cl_cast(f, CL_BITCAST, CL_I32, cl_cast(f, CL_FDEMOTE, CL_F32, x)))
+                              : cl_cast(f, CL_BITCAST, CL_I64, x));
+    return true;
   case MOP_BitsF:
-    v = bits_float(cx, inst);
-    break;
-  case MOP_B2I:
-    v = cl_cast(f, CL_UEXTEND, CL_I64, x);
-    break;
-  case MOP_INeg:
-    v = cl_ineg(f, x);
-    break;
-  case MOP_Clz:
-    v = cl_clz(f, x);
-    break;
-  case MOP_Ctz:
-    v = cl_ctz(f, x);
-    break;
-  case MOP_Popcnt:
-    v = cl_popcnt(f, x);
-    break;
+    clx_set(cx, inst->res, 0,
+            inst->imm.i == 32 ? cl_cast(f, CL_FPROMOTE, CL_F64, cl_cast(f, CL_BITCAST, CL_F32, cl_cast(f, CL_IREDUCE, CL_I32, x)))
+                              : cl_cast(f, CL_BITCAST, CL_F64, x));
+    return true;
   case MOP_FSqrt:
   case MOP_FAbs:
   case MOP_FFloor:
   case MOP_FCeil:
-  case MOP_FTrunc:
-    v = float_function(cx, inst);
-    break;
-  default:
-    return false;
+  case MOP_FTrunc: {
+    cl_unop op = inst->op == MOP_FSqrt ? CL_SQRT : (inst->op == MOP_FAbs ? CL_FABS : (inst->op == MOP_FFloor ? CL_FLOOR : (inst->op == MOP_FCeil ? CL_CEIL : CL_TRUNC)));
+    cl_val v = cl_unary(f, op, x);
+    clx_set(cx, inst->res, 0, inst->op == MOP_FSqrt && is_float32(cx, inst->res) ? round_to_float32(cx, v) : v);
+    return true;
   }
-  clx_set(cx, inst->res, 0, v);
-  return true;
-}
-
-static cl_icmp_cc int_condition(MirCc cc) {
-  static const cl_icmp_cc names[] = {CL_EQ, CL_NE, CL_SLT, CL_SLE, CL_SGT, CL_SGE, CL_ULT, CL_ULE, CL_UGT, CL_UGE};
-  return names[cc];
-}
-
-/* Ordered, except `!=`, which is also true for an unordered pair. */
-static cl_fcmp_cc float_condition(MirCc cc) {
-  static const cl_fcmp_cc names[] = {CL_FEQ, CL_FNE, CL_FLT, CL_FLE, CL_FGT, CL_FGE};
-  return names[cc];
-}
-
-static void compare_inst(ClCx *cx, const MirInst *inst) {
-  const MirCc cc = (MirCc)inst->imm.a;
-  cl_val v;
-  if (inst->op == MOP_FCmp) {
-    v = cl_fcmp(cx->fb, float_condition(cc), clx_arg(cx, inst, 0), clx_arg(cx, inst, 1));
-  } else {
-    v = cl_icmp(cx->fb, int_condition(cc), clx_arg(cx, inst, 0), clx_arg(cx, inst, 1));
+  case MOP_Select: clx_set(cx, inst->res, 0, cl_select(f, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1), clx_arg(cx, inst, 2))); return true;
+  case MOP_IConst: clx_set(cx, inst->res, 0, cl_iconst(f, clx_value_reg_type(cx, inst->res), inst->imm.i)); return true;
+  case MOP_BConst: clx_set(cx, inst->res, 0, cl_iconst(f, CL_I8, inst->imm.a != 0 ? 1 : 0)); return true;
+  case MOP_FConst: {
+    double val;
+    const int64_t bits = inst->imm.i;
+    __builtin_memcpy(&val, &bits, sizeof val);
+    clx_set(cx, inst->res, 0, cl_f64const(f, val));
+    return true;
   }
-  clx_set(cx, inst->res, 0, v);
+  case MOP_ICmp:
+  case MOP_FCmp: {
+    static const cl_icmp_cc IC[] = {CL_EQ, CL_NE, CL_SLT, CL_SLE, CL_SGT, CL_SGE, CL_ULT, CL_ULE, CL_UGT, CL_UGE};
+    static const cl_fcmp_cc FC[] = {CL_FEQ, CL_FNE, CL_FLT, CL_FLE, CL_FGT, CL_FGE};
+    clx_set(cx, inst->res, 0, inst->op == MOP_FCmp ? cl_fcmp(f, FC[inst->imm.a], x, clx_arg(cx, inst, 1))
+                                                   : cl_icmp(f, IC[inst->imm.a], x, clx_arg(cx, inst, 1)));
+    return true;
+  }
+  case MOP_Conv: {
+    MsSpan out = clx_value_leaves(cx, inst->res);
+    if (out.len == 1 && out.ptr[0] == MIR_LEAF_F32 && clx_value_leaves(cx, inst->args[0]).ptr[0] == MIR_LEAF_F64) {
+      clx_set(cx, inst->res, 0, round_to_float32(cx, x));
+    } else {
+      clx_copy_run(cx, inst->res, 0, inst->args[0], 0, (uint32_t)out.len);
+    }
+    return true;
+  }
+  case MOP_Undef: clx_zero_run(cx, inst->res, 0, (uint32_t)clx_value_leaves(cx, inst->res).len); return true;
+  case MOP_VoidConst: return true;
+  default: *handled = false; return true;
+  }
 }
 
-/* A constant. The float's bits are a 64-bit integer, so no decimal text can round it. */
-static void constant_inst(ClCx *cx, const MirInst *inst) {
+bool clx_string_op(ClCx *cx, const MirInst *inst, bool *handled) {
+  *handled = true;
   cl_fn *f = cx->fb;
   switch ((MirOp)inst->op) {
-  case MOP_FConst: {
-    double value;
-    const int64_t bits = inst->imm.i;
-    __builtin_memcpy(&value, &bits, sizeof value);
-    clx_set(cx, inst->res, 0, cl_f64const(f, value));
-    return;
-  }
-  case MOP_BConst:
-    clx_set(cx, inst->res, 0, cl_iconst(f, CL_I8, inst->imm.a != 0 ? 1 : 0));
-    return;
-  default:
-    clx_set(cx, inst->res, 0, cl_iconst(f, clx_value_reg_type(cx, inst->res), inst->imm.i));
-    return;
-  }
-}
-
-/* `conv`: a Float32 result of a double takes one rounding; anything else copies its leaves. */
-static void conversion_inst(ClCx *cx, const MirInst *inst) {
-  MsSpan out = clx_value_leaves(cx, inst->res);
-  const bool round = out.len == 1 && out.ptr[0] == MIR_LEAF_F32 &&
-                     clx_value_leaves(cx, inst->args[0]).ptr[0] == MIR_LEAF_F64;
-  if (round) {
-    clx_set(cx, inst->res, 0, round_to_float32(cx, clx_arg(cx, inst, 0)));
-    return;
-  }
-  clx_copy_run(cx, inst->res, 0, inst->args[0], 0, (uint32_t)out.len);
-}
-
-bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
-  *handled = true;
-  const Binary *binary = find_binary((MirOp)inst->op);
-  if (binary != NULL) {
-    binary_inst(cx, inst, binary);
+  case MOP_StrBytes: {
+    MirValue text = inst->args[0];
+    cl_val w1 = clx_get(cx, text, 1);
+    cl_val is_inline = cl_icmp(f, CL_EQ, cl_ushr(f, w1, clx_const(cx, MS_STRING_TAG_SHIFT)), clx_const(cx, MS_STRING_TAG_INLINE));
+    cl_val ilen = cl_band(f, cl_ushr(f, w1, clx_const(cx, MS_STRING_INLINE_SHIFT)), clx_const(cx, MS_STRING_INLINE_MAX));
+    cl_val llen = cl_band(f, w1, clx_const(cx, (int64_t)MS_STRING_LENGTH_MASK));
+    clx_set(cx, inst->res, 0, cl_select(f, is_inline, ilen, llen));
     return true;
   }
-  if (unary_inst(cx, inst)) {
+  case MOP_StrData: {
+    MirValue text = inst->args[0];
+    cl_val cell = cl_stack_addr(f, cl_stack_slot(f, 16, 3), 0), w1 = clx_get(cx, text, 1);
+    cl_store(f, CL_NOTRAP, clx_get(cx, text, 0), cell, 0);
+    cl_store(f, CL_NOTRAP, w1, cell, 8);
+    cl_val is_inline = cl_icmp(f, CL_EQ, cl_ushr(f, w1, clx_const(cx, MS_STRING_TAG_SHIFT)), clx_const(cx, MS_STRING_TAG_INLINE));
+    clx_set(cx, inst->res, 0, cl_select(f, is_inline, cell, clx_get(cx, text, 0)));
     return true;
   }
-  switch ((MirOp)inst->op) {
-  case MOP_Select:
-    clx_set(cx, inst->res, 0, cl_select(cx->fb, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1), clx_arg(cx, inst, 2)));
-    return true;
-  case MOP_IConst:
-  case MOP_BConst:
-  case MOP_FConst:
-    constant_inst(cx, inst);
-    return true;
-  case MOP_ICmp:
-  case MOP_FCmp:
-    compare_inst(cx, inst);
-    return true;
-  case MOP_Conv:
-    conversion_inst(cx, inst);
-    return true;
-  case MOP_Undef: {
-    clx_zero_run(cx, inst->res, 0, (uint32_t)clx_value_leaves(cx, inst->res).len);
+  case MOP_MemCopy: cl_copy_dyn(f, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1), clx_arg(cx, inst, 2)); return true;
+  case MOP_BytesLit:
+  case MOP_ConstView: {
+    const uint32_t id = (uint32_t)inst->imm.i;
+    const bool is_bytes = inst->op == MOP_BytesLit;
+    const uint32_t count = is_bytes ? (uint32_t)cx->module->blobs.ptr[id].len : cx->module->list_consts.ptr[id].count;
+    if (count == 0) {
+      for (uint32_t l = 0; l < 3; l++) clx_set(cx, inst->res, l, clx_const(cx, 0));
+      return true;
+    }
+    const uint32_t sym = is_bytes ? cx->mod->data->blobs.ptr[id] : cx->mod->data->list_consts.ptr[id];
+    if (sym == MIR_NONE) { cx->why = "constant data without a symbol"; return false; }
+    const cl_val image = cl_data_addr(f, cx->mod->syms[sym]);
+    if (!is_bytes && mir_ty_is_map_or_set(cx->module, mir_value_ty(cx->func, inst->res))) { /* a map: the words of its image */
+      for (uint32_t word = 0; word < MIR_MAP_WORDS; word++) clx_set(cx, inst->res, word, cl_load(f, CL_I64, CL_NOTRAP, image, (int32_t)(word * 8)));
+      return true;
+    }
+    clx_set(cx, inst->res, 0, image);
+    clx_set(cx, inst->res, 1, clx_const(cx, count));
+    clx_set(cx, inst->res, 2, clx_const(cx, 0));
     return true;
   }
-  case MOP_VoidConst:
-    return true; /* nothing to write */
-  default:
-    *handled = false;
-    return true;
+  default: *handled = false; return true;
   }
 }

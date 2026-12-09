@@ -4,8 +4,8 @@
 // stack.
 enum Op {
 	Push(v Int)
-	Load(slot Int)
-	Store(slot Int)
+	Load(slot UInt)
+	Store(slot UInt)
 	Add
 	Mul
 	Mod
@@ -19,40 +19,11 @@ fn program(n, m Int) List[Op] {
 	// total = 0; i = 0; while i < n: j = 0; while j < m: total += (i * j) % 7; j += 1;
 	// i += 1
 	return [
-		Op.Push(0),
-		Op.Store(0),
-		Op.Push(0),
-		Op.Store(1),
-		Op.Load(1),
-		Op.Push(n),
-		Op.Lt,
-		Op.Jz(33),
-		Op.Push(0),
-		Op.Store(2),
-		Op.Load(2),
-		Op.Push(m),
-		Op.Lt,
-		Op.Jz(28),
-		Op.Load(0),
-		Op.Load(1),
-		Op.Load(2),
-		Op.Mul,
-		Op.Push(7),
-		Op.Mod,
-		Op.Add,
-		Op.Store(0),
-		Op.Load(2),
-		Op.Push(1),
-		Op.Add,
-		Op.Store(2),
-		Op.Jmp(10),
-		Op.Halt,
-		Op.Load(1),
-		Op.Push(1),
-		Op.Add,
-		Op.Store(1),
-		Op.Jmp(4),
-		Op.Halt,
+		Op.Push(0), Op.Store(0), Op.Push(0), Op.Store(1), Op.Load(1), Op.Push(n), Op.Lt,
+		Op.Jz(33), Op.Push(0), Op.Store(2), Op.Load(2), Op.Push(m), Op.Lt, Op.Jz(28),
+		Op.Load(0), Op.Load(1), Op.Load(2), Op.Mul, Op.Push(7), Op.Mod, Op.Add,
+		Op.Store(0), Op.Load(2), Op.Push(1), Op.Add, Op.Store(2), Op.Jmp(10), Op.Halt,
+		Op.Load(1), Op.Push(1), Op.Add, Op.Store(1), Op.Jmp(4), Op.Halt
 	]
 }
 

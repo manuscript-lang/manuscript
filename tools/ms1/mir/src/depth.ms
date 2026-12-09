@@ -197,15 +197,10 @@ fn frame_struct(var mod MirModule, f MirFunc, var made Map[String, UInt32]) UInt
 	idx := mod.structs.length()
 	field_count := types.length()
 	ty := MIR_TY_STRUCT_BASE + id32(idx)
-	mod.structs.append(
-		MirStruct(
-			name: f"__frame{idx}",
-			field_types: types,
-			field_names: names,
-			field_default_funcs: [id32(0)].repeated(field_count),
-			field_is_ptr: ptrs,
-		)
-	)
+	mod.structs.append(MirStruct(
+		name: f"__frame{idx}", field_types: types, field_names: names,
+		field_default_funcs: [id32(0)].repeated(field_count), field_is_ptr: ptrs
+	))
 	made[key] = ty
 	return ty
 }
@@ -234,12 +229,7 @@ fn make_shim(f MirFunc, fid Int, frame UInt32) MirFunc {
 
 	for p in 0..argc {
 		field := shim.emit(
-			b,
-			MOP_FIELD_GET,
-			f.local_types[p],
-			loaded,
-			id32(p),
-			span_none(),
+			b, MOP_FIELD_GET, f.local_types[p], loaded, id32(p), span_none()
 		)
 		_e := shim.push_extra(field)
 	}
@@ -325,12 +315,8 @@ fn add_check(var f MirFunc, shim_id, frame, headroom UInt32, move body_span Span
 		for v in vals { _e := f.push_extra(v) }
 
 		record := f.emit(
-			grow,
-			MOP_STRUCT_INIT,
-			frame,
-			frame - MIR_TY_STRUCT_BASE,
-			init_ex,
-			span_none(),
+			grow, MOP_STRUCT_INIT, frame, frame - MIR_TY_STRUCT_BASE, init_ex,
+			span_none()
 		)
 		_st := f.emit(grow, MOP_LOCAL_STORE, MIR_TY_VOID, slot, record, span_none())
 	}
@@ -361,11 +347,8 @@ fn split_body(var mod MirModule, f MirFunc) MirFunc {
 	mod.funcs.append(body)
 
 	var stub = mir_func_new(
-		f.name.clone(),
-		f.exported,
-		f.param_count,
-		(0..f.param_count.to_int()).map(p => f.local_types[p]),
-		f.ret_type,
+		f.name.clone(), f.exported, f.param_count,
+		(0..f.param_count.to_int()).map(p => f.local_types[p]), f.ret_type
 	)
 	stub.param_is_var = f.param_is_var.clone()
 	stub.recv_move = f.recv_move
@@ -385,11 +368,8 @@ fn split_body(var mod MirModule, f MirFunc) MirFunc {
 
 	result := stub.emit(b, MOP_CALL, f.ret_type, body_id, call_ex, span_none())
 	stub.terminate(
-		b,
-		MOP_RET,
-		if f.ret_type == MIR_TY_VOID { MIR_NONE } else { result },
-		0,
-		span_none(),
+		b, MOP_RET, if f.ret_type == MIR_TY_VOID { MIR_NONE } else { result }, 0,
+		span_none()
 	)
 	return stub
 }
@@ -407,7 +387,9 @@ export fn insert_stack_checks(var mod MirModule) Bool {
 		if not has_body(f) { continue }
 
 		bound := frame_bound(mod, f)
-		if not (recursive[fi] or calls_indirectly(f) or bound > LARGE_FRAME) { continue }
+		if not (recursive[fi] or calls_indirectly(f) or bound > LARGE_FRAME) {
+			continue
+		}
 
 		frame := frame_struct(mod, f, made)
 		body_sp := if bound > STUB_FRAME { span_none() } else { first_body_span(f) }
@@ -431,10 +413,7 @@ export fn insert_stack_checks(var mod MirModule) Bool {
 		for si in 0..mod.structs.length() {
 			if (
 				struct_needs_drop(mod, si)
-				and type_is_recursive(
-					mod,
-					MIR_TY_STRUCT_BASE + id32(si),
-				)
+				and type_is_recursive(mod, MIR_TY_STRUCT_BASE + id32(si))
 			) {
 				mod.uses_runtime = true
 				break
@@ -445,10 +424,7 @@ export fn insert_stack_checks(var mod MirModule) Bool {
 			for ei in 0..mod.enums.length() {
 				if (
 					enum_needs_drop(mod, ei)
-					and type_is_recursive(
-						mod,
-						MIR_TY_ENUM_BASE + id32(ei),
-					)
+					and type_is_recursive(mod, MIR_TY_ENUM_BASE + id32(ei))
 				) {
 					mod.uses_runtime = true
 					break

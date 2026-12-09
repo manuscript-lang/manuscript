@@ -14,8 +14,8 @@ fn wrap(move n Node, i Int) Node {
 	return Node(i, [n])
 }
 
-fn Node.up(i Int) Node {
-	return Node(i, [self.clone()])
+fn move Node.up(i Int) Node {
+	return Node(i, [self])
 }
 
 test "a consumed function argument moves" {

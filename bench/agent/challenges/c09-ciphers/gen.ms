@@ -15,7 +15,7 @@ LETTERS := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 fn shift(text String, keys List[Int], fixed Int, use_keys Bool, sign Int) String {
 	var out = List[Int]()
-	var i = 0
+	var i UInt = 0
 
 	for ch in text.scalar_values() {
 		lower := ch >= 97 and ch <= 122
@@ -41,8 +41,7 @@ fn caesar_key(key String) Bool {
 		key.clone()
 	}
 	return (
-		digits.length() >= 1
-		and digits.length() <= 7
+		digits.length() >= 1 and digits.length() <= 7
 		and digits.chars().all(c => DIGITS.contains(c))
 	)
 }
@@ -65,9 +64,9 @@ fn solve_line(line String) String {
 		return shift(text, [], key.parse_int() or 0, false, sign)
 	}
 
-	if key.is_empty() or not key.chars().all(
-		c => LETTERS.contains(c)
-	) { return "error: bad key" }
+	if key.is_empty() or not key.chars().all(c => LETTERS.contains(c)) {
+		return "error: bad key"
+	}
 
 	ks := key.lower().scalar_values().map(c => c - 97)
 	return shift(text, ks, 0, true, sign)
@@ -161,8 +160,7 @@ export fn gen_c09() Void {
 				"x y z w\ncaesar y z w\ncaesar enc z w\nvigenere enc 5 w\nvigenere enc 5\n",
 			),
 			mk(
-				"blank-lines",
-				"\n  \ncaesar enc 1 a\n\n   \ncaesar dec 1 b\n",
+				"blank-lines", "\n  \ncaesar enc 1 a\n\n   \ncaesar dec 1 b\n"
 			),
 			mk("big", big.join("\n") + "\n"),
 		]

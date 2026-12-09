@@ -69,9 +69,6 @@ interface StringOperations {
 	// Returns a list with one String for each Unicode scalar, in order. The result
 	// borrows the receiver: use it in place, or `.clone()` it to keep it.
 	hold fn chars() List[&String]
-	// Reverses the order of Unicode scalars, so a combining sequence or grapheme
-	// cluster can come out reordered.
-	fn reverse() String
 	// Returns -1, 0 or 1 in lexical scalar order, without locale or normalization.
 	fn compare(other String) Int
 	// Splits at LF and CRLF, keeping interior empty lines and any standalone CR.
@@ -95,9 +92,6 @@ interface StringOperations {
 	// Repeats the text `count` times. A count of zero or below, or empty text, gives
 	// empty text. Output beyond the string limit faults, as `concat` does.
 	fn repeat(count UInt) String
-	// Replaces the first occurrence of `old`; text without a match is unchanged. An
-	// empty `old` matches at the start, so `new` is inserted there.
-	fn replace_first(old, new String) String
 	/*
     Replaces every nonoverlapping occurrence of `old`, scanning left to right; inserted text is not rescanned.
     An empty `old` matches at each scalar boundary, so `"ab".replace("", "-")` is `"-a-b-"`.
@@ -106,8 +100,6 @@ interface StringOperations {
 	fn replace(old, new String) String
 	// Counts the Unicode scalar values by scanning the text.
 	fn scalar_length() UInt
-	// Returns each Unicode scalar value as an integer.
-	fn scalar_values() List[Int]
 	// Splits at every exact separator, keeping empty pieces. Empty text with a nonempty
 	// separator yields `[""]`; an empty separator splits into scalars. The pieces
 	// borrow the receiver: use them in place, or `.clone()` the result to keep it.
@@ -143,11 +135,11 @@ interface StringOperations {
 	fn pad_start(target_length UInt, padding String = " ") String
 	// Pads on the right like `pad_start`. Example: `"id".pad_end(5, ".")` is `"id..."`.
 	fn pad_end(target_length UInt, padding String = " ") String
-	// Copies the bytes [start, end); negative bounds are relative to the end. Bounds
-	// outside the text clamp to it, and a start at or past the end gives `""`. A bound
-	// inside a scalar moves inward (start forward, end backward), so the result is
-	// always whole characters. The call never fails and leaves the receiver unchanged.
-	fn slice(start, end Int) String
+	// Copies the bytes [start, end). Bounds outside the text clamp to it, and a start
+	// at or past the end gives `""`. A bound inside a scalar moves inward (start
+	// forward, end backward), so the result is always whole characters. The call never
+	// fails and leaves the receiver unchanged.
+	fn slice(start, end UInt) String
 	// Borrows the bytes [start, end) of the receiver without copying; negative bounds
 	// are relative to the end. Bounds outside 0 <= start <= end <= length(), or inside
 	// a scalar, raise a fault. Like `Bytes.view`, the result borrows the receiver,
@@ -272,6 +264,8 @@ interface Int32Operations {
 interface UInt8Operations {
 	// Converts to Int; every value fits, so no check is needed.
 	fn to_int() Int
+	// Converts to UInt64; every value fits, so no check is needed.
+	fn to_uint64() UInt64
 }
 
 // Conversion operations for UInt16, an unsigned 16-bit integer.
@@ -280,6 +274,8 @@ interface UInt16Operations {
 	fn to_int() Int
 	// Converts to UInt8, or returns null when the value is outside UInt8's range.
 	fn to_uint8() UInt8?
+	// Converts to UInt64; every value fits, so no check is needed.
+	fn to_uint64() UInt64
 }
 
 // Conversion operations for UInt32, an unsigned 32-bit integer.
@@ -290,6 +286,8 @@ interface UInt32Operations {
 	fn to_int64() Int64
 	// Converts to Int; every value fits, so no check is needed.
 	fn to_int() Int
+	// Converts to UInt64; every value fits, so no check is needed.
+	fn to_uint64() UInt64
 }
 
 // Conversion operations for UInt64, an unsigned 64-bit integer.

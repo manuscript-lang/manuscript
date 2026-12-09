@@ -1,4 +1,4 @@
-// conform: tags=closures,control-flow,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=closures,control-flow,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 13
 // conform: deterministic=true
@@ -40,12 +40,11 @@ export fn main() Int {
 	say(f"b5 = {b5}")
 
 	s6 := "  padded  ".replace(s4, "日本語").replace(s4, "MiXeD CaSe").replace(
-		"back\\slash",
-		"naïve",
+		"back\\slash", "naïve"
 	)
 	say(f"s6 = [{s6}]")
 
-	b7 := (s4.scalar_length() >= i2)
+	b7 := ((s4.scalar_length().to_int() or 0) >= i2)
 	say(f"b7 = {b7}")
 
 	l8 := l3.filter(x => x > (-4))
@@ -57,7 +56,7 @@ export fn main() Int {
 	i10 := 26
 	say(f"i10 = {i10}")
 
-	i11 := l8.length()
+	i11 := (l8.length().to_int() or 0)
 	say(f"i11 = {i11}")
 
 	i12 := (i2 + 50)

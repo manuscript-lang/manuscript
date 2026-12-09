@@ -33,20 +33,19 @@ EDGE_PEM := (
 	+ "BTADAQH/MCwGA1UdEQQlMCOCCWVkZ2UudGVzdIcQAAAAAAAAAAAAAAAAAAAAAYcE\n"
 	+ "fwAAATAdBgNVHQ4EFgQUYRrSrPEwu3QS9obmEYiDqQ26AY0wCgYIKoZIzj0EAwID\n"
 	+ "RwAwRAIgK3wbGPzunJy/g4sVFZtZmHCQYpFk+TqDMdoYywaNwxACIEiYSPZ5B4y1\n"
-	+ "GvGiORNtLJbCCXIXdzk8AlrOjCpwi0t/\n"
-	+ "-----END CERTIFICATE-----\n"
+	+ "GvGiORNtLJbCCXIXdzk8AlrOjCpwi0t/\n" + "-----END CERTIFICATE-----\n"
 )
 
-fn u16(b Bytes, at Int) Int {
-	return b.get(at).to_int() * 256 + b.get(at + 1).to_int()
+fn u16(b Bytes, at UInt) UInt {
+	return b.get(at).to_uint64() * 256 + b.get(at + 1).to_uint64()
 }
 
-fn put_u16(var out BytesBuilder, v Int) Void {
+fn put_u16(var out BytesBuilder, v UInt) Void {
 	out.append(((v / 256) % 256).to_uint8() or 0)
 	out.append((v % 256).to_uint8() or 0)
 }
 
-fn put_u32(var out BytesBuilder, v Int) Void {
+fn put_u32(var out BytesBuilder, v UInt) Void {
 	out.append(((v / 16777216) % 256).to_uint8() or 0)
 	out.append(((v / 65536) % 256).to_uint8() or 0)
 	out.append(((v / 256) % 256).to_uint8() or 0)
@@ -55,16 +54,16 @@ fn put_u32(var out BytesBuilder, v Int) Void {
 
 type ParsedQuestion {
 	qname String
-	qtype, qend Int
+	qtype, qend UInt
 }
 
 fn parse_question(req Bytes) ParsedQuestion {
-	var pos = 12
+	var pos UInt = 12
 	var parts List[String] = []
 	n := req.length()
 
 	while pos < n {
-		len := req.get(pos).to_int()
+		len := req.get(pos).to_uint64()
 		pos += 1
 		if len == 0 { break }
 
@@ -91,7 +90,7 @@ fn encode_dns_name(name String) Bytes {
 	return out.build()
 }
 
-fn append_rr(var out BytesBuilder, rtype Int, rdata Bytes) Void {
+fn append_rr(var out BytesBuilder, rtype UInt, rdata Bytes) Void {
 	// Compression pointer to question QNAME at byte 12 (0xC00C)
 	out.append(0xC0)
 	out.append(0x0C)
@@ -233,7 +232,7 @@ fn serve_udp_until_quit(var udp DatagramSocket) Void! {
 }
 
 // ms: allow_effect std.clock.read
-fn read_exact_tcp(var conn Connection, var buf BytesBuilder, need Int) Bytes?! {
+fn read_exact_tcp(var conn Connection, var buf BytesBuilder, need UInt) Bytes?! {
 	while buf.length() < need {
 		chunk := conn.input.next()?
 		if chunk == null { return ok(null) }
@@ -271,11 +270,6 @@ fn serve_tcp_loop(listener Listener) Void! {
 }
 
 test "TLS certificate parsing and verification edge cases" {
-	neg_err := expect_error(
-		parse_certificates(pem: certificate(), max_certificates: -1)
-	)?
-	expect_equal(neg_err.kind, "EINVAL")?
-
 	hdr_pem := "-----BEGIN CERTIFICATE-----\nHeader: value\nAQID\n-----END CERTIFICATE-----\n"
 	hdr_err := expect_error(parse_certificates(pem: hdr_pem))?
 	expect_equal(hdr_err.kind, "EBADMSG")?
@@ -383,13 +377,9 @@ fn run_dns_queries_inner(server_addr String) Void! {
 	emp := net.resolve_dns("empty.edge.test", DnsKind.A)?
 	expect_equal(emp.length(), 0)?
 
-	srv_fail := expect_error(
-		net.resolve_dns(
-			"fail.edge.test",
-			DnsKind.A,
-			DnsOptions(timeout: milliseconds(500)),
-		)
-	)?
+	srv_fail := expect_error(net.resolve_dns(
+		"fail.edge.test", DnsKind.A, DnsOptions(timeout: milliseconds(500))
+	))?
 	expect_equal(srv_fail.kind, "EIO")?
 	expect_equal(srv_fail.message, "DNS server refused the query")?
 
@@ -407,11 +397,6 @@ fn run_dns_queries_inner(server_addr String) Void! {
 
 	e_nul := expect_error(net.resolve_dns("bad\u{0000}name", DnsKind.A))?
 	expect_equal(e_nul.kind, "EINVAL")?
-
-	e_neg := expect_error(
-		net.resolve_dns("a.edge.test", DnsKind.A, DnsOptions(max_records: -1))
-	)?
-	expect_equal(e_neg.kind, "EINVAL")?
 	void net.close()
 
 	e_closed := expect_error(rnet.resolve_dns("a.edge.test", DnsKind.A))?
@@ -428,9 +413,7 @@ fn run_dns_queries(server_addr String) Void! {
 	if stopper.is_ok() {
 		s := stopper.get()
 		void s.resolve_dns(
-			"quit.edge.test",
-			DnsKind.TXT,
-			DnsOptions(timeout: milliseconds(500)),
+			"quit.edge.test", DnsKind.TXT, DnsOptions(timeout: milliseconds(500))
 		)
 	}
 
@@ -443,12 +426,11 @@ test "DNS client record types, TCP fallback, rcodes, and network filter" {
 	var udp = bind_datagram(server_addr)?
 	stop := cancel_switch()
 	tcp_task := promise(
-		() => serve_tcp_loop(tcp),
-		options: PromiseOptions(cancel: stop.signal()),
+		() => serve_tcp_loop(tcp), options: PromiseOptions(cancel: stop.signal())
 	)
 	client_task := promise(
 		() => run_dns_queries(server_addr),
-		options: PromiseOptions(cancel: stop.signal()),
+		options: PromiseOptions(cancel: stop.signal())
 	)
 	serve_udp_until_quit(udp)?
 	client_task.wait()?

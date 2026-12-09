@@ -50,8 +50,8 @@ fn floats(n Int) Float {
 	return t
 }
 
-fn mutated_copy(n Int) Int {
-	var kept = 0
+fn mutated_copy(n Int) UInt {
+	var kept UInt = 0
 
 	for i in 0..n {
 		for d in [[1, 2], [3, 4]] {

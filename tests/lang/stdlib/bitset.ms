@@ -5,7 +5,7 @@ import (
 	expect_equal, expect_error, expect_false, expect_true from "@std/test/test.ms",
 )
 
-fn of(members List[Int]) BitSet! {
+fn of(members List[UInt]) BitSet! {
 	var set = BitSet()
 	for member in members {
 		set.add(member)?
@@ -21,10 +21,8 @@ test "add remove contains across word boundaries" {
 	expect_true(set.contains(64))?
 	expect_false(set.contains(62))?
 	expect_false(set.contains(100000))?
-	expect_false(set.contains(-1))?
 	set.remove(64)
 	set.remove(999)
-	set.remove(-5)
 	expect_equal(set.values(), [0, 1, 63, 65, 200])?
 	set.add(63)?
 	expect_equal(set.length(), 5)?
@@ -37,7 +35,6 @@ test "next finds the following member" {
 	expect_equal(set.next(6), 64)?
 	expect_equal(set.next(65), 130)?
 	expect_equal(set.next(131), null)?
-	expect_equal(set.next(-3), 5)?
 	expect_equal(BitSet().next(), null)?
 }
 
@@ -70,7 +67,6 @@ test "copies are independent and clear empties" {
 
 test "add rejects an index outside 0 through 1073741823 and changes nothing" {
 	var set = BitSet()
-	expect_equal((expect_error(set.add(-1))?).kind, "EINVAL")?
 	expect_equal((expect_error(set.add(1073741824))?).kind, "EINVAL")?
 	expect_true(set.is_empty())?
 	set.add(1073741823)?
@@ -80,9 +76,9 @@ test "add rejects an index outside 0 through 1073741823 and changes nothing" {
 test "equal sets stay equal after remove and set algebra" {
 	var trimmed = of([1, 130])?
 	trimmed.remove(130)
+
 	one := of([1])?
 	expect_equal(trimmed, one)?
-
 	trimmed.remove(1)
 	expect_equal(trimmed, BitSet())?
 

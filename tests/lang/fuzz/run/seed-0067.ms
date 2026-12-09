@@ -1,4 +1,4 @@
-// conform: tags=closures,control-flow,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=closures,control-flow,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 67
 // conform: deterministic=true
@@ -37,7 +37,7 @@ export fn main() Int {
 
 	i6 := (
 		((710712 * 24) / (44 * 461400))
-		% (((-24) - (-469329246152)) % s1.scalar_length())
+		% (((-24) - (-469329246152)) % (s1.scalar_length().to_int() or 0))
 	)
 	say(f"i6 = {i6}")
 

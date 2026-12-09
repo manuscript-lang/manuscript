@@ -133,6 +133,8 @@ export opaque type Template {
 	html Bool
 }
 
+// A position or id that is absent.
+
 // Renders the template with `data` and the settings in `options`. When `data` is an
 // object, its members supply the root names.
 fn Template.render(data JsonValue, options RenderOptions = RenderOptions()) String! {
@@ -140,14 +142,9 @@ fn Template.render(data JsonValue, options RenderOptions = RenderOptions()) Stri
 	frames.append(root_names(data))
 
 	var run = Run(
-		out: "",
-		written: 0,
-		frames: frames,
-		partials: options.partials.clone(),
-		strict: options.strict,
-		html: self.html,
-		limit: options.max_output,
-		max_depth: options.max_depth,
+		out: "", written: 0, frames: frames, partials: options.partials.clone(),
+		strict: options.strict, html: self.html, limit: options.max_output,
+		max_depth: options.max_depth
 	)
 	run.nodes(self.nodes, 0)?
 	return ok(run.out.clone())
@@ -157,9 +154,8 @@ fn Template.render(data JsonValue, options RenderOptions = RenderOptions()) Stri
 // keeps `output` and closes it. A failed render writes nothing; a failed write returns
 // the stream's error.
 fn Template.render_to(
-	data JsonValue,
-	var output WriteStream[String],
-	options RenderOptions = RenderOptions(),
+	data JsonValue, var output WriteStream[String],
+	options RenderOptions = RenderOptions()
 ) Void! {
 	text := self.render(data, options)?
 	return output.write(text)
@@ -168,7 +164,7 @@ fn Template.render_to(
 type Token {
 	action Bool
 	body String
-	line Int
+	line UInt
 }
 
 type Tok {
@@ -179,10 +175,10 @@ FILTERS := [
 	"upper", "lower", "trim", "title", "length", "join", "json", "default", "escape",
 	"raw", "first", "last", "reverse", "keys", "contains", "replace", "truncate"
 ]
-MAX_DEPTH := 64
+MAX_DEPTH UInt := 64
 
 // How many arguments each filter takes besides its input, checked when compiling.
-fn filter_arity(name String) Int {
+fn filter_arity(name String) UInt {
 	if name == "replace" { return 2 }
 	if name == "join" or name == "default" or name == "contains" or name == "truncate" {
 		return 1
@@ -235,9 +231,9 @@ export type RenderOptions {
 	// empty.
 	strict Bool = true
 	// Optional maximum text length in bytes; `null` imposes no limit.
-	max_output Int? = null
+	max_output UInt? = null
 	// Optional maximum partial include depth; `null` imposes no limit.
-	max_depth Int? = 64
+	max_depth UInt? = 64
 }
 
 fn root_names(data JsonValue) Map[String, JsonValue] {
@@ -249,7 +245,7 @@ fn root_names(data JsonValue) Map[String, JsonValue] {
 
 // ---- lexing -------------------------------------------------------------------------------
 
-fn count_lines(text String) Int {
+fn count_lines(text String) UInt {
 	return text.count("\n")
 }
 
@@ -260,8 +256,8 @@ fn tokenize(source String) List[Token]! {
 	// delimiter.
 	pieces := source.split("{{")
 	var literal = pieces[0].clone()
-	var index = 1
-	var line = 1
+	var index UInt = 1
+	var line UInt = 1
 	var trim_next = false
 
 	while index < pieces.length() {
@@ -291,12 +287,9 @@ fn tokenize(source String) List[Token]! {
 		}
 
 		if not closed {
-			return error(
-				syntax_error(
-					line: line + count_lines(text),
-					reason: "unterminated action",
-				)
-			)
+			return error(syntax_error(
+				line: line + count_lines(text), reason: "unterminated action"
+			))
 		}
 
 		raw := chunks.join("{{")
@@ -323,9 +316,7 @@ fn tokenize(source String) List[Token]! {
 		if not body.trim().starts_with("#") {
 			tokens.append(
 				Token(
-					action: true,
-					body: body.trim().clone(),
-					line: action_line,
+					action: true, body: body.trim().clone(), line: action_line
 				)
 			)
 		}
@@ -340,7 +331,7 @@ fn tokenize(source String) List[Token]! {
 }
 
 // Whether the scalar that starts at byte `at` is a space, tab or line break.
-fn is_blank_at(text String, at Int) Bool {
+fn is_blank_at(text String, at UInt) Bool {
 	code := text.scalar_at(at, -1)
 	return code == 32 or code == 9 or code == 10 or code == 13
 }
@@ -357,10 +348,10 @@ fn is_digit(c String) Bool {
 	return c >= "0" and c <= "9"
 }
 
-fn lex(text String, line Int) List[Tok]! {
+fn lex(text String, line UInt) List[Tok]! {
 	var toks = List[Tok]()
 	chars := text.chars()
-	var i = 0
+	var i UInt = 0
 
 	while i < chars.length() {
 		c := chars[i]
@@ -406,11 +397,7 @@ fn lex(text String, line Int) List[Tok]! {
 			toks.append(Tok(kind: "str", text: out))
 		} else if (
 			is_digit(c)
-			or (
-				c == "-"
-				and i + 1 < chars.length()
-				and is_digit(chars[i + 1])
-			)
+			or (c == "-" and i + 1 < chars.length() and is_digit(chars[i + 1]))
 		) {
 			var out = c.clone()
 			i += 1
@@ -427,11 +414,7 @@ fn lex(text String, line Int) List[Tok]! {
 
 			while (
 				i < chars.length()
-				and (
-					is_word_start(chars[i])
-					or is_digit(chars[i])
-					or chars[i] == "."
-				)
+				and (is_word_start(chars[i]) or is_digit(chars[i]) or chars[i] == ".")
 			) {
 				out = f"{out}{chars[i]}"
 				i += 1
@@ -451,7 +434,7 @@ fn lex(text String, line Int) List[Tok]! {
 type ExprParser {
 	toks List[Tok]
 	end Tok
-	at, line Int
+	at, line UInt
 }
 
 fn hold ExprParser.peek() &Tok {
@@ -516,12 +499,8 @@ fn var ExprParser.compare() TemplateExpr! {
 	is_cmp := (
 		t.kind == "sym"
 		and (
-			t.text == "=="
-			or t.text == "!="
-			or t.text == "<"
-			or t.text == "<="
-			or t.text == ">"
-			or t.text == ">="
+			t.text == "==" or t.text == "!=" or t.text == "<" or t.text == "<="
+			or t.text == ">" or t.text == ">="
 		)
 	)
 	if not is_cmp { return ok(left) }
@@ -565,11 +544,9 @@ fn var ExprParser.filtered() TemplateExpr! {
 
 		wanted := filter_arity(name.text)
 		if args.length() - 1 != wanted {
-			return error(
-				self.fail(
-					f"filter {name.text} takes {wanted} argument(s), found {args.length() - 1}"
-				)
-			)
+			return error(self.fail(
+				f"filter {name.text} takes {wanted} argument(s), found {args.length() - 1}"
+			))
 		}
 
 		value = Call(name.text.clone(), args)
@@ -606,13 +583,10 @@ fn var ExprParser.primary() TemplateExpr! {
 	return error(self.fail("expected a value"))
 }
 
-fn parse_expr(text String, line Int) TemplateExpr! {
+fn parse_expr(text String, line UInt) TemplateExpr! {
 	toks := lex(text, line)?
 	var parser = ExprParser(
-		toks: toks,
-		end: Tok(kind: "end", text: ""),
-		at: 0,
-		line: line,
+		toks: toks, end: Tok(kind: "end", text: ""), at: 0, line: line
 	)
 	if parser.toks.is_empty() {
 		return error(syntax_error(line: line, reason: "empty action"))
@@ -622,8 +596,7 @@ fn parse_expr(text String, line Int) TemplateExpr! {
 	if parser.at < parser.toks.length() {
 		return error(
 			syntax_error(
-				line: line,
-				reason: "unexpected text after expression",
+				line: line, reason: "unexpected text after expression"
 			)
 		)
 	}
@@ -637,16 +610,16 @@ type BlockEnd {
 	nodes List[TemplateNode]
 	// "" at end of input, otherwise "end", "else" or "else if".
 	end, cond String
-	line Int
+	line UInt
 }
 
 type Builder {
 	tokens List[Token]
-	at Int
+	at UInt
 	html Bool
 }
 
-fn var Builder.block(depth Int) BlockEnd! {
+fn var Builder.block(depth UInt) BlockEnd! {
 	var nodes = List[TemplateNode]()
 	if depth > MAX_DEPTH {
 		return error(syntax_error(line: 0, reason: "nested too deeply"))
@@ -669,14 +642,10 @@ fn var Builder.block(depth Int) BlockEnd! {
 
 		if word == "else" {
 			if first_word(rest) == "if" {
-				return ok(
-					BlockEnd(
-						nodes: nodes,
-						end: "else if",
-						cond: after_word(rest),
-						line: token.line,
-					)
-				)
+				return ok(BlockEnd(
+					nodes: nodes, end: "else if", cond: after_word(rest),
+					line: token.line
+				))
 			}
 			return ok(BlockEnd(nodes: nodes, end: "else", cond: "", line: token.line))
 		}
@@ -695,7 +664,7 @@ fn var Builder.block(depth Int) BlockEnd! {
 	return ok(BlockEnd(nodes: nodes, end: "", cond: "", line: 0))
 }
 
-fn Builder.emit(body String, line Int) TemplateNode! {
+fn Builder.emit(body String, line UInt) TemplateNode! {
 	var expr = parse_expr(body, line)?
 	var escape_output = self.html
 	last := trailing_filter(expr)
@@ -710,7 +679,7 @@ fn Builder.emit(body String, line Int) TemplateNode! {
 	return ok(Emit(expr, escape_output))
 }
 
-fn var Builder.conditional(cond String, line, depth Int) TemplateNode! {
+fn var Builder.conditional(cond String, line, depth UInt) TemplateNode! {
 	var branches = List[TemplateBranch]()
 	var otherwise = List[TemplateNode]()
 	var guard = parse_expr(cond, line)?
@@ -741,7 +710,7 @@ fn var Builder.conditional(cond String, line, depth Int) TemplateNode! {
 	return ok(If(branches, otherwise))
 }
 
-fn var Builder.for_block(header String, line, depth Int) TemplateNode! {
+fn var Builder.for_block(header String, line, depth UInt) TemplateNode! {
 	at := header.index_of(" in ")
 	if at == null {
 		return error(syntax_error(line: line, reason: "for needs `name in value`"))
@@ -760,8 +729,7 @@ fn var Builder.for_block(header String, line, depth Int) TemplateNode! {
 	if (
 		names.length() == 2
 		and (
-			second.is_empty()
-			or second.contains(".")
+			second.is_empty() or second.contains(".")
 			or not is_word_start(second.view(0, 1))
 		)
 	) {
@@ -815,11 +783,11 @@ fn strip_filter(expr TemplateExpr) TemplateExpr {
 
 type Run {
 	out String
-	written Int
+	written UInt
 	frames List[Map[String, JsonValue]]
 	partials Map[String, Template]
 	strict, html Bool
-	limit, max_depth Int?
+	limit, max_depth UInt?
 }
 
 fn var Run.write(text String) Void! {
@@ -834,17 +802,17 @@ fn var Run.write(text String) Void! {
 }
 
 fn Run.lookup(parts List[String]) JsonValue? {
-	var i = self.frames.length() - 1
+	var i UInt = self.frames.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
+
 		found := self.frames[i].get(parts[0])
 
 		if found != null {
 			if parts.length() == 1 { return found.clone() }
 			return descend(found, parts)
 		}
-
-		i -= 1
 	}
 
 	return null
@@ -893,8 +861,7 @@ fn Run.call(name String, args List[TemplateExpr], strict Bool) JsonValue! {
 		if args.length() != 2 {
 			return error(
 				invalid_filter_error(
-					name: name.clone(),
-					reason: "needs one argument",
+					name: name.clone(), reason: "needs one argument"
 				)
 			)
 		}
@@ -910,24 +877,19 @@ fn Run.call(name String, args List[TemplateExpr], strict Bool) JsonValue! {
 	return apply_filter(name.clone(), input, values)
 }
 
-fn var Run.nodes(items List[TemplateNode], depth Int) Void! {
+fn var Run.nodes(items List[TemplateNode], depth UInt) Void! {
 	for node in items {
 		self.node(node, depth)?
 	}
 }
 
-fn var Run.node(node TemplateNode, depth Int) Void! {
+fn var Run.node(node TemplateNode, depth UInt) Void! {
 	match node {
 		Text(text) => return self.write(text)
 		Emit(expr, escape_output) => return self.emit(expr, escape_output)
 		If(branches, otherwise) => return self.branch(branches, otherwise, depth)
 		Each(first, second, source, body, otherwise) => return self.each(
-			first,
-			second,
-			source,
-			body,
-			otherwise,
-			depth,
+			first, second, source, body, otherwise, depth
 		)
 		Include(name) => return self.include(name, depth)
 	}
@@ -942,9 +904,7 @@ fn var Run.emit(expr TemplateExpr, escape_output Bool) Void! {
 }
 
 fn var Run.branch(
-	branches List[TemplateBranch],
-	otherwise List[TemplateNode],
-	depth Int,
+	branches List[TemplateBranch], otherwise List[TemplateNode], depth UInt
 ) Void! {
 	for branch in branches {
 		verdict := self.eval(branch.cond, false)?
@@ -957,12 +917,8 @@ fn var Run.branch(
 }
 
 fn var Run.each(
-	first,
-	second String,
-	source TemplateExpr,
-	body,
-	otherwise List[TemplateNode],
-	depth Int,
+	first, second String, source TemplateExpr, body, otherwise List[TemplateNode],
+	depth UInt
 ) Void! {
 	collection := self.eval(source, false)?
 	var keys List[String] = []
@@ -982,7 +938,7 @@ fn var Run.each(
 	}
 }
 
-fn var Run.include(name TemplateExpr, depth Int) Void! {
+fn var Run.include(name TemplateExpr, depth UInt) Void! {
 	key := to_text(self.eval(name, true)?)
 	limit := self.max_depth
 	if limit != null and depth > limit {
@@ -1019,13 +975,17 @@ fn member(value JsonValue, key String) JsonValue? {
 	found := value.get(key)
 	if found != null { return found.clone() }
 
-	index := key.parse_int()
-	if index != null { return value.get_index(index).clone() }
+	number := key.parse_int()
+
+	if number != null {
+		index := number.to_uint64()
+		if index != null { return value.get_index(index).clone() }
+	}
 
 	return null
 }
 
-fn loop_info(index, length Int) JsonValue {
+fn loop_info(index, length UInt) JsonValue {
 	var fields = Map[String, JsonValue]()
 	fields.add("index", JsonValue.NumberValue(f"{index}"))
 	fields.add("first", JsonValue.BoolValue(index == 0))
@@ -1057,13 +1017,8 @@ fn collection_items(collection JsonValue, var keys List[String]) List[JsonValue]
 // Binds the variables of iteration `i` into `frame`: the list item (moved out of
 // `items`), or an object's key and value.
 fn bind_row(
-	var frame Map[String, JsonValue],
-	collection JsonValue,
-	var items List[JsonValue],
-	first,
-	second String,
-	keys List[String],
-	i Int,
+	var frame Map[String, JsonValue], collection JsonValue, var items List[JsonValue],
+	first, second String, keys List[String], i UInt
 ) Void {
 	if keys.is_empty() {
 		item := items.pop() or JsonValue.Null
@@ -1094,13 +1049,14 @@ fn bind_row(
 type ExactNumber {
 	negative Bool
 	coefficient Bytes
-	first, end, offset Int
+	first, end UInt
+	offset Int
 	exponent String
 }
 
 fn unsigned_digits(text String) String {
 	chars := text.chars()
-	var first = 0
+	var first UInt = 0
 	while first < chars.length() and chars[first] == "0" { first += 1 }
 	return if first == chars.length() {
 		"0"
@@ -1118,14 +1074,14 @@ fn magnitude_compare(a, b String) Int {
 fn magnitude_sum(a, b String, subtract Bool) String {
 	left := a.chars()
 	right := b.chars()
-	var i = left.length() - 1
-	var j = right.length() - 1
+	var i UInt = left.length()
+	var j UInt = right.length()
 	var carry = 0
 	var out = ""
 
-	while i >= 0 or j >= 0 {
-		x := if i >= 0 { (left[i].parse_int() or 0) } else { 0 }
-		y := if j >= 0 { (right[j].parse_int() or 0) } else { 0 }
+	while i > 0 or j > 0 {
+		x := if i > 0 { (left[i - 1].parse_int() or 0) } else { 0 }
+		y := if j > 0 { (right[j - 1].parse_int() or 0) } else { 0 }
 		var digit = x + (if subtract { -y } else { y }) + carry
 		carry = 0
 
@@ -1138,8 +1094,8 @@ fn magnitude_sum(a, b String, subtract Bool) String {
 		}
 
 		out += f"{digit}"
-		i -= 1
-		j -= 1
+		if i > 0 { i -= 1 }
+		if j > 0 { j -= 1 }
 	}
 
 	if carry > 0 { out += "1" }
@@ -1158,7 +1114,7 @@ fn decimal_order(exponent String, offset Int) String {
 		}
 	)
 	delta_text := f"{offset}"
-	delta := if offset < 0 {
+	delta := if offset == -1 {
 		delta_text.view(1, delta_text.length()).clone()
 	} else {
 		delta_text.clone()
@@ -1166,13 +1122,13 @@ fn decimal_order(exponent String, offset Int) String {
 	var result = ""
 	var result_negative = negative
 
-	if negative == (offset < 0) {
+	if negative == (offset == -1) {
 		result = magnitude_sum(magnitude, delta, false)
 	} else if magnitude_compare(magnitude, delta) >= 0 {
 		result = magnitude_sum(magnitude, delta, true)
 	} else {
 		result = magnitude_sum(delta, magnitude, true)
-		result_negative = offset < 0
+		result_negative = offset == -1
 	}
 
 	return if result_negative and result != "0" { f"-{result}" } else { result }
@@ -1185,7 +1141,7 @@ fn order_compare(a, b String) Int {
 
 	comparison := magnitude_compare(
 		if an { a.view(1, a.length()).clone() } else { a.clone() },
-		if bn { b.view(1, b.length()).clone() } else { b.clone() },
+		if bn { b.view(1, b.length()).clone() } else { b.clone() }
 	)
 	return if an { -comparison } else { comparison }
 }
@@ -1201,7 +1157,8 @@ fn exact_number(text String) ExactNumber? {
 	if chars.is_empty() { return null }
 
 	negative := chars.get(0) == 45
-	var at = if negative { 1 } else { 0 }
+	var at UInt = 0
+	if negative { at = 1 }
 	if at == chars.length() { return null }
 
 	start := at
@@ -1209,11 +1166,7 @@ fn exact_number(text String) ExactNumber? {
 	if chars.get(at) == 48 {
 		at += 1
 	} else {
-		if chars.get(
-			at
-		) < 49 or chars.get(
-			at
-		) > 57 { return null }
+		if chars.get(at) < 49 or chars.get(at) > 57 { return null }
 
 		while at < chars.length() and number_digit(chars.get(at)) { at += 1 }
 	}
@@ -1237,7 +1190,9 @@ fn exact_number(text String) ExactNumber? {
 		at += 1
 
 		exponent_start := at
-		if at < chars.length() and (chars.get(at) == 43 or chars.get(at) == 45) { at += 1 }
+		if at < chars.length() and (chars.get(at) == 43 or chars.get(at) == 45) {
+			at += 1
+		}
 
 		digits_start := at
 		while at < chars.length() and number_digit(chars.get(at)) { at += 1 }
@@ -1246,8 +1201,8 @@ fn exact_number(text String) ExactNumber? {
 		exponent = text.view(exponent_start, text.length()).clone()
 	}
 
-	var first = start
-	var leading_zeros = 0
+	var first UInt = start
+	var leading_zeros UInt = 0
 
 	while first < coefficient_end {
 		byte := chars.get(first)
@@ -1258,12 +1213,10 @@ fn exact_number(text String) ExactNumber? {
 	}
 
 	return ExactNumber(
-		negative: negative and first != coefficient_end,
-		coefficient: chars,
-		first: first,
-		end: coefficient_end,
-		offset: before_point - leading_zeros,
-		exponent: exponent,
+		negative: negative and first != coefficient_end, coefficient: chars,
+		first: first, end: coefficient_end,
+		offset: (before_point.to_int() or 0) - (leading_zeros.to_int() or 0),
+		exponent: exponent
 	)
 }
 
@@ -1280,8 +1233,7 @@ fn number_compare(a, b ExactNumber) Int {
 		order = if a.offset < b.offset { -1 } else if a.offset > b.offset { 1 } else { 0 }
 	} else {
 		order = order_compare(
-			decimal_order(a.exponent, a.offset),
-			decimal_order(b.exponent, b.offset),
+			decimal_order(a.exponent, a.offset), decimal_order(b.exponent, b.offset)
 		)
 	}
 
@@ -1300,7 +1252,7 @@ fn coefficient_compare(a, b ExactNumber) Int {
 }
 
 fn coefficient_text(number ExactNumber) String {
-	var end = number.end
+	var end UInt = number.end
 
 	while end > number.first + 1 {
 		last := number.coefficient.get(end - 1)
@@ -1311,8 +1263,7 @@ fn coefficient_text(number ExactNumber) String {
 
 	// The lexical scan already validated ASCII; these byte ranges are UTF-8.
 	return (number.coefficient.decode_utf8_range(number.first, end) or "").replace(
-		".",
-		"",
+		".", ""
 	)
 }
 
@@ -1443,7 +1394,7 @@ fn invalid(name, reason String) Error {
 	return invalid_filter_error(name: name, reason: reason)
 }
 
-fn arg_text(name String, args List[JsonValue], at Int) String! {
+fn arg_text(name String, args List[JsonValue], at UInt) String! {
 	if at >= args.length() { return error(invalid(name.clone(), "missing argument")) }
 	return ok(to_text(args[at]))
 }
@@ -1492,7 +1443,7 @@ fn apply_filter(name String, input JsonValue, args List[JsonValue]) JsonValue! {
 			return error(invalid(name.clone(), "needs a count"))
 		}
 
-		return ok(text_value(truncated(text, limit)))
+		return ok(text_value(truncated(text, limit.to_uint64() or 0)))
 	}
 
 	// `raw` and any other registered name pass through; unknown names fail at compile time.
@@ -1501,18 +1452,18 @@ fn apply_filter(name String, input JsonValue, args List[JsonValue]) JsonValue! {
 
 // Keeps at most `limit` bytes of `text` and adds `...` when it cut anything. The cut
 // backs up to the start of a scalar, so a multi-byte character is dropped whole.
-fn truncated(text String, limit Int) String {
+fn truncated(text String, limit UInt) String {
 	if text.length() <= limit { return text.clone() }
 
 	raw := text.as_bytes()
-	var end = limit
+	var end UInt = limit
 	while end > 0 and raw.get(end).to_int() >= 128 and raw.get(end).to_int() < 192 {
 		end -= 1
 	}
 	return f"{text.view(0, end)}..."
 }
 
-fn length_of(value JsonValue) Int {
+fn length_of(value JsonValue) UInt {
 	list := value.as_list()
 	if list != null { return list.length() }
 
@@ -1534,7 +1485,9 @@ fn end_of(value JsonValue, first Bool) JsonValue {
 
 	if list != null {
 		if list.is_empty() { return JsonValue.Null }
-		return list[if first { 0 } else { list.length() - 1 }].clone()
+		if first { return list[0].clone() }
+
+		return list[list.length() - 1].clone()
 	}
 
 	return JsonValue.Null
@@ -1585,31 +1538,28 @@ fn contains_value(haystack, needle JsonValue) Bool {
 
 // Builds a template error. Each message names the line, path, filter or partial but
 // never echoes values.
-fn syntax_error(line Int, reason String) Error {
+fn syntax_error(line UInt, reason String) Error {
 	return Error(
-		f"template: line {line}: {reason}",
-		kind: "EBADMSG",
-		details: {"line": f"{line}"},
+		f"template: line {line}: {reason}", kind: "EBADMSG",
+		details: {"line": f"{line}"}
 	)
 }
 
 fn missing_value_error(path String) Error {
 	return Error(
-		f"template: no value for {path}",
-		kind: "ENOENT",
-		details: {"path": path.clone()},
+		f"template: no value for {path}", kind: "ENOENT",
+		details: {"path": path.clone()}
 	)
 }
 
 fn invalid_filter_error(name, reason String) Error {
 	return Error(
-		f"template: filter {name}: {reason}",
-		kind: "EINVAL",
-		details: {"filter": name.clone()},
+		f"template: filter {name}: {reason}", kind: "EINVAL",
+		details: {"filter": name.clone()}
 	)
 }
 
-fn partial_depth_error(name String, limit Int) Error {
+fn partial_depth_error(name String, limit UInt) Error {
 	return Error(
 		f"template: partial {name} is nested more than {limit} deep; a partial may include itself",
 		kind: "EOVERFLOW",
@@ -1619,8 +1569,7 @@ fn partial_depth_error(name String, limit Int) Error {
 
 fn unknown_partial_error(name String) Error {
 	return Error(
-		f"template: unknown partial {name}",
-		kind: "ENOENT",
-		details: {"partial": name.clone()},
+		f"template: unknown partial {name}", kind: "ENOENT",
+		details: {"partial": name.clone()}
 	)
 }

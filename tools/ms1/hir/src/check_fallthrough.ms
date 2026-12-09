@@ -46,7 +46,7 @@ fn stops() Flow => Flow(reach: REACH_NO)
 
 fn join(a, b Flow) Flow => Flow(
 	reach: if a.reach > b.reach { a.reach } else { b.reach },
-	breaks: a.breaks or b.breaks,
+	breaks: a.breaks or b.breaks
 )
 
 fn sequence(before, next Flow) Flow {
@@ -150,10 +150,7 @@ fn hir_flow_of(hir HirModule, node UInt32) Flow {
 			for k in 0..argc {
 				if (
 					ex + 1 + k < hir.extra.length()
-					and hir_flow_of(
-						hir,
-						hir.extra[ex + 1 + k],
-					).reach == REACH_NO
+					and hir_flow_of(hir, hir.extra[ex + 1 + k]).reach == REACH_NO
 				) {
 					return stops()
 				}
@@ -171,10 +168,7 @@ fn hir_flow_of(hir HirModule, node UInt32) Flow {
 			for k in 0..argc {
 				if (
 					ex + 3 + k < hir.extra.length()
-					and hir_flow_of(
-						hir,
-						hir.extra[ex + 3 + k],
-					).reach == REACH_NO
+					and hir_flow_of(hir, hir.extra[ex + 3 + k]).reach == REACH_NO
 				) {
 					return stops()
 				}
@@ -201,34 +195,28 @@ fn fallthrough_at(cx Checker, at Span) Span {
 	bytes := cx.sources[file].view_bytes()
 	var pos = at.start.to_int()
 	while (
-		pos < at.end.to_int()
-		and bytes.get_or(pos, 0) != 46
+		pos < at.end.to_int() and bytes.get_or(pos, 0) != 46
 		and bytes.get_or(pos, 0) != 40
-	) { pos += 1 }
+	) {
+		pos += 1
+	}
 	if bytes.get_or(pos, 0) != 46 { return at.clone() }
 
 	return Span(at.file, (pos + 1).to_uint32() or 0, at.end)
 }
 
 export fn check_hir_fallthrough(
-	var cx Checker,
-	fn_idx Int,
-	ast Ast,
-	body_ast UInt32,
+	var cx Checker, fn_idx Int, ast Ast, body_ast UInt32
 ) Void {
 	if fn_idx < 0 or fn_idx >= cx.hir.funcs.length() { return }
-	if body_ast == AST_NONE or ast.tag(
-		body_ast
-	) != NK_BLOCK { return }
+	if body_ast == AST_NONE or ast.tag(body_ast) != NK_BLOCK { return }
 
 	f := cx.hir.funcs[fn_idx].clone()
 	if f.is_extern or f.body == HIR_NONE { return }
 	if f.ret_type == TY_VOID or f.ret_type == TY_ERROR {
 		return
 	}
-	if is_result_ty(f.ret_type) and cx.result_ok(
-		f.ret_type
-	) == TY_VOID { return }
+	if is_result_ty(f.ret_type) and cx.result_ok(f.ret_type) == TY_VOID { return }
 	if hir_block_flow(cx.hir, f.body).reach != REACH_YES { return }
 
 	// A result type that is itself an error is no type a path could return.
@@ -240,10 +228,11 @@ export fn check_hir_fallthrough(
 		ret := ast.span(ret_node)
 		for d in cx.hir.diags {
 			if (
-				d.span.file == ret.file
-				and d.span.start >= ret.start
+				d.span.file == ret.file and d.span.start >= ret.start
 				and d.span.start <= ret.end
-			) { return }
+			) {
+				return
+			}
 		}
 	}
 

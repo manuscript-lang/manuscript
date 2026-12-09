@@ -45,9 +45,7 @@ static bool blob_equal(const void *context, const uint8_t *stored, const uint8_t
 
 /* A user's hash is often the identity of a couple of small ints, whose runs of consecutive values would
  * cluster under linear probing, so the table sees a mixed hash. */
-static uint64_t desc_hash(const void *context, const uint8_t *key) {
-  return ms_hash_int(ms_slot_hash(context, key));
-}
+static uint64_t desc_hash(const void *context, const uint8_t *key) { return ms_hash_int(ms_slot_hash(context, key)); }
 
 static bool desc_equal(const void *context, const uint8_t *stored, const uint8_t *key) {
   return ms_slot_equal(context, stored, key);
@@ -60,13 +58,9 @@ static const MsKeyOps desc_keys = {.cheap_equal = false, .hash = desc_hash, .equ
 
 static bool (*map_unwinding)(void) = NULL;
 
-void ms_map_set_unwinding(bool (*unwinding)(void)) {
-  map_unwinding = unwinding;
-}
+void ms_map_set_unwinding(bool (*unwinding)(void)) { map_unwinding = unwinding; }
 
-static inline bool is_unwinding(void) {
-  return map_unwinding != NULL && map_unwinding();
-}
+static inline bool is_unwinding(void) { return map_unwinding != NULL && map_unwinding(); }
 
 static inline MS_ALWAYS_INLINE MsMapProbe probe_inline(const MsMap *map, const MsTypeDesc *key,
                                                        const MsMapLayout *layout, const uint8_t *key_slot) {
@@ -123,8 +117,7 @@ static inline MS_ALWAYS_INLINE MsMapProbe probe_slot_inline(const MsMap *map, co
   return probe;
 }
 
-MsMapProbe ms_map_probe(const MsMap *map, const MsTypeDesc *key, const MsMapLayout *layout,
-                        const uint8_t *key_slot) {
+MsMapProbe ms_map_probe(const MsMap *map, const MsTypeDesc *key, const MsMapLayout *layout, const uint8_t *key_slot) {
   return probe_inline(map, key, layout, key_slot);
 }
 
@@ -149,8 +142,7 @@ bool ms_map_has(const MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value
   return probe.entry != MS_MAP_NO_ENTRY;
 }
 
-const uint8_t *ms_map_get(const MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value,
-                          const uint8_t *key_slot) {
+const uint8_t *ms_map_get(const MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, const uint8_t *key_slot) {
   if (map->len == 0 || value == NULL) {
     return NULL;
   }
@@ -211,8 +203,7 @@ static inline MS_ALWAYS_INLINE void insert_str_plain(MsMap *map, uint8_t *key_sl
   ms_table_publish_at(map, hash, slot);
 }
 
-void ms_map_insert(MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, uint8_t *key_slot,
-                   uint8_t *value_slot) {
+void ms_map_insert(MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, uint8_t *key_slot, uint8_t *value_slot) {
   if (value != NULL && value->align <= 8 && (key->kind == MS_KIND_INT || key->kind == MS_KIND_STRING)) {
     const bool word = value->size == 8 && (value->kind == MS_KIND_INT || value->kind == MS_KIND_FLOAT);
     const bool flag = value->size == 1 && value->kind == MS_KIND_BOOL;

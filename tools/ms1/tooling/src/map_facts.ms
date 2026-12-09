@@ -37,8 +37,7 @@ export fn written_name(name String) String {
 	if shown.starts_with("m") {
 		marker := shown.index_of("__")
 		if marker != null and marker > 1 and shown.slice(
-			1,
-			marker,
+			1, marker
 		).parse_int() != null {
 			shown = shown.slice(marker + 2, shown.length()).clone()
 		}
@@ -207,9 +206,7 @@ fn operation_slot(file GuideFile, m UInt32) MapSlot {
 	)
 	result := type_text(file, fn_result(ast, m), Receiver())
 	return MapSlot(
-		name_of(ast, ast.lhs(m)),
-		f"({params.join(", ")}) {result}",
-		is_mutating(ast, m),
+		name_of(ast, ast.lhs(m)), f"({params.join(", ")}) {result}", is_mutating(ast, m)
 	)
 }
 
@@ -293,9 +290,9 @@ fn resolve_name(files List[Parsed], at Int, name String, known Set[String]) Stri
 
 // `Result[T, Error]` as the checker shows it: `T!`.
 fn shown_type(text String) String {
-	if not text.starts_with(
-		"Result["
-	) or not text.ends_with(", Error]") { return text.clone() }
+	if not text.starts_with("Result[") or not text.ends_with(", Error]") {
+		return text.clone()
+	}
 
 	inner := text.slice(7, text.length() - 8)
 	var depth = 0
@@ -316,23 +313,15 @@ fn param_slots(file GuideFile, decl UInt32) List[MapSlot] {
 	return (0..count).map(
 		i => MapSlot(
 			name_of(ast, ast.extra[ex + 3 + 2 * i]),
-			shown_type(
-				type_text(
-					file,
-					ast.extra[ex + 6 + 2 * count + i],
-					Receiver(),
-				)
-			),
-			ast.extra[ex + 6 + 3 * count + i] != 0,
+			shown_type(type_text(file, ast.extra[ex + 6 + 2 * count + i], Receiver())),
+			ast.extra[ex + 6 + 3 * count + i] != 0
 		)
 	)
 }
 
 // The error type a written result carries: `T!E`, `T!` (`Error`) or `Result[T, E]`.
 fn error_of(file GuideFile, node UInt32) String {
-	if node == AST_NONE or file.ast.tag(
-		node
-	) != NK_TYPE_REF { return "" }
+	if node == AST_NONE or file.ast.tag(node) != NK_TYPE_REF { return "" }
 
 	ast := file.ast
 	ex := ast.rhs(node).to_int()
@@ -378,15 +367,9 @@ fn callable_fact(parsed Parsed, decl UInt32) MapFact {
 			quoted.clone()
 		}
 		return MapFact(
-			fact_key(parsed.path, "test", name),
-			parsed.path.clone(),
-			"test",
-			name,
-			false,
-			line,
-			from: span.start.to_int(),
-			to: span.end.to_int(),
-			tries: count_tries(ast, span.start.to_int(), span.end.to_int()),
+			fact_key(parsed.path, "test", name), parsed.path.clone(), "test", name,
+			false, line, from: span.start.to_int(), to: span.end.to_int(),
+			tries: count_tries(ast, span.start.to_int(), span.end.to_int())
 		)
 	}
 
@@ -407,23 +390,12 @@ fn callable_fact(parsed Parsed, decl UInt32) MapFact {
 		"borrow"
 	}
 	return MapFact(
-		fact_key(parsed.path, kind, shown),
-		parsed.path.clone(),
-		kind.clone(),
-		shown.clone(),
-		flags % 2 == 1,
-		line,
-		param_slots(file, decl),
-		true,
-		MapSlot(
-			"",
-			shown_type(type_text(file, fn_result(ast, decl), Receiver())),
-		),
-		receiver,
-		span.start.to_int(),
-		span.end.to_int(),
+		fact_key(parsed.path, kind, shown), parsed.path.clone(), kind.clone(),
+		shown.clone(), flags % 2 == 1, line, param_slots(file, decl), true,
+		MapSlot("", shown_type(type_text(file, fn_result(ast, decl), Receiver()))),
+		receiver, span.start.to_int(), span.end.to_int(),
 		error: error_of(file, fn_result(ast, decl)),
-		tries: count_tries(ast, span.start.to_int(), span.end.to_int()),
+		tries: count_tries(ast, span.start.to_int(), span.end.to_int())
 	)
 }
 
@@ -453,20 +425,12 @@ fn declared_facts(parsed Parsed) List[MapFact] {
 
 		kind := kind_of(tag)
 		name := decl_name(ast, decl)
-		out.append(
-			MapFact(
-				fact_key(parsed.path, kind, name),
-				parsed.path.clone(),
-				kind,
-				name,
-				is_exported(ast, decl),
-				line_of(file.source, ast.span(decl).start.to_int()),
-				data_slots(file, decl),
-				from: ast.span(decl).start.to_int(),
-				to: ast.span(decl).end.to_int(),
-				last: last,
-			)
-		)
+		out.append(MapFact(
+			fact_key(parsed.path, kind, name), parsed.path.clone(), kind, name,
+			is_exported(ast, decl), line_of(file.source, ast.span(decl).start.to_int()),
+			data_slots(file, decl), from: ast.span(decl).start.to_int(),
+			to: ast.span(decl).end.to_int(), last: last
+		))
 	}
 
 	return out
@@ -490,10 +454,7 @@ fn fact_index(facts List[MapFact], key String) Int {
 // The keys of the project types the written types `nodes` name, in the order they
 // appear.
 fn refs_of(
-	files List[Parsed],
-	at Int,
-	nodes List[UInt32],
-	known Set[String],
+	files List[Parsed], at Int, nodes List[UInt32], known Set[String]
 ) List[String] {
 	var names = List[String]()
 	for node in nodes {
@@ -556,10 +517,7 @@ fn attach_refs(files List[Parsed], var facts List[MapFact]) Void {
 			}
 
 			facts[at_fact].result.refs = refs_of(
-				files,
-				at,
-				[fn_result(ast, decl)],
-				known,
+				files, at, [fn_result(ast, decl)], known
 			)
 		}
 	}
@@ -572,12 +530,9 @@ export fn map_facts_of(files List[Parsed]) MapModel {
 
 	for parsed in files {
 		facts.extend(declared_facts(parsed))
-		imports.append(
-			ModuleImports(
-				parsed.path.clone(),
-				sorted_unique(parsed.file.ast.import_paths()),
-			)
-		)
+		imports.append(ModuleImports(
+			parsed.path.clone(), sorted_unique(parsed.file.ast.import_paths())
+		))
 	}
 
 	attach_refs(files, facts)

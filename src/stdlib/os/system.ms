@@ -1,3 +1,5 @@
+// ms: allow_effect ffi
+
 import (
 	IpFamily from "@std/net/ip.ms",
 	Duration from "@std/time.ms",
@@ -277,20 +279,13 @@ export fn cpus() List[CpuInfo]! {
 // ms: effect std.system.read
 export fn metrics() SystemMetrics! {
 	snapshot := msstd_system_metrics()?
-	return ok(
-		SystemMetrics(
-			total_memory: snapshot.total_memory,
-			free_memory: snapshot.free_memory,
-			available_memory: snapshot.available_memory,
-			uptime: Duration(nanos: snapshot.uptime_nanos),
-			load_average: [
-				snapshot.load_1,
-				snapshot.load_5,
-				snapshot.load_15,
-			],
-			available_parallelism: snapshot.available_parallelism,
-		)
-	)
+	return ok(SystemMetrics(
+		total_memory: snapshot.total_memory, free_memory: snapshot.free_memory,
+		available_memory: snapshot.available_memory,
+		uptime: Duration(nanos: snapshot.uptime_nanos),
+		load_average: [snapshot.load_1, snapshot.load_5, snapshot.load_15],
+		available_parallelism: snapshot.available_parallelism
+	))
 }
 
 // Returns the kernel release string, such as `6.1.0-18-amd64`, with surrounding

@@ -9,7 +9,7 @@ fn say(text String) Void {
 	_written := stdout().write(f"{text}\n")
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -56,7 +56,7 @@ export fn main() Int {
 		f"{((-i1) * (i2 + i1))} {((i2 + i2) % ((-2272) - i1))} {(((-i1) * (i2 + i1)) < ((i2 + i2) % ((-2272) - i1)))} sum {((-i1) * (i2 + i1)) + ((i2 + i2) % ((-2272) - i1))}"
 	)
 
-	i4 := l3.length()
+	i4 := (l3.length().to_int() or 0)
 	say(f"i4 = {i4}")
 
 	var acc5 = 0
@@ -83,8 +83,8 @@ export fn main() Int {
 	l9 := l3.take(4)
 	say(f"l9 = {l9} len {l9.length()}")
 
-	big10 := l3.length() - l3.length()
-	say(f"{l3.length() % big10}")
+	big10 := (l3.length().to_int() or 0) - (l3.length().to_int() or 0)
+	say(f"{(l3.length().to_int() or 0) % big10}")
 	return 0
 }
 // expect-exit: 134

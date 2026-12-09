@@ -45,28 +45,19 @@ type SplitUses {
 // Whether `op` names its local in `a` and may change it or let it escape.
 fn names_local_unsafely(op UInt8) Bool {
 	return (
-		op == MOP_LOCAL_ADDR
-		or op == MOP_FIELD_SET
-		or op == MOP_LIST_APPEND
-		or op == MOP_LIST_SET
-		or op == MOP_LIST_CLEAR
-		or op == MOP_LIST_POP
-		or op == MOP_LIST_EXTEND
-		or op == MOP_MAP_SET
-		or op == MOP_MAP_CLEAR
+		op == MOP_LOCAL_ADDR or op == MOP_FIELD_SET or op == MOP_LIST_APPEND
+		or op == MOP_LIST_SET or op == MOP_LIST_CLEAR or op == MOP_LIST_POP
+		or op == MOP_LIST_EXTEND or op == MOP_MAP_SET or op == MOP_MAP_CLEAR
 	)
 }
 
 fn count_uses(f MirFunc) SplitUses {
 	var u = SplitUses(
-		reads: f.ops.map(o => 0),
-		others: f.ops.map(o => 0),
-		stored_to: f.ops.map(o => -1),
-		stored: f.ops.map(o => 0),
+		reads: f.ops.map(o => 0), others: f.ops.map(o => 0),
+		stored_to: f.ops.map(o => -1), stored: f.ops.map(o => 0),
 		stores: f.local_types.map(t => 0),
 		loads: f.local_types.map(t => List[UInt32]()),
-		pinned: f.local_types.map(t => false),
-		dropped: f.local_types.map(t => false),
+		pinned: f.local_types.map(t => false), dropped: f.local_types.map(t => false)
 	)
 
 	for blk in f.blocks {

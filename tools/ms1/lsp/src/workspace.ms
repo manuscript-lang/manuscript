@@ -123,8 +123,7 @@ type Symbol {
 }
 
 fn mentions(
-	text,
-	needle String,
+	text, needle String
 ) Bool => (needle.is_empty() or text.lower().contains(needle.lower()))
 
 fn kind_of(tag UInt8) Int {
@@ -151,10 +150,7 @@ fn symbol_of(item Symbol) SymbolInformation => SymbolInformation(
 	item.kind,
 	Location(
 		item.uri.clone(),
-		Range(
-			Position(item.line, item.character),
-			Position(item.line, item.end),
-		),
+		Range(Position(item.line, item.character), Position(item.line, item.end))
 	),
 )
 
@@ -202,19 +198,16 @@ export fn workspace_symbols(docs List[Open], roots List[String], query String) S
 
 			place := position_at(text, starts, at)
 			end := position_at(text, starts, at + name.length())
-			found.append(
-				Symbol(
-					name: name,
-					uri: uri.clone(),
-					kind: if tag == NK_FN_DECL and not receiver_of(
-						ast,
-						decl,
-					).is_empty() { 6 } else { kind_of(tag) },
-					line: place.line,
-					character: place.character,
-					end: end.character,
-				)
-			)
+			found.append(Symbol(
+				name: name,
+				uri: uri.clone(),
+				kind: if tag == NK_FN_DECL and not receiver_of(
+					ast, decl
+				).is_empty() { 6 } else { kind_of(tag) },
+				line: place.line,
+				character: place.character,
+				end: end.character,
+			))
 		}
 	}
 

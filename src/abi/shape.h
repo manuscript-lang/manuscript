@@ -32,39 +32,39 @@
 #include "base/string.h"
 
 #define MS_SHAPE_MAGIC UINT32_C(0x4853534d) /* "MSSH" */
-#define MS_SHAPE_NONE UINT32_MAX            /* no name, no shape, no hook */
+#define MS_SHAPE_NONE UINT32_MAX /* no name, no shape, no hook */
 
 typedef enum MsShapeKind {
-  MS_SHAPE_VOID = 0,         /* no bytes */
-  MS_SHAPE_BOOL = 1,         /* one byte, 0 or 1 */
-  MS_SHAPE_INT = 2,          /* signed, `size` 1, 2, 4 or 8 */
-  MS_SHAPE_UINT = 3,         /* unsigned, `size` 1, 2, 4 or 8 */
-  MS_SHAPE_FLOAT = 4,        /* `size` 4 (Float32) or 8 (Float) */
-  MS_SHAPE_STRING = 5,       /* an MsString */
-  MS_SHAPE_BYTES = 6,        /* an MsBytes */
-  MS_SHAPE_LIST = 7,         /* an MsList of `elem` */
-  MS_SHAPE_MAP = 8,          /* an MsMap from `elem` to `value` */
-  MS_SHAPE_SET = 9,          /* an MsMap of `elem` */
-  MS_SHAPE_OPTIONAL = 10,    /* `elem` or none */
-  MS_SHAPE_RECORD = 11,      /* `count` fields from member `first` */
+  MS_SHAPE_VOID = 0, /* no bytes */
+  MS_SHAPE_BOOL = 1, /* one byte, 0 or 1 */
+  MS_SHAPE_INT = 2, /* signed, `size` 1, 2, 4 or 8 */
+  MS_SHAPE_UINT = 3, /* unsigned, `size` 1, 2, 4 or 8 */
+  MS_SHAPE_FLOAT = 4, /* `size` 4 (Float32) or 8 (Float) */
+  MS_SHAPE_STRING = 5, /* an MsString */
+  MS_SHAPE_BYTES = 6, /* an MsBytes */
+  MS_SHAPE_LIST = 7, /* an MsList of `elem` */
+  MS_SHAPE_MAP = 8, /* an MsMap from `elem` to `value` */
+  MS_SHAPE_SET = 9, /* an MsMap of `elem` */
+  MS_SHAPE_OPTIONAL = 10, /* `elem` or none */
+  MS_SHAPE_RECORD = 11, /* `count` fields from member `first` */
   MS_SHAPE_ALTERNATIVE = 12, /* `count` cases from member `first` */
-  MS_SHAPE_BIGINT = 13,      /* a BigInt handle: text from the hook's to_text, JSON a number */
-  MS_SHAPE_DECIMAL = 14,     /* a Decimal: the same */
-  MS_SHAPE_OPAQUE = 15,      /* shown as its type name only */
-  MS_SHAPE_FUNCTION = 16,    /* shown as "[function]" */
-  MS_SHAPE_OBJECT = 17,      /* a handle, shown as "[object]" */
+  MS_SHAPE_BIGINT = 13, /* a BigInt handle: text from the hook's to_text, JSON a number */
+  MS_SHAPE_DECIMAL = 14, /* a Decimal: the same */
+  MS_SHAPE_OPAQUE = 15, /* shown as its type name only */
+  MS_SHAPE_FUNCTION = 16, /* shown as "[function]" */
+  MS_SHAPE_OBJECT = 17, /* a handle, shown as "[object]" */
   MS_SHAPE_COUNT
 } MsShapeKind;
 
 enum {
-  MS_SHAPE_BOXED = 1u << 0,     /* the slot holds a pointer to a block with this shape's layout */
-  MS_SHAPE_NULLABLE = 1u << 1,  /* OPTIONAL: none is eight zero bytes and the payload is the slot itself */
-  MS_SHAPE_BYTE_TAG = 1u << 1,  /* ALTERNATIVE: the tag is a single byte instead of an int64_t */
+  MS_SHAPE_BOXED = 1u << 0, /* the slot holds a pointer to a block with this shape's layout */
+  MS_SHAPE_NULLABLE = 1u << 1, /* OPTIONAL: none is eight zero bytes and the payload is the slot itself */
+  MS_SHAPE_BYTE_TAG = 1u << 1, /* ALTERNATIVE: the tag is a single byte instead of an int64_t */
   MS_SHAPE_TEXT_FORM = 1u << 2, /* the shape's hooks supply the text form (its own `to_string`) */
-  MS_SHAPE_JSON_FORM =
-      1u << 3, /* the shape's hooks supply its JSON form (a JsonEncode, Url, Timestamp, ...) */
+  MS_SHAPE_JSON_FORM = 1u << 3, /* the shape's hooks supply its JSON form (a JsonEncode, Url, Timestamp, ...) */
   MS_SHAPE_NAME_ONLY = 1u << 6, /* RECORD and ALTERNATIVE: an `opaque` type, whose text is its type name only */
-  MS_SHAPE_EMBEDDED = 1u << 7, /* RECORD and ALTERNATIVE: a copy for a value inside a flattened image whose leaves lie elsewhere
+  MS_SHAPE_EMBEDDED =
+      1u << 7, /* RECORD and ALTERNATIVE: a copy for a value inside a flattened image whose leaves lie elsewhere
                                   than in its own layout; `value` is a header member whose `count` leaves follow it (see below) */
   MS_SHAPE_HEAP_PAYLOAD = 1u << 5, /* OPTIONAL with NULLABLE: the slot points to a heap block holding the payload */
   MS_SHAPE_JSON_TREE = 1u << 4 /* ALTERNATIVE: the untyped JSON value (null, bool, number, string, array, object cases),
@@ -83,24 +83,23 @@ typedef struct MsShapeImage {
 } MsShapeImage;
 
 typedef struct MsShape {
-  uint8_t kind;   /* MsShapeKind */
-  uint8_t flags;  /* MS_SHAPE_* */
+  uint8_t kind; /* MsShapeKind */
+  uint8_t flags; /* MS_SHAPE_* */
   uint16_t align; /* of the slot */
-  uint32_t size;  /* of the slot (BOXED: of the pointer) */
-  uint32_t name;  /* the type's name without type arguments, as a string offset, or MS_SHAPE_NONE */
+  uint32_t size; /* of the slot (BOXED: of the pointer) */
+  uint32_t name; /* the type's name without type arguments, as a string offset, or MS_SHAPE_NONE */
   uint32_t first; /* RECORD and ALTERNATIVE: the first member */
   uint32_t count; /* RECORD and ALTERNATIVE: the number of members */
-  uint32_t elem;  /* LIST, SET, MAP (key), OPTIONAL: the element shape */
+  uint32_t elem; /* LIST, SET, MAP (key), OPTIONAL: the element shape */
   uint32_t value; /* MAP: the value shape; BOXED RECORD and ALTERNATIVE: the size of the block */
   uint32_t extra; /* ALTERNATIVE: the tag offset; OPTIONAL: the payload offset when it has a presence byte */
 } MsShape;
 
 /* A record field, an alternative case, or a field of a case's payload. */
 typedef struct MsShapeMember {
-  uint32_t name;  /* string offset */
+  uint32_t name; /* string offset */
   uint32_t shape; /* a field's shape; MS_SHAPE_NONE on a case */
-  uint32_t
-      offset;   /* a field's offset in the value (a case's payload fields are relative to the alternative) */
+  uint32_t offset; /* a field's offset in the value (a case's payload fields are relative to the alternative) */
   uint32_t tag; /* a case's tag value */
   uint32_t first; /* a case: its first payload field, in this array */
   uint32_t count; /* a case: the number of payload fields (zero for a bare case) */
@@ -149,8 +148,7 @@ static inline const MsShape *ms_shape_at(const MsShapeTable *table, uint32_t ind
 }
 
 static inline const MsShapeMember *ms_shape_member(const MsShapeTable *table, uint32_t index) {
-  return (const MsShapeMember *)(const void *)((const uint8_t *)table->image + table->image->members_at) +
-         index;
+  return (const MsShapeMember *)(const void *)((const uint8_t *)table->image + table->image->members_at) + index;
 }
 
 /* The NUL-terminated name at string offset `offset`; "" for MS_SHAPE_NONE. */
@@ -191,7 +189,8 @@ static inline const uint8_t *ms_shape_some(const MsShape *shape, const uint8_t *
   if ((shape->flags & MS_SHAPE_NULLABLE) != 0) {
     return *(const uint64_t *)(const void *)slot != 0 ? slot : NULL;
   }
-  return *slot != 0 ? slot + (int32_t)shape->extra : NULL; /* signed: inside an alternative's image the payload can lie before the flag */
+  return *slot != 0 ? slot + (int32_t)shape->extra
+                    : NULL; /* signed: inside an alternative's image the payload can lie before the flag */
 }
 
 /* The case of an ALTERNATIVE value at `base` that its tag selects. */

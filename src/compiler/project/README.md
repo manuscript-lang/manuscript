@@ -5,9 +5,6 @@ packages, the bundled standard-library sources. Allowed includes: see `src/layer
 
 Consolidated modules:
 - `project.c`: errors, shared path helpers, bundled stdlib table (`cmake/EmbedStdlib.cmake`), CLI file targets, module discovery, import resolution, and `[embed]` generated modules.
-- `load.c`: module graph loading, cycle detection, overlays, and deferred parse completion.
-- `toml.c`: TOML subset scanner and surgical manifest edits (`ms add`, `ms remove`).
-- `manifest.c`: `ms.toml` validation for `[project]`, `[aliases]`, `[embed]`, `[dependencies]`, `[effects]`, `[link]`, and `[workspace]`.
-- `lock.c`: `ms.lock`, cache hashing, semver specs, and workspaces.
-- `solve.c`: Cargo-style dependency resolution, package effect checks, and attaching packages.
-
+- `load.c`: workspaces, package effect/index checks and wiring, module graph loading, cycle detection, overlays, and deferred parse completion.
+- `manifest.c`: TOML subset scanner, surgical manifest edits (`ms add`, `ms remove`), and `ms.toml` validation for `[project]`, `[aliases]`, `[embed]`, `[dependencies]`, `[effects]`, `[link]`, and `[workspace]`.
+- `solve.c`: package specs, semver requirements, `ms.lock`, cache indexing, and Cargo-style dependency resolution.

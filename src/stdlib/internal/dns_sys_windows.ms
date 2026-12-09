@@ -5,6 +5,7 @@ import (
 	CSize, Ptr, pointer_to from "@std/c.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	to_csize from "@std/internal/c_int.ms",
 )
 
 ERROR_BUFFER_OVERFLOW := 111
@@ -34,10 +35,6 @@ extern fn free(ptr Ptr[Void]?) Void
 
 extern fn GetNetworkParams(info Ptr[Void]?, len Ptr[UInt32]) UInt32
 
-fn to_csize(v Int) CSize {
-	return (if v > 0 { v } else { 0 }).to_uint64() or 0
-}
-
 type CMemGuard {
 	raw Ptr[Void]?
 }
@@ -50,22 +47,8 @@ fn move CMemGuard.close() Void! {
 
 fn append_c_ip(var out BytesBuilder, node WinIpAddrString) Void {
 	bytes := [
-		node.b0,
-		node.b1,
-		node.b2,
-		node.b3,
-		node.b4,
-		node.b5,
-		node.b6,
-		node.b7,
-		node.b8,
-		node.b9,
-		node.b10,
-		node.b11,
-		node.b12,
-		node.b13,
-		node.b14,
-		node.b15,
+		node.b0, node.b1, node.b2, node.b3, node.b4, node.b5, node.b6, node.b7, node.b8,
+		node.b9, node.b10, node.b11, node.b12, node.b13, node.b14, node.b15
 	]
 	out.append_bytes("nameserver ".view_bytes())
 
@@ -81,7 +64,7 @@ fn append_c_ip(var out BytesBuilder, node WinIpAddrString) Void {
 export fn dns_host_config_text() Bytes {
 	var size UInt32 = 0
 	rc0 := GetNetworkParams(null, pointer_to(size)).to_int()
-	sz := size.to_int()
+	sz := size.to_uint64()
 	if rc0 != ERROR_BUFFER_OVERFLOW or sz < 296 { return Bytes([]) }
 
 	mem := CMemGuard(raw: malloc(to_csize(sz)))
@@ -113,11 +96,14 @@ export fn dns_host_config_text() Bytes {
 	if raw.get(132).to_int() != 0 {
 		out.append_bytes("search ".view_bytes())
 
-		for i in 132..264 {
+		var i UInt = 132
+
+		while i < 264 {
 			b := raw.get(i)
 			if b.to_int() == 0 { break }
 
 			out.append(b)
+			i += 1
 		}
 
 		out.append(10)

@@ -1,4 +1,4 @@
-// conform: tags=control-flow,faults,fuzz,interpolation,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=control-flow,faults,fuzz,interpolation,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 191
 // conform: deterministic=true
@@ -11,8 +11,7 @@ fn say(text String) Void {
 
 export fn main() Int {
 	s1 := (f"{((-322511095751) / (-5))}:" + "  padded  ").replace(
-		"x",
-		"brace{s}",
+		"x", "brace{s}"
 	).trim()
 	say(f"s1 = [{s1}]")
 
@@ -34,7 +33,7 @@ export fn main() Int {
 	b6 := true
 	say(f"b6 = {b6}")
 
-	s7 := s4.clone()
+	s7 := s4
 	say(f"s7 = [{s7}]")
 
 	f8 := (
@@ -77,4 +76,4 @@ export fn main() Int {
 // expect-stdout: i12 = 0
 // expect-stdout: s14 = [}s{ecarbgammaTab\there64502219150:  paddedx]
 // expect-stderr: index 8 out of range for length 3; use get_or(index, default) to avoid the fault
-// expect-stderr:   at seed-0191.ms:62 in main
+// expect-stderr:   at seed-0191.ms:61 in main

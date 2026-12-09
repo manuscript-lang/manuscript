@@ -18,16 +18,16 @@ fn accept_one(address String) Int {
 	return 0
 }
 
-fn read_one(address String) Int {
+fn read_one(address String) UInt? {
 	var client = connect(address, timeout: nanoseconds(2000000000)).wait().get()
 	got := client.input.next()
 
 	match got {
 		ok(chunk) => {
 			if chunk != null { return chunk.length() }
-			return -1
+			return null
 		}
-		error(_) => return -1
+		error(_) => return null
 	}
 }
 
@@ -87,10 +87,10 @@ fn cancel_accept_within(address String, ns Int) Void {
 }
 
 // A limit short enough to pass while the work is still binding: the wait returns only
-// once the socket the work bound is closed, so the address binds again every time.
-// The TCP and the datagram checks each use an address of their own, taken from the kernel
-// for that protocol: a port the datagram bind got may be one of the client ports an earlier
-// connection left in TIME_WAIT, which no TCP listener can bind.
+// once the socket the work bound is closed, so the address binds again every time. The
+// TCP and the datagram checks each use an address of their own, taken from the kernel
+// for that protocol: a port the datagram bind got may be one of the client ports an
+// earlier connection left in TIME_WAIT, which no TCP listener can bind.
 fn rebinds_lost_to_early_cancels(datagram_address, stream_address String) Int {
 	var lost = 0
 
@@ -137,6 +137,7 @@ fn main() Void {
 			f"closed datagram socket rebound: {rebound_datagram(udp_address.clone())}\n"
 		).get()
 	)
+
 	var probe = listen("127.0.0.1:0").get()
 	stream_address := probe.address().clone()
 	void probe.close()

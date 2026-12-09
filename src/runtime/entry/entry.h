@@ -1,43 +1,31 @@
-/* entry.h: the process entry (start.c, args.c, stop_hooks.c): msrt_start runs the program, and the arguments, the start
- * time and the exit hooks are read through the rest. */
+/* entry.h: process entry (msrt_start), CLI args, exit/stop hooks, and test/bench runtime support. */
 #ifndef MS_RUNTIME_ENTRY_ENTRY_H
 #define MS_RUNTIME_ENTRY_ENTRY_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
+#include "abi/shape.h"
 #include "base/list.h"
+#include "base/string.h"
 #include "runtime/core/frames.h"
 
-/* The program's own main: returns its exit status. */
 typedef int64_t (*MsMainFn)(void);
-/* A function that runs when the process ends. */
 typedef void (*MsExitHook)(void);
 
 void msrt_argv(MsList *out);
-
 int64_t msrt_start_nanos(void);
-
 void msrt_args(MsList *out);
-
 uint8_t msrt_exit_frees(void);
-
 void msrt_process_on_exit(MsExitHook hook);
-
-/* The worker-thread limit in force (`MS_THREADS`, else the core count). */
 int64_t msrt_runtime_limit(void);
-
 int msrt_start(MsMainFn main_fn, const MsTables *tables, int argc, const char *const *argv);
-
-/* The arguments msrt_start received; msrt_argv and msrt_args read them. */
-void ms_entry_set_arguments(int argc, const char *const *argv);
-
-/* Runs the exit hooks registered with msrt_process_on_exit, once each, in registration order. */
-void ms_process_run_exit_hooks(void);
-
-/* Stop hooks: functions the stop thread runs when the first stop request arrives (SIGINT, SIGTERM), before the
- * running task is cancelled. They may run on any thread and must not block. The stop hooks are an ABI of their own
- * (ms_on_stop_v1), used by library code that must interrupt a blocking system call. */
-void ms_stop_hooks_run(void);
 void *ms_on_stop_v1(void (*function)(void *argument), void *argument);
+
+void msrt_test_deadline(bool on);
+void msrt_test_record(const MsString *path, const MsString *text);
+void msrt_test_capture_fault(int64_t id, MsString *out);
+void msrt_test_edge_string(const MsString *text, MsString *out);
+void msstd_bench_sink(const MsShapeTable *table, const void *value);
 
 #endif

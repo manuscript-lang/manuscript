@@ -240,13 +240,8 @@ fn emit_merge_sort(k, ety String, var lines List[String]) Void {
 // allocator `alloc` and goes back to `release`: the module's own, so one heap serves
 // it.
 export fn emit_sort_functions(
-	k,
-	ety,
-	gsym String,
-	entry_prelude List[String],
-	alloc,
-	release String,
-	var lines List[String],
+	k, ety, gsym String, entry_prelude List[String], alloc, release String,
+	var lines List[String]
 ) Void {
 	emit_run_helpers(k, ety, gsym, lines)
 	emit_merge_halves(k, ety, lines)

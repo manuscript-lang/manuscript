@@ -1,8 +1,7 @@
-/* runtime/std/net_conn.c: TCP/Unix dial, read, write, shutdown, and edge-triggered direct I/O on ms_net_loop(). */
+/* runtime/std/net_conn.c: TCP/Unix dial, read, write and shutdown (net_listen.c: listeners, datagrams, Network, DNS). */
 #ifndef __APPLE__
 #define _POSIX_C_SOURCE 200809L
 #endif
-
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -12,18 +11,26 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #endif
-
 #include "base/alloc.h"
 #include "base/bytes.h"
 #include "runtime/core/isolate.h"
 #include "runtime/core/task.h"
-#include "runtime/io/reactor.h"
+#include "runtime/core/unwind.h"
+#include "runtime/io/io.h"
 #include "runtime/std/net_rt.h"
 
+uint8_t msstd_net_connection_read(const MsObj *h, uint8_t has_max, int64_t max, uint8_t has_to, int64_t to,
+                                  MsBytes *out, MsString *err);
+uint8_t msstd_net_connection_is_closed(const MsObj *h);
+void msstd_net_connection_peer_address(const MsObj *h, MsString *out);
+
 enum { READ_DEFAULT = 64 * 1024, CIPHER_BYTES = 16 * 1024 };
+static _Thread_local uint8_t read_scratch[READ_DEFAULT];
+static void append_bytes(MsBytes *out, const uint8_t *data, size_t count) {
+  __builtin_memcpy(ms_list_extend(out, 1, count), data, count);
+}
 
 /* ---- dial ---- */
-
 typedef struct ConnectOp {
   MsNetOp op;
   char *host, *path;
@@ -37,38 +44,49 @@ typedef struct ConnectOp {
   bool cancelled;
   int last;
 } ConnectOp;
-
 static void connect_release(MsNetOp *op) {
-  ConnectOp *dial = (ConnectOp *)op;
-  if (dial->found != NULL) uv_freeaddrinfo(dial->found);
-  if (dial->core != NULL) ms_net_core_close(dial->core);
-  ms_net_filter_release(dial->filter);
-  ms_free(dial->host);
-  ms_free(dial->path);
+  ConnectOp *d = (ConnectOp *)op;
+  if (d->found != NULL) uv_freeaddrinfo(d->found);
+  if (d->core != NULL) ms_net_core_close(d->core);
+  ms_net_filter_release(d->filter);
+  ms_free(d->host);
+  ms_free(d->path);
 }
-
 static void next_attempt(ConnectOp *dial);
-
 static void on_connect(uv_connect_t *req, int status) {
-  ConnectOp *dial = req->data;
-  const int code = dial->cancelled ? UV_ECANCELED : status;
-  if (code == 0) { ms_net_core_name(dial->core); ms_net_op_done(&dial->op, 0); return; }
-  ms_net_core_discard(dial->core);
-  dial->core = NULL;
-  dial->last = code;
-  if (dial->cancelled || dial->path != NULL) { ms_net_op_done(&dial->op, code); return; }
-  next_attempt(dial);
+  ConnectOp *d = req->data;
+  const int code = d->cancelled ? UV_ECANCELED : status;
+  if (code == 0) {
+    ms_net_core_name(d->core);
+    ms_net_op_done(&d->op, 0);
+    return;
+  }
+  ms_net_core_discard(d->core);
+  d->core = NULL;
+  d->last = code;
+  if (d->cancelled || d->path != NULL) {
+    ms_net_op_done(&d->op, code);
+    return;
+  }
+  next_attempt(d);
 }
-
 static void next_attempt(ConnectOp *dial) {
   while (dial->next != NULL) {
-    const struct addrinfo *entry = dial->next;
-    dial->next = entry->ai_next;
-    if (!ms_net_filter_address_allowed(dial->filter, entry->ai_addr)) { dial->last = UV_EACCES; continue; }
+    const struct addrinfo *e = dial->next;
+    dial->next = e->ai_next;
+    if (!ms_net_filter_address_allowed(dial->filter, e->ai_addr)) {
+      dial->last = UV_EACCES;
+      continue;
+    }
     dial->core = ms_net_core_new(MS_NET_CONNECTION, false);
     int code = uv_tcp_init(ms_net_loop(), &dial->core->h.tcp);
-    if (code != 0) { ms_net_core_unref(dial->core); dial->core = NULL; dial->last = code; continue; }
-    code = uv_tcp_connect(&dial->connect, &dial->core->h.tcp, entry->ai_addr, on_connect);
+    if (code != 0) {
+      ms_net_core_unref(dial->core);
+      dial->core = NULL;
+      dial->last = code;
+      continue;
+    }
+    code = uv_tcp_connect(&dial->connect, &dial->core->h.tcp, e->ai_addr, on_connect);
     if (code == 0) return;
     dial->last = code;
     ms_net_core_discard(dial->core);
@@ -76,168 +94,184 @@ static void next_attempt(ConnectOp *dial) {
   }
   ms_net_op_done(&dial->op, dial->last != 0 ? dial->last : UV_EADDRNOTAVAIL);
 }
-
 static void on_resolved(uv_getaddrinfo_t *req, int status, struct addrinfo *found) {
-  ConnectOp *dial = req->data;
-  dial->found = found; dial->next = found;
-  if (status < 0 || dial->cancelled) { ms_net_op_done(&dial->op, dial->cancelled ? UV_ECANCELED : status); return; }
-  next_attempt(dial);
+  ConnectOp *d = req->data;
+  d->found = found;
+  d->next = found;
+  if (status < 0 || d->cancelled) {
+    ms_net_op_done(&d->op, d->cancelled ? UV_ECANCELED : status);
+    return;
+  }
+  next_attempt(d);
 }
-
 static void connect_start(MsNetOp *op) {
-  ConnectOp *dial = (ConnectOp *)op;
-  dial->connect.data = dial->resolve.data = dial;
-  if (dial->path != NULL) {
-    dial->core = ms_net_core_new(MS_NET_CONNECTION, true);
-    const int code = uv_pipe_init(ms_net_loop(), &dial->core->h.pipe, 0);
-    if (code != 0) { ms_net_core_unref(dial->core); dial->core = NULL; ms_net_op_done(op, code); return; }
-    uv_pipe_connect(&dial->connect, &dial->core->h.pipe, dial->path, on_connect);
+  ConnectOp *d = (ConnectOp *)op;
+  d->connect.data = d->resolve.data = d;
+  if (d->path != NULL) {
+    d->core = ms_net_core_new(MS_NET_CONNECTION, true);
+    const int code = uv_pipe_init(ms_net_loop(), &d->core->h.pipe, 0);
+    if (code != 0) {
+      ms_net_core_unref(d->core);
+      d->core = NULL;
+      ms_net_op_done(op, code);
+      return;
+    }
+    uv_pipe_connect(&d->connect, &d->core->h.pipe, d->path, on_connect);
     return;
   }
   const struct addrinfo hints = {.ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM};
-  const int code = uv_getaddrinfo(ms_net_loop(), &dial->resolve, on_resolved, dial->host, dial->service, &hints);
+  const int code = uv_getaddrinfo(ms_net_loop(), &d->resolve, on_resolved, d->host, d->service, &hints);
   if (code != 0) ms_net_op_done(op, code);
 }
-
 static void connect_abandon(MsNetOp *op) {
-  ConnectOp *dial = (ConnectOp *)op;
-  dial->cancelled = true;
-  if (dial->core != NULL) ms_net_core_discard(dial->core);
-  else if (dial->found == NULL) (void)uv_cancel((uv_req_t *)&dial->resolve);
+  ConnectOp *d = (ConnectOp *)op;
+  d->cancelled = true;
+  if (d->core != NULL)
+    ms_net_core_discard(d->core);
+  else if (d->found == NULL)
+    (void)uv_cancel((uv_req_t *)&d->resolve);
 }
-
 uint8_t ms_net_dial(MsSpan target, int64_t port, MsNetFilter *filter, int64_t timeout_ns, MsObj **out, MsString *err) {
   *err = ms_string_empty();
   if (target.len == 0 || ms_span_has_byte(target, 0) || port > 65535) return MS_STATUS_INVALID_INPUT;
-  ConnectOp *dial = ms_net_op_new(sizeof *dial, connect_start, connect_abandon, connect_release);
-  char *copy = ms_alloc(target.len + 1);
-  memcpy(copy, target.ptr, target.len);
-  copy[target.len] = 0;
-  if (port < 0) dial->path = copy;
+  ConnectOp *d = ms_net_op_new(sizeof *d, connect_start, connect_abandon, connect_release);
+  char *copy = ms_net_cstr(target);
+  if (port < 0)
+    d->path = copy;
   else {
-    dial->filter = ms_net_filter_retain(filter);
-    dial->host = copy;
-    (void)snprintf(dial->service, sizeof dial->service, "%u", (unsigned)port);
+    d->filter = ms_net_filter_retain(filter);
+    d->host = copy;
+    (void)snprintf(d->service, sizeof d->service, "%u", (unsigned)port);
   }
-  const MsNetWait wait = ms_net_run(&dial->op, timeout_ns);
-  const uint8_t status = ms_net_finish(wait, wait == MS_NET_WAIT_DONE ? dial->op.status : 0, "connect", err);
-  if (wait == MS_NET_WAIT_DONE) {
-    if (status == MS_STATUS_OK) { *out = ms_net_handle_new(dial->core); dial->core = NULL; }
-    ms_net_op_free(&dial->op);
+  const uint8_t status = ms_net_exec(&d->op, timeout_ns, "connect", err);
+  if (status == MS_STATUS_OK) {
+    *out = ms_net_handle_new(d->core);
+    d->core = NULL;
+    ms_net_op_free(&d->op);
   }
   return status;
 }
 
 /* ---- read ---- */
-
 typedef struct ReadOp {
   MsNetOp op;
   MsNetCore *core;
   uint8_t *data, *cipher;
   size_t capacity, length;
 } ReadOp;
-
 static void read_release(MsNetOp *op) {
-  ReadOp *read = (ReadOp *)op;
-  atomic_fetch_sub(&read->core->reads_posted, 1);
-  ms_net_core_unref(read->core);
-  ms_free(read->data);
-  ms_free(read->cipher);
+  ReadOp *r = (ReadOp *)op;
+  atomic_fetch_sub(&r->core->reads_posted, 1);
+  ms_net_core_unref(r->core);
+  ms_free(r->data);
+  ms_free(r->cipher);
 }
-
 static void on_alloc(uv_handle_t *h, size_t suggested, uv_buf_t *buf) {
-  ReadOp *read = ((MsNetCore *)(void *)h)->reading;
   (void)suggested;
-  *buf = read->cipher != NULL ? uv_buf_init((char *)read->cipher, CIPHER_BYTES)
-                              : uv_buf_init((char *)read->data, (unsigned int)read->capacity);
+  ReadOp *r = ((MsNetCore *)(void *)h)->reading;
+  *buf = r->cipher != NULL ? uv_buf_init((char *)r->cipher, CIPHER_BYTES)
+                           : uv_buf_init((char *)r->data, (unsigned int)r->capacity);
 }
-
-static void read_deliver(ReadOp *read) {
-  if (atomic_load(&read->op.state) == MS_NET_OP_ABANDONED && read->length > 0) {
-    MsNetCore *core = read->core;
-    core->stash = ms_realloc(core->stash, core->stash_length + read->length);
-    memcpy(core->stash + core->stash_length, read->data, read->length);
-    core->stash_length += read->length;
-    read->length = 0;
+static void read_deliver(ReadOp *r) {
+  if (atomic_load(&r->op.state) == MS_NET_OP_ABANDONED && r->length > 0) {
+    MsNetCore *c = r->core;
+    c->stash = ms_realloc(c->stash, c->stash_length + r->length);
+    memcpy(c->stash + c->stash_length, r->data, r->length);
+    c->stash_length += r->length;
+    r->length = 0;
   }
-  ms_net_op_done(&read->op, 0);
+  ms_net_op_done(&r->op, 0);
 }
-
-static void tls_read_step(ReadOp *read);
-
+static void tls_read_step(ReadOp *r);
 static void on_stream_read(uv_stream_t *stream, ssize_t count, const uv_buf_t *buf) {
-  MsNetCore *core = (MsNetCore *)(void *)stream;
-  ReadOp *read = core->reading;
   (void)buf;
-  if (count == 0 || read == NULL) return;
-  core->reading = NULL;
+  MsNetCore *c = (MsNetCore *)(void *)stream;
+  ReadOp *r = c->reading;
+  if (count == 0 || r == NULL) return;
+  c->reading = NULL;
   (void)uv_read_stop(stream);
-  if (count == UV_EOF) { core->eof = true; ms_net_op_done(&read->op, 0); return; }
-  if (count < 0) { ms_net_op_done(&read->op, (int)count); return; }
-  if (core->tls != NULL) {
-    ms_net_tls_incoming(core->tls, ms_span_of(read->cipher, (size_t)count));
-    tls_read_step(read);
+  if (count == UV_EOF) {
+    c->eof = true;
+    ms_net_op_done(&r->op, 0);
     return;
   }
-  read->length = (size_t)count;
-  read_deliver(read);
+  if (count < 0) {
+    ms_net_op_done(&r->op, (int)count);
+    return;
+  }
+  if (c->tls != NULL) {
+    ms_net_tls_incoming(c->tls, ms_span_of(r->cipher, (size_t)count));
+    tls_read_step(r);
+    return;
+  }
+  r->length = (size_t)count;
+  read_deliver(r);
 }
-
-static void tls_read_step(ReadOp *read) {
-  MsNetCore *core = read->core;
+static void tls_read_step(ReadOp *r) {
+  MsNetCore *c = r->core;
   size_t count = 0;
-  switch (ms_net_tls_read(core->tls, read->data, read->capacity, &count)) {
-  case MS_NET_TLS_DONE: read->length = count; read_deliver(read); return;
-  case MS_NET_TLS_CLOSED: core->eof = true; ms_net_op_done(&read->op, 0); return;
-  case MS_NET_TLS_ERROR: ms_net_op_done(&read->op, UV_EPROTO); return;
-  case MS_NET_TLS_WANT_IO: break;
+  switch (ms_net_tls_read(c->tls, r->data, r->capacity, &count)) {
+    case MS_NET_TLS_DONE:
+      r->length = count;
+      read_deliver(r);
+      return;
+    case MS_NET_TLS_CLOSED:
+      c->eof = true;
+      ms_net_op_done(&r->op, 0);
+      return;
+    case MS_NET_TLS_ERROR: ms_net_op_done(&r->op, UV_EPROTO); return;
+    case MS_NET_TLS_WANT_IO: break;
   }
-  (void)ms_net_cipher_flush(core, NULL, NULL);
-  if (read->cipher == NULL) read->cipher = ms_alloc(CIPHER_BYTES);
-  core->reading = read;
-  const int code = uv_read_start(&core->h.stream, on_alloc, on_stream_read);
-  if (code != 0) { core->reading = NULL; ms_net_op_done(&read->op, code); }
+  (void)ms_net_cipher_flush(c, NULL, NULL);
+  if (r->cipher == NULL) r->cipher = ms_alloc(CIPHER_BYTES);
+  c->reading = r;
+  const int code = uv_read_start(&c->h.stream, on_alloc, on_stream_read);
+  if (code != 0) {
+    c->reading = NULL;
+    ms_net_op_done(&r->op, code);
+  }
 }
-
 static void read_start(MsNetOp *op) {
-  ReadOp *read = (ReadOp *)op;
-  MsNetCore *core = read->core;
-  if (atomic_load(&core->closed) || core->broken) { ms_net_op_done(op, MS_NET_CLOSED); return; }
-  if (core->stash_length > 0) {
-    read->length = core->stash_length < read->capacity ? core->stash_length : read->capacity;
-    memcpy(read->data, core->stash, read->length);
-    core->stash_length -= read->length;
-    memmove(core->stash, core->stash + read->length, core->stash_length);
+  ReadOp *r = (ReadOp *)op;
+  MsNetCore *c = r->core;
+  if (atomic_load(&c->closed) || c->broken) {
+    ms_net_op_done(op, MS_NET_CLOSED);
+    return;
+  }
+  if (c->stash_length > 0) {
+    r->length = c->stash_length < r->capacity ? c->stash_length : r->capacity;
+    memcpy(r->data, c->stash, r->length);
+    c->stash_length -= r->length;
+    memmove(c->stash, c->stash + r->length, c->stash_length);
     ms_net_op_done(op, 0);
-  } else if (core->eof) {
+  } else if (c->eof)
     ms_net_op_done(op, 0);
-  } else if (core->reading != NULL) {
+  else if (c->reading != NULL)
     ms_net_op_done(op, UV_EBUSY);
-  } else if (core->tls != NULL) {
-    tls_read_step(read);
-  } else {
-    core->reading = read;
-    const int code = uv_read_start(&core->h.stream, on_alloc, on_stream_read);
-    if (code != 0) { core->reading = NULL; ms_net_op_done(op, code); }
+  else if (c->tls != NULL)
+    tls_read_step(r);
+  else {
+    c->reading = r;
+    const int code = uv_read_start(&c->h.stream, on_alloc, on_stream_read);
+    if (code != 0) {
+      c->reading = NULL;
+      ms_net_op_done(op, code);
+    }
   }
 }
-
 static void read_abandon(MsNetOp *op) {
-  ReadOp *read = (ReadOp *)op;
-  if (read->core->reading != read) return;
-  read->core->reading = NULL;
-  (void)uv_read_stop(&read->core->h.stream);
+  ReadOp *r = (ReadOp *)op;
+  if (r->core->reading != r) return;
+  r->core->reading = NULL;
+  (void)uv_read_stop(&r->core->h.stream);
   ms_net_op_done(op, UV_ECANCELED);
 }
-
 void ms_net_core_set_stealable(MsNetCore *core, bool stealable) { atomic_store(&core->stealable, stealable); }
-
-static _Thread_local uint8_t read_scratch[READ_DEFAULT];
-
 bool ms_net_core_steal_read(MsNetCore *core, MsBytes *out) {
   ms_spin_lock(&core->steal_lock);
   ReadOp *read_op = core->open_read;
-  if (read_op != NULL && atomic_load(&read_op->op.state) == MS_NET_OP_DONE && read_op->op.status == 0 && read_op->length > 0) {
+  if (read_op != NULL && atomic_load(&read_op->op.state) == MS_NET_OP_DONE && read_op->op.status == 0 &&
+      read_op->length > 0) {
     core->open_read = NULL;
     ms_spin_unlock(&core->steal_lock);
     *out = (MsBytes){.ptr = read_op->data, .len = read_op->length, .cap = read_op->capacity};
@@ -255,14 +289,14 @@ bool ms_net_core_steal_read(MsNetCore *core, MsBytes *out) {
     atomic_fetch_sub(&core->direct, 1);
     if (count > 0) {
       core->edge_gen++;
-      const uint32_t old_isolate = core->edge_isolate;
-      const uint64_t old_task = core->edge_task;
-      const int old_fd = core->edge_fd;
+      const uint32_t iso = core->edge_isolate;
+      const uint64_t task = core->edge_task;
+      const int efd = core->edge_fd;
       core->edge_task = 0;
       core->drained = false;
       ms_spin_unlock(&core->steal_lock);
       *out = ms_bytes_from_span(ms_span_of(read_scratch, (size_t)count));
-      ms_task_wake_fd_remote(old_isolate, old_task, old_fd);
+      ms_task_wake_fd_remote(iso, task, efd);
       return true;
     }
   }
@@ -270,11 +304,6 @@ bool ms_net_core_steal_read(MsNetCore *core, MsBytes *out) {
   ms_spin_unlock(&core->steal_lock);
   return false;
 }
-
-static void append(MsBytes *out, const uint8_t *data, size_t count) {
-  __builtin_memcpy(ms_list_extend(out, 1, count), data, count);
-}
-
 static ssize_t read_direct(MsNetCore *core, size_t capacity, MsBytes *out) {
   if (core->kind != MS_NET_CONNECTION || core->is_pipe || core->tls != NULL || capacity == 0 ||
       atomic_load(&core->reads_posted) != 0 || ms_isolate_count() < 2)
@@ -290,13 +319,14 @@ static ssize_t read_direct(MsNetCore *core, size_t capacity, MsBytes *out) {
 #else
     count = read(fd, read_scratch, len);
 #endif
-    if (count > 0) append(out, read_scratch, (size_t)count);
-    else if (count < 0) count = -1;
+    if (count > 0)
+      append_bytes(out, read_scratch, (size_t)count);
+    else if (count < 0)
+      count = -1;
   }
   atomic_fetch_sub(&core->direct, 1);
   return count;
 }
-
 void ms_net_conn_wake_readers(MsNetCore *core) {
 #ifndef _WIN32
   ms_spin_lock(&core->steal_lock);
@@ -310,23 +340,26 @@ void ms_net_conn_wake_readers(MsNetCore *core) {
   (void)core;
 #endif
 }
-
-static bool edge_reads(const MsNetCore *core) {
-  return core->kind == MS_NET_CONNECTION && !core->is_pipe && core->tls == NULL && ms_io_edge_supported();
+static bool edge_reads(const MsNetCore *c) {
+  return c->kind == MS_NET_CONNECTION && !c->is_pipe && c->tls == NULL && ms_io_edge_supported();
 }
-
 #ifndef _WIN32
-static bool edge_closed(int fd, uint64_t id, MsString *err, uint8_t *result) {
+static bool edge_closed(int fd, uint64_t id, MsString *err, uint8_t *res) {
   ms_io_edge_forget(fd, id);
   *err = ms_string_empty();
-  *result = MS_STATUS_CLOSED;
+  *res = MS_STATUS_CLOSED;
   return true;
 }
 #endif
-
-static bool read_edge(MsNetCore *core, size_t capacity, int64_t timeout_ns, MsBytes *out, MsString *err, uint8_t *result) {
+static bool read_edge(MsNetCore *core, size_t capacity, int64_t timeout_ns, MsBytes *out, MsString *err,
+                      uint8_t *result) {
 #ifdef _WIN32
-  (void)core; (void)capacity; (void)timeout_ns; (void)out; (void)err; (void)result;
+  (void)core;
+  (void)capacity;
+  (void)timeout_ns;
+  (void)out;
+  (void)err;
+  (void)result;
   return false;
 #else
   if (capacity == 0 || atomic_load(&core->reads_posted) != 0) return false;
@@ -343,7 +376,10 @@ static bool read_edge(MsNetCore *core, size_t capacity, int64_t timeout_ns, MsBy
   bool handled = false;
   MsNetWait ended = MS_NET_WAIT_DONE;
   for (;;) {
-    if (atomic_load(&core->closed)) { handled = edge_closed((int)fd, id, err, result); break; }
+    if (atomic_load(&core->closed)) {
+      handled = edge_closed((int)fd, id, err, result);
+      break;
+    }
     if (atomic_load(&core->broken) || atomic_load(&core->reads_posted) != 0) break;
     if (!core->drained || ms_io_edge_ready((int)fd, id, MS_IO_BIT_READ)) {
       if (!ms_io_edge_reset((int)fd, id, MS_IO_BIT_READ)) break;
@@ -357,19 +393,31 @@ static bool read_edge(MsNetCore *core, size_t capacity, int64_t timeout_ns, MsBy
       atomic_fetch_sub(&core->direct, 1);
       if (count > 0) {
         core->drained = (size_t)count < length;
-        append(out, read_scratch, (size_t)count);
+        append_bytes(out, read_scratch, (size_t)count);
         *err = ms_string_empty();
         *result = MS_STATUS_OK;
         handled = true;
         break;
       }
-      if (count == 0) { *err = ms_string_empty(); *result = MS_STATUS_NONE; handled = true; break; }
+      if (count == 0) {
+        *err = ms_string_empty();
+        *result = MS_STATUS_NONE;
+        handled = true;
+        break;
+      }
       if (errno != EAGAIN && errno != EWOULDBLOCK) break;
       core->drained = true;
     }
     ms_spin_lock(&core->steal_lock);
-    if (atomic_load(&core->closed)) { ms_spin_unlock(&core->steal_lock); handled = edge_closed((int)fd, id, err, result); break; }
-    if (core->edge_task != 0) { ms_spin_unlock(&core->steal_lock); break; }
+    if (atomic_load(&core->closed)) {
+      ms_spin_unlock(&core->steal_lock);
+      handled = edge_closed((int)fd, id, err, result);
+      break;
+    }
+    if (core->edge_task != 0) {
+      ms_spin_unlock(&core->steal_lock);
+      break;
+    }
     const uint32_t my_gen = core->edge_gen;
     core->edge_isolate = self;
     core->edge_task = me;
@@ -382,7 +430,10 @@ static bool read_edge(MsNetCore *core, size_t capacity, int64_t timeout_ns, MsBy
     if (!stolen && core->edge_task == me) core->edge_task = 0;
     ms_spin_unlock(&core->steal_lock);
     if (multi_steal) ms_net_core_unref(core);
-    if (stolen) { handled = edge_closed((int)fd, id, err, result); break; }
+    if (stolen) {
+      handled = edge_closed((int)fd, id, err, result);
+      break;
+    }
     if ((waited & MS_WAIT_FAILED) != 0) break;
     if ((waited & (MS_WAIT_TIMEOUT | MS_WAIT_CANCELLED)) != 0) {
       ended = (waited & MS_WAIT_CANCELLED) != 0 ? MS_NET_WAIT_CANCELLED : MS_NET_WAIT_TIMED_OUT;
@@ -395,12 +446,14 @@ static bool read_edge(MsNetCore *core, size_t capacity, int64_t timeout_ns, MsBy
   return handled;
 #endif
 }
-
 static uint8_t net_read(MsNetCore *core, size_t capacity, int64_t timeout_ns, MsBytes *out, MsString *err) {
   uint8_t result = MS_STATUS_OK;
   if (edge_reads(core) && read_edge(core, capacity, timeout_ns, out, err, &result)) return result;
   const ssize_t direct = read_direct(core, capacity, out);
-  if (direct >= 0) { *err = ms_string_empty(); return direct == 0 ? MS_STATUS_NONE : MS_STATUS_OK; }
+  if (direct >= 0) {
+    *err = ms_string_empty();
+    return direct == 0 ? MS_STATUS_NONE : MS_STATUS_OK;
+  }
   ReadOp *read = ms_net_op_new(sizeof *read, read_start, read_abandon, read_release);
   atomic_fetch_add(&core->references, 1);
   atomic_fetch_add(&core->reads_posted, 1);
@@ -423,19 +476,25 @@ static uint8_t net_read(MsNetCore *core, size_t capacity, int64_t timeout_ns, Ms
     ms_spin_unlock(&core->steal_lock);
     if (!stolen) ms_net_op_free(&read->op);
   }
-  if (stolen) { ms_net_op_free(&read->op); *err = ms_string_empty(); return MS_STATUS_CLOSED; }
+  if (stolen) {
+    ms_net_op_free(&read->op);
+    *err = ms_string_empty();
+    return MS_STATUS_CLOSED;
+  }
   const uint8_t status = ms_net_finish(wait, wait == MS_NET_WAIT_DONE ? read->op.status : 0, "read", err);
   if (wait != MS_NET_WAIT_DONE) return status;
   if (status == MS_STATUS_OK) {
-    if (read->length == 0) { ms_net_op_free(&read->op); return MS_STATUS_NONE; }
-    append(out, read->data, read->length);
+    if (read->length == 0) {
+      ms_net_op_free(&read->op);
+      return MS_STATUS_NONE;
+    }
+    append_bytes(out, read->data, read->length);
   }
   ms_net_op_free(&read->op);
   return status;
 }
 
 /* ---- write and shutdown ---- */
-
 typedef struct WriteOp {
   MsNetOp op;
   MsNetCore *core;
@@ -445,7 +504,6 @@ typedef struct WriteOp {
   uv_shutdown_t shutdown;
   bool shutting;
 } WriteOp;
-
 static void write_release(MsNetOp *op) {
   WriteOp *w = (WriteOp *)op;
   atomic_fetch_sub(&w->core->writing, 1);
@@ -463,52 +521,61 @@ static void on_write(uv_write_t *req, int status) {
   ms_net_op_done(&w->op, status);
 }
 static bool tls_seal(WriteOp *w) {
-  MsNetCore *core = w->core;
-  size_t offset = 0;
-  if (w->shutting) ms_net_tls_shutdown(core->tls);
-  while (offset < w->length) {
-    size_t count = 0;
-    if (ms_net_tls_write(core->tls, w->data + offset, w->length - offset, &count) != MS_NET_TLS_DONE) return false;
-    offset += count;
+  MsNetCore *c = w->core;
+  size_t off = 0;
+  if (w->shutting) ms_net_tls_shutdown(c->tls);
+  while (off < w->length) {
+    size_t n = 0;
+    if (ms_net_tls_write(c->tls, w->data + off, w->length - off, &n) != MS_NET_TLS_DONE) return false;
+    off += n;
   }
   ms_free(w->data);
-  ms_net_cipher_collect(core, &w->data, &w->length);
+  ms_net_cipher_collect(c, &w->data, &w->length);
   return true;
 }
 static void write_start(MsNetOp *op) {
   WriteOp *w = (WriteOp *)op;
-  MsNetCore *core = w->core;
-  if (atomic_load(&core->closed) || core->broken) { ms_net_op_done(op, MS_NET_CLOSED); return; }
+  MsNetCore *c = w->core;
+  if (atomic_load(&c->closed) || c->broken) {
+    ms_net_op_done(op, MS_NET_CLOSED);
+    return;
+  }
   w->request.data = w->shutdown.data = w;
-  if (core->tls != NULL && !tls_seal(w)) { ms_net_op_done(op, UV_EPROTO); return; }
+  if (c->tls != NULL && !tls_seal(w)) {
+    ms_net_op_done(op, UV_EPROTO);
+    return;
+  }
   int code = 0;
-  if (w->shutting && w->length == 0) code = uv_shutdown(&w->shutdown, &core->h.stream, on_shutdown);
+  if (w->shutting && w->length == 0)
+    code = uv_shutdown(&w->shutdown, &c->h.stream, on_shutdown);
   else {
     uv_buf_t buf = uv_buf_init((char *)w->data, (unsigned int)w->length);
-    code = uv_write(&w->request, &core->h.stream, &buf, 1, on_write);
+    code = uv_write(&w->request, &c->h.stream, &buf, 1, on_write);
   }
   if (code != 0) ms_net_op_done(op, code);
 }
 static void write_abandon(MsNetOp *op) { ((WriteOp *)op)->core->broken = true; }
-
 static ssize_t write_direct(MsNetCore *core, MsSpan data) {
   if (core->kind != MS_NET_CONNECTION || core->is_pipe || core->tls != NULL || data.len == 0 ||
       data.len > (size_t)INT32_MAX || atomic_load(&core->writing) != 0 || (ms_isolate_count() < 2 && !edge_reads(core)))
     return UV_EAGAIN;
   atomic_fetch_add(&core->direct, 1);
-  ssize_t result = UV_EAGAIN;
+  ssize_t res = UV_EAGAIN;
   if (!atomic_load(&core->closed) && atomic_load(&core->writing) == 0) {
     uv_buf_t buf = uv_buf_init((char *)(uintptr_t)data.ptr, (unsigned int)data.len);
-    result = uv_try_write(&core->h.stream, &buf, 1);
+    res = uv_try_write(&core->h.stream, &buf, 1);
   }
   atomic_fetch_sub(&core->direct, 1);
-  return result;
+  return res;
 }
-
-static uint8_t write_run(MsNetCore *core, MsSpan data, bool shutting, int64_t timeout_ns, const char *op_name, MsString *err) {
+static uint8_t write_run(MsNetCore *core, MsSpan data, bool shutting, int64_t timeout_ns, const char *op_name,
+                         MsString *err) {
   if (!shutting) {
     const ssize_t sent = write_direct(core, data);
-    if (sent >= 0 && (size_t)sent == data.len) { *err = ms_string_empty(); return MS_STATUS_OK; }
+    if (sent >= 0 && (size_t)sent == data.len) {
+      *err = ms_string_empty();
+      return MS_STATUS_OK;
+    }
     if (sent < 0 && sent != UV_EAGAIN) return ms_net_finish(MS_NET_WAIT_DONE, (int)sent, op_name, err);
     if (sent > 0) data = ms_span_of(data.ptr + sent, data.len - (size_t)sent);
   }
@@ -520,23 +587,12 @@ static uint8_t write_run(MsNetCore *core, MsSpan data, bool shutting, int64_t ti
   w->length = data.len;
   w->data = ms_alloc(data.len + 1);
   if (data.len != 0) memcpy(w->data, data.ptr, data.len);
-  const MsNetWait wait = ms_net_run(&w->op, timeout_ns);
-  const uint8_t status = ms_net_finish(wait, wait == MS_NET_WAIT_DONE ? w->op.status : 0, op_name, err);
-  if (wait == MS_NET_WAIT_DONE) ms_net_op_free(&w->op);
-  return status;
+  const uint8_t st = ms_net_exec(&w->op, timeout_ns, op_name, err);
+  if (st == MS_STATUS_OK) ms_net_op_free(&w->op);
+  return st;
 }
-
-void ms_net_conn_close_ops(MsNetCore *core) {
-  if (core->kind != MS_NET_CONNECTION || core->reading == NULL) return;
-  ReadOp *read = core->reading;
-  core->reading = NULL;
-  (void)uv_read_stop(&core->h.stream);
-  ms_net_op_done(&read->op, MS_NET_CLOSED);
-}
-
-/* ---- natives ---- */
-
-uint8_t msstd_net_connection_read(const MsObj *h, uint8_t has_max, int64_t max, uint8_t has_to, int64_t to, MsBytes *out, MsString *err) {
+uint8_t msstd_net_connection_read(const MsObj *h, uint8_t has_max, int64_t max, uint8_t has_to, int64_t to,
+                                  MsBytes *out, MsString *err) {
   *err = ms_string_empty();
   if (has_max != 0 && max < 0) return MS_STATUS_INVALID_INPUT;
   const size_t cap = has_max != 0 ? (size_t)max : READ_DEFAULT;
@@ -554,11 +610,15 @@ uint8_t msstd_net_connection_shutdown_write(const MsObj *h, MsString *err) {
   return write_run(ms_net_handle_core(h), ms_span_of(NULL, 0), true, -1, "shutdown", err);
 }
 uint8_t msstd_net_connection_is_closed(const MsObj *h) { return atomic_load(&ms_net_handle_core(h)->closed) ? 1 : 0; }
-void msstd_net_connection_peer_address(const MsObj *h, MsString *out) { *out = ms_string_clone(&ms_net_handle_core(h)->peer); }
+void msstd_net_connection_peer_address(const MsObj *h, MsString *out) {
+  *out = ms_string_clone(&ms_net_handle_core(h)->peer);
+}
 uint8_t msstd_net_connection_adopt(int64_t raw, MsObj **out, MsString *err) {
   *err = ms_string_empty();
   if (raw == 0) return MS_STATUS_INVALID_INPUT;
   *out = ms_net_handle_new((MsNetCore *)(uintptr_t)raw);
   return MS_STATUS_OK;
 }
-void msstd_net_pending_release(int64_t raw) { if (raw != 0) ms_net_core_close((MsNetCore *)(uintptr_t)raw); }
+void msstd_net_pending_release(int64_t raw) {
+  if (raw != 0) ms_net_core_close((MsNetCore *)(uintptr_t)raw);
+}

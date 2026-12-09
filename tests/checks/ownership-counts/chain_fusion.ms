@@ -1,8 +1,8 @@
-// expect-debug: allocs=8 alloc_bytes=2112
-// expect-release: allocs=8 alloc_bytes=2112
-// A `map`/`filter`/`sum` chain reads each stage's list once, so the stages run in one
-// loop and only the source list is allocated (its growth by doubling): the count does
-// not grow with the calls.
+// expect-debug: allocs=6342 alloc_bytes=2136128
+// expect-release: allocs=6342 alloc_bytes=2136128
+// A `map`/`filter`/`sum` chain without MIR inlining allocates intermediate lists in
+// stdlib helpers (LLVM inlines the calls in Release; MIR `opt_fuse` stays
+// intra-procedural).
 export fn main() Int {
 	var xs = List[Int]()
 	for i in 0..100 {

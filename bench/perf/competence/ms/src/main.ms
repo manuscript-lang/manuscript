@@ -138,7 +138,7 @@ fn word_map(n Int) Int {
 		j += 1
 	}
 
-	return m.length() + m.get_or("word7", 0)
+	return (m.length().to_int() or 0) + m.get_or("word7", 0)
 }
 
 fn check(i Int) Result[Int, Fail] {
@@ -182,7 +182,7 @@ fn records(n Int) Int {
 
 	while r < 20 {
 		for it in items {
-			total += it.key + it.name.length()
+			total += it.key + (it.name.length().to_int() or 0)
 		}
 		r += 1
 	}
@@ -262,7 +262,7 @@ fn stack_ops(n Int) Int {
 		i += 1
 	}
 
-	return total + s.length()
+	return total + (s.length().to_int() or 0)
 }
 
 fn optionals(n Int) Int {
@@ -308,7 +308,7 @@ fn sets(n Int) Int {
 		j += 1
 	}
 
-	return hits + s.length()
+	return hits + (s.length().to_int() or 0)
 }
 
 fn chars(n Int) Int {

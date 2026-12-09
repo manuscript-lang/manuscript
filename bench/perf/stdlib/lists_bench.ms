@@ -6,8 +6,8 @@ import (
 
 // Index of the greatest key; `key` is a known lambda at every call site (see
 // design/proposals/specialize-closure-args.md).
-fn best_index(points List[Point], key fn(Point) Int) Int {
-	var best = 0
+fn best_index(points List[Point], key fn(Point) Int) UInt {
+	var best UInt = 0
 	var best_key = key(points.get_or(0, Point(x: 0, y: 0)))
 
 	for i in 1..points.length() {
@@ -22,8 +22,8 @@ fn best_index(points List[Point], key fn(Point) Int) Int {
 	return best
 }
 
-fn best_index_loop(points List[Point], scale Int) Int {
-	var best = 0
+fn best_index_loop(points List[Point], scale Int) UInt {
+	var best UInt = 0
 	var best_key = points.get_or(0, Point(x: 0, y: 0)).y * scale
 
 	for i in 1..points.length() {
@@ -107,34 +107,13 @@ fn make_fixture() BenchData {
 	values List[Int] := []
 	values_25 := [1, 2, 3, 4]
 	return BenchData(
-		points: points,
-		scale: scale,
-		points_2: points_2,
-		scale_2: scale_2,
-		data: data,
-		data_5: data_5,
-		data_6: data_6,
-		data_7: data_7,
-		data_8: data_8,
-		data_9: data_9,
-		data_10: data_10,
-		data_11: data_11,
-		data_12: data_12,
-		data_13: data_13,
-		data_14: data_14,
-		data_15: data_15,
-		data_16: data_16,
-		data_17: data_17,
-		data_18: data_18,
-		data_19: data_19,
-		data_20: data_20,
-		data_21: data_21,
-		small_points: small_points,
-		data_22: data_22,
-		small_points_22: small_points_22,
-		data_23: data_23,
-		values: values,
-		values_25: values_25,
+		points: points, scale: scale, points_2: points_2, scale_2: scale_2, data: data,
+		data_5: data_5, data_6: data_6, data_7: data_7, data_8: data_8, data_9: data_9,
+		data_10: data_10, data_11: data_11, data_12: data_12, data_13: data_13,
+		data_14: data_14, data_15: data_15, data_16: data_16, data_17: data_17,
+		data_18: data_18, data_19: data_19, data_20: data_20, data_21: data_21,
+		small_points: small_points, data_22: data_22, small_points_22: small_points_22,
+		data_23: data_23, values: values, values_25: values_25
 	)
 }
 
@@ -156,7 +135,8 @@ bench "list.append" per 200000 {
 
 bench "list.at" per 200000 {
 	var n = 0
-	for i in 0..200000 {
+	rounds UInt := 200000
+	for i in 0..rounds {
 		n += fixture.data.get_or(i % 100000, 0)
 	}
 	n
@@ -254,9 +234,11 @@ bench "list.max_by_loop" per 100 {
 	var n = 0
 
 	for i in 0..100 {
-		var best = 0
+		var best UInt = 0
 		for j in 1..fixture.small_points_22.length() {
-			if fixture.small_points_22[j].y > fixture.small_points_22[best].y { best = j }
+			if fixture.small_points_22[j].y > fixture.small_points_22[best].y {
+				best = j
+			}
 		}
 		n += fixture.small_points_22[best].x
 	}

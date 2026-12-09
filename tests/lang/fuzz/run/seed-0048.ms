@@ -1,4 +1,4 @@
-// conform: tags=control-flow,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=control-flow,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 48
 // conform: deterministic=true
@@ -16,7 +16,9 @@ export fn main() Int {
 	l3 := [(-25), 13]
 	say(f"l3 = {l3} len {l3.length()}")
 
-	i4 := ((l3.length() + ((-47) % 41)) + (((-6) % 361391) % ((-28) * 12)))
+	i4 := (
+		((l3.length().to_int() or 0) + ((-47) % 41)) + (((-6) % 361391) % ((-28) * 12))
+	)
 	say(f"i4 = {i4}")
 
 	b5 := (true and ("x".replace("日本語", s2) != s2))
@@ -43,13 +45,13 @@ export fn main() Int {
 	}
 	say(f"acc10 = {acc10}")
 
-	i11 := (((i4 * i6) + l7.length()) % ((20 - i6) / (-13)))
+	i11 := (((i4 * i6) + (l7.length().to_int() or 0)) % ((20 - i6) / (-13)))
 	say(f"i11 = {i11}")
 	say(
-		f"{(l3.length() + ((-740109) * i4))} {((i6 + i6) + (-11))} {((l3.length() + ((-740109) * i4)) < ((i6 + i6) + (-11)))} sum {(l3.length() + ((-740109) * i4)) + ((i6 + i6) + (-11))}"
+		f"{((l3.length().to_int() or 0) + ((-740109) * i4))} {((i6 + i6) + (-11))} {(((l3.length().to_int() or 0) + ((-740109) * i4)) < ((i6 + i6) + (-11)))} sum {((l3.length().to_int() or 0) + ((-740109) * i4)) + ((i6 + i6) + (-11))}"
 	)
 
-	i12 := ((l3[1] + (i6 + i6)) * (((-22) + i8) + l3.length()))
+	i12 := ((l3[1] + (i6 + i6)) * (((-22) + i8) + (l3.length().to_int() or 0)))
 	say(f"i12 = {i12}")
 	return 0
 }

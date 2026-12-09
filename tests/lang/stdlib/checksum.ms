@@ -32,10 +32,8 @@ test "IEEE CRC32 known text vectors retain unsigned results" {
 	expect_equal(crc32("abc".to_bytes()).to_int(), 891568578)?
 	expect_equal(crc32("message digest".to_bytes()).to_int(), 538287487)?
 	expect_equal(
-		crc32(
-			"The quick brown fox jumps over the lazy dog".to_bytes()
-		).to_int(),
-		1095738169,
+		crc32("The quick brown fox jumps over the lazy dog".to_bytes()).to_int(),
+		1095738169
 	)?
 }
 
@@ -66,8 +64,11 @@ test "IEEE CRC32 matches bit oracle across byte and length boundaries" {
 	}
 
 	data := builder.build()
+	length_list List[UInt] := [
+		1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 31, 32, 33, 255, 256, 257, 512, 513
+	]
 
-	for length in [1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 31, 32, 33, 255, 256, 257, 512, 513] {
+	for length in length_list {
 		prefix := data.slice(0, length)?
 		expect_equal(crc32(prefix), reference(prefix))?
 	}
@@ -107,9 +108,14 @@ test "IEEE CRC32 preserves larger unaligned views and tails" {
 	}
 
 	data := builder.build()
+	length_list List[UInt] := [
+		16381, 16382, 16383, 16384, 16385, 16386, 16387, 16388, 16389
+	]
 
-	for length in [16381, 16382, 16383, 16384, 16385, 16386, 16387, 16388, 16389] {
-		for offset in 0..4 {
+	for length in length_list {
+		offset_end UInt := 4
+
+		for offset in 0..offset_end {
 			view := data.slice(offset, offset + length)?
 			expect_equal(crc32(view), reference(view))?
 		}

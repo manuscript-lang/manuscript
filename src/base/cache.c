@@ -27,9 +27,7 @@ enum {
   PRUNE_TARGET_DEN = 5,
 };
 
-static uint16_t read_u16_le(const uint8_t *p) {
-  return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
-}
+static uint16_t read_u16_le(const uint8_t *p) { return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8)); }
 
 static uint32_t read_u32_le(const uint8_t *p) {
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
@@ -246,8 +244,8 @@ bool ms_cache_binary_id(MsSpan path, uint8_t out[MS_CACHE_ID_LEN]) {
   if (fd < 0) return false;
   uint8_t hdr[256];
   const size_t n = read_at(fd, 0, hdr, sizeof hdr);
-  const bool embedded = elf64_build_id(fd, hdr, n, out) || macho_build_id(fd, hdr, n, out) ||
-                        pe_build_id(fd, hdr, n, out);
+  const bool embedded =
+      elf64_build_id(fd, hdr, n, out) || macho_build_id(fd, hdr, n, out) || pe_build_id(fd, hdr, n, out);
   (void)ms_file_close_fd(fd);
   if (embedded) return true;
   MsBytes full = {0};
@@ -384,6 +382,16 @@ void ms_cache_key_hex(MsSpan data, uint8_t out[MS_CACHE_KEY_LEN]) {
   }
 }
 
+/* Takes the lock file of the generation directory `gen`: shared by every compiler using it, exclusive for the one
+ * removing it. False when the lock is held otherwise or cannot be made. */
+static bool lock_generation(MsSpan gen, bool exclusive, int *fd) {
+  MsStrBuild path = ms_strbuild_new();
+  ms_path_append_joined(&path, gen, ms_span_of_text(".lock"));
+  const bool taken = ms_file_try_lock(ms_strbuild_span(&path), exclusive, fd);
+  ms_strbuild_free(&path);
+  return taken;
+}
+
 void ms_cache_open(MsCache *cache, MsSpan root, MsSpan compiler_id, MsCacheMode mode, uint64_t max_bytes) {
   *cache = (MsCache){.mode = mode,
                      .root = ms_string_from_span(root),
@@ -411,6 +419,7 @@ void ms_cache_open(MsCache *cache, MsSpan root, MsSpan compiler_id, MsCacheMode 
   cache->link_dir = ms_strbuild_finish(&link);
   cache->writable = ms_dir_make_all(ms_string_span(&cache->gen_dir));
   if (cache->writable) {
+    cache->locked = lock_generation(ms_string_span(&cache->gen_dir), false, &cache->lock_fd);
     int64_t mtime_ns = 0;
     if (stat_info(ms_string_span(&cache->gen_dir), NULL, &mtime_ns, NULL)) {
       touch_if_stale(ms_string_span(&cache->gen_dir), mtime_ns);
@@ -419,6 +428,8 @@ void ms_cache_open(MsCache *cache, MsSpan root, MsSpan compiler_id, MsCacheMode 
 }
 
 void ms_cache_close(MsCache *cache) {
+  if (cache->locked) (void)ms_file_close_fd(cache->lock_fd);
+  cache->locked = false;
   ms_string_release(&cache->root);
   ms_string_release(&cache->gen_dir);
   ms_string_release(&cache->obj_dir);
@@ -656,7 +667,12 @@ static void prune_generations(const MsCache *cache) {
   if (count > keep_others) {
     ms_sort((uint8_t *)gens, count, sizeof *gens, compare_oldest_first, NULL);
     for (size_t i = 0; i < count - keep_others; i++) {
+      /* A generation some compiler holds open is live: its processes are still storing and linking objects there, and
+       * removing it under them fails their link. Only a generation nobody holds a lock on goes. */
+      int fd = -1;
+      if (!lock_generation(ms_string_span(&gens[i].path), true, &fd)) continue;
       ms_path_remove_tree(ms_string_span(&gens[i].path));
+      (void)ms_file_close_fd(fd);
     }
   }
   for (size_t i = 0; i < count; i++) {
@@ -717,8 +733,8 @@ static void collect_bucket_items(MsSpan bucket_dir, MsSpan ext, MsSpan ext2, int
           MsStrBuild fpath = ms_strbuild_new();
           ms_path_append_joined(&fpath, ms_strbuild_span(&shard_dir), fname);
           int64_t mt = 0;
-          if (now_ns > 0 && stat_info(ms_strbuild_span(&fpath), NULL, &mt, NULL) &&
-              mt < now_ns && (uint64_t)now_ns - (uint64_t)mt >= (uint64_t)STALE_TMP_NS) {
+          if (now_ns > 0 && stat_info(ms_strbuild_span(&fpath), NULL, &mt, NULL) && mt < now_ns &&
+              (uint64_t)now_ns - (uint64_t)mt >= (uint64_t)STALE_TMP_NS) {
             ms_path_remove(ms_strbuild_span(&fpath));
           }
           ms_strbuild_free(&fpath);

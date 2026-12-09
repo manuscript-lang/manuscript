@@ -90,9 +90,7 @@ fn closes_parameter_list(tokens List[FmtTok], count Int) Int {
 
 	one_fn := at >= 1 and tokens[at - 1].kind == TK_FN
 	named_fn := (
-		at >= 2
-		and tokens[at - 1].kind == TK_IDENT
-		and tokens[at - 2].kind == TK_FN
+		at >= 2 and tokens[at - 1].kind == TK_IDENT and tokens[at - 2].kind == TK_FN
 	)
 	if one_fn or named_fn {
 		return 1
@@ -107,15 +105,18 @@ fn minus_is_unary(tokens List[FmtTok], at Int) Bool {
 	}
 
 	k := tokens[at - 2].kind
-	if k == TK_IDENT or k == TK_INT or k == TK_FLOAT or fmt_is_string_kind(k) { return false }
-	if k == TK_TRUE or k == TK_FALSE or k == TK_SELF or k == TK_UNDERSCORE { return false }
+	if k == TK_IDENT or k == TK_INT or k == TK_FLOAT or fmt_is_string_kind(k) {
+		return false
+	}
+	if k == TK_TRUE or k == TK_FALSE or k == TK_SELF or k == TK_UNDERSCORE {
+		return false
+	}
 	if (
-		k == TK_RPAREN
-		or k == TK_RBRACKET
-		or k == TK_RBRACE
-		or k == FTK_BLOCK_CLOSE
+		k == TK_RPAREN or k == TK_RBRACKET or k == TK_RBRACE or k == FTK_BLOCK_CLOSE
 		or k == TK_QUESTION
-	) { return false }
+	) {
+		return false
+	}
 
 	return true
 }
@@ -143,14 +144,8 @@ export fn fmt_token_space(tokens List[FmtTok], at Int) Bool {
 		return false
 	}
 	if (
-		cur == TK_RPAREN
-		or cur == TK_RBRACKET
-		or cur == TK_RBRACE
-		or cur == TK_COMMA
-		or cur == TK_DOT
-		or cur == TK_COLON
-		or cur == TK_QUESTION
-		or cur == TK_BANG
+		cur == TK_RPAREN or cur == TK_RBRACKET or cur == TK_RBRACE or cur == TK_COMMA
+		or cur == TK_DOT or cur == TK_COLON or cur == TK_QUESTION or cur == TK_BANG
 	) {
 		return false
 	}
@@ -161,11 +156,8 @@ export fn fmt_token_space(tokens List[FmtTok], at Int) Bool {
 	if (
 		cur == TK_LPAREN
 		and (
-			prev == TK_IDENT
-			or prev == TK_NULL
-			or prev == TK_RPAREN
-			or prev == TK_RBRACKET
-			or prev == TK_FN
+			prev == TK_IDENT or prev == TK_NULL or prev == TK_RPAREN
+			or prev == TK_RBRACKET or prev == TK_FN
 		)
 	) {
 		if prev == TK_IDENT or prev == TK_NULL {
@@ -184,11 +176,8 @@ export fn fmt_token_space(tokens List[FmtTok], at Int) Bool {
 	}
 
 	if (
-		prev == TK_RBRACKET
-		and cur == TK_IDENT
-		and at >= 3
-		and tokens[at - 3].kind == TK_LBRACKET
-		and tokens[at - 2].kind == TK_INT
+		prev == TK_RBRACKET and cur == TK_IDENT and at >= 3
+		and tokens[at - 3].kind == TK_LBRACKET and tokens[at - 2].kind == TK_INT
 	) {
 		return false
 	}
@@ -196,9 +185,7 @@ export fn fmt_token_space(tokens List[FmtTok], at Int) Bool {
 	if (
 		cur == TK_LBRACKET
 		and (
-			prev == TK_IDENT
-			or prev == TK_SELF
-			or prev == TK_RBRACKET
+			prev == TK_IDENT or prev == TK_SELF or prev == TK_RBRACKET
 			or prev == TK_RPAREN
 		)
 	) {
@@ -292,13 +279,7 @@ fn prose_comment_body(line String) String? {
 	}
 
 	listed := (
-		c == 45
-		or c == 42
-		or c == 124
-		or c == 96
-		or c == 35
-		or c == 60
-		or c == 62
+		c == 45 or c == 42 or c == 124 or c == 96 or c == 35 or c == 60 or c == 62
 		or is_pua_start(bbs)
 	)
 	if listed {
@@ -378,12 +359,7 @@ fn append_comment_words(text String, var words List[String]) Void {
 }
 
 fn refill_paragraph(
-	lines List[String],
-	start,
-	end,
-	indent Int,
-	first String,
-	var out List[String],
+	lines List[String], start, end, indent Int, first String, var out List[String]
 ) Void {
 	prefix := fmt_spaces(indent) + "// "
 	prefix_chars := fmt_chars(prefix)
@@ -446,8 +422,7 @@ export fn fmt_wrap_comments(lines List[String]) List[String] {
 		indent := fmt_indent_of(lines[i])
 		var end = i + 1
 		while (
-			end < n
-			and fmt_indent_of(lines[end]) == indent
+			end < n and fmt_indent_of(lines[end]) == indent
 			and prose_comment_body(lines[end]) != null
 		) {
 			end += 1
@@ -487,8 +462,7 @@ export fn fmt_wrap_comments(lines List[String]) List[String] {
 // --- Suite header alignment (src/compiler/syntax/format_spacing.c:342-419) ---
 
 export fn fmt_align_suite_headers(
-	lines List[String],
-	tokens List[FmtTok],
+	lines List[String], tokens List[FmtTok]
 ) List[String]? {
 	nlines := lines.length()
 	var shift = List[Int]()
@@ -530,8 +504,7 @@ export fn fmt_align_suite_headers(
 				groups -= 1
 			} else if (
 				(
-					before == TK_NEWLINE
-					or before == FTK_BLOCK_OPEN
+					before == TK_NEWLINE or before == FTK_BLOCK_OPEN
 					or before == FTK_BLOCK_CLOSE
 				)
 				and groups == 0
@@ -546,11 +519,8 @@ export fn fmt_align_suite_headers(
 		first := tokens[start].line.to_int()
 
 		if (
-			header == first
-			or header > nlines
-			or fmt_indent_of(lines[header - 1]) == fmt_indent_of(
-				lines[first - 1]
-			)
+			header == first or header > nlines
+			or fmt_indent_of(lines[header - 1]) == fmt_indent_of(lines[first - 1])
 		) {
 			i += 1
 			continue

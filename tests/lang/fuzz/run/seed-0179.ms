@@ -1,4 +1,4 @@
-// conform: tags=closures,control-flow,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=closures,control-flow,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 179
 // conform: deterministic=true
@@ -32,7 +32,7 @@ export fn main() Int {
 	}
 
 	say(
-		f"{i1} {(s2.scalar_length() % s2.scalar_length())} {(i1 < (s2.scalar_length() % s2.scalar_length()))} sum {i1 + (s2.scalar_length() % s2.scalar_length())}"
+		f"{i1} {((s2.scalar_length().to_int() or 0) % (s2.scalar_length().to_int() or 0))} {(i1 < ((s2.scalar_length().to_int() or 0) % (s2.scalar_length().to_int() or 0)))} sum {i1 + ((s2.scalar_length().to_int() or 0) % (s2.scalar_length().to_int() or 0))}"
 	)
 
 	f5 := 309.25
@@ -62,7 +62,7 @@ export fn main() Int {
 	l13 := l9.concat(l9)
 	say(f"l13 = {l13} len {l13.length()}")
 	say(
-		f"{s2.scalar_length()} {i7} {(s2.scalar_length() < i7)} sum {s2.scalar_length() + i7}"
+		f"{(s2.scalar_length().to_int() or 0)} {i7} {((s2.scalar_length().to_int() or 0) < i7)} sum {(s2.scalar_length().to_int() or 0) + i7}"
 	)
 	return 0
 }

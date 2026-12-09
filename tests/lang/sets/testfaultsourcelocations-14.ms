@@ -5,10 +5,10 @@ fn crash(value Int) Int {
 	return 1 / value
 }
 
-export fn main() Int {
+export fn main() Void {
 	var value = Set[Int]()
 	value.add(0)
-	return value.map(crash).length()
+	void value.map(crash).length()
 }
 // expect-exit: 134
 // expect-stderr: division by zero; right must be nonzero, found 0

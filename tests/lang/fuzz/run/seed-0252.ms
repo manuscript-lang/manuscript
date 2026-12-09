@@ -1,4 +1,4 @@
-// conform: tags=closures,control-flow,functions,fuzz,lists,numbers,stdlib-io,tier-stdlib
+// conform: tags=closures,control-flow,functions,fuzz,lists,numbers,stdlib-io,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 252
 // conform: deterministic=true
@@ -24,7 +24,7 @@ fn fib(n Int) Int {
 	return a
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 

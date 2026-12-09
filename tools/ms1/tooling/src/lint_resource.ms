@@ -20,8 +20,7 @@ import (
 
 fn is_name(scan Scan, id UInt32, name String) Bool {
 	return (
-		id != 0
-		and scan.ast.tag(id) == NK_IDENT
+		id != 0 and scan.ast.tag(id) == NK_IDENT
 		and name_of(scan, scan.ast.lhs(id)) == name
 	)
 }
@@ -35,7 +34,9 @@ fn uses(scan Scan, id UInt32, name String) Bool {
 	if (
 		(tag == NK_ASSIGN or tag == NK_LET or tag == NK_VAR)
 		and is_name(scan, ast.rhs(id), name)
-	) { return true }
+	) {
+		return true
+	}
 
 	if tag == NK_CALL_EXPR {
 		callee := ast.lhs(id)
@@ -43,19 +44,18 @@ fn uses(scan Scan, id UInt32, name String) Bool {
 		count := ast.extra[at].to_int()
 
 		if (
-			ast.tag(callee) == NK_MEMBER
-			and is_name(scan, ast.lhs(callee), name)
+			ast.tag(callee) == NK_MEMBER and is_name(scan, ast.lhs(callee), name)
 			and count == 0
 		) {
 			method := name_of(scan, ast.rhs(callee))
-			if method == "flush" or method == "commit" or method == "close" { return true }
+			if method == "flush" or method == "commit" or method == "close" {
+				return true
+			}
 		}
 
 		for arg in 0..count {
 			value := ast.extra[at + 1 + arg]
-			shown := if ast.tag(
-				value
-			) == NK_NAMED_ARG { ast.rhs(value) } else { value }
+			shown := if ast.tag(value) == NK_NAMED_ARG { ast.rhs(value) } else { value }
 			if is_name(scan, shown, name) { return true }
 		}
 	}
@@ -91,12 +91,8 @@ fn base_name(ty String) String {
 
 // Every unflushed resource bound directly in block `id`.
 export fn lint_resources(
-	scan Scan,
-	hir HirModule,
-	file UInt32,
-	meta TypeMeta,
-	id UInt32,
-	var findings List[LintFinding],
+	scan Scan, hir HirModule, file UInt32, meta TypeMeta, id UInt32,
+	var findings List[LintFinding]
 ) Void {
 	ast := scan.ast
 	statements := children(ast, id)
@@ -119,12 +115,10 @@ export fn lint_resources(
 		}
 		if satisfied { continue }
 
-		findings.append(
-			lint_finding(
-				"MSL114",
-				start_of(scan, stmt),
-				f"Resource '{name}' is closed at scope end without calling {method}(); call {name}.{method}()? before the scope ends, or close it explicitly",
-			)
-		)
+		findings.append(lint_finding(
+			"MSL114",
+			start_of(scan, stmt),
+			f"Resource '{name}' is closed at scope end without calling {method}(); call {name}.{method}()? before the scope ends, or close it explicitly",
+		))
 	}
 }

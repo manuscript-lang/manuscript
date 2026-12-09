@@ -119,16 +119,12 @@ test "expression lambda return mismatch and error-param non-cascade" {
 		}
 	"""
 	r_diags := std_diag_lines(src_ret)
-	expect_true(
-		r_diags.any(
-			d => (
-				d.contains("MS3001")
-				and d.contains(
-					"expected Bool, found Int (in the return value)"
-				)
-			)
+	expect_true(r_diags.any(
+		d => (
+			d.contains("MS3001")
+			and d.contains("expected Bool, found Int (in the return value)")
 		)
-	)?
+	))?
 
 	src_err := """
 		fn f() Int {
@@ -139,14 +135,11 @@ test "expression lambda return mismatch and error-param non-cascade" {
 	"""
 	e_diags := std_diag_lines(src_err)
 	expect_equal(e_diags.length(), 2)?
-	expect_true(
-		e_diags.all(
-			d => (
-				d.contains("MS3080")
-				and d.contains("cannot infer callback parameter x")
-			)
+	expect_true(e_diags.all(
+		d => (
+			d.contains("MS3080") and d.contains("cannot infer callback parameter x")
 		)
-	)?
+	))?
 }
 
 test "a call result that owns a resource and is borrowed gets a receiver local" {

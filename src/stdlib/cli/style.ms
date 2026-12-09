@@ -105,13 +105,10 @@ fn rgb_to_indexed(red, green, blue Int) Int {
 	gray := clamp((average - 8 + 5) / 10, 0, 23)
 	gray_level := 8 + 10 * gray
 	cube_error := (
-		(levels[r] - red).abs()
-		+ (levels[g] - green).abs()
-		+ (levels[b] - blue).abs()
+		(levels[r] - red).abs() + (levels[g] - green).abs() + (levels[b] - blue).abs()
 	)
 	gray_error := (
-		(gray_level - red).abs()
-		+ (gray_level - green).abs()
+		(gray_level - red).abs() + (gray_level - green).abs()
 		+ (gray_level - blue).abs()
 	)
 	if gray_error < cube_error { return 232 + gray }
@@ -234,7 +231,7 @@ export fn strip_ansi(text String) String {
 
 	cs := text.chars()
 	var out = ""
-	var at = 0
+	var at UInt = 0
 
 	while at < cs.length() {
 		if cs[at] == esc {
@@ -255,18 +252,18 @@ export fn strip_ansi(text String) String {
 
 // The number of terminal columns `text` occupies, ignoring escape sequences. Any other
 // control character returns EBADMSG.
-export fn visible_width(text String) Int! {
+export fn visible_width(text String) UInt! {
 	return strip_ansi(text).display_width()
 }
 
-fn char_width(c String) Int {
+fn char_width(c String) UInt {
 	return c.display_width().get_or(1)
 }
 
 // The index just past the escape sequence that starts at `at` in `cs`, or `at` when
 // what follows the escape character is not a complete sequence. The grammar is the one
 // `strip_ansi` removes: CSI, OSC ending in BEL or ST, and two-byte escapes.
-fn escape_end(cs List[String], at Int) Int {
+fn escape_end(cs List[String], at UInt) UInt {
 	count := cs.length()
 	if at + 1 >= count { return at }
 
@@ -304,7 +301,9 @@ fn escape_end(cs List[String], at Int) Int {
 
 	if "0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ\\^_`abcdefghijklmnopqrstuvwxyz{|}~".contains(
 		kind
-	) { return (at + 2) }
+	) {
+		return (at + 2)
+	}
 
 	return at
 }
@@ -315,16 +314,18 @@ characters. Escape sequences stay with the text they style: a row that breaks in
 reset and the next row repeats the active color and style sequences. Other sequences, such as window titles
 and hyperlinks, are kept whole and count for no columns. A `width` below 1 is treated as 1.
 */
-export fn wrap_text(text String, width Int) List[String] {
-	room := if width < 1 { 1 } else { width }
+export fn wrap_text(text String, width UInt) List[String] {
+	var room = width
+	if room == 0 { room = 1 }
+
 	var out = List[String]()
 
 	for line in text.split("\n") {
 		cs := line.chars()
 		var row = ""
-		var used = 0
+		var used UInt = 0
 		var active = ""
-		var at = 0
+		var at UInt = 0
 
 		while at < cs.length() {
 			c := cs[at]
@@ -342,8 +343,7 @@ export fn wrap_text(text String, width Int) List[String] {
 					if sequence == f"{esc}[0m" or sequence == f"{esc}[m" {
 						active = ""
 					} else if (
-						sequence.starts_with(f"{esc}[")
-						and sequence.ends_with("m")
+						sequence.starts_with(f"{esc}[") and sequence.ends_with("m")
 					) {
 						active += sequence
 					}
@@ -377,14 +377,16 @@ export fn wrap_text(text String, width Int) List[String] {
 
 // Cuts the single line `text` to at most `width` visible columns, keeping escape
 // sequences and ending a styled cut with a reset.
-export fn truncate_text(text String, width Int) String {
-	room := if width < 1 { 1 } else { width }
+export fn truncate_text(text String, width UInt) String {
+	var room = width
+	if room == 0 { room = 1 }
+
 	first_line := text.split("\n")[0]
 	cs := first_line.chars()
 	var row = ""
-	var used = 0
+	var used UInt = 0
 	var active = false
-	var at = 0
+	var at UInt = 0
 
 	while at < cs.length() {
 		c := cs[at]

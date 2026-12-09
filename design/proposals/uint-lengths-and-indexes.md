@@ -4,11 +4,11 @@
 
 - Problem: negative list indexes are gone (#8549), yet `length()`, `get`, `index_of`, capacities and every offset are `Int`, so the type allows values the API faults on.
 - Change: add `UInt` (the same type as `UInt64`), make lengths, counts, capacities and positions `UInt`, and teach ranges and literals to follow the other operand.
-- Decision requested: approved by Chinmay on 2026-12-08 for stage 1; later stages wait on the extern-declaration work.
+- Decision requested: approved by Chinmay on 2026-12-08, then widened to one PR that carries every stage.
 
 ## Status
 
-Approved by Chinmay, 2026-12-08: a `UInt` alias, generic ranges, UInt indexing, literals adopting the other side, `var i = 0` staying `Int` with no back-inference, UInt underflow faulting. Stage 1 implemented on this branch. Skeptical review: an independent reviewer found no rule breaks and one perf concern, fixed below.
+Approved by Chinmay, 2026-12-08: a `UInt` alias, generic ranges, UInt indexing, literals adopting the other side, `var i = 0` staying `Int` with no back-inference, UInt underflow faulting. All stages ship in one PR (Chinmay, 2026-12-09: "do it as one big PR"). `String.slice` takes `UInt` bounds, so negative-from-end bounds are gone. Skeptical review: see Review.
 
 ## Problem
 
@@ -58,19 +58,31 @@ for i in start..n { }    // error: expected Int, found UInt64 (in argument 'end'
 - Back-inferring `var i = 0` from later use: needs whole-function inference the checker lacks; rejected by Chinmay.
 - Subscripts accepting `Int` and `UInt`: keeps the old half-typed state.
 
-## Stages
+## Stages (all in this PR)
 
-1. Compiler groundwork (this PR): alias, literals, ranges, typed loops. Perf counts unchanged.
-1b. Subscripts: `xs[i]`, `xs[i] = v` and `bytes[i]` take an `Int` or a `UInt` (`MS_CONV_UINT_INDEX` reads the word as an `Int`; a `UInt` above Int's maximum faults like any position past the end). A map key keeps its type. Needed first: no family can switch to `UInt` while a `UInt` cannot index a list.
-2. Native signatures: list, Bytes and String natives declared with `UInt`, after the extern-declaration PRs land.
-3. Stdlib modules, compiler-guided file by file.
-4. `tests/lang`, `bench`, `documentation`, `examples`.
-5. `tools/ms1` (names it explicitly).
+1. Compiler groundwork: alias, literals, ranges, typed loops.
+2. Subscripts: `xs[i]`, `xs[i] = v` and `bytes[i]` take a `UInt` (`MS_CONV_UINT_INDEX` reads the word as an `Int`). Natives, method arguments and `c_*` helpers convert explicitly in lowering (`checked_index`, `c_as_int`).
+3. Native and extern signatures declared with `UInt`: List, Bytes, String, CMemory. Runtime externs in `.ms` must match the types the optimizer creates (`opt_strfuse.c`); the MIR verifier names the callee and argument on a mismatch.
+4. Stdlib modules, then `tests/lang`, `tests/diagnostics`, fuzz generators, documentation.
+5. `tools/ms1`: only if repo-check's lint gate type-checks it against the new stdlib (it does); decided with Chinmay.
+
+## Hazards found while migrating
+
+- A sentinel `-1` becomes `NO_POS` (the maximum `UInt`) or a `UInt?`. `NO_POS > 0`, `+ 1` and `< length()` all change meaning; test equality only.
+- `x.length() - 1` on an empty collection now faults ("Int overflow"). Guard with `is_empty()` or write `while i > 0 { i -= 1 }`.
+- A "no limit" argument that is the maximum `UInt` must not collide with a `NO_POS` check.
+- Dropped `>= 0` guards: `if l >= 0 and self.kind[l] == ...` became unguarded when the sentinel moved; keep `l != NONE`.
+- Std files are not type-checked by `ms check` (unused std functions only fail at lowering); `/tmp`-style per-file checks found the rest. A permanent std self-check is follow-up work.
 
 ## Measured
 
 - Instruction counts (`make perf-counts`, same machine, `623dae47` against this change): 22 programs within 0.33% (guard-image +0.33%, guard-http-request-small +0.25%, the rest under 0.1%). Counter loops over `Int` lower to the same MIR.
 - A generic `range` must size its list without converting `end - start` to `Int` (it can overflow Int8 to Int32 spans). A variable bounded by a type set now calls the operations the interfaces shared by all its members declare (`add_variable_operations` in `implements.c`), so `range` estimates with `to_float`. `callgrind` on `(0..2_000_000).map(...)` x20: 761,343,672 instructions for the generic range and for a hand-written `Int` loop with `reserve`; the loss is gone.
+
+- Stage 3 (this PR, `make perf-counts`, same machine, base `a4d3b00c` in a worktree): 18 of 22 programs within 0.2%. `guard-image` -9.7%, `guard-http-request-small` -1.8%, `guard-http-request` +3.6%, `guard-csvcells` +1.9%, `lz` +7.5%. `graph` -28% is not comparable: its source changed to `UInt` lengths.
+- Why the optimizer changed: `UInt` loops lost three things the `Int` ones had, and each one cost 4% to 20% before the fix. (1) The range analysis treated unsigned compares, `conv`, `uadd/usub/udiv/urem.chk` as unknown, so bounds checks stayed. (2) An unsigned counter was not recognised as a counter, and `x < n` narrowing was dropped because a narrowed bound `[MIN, n-1]` was read as "unknown" for a `UInt`. (3) The `string.view`, `bytes.read_word` and `bytes.index_of_byte` fast paths and the f-string join matched `Int` parameters only.
+- Soundness price: a `UInt` can pass 2^63, so an unsigned value that grows without a counter's small steps widens to "any word", not `INT64_MAX`. Header parsing loops that start from a search result (`vpos = colon + 1`) lose their non-negative fact; this is most of the `guard-http-request` gap.
+- What remains: `lz` runs 7% more instructions. Its decompress copy loop is `for k in 0..len` over a `UInt` bound; the MIR matches the `Int` loop, LLVM picks extra induction variables for the unsigned trip count. `guard-csvcells` pays for the reader cache storing `position + 1` (0 means empty) instead of `-1`.
 
 ## Review
 

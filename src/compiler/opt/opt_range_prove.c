@@ -392,9 +392,9 @@ static bool rg_no_wrap(const RgFa *fa, const MirInst *d, const RgEnv *env) {
   RgItv x, y;
   if (!rg_get(fa, d->args[0], env, &x) || !rg_get(fa, d->args[1], env, &y)) return false;
   RgWide lo, hi;
-  if (d->op == MOP_IAdd) { lo = (RgWide)x.lo + y.lo; hi = (RgWide)x.hi + y.hi; }
-  else if (d->op == MOP_ISub) { lo = (RgWide)x.lo - y.hi; hi = (RgWide)x.hi - y.lo; }
-  else if (d->op == MOP_IMul) rg_corners(RG_MUL, x, y, &lo, &hi);
+  if (d->op == MOP_IAdd || d->op == MOP_UAddChk) { lo = (RgWide)x.lo + y.lo; hi = (RgWide)x.hi + y.hi; }
+  else if (d->op == MOP_ISub || d->op == MOP_USubChk) { lo = (RgWide)x.lo - y.hi; hi = (RgWide)x.hi - y.lo; }
+  else if (d->op == MOP_IMul || d->op == MOP_UMulChk) rg_corners(RG_MUL, x, y, &lo, &hi);
   else return false;
   return rg_fits(lo, hi);
 }
@@ -412,13 +412,14 @@ static bool rg_offset_of(const RgFa *fa, const MirInst *def, bool sub, MirValue 
 
 static void rg_normalize_goal(const RgFa *fa, RgGoal *goal, RgWide *d, const RgEnv *env) {
   for (int step = 0; step < 4 && !goal->is_len; step++) {
+    goal->v = rg_unconv(fa, goal->v);
     const MirInst *def = rg_def_inst(fa, goal->v);
     MirValue x = 0;
     RgWide c = 0;
+    const bool sub = def != NULL && (def->op == MOP_ISub || def->op == MOP_ISubChk || def->op == MOP_USubChk);
     if (def == NULL ||
-        (def->op != MOP_IAdd && def->op != MOP_IAddChk && def->op != MOP_ISub && def->op != MOP_ISubChk) ||
-        !rg_no_wrap(fa, def, env) ||
-        !rg_offset_of(fa, def, def->op == MOP_ISub || def->op == MOP_ISubChk, &x, &c)) {
+        (def->op != MOP_IAdd && def->op != MOP_IAddChk && def->op != MOP_UAddChk && !sub) ||
+        !rg_no_wrap(fa, def, env) || !rg_offset_of(fa, def, sub, &x, &c)) {
       return;
     }
     goal->v = x;
@@ -495,15 +496,17 @@ static bool rg_prove_def(RgProof *p, MirValue v, RgGoal goal, RgWide d, const Rg
   RgItv hx, hy;
   int64_t c = 0;
   switch ((MirOp)def->op) {
-  case MOP_IAdd: case MOP_IAddChk:
+  case MOP_Conv:
+    return rg_tracked(fa->f->values.ptr[def->res]) && rg_tracked(fa->f->values.ptr[x]) && rg_prove_le(p, x, goal, d, env);
+  case MOP_IAdd: case MOP_IAddChk: case MOP_UAddChk:
     return rg_no_wrap(fa, def, env) &&
            ((rg_get(fa, y, env, &hy) && rg_prove_le(p, x, goal, d - hy.hi, env)) ||
             (rg_get(fa, x, env, &hx) && rg_prove_le(p, y, goal, d - hx.hi, env)));
-  case MOP_ISub: case MOP_ISubChk:
+  case MOP_ISub: case MOP_ISubChk: case MOP_USubChk:
     return rg_no_wrap(fa, def, env) && rg_get(fa, y, env, &hy) && rg_prove_le(p, x, goal, d + hy.lo, env);
-  case MOP_SDiv: case MOP_SDivChk:
+  case MOP_SDiv: case MOP_SDivChk: case MOP_UDivChk:
     return rg_constant(fa, y, &c) && c >= 1 && rg_lo_at_least(fa, x, 0, env) && rg_prove_le(p, x, goal, d, env);
-  case MOP_SRem: case MOP_SRemChk:
+  case MOP_SRem: case MOP_SRemChk: case MOP_URemChk:
     return rg_lo_at_least(fa, x, 0, env) && rg_lo_at_least(fa, y, 1, env) &&
            (rg_prove_le(p, x, goal, d, env) || rg_prove_le(p, y, goal, d + 1, env));
   case MOP_And:
@@ -558,7 +561,7 @@ static bool rg_prove_le(RgProof *p, MirValue v, RgGoal goal, RgWide d, const RgE
     const MirInst *shifted = rg_def_inst(fa, r->a);
     MirValue x = 0;
     RgWide c = 0;
-    if (shifted != NULL && (shifted->op == MOP_IAdd || shifted->op == MOP_IAddChk) &&
+    if (shifted != NULL && (shifted->op == MOP_IAdd || shifted->op == MOP_IAddChk || shifted->op == MOP_UAddChk) &&
         rg_no_wrap(fa, shifted, env) && rg_offset_of(fa, shifted, false, &x, &c) &&
         rg_same_value(fa, x, v) && rg_prove_le(p, r->b, goal, d + (r->strict ? 1 : 0) + c, env)) {
       return true;

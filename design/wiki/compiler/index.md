@@ -4,15 +4,17 @@
 
 Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 
+- [C variadic arguments are promoted once in lowering](c-variadic-arguments-are-promoted-once-in-lowering.md): `lower_extern.c` promotes; `mir_c_abi` places per ABI; Manuscript variadics are not planned.
 - [The Debug back end is Cranelift behind a shared library](the-debug-back-end-is-cranelift-behind-a-shared-library.md): Debug builds use `src/compiler/emit_cl/` when `libcranelift` is present.
 - [Large programs compile as parallel LLVM modules](large-programs-compile-as-parallel-llvm-modules.md): `emit_units.c` splits large Release modules across cores (`MS_UNITS`).
 - [Per-function MIR passes run on every core](per-function-mir-passes-run-on-every-core.md): `opt_parallel_funcs` runs `function_passes`, `simplify`, and `unwind thread` in parallel.
 - [Release builds keep functions internal so LLVM can specialize them](release-builds-keep-functions-internal-so-llvm-can-specialize-them.md): `emit_header` exports only `export` symbols and entry; fault tables use assembly labels.
-- [Optimized MIR is cached by its encoded input](optimized-mir-is-cached-by-its-encoded-input.md): `mir_codec` and `optimize_cached`; keep the codec in step with MIR structures.
+- [Compiler line cuts that measured as losses](compiler-line-cuts-that-measured-as-losses.md): ownership on MIR, dropping the text IR pass or copyelim, one backend walker; where `ms check` time goes.
+- [Optimized MIR is cached by its encoded input](optimized-mir-is-cached-by-its-encoded-input.md): why whole-module MIR caching and the MIR codec were removed; per-CGU objects are the cache.
 - [Runtime fast paths are generated MIR with a runtime twin](runtime-fast-paths-are-generated-mir-with-a-runtime-twin.md): `opt_strfast`, `opt_viewfast`, `opt_bytesfast`, and `opt_probe` inline common paths by role.
 - [Strings record their spare room in the length word](strings-record-their-spare-room-in-the-length-word.md): bits 31..60 hold spare capacity for in-place `opt_appendfast` appends.
 - [Name lookups in a function are indexed, not scanned](name-lookups-in-a-function-are-indexed-not-scanned.md): per-name scope index keeps large-function checking fast.
-- [Debug suffixes hid lines from the copy-forwarding pass](debug-suffixes-hid-lines-from-the-copy-forwarding-pass.md): `emit_copies.c` strips/restores `, !dbg` when matching instructions.
+- [Debug suffixes hid lines from the copy-forwarding pass](debug-suffixes-hid-lines-from-the-copy-forwarding-pass.md): `emit_passes.c` strips/restores `, !dbg` when matching instructions.
 - [Fallible native calls share one error builder](fallible-native-calls-share-one-error-builder.md): status-to-`Error` conversion shares one helper instead of per-call inlining.
 - [Callback adapters do not change generic type identity](callback-adapters-do-not-change-generic-type-identity.md): reader conversion applies at callable boundaries while preserving nested callback modes.
 - [The region cell address must not assume an aligned frame address](the-region-cell-address-must-not-assume-an-aligned-frame-address.md): Windows x64 8-byte alignment trap on frame cell masks.
@@ -35,7 +37,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A name bound from an `if` that picks between calls owns it](a-name-bound-from-an-if-that-picks-between-calls-owns-it.md): `fresh_value` must see through `match` and `if` arms, or `.get()` of the bound Result double frees.
 - [A new owner takes a move or a written clone, never a hidden copy](a-new-owner-takes-a-move-or-a-written-clone-never-a-hidden-copy.md): `MS_COPY_PROBE` and `make copy-check`.
 - [The callee owns what it is handed, and the ownership verifier runs in every build](callee-owns-and-the-ownership-verifier-runs-in-every-build.md)
-- [Small natives are tagged `ms-op` and lowered to MIR, not called](small-natives-are-tagged-ms-op-and-lowered-to-mir.md): inline `ms-op` natives vs runtime calls.
+- [Small natives are listed in `lower_intrinsics.c` and lowered to MIR, not called](small-natives-are-tagged-ms-op-and-lowered-to-mir.md): inline `native_ops` natives vs runtime calls.
 - [Native omissions are declared in the standard declaration](native-omissions-are-declared-in-the-standard-declaration.md): defaults live on `src/stdlib/*.ms` declarations.
 - [Omitted library entries must stay empty through module loading](omitted-library-entries-must-stay-empty-through-module-loadi.md): libraries omit entry points in `ms.toml`.
 - [Promises borrow their captures and never change them](promises-borrow-their-captures-and-never-change-them.md): local vs escaping `Promise` capture ownership.
@@ -61,7 +63,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A returned view of a temporary is rejected](a-returned-view-of-a-temporary-is-rejected.md): returning a view of a temporary is a compile error.
 - [A closure that keeps a borrowed value needs move or clone](a-closure-that-keeps-a-borrowed-value-needs-move-or-clone.md): escaping closures require `move` or `.clone()`.
 - [Lowering tables grow; a fixed cap turns a view into a copy](lowering-tables-grow-instead-of-capping.md): grow view-tracking tables dynamically.
-- [The inliner does not peel a recursive callee from outside its cycle](the-inliner-does-not-peel-a-recursive-callee-from-outside-its-cycle.md): repeated inlining of a check-free recursive callee exploded `load_manifest`.
+- [The C compiler uses LLVM inlining, not a custom MIR inliner](the-inliner-does-not-peel-a-recursive-callee-from-outside-its-cycle.md): `opt_inline*.c` removed; LLVM `default<O3>` inlines with exact `inlinedAt` fault traces and cross-CGU `available_externally`.
 - [`m.get(k) or d` answers a view of the entry or of `d`](a-map-get-or-answers-a-view-of-the-entry-or-the-fallback.md): `Map.get_or` returns a borrowed view without copying.
 - [Checker-made nodes must not look like source](checker-cleanup-nodes-sit-after-their-expression-and-runtime-externs-are-synthetic.md): `emit_discard_close`, `HirFunc.synthetic`.
 - [The finite generic pass reports growing recursion](the-finite-generic-pass-mirrors-recursion-c-and-keeps-unbounded-types-uninstantiated.md): `check_finite.ms`, MS3040, `unbounded_structs`.
@@ -172,3 +174,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A function pointer comes from a pointer by `to_fn`](a-function-pointer-comes-from-a-pointer-by-to-fn.md): `dlsym` results become `CFn[F]` through one cast op; `CFn` calls take `.pointer()` arguments; dl tests run with ms1 in `dist-smoke`.
 - [Ownership diagnostics offer clone last](ownership-diagnostics-offer-clone-last.md)
 - [split, lines and fields return views](split-lines-and-fields-return-views-of-the-receiver.md): views are read from the declaration's `&`, not a `@borrows` mark.
+- [An owned-element array is a pointer to frame storage](an-owned-element-array-is-a-pointer-to-frame-storage.md): `MK_ARRAY` with `ArrayGet`/`ArraySet`; the checker rejects it as a result, field or type argument until holders carry it inline.

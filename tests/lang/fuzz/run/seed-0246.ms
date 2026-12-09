@@ -42,7 +42,7 @@ export fn main() Int {
 	i6 := (((573718387501 + i5) + ((-44) - i2)) * (-l4[2]))
 	say(f"i6 = {i6}")
 	say(
-		f"{(-77914)} {l4.length()} {((-77914) < l4.length())} sum {(-77914) + l4.length()}"
+		f"{(-77914)} {(l4.length().to_int() or 0)} {((-77914) < (l4.length().to_int() or 0))} sum {(-77914) + (l4.length().to_int() or 0)}"
 	)
 
 	f7 := 121.014

@@ -3,13 +3,15 @@
 import (
 	ceil, leading_zeros from "@std/math/math.ms",
 	Duration, monotonic from "@std/time.ms",
+
+	signed from "@std/internal/count.ms",
 )
 
 // Buckets below this value are exact; above it each power of two is split into 32 steps
 // (about 3% error).
 EXACT := 64
 // Bucket count: 64 exact values plus 32 steps for each of the 57 higher powers of two.
-BUCKETS := 1888
+BUCKETS UInt := 1888
 
 /*
 A latency histogram. It records non-negative `Int` values, usually nanoseconds, in fixed
@@ -137,15 +139,16 @@ fn zeros() List[Int] {
 	return counts
 }
 
-fn bucket_of(value Int) Int {
-	if value < EXACT { return value }
+fn bucket_of(value Int) UInt {
+	if value < EXACT { return value.to_uint64() or 0 }
 
 	shift := 64 - leading_zeros(value) - 6
-	return EXACT + (shift - 1) * 32 + ((value >> shift) - 32)
+	return (EXACT + (shift - 1) * 32 + ((value >> shift) - 32)).to_uint64() or 0
 }
 
 // The largest value that falls in bucket `index`.
-fn bucket_top(index Int) Int {
+fn bucket_top(bucket UInt) Int {
+	index := signed(bucket)
 	if index < EXACT { return index }
 
 	offset := index - EXACT

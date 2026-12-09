@@ -25,7 +25,7 @@ export fn main() Int {
 	f4 := f2
 	say(f"f4 = {f4}")
 
-	i5 := (31 * (75780 * l1.length()))
+	i5 := (31 * (75780 * (l1.length().to_int() or 0)))
 	say(f"i5 = {i5}")
 
 	i6 := l1[0]

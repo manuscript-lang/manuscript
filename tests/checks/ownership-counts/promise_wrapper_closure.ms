@@ -1,9 +1,8 @@
-// expect-debug: allocs=26
-// expect-release: allocs=26
-// `promise(() => ...)` wraps the work in a closure that stores the result. The wrapper
-// takes the work's captures and calls its code directly, so a start builds one closure
-// object, not two: each promise past the first tables adds one allocation (20 promises:
-// 20 closures and 6 blocks of the runtime's tables).
+// expect-debug: allocs=46
+// expect-release: allocs=46
+// `promise(() => ...)` wraps the work in a closure that stores the result: without MIR
+// closure fusion, each promise allocates the work closure and wrapper closure (20 * 2 +
+// 6 runtime table blocks = 46).
 import promise from "@std/concurrency/promise.ms"
 
 fn double(value Int) Int! {

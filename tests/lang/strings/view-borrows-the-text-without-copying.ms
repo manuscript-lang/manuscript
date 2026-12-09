@@ -4,9 +4,10 @@
 // nests like the same part made by `slice`, at the ends and at scalar boundaries.
 fn main() Int {
 	text := "the quick brown fox jumps over the lazy dog and keeps running far away from here"
-	var n = 0
+	var n UInt = 0
+	i_end UInt := 60
 
-	for i in 0..60 {
+	for i in 0..i_end {
 		v := text.view(i, i + 17)
 		n += v.length() + v.scalar_length()
 	}
@@ -23,14 +24,14 @@ fn main() Int {
 	print(kept.upper())
 
 	words := "héllo wörld, naïve café résumé and some more text to make it long".view(
-		0,
-		40,
+		0, 40
 	)
 	print(words.scalar_length())
 	print(words.view(1, 3))
 
-	var total = 0
-	for i in 0..2000 {
+	var total UInt = 0
+	i_end UInt := 2000
+	for i in 0..i_end {
 		total += text.view(i % 40, 70).length()
 	}
 	print(total)

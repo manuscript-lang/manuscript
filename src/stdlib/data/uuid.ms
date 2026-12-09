@@ -53,8 +53,7 @@ export fn uuid_v7() String! {
 	millis := moment.seconds * 1000 + moment.nanos / 1000000
 	noise := random_bytes(10)?
 	stamp := msstd_random_v7_next(
-		millis,
-		noise.get(0).to_int() * 256 + noise.get(1).to_int(),
+		millis, noise.get(0).to_int() * 256 + noise.get(1).to_int()
 	)
 	time := stamp >>> 12
 	sequence := stamp & 4095
@@ -64,9 +63,14 @@ export fn uuid_v7() String! {
 	}
 	raw.append((sequence >>> 8).to_uint8() or 0)
 	raw.append((sequence & 255).to_uint8() or 0)
-	for place in 2..10 {
+
+	var place UInt = 2
+
+	while place < 10 {
 		raw.append(noise.get(place))
+		place += 1
 	}
+
 	return ok(format_uuid(raw.build(), 7))
 }
 
@@ -87,10 +91,14 @@ export fn uuid_version(text String) Int? {
 
 // Parses the 16 bytes of a UUID text of any version.
 fn uuid_to_bytes(text String) Bytes! {
-	if text.length() != 36 { return error(Error("uuid: invalid data", kind: "EBADMSG")) }
+	if text.length() != 36 {
+		return error(Error("uuid: invalid data", kind: "EBADMSG"))
+	}
 
 	groups := text.split("-")
-	if groups.length() != 5 { return error(Error("uuid: invalid data", kind: "EBADMSG")) }
+	if groups.length() != 5 {
+		return error(Error("uuid: invalid data", kind: "EBADMSG"))
+	}
 	if groups[0].length() != 8 or groups[1].length() != 4 or groups[2].length() != 4 {
 		return error(Error("uuid: invalid data", kind: "EBADMSG"))
 	}
@@ -106,10 +114,12 @@ fn uuid_to_bytes(text String) Bytes! {
 
 // Stamps the version and RFC 9562 variant onto the first 16 bytes and renders them as
 // lowercase `8-4-4-4-12` text.
+BLOCK_BYTES UInt := 16
+
 fn format_uuid(source Bytes, version Int) String {
 	var raw = BytesBuilder()
 
-	for place in 0..16 {
+	for place in 0..BLOCK_BYTES {
 		var byte = source.get(place).to_int()
 		if place == 6 { byte = ((byte & 15) | (version * 16)) }
 		if place == 8 { byte = ((byte & 63) | 128) }

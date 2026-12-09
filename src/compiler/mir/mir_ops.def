@@ -76,7 +76,7 @@ MIR_OP(TypeRelease, "type.release", MIR_K_TYPEMASK, 0, MIR_E_WRITES|MIR_E_OWNERS
 MIR_OP(Free, "free", MIR_K_NONE, 0, MIR_E_WRITES)
 MIR_OP(ListNew, "list.new", MIR_K_NONE, 1, MIR_E_ALLOC)
 MIR_OP(ListLit, "list.lit", MIR_K_NONE, 1, MIR_E_ALLOC)
-MIR_OP(ListConstView, "list.const.view", MIR_K_INT, 1, 0)
+MIR_OP(ConstView, "const.view", MIR_K_INT, 1, 0)
 MIR_OP(ListLen, "list.len", MIR_K_NONE, 1, 0)
 MIR_OP(ListGet, "list.get", MIR_K_NONE, 1, MIR_E_READS|MIR_E_FAULTS)
 MIR_OP(ListGetU, "list.get.u", MIR_K_NONE, 1, MIR_E_READS)
@@ -117,6 +117,8 @@ MIR_OP(Load, "load", MIR_K_TY, 1, MIR_E_READS)
 MIR_OP(Take, "take", MIR_K_TY, 1, MIR_E_READS|MIR_E_WRITES)
 MIR_OP(Store, "store", MIR_K_NONE, 0, MIR_E_WRITES)
 MIR_OP(Put, "put", MIR_K_NONE, 0, MIR_E_WRITES)
+MIR_OP(ArrayGet, "array.get", MIR_K_NONE, 1, MIR_E_READS) /* `array`, `index` (already checked): a view of the element */
+MIR_OP(ArraySet, "array.set", MIR_K_NONE, 0, MIR_E_READS|MIR_E_WRITES|MIR_E_OWNERSHIP) /* `array`, `index`, `value`: drops the old element, stores the new, changes the array in place */
 MIR_OP(ListAddr, "list.addr", MIR_K_NONE, 1, MIR_E_FAULTS)
 MIR_OP(ListAddrU, "list.addr.u", MIR_K_NONE, 1, 0)
 MIR_OP(PtrField, "ptr.field", MIR_K_FIELD, 1, 0)

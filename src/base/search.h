@@ -36,7 +36,7 @@ size_t ms_rfind(const uint8_t *hay, size_t n, const uint8_t *needle, size_t m);
  * rare byte of a long needle is chosen once. A search of a text under MS_MEDIUM_HAY bytes needs no
  * preparation. */
 typedef struct MsNeedle {
-  MsSpan pattern;    /* borrowed from the caller, who keeps it alive for every search */
+  MsSpan pattern; /* borrowed from the caller, who keeps it alive for every search */
   size_t rare_index; /* index of the rarest byte; meaningful only when `prepared` */
   bool prepared;
 } MsNeedle;

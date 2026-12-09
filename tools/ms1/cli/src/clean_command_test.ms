@@ -15,8 +15,7 @@ import (
 
 test "MANUSCRIPT_CACHE_DIR overrides project and workspace .ms-cache roots" {
 	prev := (
-		environment().get_or(Map[String, String]()).get("MANUSCRIPT_CACHE_DIR")
-		or ""
+		environment().get_or(Map[String, String]()).get("MANUSCRIPT_CACHE_DIR") or ""
 	)
 	root := temporary_directory("ms-cache-root-")?
 	create_directory(join([root.clone(), "src"]))?
@@ -30,7 +29,7 @@ test "MANUSCRIPT_CACHE_DIR overrides project and workspace .ms-cache roots" {
 	set_environment("MANUSCRIPT_CACHE_DIR", "")?
 	expect_equal(
 		resolve_cache_root(manifest.clone()),
-		join([normalize(root.clone()), ".ms-cache"]),
+		join([normalize(root.clone()), ".ms-cache"])
 	)?
 	void set_environment("MANUSCRIPT_CACHE_DIR", prev)
 	void remove(root, true)

@@ -19,7 +19,7 @@ fn main() Void {
 	var scores = Map[String, Int]()
 	var tags = Map[String, Int]()
 	var active = 0
-	var name_bytes = 0
+	var name_bytes UInt = 0
 
 	for r in recs {
 		scores.update(r.user, 0, v => v + r.score)
@@ -37,8 +37,7 @@ fn main() Void {
 	print(f"name bytes: {name_bytes}")
 	for e in scores.entries().sorted(
 		(
-			a,
-			b,
+			a, b
 		) => if a.value != b.value { b.value - a.value } else { a.key.compare(b.key) }
 	).slice(0, 5).get() {
 		print(f"{e.key} {e.value}")

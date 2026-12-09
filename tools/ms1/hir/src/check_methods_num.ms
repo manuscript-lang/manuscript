@@ -69,11 +69,7 @@ fn int_conv_always_fits(rty, target_ty UInt32) Bool {
 }
 
 fn emit_checked_int_narrow(
-	var cx Checker,
-	recv_val,
-	rty,
-	target_ty UInt32,
-	move span Span,
+	var cx Checker, recv_val, rty, target_ty UInt32, move span Span
 ) UInt32 {
 	if int_conv_always_fits(rty, target_ty) {
 		return cx.hir.add_node(HK_CAST, target_ty, recv_val, 0, span)
@@ -174,16 +170,10 @@ export fn ensure_decimal_ty(var cx Checker) UInt32 {
 	if found != null { return found }
 
 	sid := cx.hir.structs.length().to_uint32() or 0
-	cx.hir.structs.append(
-		HirStruct(
-			id: sid,
-			name: "Decimal",
-			field_names: ["w0", "w1", "w2"],
-			field_types: [TY_INT, TY_INT, TY_INT],
-			is_data: true,
-			is_word: false,
-		)
-	)
+	cx.hir.structs.append(HirStruct(
+		id: sid, name: "Decimal", field_names: ["w0", "w1", "w2"],
+		field_types: [TY_INT, TY_INT, TY_INT], is_data: true, is_word: false
+	))
 	cx.struct_decl_nodes.append(AST_NONE)
 	cx.struct_mod_ids.append(-1)
 	cx.struct_method_decls.append([])
@@ -192,10 +182,7 @@ export fn ensure_decimal_ty(var cx Checker) UInt32 {
 	cx.intrinsic_type_ids["Decimal"] = dty
 
 	to_str_fid := cx.runtime_fn(
-		"msstd_decimal_to_string",
-		[dty],
-		TY_STRING,
-		Span(0, 0, 0),
+		"msstd_decimal_to_string", [dty], TY_STRING, Span(0, 0, 0)
 	)
 	cx.method_fns["Decimal__to_string"] = to_str_fid
 
@@ -210,11 +197,7 @@ fn emit_int_to_decimal(var cx Checker, recv_val, rty UInt32, move span Span) UIn
 	dty := ensure_decimal_ty(cx)
 	if rty == TY_UINT64 {
 		return cx.extern_runtime_call(
-			"msstd_decimal_from_uint",
-			[TY_UINT64],
-			dty,
-			[recv_val],
-			span,
+			"msstd_decimal_from_uint", [TY_UINT64], dty, [recv_val], span
 		)
 	}
 
@@ -227,12 +210,8 @@ fn emit_int_to_decimal(var cx Checker, recv_val, rty UInt32, move span Span) UIn
 }
 
 export fn emit_int_method(
-	var cx Checker,
-	recv_val,
-	rty UInt32,
-	mname String,
-	args List[UInt32],
-	move span Span,
+	var cx Checker, recv_val, rty UInt32, mname String, args List[UInt32],
+	move span Span
 ) UInt32 {
 	if mname == "to_int" or mname == "to_int64" {
 		return emit_checked_int_narrow(cx, recv_val, rty, TY_INT, span)
@@ -303,11 +282,7 @@ export fn emit_int_method(
 		msg_id := cx.hir.strings.intern("clamp: low must not be greater than high")
 		msg_h := cx.hir.add_node(HK_STR_LIT, TY_STRING, msg_id, 0, span.clone())
 		panic_h := cx.extern_runtime_call(
-			"msrt_panic",
-			[TY_STRING],
-			TY_VOID,
-			[msg_h],
-			span.clone(),
+			"msrt_panic", [TY_STRING], TY_VOID, [msg_h], span.clone()
 		)
 		panic_st := cx.hir.add_node(HK_EXPR_STMT, TY_VOID, panic_h, 0, span.clone())
 		pe := cx.hir.push_extra(panic_st)
@@ -342,11 +317,7 @@ export fn emit_int_method(
 		if rty == TY_UINT64 {
 			iv := cx.hir.add_node(HK_CAST, TY_INT, recv_val, 0, span.clone())
 			return cx.extern_runtime_call(
-				"msrt_uint64_to_string",
-				[TY_INT],
-				TY_STRING,
-				[iv],
-				span,
+				"msrt_uint64_to_string", [TY_INT], TY_STRING, [iv], span
 			)
 		}
 
@@ -395,11 +366,7 @@ export fn emit_int_method(
 			"msrt_int_to_string_radix"
 		}
 		return cx.extern_runtime_call(
-			sym,
-			[TY_INT, TY_INT],
-			make_nullable_ty(TY_STRING),
-			[iv, radix],
-			span,
+			sym, [TY_INT, TY_INT], make_nullable_ty(TY_STRING), [iv, radix], span
 		)
 	}
 
@@ -426,12 +393,8 @@ export fn emit_int_method(
 }
 
 export fn emit_float_method(
-	var cx Checker,
-	recv_val,
-	rty UInt32,
-	mname String,
-	args List[UInt32],
-	move span Span,
+	var cx Checker, recv_val, rty UInt32, mname String, args List[UInt32],
+	move span Span
 ) UInt32 {
 	if mname == "to_string" {
 		return cx.hir.add_node(HK_FLOAT_TO_STR, TY_STRING, recv_val, 0, span)
@@ -444,11 +407,8 @@ export fn emit_float_method(
 			cx.hir.add_node(HK_CAST, TY_FLOAT64, recv_val, 0, span.clone())
 		}
 		return cx.extern_runtime_call(
-			"msrt_float_truncate_to_int",
-			[TY_FLOAT64],
-			make_nullable_ty(TY_INT),
-			[fv],
-			span,
+			"msrt_float_truncate_to_int", [TY_FLOAT64], make_nullable_ty(TY_INT), [fv],
+			span
 		)
 	}
 
@@ -503,11 +463,7 @@ export fn emit_float_method(
 		msg_id := cx.hir.strings.intern("clamp: low must not be greater than high")
 		msg_h := cx.hir.add_node(HK_STR_LIT, TY_STRING, msg_id, 0, span.clone())
 		panic_h := cx.extern_runtime_call(
-			"msrt_panic",
-			[TY_STRING],
-			TY_VOID,
-			[msg_h],
-			span.clone(),
+			"msrt_panic", [TY_STRING], TY_VOID, [msg_h], span.clone()
 		)
 		panic_st := cx.hir.add_node(HK_EXPR_STMT, TY_VOID, panic_h, 0, span.clone())
 		pe := cx.hir.push_extra(panic_st)
@@ -541,20 +497,13 @@ export fn emit_float_method(
 	if mname == "to_float32" {
 		if rty == TY_FLOAT32 { return recv_val }
 		return cx.extern_runtime_call(
-			"msrt_float_to_float32",
-			[TY_FLOAT64],
-			make_nullable_ty(TY_FLOAT32),
-			[recv_val],
-			span,
+			"msrt_float_to_float32", [TY_FLOAT64], make_nullable_ty(TY_FLOAT32),
+			[recv_val], span
 		)
 	}
 
 	if (
-		(
-			mname == "to_fixed"
-			or mname == "to_precision"
-			or mname == "to_exponential"
-		)
+		(mname == "to_fixed" or mname == "to_precision" or mname == "to_exponential")
 		and args.length() == 1
 	) {
 		fv := if rty == TY_FLOAT64 {
@@ -564,11 +513,7 @@ export fn emit_float_method(
 		}
 		sym := f"msrt_float_{mname}"
 		return cx.extern_runtime_call(
-			sym,
-			[TY_FLOAT64, TY_INT],
-			TY_STRING,
-			[fv, args[0]],
-			span,
+			sym, [TY_FLOAT64, TY_INT], TY_STRING, [fv, args[0]], span
 		)
 	}
 
@@ -622,10 +567,7 @@ export fn emit_float_method(
 	}
 
 	if (
-		mname == "floor"
-		or mname == "ceil"
-		or mname == "round"
-		or mname == "trunc"
+		mname == "floor" or mname == "ceil" or mname == "round" or mname == "trunc"
 		or mname == "sqrt"
 	) {
 		fv := if rty == TY_FLOAT64 {
@@ -634,11 +576,7 @@ export fn emit_float_method(
 			cx.hir.add_node(HK_CAST, TY_FLOAT64, recv_val, 0, span.clone())
 		}
 		res := cx.extern_runtime_call(
-			mname,
-			[TY_FLOAT64],
-			TY_FLOAT64,
-			[fv],
-			span.clone(),
+			mname, [TY_FLOAT64], TY_FLOAT64, [fv], span.clone()
 		)
 		return if rty == TY_FLOAT64 {
 			res
@@ -690,10 +628,7 @@ export fn emit_float_method(
 }
 
 export fn emit_bool_method(
-	var cx Checker,
-	recv_val UInt32,
-	mname String,
-	move span Span,
+	var cx Checker, recv_val UInt32, mname String, move span Span
 ) UInt32 {
 	if mname == "to_string" {
 		t_sid := cx.hir.strings.intern("true")

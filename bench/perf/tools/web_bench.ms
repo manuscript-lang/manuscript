@@ -62,9 +62,8 @@ fn background(argv List[String], out String) Subprocess! {
 	script := "out=$1; shift; ulimit -n 20000 2>/dev/null; exec \"$@\" >\"$out\" 2>/dev/null"
 	args := ["-c", script, "sh", out.clone()].concat(argv)
 	if child := spawn(
-		"sh",
-		args,
-		SpawnOptions(stdin: Stdio.Null, stdout: Stdio.Null, stderr: Stdio.Null),
+		"sh", args,
+		SpawnOptions(stdin: Stdio.Null, stdout: Stdio.Null, stderr: Stdio.Null)
 	) {
 		return ok(child)
 	}
@@ -121,16 +120,7 @@ fn first_pid(pattern String) String {
 fn syscalls(pid String, seconds Int, file String) Int {
 	void capture(
 		"timeout",
-		[
-			f"{seconds}",
-			"strace",
-			"-f",
-			"-c",
-			"-p",
-			pid.clone(),
-			"-o",
-			file.clone(),
-		],
+		[f"{seconds}", "strace", "-f", "-c", "-p", pid.clone(), "-o", file.clone()]
 	)
 
 	for line in read_text(file).split("\n") {
@@ -147,15 +137,14 @@ fn rss_kb(pid String) String {
 	return capture("ps", ["-o", "rss=", "-p", pid.clone()]).stdout.trim().clone()
 }
 
-fn threads(pid String) Int {
+fn threads(pid String) UInt {
 	return list(f"/proc/{pid}/task").get_or([]).length()
 }
 
 fn measure_server(p Plan, name String, port, seconds Int, ms_threads String) Void! {
 	data := f"{p.w}/data"
 	var argv = pinned(
-		p.server_cpus.clone(),
-		[f"{p.w}/{name}/server", f"{port}", data.clone()],
+		p.server_cpus.clone(), [f"{p.w}/{name}/server", f"{port}", data.clone()]
 	)
 	if name == "ms" or name == "c" {
 		argv.append(ms_threads.clone())
@@ -194,8 +183,7 @@ fn measure_server(p Plan, name String, port, seconds Int, ms_threads String) Voi
 		}
 
 		var mixed = background(
-			load_cmd(p, port, ["32", f"{seconds}", "/io?{c}"]),
-			f"{p.w}/mixed",
+			load_cmd(p, port, ["32", f"{seconds}", "/io?{c}"]), f"{p.w}/mixed"
 		)?
 		void sleep(milliseconds(200)).wait()
 
@@ -213,23 +201,15 @@ fn measure_server(p Plan, name String, port, seconds Int, ms_threads String) Voi
 
 		var busy = background(
 			[
-				"timeout",
-				"4",
-				"strace",
-				"-f",
-				"-c",
-				"-p",
-				pid.clone(),
-				"-o",
-				f"{p.w}/busy",
+				"timeout", "4", "strace", "-f", "-c", "-p", pid.clone(), "-o",
+				f"{p.w}/busy"
 			],
 			"/dev/null",
 		)?
 		void sleep(milliseconds(500)).wait()
 
 		reqs := (
-			load(p, port, ["64", "2", "/health"]).split(" ")[1].parse_int()
-			or 0 * 2
+			load(p, port, ["64", "2", "/health"]).split(" ")[1].parse_int() or 0 * 2
 		)
 		busy.wait().get_or(0)
 		void busy.close()
@@ -248,18 +228,13 @@ fn measure_server(p Plan, name String, port, seconds Int, ms_threads String) Voi
 	}
 
 	var idle = background(
-		pinned(
-			p.load_cpus.clone(),
-			[f"{p.w}/load/load", "idle", f"{port}", "10000"],
-		),
-		f"{p.w}/idle.out",
+		pinned(p.load_cpus.clone(), [f"{p.w}/load/load", "idle", f"{port}", "10000"]),
+		f"{p.w}/idle.out"
 	)?
 	void sleep(milliseconds(200)).wait()
 
 	for poll in 0..120 {
-		if read_text(f"{p.w}/idle.out").contains(
-			"holding"
-		) { break }
+		if read_text(f"{p.w}/idle.out").contains("holding") { break }
 
 		void sleep(milliseconds(500)).wait()
 	}
@@ -283,9 +258,7 @@ fn prepare_run(here, w String) List[String]! {
 	write_text(f"{w}/rust/Cargo.toml", read_text(f"{here}/rust/Cargo.toml"))
 	write_text(f"{w}/rust/Cargo.lock", read_text(f"{here}/rust/Cargo.lock"))
 	copy(
-		f"{here}/rust/src",
-		f"{w}/rust/src",
-		CopyOptions(recursive: true, replace: true),
+		f"{here}/rust/src", f"{w}/rust/src", CopyOptions(recursive: true, replace: true)
 	).get()
 	create_directory(f"{w}/data", recursive: true).get()
 	build_go(f"{w}/go", f"{w}/go/server")?
@@ -299,7 +272,7 @@ fn prepare_run(here, w String) List[String]! {
 			[
 				"-c",
 				"cd \"$0\" && cargo build --release --locked -q && cp target/release/web-bench-rust server",
-				f"{w}/rust"
+				f"{w}/rust",
 			],
 		)
 		void must("cargo build", ran)?
@@ -308,8 +281,7 @@ fn prepare_run(here, w String) List[String]! {
 
 	if capture("cc", ["--version"]).code == 0 {
 		ran := capture(
-			"cc",
-			["-O2", "-pthread", "-o", f"{w}/c/server", f"{w}/c/server.c"],
+			"cc", ["-O2", "-pthread", "-o", f"{w}/c/server", f"{w}/c/server.c"]
 		)
 		void must("cc", ran)?
 		names = names.concat(["c"])
@@ -349,12 +321,7 @@ fn fetch_all(here String, seconds Int) Void! {
 	_big := must(
 		"big",
 		capture(
-			"sh",
-			[
-				"-c",
-				"head -c 8388608 /dev/urandom > \"$0/data/big\"",
-				w.clone(),
-			],
+			"sh", ["-c", "head -c 8388608 /dev/urandom > \"$0/data/big\"", w.clone()]
 		),
 	)?
 	_text := must(
@@ -374,19 +341,14 @@ fn fetch_all(here String, seconds Int) Void! {
 	p := plan(w.clone())
 	var server = background(
 		pinned(
-			p.server_cpus.clone(),
-			[f"{w}/go/fetch", "serve", "18950", f"{w}/data"],
+			p.server_cpus.clone(), [f"{w}/go/fetch", "serve", "18950", f"{w}/data"]
 		),
 		"/dev/null",
 	)?
 	void sleep(milliseconds(1000)).wait()
 
 	fetches := [
-		["small", "1"],
-		["small", "8"],
-		["small", "64"],
-		["big", "1"],
-		["big", "8"],
+		["small", "1"], ["small", "8"], ["small", "64"], ["big", "1"], ["big", "8"]
 	]
 
 	for row in fetches {
@@ -411,31 +373,15 @@ fn fetch_all(here String, seconds Int) Void! {
 	for path in ["chunked/big", "gzip/text", "redirect", "cookie"] {
 		url := f"http://127.0.0.1:18950/{path}"
 		go := tail(
-			raised(
-				pinned(
-					p.load_cpus.clone(),
-					[
-						f"{w}/go/fetch",
-						"get",
-						url.clone(),
-						"1",
-						f"{seconds}",
-					],
-				)
-			).stdout
+			raised(pinned(
+				p.load_cpus.clone(),
+				[f"{w}/go/fetch", "get", url.clone(), "1", f"{seconds}"]
+			)).stdout
 		)
 		ms := tail(
-			raised(
-				pinned(
-					p.load_cpus.clone(),
-					[
-						f"{w}/ms/fetch",
-						url.clone(),
-						"1",
-						f"{seconds}",
-					],
-				)
-			).stdout
+			raised(pinned(
+				p.load_cpus.clone(), [f"{w}/ms/fetch", url.clone(), "1", f"{seconds}"]
+			)).stdout
 		)
 		say(f"{path} connections=1 go {go}")
 		say(f"{path} connections=1 ms {ms}")
@@ -448,8 +394,7 @@ fn fetch_all(here String, seconds Int) Void! {
 fn main() Int {
 	args := arguments()
 	if (
-		args.length() < 1
-		or args.length() > 2
+		args.length() < 1 or args.length() > 2
 		or (args[0] != "run" and args[0] != "fetch")
 	) {
 		return usage("usage: web_bench.ms -- <run|fetch> [SECONDS]")

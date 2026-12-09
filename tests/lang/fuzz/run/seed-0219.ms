@@ -28,7 +28,7 @@ export fn main() Int {
 	l5 := [4, (-24)]
 	say(f"l5 = {l5} len {l5.length()}")
 
-	i6 := (l5.length() * ((i1 % (-31)) - (-i1)))
+	i6 := ((l5.length().to_int() or 0) * ((i1 % (-31)) - (-i1)))
 	say(f"i6 = {i6}")
 
 	s7 := (s3.upper() + ((s3 + "quote\"d") + "x".reverse()))
@@ -55,7 +55,7 @@ export fn main() Int {
 		say("日本語")
 	}
 
-	i10 := (27 + s3.scalar_length())
+	i10 := (27 + (s3.scalar_length().to_int() or 0))
 	say(f"i10 = {i10}")
 
 	if true {

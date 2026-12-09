@@ -16,7 +16,7 @@ fn fact(n Int) Int {
 	return n * fact(n - 1)
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -29,7 +29,7 @@ export fn main() Int {
 	say(f"fact(16) = {fact(16)}")
 	say(f"gcd(378, 4850) = {gcd(378, 4850)}")
 
-	_bad := say
+	bad := say
 	return 0
 }
-// expect-exit: 0
+// expect-error: MS3000 32:5 local binding bad is never read; remove it, use it, or name it with a leading '_' to ignore it

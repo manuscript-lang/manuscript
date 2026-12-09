@@ -1,12 +1,16 @@
 import (
 	Bytes from "@std/bytes.ms",
 
+	invalid_input from "@std/internal/errors.ms",
 	msrt_string_fields,
 	msrt_string_from_scalars,
 	msrt_string_index_any,
 	msrt_string_normalize_kind,
 	msrt_string_reserve,
-	msrt_string_trim_chars from "@std/internal/string.ms",
+	msrt_string_trim_chars,
+	string_replace_first_impl,
+	string_reverse_impl,
+	string_scalar_values_impl from "@std/internal/string.ms",
 	unicode_display_width, unicode_is_alphanumeric from "@std/internal/unicode.ms",
 )
 
@@ -49,8 +53,12 @@ fn hold String.cut_suffix(suffix String) &String? {
 // else is `null`.
 fn String.parse_bool() Bool? {
 	word := self.trim().lower()
-	if word == "true" or word == "t" or word == "1" or word == "yes" or word == "on" { return true }
-	if word == "false" or word == "f" or word == "0" or word == "no" or word == "off" { return false }
+	if word == "true" or word == "t" or word == "1" or word == "yes" or word == "on" {
+		return true
+	}
+	if word == "false" or word == "f" or word == "0" or word == "no" or word == "off" {
+		return false
+	}
 
 	return null
 }
@@ -76,7 +84,7 @@ fn String.split_once(separator String) SplitParts? {
 	cut := at
 	return SplitParts(
 		before: self.view(0, cut).clone(),
-		after: self.view(cut + separator.length(), self.length()).clone(),
+		after: self.view(cut + separator.length(), self.length()).clone()
 	)
 }
 
@@ -92,7 +100,7 @@ fn String.rsplit_once(separator String) SplitParts? {
 	cut := at
 	return SplitParts(
 		before: self.view(0, cut).clone(),
-		after: self.view(cut + separator.length(), self.length()).clone(),
+		after: self.view(cut + separator.length(), self.length()).clone()
 	)
 }
 
@@ -114,7 +122,7 @@ export enum NormalizationForm {
 // Normalizes `text` to this form, with the same budget and errors as
 // `String.normalize`. When `max_bytes` is omitted or `null` the output is not
 // bounded; a supplied bound counts UTF-8 bytes.
-fn NormalizationForm.normalize(text String, max_bytes Int?) String! {
+fn NormalizationForm.normalize(text String, max_bytes UInt?) String! {
 	kind := match self {
 		Nfc => 0
 		Nfd => 1
@@ -123,6 +131,23 @@ fn NormalizationForm.normalize(text String, max_bytes Int?) String! {
 	}
 
 	return msrt_string_normalize_kind(text, kind, max_bytes)
+}
+
+// Normalizes the text to `form` (`"NFC"`, `"NFD"`, `"NFKC"`, `"NFKD"`).
+fn String.normalize(form String, max_bytes UInt?) String! {
+	var kind = 0
+
+	if form == "NFD" {
+		kind = 1
+	} else if form == "NFKC" {
+		kind = 2
+	} else if form == "NFKD" {
+		kind = 3
+	} else if form != "NFC" {
+		return error(invalid_input())
+	}
+
+	return msrt_string_normalize_kind(self, kind, max_bytes)
 }
 
 // Builds text from Unicode scalar values. Invalid scalars return `EINVAL`.
@@ -144,12 +169,15 @@ fn hold String.fields() List[&String] {
 // supported emoji sequences count two. This is an estimate, not a promise for every
 // font or terminal. Controls (tabs, CR/LF, ESC, C1), U+2028 and U+2029 return
 // `EBADMSG`.
-fn String.display_width() Int! {
+fn String.display_width() UInt! {
 	return unicode_display_width(self)
 }
 
 // Bytes of the UTF-8 encoding of the scalar value `code`; zero for a negative value.
-fn scalar_width(code Int) Int {
+// A `replace_each` key whose first byte has not been searched for yet.
+NOT_LOCATED UInt := 18446744073709551615
+
+fn scalar_width(code Int) UInt {
 	if code < 0 { return 0 }
 	if code < 0x80 { return 1 }
 	if code < 0x800 { return 2 }
@@ -166,24 +194,27 @@ fn String.fields_by(is_separator fn(String) Bool) List[String] {
 	// ASCII text: a scalar index is a byte offset, so each field is one copy of its run
 	// instead of a builder per field.
 	if self.length() == self.scalar_length() {
-		var start = -1
-		var i = 0
+		var start UInt? = null
+		var i UInt = 0
 
 		for c in self.chars() {
 			if is_separator(c) {
-				if start >= 0 {
-					out.append(self.view(start, i).clone())
-					start = -1
+				run_start := start or 0
+
+				if start != null {
+					out.append(self.view(run_start, i).clone())
+					start = null
 				}
-			} else if start < 0 {
+			} else if start == null {
 				start = i
 			}
 
 			i += 1
 		}
 
-		if start >= 0 {
-			out.append(self.view(start, i).clone())
+		last_start := start or 0
+		if start != null {
+			out.append(self.view(last_start, i).clone())
 		}
 		return out
 	}
@@ -223,7 +254,7 @@ fn String.equal_fold(other String) Bool {
 	var shared = left.length()
 	if right.length() < shared { shared = right.length() }
 
-	var at = 0
+	var at UInt = 0
 
 	while at < shared {
 		a := left.get(at)
@@ -271,7 +302,7 @@ fn String.contains_any(set String) Bool {
 }
 
 // Returns the byte offset of the first scalar that occurs in `set`, or `null`.
-fn String.index_any(set String) Int? {
+fn String.index_any(set String) UInt? {
 	return msrt_string_index_any(self, set)
 }
 
@@ -312,33 +343,28 @@ fn String.capitalize() String {
 fn String.title() String {
 	bytes := self.view_bytes()
 	count := bytes.length()
-	var at = 0
-	while at < count and bytes.get(
-		at
-	) < 128 { at += 1 }
+	var at UInt = 0
+	while at < count and bytes.get(at) < 128 { at += 1 }
 	if at < count { return title_scalars(self) }
 
 	// ASCII text: lowercase it once and copy the lowercase runs between the first
 	// letters of words, which come from the uppercase alphabet by index.
 	lowered := self.lower()
 	var out = ""
-	var copied = 0
+	var copied UInt = 0
 	var in_word = false
 
 	for i in 0..count {
 		b := bytes.get(i)
 		word := (
-			(b >= 48 and b <= 57)
-			or (b >= 65 and b <= 90)
-			or (b >= 97 and b <= 122)
+			(b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122)
 			or b == 39
 		)
 
 		if word and not in_word and ((b >= 97 and b <= 122) or (b >= 65 and b <= 90)) {
 			out += lowered.view(copied, i)
 
-			var letter = b.to_int() - 97
-			if b <= 90 { letter = b.to_int() - 65 }
+			letter := if b <= 90 { b.to_uint64() - 65 } else { b.to_uint64() - 97 }
 			out += "ABCDEFGHIJKLMNOPQRSTUVWXYZ".view(letter, letter + 1)
 			copied = i + 1
 		}
@@ -389,11 +415,8 @@ fn title_word(word String) String {
 // ῌ, ῼ).
 fn greek_titlecase(code Int) Bool {
 	return (
-		(code >= 0x1F88 and code <= 0x1F8F)
-		or (code >= 0x1F98 and code <= 0x1F9F)
-		or (code >= 0x1FA8 and code <= 0x1FAF)
-		or code == 0x1FBC
-		or code == 0x1FCC
+		(code >= 0x1F88 and code <= 0x1F8F) or (code >= 0x1F98 and code <= 0x1F9F)
+		or (code >= 0x1FA8 and code <= 0x1FAF) or code == 0x1FBC or code == 0x1FCC
 		or code == 0x1FFC
 	)
 }
@@ -402,14 +425,8 @@ fn greek_titlecase(code Int) Bool {
 // titlecase ends in U+0345 (ᾲ ᾴ ᾷ ῂ ῄ ῇ ῲ ῴ ῷ).
 fn greek_iota_tail(code Int) Bool {
 	return (
-		code == 0x1FB2
-		or code == 0x1FB4
-		or code == 0x1FB7
-		or code == 0x1FC2
-		or code == 0x1FC4
-		or code == 0x1FC7
-		or code == 0x1FF2
-		or code == 0x1FF4
+		code == 0x1FB2 or code == 0x1FB4 or code == 0x1FB7 or code == 0x1FC2
+		or code == 0x1FC4 or code == 0x1FC7 or code == 0x1FF2 or code == 0x1FF4
 		or code == 0x1FF7
 	)
 }
@@ -418,10 +435,11 @@ fn greek_iota_tail(code Int) Bool {
 // 0.
 fn greek_titlecase_of(code Int) Int {
 	if (
-		(code >= 0x1F80 and code <= 0x1F87)
-		or (code >= 0x1F90 and code <= 0x1F97)
+		(code >= 0x1F80 and code <= 0x1F87) or (code >= 0x1F90 and code <= 0x1F97)
 		or (code >= 0x1FA0 and code <= 0x1FA7)
-	) { return code + 8 }
+	) {
+		return code + 8
+	}
 	if code == 0x1FB3 { return 0x1FBC }
 	if code == 0x1FC3 { return 0x1FCC }
 	if code == 0x1FF3 { return 0x1FFC }
@@ -485,8 +503,8 @@ fn String.map_chars(transform fn(String) String) String {
 
 // Returns the byte offset of the first scalar (passed as a one-scalar string) for
 // which `predicate` returns true, or `null`.
-fn String.find_char(predicate fn(String) Bool) Int? {
-	var at = 0
+fn String.find_char(predicate fn(String) Bool) UInt? {
+	var at UInt = 0
 	n := self.length()
 
 	while at < n {
@@ -509,26 +527,26 @@ fn String.replace_each(pairs Map[String, String]) String {
 	news := pairs.values()
 	bytes := self.view_bytes()
 	n := bytes.length()
-	var nexts = List[Int](reserve: keys.length())
+	var nexts = List[UInt](reserve: keys.length())
 
-	// -1 marks a key whose first byte is not located yet; an empty key never is.
+	// `NOT_LOCATED` marks a key whose first byte is not located yet; an empty key never is.
 	for key in keys {
-		nexts.append(if key.is_empty() { n } else { -1 })
+		if key.is_empty() { nexts.append(n) } else { nexts.append(NOT_LOCATED) }
 	}
 
 	var out = ""
 	out.reserve(n)
 
-	var copied = 0
-	var i = 0
+	var copied UInt = 0
+	var i UInt = 0
 	count := keys.length()
 
 	while i < n {
 		var at = n
-		var first = 0
+		var first UInt = 0
 
 		for j in 0..count {
-			if nexts[j] < i {
+			if nexts[j] < i or nexts[j] == NOT_LOCATED {
 				nexts[j] = bytes.index_of_byte(keys[j].get(0), i) or n
 			}
 
@@ -543,7 +561,7 @@ fn String.replace_each(pairs Map[String, String]) String {
 		i = at
 
 		// The earliest key in map order whose first byte is here goes first.
-		var hit = -1
+		var hit UInt? = null
 
 		for j in first..count {
 			if nexts[j] != i { continue }
@@ -556,14 +574,16 @@ fn String.replace_each(pairs Map[String, String]) String {
 			}
 		}
 
-		if hit < 0 {
+		matched := hit or n
+
+		if hit == null {
 			i += 1
 			continue
 		}
 
 		out += self.view(copied, i)
-		out += news[hit]
-		i += keys[hit].length()
+		out += news[matched]
+		i += keys[matched].length()
 		copied = i
 	}
 
@@ -573,4 +593,21 @@ fn String.replace_each(pairs Map[String, String]) String {
 
 fn is_word_scalar(c String) Bool {
 	return unicode_is_alphanumeric(c.scalar_at(0, -1)) or c == "'"
+}
+
+// Reverses the order of Unicode scalars, so a combining sequence or grapheme
+// cluster can come out reordered.
+fn String.reverse() String {
+	return string_reverse_impl(self)
+}
+
+// Returns each Unicode scalar value as an integer.
+fn String.scalar_values() List[Int] {
+	return string_scalar_values_impl(self)
+}
+
+// Replaces the first occurrence of `old`; text without a match is unchanged. An
+// empty `old` matches at the start, so `new` is inserted there.
+fn String.replace_first(old, new String) String {
+	return string_replace_first_impl(self, old, new)
 }

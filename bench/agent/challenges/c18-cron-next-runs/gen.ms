@@ -18,11 +18,8 @@ type Range {
 
 fn ranges() List[Range] {
 	return [
-		Range("minute", 0, 59),
-		Range("hour", 0, 23),
-		Range("day-of-month", 1, 31),
-		Range("month", 1, 12),
-		Range("day-of-week", 0, 6),
+		Range("minute", 0, 59), Range("hour", 0, 23), Range("day-of-month", 1, 31),
+		Range("month", 1, 12), Range("day-of-week", 0, 6)
 	]
 }
 
@@ -51,11 +48,13 @@ fn civil_from_days(days Int) List[Int] {
 }
 
 fn days_in_month(year, month Int) Int {
-	if month == 2 { return if (year % 4 == 0 and year % 100 != 0) or year % 400 == 0 { 29 } else { 28 } }
+	if month == 2 {
+		return if (year % 4 == 0 and year % 100 != 0) or year % 400 == 0 { 29 } else { 28 }
+	}
 	return if month == 4 or month == 6 or month == 9 or month == 11 { 30 } else { 31 }
 }
 
-fn pad(n, width Int) String => f"{n}".pad_start(width, "0")
+fn pad(n Int, width UInt) String => f"{n}".pad_start(width, "0")
 
 // `YYYY-MM-DD HH:MM` for a count of minutes since the epoch, with `sep` between date and time.
 fn stamp(minutes Int, sep String) String {
@@ -80,7 +79,9 @@ fn parse_field(text String, lo, hi Int) List[Int]? {
 			step = item.slice((slash) + 1, item.length()).parse_int() or 0
 			stepped = true
 			if step < 1 { return null }
-			if not (body == "*" or full_match("[0-9]{1,2}-[0-9]{1,2}", body)) { return null }
+			if not (body == "*" or full_match("[0-9]{1,2}-[0-9]{1,2}", body)) {
+				return null
+			}
 		}
 
 		var a = 0
@@ -144,12 +145,8 @@ fn solve(s String) String {
 			h := t[0].slice(11, 13).parse_int() or 0
 			mi := t[0].slice(14, 16).parse_int() or 0
 			valid := (
-				mo >= 1
-				and mo <= 12
-				and d >= 1
-				and d <= days_in_month(y, mo)
-				and h <= 23
-				and mi <= 59
+				mo >= 1 and mo <= 12 and d >= 1 and d <= days_in_month(y, mo)
+				and h <= 23 and mi <= 59
 			)
 			if valid and y >= 1970 and y <= 2099 {
 				start = (days_from_civil(y, mo, d) * 1440 + h * 60 + mi)
@@ -162,15 +159,14 @@ fn solve(s String) String {
 		}
 
 		if (
-			not full_match(NUM2, t[1])
-			or (t[1].parse_int() or 0) < 1
+			not full_match(NUM2, t[1]) or (t[1].parse_int() or 0) < 1
 			or (t[1].parse_int() or 0) > 20
 		) {
 			out.append(f"{pre} error: bad count")
 			continue
 		}
 
-		count := t[1].parse_int() or 0
+		count := (t[1].parse_int() or 0).to_uint64() or 0
 		var sets = List[List[Int]]()
 		var bad = ""
 		var k = 0
@@ -203,10 +199,11 @@ fn solve(s String) String {
 			c := civil_from_days(day)
 			weekday := ((day + 4) % 7 + 7) % 7
 			if (
-				not sets[3].contains(c[1])
-				or not sets[2].contains(c[2])
+				not sets[3].contains(c[1]) or not sets[2].contains(c[2])
 				or not sets[4].contains(weekday)
-			) { continue }
+			) {
+				continue
+			}
 
 			for h in hours {
 				for mn in minutes {
@@ -289,13 +286,13 @@ export fn gen_c18() Void {
 		[
 			mk(
 				"start-excluded",
-				"2024-05-05T10:30 3 30 10 * * *\n2024-05-05T10:29 1 30 10 * * *\n",
+				"2024-05-05T10:30 3 30 10 * * *\n2024-05-05T10:29 1 30 10 * * *\n"
 			),
 			mk("every-minute-rollover", "2023-12-31T23:58 4 * * * * *\n"),
 			mk("leap-day", "2023-03-01T00:00 5 0 0 29 2 *\n"),
 			mk(
 				"never",
-				"2024-01-01T00:00 3 0 0 31 2 *\n2024-01-01T00:00 3 0 0 31 4,6,9,11 *\n",
+				"2024-01-01T00:00 3 0 0 31 2 *\n2024-01-01T00:00 3 0 0 31 4,6,9,11 *\n"
 			),
 			mk("window-limit", "2024-01-01T00:00 10 0 0 29 2 *\n"),
 			mk(
@@ -322,7 +319,7 @@ export fn gen_c18() Void {
 			),
 			mk(
 				"blank-lines-numbering",
-				"\n  \n2024-01-01T00:00 1 0 12 * * *\n\n2024-01-01T00:00 1 bad\n",
+				"\n  \n2024-01-01T00:00 1 0 12 * * *\n\n2024-01-01T00:00 1 bad\n"
 			),
 			mk(
 				"year-edges",

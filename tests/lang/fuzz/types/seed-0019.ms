@@ -32,9 +32,9 @@ export fn main() Int {
 	say(f"acc4 = {acc4}")
 	say(f"{676709} {i3} {(676709 < i3)} sum {676709 + i3}")
 
-	_bad := say
+	bad := say
 	f5 := (518.816 * 4.5)
 	say(f"f5 = {f5}")
 	return 0
 }
-// expect-exit: 0
+// expect-error: MS3000 35:5 local binding bad is never read; remove it, use it, or name it with a leading '_' to ignore it

@@ -8,9 +8,10 @@ fn pieces() String {
 
 export fn main() Int {
 	text := pieces()
-	var n = 0
-	for i in 0..1000 {
+	var n UInt = 0
+	rounds UInt := 1000
+	for i in 0..rounds {
 		n += text.split(",").length() + i - i
 	}
-	return n % 100
+	return (n % 100).to_int() or 1
 }

@@ -8,34 +8,37 @@ fn main() Void {
 	var counts = Map[String, Int]()
 	var total = 0
 	text := data.lower()
-	var start = -1
-	var i = 0
+	var start UInt? = null
+	var i UInt = 0
 
 	for c in text.chars() {
 		if c == " " or c == "." or c == "\n" {
-			if start >= 0 {
+			begin := start
+
+			if begin != null {
 				total += 1
-				counts.update(text.view(start, i), 0, v => v + 1)
-				start = -1
+				counts.update(text.view(begin, i), 0, v => v + 1)
+				start = null
 			}
-		} else if start < 0 {
+		} else if start == null {
 			start = i
 		}
 
 		i += 1
 	}
 
-	if start >= 0 {
+	begin := start
+
+	if begin != null {
 		total += 1
-		counts.update(text.view(start, i), 0, v => v + 1)
+		counts.update(text.view(begin, i), 0, v => v + 1)
 	}
 
 	print(f"words: {total}")
 	print(f"distinct: {counts.length()}")
 	for e in counts.entries().sorted(
 		(
-			a,
-			b,
+			a, b
 		) => if a.value != b.value { b.value - a.value } else { a.key.compare(b.key) }
 	).slice(0, 10).get() {
 		print(f"{e.key} {e.value}")

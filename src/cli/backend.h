@@ -9,7 +9,6 @@
 
 typedef struct BackendOptions {
   bool optimize; /* run the MIR optimiser; only `ms build --emit mir` leaves it off, to show the MIR before it */
-  bool compact;  /* the MIR optimiser inlines only small callees (Debug: a smaller module compiles faster) */
   bool verify;   /* verify the module after every pass of the pipeline */
   bool verify_final; /* verify it once, when the passes are done (cheaper than `verify`) */
   bool tests;    /* start at the test entry (ms_lower_tests) instead of `main` */

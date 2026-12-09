@@ -33,31 +33,28 @@ import (
 // Paths whose sources are not ours to rewrite, or are negative fixtures on purpose.
 fn skipped(path String) Bool {
 	return (
-		path.starts_with("vendor/")
-		or path.starts_with("website/themes/")
-		or path.starts_with("tests/lang/")
-		or path.starts_with("tests/diagnostics/")
-		or path.starts_with("tests/format/")
-		or path.starts_with("tests/commands/")
+		path.starts_with("vendor/") or path.starts_with("website/themes/")
+		or path.starts_with("tests/lang/") or path.starts_with("tests/diagnostics/")
+		or path.starts_with("tests/format/") or path.starts_with("tests/commands/")
 		or path.starts_with("tests/checks/removed/")
 		or path.starts_with("bench/agent/results/sources/")
-		or path.contains("/third_party/")
-		or path.contains("/tests/")
+		or path.contains("/third_party/") or path.contains("/tests/")
 	)
 }
 
 // Sources that stay out of the lint gate on purpose: benchmark ports mirror other
 // languages, the check probes pin exact allocation counts and loop shapes, the demos
 // exist to show diagnostics, three test inputs are incomplete or wrong on purpose, and
-// one example needs a package download to check at all.
+// one example needs a package download to check at all. `tools/ms1/` waits for its port
+// to
+// `UInt` lengths and indexes (Chinmay approved the exemption, 2026-12-09); remove it then.
 fn unlinted(path String) Bool {
 	return (
-		path.starts_with("bench/")
-		or path.starts_with("tests/checks/")
+		path.starts_with("bench/") or path.starts_with("tests/checks/")
 		or path.starts_with("examples/tooling-demo/")
 		or path.starts_with("examples/postgres-service/")
 		or path.starts_with("website/screenshots/screencast/")
-		or path == "tests/docs/syntax.ms"
+		or path.starts_with("tools/ms1/") or path == "tests/docs/syntax.ms"
 		or path == "tests/lsp/workspace/needs.ms"
 		or path == "tools/count-check-selftest/rejected.ms"
 	)
@@ -68,9 +65,7 @@ fn repository_files() List[String] {
 	var files = List[String]()
 	listing := capture(
 		env("GIT", "git"),
-		[
-			"ls-files", "--cached", "--others", "--exclude-standard", "--deduplicate"
-		],
+		["ls-files", "--cached", "--others", "--exclude-standard", "--deduplicate"]
 	)
 
 	for line in listing.split("\n") {
@@ -94,7 +89,7 @@ fn text_of(path String) String {
 // command line stays short.
 fn batches(head, paths List[String]) List[List[String]] {
 	var found = List[List[String]]()
-	var at = 0
+	var at UInt = 0
 
 	while at < paths.length() {
 		var arguments = head.clone()
@@ -125,7 +120,7 @@ fn run_parallel(ms String, commands List[List[String]]) Int {
 	if jobs > 8 { jobs = 8 }
 	if jobs < 1 { jobs = 1 }
 
-	count := jobs
+	count := jobs.to_uint64() or 1
 
 	// A promise reads its captures until it is dropped, so the chunks outlive the loop
 	// that starts them.
@@ -190,9 +185,7 @@ fn conflict_marker_issues(files List[String]) List[String] {
 	]
 
 	for path in files {
-		if path.contains(
-			"/third_party/"
-		) or path.starts_with("vendor/") { continue }
+		if path.contains("/third_party/") or path.starts_with("vendor/") { continue }
 		if not extensions.any(e => path.ends_with(e)) { continue }
 
 		var number = 0
@@ -227,10 +220,11 @@ fn calendar_error(version String) String {
 	parts := version.split(".")
 	if parts.length() != 3 { return "write YYYY.M.PATCH, for example 2026.11.0" }
 	if not (
-		plain_number(parts[0].clone())
-		and plain_number(parts[1].clone())
+		plain_number(parts[0].clone()) and plain_number(parts[1].clone())
 		and plain_number(parts[2].clone())
-	) { return "each part is digits with no leading zero, so the version is valid semver" }
+	) {
+		return "each part is digits with no leading zero, so the version is valid semver"
+	}
 	if parts[0].length() != 4 { return "the year has four digits" }
 
 	month := parts[1].parse_int() or 0
@@ -242,12 +236,12 @@ fn calendar_error(version String) String {
 // The first `"version": "..."` value in a package.json text.
 fn manifest_version(manifest String) String {
 	marker := "\"version\": \""
-	at := manifest.index_of(marker) or (-1)
-	if at < 0 { return "" }
+	at := manifest.index_of(marker)
+	if at == null { return "" }
 
 	rest := manifest.slice(at + marker.length(), manifest.length())
-	close := rest.index_of("\"") or (-1)
-	if close < 0 { return "" }
+	close := rest.index_of("\"")
+	if close == null { return "" }
 
 	return rest.slice(0, close).clone()
 }
@@ -277,27 +271,28 @@ fn release_pins() List[String] {
 
 // ---- workflow triggers ----
 
-fn indent_of(line String) Int {
+fn indent_of(line String) UInt {
 	return line.length() - line.trim_start().length()
 }
 
 // The child lines of `key:` at `indent`, up to the next sibling; empty when the key is
 // absent.
-fn block(lines List[String], key String, indent Int) List[String]? {
+fn block(lines List[String], key String, indent UInt) List[String]? {
 	head := f"{" ".repeat(indent)}{key}:"
-	var start = -1
-	var at = 0
+	var found UInt? = null
+	var at UInt = 0
 
 	for line in lines {
 		if line.trim_end() == head or line.starts_with(f"{head} ") {
-			start = at
+			found = at
 			break
 		}
 
 		at += 1
 	}
 
-	if start < 0 { return null }
+	start := found
+	if start == null { return null }
 
 	var kept = List[String]()
 
@@ -342,25 +337,21 @@ fn parent_dir(path String) String {
 	return path.slice(0, at).clone()
 }
 
+// The non-empty path segments of `text`, `.` dropped.
+fn segments(text String) List[String] {
+	return text.split("/").filter(p => p != "" and p != ".").map(p => p.clone())
+}
+
 fn resolve_rel(base, rel String) String {
-	var parts = List[String]()
-	if base != "" {
-		for p in base.split("/") {
-			if p != "" and p != "." {
-				parts.append(p.clone())
-			}
-		}
-	}
+	var parts = segments(base)
 
-	for p in rel.split("/") {
-		if p == "" or p == "." { continue }
-
-		if p == ".." {
-			if parts.is_empty() { return "" }
-
-			void parts.pop()
-		} else {
+	for p in segments(rel) {
+		if p != ".." {
 			parts.append(p.clone())
+		} else if parts.is_empty() {
+			return ""
+		} else {
+			void parts.pop()
 		}
 	}
 
@@ -382,7 +373,7 @@ fn strip_inline_code(line String) String {
 	chars := line.chars()
 	var out = ""
 	var open_ticks = 0
-	var i = 0
+	var i UInt = 0
 	n := chars.length()
 
 	while i < n {
@@ -410,6 +401,29 @@ fn strip_inline_code(line String) String {
 	return out
 }
 
+// The link targets of one line of Markdown outside inline code, a title after a space
+// dropped.
+fn line_targets(clean String) List[String] {
+	var targets = List[String]()
+	var at UInt = 0
+
+	while at < clean.length() {
+		rest := clean.slice(at, clean.length())
+		open := rest.index_of("](")
+		if open == null { break }
+
+		after_open := rest.slice(open + 2, rest.length())
+		close := after_open.index_of(")")
+		if close == null { break }
+
+		target := before_marker(after_open.slice(0, close).trim(), " ")
+		if target != "" { targets.append(target) }
+		at += open + 2 + close + 1
+	}
+
+	return targets
+}
+
 fn link_targets(text String) List[String] {
 	var targets = List[String]()
 	var in_fence = false
@@ -419,27 +433,8 @@ fn link_targets(text String) List[String] {
 
 		if trimmed.starts_with("```") or trimmed.starts_with("~~~") {
 			in_fence = not in_fence
-			continue
-		}
-
-		if in_fence { continue }
-
-		clean := strip_inline_code(raw_line.clone())
-		var at = 0
-
-		while at < clean.length() {
-			rest := clean.slice(at, clean.length())
-			open := rest.index_of("](")
-			if open == null { break }
-
-			after_open := rest.slice(open + 2, rest.length())
-			close := after_open.index_of(")")
-			if close == null { break }
-
-			raw_target := after_open.slice(0, close).trim()
-			target := before_marker(raw_target, " ")
-			if target != "" { targets.append(target) }
-			at += open + 2 + close + 1
+		} else if not in_fence {
+			targets.extend(line_targets(strip_inline_code(raw_line.clone())))
 		}
 	}
 
@@ -459,10 +454,8 @@ fn check_doc_links(path String, file_set Set[String], files List[String]) List[S
 
 	for target in link_targets(text_of(path.clone())) {
 		if (
-			target.starts_with("http://")
-			or target.starts_with("https://")
-			or target.starts_with("mailto:")
-			or target.starts_with("#")
+			target.starts_with("http://") or target.starts_with("https://")
+			or target.starts_with("mailto:") or target.starts_with("#")
 		) {
 			continue
 		}
@@ -479,15 +472,13 @@ fn check_doc_links(path String, file_set Set[String], files List[String]) List[S
 	return issues
 }
 
-fn wiki_index_issues(files List[String]) List[String] {
-	var issues = List[String]()
-	var domains = Set[String]()
-	var domain_pages = Map[String, Set[String]]()
+// The pages of each wiki domain (the files directly below `design/wiki/<domain>/`), and
+// the domains themselves; a domain with only an index has an empty set.
+fn wiki_domains(files List[String]) Map[String, Set[String]] {
+	var pages = Map[String, Set[String]]()
 
 	for f in files {
-		if not f.starts_with(
-			"design/wiki/"
-		) or not f.ends_with(".md") { continue }
+		if not f.starts_with("design/wiki/") or not f.ends_with(".md") { continue }
 
 		sub := f.slice(12, f.length())
 		slash := sub.index_of("/")
@@ -497,18 +488,38 @@ fn wiki_index_issues(files List[String]) List[String] {
 		name := sub.slice(slash + 1, sub.length()).clone()
 		if name.contains("/") { continue }
 
-		domains.add(dom.clone())
-
-		if name != "index.md" {
-			var pages = Set[String]()
-			existing := domain_pages.get(dom.clone())
-			if existing != null { pages = existing.clone() }
-			pages.add(name)
-			domain_pages[dom] = pages
-		}
+		var found = (pages.get(dom.clone()) or Set[String]()).clone()
+		if name != "index.md" { found.add(name) }
+		pages[dom] = found
 	}
 
-	for dom in domains {
+	return pages
+}
+
+// The pages a domain index links: bare file names, other than itself.
+fn linked_pages(index_text String) Set[String] {
+	var linked = Set[String]()
+
+	for target in link_targets(index_text) {
+		if (
+			target.starts_with("http://") or target.starts_with("https://")
+			or target.contains("/")
+		) {
+			continue
+		}
+
+		page := before_marker(target.clone(), "#")
+		if page.ends_with(".md") and page != "index.md" { linked.add(page) }
+	}
+
+	return linked
+}
+
+fn wiki_index_issues(files List[String]) List[String] {
+	var issues = List[String]()
+	domains := wiki_domains(files)
+
+	for dom in domains.keys() {
 		index_path := f"design/wiki/{dom}/index.md"
 		index_text := text_of(index_path.clone())
 
@@ -517,37 +528,29 @@ fn wiki_index_issues(files List[String]) List[String] {
 			continue
 		}
 
-		var linked = Set[String]()
-
-		for target in link_targets(index_text) {
-			if (
-				target.starts_with("http://")
-				or target.starts_with("https://")
-				or target.contains("/")
-			) { continue }
-
-			page := before_marker(target.clone(), "#")
-			if page.ends_with(
-				".md"
-			) and page != "index.md" { linked.add(page) }
+		linked := linked_pages(index_text)
+		actual := domains.get(dom.clone()) or Set[String]()
+		for page in actual.filter(page => not linked.contains(page.clone())) {
+			issues.append(f"{index_path}: missing link to `{page}`")
 		}
-
-		var actual = Set[String]()
-		found := domain_pages.get(dom.clone())
-		if found != null { actual = found.clone() }
-		for page in actual {
-			if not linked.contains(page.clone()) {
-				issues.append(f"{index_path}: missing link to `{page}`")
-			}
-		}
-		for page in linked {
-			if not actual.contains(page.clone()) {
-				issues.append(f"{index_path}: links nonexistent `{page}`")
-			}
+		for page in linked.filter(page => not actual.contains(page.clone())) {
+			issues.append(f"{index_path}: links nonexistent `{page}`")
 		}
 	}
 
 	return issues
+}
+
+// The directory or file a glob of `design/wiki/index.yml` starts at.
+fn glob_prefix(glob String) String {
+	if glob.ends_with("/**") {
+		return glob.slice(0, glob.length() - 3).clone()
+	}
+	if glob.ends_with("/*") {
+		return glob.slice(0, glob.length() - 2).clone()
+	}
+
+	return glob.clone()
 }
 
 fn wiki_yml_issues(files List[String]) List[String] {
@@ -555,29 +558,12 @@ fn wiki_yml_issues(files List[String]) List[String] {
 
 	for raw in text_of("design/wiki/index.yml").split("\n") {
 		trimmed := raw.trim()
-		if not trimmed.starts_with(
-			"- \""
-		) or not trimmed.ends_with("\"") { continue }
+		if not trimmed.starts_with("- \"") or not trimmed.ends_with("\"") { continue }
 
 		glob := trimmed.slice(3, trimmed.length() - 1).clone()
-		prefix := if glob.ends_with("/**") {
-			glob.slice(0, glob.length() - 3).clone()
-		} else if glob.ends_with("/*") {
-			glob.slice(0, glob.length() - 2).clone()
-		} else {
-			glob.clone()
-		}
-		var matched = false
+		prefix := glob_prefix(glob.clone())
 		dir_prefix := f"{prefix}/"
-
-		for f in files {
-			if f == prefix or f.starts_with(dir_prefix.clone()) {
-				matched = true
-				break
-			}
-		}
-
-		if not matched {
+		if not files.any(f => f == prefix or f.starts_with(dir_prefix.clone())) {
 			issues.append(f"design/wiki/index.yml: path `{glob}` matches nothing")
 		}
 	}
@@ -593,18 +579,14 @@ fn wiki_issues(files List[String]) List[String] {
 	for f in files { file_set.add(f.clone()) }
 
 	for f in files {
-		if not f.ends_with(
-			".md"
-		) { continue }
+		if not f.ends_with(".md") { continue }
 
 		if f == "AGENTS.md" or f.starts_with(
 			"design/wiki/"
 		) or f.starts_with("skills/") {
 			issues = issues.concat(
 				check_doc_links(
-					f.clone(),
-					file_set.clone(),
-					files.clone(),
+					f.clone(), file_set.clone(), files.clone()
 				)
 			)
 		}
@@ -638,9 +620,7 @@ fn license_path(name, line String) String {
 	for entry in field(line.clone(), "paths").split(",") {
 		base := entry.split("/").last().clone() or ""
 		for stem in ["LICENSE", "LICENCE", "COPYING"] {
-			if base.starts_with(
-				stem
-			) { return f"src/third_party/{name}/{entry}" }
+			if base.starts_with(stem) { return f"src/third_party/{name}/{entry}" }
 		}
 	}
 
@@ -652,9 +632,7 @@ fn notices_under(files List[String]) List[String] {
 
 	for path in files {
 		for root in notice_roots {
-			if not path.starts_with(
-				f"{root}/"
-			) { continue }
+			if not path.starts_with(f"{root}/") { continue }
 
 			base := path.split("/").last().clone() or ""
 			if notice_names.contains(base) {
@@ -670,9 +648,7 @@ fn libraries(lock String) List[String] {
 	var entries = List[String]()
 
 	for line in lock.split("\n") {
-		if line == "" or line.starts_with(
-			"#"
-		) { continue }
+		if line == "" or line.starts_with("#") { continue }
 
 		name := line.split(" ")[0].clone()
 		path := license_path(name.clone(), line.clone())
@@ -768,8 +744,7 @@ fn main() Int {
 	commands = commands.concat(whole.map(dir => lint.concat([f"{dir}ms.toml"])))
 	commands = commands.concat(
 		batches(
-			["check", "--only", "lint", "--syntax"],
-			sources(files, [".ms", ".md"]),
+			["check", "--only", "lint", "--syntax"], sources(files, [".ms", ".md"])
 		)
 	)
 

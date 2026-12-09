@@ -115,9 +115,7 @@ export fn folding_ranges(source String) List[Fold] {
 			line := token.line.to_int() - 1
 			end_line := token.end_line.to_int() - 1
 			if (
-				not in_import
-				and has_imports
-				and kind != TK_IMPORT
+				not in_import and has_imports and kind != TK_IMPORT
 				and kind != TK_NEWLINE
 			) {
 				imports_done = true
@@ -161,8 +159,7 @@ export fn folding_ranges(source String) List[Fold] {
 
 	folds.sort(
 		(
-			a,
-			b,
+			a, b
 		) => if a.start != b.start { a.start - b.start } else { a.end - b.end }
 	)
 	return folds

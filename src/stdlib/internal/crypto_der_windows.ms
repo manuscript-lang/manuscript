@@ -3,9 +3,7 @@
 import ConstPtr, Ptr, pointer_to from "@std/c.ms"
 
 extern fn d2i_PKCS8_PRIV_KEY_INFO(
-	a Ptr[Void]?,
-	pp Ptr[ConstPtr[UInt8]?],
-	length Int32,
+	a Ptr[Void]?, pp Ptr[ConstPtr[UInt8]?], length Int32
 ) Ptr[Void]?
 
 extern fn d2i_PUBKEY(a Ptr[Void]?, pp Ptr[ConstPtr[UInt8]?], length Int32) Ptr[Void]?

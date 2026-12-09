@@ -272,9 +272,7 @@ fn extract_tag_value(tail, tag String) String {
 }
 
 fn parse_runtime_header(
-	text String,
-	var sigs List[NativeSigRow],
-	var ops List[PairRow],
+	text String, var sigs List[NativeSigRow], var ops List[PairRow]
 ) Void {
 	// Collapse multi-line C block comments to single lines for ms-sig/ms-op
 	// scanning.
@@ -298,9 +296,7 @@ fn parse_runtime_header(
 }
 
 fn scan_comment_line(
-	line String,
-	var sigs List[NativeSigRow],
-	var ops List[PairRow],
+	line String, var sigs List[NativeSigRow], var ops List[PairRow]
 ) Void {
 	op_at := line.index_of("ms-op: ")
 
@@ -322,9 +318,7 @@ fn scan_comment_line(
 
 	name := rest.slice(0, lparen).trim().clone()
 	params_str := rest.slice(lparen + 1, rparen).trim().clone()
-	if params_str.contains(
-		"fn("
-	) or params_str.contains("extern") { return }
+	if params_str.contains("fn(") or params_str.contains("extern") { return }
 
 	tail := rest.slice(rparen + 1, rest.length())
 	var kinds = List[String]()
@@ -340,21 +334,15 @@ fn scan_comment_line(
 		tail.clone()
 	}
 	status := ret_part.contains("-> u8")
-	sigs.append(
-		NativeSigRow(
-			name: name,
-			kinds: kinds,
-			status: status,
-			method: extract_tag_value(tail, "@method="),
-			domain: extract_tag_value(tail, "@domain="),
-			inline_op: extract_tag_value(tail, "@inline="),
-			borrows: tail.contains("@borrows"),
-			keeps: tail.contains("@keeps"),
-			leaf: tail.contains("@leaf"),
-			checks: extract_tag_value(tail, "@checks="),
-			twin: extract_tag_value(tail, "@twin="),
-		)
-	)
+	sigs.append(NativeSigRow(
+		name: name, kinds: kinds, status: status,
+		method: extract_tag_value(tail, "@method="),
+		domain: extract_tag_value(tail, "@domain="),
+		inline_op: extract_tag_value(tail, "@inline="),
+		borrows: tail.contains("@borrows"), keeps: tail.contains("@keeps"),
+		leaf: tail.contains("@leaf"), checks: extract_tag_value(tail, "@checks="),
+		twin: extract_tag_value(tail, "@twin=")
+	))
 }
 
 fn strip_c_end(s String) String {
@@ -403,10 +391,7 @@ fn sig_area(name String) String {
 // Writes the file holding one run of natives, named by the area it starts with; returns
 // that name.
 fn finish_sig_part(
-	first String,
-	rows List[String],
-	var files List[GenFile],
-	taken List[String],
+	first String, rows List[String], var files List[GenFile], taken List[String]
 ) String {
 	var name = first.clone()
 	var n = 2
@@ -447,9 +432,7 @@ fn generate_native_sigs() List[GenFile]! {
 	var ops = List[PairRow]()
 
 	for entry in entries {
-		if entry.directory or not entry.path.ends_with(
-			".h"
-		) { continue }
+		if entry.directory or not entry.path.ends_with(".h") { continue }
 
 		text := read_text(f"src/runtime/{entry.path}")?
 		parse_runtime_header(text, sigs, ops)
@@ -505,10 +488,7 @@ fn generate_native_sigs() List[GenFile]! {
 		if part_rows >= SIGS_PER_FILE {
 			area_files.append(
 				finish_sig_part(
-					part_first,
-					part_lines,
-					files,
-					area_files,
+					part_first, part_lines, files, area_files
 				)
 			)
 			part_lines = List[String]()
@@ -617,11 +597,9 @@ fn check_or_write(mode, dir, name, content String) Void! {
 	if mode == "--check" {
 		existing := read_text(path)?
 		if existing != content {
-			return error(
-				Error(
-					f"{path} is out of date; re-run `ms run tools/ms1/scripts/gen-abi.ms -- --out {dir}`"
-				)
-			)
+			return error(Error(
+				f"{path} is out of date; re-run `ms run tools/ms1/scripts/gen-abi.ms -- --out {dir}`"
+			))
 		}
 
 		return ok()

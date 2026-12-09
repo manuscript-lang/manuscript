@@ -7,7 +7,7 @@ fn result() String {
 	return text.view(1, 5)
 }
 
-export fn main() Int {
+export fn main() UInt {
 	return result().length()
 }
 // expect-error: MS3000 7:17 cannot return a view of `text`: a returned `String` is owned and a view only borrows `text`; return the owner itself (`move` it at its last use), build the result directly, or return the view with a `hold` parameter and `&` result so the caller borrows it too

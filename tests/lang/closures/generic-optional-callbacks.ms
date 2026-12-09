@@ -58,12 +58,10 @@ test "generic callbacks preserve nullable inputs and present zero" {
 	values List[Int?] := [null, 0, 4]
 	expect_true(every(values, value => (value == null) or value >= 0))?
 	expect_false(every(values, value => value == null))?
-	expect_true(
-		every_value(
-			{"missing": null, "zero": 0},
-			fn(value Int?) => ((value == null) or value == 0)
-		)
-	)?
+	expect_true(every_value(
+		{"missing": null, "zero": 0},
+		fn(value Int?) => ((value == null) or value == 0)
+	))?
 }
 
 test "generic callbacks see a nested nullable input as one layer" {
@@ -135,7 +133,7 @@ test "bound native nullable arguments stay required after explicit function typi
 	expect_equal(at(0), 97)?
 	expect_equal(at(9, 7), 7)?
 
-	required fn(Int, Int?) Int := at
+	required fn(UInt, Int?) Int := at
 	expect_equal(required(1, null), 98)?
 	expect_equal(required(9, 0), 0)?
 }

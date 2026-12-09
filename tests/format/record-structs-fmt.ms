@@ -116,11 +116,8 @@ test "struct records as keys and defaults" {
 // expect-formatted: \tshape.tags.append("b")
 // expect-formatted: \texpect_false(
 // expect-formatted: \t\tnot (
-// expect-formatted: \t\t\tshape.weight == 3.0
-// expect-formatted: \t\t\tand shape.name == "disc!"
-// expect-formatted: \t\t\tand shape.solid
-// expect-formatted: \t\t\tand shape.corner.x == 4
-// expect-formatted: \t\t\tand shape.tags.length() == 2
+// expect-formatted: \t\t\tshape.weight == 3.0 and shape.name == "disc!" and shape.solid
+// expect-formatted: \t\t\tand shape.corner.x == 4 and shape.tags.length() == 2
 // expect-formatted: \t\t)
 // expect-formatted: \t)?
 // expect-formatted: }

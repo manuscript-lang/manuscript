@@ -62,7 +62,7 @@ export fn main() Int {
 	l10 := [(-13)]
 	say(f"l10 = {l10} len {l10.length()}")
 
-	s11 := s2.clone()
+	s11 := s2
 	say(f"s11 = [{s11}]")
 
 	f12 := (543.245 - ((598.022 * f4) - 442.882))

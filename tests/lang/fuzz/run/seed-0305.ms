@@ -50,7 +50,7 @@ export fn main() Int {
 	l6 := [(-24)]
 	say(f"l6 = {l6} len {l6.length()}")
 	say(
-		f"{((i5 - i5) + (i5 * i5))} {s1.scalar_length()} {(((i5 - i5) + (i5 * i5)) < s1.scalar_length())} sum {((i5 - i5) + (i5 * i5)) + s1.scalar_length()}"
+		f"{((i5 - i5) + (i5 * i5))} {(s1.scalar_length().to_int() or 0)} {(((i5 - i5) + (i5 * i5)) < (s1.scalar_length().to_int() or 0))} sum {((i5 - i5) + (i5 * i5)) + (s1.scalar_length().to_int() or 0)}"
 	)
 
 	f7 := ((f4 / f2) * ((7.5 + 0.0) + (239.558 / f2)))

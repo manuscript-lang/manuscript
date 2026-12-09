@@ -9,8 +9,7 @@ import (
 // the insertion-sort size, and `binary_search` over every shape of list: results must
 // match a straightforward reference.
 type Row {
-	key Int
-	id Int
+	key, id Int
 	name String
 }
 
@@ -81,8 +80,8 @@ test "sorted_by_key orders large lists by a captured key" {
 	}
 }
 
-fn reference(xs List[Int], value Int) Int {
-	var at = 0
+fn reference(xs List[Int], value Int) UInt {
+	var at UInt = 0
 	while at < xs.length() and xs[at] < value {
 		at += 1
 	}
@@ -96,7 +95,7 @@ test "binary_search agrees with a linear scan on every shape" {
 			xs.append(i / 3 * 2)
 		}
 
-		for value in - 2..(size / 3 * 2 + 4) {
+		for value in -2..(size / 3 * 2 + 4) {
 			found := xs.binary_search(value)
 			at := reference(xs, value)
 			expect_equal(found.index, at)?
@@ -126,10 +125,7 @@ test "binary_search works on strings" {
 }
 
 type Wide {
-	a Int
-	b Int
-	c Int
-	d Int
+	a, b, c, d Int
 }
 
 test "reverse and reversed handle one to four word slots and owning slots" {

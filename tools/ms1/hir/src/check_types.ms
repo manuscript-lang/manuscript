@@ -78,9 +78,9 @@ import (
 	Span from "@syntax/span.ms",
 )
 
-export fn targs_key(
-	targs List[UInt32]
-) String => targs.map(t => f"{t.to_int()}").join("_")
+export fn targs_key(targs List[UInt32]) String => targs.map(
+	t => f"{t.to_int()}"
+).join("_")
 
 export fn intern_set_ty(var cx Checker, elem UInt32) UInt32 {
 	mty := cx.intern_map_ty(elem, TY_BOOL)
@@ -103,32 +103,21 @@ export fn builtin_type_args(cx Checker, ty UInt32) List[UInt32] {
 // Whether `node` names a primitive type outright (no type parameter, no arguments) that
 // is not `actual`.
 fn concrete_part_differs(
-	var cx Checker,
-	pt_ast Ast,
-	node,
-	actual UInt32,
-	tparam_set Map[String, Bool],
+	var cx Checker, pt_ast Ast, node, actual UInt32, tparam_set Map[String, Bool]
 ) Bool {
-	if node == AST_NONE or pt_ast.tag(
-		node
-	) != NK_TYPE_REF { return false }
-	if actual == TY_ERROR or pt_ast.lhs(
-		node
-	) == 0 { return false }
+	if node == AST_NONE or pt_ast.tag(node) != NK_TYPE_REF { return false }
+	if actual == TY_ERROR or pt_ast.lhs(node) == 0 { return false }
 
 	ex := pt_ast.rhs(node).to_int()
 	if (
-		ex + 1 >= pt_ast.extra.length()
-		or pt_ast.extra[ex] != 0
+		ex + 1 >= pt_ast.extra.length() or pt_ast.extra[ex] != 0
 		or pt_ast.extra[ex + 1] != 0
 	) {
 		return false
 	}
 
 	tname := pt_ast.strings.get(pt_ast.lhs(node)).clone()
-	if tparam_set.contains(
-		tname
-	) { return false }
+	if tparam_set.contains(tname) { return false }
 
 	resolved := resolve_primitive_type(tname)
 	return resolved != TY_ERROR and resolved != actual
@@ -143,7 +132,9 @@ fn type_node_has_tparam(ast Ast, node UInt32, tparam_set Map[String, Bool]) Bool
 		fex := ast.lhs(node).to_int()
 		pc := ast.extra[fex].to_int()
 		for k in 0..pc {
-			if type_node_has_tparam(ast, ast.extra[fex + 1 + k], tparam_set) { return true }
+			if type_node_has_tparam(ast, ast.extra[fex + 1 + k], tparam_set) {
+				return true
+			}
 		}
 		return type_node_has_tparam(ast, ast.rhs(node), tparam_set)
 	}
@@ -163,14 +154,14 @@ fn type_node_has_tparam(ast Ast, node UInt32, tparam_set Map[String, Bool]) Bool
 	}
 
 	if name_id == 0 { return false }
-	if tparam_set.contains(
-		ast.strings.get(name_id)
-	) { return true }
+	if tparam_set.contains(ast.strings.get(name_id)) { return true }
 
 	if ex + 1 < ast.extra.length() and ast.extra[ex + 1] > 0 {
 		tc := ast.extra[ex + 1].to_int()
 		for k in 0..tc {
-			if type_node_has_tparam(ast, ast.extra[ex + 2 + k], tparam_set) { return true }
+			if type_node_has_tparam(ast, ast.extra[ex + 2 + k], tparam_set) {
+				return true
+			}
 		}
 	}
 
@@ -178,17 +169,12 @@ fn type_node_has_tparam(ast Ast, node UInt32, tparam_set Map[String, Bool]) Bool
 }
 
 export fn generic_arg_shape_mismatch(
-	pt_ast Ast,
-	pt_node,
-	actual_ty UInt32,
-	tparam_set Map[String, Bool],
+	pt_ast Ast, pt_node, actual_ty UInt32, tparam_set Map[String, Bool]
 ) Bool {
 	if pt_node == AST_NONE or actual_ty == TY_ERROR or actual_ty == TY_NEVER {
 		return false
 	}
-	if pt_ast.tag(
-		pt_node
-	) != NK_TYPE_REF { return false }
+	if pt_ast.tag(pt_node) != NK_TYPE_REF { return false }
 
 	name_id := pt_ast.lhs(pt_node)
 	ex := pt_ast.rhs(pt_node).to_int()
@@ -210,13 +196,8 @@ export fn generic_arg_shape_mismatch(
 }
 
 export fn infer_type_bindings(
-	var cx Checker,
-	pt_ast Ast,
-	pt_mod Int,
-	pt_node,
-	actual_ty UInt32,
-	tparam_set Map[String, Bool],
-	var inferred Map[String, UInt32],
+	var cx Checker, pt_ast Ast, pt_mod Int, pt_node, actual_ty UInt32,
+	tparam_set Map[String, Bool], var inferred Map[String, UInt32]
 ) Bool {
 	if pt_node == AST_NONE or actual_ty == TY_ERROR { return false }
 
@@ -257,13 +238,7 @@ export fn infer_type_bindings(
 		var conflict = false
 		for k in 0..parts.length() {
 			if infer_type_bindings(
-				cx,
-				pt_ast,
-				pt_mod,
-				parts[k],
-				actuals[k],
-				tparam_set,
-				inferred,
+				cx, pt_ast, pt_mod, parts[k], actuals[k], tparam_set, inferred
 			) {
 				conflict = true
 			}
@@ -271,9 +246,7 @@ export fn infer_type_bindings(
 		return conflict
 	}
 
-	if pt_ast.tag(
-		pt_node
-	) != NK_TYPE_REF { return false }
+	if pt_ast.tag(pt_node) != NK_TYPE_REF { return false }
 
 	name_id := pt_ast.lhs(pt_node)
 	ex := pt_ast.rhs(pt_node).to_int()
@@ -299,23 +272,13 @@ export fn infer_type_bindings(
 
 		if pt_ast.extra[ex] == 3 and is_result_ty(actual_ty) {
 			var conflict = infer_type_bindings(
-				cx,
-				pt_ast,
-				pt_mod,
-				pt_ast.extra[ex + 1],
-				cx.result_ok(actual_ty),
-				tparam_set,
-				inferred,
+				cx, pt_ast, pt_mod, pt_ast.extra[ex + 1], cx.result_ok(actual_ty),
+				tparam_set, inferred
 			)
 			if ex + 2 < pt_ast.extra.length() and pt_ast.extra[ex + 2] != AST_NONE {
 				if infer_type_bindings(
-					cx,
-					pt_ast,
-					pt_mod,
-					pt_ast.extra[ex + 2],
-					cx.result_err(actual_ty),
-					tparam_set,
-					inferred,
+					cx, pt_ast, pt_mod, pt_ast.extra[ex + 2], cx.result_err(actual_ty),
+					tparam_set, inferred
 				) {
 					conflict = true
 				}
@@ -375,60 +338,34 @@ export fn infer_type_bindings(
 
 	if tname == "List" and ex + 2 < pt_ast.extra.length() and is_list_ty(actual_ty) {
 		return infer_type_bindings(
-			cx,
-			pt_ast,
-			pt_mod,
-			pt_ast.extra[ex + 2],
-			cx.list_elem(actual_ty),
-			tparam_set,
-			inferred,
+			cx, pt_ast, pt_mod, pt_ast.extra[ex + 2], cx.list_elem(actual_ty),
+			tparam_set, inferred
 		)
 	}
 	if tname == "Set" and ex + 2 < pt_ast.extra.length() and is_set_ty(actual_ty) {
 		return infer_type_bindings(
-			cx,
-			pt_ast,
-			pt_mod,
-			pt_ast.extra[ex + 2],
-			set_elem(cx, actual_ty),
-			tparam_set,
-			inferred,
+			cx, pt_ast, pt_mod, pt_ast.extra[ex + 2], set_elem(cx, actual_ty),
+			tparam_set, inferred
 		)
 	}
 	if (
-		tname == "Promise"
-		and ex + 2 < pt_ast.extra.length()
+		tname == "Promise" and ex + 2 < pt_ast.extra.length()
 		and is_promise_ty(actual_ty)
 	) {
 		return infer_type_bindings(
-			cx,
-			pt_ast,
-			pt_mod,
-			pt_ast.extra[ex + 2],
-			cx.promise_inner(actual_ty),
-			tparam_set,
-			inferred,
+			cx, pt_ast, pt_mod, pt_ast.extra[ex + 2], cx.promise_inner(actual_ty),
+			tparam_set, inferred
 		)
 	}
 
 	if tname == "Map" and ex + 3 < pt_ast.extra.length() and is_map_ty(actual_ty) {
 		var conflict = infer_type_bindings(
-			cx,
-			pt_ast,
-			pt_mod,
-			pt_ast.extra[ex + 2],
-			cx.map_key(actual_ty),
-			tparam_set,
-			inferred,
+			cx, pt_ast, pt_mod, pt_ast.extra[ex + 2], cx.map_key(actual_ty), tparam_set,
+			inferred
 		)
 		if infer_type_bindings(
-			cx,
-			pt_ast,
-			pt_mod,
-			pt_ast.extra[ex + 3],
-			cx.map_val(actual_ty),
-			tparam_set,
-			inferred,
+			cx, pt_ast, pt_mod, pt_ast.extra[ex + 3], cx.map_val(actual_ty), tparam_set,
+			inferred
 		) {
 			conflict = true
 		}
@@ -437,23 +374,13 @@ export fn infer_type_bindings(
 
 	if tname == "Result" and ex + 2 < pt_ast.extra.length() and is_result_ty(actual_ty) {
 		var conflict = infer_type_bindings(
-			cx,
-			pt_ast,
-			pt_mod,
-			pt_ast.extra[ex + 2],
-			cx.result_ok(actual_ty),
-			tparam_set,
-			inferred,
+			cx, pt_ast, pt_mod, pt_ast.extra[ex + 2], cx.result_ok(actual_ty),
+			tparam_set, inferred
 		)
 		if pt_ast.extra[ex + 1] >= 2 and ex + 3 < pt_ast.extra.length() {
 			if infer_type_bindings(
-				cx,
-				pt_ast,
-				pt_mod,
-				pt_ast.extra[ex + 3],
-				cx.result_err(actual_ty),
-				tparam_set,
-				inferred,
+				cx, pt_ast, pt_mod, pt_ast.extra[ex + 3], cx.result_err(actual_ty),
+				tparam_set, inferred
 			) {
 				conflict = true
 			}
@@ -462,8 +389,7 @@ export fn infer_type_bindings(
 	}
 
 	if (
-		is_enum_ty(actual_ty)
-		and ex + 1 < pt_ast.extra.length()
+		is_enum_ty(actual_ty) and ex + 1 < pt_ast.extra.length()
 		and pt_ast.extra[ex + 1] > 0
 	) {
 		en := cx.hir.enums[enum_idx(actual_ty)].clone()
@@ -480,13 +406,8 @@ export fn infer_type_bindings(
 				if en.type_args[k] == TY_ERROR { continue }
 
 				if infer_type_bindings(
-					cx,
-					pt_ast,
-					pt_mod,
-					pt_ast.extra[ex + 2 + k],
-					en.type_args[k],
-					tparam_set,
-					inferred,
+					cx, pt_ast, pt_mod, pt_ast.extra[ex + 2 + k], en.type_args[k],
+					tparam_set, inferred
 				) {
 					conflict = true
 				}
@@ -497,8 +418,7 @@ export fn infer_type_bindings(
 	}
 
 	if (
-		is_struct_ty(actual_ty)
-		and ex + 1 < pt_ast.extra.length()
+		is_struct_ty(actual_ty) and ex + 1 < pt_ast.extra.length()
 		and pt_ast.extra[ex + 1] > 0
 	) {
 		st := cx.hir.structs[struct_idx(actual_ty)].clone()
@@ -518,13 +438,8 @@ export fn infer_type_bindings(
 				at := st.type_args[k]
 				if at != TY_ERROR {
 					if infer_type_bindings(
-						cx,
-						pt_ast,
-						pt_mod,
-						pt_ast.extra[ex + 2 + k],
-						at,
-						tparam_set,
-						inferred,
+						cx, pt_ast, pt_mod, pt_ast.extra[ex + 2 + k], at, tparam_set,
+						inferred
 					) {
 						conflict = true
 					}
@@ -586,9 +501,7 @@ fn implements_iface(var cx Checker, actual, expected UInt32) Bool {
 	if is_bounded_type_var(cx, actual) {
 		return (
 			ops.is_empty()
-			or bounded_var_bounds(cx, actual).contains(
-				declared_name(exp_st.name)
-			)
+			or bounded_var_bounds(cx, actual).contains(declared_name(exp_st.name))
 		)
 	}
 	if cx.iface_types.contains(actual) {
@@ -602,9 +515,7 @@ fn implements_iface(var cx Checker, actual, expected UInt32) Bool {
 	if (
 		ename == "Comparable"
 		and (
-			is_int_type(actual)
-			or is_float_type(actual)
-			or actual == TY_STRING
+			is_int_type(actual) or is_float_type(actual) or actual == TY_STRING
 			or actual == TY_BOOL
 		)
 	) {
@@ -616,9 +527,7 @@ fn implements_iface(var cx Checker, actual, expected UInt32) Bool {
 	if (
 		ename == "Stringable"
 		and (
-			is_int_type(actual)
-			or is_float_type(actual)
-			or actual == TY_STRING
+			is_int_type(actual) or is_float_type(actual) or actual == TY_STRING
 			or actual == TY_BOOL
 		)
 	) {
@@ -670,8 +579,7 @@ fn implements_iface(var cx Checker, actual, expected UInt32) Bool {
 
 		want_ret := bind_iface_self(op.ret_type, expected, actual)
 		if (
-			want_ret != TY_ERROR
-			and have.ret_type != TY_ERROR
+			want_ret != TY_ERROR and have.ret_type != TY_ERROR
 			and have.ret_type != want_ret
 		) {
 			return false
@@ -680,8 +588,7 @@ fn implements_iface(var cx Checker, actual, expected UInt32) Bool {
 		for pi in 1..op.param_types.length() {
 			want_p := bind_iface_self(op.param_types[pi], expected, actual)
 			if (
-				want_p != TY_ERROR
-				and have.param_types[pi] != TY_ERROR
+				want_p != TY_ERROR and have.param_types[pi] != TY_ERROR
 				and have.param_types[pi] != want_p
 			) {
 				return false
@@ -721,9 +628,7 @@ fn unsigned_str_gt(a, b String) Bool {
 }
 
 export fn int_lit_exceeds_i64(raw String) Bool {
-	if raw.is_empty() or raw.starts_with(
-		"-"
-	) { return false }
+	if raw.is_empty() or raw.starts_with("-") { return false }
 
 	if raw.starts_with("0x") or raw.starts_with("0X") {
 		d := strip_leading_zeros(raw.slice(2, raw.length()))
@@ -745,9 +650,7 @@ export fn int_lit_exceeds_i64(raw String) Bool {
 }
 
 fn int_lit_exceeds_u64(raw String) Bool {
-	if raw.is_empty() or raw.starts_with(
-		"-"
-	) { return false }
+	if raw.is_empty() or raw.starts_with("-") { return false }
 	if raw.starts_with("0x") or raw.starts_with("0X") {
 		return strip_leading_zeros(raw.slice(2, raw.length())).length() > 16
 	}
@@ -774,13 +677,9 @@ fn cancel_i64_range_diag(var cx Checker, lit_span Span) Void {
 	while i >= 0 {
 		d := cx.hir.diags[i]
 		if (
-			d.code == "MS3070"
-			and d.span.start == lit_span.start
-			and d.span.end == lit_span.end
-			and d.span.file == lit_span.file
-			and d.message.starts_with(
-				"Int literal is outside signed 64-bit range"
-			)
+			d.code == "MS3070" and d.span.start == lit_span.start
+			and d.span.end == lit_span.end and d.span.file == lit_span.file
+			and d.message.starts_with("Int literal is outside signed 64-bit range")
 		) {
 			void cx.hir.diags.remove(i)
 		}
@@ -798,17 +697,11 @@ export fn check_int_lit_range(var cx Checker, v Int, expected UInt32, span Span)
 			not clean.is_empty()
 			and not clean.starts_with("-")
 			and (
-				clean.starts_with("0x")
-				or clean.starts_with("0X")
-				or clean.starts_with("0b")
-				or clean.starts_with("0B")
-				or clean.starts_with("0o")
-				or clean.starts_with("0O")
+				clean.starts_with("0x") or clean.starts_with("0X")
+				or clean.starts_with("0b") or clean.starts_with("0B")
+				or clean.starts_with("0o") or clean.starts_with("0O")
 				or clean.length() > 19
-				or (
-					clean.length() == 19
-					and clean >= "9223372036854775808"
-				)
+				or (clean.length() == 19 and clean >= "9223372036854775808")
 			)
 		)
 
@@ -886,12 +779,8 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 	if ety == expected or ety == TY_ERROR or ety == TY_NEVER { return node }
 
 	if (
-		is_enum_ty(ety)
-		and is_enum_ty(expected)
-		and cx.hir.tag(node) == HK_ENUM_INIT
-		and cx.hir.enums[enum_idx(expected)].generic_base == enum_idx(
-			ety
-		).to_uint32()
+		is_enum_ty(ety) and is_enum_ty(expected) and cx.hir.tag(node) == HK_ENUM_INIT
+		and cx.hir.enums[enum_idx(expected)].generic_base == enum_idx(ety).to_uint32()
 	) {
 		// A case that fixed none of its enum's arguments takes the expected instance.
 		cx.hir.tys[node.to_int()] = expected
@@ -900,8 +789,7 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 	}
 
 	if (
-		ety == TY_FLOAT64
-		and expected == TY_FLOAT32
+		ety == TY_FLOAT64 and expected == TY_FLOAT32
 		and cx.hir.tag(node) == HK_FLOAT_LIT
 	) {
 		check_float32_lit_range(cx, cx.hir.strings.get(cx.hir.lhs(node)), span.clone())
@@ -941,11 +829,7 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 		cx.pending_iface_boxes.append(isid.to_uint32() or 0)
 
 		boxed := cx.hir.add_node(
-			HK_IFACE_BOX,
-			expected,
-			node,
-			isid.to_uint32() or 0,
-			span,
+			HK_IFACE_BOX, expected, node, isid.to_uint32() or 0, span
 		)
 		cx.hir.iface_box_methods[boxed] = methods
 		return boxed
@@ -953,8 +837,7 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 
 	if (
 		(is_list_ty(expected) or expected == TY_BYTES)
-		and cx.hir.tag(node) == HK_LIST_NEW
-		and ety == TY_ANY
+		and cx.hir.tag(node) == HK_LIST_NEW and ety == TY_ANY
 	) {
 		return cx.hir.add_node(HK_LIST_NEW, expected, 0, 0, span)
 	}
@@ -1049,8 +932,7 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 	}
 
 	if (
-		cx.hir.tag(node) == HK_INT_LIT
-		and is_float_type(expected)
+		cx.hir.tag(node) == HK_INT_LIT and is_float_type(expected)
 		and not cx.type_subst.is_empty()
 	) {
 		v := cx.hir.ints[cx.hir.lhs(node).to_int()]
@@ -1110,15 +992,10 @@ fn coerce_fn_modes(var cx Checker, node, ety, expected UInt32, move span Span) U
 
 	env_sid := cx.hir.structs.length().to_uint32() or 0
 	env_ty := TY_STRUCT_BASE + env_sid
-	cx.hir.structs.append(
-		HirStruct(
-			id: env_sid,
-			name: f"__fc_env_{env_sid}",
-			field_names: ["__fn"],
-			field_types: [ety],
-			field_defaults: [HIR_NONE],
-		)
-	)
+	cx.hir.structs.append(HirStruct(
+		id: env_sid, name: f"__fc_env_{env_sid}", field_names: ["__fn"],
+		field_types: [ety], field_defaults: [HIR_NONE]
+	))
 	cx.struct_decl_nodes.append(AST_NONE)
 	cx.struct_mod_ids.append(-1)
 	cx.struct_method_decls.append([])
@@ -1148,11 +1025,7 @@ fn coerce_fn_modes(var cx Checker, node, ety, expected UInt32, move span Span) U
 		hk_arg := if av { HK_LOCAL_ADDR } else { HK_LOCAL_GET }
 		call_args.append(
 			cx.hir.add_node(
-				hk_arg,
-				ep[k],
-				(k + 1).to_uint32() or 0,
-				0,
-				span.clone(),
+				hk_arg, ep[k], (k + 1).to_uint32() or 0, 0, span.clone()
 			)
 		)
 	}
@@ -1173,25 +1046,12 @@ fn coerce_fn_modes(var cx Checker, node, ety, expected UInt32, move span Span) U
 	cx.body_mod_ids.append(0)
 	cx.fn_decl_nodes.append(AST_NONE)
 	cx.fn_substs.append(Map[String, UInt32]())
-	cx.hir.funcs.append(
-		HirFunc(
-			id: wfid,
-			name: f"__fc_{wfid}",
-			exported: false,
-			is_extern: false,
-			purity: 0,
-			param_names: wpnames.clone(),
-			param_types: wptypes.clone(),
-			ret_type: ret_ty,
-			local_names: wpnames,
-			local_types: wptypes,
-			local_mut: wpvars.clone(),
-			body: blk_h,
-			span: span.clone(),
-			param_is_var: wpvars,
-			param_modes: wpmodes,
-			param_defaults: wpdefs,
-		)
-	)
+	cx.hir.funcs.append(HirFunc(
+		id: wfid, name: f"__fc_{wfid}", exported: false, is_extern: false, purity: 0,
+		param_names: wpnames.clone(), param_types: wptypes.clone(), ret_type: ret_ty,
+		local_names: wpnames, local_types: wptypes, local_mut: wpvars.clone(),
+		body: blk_h, span: span.clone(), param_is_var: wpvars, param_modes: wpmodes,
+		param_defaults: wpdefs
+	))
 	return cx.hir.add_node(HK_CLOSURE, expected, wfid, env_init, span)
 }

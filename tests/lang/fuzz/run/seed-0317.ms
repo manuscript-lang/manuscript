@@ -69,7 +69,7 @@ export fn main() Int {
 	l9 := [(-6), 18, 13]
 	say(f"l9 = {l9} len {l9.length()}")
 
-	i10 := (-l9.length())
+	i10 := (-(l9.length().to_int() or 0))
 	say(f"i10 = {i10}")
 	say(f"{l4[0]} {5} {(l4[0] < 5)} sum {l4[0] + 5}")
 	return 0

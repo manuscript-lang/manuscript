@@ -12,6 +12,8 @@ import (
 	secure_int from "@std/random.ms",
 	expect_fault, fail from "@std/test/test.ms",
 	milliseconds, monotonic from "@std/time.ms",
+
+	signed from "@std/internal/count.ms",
 )
 
 /*
@@ -32,7 +34,7 @@ export type Source {
 	// Every draw so far, in order, each within its bound.
 	choices List[Int]
 	// How many entries of `choices` the current generation has read.
-	pos Int
+	pos UInt
 	// Pseudo-random state; fresh draws past the recorded prefix come from it.
 	state Int
 	// True while generating new input, false while replaying a recorded prefix (missing
@@ -216,9 +218,9 @@ export fn element_of[T Clonable](values List[T]) Gen[T] {
 }
 
 fn element_draw[T Clonable](values List[T], move s Source) Drawn[T] {
-	drawn := draw(s, values.length() - 1)
+	drawn := draw(s, signed(values.length()) - 1)
 	value := drawn.value
-	return Drawn(values[value].clone(), drawn.source)
+	return Drawn(values[value.to_uint64() or 0].clone(), drawn.source)
 }
 
 // Generates by picking one of `gens`, shrinking toward the first. `gens` must not be
@@ -229,9 +231,9 @@ export fn one_of[T](gens List[Gen[T]]) Gen[T] {
 }
 
 fn one_draw[T](gens List[Gen[T]], move s Source) Drawn[T] {
-	drawn := draw(s, gens.length() - 1)
+	drawn := draw(s, signed(gens.length()) - 1)
 	value := drawn.value
-	return gens[value].make(drawn.source)
+	return gens[value.to_uint64() or 0].make(drawn.source)
 }
 
 fn map_draw[A, B](gen Gen[A], transform fn(A) B, move s Source) Drawn[B] {
@@ -294,14 +296,12 @@ fn optional_draw[T](gen Gen[T], move s Source) Drawn[T?] {
 // Generates lists of `min_length` through `max_length` elements, shrinking toward fewer
 // and simpler elements.
 export fn lists[T](
-	move gen Gen[T],
-	min_length Int = 0,
-	max_length Int = 20,
+	move gen Gen[T], min_length UInt = 0, max_length UInt = 20
 ) Gen[List[T]] {
 	return Gen[List[T]](s => list_draw(gen, min_length, max_length, s))
 }
 
-fn list_draw[T](gen Gen[T], min_length, max_length Int, move s Source) Drawn[List[T]] {
+fn list_draw[T](gen Gen[T], min_length, max_length UInt, move s Source) Drawn[List[T]] {
 	var items = List[T]()
 	var cursor = s
 
@@ -333,8 +333,7 @@ fn list_draw[T](gen Gen[T], min_length, max_length Int, move s Source) Drawn[Lis
 // Generates strings of up to `max_length` characters drawn from `alphabet`, shrinking
 // toward shorter text of its first characters. `alphabet` must not be empty.
 export fn strings(
-	alphabet String = "abcdefghijklmnopqrstuvwxyz0123456789 ",
-	max_length Int = 20,
+	alphabet String = "abcdefghijklmnopqrstuvwxyz0123456789 ", max_length UInt = 20
 ) Gen[String] {
 	var letters = List[String]()
 	letters.extend(alphabet.chars())
@@ -469,10 +468,18 @@ fn shrink[T](
 	while progress and spent < budget {
 		progress = false
 
-		for size in [8, 4, 2, 1] {
-			var start = best.length() - size
+		sizes List[UInt] := [8, 4, 2, 1]
 
-			while start >= 0 and spent < budget {
+		for size in sizes {
+			if best.length() < size { continue }
+
+			// Counts down from the last start without going below zero.
+			var from = best.length() - size + 1
+
+			while from > 0 and spent < budget {
+				from -= 1
+
+				start := from
 				candidate := best.take(start).concat(best.drop(start + size))
 				spent += 1
 
@@ -482,12 +489,10 @@ fn shrink[T](
 					best = used
 					progress = true
 				}
-
-				start -= 1
 			}
 		}
 
-		var index = 0
+		var index UInt = 0
 
 		while index < best.length() and spent < budget {
 			current := best[index]
@@ -591,13 +596,7 @@ export fn check[T](
 		message := outcome.failure
 		if message != null {
 			return report(
-				name,
-				gen,
-				property,
-				outcome.source,
-				message,
-				case_seed,
-				executed,
+				name, gen, property, outcome.source, message, case_seed, executed
 			)
 		}
 	}

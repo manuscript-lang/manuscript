@@ -80,10 +80,11 @@ fn i32(n Int) Int32 => n.to_int32() or 0
 // struct.
 fn is_word_struct(module MirModule, ty UInt32) Bool {
 	if (
-		ty < MIR_TY_STRUCT_BASE
-		or is_c_struct(module, ty)
+		ty < MIR_TY_STRUCT_BASE or is_c_struct(module, ty)
 		or is_nullable_word_struct(module, ty)
-	) { return false }
+	) {
+		return false
+	}
 
 	at := (ty - MIR_TY_STRUCT_BASE).to_int()
 	return at < module.structs.length() and module.structs[at].is_word
@@ -91,7 +92,9 @@ fn is_word_struct(module MirModule, ty UInt32) Bool {
 
 // The Cranelift type of a scalar C operand or leaf.
 fn scalar_ty(module MirModule, ty UInt32) UInt32 {
-	if is_word_struct(module, ty) or is_nullable_word_struct(module, ty) { return CL_I64 }
+	if is_word_struct(module, ty) or is_nullable_word_struct(module, ty) {
+		return CL_I64
+	}
 	return cl_scalar_ty(ty)
 }
 
@@ -131,14 +134,10 @@ fn leaves_of(module MirModule, ty UInt32, base Int, var out List[Leaf]) Void {
 		if is_c_struct(module, fty) {
 			leaves_of(module, fty, at, out)
 		} else {
-			out.append(
-				Leaf(
-					at,
-					scalar_ty(module, fty),
-					fty == MIR_TY_BOOL,
-					is_nullable_word_struct(module, fty),
-				)
-			)
+			out.append(Leaf(
+				at, scalar_ty(module, fty), fty == MIR_TY_BOOL,
+				is_nullable_word_struct(module, fty)
+			))
 		}
 	}
 }
@@ -200,11 +199,7 @@ export fn cl_c_data_ptr(b UInt64, val UInt32) UInt32 {
 }
 
 export fn cl_c_load_struct_or_opt(
-	b UInt64,
-	module MirModule,
-	ty,
-	addr,
-	out UInt32,
+	b UInt64, module MirModule, ty, addr, out UInt32
 ) Void {
 	if is_c_struct(module, ty) {
 		from_c(b, module, ty, addr, out)
@@ -216,11 +211,7 @@ export fn cl_c_load_struct_or_opt(
 }
 
 export fn cl_c_store_struct_or_opt(
-	b UInt64,
-	module MirModule,
-	ty,
-	val,
-	addr UInt32,
+	b UInt64, module MirModule, ty, val, addr UInt32
 ) Void {
 	if is_c_struct(module, ty) {
 		to_c(b, module, ty, val, addr)
@@ -253,7 +244,9 @@ export fn declare_c_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 		arg := csig.params[p]
 
 		if arg.pass == C_PASS_PARTS {
-			for kind in arg.parts { ms_cl_sig_param(c, sig, part_ty(kind), CL_EXT_NONE) }
+			for kind in arg.parts {
+				ms_cl_sig_param(c, sig, part_ty(kind), CL_EXT_NONE)
+			}
 		} else if arg.pass == C_PASS_ADDRESS {
 			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 		} else {
@@ -273,11 +266,7 @@ export fn declare_c_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 
 // The arguments a struct classified as `arg` passes, its C copy written first.
 fn struct_args(
-	b UInt64,
-	module MirModule,
-	ty UInt32,
-	arg CArg,
-	value UInt32,
+	b UInt64, module MirModule, ty UInt32, arg CArg, value UInt32
 ) List[UInt32] {
 	copy := area(b, c_area_bytes(arg))
 	to_c(b, module, ty, value, copy)
@@ -287,11 +276,7 @@ fn struct_args(
 
 	return (0..arg.parts.length()).map(
 		k => ms_cl_load_mem(
-			b,
-			part_ty(arg.parts[k]),
-			CL_NOTRAP,
-			copy,
-			i32(arg.part_offsets[k]),
+			b, part_ty(arg.parts[k]), CL_NOTRAP, copy, i32(arg.part_offsets[k])
 		)
 	)
 }
@@ -301,15 +286,8 @@ fn struct_args(
 // a `CFn` has `indirect_addr` (a nonzero value) and the `indirect_sig` it states.
 // Returns the scalar result, or 0.
 export fn emit_c_call(
-	b UInt64,
-	module MirModule,
-	callee MirFunc,
-	callee_id UInt32,
-	args List[UInt32],
-	ty,
-	out,
-	indirect_sig,
-	indirect_addr UInt32,
+	b UInt64, module MirModule, callee MirFunc, callee_id UInt32, args List[UInt32], ty,
+	out, indirect_sig, indirect_addr UInt32
 ) UInt32 {
 	sig := c_classify(module, callee, module.c_abi)
 	var cargs List[UInt32] = []
@@ -354,11 +332,7 @@ export fn emit_c_call(
 	if sig.ret.pass == C_PASS_PARTS {
 		for k in 0..rets.length() {
 			ms_cl_store(
-				b,
-				CL_NOTRAP,
-				rets[k],
-				result_area,
-				i32(sig.ret.part_offsets[k]),
+				b, CL_NOTRAP, rets[k], result_area, i32(sig.ret.part_offsets[k])
 			)
 		}
 	}
@@ -395,14 +369,8 @@ export fn emit_c_call(
 // stack, each widened to 8 bytes. Win64's callee reads a variadic double from its
 // integer slot. Returns the scalar result, or 0 (a pointer result is stored to `out`).
 export fn emit_variadic_call(
-	b,
-	c UInt64,
-	module MirModule,
-	callee MirFunc,
-	callee_id UInt32,
-	args List[UInt32],
-	ty,
-	out UInt32,
+	b, c UInt64, module MirModule, callee MirFunc, callee_id UInt32, args List[UInt32],
+	ty, out UInt32
 ) UInt32 {
 	sig := ms_cl_sig_new(c)
 	ms_cl_sig_variadic(c, sig)
@@ -456,14 +424,9 @@ export fn emit_variadic_call(
 		} else if cty == CL_I32 and extra and apple {
 			signed := pty == MIR_TY_INT32
 			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
-			cargs.append(
-				ms_cl_cast(
-					b,
-					if signed { CL_SEXTEND } else { CL_UEXTEND },
-					CL_I64,
-					args[p],
-				)
-			)
+			cargs.append(ms_cl_cast(
+				b, if signed { CL_SEXTEND } else { CL_UEXTEND }, CL_I64, args[p]
+			))
 			ints += 1
 		} else {
 			ms_cl_sig_param(c, sig, cty, cl_ext(pty))
@@ -475,20 +438,13 @@ export fn emit_variadic_call(
 	returns_word := is_word_struct(module, ty)
 	if ty != MIR_TY_VOID {
 		ms_cl_sig_ret(
-			c,
-			sig,
-			if returns_word { CL_I64 } else { cl_scalar_ty(ty) },
-			CL_EXT_NONE,
+			c, sig, if returns_word { CL_I64 } else { cl_scalar_ty(ty) }, CL_EXT_NONE
 		)
 	}
 
 	nrets := if ty == MIR_TY_VOID { 0 } else { 1 }
 	rets := ms_cl_call_indirect(
-		b,
-		sig,
-		ms_cl_func_addr(b, callee_id),
-		cargs,
-		u32(nrets),
+		b, sig, ms_cl_func_addr(b, callee_id), cargs, u32(nrets)
 	)
 	if nrets == 0 { return 0 }
 

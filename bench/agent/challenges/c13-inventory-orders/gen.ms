@@ -16,12 +16,10 @@ NUM := "[0-9]{1,7}"
 fn money(c Int) String => f"{c / 100}.{f"{c % 100}".pad_start(2, "0")}"
 
 fn qty_ok(s String) Bool => (
-	full_match(NUM, s)
-	and (s.parse_int() or 0) >= 1
-	and (s.parse_int() or 0) <= 100000
+	full_match(NUM, s) and (s.parse_int() or 0) >= 1 and (s.parse_int() or 0) <= 100000
 )
 
-fn arity(c String) Int {
+fn arity(c String) UInt {
 	if c == "stock" or c == "price" { return 3 }
 	if c == "cancel" or c == "ship" { return 2 }
 	if c == "report" { return 1 }
@@ -203,8 +201,7 @@ fn solve(s String) String {
 				if order_status.get_or(oid, "") == "placed" {
 					for item in order_items.get_or(oid, []) {
 						reserved[item.sku.clone()] = (
-							reserved.get_or(item.sku, 0)
-							+ item.qty
+							reserved.get_or(item.sku, 0) + item.qty
 						)
 					}
 				}
@@ -253,7 +250,7 @@ export fn gen_c13() Void {
 		if r < 0.45 {
 			n += 1
 
-			count := rnd.randint(1, 3)
+			count := rnd.randint(1, 3).to_uint64() or 1
 			var parts = List[String]()
 			for k in rnd.sample(skus, count) {
 				parts.append(
@@ -316,7 +313,7 @@ export fn gen_c13() Void {
 			),
 			mk(
 				"cancelled-id-reuse",
-				"stock A 5\norder o1 A:1\ncancel o1\norder o1 A:1\n",
+				"stock A 5\norder o1 A:1\ncancel o1\norder o1 A:1\n"
 			),
 			mk(
 				"cancel-ship-states",
@@ -327,8 +324,7 @@ export fn gen_c13() Void {
 				"stock B 20\nstock A 20\nprice A 100\nprice B 250\norder p1 A:2 B:3\norder p2 A:10\norder p3 B:1\nship p3\nship p2\nreport\n",
 			),
 			mk(
-				"unknown-and-usage",
-				"STOCK A 1\nlist\n\n  \nreport now\nreport\n",
+				"unknown-and-usage", "STOCK A 1\nlist\n\n  \nreport now\nreport\n"
 			),
 			mk(
 				"price-change-after-order",

@@ -15,7 +15,6 @@ test "index_of_byte finds a byte at or after start" {
 
 test "index_of_byte handles out-of-range arguments" {
 	data := Bytes([1, 2])
-	expect_equal(data.index_of_byte(1, -3), 0)?
 	expect_equal(data.index_of_byte(1, 5), null)?
 	expect_equal(data.index_of_byte(2, 2), null)?
 	expect_equal(Bytes([]).index_of_byte(0, 0), null)?
@@ -49,7 +48,7 @@ test "view of a temporary is owned" {
 test "view agrees with slice and equality compares the bytes" {
 	data := "aé🙂z héllo wörld and a longer tail".to_bytes()
 	n := data.length()
-	var a = -n
+	var a UInt = 0
 
 	while a <= n {
 		var b = a
@@ -86,7 +85,7 @@ test "view_bytes borrows the text without copying" {
 	expect_equal(kept, long.to_bytes())?
 	expect_equal(
 		long.view_bytes().index_of("é".to_bytes()),
-		long.to_bytes().index_of("é".to_bytes()),
+		long.to_bytes().index_of("é".to_bytes())
 	)?
 }
 
@@ -98,7 +97,7 @@ test "view_bytes of a temporary is owned" {
 test "view_bytes of short text survives later statements and blocks" {
 	short := "héy"
 	bytes := short.view_bytes()
-	var total = 0
+	var total UInt = 0
 
 	for i in 0..4 {
 		other := f"x{i}y".view_bytes()

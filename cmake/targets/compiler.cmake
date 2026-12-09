@@ -1,31 +1,16 @@
 ms_library(ms_mir compiler/mir
   SOURCES
-    mir_verify.c mir_verify_own.c mir_verify_types.c mir_depth.c mir_c_abi.c
-    mir_elab.c mir_elab_state.c mir_elab_emit.c mir_persist.c mir_print.c mir_lower_ops.c
-    mir_expand.c mir_data.c mir_glue.c mir_glue_emit.c mir_analysis.c
-    mir_builder.c mir_layout.c mir_module.c mir_codec.c mir_pass.c mir_shape_table.c mir_slot_scope.c
+    mir_verify.c mir_verify_types.c mir_depth.c
+    mir_elab.c mir_elab_emit.c mir_persist.c mir_print.c mir_lower_ops.c
+    mir_expand.c mir_array_ret.c mir_data.c mir_data_const.c mir_glue.c mir_analysis.c
+    mir_builder.c mir_layout.c mir_module.c
     mir_symbols.c mir_cgu.c
-  LINK ms_base)
-
-# The runtime natives' parameter lists, generated from the ms-sig comments of src/runtime. The table is read by
-# lowering and by the ownership pass (which natives borrow their result).
-set(native_sigs ${MS_GEN}/native_sigs.c)
-file(GLOB_RECURSE runtime_headers CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/runtime/*.h)
-add_custom_command(
-  OUTPUT ${native_sigs}
-  COMMAND ${CMAKE_COMMAND} -DSRC_DIR=${CMAKE_SOURCE_DIR}/src/runtime -DOUTPUT=${native_sigs}
-          -P ${CMAKE_SOURCE_DIR}/cmake/EmbedNativeSigs.cmake
-  DEPENDS ${runtime_headers} ${CMAKE_SOURCE_DIR}/cmake/EmbedNativeSigs.cmake
-  COMMENT "Generating native signatures")
-ms_library(ms_native_sigs compiler/natives
-  SOURCES
-    native_sig.c ${native_sigs}
   LINK ms_base)
 
 ms_library(ms_syntax compiler/syntax
   SOURCES
-    diag.c format.c format_layout.c format_passes.c lex.c lex_scan.c parse.c parse_decl.c parse_expr.c
-    parse_primary.c parse_stmt.c parse_type.c partial.c token.c walk.c
+    format.c format_layout.c format_passes.c lex.c lex_scan.c parse.c parse_decl.c parse_expr.c parse_stmt.c
+    parse_type.c partial.c syntax.c
   LINK ms_base)
 
 # The bundled standard library is generated from src/stdlib/ at build time.
@@ -47,7 +32,7 @@ add_custom_command(
   COMMENT "Indexing bundled function bodies")
 ms_library(ms_project compiler/project
   SOURCES
-    load.c lock.c manifest.c project.c solve.c toml.c ${std_embedded} ${std_bodies}
+    load.c manifest.c project.c solve.c ${std_embedded} ${std_bodies}
   LINK ms_syntax ms_base)
 
 ms_library(ms_llvm compiler/llvm
@@ -62,13 +47,12 @@ ms_library(ms_llvm_shim compiler/llvm
 
 ms_library(ms_emit compiler/emit
   SOURCES
-    emit.c emit_func.c emit_ops.c emit_mem.c emit_values.c emit_containers.c
-    emit_call.c emit_c_call.c emit_passes.c emit_wide.c emit_copies.c emit_debug.c
+    emit.c emit_func.c emit_ops.c emit_values.c emit_call.c emit_passes.c emit_wide.c emit_debug.c
   LINK ms_mir ms_llvm ms_base)
 
 ms_library(ms_emit_cl compiler/emit_cl
   SOURCES
-    cranelift_inproc.c cl_module.c cl_func.c cl_ops.c cl_mem.c cl_values.c cl_call.c
+    cranelift_inproc.c cl_module.c cl_func.c cl_ops.c cl_call.c
   LINK ms_mir ms_base)
 
 ms_library(ms_cranelift_shim compiler/emit_cl
@@ -83,24 +67,23 @@ ms_library(ms_link compiler/link
 
 ms_library(ms_check compiler/check
   SOURCES
-    import_fix.c scope_walk.c names.c effects.c
-    check.c declare.c
-    imports.c resolve.c signatures.c methods.c implements.c properties.c types.c
+    scope_walk.c effects.c check.c declare.c
+    imports.c resolve.c methods.c implements.c types.c
     bodies.c exprs.c exprs_ops.c calls.c call_target.c call_report.c match.c
     diagnose.c externs.c mod_cache.c mod_codec.c
   LINK ms_base ms_syntax ms_project)
 
 ms_library(ms_own compiler/own
   SOURCES
-    borrows.c closers.c escapes.c live.c look_stores.c moves.c overlaps.c own.c own_cache.c result_borrows.c uses.c
-  LINK ms_base ms_syntax ms_project ms_check ms_native_sigs)
+    borrows.c live.c look_stores.c moves.c own.c own_cache.c result_borrows.c uses.c
+  LINK ms_base ms_syntax ms_project ms_check)
 
 ms_library(ms_opt compiler/opt
   SOURCES
-    opt_copyelim.c opt_fuse.c opt_inline.c
-    opt_inline_closure.c opt_inline_iface.c opt_lastuse.c opt_pipeline.c opt_probe.c
+    opt_copyelim.c opt_deadfn.c opt_fuse.c
+    opt_lastuse.c opt_pipeline.c opt_probe.c
     opt_range.c opt_range_eval.c opt_range_prove.c opt_simplify.c
-    opt_simplify_fold.c opt_sortgen.c opt_strfast.c opt_strfuse.c opt_unwind.c
+    opt_simplify_fold.c opt_sortgen.c opt_sortthunk.c opt_strfast.c opt_strfuse.c opt_unwind.c
   LINK ms_mir ms_base m)
 
 ms_executable(opt_unit compiler/opt SOURCES opt_fuse_unit.c LINK ms_opt ms_mir ms_base)
@@ -111,8 +94,8 @@ add_test(NAME mir_c_abi COMMAND mir_c_abi_unit)
 
 ms_library(ms_lower compiler/lower
   SOURCES
-    lower_types.c lower_scope.c lower_func.c lower_expr.c lower_stmt.c lower_field.c lower_call.c lower_native.c lower_c.c
-    lower_scalar_ops.c lower_extern.c lower_conv.c lower_for.c lower_close.c lower_parts.c
-    lower_temp.c lower_text.c lower_match.c lower_list.c lower_closure.c
-    lower_funcval.c lower_default.c lower_result.c lower_tests.c lower_file.c
-  LINK ms_base ms_syntax ms_check ms_own ms_mir ms_native_sigs)
+    lower_types.c lower_scope.c lower_func.c lower_expr.c lower_stmt.c lower_field.c lower_call.c lower_native.c lower_c.c lower_array.c
+    lower_intrinsics.c lower_extern.c lower_for.c lower_close.c
+    lower_list.c lower_const.c lower_closure.c
+    lower_file.c
+  LINK ms_base ms_syntax ms_check ms_own ms_mir)

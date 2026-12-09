@@ -7,6 +7,7 @@ import (
 	Timestamp from "@std/time.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	to_csize from "@std/internal/c_int.ms",
 )
 
 extern type CFile
@@ -26,10 +27,6 @@ extern fn fread(ptr Ptr[Void], size, nmemb CSize, stream Ptr[CFile]) CSize
 extern fn ferror(stream Ptr[CFile]) CInt
 
 extern fn fclose(stream Ptr[CFile]) CInt
-
-fn to_csize(n Int) CSize {
-	return (if n > 0 { n } else { 0 }).to_uint64() or 0
-}
 
 // Current UTC wall clock time via POSIX clock_gettime.
 export fn sys_wall_clock_now() Timestamp {
@@ -59,7 +56,7 @@ export fn sys_localtime_link() Bytes? {
 	}
 
 	u8 Ptr[UInt8] := raw
-	out := msrt_bytes_from_ptr(u8.as_const(), n)
+	out := msrt_bytes_from_ptr(u8.as_const(), n.to_uint64() or 0)
 	free(raw)
 	return out
 }
@@ -73,7 +70,7 @@ export fn sys_windows_zone() String {
 export fn sys_localtime_file() Bytes {
 	fp := fopen(
 		bytes_ptr("/etc/localtime\u{0000}".view_bytes()),
-		bytes_ptr("rb\u{0000}".view_bytes()),
+		bytes_ptr("rb\u{0000}".view_bytes())
 	)
 	if fp == null { return Bytes([]) }
 
@@ -89,7 +86,7 @@ export fn sys_localtime_file() Bytes {
 	var failed = false
 
 	while true {
-		n := fread(raw, to_csize(1), to_csize(4096), fp).to_int() or 0
+		n := fread(raw, to_csize(1), to_csize(4096), fp)
 		if n > 0 {
 			out.append_bytes(msrt_bytes_from_ptr(u8.as_const(), n))
 		}

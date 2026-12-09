@@ -43,8 +43,7 @@ export fn method_label(hir HirModule, callee HirFunc) String? {
 	// `m3__Type__M5__name`.
 	pieces := callee.name.split("__").filter(
 		p => not (
-			p.starts_with("M")
-			and p.slice(1, p.length()).parse_int() != null
+			p.starts_with("M") and p.slice(1, p.length()).parse_int() != null
 		)
 	)
 	if pieces.length() < 3 or callee.param_types.is_empty() { return null }
@@ -90,10 +89,7 @@ fn add_unique(var list List[String], value String) Void {
 // Adds the calls the checker resolved to the facts of `model`. `paths` names each
 // module of `graph` as the facts do (empty for one outside the project).
 fn attach_calls(
-	var model MapModel,
-	graph ProjectGraph,
-	hir HirModule,
-	paths List[String],
+	var model MapModel, graph ProjectGraph, hir HirModule, paths List[String]
 ) Void {
 	var by_id = Map[UInt32, Int]()
 	for i in 0..hir.funcs.length() {
@@ -161,8 +157,7 @@ fn attach_calls(
 		if cfile < graph.modules.length() {
 			shown := graph.modules[cfile].path.replace(f"{graph.stdlib_root}/", "")
 			model.library_refs.add(
-				label.clone(),
-				f"@std/{shown}#fn#{written_name(callee.name)}",
+				label.clone(), f"@std/{shown}#fn#{written_name(callee.name)}"
 			)
 		}
 
@@ -206,9 +201,7 @@ fn attach_operations(var model MapModel, hir HirModule, paths List[String]) Void
 	for n in 1..hir.tags.length() {
 		tag := hir.tags[n]
 		built := (
-			tag == HK_STRUCT_INIT
-			or tag == HK_ENUM_INIT
-			or tag == HK_RES_OK
+			tag == HK_STRUCT_INIT or tag == HK_ENUM_INIT or tag == HK_RES_OK
 			or tag == HK_RES_ERR
 		)
 		label := if built {
@@ -278,9 +271,7 @@ fn spread_effects(var model MapModel) Void {
 }
 
 export fn relative(root, path String) String {
-	prefix := if root.ends_with(
-		"/"
-	) { root.clone() } else { root + "/" }
+	prefix := if root.ends_with("/") { root.clone() } else { root + "/" }
 	if path.starts_with(prefix) {
 		return path.slice(prefix.length(), path.length())
 	}

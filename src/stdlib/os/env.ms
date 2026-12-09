@@ -1,3 +1,4 @@
+// ms: allow_effect ffi
 // ms: allow_effect std.env.read
 // ms: allow_effect std.env.write
 // ms: allow_effect std.fs.read
@@ -13,9 +14,9 @@ import (
 	msstd_process_environment_is_set,
 	msstd_process_environment_map,
 	msstd_process_set_environment,
-	msstd_process_working_directory,
-	msstd_system_home_directory from "@std/internal/env.ms",
+	msstd_process_working_directory from "@std/internal/env.ms",
 	msstd_fs_read_file from "@std/internal/fs.ms",
+	msstd_system_home_directory from "@std/internal/system.ms",
 )
 
 // Returns the startup arguments the host supplied, excluding the executable path.
@@ -40,32 +41,8 @@ export fn which(name String) String? {
 
 	windows := os() == Os.Windows
 	has_path := name.contains("/") or (windows and name.contains("\\"))
-	var extensions = List[String]()
-	var separator = ":"
-	var directories = List[String]()
-
-	if windows {
-		separator = ";"
-		extensions = [".COM", ".EXE", ".BAT", ".CMD"]
-	}
-
-	env := environment()
-
-	if env.is_ok() {
-		for entry in env.get() {
-			key := if windows { entry.key.upper() } else { entry.key.clone() }
-			if key == "PATH" {
-				directories = entry.value.split(separator).clone()
-			}
-			if key == "PATHEXT" and windows {
-				extensions = entry.value.split(";").clone()
-			}
-		}
-	}
-
-	if has_path {
-		directories = [""]
-	}
+	directories := if has_path { [""] } else { env_list("PATH", windows) }
+	extensions := path_extensions(windows)
 
 	for directory in directories {
 		if directory == "" and not has_path { continue }
@@ -75,11 +52,50 @@ export fn which(name String) String? {
 		} else {
 			join([directory.clone(), name.clone()])
 		}
-		if runnable(candidate, windows) { return candidate }
+		found := runnable_candidate(candidate, extensions, windows)
+		if found != null { return found }
+	}
 
-		for extension in extensions {
-			if extension == "" { continue }
-			if runnable(f"{candidate}{extension}", windows) { return f"{candidate}{extension}" }
+	return null
+}
+
+// The entries of the path-list variable `key` (`:`-separated, `;` on Windows), looked
+// up case-insensitively on Windows; empty when it is unset.
+fn env_list(key String, windows Bool) List[String] {
+	env := environment()
+	if env.is_error() { return [] }
+
+	var found = List[String]()
+
+	for entry in env.get() {
+		name := if windows { entry.key.upper() } else { entry.key.clone() }
+		if name == key {
+			found = entry.value.split(if windows { ";" } else { ":" }).clone()
+		}
+	}
+
+	return found
+}
+
+// The extensions tried after the bare name: none off Windows, else `PATHEXT` or its
+// default.
+fn path_extensions(windows Bool) List[String] {
+	if not windows { return [] }
+
+	listed := env_list("PATHEXT", true)
+	if listed.is_empty() { return [".COM", ".EXE", ".BAT", ".CMD"] }
+
+	return listed
+}
+
+// `candidate` itself, or with an extension, whichever is runnable; null when none is.
+fn runnable_candidate(candidate String, extensions List[String], windows Bool) String? {
+	if runnable(candidate, windows) { return candidate.clone() }
+
+	for extension in extensions {
+		if extension == "" { continue }
+		if runnable(f"{candidate}{extension}", windows) {
+			return f"{candidate}{extension}"
 		}
 	}
 
@@ -119,10 +135,12 @@ export fn set_environment(name String, value String?) Void! {
 // directory returns EINVAL, as for `read_file`.
 // ms: effect std.env.write
 // ms: effect std.fs.read
-export fn load_environment(path String, max_bytes Int? = null) Void! {
+export fn load_environment(path String, max_bytes UInt? = null) Void! {
 	data := msstd_fs_read_file(path, max_bytes)?
 	text := data.decode_utf8()
-	if text == null { return error(Error("environment: invalid data", kind: "EBADMSG")) }
+	if text == null {
+		return error(Error("environment: invalid data", kind: "EBADMSG"))
+	}
 
 	entries := parse_dotenv(text)?
 

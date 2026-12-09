@@ -94,9 +94,7 @@ fn fmt_code_line(src, line String, parts List[FmtTok]) String {
 					}
 					out.append(gap.trim().clone())
 					if (
-						ck != TK_RPAREN
-						and ck != TK_RBRACKET
-						and ck != TK_COMMA
+						ck != TK_RPAREN and ck != TK_RBRACKET and ck != TK_COMMA
 						and ck != TK_COLON
 					) {
 						out.append(" ")
@@ -258,8 +256,7 @@ fn format_lines_step(source String) LineStepResult {
 			output.append(fmt_comment_line(line))
 			blank = false
 		} else if (
-			not blank
-			and at > 0
+			not blank and at > 0
 			and fmt_trim_start_spaces(lines[at - 1]).starts_with("//")
 		) {
 			output.append("")

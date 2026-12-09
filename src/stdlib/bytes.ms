@@ -1,26 +1,25 @@
 import (
 	ConstPtr from "@std/c.ms",
+	panic from "@std/core.ms",
 
 	memcmp,
 	msrt_bytes_concat,
 	msrt_bytes_copy,
 	msrt_bytes_decode_utf8,
-	msrt_bytes_decode_utf8_range,
+	msrt_bytes_decode_utf8_take,
 	msrt_bytes_find,
 	msrt_bytes_index_of_byte,
-	msrt_bytes_join,
 	msrt_bytes_read_word,
 	msrt_bytes_rfind,
-	msrt_bytes_slice,
-	msrt_bytes_split,
-	msrt_bytes_with_value,
 	msrt_bytesbuilder_clear,
+	msrt_bytesbuilder_drain_string,
 	msrt_bytesbuilder_reserve,
 	msrt_bytesbuilder_set,
 	msrt_float32_from_bits,
 	msrt_float32_to_bits,
 	msrt_float_from_bits,
 	msrt_float_to_bits from "@std/internal/bytes.ms",
+	out_of_range from "@std/internal/errors.ms",
 )
 
 // An immutable sequence of bytes, such as `"hello".to_bytes()`. Use `decode_utf8()` to
@@ -42,7 +41,9 @@ fn Bytes.clone() Bytes {
 // Decodes the bytes as UTF-8 text, or returns `null` when they are not valid. The bytes
 // move into the string without a copy, so the receiver is consumed; `decode_utf8`
 // borrows and copies instead.
-fn move Bytes.into_string() String? { ... }
+fn move Bytes.into_string() String? {
+	return msrt_bytes_decode_utf8_take(self)
+}
 
 // Tests whether `value` occurs as a byte subsequence.
 fn Bytes.contains(value Bytes) Bool {
@@ -55,7 +56,42 @@ Empty parts are kept, so empty data with a nonempty separator yields one empty B
 An empty separator yields one Bytes per byte, and no parts for empty data.
 */
 fn Bytes.split(separator Bytes) List[Bytes] {
-	return msrt_bytes_split(self, separator)
+	n := self.length()
+	sep_len := separator.length()
+
+	if sep_len == 0 {
+		var zero_parts = List[Bytes](reserve: n)
+		for i in 0..n {
+			zero_parts.append(self.view(i, i + 1).clone())
+		}
+		return zero_parts
+	}
+
+	var parts = List[Bytes]()
+	var start UInt = 0
+
+	while start <= n {
+		var found UInt? = null
+
+		if sep_len == 1 {
+			found = msrt_bytes_index_of_byte(self, separator[0].to_int(), start)
+		} else {
+			rel := msrt_bytes_find(self.view(start, n), separator).to_uint64()
+			if rel != null { found = start + rel }
+		}
+
+		pos := found
+
+		if pos == null {
+			parts.append(self.view(start, n).clone())
+			break
+		}
+
+		parts.append(self.view(start, pos).clone())
+		start = pos + sep_len
+	}
+
+	return parts
 }
 
 /*
@@ -64,7 +100,10 @@ Bounds outside 0 <= start <= end <= length() return an `Error` of kind `ERANGE`.
 The result is a new copy; `view` borrows instead.
 */
 fn Bytes.slice(start, end UInt) Bytes! {
-	return msrt_bytes_slice(self, start, end)
+	if end < start or end > self.length() {
+		return error(out_of_range())
+	}
+	return ok(self.view(start, end).clone())
 }
 
 /*
@@ -94,7 +133,7 @@ fn Bytes.index_of(value Bytes) UInt? {
 }
 
 // Returns the first offset at or after `start` holding the byte `value`, or `null`.
-// A `start` past length() gives `null`; a negative `start` counts as zero.
+// A `start` past length() gives `null`.
 fn Bytes.index_of_byte(value UInt8, start UInt = 0) UInt? {
 	return msrt_bytes_index_of_byte(self, value.to_int(), start)
 }
@@ -119,9 +158,7 @@ fn Bytes.ends_with(suffix Bytes) Bool {
 	return (
 		n <= self.length()
 		and memcmp(
-			self.view(self.length() - n, self.length()).data(),
-			suffix.data(),
-			n,
+			self.view(self.length() - n, self.length()).data(), suffix.data(), n
 		) == 0
 	)
 }
@@ -142,7 +179,11 @@ fn Bytes.reversed() Bytes {
 // Returns a copy with one byte replaced.
 // An out-of-range index faults.
 fn Bytes.with_value(index UInt, value UInt8) Bytes {
-	return msrt_bytes_with_value(self, index, value.to_int())
+	var out = BytesBuilder()
+	out.reserve(self.length())
+	out.append_bytes(self)
+	msrt_bytesbuilder_set(out, index, value.to_int())
+	return out.build()
 }
 
 // Tests whether the receiver contains no bytes.
@@ -170,7 +211,11 @@ fn Bytes.decode_utf8() String? {
 // Decodes [start, end) as `decode_utf8` does, without copying the range into a new
 // Bytes first. Bounds outside 0 <= start <= end <= length() raise a fault.
 fn Bytes.decode_utf8_range(start, end UInt) String? {
-	return msrt_bytes_decode_utf8_range(self, start, end)
+	n := self.length()
+	if end < start or end > n {
+		panic(f"Bytes.decode_utf8_range: bounds {start}..{end} are outside 0..{n}")
+	}
+	return self.view(start, end).decode_utf8()
 }
 
 // Reads one signed byte at `at`; a missing byte returns an `Error` of kind
@@ -285,18 +330,19 @@ fn Bytes.uvarint(at UInt) VarintRead[UInt64]! {
 	var word = 0
 
 	for i in 0..10 {
-		step := i.to_uint64() or 0
-		if step >= remaining {
+		if (i.to_uint64() or 0) >= remaining {
 			return error(Error("incomplete varint", kind: "EBADMSG"))
 		}
 
-		byte := self.get(at + step).to_int()
+		byte := self.get(at + (i.to_uint64() or 0)).to_int()
 		if i == 9 and byte > 1 {
 			return error(Error("varint overflows 64 bits", kind: "ERANGE"))
 		}
 
 		word = word | ((byte & 127) << (i * 7))
-		if byte < 128 { return ok(VarintRead(unsigned_word(word), at + step + 1)) }
+		if byte < 128 {
+			return ok(VarintRead(unsigned_word(word), at + (i.to_uint64() or 0) + 1))
+		}
 	}
 
 	return error(Error("varint overflows 64 bits", kind: "ERANGE"))
@@ -344,7 +390,13 @@ fn Bytes.float64_be(at UInt) Float! {
 // Joins the parts end to end into one new Bytes; an empty list gives empty bytes.
 // It allocates once and copies each part once, unlike repeated `concat`.
 export fn join(parts List[Bytes]) Bytes {
-	return msrt_bytes_join(parts)
+	total := parts.map(part => part.length()).sum()
+	var out = BytesBuilder()
+	out.reserve(total)
+	for part in parts {
+		out.append_bytes(part)
+	}
+	return out.build()
 }
 
 // Builds a byte sequence efficiently before freezing it into an immutable value.
@@ -373,7 +425,9 @@ fn var BytesBuilder.drain() Bytes { ... }
 
 // Returns the bytes appended so far as text without copying them, or `null` when they
 // are not valid UTF-8. The builder is empty afterwards either way, and keeps no buffer.
-fn var BytesBuilder.drain_string() String? { ... }
+fn var BytesBuilder.drain_string() String? {
+	return msrt_bytesbuilder_drain_string(self)
+}
 
 // Returns the number of bytes appended so far.
 fn BytesBuilder.length() UInt { ... }
@@ -384,7 +438,7 @@ fn var BytesBuilder.clear() Void {
 }
 
 // Makes room for `extra` more bytes, so appends up to that count do not reallocate. The
-// bytes and length are unchanged; `extra` of zero or below does nothing.
+// bytes and length are unchanged; `extra` of zero does nothing.
 fn var BytesBuilder.reserve(extra UInt) Void {
 	msrt_bytesbuilder_reserve(self, extra)
 }
@@ -530,8 +584,7 @@ export type VarintRead[T] {
 fn put_word(var out BytesBuilder, value Int, width UInt, little Bool) Void {
 	for i in 0..width {
 		place := if little { i } else { width - 1 - i }
-		shift := (8 * place).to_int() or 0
-		out.append(((value >> shift) & 255).to_uint8() or 0)
+		out.append(((value >> ((8 * place).to_int() or 0)) & 255).to_uint8() or 0)
 	}
 }
 
@@ -550,7 +603,7 @@ fn unsigned_word(raw Int) UInt64 {
 
 // Reads the full word and preserves its unsigned upper half.
 fn read_uint64(data Bytes, at UInt, little Bool) UInt64! {
-	if at > data.length() - 8 {
+	if data.length() < 8 or at > data.length() - 8 {
 		return error(Error("out of range", kind: "ERANGE"))
 	}
 	return ok(unsigned_word(msrt_bytes_read_word(data, at, 8, little)?))
@@ -569,3 +622,25 @@ fn put_uint64(var out BytesBuilder, value UInt64, little Bool) Void {
 	put_word(out, high, 4, false)
 	put_word(out, low, 4, false)
 }
+
+// Borrows `[start, end)` of `bytes`; a bound outside the bytes faults.
+extern fn msrt_bytes_view(hold bytes Bytes, start, end UInt) &Bytes
+
+// Borrows `[start, end)` of the appended bytes of `builder`; a bound outside them
+// faults.
+extern fn msrt_bytesbuilder_view(hold builder BytesBuilder, start, end UInt) &Bytes
+
+// Appends one byte to `builder`.
+extern fn msrt_bytesbuilder_append(var builder BytesBuilder, value UInt8) Void
+
+// Appends the bytes of `values` to `builder`.
+extern fn msrt_bytesbuilder_append_bytes(
+	var builder BytesBuilder, hold values Bytes
+) Void
+
+// The appended bytes of `builder`, which is left empty.
+extern fn msrt_bytesbuilder_build(var builder BytesBuilder) Bytes
+
+// The appended bytes of `builder`, which is left empty; the same as
+// `msrt_bytesbuilder_build`.
+extern fn msrt_bytesbuilder_drain(var builder BytesBuilder) Bytes

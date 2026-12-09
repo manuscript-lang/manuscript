@@ -10,7 +10,7 @@ enum InputFailure {
 	Binary(cause Error)
 	Time(cause Error)
 	MissingPrefix
-	MissingKey(value Int)
+	MissingKey(value UInt)
 }
 
 fn read_number(data Bytes) UInt64!InputFailure {
@@ -26,7 +26,7 @@ fn read_prefixed(text String) String!InputFailure {
 	return ok_or(text.cut_prefix("name=").clone(), InputFailure.MissingPrefix)
 }
 
-fn sorted_index(values List[Int], target Int) Int!InputFailure {
+fn sorted_index(values List[UInt], target UInt) UInt!InputFailure {
 	position := values.binary_search(target)
 	if not position.found { return error(InputFailure.MissingKey(target)) }
 
@@ -38,14 +38,14 @@ test "library results compose with failure values without a reporting implementa
 	expect_equal(number, 300)?
 	expect_equal(
 		(expect_error(read_number(Bytes([128])))?),
-		InputFailure.Binary(Error("incomplete varint", kind: "EBADMSG")),
+		InputFailure.Binary(Error("incomplete varint", kind: "EBADMSG"))
 	)?
 
 	duration := expect_ok(read_duration("1.5us"))?
 	expect_equal(duration.to_nanoseconds(), 1500)?
 	expect_equal(
 		(expect_error(read_duration("invalid"))?),
-		InputFailure.Time(Error("invalid data", kind: "EBADMSG")),
+		InputFailure.Time(Error("invalid data", kind: "EBADMSG"))
 	)?
 }
 
@@ -55,8 +55,7 @@ test "absence adapters and sorted lookup retain an explicit failure type" {
 	expect_equal((expect_error(read_prefixed("missing"))?), InputFailure.MissingPrefix)?
 	expect_equal((expect_ok(sorted_index([1, 3, 3], 3))?), 1)?
 	expect_equal(
-		(expect_error(sorted_index([1, 3, 3], 2))?),
-		InputFailure.MissingKey(2),
+		(expect_error(sorted_index([1, 3, 3], 2))?), InputFailure.MissingKey(2)
 	)?
 }
 // expect-exit: 0

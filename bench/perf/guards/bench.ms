@@ -33,7 +33,7 @@ bench "signatures" {
 	priv := ec_generate(Curve.P256)?
 	pubk := public_key_der(priv)?
 	esig := ecdsa_sign(priv, HashAlgorithm.Sha256, msg)?
-	var n = 0
+	var n UInt = 0
 
 	for i in 0..5 {
 		if verify(key, msg, sig) { n += 1 }
@@ -58,8 +58,8 @@ bench "regex find_all" {
 
 // JPEG and PNG encode and decode of one image (#4197).
 bench "image codecs" {
-	w := 96
-	h := 96
+	w UInt := 96
+	h UInt := 96
 	var img = new_image(w, h, ColorMode.Rgb)?
 
 	for y in 0..h {
@@ -74,9 +74,7 @@ bench "image codecs" {
 	png := img.encode(ImageFormat.Png)?
 	jpg := img.encode_jpeg()?
 	(
-		png.length()
-		+ jpg.length()
-		+ (decode_image(png)?).width
+		png.length() + jpg.length() + (decode_image(png)?).width
 		+ (decode_image(jpg)?).width
 	)
 }
@@ -89,11 +87,11 @@ bench "fused chains" {
 	}
 
 	total := rows.filter(fn(r Row) Bool => r.id % 3 == 0).map(
-		fn(r Row) Int => (r.name.length())
+		fn(r Row) UInt => (r.name.length())
 	).sum()
 	text := "the quick brown fox jumps over the lazy dog ".repeat(100)
 	words := text.split(" ").filter(fn(w String) Bool => w.length() > 3).map(
-		fn(w String) Int => w.length()
+		fn(w String) UInt => w.length()
 	).sum()
 	total + words
 }
@@ -110,9 +108,7 @@ bench "map probes and predicates" {
 
 	var hits = 0
 	for i in 0..5000 {
-		if counts.contains(
-			i
-		) { hits += 1 }
+		if counts.contains(i) { hits += 1 }
 	}
 
 	text := "the quick brown fox jumps over the lazy dog ".repeat(100)

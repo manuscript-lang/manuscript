@@ -33,12 +33,8 @@ fn is_arm64(arch String) Bool {
 export fn glibc_libraries(arch String) List[String] {
 	loader := if is_arm64(arch) { "ld-linux-aarch64.so.1" } else { "ld-linux-x86-64.so.2" }
 	return [
-		"libpthread.so.0",
-		"libc.so.6",
-		"libm.so.6",
-		"libdl.so.2",
-		"librt.so.1",
-		loader.clone(),
+		"libpthread.so.0", "libc.so.6", "libm.so.6", "libdl.so.2", "librt.so.1",
+		loader.clone()
 	]
 }
 
@@ -113,16 +109,10 @@ export fn parse_glibc_table(text String) List[GlibcExport] {
 		if is_data and fields.length() > 5 {
 			alias_of = fields[5].clone()
 		}
-		out.append(
-			GlibcExport(
-				soname: fields[0].clone(),
-				version: fields[1].clone(),
-				name: fields[2].clone(),
-				data: is_data,
-				size: size,
-				alias_of: alias_of,
-			)
-		)
+		out.append(GlibcExport(
+			soname: fields[0].clone(), version: fields[1].clone(),
+			name: fields[2].clone(), data: is_data, size: size, alias_of: alias_of
+		))
 	}
 
 	return out
@@ -172,16 +162,8 @@ fn push_sym64(var b BytesBuilder, name_off, info, shndx, value, size Int) Void {
 }
 
 fn push_shdr64(
-	var b BytesBuilder,
-	name_off,
-	sh_type,
-	flags,
-	offset,
-	size,
-	link,
-	info,
-	addralign,
-	entsize Int,
+	var b BytesBuilder, name_off, sh_type, flags, offset, size, link, info, addralign,
+	entsize Int
 ) Void {
 	push_u32_le(b, name_off)
 	push_u32_le(b, sh_type)
@@ -385,16 +367,8 @@ fn build_one_stub(lld, stage, arch, soname String, exports List[GlibcExport]) Vo
 	lld_res := run(
 		lld,
 		[
-			"-flavor",
-			"gnu",
-			"-shared",
-			"-soname",
-			soname.clone(),
-			"--version-script",
-			script_path.clone(),
-			"-o",
-			lib_path.clone(),
-			obj_path.clone(),
+			"-flavor", "gnu", "-shared", "-soname", soname.clone(), "--version-script",
+			script_path.clone(), "-o", lib_path.clone(), obj_path.clone()
 		],
 	).wait()?
 	void remove(obj_path)
@@ -426,17 +400,13 @@ fn create_stage_dir(files_dir String) String! {
 export fn ensure_glibc_stubs(lld, files_dir, arch String) String! {
 	target := join([files_dir.clone(), "glibc"])
 	done := join([target.clone(), ".ok"])
-	if exists(done).get_or(
-		false
-	) { return ok(target) }
+	if exists(done).get_or(false) { return ok(target) }
 
 	table_path := join([files_dir.clone(), "glibc.symbols"])
 	raw := read_file(table_path).wait()?
 	text := ok_or(
 		raw.into_string(),
-		Error(
-			f"cannot read the symbol table for the glibc stubs in {table_path}"
-		),
+		Error(f"cannot read the symbol table for the glibc stubs in {table_path}")
 	)?
 	exports := parse_glibc_table(text)
 	stage := create_stage_dir(files_dir)?
@@ -462,9 +432,7 @@ export fn ensure_glibc_stubs(lld, files_dir, arch String) String! {
 
 	if moved.is_error() {
 		void remove(stage, recursive: true)
-		if exists(done).get_or(
-			false
-		) { return ok(target) }
+		if exists(done).get_or(false) { return ok(target) }
 
 		return error(Error(f"cannot install the glibc stubs in {target}"))
 	}

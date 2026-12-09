@@ -47,8 +47,7 @@ MS_NODISCARD static bool big_multiply(MsBigNumber *number, uint32_t multiplier) 
 }
 
 /* number *= base^exponent, in steps whose multiplier fits 32 bits. */
-MS_NODISCARD static bool big_multiply_power(MsBigNumber *number, uint32_t base, int exponent,
-                                            int step_limit) {
+MS_NODISCARD static bool big_multiply_power(MsBigNumber *number, uint32_t base, int exponent, int step_limit) {
   for (int left = exponent; left > 0;) {
     const int step = left < step_limit ? left : step_limit;
     uint32_t multiplier = 1;
@@ -284,30 +283,22 @@ static bool sink_put_fixed_exact(MsFmtSink *sink, MsPrecisionValue value, size_t
 }
 
 typedef enum MsPrecisionForm {
-  MS_FORM_FIXED,       /* 'f': digits after the point */
+  MS_FORM_FIXED, /* 'f': digits after the point */
   MS_FORM_EXPONENTIAL, /* 'e': digits after the first digit */
-  MS_FORM_PRECISION,   /* 'g': significant digits, plain notation for exponents -6..digits */
+  MS_FORM_PRECISION, /* 'g': significant digits, plain notation for exponents -6..digits */
 } MsPrecisionForm;
 
 static bool parse_form(uint8_t letter, MsPrecisionForm *form) {
   switch (letter) {
-  case 'f':
-    *form = MS_FORM_FIXED;
-    return true;
-  case 'e':
-    *form = MS_FORM_EXPONENTIAL;
-    return true;
-  case 'g':
-    *form = MS_FORM_PRECISION;
-    return true;
-  default:
-    return false;
+    case 'f': *form = MS_FORM_FIXED; return true;
+    case 'e': *form = MS_FORM_EXPONENTIAL; return true;
+    case 'g': *form = MS_FORM_PRECISION; return true;
+    default: return false;
   }
 }
 
 /* The scientific forms: `after` digits follow the first, rounded from the exact expansion. */
-static bool sink_put_significant(MsFmtSink *sink, MsPrecisionValue value, MsPrecisionForm form,
-                                 size_t digits) {
+static bool sink_put_significant(MsFmtSink *sink, MsPrecisionValue value, MsPrecisionForm form, size_t digits) {
   const size_t after = form == MS_FORM_PRECISION ? digits - 1 : digits;
   MsKept kept = {.text = {0}, .length = after + 1, .point = 0}; /* 0.0 keeps zeros at exponent 0 */
   for (size_t i = 0; i < kept.length && i < MS_KEPT_CAPACITY; i++) {
@@ -357,8 +348,7 @@ bool ms_fmt_float_precision(double value, uint8_t format, int64_t digits, uint8_
   const MsPrecisionValue split = split_precision(value);
   bool written = false;
   if (form == MS_FORM_FIXED) {
-    const MsFixedRequest request = {
-        .negative = split.negative, .c = split.c, .q = split.q, .digits = (size_t)digits};
+    const MsFixedRequest request = {.negative = split.negative, .c = split.c, .q = split.q, .digits = (size_t)digits};
     written = sink_put_fixed_fast(&sink, request) || sink_put_fixed_exact(&sink, split, (size_t)digits);
   } else {
     written = sink_put_significant(&sink, split, form, (size_t)digits);

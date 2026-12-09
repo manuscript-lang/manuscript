@@ -8,9 +8,7 @@ import (
 // Echoes every message back until the peer closes the connection.
 fn echo(var exchange HttpExchange) Void! {
 	var socket = exchange.upgrade(
-		allowed_origins: [],
-		subprotocols: [],
-		max_message_bytes: 65536,
+		allowed_origins: [], subprotocols: [], max_message_bytes: 65536
 	)?
 
 	while true {

@@ -19,7 +19,7 @@ export type Library {
 // The function named `name` in this library, as a C function pointer of signature `F`.
 // The caller vouches for `F`: the loader knows a name, not a signature, so a wrong `F`
 // is undefined as in C.
-fn Library.symbol[F](name String) CFn[F]! {
+fn Library.symbol[F Callable](name String) CFn[F]! {
 	return ok(sys_symbol(self.handle, name)?.to_fn[F]())
 }
 

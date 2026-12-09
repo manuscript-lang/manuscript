@@ -66,10 +66,7 @@ export fn result_has_out_slot(kinds List[Int]) Bool {
 // The type a generic native's descriptor stands for: the last value passed by address,
 // else the payload of its optional or result.
 export fn described_type(
-	module MirModule,
-	has_addressed Bool,
-	addressed,
-	ret UInt32,
+	module MirModule, has_addressed Bool, addressed, ret UInt32
 ) UInt32 {
 	if has_addressed { return addressed }
 	if ret >= MIR_TY_NULLABLE_BASE { return ret - MIR_TY_NULLABLE_BASE }
@@ -137,9 +134,7 @@ export fn collection_desc_type(module MirModule, kind Int, coll UInt32) UInt32 {
 // `(has, value)` pairs for a native.
 export fn is_raw_record(kinds List[Int], ki, limit Int, pty UInt32) Bool {
 	return (
-		ki < limit
-		and kinds[ki] == NS_HAS_RAW
-		and pty >= MIR_TY_STRUCT_BASE
+		ki < limit and kinds[ki] == NS_HAS_RAW and pty >= MIR_TY_STRUCT_BASE
 		and pty < MIR_TY_ENUM_BASE
 	)
 }
@@ -152,10 +147,7 @@ export fn kind_span(module MirModule, kinds List[Int], ki, limit Int, pty UInt32
 	if pty >= MIR_TY_NULLABLE_BASE { return 2 }
 	if is_raw_record(kinds, ki, limit, pty) {
 		return (
-			2
-			* module.structs[
-				(pty - MIR_TY_STRUCT_BASE).to_int()
-			].field_types.length()
+			2 * module.structs[(pty - MIR_TY_STRUCT_BASE).to_int()].field_types.length()
 		)
 	}
 

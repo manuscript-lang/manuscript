@@ -3,6 +3,8 @@
 import (
 	Bytes from "@std/bytes.ms",
 	DirectoryEntry, canonicalize, list, read_file from "@std/os/fs.ms",
+
+	already_exists, invalid_input, limit_exceeded from "@std/internal/errors.ms",
 )
 
 /*
@@ -28,18 +30,16 @@ fn names(tree FileTree) List[String] {
 export interface FileTree {
 	// Reads a whole file; more than `max_bytes` bytes returns `EOVERFLOW`. A missing
 	// path is `ENOENT`.
-	fn read(path String, max_bytes Int?) Bytes!
+	fn read(path String, max_bytes UInt?) Bytes!
 	// Lists a directory's children, sorted by name. A missing path is `ENOENT`, a file
 	// is `EINVAL`, and more than `max_entries` children (when given) is `EOVERFLOW`.
-	fn children(path String, max_entries Int?) List[DirectoryEntry]!
+	fn children(path String, max_entries UInt?) List[DirectoryEntry]!
 }
 
 // Normalizes `path` to a clean path under the root: its parts joined by `/`, with the
 // root as the empty string. A NUL byte or a `..` that would leave the root is `EINVAL`.
 fn clean(path String) String! {
-	if path.contains(
-		"\u{0}"
-	) { return error(fs_invalid_input()) }
+	if path.contains("\u{0}") { return error(invalid_input()) }
 
 	var parts = List[String]()
 
@@ -47,7 +47,7 @@ fn clean(path String) String! {
 		if part == "" or part == "." { continue }
 
 		if part == ".." {
-			if parts.is_empty() { return error(fs_invalid_input()) }
+			if parts.is_empty() { return error(invalid_input()) }
 
 			parts.remove(parts.length() - 1)
 			continue
@@ -78,12 +78,10 @@ fn by_name(a, b DirectoryEntry) Int {
 	return a.name.compare(b.name)
 }
 
-fn limited(move entries List[DirectoryEntry], max_entries Int?) List[DirectoryEntry]! {
-	if (max_entries != null) and max_entries < 0 { return error(fs_invalid_input()) }
+fn limited(move entries List[DirectoryEntry], max_entries UInt?) List[DirectoryEntry]! {
 	if (max_entries != null) and entries.length() > max_entries {
-		return error(Error("limit exceeded", kind: "EOVERFLOW"))
+		return error(limit_exceeded())
 	}
-
 	return ok(entries)
 }
 
@@ -94,9 +92,7 @@ fn below(root, target String) Bool {
 
 	rest := target.view(root.length(), target.length())
 	return (
-		root.ends_with("/")
-		or root.ends_with("\\")
-		or rest.starts_with("/")
+		root.ends_with("/") or root.ends_with("\\") or rest.starts_with("/")
 		or rest.starts_with("\\")
 	)
 }
@@ -116,11 +112,11 @@ fn HostTree.confine(full String) Void! {
 	if real.is_error() { return ok() }
 
 	root := canonicalize(self.root)?
-	if not below(root, real.get()) { return error(fs_invalid_input()) }
+	if not below(root, real.get()) { return error(invalid_input()) }
 }
 
 // Reads a file below the root from the host disk; failures are the host's `Error`.
-fn HostTree.read(path String, max_bytes Int?) Bytes! {
+fn HostTree.read(path String, max_bytes UInt?) Bytes! {
 	inside := clean(path)?
 	full := child_path(self.root, inside)
 	self.confine(full)?
@@ -128,7 +124,7 @@ fn HostTree.read(path String, max_bytes Int?) Bytes! {
 }
 
 // Lists a directory below the root from the host disk, sorted by name.
-fn HostTree.children(path String, max_entries Int?) List[DirectoryEntry]! {
+fn HostTree.children(path String, max_entries UInt?) List[DirectoryEntry]! {
 	inside := clean(path)?
 	full := child_path(self.root, inside)
 	self.confine(full)?
@@ -188,16 +184,14 @@ fn MemoryTree.exists(path String) Bool {
 // existing file is `EEXIST`, and a file where a parent directory should be is `EINVAL`.
 fn var MemoryTree.create_directory(path String) Void! {
 	inside := clean(path)?
-	if self.files.contains(
-		inside
-	) { return error(Error("already exists", kind: "EEXIST")) }
+	if self.files.contains(inside) {
+		return error(already_exists())
+	}
 
 	var at = parent_of(inside)
 
 	while not self.directories.contains(at) {
-		if self.files.contains(
-			at
-		) { return error(fs_invalid_input()) }
+		if self.files.contains(at) { return error(invalid_input()) }
 
 		at = parent_of(at)
 	}
@@ -216,14 +210,12 @@ fn var MemoryTree.create_directory(path String) Void! {
 // cannot be written.
 fn var MemoryTree.write_file(path String, data Bytes) Void! {
 	inside := clean(path)?
-	if inside == "" or self.directories.contains(
-		inside
-	) { return error(fs_invalid_input()) }
+	if inside == "" or self.directories.contains(inside) {
+		return error(invalid_input())
+	}
 
 	parent := parent_of(inside)
-	if self.files.contains(
-		parent
-	) { return error(fs_invalid_input()) }
+	if self.files.contains(parent) { return error(invalid_input()) }
 
 	self.create_directory(parent)?
 	self.files.add(inside.clone(), data.clone())
@@ -235,7 +227,7 @@ fn var MemoryTree.write_file(path String, data Bytes) Void! {
 // `recursive` is `ENOTEMPTY`, and the root cannot be removed.
 fn var MemoryTree.remove(path String, recursive Bool = false) Void! {
 	inside := clean(path)?
-	if inside == "" { return error(fs_invalid_input()) }
+	if inside == "" { return error(invalid_input()) }
 
 	if self.files.contains(inside) {
 		self.files.remove(inside)
@@ -243,9 +235,9 @@ fn var MemoryTree.remove(path String, recursive Bool = false) Void! {
 		return ok()
 	}
 
-	if not self.directories.contains(
-		inside
-	) { return error(Error("file or directory not found", kind: "ENOENT")) }
+	if not self.directories.contains(inside) {
+		return error(Error("file or directory not found", kind: "ENOENT"))
+	}
 
 	prefix := f"{inside}/"
 	below_files := self.files.keys().filter(k => k.starts_with(prefix)).clone()
@@ -269,32 +261,28 @@ fn var MemoryTree.remove(path String, recursive Bool = false) Void! {
 }
 
 // Reads a file held in this tree.
-fn MemoryTree.read(path String, max_bytes Int?) Bytes! {
+fn MemoryTree.read(path String, max_bytes UInt?) Bytes! {
 	inside := clean(path)?
-	if self.directories.contains(
-		inside
-	) { return error(fs_invalid_input()) }
+	if self.directories.contains(inside) { return error(invalid_input()) }
 
 	found := self.files.get(inside)
 	if found == null {
 		return error(Error("file or directory not found", kind: "ENOENT"))
 	}
 	if (max_bytes != null) and found.length() > max_bytes {
-		return error(Error("limit exceeded", kind: "EOVERFLOW"))
+		return error(limit_exceeded())
 	}
 
 	return ok(found.clone())
 }
 
 // Lists the files and directories directly under `path`, sorted by name.
-fn MemoryTree.children(path String, max_entries Int?) List[DirectoryEntry]! {
+fn MemoryTree.children(path String, max_entries UInt?) List[DirectoryEntry]! {
 	inside := clean(path)?
-	if self.files.contains(
-		inside
-	) { return error(fs_invalid_input()) }
-	if not self.directories.contains(
-		inside
-	) { return error(Error("file or directory not found", kind: "ENOENT")) }
+	if self.files.contains(inside) { return error(invalid_input()) }
+	if not self.directories.contains(inside) {
+		return error(Error("file or directory not found", kind: "ENOENT"))
+	}
 
 	var entries = List[DirectoryEntry]()
 	names := self.kids.get(inside)
@@ -302,9 +290,7 @@ fn MemoryTree.children(path String, max_entries Int?) List[DirectoryEntry]! {
 		for key in names.values() {
 			entries.append(
 				DirectoryEntry(
-					name_of(key),
-					self.directories.contains(key),
-					false,
+					name_of(key), self.directories.contains(key), false
 				)
 			)
 		}
@@ -344,11 +330,9 @@ export type EmbeddedTree {
 }
 
 // Returns a copy of one file; the other files are not touched.
-fn EmbeddedTree.read(path String, max_bytes Int?) Bytes! {
+fn EmbeddedTree.read(path String, max_bytes UInt?) Bytes! {
 	inside := clean(path)?
-	if self.directories.contains(
-		inside
-	) { return error(fs_invalid_input()) }
+	if self.directories.contains(inside) { return error(invalid_input()) }
 
 	found := self.indexes.get(inside)
 	if found == null {
@@ -358,21 +342,19 @@ fn EmbeddedTree.read(path String, max_bytes Int?) Bytes! {
 	load := self.load
 	data := load(found)
 	if (max_bytes != null) and data.length() > max_bytes {
-		return error(Error("limit exceeded", kind: "EOVERFLOW"))
+		return error(limit_exceeded())
 	}
 
 	return ok(data)
 }
 
 // Lists the files and directories directly under `path`, sorted by name.
-fn EmbeddedTree.children(path String, max_entries Int?) List[DirectoryEntry]! {
+fn EmbeddedTree.children(path String, max_entries UInt?) List[DirectoryEntry]! {
 	inside := clean(path)?
-	if self.indexes.contains(
-		inside
-	) { return error(fs_invalid_input()) }
-	if not self.directories.contains(
-		inside
-	) { return error(Error("file or directory not found", kind: "ENOENT")) }
+	if self.indexes.contains(inside) { return error(invalid_input()) }
+	if not self.directories.contains(inside) {
+		return error(Error("file or directory not found", kind: "ENOENT"))
+	}
 
 	var entries = List[DirectoryEntry]()
 	names := self.kids.get(inside)
@@ -380,9 +362,7 @@ fn EmbeddedTree.children(path String, max_entries Int?) List[DirectoryEntry]! {
 		for key in names {
 			entries.append(
 				DirectoryEntry(
-					name_of(key),
-					self.directories.contains(key),
-					false,
+					name_of(key), self.directories.contains(key), false
 				)
 			)
 		}
@@ -433,9 +413,7 @@ Symbolic links on a host tree appear as non-directory entries and are not follow
 number of entries found, returning `EOVERFLOW` rather than a partial list.
 */
 export fn walk(
-	tree FileTree,
-	root String = "",
-	max_entries Int? = null,
+	tree FileTree, root String = "", max_entries UInt? = null
 ) List[WalkEntry]! {
 	start := clean(root)?
 	var found = List[WalkEntry]()
@@ -448,7 +426,7 @@ export fn walk(
 		pending.remove(top)
 		found.append(WalkEntry(relative(entry.path, start), entry.directory))
 		if (max_entries != null) and found.length() > max_entries {
-			return error(Error("limit exceeded", kind: "EOVERFLOW"))
+			return error(limit_exceeded())
 		}
 
 		if entry.directory { push_children(tree, entry.path, pending)? }
@@ -467,20 +445,13 @@ fn push_children(tree FileTree, directory String, var pending List[WalkEntry]) V
 		i -= 1
 
 		child := children[i]
-		pending.append(
-			WalkEntry(
-				child_path(directory, child.name),
-				child.directory and not child.symlink,
-			)
-		)
+		pending.append(WalkEntry(
+			child_path(directory, child.name), child.directory and not child.symlink
+		))
 	}
 }
 
 fn relative(path, start String) String {
 	if start == "" { return path.clone() }
 	return path.slice(start.length() + 1, path.length()).clone()
-}
-
-fn fs_invalid_input() Error {
-	return Error("invalid input", kind: "EINVAL")
 }

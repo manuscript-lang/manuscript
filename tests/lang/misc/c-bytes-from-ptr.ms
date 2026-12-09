@@ -5,8 +5,9 @@
 import (
 	Bytes from "@std/bytes.ms",
 	c_memory from "@std/c.ms",
-	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 	expect_equal from "@std/test/test.ms",
+
+	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 )
 
 test "msrt_bytes_from_ptr copies zero, small, and multi-KB buffers independently" {
@@ -14,12 +15,11 @@ test "msrt_bytes_from_ptr copies zero, small, and multi-KB buffers independently
 	empty := msrt_bytes_from_ptr(mem.pointer().as_const(), 0)
 	expect_equal(empty.length(), 0)?
 
-	neg := msrt_bytes_from_ptr(mem.pointer().as_const(), -5)
-	expect_equal(neg.length(), 0)?
-
-	for i in 0..4096 {
+	i_end UInt := 4096
+	for i in 0..i_end {
 		mem.set(i, ((i * 7 + 3) % 251).to_uint8() or 0)
 	}
+
 	copied := msrt_bytes_from_ptr(mem.pointer().as_const(), 4096)
 	expect_equal(copied.length(), 4096)?
 	expect_equal(copied.get(0).to_int(), 3)?

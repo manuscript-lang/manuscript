@@ -270,7 +270,7 @@ fn eval(expr Expr) Int {
 
 type Parser {
     chars List[String]
-    pos Int
+    pos UInt
 }
 
 fn Parser.at(text String) Bool {
@@ -395,12 +395,11 @@ fn neighbors(grid List[String], at Point) List[Point] {
 
     for step in [Point(-1, 0), Point(1, 0), Point(0, -1), Point(0, 1)] {
         next := Point(at.row + step.row, at.col + step.col)
-        line := grid.get_or(next.row, "")
-        if (
-            next.col >= 0
-            and next.col < line.length()
-            and line.chars().get_or(next.col, "#") != "#"
-        ) {
+        if next.row < 0 or next.col < 0 { continue }
+
+        line := grid.get_or(next.row.to_uint64() or 0, "")
+        col := next.col.to_uint64() or 0
+        if col < line.length() and line.chars().get_or(col, "#") != "#" {
             found.append(next)
         }
     }
@@ -411,7 +410,7 @@ fn neighbors(grid List[String], at Point) List[Point] {
 fn shortest(grid List[String], start, goal Point) Int? {
     var distance = Map[String, Int]()
     var queue = [start.clone()]
-    var head = 0
+    var head UInt = 0
     distance.add(f"{start.row},{start.col}", 0)
 
     while head < queue.length() {
@@ -541,7 +540,7 @@ fn Circle.area() Float => 3.0 * self.radius * self.radius
 fn Circle.name() String => "circle"
 
 fn largest[T](hold items List[T], score fn(T) Float) &T? {
-    var best_at = -1
+    var best_at UInt? = null
     var best_score = -1.0
 
     for i in 0..items.length() {
@@ -553,11 +552,11 @@ fn largest[T](hold items List[T], score fn(T) Float) &T? {
         }
     }
 
-    if best_at < 0 {
+    if best_at == null {
         return null
     }
 
-    return items[best_at]
+    return items[best_at or 0]
 }
 
 fn describe(shape Shape) String {
@@ -659,7 +658,7 @@ import (
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.clock.read
-fn count_orders(path String) Int! {
+fn count_orders(path String) UInt! {
     file := open(path)?
     rows := collect(lines(file.reader()?))?
     if rows.is_empty() {
@@ -686,15 +685,15 @@ import (
     read_file from "@std/os/fs.ms",
 )
 
-fn count_rows(text String) Int {
+fn count_rows(text String) UInt {
     return text.split("\n").filter(line => not line.is_empty()).length()
 }
 
 // ms: allow_effect std.fs.read
-fn run(paths List[String]) Int! {
+fn run(paths List[String]) UInt! {
     reads := paths.map(path => read_file(path))
     files := wait_all(reads)?
-    var rows = 0
+    var rows UInt = 0
 
     for file in files {
         text := ok_or(file.decode_utf8(), Error("not UTF-8", kind: "EBADMSG"))?

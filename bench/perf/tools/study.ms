@@ -44,7 +44,7 @@ export fn fresh_directory(path String) Void! {
 }
 
 // Trial order: rotated by the trial number and reversed on odd trials.
-export fn trial_order(labels List[String], trial Int) List[String] {
+export fn trial_order(labels List[String], trial UInt) List[String] {
 	n := labels.length()
 	var order = List[String]()
 	for i in 0..n {
@@ -137,9 +137,7 @@ export fn before_median(summary JsonValue, name, operation String) Float! {
 		c := (row.get("case") or JsonValue.Null).as_string() or ""
 		op := row.get("operation")
 		same_op := (
-			operation == ""
-			or (op == null)
-			or ((op).as_string() or "") == operation
+			operation == "" or (op == null) or ((op).as_string() or "") == operation
 		)
 
 		if c == name and same_op {

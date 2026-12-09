@@ -13,19 +13,22 @@ or option violation is. Use `escape` before putting text in markup and `unescape
 character references back.
 */
 
+// A position or id that is absent.
+NONE UInt := 18446744073709551615
+
 // Limits for `parse` on input bytes, tree depth and node count. A field set to null
 // adds no limit. The defaults are a depth of 10,000 and 1,000,000 nodes, with no limit
 // on input bytes. A negative limit returns `EINVAL`, and input that exceeds a limit
 // returns `EOVERFLOW`.
 export type HtmlOptions {
 	// Maximum UTF-8 input bytes before parsing; null adds no input-size budget.
-	max_bytes Int? = null
+	max_bytes UInt? = null
 	// Maximum normalized node depth; the document is depth zero and direct children
 	// depth one.
-	max_depth Int? = 10000
+	max_depth UInt? = 10000
 	// Maximum returned nodes, including document/text/comment/doctype and implied
 	// element nodes.
-	max_nodes Int? = 1000000
+	max_nodes UInt? = 1000000
 }
 
 // An HTML attribute with its name, namespace and decoded value.
@@ -225,15 +228,16 @@ E_TEMPLATE := 12
 // generated tables), or its `data` text when the tag is not a known atom.
 type Parser {
 	src Bytes
-	size, max_open Int
+	size, max_open UInt
 	exceeded Bool = false
 	// Tokenizer state.
 	eof Bool = false
-	raw_start, raw_end, data_start, data_end, tt, pk_s, pk_e, pv_s, pv_e, attr_n Int = 0
-	attr_ks List[Int] = []
-	attr_ke List[Int] = []
-	attr_vs List[Int] = []
-	attr_ve List[Int] = []
+	raw_start, raw_end, data_start, data_end, pk_s, pk_e, pv_s, pv_e, attr_n UInt = 0
+	tt Int = 0
+	attr_ks List[UInt] = []
+	attr_ke List[UInt] = []
+	attr_vs List[UInt] = []
+	attr_ve List[UInt] = []
 	raw_tag Int = 0
 	raw_name Bytes = Bytes(values: [])
 	text_is_raw, convert_nul, allow_cdata Bool = false
@@ -241,7 +245,7 @@ type Parser {
 	// attributes are the first `tok_n` entries of the three lists.
 	tok_ty, tok_atom Int = 0
 	tok_data String = ""
-	tok_n Int = 0
+	tok_n UInt = 0
 	tok_keys List[String] = []
 	tok_vals List[String] = []
 	tok_nss List[String] = []
@@ -251,24 +255,24 @@ type Parser {
 	atom List[Int] = [0, 0]
 	data List[String] = ["", ""]
 	ns List[Int] = [0, 0]
-	parent List[Int] = [-1, -1]
-	first List[Int] = [-1, -1]
-	last List[Int] = [-1, -1]
-	prev List[Int] = [-1, -1]
-	next List[Int] = [-1, -1]
-	attr_start List[Int] = [0, 0]
-	attr_count List[Int] = [0, 0]
+	parent List[UInt] = [NONE, NONE]
+	first List[UInt] = [NONE, NONE]
+	last List[UInt] = [NONE, NONE]
+	prev List[UInt] = [NONE, NONE]
+	next List[UInt] = [NONE, NONE]
+	attr_start List[UInt] = [0, 0]
+	attr_count List[UInt] = [0, 0]
 	akey List[String] = []
 	aval List[String] = []
 	ans List[String] = []
 	// Open elements. For each entry, `oe_p` and `oe_stop` hold the index plus one of
 	// the nearest open `p` and of the nearest button-scope boundary at or below that
 	// entry (0 for none), so "is a `p` open in button scope" needs no stack walk.
-	oe List[Int] = []
-	oe_p List[Int] = []
-	oe_stop List[Int] = []
-	afe List[Int] = []
-	head, form Int = -1
+	oe List[UInt] = []
+	oe_p List[UInt] = []
+	oe_stop List[UInt] = []
+	afe List[UInt] = []
+	head, form UInt = NONE
 	frameset_ok Bool = true
 	template_stack List[Int] = []
 	im Int = 0
@@ -477,7 +481,7 @@ fn var Parser.read_script() Void {
 			var mismatch = false
 			script := "script".view_bytes()
 
-			for i in 0..6 {
+			for i in 0..script.length() {
 				c := self.read_byte()
 
 				if self.eof {
@@ -615,7 +619,7 @@ fn var Parser.read_comment() Void {
 	}
 }
 
-fn Parser.abrupt_comment_data_end() Int {
+fn Parser.abrupt_comment_data_end() UInt {
 	length := self.raw_end - self.raw_start
 
 	if length >= 4 {
@@ -636,8 +640,8 @@ fn Parser.abrupt_comment_data_end() Int {
 	return self.raw_end
 }
 
-fn Parser.byte_at(pos Int) Int {
-	if pos < 0 or pos >= self.size { return -1 }
+fn Parser.byte_at(pos UInt) Int {
+	if pos >= self.size { return -1 }
 	return self.src.get(pos).to_int()
 }
 
@@ -696,7 +700,7 @@ fn var Parser.read_markup_declaration() Int {
 fn var Parser.read_doctype() Bool {
 	word := "DOCTYPE".view_bytes()
 
-	for i in 0..7 {
+	for i in 0..word.length() {
 		c := self.read_byte()
 
 		if self.eof {
@@ -727,7 +731,7 @@ fn var Parser.read_doctype() Bool {
 fn var Parser.read_cdata() Bool {
 	word := "[CDATA[".view_bytes()
 
-	for i in 0..7 {
+	for i in 0..word.length() {
 		c := self.read_byte()
 
 		if self.eof {
@@ -773,35 +777,15 @@ fn Parser.raw_text_tag() Int {
 	start := self.data_start
 	length := self.data_end - start
 	c := lower_byte(self.byte_at(start))
-	if c == 105 and self.name_is(
-		start,
-		length,
-		"iframe",
-	) { return RAW_IFRAME }
+	if c == 105 and self.name_is(start, length, "iframe") { return RAW_IFRAME }
 
 	if c == 110 {
-		if self.name_is(
-			start,
-			length,
-			"noembed",
-		) { return RAW_NOEMBED }
-		if self.name_is(
-			start,
-			length,
-			"noframes",
-		) { return RAW_NOFRAMES }
-		if self.name_is(
-			start,
-			length,
-			"noscript",
-		) { return RAW_NOSCRIPT }
+		if self.name_is(start, length, "noembed") { return RAW_NOEMBED }
+		if self.name_is(start, length, "noframes") { return RAW_NOFRAMES }
+		if self.name_is(start, length, "noscript") { return RAW_NOSCRIPT }
 	}
 
-	if c == 112 and self.name_is(
-		start,
-		length,
-		"plaintext",
-	) { return RAW_PLAINTEXT }
+	if c == 112 and self.name_is(start, length, "plaintext") { return RAW_PLAINTEXT }
 
 	if c == 115 {
 		if self.name_is(start, length, "script") { return RAW_SCRIPT }
@@ -809,30 +793,18 @@ fn Parser.raw_text_tag() Int {
 	}
 
 	if c == 116 {
-		if self.name_is(
-			start,
-			length,
-			"textarea",
-		) { return RAW_TEXTAREA }
-		if self.name_is(
-			start,
-			length,
-			"title",
-		) { return RAW_TITLE }
+		if self.name_is(start, length, "textarea") { return RAW_TEXTAREA }
+		if self.name_is(start, length, "title") { return RAW_TITLE }
 	}
 
-	if c == 120 and self.name_is(
-		start,
-		length,
-		"xmp",
-	) { return RAW_XMP }
+	if c == 120 and self.name_is(start, length, "xmp") { return RAW_XMP }
 
 	return RAW_NONE
 }
 
 // Whether the `length` bytes at `start` equal the lower-case `word`, ignoring ASCII
 // case.
-fn Parser.name_is(start, length Int, word String) Bool {
+fn Parser.name_is(start, length UInt, word String) Bool {
 	if length != word.length() { return false }
 	return bytes_equal_fold(self.src, start, word.view_bytes())
 }
@@ -846,7 +818,9 @@ fn var Parser.read_start_tag() Int {
 
 	n := self.attr_n
 	if self.byte_at(self.raw_end - 2) == 47 {
-		if n == 0 or self.raw_end - 2 != self.attr_ve[n - 1] - 1 { return T_SELF_CLOSING }
+		if n == 0 or self.raw_end - 2 != self.attr_ve[n - 1] - 1 {
+			return T_SELF_CLOSING
+		}
 	}
 	return T_START
 }
@@ -960,7 +934,7 @@ fn var Parser.read_tag_attr_val() Void {
 	} else if quote == 39 or quote == 34 {
 		self.pv_s = self.raw_end
 
-		var idx Int? = null
+		var idx UInt? = null
 
 		if quote == 39 {
 			idx = self.src.index_of_byte(39, self.raw_end)
@@ -1167,8 +1141,7 @@ fn var Parser.load_token() Void {
 		key := lowered_text(self.src, self.attr_ks[i], self.attr_ke[i])
 		var value = convert_newlines(
 			self.src.decode_utf8_range(
-				self.attr_vs[i],
-				self.attr_ve[i],
+				self.attr_vs[i], self.attr_ve[i]
 			) or ""
 		)
 		if value.contains("&") { value = decode_references(value, true, false) }
@@ -1190,7 +1163,7 @@ fn var Parser.load_token() Void {
 // ---- node tree ----
 
 // The name of an element node.
-fn Parser.tag_name(n Int) String {
+fn Parser.tag_name(n UInt) String {
 	a := self.atom[n]
 	if a != 0 { return atom_name(a) }
 
@@ -1203,39 +1176,39 @@ fn Parser.tok_name() String {
 	return self.tok_data.clone()
 }
 
-fn var Parser.alloc(kind, atom Int, data String) Int {
+fn var Parser.alloc(kind, atom Int, data String) UInt {
 	id := self.kind.length()
 	self.kind.append(kind)
 	self.atom.append(atom)
 	self.data.append(data.clone())
 	self.ns.append(0)
-	self.parent.append(-1)
-	self.first.append(-1)
-	self.last.append(-1)
-	self.prev.append(-1)
-	self.next.append(-1)
+	self.parent.append(NONE)
+	self.first.append(NONE)
+	self.last.append(NONE)
+	self.prev.append(NONE)
+	self.next.append(NONE)
 	self.attr_start.append(self.akey.length())
 	self.attr_count.append(0)
 	return id
 }
 
 // Links `child` before `old` under `parent`; `old` of -1 appends.
-fn var Parser.insert_before(parent, child, old Int) Void {
-	var before = self.last[parent]
-	var after = -1
+fn var Parser.insert_before(parent, child, old UInt) Void {
+	var before UInt = self.last[parent]
+	var after UInt = NONE
 
-	if old >= 0 {
+	if old != NONE {
 		before = self.prev[old]
 		after = old
 	}
 
-	if before >= 0 {
+	if before != NONE {
 		self.next[before] = child
 	} else {
 		self.first[parent] = child
 	}
 
-	if after >= 0 {
+	if after != NONE {
 		self.prev[after] = child
 	} else {
 		self.last[parent] = child
@@ -1246,29 +1219,29 @@ fn var Parser.insert_before(parent, child, old Int) Void {
 	self.next[child] = after
 }
 
-fn var Parser.append_child(parent, child Int) Void {
-	self.insert_before(parent, child, -1)
+fn var Parser.append_child(parent, child UInt) Void {
+	self.insert_before(parent, child, NONE)
 }
 
-fn var Parser.remove_child(parent, child Int) Void {
+fn var Parser.remove_child(parent, child UInt) Void {
 	before := self.prev[child]
 	after := self.next[child]
 	if self.first[parent] == child { self.first[parent] = after }
-	if after >= 0 { self.prev[after] = before }
+	if after != NONE { self.prev[after] = before }
 	if self.last[parent] == child { self.last[parent] = before }
-	if before >= 0 { self.next[before] = after }
-	self.parent[child] = -1
-	self.prev[child] = -1
-	self.next[child] = -1
+	if before != NONE { self.next[before] = after }
+	self.parent[child] = NONE
+	self.prev[child] = NONE
+	self.next[child] = NONE
 }
 
-fn var Parser.detach(child Int) Void {
+fn var Parser.detach(child UInt) Void {
 	p := self.parent[child]
-	if p >= 0 { self.remove_child(p, child) }
+	if p != NONE { self.remove_child(p, child) }
 }
 
-fn var Parser.reparent_children(dst, src Int) Void {
-	while self.first[src] >= 0 {
+fn var Parser.reparent_children(dst, src UInt) Void {
+	while self.first[src] != NONE {
 		child := self.first[src]
 		self.remove_child(src, child)
 		self.append_child(dst, child)
@@ -1276,7 +1249,7 @@ fn var Parser.reparent_children(dst, src Int) Void {
 }
 
 // A copy of the node's type, atom, name and attributes (not its namespace).
-fn var Parser.clone_node(n Int) Int {
+fn var Parser.clone_node(n UInt) UInt {
 	id := self.alloc(self.kind[n], self.atom[n], self.data[n].clone())
 	start := self.attr_start[n]
 	count := self.attr_count[n]
@@ -1293,14 +1266,14 @@ fn var Parser.clone_node(n Int) Int {
 
 // ---- stacks ----
 
-fn Parser.oe_top() Int {
+fn Parser.oe_top() UInt {
 	n := self.oe.length()
-	if n == 0 { return -1 }
+	if n == 0 { return NONE }
 
 	return self.oe[n - 1]
 }
 
-fn Parser.top() Int {
+fn Parser.top() UInt {
 	n := self.oe.length()
 	if n == 0 { return 1 }
 
@@ -1319,20 +1292,20 @@ fn Parser.oe_top_atom() Int {
 }
 
 // Computes the scope marks of open element `i` from the entry below it.
-fn var Parser.mark(i Int) Void {
+fn var Parser.mark(i UInt) Void {
 	n := self.oe[i]
 	html := self.ns[n] == NS_HTML
 	a := self.atom[n]
-	var below_p = 0
-	var below_stop = 0
+	var below_p UInt = 0
+	var below_stop UInt = 0
 
 	if i > 0 {
 		below_p = self.oe_p[i - 1]
 		below_stop = self.oe_stop[i - 1]
 	}
 
-	var p = below_p
-	var stop = below_stop
+	var p UInt = below_p
+	var stop UInt = below_stop
 	if html and a == A_P { p = i + 1 }
 	if (html and a == A_BUTTON) or stop_atom(self.ns[n], a) { stop = i + 1 }
 
@@ -1345,7 +1318,7 @@ fn var Parser.mark(i Int) Void {
 	}
 }
 
-fn var Parser.oe_remark(start Int) Void {
+fn var Parser.oe_remark(start UInt) Void {
 	while self.oe_p.length() > start {
 		self.oe_p.pop()
 		self.oe_stop.pop()
@@ -1356,20 +1329,20 @@ fn var Parser.oe_remark(start Int) Void {
 	}
 }
 
-fn var Parser.oe_push(n Int) Void {
+fn var Parser.oe_push(n UInt) Void {
 	self.oe.append(n)
 	self.mark(self.oe.length() - 1)
 }
 
-fn var Parser.oe_pop() Int {
-	if self.oe.is_empty() { return -1 }
+fn var Parser.oe_pop() UInt {
+	if self.oe.is_empty() { return NONE }
 
 	self.oe_p.pop()
 	self.oe_stop.pop()
-	return self.oe.pop() or (-1)
+	return self.oe.pop() or NONE
 }
 
-fn var Parser.oe_truncate(len Int) Void {
+fn var Parser.oe_truncate(len UInt) Void {
 	while self.oe.length() > len {
 		self.oe.pop()
 		self.oe_p.pop()
@@ -1377,58 +1350,56 @@ fn var Parser.oe_truncate(len Int) Void {
 	}
 }
 
-fn var Parser.oe_insert(at, n Int) Void {
+fn var Parser.oe_insert(at, n UInt) Void {
 	self.oe.insert(at, n)
 	self.oe_remark(at)
 }
 
-fn var Parser.oe_set(i, n Int) Void {
+fn var Parser.oe_set(i, n UInt) Void {
 	self.oe[i] = n
 	self.oe_remark(i)
 }
 
-fn var Parser.oe_remove(n Int) Void {
+fn var Parser.oe_remove(n UInt) Void {
 	i := self.oe_index(n)
 
-	if i >= 0 {
+	if i != NONE {
 		self.oe.remove(i)
 		self.oe_remark(i)
 	}
 }
 
 // The position of the last occurrence of `n` in the open elements, or -1.
-fn Parser.oe_index(n Int) Int {
-	var i = self.oe.length() - 1
+fn Parser.oe_index(n UInt) UInt {
+	var i UInt = self.oe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
 		if self.oe[i] == n { return i }
-
-		i -= 1
 	}
 
-	return -1
+	return NONE
 }
 
-fn Parser.afe_index(n Int) Int {
-	var i = self.afe.length() - 1
+fn Parser.afe_index(n UInt) UInt {
+	var i UInt = self.afe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
 		if self.afe[i] == n { return i }
-
-		i -= 1
 	}
 
-	return -1
+	return NONE
 }
 
-fn var Parser.afe_remove(n Int) Void {
+fn var Parser.afe_remove(n UInt) Void {
 	i := self.afe_index(n)
-	if i >= 0 { self.afe.remove(i) }
+	if i != NONE { self.afe.remove(i) }
 }
 
-fn var Parser.afe_truncate_pop() Int {
+fn var Parser.afe_truncate_pop() UInt {
 	r := self.afe.pop()
-	return r or (-1)
+	return r or NONE
 }
 
 // Whether an HTML element with the atom is open.
@@ -1439,7 +1410,7 @@ fn Parser.oe_contains(atom Int) Bool {
 	return false
 }
 
-fn Parser.is_special_element(n Int) Bool {
+fn Parser.is_special_element(n UInt) Bool {
 	a := self.atom[n]
 	v := self.ns[n]
 	if v == NS_HTML { return is_special_atom(a) }
@@ -1452,18 +1423,20 @@ fn Parser.is_special_element(n Int) Bool {
 
 // The index of the nearest open element matching one of the atoms (-2 as the first atom
 // matches any heading) before a boundary of the scope, or -1.
-fn Parser.scope_index(s, m1, m2, m3 Int) Int {
+fn Parser.scope_index(s, m1, m2, m3 Int) UInt {
 	if s == SCOPE_BUTTON and m1 == A_P and m2 == -1 {
 		mark_p := self.oe_p.get_or(self.oe.length() - 1, 0)
 		mark_stop := self.oe_stop.get_or(self.oe.length() - 1, 0)
 		if mark_p > mark_stop { return mark_p - 1 }
 
-		return -1
+		return NONE
 	}
 
-	var i = self.oe.length() - 1
+	var i UInt = self.oe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
+
 		n := self.oe[i]
 		a := self.atom[n]
 		v := self.ns[n]
@@ -1472,40 +1445,40 @@ fn Parser.scope_index(s, m1, m2, m3 Int) Int {
 			if tag_matches(a, m1, m2, m3) { return i }
 
 			if s == SCOPE_LIST_ITEM {
-				if a == A_OL or a == A_UL { return -1 }
+				if a == A_OL or a == A_UL { return NONE }
 			} else if s == SCOPE_BUTTON {
-				if a == A_BUTTON { return -1 }
+				if a == A_BUTTON { return NONE }
 			} else if s == SCOPE_TABLE {
-				if a == A_HTML or a == A_TABLE or a == A_TEMPLATE { return -1 }
+				if a == A_HTML or a == A_TABLE or a == A_TEMPLATE { return NONE }
 			} else if s == SCOPE_SELECT {
-				if a != A_OPTGROUP and a != A_OPTION { return -1 }
+				if a != A_OPTGROUP and a != A_OPTION { return NONE }
 			}
 		}
 
-		if s <= SCOPE_BUTTON and stop_atom(v, a) { return -1 }
-
-		i -= 1
+		if s <= SCOPE_BUTTON and stop_atom(v, a) { return NONE }
 	}
 
-	return -1
+	return NONE
 }
 
 fn var Parser.pop_until(s, m1, m2, m3 Int) Bool {
 	i := self.scope_index(s, m1, m2, m3)
-	if i < 0 { return false }
+	if i == NONE { return false }
 
 	self.oe_truncate(i)
 	return true
 }
 
 fn Parser.element_in_scope(s, m1, m2, m3 Int) Bool {
-	return self.scope_index(s, m1, m2, m3) >= 0
+	return self.scope_index(s, m1, m2, m3) != NONE
 }
 
 fn var Parser.clear_stack_to_context(s Int) Void {
-	var i = self.oe.length() - 1
+	var i UInt = self.oe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
+
 		a := self.atom[self.oe[i]]
 		var hit = false
 
@@ -1515,10 +1488,7 @@ fn var Parser.clear_stack_to_context(s Int) Void {
 			hit = a == A_HTML or a == A_TR or a == A_TEMPLATE
 		} else if s == SCOPE_TABLE_BODY {
 			hit = (
-				a == A_HTML
-				or a == A_TBODY
-				or a == A_TFOOT
-				or a == A_THEAD
+				a == A_HTML or a == A_TBODY or a == A_TFOOT or a == A_THEAD
 				or a == A_TEMPLATE
 			)
 		}
@@ -1527,8 +1497,6 @@ fn var Parser.clear_stack_to_context(s Int) Void {
 			self.oe_truncate(i + 1)
 			return
 		}
-
-		i -= 1
 	}
 }
 
@@ -1541,7 +1509,7 @@ fn var Parser.parse_generic_raw_text_element() Void {
 // Pops elements whose end tags are implied, stopping before an element with atom
 // `skip_atom` (-1 for none).
 fn var Parser.generate_implied_end_tags(skip_atom Int) Void {
-	var i = self.oe.length()
+	var i UInt = self.oe.length()
 
 	while i > 0 {
 		n := self.oe[i - 1]
@@ -1557,7 +1525,7 @@ fn var Parser.generate_implied_end_tags(skip_atom Int) Void {
 	self.oe_truncate(i)
 }
 
-fn var Parser.add_child(n Int) Void {
+fn var Parser.add_child(n UInt) Void {
 	if self.should_foster_parent() {
 		self.foster_parent(n)
 	} else {
@@ -1573,43 +1541,42 @@ fn Parser.should_foster_parent() Bool {
 	return self.foster_parenting and is_table_context(self.top_atom())
 }
 
-fn Parser.oe_last_atom(atom Int) Int {
-	var i = self.oe.length() - 1
+fn Parser.oe_last_atom(atom Int) UInt {
+	var i UInt = self.oe.length()
 
-	while i >= 0 {
-		if self.atom[self.oe[i]] == atom { return i }
-
+	while i > 0 {
 		i -= 1
+		if self.atom[self.oe[i]] == atom { return i }
 	}
 
-	return -1
+	return NONE
 }
 
-fn var Parser.foster_parent(n Int) Void {
+fn var Parser.foster_parent(n UInt) Void {
 	table_i := self.oe_last_atom(A_TABLE)
 	template_j := self.oe_last_atom(A_TEMPLATE)
 
-	if template_j >= 0 and (table_i < 0 or template_j > table_i) {
+	if template_j != NONE and (table_i == NONE or template_j > table_i) {
 		self.append_child(self.oe[template_j], n)
 		return
 	}
 
-	var table = -1
-	if table_i >= 0 { table = self.oe[table_i] }
+	var table UInt = NONE
+	if table_i != NONE { table = self.oe[table_i] }
 
-	var parent = self.oe[0]
+	var parent UInt = self.oe[0]
 
-	if table >= 0 {
+	if table != NONE {
 		parent = self.parent[table]
-		if parent < 0 {
+		if parent == NONE {
 			parent = self.oe[table_i - 1]
 		}
 	}
 
-	var before = self.last[parent]
-	if table >= 0 { before = self.prev[table] }
+	var before UInt = self.last[parent]
+	if table != NONE { before = self.prev[table] }
 
-	if before >= 0 and self.kind[before] == K_TEXT and self.kind[n] == K_TEXT {
+	if before != NONE and self.kind[before] == K_TEXT and self.kind[n] == K_TEXT {
 		self.data[before] = self.data[before].concat(self.data[n])
 		self.data[n] = ""
 		return
@@ -1630,7 +1597,7 @@ fn var Parser.add_text(text String) Void {
 	t := self.top()
 	l := self.last[t]
 
-	if l >= 0 and self.kind[l] == K_TEXT {
+	if l != NONE and self.kind[l] == K_TEXT {
 		self.data[l] = self.data[l].concat(text)
 		return
 	}
@@ -1650,7 +1617,7 @@ fn var Parser.append_doc_comment() Void {
 }
 
 // Copies the current token's attributes onto node `id`, which has none yet.
-fn var Parser.set_token_attributes(id Int) Void {
+fn var Parser.set_token_attributes(id UInt) Void {
 	self.attr_start[id] = self.akey.length()
 
 	for i in 0..self.tok_n {
@@ -1671,7 +1638,7 @@ fn var Parser.add_element() Void {
 
 // Whether node `n` and the current token have the same attributes (name, namespace and
 // value), in any order.
-fn Parser.same_attributes(n Int) Bool {
+fn Parser.same_attributes(n UInt) Bool {
 	count := self.attr_count[n]
 	if count != self.tok_n { return false }
 
@@ -1701,8 +1668,8 @@ fn var Parser.add_formatting_element() Void {
 	tag_atom := self.tok_atom
 	self.add_element()
 
-	var identical = 0
-	var i = self.afe.length()
+	var identical UInt = 0
+	var i UInt = self.afe.length()
 
 	while i > 0 {
 		i -= 1
@@ -1710,10 +1677,8 @@ fn var Parser.add_formatting_element() Void {
 		id := self.afe[i]
 		if self.kind[id] == K_MARKER { break }
 		if (
-			self.kind[id] != K_ELEMENT
-			or self.ns[id] != NS_HTML
-			or self.atom[id] != tag_atom
-			or not self.same_attributes(id)
+			self.kind[id] != K_ELEMENT or self.ns[id] != NS_HTML
+			or self.atom[id] != tag_atom or not self.same_attributes(id)
 		) {
 			continue
 		}
@@ -1728,7 +1693,7 @@ fn var Parser.add_formatting_element() Void {
 fn var Parser.clear_active_formatting_elements() Void {
 	while true {
 		n := self.afe_truncate_pop()
-		if self.afe.is_empty() or n < 0 or self.kind[n] == K_MARKER { return }
+		if self.afe.is_empty() or n == NONE or self.kind[n] == K_MARKER { return }
 	}
 }
 
@@ -1736,35 +1701,34 @@ fn var Parser.reconstruct_active_formatting_elements() Void {
 	if self.afe.is_empty() { return }
 
 	top := self.afe[self.afe.length() - 1]
-	if self.kind[top] == K_MARKER or self.oe_index(top) >= 0 { return }
+	if self.kind[top] == K_MARKER or self.oe_index(top) != NONE { return }
 
-	var n = top
+	// Rewind to the entry after the last marker or open element.
 	var i = self.afe.length() - 1
 
-	while self.kind[n] != K_MARKER and self.oe_index(n) < 0 {
-		if i == 0 {
-			i = -1
-			break
-		}
+	while i > 0 {
+		n := self.afe[i - 1]
+		if self.kind[n] == K_MARKER or self.oe_index(n) != NONE { break }
 
 		i -= 1
-		n = self.afe[i]
 	}
 
 	while true {
-		i += 1
-
 		clone := self.clone_node(self.afe[i])
 		self.add_child(clone)
 		self.afe[i] = clone
 		if i == self.afe.length() - 1 { break }
+
+		i += 1
 	}
 }
 
 fn var Parser.reset_insertion_mode() Void {
-	var i = self.oe.length() - 1
+	var i UInt = self.oe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
+
 		n := self.oe[i]
 		last := i == 0
 		a := self.atom[n]
@@ -1772,13 +1736,13 @@ fn var Parser.reset_insertion_mode() Void {
 		if a == A_SELECT {
 			if not last {
 				first := self.oe[0]
-				var ancestor = n
+				var ancestor UInt = n
 
 				while ancestor != first {
 					idx := self.oe_index(ancestor)
 					var at = idx - 1
-					if idx < 0 { at = 0 }
-					if at < 0 { at = 0 }
+					if idx == NONE { at = 0 }
+					if at == NONE { at = 0 }
 					ancestor = self.oe[at]
 
 					anc := self.atom[ancestor]
@@ -1858,7 +1822,7 @@ fn var Parser.reset_insertion_mode() Void {
 		}
 
 		if a == A_HTML {
-			if self.head < 0 {
+			if self.head == NONE {
 				self.im = IM_BEFORE_HEAD
 			} else {
 				self.im = IM_AFTER_HEAD
@@ -1871,13 +1835,11 @@ fn var Parser.reset_insertion_mode() Void {
 			self.im = IM_IN_BODY
 			return
 		}
-
-		i -= 1
 	}
 }
 
 // Adds the current token's attributes that node `dst` lacks, after its own.
-fn var Parser.copy_attributes(dst Int) Void {
+fn var Parser.copy_attributes(dst UInt) Void {
 	if self.tok_n == 0 { return }
 
 	count := self.attr_count[dst]
@@ -1921,7 +1883,9 @@ fn var Parser.copy_attributes(dst Int) Void {
 
 fn Parser.tok_attr_is_hidden_input() Bool {
 	for i in 0..self.tok_n {
-		if self.tok_keys[i] == "type" and ascii_equal_fold(self.tok_vals[i], "hidden") { return true }
+		if self.tok_keys[i] == "type" and ascii_equal_fold(self.tok_vals[i], "hidden") {
+			return true
+		}
 	}
 	return false
 }
@@ -2070,10 +2034,7 @@ fn var Parser.in_head_im() Bool {
 		if a == A_HTML { return self.in_body_im() }
 
 		if (
-			a == A_BASE
-			or a == A_BASEFONT
-			or a == A_BGSOUND
-			or a == A_LINK
+			a == A_BASE or a == A_BASEFONT or a == A_BGSOUND or a == A_LINK
 			or a == A_META
 		) {
 			self.add_element()
@@ -2127,23 +2088,21 @@ fn var Parser.in_head_im() Bool {
 		}
 
 		if a == A_TEMPLATE {
-			if not self.oe_contains(
-				A_TEMPLATE
-			) { return true }
+			if not self.oe_contains(A_TEMPLATE) { return true }
 
 			self.generate_implied_end_tags(-1)
 
-			var i = self.oe.length() - 1
+			var i UInt = self.oe.length()
 
-			while i >= 0 {
+			while i > 0 {
+				i -= 1
+
 				n := self.oe[i]
 
 				if self.ns[n] == NS_HTML and self.atom[n] == A_TEMPLATE {
 					self.oe_truncate(i)
 					break
 				}
-
-				i -= 1
 			}
 
 			self.clear_active_formatting_elements()
@@ -2186,19 +2145,12 @@ fn var Parser.after_head_im() Bool {
 		}
 
 		if (
-			a == A_BASE
-			or a == A_BASEFONT
-			or a == A_BGSOUND
-			or a == A_LINK
-			or a == A_META
-			or a == A_NOFRAMES
-			or a == A_SCRIPT
-			or a == A_STYLE
-			or a == A_TEMPLATE
-			or a == A_TITLE
+			a == A_BASE or a == A_BASEFONT or a == A_BGSOUND or a == A_LINK
+			or a == A_META or a == A_NOFRAMES or a == A_SCRIPT or a == A_STYLE
+			or a == A_TEMPLATE or a == A_TITLE
 		) {
-			var head = self.head
-			if head < 0 { head = 1 }
+			var head UInt = self.head
+			if head == NONE { head = 1 }
 			self.oe_push(head)
 
 			r := self.in_head_im()
@@ -2228,7 +2180,7 @@ fn var Parser.in_body_im() Bool {
 		var d = self.tok_data.clone()
 		t := self.oe_top()
 
-		if t >= 0 and self.first[t] < 0 {
+		if t != NONE and self.first[t] == NONE {
 			a := self.atom[t]
 			if a == A_PRE or a == A_LISTING { d = strip_leading_newline(d) }
 		}
@@ -2284,8 +2236,7 @@ fn var Parser.in_body_start_tag() Bool {
 		}
 	} else if rule == S_FRAMESET {
 		if (
-			not self.frameset_ok
-			or self.oe.length() < 2
+			not self.frameset_ok or self.oe.length() < 2
 			or self.atom[self.oe[1]] != A_BODY
 		) {
 			return true
@@ -2309,15 +2260,11 @@ fn var Parser.in_body_start_tag() Bool {
 		self.add_element()
 		self.frameset_ok = false
 	} else if rule == S_FORM {
-		if self.form >= 0 and not self.oe_contains(
-			A_TEMPLATE
-		) { return true }
+		if self.form != NONE and not self.oe_contains(A_TEMPLATE) { return true }
 
 		self.pop_p()
 		self.add_element()
-		if not self.oe_contains(
-			A_TEMPLATE
-		) { self.form = self.top() }
+		if not self.oe_contains(A_TEMPLATE) { self.form = self.top() }
 	} else if rule == S_LI {
 		self.frameset_ok = false
 		self.close_list_item(A_LI, -1)
@@ -2337,7 +2284,7 @@ fn var Parser.in_body_start_tag() Bool {
 		self.add_element()
 		self.frameset_ok = false
 	} else if rule == S_ANCHOR {
-		var i = self.afe.length()
+		var i UInt = self.afe.length()
 
 		while i > 0 and self.kind[self.afe[i - 1]] != K_MARKER {
 			i -= 1
@@ -2431,12 +2378,9 @@ fn var Parser.in_body_start_tag() Bool {
 		self.reconstruct_active_formatting_elements()
 		self.add_element()
 	} else if rule == S_RUBY_BASE {
-		if self.element_in_scope(
-			SCOPE_DEFAULT,
-			A_RUBY,
-			-1,
-			-1,
-		) { self.generate_implied_end_tags(-1) }
+		if self.element_in_scope(SCOPE_DEFAULT, A_RUBY, -1, -1) {
+			self.generate_implied_end_tags(-1)
+		}
 		self.add_element()
 	} else if rule == S_RUBY_TEXT {
 		if self.element_in_scope(SCOPE_DEFAULT, A_RUBY, -1, -1) {
@@ -2482,21 +2426,20 @@ fn var Parser.in_body_start_tag() Bool {
 // The `li` / `dd` / `dt` loop of the start-tag rules: closes an open item of the same
 // kind.
 fn var Parser.close_list_item(a1, a2 Int) Void {
-	var i = self.oe.length() - 1
+	var i UInt = self.oe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
+
 		node := self.oe[i]
 		a := self.atom[node]
 
 		if a == a1 or a == a2 {
 			self.oe_truncate(i)
 		} else if (
-			a == A_ADDRESS
-			or a == A_DIV
-			or a == A_P
+			a == A_ADDRESS or a == A_DIV or a == A_P
 			or not self.is_special_element(node)
 		) {
-			i -= 1
 			continue
 		}
 
@@ -2509,12 +2452,9 @@ fn var Parser.in_body_end_tag() Bool {
 	rule := body_end_class(tag)
 
 	if rule == E_BODY {
-		if self.element_in_scope(
-			SCOPE_DEFAULT,
-			A_BODY,
-			-1,
-			-1,
-		) { self.im = IM_AFTER_BODY }
+		if self.element_in_scope(SCOPE_DEFAULT, A_BODY, -1, -1) {
+			self.im = IM_AFTER_BODY
+		}
 	} else if rule == E_HTML {
 		if self.element_in_scope(SCOPE_DEFAULT, A_BODY, -1, -1) {
 			self.parse_implied_token(T_END, A_BODY)
@@ -2527,7 +2467,7 @@ fn var Parser.in_body_end_tag() Bool {
 	} else if rule == E_FORM {
 		if self.oe_contains(A_TEMPLATE) {
 			i := self.scope_index(SCOPE_DEFAULT, A_FORM, -1, -1)
-			if i < 0 { return true }
+			if i == NONE { return true }
 
 			self.generate_implied_end_tags(-1)
 			if self.atom[self.oe[i]] != A_FORM { return true }
@@ -2535,10 +2475,10 @@ fn var Parser.in_body_end_tag() Bool {
 			_popped := self.pop_until(SCOPE_DEFAULT, A_FORM, -1, -1)
 		} else {
 			node := self.form
-			self.form = -1
+			self.form = NONE
 
 			i := self.scope_index(SCOPE_DEFAULT, A_FORM, -1, -1)
-			if node < 0 or i < 0 or self.oe[i] != node { return true }
+			if node == NONE or i == NONE or self.oe[i] != node { return true }
 
 			self.generate_implied_end_tags(-1)
 			self.oe_remove(node)
@@ -2557,12 +2497,9 @@ fn var Parser.in_body_end_tag() Bool {
 	} else if rule == E_FORMATTING {
 		self.in_body_end_tag_formatting(tag, atom_name(tag))
 	} else if rule == E_APPLET {
-		if self.pop_until(
-			SCOPE_DEFAULT,
-			tag,
-			-1,
-			-1,
-		) { self.clear_active_formatting_elements() }
+		if self.pop_until(SCOPE_DEFAULT, tag, -1, -1) {
+			self.clear_active_formatting_elements()
+		}
 	} else if rule == E_BR {
 		self.tok_ty = T_START
 		return false
@@ -2580,19 +2517,20 @@ fn var Parser.in_body_end_tag_formatting(tag_atom Int, tag_name String) Void {
 	current := self.oe_top()
 
 	if (
-		current >= 0
-		and self.tag_name(current) == tag_name
-		and self.afe_index(current) < 0
+		current != NONE and self.tag_name(current) == tag_name
+		and self.afe_index(current) == NONE
 	) {
 		_popped := self.oe_pop()
 		return
 	}
 
 	for _round in 0..8 {
-		var formatting = -1
-		var j = self.afe.length() - 1
+		var formatting UInt = NONE
+		var j UInt = self.afe.length()
 
-		while j >= 0 {
+		while j > 0 {
+			j -= 1
+
 			n := self.afe[j]
 			if self.kind[n] == K_MARKER { break }
 
@@ -2600,30 +2538,23 @@ fn var Parser.in_body_end_tag_formatting(tag_atom Int, tag_name String) Void {
 				formatting = n
 				break
 			}
-
-			j -= 1
 		}
 
-		if formatting < 0 {
+		if formatting == NONE {
 			self.in_body_end_tag_other(tag_atom, tag_name)
 			return
 		}
 
 		fe_index := self.oe_index(formatting)
 
-		if fe_index < 0 {
+		if fe_index == NONE {
 			self.afe_remove(formatting)
 			return
 		}
 
-		if not self.element_in_scope(
-			SCOPE_DEFAULT,
-			tag_atom,
-			-1,
-			-1,
-		) { return }
+		if not self.element_in_scope(SCOPE_DEFAULT, tag_atom, -1, -1) { return }
 
-		var furthest = -1
+		var furthest UInt = NONE
 
 		for k in fe_index..self.oe.length() {
 			if self.is_special_element(self.oe[k]) {
@@ -2632,10 +2563,10 @@ fn var Parser.in_body_end_tag_formatting(tag_atom Int, tag_name String) Void {
 			}
 		}
 
-		if furthest < 0 {
+		if furthest == NONE {
 			while true {
 				e := self.oe_pop()
-				if e == formatting or e < 0 { break }
+				if e == formatting or e == NONE { break }
 			}
 
 			self.afe_remove(formatting)
@@ -2643,10 +2574,10 @@ fn var Parser.in_body_end_tag_formatting(tag_atom Int, tag_name String) Void {
 		}
 
 		common_ancestor := self.oe[fe_index - 1]
-		var bookmark = self.afe_index(formatting)
-		var last_node = furthest
-		var node = -1
-		var x = self.oe_index(furthest)
+		var bookmark UInt = self.afe_index(formatting)
+		var last_node UInt = furthest
+		var node UInt = NONE
+		var x UInt = self.oe_index(furthest)
 		var steps = 0
 
 		while true {
@@ -2657,13 +2588,13 @@ fn var Parser.in_body_end_tag_formatting(tag_atom Int, tag_name String) Void {
 
 			ni := self.afe_index(node)
 
-			if steps > 3 and ni >= 0 {
+			if steps > 3 and ni != NONE {
 				self.afe_remove(node)
 				if ni <= bookmark { bookmark -= 1 }
 				continue
 			}
 
-			if ni < 0 {
+			if ni == NONE {
 				self.oe_remove(node)
 				continue
 			}
@@ -2672,7 +2603,7 @@ fn var Parser.in_body_end_tag_formatting(tag_atom Int, tag_name String) Void {
 			self.afe[ni] = clone
 
 			oi := self.oe_index(node)
-			if oi >= 0 { self.oe_set(oi, clone) }
+			if oi != NONE { self.oe_set(oi, clone) }
 			node = clone
 			if last_node == furthest {
 				bookmark = self.afe_index(node) + 1
@@ -2695,25 +2626,27 @@ fn var Parser.in_body_end_tag_formatting(tag_atom Int, tag_name String) Void {
 		self.append_child(furthest, clone)
 
 		old := self.afe_index(formatting)
-		if old >= 0 and old < bookmark { bookmark -= 1 }
+		if old != NONE and old < bookmark { bookmark -= 1 }
 		self.afe_remove(formatting)
 
-		var at = bookmark
-		if at < 0 { at = 0 }
+		var at UInt = bookmark
+		if at == NONE { at = 0 }
 		if at > self.afe.length() { at = self.afe.length() }
 		self.afe.insert(at, clone)
 		self.oe_remove(formatting)
 
 		fi := self.oe_index(furthest)
-		place := if fi >= 0 { fi + 1 } else { 0 }
+		place := if fi != NONE { fi + 1 } else { 0 }
 		self.oe_insert(place, clone)
 	}
 }
 
 fn var Parser.in_body_end_tag_other(tag_atom Int, tag_name String) Void {
-	var i = self.oe.length() - 1
+	var i UInt = self.oe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
+
 		n := self.oe[i]
 
 		if self.atom[n] == tag_atom and (tag_atom != 0 or self.data[n] == tag_name) {
@@ -2722,8 +2655,6 @@ fn var Parser.in_body_end_tag_other(tag_atom Int, tag_name String) Void {
 		}
 
 		if self.is_special_element(n) { break }
-
-		i -= 1
 	}
 }
 
@@ -2733,7 +2664,7 @@ fn var Parser.text_im() Bool {
 	} else if self.tok_ty == T_TEXT {
 		var d = self.tok_data.clone()
 		t := self.oe_top()
-		if t >= 0 and self.atom[t] == A_TEXTAREA and self.first[t] < 0 {
+		if t != NONE and self.atom[t] == A_TEXTAREA and self.first[t] == NONE {
 			d = strip_leading_newline(d)
 		}
 		if d == "" { return true }
@@ -2804,7 +2735,9 @@ fn var Parser.in_table_im() Bool {
 			return true
 		}
 
-		if a == A_STYLE or a == A_SCRIPT or a == A_TEMPLATE { return self.in_head_im() }
+		if a == A_STYLE or a == A_SCRIPT or a == A_TEMPLATE {
+			return self.in_head_im()
+		}
 
 		if a == A_INPUT {
 			if self.tok_attr_is_hidden_input() {
@@ -2814,9 +2747,7 @@ fn var Parser.in_table_im() Bool {
 				return true
 			}
 		} else if a == A_FORM {
-			if self.oe_contains(
-				A_TEMPLATE
-			) or self.form >= 0 { return true }
+			if self.oe_contains(A_TEMPLATE) or self.form != NONE { return true }
 
 			self.add_element()
 			self.form = self.oe_pop()
@@ -2833,27 +2764,16 @@ fn var Parser.in_table_im() Bool {
 		a := self.tok_atom
 
 		if a == A_TABLE {
-			if self.pop_until(
-				SCOPE_TABLE,
-				A_TABLE,
-				-1,
-				-1,
-			) { self.reset_insertion_mode() }
+			if self.pop_until(SCOPE_TABLE, A_TABLE, -1, -1) {
+				self.reset_insertion_mode()
+			}
 			return true
 		}
 
 		if (
-			a == A_BODY
-			or a == A_CAPTION
-			or a == A_COL
-			or a == A_COLGROUP
-			or a == A_HTML
-			or a == A_TBODY
-			or a == A_TD
-			or a == A_TFOOT
-			or a == A_TH
-			or a == A_THEAD
-			or a == A_TR
+			a == A_BODY or a == A_CAPTION or a == A_COL or a == A_COLGROUP
+			or a == A_HTML or a == A_TBODY or a == A_TD or a == A_TFOOT or a == A_TH
+			or a == A_THEAD or a == A_TR
 		) {
 			return true
 		}
@@ -2879,21 +2799,10 @@ fn var Parser.in_caption_im() Bool {
 		a := self.tok_atom
 
 		if (
-			a == A_CAPTION
-			or a == A_COL
-			or a == A_COLGROUP
-			or a == A_TBODY
-			or a == A_TD
-			or a == A_TFOOT
-			or a == A_THEAD
-			or a == A_TR
+			a == A_CAPTION or a == A_COL or a == A_COLGROUP or a == A_TBODY or a == A_TD
+			or a == A_TFOOT or a == A_THEAD or a == A_TR
 		) {
-			if not self.pop_until(
-				SCOPE_TABLE,
-				A_CAPTION,
-				-1,
-				-1,
-			) { return true }
+			if not self.pop_until(SCOPE_TABLE, A_CAPTION, -1, -1) { return true }
 
 			self.clear_active_formatting_elements()
 			self.im = IM_IN_TABLE
@@ -2920,12 +2829,7 @@ fn var Parser.in_caption_im() Bool {
 		}
 
 		if a == A_TABLE {
-			if not self.pop_until(
-				SCOPE_TABLE,
-				A_CAPTION,
-				-1,
-				-1,
-			) { return true }
+			if not self.pop_until(SCOPE_TABLE, A_CAPTION, -1, -1) { return true }
 
 			self.clear_active_formatting_elements()
 			self.im = IM_IN_TABLE
@@ -2933,16 +2837,8 @@ fn var Parser.in_caption_im() Bool {
 		}
 
 		if (
-			a == A_BODY
-			or a == A_COL
-			or a == A_COLGROUP
-			or a == A_HTML
-			or a == A_TBODY
-			or a == A_TD
-			or a == A_TFOOT
-			or a == A_TH
-			or a == A_THEAD
-			or a == A_TR
+			a == A_BODY or a == A_COL or a == A_COLGROUP or a == A_HTML or a == A_TBODY
+			or a == A_TD or a == A_TFOOT or a == A_TH or a == A_THEAD or a == A_TR
 		) {
 			return true
 		}
@@ -3014,12 +2910,8 @@ fn var Parser.in_table_body_im() Bool {
 		}
 
 		if (
-			a == A_CAPTION
-			or a == A_COL
-			or a == A_COLGROUP
-			or a == A_TBODY
-			or a == A_TFOOT
-			or a == A_THEAD
+			a == A_CAPTION or a == A_COL or a == A_COLGROUP or a == A_TBODY
+			or a == A_TFOOT or a == A_THEAD
 		) {
 			if self.pop_until(SCOPE_TABLE, A_TBODY, A_THEAD, A_TFOOT) {
 				self.im = IM_IN_TABLE
@@ -3052,14 +2944,8 @@ fn var Parser.in_table_body_im() Bool {
 		}
 
 		if (
-			a == A_BODY
-			or a == A_CAPTION
-			or a == A_COL
-			or a == A_COLGROUP
-			or a == A_HTML
-			or a == A_TD
-			or a == A_TH
-			or a == A_TR
+			a == A_BODY or a == A_CAPTION or a == A_COL or a == A_COLGROUP
+			or a == A_HTML or a == A_TD or a == A_TH or a == A_TR
 		) {
 			return true
 		}
@@ -3084,13 +2970,8 @@ fn var Parser.in_row_im() Bool {
 		}
 
 		if (
-			a == A_CAPTION
-			or a == A_COL
-			or a == A_COLGROUP
-			or a == A_TBODY
-			or a == A_TFOOT
-			or a == A_THEAD
-			or a == A_TR
+			a == A_CAPTION or a == A_COL or a == A_COLGROUP or a == A_TBODY
+			or a == A_TFOOT or a == A_THEAD or a == A_TR
 		) {
 			if self.pop_until(SCOPE_TABLE, A_TR, -1, -1) {
 				self.im = IM_IN_TABLE_BODY
@@ -3103,12 +2984,7 @@ fn var Parser.in_row_im() Bool {
 		a := self.tok_atom
 
 		if a == A_TR {
-			if self.pop_until(
-				SCOPE_TABLE,
-				A_TR,
-				-1,
-				-1,
-			) { self.im = IM_IN_TABLE_BODY }
+			if self.pop_until(SCOPE_TABLE, A_TR, -1, -1) { self.im = IM_IN_TABLE_BODY }
 			return true
 		}
 
@@ -3131,13 +3007,8 @@ fn var Parser.in_row_im() Bool {
 		}
 
 		if (
-			a == A_BODY
-			or a == A_CAPTION
-			or a == A_COL
-			or a == A_COLGROUP
-			or a == A_HTML
-			or a == A_TD
-			or a == A_TH
+			a == A_BODY or a == A_CAPTION or a == A_COL or a == A_COLGROUP
+			or a == A_HTML or a == A_TD or a == A_TH
 		) {
 			return true
 		}
@@ -3151,15 +3022,8 @@ fn var Parser.in_cell_im() Bool {
 		a := self.tok_atom
 
 		if (
-			a == A_CAPTION
-			or a == A_COL
-			or a == A_COLGROUP
-			or a == A_TBODY
-			or a == A_TD
-			or a == A_TFOOT
-			or a == A_TH
-			or a == A_THEAD
-			or a == A_TR
+			a == A_CAPTION or a == A_COL or a == A_COLGROUP or a == A_TBODY or a == A_TD
+			or a == A_TFOOT or a == A_TH or a == A_THEAD or a == A_TR
 		) {
 			if self.pop_until(SCOPE_TABLE, A_TD, A_TH, -1) {
 				self.clear_active_formatting_elements()
@@ -3181,12 +3045,7 @@ fn var Parser.in_cell_im() Bool {
 		a := self.tok_atom
 
 		if a == A_TD or a == A_TH {
-			if not self.pop_until(
-				SCOPE_TABLE,
-				a,
-				-1,
-				-1,
-			) { return true }
+			if not self.pop_until(SCOPE_TABLE, a, -1, -1) { return true }
 
 			self.clear_active_formatting_elements()
 			self.im = IM_IN_ROW
@@ -3194,29 +3053,18 @@ fn var Parser.in_cell_im() Bool {
 		}
 
 		if (
-			a == A_BODY
-			or a == A_CAPTION
-			or a == A_COL
-			or a == A_COLGROUP
+			a == A_BODY or a == A_CAPTION or a == A_COL or a == A_COLGROUP
 			or a == A_HTML
 		) {
 			return true
 		}
 
 		if a == A_TABLE or a == A_TBODY or a == A_TFOOT or a == A_THEAD or a == A_TR {
-			if not self.element_in_scope(
-				SCOPE_TABLE,
-				a,
-				-1,
-				-1,
-			) { return true }
+			if not self.element_in_scope(SCOPE_TABLE, a, -1, -1) { return true }
 
-			if self.pop_until(
-				SCOPE_TABLE,
-				A_TD,
-				A_TH,
-				-1,
-			) { self.clear_active_formatting_elements() }
+			if self.pop_until(SCOPE_TABLE, A_TD, A_TH, -1) {
+				self.clear_active_formatting_elements()
+			}
 			self.im = IM_IN_ROW
 			return false
 		}
@@ -3241,12 +3089,7 @@ fn var Parser.in_select_im() Bool {
 			if self.top_atom() == A_OPTGROUP { _popped := self.oe_pop() }
 			self.add_element()
 		} else if a == A_SELECT {
-			if not self.pop_until(
-				SCOPE_SELECT,
-				A_SELECT,
-				-1,
-				-1,
-			) { return true }
+			if not self.pop_until(SCOPE_SELECT, A_SELECT, -1, -1) { return true }
 
 			self.reset_insertion_mode()
 		} else if a == A_INPUT or a == A_KEYGEN or a == A_TEXTAREA {
@@ -3260,14 +3103,8 @@ fn var Parser.in_select_im() Bool {
 		} else if a == A_SCRIPT or a == A_TEMPLATE {
 			return self.in_head_im()
 		} else if (
-			a == A_IFRAME
-			or a == A_NOEMBED
-			or a == A_NOFRAMES
-			or a == A_NOSCRIPT
-			or a == A_PLAINTEXT
-			or a == A_STYLE
-			or a == A_TITLE
-			or a == A_XMP
+			a == A_IFRAME or a == A_NOEMBED or a == A_NOFRAMES or a == A_NOSCRIPT
+			or a == A_PLAINTEXT or a == A_STYLE or a == A_TITLE or a == A_XMP
 		) {
 			self.next_is_not_raw_text()
 			return true
@@ -3284,12 +3121,7 @@ fn var Parser.in_select_im() Bool {
 				self.oe_truncate(i)
 			}
 		} else if a == A_SELECT {
-			if not self.pop_until(
-				SCOPE_SELECT,
-				A_SELECT,
-				-1,
-				-1,
-			) { return true }
+			if not self.pop_until(SCOPE_SELECT, A_SELECT, -1, -1) { return true }
 
 			self.reset_insertion_mode()
 		} else if a == A_TEMPLATE {
@@ -3311,14 +3143,8 @@ fn var Parser.in_select_in_table_im() Bool {
 		a := self.tok_atom
 
 		if (
-			a == A_CAPTION
-			or a == A_TABLE
-			or a == A_TBODY
-			or a == A_TFOOT
-			or a == A_THEAD
-			or a == A_TR
-			or a == A_TD
-			or a == A_TH
+			a == A_CAPTION or a == A_TABLE or a == A_TBODY or a == A_TFOOT
+			or a == A_THEAD or a == A_TR or a == A_TD or a == A_TH
 		) {
 			if (
 				self.tok_ty == T_END
@@ -3327,15 +3153,15 @@ fn var Parser.in_select_in_table_im() Bool {
 				return true
 			}
 
-			var i = self.oe.length() - 1
+			var i UInt = self.oe.length()
 
-			while i >= 0 {
+			while i > 0 {
+				i -= 1
+
 				if self.atom[self.oe[i]] == A_SELECT {
 					self.oe_truncate(i)
 					break
 				}
-
-				i -= 1
 			}
 
 			self.reset_insertion_mode()
@@ -3360,25 +3186,15 @@ fn var Parser.in_template_im() Bool {
 	if self.tok_ty == T_START {
 		a := self.tok_atom
 		if (
-			a == A_BASE
-			or a == A_BASEFONT
-			or a == A_BGSOUND
-			or a == A_LINK
-			or a == A_META
-			or a == A_NOFRAMES
-			or a == A_SCRIPT
-			or a == A_STYLE
-			or a == A_TEMPLATE
-			or a == A_TITLE
+			a == A_BASE or a == A_BASEFONT or a == A_BGSOUND or a == A_LINK
+			or a == A_META or a == A_NOFRAMES or a == A_SCRIPT or a == A_STYLE
+			or a == A_TEMPLATE or a == A_TITLE
 		) {
 			return self.in_head_im()
 		}
 
 		if (
-			a == A_CAPTION
-			or a == A_COLGROUP
-			or a == A_TBODY
-			or a == A_TFOOT
+			a == A_CAPTION or a == A_COLGROUP or a == A_TBODY or a == A_TFOOT
 			or a == A_THEAD
 		) {
 			self.set_template_top(IM_IN_TABLE)
@@ -3401,23 +3217,21 @@ fn var Parser.in_template_im() Bool {
 	}
 
 	if self.tok_ty == T_ERROR {
-		if not self.oe_contains(
-			A_TEMPLATE
-		) { return true }
+		if not self.oe_contains(A_TEMPLATE) { return true }
 
 		self.generate_implied_end_tags(-1)
 
-		var i = self.oe.length() - 1
+		var i UInt = self.oe.length()
 
-		while i >= 0 {
+		while i > 0 {
+			i -= 1
+
 			n := self.oe[i]
 
 			if self.ns[n] == NS_HTML and self.atom[n] == A_TEMPLATE {
 				self.oe_truncate(i)
 				break
 			}
-
-			i -= 1
 		}
 
 		self.clear_active_formatting_elements()
@@ -3482,8 +3296,7 @@ fn var Parser.in_frameset_im() Bool {
 			return self.in_head_im()
 		}
 	} else if (
-		self.tok_ty == T_END
-		and self.tok_atom == A_FRAMESET
+		self.tok_ty == T_END and self.tok_atom == A_FRAMESET
 		and self.oe_top_atom() != A_HTML
 	) {
 		_popped := self.oe_pop()
@@ -3571,9 +3384,7 @@ fn var Parser.adjust_svg_attributes() Void {
 fn var Parser.adjust_foreign_attributes() Void {
 	for i in 0..self.tok_n {
 		key := self.tok_keys[i].clone()
-		if not key.starts_with(
-			"x"
-		) or not is_foreign_attribute(key) { continue }
+		if not key.starts_with("x") or not is_foreign_attribute(key) { continue }
 
 		colon := key.index_of(":")
 
@@ -3585,7 +3396,7 @@ fn var Parser.adjust_foreign_attributes() Void {
 	}
 }
 
-fn Parser.html_integration_point(n Int) Bool {
+fn Parser.html_integration_point(n UInt) Bool {
 	if self.kind[n] != K_ELEMENT { return false }
 
 	if self.ns[n] == NS_MATH {
@@ -3613,7 +3424,7 @@ fn Parser.html_integration_point(n Int) Bool {
 	return false
 }
 
-fn Parser.math_text_integration_point(n Int) Bool {
+fn Parser.math_text_integration_point(n UInt) Bool {
 	return self.ns[n] == NS_MATH and is_math_text_atom(self.atom[n])
 }
 
@@ -3639,24 +3450,25 @@ fn var Parser.parse_foreign_content() Bool {
 		self.add_comment()
 	} else if self.tok_ty == T_START {
 		var breakout = is_breakout_atom(self.tok_atom)
-		if self.tok_atom == A_FONT and self.tok_font_has_style_attribute() { breakout = true }
+		if self.tok_atom == A_FONT and self.tok_font_has_style_attribute() {
+			breakout = true
+		}
 
 		if breakout {
-			var i = self.oe.length() - 1
+			var i UInt = self.oe.length()
 
-			while i >= 0 {
+			while i > 0 {
+				i -= 1
+
 				n := self.oe[i]
 
 				if (
-					self.ns[n] == NS_HTML
-					or self.html_integration_point(n)
+					self.ns[n] == NS_HTML or self.html_integration_point(n)
 					or self.math_text_integration_point(n)
 				) {
 					self.oe_truncate(i + 1)
 					break
 				}
-
-				i -= 1
 			}
 
 			return false
@@ -3688,9 +3500,11 @@ fn var Parser.parse_foreign_content() Bool {
 			self.has_self_closing = false
 		}
 	} else if self.tok_ty == T_END {
-		var i = self.oe.length() - 1
+		var i UInt = self.oe.length()
 
-		while i >= 0 {
+		while i > 0 {
+			i -= 1
+
 			n := self.oe[i]
 			if self.ns[n] == NS_HTML {
 				return self.run_im(self.im)
@@ -3700,8 +3514,6 @@ fn var Parser.parse_foreign_content() Bool {
 				self.oe_truncate(i)
 				break
 			}
-
-			i -= 1
 		}
 
 		return true
@@ -3712,13 +3524,12 @@ fn var Parser.parse_foreign_content() Bool {
 
 fn Parser.in_foreign_content() Bool {
 	n := self.oe_top()
-	if n < 0 { return false }
+	if n == NONE { return false }
 	if self.ns[n] == NS_HTML { return false }
 
 	if self.math_text_integration_point(n) {
 		if (
-			self.tok_ty == T_START
-			and self.tok_atom != A_MGLYPH
+			self.tok_ty == T_START and self.tok_atom != A_MGLYPH
 			and self.tok_atom != A_MALIGNMARK
 		) {
 			return false
@@ -3727,10 +3538,8 @@ fn Parser.in_foreign_content() Bool {
 	}
 
 	if (
-		self.ns[n] == NS_MATH
-		and self.atom[n] == A_ANNOTATION_XML
-		and self.tok_ty == T_START
-		and self.tok_atom == A_SVG
+		self.ns[n] == NS_MATH and self.atom[n] == A_ANNOTATION_XML
+		and self.tok_ty == T_START and self.tok_atom == A_SVG
 	) {
 		return false
 	}
@@ -3788,7 +3597,7 @@ fn var Parser.parse_current_token() Void {
 fn var Parser.run() Void {
 	while true {
 		n := self.oe_top()
-		self.allow_cdata = n >= 0 and self.ns[n] != NS_HTML
+		self.allow_cdata = n != NONE and self.ns[n] != NS_HTML
 
 		_type := self.next_token()
 		self.load_token()
@@ -3813,7 +3622,7 @@ fn var Parser.add_doctype(text String) Bool {
 	b := text.view_bytes()
 	size := b.length()
 	var quirks = false
-	var space = 0
+	var space UInt = 0
 	while space < size and not is_html_whitespace(b.get(space).to_int()) {
 		space += 1
 	}
@@ -3824,7 +3633,7 @@ fn var Parser.add_doctype(text String) Bool {
 	node := self.alloc(K_DOCTYPE, 0, go_lower(name))
 	self.append_child(1, node)
 
-	var pos = space
+	var pos UInt = space
 	while pos < size and is_html_whitespace(b.get(pos).to_int()) {
 		pos += 1
 	}
@@ -3849,7 +3658,7 @@ fn var Parser.add_doctype(text String) Bool {
 
 		pos += 1
 
-		var end = size
+		var end UInt = size
 		var next = size
 		var scan = pos
 
@@ -3907,12 +3716,8 @@ fn var Parser.add_doctype(text String) Bool {
 			if (
 				keys.length() == 1
 				and (
-					public_id.starts_with(
-						"-//w3c//dtd html 4.01 frameset//"
-					)
-					or public_id.starts_with(
-						"-//w3c//dtd html 4.01 transitional//"
-					)
+					public_id.starts_with("-//w3c//dtd html 4.01 frameset//")
+					or public_id.starts_with("-//w3c//dtd html 4.01 transitional//")
 				)
 			) {
 				quirks = true
@@ -3924,7 +3729,7 @@ fn var Parser.add_doctype(text String) Bool {
 			keys[last] == "system"
 			and ascii_equal_fold(
 				values[last],
-				"http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd",
+				"http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd"
 			)
 		) {
 			quirks = true
@@ -3953,11 +3758,11 @@ fn lower_byte(c Int) Int {
 }
 
 // Whether the bytes of `data` at `at` equal the lower-case `name`, ignoring ASCII case.
-fn bytes_equal_fold(data Bytes, at Int, name Bytes) Bool {
+fn bytes_equal_fold(data Bytes, at UInt, name Bytes) Bool {
 	for i in 0..name.length() {
-		if lower_byte(data.get(at + i).to_int()) != name.get(
-			i
-		).to_int() { return false }
+		if lower_byte(data.get(at + i).to_int()) != name.get(i).to_int() {
+			return false
+		}
 	}
 	return true
 }
@@ -3965,7 +3770,7 @@ fn bytes_equal_fold(data Bytes, at Int, name Bytes) Bool {
 // ---- tokenizer ----
 
 // Whether `src[start, end)` has a byte that is an ASCII capital or at least 128.
-fn needs_ascii_lowering(src Bytes, start, end Int) Bool {
+fn needs_ascii_lowering(src Bytes, start, end UInt) Bool {
 	for i in start..end {
 		b := src.get(i).to_int()
 		if (b >= 65 and b <= 90) or b >= 128 { return true }
@@ -3976,7 +3781,7 @@ fn needs_ascii_lowering(src Bytes, start, end Int) Bool {
 
 // The text of `src[start, end)` with ASCII capitals lower-cased (other scalars
 // unchanged).
-fn lowered_text(src Bytes, start, end Int) String {
+fn lowered_text(src Bytes, start, end UInt) String {
 	text := src.decode_utf8_range(start, end) or ""
 	if not needs_ascii_lowering(src, start, end) { return text }
 
@@ -3997,12 +3802,12 @@ fn lowered_text(src Bytes, start, end Int) String {
 
 // The atom of the lower-cased name `src[start, end)`, or 0 when it is not a known tag
 // name.
-fn atom_of_range(src Bytes, start, end Int) Int {
+fn atom_of_range(src Bytes, start, end UInt) Int {
 	length := end - start
-	if length <= 0 { return 0 }
+	if length == 0 { return 0 }
 
 	if length <= 6 {
-		var key = length
+		var key = length.to_int() or 0
 		for i in start..end {
 			key = key * 256 + lower_byte(src.get(i).to_int())
 		}
@@ -4057,15 +3862,17 @@ fn ascii_equal_fold(a, b String) Bool {
 	if ab.length() != bb.length() { return false }
 
 	for i in 0..ab.length() {
-		if lower_byte(ab.get(i).to_int()) != lower_byte(bb.get(i).to_int()) { return false }
+		if lower_byte(ab.get(i).to_int()) != lower_byte(bb.get(i).to_int()) {
+			return false
+		}
 	}
 	return true
 }
 
 // The first byte that is not HTML whitespace, or the length of the text.
-fn trim_left_len(text String) Int {
+fn trim_left_len(text String) UInt {
 	b := text.view_bytes()
-	var i = 0
+	var i UInt = 0
 	while i < b.length() and is_space(b.get(i).to_int()) {
 		i += 1
 	}
@@ -4170,7 +3977,7 @@ fn is_html_whitespace(b Int) Bool {
 }
 
 // Whether `pos` is the start of a UTF-8 scalar (or the end) in `b`.
-fn valid_boundary(b Bytes, pos Int) Bool {
+fn valid_boundary(b Bytes, pos UInt) Bool {
 	if pos >= b.length() { return true }
 	return b.get(pos).to_int() < 128 or b.get(pos).to_int() >= 192
 }
@@ -4623,380 +4430,69 @@ fn atom_long(hash Int) Int {
 	}
 }
 
+// Atom names, indexed by atom; 0 is no atom.
+ATOM_NAMES := [
+	"", "a", "abbr", "accept", "accept-charset", "accesskey", "acronym", "action",
+	"address", "align", "allowfullscreen", "allowpaymentrequest", "allowusermedia",
+	"alt", "annotation", "annotation-xml", "applet", "area", "article", "as", "aside",
+	"async", "audio", "autocomplete", "autofocus", "autoplay", "b", "base", "basefont",
+	"bdi", "bdo", "bgsound", "big", "blink", "blockquote", "body", "br", "button",
+	"canvas", "caption", "center", "challenge", "charset", "checked", "cite", "class",
+	"code", "col", "colgroup", "color", "cols", "colspan", "command", "content",
+	"contenteditable", "contextmenu", "controls", "coords", "crossorigin", "data",
+	"datalist", "datetime", "dd", "default", "defer", "del", "desc", "details", "dfn",
+	"dialog", "dir", "dirname", "disabled", "div", "dl", "download", "draggable",
+	"dropzone", "dt", "em", "embed", "enctype", "face", "fieldset", "figcaption",
+	"figure", "font", "footer", "for", "foreignObject", "foreignobject", "form",
+	"formaction", "formenctype", "formmethod", "formnovalidate", "formtarget", "frame",
+	"frameset", "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "headers",
+	"height", "hgroup", "hidden", "high", "hr", "href", "hreflang", "html",
+	"http-equiv", "i", "icon", "id", "iframe", "image", "img", "input", "inputmode",
+	"ins", "integrity", "is", "isindex", "ismap", "itemid", "itemprop", "itemref",
+	"itemscope", "itemtype", "kbd", "keygen", "keytype", "kind", "label", "lang",
+	"legend", "li", "link", "list", "listing", "loop", "low", "main", "malignmark",
+	"manifest", "map", "mark", "marquee", "math", "max", "maxlength", "media",
+	"mediagroup", "menu", "menuitem", "meta", "meter", "method", "mglyph", "mi", "min",
+	"minlength", "mn", "mo", "ms", "mtext", "multiple", "muted", "name", "nav", "nobr",
+	"noembed", "noframes", "nomodule", "nonce", "noscript", "novalidate", "object",
+	"ol", "onabort", "onafterprint", "onautocomplete", "onautocompleteerror",
+	"onauxclick", "onbeforeprint", "onbeforeunload", "onblur", "oncancel", "oncanplay",
+	"oncanplaythrough", "onchange", "onclick", "onclose", "oncontextmenu", "oncopy",
+	"oncuechange", "oncut", "ondblclick", "ondrag", "ondragend", "ondragenter",
+	"ondragexit", "ondragleave", "ondragover", "ondragstart", "ondrop",
+	"ondurationchange", "onemptied", "onended", "onerror", "onfocus", "onhashchange",
+	"oninput", "oninvalid", "onkeydown", "onkeypress", "onkeyup", "onlanguagechange",
+	"onload", "onloadeddata", "onloadedmetadata", "onloadend", "onloadstart",
+	"onmessage", "onmessageerror", "onmousedown", "onmouseenter", "onmouseleave",
+	"onmousemove", "onmouseout", "onmouseover", "onmouseup", "onmousewheel",
+	"onoffline", "ononline", "onpagehide", "onpageshow", "onpaste", "onpause", "onplay",
+	"onplaying", "onpopstate", "onprogress", "onratechange", "onrejectionhandled",
+	"onreset", "onresize", "onscroll", "onsecuritypolicyviolation", "onseeked",
+	"onseeking", "onselect", "onshow", "onsort", "onstalled", "onstorage", "onsubmit",
+	"onsuspend", "ontimeupdate", "ontoggle", "onunhandledrejection", "onunload",
+	"onvolumechange", "onwaiting", "onwheel", "open", "optgroup", "optimum", "option",
+	"output", "p", "param", "pattern", "picture", "ping", "placeholder", "plaintext",
+	"playsinline", "poster", "pre", "preload", "progress", "prompt", "public", "q",
+	"radiogroup", "rb", "readonly", "referrerpolicy", "rel", "required", "reversed",
+	"rows", "rowspan", "rp", "rt", "rtc", "ruby", "s", "samp", "sandbox", "scope",
+	"scoped", "script", "seamless", "search", "section", "select", "selected", "shape",
+	"size", "sizes", "slot", "small", "sortable", "sorted", "source", "spacer", "span",
+	"spellcheck", "src", "srcdoc", "srclang", "srcset", "start", "step", "strike",
+	"strong", "style", "sub", "summary", "sup", "svg", "system", "tabindex", "table",
+	"target", "tbody", "td", "template", "textarea", "tfoot", "th", "thead", "time",
+	"title", "tr", "track", "translate", "tt", "type", "typemustmatch", "u", "ul",
+	"updateviacache", "usemap", "value", "var", "video", "wbr", "width", "workertype",
+	"wrap", "xmp"
+]
+
 // The name of an atom.
 fn atom_name(atom Int) String {
-	match atom {
-		1 => return "a"
-		2 => return "abbr"
-		3 => return "accept"
-		4 => return "accept-charset"
-		5 => return "accesskey"
-		6 => return "acronym"
-		7 => return "action"
-		8 => return "address"
-		9 => return "align"
-		10 => return "allowfullscreen"
-		11 => return "allowpaymentrequest"
-		12 => return "allowusermedia"
-		13 => return "alt"
-		14 => return "annotation"
-		15 => return "annotation-xml"
-		16 => return "applet"
-		17 => return "area"
-		18 => return "article"
-		19 => return "as"
-		20 => return "aside"
-		21 => return "async"
-		22 => return "audio"
-		23 => return "autocomplete"
-		24 => return "autofocus"
-		25 => return "autoplay"
-		26 => return "b"
-		27 => return "base"
-		28 => return "basefont"
-		29 => return "bdi"
-		30 => return "bdo"
-		31 => return "bgsound"
-		32 => return "big"
-		33 => return "blink"
-		34 => return "blockquote"
-		35 => return "body"
-		36 => return "br"
-		37 => return "button"
-		38 => return "canvas"
-		39 => return "caption"
-		40 => return "center"
-		41 => return "challenge"
-		42 => return "charset"
-		43 => return "checked"
-		44 => return "cite"
-		45 => return "class"
-		46 => return "code"
-		47 => return "col"
-		48 => return "colgroup"
-		49 => return "color"
-		50 => return "cols"
-		51 => return "colspan"
-		52 => return "command"
-		53 => return "content"
-		54 => return "contenteditable"
-		55 => return "contextmenu"
-		56 => return "controls"
-		57 => return "coords"
-		58 => return "crossorigin"
-		59 => return "data"
-		60 => return "datalist"
-		61 => return "datetime"
-		62 => return "dd"
-		63 => return "default"
-		64 => return "defer"
-		65 => return "del"
-		66 => return "desc"
-		67 => return "details"
-		68 => return "dfn"
-		69 => return "dialog"
-		70 => return "dir"
-		71 => return "dirname"
-		72 => return "disabled"
-		73 => return "div"
-		74 => return "dl"
-		75 => return "download"
-		76 => return "draggable"
-		77 => return "dropzone"
-		78 => return "dt"
-		79 => return "em"
-		80 => return "embed"
-		81 => return "enctype"
-		82 => return "face"
-		83 => return "fieldset"
-		84 => return "figcaption"
-		85 => return "figure"
-		86 => return "font"
-		87 => return "footer"
-		88 => return "for"
-		89 => return "foreignObject"
-		90 => return "foreignobject"
-		91 => return "form"
-		92 => return "formaction"
-		93 => return "formenctype"
-		94 => return "formmethod"
-		95 => return "formnovalidate"
-		96 => return "formtarget"
-		97 => return "frame"
-		98 => return "frameset"
-		99 => return "h1"
-		100 => return "h2"
-		101 => return "h3"
-		102 => return "h4"
-		103 => return "h5"
-		104 => return "h6"
-		105 => return "head"
-		106 => return "header"
-		107 => return "headers"
-		108 => return "height"
-		109 => return "hgroup"
-		110 => return "hidden"
-		111 => return "high"
-		112 => return "hr"
-		113 => return "href"
-		114 => return "hreflang"
-		115 => return "html"
-		116 => return "http-equiv"
-		117 => return "i"
-		118 => return "icon"
-		119 => return "id"
-		120 => return "iframe"
-		121 => return "image"
-		122 => return "img"
-		123 => return "input"
-		124 => return "inputmode"
-		125 => return "ins"
-		126 => return "integrity"
-		127 => return "is"
-		128 => return "isindex"
-		129 => return "ismap"
-		130 => return "itemid"
-		131 => return "itemprop"
-		132 => return "itemref"
-		133 => return "itemscope"
-		134 => return "itemtype"
-		135 => return "kbd"
-		136 => return "keygen"
-		137 => return "keytype"
-		138 => return "kind"
-		139 => return "label"
-		140 => return "lang"
-		141 => return "legend"
-		142 => return "li"
-		143 => return "link"
-		144 => return "list"
-		145 => return "listing"
-		146 => return "loop"
-		147 => return "low"
-		148 => return "main"
-		149 => return "malignmark"
-		150 => return "manifest"
-		151 => return "map"
-		152 => return "mark"
-		153 => return "marquee"
-		154 => return "math"
-		155 => return "max"
-		156 => return "maxlength"
-		157 => return "media"
-		158 => return "mediagroup"
-		159 => return "menu"
-		160 => return "menuitem"
-		161 => return "meta"
-		162 => return "meter"
-		163 => return "method"
-		164 => return "mglyph"
-		165 => return "mi"
-		166 => return "min"
-		167 => return "minlength"
-		168 => return "mn"
-		169 => return "mo"
-		170 => return "ms"
-		171 => return "mtext"
-		172 => return "multiple"
-		173 => return "muted"
-		174 => return "name"
-		175 => return "nav"
-		176 => return "nobr"
-		177 => return "noembed"
-		178 => return "noframes"
-		179 => return "nomodule"
-		180 => return "nonce"
-		181 => return "noscript"
-		182 => return "novalidate"
-		183 => return "object"
-		184 => return "ol"
-		185 => return "onabort"
-		186 => return "onafterprint"
-		187 => return "onautocomplete"
-		188 => return "onautocompleteerror"
-		189 => return "onauxclick"
-		190 => return "onbeforeprint"
-		191 => return "onbeforeunload"
-		192 => return "onblur"
-		193 => return "oncancel"
-		194 => return "oncanplay"
-		195 => return "oncanplaythrough"
-		196 => return "onchange"
-		197 => return "onclick"
-		198 => return "onclose"
-		199 => return "oncontextmenu"
-		200 => return "oncopy"
-		201 => return "oncuechange"
-		202 => return "oncut"
-		203 => return "ondblclick"
-		204 => return "ondrag"
-		205 => return "ondragend"
-		206 => return "ondragenter"
-		207 => return "ondragexit"
-		208 => return "ondragleave"
-		209 => return "ondragover"
-		210 => return "ondragstart"
-		211 => return "ondrop"
-		212 => return "ondurationchange"
-		213 => return "onemptied"
-		214 => return "onended"
-		215 => return "onerror"
-		216 => return "onfocus"
-		217 => return "onhashchange"
-		218 => return "oninput"
-		219 => return "oninvalid"
-		220 => return "onkeydown"
-		221 => return "onkeypress"
-		222 => return "onkeyup"
-		223 => return "onlanguagechange"
-		224 => return "onload"
-		225 => return "onloadeddata"
-		226 => return "onloadedmetadata"
-		227 => return "onloadend"
-		228 => return "onloadstart"
-		229 => return "onmessage"
-		230 => return "onmessageerror"
-		231 => return "onmousedown"
-		232 => return "onmouseenter"
-		233 => return "onmouseleave"
-		234 => return "onmousemove"
-		235 => return "onmouseout"
-		236 => return "onmouseover"
-		237 => return "onmouseup"
-		238 => return "onmousewheel"
-		239 => return "onoffline"
-		240 => return "ononline"
-		241 => return "onpagehide"
-		242 => return "onpageshow"
-		243 => return "onpaste"
-		244 => return "onpause"
-		245 => return "onplay"
-		246 => return "onplaying"
-		247 => return "onpopstate"
-		248 => return "onprogress"
-		249 => return "onratechange"
-		250 => return "onrejectionhandled"
-		251 => return "onreset"
-		252 => return "onresize"
-		253 => return "onscroll"
-		254 => return "onsecuritypolicyviolation"
-		255 => return "onseeked"
-		256 => return "onseeking"
-		257 => return "onselect"
-		258 => return "onshow"
-		259 => return "onsort"
-		260 => return "onstalled"
-		261 => return "onstorage"
-		262 => return "onsubmit"
-		263 => return "onsuspend"
-		264 => return "ontimeupdate"
-		265 => return "ontoggle"
-		266 => return "onunhandledrejection"
-		267 => return "onunload"
-		268 => return "onvolumechange"
-		269 => return "onwaiting"
-		270 => return "onwheel"
-		271 => return "open"
-		272 => return "optgroup"
-		273 => return "optimum"
-		274 => return "option"
-		275 => return "output"
-		276 => return "p"
-		277 => return "param"
-		278 => return "pattern"
-		279 => return "picture"
-		280 => return "ping"
-		281 => return "placeholder"
-		282 => return "plaintext"
-		283 => return "playsinline"
-		284 => return "poster"
-		285 => return "pre"
-		286 => return "preload"
-		287 => return "progress"
-		288 => return "prompt"
-		289 => return "public"
-		290 => return "q"
-		291 => return "radiogroup"
-		292 => return "rb"
-		293 => return "readonly"
-		294 => return "referrerpolicy"
-		295 => return "rel"
-		296 => return "required"
-		297 => return "reversed"
-		298 => return "rows"
-		299 => return "rowspan"
-		300 => return "rp"
-		301 => return "rt"
-		302 => return "rtc"
-		303 => return "ruby"
-		304 => return "s"
-		305 => return "samp"
-		306 => return "sandbox"
-		307 => return "scope"
-		308 => return "scoped"
-		309 => return "script"
-		310 => return "seamless"
-		311 => return "search"
-		312 => return "section"
-		313 => return "select"
-		314 => return "selected"
-		315 => return "shape"
-		316 => return "size"
-		317 => return "sizes"
-		318 => return "slot"
-		319 => return "small"
-		320 => return "sortable"
-		321 => return "sorted"
-		322 => return "source"
-		323 => return "spacer"
-		324 => return "span"
-		325 => return "spellcheck"
-		326 => return "src"
-		327 => return "srcdoc"
-		328 => return "srclang"
-		329 => return "srcset"
-		330 => return "start"
-		331 => return "step"
-		332 => return "strike"
-		333 => return "strong"
-		334 => return "style"
-		335 => return "sub"
-		336 => return "summary"
-		337 => return "sup"
-		338 => return "svg"
-		339 => return "system"
-		340 => return "tabindex"
-		341 => return "table"
-		342 => return "target"
-		343 => return "tbody"
-		344 => return "td"
-		345 => return "template"
-		346 => return "textarea"
-		347 => return "tfoot"
-		348 => return "th"
-		349 => return "thead"
-		350 => return "time"
-		351 => return "title"
-		352 => return "tr"
-		353 => return "track"
-		354 => return "translate"
-		355 => return "tt"
-		356 => return "type"
-		357 => return "typemustmatch"
-		358 => return "u"
-		359 => return "ul"
-		360 => return "updateviacache"
-		361 => return "usemap"
-		362 => return "value"
-		363 => return "var"
-		364 => return "video"
-		365 => return "wbr"
-		366 => return "width"
-		367 => return "workertype"
-		368 => return "wrap"
-		369 => return "xmp"
-		_ => return ""
-	}
+	if atom <= 0 { return "" }
+
+	at := atom.to_uint64()
+	if at == null or at >= ATOM_NAMES.length() { return "" }
+
+	return ATOM_NAMES[at].clone()
 }
 
 // HTML special elements (by atom).
@@ -5424,110 +4920,63 @@ fn body_end_class(atom Int) Int {
 	}
 }
 
+// SVG element names that keep mixed case, keyed by their lower-case form.
+SVG_TAGS := {
+	"altglyph": "altGlyph", "altglyphdef": "altGlyphDef",
+	"altglyphitem": "altGlyphItem", "animatecolor": "animateColor",
+	"animatemotion": "animateMotion", "animatetransform": "animateTransform",
+	"clippath": "clipPath", "feblend": "feBlend", "fecolormatrix": "feColorMatrix",
+	"fecomponenttransfer": "feComponentTransfer", "fecomposite": "feComposite",
+	"feconvolvematrix": "feConvolveMatrix", "fediffuselighting": "feDiffuseLighting",
+	"fedisplacementmap": "feDisplacementMap", "fedistantlight": "feDistantLight",
+	"feflood": "feFlood", "fefunca": "feFuncA", "fefuncb": "feFuncB",
+	"fefuncg": "feFuncG", "fefuncr": "feFuncR", "fegaussianblur": "feGaussianBlur",
+	"feimage": "feImage", "femerge": "feMerge", "femergenode": "feMergeNode",
+	"femorphology": "feMorphology", "feoffset": "feOffset",
+	"fepointlight": "fePointLight", "fespecularlighting": "feSpecularLighting",
+	"fespotlight": "feSpotLight", "fetile": "feTile", "feturbulence": "feTurbulence",
+	"foreignobject": "foreignObject", "glyphref": "glyphRef",
+	"lineargradient": "linearGradient", "radialgradient": "radialGradient",
+	"textpath": "textPath"
+}
+
 fn svg_tag(name String) String {
-	match name {
-		"altglyph" => return "altGlyph"
-		"altglyphdef" => return "altGlyphDef"
-		"altglyphitem" => return "altGlyphItem"
-		"animatecolor" => return "animateColor"
-		"animatemotion" => return "animateMotion"
-		"animatetransform" => return "animateTransform"
-		"clippath" => return "clipPath"
-		"feblend" => return "feBlend"
-		"fecolormatrix" => return "feColorMatrix"
-		"fecomponenttransfer" => return "feComponentTransfer"
-		"fecomposite" => return "feComposite"
-		"feconvolvematrix" => return "feConvolveMatrix"
-		"fediffuselighting" => return "feDiffuseLighting"
-		"fedisplacementmap" => return "feDisplacementMap"
-		"fedistantlight" => return "feDistantLight"
-		"feflood" => return "feFlood"
-		"fefunca" => return "feFuncA"
-		"fefuncb" => return "feFuncB"
-		"fefuncg" => return "feFuncG"
-		"fefuncr" => return "feFuncR"
-		"fegaussianblur" => return "feGaussianBlur"
-		"feimage" => return "feImage"
-		"femerge" => return "feMerge"
-		"femergenode" => return "feMergeNode"
-		"femorphology" => return "feMorphology"
-		"feoffset" => return "feOffset"
-		"fepointlight" => return "fePointLight"
-		"fespecularlighting" => return "feSpecularLighting"
-		"fespotlight" => return "feSpotLight"
-		"fetile" => return "feTile"
-		"feturbulence" => return "feTurbulence"
-		"foreignobject" => return "foreignObject"
-		"glyphref" => return "glyphRef"
-		"lineargradient" => return "linearGradient"
-		"radialgradient" => return "radialGradient"
-		"textpath" => return "textPath"
-		_ => return ""
-	}
+	return (SVG_TAGS.get(name) or "").clone()
+}
+
+// SVG attribute names that keep mixed case, keyed by their lower-case form.
+SVG_ATTRIBUTES := {
+	"attributename": "attributeName", "attributetype": "attributeType",
+	"basefrequency": "baseFrequency", "baseprofile": "baseProfile",
+	"calcmode": "calcMode", "clippathunits": "clipPathUnits",
+	"diffuseconstant": "diffuseConstant", "edgemode": "edgeMode",
+	"filterunits": "filterUnits", "glyphref": "glyphRef",
+	"gradienttransform": "gradientTransform", "gradientunits": "gradientUnits",
+	"kernelmatrix": "kernelMatrix", "kernelunitlength": "kernelUnitLength",
+	"keypoints": "keyPoints", "keysplines": "keySplines", "keytimes": "keyTimes",
+	"lengthadjust": "lengthAdjust", "limitingconeangle": "limitingConeAngle",
+	"markerheight": "markerHeight", "markerunits": "markerUnits",
+	"markerwidth": "markerWidth", "maskcontentunits": "maskContentUnits",
+	"maskunits": "maskUnits", "numoctaves": "numOctaves", "pathlength": "pathLength",
+	"patterncontentunits": "patternContentUnits",
+	"patterntransform": "patternTransform", "patternunits": "patternUnits",
+	"pointsatx": "pointsAtX", "pointsaty": "pointsAtY", "pointsatz": "pointsAtZ",
+	"preservealpha": "preserveAlpha", "preserveaspectratio": "preserveAspectRatio",
+	"primitiveunits": "primitiveUnits", "refx": "refX", "refy": "refY",
+	"repeatcount": "repeatCount", "repeatdur": "repeatDur",
+	"requiredextensions": "requiredExtensions", "requiredfeatures": "requiredFeatures",
+	"specularconstant": "specularConstant", "specularexponent": "specularExponent",
+	"spreadmethod": "spreadMethod", "startoffset": "startOffset",
+	"stddeviation": "stdDeviation", "stitchtiles": "stitchTiles",
+	"surfacescale": "surfaceScale", "systemlanguage": "systemLanguage",
+	"tablevalues": "tableValues", "targetx": "targetX", "targety": "targetY",
+	"textlength": "textLength", "viewbox": "viewBox", "viewtarget": "viewTarget",
+	"xchannelselector": "xChannelSelector", "ychannelselector": "yChannelSelector",
+	"zoomandpan": "zoomAndPan"
 }
 
 fn svg_attribute(name String) String {
-	match name {
-		"attributename" => return "attributeName"
-		"attributetype" => return "attributeType"
-		"basefrequency" => return "baseFrequency"
-		"baseprofile" => return "baseProfile"
-		"calcmode" => return "calcMode"
-		"clippathunits" => return "clipPathUnits"
-		"diffuseconstant" => return "diffuseConstant"
-		"edgemode" => return "edgeMode"
-		"filterunits" => return "filterUnits"
-		"glyphref" => return "glyphRef"
-		"gradienttransform" => return "gradientTransform"
-		"gradientunits" => return "gradientUnits"
-		"kernelmatrix" => return "kernelMatrix"
-		"kernelunitlength" => return "kernelUnitLength"
-		"keypoints" => return "keyPoints"
-		"keysplines" => return "keySplines"
-		"keytimes" => return "keyTimes"
-		"lengthadjust" => return "lengthAdjust"
-		"limitingconeangle" => return "limitingConeAngle"
-		"markerheight" => return "markerHeight"
-		"markerunits" => return "markerUnits"
-		"markerwidth" => return "markerWidth"
-		"maskcontentunits" => return "maskContentUnits"
-		"maskunits" => return "maskUnits"
-		"numoctaves" => return "numOctaves"
-		"pathlength" => return "pathLength"
-		"patterncontentunits" => return "patternContentUnits"
-		"patterntransform" => return "patternTransform"
-		"patternunits" => return "patternUnits"
-		"pointsatx" => return "pointsAtX"
-		"pointsaty" => return "pointsAtY"
-		"pointsatz" => return "pointsAtZ"
-		"preservealpha" => return "preserveAlpha"
-		"preserveaspectratio" => return "preserveAspectRatio"
-		"primitiveunits" => return "primitiveUnits"
-		"refx" => return "refX"
-		"refy" => return "refY"
-		"repeatcount" => return "repeatCount"
-		"repeatdur" => return "repeatDur"
-		"requiredextensions" => return "requiredExtensions"
-		"requiredfeatures" => return "requiredFeatures"
-		"specularconstant" => return "specularConstant"
-		"specularexponent" => return "specularExponent"
-		"spreadmethod" => return "spreadMethod"
-		"startoffset" => return "startOffset"
-		"stddeviation" => return "stdDeviation"
-		"stitchtiles" => return "stitchTiles"
-		"surfacescale" => return "surfaceScale"
-		"systemlanguage" => return "systemLanguage"
-		"tablevalues" => return "tableValues"
-		"targetx" => return "targetX"
-		"targety" => return "targetY"
-		"textlength" => return "textLength"
-		"viewbox" => return "viewBox"
-		"viewtarget" => return "viewTarget"
-		"xchannelselector" => return "xChannelSelector"
-		"ychannelselector" => return "yChannelSelector"
-		"zoomandpan" => return "zoomAndPan"
-		_ => return ""
-	}
+	return (SVG_ATTRIBUTES.get(name) or "").clone()
 }
 
 // ---- public parse ----
@@ -5537,21 +4986,17 @@ fn limit_error() Error {
 }
 
 // A limit as a count: null is unlimited and a negative limit is an `EINVAL` error.
-fn budget(limit Int?) Int! {
+fn budget(limit UInt?) UInt! {
 	if limit == null { return ok(9223372036854775807) }
-
-	n := limit
-	if n < 0 { return error(Error("HTML: invalid input", kind: "EINVAL")) }
-
-	return ok(n)
+	return ok(limit)
 }
 
 // Whether the tree under the document has at most `max_nodes` reachable nodes and nests
 // at most `max_depth` levels (the document is level zero).
-fn within_limits(p Parser, max_depth, max_nodes Int) Bool {
-	var stack List[Int] = [1]
-	var depths List[Int] = [0]
-	var count = 0
+fn within_limits(p Parser, max_depth, max_nodes UInt) Bool {
+	var stack List[UInt] = [1]
+	var depths List[UInt] = [0]
+	var count UInt = 0
 
 	while not stack.is_empty() {
 		id := stack.pop() or 1
@@ -5559,9 +5004,9 @@ fn within_limits(p Parser, max_depth, max_nodes Int) Bool {
 		count += 1
 		if count > max_nodes or depth > max_depth { return false }
 
-		var child = p.first[id]
+		var child UInt = p.first[id]
 
-		while child >= 0 {
+		while child != NONE {
 			stack.append(child)
 			depths.append(depth + 1)
 			child = p.next[child]
@@ -5591,7 +5036,7 @@ export fn parse(text String, options HtmlOptions = HtmlOptions()) HtmlNode! {
 }
 
 // Copies node `id`, and everything under it, into an `HtmlNode`.
-fn node(p Parser, id Int) HtmlNode {
+fn node(p Parser, id UInt) HtmlNode {
 	kind := p.kind[id]
 
 	if kind == K_ELEMENT {
@@ -5599,10 +5044,7 @@ fn node(p Parser, id Int) HtmlNode {
 		if p.ns[id] == NS_MATH { namespace = "math" }
 		if p.ns[id] == NS_SVG { namespace = "svg" }
 		return HtmlNode.Element(
-			p.tag_name(id),
-			namespace,
-			attributes(p, id),
-			children(p, id),
+			p.tag_name(id), namespace, attributes(p, id), children(p, id)
 		)
 	}
 
@@ -5629,11 +5071,11 @@ fn node(p Parser, id Int) HtmlNode {
 	return HtmlNode.Document(children(p, id))
 }
 
-fn children(p Parser, id Int) List[HtmlNode] {
+fn children(p Parser, id UInt) List[HtmlNode] {
 	var out List[HtmlNode] = []
-	var at = p.first[id]
+	var at UInt = p.first[id]
 
-	while at >= 0 {
+	while at != NONE {
 		out.append(node(p, at))
 		at = p.next[at]
 	}
@@ -5641,17 +5083,14 @@ fn children(p Parser, id Int) List[HtmlNode] {
 	return out
 }
 
-fn attributes(p Parser, id Int) List[HtmlAttribute] {
+fn attributes(p Parser, id UInt) List[HtmlAttribute] {
 	var out List[HtmlAttribute] = []
 	start := p.attr_start[id]
 	for i in 0..p.attr_count[id] {
-		out.append(
-			HtmlAttribute(
-				name: p.akey[start + i].clone(),
-				namespace: p.ans[start + i].clone(),
-				value: p.aval[start + i].clone(),
-			)
-		)
+		out.append(HtmlAttribute(
+			name: p.akey[start + i].clone(), namespace: p.ans[start + i].clone(),
+			value: p.aval[start + i].clone()
+		))
 	}
 	return out
 }

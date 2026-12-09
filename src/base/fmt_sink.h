@@ -10,7 +10,7 @@
 
 typedef struct MsFmtSink {
   MsSpanMut buffer; /* borrowed from the caller */
-  size_t length;    /* bytes written so far, at most buffer.len */
+  size_t length; /* bytes written so far, at most buffer.len */
   bool overflowed;
 } MsFmtSink;
 

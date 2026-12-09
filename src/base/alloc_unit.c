@@ -11,21 +11,19 @@ static int releases = 0;
 static jmp_buf escape;
 static MsFatalKind seen_kind = MS_FATAL_INVARIANT;
 
-#define CHECK(condition)                                                                                     \
-  do {                                                                                                       \
-    if (!(condition)) {                                                                                      \
-      (void)fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #condition);                                  \
-      failures++;                                                                                            \
-    }                                                                                                        \
+#define CHECK(condition)                                                    \
+  do {                                                                      \
+    if (!(condition)) {                                                     \
+      (void)fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #condition); \
+      failures++;                                                           \
+    }                                                                       \
   } while (0)
 
 static void *counting_allocate(size_t size) {
   allocations++;
   return size > 1024 ? NULL : __builtin_malloc(size == 0 ? 1 : size);
 }
-static void *counting_reallocate(void *block, size_t size) {
-  return __builtin_realloc(block, size);
-}
+static void *counting_reallocate(void *block, size_t size) { return __builtin_realloc(block, size); }
 static void counting_release(void *block) {
   releases++;
   __builtin_free(block);

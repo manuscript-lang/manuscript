@@ -53,7 +53,8 @@ typedef enum MirTyKind {
   MK_OPT,   /* elem */
   MK_OBJ,   /* name, args: a runtime object such as Map[K, V] */
   MK_FN,    /* args are the parameters, elem the result, `owned` bit i set: parameter i moves in */
-  MK_IFACE  /* id: an interface declaration */
+  MK_IFACE, /* id: an interface declaration */
+  MK_ARRAY  /* elem, id: the length. One pointer word to inline storage the front end allocates (a frame Slot) */
 } MirTyKind;
 
 /* What a runtime object is, derived from its name when its type is made: a handle is one shared word; a
@@ -457,7 +458,7 @@ typedef enum MirRole {
   MR_BYTES_READ_WORD, MR_BYTES_INDEX_OF_BYTE, MR_STRING_PARSE_INT, MR_STRING_CONTAINS,
   MR_STRING_STARTS_WITH, MR_STRING_ENDS_WITH, MR_STRING_COMPARE,
   MR_STRING_SCALAR_AT, MR_SET_PROBE_STR, MR_STRING_SCALAR_TEXT, MR_STRING_TO_BYTES,
-  MR_KEEPS_SLOT, MR_LIST_SORT_IN_PLACE, MR_BYTES_RESERVE,
+  MR_LIST_SORT_IN_PLACE, MR_BYTES_RESERVE,
   MR_POSTS_FAULT /* posts a fault: the block then leaves by its exit, and each post keeps its own location */
 } MirRole;
 
@@ -477,9 +478,14 @@ typedef struct MirExtern {
 
 MS_LIST_DEFINE(MirExternList, mir_extern_list, MirExtern)
 
-/* A constant list: `count` elements starting at `start` in the module's `list_const_values`. */
+/* A constant collection (a list or map literal of literals, nested to any depth), read as static data. Its
+ * recipe is `words` int64 words from `start` in the module's `list_const_values`, a prefix tree read against the
+ * type of the value: a scalar is its bits (a Float its double bits), a String its string id, a list its element
+ * count then its elements, a map its entry count then key and value of each entry. `count` is the number of
+ * elements or entries of the top node. */
 typedef struct MirListConst {
-  uint32_t start, count;
+  uint32_t start, words, count;
+  MirTy ty; /* the type the recipe is read against */
 } MirListConst;
 
 MS_LIST_DEFINE(MirListConstList, mir_list_const_list, MirListConst)
@@ -520,12 +526,11 @@ typedef struct MirModule {
   MirDescGlueList desc_glue;
   MsSpanList blobs;                /* constant byte strings, by blob id (arena text) */
   MirListConstList list_consts;    /* constant lists, by id */
-  MirInt64List list_const_values;  /* the elements of every constant list */
+  MirInt64List list_const_values;  /* the recipe words of every constant collection */
   MirIdList field_masks;           /* multi-word field masks for MI_TYPEMASK when a skipped field index >= 32 */
   MirExternList externs;
   MirFuncList funcs;
   uint32_t entry; /* function id or MIR_NONE */
-  uint32_t inline_base; /* instruction count up to which the optimiser inlines a callee; set by mir_optimize; 0 for the default */
   bool drops_cached; /* true once type_defs and alts are populated, so mir_needs_drop may memoize declaration types */
   bool single_thread; /* true when mir_optimize runs inside an outer parallel worker (no nested thread pool) */
   /* Declaration index by name id, MIR_NONE where the name declares nothing; the first declaration wins. */
@@ -552,6 +557,7 @@ MS_NODISCARD MS_NONNULL bool mir_ty_find(const MirModule *module, const MirTyDat
 
 MirTy mir_ty_list(MirModule *module, MirTy elem);
 MirTy mir_ty_opt(MirModule *module, MirTy elem);
+MirTy mir_ty_array(MirModule *module, MirTy elem, uint32_t len);
 MirTy mir_ty_type(MirModule *module, uint32_t id);
 MirTy mir_ty_alt(MirModule *module, uint32_t id);
 MirTy mir_ty_iface(MirModule *module, uint32_t id);
@@ -658,7 +664,7 @@ static inline MirImm mir_imm_str(uint32_t id) { return (MirImm){.tag = MI_STR, .
 static inline MirImm mir_imm_func(uint32_t func) { return (MirImm){.tag = MI_FUNC, .a = func}; }
 static inline MirImm mir_imm_idx(uint32_t idx) { return (MirImm){.tag = MI_IDX, .a = idx}; }
 
-/* ---- JSON tree constructor thunk (mir_glue_emit.c) ---- */
+/* ---- JSON tree constructor thunk (mir_glue.c) ---- */
 
 bool mir_json_tree_shape(const MirModule *module, MirTy ty);
 uint32_t mir_json_tree_ctor(MirModule *module, MirTy ty);

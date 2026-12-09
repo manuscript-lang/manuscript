@@ -6,16 +6,16 @@ import (
 	nanoseconds from "@std/time.ms",
 )
 
-fn read_one(address String) Int {
+fn read_one(address String) UInt? {
 	var client = connect(address, timeout: nanoseconds(2000000000)).wait().get()
 	got := client.input.next()
 
 	match got {
 		ok(chunk) => {
 			if chunk != null { return chunk.length() }
-			return -1
+			return null
 		}
-		error(_) => return -1
+		error(_) => return null
 	}
 }
 

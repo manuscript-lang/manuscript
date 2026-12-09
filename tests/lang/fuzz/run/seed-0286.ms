@@ -69,7 +69,7 @@ export fn main() Int {
 	b9 := "Tab\there".is_empty()
 	say(f"b9 = {b9}")
 	say(
-		f"{s3.scalar_length()} {((i6 - i6) / (i6 * (-41)))} {(s3.scalar_length() < ((i6 - i6) / (i6 * (-41))))} sum {s3.scalar_length() + ((i6 - i6) / (i6 * (-41)))}"
+		f"{(s3.scalar_length().to_int() or 0)} {((i6 - i6) / (i6 * (-41)))} {((s3.scalar_length().to_int() or 0) < ((i6 - i6) / (i6 * (-41))))} sum {(s3.scalar_length().to_int() or 0) + ((i6 - i6) / (i6 * (-41)))}"
 	)
 
 	big10 := 9223372036854775807

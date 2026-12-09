@@ -64,29 +64,23 @@ fn prefix_bytes(text String, n Int) String {
 fn loose_rank(name, query String) Int {
 	if query.is_empty() { return -1 }
 	if name == query { return 0 }
-	if name.starts_with(
-		query
-	) { return 1 }
+	if name.starts_with(query) { return 1 }
 	if name.contains(query) { return 2 }
 
 	nb := name.view_bytes()
 	qb := query.view_bytes()
 	if (
-		qb.length() >= 3
-		and nb.length() > 0
-		and nb[0] == qb[0]
+		qb.length() >= 3 and nb.length() > 0 and nb[0] == qb[0]
 		and is_subsequence(query, name)
-	) { return 3 }
+	) {
+		return 3
+	}
 
 	if qb.length() >= 5 {
 		near := edit_distance(name, query, 2) <= 2
 		prefix_near := (
 			nb.length() > qb.length()
-			and edit_distance(
-				prefix_bytes(name, qb.length()),
-				query,
-				2,
-			) <= 2
+			and edit_distance(prefix_bytes(name, qb.length()), query, 2) <= 2
 		)
 		if near or prefix_near { return 4 }
 	}

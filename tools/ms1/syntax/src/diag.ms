@@ -46,16 +46,12 @@ fn before_sep(text, sep String) String {
 }
 
 fn parse_code(cause String) String {
-	if cause.starts_with(
-		"string-literal match patterns"
-	) { return "MS1000" }
+	if cause.starts_with("string-literal match patterns") { return "MS1000" }
 	if cause.contains("indent") or cause.contains("suite") or cause.contains("tabs") {
 		return "MS1002"
 	}
 	if (
-		cause.contains("UTF-8")
-		or cause.contains("scalar")
-		or cause.contains("escape")
+		cause.contains("UTF-8") or cause.contains("scalar") or cause.contains("escape")
 		or cause.contains("literal")
 	) {
 		return "MS1001"
@@ -67,9 +63,7 @@ fn parse_code(cause String) String {
 fn resolution_code(cause String) String {
 	if cause.starts_with("redundant prelude import ") { return "MS2003" }
 	if (
-		cause.contains("module")
-		or cause.contains("import")
-		or cause.contains("path")
+		cause.contains("module") or cause.contains("import") or cause.contains("path")
 		or cause.contains("alias")
 	) {
 		return "MS2002"
@@ -81,20 +75,14 @@ fn resolution_code(cause String) String {
 fn type_rules() List[TypeRule] {
 	return [
 		TypeRule("duplicate argument", "MS3002"),
-		TypeRule("missing argument", "MS3003"),
-		TypeRule("unknown argument", "MS3004"),
+		TypeRule("missing argument", "MS3003"), TypeRule("unknown argument", "MS3004"),
 		TypeRule("overlapping implementation", "MS3010"),
-		TypeRule("nominal source data", "MS3012"),
-		TypeRule("Hashable", "MS3021"),
-		TypeRule("captured", "MS3030"),
-		TypeRule("recursive", "MS3040"),
-		TypeRule("exhaustive", "MS3050"),
-		TypeRule("immutable", "MS3060"),
-		TypeRule("literal", "MS3070"),
-		TypeRule("infer", "MS3080"),
-		TypeRule("generic arity", "MS3080"),
-		TypeRule("expected ", "MS3001"),
-		TypeRule("same independently known type", "MS3001"),
+		TypeRule("nominal source data", "MS3012"), TypeRule("Hashable", "MS3021"),
+		TypeRule("captured", "MS3030"), TypeRule("recursive", "MS3040"),
+		TypeRule("exhaustive", "MS3050"), TypeRule("immutable", "MS3060"),
+		TypeRule("literal", "MS3070"), TypeRule("infer", "MS3080"),
+		TypeRule("generic arity", "MS3080"), TypeRule("expected ", "MS3001"),
+		TypeRule("same independently known type", "MS3001")
 	]
 }
 
@@ -119,106 +107,82 @@ export fn classify_diag(phase, message String) String {
 fn diag_code_table() List[DiagCodeInfo] {
 	return [
 		DiagCodeInfo(
-			"MS0000",
-			"Unclassified diagnostic",
-			"read the message; it names the cause and the fix",
+			"MS0000", "Unclassified diagnostic",
+			"read the message; it names the cause and the fix"
 		),
 		DiagCodeInfo(
-			"MS1000",
-			"Grammar",
-			"follow the expected token the message names; block headers end with '{'",
+			"MS1000", "Grammar",
+			"follow the expected token the message names; block headers end with '{'"
 		),
 		DiagCodeInfo(
-			"MS1001",
-			"Literals and text",
-			"fix the literal, escape or encoding the message names",
+			"MS1001", "Literals and text",
+			"fix the literal, escape or encoding the message names"
 		),
 		DiagCodeInfo(
-			"MS1002",
-			"Layout",
-			"indent with four spaces (or one tab) and keep each suite aligned",
+			"MS1002", "Layout",
+			"indent with four spaces (or one tab) and keep each suite aligned"
 		),
 		DiagCodeInfo(
-			"MS2001",
-			"Names and members",
-			"apply the `fix` edit (nearest name or import), or declare the name",
+			"MS2001", "Names and members",
+			"apply the `fix` edit (nearest name or import), or declare the name"
 		),
 		DiagCodeInfo(
-			"MS2002",
-			"Modules and imports",
-			"check the path, extension and [aliases] entry the message names",
+			"MS2002", "Modules and imports",
+			"check the path, extension and [aliases] entry the message names"
 		),
 		DiagCodeInfo(
-			"MS2003",
-			"Redundant prelude import",
-			"delete the import; the prelude already provides it",
+			"MS2003", "Redundant prelude import",
+			"delete the import; the prelude already provides it"
 		),
 		DiagCodeInfo(
-			"MS3000",
-			"General typing",
-			"read the message; it names the rule and the fix",
+			"MS3000", "General typing",
+			"read the message; it names the rule and the fix"
 		),
 		DiagCodeInfo(
-			"MS3001",
-			"Exact types and operators",
-			"convert explicitly: to_float(), \"{value}\", or an explicit comparison",
+			"MS3001", "Exact types and operators",
+			"convert explicitly: to_float(), \"{value}\", or an explicit comparison"
 		),
 		DiagCodeInfo("MS3002", "Duplicate argument", "pass each argument once"),
 		DiagCodeInfo(
-			"MS3003",
-			"Missing argument",
-			"supply the parameter the message names",
+			"MS3003", "Missing argument", "supply the parameter the message names"
 		),
 		DiagCodeInfo(
-			"MS3004",
-			"Unknown argument",
-			"use one of the parameter names the message lists",
+			"MS3004", "Unknown argument",
+			"use one of the parameter names the message lists"
 		),
 		DiagCodeInfo(
-			"MS3010",
-			"Overlapping implementation",
-			"keep one method per name and receiver form",
+			"MS3010", "Overlapping implementation",
+			"keep one method per name and receiver form"
 		),
 		DiagCodeInfo(
-			"MS3012",
-			"Implementation receiver",
-			"implement interfaces for types you declare",
+			"MS3012", "Implementation receiver",
+			"implement interfaces for types you declare"
 		),
 		DiagCodeInfo("MS3021", "Hashing", "use a Hashable key type"),
 		DiagCodeInfo(
-			"MS3030",
-			"Captures",
-			"capture a copy with .clone(), or finish using the value first",
+			"MS3030", "Captures",
+			"capture a copy with .clone(), or finish using the value first"
 		),
 		DiagCodeInfo(
-			"MS3040",
-			"Recursion",
-			"keep recursive types finite and generic arguments stable",
+			"MS3040", "Recursion",
+			"keep recursive types finite and generic arguments stable"
 		),
 		DiagCodeInfo(
-			"MS3050",
-			"Exhaustiveness",
-			"add the missing cases or a final `_ => ...`",
+			"MS3050", "Exhaustiveness", "add the missing cases or a final `_ => ...`"
 		),
 		DiagCodeInfo(
-			"MS3060",
-			"Mutation",
-			"declare the binding with `var`; the `fix` edit rewrites the binding",
+			"MS3060", "Mutation",
+			"declare the binding with `var`; the `fix` edit rewrites the binding"
 		),
 		DiagCodeInfo(
-			"MS3070",
-			"Numeric literals",
-			"use a value inside the type's range",
+			"MS3070", "Numeric literals", "use a value inside the type's range"
 		),
 		DiagCodeInfo(
-			"MS3080",
-			"Generic inference",
-			"write the type arguments or annotate the binding",
+			"MS3080", "Generic inference",
+			"write the type arguments or annotate the binding"
 		),
 		DiagCodeInfo(
-			"MS4000",
-			"Lowering",
-			"report this as a compiler bug with the source",
+			"MS4000", "Lowering", "report this as a compiler bug with the source"
 		),
 	]
 }
@@ -226,186 +190,109 @@ fn diag_code_table() List[DiagCodeInfo] {
 fn subcode_rules() List[SubcodeRule] {
 	return [
 		SubcodeRule(
-			"MS2001",
-			"unknown binding",
-			"MS2001.1",
-			"Unknown name",
-			"apply the `fix` edit, import the name, or declare it",
+			"MS2001", "unknown binding", "MS2001.1", "Unknown name",
+			"apply the `fix` edit, import the name, or declare it"
 		),
 		SubcodeRule(
-			"MS2001",
-			"unknown type",
-			"MS2001.2",
-			"Unknown type",
-			"import the type or declare it",
+			"MS2001", "unknown type", "MS2001.2", "Unknown type",
+			"import the type or declare it"
 		),
 		SubcodeRule(
-			"MS2001",
-			"unknown or ambiguous member",
-			"MS2001.3",
-			"Unknown member",
-			"use one of the members the message lists",
+			"MS2001", "unknown or ambiguous member", "MS2001.3", "Unknown member",
+			"use one of the members the message lists"
 		),
 		SubcodeRule(
-			"MS2001",
-			"unknown case",
-			"MS2001.4",
-			"Unknown alternative case",
-			"name a case the alternative declares",
+			"MS2001", "unknown case", "MS2001.4", "Unknown alternative case",
+			"name a case the alternative declares"
 		),
 		SubcodeRule(
-			"MS2001",
-			"reuses a prelude name",
-			"MS2001.5",
-			"Prelude name reused",
-			"rename the declaration",
+			"MS2001", "reuses a prelude name", "MS2001.5", "Prelude name reused",
+			"rename the declaration"
 		),
 		SubcodeRule(
-			"MS2001",
-			"fixture is available only",
-			"MS2001.6",
-			"Fixture outside tests",
-			"declare a make_fixture factory in the test module",
+			"MS2001", "fixture is available only", "MS2001.6", "Fixture outside tests",
+			"declare a make_fixture factory in the test module"
 		),
 		SubcodeRule(
-			"MS2002",
-			"unknown standard module",
-			"MS2002.1",
-			"Unknown standard module",
-			"check the module name against the standard library",
+			"MS2002", "unknown standard module", "MS2002.1", "Unknown standard module",
+			"check the module name against the standard library"
 		),
 		SubcodeRule(
-			"MS3000",
-			"is never read",
-			"MS3000.1",
-			"Unused local binding",
-			"use the binding, or name it with a leading '_'",
+			"MS3000", "is never read", "MS3000.1", "Unused local binding",
+			"use the binding, or name it with a leading '_'"
 		),
 		SubcodeRule(
-			"MS3000",
-			"is moved here but used again",
-			"MS3000.2",
-			"Use after move",
-			"pass `.clone()` to keep the value, or stop using it after the move",
+			"MS3000", "is moved here but used again", "MS3000.2", "Use after move",
+			"pass `.clone()` to keep the value, or stop using it after the move"
 		),
 		SubcodeRule(
-			"MS3000",
-			"shadows an outer binding",
-			"MS3000.4",
-			"Shadowed binding",
-			"rename one binding, or assign to the outer `var`",
+			"MS3000", "shadows an outer binding", "MS3000.4", "Shadowed binding",
+			"rename one binding, or assign to the outer `var`"
 		),
 		SubcodeRule(
-			"MS3000",
-			"this statement discards",
-			"MS3000.5",
-			"Discarded Result",
-			"write a trailing `?` to propagate the failure, or handle it",
+			"MS3000", "this statement discards", "MS3000.5", "Discarded Result",
+			"write a trailing `?` to propagate the failure, or handle it"
 		),
 		SubcodeRule(
-			"MS3000",
-			"reachable fallthrough",
-			"MS3000.6",
-			"Missing return",
-			"return a value on every path",
+			"MS3000", "reachable fallthrough", "MS3000.6", "Missing return",
+			"return a value on every path"
 		),
 		SubcodeRule(
-			"MS3000",
-			"division by zero",
-			"MS3000.7",
-			"Division by zero",
-			"divide by a nonzero value",
+			"MS3000", "division by zero", "MS3000.7", "Division by zero",
+			"divide by a nonzero value"
 		),
 		SubcodeRule(
-			"MS3000",
-			"does not satisfy",
-			"MS3000.8",
-			"Bound not satisfied",
-			"use a type that implements the interface",
+			"MS3000", "does not satisfy", "MS3000.8", "Bound not satisfied",
+			"use a type that implements the interface"
 		),
 		SubcodeRule(
-			"MS3000",
-			"cannot be constructed",
-			"MS3000.9",
-			"Interface constructed",
-			"construct a type that implements the interface",
+			"MS3000", "cannot be constructed", "MS3000.9", "Interface constructed",
+			"construct a type that implements the interface"
 		),
 		SubcodeRule(
-			"MS3000",
-			"cannot move ",
-			"MS3000.11",
-			"Move out of a borrow",
-			"take a copy with `.clone()`, or use the value in place",
+			"MS3000", "cannot move ", "MS3000.11", "Move out of a borrow",
+			"take a copy with `.clone()`, or use the value in place"
 		),
 		SubcodeRule(
-			"MS3000",
-			"requires a type field",
-			"MS3000.12",
-			"Assignment target",
-			"assign to a type field or a variable",
+			"MS3000", "requires a type field", "MS3000.12", "Assignment target",
+			"assign to a type field or a variable"
 		),
 		SubcodeRule(
-			"MS3001",
-			"expected ",
-			"MS3001.1",
-			"Type mismatch",
-			"convert explicitly, or change the declared type",
+			"MS3001", "expected ", "MS3001.1", "Type mismatch",
+			"convert explicitly, or change the declared type"
 		),
 		SubcodeRule(
-			"MS3010",
-			"overlapping implementation",
-			"MS3010.1",
-			"Overlapping implementation",
-			"keep one method per name and receiver form",
+			"MS3010", "overlapping implementation", "MS3010.1",
+			"Overlapping implementation", "keep one method per name and receiver form"
 		),
 		SubcodeRule(
-			"MS3012",
-			"implementation receiver must be nominal",
-			"MS3012.1",
+			"MS3012", "implementation receiver must be nominal", "MS3012.1",
 			"Implementation receiver",
-			"implement interfaces for a type or alternative you declare",
+			"implement interfaces for a type or alternative you declare"
 		),
 		SubcodeRule(
-			"MS3050",
-			"exhaustive",
-			"MS3050.1",
-			"Non-exhaustive match",
-			"add the missing cases or a final `_ => ...`",
+			"MS3050", "exhaustive", "MS3050.1", "Non-exhaustive match",
+			"add the missing cases or a final `_ => ...`"
 		),
 		SubcodeRule(
-			"MS3000",
-			"parameter",
-			"MS3000.18",
-			"Parameter not declared var",
-			"write `var` before the parameter",
+			"MS3000", "parameter", "MS3000.18", "Parameter not declared var",
+			"write `var` before the parameter"
 		),
 		SubcodeRule(
-			"MS3060",
-			"is an immutable binding",
-			"MS3060.2",
-			"Immutable binding changed",
-			"declare the binding with `var`",
+			"MS3060", "is an immutable binding", "MS3060.2",
+			"Immutable binding changed", "declare the binding with `var`"
 		),
 		SubcodeRule(
-			"MS3000",
-			"does not change its receiver",
-			"MS3000.19",
-			"Method does not change its receiver",
-			"declare the method `fn var`",
+			"MS3000", "does not change its receiver", "MS3000.19",
+			"Method does not change its receiver", "declare the method `fn var`"
 		),
 		SubcodeRule(
-			"MS3080",
-			"cannot infer",
-			"MS3080.1",
-			"Cannot infer",
-			"write the type arguments or annotate the binding",
+			"MS3080", "cannot infer", "MS3080.1", "Cannot infer",
+			"write the type arguments or annotate the binding"
 		),
 		SubcodeRule(
-			"MS3000",
-			"type arguments, found ",
-			"MS3000.20",
-			"Generic arity",
-			"write every required type argument",
+			"MS3000", "type arguments, found ", "MS3000.20", "Generic arity",
+			"write every required type argument"
 		),
 	]
 }
@@ -428,9 +315,7 @@ export fn explain_diag_code(code String) DiagCodeInfo? {
 	for rule in subcode_rules() {
 		if rule.code.lower() == want {
 			return DiagCodeInfo(
-				rule.code.clone(),
-				rule.title.clone(),
-				rule.repair.clone(),
+				rule.code.clone(), rule.title.clone(), rule.repair.clone()
 			)
 		}
 	}
@@ -540,17 +425,11 @@ fn decode_utf8(bytes Bytes, at Int) Utf8Rune {
 		b3 := bytes.get(at + 3).to_int()
 
 		if (
-			b1 >= 0x80
-			and b1 <= 0xBF
-			and b2 >= 0x80
-			and b2 <= 0xBF
-			and b3 >= 0x80
+			b1 >= 0x80 and b1 <= 0xBF and b2 >= 0x80 and b2 <= 0xBF and b3 >= 0x80
 			and b3 <= 0xBF
 		) {
 			cp := (
-				(b0 - 0xF0) * 262144
-				+ (b1 - 0x80) * 4096
-				+ (b2 - 0x80) * 64
+				(b0 - 0xF0) * 262144 + (b1 - 0x80) * 4096 + (b2 - 0x80) * 64
 				+ (b3 - 0x80)
 			)
 			if cp >= 0x10000 and cp <= 0x10FFFF {
@@ -586,24 +465,18 @@ fn byte_index(line String, column Int) Int {
 fn cell_width(c Int) Int {
 	if c == 9 { return TAB_WIDTH }
 	if (
-		(c >= 0x200B and c <= 0x200F)
-		or (c >= 0x0300 and c <= 0x036F)
+		(c >= 0x200B and c <= 0x200F) or (c >= 0x0300 and c <= 0x036F)
 		or (c >= 0xFE00 and c <= 0xFE0F)
 	) {
 		return 0
 	}
 
 	wide := (
-		(c >= 0x1100 and c <= 0x115F)
-		or (c >= 0x2E80 and c <= 0xA4CF)
-		or (c >= 0xAC00 and c <= 0xD7A3)
-		or (c >= 0xF900 and c <= 0xFAFF)
-		or (c >= 0xFE30 and c <= 0xFE6F)
-		or (c >= 0xFF00 and c <= 0xFF60)
-		or (c >= 0xFFE0 and c <= 0xFFE6)
-		or (c >= 0x1F300 and c <= 0x1F64F)
-		or (c >= 0x1F900 and c <= 0x1F9FF)
-		or (c >= 0x20000 and c <= 0x3FFFD)
+		(c >= 0x1100 and c <= 0x115F) or (c >= 0x2E80 and c <= 0xA4CF)
+		or (c >= 0xAC00 and c <= 0xD7A3) or (c >= 0xF900 and c <= 0xFAFF)
+		or (c >= 0xFE30 and c <= 0xFE6F) or (c >= 0xFF00 and c <= 0xFF60)
+		or (c >= 0xFFE0 and c <= 0xFFE6) or (c >= 0x1F300 and c <= 0x1F64F)
+		or (c >= 0x1F900 and c <= 0x1F9FF) or (c >= 0x20000 and c <= 0x3FFFD)
 	)
 	return if wide { 2 } else { 1 }
 }

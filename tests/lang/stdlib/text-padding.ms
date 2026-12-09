@@ -42,9 +42,8 @@ test "a short target, negative target or empty padding leaves the text unchanged
 	min_i := -9223372036854775807 - 1
 	expect_equal("abc".pad_start(2, "-"), "abc")?
 	expect_equal("abc".pad_end(3, "-"), "abc")?
-	expect_equal("x".pad_start(-1, " "), "x")?
-	expect_equal("x".pad_start(min_i, " "), "x")?
-	expect_equal("x".pad_end(min_i, " "), "x")?
+	expect_equal("x".pad_start(min_i.to_uint64() or 0, " "), "x")?
+	expect_equal("x".pad_end(min_i.to_uint64() or 0, " "), "x")?
 	expect_equal("x".pad_end(4, ""), "x")?
 	expect_equal("".pad_start(2, ""), "")?
 }
@@ -102,7 +101,9 @@ test "a digit count outside the range faults" {
 }
 
 test "small strings join and repeat across the inline size" {
-	for n in 0..17 {
+	n_end UInt := 17
+
+	for n in 0..n_end {
 		expect_equal("a".repeat(n).length(), n)?
 		expect_equal(("x".repeat(n) + "yz").length(), n + 2)?
 	}

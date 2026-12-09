@@ -125,14 +125,8 @@ export fn fmt_compact(ast Ast, src String) String? {
 
 				if ast.tag(tgt) == NK_INDEX {
 					if (
-						not is_plain_index_expr(
-							ast,
-							ast.lhs(tgt),
-						)
-						or not is_plain_index_expr(
-							ast,
-							ast.rhs(tgt),
-						)
+						not is_plain_index_expr(ast, ast.lhs(tgt))
+						or not is_plain_index_expr(ast, ast.rhs(tgt))
 					) {
 						i += 1
 						continue
@@ -151,16 +145,14 @@ export fn fmt_compact(ast Ast, src String) String? {
 					to := ast.span(right).start.to_int()
 
 					if (
-						from < to
-						and valid_utf8_boundary(src, from)
+						from < to and valid_utf8_boundary(src, from)
 						and valid_utf8_boundary(src, to)
 					) {
 						head := fmt_slice(src, from, to)
 						eq := head.index_of("=")
 
 						if (
-							eq != null
-							and not head.contains("//")
+							eq != null and not head.contains("//")
 							and not head.contains("/*")
 						) {
 							target := fmt_trim_end_ws(fmt_slice(head, 0, eq))
@@ -205,8 +197,7 @@ export fn fmt_drop_default_error(ast Ast, src String) String? {
 				var err_ty = ast.extra[ex + 2]
 
 				while (
-					err_ty != AST_NONE
-					and ast.tag(err_ty) == NK_TYPE_REF
+					err_ty != AST_NONE and ast.tag(err_ty) == NK_TYPE_REF
 					and ast.lhs(err_ty) == 0
 				) {
 					eex := ast.rhs(err_ty).to_int()
@@ -224,8 +215,7 @@ export fn fmt_drop_default_error(ast Ast, src String) String? {
 					if name_id != 0 and ast.strings.get(name_id) == "Error" {
 						eex := ast.rhs(err_ty).to_int()
 						has_args := (
-							eex + 1 < ast.extra.length()
-							and ast.extra[eex + 1] != 0
+							eex + 1 < ast.extra.length() and ast.extra[eex + 1] != 0
 						)
 
 						if not has_args {
@@ -354,16 +344,12 @@ fn split_blocks(text String, tokens List[FmtTok], edges List[BlockEdge]) String?
 		after := edge.open + 1
 		nonempty := edge.close != after
 		is_ellipsis := (
-			nonempty
-			and tokens[after].kind == TK_ELLIPSIS
-			and edge.close == after + 1
+			nonempty and tokens[after].kind == TK_ELLIPSIS and edge.close == after + 1
 		)
 
 		if (
-			nonempty
-			and tokens[after].kind != TK_NEWLINE
-			and tokens[after].line == open.line
-			and not is_ellipsis
+			nonempty and tokens[after].kind != TK_NEWLINE
+			and tokens[after].line == open.line and not is_ellipsis
 		) {
 			ohi := open.hi.to_int()
 
@@ -378,10 +364,8 @@ fn split_blocks(text String, tokens List[FmtTok], edges List[BlockEdge]) String?
 		before := edge.close - 1
 
 		if (
-			nonempty
-			and tokens[before].kind != TK_NEWLINE
-			and tokens[before].end_line == close.line
-			and not is_ellipsis
+			nonempty and tokens[before].kind != TK_NEWLINE
+			and tokens[before].end_line == close.line and not is_ellipsis
 		) {
 			clo := close.lo.to_int()
 			var cut = clo
@@ -671,9 +655,7 @@ fn read_import_stmt(src String, tokens List[FmtTok], first, end Int) ImportStmt 
 		t := tokens[at]
 		txt := fmt_slice(src, t.lo.to_int(), t.hi.to_int())
 		clause_end := (
-			t.kind == TK_IDENT
-			and txt == "from"
-			and at + 1 < tokens.length()
+			t.kind == TK_IDENT and txt == "from" and at + 1 < tokens.length()
 			and fmt_is_string_kind(tokens[at + 1].kind)
 		)
 
@@ -690,15 +672,11 @@ fn read_import_stmt(src String, tokens List[FmtTok], first, end Int) ImportStmt 
 			and at + 2 < end
 			and tokens[at + 1].kind == TK_IDENT
 			and fmt_slice(
-				src,
-				tokens[at + 1].lo.to_int(),
-				tokens[at + 1].hi.to_int(),
+				src, tokens[at + 1].lo.to_int(), tokens[at + 1].hi.to_int()
 			) == "as"
 		) {
 			local := fmt_slice(
-				src,
-				tokens[at + 2].lo.to_int(),
-				tokens[at + 2].hi.to_int(),
+				src, tokens[at + 2].lo.to_int(), tokens[at + 2].hi.to_int()
 			)
 			names.append(f"{txt} as {local}")
 			at += 3
@@ -804,9 +782,7 @@ export fn fmt_group_imports(src String, tokens List[FmtTok]) String? {
 
 		var end = i + 1
 		while (
-			end < ntok
-			and tokens[end].kind != TK_NEWLINE
-			and tokens[end].kind != TK_EOF
+			end < ntok and tokens[end].kind != TK_NEWLINE and tokens[end].kind != TK_EOF
 		) {
 			end += 1
 		}
@@ -871,9 +847,7 @@ export fn fmt_group_imports(src String, tokens List[FmtTok]) String? {
 export fn fmt_wrap_import(parts List[FmtTok], flat, src String) String? {
 	n := parts.length()
 	if (
-		n < 2
-		or parts[0].kind != TK_IMPORT
-		or parts[1].kind == TK_LPAREN
+		n < 2 or parts[0].kind != TK_IMPORT or parts[1].kind == TK_LPAREN
 		or fmt_chars(flat) <= FMT_WIDTH
 	) {
 		return null
@@ -890,11 +864,7 @@ export fn fmt_wrap_import(parts List[FmtTok], flat, src String) String? {
 	from := path - 1
 	if (
 		from == 0
-		or fmt_slice(
-			src,
-			parts[from].lo.to_int(),
-			parts[from].hi.to_int(),
-		) != "from"
+		or fmt_slice(src, parts[from].lo.to_int(), parts[from].hi.to_int()) != "from"
 		or from + 1 >= n
 	) {
 		return null

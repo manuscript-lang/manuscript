@@ -1,0 +1,42 @@
+// The standard library's common errors, one constructor each.
+import Error from "@std/core.ms"
+
+export fn invalid_input() Error {
+	return Error("invalid input", kind: "EINVAL")
+}
+
+export fn invalid_data() Error {
+	return Error("invalid data", kind: "EBADMSG")
+}
+
+export fn limit_exceeded() Error {
+	return Error("limit exceeded", kind: "EOVERFLOW")
+}
+
+export fn unsupported() Error {
+	return Error("operation not supported", kind: "ENOTSUP")
+}
+
+export fn permission_denied() Error {
+	return Error("permission denied", kind: "EACCES")
+}
+
+export fn out_of_range() Error {
+	return Error("value out of range", kind: "ERANGE")
+}
+
+export fn already_exists() Error {
+	return Error("already exists", kind: "EEXIST")
+}
+
+export fn resource_closed() Error {
+	return Error("resource is closed", kind: "EBADF")
+}
+
+export fn timed_out() Error {
+	return Error("operation timed out", kind: "ETIMEDOUT")
+}
+
+export fn auth_failed() Error {
+	return Error("authentication failed", kind: "EAUTH")
+}

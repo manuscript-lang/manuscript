@@ -911,7 +911,7 @@ static void sg_rewrite_site(MsArena *arena, OptCache *made, MirModule *m, uint32
 }
 
 bool opt_sortgen(MirModule *m) {
-  bool changed = false;
+  bool changed = opt_sortgen_thunks(m);
   MsArena arena = ms_arena_new();
   OptCache made = {0};
   const uint32_t nfuncs = (uint32_t)m->funcs.len;

@@ -40,41 +40,29 @@ export fn default_timeout(phase String) Int {
 }
 
 export fn invoke(
-	ms String,
-	fx Fixture,
-	args List[String],
-	work String,
-	input Bytes,
+	ms String, fx Fixture, args List[String], work String, input Bytes
 ) Process {
 	limit := if fx.timeout > 0 { fx.timeout } else { default_timeout(fx.phase) }
 	result := run(
 		ms.clone(),
 		args,
 		RunOptions(
-			cwd: work.clone(),
-			timeout: seconds(limit),
-			input: input.clone(),
-			env: {"MS_UNDER_TEST": ms.clone()},
+			cwd: work.clone(), timeout: seconds(limit), input: input.clone(),
+			env: {"MS_UNDER_TEST": ms.clone()}
 		),
 	).wait()
 	if out := result {
 		return Process(
-			code: out.exit_code,
-			stdout: text_of(out.stdout),
-			stderr: text_of(out.stderr),
-			timed_out: false,
-			spawn_error: "",
+			code: out.exit_code, stdout: text_of(out.stdout),
+			stderr: text_of(out.stderr), timed_out: false, spawn_error: ""
 		)
 	}
 
 	cause := result.err()
 	timed := (cause.kind or "") == "ETIMEDOUT"
 	return Process(
-		code: if timed { 137 } else { 127 },
-		stdout: "",
-		stderr: "",
-		timed_out: timed,
-		spawn_error: if timed { "" } else { cause.message.clone() },
+		code: if timed { 137 } else { 127 }, stdout: "", stderr: "", timed_out: timed,
+		spawn_error: if timed { "" } else { cause.message.clone() }
 	)
 }
 
@@ -88,8 +76,7 @@ export fn normalize_text(text, work String) String {
 	if parent_end > 0 {
 		parent := work.slice(0, parent_end)
 		out = out.replace(parent, "<SCRATCH>").replace(
-			parent.replace("\\", "/"),
-			"<SCRATCH>",
+			parent.replace("\\", "/"), "<SCRATCH>"
 		)
 	}
 
@@ -106,8 +93,8 @@ fn mask_repeat_counts(text String) String {
 	var rest = text.clone()
 
 	while true {
-		at := rest.index_of(marker) or (-1)
-		if at < 0 { break }
+		at := rest.index_of(marker)
+		if at == null { break }
 
 		after := rest.slice(at + marker.length(), rest.length())
 		digits := leading_digits(after)
@@ -115,9 +102,7 @@ fn mask_repeat_counts(text String) String {
 
 		if (
 			digits > 0
-			and after.slice(digits, after.length()).starts_with(
-				" more times"
-			)
+			and after.slice(digits, after.length()).starts_with(" more times")
 		) {
 			out += "<COUNT>"
 			rest = after.slice(digits, after.length()).clone()
@@ -139,15 +124,15 @@ fn mask_stdlib_lines(text String) String {
 	var rest = text.clone()
 
 	while true {
-		at := rest.index_of("@std/") or (-1)
-		if at < 0 { break }
+		at := rest.index_of("@std/")
+		if at == null { break }
 
 		out += rest.slice(0, at)
 
 		tail := rest.slice(at, rest.length())
-		dot := tail.index_of(".ms:") or (-1)
+		dot := tail.index_of(".ms:")
 
-		if dot < 0 {
+		if dot == null {
 			out += tail
 			return out
 		}
@@ -168,11 +153,13 @@ fn mask_stdlib_lines(text String) String {
 	return out + rest
 }
 
-fn leading_digits(text String) Int {
-	var count = 0
+fn leading_digits(text String) UInt {
+	var count UInt = 0
 	while count < text.length() and "0123456789".contains(
 		text.slice(count, count + 1)
-	) { count += 1 }
+	) {
+		count += 1
+	}
 	return count
 }
 
@@ -183,7 +170,9 @@ fn path_name(name String) Bool {
 			"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@/_-".contains(
 				letter
 			)
-		) { return false }
+		) {
+			return false
+		}
 	}
 
 	return true
@@ -246,7 +235,7 @@ fn process_fields(var fields Map[String, JsonValue], out Process) Void {
 
 // The text of `source` below its `// conform:` header lines.
 fn without_header(source String) String {
-	var skip = 0
+	var skip UInt = 0
 
 	for line in source.split("\n") {
 		if not line.starts_with("// conform:") { break }
@@ -280,11 +269,7 @@ fn parse_phase(ms String, fx Fixture, work String) JsonValue {
 	// `fmt --check` parses without loading the standard library, which `check` does for
 	// every file that parses; the parse diagnostics are the same.
 	checked := invoke(
-		ms,
-		fx,
-		["fmt", fx.entry.clone(), "--check", "--json"],
-		work,
-		"".to_bytes(),
+		ms, fx, ["fmt", fx.entry.clone(), "--check", "--json"], work, "".to_bytes()
 	)
 	report := read_report(checked, work)
 	var diagnostics = List[JsonValue]()
@@ -325,11 +310,8 @@ fn check_phase(ms String, fx Fixture, work String) JsonValue {
 	// document, such as a usage error, is repeated without `--json` for its terminal
 	// output.
 	json_run := invoke(
-		ms,
-		fx,
-		["check", "--only", "types", fx.entry.clone(), "--json", "--with-text"],
-		work,
-		"".to_bytes(),
+		ms, fx, ["check", "--only", "types", fx.entry.clone(), "--json", "--with-text"],
+		work, "".to_bytes()
 	)
 	report := read_report(json_run, work)
 	var text_code = json_run.code
@@ -342,11 +324,7 @@ fn check_phase(ms String, fx Fixture, work String) JsonValue {
 		stderr = string_member(text, "stderr")
 	} else {
 		plain := invoke(
-			ms,
-			fx,
-			["check", "--only", "types", fx.entry.clone()],
-			work,
-			"".to_bytes(),
+			ms, fx, ["check", "--only", "types", fx.entry.clone()], work, "".to_bytes()
 		)
 		text_code = plain.code
 		stdout = normalize_text(plain.stdout, work)

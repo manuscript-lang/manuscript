@@ -24,7 +24,7 @@ import (
 )
 
 // The most fixtures one `ms test` builds.
-size := 12
+size UInt := 12
 // Modules whose tests depend on the process, the clock or the network and so keep a
 // process of their own.
 solitary := ["@std/os/", "@std/net/", "@std/process", "@std/time", "@std/concurrency/"]
@@ -38,35 +38,41 @@ fn plain_pass(lines List[String]) Bool {
 	)
 }
 
-// Whether `fx` recorded a plain pass: one source file, no arguments or input, exit 0,
-// quiet stderr and only the runner's own RUN and PASS lines on stdout.
-fn batchable(fx Fixture) Bool {
-	if (
-		fx.phase != "test"
-		or fx.is_dir
-		or not fx.args.is_empty()
-		or fx.stdin.length() > 0
-		or fx.timeout > 0
-	) {
+// Whether `fx` is one source file run with no arguments, input or timeout.
+fn plain_run(fx Fixture) Bool {
+	return (
+		fx.phase == "test" and not fx.is_dir and fx.args.is_empty()
+		and fx.stdin.length() == 0 and fx.timeout <= 0
+	)
+}
+
+// Whether the recorded `report` has exit 0 and only the runner's own RUN and PASS lines
+// on stdout.
+fn quiet_report(fx Fixture) Bool {
+	report := fx.expected.get("report")
+	if report == null or fx.expected.get("exit_code") == null { return false }
+	if stringify(fx.expected.get("exit_code") or JsonValue.Null).get() != "0" {
 		return false
 	}
-	if not fx.inline.is_empty() { return plain_pass(fx.inline) }
-	if string_member(fx.expected, "stderr") != "" { return false }
-
-	report := fx.expected.get("report")
-	if report == null or fx.expected.get(
-		"exit_code"
-	) == null { return false }
-	if stringify(fx.expected.get("exit_code") or JsonValue.Null).get() != "0" { return false }
 
 	for line in string_member(report, "stdout").split("\n") {
 		quiet := (
-			line == ""
-			or line.starts_with("RUN ")
-			or line.starts_with("PASS ")
+			line == "" or line.starts_with("RUN ") or line.starts_with("PASS ")
 			or line.ends_with(" tests, 0 failed")
 		)
 		if not quiet { return false }
+	}
+
+	return true
+}
+
+// Whether `fx` recorded a plain pass: one source file, no arguments or input, exit 0,
+// quiet stderr and only the runner's own RUN and PASS lines on stdout.
+fn batchable(fx Fixture) Bool {
+	if not plain_run(fx) { return false }
+	if not fx.inline.is_empty() { return plain_pass(fx.inline) }
+	if string_member(fx.expected, "stderr") != "" or not quiet_report(fx) {
+		return false
 	}
 
 	source := read_text(fx.path)
@@ -114,14 +120,16 @@ fn slice(report JsonValue, entry String) JsonValue? {
 	fields.add(
 		"tests",
 		JsonValue.ArrayValue(
-			(0..picked.length()).map(at => reindexed(picked[at], at))
+			(0..picked.length()).map(
+				at => reindexed(picked[at], at.to_int() or 0)
+			)
 		),
 	)
 
 	var summary = Map[String, JsonValue]()
-	summary.add("available", number(picked.length()))
-	summary.add("selected", number(picked.length()))
-	summary.add("passed", number(picked.length()))
+	summary.add("available", number(picked.length().to_int() or 0))
+	summary.add("selected", number(picked.length().to_int() or 0))
+	summary.add("passed", number(picked.length().to_int() or 0))
 	summary.add("failed", number(0))
 	summary.add("skipped", number(0))
 	summary.add("not_run", number(0))
@@ -180,9 +188,9 @@ fn matched(ms String, group List[Fixture], build_type String) List[String] {
 	out := invoke(ms, group[0], args, work.clone(), "".to_bytes())
 	report := read_report(out, work.clone())
 	var ids = List[String]()
-	if out.code != 0 or out.stderr != "" or report.get(
-		"unparsable_json"
-	) != null { return ids }
+	if out.code != 0 or out.stderr != "" or report.get("unparsable_json") != null {
+		return ids
+	}
 
 	for fx in group {
 		cut := slice(report, fx.entry.clone())
@@ -212,17 +220,13 @@ export fn proven(ms String, chunk List[Fixture], build_type String) List[String]
 	var ids = List[String]()
 
 	for entry in directories.entries() {
-		var at = 0
+		var at UInt = 0
 
 		while at < entry.value.length() {
 			end := (at + size).min(entry.value.length())
-			ids.extend(
-				matched(
-					ms.clone(),
-					entry.value.slice(at, end).get().clone(),
-					build_type.clone(),
-				)
-			)
+			ids.extend(matched(
+				ms.clone(), entry.value.slice(at, end).get().clone(), build_type.clone()
+			))
 			at = end
 		}
 	}

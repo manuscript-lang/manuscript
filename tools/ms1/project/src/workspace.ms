@@ -40,8 +40,7 @@ fn within(root, dir String) Bool {
 	if not dir.starts_with(root) { return false }
 	return (
 		dir.length() == root.length()
-		or dir.slice(root.length(), root.length() + 1) == "/"
-		or root.ends_with("/")
+		or dir.slice(root.length(), root.length() + 1) == "/" or root.ends_with("/")
 	)
 }
 
@@ -76,14 +75,10 @@ fn wildcard_members(root, parent String) List[String]! {
 	)?
 
 	for entry in entries.sorted((a, b) => a.name.compare(b.name)) {
-		if entry.name.is_empty() or entry.name.starts_with(
-			"."
-		) { continue }
+		if entry.name.is_empty() or entry.name.starts_with(".") { continue }
 
 		path := join([parent.clone(), entry.name.clone()])
-		if not exists(join([path.clone(), "ms.toml"])).get_or(
-			false
-		) { continue }
+		if not exists(join([path.clone(), "ms.toml"])).get_or(false) { continue }
 
 		real := canonicalize(path.clone()).map_error(
 			cause => Error(f"lstat {path}: {cause.message}")
@@ -105,8 +100,7 @@ fn expand_member(root, pattern String) List[String]! {
 	if base.is_empty() or escapes(base) or base.contains("*") {
 		return error(
 			member_error(
-				pattern,
-				"is not a relative directory inside the workspace",
+				pattern, "is not a relative directory inside the workspace"
 			)
 		)
 	}
@@ -129,27 +123,21 @@ fn read_member(root, dir String, seen List[Member]) PackageManifest! {
 		cause => Error(f"workspace member {shown}: {cause.message}")
 	)?
 	if dir != root and exists(join([dir.clone(), "ms.lock"])).get_or(false) {
-		return error(
-			Error(
-				f"workspace member {shown} has its own ms.lock, which is never read; the workspace keeps one ms.lock at {root}, so delete the member's"
-			)
-		)
+		return error(Error(
+			f"workspace member {shown} has its own ms.lock, which is never read; the workspace keeps one ms.lock at {root}, so delete the member's"
+		))
 	}
 	if project.name.is_empty() {
-		return error(
-			Error(
-				f"workspace member {shown} has no [project]; a member is a project with a name and source"
-			)
-		)
+		return error(Error(
+			f"workspace member {shown} has no [project]; a member is a project with a name and source"
+		))
 	}
 
 	for member in seen {
 		if member.name == project.name {
-			return error(
-				Error(
-					f"workspace members {relative_or(root, member.root)} and {shown} are both named {quote(project.name)}; rename one in [project]"
-				)
-			)
+			return error(Error(
+				f"workspace members {relative_or(root, member.root)} and {shown} are both named {quote(project.name)}; rename one in [project]"
+			))
 		}
 	}
 	return ok(project)
@@ -168,11 +156,9 @@ fn read_workspace(root_project PackageManifest) Workspace! {
 		dirs.extend(expand_member(root, pattern)?)
 	}
 	if dirs.is_empty() {
-		return error(
-			Error(
-				"workspace lists no members; name each member directory under [workspace], such as members = [\"app\", \"libs/*\"]"
-			)
-		)
+		return error(Error(
+			"workspace lists no members; name each member directory under [workspace], such as members = [\"app\", \"libs/*\"]"
+		))
 	}
 
 	var out = Workspace(root.clone())
@@ -239,7 +225,7 @@ fn write_project(directory, name, extra String) Void! {
 	create_directory(join([directory.clone(), "src"]), true)?
 	write_file(
 		join([directory.clone(), "ms.toml"]),
-		f"[project]\nname = \"{name}\"\nsource = \"src\"\n{extra}",
+		f"[project]\nname = \"{name}\"\nsource = \"src\"\n{extra}"
 	).wait()?
 }
 
@@ -248,7 +234,7 @@ test "a member finds the workspace that lists it" {
 	create_directory(join([root.clone(), "libs"]))?
 	write_file(
 		join([root.clone(), "ms.toml"]),
-		"[workspace]\nmembers = [\"app\", \"libs/*\"]\n",
+		"[workspace]\nmembers = [\"app\", \"libs/*\"]\n"
 	).wait()?
 	write_project(join([root.clone(), "app"]), "app", "")?
 	write_project(join([root.clone(), "libs", "util"]), "util", "")?
@@ -271,8 +257,7 @@ test "a member finds the workspace that lists it" {
 test "two members with one name are rejected" {
 	root := temporary_directory("workspace-")?
 	write_file(
-		join([root.clone(), "ms.toml"]),
-		"[workspace]\nmembers = [\"a\", \"b\"]\n",
+		join([root.clone(), "ms.toml"]), "[workspace]\nmembers = [\"a\", \"b\"]\n"
 	).wait()?
 	write_project(join([root.clone(), "a"]), "same", "")?
 	write_project(join([root.clone(), "b"]), "same", "")?

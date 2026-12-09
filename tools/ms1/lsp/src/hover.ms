@@ -73,9 +73,7 @@ export fn node_text(ast Ast, source String, node UInt32) String {
 	while not text.is_empty() {
 		last := text.slice(text.length() - 1, text.length())
 		extra := (
-			last == ","
-			or last == "{"
-			or last == "="
+			last == "," or last == "{" or last == "="
 			or (last == ")" and count_of(text, 40) < count_of(text, 41))
 			or (last == "]" and count_of(text, 91) < count_of(text, 93))
 		)
@@ -124,9 +122,7 @@ fn signature_text(ast Ast, source String, decl UInt32) String? {
 fn local_fn_text(ast Ast, source String, at Int, name String) String? {
 	for top in ast.decls {
 		decl := function_around(ast, top, at)
-		if decl == AST_NONE or ast.strings.get(
-			ast.lhs(decl)
-		) != name { continue }
+		if decl == AST_NONE or ast.strings.get(ast.lhs(decl)) != name { continue }
 
 		return signature_text(ast, source, decl)
 	}
@@ -144,9 +140,7 @@ export fn param_type_text(ast Ast, source String, at Int, name String) String? {
 		count := ast.extra[ex + 2].to_int()
 
 		for i in 0..count {
-			if ast.strings.get(
-				ast.extra[ex + 3 + i * 2]
-			) != name { continue }
+			if ast.strings.get(ast.extra[ex + 3 + i * 2]) != name { continue }
 
 			node := read_fn_param_type_node(ast, ex, count, i)
 			if node == AST_NONE { return null }
@@ -173,9 +167,7 @@ fn payload_type(ast Ast, source String, decl UInt32, at Int, name String) String
 			node := ast.extra[cursor + 3 + k * 2]
 			if (
 				node == AST_NONE
-				or ast.strings.get(
-					ast.extra[cursor + 2 + k * 2]
-				) != name
+				or ast.strings.get(ast.extra[cursor + 2 + k * 2]) != name
 			) {
 				continue
 			}
@@ -196,11 +188,7 @@ fn payload_type(ast Ast, source String, decl UInt32, at Int, name String) String
 // The hover of the field or enum case declared at `at`: `name Type` or `Case Enum`,
 // with the comment above it.
 export fn member_declaration_text(
-	source String,
-	ast Ast,
-	at Int,
-	name String,
-	is_case Bool,
+	source String, ast Ast, at Int, name String, is_case Bool
 ) String? {
 	for decl in ast.decls {
 		span := ast.span(decl)
@@ -220,9 +208,7 @@ export fn member_declaration_text(
 				shown = payload_type(ast, source, decl, at, name)
 			} else {
 				for i in 0..ast.extra[ex + 1].to_int() {
-					if ast.strings.get(
-						ast.extra[ex + 2 + i * 3]
-					) != name { continue }
+					if ast.strings.get(ast.extra[ex + 2 + i * 3]) != name { continue }
 
 					node := ast.extra[ex + 3 + i * 3]
 					if node == AST_NONE { return null }
@@ -252,11 +238,7 @@ export type ImportTarget {
 }
 
 export fn import_target(
-	path,
-	source String,
-	overlay Map[String, String],
-	ast Ast,
-	at Int,
+	path, source String, overlay Map[String, String], ast Ast, at Int
 ) ImportTarget? {
 	var spec = ""
 	var orig = ""
@@ -283,27 +265,18 @@ export fn import_target(
 	target := graph.modules[dep.to_int()]
 
 	for decl in target.ast.decls {
-		if target.ast.tag(
-			decl
-		) == NK_IMPORT_DECL { continue }
+		if target.ast.tag(decl) == NK_IMPORT_DECL { continue }
 		if target.ast.lhs(decl) == 0 { continue }
-		if target.ast.strings.get(
-			target.ast.lhs(decl)
-		) != orig { continue }
+		if target.ast.strings.get(target.ast.lhs(decl)) != orig { continue }
 
 		name_start := find_name(
-			target.source,
-			target.ast.span(decl).start.to_int(),
-			orig,
+			target.source, target.ast.span(decl).start.to_int(), orig
 		)
 		if name_start < 0 { continue }
 
 		return ImportTarget(
-			path: target.path.clone(),
-			source: target.source.clone(),
-			ast: target.ast.clone(),
-			at: name_start,
-			decl: decl,
+			path: target.path.clone(), source: target.source.clone(),
+			ast: target.ast.clone(), at: name_start, decl: decl
 		)
 	}
 
@@ -312,11 +285,7 @@ export fn import_target(
 
 // The declaration an imported name comes from, shown as in its own module.
 fn import_text(
-	path,
-	source String,
-	overlay Map[String, String],
-	ast Ast,
-	at Int,
+	path, source String, overlay Map[String, String], ast Ast, at Int
 ) String? {
 	target := import_target(path, source, overlay, ast, at)
 	if target == null { return null }
@@ -332,9 +301,7 @@ fn import_text(
 			module := done.graph.path_to_id.get(target.path)
 			if module != null {
 				owner = Checked(
-					graph: done.graph.clone(),
-					hir: done.hir.clone(),
-					file: module,
+					graph: done.graph.clone(), hir: done.hir.clone(), file: module
 				)
 			}
 		}
@@ -348,13 +315,8 @@ fn import_text(
 	if done == null { return text }
 
 	block := effects_block(
-		done.graph,
-		done.hir,
-		dirname(path),
-		target.path,
-		target.source,
-		target.ast,
-		target.at,
+		done.graph, done.hir, dirname(path), target.path, target.source, target.ast,
+		target.at
 	)
 	return with_effects(text, block)
 }
@@ -376,9 +338,7 @@ export fn checked(path String, overlay Map[String, String]) Checked? {
 	if file == null { return null }
 
 	hir := check_project_hir_focus(
-		graph,
-		graph.modules[file.to_int()].is_stdlib,
-		file.to_int(),
+		graph, graph.modules[file.to_int()].is_stdlib, file.to_int()
 	)
 	return Checked(graph: graph.clone(), hir: hir, file: file)
 }
@@ -392,8 +352,7 @@ fn lambda_param_text(done Checked, at Int, name String) String? {
 
 	for func in hir.funcs {
 		if (
-			func.span.file != done.file
-			or func.span.start.to_int() > at
+			func.span.file != done.file or func.span.start.to_int() > at
 			or func.span.end.to_int() <= at
 		) {
 			continue
@@ -435,8 +394,7 @@ fn loop_type_text(done Checked, at Int) String? {
 
 	for func in hir.funcs {
 		inside := (
-			func.span.file == span.file
-			and func.span.start <= span.start
+			func.span.file == span.file and func.span.start <= span.start
 			and func.span.end >= span.end
 		)
 		local := hir.a[best].to_int()
@@ -477,8 +435,7 @@ fn pattern_type_text(done Checked, at Int, name String) String? {
 
 				for func in hir.funcs {
 					inside := (
-						func.span.file == span.file
-						and func.span.start <= span.start
+						func.span.file == span.file and func.span.start <= span.start
 						and func.span.end >= span.end
 					)
 					if not inside or lid >= func.local_names.length() { continue }
@@ -574,11 +531,7 @@ fn bounds_around(ast Ast, source String, at Int) Map[String, List[String]] {
 // The method `hit` of a type variable, as `name fn(P) R` of the interface that bounds
 // it.
 fn bound_text(
-	done Checked,
-	std StdIndex,
-	ast Ast,
-	source String,
-	hit MemberHit,
+	done Checked, std StdIndex, ast Ast, source String, hit MemberHit
 ) String? {
 	ty := member_receiver(done.hir, done.file, ast, hit)
 	if ty == null { return null }
@@ -610,7 +563,9 @@ fn interface_signature(text, bound, name String) String? {
 	for decl in ast.decls {
 		if ast.tag(decl) != NK_INTERFACE_DECL or ast.strings.get(
 			ast.lhs(decl)
-		) != bound { continue }
+		) != bound {
+			continue
+		}
 
 		iex := ast.rhs(decl).to_int()
 
@@ -626,12 +581,7 @@ fn interface_signature(text, bound, name String) String? {
 }
 
 fn member_hover(
-	path,
-	source String,
-	overlay Map[String, String],
-	ast Ast,
-	std StdIndex,
-	offset Int,
+	path, source String, overlay Map[String, String], ast Ast, std StdIndex, offset Int
 ) String {
 	hit := member_at(ast, source, offset)
 	if hit == null { return "null" }
@@ -662,8 +612,7 @@ fn std_type_text(std StdIndex, name String) String? {
 
 	source := read_file(function.path).wait().get().into_string() or ""
 	return with_effects(
-		text,
-		bundled_effects(source, parse(0, source), function.name_start),
+		text, bundled_effects(source, parse(0, source), function.name_start)
 	)
 }
 
@@ -672,9 +621,7 @@ fn std_type_text(std StdIndex, name String) String? {
 fn constant_text(done Checked?, source String, ast Ast, at Int) String? {
 	for decl in ast.decls {
 		span := ast.span(decl)
-		if ast.tag(
-			decl
-		) != NK_CONST_DECL or at < span.start.to_int() { continue }
+		if ast.tag(decl) != NK_CONST_DECL or at < span.start.to_int() { continue }
 		if at >= span.end.to_int() { continue }
 
 		name := ast.strings.get(ast.lhs(decl)).clone()
@@ -686,10 +633,7 @@ fn constant_text(done Checked?, source String, ast Ast, at Int) String? {
 		if done == null { return f"{name} Int" }
 
 		ty := enclosing_type(
-			done.hir,
-			done.file,
-			init.start.to_int(),
-			init.end.to_int() - 1,
+			done.hir, done.file, init.start.to_int(), init.end.to_int() - 1
 		)
 		if ty == null { return f"{name} Int" }
 
@@ -714,16 +658,7 @@ fn own_text(path, source String, overlay Map[String, String], ast Ast, at Int) S
 	if done == null { return text }
 
 	return with_effects(
-		text,
-		effects_block(
-			done.graph,
-			done.hir,
-			dirname(path),
-			path,
-			source,
-			ast,
-			at,
-		),
+		text, effects_block(done.graph, done.hir, dirname(path), path, source, ast, at)
 	)
 }
 
@@ -748,11 +683,7 @@ fn prelude_hover(source String, std StdIndex, offset Int) String {
 
 // The `textDocument/hover` result.
 export fn hover(
-	path,
-	source String,
-	overlay Map[String, String],
-	std StdIndex,
-	position Position,
+	path, source String, overlay Map[String, String], std StdIndex, position Position
 ) String {
 	offset := offset_at(source, position, true) or 0
 	ast := parse(0, source)
@@ -777,22 +708,13 @@ export fn hover(
 		var done Checked? = null
 		annotated := (
 			hit.kind == OCC_PARAM
-			and param_type_text(
-				ast,
-				source,
-				hit.def_start,
-				hit.name,
-			) != null
+			and param_type_text(ast, source, hit.def_start, hit.name) != null
 		)
 		if not annotated { done = checked(path, overlay) }
 		shown = binding_type(done, ast, source, hit)
 	} else if hit.kind == OCC_FIELD or hit.kind == OCC_CASE {
 		shown = member_declaration_text(
-			source,
-			ast,
-			hit.def_start,
-			hit.name,
-			hit.kind == OCC_CASE,
+			source, ast, hit.def_start, hit.name, hit.kind == OCC_CASE
 		)
 		if shown != null { return result_json(source, hit, shown or "") }
 	} else if hit.kind == OCC_TYPE_PARAM {
@@ -810,9 +732,7 @@ export fn hover(
 	}
 
 	// A type the checker could not make out is not shown.
-	if shown == null or (shown or "").contains(
-		"<error>"
-	) { return "null" }
+	if shown == null or (shown or "").contains("<error>") { return "null" }
 
 	return result_json(source, hit, f"```manuscript\n{hit.name} {shown or ""}\n```")
 }

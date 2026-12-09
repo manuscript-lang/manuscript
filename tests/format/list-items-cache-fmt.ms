@@ -9,7 +9,7 @@ fn grow(var values List[Int]) Void {
 
 test "indexed loops over a list read and write through the shared storage" {
 	var flags = [true, true, true, true, true, true]
-	var i = 2
+	var i UInt = 2
 
 	while i < flags.length() {
 		flags.set(i, false)
@@ -22,7 +22,7 @@ test "indexed loops over a list read and write through the shared storage" {
 test "an index counted back from the length inside a cached loop" {
 	values := [10, 20, 30]
 	var total = 0
-	var i = 1
+	var i UInt = 1
 
 	while i <= 3 {
 		total += values[values.length() - i]
@@ -34,8 +34,8 @@ test "an index counted back from the length inside a cached loop" {
 
 test "a list that grows inside the loop is read through its current storage" {
 	var values = [1, 2, 3]
-	var seen = 0
-	var i = 0
+	var seen UInt = 0
+	var i UInt = 0
 
 	while i < 6 {
 		seen += values[i % values.length()]
@@ -51,7 +51,7 @@ test "a list that grows inside the loop is read through its current storage" {
 
 test "appending directly inside the loop is visible to later reads" {
 	var values = [1]
-	var i = 0
+	var i UInt = 0
 	var total = 0
 
 	while i < 4 {
@@ -67,7 +67,7 @@ test "rebinding the list inside the loop selects the new storage" {
 	var values = [1, 2, 3]
 	other := [10, 20, 30]
 	var total = 0
-	var i = 0
+	var i UInt = 0
 
 	while i < 3 {
 		total += values[i]
@@ -81,7 +81,7 @@ test "rebinding the list inside the loop selects the new storage" {
 test "nested loops share one cached list" {
 	grid := [[1, 2], [3, 4]]
 	var total = 0
-	var row = 0
+	var row UInt = 0
 
 	while row < 2 {
 		var column = 0
@@ -102,7 +102,7 @@ test "an out of range read or write inside a cached loop faults" {
 
 	read := expect_fault(
 		() => {
-			var i = 0
+			var i UInt = 0
 			var _total = 0
 
 			while i < 5 {
@@ -115,7 +115,7 @@ test "an out of range read or write inside a cached loop faults" {
 
 	write := expect_fault(
 		() => {
-			var i = 0
+			var i UInt = 0
 
 			while i < 5 {
 				values.set(i, 0)

@@ -65,7 +65,7 @@ test "says what is missing when a path names nothing" {
 	)?
 	expect_equal(
 		guide_page(modules, "box.Box.nothing").text,
-		"Box has no member \"nothing\"; see `ms search box.Box`",
+		"Box has no member \"nothing\"; see `ms search box.Box`"
 	)?
 }
 

@@ -43,9 +43,7 @@ fn prefix_start(lines List[String], line, floor Int) Int {
 // The name of the table a header line opens, or null for any other line.
 fn header_name(line String) String? {
 	trimmed := line.trim_chars(" \t")
-	if not trimmed.starts_with(
-		"["
-	) { return null }
+	if not trimmed.starts_with("[") { return null }
 	if trimmed.starts_with("[[") { return "[[" }
 
 	close := trimmed.index_of("]")
@@ -57,9 +55,9 @@ fn header_name(line String) String? {
 // The key an entry line starts, or null for any other line.
 fn key_of(line String) String? {
 	trimmed := line.trim_chars(" \t")
-	if trimmed.is_empty() or trimmed.starts_with(
-		"#"
-	) or trimmed.starts_with("[") { return null }
+	if trimmed.is_empty() or trimmed.starts_with("#") or trimmed.starts_with("[") {
+		return null
+	}
 
 	if trimmed.starts_with("\"") {
 		var i = 1
@@ -178,9 +176,7 @@ fn entry_text(name, value String) String => f"{quoted(name)} = {value}\n"
 
 // Whether `key` is a valid package name: `@` and letters, digits and underscores.
 fn valid_alias(key String) Bool {
-	if key.length() < 2 or not key.starts_with(
-		"@"
-	) { return false }
+	if key.length() < 2 or not key.starts_with("@") { return false }
 
 	bytes := key.view_bytes()
 
@@ -258,28 +254,25 @@ fn read_document(text String) Document! {
 	return ok(Document(lines, crlf))
 }
 
-fn restored(
-	edited String,
-	crlf Bool,
-) String => if crlf { edited.replace("\n", "\r\n") } else { edited.clone() }
+fn restored(edited String, crlf Bool) String => if crlf {
+	edited.replace("\n", "\r\n")
+} else {
+	edited.clone()
+}
 
 // `text` with the dependency under `[dependencies]`.
 export fn add_dependency(text String, dependency DependencyEdit) String! {
 	document := read_document(text)?
 	items := table_items(document.lines.clone(), "dependencies")
 	if items != null and key_index(items.clone(), dependency.name) != null {
-		return error(
-			Error(
-				f"{dependency.name} is already in [dependencies]; run `ms remove {dependency.name}` first, or edit its entry"
-			)
-		)
+		return error(Error(
+			f"{dependency.name} is already in [dependencies]; run `ms remove {dependency.name}` first, or edit its entry"
+		))
 	}
 
 	value := f"\{ url = {quoted(dependency.url)}, {kind_key(dependency.kind)} = {quoted(dependency.pin)} \}"
 	edited := add_entry(
-		document.lines.clone(),
-		"dependencies",
-		entry_text(dependency.name, value),
+		document.lines.clone(), "dependencies", entry_text(dependency.name, value)
 	)
 	return ok(restored(edited, document.crlf))
 }
@@ -296,10 +289,8 @@ export fn allow_effects(text, name String, effects List[String]) String! {
 
 		if existing != null {
 			edited := replace_lines(
-				document.lines.clone(),
-				items.starts[existing - 1],
-				items.bound[existing + 1],
-				entry,
+				document.lines.clone(), items.starts[existing - 1],
+				items.bound[existing + 1], entry
 			)
 			return ok(restored(edited, document.crlf))
 		}
@@ -307,8 +298,7 @@ export fn allow_effects(text, name String, effects List[String]) String! {
 
 	return ok(
 		restored(
-			add_entry(document.lines.clone(), "effects", entry),
-			document.crlf,
+			add_entry(document.lines.clone(), "effects", entry), document.crlf
 		)
 	)
 }
@@ -359,10 +349,7 @@ test "default names drop the extension and a leading ms-" {
 
 test "a dependency is added under a new or an existing table" {
 	pin := DependencyEdit(
-		"@pg",
-		"https://github.com/acme/pg.git",
-		SourceKind.Version,
-		"1.0",
+		"@pg", "https://github.com/acme/pg.git", SourceKind.Version, "1.0"
 	)
 	fresh := add_dependency(PROJECT, pin.clone())?
 	expect_equal(
@@ -373,17 +360,12 @@ test "a dependency is added under a new or an existing table" {
 	again := add_dependency(
 		fresh,
 		DependencyEdit(
-			"@wire",
-			"https://github.com/acme/wire.git",
-			SourceKind.Tag,
-			"v2.0.0",
+			"@wire", "https://github.com/acme/wire.git", SourceKind.Tag, "v2.0.0"
 		),
 	)?
-	expect_true(
-		again.contains(
-			"\"@wire\" = { url = \"https://github.com/acme/wire.git\", tag = \"v2.0.0\" }\n"
-		)
-	)?
+	expect_true(again.contains(
+		"\"@wire\" = { url = \"https://github.com/acme/wire.git\", tag = \"v2.0.0\" }\n"
+	))?
 	expect_true(add_dependency(fresh, pin).is_error())?
 }
 

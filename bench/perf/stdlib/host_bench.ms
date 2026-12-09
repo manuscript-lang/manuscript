@@ -10,13 +10,9 @@ import (
 fn entries(count Int) List[ArchiveEntry] {
 	var out List[ArchiveEntry] = []
 	for i in 0..count {
-		out.append(
-			ArchiveEntry(
-				f"dir/file{i}.txt",
-				f"contents of file {i}".to_bytes(),
-				directory: false,
-			)
-		)
+		out.append(ArchiveEntry(
+			f"dir/file{i}.txt", f"contents of file {i}".to_bytes(), directory: false
+		))
 	}
 	return out
 }
@@ -94,7 +90,7 @@ bench "sse.feed" per 2000 {
 }
 
 bench "time.timestamp_to_string" per 20000 {
-	var n = 0
+	var n UInt = 0
 	if t := parse_timestamp("2026-03-01T12:30:45.123Z") {
 		for i in 0..20000 {
 			n += t.to_string().length()
@@ -104,7 +100,7 @@ bench "time.timestamp_to_string" per 20000 {
 }
 
 bench "random.uuid_v4" per 20000 {
-	var n = 0
+	var n UInt = 0
 	for i in 0..20000 {
 		if u := uuid_v4() {
 			n += u.length()

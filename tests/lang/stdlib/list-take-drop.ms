@@ -13,8 +13,7 @@ test "List take and drop clamp positive counts and preserve empty boundaries" {
 	expect_false(values.take(3) != values or not (values.drop(3).is_empty()))?
 	expect_false(
 		(
-			values.take(9999999) != values
-			or not (values.drop(9999999).is_empty())
+			values.take(9999999) != values or not (values.drop(9999999).is_empty())
 		)
 	)?
 
@@ -49,11 +48,7 @@ test "List take and drop copy payloads before changing them" {
 	var changed = prefix[0].clone()
 	changed.value = 7
 	prefix.set(0, changed)
-	expect_false(
-		boxes[0].value != 1 or remainder[0].value != 1 or prefix[
-			0
-		].value != 7
-	)?
+	expect_false(boxes[0].value != 1 or remainder[0].value != 1 or prefix[0].value != 7)?
 
 	nested := [1]
 	lists := [nested.clone()]
@@ -64,21 +59,21 @@ test "List take and drop copy payloads before changing them" {
 	expect_false(nested != [1] or lists[0] != nested or copied[0] != [1, 2])?
 }
 
-fn copy_window[T Clonable](values List[T], first Int, skip Int) List[T] {
+fn copy_window[T Clonable](values List[T], first, skip UInt) List[T] {
 	return values.take(first).drop(skip)
 }
 
 test "List take and drop support generic and nested values" {
 	expect_equal(copy_window[String](["a", "b", "c"], 2, 1), ["b"])?
 
-	values List[Int?!Error] := [ok(1), error(Error("cause"))]
+	values List[Int?!] := [ok(1), error(Error("cause"))]
 	expect_equal(copy_window(values, 2, 1)[0].err().message, "cause")?
 }
 
 test "List take and drop bound methods read the retained receiver" {
 	var values = [1, 2, 3, 4]
 	take := values.clone().take
-	drop fn(Int) List[Int] := values.clone().drop
+	drop fn(UInt) List[Int] := values.clone().drop
 	expect_false(take(7) != [1, 2, 3, 4] or drop(2) != [3, 4])?
 
 	var first = take(2)

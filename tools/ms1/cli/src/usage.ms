@@ -66,8 +66,7 @@ fn package_problem(command Command, args List[String]) UsageProblem? {
 
 	if name == "add" and count == 0 {
 		return problem(
-			"ms add: name a repository URL: ms add <url> --version <requirement>",
-			1,
+			"ms add: name a repository URL: ms add <url> --version <requirement>", 1
 		)
 	}
 	if name == "add" and count > 1 {
@@ -104,8 +103,7 @@ fn dev_problem(args List[String]) UsageProblem? {
 	if args.is_empty() { return UsageProblem(help_page_text("dev"), 0, true) }
 	if args[0] == "doc" and args.length() > 1 {
 		return problem(
-			f"ms dev doc takes no arguments, got {args[1]}; run 'ms help dev'",
-			2,
+			f"ms dev doc takes no arguments, got {args[1]}; run 'ms help dev'", 2
 		)
 	}
 	if args[0] == "doc" { return null }
@@ -131,8 +129,7 @@ export fn usage_problem(root Command, all List[String]) UsageProblem? {
 	if name == "dev" { return dev_problem(args) }
 	if name == "lsp" and not args.is_empty() {
 		return problem(
-			"ms lsp: takes no arguments; it speaks LSP on standard input and output",
-			2,
+			"ms lsp: takes no arguments; it speaks LSP on standard input and output", 2
 		)
 	}
 

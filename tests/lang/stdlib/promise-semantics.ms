@@ -52,15 +52,16 @@ test "promises faulting on several threads each report their own fault" {
 		for i in 0..batch.length() {
 			reason := expect_error(batch[i].wait())?
 			text := report(reason)
-			expect_true(text.contains(f"index {round * 1000 + i + 1} out of range"))?
+			expect_true(text.contains(
+				f"index {round * 1000 + (i.to_int() or 0) + 1} out of range"
+			))?
 		}
 	}
 }
 
 test "a timed out wait reports Timeout and cancels the work" {
 	slow := promise(
-		() => ok(forever()),
-		options: PromiseOptions(timeout: milliseconds(20)),
+		() => ok(forever()), options: PromiseOptions(timeout: milliseconds(20))
 	)
 	reason := expect_error(slow.wait())?
 	expect_equal(reason.kind, "ETIMEDOUT")?
@@ -78,7 +79,7 @@ test "wait_all ends at the first failure in time, not list order" {
 	results := wait_all(
 		[
 			promise(() => ok(forever())),
-			promise[Int](() => error(Error("boom", kind: "EFAIL"))),
+			promise[Int](() => error(Error("boom", kind: "EFAIL")))
 		]
 	)
 	reason := expect_error(results)?
@@ -95,16 +96,8 @@ test "wait_all keeps order when later promises finish first" {
 
 	(
 		expect_equal(
-			expect_ok(
-				wait_all(
-					[
-						slow,
-						promise(() => ok(2)),
-						promise(() => ok(3)),
-					]
-				)
-			)?,
-			[1, 2, 3],
+			expect_ok(wait_all([slow, promise(() => ok(2)), promise(() => ok(3))]))?,
+			[1, 2, 3]
 		)?
 	)
 }
@@ -119,8 +112,7 @@ test "a second wait reports that the result was taken" {
 
 test "a negative timeout waits no time instead of waiting forever" {
 	slow := promise(
-		() => ok(forever()),
-		options: PromiseOptions(timeout: nanoseconds(-1)),
+		() => ok(forever()), options: PromiseOptions(timeout: nanoseconds(-1))
 	)
 	reason := expect_error(slow.wait())?
 	expect_equal(reason.kind, "ETIMEDOUT")?
@@ -128,8 +120,7 @@ test "a negative timeout waits no time instead of waiting forever" {
 
 test "a timeout counts from construction, so a late wait still reports Timeout" {
 	slow := promise(
-		() => ok(forever()),
-		options: PromiseOptions(timeout: milliseconds(20)),
+		() => ok(forever()), options: PromiseOptions(timeout: milliseconds(20))
 	)
 
 	// The timeout fires on its own, with no wait on the promise; a loaded machine may
@@ -186,6 +177,31 @@ test "one Cancel switch cancels every promise made with its signal" {
 	expect_equal(reason.message, "cancelled")?
 }
 
+fn finish_with(options PromiseOptions) Int {
+	done := promise(() => ok(2), options: options)
+	return done.wait().get_or(0)
+}
+
+test "a finished promise leaves its switch, and a promise in its slot is not cancelled" {
+	stop := cancel_switch()
+	options := PromiseOptions(cancel: stop.signal())
+	a := promise(() => ok(forever()), options: options.clone())
+	expect_equal(finish_with(options.clone()), 2)?
+
+	c := promise(() => ok(forever()), options: options.clone())
+	expect_equal(finish_with(options.clone()), 2)?
+
+	fresh := sleep(milliseconds(20))
+	stop.cancel()
+
+	for p in [a, c] {
+		reason := expect_error(p.wait())?
+		expect_equal(reason.message, "cancelled")?
+	}
+
+	expect_ok(fresh.wait())?
+}
+
 test "a promise made with a signal that already fired is cancelled at once" {
 	stop := cancel_switch()
 	stop.cancel()
@@ -207,8 +223,7 @@ test "a signal reports whether its switch fired, and a finished promise keeps it
 
 test "dropping the switch cancels nothing" {
 	slow := promise(
-		() => ok(4),
-		options: PromiseOptions(cancel: cancel_switch().signal()),
+		() => ok(4), options: PromiseOptions(cancel: cancel_switch().signal())
 	)
 	expect_equal(expect_ok(slow.wait())?, 4)?
 }
@@ -297,8 +312,7 @@ fn nap_all(count, ms Int) List[Int]! {
 test "a wait_all cancelled by a timeout leaves later wait_all calls working" {
 	for round in 0..50 {
 		outer := promise(
-			() => nap_all(20, 1000),
-			options: PromiseOptions(timeout: milliseconds(5)),
+			() => nap_all(20, 1000), options: PromiseOptions(timeout: milliseconds(5))
 		)
 		reason := expect_error(outer.wait())?
 		expect_equal(reason.kind, "ETIMEDOUT")?
@@ -311,9 +325,9 @@ test "a wait_all cancelled by a timeout leaves later wait_all calls working" {
 	(
 		expect_equal(
 			expect_ok(wait_all(quick))?,
-			[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+			[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
 		)?
 	)
 }
 // expect-exit: 0
-// expect-tests: passed=21 failed=0
+// expect-tests: passed=22 failed=0

@@ -2,23 +2,24 @@
 // conform: phase=test
 import expect_equal from "@std/test/test.ms"
 
-fn apply(f fn(Int) Int, n Int) Int {
-	var acc = 0
+fn apply(f fn(UInt) UInt, n UInt) UInt {
+	var acc UInt = 0
 	for i in 0..n {
 		acc += f(i)
 	}
 	return acc
 }
 
-fn keep(move f fn(Int) Int) fn(Int) Int {
+fn keep(move f fn(UInt) UInt) fn(UInt) UInt {
 	return f
 }
 
 test "a closure passed only to calls is released with its captures" {
 	label := "a-label-longer-than-twenty-two-bytes"
-	items := [1, 2, 3]
-	var total = 0
-	for r in 0..50 {
+	items List[UInt] := [1, 2, 3]
+	var total UInt = 0
+	r_end UInt := 50
+	for r in 0..r_end {
 		total += apply(i => label.length() + items[i % 3] + r, 4)
 	}
 	expect_equal(total, 12450)?

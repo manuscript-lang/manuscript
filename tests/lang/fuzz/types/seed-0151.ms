@@ -13,9 +13,9 @@ export fn main() Int {
 	b1 := (true and true)
 	say(f"b1 = {b1}")
 
-	_bad := say
+	bad := say
 	b2 := (((2.0e13 - 744.899) > (181.330 + 763.881)) and "".is_empty())
 	say(f"b2 = {b2}")
 	return 0
 }
-// expect-exit: 0
+// expect-error: MS3000 16:5 local binding bad is never read; remove it, use it, or name it with a leading '_' to ignore it

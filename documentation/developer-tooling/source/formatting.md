@@ -58,7 +58,8 @@ Formatting preserves meaning and comments, indents with one tab per level and al
 
 - Keep token spellings; wrap only past 88 columns. Groups that fit stay on one line; wrapped lists pack simple elements into rows.
 - A paragraph of consecutive `//` prose lines with a line wider than 88 columns is refilled to 88. Lists, indented text, code fences, `ms:`/`manuscript:`/`conform:` lines and trailing comments are left as written.
-- A call or signature that does not fit on one line puts one argument or parameter on each line, with a trailing comma (none after a callback or block body, where a comma would belong to the body). List literals of simple items still fill lines.
+- A call, signature or list that does not fit on one line fills rows on the lines below it, as many arguments, parameters or elements to a row as fit. When one of them is too wide for a row, or holds a comment or a callback body, each goes on its own line with a trailing comma (none after a callback or block body, where a comma would belong to the body). A lone argument that is itself a call too wide for its own line hugs the outer parentheses: `ok(Point(` and its arguments, then `))`.
+- A one-line block whose statement would be wider than 88 columns opens onto its own lines instead of wrapping its condition.
 - Keep single-step blocks beside adjacent work; separate substantial blocks and guards with blank lines, except that a one-line guard directly before the final `return` of a two-statement body stays together with it. Authored blank lines are discarded, except one kept after a comment-only line so a comment block stays apart from the next comment or declaration.
 - Keep match arms together.
 - Neighbouring fields, parameters and enum payload names with the same type (and default) are joined: `width, height Int`; a comment or blank line between them keeps them apart.

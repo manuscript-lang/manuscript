@@ -10,13 +10,12 @@ enum Shape {
 }
 
 type Point {
-	x Int
-	y Int
+	x, y Int
 }
 
-fn roll(i Int) Int!Error => ok(i)
+fn roll(i Int) Int! => ok(i)
 
-fn count(values List[String]) Int => values.length()
+fn count(values List[String]) Int => (values.length().to_int() or 0)
 
 fn update[K Hashable, V Clonable](var values Map[K, V], key K, value V) Map[K, V] {
 	values.add(key, value)
@@ -83,8 +82,7 @@ test "map add retains optional wrapping and generic bound calls" {
 	generic.add(8, 9)
 	expect_false(
 		(generic[6] or panic("called get() on null")) != 7 or (
-			generic[8]
-			or panic("called get() on null")
+			generic[8] or panic("called get() on null")
 		) != 9
 	)?
 }

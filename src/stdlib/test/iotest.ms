@@ -15,7 +15,7 @@ helpers in `@std/io/streams.ms`, so `from_bytes(data) | one_byte` is a reader th
 type OneByte {
 	input ReadStream[Bytes]
 	held Bytes
-	offset Int
+	offset UInt
 }
 
 fn var OneByte.next() Bytes?! {
@@ -45,12 +45,12 @@ export fn one_byte(move input ReadStream[Bytes]) ReadStream[Bytes] {
 
 type FailAfter {
 	input ReadStream[Bytes]
-	remaining Int
+	remaining UInt
 	cause Error
 }
 
 fn var FailAfter.next() Bytes?! {
-	if self.remaining <= 0 { return error(self.cause.clone()) }
+	if self.remaining == 0 { return error(self.cause.clone()) }
 
 	chunk := self.input.next()?
 	data := chunk
@@ -76,16 +76,14 @@ fn move FailAfter.close() Void! {
 // with `cause`, even if `input` has ended. Use it to check that a parser reports a
 // truncated or broken source instead of treating it as a clean end of input.
 export fn fail_after(
-	move input ReadStream[Bytes],
-	after Int,
-	move cause Error,
+	move input ReadStream[Bytes], after UInt, move cause Error
 ) ReadStream[Bytes] {
 	return ReadStream[Bytes](FailAfter(input, after, cause))
 }
 
 type FailingSink {
 	output WriteStream[Bytes]
-	remaining Int
+	remaining UInt
 	cause Error
 }
 
@@ -118,11 +116,48 @@ fn move FailingSink.close() Void! {
 // the write that fits under the limit, and then fails that write and every later one
 // with `cause`. Use it to check error handling on a full disk or closed pipe.
 export fn fail_writer_after(
-	move output WriteStream[Bytes],
-	after Int,
-	move cause Error,
+	move output WriteStream[Bytes], after UInt, move cause Error
 ) WriteStream[Bytes] {
 	return WriteStream[Bytes](FailingSink(output, after, cause))
+}
+
+// Checks that `stream` yields `expected` bytes chunk by chunk, then stays ended.
+fn check_chunked(var stream ReadStream[Bytes], expected UInt, site String) Void! {
+	var total UInt = 0
+
+	while true {
+		chunk := stream.next()
+		if chunk.is_error() { return fail("check_reader: a read failed", site) }
+
+		piece := chunk.get()
+		if piece == null { break }
+
+		total += piece.length()
+	}
+
+	after_end := stream.next()
+	if after_end.is_error() or (after_end.get() != null) {
+		return fail(
+			"check_reader: a read after end of input must return null again", site
+		)
+	}
+	if total == expected { return ok(void) }
+
+	return fail(
+		f"check_reader: chunked reads returned {total} bytes, expected {expected}", site
+	)
+}
+
+// Fails unless `read` produced exactly `expected`; `what` names the read for the
+// message.
+fn check_content(read Bytes!, expected Bytes, what, site String) Void! {
+	if read.is_error() { return fail(f"check_reader: {what} failed", site) }
+	if read.get() == expected { return ok(void) }
+
+	return fail(
+		f"check_reader: {what} read {read.get().length()} bytes, expected {expected.length()}; content differs",
+		site,
+	)
 }
 
 // Checks that `make` builds a well-behaved `ReadStream[Bytes]` over exactly
@@ -134,48 +169,7 @@ export fn check_reader(
 	expected Bytes,
 	site String = caller_site()
 ) Void! {
-	all := read_all(make())
-	if all.is_error() { return fail("check_reader: reading everything failed", site) }
-	if all.get() != expected {
-		return fail(
-			f"check_reader: read {all.get().length()} bytes, expected {expected.length()}; content differs",
-			site,
-		)
-	}
-
-	slow := read_all(one_byte(make()))
-	if slow.is_error() { return fail("check_reader: one-byte reads failed", site) }
-	if slow.get() != expected {
-		return fail("check_reader: one-byte reads returned different content", site)
-	}
-
-	var again = make()
-	var total = 0
-
-	while true {
-		chunk := again.next()
-		if chunk.is_error() { return fail("check_reader: a read failed", site) }
-
-		piece := chunk.get()
-
-		if piece != null {
-			total += piece.length()
-		} else {
-			break
-		}
-	}
-
-	after_end := again.next()
-	if after_end.is_error() or (after_end.get() != null) {
-		return fail(
-			"check_reader: a read after end of input must return null again",
-			site,
-		)
-	}
-	if total != expected.length() {
-		return fail(
-			f"check_reader: chunked reads returned {total} bytes, expected {expected.length()}",
-			site,
-		)
-	}
+	check_content(read_all(make()), expected, "reading everything", site)?
+	check_content(read_all(one_byte(make())), expected, "one-byte reads", site)?
+	return check_chunked(make(), expected.length(), site)
 }

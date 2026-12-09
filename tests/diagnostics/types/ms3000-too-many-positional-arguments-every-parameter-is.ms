@@ -6,7 +6,7 @@ test "new set" {
 
 test "bound set" {
 	set := [1].set
-	set(-2, 2)
+	set(2, 2)
 }
 
 test "new remove" {
@@ -15,7 +15,7 @@ test "new remove" {
 
 test "bound remove" {
 	remove := [1].remove
-	remove(-2)
+	remove(2)
 }
 
 test "empty set" {

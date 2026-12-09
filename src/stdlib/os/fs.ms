@@ -1,3 +1,4 @@
+// ms: allow_effect ffi
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.clock.sleep
 // ms: allow_effect std.fs.delete
@@ -35,61 +36,62 @@ import (
 	normalize from "@std/os/path.ms",
 	Duration, Timestamp, milliseconds, monotonic, now, sleep from "@std/time.ms",
 
-	NativeDirectory,
+	already_exists,
+	invalid_data,
+	invalid_input,
+	limit_exceeded,
+	resource_closed from "@std/internal/errors.ms",
 	NativeFile,
 	NativeWatcher,
-	msstd_fs_access,
 	msstd_fs_admit,
 	msstd_fs_append_file,
 	msstd_fs_canonicalize,
-	msstd_fs_chmod,
-	msstd_fs_chown,
-	msstd_fs_create_directory,
-	msstd_fs_create_link,
-	msstd_fs_directory_close,
-	msstd_fs_directory_open,
-	msstd_fs_directory_path,
-	msstd_fs_directory_read,
 	msstd_fs_exists,
-	msstd_fs_file_chmod,
-	msstd_fs_file_chown,
 	msstd_fs_file_clone,
-	msstd_fs_file_data_sync,
-	msstd_fs_file_read_at,
 	msstd_fs_file_read_file,
-	msstd_fs_file_read_vectors,
 	msstd_fs_file_seek,
 	msstd_fs_file_set_times,
-	msstd_fs_file_stat,
-	msstd_fs_file_sync,
-	msstd_fs_file_truncate,
-	msstd_fs_file_try_lock,
-	msstd_fs_file_unlock,
-	msstd_fs_file_write_at,
-	msstd_fs_file_write_vectors,
-	msstd_fs_hard_link,
-	msstd_fs_list,
-	msstd_fs_open,
 	msstd_fs_read_file,
 	msstd_fs_read_link,
 	msstd_fs_release,
-	msstd_fs_remove,
-	msstd_fs_rename,
 	msstd_fs_set_times,
-	msstd_fs_stat,
 	msstd_fs_stat_filesystem,
-	msstd_fs_temporary_directory,
-	msstd_fs_temporary_remove,
-	msstd_fs_temporary_root,
-	msstd_fs_truncate,
-	msstd_fs_watch,
 	msstd_fs_watch_close,
-	msstd_fs_watch_native,
 	msstd_fs_watch_next,
 	msstd_fs_write_file,
 	msstd_io_close,
 	msstd_io_read,
 	msstd_io_write_bytes from "@std/internal/fs.ms",
+	fs_access,
+	fs_chmod,
+	fs_chown,
+	fs_create_directory,
+	fs_create_link,
+	fs_file_chmod,
+	fs_file_chown,
+	fs_file_data_sync,
+	fs_file_read_at,
+	fs_file_read_vectors,
+	fs_file_stat,
+	fs_file_sync,
+	fs_file_truncate,
+	fs_file_try_lock,
+	fs_file_unlock,
+	fs_file_write_at,
+	fs_file_write_vectors,
+	fs_hard_link,
+	fs_list,
+	fs_open_directory_entries,
+	fs_open_raw,
+	fs_remove,
+	fs_rename,
+	fs_stat,
+	fs_temporary_directory,
+	fs_temporary_remove,
+	fs_temporary_root,
+	fs_truncate,
+	fs_watch_native_checked,
+	fs_watch_poll from "@std/internal/fs_ops.ms",
 	fs_copy, fs_glob_entries from "@std/internal/fs_tree.ms",
 )
 
@@ -163,7 +165,7 @@ export type FileInfo {
 	// The final path component's file name only.
 	name String
 	// File length in bytes.
-	size Int
+	size UInt
 	// What the entry is. A symbolic link is `Symlink` only when links were not
 	// followed.
 	kind FileKind
@@ -261,7 +263,7 @@ fn FileHandle.writer() WriteStream[Bytes]! {
 
 // Returns the next chunk of at most `max_bytes` (and never more than 64 KiB), or null
 // at the end of the file. A supplied size must be positive.
-fn FileHandle.read(max_bytes Int?) Bytes?! {
+fn FileHandle.read(max_bytes UInt?) Bytes?! {
 	return msstd_io_read(self.native, max_bytes)
 }
 
@@ -272,67 +274,66 @@ fn FileHandle.write(data Writable) Void! {
 	return msstd_io_write_bytes(self.native, data.as_bytes())
 }
 
-// Reads up to `max_bytes` at a nonnegative byte `offset` without moving the position.
+// Reads up to `max_bytes` at a byte `offset` without moving the position.
 // A short or empty result means the end of the file was reached.
-fn FileHandle.read_at(offset Int, max_bytes Int?) Bytes! {
-	return msstd_fs_file_read_at(self.native, offset, max_bytes)
+fn FileHandle.read_at(offset UInt, max_bytes UInt?) Bytes! {
+	return fs_file_read_at(self.native, offset, max_bytes)
 }
 
-// Writes all of `data` (text as UTF-8) at a nonnegative offset without moving the
+// Writes all of `data` (text as UTF-8) at an offset without moving the
 // position; a handle opened for append returns EINVAL because the host would ignore
 // the offset; errors can leave a prefix.
-fn FileHandle.write_at(offset Int, data Writable) Void! {
-	return msstd_fs_file_write_at(self.native, offset, data.as_bytes())
+fn FileHandle.write_at(offset UInt, data Writable) Void! {
+	return fs_file_write_at(self.native, offset, data.as_bytes())
 }
 
 // Reads the remaining bytes from the current position; at the end of the file it
 // returns empty Bytes.
-fn FileHandle.read_file(max_bytes Int?) Bytes! {
+fn FileHandle.read_file(max_bytes UInt?) Bytes! {
 	return msstd_fs_file_read_file(self.native, max_bytes)
 }
 
 // Reads consecutive buffers of the given `sizes` in bytes and returns the bytes
-// obtained for each.
-// `offset` -1 reads from the current position; other offsets read without moving it. A
-// buffer is shorter than requested at end of file. A negative size or offset below -1
-// returns EINVAL.
-fn FileHandle.read_vectors(sizes List[Int], offset Int) List[Bytes]! {
-	return msstd_fs_file_read_vectors(self.native, sizes, offset)
+// obtained for each. A null `offset` reads from the current position; other offsets
+// read without moving it. A buffer is shorter than requested at end of file.
+fn FileHandle.read_vectors(sizes List[UInt], offset UInt?) List[Bytes]! {
+	return fs_file_read_vectors(self.native, sizes, offset)
 }
 
-// Writes every buffer; offset -1 uses the current position. A nonnegative offset on
+// Writes every buffer; a null offset uses the current position. An offset on
 // a handle opened for append returns EINVAL.
-fn FileHandle.write_vectors(buffers List[Bytes], offset Int) Void! {
-	return msstd_fs_file_write_vectors(self.native, buffers, offset)
+fn FileHandle.write_vectors(buffers List[Bytes], offset UInt?) Void! {
+	return fs_file_write_vectors(self.native, buffers, offset)
 }
 
 // Moves the position to `offset` bytes from `origin` and returns the new position;
 // the OS validates the resulting offset.
-fn FileHandle.seek(offset Int, origin Seek = Seek.Start) Int! {
-	return msstd_fs_file_seek(self.native, offset, seek_origin(origin))
+fn FileHandle.seek(offset Int, origin Seek = Seek.Start) UInt! {
+	position := msstd_fs_file_seek(self.native, offset, seek_origin(origin))?
+	return ok(position.to_uint64() or 0)
 }
 
 // Returns metadata for the open file.
 fn FileHandle.stat() FileInfo! {
-	return msstd_fs_file_stat(self.native)
+	return fs_file_stat(self.native)
 }
 
 // Sets the file length to `size` bytes, discarding the excess or extending with
-// zero bytes. The current position is not moved. A negative size returns EINVAL.
-fn FileHandle.truncate(size Int) Void! {
-	return msstd_fs_file_truncate(self.native, size)
+// zero bytes. The current position is not moved.
+fn FileHandle.truncate(size UInt) Void! {
+	return fs_file_truncate(self.native, size)
 }
 
 // Flushes the file's data and metadata to stable storage.
 fn FileHandle.sync() Void! {
-	return msstd_fs_file_sync(self.native)
+	return fs_file_sync(self.native)
 }
 
 // Flushes the file's data to stable storage, skipping metadata that is not needed
 // to read it back where the host allows. Hosts without a separate data sync perform
 // a full sync.
 fn FileHandle.data_sync() Void! {
-	return msstd_fs_file_data_sync(self.native)
+	return fs_file_data_sync(self.native)
 }
 
 /*
@@ -341,7 +342,7 @@ Returns False when another handle holds a conflicting lock. The lock is advisory
 Handles made by `clone` share one lock, and locking a handle that already holds one converts it. A closed handle returns EBADF.
 */
 fn FileHandle.try_lock(exclusive Bool) Bool! {
-	taken := msstd_fs_file_try_lock(self.native, exclusive)?
+	taken := fs_file_try_lock(self.native, exclusive)?
 	return ok(taken == 1)
 }
 
@@ -356,9 +357,7 @@ fn FileHandle.lock(exclusive Bool, timeout Duration?) Bool! {
 
 		limit := timeout
 		if limit != null {
-			if monotonic().difference(
-				started
-			).compare(limit) >= 0 { return ok(false) }
+			if monotonic().difference(started).compare(limit) >= 0 { return ok(false) }
 		}
 		sleep(milliseconds(5)).wait()?
 	}
@@ -367,18 +366,18 @@ fn FileHandle.lock(exclusive Bool, timeout Duration?) Bool! {
 // Releases the advisory lock this handle holds; releasing when null is held
 // succeeds.
 fn FileHandle.unlock() Void! {
-	return msstd_fs_file_unlock(self.native)
+	return fs_file_unlock(self.native)
 }
 
 // Sets the permission bits of the open file to `mode` (0 through 4095).
 fn FileHandle.chmod(mode Int) Void! {
-	return msstd_fs_file_chmod(self.native, mode)
+	return fs_file_chmod(self.native, mode)
 }
 
 // Sets the owner and group of the open file by numeric id; -1 leaves that id
 // unchanged. Usually needs privilege.
 fn FileHandle.chown(uid, gid Int) Void! {
-	return msstd_fs_file_chown(self.native, uid, gid)
+	return fs_file_chown(self.native, uid, gid)
 }
 
 // Sets the access and modification times of the open file. Returns ENOTSUP on hosts
@@ -389,20 +388,16 @@ fn FileHandle.set_times(accessed, modified Timestamp) Void! {
 
 // Reads from the current position to the end and returns the lines with their `\n`
 // or `\r\n` terminators removed. Invalid UTF-8 returns EBADMSG, and more bytes than
-// `max_bytes` or lines than `max_lines` returns EOVERFLOW. A negative `max_bytes`
-// or `max_lines` returns EINVAL.
-fn FileHandle.read_lines(max_bytes, max_lines Int?) List[String]! {
-	if max_bytes != null and max_bytes < 0 { return error(invalid_input()) }
-	if max_lines != null and max_lines < 0 { return error(invalid_input()) }
-
+// `max_bytes` or lines than `max_lines` returns EOVERFLOW.
+fn FileHandle.read_lines(max_bytes, max_lines UInt?) List[String]! {
 	data := self.read_file(max_bytes)?
 	text := data.into_string()
-	if text == null { return error(Error("invalid data", kind: "EBADMSG")) }
+	if text == null { return error(invalid_data()) }
 
 	raw := text.view_bytes()
 	len := raw.length()
-	var line_count = 0
-	var count_at = 0
+	var line_count UInt = 0
+	var count_at UInt = 0
 	var terminated = true
 
 	while count_at < len {
@@ -418,11 +413,11 @@ fn FileHandle.read_lines(max_bytes, max_lines Int?) List[String]! {
 	}
 
 	if max_lines != null and line_count > max_lines {
-		return error(Error("limit exceeded", kind: "EOVERFLOW"))
+		return error(limit_exceeded())
 	}
 
 	var out = List[String]()
-	var start = 0
+	var start UInt = 0
 
 	while start < len {
 		nl := raw.index_of_byte(10, start)
@@ -479,26 +474,35 @@ fn seek_origin(origin Seek) Int {
 
 // An open directory that yields one child per read and must be closed.
 export opaque type Directory {
-	// The runtime handle for the open directory; it is released by `close` and owned by
-	// this value.
-	native NativeDirectory
+	dir_path String
+	entries List[DirectoryEntry]
+	index UInt
+	closed Bool
 }
 
 // Releases the directory handle. Safe to call repeatedly; later reads return EBADF.
 fn move Directory.close() Void! {
-	msstd_fs_directory_close(self.native)
+	self.closed = true
+	self.entries = []
 }
 
 // Returns the path this cursor was opened with.
 fn Directory.path() String {
-	return msstd_fs_directory_path(self.native)
+	return self.dir_path.clone()
 }
 
 // A directory is a stream source: `ReadStream[DirectoryEntry](open_directory(path)?)`
 // yields its children in native order, so steps compose:
 // `... | filter(...) | collect(null)`. Closing the stream closes the directory.
 fn var Directory.next() DirectoryEntry?! {
-	return msstd_fs_directory_read(self.native)
+	if self.closed {
+		return error(resource_closed())
+	}
+	if self.index >= self.entries.length() { return ok(null) }
+
+	entry := self.entries[self.index]
+	self.index += 1
+	return ok(entry.clone())
 }
 
 // The native watcher a watch operation returns; `watch` wraps it into a stream.
@@ -555,7 +559,7 @@ export opaque type TemporaryDirectory {
 // Safe to call repeatedly.
 fn move TemporaryDirectory.close() Void! {
 	if not self.dir.is_empty() {
-		void msstd_fs_temporary_remove(self.dir)
+		void fs_temporary_remove(self.dir)
 	}
 }
 
@@ -632,10 +636,10 @@ export type CopyOptions {
 	clone CloneMode = CloneMode.Off
 	// Most files, directories, and links visited, counting the root. Exceeding it
 	// returns EOVERFLOW. null sets no limit.
-	max_entries Int? = null
+	max_entries UInt? = null
 	// Most file bytes copied in total. Exceeding it returns EOVERFLOW. null sets no
 	// limit.
-	max_bytes Int? = null
+	max_bytes UInt? = null
 	// Called with each source and destination path; the entry is skipped when it
 	// returns False. null copies everything.
 	filter (fn(String, String) Bool)? = null
@@ -651,9 +655,9 @@ export type WatchOptions {
 	interval Duration? = null
 	// Most paths under the root, counted when the watcher starts. Exceeding it returns
 	// EOVERFLOW. null sets no limit.
-	max_entries Int? = null
+	max_entries UInt? = null
 	// Most queued native events. Native watchers only. null sets no limit.
-	max_events Int? = null
+	max_events UInt? = null
 	// What a native watcher does when its queue overflows: exactly `rescan` (default),
 	// which drops the queued events and queues one `rescan` event for the watched root,
 	// `error` (the stream fails with EOVERFLOW), or `ignore`. Native watchers only.
@@ -680,10 +684,10 @@ export type GlobOptions {
 	follow_links Bool = false
 	// Most filesystem entries visited while searching. Exceeding it returns EOVERFLOW.
 	// null sets no limit.
-	max_entries Int? = null
+	max_entries UInt? = null
 	// Most distinct matches returned. Exceeding it returns EOVERFLOW. null sets no
 	// limit.
-	max_results Int? = null
+	max_results UInt? = null
 }
 
 /*
@@ -742,13 +746,13 @@ export fn canonicalize(path String) String! {
 // Creates one directory; recursive defaults to False, requiring its parent to exist.
 // ms: effect std.fs.write
 export fn create_directory(path String, recursive Bool = false) Void! {
-	return msstd_fs_create_directory(path.view_bytes(), recursive)
+	return fs_create_directory(path.view_bytes(), recursive)
 }
 
 // Creates a symbolic link at `path` pointing to `target`.
 // ms: effect std.fs.write
 export fn create_symlink(path, target String) Void! {
-	return msstd_fs_create_link(path.view_bytes(), target.view_bytes())
+	return fs_create_link(path.view_bytes(), target.view_bytes())
 }
 
 // Lists a directory in native order. A directory with more than `max_entries` entries
@@ -757,8 +761,8 @@ export fn create_symlink(path, target String) Void! {
 // place of each invalid byte, so it no longer addresses the entry. The same holds for
 // `glob`, `stat` names and directory cursors.
 // ms: effect std.fs.read
-export fn list(path String, max_entries Int? = null) List[DirectoryEntry]! {
-	return msstd_fs_list(path, max_entries)
+export fn list(path String, max_entries UInt? = null) List[DirectoryEntry]! {
+	return fs_list(path, max_entries)
 }
 
 // A slot among the few in-flight copies of large write payloads. The blocking pool has
@@ -775,18 +779,10 @@ fn move WritePermit.close() Void! {
 	}
 }
 
-fn already_exists() Error {
-	return Error("already exists", kind: "EEXIST")
-}
-
-fn invalid_input() Error {
-	return Error("invalid input", kind: "EINVAL")
-}
-
 // Starts reading a file fully into memory and returns its promise. Supply `max_bytes`
 // for untrusted or large files.
 // ms: effect std.fs.read
-export fn read_file(path String, max_bytes Int? = null) Promise[Bytes] {
+export fn read_file(path String, max_bytes UInt? = null) Promise[Bytes] {
 	owned := path.clone()
 	return promise_when_idle(() => msstd_fs_read_file(owned, max_bytes))
 }
@@ -809,7 +805,7 @@ export fn read_symlink(path String) String! {
 // path returns ENOENT, except that a recursive removal of a missing path succeeds.
 // ms: effect std.fs.delete
 export fn remove(path String, recursive Bool = false) Void! {
-	return msstd_fs_remove(path.view_bytes(), recursive)
+	return fs_remove(path.view_bytes(), recursive)
 }
 
 // Moves `source` to `destination` using the operating system's rename, applying its
@@ -818,14 +814,14 @@ export fn remove(path String, recursive Bool = false) Void! {
 // ms: effect std.fs.write
 // ms: effect std.fs.delete
 export fn rename(source, destination String) Void! {
-	return msstd_fs_rename(source, destination)
+	return fs_rename(source, destination)
 }
 
 // Returns metadata for `path`. `follow_links` True (the default) describes the link
 // target and False describes the link itself.
 // ms: effect std.fs.read
 export fn stat(path String, follow_links Bool = true) FileInfo! {
-	return msstd_fs_stat(path.view_bytes(), follow_links)
+	return fs_stat(path.view_bytes(), follow_links)
 }
 
 // Reports whether `path` names anything. A missing path (ENOENT) or a missing directory
@@ -841,7 +837,7 @@ export fn exists(path String, follow_links Bool = true) Bool! {
 // Returns the host's temporary directory path, without creating or checking it.
 // ms: effect std.fs.read
 export fn temporary_root() String! {
-	return ok(msstd_fs_temporary_root())
+	return ok(fs_temporary_root())
 }
 
 // Creates a new directory under the host's temporary directory and returns its path;
@@ -851,7 +847,7 @@ export fn temporary_root() String! {
 // `build-4123.tmp`.
 // ms: effect std.fs.write
 export fn temporary_directory(prefix String) String! {
-	return msstd_fs_temporary_directory(prefix)
+	return fs_temporary_directory(prefix)
 }
 
 // Starts writing `data` to a new file at `path` and returns its promise. `data` is text
@@ -860,11 +856,11 @@ export fn temporary_directory(prefix String) String! {
 // ms: effect std.fs.write
 export fn write_file(path String, data Writable, replace Bool = false) Promise[Void] {
 	payload := data.as_bytes()
-	held := msstd_fs_admit(payload.length())
+	held := msstd_fs_admit(payload.length().to_int() or 0)
 	owned := path.clone()
 	return promise(
 		() => write_held(owned, payload, replace, held),
-		options: PromiseOptions(placement: Placement.Here),
+		options: PromiseOptions(placement: Placement.Here)
 	)
 }
 
@@ -882,7 +878,7 @@ fn write_held(path String, data Bytes, replace, held Bool) Void! {
 // ENOENT.
 // ms: effect std.fs.read
 export fn access(path String, mode Int) Void! {
-	return msstd_fs_access(path, mode)
+	return fs_access(path, mode)
 }
 
 // Starts appending `data` (text or `Bytes`) to the end of the file and returns its
@@ -891,11 +887,11 @@ export fn access(path String, mode Int) Void! {
 // ms: effect std.fs.write
 export fn append_file(path String, data Writable) Promise[Void] {
 	payload := data.as_bytes()
-	held := msstd_fs_admit(payload.length())
+	held := msstd_fs_admit(payload.length().to_int() or 0)
 	owned := path.clone()
 	return promise(
 		() => append_held(owned, payload, held),
-		options: PromiseOptions(placement: Placement.Here),
+		options: PromiseOptions(placement: Placement.Here)
 	)
 }
 
@@ -909,7 +905,7 @@ fn append_held(path String, data Bytes, held Bool) Void! {
 // which returns ENOTSUP on hosts lacking this operation.
 // ms: effect std.fs.write
 export fn chmod(path String, mode Int, follow_links Bool = true) Void! {
-	return msstd_fs_chmod(path.view_bytes(), mode, follow: follow_links)
+	return fs_chmod(path.view_bytes(), mode, follow: follow_links)
 }
 
 // Sets the owning user and group of `path` by numeric id; -1 leaves that id unchanged.
@@ -918,14 +914,14 @@ export fn chmod(path String, mode Int, follow_links Bool = true) Void! {
 // Usually needs privilege, and Windows returns ENOTSUP.
 // ms: effect std.fs.write
 export fn chown(path String, uid, gid Int, follow_links Bool = true) Void! {
-	return msstd_fs_chown(path, uid, gid, follow: follow_links)
+	return fs_chown(path, uid, gid, follow: follow_links)
 }
 
 // Sets the length of the file at `path` to `size` bytes, following a final symbolic
 // link.
 // ms: effect std.fs.write
-export fn truncate(path String, size Int) Void! {
-	return msstd_fs_truncate(path, size)
+export fn truncate(path String, size UInt) Void! {
+	return fs_truncate(path, size)
 }
 
 // Sets the access and modification times of `path`. `follow_links` True (the default)
@@ -933,16 +929,10 @@ export fn truncate(path String, size Int) Void! {
 // host lacks it, such as Windows.
 // ms: effect std.fs.write
 export fn set_times(
-	path String,
-	accessed,
-	modified Timestamp,
-	follow_links Bool = true,
+	path String, accessed, modified Timestamp, follow_links Bool = true
 ) Void! {
 	return msstd_fs_set_times(
-		path.view_bytes(),
-		accessed,
-		modified,
-		follow: follow_links,
+		path.view_bytes(), accessed, modified, follow: follow_links
 	)
 }
 
@@ -950,7 +940,7 @@ export fn set_times(
 // destination returns EEXIST; it must be on the same filesystem as `source`.
 // ms: effect std.fs.write
 export fn create_hard_link(source, destination String) Void! {
-	return msstd_fs_hard_link(source, destination)
+	return fs_hard_link(source, destination)
 }
 
 // The runtime's mode text: `x` after the first letter makes creation exclusive.
@@ -980,14 +970,10 @@ file.close()?
 // ms: effect std.fs.read
 // ms: effect std.fs.write
 export fn open(
-	path String,
-	mode OpenMode = OpenMode.Read,
-	options OpenOptions = OpenOptions(),
+	path String, mode OpenMode = OpenMode.Read, options OpenOptions = OpenOptions()
 ) FileHandle! {
-	native := msstd_fs_open(
-		path.view_bytes(),
-		open_flags(mode, options.exclusive),
-		options.permissions,
+	native := fs_open_raw(
+		path.view_bytes(), open_flags(mode, options.exclusive), options.permissions
 	)?
 	return ok(FileHandle(native: native))
 }
@@ -998,7 +984,12 @@ export fn open(
 // returns EINVAL.
 // ms: effect std.fs.read
 export fn open_directory(path String) Directory! {
-	return msstd_fs_directory_open(path)
+	entries := fs_open_directory_entries(path)?
+	return ok(
+		Directory(
+			dir_path: path.clone(), entries: entries, index: 0, closed: false
+		)
+	)
 }
 
 /*
@@ -1014,7 +1005,7 @@ export fn write_atomic(path String, data Writable) Promise[Void] {
 	owned := path.clone()
 	return promise(
 		() => replace_atomically(owned, payload),
-		options: PromiseOptions(placement: Placement.Here),
+		options: PromiseOptions(placement: Placement.Here)
 	)
 }
 
@@ -1031,7 +1022,7 @@ fn through_links(path String) String {
 // A sibling name for `path` that stays within the 255-byte file name limit: the file
 // name is cut to 32 characters.
 fn temporary_name(path, stamp String) String {
-	var split = 0
+	var split UInt = 0
 	slash := path.last_index_of("/")
 	if slash != null { split = slash + 1 }
 
@@ -1046,9 +1037,9 @@ fn temporary_name(path, stamp String) String {
 }
 
 // The first `count` scalars of `text`.
-fn leading_scalars(text String, count Int) String {
-	var end = 0
-	var seen = 0
+fn leading_scalars(text String, count UInt) String {
+	var end UInt = 0
+	var seen UInt = 0
 
 	for c in text.chars() {
 		if seen == count { break }
@@ -1071,23 +1062,17 @@ fn replace_atomically(link String, data Bytes) Void! {
 
 	while attempt < 16 {
 		temporary := temporary_name(
-			path,
-			f"{stamp.unix_seconds()}.{stamp.nanoseconds()}.{attempt}",
+			path, f"{stamp.unix_seconds()}.{stamp.nanoseconds()}.{attempt}"
 		)
 		attempt += 1
 
 		opened := open(
-			temporary,
-			OpenMode.Write,
-			OpenOptions(exclusive: true, permissions: mode),
+			temporary, OpenMode.Write, OpenOptions(exclusive: true, permissions: mode)
 		)
 		if opened.is_ok() {
 			return finish_atomic(
-				opened.get(),
-				temporary,
-				path,
-				data,
-				if existing.is_ok() { mode } else { null },
+				opened.get(), temporary, path, data,
+				if existing.is_ok() { mode } else { null }
 			)
 		}
 		if opened.err().kind != "EEXIST" { return error(opened.err().clone()) }
@@ -1099,11 +1084,7 @@ fn replace_atomically(link String, data Bytes) Void! {
 // Writes, syncs, closes and renames the temporary file, removing it when any step
 // fails.
 fn finish_atomic(
-	move file FileHandle,
-	temporary,
-	path String,
-	data Bytes,
-	mode Int?,
+	move file FileHandle, temporary, path String, data Bytes, mode Int?
 ) Void! {
 	var out = file
 	var prepared = out.write(data)
@@ -1154,12 +1135,12 @@ export fn move(source, destination String) Void! {
 fn move_by_copy(source, destination String, cause Error) Void! {
 	info := stat(source, follow_links: false)
 	if info.is_error() { return error(cause.clone()) }
-	if stat(destination, follow_links: false).is_ok() { return error(already_exists()) }
+	if stat(destination, follow_links: false).is_ok() {
+		return error(already_exists())
+	}
 
 	copied := copy(
-		source,
-		destination,
-		CopyOptions(recursive: info.get().is_directory()),
+		source, destination, CopyOptions(recursive: info.get().is_directory())
 	)
 
 	if copied.is_error() {
@@ -1190,9 +1171,7 @@ watcher.close()?
 */
 // ms: effect std.fs.read
 export fn watch(
-	path String,
-	recursive Bool = false,
-	options WatchOptions = WatchOptions(),
+	path String, recursive Bool = false, options WatchOptions = WatchOptions()
 ) ReadStream[FileEvent]! {
 	interval := options.interval
 
@@ -1200,29 +1179,15 @@ export fn watch(
 		if (options.max_events != null) or (options.overflow != null) {
 			return error(invalid_input())
 		}
-		return ok(
-			watch_stream(
-				msstd_fs_watch(
-					path,
-					recursive,
-					interval,
-					options.max_entries,
-				)?
-			)
-		)
+		return fs_watch_poll(path, recursive, interval, options.max_entries)
 	}
 
-	return ok(
-		watch_stream(
-			msstd_fs_watch_native(
-				path,
-				recursive,
-				options.max_entries,
-				options.max_events,
-				options.overflow or "rescan",
-			)?
-		)
-	)
+	return ok(watch_stream(
+		fs_watch_native_checked(
+			path, recursive, options.max_entries, options.max_events,
+			options.overflow or "rescan"
+		)?
+	))
 }
 
 // Creates a new temporary directory that is removed, with its contents, when it is

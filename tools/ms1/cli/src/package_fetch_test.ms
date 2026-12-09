@@ -27,11 +27,10 @@ fn make_repository(root String) String! {
 	create_directory(join([repository.clone(), "src"]), true)?
 	write_file(
 		join([repository.clone(), "ms.toml"]),
-		"[project]\nname = \"pg\"\nsource = \"src\"\nversion = \"1.0.0\"\n",
+		"[project]\nname = \"pg\"\nsource = \"src\"\nversion = \"1.0.0\"\n"
 	).wait()?
 	write_file(
-		join([repository.clone(), "src", "lib.ms"]),
-		"export fn one() Int => 1\n",
+		join([repository.clone(), "src", "lib.ms"]), "export fn one() Int => 1\n"
 	).wait()?
 	commit(repository, ["init", "--quiet"])?
 	commit(repository, ["add", "-A"])?

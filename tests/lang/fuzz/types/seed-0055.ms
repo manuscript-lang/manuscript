@@ -6,13 +6,12 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
 	f2 := (
-		((1.0e8 + 2.0e22) - (421.639 + 610.166))
-		* ((8.5 + 556.896) - (5.5 - 537.979))
+		((1.0e8 + 2.0e22) - (421.639 + 610.166)) * ((8.5 + 556.896) - (5.5 - 537.979))
 	)
 	say(f"f2 = {f2}")
 	if 1 {
@@ -23,4 +22,4 @@ export fn main() Int {
 	say(f"i3 = {i3}")
 	return 0
 }
-// expect-error: MS3001 18:8 expected Bool, found Int (in an if condition)
+// expect-error: MS3001 17:8 expected Bool, found Int (in an if condition)

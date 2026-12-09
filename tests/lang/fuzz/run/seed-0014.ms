@@ -9,7 +9,7 @@ fn say(text String) Void {
 	_written := stdout().write(f"{text}\n")
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -78,7 +78,7 @@ export fn main() Int {
 	l8 := [(-25)]
 	say(f"l8 = {l8} len {l8.length()}")
 	say(
-		f"{(((-717747) + i7) * l1.length())} {(((-995988) + (-389416)) % (i5 + i7))} {((((-717747) + i7) * l1.length()) < (((-995988) + (-389416)) % (i5 + i7)))} sum {(((-717747) + i7) * l1.length()) + (((-995988) + (-389416)) % (i5 + i7))}"
+		f"{(((-717747) + i7) * (l1.length().to_int() or 0))} {(((-995988) + (-389416)) % (i5 + i7))} {((((-717747) + i7) * (l1.length().to_int() or 0)) < (((-995988) + (-389416)) % (i5 + i7)))} sum {(((-717747) + i7) * (l1.length().to_int() or 0)) + (((-995988) + (-389416)) % (i5 + i7))}"
 	)
 
 	i9 := (i5 * ((i5 / 46) - (32 / i5)))
@@ -88,8 +88,7 @@ export fn main() Int {
 	say(f"f10 = {f10}")
 	say(f"fib(54) = {fib(54)}")
 
-	var l11 = l1.clone()
-	l11.append(55)
+	l11 := l1.concat([55])
 	say(f"l11 = {l11} len {l11.length()}")
 
 	l12 := l11.drop(4)

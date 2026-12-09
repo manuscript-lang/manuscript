@@ -32,7 +32,6 @@ test "indexed reads follow the front" {
 	expect_equal(d.get(0), "a")?
 	expect_equal(d.get(3), "d")?
 	expect_equal(d.get(4), null)?
-	expect_equal(d.get(-1), null)?
 }
 
 test "wraps around and grows past the first buffer" {
@@ -48,10 +47,7 @@ test "wraps around and grows past the first buffer" {
 		if i % 3 == 0 {
 			expect_equal(d.pop_front(), expected[0])?
 			expected = expected.drop(1)
-			expect_equal(
-				d.pop_back(),
-				expected.pop() or panic("called get() on null"),
-			)?
+			expect_equal(d.pop_back(), expected.pop() or panic("called get() on null"))?
 		}
 	}
 

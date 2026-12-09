@@ -48,7 +48,7 @@ export fn main() Int {
 	l12 := l9.sorted((a, b) => a.compare(b))
 	say(f"l12 = {l12} len {l12.length()}")
 
-	i13 := (-((i8 % (-559552)) * s4.scalar_length()))
+	i13 := (-((i8 % (-559552)) * (s4.scalar_length().to_int() or 0)))
 	say(f"i13 = {i13}")
 	return 0
 }

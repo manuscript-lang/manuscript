@@ -56,7 +56,9 @@ export fn main() Int {
 	s11 := "日本語"
 	say(f"s11 = [{s11}]")
 
-	i12 := ((l9.length() * (i4 - i4)) / (((-297698864656) * i4) + (i4 + i4)))
+	i12 := (
+		((l9.length().to_int() or 0) * (i4 - i4)) / (((-297698864656) * i4) + (i4 + i4))
+	)
 	say(f"i12 = {i12}")
 	return 0
 }

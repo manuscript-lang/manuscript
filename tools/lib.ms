@@ -8,8 +8,10 @@
 // Shared helpers for the repository tools in this directory. Run a tool from the
 // repository root with `ms run tools/<name>.ms [-- arguments]`.
 import (
+	Bytes from "@std/bytes.ms",
 	sha256 from "@std/crypto/crypto.ms",
 	hex_encode from "@std/data/encoding.ms",
+	JsonValue, parse from "@std/data/json.ms",
 	stderr from "@std/io/io.ms",
 	environment, set_environment, working_directory from "@std/os/env.ms",
 	read_file from "@std/os/fs.ms",
@@ -81,10 +83,8 @@ export fn run_program_in(program String, arguments List[String], cwd String?) In
 		program,
 		arguments,
 		SpawnOptions(
-			stdin: Stdio.Null,
-			stdout: Stdio.Inherit,
-			stderr: Stdio.Inherit,
-			cwd: cwd.clone(),
+			stdin: Stdio.Null, stdout: Stdio.Inherit, stderr: Stdio.Inherit,
+			cwd: cwd.clone()
 		),
 	) {
 		return status(child.wait().clone().get_or(125))
@@ -121,60 +121,73 @@ export fn file_sha256(path String) String {
 // rebuilt: the vendored libraries come from the ci tree. Returns a nonzero status when
 // a build fails.
 export fn use_stats_runtime() Int {
-	for step in [
-		["--preset", "stats"],
-		["--build", "--preset", "stats", "--target", "stats-runtime"],
-	] {
-		out := run("cmake", step.clone()).wait()
-
-		if out.is_error() or out.get().exit_code != 0 {
-			note("cmake " + step.join(" ") + " failed")
-			if out.is_ok() {
-				note(
-					(out.get().stderr.decode_utf8() or "") + (
-						out.get().stdout.decode_utf8()
-						or ""
-					)
-				)
-			}
-			return 1
-		}
-	}
+	if build_stats() != 0 { return 1 }
 
 	root := working_directory().get()
 	stats := f"{root}/.artifacts/build/stats"
+	separator := if host() == "windows" { ";" } else { ":" }
+	archives := stats_archives(root, stats, separator)
+	void set_environment("MS_RUNTIME", archives.join(separator)).get()
+	return 0
+}
+
+// Configures and builds the counting runtime; nonzero when a step fails.
+fn build_stats() Int {
+	for step in [
+		["--preset", "stats"],
+		["--build", "--preset", "stats", "--target", "stats-runtime"]
+	] {
+		out := run("cmake", step.clone()).wait()
+		if out.is_ok() and out.get().exit_code == 0 { continue }
+
+		note("cmake " + step.join(" ") + " failed")
+		if out.is_ok() {
+			note(
+				(out.get().stderr.decode_utf8() or "") + (
+					out.get().stdout.decode_utf8() or ""
+				)
+			)
+		}
+		return 1
+	}
+
+	return 0
+}
+
+// The runtime archives the stats build names: its own `libms_*` ones, and the ci tree's
+// copies of the vendored libraries.
+fn stats_archives(root, stats, separator String) List[String] {
 	paths := (
-		read_file(
-			f"{stats}/generated/ms_runtime_paths.h"
-		).wait().get().decode_utf8()
+		read_file(f"{stats}/generated/ms_runtime_paths.h").wait().get().decode_utf8()
 		or ""
 	)
-	separator := if host() == "windows" { ";" } else { ":" }
+	prefix := "#define MS_BUILD_RUNTIME \""
 	var archives = List[String]()
 
 	for line in paths.split("\n") {
-		prefix := "#define MS_BUILD_RUNTIME \""
 		if not line.starts_with(prefix) { continue }
 
 		// Up to the closing quote: a Windows header may end the line with CR LF.
 		list := line.slice(prefix.length(), line.last_index_of("\"") or line.length())
 
 		for archive in list.split(separator) {
-			name := archive.slice(
-				(archive.last_index_of("/") or -1) + 1,
-				archive.length(),
-			)
+			slash := archive.last_index_of("/")
+			var name_start UInt = 0
+			if slash != null { name_start = slash + 1 }
 
-			if name.starts_with("libms_") {
-				archives.append(archive.clone())
-			} else {
-				archives.append(archive.replace(stats, f"{root}/.artifacts/build/ci"))
-			}
+			name := archive.slice(name_start, archive.length())
+			ours := name.starts_with("libms_")
+			archives.append(
+				if ours {
+					archive.clone()
+				} else {
+					archive.replace(stats, f"{root}/.artifacts/build/ci")
+				}
+			)
 		}
 	}
 
-	void set_environment("MS_RUNTIME", archives.join(separator)).get()
-	return 0
+	return archives
 }
 
 // The ms that runs the programs under test: `MS` (resolved against `root` when
@@ -183,9 +196,42 @@ export fn use_stats_runtime() Int {
 export fn tool_ms(root String) String {
 	named := env("MS", "")
 	if named == "" { return f"{root}/.artifacts/build/ci/src/cli/ms{exe()}" }
-	if named.starts_with(
-		"/"
-	) or named.contains(":") { return named }
+	if named.starts_with("/") or named.contains(":") { return named }
 
 	return f"{root}/{named}{exe()}"
+}
+
+// A language-server message: its `Content-Length` header, a blank line, then `body`.
+export fn lsp_frame(body String) String {
+	return f"Content-Length: {body.to_bytes().length()}\r\n\r\n{body}"
+}
+
+// The JSON bodies of the language-server messages in `output`, in order; a message that
+// is not JSON is skipped.
+export fn json_frames(output Bytes) List[JsonValue] {
+	var found = List[JsonValue]()
+	var at UInt = 0
+	total := output.length()
+	marker := "\r\n\r\n".to_bytes()
+
+	while at < total {
+		rest := output.view(at, total)
+		head_end := rest.index_of(marker)
+		if head_end == null { break }
+
+		head := rest.view(0, head_end).decode_utf8() or ""
+		colon := head.index_of(":") or 0
+		length := (
+			(head.slice(colon + 1, head.length()).trim().parse_int() or 0).to_uint64()
+			or 0
+		)
+		body_start := at + head_end + 4
+		body := output.view(body_start, body_start + length).decode_utf8() or ""
+		at = body_start + length
+
+		doc := parse(body)
+		if doc.is_ok() { found.append(doc.get().clone()) }
+	}
+
+	return found
 }

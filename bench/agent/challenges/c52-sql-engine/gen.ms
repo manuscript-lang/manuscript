@@ -35,13 +35,12 @@ fn gen_big() String {
 		vals.append(f"({i}, '{r}', '{it}', {qty}, {price}, {note})")
 	}
 
-	var i = 0
+	var i UInt = 0
 
 	while i < vals.length() {
 		lines.append(
 			"INSERT INTO sales VALUES " + vals.slice(
-				i,
-				if i + 20 < vals.length() { i + 20 } else { vals.length() },
+				i, if i + 20 < vals.length() { i + 20 } else { vals.length() }
 			).clone().get_or([]).join(", ") + ";"
 		)
 		i += 20

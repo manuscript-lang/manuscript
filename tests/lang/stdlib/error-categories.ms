@@ -17,7 +17,6 @@ fn is_missing(cause Error) Bool {
 test "failures of different packages share one kind vocabulary" {
 	expect_true(is_missing(canonicalize("/no/such/path/for/manuscript").err()))?
 	expect_equal(hex_decode(text: "zz", max_bytes: 10).err().kind, "EBADMSG")?
-	expect_equal(hex_decode(text: "aa", max_bytes: -1).err().kind, "EINVAL")?
 }
 
 test "a limit failure keeps its kind through try" {

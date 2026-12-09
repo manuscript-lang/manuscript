@@ -35,9 +35,7 @@ type Outline {
 
 fn is_word(b UInt8) Bool {
 	return (
-		(b >= 48 and b <= 57)
-		or (b >= 65 and b <= 90)
-		or (b >= 97 and b <= 122)
+		(b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122)
 		or b == 95
 	)
 }
@@ -73,10 +71,7 @@ fn Outline.name_at(from Int, name String) Int? {
 }
 
 fn Outline.range(start, end Int) Range => range_between(
-	self.source,
-	self.starts,
-	start,
-	end,
+	self.source, self.starts, start, end
 )
 
 // The range of `name` on the line of `offset`, else an empty range at the offset.
@@ -108,9 +103,7 @@ fn Outline.block_end(next Int) Int {
 fn Outline.line_end(offset Int) Int {
 	bytes := self.source.view_bytes()
 	var at = offset
-	while at < bytes.length() and bytes.get(
-		at
-	) != 10 { at += 1 }
+	while at < bytes.length() and bytes.get(at) != 10 { at += 1 }
 	if at > offset and bytes.get(at - 1) == 13 { at -= 1 }
 	return at
 }
@@ -134,13 +127,11 @@ fn Outline.fn_detail(offset Int, name String) String {
 			depth == 0
 			and (
 				b == 123
-				or (
-					b == 61
-					and i + 1 < bytes.length()
-					and bytes.get(i + 1) == 62
-				)
+				or (b == 61 and i + 1 < bytes.length() and bytes.get(i + 1) == 62)
 			)
-		) { break }
+		) {
+			break
+		}
 
 		i += 1
 	}
@@ -165,19 +156,10 @@ fn const_detail(ast Ast, decl UInt32) String {
 }
 
 fn symbol(
-	name,
-	detail String,
-	kind Int,
-	range,
-	selection Range,
-	children List[JsonValue],
+	name, detail String, kind Int, range, selection Range, children List[JsonValue]
 ) DocumentSymbol => DocumentSymbol(
-	name.clone(),
-	detail.clone(),
-	kind,
-	range.clone(),
-	selection.clone(),
-	if children.is_empty() { null } else { children.clone() },
+	name.clone(), detail.clone(), kind, range.clone(), selection.clone(),
+	if children.is_empty() { null } else { children.clone() }
 )
 
 // A member of the symbol above it, without detail text.
@@ -188,17 +170,9 @@ fn child(name String, kind Int, range, selection Range) JsonValue => raw(
 fn method_child(o Outline, name String, from, end Int) JsonValue {
 	at := o.name_at(from, name) or from
 	stop := if end > at { end } else { at }
-	return raw(
-		encode(
-			Method(
-				name.clone(),
-				"",
-				KIND_METHOD,
-				o.range(at, stop),
-				o.selection(from, name),
-			)
-		)
-	)
+	return raw(encode(Method(
+		name.clone(), "", KIND_METHOD, o.range(at, stop), o.selection(from, name)
+	)))
 }
 
 fn receiver_of(ast Ast, decl UInt32) String {
@@ -222,33 +196,21 @@ fn declaration(o Outline, ast Ast, decl UInt32, end Int) DocumentSymbol {
 		recv := receiver_of(ast, decl)
 		if not recv.is_empty() {
 			return symbol(
-				recv,
-				"",
-				KIND_CLASS,
-				whole,
-				o.range(start, start),
-				[method_child(o, name, start, end)],
+				recv, "", KIND_CLASS, whole, o.range(start, start),
+				[method_child(o, name, start, end)]
 			)
 		}
 
 		return symbol(
-			name,
-			o.fn_detail(start, name),
-			KIND_FUNCTION,
-			whole,
-			o.selection(start, name),
-			[],
+			name, o.fn_detail(start, name), KIND_FUNCTION, whole,
+			o.selection(start, name), []
 		)
 	}
 
 	if tag == NK_CONST_DECL {
 		return symbol(
-			name,
-			const_detail(ast, decl),
-			KIND_CONSTANT,
-			whole,
-			o.selection(start, name),
-			[],
+			name, const_detail(ast, decl), KIND_CONSTANT, whole,
+			o.selection(start, name), []
 		)
 	}
 
@@ -262,14 +224,10 @@ fn declaration(o Outline, ast Ast, decl UInt32, end Int) DocumentSymbol {
 			at := o.find_after(from, field)
 			if at == null { continue }
 
-			fields.append(
-				child(
-					field,
-					KIND_FIELD,
-					o.range(at, o.line_end(at)),
-					o.range(at, at + field.view_bytes().length()),
-				)
-			)
+			fields.append(child(
+				field, KIND_FIELD, o.range(at, o.line_end(at)),
+				o.range(at, at + field.view_bytes().length())
+			))
 			from = at + field.view_bytes().length()
 		}
 
@@ -314,12 +272,7 @@ fn declaration(o Outline, ast Ast, decl UInt32, end Int) DocumentSymbol {
 		}
 
 		return symbol(
-			name,
-			"",
-			KIND_INTERFACE,
-			whole,
-			o.selection(start, name),
-			methods,
+			name, "", KIND_INTERFACE, whole, o.selection(start, name), methods
 		)
 	}
 
@@ -367,16 +320,10 @@ export fn document_symbols(source String) String {
 			}
 			end := o.block_end(next)
 			stop := if end < start { start } else { end }
-			out.append(
-				symbol(
-					"test " + name,
-					"",
-					KIND_FUNCTION,
-					o.range(start, stop),
-					o.range(start, start),
-					[],
-				)
-			)
+			out.append(symbol(
+				"test " + name, "", KIND_FUNCTION, o.range(start, stop),
+				o.range(start, start), []
+			))
 			continue
 		}
 

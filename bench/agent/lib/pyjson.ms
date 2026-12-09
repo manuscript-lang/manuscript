@@ -9,7 +9,8 @@ import (
 
 fn hex4(code Int) String {
 	digits := "0123456789abcdef"
-	return f"\\u{digits.view(code / 4096, code / 4096 + 1)}{digits.view(code / 256 % 16, code / 256 % 16 + 1)}{digits.view(code / 16 % 16, code / 16 % 16 + 1)}{digits.view(code % 16, code % 16 + 1)}"
+	u := code.to_uint64() or 0
+	return f"\\u{digits.view(u / 4096, u / 4096 + 1)}{digits.view(u / 256 % 16, u / 256 % 16 + 1)}{digits.view(u / 16 % 16, u / 16 % 16 + 1)}{digits.view(u % 16, u % 16 + 1)}"
 }
 
 fn quote(text String) String {
@@ -43,7 +44,7 @@ fn quote(text String) String {
 	return out + "\""
 }
 
-fn emit(value JsonValue, indent, level Int) String {
+fn emit(value JsonValue, indent, level UInt) String {
 	match value {
 		Null => return "null"
 		BoolValue(flag) => return if flag { "true" } else { "false" }
@@ -70,9 +71,7 @@ fn emit(value JsonValue, indent, level Int) String {
 			for entry in members.entries() {
 				parts.append(
 					quote(entry.key) + ": " + emit(
-						entry.value,
-						indent,
-						level + 1,
+						entry.value, indent, level + 1
 					)
 				)
 			}
@@ -87,12 +86,12 @@ fn emit(value JsonValue, indent, level Int) String {
 
 // Lays `value` out as `json.dumps(value, indent=indent)` does; `indent` 0 means the
 // single-line form.
-export fn dumps(value JsonValue, indent Int) String {
+export fn dumps(value JsonValue, indent UInt) String {
 	return emit(value, indent, 0)
 }
 
 // Encodes any `Data` value, then lays it out as `dumps` does.
-export fn dumps_data[T Data](value T, indent Int) String {
+export fn dumps_data[T Data](value T, indent UInt) String {
 	text := stringify(value).get_or("null")
 	tree := parse(text).get_or(JsonValue.Null)
 	return emit(tree, indent, 0)

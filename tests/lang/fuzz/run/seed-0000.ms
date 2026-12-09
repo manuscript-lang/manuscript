@@ -19,7 +19,10 @@ export fn main() Int {
 	l3 := [(-19), (-18), (-26), (-7)]
 	say(f"l3 = {l3} len {l3.length()}")
 
-	s4 := ((f"{l3.length()}:" + "back\\slash".reverse()) + ("a" + "日本語").lower())
+	s4 := (
+		(f"{(l3.length().to_int() or 0)}:" + "back\\slash".reverse())
+		+ ("a" + "日本語").lower()
+	)
 	say(f"s4 = [{s4}]")
 
 	i5 := (-537355)

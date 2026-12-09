@@ -6,13 +6,12 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
 	s1 := (
-		"line\nbreak".upper().replace("ms", "")
-		+ (("ms" + "beta") + "delta".lower())
+		"line\nbreak".upper().replace("ms", "") + (("ms" + "beta") + "delta".lower())
 	)
 	say(f"s1 = [{s1}]")
 
@@ -21,4 +20,4 @@ export fn main() Int {
 	return "not an int"
 	return 0
 }
-// expect-error: MS3001 21:12 expected Int, found String (in the return value)
+// expect-error: MS3001 20:12 expected Int, found String (in the return value)

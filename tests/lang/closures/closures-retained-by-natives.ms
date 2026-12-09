@@ -6,8 +6,8 @@ type Box {
 	f fn() String
 }
 
-fn churn(n Int) Int {
-	var t = 0
+fn churn(n UInt) UInt {
+	var t UInt = 0
 
 	for i in 0..n {
 		z := f"junk{i}" + "padding padding padding"
@@ -26,20 +26,20 @@ fn mk(move s String, move o (fn() String)?) Box {
 	return Box(f: h)
 }
 
-fn mk2(m Map[Int, fn() String], move s String) List[fn() String] {
+fn mk2(m Map[UInt, fn() String], move s String) List[fn() String] {
 	var out = List[fn() String]()
 	if m.get(7) == null { out.append(() => s + "y") }
 	return out
 }
 
-fn inc(x Int) Int => x + 1
+fn inc(x UInt) UInt => x + 1
 
-fn build(move r fn(Int) Int) List[fn(Int) Int] {
-	var out = List[fn(Int) Int]()
+fn build(move r fn(UInt) UInt) List[fn(UInt) UInt] {
+	var out = List[fn(UInt) UInt]()
 
 	// A stored function value has one owner: each closure a callback appends is its
 	// own, and `r` moves into the list at its last use.
-	[1, 2].for_each(i => out.append(x => x + i))
+	[1, 2].for_each(i => out.append(x => x + (i.to_uint64() or 0)))
 	out.append(r)
 	return out
 }
@@ -49,7 +49,7 @@ test "closures kept by natives own their captures" {
 
 	b := mk("hello" + "world", null)
 	c := churn(100)
-	m := Map[Int, fn() String]()
+	m := Map[UInt, fn() String]()
 	l := mk2(m, "abc" + "def")
 	c2 := churn(100)
 	expect_equal(b.f() + l[0](), "helloworldxabcdefy")?
@@ -60,8 +60,8 @@ test "closures kept by natives own their captures" {
 	expect_equal(fs[2](1), 2)?
 }
 
-fn keep(move r fn(Int) Int) List[fn(Int) Int] {
-	var out = List[fn(Int) Int]()
+fn keep(move r fn(UInt) UInt) List[fn(UInt) UInt] {
+	var out = List[fn(UInt) UInt]()
 	out.append(r)
 	return out
 }

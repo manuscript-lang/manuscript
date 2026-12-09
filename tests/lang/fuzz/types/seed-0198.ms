@@ -13,7 +13,7 @@ export fn main() Int {
 	b1 := true
 	say(f"b1 = {b1}")
 
-	_bad := say
+	bad := say
 	l2 := [(-7)]
 	say(f"l2 = {l2} len {l2.length()}")
 
@@ -21,4 +21,4 @@ export fn main() Int {
 	say(f"s3 = [{s3}]")
 	return 0
 }
-// expect-exit: 0
+// expect-error: MS3000 16:5 local binding bad is never read; remove it, use it, or name it with a leading '_' to ignore it

@@ -9,7 +9,7 @@ fn say(text String) Void {
 	_written := stdout().write(f"{text}\n")
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -28,7 +28,7 @@ export fn main() Int {
 		say("MiXeD CaSe")
 	}
 
-	_bad := say
+	bad := say
 	return 0
 }
-// expect-exit: 0
+// expect-error: MS3000 31:5 local binding bad is never read; remove it, use it, or name it with a leading '_' to ignore it

@@ -6,9 +6,7 @@ import (
 )
 
 export fn module_fn_scope(
-	graph ProjectGraph,
-	mi Int,
-	mod_fns List[Map[String, UInt32]],
+	graph ProjectGraph, mi Int, mod_fns List[Map[String, UInt32]]
 ) Map[String, UInt32] {
 	var out = mod_fns[mi].clone()
 
@@ -27,24 +25,19 @@ export fn module_fn_scope(
 // own structs, enums and constants, and the ones it imports under the names it gives
 // them. Every module has a scope, built once; checking a module only picks its scope.
 export fn module_scope(
-	error_ty UInt32,
-	graph ProjectGraph,
-	mi Int,
-	mod_structs,
-	mod_enums List[Map[String, UInt32]],
-	mod_consts List[Map[String, Int]],
+	error_ty UInt32, graph ProjectGraph, mi Int, mod_structs,
+	mod_enums List[Map[String, UInt32]], mod_consts List[Map[String, Int]],
 	mod_const_types List[Map[String, UInt32]],
 	mod_const_exprs List[Map[String, ConstDeclRef]],
-	mod_aliases List[Map[String, UInt32]],
+	mod_aliases List[Map[String, UInt32]]
 ) ModuleScope {
 	mod := graph.modules[mi]
 	var scope = ModuleScope(
 		structs: load_import_structs(graph, mi, mod_structs),
 		enums: load_import_structs(graph, mi, mod_enums),
-		consts: mod_consts[mi].clone(),
-		const_types: mod_const_types[mi].clone(),
+		consts: mod_consts[mi].clone(), const_types: mod_const_types[mi].clone(),
 		const_exprs: mod_const_exprs[mi].clone(),
-		aliases: load_import_structs(graph, mi, mod_aliases),
+		aliases: load_import_structs(graph, mi, mod_aliases)
 	)
 	if error_ty != TY_ERROR and scope.structs.get("Error") == null {
 		scope.structs["Error"] = error_ty - TY_STRUCT_BASE
@@ -67,9 +60,9 @@ export fn module_scope(
 			continue
 		}
 
-		if not graph.modules[j].path.ends_with(
-			"collections/collections.ms"
-		) { continue }
+		if not graph.modules[j].path.ends_with("collections/collections.ms") {
+			continue
+		}
 
 		for pname in ["MapEntry", "ListEntry"] {
 			if scope.structs.get(pname) == null {
@@ -101,9 +94,7 @@ export fn module_scope(
 }
 
 export fn load_import_structs(
-	graph ProjectGraph,
-	mi Int,
-	mod_structs List[Map[String, UInt32]],
+	graph ProjectGraph, mi Int, mod_structs List[Map[String, UInt32]]
 ) Map[String, UInt32] {
 	var out = mod_structs[mi].clone()
 	mod := graph.modules[mi]

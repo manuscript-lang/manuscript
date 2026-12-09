@@ -22,8 +22,7 @@ export fn main() Int {
 	f3 := (361.462 + ((166.25 / f1) / (574.743 - 252.130)))
 	say(f"f3 = {f3}")
 
-	var l4 = l2.clone()
-	l4.append(70)
+	l4 := l2.concat([70])
 	say(f"l4 = {l4} len {l4.length()}")
 
 	i5 := ((((-39) % 40) - ((-1) / 291528)) * 48)
@@ -32,8 +31,7 @@ export fn main() Int {
 	l6 := l4.map(x => x * 7)
 	say(f"l6 = {l6} len {l6.length()}")
 
-	var l7 = l2.clone()
-	l7.append(58)
+	l7 := l2.concat([58])
 	say(f"l7 = {l7} len {l7.length()}")
 
 	f8 := (((f1 * f1) / (0.0 * 886.372)) + ((390.582 / 566.460) + (313.25 * f1)))
@@ -54,4 +52,4 @@ export fn main() Int {
 // expect-stdout: l7 = [-21, -9, 58] len 3
 // expect-stdout: f8 = Infinity
 // expect-stderr: Int overflow; the result does not fit in signed 64 bits, so bound the operands or use BigInt
-// expect-stderr:   at seed-0204.ms:43 in main
+// expect-stderr:   at seed-0204.ms:41 in main

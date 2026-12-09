@@ -40,7 +40,7 @@ static MirExtern make_extern(MirModule *m, const MirTy *param_tys, uint32_t npar
 
 static void check_classify(MirLayouts *layouts, const MirExtern *def, MirCAbi abi, MirCSig *sig) {
   sig->params = ms_alloc(sizeof(MirCArg) * (def->nparams + 1u));
-  CHECK(mir_c_classify(layouts, def, abi, sig));
+  CHECK(mir_c_classify(layouts, def, abi, false, sig));
 }
 
 int main(void) {
@@ -159,6 +159,29 @@ int main(void) {
     CHECK(sig.params[4].pass == MIR_CPASS_ADDRESS);
     CHECK(sig.ret.pass == MIR_CPASS_SRET);
     mir_c_sig_free(&sig);
+  }
+
+  /* A variadic call (fixed int, then an int and a double): Apple arm64 puts the extras on the stack and leaves the
+   * seven other integer and eight float registers for fillers; AAPCS64 and SysV keep them in registers. */
+  {
+    const MirTy params[] = {MIR_INT, MIR_INT, MIR_FLOAT};
+    MirExtern def = make_extern(&m, params, 3, MIR_INT32);
+    def.variadic = true;
+    def.nfixed = 1;
+    MirCSig apple, linux_sig;
+    apple.params = ms_alloc(sizeof(MirCArg) * 4u);
+    linux_sig.params = ms_alloc(sizeof(MirCArg) * 4u);
+    CHECK(mir_c_classify(&layouts, &def, MIR_CABI_APPLE_ARM64, true, &apple));
+    CHECK(mir_c_classify(&layouts, &def, MIR_CABI_AAPCS64, true, &linux_sig));
+    CHECK(!apple.params[0].memory && apple.params[1].memory && apple.params[2].memory && apple.any_memory);
+    CHECK(apple.free_ints == 7 && apple.free_floats == 8);
+    CHECK(!linux_sig.any_memory);
+    mir_c_sig_free(&apple);
+    mir_c_sig_free(&linux_sig);
+    /* Without placement the call is not classified: the back end's own `...` call does it. */
+    apple.params = ms_alloc(sizeof(MirCArg) * 4u);
+    CHECK(!mir_c_classify(&layouts, &def, MIR_CABI_APPLE_ARM64, false, &apple));
+    ms_free(apple.params);
   }
 
   mir_layouts_free(&layouts);

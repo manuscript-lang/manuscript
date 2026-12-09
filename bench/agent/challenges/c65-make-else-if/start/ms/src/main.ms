@@ -5,7 +5,7 @@ import (
 
 type Cmd {
 	text String
-	line Int
+	line UInt
 }
 
 type Rule {
@@ -28,7 +28,7 @@ type Var {
 
 type Frame {
 	active, parent, cond, seen_else Bool
-	line Int
+	line UInt
 }
 
 type Resolved {
@@ -50,7 +50,7 @@ type Ctx {
 	files Map[String, Int] = Map[String, Int]()
 	clock Int = 0
 	out List[String] = List[String]()
-	line Int = 0
+	line UInt = 0
 	expanding Set[String] = Set[String]()
 	binds Map[String, String] = Map[String, String]()
 	auto Map[String, String] = Map[String, String]()
@@ -60,7 +60,7 @@ type Ctx {
 	r_pre List[String] = List[String]()
 	r_oo List[String] = List[String]()
 	r_cmds List[Cmd] = List[Cmd]()
-	r_line Int = 0
+	r_line UInt = 0
 	r_phony Bool = false
 	memo Map[String, Bool] = Map[String, Bool]()
 	bstack List[String] = List[String]()
@@ -70,9 +70,17 @@ type Ctx {
 	dres List[String] = List[String]()
 }
 
-fn bs(s String, a, b Int) String {
+fn bs(s String, a, b UInt) String {
 	if a >= b { return "" }
 	return s.slice(a, b)
+}
+
+// A non-negative count from `text`; negative text reads as 0.
+fn uint_of(text String) UInt? {
+	v := text.parse_int()
+	if v == null { return null }
+
+	return v.to_uint64() or 0
 }
 
 fn is_ws(c String) Bool => c == " " or c == "\t" or c == "\n" or c == "\r"
@@ -139,11 +147,10 @@ fn stem_of(pat, w String, nonempty Bool) String? {
 	if p != null {
 		pre := bs(pat, 0, p)
 		suf := bs(pat, p + 1, pat.length())
-		need := pre.length() + suf.length() + (if nonempty { 1 } else { 0 })
+		var need = pre.length() + suf.length()
+		if nonempty { need += 1 }
 		if w.length() < need { return null }
-		if not w.starts_with(
-			pre
-		) { return null }
+		if not w.starts_with(pre) { return null }
 		if not w.ends_with(suf) { return null }
 
 		return bs(w, pre.length(), w.length() - suf.length())
@@ -184,7 +191,7 @@ fn matches_any(pats List[String], w String) Bool {
 	return false
 }
 
-fn glob(p List[String], i Int, s List[String], j Int) Bool {
+fn glob(p List[String], i UInt, s List[String], j UInt) Bool {
 	if i == p.length() { return j == s.length() }
 
 	c := p[i]
@@ -208,9 +215,9 @@ fn glob(p List[String], i Int, s List[String], j Int) Bool {
 	return c == s[j] and glob(p, i + 1, s, j + 1)
 }
 
-fn last_char_idx(w, ch String) Int {
-	var idx = -1
-	var k = 0
+fn last_char_idx(w, ch String) UInt? {
+	var idx UInt? = null
+	var k UInt = 0
 
 	for c in w.chars() {
 		if c == ch { idx = k }
@@ -223,23 +230,26 @@ fn last_char_idx(w, ch String) Int {
 fn word_fn(fname, w String) String {
 	if fname == "dir" {
 		i := last_char_idx(w, "/")
-		if i < 0 { return "./" }
+		if i == null { return "./" }
 
 		return bs(w, 0, i + 1)
 	}
 
 	slash := last_char_idx(w, "/")
-	base := bs(w, slash + 1, w.length())
+	var base_from UInt = 0
+	if slash != null { base_from = slash + 1 }
+
+	base := bs(w, base_from, w.length())
 	if fname == "notdir" { return base }
 
 	d := last_char_idx(base, ".")
 
 	if fname == "suffix" {
-		if d < 0 { return "" }
+		if d == null { return "" }
 		return bs(base, d, base.length())
 	}
 
-	if d < 0 { return w.clone() }
+	if d == null { return w.clone() }
 
 	return bs(w, 0, w.length() - (base.length() - d))
 }
@@ -254,7 +264,7 @@ fn is_func(n String) Bool {
 	return names.contains(n)
 }
 
-fn find_top(cs List[String], ch String, stop_semi Bool, from Int) Int {
+fn find_top(cs List[String], ch String, stop_semi Bool, from UInt) UInt? {
 	n := cs.length()
 	var i = from
 
@@ -262,7 +272,7 @@ fn find_top(cs List[String], ch String, stop_semi Bool, from Int) Int {
 		c := cs[i]
 
 		if c == "$" {
-			if i + 1 >= n { return -1 }
+			if i + 1 >= n { return null }
 
 			nx := cs[i + 1]
 
@@ -290,15 +300,15 @@ fn find_top(cs List[String], ch String, stop_semi Bool, from Int) Int {
 		}
 
 		if c == ch { return i }
-		if stop_semi and c == ";" { return -1 }
+		if stop_semi and c == ";" { return null }
 
 		i += 1
 	}
 
-	return -1
+	return null
 }
 
-fn sub(cs List[String], a, b Int) String {
+fn sub(cs List[String], a, b UInt) String {
 	var r = ""
 	var i = a
 
@@ -359,7 +369,7 @@ fn var Ctx.expand(text String) String! {
 	cs := text.chars()
 	n := cs.length()
 	var res = ""
-	var i = 0
+	var i UInt = 0
 
 	while i < n {
 		c := cs[i]
@@ -387,7 +397,7 @@ fn var Ctx.expand(text String) String! {
 			close := if nx == "(" { ")" } else { "}" }
 			var depth = 1
 			var j = i + 2
-			var found = -1
+			var found UInt? = null
 
 			while j < n {
 				d := cs[j]
@@ -406,11 +416,14 @@ fn var Ctx.expand(text String) String! {
 				j += 1
 			}
 
-			if found < 0 { return error(self.fatal("unterminated variable reference")) }
+			end := found
+			if end == null {
+				return error(self.fatal("unterminated variable reference"))
+			}
 
-			inner := sub(cs, i + 2, found)
+			inner := sub(cs, i + 2, end)
 			res += self.eval_ref(inner)?
-			i = found + 1
+			i = end + 1
 			continue
 		}
 
@@ -464,7 +477,7 @@ fn var Ctx.eval_ref(inner String) String! {
 	return self.lookup(name)
 }
 
-fn var Ctx.arg(args List[String], i Int) String! {
+fn var Ctx.arg(args List[String], i UInt) String! {
 	a := args.get_or(i, "")
 	return self.expand(a)
 }
@@ -525,7 +538,7 @@ fn var Ctx.call_func(fname, rest String) String! {
 	if fname == "word" {
 		nn := (self.arg(args, 0)?).trim()
 		t := words(self.arg(args, 1)?)
-		k := nn.parse_int()
+		k := uint_of(nn)
 		if k != null {
 			if k >= 1 and k <= t.length() { return ok(t[k - 1].clone()) }
 		}
@@ -533,8 +546,8 @@ fn var Ctx.call_func(fname, rest String) String! {
 	}
 
 	if fname == "wordlist" {
-		s := (self.arg(args, 0)?).trim().parse_int()
-		e := (self.arg(args, 1)?).trim().parse_int()
+		s := uint_of((self.arg(args, 0)?).trim())
+		e := uint_of((self.arg(args, 1)?).trim())
 		t := words(self.arg(args, 2)?)
 		a := s
 
@@ -696,14 +709,10 @@ fn var Ctx.close_rule() Void {
 
 	for t in self.r_targets {
 		if t.contains("%") {
-			self.pats.append(
-				PatRule(
-					t.clone(),
-					self.r_pre.clone(),
-					self.r_oo.clone(),
-					self.copy_cmds(self.r_cmds),
-				)
-			)
+			self.pats.append(PatRule(
+				t.clone(), self.r_pre.clone(), self.r_oo.clone(),
+				self.copy_cmds(self.r_cmds)
+			))
 			continue
 		}
 
@@ -788,7 +797,7 @@ fn split_cond(s String) List[String]? {
 
 fn var Ctx.parse(src List[String]) Void! {
 	n := src.length()
-	var i = 0
+	var i UInt = 0
 
 	while i < n {
 		start := i + 1
@@ -821,7 +830,7 @@ fn var Ctx.parse(src List[String]) Void! {
 		// strip comments
 		var s = ""
 		cs0 := line.chars()
-		var k = 0
+		var k UInt = 0
 
 		while k < cs0.length() {
 			c := cs0[k]
@@ -850,12 +859,8 @@ fn var Ctx.parse(src List[String]) Void! {
 		rest := bs(text, fw.length(), text.length()).trim()
 
 		if (
-			fw == "ifdef"
-			or fw == "ifndef"
-			or fw == "ifeq"
-			or fw == "ifneq"
-			or fw == "endif"
-			or (fw == "else" and rest.length() == 0)
+			fw == "ifdef" or fw == "ifndef" or fw == "ifeq" or fw == "ifneq"
+			or fw == "endif" or (fw == "else" and rest.length() == 0)
 		) {
 			self.close_rule()
 
@@ -877,8 +882,7 @@ fn var Ctx.parse(src List[String]) Void! {
 
 				self.cstack[m - 1].seen_else = true
 				self.cstack[m - 1].active = (
-					self.cstack[m - 1].parent
-					and not self.cstack[m - 1].cond
+					self.cstack[m - 1].parent and not self.cstack[m - 1].cond
 				)
 				continue
 			}
@@ -920,8 +924,8 @@ fn var Ctx.parse(src List[String]) Void! {
 
 		cs := text.chars()
 		tn := cs.length()
-		var eq = -1
-		var q = 0
+		var eq UInt? = null
+		var q UInt = 0
 
 		while q < tn {
 			if cs[q] == "=" {
@@ -933,24 +937,25 @@ fn var Ctx.parse(src List[String]) Void! {
 		}
 
 		col := find_top(cs, ":", true, 0)
+		eqi := eq
 
-		if eq >= 0 and (col < 0 or col > eq or col == eq - 1) {
+		if eqi != null and (col == null or col > eqi or col + 1 == eqi) {
 			var op = "="
-			var name_end = eq
+			var name_end = eqi
 
-			if eq > 0 {
-				oc := cs[eq - 1]
+			if eqi > 0 {
+				oc := cs[eqi - 1]
 
 				if oc == ":" or oc == "?" or oc == "+" {
 					op = oc.clone()
-					name_end = eq - 1
+					name_end = eqi - 1
 				}
 			}
 
 			name := (self.expand(sub(cs, 0, name_end))?).trim()
 			if name.length() == 0 { return error(self.fatal("empty variable name")) }
 
-			val := sub(cs, eq + 1, tn).trim()
+			val := sub(cs, eqi + 1, tn).trim()
 			if self.cmdvars.contains(name) { continue }
 
 			if op == "=" {
@@ -989,13 +994,13 @@ fn var Ctx.parse(src List[String]) Void! {
 			continue
 		}
 
-		if col >= 0 {
+		if col != null {
 			tpart := sub(cs, 0, col)
 			semi := find_top(cs, ";", false, col + 1)
 			var pre_text = ""
 			var cmd = ""
 
-			if semi >= 0 {
+			if semi != null {
 				pre_text = sub(cs, col + 1, semi)
 				cmd = sub(cs, semi + 1, tn).trim().clone()
 			} else {
@@ -1064,18 +1069,19 @@ fn Ctx.default_goal() String {
 
 // ---------- resolution ----------
 
-fn Ctx.can_make(name String, d Int) Bool {
+fn Ctx.can_make(name String, d UInt) Bool {
 	if (
-		self.files.contains(name)
-		or self.rules.contains(name)
+		self.files.contains(name) or self.rules.contains(name)
 		or self.phony.contains(name)
-	) { return true }
+	) {
+		return true
+	}
 	if d >= 8 { return false }
 
-	return self.find_pat(name, d) >= 0
+	return self.find_pat(name, d) != null
 }
 
-fn Ctx.find_pat(t String, d Int) Int {
+fn Ctx.find_pat(t String, d UInt) UInt? {
 	for i in 0..self.pats.length() {
 		p := self.pats[i]
 		if p.cmds.length() == 0 { continue }
@@ -1105,7 +1111,7 @@ fn Ctx.find_pat(t String, d Int) Int {
 		}
 	}
 
-	return -1
+	return null
 }
 
 fn Ctx.resolve(t String) Resolved {
@@ -1113,18 +1119,14 @@ fn Ctx.resolve(t String) Resolved {
 		r := self.rules.get_or(t, Rule(List[String](), List[String](), List[Cmd]()))
 		if r.cmds.length() > 0 {
 			return Resolved(
-				true,
-				r.pre.clone(),
-				r.oo.clone(),
-				self.copy_cmds(r.cmds),
-				"",
+				true, r.pre.clone(), r.oo.clone(), self.copy_cmds(r.cmds), ""
 			)
 		}
 	}
 
 	pi := self.find_pat(t, 0)
 
-	if pi >= 0 {
+	if pi != null {
 		p := self.pats[pi]
 		st := stem_of(p.pat, t, true) or ""
 		var pre = List[String]()
@@ -1209,11 +1211,7 @@ fn var Ctx.simulate(cmd String) Int {
 }
 
 fn var Ctx.run_recipe(
-	t String,
-	r Resolved,
-	pre List[String],
-	was_in Bool,
-	mt Int,
+	t String, r Resolved, pre List[String], was_in Bool, mt Int
 ) Void! {
 	self.ran += 1
 
@@ -1312,11 +1310,9 @@ fn var Ctx.update(t, needed String) Bool! {
 		}
 
 		path.append(t.clone())
-		return error(
-			Error(
-				f"make: *** Circular dependency detected: {path.join(" -> ")}.  Stop."
-			)
-		)
+		return error(Error(
+			f"make: *** Circular dependency detected: {path.join(" -> ")}.  Stop."
+		))
 	}
 
 	r := self.resolve(t)
@@ -1333,11 +1329,9 @@ fn var Ctx.update(t, needed String) Bool! {
 		}
 
 		if needed.length() > 0 {
-			return error(
-				Error(
-					f"make: *** No rule to make target '{t}', needed by '{needed}'.  Stop."
-				)
-			)
+			return error(Error(
+				f"make: *** No rule to make target '{t}', needed by '{needed}'.  Stop."
+			))
 		}
 
 		return error(Error(f"make: *** No rule to make target '{t}'.  Stop."))
@@ -1404,10 +1398,7 @@ fn var Ctx.do_build(goals_in List[String]) Void! {
 
 			if (
 				r.cmds.length() > 0
-				or (
-					self.files.contains(g)
-					and not self.phony.contains(g)
-				)
+				or (self.files.contains(g) and not self.phony.contains(g))
 			) {
 				self.out.append(f"make: '{g}' is up to date.")
 			} else {
@@ -1438,11 +1429,9 @@ fn var Ctx.deps_visit(t String, path List[String]) Void! {
 			}
 
 			cyc.append(p.clone())
-			return error(
-				Error(
-					f"make: *** Circular dependency detected: {cyc.join(" -> ")}.  Stop."
-				)
-			)
+			return error(Error(
+				f"make: *** Circular dependency detected: {cyc.join(" -> ")}.  Stop."
+			))
 		}
 
 		if self.dseen.contains(p) { continue }

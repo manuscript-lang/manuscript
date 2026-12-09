@@ -13,6 +13,22 @@ typedef enum MirCAbi { MIR_CABI_SYSV, MIR_CABI_AAPCS64, MIR_CABI_WIN64, MIR_CABI
 
 /* The C ABI of the machine the compiler runs on, which is the machine it builds for. */
 MirCAbi mir_c_abi_host(void);
+/* True where a variadic call passes floating-point arguments in integer registers: Windows on x86-64 and on
+ * arm64 (whose fixed arguments otherwise follow AAPCS64, so mir_c_abi_host does not say it). */
+bool mir_c_abi_variadic_floats_in_ints(void);
+
+/* How a back end that places arguments itself (Cranelift) passes one scalar argument of a C variadic call after the
+ * declared parameters. The value is already promoted (lower_extern.c): an int or wider, or a double. A back end that
+ * lets the compiler library do it (LLVM's `...` call) needs none of this. */
+typedef enum MirCVarKind {
+  MIR_CVAR_SCALAR,     /* in its own register type */
+  MIR_CVAR_SEXT64,     /* widened to 64 bits (Apple arm64 gives every variadic argument an 8-byte stack slot) */
+  MIR_CVAR_ZEXT64,
+  MIR_CVAR_FLOAT_BITS, /* the double's bits in an integer register (Windows) */
+} MirCVarKind;
+MirCVarKind mir_c_vararg_kind(MirCAbi abi, MirLeaf leaf);
+/* Apple arm64 passes every variadic argument on the stack: a caller fills the 8 integer and 8 float registers first. */
+bool mir_c_vararg_stack_only(MirCAbi abi);
 
 /* The C layout of the leaves of `ty`: each field at its natural alignment in declaration order, a nested struct
  * aligned and padded as a whole. `offsets` receives one offset per leaf of `ty` (mir_leaves). */
@@ -62,10 +78,13 @@ typedef struct MirCSig {
 /* Classifies the parameters and the result of extern `def` under `abi` into `sig`, whose `params` has room for
  * `def->nparams` entries. Returns false, leaving `sig` unspecified, when `def` is not a C function (`c_abi`) or
  * neither a parameter nor the result is a C struct: the call then takes the usual path. */
-bool mir_c_classify(MirLayouts *layouts, const MirExtern *def, MirCAbi abi, MirCSig *sig);
+bool mir_c_classify(MirLayouts *layouts, const MirExtern *def, MirCAbi abi, bool places_varargs, MirCSig *sig);
 
 /* Classifies extern `def` for the host (mir_c_classify); on true, free `sig` with mir_c_sig_free. */
 bool mir_c_sig(MirLayouts *layouts, const MirExtern *def, MirCSig *sig);
+/* As mir_c_sig, and a C variadic `def` is classified too, its extra arguments placed like the declared ones (all on
+ * the stack on Apple arm64). For a back end that places arguments itself; LLVM's `...` call does that natively. */
+bool mir_c_sig_placed(MirLayouts *layouts, const MirExtern *def, MirCSig *sig);
 void mir_c_sig_free(MirCSig *sig);
 
 /* The bytes of the C-layout copy that parameter `param` of `def` (UINT32_MAX: its result) needs, 0 for none. */

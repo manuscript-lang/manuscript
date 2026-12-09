@@ -1,3 +1,5 @@
+// ms: allow_effect ffi
+
 /*
 Terminal detection, size, and raw input with cursor and screen control, on Linux, macOS and Windows.
 
@@ -8,13 +10,15 @@ Bracketed paste and the extended keyboard protocols are on while the `RawTermina
 Styling and width helpers are in `@std/cli/style.ms`; the diffed redraw is in `@std/cli/screen.ms`.
 */
 import (
+	Bytes from "@std/bytes.ms",
 	ReadStream from "@std/io/io.ms",
 
+	lossy_utf8 from "@std/internal/fs_tree.ms",
 	NativeRawTerminal,
 	msstd_terminal_capabilities,
 	msstd_terminal_raw_mode,
 	msstd_terminal_raw_terminal_close,
-	msstd_terminal_raw_terminal_read,
+	msstd_terminal_raw_terminal_read_bytes,
 	msstd_terminal_raw_terminal_set_restore,
 	msstd_terminal_raw_terminal_share,
 	msstd_terminal_raw_terminal_size,
@@ -25,9 +29,9 @@ import (
 // Character columns and rows of a terminal window.
 export type TerminalSize {
 	// Width in character columns.
-	columns Int
+	columns UInt
 	// Height in character rows.
-	rows Int
+	rows UInt
 }
 
 /*
@@ -78,9 +82,9 @@ export enum TerminalEvent {
 	// The terminal window changed size.
 	Resize(
 		// The new width in columns.
-		columns Int,
+		columns UInt,
 		// The new height in rows.
-		rows Int
+		rows UInt
 	)
 	// Text pasted through bracketed paste, delivered whole.
 	Paste(
@@ -105,7 +109,7 @@ type Parsed {
 	// 0 incomplete, 1 decoded, 2 dropped, 3 overlong, 4 paste start.
 	kind Int
 	// Scalars consumed.
-	used Int
+	used UInt
 	event TerminalEvent?
 }
 
@@ -129,8 +133,10 @@ fn control(b Int, alt Bool) TerminalEvent {
 
 // The character at byte `index` of the ASCII `table`, or `fallback` outside it.
 fn ascii_at(table String, index Int, fallback String) String {
-	if index < 0 or index >= table.length() { return fallback.clone() }
-	return table.view(index, index + 1).clone()
+	at := index.to_uint64()
+	if at == null or at >= table.length() { return fallback.clone() }
+
+	return table.view(at, at + 1).clone()
 }
 
 fn tilde_key(n Int) String {
@@ -183,10 +189,7 @@ fn with_modifiers(event TerminalEvent, modifier Int) TerminalEvent {
 	match event {
 		Key(name, _ctrl, _alt, _shift) => {
 			return key(
-				name.clone(),
-				bits / 4 % 2 == 1,
-				bits / 2 % 2 == 1,
-				bits % 2 == 1,
+				name.clone(), bits / 4 % 2 == 1, bits / 2 % 2 == 1, bits % 2 == 1
 			)
 		}
 		Text(_text) => return event.clone()
@@ -250,11 +253,11 @@ fn csi_key(params String, last Int) TerminalEvent? {
 	return null
 }
 
-fn parsed(kind, used Int) Parsed {
+fn parsed(kind Int, used UInt) Parsed {
 	return Parsed(kind: kind, event: null, used: used)
 }
 
-fn decoded(move event TerminalEvent, used Int) Parsed {
+fn decoded(move event TerminalEvent, used UInt) Parsed {
 	return Parsed(kind: 1, event: event, used: used)
 }
 
@@ -270,7 +273,7 @@ fn concat_all(parts List[String]) String {
 
 	while level.length() > 1 {
 		var next = List[String](reserve: level.length() / 2 + 1)
-		var i = 0
+		var i UInt = 0
 
 		while i + 1 < level.length() {
 			next.append(level[i] + level[i + 1])
@@ -287,9 +290,9 @@ fn concat_all(parts List[String]) String {
 }
 
 // Reads the CSI sequence starting at `at` (`ESC [`).
-fn csi_at(buf List[String], at Int) Parsed {
+fn csi_at(buf List[String], at UInt) Parsed {
 	start := at + 2
-	var j = start
+	var j UInt = start
 
 	while j < buf.length() {
 		c := code_of(buf[j])
@@ -315,7 +318,7 @@ fn csi_at(buf List[String], at Int) Parsed {
 }
 
 // Reads the escape sequence starting at `at`, which holds ESC.
-fn escape_at(buf List[String], at Int) Parsed {
+fn escape_at(buf List[String], at UInt) Parsed {
 	if at + 1 >= buf.length() { return parsed(0, 0) }
 
 	c := code_of(buf[at + 1])
@@ -338,12 +341,12 @@ fn escape_at(buf List[String], at Int) Parsed {
 }
 
 // A paste longer than this many scalars keeps its most recent ones.
-max_paste := 16777216
+max_paste UInt := 16777216
 
 // Paste text with CRLF and lone CR line breaks turned into LF.
 fn normalise_paste(body List[String]) String {
 	var out = List[String](reserve: body.length())
-	var i = 0
+	var i UInt = 0
 
 	while i < body.length() {
 		c := body[i].clone()
@@ -398,10 +401,8 @@ fn var TerminalDecoder.flush() List[TerminalEvent] {
 
 // Takes pasted characters from `buf` at `at`; returns where ordinary input resumes.
 fn var TerminalDecoder.take_paste(
-	buf List[String],
-	at Int,
-	var out List[TerminalEvent],
-) Int {
+	buf List[String], at UInt, var out List[TerminalEvent]
+) UInt {
 	old := self.paste.length()
 	var taken = at
 
@@ -411,11 +412,11 @@ fn var TerminalDecoder.take_paste(
 	}
 
 	end_marker := ["\u{1b}", "[", "2", "0", "1", "~"]
-	var j = if old > 5 { old - 5 } else { 0 }
-	last := self.paste.length() - end_marker.length()
+	var j UInt = 0
+	if old > 5 { j = old - 5 }
 
-	while j <= last {
-		var k = 0
+	while j + end_marker.length() <= self.paste.length() {
+		var k UInt = 0
 		while k < end_marker.length() and self.paste[j + k] == end_marker[k] { k += 1 }
 
 		if k == end_marker.length() {
@@ -443,7 +444,7 @@ fn var TerminalDecoder.decode(text String) List[TerminalEvent] {
 
 	var out = List[TerminalEvent]()
 	var run = List[String]()
-	var i = 0
+	var i UInt = 0
 
 	while i < buf.length() {
 		b := code_of(buf[i])
@@ -503,10 +504,8 @@ fn var TerminalDecoder.decode(text String) List[TerminalEvent] {
 // A decoder with nothing pending.
 export fn terminal_decoder() TerminalDecoder {
 	return TerminalDecoder(
-		pending: List[String](),
-		pasting: false,
-		paste: List[String](),
-		discarding: false,
+		pending: List[String](), pasting: false, paste: List[String](),
+		discarding: false
 	)
 }
 
@@ -524,13 +523,42 @@ fn resized(now TerminalSize, before TerminalSize?) Bool {
 	return false
 }
 
-// Reads text from a raw terminal's native handle and decodes it into events.
+fn scalar_width(lead UInt8) UInt {
+	b := lead.to_int()
+	if (b & 248) == 240 { return 4 }
+	if (b & 240) == 224 { return 3 }
+	if (b & 224) == 192 { return 2 }
+
+	return 1
+}
+
+fn incomplete_tail(raw Bytes) UInt {
+	n := raw.length()
+	limit := n.min(3)
+	var back UInt = 1
+
+	while back <= limit {
+		byte := raw[n - back]
+
+		if (byte.to_int() & 192) != 128 {
+			if scalar_width(byte) > back { return back }
+			return 0
+		}
+
+		back += 1
+	}
+
+	return 0
+}
+
+// Reads bytes from a raw terminal's native handle and decodes them into events.
 type TerminalEvents {
 	handle RawHandle
 	decoder TerminalDecoder
 	queue List[TerminalEvent]
-	head Int = 0
+	head UInt = 0
 	size TerminalSize?
+	carry Bytes = "".to_bytes()
 }
 
 fn var TerminalEvents.next() TerminalEvent?! {
@@ -562,10 +590,24 @@ fn var TerminalEvents.next() TerminalEvent?! {
 		}
 
 		waiting := self.decoder.partial()
-		text := msstd_terminal_raw_terminal_read(self.handle.native, waiting)?
+		raw := msstd_terminal_raw_terminal_read_bytes(self.handle.native, waiting)?
 
-		if text != null {
-			self.queue.extend(self.decoder.decode(text))
+		if raw != null {
+			all := if self.carry.is_empty() {
+				raw
+			} else {
+				self.carry.concat(raw)
+			}
+			tail := incomplete_tail(all)
+			complete := all.length() - tail
+			text := lossy_utf8(all.view(0, complete).clone())
+			self.carry = all.view(complete, all.length()).clone()
+
+			if not text.is_empty() {
+				self.queue.extend(self.decoder.decode(text))
+			} else if waiting {
+				self.queue.extend(self.decoder.flush())
+			}
 		} else if waiting {
 			// A quiet pause resolves a lone escape into the Escape key.
 			self.queue.extend(self.decoder.flush())
@@ -601,17 +643,11 @@ fn move RawTerminal.close() Void! {
 // cancellation and promise timeouts. The stream ends with an error once the
 // terminal is closed; closing the stream leaves the terminal open.
 fn RawTerminal.events() ReadStream[TerminalEvent] {
-	return ReadStream[TerminalEvent](
-		TerminalEvents(
-			RawHandle(
-				msstd_terminal_raw_terminal_share(self.handle.native)
-			),
-			terminal_decoder(),
-			List[TerminalEvent](),
-			0,
-			read_size(self.handle.native),
-		)
-	)
+	return ReadStream[TerminalEvent](TerminalEvents(
+		RawHandle(msstd_terminal_raw_terminal_share(self.handle.native)),
+		terminal_decoder(), List[TerminalEvent](), 0, read_size(self.handle.native),
+		"".to_bytes()
+	))
 }
 
 // Returns the current terminal size, or `EBADF` after close.
@@ -709,10 +745,8 @@ export fn terminal_capabilities() TerminalCapabilities {
 	return TerminalCapabilities(
 		input_is_terminal: raw.input_is_terminal,
 		output_is_terminal: raw.output_is_terminal,
-		error_is_terminal: raw.error_is_terminal,
-		raw_mode: raw.raw_mode,
-		resize_events: raw.resize_events,
-		colors: raw.colors,
+		error_is_terminal: raw.error_is_terminal, raw_mode: raw.raw_mode,
+		resize_events: raw.resize_events, colors: raw.colors
 	)
 }
 
@@ -736,12 +770,10 @@ export fn raw_mode(alternate_screen Bool = false) RawTerminal! {
 	// The restore text runs on close, at scope exit and at process exit: cursor, key
 	// protocols, paste, screen.
 	msstd_terminal_raw_terminal_set_restore(
-		native,
-		f"{esc}[?25h{esc}[<u{esc}[>4;0m{esc}[?2004l{leave}",
+		native, f"{esc}[?25h{esc}[<u{esc}[>4;0m{esc}[?2004l{leave}"
 	)
 	msstd_terminal_raw_terminal_write(
-		native,
-		f"{enter}{esc}[?2004h{esc}[>4;2m{esc}[>1u",
+		native, f"{enter}{esc}[?2004h{esc}[>4;2m{esc}[>1u"
 	)?
 	return ok(RawTerminal(handle: RawHandle(native)))
 }

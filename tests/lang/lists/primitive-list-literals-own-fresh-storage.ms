@@ -19,9 +19,7 @@ test "literals" {
 	empty := List[Int]()
 	expect_true(
 		(
-			floats.length() == 2
-			and flags.length() == 3
-			and words.length() == 2
+			floats.length() == 2 and flags.length() == 3 and words.length() == 2
 			and empty.is_empty()
 		)
 	)?

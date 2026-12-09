@@ -1,4 +1,4 @@
-// conform: tags=control-flow,diagnostics,fuzz,numbers,tier-stdlib,types
+// conform: tags=control-flow,diagnostics,fuzz,numbers,tier-core,types
 // conform: phase=check
 // conform: origin=ms-conform fuzz-gen --kind type seed 116
 // conform: deterministic=true
@@ -19,7 +19,7 @@ export fn main() Int {
 	f2 := ((522.194 * 924.132) * ((4.0e24 - 54.955) - (125.094 / 495.250)))
 	say(f"f2 = {f2}")
 
-	_bad := say
+	bad := say
 	return 0
 }
-// expect-exit: 0
+// expect-error: MS3000 22:5 local binding bad is never read; remove it, use it, or name it with a leading '_' to ignore it

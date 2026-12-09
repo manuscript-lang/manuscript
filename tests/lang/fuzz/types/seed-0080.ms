@@ -13,7 +13,7 @@ export fn main() Int {
 	b1 := ("gamma".ends_with("x") and ("gamma" + "naïve").is_empty())
 	say(f"b1 = {b1}")
 
-	_bad := say
+	bad := say
 	i2 := 26
 	say(f"i2 = {i2}")
 
@@ -24,4 +24,4 @@ export fn main() Int {
 	say(f"i4 = {i4}")
 	return 0
 }
-// expect-exit: 0
+// expect-error: MS3000 16:5 local binding bad is never read; remove it, use it, or name it with a leading '_' to ignore it

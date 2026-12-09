@@ -182,49 +182,57 @@ extern fn msrt_io_write_stdout_end(text, end String) Void
 // asked to stop.
 extern fn msrt_native_failed(status UInt8) Void
 
-// The compiler passes the descriptor of `T` after `list`, and `probe` by address.
-export extern fn msrt_list_contains[T](hold list List[T], probe T) Bool
-
-// The first position of `probe` in `list`, or null. The compiler passes the descriptor
-// of
-// `T` after `list`, and `probe` by address.
-extern fn msrt_list_index_of[T](hold list List[T], probe T) UInt?
-
-// The last position of `probe` in `list`, or null; passed like `msrt_list_index_of`.
-extern fn msrt_list_last_index_of[T](hold list List[T], probe T) UInt?
-
-// `list` repeated `count` times, as the method `repeated`. The compiler passes the
-// descriptor of `T` after `list`.
-extern fn msrt_list_repeated[T](hold list List[T], count UInt) List[T]
-
-// `list` without its first `count` elements, as the method `drop`; passed like
-// `msrt_list_repeated`.
-extern fn msrt_list_drop[T](hold list List[T], count UInt) List[T]
-
-// The first `count` elements of `list` as a copy. The compiler passes the descriptor of
-// `T` after `list`; a result that is not a scalar is written through a trailing out
-// pointer.
-export extern fn msrt_list_take[T](hold list List[T], count UInt) List[T]
-
-// Consecutive copies of `size` elements of `list`, the last possibly shorter; empty for
-// a `size` of zero or less.
-export extern fn msrt_list_chunks[T](hold list List[T], size UInt) List[List[T]]
-
-// Every run of `size` consecutive elements of `list` as an overlapping copy; empty when
-// `list` is shorter.
-export extern fn msrt_list_windows[T](hold list List[T], size UInt) List[List[T]]
-
-// `list` followed by `other`, as a copy.
-export extern fn msrt_list_concat[T](hold list, other List[T]) List[T]
-
-// Reverses `list` in place.
-export extern fn msrt_list_reverse[T](var list List[T]) Void
-
-// Appends copies of the elements of `other` to `list`.
-export extern fn msrt_list_extend[T](var list List[T], hold other List[T]) Void
-
 // Puts `value` first in `list`, which takes it.
 export extern fn msrt_list_prepend[T](var list List[T], move value T) Void
+
+// Exchanges the elements at `i` and `j` of `list`.
+export extern fn msrt_list_swap[T](var list List[T], i, j UInt) Void
+
+// Puts `value` last in `list`, which takes it.
+export extern fn msrt_list_append[T](var list List[T], move value T) Void
+
+// Removes and returns the last element of `list`, or null when it is empty.
+export extern fn msrt_list_pop[T](var list List[T]) T?
+
+// Puts `value` at `index` of `list`, which takes it. A fault leaves `value` with the
+// caller;
+// `msrt_list_insert_check` is called first.
+export extern fn msrt_list_insert[T](var list List[T], index UInt, move value T) Void
+
+// Whether `index` can take an insert into a list of `length` elements; faults when not.
+extern fn msrt_list_insert_check(length, index UInt) Void
+
+// Replaces the element at `index` of `list` with `value`, which `list` takes.
+export extern fn msrt_list_set[T](var list List[T], index UInt, move value T) Void
+
+// Whether `index` is inside a list of `length` elements; faults when not.
+extern fn msrt_list_set_check(length, index UInt) Void
+
+// Replaces the element at `index` of `list` with `value` and returns the old element.
+export extern fn msrt_list_replace[T](var list List[T], index UInt, move value T) T
+
+// As `msrt_list_set_check`, for `replace`.
+extern fn msrt_list_replace_check(length, index UInt) Void
+
+// Replaces `count` elements of `list` from `start` with those of `replacement`, which
+// the call consumes.
+export extern fn msrt_list_splice[T](
+	var list List[T], start, count Int, move replacement List[T]
+) Void
+
+// Whether `count` elements fit in a list of `length` elements from `start`; faults when
+// not.
+extern fn msrt_list_splice_check(length, start, count UInt) Void
+
+// Removes `count` elements of `list` from `start`, puts those of `replacement` in their
+// place and returns the removed ones in a list, for the caller to close.
+export extern fn msrt_list_splice_take[T](
+	var list List[T], start, count Int, move replacement List[T]
+) List[T]
+
+// Removes the element of `list` at `index` and returns it in a list of one, for the
+// caller to close.
+export extern fn msrt_list_remove_take[T](var list List[T], index UInt) List[T]
 
 // Removes the element of `list` at `index`.
 export extern fn msrt_list_remove[T](var list List[T], index UInt) Void
@@ -235,8 +243,13 @@ export extern fn msrt_list_truncate[T](var list List[T], length UInt) Void
 // Removes the elements of `list` from `start` up to `end` and returns them.
 export extern fn msrt_list_drain[T](var list List[T], start, end UInt) List[T]
 
-// Copies the elements from `start` up to `end` over `list` from `target` on.
-export extern fn msrt_list_copy_within[T](var list List[T], target, start, end UInt) Void
+// Orders `list` stably by `compare`. The compiler passes the descriptor of `T` after
+// `list`, and the closure as a comparison callback with its environment.
+export extern fn msrt_list_sort[T](var list List[T], compare fn(T, T) Int) Void
+
+// A new list of the elements of `list` ordered stably by `compare`; passed like
+// `msrt_list_sort`.
+export extern fn msrt_list_sorted[T](hold list List[T], compare fn(T, T) Int) List[T]
 
 /*
 Writes `value` as text, followed by `end` (a newline unless given), to standard output. `print(chunk, end: "")` streams text without a newline.
@@ -447,6 +460,11 @@ export interface Clonable {
 	fn clone() Self
 }
 
+// A function type. There is nothing to implement: `fn(Int) Int` is Callable, `Int` is
+// not. The bound `F Callable` restricts a type parameter to function types, as
+// `CFn[F Callable]` does.
+export interface Callable { ... }
+
 /*
 A type whose values are plain data: no resource, function, interface value or runtime handle
 anywhere inside. Bytes cross a boundary only as data, so `json.parse`, `json.stringify` and the
@@ -517,8 +535,8 @@ fn String.to_string() String {
 
 // Pads on the left (`pad_start`) or the right (`pad_end`) until the scalar length
 // reaches `target_length`, repeating `padding` and cutting its last copy.
-fn String.pad_start(target_length Int, padding String = " ") String {
-	if target_length <= 0 or padding.is_empty() { return self.clone() }
+fn String.pad_start(target_length UInt, padding String = " ") String {
+	if target_length == 0 or padding.is_empty() { return self.clone() }
 
 	scalars := self.scalar_length()
 	if target_length <= scalars { return self.clone() }
@@ -532,8 +550,8 @@ fn String.pad_start(target_length Int, padding String = " ") String {
 }
 
 // Pads on the right until the scalar length reaches `target_length`; see `pad_start`.
-fn String.pad_end(target_length Int, padding String = " ") String {
-	if target_length <= 0 or padding.is_empty() { return self.clone() }
+fn String.pad_end(target_length UInt, padding String = " ") String {
+	if target_length == 0 or padding.is_empty() { return self.clone() }
 
 	scalars := self.scalar_length()
 	if target_length <= scalars { return self.clone() }
@@ -546,7 +564,7 @@ fn String.pad_end(target_length Int, padding String = " ") String {
 	return self + padding_multi(padding, missing)
 }
 
-fn padding_multi(padding String, missing Int) String {
+fn padding_multi(padding String, missing UInt) String {
 	padding_scalars := padding.scalar_length()
 	copies := (missing - 1) / padding_scalars + 1
 	source := padding.repeat(copies)
@@ -560,7 +578,7 @@ fn padding_multi(padding String, missing Int) String {
 	}
 
 	var filler = ""
-	var count = 0
+	var count UInt = 0
 
 	for scalar in source.chars() {
 		if count >= missing { break }
@@ -648,6 +666,29 @@ extern fn msrt_string_contains(hold a, v String) Bool
 // How many times `v` occurs in `a`, without overlap.
 extern fn msrt_string_count(hold a, v String) UInt
 
+// The elements of `list` from `start` up to `end`, borrowed from it; a bad range is an
+// error.
+extern fn msrt_list_slice_view[T](hold list List[T], start, end UInt) &List[T]!
+
+// An independent copy of `list`.
+extern fn msrt_list_clone[T](hold list List[T]) List[T]
+
+// The scalar at byte `offset`, or `default` when it is not the start of one; without a
+// default, a bad offset faults. Lowering reads an ASCII byte in line and calls this for
+// the rest.
+extern fn msrt_string_scalar_at(hold s String, offset Int, default Int?) Int
+
+// The UTF-8 bytes of `s`, taking its buffer when it is a heap string.
+extern fn msrt_string_into_bytes(move s String) Bytes
+
+// The `_take` twins of `upper`, `lower` and `replace`: a receiver that dies at the call
+// gives them its storage.
+extern fn msrt_string_upper_take(move s String) String
+
+extern fn msrt_string_lower_take(move s String) String
+
+extern fn msrt_string_replace_take(move s String, hold old, replacement String) String
+
 // `s` without leading and trailing white space, borrowed from `s`.
 extern fn msrt_string_trim(hold s String) &String
 
@@ -679,11 +720,91 @@ extern fn msrt_string_index_of(hold a, v String) UInt?
 // The byte offset of the last `v` in `a`, or none.
 extern fn msrt_string_last_index_of(hold a, v String) UInt?
 
-// The byte offset of the first scalar of `s` that is in `set`, or none.
-extern fn msrt_string_index_any(hold s, set String) UInt?
-
 // `value` as text in base `radix` (2 to 36), or null when `radix` is outside that range.
 extern fn msrt_int_to_string_radix(value, radix Int) String?
 
 // `value` read as unsigned, as text in base `radix`; passed like `msrt_int_to_string_radix`.
 extern fn msrt_uint_to_string_radix(value UInt64, radix Int) String?
+
+// The map natives. The compiler passes the descriptors of `K` and `V` after `map`, a
+// key by address, and a `move` operand to the map; a result that is not a scalar is
+// written through a trailing out pointer.
+
+// Makes room for `extra` more entries.
+extern fn msrt_map_reserve[K Hashable, V](var map Map[K, V], extra Int) Void
+
+// Stores `value` under `key` only when the key is absent; the map takes both.
+extern fn msrt_map_add_default[K Hashable, V](
+	var map Map[K, V], move key K, move value V
+) Void
+
+// Removes every entry.
+extern fn msrt_map_clear[K Hashable, V](var map Map[K, V]) Void
+
+// The keys in insertion order, borrowed from `map`.
+extern fn msrt_map_keys[K Hashable, V](hold map Map[K, V]) &List[K]
+
+// The values in insertion order, borrowed from `map`.
+extern fn msrt_map_values[K Hashable, V](hold map Map[K, V]) &List[V]
+
+// Whether an equal key is present.
+extern fn msrt_map_contains[K Hashable, V](hold map Map[K, V], key K) Bool
+
+// The value of an equal key, borrowed from `map`, or none.
+extern fn msrt_map_get[K Hashable, V](hold map Map[K, V], key K) &V?
+
+// The number of entries; the descriptors are unused.
+extern fn msrt_map_length[K Hashable, V](hold map Map[K, V]) Int
+
+// Stores `value` under `key`, which keeps its place when it is present.
+extern fn msrt_map_add[K Hashable, V](var map Map[K, V], move key K, move value V) Void
+
+// Removes an equal key.
+extern fn msrt_map_remove[K Hashable, V](var map Map[K, V], key K) Void
+
+// Stores `change` applied to the value of `key`, or to `initial` when the key is
+// absent. The compiler passes `change` as a callback that replaces the value at the
+// address it gets, then the closure itself.
+extern fn msrt_map_update[K Hashable, V](
+	var map Map[K, V],
+	key K,
+	move initial V,
+	change fn(V) V
+) Void
+
+// Copies every entry of `other` into `map`.
+extern fn msrt_map_merge[K Hashable, V](var map Map[K, V], hold other Map[K, V]) Void
+
+// `remove`, `add` and `clear` that hand the replaced or removed values back as a list, so
+// the caller can close them.
+extern fn msrt_map_remove_take[K Hashable, V](var map Map[K, V], key K) List[V]
+
+extern fn msrt_map_add_take[K Hashable, V](
+	var map Map[K, V], move key K, move value V
+) List[V]
+
+extern fn msrt_map_clear_take[K Hashable, V](var map Map[K, V]) List[V]
+
+// The set natives. The compiler passes the descriptor of `T` after `set` and a value by
+// address; a result that is not a scalar is written through a trailing out pointer.
+
+// Adds `value`, which the set takes, or drops it when an equal one is present.
+extern fn msrt_set_add[T Hashable](var set Set[T], move value T) Void
+
+// The number of values; the descriptor is unused.
+extern fn msrt_set_length[T Hashable](hold set Set[T]) Int
+
+// Whether an equal value is present.
+extern fn msrt_set_contains[T Hashable](hold set Set[T], value T) Bool
+
+// Removes an equal value.
+extern fn msrt_set_remove[T Hashable](var set Set[T], value T) Void
+
+// Removes every value.
+extern fn msrt_set_clear[T Hashable](var set Set[T]) Void
+
+// Makes room for `extra` more values.
+extern fn msrt_set_reserve[T Hashable](var set Set[T], extra Int) Void
+
+// Copies of the values in insertion order.
+extern fn msrt_set_values[T Hashable](hold set Set[T]) List[T]

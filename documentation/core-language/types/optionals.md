@@ -140,7 +140,7 @@ type User {
     address Address?
 }
 
-fn city_length(user User?) Int? {
+fn city_length(user User?) UInt? {
     return user?.address?.city?.length()
 }
 ```

@@ -44,13 +44,12 @@ test "JSON decode errors name the failing path" {
 	wrong := parse[Profile]("{\"name\":1}")
 	expect_equal(
 		(expect_error(wrong)?).message,
-		"invalid data: at $.name: expected string, found number",
+		"invalid data: at $.name: expected string, found number"
 	)?
 
 	nested := parse[List[Profile]]("[{\"name\":\"a\",\"scores\":[]}, 3]")
 	expect_contains(
-		(expect_error(nested)?).message,
-		"at $[1]: expected object, found number",
+		(expect_error(nested)?).message, "at $[1]: expected object, found number"
 	)?
 }
 
@@ -67,18 +66,12 @@ test "JSON independently enforces byte depth and value budgets" {
 	expect_equal(parse("null", JsonOptions(max_bytes: 3)), limited)?
 	expect_equal(parse("[[[]]]", JsonOptions(max_depth: 2)), limited)?
 	expect_equal(parse("[1,2]", JsonOptions(max_values: 2)), limited)?
-
-	invalid JsonValue! := error(Error("invalid input", kind: "EINVAL"))
-	expect_equal(parse("null", JsonOptions(max_bytes: -1)), invalid)?
 }
 
 test "JSON untyped parse keeps document shape and releases partial trees on failure" {
 	long := "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
 	text := (
-		"[{\""
-		+ long
-		+ "\":[1,\""
-		+ long
+		"[{\"" + long + "\":[1,\"" + long
 		+ "\",{}],\"k\\n\":null},[],true,-1.5e3,\"\\u00e9\"]"
 	)
 	parsed := parse(text)?
@@ -87,14 +80,8 @@ test "JSON untyped parse keeps document shape and releases partial trees on fail
 	var wide = "{"
 	for i in 0..40 {
 		wide += (
-			"\"k"
-			+ i.to_string()
-			+ "\":[\""
-			+ long
-			+ i.to_string()
-			+ "\",{\"n\":"
-			+ i.to_string()
-			+ "}],"
+			"\"k" + i.to_string() + "\":[\"" + long + i.to_string() + "\",{\"n\":"
+			+ i.to_string() + "}],"
 		)
 	}
 	expect_syntax_error(parse(wide + "\"k7\":0}"))?
@@ -159,11 +146,7 @@ fn encoded[T Data](item T) String! {
 
 test "JSON stringify encodes records in declaration order and omits none fields" {
 	var request = Request(
-		model: "m",
-		stream: true,
-		user: null,
-		temperature: 0.5,
-		tags: ["a", "b"],
+		model: "m", stream: true, user: null, temperature: 0.5, tags: ["a", "b"]
 	)
 	expected := "{\"model\":\"m\",\"stream\":true,\"temperature\":0.5,\"tags\":[\"a\",\"b\"]}"
 	expect_equal((encoded(request)?), expected)?
@@ -205,9 +188,6 @@ test "JSON stringify reports non-finite numbers and budgets as errors" {
 
 	limited String! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 	expect_equal(stringify("abcdef", StringifyOptions(max_bytes: 4)), limited)?
-
-	negative String! := error(Error("invalid input", kind: "EINVAL"))
-	expect_equal(stringify(1, StringifyOptions(max_bytes: -1)), negative)?
 }
 
 test "JSON stringify repeats shared acyclic values and reads current field values" {
@@ -285,11 +265,7 @@ test "JSON stringify honors JsonEncode wherever the value appears" {
 
 test "JSON stringify indents like JSON.stringify and clamps at ten" {
 	request := Request(
-		model: "m",
-		stream: true,
-		user: null,
-		temperature: 0.5,
-		tags: ["a"],
+		model: "m", stream: true, user: null, temperature: 0.5, tags: ["a"]
 	)
 	pretty := stringify(request, StringifyOptions(indent: 2))?
 	expected := "{\n  \"model\": \"m\",\n  \"stream\": true,\n  \"temperature\": 0.5,\n  \"tags\": [\n    \"a\"\n  ]\n}"
@@ -301,9 +277,6 @@ test "JSON stringify indents like JSON.stringify and clamps at ten" {
 
 	wide := stringify([1], StringifyOptions(indent: 99))?
 	expect_equal(wide, "[\n          1\n]")?
-
-	negative String! := error(Error("invalid input", kind: "EINVAL"))
-	expect_equal(stringify(1, StringifyOptions(indent: -1)), negative)?
 }
 
 type Holder {
@@ -406,8 +379,7 @@ test "JSON parse decodes records by field name with defaults and optional fields
 	other Profile := parse[Profile](full)?
 	expect_false(
 		other.age != 30 or (
-			other.nickname
-			or panic("called get() on null")
+			other.nickname or panic("called get() on null")
 		) != "bee"
 	)?
 }
@@ -463,9 +435,7 @@ test "JSON parse decodes alternatives and generic records" {
 	)?
 	expect_false(
 		(
-			nested.first.first != "x"
-			or nested.first.extra != 1
-			or nested.extra != 7
+			nested.first.first != "x" or nested.first.extra != 1 or nested.extra != 7
 		)
 	)?
 }
@@ -640,16 +610,16 @@ test "JSON Decimal fields out of range or inexact are InvalidData" {
 test "stringify escapes a special byte at every position of short and long strings" {
 	specials := ["\"", "\\", "\n", "\u{1}", "\u{1f}"]
 	escaped := ["\\\"", "\\\\", "\\n", "\\u0001", "\\u001f"]
+	length_end UInt := 20
 
-	for length in 1..20 {
+	for length in 1..length_end {
 		for at in 0..length {
 			for which in 0..specials.length() {
 				before := "é".repeat(at % 2) + "a".repeat(at - at % 2)
 				after := "z".repeat(length - at - 1)
 				text := before + specials[which] + after
 				expect_equal(
-					stringify(text)?,
-					"\"" + before + escaped[which] + after + "\"",
+					stringify(text)?, "\"" + before + escaped[which] + after + "\""
 				)?
 			}
 		}
@@ -662,12 +632,11 @@ test "html_safe escapes angle brackets, ampersands and line separators" {
 	text := "a<b>&c\u{2028}d\u{2029}e\"f\u{1}\u{e9}"
 	expect_equal(
 		stringify(text, StringifyOptions(html_safe: true))?,
-		"\"a\\u003cb\\u003e\\u0026c\\u2028d\\u2029e\\\"f\\u0001\u{e9}\"",
+		"\"a\\u003cb\\u003e\\u0026c\\u2028d\\u2029e\\\"f\\u0001\u{e9}\""
 	)?
 	expect_equal(stringify("<>&")?, "\"<>&\"")?
 	expect_equal(
-		stringify(["x<"], StringifyOptions(html_safe: true))?,
-		"[\"x\\u003c\"]",
+		stringify(["x<"], StringifyOptions(html_safe: true))?, "[\"x\\u003c\"]"
 	)?
 }
 // expect-exit: 0

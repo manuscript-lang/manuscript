@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
@@ -32,7 +32,7 @@ export fn main() Int {
 		say("gamma")
 	}
 
-	i6 := (s4.scalar_length() + s1.scalar_length())
+	i6 := ((s4.scalar_length().to_int() or 0) + (s1.scalar_length().to_int() or 0))
 	say(f"i6 = {i6}")
 	return 0
 }

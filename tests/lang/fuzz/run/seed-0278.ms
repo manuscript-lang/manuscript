@@ -16,7 +16,7 @@ fn fact(n Int) Int {
 	return n * fact(n - 1)
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -52,7 +52,7 @@ export fn main() Int {
 	s3 := (("x" + "") + "  padded  ")
 	say(f"s3 = [{s3}]")
 
-	i4 := (l2.length() + ((-11) * (36 + (-50))))
+	i4 := ((l2.length().to_int() or 0) + ((-11) * (36 + (-50))))
 	say(f"i4 = {i4}")
 
 	b5 := ((f"{i4}:" + "ms") + (f"{((-985442) * i4)}:" + "héllo")).starts_with(s3)
@@ -62,7 +62,7 @@ export fn main() Int {
 	say(f"f6 = {f6}")
 	say(f"fact(10) = {fact(10)}")
 
-	s7 := ((f"{s3.scalar_length()}:" + "alpha") + s3.lower()).lower()
+	s7 := ((f"{(s3.scalar_length().to_int() or 0)}:" + "alpha") + s3.lower()).lower()
 	say(f"s7 = [{s7}]")
 
 	s8 := (f"{(i4 + i4)}:" + "Tab\there").upper().trim()

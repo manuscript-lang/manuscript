@@ -8,31 +8,10 @@
 // (arithmetic, say), so its answer for the three orderings is its answer for all
 // `Int`s.
 import (
-	MIR_NONE,
-	MIR_TY_INT,
-	MIR_TY_LIST_BASE,
-	MOP_AND,
-	MOP_BCONST,
-	MOP_BRIF,
-	MOP_CALL,
-	MOP_CLOSURE,
-	MOP_CMP_EQ,
-	MOP_CMP_GE,
-	MOP_CMP_GT,
-	MOP_CMP_LE,
-	MOP_CMP_LT,
-	MOP_CMP_NE,
-	MOP_ICONST,
-	MOP_JMP,
-	MOP_LIST_SORT,
-	MOP_LIST_SORT_CMP,
-	MOP_LOCAL_LOAD,
-	MOP_LOCAL_STORE,
-	MOP_NOT,
-	MOP_OR,
-	MOP_RET,
-	MirFunc,
-	MirModule
+	MIR_NONE, MIR_TY_INT, MIR_TY_LIST_BASE, MOP_AND, MOP_BCONST, MOP_BRIF, MOP_CALL,
+	MOP_CLOSURE, MOP_CMP_EQ, MOP_CMP_GE, MOP_CMP_GT, MOP_CMP_LE, MOP_CMP_LT, MOP_CMP_NE,
+	MOP_ICONST, MOP_JMP, MOP_LIST_SORT, MOP_LIST_SORT_CMP, MOP_LOCAL_LOAD,
+	MOP_LOCAL_STORE, MOP_NOT, MOP_OR, MOP_RET, MirFunc, MirModule
 ) from "@mir/mir.ms"
 
 // What the evaluation knows of a value: nothing (kind 0), one of the two arguments
@@ -141,11 +120,7 @@ fn answer(module MirModule, f MirFunc, args List[Sym], first, depth Int) Sym? {
 				argc := f.extra[ex].to_int()
 				passed := (0..argc).map(k => vals[f.extra[ex + 1 + k].to_int()].clone())
 				got := answer(
-					module,
-					module.funcs[f.a[i].to_int()],
-					passed,
-					first,
-					depth + 1,
+					module, module.funcs[f.a[i].to_int()], passed, first, depth + 1
 				)
 				if got == null { return null }
 
@@ -189,7 +164,9 @@ fn int_order(module MirModule, g MirFunc) Int {
 	args := [sym_num(0), Sym(1, 1), Sym(1, 2)]
 	before := answer(module, g, args, -1, 0)
 	after := answer(module, g, args, 1, 0)
-	if before == null or after == null or before.kind != 2 or after.kind != 2 { return 0 }
+	if before == null or after == null or before.kind != 2 or after.kind != 2 {
+		return 0
+	}
 	if before.n < 0 and after.n > 0 { return 1 }
 	if before.n > 0 and after.n < 0 { return -1 }
 
@@ -211,14 +188,13 @@ export fn specialize_int_sorts(var module MirModule) Void {
 			lty := f.tys[f.a[i].to_int()]
 			if (
 				lty < MIR_TY_LIST_BASE
-				or (
-					lty
-					- MIR_TY_LIST_BASE
-				).to_int() >= module.list_elems.length()
+				or (lty - MIR_TY_LIST_BASE).to_int() >= module.list_elems.length()
 			) {
 				continue
 			}
-			if module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()] != MIR_TY_INT { continue }
+			if module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()] != MIR_TY_INT {
+				continue
+			}
 
 			cv := f.b[i].to_int()
 			if f.ops[cv] != MOP_CLOSURE or f.b[cv] != MIR_NONE { continue }

@@ -34,8 +34,7 @@ fn parts_of(f MirFunc, var uses List[Int], v UInt32, var out List[UInt32]) Void 
 	}
 
 	if (
-		f.ops[i] == MOP_INT_TO_STR
-		and uses[i] == 1
+		f.ops[i] == MOP_INT_TO_STR and uses[i] == 1
 		and is_integer_ty(f.tys[f.a[i].to_int()])
 	) {
 		uses[i] = 0

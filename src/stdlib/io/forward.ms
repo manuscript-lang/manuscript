@@ -47,13 +47,12 @@ fn pump[T](var mail ReadStream[T], var out WriteStream[T]) Int! {
 // `capacity` values, and a task on this thread copies them to `out`, so a state owner on
 // another thread can push to it. Closing the writer ends the copy and then closes
 // `out`.
-export fn forward[T](move out WriteStream[T], capacity Int = 16) WriteStream[T] {
+export fn forward[T](move out WriteStream[T], capacity UInt = 16) WriteStream[T] {
 	var queue = pipe[T](capacity)
 	var mail = queue.reader()
 	inbox := queue.writer()
 	task := promise(
-		() => pump(mail, out),
-		options: PromiseOptions(placement: Placement.Here),
+		() => pump(mail, out), options: PromiseOptions(placement: Placement.Here)
 	)
 	return WriteStream[T](Forwarder[T](inbox, task))
 }

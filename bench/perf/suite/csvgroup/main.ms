@@ -20,7 +20,7 @@ fn main() Void {
 	var price = 0
 
 	// Cells arrive as views of `data`; only the two keys are copied out.
-	visit := fn(row, col Int, cell String) Void {
+	visit := fn(row, col UInt, cell String) Void {
 		if row == 0 { return }
 
 		if col == 1 {
@@ -50,8 +50,7 @@ fn main() Void {
 	}
 	for e in products.entries().sorted(
 		(
-			a,
-			b,
+			a, b
 		) => if a.value != b.value { b.value - a.value } else { a.key.compare(b.key) }
 	).slice(0, 5).get() {
 		print(f"{e.key} {e.value}")

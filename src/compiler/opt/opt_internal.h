@@ -56,7 +56,6 @@ static inline void opt_id_push(MsArena *a, OptIdList *l, uint32_t x) {
 /* ---- IR editing and queries ---- */
 
 void opt_block_set_insts(MirBlockData *b, const MirInst *src, uint32_t n);
-void opt_block_set_params(MirBlockData *b, const MirBlockParam *src, uint32_t n);
 void opt_block_append(MirBlockData *b, const MirInst *src, uint32_t n);
 
 bool **opt_dead_flags(MsArena *arena, const MirFunc *f);
@@ -113,8 +112,6 @@ void opt_block_replace_val(MirBlockData *b, MirValue from, MirValue to);
 bool *opt_blocks_between(MsArena *arena, const MirFunc *f, const MirPreds *preds, MirBlock from, MirBlock to);
 bool *opt_loop_body(MsArena *a, const MirFunc *f, const MirPreds *preds, MirBlock header, const MirBlock *seeds,
                     uint32_t nseeds);
-MirValue *opt_splice_vals(MirModule *m, const MirValue *old, uint32_t nold, uint32_t at, const MirValue *ins,
-                          uint32_t nins);
 
 static inline const MirInst **opt_def_insts(MsArena *arena, const MirFunc *f) {
   const MirInst **insts = NULL;
@@ -136,9 +133,7 @@ typedef struct OptIncoming {
 OptIncoming opt_incoming_args(MsArena *arena, const MirFunc *f);
 bool opt_param_single_val(const OptIncoming *in, uint32_t row, MirValue p, const uint32_t *map, uint32_t *out);
 uint32_t *opt_csr_prefix(MsArena *arena, uint32_t *start, uint32_t n);
-bool opt_propagate_param_vals(const MirFunc *f, const OptIncoming *in, uint32_t *map);
 void opt_drop_block_params(MirModule *m, MirFunc *f, const uint32_t *base, const bool *drop);
-bool *opt_non_load_uses(MsArena *arena, const MirFunc *f);
 
 typedef struct OptDom {
   MirPreds preds;
@@ -162,18 +157,6 @@ typedef struct OptCache {
 uint32_t opt_cache_get(const OptCache *c, const uint64_t *k, uint32_t nk);
 void opt_cache_put(MsArena *a, OptCache *c, const uint64_t *k, uint32_t nk, uint32_t val);
 
-typedef struct OptFieldTab {
-  uint32_t mask;
-  bool *used;
-  uint32_t *type, *field, *val;
-} OptFieldTab;
-
-OptFieldTab opt_field_tab_new(MsArena *arena, uint32_t bound);
-void opt_field_tab_note(OptFieldTab *t, uint32_t type, uint32_t field, uint32_t val, bool overwrite);
-uint32_t opt_field_tab_get(const OptFieldTab *t, uint32_t type, uint32_t field);
-uint32_t opt_field_tab_first(OptFieldTab *t, uint32_t type, uint32_t field, uint32_t val);
-uint32_t opt_fields_bound(const MirModule *m);
-
 /* ---- passes ---- */
 
 bool opt_unwind_sites(MirModule *m);
@@ -190,6 +173,7 @@ bool opt_range_func(MirModule *m, MirFunc *f);
 bool opt_entry_ranges(MirModule *m);
 bool opt_simplify_func(MirModule *m, MirFunc *f);
 bool opt_sortgen(MirModule *m);
+bool opt_sortgen_thunks(MirModule *m);
 bool opt_viewfast(MirModule *m);
 bool opt_strfast(MirModule *m);
 bool opt_pushreserve(MirModule *m);
@@ -199,44 +183,13 @@ bool opt_probe(MirModule *m);
 bool opt_appendfast(MirModule *m);
 bool opt_exit_drops(MirModule *m);
 bool opt_fieldload(MirModule *m);
-bool opt_inline(MirModule *m);
+bool opt_strip_depth(MirModule *m);
+bool opt_remove_dead(MirModule *m);
+void opt_external_roots(const MirModule *m, bool *out);
 
 /* ---- simplify fold sub-pass ---- */
 
 bool opt_simplify_fold(MirModule *m, MirFunc *f);
-
-/* ---- inliner ---- */
-
-#define OPT_INLINE_BASE_THRESHOLD 60u
-#define OPT_INLINE_COMPACT_THRESHOLD 15u
-#define OPT_INLINE_GROWTH_FACTOR 4u
-#define OPT_INLINE_GROWTH_SLACK 200u
-#define OPT_INLINE_SPECIALIZE_MAX_SIZE 400u
-#define OPT_INLINE_SPECIALIZE_BUDGET 16384u
-
-typedef struct OptInlineGraph {
-  uint32_t n;
-  uint32_t *off, *to;
-  const bool *indirect;
-  const uint32_t *itargets;
-  uint32_t nit;
-} OptInlineGraph;
-
-uint32_t opt_inline_degree(const OptInlineGraph *g, uint32_t v);
-uint32_t opt_inline_edge(const OptInlineGraph *g, uint32_t v, uint32_t k);
-OptInlineGraph opt_inline_direct_graph(MsArena *arena, const MirModule *m);
-bool *opt_inline_cyclic(MsArena *arena, const OptInlineGraph *g);
-bool opt_inline_always(MirModule *m);
-uint32_t opt_inline_at(MirModule *m, MirFunc *f, uint32_t bi, uint32_t ii, const MirFunc *callee, bool ret_own);
-void opt_external_roots(const MirModule *m, bool *out);
-bool opt_inline_specialize_sort_thunks(MirModule *m);
-bool opt_inline_specialize_closure_args(MirModule *m);
-bool opt_inline_closures(MirModule *m);
-bool opt_inline_fuse_captured(MirModule *m);
-MirValue *opt_inline_origin(MsArena *arena, const MirModule *m, const MirFunc *f);
-OptFieldTab opt_inline_field_scan(MsArena *arena, const MirModule *m, uint32_t nfuncs, bool closure);
-bool opt_inline_ifaces(MirModule *m);
-bool opt_inline_specialize_iface_args(MirModule *m);
 
 /* ---- fast-path builder helpers ---- */
 

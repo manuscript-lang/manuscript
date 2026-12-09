@@ -53,11 +53,9 @@ fn dockerfile(lang_id String) String {
 
 fn task_toml(name String, ch Challenge, agent_timeout Int) String {
 	return read_text(f"{root()}/harbor/task.toml.tmpl").replace("{name}", name).replace(
-		"{title}",
-		ch.title,
+		"{title}", ch.title
 	).replace("{category}", ch.category).replace("{tier}", f"{ch.tier}").replace(
-		"{agent_timeout}",
-		f"{agent_timeout}.0",
+		"{agent_timeout}", f"{agent_timeout}.0"
 	)
 }
 
@@ -65,8 +63,7 @@ fn quote(text String) String => dumps(JsonValue.StringValue(text.clone()), 0)
 
 fn put(from, to String) Void {
 	create_directory(
-		to.split("/").take(to.split("/").length() - 1).join("/"),
-		recursive: true,
+		to.split("/").take(to.split("/").length() - 1).join("/"), recursive: true
 	).get()
 	copy(from, to, CopyOptions(replace: true)).get()
 }
@@ -117,7 +114,7 @@ fn export_one(ch Challenge, lang Lang, out, ms_binary String, agent_timeout Int)
 		// nothing to apply.
 		write_text(
 			f"{d}/solution/solve.sh",
-			"#!/bin/bash\necho 'no reference solution for this language' >&2\nexit 1\n",
+			"#!/bin/bash\necho 'no reference solution for this language' >&2\nexit 1\n"
 		)
 	}
 
@@ -150,11 +147,9 @@ fn main() Int {
 		name: "export_harbor.ms",
 		about: "Export agent-bench challenges as Harbor tasks (one per challenge x language)",
 		flags: [
-			Flag("out", required: true),
-			Flag("challenges", default: ""),
-			Flag("languages", default: ""),
-			Flag("ms-binary", default: ""),
-			Flag("agent-timeout", FlagKind.Int, default: "900"),
+			Flag("out", required: true), Flag("challenges", default: ""),
+			Flag("languages", default: ""), Flag("ms-binary", default: ""),
+			Flag("agent-timeout", FlagKind.Int, default: "900")
 		],
 		run: o => run_export(o),
 	)

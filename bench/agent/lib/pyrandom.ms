@@ -3,12 +3,12 @@
 // `randrange`, `choice`, `random` and `sample`.
 import panic from "@std/core.ms"
 
-N := 624
+N UInt := 624
 MASK := 0xFFFFFFFF
 
 export type Random {
 	state List[Int]
-	index Int
+	index UInt
 }
 
 fn u32(value Int) Int => (value & MASK)
@@ -19,7 +19,7 @@ fn init_genrand(seed Int) List[Int] {
 
 	for i in 1..N {
 		prev := mt[i - 1]
-		mt.append(u32(1812433253 * (prev ^ (prev >> 30)) + i))
+		mt.append(u32(1812433253 * (prev ^ (prev >> 30)) + (i.to_int() or 0)))
 	}
 
 	return mt
@@ -28,9 +28,9 @@ fn init_genrand(seed Int) List[Int] {
 // Seeds like `random.Random(seed)` for a non-negative `seed` below 2**32.
 export fn seeded(seed Int) Random {
 	var mt = init_genrand(19650218)
-	var i = 1
+	var i UInt = 1
 	var j = 0
-	var k = N
+	var k UInt = N
 
 	while k > 0 {
 		prev := mt[i - 1]
@@ -51,7 +51,7 @@ export fn seeded(seed Int) Random {
 
 	while k > 0 {
 		prev := mt[i - 1]
-		mt[i] = u32((mt[i] ^ ((prev ^ (prev >> 30)) * 1566083941)) - i)
+		mt[i] = u32((mt[i] ^ ((prev ^ (prev >> 30)) * 1566083941)) - (i.to_int() or 0))
 		i += 1
 
 		if i >= N {
@@ -107,6 +107,9 @@ fn var Random.below(n Int) Int {
 	return r
 }
 
+// A uniform index in `0..n`.
+fn var Random.below_index(n UInt) UInt => self.below(n.to_int() or 0).to_uint64() or 0
+
 // A uniform integer in `low..=high`.
 fn var Random.randint(low, high Int) Int => low + self.below(high - low + 1)
 
@@ -124,14 +127,14 @@ fn var Random.random() Float {
 // element is cloned because
 // `items[f()].clone()` evaluates `f()` twice (https://github.com/manuscript-lang/manuscript/issues/2161).
 fn var Random.choice(items List[String]) String {
-	at := self.below(items.length())
+	at := self.below_index(items.length())
 	return items[at].clone()
 }
 
 // `k` distinct items in random order, as `random.sample` picks them from a population of at most 21 items
 // (CPython's pool method; larger populations use a different algorithm that is not
 // implemented here).
-fn var Random.sample(items List[String], k Int) List[String] {
+fn var Random.sample(items List[String], k UInt) List[String] {
 	n := items.length()
 	if n > 21 { panic("sample: only the pool method is implemented") }
 
@@ -139,7 +142,7 @@ fn var Random.sample(items List[String], k Int) List[String] {
 	var out = List[String]()
 
 	for i in 0..k {
-		j := self.below(n - i)
+		j := self.below_index(n - i)
 		out.append(pool[j].clone())
 		pool[j] = pool[n - i - 1].clone()
 	}

@@ -1,6 +1,8 @@
 // Packed 3-level Unicode 17/16 property & width tables (0 mismatches vs PCRE2 +
 // unicode-width).
 
+import Bytes from "@std/bytes.ms"
+
 fn ucd_top() String {
 	return """
         000102030405060708090:0;0<0=0>0?101112131415161718191:1:1:1:1:1:
@@ -401,30 +403,33 @@ fn ucd_palette() String {
         """
 }
 
-fn unicode_props(scalar Int) Int {
+// A table digit: the byte's offset from `0`.
+fn table_digit(table Bytes, at UInt) UInt {
+	return table.get(at).to_uint64() - 48
+}
+
+fn unicode_props(scalar Int) UInt {
 	if scalar < 0 or scalar > 0x10FFFF { return 0 }
 
+	code := scalar.to_uint64() or 0
 	top := ucd_top().view_bytes()
-	t := scalar / 512
+	t := code / 512
 	tp := (t / 32) * 65 + (t % 32) * 2
-	ti := (top.get(tp).to_int() - 48) * 16 + (top.get(tp + 1).to_int() - 48)
+	ti := table_digit(top, tp) * 16 + table_digit(top, tp + 1)
 	mid := ucd_mid().view_bytes()
-	mo := (scalar / 16) % 32
+	mo := (code / 16) % 32
 	mp := ti * 97 + mo * 3
 	mi := (
-		(mid.get(mp).to_int() - 48) * 256
-		+ (mid.get(mp + 1).to_int() - 48) * 16
-		+ (mid.get(mp + 2).to_int() - 48)
+		table_digit(mid, mp) * 256 + table_digit(mid, mp + 1) * 16
+		+ table_digit(mid, mp + 2)
 	)
 	leaf := ucd_leaf().view_bytes()
-	li := leaf.get((mi / 4) * 65 + (mi % 4) * 16 + (scalar % 16)).to_int() - 35
+	li := leaf.get((mi / 4) * 65 + (mi % 4) * 16 + (code % 16)).to_uint64() - 35
 	pal := ucd_palette().view_bytes()
 	pp := (li / 16) * 65 + (li % 16) * 4
 	return (
-		(pal.get(pp).to_int() - 48) * 4096
-		+ (pal.get(pp + 1).to_int() - 48) * 256
-		+ (pal.get(pp + 2).to_int() - 48) * 16
-		+ (pal.get(pp + 3).to_int() - 48)
+		table_digit(pal, pp) * 4096 + table_digit(pal, pp + 1) * 256
+		+ table_digit(pal, pp + 2) * 16 + table_digit(pal, pp + 3)
 	)
 }
 
@@ -438,8 +443,7 @@ export fn unicode_is_alphabetic(scalar Int) Bool {
 export fn unicode_is_alphanumeric(scalar Int) Bool {
 	if scalar >= 0 and scalar < 128 {
 		return (
-			(scalar >= 48 and scalar <= 57)
-			or (scalar >= 65 and scalar <= 90)
+			(scalar >= 48 and scalar <= 57) or (scalar >= 65 and scalar <= 90)
 			or (scalar >= 97 and scalar <= 122)
 		)
 	}
@@ -488,10 +492,10 @@ export fn unicode_in_category(scalar Int, category String) Bool {
 
 // Display width of text (ambiguous characters narrow); controls, U+2028 and U+2029 are
 // EBADMSG.
-export fn unicode_display_width(text String) Int! {
+export fn unicode_display_width(text String) UInt! {
 	bytes := text.view_bytes()
 	n := bytes.length()
-	var at = 0
+	var at UInt = 0
 
 	while at < n {
 		b := bytes.get(at).to_int()
@@ -503,7 +507,7 @@ export fn unicode_display_width(text String) Int! {
 	if at == n { return ok(n) }
 
 	var total = at
-	var head = 0
+	var head UInt = 0
 	var previous = 0
 	var in_emoji = false
 	var joiner = false
@@ -518,7 +522,7 @@ export fn unicode_display_width(text String) Int! {
 	while at < n {
 		b0 := bytes.get(at).to_int()
 		var rune = 0xFFFD
-		var step = 1
+		var step UInt = 1
 
 		if b0 < 0x80 {
 			rune = b0
@@ -554,17 +558,11 @@ export fn unicode_display_width(text String) Int! {
 				b3 := bytes.get(at + 3).to_int()
 
 				if (
-					b1 >= lo
-					and b1 <= hi
-					and b2 >= 0x80
-					and b2 <= 0xBF
-					and b3 >= 0x80
+					b1 >= lo and b1 <= hi and b2 >= 0x80 and b2 <= 0xBF and b3 >= 0x80
 					and b3 <= 0xBF
 				) {
 					rune = (
-						(b0 - 0xF0) * 262144
-						+ (b1 - 0x80) * 4096
-						+ (b2 - 0x80) * 64
+						(b0 - 0xF0) * 262144 + (b1 - 0x80) * 4096 + (b2 - 0x80) * 64
 						+ (b3 - 0x80)
 					)
 					step = 4
@@ -574,9 +572,7 @@ export fn unicode_display_width(text String) Int! {
 
 		at += step
 		if (
-			rune < 0x20
-			or (rune >= 0x7F and rune < 0xA0)
-			or rune == 0x2028
+			rune < 0x20 or (rune >= 0x7F and rune < 0xA0) or rune == 0x2028
 			or rune == 0x2029
 		) {
 			return error(Error("invalid data", kind: "EBADMSG"))

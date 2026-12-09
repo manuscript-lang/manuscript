@@ -50,17 +50,12 @@ fn run(out String, p, f, k Int) Result[Void, Error] {
 	timed("go cold:  ", f"{out}/go", go, ["build", "-o", "../gobin", "."])?
 	timed("ms check: ", f"{out}/ms", ms, ["check", "--only", "types", "ms.toml"])?
 	timed(
-		"ms build --emit mir:  ",
-		f"{out}/ms",
-		ms,
-		["build", "--emit", "mir", "ms.toml"],
+		"ms build --emit mir:  ", f"{out}/ms", ms, ["build", "--emit", "mir", "ms.toml"]
 	)?
 	drop_cache(f"{out}/ms")
 	timed(
-		"ms debug: ",
-		f"{out}/ms",
-		ms,
-		["build", "ms.toml", "-o", "../msbin_d", "--build-type", "Debug"],
+		"ms debug: ", f"{out}/ms", ms,
+		["build", "ms.toml", "-o", "../msbin_d", "--build-type", "Debug"]
 	)?
 	drop_cache(f"{out}/ms")
 	set_environment("MS_BACKEND", "cranelift").get()
@@ -89,11 +84,14 @@ fn rust_timed(label, out, cargo String, args List[String]) Result[Void, Error] {
 fn main() Int {
 	args := arguments()
 	var dims = [40, 25, 10]
+	i_end UInt := 3
 
-	for i in 0..3 {
+	for i in 0..i_end {
 		if args.length() > i {
 			v := args[i].parse_int() or 0
-			if v < 1 { return usage("packages, files and fns must be positive integers") }
+			if v < 1 {
+				return usage("packages, files and fns must be positive integers")
+			}
 
 			dims[i] = v
 		}

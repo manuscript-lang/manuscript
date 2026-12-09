@@ -49,18 +49,15 @@ export fn main() Int {
 	i12 := i5
 	say(f"i12 = {i12}")
 
-	i13 := l2.length()
+	i13 := (l2.length().to_int() or 0)
 	say(f"i13 = {i13}")
 
 	b14 := (false and b11)
 	say(f"b14 = {b14}")
 
-	var l15 = l10.clone()
-	l15.append(99)
+	l15 := l10.concat([99])
 	say(f"l15 = {l15} len {l15.length()}")
-	say(
-		f"{(l15[0] / (-4))} {33} {((l15[0] / (-4)) < 33)} sum {(l15[0] / (-4)) + 33}"
-	)
+	say(f"{(l15[0] / (-4))} {33} {((l15[0] / (-4)) < 33)} sum {(l15[0] / (-4)) + 33}")
 	return 0
 }
 // expect-exit: 0

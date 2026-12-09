@@ -9,7 +9,7 @@ fn say(text String) Void {
 	_written := stdout().write(f"{text}\n")
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -57,11 +57,10 @@ export fn main() Int {
 		say(s5)
 	}
 
-	i6 := ((((-30) + (-33)) * i2) - s5.scalar_length())
+	i6 := ((((-30) + (-33)) * i2) - (s5.scalar_length().to_int() or 0))
 	say(f"i6 = {i6}")
 
-	var l7 = l1.clone()
-	l7.append(23)
+	l7 := l1.concat([23])
 	say(f"l7 = {l7} len {l7.length()}")
 
 	l8 := l7.take(1)
@@ -105,4 +104,4 @@ export fn main() Int {
 // expect-stdout: l11 = [] len 0
 // expect-stdout: i12 = 16
 // expect-stderr: Int overflow; the result does not fit in signed 64 bits, so bound the operands or use BigInt
-// expect-stderr:   at seed-0087.ms:86 in main
+// expect-stderr:   at seed-0087.ms:85 in main

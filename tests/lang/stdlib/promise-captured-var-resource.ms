@@ -13,12 +13,12 @@ fn move Door.close() Void! {
 	print("closed")
 }
 
-fn var Door.swing() Int {
+fn var Door.swing() UInt {
 	self.names.append("swung")
 	return self.names.length()
 }
 
-fn use(var door Door) Int! {
+fn use(var door Door) UInt! {
 	return ok(door.swing())
 }
 

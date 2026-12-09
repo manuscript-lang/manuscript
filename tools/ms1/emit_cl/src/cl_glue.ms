@@ -81,12 +81,7 @@ fn call_slot_copy(b UInt64, dt ClDataTable, var rt ClRt, ty, src, dst UInt32) Vo
 }
 
 fn emit_drop_body(
-	b UInt64,
-	module MirModule,
-	dt ClDataTable,
-	var rt ClRt,
-	ty,
-	slot UInt32,
+	b UInt64, module MirModule, dt ClDataTable, var rt ClRt, ty, slot UInt32
 ) Void {
 	empty List[UInt32] := []
 
@@ -239,13 +234,7 @@ fn emit_drop_body(
 }
 
 fn emit_copy_body(
-	b UInt64,
-	module MirModule,
-	dt ClDataTable,
-	var rt ClRt,
-	ty,
-	src,
-	dst UInt32,
+	b UInt64, module MirModule, dt ClDataTable, var rt ClRt, ty, src, dst UInt32
 ) Void {
 	empty List[UInt32] := []
 	lay := type_layout(module, ty)
@@ -323,10 +312,7 @@ fn emit_copy_body(
 
 			sz := if blay.size > 0 { blay.size } else { 8 }
 			dbase = ms_cl_call(
-				b,
-				rt_malloc(rt),
-				[ms_cl_iconst(b, CL_I64, sz.to_int())],
-				1,
+				b, rt_malloc(rt), [ms_cl_iconst(b, CL_I64, sz.to_int())], 1
 			)[0]
 			ms_cl_copy(b, dbase, sbase, sz)
 			ms_cl_store(b, CL_NOTRAP_ALIGNED, dbase, dst, 0)
@@ -365,12 +351,7 @@ fn emit_copy_body(
 
 				off := blay.offsets[fi + 1]
 				call_slot_copy(
-					b,
-					dt,
-					rt,
-					ft,
-					ptr_at(b, sbase, off),
-					ptr_at(b, dbase, off),
+					b, dt, rt, ft, ptr_at(b, sbase, off), ptr_at(b, dbase, off)
 				)
 			}
 
@@ -403,10 +384,7 @@ fn emit_copy_body(
 			ilay := type_layout(module, inner)
 			isz := if ilay.size > 0 { ilay.size } else { 8 }
 			dblk := ms_cl_call(
-				b,
-				rt_malloc(rt),
-				[ms_cl_iconst(b, CL_I64, isz.to_int())],
-				1,
+				b, rt_malloc(rt), [ms_cl_iconst(b, CL_I64, isz.to_int())], 1
 			)[0]
 
 			if type_needs_drop(module, inner) {
@@ -474,10 +452,8 @@ fn emit_cl_stack_low(b UInt64) UInt32 {
 	sp := ms_cl_sp(b)
 	region := ms_cl_binary(b, CL_BAND, sp, ms_cl_iconst(b, CL_I64, -MS_STACK_REGION))
 	laddr := ms_cl_binary(
-		b,
-		CL_IADD,
-		region,
-		ms_cl_iconst(b, CL_I64, MS_STACK_REGION - MS_STACK_CELL_LIMIT),
+		b, CL_IADD, region,
+		ms_cl_iconst(b, CL_I64, MS_STACK_REGION - MS_STACK_CELL_LIMIT)
 	)
 	limit := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, laddr, 0)
 	near := ms_cl_binary(b, CL_IADD, limit, ms_cl_iconst(b, CL_I64, 4096))
@@ -485,10 +461,7 @@ fn emit_cl_stack_low(b UInt64) UInt32 {
 }
 
 export fn emit_cl_glue_funcs(
-	b UInt64,
-	module MirModule,
-	dt ClDataTable,
-	var rt ClRt,
+	b UInt64, module MirModule, dt ClDataTable, var rt ClRt
 ) String? {
 	empty List[UInt32] := []
 
@@ -532,10 +505,7 @@ export fn emit_cl_glue_funcs(
 				gsig := ms_cl_sig_new(rt.c)
 				ms_cl_sig_param(rt.c, gsig, CL_I64, CL_EXT_NONE)
 				shim_fid = ms_cl_declare_func(
-					rt.c,
-					f".copy_ty_grow.{ty}",
-					gsig,
-					CL_LOCAL,
+					rt.c, f".copy_ty_grow.{ty}", gsig, CL_LOCAL
 				)
 			}
 
@@ -676,10 +646,7 @@ export fn emit_cl_glue_funcs(
 
 				desc := ms_cl_data_addr(b, type_desc_data_id(dt, inner))
 				fn_eq := rt_declare(
-					rt,
-					"ms_slot_equal",
-					[CL_I64, CL_I64, CL_I64],
-					CL_I8,
+					rt, "ms_slot_equal", [CL_I64, CL_I64, CL_I64], CL_I8
 				)
 				eq_res := ms_cl_call(b, fn_eq, [desc, va, vb], 1)
 				ms_cl_ret(b, eq_res)
@@ -706,10 +673,7 @@ export fn emit_cl_glue_funcs(
 					ib := ptr_at(b, pb, off)
 					desc := ms_cl_data_addr(b, type_desc_data_id(dt, inner))
 					fn_eq := rt_declare(
-						rt,
-						"ms_slot_equal",
-						[CL_I64, CL_I64, CL_I64],
-						CL_I8,
+						rt, "ms_slot_equal", [CL_I64, CL_I64, CL_I64], CL_I8
 					)
 					eq_res := ms_cl_call(b, fn_eq, [desc, ia, ib], 1)
 					ms_cl_ret(b, eq_res)
@@ -746,10 +710,7 @@ export fn emit_cl_glue_funcs(
 				fn_hash := rt_declare(rt, "ms_slot_hash", [CL_I64, CL_I64], CL_I64)
 				hv := ms_cl_call(b, fn_hash, [desc, va], 1)
 				mix := ms_cl_binary(
-					b,
-					CL_BXOR,
-					hv[0],
-					ms_cl_iconst(b, CL_I64, -7046029254386353131),
+					b, CL_BXOR, hv[0], ms_cl_iconst(b, CL_I64, -7046029254386353131)
 				)
 				ms_cl_ret(b, [mix])
 			} else {
@@ -767,14 +728,7 @@ export fn emit_cl_glue_funcs(
 					fn_hash := rt_declare(rt, "ms_slot_hash", [CL_I64, CL_I64], CL_I64)
 					hv := ms_cl_call(b, fn_hash, [desc, ia], 1)
 					mix := ms_cl_binary(
-						b,
-						CL_BXOR,
-						hv[0],
-						ms_cl_iconst(
-							b,
-							CL_I64,
-							-7046029254386353131,
-						),
+						b, CL_BXOR, hv[0], ms_cl_iconst(b, CL_I64, -7046029254386353131)
 					)
 					ms_cl_ret(b, [mix])
 				}
@@ -801,10 +755,7 @@ export fn emit_cl_glue_funcs(
 			pb := ms_cl_block_param(b, ent, 1)
 			tbl := ms_cl_data_addr(b, tbl_id)
 			fn_eq := rt_declare(
-				rt,
-				"msstd_value_equals",
-				[CL_I64, CL_I64, CL_I64],
-				CL_I8,
+				rt, "msstd_value_equals", [CL_I64, CL_I64, CL_I64], CL_I8
 			)
 			res := ms_cl_call(b, fn_eq, [tbl, pa, pb], 1)
 			ms_cl_ret(b, res)

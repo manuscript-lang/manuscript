@@ -47,7 +47,7 @@ fn sha1_bytes(msg Bytes) Bytes {
 		padded.append(0)
 	}
 
-	bit_len := msg.length() * 8
+	bit_len := (msg.length() * 8).to_int() or 0
 	append_u32_be(padded, bit_len >>> 32)
 	append_u32_be(padded, u32(bit_len))
 
@@ -57,22 +57,22 @@ fn sha1_bytes(msg Bytes) Bytes {
 	var h2 = 2562383102
 	var h3 = 271733878
 	var h4 = 3285377520
-	var off = 0
+	var off UInt = 0
 
 	while off < data.length() {
 		var w = [0].repeated(80)
+		i_end UInt := 16
 
-		for i in 0..16 {
+		for i in 0..i_end {
 			b := off + i * 4
 			w[i] = (
-				data.get(b).to_int() * 16777216
-				+ data.get(b + 1).to_int() * 65536
-				+ data.get(b + 2).to_int() * 256
-				+ data.get(b + 3).to_int()
+				data.get(b).to_int() * 16777216 + data.get(b + 1).to_int() * 65536
+				+ data.get(b + 2).to_int() * 256 + data.get(b + 3).to_int()
 			)
 		}
 
-		for i in 16..80 {
+		i_end UInt := 80
+		for i in 16..i_end {
 			w[i] = rol32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1)
 		}
 
@@ -81,8 +81,9 @@ fn sha1_bytes(msg Bytes) Bytes {
 		var c = h2
 		var d = h3
 		var e = h4
+		i_end UInt := 80
 
-		for i in 0..80 {
+		for i in 0..i_end {
 			var f = 0
 			var k = 0
 
@@ -143,11 +144,7 @@ type AcceptedRaw {
 }
 
 fn append_server_frame(
-	var out BytesBuilder,
-	opcode Int,
-	fin,
-	rsv1 Bool,
-	payload Bytes,
+	var out BytesBuilder, opcode Int, fin, rsv1 Bool, payload Bytes
 ) Void {
 	b0 := opcode % 16 + (if fin { 128 } else { 0 }) + (if rsv1 { 64 } else { 0 })
 	out.append(b0.to_uint8() or 0)
@@ -176,7 +173,7 @@ fn read_until_head(var conn Connection, var buf BytesBuilder) String! {
 		s := buf.view(0, buf.length()).clone()
 		idx := find_head_end(s)
 
-		if idx >= 0 {
+		if idx != null {
 			head := s.view(0, idx).clone().decode_utf8() or ""
 			void buf.drain()
 			if s.length() > idx {
@@ -192,15 +189,13 @@ fn read_until_head(var conn Connection, var buf BytesBuilder) String! {
 	}
 }
 
-fn find_head_end(b Bytes) Int {
-	var i = 0
+fn find_head_end(b Bytes) UInt? {
+	var i UInt = 0
 
 	while i + 3 < b.length() {
 		if (
-			b.get(i).to_int() == 13
-			and b.get(i + 1).to_int() == 10
-			and b.get(i + 2).to_int() == 13
-			and b.get(i + 3).to_int() == 10
+			b.get(i).to_int() == 13 and b.get(i + 1).to_int() == 10
+			and b.get(i + 2).to_int() == 13 and b.get(i + 3).to_int() == 10
 		) {
 			return i + 4
 		}
@@ -208,10 +203,10 @@ fn find_head_end(b Bytes) Int {
 		i += 1
 	}
 
-	return -1
+	return null
 }
 
-fn read_at_least(var conn Connection, var buf BytesBuilder, need Int) Bytes! {
+fn read_at_least(var conn Connection, var buf BytesBuilder, need UInt) Bytes! {
 	while buf.length() < need {
 		chunk := recv(conn, 2.seconds())?
 		if chunk == null { return error(Error("eof", kind: "EIO")) }
@@ -245,32 +240,23 @@ fn read_client_frame(var conn Connection, var buf BytesBuilder) RawFrame! {
 	var key = Bytes([])
 	if masked { key = read_at_least(conn, buf, 4)? }
 
-	raw := read_at_least(conn, buf, plen)?
+	size := plen.to_uint64() or 0
+	raw := read_at_least(conn, buf, size)?
 	if not masked {
 		return ok(
 			RawFrame(
-				fin: fin,
-				rsv1: rsv1,
-				masked: false,
-				opcode: opcode,
-				payload: raw,
+				fin: fin, rsv1: rsv1, masked: false, opcode: opcode, payload: raw
 			)
 		)
 	}
 
 	var dec = BytesBuilder()
-	for i in 0..plen {
+	for i in 0..size {
 		dec.append((raw.get(i).to_int() ^ key.get(i % 4).to_int()).to_uint8() or 0)
 	}
-	return ok(
-		RawFrame(
-			fin: fin,
-			rsv1: rsv1,
-			masked: true,
-			opcode: opcode,
-			payload: dec.build(),
-		)
-	)
+	return ok(RawFrame(
+		fin: fin, rsv1: rsv1, masked: true, opcode: opcode, payload: dec.build()
+	))
 }
 
 fn header_value(head, target String) String {
@@ -332,13 +318,8 @@ fn send_raw_upgrade(address, method, extra String) String! {
 
 test "rejected upgrades return RFC 6455 HTTP statuses, version 13, and Date header" {
 	server := serve(
-		address: "127.0.0.1:0",
-		handler: reject_exchange_handler,
-		options: HttpServerOptions(
-			timeout: 3.seconds(),
-			grace: 0.seconds(),
-			tls: null,
-		),
+		address: "127.0.0.1:0", handler: reject_exchange_handler,
+		options: HttpServerOptions(timeout: 3.seconds(), grace: 0.seconds(), tls: null)
 	)?
 	addr := server.address()
 	r405 := send_raw_upgrade(addr, "POST", "Sec-WebSocket-Version: 13\r\n")?
@@ -404,13 +385,8 @@ test "rejected upgrades return RFC 6455 HTTP statuses, version 13, and Date head
 
 test "client rejects forbidden handshake headers and unoffered subprotocols" {
 	server := serve(
-		address: "127.0.0.1:0",
-		handler: reject_exchange_handler,
-		options: HttpServerOptions(
-			timeout: 3.seconds(),
-			grace: 0.seconds(),
-			tls: null,
-		),
+		address: "127.0.0.1:0", handler: reject_exchange_handler,
+		options: HttpServerOptions(timeout: 3.seconds(), grace: 0.seconds(), tls: null)
 	)?
 	url := f"ws://{server.address()}/sub"
 
@@ -436,7 +412,7 @@ test "client rejects forbidden handshake headers and unoffered subprotocols" {
 
 	bad_proto := web_socket(
 		f"ws://{listener.address()}/",
-		WebSocketOptions(subprotocols: ["echo"], timeout: 2.seconds()),
+		WebSocketOptions(subprotocols: ["echo"], timeout: 2.seconds())
 	)
 	eb := expect_error(bad_proto)?
 	expect_equal(eb.kind, "EIO")?
@@ -466,20 +442,17 @@ test "fragmented text/binary frames and ping/auto-pong roundtrip" {
 			expect_equal(ping.opcode, 9)?
 			expect_equal(ping.payload, "cli-ping".to_bytes())?
 			write_bytes_flush(
-				acc.conn,
-				server_frame_bytes(10, true, false, ping.payload),
+				acc.conn, server_frame_bytes(10, true, false, ping.payload)
 			)?
 			write_bytes_flush(
-				acc.conn,
-				server_frame_bytes(8, true, false, Bytes([3, 232])),
+				acc.conn, server_frame_bytes(8, true, false, Bytes([3, 232]))
 			)?
 			return ok(0)
 		}
 	)
 
 	var ws = web_socket(
-		f"ws://{listener.address()}/",
-		WebSocketOptions(timeout: 2.seconds()),
+		f"ws://{listener.address()}/", WebSocketOptions(timeout: 2.seconds())
 	)?
 	m1 := (within(ws.input, 2.seconds())?) or panic("expected text")
 	expect_equal(m1.kind, WebSocketKind.Text)?
@@ -503,8 +476,7 @@ test "invalid UTF-8 returns EBADMSG, oversize returns EOVERFLOW, and close codes
 		() => {
 			var acc = raw_ws_accept(l1, "")?
 			write_bytes_flush(
-				acc.conn,
-				server_frame_bytes(1, true, false, Bytes([255, 254])),
+				acc.conn, server_frame_bytes(1, true, false, Bytes([255, 254]))
 			)?
 
 			close_reply := read_client_frame(acc.conn, acc.buf)?
@@ -520,8 +492,7 @@ test "invalid UTF-8 returns EBADMSG, oversize returns EOVERFLOW, and close codes
 	)
 
 	var ws1 = web_socket(
-		f"ws://{l1.address()}/",
-		WebSocketOptions(timeout: 2.seconds()),
+		f"ws://{l1.address()}/", WebSocketOptions(timeout: 2.seconds())
 	)?
 	r1 := within(ws1.input, 2.seconds())
 	e1 := expect_error(r1)?
@@ -535,8 +506,7 @@ test "invalid UTF-8 returns EBADMSG, oversize returns EOVERFLOW, and close codes
 		() => {
 			var acc = raw_ws_accept(l2, "")?
 			write_bytes_flush(
-				acc.conn,
-				server_frame_bytes(2, true, false, "123456".to_bytes()),
+				acc.conn, server_frame_bytes(2, true, false, "123456".to_bytes())
 			)?
 			return ok(0)
 		}
@@ -544,7 +514,7 @@ test "invalid UTF-8 returns EBADMSG, oversize returns EOVERFLOW, and close codes
 
 	var ws2 = web_socket(
 		f"ws://{l2.address()}/",
-		WebSocketOptions(max_message_bytes: 5, timeout: 2.seconds()),
+		WebSocketOptions(max_message_bytes: 5, timeout: 2.seconds())
 	)?
 	r2 := within(ws2.input, 2.seconds())
 	e2 := expect_error(r2)?
@@ -558,21 +528,14 @@ test "invalid UTF-8 returns EBADMSG, oversize returns EOVERFLOW, and close codes
 		() => {
 			var acc = raw_ws_accept(l3, "")?
 			write_bytes_flush(
-				acc.conn,
-				server_frame_bytes(
-					8,
-					true,
-					false,
-					Bytes([3, 240, 110, 111]),
-				),
+				acc.conn, server_frame_bytes(8, true, false, Bytes([3, 240, 110, 111]))
 			)?
 			return ok(0)
 		}
 	)
 
 	var ws3 = web_socket(
-		f"ws://{l3.address()}/",
-		WebSocketOptions(timeout: 2.seconds()),
+		f"ws://{l3.address()}/", WebSocketOptions(timeout: 2.seconds())
 	)?
 	r3 := within(ws3.input, 2.seconds())
 	e3 := expect_error(r3)?
@@ -592,8 +555,7 @@ test "invalid UTF-8 returns EBADMSG, oversize returns EOVERFLOW, and close codes
 	)
 
 	var ws4 = web_socket(
-		f"ws://{l4.address()}/",
-		WebSocketOptions(timeout: 2.seconds()),
+		f"ws://{l4.address()}/", WebSocketOptions(timeout: 2.seconds())
 	)?
 	r4 := within(ws4.input, 2.seconds())
 	e4 := expect_error(r4)?
@@ -612,8 +574,7 @@ test "permessage-deflate roundtrips compressed messages with RSV1 over TCP" {
 			)?
 			expect_true(
 				header_value(
-					acc.head,
-					"Sec-WebSocket-Extensions",
+					acc.head, "Sec-WebSocket-Extensions"
 				).contains("permessage-deflate")
 			)?
 
@@ -642,8 +603,7 @@ test "permessage-deflate roundtrips compressed messages with RSV1 over TCP" {
 			blk.append(0)
 			write_bytes_flush(acc.conn, server_frame_bytes(1, true, true, blk.build()))?
 			write_bytes_flush(
-				acc.conn,
-				server_frame_bytes(8, true, false, Bytes([3, 232])),
+				acc.conn, server_frame_bytes(8, true, false, Bytes([3, 232]))
 			)?
 			return ok(0)
 		}
@@ -651,14 +611,11 @@ test "permessage-deflate roundtrips compressed messages with RSV1 over TCP" {
 
 	var ws = web_socket(
 		f"ws://{listener.address()}/",
-		WebSocketOptions(compression: true, timeout: 2.seconds()),
+		WebSocketOptions(compression: true, timeout: 2.seconds())
 	)?
-	ws.output.write(
-		WebSocketMessage(
-			"hello permessage-deflate".repeat(8).to_bytes(),
-			WebSocketKind.Text,
-		)
-	)?
+	ws.output.write(WebSocketMessage(
+		"hello permessage-deflate".repeat(8).to_bytes(), WebSocketKind.Text
+	))?
 
 	got := (within(ws.input, 2.seconds())?) or panic("expected compressed reply")
 	expect_equal(got.kind, WebSocketKind.Text)?

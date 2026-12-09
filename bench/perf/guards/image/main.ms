@@ -2,8 +2,8 @@
 import ColorMode, ImageFormat, decode_image, new_image from "@std/image/image.ms"
 
 fn main() Void! {
-	w := 128
-	h := 128
+	w UInt := 128
+	h UInt := 128
 	var img = new_image(w, h, ColorMode.Rgb)?
 
 	for y in 0..h {

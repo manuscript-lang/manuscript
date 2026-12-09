@@ -23,7 +23,9 @@ export type Measured {
 fn best(samples List[Sample], version String) Float {
 	var low = 0
 	for s in samples {
-		if s.version == version and (low == 0 or s.elapsed_ns < low) { low = s.elapsed_ns }
+		if s.version == version and (low == 0 or s.elapsed_ns < low) {
+			low = s.elapsed_ns
+		}
 	}
 	return low.to_float() / 1000000.0
 }
@@ -46,7 +48,7 @@ export fn measure(repeats Int, name String, run fn(String) String!) Measured! {
 	var samples = List[Sample]()
 
 	for trial in 0..repeats {
-		for v in rotate(versions(), trial % versions().length()) {
+		for v in rotate(versions(), (trial.to_uint64() or 0) % versions().length()) {
 			start := now_ns()
 			got := run(v)?
 			elapsed := now_ns() - start
@@ -67,33 +69,15 @@ export fn row(name String, samples List[Sample]) String {
 	g := best(samples, "go")
 	r := best(samples, "rs")
 	return (
-		left(name, 24)
-		+ " "
-		+ right(m.to_fixed(3), 8)
-		+ " "
-		+ right(g.to_fixed(3), 8)
-		+ " "
-		+ right(r.to_fixed(3), 8)
-		+ " "
-		+ right((m / g).to_fixed(2), 7)
-		+ "x "
-		+ right((m / r).to_fixed(2), 7)
-		+ "x"
+		left(name, 24) + " " + right(m.to_fixed(3), 8) + " " + right(g.to_fixed(3), 8)
+		+ " " + right(r.to_fixed(3), 8) + " " + right((m / g).to_fixed(2), 7) + "x "
+		+ right((m / r).to_fixed(2), 7) + "x"
 	)
 }
 
 export fn header() String {
 	return (
-		left("program", 24)
-		+ " "
-		+ right("ms ms", 8)
-		+ " "
-		+ right("go ms", 8)
-		+ " "
-		+ right("rust ms", 8)
-		+ " "
-		+ right("ms/go", 8)
-		+ " "
-		+ right("ms/rust", 8)
+		left("program", 24) + " " + right("ms ms", 8) + " " + right("go ms", 8) + " "
+		+ right("rust ms", 8) + " " + right("ms/go", 8) + " " + right("ms/rust", 8)
 	)
 }

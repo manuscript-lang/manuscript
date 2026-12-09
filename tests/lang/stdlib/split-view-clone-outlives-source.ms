@@ -19,8 +19,8 @@ fn identifiers(version String) List[String] {
 	return found
 }
 
-fn churn() Int {
-	var total = 0
+fn churn() UInt {
+	var total UInt = 0
 	for i in 0..20 {
 		total += f"scratch-{i}-allocation-that-reuses-freed-blocks".length()
 	}
@@ -34,8 +34,7 @@ fn check(rounds Int) Int! {
 		found := identifiers("1.0.0-99999999999999999999.100000000000000000000")
 		void churn()
 		if (
-			found.length() != 2
-			or found[0] != "99999999999999999999"
+			found.length() != 2 or found[0] != "99999999999999999999"
 			or found[1] != "100000000000000000000"
 		) {
 			bad += 1
@@ -43,21 +42,20 @@ fn check(rounds Int) Int! {
 
 		small := parse(text: "1.0.0-99999999999999999999")?
 		large := parse(text: "1.0.0-100000000000000000000")?
-		if small.prerelease != ["99999999999999999999"] or small.compare(
-			large
-		) != -1 { bad += 1 }
+		if small.prerelease != ["99999999999999999999"] or small.compare(large) != -1 {
+			bad += 1
+		}
 	}
 
 	return ok(bad)
 }
 
-fn spread(lo Int, hi Int) Int! {
+fn spread(lo, hi Int) Int! {
 	if hi - lo == 1 { return check(50) }
 
 	mid := (lo + hi) / 2
 	upper := promise(
-		() => spread(mid, hi),
-		options: PromiseOptions(placement: Placement.Spread),
+		() => spread(mid, hi), options: PromiseOptions(placement: Placement.Spread)
 	)
 	low := spread(lo, mid)?
 	return ok(low + upper.wait()?)

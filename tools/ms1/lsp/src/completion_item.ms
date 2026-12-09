@@ -15,11 +15,8 @@ export type Item {
 
 export fn is_word(b UInt8) Bool {
 	return (
-		b == 95
-		or (b >= 48 and b <= 57)
-		or (b >= 97 and b <= 122)
-		or (b >= 65 and b <= 90)
-		or b >= 128
+		b == 95 or (b >= 48 and b <= 57) or (b >= 97 and b <= 122)
+		or (b >= 65 and b <= 90) or b >= 128
 	)
 }
 
@@ -36,10 +33,7 @@ export fn name_matches(name, query String) Bool {
 }
 
 export fn call_text(
-	name String,
-	variables,
-	labels List[String],
-	skip List[Bool],
+	name String, variables, labels List[String], skip List[Bool]
 ) String {
 	var out = name.clone()
 

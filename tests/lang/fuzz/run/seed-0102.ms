@@ -1,4 +1,4 @@
-// conform: tags=closures,control-flow,fuzz,interpolation,lists,numbers,stdlib-io,tier-stdlib
+// conform: tags=closures,control-flow,fuzz,interpolation,lists,numbers,stdlib-io,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 102
 // conform: deterministic=true
@@ -29,12 +29,14 @@ export fn main() Int {
 	l6 := [(-29), 5, 22, (-28), (-21)]
 	say(f"l6 = {l6} len {l6.length()}")
 
-	i7 := l6.length()
+	i7 := (l6.length().to_int() or 0)
 	say(f"i7 = {i7}")
 
 	i8 := (((i4 - i4) - i7) / (-(-i4)))
 	say(f"i8 = {i8}")
-	say(f"{l6.length()} {i8} {(l6.length() < i8)} sum {l6.length() + i8}")
+	say(
+		f"{(l6.length().to_int() or 0)} {i8} {((l6.length().to_int() or 0) < i8)} sum {(l6.length().to_int() or 0) + i8}"
+	)
 
 	i9 := ((i4 * (-i1)) * ((i4 - i8) + i7))
 	say(f"i9 = {i9}")
@@ -72,7 +74,7 @@ export fn main() Int {
 		f"{((-i10) * i8)} {355222} {(((-i10) * i8) < 355222)} sum {((-i10) * i8) + 355222}"
 	)
 
-	i14 := (((i7 * i7) * 28) % (l6.length() + 29))
+	i14 := (((i7 * i7) * 28) % ((l6.length().to_int() or 0) + 29))
 	say(f"i14 = {i14}")
 	return 0
 }

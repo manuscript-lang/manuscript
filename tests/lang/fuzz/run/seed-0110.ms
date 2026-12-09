@@ -9,7 +9,7 @@ fn say(text String) Void {
 	_written := stdout().write(f"{text}\n")
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -43,8 +43,7 @@ export fn main() Int {
 	say(f"b2 = {b2}")
 
 	f3 := (
-		((634.122 - 18.199) + (989.817 - 0.0))
-		/ ((854.935 + 736.807) + (258.460 * 0.0))
+		((634.122 - 18.199) + (989.817 - 0.0)) / ((854.935 + 736.807) + (258.460 * 0.0))
 	)
 	say(f"f3 = {f3}")
 
@@ -55,7 +54,7 @@ export fn main() Int {
 	s5 := "quote\"d"
 	say(f"s5 = [{s5}]")
 	say(
-		f"{((11 - i4) - (i4 % i4))} {(s5.scalar_length() * (i4 - i4))} {(((11 - i4) - (i4 % i4)) < (s5.scalar_length() * (i4 - i4)))} sum {((11 - i4) - (i4 % i4)) + (s5.scalar_length() * (i4 - i4))}"
+		f"{((11 - i4) - (i4 % i4))} {((s5.scalar_length().to_int() or 0) * (i4 - i4))} {(((11 - i4) - (i4 % i4)) < ((s5.scalar_length().to_int() or 0) * (i4 - i4)))} sum {((11 - i4) - (i4 % i4)) + ((s5.scalar_length().to_int() or 0) * (i4 - i4))}"
 	)
 	say(
 		f"{(((-20) + i4) * (21 * i4))} {(-757397)} {((((-20) + i4) * (21 * i4)) < (-757397))} sum {(((-20) + i4) * (21 * i4)) + (-757397)}"

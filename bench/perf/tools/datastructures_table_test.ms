@@ -45,8 +45,7 @@ test "minimum and legitimately missing go operation" {
 	expect_contains(report, "Minimum of 2 rotating trials")?
 	expect_equal(row(report, "list_append"), ["50.0", "50.0", "50.0", "1.00", "1.00"])?
 	expect_equal(
-		row(report, "sorted_map_add_contains"),
-		["50.0", "-", "50.0", "-", "1.00"],
+		row(report, "sorted_map_add_contains"), ["50.0", "-", "50.0", "-", "1.00"]
 	)?
 }
 
@@ -78,8 +77,7 @@ test "rejects invalid evidence" {
 	cases.add("missing version", good.filter(l => not l.starts_with("go ")))
 	cases.add("missing boundary", good.filter(l => l != "ms # end"))
 	cases.add(
-		"unknown operation",
-		[good[0].replace("list_append", "unknown")].concat(rest),
+		"unknown operation", [good[0].replace("list_append", "unknown")].concat(rest)
 	)
 	cases.add("unknown version", [good[0].replace("ms ", "unknown ")].concat(rest))
 	cases.add(

@@ -9,7 +9,7 @@ fn say(text String) Void {
 	_written := stdout().write(f"{text}\n")
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -73,7 +73,7 @@ export fn main() Int {
 	say(f"l13 = {l13} len {l13.length()}")
 	say(f"gcd(2793, 2645) = {gcd(2793, 2645)}")
 	say(
-		f"{(170920605811 + (19 + (-13)))} {l13.length()} {((170920605811 + (19 + (-13))) < l13.length())} sum {(170920605811 + (19 + (-13))) + l13.length()}"
+		f"{(170920605811 + (19 + (-13)))} {(l13.length().to_int() or 0)} {((170920605811 + (19 + (-13))) < (l13.length().to_int() or 0))} sum {(170920605811 + (19 + (-13))) + (l13.length().to_int() or 0)}"
 	)
 	say(f"fib(23) = {fib(23)}")
 

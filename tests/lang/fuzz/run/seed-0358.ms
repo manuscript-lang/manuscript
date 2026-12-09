@@ -9,7 +9,7 @@ fn say(text String) Void {
 	_written := stdout().write(f"{text}\n")
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -41,7 +41,7 @@ fn fib(n Int) Int {
 	return a
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -87,7 +87,7 @@ export fn main() Int {
 	b7 := ("naïve" == "naïve")
 	say(f"b7 = {b7}")
 
-	i8 := l1.length()
+	i8 := (l1.length().to_int() or 0)
 	say(f"i8 = {i8}")
 
 	f9 := (((2.5 + 180.25) * 674.25) - ((800.996 + 861.569) + (152.957 - 882.665)))

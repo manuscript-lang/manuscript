@@ -53,7 +53,7 @@ test "contextual callbacks and inline returns" {
 	functions List[fn(Int) Int] := [item => item + 4]
 	expect_equal(functions[0](2), 6)?
 
-	nested := fn(value Int) {
+	nested := fn(value UInt) {
 		inner := () => "text"
 		return value + inner().scalar_length()
 	}
@@ -125,9 +125,9 @@ test "contextual callbacks and inline returns" {
 // expect-formatted:
 // expect-formatted: test "contextual callbacks and inline returns" {
 // expect-formatted: \toffset := 3
-// expect-formatted: \tstrings := [1, 2, 3].filter(
-// expect-formatted: \t\titem => item > 1
-// expect-formatted: \t).map(number => (number + offset).to_string())
+// expect-formatted: \tstrings := [1, 2, 3].filter(item => item > 1).map(
+// expect-formatted: \t\tnumber => (number + offset).to_string()
+// expect-formatted: \t)
 // expect-formatted: \texpect_equal(strings.join(","), "5,6")?
 // expect-formatted:
 // expect-formatted: \tresult := apply(transform: item => item + offset, value: 2)
@@ -144,7 +144,7 @@ test "contextual callbacks and inline returns" {
 // expect-formatted: \tfunctions List[fn(Int) Int] := [item => item + 4]
 // expect-formatted: \texpect_equal(functions[0](2), 6)?
 // expect-formatted:
-// expect-formatted: \tnested := fn(value Int) {
+// expect-formatted: \tnested := fn(value UInt) {
 // expect-formatted: \t\tinner := () => "text"
 // expect-formatted: \t\treturn value + inner().scalar_length()
 // expect-formatted: \t}

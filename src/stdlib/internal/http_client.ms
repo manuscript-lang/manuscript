@@ -13,6 +13,11 @@ import (
 	ZlibDecoder,
 	zlib_decoder_inactive,
 	zlib_decoder_new from "@std/internal/compress.ms",
+	invalid_data,
+	invalid_input,
+	limit_exceeded,
+	permission_denied,
+	timed_out from "@std/internal/errors.ms",
 	NativeCurlTransfer,
 	NativeHttpClient,
 	msstd_curl_client_decompress,
@@ -27,6 +32,10 @@ import (
 	msstd_curl_transfer_read,
 	msstd_curl_transfer_start,
 	msstd_http_client_close from "@std/internal/http.ms",
+	header_canonical_name,
+	header_eq_ci,
+	header_valid_name,
+	header_valid_text from "@std/internal/http_headers.ms",
 	HttpUrl,
 	http_url_clone,
 	http_url_host,
@@ -40,141 +49,22 @@ import (
 )
 
 I64_MAX := 9223372036854775807
-BODY_CHUNK := 65536
+BODY_CHUNK UInt := 65536
 
 extern fn ms_sys_monotonic_ns() Int
-
-fn invalid_input() Error {
-	return Error("invalid input", kind: "EINVAL")
-}
 
 fn closed_error() Error {
 	return Error("closed", kind: "EBADF")
 }
 
-fn denied_error() Error {
-	return Error("permission denied", kind: "EACCES")
-}
-
-fn timed_out_error() Error {
-	return Error("operation timed out", kind: "ETIMEDOUT")
-}
-
-fn overflow_error() Error {
-	return Error("limit exceeded", kind: "EOVERFLOW")
-}
-
-fn bad_data_error() Error {
-	return Error("invalid data", kind: "EBADMSG")
-}
-
-fn is_token_byte(b Int) Bool {
-	if b >= 48 and b <= 57 { return true }
-	if b >= 65 and b <= 90 { return true }
-	if b >= 97 and b <= 122 { return true }
-
-	return (
-		b == 33
-		or b == 35
-		or b == 36
-		or b == 37
-		or b == 38
-		or b == 39
-		or b == 42
-		or b == 43
-		or b == 45
-		or b == 46
-		or b == 94
-		or b == 95
-		or b == 96
-		or b == 124
-		or b == 126
-	)
-}
-
-fn valid_header_name(name String) Bool {
-	b := name.view_bytes()
-	if b.is_empty() { return false }
-
-	for i in 0..b.length() {
-		if not is_token_byte(b.get(i).to_int()) { return false }
-	}
-	return true
-}
-
-fn valid_header_value(value Bytes) Bool {
-	for i in 0..value.length() {
-		b := value.get(i).to_int()
-		if (b < 32 and b != 9) or b == 127 { return false }
-	}
-
-	return is_valid(value)
-}
-
-fn lower_byte(b Int) Int {
-	if b >= 65 and b <= 90 { return b + 32 }
-	return b
-}
-
-fn ascii_eq_fold(a, b Bytes) Bool {
-	n := a.length()
-	if n != b.length() { return false }
-
-	for i in 0..n {
-		if lower_byte(a.get(i).to_int()) != lower_byte(b.get(i).to_int()) {
-			return false
-		}
-	}
-	return true
-}
-
-fn ascii_eq_fold_str(a Bytes, b String) Bool {
-	return ascii_eq_fold(a, b.view_bytes())
-}
-
-fn ascii_str_eq_fold(a, b String) Bool {
-	return ascii_eq_fold(a.view_bytes(), b.view_bytes())
-}
-
-fn canonical_header_name(raw Bytes) String {
-	n := raw.length()
-	if n == 0 { return "" }
-
-	for i in 0..n {
-		if not is_token_byte(raw.get(i).to_int()) {
-			return raw.decode_utf8() or ""
-		}
-	}
-
-	var out = BytesBuilder()
-	out.reserve(n)
-
-	var upper = true
-
-	for i in 0..n {
-		b := raw.get(i).to_int()
-		out_b := if upper and b >= 97 and b <= 122 {
-			b - 32
-		} else if not upper and b >= 65 and b <= 90 {
-			b + 32
-		} else {
-			b
-		}
-		out.append(out_b.to_uint8() or 0)
-		upper = b == 45
-	}
-
-	return out.build().decode_utf8() or ""
-}
-
-fn slice_bytes(data Bytes, start, end Int) Bytes {
+fn slice_bytes(data Bytes, start, end UInt) Bytes {
 	if sliced := data.slice(start, end) { return sliced }
 	return Bytes([])
 }
 
 fn trim_ows(data Bytes) Bytes {
-	n := data.length()
-	var start = 0
+	n UInt := data.length()
+	var start UInt = 0
 
 	while start < n {
 		b := data.get(start).to_int()
@@ -183,7 +73,7 @@ fn trim_ows(data Bytes) Bytes {
 		start += 1
 	}
 
-	var end = n
+	var end UInt = n
 
 	while end > start {
 		b := data.get(end - 1).to_int()
@@ -199,13 +89,12 @@ fn trim_ows(data Bytes) Bytes {
 
 fn outgoing_headers_valid(fields HttpHeaders) Bool {
 	for name in fields.names() {
-		if not valid_header_name(name) { return false }
+		if not header_valid_name(name.view_bytes()) { return false }
 
 		nb := name.view_bytes()
 		if (
-			ascii_eq_fold_str(nb, "Host")
-			or ascii_eq_fold_str(nb, "Content-Length")
-			or ascii_eq_fold_str(nb, "Transfer-Encoding")
+			header_eq_ci(nb, "Host") or header_eq_ci(nb, "Content-Length")
+			or header_eq_ci(nb, "Transfer-Encoding")
 		) {
 			return false
 		}
@@ -213,7 +102,7 @@ fn outgoing_headers_valid(fields HttpHeaders) Bool {
 		vals := fields.get_all_bytes(name)
 		if vals != null {
 			for v in vals {
-				if not valid_header_value(v) { return false }
+				if not header_valid_text(v) { return false }
 			}
 		}
 	}
@@ -227,9 +116,7 @@ type CurlHeaderPlan {
 }
 
 fn build_curl_header_lines(
-	fields HttpHeaders,
-	decompress,
-	wants_body Bool,
+	fields HttpHeaders, decompress, wants_body Bool
 ) CurlHeaderPlan {
 	var lines List[String] = []
 	var seen_agent = false
@@ -238,9 +125,9 @@ fn build_curl_header_lines(
 
 	for name in fields.names() {
 		nb := name.view_bytes()
-		if ascii_eq_fold_str(nb, "User-Agent") { seen_agent = true }
-		if ascii_eq_fold_str(nb, "Content-Type") { seen_type = true }
-		if ascii_eq_fold_str(nb, "Accept-Encoding") { seen_encoding = true }
+		if header_eq_ci(nb, "User-Agent") { seen_agent = true }
+		if header_eq_ci(nb, "Content-Type") { seen_type = true }
+		if header_eq_ci(nb, "Accept-Encoding") { seen_encoding = true }
 
 		vals := fields.get_all_bytes(name)
 
@@ -281,22 +168,13 @@ type ParsedHead {
 	fields List[RawField]
 }
 
-fn decode_u32_be(b Bytes, at Int) Int {
-	return (
-		(b.get(at).to_int() * 16777216)
-		+ (b.get(at + 1).to_int() * 65536)
-		+ (b.get(at + 2).to_int() * 256)
-		+ b.get(at + 3).to_int()
-	)
-}
-
 fn decode_head(raw Bytes) ParsedHead! {
 	var records List[Bytes] = []
-	n := raw.length()
-	var at = 0
+	n UInt := raw.length()
+	var at UInt = 0
 
 	while at + 4 <= n {
-		rlen := decode_u32_be(raw, at)
+		rlen := raw.uint32_be(at).get_or(0).to_uint64()
 		at += 4
 		if at + rlen > n { return error(Error("malformed response head", kind: "EIO")) }
 
@@ -307,15 +185,14 @@ fn decode_head(raw Bytes) ParsedHead! {
 	if records.is_empty() {
 		return error(
 			Error(
-				"http: server sent an invalid status line; aborted",
-				kind: "EIO",
+				"http: server sent an invalid status line; aborted", kind: "EIO"
 			)
 		)
 	}
 
 	status_line := records[0]
 	sn := status_line.length()
-	var space = 0
+	var space UInt = 0
 	while space < sn and status_line.get(space).to_int() != 32 {
 		space += 1
 	}
@@ -324,7 +201,7 @@ fn decode_head(raw Bytes) ParsedHead! {
 	ver_text := ver_bytes.decode_utf8() or ""
 	protocol := if ver_text == "HTTP/2" { "HTTP/2.0" } else { ver_text }
 	var status = 0
-	var digits = 0
+	var digits UInt = 0
 
 	while space + 1 + digits < sn {
 		d := status_line.get(space + 1 + digits).to_int()
@@ -335,20 +212,18 @@ fn decode_head(raw Bytes) ParsedHead! {
 	}
 
 	bad_trailing := (
-		space + 1 + digits < sn
-		and status_line.get(space + 1 + digits).to_int() != 32
+		space + 1 + digits < sn and status_line.get(space + 1 + digits).to_int() != 32
 	)
 	if digits != 3 or bad_trailing {
 		return error(
 			Error(
-				"http: server sent an invalid status line; aborted",
-				kind: "EIO",
+				"http: server sent an invalid status line; aborted", kind: "EIO"
 			)
 		)
 	}
 
 	var fields List[RawField] = []
-	var i = 1
+	var i UInt = 1
 
 	while i < records.length() {
 		line := records[i]
@@ -386,7 +261,7 @@ fn content_lengths_valid(fields List[RawField]) Bool {
 	var first = Bytes([])
 
 	for f in fields {
-		if not ascii_eq_fold_str(f.name, "Content-Length") { continue }
+		if not header_eq_ci(f.name, "Content-Length") { continue }
 		if not valid_content_length(f.value) { return false }
 
 		if has_first {
@@ -402,15 +277,15 @@ fn content_lengths_valid(fields List[RawField]) Bool {
 
 fn find_first_field(fields List[RawField], target String) Bytes? {
 	for f in fields {
-		if ascii_eq_fold_str(f.name, target) { return f.value.clone() }
+		if header_eq_ci(f.name, target) { return f.value.clone() }
 	}
 	return null
 }
 
-fn count_field(fields List[RawField], target String) Int {
-	var count = 0
+fn count_field(fields List[RawField], target String) UInt {
+	var count UInt = 0
 	for f in fields {
-		if ascii_eq_fold_str(f.name, target) { count += 1 }
+		if header_eq_ci(f.name, target) { count += 1 }
 	}
 	return count
 }
@@ -422,7 +297,7 @@ fn is_decodes_gzip(add_gzip Bool, method String, fields List[RawField]) Bool {
 	coding := find_first_field(fields, "Content-Encoding")
 	if coding == null { return false }
 
-	return ascii_eq_fold_str(coding, "gzip") or ascii_eq_fold_str(coding, "x-gzip")
+	return header_eq_ci(coding, "gzip") or header_eq_ci(coding, "x-gzip")
 }
 
 type HeaderGroup {
@@ -437,19 +312,19 @@ fn finish_headers(fields List[RawField], strip_gzip Bool) HttpHeaders! {
 		if (
 			strip_gzip
 			and (
-				ascii_eq_fold_str(f.name, "Content-Encoding")
-				or ascii_eq_fold_str(f.name, "Content-Length")
+				header_eq_ci(f.name, "Content-Encoding")
+				or header_eq_ci(f.name, "Content-Length")
 			)
 		) {
 			continue
 		}
 		if not is_valid(f.name) or not is_valid(f.value) {
-			return error(bad_data_error())
+			return error(invalid_data())
 		}
 
-		canon := canonical_header_name(f.name)
+		canon := header_canonical_name(f.name)
 		var found = false
-		var gi = 0
+		var gi UInt = 0
 
 		while gi < groups.length() {
 			if groups[gi].name == canon {
@@ -475,7 +350,7 @@ fn finish_headers(fields List[RawField], strip_gzip Bool) HttpHeaders! {
 	for g in groups {
 		for v in g.values {
 			added := out.append_bytes(g.name, v.clone())
-			if added.is_error() { return error(bad_data_error()) }
+			if added.is_error() { return error(invalid_data()) }
 		}
 	}
 
@@ -501,57 +376,45 @@ fn redirect_action(status Int, method String) RedirectAction? {
 }
 
 fn domain_or_subdomain(sub, parent String) Bool {
-	if ascii_str_eq_fold(sub, parent) { return true }
+	if header_eq_ci(sub.view_bytes(), parent) { return true }
 	if ip_parse(sub.view_bytes()) != null or ip_parse(parent.view_bytes()) != null {
 		return false
 	}
 
 	sn := sub.view_bytes().length()
 	pn := parent.view_bytes().length()
-	if sn <= pn or sub.view_bytes().get(
-		sn - pn - 1
-	).to_int() != 46 { return false }
+	if sn <= pn or sub.view_bytes().get(sn - pn - 1).to_int() != 46 { return false }
 
 	tail := slice_bytes(sub.view_bytes(), sn - pn, sn)
-	return ascii_eq_fold(tail, parent.view_bytes())
+	return header_eq_ci(tail, parent)
 }
 
 fn describes_body(name String) Bool {
 	nb := name.view_bytes()
 	return (
-		ascii_eq_fold_str(nb, "Content-Type")
-		or ascii_eq_fold_str(nb, "Content-Encoding")
-		or ascii_eq_fold_str(nb, "Content-Language")
-		or ascii_eq_fold_str(nb, "Content-Location")
+		header_eq_ci(nb, "Content-Type") or header_eq_ci(nb, "Content-Encoding")
+		or header_eq_ci(nb, "Content-Language") or header_eq_ci(nb, "Content-Location")
 	)
 }
 
 fn is_credential(name String) Bool {
 	nb := name.view_bytes()
 	return (
-		ascii_eq_fold_str(nb, "Authorization")
-		or ascii_eq_fold_str(nb, "Www-Authenticate")
-		or ascii_eq_fold_str(nb, "Cookie")
-		or ascii_eq_fold_str(nb, "Cookie2")
+		header_eq_ci(nb, "Authorization") or header_eq_ci(nb, "Www-Authenticate")
+		or header_eq_ci(nb, "Cookie") or header_eq_ci(nb, "Cookie2")
 	)
 }
 
 fn is_origin_credential(name String) Bool {
 	nb := name.view_bytes()
 	return (
-		ascii_eq_fold_str(nb, "Authorization")
-		or ascii_eq_fold_str(nb, "Cookie")
-		or ascii_eq_fold_str(nb, "Proxy-Authorization")
+		header_eq_ci(nb, "Authorization") or header_eq_ci(nb, "Cookie")
+		or header_eq_ci(nb, "Proxy-Authorization")
 	)
 }
 
 fn build_redirect_headers(
-	hop HttpHeaders,
-	first,
-	current,
-	next HttpUrl,
-	keep_body Bool,
-	initial HttpHeaders,
+	hop HttpHeaders, first, current, next HttpUrl, keep_body Bool, initial HttpHeaders
 ) HttpHeaders {
 	first_host := http_url_host(first)
 	next_host := http_url_host(next)
@@ -560,7 +423,7 @@ fn build_redirect_headers(
 	var out = headers()
 
 	for name in hop.names() {
-		if ascii_str_eq_fold(name, "Referer") { continue }
+		if header_eq_ci(name.view_bytes(), "Referer") { continue }
 
 		dropped := (
 			(not keep_body and describes_body(name))
@@ -594,7 +457,7 @@ export type CurlBody {
 	transfer NativeCurlTransfer
 	head HttpResponseMetadata
 	gzip, closed Bool
-	max_response_bytes Int?
+	max_response_bytes UInt?
 }
 
 fn move CurlBody.close() Void! {
@@ -642,11 +505,11 @@ fn CurlBody.read_all() Bytes! {
 		}
 
 		msstd_curl_transfer_close(self.transfer)
-		return error(bad_data_error())
+		return error(invalid_data())
 	}
 
 	var out = BytesBuilder()
-	var total = 0
+	var total UInt = 0
 
 	while true {
 		chunk := msstd_curl_transfer_read(self.transfer, BODY_CHUNK)?
@@ -654,7 +517,7 @@ fn CurlBody.read_all() Bytes! {
 
 		if max != null and chunk.length() > max - total {
 			msstd_curl_transfer_close(self.transfer)
-			return error(overflow_error())
+			return error(limit_exceeded())
 		}
 
 		total += chunk.length()
@@ -667,15 +530,15 @@ export type CurlBodyReader {
 	decoder ZlibDecoder
 	decoder_init Bool
 	pending Bytes
-	pending_pos, total Int
+	pending_pos, total UInt
 	overflow, eof, closed Bool
 }
 
 fn var CurlBodyReader.emit_pending_slice() Bytes {
-	n := self.pending.length()
+	n UInt := self.pending.length()
 	rem := n - self.pending_pos
-	take := if rem < BODY_CHUNK { rem } else { BODY_CHUNK }
-	end := self.pending_pos + take
+	take UInt := if rem < BODY_CHUNK { rem } else { BODY_CHUNK }
+	end UInt := self.pending_pos + take
 	slice := slice_bytes(self.pending, self.pending_pos, end)
 	self.pending_pos = end
 
@@ -710,7 +573,7 @@ fn var CurlBodyReader.next_chunk() Bytes?! {
 	if self.pending_pos < self.pending.length() {
 		return ok(self.emit_pending_slice())
 	}
-	if self.overflow { return error(overflow_error()) }
+	if self.overflow { return error(limit_exceeded()) }
 	if self.eof { return ok(null) }
 
 	self.ensure_decoder()?
@@ -747,7 +610,9 @@ fn var CurlBodyReader.next_chunk() Bytes?! {
 			}
 
 			if decoded := push_res {
-				if not decoded.is_empty() { return ok(stage_output_chunk(self, decoded)) }
+				if not decoded.is_empty() {
+					return ok(stage_output_chunk(self, decoded))
+				}
 			}
 			continue
 		}
@@ -761,7 +626,7 @@ fn var CurlBodyReader.next_chunk() Bytes?! {
 			msstd_curl_transfer_close(self.body.transfer)
 			if keep > 0 { return ok(chunk.slice(0, keep)?) }
 
-			return error(overflow_error())
+			return error(limit_exceeded())
 		}
 
 		self.total += chunk.length()
@@ -786,15 +651,9 @@ fn stage_output_chunk(var r CurlBodyReader, move data Bytes) Bytes {
 
 export fn curl_body_reader(move body CurlBody) CurlBodyReader {
 	return CurlBodyReader(
-		body: body,
-		decoder: zlib_decoder_inactive(),
-		decoder_init: false,
-		pending: Bytes([]),
-		pending_pos: 0,
-		total: 0,
-		overflow: false,
-		eof: false,
-		closed: false,
+		body: body, decoder: zlib_decoder_inactive(), decoder_init: false,
+		pending: Bytes([]), pending_pos: 0, total: 0, overflow: false, eof: false,
+		closed: false
 	)
 }
 
@@ -804,19 +663,13 @@ fn duration_ns_or_zero(d Duration?) Int {
 }
 
 export fn http_client_open(
-	net NativeNetwork,
-	options HttpClientOptions,
+	net NativeNetwork, options HttpClientOptions
 ) NativeHttpClient! {
 	mr := options.max_redirects
 	mi := options.max_idle_connections
 	mh := options.max_header_bytes
 	it := options.idle_timeout
-	if (
-		(mr != null and mr < 0)
-		or (mi != null and mi < 0)
-		or (mh != null and mh <= 0)
-		or (it != null and it.to_nanoseconds() < 0)
-	) {
+	if ((mh != null and mh == 0) or (it != null and it.to_nanoseconds() < 0)) {
 		return error(invalid_input())
 	}
 
@@ -827,19 +680,9 @@ export fn http_client_open(
 	}
 
 	return msstd_curl_client_open(
-		net,
-		mr != null,
-		mr or 0,
-		mi != null,
-		mi or 0,
-		mh or 0,
-		it != null,
-		duration_ns_or_zero(it),
-		options.decompress,
-		options.cookies,
-		options.tls.roots_pem,
-		options.tls.certificate_pem,
-		options.tls.private_key_pem,
+		net, mr != null, mr or 0, mi != null, mi or 0, mh or 0, it != null,
+		duration_ns_or_zero(it), options.decompress, options.cookies,
+		options.tls.roots_pem, options.tls.certificate_pem, options.tls.private_key_pem
 	)
 }
 
@@ -850,11 +693,7 @@ fn curl_host_allowed(client NativeHttpClient, host String) Bool {
 	if parsed != null {
 		norm := ip_normalize(parsed)
 		return msstd_curl_client_host_allowed(
-			client,
-			folded,
-			true,
-			norm.v6,
-			pad_ip16(norm),
+			client, folded, true, norm.v6, pad_ip16(norm)
 		)
 	}
 
@@ -862,19 +701,13 @@ fn curl_host_allowed(client NativeHttpClient, host String) Bool {
 }
 
 export fn http_client_send(
-	client NativeHttpClient,
-	method,
-	url String,
-	fields HttpHeaders,
-	body Bytes,
-	max_response_bytes Int?,
-	timeout Duration?,
+	client NativeHttpClient, method, url String, fields HttpHeaders, body Bytes,
+	max_response_bytes UInt?, timeout Duration?
 ) CurlBody! {
 	if msstd_curl_client_is_closed(client) { return error(closed_error()) }
 	if (
-		(max_response_bytes != null and max_response_bytes < 0)
-		or (timeout != null and timeout.to_nanoseconds() < 0)
-		or not valid_header_name(method)
+		(timeout != null and timeout.to_nanoseconds() < 0)
+		or not header_valid_name(method.view_bytes())
 		or not outgoing_headers_valid(fields)
 	) {
 		return error(invalid_input())
@@ -886,7 +719,7 @@ export fn http_client_send(
 	first_url := parsed_first
 	first_host := http_url_host(first_url)
 	if not curl_host_allowed(client, first_host) {
-		return error(denied_error())
+		return error(permission_denied())
 	}
 
 	has_deadline := timeout != null
@@ -896,16 +729,16 @@ export fn http_client_send(
 		0
 	}
 	decompress := msstd_curl_client_decompress(client)
-	max_redirects := msstd_curl_client_max_redirects(client)
+	max_redirects := msstd_curl_client_max_redirects(client).to_uint64()
 	var current = http_url_clone(first_url)
 	var hop_method = method.clone()
 	var hop_headers = fields.clone()
 	var keep_body = true
-	var followed = 0
+	var followed UInt = 0
 
 	while true {
 		if has_deadline and ms_sys_monotonic_ns() >= deadline_ns {
-			return error(timed_out_error())
+			return error(timed_out())
 		}
 
 		hop_url := http_url_text(current)
@@ -913,32 +746,20 @@ export fn http_client_send(
 		send_body := (
 			(followed == 0 or keep_body)
 			and (
-				not body.is_empty()
-				or hop_method == "POST"
-				or hop_method == "PUT"
+				not body.is_empty() or hop_method == "POST" or hop_method == "PUT"
 				or hop_method == "PATCH"
 			)
 		)
 		plan := build_curl_header_lines(hop_headers, decompress, send_body)
 		transfer := msstd_curl_transfer_start(
-			client,
-			hop_method,
-			hop_url,
-			hop_host,
-			plan.lines,
-			body,
-			send_body,
-			has_deadline,
-			deadline_ns,
+			client, hop_method, hop_url, hop_host, plan.lines, body, send_body,
+			has_deadline, deadline_ns
 		)?
 		head := decode_head(msstd_curl_transfer_head(transfer))?
 		if not content_lengths_valid(head.fields) {
-			return error(
-				Error(
-					"http: server sent an invalid Content-Length; aborted",
-					kind: "EIO",
-				)
-			)
+			return error(Error(
+				"http: server sent an invalid Content-Length; aborted", kind: "EIO"
+			))
 		}
 
 		action := redirect_action(head.status, hop_method)
@@ -951,15 +772,13 @@ export fn http_client_send(
 
 			if target == null {
 				loc_text := loc.decode_utf8() or ""
-				return error(
-					Error(
-						f"failed to parse Location header \"{loc_text}\": invalid redirect target",
-						kind: "EIO",
-					)
-				)
+				return error(Error(
+					f"failed to parse Location header \"{loc_text}\": invalid redirect target",
+					kind: "EIO",
+				))
 			}
 
-			if max_redirects >= 0 and followed >= max_redirects {
+			if max_redirects != null and followed >= max_redirects {
 				return error(Error("redirect limit exceeded", kind: "EIO"))
 			}
 			if http_url_is_https(current) and not http_url_is_https(target) {
@@ -973,12 +792,7 @@ export fn http_client_send(
 
 			msstd_curl_transfer_discard(transfer)
 			hop_headers = build_redirect_headers(
-				hop_headers,
-				first_url,
-				current,
-				target,
-				keep_body,
-				fields,
+				hop_headers, first_url, current, target, keep_body, fields
 			)
 			hop_method = action.method
 			current = target
@@ -989,19 +803,12 @@ export fn http_client_send(
 		gzip := is_decodes_gzip(plan.add_gzip, hop_method, head.fields)
 		delivered_headers := finish_headers(head.fields, gzip)?
 		meta := HttpResponseMetadata(
-			status: head.status,
-			headers: delivered_headers,
-			protocol: head.protocol,
+			status: head.status, headers: delivered_headers, protocol: head.protocol
 		)
-		return ok(
-			CurlBody(
-				transfer: transfer,
-				head: meta,
-				gzip: gzip,
-				closed: false,
-				max_response_bytes: max_response_bytes,
-			)
-		)
+		return ok(CurlBody(
+			transfer: transfer, head: meta, gzip: gzip, closed: false,
+			max_response_bytes: max_response_bytes
+		))
 	}
 }
 
@@ -1014,22 +821,11 @@ fn move OneShotGuard.close() Void! {
 }
 
 fn one_shot_exchange(
-	client NativeHttpClient,
-	method,
-	url String,
-	fields HttpHeaders,
-	body Bytes,
-	max_response_bytes Int?,
-	timeout Duration?,
+	client NativeHttpClient, method, url String, fields HttpHeaders, body Bytes,
+	max_response_bytes UInt?, timeout Duration?
 ) ClientResponse! {
 	response := http_client_send(
-		client,
-		method,
-		url,
-		fields,
-		body,
-		max_response_bytes,
-		timeout,
+		client, method, url, fields, body, max_response_bytes, timeout
 	)?
 	meta := response.metadata()
 	data := response.read_all()?
@@ -1037,38 +833,15 @@ fn one_shot_exchange(
 }
 
 export fn http_one_shot_request(
-	net NativeNetwork,
-	method,
-	url String,
-	fields HttpHeaders,
-	body Bytes,
-	max_response_bytes Int?,
-	timeout Duration?,
+	net NativeNetwork, method, url String, fields HttpHeaders, body Bytes,
+	max_response_bytes UInt?, timeout Duration?
 ) ClientResponse! {
 	client := msstd_curl_client_open(
-		net,
-		true,
-		10,
-		false,
-		0,
-		0,
-		false,
-		0,
-		false,
-		false,
-		"",
-		"",
-		"",
+		net, true, 10, false, 0, 0, false, 0, false, false, "", "", ""
 	)?
 	guard := OneShotGuard(client: client)
 	res := one_shot_exchange(
-		guard.client,
-		method,
-		url,
-		fields,
-		body,
-		max_response_bytes,
-		timeout,
+		guard.client, method, url, fields, body, max_response_bytes, timeout
 	)
 	msstd_http_client_close(guard.client)
 	msstd_curl_client_detach(net, guard.client)

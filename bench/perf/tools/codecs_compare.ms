@@ -47,13 +47,9 @@ type Failure {
 
 fn decode_cases() List[Decode] {
 	return [
-		Decode(0, 1000, 500),
-		Decode(1, 1000, 500),
-		Decode(3, 1000, 500),
-		Decode(32, 1000, 300),
-		Decode(1024, 100, 50),
-		Decode(65536, 1, 100),
-		Decode(3, 1, 100000),
+		Decode(0, 1000, 500), Decode(1, 1000, 500), Decode(3, 1000, 500),
+		Decode(32, 1000, 300), Decode(1024, 100, 50), Decode(65536, 1, 100),
+		Decode(3, 1, 100000)
 	]
 }
 
@@ -81,9 +77,7 @@ fn failure_cases() List[Failure] {
 		for size in [0, 16, 1024] {
 			out.append(
 				Failure(
-					size,
-					if size <= 16 { 100000 } else { 10000 },
-					shape.clone(),
+					size, if size <= 16 { 100000 } else { 10000 }, shape.clone()
 				)
 			)
 		}
@@ -111,7 +105,7 @@ fn decode(before, after, out String, pairs Int) Result[Void, Error] {
 	paths.add("after", after.clone())
 	write_json(
 		f"{out}/binaries.json",
-		binaries_json([labeled("before", before), labeled("after", after)]),
+		binaries_json([labeled("before", before), labeled("after", after)])
 	)
 	write_text(f"{out}/samples.jsonl", "")
 
@@ -130,9 +124,8 @@ fn decode(before, after, out String, pairs Int) Result[Void, Error] {
 				}
 			) {
 				text := run_pinned(
-					paths.get_or(name, ""),
-					[f"{c.size}", f"{c.count}", f"{c.rounds}"],
-					"",
+					paths.get_or(name, ""), [f"{c.size}", f"{c.count}", f"{c.rounds}"],
+					""
 				)?
 				parts := text.replace("\n", " ").split(" ").filter(p => p != "")
 				if parts.length() != 5 {
@@ -141,11 +134,9 @@ fn decode(before, after, out String, pairs Int) Result[Void, Error] {
 
 				observed := all_ints(parts)?
 				if (
-					observed[0] != c.size
-					or observed[1] != c.count
+					observed[0] != c.size or observed[1] != c.count
 					or observed[2] != c.rounds
-					or observed[3] != c.size * c.count * c.rounds
-					or observed[4] <= 0
+					or observed[3] != c.size * c.count * c.rounds or observed[4] <= 0
 				) {
 					return invalid(f"wrong identity/checksum/timer: {observed}")
 				}
@@ -191,8 +182,7 @@ fn json_failure(before, after, out String, pairs Int) Result[Void, Error] {
 	manifest.add("complete", jbool(false))
 	manifest.add("pairs", jint(pairs))
 	manifest.add(
-		"binaries",
-		binaries_json([labeled("before", before), labeled("after", after)]),
+		"binaries", binaries_json([labeled("before", before), labeled("after", after)])
 	)
 	write_json(f"{out}/manifest.json", jobject(manifest.clone()))
 	write_text(f"{out}/samples.jsonl", "")
@@ -218,15 +208,12 @@ fn json_failure(before, after, out String, pairs Int) Result[Void, Error] {
 			) {
 				text := run_pinned(
 					paths.get_or(name, ""),
-					[f"{c.size}", f"{c.rounds}", c.shape.clone()],
-					"",
+					[f"{c.size}", f"{c.rounds}", c.shape.clone()], ""
 				)?
 				fields := text.replace("\n", " ").split(" ").filter(p => p != "")
 				if (
-					fields.length() != 6
-					or fields[0] != f"{c.size}"
-					or fields[1] != f"{c.rounds}"
-					or fields[2] != c.shape
+					fields.length() != 6 or fields[0] != f"{c.size}"
+					or fields[1] != f"{c.rounds}" or fields[2] != c.shape
 					or fields[3] != f"{c.rounds}"
 				) {
 					return invalid(f"invalid identity/checksum/timer: {name}: {text}")
@@ -271,7 +258,9 @@ fn json_failure(before, after, out String, pairs Int) Result[Void, Error] {
 	}
 
 	manifest.add("complete", jbool(true))
-	manifest.add("producer_executions", jint(cases.length() * 2 * (pairs + 1)))
+	manifest.add(
+		"producer_executions", jint((cases.length().to_int() or 0) * 2 * (pairs + 1))
+	)
 	write_json(f"{out}/manifest.json", jobject(manifest))
 	print(summary.join("\n"))
 	return ok()

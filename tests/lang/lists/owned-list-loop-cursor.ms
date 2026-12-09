@@ -23,9 +23,9 @@ fn first_long() String {
 	return ""
 }
 
-fn skipping() Int {
+fn skipping() UInt {
 	words := ["a".clone(), "bb".clone(), "c".clone(), "ddd".clone()]
-	var n = 0
+	var n UInt = 0
 
 	for w in words {
 		if w.length() < 2 { continue }
@@ -36,13 +36,12 @@ fn skipping() Int {
 	return n
 }
 
-fn nested() Int {
+fn nested() UInt {
 	rows := [
-		["ab".clone(), "stop".clone(), "x".clone()],
-		["abcd".clone(), "abcdef".clone()],
-		["z".clone()],
+		["ab".clone(), "stop".clone(), "x".clone()], ["abcd".clone(), "abcdef".clone()],
+		["z".clone()]
 	]
-	var n = 0
+	var n UInt = 0
 
 	for row in rows {
 		for w in row {

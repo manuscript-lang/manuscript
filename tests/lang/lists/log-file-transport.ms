@@ -24,8 +24,7 @@ test "levels filter, fields nest under data, and bound fields merge" {
 	directory := temporary("manuscript-log-")?
 	path := f"{directory.path()}/events.ndjson"
 	var logger = create(
-		file_transport(path)?,
-		LoggerOptions(level: LogLevel.Warn, timestamp: false),
+		file_transport(path)?, LoggerOptions(level: LogLevel.Warn, timestamp: false)
 	)?
 	expect_equal(logger.is_enabled(LogLevel.Info), false)?
 	logger.info("filtered")?
@@ -52,7 +51,7 @@ test "limits, invalid levels, and closed transports are errors" {
 	line := "{\"level\":30,\"msg\":\"x\"}\n"
 	var logger = create(
 		file_transport(path)?,
-		LoggerOptions(timestamp: false, max_bytes: line.to_bytes().length()),
+		LoggerOptions(timestamp: false, max_bytes: line.to_bytes().length())
 	)?
 	logger.info("x")?
 
@@ -61,12 +60,6 @@ test "limits, invalid levels, and closed transports are errors" {
 
 	invalid Void! := error(Error("logging: invalid input", kind: "EINVAL"))
 	expect_equal(logger.log(LogLevel.Silent, "bad"), invalid)?
-	expect_equal(
-		expect_error(
-			create(file_transport(path)?, LoggerOptions(max_bytes: -1))
-		)?,
-		Error("logging: invalid input", kind: "EINVAL"),
-	)?
 	logger.close()?
 	expect_equal(lines(path)?, line)?
 }
@@ -77,7 +70,7 @@ test "a missing directory is a filesystem error" {
 	expect_equal(missing.kind, "ENOENT")?
 	expect_equal(
 		missing.message,
-		f"file or directory not found: {directory.path()}/missing/events.ndjson",
+		f"file or directory not found: {directory.path()}/missing/events.ndjson"
 	)?
 }
 // expect-exit: 0

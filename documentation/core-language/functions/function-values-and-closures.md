@@ -116,7 +116,7 @@ A closure that only reads its captures and is called only in the function that m
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-fn tag_count() Int {
+fn tag_count() UInt {
     var tags = ["docs"]
     tags.append("release")
 
@@ -156,14 +156,14 @@ A bound method keeps its receiver by the same rules. A method that changes its r
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 type Counter {
-    read fn() Int
+    read fn() UInt
 }
 
 fn counter(move values List[Int]) Counter {
     return Counter(read: () => values.length())
 }
 
-fn total() Int {
+fn total() UInt {
     values := [1, 2]
     c := counter(values.clone())
     return c.read() + values.length()

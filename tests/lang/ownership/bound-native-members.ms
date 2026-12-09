@@ -92,7 +92,7 @@ test "size and shape methods as values" {
 
 interface IntList {
 	fn sorted(compare fn(Int, Int) Int) List[Int]
-	fn take(count Int) List[Int]
+	fn take(count UInt) List[Int]
 	fn reversed() List[Int]
 	fn clone() List[Int]
 }

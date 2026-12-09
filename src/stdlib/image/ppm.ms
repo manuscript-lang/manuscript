@@ -1,6 +1,6 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	Raster, bad, byte, min_of, pixel_count, too_big from "@std/image/codec.ms",
+	Raster, bad, byte_up, pixel_count, too_big from "@std/image/codec.ms",
 )
 
 // ---- PPM / PGM ----
@@ -11,8 +11,8 @@ fn is_space(b Int) Bool {
 
 // Reads one header integer at `start`, skipping whitespace and `#` comments; returns
 // `[value, next offset]`.
-fn ppm_number(data Bytes, start Int) List[Int]! {
-	var at = start
+fn ppm_number(data Bytes, start UInt) List[UInt]! {
+	var at UInt = start
 
 	while at < data.length() {
 		b := data.get(at).to_int()
@@ -28,11 +28,11 @@ fn ppm_number(data Bytes, start Int) List[Int]! {
 		}
 	}
 
-	var value = 0
-	var digits = 0
+	var value UInt = 0
+	var digits UInt = 0
 
 	while at < data.length() {
-		b := data.get(at).to_int()
+		b := data.get(at).to_uint64()
 		if b < 48 or b > 57 { break }
 
 		value = value * 10 + b - 48
@@ -51,7 +51,7 @@ fn ppm_number(data Bytes, start Int) List[Int]! {
 // is accepted, and samples are scaled to 8 bits. Malformed data returns EBADMSG, and
 // dimensions past `max_pixels` or the hard ceiling return EOVERFLOW. Data that does not
 // start with `P5` or `P6` returns EBADMSG.
-export fn decode_ppm(data Bytes, max_pixels Int?) Raster! {
+export fn decode_ppm(data Bytes, max_pixels UInt?) Raster! {
 	if data.length() < 2 { return error(bad("truncated PNM header")) }
 
 	kind := data.get(1).to_int()
@@ -59,14 +59,16 @@ export fn decode_ppm(data Bytes, max_pixels Int?) Raster! {
 		return error(bad("not a binary PGM or PPM"))
 	}
 
-	n := if kind == 54 { 3 } else { 1 }
+	var n UInt = 1
+	if kind == 54 { n = 3 }
+
 	wide := ppm_number(data, 2)?
 	tall := ppm_number(data, wide[1])?
 	peak := ppm_number(data, tall[1])?
 	width := wide[0]
 	height := tall[0]
 	maxval := peak[0]
-	if maxval < 1 or maxval > 65535 {
+	if maxval == 0 or maxval > 65535 {
 		return error(bad(f"PNM maxval {maxval} out of range"))
 	}
 
@@ -77,7 +79,8 @@ export fn decode_ppm(data Bytes, max_pixels Int?) Raster! {
 	}
 
 	count := pixel_count(width, height, max_pixels)?
-	sample := if maxval > 255 { 2 } else { 1 }
+	var sample UInt = 1
+	if maxval > 255 { sample = 2 }
 
 	// The raster must be present in full before anything is allocated.
 	if count > (data.length() - start) / (n * sample) {
@@ -91,31 +94,29 @@ export fn decode_ppm(data Bytes, max_pixels Int?) Raster! {
 		at := start + i * sample
 
 		// Two-byte samples are big-endian.
-		var raw = data.get(at).to_int()
+		var raw = data.get(at).to_uint64()
 		if sample == 2 {
-			raw = raw * 256 + data.get(at + 1).to_int()
+			raw = raw * 256 + data.get(at + 1).to_uint64()
 		}
 
 		if maxval == 255 {
-			pixels.append(byte(raw))
+			pixels.append(byte_up(raw))
 		} else {
-			pixels.append(byte((min_of(raw, maxval) * 255 + maxval / 2) / maxval))
+			pixels.append(byte_up((raw.min(maxval) * 255 + maxval / 2) / maxval))
 		}
 	}
 
-	return ok(Raster(width, height, if n == 3 { 3 } else { 1 }, pixels))
+	return ok(Raster(width, height, n, pixels))
 }
 
 // Encodes gray or RGB pixels as 8-bit binary P5 or P6. Pixels with alpha (an even
 // `channels`) return EINVAL.
-export fn encode_ppm(width, height, channels Int, pixels List[UInt8]) Bytes! {
+export fn encode_ppm(width, height, channels UInt, pixels List[UInt8]) Bytes! {
 	if channels % 2 == 0 {
-		return error(
-			Error(
-				"image: PNM cannot store alpha; convert to Rgb or Gray first",
-				kind: "EINVAL",
-			)
-		)
+		return error(Error(
+			"image: PNM cannot store alpha; convert to Rgb or Gray first",
+			kind: "EINVAL"
+		))
 	}
 
 	var out = BytesBuilder()

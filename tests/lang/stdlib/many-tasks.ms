@@ -25,8 +25,7 @@ test "fifty thousand parked promise tasks fit and cancel in bounded time" {
 	for i in 0..50000 {
 		promises.append(
 			promise(
-				() => park(i),
-				options: PromiseOptions(placement: Placement.Here),
+				() => park(i), options: PromiseOptions(placement: Placement.Here)
 			)
 		)
 	}
@@ -66,7 +65,7 @@ test "forty thousand concurrent file reads complete" {
 	}
 
 	results := wait_all(reads)?
-	var total = 0
+	var total UInt = 0
 	for data in results {
 		total += data.length()
 	}

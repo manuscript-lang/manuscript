@@ -1,10 +1,10 @@
 // conform: tags=formatter,functions,tier-core
 // conform: phase=run,parse
 // conform: origin=tests/e2e/list_parity_test.go:12 TestListInsertFaultLocations
-export fn main() Int {
+export fn main() Void {
 	var values = [1, 2]
 	values.insert(3, 9)
-	return values.length()
+	void values.length()
 }
 // expect-exit: 134
 // expect-stderr: List.insert: index must be between 0 and 2, found 3

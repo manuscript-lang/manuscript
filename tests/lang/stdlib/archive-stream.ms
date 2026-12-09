@@ -21,8 +21,7 @@ import (
 // Hands out the chunks in order, then ends.
 type Chunks {
 	data Bytes
-	size Int
-	at Int
+	size, at UInt
 }
 
 fn var Chunks.next() Bytes?! {
@@ -40,7 +39,7 @@ fn move Chunks.close() Void! {
 	return ok()
 }
 
-fn chunked(move data Bytes, size Int) ReadStream[Bytes] {
+fn chunked(move data Bytes, size UInt) ReadStream[Bytes] {
 	return ReadStream[Bytes](Chunks(data, size, 0))
 }
 
@@ -66,11 +65,11 @@ test "compression streams round trip all formats under every chunk size" {
 	text := "compress me compress me compress me".to_bytes()
 
 	for format in [
-		CompressionFormat.Gzip,
-		CompressionFormat.Zlib,
-		CompressionFormat.Deflate,
+		CompressionFormat.Gzip, CompressionFormat.Zlib, CompressionFormat.Deflate
 	] {
-		for size in [1, 5, 64] {
+		size_list List[UInt] := [1, 5, 64]
+
+		for size in size_list {
 			packed := read_all(compressed(chunked(text.clone(), size), format))?
 			if (decompress(packed.clone(), format)?) != text {
 				return fail(f"whole decode, size {size}")
@@ -86,9 +85,7 @@ test "decompressed streams preserve lines across decoder output batches" {
 	data := "archive line input\n".repeat(3500).to_bytes()
 
 	for format in [
-		CompressionFormat.Gzip,
-		CompressionFormat.Zlib,
-		CompressionFormat.Deflate,
+		CompressionFormat.Gzip, CompressionFormat.Zlib, CompressionFormat.Deflate
 	] {
 		packed := compress(data.clone(), format)?
 		var rows = lines(decompressed(chunked(packed, 32768), format))
@@ -133,13 +130,12 @@ fn sample() List[ArchiveEntry] {
 		ArchiveEntry("dir", "".to_bytes(), directory: true),
 		ArchiveEntry("dir/a.txt", "alpha".to_bytes(), directory: false),
 		ArchiveEntry("big.bin", "x".repeat(1300).to_bytes(), directory: false),
-		ArchiveEntry("empty", "".to_bytes(), directory: false),
+		ArchiveEntry("empty", "".to_bytes(), directory: false)
 	]
 }
 
 fn read_entries(
-	move input ReadStream[Bytes],
-	options ArchiveOptions = ArchiveOptions(),
+	move input ReadStream[Bytes], options ArchiveOptions = ArchiveOptions()
 ) List[ArchiveEntry]! {
 	var entries = tar_entries(input, options)
 	var out List[ArchiveEntry] = []
@@ -161,8 +157,9 @@ fn read_entries(
 test "tar entries match unpack under every chunk size" {
 	archive := pack(sample(), ArchiveFormat.Tar)?
 	expected := unpack(archive.clone(), ArchiveFormat.Tar)?
+	size_list List[UInt] := [1, 100, 511, 512, 513, 4096]
 
-	for size in [1, 100, 511, 512, 513, 4096] {
+	for size in size_list {
 		got := read_entries(chunked(archive.clone(), size))?
 		if got != expected { return fail(f"chunk size {size}") }
 	}
@@ -174,14 +171,12 @@ test "tar entries enforce limits and report truncation" {
 	expect_equal(few.err().kind, "EOVERFLOW")?
 
 	big := read_entries(
-		chunked(archive.clone(), 700),
-		ArchiveOptions(max_entry_bytes: 100),
+		chunked(archive.clone(), 700), ArchiveOptions(max_entry_bytes: 100)
 	)
 	expect_equal(big.err().kind, "EOVERFLOW")?
 
 	total := read_entries(
-		chunked(archive.clone(), 700),
-		ArchiveOptions(max_bytes: 1000),
+		chunked(archive.clone(), 700), ArchiveOptions(max_bytes: 1000)
 	)
 	expect_equal(total.err().kind, "EOVERFLOW")?
 
@@ -210,26 +205,25 @@ fn move HeaderThenFail.close() Void! {
 test "tar entries refuse an oversized member from its header" {
 	archive := pack(
 		[ArchiveEntry("f", "x".repeat(4000).to_bytes(), directory: false)],
-		ArchiveFormat.Tar,
+		ArchiveFormat.Tar
 	)?
 	header := archive.slice(0, 512)?
 	entry := read_entries(
 		ReadStream[Bytes](HeaderThenFail(header.clone(), false)),
-		ArchiveOptions(max_entry_bytes: 10),
+		ArchiveOptions(max_entry_bytes: 10)
 	)
 	expect_equal(entry.err().kind, "EOVERFLOW")?
 
 	total := read_entries(
 		ReadStream[Bytes](HeaderThenFail(header.clone(), false)),
-		ArchiveOptions(max_bytes: 10),
+		ArchiveOptions(max_bytes: 10)
 	)
 	expect_equal(total.err().kind, "EOVERFLOW")?
 }
 
 test "tar entries reject a base-256 size that overflows as invalid" {
 	archive := pack(
-		[ArchiveEntry("f", "hi".to_bytes(), directory: false)],
-		ArchiveFormat.Tar,
+		[ArchiveEntry("f", "hi".to_bytes(), directory: false)], ArchiveFormat.Tar
 	)?
 	var bad = BytesBuilder()
 
@@ -247,15 +241,15 @@ test "decompressed streams reject bytes after the payload as decompress does" {
 	text := "tail check ".repeat(50).to_bytes()
 
 	for format in [
-		CompressionFormat.Gzip,
-		CompressionFormat.Zlib,
-		CompressionFormat.Deflate,
+		CompressionFormat.Gzip, CompressionFormat.Zlib, CompressionFormat.Deflate
 	] {
 		packed := compress(text.clone(), format)?
 		junk := packed.concat("junk".to_bytes())
 		expect_equal((decompress(junk.clone(), format)).err().kind, "EBADMSG")?
 
-		for size in [1, 7, 4096] {
+		size_list List[UInt] := [1, 7, 4096]
+
+		for size in size_list {
 			got := read_all(decompressed(chunked(junk.clone(), size), format))
 			expect_equal(got.err().kind, "EBADMSG")?
 		}
@@ -284,7 +278,8 @@ fn members(paths List[String]) Bytes! {
 	}
 
 	var end = BytesBuilder()
-	for index in 0..1024 {
+	index_end UInt := 1024
+	for index in 0..index_end {
 		end.append(0)
 	}
 	return ok(archive.concat(end.build()))
@@ -292,11 +287,8 @@ fn members(paths List[String]) Bytes! {
 
 test "tar entries reject duplicate and conflicting paths as unpack does" {
 	cases := [
-		["same.txt", "same.txt"],
-		["a/", "a"],
-		["a", "a/b"],
-		["a/b", "a"],
-		["a", "a/b/c/"],
+		["same.txt", "same.txt"], ["a/", "a"], ["a", "a/b"], ["a/b", "a"],
+		["a", "a/b/c/"]
 	]
 
 	for paths in cases {
@@ -304,7 +296,9 @@ test "tar entries reject duplicate and conflicting paths as unpack does" {
 		expected := unpack(archive.clone(), ArchiveFormat.Tar)
 		expect_equal(expected.is_error(), true)?
 
-		for size in [1, 512, 700, 4096] {
+		size_list List[UInt] := [1, 512, 700, 4096]
+
+		for size in size_list {
 			got := read_entries(chunked(archive.clone(), size))
 			expect_equal(got.err().kind, expected.err().kind)?
 		}
@@ -318,9 +312,10 @@ test "tar entries accept distinct paths and sibling directories" {
 }
 
 // A ustar header block with a valid checksum.
-fn header(name String, size Int, flag Int) Bytes {
+fn header(name String, size UInt, flag Int) Bytes {
 	var block List[Int] = []
-	for index in 0..512 {
+	index_end UInt := 512
+	for index in 0..index_end {
 		block.append(0)
 	}
 
@@ -330,28 +325,33 @@ fn header(name String, size Int, flag Int) Bytes {
 	}
 
 	var left = size
+	index_end UInt := 11
 
-	for index in 0..11 {
-		block[134 - index] = 48 + left % 8
+	for index in 0..index_end {
+		block[134 - index] = (48 + left % 8).to_int() or 0
 		left /= 8
 	}
 
 	block[156] = flag
 
 	magic := "ustar".to_bytes()
-	for index in 0..5 {
+	index_end UInt := 5
+	for index in 0..index_end {
 		block[257 + index] = magic.get_or(index, 0).to_int()
 	}
 	block[263] = 48
 	block[264] = 48
-	for index in 148..156 {
+
+	index_end UInt := 156
+	for index in 148..index_end {
 		block[index] = 32
 	}
 
 	var sum = block.sum()
 	var rest = sum
+	index_end UInt := 6
 
-	for index in 0..6 {
+	for index in 0..index_end {
 		block[153 - index] = 48 + rest % 8
 		rest /= 8
 	}
@@ -383,7 +383,9 @@ test "tar entries frame members by a PAX size override as unpack does" {
 	archive.append_bytes(padded(records))
 	archive.append_bytes(header("f", 0, 48))
 	archive.append_bytes(padded("x".to_bytes()))
-	for index in 0..1024 {
+
+	index_end UInt := 1024
+	for index in 0..index_end {
 		archive.append(0)
 	}
 
@@ -391,13 +393,15 @@ test "tar entries frame members by a PAX size override as unpack does" {
 	expected := unpack(bytes.clone(), ArchiveFormat.Tar)?
 	expect_equal(expected.length(), 1)?
 	expect_equal(expected[0].data, "x".to_bytes())?
-	for size in [1, 512, 1536, 4096] {
+
+	size_list List[UInt] := [1, 512, 1536, 4096]
+	for size in size_list {
 		expect_equal(read_entries(chunked(bytes.clone(), size))?, expected)?
 	}
 }
 
 // Replaces the byte at `at` with `value`.
-fn with_byte(data Bytes, at Int, value Int) Bytes {
+fn with_byte(data Bytes, at UInt, value Int) Bytes {
 	var out = BytesBuilder()
 	out.append_bytes(data.slice(0, at).get_or("".to_bytes()))
 	out.append(value.to_uint8() or 0)
@@ -415,11 +419,12 @@ test "gzip rejects reserved flags in whole and fragmented member headers" {
 		if flags < 32 {
 			expect_equal(decompress(member.clone(), CompressionFormat.Gzip)?, text)?
 
-			for size in [1, 9, 4096] {
+			size_list List[UInt] := [1, 9, 4096]
+
+			for size in size_list {
 				decoded := read_all(
 					decompressed(
-						chunked(member.clone(), size),
-						CompressionFormat.Gzip,
+						chunked(member.clone(), size), CompressionFormat.Gzip
 					)
 				)?
 				expect_equal(decoded, text)?
@@ -432,11 +437,12 @@ test "gzip rejects reserved flags in whole and fragmented member headers" {
 			whole := decompress(input.clone(), CompressionFormat.Gzip)
 			expect_equal(whole.err().kind, "EBADMSG")?
 
-			for size in [1, 9, 4096] {
+			size_list List[UInt] := [1, 9, 4096]
+
+			for size in size_list {
 				streamed := read_all(
 					decompressed(
-						chunked(input.clone(), size),
-						CompressionFormat.Gzip,
+						chunked(input.clone(), size), CompressionFormat.Gzip
 					)
 				)
 				expect_equal(streamed.err().kind, "EBADMSG")?
@@ -462,16 +468,18 @@ test "tar entries and unpack agree on corrupted and truncated archives" {
 
 	// Header fields (name, size, checksum, type) and data bytes of each member, set to
 	// boundary values.
-	for at in [
+	at_list List[UInt] := [
 		0, 1, 100, 124, 125, 130, 135, 148, 155, 156, 257, 512, 700, 1024, 1536, 2048
-	] {
+	]
+	for at in at_list {
 		for value in [0, 55, 56, 120, 255] {
 			cases.append(with_byte(archive.clone(), at, value))
 		}
 	}
 
 	// Truncations, including mid-block and exactly on member boundaries.
-	for cut in [0, 1, 511, 512, 513, 1024, 1500, 2047, 2048, 2561, 3000] {
+	cut_list List[UInt] := [0, 1, 511, 512, 513, 1024, 1500, 2047, 2048, 2561, 3000]
+	for cut in cut_list {
 		cases.append(archive.slice(0, cut).get_or("".to_bytes()))
 	}
 
@@ -482,8 +490,9 @@ test "tar entries and unpack agree on corrupted and truncated archives" {
 
 	for index in 0..cases.length() {
 		expected := outcome(unpack(cases[index].clone(), ArchiveFormat.Tar))
+		size_list List[UInt] := [1, 97, 512, 4096]
 
-		for size in [1, 97, 512, 4096] {
+		for size in size_list {
 			got := outcome(read_entries(chunked(cases[index].clone(), size)))
 			if got != expected {
 				return fail(

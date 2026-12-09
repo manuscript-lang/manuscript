@@ -3,13 +3,13 @@
 
 fn main() Int {
 	size := 128
-	var cells = List[Int](reserve: size * size)
+	var cells = List[Int](reserve: (size * size).to_uint64())
 	for i in 0..size * size {
 		cells.append(if (i * 17 + i / size * 13) % 7 < 3 { 1 } else { 0 })
 	}
 
 	for _step in 0..50 {
-		var next = List[Int](reserve: size * size)
+		var next = List[Int](reserve: (size * size).to_uint64())
 
 		for y in 0..size {
 			for x in 0..size {
@@ -19,8 +19,7 @@ fn main() Int {
 						if dx != 0 or dy != 0 {
 							neighbors += cells[
 								(
-									(y + dy + size)
-									% size
+									(y + dy + size) % size
 								) * size + (x + dx + size) % size
 							]
 						}
@@ -30,8 +29,7 @@ fn main() Int {
 				here := cells[y * size + x]
 				next.append(
 					if neighbors == 3 or (
-						neighbors == 2
-						and here == 1
+						neighbors == 2 and here == 1
 					) { 1 } else { 0 }
 				)
 			}

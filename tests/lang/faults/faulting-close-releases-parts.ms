@@ -44,14 +44,14 @@ fn move Door.close() Void! {
 	if self.fail { panic("capture close panic") }
 }
 
-fn captured(move label String) fn() Int {
+fn captured(move label String) fn() UInt {
 	door := Door(label, true)
 	return () => door.label.length()
 }
 
 type Envelope {
 	label String
-	callback fn() Int
+	callback fn() UInt
 }
 
 fn replace_old_capture(move label String) Void {
@@ -144,13 +144,11 @@ test "a faulting close of an alternative case releases its other fields" {
 }
 
 test "a faulting optional close during a pending fault releases the payload" {
-	expect_true(
-		faults(
-			() => optional_close_during_fault(
-				"an optional label that needs a heap block"
-			)
+	expect_true(faults(
+		() => optional_close_during_fault(
+			"an optional label that needs a heap block"
 		)
-	)?
+	))?
 }
 
 fn remove_out_of_range(move label String) Void {

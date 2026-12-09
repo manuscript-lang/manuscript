@@ -11,11 +11,10 @@ import (
 FEE := 5
 
 fn digits(t String) Bool => (
-	not t.is_empty()
-	and t.chars().all(c => "0123456789".contains(c))
+	not t.is_empty() and t.chars().all(c => "0123456789".contains(c))
 )
 
-fn arity(c String) Int {
+fn arity(c String) UInt {
 	if c == "open" or c == "deposit" or c == "withdraw" { return 3 }
 	if c == "transfer" { return 4 }
 	if c == "freeze" or c == "unfreeze" { return 2 }
@@ -104,9 +103,7 @@ fn solve(s String) String {
 		amount := t[t.length() - 1].clone()
 		var unknown = ""
 		for i in ids {
-			if unknown == "" and not bal.contains(
-				i
-			) { unknown = i.clone() }
+			if unknown == "" and not bal.contains(i) { unknown = i.clone() }
 		}
 
 		if unknown != "" {
@@ -233,12 +230,10 @@ fn rand_script(var rnd Random, n Int, ids List[String]) String {
 
 export fn gen_c36() Void {
 	var rnd = seeded(36)
-	examples := [
-		mk(
-			"basic",
-			"open a 20\nopen b 0\ndeposit a 10\nwithdraw a 25\nwithdraw a 10\ntransfer a b 3\nfreeze b\ndeposit b 1\nreport\n",
-		)
-	]
+	examples := [mk(
+		"basic",
+		"open a 20\nopen b 0\ndeposit a 10\nwithdraw a 25\nwithdraw a 10\ntransfer a b 3\nfreeze b\ndeposit b 1\nreport\n",
+	)]
 	small := rand_script(rnd, 60, ["a", "b", "c"])
 	var accounts = List[String]()
 	for i in 0..12 { accounts.append(f"acct{i}") }
@@ -281,7 +276,7 @@ export fn gen_c36() Void {
 			),
 			mk(
 				"byte-order",
-				"open b 0\nopen B 0\nopen a 0\nopen _ 0\nopen 10 0\nopen 9 0\nreport\n",
+				"open b 0\nopen B 0\nopen a 0\nopen _ 0\nopen 10 0\nopen 9 0\nreport\n"
 			),
 			mk("random-small", small),
 			mk("random-large", large),

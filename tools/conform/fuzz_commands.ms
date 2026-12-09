@@ -15,7 +15,7 @@ import (
 	tool_ms from "../lib.ms",
 	Args, number, one from "./args.ms",
 	Meta, render_meta from "./corpus.ms",
-	differing from "./diff.ms",
+	Sides, differing from "./diff.ms",
 	Generated, program, syntax_error, type_error from "./fuzz.ms",
 	filter_of, select from "./select.ms",
 	sorted_unique from "./tags.ms",
@@ -45,8 +45,8 @@ fn generate(kind Kind, seed Int) Generated {
 // `A..B` as the half-open seed range; (0, 0) with a problem when it does not parse.
 fn seed_range(args Args) List[Int] {
 	text := one(args, "seeds", "0..100")
-	at := text.index_of("..") or (-1)
-	if at < 0 { return [-1, -1] }
+	at := text.index_of("..")
+	if at == null { return [-1, -1] }
 
 	low := text.slice(0, at).parse_int() or (-1)
 	high := text.slice(at + 2, text.length()).parse_int() or (-1)
@@ -72,19 +72,14 @@ fn write_generated(dir String, kind Kind, low, high Int) Int {
 		if kind.phase == "run" { tags.append("stdlib-io") }
 
 		meta := Meta(
-			tags: sorted_unique(tags),
-			phase: kind.phase.clone(),
-			phases: [kind.phase.clone()],
-			args: [],
-			timeout: 0,
-			entry: "",
+			tags: sorted_unique(tags), phase: kind.phase.clone(),
+			phases: [kind.phase.clone()], args: [], timeout: 0, entry: "",
 			origin: f"ms-conform fuzz-gen --kind {kind.name} seed {seed}",
-			deterministic: true,
+			deterministic: true
 		)
 		write_file(
-			f"{dir}/seed-{padded(seed)}.ms",
-			render_meta(meta) + generated.source,
-			replace: true,
+			f"{dir}/seed-{padded(seed)}.ms", render_meta(meta) + generated.source,
+			replace: true
 		)
 			.wait()
 			.get()
@@ -136,12 +131,12 @@ export fn fuzz(root String, args Args) Int {
 
 	chosen := select(dir, filter_of(args))
 	different := differing(
-		oracle,
-		build_type,
-		candidate,
-		build_type,
+		Sides(
+			ms_a: oracle.clone(), type_a: build_type.clone(), ms_b: candidate.clone(),
+			type_b: build_type.clone()
+		),
 		chosen,
-		number(args, "jobs", system_info().cpu_count),
+		(number(args, "jobs", system_info().cpu_count).to_uint64() or 1),
 	)
 	save := one(args, "save", "")
 

@@ -4,11 +4,11 @@
 import stdout from "@std/io/io.ms"
 
 type C {
-	n Int
+	n UInt
 	log List[String]
 }
 
-fn var C.bump() Int {
+fn var C.bump() UInt {
 	self.n += 1
 	return self.n
 }
@@ -17,13 +17,13 @@ fn var C.note(move s String) Void {
 	self.log.append(s)
 }
 
-fn C.get() Int => self.n
+fn C.get() UInt => self.n
 
 type H {
 	c C?
 }
 
-fn show(x Int?) Void {
+fn show(x UInt?) Void {
 	v := x
 
 	if v != null {
@@ -33,7 +33,7 @@ fn show(x Int?) Void {
 	}
 }
 
-fn tick(var c C?) Int? {
+fn tick(var c C?) UInt? {
 	return c?.bump()
 }
 

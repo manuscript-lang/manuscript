@@ -71,9 +71,7 @@ export fn type_show(hir HirModule, ty UInt32) String {
 				err_ty == hir.error_struct_ty
 				or (
 					is_struct_ty(err_ty)
-					and declared_name(
-						hir.structs[struct_idx(err_ty)].name
-					) == "Error"
+					and declared_name(hir.structs[struct_idx(err_ty)].name) == "Error"
 				)
 			) {
 				return f"{ok_s}!"
@@ -86,9 +84,13 @@ export fn type_show(hir HirModule, ty UInt32) String {
 	}
 
 	if is_nullable_ty(ty) { return f"{type_show(hir, nullable_inner(ty))}?" }
-	if is_struct_ty(ty) { return instance_show(hir, hir.structs[struct_idx(ty)].name) }
+	if is_struct_ty(ty) {
+		return instance_show(hir, hir.structs[struct_idx(ty)].name)
+	}
 	if is_enum_ty(ty) { return instance_show(hir, hir.enums[enum_idx(ty)].name) }
-	if is_list_ty(ty) { return f"List[{type_show(hir, hir.list_elems[list_idx(ty)])}]" }
+	if is_list_ty(ty) {
+		return f"List[{type_show(hir, hir.list_elems[list_idx(ty)])}]"
+	}
 	if is_set_ty(ty) { return f"Set[{type_show(hir, hir.map_keys[set_idx(ty)])}]" }
 	if is_promise_ty(ty) {
 		return f"Promise[{type_show(hir, hir.promise_inners[promise_idx(ty)])}]"
@@ -125,8 +127,7 @@ export fn type_show(hir HirModule, ty UInt32) String {
 		}
 
 		ret_prefix := if (
-			i < hir.fn_sig_ret_borrows.length()
-			and hir.fn_sig_ret_borrows[i]
+			i < hir.fn_sig_ret_borrows.length() and hir.fn_sig_ret_borrows[i]
 		) {
 			"&"
 		} else {

@@ -50,12 +50,13 @@ bench "deque.push_pop_both_ends_100000" per 400000 {
 
 bench "bitset.add_contains_100000" per 200000 {
 	var set = BitSet()
-	for i in 0..100000 {
+	count UInt := 100000
+	for i in 0..count {
 		set.add((i * 7919) % 1000003)?
 	}
 
-	var hits = 0
-	for i in 0..100000 {
+	var hits UInt = 0
+	for i in 0..count {
 		if set.contains(i) {
 			hits += 1
 		}
@@ -72,7 +73,7 @@ bench "sorted_map.add_contains_100000" per 200000 {
 		map.add(x, i)
 	}
 
-	var hits = 0
+	var hits UInt = 0
 
 	for i in 0..100000 {
 		x = (x * 1103515245 + 12345) % 2147483648
@@ -138,12 +139,13 @@ bench "deque.push_pop_both_ends_400000" per 1600000 {
 
 bench "bitset.add_contains_400000" per 800000 {
 	var set = BitSet()
-	for i in 0..400000 {
+	count UInt := 400000
+	for i in 0..count {
 		set.add((i * 7919) % 1000003)?
 	}
 
-	var hits = 0
-	for i in 0..400000 {
+	var hits UInt = 0
+	for i in 0..count {
 		if set.contains(i) {
 			hits += 1
 		}
@@ -160,7 +162,7 @@ bench "sorted_map.add_contains_400000" per 800000 {
 		map.add(x, i)
 	}
 
-	var hits = 0
+	var hits UInt = 0
 
 	for i in 0..400000 {
 		x = (x * 1103515245 + 12345) % 2147483648

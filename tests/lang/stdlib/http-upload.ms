@@ -35,7 +35,7 @@ fn read_to_end(var input ReadStream[Bytes]) Bytes! {
 // Hands out its parts one chunk at a time, then reports the end of the stream.
 type Chunks {
 	parts List[String]
-	at Int = 0
+	at UInt = 0
 	failure String?
 }
 
@@ -65,10 +65,7 @@ test "request_stream uploads each chunk of a ReadStream" {
 	client := http_client(HttpClientOptions())?
 	upload := ReadStream[Bytes](Chunks(parts: ["alpha ", "beta ", "gamma"]))
 	var response = client.request_stream(
-		HttpMethod.Post,
-		f"http://{server.address()}/",
-		headers(),
-		upload,
+		HttpMethod.Post, f"http://{server.address()}/", headers(), upload
 	)?
 	expect_equal(response.metadata.status, 200)?
 
@@ -81,10 +78,7 @@ test "request_stream reports a failing ReadStream" {
 	client := http_client(HttpClientOptions())?
 	upload := ReadStream[Bytes](Chunks(parts: ["partial"], failure: "disk gone"))
 	sent := client.request_stream(
-		HttpMethod.Post,
-		f"http://{server.address()}/",
-		headers(),
-		upload,
+		HttpMethod.Post, f"http://{server.address()}/", headers(), upload
 	)
 	expect_equal(sent.is_error(), true)?
 }

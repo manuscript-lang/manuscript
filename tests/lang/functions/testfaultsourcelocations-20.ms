@@ -1,7 +1,7 @@
 // conform: tags=formatter,functions,tier-core
 // conform: phase=run,parse
 // conform: origin=tests/e2e/fault_locations_test.go:162 TestFaultSourceLocations
-fn divide(value Int = 1 / "".length()) Int {
+fn divide(value Int = 1 / ("".length().to_int() or 0)) Int {
 	return value
 }
 

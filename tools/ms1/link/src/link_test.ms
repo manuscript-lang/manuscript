@@ -159,16 +159,10 @@ fn wrap_bsd_archive(member_name String, member Bytes) Bytes {
 
 test "linux amd64 and arm64 glibc and musl lld args" {
 	req := LinkRequest(
-		object: "/tmp/app.o",
-		inputs: ["/rt/libms_runtime.a"],
-		output: "/tmp/app",
+		object: "/tmp/app.o", inputs: ["/rt/libms_runtime.a"], output: "/tmp/app"
 	)
 	opts_amd64 := LinkOptions(
-		lld: "/ms/bin/lld",
-		files: "/ms/files",
-		strip: true,
-		quick: true,
-		musl: false,
+		lld: "/ms/bin/lld", files: "/ms/files", strip: true, quick: true, musl: false
 	)
 	args_amd64 := build_linux_args(opts_amd64, req, "amd64", "/ms/files/glibc")
 	expect_equal(args_amd64[0], "-flavor")?
@@ -206,9 +200,8 @@ test "linux amd64 and arm64 glibc and musl lld args" {
 
 test "macos amd64 and arm64 lld args" {
 	req := LinkRequest(
-		object: "/work/build/app.o",
-		inputs: ["/rt/libms_runtime.a"],
-		output: "/work/build/app",
+		object: "/work/build/app.o", inputs: ["/rt/libms_runtime.a"],
+		output: "/work/build/app"
 	)
 	opts := LinkOptions(lld: "/ms/bin/lld", files: "/ms/files", strip: true)
 	args_x64 := build_macos_args(opts, req, "amd64", "/tmp/sdk")
@@ -232,14 +225,11 @@ test "macos amd64 and arm64 lld args" {
 
 test "windows amd64 and arm64 lld args" {
 	req := LinkRequest(
-		object: "C:\\work\\app.o",
-		inputs: ["C:\\rt\\libms_runtime.a"],
-		output: "C:\\work\\app",
+		object: "C:\\work\\app.o", inputs: ["C:\\rt\\libms_runtime.a"],
+		output: "C:\\work\\app"
 	)
 	opts := LinkOptions(
-		lld: "C:\\ms\\bin\\lld.exe",
-		files: "C:\\ms\\files",
-		strip: true,
+		lld: "C:\\ms\\bin\\lld.exe", files: "C:\\ms\\files", strip: true
 	)
 	args_x64 := build_windows_args(opts, req, "amd64")
 	expect_equal(args_x64[0], "-flavor")?
@@ -279,11 +269,9 @@ test "parse_glibc_table, version script, and ELF64 stub builder" {
 	expect_equal(exports[2].alias_of, "stderr")?
 
 	script := build_glibc_version_script(exports, "libc.so.6")
-	expect_true(
-		script.contains(
-			"GLIBC_2.2.5 { global: write; stderr; _IO_2_1_stderr_; environ; };\n"
-		)
-	)?
+	expect_true(script.contains(
+		"GLIBC_2.2.5 { global: write; stderr; _IO_2_1_stderr_; environ; };\n"
+	))?
 	expect_true(script.contains("GLIBC_2.28 { global: statx; };\n"))?
 
 	// Verify x86_64 ELF64 ET_REL stub object
@@ -382,33 +370,28 @@ test "write_sdk_stubs routes frameworks and filters defined symbols" {
 	sec_raw := read_file(
 		join(
 			[
-				dir.clone(),
-				"System/Library/Frameworks/Security.framework/Security.tbd",
+				dir.clone(), "System/Library/Frameworks/Security.framework/Security.tbd"
 			]
 		)
 	).wait()?
 	sec_text := sec_raw.into_string() or ""
 	expect_true(sec_text.contains("'_SecTrustEvaluate'"))?
 
-	cf_raw := read_file(
-		join(
-			[
-				dir.clone(),
-				"System/Library/Frameworks/CoreFoundation.framework/CoreFoundation.tbd",
-			]
-		)
-	).wait()?
+	cf_raw := read_file(join(
+		[
+			dir.clone(),
+			"System/Library/Frameworks/CoreFoundation.framework/CoreFoundation.tbd"
+		]
+	)).wait()?
 	cf_text := cf_raw.into_string() or ""
 	expect_true(cf_text.contains("'_CFRelease'"))?
 
-	sc_raw := read_file(
-		join(
-			[
-				dir.clone(),
-				"System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration.tbd",
-			]
-		)
-	).wait()?
+	sc_raw := read_file(join(
+		[
+			dir.clone(),
+			"System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration.tbd",
+		]
+	)).wait()?
 	sc_text := sc_raw.into_string() or ""
 	expect_true(sc_text.contains("'_SCNetworkReachabilityCreateWithName'"))?
 	void remove(dir, recursive: true)
@@ -416,25 +399,19 @@ test "write_sdk_stubs routes frameworks and filters defined symbols" {
 
 test "format_link_advice distinguishes foreign vs runtime symbols and glibc hint" {
 	foreign := format_link_advice(
-		"ld.lld: error: undefined symbol: my_c_func  \n",
-		true,
-		false,
+		"ld.lld: error: undefined symbol: my_c_func  \n", true, false
 	)
 	expect_true(foreign.contains("my_c_func is not part of the Manuscript runtime"))?
 	expect_true(foreign.contains("glibc 2.28"))?
 
 	runtime_err := format_link_advice(
-		"ld.lld: error: undefined symbol: msrt_alloc\n",
-		true,
-		true,
+		"ld.lld: error: undefined symbol: msrt_alloc\n", true, true
 	)
 	expect_true(runtime_err.contains("reinstall ms"))?
 	expect_false(runtime_err.contains("glibc 2.28"))?
 
 	macos_err := format_link_advice(
-		"ld64.lld: error: undefined symbol: _custom_sym\n",
-		false,
-		false,
+		"ld64.lld: error: undefined symbol: _custom_sym\n", false, false
 	)
 	expect_true(macos_err.contains("_custom_sym is not part of the Manuscript runtime"))?
 	expect_false(macos_err.contains("glibc 2.28"))?
@@ -444,9 +421,8 @@ test "runtime_link_args reads archives manifest including glibc compat" {
 	dir := temporary_directory("ms-rt-args-")?
 	manifest := join([dir.clone(), "archives"])
 	write_file(
-		manifest,
-		"libms_runtime.a\n\n  libms_glibc_compat.a  \nlibms_stdlib.a\n",
-		replace: true,
+		manifest, "libms_runtime.a\n\n  libms_glibc_compat.a  \nlibms_stdlib.a\n",
+		replace: true
 	).wait()?
 
 	args := runtime_link_args(dir)?
@@ -474,7 +450,7 @@ test "quote_rsp_arg escapes POSIX and Windows paths" {
 	expect_equal(quote_rsp_arg("a\"b\\c", false), "\"a\\\"b\\\\c\"")?
 	expect_equal(
 		quote_rsp_arg("C:\\Program Files\\ms\\a.o", true),
-		"\"C:\\Program Files\\ms\\a.o\"",
+		"\"C:\\Program Files\\ms\\a.o\""
 	)?
 	expect_equal(quote_rsp_arg("C:\\dir\\", true), "\"C:\\dir\\\\\"")?
 	expect_equal(quote_rsp_arg("a\\\"b", true), "\"a\\\\\\\"b\"")?
@@ -482,16 +458,14 @@ test "quote_rsp_arg escapes POSIX and Windows paths" {
 
 test "objects_single_dir and multi-dir macOS args omit -oso_prefix" {
 	same_dir := LinkRequest(
-		object: "/cache/ab/11.o",
-		inputs: ["/cache/ab/22.o", "/rt/libms_runtime.a"],
-		output: "/work/app",
+		object: "/cache/ab/11.o", inputs: ["/cache/ab/22.o", "/rt/libms_runtime.a"],
+		output: "/work/app"
 	)
 	expect_true(objects_single_dir(same_dir))?
 
 	multi_dir := LinkRequest(
-		object: "/cache/ab/11.o",
-		inputs: ["/cache/cd/22.o", "/rt/libms_runtime.a"],
-		output: "/work/app",
+		object: "/cache/ab/11.o", inputs: ["/cache/cd/22.o", "/rt/libms_runtime.a"],
+		output: "/work/app"
 	)
 	expect_false(objects_single_dir(multi_dir))?
 

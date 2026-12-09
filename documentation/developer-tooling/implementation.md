@@ -151,7 +151,6 @@ Each lint rule is a **warning** or an **error**. `ms check --only lint` returns 
 | MSL107 | error | `match` nested inside another `match`, including inline callbacks. Use an early-exit binding, a trailing `?`, or a helper. See [flat match flow](../core-language/control-flow/pattern-matching.md#keep-match-flow-flat) |
 | MSL108 | warning | `match` on a nullable with only a payload arm and `null`; narrow with `if x != null` or `x or fallback` |
 | MSL109 | warning | `match` on a Result with only `ok` and `error` arms; use a trailing `?`, `if v := x`, or a Result method |
-| MSL110 | warning | Unchecked `.get()` without a default; narrow with `if x != null` or `x or fallback` for Nullables, or `?` / `get_or` for Results. See [Nullables](../core-language/types/optionals.md) |
 | MSL111 | error | `while true` loop in a module that imports `@std/concurrency/promise.ms` whose body neither waits nor exits; other promises cannot run and cancellation or a timeout cannot stop it. See [loops](../core-language/control-flow/loops.md#cancellation) |
 | MSL112 | error | A function that calls itself on every path: no `return`, `?`, or fault leaves it before the recursive call, so it cannot finish. Add a base case. Only direct self-calls of module-level functions are found |
 | MSL114 | error | A resource closed when its scope ends whose type has a zero-argument `flush` or `commit` returning a `Result` that nothing calls. Call the separate fallible operation, such as `x.flush()?`, before the scope ends so its result is handled. See [scopes](../core-language/cleanup/scopes.md) |
@@ -159,16 +158,13 @@ Each lint rule is a **warning** or an **error**. `ms check --only lint` returns 
 | MSL116 | warning | A function reaches an effect no `// ms: allow_effect` line permits. A function is pure unless a line above it, or in the file's header comment, permits what it reaches (`std.fs.read`, `std.fs.*`, `*.read`, `*`). A function's own lines can only tighten the header. `// ms: effect NAME` declares an effect and hides the body from callers. `main`, `test` and `fixture` are unrestricted. Converting a record to an interface, naming a function as a value and writing a closure charge the enclosing function. The message names the call path |
 | MSL117 | warning | An integer literal interpolated into text, such as the `{4}` of `f"\\d{4}"`, which interpolates the number 4 instead of writing a regex quantifier. Drop the `f` so braces are plain, or write `\{4\}` |
 | MSL118 | error | A `length()` of a string, list, map or set compared with zero, such as `xs.length() == 0`. Write `xs.is_empty()`, or `not xs.is_empty()` for `!= 0` and `> 0` in a condition. `ms check --only lint --fix` rewrites it |
-| MSL120 | error | `map.get(key).get_or(default)` on a map. Write `map.get_or(key, default)`. `ms check --only lint --fix` rewrites it |
 | MSL121 | error | `var x = a` followed by `if c { x = b }`, where `a` is a literal or name and `c` does not read `x`. Write `x := if c { b } else { a }`. `ms check --only lint --fix` rewrites it |
-| MSL122 | error | `var i = 0` and `while i < n { ... }` whose last statement is `i += 1`, with `i` unused afterwards and no `continue`. Write `for i in 0..n { ... }`. `ms check --only lint --fix` rewrites it |
-| MSL123 | warning | `for i in 0..xs.length() { ... }` where the body only reads `xs[i]`. Write `for item in xs { ... }` |
+| MSL123 | warning | `for i in 0..xs.length() { ... }` where `xs` is a List and the body only reads `xs[i]`. Write `for item in xs { ... }` |
 | MSL124 | warning | A fresh list or total filled by a loop whose body is one `append` or `+=`. Write `map`, `filter` or `sum` |
 | MSL125 | warning | `for x in xs { out.append(x) }` (or `x.clone()`). Write `out.extend(xs)` |
 | MSL126 | error | `x := e` directly followed by `return x`. Write `return e` |
 | MSL127 | error | `m[k.clone()] = m.get(k).get() - v`. Write `m[k] -= v` |
 | MSL128 | error | A final `return ok()` in a `Void!` function, or `return` in a `Void` one, after other statements. The end of the body already returns it; delete the line |
-| MSL129 | error | A statement `result.get_or(null)` on a `Void!`. Write `void result`. `ms check --only lint --fix` rewrites it |
 | MSL130 | warning | A statement `result.get()` on a Result faults when the call fails. Write `call()?` where the function returns a Result (`main` can return `Void!`), or `void call()` to ignore the outcome |
 | MSL131 | warning | `print(call())` where the call returns a Result prints the wrapper (`ok(2)`), not the value. Write `call()?` in a function that returns a Result, or `if value := call() { ... }` |
 | MSL132 | warning | `xs.slice(a, b).get_or(fallback)` returns the fallback for any bad range, including an end past the length, with no error. Write `xs.slice(a, b)?`, or clamp the end with `min(end, xs.length())` first |

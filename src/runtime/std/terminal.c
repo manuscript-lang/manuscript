@@ -1,416 +1,258 @@
-/* The raw terminal of @std/io: capabilities, size, opening, handles and writes (see terminal.h). */
-#define _POSIX_C_SOURCE 200809L /* libuv's headers need the POSIX types under -std=c17 */
+/* runtime/std/terminal.c: unified libuv raw-terminal wrapper and pool read wait for @std/cli/terminal. */
+#define _POSIX_C_SOURCE 200809L
 #ifdef __APPLE__
-#define _DARWIN_C_SOURCE 1 /* <signal.h> hides SIGWINCH under a strict POSIX level */
+#define _DARWIN_C_SOURCE 1
 #endif
-
-#include "runtime/core/fault_abi.h"
-#include "runtime/std/terminal.h"
-
 #include <signal.h>
-
+#include <stdatomic.h>
+#include <uv.h>
 #include "base/alloc.h"
+#include "base/bytes.h"
+#include "base/desc.h"
+#include "base/strbuild.h"
+#include "runtime/core/fault.h"
 #include "runtime/core/task.h"
-#include "runtime/core/unwind.h"
 #include "runtime/entry/entry.h"
-#include "runtime/io/stdout.h"
+#include "runtime/io/io.h"
 #include "runtime/std/fail.h"
-#include "runtime/std/terminal_state.h"
 #include "runtime/sys/sys.h"
 
 enum {
   WRITE_RETRY_NS = 1000000,
-  TRUE_COLOR = 16777216,
-  COLOR_256 = 256,
-  COLOR_16 = 16,
-  ENV_CAPACITY = 256,
+  READ_CAP = 4096,
+  QUICK_MS = 40,
+  P_LOOP = 1u << 0,
+  P_IN = 1u << 1,
+  P_OUT = 1u << 2,
+  P_WAKE = 1u << 3,
+  P_SIG = 1u << 4,
+  P_RAW = 1u << 5
 };
+typedef struct {
+  int64_t columns, rows;
+} MsTerminalSize;
+_Static_assert(sizeof(MsTerminalSize) == 16, "NativeTerminalSize layout");
+typedef struct {
+  _Atomic uint32_t refs, handles;
+  _Atomic bool closed, abandoned;
+  uint32_t parts;
+  bool in_nb, out_nb;
+  uv_mutex_t read_lock;
+  uv_loop_t loop;
+  uv_tty_t input, output;
+  uv_async_t wake;
+  uv_signal_t resize;
+  MsStrBuild restore;
+} MsTerminal;
+typedef struct {
+  MsObj header;
+  MsTerminal *term;
+} MsTerminalHandle;
+typedef struct {
+  MsTerminal *term;
+  bool quick, ended;
+  uv_timer_t timer;
+  uint8_t buf[READ_CAP];
+  size_t len;
+} ReadWait;
+static _Atomic(MsTerminal *) active_term = NULL;
+static atomic_flag exit_reg = ATOMIC_FLAG_INIT;
 
-/* The raw terminal holding the host terminal, or NULL. The host has one terminal and the process-exit hook has no
- * argument, so this is process-wide; it is only read and written with atomic operations. */
-static _Atomic(MsTerminal *) active_terminal = NULL;
-static atomic_flag exit_hook_registered = ATOMIC_FLAG_INIT;
+int64_t msstd_terminal_tty_bits(void);
+uint8_t msstd_terminal_size(MsTerminalSize *out);
+uint8_t msstd_terminal_raw_mode(MsObj **out, MsString *err);
+MsObj *msstd_terminal_raw_terminal_share(const MsObj *handle);
+void msstd_terminal_raw_terminal_close(const MsObj *handle);
+void msstd_terminal_raw_terminal_set_restore(const MsObj *handle, const MsString *text);
+uint8_t msstd_terminal_raw_terminal_size(const MsObj *handle, MsTerminalSize *out);
+uint8_t msstd_terminal_raw_terminal_write(const MsObj *handle, const MsString *text, MsString *err);
+uint8_t msstd_terminal_raw_terminal_read_bytes(const MsObj *handle, uint8_t quick, MsBytes *out);
 
-/* ---- the host terminal ---- */
-
-static bool is_terminal(int fd) { return uv_guess_handle(fd) == UV_TTY; }
-
-static bool raw_mode_capable(void) { return is_terminal(MS_TERMINAL_INPUT_FD) && is_terminal(MS_TERMINAL_OUTPUT_FD); }
-
-/* The value of an environment variable into `value`; false when it is not set. */
-static bool env_text(const char *name, char *value, size_t capacity) {
-  size_t size = capacity;
-  return uv_os_getenv(name, value, &size) == 0;
-}
-
-static bool env_is_set(const char *name) {
-  char value[ENV_CAPACITY];
-  size_t size = sizeof value;
-  const int code = uv_os_getenv(name, value, &size);
-  return code == 0 || code == UV_ENOBUFS;
-}
-
-/* Windows 10 consoles take 24-bit color through virtual-terminal sequences, so only a TERM that says 256 colors lowers
- * it there. */
-static int64_t detect_colors(bool output_is_terminal) {
-  char term[ENV_CAPACITY] = "";
-  const bool has_term = env_text("TERM", term, sizeof term);
-  const MsSpan term_text = ms_span_of_text(term);
-  if (!output_is_terminal || env_is_set("NO_COLOR") || (has_term && ms_span_is_text(term_text, "dumb"))) {
-    return 0;
-  }
-  char color_term[ENV_CAPACITY] = "";
-  const bool has_color_term = env_text("COLORTERM", color_term, sizeof color_term);
-  size_t at = 0;
-  const bool wide = ms_span_find(term_text, ms_span_of_text("256color"), &at);
-#ifdef _WIN32
-  return !has_color_term && wide ? COLOR_256 : TRUE_COLOR;
-#else
-  const MsSpan color_text = ms_span_of_text(color_term);
-  if (ms_span_is_text(color_text, "truecolor") || ms_span_is_text(color_text, "24bit")) {
-    return TRUE_COLOR;
-  }
-  (void)has_color_term;
-  return wide ? COLOR_256 : COLOR_16;
-#endif
-}
-
-void msstd_terminal_capabilities(MsTerminalCapabilities *out) {
-  const bool in_tty = is_terminal(MS_TERMINAL_INPUT_FD);
-  const bool out_tty = is_terminal(MS_TERMINAL_OUTPUT_FD);
-  const bool err_tty = is_terminal(MS_TERMINAL_ERROR_FD);
-  const bool raw = in_tty && out_tty;
-  *out = (MsTerminalCapabilities){
-      .input_is_terminal = in_tty ? 1 : 0,
-      .output_is_terminal = out_tty ? 1 : 0,
-      .error_is_terminal = err_tty ? 1 : 0,
-      .raw_mode = raw ? 1 : 0,
-      .resize_events = raw ? 1 : 0,
-      .colors = detect_colors(out_tty),
-  };
-}
-
-/* Whether `fd` is in non-blocking mode; false where the host cannot tell. */
-static bool is_nonblocking(int fd) {
+static bool is_tty(int fd) { return uv_guess_handle(fd) == UV_TTY; }
+static bool fd_nb(int fd) {
   bool on = false;
   return ms_sys_fd_get_nonblocking(fd, &on) && on;
 }
-
-/* The columns and rows of the terminal behind `fd` through a handle that lives for the call. libuv reopens the terminal
- * and makes the descriptor non-blocking, so the descriptor's mode is put back. False when `fd` has no size. */
-static bool probe_size(int fd, int *columns, int *rows) {
+int64_t msstd_terminal_tty_bits(void) { return (is_tty(0) ? 1 : 0) | (is_tty(1) ? 2 : 0) | (is_tty(2) ? 4 : 0); }
+uint8_t msstd_terminal_size(MsTerminalSize *out) {
+  *out = (MsTerminalSize){0};
+  if (!is_tty(1)) return MS_STATUS_NOT_TERMINAL;
   uv_loop_t loop;
-  if (uv_loop_init(&loop) < 0) {
-    return false;
-  }
-  const bool was_nonblocking = is_nonblocking(fd);
+  if (uv_loop_init(&loop) < 0) return MS_STATUS_UNSUPPORTED;
+  const bool was_nb = fd_nb(1);
   uv_tty_t tty;
-  bool sized = false;
-  if (uv_tty_init(&loop, &tty, fd, 0) == 0) {
-    sized = uv_tty_get_winsize(&tty, columns, rows) == 0;
+  int cols = 0, rows = 0;
+  bool ok = false;
+  if (uv_tty_init(&loop, &tty, 1, 0) == 0) {
+    ok = uv_tty_get_winsize(&tty, &cols, &rows) == 0;
     uv_close((uv_handle_t *)&tty, NULL);
     (void)uv_run(&loop, UV_RUN_NOWAIT);
   }
-  (void)ms_sys_fd_set_nonblocking(fd, was_nonblocking);
+  (void)ms_sys_fd_set_nonblocking(1, was_nb);
   (void)uv_loop_close(&loop);
-  return sized;
-}
-
-uint8_t msstd_terminal_size(MsTerminalSize *out) {
-  *out = (MsTerminalSize){0};
-  int columns = 0;
-  int rows = 0;
-  if (!is_terminal(MS_TERMINAL_OUTPUT_FD)) {
-    return MS_STATUS_NOT_TERMINAL;
-  }
-  if (!probe_size(MS_TERMINAL_OUTPUT_FD, &columns, &rows)) {
-    return MS_STATUS_UNSUPPORTED;
-  }
-  out->columns = columns;
-  out->rows = rows;
+  if (!ok) return MS_STATUS_UNSUPPORTED;
+  *out = (MsTerminalSize){cols, rows};
   return MS_STATUS_OK;
 }
-
-/* ---- the shared terminal ---- */
-
-void ms_terminal_retain(MsTerminal *terminal) { atomic_fetch_add(&terminal->references, 1); }
-
-static void terminal_close(MsTerminal *terminal, bool can_park);
-
-static void terminal_destroy(MsTerminal *terminal) {
-  terminal_close(terminal, false);
-  const uint32_t parts = terminal->parts;
-  if ((parts & MS_TERMINAL_RESIZE) != 0) {
-    uv_signal_stop(&terminal->resize);
-    uv_close((uv_handle_t *)&terminal->resize, NULL);
-  }
-  if ((parts & MS_TERMINAL_WAKE) != 0) {
-    uv_close((uv_handle_t *)&terminal->wake, NULL);
-  }
-  if ((parts & MS_TERMINAL_INPUT) != 0) {
-    uv_close((uv_handle_t *)&terminal->input, NULL);
-  }
-  if ((parts & MS_TERMINAL_OUTPUT) != 0) {
-    uv_close((uv_handle_t *)&terminal->output, NULL);
-  }
-  if ((parts & MS_TERMINAL_LOOP) != 0) {
-    (void)uv_run(&terminal->loop, UV_RUN_NOWAIT);
-    (void)uv_loop_close(&terminal->loop);
-  }
-  /* libuv made the standard descriptors non-blocking when it reopened them; the program's own reads of them expect the
-   * mode they had. */
-  (void)ms_sys_fd_set_nonblocking(MS_TERMINAL_INPUT_FD, terminal->input_was_nonblocking);
-  (void)ms_sys_fd_set_nonblocking(MS_TERMINAL_OUTPUT_FD, terminal->output_was_nonblocking);
-  ms_strbuild_free(&terminal->restore);
-  ms_strbuild_free(&terminal->text);
-  uv_mutex_destroy(&terminal->read_lock);
-  ms_free(terminal);
-}
-
-void ms_terminal_release(MsTerminal *terminal) {
-  if (atomic_fetch_sub(&terminal->references, 1) == 1) {
-    terminal_destroy(terminal);
-  }
-}
-
-/* Waits a moment for a full terminal to drain; `can_park` lets the task park meanwhile (false at process exit, where no
- * task runs). False when a stop request ended the wait. */
-static bool wait_to_retry(bool can_park) {
-  if (!can_park) {
-    uv_sleep(WRITE_RETRY_NS / 1000000);
-    return true;
-  }
-  return (ms_task_sleep(WRITE_RETRY_NS) & MS_WAIT_CANCELLED) == 0;
-}
-
-/* Writes all of `data` to the terminal. A full terminal is retried every millisecond. False when the write failed or a
- * stop request ended it. */
-static bool write_buffer(MsTerminal *terminal, MsSpan data, bool can_park) {
-  size_t written = 0;
-  while (written < data.len) {
-    const size_t remaining = data.len - written;
-    const unsigned int chunk = remaining > (size_t)INT32_MAX ? (unsigned int)INT32_MAX : (unsigned int)remaining;
-    uv_buf_t buffer = uv_buf_init((char *)(uintptr_t)(data.ptr + written), chunk);
-    const int count = uv_try_write((uv_stream_t *)&terminal->output, &buffer, 1);
-    if (count > 0) {
-      written += (size_t)count;
-    } else if (count == UV_EAGAIN && wait_to_retry(can_park)) {
+static bool write_all(MsTerminal *t, MsSpan data, bool park) {
+  if ((t->parts & P_OUT) == 0) return false;
+  ms_stdout_flush();
+  for (size_t off = 0; off < data.len;) {
+    const size_t rem = data.len - off;
+    uv_buf_t buf =
+        uv_buf_init((char *)(uintptr_t)(data.ptr + off), rem > (size_t)INT32_MAX ? (unsigned)INT32_MAX : (unsigned)rem);
+    const int n = uv_try_write((uv_stream_t *)&t->output, &buf, 1);
+    if (n > 0)
+      off += (size_t)n;
+    else if (n == UV_EAGAIN && (!park ? (uv_sleep(1), true) : (ms_task_sleep(WRITE_RETRY_NS) & MS_WAIT_CANCELLED) == 0))
       continue;
-    } else {
+    else
       return false;
-    }
   }
   return true;
 }
-
-/* Writes all of `data` to the terminal after the output the program buffered earlier. */
-static bool terminal_write(MsTerminal *terminal, MsSpan data, bool can_park) {
-  if ((terminal->parts & MS_TERMINAL_OUTPUT) == 0) {
-    return false;
-  }
-  ms_stdout_flush();
-  return write_buffer(terminal, data, can_park);
+static void term_close(MsTerminal *t, bool park) {
+  if (atomic_exchange(&t->closed, true)) return;
+  if ((t->parts & P_WAKE) != 0) (void)uv_async_send(&t->wake);
+  (void)write_all(t, ms_strbuild_span(&t->restore), park);
+  if ((t->parts & P_RAW) != 0) (void)uv_tty_set_mode(&t->input, UV_TTY_MODE_NORMAL);
+  MsTerminal *self = t;
+  (void)atomic_compare_exchange_strong(&active_term, &self, NULL);
 }
-
-/* Writes the restore text and the saved settings once; closing again does nothing. Safe from any thread but a read
- * wait's own: the wake handle ends a wait that is running. */
-static void terminal_close(MsTerminal *terminal, bool can_park) {
-  if (atomic_exchange(&terminal->closed, true)) {
-    return;
+static void term_release(MsTerminal *t) {
+  if (atomic_fetch_sub(&t->refs, 1) != 1) return;
+  term_close(t, false);
+  if ((t->parts & P_SIG) != 0) {
+    uv_signal_stop(&t->resize);
+    uv_close((uv_handle_t *)&t->resize, NULL);
   }
-  if ((terminal->parts & MS_TERMINAL_WAKE) != 0) {
-    (void)uv_async_send(&terminal->wake);
+  if ((t->parts & P_WAKE) != 0) uv_close((uv_handle_t *)&t->wake, NULL);
+  if ((t->parts & P_IN) != 0) uv_close((uv_handle_t *)&t->input, NULL);
+  if ((t->parts & P_OUT) != 0) uv_close((uv_handle_t *)&t->output, NULL);
+  if ((t->parts & P_LOOP) != 0) {
+    (void)uv_run(&t->loop, UV_RUN_NOWAIT);
+    (void)uv_loop_close(&t->loop);
   }
-  /* Nothing useful to report if the terminal vanished already. */
-  (void)terminal_write(terminal, ms_strbuild_span(&terminal->restore), can_park);
-  if ((terminal->parts & MS_TERMINAL_RAW) != 0) {
-    (void)uv_tty_set_mode(&terminal->input, UV_TTY_MODE_NORMAL);
-  }
-  MsTerminal *self = terminal;
-  (void)atomic_compare_exchange_strong(&active_terminal, &self, NULL);
+  (void)ms_sys_fd_set_nonblocking(0, t->in_nb);
+  (void)ms_sys_fd_set_nonblocking(1, t->out_nb);
+  ms_strbuild_free(&t->restore);
+  uv_mutex_destroy(&t->read_lock);
+  ms_free(t);
 }
-
 static void restore_at_exit(void) {
-  MsTerminal *terminal = atomic_load(&active_terminal);
-  if (terminal != NULL) {
-    terminal_close(terminal, false);
-  }
+  MsTerminal *t = atomic_load(&active_term);
+  if (t != NULL) term_close(t, false);
 }
-
-/* ---- opening ---- */
-
-static void on_wake(uv_async_t *handle) { uv_stop(handle->loop); }
-
-static void on_resize(uv_signal_t *handle, int signal) {
-  (void)signal;
-  uv_stop(handle->loop);
+static void on_wake(uv_async_t *h) { uv_stop(h->loop); }
+static void on_resize(uv_signal_t *h, int sig) {
+  (void)sig;
+  uv_stop(h->loop);
 }
-
-/* Sets up the terminal's loop and handles, recording each part in `parts`. */
-static int terminal_setup(MsTerminal *terminal) {
-  int code = uv_loop_init(&terminal->loop);
-  if (code < 0) {
-    return code;
-  }
-  terminal->parts |= MS_TERMINAL_LOOP;
-  code = uv_tty_init(&terminal->loop, &terminal->input, MS_TERMINAL_INPUT_FD, 1);
-  if (code < 0) {
-    return code;
-  }
-  terminal->parts |= MS_TERMINAL_INPUT;
-  code = uv_tty_init(&terminal->loop, &terminal->output, MS_TERMINAL_OUTPUT_FD, 0);
-  if (code < 0) {
-    return code;
-  }
-  terminal->parts |= MS_TERMINAL_OUTPUT;
-  code = uv_async_init(&terminal->loop, &terminal->wake, on_wake);
-  if (code < 0) {
-    return code;
-  }
-  terminal->parts |= MS_TERMINAL_WAKE;
-  code = uv_signal_init(&terminal->loop, &terminal->resize);
-  if (code < 0) {
-    return code;
-  }
-  terminal->parts |= MS_TERMINAL_RESIZE;
-  code = uv_signal_start(&terminal->resize, on_resize, SIGWINCH);
-  if (code < 0) {
-    return code;
-  }
-  code = uv_tty_set_mode(&terminal->input, UV_TTY_MODE_RAW);
-  if (code >= 0) {
-    terminal->parts |= MS_TERMINAL_RAW;
-  }
-  return code;
+static void on_timeout(uv_timer_t *t) { uv_stop(t->loop); }
+static void handle_drop(MsObj *o) {
+  MsTerminalHandle *h = (MsTerminalHandle *)o;
+  MsTerminal *t = h->term;
+  ms_free(h);
+  if (atomic_fetch_sub(&t->handles, 1) == 1) term_close(t, true);
+  term_release(t);
 }
-
-static void handle_drop(MsObj *object) {
-  MsTerminalHandle *handle = (MsTerminalHandle *)object;
-  MsTerminal *terminal = handle->terminal;
-  ms_free(handle);
-  /* The last handle's drop closes the terminal; a read still running holds its own reference. */
-  if (atomic_fetch_sub(&terminal->handles, 1) == 1) {
-    terminal_close(terminal, true);
-  }
-  ms_terminal_release(terminal);
-}
-
-/* A handle that owns one reference of `terminal`. */
-static MsTerminalHandle *handle_new(MsTerminal *terminal) {
-  MsTerminalHandle *handle = ms_alloc_zeroed(sizeof *handle);
-  atomic_fetch_add(&terminal->handles, 1);
-  handle->header.drop = handle_drop;
-  handle->terminal = terminal;
-  return handle;
-}
-
-/* A new terminal in raw mode, with one reference for the caller, or NULL with `err` set. */
-static MsTerminal *terminal_open(MsString *err) {
-  MsTerminal *terminal = ms_alloc_zeroed(sizeof *terminal);
-  atomic_init(&terminal->references, 1);
-  atomic_init(&terminal->handles, 0);
-  atomic_init(&terminal->closed, false);
-  terminal->restore = ms_strbuild_new();
-  terminal->text = ms_strbuild_new();
-  if (uv_mutex_init(&terminal->read_lock) < 0) {
-    *err = ms_string_from_span(ms_span_of_text("cannot enter raw mode"));
-    ms_free(terminal);
-    return NULL;
-  }
-  terminal->input_was_nonblocking = is_nonblocking(MS_TERMINAL_INPUT_FD);
-  terminal->output_was_nonblocking = is_nonblocking(MS_TERMINAL_OUTPUT_FD);
-  if (terminal_setup(terminal) < 0) {
-    *err = ms_string_from_span(ms_span_of_text("cannot enter raw mode"));
-    terminal_destroy(terminal);
-    return NULL;
-  }
-  return terminal;
+static MsObj *new_handle(MsTerminal *t) {
+  MsTerminalHandle *h = ms_alloc_zeroed(sizeof *h);
+  atomic_fetch_add(&t->handles, 1);
+  h->header.drop = handle_drop;
+  h->term = t;
+  return &h->header;
 }
 
 uint8_t msstd_terminal_raw_mode(MsObj **out, MsString *err) {
   *err = ms_string_empty();
-  if (!raw_mode_capable()) {
-    return MS_STATUS_NOT_TERMINAL;
-  }
-  if (atomic_load(&active_terminal) != NULL) {
-    return MS_STATUS_BUSY;
-  }
-  MsTerminal *terminal = terminal_open(err);
-  if (terminal == NULL) {
+  if (!is_tty(0) || !is_tty(1)) return MS_STATUS_NOT_TERMINAL;
+  if (atomic_load(&active_term) != NULL) return MS_STATUS_BUSY;
+  MsTerminal *t = ms_alloc_zeroed(sizeof *t);
+  atomic_init(&t->refs, 1);
+  atomic_init(&t->handles, 0);
+  atomic_init(&t->closed, false);
+  t->restore = ms_strbuild_new();
+  if (uv_mutex_init(&t->read_lock) < 0) {
+    ms_free(t);
+    *err = ms_string_from_span(ms_span_of_text("cannot enter raw mode"));
     return MS_STATUS_FAILED;
   }
-  MsTerminal *expected = NULL;
-  if (!atomic_compare_exchange_strong(&active_terminal, &expected, terminal)) {
-    terminal_close(terminal, true);
-    ms_terminal_release(terminal);
+  t->in_nb = fd_nb(0);
+  t->out_nb = fd_nb(1);
+  int rc = uv_loop_init(&t->loop);
+  if (rc >= 0) {
+    t->parts |= P_LOOP;
+    rc = uv_tty_init(&t->loop, &t->input, 0, 1);
+  }
+  if (rc >= 0) {
+    t->parts |= P_IN;
+    rc = uv_tty_init(&t->loop, &t->output, 1, 0);
+  }
+  if (rc >= 0) {
+    t->parts |= P_OUT;
+    rc = uv_async_init(&t->loop, &t->wake, on_wake);
+  }
+  if (rc >= 0) {
+    t->parts |= P_WAKE;
+    rc = uv_signal_init(&t->loop, &t->resize);
+  }
+  if (rc >= 0) {
+    t->parts |= P_SIG;
+    rc = uv_signal_start(&t->resize, on_resize, SIGWINCH);
+  }
+  if (rc >= 0) rc = uv_tty_set_mode(&t->input, UV_TTY_MODE_RAW);
+  if (rc < 0) {
+    term_release(t);
+    *err = ms_string_from_span(ms_span_of_text("cannot enter raw mode"));
+    return MS_STATUS_FAILED;
+  }
+  t->parts |= P_RAW;
+  MsTerminal *exp = NULL;
+  if (!atomic_compare_exchange_strong(&active_term, &exp, t)) {
+    term_close(t, true);
+    term_release(t);
     return MS_STATUS_BUSY;
   }
-  if (!atomic_flag_test_and_set(&exit_hook_registered)) {
-    msrt_process_on_exit(restore_at_exit);
-  }
-  *out = &handle_new(terminal)->header;
+  if (!atomic_flag_test_and_set(&exit_reg)) msrt_process_on_exit(restore_at_exit);
+  *out = new_handle(t);
   return MS_STATUS_OK;
 }
-
-/* ---- handles ---- */
-
-static MsTerminal *terminal_of(const MsObj *object) { return ((const MsTerminalHandle *)object)->terminal; }
-
-MsObj *msstd_terminal_raw_terminal_share(const MsObj *handle) {
-  MsTerminal *terminal = terminal_of(handle);
-  ms_terminal_retain(terminal);
-  return &handle_new(terminal)->header;
+static MsTerminal *of(const MsObj *o) { return ((const MsTerminalHandle *)o)->term; }
+MsObj *msstd_terminal_raw_terminal_share(const MsObj *h) {
+  MsTerminal *t = of(h);
+  atomic_fetch_add(&t->refs, 1);
+  return new_handle(t);
 }
-
-void msstd_terminal_raw_terminal_close(const MsObj *handle) { terminal_close(terminal_of(handle), true); }
-
-void msstd_terminal_raw_terminal_set_restore(const MsObj *handle, const MsString *text) {
-  MsTerminal *terminal = terminal_of(handle);
-  ms_strbuild_clear(&terminal->restore);
-  ms_strbuild_append(&terminal->restore, ms_string_span(text));
+void msstd_terminal_raw_terminal_close(const MsObj *h) { term_close(of(h), true); }
+void msstd_terminal_raw_terminal_set_restore(const MsObj *h, const MsString *text) {
+  MsTerminal *t = of(h);
+  ms_strbuild_clear(&t->restore);
+  ms_strbuild_append(&t->restore, ms_string_span(text));
 }
-
-/* ---- size and writes ---- */
-
-/* The size of the terminal, from its output and failing that its input. */
-static bool terminal_size(MsTerminal *terminal, int *columns, int *rows) {
-  return uv_tty_get_winsize(&terminal->output, columns, rows) == 0 ||
-         uv_tty_get_winsize(&terminal->input, columns, rows) == 0;
-}
-
-uint8_t msstd_terminal_raw_terminal_size(const MsObj *handle, MsTerminalSize *out) {
-  MsTerminal *terminal = terminal_of(handle);
+uint8_t msstd_terminal_raw_terminal_size(const MsObj *h, MsTerminalSize *out) {
   *out = (MsTerminalSize){0};
-  int columns = 0;
-  int rows = 0;
   if (ms_fail_cancel_requested()) {
     ms_cancel_deliver();
     return MS_STATUS_CANCELLED;
   }
-  if (atomic_load(&terminal->closed)) {
-    return MS_STATUS_CLOSED;
-  }
-  if (!terminal_size(terminal, &columns, &rows)) {
+  MsTerminal *t = of(h);
+  if (atomic_load(&t->closed)) return MS_STATUS_CLOSED;
+  int cols = 0, rows = 0;
+  if (uv_tty_get_winsize(&t->output, &cols, &rows) != 0 && uv_tty_get_winsize(&t->input, &cols, &rows) != 0)
     return MS_STATUS_NOT_TERMINAL;
-  }
-  out->columns = columns;
-  out->rows = rows;
+  *out = (MsTerminalSize){cols, rows};
   return MS_STATUS_OK;
 }
-
-uint8_t msstd_terminal_raw_terminal_write(const MsObj *handle, const MsString *text, MsString *err) {
-  MsTerminal *terminal = terminal_of(handle);
+uint8_t msstd_terminal_raw_terminal_write(const MsObj *h, const MsString *text, MsString *err) {
   *err = ms_string_empty();
   if (ms_fail_cancel_requested()) {
     ms_cancel_deliver();
     return MS_STATUS_CANCELLED;
   }
-  if (atomic_load(&terminal->closed)) {
-    return MS_STATUS_CLOSED;
-  }
-  if (terminal_write(terminal, ms_string_span(text), true)) {
-    return MS_STATUS_OK;
-  }
+  MsTerminal *t = of(h);
+  if (atomic_load(&t->closed)) return MS_STATUS_CLOSED;
+  if (write_all(t, ms_string_span(text), true)) return MS_STATUS_OK;
   if (ms_fail_cancel_requested()) {
     ms_cancel_deliver();
     return MS_STATUS_CANCELLED;
@@ -418,16 +260,83 @@ uint8_t msstd_terminal_raw_terminal_write(const MsObj *handle, const MsString *t
   *err = ms_string_from_span(ms_span_of_text("cannot write to the terminal"));
   return MS_STATUS_FAILED;
 }
-
-uint8_t msstd_terminal_raw_terminal_read(const MsObj *handle, uint8_t quick, MsString *out) {
-  MsTerminal *terminal = terminal_of(handle);
-  *out = ms_string_empty();
-  const uint8_t status = ms_terminal_read(terminal, quick != 0);
-  if (status == MS_STATUS_OK) {
-    *out = ms_string_from_span(ms_strbuild_span(&terminal->text));
-    ms_strbuild_clear(&terminal->text);
-  } else if (status == MS_STATUS_CANCELLED) {
-    ms_cancel_deliver();
+static void on_alloc(uv_handle_t *h, size_t n, uv_buf_t *b) {
+  ReadWait *w = h->data;
+  (void)n;
+  *b = atomic_load(&w->term->abandoned) ? uv_buf_init(NULL, 0) : uv_buf_init((char *)w->buf, READ_CAP);
+}
+static void on_read(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
+  ReadWait *w = s->data;
+  (void)b;
+  if (n == 0) return;
+  if (n > 0)
+    w->len = (size_t)n;
+  else if (n != UV_ENOBUFS)
+    w->ended = true;
+  (void)uv_read_stop(s);
+  uv_stop(s->loop);
+}
+static void read_run(void *p) {
+  ReadWait *w = p;
+  MsTerminal *t = w->term;
+  uv_mutex_lock(&t->read_lock);
+  if (atomic_load(&t->closed)) {
+    w->ended = true;
+    uv_mutex_unlock(&t->read_lock);
+    return;
   }
-  return status;
+  atomic_store(&t->abandoned, false);
+  t->input.data = w;
+  (void)uv_timer_init(&t->loop, &w->timer);
+  if (w->quick) (void)uv_timer_start(&w->timer, on_timeout, QUICK_MS, 0);
+  if (uv_read_start((uv_stream_t *)&t->input, on_alloc, on_read) < 0)
+    w->ended = true;
+  else {
+    (void)uv_run(&t->loop, UV_RUN_DEFAULT);
+    (void)uv_read_stop((uv_stream_t *)&t->input);
+  }
+  uv_timer_stop(&w->timer);
+  uv_close((uv_handle_t *)&w->timer, NULL);
+  (void)uv_run(&t->loop, UV_RUN_NOWAIT);
+  uv_mutex_unlock(&t->read_lock);
+}
+static void read_free(void *p) {
+  ReadWait *w = p;
+  term_release(w->term);
+  ms_free(w);
+}
+uint8_t msstd_terminal_raw_terminal_read_bytes(const MsObj *h, uint8_t quick, MsBytes *out) {
+  *out = (MsBytes){0};
+  if (ms_fail_cancel_requested()) {
+    ms_cancel_deliver();
+    return MS_STATUS_CANCELLED;
+  }
+  MsTerminal *t = of(h);
+  if (atomic_load(&t->closed)) return MS_STATUS_CLOSED;
+  ReadWait *w = ms_alloc_zeroed(sizeof *w);
+  atomic_fetch_add(&t->refs, 1);
+  w->term = t;
+  w->quick = quick != 0;
+  const MsPoolWait outcome = ms_pool_run(read_run, read_free, w, -1);
+  if (outcome != MS_POOL_DONE) {
+    atomic_store(&t->abandoned, true);
+    (void)uv_async_send(&t->wake);
+    if (outcome == MS_POOL_TIMED_OUT) return MS_STATUS_TIMED_OUT;
+    ms_cancel_deliver();
+    return MS_STATUS_CANCELLED;
+  }
+  uint8_t st = MS_STATUS_OK;
+  if (w->len == 0)
+    st = (w->ended || atomic_load(&t->closed)) ? MS_STATUS_CLOSED
+                                               : (ms_task_read_limit_passed() ? MS_STATUS_TIMED_OUT : MS_STATUS_NONE);
+  else
+    *out = ms_bytes_from_span(ms_span_of(w->buf, w->len));
+  read_free(w);
+  if (ms_fail_cancel_requested()) {
+    ms_bytes_free(out);
+    *out = (MsBytes){0};
+    ms_cancel_deliver();
+    return MS_STATUS_CANCELLED;
+  }
+  return st;
 }

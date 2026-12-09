@@ -45,24 +45,12 @@ MsSpan ms_message_lowered(MsArena *arena, MsSpan text) {
 
 static void append_conversion(MsStrBuild *builder, char conversion, va_list *arguments) {
   switch (conversion) {
-  case 's':
-    ms_strbuild_append_text(builder, va_arg(*arguments, const char *));
-    return;
-  case 'S':
-    ms_strbuild_append(builder, *va_arg(*arguments, const MsSpan *));
-    return;
-  case 'z':
-    ms_strbuild_append_u64(builder, va_arg(*arguments, size_t));
-    return;
-  case 'u':
-    ms_strbuild_append_u64(builder, va_arg(*arguments, unsigned));
-    return;
-  case 'c':
-    ms_strbuild_append_byte(builder, (uint8_t)va_arg(*arguments, int));
-    return;
-  default:
-    ms_strbuild_append_byte(builder, (uint8_t)conversion);
-    return;
+    case 's': ms_strbuild_append_text(builder, va_arg(*arguments, const char *)); return;
+    case 'S': ms_strbuild_append(builder, *va_arg(*arguments, const MsSpan *)); return;
+    case 'z': ms_strbuild_append_u64(builder, va_arg(*arguments, size_t)); return;
+    case 'u': ms_strbuild_append_u64(builder, va_arg(*arguments, unsigned)); return;
+    case 'c': ms_strbuild_append_byte(builder, (uint8_t)va_arg(*arguments, int)); return;
+    default: ms_strbuild_append_byte(builder, (uint8_t)conversion); return;
   }
 }
 

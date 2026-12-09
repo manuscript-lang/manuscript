@@ -3,6 +3,8 @@ import (
 	ReadStream from "@std/io/io.ms",
 	parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
+
+	invalid_input from "@std/internal/errors.ms",
 )
 
 /*
@@ -34,13 +36,21 @@ export fn quote_ascii(text String) String {
 
 fn quote_with(text String, ascii_only Bool) String {
 	var out = "\""
-	var run_start = 0
-	var i = 0
+	var run_start UInt = 0
+	var i UInt = 0
 	total := text.length()
 
 	while i < total {
 		c := text.scalar_at(i)
-		width := if c < 128 { 1 } else if c < 2048 { 2 } else if c < 65536 { 3 } else { 4 }
+		var width UInt = 4
+
+		if c < 128 {
+			width = 1
+		} else if c < 2048 {
+			width = 2
+		} else if c < 65536 {
+			width = 3
+		}
 
 		if c == 34 {
 			if i > run_start { out += text.view(run_start, i) }
@@ -63,12 +73,8 @@ fn quote_with(text String, ascii_only Bool) String {
 			out += "\\t"
 			run_start = i + width
 		} else if (
-			c < 32
-			or (c >= 127 and c <= 159)
-			or c == 8232
-			or c == 8233
-			or (c >= 8234 and c <= 8238)
-			or (c >= 8294 and c <= 8297)
+			c < 32 or (c >= 127 and c <= 159) or c == 8232 or c == 8233
+			or (c >= 8234 and c <= 8238) or (c >= 8294 and c <= 8297)
 			or (ascii_only and c > 127)
 		) {
 			if i > run_start { out += text.view(run_start, i) }
@@ -95,22 +101,22 @@ Any other escape, or text that is not fully quoted, returns `EINVAL`.
 export fn unquote(text String) String! {
 	cs := text.scalar_values()
 	if cs.length() < 2 or cs[0] != 34 or cs[cs.length() - 1] != 34 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	var out = List[Int]()
-	var i = 1
+	var i UInt = 1
 	end := cs.length() - 1
 
 	while i < end {
 		c := cs[i]
-		if c == 34 { return error(Error("invalid input", kind: "EINVAL")) }
+		if c == 34 { return error(invalid_input()) }
 
 		if c != 92 {
 			out.append(c)
 			i += 1
 		} else if i + 1 >= end {
-			return error(Error("invalid input", kind: "EINVAL"))
+			return error(invalid_input())
 		} else {
 			e := cs[i + 1]
 			i += 2
@@ -136,13 +142,10 @@ export fn unquote(text String) String! {
 						or not (
 							(digit >= 48 and digit <= 57)
 							or (digit >= 65 and digit <= 70)
-							or (
-								digit >= 97
-								and digit <= 102
-							)
+							or (digit >= 97 and digit <= 102)
 						)
 					) {
-						return error(Error("invalid input", kind: "EINVAL"))
+						return error(invalid_input())
 					}
 
 					hex.append(digit)
@@ -150,19 +153,19 @@ export fn unquote(text String) String! {
 				}
 
 				if j >= end or hex.is_empty() {
-					return error(Error("invalid input", kind: "EINVAL"))
+					return error(invalid_input())
 				}
 
 				digits := from_scalars(hex)?
 				value := parse_int(digits, 16)
 				if value.is_error() {
-					return error(Error("invalid input", kind: "EINVAL"))
+					return error(invalid_input())
 				}
 
 				out.append(value.get_or(0))
 				i = j + 1
 			} else {
-				return error(Error("invalid input", kind: "EINVAL"))
+				return error(invalid_input())
 			}
 		}
 	}
@@ -175,7 +178,7 @@ type ScalarSource {
 	// The UTF-8 text, encoded once by `scalars`.
 	bytes Bytes
 	// Byte offset of the next scalar, always on a scalar boundary.
-	at Int
+	at UInt
 }
 
 // The next scalar as a one-scalar String, or null at the end.
@@ -194,7 +197,7 @@ fn move ScalarSource.close() Void! {
 }
 
 // Bytes in the scalar a lead byte starts.
-fn scalar_width(lead Int) Int {
+fn scalar_width(lead Int) UInt {
 	if lead < 128 { return 1 }
 	if lead < 224 { return 2 }
 	if lead < 240 { return 3 }

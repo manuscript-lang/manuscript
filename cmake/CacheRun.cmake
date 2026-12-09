@@ -9,7 +9,7 @@ file(WRITE "${WORK}/src/a.ms"
   "export fn compute_a(n Int) Int {\n  if n <= 1 { return n }\n  return compute_a(n - 1) + compute_a(n - 2)\n}\n")
 file(WRITE "${WORK}/src/b.ms"
   "export fn extra_b(k Int) String {\n  if k <= 0 { return \"initial long string literal in b.ms for cache test\" }\n  return extra_b(k - 1)\n}\n\n"
-  "export fn compute_b(n Int) Int {\n  if n <= 0 {\n    s := extra_b(1)\n    return 7 + s.length() - s.length()\n  }\n  return compute_b(n - 1) + n * 2\n}\n\n"
+  "export fn compute_b(n Int) Int {\n  if n <= 0 {\n    s := extra_b(1)\n    return 7 + ((s.length() - s.length()).to_int() or 0)\n  }\n  return compute_b(n - 1) + n * 2\n}\n\n"
   "export fn explode(x Int) Int {\n  if x < 0 { return explode(x + 1) }\n  xs := [1, 2, 3]\n  return xs[x]\n}\n")
 file(WRITE "${WORK}/src/c.ms"
   "export fn compute_c(n Int) Int {\n  if n <= 0 { return 11 }\n  return compute_c(n - 1) + n * 3\n}\n")
@@ -178,7 +178,7 @@ endif()
 # tables_set) must hit, AND early cutoff must keep a.ms, c.ms, and main.ms hitting `.msmod` (3 hit, 1 miss)!
 file(WRITE "${WORK}/src/b.ms"
   "export fn extra_b(k Int) String {\n  if k <= 0 { return \"edited long string literal in b.ms shifting data ids\" }\n  return extra_b(k - 1)\n}\n\n"
-  "export fn compute_b(n Int) Int {\n  if n <= 0 {\n    s := extra_b(1)\n    return 8 + s.length() - s.length()\n  }\n  return compute_b(n - 1) + n * 2\n}\n\n"
+  "export fn compute_b(n Int) Int {\n  if n <= 0 {\n    s := extra_b(1)\n    return 8 + ((s.length() - s.length()).to_int() or 0)\n  }\n  return compute_b(n - 1) + n * 2\n}\n\n"
   "export fn explode(x Int) Int {\n  if x < 0 { return explode(x + 1) }\n  xs := [1, 2, 3]\n  return xs[x]\n}\n")
 run_checked("debug 1-file edit" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/dbg3${exe_suffix}")
 if(NOT LAST_ERR MATCHES "cache: 4 hit, 1 miss")
@@ -306,7 +306,7 @@ endif()
 
 file(WRITE "${WORK}/src/b.ms"
   "export fn extra_b(k Int) String {\n  if k <= 0 { return \"second edited long string literal in b.ms for release check\" }\n  return extra_b(k - 1)\n}\n\n"
-  "export fn compute_b(n Int) Int {\n  if n <= 0 {\n    s := extra_b(1)\n    return 9 + s.length() - s.length()\n  }\n  return compute_b(n - 1) + n * 2\n}\n\n"
+  "export fn compute_b(n Int) Int {\n  if n <= 0 {\n    s := extra_b(1)\n    return 9 + ((s.length() - s.length()).to_int() or 0)\n  }\n  return compute_b(n - 1) + n * 2\n}\n\n"
   "export fn explode(x Int) Int {\n  if x < 0 { return explode(x + 1) }\n  xs := [1, 2, 3]\n  return xs[x]\n}\n")
 run_checked("release 1-file edit" "${MS_C}" build "${WORK}/ms.toml" --build-type Release -o "${WORK}/rel3${exe_suffix}")
 if(NOT LAST_ERR MATCHES "cache: [3-9][0-9]* hit, [1-9][0-9]* miss")
@@ -418,7 +418,7 @@ set(OWN_WORK "${WORK}/own_probe")
 file(MAKE_DIRECTORY "${OWN_WORK}/src")
 file(WRITE "${OWN_WORK}/ms.toml" "[project]\nname = \"own_probe\"\nsource = \"src\"\nentry = \"src/main.ms\"\n")
 file(WRITE "${OWN_WORK}/src/b.ms"
-  "export fn use_list(xs List[Int]) Int {\n  return xs.length()\n}\n")
+  "export fn use_list(xs List[Int]) UInt {\n  return xs.length()\n}\n")
 file(WRITE "${OWN_WORK}/src/main.ms"
   "import use_list from \"./b.ms\"\n"
   "fn main() Void {\n  xs := [1, 2, 3]\n  a := use_list(xs)\n  b := xs.length()\n  print(f\"{a + b}\")\n}\n")
@@ -428,7 +428,7 @@ if(NOT LAST_ERR MATCHES "own cache: 2 hit, 0 miss")
   message(FATAL_ERROR "expected warm own_probe to hit own cache (2 hit, 0 miss), got stderr:\n${LAST_ERR}")
 endif()
 file(WRITE "${OWN_WORK}/src/b.ms"
-  "export fn use_list(xs List[Int]) Int {\n  bag := [xs]\n  return bag.length()\n}\n")
+  "export fn use_list(xs List[Int]) UInt {\n  bag := [xs]\n  return bag.length()\n}\n")
 execute_process(COMMAND "${MS_C}" check --only types "${OWN_WORK}/ms.toml" WORKING_DIRECTORY "${OWN_WORK}"
   RESULT_VARIABLE own_status OUTPUT_VARIABLE own_out ERROR_VARIABLE own_err)
 if(own_status EQUAL 0)

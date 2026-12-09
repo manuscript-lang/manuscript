@@ -60,7 +60,7 @@ test "inlined callbacks" {
 	expect_true(
 		(
 			items.map(
-				fn(v Int) Int => (
+				fn(v Int) UInt => (
 					items
 					.filter(fn(w Int) Bool => w == v)
 					.length()
@@ -129,7 +129,7 @@ test "inlined callbacks" {
 // expect-formatted: \texpect_true(
 // expect-formatted: \t\t(
 // expect-formatted: \t\t\titems.map(
-// expect-formatted: \t\t\t\tfn(v Int) Int => (
+// expect-formatted: \t\t\t\tfn(v Int) UInt => (
 // expect-formatted: \t\t\t\t\titems
 // expect-formatted: \t\t\t\t\t.filter(fn(w Int) Bool => w == v)
 // expect-formatted: \t\t\t\t\t.length()

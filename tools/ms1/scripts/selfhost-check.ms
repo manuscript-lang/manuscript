@@ -49,7 +49,7 @@ fn passes() List[Pass] {
 		Pass(phase: "run", build_type: "Release"),
 		Pass(phase: "run", build_type: "Debug"),
 		Pass(phase: "test", build_type: "Release"),
-		Pass(phase: "test", build_type: "Debug"),
+		Pass(phase: "test", build_type: "Debug")
 	]
 }
 
@@ -71,9 +71,7 @@ fn failures(ms, ms1 String, pass Pass) List[String] {
 	text := (out.get().stdout.decode_utf8() or "")
 	lines := text.split("\n")
 	for line in lines {
-		if line.starts_with(
-			f"{phase}: "
-		) { print(f"{label} {line}") }
+		if line.starts_with(f"{phase}: ") { print(f"{label} {line}") }
 	}
 	return lines.filter(line => line.starts_with("FAIL ")).map(
 		line => f"{label} {line.slice(5, line.length())}"
@@ -94,8 +92,7 @@ fn command_failures(ms, ms1 String) List[String] {
 	}
 	return lines.filter(line => line.starts_with("FAIL tests/commands/")).map(
 		line => "commands " + line.slice(
-			20,
-			line.index_of(":") or line.length(),
+			20, line.index_of(":") or line.length()
 		)
 	)
 }

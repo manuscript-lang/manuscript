@@ -50,7 +50,7 @@ fn wrapped(var c Counter, next fn(var Counter) Void) Void {
 }
 
 fn rewrap(var xs List[Int]) Void {
-	xs = [xs.length(), xs[0]]
+	xs = [(xs.length().to_int() or 0), xs[0]]
 }
 
 test "a var parameter of an interface type is wrapped in place" {

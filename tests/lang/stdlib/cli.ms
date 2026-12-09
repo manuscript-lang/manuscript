@@ -28,15 +28,10 @@ fn serve(options ServeOptions) Int! {
 }
 
 fn common_flags() List[Flag] {
-	return [
-		Flag(
-			name: "verbose",
-			kind: FlagKind.Bool,
-			short: "v",
-			persistent: true,
-			help: "Print more",
-		)
-	]
+	return [Flag(
+		name: "verbose", kind: FlagKind.Bool, short: "v", persistent: true,
+		help: "Print more"
+	)]
 }
 
 fn serve_command() Command {
@@ -45,13 +40,8 @@ fn serve_command() Command {
 		about: "Run the server",
 		flags: [
 			Flag("port", FlagKind.Int, "p", "8080", "Listen port"),
-			Flag(
-				"mode",
-				FlagKind.String,
-				default: "dev",
-				choices: ["dev", "prod"],
-			),
-			Flag("tags", FlagKind.List),
+			Flag("mode", FlagKind.String, default: "dev", choices: ["dev", "prod"]),
+			Flag("tags", FlagKind.List)
 		],
 		args: [Arg("root", "Directory to serve")],
 		run: options => serve(options),
@@ -70,12 +60,11 @@ fn remote_group() Command {
 		name: "add",
 		flags: [Flag("dry-run", FlagKind.Bool)],
 		args: [
-			Arg("name"),
-			Arg("url", required: false),
-			Arg("extra", required: false, rest: true),
+			Arg("name"), Arg("url", required: false),
+			Arg("extra", required: false, rest: true)
 		],
 		run: options => ok(
-			options.extra.length() + (
+			(options.extra.length().to_int() or 0) + (
 				if options.dry_run { 100 } else { 0 }
 			) + (if options.url != null { 10 } else { 0 })
 		),
@@ -85,10 +74,8 @@ fn remote_group() Command {
 
 fn app() Command {
 	return Command(
-		name: "tool",
-		about: "Manage projects",
-		flags: common_flags(),
-		children: [serve_command(), remote_group()],
+		name: "tool", about: "Manage projects", flags: common_flags(),
+		children: [serve_command(), remote_group()]
 	)
 }
 
@@ -132,14 +119,12 @@ test "run rejects paths outside this command root" {
 
 test "flags take values in every spelling and persistent flags work on both sides" {
 	matches := (
-		expect_ok(
-			run(
-				[
-					"-v", "serve", "--port=9090", "-p", "7", "--mode", "prod", "--tags",
-					"a", "--tags=b", "--", "-x"
-				]
-			)
-		)?
+		expect_ok(run(
+			[
+				"-v", "serve", "--port=9090", "-p", "7", "--mode", "prod", "--tags",
+				"a", "--tags=b", "--", "-x"
+			]
+		))?
 	)
 	expect_equal(matches.int("port"), 7)?
 	expect_equal(matches.string("mode"), "prod")?
@@ -167,33 +152,31 @@ test "usage errors name the problem" {
 	(
 		expect_equal(
 			failure(["serve", "a", "--port", "x"])?,
-			"cli: flag port: x is not an integer",
+			"cli: flag port: x is not an integer"
 		)?
 	)
 	(
 		expect_equal(
 			failure(["serve", "a", "--port", "1.5"])?,
-			"cli: flag port: 1.5 is not an integer",
+			"cli: flag port: 1.5 is not an integer"
 		)?
 	)
 	(
 		expect_equal(
 			failure(["serve", "a", "--mode", "x"])?,
-			"cli: flag mode: x is not one of dev, prod",
+			"cli: flag mode: x is not one of dev, prod"
 		)?
 	)
 	(
 		expect_equal(
-			failure(["serve", "a", "--port"])?,
-			"cli: flag --port needs a value",
+			failure(["serve", "a", "--port"])?, "cli: flag --port needs a value"
 		)?
 	)
 	expect_equal(failure(["serve", "a", "--nope"])?, "cli: unknown flag --nope")?
 	expect_equal(failure(["bogus"])?, "cli: unknown command bogus for tool")?
 	(
 		expect_equal(
-			failure(["remote", "bogus"])?,
-			"cli: unknown command bogus for tool remote",
+			failure(["remote", "bogus"])?, "cli: unknown command bogus for tool remote"
 		)?
 	)
 }
@@ -225,25 +208,19 @@ test "float flags reject NaN and infinities" {
 	for text in ["NaN", "Infinity", "-Infinity"] {
 		(
 			expect_equal(
-				(
-					expect_error(
-						ratio.parse(["--ratio", text.clone()])
-					)?
-				).message,
-				f"cli: flag ratio: {text} is not a number",
+				(expect_error(ratio.parse(["--ratio", text.clone()]))?).message,
+				f"cli: flag ratio: {text} is not a number"
 			)?
 		)
 	}
 	void expect_ok(ratio.parse(["--ratio", "1e5"]))?
 
 	bad_default := Command(
-		name: "x",
-		flags: [Flag(name: "ratio", kind: FlagKind.Float, default: "NaN")],
+		name: "x", flags: [Flag(name: "ratio", kind: FlagKind.Float, default: "NaN")]
 	)
 	(
 		expect_contains(
-			(expect_error(bad_default.parse([]))?).message,
-			"default NaN does not fit",
+			(expect_error(bad_default.parse([]))?).message, "default NaN does not fit"
 		)?
 	)
 }
@@ -252,20 +229,17 @@ test "schema mistakes are reported before parsing" {
 	duplicate := Command(
 		name: "x",
 		flags: [
-			Flag(name: "a", kind: FlagKind.Bool),
-			Flag(name: "a", kind: FlagKind.String),
+			Flag(name: "a", kind: FlagKind.Bool), Flag(name: "a", kind: FlagKind.String)
 		],
 	)
 	expect_contains((expect_error(duplicate.parse([]))?).message, "duplicate flag a")?
 
 	bad_default := Command(
-		name: "x",
-		flags: [Flag(name: "n", kind: FlagKind.Int, default: "z")],
+		name: "x", flags: [Flag(name: "n", kind: FlagKind.Int, default: "z")]
 	)
 	(
 		expect_contains(
-			(expect_error(bad_default.parse([]))?).message,
-			"default z does not fit",
+			(expect_error(bad_default.parse([]))?).message, "default z does not fit"
 		)?
 	)
 
@@ -278,8 +252,7 @@ test "schema mistakes are reported before parsing" {
 	reserved := Command(name: "x", children: [Command(name: "help")])
 	(
 		expect_contains(
-			(expect_error(reserved.parse([]))?).message,
-			"bad command name help",
+			(expect_error(reserved.parse([]))?).message, "bad command name help"
 		)?
 	)
 }
@@ -305,14 +278,7 @@ test "optional, rest and dashed names decode into record fields" {
 	expect_equal(expect_ok(handled(["remote", "add", "o"]))?, 0)?
 	(
 		expect_equal(
-			expect_ok(
-				handled(
-					[
-						"remote", "add", "o", "u", "x", "y", "--dry-run"
-					]
-				)
-			)?,
-			112,
+			expect_ok(handled(["remote", "add", "o", "u", "x", "y", "--dry-run"]))?, 112
 		)?
 	)
 }
@@ -325,8 +291,7 @@ test "a record that does not match the schema is reported when the handler runs"
 	match parsed {
 		Run(matches) => {
 			expect_contains(
-				(expect_error(tool.run(matches))?).message,
-				"does not match",
+				(expect_error(tool.run(matches))?).message, "does not match"
 			)?
 		}
 		Help(_) => return fail("help")
@@ -335,12 +300,8 @@ test "a record that does not match the schema is reported when the handler runs"
 
 test "help rows without text carry no trailing spaces" {
 	quiet := Command(
-		name: "t",
-		args: [Arg("file")],
-		children: [
-			Command(name: "sub"),
-			Command(name: "other-long", about: "Other"),
-		],
+		name: "t", args: [Arg("file")],
+		children: [Command(name: "sub"), Command(name: "other-long", about: "Other")]
 	)
 	text := expect_value(quiet.help())?
 	expect_contains(text, "  sub        \n".trim_end() + "\n")?
@@ -355,7 +316,7 @@ test "a usage style replaces the unknown-option and missing-value wording" {
 		name: "tool",
 		usage: UsageStyle(
 			unknown_flag: "unknown option {flag} for tool {command}",
-			missing_value: "{flag} needs a value for tool {command}",
+			missing_value: "{flag} needs a value for tool {command}"
 		),
 		children: [Command(name: "sub", flags: [Flag("name")])],
 	)

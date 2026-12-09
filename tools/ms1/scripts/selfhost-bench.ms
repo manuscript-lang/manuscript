@@ -118,27 +118,23 @@ fn build_target_env(options BenchOptions) Map[String, String] {
 	}
 
 	cranelift_path := resolve_tool_var(
-		options.cranelift,
-		"MS_CRANELIFT",
-		[f".artifacts/bootstrap/ms/lib/ms/lib/{shared_lib_name("cranelift")}"],
+		options.cranelift, "MS_CRANELIFT",
+		[f".artifacts/bootstrap/ms/lib/ms/lib/{shared_lib_name("cranelift")}"]
 	)
 	if cranelift_path != null {
 		vars.add("MS_CRANELIFT", cranelift_path.clone())
 	}
 
 	lld_path := resolve_tool_var(
-		options.lld,
-		"MS_LLD",
-		[f".artifacts/bootstrap/ms/lib/ms/bin/lld{exe()}"],
+		options.lld, "MS_LLD", [f".artifacts/bootstrap/ms/lib/ms/bin/lld{exe()}"]
 	)
 	if lld_path != null {
 		vars.add("MS_LLD", lld_path.clone())
 	}
 
 	runtime_path := resolve_tool_var(
-		options.runtime_dir,
-		"MS_RUNTIME_DIR",
-		[".artifacts/bootstrap/ms/lib/ms/runtime"],
+		options.runtime_dir, "MS_RUNTIME_DIR",
+		[".artifacts/bootstrap/ms/lib/ms/runtime"]
 	)
 	if runtime_path != null {
 		vars.add("MS_RUNTIME_DIR", runtime_path.clone())
@@ -206,9 +202,8 @@ type Measured {
 fn measure_here(payload Payload) Measured {
 	start := monotonic()
 	out := run(
-		payload.program,
-		payload.args.clone(),
-		RunOptions(env: payload.env.clone(), timeout: seconds(payload.timeout)),
+		payload.program, payload.args.clone(),
+		RunOptions(env: payload.env.clone(), timeout: seconds(payload.timeout))
 	).wait()
 	wall_ms := monotonic().difference(start).to_milliseconds()
 	if out.is_error() {
@@ -217,21 +212,14 @@ fn measure_here(payload Payload) Measured {
 
 	completed := out.get()
 	return Measured(
-		completed.exit_code,
-		wall_ms,
-		completed.max_resident_bytes,
-		"",
-		completed.stderr.decode_utf8() or "",
+		completed.exit_code, wall_ms, completed.max_resident_bytes, "",
+		completed.stderr.decode_utf8() or ""
 	)
 }
 
 fn measure_once(
-	label,
-	program String,
-	args List[String],
-	proc_env Map[String, String],
-	timeout_secs Int,
-	helper String,
+	label, program String, args List[String], proc_env Map[String, String],
+	timeout_secs Int, helper String
 ) Sample! {
 	payload := Payload(program.clone(), args.clone(), proc_env.clone(), timeout_secs)
 	text := stringify(payload, StringifyOptions())?
@@ -239,9 +227,8 @@ fn measure_once(
 	helper_env.add("MS_BENCH_PAYLOAD", text)
 
 	out := run(
-		helper,
-		["run", "tools/ms1/scripts/selfhost-bench.ms"],
-		RunOptions(env: helper_env, timeout: seconds(timeout_secs + 60)),
+		helper, ["run", "tools/ms1/scripts/selfhost-bench.ms"],
+		RunOptions(env: helper_env, timeout: seconds(timeout_secs + 60))
 	).wait()
 	if out.is_error() {
 		return error(
@@ -279,11 +266,9 @@ fn measure_once(
 	}
 
 	if host() != "windows" and measured.max_rss_bytes <= 0 {
-		return error(
-			Error(
-				f"selfhost-bench: {label} ({program}) reported non-positive RSS ({measured.max_rss_bytes})"
-			)
-		)
+		return error(Error(
+			f"selfhost-bench: {label} ({program}) reported non-positive RSS ({measured.max_rss_bytes})"
+		))
 	}
 
 	return ok(Sample(wall_ms: measured.wall_ms, max_rss_bytes: measured.max_rss_bytes))
@@ -339,27 +324,16 @@ fn format_ratio(value Float) String {
 }
 
 fn run_workload(
-	spec WorkloadSpec,
-	options BenchOptions,
-	oracle_env,
-	target_env Map[String, String],
+	spec WorkloadSpec, options BenchOptions, oracle_env, target_env Map[String, String]
 ) WorkloadResult! {
 	for _unused in 0..options.warmup {
 		void measure_once(
-			f"{spec.name} warmup oracle",
-			options.oracle,
-			spec.args,
-			oracle_env,
-			options.timeout,
-			options.oracle,
+			f"{spec.name} warmup oracle", options.oracle, spec.args, oracle_env,
+			options.timeout, options.oracle
 		)?
 		void measure_once(
-			f"{spec.name} warmup target",
-			options.target,
-			spec.args,
-			target_env,
-			options.timeout,
-			options.oracle,
+			f"{spec.name} warmup target", options.target, spec.args, target_env,
+			options.timeout, options.oracle
 		)?
 	}
 
@@ -371,20 +345,12 @@ fn run_workload(
 	for iter in 0..options.runs {
 		if iter % 2 == 0 {
 			o := measure_once(
-				f"{spec.name} oracle",
-				options.oracle,
-				spec.args,
-				oracle_env,
-				options.timeout,
-				options.oracle,
+				f"{spec.name} oracle", options.oracle, spec.args, oracle_env,
+				options.timeout, options.oracle
 			)?
 			t := measure_once(
-				f"{spec.name} target",
-				options.target,
-				spec.args,
-				target_env,
-				options.timeout,
-				options.oracle,
+				f"{spec.name} target", options.target, spec.args, target_env,
+				options.timeout, options.oracle
 			)?
 			oracle_times.append(o.wall_ms)
 			oracle_rss.append(o.max_rss_bytes)
@@ -392,20 +358,12 @@ fn run_workload(
 			target_rss.append(t.max_rss_bytes)
 		} else {
 			t := measure_once(
-				f"{spec.name} target",
-				options.target,
-				spec.args,
-				target_env,
-				options.timeout,
-				options.oracle,
+				f"{spec.name} target", options.target, spec.args, target_env,
+				options.timeout, options.oracle
 			)?
 			o := measure_once(
-				f"{spec.name} oracle",
-				options.oracle,
-				spec.args,
-				oracle_env,
-				options.timeout,
-				options.oracle,
+				f"{spec.name} oracle", options.oracle, spec.args, oracle_env,
+				options.timeout, options.oracle
 			)?
 			target_times.append(t.wall_ms)
 			target_rss.append(t.max_rss_bytes)
@@ -421,31 +379,18 @@ fn run_workload(
 	t_ratio := compute_ratio(t_ms, o_ms)
 	r_ratio := compute_ratio(t_rss, o_rss)
 	passed := t_ratio <= options.max_time_ratio and r_ratio <= options.max_rss_ratio
-	return ok(
-		WorkloadResult(
-			name: spec.name.clone(),
-			oracle_ms: o_ms,
-			target_ms: t_ms,
-			time_ratio: t_ratio,
-			oracle_rss_bytes: o_rss,
-			target_rss_bytes: t_rss,
-			rss_ratio: r_ratio,
-			passed: passed,
-		)
-	)
+	return ok(WorkloadResult(
+		name: spec.name.clone(), oracle_ms: o_ms, target_ms: t_ms, time_ratio: t_ratio,
+		oracle_rss_bytes: o_rss, target_rss_bytes: t_rss, rss_ratio: r_ratio,
+		passed: passed
+	))
 }
 
 fn render_table(report BenchReport) String! {
 	var table = Table(
 		columns: [
-			Align.Left,
-			Align.Right,
-			Align.Right,
-			Align.Right,
-			Align.Right,
-			Align.Right,
-			Align.Right,
-			Align.Left,
+			Align.Left, Align.Right, Align.Right, Align.Right, Align.Right, Align.Right,
+			Align.Right, Align.Left
 		]
 	)
 	table.add(
@@ -459,14 +404,10 @@ fn render_table(report BenchReport) String! {
 		label := if item.passed { "PASS" } else { "FAIL" }
 		table.add(
 			[
-				item.name.clone(),
-				f"{item.oracle_ms}",
-				f"{item.target_ms}",
-				format_ratio(item.time_ratio),
-				format_mb(item.oracle_rss_bytes),
-				format_mb(item.target_rss_bytes),
-				format_ratio(item.rss_ratio),
-				label.clone(),
+				item.name.clone(), f"{item.oracle_ms}", f"{item.target_ms}",
+				format_ratio(item.time_ratio), format_mb(item.oracle_rss_bytes),
+				format_mb(item.target_rss_bytes), format_ratio(item.rss_ratio),
+				label.clone()
 			]
 		)?
 	}
@@ -493,18 +434,14 @@ fn validate_options(options BenchOptions) Void! {
 		)
 	}
 	if options.max_time_ratio <= 0.0 {
-		return error(
-			Error(
-				f"selfhost-bench: --max-time-ratio must be > 0, got {options.max_time_ratio}"
-			)
-		)
+		return error(Error(
+			f"selfhost-bench: --max-time-ratio must be > 0, got {options.max_time_ratio}"
+		))
 	}
 	if options.max_rss_ratio <= 0.0 {
-		return error(
-			Error(
-				f"selfhost-bench: --max-rss-ratio must be > 0, got {options.max_rss_ratio}"
-			)
-		)
+		return error(Error(
+			f"selfhost-bench: --max-rss-ratio must be > 0, got {options.max_rss_ratio}"
+		))
 	}
 	if not path_exists(options.oracle) {
 		return error(
@@ -546,14 +483,10 @@ fn run_bench(options BenchOptions) Int! {
 	}
 
 	report := BenchReport(
-		oracle: options.oracle.clone(),
-		target: options.target.clone(),
-		runs: options.runs,
-		warmup: options.warmup,
-		max_time_ratio: options.max_time_ratio,
-		max_rss_ratio: options.max_rss_ratio,
-		passed: all_passed,
-		workloads: results,
+		oracle: options.oracle.clone(), target: options.target.clone(),
+		runs: options.runs, warmup: options.warmup,
+		max_time_ratio: options.max_time_ratio, max_rss_ratio: options.max_rss_ratio,
+		passed: all_passed, workloads: results
 	)
 
 	if options.json {
@@ -594,28 +527,21 @@ export fn main() Int {
 		about: "Benchmark self-hosted ms against C ms for wall-time and peak RSS",
 		flags: [
 			Flag(
-				"target",
-				FlagKind.String,
-				required: true,
-				help: "Self-hosted ms binary under test",
+				"target", FlagKind.String, required: true,
+				help: "Self-hosted ms binary under test"
 			),
 			Flag(
-				"oracle",
-				FlagKind.String,
+				"oracle", FlagKind.String,
 				default: f".artifacts/bootstrap/ms/bin/ms{exe()}",
-				help: "Baseline C ms binary",
+				help: "Baseline C ms binary"
 			),
 			Flag(
-				"runs",
-				FlagKind.Int,
-				default: "5",
-				help: "Measured interleaved iterations per workload",
+				"runs", FlagKind.Int, default: "5",
+				help: "Measured interleaved iterations per workload"
 			),
 			Flag(
-				"warmup",
-				FlagKind.Int,
-				default: "1",
-				help: "Unmeasured warmup runs per binary per workload",
+				"warmup", FlagKind.Int, default: "1",
+				help: "Unmeasured warmup runs per binary per workload"
 			),
 			Flag(
 				"workload",
@@ -628,52 +554,36 @@ export fn main() Int {
 				help: "Workload to run",
 			),
 			Flag(
-				"max-time-ratio",
-				FlagKind.Float,
-				default: "1.0",
-				help: "Budget gate for target/oracle median wall-time ratio",
+				"max-time-ratio", FlagKind.Float, default: "1.0",
+				help: "Budget gate for target/oracle median wall-time ratio"
 			),
 			Flag(
-				"max-rss-ratio",
-				FlagKind.Float,
-				default: "1.0",
-				help: "Budget gate for target/oracle median RSS ratio",
+				"max-rss-ratio", FlagKind.Float, default: "1.0",
+				help: "Budget gate for target/oracle median RSS ratio"
 			),
 			Flag(
-				"gate",
-				FlagKind.Bool,
-				help: "Exit 1 if any workload exceeds budget ratios",
+				"gate", FlagKind.Bool,
+				help: "Exit 1 if any workload exceeds budget ratios"
 			),
 			Flag(
-				"llvm",
-				FlagKind.String,
-				help: "Override MS_LLVM for --target",
+				"llvm", FlagKind.String, help: "Override MS_LLVM for --target"
 			),
 			Flag(
-				"cranelift",
-				FlagKind.String,
-				help: "Override MS_CRANELIFT for --target",
+				"cranelift", FlagKind.String, help: "Override MS_CRANELIFT for --target"
 			),
 			Flag(
-				"lld",
-				FlagKind.String,
-				help: "Override MS_LLD for --target",
+				"lld", FlagKind.String, help: "Override MS_LLD for --target"
 			),
 			Flag(
-				"runtime-dir",
-				FlagKind.String,
-				help: "Override MS_RUNTIME_DIR for --target",
+				"runtime-dir", FlagKind.String,
+				help: "Override MS_RUNTIME_DIR for --target"
 			),
 			Flag(
-				"timeout",
-				FlagKind.Int,
-				default: "300",
-				help: "Per-invocation timeout in seconds",
+				"timeout", FlagKind.Int, default: "300",
+				help: "Per-invocation timeout in seconds"
 			),
 			Flag(
-				"json",
-				FlagKind.Bool,
-				help: "Emit structured JSON report to stdout",
+				"json", FlagKind.Bool, help: "Emit structured JSON report to stdout"
 			),
 		],
 		run: options => run_bench(options),

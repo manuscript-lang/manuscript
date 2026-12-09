@@ -16,27 +16,23 @@ import (
 // The `{cN}` placeholders stand for the short id of the N-th commit; a dry run with a
 // dummy id finds them.
 fn resolve_hashes(oracle, script String) String {
-	if not script.contains(
-		"{c"
-	) { return script.clone() }
+	if not script.contains("{c") { return script.clone() }
 
 	marker := compile("\\{c[0-9]+\\}").to_optional()
 	probe := (marker or panic("called Optional.get() on null")).replace_all(
-		script,
-		"0000000",
+		script, "0000000"
 	).get_or("")
 	out := solve_with(oracle, probe)
 	found := compile("(?m)^\\[[^\\]]* ([0-9a-f]{7})\\] ").to_optional()
 	var shorts = List[String]()
 	for groups in (found or panic("called Optional.get() on null")).capture_all(
-		out,
-		1000,
+		out, 1000
 	).clone().get_or([]) {
 		shorts.append(groups[1].clone())
 	}
 
 	var resolved = script.clone()
-	var n = 1
+	var n UInt = 1
 
 	while n <= shorts.length() {
 		resolved = resolved.replace(f"\{c{n}\}", shorts[n - 1].clone())
@@ -52,7 +48,7 @@ fn add(var cs Cases, name, script String) Void {
 
 fn strip_nl(text String) String {
 	var chars = text.chars().clone()
-	var start = 0
+	var start UInt = 0
 	var end = chars.length()
 	while start < end and chars[start] == "\n" {
 		start += 1
@@ -115,12 +111,8 @@ export fn gen_c58() Void {
 		+ "add .\ncommit abc\nrm a\nwrite c\nC2\n.\nwrite d\nD\n.\nstatus\nadd .\nstatus\ncommit mixed\nshow HEAD\nls",
 	)
 	add(
-		cs,
-		"add-paths-partial",
-		W("a", ["A"]) + W(
-			"b",
-			["B"],
-		) + "add a b nothere c\nstatus\nadd b\nstatus",
+		cs, "add-paths-partial",
+		W("a", ["A"]) + W("b", ["B"]) + "add a b nothere c\nstatus\nadd b\nstatus"
 	)
 	add(
 		cs,
@@ -334,9 +326,8 @@ export fn gen_c58() Void {
 		+ "checkout -b feat\nwrite f.txt\nf\n.\nadd f.txt\ncommit f\ncheckout main\nwrite m.txt\nm\n.\nadd m.txt\ncommit m\nwrite f.txt\nuntracked\n.\nmerge feat\nrm f.txt\nmerge feat\nls",
 	)
 	add(
-		cs,
-		"merge-unknown-branch",
-		BASE + "merge nope\nmerge\nmerge a b\ncheckout -b x\nmerge x",
+		cs, "merge-unknown-branch",
+		BASE + "merge nope\nmerge\nmerge a b\ncheckout -b x\nmerge x"
 	)
 	add(
 		cs,

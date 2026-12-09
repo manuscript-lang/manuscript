@@ -26,9 +26,9 @@ fn unhex(token String) String {
 	return ""
 }
 
-fn limit(token String) Int? {
+fn limit(token String) UInt? {
 	if token == "-" { return null }
-	return token.parse_int()
+	return token.parse_int()?.to_uint64()
 }
 
 fn dump(node HtmlNode, var out String) Void {
@@ -40,7 +40,9 @@ fn dump(node HtmlNode, var out String) Void {
 		}
 		Element(tag, namespace, attributes, children) => {
 			out += f"E{hx(tag)},{hx(namespace)}\{"
-			for a in attributes { out += f"{hx(a.name)},{hx(a.namespace)},{hx(a.value)};" }
+			for a in attributes {
+				out += f"{hx(a.name)},{hx(a.namespace)},{hx(a.value)};"
+			}
 			out += "}["
 			for child in children { dump(child, out) }
 			out += "]"
@@ -79,9 +81,7 @@ test "parse matches the recorded Go html trees" {
 		if f[0] != "parse" { continue }
 
 		options := HtmlOptions(
-			max_bytes: limit(f[2]),
-			max_depth: limit(f[3]),
-			max_nodes: limit(f[4]),
+			max_bytes: limit(f[2]), max_depth: limit(f[3]), max_nodes: limit(f[4])
 		)
 		got := render(parse(unhex(f[1]), options))
 		if got != f[f.length() - 1] {

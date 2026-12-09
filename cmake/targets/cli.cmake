@@ -7,7 +7,7 @@ ms_executable(ms cli
     bench_command.c test_options.c test_records.c test_run.c clock.c package_cache.c
     package_commands.c package_fetch.c package_git.c package_validate.c help_command.c help_text.c
     clean_command.c cache_keys.c link_manifest.c
-  LINK ms_base ms_syntax ms_project ms_check ms_lower ms_mir ms_opt ms_llvm ms_emit ms_emit_cl ms_link ms_tooling ms_lsp ms_std_text)
+  LINK ms_base ms_syntax ms_project ms_check ms_lower ms_mir ms_opt ms_llvm ms_emit ms_emit_cl ms_link ms_tooling ms_lsp pcre2)
 file(STRINGS ${CMAKE_SOURCE_DIR}/.msversion MS_VERSION_TEXT LIMIT_COUNT 1)
 target_compile_definitions(ms PRIVATE MS_VERSION="${MS_VERSION_TEXT}")
 
@@ -64,7 +64,7 @@ set(MS_LEAK_FIXTURES lang/records/bind-collection-resource-read-in-place lang/in
   lang/stdlib/http-close-drains lang/stdlib/http-fault-handler-frees-exchange-view lang/stdlib/promise-closes-captured-pipe
   lang/stdlib/cancelled-file-read-frees-buffer lang/stdlib/cancelled-dns-query-frees-state
   lang/stdlib/cancelled-serve-start-frees-handler lang/stdlib/cancelled-tls-handshake-frees-state
-  lang/stdlib/dying-receiver-takes.test)
+  lang/stdlib/dying-receiver-takes.test lang/misc/owned-array.test)
 add_test(NAME leak_check COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DFIXTURES=${CMAKE_SOURCE_DIR}/tests
   "-DNAMES=${MS_LEAK_FIXTURES}" -DWORK=${CMAKE_BINARY_DIR}/src/cli/leak -P ${CMAKE_SOURCE_DIR}/cmake/LeakCheck.cmake)
 
@@ -87,6 +87,10 @@ add_test(NAME bench_run COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DWORK
 
 # `ms build` does not verify the module, `ms build --emit` does after every pass: the map calls that lower to inline probes verify.
 add_test(NAME mir_verify COMMAND ms build --emit mir --opt ${CMAKE_SOURCE_DIR}/tests/checks/mir-verify/map-calls.ms -o ${CMAKE_BINARY_DIR}/src/cli/map-calls.mir)
+
+# Natural UInt loops are proven in bounds: no checked `list.get` survives in their optimized MIR.
+add_test(NAME uint_bounds COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DSOURCE=${CMAKE_SOURCE_DIR}/tests/checks/uint-bounds/main.ms
+  -DWORK=${CMAKE_BINARY_DIR}/src/cli/uint-bounds -P ${CMAKE_SOURCE_DIR}/cmake/UIntBounds.cmake)
 
 # `ms search` over many files searches every one.
 add_test(NAME search_many COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DWORK=${CMAKE_BINARY_DIR}/src/cli/search-many

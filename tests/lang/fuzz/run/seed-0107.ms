@@ -24,7 +24,7 @@ fn fib(n Int) Int {
 	return a
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -37,8 +37,7 @@ export fn main() Int {
 
 	b2 := (
 		((290.989 / 447.417) + (561.188 - 0.0)) != (
-			(182.316 * 9.0e8)
-			+ (8.5 * 788.970)
+			(182.316 * 9.0e8) + (8.5 * 788.970)
 		)
 	)
 	say(f"b2 = {b2}")
@@ -60,10 +59,7 @@ export fn main() Int {
 	say(f"s4 = [{s4}]")
 
 	s5 := (
-		(
-			s4.replace("beta", "Tab\there")
-			+ "quote\"d".replace("日本語", "MiXeD CaSe")
-		)
+		(s4.replace("beta", "Tab\there") + "quote\"d".replace("日本語", "MiXeD CaSe"))
 		+ (s4 + "brace{s}").replace(s4, "hello world")
 	)
 	say(f"s5 = [{s5}]")

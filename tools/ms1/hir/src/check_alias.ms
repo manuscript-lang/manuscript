@@ -21,12 +21,7 @@ export fn register_module_aliases(var cx Checker, mi Int, ast Ast) Map[String, U
 		id := cx.aliases.length().to_uint32() or 0
 		cx.aliases.append(
 			AliasInfo(
-				name.clone(),
-				mi,
-				decl,
-				ast.type_params(decl),
-				false,
-				false,
+				name.clone(), mi, decl, ast.type_params(decl), false, false
 			)
 		)
 		scope[name] = id
@@ -37,8 +32,7 @@ export fn register_module_aliases(var cx Checker, mi Int, ast Ast) Map[String, U
 
 // Whether the alias is being resolved, so a use of it inside its own target is a cycle.
 export fn alias_is_resolving(
-	cx Checker,
-	id UInt32,
+	cx Checker, id UInt32
 ) Bool => (cx.aliases[id.to_int()].resolving)
 
 export fn begin_alias(var cx Checker, id UInt32) Void {

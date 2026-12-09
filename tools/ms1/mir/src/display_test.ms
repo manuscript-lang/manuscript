@@ -14,12 +14,7 @@ fn builder(name String, inner Int) MirFunc {
 	var made UInt32 = 0
 	if inner >= 0 {
 		made = f.emit(
-			b,
-			MOP_CLOSURE,
-			MIR_TY_INT,
-			inner.to_uint32() or 0,
-			0,
-			span_none(),
+			b, MOP_CLOSURE, MIR_TY_INT, inner.to_uint32() or 0, 0, span_none()
 		)
 	}
 	f.terminate(b, MOP_RET, made, 0, span_none())
@@ -65,22 +60,19 @@ test "display_fn_name strips generic instance marks of any arity and on receiver
 test "display_source_file flattens stdlib core prelude paths and keeps subdirectories" {
 	expect_equal(display_source_file("/repo/src/stdlib/core/core.ms"), "@std/core.ms")?
 	expect_equal(
-		display_source_file("/repo/src/stdlib/core/string.ms"),
-		"@std/string.ms",
+		display_source_file("/repo/src/stdlib/core/string.ms"), "@std/string.ms"
 	)?
 	expect_equal(
-		display_source_file("C:\\repo\\src\\stdlib\\core\\core.ms"),
-		"@std/core.ms",
+		display_source_file("C:\\repo\\src\\stdlib\\core\\core.ms"), "@std/core.ms"
 	)?
 	expect_equal(display_source_file("@std/core/core.ms"), "@std/core.ms")?
 	expect_equal(display_source_file("@std/core.ms"), "@std/core.ms")?
 	expect_equal(
 		display_source_file("/repo/src/stdlib/collections/collections.ms"),
-		"@std/collections/collections.ms",
+		"@std/collections/collections.ms"
 	)?
 	expect_equal(
-		display_source_file("/repo/src/stdlib/math/math.ms"),
-		"@std/math/math.ms",
+		display_source_file("/repo/src/stdlib/math/math.ms"), "@std/math/math.ms"
 	)?
 	expect_equal(display_source_file("/tmp/user/main.ms"), "main.ms")?
 }
@@ -88,20 +80,17 @@ test "display_source_file flattens stdlib core prelude paths and keeps subdirect
 test "display_source_file does not treat user or test stdlib directories as @std" {
 	expect_equal(
 		display_source_file("tests/lang/stdlib/task-stack-overflow.ms"),
-		"task-stack-overflow.ms",
+		"task-stack-overflow.ms"
 	)?
 	expect_equal(display_source_file("/repo/tests/lang/stdlib/foo.ms"), "foo.ms")?
 	expect_equal(display_source_file("C:\\repo\\tests\\lang\\stdlib\\foo.ms"), "foo.ms")?
 	expect_equal(display_source_file("src/stdlib/core/core.ms"), "@std/core.ms")?
 	expect_equal(
-		display_source_file("/usr/local/lib/ms/stdlib/core/core.ms"),
-		"@std/core.ms",
+		display_source_file("/usr/local/lib/ms/stdlib/core/core.ms"), "@std/core.ms"
 	)?
 	expect_equal(
-		display_source_file(
-			"/usr/local/lib/ms/stdlib/collections/collections.ms"
-		),
-		"@std/collections/collections.ms",
+		display_source_file("/usr/local/lib/ms/stdlib/collections/collections.ms"),
+		"@std/collections/collections.ms"
 	)?
 }
 

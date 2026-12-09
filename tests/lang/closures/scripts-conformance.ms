@@ -47,11 +47,13 @@ fn validate(report Report) Result[Void, Error] {
 	expect_equal(report.summary.selected, expected: report.summary.available)?
 	expect_equal(report.summary.failed, expected: 0)?
 	expect_equal(report.summary.not_run, expected: 0)?
-	expect_equal(report.tests.length(), expected: report.summary.selected)?
+	expect_equal(
+		report.tests.length(), expected: (report.summary.selected.to_uint64() or 0)
+	)?
 	(
 		expect_equal(
 			report.summary.passed + report.summary.skipped,
-			expected: (report.summary.selected),
+			expected: (report.summary.selected)
 		)?
 	)
 
@@ -84,7 +86,7 @@ fn inventory(suite String) Result[List[String], Error] {
 
 		projects := glob(
 			"tests/e2e/testdata/projects",
-			GlobOptions(patterns: ["*/conformance_test.ms"]),
+			GlobOptions(patterns: ["*/conformance_test.ms"])
 		)?
 		expect_false(projects.is_empty())?
 		for file in projects {
@@ -160,9 +162,8 @@ fn run_conformance(args List[String]) Result[Void, Error] {
 
 fn run_file(ms, file String) Result[Void, Error] {
 	output := run(
-		ms,
-		["test", file.clone(), "--json", "--timeout=30s"],
-		RunOptions(timeout: 3.minutes(), max_output_bytes: 16000000),
+		ms, ["test", file.clone(), "--json", "--timeout=30s"],
+		RunOptions(timeout: 3.minutes(), max_output_bytes: 16000000)
 	).wait()?
 	text := expect_value(output.stdout.decode_utf8())?
 	stderr := expect_value(output.stderr.decode_utf8())?
@@ -195,11 +196,8 @@ export fn main() Int {
 
 test "reports require complete nonempty executions and count explicit skips" {
 	var report = Report(
-		1,
-		true,
-		0,
-		[Case("pass", "passed"), Case("skip", "skipped")],
-		Summary(2, 2, 1, 0, 1, 0),
+		1, true, 0, [Case("pass", "passed"), Case("skip", "skipped")],
+		Summary(2, 2, 1, 0, 1, 0)
 	)
 	validate(report)?
 	report.completed = false

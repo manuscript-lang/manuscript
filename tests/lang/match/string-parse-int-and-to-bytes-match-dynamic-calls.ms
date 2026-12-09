@@ -19,8 +19,7 @@ test "parse_int" {
 	expect_true((parsed(text: "-7") == 0 - 7 and parsed(text: "+8") == 8))?
 	expect_true(
 		(
-			parsed(text: "") == 0 - 1
-			and parsed(text: "-") == 0 - 1
+			parsed(text: "") == 0 - 1 and parsed(text: "-") == 0 - 1
 			and parsed(text: "1x") == 0 - 1
 		)
 	)?

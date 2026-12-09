@@ -9,7 +9,7 @@ fn say(text String) Void {
 	_written := stdout().write(f"{text}\n")
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -37,8 +37,7 @@ export fn main() Int {
 
 	b2 := (
 		(("a" + "alpha") + ("héllo" + "a")) != (
-			"Tab\there".replace("Tab\there", "42")
-			+ "a"
+			"Tab\there".replace("Tab\there", "42") + "a"
 		)
 	)
 	say(f"b2 = {b2}")

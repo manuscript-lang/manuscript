@@ -14,46 +14,47 @@ export type Filter {
 	exclude_tags List[String]
 	phases List[String]
 	ids List[String]
-	shard_index, shard_count Int
+	shard_index, shard_count UInt
 	problem String
+}
+
+// A shard written `i/n` as its index and count; the index is -1 and the count 0 when
+// the text is not of that form.
+type Shard {
+	index, count UInt
+}
+
+fn parse_shard(shard String) Shard? {
+	slash := shard.index_of("/")
+	if slash == null { return null }
+
+	index := (shard.slice(0, slash).parse_int() or (-1)).to_uint64()
+	count := (shard.slice(slash + 1, shard.length()).parse_int() or 0).to_uint64()
+	if index == null or count == null { return null }
+
+	return Shard(index: index, count: count)
 }
 
 export fn filter_of(args Args) Filter {
 	var filter = Filter(
-		tags: many(args, "tag"),
-		exclude_tags: many(args, "exclude-tag"),
-		phases: many(args, "phase"),
-		ids: many(args, "id"),
-		shard_index: 0,
-		shard_count: 1,
-		problem: "",
+		tags: many(args, "tag"), exclude_tags: many(args, "exclude-tag"),
+		phases: many(args, "phase"), ids: many(args, "id"), shard_index: 0,
+		shard_count: 1, problem: ""
 	)
 	for phase in filter.phases {
-		if not PHASES.contains(
-			phase
-		) { filter.problem = f"unknown phase {phase}" }
+		if not PHASES.contains(phase) { filter.problem = f"unknown phase {phase}" }
 	}
 
 	shard := one(args, "shard", "")
 
 	if shard != "" {
-		slash := shard.index_of("/") or (-1)
-		index := if slash < 0 {
-			-1
-		} else {
-			shard.slice(0, slash).parse_int() or (-1)
-		}
-		count := if slash < 0 {
-			0
-		} else {
-			shard.slice(slash + 1, shard.length()).parse_int() or 0
-		}
+		parsed := parse_shard(shard)
 
-		if index < 0 or count < 1 or index >= count {
+		if parsed == null or parsed.count < 1 or parsed.index >= parsed.count {
 			filter.problem = "--shard wants i/n with 0 <= i < n"
 		} else {
-			filter.shard_index = index
-			filter.shard_count = count
+			filter.shard_index = parsed.index
+			filter.shard_count = parsed.count
 		}
 	}
 
@@ -64,9 +65,7 @@ fn wanted(fx Fixture, filter Filter) Bool {
 	if not filter.tags.is_empty() {
 		var any = false
 		for tag in fx.tags {
-			if filter.tags.contains(
-				tag
-			) { any = true }
+			if filter.tags.contains(tag) { any = true }
 		}
 		if not any { return false }
 	}

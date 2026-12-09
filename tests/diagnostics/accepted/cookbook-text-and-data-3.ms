@@ -11,9 +11,8 @@ import (
 fn run() Result[Void, Error] {
 	url := ok_or(arguments().first(), Error("invalid input", kind: "EINVAL"))?
 	response := request(
-		HttpMethod.Get,
-		url,
-		options: RequestOptions(headers: headers(), max_bytes: 1048576),
+		HttpMethod.Get, url,
+		options: RequestOptions(headers: headers(), max_bytes: 1048576)
 	)?
 	if response.metadata().status != 200 {
 		return error(Error("invalid data", kind: "EBADMSG"))

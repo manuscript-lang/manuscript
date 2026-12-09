@@ -60,7 +60,7 @@ fn optional_part(move log String) Int {
 	return 0
 }
 
-fn list_parts(move log String) Int {
+fn list_parts(move log String) UInt {
 	xs := [latch(log.clone(), 4), latch(log, 5)]
 	return xs.length()
 }
@@ -86,7 +86,7 @@ fn closure_capture(move log String) Int {
 	return f()
 }
 
-fn map_values(move log String) Int {
+fn map_values(move log String) UInt {
 	var m = Map[String, Latch]()
 	m.add("a", latch(log, 8))
 	return m.length()

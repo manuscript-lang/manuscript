@@ -8,22 +8,14 @@ import (
 
 fn graph_for(source String) ProjectGraph {
 	mod := Module(
-		id: 0,
-		path: "main.ms",
-		source: source.clone(),
-		ast: parse(0, source),
-		deps: [],
-		spec_to_dep: Map[String, UInt32](),
-		is_stdlib: false,
+		id: 0, path: "main.ms", source: source.clone(), ast: parse(0, source), deps: [],
+		spec_to_dep: Map[String, UInt32](), is_stdlib: false
 	)
 	var path_to_id = Map[String, UInt32]()
 	path_to_id["main.ms"] = 0
 	return ProjectGraph(
-		modules: [mod],
-		topo_order: [0],
-		path_to_id: path_to_id,
-		diags: [],
-		stdlib_root: "",
+		modules: [mod], topo_order: [0], path_to_id: path_to_id, diags: [],
+		stdlib_root: ""
 	)
 }
 
@@ -33,32 +25,19 @@ fn graph_with_decimal(source String) ProjectGraph {
 	spec_to_dep["@std/math/decimal.ms"] = 1
 
 	main_mod := Module(
-		id: 0,
-		path: "main.ms",
-		source: source.clone(),
-		ast: parse(0, source),
-		deps: [1],
-		spec_to_dep: spec_to_dep,
-		is_stdlib: false,
+		id: 0, path: "main.ms", source: source.clone(), ast: parse(0, source),
+		deps: [1], spec_to_dep: spec_to_dep, is_stdlib: false
 	)
 	dec_mod := Module(
-		id: 1,
-		path: "math/decimal.ms",
-		source: dec_src.clone(),
-		ast: parse(1, dec_src),
-		deps: [],
-		spec_to_dep: Map[String, UInt32](),
-		is_stdlib: true,
+		id: 1, path: "math/decimal.ms", source: dec_src.clone(), ast: parse(1, dec_src),
+		deps: [], spec_to_dep: Map[String, UInt32](), is_stdlib: true
 	)
 	var path_to_id = Map[String, UInt32]()
 	path_to_id["main.ms"] = 0
 	path_to_id["math/decimal.ms"] = 1
 	return ProjectGraph(
-		modules: [main_mod, dec_mod],
-		topo_order: [1, 0],
-		path_to_id: path_to_id,
-		diags: [],
-		stdlib_root: "",
+		modules: [main_mod, dec_mod], topo_order: [1, 0], path_to_id: path_to_id,
+		diags: [], stdlib_root: ""
 	)
 }
 
@@ -73,8 +52,7 @@ test "decimal literal without canonical import reports MS2002 once with fix" {
 	)?
 	expect_true(hir.diags[0].has_fix)?
 	expect_equal(
-		hir.diags[0].fix_replacement,
-		"import Decimal from \"@std/math/decimal.ms\"\n",
+		hir.diags[0].fix_replacement, "import Decimal from \"@std/math/decimal.ms\"\n"
 	)?
 }
 
@@ -113,32 +91,19 @@ fn graph_with_const_alias() ProjectGraph {
 	spec_to_dep["./dep.ms"] = 1
 
 	main_mod := Module(
-		id: 0,
-		path: "main.ms",
-		source: main_src.clone(),
-		ast: parse(0, main_src),
-		deps: [1],
-		spec_to_dep: spec_to_dep,
-		is_stdlib: false,
+		id: 0, path: "main.ms", source: main_src.clone(), ast: parse(0, main_src),
+		deps: [1], spec_to_dep: spec_to_dep, is_stdlib: false
 	)
 	dep_mod := Module(
-		id: 1,
-		path: "dep.ms",
-		source: dep_src.clone(),
-		ast: parse(1, dep_src),
-		deps: [],
-		spec_to_dep: Map[String, UInt32](),
-		is_stdlib: false,
+		id: 1, path: "dep.ms", source: dep_src.clone(), ast: parse(1, dep_src),
+		deps: [], spec_to_dep: Map[String, UInt32](), is_stdlib: false
 	)
 	var path_to_id = Map[String, UInt32]()
 	path_to_id["main.ms"] = 0
 	path_to_id["dep.ms"] = 1
 	return ProjectGraph(
-		modules: [main_mod, dep_mod],
-		topo_order: [1, 0],
-		path_to_id: path_to_id,
-		diags: [],
-		stdlib_root: "",
+		modules: [main_mod, dep_mod], topo_order: [1, 0], path_to_id: path_to_id,
+		diags: [], stdlib_root: ""
 	)
 }
 

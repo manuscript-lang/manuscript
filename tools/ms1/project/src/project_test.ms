@@ -63,7 +63,7 @@ test "missing project entry in ms.toml reports path does not exist at entry valu
 	expect_contains(graph.problems[0].message, "src/main.ms")?
 	expect_contains(
 		graph.problems[0].message,
-		"this path comes from ms.toml, so create it or correct the value there",
+		"this path comes from ms.toml, so create it or correct the value there"
 	)?
 	void remove(root, true)
 }

@@ -13,7 +13,6 @@ Use this map to locate the stage responsible for a compiler bug. A rejected vali
 | --- | --- | --- | --- |
 | Resolve modules | `compiler/project` | Module identity, cycles, overlays | Module graph in dependency order |
 | Parse | `compiler/syntax` | Layout, structure, positions | Syntax tree, strict or recovered |
-| Native signatures | `compiler/natives` | Embedded `@borrows`/`@keeps`/`@leaf`/`@checks` native metadata | Native roles and signatures |
 | Check | `compiler/check` | Symbols, types, bounds, implementations, flow, captures, cleanup, effects | Typed HIR and diagnostics |
 | Ownership | `compiler/own` | Moves, borrows, `var` modes, drops | Facts lowering reads |
 | Lower | `compiler/lower` | Evaluation order, exit cleanup, defaults, call shape | MIR |

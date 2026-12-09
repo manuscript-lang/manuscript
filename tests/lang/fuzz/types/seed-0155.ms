@@ -6,13 +6,12 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
 	s1 := (
-		"hello world"
-		+ (f"{343410165791}:" + (f"{(-9223372036854775808)}:" + "héllo"))
+		"hello world" + (f"{343410165791}:" + (f"{(-9223372036854775808)}:" + "héllo"))
 	)
 	say(f"s1 = [{s1}]")
 
@@ -35,8 +34,8 @@ export fn main() Int {
 		say("hello world")
 	}
 
-	b5 := (l2.length() <= (-23))
+	b5 := ((l2.length().to_int() or 0) <= (-23))
 	say(f"b5 = {b5}")
 	return 0
 }
-// expect-error: MS3001 28:14 operator operands require the same independently known type, found Int + String; convert one side so both have one type (e.g. interpolate into text with f"{value}", or convert between Int and Float)
+// expect-error: MS3001 27:14 operator operands require the same independently known type, found Int + String; convert one side so both have one type (e.g. interpolate into text with f"{value}", or convert between Int and Float)

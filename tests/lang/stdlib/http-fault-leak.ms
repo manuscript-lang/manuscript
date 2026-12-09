@@ -15,7 +15,7 @@ import (
 
 fn faulting(var exchange HttpExchange) Void! {
 	big := "x".repeat(1000000)
-	xs List[Int] := []
+	xs List[UInt] := []
 	n := xs[big.length()]
 	if big.length() + n > 5 { return ok() }
 }
@@ -47,9 +47,8 @@ fn hanging(var exchange HttpExchange) Void! {
 // Closing cancels the hanging handlers at once rather than waiting out their sleep.
 fn hanging_server() HttpServer! {
 	return serve(
-		address: "127.0.0.1:0",
-		handler: hanging,
-		options: HttpServerOptions(grace: 0.seconds()),
+		address: "127.0.0.1:0", handler: hanging,
+		options: HttpServerOptions(grace: 0.seconds())
 	)
 }
 
@@ -111,11 +110,9 @@ test "a fetch cancelled by its timeout frees the request state its frames own" {
 	}
 
 	if least > 2000 * 64 {
-		return error(
-			Error(
-				f"heap grew at least {least} bytes in every round of 2000 cancelled fetches"
-			)
-		)
+		return error(Error(
+			f"heap grew at least {least} bytes in every round of 2000 cancelled fetches"
+		))
 	}
 }
 
@@ -153,11 +150,9 @@ test "a fetch cancelled while it waits for the response frees the cancellation e
 	}
 
 	if least > 4096 {
-		return error(
-			Error(
-				f"heap grew at least {least} bytes in every round of 150 fetches cancelled while reading"
-			)
-		)
+		return error(Error(
+			f"heap grew at least {least} bytes in every round of 150 fetches cancelled while reading"
+		))
 	}
 }
 // expect-exit: 0

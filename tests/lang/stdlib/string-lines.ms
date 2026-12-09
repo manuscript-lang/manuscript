@@ -3,7 +3,9 @@
 import expect_equal from "@std/test/test.ms"
 
 test "lines preserve boundaries across search windows and unaligned starts" {
-	for width in [0, 1, 7, 8, 15, 16, 31, 32, 63, 64, 1024] {
+	width_list List[UInt] := [0, 1, 7, 8, 15, 16, 31, 32, 63, 64, 1024]
+
+	for width in width_list {
 		prefix := "x".repeat(width)
 		text := prefix + "\n\r\né日😀\r\n\nlast\r"
 		expect_equal(text.lines(), [prefix.clone(), "", "é日😀", "", "last\r"])?

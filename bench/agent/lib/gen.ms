@@ -44,9 +44,8 @@ export fn build_oracle(id String) String {
 	for source in sources {
 		name := (source.split("/").last() or "").clone()
 		copy(
-			f"{dir(id)}/{source}",
-			f"{tmp}/{name.slice(0, name.length() - 4)}",
-			CopyOptions(replace: true),
+			f"{dir(id)}/{source}", f"{tmp}/{name.slice(0, name.length() - 4)}",
+			CopyOptions(replace: true)
 		).get()
 	}
 

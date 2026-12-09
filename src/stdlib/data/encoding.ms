@@ -2,17 +2,14 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
 	msrt_bytes_read_word from "@std/internal/bytes.ms",
-	msrt_bytes_builder_with_capacity,
-	msstd_encoding_base64_decode,
-	msstd_encoding_base64_decode_unpadded,
-	msstd_encoding_base64_encode from "@std/internal/encoding.ms",
+	msrt_bytes_builder_with_capacity from "@std/internal/encoding.ms",
 )
 
 /*
 Binary-to-text encodings (ASCII85, Base32, Base64, hexadecimal) and text encodings
 (UTF-16, ISO-8859-1, ASCII) over `Bytes`. Decoders return an `Error` with kind `EBADMSG`
-for malformed input. Where a decoder takes `max_bytes`, a negative value returns
-`EINVAL` and output above the limit returns `EOVERFLOW`; pass it when the input is
+for malformed input. Where a decoder takes `max_bytes`, output above the limit returns
+`EOVERFLOW`; pass it when the input is
 untrusted. `@std/data/encoding_stream.ms` has the streaming forms.
 */
 
@@ -22,14 +19,12 @@ untrusted. `@std/data/encoding_stream.ms` has the streaming forms.
 export fn ascii85_encode(data Bytes) String {
 	size := data.length()
 	var out = msrt_bytes_builder_with_capacity((size + 3) / 4 * 5)
-	var at = 0
+	var at UInt = 0
 
 	while at + 4 <= size {
 		word := (
-			data.get(at).to_int() * 16777216
-			+ data.get(at + 1).to_int() * 65536
-			+ data.get(at + 2).to_int() * 256
-			+ data.get(at + 3).to_int()
+			data.get(at).to_int() * 16777216 + data.get(at + 1).to_int() * 65536
+			+ data.get(at + 2).to_int() * 256 + data.get(at + 3).to_int()
 		)
 		at += 4
 
@@ -49,15 +44,11 @@ export fn ascii85_encode(data Bytes) String {
 	}
 
 	if at < size {
-		var word = 0
+		var word UInt = 0
 
-		for k in 0..4 {
-			byte := if at + k < size {
-				data.get(at + k).to_int()
-			} else {
-				0
-			}
-			word = word * 256 + byte
+		for pos in at..at + 4 {
+			word *= 256
+			if pos < size { word += data.get(pos).to_uint64() }
 		}
 
 		put_digits(out, word, size - at + 1)
@@ -67,7 +58,7 @@ export fn ascii85_encode(data Bytes) String {
 }
 
 // Appends the first `count` of the five base-85 digits of the 32-bit `word`.
-fn put_digits(var out BytesBuilder, word, count Int) Void {
+fn put_digits(var out BytesBuilder, word, count UInt) Void {
 	d0 := word / 52200625
 	r0 := word % 52200625
 	d1 := r0 / 614125
@@ -86,41 +77,33 @@ fn put_digits(var out BytesBuilder, word, count Int) Void {
 /*
 Decodes unframed ASCII85. ASCII bytes 0 through 32 are ignored, and `z` is valid only between groups.
 Rejects Adobe delimiters, one-digit tails, invalid characters and groups that overflow 32 bits.
-A negative `max_bytes` returns `EINVAL`; decoded output above it returns `EOVERFLOW` before the output is allocated.
+Decoded output above it returns `EOVERFLOW` before the output is allocated.
 */
-export fn ascii85_decode(text String, max_bytes Int?) Bytes! {
-	if is_negative(max_bytes) { return invalid_input() }
-
+export fn ascii85_decode(text String, max_bytes UInt?) Bytes! {
 	room := budget(max_bytes)
 	data := text.view_bytes()
 	size := data.length()
 	var out = BytesBuilder()
-	var made = 0
-	var word = 0
-	var digits = 0
-	var i = 0
+	var made UInt = 0
+	var word UInt = 0
+	var digits UInt = 0
+	var i UInt = 0
 
 	while i < size {
 		if digits == 0 and i + 5 <= size {
 			// Five digits in a row: a whole group without the per-byte state. A digit
 			// is under 85 and any other byte is 255, so no byte is a digit exactly when
 			// the or of the five has bit 7 set.
-			d0 := ASCII85_VALUES[data.get(i).to_int()]
-			d1 := ASCII85_VALUES[data.get(i + 1).to_int()]
-			d2 := ASCII85_VALUES[data.get(i + 2).to_int()]
-			d3 := ASCII85_VALUES[data.get(i + 3).to_int()]
-			d4 := ASCII85_VALUES[data.get(i + 4).to_int()]
+			d0 := ASCII85_VALUES[data.get(i).to_uint64()]
+			d1 := ASCII85_VALUES[data.get(i + 1).to_uint64()]
+			d2 := ASCII85_VALUES[data.get(i + 2).to_uint64()]
+			d3 := ASCII85_VALUES[data.get(i + 3).to_uint64()]
+			d4 := ASCII85_VALUES[data.get(i + 4).to_uint64()]
 
 			if ((d0 | d1 | (d2 | d3 | d4)) < 128) {
 				group := (
 					(
-						(
-							(
-								masked(d0) * 85
-								+ masked(d1)
-							) * 85
-							+ masked(d2)
-						) * 85
+						((masked(d0) * 85 + masked(d1)) * 85 + masked(d2)) * 85
 						+ masked(d3)
 					) * 85
 					+ masked(d4)
@@ -138,7 +121,7 @@ export fn ascii85_decode(text String, max_bytes Int?) Bytes! {
 			}
 		}
 
-		c := data.get(i).to_int()
+		c := data.get(i).to_uint64()
 		i += 1
 		if c <= 32 { continue }
 
@@ -181,7 +164,7 @@ export fn ascii85_decode(text String, max_bytes Int?) Bytes! {
 }
 
 // Appends the first `count` bytes of the 32-bit `word`, most significant first.
-fn put_group(var out BytesBuilder, word, count Int) Void {
+fn put_group(var out BytesBuilder, word, count UInt) Void {
 	out.append(((word >>> 24) & 255).to_uint8() or 0)
 	if count > 1 {
 		out.append(((word >>> 16) & 255).to_uint8() or 0)
@@ -206,14 +189,12 @@ export fn base32_encode(data Bytes, options Base32Options = Base32Options()) Str
 	symbols := if options.hex_alphabet { BASE32_HEX_SYMBOLS } else { BASE32_SYMBOLS }
 	size := data.length()
 	var out = msrt_bytes_builder_with_capacity((size + 4) / 5 * 8)
-	var at = 0
+	var at UInt = 0
 
 	while at + 5 <= size {
 		word := (
-			data.get(at).to_int() * 4294967296
-			+ data.get(at + 1).to_int() * 16777216
-			+ data.get(at + 2).to_int() * 65536
-			+ data.get(at + 3).to_int() * 256
+			data.get(at).to_int() * 4294967296 + data.get(at + 1).to_int() * 16777216
+			+ data.get(at + 2).to_int() * 65536 + data.get(at + 3).to_int() * 256
 			+ data.get(at + 4).to_int()
 		)
 		at += 5
@@ -257,21 +238,15 @@ export fn base32_encode(data Bytes, options Base32Options = Base32Options()) Str
 /*
 Decodes uppercase RFC 4648 Base32, or 0-9/A-V when `options.hex_alphabet` is true.
 Padding must be exact and only at the end; `padded: false` forbids `=`. Whitespace and nonzero unused bits return `EBADMSG`.
-A negative `max_bytes` returns `EINVAL`; output exceeding it returns `EOVERFLOW`.
+Output exceeding it returns `EOVERFLOW`.
 */
 export fn base32_decode(
-	text String,
-	options Base32Options = Base32Options(),
-	max_bytes Int? = null,
+	text String, options Base32Options = Base32Options(), max_bytes UInt? = null
 ) Bytes! {
-	if is_negative(max_bytes) { return invalid_input() }
-
 	data := text.view_bytes()
 	size := data.length()
-	var padding = 0
-	while padding < size and data.get(
-		size - 1 - padding
-	) == 61 { padding += 1 }
+	var padding UInt = 0
+	while padding < size and data.get(size - 1 - padding) == 61 { padding += 1 }
 
 	count := size - padding
 
@@ -280,11 +255,11 @@ export fn base32_decode(
 	tail := count % 8
 	tail_ok := tail == 0 or tail == 2 or tail == 4 or tail == 5 or tail == 7
 	if (
-		(padding > 0 and not options.padded)
-		or (options.padded and size % 8 != 0)
-		or not tail_ok
-		or (options.padded and padding != (8 - tail) % 8)
-	) { return invalid_data() }
+		(padding > 0 and not options.padded) or (options.padded and size % 8 != 0)
+		or not tail_ok or (options.padded and padding != (8 - tail) % 8)
+	) {
+		return invalid_data()
+	}
 
 	decoded := count / 8 * 5 + tail * 5 / 8
 
@@ -298,17 +273,17 @@ export fn base32_decode(
 
 	values := if options.hex_alphabet { BASE32_HEX_VALUES } else { BASE32_VALUES }
 	var out = BytesBuilder()
-	var at = 0
+	var at UInt = 0
 
 	while at + 8 <= count {
-		d0 := values[data.get(at).to_int()]
-		d1 := values[data.get(at + 1).to_int()]
-		d2 := values[data.get(at + 2).to_int()]
-		d3 := values[data.get(at + 3).to_int()]
-		d4 := values[data.get(at + 4).to_int()]
-		d5 := values[data.get(at + 5).to_int()]
-		d6 := values[data.get(at + 6).to_int()]
-		d7 := values[data.get(at + 7).to_int()]
+		d0 := values[data.get(at).to_uint64()]
+		d1 := values[data.get(at + 1).to_uint64()]
+		d2 := values[data.get(at + 2).to_uint64()]
+		d3 := values[data.get(at + 3).to_uint64()]
+		d4 := values[data.get(at + 4).to_uint64()]
+		d5 := values[data.get(at + 5).to_uint64()]
+		d6 := values[data.get(at + 6).to_uint64()]
+		d7 := values[data.get(at + 7).to_uint64()]
 		if ((d0 | d1 | (d2 | d3) | (d4 | d5 | (d6 | d7))) > 31) {
 			return invalid_data()
 		}
@@ -316,14 +291,9 @@ export fn base32_decode(
 		if at == 0 { out = msrt_bytes_builder_with_capacity(decoded) }
 
 		word := (
-			masked(d0) * 34359738368
-			+ masked(d1) * 1073741824
-			+ masked(d2) * 33554432
-			+ masked(d3) * 1048576
-			+ masked(d4) * 32768
-			+ masked(d5) * 1024
-			+ masked(d6) * 32
-			+ masked(d7)
+			masked(d0) * 34359738368 + masked(d1) * 1073741824 + masked(d2) * 33554432
+			+ masked(d3) * 1048576 + masked(d4) * 32768 + masked(d5) * 1024
+			+ masked(d6) * 32 + masked(d7)
 		)
 		at += 8
 		for k in 0..5 {
@@ -335,7 +305,7 @@ export fn base32_decode(
 	var held = 0
 
 	for i in at..count {
-		digit := values[data.get(i).to_int()]
+		digit := values[data.get(i).to_uint64()]
 		if digit == 255 { return invalid_data() }
 
 		accumulator = (accumulator << 5) | digit
@@ -353,45 +323,152 @@ export fn base32_decode(
 	return ok(out.build())
 }
 
+fn b64_has_ws(data Bytes) Bool {
+	for i in 0..data.length() {
+		b := data.get(i).to_int()
+		if b == 13 or b == 10 or b == 9 or b == 32 { return true }
+	}
+
+	return false
+}
+
 /*
 Decodes standard Base64 by default; set `url_safe: true` for the URL-safe alphabet.
 `padded: false` expects text without `=` and rejects `=`. Whitespace and nonzero unused bits are always rejected.
 Malformed text returns `EBADMSG`; `max_bytes` behaves as in `base32_decode`.
 */
 export fn base64_decode(
-	text String,
-	url_safe Bool = false,
-	padded Bool = true,
-	max_bytes Int? = null,
+	text String, url_safe Bool = false, padded Bool = true, max_bytes UInt? = null
 ) Bytes! {
-	if not padded {
-		return msstd_encoding_base64_decode_unpadded(text, url_safe, max_bytes)
+	room := budget(max_bytes)
+	raw := text.view_bytes()
+	n := raw.length()
+	var count UInt = n
+	var decoded_len UInt = 0
+
+	if padded {
+		var padding UInt = 0
+		while padding < n and raw.get(n - 1 - padding) == 61 { padding += 1 }
+		if padding > 2 or n % 4 != 0 { return invalid_data() }
+
+		decoded_len = (n / 4) * 3 - padding
+
+		if decoded_len > room {
+			if b64_has_ws(raw) { return invalid_data() }
+			return limit_exceeded()
+		}
+
+		count = n - padding
+	} else {
+		if n % 4 == 1 { return invalid_data() }
+
+		decoded_len = (n / 4) * 3 + ((n % 4) * 6) / 8
+		if decoded_len > room { return limit_exceeded() }
 	}
-	return msstd_encoding_base64_decode(text, url_safe, max_bytes)
+
+	if decoded_len == 0 { return ok(Bytes([])) }
+
+	table := if url_safe { BASE64_URL_VALUES } else { BASE64_VALUES }
+	var out = msrt_bytes_builder_with_capacity(decoded_len)
+	var i UInt = 0
+
+	while i + 4 <= count {
+		a := table[raw.get(i).to_uint64()]
+		b := table[raw.get(i + 1).to_uint64()]
+		c := table[raw.get(i + 2).to_uint64()]
+		d := table[raw.get(i + 3).to_uint64()]
+		if ((a | b | c | d) & 128) != 0 { return invalid_data() }
+
+		g := ((a & 63) << 18) | ((b & 63) << 12) | ((c & 63) << 6) | (d & 63)
+		out.append(((g >>> 16) & 255).to_uint8() or 0)
+		out.append(((g >>> 8) & 255).to_uint8() or 0)
+		out.append((g & 255).to_uint8() or 0)
+		i += 4
+	}
+
+	rem := count - i
+
+	if rem == 2 {
+		a := table[raw.get(i).to_uint64()]
+		b := table[raw.get(i + 1).to_uint64()]
+		if ((a | b) & 128) != 0 or (b & 15) != 0 { return invalid_data() }
+
+		out.append((((a & 63) << 2) | ((b & 63) >>> 4)).to_uint8() or 0)
+	} else if rem == 3 {
+		a := table[raw.get(i).to_uint64()]
+		b := table[raw.get(i + 1).to_uint64()]
+		c := table[raw.get(i + 2).to_uint64()]
+		if ((a | b | c) & 128) != 0 or (c & 3) != 0 { return invalid_data() }
+
+		out.append((((a & 63) << 2) | ((b & 63) >>> 4)).to_uint8() or 0)
+		out.append(((((b & 63) << 4) | ((c & 63) >>> 2)) & 255).to_uint8() or 0)
+	}
+
+	return ok(out.build())
 }
 
-// The budget as a count: no budget is the largest `Int`, and a negative budget stays
-// negative.
-fn budget(max_bytes Int?) Int {
+// The budget as a count: no budget is the largest `UInt`.
+fn budget(max_bytes UInt?) UInt {
 	limit := max_bytes
 	if limit != null { return limit }
 
-	return 9223372036854775807
+	return 18446744073709551615
 }
 
 // Encodes bytes as standard Base64 by default; set `url_safe: true` for URL-safe text
 // and `padded: false` to omit `=`. Example:
 // `base64_encode("f".to_bytes(), padded: false)` returns `"Zg"`.
 export fn base64_encode(data Bytes, url_safe Bool = false, padded Bool = true) String {
-	return msstd_encoding_base64_encode(data, url_safe, padded)
+	n := data.length()
+	if n == 0 { return "" }
+
+	symbols := if url_safe { BASE64_URL_SYMBOLS } else { BASE64_SYMBOLS }
+	full := (n / 3) * 4
+	rem := n % 3
+	var out_len UInt = full
+	if rem != 0 and padded { out_len += 4 }
+	if rem != 0 and not padded { out_len += rem + 1 }
+
+	var out = msrt_bytes_builder_with_capacity(out_len)
+	var i UInt = 0
+
+	while i + 3 <= n {
+		g := (
+			(data.get(i).to_int() << 16) | (data.get(i + 1).to_int() << 8)
+			| data.get(i + 2).to_int()
+		)
+		out.append(symbols[(g >>> 18) & 63])
+		out.append(symbols[(g >>> 12) & 63])
+		out.append(symbols[(g >>> 6) & 63])
+		out.append(symbols[g & 63])
+		i += 3
+	}
+
+	if rem == 1 {
+		b0 := data.get(i).to_int()
+		out.append(symbols[(b0 >>> 2) & 63])
+		out.append(symbols[((b0 & 3) << 4) & 63])
+
+		if padded {
+			out.append(61)
+			out.append(61)
+		}
+	} else if rem == 2 {
+		b0 := data.get(i).to_int()
+		b1 := data.get(i + 1).to_int()
+		out.append(symbols[(b0 >>> 2) & 63])
+		out.append(symbols[(((b0 & 3) << 4) | ((b1 >>> 4) & 15)) & 63])
+		out.append(symbols[((b1 & 15) << 2) & 63])
+		if padded { out.append(61) }
+	}
+
+	return out.build().decode_utf8() or ""
 }
 
 // Decodes hexadecimal text, upper or lower case. Odd length or a non-hex character
 // returns
 // `EBADMSG`. `max_bytes` bounds decoded output as in `base32_decode`.
-export fn hex_decode(text String, max_bytes Int?) Bytes! {
-	if is_negative(max_bytes) { return invalid_input() }
-
+export fn hex_decode(text String, max_bytes UInt?) Bytes! {
 	data := text.view_bytes()
 	half := data.length() / 2
 	if half > budget(max_bytes) { return limit_exceeded() }
@@ -400,8 +477,8 @@ export fn hex_decode(text String, max_bytes Int?) Bytes! {
 	var out = BytesBuilder()
 
 	for i in 0..half {
-		high := HEX_VALUES[data.get(2 * i).to_int()]
-		low := HEX_VALUES[data.get(2 * i + 1).to_int()]
+		high := HEX_VALUES[data.get(2 * i).to_uint64()]
+		low := HEX_VALUES[data.get(2 * i + 1).to_uint64()]
 		if (high | low) > 15 { return invalid_data() }
 
 		if i == 0 { out = msrt_bytes_builder_with_capacity(half) }
@@ -453,7 +530,7 @@ fn append_unit(var out BytesBuilder, code Int, little_endian Bool) Void {
 }
 
 // UTF-8 byte length of one scalar.
-fn utf8_length(scalar Int) Int {
+fn utf8_length(scalar Int) UInt {
 	if scalar < 128 { return 1 }
 	if scalar < 2048 { return 2 }
 	if scalar < 65536 { return 3 }
@@ -485,20 +562,18 @@ fn append_utf8_scalar(var out BytesBuilder, scalar Int) Void {
 }
 
 // Decodes UTF-16 bytes, little-endian unless `little_endian` is false. An odd length or
-// an unpaired surrogate returns `EBADMSG`; a negative `max_bytes` returns `EINVAL`, and
-// decoded text longer than `max_bytes` UTF-8 bytes returns `EOVERFLOW`.
-export fn utf16_decode(data Bytes, little_endian Bool = true, max_bytes Int?) String! {
+// an unpaired surrogate returns `EBADMSG`; decoded text longer than `max_bytes` UTF-8
+// bytes returns `EOVERFLOW`.
+export fn utf16_decode(data Bytes, little_endian Bool = true, max_bytes UInt?) String! {
 	limit := budget(max_bytes)
-	if limit < 0 { return error(Error("invalid input", kind: "EINVAL")) }
-
 	total_bytes := data.length()
 	if total_bytes % 2 != 0 { return error(encoding_invalid_data()) }
 
 	unit_count := total_bytes / 2
 	var out = BytesBuilder()
 	var reserved = false
-	var size = 0
-	var index = 0
+	var size UInt = 0
+	var index UInt = 0
 
 	while index < unit_count {
 		low := data.get(index * 2).to_int()
@@ -541,7 +616,7 @@ export fn utf16_decode(data Bytes, little_endian Bool = true, max_bytes Int?) St
 // Checks eight bytes at a time for any high bit (0x80..0xFF).
 fn is_ascii_bytes(data Bytes) Bool {
 	n := data.length()
-	var i = 0
+	var i UInt = 0
 
 	while i + 8 <= n {
 		word := msrt_bytes_read_word(data, i, 8, true).get_or(0)
@@ -614,11 +689,6 @@ export fn ascii_decode(data Bytes) String! {
 // arithmetic.
 fn masked(digit Int) Int {
 	return digit & 127
-}
-
-fn is_negative(max_bytes Int?) Bool {
-	limit := max_bytes
-	return limit != null and limit < 0
 }
 
 fn invalid_input[T]() T! {
@@ -716,3 +786,50 @@ ASCII85_VALUES List[Int] := [
 fn encoding_invalid_data() Error {
 	return Error("invalid data", kind: "EBADMSG")
 }
+
+BASE64_SYMBOLS List[UInt8] := [
+	65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85,
+	86, 87, 88, 89, 90, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109,
+	110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 48, 49, 50, 51, 52,
+	53, 54, 55, 56, 57, 43, 47
+]
+BASE64_URL_SYMBOLS List[UInt8] := [
+	65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85,
+	86, 87, 88, 89, 90, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109,
+	110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 48, 49, 50, 51, 52,
+	53, 54, 55, 56, 57, 45, 95
+]
+BASE64_VALUES List[Int] := [
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 62, 255, 255, 255, 63, 52, 53, 54, 55,
+	56, 57, 58, 59, 60, 61, 255, 255, 255, 255, 255, 255, 255, 0, 1, 2, 3, 4, 5, 6, 7,
+	8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 255, 255, 255,
+	255, 255, 255, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42,
+	43, 44, 45, 46, 47, 48, 49, 50, 51, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255
+]
+BASE64_URL_VALUES List[Int] := [
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 62, 255, 255, 52, 53, 54, 55,
+	56, 57, 58, 59, 60, 61, 255, 255, 255, 255, 255, 255, 255, 0, 1, 2, 3, 4, 5, 6, 7,
+	8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 255, 255, 255,
+	255, 63, 255, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42,
+	43, 44, 45, 46, 47, 48, 49, 50, 51, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255
+]

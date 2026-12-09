@@ -66,9 +66,9 @@ fn hold Headers.get(name String) &String? {
 // Returns every value for `name`, ignoring case, in order.
 fn Headers.get_all(name String) List[String] {
 	wanted := name.lower()
-	return self.fields.filter(
-		field => field.name.lower() == wanted
-	).map(field => (field.value.clone()))
+	return self.fields.filter(field => field.name.lower() == wanted).map(
+		field => (field.value.clone())
+	)
 }
 
 // Formats the block as `Name: value` lines, each ending in CRLF.
@@ -184,9 +184,7 @@ export fn parse_media_type(text String) MediaType! {
 	essence := pieces[0].trim().lower()
 	parts := essence.split("/")
 	if (
-		parts.length() != 2
-		or parts[0].is_empty()
-		or parts[1].is_empty()
+		parts.length() != 2 or parts[0].is_empty() or parts[1].is_empty()
 		or essence.contains(" ")
 	) {
 		return error(Error("MIME: invalid media type", kind: "EBADMSG"))
@@ -199,7 +197,9 @@ export fn parse_media_type(text String) MediaType! {
 		if piece.is_empty() { continue }
 
 		at := piece.index_of("=")
-		if at == null { return error(Error("MIME: invalid media type", kind: "EBADMSG")) }
+		if at == null {
+			return error(Error("MIME: invalid media type", kind: "EBADMSG"))
+		}
 
 		name := piece.view(0, at).trim().lower()
 		raw := piece.view((at) + 1, piece.length()).trim()
@@ -302,7 +302,7 @@ fn disposition_params(text String) Map[String, String] {
 	cs := text.chars()
 	var params = Map[String, String]()
 	count := cs.length()
-	var at = 0
+	var at UInt = 0
 	while at < count and cs[at] != ";" { at += 1 }
 
 	while at < count {
@@ -383,7 +383,7 @@ export fn parse_headers(text String) Headers! {
 			last := fields.length() - 1
 			fields[last] = HeaderField(
 				name: fields[last].name.clone(),
-				value: f"{fields[last].value} {line.trim()}",
+				value: f"{fields[last].value} {line.trim()}"
 			)
 			continue
 		}
@@ -393,12 +393,10 @@ export fn parse_headers(text String) Headers! {
 			return error(Error("MIME: invalid header", kind: "EBADMSG"))
 		}
 
-		fields.append(
-			HeaderField(
-				name: line.view(0, at).trim().clone(),
-				value: line.view((at) + 1, line.length()).trim().clone(),
-			)
-		)
+		fields.append(HeaderField(
+			name: line.view(0, at).trim().clone(),
+			value: line.view((at) + 1, line.length()).trim().clone()
+		))
 	}
 
 	return ok(Headers(fields: fields))
@@ -410,18 +408,16 @@ export fn multipart_boundary(content_type String) String? {
 	if not parsed.is_ok() { return null }
 
 	media := parsed.get()
-	if not media.essence.starts_with(
-		"multipart/"
-	) { return null }
+	if not media.essence.starts_with("multipart/") { return null }
 
 	return media.params.get("boundary")
 }
 
 // Returns the byte offset where a part's body begins once the blank line after its
-// headers has arrived, or -1 if more bytes are needed.
-fn find_part_data_start(section Bytes) Int {
+// headers has arrived, or null if more bytes are needed.
+fn find_part_data_start(section Bytes) UInt? {
 	crlf := "\r\n".view_bytes()
-	var padding = 0
+	var padding UInt = 0
 
 	while padding < section.length() {
 		byte := section.get(padding)
@@ -431,19 +427,15 @@ fn find_part_data_start(section Bytes) Int {
 	}
 
 	framed := section.view(padding, section.length())
-	if framed.length() < 2 or not framed.starts_with(
-		crlf
-	) { return -1 }
+	if framed.length() < 2 or not framed.starts_with(crlf) { return null }
 
 	inner := framed.view(2, framed.length())
-	blank := if inner.starts_with(crlf) {
-		0
-	} else {
-		inner.index_of("\r\n\r\n".view_bytes()) or (-1)
-	}
-	if blank < 0 { return -1 }
+	if inner.starts_with(crlf) { return padding + 4 }
 
-	return padding + 2 + (if blank == 0 { 2 } else { blank + 4 })
+	blank := inner.index_of("\r\n\r\n".view_bytes())
+	if blank == null { return null }
+
+	return padding + 2 + blank + 4
 }
 
 // Builds one part from the bytes after a delimiter line's boundary: optional SP/HT, a
@@ -453,7 +445,7 @@ fn make_part_with_body(section Bytes, move body Bytes?) Part! {
 	crlf := "\r\n".view_bytes()
 
 	// RFC 2046 permits transport-added SP/HT before this delimiter line's CRLF.
-	var padding = 0
+	var padding UInt = 0
 
 	while padding < section.length() {
 		byte := section.get(padding)
@@ -467,21 +459,25 @@ fn make_part_with_body(section Bytes, move body Bytes?) Part! {
 	// The next delimiter right after this one's line: a part with no headers and no
 	// body.
 	if framed.is_empty() and body == null { return ok(Part(data: "".to_bytes())) }
-	if not framed.starts_with(
-		crlf
-	) { return error(Error("MIME: invalid multipart body", kind: "EBADMSG")) }
+	if not framed.starts_with(crlf) {
+		return error(Error("MIME: invalid multipart body", kind: "EBADMSG"))
+	}
 
 	inner := framed.view(2, framed.length())
-	blank := if inner.starts_with(crlf) {
-		0
-	} else {
-		inner.index_of("\r\n\r\n".view_bytes()) or (-1)
-	}
+	var blank UInt? = 0
+	if not inner.starts_with(crlf) { blank = inner.index_of("\r\n\r\n".view_bytes()) }
 
 	// Without a blank line the section is only headers (RFC 2046 makes the blank line
 	// and body optional): the last header line's break is the delimiter's own.
-	header_end := if blank < 0 { inner.length() } else { blank }
-	data_start := if blank < 0 { inner.length() } else if blank == 0 { 2 } else { blank + 4 }
+	var header_end = inner.length()
+	var data_start = inner.length()
+
+	if blank != null {
+		header_end = blank or 0
+		data_start = header_end + 4
+		if header_end == 0 { data_start = 2 }
+	}
+
 	header_text := inner.decode_utf8_range(0, header_end)
 	if header_text == null {
 		return error(Error("MIME: invalid multipart body", kind: "EBADMSG"))
@@ -521,9 +517,7 @@ export fn parse_multipart(body Bytes, boundary String) List[Part]! {
 
 	for i in 1..sections.length() {
 		section := sections[i]
-		if section.starts_with(
-			"--".view_bytes()
-		) { return ok(parts) }
+		if section.starts_with("--".view_bytes()) { return ok(parts) }
 
 		part := make_part(section)?
 		parts.append(part)
@@ -540,9 +534,9 @@ export fn parse_multipart(body Bytes, boundary String) List[Part]! {
 type MultipartParts {
 	delimiter, buffer, head_bytes Bytes
 	pending BytesBuilder
-	pending_size Int
+	pending_size UInt
 	in_part, done Bool
-	max_part_bytes Int?
+	max_part_bytes UInt?
 }
 
 fn var MultipartParts.step(move value Bytes, var out List[Part]) Void! {
@@ -552,9 +546,7 @@ fn var MultipartParts.step(move value Bytes, var out List[Part]) Void! {
 	var cur = "".to_bytes()
 
 	if (
-		self.in_part
-		and self.pending_size > 0
-		and not self.buffer.is_empty()
+		self.in_part and self.pending_size > 0 and not self.buffer.is_empty()
 		and value.length() >= delim_len
 	) {
 		// Check only the narrow overlap seam between `self.buffer` and `value`; when
@@ -578,16 +570,14 @@ fn var MultipartParts.step(move value Bytes, var out List[Part]) Void! {
 		self.buffer = "".to_bytes()
 	}
 
-	var pos = 0
+	var pos UInt = 0
 	total := cur.length()
 
 	while true {
 		rem := cur.view(pos, total)
 
 		if (
-			self.in_part
-			and self.pending_size == 0
-			and rem.length() >= 2
+			self.in_part and self.pending_size == 0 and rem.length() >= 2
 			and rem.starts_with("--".view_bytes())
 		) {
 			self.done = true
@@ -618,7 +608,9 @@ fn var MultipartParts.step(move value Bytes, var out List[Part]) Void! {
 			limit := self.max_part_bytes
 
 			if limit != null {
-				if self.pending_size + rem.length() - delim_len > limit {
+				held := self.pending_size + rem.length()
+
+				if held > delim_len and held - delim_len > limit {
 					self.buffer = rem.clone()
 					return error(Error("MIME: limit exceeded", kind: "EOVERFLOW"))
 				}
@@ -626,11 +618,12 @@ fn var MultipartParts.step(move value Bytes, var out List[Part]) Void! {
 
 			// Only the trailing delimiter-length minus one bytes can match a future
 			// chunk.
-			stop := rem.length() - delim_len + 1
+			var stop UInt = 0
+			if rem.length() + 1 > delim_len { stop = rem.length() + 1 - delim_len }
 
 			if stop > 0 {
 				if self.head_bytes.is_empty() and self.pending_size == 0 {
-					data_start := find_part_data_start(rem.view(0, stop))
+					data_start := find_part_data_start(rem.view(0, stop)) or 0
 
 					if data_start > 0 {
 						self.head_bytes = rem.view(0, data_start).clone()
@@ -717,21 +710,14 @@ bounds one part's headers and body and fails the read with `EOVERFLOW`. A body t
 delimiter fails with `EBADMSG`. Closing the result closes `body`.
 */
 export fn multipart_parts(
-	move body ReadStream[Bytes],
-	boundary String,
-	max_part_bytes Int? = null,
+	move body ReadStream[Bytes], boundary String, max_part_bytes UInt? = null
 ) ReadStream[Part] {
 	return through[Bytes, Part](
 		body,
 		MultipartParts(
-			delimiter: f"\r\n--{boundary}".to_bytes(),
-			max_part_bytes: max_part_bytes,
-			buffer: "\r\n".to_bytes(),
-			head_bytes: "".to_bytes(),
-			pending: BytesBuilder(),
-			pending_size: 0,
-			in_part: false,
-			done: false,
+			delimiter: f"\r\n--{boundary}".to_bytes(), max_part_bytes: max_part_bytes,
+			buffer: "\r\n".to_bytes(), head_bytes: "".to_bytes(),
+			pending: BytesBuilder(), pending_size: 0, in_part: false, done: false
 		),
 	)
 }
@@ -771,22 +757,19 @@ fn invalid_multipart() Error {
 
 // Builds a form-data part for a field; pass `filename` to mark an upload.
 export fn form_part(
-	name String,
-	move data Bytes,
-	filename,
-	content_type String = "",
+	name String, move data Bytes, filename, content_type String = ""
 ) Part {
 	var disposition = f"form-data; name={form_value(name)}"
-	if not filename.is_empty() { disposition = f"{disposition}; filename={form_value(filename)}" }
+	if not filename.is_empty() {
+		disposition = f"{disposition}; filename={form_value(filename)}"
+	}
 
 	var fields = [HeaderField(name: "Content-Disposition", value: disposition)]
 	if not content_type.is_empty() {
 		fields.append(HeaderField(name: "Content-Type", value: content_type.clone()))
 	}
 	return Part(
-		headers: Headers(fields: fields),
-		name: name.clone(),
-		filename: filename.clone(),
-		data: data,
+		headers: Headers(fields: fields), name: name.clone(),
+		filename: filename.clone(), data: data
 	)
 }

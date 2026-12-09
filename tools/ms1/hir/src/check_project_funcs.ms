@@ -150,9 +150,7 @@ fn declares_nominal_name(ast Ast, name String) Bool {
 	for d in ast.decls {
 		t := ast.tag(d)
 		if (
-			t == NK_TYPE_DECL
-			or t == NK_ENUM_DECL
-			or t == NK_INTERFACE_DECL
+			t == NK_TYPE_DECL or t == NK_ENUM_DECL or t == NK_INTERFACE_DECL
 			or t == NK_EXTERN_TYPE
 		) {
 			if ast.strings.get(ast.lhs(d)) == name { return true }
@@ -198,18 +196,14 @@ fn receiver_arg_count(ast Ast, decl UInt32) Int {
 
 fn is_concrete_type_name(cx Checker, name String) Bool {
 	return (
-		is_intrinsic_name(name)
-		or is_prelude_type_name(name)
-		or cx.struct_id(name) != null
-		or cx.enum_id(name) != null
+		is_intrinsic_name(name) or is_prelude_type_name(name)
+		or cx.struct_id(name) != null or cx.enum_id(name) != null
 		or cx.alias_id(name) != null
 	)
 }
 
 fn receiver_node_shape(cx Checker, ast Ast, node UInt32) String {
-	if node == AST_NONE or ast.tag(
-		node
-	) != NK_TYPE_REF { return "VAR" }
+	if node == AST_NONE or ast.tag(node) != NK_TYPE_REF { return "VAR" }
 
 	name_id := ast.lhs(node)
 	ex := ast.rhs(node).to_int()
@@ -303,19 +297,14 @@ fn forms_overlap(cx Checker, ast Ast, decl, prev UInt32) Bool {
 }
 
 fn check_fn_decl_limits(
-	var cx Checker,
-	mod Module,
-	decl UInt32,
-	pcount Int,
-	is_method Bool,
+	var cx Checker, mod Module, decl UInt32, pcount Int, is_method Bool
 ) Void {
 	if pcount > MAX_FUNCTION_PARAMS {
 		pstart := mod.ast.fn_param_start(decl, MAX_FUNCTION_PARAMS)
 		f := mod.ast.span(decl).file
 		cx.report(
-			Span(f, pstart, pstart),
-			"MS3000",
-			"a function takes at most 32 parameters; pass a record instead",
+			Span(f, pstart, pstart), "MS3000",
+			"a function takes at most 32 parameters; pass a record instead"
 		)
 	}
 
@@ -334,10 +323,7 @@ fn check_fn_decl_limits(
 		} else {
 			cx.report(
 				type_param_span_at(
-					mod.source,
-					mod.ast.name_span(decl).end,
-					f,
-					MAX_FUNCTION_TYPE_PARAMS,
+					mod.source, mod.ast.name_span(decl).end, f, MAX_FUNCTION_TYPE_PARAMS
 				),
 				"MS3000",
 				"a function takes at most 16 type parameters; group related ones into a record type",
@@ -346,23 +332,13 @@ fn check_fn_decl_limits(
 	}
 
 	check_default_type_param_order(
-		cx,
-		mod.source,
-		mod.ast,
-		decl,
-		mod.ast.receiver_type_param_count(decl),
+		cx, mod.source, mod.ast, decl, mod.ast.receiver_type_param_count(decl)
 	)
 }
 
 fn check_same_module_method(
-	var cx Checker,
-	graph ProjectGraph,
-	mod Module,
-	decl,
-	rty UInt32,
-	recv_base,
-	raw_name String,
-	var seen_methods Map[String, List[UInt32]],
+	var cx Checker, graph ProjectGraph, mod Module, decl, rty UInt32, recv_base,
+	raw_name String, var seen_methods Map[String, List[UInt32]]
 ) Void {
 	expected_tp := receiver_decl_tparams(cx, graph, rty)
 	got_args := receiver_arg_count(mod.ast, decl)
@@ -380,9 +356,8 @@ fn check_same_module_method(
 	if expected_tp.is_empty() and not prevs.is_empty() {
 		ns := method_name_start(mod.source, mod.ast.name_span(decl).start)
 		cx.report(
-			Span(mod.ast.span(decl).file, ns, ns),
-			"MS3000",
-			f"duplicate operation {raw_name}; rename or remove one of them",
+			Span(mod.ast.span(decl).file, ns, ns), "MS3000",
+			f"duplicate operation {raw_name}; rename or remove one of them"
 		)
 		cx.ambiguous_methods.add(mkey.clone())
 	} else {
@@ -409,8 +384,7 @@ fn is_user_extern(cx Checker, graph ProjectGraph, ty UInt32) Bool {
 
 	sid := struct_idx(ty)
 	if (
-		sid < 0
-		or sid >= cx.struct_decl_nodes.length()
+		sid < 0 or sid >= cx.struct_decl_nodes.length()
 		or sid >= cx.struct_mod_ids.length()
 	) {
 		return false
@@ -432,12 +406,8 @@ fn is_user_extern(cx Checker, graph ProjectGraph, ty UInt32) Bool {
 
 fn crosses_element(cx Checker, graph ProjectGraph, ty UInt32) Bool {
 	return (
-		is_numeric_type(ty)
-		or ty == TY_BOOL
-		or ty == TY_STRING
-		or is_bytes_repr(ty)
-		or is_c_pointer(cx, ty)
-		or is_nullable_c_pointer(cx, ty)
+		is_numeric_type(ty) or ty == TY_BOOL or ty == TY_STRING or is_bytes_repr(ty)
+		or is_c_pointer(cx, ty) or is_nullable_c_pointer(cx, ty)
 		or is_user_extern(cx, graph, ty)
 	)
 }
@@ -456,10 +426,7 @@ fn crosses_callback(cx Checker, graph ProjectGraph, ty UInt32) Bool {
 	ret := cx.hir.fn_sig_rets[fi]
 	result_ok := (
 		ret == TY_VOID
-		or (
-			crosses_element(cx, graph, ret)
-			and not is_user_extern(cx, graph, ret)
-		)
+		or (crosses_element(cx, graph, ret) and not is_user_extern(cx, graph, ret))
 	)
 	if params.length() > MAX_CALLBACK_PARAMS or not result_ok { return false }
 
@@ -473,9 +440,7 @@ fn crosses_callback(cx Checker, graph ProjectGraph, ty UInt32) Bool {
 // a result) Void.
 fn c_type(cx Checker, graph ProjectGraph, ty UInt32) Bool {
 	return (
-		is_c_value(cx, ty)
-		or is_c_struct(cx, ty)
-		or is_user_extern(cx, graph, ty)
+		is_c_value(cx, ty) or is_c_struct(cx, ty) or is_user_extern(cx, graph, ty)
 		or ty == TY_VOID
 	)
 }
@@ -483,19 +448,9 @@ fn c_type(cx Checker, graph ProjectGraph, ty UInt32) Bool {
 // An extern that passes a C struct is a C function: every parameter and its result
 // are C types.
 fn check_c_function(
-	var cx Checker,
-	graph ProjectGraph,
-	ast Ast,
-	decl UInt32,
-	ex Int,
-	raw_name String,
-	file UInt32,
-	pnames List[String],
-	ptypes List[UInt32],
-	poff,
-	pcount Int,
-	ret_node,
-	ret_ty UInt32,
+	var cx Checker, graph ProjectGraph, ast Ast, decl UInt32, ex Int, raw_name String,
+	file UInt32, pnames List[String], ptypes List[UInt32], poff, pcount Int, ret_node,
+	ret_ty UInt32
 ) Void {
 	errno_inner := c_errno_inner(cx, ret_ty)
 	eff_ret := if errno_inner != TY_ERROR { errno_inner } else { ret_ty }
@@ -512,11 +467,8 @@ fn check_c_function(
 		ty := ptypes[poff + i]
 		pstart := ast.fn_param_start(decl, i)
 		check_c_struct_bytes(
-			cx,
-			raw_name,
-			f"passes parameter {pnames[poff + i]} as",
-			ty,
-			Span(file, pstart, pstart),
+			cx, raw_name, f"passes parameter {pnames[poff + i]} as", ty,
+			Span(file, pstart, pstart)
 		)
 		if ty == TY_ERROR or c_type(cx, graph, ty) { continue }
 
@@ -530,20 +482,15 @@ fn check_c_function(
 	if ret_node != AST_NONE {
 		rstart := ast.span(ret_node).start
 		check_c_struct_bytes(
-			cx,
-			raw_name,
-			"returns",
-			eff_ret,
-			Span(file, rstart, rstart),
+			cx, raw_name, "returns", eff_ret, Span(file, rstart, rstart)
 		)
 	}
 
 	if ret_node != AST_NONE and ret_ty != TY_ERROR and not c_type(cx, graph, ret_ty) {
 		rstart := ast.span(ret_node).start
 		cx.report(
-			Span(file, rstart, rstart),
-			"MS3000",
-			f"{lead} result has type {extern_type_name(cx.hir, ret_ty)}, {tail}",
+			Span(file, rstart, rstart), "MS3000",
+			f"{lead} result has type {extern_type_name(cx.hir, ret_ty)}, {tail}"
 		)
 	}
 }
@@ -615,10 +562,7 @@ fn type_param_ref_name(ast Ast, node UInt32, tparam_set Set[String]) String {
 }
 
 fn check_extern_result(
-	var cx Checker,
-	graph ProjectGraph,
-	move span Span,
-	ret_ty UInt32,
+	var cx Checker, graph ProjectGraph, move span Span, ret_ty UInt32
 ) Void {
 	errno_inner := c_errno_inner(cx, ret_ty)
 
@@ -672,10 +616,7 @@ fn check_extern_result(
 
 		if (
 			ok_ty != TY_VOID
-			and (
-				not crosses_native(cx, graph, ok_ty)
-				or is_c_struct(cx, ok_ty)
-			)
+			and (not crosses_native(cx, graph, ok_ty) or is_c_struct(cx, ok_ty))
 		) {
 			tname := extern_type_name(cx.hir, ok_ty)
 			cx.report(
@@ -721,20 +662,9 @@ fn check_extern_result(
 }
 
 fn validate_extern_fn(
-	var cx Checker,
-	graph ProjectGraph,
-	mi Int,
-	decl UInt32,
-	raw_name String,
-	ex,
-	pcount Int,
-	has_recv Bool,
-	pnames List[String],
-	ptypes List[UInt32],
-	pvars List[Bool],
-	pmodes List[UInt32],
-	ret_node,
-	ret_ty UInt32,
+	var cx Checker, graph ProjectGraph, mi Int, decl UInt32, raw_name String, ex,
+	pcount Int, has_recv Bool, pnames List[String], ptypes List[UInt32],
+	pvars List[Bool], pmodes List[UInt32], ret_node, ret_ty UInt32
 ) Void {
 	mod := graph.modules[mi]
 	decl_span := extern_decl_span(mod.source, mod.ast.span(decl))
@@ -776,9 +706,8 @@ fn validate_extern_fn(
 
 		if is_var {
 			cx.report(
-				pspan,
-				"MS3000",
-				f"extern parameter {pn} cannot be var; a native borrows its arguments",
+				pspan, "MS3000",
+				f"extern parameter {pn} cannot be var; a native borrows its arguments"
 			)
 		} else if (pmode == 1 and not is_fn_ty(ty)) or pmode == 2 {
 			kind := if pmode == 1 { "move" } else { "hold" }
@@ -811,8 +740,7 @@ fn validate_extern_fn(
 		} else if ty != TY_ERROR and has_non_null_nested_ptr(cx, ty) {
 			cx.report(pspan, "MS3000", nested_ptr_message(cx, ty))
 		} else if (
-			ty != TY_ERROR
-			and not cx.has_error_ty(ty)
+			ty != TY_ERROR and not cx.has_error_ty(ty)
 			and not crosses_native(cx, graph, ty)
 		) {
 			tname := extern_type_name(cx.hir, ty)
@@ -825,19 +753,8 @@ fn validate_extern_fn(
 	}
 
 	check_c_function(
-		cx,
-		graph,
-		mod.ast,
-		decl,
-		ex,
-		raw_name,
-		decl_span.file,
-		pnames,
-		ptypes,
-		poff,
-		pcount,
-		ret_node,
-		ret_ty,
+		cx, graph, mod.ast, decl, ex, raw_name, decl_span.file, pnames, ptypes, poff,
+		pcount, ret_node, ret_ty
 	)
 
 	if ret_node != AST_NONE {
@@ -858,11 +775,8 @@ fn validate_extern_fn(
 }
 
 export fn register_project_funcs(
-	var cx Checker,
-	graph ProjectGraph,
-	mod_structs,
-	mod_enums List[Map[String, UInt32]],
-	var mod_fns List[Map[String, UInt32]],
+	var cx Checker, graph ProjectGraph, mod_structs,
+	mod_enums List[Map[String, UInt32]], var mod_fns List[Map[String, UInt32]]
 ) Void {
 	for mid_u in graph.topo_order {
 		mi := mid_u.to_int()
@@ -890,11 +804,8 @@ export fn register_project_funcs(
 					// A generic interface or method names type parameters that are
 					// not types of the module.
 					names_unknowns := (
-						not mod.is_stdlib
-						and mod.ast.type_params(decl).is_empty()
-						and mod.ast.type_params(
-							mdecl
-						).is_empty()
+						not mod.is_stdlib and mod.ast.type_params(decl).is_empty()
+						and mod.ast.type_params(mdecl).is_empty()
 					)
 					mname := mod.ast.strings.get(mod.ast.lhs(mdecl)).clone()
 					mex := mod.ast.rhs(mdecl).to_int()
@@ -978,37 +889,16 @@ export fn register_project_funcs(
 					cx.body_mod_ids.append(mi)
 					cx.fn_decl_nodes.append(mdecl)
 					cx.fn_substs.append(Map[String, UInt32]())
-					cx.hir.funcs.append(
-						HirFunc(
-							id: mid_fn,
-							name: mmangled,
-							exported: true,
-							is_extern: true,
-							purity: PURITY_EFFECTFUL,
-							param_names: mpnames,
-							param_types: mptypes,
-							ret_type: mret_ty,
-							ret_borrow: ret_is_borrow(
-								mod.ast,
-								mex,
-								mpcount,
-							),
-							local_names: [],
-							local_types: [],
-							local_mut: [],
-							body: HIR_NONE,
-							span: mod.ast.span(
-								mdecl
-							).clone(),
-							param_is_var: mpvars,
-							param_modes: iface_param_modes(
-								mod.ast,
-								mdecl,
-								mpcount,
-							),
-							param_defaults: mpdefs,
-						)
-					)
+					cx.hir.funcs.append(HirFunc(
+						id: mid_fn, name: mmangled, exported: true, is_extern: true,
+						purity: PURITY_EFFECTFUL, param_names: mpnames,
+						param_types: mptypes, ret_type: mret_ty,
+						ret_borrow: ret_is_borrow(mod.ast, mex, mpcount),
+						local_names: [], local_types: [], local_mut: [], body: HIR_NONE,
+						span: mod.ast.span(mdecl).clone(), param_is_var: mpvars,
+						param_modes: iface_param_modes(mod.ast, mdecl, mpcount),
+						param_defaults: mpdefs
+					))
 				}
 
 				if saved_self != null {
@@ -1020,9 +910,7 @@ export fn register_project_funcs(
 				continue
 			}
 
-			if mod.ast.tag(
-				decl
-			) != NK_FN_DECL { continue }
+			if mod.ast.tag(decl) != NK_FN_DECL { continue }
 
 			raw_name := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
 			ex := mod.ast.rhs(decl).to_int()
@@ -1048,8 +936,7 @@ export fn register_project_funcs(
 			// `msrt_` or `msstd_` followed by
 			// `<name>` or `<receiver>_<method>` is that native.
 			recv_base := recv_name.slice(
-				0,
-				recv_name.index_of("[") or recv_name.length(),
+				0, recv_name.index_of("[") or recv_name.length()
 			)
 			stem := if recv_id == 0 { raw_name.clone() } else { f"{recv_base.lower()}_{raw_name}" }
 
@@ -1070,8 +957,7 @@ export fn register_project_funcs(
 				f"msstd_{stem}"
 			}
 			is_native_stub := (
-				mod.is_stdlib
-				and not is_extern_flag(flags)
+				mod.is_stdlib and not is_extern_flag(flags)
 				and is_stub_body(mod.ast, body_node)
 				and (cx.has_native(native_sym) or c_op != C_OP_NONE)
 			)
@@ -1088,8 +974,7 @@ export fn register_project_funcs(
 
 			if recv_id != 0 {
 				if (
-					not mod.is_stdlib
-					and mod_structs[mi].get(recv_base) == null
+					not mod.is_stdlib and mod_structs[mi].get(recv_base) == null
 					and mod_enums[mi].get(recv_base) == null
 					and declares_nominal_name(mod.ast, recv_base)
 				) {
@@ -1131,14 +1016,7 @@ export fn register_project_funcs(
 						)
 					} else if home == mi {
 						check_same_module_method(
-							cx,
-							graph,
-							mod,
-							decl,
-							rty,
-							recv_base,
-							raw_name,
-							seen_methods,
+							cx, graph, mod, decl, rty, recv_base, raw_name, seen_methods
 						)
 					}
 				}
@@ -1180,10 +1058,7 @@ export fn register_project_funcs(
 						and ti < recv_tpc
 						and not expected_tp.is_empty()
 						and (
-							ti >= expected_tp.length()
-							or tparams[ti] != expected_tp[
-								ti
-							]
+							ti >= expected_tp.length() or tparams[ti] != expected_tp[ti]
 						)
 					) {
 						if cx.resolve_type(tparams[ti]) == TY_ERROR {
@@ -1195,11 +1070,8 @@ export fn register_project_funcs(
 					}
 
 					if (
-						has_recv_pat
-						and ti < recv_tpc
-						and cx.resolve_type(
-							tparams[ti]
-						) != TY_ERROR
+						has_recv_pat and ti < recv_tpc
+						and cx.resolve_type(tparams[ti]) != TY_ERROR
 					) {
 						continue
 					}
@@ -1220,9 +1092,7 @@ export fn register_project_funcs(
 						pstart := mod.ast.fn_param_start(decl, i)
 						cx.report(
 							Span(
-								mod.ast.span(decl).file,
-								pstart,
-								pstart,
+								mod.ast.span(decl).file, pstart, pstart
 							),
 							"MS3000",
 							f"duplicate parameter or field {pn}; each name may appear once, so rename one",
@@ -1250,9 +1120,7 @@ export fn register_project_funcs(
 
 						check_type_node_value_types(cx, mod.ast, pt_node)
 					} else if (
-						pt == TY_ERROR
-						and not pt_name.is_empty()
-						and not is_gen_fn
+						pt == TY_ERROR and not pt_name.is_empty() and not is_gen_fn
 					) {
 						report_unknown_type(cx, mod.ast.span(decl).clone(), pt_name)
 					}
@@ -1295,9 +1163,7 @@ export fn register_project_funcs(
 
 					check_type_node_value_types(cx, mod.ast, ret_node)
 				} else if (
-					ret_ty == TY_ERROR
-					and not ret_name.is_empty()
-					and not is_gen_fn
+					ret_ty == TY_ERROR and not ret_name.is_empty() and not is_gen_fn
 				) {
 					report_unknown_type(cx, mod.ast.span(decl).clone(), ret_name)
 				}
@@ -1306,10 +1172,8 @@ export fn register_project_funcs(
 					report_unknown_type(
 						cx,
 						type_param_span_at(
-							mod.source,
-							mod.ast.span(decl).start,
-							mod.ast.span(decl).file,
-							bad_recv_tparams[bi],
+							mod.source, mod.ast.span(decl).start,
+							mod.ast.span(decl).file, bad_recv_tparams[bi]
 						),
 						bad_recv_names[bi],
 					)
@@ -1320,20 +1184,8 @@ export fn register_project_funcs(
 			if not mod.is_stdlib {
 				if is_extern_flag(flags) {
 					validate_extern_fn(
-						cx,
-						graph,
-						mi,
-						decl,
-						raw_name,
-						ex,
-						pcount,
-						recv_id != 0,
-						pnames,
-						ptypes,
-						pvars,
-						pmodes,
-						ret_node,
-						ret_ty,
+						cx, graph, mi, decl, raw_name, ex, pcount, recv_id != 0, pnames,
+						ptypes, pvars, pmodes, ret_node, ret_ty
 					)
 				}
 			}
@@ -1351,45 +1203,40 @@ export fn register_project_funcs(
 			cx.fn_decl_nodes.append(decl)
 			cx.fn_substs.append(cx.type_subst.clone())
 			cx.type_subst = Map[String, UInt32]()
-			cx.hir.funcs.append(
-				HirFunc(
-					id: id,
-					name: fn_name,
-					exported: (flags % 2) == 1,
-					is_extern: is_ext,
-					c_op: c_op,
-					// An extern of a standard module is the runtime's own (`msrt_`,
-					// `msstd_`) and takes the native convention; any other symbol is
-					// C's, as in a program.
-					is_c_abi: is_extern_flag(flags) and (
-						not mod.is_stdlib
-						or is_c_module(graph, mi)
-						or not (
-							raw_name.starts_with("msrt_")
-							or raw_name.starts_with(
-								"msstd_"
-							)
-						)
-					),
-					is_variadic: is_extern_flag(
-						flags
-					) and mod.ast.is_variadic_decl(decl),
-					purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },
-					param_names: pnames.clone(),
-					param_types: ptypes.clone(),
-					ret_type: ret_ty,
-					ret_borrow: ret_is_borrow(mod.ast, ex, pcount),
-					local_names: [],
-					local_types: [],
-					local_mut: [],
-					body: HIR_NONE,
-					span: mod.ast.span(decl).clone(),
-					param_is_var: pvars.clone(),
-					param_modes: pmodes.clone(),
-					param_defaults: pdefs.clone(),
-					is_stdlib: mod.is_stdlib,
-				)
-			)
+			cx.hir.funcs.append(HirFunc(
+				id: id,
+				name: fn_name,
+				exported: (flags % 2) == 1,
+				is_extern: is_ext,
+				c_op: c_op,
+				// An extern of a standard module is the runtime's own (`msrt_`,
+				// `msstd_`) and takes the native convention; any other symbol is
+				// C's, as in a program.
+				is_c_abi: is_extern_flag(flags) and (
+					not mod.is_stdlib
+					or is_c_module(graph, mi)
+					or not (
+						raw_name.starts_with("msrt_") or raw_name.starts_with("msstd_")
+					)
+				),
+				is_variadic: is_extern_flag(
+					flags
+				) and mod.ast.is_variadic_decl(decl),
+				purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },
+				param_names: pnames.clone(),
+				param_types: ptypes.clone(),
+				ret_type: ret_ty,
+				ret_borrow: ret_is_borrow(mod.ast, ex, pcount),
+				local_names: [],
+				local_types: [],
+				local_mut: [],
+				body: HIR_NONE,
+				span: mod.ast.span(decl).clone(),
+				param_is_var: pvars.clone(),
+				param_modes: pmodes.clone(),
+				param_defaults: pdefs.clone(),
+				is_stdlib: mod.is_stdlib,
+			))
 			if not mod.is_stdlib { cx.hir.record_ast_decl(mod.id, decl, id) }
 
 			// A method declared on a type set (`type Length = Meters | Feet`) is
@@ -1462,35 +1309,18 @@ export fn register_project_funcs(
 					cx.fn_decl_nodes.append(decl)
 					cx.fn_substs.append(m_subst)
 					cx.type_subst = Map[String, UInt32]()
-					cx.hir.funcs.append(
-						HirFunc(
-							id: m_id,
-							name: m_fn_name,
-							exported: (flags % 2) == 1,
-							is_extern: is_ext,
-							c_op: c_op,
-							purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },
-							param_names: pnames.clone(),
-							param_types: m_ptypes,
-							ret_type: m_ret_ty,
-							ret_borrow: ret_is_borrow(
-								mod.ast,
-								ex,
-								pcount,
-							),
-							local_names: [],
-							local_types: [],
-							local_mut: [],
-							body: HIR_NONE,
-							span: mod.ast.span(
-								decl
-							).clone(),
-							param_is_var: pvars.clone(),
-							param_modes: pmodes.clone(),
-							param_defaults: pdefs.clone(),
-							is_stdlib: mod.is_stdlib,
-						)
-					)
+					cx.hir.funcs.append(HirFunc(
+						id: m_id, name: m_fn_name, exported: (flags % 2) == 1,
+						is_extern: is_ext, c_op: c_op,
+						purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },
+						param_names: pnames.clone(), param_types: m_ptypes,
+						ret_type: m_ret_ty,
+						ret_borrow: ret_is_borrow(mod.ast, ex, pcount), local_names: [],
+						local_types: [], local_mut: [], body: HIR_NONE,
+						span: mod.ast.span(decl).clone(), param_is_var: pvars.clone(),
+						param_modes: pmodes.clone(), param_defaults: pdefs.clone(),
+						is_stdlib: mod.is_stdlib
+					))
 				}
 			}
 		}

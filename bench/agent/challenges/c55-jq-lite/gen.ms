@@ -20,43 +20,32 @@ fn add(var cs Cases, name, prog String, inputs String = "null", opts String = ""
 export fn gen_c55() Void {
 	var cs = Cases(build_oracle("c55-jq-lite"))
 	add(
-		cs,
-		"field-access",
-		".a, .b.c, .b.c.d, .x, .a.y",
-		"{\"a\":{\"y\":1},\"b\":{\"c\":{\"d\":[1]}}}",
+		cs, "field-access", ".a, .b.c, .b.c.d, .x, .a.y",
+		"{\"a\":{\"y\":1},\"b\":{\"c\":{\"d\":[1]}}}"
 	)
 	add(
-		cs,
-		"index-array",
-		".[0], .[2], .[-1], .[-3], .[3], .[-4], .[1.7]",
-		"[10,20,30]",
+		cs, "index-array", ".[0], .[2], .[-1], .[-3], .[3], .[-4], .[1.7]", "[10,20,30]"
 	)
 	add(
-		cs,
-		"slices",
+		cs, "slices",
 		".[1:3], .[:2], .[-2:], .[2:], .[1:-1], .[5:], .[-10:2], .[1.5:3.2]",
-		"[0,1,2,3,4]",
+		"[0,1,2,3,4]"
 	)
 	add(cs, "iterate", ".[], .[]?", "[1,[2],{\"a\":3}]")
 	add(cs, "iterate-object", ".[], keys, [.[]]", "{\"b\":2,\"a\":1,\"c\":[3]}")
 	add(cs, "recurse-dots", "[..]", "[1,[2,{\"a\":3}],{\"b\":[4]}]")
 	add(
-		cs,
-		"array-construct",
-		"[.[] | . * 2], [], [1,2,3,4][1:3], [.[0], .[1]], [range(3)]",
-		"[1,2,3]",
+		cs, "array-construct",
+		"[.[] | . * 2], [], [1,2,3,4][1:3], [.[0], .[1]], [range(3)]", "[1,2,3]"
 	)
 	add(
-		cs,
-		"object-construct",
+		cs, "object-construct",
 		"{a: 1, \"b\": 2, (.k): 3, \"c\\(.k)\": 4, name, \"age\": .age}",
-		"{\"k\":\"kk\",\"name\":\"N\",\"age\":5}",
+		"{\"k\":\"kk\",\"name\":\"N\",\"age\":5}"
 	)
 	add(
-		cs,
-		"object-generators",
-		"{a: (1,2), b: (3,4)}, {(.k,\"z\"): 1}, {a: .l[]}",
-		"{\"k\":\"q\",\"l\":[7,8]}",
+		cs, "object-generators", "{a: (1,2), b: (3,4)}, {(.k,\"z\"): 1}, {a: .l[]}",
+		"{\"k\":\"q\",\"l\":[7,8]}"
 	)
 	add(cs, "pipes-commas", ".a | (.b, .c) | . + 1", "{\"a\":{\"b\":1,\"c\":2}}")
 	add(
@@ -90,10 +79,9 @@ export fn gen_c55() Void {
 		"{\"a\":0,\"b\":null,\"c\":false,\"e\":[null,false]}",
 	)
 	add(
-		cs,
-		"if-then-else",
+		cs, "if-then-else",
 		".[] | if . > 2 then \"big\" elif . > 1 then \"mid\" else \"small\" end",
-		"[1,2,3]",
+		"[1,2,3]"
 	)
 	add(
 		cs,
@@ -102,10 +90,9 @@ export fn gen_c55() Void {
 		PEOPLE,
 	)
 	add(
-		cs,
-		"map-values",
+		cs, "map-values",
 		"map_values(. + 1), map(. * 2), (map_values(empty)), (map(select(. > 1)))",
-		"{\"a\":1,\"b\":2,\"c\":3}",
+		"{\"a\":1,\"b\":2,\"c\":3}"
 	)
 	add(
 		cs,
@@ -126,10 +113,9 @@ export fn gen_c55() Void {
 		"[1,[2,[3,[4]]],[]]",
 	)
 	add(
-		cs,
-		"math-funcs",
+		cs, "math-funcs",
 		".[] | [floor, ceil, round, (abs), (if . >= 0 then sqrt else null end)]",
-		"[0, 1.5, -1.5, 2.5, -2.5, 16, 0.4]",
+		"[0, 1.5, -1.5, 2.5, -2.5, 16, 0.4]"
 	)
 	add(
 		cs,
@@ -264,16 +250,11 @@ export fn gen_c55() Void {
 		"null",
 	)
 	add(
-		cs,
-		"error-uncaught-string",
-		".[] | if . < 0 then error(\"negative: \\(.)\") else . end",
-		"[1,-2,3]",
+		cs, "error-uncaught-string",
+		".[] | if . < 0 then error(\"negative: \\(.)\") else . end", "[1,-2,3]"
 	)
 	add(
-		cs,
-		"error-builtin-types",
-		".[] | try length catch .",
-		"[true, {}, [], \"\", 0]",
+		cs, "error-builtin-types", ".[] | try length catch .", "[true, {}, [], \"\", 0]"
 	)
 	add(
 		cs,
@@ -297,20 +278,16 @@ export fn gen_c55() Void {
 	)
 	add(cs, "json-empty-input-n", "1, 2", "", opts: "-n")
 	add(
-		cs,
-		"opt-raw",
-		".[]",
-		"[\"a\\nb\", 1, null, {\"a\":\"x\"}, [\"s\"], \"é\", \"\"]",
-		opts: "-r",
+		cs, "opt-raw", ".[]",
+		"[\"a\\nb\", 1, null, {\"a\":\"x\"}, [\"s\"], \"é\", \"\"]", opts: "-r"
 	)
 	add(cs, "opt-slurp", "., length, map(. * 2)", "1 2 3", opts: "-s")
 	add(cs, "opt-slurp-raw", ".[] | strings", "\"a\" 1 \"b\"", opts: "-r -s")
 	add(cs, "opt-null-input", "[1,2] | add", "ignored {bad json", opts: "-n")
 	add(
-		cs,
-		"multi-input-errors",
+		cs, "multi-input-errors",
 		"if type == \"number\" then . * 2 else error(\"not a number: \\(.)\") end",
-		"1 \"a\" 3 null 5",
+		"1 \"a\" 3 null 5"
 	)
 	add(
 		cs,
@@ -373,10 +350,8 @@ export fn gen_c55() Void {
 		"[5,6,7,8]",
 	)
 	add(
-		cs,
-		"deep-nesting",
-		"[recurse(.[0]?; type == \"array\")] | length",
-		"[".repeat(150) + "1" + "]".repeat(150),
+		cs, "deep-nesting", "[recurse(.[0]?; type == \"array\")] | length",
+		"[".repeat(150) + "1" + "]".repeat(150)
 	)
 
 	examples := [

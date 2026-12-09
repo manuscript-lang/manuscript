@@ -1,12 +1,14 @@
 // conform: tags=testing,tier-stdlib
 // conform: phase=test
-import expect_equal from "@std/test/test.ms"
-import Bytes, BytesBuilder from "@std/bytes.ms"
+import (
+	Bytes, BytesBuilder from "@std/bytes.ms",
+	expect_equal from "@std/test/test.ms",
+)
 
-// A text edit or decode of a value that dies at the call reuses its buffer (`opt_bytetake`); a value that is still
-// read afterwards, or viewed, keeps its own.
+// A text edit or decode of a value that dies at the call reuses its buffer
+// (`opt_bytetake`); a value that is still read afterwards, or viewed, keeps its own.
 
-fn padded(word String, times Int) String {
+fn padded(word String, times UInt) String {
 	return "  " + word.repeat(times) + "  "
 }
 
@@ -30,7 +32,10 @@ test "trim, upper, lower and replace of a dying value" {
 	expect_equal(text.trim(), "AbAbAbAbAbAbAbAbAbAb")?
 	expect_equal(padded("Ab", 10).upper().length(), 24)?
 	expect_equal(padded("Ab", 10).lower().trim(), "abababababababababab")?
-	expect_equal(padded("xy", 20).replace("x", "z").trim(), "zyzyzyzyzyzyzyzyzyzyzyzyzyzyzyzyzyzyzyzy")?
+	expect_equal(
+		padded("xy", 20).replace("x", "z").trim(),
+		"zyzyzyzyzyzyzyzyzyzyzyzyzyzyzyzyzyzyzyzy"
+	)?
 }
 
 test "a value read after the call keeps its bytes" {
@@ -49,24 +54,30 @@ test "a view of the receiver stays valid" {
 }
 
 test "a take in a loop and on one branch" {
-	var total = 0
-	for round in 0..4 {
+	var total UInt = 0
+	round_end UInt := 4
+
+	for round in 0..round_end {
 		text := padded("q", 20 + round)
+
 		if round % 2 == 0 {
 			total += text.trim().length()
 		} else {
 			total += text.length()
 		}
 	}
+
 	expect_equal(total, 20 + 25 + 22 + 27)?
 }
 
 test "decode_utf8 of a dying buffer, long, short, invalid and viewed" {
 	long := big_bytes(100).decode_utf8() or "bad"
 	expect_equal(long.length(), 100)?
+
 	short := big_bytes(5).decode_utf8() or "bad"
 	expect_equal(short, "abcde")?
 	expect_equal(invalid_bytes().decode_utf8() or "bad", "bad")?
+
 	kept := big_bytes(30)
 	first := kept.decode_utf8() or "bad"
 	expect_equal(kept.length(), 30)?

@@ -4,7 +4,7 @@ fn positive(n Int) Bool {
 	return n > 0
 }
 
-fn f() Int {
+fn f() UInt {
 	return [1].filter(positive).length()
 }
 // expect-exit: 0

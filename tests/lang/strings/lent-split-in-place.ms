@@ -6,7 +6,7 @@ type Row {
 	fields List[String]
 }
 
-fn latency(line String) Int {
+fn latency(line String) UInt {
 	f := line.split(" ")
 	return f[1].length() + f.length()
 }

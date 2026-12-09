@@ -28,7 +28,7 @@ export fn main() Int {
 	s4 := (f"{(i3 % i3)}:" + "brace{s}".trim()).replace("brace{s}", "ms")
 	say(f"s4 = [{s4}]")
 
-	s5 := s4.clone()
+	s5 := s4
 	say(f"s5 = [{s5}]")
 
 	b6 := ((-20) < ((4361 - (-26)) + ((-17) + i3)))

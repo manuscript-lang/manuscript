@@ -11,7 +11,7 @@ fn word() String {
 
 fn main() Void {
 	var kept List[String] = []
-	var widths = 0
+	var widths UInt = 0
 
 	for c in word().chars() {
 		widths += c.length()
@@ -31,7 +31,7 @@ fn main() Void {
 
 	void stdout().write(f"{seen}\n")
 
-	var count = 0
+	var count UInt = 0
 	for c in "".chars() {
 		count += c.length() + 1
 	}

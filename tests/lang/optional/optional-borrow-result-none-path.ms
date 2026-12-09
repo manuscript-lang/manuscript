@@ -12,7 +12,7 @@ fn keep(hold t Tok, flag Bool) &Tok? {
 	return null
 }
 
-fn first_long(hold t Tok, n Int) &Tok? {
+fn first_long(hold t Tok, n UInt) &Tok? {
 	if t.s.length() > n { return t }
 	return null
 }

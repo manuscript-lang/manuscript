@@ -20,7 +20,7 @@ fn describe(s Shape) String {
 	return s.label()
 }
 
-fn count(items List[Shape]) Int {
+fn count(items List[Shape]) UInt {
 	return items.length()
 }
 

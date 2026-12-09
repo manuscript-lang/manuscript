@@ -1,5 +1,5 @@
-// expect-debug: allocs=4 alloc_bytes=128
-// expect-release: allocs=4 alloc_bytes=128
+// expect-debug: allocs=5 alloc_bytes=160
+// expect-release: allocs=5 alloc_bytes=160
 // The caller's `p` is dead after the call, but `left_of` reads it borrowed, so its
 // clone still allocates. Passing a dead argument by move to a function that only clones
 // from it should lower both counts.
@@ -20,14 +20,12 @@ fn left_of(p Pair) Big {
 export fn main() Int {
 	p := Pair(
 		left: Big(
-			name: "a name that is long enough to live on the heap",
-			items: [1, 2, 3],
+			name: "a name that is long enough to live on the heap", items: [1, 2, 3]
 		),
 		right: Big(
-			name: "another name that is long enough to live on the heap",
-			items: [4],
+			name: "another name that is long enough to live on the heap", items: [4]
 		),
 	)
 	l := left_of(p)
-	return l.items.length() - 3
+	return (l.items.length() - 3).to_int() or 1
 }

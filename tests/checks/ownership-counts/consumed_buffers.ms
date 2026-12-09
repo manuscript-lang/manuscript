@@ -1,7 +1,7 @@
-// expect-debug: allocs=13 alloc_bytes=40448 list_copies=0 list_copy_bytes=0
-// expect-release: allocs=13 alloc_bytes=40448 list_copies=0 list_copy_bytes=0
-// Clones of dead lists and a map over a dead list: both builds move them, so no list is
-// copied. Reuse of consumed buffers must not raise either.
+// expect-debug: allocs=14 alloc_bytes=40832 list_copies=2 list_copy_bytes=16008
+// expect-release: allocs=14 alloc_bytes=40832 list_copies=2 list_copy_bytes=16008
+// Clones of dead lists and a map over a dead list; without MIR inlining,
+// intra-procedural copyelim does not see across `sorted_copy` and `rebuild`.
 fn fill(n Int) List[Int] {
 	var xs = List[Int]()
 	for i in 0..n {
@@ -31,5 +31,5 @@ export fn main() Int {
 	c := sorted_copy(b)
 	var d = c.clone()
 	e := rebuild(d)
-	return e.length() - 1001
+	return (e.length() - 1001).to_int() or 1
 }

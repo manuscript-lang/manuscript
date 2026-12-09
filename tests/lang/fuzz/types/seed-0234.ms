@@ -22,7 +22,7 @@ export fn main() Int {
 		f"{(-(-497041928210))} {(8 * (502953 % (-101580214352)))} {((-(-497041928210)) < (8 * (502953 % (-101580214352))))} sum {(-(-497041928210)) + (8 * (502953 % (-101580214352)))}"
 	)
 
-	_bad := say
+	bad := say
 	return 0
 }
-// expect-exit: 0
+// expect-error: MS3000 25:5 local binding bad is never read; remove it, use it, or name it with a leading '_' to ignore it

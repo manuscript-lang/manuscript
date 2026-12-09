@@ -15,7 +15,7 @@ fn filled_sum() Int {
 	return sum
 }
 
-fn conditional_length(flag Bool) Int {
+fn conditional_length(flag Bool) UInt {
 	var values List[Int] = []
 	var i = 0
 
@@ -75,6 +75,11 @@ fn effect(var visits List[Int], value Int) Int {
 	return value
 }
 
+fn effect_index(var visits List[Int], value UInt) UInt {
+	visits.append(value.to_int() or 0)
+	return value
+}
+
 fn mutated_alias() Int {
 	values := [0]
 	var alias = values.clone()
@@ -100,11 +105,8 @@ test "closed list reads preserve defaults and evaluation order" {
 	var visits List[Int] = []
 	(
 		expect_equal(
-			values.get_or(
-				default: effect(visits, 7),
-				index: effect(visits, 0),
-			),
-			10,
+			values.get_or(default: effect(visits, 7), index: effect_index(visits, 0)),
+			10
 		)?
 	)
 	expect_equal(values.get_or(values.length() - 1, effect(visits, 8)), 20)?
@@ -115,14 +117,12 @@ test "closed list reads preserve defaults and evaluation order" {
 test "recursive appends keep overflow checks" {
 	(
 		expect_contains(
-			expect_fault(() => _ignored := self_overflow())?,
-			"Int overflow;",
+			expect_fault(() => _ignored := self_overflow())?, "Int overflow;"
 		)?
 	)
 	(
 		expect_contains(
-			expect_fault(() => _ignored := peer_overflow())?,
-			"Int overflow;",
+			expect_fault(() => _ignored := peer_overflow())?, "Int overflow;"
 		)?
 	)
 }
@@ -130,20 +130,17 @@ test "recursive appends keep overflow checks" {
 test "list prefixes and nullable defaults keep overflow checks" {
 	(
 		expect_contains(
-			expect_fault(() => _ignored := prefix_overflow())?,
-			"Int overflow;",
+			expect_fault(() => _ignored := prefix_overflow())?, "Int overflow;"
 		)?
 	)
 	(
 		expect_contains(
-			expect_fault(() => _ignored := optional_overflow(1))?,
-			"Int overflow;",
+			expect_fault(() => _ignored := optional_overflow(1))?, "Int overflow;"
 		)?
 	)
 	(
 		expect_contains(
-			expect_fault(() => _ignored := optional_overflow(0))?,
-			"Int overflow;",
+			expect_fault(() => _ignored := optional_overflow(0))?, "Int overflow;"
 		)?
 	)
 }
@@ -189,7 +186,7 @@ fn scalar_append_overflow() Int {
 	return sum + 1
 }
 
-fn match_length() Int {
+fn match_length() UInt {
 	var values List[Int] = []
 
 	_ignored := match present(1) {
@@ -208,9 +205,9 @@ fn singleton(var values List[Int]) List[Int] {
 	return values.clone()
 }
 
-fn default_length() Int {
+fn default_length() UInt {
 	var values List[Int] = []
-	callback := fn(value List[Int] = singleton(values)) Int => value.length()
+	callback := fn(value List[Int] = singleton(values)) UInt => value.length()
 	_ignored := callback()
 	return values.length()
 }
@@ -219,13 +216,12 @@ test "reordered defaults and scalar append dependencies keep overflow checks" {
 	(
 		expect_contains(
 			expect_fault(() => _ignored := reordered_default_overflow())?,
-			"Int overflow;",
+			"Int overflow;"
 		)?
 	)
 	(
 		expect_contains(
-			expect_fault(() => _ignored := scalar_append_overflow())?,
-			"Int overflow;",
+			expect_fault(() => _ignored := scalar_append_overflow())?, "Int overflow;"
 		)?
 	)
 }
@@ -235,9 +231,9 @@ test "hidden match and default mutations invalidate lengths" {
 	expect_equal(default_length(), 1)?
 }
 
-fn literal_length_sum() Int {
+fn literal_length_sum() UInt {
 	values := [1, 2, 3]
-	var sum = 0
+	var sum UInt = 0
 	var i = 0
 
 	while i < 321 {

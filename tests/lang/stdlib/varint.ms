@@ -17,7 +17,7 @@ fn signed(value Int) Bytes {
 	return out.build()
 }
 
-fn expect_varint_error(data Bytes, at Int, expected Error) Void! {
+fn expect_varint_error(data Bytes, at UInt, expected Error) Void! {
 	unsigned_result := data.uvarint(at)
 	expect_true(unsigned_result.is_error())?
 	expect_equal(unsigned_result.err(), expected)?
@@ -38,7 +38,7 @@ test "unsigned varints have base-128 wire encodings" {
 	expect_equal(unsigned(16384), Bytes([128, 128, 1]))?
 	expect_equal(
 		unsigned(18446744073709551615),
-		Bytes([255, 255, 255, 255, 255, 255, 255, 255, 255, 1]),
+		Bytes([255, 255, 255, 255, 255, 255, 255, 255, 255, 1])
 	)?
 }
 
@@ -53,11 +53,11 @@ test "signed varints use zigzag including both extrema" {
 	expect_equal(signed(-65), Bytes([129, 1]))?
 	expect_equal(
 		signed(9223372036854775807),
-		Bytes([254, 255, 255, 255, 255, 255, 255, 255, 255, 1]),
+		Bytes([254, 255, 255, 255, 255, 255, 255, 255, 255, 1])
 	)?
 	expect_equal(
 		signed(-9223372036854775808),
-		Bytes([255, 255, 255, 255, 255, 255, 255, 255, 255, 1]),
+		Bytes([255, 255, 255, 255, 255, 255, 255, 255, 255, 1])
 	)?
 }
 
@@ -89,23 +89,8 @@ test "unsigned varints round trip every length and group boundary" {
 
 test "signed varints round trip common values and extrema" {
 	for value in [
-		-9223372036854775808,
-		-9223372036854775807,
-		-65536,
-		-16384,
-		-128,
-		-65,
-		-64,
-		-1,
-		0,
-		1,
-		63,
-		64,
-		127,
-		128,
-		16384,
-		65536,
-		9223372036854775807,
+		-9223372036854775808, -9223372036854775807, -65536, -16384, -128, -65, -64, -1,
+		0, 1, 63, 64, 127, 128, 16384, 65536, 9223372036854775807
 	] {
 		data := signed(value)
 		decoded := data.varint(0)?
@@ -161,18 +146,14 @@ test "each proper prefix of a minimal multibyte varint is incomplete" {
 		data := unsigned(value)
 		for end in 0..data.length() {
 			expect_varint_error(
-				data.slice(0, end)?,
-				0,
-				Error("incomplete varint", kind: "EBADMSG"),
+				data.slice(0, end)?, 0, Error("incomplete varint", kind: "EBADMSG")
 			)?
 		}
 
 		prefixed := Bytes([99]).concat(data)
 		for end in 1..prefixed.length() {
 			expect_varint_error(
-				prefixed.slice(0, end)?,
-				1,
-				Error("incomplete varint", kind: "EBADMSG"),
+				prefixed.slice(0, end)?, 1, Error("incomplete varint", kind: "EBADMSG")
 			)?
 		}
 	}
@@ -180,13 +161,12 @@ test "each proper prefix of a minimal multibyte varint is incomplete" {
 
 test "varint offset errors are distinct from missing input" {
 	data := Bytes([0, 1])
-	for at in [-9223372036854775808, -1, 3, 9223372036854775807] {
+	at_list List[UInt] := [3, 9223372036854775807]
+	for at in at_list {
 		expect_varint_error(data, at, Error("invalid varint offset", kind: "ERANGE"))?
 	}
 	expect_varint_error(
-		data,
-		data.length(),
-		Error("incomplete varint", kind: "EBADMSG"),
+		data, data.length(), Error("incomplete varint", kind: "EBADMSG")
 	)?
 	expect_varint_error(Bytes([]), 0, Error("incomplete varint", kind: "EBADMSG"))?
 }
@@ -198,9 +178,8 @@ test "the tenth byte can only be zero or one" {
 		data := prefix.concat(Bytes([(byte.to_uint8() or 0)]))
 		expect_varint_error(data, 0, Error("varint overflows 64 bits", kind: "ERANGE"))?
 		expect_varint_error(
-			data.concat(Bytes([0])),
-			0,
-			Error("varint overflows 64 bits", kind: "ERANGE"),
+			data.concat(Bytes([0])), 0,
+			Error("varint overflows 64 bits", kind: "ERANGE")
 		)?
 	}
 
@@ -225,9 +204,7 @@ test "continuation-only data stops at the representation bound" {
 	ten := out.build()
 	expect_varint_error(ten, 0, Error("varint overflows 64 bits", kind: "ERANGE"))?
 	expect_varint_error(
-		ten.concat(Bytes([0])),
-		0,
-		Error("varint overflows 64 bits", kind: "ERANGE"),
+		ten.concat(Bytes([0])), 0, Error("varint overflows 64 bits", kind: "ERANGE")
 	)?
 }
 
@@ -286,13 +263,16 @@ test "unsigned fixed-width codecs cover the entire UInt64 range" {
 test "unsigned fixed-width reads reject missing bytes and extreme offsets" {
 	expected UInt64! := error(Error("out of range", kind: "ERANGE"))
 	data := Bytes([0, 0, 0, 0, 0, 0, 0, 0])
+	at_list List[UInt] := [1, 8, 9223372036854775807]
 
-	for at in [-9223372036854775808, -1, 1, 8, 9223372036854775807] {
+	for at in at_list {
 		expect_equal(data.uint64_le(at), expected)?
 		expect_equal(data.uint64_be(at), expected)?
 	}
 
-	for end in 0..8 {
+	end_end UInt := 8
+
+	for end in 0..end_end {
 		short := data.slice(0, end)?
 		expect_equal(short.uint64_le(0), expected)?
 		expect_equal(short.uint64_be(0), expected)?
@@ -301,16 +281,14 @@ test "unsigned fixed-width reads reject missing bytes and extreme offsets" {
 
 test "varint diagnostics describe the error without echoing input" {
 	expect_equal(
-		Error("invalid varint offset", kind: "ERANGE").message,
-		"invalid varint offset",
+		Error("invalid varint offset", kind: "ERANGE").message, "invalid varint offset"
 	)?
 	expect_equal(
-		Error("incomplete varint", kind: "EBADMSG").message,
-		"incomplete varint",
+		Error("incomplete varint", kind: "EBADMSG").message, "incomplete varint"
 	)?
 	expect_equal(
 		Error("varint overflows 64 bits", kind: "ERANGE").message,
-		"varint overflows 64 bits",
+		"varint overflows 64 bits"
 	)?
 }
 // expect-exit: 0

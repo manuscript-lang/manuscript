@@ -9,7 +9,7 @@ fn say(text String) Void {
 	_written := stdout().write(f"{text}\n")
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -63,7 +63,7 @@ export fn main() Int {
 		f"{i5} {(i5 * (i5 - (-42)))} {(i5 < (i5 * (i5 - (-42))))} sum {i5 + (i5 * (i5 - (-42)))}"
 	)
 
-	i8 := ((l3.length() * s6.scalar_length()) + (-25))
+	i8 := (((l3.length().to_int() or 0) * (s6.scalar_length().to_int() or 0)) + (-25))
 	say(f"i8 = {i8}")
 
 	i9 := i5

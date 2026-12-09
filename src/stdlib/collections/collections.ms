@@ -1,3 +1,5 @@
+import panic from "@std/core.ms"
+
 /*
 An ordered mutable collection with indexing, iteration and transformations.
 Start with a literal such as `["docs", "release"]`; use `var` when you want to append, remove or replace items.
@@ -61,7 +63,16 @@ Later elements shift down. Values left in spare backing capacity are not cleared
 fn var List[T].remove(index UInt) Void { ... }
 
 // Reverses this list in place.
-fn var List[T].reverse() Void { ... }
+fn var List[T].reverse() Void {
+	var lo UInt = 0
+	var hi = self.length()
+
+	while lo + 1 < hi {
+		hi -= 1
+		self.swap(lo, hi)
+		lo += 1
+	}
+}
 
 // Sorts the list in place, stably, in the order `compare` defines, as `sorted` does.
 // Comparable elements also have `sort()` without a comparator. Example:
@@ -84,7 +95,6 @@ fn List[T].find_last_index(predicate fn(T) Bool) UInt? {
 	while i > 0 {
 		i -= 1
 		if predicate(self[i]) { return i }
-
 	}
 
 	return null
@@ -233,11 +243,36 @@ fn hold List[T].slice(start, end UInt) &List[T]! { ... }
 // Returns a new list with copies of the first `count` elements, or of all of them
 // when `count` exceeds the length. The receiver is unchanged; a count of zero or
 // below gives an empty list.
-fn List[T Clonable].take(count UInt) List[T] { ... }
+fn List[T Clonable].take(count UInt) List[T] {
+	n := self.length()
+	if count == 0 or n == 0 {
+		return List[T]()
+	}
+
+	end := if count < n { count } else { n }
+	if view := self.slice(0, end) {
+		return view.clone()
+	}
+
+	return List[T]()
+}
 
 // Returns a new list with copies of the elements after the first `count`. The
 // receiver is unchanged; a count of zero or below drops nothing.
-fn List[T Clonable].drop(count UInt) List[T] { ... }
+fn List[T Clonable].drop(count UInt) List[T] {
+	n := self.length()
+	if count == 0 {
+		return self.clone()
+	}
+	if count >= n {
+		return List[T]()
+	}
+	if view := self.slice(count, n) {
+		return view.clone()
+	}
+
+	return List[T]()
+}
 
 // Copies the leading elements for which `predicate` holds, stopping at the first one
 // that fails it. Example: `[1, 2, 5, 1].take_while(x => x < 3)` is `[1, 2]`.
@@ -255,12 +290,44 @@ fn List[T Clonable].drop_while(predicate fn(T) Bool) List[T] {
 // Splits the list into consecutive chunks of `size` elements, as copies. The last
 // chunk may be shorter. An empty list, or a `size` of zero or less, gives an empty
 // list.
-fn List[T Clonable].chunks(size UInt) List[List[T]] { ... }
+fn List[T Clonable].chunks(size UInt) List[List[T]] {
+	n := self.length()
+	if size == 0 or n == 0 {
+		return List[List[T]]()
+	}
+
+	width := if size > n { n } else { size }
+	var out = List[List[T]](reserve: (n - 1) / width + 1)
+	var start UInt = 0
+
+	while start < n {
+		end := if start + width < n { start + width } else { n }
+		if view := self.slice(start, end) {
+			out.append(view.clone())
+		}
+		start += width
+	}
+
+	return out
+}
 
 // Returns each run of `size` consecutive elements as an overlapping copy, in order.
 // A list shorter than `size`, or a `size` of zero or less, gives an empty list.
 // Windows are copies; `slice` and `take` do not borrow.
-fn List[T Clonable].windows(size UInt) List[List[T]] { ... }
+fn List[T Clonable].windows(size UInt) List[List[T]] {
+	n := self.length()
+	if size == 0 or size > n {
+		return List[List[T]]()
+	}
+
+	var out = List[List[T]](reserve: n - size + 1)
+	for start in 0..(n - size + 1) {
+		if view := self.slice(start, start + size) {
+			out.append(view.clone())
+		}
+	}
+	return out
+}
 
 // Calls `predicate` once per element in order and splits the elements into those
 // that matched and the rest, each in the original order.
@@ -320,7 +387,6 @@ fn hold List[T].find_last(predicate fn(T) Bool) &T? {
 	while i > 0 {
 		i -= 1
 		if predicate(self[i]) { return self[i] }
-
 	}
 
 	return null
@@ -329,13 +395,57 @@ fn hold List[T].find_last(predicate fn(T) Bool) &T? {
 // Sets the elements in [start, end) to copies of `value` in place. Bounds must
 // satisfy 0 <= start <= end <= length(); a negative or larger bound faults.
 // An empty range changes nothing.
-fn var List[T Clonable].fill(move value T, start, end UInt) Void { ... }
+fn var List[T Clonable].fill(move value T, start, end UInt) Void {
+	n := self.length()
+	if end < start or end > n {
+		panic(
+			f"List.fill: start/end must satisfy 0 <= start <= end <= {n}; found start {start} and end {end}"
+		)
+	}
+	if start == end { return }
+
+	for i in start..(end - 1) {
+		self.set(i, value.clone())
+	}
+	self.set(end - 1, value)
+}
+
+// Faults unless [start, end) lies within a list of length `n` and `target` is an index
+// in it.
+fn check_copy_bounds(n, target, start, end UInt) Void {
+	if end < start or end > n {
+		panic(
+			f"List.copy_within: start/end must satisfy 0 <= start <= end <= {n}; found start {start} and end {end}"
+		)
+	}
+	if target > n {
+		panic(f"List.copy_within: target must be between 0 and {n}, found {target}")
+	}
+}
 
 // Copies the elements in [start, end) to begin at index `target`, in place. The
 // list never grows: copying stops at the end of the list. Source bounds must
 // satisfy 0 <= start <= end <= length() and a target must be within 0 through
 // length(); otherwise the call faults.
-fn var List[T Clonable].copy_within(target, start, end UInt) Void { ... }
+fn var List[T Clonable].copy_within(target, start, end UInt) Void {
+	n := self.length()
+	check_copy_bounds(n, target, start, end)
+	if start == end or target == n { return }
+
+	wanted := end - start
+	rem := n - target
+	count := if wanted < rem { wanted } else { rem }
+	var snap = List[T](reserve: count)
+	for k in 0..count {
+		snap.append(self[start + k].clone())
+	}
+	snap.reverse()
+
+	for k in 0..count {
+		item := snap.pop()
+		if item != null { self.set(target + k, item) }
+	}
+}
 
 // Returns a new list of `ListEntry` records pairing each zero-based index with its
 // element, in order.
@@ -349,7 +459,12 @@ fn List[T Clonable].entries() List[ListEntry[T]] {
 
 // Returns a new list holding this list's elements followed by `other`; neither
 // operand is changed.
-fn List[T Clonable].concat(other List[T]) List[T] { ... }
+fn List[T Clonable].concat(other List[T]) List[T] {
+	var out = List[T](reserve: self.length() + other.length())
+	out.extend(self)
+	out.extend(other)
+	return out
+}
 
 // Pairs elements by position into fresh `Pair` records, stopping at the shorter
 // list; both lists are unchanged.
@@ -370,7 +485,7 @@ fn List[T Clonable].group_by[K Hashable](key fn(T) K) Map[K, List[T]] { ... }
 // Counts how many times each distinct element occurs. Keys appear in first-seen order.
 // Example: `["a", "b", "a"].counts()` maps `"a"` to 2 and `"b"` to 1.
 fn List[T Hashable & Clonable].counts() Map[T, UInt] {
-	var out = Map[T, Int]()
+	var out = Map[T, UInt]()
 	for x in self {
 		out.update(x, 0, n => n + 1)
 	}
@@ -400,7 +515,6 @@ fn List[T Equal].last_index_of(value T) UInt? {
 	while i > 0 {
 		i -= 1
 		if self[i].equals(value) { return i }
-
 	}
 
 	return null
@@ -475,9 +589,7 @@ fn List[T Comparable].binary_search(value T) SearchResult {
 	while size > 1 {
 		half := size / 2
 		middle := base + half
-		base = if self[middle - 1].compare(
-			value
-		) < 0 { middle } else { base }
+		base = if self[middle - 1].compare(value) < 0 { middle } else { base }
 		size -= half
 	}
 
@@ -603,11 +715,12 @@ Moves every element `by` places toward the front in place, wrapping the first on
 A negative `by` rotates toward the back, and any magnitude is reduced modulo the length. An empty list is unchanged.
 Example: `var xs = [1, 2, 3, 4]` then `xs.rotate(1)` leaves `[2, 3, 4, 1]`.
 */
-fn var List[T].rotate(by UInt) Void {
+fn var List[T].rotate(by Int) Void {
 	size := self.length()
 	if size < 2 { return }
 
-	shift := (by % size + size) % size
+	n := size.to_int() or 0
+	shift := ((by % n + n) % n).to_uint64() or 0
 	if shift == 0 { return }
 
 	reverse_span(self, 0, shift)
@@ -648,14 +761,29 @@ fn List[T Clonable].sorted_by_key[K Comparable](key fn(T) K) List[T] {
 }
 
 // Returns a new list holding the elements `count` times over, in order. A `count` of
-// zero or below gives an empty list. Example: `[1, 2].repeated(2)` is
+// zero gives an empty list. Example: `[1, 2].repeated(2)` is
 // `[1, 2, 1, 2]`.
-fn List[T Clonable].repeated(count UInt) List[T] { ... }
+fn List[T Clonable].repeated(count UInt) List[T] {
+	n := self.length()
+	if count == 0 or n == 0 { return [] }
+
+	if count > 9223372036854775807 / n { panic("list size overflow") }
+
+	var out = List[T](reserve: n * count)
+	for round in 0..count {
+		out.extend(self)
+	}
+	return out
+}
 
 // Appends a copy of every element of `other`, in order, to this list in place;
 // `other` is unchanged. The argument cannot be the receiver. Example: after
 // `var xs = [1]`, `xs.extend([2, 3])` leaves `xs` as `[1, 2, 3]`.
-fn var List[T Clonable].extend(other List[T]) Void { ... }
+fn var List[T Clonable].extend(other List[T]) Void {
+	for x in other {
+		self.append(x.clone())
+	}
+}
 
 // A mutable key-value collection that remembers insertion order. Keys use their
 // `Hashable` implementation to decide equality.
@@ -838,11 +966,11 @@ fn Map[T Hashable & Clonable, U Clonable].find_last(
 
 	while i > 0 {
 		i -= 1
+
 		value := self[keys[i]]
 		if predicate(keys[i], value) {
 			return MapEntry(key: keys[i].clone(), value: value)
 		}
-
 	}
 
 	return null
@@ -982,7 +1110,6 @@ fn Set[T Hashable & Clonable].find_last(predicate fn(T) Bool) T? {
 	while i > 0 {
 		i -= 1
 		if predicate(values[i]) { return values[i].clone() }
-
 	}
 
 	return null
@@ -1008,28 +1135,104 @@ fn Set[T].all(predicate fn(T) Bool) Bool {
 
 // Returns a new set with this set's values followed by the values only in `other`,
 // in insertion order.
-fn Set[T].union(other Set[T]) Set[T] { ... }
+fn Set[T].union(other Set[T]) Set[T] {
+	var out = Set[T]()
+	out.reserve(self.length() + other.length())
+
+	var left = self.values()
+	left.reverse()
+
+	while true {
+		item := left.pop()
+		if item == null { break }
+
+		out.add(item)
+	}
+
+	var right = other.values()
+	right.reverse()
+
+	while true {
+		item := right.pop()
+		if item == null { break }
+
+		out.add(item)
+	}
+
+	return out
+}
 
 // Returns a new set of this set's values that are also in `other`, in this set's
 // insertion order.
-fn Set[T].intersection(other Set[T]) Set[T] { ... }
+fn Set[T].intersection(other Set[T]) Set[T] {
+	var out = Set[T]()
+	if other.is_empty() { return out }
+
+	var left = self.values()
+	left.reverse()
+
+	while true {
+		item := left.pop()
+		if item == null { break }
+
+		if other.contains(item) { out.add(item) }
+	}
+
+	return out
+}
 
 // Returns a new set of this set's values that are not in `other`, in this set's
 // insertion order.
-fn Set[T].difference(other Set[T]) Set[T] { ... }
+fn Set[T].difference(other Set[T]) Set[T] {
+	var out = Set[T]()
+	var left = self.values()
+	left.reverse()
+
+	while true {
+		item := left.pop()
+		if item == null { break }
+
+		if not other.contains(item) { out.add(item) }
+	}
+
+	return out
+}
 
 // Returns a new set of the values that are in exactly one of the two sets. Neither
 // set changes.
-fn Set[T].symmetric_difference(other Set[T]) Set[T] { ... }
+fn Set[T].symmetric_difference(other Set[T]) Set[T] {
+	var out = self.difference(other)
+	var right = other.values()
+	right.reverse()
+
+	while true {
+		item := right.pop()
+		if item == null { break }
+
+		if not self.contains(item) { out.add(item) }
+	}
+
+	return out
+}
 
 // Reports whether every value of this set is also in `other`.
-fn Set[T].is_subset_of(other Set[T]) Bool { ... }
+fn Set[T].is_subset_of(other Set[T]) Bool {
+	if self.length() > other.length() { return false }
+	return self.all(v => other.contains(v))
+}
 
 // Reports whether every value of `other` is also in this set.
-fn Set[T].is_superset_of(other Set[T]) Bool { ... }
+fn Set[T].is_superset_of(other Set[T]) Bool {
+	return other.is_subset_of(self)
+}
 
 // Reports whether the two sets have no value in common.
-fn Set[T].is_disjoint_from(other Set[T]) Bool { ... }
+fn Set[T].is_disjoint_from(other Set[T]) Bool {
+	if self.is_empty() or other.is_empty() { return true }
+	if self.length() <= other.length() { return self.all(v => not other.contains(v)) }
+
+	return other.all(v => not self.contains(v))
+}
 
 // Removes all values in place.
 fn var Set[T].clear() Void { ... }
@@ -1139,7 +1342,7 @@ fn range[T RangeInteger & Clonable](start, end T) List[T] {
 	// the 2^28 a list can hold, and it cannot overflow at any width (`end - start`
 	// can).
 	room := (end.to_float() - start.to_float()).truncate_to_int() or 0
-	var out = List[T](reserve: room.to_uint64() or 0)
+	var out = List[T](reserve: room.to_uint64())
 	var next = start
 
 	while next < end {

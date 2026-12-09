@@ -56,11 +56,11 @@ export fn run_test_files(files List[fn(List[Int], String) Void]) Int {
 fn run_range(
 	files List[fn(List[Int], String) Void],
 	low,
-	high Int,
+	high UInt,
 	selected List[Int],
 	results String,
 ) Void {
-	if high - low <= 0 { return }
+	if high <= low { return }
 
 	if high - low == 1 {
 		run_file(files, low, selected, results)
@@ -70,7 +70,7 @@ fn run_range(
 	middle := (low + high) / 2
 	upper := promise(
 		() => ok(run_range(files, middle, high, selected, results)),
-		options: PromiseOptions(placement: Placement.Spread),
+		options: PromiseOptions(placement: Placement.Spread)
 	)
 	run_range(files, low, middle, selected, results)
 	void upper.wait().get()
@@ -79,14 +79,14 @@ fn run_range(
 // Runs one file's tests in a promise, so a fault ends only that file.
 fn run_file(
 	files List[fn(List[Int], String) Void],
-	position Int,
+	position UInt,
 	selected List[Int],
 	results String,
 ) Void {
 	capture := msrt_test_capture_new()
 	result := promise(
 		() => run_captured(files, position, selected, results, capture),
-		options: PromiseOptions(placement: Placement.Spread),
+		options: PromiseOptions(placement: Placement.Spread)
 	).wait()
 
 	if result.is_error() {
@@ -101,7 +101,7 @@ fn run_file(
 // Runs file `position` with its standard output, and its promises', going to `capture`.
 fn run_captured(
 	files List[fn(List[Int], String) Void],
-	position Int,
+	position UInt,
 	selected List[Int],
 	results String,
 	capture Int,
@@ -178,10 +178,7 @@ export fn run_fixture_file[F](
 	results String
 ) Void {
 	var scope = FixtureScope[F](
-		state: make(),
-		after_each: after_each,
-		after_all: after_all,
-		in_test: false,
+		state: make(), after_each: after_each, after_all: after_all, in_test: false
 	)
 	started := monotonic()
 	msrt_test_deadline(true)
@@ -234,29 +231,26 @@ fn report(results String, index Int, started Instant, outcome Void!) Void {
 	nanos := monotonic().difference(started).nanos
 
 	if not outcome.is_error() {
-		line(results, index, "pass", nanos, "", "")
+		line(results, f"{index} pass {nanos}", "", "")
 		return
 	}
 
 	cause := outcome.err()
 
 	if cause.kind == "ESKIP" {
-		line(results, index, "skip", nanos, cause.message, "")
+		line(results, f"{index} skip {nanos}", cause.message, "")
 		return
 	}
 
-	line(results, index, "fail", nanos, cause.message, cause.details.get_or("site", ""))
+	line(
+		results, f"{index} fail {nanos}", cause.message,
+		cause.details.get_or("site", "")
+	)
 }
 
-fn line(
-	results String,
-	index Int,
-	status String,
-	nanos Int,
-	message,
-	site String,
-) Void {
-	record(results, f"\u{1}MSTEST {index} {status} {nanos}\u{1}{message}\u{1}{site}\n")
+// Records one result line: `head` is `<index> <status> <nanos>`.
+fn line(results, head, message, site String) Void {
+	record(results, f"\u{1}MSTEST {head}\u{1}{message}\u{1}{site}\n")
 }
 
 // Records `text` as the output of `key` (a test index, or `f` and a file number).

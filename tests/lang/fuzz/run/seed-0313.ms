@@ -32,7 +32,7 @@ export fn main() Int {
 	f5 := ((917.221 - (890.307 / 296.097)) * (674.762 * (328.834 * 856.143)))
 	say(f"f5 = {f5}")
 	say(
-		f"{((37 - i1) / l4.length())} {i1} {(((37 - i1) / l4.length()) < i1)} sum {((37 - i1) / l4.length()) + i1}"
+		f"{((37 - i1) / (l4.length().to_int() or 0))} {i1} {(((37 - i1) / (l4.length().to_int() or 0)) < i1)} sum {((37 - i1) / (l4.length().to_int() or 0)) + i1}"
 	)
 
 	var acc6 = 0
@@ -75,7 +75,7 @@ export fn main() Int {
 	f13 := f5
 	say(f"f13 = {f13}")
 
-	i14 := (s2.scalar_length() % ((653680 / 13) + (34 + 47)))
+	i14 := ((s2.scalar_length().to_int() or 0) % ((653680 / 13) + (34 + 47)))
 	say(f"i14 = {i14}")
 
 	i15 := i14

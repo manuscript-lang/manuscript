@@ -1,4 +1,4 @@
-/* Owns the call and resource rules of lint.h: `get()` without a default (MSL110), scope-closed resources with
+/* Owns the call and resource rules of lint.h: scope-closed resources with
  * an uncalled `flush`/`commit` (MSL114), and an integer literal interpolated into text (MSL117). */
 #include "base/message.h"
 #include "compiler/syntax/walk.h"
@@ -11,21 +11,6 @@ typedef struct Scan {
   MsSpan file;
   MsLintFindingList *findings;
 } Scan;
-
-/* `x.get()` on a nullable faults when the value is absent. */
-static void optional_get(Scan *scan, const MsExpr *call) {
-  const MsExpr *callee = call->u.call.callee;
-  if (callee->kind != MS_E_MEMBER || call->u.call.args.len != 0 ||
-      !ms_span_is_text(ms_names_span(scan->program->names, callee->u.member.name), "get")) {
-    return;
-  }
-  const MsTy ty = ms_facts_type(&scan->module->facts, callee->u.member.left->id);
-  if (ty != MS_TY_NONE && ms_ty_is(&scan->program->types, ty, MS_BUILTIN_Nullable)) {
-    ms_lint_add(scan->findings, "MSL110", scan->file, call->pos,
-                ms_span_of_text("get() on a nullable without a default faults when the value is absent; use 'if value := "
-                                "...', use get_or(default), or get_or_else"));
-  }
-}
 
 /* `f"\d{4}"` reads as a regex quantifier but interpolates the number 4. */
 static void interpolated_number(Scan *scan, const MsExpr *text) {
@@ -50,36 +35,41 @@ static void interpolated_number(Scan *scan, const MsExpr *text) {
   }
 }
 
-/* Whether `ty` is a closeable type with a zero-argument `flush` or `commit` method returning a Result. */
+/* Which of a resource's own methods a scan has seen: a consuming `close`, and `flush` or else `commit`. */
+typedef struct Closing { const MsCheckProgram *program; bool has_close; const char *flush_name; } Closing;
+
+static void note_closing(void *ctx, const MsMethodEntry *entry) {
+  Closing *closing = ctx;
+  const MsTyTable *types = &closing->program->types;
+  if (entry->ty == MS_TY_NONE || ms_ty_kind(types, entry->ty) != MS_TY_FUNCTION || ms_ty_param_count(types, entry->ty) != 0 ||
+      !ms_ty_is(types, ms_ty_result(types, entry->ty), MS_BUILTIN_Result)) {
+    return;
+  }
+  const MsSpan name = ms_names_span(closing->program->names, entry->name);
+  if (entry->source->consuming && ms_span_is_text(name, "close")) {
+    closing->has_close = true;
+  } else if (ms_span_is_text(name, "flush")) {
+    closing->flush_name = "flush";
+  } else if (ms_span_is_text(name, "commit") && closing->flush_name == NULL) {
+    closing->flush_name = "commit";
+  }
+}
+
+/* For a closeable type with a zero-argument `flush` or `commit` method returning a Result: that method, else NULL. */
 static const char *unflushed_method(const MsCheckProgram *program, MsTy ty) {
-  const MsDef *def = ms_check_def_of(program, ty);
-  if (def == NULL) {
+  if (ms_check_def_of(program, ty) == NULL) {
     return NULL;
   }
-  bool has_close = false;
-  const char *flush_name = NULL;
-  const MsTyTable *types = &program->types;
-  for (size_t i = 0; i < program->methods.len; i++) {
-    const MsMethodEntry *entry = &program->methods.ptr[i];
-    const MsDef *rdef = ms_check_def_of(program, entry->receiver);
-    if (rdef == NULL || rdef->symbol != def->symbol || entry->ty == MS_TY_NONE ||
-        ms_ty_kind(types, entry->ty) != MS_TY_FUNCTION || ms_ty_param_count(types, entry->ty) != 0) {
-      continue;
-    }
-    const MsTy ret = ms_ty_result(types, entry->ty);
-    if (!ms_ty_is(types, ret, MS_BUILTIN_Result)) {
-      continue;
-    }
-    const MsSpan name = ms_names_span(program->names, entry->name);
-    if (entry->source != NULL && entry->source->consuming && ms_span_is_text(name, "close")) {
-      has_close = true;
-    } else if (ms_span_is_text(name, "flush")) {
-      flush_name = "flush";
-    } else if (ms_span_is_text(name, "commit") && flush_name == NULL) {
-      flush_name = "commit";
+  Closing closing = {.program = program};
+  const uint32_t head = ms_check_method_head(program, ty);
+  static const char *const NAMES[] = {"close", "flush", "commit"};
+  for (size_t i = 0; i < MS_COUNT_OF(NAMES); i++) {
+    MsName name = MS_NAME_EMPTY;
+    if (ms_names_find(program->names, ms_span_of_text(NAMES[i]), &name)) {
+      ms_check_head_methods(program, name, head, false, note_closing, &closing);
     }
   }
-  return has_close ? flush_name : NULL;
+  return closing.has_close ? closing.flush_name : NULL;
 }
 
 typedef struct FlushUse {
@@ -134,64 +124,43 @@ static void flush_stmt(void *context, const MsStmt *stmt) {
   }
 }
 
-static void scan_block_resources(Scan *scan, MsStmts body);
-
-static void scan_expr_blocks(void *context, const MsExpr *expr) {
+/* Every statement list the walk reaches (bodies, branches, loops, arms, lambdas) is scanned once. */
+static void scan_block_resources(void *context, MsStmts body) {
   Scan *scan = context;
-  if (expr->kind == MS_E_LAMBDA) {
-    scan_block_resources(scan, expr->u.lambda.body);
-  } else if (expr->kind == MS_E_MATCH) {
-    for (uint32_t i = 0; i < expr->u.match.arms.len; i++) {
-      scan_block_resources(scan, expr->u.match.arms.ptr[i]->body);
-    }
-  }
-}
-
-static void scan_block_resources(Scan *scan, MsStmts body) {
   for (uint32_t i = 0; i < body.len; i++) {
     const MsStmt *stmt = body.ptr[i];
-    if (stmt->kind == MS_S_IF) {
-      scan_block_resources(scan, stmt->u.branch.body);
-      scan_block_resources(scan, stmt->u.branch.else_body);
-    } else if (stmt->kind == MS_S_WHILE) {
-      scan_block_resources(scan, stmt->u.loop.body);
-    } else if (stmt->kind == MS_S_FOR) {
-      scan_block_resources(scan, stmt->u.each.body);
-    } else if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern != NULL &&
-               stmt->u.bind.pattern->kind == MS_P_NAME && stmt->u.bind.value != NULL) {
-      const MsName name = stmt->u.bind.pattern->u.name;
-      const MsSpan text = ms_names_span(scan->program->names, name);
-      if (ms_span_is_text(text, "_")) {
-        continue;
-      }
-      const MsTy ty = ms_facts_type(&scan->module->facts, stmt->u.bind.value->id);
-      const char *method = ty != MS_TY_NONE ? unflushed_method(scan->program, ty) : NULL;
-      if (method == NULL) {
-        continue;
-      }
-      FlushUse use = {.program = scan->program, .name = name, .satisfied = false};
-      const MsVisitor finder = {.ctx = &use, .stmt = flush_stmt, .expr = flush_expr};
-      for (uint32_t j = i + 1; j < body.len && !use.satisfied; j++) {
-        ms_walk_stmt(&finder, body.ptr[j]);
-      }
-      if (!use.satisfied) {
-        ms_lint_add(scan->findings, "MSL114", scan->file, stmt->pos,
-                    ms_message_format(scan->arena,
-                                      "Resource '%S' is closed at scope end without calling %s(); call %S.%s()? "
-                                      "before the scope ends, or close it explicitly",
-                                      text, method, text, method));
-      }
+    if (stmt->kind != MS_S_BIND || stmt->u.bind.pattern == NULL || stmt->u.bind.pattern->kind != MS_P_NAME ||
+        stmt->u.bind.value == NULL) {
+      continue;
     }
-    const MsVisitor nested = {.ctx = scan, .expr = scan_expr_blocks};
-    ms_walk_stmt(&nested, stmt);
+    const MsName name = stmt->u.bind.pattern->u.name;
+    const MsSpan text = ms_names_span(scan->program->names, name);
+    if (ms_span_is_text(text, "_")) {
+      continue;
+    }
+    const MsTy ty = ms_facts_type(&scan->module->facts, stmt->u.bind.value->id);
+    const char *method = ty != MS_TY_NONE ? unflushed_method(scan->program, ty) : NULL;
+    if (method == NULL) {
+      continue;
+    }
+    FlushUse use = {.program = scan->program, .name = name, .satisfied = false};
+    const MsVisitor finder = {.ctx = &use, .stmt = flush_stmt, .expr = flush_expr};
+    for (uint32_t j = i + 1; j < body.len && !use.satisfied; j++) {
+      ms_walk_stmt(&finder, body.ptr[j]);
+    }
+    if (!use.satisfied) {
+      ms_lint_add(scan->findings, "MSL114", scan->file, stmt->pos,
+                  ms_message_format(scan->arena,
+                                    "Resource '%S' is closed at scope end without calling %s(); call %S.%s()? "
+                                    "before the scope ends, or close it explicitly",
+                                    text, method, text, method));
+    }
   }
 }
 
 static void visit(void *context, const MsExpr *expr) {
   Scan *scan = context;
-  if (expr->kind == MS_E_CALL) {
-    optional_get(scan, expr);
-  } else if (expr->kind == MS_E_TEXT) {
+  if (expr->kind == MS_E_TEXT) {
     interpolated_number(scan, expr);
   }
 }
@@ -203,18 +172,8 @@ void ms_lint_calls(MsArena *arena, const MsCheckProgram *program, uint32_t modul
     return;
   }
   Scan scan = {arena, program, module, ms_names_span(program->names, module->file), findings};
-  const MsVisitor visitor = {.ctx = &scan, .expr = visit};
+  const MsVisitor visitor = {.ctx = &scan, .expr = visit, .block = scan_block_resources};
   for (uint32_t i = 0; i < module->tree->ndecls; i++) {
-    const MsDecl *decl = module->tree->decls[i];
-    ms_walk_decl(&visitor, decl);
-    if (decl->kind == MS_D_FN) {
-      scan_block_resources(&scan, decl->u.fn.body);
-    } else if (decl->kind == MS_D_TEST) {
-      scan_block_resources(&scan, decl->u.test.body);
-    } else if (decl->kind == MS_D_IMPL) {
-      for (uint32_t m = 0; m < decl->u.impl.methods.len; m++) {
-        scan_block_resources(&scan, decl->u.impl.methods.ptr[m]->func.body);
-      }
-    }
+    ms_walk_decl(&visitor, module->tree->decls[i]);
   }
 }

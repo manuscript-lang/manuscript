@@ -7,7 +7,7 @@ type Item {
 }
 
 interface Sink {
-	fn add(move item Item) Int
+	fn add(move item Item) UInt
 }
 
 type Shelf {
@@ -15,30 +15,30 @@ type Shelf {
 }
 
 type Counter {
-	seen Int
+	seen UInt
 }
 
 // Keeps the item: the interface says `move`, so no copy is made.
-fn Shelf.add(move item Item) Int {
+fn Shelf.add(move item Item) UInt {
 	var kept = self.items.clone()
 	kept.append(item)
 	return kept.length()
 }
 
 // Only reads the item: `move` still matches, and the item is dropped here.
-fn Counter.add(move item Item) Int {
+fn Counter.add(move item Item) UInt {
 	return item.name.length()
 }
 
-fn send(s Sink, move item Item) Int {
+fn send(s Sink, move item Item) UInt {
 	return s.add(item)
 }
 
-fn through(f fn(move Item) Int, move item Item) Int {
+fn through(f fn(move Item) UInt, move item Item) UInt {
 	return f(item)
 }
 
-fn size(move item Item) Int {
+fn size(move item Item) UInt {
 	return item.name.length()
 }
 

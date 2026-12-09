@@ -1,17 +1,69 @@
 /* Owns test_document.h. */
 #include "cli/test_document.h"
 
+#ifndef PCRE2_CODE_UNIT_WIDTH
+#define PCRE2_CODE_UNIT_WIDTH 8
+#endif
+#include <pcre2.h>
+
+#include "base/alloc.h"
 #include "base/message.h"
 #include "base/utf8.h"
-#include "runtime/std/regex_engine.h"
 #include "compiler/syntax/diag_json.h"
 
-static MsRegex *compile_filter(MsArena *arena, const char *flag, MsSpan pattern, MsSpan *error) {
+struct TestRegex {
+  pcre2_code *code;
+  pcre2_match_context *context;
+  pcre2_match_data *match_data;
+};
+
+static TestRegex *cli_re_compile(MsSpan pat, MsStrBuild *error) {
+  pcre2_compile_context *opt = pcre2_compile_context_create(NULL);
+  if (opt == NULL) {
+    ms_strbuild_append_text(error, "out of memory at column 1");
+    return NULL;
+  }
+  pcre2_set_newline(opt, PCRE2_NEWLINE_LF);
+  int ce = 0;
+  PCRE2_SIZE off = 0;
+  pcre2_code *code = pcre2_compile((PCRE2_SPTR)(pat.ptr != NULL ? (const void *)pat.ptr : ""), pat.len,
+                                   PCRE2_UTF | PCRE2_UCP | PCRE2_DOLLAR_ENDONLY | PCRE2_NEVER_BACKSLASH_C, &ce, &off, opt);
+  pcre2_compile_context_free(opt);
+  if (code == NULL) {
+    PCRE2_UCHAR txt[160];
+    const char *m = pcre2_get_error_message(ce, txt, sizeof txt) >= 0 ? (const char *)txt : "invalid pattern";
+    size_t col = 1;
+    for (size_t i = 0; i < (size_t)off && i < pat.len; i++) {
+      if (!ms_utf8_is_continuation(pat.ptr[i])) col++;
+    }
+    ms_strbuild_printf(error, "%s at column %zu", m, col);
+    return NULL;
+  }
+  uint32_t backref = 0;
+  pcre2_pattern_info(code, PCRE2_INFO_BACKREFMAX, &backref);
+  pcre2_match_context *ctx = backref == 0 ? pcre2_match_context_create(NULL) : NULL;
+  pcre2_match_data *md = ctx != NULL ? pcre2_match_data_create_from_pattern(code, NULL) : NULL;
+  if (md == NULL) {
+    ms_strbuild_append_text(error, backref != 0 ? "back-references and subroutine calls are not supported at column 1"
+                                               : "out of memory at column 1");
+    if (ctx != NULL) pcre2_match_context_free(ctx);
+    pcre2_code_free(code);
+    return NULL;
+  }
+  pcre2_set_match_limit(ctx, 10000000u);
+  pcre2_set_depth_limit(ctx, 250000u);
+  pcre2_set_heap_limit(ctx, 32768u);
+  TestRegex *re = ms_alloc(sizeof *re);
+  *re = (TestRegex){.code = code, .context = ctx, .match_data = md};
+  return re;
+}
+
+static TestRegex *compile_filter(MsArena *arena, const char *flag, MsSpan pattern, MsSpan *error) {
   if (pattern.len == 0) {
     return NULL;
   }
   MsStrBuild reason = ms_strbuild_new();
-  MsRegex *re = ms_re_compile(pattern, &reason);
+  TestRegex *re = cli_re_compile(pattern, &reason);
   if (re == NULL) {
     /* `<reason> at column N`: the Rust CLI shows the pattern with a caret under the column. */
     MsSpan text = ms_strbuild_span(&reason);
@@ -50,14 +102,24 @@ static bool test_filters_compile(MsArena *arena, const MsTestOptions *options, T
   return true;
 }
 
+static void cli_re_free(TestRegex *re) {
+  if (re == NULL) return;
+  pcre2_match_data_free(re->match_data);
+  pcre2_match_context_free(re->context);
+  pcre2_code_free(re->code);
+  ms_free(re);
+}
+
 void test_filters_free(TestFilters *filters) {
-  ms_re_free(filters->matching);
-  ms_re_free(filters->exclude);
+  cli_re_free(filters->matching);
+  cli_re_free(filters->exclude);
   *filters = (TestFilters){0};
 }
 
-static bool found_in(const MsRegex *re, MsSpan name) {
-  return ms_re_match(re, name, 0, NULL) == MS_RE_MATCHED;
+static bool found_in(const TestRegex *re, MsSpan name) {
+  return re != NULL &&
+         pcre2_match(re->code, (PCRE2_SPTR)(name.ptr != NULL ? (const void *)name.ptr : ""), name.len, 0, 0,
+                     re->match_data, re->context) >= 0;
 }
 
 bool test_plan_select(MsArena *arena, const MsSpanList *names, const MsTestOptions *options, const char *noun,

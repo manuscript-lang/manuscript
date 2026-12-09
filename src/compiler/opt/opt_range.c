@@ -26,6 +26,11 @@ static void rg_init_defs(RgFa *fa) {
     for (uint32_t ii = 0; ii < b->insts.len; ii++) {
       const MirInst *i = &b->insts.ptr[ii];
       if (i->res != MIR_NONE && i->op == MOP_ListLen) fa->lenof[i->res] = fa->lengths[i->args[0]];
+      /* A length read as UInt (or back as Int) is the same word, so it stays that list's length. */
+      if (i->res != MIR_NONE && i->op == MOP_Conv && i->nargs == 1 && rg_tracked(f->values.ptr[i->res]) &&
+          rg_tracked(f->values.ptr[i->args[0]])) {
+        fa->lenof[i->res] = fa->lenof[i->args[0]];
+      }
     }
     for (uint32_t pi = 0; bi != 0 && pi < b->params.len; pi++) {
       fa->param_blk[b->params.ptr[pi].value] = bi;
@@ -89,7 +94,7 @@ static void rg_counted_lists(const RgFa *fa, MirValue *lenof) {
     for (uint32_t li = 0; li < blk->params.len; li++) {
       if (mir_ty_data(fa->m, f->values.ptr[blk->params.ptr[li].value])->kind != MK_LIST) continue;
       for (uint32_t ci = 0; ci < blk->params.len; ci++) {
-        if (f->values.ptr[blk->params.ptr[ci].value] == MIR_INT && rg_rcl_paired(fa, bi, li, ci)) {
+        if (rg_tracked(f->values.ptr[blk->params.ptr[ci].value]) && f->values.ptr[blk->params.ptr[ci].value] != MIR_BOOL && rg_rcl_paired(fa, bi, li, ci)) {
           lenof[blk->params.ptr[ci].value] = fa->lengths[blk->params.ptr[li].value];
         }
       }
@@ -187,7 +192,7 @@ bool rg_list_length(const RgFa *fa, MirValue v, int64_t *out) {
   if (d == NULL) return false;
   switch ((MirOp)d->op) {
   case MOP_ListLit: *out = d->nargs; return true;
-  case MOP_ListConstView:
+  case MOP_ConstView:
     if (d->imm.tag != MI_INT) return false;
     *out = fa->m->list_consts.ptr[d->imm.i].count;
     return true;
@@ -203,9 +208,9 @@ static bool rg_step_itv(const RgFa *fa, MirValue a, MirValue p, const RgEnv *env
   if (i == NULL) return false;
   MirValue q = MIR_NONE;
   bool neg = false;
-  if ((i->op == MOP_IAdd || i->op == MOP_IAddChk) && (i->args[0] == p || i->args[1] == p)) {
+  if ((i->op == MOP_IAdd || i->op == MOP_IAddChk || i->op == MOP_UAddChk) && (i->args[0] == p || i->args[1] == p)) {
     q = i->args[0] == p ? i->args[1] : i->args[0];
-  } else if ((i->op == MOP_ISub || i->op == MOP_ISubChk) && i->args[0] == p) {
+  } else if ((i->op == MOP_ISub || i->op == MOP_ISubChk || i->op == MOP_USubChk) && i->args[0] == p) {
     q = i->args[1];
     neg = true;
   } else if (i->op == MOP_Select) {
@@ -263,7 +268,7 @@ static void rg_note_edge(const RgFa *fa, RgCounter *c, MirValue p, MirValue a, c
   }
 }
 
-static bool rg_param_itv(RgFa *fa, uint32_t bi, uint32_t pi, RgItv *out) {
+static bool rg_param_itv(RgFa *fa, uint32_t bi, uint32_t pi, RgItv *out, bool *counter) {
   const MirValue p = fa->f->blocks.ptr[bi].params.ptr[pi].value;
   RgItv acc = RG_TOP;
   bool has_acc = false;
@@ -285,22 +290,28 @@ static bool rg_param_itv(RgFa *fa, uint32_t bi, uint32_t pi, RgItv *out) {
       bound = (RgItv){INT64_MIN / 2, INT64_MAX / 2};
     } else if (c.ups == 0) {
       bound = (RgItv){INT64_MIN / 2, c.others.hi};
+      /* An unsigned down-counter faults below zero, so it stays non-negative. */
+      if (fa->f->values.ptr[p] == MIR_UINT64) bound.lo = 0;
     }
     RgItv met;
     *out = rg_meet(acc, bound, &met) ? met : bound;
+    *counter = true;
     return true;
   }
   *out = acc;
   return has_acc;
 }
 
-static RgItv rg_widen_step(RgFa *fa, MirValue v, RgItv old, RgItv fresh) {
+/* An unsigned value that grows without a counter's small steps can pass 2^63 (a `UInt` doubles to 2^64), so
+   its widened upper end is "any word", not INT64_MAX. A counter cannot get there in any feasible run. */
+static RgItv rg_widen_step(RgFa *fa, MirValue v, RgItv old, RgItv fresh, bool counter) {
   const RgItv joined = rg_join(old, fresh);
   if (rg_itv_eq(joined, old)) return old;
   if (++fa->widen[v] <= RG_WIDEN_AFTER) return joined;
   RgItv r = old;
   if (joined.lo < old.lo) r.lo = joined.lo >= -RG_WIDEN_LIMIT ? -RG_WIDEN_LIMIT : INT64_MIN;
   if (joined.hi > old.hi) r.hi = joined.hi <= RG_WIDEN_LIMIT ? RG_WIDEN_LIMIT : INT64_MAX;
+  if (fa->f->values.ptr[v] == MIR_UINT64 && !counter && r.hi == INT64_MAX) r.lo = INT64_MIN;
   return r;
 }
 
@@ -317,11 +328,12 @@ static bool rg_pass_params(RgFa *fa, uint32_t bi, bool narrow) {
   for (uint32_t pi = 0; bi != 0 && pi < blk->params.len; pi++) {
     const MirValue v = blk->params.ptr[pi].value;
     RgItv fresh, next, met;
+    bool counter = false;
     rg_tmp_reset(fa);
-    if (!rg_tracked(fa->f->values.ptr[v]) || !rg_param_itv(fa, bi, pi, &fresh)) continue;
+    if (!rg_tracked(fa->f->values.ptr[v]) || !rg_param_itv(fa, bi, pi, &fresh, &counter)) continue;
     if (!fa->has_base[v]) next = fresh;
     else if (narrow) next = rg_meet(fa->base[v], fresh, &met) ? met : fresh;
-    else next = rg_widen_step(fa, v, fa->base[v], fresh);
+    else next = rg_widen_step(fa, v, fa->base[v], fresh, counter);
     changed = rg_set_base(fa, v, next) || changed;
   }
   return changed;
@@ -410,7 +422,8 @@ static bool rg_record_facts(RgFa *fa, MirModule *m, MirFunc *f) {
   uint32_t n = 0;
   MirFact *facts = MS_ARENA_NEW_ARRAY(&fa->tmp, MirFact, (size_t)fa->nv + 1);
   for (uint32_t v = 0; v < fa->nv; v++) {
-    if (f->values.ptr[v] != MIR_INT || !fa->has_base[v] || fa->param_blk[v] == MIR_NONE) continue;
+    const bool known = f->values.ptr[v] == MIR_INT || (f->values.ptr[v] == MIR_UINT64 && fa->has_base[v] && fa->base[v].lo >= 0);
+    if (!known || !fa->has_base[v] || fa->param_blk[v] == MIR_NONE) continue;
     RgItv x = fa->base[v];
     if (x.lo <= -RG_WIDEN_LIMIT) x.lo = INT64_MIN;
     if (x.hi >= RG_WIDEN_LIMIT) x.hi = INT64_MAX;
@@ -475,7 +488,7 @@ static MirTy en_slot_type(const MirFunc *f, uint32_t s) {
 }
 static bool en_slot_tracked(const MirFunc *f, uint32_t s) {
   const MirTy ty = en_slot_type(f, s);
-  return !(f->kind == MFK_CLOSURE && s < f->nparams) && (ty == MIR_INT || ty == MIR_BOOL);
+  return !(f->kind == MFK_CLOSURE && s < f->nparams) && (ty == MIR_INT || ty == MIR_BOOL || ty == MIR_UINT64);
 }
 static RgItv en_slot_top(const MirFunc *f, uint32_t s) {
   return en_slot_type(f, s) == MIR_BOOL ? RG_BOOL : RG_TOP;
@@ -516,7 +529,11 @@ static bool en_join_slot(EntryCx *cx, uint32_t callee, uint32_t slot, RgItv x) {
   const RgItv old = {t[2 * slot], t[2 * slot + 1]};
   RgItv now = rg_join(old, x);
   if (rg_itv_eq(now, old)) return false;
-  if (++cx->moves[callee][slot] > EN_CHANGES_MAX) now = en_slot_top(g, slot);
+  if (++cx->moves[callee][slot] > EN_CHANGES_MAX) {
+    const RgItv top = en_slot_top(g, slot);
+    if (now.lo < old.lo) now.lo = top.lo;
+    if (now.hi > old.hi) now.hi = top.hi;
+  }
   t[2 * slot] = now.lo;
   t[2 * slot + 1] = now.hi;
   return true;

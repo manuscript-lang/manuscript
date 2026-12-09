@@ -92,7 +92,7 @@ fn set_int(n Int) Int {
 		s.add(i)
 	}
 	report("set_int", t)
-	return s.length()
+	return s.length().to_int() or 0
 }
 
 fn sorted_map(n Int) Int {
@@ -131,7 +131,7 @@ fn string_build(n Int) Int {
 		b += "ab"
 	}
 	report("string_build", t)
-	return s.length() + b.length()
+	return (s.length() + b.length()).to_int() or 0
 }
 
 fn string_scan(n Int) Int {
@@ -141,17 +141,18 @@ fn string_scan(n Int) Int {
 		s += "ab "
 	}
 
-	var words = 0
+	var words UInt = 0
 	for part in s.split(" ") {
 		words += part.length()
 	}
 
-	var sum = 0
-	for i in 0..n {
+	var sum UInt = 0
+	count UInt := n.to_uint64() or 0
+	for i in 0..count {
 		sum += s.view(i * 3, i * 3 + 1).length()
 	}
 	report("string_scan", t)
-	return words + sum
+	return (words + sum).to_int() or 0
 }
 
 fn string_replace(n Int) Int {
@@ -163,7 +164,7 @@ fn string_replace(n Int) Int {
 
 	out := s.replace_each({"ab": "x", " ": "_"})
 	report("string_replace", t)
-	return out.length()
+	return out.length().to_int() or 0
 }
 
 export fn main() Int {

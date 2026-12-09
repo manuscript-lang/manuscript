@@ -59,11 +59,10 @@ export fn main() Int {
 	l11 := l9.filter(x => x > 4)
 	say(f"l11 = {l11} len {l11.length()}")
 
-	var l12 = l11.clone()
-	l12.append(98)
+	l12 := l11.concat([98])
 	say(f"l12 = {l12} len {l12.length()}")
 
-	i13 := s4.scalar_length()
+	i13 := (s4.scalar_length().to_int() or 0)
 	say(f"i13 = {i13}")
 	return 0
 }

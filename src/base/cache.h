@@ -28,14 +28,16 @@ typedef enum MsCacheMode {
 
 typedef struct MsCache {
   MsCacheMode mode;
-  MsString root;        /* e.g. `<workspace>/.ms-cache` or standalone user cache dir */
-  MsString gen_dir;     /* `<root>/<compiler_id_16>` */
-  MsString obj_dir;     /* `<root>/<compiler_id_16>/obj` */
-  MsString mod_dir;     /* `<root>/<compiler_id_16>/mod` */
-  MsString link_dir;    /* `<root>/<compiler_id_16>/link` */
+  MsString root; /* e.g. `<workspace>/.ms-cache` or standalone user cache dir */
+  MsString gen_dir; /* `<root>/<compiler_id_16>` */
+  MsString obj_dir; /* `<root>/<compiler_id_16>/obj` */
+  MsString mod_dir; /* `<root>/<compiler_id_16>/mod` */
+  MsString link_dir; /* `<root>/<compiler_id_16>/link` */
   MsString compiler_id; /* 16 lowercase hex chars */
   uint64_t max_bytes;
   bool writable;
+  bool locked; /* holds a shared lock on `<gen_dir>/.lock` until close, so pruning leaves this generation alone */
+  int lock_fd; /* the descriptor of that lock; meaningful only while `locked` */
 } MsCache;
 
 /* Cache mode from `MS_CACHE`: unset/on -> ON, `off`/`0` -> OFF, `verify` -> VERIFY. */

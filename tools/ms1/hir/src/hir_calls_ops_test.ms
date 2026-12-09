@@ -9,17 +9,10 @@ import (
 
 fn check_project_src(src String) HirModule {
 	graph := ProjectGraph(
-		modules: [
-			Module(
-				id: 0,
-				path: "main.ms",
-				source: src.clone(),
-				ast: parse(0, src),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: false,
-			)
-		],
+		modules: [Module(
+			id: 0, path: "main.ms", source: src.clone(), ast: parse(0, src), deps: [],
+			spec_to_dep: Map[String, UInt32](), is_stdlib: false
+		)],
 		topo_order: [0],
 		path_to_id: Map[String, UInt32](),
 		diags: [],
@@ -45,8 +38,7 @@ test "range operator rejects non-Int end operand in for loop" {
 	msgs := check_diags(src)
 	expect_equal(msgs.length(), 1)?
 	expect_equal(
-		msgs[0],
-		"MS3001: expected Int, found String (in argument 'end' of ..)",
+		msgs[0], "MS3001: expected Int, found String (in argument 'end' of ..)"
 	)?
 }
 
@@ -60,8 +52,7 @@ test "range operator rejects non-Int start operand in expression" {
 	msgs := check_diags(src)
 	expect_equal(msgs.length(), 1)?
 	expect_equal(
-		msgs[0],
-		"MS3001: expected Int, found String (in argument 'start' of ..)",
+		msgs[0], "MS3001: expected Int, found String (in argument 'start' of ..)"
 	)?
 }
 
@@ -104,7 +95,7 @@ test "calling a constant reports MS3000" {
 	expect_equal(msgs.length(), 1)?
 	expect_equal(
 		msgs[0],
-		"MS3000: A is a constant, not a function; remove the parentheses and write A",
+		"MS3000: A is a constant, not a function; remove the parentheses and write A"
 	)?
 }
 
@@ -206,7 +197,7 @@ test "calling a non-function field reports MS3000 and checks unknown named arg v
 	expect_equal(msgs.length(), 4)?
 	expect_equal(
 		msgs[0],
-		"MS3004: unknown argument value; parameters of Error: details, kind, message",
+		"MS3004: unknown argument value; parameters of Error: details, kind, message"
 	)?
 	expect_true(msgs[1].starts_with("MS2001: unknown binding CommandError"))?
 	expect_equal(
@@ -229,8 +220,7 @@ test "bound String.compare checks named argument parameter name" {
 	msgs := check_diags(src)
 	expect_equal(msgs.length(), 2)?
 	expect_equal(
-		msgs[0],
-		"MS3004: unknown argument value; parameters of compare: other",
+		msgs[0], "MS3004: unknown argument value; parameters of compare: other"
 	)?
 	expect_equal(
 		msgs[1],

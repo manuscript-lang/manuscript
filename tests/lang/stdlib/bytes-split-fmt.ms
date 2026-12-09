@@ -14,16 +14,14 @@ test "Bytes split is binary safe" {
 test "Bytes split handles exact and nonoverlapping separators" {
 	empty := Bytes([])
 	expect_equal(
-		Bytes([0, 7, 0]).split(Bytes([0])),
-		[empty.clone(), Bytes([7]), empty.clone()],
+		Bytes([0, 7, 0]).split(Bytes([0])), [empty.clone(), Bytes([7]), empty.clone()]
 	)?
 	expect_equal(
-		Bytes([0, 0]).split(Bytes([0])),
-		[empty.clone(), empty.clone(), empty.clone()],
+		Bytes([0, 0]).split(Bytes([0])), [empty.clone(), empty.clone(), empty.clone()]
 	)?
 	expect_equal(
 		Bytes([255, 0, 9, 255, 0]).split(Bytes([255, 0])),
-		[empty.clone(), Bytes([9]), empty.clone()],
+		[empty.clone(), Bytes([9]), empty.clone()]
 	)?
 	expect_equal(Bytes([1, 1, 1]).split(Bytes([1, 1])), [empty.clone(), Bytes([1])])?
 	expect_equal(Bytes([1]).split(Bytes([1, 2])), [Bytes([1])])?
@@ -34,8 +32,7 @@ test "Bytes empty separator splits bytes without decoding" {
 	empty := Bytes([])
 	expect_false(not (empty.split(empty).is_empty()))?
 	expect_equal(
-		Bytes([0, 255, 128]).split(empty),
-		[Bytes([0]), Bytes([255]), Bytes([128])],
+		Bytes([0, 255, 128]).split(empty), [Bytes([0]), Bytes([255]), Bytes([128])]
 	)?
 
 	scalars := "é".to_bytes().split(empty)
@@ -52,7 +49,7 @@ test "Bytes split keeps empty parts and splits empty separators per byte" {
 	expect_equal(Bytes([]).split(separator), [Bytes([])])?
 	expect_equal(
 		data.split(Bytes([])),
-		[Bytes([1]), Bytes([0]), Bytes([2]), Bytes([0]), Bytes([3]), Bytes([0])],
+		[Bytes([1]), Bytes([0]), Bytes([2]), Bytes([0]), Bytes([3]), Bytes([0])]
 	)?
 }
 
@@ -74,9 +71,7 @@ test "Bytes split bound methods and generic forwarding retain contracts" {
 	expect_false(
 		(
 			split_then[Bool](
-				Bytes([1, 0, 2]),
-				Bytes([0]),
-				value => value.length() == 2,
+				Bytes([1, 0, 2]), Bytes([0]), value => value.length() == 2
 			) != true
 		)
 	)?
@@ -94,9 +89,7 @@ test "Bytes split returns independent List storage and immutable views" {
 	first.append(Bytes([66]))
 	expect_false(
 		(
-			edited != Bytes([99])
-			or payload != Bytes([1])
-			or data != Bytes([1, 0, 2])
+			edited != Bytes([99]) or payload != Bytes([1]) or data != Bytes([1, 0, 2])
 		)
 	)?
 	expect_equal(second, [Bytes([1]), Bytes([2])])?

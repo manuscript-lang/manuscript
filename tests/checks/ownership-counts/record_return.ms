@@ -31,5 +31,5 @@ fn pick(n Int, c Bool) Big {
 export fn main() Int {
 	b := pick(100, true)
 	d := pick(100, false)
-	return b.items.length() - d.items.length()
+	return (b.items.length() - d.items.length()).to_int() or 1
 }

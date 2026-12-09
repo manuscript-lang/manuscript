@@ -50,23 +50,17 @@ fn edits() List[Edit] {
 			+ "    for i in 0..10 {\n        if i % 2 == 0 {\n            acc += i * 5",
 		),
 		Edit(
-			"add a statement",
-			leaf.clone(),
-			header(20, 10, 0),
-			header(20, 10, 0) + "    acc += 1\n    acc += 2\n",
+			"add a statement", leaf.clone(), header(20, 10, 0),
+			header(20, 10, 0) + "    acc += 1\n    acc += 2\n"
 		),
 		Edit(
-			"add a function",
-			leaf.clone(),
-			header(20, 10, 0),
+			"add a function", leaf.clone(), header(20, 10, 0),
 			header(20, 10, 0) + "    acc += extra_fn(acc)\n",
-			"\nexport fn extra_fn(x Int) Int {\n    return x + 1\n}\n",
+			"\nexport fn extra_fn(x Int) Int {\n    return x + 1\n}\n"
 		),
 		Edit(
-			"edit a shared module",
-			shared,
-			header(0, 0, 0),
-			header(0, 0, 0) + "    acc += 1\n",
+			"edit a shared module", shared, header(0, 0, 0),
+			header(0, 0, 0) + "    acc += 1\n"
 		),
 	]
 }
@@ -76,16 +70,8 @@ fn build(dir, profile, output String) Result[Float, Error] {
 	void must(
 		"build",
 		run_in(
-			dir,
-			ms_binary(),
-			[
-				"build",
-				"ms.toml",
-				"-o",
-				output.clone(),
-				"--build-type",
-				profile.clone(),
-			],
+			dir, ms_binary(),
+			["build", "ms.toml", "-o", output.clone(), "--build-type", profile.clone()]
 		),
 	)?
 	return ok((now_ns() - start).to_float() / 1000000000.0)
@@ -102,9 +88,9 @@ fn measure(dir, profile, output String) Result[Void, Error] {
 		original := read_text(path)
 
 		if e.from != "" {
-			if not original.contains(
-				e.from
-			) { return error(Error(f"{e.label}: pattern not found in {e.file}")) }
+			if not original.contains(e.from) {
+				return error(Error(f"{e.label}: pattern not found in {e.file}"))
+			}
 
 			write_text(path, original.replace(e.from, e.to) + e.tail)
 		}
@@ -120,11 +106,14 @@ fn measure(dir, profile, output String) Result[Void, Error] {
 fn main() Int {
 	args := arguments()
 	var dims = [40, 25, 10]
+	i_end UInt := 3
 
-	for i in 0..3 {
+	for i in 0..i_end {
 		if args.length() > i {
 			v := args[i].parse_int() or 0
-			if v < 1 { return usage("packages, files and fns must be positive integers") }
+			if v < 1 {
+				return usage("packages, files and fns must be positive integers")
+			}
 
 			dims[i] = v
 		}

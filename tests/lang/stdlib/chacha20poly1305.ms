@@ -21,20 +21,15 @@ text := "Ladies and Gentlemen of the class of '99: If I could offer you only one
 
 test "Poly1305 matches the RFC 8439 vector" {
 	sum := poly1305(
-		bytes_of(
-			"85d6be7857556d337f4452fe42d506a80103808afb0db2fd4abff6af4149f51b"
-		),
-		"Cryptographic Forum Research Group".to_bytes(),
+		bytes_of("85d6be7857556d337f4452fe42d506a80103808afb0db2fd4abff6af4149f51b"),
+		"Cryptographic Forum Research Group".to_bytes()
 	).get_or(Bytes([]))
 	expect_equal(hex_encode(sum), "a8061dc1305136c6c22b8baf0c0127a9")?
 }
 
 test "ChaCha20-Poly1305 matches the RFC 8439 sealed message" {
 	sealed := chacha20poly1305_seal(
-		bytes_of(key_hex),
-		bytes_of(nonce_hex),
-		text.to_bytes(),
-		bytes_of(aad_hex),
+		bytes_of(key_hex), bytes_of(nonce_hex), text.to_bytes(), bytes_of(aad_hex)
 	).get_or(Bytes([]))
 	expect_equal(
 		hex_encode(sealed),
@@ -42,53 +37,35 @@ test "ChaCha20-Poly1305 matches the RFC 8439 sealed message" {
 	)?
 
 	opened := chacha20poly1305_open(
-		bytes_of(key_hex),
-		bytes_of(nonce_hex),
-		sealed,
-		bytes_of(aad_hex),
+		bytes_of(key_hex), bytes_of(nonce_hex), sealed, bytes_of(aad_hex)
 	).get_or(Bytes([]))
 	expect_equal(hex_encode(opened), hex_encode(text.to_bytes()))?
 }
 
 test "empty message seals to a bare tag" {
 	sealed := chacha20poly1305_seal(
-		bytes_of(key_hex),
-		bytes_of(nonce_hex),
-		Bytes([]),
-		Bytes([]),
+		bytes_of(key_hex), bytes_of(nonce_hex), Bytes([]), Bytes([])
 	).get_or(Bytes([]))
 	expect_equal(hex_encode(sealed), "a0784d7a4716f3feb4f64e7f4b39bf04")?
 }
 
 test "tampering and bad lengths are rejected" {
 	var sealed = chacha20poly1305_seal(
-		bytes_of(key_hex),
-		bytes_of(nonce_hex),
-		text.to_bytes(),
-		bytes_of(aad_hex),
+		bytes_of(key_hex), bytes_of(nonce_hex), text.to_bytes(), bytes_of(aad_hex)
 	).get_or(Bytes([]))
 	expect_true(
 		chacha20poly1305_open(
-			bytes_of(key_hex),
-			bytes_of(nonce_hex),
-			sealed,
-			Bytes([]),
+			bytes_of(key_hex), bytes_of(nonce_hex), sealed, Bytes([])
 		).is_error()
 	)?
 	expect_true(
 		chacha20poly1305_open(
-			bytes_of(key_hex),
-			bytes_of(nonce_hex),
-			Bytes([1, 2]),
-			Bytes([]),
+			bytes_of(key_hex), bytes_of(nonce_hex), Bytes([1, 2]), Bytes([])
 		).is_error()
 	)?
 	expect_true(
 		chacha20poly1305_seal(
-			Bytes([1]),
-			bytes_of(nonce_hex),
-			Bytes([]),
-			Bytes([]),
+			Bytes([1]), bytes_of(nonce_hex), Bytes([]), Bytes([])
 		).is_error()
 	)?
 	expect_true(chacha20(Bytes([1]), bytes_of(nonce_hex), 1, Bytes([])).is_error())?
@@ -107,9 +84,10 @@ test "authentication failures use EAUTH" {
 test "chacha20 rejects data past the 32-bit block counter" {
 	key := "01234567890123456789012345678901".to_bytes()
 	nonce := "012345678901".to_bytes()
-	last := 4294967295
+	last UInt := 4294967295
+	count_list List[UInt] := [0, 64]
 
-	for count in [0, 64] {
+	for count in count_list {
 		data := ("a".repeat(count)).to_bytes()
 		expect_equal(chacha20(key, nonce, last, data).is_error(), false)?
 	}

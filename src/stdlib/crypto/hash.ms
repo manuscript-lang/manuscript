@@ -9,6 +9,8 @@ import (
 	ReadStream from "@std/io/io.ms",
 	wrapping_multiply from "@std/math/math.ms",
 	secure_int from "@std/random.ms",
+
+	signed from "@std/internal/count.ms",
 )
 
 /*
@@ -20,8 +22,7 @@ export fn fnv1a32(data Bytes) UInt32 {
 	var hash = 2166136261
 	for index in 0..data.length() {
 		hash = (
-			wrapping_multiply(hash ^ data.get(index).to_int(), 16777619)
-			&4294967295
+			wrapping_multiply(hash ^ data.get(index).to_int(), 16777619) &4294967295
 		)
 	}
 	return hash.to_uint32() or 0
@@ -33,8 +34,7 @@ export fn fnv1_32(data Bytes) UInt32 {
 	var hash = 2166136261
 	for index in 0..data.length() {
 		hash = (
-			(wrapping_multiply(hash, 16777619) & 4294967295)
-			^ data.get(index).to_int()
+			(wrapping_multiply(hash, 16777619) & 4294967295) ^ data.get(index).to_int()
 		)
 	}
 	return hash.to_uint32() or 0
@@ -80,11 +80,14 @@ fn Crc64Polynomial.reflected() Int {
 // Slicing tables for a reflected CRC-64: `tables[k * 256 + b]` is the register after
 // byte `b` followed by `k` zero bytes. Building one table costs about as much as
 // hashing 256 bytes bit by bit, so `count` is 1 for mid-size inputs.
-fn crc64_tables(poly, count Int) List[Int] {
+TABLE_SIZE UInt := 256
+WORD_BYTES UInt := 8
+
+fn crc64_tables(poly Int, count UInt) List[Int] {
 	var tables = [0].repeated(count * 256)
 
-	for b in 0..256 {
-		var crc = b
+	for b in 0..TABLE_SIZE {
+		var crc = signed(b)
 
 		for bit in 0..8 {
 			low := crc & 1
@@ -98,13 +101,68 @@ fn crc64_tables(poly, count Int) List[Int] {
 	}
 
 	for k in 1..count {
-		for b in 0..256 {
+		for b in 0..TABLE_SIZE {
 			prev := tables[(k - 1) * 256 + b]
-			tables[k * 256 + b] = tables[prev & 255] ^ (prev >>> 8)
+			tables[k * 256 + b] = tables[(prev & 255).to_uint64() or 0] ^ (prev >>> 8)
 		}
 	}
 
 	return tables
+}
+
+// Absorbs eight bytes of `data` at `index` into the register `crc` through the slicing
+// tables.
+fn crc64_word(crc Int, tables List[Int], data Bytes, index UInt) Int {
+	var word = 0
+	for k in 0..WORD_BYTES {
+		word = word | (data.get(index + k).to_int() << (8 * signed(k)))
+	}
+
+	absorbed := crc ^ word
+	var next = 0
+	for k in 0..8 {
+		next = next ^ tables[(7 - k) * 256 + ((absorbed >>> (8 * k)) & 255)]
+	}
+	return next
+}
+
+// Runs `data` through the register `crc` with lookup tables, eight bytes per step when
+// `wide` and then one at a time.
+fn crc64_tabled(crc, poly Int, data Bytes, wide Bool) Int {
+	length := data.length()
+	tables := crc64_tables(poly, if wide { 8 } else { 1 })
+	var state = crc
+	var index UInt = 0
+
+	while wide and index + 8 <= length {
+		state = crc64_word(state, tables, data, index)
+		index += 8
+	}
+
+	while index < length {
+		state = tables[(state ^ data.get(index).to_int()) & 255] ^ (state >>> 8)
+		index += 1
+	}
+
+	return state
+}
+
+// Runs `data` through the register `crc` one bit at a time, for chunks too short to
+// repay building tables.
+fn crc64_bitwise(crc, poly Int, data Bytes) Int {
+	var state = crc
+
+	for byte in data.values() {
+		state = state ^ byte.to_int()
+
+		for bit in 0..8 {
+			low := state & 1
+			state = state >>> 1
+			if low == 1 { state = state ^ poly }
+		}
+	}
+
+	return state
 }
 
 /*
@@ -123,52 +181,13 @@ export type Crc64 {
 fn var Crc64.update(data Bytes) Void {
 	poly := self.polynomial.reflected()
 	length := data.length()
-	var crc = self.state ^ (-1)
-	var index = 0
-
-	if length >= 256 {
-		wide := length >= 4096
-		count := if wide { 8 } else { 1 }
-		tables := crc64_tables(poly, count)
-
-		while wide and index + 8 <= length {
-			// Eight bytes per step: the register absorbs eight bytes, then each byte's
-			// table advances it through the bytes that follow in the block.
-			var word = 0
-			for k in 0..8 {
-				word = word | (data.get(index + k).to_int() << (8 * k))
-			}
-			crc = crc ^ word
-
-			var next = 0
-			for k in 0..8 {
-				next = next ^ tables[(7 - k) * 256 + ((crc >>> (8 * k)) & 255)]
-			}
-			crc = next
-			index += 8
-		}
-
-		while index < length {
-			crc = tables[(crc ^ data.get(index).to_int()) & 255] ^ (crc >>> 8)
-			index += 1
-		}
+	crc := self.state ^ (-1)
+	next := if length >= 256 {
+		crc64_tabled(crc, poly, data, length >= 4096)
 	} else {
-		while index < length {
-			crc = crc ^ data.get(index).to_int()
-
-			for bit in 0..8 {
-				low := crc & 1
-				crc = crc >>> 1
-				if low == 1 {
-					crc = crc ^ poly
-				}
-			}
-
-			index += 1
-		}
+		crc64_bitwise(crc, poly, data)
 	}
-
-	self.state = crc ^ (-1)
+	self.state = next ^ (-1)
 }
 
 // Returns the current checksum without resetting or otherwise changing it.
@@ -202,8 +221,7 @@ fn MapHash.hash(data Bytes) UInt64 {
 
 	for index in 0..data.length() {
 		state = wrapping_multiply(
-			state ^ data.get(index).to_int(),
-			-7046029254386353131,
+			state ^ data.get(index).to_int(), -7046029254386353131
 		)
 		state = state ^ (state >>> 29)
 	}

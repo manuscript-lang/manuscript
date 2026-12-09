@@ -7,50 +7,50 @@ fn say(text String) Void {
 	_ignored := stdout().write(text.clone())
 }
 
-fn k_fma(a, b List[Float32], var out List[Float32], n Int) Void {
+fn k_fma(a, b List[Float32], var out List[Float32], n UInt) Void {
 	for i in 0..n {
 		out[i] = a[i] * b[i] + 1.5
 	}
 }
 
-fn k_scale64(a List[Float], var out List[Float], n Int) Void {
+fn k_scale64(a List[Float], var out List[Float], n UInt) Void {
 	for i in 0..n {
 		out[i] = a[i] * 2.0
 	}
 }
 
-fn k_intadd(a, b List[Int], var out List[Int], n Int) Void {
+fn k_intadd(a, b List[Int], var out List[Int], n UInt) Void {
 	for i in 0..n {
 		out[i] = a[i] + b[i]
 	}
 }
 
-fn k_stencil(a List[Float32], var out List[Float32], n Int) Void {
+fn k_stencil(a List[Float32], var out List[Float32], n UInt) Void {
 	for i in 0..n - 1 {
 		out[i] = a[i] + a[i + 1]
 	}
 }
 
-fn k_base(w, x List[Float32], var out List[Float32], base, n Int) Void {
+fn k_base(w, x List[Float32], var out List[Float32], base, n UInt) Void {
 	for i in 0..n {
 		out[i] = w[base + i] * x[i]
 	}
 }
 
-fn k_clamp(a List[Float32], var out List[Float32], n Int) Void {
+fn k_clamp(a List[Float32], var out List[Float32], n UInt) Void {
 	for i in 0..n {
 		v := a[i]
 		out[i] = if v < 0.0 { 0.0 } else { (if v > 1.0 { 1.0 } else { v }) }
 	}
 }
 
-fn k_conv(a List[Int], var out List[Float], n Int) Void {
+fn k_conv(a List[Int], var out List[Float], n UInt) Void {
 	for i in 0..n {
 		out[i] = a[i].to_float() * 0.5
 	}
 }
 
-fn k_dot(a, b List[Float32], n Int) Float32 {
+fn k_dot(a, b List[Float32], n UInt) Float32 {
 	var acc Float32 = 0.0
 	for i in 0..n {
 		acc += a[i] * b[i]
@@ -58,7 +58,7 @@ fn k_dot(a, b List[Float32], n Int) Float32 {
 	return acc
 }
 
-fn k_wrap32(code List[UInt32], n Int) Int {
+fn k_wrap32(code List[UInt32], n UInt) Int {
 	var acc = 0
 	for round in 0..4 {
 		for i in 0..n {
@@ -68,12 +68,12 @@ fn k_wrap32(code List[UInt32], n Int) Int {
 	return acc
 }
 
-fn report(name String, flops, reps, t Int) Void {
+fn report(name String, flops, reps UInt, t Int) Void {
 	say(f"{name} {(flops * reps).to_float() / t.to_float()}\n")
 }
 
 fn main() Void {
-	n := 4096
+	n UInt := 4096
 	var f1 = List[Float32]()
 	var f2 = List[Float32]()
 	var fo = List[Float32]()
@@ -90,13 +90,13 @@ fn main() Void {
 		fo.append(0.0)
 		d1.append((k % 7).to_float() * 0.25)
 		d2.append(0.0)
-		i1.append(k % 11)
-		i2.append(k % 13)
+		i1.append((k % 11).to_int() or 0)
+		i2.append((k % 13).to_int() or 0)
 		io.append(0)
 		u1.append(((k * 2654435761) & 0xFFFF_FFFF).to_uint32() or 0)
 	}
 
-	reps := 100000
+	reps UInt := 100000
 	var t = monotonic()
 	for _r in 0..reps {
 		k_fma(f1, f2, fo, n)
@@ -143,7 +143,7 @@ fn main() Void {
 
 	var w = 0
 	for r in 0..reps {
-		w += k_wrap32(u1, n) + r % 3
+		w += k_wrap32(u1, n) + ((r % 3).to_int() or 0)
 	}
 	report("wrap32", 16 * n, reps, monotonic().difference(t).to_nanoseconds())
 	say(f"check {fo[5]} {d2[5]} {io[5]} {s} {w}\n")

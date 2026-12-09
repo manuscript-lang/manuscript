@@ -56,15 +56,10 @@ fn main() Void {
 	if first != null { first_ok = first.ok }
 
 	var detail = Detail(
-		built: false,
-		passed: 0,
-		total: cases.length(),
-		failed: [],
-		code_tokens: tokens,
-		builds: builds.length(),
+		built: false, passed: 0, total: cases.length().to_int() or 0, failed: [],
+		code_tokens: tokens, builds: builds.length().to_int() or 0,
 		first_build_ok: first_ok,
-		checks: rows.count(r => (r.phase == "check")),
-		error: null,
+		checks: rows.count(r => (r.phase == "check")).to_int() or 0, error: null
 	)
 	built := bash(build, app, 600, "")
 
@@ -83,7 +78,7 @@ fn main() Void {
 	} else {
 		detail.error = built.err.slice(
 			if built.err.length() > 500 { built.err.length() - 500 } else { 0 },
-			built.err.length(),
+			built.err.length()
 		)
 	}
 

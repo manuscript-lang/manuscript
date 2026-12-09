@@ -188,6 +188,16 @@ static inline const MsTy *ms_ty_args(const MsTyTable *table, MsTy ty) {
   return table->args_pool.ptr + ms_ty_row(table, ty)->args_at;
 }
 
+/* A fixed-size array `Array[T, N]` is a MS_TY_TYPE row tagged MS_BUILTIN_Array with arguments [T, N]. A number
+ * is a primitive row named by its digits whose `def` is its value; `N` is 0 while it is still a type variable. */
+static inline bool ms_ty_array(const MsTyTable *table, MsTy ty, uint32_t *len, MsTy *elem) {
+  if (!ms_ty_is(table, ty, MS_BUILTIN_Array) || ms_ty_arg_count(table, ty) != 2) return false;
+  const MsTy *args = ms_ty_args(table, ty);
+  if (elem != NULL) *elem = args[0];
+  if (len != NULL) *len = ms_ty_row(table, args[1])->kind == MS_TY_PRIMITIVE ? ms_ty_row(table, args[1])->def : 0;
+  return true;
+}
+
 static inline MsTy ms_ty_unwrap_nullable(const MsTyTable *table, MsTy ty) {
   return ms_ty_is(table, ty, MS_BUILTIN_Nullable) && ms_ty_arg_count(table, ty) == 1 ? ms_ty_args(table, ty)[0]
                                                                                       : MS_TY_NONE;
@@ -273,8 +283,6 @@ MS_LIST_DEFINE(MsOperationList, ms_operation_list, MsOperation)
 typedef struct MsDef {
   MsTyKind kind; /* type, alternative, contract or native */
   uint32_t symbol;
-  uint32_t c_array_len; /* > 0 for fixed C inline array `[N]T` */
-  MsTy c_array_elem;    /* element type `T` when `c_array_len > 0` */
   MsTyList variables;       /* owned: declared type variables */
   MsTyParamList fields;     /* owned */
   MsTyCaseList cases;         /* owned */

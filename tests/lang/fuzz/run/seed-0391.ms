@@ -26,7 +26,7 @@ export fn main() Int {
 	f3 := 0.0
 	say(f"f3 = {f3}")
 
-	i4 := s2.scalar_length()
+	i4 := (s2.scalar_length().to_int() or 0)
 	say(f"i4 = {i4}")
 	say(f"fact(8) = {fact(8)}")
 

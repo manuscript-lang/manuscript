@@ -16,20 +16,24 @@ type Op {
 fn script(a, b List[String]) List[Op] {
 	n := a.length()
 	m := b.length()
-	var table = List[List[Int]]()
+	var table = List[List[UInt]]()
 
 	for _i in 0..n + 2 {
-		var row = List[Int]()
+		var row = List[UInt]()
 		for _j in 0..m + 2 { row.append(0) }
 		table.append(row)
 	}
 
-	var i = n - 1
+	var i = n
 
-	while i >= 0 {
-		var j = m - 1
+	while i > 0 {
+		i -= 1
 
-		while j >= 0 {
+		var j = m
+
+		while j > 0 {
+			j -= 1
+
 			if a[i] == b[j] {
 				table[i][j] = table[i + 1][j + 1] + 1
 			} else {
@@ -41,16 +45,12 @@ fn script(a, b List[String]) List[Op] {
 					}
 				)
 			}
-
-			j -= 1
 		}
-
-		i -= 1
 	}
 
 	var ops = List[Op]()
-	var x = 0
-	var y = 0
+	var x UInt = 0
+	var y UInt = 0
 
 	while x < n or y < m {
 		if x < n and y < m and a[x] == b[y] {
@@ -69,8 +69,9 @@ fn script(a, b List[String]) List[Op] {
 	return ops
 }
 
-fn rng(start, ln Int) String {
-	s := start + (if ln > 0 { 1 } else { 0 })
+fn rng(start, ln UInt) String {
+	var s = start
+	if ln > 0 { s += 1 }
 	return if ln == 1 { f"{s}" } else { f"{s},{ln}" }
 }
 
@@ -79,13 +80,13 @@ fn solve(s String) String {
 	if not lines.is_empty() and lines[lines.length() - 1] == "" { lines.pop() }
 
 	head := words(lines[0])
-	c := head[2].parse_int() or 0
-	n := head[3].parse_int() or 0
-	m := head[4].parse_int() or 0
+	c := (head[2].parse_int() or 0).to_uint64() or 0
+	n := (head[3].parse_int() or 0).to_uint64() or 0
+	m := (head[4].parse_int() or 0).to_uint64() or 0
 	a := lines.slice(1, 1 + n).clone().get_or([])
 	b := lines.slice(1 + n, 1 + n + m).clone().get_or([])
 	ops := script(a, b)
-	var changed = List[Int]()
+	var changed = List[UInt]()
 	for k in 0..ops.length() {
 		if ops[k].mark != " " {
 			changed.append(k)
@@ -93,7 +94,7 @@ fn solve(s String) String {
 	}
 	if changed.is_empty() { return "" }
 
-	var groups = List[List[Int]]()
+	var groups = List[List[UInt]]()
 	var cur = [changed[0]]
 
 	for k in changed.slice(1, changed.length()).clone().get_or([]) {
@@ -110,8 +111,12 @@ fn solve(s String) String {
 	var out = [f"--- {head[0]}", f"+++ {head[1]}"]
 
 	for g in groups {
-		lo := if g[0] - c > 0 { g[0] - c } else { 0 }
-		hi := if g[g.length() - 1] + 1 + c < ops.length() { g[g.length() - 1] + 1 + c } else { ops.length() }
+		var lo UInt = 0
+		if g[0] > c { lo = g[0] - c }
+
+		var hi = ops.length()
+		if g[g.length() - 1] + 1 + c < hi { hi = g[g.length() - 1] + 1 + c }
+
 		before := ops.slice(0, lo).clone().get_or([])
 		sa := before.count(o => o.mark != "+")
 		sb := before.count(o => o.mark != "-")
@@ -152,14 +157,19 @@ fn doc(var rnd Random, n Int) List[String] {
 	return out
 }
 
-fn edit(var rnd Random, a List[String], k Int) List[String] {
+fn edit(var rnd Random, a List[String], k UInt) List[String] {
 	var b = a.clone()
 	pool := words_pool()
 
 	for _i in 0..k {
 		r := rnd.random()
-		p := rnd.randrange(0, b.length() + 1)
-		at := if p < b.length() - 1 { p } else { b.length() - 1 }
+		p := rnd.below_index(b.length() + 1)
+		var at UInt = 0
+
+		if not b.is_empty() {
+			at = p
+			if at > b.length() - 1 { at = b.length() - 1 }
+		}
 
 		if r < 0.35 and not b.is_empty() {
 			b.remove(at)
@@ -174,7 +184,7 @@ fn edit(var rnd Random, a List[String], k Int) List[String] {
 }
 
 // `base` with the lines at `changes[k].0` replaced by `changes[k].1`.
-fn at(base List[String], places List[Int], values List[String]) List[String] {
+fn at(base List[String], places List[UInt], values List[String]) List[String] {
 	var out = base.clone()
 	for k in 0..places.length() { out[places[k]] = values[k].clone() }
 	return out
@@ -186,13 +196,10 @@ export fn gen_c44() Void {
 	base20 := (1..21).map(i => f"l{i}")
 	ex_a := ["one", "two", "three", "four", "five", "six"]
 	ex_b := ["one", "two", "3", "four", "five", "seven"]
-	examples := [
-		make_case(
-			"basic",
-			mk(ex_a, ex_b, 1, "old.txt", "new.txt"),
-			solve(mk(ex_a, ex_b, 1, "old.txt", "new.txt")),
-		)
-	]
+	examples := [make_case(
+		"basic", mk(ex_a, ex_b, 1, "old.txt", "new.txt"),
+		solve(mk(ex_a, ex_b, 1, "old.txt", "new.txt"))
+	)]
 	big_a := doc(rnd, 280)
 	big_b := edit(rnd, big_a, 45)
 	small_a := doc(rnd, 25)
@@ -222,40 +229,23 @@ export fn gen_c44() Void {
 				3,
 			),
 			case3(
-				"gap-exactly-2c",
-				base20,
-				at(base20, [4, 11], ["X", "Y"]),
-				3,
+				"gap-exactly-2c", base20, at(base20, [4, 11], ["X", "Y"]), 3
 			),
 			case3(
-				"gap-2c-plus-1",
-				base20,
-				at(base20, [4, 12], ["X", "Y"]),
-				3,
+				"gap-2c-plus-1", base20, at(base20, [4, 12], ["X", "Y"]), 3
 			),
 			case3(
-				"context-0",
-				base20,
-				at(base20, [2, 3, 9, 15], ["A", "B", "C", "D"]),
-				0,
+				"context-0", base20, at(base20, [2, 3, 9, 15], ["A", "B", "C", "D"]), 0
 			),
 			case3(
-				"context-0-ins-del",
-				["a", "b", "c", "d"],
-				["a", "x", "y", "c", "d", "e"],
-				0,
+				"context-0-ins-del", ["a", "b", "c", "d"],
+				["a", "x", "y", "c", "d", "e"], 0
 			),
 			case3(
-				"context-1",
-				base20,
-				at(base20, [0, 2, 5, 19], ["S", "T", "U", "V"]),
-				1,
+				"context-1", base20, at(base20, [0, 2, 5, 19], ["S", "T", "U", "V"]), 1
 			),
 			case3(
-				"context-huge",
-				base20,
-				at(base20, [2, 17], ["A", "B"]),
-				100,
+				"context-huge", base20, at(base20, [2, 17], ["A", "B"]), 100
 			),
 			case3(
 				"pure-insert-delete",
@@ -268,22 +258,15 @@ export fn gen_c44() Void {
 				2,
 			),
 			case3(
-				"repeated-tiebreak",
-				["a", "a", "b", "a", "a"],
-				["a", "b", "a"],
-				1,
+				"repeated-tiebreak", ["a", "a", "b", "a", "a"], ["a", "b", "a"], 1
 			),
 			case3(
-				"repeated-tiebreak-2",
-				["x", "y", "x", "y", "x"],
-				["y", "x", "y", "x", "y"],
-				0,
+				"repeated-tiebreak-2", ["x", "y", "x", "y", "x"],
+				["y", "x", "y", "x", "y"], 0
 			),
 			case3(
-				"swap-blocks",
-				["p", "q", "r", "s", "t", "u"],
-				["t", "u", "r", "s", "p", "q"],
-				1,
+				"swap-blocks", ["p", "q", "r", "s", "t", "u"],
+				["t", "u", "r", "s", "p", "q"], 1
 			),
 			make_case("odd-lines", odd, solve(odd)),
 			case3("single-line-files", ["only"], ["other"], 3),

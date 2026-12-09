@@ -454,17 +454,25 @@ static void vf_short_block(MirBuilder *b, const VfView *v, MirValue p, MirValue 
 
 typedef enum VfKind { VK_NONE, VK_STRING_VIEW, VK_STRING_SLICE, VK_STRING_VIEW_VALUE, VK_BYTES_VIEW } VfKind;
 
+/* The bounds of a view or slice are one word, declared `Int` or `UInt`; the helpers compare them as an `Int` and pass
+ * them to the slow call as they came. */
+static MirValue vf_word(MirBuilder *b, MirTy ty, MirValue v) {
+  return ty == MIR_UINT64 ? mir_b_emit1(b, MOP_Conv, v, mir_imm_none(), MIR_INT) : v;
+}
+
 static uint32_t vf_build(MirModule *m, uint32_t slow_ext, VfKind kind) {
   const bool borrowed = kind == VK_STRING_VIEW_VALUE, slice = kind == VK_STRING_SLICE || borrowed;
-  const MirParam params[4] = {{MIR_STR, MM_BORROW}, {MIR_INT, MM_BORROW}, {MIR_INT, MM_BORROW}, {MIR_PTR, MM_BORROW}};
+  const MirTy bound = m->externs.ptr[slow_ext].params[1].ty;
+  const MirParam params[4] = {{MIR_STR, MM_BORROW}, {bound, MM_BORROW}, {bound, MM_BORROW}, {MIR_PTR, MM_BORROW}};
   MirBuilder b;
   mir_b_init_fast_path(
       &b, m, mir_name(m, ms_span_of_text(borrowed ? "string_view_value" : slice ? "string_slice" : "string_view")),
       params, slice ? 3 : 4, slice ? MIR_STR : MIR_VOID);
   b.func.ret_borrowed = borrowed;
+  b.func.ret_view = borrowed;
   MirValue ps[4];
   mir_b_params(&b, ps, slice ? 3 : 4);
-  VfView v = {ps[0], ps[1], ps[2], slice ? mir_b_slot(&b, MIR_STR) : ps[3], ob_mem_slot(&b, ps[0], MIR_STR), 0,
+  VfView v = {ps[0], vf_word(&b, bound, ps[1]), vf_word(&b, bound, ps[2]), slice ? mir_b_slot(&b, MIR_STR) : ps[3], ob_mem_slot(&b, ps[0], MIR_STR), 0,
               mir_b_new_block(&b)};
   v.w1 = ob_load(&b, v.slot, OPT_STR_WORD, MIR_INT);
   const MirBlock join = mir_b_new_block(&b), flat_block = mir_b_new_block(&b), inline_block = mir_b_new_block(&b);
@@ -504,7 +512,8 @@ static uint32_t vf_build(MirModule *m, uint32_t slow_ext, VfKind kind) {
 }
 
 static uint32_t vf_build_bytes(MirModule *m, uint32_t slow_ext, MirTy bytes_ty) {
-  const MirParam params[4] = {{bytes_ty, MM_BORROW}, {MIR_INT, MM_BORROW}, {MIR_INT, MM_BORROW}, {MIR_PTR, MM_BORROW}};
+  const MirTy bound = m->externs.ptr[slow_ext].params[1].ty;
+  const MirParam params[4] = {{bytes_ty, MM_BORROW}, {bound, MM_BORROW}, {bound, MM_BORROW}, {MIR_PTR, MM_BORROW}};
   MirBuilder b;
   mir_b_init_fast_path(&b, m, mir_name(m, ms_span_of_text(bytes_ty == MIR_PTR ? "bytes_view_at" : "bytes_view")),
                        params, 4, MIR_VOID);
@@ -513,10 +522,11 @@ static uint32_t vf_build_bytes(MirModule *m, uint32_t slow_ext, MirTy bytes_ty) 
   const MirBlock fast = mir_b_new_block(&b), slow = mir_b_new_block(&b), join = mir_b_new_block(&b);
   const MirValue list = ob_mem_slot(&b, ps[0], bytes_ty), len = ob_load(&b, list, OPT_STR_WORD, MIR_INT);
   const MirValue zero = mir_b_iconst(&b, 0);
-  const MirValue ok[3] = {mir_b_icmp(&b, MCC_GE, ps[1], zero), mir_b_icmp(&b, MCC_LT, ps[1], ps[2]),
-                          mir_b_icmp(&b, MCC_LE, ps[2], len)};
+  const MirValue from = vf_word(&b, bound, ps[1]), upto = vf_word(&b, bound, ps[2]);
+  const MirValue ok[3] = {mir_b_icmp(&b, MCC_GE, from, zero), mir_b_icmp(&b, MCC_LT, from, upto),
+                          mir_b_icmp(&b, MCC_LE, upto, len)};
   mir_b_cond_enter(&b, ob_all(&b, ok, 3), fast, slow);
-  ob_store_pair(&b, ps[3], ob_past(&b, ob_load(&b, list, 0, MIR_PTR), ps[1]), mir_b_binop(&b, MOP_ISub, ps[2], ps[1]));
+  ob_store_pair(&b, ps[3], ob_past(&b, ob_load(&b, list, 0, MIR_PTR), from), mir_b_binop(&b, MOP_ISub, upto, from));
   mir_b_store(&b, ob_add(&b, ps[3], (int64_t)2 * OPT_STR_WORD), zero);
   mir_b_jmp(&b, join);
   mir_b_switch_to(&b, slow);
@@ -527,13 +537,15 @@ static uint32_t vf_build_bytes(MirModule *m, uint32_t slow_ext, MirTy bytes_ty) 
   return ob_finish(&b);
 }
 
+static bool vf_is_bound(MirTy ty) { return ty == MIR_INT || ty == MIR_UINT64; }
+
 static VfKind vf_kind(const MirExtern *e) {
   if ((e->role == MR_STRING_SLICE || e->role == MR_VIEW_RESULT) && e->nparams == 3 && e->ret == MIR_STR &&
-      e->params[0].ty == MIR_STR && e->params[1].ty == MIR_INT && e->params[2].ty == MIR_INT) {
+      e->params[0].ty == MIR_STR && vf_is_bound(e->params[1].ty) && e->params[2].ty == e->params[1].ty) {
     return e->role == MR_VIEW_RESULT ? VK_STRING_VIEW_VALUE : VK_STRING_SLICE;
   }
-  if (e->role != MR_BORROWS_ARGUMENT || e->nparams != 4 || e->ret != MIR_VOID || e->params[1].ty != MIR_INT ||
-      e->params[2].ty != MIR_INT || e->params[3].ty != MIR_PTR) {
+  if (e->role != MR_BORROWS_ARGUMENT || e->nparams != 4 || e->ret != MIR_VOID || !vf_is_bound(e->params[1].ty) ||
+      e->params[2].ty != e->params[1].ty || e->params[3].ty != MIR_PTR) {
     return VK_NONE;
   }
   return e->params[0].ty == MIR_STR ? VK_STRING_VIEW
@@ -554,14 +566,14 @@ bool opt_viewfast(MirModule *m) {
           continue;
         }
         const MirTy ty = m->externs.ptr[inst->imm.a].params[0].ty;
-        const uint64_t key[2] = {kind, ty};
-        uint32_t helper = opt_cache_get(&helpers, key, 2);
+        const uint64_t key[3] = {kind, ty, m->externs.ptr[inst->imm.a].params[1].ty};
+        uint32_t helper = opt_cache_get(&helpers, key, 3);
         if (helper == MIR_NONE) {
           helper = kind == VK_BYTES_VIEW ? vf_build_bytes(m, inst->imm.a, ty) : vf_build(m, inst->imm.a, kind);
           if (helper == MIR_NONE) {
             continue;
           }
-          opt_cache_put(&m->arena, &helpers, key, 2, helper);
+          opt_cache_put(&m->arena, &helpers, key, 3, helper);
           inst = &m->funcs.ptr[fi].blocks.ptr[bi].insts.ptr[ii];
         }
         inst->op = MOP_Call;
@@ -639,6 +651,7 @@ static uint32_t af_build(MirModule *m, uint32_t slow) {
 bool opt_appendfast(MirModule *m) {
   uint32_t slow = MIR_NONE;
   for (uint32_t fi = 0; fi < m->funcs.len && slow == MIR_NONE; fi++) {
+    if (m->funcs.ptr[fi].inline_hint == MINL_ALWAYS) continue;
     for (uint32_t bi = 0; bi < m->funcs.ptr[fi].blocks.len && slow == MIR_NONE; bi++) {
       for (uint32_t ii = 0; ii < m->funcs.ptr[fi].blocks.ptr[bi].insts.len; ii++) {
         const MirInst *inst = &m->funcs.ptr[fi].blocks.ptr[bi].insts.ptr[ii];
@@ -656,6 +669,7 @@ bool opt_appendfast(MirModule *m) {
   }
   for (uint32_t fi = 0; fi < original; fi++) {
     MirFunc *f = &m->funcs.ptr[fi];
+    if (f->inline_hint == MINL_ALWAYS) continue;
     for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
       for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
         MirInst *inst = &f->blocks.ptr[bi].insts.ptr[ii];

@@ -6,15 +6,14 @@ import (
 )
 
 type Options {
-	harness String
-	tag String
+	harness, tag String
 }
 
-fn measure(name String) Int? {
+fn measure(name String) UInt? {
 	return name.length()
 }
 
-fn owned_options(options Options, oracle Bool) Int {
+fn owned_options(options Options, oracle Bool) UInt {
 	var local = options.clone()
 	return (
 		measure(if oracle { "oracle" } else { local.harness })
@@ -22,7 +21,7 @@ fn owned_options(options Options, oracle Bool) Int {
 	)
 }
 
-fn consumed_options(options Options, oracle Bool) Int {
+fn consumed_options(options Options, oracle Bool) UInt {
 	return (
 		measure(if oracle { "oracle" } else { options.harness })
 		or panic("called get() on null")

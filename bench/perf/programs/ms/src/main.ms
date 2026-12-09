@@ -72,7 +72,7 @@ fn area(s Shape) Int {
 	return out
 }
 
-fn bench_string() Int {
+fn bench_string() UInt {
 	t := monotonic()
 	var sb = ""
 	var i = 0
@@ -204,7 +204,7 @@ fn bench_match() Int {
 	return ma
 }
 
-fn bench_length() Int {
+fn bench_length() UInt {
 	var xs List[Int] = []
 	var i = 0
 
@@ -216,7 +216,7 @@ fn bench_length() Int {
 	t := monotonic()
 	i = 0
 
-	var ln = 0
+	var ln UInt = 0
 
 	while i < 100000000 {
 		ln += xs.length()

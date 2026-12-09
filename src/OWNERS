@@ -5,7 +5,6 @@ src/abi/               L1 Runtime
 src/runtime/           L1 Runtime
 src/compiler/syntax/   L2 Front
 src/compiler/project/  L3 Checker
-src/compiler/natives/  L3 Checker
 src/compiler/check/    L3 Checker
 src/compiler/own/      L3 Checker
 src/compiler/lower/    L4 Back

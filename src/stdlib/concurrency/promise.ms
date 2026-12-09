@@ -48,7 +48,7 @@ import (
 // import PromiseOptions, promise from "@std/concurrency/promise.ms"
 // import read_file from "@std/os/fs.ms"
 //
-// fn count_words(text String) Int! {
+// fn count_words(text String) UInt! {
 //     return ok(text.split(" ").length())
 // }
 //
@@ -228,8 +228,7 @@ fn limit(id Int, options PromiseOptions) Void {
 // as a server's accept loop). The timeout counts from now, and a provided cancel
 // signal replaces the previous one. `with` is the chaining form.
 export fn set_options[T](
-	target Promise[T],
-	options PromiseOptions = PromiseOptions(),
+	target Promise[T], options PromiseOptions = PromiseOptions()
 ) Void {
 	limit(target.id, options)
 }
@@ -324,21 +323,15 @@ fn move WaitSet.close() Void! {
 // Internal: the error `wait_all` reports when the run of the promise at `head` ended
 // in a failure: the error of the first promise of the set to fail.
 fn first_failure[T](
-	set Int,
-	pending List[Promise[T]],
-	taken List[Bool],
-	head Int,
+	set Int, pending List[Promise[T]], taken List[Bool], head UInt
 ) Error {
-	var at = msrt_group_poll(set)
+	while true {
+		at := msrt_group_poll(set).to_uint64()
+		if at == null { break }
 
-	while at >= 0 {
 		if not taken[at] and at != head {
 			result := pending[at].wait()
 			if result.is_error() { return result.err().clone() }
-
-			at = msrt_group_poll(set)
-		} else {
-			at = msrt_group_poll(set)
 		}
 	}
 
@@ -379,8 +372,8 @@ export fn wait_all[T](move promises List[Promise[T]]) List[T]! {
 	// that never waits costs nothing for watching. When the next promise is not
 	// finished, block until any promise finishes and take it. The set reports each
 	// finished promise once.
-	var head = 0
-	var tried = -1
+	var head UInt = 0
+	var tried UInt? = null
 	var mode = 0
 
 	while head < count {
@@ -391,7 +384,7 @@ export fn wait_all[T](move promises List[Promise[T]]) List[T]! {
 
 		// Running an unstarted promise looks through the queue, so ask once per head: a
 		// promise that was not there the first time never returns to it.
-		fresh := head != tried
+		fresh := tried != head
 		tried = head
 
 		ran := if fresh {
@@ -412,9 +405,9 @@ export fn wait_all[T](move promises List[Promise[T]]) List[T]! {
 			mode = msrt_group_join(set.id, members, head)
 
 			if not joined_partly(mode) {
-				at := msrt_group_next(set.id)
+				at := msrt_group_next(set.id).to_uint64()
 
-				if at >= 0 and not taken[at] {
+				if at != null and not taken[at] {
 					value := pending[at].wait()?
 					slots[at] = Slot[T](value: value)
 					taken[at] = true

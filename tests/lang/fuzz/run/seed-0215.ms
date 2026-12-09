@@ -1,4 +1,4 @@
-// conform: tags=closures,control-flow,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=closures,control-flow,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 215
 // conform: deterministic=true
@@ -49,8 +49,7 @@ export fn main() Int {
 	say(f"l8 = {l8} len {l8.length()}")
 
 	b9 := (
-		(f"{(i5 + i5)}:" + "hello world").ends_with("42")
-		or ((s3 != s3) and (b1 or b1))
+		(f"{(i5 + i5)}:" + "hello world").ends_with("42") or ((s3 != s3) and (b1 or b1))
 	)
 	say(f"b9 = {b9}")
 

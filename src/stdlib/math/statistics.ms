@@ -1,6 +1,8 @@
 import (
 	BigRat, rat_of_float, rat_of_int from "@std/math/big.ms",
 	frexp, ldexp, sqrt from "@std/math/math.ms",
+
+	signed from "@std/internal/count.ms",
 )
 
 /*
@@ -56,7 +58,7 @@ export fn mean(values List[Float]) Float? {
 		}
 	}
 
-	if average := total.divide(rat_of_int(values.length())) {
+	if average := total.divide(rat_of_int(signed(values.length()))) {
 		result := average.to_float()
 		if result != null { return result }
 	}
@@ -96,8 +98,8 @@ export fn mode(values List[Float]) Float? {
 
 	ordered := values.sorted()
 	var best = ordered[0]
-	var best_count = 0
-	var run_start = 0
+	var best_count UInt = 0
+	var run_start UInt = 0
 
 	for i in 1..ordered.length() + 1 {
 		if i == ordered.length() or ordered[i] != ordered[run_start] {
@@ -157,7 +159,7 @@ fn centered_moments(values List[Float]) Moments? {
 
 // Returns the sum of squared distances from the mean divided by `divisor`, or null for
 // an empty list.
-fn spread_variance(values List[Float], divisor Int) Float? {
+fn spread_variance(values List[Float], divisor UInt) Float? {
 	moments := centered_moments(values)
 
 	if moments != null {
@@ -210,29 +212,22 @@ export fn stdev(values List[Float]) Float? {
 	return null
 }
 
-// Preserve ordinary rounding; avoid requiring the squared result to fit for extreme
-// finite inputs.
-fn deviation_from_variance(
-	values List[Float],
-	spread_squared Float,
-	correction Int,
-) Float {
-	ordinary := sqrt(spread_squared)
-	if spread_squared.is_finite() and spread_squared >= 2.2250738585072014e-308 {
-		return ordinary
-	}
-
+// The greatest absolute value, or null when any value is not finite.
+fn greatest_finite_magnitude(values List[Float]) Float? {
 	var scale = 0.0
 
 	for value in values {
-		if not value.is_finite() { return ordinary }
+		if not value.is_finite() { return null }
 
 		scale = scale.max(value.abs())
 	}
 
-	if scale == 0.0 { return 0.0 }
+	return scale
+}
 
-	exponent := frexp(scale).exponent
+// The deviation of `values` after scaling them by 2^-exponent so squares cannot
+// underflow.
+fn scaled_deviation(values List[Float], exponent Int, correction UInt) Float {
 	origin := ldexp(values[0], -exponent)
 	var total = DeviationSum()
 	for value in values {
@@ -247,7 +242,25 @@ fn deviation_from_variance(
 		squares.add(delta * delta)
 	}
 
-	normalized := sqrt(squares.value() / (values.length() - correction).to_float())
+	return sqrt(squares.value() / (values.length() - correction).to_float())
+}
+
+// Preserve ordinary rounding; avoid requiring the squared result to fit for extreme
+// finite inputs.
+fn deviation_from_variance(
+	values List[Float], spread_squared Float, correction UInt
+) Float {
+	ordinary := sqrt(spread_squared)
+	if spread_squared.is_finite() and spread_squared >= 2.2250738585072014e-308 {
+		return ordinary
+	}
+
+	scale := greatest_finite_magnitude(values)
+	if scale == null { return ordinary }
+	if scale == 0.0 { return 0.0 }
+
+	exponent := frexp(scale).exponent
+	normalized := scaled_deviation(values, exponent, correction)
 	result := ldexp(normalized, exponent)
 
 	// Population deviation cannot exceed the greatest input magnitude.
@@ -277,7 +290,7 @@ fn sample_deviation_overflows(values List[Float]) Bool {
 		}
 	}
 
-	count := rat_of_int(values.length())
+	count := rat_of_int(signed(values.length()))
 	numerator := squares.multiply(count).subtract(total.multiply(total))
 
 	// Round-to-nearest overflows at MAX + half its upward ulp, including the tie.
@@ -290,7 +303,7 @@ fn sample_deviation_overflows(values List[Float]) Bool {
 			midpoint := maximum.add(half_ulp)
 			bound := midpoint.multiply(
 				midpoint
-			).multiply(count).multiply(rat_of_int(values.length() - 1))
+			).multiply(count).multiply(rat_of_int(signed(values.length()) - 1))
 			return numerator.compare(bound) >= 0
 		}
 	}
@@ -336,12 +349,12 @@ export fn percentile(values List[Float], percent Float) Float? {
 // an earlier rounding of `percent / 100`.
 fn percentile_sorted(ordered List[Float], percent Float) Float {
 	position := percent * (ordered.length() - 1).to_float() / 100.0
-	below := position.truncate_to_int() or 0
+	below := (position.truncate_to_int() or 0).to_uint64() or 0
 	return interpolate_sorted(ordered, below, position - below.to_float())
 }
 
 // Blends the neighbours at `below` and `below + 1` by `fraction` in 0 through 1.
-fn interpolate_sorted(ordered List[Float], below Int, fraction Float) Float {
+fn interpolate_sorted(ordered List[Float], below UInt, fraction Float) Float {
 	if below + 1 >= ordered.length() { return ordered[ordered.length() - 1] }
 
 	low := ordered[below]
@@ -371,7 +384,7 @@ Returns the `parts - 1` cut points that divide the sorted values into `parts` gr
 An empty list, or a `parts` below 2, gives an empty list.
 Example: `quantiles([1.0, 2.0, 3.0, 4.0, 5.0], 4)` is `[2.0, 3.0, 4.0]`.
 */
-export fn quantiles(values List[Float], parts Int) List[Float] {
+export fn quantiles(values List[Float], parts UInt) List[Float] {
 	var cuts List[Float] = []
 	if values.is_empty() or parts < 2 { return cuts }
 
@@ -383,13 +396,10 @@ export fn quantiles(values List[Float], parts Int) List[Float] {
 
 	for i in 1..parts {
 		numerator := i * span
-		cuts.append(
-			interpolate_sorted(
-				ordered,
-				numerator / parts,
-				(numerator % parts).to_float() / parts.to_float(),
-			)
-		)
+		cuts.append(interpolate_sorted(
+			ordered, numerator / parts,
+			(numerator % parts).to_float() / parts.to_float()
+		))
 	}
 
 	return cuts
@@ -401,67 +411,78 @@ Values equal to the greatest value fall in the last bin, so an infinite greatest
 When the range is infinite, the finite values fall in the first bin.
 Example: `if bins := bin_counts([1.0, 2.0, 2.0, 3.0], 2): print(bins.counts)` prints `[1, 3]`.
 */
-export fn bin_counts(values List[Float], bins Int) BinCounts? {
+export fn bin_counts(values List[Float], bins UInt) BinCounts? {
 	if bins < 1 or values.is_empty() { return null }
 
 	low := values.min() or 0.0
 	high := values.max() or 0.0
-
-	// A range beyond the Float maximum (or an infinite end) is measured in halves so
-	// the width stays finite where it can.
-	halved := not (high - low).is_finite()
-	origin := if halved { low / 2.0 } else { low }
-	width := (if halved { high / 2.0 - origin } else { high - low }) / bins.to_float()
-
-	if (
-		low < high
-		and low.is_finite()
-		and high.is_finite()
-		and width < 2.2250738585072014e-308
-	) {
-		var finite = true
-		for value in values {
-			if not value.is_finite() { finite = false }
-		}
-		if finite {
-			return BinCounts(
-				low: low,
-				high: high,
-				counts: exact_bin_counts(values, low, high, bins),
-			)
-		}
+	if needs_exact_bins(values, low, high, bins) {
+		return BinCounts(
+			low: low, high: high, counts: exact_bin_counts(values, low, high, bins)
+		)
 	}
 
+	return BinCounts(
+		low: low, high: high, counts: float_bin_counts(values, low, high, bins)
+	)
+}
+
+// Whether the bin width is so small it is subnormal, so floating-point binning would
+// lose boundaries: only a finite range of finite values qualifies.
+fn needs_exact_bins(values List[Float], low, high Float, bins UInt) Bool {
+	if low >= high or not low.is_finite() or not high.is_finite() { return false }
+
+	// A range beyond the Float maximum is measured in halves so the width stays finite.
+	width := bin_width(low, high, bins)
+	if width >= 2.2250738585072014e-308 { return false }
+
+	return values.all(value => value.is_finite())
+}
+
+// The width of one of `bins` bins over [low, high]; the range is measured in halves
+// when it exceeds the Float maximum or an end is infinite.
+fn bin_width(low, high Float, bins UInt) Float {
+	halved := not (high - low).is_finite()
+	if halved { return (high / 2.0 - low / 2.0) / bins.to_float() }
+
+	return (high - low) / bins.to_float()
+}
+
+// The bin of `value` by floating-point arithmetic.
+fn bin_of(value, low, high, width Float, bins UInt) UInt {
+	if low < high and value >= high { return bins - 1 }
+	if width <= 0.0 or not width.is_finite() { return 0 }
+
+	halved := not (high - low).is_finite()
+	origin := if halved { low / 2.0 } else { low }
+	scaled := if halved { value / 2.0 } else { value }
+	bin := (((scaled - origin) / width).truncate_to_int() or 0).to_uint64() or 0
+	if bin >= bins { return bins - 1 }
+
+	return bin
+}
+
+fn float_bin_counts(values List[Float], low, high Float, bins UInt) List[Int] {
+	width := bin_width(low, high, bins)
 	var counts = [0].repeated(bins)
 
 	for value in values {
-		var bin = 0
-
-		if low < high and value >= high {
-			bin = bins - 1
-		} else if width > 0.0 and width.is_finite() {
-			scaled := if halved { value / 2.0 } else { value }
-			bin = ((scaled - origin) / width).truncate_to_int() or 0
-		}
-
-		if bin >= bins {
-			bin = bins - 1
-		}
+		bin := bin_of(value, low, high, width, bins)
 		counts.set(bin, counts[bin] + 1)
 	}
 
-	return BinCounts(low: low, high: high, counts: counts)
+	return counts
 }
 
 // A subnormal width loses bin boundaries. Classify exact binary64 inputs instead.
-fn exact_bin_counts(values List[Float], low, high Float, bins Int) List[Int] {
+fn exact_bin_counts(values List[Float], low, high Float, bins UInt) List[Int] {
 	origin := finite_bin_rat(low)
 	span := finite_bin_rat(high).subtract(origin)
 	var counts = [0].repeated(bins)
 
-	if multiplier := rat_of_int(bins).divide(span) {
+	if multiplier := rat_of_int(signed(bins)).divide(span) {
 		for value in values {
-			var bin = 0
+			var bin UInt = 0
 
 			if value >= high {
 				bin = bins - 1
@@ -469,7 +490,9 @@ fn exact_bin_counts(values List[Float], low, high Float, bins Int) List[Int] {
 				position := finite_bin_rat(value).subtract(origin).multiply(multiplier)
 
 				// An index too large for Int belongs in the last bin.
-				bin = position.floor().to_int() or bins - 1
+				hit := position.floor().to_int()
+				bin = bins - 1
+				if hit != null { bin = hit.to_uint64() or bins - 1 }
 			}
 
 			counts.set(bin, counts[bin] + 1)
@@ -599,7 +622,7 @@ Whether the plain sum of squared deviations `squares` around `mean` is trustwort
 underflow, and the spread is not lost against a large common offset (mean square deviation above 2^-20 of the squared mean).
 A flat list (`allow_flat`) has no spread to lose. Anything else, including nonfinite input, takes the scaled path or plain Float rules.
 */
-fn well_conditioned(mean, squares Float, count Int, allow_flat Bool) Bool {
+fn well_conditioned(mean, squares Float, count UInt, allow_flat Bool) Bool {
 	if squares == 0.0 { return allow_flat and mean.is_finite() }
 	if not (squares >= 1e-250 and squares <= 1e250) { return false }
 
@@ -665,11 +688,10 @@ fn finite_regression(xs, ys List[Float], x_exponent, y_exponent Int) Regression?
 	ratio := xy.value() / xx.value()
 	scaled_slope := ldexp(ratio, y_unit - x_unit)
 	scaled_intercept := (
-		(y.origin - scaled_slope * x.origin)
-		+ (y.center - scaled_slope * x.center)
+		(y.origin - scaled_slope * x.origin) + (y.center - scaled_slope * x.center)
 	)
 	return Regression(
 		slope: ldexp(ratio, y_unit - x_unit + y_exponent - x_exponent),
-		intercept: ldexp(scaled_intercept, y_exponent),
+		intercept: ldexp(scaled_intercept, y_exponent)
 	)
 }

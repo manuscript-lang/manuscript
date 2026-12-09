@@ -1,9 +1,13 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	is_valid from "@std/data/utf8.ms",
+
+	to_u8 from "@std/internal/c_int.ms",
 )
 
-SNIFF_LEN := 512
+// A position that is absent.
+NO_POS UInt := 18446744073709551615
+SNIFF_LEN UInt := 512
 MP4_BRAND List[UInt8] := [109, 112, 52]
 PNG_SIG List[UInt8] := [137, 80, 78, 71, 13, 10, 26, 10]
 JPEG_SIG List[UInt8] := [255, 216, 255]
@@ -44,20 +48,16 @@ export type HttpTargetResult {
 	path, query, host, reason String
 }
 
-fn u8(data Bytes, i Int) Int {
+fn u8(data Bytes, i UInt) Int {
 	return data[i].to_int()
 }
 
-fn to_u8(v Int) UInt8 {
-	return v.to_uint8() or 0
-}
-
-fn eq_lit_ci(hold data Bytes, off, end Int, lit String) Bool {
+fn eq_lit_ci(hold data Bytes, off, end UInt, lit String) Bool {
 	lb := lit.view_bytes()
-	ln := lb.length()
-	if off < 0 or end > data.length() or off + ln > end { return false }
+	ln UInt := lb.length()
+	if end > data.length() or off + ln > end { return false }
 
-	var i = 0
+	var i UInt = 0
 
 	while i < ln {
 		var a = data[off + i].to_int()
@@ -72,11 +72,11 @@ fn eq_lit_ci(hold data Bytes, off, end Int, lit String) Bool {
 	return true
 }
 
-fn eq_lit_exact(hold data Bytes, off, end Int, hold lit List[UInt8]) Bool {
-	ln := lit.length()
-	if off < 0 or end > data.length() or off + ln > end { return false }
+fn eq_lit_exact(hold data Bytes, off, end UInt, hold lit List[UInt8]) Bool {
+	ln UInt := lit.length()
+	if end > data.length() or off + ln > end { return false }
 
-	var i = 0
+	var i UInt = 0
 
 	while i < ln {
 		if data[off + i] != lit[i] { return false }
@@ -87,12 +87,12 @@ fn eq_lit_exact(hold data Bytes, off, end Int, hold lit List[UInt8]) Bool {
 	return true
 }
 
-fn eq_str_exact(hold data Bytes, off, end Int, lit String) Bool {
+fn eq_str_exact(hold data Bytes, off, end UInt, lit String) Bool {
 	lb := lit.view_bytes()
-	ln := lb.length()
-	if off < 0 or end > data.length() or off + ln > end { return false }
+	ln UInt := lb.length()
+	if end > data.length() or off + ln > end { return false }
 
-	var i = 0
+	var i UInt = 0
 
 	while i < ln {
 		if data[off + i] != lb[i] { return false }
@@ -111,29 +111,24 @@ fn is_tag_end(b Int) Bool {
 	return b == 62 or is_ws_sniff(b)
 }
 
-fn is_html_tag(hold data Bytes, off, end Int, tag String) Bool {
+fn is_html_tag(hold data Bytes, off, end UInt, tag String) Bool {
 	if not eq_lit_ci(data, off, end, tag) { return false }
 
-	tag_end := off + tag.view_bytes().length()
-	if tag_end < 0 or tag_end >= end or end > data.length() { return false }
+	tag_end UInt := off + tag.view_bytes().length()
+	if tag_end >= end or end > data.length() { return false }
 
 	return is_tag_end(data[tag_end].to_int())
 }
 
-fn is_mp4(hold data Bytes, len Int) Bool {
+fn is_mp4(hold data Bytes, len UInt) Bool {
 	if len < 12 or len > data.length() { return false }
 
-	size := (
-		(data[0].to_int() * 16777216)
-		+ (data[1].to_int() * 65536)
-		+ (data[2].to_int() * 256)
-		+ data[3].to_int()
-	)
+	size := data.uint32_be(0).get_or(0).to_uint64()
 	if size < 12 or size > len or (size % 4) != 0 { return false }
 	if not eq_str_exact(data, 4, len, "ftyp") { return false }
 	if eq_lit_exact(data, 8, len, MP4_BRAND) { return true }
 
-	var i = 16
+	var i UInt = 16
 
 	while i + 3 <= size {
 		if eq_lit_exact(data, i, len, MP4_BRAND) { return true }
@@ -144,10 +139,10 @@ fn is_mp4(hold data Bytes, len Int) Bool {
 	return false
 }
 
-fn match_html_or_xml(hold data Bytes, len Int) Int {
+fn match_html_or_xml(hold data Bytes, len UInt) Int {
 	if len > data.length() { return -1 }
 
-	var i = 0
+	var i UInt = 0
 	while i < len and is_ws_sniff(data[i].to_int()) {
 		i += 1
 	}
@@ -175,9 +170,9 @@ fn match_html_or_xml(hold data Bytes, len Int) Int {
 }
 
 export fn http_detect_content_type_code(hold data Bytes) Int {
-	total := data.length()
-	len := if total > SNIFF_LEN { SNIFF_LEN } else { total }
-	if len <= 0 { return 0 }
+	total UInt := data.length()
+	len UInt := if total > SNIFF_LEN { SNIFF_LEN } else { total }
+	if len == 0 { return 0 }
 
 	b0 := data[0].to_int()
 
@@ -197,8 +192,7 @@ export fn http_detect_content_type_code(hold data Bytes) Int {
 		if eq_str_exact(data, 0, len, "%PDF-") { return 4 }
 		if eq_str_exact(data, 0, len, "%!PS-Adobe-") { return 5 }
 		if (
-			eq_str_exact(data, 0, len, "GIF87a")
-			or eq_str_exact(data, 0, len, "GIF89a")
+			eq_str_exact(data, 0, len, "GIF87a") or eq_str_exact(data, 0, len, "GIF89a")
 		) {
 			return 6
 		}
@@ -214,8 +208,7 @@ export fn http_detect_content_type_code(hold data Bytes) Int {
 		}
 
 		if (
-			len >= 12
-			and eq_str_exact(data, 0, len, "FORM")
+			len >= 12 and eq_str_exact(data, 0, len, "FORM")
 			and eq_str_exact(data, 8, len, "AIFF")
 		) {
 			return 14
@@ -239,13 +232,11 @@ export fn http_detect_content_type_code(hold data Bytes) Int {
 	if len >= 36 and data[34] == 76 and data[35] == 80 { return 25 }
 
 	if total <= SNIFF_LEN {
-		var i = 0
+		var i UInt = 0
 
 		while i + 4 <= total {
 			if (
-				data[i] >= 32
-				and data[i + 1] >= 32
-				and data[i + 2] >= 32
+				data[i] >= 32 and data[i + 1] >= 32 and data[i + 2] >= 32
 				and data[i + 3] >= 32
 			) {
 				i += 4
@@ -267,7 +258,7 @@ export fn http_detect_content_type_code(hold data Bytes) Int {
 		return 0
 	}
 
-	var i = 0
+	var i UInt = 0
 
 	while i < total and i < SNIFF_LEN {
 		b := data[i].to_int()
@@ -320,10 +311,10 @@ export fn http_detect_content_type(data Bytes) String {
 	return http_content_type_str(http_detect_content_type_code(data))
 }
 
-fn valid_port_digits_bytes(hold data Bytes, start, end Int) Bool {
-	if start < 0 or start >= end or end > data.length() { return false }
+fn valid_port_digits_bytes(hold data Bytes, start, end UInt) Bool {
+	if start >= end or end > data.length() { return false }
 
-	var i = start
+	var i UInt = start
 
 	while i < end {
 		b := data[i].to_int()
@@ -335,14 +326,14 @@ fn valid_port_digits_bytes(hold data Bytes, start, end Int) Bool {
 	return true
 }
 
-export fn http_valid_authority(hold data Bytes, off, len Int) Bool {
-	if len <= 0 or off < 0 or off + len > data.length() { return false }
+export fn http_valid_authority(hold data Bytes, off, len UInt) Bool {
+	if len == 0 or off + len > data.length() { return false }
 
-	end := off + len
+	end UInt := off + len
 
 	if data[off] == 91 {
-		var close = -1
-		var i = off + 1
+		var close UInt = NO_POS
+		var i UInt = off + 1
 
 		while i < end {
 			b := data[i].to_int()
@@ -364,14 +355,14 @@ export fn http_valid_authority(hold data Bytes, off, len Int) Bool {
 		return valid_port_digits_bytes(data, close + 2, end)
 	}
 
-	var colon = -1
-	var i = off
+	var colon UInt = NO_POS
+	var i UInt = off
 
 	while i < end {
 		b := data[i].to_int()
 
 		if b == 58 {
-			if colon >= 0 { return false }
+			if colon != NO_POS { return false }
 
 			colon = i
 		} else if AUTHORITY_OK[b] == 0 {
@@ -382,7 +373,7 @@ export fn http_valid_authority(hold data Bytes, off, len Int) Bool {
 	}
 
 	if colon == off { return false }
-	if colon > 0 { return valid_port_digits_bytes(data, colon + 1, end) }
+	if colon != NO_POS { return valid_port_digits_bytes(data, colon + 1, end) }
 
 	return true
 }
@@ -395,13 +386,13 @@ fn hex_val(b Int) Int {
 	return -1
 }
 
-fn is_plain_clean_path(hold data Bytes, off, len Int) Bool {
-	if len <= 0 or off < 0 or off + len > data.length() { return false }
+fn is_plain_clean_path(hold data Bytes, off, len UInt) Bool {
+	if len == 0 or off + len > data.length() { return false }
 	if data[off] != 47 { return false }
 
-	var start = off + 1
-	end := off + len
-	var i = off + 1
+	var start UInt = off + 1
+	end UInt := off + len
+	var i UInt = off + 1
 
 	while i <= end {
 		b := if i < end { data[i].to_int() } else { 47 }
@@ -419,9 +410,7 @@ fn is_plain_clean_path(hold data Bytes, off, len Int) Bool {
 		}
 		if seg_len == 1 and start < end and data[start] == 46 { return false }
 		if (
-			seg_len == 2
-			and start + 1 < end
-			and data[start] == 46
+			seg_len == 2 and start + 1 < end and data[start] == 46
 			and data[start + 1] == 46
 		) {
 			return false
@@ -435,14 +424,14 @@ fn is_plain_clean_path(hold data Bytes, off, len Int) Bool {
 }
 
 fn clean_posix_path(raw Bytes) String {
-	len := raw.length()
+	len UInt := raw.length()
 	if len == 0 { return "/" }
 
 	rooted := u8(raw, 0) == 47
 	trailing := len > 0 and u8(raw, len - 1) == 47
-	var starts List[Int] = []
-	var ends List[Int] = []
-	var i = 0
+	var starts List[UInt] = []
+	var ends List[UInt] = []
+	var i UInt = 0
 
 	while i < len {
 		while i < len and u8(raw, i) == 47 {
@@ -464,8 +453,7 @@ fn clean_posix_path(raw Bytes) String {
 				last_end := ends[ends.length() - 1]
 
 				if not (
-					last_end - last_start == 2
-					and u8(raw, last_start) == 46
+					last_end - last_start == 2 and u8(raw, last_start) == 46
 					and u8(raw, last_start + 1) == 46
 				) {
 					void starts.pop()
@@ -489,8 +477,8 @@ fn clean_posix_path(raw Bytes) String {
 	var out = BytesBuilder()
 	if rooted { out.append(47) }
 
-	var k = 0
-	sc := starts.length()
+	var k UInt = 0
+	sc UInt := starts.length()
 
 	while k < sc {
 		if k > 0 { out.append(47) }
@@ -509,23 +497,12 @@ fn clean_posix_path(raw Bytes) String {
 
 fn bad_target(move reason String) HttpTargetResult {
 	return HttpTargetResult(
-		ok: false,
-		has_host: false,
-		path: "",
-		query: "",
-		host: "",
-		reason: reason,
+		ok: false, has_host: false, path: "", query: "", host: "", reason: reason
 	)
 }
 
 fn finish_path_query(
-	data Bytes,
-	path_off,
-	path_len,
-	q_off,
-	q_len Int,
-	has_host Bool,
-	move host String,
+	data Bytes, path_off, path_len, q_off, q_len UInt, has_host Bool, move host String
 ) HttpTargetResult {
 	var query = ""
 
@@ -538,12 +515,8 @@ fn finish_path_query(
 
 	if path_len == 1 and u8(data, path_off) == 42 {
 		return HttpTargetResult(
-			ok: true,
-			has_host: has_host,
-			path: "*",
-			query: query,
-			host: host,
-			reason: "",
+			ok: true, has_host: has_host, path: "*", query: query, host: host,
+			reason: ""
 		)
 	}
 
@@ -552,19 +525,15 @@ fn finish_path_query(
 		if ptext == null { return bad_target("invalid UTF-8 URL") }
 
 		return HttpTargetResult(
-			ok: true,
-			has_host: has_host,
-			path: ptext,
-			query: query,
-			host: host,
-			reason: "",
+			ok: true, has_host: has_host, path: ptext, query: query, host: host,
+			reason: ""
 		)
 	}
 
 	var decoded = BytesBuilder()
 	decoded.reserve(path_len)
 
-	var i = 0
+	var i UInt = 0
 	var bad_escape = false
 
 	while i < path_len {
@@ -594,12 +563,7 @@ fn finish_path_query(
 	if bad_escape { return bad_target("invalid request path") }
 	if raw_dec.length() == 0 {
 		return HttpTargetResult(
-			ok: true,
-			has_host: has_host,
-			path: "",
-			query: query,
-			host: host,
-			reason: "",
+			ok: true, has_host: has_host, path: "", query: query, host: host, reason: ""
 		)
 	}
 
@@ -609,57 +573,40 @@ fn finish_path_query(
 		raw_dec.decode_utf8() or ""
 	}
 	return HttpTargetResult(
-		ok: true,
-		has_host: has_host,
-		path: path,
-		query: query,
-		host: host,
-		reason: "",
+		ok: true, has_host: has_host, path: path, query: query, host: host, reason: ""
 	)
 }
 
 export type HttpTargetScan {
 	clean Bool
-	path_off, path_len, query_off, query_len Int
+	path_off, path_len, query_off, query_len UInt
 }
 
-export fn http_target_scan_fast(hold data Bytes, off, len Int) HttpTargetScan {
-	total := data.length()
-	if len <= 0 or off < 0 or off + len > total or data[off] != 47 {
+export fn http_target_scan_fast(hold data Bytes, off, len UInt) HttpTargetScan {
+	total UInt := data.length()
+	if len == 0 or off + len > total or data[off] != 47 {
 		return HttpTargetScan(
-			clean: false,
-			path_off: 0,
-			path_len: 0,
-			query_off: 0,
-			query_len: 0,
+			clean: false, path_off: 0, path_len: 0, query_off: 0, query_len: 0
 		)
 	}
 
-	end := off + len
-	var i = off + 1
-	var q_pos = -1
+	end UInt := off + len
+	var i UInt = off + 1
+	var q_pos UInt = NO_POS
 	var seg_start = off + 1
 
 	while i < end {
 		b := data[i].to_int()
 		if b <= 32 or b >= 127 {
 			return HttpTargetScan(
-				clean: false,
-				path_off: 0,
-				path_len: 0,
-				query_off: 0,
-				query_len: 0,
+				clean: false, path_off: 0, path_len: 0, query_off: 0, query_len: 0
 			)
 		}
 
-		if q_pos < 0 {
+		if q_pos == NO_POS {
 			if b == 35 or b == 37 {
 				return HttpTargetScan(
-					clean: false,
-					path_off: 0,
-					path_len: 0,
-					query_off: 0,
-					query_len: 0,
+					clean: false, path_off: 0, path_len: 0, query_off: 0, query_len: 0
 				)
 			}
 
@@ -667,23 +614,16 @@ export fn http_target_scan_fast(hold data Bytes, off, len Int) HttpTargetScan {
 				sl := i - seg_start
 				if (
 					(
-						sl == 1
-						and seg_start < end
-						and data[seg_start] == 46
+						sl == 1 and seg_start < end and data[seg_start] == 46
 					)
 					or (
-						sl == 2
-						and seg_start + 1 < end
-						and data[seg_start] == 46
+						sl == 2 and seg_start + 1 < end and data[seg_start] == 46
 						and data[seg_start + 1] == 46
 					)
 				) {
 					return HttpTargetScan(
-						clean: false,
-						path_off: 0,
-						path_len: 0,
-						query_off: 0,
-						query_len: 0,
+						clean: false, path_off: 0, path_len: 0, query_off: 0,
+						query_len: 0
 					)
 				}
 
@@ -693,23 +633,16 @@ export fn http_target_scan_fast(hold data Bytes, off, len Int) HttpTargetScan {
 				if (
 					sl == 0
 					or (
-						sl == 1
-						and seg_start < end
-						and data[seg_start] == 46
+						sl == 1 and seg_start < end and data[seg_start] == 46
 					)
 					or (
-						sl == 2
-						and seg_start + 1 < end
-						and data[seg_start] == 46
+						sl == 2 and seg_start + 1 < end and data[seg_start] == 46
 						and data[seg_start + 1] == 46
 					)
 				) {
 					return HttpTargetScan(
-						clean: false,
-						path_off: 0,
-						path_len: 0,
-						query_off: 0,
-						query_len: 0,
+						clean: false, path_off: 0, path_len: 0, query_off: 0,
+						query_len: 0
 					)
 				}
 
@@ -717,68 +650,51 @@ export fn http_target_scan_fast(hold data Bytes, off, len Int) HttpTargetScan {
 			}
 		} else if b == 35 {
 			return HttpTargetScan(
-				clean: false,
-				path_off: 0,
-				path_len: 0,
-				query_off: 0,
-				query_len: 0,
+				clean: false, path_off: 0, path_len: 0, query_off: 0, query_len: 0
 			)
 		}
 
 		i += 1
 	}
 
-	if q_pos < 0 {
+	if q_pos == NO_POS {
 		sl := end - seg_start
 		if (
 			(sl == 1 and seg_start < end and data[seg_start] == 46)
 			or (
-				sl == 2
-				and seg_start + 1 < end
-				and data[seg_start] == 46
+				sl == 2 and seg_start + 1 < end and data[seg_start] == 46
 				and data[seg_start + 1] == 46
 			)
 		) {
 			return HttpTargetScan(
-				clean: false,
-				path_off: 0,
-				path_len: 0,
-				query_off: 0,
-				query_len: 0,
+				clean: false, path_off: 0, path_len: 0, query_off: 0, query_len: 0
 			)
 		}
 
 		return HttpTargetScan(
-			clean: true,
-			path_off: off,
-			path_len: len,
-			query_off: 0,
-			query_len: 0,
+			clean: true, path_off: off, path_len: len, query_off: 0, query_len: 0
 		)
 	}
 
 	return HttpTargetScan(
-		clean: true,
-		path_off: off,
-		path_len: q_pos - off,
-		query_off: q_pos + 1,
-		query_len: end - q_pos - 1,
+		clean: true, path_off: off, path_len: q_pos - off, query_off: q_pos + 1,
+		query_len: end - q_pos - 1
 	)
 }
 
-export fn http_target_parse(hold data Bytes, off, len Int) HttpTargetResult {
-	total := data.length()
-	if len <= 0 or off < 0 or off + len > total {
+export fn http_target_parse(hold data Bytes, off, len UInt) HttpTargetResult {
+	total UInt := data.length()
+	if len == 0 or off + len > total {
 		return bad_target("invalid request target")
 	}
 
-	end := off + len
+	end UInt := off + len
 	b0 := data[off].to_int()
 
 	if b0 == 47 {
-		var i = off + 1
-		var frag_pos = -1
-		var q_pos = -1
+		var i UInt = off + 1
+		var frag_pos UInt = NO_POS
+		var q_pos UInt = NO_POS
 		var plain_clean = true
 		var seg_start = off + 1
 
@@ -786,27 +702,17 @@ export fn http_target_parse(hold data Bytes, off, len Int) HttpTargetResult {
 			b := data[i].to_int()
 			if b <= 32 or b == 127 { return bad_target("Bad Request") }
 
-			if q_pos < 0 and frag_pos < 0 {
+			if q_pos == NO_POS and frag_pos == NO_POS {
 				if b == 35 {
 					if plain_clean {
 						sl := i - seg_start
 						if (
 							(
-								sl == 1
-								and seg_start < end
-								and data[
-									seg_start
-								] == 46
+								sl == 1 and seg_start < end and data[seg_start] == 46
 							)
 							or (
-								sl == 2
-								and seg_start + 1 < end
-								and data[
-									seg_start
-								] == 46
-								and data[
-									seg_start + 1
-								] == 46
+								sl == 2 and seg_start + 1 < end
+								and data[seg_start] == 46 and data[seg_start + 1] == 46
 							)
 						) {
 							plain_clean = false
@@ -819,21 +725,11 @@ export fn http_target_parse(hold data Bytes, off, len Int) HttpTargetResult {
 						sl := i - seg_start
 						if (
 							(
-								sl == 1
-								and seg_start < end
-								and data[
-									seg_start
-								] == 46
+								sl == 1 and seg_start < end and data[seg_start] == 46
 							)
 							or (
-								sl == 2
-								and seg_start + 1 < end
-								and data[
-									seg_start
-								] == 46
-								and data[
-									seg_start + 1
-								] == 46
+								sl == 2 and seg_start + 1 < end
+								and data[seg_start] == 46 and data[seg_start + 1] == 46
 							)
 						) {
 							plain_clean = false
@@ -849,21 +745,11 @@ export fn http_target_parse(hold data Bytes, off, len Int) HttpTargetResult {
 						if (
 							sl == 0
 							or (
-								sl == 1
-								and seg_start < end
-								and data[
-									seg_start
-								] == 46
+								sl == 1 and seg_start < end and data[seg_start] == 46
 							)
 							or (
-								sl == 2
-								and seg_start + 1 < end
-								and data[
-									seg_start
-								] == 46
-								and data[
-									seg_start + 1
-								] == 46
+								sl == 2 and seg_start + 1 < end
+								and data[seg_start] == 46 and data[seg_start + 1] == 46
 							)
 						) {
 							plain_clean = false
@@ -871,26 +757,24 @@ export fn http_target_parse(hold data Bytes, off, len Int) HttpTargetResult {
 						seg_start = i + 1
 					}
 				}
-			} else if frag_pos < 0 and b == 35 {
+			} else if frag_pos == NO_POS and b == 35 {
 				frag_pos = i
 			}
 
 			i += 1
 		}
 
-		rest_end := if frag_pos < 0 { end } else { frag_pos }
-		path_len := if q_pos < 0 { rest_end - off } else { q_pos - off }
-		q_off := if q_pos < 0 { 0 } else { q_pos + 1 }
-		q_len := if q_pos < 0 { 0 } else { rest_end - q_pos - 1 }
+		rest_end := if frag_pos == NO_POS { end } else { frag_pos }
+		path_len UInt := if q_pos == NO_POS { rest_end - off } else { q_pos - off }
+		q_off UInt := if q_pos == NO_POS { 0 } else { q_pos + 1 }
+		q_len UInt := if q_pos == NO_POS { 0 } else { rest_end - q_pos - 1 }
 
-		if q_pos < 0 and frag_pos < 0 and plain_clean {
+		if q_pos == NO_POS and frag_pos == NO_POS and plain_clean {
 			sl := rest_end - seg_start
 			if (
 				(sl == 1 and seg_start < end and data[seg_start] == 46)
 				or (
-					sl == 2
-					and seg_start + 1 < end
-					and data[seg_start] == 46
+					sl == 2 and seg_start + 1 < end and data[seg_start] == 46
 					and data[seg_start + 1] == 46
 				)
 			) {
@@ -912,19 +796,15 @@ export fn http_target_parse(hold data Bytes, off, len Int) HttpTargetResult {
 			}
 
 			return HttpTargetResult(
-				ok: true,
-				has_host: false,
-				path: ptext,
-				query: query,
-				host: "",
-				reason: "",
+				ok: true, has_host: false, path: ptext, query: query, host: "",
+				reason: ""
 			)
 		}
 
 		return finish_path_query(data, off, path_len, q_off, q_len, false, "")
 	}
 
-	var i = off
+	var i UInt = off
 
 	while i < end {
 		b := data[i].to_int()
@@ -939,7 +819,7 @@ export fn http_target_parse(hold data Bytes, off, len Int) HttpTargetResult {
 	var host = ""
 
 	if not (len == 1 and b0 == 42) {
-		var abs_off = -1
+		var abs_off UInt = NO_POS
 
 		if eq_str_exact(data, off, end, "http://") {
 			abs_off = off + 7
@@ -949,7 +829,7 @@ export fn http_target_parse(hold data Bytes, off, len Int) HttpTargetResult {
 			return bad_target("invalid request target")
 		}
 
-		var auth_end = abs_off
+		var auth_end UInt = abs_off
 
 		while auth_end < end {
 			c := data[auth_end].to_int()
@@ -968,7 +848,7 @@ export fn http_target_parse(hold data Bytes, off, len Int) HttpTargetResult {
 		rest_off = auth_end
 	}
 
-	var k = rest_off
+	var k UInt = rest_off
 
 	while k < rest_end {
 		if data[k] == 35 {
@@ -979,7 +859,7 @@ export fn http_target_parse(hold data Bytes, off, len Int) HttpTargetResult {
 		k += 1
 	}
 
-	var q_pos = -1
+	var q_pos UInt = NO_POS
 	k = rest_off
 
 	while k < rest_end {
@@ -991,10 +871,10 @@ export fn http_target_parse(hold data Bytes, off, len Int) HttpTargetResult {
 		k += 1
 	}
 
-	path_off := rest_off
-	path_len := if q_pos < 0 { rest_end - rest_off } else { q_pos - rest_off }
-	q_off := if q_pos < 0 { 0 } else { q_pos + 1 }
-	q_len := if q_pos < 0 { 0 } else { rest_end - q_pos - 1 }
+	path_off UInt := rest_off
+	path_len UInt := if q_pos == NO_POS { rest_end - rest_off } else { q_pos - rest_off }
+	q_off UInt := if q_pos == NO_POS { 0 } else { q_pos + 1 }
+	q_len UInt := if q_pos == NO_POS { 0 } else { rest_end - q_pos - 1 }
 
 	if path_len == 0 and has_host {
 		var q = ""
@@ -1007,12 +887,7 @@ export fn http_target_parse(hold data Bytes, off, len Int) HttpTargetResult {
 		}
 
 		return HttpTargetResult(
-			ok: true,
-			has_host: true,
-			path: "/",
-			query: q,
-			host: host,
-			reason: "",
+			ok: true, has_host: true, path: "/", query: q, host: host, reason: ""
 		)
 	}
 

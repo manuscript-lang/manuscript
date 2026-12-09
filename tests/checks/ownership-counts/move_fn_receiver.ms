@@ -7,14 +7,14 @@ type Name {
 }
 
 interface Taken {
-	move fn take() Int
+	move fn take() UInt
 }
 
-fn sink(move s Name) Int => s.text.length()
+fn sink(move s Name) UInt => s.text.length()
 
-fn move Name.take() Int => sink(self)
+fn move Name.take() UInt => sink(self)
 
-fn took(move x Taken) Int => x.take()
+fn took(move x Taken) UInt => x.take()
 
 fn main() Void {
 	print(

@@ -7,7 +7,7 @@
 import Closeable, print from "@std/core.ms"
 
 type Door {
-	id Int
+	id UInt
 }
 
 fn move Door.close() Void! {
@@ -15,46 +15,46 @@ fn move Door.close() Void! {
 }
 
 interface Taker {
-	var fn take(move door Door) Int
+	var fn take(move door Door) UInt
 }
 
 type Counter {
-	seen Int
+	seen UInt
 }
 
 // Only reads the door: it owns it, so it closes it at its end.
-fn var Counter.take(move door Door) Int {
+fn var Counter.take(move door Door) UInt {
 	self.seen += door.id
 	return self.seen
 }
 
 interface Finisher {
 	move fn close() Void!
-	move fn finish() Int
+	move fn finish() UInt
 }
 
 // Takes the door out of the interface value and closes it at its end, once.
-fn move Door.finish() Int {
+fn move Door.finish() UInt {
 	return self.id
 }
 
-fn finish(move f Finisher) Int {
+fn finish(move f Finisher) UInt {
 	return f.finish()
 }
 
-fn apply(f fn(move Door) Int, move door Door) Int {
+fn apply(f fn(move Door) UInt, move door Door) UInt {
 	return f(door)
 }
 
-fn give(var t Taker, move door Door) Int {
+fn give(var t Taker, move door Door) UInt {
 	return t.take(door)
 }
 
-fn read(door Door) Int {
+fn read(door Door) UInt {
 	return door.id
 }
 
-fn keep(move door Door) Int {
+fn keep(move door Door) UInt {
 	var doors = [door]
 	return doors.length()
 }

@@ -1,4 +1,4 @@
-// conform: tags=closures,control-flow,diagnostics,fuzz,lists,tier-stdlib,types
+// conform: tags=closures,control-flow,diagnostics,fuzz,lists,tier-core,types
 // conform: phase=check
 // conform: origin=ms-conform fuzz-gen --kind type seed 145
 // conform: deterministic=true
@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 export fn main() Int {

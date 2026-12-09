@@ -1,0 +1,80 @@
+{
+  "format": 1,
+  "phase": "test",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 0,
+    "report": {
+      "repeat": 1,
+      "format": 1,
+      "source_root": "<DIR>",
+      "tests": [
+        {
+          "index": 0,
+          "name": "fixed-array.ms::an array lives in a local, a field, a parameter and a result",
+          "status": "passed"
+        },
+        {
+          "index": 1,
+          "name": "fixed-array.ms::var parameters change the caller's array in place, clone copies",
+          "status": "passed"
+        },
+        {
+          "index": 2,
+          "name": "fixed-array.ms::for walks every element and nested arrays index in order",
+          "status": "passed"
+        },
+        {
+          "index": 3,
+          "name": "fixed-array.ms::arrays compare by contents",
+          "status": "passed"
+        },
+        {
+          "index": 4,
+          "name": "fixed-array.ms::an index past the length faults",
+          "status": "passed"
+        },
+        {
+          "index": 5,
+          "name": "fixed-array.ms::a function is generic over the length and the element type",
+          "status": "passed"
+        }
+      ],
+      "summary": {
+        "available": 6,
+        "selected": 6,
+        "passed": 6,
+        "failed": 0,
+        "skipped": 0,
+        "not_run": 0
+      },
+      "completed": true,
+      "exit_code": 0,
+      "stdout": "6 tests, 0 failed\n",
+      "diagnostics": []
+    },
+    "shape": [
+      "completed",
+      "diagnostics",
+      "exit_code",
+      "format",
+      "repeat",
+      "source_root",
+      "stdout",
+      "summary",
+      "summary.available",
+      "summary.duration_ns",
+      "summary.failed",
+      "summary.not_run",
+      "summary.passed",
+      "summary.selected",
+      "summary.skipped",
+      "tests",
+      "tests[].duration_ns",
+      "tests[].index",
+      "tests[].name",
+      "tests[].status"
+    ],
+    "stderr": ""
+  }
+}

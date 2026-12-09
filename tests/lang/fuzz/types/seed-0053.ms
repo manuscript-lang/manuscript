@@ -16,7 +16,7 @@ export fn main() Int {
 	i2 := (-7)
 	say(f"i2 = {i2}")
 
-	_bad := say
+	bad := say
 	b3 := ("gamma".replace("héllo", "日本語") + "ms".upper()).contains("日本語")
 	say(f"b3 = {b3}")
 
@@ -40,4 +40,4 @@ export fn main() Int {
 	say(f"b7 = {b7}")
 	return 0
 }
-// expect-exit: 0
+// expect-error: MS3000 19:5 local binding bad is never read; remove it, use it, or name it with a leading '_' to ignore it

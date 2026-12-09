@@ -38,9 +38,7 @@ fn clamped[T Comparable](hold value, low, high T) &T {
 	if low.compare(high) > 0 {
 		panic("clamp: low must not be greater than high")
 	}
-	if value.compare(
-		low
-	) < 0 { return low }
+	if value.compare(low) < 0 { return low }
 	if value.compare(high) > 0 { return high }
 
 	return value

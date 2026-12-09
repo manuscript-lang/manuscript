@@ -40,10 +40,9 @@ fn run(opts Map[String, String], n Int) Result[String, Error] {
 
 	for i in 0..n {
 		var results = Map[String, String]()
-		for version in orders[i % orders.length()] {
+		for version in orders[(i.to_uint64() or 0) % orders.length()] {
 			results.add(
-				version.clone(),
-				sample(programs.get_or(version, ""), [], input)?,
+				version.clone(), sample(programs.get_or(version, ""), [], input)?
 			)
 		}
 
@@ -74,9 +73,8 @@ fn run(opts Map[String, String], n Int) Result[String, Error] {
 
 fn main() Int {
 	parsed := options(
-		arguments(),
-		["before", "after", "go", "input", "output", "repeats"],
-		["before", "after", "go", "input", "output"],
+		arguments(), ["before", "after", "go", "input", "output", "repeats"],
+		["before", "after", "go", "input", "output"]
 	)
 	if parsed.is_error() { return fail(parsed.err().message) }
 

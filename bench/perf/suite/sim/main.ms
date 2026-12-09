@@ -2,7 +2,7 @@
 // escape-time count.
 import sqrt from "@std/math/math.ms"
 
-fn heat(n, steps Int) Int {
+fn heat(n UInt, steps Int) Int {
 	var a = List[Float]()
 	var b = List[Float]()
 
@@ -17,13 +17,7 @@ fn heat(n, steps Int) Int {
 				i := y * n + x
 				b[i] = (
 					a[i]
-					+ 0.2 * (
-						a[i - 1]
-						+ a[i + 1]
-						+ a[i - n]
-						+ a[i + n]
-						- 4.0 * a[i]
-					)
+					+ 0.2 * (a[i - 1] + a[i + 1] + a[i - n] + a[i + n] - 4.0 * a[i])
 				)
 			}
 		}

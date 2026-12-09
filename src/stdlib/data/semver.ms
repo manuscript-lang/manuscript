@@ -1,3 +1,23 @@
+import signed from "@std/internal/count.ms"
+
+// Compares the pre-release identifiers: a release sorts after any pre-release,
+// identifiers compare pairwise, and the longer list wins when the shared ones are
+// equal.
+fn compare_prerelease(left, right List[String]) Int {
+	if left.is_empty() and right.is_empty() { return 0 }
+	if left.is_empty() { return 1 }
+	if right.is_empty() { return -1 }
+
+	count := if right.length() < left.length() { right.length() } else { left.length() }
+
+	for index in 0..count {
+		order := compare_identifier(left[index], right[index])
+		if order != 0 { return order }
+	}
+
+	return compare_ints(signed(left.length()), signed(right.length()))
+}
+
 // A parsed semantic version as defined by Semantic Versioning 2.0.0.
 export type Version {
 	// Major version number; incremented for incompatible changes.
@@ -16,29 +36,14 @@ export type Version {
 // Compares two versions by SemVer precedence, returning -1, 0 or 1. Build metadata is
 // ignored, and a pre-release sorts before its release (`1.0.0-rc.1` before `1.0.0`).
 fn Version.compare(other Version) Int {
-	core := compare_ints(self.major, other.major)
-	if core != 0 { return core }
-
-	minor := compare_ints(self.minor, other.minor)
-	if minor != 0 { return minor }
-
-	patch := compare_ints(self.patch, other.patch)
-	if patch != 0 { return patch }
-	if self.prerelease.is_empty() and other.prerelease.is_empty() { return 0 }
-	if self.prerelease.is_empty() { return 1 }
-	if other.prerelease.is_empty() { return -1 }
-
-	shared := compare_ints(self.prerelease.length(), other.prerelease.length())
-	limit := self.prerelease.length()
-	other_length := other.prerelease.length()
-	count := if other_length < limit { other_length } else { limit }
-
-	for index in 0..count {
-		order := compare_identifier(self.prerelease[index], other.prerelease[index])
+	for pair in [
+		[self.major, other.major], [self.minor, other.minor], [self.patch, other.patch]
+	] {
+		order := compare_ints(pair[0], pair[1])
 		if order != 0 { return order }
 	}
 
-	return shared
+	return compare_prerelease(self.prerelease, other.prerelease)
 }
 
 // Formats a version as `major.minor.patch[-prerelease][+build]`.
@@ -49,75 +54,79 @@ fn Version.to_string() String {
 	return text
 }
 
+fn malformed() Error {
+	return Error("semver: invalid data", kind: "EBADMSG")
+}
+
+// The numbers of a version core and whether one was too large for `Int` (then it is 0).
+type Core {
+	values List[Int]
+	out_of_range Bool
+}
+
+fn parse_core(core String) Core! {
+	numbers := core.split(".")
+	if numbers.length() != 3 { return error(malformed()) }
+
+	var parsed = Core(values: [], out_of_range: false)
+
+	for part in numbers {
+		scalars := part.scalar_values()
+		if not all_digits(scalars.clone()) or has_leading_zero(scalars) {
+			return error(malformed())
+		}
+
+		value := part.parse_int()
+		if value == null { parsed.out_of_range = true }
+		parsed.values.append(value or 0)
+	}
+
+	return ok(parsed)
+}
+
+// The dot-separated identifiers of `text`; a pre-release one may not be a number with a
+// leading zero.
+fn parse_identifiers(text String, prerelease Bool) List[String]! {
+	var identifiers = List[String]()
+
+	for identifier in text.split(".") {
+		scalars := identifier.scalar_values()
+		if not valid_identifier(scalars.clone()) { return error(malformed()) }
+		if prerelease and all_digits(scalars.clone()) and has_leading_zero(scalars) {
+			return error(malformed())
+		}
+
+		identifiers.append(identifier.clone())
+	}
+
+	return ok(identifiers)
+}
+
 // Parses strict Semantic Versioning 2.0.0 text. A leading `v` or surrounding space is
 // rejected with kind `EBADMSG`, like any other malformed text. A numeric part too large
 // for `Int` returns kind `ERANGE`.
 export fn parse(text String) Version! {
 	build_parts := split_first(text, "+")
 	core_and_pre := split_first(build_parts[0].clone(), "-")
-	numbers := core_and_pre[0].split(".")
-	if numbers.length() != 3 {
-		return error(Error("semver: invalid data", kind: "EBADMSG"))
+	core := parse_core(core_and_pre[0].clone())?
+	prerelease := if core_and_pre.length() == 2 {
+		parse_identifiers(core_and_pre[1].clone(), true)?
+	} else {
+		List[String]()
+	}
+	build := if build_parts.length() == 2 {
+		parse_identifiers(build_parts[1].clone(), false)?
+	} else {
+		List[String]()
+	}
+	if core.out_of_range {
+		return error(Error("semver: value out of range", kind: "ERANGE"))
 	}
 
-	var values = List[Int]()
-	var out_of_range = false
-
-	for part in numbers {
-		scalars := part.scalar_values()
-		if not all_digits(scalars.clone()) or has_leading_zero(scalars) {
-			return error(Error("semver: invalid data", kind: "EBADMSG"))
-		}
-
-		value := part.parse_int()
-
-		if value != null {
-			values.append(value)
-		} else {
-			out_of_range = true
-			values.append(0)
-		}
-	}
-
-	var prerelease = List[String]()
-
-	if core_and_pre.length() == 2 {
-		for identifier in core_and_pre[1].split(".") {
-			scalars := identifier.scalar_values()
-			if not valid_identifier(scalars.clone()) {
-				return error(Error("semver: invalid data", kind: "EBADMSG"))
-			}
-			if all_digits(scalars.clone()) and has_leading_zero(scalars) {
-				return error(Error("semver: invalid data", kind: "EBADMSG"))
-			}
-
-			prerelease.append(identifier.clone())
-		}
-	}
-
-	var build = List[String]()
-
-	if build_parts.length() == 2 {
-		for identifier in build_parts[1].split(".") {
-			if not valid_identifier(identifier.scalar_values()) {
-				return error(Error("semver: invalid data", kind: "EBADMSG"))
-			}
-
-			build.append(identifier.clone())
-		}
-	}
-
-	if out_of_range { return error(Error("semver: value out of range", kind: "ERANGE")) }
-
-	return ok(
-		Version(
-			major: values[0],
-			minor: values[1],
-			patch: values[2],
-			prerelease: prerelease,
-			build: build,
-		)
-	)
+	return ok(Version(
+		major: core.values[0], minor: core.values[1], patch: core.values[2],
+		prerelease: prerelease, build: build
+	))
 }
 
 // Splits at the first separator only, keeping the rest in the second piece.
@@ -173,7 +182,7 @@ fn compare_identifier(left, right String) Int {
 	right_numeric := all_digits(right.scalar_values())
 
 	if left_numeric and right_numeric {
-		by_length := compare_ints(left.length(), right.length())
+		by_length := compare_ints(signed(left.length()), signed(right.length()))
 		if by_length != 0 { return by_length }
 
 		return left.compare(right)

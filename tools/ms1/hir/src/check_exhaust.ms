@@ -59,10 +59,7 @@ fn arm_text(en HirEnum, i Int) String {
 
 // MS3050: the missing cases sorted, and up to 12 arms that would cover them.
 fn report_missing_arms(
-	var cx Checker,
-	move span Span,
-	missing,
-	arms List[String],
+	var cx Checker, move span Span, missing, arms List[String]
 ) Void {
 	more := if arms.length() > 12 { ", ..." } else { "" }
 	cx.report(
@@ -80,11 +77,7 @@ fn is_wildcard_pattern(ast Ast, pattern UInt32) Bool {
 }
 
 export fn check_match_exhaustiveness(
-	var cx Checker,
-	ast Ast,
-	scrut_ty,
-	match_node UInt32,
-	move span Span,
+	var cx Checker, ast Ast, scrut_ty, match_node UInt32, move span Span
 ) Void {
 	ex := ast.rhs(match_node).to_int()
 	arm_count := ast.extra[ex].to_int()
@@ -99,16 +92,14 @@ export fn check_match_exhaustiveness(
 			at := find_enum_case(en, name)
 
 			// A name that is no case binds the whole value: nothing is missing.
-			if at < 0 and ast.tag(
-				pattern
-			) == NK_IDENT { return }
+			if at < 0 and ast.tag(pattern) == NK_IDENT { return }
 
 			if at >= 0 { seen[at] = true }
 		}
 
-		missing := (0..seen.length()).filter(
-			i => not seen[i]
-		).map(i => (en.case_names[i].clone()))
+		missing := (0..seen.length()).filter(i => not seen[i]).map(
+			i => (en.case_names[i].clone())
+		)
 		if missing.is_empty() { return }
 
 		arms := (0..seen.length()).filter(i => not seen[i]).map(i => arm_text(en, i))

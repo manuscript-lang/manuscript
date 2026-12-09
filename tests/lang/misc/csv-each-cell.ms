@@ -8,7 +8,7 @@ import (
 fn visited(text String, options CsvOptions = CsvOptions()) List[List[String]] {
 	var rows = List[List[String]]()
 
-	add := fn(row Int, col Int, cell String) Void {
+	add := fn(row, col UInt, cell String) Void {
 		if col == 0 { rows.append([]) }
 		rows[row].append(cell.clone())
 	}

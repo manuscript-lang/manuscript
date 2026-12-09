@@ -4,21 +4,21 @@ type Box {
 	names List[String]
 }
 
-fn hold Box.pick(i Int) &String! {
+fn hold Box.pick(i UInt) &String! {
 	if i >= self.names.length() { return error(Error(f"out of range at {i}")) }
 	return ok(self.names[i])
 }
 
-fn hold Box.again(i Int) &String! {
+fn hold Box.again(i UInt) &String! {
 	return self.pick(i)
 }
 
-fn hold Box.via(i Int) &String! {
+fn hold Box.via(i UInt) &String! {
 	s := self.pick(i)?
 	return ok(s)
 }
 
-fn length_of(b Box, i Int) Int! {
+fn length_of(b Box, i UInt) UInt! {
 	s := b.pick(i)?
 	return ok(s.length())
 }

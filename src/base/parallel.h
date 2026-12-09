@@ -12,6 +12,7 @@ enum { MS_PARALLEL_MAX_WORKERS = 64 };
  * and below MS_PARALLEL_MAX_WORKERS, so a step may keep its scratch state per worker. Indexes are handed out in
  * ascending batches, in no fixed assignment: steps must not depend on which thread runs them or on their order.
  * Returns when every step is done. Returns the number of workers used (1 means the loop ran on the caller alone). */
-size_t ms_parallel_for(size_t count, size_t grain, void (*step)(void *context, size_t worker, size_t index), void *context);
+size_t ms_parallel_for(size_t count, size_t grain, void (*step)(void *context, size_t worker, size_t index),
+                       void *context);
 
 #endif

@@ -38,7 +38,8 @@ static void thread_main(void *argument) {
   work(start->loop, start->worker);
 }
 
-size_t ms_parallel_for(size_t count, size_t grain, void (*step)(void *context, size_t worker, size_t index), void *context) {
+size_t ms_parallel_for(size_t count, size_t grain, void (*step)(void *context, size_t worker, size_t index),
+                       void *context) {
   size_t workers = uv_available_parallelism();
   workers = workers > MS_PARALLEL_MAX_WORKERS ? MS_PARALLEL_MAX_WORKERS : workers;
   grain = grain == 0 ? 1 : grain;

@@ -1,4 +1,4 @@
-// conform: tags=control-flow,fuzz,interpolation,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=control-flow,fuzz,interpolation,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 11
 // conform: deterministic=true
@@ -26,8 +26,7 @@ export fn main() Int {
 	say(f"i5 = {i5}")
 
 	f6 := (
-		((0.0 - 805.25) + (526.012 - 546.113))
-		* ((879.25 * 624.307) * (0.254 - 83.116))
+		((0.0 - 805.25) + (526.012 - 546.113)) * ((879.25 * 624.307) * (0.254 - 83.116))
 	)
 	say(f"f6 = {f6}")
 	return 0

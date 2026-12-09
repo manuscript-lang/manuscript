@@ -5,29 +5,31 @@ import (
 )
 
 type Edge {
-	to, w Int
+	to, w UInt
 }
 
 type Item {
-	dist, node Int
+	dist, node UInt
 }
 
 fn Item.compare(other Item) Int {
-	if self.dist != other.dist { return self.dist - other.dist }
-	return self.node - other.node
+	if self.dist != other.dist { return if self.dist < other.dist { -1 } else { 1 } }
+	if self.node != other.node { return if self.node < other.node { -1 } else { 1 } }
+
+	return 0
 }
 
-fn lcg(x Int) Int {
+fn lcg(x UInt) UInt {
 	return (x * 1103515245 + 12345) % 2147483648
 }
 
-fn build(n, m Int) List[List[Edge]] {
+fn build(n, m UInt) List[List[Edge]] {
 	var adj List[List[Edge]] = []
 	for i in 0..n {
 		adj.append([])
 	}
 
-	var x = 7
+	var x UInt = 7
 
 	for i in 0..m {
 		x = lcg(x)
@@ -46,13 +48,13 @@ fn build(n, m Int) List[List[Edge]] {
 	return adj
 }
 
-fn bfs(adj List[List[Edge]], start Int) Int {
+fn bfs(adj List[List[Edge]], start UInt) Int {
 	var level = List[Int]()
 	for i in 0..adj.length() {
 		level.append(-1)
 	}
 
-	var queue = Deque[Int]()
+	var queue = Deque[UInt]()
 	level[start] = 0
 	queue.push_back(start)
 
@@ -78,8 +80,8 @@ fn bfs(adj List[List[Edge]], start Int) Int {
 	return reached * 1000 + depth_sum % 1000
 }
 
-fn dijkstra(adj List[List[Edge]], start Int) Int {
-	var dist = List[Int]()
+fn dijkstra(adj List[List[Edge]], start UInt) UInt {
+	var dist = List[UInt]()
 	for i in 0..adj.length() {
 		dist.append(1000000000)
 	}
@@ -105,8 +107,8 @@ fn dijkstra(adj List[List[Edge]], start Int) Int {
 		}
 	}
 
-	var total = 0
-	var far = 0
+	var total UInt = 0
+	var far UInt = 0
 
 	for d in dist {
 		if d < 1000000000 {
@@ -118,7 +120,7 @@ fn dijkstra(adj List[List[Edge]], start Int) Int {
 	return total % 1000003 * 1000 + far
 }
 
-fn find(parent List[Int], x Int) Int {
+fn find(parent List[UInt], x UInt) UInt {
 	var r = x
 	while parent[r] != r {
 		r = parent[r]
@@ -126,13 +128,13 @@ fn find(parent List[Int], x Int) Int {
 	return r
 }
 
-fn components(n, m Int) Int {
-	var parent = List[Int]()
+fn components(n, m UInt) UInt {
+	var parent = List[UInt]()
 	for i in 0..n {
 		parent.append(i)
 	}
 
-	var x = 99
+	var x UInt = 99
 	var count = n
 
 	for i in 0..m {
@@ -153,7 +155,7 @@ fn components(n, m Int) Int {
 }
 
 fn main() Void {
-	n := 200000
+	n UInt := 200000
 	adj := build(n, 800000)
 	print(f"bfs {bfs(adj, 0)}")
 	print(f"dijkstra {dijkstra(adj, 0)}")

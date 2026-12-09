@@ -1,92 +1,84 @@
-/* Wait groups. See group.h. */
-#include "runtime/core/group.h"
+/* group.c: wait groups and cross-isolate cancel switches. */
+#include "runtime/core/promise_table.h"
+
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "base/alloc.h"
+#include "runtime/core/isolate.h"
 #include "runtime/core/scheduler.h"
 
-typedef struct Group {
-  uint32_t *done; /* ring of finished tags, oldest first */
+/* ---- wait groups ---- */
+
+typedef struct GrpGroup {
+  uint32_t *done;
   size_t done_head;
   size_t done_length;
   size_t done_capacity;
-  size_t pending;   /* members that have not finished */
-  size_t elsewhere; /* of those, how many another thread or isolate may finish (their `Member.elsewhere`) */
-  uint64_t token;   /* the waiter's token while it is parked in ms_group_next, or 0 */
-  uint64_t interrupt; /* the token of the park of a watched inline run, or 0 */
-  MsPromiseList members; /* the promises added, to detach them when the group is freed */
+  size_t pending;
+  size_t elsewhere;
+  uint64_t token;
+  uint64_t interrupt;
+  MsPromiseList members;
   uint8_t joined;
-  bool failed; /* a member ended without a value and the inline run was not told yet */
+  bool failed;
   bool live;
-} Group;
+} GrpGroup;
 
-/* Which group a promise row reports to, keyed by the row of its id: the stored id guards against a reused row. */
-typedef struct Member {
-  MsPromise id;
-  uint32_t group;
-  uint32_t tag;
-  bool elsewhere; /* counted in its group's `elsewhere` */
-} Member;
+MS_LIST_DEFINE(GrpGroupList, grp_group_list, GrpGroup)
+MS_LIST_DEFINE(GrpIdList, grp_id_list, uint32_t)
 
-MS_LIST_DEFINE(GroupList, group_list, Group)
-MS_LIST_DEFINE(MemberList, member_list, Member)
-MS_LIST_DEFINE(IdList, id_list, uint32_t)
+typedef struct GrpGroups {
+  GrpGroupList items;
+  GrpIdList free_ids;
+} GrpGroups;
 
-typedef struct Groups {
-  GroupList items;
-  IdList free_ids;
-  MemberList members; /* by promise row */
-} Groups;
+static _Thread_local GrpGroups grp_groups;
 
-static _Thread_local Groups groups; /* per-thread state, like the scheduler's */
-
-/* What an inline run reports failures to. Lives on the stack of ms_promise_run_watched. */
-typedef struct Watch {
+typedef struct GrpWatch {
   int64_t group;
   const MsPromise *ids;
   size_t count;
   size_t from;
   bool parked;
   bool interrupted;
-} Watch;
+} GrpWatch;
 
-/* Posts a fault and returns: the caller releases what it holds and returns at once. */
-static void fail(const char *text) { ms_fault_post_text(MS_FAULT_KIND_FAULT, text); }
+static void grp_fail(const char *text) { ms_fault_post_text(MS_FAULT_KIND_FAULT, text); }
 
-/* The live group `id`, or NULL when there is none. */
-static Group *find_group(int64_t id) {
-  if (id <= 0 || (size_t)id > groups.items.len || !groups.items.ptr[id - 1].live) {
+static GrpGroup *grp_find(int64_t id) {
+  if (id <= 0 || (size_t)id > grp_groups.items.len || !grp_groups.items.ptr[id - 1].live) {
     return NULL;
   }
-  return &groups.items.ptr[id - 1];
+  return &grp_groups.items.ptr[id - 1];
 }
 
-/* The group of an id the program passed: NULL after posting a fault when there is none. */
-static Group *group_of(int64_t id) {
-  Group *const group = find_group(id);
+static GrpGroup *grp_of(int64_t id) {
+  GrpGroup *const group = grp_find(id);
   if (group == NULL) {
-    fail("no such wait group");
+    grp_fail("no such wait group");
   }
   return group;
 }
 
 int64_t ms_group_new(void) {
   size_t index = 0;
-  if (groups.free_ids.len != 0) {
-    index = groups.free_ids.ptr[--groups.free_ids.len];
+  if (grp_groups.free_ids.len != 0) {
+    index = grp_groups.free_ids.ptr[--grp_groups.free_ids.len];
   } else {
-    index = groups.items.len;
-    group_list_push(&groups.items, (Group){0});
+    index = grp_groups.items.len;
+    grp_group_list_push(&grp_groups.items, (GrpGroup){0});
   }
-  /* A reused slot keeps the buffers it grew. */
-  Group *const fresh = &groups.items.ptr[index];
-  *fresh = (Group){.live = true, .done = fresh->done, .done_capacity = fresh->done_capacity, .members = fresh->members};
+  GrpGroup *const fresh = &grp_groups.items.ptr[index];
+  *fresh =
+      (GrpGroup){.live = true, .done = fresh->done, .done_capacity = fresh->done_capacity, .members = fresh->members};
   fresh->members.len = 0;
   return (int64_t)index + 1;
 }
 
-static void push_done(Group *group, uint32_t tag) {
+static void grp_push_done(GrpGroup *group, uint32_t tag) {
   if (group->done_length == group->done_capacity) {
-    /* Grow the ring and straighten it. */
     const size_t capacity = group->done_capacity == 0 ? 8 : group->done_capacity * 2;
     uint32_t *const done = ms_alloc(capacity * sizeof *done);
     for (size_t i = 0; i < group->done_length; i++) {
@@ -100,7 +92,7 @@ static void push_done(Group *group, uint32_t tag) {
   group->done[(group->done_head + group->done_length++) % group->done_capacity] = tag;
 }
 
-static bool pop_done(Group *group, uint32_t *tag) {
+static bool grp_pop_done(GrpGroup *group, uint32_t *tag) {
   if (group->done_length == 0) {
     return false;
   }
@@ -110,51 +102,47 @@ static bool pop_done(Group *group, uint32_t *tag) {
   return true;
 }
 
-static Member *member_row(MsPromise id) {
-  const size_t row = (size_t)((uint64_t)id & 0xffffffffu) - 1;
-  while (row >= groups.members.len) {
-    member_list_push(&groups.members, (Member){0});
+/* A promise is in a group while its row has FLAG_GROUPED; Cold.group names the group. */
+static Cold *grp_member_of(MsPromise id) {
+  const ptrdiff_t row = promise_row_of(id);
+  if (row < 0 || (promise_table.hot.ptr[row].flags & FLAG_GROUPED) == 0) {
+    return NULL;
   }
-  return &groups.members.ptr[row];
+  return &promise_table.cold.ptr[row];
 }
 
-/* Adds the promise with `tag`; false when it is already in a group. A finished or closed promise reports at once. */
-static bool ms_group_add(int64_t group_id, MsPromise id, int64_t tag) {
-  Group *const group = group_of(group_id);
+static bool grp_add(int64_t group_id, MsPromise id, int64_t tag) {
+  GrpGroup *const group = grp_of(group_id);
   if (group == NULL) {
     return false;
   }
   const MsPromiseProbe probe = ms_promise_probe(id);
   if (probe == MS_PROMISE_GONE) {
-    push_done(group, (uint32_t)tag);
+    grp_push_done(group, (uint32_t)tag);
     return true;
   }
   if (probe != MS_PROMISE_PENDING) {
     group->failed = group->failed || probe == MS_PROMISE_FAILED_PROBE;
-    push_done(group, (uint32_t)tag);
+    grp_push_done(group, (uint32_t)tag);
     return true;
   }
-  /* A foreign promise finishes in its owner's group table, not this one: the caller polls it with wait_any. */
-  if (ms_promise_is_foreign(id)) {
-    return false;
-  }
-  Member *const member = member_row(id);
-  if (member->id == id && member->group != 0) {
+  const ptrdiff_t row = promise_row_of(id);
+  if (row < 0 || (promise_table.hot.ptr[row].flags & FLAG_GROUPED) != 0) {
     return false;
   }
   ms_promise_list_push(&group->members, id);
-  *member = (Member){.id = id, .group = (uint32_t)group_id, .tag = (uint32_t)tag};
-  ms_promise_set_grouped(id, true);
+  promise_table.hot.ptr[row].flags |= FLAG_GROUPED;
+  promise_table.cold.ptr[row].group = (uint32_t)group_id;
+  promise_table.cold.ptr[row].group_tag = (uint32_t)tag;
   group->pending++;
-  if (ms_promise_completes_elsewhere(id)) {
-    member->elsewhere = true;
+  if ((promise_table.hot.ptr[row].flags & FLAG_REMOTE_WAKE) != 0) {
     group->elsewhere++;
   }
   return true;
 }
 
 int64_t ms_group_join(int64_t group_id, const MsPromise *ids, size_t count, size_t from) {
-  Group *group = group_of(group_id);
+  GrpGroup *group = grp_of(group_id);
   if (group == NULL) {
     return 0;
   }
@@ -163,32 +151,25 @@ int64_t ms_group_join(int64_t group_id, const MsPromise *ids, size_t count, size
   }
   uint8_t mode = MS_GROUP_JOINED_ALL;
   for (size_t at = from; at < count; at++) {
-    if (!ms_group_add(group_id, ids[at], (int64_t)at)) {
+    if (!grp_add(group_id, ids[at], (int64_t)at)) {
       mode = MS_GROUP_JOINED_PARTLY;
     }
   }
-  group = find_group(group_id); /* ms_group_add may have moved the table */
+  group = grp_find(group_id);
   group->joined = mode;
   return mode;
 }
 
 void ms_group_finished(MsPromise id, bool failed) {
-  Member *const member = member_row(id);
-  if (member->id != id || member->group == 0) {
-    return;
-  }
-  Group *const group = &groups.items.ptr[member->group - 1];
-  push_done(group, member->tag);
-  member->group = 0;
+  const size_t row = promise_new_row(id);
+  GrpGroup *const group = &grp_groups.items.ptr[promise_table.cold.ptr[row].group - 1];
+  grp_push_done(group, promise_table.cold.ptr[row].group_tag);
   group->pending--;
-  if (member->elsewhere) {
-    member->elsewhere = false;
+  if ((promise_table.hot.ptr[row].flags & FLAG_REMOTE_WAKE) != 0) {
     group->elsewhere--;
   }
   if (failed) {
     group->failed = true;
-    /* The waiter is parked inside a promise it runs inline: end that run, so the failure is reported without
-     * waiting for the promise to finish. */
     const uint64_t interrupt = group->interrupt;
     group->interrupt = 0;
     if (interrupt != 0) {
@@ -203,22 +184,20 @@ void ms_group_finished(MsPromise id, bool failed) {
 }
 
 void ms_group_member_remote(MsPromise id) {
-  Member *const member = member_row(id);
-  if (member->id != id || member->group == 0 || member->elsewhere) {
-    return;
+  const Cold *const member = grp_member_of(id);
+  if (member != NULL) {
+    grp_groups.items.ptr[member->group - 1].elsewhere++;
   }
-  member->elsewhere = true;
-  groups.items.ptr[member->group - 1].elsewhere++;
 }
 
 int64_t ms_group_next(int64_t group_id) {
   for (;;) {
-    Group *const group = group_of(group_id);
+    GrpGroup *const group = grp_of(group_id);
     if (group == NULL) {
       return 0;
     }
     uint32_t tag = 0;
-    if (pop_done(group, &tag)) {
+    if (grp_pop_done(group, &tag)) {
       return tag;
     }
     if (group->pending == 0) {
@@ -226,14 +205,14 @@ int64_t ms_group_next(int64_t group_id) {
     }
     const uint64_t token = ms_token_new(group->elsewhere != 0 ? MS_TOKEN_REMOTE : 0);
     if (token == 0) {
-      fail("out of wait tokens");
+      grp_fail("out of wait tokens");
       return 0;
     }
     group->token = token;
     uint64_t value = 0;
     uint32_t result = 0;
     (void)ms_token_park(token, -1, &value, &result);
-    Group *const after = find_group(group_id); /* the wait may have moved the table, or another task freed the group */
+    GrpGroup *const after = grp_find(group_id);
     if (after != NULL) {
       after->token = 0;
     }
@@ -245,22 +224,20 @@ int64_t ms_group_next(int64_t group_id) {
 }
 
 int64_t ms_group_poll(int64_t group_id) {
-  Group *const group = group_of(group_id);
+  GrpGroup *const group = grp_of(group_id);
   uint32_t tag = 0;
-  return group != NULL && pop_done(group, &tag) ? (int64_t)tag : -1;
+  return group != NULL && grp_pop_done(group, &tag) ? (int64_t)tag : -1;
 }
 
 void ms_group_free(int64_t group_id) {
-  Group *const group = group_of(group_id);
+  GrpGroup *const group = grp_of(group_id);
   if (group == NULL) {
     return;
   }
   for (size_t i = 0; i < group->members.len; i++) {
-    Member *const member = member_row(group->members.ptr[i]);
-    if (member->id == group->members.ptr[i] && member->group == (uint32_t)group_id) {
-      member->group = 0;
-      member->elsewhere = false;
-      ms_promise_set_grouped(group->members.ptr[i], false);
+    const Cold *const member = grp_member_of(group->members.ptr[i]);
+    if (member != NULL && member->group == (uint32_t)group_id) {
+      promise_table.hot.ptr[promise_new_row(group->members.ptr[i])].flags &= (uint16_t)~FLAG_GROUPED;
     }
   }
   group->members.len = 0;
@@ -273,21 +250,19 @@ void ms_group_free(int64_t group_id) {
   group->failed = false;
   group->joined = 0;
   group->live = false;
-  id_list_push(&groups.free_ids, (uint32_t)(group_id - 1));
+  grp_id_list_push(&grp_groups.free_ids, (uint32_t)(group_id - 1));
 }
 
-/* ---- inline runs ---- */
-
-static bool park_begin(uint64_t token) {
-  Watch *const watch = ms_task_watch();
-  if (find_group(watch->group) == NULL) {
-    return false; /* the caller's next call on the group reports it; a park is no place to post a fault */
+bool ms_group_park_begin(uint64_t token) {
+  GrpWatch *const watch = ms_task_watch();
+  if (grp_find(watch->group) == NULL) {
+    return false;
   }
   if (!watch->parked) {
     watch->parked = true;
     (void)ms_group_join(watch->group, watch->ids, watch->count, watch->from);
   }
-  Group *const group = find_group(watch->group);
+  GrpGroup *const group = grp_find(watch->group);
   if (group->failed) {
     group->failed = false;
     watch->interrupted = true;
@@ -297,9 +272,9 @@ static bool park_begin(uint64_t token) {
   return false;
 }
 
-static bool park_end(void) {
-  Watch *const watch = ms_task_watch();
-  Group *const group = find_group(watch->group);
+bool ms_group_park_end(void) {
+  GrpWatch *const watch = ms_task_watch();
+  GrpGroup *const group = grp_find(watch->group);
   if (group == NULL) {
     return false;
   }
@@ -310,7 +285,7 @@ static bool park_end(void) {
 }
 
 int64_t ms_promise_run_watched(MsPromise id, int64_t group, const MsPromise *ids, size_t count, size_t from) {
-  Watch watch = {.group = group, .ids = ids, .count = count, .from = from};
+  GrpWatch watch = {.group = group, .ids = ids, .count = count, .from = from};
   void *const before = ms_task_set_watch(&watch);
   const bool ran = ms_promise_run_inline(id);
   (void)ms_task_set_watch(before);
@@ -323,18 +298,342 @@ int64_t ms_promise_run_watched(MsPromise id, int64_t group, const MsPromise *ids
   return ms_promise_probe(id) != MS_PROMISE_PENDING ? MS_RUN_DONE : MS_RUN_NOTHING;
 }
 
-void ms_group_hooks(MsSchedHooks *hooks) {
-  hooks->park_begin = park_begin;
-  hooks->park_end = park_end;
+void ms_groups_teardown(void) {
+  for (size_t i = 0; i < grp_groups.items.len; i++) {
+    ms_free(grp_groups.items.ptr[i].done);
+    ms_promise_list_free(&grp_groups.items.ptr[i].members);
+  }
+  grp_group_list_free(&grp_groups.items);
+  grp_id_list_free(&grp_groups.free_ids);
+  grp_groups = (GrpGroups){0};
 }
 
-void ms_groups_teardown(void) {
-  for (size_t i = 0; i < groups.items.len; i++) {
-    ms_free(groups.items.ptr[i].done);
-    ms_promise_list_free(&groups.items.ptr[i].members);
+/* ---- cancel switches ---- */
+
+#define CAN_GENERATION_MASK 0xffffffu
+#define CAN_ISOLATE_SHIFT 56
+#define CAN_PAGE_SLOTS 512u
+#define CAN_MAX_PAGES 2048u
+#define CAN_ISOLATE_SLOTS 64u
+
+typedef struct CanSwitch {
+  uint32_t generation;
+  bool live;
+  bool notified;
+  uint32_t head;
+  MsPromiseList remote;
+} CanSwitch;
+
+typedef struct CanPage {
+  _Atomic uint32_t state[CAN_PAGE_SLOTS];
+} CanPage;
+
+static _Atomic(CanPage *) can_pages[CAN_ISOLATE_SLOTS][CAN_MAX_PAGES];
+
+MS_LIST_DEFINE(CanSwitchList, can_switch_list, CanSwitch)
+MS_LIST_DEFINE(CanSlotList, can_slot_list, uint32_t)
+
+typedef struct CanSwitches {
+  CanSwitchList items;
+  CanSlotList free_slots;
+} CanSwitches;
+
+static _Thread_local CanSwitches can_switches;
+
+static uint64_t can_own_isolate(void) { return (uint64_t)(ms_sched()->isolate & 0x3fu); }
+static uint32_t can_generation_of(int64_t id) { return (uint32_t)(((uint64_t)id >> 32) & CAN_GENERATION_MASK); }
+static uint32_t can_isolate_of(int64_t id) { return (uint32_t)(((uint64_t)id >> CAN_ISOLATE_SHIFT) & 0x3fu); }
+
+static _Atomic uint32_t *can_state_of(int64_t id) {
+  const uint64_t low = (uint64_t)id & 0xffffffffu;
+  if (low == 0) {
+    return NULL;
   }
-  group_list_free(&groups.items);
-  id_list_free(&groups.free_ids);
-  member_list_free(&groups.members);
-  groups = (Groups){0};
+  const size_t page = (size_t)((low - 1) / CAN_PAGE_SLOTS);
+  if (page >= CAN_MAX_PAGES) {
+    return NULL;
+  }
+  CanPage *const found = atomic_load_explicit(&can_pages[can_isolate_of(id)][page], memory_order_acquire);
+  return found == NULL ? NULL : &found->state[(low - 1) % CAN_PAGE_SLOTS];
+}
+
+static void can_publish(size_t slot, uint32_t state) {
+  const size_t page = slot / CAN_PAGE_SLOTS;
+  if (page >= CAN_MAX_PAGES) {
+    ms_fault_text(MS_FAULT_KIND_FAULT, "cancel: too many switches");
+  }
+  _Atomic(CanPage *) *const cell = &can_pages[can_own_isolate()][page];
+  CanPage *made = atomic_load_explicit(cell, memory_order_relaxed);
+  if (made == NULL) {
+    made = calloc(1, sizeof *made); /* shared state pages outlive isolate teardown for remote readers */
+    if (made == NULL) {
+      ms_fault_text(MS_FAULT_KIND_OUT_OF_MEMORY, "cancel: out of memory");
+      return;
+    }
+    atomic_store_explicit(cell, made, memory_order_release);
+  }
+  atomic_store_explicit(&made->state[slot % CAN_PAGE_SLOTS], state, memory_order_release);
+}
+
+static CanSwitch *can_find(int64_t id) {
+  if (can_isolate_of(id) != can_own_isolate()) {
+    return NULL;
+  }
+  const uint64_t low = (uint64_t)id & 0xffffffffu;
+  if (low == 0 || low > can_switches.items.len) {
+    return NULL;
+  }
+  CanSwitch *const item = &can_switches.items.ptr[low - 1];
+  return item->generation == can_generation_of(id) && item->live ? item : NULL;
+}
+
+static void can_post_switch(uint32_t target, uint64_t sub, int64_t id, MsPromise promise) {
+  MsMail *const mail = ms_alloc(sizeof *mail);
+  *mail = (MsMail){.kind = MS_MAIL_PROMISE, .a = MS_MAIL_SWITCH | sub << 8, .b = (uint64_t)id, .c = (uint64_t)promise};
+  if (!ms_isolate_post(target, mail)) {
+    ms_free(mail);
+  }
+}
+
+static void can_post_cancel(MsPromise promise) {
+  MsMail *const mail = ms_alloc(sizeof *mail);
+  *mail = (MsMail){.kind = MS_MAIL_PROMISE, .a = MS_MAIL_CANCEL_ID, .b = (uint64_t)promise};
+  if (!ms_isolate_post((uint32_t)((uint64_t)promise >> CAN_ISOLATE_SHIFT), mail)) {
+    ms_free(mail);
+  }
+}
+
+int64_t ms_cancel_new(void) {
+  size_t slot = 0;
+  if (can_switches.free_slots.len != 0) {
+    slot = can_switches.free_slots.ptr[--can_switches.free_slots.len];
+  } else {
+    slot = can_switches.items.len;
+    can_switch_list_push(&can_switches.items, (CanSwitch){0});
+  }
+  CanSwitch *const item = &can_switches.items.ptr[slot];
+  item->generation = (item->generation + 1) & CAN_GENERATION_MASK;
+  if (item->generation == 0) {
+    item->generation = 1;
+  }
+  item->live = true;
+  item->notified = false;
+  item->head = 0;
+  can_publish(slot, item->generation << 1);
+  return (int64_t)(can_own_isolate() << CAN_ISOLATE_SHIFT | (uint64_t)item->generation << 32 | (uint64_t)(slot + 1));
+}
+
+static bool can_is_fired(int64_t id) {
+  _Atomic uint32_t *const state = can_state_of(id);
+  if (state == NULL) {
+    return false;
+  }
+  const uint32_t value = atomic_load_explicit(state, memory_order_acquire);
+  return (value >> 1) == can_generation_of(id) && (value & 1u) != 0;
+}
+
+static bool can_owns_promise(MsPromise promise) {
+  return ((uint64_t)promise >> CAN_ISOLATE_SHIFT) == can_own_isolate();
+}
+
+/* Local listeners are linked through their promise rows (Cold.cancel_next/prev, 1-based; FLAG_LISTENING while linked). */
+static void can_unlink(uint32_t row) {
+  promise_table.hot.ptr[row - 1].flags &= (uint16_t)~FLAG_LISTENING;
+  promise_table.cold.ptr[row - 1].cancel_next = 0;
+  promise_table.cold.ptr[row - 1].cancel_prev = 0;
+}
+
+static void can_add_listener(CanSwitch *item, MsPromise promise) {
+  const ptrdiff_t found = can_owns_promise(promise) ? promise_row_of(promise) : -1;
+  if (found < 0) {
+    if (!can_owns_promise(promise)) {
+      ms_promise_list_push(&item->remote, promise);
+    }
+    return;
+  }
+  const uint32_t row = (uint32_t)found + 1;
+  promise_table.hot.ptr[found].flags |= FLAG_LISTENING;
+  promise_table.cold.ptr[found].cancel_next = item->head;
+  promise_table.cold.ptr[found].cancel_prev = 0;
+  if (item->head != 0) {
+    promise_table.cold.ptr[item->head - 1].cancel_prev = row;
+  }
+  item->head = row;
+}
+
+static void can_remove_listener(CanSwitch *item, MsPromise promise) {
+  if (!can_owns_promise(promise)) {
+    for (size_t i = 0; i < item->remote.len; i++) {
+      if (item->remote.ptr[i] == promise) {
+        item->remote.ptr[i] = item->remote.ptr[--item->remote.len];
+        return;
+      }
+    }
+    return;
+  }
+  const ptrdiff_t found = promise_row_of(promise);
+  if (found < 0 || (promise_table.hot.ptr[found].flags & FLAG_LISTENING) == 0) {
+    return;
+  }
+  const Cold *const cold = &promise_table.cold.ptr[found];
+  if (cold->cancel_prev != 0) {
+    promise_table.cold.ptr[cold->cancel_prev - 1].cancel_next = cold->cancel_next;
+  } else {
+    item->head = cold->cancel_next;
+  }
+  if (cold->cancel_next != 0) {
+    promise_table.cold.ptr[cold->cancel_next - 1].cancel_prev = cold->cancel_prev;
+  }
+  can_unlink((uint32_t)found + 1);
+}
+
+static void can_notify(int64_t id) {
+  CanSwitch *const item = can_find(id);
+  if (item == NULL || item->notified) {
+    return;
+  }
+  item->notified = true;
+  MsPromiseList firing = {0};
+  for (uint32_t row = item->head; row != 0;) {
+    ms_promise_list_push(&firing, promise_make_id(row - 1));
+    const uint32_t next = promise_table.cold.ptr[row - 1].cancel_next;
+    can_unlink(row);
+    row = next;
+  }
+  item->head = 0;
+  for (size_t i = 0; i < item->remote.len; i++) {
+    can_post_cancel(item->remote.ptr[i]);
+  }
+  item->remote.len = 0;
+  for (size_t i = 0; i < firing.len; i++) {
+    ms_promise_cancel(firing.ptr[i]);
+  }
+  ms_promise_list_free(&firing);
+}
+
+static void can_release(int64_t id) {
+  CanSwitch *const item = can_find(id);
+  if (item == NULL) {
+    return;
+  }
+  for (uint32_t row = item->head; row != 0;) {
+    const uint32_t next = promise_table.cold.ptr[row - 1].cancel_next;
+    can_unlink(row);
+    row = next;
+  }
+  item->head = 0;
+  item->remote.len = 0;
+  item->live = false;
+  if (can_is_fired(id)) {
+    return;
+  }
+  _Atomic uint32_t *const state = can_state_of(id);
+  if (state != NULL) {
+    atomic_store_explicit(state, 0, memory_order_release);
+  }
+  can_slot_list_push(&can_switches.free_slots, (uint32_t)(item - can_switches.items.ptr));
+}
+
+bool ms_cancel_register(int64_t id, MsPromise promise) {
+  if (can_isolate_of(id) != can_own_isolate()) {
+    if (can_is_fired(id)) {
+      return true;
+    }
+    can_post_switch(can_isolate_of(id), SWITCH_REGISTER, id, promise);
+    return false;
+  }
+  CanSwitch *const item = can_find(id);
+  if (item == NULL || can_is_fired(id)) {
+    return can_is_fired(id);
+  }
+  can_add_listener(item, promise);
+  return false;
+}
+
+void ms_cancel_unregister(int64_t id, MsPromise promise) {
+  if (can_isolate_of(id) != can_own_isolate()) {
+    can_post_switch(can_isolate_of(id), SWITCH_UNREGISTER, id, promise);
+    return;
+  }
+  CanSwitch *const item = can_find(id);
+  if (item != NULL) {
+    can_remove_listener(item, promise);
+  }
+}
+
+void ms_cancel_fire(int64_t id) {
+  _Atomic uint32_t *const state = can_state_of(id);
+  if (state == NULL) {
+    return;
+  }
+  uint32_t value = atomic_load_explicit(state, memory_order_acquire);
+  do {
+    if ((value >> 1) != can_generation_of(id) || (value & 1u) != 0) {
+      return;
+    }
+  } while (
+      !atomic_compare_exchange_weak_explicit(state, &value, value | 1u, memory_order_acq_rel, memory_order_acquire));
+  if (can_isolate_of(id) == can_own_isolate()) {
+    can_notify(id);
+  } else {
+    can_post_switch(can_isolate_of(id), SWITCH_FIRE, id, 0);
+  }
+}
+
+bool ms_cancel_fired(int64_t id) { return can_is_fired(id); }
+
+void ms_cancel_free(int64_t id) {
+  if (can_isolate_of(id) != can_own_isolate()) {
+    can_post_switch(can_isolate_of(id), SWITCH_FREE, id, 0);
+    return;
+  }
+  can_release(id);
+}
+
+void ms_cancel_serve(MsMail *mail) {
+  const int64_t id = (int64_t)mail->b;
+  const MsPromise promise = (MsPromise)mail->c;
+  switch ((mail->a >> 8) & 0xffu) {
+    case SWITCH_FIRE: can_notify(id); break;
+    case SWITCH_REGISTER:
+      if (can_is_fired(id)) {
+        if (can_owns_promise(promise)) {
+          ms_promise_cancel(promise);
+        } else {
+          can_post_cancel(promise);
+        }
+      } else {
+        CanSwitch *const item = can_find(id);
+        if (item != NULL) {
+          can_add_listener(item, promise);
+        }
+      }
+      break;
+    case SWITCH_UNREGISTER: {
+      CanSwitch *const item = can_find(id);
+      if (item != NULL) {
+        can_remove_listener(item, promise);
+      }
+      break;
+    }
+    case SWITCH_FREE: can_release(id); break;
+    default: break;
+  }
+  ms_free(mail);
+}
+
+void ms_cancel_teardown(void) {
+  for (size_t page = 0; page < CAN_MAX_PAGES; page++) {
+    CanPage *const found = atomic_load_explicit(&can_pages[can_own_isolate()][page], memory_order_relaxed);
+    if (found == NULL) {
+      break;
+    }
+    memset((void *)found, 0, sizeof *found);
+  }
+  for (size_t i = 0; i < can_switches.items.len; i++) {
+    ms_promise_list_free(&can_switches.items.ptr[i].remote);
+  }
+  can_switch_list_free(&can_switches.items);
+  can_slot_list_free(&can_switches.free_slots);
+  can_switches = (CanSwitches){0};
 }

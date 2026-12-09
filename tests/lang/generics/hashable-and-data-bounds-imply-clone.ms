@@ -13,7 +13,7 @@ fn b[T Clonable](xs List[T]) List[T] => xs.take(1)
 
 fn c[T Clonable](xs List[T]) T? => xs.first().clone()
 
-fn d[T](xs List[T]) Int => xs.length()
+fn d[T](xs List[T]) UInt => xs.length()
 
 fn e[T Clonable](m Map[String, T]) Map[String, T] => m.clone()
 

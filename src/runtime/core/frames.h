@@ -1,134 +1,71 @@
-/* The compiler's symbol tables and the walk from a fault back to source frames.
- *
- * The compiler emits, for each program, a table of functions and one of line ranges (both sorted by address),
- * a blob of NUL-terminated names, and, from ABI version 3, the inlined callees of each range. A return address
- * is turned into `file:line in function` frames by binary search; a frame whose callee was inlined into it
- * becomes several frames. Strings are never copied: a frame points into the blob, which lives as long as the
- * program.
- *
- * Generated code keeps a frame pointer, so the walk follows the chain of saved frame pointers, bounded by the
- * stack segment the task runs on (segments chain to the one below). Windows cannot follow the register: its
- * walk uses the system's unwind data, which generated code carries (ms_sys_unwind).
- */
+/* Compiler symbol tables (ABI) and frame-pointer/native unwind walks. */
 #ifndef MS_RUNTIME_CORE_FRAMES_H
 #define MS_RUNTIME_CORE_FRAMES_H
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-
 #include "base/safe.h"
 
-/* The layout is the ABI the compiler emits. */
 typedef struct MsFuncEntry {
   uintptr_t address;
-  uint32_t size;
-  uint32_t name_offset; /* NUL-terminated source name in the blob */
-  uint32_t file_offset; /* NUL-terminated path as shown in a trace */
-  uint32_t line;        /* 1-based line of the declaration */
+  uint32_t size, name_offset, file_offset, line;
 } MsFuncEntry;
-
-/* The start of a code range, which extends to the next entry. A file offset of UINT32_MAX means the function's. */
 typedef struct MsLineEntry {
   uintptr_t pc;
-  uint32_t line;
-  uint32_t file_offset;
+  uint32_t line, file_offset;
 } MsLineEntry;
-
-/* An inlined callee, shown as a frame of its own. */
 typedef struct MsScopeEntry {
-  uint32_t name_offset;
-  uint32_t file_offset; /* UINT32_MAX: unknown */
-  uint32_t parent;      /* enclosing scope, 0 for the physical function */
-  uint32_t call_line;   /* line of the inlined call inside the enclosing scope */
+  uint32_t name_offset, file_offset, parent, call_line;
 } MsScopeEntry;
 
 typedef struct MsTables {
-  uint32_t abi_version;
-  uint32_t reserved;
-  const MsFuncEntry *funcs; /* borrowed from the program image */
+  uint32_t abi_version, reserved;
+  const MsFuncEntry *funcs;
   size_t func_count;
   const MsLineEntry *lines;
   size_t line_count;
   const uint8_t *strings;
   size_t strings_len;
-  const uint32_t *line_scopes; /* one per line entry, ABI 3 and later: 0 the function itself, else 1 + scope index */
+  const uint32_t *line_scopes;
   const MsScopeEntry *scopes;
   size_t scope_count;
 } MsTables;
 
-_Static_assert(sizeof(MsFuncEntry) == 24 && sizeof(MsLineEntry) == 16 && sizeof(MsScopeEntry) == 16,
-         "the compiler emits these entry sizes");
-_Static_assert(sizeof(MsTables) == 8 + 9 * sizeof(void *), "the compiler passes this table block");
-
-/* ABI version 4: a program built in several units has one complete table block per unit (each with its own strings and
- * scopes), and passes the set instead. `ms_frames_install` joins them into one block. */
-enum { MS_TABLES_SET = 4 };
-typedef struct MsTableSet {
-  uint32_t abi_version; /* MS_TABLES_SET: the same place as MsTables.abi_version */
-  uint32_t count;
-  const MsTables *parts[]; /* `count` blocks */
-} MsTableSet;
+_Static_assert(sizeof(MsFuncEntry) == 24 && sizeof(MsLineEntry) == 16 && sizeof(MsScopeEntry) == 16, "entry sizes");
+_Static_assert(sizeof(MsTables) == 8 + 9 * sizeof(void *), "table block");
 
 enum {
   MS_TABLES_WITH_SCOPES = 3,
-  MS_FRAMES_REPORT_MAX = 32,    /* frames a report names before it says the rest were omitted */
-  MS_FRAMES_WALK_MAX = 1000000, /* logical frames one walk may visit, so a corrupt chain ends */
-  MS_FRAMES_NATIVE_MAX = 64, /* addresses outside the tables a walk may pass, which cost no step */
+  MS_TABLES_SET = 4,
+  MS_FRAMES_REPORT_MAX = 32,
+  MS_FRAMES_WALK_MAX = 1000000,
+  MS_FRAMES_NATIVE_MAX = 64
 };
 
-/* One source frame of a report, innermost first. */
+typedef struct MsTableSet {
+  uint32_t abi_version, count;
+  const MsTables *parts[];
+} MsTableSet;
 typedef struct MsFrame {
-  const char *file;     /* borrowed from the tables' blob, valid for the life of the program */
-  const char *function; /* likewise */
-  uint32_t line;
-  uint32_t repeated; /* further identical frames collapsed into this one (deep recursion) */
+  const char *file, *function;
+  uint32_t line, repeated;
 } MsFrame;
-
-/* Source frames found by one walk. */
 typedef struct MsFrameList {
   MsFrame frames[MS_FRAMES_REPORT_MAX];
   size_t count;
-  bool truncated; /* more frames existed than the report keeps */
+  bool truncated;
 } MsFrameList;
-
-/* The stack a walk may read: frames outside `low..high` end it unless the chain cell names the segment below.
- * `high == 0` means the bounds are unknown and any frame is accepted. */
 typedef struct MsStackWindow {
-  uintptr_t low;
-  uintptr_t high;
-  uintptr_t chain; /* the chain cell of the segment below (four words: low, high, chain, spare), or 0 */
+  uintptr_t low, high, chain;
 } MsStackWindow;
-
-/* Called with each return address, innermost first; false ends the walk. */
 typedef bool (*MsFrameVisit)(uintptr_t return_address, void *context);
 
-/* ---- tables ---- */
-
-/* Installs the tables of the program, once at start (a block, or an MsTableSet when its abi_version is MS_TABLES_SET). The linker may order functions differently from the
- * compiler (macOS arm64 moves functions that only reach a noreturn call), and the lookups search by address, so
- * out-of-order tables are copied and sorted. A null pointer leaves reports without frames. The copy
- * is allocated with ms_alloc. */
 void ms_frames_install(const MsTables *tables);
-/* Forgets the tables and frees the sorted copy, if one was made. For a build that counts live blocks and for tests;
- * no frame may be collected afterwards. */
 void ms_frames_release(void);
-/* The installed tables, or NULL. */
 const MsTables *ms_frames_tables(void);
-
-/* ---- walking ---- */
-
-/* Visits the return addresses up the frame-pointer chain starting at `fp`, within `window`. */
 void ms_frames_walk_chain(uintptr_t fp, MsStackWindow window, MsFrameVisit visit, void *context);
-
-/* ---- reports ---- */
-
-/* Walks from `fp` and collects the source frames into `list`, which must be zeroed. */
 void ms_frames_collect(uintptr_t fp, MsStackWindow window, MsFrameList *list) MS_NONNULL;
-
-/* ---- lookups (exposed for tests) ---- */
-
-/* The function holding a return address, or NULL. */
 const MsFuncEntry *ms_frames_find_function(const MsTables *tables, uintptr_t return_address);
 
 #endif

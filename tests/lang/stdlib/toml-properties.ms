@@ -8,7 +8,7 @@ import (
 )
 
 fn generated(var rng Rng, depth Int) TomlValue {
-	var choices = 7
+	var choices UInt = 7
 	if depth > 2 { choices = 4 }
 
 	kind := next(rng, choices)
@@ -16,10 +16,10 @@ fn generated(var rng Rng, depth Int) TomlValue {
 		return TomlValue.BoolValue(next(rng, 2) == 0)
 	}
 	if kind == 1 {
-		return TomlValue.IntValue(next(rng, 200000) - 100000)
+		return TomlValue.IntValue((next(rng, 200000).to_int() or 0) - 100000)
 	}
 	if kind == 2 {
-		return TomlValue.FloatValue((next(rng, 2000) - 1000).to_float() / 8.0)
+		return TomlValue.FloatValue(((next(rng, 2000).to_int() or 0) - 1000).to_float() / 8.0)
 	}
 	if kind == 3 { return TomlValue.StringValue(text(rng)) }
 
@@ -42,12 +42,14 @@ fn table(var rng Rng, depth Int) TomlValue {
 	return TomlValue.TableValue(entries)
 }
 
-fn check_round_trip(seed Int, original TomlValue) Void! {
+fn check_round_trip(seed UInt, original TomlValue) Void! {
 	rendered := stringify(original)?
-	if (parse(rendered)?) != original { return fail(f"seed {seed}: changed\n{rendered}") }
+	if (parse(rendered)?) != original {
+		return fail(f"seed {seed}: changed\n{rendered}")
+	}
 }
 
-fn check_stable(seed Int, mutated String, first TomlValue) Void! {
+fn check_stable(seed UInt, mutated String, first TomlValue) Void! {
 	again := stringify(first)?
 	if (parse(again)?) != first {
 		return fail(f"seed {seed}: reparsed value changed\n{mutated}\n---\n{again}")
@@ -55,7 +57,9 @@ fn check_stable(seed Int, mutated String, first TomlValue) Void! {
 }
 
 test "TOML stringify then parse preserves generated documents" {
-	for seed in 1..301 {
+	seed_end UInt := 301
+
+	for seed in 1..seed_end {
 		var rng = Rng(seed)
 		check_round_trip(seed, table(rng, 0))?
 	}
@@ -63,8 +67,9 @@ test "TOML stringify then parse preserves generated documents" {
 
 test "TOML parse never faults on mutated documents and accepted input is stable" {
 	var accepted = 0
+	seed_end UInt := 301
 
-	for seed in 1..301 {
+	for seed in 1..seed_end {
 		var rng = Rng(seed)
 		rendered := stringify(table(rng, 0))?
 

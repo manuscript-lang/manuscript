@@ -19,17 +19,21 @@ fn doubled(n Int) Int {
 
 fn twice(xs List[Int]) Int {
 	ys := xs.map(x => x * 3)
-	return ys.sum() + ys.length()
+	return ys.sum() + (ys.length().to_int() or 0)
 }
 
 fn loud(xs List[Int]) Int {
-	return xs.map(x => {
-		print(f"map {x}")
-		return x + 1
-	}).filter(x => {
-		print(f"filter {x}")
-		return x % 2 == 0
-	}).sum()
+	return xs.map(
+		x => {
+			print(f"map {x}")
+			return x + 1
+		}
+	).filter(
+		x => {
+			print(f"filter {x}")
+			return x % 2 == 0
+		}
+	).sum()
 }
 
 fn main() Int {

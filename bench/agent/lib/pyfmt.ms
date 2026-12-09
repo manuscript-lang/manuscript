@@ -20,11 +20,10 @@ fn strip_zeros(text String) String {
 export fn fixed(x Float, places Int) String {
 	wide := x.abs().to_fixed(places + 30)
 	at := wide.index_of(".") or wide.length()
-	cut := at + 1 + places
+	cut := at + 1 + (places.to_uint64() or 0)
 	tail := wide.slice(cut, wide.length())
 	tie := (
-		tail.starts_with("5")
-		and tail.slice(1, tail.length()).replace("0", "") == ""
+		tail.starts_with("5") and tail.slice(1, tail.length()).replace("0", "") == ""
 	)
 	if not tie { return x.to_fixed(places) }
 

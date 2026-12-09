@@ -44,8 +44,9 @@ test "exponential samples are non-negative with mean one" {
 test "permutation contains each index once" {
 	var rng = seeded(3)
 	order := rng.permutation(50)
-	var expected List[Int] = []
-	for index in 0..50 {
+	var expected List[UInt] = []
+	index_end UInt := 50
+	for index in 0..index_end {
 		expected.append(index)
 	}
 	expect_equal(order.length(), 50)?

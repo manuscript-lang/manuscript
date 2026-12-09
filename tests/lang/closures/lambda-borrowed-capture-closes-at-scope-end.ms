@@ -8,7 +8,7 @@ fn move Door.close() Void! {
 	print("closed " + self.name)
 }
 
-fn size(door Door) Int {
+fn size(door Door) UInt {
 	return door.name.length()
 }
 

@@ -38,8 +38,8 @@ fn write_files(dir String, n Int) Void! {
 	}
 }
 
-fn read_files(dir String, n Int) Int! {
-	var total = 0
+fn read_files(dir String, n Int) UInt! {
+	var total UInt = 0
 
 	for i in 0..n {
 		data := read_file(f"{dir}/f{i}.txt").wait()?
@@ -157,8 +157,7 @@ fn run_all(n Int) Void! {
 	write_file(f"{work}/echo.ms", ECHO).wait()?
 
 	built := capture(
-		ms_binary(),
-		["build", f"{work}/echo.ms", "-o", f"{work}/echo{exe()}"],
+		ms_binary(), ["build", f"{work}/echo.ms", "-o", f"{work}/echo{exe()}"]
 	)
 
 	if built.ok and built.code == 0 {

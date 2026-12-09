@@ -43,9 +43,7 @@ fn csv(n Int) String {
 	b += "id,region,product,qty,price_cents,note\n"
 
 	for i in 0..n {
-		note := if r.next(
-			10
-		) == 0 { "\"gift, wrapped \"\"fast\"\"\"" } else { "plain" }
+		note := if r.next(10) == 0 { "\"gift, wrapped \"\"fast\"\"\"" } else { "plain" }
 		b += f"{i},{regions[r.next(6)]},sku-{r.next(500)},{1 + r.next(9)},{100 + r.next(99900)},{note}\n"
 	}
 

@@ -65,9 +65,9 @@ export fn parse_address(text String) Address! {
 	open := trimmed.last_index_of("<")
 
 	if open != null {
-		if not trimmed.ends_with(
-			">"
-		) { return error(Error("mail: invalid address", kind: "EBADMSG")) }
+		if not trimmed.ends_with(">") {
+			return error(Error("mail: invalid address", kind: "EBADMSG"))
+		}
 
 		name = trimmed.view(0, open).trim().clone()
 		address = trimmed.slice(open + 1, trimmed.length() - 1).trim().clone()
@@ -76,13 +76,12 @@ export fn parse_address(text String) Address! {
 	}
 
 	if name.starts_with("\"") {
-		if name.length() < 2 or not name.ends_with(
-			"\""
-		) { return error(Error("mail: invalid address", kind: "EBADMSG")) }
+		if name.length() < 2 or not name.ends_with("\"") {
+			return error(Error("mail: invalid address", kind: "EBADMSG"))
+		}
 
 		name = name.slice(1, name.length() - 1).replace("\\\"", "\"").replace(
-			"\\\\",
-			"\\",
+			"\\\\", "\\"
 		)
 	}
 
@@ -166,8 +165,8 @@ export fn parse_message(raw String) Message! {
 	// body is never taken for header text after a mix of `\n` and `\r\n`.
 	data := raw.as_bytes()
 	size := data.length()
-	var line = 0
-	var at = -1
+	var line UInt = 0
+	var at UInt? = null
 	var next = size
 
 	while line < size {
@@ -177,21 +176,22 @@ export fn parse_message(raw String) Message! {
 		}
 
 		var text_end = stop
-		if text_end > line and data.get(
-			text_end - 1
-		).to_int() == 13 { text_end -= 1 }
+		if text_end > line and data.get(text_end - 1).to_int() == 13 { text_end -= 1 }
 
 		if text_end == line {
 			at = line
-			next = if stop < size { stop + 1 } else { size }
+			next = size
+			if stop < size { next = stop + 1 }
 			break
 		}
 
 		line = stop + 1
 	}
 
-	if at >= 0 {
-		head = raw.view(0, at).clone()
+	split := at
+
+	if split != null {
+		head = raw.view(0, split).clone()
 		body = raw.view(next, size).clone()
 	} else {
 		head = raw.clone()
@@ -218,7 +218,7 @@ export fn decode_words(text String) String {
 	var out = ""
 	var head = ""
 	var previous_encoded = false
-	var index = 0
+	var index UInt = 0
 	var seg = fields[0].clone()
 
 	while true {
@@ -240,9 +240,7 @@ export fn decode_words(text String) String {
 		var decoded String? = null
 		if index + 4 < fields.length() and fields[index + 4].starts_with("=") {
 			decoded = decode_word(
-				fields[index + 1],
-				fields[index + 2],
-				fields[index + 3],
+				fields[index + 1], fields[index + 2], fields[index + 3]
 			)
 		}
 
@@ -292,7 +290,7 @@ fn decode_word(charset, encoding, payload String) String? {
 fn q_decode(payload String) Bytes {
 	var out = BytesBuilder()
 	chars := payload.chars()
-	var i = 0
+	var i UInt = 0
 
 	while i < chars.length() {
 		c := chars[i]

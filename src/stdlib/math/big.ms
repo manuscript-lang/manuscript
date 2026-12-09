@@ -7,6 +7,8 @@ import (
 	max,
 	parse_big_int,
 	parse_int from "@std/math/math.ms",
+
+	signed from "@std/internal/count.ms",
 )
 
 /*
@@ -151,12 +153,9 @@ fn BigRat.to_float() Float? {
 }
 
 // Formats in plain decimal notation with exactly `digits` fractional digits, rounding
-// ties to even. A negative digit count returns EINVAL; a result that rounds to zero
-// has no minus sign.
-fn BigRat.to_fixed(digits Int) String! {
-	if digits < 0 { return error(Error("bigrat: invalid input", kind: "EINVAL")) }
-
-	scaled := self.num.abs() * pow10(digits)
+// ties to even; a result that rounds to zero has no minus sign.
+fn BigRat.to_fixed(digits UInt) String! {
+	scaled := self.num.abs() * pow10(signed(digits))
 	var quotient = scaled / self.den
 	twice := (scaled % self.den) * big(2)
 	order := twice.compare(self.den)
@@ -236,48 +235,54 @@ fn parse_digits(text String) BigInt! {
 // and an exponent beyond 100000 in magnitude EOVERFLOW.
 export fn parse_rat(text String) BigRat! {
 	slash := text.split("/")
-	if slash.length() > 2 { return error(Error("bigrat: invalid data", kind: "EBADMSG")) }
-
+	if slash.length() > 2 { return error(bad_rat()) }
 	if slash.length() == 2 {
-		top := parse_digits(slash[0])?
-		bottom := parse_digits(slash[1])?
-		return rat(top, bottom)
+		return rat(parse_digits(slash[0])?, parse_digits(slash[1])?)
 	}
 
-	exponent_parts := text.lower().split("e")
-	if exponent_parts.length() > 2 {
-		return error(Error("bigrat: invalid data", kind: "EBADMSG"))
+	return parse_decimal(text)
+}
+
+fn bad_rat() Error {
+	return Error("bigrat: invalid data", kind: "EBADMSG")
+}
+
+// The exponent after the `e` of a decimal, within the supported magnitude.
+fn decimal_exponent(parts List[String]) Int! {
+	if parts.length() > 2 { return error(bad_rat()) }
+	if parts.length() < 2 { return ok(0) }
+
+	// `parse_exponent` takes the one optional sign itself, so a second sign is malformed.
+	exponent := parse_exponent(parts[1])?
+	if exponent > 100000 or exponent < -100000 {
+		return error(Error("bigrat: limit exceeded", kind: "EOVERFLOW"))
 	}
 
-	var exponent = 0
+	return ok(exponent)
+}
 
-	if exponent_parts.length() == 2 {
-		// `parse_exponent` takes the one optional sign itself, so a second sign is malformed.
-		exponent = parse_exponent(exponent_parts[1])?
-		if exponent > 100000 or exponent < -100000 {
-			return error(Error("bigrat: limit exceeded", kind: "EOVERFLOW"))
-		}
+// The number of digits after the point of a decimal split at `.`.
+fn fraction_digits(point List[String]) Int! {
+	if point.length() > 2 { return error(bad_rat()) }
+	if point.length() < 2 { return ok(0) }
+
+	// A sign belongs only before the integer digits; joining the halves would hide
+	// a misplaced one.
+	if point[1].starts_with("+") or point[1].starts_with("-") {
+		return error(bad_rat())
 	}
 
-	point := exponent_parts[0].split(".")
-	if point.length() > 2 { return error(Error("bigrat: invalid data", kind: "EBADMSG")) }
+	return ok(signed(point[1].scalar_length()))
+}
 
-	var fraction_digits = 0
-	var joined = point[0].clone()
-
-	if point.length() == 2 {
-		// A sign belongs only before the integer digits; joining the halves would hide
-		// a misplaced one.
-		if point[1].starts_with("+") or point[1].starts_with("-") {
-			return error(Error("bigrat: invalid data", kind: "EBADMSG"))
-		}
-
-		fraction_digits = point[1].scalar_length()
-		joined = f"{point[0]}{point[1]}"
-	}
-
-	numerator := parse_digits(joined)?
-	scale := fraction_digits - exponent
+// Parses an integer or decimal with an optional exponent.
+fn parse_decimal(text String) BigRat! {
+	parts := text.lower().split("e")
+	exponent := decimal_exponent(parts)?
+	point := parts[0].split(".")
+	digits := fraction_digits(point)?
+	numerator := parse_digits(point.join(""))?
+	scale := digits - exponent
 	if scale <= 0 { return ok(BigRat(num: numerator * pow10(-scale), den: big(1))) }
 
 	return rat(numerator, pow10(scale))
@@ -378,8 +383,7 @@ fn BigFloat.subtract(other BigFloat) BigFloat {
 fn BigFloat.multiply(other BigFloat) BigFloat {
 	bits := larger(self.prec, other.prec)
 	return make(
-		round_to(self.mant * other.mant, self.exp + other.exp, false, bits),
-		bits,
+		round_to(self.mant * other.mant, self.exp + other.exp, false, bits), bits
 	)
 }
 
@@ -397,15 +401,10 @@ fn BigFloat.divide(other BigFloat) BigFloat! {
 	}
 
 	quotient := div_round(top, other.mant.abs(), bits)
-	return ok(
-		make(
-			Binary(
-				mant: quotient.mant.clone(),
-				exp: quotient.exp + self.exp - other.exp,
-			),
-			bits,
-		)
-	)
+	return ok(make(
+		Binary(mant: quotient.mant.clone(), exp: quotient.exp + self.exp - other.exp),
+		bits
+	))
 }
 
 // Returns the square root rounded once; a negative operand returns EINVAL.
@@ -429,8 +428,7 @@ fn BigFloat.sqrt() BigFloat! {
 	sticky := (root * root).compare(scaled) != 0
 	return ok(
 		make(
-			round_to(root, (self.exp - padding) / 2, sticky, self.prec),
-			self.prec,
+			round_to(root, (self.exp - padding) / 2, sticky, self.prec), self.prec
 		)
 	)
 }
@@ -489,11 +487,9 @@ fn BigFloat.to_float() Float? {
 }
 
 // Formats in plain decimal notation with exactly `digits` fractional digits, rounding
-// ties to even. A negative digit count returns EINVAL.
-fn BigFloat.to_fixed(digits Int) String! {
-	if text := self.to_rat().to_fixed(
-		digits
-	) { return ok(text) }
+// ties to even.
+fn BigFloat.to_fixed(digits UInt) String! {
+	if text := self.to_rat().to_fixed(digits) { return ok(text) }
 	return error(Error("bigfloat: invalid input", kind: "EINVAL"))
 }
 
@@ -603,25 +599,19 @@ fn parse_big(text String) BigInt? {
 }
 
 fn shl(value BigInt, count Int) BigInt {
-	if result := value.shift_left(
-		count
-	) { return result }
+	if result := value.shift_left(count) { return result }
 
 	panic("bigrat: shift count out of range")
 }
 
 fn shr(value BigInt, count Int) BigInt {
-	if result := value.shift_right(
-		count
-	) { return result }
+	if result := value.shift_right(count) { return result }
 
 	panic("bigrat: shift count out of range")
 }
 
 fn pow10(count Int) BigInt {
-	if result := big_int_of_int(10).pow(
-		count
-	) { return result }
+	if result := big_int_of_int(10).pow(count) { return result }
 
 	panic("pow10: negative or oversized exponent")
 }
@@ -629,7 +619,7 @@ fn pow10(count Int) BigInt {
 // Returns the number of bits in the magnitude, 0 for zero.
 fn bit_length(value BigInt) Int {
 	if value.sign() == 0 { return 0 }
-	return value.abs().to_binary().length()
+	return signed(value.abs().to_binary().length())
 }
 
 // Returns the floor of `numerator / denominator` for a positive denominator.
@@ -708,38 +698,33 @@ fn binary_to_float(value Binary, sticky Bool) Float? {
 	magnitude := value.mant.abs()
 	bits := bit_length(magnitude)
 	grid := max(value.exp + bits - 1 - 52, -1074)
-	var kept = magnitude.clone()
-	var exponent = value.exp
-
-	if value.exp < grid {
-		shift := grid - value.exp
-		exponent = grid
-
-		if shift > bits {
-			kept = big_int_of_int(0)
-		} else {
-			kept = shr(magnitude, shift)
-
-			rest := magnitude - shl(kept, shift)
-			order := rest.compare(shl(big_int_of_int(1), shift - 1))
-			odd := kept.bit_and(big_int_of_int(1)).sign() != 0
-			if order > 0 or order == 0 and (sticky or odd) {
-				kept += big_int_of_int(1)
-			}
-		}
+	exponent := max(value.exp, grid)
+	kept := if value.exp < grid {
+		shifted_mantissa(magnitude, grid - value.exp, sticky)
+	} else {
+		magnitude.clone()
 	}
-
 	fraction := kept.to_float()
+	if fraction == null { return null }
 
-	if fraction != null {
-		var result = ldexp(fraction, exponent)
-		if value.mant.sign() < 0 {
-			result = -result
-		}
-		if result.is_finite() { return result }
-	}
+	result := ldexp(fraction, exponent)
+	if not result.is_finite() { return null }
 
-	return null
+	return if value.mant.sign() < 0 { -result } else { result }
+}
+
+// `magnitude` shifted right by `shift` bits, rounded to nearest with ties to even; `sticky`
+// says nonzero bits lie below it.
+fn shifted_mantissa(magnitude BigInt, shift Int, sticky Bool) BigInt {
+	if shift > bit_length(magnitude) { return big_int_of_int(0) }
+
+	kept := shr(magnitude, shift)
+	rest := magnitude - shl(kept, shift)
+	order := rest.compare(shl(big_int_of_int(1), shift - 1))
+	odd := kept.bit_and(big_int_of_int(1)).sign() != 0
+	if order > 0 or order == 0 and (sticky or odd) { return kept + big_int_of_int(1) }
+
+	return kept
 }
 
 // Reduces `numerator / denominator` for a nonzero denominator.

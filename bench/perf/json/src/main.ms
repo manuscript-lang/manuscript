@@ -13,7 +13,7 @@ fn median_ns(body fn() Int, budget, runs Int) Int {
 	var samples List[Int] = []
 	var total = 0
 
-	while total < budget or samples.length() < runs {
+	while total < budget or (samples.length().to_int() or 0) < runs {
 		started := monotonic()
 		_n := body()
 		elapsed := monotonic().difference(started).to_nanoseconds()
@@ -42,22 +42,17 @@ type Row {
 fn row_list() List[Row] {
 	var rows List[Row] = []
 	for i in 0..10000 {
-		rows.append(
-			Row(
-				id: i,
-				name: f"user{i}",
-				tags: ["a", "b"],
-				score: i.to_float() + 0.5,
-				ok: i % 2 == 0,
-			)
-		)
+		rows.append(Row(
+			id: i, name: f"user{i}", tags: ["a", "b"], score: i.to_float() + 0.5,
+			ok: i % 2 == 0
+		))
 	}
 	return rows
 }
 
 fn records_body(move rows List[Row]) fn() Int {
 	return fn() Int {
-		if out := stringify(rows) { return out.length() }
+		if out := stringify(rows) { return out.length().to_int() or 0 }
 		return 0
 	}
 }
@@ -81,7 +76,7 @@ fn bench_one(name, op String, budget, runs Int) Void {
 		text := bytes.decode_utf8()
 
 		if text != null {
-			bench_text(name, op, text, bytes.length(), budget, runs)
+			bench_text(name, op, text, bytes.length().to_int() or 0, budget, runs)
 		} else {
 			say(f"{name}\tnot utf-8\n")
 		}
@@ -133,7 +128,7 @@ fn parse_body(move text String) fn() Int {
 
 fn stringify_body(move tree JsonValue) fn() Int {
 	return fn() Int {
-		if out := stringify(tree) { return out.length() }
+		if out := stringify(tree) { return out.length().to_int() or 0 }
 		return 0
 	}
 }
