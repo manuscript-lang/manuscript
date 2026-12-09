@@ -50,10 +50,10 @@ import (
 
 extern fn ms_sys_monotonic_ns() Int
 
-// The target and limits of one request: the method, the URL, the cap on the response
-// body and the deadline.
+// The method and limits of one request: the method, the cap on the response body and
+// the deadline.
 export type CurlRequest {
-	method, url String
+	method String
 	max_response_bytes Int?
 	timeout Duration?
 }
@@ -80,12 +80,13 @@ export fn http_client_open(
 }
 
 export fn http_client_send(
-	client NativeHttpClient, request CurlRequest, fields HttpHeaders, body Bytes
+	client NativeHttpClient, url String, request CurlRequest, fields HttpHeaders,
+	body Bytes
 ) CurlBody! {
 	if msstd_curl_client_is_closed(client) { return error(closed_error()) }
 	if not request_valid(request, fields) { return error(invalid_input()) }
 
-	first_url := http_url_parse(request.url)
+	first_url := http_url_parse(url)
 	if first_url == null { return error(invalid_input()) }
 	if not curl_host_allowed(client, http_url_host(first_url)) {
 		return error(denied_error())
@@ -117,13 +118,13 @@ fn move OneShotGuard.close() Void! {
 }
 
 export fn http_one_shot_request(
-	net NativeNetwork, request CurlRequest, fields HttpHeaders, body Bytes
+	net NativeNetwork, url String, request CurlRequest, fields HttpHeaders, body Bytes
 ) ClientResponse! {
 	client := msstd_curl_client_open(
 		net, true, 10, false, 0, 0, false, 0, false, false, "", "", ""
 	)?
 	guard := OneShotGuard(client: client)
-	res := one_shot_exchange(guard.client, request, fields, body)
+	res := one_shot_exchange(guard.client, url, request, fields, body)
 	msstd_http_client_close(guard.client)
 	msstd_curl_client_detach(net, guard.client)
 	return res
@@ -343,9 +344,10 @@ fn open_body(move sent SentHop, method String, max_response_bytes Int?) CurlBody
 }
 
 fn one_shot_exchange(
-	client NativeHttpClient, request CurlRequest, fields HttpHeaders, body Bytes
+	client NativeHttpClient, url String, request CurlRequest, fields HttpHeaders,
+	body Bytes
 ) ClientResponse! {
-	response := http_client_send(client, request, fields, body)?
+	response := http_client_send(client, url, request, fields, body)?
 	meta := response.metadata()
 	data := response.read_all()?
 	return ok(ClientResponse(head: meta, body: data))

@@ -217,10 +217,10 @@ fn HttpClient.request_raw(
 	max_response_bytes Int? = null, timeout Duration? = null
 ) RawResponse! {
 	request := CurlRequest(
-		method: method.to_string(), url: url.clone(),
-		max_response_bytes: max_response_bytes, timeout: timeout.clone()
+		method: method.to_string(), max_response_bytes: max_response_bytes,
+		timeout: timeout.clone()
 	)
-	got := http_client_send(self.native, request, headers, body)?
+	got := http_client_send(self.native, url, request, headers, body)?
 	return ok(RawResponse(native: got))
 }
 

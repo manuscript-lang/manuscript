@@ -292,9 +292,9 @@ fn sent(native NativeHttpClient, url String, options FetchOptions) FetchResponse
 	started := monotonic()
 	outbound := outgoing(options)
 	request := CurlRequest(
-		method: options.method.to_string(), url: url.clone(),
+		method: options.method.to_string(),
 		max_response_bytes: options.max_response_bytes, timeout: options.timeout.clone()
 	)
-	body := http_client_send(native, request, outbound.headers, outbound.body)?
+	body := http_client_send(native, url, request, outbound.headers, outbound.body)?
 	return drain(body, options, started)
 }

@@ -459,10 +459,12 @@ fn Network.request(
 	options RequestOptions = RequestOptions()
 ) ClientResponse! {
 	request := CurlRequest(
-		method: method.to_string(), url: url.clone(),
-		max_response_bytes: options.max_bytes, timeout: options.timeout.clone()
+		method: method.to_string(), max_response_bytes: options.max_bytes,
+		timeout: options.timeout.clone()
 	)
-	return http_one_shot_request(self.native, request, options.headers, body.as_bytes())
+	return http_one_shot_request(
+		self.native, url, request, options.headers, body.as_bytes()
+	)
 }
 
 // Looks up DNS records of one `kind` for `name`; each record carries that kind.
