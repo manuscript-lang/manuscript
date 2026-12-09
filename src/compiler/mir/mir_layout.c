@@ -292,6 +292,10 @@ static MirShape alt_shape(MirLayouts *layouts, uint32_t alt) {
     }
   }
   start[def->ncases] = at;
+  /* A byte tag that no leaf shares its word with leaves seven padding bytes for every copy to move; keep a word then. */
+  if (block.ptr[0] == MIR_LEAF_I8 && def->std != MSTD_OPTION && block.len > 1 && mir_leaf_size(block.ptr[1]) >= 8) {
+    block.ptr[0] = MIR_LEAF_I64;
+  }
   MirShape shape = {.slot_start = start, .slots = slots, .block = layout_keep(layouts, &block)};
   mir_leaf_list_free(&block);
   if (boxed) {
