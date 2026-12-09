@@ -382,7 +382,6 @@ static void file_key(void *ctx, size_t worker, uint32_t m, uint8_t out_key[MS_CA
   hash_span(&hash, b->cranelift_id);
   hash_span(&hash, b->triple);
   ms_sha256_update(&hash, ms_span_of(info->mod_key, MS_CACHE_KEY_LEN));
-  ms_sha256_update(&hash, ms_span_of(info->own_key, MS_CACHE_KEY_LEN));
   ms_sha256_update(&hash, ms_span_of(b->dep_hashes[m], 32));
   hash_bool(&hash, m == b->entry_module);
   hash_bool(&hash, options->optimize);
@@ -452,7 +451,7 @@ static bool can_use_per_file_debug(const MsCheckProgram *program, const BackendO
   if (program->user_modules <= 1 || program->user_modules > program->modules.len) return false;
   if (options->cache != NULL && options->cache->mode != MS_CACHE_OFF) {
     for (uint32_t m = 0; m < program->user_modules; m++) {
-      if (!program->modules.ptr[m].has_mod_key || !program->modules.ptr[m].has_own_key) return false;
+      if (!program->modules.ptr[m].has_mod_key) return false;
     }
   }
   return true;

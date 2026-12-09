@@ -408,7 +408,7 @@ static void result_borrow_callable(void *ctx, const MsOwnCallable *c) {
   if (c->node < pass->facts->node_count) pass->facts->result_borrows[c->node] = declared_mask(pass, c->func, c->method);
 }
 
-void ms_own_result_borrows(MsCheckProgram *program, MsClassifier *classes, bool check_mixed) {
+MsTy **ms_own_declared_borrows(MsCheckProgram *program) {
   MsTy **written = ms_alloc_zeroed((program->modules.len + 1) * sizeof *written);
   for (uint32_t m = 0; m < program->modules.len; m++) {
     written[m] = ms_alloc_zeroed(((size_t)program->modules.ptr[m].facts.node_count + 1) * sizeof *written[m]);
@@ -421,29 +421,32 @@ void ms_own_result_borrows(MsCheckProgram *program, MsClassifier *classes, bool 
   }
   const MsName self_name = ms_names_intern(program->names, ms_span_of_text("self"));
   for (uint32_t m = 0; m < program->modules.len; m++) {
-    if (program->modules.ptr[m].own_cached || program->modules.ptr[m].facts.result_borrows == NULL) continue;
+    if (program->modules.ptr[m].facts.result_borrows == NULL) continue;
     Pass pass = {.program = program, .facts = &program->modules.ptr[m].facts,
                  .self_module = m, .self_name = self_name, .written = written[m]};
     ms_own_module_callables(program->modules.ptr[m].tree, MS_OWN_CALL_DEFERRED, result_borrow_callable, &pass);
   }
-  for (uint32_t m = 0; check_mixed && m < program->user_modules && m < program->modules.len; m++) {
-    if (!ms_check_is_user_module(program, m) || program->modules.ptr[m].own_cached ||
-        program->modules.ptr[m].facts.result_borrows == NULL) {
-      continue;
-    }
-    const MsModule *tree = program->modules.ptr[m].tree;
-    Pass pass = {.program = program, .classes = classes, .facts = &program->modules.ptr[m].facts,
-                 .self_module = m, .self_name = self_name, .written = written[m]};
-    for (uint32_t i = 0; i < tree->ndecls; i++) {
-      pass.method = false;
-      pass.call_views = true;
-      ms_walk_decl(&(MsVisitor){.ctx = &pass, .expr = report_lambda}, tree->decls[i]);
-      (void)ms_own_decl_callables(tree->decls[i], MS_OWN_CALL_DEFERRED, mixed_callable, &pass);
-    }
-    view_list_free(&pass.views);
-  }
+  return written;
+}
+
+void ms_own_declared_free(MsCheckProgram *program, MsTy **written) {
   for (uint32_t m = 0; m < program->modules.len; m++) ms_free(written[m]);
   ms_free(written);
+}
+
+void ms_own_result_mixed(MsCheckProgram *program, MsClassifier *classes, MsTy **written, uint32_t m) {
+  const MsName self_name = ms_names_intern(program->names, ms_span_of_text("self"));
+  if (m >= program->user_modules || !ms_check_is_user_module(program, m) || program->modules.ptr[m].facts.result_borrows == NULL) return;
+  const MsModule *tree = program->modules.ptr[m].tree;
+  Pass pass = {.program = program, .classes = classes, .facts = &program->modules.ptr[m].facts,
+               .self_module = m, .self_name = self_name, .written = written[m]};
+  for (uint32_t i = 0; i < tree->ndecls; i++) {
+    pass.method = false;
+    pass.call_views = true;
+    ms_walk_decl(&(MsVisitor){.ctx = &pass, .expr = report_lambda}, tree->decls[i]);
+    (void)ms_own_decl_callables(tree->decls[i], MS_OWN_CALL_DEFERRED, mixed_callable, &pass);
+  }
+  view_list_free(&pass.views);
 }
 
 /* ---- escaping closures & parameter transfer modes ---- */
@@ -490,7 +493,7 @@ typedef struct EscScan {
   EscItemList items; /* returns, bindings and assignments; calls and names */
 } EscScan;
 
-typedef struct Escapes { MsCheckProgram *program; EscMod *modules; uint32_t module; } Escapes;
+typedef struct Escapes { MsCheckProgram *program; EscMod mod; uint32_t module; } Escapes;
 
 static void esc_collect_cb(void *ctx, const MsOwnCallable *c) {
   esc_callable_list_push(ctx, (EscCallable){c->params, c->body});
@@ -531,7 +534,7 @@ static bool esc_joins(const Escapes *p, const MsCall *call, const MsCallArg *arg
 }
 
 static void esc_flag(Escapes *p, MsNode node, uint8_t bit) {
-  if (node < p->program->modules.ptr[p->module].facts.node_count) esc_set(&p->modules[p->module], node, bit);
+  if (node < p->program->modules.ptr[p->module].facts.node_count) esc_set(&p->mod, node, bit);
 }
 
 static void esc_mark_res_kept(Escapes *p, const MsExpr *e) {
@@ -567,7 +570,7 @@ static void esc_visit_call(Escapes *p, const MsExpr *call) {
   const MsExpr *callee = ms_own_unwrap_callable(call->u.call.callee);
   if (callee->kind == MS_E_NAME || callee->kind == MS_E_LAMBDA || callee->kind == MS_E_MEMBER) esc_flag(p, callee->id, EF_OK);
   const MsFacts *facts = &p->program->modules.ptr[p->module].facts;
-  EscMod *mod = &p->modules[p->module];
+  EscMod *mod = &p->mod;
   const MsCall *fact = ms_facts_call(facts, call->id);
   /* a call result that is only the receiver of a call that borrows it is dropped when the statement ends */
   if (fact != NULL && fact->arg_count != 0 && callee->kind == MS_E_MEMBER && callee->u.member.left->kind == MS_E_CALL &&
@@ -612,7 +615,7 @@ static void esc_visit_call(Escapes *p, const MsExpr *call) {
 
 static void esc_uses_expr(void *ctx, const MsExpr *e) {
   Escapes *p = ctx;
-  EscMod *mod = &p->modules[p->module];
+  EscMod *mod = &p->mod;
   const MsFacts *facts = &p->program->modules.ptr[p->module].facts;
   uint32_t b = 0;
   if (e->kind != MS_E_NAME || !ms_bind_of(facts, e->id, &b) || b >= facts->node_count || e->id >= facts->node_count) return;
@@ -713,7 +716,7 @@ static bool esc_expr_escapes(const EscMod *st, const MsFacts *facts, const EscSc
 }
 
 static void esc_settle(Escapes *p, uint32_t mod, EscScan *scan) {
-  EscMod *st = &p->modules[mod];
+  EscMod *st = &p->mod;
   MsFacts *facts = &p->program->modules.ptr[mod].facts;
   p->module = mod;
   esc_clear(st, EF_OK | EF_HOLDN | EF_KEPT_RES);
@@ -783,7 +786,7 @@ static void esc_settle(Escapes *p, uint32_t mod, EscScan *scan) {
 
 static void esc_report_kept_fn_params(const Escapes *p, uint32_t mod) {
   if (p->program->diagnostics.len != 0) return;
-  const EscMod *st = &p->modules[mod];
+  const EscMod *st = &p->mod;
   const MsFacts *facts = &p->program->modules.ptr[mod].facts;
   for (size_t at = 0; at < st->callables.len; at++) {
     const EscCallable *c = &st->callables.ptr[at];
@@ -802,56 +805,44 @@ static void esc_report_kept_fn_params(const Escapes *p, uint32_t mod) {
   }
 }
 
-void ms_own_escapes(MsCheckProgram *program) {
-  const size_t count = program->modules.len;
+void ms_own_escapes(MsCheckProgram *program, uint32_t m) {
+  MsFacts *facts = &program->modules.ptr[m].facts;
+  if (facts->uses == NULL) return;
   MsArena arena = ms_arena_new();
-  Escapes pass = {.program = program, .modules = MS_ARENA_NEW_ARRAY(&arena, EscMod, count + 1)};
-  EscScan *scans = MS_ARENA_NEW_ARRAY(&arena, EscScan, count + 1);
-  for (size_t m = 0; m < count; m++) {
-    MsFacts *facts = &program->modules.ptr[m].facts;
-    pass.modules[m] = (EscMod){0};
-    scans[m] = (EscScan){.facts = facts};
-    if (program->modules.ptr[m].own_cached || facts->uses == NULL) continue;
-    pass.modules[m].flags = MS_ARENA_NEW_ARRAY(&arena, uint8_t, facts->node_count + 1);
-    ms_own_module_callables(program->modules.ptr[m].tree, MS_OWN_CALL_TESTS, esc_collect_cb, &pass.modules[m].callables);
-    for (size_t at = 0; at < pass.modules[m].callables.len; at++) {
-      ms_walk_callable(&(MsVisitor){.ctx = &scans[m], .stmt = esc_scan_stmt, .expr = esc_scan_expr},
-                       pass.modules[m].callables.ptr[at].params, pass.modules[m].callables.ptr[at].body);
-    }
+  Escapes pass = {.program = program, .mod = {.flags = MS_ARENA_NEW_ARRAY(&arena, uint8_t, facts->node_count + 1)}};
+  EscMod *st = &pass.mod;
+  EscScan scan = {.facts = facts};
+  ms_own_module_callables(program->modules.ptr[m].tree, MS_OWN_CALL_TESTS, esc_collect_cb, &st->callables);
+  for (size_t at = 0; at < st->callables.len; at++) {
+    ms_walk_callable(&(MsVisitor){.ctx = &scan, .stmt = esc_scan_stmt, .expr = esc_scan_expr},
+                     st->callables.ptr[at].params, st->callables.ptr[at].body);
   }
-  for (size_t m = 0; m < count; m++) if (pass.modules[m].flags != NULL) esc_settle(&pass, (uint32_t)m, &scans[m]);
-  for (size_t m = 0; m < count; m++) {
-    const EscMod *st = &pass.modules[m];
-    const MsFacts *facts = &program->modules.ptr[m].facts;
-    if (st->flags == NULL) continue;
-    esc_report_kept_fn_params(&pass, (uint32_t)m);
-    for (size_t at = 0; at < scans[m].lambdas.len; at++) {
-      const MsExpr *expr = scans[m].lambdas.ptr[at];
-      if (expr->kind != MS_E_MEMBER || !esc_expr_escapes(st, facts, &scans[m], expr) ||
-          !ms_own_method_mutates(program, facts, expr, false)) {
-        continue;
-      }
-      ms_own_reportf(program, (uint32_t)m, expr->pos,
-                     "this method value changes `%E`, so it cannot be returned, stored or passed to a moving parameter; keep "
-                     "it local, or write a closure that returns a new value instead of changing `%E`",
-                     expr->u.member.left, expr->u.member.left);
+  esc_settle(&pass, m, &scan);
+  esc_report_kept_fn_params(&pass, m);
+  for (size_t at = 0; at < scan.lambdas.len; at++) {
+    const MsExpr *expr = scan.lambdas.ptr[at];
+    if (expr->kind != MS_E_MEMBER || !esc_expr_escapes(st, facts, &scan, expr) ||
+        !ms_own_method_mutates(program, facts, expr, false)) {
+      continue;
     }
+    ms_own_reportf(program, m, expr->pos,
+                   "this method value changes `%E`, so it cannot be returned, stored or passed to a moving parameter; keep "
+                   "it local, or write a closure that returns a new value instead of changing `%E`",
+                   expr->u.member.left, expr->u.member.left);
   }
-  for (size_t m = 0; m < count; m++) {
-    esc_callable_list_free(&pass.modules[m].callables);
-    esc_tie_list_free(&pass.modules[m].ties);
-    esc_tie_list_free(&pass.modules[m].stored);
-    ms_bind_id_list_free(&pass.modules[m].flagged);
-    esc_bound_list_free(&scans[m].call_bound);
-    esc_alias_list_free(&scans[m].aliases);
-    esc_bound_list_free(&scans[m].bound);
-    ms_expr_ptr_list_free(&scans[m].lambdas);
-    esc_item_list_free(&scans[m].items);
-    for (size_t at = 0; at < scans[m].loops.len; at++) {
-      ms_bind_id_list_free(&scans[m].loops.ptr[at].declared);
-      ms_expr_ptr_list_free(&scans[m].loops.ptr[at].lambdas);
-    }
-    esc_loop_list_free(&scans[m].loops);
+  esc_callable_list_free(&st->callables);
+  esc_tie_list_free(&st->ties);
+  esc_tie_list_free(&st->stored);
+  ms_bind_id_list_free(&st->flagged);
+  esc_bound_list_free(&scan.call_bound);
+  esc_alias_list_free(&scan.aliases);
+  esc_bound_list_free(&scan.bound);
+  ms_expr_ptr_list_free(&scan.lambdas);
+  esc_item_list_free(&scan.items);
+  for (size_t at = 0; at < scan.loops.len; at++) {
+    ms_bind_id_list_free(&scan.loops.ptr[at].declared);
+    ms_expr_ptr_list_free(&scan.loops.ptr[at].lambdas);
   }
+  esc_loop_list_free(&scan.loops);
   ms_arena_free(&arena);
 }
