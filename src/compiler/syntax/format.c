@@ -253,10 +253,6 @@ bool fmt_token_space(const MsToken *tokens, size_t at) {
     const int closes = fmt_closes_parameter_list(tokens, at);
     return closes < 0 ? tokens[at].lo != tokens[at - 1].hi : closes == 1;
   }
-  if (previous == MS_T_RBracket && current == MS_T_Name && at >= 3 &&
-      tokens[at - 3].kind == MS_T_LBracket && tokens[at - 2].kind == MS_T_Number) {
-    return false;
-  }
   if (current == MS_T_LBracket && (previous == MS_T_Name || previous == MS_T_SelfKw ||
                                    previous == MS_T_RBracket || previous == MS_T_RParen)) {
     return previous == MS_T_Name && tokens[at].lo != tokens[at - 1].hi;

@@ -3,26 +3,26 @@
 import Ptr from "@std/c.ms"
 
 type NormalType {
-	bad [4]Int32
+	bad Array[Int32, 4]
 }
 
 extern type ZeroLen {
-	empty [0]UInt8
+	empty Array[UInt8, 0]
 }
 
 extern type NonNullPtrArr {
-	ptrs [2]Ptr[Int32]
+	ptrs Array[Ptr[Int32], 2]
 }
 
 extern type NonCArr {
-	names [2]String
+	names Array[String, 2]
 }
 
 extern type Small {
-	vals [4]Int32
+	vals Array[Int32, 4]
 }
 
-fn bad_param(x [4]Int32) Void {
+fn bad_param(x Array[Int32, 4]) Void {
 	_x := x
 }
 

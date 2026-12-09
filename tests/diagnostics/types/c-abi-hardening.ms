@@ -9,7 +9,7 @@ extern type BadPtrField {
 }
 
 extern type ArrBox {
-	vals[4]Int32
+	vals Array[Int32, 4]
 }
 
 extern fn bad_ptr_param(p Ptr[String]) Void

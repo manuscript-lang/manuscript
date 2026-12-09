@@ -36,7 +36,7 @@
           "file": "c-abi-hardening.ms",
           "line": 15,
           "column": 25,
-          "offset": 258
+          "offset": 266
         }
       },
       {
@@ -47,7 +47,7 @@
           "file": "c-abi-hardening.ms",
           "line": 17,
           "column": 25,
-          "offset": 303
+          "offset": 311
         }
       },
       {
@@ -58,7 +58,7 @@
           "file": "c-abi-hardening.ms",
           "line": 19,
           "column": 30,
-          "offset": 346
+          "offset": 354
         }
       },
       {
@@ -69,7 +69,7 @@
           "file": "c-abi-hardening.ms",
           "line": 21,
           "column": 30,
-          "offset": 406
+          "offset": 414
         }
       },
       {
@@ -80,7 +80,7 @@
           "file": "c-abi-hardening.ms",
           "line": 23,
           "column": 25,
-          "offset": 454
+          "offset": 462
         }
       },
       {
@@ -91,7 +91,7 @@
           "file": "c-abi-hardening.ms",
           "line": 25,
           "column": 25,
-          "offset": 493
+          "offset": 501
         }
       },
       {
@@ -102,7 +102,7 @@
           "file": "c-abi-hardening.ms",
           "line": 27,
           "column": 28,
-          "offset": 535
+          "offset": 543
         }
       },
       {
@@ -113,7 +113,7 @@
           "file": "c-abi-hardening.ms",
           "line": 33,
           "column": 9,
-          "offset": 665
+          "offset": 673
         }
       },
       {
@@ -124,7 +124,7 @@
           "file": "c-abi-hardening.ms",
           "line": 36,
           "column": 15,
-          "offset": 731
+          "offset": 739
         }
       }
     ],

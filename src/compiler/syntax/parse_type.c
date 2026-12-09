@@ -39,6 +39,45 @@ MsTypeRef *parse_copy_type(Parser *p, const MsTypeRef *t) {
   return c;
 }
 
+/* `Array[T, N]`: a fixed-size inline C array of N elements of type T. */
+MS_NODISCARD static bool array_type(Parser *p, MsToken name, MsTypeRef **out) {
+  MsTypeRef *elem = NULL;
+  MsToken len_tok = {0};
+  if (!parse_need(p, MS_T_LBracket) || !parse_typ(p, &elem)) {
+    return false;
+  }
+  if (parse_take(p, MS_T_RBracket)) { /* Array[T] is no array type: the checker points to List[T] */
+    MsTypeRefs args = {MS_ARENA_NEW_ARRAY(p->arena, MsTypeRef *, 1), 1};
+    args.ptr[0] = elem;
+    *out = parse_mk_named_type(p, name.pos, parse_sym(p, name), args);
+    return true;
+  }
+  if (!parse_need(p, MS_T_Comma) || !parse_need_token(p, MS_T_Number, &len_tok)) {
+    return false;
+  }
+  uint64_t len = 0;
+  const MsSpan text = parse_text(p, len_tok);
+  for (size_t i = 0; i < text.len; i++) {
+    if (text.ptr[i] == '_') {
+      continue;
+    }
+    if (text.ptr[i] < '0' || text.ptr[i] > '9') {
+      return parse_fail(p, len_tok, ms_span_of_text("fixed-size array length must be a decimal integer"));
+    }
+    len = len * 10u + (uint64_t)(text.ptr[i] - '0');
+    if (len > 1000000u) {
+      return parse_fail(p, len_tok, ms_span_of_text("fixed-size array length exceeds maximum (1000000)"));
+    }
+  }
+  if (!parse_need(p, MS_T_RBracket)) {
+    return false;
+  }
+  MsTypeRef *t = MS_ARENA_NEW(p->arena, MsTypeRef);
+  *t = (MsTypeRef){.id = parse_new_id(p), .pos = name.pos, .kind = MS_TYPE_ARRAY, .array_len = (uint32_t)len, .result = elem};
+  *out = t;
+  return true;
+}
+
 MS_NODISCARD bool parse_named_type(Parser *p, MsTypeRef **out) {
   MsToken name = {0};
   if (!parse_need_token(p, MS_T_Name, &name)) {
@@ -72,6 +111,9 @@ MS_NODISCARD bool parse_named_type(Parser *p, MsTypeRef **out) {
     return parse_fail(
         p, parse_peek(p),
         ms_span_of_text("there is no Nullable[T] spelling; write T? instead, e.g. Int? or (fn(Int) Int)?"));
+  }
+  if (parse_kind(p) == MS_T_LBracket && ms_span_is_text(full_s, "Array")) {
+    return array_type(p, name, out);
   }
   if (parse_take(p, MS_T_LBracket)) {
     if ((p->speculative > 0 && !parse_type_bracket(p, p->at - 1)) || !parse_type_args(p, &args)) {
@@ -266,31 +308,10 @@ MS_NODISCARD static bool typ_inner(Parser *p, MsTypeRef **out) {
     if (!parse_need(p, MS_T_RParen)) {
       return false;
     }
-  } else if (parse_take(p, MS_T_LBracket)) {
-    MsToken len_tok = {0};
-    if (!parse_need_token(p, MS_T_Number, &len_tok)) {
-      return false;
-    }
-    uint64_t len = 0;
-    const MsSpan text = parse_text(p, len_tok);
-    for (size_t i = 0; i < text.len; i++) {
-      if (text.ptr[i] == '_') {
-        continue;
-      }
-      if (text.ptr[i] < '0' || text.ptr[i] > '9') {
-        return parse_fail(p, len_tok, ms_span_of_text("fixed-size array length must be a decimal integer"));
-      }
-      len = len * 10u + (uint64_t)(text.ptr[i] - '0');
-      if (len > 1000000u) {
-        return parse_fail(p, len_tok, ms_span_of_text("fixed-size array length exceeds maximum (1000000)"));
-      }
-    }
-    MsTypeRef *elem = NULL;
-    if (!parse_need(p, MS_T_RBracket) || !parse_typ(p, &elem)) {
-      return false;
-    }
-    t = MS_ARENA_NEW(p->arena, MsTypeRef);
-    *t = (MsTypeRef){.id = parse_new_id(p), .pos = first.pos, .kind = MS_TYPE_ARRAY, .array_len = (uint32_t)len, .result = elem};
+  } else if (parse_kind(p) == MS_T_LBracket) {
+    return parse_fail(p, parse_peek(p),
+                      ms_span_of_text("a fixed-size array is written Array[T, N], e.g. Array[Int16, 3], and only in "
+                                      "extern type fields; use List[T] for a growable list"));
   } else if (!parse_named_type(p, &t)) {
     return false;
   }
