@@ -501,15 +501,21 @@ bool link_emit_tables_set(MsSpan llvm, const MsSpan *table_symbols, uint32_t cou
 #define EMIT_TBAA_SCALAR_TAG 900002
 #define EMIT_TBAA_HEADER 900003
 #define EMIT_TBAA_HEADER_TAG 900004
+#define EMIT_TBAA_MEMORY 900008
+#define EMIT_TBAA_FLAG 900010
 
 static void write_tbaa(MsStrBuild *out) {
   ms_strbuild_printf(out,
                      "!%d = !{!\"ms.tbaa\"}\n!%d = !{!\"ms.scalar-elem\", !%d, i64 0}\n!%d = !{!%d, !%d, i64 0}\n"
                      "!%d = !{!\"ms.list-header\", !%d, i64 0}\n!%d = !{!%d, !%d, i64 0}\n!%d = !{}\n"
-                     "!%d = !{!\"branch_weights\", i32 1, i32 64}\n!%d = !{!\"branch_weights\", i32 64, i32 1}\n",
-                     EMIT_TBAA_ROOT, EMIT_TBAA_SCALAR, EMIT_TBAA_ROOT, EMIT_TBAA_SCALAR_TAG, EMIT_TBAA_SCALAR,
-                     EMIT_TBAA_SCALAR, EMIT_TBAA_HEADER, EMIT_TBAA_ROOT, EMIT_TBAA_HEADER_TAG, EMIT_TBAA_HEADER,
-                     EMIT_TBAA_HEADER, EMIT_METADATA_EMPTY, EMIT_PROF_FIRST_COLD, EMIT_PROF_SECOND_COLD);
+                     "!%d = !{!\"branch_weights\", i32 1, i32 64}\n!%d = !{!\"branch_weights\", i32 64, i32 1}\n"
+                     "!%d = !{!\"ms.memory\", !%d, i64 0}\n!%d = !{!%d, !%d, i64 0}\n"
+                     "!%d = !{!\"ms.unwinding\", !%d, i64 0}\n!%d = !{!%d, !%d, i64 0}\n",
+                     EMIT_TBAA_ROOT, EMIT_TBAA_SCALAR, EMIT_TBAA_MEMORY, EMIT_TBAA_SCALAR_TAG, EMIT_TBAA_SCALAR,
+                     EMIT_TBAA_SCALAR, EMIT_TBAA_HEADER, EMIT_TBAA_MEMORY, EMIT_TBAA_HEADER_TAG, EMIT_TBAA_HEADER,
+                     EMIT_TBAA_HEADER, EMIT_METADATA_EMPTY, EMIT_PROF_FIRST_COLD, EMIT_PROF_SECOND_COLD,
+                     EMIT_TBAA_MEMORY, EMIT_TBAA_ROOT, EMIT_TBAA_MEMORY_TAG, EMIT_TBAA_MEMORY, EMIT_TBAA_MEMORY,
+                     EMIT_TBAA_FLAG, EMIT_TBAA_ROOT, EMIT_TBAA_FLAG_TAG, EMIT_TBAA_FLAG, EMIT_TBAA_FLAG);
 }
 
 static MsSpan file_basename(MsSpan name) {
@@ -566,6 +572,7 @@ static bool emit_unit(const MirModule *module, const MirData *data, const MirCgu
   }
   EmitHints hints = {.arena = ms_arena_new()};
   hints.purity = MS_ARENA_NEW_ARRAY(&hints.arena, uint8_t, module->funcs.len);
+  cx.parks = mir_parking_funcs(&hints.arena, module);
   bool ok = true;
   for (uint32_t i = 0; i < count; i++) {
     const uint32_t gfi = cgu != NULL ? cgu->funcs[i] : i;

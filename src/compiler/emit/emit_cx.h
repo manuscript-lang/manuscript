@@ -30,6 +30,10 @@ typedef struct EmitPoison {
 #define EMIT_METADATA_EMPTY 900005
 #define EMIT_PROF_FIRST_COLD 900006
 #define EMIT_PROF_SECOND_COLD 900007
+/* TBAA tags: any memory the program can name (what a C pointer may point at), and the task's unwinding flag,
+ * which no pointer of the program reaches. */
+#define EMIT_TBAA_MEMORY_TAG 900009
+#define EMIT_TBAA_FLAG_TAG 900011
 
 typedef struct EmitCx {
   const MirModule *module;
@@ -50,6 +54,8 @@ typedef struct EmitCx {
   const bool *is_opt_none;
   const MirBlock *forward;
   bool unwind_byte;
+  const bool *parks;        /* mir_parking_funcs of the module */
+  const bool *unwind_entry; /* mir_unwind_entries of the function; NULL when it does not read the flag or may run while unwinding */
   const int64_t *iconst;
   const bool *narrow;
   const bool *low;

@@ -15,6 +15,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Strings record their spare room in the length word](strings-record-their-spare-room-in-the-length-word.md): bits 31..60 hold spare capacity for in-place `opt_appendfast` appends.
 - [Name lookups in a function are indexed, not scanned](name-lookups-in-a-function-are-indexed-not-scanned.md): per-name scope index keeps large-function checking fast.
 - [Addresses are LLVM pointers, handles stay words](addresses-are-llvm-pointers-handles-stay-words.md): MIR `ptr` is an LLVM `ptr` register; runtime handles stay `i64`.
+- [The unwinding flag is clear in normal code](the-unwinding-flag-is-clear-in-normal-code.md): one analysis feeds `opt_unwind_sites` and the emitter's `llvm.assume` facts.
 - [Debug suffixes hid lines from the copy-forwarding pass](debug-suffixes-hid-lines-from-the-copy-forwarding-pass.md): `emit_passes.c` strips/restores `, !dbg` when matching instructions.
 - [Fallible native calls share one error builder](fallible-native-calls-share-one-error-builder.md): status-to-`Error` conversion shares one helper instead of per-call inlining.
 - [Callback adapters do not change generic type identity](callback-adapters-do-not-change-generic-type-identity.md): reader conversion applies at callable boundaries while preserving nested callback modes.

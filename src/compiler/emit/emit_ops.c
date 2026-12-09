@@ -185,10 +185,13 @@ void emit_zero_leaf(EmitCx *cx, MirValue dst, uint32_t index, MirLeaf leaf) {
                                                     : " = add i64 0, 0\n");
 }
 
+/* A load or store through an address reaches memory the program can name, never the unwinding flag. */
+#define MEMORY_TBAA ", !tbaa !900009"
+
 static const char *header_tbaa(const EmitCx *cx, const MirInst *inst, MirValue value) {
   if (inst->imm.b == 2) return ", !tbaa !900004";
   const MirTyKind kind = (MirTyKind)mir_ty_data(cx->module, emit_value_type(cx, value))->kind;
-  return kind == MK_LIST || kind == MK_BYTES ? ", !tbaa !900004" : NULL;
+  return kind == MK_LIST || kind == MK_BYTES ? ", !tbaa !900004" : MEMORY_TBAA;
 }
 
 bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
@@ -338,7 +341,7 @@ bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     uint32_t n = cx->next++;
     ms_strbuild_printf(cx->out,
                        "  %%f%u = call ptr @llvm.frameaddress.p0(i32 0)\n  %%sp%u = ptrtoint ptr %%f%u to i64\n"
-                       "  %%so%u = call i64 asm \"\", \"=r,0\"(i64 %%sp%u)\n  %%sm%u = and i64 %%so%u, %lld\n"
+                       "  %%so%u = call i64 asm \"\", \"=r,0\"(i64 %%sp%u) nounwind memory(none)\n  %%sm%u = and i64 %%so%u, %lld\n"
                        "  %%c%u = add i64 %%sm%u, %lld\n  %%l%up = inttoptr i64 %%c%u to ptr\n  %%l%u = load i64, ptr %%l%up\n"
                        "  %%lm%u = add i64 %%l%u, %lld\n  %%v%u = icmp ult i64 %%sp%u, %%lm%u\n",
                        n, n, n, n, n, n, n, -(long long)MS_STACK_REGION, n, n, (long long)(MS_STACK_REGION - MS_STACK_CELL_LIMIT),
@@ -363,13 +366,13 @@ bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     emit_pointer(cx, inst->args[0], base, sizeof base);
     uint32_t n = cx->next++;
     if (inst->op == MOP_PtrLoadU) {
-      if (word) ms_strbuild_printf(cx->out, "  %%v%u = load %s, ptr %s\n", inst->res, emit_value_register_type(cx, inst->res), base);
-      else ms_strbuild_printf(cx->out, "  %%l%u = load %s, ptr %s\n  %%v%u = zext %s %%l%u to i64\n", n, type, base, inst->res, type, n);
+      if (word) ms_strbuild_printf(cx->out, "  %%v%u = load %s, ptr %s" MEMORY_TBAA "\n", inst->res, emit_value_register_type(cx, inst->res), base);
+      else ms_strbuild_printf(cx->out, "  %%l%u = load %s, ptr %s" MEMORY_TBAA "\n  %%v%u = zext %s %%l%u to i64\n", n, type, base, inst->res, type, n);
     } else if (word) {
-      ms_strbuild_printf(cx->out, "  store %s %%v%u, ptr %s\n", emit_value_register_type(cx, inst->args[1]), inst->args[1], base);
+      ms_strbuild_printf(cx->out, "  store %s %%v%u, ptr %s" MEMORY_TBAA "\n", emit_value_register_type(cx, inst->args[1]), inst->args[1], base);
     } else {
       ms_strbuild_printf(cx->out, "  %%t%u = trunc i64 %%v%u to %s\n  store %s %%t%u, ptr %s%s\n",
-                         n, inst->args[1], type, type, n, base, type[1] == '8' && type[2] == 0 ? ", !tbaa !900002" : "");
+                         n, inst->args[1], type, type, n, base, type[1] == '8' && type[2] == 0 ? ", !tbaa !900002" : MEMORY_TBAA);
     }
     return true;
   }

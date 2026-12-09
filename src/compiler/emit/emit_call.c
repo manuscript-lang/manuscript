@@ -593,7 +593,7 @@ void emit_unwinding_address(EmitCx *cx) {
   MsStrBuild *out = cx->out;
   ms_strbuild_printf(out,
                      "  %%ubf = call ptr @llvm.frameaddress.p0(i32 0)\n  %%ubs = ptrtoint ptr %%ubf to i64\n"
-                     "  %%ubo = call i64 asm \"\", \"=r,0\"(i64 %%ubs)\n"
+                     "  %%ubo = call i64 asm \"\", \"=r,0\"(i64 %%ubs) nounwind memory(none)\n"
                      "  %%ubm = and i64 %%ubo, %lld\n  %%ubc = add i64 %%ubm, %lld\n"
                      "  %%ubhp = inttoptr i64 %%ubc to ptr\n  %%ubh = load ptr, ptr %%ubhp, !invariant.load !%d\n"
                      "  %%ubp = getelementptr i8, ptr %%ubh, i64 %d\n",
@@ -605,7 +605,7 @@ static bool call_runtime(EmitCx *cx, const MirInst *inst, uint32_t block, uint32
   const MirExtern *def = &cx->module->externs.ptr[inst->imm.a];
   if (def->role == MR_UNWINDING && inst->res != MIR_NONE) {
     const uint32_t n = cx->next++;
-    ms_strbuild_printf(cx->out, "  %%u%u = load i8, ptr %%ubp\n  %%v%u = icmp ne i8 %%u%u, 0\n", n, inst->res, n);
+    ms_strbuild_printf(cx->out, "  %%u%u = load i8, ptr %%ubp, !tbaa !%d\n  %%v%u = icmp ne i8 %%u%u, 0\n", n, EMIT_TBAA_FLAG_TAG, inst->res, n);
     return true;
   }
   bool done = false;
