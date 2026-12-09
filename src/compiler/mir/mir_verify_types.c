@@ -72,6 +72,12 @@ static inline bool mvt_elem_of(const MvtCx *c, MirTy t, MirTyKind kind, MirTy *e
   return true;
 }
 
+static inline bool mvt_opt_elem(const MvtCx *c, MirTy t, MirTy *elem) {
+  if (!mir_ty_is_opt(c->m, t)) { return false; }
+  *elem = mir_opt_elem(c->m, t);
+  return true;
+}
+
 typedef enum MvtMode { MVT_UNSET = 0, MVT_TABLE = 1, MVT_CUSTOM = 2 } MvtMode;
 typedef enum MvtTy {
   MT_ANY = 0, MT_NO_RES, MT_VOID, MT_BOOL, MT_INT, MT_UINT64, MT_PTR,
@@ -153,13 +159,13 @@ static bool mvt_check_ty(const MvtCx *c, uint8_t spec, MirTy t, MirTy *elem) {
   case MT_INT_OR_BOOL: return mvt_is_int(c, t) || t == MIR_BOOL;
   case MT_LIST: return mvt_elem_of(c, t, MK_LIST, elem);
   case MT_SEQ: if (mvt_kind(c, t) == MK_BYTES) { *elem = MIR_UINT8; return true; } return mvt_elem_of(c, t, MK_LIST, elem);
-  case MT_OPT: return mvt_elem_of(c, t, MK_OPT, elem);
+  case MT_OPT: return mvt_opt_elem(c, t, elem);
   case MT_ARRAY: return mvt_elem_of(c, t, MK_ARRAY, elem);
   case MT_ALT: return mvt_kind(c, t) == MK_ALT; case MT_IFACE: return mvt_kind(c, t) == MK_IFACE;
   case MT_SAME0: return t == mvt_t(c, 0);     case MT_ELEM: return t == *elem;
-  case MT_OPT_ARG0: return mvt_elem_of(c, t, MK_OPT, &inner) && inner == mvt_t(c, 0);
-  case MT_OPT_INT: return mvt_elem_of(c, t, MK_OPT, &inner) && inner == MIR_INT;
-  case MT_OPT_ANY_INT: return mvt_elem_of(c, t, MK_OPT, &inner) && mvt_is_int(c, inner);
+  case MT_OPT_ARG0: return mvt_opt_elem(c, t, &inner) && inner == mvt_t(c, 0);
+  case MT_OPT_INT: return mvt_opt_elem(c, t, &inner) && inner == MIR_INT;
+  case MT_OPT_ANY_INT: return mvt_opt_elem(c, t, &inner) && mvt_is_int(c, inner);
   case MT_IMM_TY: return t == c->in->imm.a;
   }
   return false;
@@ -286,8 +292,8 @@ static const char *mvt_custom(const MvtCx *c) {
   case MOP_Conv: { MVT_TRY(mvt_arity(c, 1));
     MirTy from = mvt_t(c, 0);
     bool opt = c->has_res &&
-               ((from == MIR_PTR && mvt_elem_of(c, c->res, MK_OPT, &elem) && mir_layouts_opt_boxed(c->v->layouts, elem)) ||
-                (c->res == MIR_PTR && mvt_elem_of(c, from, MK_OPT, &elem) && mir_layouts_opt_boxed(c->v->layouts, elem)));
+               ((from == MIR_PTR && mvt_opt_elem(c, c->res, &elem) && mir_layouts_opt_boxed(c->v->layouts, elem)) ||
+                (c->res == MIR_PTR && mvt_opt_elem(c, from, &elem) && mir_layouts_opt_boxed(c->v->layouts, elem)));
     bool ok = c->has_res && ((mvt_is_int(c, from) && mvt_is_int(c, c->res)) || (mvt_is_float(c, from) && mvt_is_float(c, c->res)) ||
                              (from == MIR_PTR && (c->res == MIR_UINT64 || mvt_kind(c, c->res) == MK_FN)) || opt);
     return mvt_want(ok, "conv takes matching int/float kinds or ptr/opt conversions");
@@ -354,7 +360,7 @@ static const char *mvt_custom(const MvtCx *c) {
     if (!c->has_res || !(mvt_elem_of(c, c->res, MK_LIST, &elem) || mir_ty_is_map_or_set(c->m, c->res))) { return "const.view yields a list or a map"; }
     return mvt_want(im->tag == MI_INT && (uint64_t)im->i < c->m->list_consts.len, "bad const.view");
   case MOP_OptView: MVT_TRY(mvt_arity(c, 1));
-    return mvt_want(c->has_res && mvt_elem_of(c, c->res, MK_OPT, &elem) && elem == mvt_t(c, 0) &&
+    return mvt_want(c->has_res && mvt_opt_elem(c, c->res, &elem) && elem == mvt_t(c, 0) &&
                     !mir_layouts_opt_boxed(c->v->layouts, mvt_t(c, 0)), "bad opt.view");
   case MOP_ClosureNew: return mvt_closure_new(c);
   case MOP_ClosureCap: case MOP_ClosureCapAddr: MVT_TRY(mvt_arity(c, 1));

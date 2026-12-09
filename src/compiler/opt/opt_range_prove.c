@@ -28,7 +28,7 @@ static const MirTyData *rl_ty(const RgLen *c, MirValue v) { return mir_ty_data(c
 
 static bool rl_is_list(const RgLen *c, MirValue v) {
   const MirTyData *d = rl_ty(c, v);
-  return d->kind == MK_LIST || (d->kind == MK_OPT && mir_ty_data(c->m, d->elem)->kind == MK_LIST);
+  return d->kind == MK_LIST || (d->is_opt && mir_ty_data(c->m, d->elem)->kind == MK_LIST);
 }
 
 static const MirTypeDef *rl_def(const RgLen *c, MirValue v) {

@@ -96,7 +96,7 @@ static void settle_moved_vars(LowerFn *fn, uint32_t scope, uint32_t closes_seq, 
     MirValue val = mir_b_use_var(&fn->b, e->var);
     MsTy checked = e->checked;
     MirBlock join = 0;
-    if (fn_val_kind(fn, val) == MK_OPT) {
+    if (fn_ty_data(fn, fn_val_ty(fn, val))->is_opt) {
       const MirBlock present = mir_b_new_block(&fn->b), absent = mir_b_new_block(&fn->b);
       join = mir_b_new_block(&fn->b);
       mir_b_cond(&fn->b, mir_b_opt_is_some(&fn->b, val), present, absent);

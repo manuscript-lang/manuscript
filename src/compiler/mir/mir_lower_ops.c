@@ -266,8 +266,8 @@ static LowerKind kind_of(LowerCx *cx, MirTy ty) {
   if (mir_is_str_like(&cx->layouts, ty)) return LK_STR;
   const MirTyData *data = mir_ty_data(cx->module, ty);
   const bool obj = data->kind == MK_FN || (data->kind == MK_OBJ && data->obj_class != MIR_OBJ_COLLECTION) ||
-                   (data->kind == MK_OPT && mir_opt_is_nullable(&cx->layouts, data->elem) &&
-                    !mir_layouts_opt_boxed(&cx->layouts, data->elem));
+                   (data->is_opt && mir_opt_is_nullable(&cx->layouts, mir_opt_elem(cx->module, ty)) &&
+                    !mir_layouts_opt_boxed(&cx->layouts, mir_opt_elem(cx->module, ty)));
   return obj ? LK_OBJ : LK_GLUE;
 }
 

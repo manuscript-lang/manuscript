@@ -54,7 +54,7 @@ static MirTy lower_function(Lower *cx, MsTy ty) {
   }
   const MirTy ret = lower_type(cx, NULL, ms_ty_result(table, ty));
   const MirTyData *rk = mir_ty_data(cx->module, ret);
-  const bool iface_view = rk->kind == MK_IFACE || (rk->kind == MK_OPT && mir_ty_data(cx->module, rk->elem)->kind == MK_IFACE);
+  const bool iface_view = rk->kind == MK_IFACE || (rk->is_opt && mir_ty_data(cx->module, rk->elem)->kind == MK_IFACE);
   const bool ret_borrowed = ms_ty_result_ref(table, ty) && mir_needs_drop(cx->module, ret) && !iface_view;
   return mir_ty_fn(cx->module, tys, (uint32_t)count, ret, owned, ret_borrowed);
 }
@@ -343,11 +343,11 @@ static bool ensure(Lower *cx, MirTy ty) {
   const MirTyData *data = mir_ty_data(cx->module, ty);
   bool added = false;
   if (data->kind == MK_LIST) return ensure(cx, data->elem);
-  if (data->kind == MK_OPT) { added = ensure(cx, data->elem); data = mir_ty_data(cx->module, ty); }
+  if (data->is_opt) { added = ensure(cx, data->elem); data = mir_ty_data(cx->module, ty); }
   if (data->kind == MK_OBJ) {
     for (uint32_t at = 0; at < data->nargs; at++) added = ensure(cx, mir_ty_data(cx->module, ty)->args[at]) || added;
     if (mir_ty_data(cx->module, ty)->obj_class != MIR_OBJ_VALUE) return added;
-  } else if (data->kind != MK_TYPE && data->kind != MK_ALT && data->kind != MK_OPT) {
+  } else if (data->kind != MK_TYPE && data->kind != MK_ALT) {
     return added;
   }
   if (has_glue(cx, ty)) return added;
@@ -386,7 +386,7 @@ static MirValue combine_hash(LowerFn *fn, MirValue seed, MirValue next) {
 static MirValue hash_composite(LowerFn *fn, MirValue value, MirTy ty) {
   const MirTyData *d = fn_ty_data(fn, ty);
   if (d->kind == MK_OBJ) return fn_rt_cstr1(fn, "msstd_bigint_hash", value, MIR_INT);
-  if (d->kind == MK_OPT) {
+  if (d->is_opt) {
     LowerPick pick = lower_pick_begin(&fn->b, mir_b_opt_is_some(&fn->b, value), MIR_INT, MM_BORROW);
     lower_pick_else(&fn->b, &pick, combine_hash(fn, mir_b_iconst(&fn->b, 1), hash_value(fn, mir_b_opt_get(&fn->b, value, d->elem))));
     return lower_pick_end(&fn->b, &pick, mir_b_iconst(&fn->b, 0));
@@ -567,7 +567,7 @@ static void walk_hook_fields(Lower *cx, const MirField *fields, uint32_t count) 
 
 static void walk_hooks(Lower *cx, MirTy ty) {
   const MirTyData *data = mir_ty_data(cx->module, ty);
-  if (data->kind == MK_LIST || data->kind == MK_OPT) { walk_hooks(cx, data->elem); return; }
+  if (data->kind == MK_LIST || data->is_opt) { walk_hooks(cx, data->elem); return; }
   if (data->kind == MK_OBJ) {
     const uint32_t nargs = data->nargs;
     for (uint32_t at = 0; at < nargs; at++) walk_hooks(cx, mir_ty_data(cx->module, ty)->args[at]);

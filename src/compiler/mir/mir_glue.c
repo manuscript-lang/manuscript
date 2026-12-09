@@ -67,16 +67,15 @@ static uint32_t mirgl_extern(MirModule *module, const char *name, const MirTy *p
 }
 
 static bool mirgl_is_opt(const MirModule *module, MirTy ty, MirTy *inner) {
-  const MirTyData *data = mir_ty_data(module, ty);
-  if (data->kind != MK_OPT) { return false; }
-  *inner = data->elem;
+  if (!mir_ty_is_opt(module, ty)) { return false; }
+  *inner = mir_opt_elem(module, ty);
   return true;
 }
 
 static void children_of(const MirModule *module, MirTy ty, MirTyList *out) {
   const MirTyData *data = mir_ty_data(module, ty);
   switch ((MirTyKind)data->kind) {
-  case MK_OPT: case MK_LIST: case MK_ARRAY: mir_tylist_push(out, data->elem); return;
+  case MK_LIST: case MK_ARRAY: mir_tylist_push(out, data->elem); return;
   case MK_OBJ:
     for (uint32_t i = 0; i < data->nargs && mir_ty_is_map_or_set(module, ty); i++) {
       mir_tylist_push(out, data->args[i]);
@@ -122,10 +121,13 @@ static bool eligible(const MirModule *module, MirLayouts *layouts, MirTy ty) {
   const MirTyData *data = mir_ty_data(module, ty);
   bool kind = false;
   switch ((MirTyKind)data->kind) {
-  case MK_TYPE: case MK_ALT: case MK_LIST: case MK_BYTES: case MK_IFACE: case MK_ARRAY: kind = true; break;
-  case MK_OPT:
-    kind = (mir_layouts_opt_boxed(layouts, data->elem) || !mir_opt_is_nullable(layouts, data->elem)) &&
-           !mir_is_str_like(layouts, ty);
+  case MK_TYPE: case MK_LIST: case MK_BYTES: case MK_IFACE: case MK_ARRAY: kind = true; break;
+  case MK_ALT:
+    kind = true;
+    if (data->is_opt) {
+      const MirTy elem = mir_opt_elem(module, ty);
+      kind = (mir_layouts_opt_boxed(layouts, elem) || !mir_opt_is_nullable(layouts, elem)) && !mir_is_str_like(layouts, ty);
+    }
     break;
   case MK_OBJ: kind = mir_ty_is_map_or_set(module, ty); break;
   default: break;
@@ -216,14 +218,15 @@ static uint32_t drop_type(const GlCx *cx) {
 }
 
 static uint32_t drop_opt(const GlCx *cx) {
-  const bool boxed = mir_layouts_opt_boxed(cx->layouts, cx->data->elem);
+  const MirTy elem = mir_opt_elem(cx->module, cx->ty);
+  const bool boxed = mir_layouts_opt_boxed(cx->layouts, elem);
   MirBuilder b;
   MirValue value;
   gl_begin(&b, cx->module, cx->name, &cx->param, 1, MIR_VOID, &value);
   const MirBlock some = mir_b_new_block(&b), done = mir_b_new_block(&b);
   mir_b_cond(&b, mir_b_opt_is_some(&b, value), some, done);
   mir_b_switch_to(&b, some);
-  mir_b_drop(&b, boxed ? mir_b_opt_unbox(&b, value, cx->data->elem) : mir_b_opt_get(&b, value, cx->data->elem));
+  mir_b_drop(&b, boxed ? mir_b_opt_unbox(&b, value, elem) : mir_b_opt_get(&b, value, elem));
   mir_b_jmp(&b, done);
   mir_b_switch_to(&b, done);
   return gl_ret(&b, MIR_NONE);
@@ -395,8 +398,7 @@ static uint32_t mirgl_make_drop(MirModule *module, MirLayouts *layouts, MirTy ty
   const GlCx cx = {.module = module, .layouts = layouts, .name = name, .param = {ty, MM_MOVE}, .ty = ty, .data = data};
   switch ((MirTyKind)data->kind) {
   case MK_TYPE: return drop_type(&cx);
-  case MK_ALT: return drop_alt(&cx);
-  case MK_OPT: return drop_opt(&cx);
+  case MK_ALT: return data->is_opt ? drop_opt(&cx) : drop_alt(&cx);
   case MK_ARRAY: return array_glue(&cx, false);
   case MK_LIST: case MK_BYTES: return drop_list_end(module, ty, name, false);
   case MK_OBJ: return drop_obj(&cx);
@@ -424,7 +426,7 @@ static uint32_t clone_type(const GlCx *cx) {
 }
 
 static uint32_t clone_opt(const GlCx *cx) {
-  const MirTy elem = cx->data->elem;
+  const MirTy elem = mir_opt_elem(cx->module, cx->ty);
   MirBuilder b;
   MirValue value;
   gl_begin(&b, cx->module, cx->name, &cx->param, 1, cx->ty, &value);
@@ -539,8 +541,7 @@ static uint32_t mirgl_make_clone(MirModule *module, MirGlue *glue, MirLayouts *l
   const GlCx cx = {.module = module, .layouts = layouts, .name = name, .param = {ty, MM_BORROW}, .ty = ty, .data = data};
   switch ((MirTyKind)data->kind) {
   case MK_TYPE: return clone_type(&cx);
-  case MK_ALT: return clone_alt(&cx);
-  case MK_OPT: return clone_opt(&cx);
+  case MK_ALT: return data->is_opt ? clone_opt(&cx) : clone_alt(&cx);
   case MK_LIST: return clone_list(&cx);
   case MK_ARRAY: return array_glue(&cx, true);
   case MK_OBJ: return clone_obj(&cx);

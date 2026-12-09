@@ -237,11 +237,12 @@ static void fill_slot(ShapeBuild *build, MsShape *shape, MirTy ty) {
   shape->align = (uint16_t)mem.align;
 }
 
-static void optional_shape(ShapeBuild *build, MirTy ty, const MirTyData *data, MsShape *shape) {
+static void optional_shape(ShapeBuild *build, MirTy ty, MsShape *shape) {
+  const MirTy elem = mir_opt_elem(build->module, ty);
   MirLayouts *layouts = build->layouts;
   shape->kind = MS_SHAPE_OPTIONAL;
   fill_slot(build, shape, ty);
-  shape->elem = shape_of(build, data->elem);
+  shape->elem = shape_of(build, elem);
   if (mir_opt_has_flag(layouts, ty)) {
     const MsSpan leaves = mir_leaves(layouts, ty);
     uint32_t offsets[64] = {0};
@@ -253,7 +254,7 @@ static void optional_shape(ShapeBuild *build, MirTy ty, const MirTyData *data, M
       shape->extra = 8;
     }
   } else {
-    shape->flags |= MS_SHAPE_NULLABLE | (mir_layouts_opt_boxed(layouts, data->elem) ? MS_SHAPE_HEAP_PAYLOAD : 0);
+    shape->flags |= MS_SHAPE_NULLABLE | (mir_layouts_opt_boxed(layouts, elem) ? MS_SHAPE_HEAP_PAYLOAD : 0);
   }
 }
 
@@ -501,8 +502,8 @@ static uint32_t build_shape(ShapeBuild *build, MirTy ty, uint32_t index) {
     shape.kind = data->kind == MK_LIST ? MS_SHAPE_LIST : MS_SHAPE_BYTES;
     fill_slot(build, &shape, ty);
     shape.elem = data->kind == MK_LIST ? shape_of(build, data->elem) : MS_SHAPE_NONE;
-  } else if (data->kind == MK_OPT) {
-    optional_shape(build, ty, data, &shape);
+  } else if (data->is_opt) {
+    optional_shape(build, ty, &shape);
   } else if (data->kind == MK_TYPE) {
     record_shape(build, ty, data, &shape);
   } else if (data->kind == MK_ALT) {
@@ -707,7 +708,7 @@ static void plan_shape(const MirModule *module, MirLayouts *layouts, MirTy ty, M
   else if (collection && data->nargs > 1) { plan->kind = MIR_DESC_MAP; plan->inner[0] = arg_or_none(data, 0); plan->inner[1] = arg_or_none(data, 1); }
   else if (collection) { plan->kind = MIR_DESC_SET; plan->inner[0] = arg_or_none(data, 0); }
   else if (data->kind == MK_OBJ || data->kind == MK_FN ||
-           (data->kind == MK_OPT && mir_opt_is_nullable(layouts, data->elem))) plan->kind = MIR_DESC_SHARED;
+           (data->is_opt && mir_opt_is_nullable(layouts, mir_opt_elem(module, ty)))) plan->kind = MIR_DESC_SHARED;
   else if (!mir_needs_drop(module, ty)) plan->kind = MIR_DESC_POD;
   else { plan->kind = MIR_DESC_CUSTOM; plan->slot_glue = ty; }
 }

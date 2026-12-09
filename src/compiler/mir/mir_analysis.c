@@ -12,7 +12,7 @@ static bool result_is_borrow(const MirModule *module, const MirFunc *func, const
   case MOP_OptGet: case MOP_ClosureCap: case MOP_Load: case MOP_StrLit:
   case MOP_BytesLit: case MOP_ConstView: case MOP_OptView: case MOP_AltPlain: case MOP_OptNone:
     return true;
-  case MOP_Conv: return mir_ty_data(module, mir_value_ty(func, inst->res))->kind == MK_OPT;
+  case MOP_Conv: return mir_ty_is_opt(module, mir_value_ty(func, inst->res));
   case MOP_Undef: return inst->imm.tag == MI_INT && inst->imm.i == 1;
   case MOP_IfaceNew: return inst->imm.tag == MI_VTABLE && inst->imm.b != 0;
   case MOP_AltBorrow: case MOP_AltView: {

@@ -107,7 +107,7 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
     *out = fcmp(fn, MCC_EQ, mir_b_binop(&fn->b, MOP_FSub, args[0], args[0]), float_const(fn, 0.0, t0));
     return true;
   case SK_FTRUNC_INT:
-    if (argc != 1 || !is_float(t0) || fn_ty_data(fn, ret)->kind != MK_OPT || fn_ty_data(fn, ret)->elem != MIR_INT) return false;
+    if (argc != 1 || !is_float(t0) || fn_ty_data(fn, ret)->is_opt == false || fn_ty_data(fn, ret)->elem != MIR_INT) return false;
     *out = emit1(fn, MOP_F2IOpt, args[0], ret);
     return true;
   case SK_ICOMPARE:
@@ -135,7 +135,7 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
     *out = t0 == ret ? args[0] : emit1(fn, MOP_Conv, args[0], ret);
     return true;
   case SK_NARROW:
-    if (argc != 1 || !is_int(t0) || fn_ty_data(fn, ret)->kind != MK_OPT || !is_int(fn_ty_data(fn, ret)->elem)) return false;
+    if (argc != 1 || !is_int(t0) || fn_ty_data(fn, ret)->is_opt == false || !is_int(fn_ty_data(fn, ret)->elem)) return false;
     *out = emit1(fn, MOP_INarrowOpt, args[0], ret);
     return true;
   case SK_TO_FLOAT:
@@ -172,7 +172,7 @@ static bool inline_scalar_method(LowerFn *fn, MsSpan op, const MirValue *args, u
     for (size_t i = 0; i < MS_COUNT_OF(INT_CONVS); i++) {
       if (ms_span_is_text(op, INT_CONVS[i])) {
         if (argc == 1 && is_int(ret) && ty == ret) return *out = args[0], true;
-        return fn_inline_scalar_op(fn, fn_ty_data(fn, ret)->kind == MK_OPT ? "narrow" : "widen", args, argc, ret, out);
+        return fn_inline_scalar_op(fn, fn_ty_data(fn, ret)->is_opt ? "narrow" : "widen", args, argc, ret, out);
       }
     }
     const int64_t radix = ms_span_is_text(op, "to_hex") ? 16 : ms_span_is_text(op, "to_binary") ? 2 : 0;
@@ -350,7 +350,7 @@ static bool list_inline(LowerFn *fn, const MsExpr *place, MirValue slot, MsName 
     *out = mir_b_unit(&fn->b);
     return list_edit_put(fn, &ed, mir_b_emit2(&fn->b, MOP_ListPush, ed.owned, args[1], mir_imm_none(), list_ty));
   }
-  if (ms_span_is_text(op, "msrt_list_pop") && argc == 1 && fn_ty_data(fn, ret)->kind == MK_OPT && fn_ty_data(fn, ret)->elem == list->elem) {
+  if (ms_span_is_text(op, "msrt_list_pop") && argc == 1 && fn_ty_data(fn, ret)->is_opt && fn_ty_data(fn, ret)->elem == list->elem) {
     if (!list_edit_prepare(fn, place, &slot) || !list_edit_take(fn, place, slot, list_ty, &ed)) return false;
     const MirValue length = mir_b_list_len(&fn->b, ed.owned);
     LowerPick pick = lower_pick_begin(&fn->b, mir_b_icmp(&fn->b, MCC_GT, length, mir_b_iconst(&fn->b, 0)), ret, MM_MOVE);
@@ -420,7 +420,7 @@ static MirValue call_native(LowerFn *fn, MsName name, MirValue *wanted, uint32_t
   if (slot == MIR_NONE && ret == MIR_VOID && update_in_line(fn, name, wanted, count)) return mir_b_unit(&fn->b);
   if (slot == MIR_NONE) return fn_runtime_call(fn, name, wanted, count, ret);
   wanted[count++] = slot;
-  if (fn_ty_data(fn, ret)->kind == MK_OPT) return fn_optional_from_status(fn, name, wanted, count, ret, slot);
+  if (fn_ty_data(fn, ret)->is_opt) return fn_optional_from_status(fn, name, wanted, count, ret, slot);
   (void)fn_runtime_call(fn, name, wanted, count, MIR_VOID);
   return fn_load_or_take(fn, slot, ret, fn_drops(fn, ret));
 }
@@ -587,7 +587,7 @@ static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, u
     const bool by_addr = ms_ty_variable(&program->types, params[i].ty) != NULL;
     const MirTy arg_ty = fn_val_ty(fn, operands[i]);
     if (by_addr && list_elem != MIR_NONE && arg_ty != list_elem &&
-        fn_ty_data(fn, list_elem)->kind == MK_OPT && fn_ty_data(fn, list_elem)->elem == arg_ty) {
+        fn_ty_data(fn, list_elem)->is_opt && fn_ty_data(fn, list_elem)->elem == arg_ty) {
       operands[i] = mir_b_opt_some(&fn->b, operands[i], list_elem);
     }
     const MirTy op_ty = fn_val_ty(fn, operands[i]);
@@ -624,7 +624,7 @@ static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, u
   }
   out->mutating = (params[0].flags & (MS_PARAM_VAR | MS_PARAM_MOVE)) != 0;
   const MirTyData *res = fn_ty_data(fn, ret);
-  const bool optional = res->kind == MK_OPT && ms_ty_unwrap_nullable(&program->types, ms_ty_result(&program->types, sym->ty)) != MS_TY_NONE;
+  const bool optional = res->is_opt && ms_ty_unwrap_nullable(&program->types, ms_ty_result(&program->types, sym->ty)) != MS_TY_NONE;
   /* `pop` of a list of `T?` answers `T?`, not `T??`, and `take[T]` of a nullable `T` answers `T`: the payload is the whole value. */
   const bool whole = optional && ((list_elem != MIR_NONE && ret == list_elem) || type_arg == ret);
   const MirTy payload = whole ? ret : res->elem;
@@ -693,7 +693,7 @@ static bool native_on_held(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy
   if (list_inline(fn, place, slot, name, argc, args, ret, out)) return true;
   if (argc == 0) return false;
   const MsSymbol *declared_symbol = lower_find_std_fn(fn->cx, ms_names_span(&fn->cx->module->names, name), true);
-  if (declared_symbol != NULL && declared_symbol->decl->u.fn.type_params.len > 0 && slot == MIR_NONE && fn_ty_data(fn, ret)->kind == MK_ALT &&
+  if (declared_symbol != NULL && declared_symbol->decl->u.fn.type_params.len > 0 && slot == MIR_NONE && mir_tydata_is_alt(fn_ty_data(fn, ret)) &&
       fn_status_call(fn, name, declared_symbol->module, args, argc, ret, &(StatusGeneric){.type_arg = MIR_NONE, .lists = true}, out)) {
     return true; /* `T!`: the status the native returns, its payload and the error it explains itself in */
   }

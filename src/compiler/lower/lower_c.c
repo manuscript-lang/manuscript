@@ -17,7 +17,7 @@ static uint32_t fn_c_value_size(MirTy ty) {
 
 static uint32_t c_scalar_size(const MirModule *m, MirTy ty) {
   const MirTyData *d = mir_ty_data(m, ty);
-  return (d->kind == MK_OPT && d->elem == MIR_PTR) ? 8u : fn_c_value_size(ty);
+  return (d->is_opt && d->elem == MIR_PTR) ? 8u : fn_c_value_size(ty);
 }
 
 static MirMemLayout c_element_layout(LowerFn *fn, MirTy ty) {
@@ -611,7 +611,7 @@ MirValue fn_c_zero(LowerFn *fn, MirTy ty) {
   if (ty == MIR_BOOL) return mir_b_bconst(&fn->b, false);
   if (ty == MIR_FLOAT || ty == MIR_FLOAT32) return fn_emit0(fn, MOP_FConst, mir_imm_int(0), ty);
   if (fn_c_value_size(ty) != 0 && ty != MIR_PTR) return fn_emit0(fn, MOP_IConst, mir_imm_int(0), ty);
-  if (data->kind == MK_OPT) return mir_b_opt_none(&fn->b, ty);
+  if (data->is_opt) return mir_b_opt_none(&fn->b, ty);
   if (mir_is_c_struct(fn->cx->module, ty)) return c_load_val(fn, c_zeroed_slot(fn, ty), ty);
   return MIR_NONE;
 }

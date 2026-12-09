@@ -24,7 +24,6 @@ typedef struct MirBoxing {
   const MirModule *module; /* borrowed from the caller, valid until mir_boxing_free */
   MsArena arena;           /* owned: the memo tables */
   uint8_t *alts;           /* owned: per alternative, 0 unknown, 1 not boxed, 2 boxed */
-  uint8_t *opts;           /* owned: per inner type of an optional, the same codes */
   uint32_t depth;
   bool failed;             /* some query went past MIR_LAYOUT_MAX_DEPTH */
 } MirBoxing;

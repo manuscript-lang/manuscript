@@ -11,45 +11,31 @@ MS_LIST_DEFINE(MirLeafList, mir_leaf_list, MirLeaf)
 /* ---- boxing of recursive alternatives and optionals ---- */
 
 static bool mir_boxing_alt(MirBoxing *boxing, uint32_t alt);
-static bool mir_boxing_opt(MirBoxing *boxing, MirTy inner);
 
-static void precompute_boxing(MirBoxing *boxing) {
+static void boxing_in_name_order(MirBoxing *boxing, bool options) {
   const MirModule *module = boxing->module;
-  const size_t nalts = module->alts.len, ntypes = module->types.kinds.len;
-  size_t nopts = 0;
-  for (size_t i = 0; i < ntypes; i++) nopts += module->types.kinds.ptr[i]->kind == MK_OPT ? 1 : 0;
-  if (nalts == 0 && nopts == 0) return;
   MsArena tmp = ms_arena_new();
-  if (nalts > 0) {
-    MirIdSpan *keys = MS_ARENA_NEW_ARRAY(&tmp, MirIdSpan, nalts);
-    for (size_t i = 0; i < nalts; i++) {
-      keys[i] = (MirIdSpan){(uint32_t)i, ms_names_span(&module->names, module->alts.ptr[i].name)};
-    }
-    if (nalts > 1) ms_sort((uint8_t *)keys, nalts, sizeof *keys, mir_cmp_id_span, NULL);
-    for (size_t i = 0; i < nalts; i++) (void)mir_boxing_alt(boxing, keys[i].id);
+  MirIdSpan *keys = MS_ARENA_NEW_ARRAY(&tmp, MirIdSpan, module->alts.len + 1);
+  size_t at = 0;
+  for (size_t i = 0; i < module->alts.len; i++) {
+    if ((module->alts.ptr[i].std == MSTD_OPTION) != options) continue;
+    keys[at++] = (MirIdSpan){(uint32_t)i, ms_names_span(&module->names, module->alts.ptr[i].name)};
   }
-  if (nopts > 0) {
-    MsStrBuild scratch = ms_strbuild_new();
-    MirIdSpan *keys = MS_ARENA_NEW_ARRAY(&tmp, MirIdSpan, nopts);
-    size_t at = 0;
-    for (size_t i = 0; i < ntypes; i++) {
-      const MirTyData *td = module->types.kinds.ptr[i];
-      if (td->kind != MK_OPT) continue;
-      ms_strbuild_clear(&scratch);
-      mir_print_ty(module, td->elem, &scratch);
-      keys[at++] = (MirIdSpan){td->elem, ms_arena_copy(&tmp, ms_strbuild_span(&scratch))};
-    }
-    if (at > 1) ms_sort((uint8_t *)keys, at, sizeof *keys, mir_cmp_id_span, NULL);
-    for (size_t i = 0; i < at; i++) (void)mir_boxing_opt(boxing, keys[i].id);
-    ms_strbuild_free(&scratch);
-  }
+  if (at > 1) ms_sort((uint8_t *)keys, at, sizeof *keys, mir_cmp_id_span, NULL);
+  for (size_t i = 0; i < at; i++) (void)mir_boxing_alt(boxing, keys[i].id);
   ms_arena_free(&tmp);
+}
+
+/* Answers are fixed in name order, plain alternatives first, so they do not depend on the order types were made. */
+static void precompute_boxing(MirBoxing *boxing) {
+  if (boxing->module->alts.len == 0) return;
+  boxing_in_name_order(boxing, false);
+  boxing_in_name_order(boxing, true);
 }
 
 static void mir_boxing_init(MirBoxing *boxing, const MirModule *module) {
   *boxing = (MirBoxing){.module = module, .arena = ms_arena_new()};
   boxing->alts = MS_ARENA_NEW_ARRAY(&boxing->arena, uint8_t, module->alts.len + 1);
-  boxing->opts = MS_ARENA_NEW_ARRAY(&boxing->arena, uint8_t, module->types.kinds.len + 1);
   precompute_boxing(boxing);
 }
 
@@ -65,10 +51,7 @@ static bool reaches_through(MirBoxing *boxing, MirTy child, MirTy target, MirTyL
   for (size_t i = 0; i < seen->len; i++) if (seen->ptr[i] == child) return false;
   mir_tylist_push(seen, child);
   const MirTyData *data = mir_ty_data(boxing->module, child);
-  if ((data->kind == MK_ALT && mir_boxing_alt(boxing, data->id)) ||
-      (data->kind == MK_OPT && mir_boxing_opt(boxing, data->elem))) {
-    return false;
-  }
+  if (data->kind == MK_ALT && mir_boxing_alt(boxing, data->id)) return false;
   return reaches_by_value(boxing, child, target, seen);
 }
 
@@ -91,8 +74,6 @@ static bool reaches_by_value(MirBoxing *boxing, MirTy from, MirTy target, MirTyL
     for (uint32_t i = 0; i < def->ncases && !found; i++) {
       found = reaches_in_fields(boxing, def->cases[i].fields, def->cases[i].nfields, target, seen);
     }
-  } else if (data->kind == MK_OPT) {
-    found = reaches_through(boxing, data->elem, target, seen);
   }
   boxing->depth--;
   return found;
@@ -116,18 +97,15 @@ static bool boxing_check(MirBoxing *boxing, uint8_t *cache, uint32_t id, size_t 
 }
 
 static bool mir_boxing_alt(MirBoxing *boxing, uint32_t alt) {
-  return boxing_check(boxing, boxing->alts, alt, boxing->module->alts.len, (MirTyData){.kind = MK_ALT, .id = alt});
-}
-
-static bool mir_boxing_opt(MirBoxing *boxing, MirTy inner) {
-  return boxing_check(boxing, boxing->opts, inner, boxing->module->types.kinds.len,
-                      (MirTyData){.kind = MK_OPT, .elem = inner});
+  return boxing_check(boxing, boxing->alts, alt, boxing->module->alts.len, mir_ty_alt_key(boxing->module, alt));
 }
 
 bool mir_ty_opt_boxed(const MirModule *module, MirTy inner) {
+  MirTy opt = 0;
+  if (!mir_ty_opt_find(module, inner, &opt)) return false;
   MirBoxing boxing;
   mir_boxing_init(&boxing, module);
-  const bool boxed = mir_boxing_opt(&boxing, inner);
+  const bool boxed = mir_boxing_alt(&boxing, mir_ty_data(module, opt)->id);
   mir_boxing_free(&boxing);
   return boxed;
 }
@@ -180,7 +158,10 @@ void mir_layouts_free(MirLayouts *layouts) {
 }
 
 bool mir_layouts_alt_boxed(MirLayouts *layouts, uint32_t alt) { return mir_boxing_alt(&layouts->boxing, alt); }
-bool mir_layouts_opt_boxed(MirLayouts *layouts, MirTy inner) { return mir_boxing_opt(&layouts->boxing, inner); }
+bool mir_layouts_opt_boxed(MirLayouts *layouts, MirTy inner) {
+  MirTy opt = 0;
+  return mir_ty_opt_find(layouts->module, inner, &opt) && mir_boxing_alt(&layouts->boxing, mir_ty_data(layouts->module, opt)->id);
+}
 
 static void layout_append(MirLayouts *layouts, MirLeafList *list, MsSpan leaves) {
   if (list->len + leaves.len > MIR_LAYOUT_MAX_LEAVES) { layouts->failed = true; return; }
@@ -205,11 +186,11 @@ bool mir_type_field_boxed(const MirLayouts *layouts, MirTy field_ty) {
 
 bool mir_is_str_like(const MirLayouts *layouts, MirTy ty) {
   const MirTyData *data = mir_ty_data(layouts->module, ty);
-  return data->kind == MK_STR || (data->kind == MK_OPT && mir_ty_data(layouts->module, data->elem)->kind == MK_STR);
+  return data->kind == MK_STR || (data->is_opt && mir_ty_data(layouts->module, mir_opt_elem(layouts->module, ty))->kind == MK_STR);
 }
 
 bool mir_opt_is_nullable(MirLayouts *layouts, MirTy inner) {
-  if (mir_boxing_opt(&layouts->boxing, inner)) return true;
+  if (mir_layouts_opt_boxed(layouts, inner)) return true;
   const MirTyData *data = mir_ty_data(layouts->module, inner);
   return data->kind == MK_PTR || data->kind == MK_FN || (data->kind == MK_OBJ && !layout_is_map_or_set(data));
 }
@@ -272,6 +253,17 @@ static MirShape alt_shape(MirLayouts *layouts, uint32_t alt) {
   return shape;
 }
 
+static MirShape option_shape(MirLayouts *layouts, MirTy ty, MirTy elem, const MirLeaf *words) {
+  if (mir_opt_is_nullable(layouts, elem)) return plain_shape(one_word_span());
+  if (mir_is_str_like(layouts, ty)) return plain_shape(ms_span_of(words, 2));
+  MirLeafList list = {0};
+  mir_leaf_list_push(&list, MIR_LEAF_I8);
+  layout_append(layouts, &list, mir_leaves(layouts, elem));
+  const MirShape shape = plain_shape(layout_keep(layouts, &list));
+  mir_leaf_list_free(&list);
+  return shape;
+}
+
 static MirShape compute_shape(MirLayouts *layouts, MirTy ty) {
   static const MirLeaf scalar[MK_PTR + 1] = {
       [MK_BOOL] = MIR_LEAF_I8,     [MK_INT] = MIR_LEAF_I64,    [MK_FLOAT] = MIR_LEAF_F64,
@@ -295,17 +287,9 @@ static MirShape compute_shape(MirLayouts *layouts, MirTy ty) {
     const MirTypeDef *def = &module->type_defs.ptr[data->id];
     return def->indirect ? plain_shape(one_word_span()) : record_shape(layouts, def->fields, def->nfields);
   }
-  case MK_OPT: {
-    if (mir_opt_is_nullable(layouts, data->elem)) return plain_shape(one_word_span());
-    if (mir_is_str_like(layouts, ty)) return plain_shape(ms_span_of(words, 2));
-    MirLeafList list = {0};
-    mir_leaf_list_push(&list, MIR_LEAF_I8);
-    layout_append(layouts, &list, mir_leaves(layouts, data->elem));
-    const MirShape shape = plain_shape(layout_keep(layouts, &list));
-    mir_leaf_list_free(&list);
-    return shape;
-  }
-  case MK_ALT: return alt_shape(layouts, data->id);
+  case MK_ALT:
+    if (layouts->module->alts.ptr[data->id].std == MSTD_OPTION) return option_shape(layouts, ty, mir_opt_elem(layouts->module, ty), words);
+    return alt_shape(layouts, data->id);
   }
   return empty_shape;
 }
@@ -335,7 +319,8 @@ const MirAltFields *mir_alt_fields(MirLayouts *layouts, uint32_t alt) {
   if (alt >= layouts->module->alts.len) { layouts->failed = true; return &none; }
   if (layouts->alt_fields_state[alt] != 0) return &layouts->alt_fields[alt];
   MirTy ty = 0;
-  if (!mir_ty_find(layouts->module, &(MirTyData){.kind = MK_ALT, .id = alt}, &ty)) {
+  const MirTyData key = mir_ty_alt_key(layouts->module, alt);
+  if (!mir_ty_find(layouts->module, &key, &ty)) {
     layouts->failed = true;
     return &none;
   }
@@ -374,7 +359,7 @@ bool mir_alt_slot_source(const MirAltFields *fields, uint32_t case_index, uint32
 }
 
 bool mir_opt_has_flag(MirLayouts *layouts, MirTy opt) {
-  const MirTy inner = mir_ty_data(layouts->module, opt)->elem;
+  const MirTy inner = mir_opt_elem(layouts->module, opt);
   return !mir_layouts_opt_boxed(layouts, inner) && !mir_opt_is_nullable(layouts, inner) &&
          !mir_is_str_like(layouts, opt);
 }
@@ -470,7 +455,11 @@ bool mir_rt_direct(const MirModule *module, MirLayouts *layouts, MirTy ty) {
   case MK_UINT8: case MK_UINT16: case MK_UINT32: case MK_UINT64: case MK_FLOAT:
   case MK_FLOAT32: case MK_PTR: case MK_FN: case MK_IFACE: return true;
   case MK_OBJ: return data->obj_class != MIR_OBJ_COLLECTION;
-  case MK_OPT: return mir_opt_is_nullable(layouts, data->elem) || mir_is_scalar(module, data->elem);
+  case MK_ALT: {
+    if (!data->is_opt) return false;
+    const MirTy elem = mir_opt_elem(module, ty);
+    return mir_opt_is_nullable(layouts, elem) || mir_is_scalar(module, elem);
+  }
   default: return false;
   }
 }
@@ -733,7 +722,7 @@ uint32_t mir_slot_bytes(MirLayouts *layouts, MirTy ty) {
 }
 
 bool mir_rt_scalar_option(MirLayouts *layouts, MirTy ty) {
-  return mir_ty_data(layouts->module, ty)->kind == MK_OPT &&
+  return mir_ty_is_opt(layouts->module, ty) &&
          mir_rt_direct(layouts->module, layouts, ty) && mir_leaves(layouts, ty).len == 2;
 }
 

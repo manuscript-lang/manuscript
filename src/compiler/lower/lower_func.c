@@ -232,7 +232,7 @@ static bool borrows_result(Lower *cx, const LowerTarget *target, const LowerSubs
       !(mir_needs_drop(cx->module, ret) || (result != MS_TY_NONE && ms_check_holds_resource(cx->program, result)))) return false;
   for (uint32_t i = 0; i < count; i++) if (params[i].mode == MM_MOVE) return false;
   return returns_places(cx, target->module, target->func, ms_ty_result(&cx->program->types, target->ty), 0,
-                        rd->kind == MK_OPT && mir_ty_opt_boxed(cx->module, rd->elem));
+                        rd->is_opt && mir_ty_opt_boxed(cx->module, rd->elem));
 }
 
 /* Whether a unit build gives `target` to its module's unit: source code that takes no type argument. */
@@ -435,7 +435,7 @@ void fn_finish_body(LowerFn *fn, bool unit_result) {
     const MirCaseDef *ok = &fn->cx->module->alts.ptr[alt].cases[0];
     reachable = ok->nfields == 0 || ok->fields[0].ty == MIR_VOID;
   } else {
-    reachable = fn->ret == MIR_VOID || fn->decl_void || fn_ty_data(fn, fn->ret)->kind == MK_OPT;
+    reachable = fn->ret == MIR_VOID || fn->decl_void || fn_ty_data(fn, fn->ret)->is_opt;
   }
   if (!reachable) { mir_b_unreachable(&fn->b); return; }
   MirValue done = MIR_NONE;
@@ -519,7 +519,7 @@ static bool lower_body(Lower *cx, uint32_t index) {
   fn.ret_checked = ms_ty_subst(&cx->program->types, ms_ty_result(&cx->program->types, target->ty), vars, instance.args, instance.nargs);
   const MirTyData *ret_kind = mir_ty_data(cx->module, stub.ret);
   fn.returns_view = stub.ret_view && (ret_kind->kind == MK_IFACE ||
-                    (ret_kind->kind == MK_OPT && mir_ty_data(cx->module, ret_kind->elem)->kind == MK_IFACE));
+                    (ret_kind->is_opt && mir_ty_data(cx->module, ret_kind->elem)->kind == MK_IFACE));
   fn_find_shared(&fn, target->func->body);
   bind_params(&fn, target);
   const bool ok = fn_stmts(&fn, target->func->body) && !fn.failed;
@@ -596,7 +596,7 @@ uint32_t lower_entry_status(Lower *cx, uint32_t main_func) {
     const MirTyData *od = mir_ty_data(cx->module, ok_ty);
     MirValue status = mir_b_iconst(&b, 0);
     if (ok_ty == MIR_INT) status = mir_b_alt_get(&b, result, alt, ENTRY_OK_CASE, 0, ok_ty);
-    else if (od->kind == MK_OPT && od->elem == MIR_INT) {
+    else if (od->is_opt && od->elem == MIR_INT) {
       const MirValue v = mir_b_alt_get(&b, result, alt, ENTRY_OK_CASE, 0, ok_ty);
       status = mir_b_select(&b, mir_b_opt_is_some(&b, v), mir_b_opt_get(&b, v, MIR_INT), status);
     }

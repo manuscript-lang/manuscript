@@ -212,7 +212,7 @@ static bool encode(LowerFn *fn, const MsExpr *expr, MirTy ty, ConstRecipe *out) 
     fn->facts = saved;
     return ok;
   }
-  if (data->kind == MK_OPT) return encode_option(fn, expr, data, out);
+  if (data->is_opt) return encode_option(fn, expr, data, out);
   if (data->kind == MK_ALT) return encode_case(fn, expr, ty, data, out);
   if (fn_type(fn, ms_facts_type(fn->facts, expr->id)) != ty) return false;
   if (data->kind == MK_LIST) {
