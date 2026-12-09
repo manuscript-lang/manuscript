@@ -320,6 +320,47 @@ MirValue fn_c_array_set(LowerFn *fn, MirValue arr, MirValue idx, MirValue val, M
   return c_load_val(fn, slot, arr_ty);
 }
 
+/* `Array[T, N](fill: v)`: N copies of `v`, written by a loop. An owned element is cloned into every slot but the last,
+ * which takes `v` itself; a C value is stored as is. */
+MirValue fn_array_fill(LowerFn *fn, const MsExpr *expr) {
+  MirBuilder *b = &fn->b;
+  const MirTy ty = fn_node_ty(fn, expr->id);
+  const MirTyData *data = fn_ty_data(fn, ty);
+  const MsTy checked = fn_subst(fn, ms_facts_type(fn->facts, expr->id));
+  uint32_t len = 0;
+  MsTy elem_checked = MS_TY_NONE;
+  if (!fn_c_array_info(fn, checked, &len, &elem_checked)) return fn_fail_val(fn, "this array type has no length");
+  const MirTy elem_ty = fn_type(fn, elem_checked);
+  const bool owned = data->kind == MK_ARRAY, owns = owned && fn_drops(fn, elem_ty);
+  MirValue item = fn_expr(fn, expr->u.call.args.ptr[0].value, owned ? LW_MOVE : LW_BORROW);
+  if (item == MIR_NONE) return MIR_NONE;
+  if (owns && !fn_fresh_owner(fn, item)) item = fn_implicit_clone(fn, item, false);
+  MirLayouts layouts;
+  mir_layouts_init(&layouts, fn->cx->module);
+  const uint32_t stride = owned ? mir_type_mem(&layouts, elem_ty).size : 0;
+  mir_layouts_free(&layouts);
+  const MirValue slot = owned ? fn_emit0(fn, MOP_Slot, mir_imm_int((int64_t)stride * len), ty) : c_zeroed_slot(fn, ty);
+  const MirBlock head = mir_b_new_block(b), body = mir_b_new_block(b), done = mir_b_new_block(b);
+  const MirValue index = mir_b_add_block_param(b, head, MIR_INT, MM_BORROW), first = mir_b_iconst(b, 0);
+  mir_b_br(b, head, &first, 1);
+  mir_b_switch_to(b, head);
+  mir_b_cond(b, mir_b_icmp(b, MCC_LT, index, mir_b_iconst(b, (int64_t)len - (owns ? 1 : 0))), body, done);
+  mir_b_seal_block(b, done);
+  mir_b_enter(b, body);
+  if (owned) {
+    const MirValue at = fn_emit2(fn, MOP_PtrAdd, slot, mir_b_binop(b, MOP_IMul, index, mir_b_iconst(b, stride)), mir_imm_none(), MIR_PTR);
+    mir_b_store_or_put(b, at, owns ? fn_clone(fn, item, elem_ty) : item, owns);
+  } else if (!c_store_val(fn, c_ptr_at(fn, slot, index, elem_ty, NULL), item, elem_ty)) {
+    return MIR_NONE;
+  }
+  const MirValue next = mir_b_binop(b, MOP_IAdd, index, mir_b_iconst(b, 1));
+  mir_b_br(b, head, &next, 1);
+  mir_b_seal_block(b, head);
+  mir_b_switch_to(b, done);
+  if (owns) mir_b_put(b, ptr_offset(fn, slot, (len - 1) * stride), item);
+  return owned ? slot : c_load_val(fn, slot, ty);
+}
+
 /* Moves the elements of `src` into the block `dst` (a record's array field) and forgets `src`; both are `array_ty`. */
 void fn_array_move_into(LowerFn *fn, MirValue dst, MirValue src, MirTy array_ty) {
   MirLayouts layouts;

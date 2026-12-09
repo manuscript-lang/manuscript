@@ -73,19 +73,34 @@
           "index": 12,
           "name": "owned-array.ms::a borrowed array field shares the owner's storage and frees nothing",
           "status": "passed"
+        },
+        {
+          "index": 13,
+          "name": "owned-array.ms::arrays and records holding them compare and hash elementwise",
+          "status": "passed"
+        },
+        {
+          "index": 14,
+          "name": "owned-array.ms::fill builds every element and the original moves into the last slot",
+          "status": "passed"
+        },
+        {
+          "index": 15,
+          "name": "owned-array.ms::a hundred thousand filled arrays leave nothing live",
+          "status": "passed"
         }
       ],
       "summary": {
-        "available": 13,
-        "selected": 13,
-        "passed": 13,
+        "available": 16,
+        "selected": 16,
+        "passed": 16,
         "failed": 0,
         "skipped": 0,
         "not_run": 0
       },
       "completed": true,
       "exit_code": 0,
-      "stdout": "13 tests, 0 failed\n",
+      "stdout": "16 tests, 0 failed\n",
       "diagnostics": []
     },
     "shape": [

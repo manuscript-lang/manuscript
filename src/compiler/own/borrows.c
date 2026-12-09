@@ -396,7 +396,8 @@ static void note_keep(Borrows *pass, const MsExpr *kept) {
   Keep keep = {.kept = call};
   if (call != NULL && origin_of_arg(pass, call, &keep.source) && !rooted_at_self(pass, keep.source.place)) {
     keep_list_push(&pass->keeps, keep);
-  } else if (call != NULL && ms_own_declared_ref_result(pass->program, &ms_facts_call(pass->facts, call->id)->callee) &&
+  } else if (call != NULL && ms_facts_call(pass->facts, call->id) != NULL &&
+             ms_own_declared_ref_result(pass->program, &ms_facts_call(pass->facts, call->id)->callee) &&
              borrows_temporary(pass, call)) {
     ms_own_reportf(pass->program, pass->module, call->pos,
                    "`%E` borrows a temporary value that is gone when this statement ends; bind the owner to a name first and borrow from that name, or build the value you keep directly",

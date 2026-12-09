@@ -247,6 +247,34 @@ bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result) {
   return true;
 }
 
+/* `Array[T, N](fill: v)`: an array of N copies of `v`; the type is written in the call, so no target is resolved. */
+bool body_array_fill(Body *body, const MsExpr *call, MsTy *result) {
+  const MsExpr *callee = call->u.call.callee;
+  if (callee->kind != MS_E_APPLY || callee->u.apply.types.len != 1 || callee->u.apply.types.ptr[0]->kind != MS_TYPE_ARRAY ||
+      callee->u.apply.left->kind != MS_E_NAME) return false;
+  MsTyList args = {0};
+  body_resolve_type_args(body, callee->u.apply.types.ptr, 1, &args);
+  const MsTy array = args.len == 1 ? args.ptr[0] : MS_TY_NONE;
+  ms_ty_list_free(&args);
+  MsTy elem = MS_TY_NONE;
+  *result = MS_TY_NONE;
+  if (array == MS_TY_NONE || !ms_ty_array(&body->program->types, array, NULL, &elem)) return true;
+  const MsArg *given_ptr = call->u.call.args.ptr;
+  const uint32_t given_len = (uint32_t)call->u.call.args.len;
+  const bool shaped = given_len == 1 && given_ptr[0].has_name &&
+                      ms_span_is_text(ms_names_span(body->program->names, given_ptr[0].name), "fill");
+  if (!shaped && !body->quiet) {
+    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE, "%T is built with one argument, `fill: value`", array);
+  }
+  for (uint32_t i = 0; i < given_len; i++) (void)body_expect(body, given_ptr[i].value, elem, (MsSpan){0});
+  if (shaped && !ms_check_property(body->program, elem, MS_PROPERTY_CLONABLE) && !body->quiet) {
+    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE, "fill copies its value into every element, but %T cannot be cloned", elem);
+  }
+  body_set_type(body, callee->id, array);
+  *result = array;
+  return true;
+}
+
 void body_check_c_struct(Body *body, const MsDecl *decl, const MsSymbol *symbol) {
   const MsDef *def = symbol != NULL && symbol->ty != MS_TY_NONE ? body_def(body, symbol->ty) : NULL;
   if (def == NULL || body->quiet) return;

@@ -175,3 +175,46 @@ test "a borrowed array field shares the owner's storage and frees nothing" {
 	v := View(cells: a)
 	expect_equal(v.cells[1], "b2")?
 }
+
+test "arrays and records holding them compare and hash elementwise" {
+	a Array[String, 2] := ["a" + "1", "b"]
+	b Array[String, 2] := ["a" + "1", "b"]
+	c Array[String, 2] := ["a" + "1", "c"]
+	expect_equal(a == b, true)?
+	expect_equal(a == c, false)?
+	expect_equal(a != c, true)?
+	x := make_board(1)
+	y := make_board(1)
+	expect_equal(x == y, true)?
+	expect_equal(x == make_board(2), false)?
+	var seen Set[Board] = Set()
+	seen.add(x)
+	expect_equal(seen.contains(y), true)?
+	expect_equal(seen.contains(make_board(2)), false)?
+}
+
+test "fill builds every element and the original moves into the last slot" {
+	nums := Array[Int, 4](fill: 7)
+	expect_equal(nums[3] + nums.length(), 11)?
+	names := Array[String, 3](fill: "k" + "k")
+	var names2 = names.clone()
+	names2[0] = "z" + "z"
+	expect_equal(names[0], "kk")?
+	expect_equal(names2[0], "zz")?
+	expect_equal(names[2], "kk")?
+	dots := Array[Dot, 2](fill: Dot(x: 4))
+	expect_equal(dots[0].x + dots[1].x, 8)?
+	one := Array[String, 1](fill: "o" + "k")
+	expect_equal(one[0], "ok")?
+	b := Board(name: "f" + "b", cells: Array[String, 3](fill: "c" + "c"))
+	expect_equal(b.cells[1], "cc")?
+}
+
+test "a hundred thousand filled arrays leave nothing live" {
+	var total = 0
+	for i in 0..100000 {
+		a := Array[String, 3](fill: i.to_string())
+		total = total + a[2].length()
+	}
+	expect_equal(total, 488890)?
+}

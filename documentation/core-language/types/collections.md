@@ -87,7 +87,7 @@ fn main() Void {
 }
 ```
 
-Such an array may be a local, a parameter, a function result or a record field, but not a type argument (`List[Array[String, 2]]`), and a closure may not return one. A record owns the storage of its array fields: it is allocated with the record and freed with it, so `board.cells[i]` and `board.cells[i] = v` work in place. A field cannot be moved out of its record; read it in place or write `board.cells.clone()`.
+Such an array may be a local, a parameter, a function result or a record field, but not a type argument (`List[Array[String, 2]]`), and a closure may not return one. A record owns the storage of its array fields: it is allocated with the record and freed with it, so `board.cells[i]` and `board.cells[i] = v` work in place. A field cannot be moved out of its record; read it in place or write `board.cells.clone()`. Arrays compare with `==` and hash elementwise when their elements do.
 
 ```
 type Board {
@@ -99,6 +99,15 @@ fn main() Void {
     var b = Board(name: "b", cells: ["x", "y", "z"])
     b.cells[0] = "w"
     print(b.cells[0])
+}
+```
+
+`Array[T, N](fill: value)` builds an array of `N` copies of `value`; the original moves into the last slot, so an owned element is cloned `N - 1` times:
+
+```
+fn main() Void {
+    names := Array[String, 3](fill: "anon")
+    print(names[2])
 }
 ```
 
