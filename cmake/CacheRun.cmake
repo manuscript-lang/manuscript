@@ -438,14 +438,14 @@ endif()
 # Ownership facts are stored under the module key, so a signature edit that changes only ownership (a parameter
 # becomes `move`) must re-run the importer's ownership: a stale hit would hide the use after the move.
 file(WRITE "${OWN_WORK}/src/b.ms"
-  "export fn use_list(xs List[Int]) Int {\n  return xs.length()\n}\n")
+  "export fn use_list(xs List[Int]) UInt {\n  return xs.length()\n}\n")
 run_checked("own signature cold" "${MS_C}" check --only types "${OWN_WORK}/ms.toml")
 run_checked("own signature warm" "${MS_C}" check --only types "${OWN_WORK}/ms.toml")
 if(NOT LAST_ERR MATCHES "own cache: 2 hit, 0 miss")
   message(FATAL_ERROR "expected warm own_probe to hit own cache (2 hit, 0 miss), got stderr:\n${LAST_ERR}")
 endif()
 file(WRITE "${OWN_WORK}/src/b.ms"
-  "export fn use_list(move xs List[Int]) Int {\n  return xs.length()\n}\n")
+  "export fn use_list(move xs List[Int]) UInt {\n  return xs.length()\n}\n")
 execute_process(COMMAND "${MS_C}" check --only types "${OWN_WORK}/ms.toml" WORKING_DIRECTORY "${OWN_WORK}"
   RESULT_VARIABLE own_status OUTPUT_VARIABLE own_out ERROR_VARIABLE own_err)
 if(own_status EQUAL 0)
