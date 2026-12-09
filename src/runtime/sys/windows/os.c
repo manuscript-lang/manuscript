@@ -194,9 +194,8 @@ int ms_sys_fs_refine_error(int code, const char *path, size_t length) {
 static bool names_directory(const char *target, const char *path) {
   const bool rooted = target[0] == '/' || target[0] == '\\' || (target[0] != '\0' && target[1] == ':');
   const char *sep = NULL;
-  for (const char *at = path; *at != '\0'; at++) {
+  for (const char *at = path; *at != '\0'; at++)
     if (*at == '/' || *at == '\\') sep = at;
-  }
   MsStrBuild joined = ms_strbuild_new();
   MsOsText text = {0};
   const char *resolved = target;

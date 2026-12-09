@@ -183,12 +183,8 @@ static inline const uint8_t *ms_shape_resolve(const MsShape *shape, const uint8_
 
 /* The payload of an OPTIONAL slot, or NULL when it is none. */
 static inline const uint8_t *ms_shape_some(const MsShape *shape, const uint8_t *slot) {
-  if ((shape->flags & MS_SHAPE_HEAP_PAYLOAD) != 0) {
-    return *(const uint8_t *const *)(const void *)slot;
-  }
-  if ((shape->flags & MS_SHAPE_NULLABLE) != 0) {
-    return *(const uint64_t *)(const void *)slot != 0 ? slot : NULL;
-  }
+  if ((shape->flags & MS_SHAPE_HEAP_PAYLOAD) != 0) return *(const uint8_t *const *)(const void *)slot;
+  if ((shape->flags & MS_SHAPE_NULLABLE) != 0) return *(const uint64_t *)(const void *)slot != 0 ? slot : NULL;
   return *slot != 0 ? slot + (int32_t)shape->extra
                     : NULL; /* signed: inside an alternative's image the payload can lie before the flag */
 }
@@ -201,9 +197,7 @@ static inline const MsShapeMember *ms_shape_active_case(const MsShapeTable *tabl
                           : *(const int64_t *)(const void *)(base + shape->extra);
   for (uint32_t at = 0; at < shape->count; at++) {
     const MsShapeMember *candidate = ms_shape_member(table, shape->first + at);
-    if ((int64_t)candidate->tag == tag) {
-      return candidate;
-    }
+    if ((int64_t)candidate->tag == tag) return candidate;
   }
   return ms_shape_member(table, shape->first);
 }

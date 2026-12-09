@@ -15,17 +15,11 @@ static int failures = 0;
   } while (0)
 
 static size_t naive_find(const uint8_t *hay, size_t n, const uint8_t *needle, size_t m) {
-  if (m == 0) {
-    return 0;
-  }
+  if (m == 0) return 0;
   for (size_t i = 0; i + m <= n; i++) {
     size_t k = 0;
-    while (k < m && hay[i + k] == needle[k]) {
-      k++;
-    }
-    if (k == m) {
-      return i;
-    }
+    while (k < m && hay[i + k] == needle[k]) k++;
+    if (k == m) return i;
   }
   return SIZE_MAX;
 }
@@ -41,9 +35,7 @@ static uint64_t next_random(void) {
 
 /* A text over a small alphabet, so a needle matches often and at every alignment. */
 static void fill(uint8_t *bytes, size_t n, unsigned alphabet) {
-  for (size_t i = 0; i < n; i++) {
-    bytes[i] = (uint8_t)('a' + next_random() % alphabet);
-  }
+  for (size_t i = 0; i < n; i++) bytes[i] = (uint8_t)('a' + next_random() % alphabet);
 }
 
 static void test_agrees_with_naive_search(void) {
@@ -57,9 +49,7 @@ static void test_agrees_with_naive_search(void) {
     fill(needle, m, alphabet);
     if (next_random() % 2 == 0 && n >= m) { /* plant the needle at a random offset */
       const size_t at = (size_t)(next_random() % (n - m + 1));
-      for (size_t k = 0; k < m; k++) {
-        hay[at + k] = needle[k];
-      }
+      for (size_t k = 0; k < m; k++) hay[at + k] = needle[k];
     }
     const size_t expected = naive_find(hay, n, needle, m);
     CHECK(ms_find(hay, n, needle, m) == expected);

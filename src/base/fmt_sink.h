@@ -67,9 +67,7 @@ void ms_fmt_sink_put_signed(MsFmtSink *sink, int64_t value);
 /* Reports the sink as the entry points do: true with the length written, or false when anything overflowed.
  */
 static inline MS_NODISCARD bool ms_fmt_sink_finish(const MsFmtSink *sink, size_t *length) {
-  if (sink->overflowed) {
-    return false;
-  }
+  if (sink->overflowed) return false;
   *length = sink->length;
   return true;
 }

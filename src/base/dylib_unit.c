@@ -42,8 +42,6 @@ static void test_load(const char *path, const char *symbol) {
 
 int main(int argc, char **argv) {
   test_refusals();
-  if (argc == 3) {
-    test_load(argv[1], argv[2]);
-  }
+  if (argc == 3) test_load(argv[1], argv[2]);
   return failures == 0 ? 0 : 1;
 }

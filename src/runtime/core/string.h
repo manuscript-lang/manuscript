@@ -28,9 +28,8 @@ MsString msrt_string_from_block(uint8_t *block, size_t length);
 static inline bool msrt_string_owns(const MsString *string) { return (string->tagged >> MS_STRING_TAG_SHIFT) == 0; }
 
 static inline bool msrt_string_is_known_ascii(const MsString *string) {
-  if (ms_string_is_inline(string)) {
+  if (ms_string_is_inline(string))
     return ((string->low_bits & UINT64_C(0x8080808080808080)) | (string->tagged & UINT64_C(0x0080808080808080))) == 0;
-  }
   return (string->tagged & MS_STRING_ASCII_FLAG) != 0;
 }
 

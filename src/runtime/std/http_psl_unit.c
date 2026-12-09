@@ -17,9 +17,7 @@ static void expect(int condition, const char *what) {
 int main(void) {
   const psl_ctx_t *list = psl_builtin();
   expect(list != NULL, "the public suffix list is built in");
-  if (list == NULL) {
-    return 1;
-  }
+  if (list == NULL) return 1;
   expect(psl_is_public_suffix(list, "co.uk") != 0, "co.uk is a public suffix");
   expect(psl_is_public_suffix(list, "github.io") != 0, "github.io is a public suffix");
   expect(psl_is_public_suffix(list, "com") != 0, "com is a public suffix");

@@ -12,8 +12,6 @@ int main(void) {
   failures += block[0] != 7;
   ms_free(block);
   ms_free(NULL);
-  if (failures != 0) {
-    (void)fprintf(stderr, "core_alloc: %d failures\n", failures);
-  }
+  if (failures != 0) (void)fprintf(stderr, "core_alloc: %d failures\n", failures);
   return failures == 0 ? 0 : 1;
 }

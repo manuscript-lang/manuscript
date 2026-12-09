@@ -44,8 +44,6 @@ bool ms_build_times_enabled(void) {
 
 void ms_build_time_step(bool report, const char *step, int64_t *mark) {
   const int64_t now = ms_clock_ns();
-  if (report) {
-    (void)fprintf(stderr, "ms build: %-8s %7.1f ms\n", step, (double)(now - *mark) / 1e6);
-  }
+  if (report) (void)fprintf(stderr, "ms build: %-8s %7.1f ms\n", step, (double)(now - *mark) / 1e6);
   *mark = now;
 }

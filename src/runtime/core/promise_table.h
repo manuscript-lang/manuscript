@@ -114,13 +114,9 @@ static inline bool promise_is_foreign(MsPromise id) { return ((uint64_t)id >> IS
 
 static inline MS_ALWAYS_INLINE ptrdiff_t promise_row_of(MsPromise id) {
   const uint64_t low = (uint64_t)id & 0xffffffffu;
-  if (promise_is_foreign(id) || low == 0 || low > promise_table.hot.len) {
-    return -1;
-  }
+  if (promise_is_foreign(id) || low == 0 || low > promise_table.hot.len) return -1;
   const Hot *const hot = &promise_table.hot.ptr[low - 1];
-  if (hot->state == STATE_FREE || (uint64_t)hot->generation != (((uint64_t)id >> 32) & GENERATION_MASK)) {
-    return -1;
-  }
+  if (hot->state == STATE_FREE || (uint64_t)hot->generation != (((uint64_t)id >> 32) & GENERATION_MASK)) return -1;
   return (ptrdiff_t)low - 1;
 }
 
@@ -139,9 +135,7 @@ void promise_request_cancel(MsPromise id);
 uint32_t promise_park_on(MsPromise id, int64_t at_ns);
 
 static inline void promise_release_started(Cold *cold) {
-  if ((cold->started.tagged >> MS_STRING_TAG_SHIFT) == MS_STRING_TAG_OWNED) {
-    ms_string_release(&cold->started);
-  }
+  if ((cold->started.tagged >> MS_STRING_TAG_SHIFT) == MS_STRING_TAG_OWNED) ms_string_release(&cold->started);
   cold->started = ms_string_empty();
 }
 

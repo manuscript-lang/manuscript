@@ -16,17 +16,12 @@ size_t ms_fmt_i64_fixed(int64_t value, uint8_t out[static MS_FMT_INTEGER_CAPACIT
 }
 
 bool ms_fmt_i64(int64_t value, uint8_t *out, size_t capacity, size_t *length) {
-  if (value >= 0) {
-    return ms_fmt_write_decimal(ms_span_mut_of(out, capacity), (uint64_t)value, length);
-  }
-  if (out == NULL || capacity == 0) {
-    return false;
-  }
+  if (value >= 0) return ms_fmt_write_decimal(ms_span_mut_of(out, capacity), (uint64_t)value, length);
+  if (out == NULL || capacity == 0) return false;
   out[0] = '-';
   size_t written = 0;
-  if (!ms_fmt_write_decimal(ms_span_mut_of(out + 1, capacity - 1), UINT64_C(0) - (uint64_t)value, &written)) {
+  if (!ms_fmt_write_decimal(ms_span_mut_of(out + 1, capacity - 1), UINT64_C(0) - (uint64_t)value, &written))
     return false;
-  }
   *length = written + 1;
   return true;
 }
@@ -36,9 +31,7 @@ bool ms_fmt_i64(int64_t value, uint8_t *out, size_t capacity, size_t *length) {
 #define MS_RADIX_DIGITS 64
 
 bool ms_fmt_radix(uint64_t magnitude, uint32_t radix, uint8_t negative, uint8_t *out, size_t capacity, size_t *length) {
-  if (radix < MS_RADIX_MIN || radix > MS_RADIX_MAX) {
-    return false;
-  }
+  if (radix < MS_RADIX_MIN || radix > MS_RADIX_MAX) return false;
   uint8_t reversed[MS_RADIX_DIGITS] = {0}; /* a UInt64 has at most 64 binary digits */
   size_t count = 0;
   do {
@@ -48,9 +41,7 @@ bool ms_fmt_radix(uint64_t magnitude, uint32_t radix, uint8_t negative, uint8_t 
     magnitude /= radix;
   } while (magnitude != 0 && count < MS_COUNT_OF(reversed));
   MsFmtSink sink = ms_fmt_sink_new(out, capacity);
-  if (negative != 0) {
-    ms_fmt_sink_put_byte(&sink, '-');
-  }
+  if (negative != 0) ms_fmt_sink_put_byte(&sink, '-');
   while (count > 0) {
     count--;
     ms_fmt_sink_put_byte(&sink, reversed[count]);

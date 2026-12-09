@@ -42,9 +42,7 @@ int ms_file_close_fd(int fd) {
 
 bool ms_file_read(MsSpan path, MsBytes *out) {
   const int fd = open_file(path, UV_FS_O_RDONLY, 0);
-  if (fd < 0) {
-    return false;
-  }
+  if (fd < 0) return false;
   MsBytes bytes = {0};
   int count = 0;
   do {
@@ -67,9 +65,7 @@ bool ms_file_read(MsSpan path, MsBytes *out) {
 
 bool ms_file_write(MsSpan path, MsSpan data) {
   const int fd = open_file(path, UV_FS_O_WRONLY | UV_FS_O_CREAT | UV_FS_O_TRUNC, FILE_MODE);
-  if (fd < 0) {
-    return false;
-  }
+  if (fd < 0) return false;
   size_t written = 0;
   bool ok = true;
   while (ok && written < data.len) {
@@ -115,13 +111,9 @@ static bool make_one(MsSpan path) {
 
 bool ms_dir_make_all(MsSpan path) {
   for (size_t end = 1; end <= path.len; end++) {
-    if (end != path.len && path.ptr[end] != '/') {
-      continue;
-    }
+    if (end != path.len && path.ptr[end] != '/') continue;
     const bool drive = end == 2 && path.ptr[1] == ':'; /* "C:" names a drive, not a directory */
-    if (!drive && !make_one(ms_span_of(path.ptr, end))) {
-      return false;
-    }
+    if (!drive && !make_one(ms_span_of(path.ptr, end))) return false;
   }
   return true;
 }
@@ -160,9 +152,7 @@ bool ms_file_rename(MsSpan from, MsSpan to) {
 void ms_path_remove(MsSpan path) {
   int result_ = 0;
   FS_CALL(uv_fs_unlink, path, NULL);
-  if (result_ != 0) {
-    FS_CALL(uv_fs_rmdir, path, NULL);
-  }
+  if (result_ != 0) FS_CALL(uv_fs_rmdir, path, NULL);
   (void)result_;
 }
 
@@ -174,11 +164,10 @@ void ms_path_remove_tree(MsSpan path) {
       ms_strbuild_append(&child, path);
       ms_strbuild_append_byte(&child, '/');
       ms_strbuild_append(&child, ms_string_span(&entries.ptr[index].name));
-      if (entries.ptr[index].kind == MS_PATH_DIRECTORY) {
+      if (entries.ptr[index].kind == MS_PATH_DIRECTORY)
         ms_path_remove_tree(ms_strbuild_span(&child));
-      } else {
+      else
         ms_path_remove(ms_strbuild_span(&child));
-      }
       ms_strbuild_free(&child);
     }
   }
@@ -212,9 +201,7 @@ bool ms_file_real_path(MsSpan path, MsString *out) {
   }
   uv_fs_req_cleanup(&request);
   ms_os_text_free(&name);
-  if (!ok) {
-    errno = errno_of_status(status);
-  }
+  if (!ok) errno = errno_of_status(status);
   return ok;
 }
 
@@ -228,9 +215,7 @@ bool ms_dir_current(MsString *path) {
     *path = ms_string_from_span(ms_span_of((const uint8_t *)buffer, size));
     return true;
   }
-  if (code != UV_ENOBUFS) {
-    return false;
-  }
+  if (code != UV_ENOBUFS) return false;
   char *grown = ms_alloc(size);
   code = uv_cwd(grown, &size);
   if (code == 0) {
@@ -250,9 +235,7 @@ MsString ms_temp_dir(void) {
     ms_path_from_os(buffer, size);
     return ms_string_from_span(ms_span_of((const uint8_t *)buffer, size));
   }
-  if (code != UV_ENOBUFS) {
-    return ms_string_from_span(ms_span_of_text("/tmp"));
-  }
+  if (code != UV_ENOBUFS) return ms_string_from_span(ms_span_of_text("/tmp"));
   char *grown = ms_alloc(size);
   code = uv_os_tmpdir(grown, &size);
   MsString result = ms_string_empty();

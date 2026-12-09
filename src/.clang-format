@@ -12,4 +12,6 @@ DerivePointerAlignment: false
 PointerAlignment: Right
 ReflowComments: false
 AlignTrailingComments: false
+# A single-statement body takes no braces (design/wiki/repository/c-line-counts-are-one-statement-per-line.md).
+RemoveBracesLLVM: true
 StatementMacros: [MS_LIST_DEFINE, TO_DEC]

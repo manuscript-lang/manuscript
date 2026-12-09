@@ -60,9 +60,7 @@ uint32_t ms_sched_attach(MsWakeFn wake, void *argument);
 int64_t ms_sched_now(void);
 
 static inline int64_t ms_sched_deadline_after(int64_t timeout_ns) {
-  if (timeout_ns < 0) {
-    return MS_NO_DEADLINE;
-  }
+  if (timeout_ns < 0) return MS_NO_DEADLINE;
   const int64_t now = ms_sched_now();
   return now > INT64_MAX - timeout_ns ? INT64_MAX : now + timeout_ns;
 }
