@@ -237,16 +237,13 @@ void ms_stack_publish(uint8_t *inside, void *header, uintptr_t limit) {
 }
 
 uintptr_t ms_stack_limit(uintptr_t low, uintptr_t high) {
-  if (low == 0 || high <= low) {
-    return 0;
-  }
+  if (low == 0 || high <= low) return 0;
   uintptr_t start = high - low > STACK_RECURSION_MAX ? high - STACK_RECURSION_MAX : low;
   uintptr_t reserve = (high - start) / 8;
-  if (reserve < STACK_RESERVE_MIN) {
+  if (reserve < STACK_RESERVE_MIN)
     reserve = STACK_RESERVE_MIN;
-  } else if (reserve > STACK_RESERVE_MAX) {
+  else if (reserve > STACK_RESERVE_MAX)
     reserve = STACK_RESERVE_MAX;
-  }
   return start + reserve;
 }
 
@@ -260,9 +257,7 @@ uintptr_t ms_stack_top(const uint8_t *base, size_t length) {
 
 static uint8_t *map_region(MsStacks *stacks) {
   uint8_t *const base = ms_sys_map_region(MS_STACK_REGION);
-  if (base == NULL) {
-    return NULL;
-  }
+  if (base == NULL) return NULL;
   if (!ms_sys_commit(base + MS_STACK_REGION - MS_STACK_PAGE, MS_STACK_PAGE)) {
     ms_sys_unmap(base, MS_STACK_REGION);
     return NULL;
@@ -274,9 +269,7 @@ static uint8_t *map_region(MsStacks *stacks) {
 static uint8_t *take_slot(MsStacks *stacks) {
   if (stacks->carve == stacks->carve_end) {
     uint8_t *const region = map_region(stacks);
-    if (region == NULL) {
-      return NULL;
-    }
+    if (region == NULL) return NULL;
     stacks->carve = region;
     stacks->carve_end = region + MS_STACK_SLOTS_PER_REGION * MS_STACK_SLOT;
   }
@@ -288,20 +281,14 @@ static uint8_t *take_slot(MsStacks *stacks) {
 bool ms_stacks_acquire(MsStacks *stacks, size_t length, uint8_t **base) {
   for (size_t at = stacks->pool.len; at > 0; at--) {
     const size_t index = at - 1;
-    if (stacks->pool.ptr[index].length != length) {
-      continue;
-    }
+    if (stacks->pool.ptr[index].length != length) continue;
     *base = stacks->pool.ptr[index].base;
     stacks->pool.ptr[index] = stacks->pool.ptr[--stacks->pool.len];
-    if (stacks->pool_clean > index) {
-      stacks->pool_clean = index;
-    }
+    if (stacks->pool_clean > index) stacks->pool_clean = index;
     return true;
   }
   uint8_t *const fresh = length == MS_STACK_REGION ? map_region(stacks) : take_slot(stacks);
-  if (fresh == NULL || !ms_sys_guard(fresh, MS_STACK_GUARD)) {
-    return false;
-  }
+  if (fresh == NULL || !ms_sys_guard(fresh, MS_STACK_GUARD)) return false;
   *base = fresh;
   return true;
 }
@@ -317,15 +304,11 @@ void ms_stacks_trim(MsStacks *stacks, size_t warm) {
     const size_t used = (size_t)(ms_stack_top(entry.base, entry.length) - (uintptr_t)entry.base);
     ms_sys_release(entry.base + MS_STACK_GUARD, used - MS_STACK_GUARD);
   }
-  if (stacks->pool_clean < end) {
-    stacks->pool_clean = end;
-  }
+  if (stacks->pool_clean < end) stacks->pool_clean = end;
 }
 
 void ms_stacks_destroy(MsStacks *stacks) {
-  for (size_t i = 0; i < stacks->regions.len; i++) {
-    ms_sys_unmap(stacks->regions.ptr[i], MS_STACK_REGION);
-  }
+  for (size_t i = 0; i < stacks->regions.len; i++) ms_sys_unmap(stacks->regions.ptr[i], MS_STACK_REGION);
   ms_region_list_free(&stacks->regions);
   ms_stack_pool_free(&stacks->pool);
   *stacks = (MsStacks){0};
@@ -338,9 +321,7 @@ bool ms_stack_commit_top(uint8_t *base, size_t length) {
 }
 
 bool ms_stack_prepare(uint8_t *base, size_t length, MsCtxEntry entry, MsStackBounds *bounds) {
-  if (!ms_stack_commit_top(base, length)) {
-    return false;
-  }
+  if (!ms_stack_commit_top(base, length)) return false;
   uint8_t *const top = top_pointer(base, length);
   bounds->low = (uintptr_t)base + MS_STACK_GUARD;
   bounds->high = (uintptr_t)top;
@@ -380,9 +361,7 @@ static void set_segment_state(MsUnwind *unwind, SegmentBounds bounds) {
 
 void ms_task_publish_limit(void) {
   MsTask *const task = ms_task_running();
-  if (task->stack == NULL) {
-    return;
-  }
+  if (task->stack == NULL) return;
   uint8_t *const base = task->segment == 0 ? task->stack : task->extra->segments.ptr[task->segment - 1];
   ms_stack_publish(base, &task->unwind.hdr, task->unwind.hdr.limit);
 }
@@ -392,23 +371,16 @@ MsTaskStatus ms_task_grow(void (*shim)(void *), void *block) {
   MsTask *const task = ms_task_running();
   MsUnwind *const unwind = &task->unwind;
   const uint32_t k = task->segment + 1;
-  if (task->stack == NULL || task->stack_length == MS_STACK_REGION || k > (uint32_t)MAX_SEGMENTS) {
+  if (task->stack == NULL || task->stack_length == MS_STACK_REGION || k > (uint32_t)MAX_SEGMENTS)
     return MS_TASK_STACK_OVERFLOW;
-  }
-  if (task->extra == NULL) {
-    task->extra = ms_alloc_zeroed(sizeof *task->extra);
-  }
+  if (task->extra == NULL) task->extra = ms_alloc_zeroed(sizeof *task->extra);
   if (task->extra->segments.len < k) {
     uint8_t *seg = NULL;
-    if (!ms_stacks_acquire(&sched->stacks, MS_STACK_SLOT, &seg)) {
-      return MS_TASK_STACK_OVERFLOW;
-    }
+    if (!ms_stacks_acquire(&sched->stacks, MS_STACK_SLOT, &seg)) return MS_TASK_STACK_OVERFLOW;
     ms_segment_list_push(&task->extra->segments, seg);
   }
   uint8_t *const base = task->extra->segments.ptr[k - 1];
-  if (!ms_stack_commit_top(base, MS_STACK_SLOT)) {
-    return MS_TASK_STACK_OVERFLOW;
-  }
+  if (!ms_stack_commit_top(base, MS_STACK_SLOT)) return MS_TASK_STACK_OVERFLOW;
   const SegmentBounds bounds = segment_bounds(task, k);
   const SegmentBounds previous = {.low = unwind->stack_low, .high = unwind->stack_high, .chain = unwind->stack_chain};
   const uintptr_t chain_cell[CHAIN_CELL_WORDS] = {previous.low, previous.high, previous.chain, 0};
@@ -466,8 +438,7 @@ void ms_stack_call(void (*fn)(void *), void *arg) {
   }
   StackCall *call = ms_alloc(sizeof *call);
   *call = (StackCall){.fn = fn, .arg = arg};
-  if (ms_task_grow(run_stack_call, call) != MS_TASK_OK) {
+  if (ms_task_grow(run_stack_call, call) != MS_TASK_OK)
     ms_fault_text(MS_FAULT_KIND_STACK_OVERFLOW, "stack overflow: recursion too deep or stack frames too large");
-  }
   ms_free(call);
 }

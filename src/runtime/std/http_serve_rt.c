@@ -561,8 +561,10 @@ void ms_serve_rt_conn_set(void *p, int64_t which, int64_t val) {
     if (c->idle) worker_notify(c->worker);
   } else if (which == 1)
     atomic_store(&c->h2_writer_parked, val != 0);
-  else if (which == 2)
+  else if (which == 2) {
     atomic_store(&c->h2_active_streams, val);
+    if (val == 0 && c->net_conn != NULL) ms_net_core_rouse_reader(ms_net_handle_core(c->net_conn));
+  }
 }
 uint8_t ms_serve_rt_conn_admit(void *p) {
   ServeRtShared *s = ((ServeRtConn *)p)->worker->shared;
@@ -579,7 +581,6 @@ void ms_serve_rt_conn_idle_list(void *p) {
   ServeRtConn *c = p;
   ServeIdle *idle = c->worker->idle;
   if (idle == NULL || c->listed) return;
-  ms_net_core_set_stealable(ms_net_handle_core(c->net_conn), true);
   ms_spin_lock(&idle->lock);
   if (idle->count == idle->capacity) {
     idle->capacity = idle->capacity == 0 ? 16 : idle->capacity * 2;
@@ -606,7 +607,6 @@ uint8_t ms_serve_rt_conn_idle_unlist(void *p) {
   }
   const bool taken = c->taken;
   ms_spin_unlock(&idle->lock);
-  if (!taken && c->net_conn != NULL) ms_net_core_set_stealable(ms_net_handle_core(c->net_conn), false);
   return taken ? 1 : 0;
 }
 uint8_t ms_serve_rt_conn_handshake(void *p, int64_t timeout_ns) {

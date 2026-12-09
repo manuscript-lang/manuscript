@@ -23,12 +23,8 @@ static inline bool ms_ascii_is_space(uint8_t b) { return b == ' ' || (b >= '\t' 
 static inline bool ms_ascii_is_blank(uint8_t b) { return b == ' ' || b == '\t'; }
 /* `s` without leading and trailing ASCII whitespace. */
 static inline MsSpan ms_span_trim(MsSpan s) {
-  while (s.len > 0 && ms_ascii_is_space(s.ptr[0])) {
-    s = ms_span_of(s.ptr + 1, s.len - 1);
-  }
-  while (s.len > 0 && ms_ascii_is_space(s.ptr[s.len - 1])) {
-    s.len--;
-  }
+  while (s.len > 0 && ms_ascii_is_space(s.ptr[0])) s = ms_span_of(s.ptr + 1, s.len - 1);
+  while (s.len > 0 && ms_ascii_is_space(s.ptr[s.len - 1])) s.len--;
   return s;
 }
 static inline bool ms_ascii_is_hex(uint8_t b) {
@@ -43,14 +39,9 @@ static inline bool ms_ascii_is_text_fold(MsSpan span, const char *text);
 
 /* Whether the two spans are equal when ASCII case is ignored. */
 static inline bool ms_ascii_equal_fold(MsSpan a, MsSpan b) {
-  if (a.len != b.len) {
-    return false;
-  }
-  for (size_t i = 0; i < a.len; i++) {
-    if (ms_ascii_to_lower(a.ptr[i]) != ms_ascii_to_lower(b.ptr[i])) {
-      return false;
-    }
-  }
+  if (a.len != b.len) return false;
+  for (size_t i = 0; i < a.len; i++)
+    if (ms_ascii_to_lower(a.ptr[i]) != ms_ascii_to_lower(b.ptr[i])) return false;
   return true;
 }
 
@@ -60,15 +51,14 @@ static inline bool ms_ascii_is_text_fold(MsSpan span, const char *text) {
 
 /* The value 0..15 of a hex digit (either case). False, leaving `value` untouched, for any other byte. */
 MS_NODISCARD static inline bool ms_hex_digit_value(uint8_t b, uint32_t *value) {
-  if (ms_ascii_is_digit(b)) {
+  if (ms_ascii_is_digit(b))
     *value = (uint32_t)(b - '0');
-  } else if (b >= 'a' && b <= 'f') {
+  else if (b >= 'a' && b <= 'f')
     *value = (uint32_t)(b - 'a') + 10;
-  } else if (b >= 'A' && b <= 'F') {
+  else if (b >= 'A' && b <= 'F')
     *value = (uint32_t)(b - 'A') + 10;
-  } else {
+  else
     return false;
-  }
   return true;
 }
 

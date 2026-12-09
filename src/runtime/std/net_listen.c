@@ -1,4 +1,4 @@
-/* runtime/std/net_listen.c: listeners and accept, datagrams, the Network handle, and system DNS lookups. */
+/* runtime/std/net_listen.c: the Network handle and its members, and system DNS lookups on the network loop. */
 #ifndef __APPLE__
 #define _POSIX_C_SOURCE 200809L
 #endif
@@ -19,16 +19,6 @@
 #include "runtime/io/io.h"
 #include "runtime/std/net_rt.h"
 
-typedef struct MsDatagramWire {
-  MsBytes data;
-  MsString sender;
-} MsDatagramWire;
-uint8_t msstd_net_listen_ip(const MsString *ip, int64_t port, uint8_t v6, uint8_t any, MsObj **out, MsString *err);
-uint8_t msstd_net_listener_accept(const MsObj *h, uint8_t has_to, int64_t to, MsObj **out, MsString *err);
-uint8_t msstd_net_datagram_receive(const MsObj *h, uint8_t has_max, int64_t max, uint8_t has_to, int64_t to,
-                                   MsDatagramWire *out, MsString *err);
-uint8_t msstd_net_datagram_send_ip(const MsObj *h, const MsBytes *d, const MsString *ip, int64_t port, uint8_t v6,
-                                   uint8_t has_to, int64_t to, MsString *err);
 MsObj *msstd_net_network(void);
 void msstd_net_network_close(const MsObj *net);
 uint8_t msstd_net_network_is_open(const MsObj *net);
@@ -49,350 +39,6 @@ uint8_t msstd_net_network_bind_dgram(const MsObj *net, const MsString *target, i
                                      MsString *err);
 uint8_t msstd_net_network_lookup_sys(const MsObj *net, const MsString *name, int64_t fam, uint8_t has_max, int64_t max,
                                      uint8_t has_to, int64_t to, MsList *out, MsString *err);
-
-enum { BACKLOG = 511, RECEIVE_DEFAULT = 64 * 1024, RECEIVE_LIMIT = 64 * 1024 };
-/* ---- listeners and UDP binds ---- */
-typedef struct AcceptOp {
-  MsNetOp op;
-  MsNetCore *listener, *result;
-  struct AcceptOp *next;
-} AcceptOp;
-typedef struct Ready {
-  MsNetCore *core;
-  struct Ready *next;
-} Ready;
-typedef struct ListenOp {
-  MsNetOp op;
-  struct sockaddr_storage address;
-  char *path;
-  bool datagram, any_host;
-  MsNetCore *core;
-} ListenOp;
-static void listen_release(MsNetOp *op) {
-  ListenOp *l = (ListenOp *)op;
-  if (l->core != NULL) ms_net_core_close(l->core);
-  ms_free(l->path);
-}
-static void accept_ready(MsNetCore *listener, MsNetCore *client) {
-  AcceptOp *w = listener->accepting;
-  if (w != NULL) {
-    listener->accepting = w->next;
-    if (listener->accepting == NULL) listener->accepting_tail = NULL;
-    w->result = client;
-    ms_net_op_done(&w->op, 0);
-    return;
-  }
-  Ready *e = ms_alloc(sizeof *e);
-  *e = (Ready){.core = client, .next = NULL};
-  if (listener->ready_tail != NULL)
-    ((Ready *)listener->ready_tail)->next = e;
-  else
-    listener->ready = e;
-  listener->ready_tail = e;
-}
-static void on_connection(uv_stream_t *server, int status) {
-  if (status < 0) return;
-  MsNetCore *l = (MsNetCore *)(void *)server, *c = ms_net_core_new(MS_NET_CONNECTION, l->is_pipe);
-  if ((l->is_pipe ? uv_pipe_init(ms_net_loop(), &c->h.pipe, 0) : uv_tcp_init(ms_net_loop(), &c->h.tcp)) != 0) {
-    ms_net_core_unref(c);
-    return;
-  }
-  if (uv_accept(server, &c->h.stream) != 0) {
-    ms_net_core_discard(c);
-    return;
-  }
-  ms_net_core_name(c);
-  accept_ready(l, c);
-}
-static bool retry_any_v4(ListenOp *l, int code) {
-  if (!l->any_host || (code != UV_EAFNOSUPPORT && code != UV_EPROTONOSUPPORT && code != UV_EADDRNOTAVAIL)) return false;
-  const uint16_t port = ntohs(((const struct sockaddr_in6 *)(const void *)&l->address)->sin6_port);
-  l->any_host = false;
-  return uv_ip4_addr("0.0.0.0", port, (struct sockaddr_in *)(void *)&l->address) == 0;
-}
-static void listen_start(MsNetOp *op) {
-  ListenOp *l = (ListenOp *)op;
-  const bool is_pipe = l->path != NULL;
-  MsNetCore *c = ms_net_core_new(l->datagram ? MS_NET_DATAGRAM : MS_NET_LISTENER, is_pipe);
-  int code = l->datagram
-                 ? uv_udp_init(ms_net_loop(), &c->h.udp)
-                 : (is_pipe ? uv_pipe_init(ms_net_loop(), &c->h.pipe, 0) : uv_tcp_init(ms_net_loop(), &c->h.tcp));
-  if (code != 0) {
-    ms_net_core_unref(c);
-    ms_net_op_done(op, code);
-    return;
-  }
-  const struct sockaddr *sa = (const struct sockaddr *)(const void *)&l->address;
-  code = l->datagram ? uv_udp_bind(&c->h.udp, sa, 0)
-                     : (is_pipe ? uv_pipe_bind(&c->h.pipe, l->path) : uv_tcp_bind(&c->h.tcp, sa, 0));
-  if (code == 0 && !l->datagram) code = uv_listen(&c->h.stream, BACKLOG, on_connection);
-  if (code != 0) {
-    ms_net_core_discard(c);
-    if (retry_any_v4(l, code)) {
-      listen_start(op);
-      return;
-    }
-    ms_net_op_done(op, code);
-    return;
-  }
-  if (is_pipe) {
-    c->path = l->path;
-    l->path = NULL;
-  }
-  ms_net_core_name(c);
-  l->core = c;
-  ms_net_op_done(op, 0);
-}
-static uint8_t net_bind_core(MsSpan target, int64_t port, uint8_t flags, MsObj **out, MsString *err) {
-  *err = ms_string_empty();
-  ListenOp *l = NULL;
-  if (port < 0) {
-    if (target.len == 0 || ms_span_has_byte(target, 0)) return MS_STATUS_INVALID_INPUT;
-    l = ms_net_op_new(sizeof *l, listen_start, NULL, listen_release);
-    l->path = ms_net_cstr(target);
-  } else {
-    struct sockaddr_storage parsed;
-    if (port > 65535 || !ms_net_sockaddr_from_ip(target, (uint16_t)port, (flags & 1) != 0, &parsed))
-      return MS_STATUS_INVALID_INPUT;
-    l = ms_net_op_new(sizeof *l, listen_start, NULL, listen_release);
-    l->address = parsed;
-    l->any_host = (flags & 2) != 0;
-    l->datagram = (flags & 4) != 0;
-  }
-  ms_shield_enter();
-  const uint8_t st = ms_net_exec(&l->op, -1, "listen", err);
-  ms_shield_exit();
-  if (st == MS_STATUS_OK) {
-    *out = ms_net_handle_new(l->core);
-    l->core = NULL;
-    ms_net_op_free(&l->op);
-  }
-  return st;
-}
-uint8_t msstd_net_listen_ip(const MsString *ip, int64_t port, uint8_t v6, uint8_t any, MsObj **out, MsString *err) {
-  if (port < 0 || port > 65535) {
-    *err = ms_string_empty();
-    return MS_STATUS_INVALID_INPUT;
-  }
-  return net_bind_core(ms_string_span(ip), port, (uint8_t)((v6 != 0 ? 1 : 0) | (any != 0 ? 2 : 0)), out, err);
-}
-
-/* ---- accept & close_ops ---- */
-static void accept_release(MsNetOp *op) {
-  AcceptOp *a = (AcceptOp *)op;
-  if (a->result != NULL) ms_net_core_close(a->result);
-  ms_net_core_unref(a->listener);
-}
-static void accept_start(MsNetOp *op) {
-  AcceptOp *a = (AcceptOp *)op;
-  MsNetCore *l = a->listener;
-  Ready *e = l->ready;
-  if (atomic_load(&l->closed)) {
-    ms_net_op_done(op, MS_NET_CLOSED);
-    return;
-  }
-  if (e != NULL) {
-    l->ready = e->next;
-    if (l->ready == NULL) l->ready_tail = NULL;
-    a->result = e->core;
-    ms_free(e);
-    ms_net_op_done(op, 0);
-    return;
-  }
-  a->next = NULL;
-  if (l->accepting_tail != NULL)
-    ((AcceptOp *)l->accepting_tail)->next = a;
-  else
-    l->accepting = a;
-  l->accepting_tail = a;
-}
-static void accept_abandon(MsNetOp *op) {
-  AcceptOp *a = (AcceptOp *)op;
-  MsNetCore *l = a->listener;
-  AcceptOp *prev = NULL, *cur = l->accepting;
-  while (cur != NULL && cur != a) {
-    prev = cur;
-    cur = cur->next;
-  }
-  if (cur != a) return;
-  if (prev != NULL)
-    prev->next = a->next;
-  else
-    l->accepting = a->next;
-  if (l->accepting_tail == a) l->accepting_tail = prev;
-  ms_net_op_done(op, UV_ECANCELED);
-}
-static uint8_t accept_run(const MsObj *handle, int64_t timeout_ns, bool raw, MsObj **h_out, int64_t *raw_out,
-                          MsString *err) {
-  MsNetCore *l = ms_net_handle_core(handle);
-  const uint64_t started = uv_hrtime();
-  AcceptOp *a = ms_net_op_new(sizeof *a, accept_start, accept_abandon, accept_release);
-  atomic_fetch_add(&l->references, 1);
-  a->listener = l;
-  const uint8_t st = ms_net_exec(&a->op, timeout_ns, "accept", err);
-  if (st != MS_STATUS_OK) return st;
-  MsNetCore *acc = a->result;
-  a->result = NULL;
-  ms_net_op_free(&a->op);
-  if (raw) {
-    *raw_out = (int64_t)(uintptr_t)acc;
-    return st;
-  }
-  *h_out = ms_net_handle_new(acc);
-  if (l->tls_ctx == NULL) return st;
-  acc->tls_ctx = ms_net_tls_ctx_retain(l->tls_ctx);
-  const int64_t left = timeout_ns < 0 ? -1 : timeout_ns - (int64_t)(uv_hrtime() - started);
-  const uint8_t served = ms_net_tls_serve(acc, timeout_ns < 0 ? -1 : (left > 0 ? left : 0), err);
-  if (served != MS_STATUS_OK) {
-    (*h_out)->drop(*h_out);
-    *h_out = NULL;
-  }
-  return served;
-}
-uint8_t msstd_net_listener_accept(const MsObj *h, uint8_t has_to, int64_t to, MsObj **out, MsString *err) {
-  return accept_run(h, ms_net_timeout(has_to, to), false, out, NULL, err);
-}
-uint8_t msstd_net_listener_accept_raw(const MsObj *h, uint8_t has_to, int64_t to, int64_t *out, MsString *err) {
-  return accept_run(h, ms_net_timeout(has_to, to), true, NULL, out, err);
-}
-
-/* ---- datagrams ---- */
-typedef struct DgramOp {
-  MsNetOp op;
-  MsNetCore *core;
-  uint8_t *data;
-  size_t capacity, length;
-  MsString sender;
-  struct sockaddr_storage target;
-  uv_udp_send_t request;
-  bool sending;
-} DgramOp;
-static void dgram_release(MsNetOp *op) {
-  DgramOp *d = (DgramOp *)op;
-  ms_net_core_unref(d->core);
-  ms_string_release(&d->sender);
-  ms_free(d->data);
-}
-static void on_dgram_alloc(uv_handle_t *h, size_t s, uv_buf_t *b) {
-  (void)s;
-  DgramOp *d = ((MsNetCore *)(void *)h)->reading;
-  *b = uv_buf_init((char *)d->data, (unsigned int)d->capacity);
-}
-static void on_receive(uv_udp_t *h, ssize_t count, const uv_buf_t *b, const struct sockaddr *from, unsigned fl) {
-  (void)b;
-  (void)fl;
-  MsNetCore *c = (MsNetCore *)(void *)h;
-  DgramOp *d = c->reading;
-  if (d == NULL || (count == 0 && from == NULL)) return;
-  c->reading = NULL;
-  (void)uv_udp_recv_stop(h);
-  if (count < 0) {
-    ms_net_op_done(&d->op, (int)count);
-    return;
-  }
-  d->length = (size_t)count;
-  if (from != NULL) ms_net_address_text(from, &d->sender);
-  ms_net_op_done(&d->op, 0);
-}
-static void on_sent(uv_udp_send_t *req, int status) { ms_net_op_done(&((DgramOp *)req->data)->op, status); }
-static void dgram_start(MsNetOp *op) {
-  DgramOp *d = (DgramOp *)op;
-  MsNetCore *c = d->core;
-  if (atomic_load(&c->closed)) {
-    ms_net_op_done(op, MS_NET_CLOSED);
-    return;
-  }
-  if (d->sending) {
-    d->request.data = d;
-    uv_buf_t buf = uv_buf_init((char *)d->data, (unsigned int)d->length);
-    const int code =
-        uv_udp_send(&d->request, &c->h.udp, &buf, 1, (const struct sockaddr *)(const void *)&d->target, on_sent);
-    if (code != 0) ms_net_op_done(op, code);
-  } else if (c->reading != NULL)
-    ms_net_op_done(op, UV_EBUSY);
-  else {
-    c->reading = d;
-    const int code = uv_udp_recv_start(&c->h.udp, on_dgram_alloc, on_receive);
-    if (code != 0) {
-      c->reading = NULL;
-      ms_net_op_done(op, code);
-    }
-  }
-}
-static void dgram_abandon(MsNetOp *op) {
-  DgramOp *d = (DgramOp *)op;
-  if (d->core->reading != d) return;
-  d->core->reading = NULL;
-  (void)uv_udp_recv_stop(&d->core->h.udp);
-  ms_net_op_done(op, UV_ECANCELED);
-}
-static DgramOp *dgram_new(MsNetCore *core, bool sending) {
-  DgramOp *d = ms_net_op_new(sizeof *d, dgram_start, dgram_abandon, dgram_release);
-  atomic_fetch_add(&core->references, 1);
-  d->core = core;
-  d->sending = sending;
-  d->sender = ms_string_empty();
-  return d;
-}
-uint8_t msstd_net_datagram_receive(const MsObj *h, uint8_t has_max, int64_t max, uint8_t has_to, int64_t to,
-                                   MsDatagramWire *out, MsString *err) {
-  *err = ms_string_empty();
-  if (has_max != 0 && max < 0) return MS_STATUS_INVALID_INPUT;
-  const size_t cap = has_max != 0 ? (max > RECEIVE_LIMIT ? RECEIVE_LIMIT : (size_t)max) : RECEIVE_DEFAULT;
-  DgramOp *d = dgram_new(ms_net_handle_core(h), false);
-  d->capacity = cap > 0 ? cap : 1;
-  d->data = ms_alloc(d->capacity);
-  const uint8_t st = ms_net_exec(&d->op, ms_net_timeout(has_to, to), "receive", err);
-  if (st != MS_STATUS_OK) return st;
-  out->data = ms_bytes_from_span(ms_span_of(d->data, d->length < cap ? d->length : cap));
-  out->sender = ms_string_clone(&d->sender);
-  ms_net_op_free(&d->op);
-  return st;
-}
-uint8_t msstd_net_datagram_send_ip(const MsObj *h, const MsBytes *data, const MsString *ip, int64_t port, uint8_t v6,
-                                   uint8_t has_to, int64_t to, MsString *err) {
-  struct sockaddr_storage target;
-  *err = ms_string_empty();
-  if (port < 0 || port > 65535 || !ms_net_sockaddr_from_ip(ms_string_span(ip), (uint16_t)port, v6 != 0, &target))
-    return MS_STATUS_INVALID_INPUT;
-  DgramOp *d = dgram_new(ms_net_handle_core(h), true);
-  d->target = target;
-  d->length = data->len;
-  d->data = ms_alloc(data->len + 1);
-  if (data->len != 0) memcpy(d->data, data->ptr, data->len);
-  const uint8_t st = ms_net_exec(&d->op, ms_net_timeout(has_to, to), "send", err);
-  if (st == MS_STATUS_OK) ms_net_op_free(&d->op);
-  return st;
-}
-void ms_net_core_close_ops(MsNetCore *core) {
-  if (core->kind == MS_NET_LISTENER) {
-    while (core->accepting != NULL) {
-      AcceptOp *w = core->accepting;
-      core->accepting = w->next;
-      ms_net_op_done(&w->op, MS_NET_CLOSED);
-    }
-    core->accepting_tail = NULL;
-    while (core->ready != NULL) {
-      Ready *e = core->ready;
-      core->ready = e->next;
-      ms_net_core_discard_with(e->core, core);
-      ms_free(e);
-    }
-    core->ready_tail = NULL;
-  } else if (core->reading != NULL) {
-    if (core->kind == MS_NET_CONNECTION) {
-      MsNetOp *r = core->reading; /* a ReadOp (net_conn.c), whose first member is its MsNetOp */
-      core->reading = NULL;
-      (void)uv_read_stop(&core->h.stream);
-      ms_net_op_done(r, MS_NET_CLOSED);
-    } else {
-      DgramOp *d = core->reading;
-      core->reading = NULL;
-      (void)uv_udp_recv_stop(&core->h.udp);
-      ms_net_op_done(&d->op, MS_NET_CLOSED);
-    }
-  }
-}
 
 /* ---- Network handle, membership, and system DNS lookup ---- */
 typedef struct Member {
@@ -574,7 +220,7 @@ static uint8_t net_bind(const MsObj *net, const MsString *target, int64_t port, 
   if (port >= 0 && n->filter != NULL && !n->allow_listen) return MS_STATUS_PERMISSION_DENIED;
   if (port > 65535) return MS_STATUS_INVALID_INPUT;
   MsObj *socket = NULL;
-  const uint8_t st = net_bind_core(ms_string_span(target), port, flags, &socket, err);
+  const uint8_t st = ms_net_bind(ms_string_span(target), port, flags, &socket, err);
   return adopt_socket(n, st, socket, out);
 }
 uint8_t msstd_net_network_bind_listener(const MsObj *net, const MsString *target, int64_t port, uint8_t flags,
@@ -586,49 +232,53 @@ uint8_t msstd_net_network_bind_dgram(const MsObj *net, const MsString *target, i
   return net_bind(net, target, port, flags, out, err);
 }
 
-typedef struct LookupOp {
-  MsNetOp op;
+/* A blocking getaddrinfo on the I/O pool; a caller that stops waiting leaves the job to free itself. */
+typedef struct Lookup {
   char *name;
-  int family;
-  uv_getaddrinfo_t request;
-  MsNetFilter *filter;
-  size_t limit;
-  MsList found;
-} LookupOp;
-static void lookup_release(MsNetOp *op) {
-  LookupOp *l = (LookupOp *)op;
-  MsString *items = (MsString *)(void *)l->found.ptr;
-  for (size_t i = 0; i < l->found.len; i++) ms_string_release(&items[i]);
+  char service[8];
+  int family, status;
+  MsList found; /* struct sockaddr_storage, without repeats */
+} Lookup;
+static void lookup_free(void *data) {
+  Lookup *l = data;
   ms_list_free(&l->found);
-  ms_net_filter_release(l->filter);
   ms_free(l->name);
+  ms_free(l);
 }
-static void on_lookup(uv_getaddrinfo_t *req, int status, struct addrinfo *result) {
-  LookupOp *l = req->data;
-  for (const struct addrinfo *e = result; status == 0 && e != NULL && l->found.len < l->limit; e = e->ai_next) {
-    char text[INET6_ADDRSTRLEN + 1];
-    if (!ms_net_filter_address_allowed(l->filter, e->ai_addr) || uv_ip_name(e->ai_addr, text, sizeof text) != 0)
-      continue;
-    const MsSpan name = ms_span_of_text(text);
-    const MsString *items = (const MsString *)(const void *)l->found.ptr;
-    bool dup = false;
-    for (size_t i = 0; i < l->found.len && !dup; i++) dup = ms_span_equal(ms_string_span(&items[i]), name);
-    if (!dup) {
-      MsString item = ms_string_from_span(name);
-      ms_list_push(&l->found, sizeof item, &item);
-    }
-  }
-  if (result != NULL) uv_freeaddrinfo(result);
-  ms_net_op_done(&l->op, status == 0 && l->found.len == 0 ? UV_EAI_NONAME : status);
-}
-static void lookup_start(MsNetOp *op) {
-  LookupOp *l = (LookupOp *)op;
-  l->request.data = l;
+static void lookup_run(void *data) {
+  Lookup *l = data;
   const struct addrinfo hints = {.ai_family = l->family, .ai_socktype = SOCK_STREAM};
-  const int code = uv_getaddrinfo(ms_net_loop(), &l->request, on_lookup, l->name, NULL, &hints);
-  if (code != 0) ms_net_op_done(op, code);
+  uv_getaddrinfo_t req;
+  l->status = uv_getaddrinfo(NULL, &req, NULL, l->name, l->service[0] != 0 ? l->service : NULL, &hints);
+  for (const struct addrinfo *e = l->status == 0 ? req.addrinfo : NULL; e != NULL; e = e->ai_next) {
+    struct sockaddr_storage addr = {0};
+    memcpy(&addr, e->ai_addr, e->ai_addrlen < sizeof addr ? e->ai_addrlen : sizeof addr);
+    const MsSpan key = ms_span_of((const uint8_t *)&addr, sizeof addr);
+    bool dup = false;
+    for (size_t i = 0; i < l->found.len && !dup; i++)
+      dup = ms_span_equal(ms_span_of(l->found.ptr + i * sizeof addr, sizeof addr), key);
+    if (!dup) ms_list_push(&l->found, sizeof addr, &addr);
+  }
+  if (l->status == 0) uv_freeaddrinfo(req.addrinfo);
+  if (l->status == 0 && l->found.len == 0) l->status = UV_EAI_NONAME;
 }
-static void lookup_abandon(MsNetOp *op) { (void)uv_cancel((uv_req_t *)&((LookupOp *)op)->request); }
+int ms_net_resolve(const char *name, int family, uint16_t port, int64_t deadline, MsList *addresses) {
+  Lookup *l = ms_alloc_zeroed(sizeof *l);
+  l->name = ms_net_cstr(ms_span_of_text(name));
+  l->family = family;
+  if (port != 0) (void)snprintf(l->service, sizeof l->service, "%u", (unsigned)port);
+  const int64_t left = deadline == MS_NO_DEADLINE ? -1 : deadline - ms_sched_now();
+  const MsPoolWait waited =
+      ms_pool_run(lookup_run, lookup_free, l, deadline == MS_NO_DEADLINE ? -1 : (left > 0 ? left : 0));
+  if (waited != MS_POOL_DONE) return waited == MS_POOL_CANCELLED ? MS_NET_CANCELLED : MS_NET_TIMED_OUT;
+  const int code = l->status;
+  if (code == 0) {
+    *addresses = l->found;
+    l->found = (MsList){0};
+  }
+  lookup_free(l);
+  return code;
+}
 uint8_t msstd_net_network_lookup_sys(const MsObj *net, const MsString *name, int64_t fam, uint8_t has_max, int64_t max,
                                      uint8_t has_to, int64_t to, MsList *out, MsString *err) {
   Network *n = network_of(net);
@@ -636,17 +286,23 @@ uint8_t msstd_net_network_lookup_sys(const MsObj *net, const MsString *name, int
   *err = ms_string_empty();
   if (!is_open(n)) return MS_STATUS_CLOSED;
   if (text.len == 0 || ms_span_has_byte(text, 0) || (has_max != 0 && max < 0)) return MS_STATUS_INVALID_INPUT;
-  LookupOp *l = ms_net_op_new(sizeof *l, lookup_start, lookup_abandon, lookup_release);
-  l->name = ms_net_cstr(text);
-  l->family = fam == 4 ? AF_INET : (fam == 6 ? AF_INET6 : AF_UNSPEC);
-  l->filter = ms_net_filter_retain(n->filter);
-  l->limit = has_max != 0 ? (size_t)max : SIZE_MAX;
-  const uint8_t st = ms_net_exec(&l->op, ms_net_timeout(has_to, to), "lookup", err);
-  if (st != MS_STATUS_OK) return st;
-  *out = l->found;
-  l->found = (MsList){0};
-  ms_net_op_free(&l->op);
-  return st;
+  char *host = ms_net_cstr(text);
+  MsList found = {0};
+  int code = ms_net_resolve(host, fam == 4 ? AF_INET : (fam == 6 ? AF_INET6 : AF_UNSPEC), 0,
+                            ms_sched_deadline_after(ms_net_timeout(has_to, to)), &found);
+  ms_free(host);
+  *out = (MsList){0};
+  const struct sockaddr_storage *addrs = (const struct sockaddr_storage *)(const void *)found.ptr;
+  for (size_t i = 0; code == 0 && i < found.len && (has_max == 0 || out->len < (size_t)max); i++) {
+    const struct sockaddr *sa = (const struct sockaddr *)(const void *)&addrs[i];
+    char text_ip[INET6_ADDRSTRLEN + 1];
+    if (!ms_net_filter_address_allowed(n->filter, sa) || uv_ip_name(sa, text_ip, sizeof text_ip) != 0) continue;
+    MsString item = ms_string_from_span(ms_span_of_text(text_ip));
+    ms_list_push(out, sizeof item, &item);
+  }
+  if (code == 0 && out->len == 0 && found.len > 0) code = UV_EAI_NONAME;
+  ms_list_free(&found);
+  return ms_net_finish(code, "lookup", err);
 }
 MsNetFilter *ms_net_network_filter(const MsObj *net) { return ms_net_filter_retain(network_of(net)->filter); }
 bool ms_net_network_adopt_client(const MsObj *net, MsObj *client) {

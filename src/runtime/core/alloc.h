@@ -68,9 +68,7 @@ static inline void msrt_scratch_open(MsrtScratch *s, size_t size) {
   s->ptr = s->heap ? ms_alloc(size) : (uint8_t *)s->words;
 }
 static inline void msrt_scratch_close(const MsrtScratch *s) {
-  if (s->heap) {
-    ms_free(s->ptr);
-  }
+  if (s->heap) ms_free(s->ptr);
 }
 
 #endif

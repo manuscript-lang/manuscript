@@ -8,16 +8,12 @@
 static uint64_t tagged_view(uint64_t tag, size_t length) { return (tag << MS_STRING_TAG_SHIFT) | length; }
 
 static size_t checked_length(size_t length) {
-  if (length > MS_STRING_MAX_LENGTH) {
-    ms_fatal(MS_FATAL_OUT_OF_RANGE, "string too long");
-  }
+  if (length > MS_STRING_MAX_LENGTH) ms_fatal(MS_FATAL_OUT_OF_RANGE, "string too long");
   return length;
 }
 
 MsString ms_string_from_span(MsSpan span) {
-  if (span.len <= MS_STRING_INLINE_MAX) {
-    return ms_string_make_inline(span);
-  }
+  if (span.len <= MS_STRING_INLINE_MAX) return ms_string_make_inline(span);
   uint8_t *copy = ms_alloc(checked_length(span.len));
   __builtin_memcpy(copy, span.ptr, span.len);
   return (MsString){.owned = copy, .tagged = tagged_view(0, span.len)};
@@ -33,30 +29,20 @@ MsString ms_string_view(MsSpan span) {
 
 MsString ms_string_clone(const MsString *string) {
   /* inline bytes are the value, and static bytes live forever: both copy as they are */
-  if (ms_string_is_inline(string) || (string->tagged >> MS_STRING_TAG_SHIFT) == 2) {
-    return *string;
-  }
+  if (ms_string_is_inline(string) || (string->tagged >> MS_STRING_TAG_SHIFT) == 2) return *string;
   return ms_string_from_span(ms_string_span(string));
 }
 
 void ms_string_release(MsString *string) {
-  if ((string->tagged >> MS_STRING_TAG_SHIFT) == 0) {
-    ms_free(string->owned);
-  }
+  if ((string->tagged >> MS_STRING_TAG_SHIFT) == 0) ms_free(string->owned);
   *string = ms_string_empty();
 }
 
 bool ms_string_equal(const MsString *a, const MsString *b) {
-  if (a->low_bits == b->low_bits && a->tagged == b->tagged) {
-    return true;
-  }
-  if (ms_string_is_inline(a) && ms_string_is_inline(b)) {
-    return false;
-  }
+  if (a->low_bits == b->low_bits && a->tagged == b->tagged) return true;
+  if (ms_string_is_inline(a) && ms_string_is_inline(b)) return false;
   const size_t length = ms_string_length(a);
-  if (length != ms_string_length(b)) {
-    return false;
-  }
+  if (length != ms_string_length(b)) return false;
   const uint8_t *left = ms_string_is_inline(a) ? a->inline_bytes : a->borrow;
   const uint8_t *right = ms_string_is_inline(b) ? b->inline_bytes : b->borrow;
   return length == 0 || __builtin_memcmp(left, right, length) == 0;

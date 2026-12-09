@@ -18,13 +18,9 @@ typedef struct Loop {
 static void work(Loop *loop, size_t worker) {
   for (;;) {
     const size_t first = atomic_fetch_add(&loop->next, loop->batch);
-    if (first >= loop->count) {
-      return;
-    }
+    if (first >= loop->count) return;
     const size_t end = first + loop->batch < loop->count ? first + loop->batch : loop->count;
-    for (size_t index = first; index < end; index++) {
-      loop->step(loop->context, worker, index);
-    }
+    for (size_t index = first; index < end; index++) loop->step(loop->context, worker, index);
   }
 }
 
@@ -57,13 +53,9 @@ size_t ms_parallel_for(size_t count, size_t grain, void (*step)(void *context, s
   /* The caller is worker 0; a thread that cannot start only leaves its share to the others. */
   for (; started + 1 < workers; started++) {
     starts[started] = (Start){&loop, started + 1};
-    if (uv_thread_create(&threads[started], thread_main, &starts[started]) != 0) {
-      break;
-    }
+    if (uv_thread_create(&threads[started], thread_main, &starts[started]) != 0) break;
   }
   work(&loop, 0);
-  for (size_t index = 0; index < started; index++) {
-    (void)uv_thread_join(&threads[index]);
-  }
+  for (size_t index = 0; index < started; index++) (void)uv_thread_join(&threads[index]);
   return started + 1;
 }

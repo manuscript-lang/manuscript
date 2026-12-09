@@ -6,9 +6,7 @@
 #include "base/fmt.h"
 
 void ms_strbuild_append(MsStrBuild *builder, MsSpan text) {
-  if (text.len != 0) {
-    __builtin_memcpy(ms_list_extend(&builder->bytes, 1, text.len), text.ptr, text.len);
-  }
+  if (text.len != 0) __builtin_memcpy(ms_list_extend(&builder->bytes, 1, text.len), text.ptr, text.len);
 }
 
 void ms_strbuild_append_byte(MsStrBuild *builder, uint8_t byte) { ms_list_push(&builder->bytes, 1, &byte); }
@@ -18,9 +16,7 @@ void ms_strbuild_append_string(MsStrBuild *builder, const MsString *string) {
 }
 
 void ms_strbuild_append_u64_radix(MsStrBuild *builder, uint64_t value, unsigned radix) {
-  if (radix < 2 || radix > 16) {
-    ms_fatal(MS_FATAL_INVARIANT, "radix out of range");
-  }
+  if (radix < 2 || radix > 16) ms_fatal(MS_FATAL_INVARIANT, "radix out of range");
   uint8_t digits[64];
   size_t count = 0;
   do {
@@ -28,15 +24,11 @@ void ms_strbuild_append_u64_radix(MsStrBuild *builder, uint64_t value, unsigned 
     value /= radix;
   } while (value != 0);
   uint8_t *destination = ms_list_extend(&builder->bytes, 1, count);
-  for (size_t i = 0; i < count; i++) {
-    destination[i] = digits[count - 1 - i];
-  }
+  for (size_t i = 0; i < count; i++) destination[i] = digits[count - 1 - i];
 }
 
 void ms_strbuild_append_indent(MsStrBuild *builder, size_t depth) {
-  if (depth != 0) {
-    __builtin_memset(ms_list_extend(&builder->bytes, 1, depth * 2), ' ', depth * 2);
-  }
+  if (depth != 0) __builtin_memset(ms_list_extend(&builder->bytes, 1, depth * 2), ' ', depth * 2);
 }
 
 void ms_strbuild_append_u64(MsStrBuild *builder, uint64_t value) {
@@ -66,9 +58,7 @@ MsString ms_strbuild_finish(MsStrBuild *builder) {
     ms_strbuild_free(builder);
     return text;
   }
-  if (len > MS_STRING_MAX_LENGTH) {
-    ms_fatal(MS_FATAL_OUT_OF_RANGE, "string too long");
-  }
+  if (len > MS_STRING_MAX_LENGTH) ms_fatal(MS_FATAL_OUT_OF_RANGE, "string too long");
   uint8_t *owned = builder->bytes.ptr;
   builder->bytes = (MsList){0};
   return (MsString){.owned = owned, .tagged = len};

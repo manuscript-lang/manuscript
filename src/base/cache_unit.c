@@ -167,9 +167,8 @@ static void test_live_generation_survives_prune(MsSpan tmp) {
   }
   /* Two compilers hold the other generations open, as `ms build` does while it stores and links. */
   MsCache holders[2];
-  for (size_t i = 0; i < 2; i++) {
+  for (size_t i = 0; i < 2; i++)
     ms_cache_open(&holders[i], ms_strbuild_span(&root), ms_span_of_text(others[i]), MS_CACHE_ON, 100);
-  }
   MsCache cache;
   ms_cache_open(&cache, ms_strbuild_span(&root), ms_span_of_text("dddddddddddddddd"), MS_CACHE_ON, 100);
   ms_cache_prune(&cache, NULL, 0);
@@ -269,9 +268,8 @@ static void test_resolve_root_override(MsSpan tmp) {
   ms_cache_resolve_root(tmp, &resolved);
   /* The override comes back with `\\` turned into `/`, so compare against that form on Windows. */
   MsStrBuild expected_override = ms_strbuild_new();
-  for (size_t i = 0; i < ov_span.len; i++) {
+  for (size_t i = 0; i < ov_span.len; i++)
     ms_strbuild_append_byte(&expected_override, ov_span.ptr[i] == '\\' ? '/' : ov_span.ptr[i]);
-  }
   check(ms_span_equal(ms_strbuild_span(&resolved), ms_strbuild_span(&expected_override)),
         "MANUSCRIPT_CACHE_DIR overrides project_root");
   ms_strbuild_free(&expected_override);

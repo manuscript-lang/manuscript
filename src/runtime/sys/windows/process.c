@@ -121,9 +121,8 @@ int64_t ms_sys_group_exit_code(const MsSysGroup *g, int64_t status, int signal) 
 int64_t ms_sys_group_peak_resident(const MsSysGroup *g, bool exited) {
   (void)exited;
   PROCESS_MEMORY_COUNTERS counters = {.cb = sizeof counters};
-  if (g->process != NULL && GetProcessMemoryInfo(g->process, &counters, sizeof counters)) {
+  if (g->process != NULL && GetProcessMemoryInfo(g->process, &counters, sizeof counters))
     return (int64_t)counters.PeakWorkingSetSize;
-  }
   return 0;
 }
 

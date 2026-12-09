@@ -23,9 +23,8 @@ typedef struct MsBigNumber {
 
 static MsBigNumber big_from_unsigned(uint64_t value) {
   MsBigNumber number = {.limbs = {0}, .count = 0};
-  for (; value != 0; value /= MS_LIMB_BASE) {
+  for (; value != 0; value /= MS_LIMB_BASE)
     number.limbs[number.count++] = (uint32_t)(value % MS_LIMB_BASE); /* a UInt64 has at most 3 limbs */
-  }
   return number;
 }
 
@@ -38,9 +37,7 @@ MS_NODISCARD static bool big_multiply(MsBigNumber *number, uint32_t multiplier) 
     carry = product / MS_LIMB_BASE;
   }
   for (; carry != 0; carry /= MS_LIMB_BASE) {
-    if (number->count >= MS_LIMB_CAPACITY) {
-      return false;
-    }
+    if (number->count >= MS_LIMB_CAPACITY) return false;
     number->limbs[number->count++] = (uint32_t)(carry % MS_LIMB_BASE);
   }
   return true;
@@ -51,12 +48,8 @@ MS_NODISCARD static bool big_multiply_power(MsBigNumber *number, uint32_t base, 
   for (int left = exponent; left > 0;) {
     const int step = left < step_limit ? left : step_limit;
     uint32_t multiplier = 1;
-    for (int i = 0; i < step; i++) {
-      multiplier *= base;
-    }
-    if (!big_multiply(number, multiplier)) {
-      return false;
-    }
+    for (int i = 0; i < step; i++) multiplier *= base;
+    if (!big_multiply(number, multiplier)) return false;
     left -= step;
   }
   return true;
@@ -76,12 +69,10 @@ static void exact_push_limb(MsExactDigits *digits, uint32_t limb) {
     limb /= 10;
   }
   size_t first = 0;
-  while (digits->length == 0 && first < MS_LIMB_DIGITS - 1 && text[first] == '0') {
+  while (digits->length == 0 && first < MS_LIMB_DIGITS - 1 && text[first] == '0')
     first++; /* no leading zeros in the number */
-  }
-  for (size_t i = first; i < MS_LIMB_DIGITS && digits->length < MS_EXACT_DIGITS_CAPACITY; i++) {
+  for (size_t i = first; i < MS_LIMB_DIGITS && digits->length < MS_EXACT_DIGITS_CAPACITY; i++)
     digits->text[digits->length++] = text[i];
-  }
 }
 
 /* The exact decimal expansion of the positive value c * 2^q. A negative q is c * 5^-q divided by 10^-q, so
@@ -89,13 +80,9 @@ static void exact_push_limb(MsExactDigits *digits, uint32_t limb) {
 MS_NODISCARD static bool exact_expansion(uint64_t c, int q, MsExactDigits *digits) {
   MsBigNumber number = big_from_unsigned(c);
   const bool grown = q >= 0 ? big_multiply_power(&number, 2, q, 29) : big_multiply_power(&number, 5, -q, 13);
-  if (!grown) {
-    return false;
-  }
+  if (!grown) return false;
   digits->length = 0;
-  for (size_t i = number.count; i > 0; i--) {
-    exact_push_limb(digits, number.limbs[i - 1]);
-  }
+  for (size_t i = number.count; i > 0; i--) exact_push_limb(digits, number.limbs[i - 1]);
   const int decimal_shift = q < 0 ? q : 0;
   digits->point = (int)digits->length - 1 + decimal_shift; /* length is at most 864 */
   return true;
@@ -110,11 +97,8 @@ typedef struct MsKept {
 } MsKept;
 
 static bool any_nonzero(const MsExactDigits *digits, size_t from) {
-  for (size_t i = from; i < digits->length; i++) {
-    if (digits->text[i] != '0') {
-      return true;
-    }
-  }
+  for (size_t i = from; i < digits->length; i++)
+    if (digits->text[i] != '0') return true;
   return false;
 }
 
@@ -127,28 +111,18 @@ static uint8_t exact_digit(const MsExactDigits *digits, size_t index) {
 static bool rounds_up(const MsExactDigits *digits, const MsKept *kept) {
   const size_t keep = kept->length;
   const uint8_t next = exact_digit(digits, keep);
-  if (next != '5') {
-    return next > '5';
-  }
-  if (any_nonzero(digits, keep + 1)) {
-    return true;
-  }
+  if (next != '5') return next > '5';
+  if (any_nonzero(digits, keep + 1)) return true;
   return keep > 0 && ((kept->text[keep - 1] - '0') & 1) != 0;
 }
 
 /* Rounds to `keep` digits, 1..=MS_KEPT_CAPACITY. */
 MS_NODISCARD static bool round_digits(const MsExactDigits *digits, size_t keep, MsKept *kept) {
-  if (keep == 0 || keep > MS_KEPT_CAPACITY) {
-    return false;
-  }
+  if (keep == 0 || keep > MS_KEPT_CAPACITY) return false;
   kept->length = keep;
   kept->point = digits->point;
-  for (size_t i = 0; i < keep; i++) {
-    kept->text[i] = exact_digit(digits, i);
-  }
-  if (!rounds_up(digits, kept)) {
-    return true;
-  }
+  for (size_t i = 0; i < keep; i++) kept->text[i] = exact_digit(digits, i);
+  if (!rounds_up(digits, kept)) return true;
   size_t i = keep;
   while (i > 0 && kept->text[i - 1] == '9') {
     i--;
@@ -183,9 +157,7 @@ typedef struct MsFixedRequest {
 /* The value scaled to an integer count of 10^-digits, rounded; false when it does not fit 64 bits or the
  * request is out of this path's range. */
 MS_NODISCARD static bool fixed_scaled(MsFixedRequest request, uint64_t scale, uint64_t *scaled) {
-  if (request.q > 0) {
-    return false;
-  }
+  if (request.q > 0) return false;
   const MsU128 product = (MsU128)request.c * scale;
   const unsigned shift = (unsigned)-request.q;
   MsU128 rounded = product;
@@ -197,28 +169,18 @@ MS_NODISCARD static bool fixed_scaled(MsFixedRequest request, uint64_t scale, ui
     const MsU128 half = (MsU128)1 << (shift - 1);
     rounded = whole + ((rest > half || (rest == half && (whole & 1) != 0)) ? 1 : 0);
   }
-  if ((rounded >> 64) != 0) {
-    return false;
-  }
+  if ((rounded >> 64) != 0) return false;
   *scaled = (uint64_t)rounded;
   return true;
 }
 
 static bool sink_put_fixed_fast(MsFmtSink *sink, MsFixedRequest request) {
-  if (request.digits > MS_FIXED_FAST_DIGITS) {
-    return false;
-  }
+  if (request.digits > MS_FIXED_FAST_DIGITS) return false;
   uint64_t scale = 1;
-  for (size_t i = 0; i < request.digits; i++) {
-    scale *= 10;
-  }
+  for (size_t i = 0; i < request.digits; i++) scale *= 10;
   uint64_t scaled = 0;
-  if (!fixed_scaled(request, scale, &scaled)) {
-    return false;
-  }
-  if (request.negative) {
-    ms_fmt_sink_put_byte(sink, '-');
-  }
+  if (!fixed_scaled(request, scale, &scaled)) return false;
+  if (request.negative) ms_fmt_sink_put_byte(sink, '-');
   ms_fmt_sink_put_unsigned(sink, scaled / scale);
   if (request.digits > 0) {
     const uint64_t fraction = scaled % scale;
@@ -251,33 +213,22 @@ static bool sink_put_fixed_exact(MsFmtSink *sink, MsPrecisionValue value, size_t
   MsExactDigits exact = {.text = {0}, .length = 0, .point = 0};
   MsKept kept = {.text = {0}, .length = 0, .point = 0};
   if (value.c != 0) {
-    if (!exact_expansion(value.c, value.q, &exact)) {
-      return false;
-    }
+    if (!exact_expansion(value.c, value.q, &exact)) return false;
     const int keep = exact.point + 1 + (int)want;
-    if (keep > 0 && !round_digits(&exact, (size_t)keep, &kept)) {
-      return false;
-    }
+    if (keep > 0 && !round_digits(&exact, (size_t)keep, &kept)) return false;
     if (keep == 0 && (exact.text[0] > '5' || (exact.text[0] == '5' && any_nonzero(&exact, 1)))) {
       /* Below one unit of the last place but above half of it: rounds up to that unit. */
       kept = (MsKept){.text = {'1'}, .length = 1, .point = -(int)want};
     }
   }
-  if (value.negative) {
-    ms_fmt_sink_put_byte(sink, '-');
-  }
-  if (kept.length == 0 || kept.point < 0) {
+  if (value.negative) ms_fmt_sink_put_byte(sink, '-');
+  if (kept.length == 0 || kept.point < 0)
     ms_fmt_sink_put_byte(sink, '0');
-  } else {
-    for (int e = kept.point; e >= 0; e--) {
-      ms_fmt_sink_put_byte(sink, kept_digit_at(&kept, e));
-    }
-  }
+  else
+    for (int e = kept.point; e >= 0; e--) ms_fmt_sink_put_byte(sink, kept_digit_at(&kept, e));
   if (want > 0) {
     ms_fmt_sink_put_byte(sink, '.');
-    for (size_t i = 0; i < want; i++) {
-      ms_fmt_sink_put_byte(sink, kept_digit_at(&kept, -1 - (int)i));
-    }
+    for (size_t i = 0; i < want; i++) ms_fmt_sink_put_byte(sink, kept_digit_at(&kept, -1 - (int)i));
   }
   return true;
 }
@@ -301,18 +252,12 @@ static bool parse_form(uint8_t letter, MsPrecisionForm *form) {
 static bool sink_put_significant(MsFmtSink *sink, MsPrecisionValue value, MsPrecisionForm form, size_t digits) {
   const size_t after = form == MS_FORM_PRECISION ? digits - 1 : digits;
   MsKept kept = {.text = {0}, .length = after + 1, .point = 0}; /* 0.0 keeps zeros at exponent 0 */
-  for (size_t i = 0; i < kept.length && i < MS_KEPT_CAPACITY; i++) {
-    kept.text[i] = '0';
-  }
+  for (size_t i = 0; i < kept.length && i < MS_KEPT_CAPACITY; i++) kept.text[i] = '0';
   if (value.c != 0) {
     MsExactDigits exact = {.text = {0}, .length = 0, .point = 0};
-    if (!exact_expansion(value.c, value.q, &exact) || !round_digits(&exact, after + 1, &kept)) {
-      return false;
-    }
+    if (!exact_expansion(value.c, value.q, &exact) || !round_digits(&exact, after + 1, &kept)) return false;
   }
-  if (value.negative) {
-    ms_fmt_sink_put_byte(sink, '-');
-  }
+  if (value.negative) ms_fmt_sink_put_byte(sink, '-');
   const int exponent = kept.point;
   if (form == MS_FORM_PRECISION && exponent >= MS_FMT_PLAIN_EXPONENT_MIN && exponent < (int)digits) {
     ms_fmt_put_plain(sink, ms_span_of(kept.text, kept.length), exponent);
@@ -321,14 +266,10 @@ static bool sink_put_significant(MsFmtSink *sink, MsPrecisionValue value, MsPrec
   ms_fmt_sink_put_byte(sink, kept.text[0]);
   if (after > 0) {
     ms_fmt_sink_put_byte(sink, '.');
-    for (size_t i = 1; i <= after; i++) {
-      ms_fmt_sink_put_byte(sink, kept.text[i]);
-    }
+    for (size_t i = 1; i <= after; i++) ms_fmt_sink_put_byte(sink, kept.text[i]);
   }
   ms_fmt_sink_put_byte(sink, 'e');
-  if (exponent >= 0) {
-    ms_fmt_sink_put_byte(sink, '+');
-  }
+  if (exponent >= 0) ms_fmt_sink_put_byte(sink, '+');
   ms_fmt_sink_put_signed(sink, exponent);
   return true;
 }
@@ -337,14 +278,11 @@ bool ms_fmt_float_precision(double value, uint8_t format, int64_t digits, uint8_
                             size_t *length) {
   MsPrecisionForm form = MS_FORM_FIXED;
   const int64_t minimum = format == 'g' ? 1 : 0;
-  if (!parse_form(format, &form) || digits < minimum || digits > MS_PRECISION_MAX) {
-    return false;
-  }
+  if (!parse_form(format, &form) || digits < minimum || digits > MS_PRECISION_MAX) return false;
   MsFmtSink sink = ms_fmt_sink_new(out, capacity);
   const bool fixed_overflows_precision = form == MS_FORM_FIXED && (value >= 1e21 || value <= -1e21);
-  if (__builtin_isnan(value) || __builtin_isinf(value) || fixed_overflows_precision) {
+  if (__builtin_isnan(value) || __builtin_isinf(value) || fixed_overflows_precision)
     return ms_fmt_put_float(&sink, value) && ms_fmt_sink_finish(&sink, length);
-  }
   const MsPrecisionValue split = split_precision(value);
   bool written = false;
   if (form == MS_FORM_FIXED) {

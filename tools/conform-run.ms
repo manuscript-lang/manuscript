@@ -90,8 +90,8 @@ fn seen(fx Fixture, observed JsonValue) String {
 	return lines.join("\n          ")
 }
 
-// The failure text of each failed test of an observed `ms test`, so a report names the
-// cause.
+// The name and failure text of each failed test of an observed `ms test`, so a report
+// names the test and the cause.
 fn failures(observed JsonValue) List[String] {
 	report := observed.get("report") or JsonValue.Null
 	var lines = List[String]()
@@ -100,7 +100,8 @@ fn failures(observed JsonValue) List[String] {
 		text := (one.get("failure") or JsonValue.Null).as_string() or ""
 		if text.is_empty() { continue }
 
-		lines.append(f"failure: {text}")
+		name := (one.get("name") or JsonValue.Null).as_string() or ""
+		lines.append(f"failure: {name}: {text}")
 	}
 
 	return lines

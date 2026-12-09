@@ -20,9 +20,7 @@ uint64_t ms_wide_divide(uint64_t high, uint64_t low, uint64_t divisor, uint64_t 
   while (q1 >= HALF_BASE || q1 * d0 > ((rhat << HALF_BITS) | n1)) {
     q1--;
     rhat += d1;
-    if (rhat >= HALF_BASE) {
-      break;
-    }
+    if (rhat >= HALF_BASE) break;
   }
   const uint64_t middle = (top << HALF_BITS) + n1 - q1 * d;
 
@@ -31,9 +29,7 @@ uint64_t ms_wide_divide(uint64_t high, uint64_t low, uint64_t divisor, uint64_t 
   while (q0 >= HALF_BASE || q0 * d0 > ((rhat << HALF_BITS) | n0)) {
     q0--;
     rhat += d1;
-    if (rhat >= HALF_BASE) {
-      break;
-    }
+    if (rhat >= HALF_BASE) break;
   }
   *remainder = ((middle << HALF_BITS) + n0 - q0 * d) >> shift;
   return (q1 << HALF_BITS) + q0;
@@ -94,13 +90,9 @@ bool ms_i128_mul(MsI128 a, MsI128 b, MsI128 *out) {
   const MsU128 ua = a < 0 ? -(MsU128)a : (MsU128)a;
   const MsU128 ub = b < 0 ? -(MsU128)b : (MsU128)b;
   MsU128 product;
-  if (__builtin_mul_overflow(ua, ub, &product)) {
-    return false;
-  }
+  if (__builtin_mul_overflow(ua, ub, &product)) return false;
   const MsU128 limit = (MsU128)1 << 127;
-  if (product > limit || (product == limit && !negative)) {
-    return false;
-  }
+  if (product > limit || (product == limit && !negative)) return false;
   *out = negative ? (MsI128)(0 - product) : (MsI128)product;
   return true;
 }

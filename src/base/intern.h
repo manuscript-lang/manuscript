@@ -23,11 +23,8 @@ MS_LIST_DEFINE(MsHashList, ms_hash_list, uint64_t)
 
 /* Whether the list holds a span equal to `value`. */
 static inline bool ms_span_list_contains(const MsSpanList *list, MsSpan value) {
-  for (size_t i = 0; i < list->len; i++) {
-    if (ms_span_equal(list->ptr[i], value)) {
-      return true;
-    }
-  }
+  for (size_t i = 0; i < list->len; i++)
+    if (ms_span_equal(list->ptr[i], value)) return true;
   return false;
 }
 

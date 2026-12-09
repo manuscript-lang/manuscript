@@ -6,7 +6,8 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	panic from "@std/core.ms",
 	base64_encode from "@std/data/encoding.ms",
-	cos, log, max_int, sqrt, wrapping_add, wrapping_multiply from "@std/math/math.ms",
+	wrapping_add, wrapping_multiply from "@std/math/bits.ms",
+	cos, log, max_int, sqrt from "@std/math/math.ms",
 	now from "@std/time.ms",
 
 	invalid_input from "@std/internal/errors.ms",

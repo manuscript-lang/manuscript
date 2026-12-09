@@ -35,9 +35,7 @@ bool ms_dylib_open(MsSpan path, MsDylib *out, MsStrBuild *why) {
 
 void *ms_dylib_symbol(const MsDylib *library, const char *name) {
   void *address = NULL;
-  if (library->handle == NULL || uv_dlsym((uv_lib_t *)library->handle, name, &address) != 0) {
-    return NULL;
-  }
+  if (library->handle == NULL || uv_dlsym((uv_lib_t *)library->handle, name, &address) != 0) return NULL;
   return address;
 }
 

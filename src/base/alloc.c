@@ -45,21 +45,15 @@ __attribute__((constructor(101))) static void read_libc_choice(void) {
 #endif
 
 static const MsAllocator *current(void) {
-  if (installed != NULL) {
-    return installed;
-  }
+  if (installed != NULL) return installed;
 #ifdef MS_STATS
-  if (use_libc) {
-    return &libc_allocator;
-  }
+  if (use_libc) return &libc_allocator;
 #endif
   return &mimalloc_allocator;
 }
 
 static void *checked(void *block) {
-  if (block == NULL) {
-    ms_fatal(MS_FATAL_OUT_OF_MEMORY, "out of memory");
-  }
+  if (block == NULL) ms_fatal(MS_FATAL_OUT_OF_MEMORY, "out of memory");
   return block;
 }
 
@@ -112,9 +106,7 @@ __attribute__((constructor(101))) static void read_allocator_environment(void) {
   } settable[] = {{"MIMALLOC_SHOW_STATS", mi_option_show_stats}, {"MIMALLOC_VERBOSE", mi_option_verbose}};
   for (size_t i = 0; i < sizeof settable / sizeof settable[0]; i++) {
     const char *value = getenv(settable[i].name);  // NOLINT(concurrency-mt-unsafe): runs before main
-    if (value != NULL) {
-      mi_option_set(settable[i].option, value[0] == '0' ? 0 : 1);
-    }
+    if (value != NULL) mi_option_set(settable[i].option, value[0] == '0' ? 0 : 1);
   }
 }
 
@@ -128,16 +120,13 @@ static void refresh_hooked(void) {
 }
 
 static LiveStripe *stripe(void) {
-  if (my_stripe == NULL) {
+  if (my_stripe == NULL)
     my_stripe = &live_stripes[atomic_fetch_add_explicit(&next_stripe, 1, memory_order_relaxed) % LIVE_STRIPES];
-  }
   return my_stripe;
 }
 
 static void live_add(int64_t delta) {
-  if (installed != NULL) {
-    return; /* a test allocator's blocks have no known size */
-  }
+  if (installed != NULL) return; /* a test allocator's blocks have no known size */
   atomic_fetch_add_explicit(&stripe()->bytes, delta, memory_order_relaxed);
 }
 
@@ -168,17 +157,13 @@ static bool tracing(void) {
 static size_t trace_home(const void *block) { return ((uintptr_t)block >> 4) * 0x9E3779B97F4A7C15ull >> 48; }
 
 __attribute__((noinline)) static void trace_alloc(const void *block) {
-  if (!tracing() || installed != NULL) {
-    return;
-  }
+  if (!tracing() || installed != NULL) return;
   void *frames[TRACE_DEPTH] = {0};
   void **frame = __builtin_frame_address(0);
   for (int i = 0; i < TRACE_DEPTH && frame != NULL && ((uintptr_t)frame & 7) == 0; i++) {
     frames[i] = frame[1];
     void **next = frame[0];
-    if (next <= frame) {
-      break;
-    }
+    if (next <= frame) break;
     frame = next;
   }
   while (atomic_flag_test_and_set_explicit(&trace_lock, memory_order_acquire)) {
@@ -194,9 +179,7 @@ __attribute__((noinline)) static void trace_alloc(const void *block) {
 }
 
 static void trace_free(const void *block) {
-  if (!tracing() || installed != NULL) {
-    return;
-  }
+  if (!tracing() || installed != NULL) return;
   while (atomic_flag_test_and_set_explicit(&trace_lock, memory_order_acquire)) {
   }
   for (size_t step = 0, at = trace_home(block); step < TRACE_SLOTS; step++, at = (at + 1) % TRACE_SLOTS) {
@@ -204,23 +187,18 @@ static void trace_free(const void *block) {
       trace_slots[at].block = (const void *)1; /* a tombstone keeps the probe chain */
       break;
     }
-    if (trace_slots[at].block == NULL) {
-      break;
-    }
+    if (trace_slots[at].block == NULL) break;
   }
   atomic_flag_clear_explicit(&trace_lock, memory_order_release);
 }
 
 void ms_alloc_trace_report(void) {
-  if (!tracing()) {
-    return;
-  }
+  if (!tracing()) return;
   for (size_t at = 0; at < TRACE_SLOTS; at++) {
     if (trace_slots[at].block > (const void *)1) {
       fprintf(stderr, "ms-rt live block %p from", trace_slots[at].block);
-      for (int i = 0; i < TRACE_DEPTH && trace_slots[at].frames[i] != NULL; i++) {
+      for (int i = 0; i < TRACE_DEPTH && trace_slots[at].frames[i] != NULL; i++)
         fprintf(stderr, " %p", trace_slots[at].frames[i]);
-      }
       fprintf(stderr, "\n");
     }
   }
@@ -228,9 +206,7 @@ void ms_alloc_trace_report(void) {
 
 int64_t ms_alloc_live_blocks(void) {
   int64_t sum = 0;
-  for (size_t i = 0; i < LIVE_STRIPES; i++) {
-    sum += atomic_load_explicit(&live_stripes[i].blocks, memory_order_relaxed);
-  }
+  for (size_t i = 0; i < LIVE_STRIPES; i++) sum += atomic_load_explicit(&live_stripes[i].blocks, memory_order_relaxed);
   return sum;
 }
 
@@ -245,17 +221,13 @@ void ms_alloc_counts_reset(void) {
 #endif
 
 static int64_t usable(const void *block) {
-  if (block == NULL || installed != NULL || !atomic_load_explicit(&tracking, memory_order_relaxed)) {
-    return 0;
-  }
+  if (block == NULL || installed != NULL || !atomic_load_explicit(&tracking, memory_order_relaxed)) return 0;
   return (int64_t)mi_usable_size(block);
 }
 
 int64_t ms_alloc_live_bytes(void) {
   int64_t sum = 0;
-  for (size_t i = 0; i < LIVE_STRIPES; i++) {
-    sum += atomic_load_explicit(&live_stripes[i].bytes, memory_order_relaxed);
-  }
+  for (size_t i = 0; i < LIVE_STRIPES; i++) sum += atomic_load_explicit(&live_stripes[i].bytes, memory_order_relaxed);
   return sum < 0 ? 0 : sum; /* blocks made before tracking began leave it below the truth, never above */
 }
 
@@ -303,9 +275,7 @@ void *ms_realloc(void *block, size_t size) {
   const int64_t before = usable(block);
   void *moved = checked(block == NULL ? current()->allocate(size) : current()->reallocate(block, size));
   live_add(usable(moved) - before);
-  if (block == NULL) {
-    block_add(1);
-  }
+  if (block == NULL) block_add(1);
   if (block != moved) {
     trace_free(block);
     trace_alloc(moved);

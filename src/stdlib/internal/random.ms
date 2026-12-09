@@ -4,7 +4,8 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	CInt, CSize, Ptr, pointer_to from "@std/c.ms",
-	max_int, min_int, wrapping_add, wrapping_subtract from "@std/math/math.ms",
+	wrapping_add, wrapping_subtract from "@std/math/bits.ms",
+	max_int, min_int from "@std/math/math.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 	invalid_input from "@std/internal/errors.ms",
