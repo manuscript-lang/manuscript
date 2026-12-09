@@ -172,11 +172,8 @@ static bool element_field_address(LowerFn *fn, const MsExpr *place, MirValue *ad
     rty = fn_node_ty(fn, fields[i]->id);
   }
   if (inexact) {
-    const MirTyData *outer = fn_ty_data(fn, fn_node_ty(fn, base->id));
     const MirTyData *inner = fn_ty_data(fn, fn_node_ty(fn, fields[0]->id));
-    if (len != 2 || inner->kind != MK_TYPE || fn->cx->module->type_defs.ptr[outer->id].indirect ||
-        fn->cx->module->type_defs.ptr[inner->id].indirect ||
-        !field_leaves_stand_alone(fn->cx->module, inner->id, ms_facts_ref(fn->facts, fields[1]->id)->index)) return false;
+    if (len != 2 || inner->kind != MK_TYPE || !field_leaves_stand_alone(fn->cx->module, inner->id, ms_facts_ref(fn->facts, fields[1]->id)->index)) return false;
   }
   MirTy ety = MIR_VOID; MirValue at = MIR_NONE;
   if (!fn_place_address(fn, base, &at, &ety)) return false;

@@ -207,7 +207,6 @@ static void hash_type_def_canon(CanonHash *h, uint32_t id) {
   const MirTypeDef *td = &h->module->type_defs.ptr[id];
   hash_u8(h->ctx, 2);
   hash_name(h->ctx, &h->module->names, td->name);
-  hash_bool(h->ctx, td->indirect);
   hash_bool(h->ctx, td->opaque);
   hash_bool(h->ctx, td->native);
   hash_bool(h->ctx, td->decimal);

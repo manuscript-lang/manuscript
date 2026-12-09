@@ -391,7 +391,6 @@ typedef struct MirTypeDef {
   MsName name;
   MirField *fields; /* in the module arena */
   uint32_t nfields;
-  bool indirect; /* one pointer to a heap block */
   bool opaque;   /* declared `opaque`: its text is the type name only */
   bool native;   /* an extern type the runtime reads and writes by address (`@repr=inline<N>`): words, no fields to name */
   bool decimal;  /* the standard `Decimal`: its shape is a number written and read as digits */
@@ -607,7 +606,6 @@ void mir_add_desc_glue(MirModule *module, MirTy type, uint32_t eq, uint32_t hash
 /* Rebuilds the function name index after functions were removed or moved. */
 void mir_funcs_reindex(MirModule *module);
 /* Rebuilds the by-name index of functions, types and externs from their lists (after a module is decoded). */
-void mir_decls_reindex(MirModule *module);
 
 /* Lookups by name; MIR_NONE when absent. */
 uint32_t mir_func_by_name(const MirModule *module, MsName name);

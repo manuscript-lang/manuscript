@@ -166,24 +166,6 @@ uint32_t mir_nested_field_offset(MirLayouts *layouts, uint32_t type_id, uint32_t
 /* The size in bytes of one element of list type `list`. */
 uint32_t mir_list_elem_size(MirLayouts *layouts, MirTy list);
 
-/* Whether a field of this type is held as a pointer to a header block (a map or set). */
-bool mir_type_field_boxed(const MirLayouts *layouts, MirTy field_ty);
-
-/* The heap block behind a record of an indirect type: the leaves of its fields in order (as mir_type_block),
- * their byte offsets, the index of each field's first leaf, and the block size. A map or set field is one
- * pointer word to a header block of MIR_MAP_WORDS words, NULL while the collection is empty. All arrays live
- * in the layouts' arena. */
-typedef struct MirRecordBlock {
-  const MirTypeDef *def;
-  MsSpan leaves;
-  const uint32_t *offsets; /* by leaf */
-  const uint32_t *starts;  /* by field */
-  const bool *boxed;       /* by field */
-  uint32_t size;
-} MirRecordBlock;
-
-MirRecordBlock mir_record_block(MirLayouts *layouts, uint32_t type_id);
-
 /* Whether the runtime takes a value of `ty` as its scalar leaves: scalars, pointers, handles and the small
  * optionals of them. Anything else crosses as the address of a copy. */
 bool mir_rt_direct(const MirModule *module, MirLayouts *layouts, MirTy ty);

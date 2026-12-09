@@ -349,7 +349,7 @@ void mir_print_module(const MirModule *module, MsStrBuild *out) {
   }
   for (size_t i = 0; i < module->type_defs.len; i++) {
     const MirTypeDef *d = &module->type_defs.ptr[i];
-    put(out, "type "); put_name(module, out, d->name); put(out, d->indirect ? " indirect { " : " { ");
+    put(out, "type "); put_name(module, out, d->name); put(out, " { ");
     print_fields(module, out, d->fields, d->nfields); put(out, " }\n");
   }
   for (size_t i = 0; i < module->alts.len; i++) {

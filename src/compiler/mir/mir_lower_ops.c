@@ -196,14 +196,6 @@ static bool is_block_clone(const LowerCx *cx, const MirFunc *func, const MirInst
   return data->kind == MK_BYTES || (data->kind == MK_LIST && !mir_needs_drop(cx->module, data->elem));
 }
 
-static bool is_dropping_set(const LowerCx *cx, const MirFunc *func, const MirInst *inst) {
-  if (inst->op != MOP_TypeSet) return false;
-  const MirTyData *data = mir_ty_data(cx->module, mir_value_ty(func, inst->args[0]));
-  if (data->kind != MK_TYPE) return false;
-  const MirTypeDef *def = &cx->module->type_defs.ptr[data->id];
-  return def->indirect && mir_needs_drop(cx->module, def->fields[inst->imm.b].ty);
-}
-
 static void expand_clones_and_sets(LowerCx *cx, MirFunc *func) {
   for (size_t bi = 0; bi < func->blocks.len; bi++) {
     MirInstList out = {0};
@@ -221,12 +213,6 @@ static void expand_clones_and_sets(LowerCx *cx, MirFunc *func) {
         to_call_rt(&inst, rt_extern(cx, NULL, bytes ? "msrt_bytes_copy" : "msrt_list_clone", params, nargs, list));
         inst.args = mir_args_copy(cx->module, args, nargs);
         inst.nargs = nargs;
-        changed = true;
-      } else if (is_dropping_set(cx, func, &inst)) {
-        const MirTyData *data = mir_ty_data(cx->module, mir_value_ty(func, inst.args[0]));
-        const MirTy field_ty = cx->module->type_defs.ptr[data->id].fields[inst.imm.b].ty;
-        const MirValue old = add(cx, func, &out, MOP_TypeGet, inst.args, 1, inst.imm, field_ty, inst.loc);
-        (void)add(cx, func, &out, MOP_Drop, &old, 1, mir_imm_none(), MIR_NONE, inst.loc);
         changed = true;
       }
       mir_inst_list_push(&out, inst);

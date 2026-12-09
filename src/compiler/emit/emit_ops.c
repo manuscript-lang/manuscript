@@ -244,10 +244,6 @@ bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
     cx->tbaa = NULL;
     return true;
   case MOP_PtrField:
-    if (cx->module->type_defs.ptr[inst->imm.a].indirect) {
-      cx->why = "record behind a pointer";
-      return false;
-    }
     snprintf(base, sizeof base, "%u", inst->imm.c == 0 ? mir_field_offset(cx->layouts, inst->imm.a, inst->imm.b)
                                                        : mir_nested_field_offset(cx->layouts, inst->imm.a, inst->imm.b, inst->imm.c - 1));
     emit_define_offset(cx, inst->res, inst->args[0], base);

@@ -352,22 +352,9 @@ static void record_shape(ShapeBuild *build, MirTy ty, const MirTyData *data, MsS
   shape->name = add_type_name(build, def->name);
   uint32_t *offsets = MS_ARENA_NEW_ARRAY(&build->arena, uint32_t, (size_t)def->nfields + 1);
   uint32_t *kids = MS_ARENA_NEW_ARRAY(&build->arena, uint32_t, (size_t)def->nfields + 1);
-  uint32_t *counts = NULL;
-  MsSpan leaves = {0};
-  if (def->indirect) {
-    const MirRecordBlock block = mir_record_block(layouts, data->id);
-    shape->flags |= MS_SHAPE_BOXED;
-    shape->size = 8; shape->align = 8; shape->value = block.size;
-    leaves = block.leaves;
-    counts = MS_ARENA_NEW_ARRAY(&build->arena, uint32_t, (size_t)def->nfields + 1);
-    for (uint32_t i = 0; i < def->nfields; i++) {
-      counts[i] = block.boxed[i] ? 1 : (uint32_t)mir_leaves(layouts, def->fields[i].ty).len;
-    }
-  } else {
-    fill_slot(build, shape, ty);
-    leaves = mir_leaves(layouts, ty);
-    counts = inline_counts(build, def);
-  }
+  fill_slot(build, shape, ty);
+  const MsSpan leaves = mir_leaves(layouts, ty);
+  uint32_t *counts = inline_counts(build, def);
   if (def->decimal) { shape->first = (uint32_t)build->members.len; return; }
   uint32_t *abs = MS_ARENA_NEW_ARRAY(&build->arena, uint32_t, leaves.len + 1);
   (void)mir_mem_layout(leaves, abs);

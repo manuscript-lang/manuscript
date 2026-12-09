@@ -600,11 +600,7 @@ bool mir_expand_owned(MirModule *module) {
               const MirValue held = mir_block_emit(module, func, &rebuilt, MOP_TypeGet, &value, 1, imm, ty, loc);
               (void)mir_block_emit(module, func, &rebuilt, MOP_Free, &held, 1, mir_imm_none(), MIR_NONE, loc);
             }
-            if (def->indirect && mir_type_field_boxed(&layouts, ty)) {
-              (void)mir_block_emit(module, func, &rebuilt, MOP_Free, &value, 1, imm, MIR_NONE, loc);
-            }
           }
-          if (def->indirect) (void)mir_block_emit(module, func, &rebuilt, MOP_Free, &value, 1, mir_imm_none(), MIR_NONE, loc);
         }
       }
       mir_block_set_insts(block, &rebuilt.insts);

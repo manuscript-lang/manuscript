@@ -197,9 +197,6 @@ static bool layout_is_map_or_set(const MirTyData *data) {
 }
 
 bool mir_ty_is_map_or_set(const MirModule *module, MirTy ty) { return layout_is_map_or_set(mir_ty_data(module, ty)); }
-bool mir_type_field_boxed(const MirLayouts *layouts, MirTy field_ty) {
-  return mir_ty_is_map_or_set(layouts->module, field_ty);
-}
 
 bool mir_is_str_like(const MirLayouts *layouts, MirTy ty) {
   const MirTyData *data = mir_ty_data(layouts->module, ty);
@@ -291,7 +288,7 @@ static MirShape compute_shape(MirLayouts *layouts, MirTy ty) {
     return plain_shape(ms_span_of(&scalar[data->kind], 1));
   case MK_TYPE: {
     const MirTypeDef *def = &module->type_defs.ptr[data->id];
-    return def->indirect ? plain_shape(one_word_span()) : record_shape(layouts, def->fields, def->nfields);
+    return record_shape(layouts, def->fields, def->nfields);
   }
   case MK_OPT: {
     if (mir_opt_is_nullable(layouts, data->elem)) return plain_shape(one_word_span());
@@ -382,30 +379,6 @@ bool mir_boxed_block_size(MirLayouts *layouts, MirTy ty, uint32_t *size) {
   if (shape->alt != MIR_ALT_BOXED) return false;
   *size = mir_mem_layout(shape->block, NULL).size;
   return true;
-}
-
-MirRecordBlock mir_record_block(MirLayouts *layouts, uint32_t type_id) {
-  MsArena *arena = &layouts->arena;
-  MirRecordBlock block = {.def = &layouts->module->type_defs.ptr[type_id]};
-  MirLeafList list = {0};
-  uint32_t *starts = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)block.def->nfields + 1);
-  bool *boxed = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)block.def->nfields + 1);
-  uint32_t at = 0;
-  for (uint32_t i = 0; i < block.def->nfields; i++) {
-    starts[i] = at;
-    boxed[i] = mir_type_field_boxed(layouts, block.def->fields[i].ty);
-    const MsSpan leaves = boxed[i] ? one_word_span() : mir_leaves(layouts, block.def->fields[i].ty);
-    layout_append(layouts, &list, leaves);
-    at += (uint32_t)leaves.len;
-  }
-  block.leaves = layout_keep(layouts, &list);
-  mir_leaf_list_free(&list);
-  uint32_t *offsets = MS_ARENA_NEW_ARRAY(arena, uint32_t, block.leaves.len + 1);
-  block.size = mir_mem_layout(block.leaves, offsets).size;
-  block.offsets = offsets;
-  block.starts = starts;
-  block.boxed = boxed;
-  return block;
 }
 
 static uint32_t field_offset_at(MirLayouts *layouts, uint32_t type_id, uint32_t field, bool has_inner,
@@ -751,7 +724,7 @@ bool mir_func_emit_ok(MirLayouts *layouts, const MirFunc *func, const char **why
 bool mir_record_field_span(MirLayouts *layouts, MirTy ty, uint32_t field, uint32_t *start, uint32_t *count) {
   const MirModule *m = layouts->module;
   const MirTyData *data = mir_ty_data(m, ty);
-  if (data->kind != MK_TYPE || m->type_defs.ptr[data->id].indirect) return false;
+  if (data->kind != MK_TYPE) return false;
   const MirTypeDef *def = &m->type_defs.ptr[data->id];
   *start = 0;
   for (uint32_t earlier = 0; earlier < field; earlier++) {

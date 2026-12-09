@@ -547,7 +547,7 @@ bool opt_fieldload(MirModule *m) {
           continue;
         }
         const MirTyData *data = mir_ty_data(m, f->values.ptr[load.res]);
-        if (data->kind != MK_TYPE || m->type_defs.ptr[data->id].indirect ||
+        if (data->kind != MK_TYPE ||
             !reads_only_fields(block, at, use_counts[load.res])) {
           continue;
         }
