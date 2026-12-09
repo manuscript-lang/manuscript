@@ -1,0 +1,270 @@
+// ms: allow_effect ffi
+
+// Reads of the compiled shape image that the JSON writer walks: the shape and member
+// tables, optional and alternative layouts, map views and primitive slots.
+
+import (
+	Bytes from "@std/bytes.ms",
+	CChar, CInt, CSize, ConstPtr, Ptr, const_pointer_to, list_ptr from "@std/c.ms",
+)
+
+export SH_VOID := 0
+export SH_BOOL := 1
+export SH_INT := 2
+export SH_UINT := 3
+export SH_FLOAT := 4
+export SH_STRING := 5
+export SH_BYTES := 6
+export SH_LIST := 7
+export SH_MAP := 8
+export SH_SET := 9
+export SH_OPTIONAL := 10
+export SH_RECORD := 11
+export SH_ALTERNATIVE := 12
+export SH_BIGINT := 13
+export SH_DECIMAL := 14
+export SH_OBJECT := 17
+export SH_FLAG_TEXT_FORM := 4
+export SH_FLAG_JSON_FORM := 8
+export SH_FLAG_JSON_TREE := 16
+
+extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
+
+export extern fn msstd_sh_add(base ConstPtr[Void], off Int) ConstPtr[Void]
+
+export extern fn msstd_sh_read_str(value ConstPtr[Void]) String
+
+export extern fn msstd_sh_read_bytes(value ConstPtr[Void]) Bytes
+
+export extern fn msstd_sh_text_at(
+	table ConstPtr[Void], idx Int, value ConstPtr[Void]
+) String
+
+export extern fn msstd_sh_object_text(
+	table ConstPtr[Void], idx Int, value ConstPtr[Void], found Ptr[CInt]
+) String
+
+export extern fn msstd_sh_set_str(dst Ptr[Void], s String) Void
+
+export fn sh_read_u8(p ConstPtr[Void]) UInt8 {
+	q ConstPtr[UInt8] := p
+	return q.read()
+}
+
+export fn sh_u32(p ConstPtr[Void], off Int) Int {
+	q ConstPtr[UInt32] := msstd_sh_add(p, off)
+	return q.read().to_int()
+}
+
+export fn sh_i32(p ConstPtr[Void], off Int) Int {
+	q ConstPtr[Int32] := msstd_sh_add(p, off)
+	return q.read().to_int()
+}
+
+export fn sh_cptr(p ConstPtr[Void], off Int) ConstPtr[Void] {
+	q ConstPtr[ConstPtr[Void]?] := msstd_sh_add(p, off)
+	return q.read() or p
+}
+
+export fn sh_opt_cptr(p ConstPtr[Void], off Int) ConstPtr[Void]? {
+	q ConstPtr[ConstPtr[Void]?] := msstd_sh_add(p, off)
+	return q.read()
+}
+
+export fn sh_img(table ConstPtr[Void]) ConstPtr[Void] {
+	return sh_cptr(table, 0)
+}
+
+export fn sh_root(table ConstPtr[Void]) Int {
+	return sh_u32(sh_img(table), 28)
+}
+
+export fn sh_shape_ptr(table ConstPtr[Void], idx Int) ConstPtr[Void] {
+	img := sh_img(table)
+	return msstd_sh_add(img, sh_u32(img, 4) + idx * 32)
+}
+
+export fn sh_member_ptr(table ConstPtr[Void], idx Int) ConstPtr[Void] {
+	img := sh_img(table)
+	return msstd_sh_add(img, sh_u32(img, 12) + idx * 32)
+}
+
+export fn sh_shape(table ConstPtr[Void], idx Int, var out List[UInt32]) Void {
+	void memcpy(list_ptr(out), sh_shape_ptr(table, idx), 32)
+}
+
+export fn sh_member(table ConstPtr[Void], idx Int, var out List[UInt32]) Void {
+	void memcpy(list_ptr(out), sh_member_ptr(table, idx), 32)
+}
+
+export fn sh_str_at(table ConstPtr[Void], name_off Int) String {
+	if name_off == 4294967295 or name_off < 0 { return "" }
+
+	img := sh_img(table)
+	cstr ConstPtr[CChar] := msstd_sh_add(img, sh_u32(img, 20) + name_off)
+	return cstr.decode_utf8() or ""
+}
+
+export fn sh_resolve(
+	table ConstPtr[Void], idx Int, slot ConstPtr[Void]
+) ConstPtr[Void] {
+	flags := (sh_u32(sh_shape_ptr(table, idx), 0) >>> 8) & 255
+	if (flags & 1) != 0 { return sh_cptr(slot, 0) }
+
+	return slot
+}
+
+export fn sh_some(table ConstPtr[Void], idx Int, val ConstPtr[Void]) ConstPtr[Void]? {
+	sp := sh_shape_ptr(table, idx)
+	flags := (sh_u32(sp, 0) >>> 8) & 255
+	if (flags & 32) != 0 { return sh_opt_cptr(val, 0) }
+
+	if (flags & 2) != 0 {
+		q ConstPtr[Int] := val
+		return if q.read() != 0 { val } else { null }
+	}
+
+	if sh_read_u8(val) == 0 { return null }
+
+	return msstd_sh_add(val, sh_i32(sp, 28))
+}
+
+export fn sh_active_case(table ConstPtr[Void], idx Int, base ConstPtr[Void]) Int {
+	sp := sh_shape_ptr(table, idx)
+	flags := (sh_u32(sp, 0) >>> 8) & 255
+	first := sh_u32(sp, 12)
+	cnt := sh_u32(sp, 16)
+	tp := msstd_sh_add(base, sh_u32(sp, 28))
+	tag := if (flags & 2) != 0 { sh_read_u8(tp).to_int() } else { sh_read_i64(tp, 8) }
+	var k = 0
+
+	while k < cnt {
+		if sh_u32(sh_member_ptr(table, first + k), 12) == tag { return first + k }
+
+		k += 1
+	}
+
+	return first
+}
+
+export fn align_up(n, a Int) Int {
+	return ((n + a - 1) / a) * a
+}
+
+export fn sh_map_view(
+	table ConstPtr[Void], idx Int, val ConstPtr[Void], var out4 List[Int]
+) ConstPtr[Void]? {
+	sp := sh_shape_ptr(table, idx)
+	kind := sh_u32(sp, 0) & 255
+	k_sp := sh_shape_ptr(table, sh_u32(sp, 20))
+	k_sz := sh_u32(k_sp, 4)
+	k_al := (sh_u32(k_sp, 0) >>> 16) & 65535
+	var v_sz = 0
+	var v_al = 1
+
+	if kind == SH_MAP {
+		v_sp := sh_shape_ptr(table, sh_u32(sp, 24))
+		v_sz = sh_u32(v_sp, 4)
+		v_al = (sh_u32(v_sp, 0) >>> 16) & 65535
+	}
+
+	ka := if k_al > 8 { k_al } else { 8 }
+	key_off := align_up(8, ka)
+	va := if v_al < 1 { 1 } else { v_al }
+	val_off := align_up(key_off + k_sz, va)
+	sa0 := if ka > va { ka } else { va }
+	sa := if sa0 > 8 { sa0 } else { 8 }
+	out4[0] = sh_read_i64(msstd_sh_add(val, 24), 8)
+	out4[1] = align_up(val_off + v_sz, sa)
+	out4[2] = key_off
+	out4[3] = val_off
+	return sh_opt_cptr(val, 0)
+}
+
+export fn sh_read_i64(p ConstPtr[Void], size Int) Int {
+	if size == 1 {
+		q ConstPtr[Int8] := p
+		return q.read().to_int()
+	}
+
+	if size == 2 {
+		q ConstPtr[Int16] := p
+		return q.read().to_int()
+	}
+
+	if size == 4 {
+		q ConstPtr[Int32] := p
+		return q.read().to_int()
+	}
+
+	q ConstPtr[Int] := p
+	return q.read()
+}
+
+export fn sh_read_u64(p ConstPtr[Void], size Int) UInt64 {
+	if size == 1 {
+		q ConstPtr[UInt8] := p
+		return q.read().to_int().to_uint64() or 0
+	}
+
+	if size == 2 {
+		q ConstPtr[UInt16] := p
+		return q.read().to_int().to_uint64() or 0
+	}
+
+	if size == 4 {
+		q ConstPtr[UInt32] := p
+		return q.read().to_int().to_uint64() or 0
+	}
+
+	q ConstPtr[UInt64] := p
+	return q.read()
+}
+
+export fn sh_read_f32(p ConstPtr[Void]) Float32 {
+	q ConstPtr[Float32] := p
+	return q.read()
+}
+
+export fn sh_read_f64(p ConstPtr[Void]) Float {
+	q ConstPtr[Float] := p
+	return q.read()
+}
+
+export fn sh_map_live(entry ConstPtr[Void]) Bool {
+	q ConstPtr[Int] := entry
+	return q.read() < 0
+}
+
+export fn sh_set_u8(dst Ptr[UInt8], v UInt8) Void {
+	var x = v
+	void memcpy(dst, const_pointer_to(x), 1)
+}
+
+// Fields of a C request struct (see `JsonWriteReq` in shape.c): every field is one
+// 8-byte slot, so an offset is `8 * index`.
+export fn sh_i64(p ConstPtr[Void], off Int) Int {
+	return sh_read_i64(msstd_sh_add(p, off), 8)
+}
+
+export fn sh_flag(p ConstPtr[Void], off Int) Bool {
+	return sh_i64(p, off) != 0
+}
+
+export fn sh_ptr_field(p ConstPtr[Void], off Int) Ptr[Void]? {
+	q ConstPtr[Ptr[Void]?] := msstd_sh_add(p, off)
+	return q.read()
+}
+
+export fn sh_store_u8(p ConstPtr[Void], off Int, v UInt8) Void {
+	dst := sh_ptr_field(p, off)
+	if dst == null { return }
+
+	q Ptr[UInt8] := dst
+	sh_set_u8(q, v)
+}
+
+export fn sh_store_str(p ConstPtr[Void], off Int, s String) Void {
+	dst := sh_ptr_field(p, off)
+	if dst != null { msstd_sh_set_str(dst, s) }
+}

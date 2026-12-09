@@ -69,3 +69,4 @@ Cancellation, cleanup, resources, networking, promises, and test helpers.
 - [Frame tables are made at the first report, not at start-up](frame-tables-are-made-at-the-first-report.md): lazy join/sort; 12 ms off every run of a large program.
 - [A token is a latch; a wait word is not](a-token-is-a-latch-and-a-wait-word-is-not.md): token waits keep early posts and several callers rely on it; do not swap them for word parks without per-caller state.
 - [One shared I/O loop is not worth it](one-shared-io-loop-is-not-worth-it.md): merging stop, child and watcher loops into the net loop saves ~230 lines and costs spawn parallelism and Windows pipe safety.
+- [A split stdlib parser builds its public enum through a generic interface](a-split-stdlib-parser-builds-its-public-enum-through-a-generic-interface.md): YAML parser modules are generic over a `Build` interface; map-parameter iteration, `var` interface parameters and aliases cost or crash.
