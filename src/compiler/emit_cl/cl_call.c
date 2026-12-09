@@ -174,62 +174,6 @@ void clx_c_scalar_param(cl *cl, cl_sig sig, MirLeaf leaf) {
   cl_sig_param(cl, sig, MAP[i].type, MAP[i].ext);
 }
 
-static bool call_variadic(ClCx *cx, const MirInst *inst, const MirExtern *def) {
-  cl_fn *f = cx->fb;
-  cl *cl = cx->mod->cl;
-  const MirCAbi abi = mir_c_abi_host();
-  const bool stack_only = mir_c_vararg_stack_only(abi);
-  const MsSpan result = clx_leaves(cx, def->ret);
-  if (!mir_rt_direct(cx->module, cx->layouts, def->ret) || result.len > 1) {
-    cx->why = "variadic C function with a result that is not a scalar";
-    return false;
-  }
-  cl_sig sig = cl_sig_new(cl);
-  cl_sig_variadic(cl, sig);
-  cl_val *args = ms_alloc((inst->nargs + 17u) * sizeof(cl_val));
-  uint32_t count = 0, ints = 0, floats = 0;
-  for (uint32_t arg = 0; arg < inst->nargs; arg++) {
-    const MirTy type = def->params[arg].ty;
-    const MsSpan leaves = clx_leaves(cx, type);
-    if (type != MIR_PTR && (!mir_rt_direct(cx->module, cx->layouts, type) || leaves.len != 1)) {
-      cx->why = "variadic C function with an argument that is not a scalar";
-      ms_free(args);
-      return false;
-    }
-    if (arg == def->nfixed && stack_only) {
-      for (; ints < 8; ints++) { cl_sig_param(cl, sig, CL_I64, CL_EXT_NONE); args[count++] = cl_i64const(f, 0); }
-      for (; floats < 8; floats++) { cl_sig_param(cl, sig, CL_F64, CL_EXT_NONE); args[count++] = cl_f64const(f, 0.0); }
-    }
-    cl_val value = clx_get(cx, inst->args[arg], 0);
-    if (type == MIR_PTR) { cl_sig_param(cl, sig, CL_I64, CL_EXT_NONE); args[count++] = value; ints++; continue; }
-    const MirLeaf leaf = leaves.ptr[0];
-    const MirCVarKind kind = arg >= def->nfixed ? mir_c_vararg_kind(abi, leaf) : MIR_CVAR_SCALAR;
-    if (kind == MIR_CVAR_SEXT64 || kind == MIR_CVAR_ZEXT64) {
-      cl_sig_param(cl, sig, CL_I64, CL_EXT_NONE);
-      args[count++] = cl_cast(f, kind == MIR_CVAR_SEXT64 ? CL_SEXTEND : CL_UEXTEND, CL_I64, clx_c_scalar_arg(cx, leaf, value));
-      ints++;
-    } else if (kind == MIR_CVAR_FLOAT_BITS) {
-      cl_sig_param(cl, sig, CL_I64, CL_EXT_NONE);
-      args[count++] = cl_cast(f, CL_BITCAST, CL_I64, value);
-      ints++;
-    } else if (leaf == MIR_LEAF_F64) {
-      cl_sig_param(cl, sig, CL_F64, CL_EXT_NONE);
-      args[count++] = value;
-      floats++;
-    } else {
-      clx_c_scalar_param(cl, sig, leaf);
-      args[count++] = clx_c_scalar_arg(cx, leaf, value);
-      ints++;
-    }
-  }
-  if (result.len == 1) cl_sig_ret(cl, sig, clx_rt_leaf_type(result.ptr[0], true), CL_EXT_NONE);
-  cl_val ret[1];
-  cl_call_indirect(f, sig, cl_func_addr(f, clx_extern_func(cx->mod, inst->imm.a)), args, count, ret);
-  ms_free(args);
-  if (result.len == 1 && inst->res != MIR_NONE) clx_set(cx, inst->res, 0, clx_widen_result(cx, result.ptr[0], ret[0], true));
-  return true;
-}
-
 static bool call_runtime(ClCx *cx, const MirInst *inst) {
   cl_fn *f = cx->fb;
   const MirExtern *def = &cx->module->externs.ptr[inst->imm.a];
@@ -244,7 +188,6 @@ static bool call_runtime(ClCx *cx, const MirInst *inst) {
   bool done = false;
   const bool ok = clx_c_call(cx, inst, &done);
   if (done) return ok;
-  if (def->variadic) return call_variadic(cx, inst, def);
   const bool is_c = mir_extern_is_c(cx->module, def);
   MsSpan result = clx_leaves(cx, def->ret);
   const bool direct = mir_rt_direct(cx->module, cx->layouts, def->ret);
@@ -299,11 +242,31 @@ static cl_type part_type(uint8_t kind) {
   return TYPES[kind];
 }
 
-bool clx_c_sig(ClCx *cx, const MirExtern *def, cl_sig *out) {
-  MirCSig sig;
-  if (!mir_c_sig(cx->layouts, def, &sig)) return false;
+/* How one plain scalar of a C call is passed: past a variadic call's declared parameters the ABI may widen it or move a
+ * double's bits into an integer register (mir_c_vararg_kind). */
+static MirCVarKind plain_kind(const MirExtern *def, uint32_t param, MirLeaf leaf) {
+  return def->variadic && param >= def->nfixed ? mir_c_vararg_kind(mir_c_abi_host(), leaf) : MIR_CVAR_SCALAR;
+}
+
+static void plain_param(cl *cl, cl_sig sig, MirCVarKind kind, MirLeaf leaf) {
+  if (kind == MIR_CVAR_SCALAR) clx_c_scalar_param(cl, sig, leaf);
+  else cl_sig_param(cl, sig, CL_I64, CL_EXT_NONE);
+}
+
+static cl_val plain_arg(ClCx *cx, MirCVarKind kind, MirLeaf leaf, cl_val v) {
+  cl_fn *f = cx->fb;
+  if (kind == MIR_CVAR_FLOAT_BITS) return cl_cast(f, CL_BITCAST, CL_I64, v);
+  const cl_val scalar = clx_c_scalar_arg(cx, leaf, v);
+  if (kind == MIR_CVAR_SCALAR) return scalar;
+  return cl_cast(f, kind == MIR_CVAR_SEXT64 ? CL_SEXTEND : CL_UEXTEND, CL_I64, scalar);
+}
+
+/* The Cranelift signature of a C call classified as `sig`; a variadic one is marked so SysV x86-64 sets %al. */
+static void c_signature(ClCx *cx, const MirExtern *def, MirCSig *csig, cl_sig *out) {
+  const MirCSig sig = *csig;
   cl *cl = cx->mod->cl;
   *out = cl_sig_new(cl);
+  if (def->variadic) cl_sig_variadic(cl, *out);
   if (sig.ret.pass == MIR_CPASS_SRET) cl_sig_param(cl, *out, CL_I64, CL_EXT_NONE);
   uint32_t *order = ms_alloc(sizeof(uint32_t) * (def->nparams + 1u));
   const uint32_t operands = mir_c_operand_order(&sig, def->nparams, order);
@@ -324,7 +287,7 @@ bool clx_c_sig(ClCx *cx, const MirExtern *def, cl_sig *out) {
       const MirTy type = def->params[p].ty;
       const MsSpan leaves = clx_leaves(cx, type);
       if (type == MIR_PTR || leaves.len == 0) cl_sig_param(cl, *out, CL_I64, CL_EXT_NONE);
-      else clx_c_scalar_param(cl, *out, leaves.ptr[0]);
+      else plain_param(cl, *out, plain_kind(def, p, leaves.ptr[0]), leaves.ptr[0]);
     }
   }
   if (sig.ret.pass == MIR_CPASS_PARTS) {
@@ -334,6 +297,12 @@ bool clx_c_sig(ClCx *cx, const MirExtern *def, cl_sig *out) {
     if (res.len == 1) cl_sig_ret(cl, *out, clx_rt_leaf_type(res.ptr[0], true), CL_EXT_NONE);
   }
   ms_free(order);
+}
+
+bool clx_c_sig(ClCx *cx, const MirExtern *def, cl_sig *out) {
+  MirCSig sig;
+  if (!mir_c_sig(cx->layouts, def, &sig)) return false;
+  c_signature(cx, def, &sig, out);
   mir_c_sig_free(&sig);
   return true;
 }
@@ -341,7 +310,7 @@ bool clx_c_sig(ClCx *cx, const MirExtern *def, cl_sig *out) {
 static bool clx_c_call(ClCx *cx, const MirInst *inst, bool *done) {
   const MirExtern *def = &cx->module->externs.ptr[inst->imm.a];
   MirCSig sig;
-  *done = mir_c_sig(cx->layouts, def, &sig);
+  *done = mir_c_sig_placed(cx->layouts, def, &sig);
   if (!*done) return true;
   if (!mir_c_plain_ok(cx->layouts, def, &sig)) {
     cx->why = "C function with a struct and a parameter or result that is not a C value";
@@ -380,11 +349,17 @@ static bool clx_c_call(ClCx *cx, const MirInst *inst, bool *done) {
     const MirTy type = def->params[arg].ty;
     const MsSpan leaves = clx_leaves(cx, type);
     cl_val v = clx_get(cx, inst->args[arg], 0);
-    if (type != MIR_PTR && leaves.len == 1) v = clx_c_scalar_arg(cx, leaves.ptr[0], v);
+    if (type != MIR_PTR && leaves.len == 1) v = plain_arg(cx, plain_kind(def, arg, leaves.ptr[0]), leaves.ptr[0], v);
     args[count++] = v;
   }
   cl_val ret[MIR_C_MAX_PARTS];
-  cl_call(f, clx_extern_func(cx->mod, inst->imm.a), args, count, ret);
+  if (def->variadic) {
+    cl_sig call_sig;
+    c_signature(cx, def, &sig, &call_sig);
+    cl_call_indirect(f, call_sig, cl_func_addr(f, clx_extern_func(cx->mod, inst->imm.a)), args, count, ret);
+  } else {
+    cl_call(f, clx_extern_func(cx->mod, inst->imm.a), args, count, ret);
+  }
   ms_free(args);
   if (sig.ret.pass == MIR_CPASS_PARTS) {
     for (uint32_t k = 0; k < sig.ret.nparts; k++) cl_store(f, CL_NOTRAP, ret[k], area, (int32_t)sig.ret.parts[k].offset);

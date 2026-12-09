@@ -78,10 +78,13 @@ typedef struct MirCSig {
 /* Classifies the parameters and the result of extern `def` under `abi` into `sig`, whose `params` has room for
  * `def->nparams` entries. Returns false, leaving `sig` unspecified, when `def` is not a C function (`c_abi`) or
  * neither a parameter nor the result is a C struct: the call then takes the usual path. */
-bool mir_c_classify(MirLayouts *layouts, const MirExtern *def, MirCAbi abi, MirCSig *sig);
+bool mir_c_classify(MirLayouts *layouts, const MirExtern *def, MirCAbi abi, bool places_varargs, MirCSig *sig);
 
 /* Classifies extern `def` for the host (mir_c_classify); on true, free `sig` with mir_c_sig_free. */
 bool mir_c_sig(MirLayouts *layouts, const MirExtern *def, MirCSig *sig);
+/* As mir_c_sig, and a C variadic `def` is classified too, its extra arguments placed like the declared ones (all on
+ * the stack on Apple arm64). For a back end that places arguments itself; LLVM's `...` call does that natively. */
+bool mir_c_sig_placed(MirLayouts *layouts, const MirExtern *def, MirCSig *sig);
 void mir_c_sig_free(MirCSig *sig);
 
 /* The bytes of the C-layout copy that parameter `param` of `def` (UINT32_MAX: its result) needs, 0 for none. */
