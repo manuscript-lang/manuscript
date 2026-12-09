@@ -75,6 +75,348 @@ fn abs_of(value Int) Int {
 	return if value < 0 { 0 - value } else { value }
 }
 
+// What the chunks of a PNG say: the header fields, the palette and transparency
+// bytes, the joined pixel data, and where the chunk walk stands.
+type PngInfo {
+	width, height, depth, color Int
+	interlaced Bool
+	palette, transparency List[Int]
+	idat BytesBuilder
+	have_header, have_end, idat_seen, idat_closed Bool
+}
+
+// One chunk's place in the file: where it starts, where its body starts, the body
+// length, and its four-letter type as a number.
+type Chunk {
+	at, body, length, kind Int
+}
+
+fn png_info() PngInfo {
+	return PngInfo(
+		width: 0, height: 0, depth: 0, color: 0, interlaced: false, palette: [],
+		transparency: [], idat: BytesBuilder(), have_header: false, have_end: false,
+		idat_seen: false, idat_closed: false
+	)
+}
+
+fn png_signature(data Bytes) Void! {
+	if data.length() < 33 { return error(bad("truncated PNG")) }
+
+	magic := [137, 80, 78, 71, 13, 10, 26, 10]
+	for i in 0..8 {
+		if data.get(i).to_int() != magic[i] { return error(bad("not a PNG signature")) }
+	}
+}
+
+fn png_bytes(data Bytes, chunk Chunk) List[Int] {
+	return (0..chunk.length).map(i => data.get(chunk.body + i).to_int())
+}
+
+fn png_dimensions_ok(width, height Int) Bool {
+	return width >= 1 and height >= 1 and width <= 2147483647 and height <= 2147483647
+}
+
+// Reads the `IHDR` chunk into `info`.
+fn png_header_chunk(var info PngInfo, data Bytes, chunk Chunk, max_pixels Int?) Void! {
+	body := chunk.body
+	if info.have_header or chunk.length != 13 {
+		return error(bad("bad PNG header chunk"))
+	}
+
+	info.width = be32(data, body)
+	info.height = be32(data, body + 4)
+	info.depth = data.get(body + 8).to_int()
+	info.color = data.get(body + 9).to_int()
+	if data.get(body + 10).to_int() != 0 or data.get(body + 11).to_int() != 0 {
+		return error(unsupported("PNG compression or filter method"))
+	}
+
+	method := data.get(body + 12).to_int()
+	if method > 1 { return error(bad(f"PNG interlace method {method}")) }
+
+	info.interlaced = method == 1
+	if not png_dimensions_ok(info.width, info.height) {
+		return error(bad("PNG dimensions out of range"))
+	}
+
+	// Reject oversized images from the header alone, before reading any further.
+	void pixel_count(info.width, info.height, max_pixels)?
+	info.have_header = true
+}
+
+// Takes the palette, transparency or pixel-data chunk into `info`.
+fn png_data_chunk(var info PngInfo, data Bytes, chunk Chunk) Void! {
+	if chunk.kind == CHUNK_PLTE {
+		if (
+			info.idat_seen or chunk.length % 3 != 0 or chunk.length == 0
+			or chunk.length > 768
+		) {
+			return error(bad("bad PNG palette"))
+		}
+
+		info.palette = png_bytes(data, chunk)
+		return ok(void)
+	}
+
+	if chunk.kind == CHUNK_TRNS {
+		if info.idat_seen { return error(bad("PNG transparency after pixel data")) }
+
+		info.transparency = png_bytes(data, chunk)
+		return ok(void)
+	}
+
+	if info.idat_closed {
+		return error(bad("PNG pixel data chunks are not contiguous"))
+	}
+
+	info.idat_seen = true
+	info.idat.append_bytes(data.view(chunk.body, chunk.body + chunk.length))
+}
+
+// Takes one chunk into `info`; an unknown critical chunk is unsupported.
+fn png_apply(var info PngInfo, data Bytes, chunk Chunk, max_pixels Int?) Void! {
+	kind := chunk.kind
+	if kind == CHUNK_IHDR { return png_header_chunk(info, data, chunk, max_pixels) }
+	if kind == CHUNK_PLTE or kind == CHUNK_TRNS or kind == CHUNK_IDAT {
+		return png_data_chunk(info, data, chunk)
+	}
+
+	if kind == CHUNK_IEND {
+		info.have_end = true
+	} else if (kind >>> 29) & 1 == 0 {
+		return error(unsupported("critical PNG chunk"))
+	}
+}
+
+// Reads the chunk at `at`, checks its frame and checksum, applies it, and returns where
+// the next chunk starts.
+fn png_chunk_step(var info PngInfo, data Bytes, at Int, max_pixels Int?) Int! {
+	if data.length() - at < 12 { return error(bad("truncated PNG chunk")) }
+
+	length := be32(data, at)
+	if length > data.length() - at - 12 {
+		return error(bad("PNG chunk longer than the file"))
+	}
+
+	chunk := Chunk(at: at, body: at + 8, length: length, kind: be32(data, at + 4))
+	crc := crc32(data.view(at + 4, chunk.body + length)).to_int()
+	if be32(data, chunk.body + length) != crc {
+		return error(bad("PNG chunk checksum mismatch"))
+	}
+	if not info.have_header and chunk.kind != CHUNK_IHDR {
+		return error(bad("PNG must start with IHDR"))
+	}
+
+	if chunk.kind != CHUNK_IDAT and info.idat_seen { info.idat_closed = true }
+	png_apply(info, data, chunk, max_pixels)?
+	return ok(chunk.body + length + 4)
+}
+
+// The bit depths allowed for `color`.
+fn png_depths(color Int) List[Int] {
+	if color == 0 { return [1, 2, 4, 8, 16] }
+	if color == 3 { return [1, 2, 4, 8] }
+	if color == 2 or color == 4 or color == 6 { return [8, 16] }
+
+	return []
+}
+
+// Checks that the chunks of `info` form a complete, consistent image.
+fn png_check(info PngInfo) Void! {
+	if not info.have_end or not info.idat_seen {
+		return error(bad("truncated PNG: missing IDAT or IEND"))
+	}
+	if not png_depths(info.color).contains(info.depth) {
+		return error(
+			bad(
+				f"PNG color type {info.color} cannot have bit depth {info.depth}"
+			)
+		)
+	}
+	if not png_dimensions_ok(info.width, info.height) {
+		return error(bad("PNG dimensions out of range"))
+	}
+	if info.color == 3 and info.palette.is_empty() {
+		return error(bad("indexed PNG without a palette"))
+	}
+}
+
+// Walks every chunk and checks that the file is complete and consistent.
+fn png_read(data Bytes, max_pixels Int?) PngInfo! {
+	png_signature(data)?
+
+	var info = png_info()
+	var at = 8
+	while at < data.length() and not info.have_end {
+		at = png_chunk_step(info, data, at, max_pixels)?
+	}
+	png_check(info)?
+	return ok(info)
+}
+
+// The channels of an output pixel: a `tRNS` chunk adds alpha to gray, RGB and indexed
+// images.
+fn png_out_channels(color Int, keyed Bool) Int {
+	if color == 0 { return if keyed { 2 } else { 1 } }
+	if color == 2 or color == 3 { return if keyed { 4 } else { 3 } }
+
+	return if color == 4 { 2 } else { 4 }
+}
+
+// Undoes the row filter: `raw` holds the filtered row after its filter byte at `pos`.
+fn png_unfilter(raw Bytes, pos Int, prev List[Int], step Int) List[Int]! {
+	filter := raw.get(pos).to_int()
+	if filter > 4 { return error(bad(f"PNG filter type {filter}")) }
+
+	var cur = [0].repeated(prev.length())
+
+	for i in 0..prev.length() {
+		x := raw.get(pos + 1 + i).to_int()
+		a := if i >= step { cur[i - step] } else { 0 }
+		c := if i >= step { prev[i - step] } else { 0 }
+		cur[i] = (x + png_predict(filter, a, prev[i], c)) % 256
+	}
+
+	return ok(cur)
+}
+
+// What filter type `filter` predicts from the left, above and upper-left bytes.
+fn png_predict(filter, a, b, c Int) Int {
+	if filter == 1 { return a }
+	if filter == 2 { return b }
+	if filter == 3 { return (a + b) / 2 }
+	if filter == 4 { return paeth(a, b, c) }
+
+	return 0
+}
+
+// The palette or gray sample at pixel `px` of a row of packed samples.
+fn png_sample(cur List[Int], px, depth Int) Int {
+	if depth == 16 { return cur[px * 2] * 256 + cur[px * 2 + 1] }
+	if depth == 8 { return cur[px] }
+
+	bit := px * depth
+	return (cur[bit / 8] >>> (8 - depth - bit % 8)) & ((1 << depth) - 1)
+}
+
+// Writes the palette entry `v` (and its alpha) at `out`.
+fn png_indexed_pixel(info PngInfo, v, out Int, var pixels List[UInt8]) Void! {
+	if v * 3 + 2 >= info.palette.length() {
+		return error(bad(f"PNG palette index {v} out of range"))
+	}
+
+	pixels[out] = byte(info.palette[v * 3])
+	pixels[out + 1] = byte(info.palette[v * 3 + 1])
+	pixels[out + 2] = byte(info.palette[v * 3 + 2])
+	if info.transparency.is_empty() { return ok(void) }
+
+	pixels[out + 3] = byte(
+		if v < info.transparency.length() { info.transparency[v] } else { 255 }
+	)
+}
+
+// Writes the gray sample `v` (and the alpha a `tRNS` color key gives) at `out`.
+fn png_gray_pixel(info PngInfo, v, out Int, var pixels List[UInt8]) Void {
+	top := (1 << info.depth) - 1
+	pixels[out] = byte(
+		if info.depth == 16 { v / 256 } else if info.depth == 8 { v } else { v * 255 / top }
+	)
+	if info.transparency.is_empty() { return }
+
+	key := if info.transparency.length() >= 2 {
+		info.transparency[0] * 256 + info.transparency[1]
+	} else {
+		-1
+	}
+	pixels[out + 1] = byte(if v == key { 0 } else { 255 })
+}
+
+// Writes a gray+alpha, RGB or RGBA pixel, taking the high byte of 16-bit samples.
+fn png_color_pixel(
+	info PngInfo, cur List[Int], px, out Int, var pixels List[UInt8]
+) Void {
+	samples := png_channels(info.color)
+	width_bytes := info.depth / 8
+	for ch in 0..samples {
+		pixels[out + ch] = byte(cur[(px * samples + ch) * width_bytes])
+	}
+	if info.color == 2 and not info.transparency.is_empty() {
+		pixels[out + 3] = byte(if png_keyed_out(info, cur, px) { 0 } else { 255 })
+	}
+}
+
+// Whether the RGB pixel `px` equals the `tRNS` color key.
+fn png_keyed_out(info PngInfo, cur List[Int], px Int) Bool {
+	if info.transparency.length() < 6 { return false }
+
+	for ch in 0..3 {
+		at := px * 3 + ch
+		sample := if info.depth == 16 {
+			cur[at * 2] * 256 + cur[at * 2 + 1]
+		} else {
+			cur[at]
+		}
+		if sample != info.transparency[ch * 2] * 256 + info.transparency[ch * 2 + 1] {
+			return false
+		}
+	}
+
+	return true
+}
+
+// Writes pixel `px` of the unfiltered row `cur` at `out`.
+fn png_pixel(info PngInfo, cur List[Int], px, out Int, var pixels List[UInt8]) Void! {
+	if info.color == 3 {
+		return png_indexed_pixel(info, png_sample(cur, px, info.depth), out, pixels)
+	}
+
+	if info.color == 0 {
+		png_gray_pixel(info, png_sample(cur, px, info.depth), out, pixels)
+		return ok(void)
+	}
+
+	png_color_pixel(info, cur, px, out, pixels)
+}
+
+// The unfiltered output being built: the inflated rows, how far they are read, and the
+// pixels written so far.
+type PngOutput {
+	raw Bytes
+	pos, channels Int
+	pixels List[UInt8]
+}
+
+// Decodes one interlace pass `[x start, y start, x step, y step]` into the pixels.
+fn var PngOutput.pass(info PngInfo, pass List[Int]) Void! {
+	pw := (info.width - pass[0] + pass[2] - 1) / pass[2]
+	ph := (info.height - pass[1] + pass[3] - 1) / pass[3]
+	if pw < 1 or ph < 1 { return ok(void) }
+
+	bits_per_pixel := png_channels(info.color) * info.depth
+	row_bytes := (pw * bits_per_pixel + 7) / 8
+	step := if bits_per_pixel < 8 { 1 } else { bits_per_pixel / 8 }
+	var prev = [0].repeated(row_bytes)
+
+	for row in 0..ph {
+		cur := png_unfilter(self.raw, self.pos, prev, step)?
+		self.pos += 1 + row_bytes
+
+		y := pass[1] + row * pass[3]
+
+		for px in 0..pw {
+			at := (y * info.width + pass[0] + px * pass[2]) * self.channels
+			png_pixel(info, cur, px, at, self.pixels)?
+		}
+
+		prev = cur
+	}
+}
+
+// The pixels written, handed to the caller.
+fn move PngOutput.take_pixels() List[UInt8] {
+	return self.pixels
+}
+
 // Decodes any PNG color type, bit depth and interlacing into an 8-bit raster; 16-bit
 // samples keep their high byte. Indexed images expand to RGB, and a `tRNS` chunk adds
 // alpha to gray, RGB and indexed images. Malformed data, including a bad chunk
@@ -82,139 +424,13 @@ fn abs_of(value Int) Int {
 // returns ENOTSUP, and dimensions past `max_pixels` or the hard ceiling return
 // EOVERFLOW.
 export fn decode_png(data Bytes, max_pixels Int?) Raster! {
-	if data.length() < 33 { return error(bad("truncated PNG")) }
-
-	magic := [137, 80, 78, 71, 13, 10, 26, 10]
-	for i in 0..8 {
-		if data.get(i).to_int() != magic[i] { return error(bad("not a PNG signature")) }
-	}
-
-	var width = 0
-	var height = 0
-	var depth = 0
-	var color = 0
-	var interlaced = false
-	var palette = List[Int]()
-	var transparency = List[Int]()
-	var have_header = false
-	var have_end = false
-	var idat = BytesBuilder()
-	var idat_seen = false
-	var idat_closed = false
-	var at = 8
-
-	while at < data.length() and not have_end {
-		if data.length() - at < 12 { return error(bad("truncated PNG chunk")) }
-
-		length := be32(data, at)
-		if length > data.length() - at - 12 {
-			return error(bad("PNG chunk longer than the file"))
-		}
-
-		kind := be32(data, at + 4)
-		body := at + 8
-		if (
-			be32(data, body + length) != crc32(
-				data.view(at + 4, body + length)
-			).to_int()
-		) {
-			return error(bad("PNG chunk checksum mismatch"))
-		}
-		if not have_header and kind != CHUNK_IHDR {
-			return error(bad("PNG must start with IHDR"))
-		}
-
-		if kind != CHUNK_IDAT and idat_seen { idat_closed = true }
-
-		if kind == CHUNK_IHDR {
-			if have_header or length != 13 { return error(bad("bad PNG header chunk")) }
-
-			width = be32(data, body)
-			height = be32(data, body + 4)
-			depth = data.get(body + 8).to_int()
-			color = data.get(body + 9).to_int()
-			if data.get(body + 10).to_int() != 0 or data.get(body + 11).to_int() != 0 {
-				return error(unsupported("PNG compression or filter method"))
-			}
-
-			method := data.get(body + 12).to_int()
-			if method > 1 { return error(bad(f"PNG interlace method {method}")) }
-
-			interlaced = method == 1
-			if width < 1 or height < 1 or width > 2147483647 or height > 2147483647 {
-				return error(bad("PNG dimensions out of range"))
-			}
-
-			// Reject oversized images from the header alone, before reading any
-			// further.
-			void pixel_count(width, height, max_pixels)?
-			have_header = true
-		} else if kind == CHUNK_PLTE {
-			if idat_seen or length % 3 != 0 or length == 0 or length > 768 {
-				return error(bad("bad PNG palette"))
-			}
-
-			palette = List[Int]()
-			for i in 0..length {
-				palette.append(data.get(body + i).to_int())
-			}
-		} else if kind == CHUNK_TRNS {
-			if idat_seen { return error(bad("PNG transparency after pixel data")) }
-
-			transparency = List[Int]()
-			for i in 0..length {
-				transparency.append(data.get(body + i).to_int())
-			}
-		} else if kind == CHUNK_IDAT {
-			if idat_closed {
-				return error(bad("PNG pixel data chunks are not contiguous"))
-			}
-
-			idat_seen = true
-			idat.append_bytes(data.view(body, body + length))
-		} else if kind == CHUNK_IEND {
-			have_end = true
-		} else if (data.get(at + 4).to_int() & 32) == 0 {
-			return error(unsupported("critical PNG chunk"))
-		}
-
-		at = body + length + 4
-	}
-
-	if not have_end or not idat_seen {
-		return error(bad("truncated PNG: missing IDAT or IEND"))
-	}
-
-	valid := (
-		(
-			color == 0
-			and (depth == 1 or depth == 2 or depth == 4 or depth == 8 or depth == 16)
-		)
-		or (
-			(color == 2 or color == 4 or color == 6) and (depth == 8 or depth == 16)
-		)
-		or (
-			color == 3 and (depth == 1 or depth == 2 or depth == 4 or depth == 8)
-		)
-	)
-	if not valid {
-		return error(bad(f"PNG color type {color} cannot have bit depth {depth}"))
-	}
-	if width < 1 or height < 1 or width > 2147483647 or height > 2147483647 {
-		return error(bad("PNG dimensions out of range"))
-	}
-
-	count := pixel_count(width, height, max_pixels)?
-	if color == 3 and palette.is_empty() {
-		return error(bad("indexed PNG without a palette"))
-	}
-
-	samples := png_channels(color)
-	bits_per_pixel := samples * depth
-	expected := png_raw_size(width, height, bits_per_pixel, interlaced)
+	var info = png_read(data, max_pixels)?
+	count := pixel_count(info.width, info.height, max_pixels)?
+	bits_per_pixel := png_channels(info.color) * info.depth
+	expected := png_raw_size(info.width, info.height, bits_per_pixel, info.interlaced)
 
 	// The inflate budget is the size the header implies, so a bomb stops at that bound.
-	raw := decompress(idat.build(), CompressionFormat.Zlib, expected)?
+	raw := decompress(info.idat.build(), CompressionFormat.Zlib, expected)?
 	if raw.length() != expected {
 		return error(
 			bad(
@@ -223,146 +439,12 @@ export fn decode_png(data Bytes, max_pixels Int?) Raster! {
 		)
 	}
 
-	// Output layout. A tRNS chunk adds alpha to gray, RGB and indexed images.
-	keyed := not transparency.is_empty()
-	var m = 4
-	if color == 0 { m = if keyed { 2 } else { 1 } }
-	if color == 2 { m = if keyed { 4 } else { 3 } }
-	if color == 3 { m = if keyed { 4 } else { 3 } }
-	if color == 4 { m = 2 }
-
-	var pixels = zeroed(count * m)
-	step := if bits_per_pixel < 8 { 1 } else { bits_per_pixel / 8 }
-	top := (1 << depth) - 1
-	var pos = 0
-
-	for pass in png_passes(interlaced) {
-		pw := (width - pass[0] + pass[2] - 1) / pass[2]
-		ph := (height - pass[1] + pass[3] - 1) / pass[3]
-		if pw < 1 or ph < 1 { continue }
-
-		row_bytes := (pw * bits_per_pixel + 7) / 8
-		var prev = [0].repeated(row_bytes)
-
-		for row in 0..ph {
-			filter := raw.get(pos).to_int()
-			if filter > 4 { return error(bad(f"PNG filter type {filter}")) }
-
-			var cur = [0].repeated(row_bytes)
-
-			for i in 0..row_bytes {
-				x := raw.get(pos + 1 + i).to_int()
-				a := if i >= step { cur[i - step] } else { 0 }
-				b := prev[i]
-				c := if i >= step { prev[i - step] } else { 0 }
-				var v = x
-
-				if filter == 1 {
-					v = x + a
-				} else if filter == 2 {
-					v = x + b
-				} else if filter == 3 {
-					v = x + (a + b) / 2
-				} else if filter == 4 {
-					v = x + paeth(a, b, c)
-				}
-
-				cur[i] = v % 256
-			}
-
-			pos += 1 + row_bytes
-
-			y := pass[1] + row * pass[3]
-
-			for px in 0..pw {
-				out := (y * width + pass[0] + px * pass[2]) * m
-
-				if color == 3 or color == 0 {
-					var v = 0
-
-					if depth == 16 {
-						v = cur[px * 2] * 256 + cur[px * 2 + 1]
-					} else if depth == 8 {
-						v = cur[px]
-					} else {
-						bit := px * depth
-						v = (cur[bit / 8] >>> (8 - depth - bit % 8)) & top
-					}
-
-					if color == 3 {
-						if v * 3 + 2 >= palette.length() {
-							return error(bad(f"PNG palette index {v} out of range"))
-						}
-
-						pixels[out] = byte(palette[v * 3])
-						pixels[out + 1] = byte(palette[v * 3 + 1])
-						pixels[out + 2] = byte(palette[v * 3 + 2])
-						if keyed {
-							pixels[out + 3] = byte(
-								if v < transparency.length() {
-									transparency[v]
-								} else {
-									255
-								}
-							)
-						}
-					} else {
-						level := if depth == 16 {
-							v / 256
-						} else {
-							(if depth == 8 { v } else { v * 255 / top })
-						}
-						pixels[out] = byte(level)
-
-						if keyed {
-							key := if transparency.length() >= 2 {
-								transparency[0] * 256 + transparency[1]
-							} else {
-								-1
-							}
-							pixels[out + 1] = byte(if v == key { 0 } else { 255 })
-						}
-					}
-				} else {
-					width_bytes := depth / 8
-					for ch in 0..samples {
-						pixels[out + ch] = byte(cur[(px * samples + ch) * width_bytes])
-					}
-
-					if color == 2 and keyed {
-						var hit = transparency.length() >= 6
-
-						if hit {
-							for ch in 0..3 {
-								sample := if depth == 16 {
-									cur[(px * 3 + ch) * 2] * 256 + cur[
-										(
-											px * 3 + ch
-										) * 2 + 1
-									]
-								} else {
-									cur[px * 3 + ch]
-								}
-								if (
-									sample != transparency[
-										ch * 2
-									] * 256 + transparency[ch * 2 + 1]
-								) {
-									hit = false
-								}
-							}
-						}
-
-						pixels[out + 3] = byte(if hit { 0 } else { 255 })
-					}
-				}
-			}
-
-			prev = cur
-		}
+	m := png_out_channels(info.color, not info.transparency.is_empty())
+	var out = PngOutput(raw: raw, pos: 0, channels: m, pixels: zeroed(count * m))
+	for pass in png_passes(info.interlaced) {
+		out.pass(info, pass)?
 	}
-
-	return ok(Raster(width, height, m, pixels))
+	return ok(Raster(info.width, info.height, m, out.take_pixels()))
 }
 
 fn put_be32(var out BytesBuilder, value Int) Void {
@@ -387,73 +469,14 @@ fn residual_cost(residual Int) Int {
 }
 
 // Appends the row filtered with type `filter` to `out` and returns the sum of its
-// residuals' costs. Each type has its own loops: the first `step` bytes have no left
-// neighbour.
+// residuals' costs. The first `step` bytes have no left neighbour.
 fn filter_with(row, prev List[Int], step, filter Int, var out List[Int]) Int {
-	n := row.length()
-	first := if step < n { step } else { n }
 	var cost = 0
 
-	if filter == 0 {
-		for i in 0..n {
-			r := row[i]
-			out.append(r)
-			cost += residual_cost(r)
-		}
-
-		return cost
-	}
-
-	if filter == 1 {
-		for i in 0..first {
-			r := row[i]
-			out.append(r)
-			cost += residual_cost(r)
-		}
-
-		for i in first..n {
-			r := (row[i] - row[i - step] + 256) % 256
-			out.append(r)
-			cost += residual_cost(r)
-		}
-
-		return cost
-	}
-
-	if filter == 2 {
-		for i in 0..n {
-			r := (row[i] - prev[i] + 256) % 256
-			out.append(r)
-			cost += residual_cost(r)
-		}
-
-		return cost
-	}
-
-	if filter == 3 {
-		for i in 0..first {
-			r := (row[i] - prev[i] / 2 + 256) % 256
-			out.append(r)
-			cost += residual_cost(r)
-		}
-
-		for i in first..n {
-			r := (row[i] - (row[i - step] + prev[i]) / 2 + 256) % 256
-			out.append(r)
-			cost += residual_cost(r)
-		}
-
-		return cost
-	}
-
-	for i in 0..first {
-		r := (row[i] - prev[i] + 256) % 256
-		out.append(r)
-		cost += residual_cost(r)
-	}
-
-	for i in first..n {
-		r := (row[i] - paeth(row[i - step], prev[i], prev[i - step]) + 256) % 256
+	for i in 0..row.length() {
+		left := if i >= step { row[i - step] } else { 0 }
+		corner := if i >= step { prev[i - step] } else { 0 }
+		r := (row[i] - png_predict(filter, left, prev[i], corner) + 256) % 256
 		out.append(r)
 		cost += residual_cost(r)
 	}
