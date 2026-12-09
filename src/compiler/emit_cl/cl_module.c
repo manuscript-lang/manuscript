@@ -21,15 +21,18 @@ static cl_sig function_sig(ClCx *cx, const MirFunc *func) {
   cl *cl = cx->mod->cl;
   cl_sig sig = cl_sig_new(cl);
   MsSpan result = clx_leaves(cx, func->ret);
-  if (result.len > 1) add_param(cl, sig, CL_I64);
+  const bool pair = mir_ret_pair((uint32_t)result.len, cx->wide_leaves);
+  if (result.len > 1 && !pair) add_param(cl, sig, CL_I64);
   for (uint32_t p = 0; p < func->nparams; p++) {
     if (clx_is_indirect(cx, func->params[p].ty)) { add_param(cl, sig, CL_I64); continue; }
     MsSpan leaves = clx_leaves(cx, func->params[p].ty);
     for (uint32_t l = 0; l < leaves.len; l++) add_param(cl, sig, clx_reg_type(leaves.ptr[l]));
   }
-  if (result.len == 1) {
-    const cl_type type = clx_reg_type(result.ptr[0]);
-    cl_sig_ret(cl, sig, type, type == CL_I8 ? CL_EXT_U : CL_EXT_NONE);
+  if (result.len == 1 || pair) {
+    for (uint32_t l = 0; l < result.len; l++) {
+      const cl_type type = clx_reg_type(result.ptr[l]);
+      cl_sig_ret(cl, sig, type, type == CL_I8 ? CL_EXT_U : CL_EXT_NONE);
+    }
   }
   return sig;
 }

@@ -96,7 +96,17 @@ static bool emit_terminator(EmitCx *cx, const MirTerm *term, uint32_t from) {
     uint32_t leaves = term->value == MIR_NONE ? 0 : (uint32_t)emit_value_leaves(cx, term->value).len;
     if (leaves == 0) ms_strbuild_append_text(out, "  ret void\n");
     else if (leaves == 1) ms_strbuild_printf(out, "  ret %s %%v%u\n", emit_value_register_type(cx, term->value), term->value);
-    else {
+    else if (emit_ret_pair(cx, emit_value_type(cx, term->value))) {
+      const MsSpan pair = emit_value_leaves(cx, term->value);
+      const uint32_t n = cx->next++;
+      ms_strbuild_printf(out, "  %%rp%ua = insertvalue { %s, %s} poison, %s ", n, emit_leaf_type(pair.ptr[0]),
+                         emit_leaf_type(pair.ptr[1]), emit_leaf_type(pair.ptr[0]));
+      emit_name(cx, out, term->value, 0);
+      ms_strbuild_printf(out, ", 0\n  %%rp%ub = insertvalue { %s, %s} %%rp%ua, %s ", n, emit_leaf_type(pair.ptr[0]),
+                         emit_leaf_type(pair.ptr[1]), n, emit_leaf_type(pair.ptr[1]));
+      emit_name(cx, out, term->value, 1);
+      ms_strbuild_printf(out, ", 1\n  ret { %s, %s} %%rp%ub\n", emit_leaf_type(pair.ptr[0]), emit_leaf_type(pair.ptr[1]), n);
+    } else {
       if (!emit_wide_return(cx, term->value)) emit_leaves_at(cx, term->value, "%sret", false);
       ms_strbuild_append_text(out, "  ret void\n");
     }
@@ -284,12 +294,15 @@ static void write_sig(EmitCx *cx, uint32_t index, bool define, uint32_t subprogr
   MsSpan result = emit_leaves(cx, func->ret);
   const char *linkage = cx->avail ? (exported ? "available_externally " : "available_externally hidden ")
                                   : (exported ? "" : (define && !cx->multi ? "internal " : "hidden "));
-  ms_strbuild_printf(out, "%s %s%s ", define ? "define" : "declare", linkage,
-                     result.len == 1 ? emit_leaf_type(result.ptr[0]) : "void");
+  const bool pair = emit_ret_pair(cx, func->ret);
+  ms_strbuild_printf(out, "%s %s", define ? "define" : "declare", linkage);
+  if (pair) ms_strbuild_printf(out, "{ %s, %s}", emit_leaf_type(result.ptr[0]), emit_leaf_type(result.ptr[1]));
+  else ms_strbuild_append_text(out, result.len == 1 ? emit_leaf_type(result.ptr[0]) : "void");
+  ms_strbuild_append_byte(out, ' ');
   emit_function_symbol(cx, index);
   ms_strbuild_append_byte(out, '(');
   bool first = true;
-  if (result.len > 1) {
+  if (result.len > 1 && !pair) {
     ms_strbuild_append_text(out, define ? "ptr %sret" : "ptr");
     first = false;
   }

@@ -397,7 +397,10 @@ static bool lower_terminator(ClCx *cx, const MirTerm *term) {
   case MT_RET: {
     const uint32_t leaves = term->value == MIR_NONE ? 0 : (uint32_t)clx_value_leaves(cx, term->value).len;
     if (leaves == 1) cl_ret1(f, clx_get(cx, term->value, 0));
-    else {
+    else if (mir_ret_pair(leaves, cx->wide_leaves)) {
+      const cl_val pair[2] = {clx_get(cx, term->value, 0), clx_get(cx, term->value, 1)};
+      cl_ret(f, pair, 2);
+    } else {
       if (leaves > 1) clx_leaves_at(cx, term->value, cx->result_area, false);
       cl_ret0(f);
     }
@@ -495,7 +498,7 @@ bool clx_lower_function(ClCx *cx) {
   cl_fn_begin(cx->fb, cx->mod->funcs[cx->index]);
   const cl_block entry = cx->blocks[0] = cl_entry(cx->fb);
   uint32_t param_at = 0;
-  if (clx_leaves(cx, func->ret).len > 1) {
+  if (clx_leaves(cx, func->ret).len > 1 && !mir_ret_pair((uint32_t)clx_leaves(cx, func->ret).len, cx->wide_leaves)) {
     cx->has_result_area = true;
     cx->result_area = cl_block_param(cx->fb, entry, param_at++);
   }

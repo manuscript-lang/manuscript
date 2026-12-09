@@ -146,6 +146,10 @@ const MirShape *mir_shape(MirLayouts *layouts, MirTy ty);
 
 /* The register leaves of `ty`. */
 MsSpan mir_leaves(MirLayouts *layouts, MirTy ty);
+/* Whether a function result of `leaves` register leaves comes back in two return registers (a `Bool?`, a string, a
+ * small `Result`) instead of through a result pointer. A result of one leaf is a plain return and a larger one uses the
+ * pointer; `wide_leaves` is the backend's threshold above which a value lives in memory (1 would make a pair wide). */
+static inline bool mir_ret_pair(uint32_t leaves, uint32_t wide_leaves) { return leaves == 2 && wide_leaves != 1; }
 MirMemLayout mir_type_mem(MirLayouts *layouts, MirTy ty);
 const MirAltFields *mir_alt_fields(MirLayouts *layouts, uint32_t alt);
 

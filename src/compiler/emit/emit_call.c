@@ -453,7 +453,8 @@ void emit_frame_slots(EmitCx *cx) {
       case MOP_CallInd:
       case MOP_CallMethod: {
         const bool share = mir_call_temps_shared(cx->module, func, inst);
-        if (inst->res != MIR_NONE && emit_value_leaves(cx, inst->res).len > 1 && !emit_wide_held(cx, inst->res)) {
+        if (inst->res != MIR_NONE && emit_value_leaves(cx, inst->res).len > 1 && !emit_wide_held(cx, inst->res) &&
+            !emit_ret_pair(cx, emit_value_type(cx, inst->res))) {
           const uint32_t b = emit_slot_bytes(cx, emit_value_type(cx, inst->res));
           if (b > result_area) result_area = b;
         }
@@ -533,20 +534,27 @@ void emit_call_to(EmitCx *cx, const MirInst *inst, const char *callee, const cha
     }
   }
   uint32_t result_leaves = inst->res == MIR_NONE ? 0 : (uint32_t)emit_value_leaves(cx, inst->res).len;
+  const bool pair = result_leaves == 2 && emit_ret_pair(cx, emit_value_type(cx, inst->res));
+  const uint32_t pair_at = pair ? cx->next++ : 0;
   char held_area[24];
   const char *area = "%R";
   bool held = false;
-  if (result_leaves > 1 && emit_wide_result(cx, inst->res, held_area, sizeof held_area)) {
+  if (result_leaves > 1 && !pair && emit_wide_result(cx, inst->res, held_area, sizeof held_area)) {
     area = held_area;
     held = true;
   }
   if (result_leaves == 1) ms_strbuild_printf(out, "  %%v%u = call %s ", inst->res, emit_value_register_type(cx, inst->res));
-  else ms_strbuild_append_text(out, "  call void ");
+  else if (pair) {
+    const MsSpan leaves = emit_value_leaves(cx, inst->res);
+    ms_strbuild_printf(out, "  %%cp%u = call { %s, %s} ", pair_at, emit_leaf_type(leaves.ptr[0]), emit_leaf_type(leaves.ptr[1]));
+  } else {
+    ms_strbuild_append_text(out, "  call void ");
+  }
   if (callee != NULL) ms_strbuild_append_text(out, callee);
   else emit_function_symbol(cx, inst->imm.a);
   ms_strbuild_append_byte(out, '(');
   bool first = true;
-  if (result_leaves > 1) {
+  if (result_leaves > 1 && !pair) {
     ms_strbuild_printf(out, "ptr %s", area);
     first = false;
   }
@@ -570,7 +578,17 @@ void emit_call_to(EmitCx *cx, const MirInst *inst, const char *callee, const cha
     }
   }
   ms_strbuild_append_text(out, ")\n");
-  if (result_leaves > 1 && !held) emit_leaves_at(cx, inst->res, area, true);
+  if (pair) {
+    const MsSpan leaves = emit_value_leaves(cx, inst->res);
+    for (uint32_t leaf = 0; leaf < 2; leaf++) {
+      ms_strbuild_append_text(out, "  ");
+      emit_name(cx, out, inst->res, leaf);
+      ms_strbuild_printf(out, " = extractvalue { %s, %s} %%cp%u, %u\n", emit_leaf_type(leaves.ptr[0]),
+                         emit_leaf_type(leaves.ptr[1]), pair_at, leaf);
+    }
+  } else if (result_leaves > 1 && !held) {
+    emit_leaves_at(cx, inst->res, area, true);
+  }
 }
 
 void emit_unwinding_address(EmitCx *cx) {

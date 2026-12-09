@@ -71,7 +71,8 @@ static cl_sig indirect_sig(ClCx *cx, const MirInst *inst, bool lead) {
   cl *cl = cx->mod->cl;
   cl_sig sig = cl_sig_new(cl);
   const MsSpan result = inst->res == MIR_NONE ? (MsSpan){0} : clx_value_leaves(cx, inst->res);
-  if (result.len > 1) cl_sig_param(cl, sig, CL_I64, CL_EXT_NONE);
+  const bool pair = mir_ret_pair((uint32_t)result.len, cx->wide_leaves);
+  if (result.len > 1 && !pair) cl_sig_param(cl, sig, CL_I64, CL_EXT_NONE);
   if (lead) cl_sig_param(cl, sig, CL_I64, CL_EXT_NONE);
   for (uint32_t arg = lead ? 1 : 0; arg < inst->nargs; arg++) {
     const MirTy type = clx_value_type(cx, inst->args[arg]);
@@ -82,9 +83,11 @@ static cl_sig indirect_sig(ClCx *cx, const MirInst *inst, bool lead) {
       cl_sig_param(cl, sig, reg, reg == CL_I8 ? CL_EXT_U : CL_EXT_NONE);
     }
   }
-  if (result.len == 1) {
-    const cl_type reg = clx_reg_type((MirLeaf)result.ptr[0]);
-    cl_sig_ret(cl, sig, reg, reg == CL_I8 ? CL_EXT_U : CL_EXT_NONE);
+  if (result.len == 1 || pair) {
+    for (uint32_t l = 0; l < result.len; l++) {
+      const cl_type reg = clx_reg_type((MirLeaf)result.ptr[l]);
+      cl_sig_ret(cl, sig, reg, reg == CL_I8 ? CL_EXT_U : CL_EXT_NONE);
+    }
   }
   return sig;
 }
@@ -97,7 +100,8 @@ static void call_function(ClCx *cx, const MirInst *inst, const cl_val *code, con
   uint32_t count = 0;
   const uint32_t res_leaves = inst->res == MIR_NONE ? 0 : (uint32_t)clx_value_leaves(cx, inst->res).len;
   cl_val area = {0};
-  if (res_leaves > 1) args[count++] = area = clx_result_area(cx);
+  const bool pair = mir_ret_pair(res_leaves, cx->wide_leaves);
+  if (res_leaves > 1 && !pair) args[count++] = area = clx_result_area(cx);
   if (lead != NULL) args[count++] = *lead;
   for (uint32_t arg = lead != NULL ? 1 : 0; arg < inst->nargs; arg++) {
     const MirTy type = clx_value_type(cx, inst->args[arg]);
@@ -110,12 +114,15 @@ static void call_function(ClCx *cx, const MirInst *inst, const cl_val *code, con
     const uint32_t leaves = (uint32_t)clx_value_leaves(cx, inst->args[arg]).len;
     for (uint32_t l = 0; l < leaves; l++) args[count++] = clx_get(cx, inst->args[arg], l);
   }
-  cl_val ret[1];
+  cl_val ret[2];
   if (code != NULL) cl_call_indirect(f, indirect_sig(cx, inst, lead != NULL), *code, args, count, ret);
   else cl_call(f, cx->mod->funcs[inst->imm.a], args, count, ret);
   ms_free(args);
-  if (res_leaves == 1) clx_set(cx, inst->res, 0, ret[0]);
-  else if (res_leaves > 1) clx_leaves_at(cx, inst->res, area, true);
+  if (res_leaves == 1 || pair) {
+    for (uint32_t l = 0; l < res_leaves; l++) clx_set(cx, inst->res, l, ret[l]);
+  } else if (res_leaves > 1) {
+    clx_leaves_at(cx, inst->res, area, true);
+  }
 }
 
 static cl_val clx_widen_result(ClCx *cx, MirLeaf leaf, cl_val raw, bool is_c) {
