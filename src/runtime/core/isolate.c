@@ -60,9 +60,8 @@ uint32_t ms_isolate_register(MsWakeFn wake, void *argument) {
     atomic_store(&iso_slots[i].mail, NULL);
     /* Publish bound before ISO_SLOT_LIVE so readers iterating up to ms_isolate_bound() see every live slot. */
     uint32_t bound = atomic_load_explicit(&iso_max_isolate, memory_order_relaxed);
-    while (bound < i + 1 &&
-           !atomic_compare_exchange_weak_explicit(&iso_max_isolate, &bound, i + 1, memory_order_release,
-                                                  memory_order_relaxed)) {
+    while (bound < i + 1 && !atomic_compare_exchange_weak_explicit(&iso_max_isolate, &bound, i + 1,
+                                                                   memory_order_release, memory_order_relaxed)) {
     }
     atomic_store_explicit(&iso_slots[i].state, ISO_SLOT_LIVE, memory_order_release);
     atomic_fetch_add(&iso_live_count, 1);
@@ -111,9 +110,7 @@ uint32_t ms_isolate_bound(void) {
 
 uint32_t ms_isolate_count(void) { return atomic_load(&iso_live_count); }
 
-uint32_t ms_isolate_load(uint32_t index) {
-  return index < MS_MAX_ISOLATES ? atomic_load(&iso_slots[index].load) : 0;
-}
+uint32_t ms_isolate_load(uint32_t index) { return index < MS_MAX_ISOLATES ? atomic_load(&iso_slots[index].load) : 0; }
 
 void ms_isolate_set_load(uint32_t load) {
   if (iso_self_index < MS_MAX_ISOLATES) {
@@ -130,8 +127,8 @@ static bool iso_post_mail(uint32_t target, MsMail *mail, bool quiet) {
   MsMail *head = atomic_load_explicit(&slot->mail, memory_order_relaxed);
   do {
     mail->next = head;
-  } while (!atomic_compare_exchange_weak_explicit(&slot->mail, &head, mail, memory_order_release,
-                                                  memory_order_relaxed));
+  } while (
+      !atomic_compare_exchange_weak_explicit(&slot->mail, &head, mail, memory_order_release, memory_order_relaxed));
   /* Pair with iso_asleep / want_cancel so either sender wakes sleeper or sleeper observes mail. */
   atomic_thread_fence(memory_order_seq_cst);
   if (quiet && atomic_load_explicit(&slot->want_cancel, memory_order_relaxed) == 0) {
@@ -550,8 +547,7 @@ uint32_t ms_workers_spread_pick(void) {
     if (!ms_isolate_live(i)) {
       continue;
     }
-    const uint64_t score =
-        (uint64_t)atomic_load(&wrk_assigned[i]) * WRK_SPREAD_WEIGHT + (uint64_t)ms_isolate_load(i);
+    const uint64_t score = (uint64_t)atomic_load(&wrk_assigned[i]) * WRK_SPREAD_WEIGHT + (uint64_t)ms_isolate_load(i);
     if (score < best_score) {
       best = i;
       best_score = score;

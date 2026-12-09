@@ -132,15 +132,6 @@ static bool term_has_value(const MirTerm *term) {
   return (term->kind == MT_CONDBR || term->kind == MT_SWITCH || term->kind == MT_RET) && term->value != MIR_NONE;
 }
 
-void mir_term_each_use(MirTerm *term, MirUseFn visit, void *context) {
-  if (term_has_value(term)) visit(context, &term->value);
-  const uint32_t ntargets = mir_term_ntargets(term);
-  for (uint32_t i = 0; i < ntargets; i++) {
-    MirTarget *target = mir_term_target(term, i);
-    for (uint32_t a = 0; a < target->nargs; a++) visit(context, &target->args[a]);
-  }
-}
-
 void mir_term_each_value(const MirTerm *term, MirValueFn visit, void *context) {
   if (term_has_value(term)) visit(context, term->value);
   const uint32_t ntargets = mir_term_ntargets(term);

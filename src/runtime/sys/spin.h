@@ -5,8 +5,11 @@
 #include <stdatomic.h>
 #include "runtime/sys/sys.h"
 
-typedef struct MsSpin { atomic_bool held; } MsSpin;
-#define MS_SPIN_INIT {false}
+typedef struct MsSpin {
+  atomic_bool held;
+} MsSpin;
+#define MS_SPIN_INIT \
+  { false }
 enum { MS_SPIN_BUSY_LOOPS = 256 };
 
 static inline void ms_spin_lock(MsSpin *lock) {

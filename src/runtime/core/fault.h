@@ -13,7 +13,10 @@
 #include "runtime/core/frames.h"
 
 typedef enum MsGuardStatus { MS_GUARD_OK = 0, MS_GUARD_FAULT = 1, MS_GUARD_CANCELLED = 2 } MsGuardStatus;
-typedef struct MsFaultNote { uint8_t *bytes; size_t length; } MsFaultNote;
+typedef struct MsFaultNote {
+  uint8_t *bytes;
+  size_t length;
+} MsFaultNote;
 MS_LIST_DEFINE(MsFaultNoteList, ms_fault_note_list, MsFaultNote)
 
 typedef struct MsFaultDetail {
@@ -24,13 +27,21 @@ typedef struct MsFaultDetail {
   MsFaultNoteList notes;
 } MsFaultDetail;
 
-typedef struct MsFaultText { uint8_t *bytes; size_t length; MsFaultDetail *detail; } MsFaultText;
+typedef struct MsFaultText {
+  uint8_t *bytes;
+  size_t length;
+  MsFaultDetail *detail;
+} MsFaultText;
 
 typedef struct MsFaultRecord {
-  uint32_t pid; MsFaultKind kind; MsSpan message;
+  uint32_t pid;
+  MsFaultKind kind;
+  MsSpan message;
   const MsFrameList *frames, *started;
-  const MsFaultNote *notes; size_t note_count;
-  bool has_site; MsSpan site;
+  const MsFaultNote *notes;
+  size_t note_count;
+  bool has_site;
+  MsSpan site;
 } MsFaultRecord;
 
 void ms_fault_text_release(MsFaultText *text) MS_NONNULL;

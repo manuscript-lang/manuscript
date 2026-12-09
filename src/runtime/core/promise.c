@@ -32,7 +32,6 @@ static inline MS_ALWAYS_INLINE void prm_reset_row(size_t row) {
   cold->deadline = NO_TIME;
   cold->limit = NO_TIME;
   cold->retry = NULL;
-  cold->fd = -1;
   cold->report = (MsFaultText){0};
   cold->cancel = 0;
   cold->started = ms_string_empty();
@@ -424,7 +423,8 @@ static void prm_finish_report(size_t row, MsGuardStatus status, MsFaultText *mes
 }
 
 static void prm_work_entry(void *argument) {
-  const MsPromise id = (MsPromise)(uintptr_t)argument; // NOLINT(performance-no-int-to-ptr): the id travels as the argument word
+  const MsPromise id =
+      (MsPromise)(uintptr_t)argument;  // NOLINT(performance-no-int-to-ptr): the id travels as the argument word
   const ptrdiff_t row = promise_row_of(id);
   if (row < 0 || promise_table.cold.ptr[row].closure == NULL) {
     return;
@@ -447,7 +447,8 @@ static bool prm_start_task(MsPromise id, MsObj *closure, const MsString *site) {
   prm_keep_started(cold, site);
   prm_link_started(row);
   MsTaskStatus status = MS_TASK_OK;
-  void *const argument = (void *)(uintptr_t)id; // NOLINT(performance-no-int-to-ptr): the id travels as the argument word
+  void *const argument =
+      (void *)(uintptr_t)id;  // NOLINT(performance-no-int-to-ptr): the id travels as the argument word
   const MsTaskHandle task = ms_task_spawn(prm_work_entry, argument, MS_SPAWN_DETACHED, 0, &status);
   if (task == 0) {
     prm_unlink_started(row, cold->creator);
@@ -468,10 +469,9 @@ static inline MS_ALWAYS_INLINE bool prm_queue_work(MsPromise id, MsObj *closure,
   Cold *const cold = &promise_table.cold.ptr[row];
   Hot *const hot = &promise_table.hot.ptr[row];
   const bool single = ms_workers_limit() <= 1;
-  const bool pushed = single
-                          ? ms_queue_push_local(ms_sched()->isolate, (uint64_t)id, closure, &cold->queue_sequence)
-                          : ms_queue_push(ms_sched()->isolate, (uint64_t)id, closure, ms_workers_stress(),
-                                          &cold->queue_sequence);
+  const bool pushed =
+      single ? ms_queue_push_local(ms_sched()->isolate, (uint64_t)id, closure, &cold->queue_sequence)
+             : ms_queue_push(ms_sched()->isolate, (uint64_t)id, closure, ms_workers_stress(), &cold->queue_sequence);
   if (!pushed) {
     return false;
   }
@@ -552,9 +552,8 @@ static inline MS_ALWAYS_INLINE bool prm_claim_row(size_t row, MsPromise id) {
   Cold *const cold = &promise_table.cold.ptr[row];
   const bool single = (hot->flags & FLAG_REMOTE_WAKE) == 0;
   hot->flags &= (uint16_t)~FLAG_QUEUED;
-  const bool ours = single
-                        ? ms_queue_remove_local(ms_sched()->isolate, (uint64_t)id, cold->queue_sequence)
-                        : ms_queue_remove(ms_sched()->isolate, (uint64_t)id, cold->queue_sequence);
+  const bool ours = single ? ms_queue_remove_local(ms_sched()->isolate, (uint64_t)id, cold->queue_sequence)
+                           : ms_queue_remove(ms_sched()->isolate, (uint64_t)id, cold->queue_sequence);
   if (cold->creator != 0 && ours) {
     prm_unlink_started(row, cold->creator);
     cold->creator = 0;
@@ -672,7 +671,8 @@ static void prm_send_ended(PrmTaken *taken, MsGuardStatus status, MsFaultText me
 static void prm_taken_entry(void *argument) {
   PrmTaken *const taken = argument;
   MsMail *const started = ms_alloc(sizeof *started);
-  *started = (MsMail){.kind = MS_MAIL_PROMISE, .a = MAIL_STARTED, .b = (uint64_t)taken->work.id, .c = ms_task_current()};
+  *started =
+      (MsMail){.kind = MS_MAIL_PROMISE, .a = MAIL_STARTED, .b = (uint64_t)taken->work.id, .c = ms_task_current()};
   if (!ms_isolate_post_quiet((uint32_t)((uint64_t)taken->work.id >> ISOLATE_SHIFT), started)) {
     ms_free(started);
   }
@@ -715,7 +715,8 @@ bool promise_run_own(MsPromise id) {
   Cold *const cold = &promise_table.cold.ptr[row];
   promise_table.hot.ptr[row].flags &= (uint16_t) ~(FLAG_DEFERRED | FLAG_QUEUED);
   MsTaskStatus status = MS_TASK_OK;
-  void *const argument = (void *)(uintptr_t)id; // NOLINT(performance-no-int-to-ptr): the id travels as the argument word
+  void *const argument =
+      (void *)(uintptr_t)id;  // NOLINT(performance-no-int-to-ptr): the id travels as the argument word
   cold->task = ms_task_spawn(prm_work_entry, argument, MS_SPAWN_DETACHED, 0, &status);
   return cold->task != 0;
 }
@@ -815,7 +816,6 @@ void ms_promise_hooks(MsSchedHooks *hooks) {
   hooks->end_started = promise_end_started;
   hooks->timer_live = promise_timer_live;
   hooks->timer_fire = promise_timer_fire;
-  hooks->fd_ready = promise_fd_ready;
   hooks->mail = prm_mail;
   hooks->idle = promise_idle_work;
   hooks->idle_over = promise_idle_over;

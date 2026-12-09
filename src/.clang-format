@@ -1,0 +1,15 @@
+# The layout of Manuscript's C: one statement per line within 120 columns, checked by `cmake --build --preset ci --target format-check` (cmake/FormatCheck.cmake; design/wiki/repository/c-line-counts-are-one-statement-per-line.md).
+BasedOnStyle: Google
+ColumnLimit: 120
+IndentWidth: 2
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+AllowShortBlocksOnASingleLine: Never
+AllowShortFunctionsOnASingleLine: All
+AllowShortCaseLabelsOnASingleLine: true
+SortIncludes: Never
+DerivePointerAlignment: false
+PointerAlignment: Right
+ReflowComments: false
+AlignTrailingComments: false
+StatementMacros: [MS_LIST_DEFINE, TO_DEC]

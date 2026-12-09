@@ -10,3 +10,19 @@ add_custom_target(lint
   DEPENDS ms_lint
   USES_TERMINAL
   COMMENT "Running ms_lint")
+
+# `--target format-check` fails when the C of MS_FORMAT_DIRS differs from src/.clang-format; `--target format`
+# rewrites it. The compiler, tooling, cli, lsp and lint directories join the list once their reformat lands.
+set(MS_FORMAT_DIRS runtime,base,abi)
+find_program(MS_CLANG_FORMAT NAMES clang-format-18 clang-format)
+foreach(fix OFF ON)
+  set(target format-check)
+  if(fix)
+    set(target format)
+  endif()
+  add_custom_target(${target}
+    COMMAND ${CMAKE_COMMAND} "-DCLANG_FORMAT=${MS_CLANG_FORMAT}" "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}"
+      "-DDIRS=${MS_FORMAT_DIRS}" "-DFIX=${fix}" -P "${CMAKE_SOURCE_DIR}/cmake/FormatCheck.cmake"
+    USES_TERMINAL
+    COMMENT "Formatting C (FIX=${fix})")
+endforeach()

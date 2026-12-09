@@ -21,24 +21,24 @@
 /* ---- attributes ---- */
 
 #define MS_NODISCARD __attribute__((warn_unused_result))
-#define MS_NONNULL __attribute__((nonnull))                        /* every pointer parameter */
-#define MS_NONNULL_ARGS(...) __attribute__((nonnull(__VA_ARGS__))) /* the listed parameters, counted from 1  \
+#define MS_NONNULL __attribute__((nonnull)) /* every pointer parameter */
+#define MS_NONNULL_ARGS(...) \
+  __attribute__((nonnull(__VA_ARGS__))) /* the listed parameters, counted from 1  \
                                                                     */
 #define MS_RETURNS_NONNULL __attribute__((returns_nonnull))
 #define MS_PRINTF(format_index, first_arg) __attribute__((format(printf, format_index, first_arg)))
 #define MS_NORETURN _Noreturn
 #define MS_FALLTHROUGH __attribute__((fallthrough))
 #define MS_UNUSED __attribute__((unused))
-#define MS_ALWAYS_INLINE                                                                                     \
-  __attribute__((always_inline)) /* a hot probe loop that must be specialised into its caller */
+#define MS_ALWAYS_INLINE __attribute__((always_inline)) /* a hot probe loop that must be specialised into its caller */
 
 /* Compiles only when `array` is a real array: a pointer has the same type as the address of its first
  * element. */
-#define MS_MUST_BE_ARRAY(array)                                                                              \
-  (0 * sizeof(struct {                                                                                       \
-     _Static_assert(!__builtin_types_compatible_p(__typeof__(array), __typeof__(&(array)[0])),               \
-                    "an array is needed here, not a pointer");                                               \
-     int unused;                                                                                             \
+#define MS_MUST_BE_ARRAY(array)                                                                \
+  (0 * sizeof(struct {                                                                         \
+     _Static_assert(!__builtin_types_compatible_p(__typeof__(array), __typeof__(&(array)[0])), \
+                    "an array is needed here, not a pointer");                                 \
+     int unused;                                                                               \
    }))
 
 /* Number of elements of a real array; a pointer does not compile. */
@@ -92,9 +92,7 @@ static inline uint32_t ms_load32(const uint8_t *p) {
   return value;
 }
 
-static inline void ms_store64(uint8_t *p, uint64_t value) {
-  __builtin_memcpy(p, &value, sizeof value);
-}
+static inline void ms_store64(uint8_t *p, uint64_t value) { __builtin_memcpy(p, &value, sizeof value); }
 
 /* Copies one slot (an element, a key, a value): `size` bytes that do not overlap. Slots are usually one to three whole words,
  * which copy as inline moves, not a call to memcpy per slot. The size is a runtime value, so without this each copy is a call. */
@@ -124,17 +122,11 @@ typedef struct MsSpanMut {
   size_t len;
 } MsSpanMut;
 
-static inline MsSpan ms_span_of(const uint8_t *ptr, size_t len) {
-  return (MsSpan){.ptr = ptr, .len = len};
-}
+static inline MsSpan ms_span_of(const uint8_t *ptr, size_t len) { return (MsSpan){.ptr = ptr, .len = len}; }
 
-static inline MsSpanMut ms_span_mut_of(uint8_t *ptr, size_t len) {
-  return (MsSpanMut){.ptr = ptr, .len = len};
-}
+static inline MsSpanMut ms_span_mut_of(uint8_t *ptr, size_t len) { return (MsSpanMut){.ptr = ptr, .len = len}; }
 
-static inline MsSpan ms_span_view(MsSpanMut span) {
-  return (MsSpan){.ptr = span.ptr, .len = span.len};
-}
+static inline MsSpan ms_span_view(MsSpanMut span) { return (MsSpan){.ptr = span.ptr, .len = span.len}; }
 
 /* out = span[index]; false when index is past the end. */
 MS_NODISCARD MS_NONNULL static inline bool ms_span_get(MsSpan span, size_t index, uint8_t *out) {
@@ -155,8 +147,7 @@ MS_NODISCARD MS_NONNULL static inline bool ms_span_slice(MsSpan span, size_t sta
 }
 
 /* Writable form of ms_span_slice. */
-MS_NODISCARD MS_NONNULL static inline bool ms_span_mut_slice(MsSpanMut span, size_t start, size_t end,
-                                                             MsSpanMut *out) {
+MS_NODISCARD MS_NONNULL static inline bool ms_span_mut_slice(MsSpanMut span, size_t start, size_t end, MsSpanMut *out) {
   if (start > end || end > span.len) {
     return false;
   }
@@ -196,17 +187,14 @@ static inline MsSpan ms_span_of_text(const char *text) {
   return ms_span_of((const uint8_t *)text, __builtin_strlen(text));
 }
 
-static inline bool ms_span_is_text(MsSpan span, const char *text) {
-  return ms_span_equal(span, ms_span_of_text(text));
-}
+static inline bool ms_span_is_text(MsSpan span, const char *text) { return ms_span_equal(span, ms_span_of_text(text)); }
 
 static inline bool ms_span_starts_with(MsSpan span, MsSpan prefix) {
   return span.len >= prefix.len && ms_span_equal(ms_span_of(span.ptr, prefix.len), prefix);
 }
 
 static inline bool ms_span_ends_with(MsSpan span, MsSpan suffix) {
-  return span.len >= suffix.len &&
-         ms_span_equal(ms_span_of(span.ptr + (span.len - suffix.len), suffix.len), suffix);
+  return span.len >= suffix.len && ms_span_equal(ms_span_of(span.ptr + (span.len - suffix.len), suffix.len), suffix);
 }
 
 static inline bool ms_span_starts_with_text(MsSpan span, const char *prefix) {

@@ -47,8 +47,15 @@ void *ms_sys_map_region(size_t len) {
   return region;
 }
 
-bool ms_sys_commit(void *p, size_t len) { (void)p; (void)len; return true; } // NOLINT(readability-non-const-parameter)
-bool ms_sys_commit_guard(void *p) { (void)p; return true; }                 // NOLINT(readability-non-const-parameter)
+bool ms_sys_commit(void *p, size_t len) {
+  (void)p;
+  (void)len;
+  return true;
+}  // NOLINT(readability-non-const-parameter)
+bool ms_sys_commit_guard(void *p) {
+  (void)p;
+  return true;
+}  // NOLINT(readability-non-const-parameter)
 
 void ms_sys_release(void *p, size_t len) {
 #ifdef __APPLE__
@@ -109,7 +116,8 @@ bool ms_sys_fd_readable_now(int fd) {
 bool ms_sys_fd_wait_readable(int fd, int64_t timeout_ns) {
   if (timeout_ns < 0) return false;
   enum { NS_PER_SEC = 1000000000 };
-  const struct timespec timeout = {.tv_sec = (time_t)(timeout_ns / NS_PER_SEC), .tv_nsec = (long)(timeout_ns % NS_PER_SEC)};
+  const struct timespec timeout = {.tv_sec = (time_t)(timeout_ns / NS_PER_SEC),
+                                   .tv_nsec = (long)(timeout_ns % NS_PER_SEC)};
 #if defined(__linux__)
   struct pollfd entry = {.fd = fd, .events = POLLIN, .revents = 0};
   (void)ppoll(&entry, 1, &timeout, NULL);
@@ -122,7 +130,8 @@ bool ms_sys_fd_wait_readable(int fd, int64_t timeout_ns) {
   (void)pselect(fd + 1, &readable, NULL, NULL, &timeout, NULL);
   return true;
 #else
-  (void)fd; (void)timeout;
+  (void)fd;
+  (void)timeout;
   return false;
 #endif
 }
@@ -131,7 +140,7 @@ bool ms_sys_wake_open(int fds[2]) {
 #if defined(__linux__)
   return pipe2(fds, O_CLOEXEC | O_NONBLOCK) == 0;
 #else
-  if (pipe(fds) != 0) return false; // NOLINT(android-cloexec-pipe)
+  if (pipe(fds) != 0) return false;  // NOLINT(android-cloexec-pipe)
   for (int end = 0; end < 2; end++) {
     const int flags = fcntl(fds[end], F_GETFL);
     if (flags < 0 || fcntl(fds[end], F_SETFL, flags | O_NONBLOCK) != 0 || fcntl(fds[end], F_SETFD, FD_CLOEXEC) != 0) {
@@ -143,14 +152,21 @@ bool ms_sys_wake_open(int fds[2]) {
 #endif
 }
 
-void ms_sys_wake_send(int write_fd) { const char byte = 1; (void)write(write_fd, &byte, 1); }
+void ms_sys_wake_send(int write_fd) {
+  const char byte = 1;
+  (void)write(write_fd, &byte, 1);
+}
 
 void ms_sys_wake_drain(int read_fd) {
   char sink[64];
-  while (read(read_fd, sink, sizeof sink) == (ssize_t)sizeof sink) {}
+  while (read(read_fd, sink, sizeof sink) == (ssize_t)sizeof sink) {
+  }
 }
 
-void ms_sys_wake_close(const int fds[2]) { (void)close(fds[0]); (void)close(fds[1]); }
+void ms_sys_wake_close(const int fds[2]) {
+  (void)close(fds[0]);
+  (void)close(fds[1]);
+}
 
 /* ---- faults, stack walking, reporting, standard streams ---- */
 
@@ -169,7 +185,10 @@ bool ms_sys_fault_handler_install(MsSysFaultFn callback) {
   void *const mem = ms_sys_map_anon(ALTERNATE_STACK_BYTES);
   if (mem == NULL) return false;
   const stack_t stack = {.ss_sp = mem, .ss_size = ALTERNATE_STACK_BYTES};
-  if (sigaltstack(&stack, NULL) != 0) { ms_sys_unmap(mem, ALTERNATE_STACK_BYTES); return false; }
+  if (sigaltstack(&stack, NULL) != 0) {
+    ms_sys_unmap(mem, ALTERNATE_STACK_BYTES);
+    return false;
+  }
   atomic_store_explicit(&fault_callback, callback, memory_order_release);
   struct sigaction action = {.sa_sigaction = on_fault, .sa_flags = SA_SIGINFO | SA_ONSTACK};
   sigemptyset(&action.sa_mask);
@@ -222,7 +241,9 @@ int ms_sys_stdout_write(MsSpan bytes) {
 
 bool ms_sys_frame_pointer_chain(void) { return true; }
 void ms_sys_unwind(bool (*visit)(uintptr_t, void *), void *context, size_t max_frames) {
-  (void)visit; (void)context; (void)max_frames;
+  (void)visit;
+  (void)context;
+  (void)max_frames;
 }
 
 /* ---- filesystem helpers ---- */
@@ -237,38 +258,56 @@ static int fs_uv_result(int ok) { return ok == 0 ? 0 : uv_translate_sys_error(er
 int ms_sys_fs_set_times(const char *path, int64_t as, int64_t an, int64_t ms, int64_t mn, bool follow) {
   const struct timespec times[2] = {timespec_of(as, an), timespec_of(ms, mn)};
   int rc = -1;
-  do { rc = utimensat(AT_FDCWD, path, times, follow ? 0 : AT_SYMLINK_NOFOLLOW); } while (rc != 0 && errno == EINTR);
+  do {
+    rc = utimensat(AT_FDCWD, path, times, follow ? 0 : AT_SYMLINK_NOFOLLOW);
+  } while (rc != 0 && errno == EINTR);
   return fs_uv_result(rc);
 }
 
 int ms_sys_fs_chmod_link(const char *path, uint32_t mode) {
 #ifdef __APPLE__
   int rc = -1;
-  do { rc = fchmodat(AT_FDCWD, path, (mode_t)mode, AT_SYMLINK_NOFOLLOW); } while (rc != 0 && errno == EINTR);
+  do {
+    rc = fchmodat(AT_FDCWD, path, (mode_t)mode, AT_SYMLINK_NOFOLLOW);
+  } while (rc != 0 && errno == EINTR);
   return fs_uv_result(rc);
 #else
-  (void)path; (void)mode; return UV_ENOTSUP;
+  (void)path;
+  (void)mode;
+  return UV_ENOTSUP;
 #endif
 }
 
 int ms_sys_fs_set_times_fd(int fd, int64_t as, int64_t an, int64_t ms, int64_t mn) {
   const struct timespec times[2] = {timespec_of(as, an), timespec_of(ms, mn)};
   int rc = -1;
-  do { rc = futimens(fd, times); } while (rc != 0 && errno == EINTR);
+  do {
+    rc = futimens(fd, times);
+  } while (rc != 0 && errno == EINTR);
   return fs_uv_result(rc);
 }
 
 int ms_sys_fs_try_lock(int fd, bool exclusive, bool *taken) {
   int rc = -1;
-  do { rc = flock(fd, (exclusive ? LOCK_EX : LOCK_SH) | LOCK_NB); } while (rc != 0 && errno == EINTR);
-  if (rc == 0) { *taken = true; return 0; }
-  if (errno == EWOULDBLOCK) { *taken = false; return 0; }
+  do {
+    rc = flock(fd, (exclusive ? LOCK_EX : LOCK_SH) | LOCK_NB);
+  } while (rc != 0 && errno == EINTR);
+  if (rc == 0) {
+    *taken = true;
+    return 0;
+  }
+  if (errno == EWOULDBLOCK) {
+    *taken = false;
+    return 0;
+  }
   return uv_translate_sys_error(errno);
 }
 
 int ms_sys_fs_unlock(int fd) {
   int rc = -1;
-  do { rc = flock(fd, LOCK_UN); } while (rc != 0 && errno == EINTR);
+  do {
+    rc = flock(fd, LOCK_UN);
+  } while (rc != 0 && errno == EINTR);
   return fs_uv_result(rc);
 }
 
@@ -277,14 +316,19 @@ bool ms_sys_fs_waitable(int fd) {
   return type != UV_FILE && type != UV_UNKNOWN_HANDLE;
 }
 
-int ms_sys_fs_read_ready(int fd) { (void)fd; return -1; }
+int ms_sys_fs_read_ready(int fd) {
+  (void)fd;
+  return -1;
+}
 
 int ms_sys_fs_clone_file(int output, int input) {
 #ifdef __linux__
   enum { MS_FICLONE = 0x40049409 }; /* _IOW(0x94, 9, int); header has no stable spelling under musl */
   return fs_uv_result(ioctl(output, MS_FICLONE, input));
 #else
-  (void)output; (void)input; return UV_ENOTSUP;
+  (void)output;
+  (void)input;
+  return UV_ENOTSUP;
 #endif
 }
 
@@ -315,7 +359,11 @@ int ms_sys_fs_redirect_null(int which) {
   return code;
 }
 
-int ms_sys_fs_refine_error(int code, const char *path, size_t length) { (void)path; (void)length; return code; }
+int ms_sys_fs_refine_error(int code, const char *path, size_t length) {
+  (void)path;
+  (void)length;
+  return code;
+}
 
 int ms_sys_fs_symlink(const char *target, const char *path) {
   uv_fs_t request;

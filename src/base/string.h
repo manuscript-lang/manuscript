@@ -19,7 +19,7 @@ typedef struct MsString {
   union {
     struct {
       union {
-        uint8_t *owned;        /* owned: the allocation, freed with ms_free */
+        uint8_t *owned; /* owned: the allocation, freed with ms_free */
         const uint8_t *borrow; /* static or view */
         uint64_t low_bits;
       };
@@ -48,8 +48,9 @@ static inline MsString ms_string_empty(void) {
 static inline MsString ms_string_make_inline(MsSpan span) {
   uint64_t low, high;
   ms_hash_words(span.ptr, span.len, &low, &high);
-  return (MsString){.low_bits = low,
-                    .tagged = high | ((uint64_t)span.len << MS_STRING_INLINE_SHIFT) | (UINT64_C(1) << MS_STRING_TAG_SHIFT)};
+  return (MsString){
+      .low_bits = low,
+      .tagged = high | ((uint64_t)span.len << MS_STRING_INLINE_SHIFT) | (UINT64_C(1) << MS_STRING_TAG_SHIFT)};
 }
 
 /* A new string holding a copy of `span`: inline when short, else an owned allocation. */
@@ -67,9 +68,7 @@ MsString ms_string_clone(const MsString *string);
 /* Frees an owned string and leaves `string` empty; other strings own nothing. */
 void ms_string_release(MsString *string);
 
-static inline bool ms_string_is_inline(const MsString *string) {
-  return (string->tagged >> MS_STRING_TAG_SHIFT) == 1;
-}
+static inline bool ms_string_is_inline(const MsString *string) { return (string->tagged >> MS_STRING_TAG_SHIFT) == 1; }
 
 static inline size_t ms_string_length(const MsString *string) {
   return ms_string_is_inline(string) ? (size_t)((string->tagged >> MS_STRING_INLINE_SHIFT) & 15)
@@ -82,9 +81,7 @@ static inline MsSpan ms_string_span(const MsString *string) {
   return ms_span_of(bytes, ms_string_length(string));
 }
 
-static inline bool ms_string_is_empty(const MsString *string) {
-  return ms_string_length(string) == 0;
-}
+static inline bool ms_string_is_empty(const MsString *string) { return ms_string_length(string) == 0; }
 
 bool ms_string_equal(const MsString *a, const MsString *b);
 

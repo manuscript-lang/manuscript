@@ -9,18 +9,12 @@
 static int64_t pwait_outcome(size_t row) {
   const Hot *const hot = &promise_table.hot.ptr[row];
   switch (hot->state) {
-  case STATE_OK:
-    return MS_PROMISE_OK;
-  case STATE_ERROR:
-    return MS_PROMISE_ERROR;
-  case STATE_FAILED:
-    return MS_PROMISE_FAILED;
-  case STATE_CANCELLED:
-    return (hot->flags & FLAG_TIMED_OUT) != 0 ? MS_PROMISE_TIMEOUT : MS_PROMISE_CANCELLED;
-  case STATE_TAKEN:
-    return MS_PROMISE_CLOSED;
-  default:
-    return -1;
+    case STATE_OK: return MS_PROMISE_OK;
+    case STATE_ERROR: return MS_PROMISE_ERROR;
+    case STATE_FAILED: return MS_PROMISE_FAILED;
+    case STATE_CANCELLED: return (hot->flags & FLAG_TIMED_OUT) != 0 ? MS_PROMISE_TIMEOUT : MS_PROMISE_CANCELLED;
+    case STATE_TAKEN: return MS_PROMISE_CLOSED;
+    default: return -1;
   }
 }
 
@@ -60,7 +54,8 @@ static inline MS_ALWAYS_INLINE int64_t pwait_wait_row(MsPromise id, int64_t time
     return MS_PROMISE_CLOSED;
   }
   const int64_t asked = timeout_ns >= 0 ? ms_sched_now() + timeout_ns : NO_TIME;
-  int64_t deadline = pwait_earliest(asked, pwait_earliest(promise_table.cold.ptr[first].limit, ms_task_defer_deadline()));
+  int64_t deadline =
+      pwait_earliest(asked, pwait_earliest(promise_table.cold.ptr[first].limit, ms_task_defer_deadline()));
   ptrdiff_t row = promise_run_row(id, (size_t)first, deadline);
   for (;; row = promise_row_of(id)) {
     if (row < 0) {
@@ -243,10 +238,9 @@ int64_t ms_promise_wait_any(const MsPromise *ids, size_t count, int64_t timeout_
   ptrdiff_t done = pwait_first_done(ids, count);
   if (done < 0) {
     for (size_t at = 0; at < count && done < 0; at++) {
-      const bool ran = mixed
-                           ? (promise_is_foreign(ids[at]) ? ms_remote_run_inline(ids[at])
-                                                          : promise_run_deferred(ids[at], deadline, false))
-                           : (!pwait_is_queued(ids[at]) && promise_run_deferred(ids[at], deadline, false));
+      const bool ran = mixed ? (promise_is_foreign(ids[at]) ? ms_remote_run_inline(ids[at])
+                                                            : promise_run_deferred(ids[at], deadline, false))
+                             : (!pwait_is_queued(ids[at]) && promise_run_deferred(ids[at], deadline, false));
       if (ran) {
         done = pwait_first_done(ids, count);
       }
@@ -292,7 +286,7 @@ int64_t ms_promise_wait_any(const MsPromise *ids, size_t count, int64_t timeout_
   }
 }
 
-/* ---- sleeps, limits & descriptors ---- */
+/* ---- sleeps & limits ---- */
 
 MsPromise ms_promise_sleep(int64_t ns) {
   const MsPromise id = ms_promise_new();
@@ -301,14 +295,6 @@ MsPromise ms_promise_sleep(int64_t ns) {
   promise_table.cold.ptr[row].deadline = at;
   ms_sched_arm((uint64_t)id, at);
   return id;
-}
-
-static void pwait_readiness_timed_out(MsPromise id, size_t row) {
-  promise_leave_fd(id, row);
-  const ptrdiff_t again = promise_row_of(id);
-  if (again >= 0 && promise_table.hot.ptr[again].state == STATE_PENDING) {
-    ms_promise_io_done_int(id, MS_WAIT_TIMEOUT);
-  }
 }
 
 bool promise_timer_live(uint64_t id, int64_t deadline) {
@@ -326,55 +312,12 @@ void promise_timer_fire(uint64_t id, int64_t deadline) {
     promise_stop(promise);
     row = promise_row_of(promise);
   }
-  if (row >= 0 && promise_table.hot.ptr[row].state == STATE_PENDING && promise_table.cold.ptr[row].deadline == deadline) {
+  if (row >= 0 && promise_table.hot.ptr[row].state == STATE_PENDING &&
+      promise_table.cold.ptr[row].deadline == deadline) {
     Cold *const cold = &promise_table.cold.ptr[row];
     cold->deadline = NO_TIME;
-    if (cold->fd >= 0) {
-      pwait_readiness_timed_out(promise, (size_t)row);
-    } else if (cold->events != 0) {
-      ms_promise_io_done_int(promise, cold->events);
-    } else {
-      ms_promise_io_done_unit(promise);
-    }
+    ms_promise_io_done_unit(promise);
   }
-}
-
-int64_t msrt_fd_wait(int64_t fd, int64_t events) {
-  const MsPromise id = ms_promise_new();
-  if (fd < 0) {
-    ms_promise_io_done_int(id, 0);
-    return id;
-  }
-  const int armed = ms_sched_fd_wait_begin((uint64_t)id, (int)fd, (uint32_t)events);
-  if (armed == MS_POLL_FAILED) {
-    ms_promise_io_done_int(id, 0);
-  } else if (armed == MS_POLL_ALWAYS) {
-    const int64_t at = ms_sched_now() + 2 * 1000 * 1000;
-    Cold *const cold = &promise_table.cold.ptr[promise_new_row(id)];
-    cold->events = (uint32_t)events;
-    cold->deadline = at;
-    ms_sched_arm((uint64_t)id, at);
-  } else {
-    Cold *const cold = &promise_table.cold.ptr[promise_new_row(id)];
-    cold->fd = (int)fd;
-    cold->events = (uint32_t)events;
-  }
-  return id;
-}
-
-bool promise_fd_ready(uint64_t id, uint32_t bits) {
-  const MsPromise promise = (MsPromise)id;
-  const ptrdiff_t found = promise_row_of(promise);
-  if (found < 0 || promise_table.hot.ptr[found].state != STATE_PENDING) {
-    return true;
-  }
-  const uint32_t wanted = bits & (promise_table.cold.ptr[found].events | MS_WAIT_HUP);
-  if (wanted == 0) {
-    return false;
-  }
-  promise_table.cold.ptr[found].fd = -1;
-  ms_promise_io_done_int(promise, wanted);
-  return true;
 }
 
 /* ---- idle work stealing ---- */
@@ -494,7 +437,8 @@ bool promise_idle_work(int64_t *wait_ns) {
       pwait_look_start();
     }
     wait = pwait_look.rest_ns;
-    pwait_look.rest_ns = pwait_look.rest_ns * 2 < MS_WORKER_LOOK_MAX_NS ? pwait_look.rest_ns * 2 : MS_WORKER_LOOK_MAX_NS;
+    pwait_look.rest_ns =
+        pwait_look.rest_ns * 2 < MS_WORKER_LOOK_MAX_NS ? pwait_look.rest_ns * 2 : MS_WORKER_LOOK_MAX_NS;
   } else {
     pwait_look_start();
     pwait_look.empty = 0;

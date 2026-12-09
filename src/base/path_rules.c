@@ -21,7 +21,7 @@ typedef struct Parsed {
   bool verbatim; /* \\?\ : only the backslash separates */
   bool physical_root;
   bool implicit_root; /* UNC, verbatim and device volumes are rooted by themselves */
-  size_t body;        /* where the elements start */
+  size_t body; /* where the elements start */
 } Parsed;
 
 static bool ms_path_is_separator_with(MsPathRules rules, uint8_t byte) {
@@ -35,9 +35,7 @@ static bool is_sep(const Parsed *parsed, uint8_t byte) {
   return ms_path_is_separator_with(parsed->rules, byte);
 }
 
-static bool is_ascii_letter(uint8_t byte) {
-  return (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z');
-}
+static bool is_ascii_letter(uint8_t byte) { return (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z'); }
 
 /* The end of the element starting at `at`, looking for either separator unless `verbatim`. */
 static size_t element_end(MsSpan path, size_t at, bool verbatim) {
@@ -49,8 +47,8 @@ static size_t element_end(MsSpan path, size_t at, bool verbatim) {
 
 /* \\?\UNC\server\share, \\?\C:, \\?\name, \\.\name and \\server\share, with the number of bytes they take. */
 static void parse_windows_prefix(MsSpan path, Parsed *parsed) {
-  const bool two_seps = path.len >= 2 && (path.ptr[0] == '/' || path.ptr[0] == '\\') &&
-                        (path.ptr[1] == '/' || path.ptr[1] == '\\');
+  const bool two_seps =
+      path.len >= 2 && (path.ptr[0] == '/' || path.ptr[0] == '\\') && (path.ptr[1] == '/' || path.ptr[1] == '\\');
   if (two_seps && ms_span_starts_with_text(path, "\\\\?\\")) {
     parsed->verbatim = true;
     parsed->prefix_kind = PREFIX_OTHER;
@@ -145,8 +143,9 @@ static bool next_element(const Parsed *parsed, MsSpan path, size_t *at, Element 
     if (length == 0 || (length == 1 && path.ptr[start] == '.')) {
       continue;
     }
-    *element = (Element){
-        .start = start, .length = length, .parent = length == 2 && path.ptr[start] == '.' && path.ptr[start + 1] == '.'};
+    *element = (Element){.start = start,
+                         .length = length,
+                         .parent = length == 2 && path.ptr[start] == '.' && path.ptr[start + 1] == '.'};
     *at = i;
     return true;
   }
@@ -288,8 +287,6 @@ static void ms_path_join_with(MsPathRules rules, MsSpan first, MsSpan second, Ms
 bool ms_path_is_separator(uint8_t byte) { return ms_path_is_separator_with(HOST_RULES, byte); }
 bool ms_path_is_absolute(MsSpan path) { return ms_path_is_absolute_with(HOST_RULES, path); }
 void ms_path_clean(MsStrBuild *out, MsSpan path) { ms_path_clean_with(HOST_RULES, path, out); }
-void ms_path_join(MsSpan first, MsSpan second, MsStrBuild *out) {
-  ms_path_join_with(HOST_RULES, first, second, out);
-}
+void ms_path_join(MsSpan first, MsSpan second, MsStrBuild *out) { ms_path_join_with(HOST_RULES, first, second, out); }
 MsSpan ms_path_base(MsSpan path) { return ms_path_base_with(HOST_RULES, path); }
 void ms_path_dir(MsSpan path, MsStrBuild *out) { ms_path_dir_with(HOST_RULES, path, out); }

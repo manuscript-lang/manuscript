@@ -12,12 +12,12 @@
 
 static int failures = 0;
 
-#define CHECK(condition)                                                                                     \
-  do {                                                                                                       \
-    if (!(condition)) {                                                                                      \
-      (void)fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #condition);                                  \
-      failures++;                                                                                            \
-    }                                                                                                        \
+#define CHECK(condition)                                                    \
+  do {                                                                      \
+    if (!(condition)) {                                                     \
+      (void)fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #condition); \
+      failures++;                                                           \
+    }                                                                       \
   } while (0)
 
 static bool keep_even(void *context, MsTimer timer) {
@@ -65,7 +65,8 @@ static void test_queue(void) {
   CHECK(!ms_queue_push(0, 0, &a, false, &first));
   CHECK(!ms_queue_push(MS_MAX_ISOLATES, 1, &a, false, &first));
   CHECK(ms_queue_push(1, 1, &a, false, &first) && ms_queue_push(1, 2, &b, false, &second));
-  CHECK(ms_queue_length(1) == 2 && !ms_queue_steal(1, 10, 5, &id, &work, &oldest) && oldest == 10); /* the first look dates both */
+  CHECK(ms_queue_length(1) == 2 && !ms_queue_steal(1, 10, 5, &id, &work, &oldest) &&
+        oldest == 10); /* the first look dates both */
   CHECK(ms_queue_push(1, 3, &c, false, &third));
   CHECK(second == first + 1 && third == first + 2);
   CHECK(!ms_queue_remove(1, 2, third)); /* the sequence of another entry never matches */
@@ -73,7 +74,8 @@ static void test_queue(void) {
   CHECK(!ms_queue_steal(1, 14, 5, &id, &work, &oldest) && oldest == 10); /* seen 4 ago, the beat is 5 */
   CHECK(ms_queue_steal(1, 15, 5, &id, &work, &oldest) && id == 1 && work == &a);
   CHECK(!ms_queue_remove(1, 1, first)); /* taken: its sequence is behind the head now */
-  CHECK(!ms_queue_steal(1, 30, 100, &id, &work, &oldest) && oldest == 14 && ms_queue_length(1) == 1); /* the third was first seen by the look at 14 */
+  CHECK(!ms_queue_steal(1, 30, 100, &id, &work, &oldest) && oldest == 14 &&
+        ms_queue_length(1) == 1); /* the third was first seen by the look at 14 */
   uint64_t sequence = 0;
   for (uint64_t i = 10; i < 60; i++) { /* past the first capacity */
     CHECK(ms_queue_push(1, i, &a, i == 10, &sequence));
@@ -83,7 +85,8 @@ static void test_queue(void) {
   CHECK(ms_queue_steal(1, 31, 1000, &id, &work, NULL) && id == 10); /* pushed aged: taken at its first look */
   CHECK(!ms_queue_steal(1, 31, 1000, &id, &work, &oldest) && oldest == 31);
   ms_queue_release(1, drop);
-  CHECK(dropped == 49 && ms_queue_length(1) == 0 && !ms_queue_steal(1, 40, -1, &id, &work, &oldest) && oldest == INT64_MAX);
+  CHECK(dropped == 49 && ms_queue_length(1) == 0 && !ms_queue_steal(1, 40, -1, &id, &work, &oldest) &&
+        oldest == INT64_MAX);
   /* An owner that pushes and removes with nobody looking: removed entries are counted until the ring fills, then
    * the owner drops them itself, so the count stays under one ring and a look finds nothing. */
   size_t most = 0;
@@ -91,7 +94,8 @@ static void test_queue(void) {
     CHECK(ms_queue_push(1, i, &a, false, &sequence) && ms_queue_remove(1, i, sequence));
     most = ms_queue_length(1) > most ? ms_queue_length(1) : most;
   }
-  CHECK(most <= 16 && !ms_queue_steal(1, 50, -1, &id, &work, &oldest) && oldest == INT64_MAX && ms_queue_length(1) == 0);
+  CHECK(most <= 16 && !ms_queue_steal(1, 50, -1, &id, &work, &oldest) && oldest == INT64_MAX &&
+        ms_queue_length(1) == 0);
   /* One entry stays while the owner churns behind it: the ring grows once instead of losing it. */
   uint64_t kept = 0;
   CHECK(ms_queue_push(1, 5000, &b, false, &kept));
@@ -212,19 +216,34 @@ static void test_frames(void) {
 static void test_frames_set(void) {
   static const uint8_t first_strings[] = "\0a.ms\0first\0inner";
   static const uint8_t second_strings[] = "\0b.ms\0second";
-  const MsFuncEntry first_funcs[] = {{.address = 0x2000, .size = 0x100, .name_offset = 6, .file_offset = 1, .line = 20}};
+  const MsFuncEntry first_funcs[] = {
+      {.address = 0x2000, .size = 0x100, .name_offset = 6, .file_offset = 1, .line = 20}};
   const MsLineEntry first_lines[] = {{.pc = 0x2000, .line = 21, .file_offset = UINT32_MAX},
                                      {.pc = 0x2040, .line = 5, .file_offset = UINT32_MAX}};
   const uint32_t first_line_scopes[] = {0, 1};
   const MsScopeEntry first_scopes[] = {{.name_offset = 12, .file_offset = UINT32_MAX, .parent = 0, .call_line = 22}};
-  const MsFuncEntry second_funcs[] = {{.address = 0x1000, .size = 0x100, .name_offset = 6, .file_offset = 1, .line = 10}};
+  const MsFuncEntry second_funcs[] = {
+      {.address = 0x1000, .size = 0x100, .name_offset = 6, .file_offset = 1, .line = 10}};
   const MsLineEntry second_lines[] = {{.pc = 0x1000, .line = 11, .file_offset = UINT32_MAX}};
   const uint32_t second_line_scopes[] = {0};
-  const MsTables first = {.abi_version = 3, .funcs = first_funcs, .func_count = 1, .lines = first_lines, .line_count = 2,
-                          .strings = first_strings, .strings_len = sizeof first_strings, .line_scopes = first_line_scopes,
-                          .scopes = first_scopes, .scope_count = 1};
-  const MsTables second = {.abi_version = 3, .funcs = second_funcs, .func_count = 1, .lines = second_lines, .line_count = 1,
-                           .strings = second_strings, .strings_len = sizeof second_strings, .line_scopes = second_line_scopes};
+  const MsTables first = {.abi_version = 3,
+                          .funcs = first_funcs,
+                          .func_count = 1,
+                          .lines = first_lines,
+                          .line_count = 2,
+                          .strings = first_strings,
+                          .strings_len = sizeof first_strings,
+                          .line_scopes = first_line_scopes,
+                          .scopes = first_scopes,
+                          .scope_count = 1};
+  const MsTables second = {.abi_version = 3,
+                           .funcs = second_funcs,
+                           .func_count = 1,
+                           .lines = second_lines,
+                           .line_count = 1,
+                           .strings = second_strings,
+                           .strings_len = sizeof second_strings,
+                           .line_scopes = second_line_scopes};
   /* the layout of an MsTableSet of two parts, which the compiler writes as data */
   const struct {
     uint32_t abi_version;

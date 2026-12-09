@@ -5,9 +5,7 @@
 #include "base/fatal.h"
 #include "base/hash.h"
 
-static uint64_t tagged_view(uint64_t tag, size_t length) {
-  return (tag << MS_STRING_TAG_SHIFT) | length;
-}
+static uint64_t tagged_view(uint64_t tag, size_t length) { return (tag << MS_STRING_TAG_SHIFT) | length; }
 
 static size_t checked_length(size_t length) {
   if (length > MS_STRING_MAX_LENGTH) {
@@ -70,6 +68,4 @@ int ms_string_compare(const MsString *a, const MsString *b) {
   return ms_span_compare(left, right);
 }
 
-uint64_t ms_string_hash(const MsString *string) {
-  return ms_string_hash_inline(string);
-}
+uint64_t ms_string_hash(const MsString *string) { return ms_string_hash_inline(string); }

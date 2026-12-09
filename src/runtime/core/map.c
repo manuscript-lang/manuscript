@@ -8,20 +8,45 @@
 #include "runtime/core/task.h"
 #include "runtime/core/unwind.h"
 
-typedef struct { const MsTypeDesc *desc; const uint8_t *a; uint8_t *b; uint64_t res; } SlotCall;
+typedef struct {
+  const MsTypeDesc *desc;
+  const uint8_t *a;
+  uint8_t *b;
+  uint64_t res;
+} SlotCall;
 
-static void drop_call(void *arg) { SlotCall *c = arg; ms_slot_drop(c->desc, c->b); }
-static void copy_call(void *arg) { SlotCall *c = arg; ms_slot_copy(c->desc, c->a, c->b); }
-static void eq_call(void *arg) { SlotCall *c = arg; c->res = ms_slot_equal(c->desc, c->a, c->b); }
-static void hash_call(void *arg) { SlotCall *c = arg; c->res = ms_slot_hash(c->desc, c->a); }
+static void drop_call(void *arg) {
+  SlotCall *c = arg;
+  ms_slot_drop(c->desc, c->b);
+}
+static void copy_call(void *arg) {
+  SlotCall *c = arg;
+  ms_slot_copy(c->desc, c->a, c->b);
+}
+static void eq_call(void *arg) {
+  SlotCall *c = arg;
+  c->res = ms_slot_equal(c->desc, c->a, c->b);
+}
+static void hash_call(void *arg) {
+  SlotCall *c = arg;
+  c->res = ms_slot_hash(c->desc, c->a);
+}
 
 void msrt_slot_drop(const MsTypeDesc *d, uint8_t *slot) {
-  if (ms_stack_low()) { SlotCall c = {.desc = d, .b = slot}; ms_stack_call(drop_call, &c); return; }
+  if (ms_stack_low()) {
+    SlotCall c = {.desc = d, .b = slot};
+    ms_stack_call(drop_call, &c);
+    return;
+  }
   ms_slot_drop(d, slot);
 }
 
 void msrt_slot_copy(const MsTypeDesc *d, const uint8_t *src, uint8_t *dst) {
-  if (ms_stack_low()) { SlotCall c = {.desc = d, .a = src, .b = dst}; ms_stack_call(copy_call, &c); return; }
+  if (ms_stack_low()) {
+    SlotCall c = {.desc = d, .a = src, .b = dst};
+    ms_stack_call(copy_call, &c);
+    return;
+  }
   ms_slot_copy(d, src, dst);
 }
 
@@ -42,10 +67,18 @@ int64_t msrt_slot_hash(const MsTypeDesc *d, const uint8_t *slot) {
 int64_t msrt_hash_combine(int64_t a, int64_t b) { return (int64_t)ms_hash_combine((uint64_t)a, (uint64_t)b); }
 
 void msrt_map_new(MsMap *out) { *out = (MsMap){0}; }
-void msrt_map_stamp(MsMap *m, const MsTypeDesc *kd) { if (m->desc == NULL) m->desc = kd; }
+void msrt_map_stamp(MsMap *m, const MsTypeDesc *kd) {
+  if (m->desc == NULL) m->desc = kd;
+}
 void msrt_map_drop(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd) { ms_map_drop(m, ms_map_key_desc(m, kd), vd); }
-void msrt_map_clear(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd) { ms_map_drop(m, ms_map_key_desc(m, kd), vd); }
-int64_t msrt_map_length(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd) { (void)kd; (void)vd; return (int64_t)m->len; }
+void msrt_map_clear(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd) {
+  ms_map_drop(m, ms_map_key_desc(m, kd), vd);
+}
+int64_t msrt_map_length(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd) {
+  (void)kd;
+  (void)vd;
+  return (int64_t)m->len;
+}
 int64_t msrt_map_slot_count(const MsMap *m) { return (int64_t)m->used; }
 void msrt_map_reserve(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, int64_t n) {
   if (n > 0) ms_map_reserve(m, ms_map_key_desc(m, kd), vd, (size_t)n);
@@ -68,7 +101,10 @@ void msrt_map_add(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint8_t 
 
 void msrt_map_add_default(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint8_t *key, uint8_t *val) {
   kd = ms_map_key_desc(m, kd);
-  if (!ms_map_insert_if_absent(m, kd, vd, key, val)) { ms_slot_drop(kd, key); ms_slot_drop(vd, val); }
+  if (!ms_map_insert_if_absent(m, kd, vd, key, val)) {
+    ms_slot_drop(kd, key);
+    ms_slot_drop(vd, val);
+  }
 }
 
 void msrt_map_remove(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const uint8_t *key) {
@@ -97,13 +133,19 @@ void msrt_map_remove_take(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, 
   (void)ms_map_remove(m, kd, &plain, key);
 }
 
-void msrt_map_add_take(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint8_t *key, uint8_t *val, MsList *taken) {
+void msrt_map_add_take(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint8_t *key, uint8_t *val,
+                       MsList *taken) {
   kd = ms_map_key_desc(m, kd);
   *taken = (MsList){0};
   const MsMapLayout layout = ms_map_layout(kd, vd);
   const MsMapProbe probe = ms_map_probe(m, kd, &layout, key);
-  if (ms_unwinding()) { ms_slot_drop(kd, key); ms_slot_drop(vd, val); return; }
-  if (probe.entry != MS_MAP_NO_ENTRY) take_value(taken, vd, ms_table_entry(m, &layout, probe.entry) + layout.value_offset);
+  if (ms_unwinding()) {
+    ms_slot_drop(kd, key);
+    ms_slot_drop(vd, val);
+    return;
+  }
+  if (probe.entry != MS_MAP_NO_ENTRY)
+    take_value(taken, vd, ms_table_entry(m, &layout, probe.entry) + layout.value_offset);
   const MsTypeDesc plain = moved_out(vd);
   ms_map_insert(m, kd, &plain, key, val);
 }
@@ -115,7 +157,8 @@ void msrt_map_clear_take(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, M
   if (m->len != 0) ms_list_reserve(taken, vd->size, m->len);
   for (size_t i = 0; i < m->used; i++) {
     const uint8_t *entry = ms_table_entry(m, &layout, i);
-    if (ms_table_entry_is_live(entry)) ms_copy_slot(ms_list_slot(taken, vd, taken->len++), entry + layout.value_offset, vd->size);
+    if (ms_table_entry_is_live(entry))
+      ms_copy_slot(ms_list_slot(taken, vd, taken->len++), entry + layout.value_offset, vd->size);
   }
   const MsTypeDesc plain = moved_out(vd);
   ms_map_drop(m, kd, &plain);
@@ -126,7 +169,10 @@ void msrt_map_update(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const
   kd = ms_map_key_desc(m, kd);
   const MsMapLayout layout = ms_map_layout(kd, vd);
   const MsMapProbe probe = ms_map_probe(m, kd, &layout, key);
-  if (ms_unwinding()) { ms_slot_drop(vd, initial); return; }
+  if (ms_unwinding()) {
+    ms_slot_drop(vd, initial);
+    return;
+  }
   uint8_t *entry = NULL;
   if (probe.entry == MS_MAP_NO_ENTRY) {
     entry = ms_table_next_entry(m, &layout);
@@ -177,7 +223,10 @@ uint8_t msrt_map_get(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd,
 
 static void collect(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, bool keys, MsList *out) {
   const MsTypeDesc *d = keys || vd == NULL ? kd : vd;
-  if (m->len == 0) { *out = (MsList){0}; return; }
+  if (m->len == 0) {
+    *out = (MsList){0};
+    return;
+  }
   const MsMapLayout layout = ms_map_layout(kd, vd);
   const size_t offset = keys ? layout.key_offset : layout.value_offset;
   MsList list = {.ptr = ms_alloc(m->len * d->size), .len = 0, .cap = m->len};
@@ -188,8 +237,12 @@ static void collect(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, 
   *out = list;
 }
 
-void msrt_map_keys(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, MsList *out) { collect(m, ms_map_key_desc(m, kd), vd, true, out); }
-void msrt_map_values(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, MsList *out) { collect(m, ms_map_key_desc(m, kd), vd, false, out); }
+void msrt_map_keys(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, MsList *out) {
+  collect(m, ms_map_key_desc(m, kd), vd, true, out);
+}
+void msrt_map_values(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, MsList *out) {
+  collect(m, ms_map_key_desc(m, kd), vd, false, out);
+}
 
 /* ---- set natives ---- */
 
@@ -203,8 +256,13 @@ void msrt_set_add_copy(MsMap *m, const MsTypeDesc *kd, const uint8_t *key) {
   msrt_scratch_close(&copy);
 }
 
-int64_t msrt_set_length(const MsMap *m, const MsTypeDesc *kd) { (void)kd; return (int64_t)m->len; }
-uint8_t msrt_set_contains(const MsMap *m, const MsTypeDesc *kd, const uint8_t *key) { return msrt_map_contains(m, kd, NULL, key); }
+int64_t msrt_set_length(const MsMap *m, const MsTypeDesc *kd) {
+  (void)kd;
+  return (int64_t)m->len;
+}
+uint8_t msrt_set_contains(const MsMap *m, const MsTypeDesc *kd, const uint8_t *key) {
+  return msrt_map_contains(m, kd, NULL, key);
+}
 void msrt_set_remove(MsMap *m, const MsTypeDesc *kd, const uint8_t *key) { msrt_map_remove(m, kd, NULL, key); }
 void msrt_set_clear(MsMap *m, const MsTypeDesc *kd) { msrt_map_clear(m, kd, NULL); }
 void msrt_set_reserve(MsMap *m, const MsTypeDesc *kd, int64_t n) { msrt_map_reserve(m, kd, NULL, n); }

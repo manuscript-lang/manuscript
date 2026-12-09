@@ -6,7 +6,7 @@
 
 typedef enum MsParseFloat {
   MS_PARSE_FLOAT_OK,
-  MS_PARSE_FLOAT_INVALID,     /* not a number */
+  MS_PARSE_FLOAT_INVALID, /* not a number */
   MS_PARSE_FLOAT_OUT_OF_RANGE /* a number too large for a Float */
 } MsParseFloat;
 

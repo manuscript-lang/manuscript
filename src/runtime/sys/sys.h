@@ -34,7 +34,11 @@ bool ms_sys_fd_readable_now(int fd);
 MS_NODISCARD bool ms_sys_fd_wait_readable(int fd, int64_t timeout_ns);
 MS_NODISCARD bool ms_sys_fd_ready(int fd, bool writes, bool *ready);
 
-typedef struct MsSysFdWait { int fd; int16_t wants; int16_t got; } MsSysFdWait;
+typedef struct MsSysFdWait {
+  int fd;
+  int16_t wants;
+  int16_t got;
+} MsSysFdWait;
 enum { MS_SYS_WAIT_READ = 1, MS_SYS_WAIT_WRITE = 4 };
 MS_NODISCARD bool ms_sys_fd_wait_any(MsSysFdWait *entries, size_t count);
 MS_NODISCARD bool ms_sys_wake_open(int fds[2]);
