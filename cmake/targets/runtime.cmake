@@ -23,7 +23,7 @@ ms_library(ms_core runtime/core
     alloc.c context.c queue.c frames.c isolate.c unwind.c fault.c
     park.c task.c promise.c promise_end.c
     promise_wait.c group.c pipe.c
-  LINK ms_sys ms_base mimalloc)
+  LINK ms_sys ms_io ms_base mimalloc uv)
 # Tasks, promises and the queue call each other on every start and wait: they compile as one unit so those calls
 # inline. The other core files stay separate, so a file-local name there never meets one here.
 set(ms_core_hot queue.c park.c task.c promise.c promise_end.c promise_wait.c
@@ -113,9 +113,9 @@ add_test(NAME core_unit COMMAND core_unit)
 
 # ld64 resolves archive members in any order, and CMake has no RESCAN link group for it.
 if(APPLE)
-  set(shape_libs ms_std_text ms_std_bignum zlib ms_values ms_core ms_sys)
+  set(shape_libs ms_std_text ms_std_bignum zlib ms_values ms_core ms_io ms_sys uv)
 else()
-  set(shape_libs "$<LINK_GROUP:RESCAN,ms_std_text,ms_std_bignum,zlib,ms_values,ms_core,ms_sys>")
+  set(shape_libs "$<LINK_GROUP:RESCAN,ms_std_text,ms_std_bignum,zlib,ms_values,ms_core,ms_io,ms_sys>" uv)
 endif()
 ms_executable(shape_unit runtime/std SOURCES shape_unit.c LINK ${shape_libs} m)
 add_test(NAME std_shape COMMAND shape_unit)

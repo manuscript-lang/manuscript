@@ -43,7 +43,8 @@ typedef enum MsTaskStatus {
 
 /* ---- scheduler ---- */
 
-void ms_sched_set_hooks(const MsSchedHooks *hooks, const MsPollOps *poll) MS_NONNULL;
+/* Sets the scheduler hooks of a thread that has opened its reactor (ms_io_open), so its tasks can park. */
+void ms_sched_set_hooks(const MsSchedHooks *hooks) MS_NONNULL;
 void ms_sched_teardown(void);
 void ms_sched_stop(uint8_t signal);
 void ms_sched_set_stop_target(void);

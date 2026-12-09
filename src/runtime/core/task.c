@@ -36,10 +36,10 @@ MsSched *ms_sched_create(void) {
   return ms_thread_sched;
 }
 
-void ms_sched_set_hooks(const MsSchedHooks *hooks, const MsPollOps *poll) {
+void ms_sched_set_hooks(const MsSchedHooks *hooks) {
   MsSched *const sched = ms_sched();
   sched->hooks = *hooks;
-  sched->poll = *poll;
+  sched->polled = true;
 }
 
 uint32_t ms_sched_attach(MsWakeFn wake, void *argument) {
@@ -383,7 +383,7 @@ static void tsk_main(void) {
   MsTask *const task = sched->current;
   tsk_run_entry(sched, task);
   tsk_finish(sched, task);
-  sched->hooks.fault(MS_FAULT_KIND_FAULT, "runtime invariant: a finished task was resumed");
+  ms_fault_text(MS_FAULT_KIND_FAULT, "runtime invariant: a finished task was resumed");
   for (;;) {
   }
 }

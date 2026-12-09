@@ -204,7 +204,7 @@ MS_LIST_DEFINE(MsIndexList, ms_index_list, uint32_t)
 
 typedef struct MsSched {
   MsSchedHooks hooks;
-  MsPollOps poll;
+  bool polled; /* the thread has a reactor: its tasks can park */
   MsTask *current;
   MsTask *main_task;
   uint32_t isolate; /* registry index carried in token ids */

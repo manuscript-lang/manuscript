@@ -400,14 +400,13 @@ static void wrk_root_entry(void *argument) {
 
 static void wrk_main(void *argument) {
   WrkWorker *const self = argument;
-  MsPollOps poll = {0};
   MsWakeFn wake = NULL;
   void *wake_argument = NULL;
-  if (!wrk_config.setup(&poll, &wake, &wake_argument)) {
+  if (!wrk_config.setup(&wake, &wake_argument)) {
     atomic_store(&self->failed, 1);
     return;
   }
-  ms_sched_set_hooks(&wrk_config.hooks, &poll);
+  ms_sched_set_hooks(&wrk_config.hooks);
   const uint32_t index = ms_sched_attach(wake, wake_argument);
   if (index == MS_NO_ISOLATE) {
     atomic_store(&self->failed, 1);

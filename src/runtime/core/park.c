@@ -1,5 +1,6 @@
 /* park.c: waiting on descriptors/timers/tokens, timer binary heaps, and idle loop. */
 #include "runtime/core/scheduler.h"
+#include "runtime/io/io.h"
 
 #include "base/alloc.h"
 #include "runtime/core/alloc.h"
@@ -142,18 +143,18 @@ void ms_park_rearm(MsSched *sched, int fd) {
       edge &= events;
     }
   }
-  (void)sched->poll.watch(fd, (asked != 0 ? asked : MS_WAIT_READ) | edge);
+  (void)ms_io_watch(fd, (asked != 0 ? asked : MS_WAIT_READ) | edge);
 }
 
 bool ms_park_watch(MsSched *sched, MsTask *task, int fd, uint32_t events, bool *ready_now) {
   MsFdQueue *const queue = prk_queue_of(sched, fd);
   *ready_now = false;
-  const int armed = sched->poll.watch(fd, prk_combined_events(sched, queue, events));
-  if (armed == MS_POLL_ALWAYS) {
+  const MsIoWatch armed = ms_io_watch(fd, prk_combined_events(sched, queue, events));
+  if (armed == MS_IO_WATCH_ALWAYS) {
     *ready_now = true;
     return true;
   }
-  if (armed != MS_POLL_ARMED) return false;
+  if (armed != MS_IO_WATCH_ARMED) return false;
   const MsNode node = prk_node_alloc(sched);
   sched->waiters.ptr[node - 1] = (MsWaiter){.owner = task->handle, .events = events, .fd = fd};
   prk_append_node(sched, queue, node);
@@ -170,7 +171,7 @@ static void prk_leave_node(MsSched *sched, int fd, MsNode node) {
   prk_node_free(sched, node);
   sched->fd_waiting--;
   if (queue->oldest == 0)
-    sched->poll.unwatch(fd);
+    ms_io_unwatch(fd);
   else
     ms_park_rearm(sched, fd);
 }
@@ -295,10 +296,11 @@ typedef struct PrkPoll {
 static void prk_poll_here(void *argument) {
   const PrkPoll *const poll = argument;
   MsSched *const sched = poll->sched;
-  MsPollReady ready[PRK_READY_BATCH];
-  const long count = sched->poll.wait(poll->timeout_ns, ready, MS_COUNT_OF(ready));
+  MsIoReady ready[PRK_READY_BATCH];
+  size_t count = 0;
+  if (!ms_io_wait(poll->timeout_ns, ready, MS_COUNT_OF(ready), &count)) count = 0;
   ms_watch_turn();
-  for (long i = 0; i < count; i++)
+  for (size_t i = 0; i < count; i++)
     if (ready[i].fd < sched->fd_queues.len) prk_deliver(sched, (int)ready[i].fd, ready[i].bits);
 }
 
@@ -314,7 +316,7 @@ void ms_park_poll(MsSched *sched, int64_t timeout_ns) {
   if (sched->poll_stack == NULL) {
     uint8_t *slot = NULL;
     if (!ms_stacks_acquire(&sched->stacks, MS_STACK_SLOT, &slot) || !ms_stack_commit_top(slot, MS_STACK_SLOT)) {
-      sched->hooks.fault(MS_FAULT_KIND_OUT_OF_MEMORY, "out of memory: cannot map the scheduler's poll stack");
+      ms_fault_text(MS_FAULT_KIND_OUT_OF_MEMORY, "out of memory: cannot map the scheduler's poll stack");
       return;
     }
     sched->poll_stack = slot;
@@ -380,7 +382,7 @@ void ms_sched_drain_mail(void) { (void)ms_park_drain_mail(ms_sched()); }
 bool ms_sched_can_park(void) {
   if (ms_isolate_self() == MS_NO_ISOLATE) return false;
   const MsSched *const sched = ms_sched();
-  return sched->current != NULL && sched->current->state == MS_STATE_RUNNING && sched->poll.wait != NULL &&
+  return sched->current != NULL && sched->current->state == MS_STATE_RUNNING && sched->polled &&
          !sched->draining_mail;
 }
 
@@ -398,7 +400,7 @@ static void prk_idle_until_ready(MsSched *sched) {
     if (wait_ns >= 0 && (timeout_ns < 0 || wait_ns < timeout_ns)) timeout_ns = wait_ns;
     if (timeout_ns < 0 && sched->fd_waiting == 0 && sched->remote_tokens == 0 && !sched->hooks.service) {
       prk_abandon_wait(sched);
-      sched->hooks.fault(MS_FAULT_KIND_DEADLOCK, prk_deadlock_message);
+      ms_fault_text(MS_FAULT_KIND_DEADLOCK, prk_deadlock_message);
     }
     ms_stacks_trim(&sched->stacks, PRK_IDLE_TRIM_WARM);
     if (sched->hooks.flush_output != NULL) sched->hooks.flush_output();
