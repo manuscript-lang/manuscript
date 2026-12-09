@@ -126,8 +126,6 @@ static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_ListDropLast] = R1(0, MT_LIST, MT_SAME0), [MOP_ListRelease] = R2(0, MT_LIST, MT_INT, MT_NO_RES),
   [MOP_ListCap] = R1(0, MT_LIST, MT_INT), [MOP_ListGrow] = R2(0, MT_LIST, MT_INT, MT_SAME0),
   [MOP_ListPushU] = R2(0, MT_LIST, MT_ELEM, MT_SAME0),
-  [MOP_OptSome] = R1(0, MT_ANY, MT_OPT_ARG0), [MOP_OptView] = R_C, [MOP_OptNone] = R0(0, MT_OPT),
-  [MOP_OptIsSome] = R1(0, MT_OPT, MT_BOOL), [MOP_OptGet] = R1(0, MT_OPT, MT_ELEM), [MOP_OptUnbox] = R1(0, MT_OPT, MT_ELEM),
   [MOP_StrBytes] = R1(0, MT_STR, MT_INT),
   [MOP_StrData] = R1(0, MT_STR, MT_PTR), [MOP_MemCopy] = R3(0, MT_PTR, MT_PTR, MT_INT, MT_NO_RES),
   [MOP_ClosureNew] = R_C, [MOP_ClosureCap] = R_C,
@@ -359,9 +357,6 @@ static const char *mvt_custom(const MvtCx *c) {
   case MOP_ConstView: MVT_TRY(mvt_arity(c, 0));
     if (!c->has_res || !(mvt_elem_of(c, c->res, MK_LIST, &elem) || mir_ty_is_map_or_set(c->m, c->res))) { return "const.view yields a list or a map"; }
     return mvt_want(im->tag == MI_INT && (uint64_t)im->i < c->m->list_consts.len, "bad const.view");
-  case MOP_OptView: MVT_TRY(mvt_arity(c, 1));
-    return mvt_want(c->has_res && mvt_opt_elem(c, c->res, &elem) && elem == mvt_t(c, 0) &&
-                    !mir_layouts_opt_boxed(c->v->layouts, mvt_t(c, 0)), "bad opt.view");
   case MOP_ClosureNew: return mvt_closure_new(c);
   case MOP_ClosureCap: case MOP_ClosureCapAddr: MVT_TRY(mvt_arity(c, 1));
     if (im->tag != MI_IDX || c->f->kind != MFK_CLOSURE || im->a >= c->f->ncaptures) { return "bad closure cap"; }

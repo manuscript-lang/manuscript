@@ -464,7 +464,10 @@ static void alternative_shape(ShapeBuild *build, MirTy ty, const MirTyData *data
   shape->name = add_type_name(build, def->name);
   shape->extra = 0;
   if (boxed) { shape->flags |= MS_SHAPE_BOXED; shape->size = 8; shape->align = 8; shape->value = block_size; }
-  else fill_slot(build, shape, ty);
+  else {
+    fill_slot(build, shape, ty);
+    if (flat->leaves.ptr[0] == MIR_LEAF_I8) shape->flags |= MS_SHAPE_BYTE_TAG; /* a two-case alternative's tag is one byte */
+  }
   bool changed = false;
   shape->first = alt_members(build, def, fields, offsets, leaves.len, MS_SHAPE_NONE, &changed);
   shape->count = def->ncases;

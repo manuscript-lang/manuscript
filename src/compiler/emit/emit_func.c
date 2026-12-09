@@ -203,7 +203,7 @@ static bool emit_instruction(EmitCx *cx, const MirInst *inst) {
   if (!handled) ok = emit_iface_op(cx, inst, &handled);
   if (!handled) ok = emit_string_op(cx, inst, &handled);
   if (!handled) ok = emit_list_op(cx, inst, &handled);
-  if (!handled) ok = emit_option_op(cx, inst, &handled);
+  if (!handled) ok = emit_alt_op(cx, inst, &handled);
   if (!handled) ok = emit_record_op(cx, inst, &handled);
   if (!handled) ok = emit_data_op(cx, inst, &handled);
   if (!handled) ok = emit_call_op(cx, inst, &handled);
@@ -381,7 +381,7 @@ bool emit_function(EmitCx *cx, uint32_t index) {
         is_iconst[inst->res] = true;
         iconst[inst->res] = inst->imm.i;
       }
-      if (inst->op == MOP_OptNone && inst->res != MIR_NONE && mir_opt_has_flag(cx->layouts, emit_value_type(cx, inst->res))) {
+      if (inst->op == MOP_AltNew && inst->res != MIR_NONE && mir_alt_is_zero_unit(cx->layouts, emit_value_type(cx, inst->res), inst->imm.b)) {
         is_opt_none[inst->res] = true;
       }
       if (inst->op == MOP_CallRt && inst->res != MIR_NONE && inst->imm.tag == MI_EXT &&

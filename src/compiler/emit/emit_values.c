@@ -331,7 +331,7 @@ static void alt_retag(EmitCx *cx, const MirInst *inst, bool to_variant) {
   for (uint32_t leaf = 1; leaf < count; leaf++) emit_copy_leaf(cx, inst->res, leaf, inst->args[0], leaf);
 }
 
-bool emit_option_op(EmitCx *cx, const MirInst *inst, bool *handled) {
+bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   switch ((MirOp)inst->op) {
   case MOP_AltNew:
@@ -339,8 +339,13 @@ bool emit_option_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     const MirShape *shape = mir_shape(cx->layouts, emit_value_type(cx, inst->res));
     const MirAltFields *fields = mir_alt_fields(cx->layouts, inst->imm.a);
     uint32_t case_index = inst->imm.b;
+    const bool unit = fields->case_start[case_index + 1] == fields->case_start[case_index];
     if (shape->alt == MIR_ALT_BOXED) {
-      if (fields->case_start[case_index + 1] == fields->case_start[case_index]) {
+      if (unit && shape->niche == MIR_NICHE_CELL) {
+        ms_strbuild_printf(cx->out, "  %%v%u = add i64 0, 0\n", inst->res);
+        return true;
+      }
+      if (unit) {
         uint32_t symbol = cx->data == NULL ? MIR_NONE : mir_data_unit(cx->data, inst->imm.a, case_index);
         if (symbol == MIR_NONE) { cx->why = "alt.new without a unit block"; return false; }
         ms_strbuild_printf(cx->out, "  %%v%u = ptrtoint ptr ", inst->res);
@@ -350,9 +355,12 @@ bool emit_option_op(EmitCx *cx, const MirInst *inst, bool *handled) {
       }
       uint32_t *offsets = mir_block_offsets(cx->arena, shape);
       char base[40], bytes[24];
-      snprintf(bytes, sizeof bytes, "%u", mir_mem_layout(shape->block, NULL).size);
+      const uint32_t size = mir_mem_layout(shape->block, NULL).size;
+      snprintf(bytes, sizeof bytes, "%u", size > 0 ? size : 1);
       emit_alloc(cx, inst->res, bytes, base, sizeof base);
-      ms_strbuild_printf(cx->out, "  store i64 %u, ptr %s\n", case_index, emit_address(cx, base, offsets[0]).text);
+      if (shape->niche == MIR_NICHE_NONE) {
+        ms_strbuild_printf(cx->out, "  store i64 %u, ptr %s\n", case_index, emit_address(cx, base, offsets[0]).text);
+      }
       uint32_t first = fields->case_start[case_index];
       for (uint32_t f = first; f < fields->case_start[case_index + 1]; f++) {
         for (uint32_t leaf = 0; leaf < fields->fields[f].nleaves; leaf++) {
@@ -362,9 +370,19 @@ bool emit_option_op(EmitCx *cx, const MirInst *inst, bool *handled) {
       }
       return true;
     }
-    if (emit_wide_alt_inline(cx, inst, fields)) return true;
     MsSpan leaves = emit_value_leaves(cx, inst->res);
-    ms_strbuild_printf(cx->out, "  %%v%u = add i64 %u, 0\n", inst->res, case_index);
+    if (shape->niche != MIR_NICHE_NONE) {
+      for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
+        uint32_t operand = 0, source = 0;
+        if (mir_alt_slot_source(fields, case_index, leaf, &operand, &source)) emit_copy_leaf(cx, inst->res, leaf, inst->args[operand], source);
+        else if (shape->niche == MIR_NICHE_STR && leaf == 1) ms_strbuild_printf(cx->out, "  %%v%u.1 = add i64 %lld, 0\n", inst->res, (long long)NONE_STRING_WORD);
+        else emit_zero_leaf(cx, inst->res, leaf, leaves.ptr[leaf]);
+      }
+      return true;
+    }
+    if (emit_wide_alt_inline(cx, inst, fields)) return true;
+    if (leaves.ptr[0] == MIR_LEAF_I8) ms_strbuild_printf(cx->out, "  %%v%u = or i1 false, %s\n", inst->res, case_index != 0 ? "true" : "false");
+    else ms_strbuild_printf(cx->out, "  %%v%u = add i64 %u, 0\n", inst->res, case_index);
     uint32_t run_first = 0, run_end = 0, run_op = 0, run_src = 0;
     emit_alt_payload_run(cx, inst, &run_first, &run_end, &run_op, &run_src);
     if (run_end - run_first < 2 || !emit_wide_move_leaves(cx, inst->res, run_first, inst->args[run_op], run_src, run_end - run_first)) {
@@ -399,15 +417,25 @@ bool emit_option_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     }
     return true;
   }
-  case MOP_AltTag:
-    if (mir_shape(cx->layouts, emit_value_type(cx, inst->args[0]))->alt != MIR_ALT_BOXED) {
-      emit_copy_leaf(cx, inst->res, 0, inst->args[0], 0);
-    } else {
+  case MOP_AltTag: {
+    const MirValue src = inst->args[0];
+    const MirShape *shape = mir_shape(cx->layouts, emit_value_type(cx, src));
+    if (shape->niche == MIR_NICHE_STR) {
+      uint32_t n = cx->next++;
+      ms_strbuild_printf(cx->out, "  %%t%u = xor i64 %%v%u.1, %lld\n  %%o%u = or i64 %%v%u, %%t%u\n  %%c%u = icmp ne i64 %%o%u, 0\n  %%v%u = zext i1 %%c%u to i64\n",
+                         n, src, (long long)NONE_STRING_WORD, n, src, n, n, n, inst->res, n);
+    } else if (shape->niche != MIR_NICHE_NONE) {
+      uint32_t n = cx->next++;
+      ms_strbuild_printf(cx->out, "  %%c%u = icmp ne i64 %%v%u, 0\n  %%v%u = zext i1 %%c%u to i64\n", n, src, inst->res, n);
+    } else if (shape->alt == MIR_ALT_BOXED) {
       char base[24];
-      emit_pointer(cx, inst->args[0], base, sizeof base);
+      emit_pointer(cx, src, base, sizeof base);
       ms_strbuild_printf(cx->out, "  %%v%u = load i64, ptr %s\n", inst->res, base);
+    } else {
+      emit_copy_leaf(cx, inst->res, 0, src, 0);
     }
     return true;
+  }
   case MOP_AltPlain: {
     const MirTyData *from = mir_ty_data(cx->module, emit_value_type(cx, inst->args[0]));
     const MirTyData *to = mir_ty_data(cx->module, emit_value_type(cx, inst->res));
@@ -422,70 +450,6 @@ bool emit_option_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     return true;
   }
   case MOP_AltBorrow: alt_retag(cx, inst, true); return true;
-  case MOP_OptNone:
-    if (emit_wide_opt_none(cx, inst->res)) return true;
-    if (mir_is_str_like(cx->layouts, emit_value_type(cx, inst->res))) {
-      ms_strbuild_printf(cx->out, "  %%v%u = add i64 0, 0\n  %%v%u.1 = add i64 %lld, 0\n",
-                         inst->res, inst->res, (long long)NONE_STRING_WORD);
-      return true;
-    }
-    {
-      MsSpan leaves = emit_value_leaves(cx, inst->res);
-      for (uint32_t l = 0; l < leaves.len; l++) emit_zero_leaf(cx, inst->res, l, leaves.ptr[l]);
-    }
-    return true;
-  case MOP_OptIsSome: {
-    MirValue src = inst->args[0];
-    MsSpan leaves = emit_value_leaves(cx, src);
-    if (mir_is_str_like(cx->layouts, emit_value_type(cx, src))) {
-      uint32_t n = cx->next++;
-      ms_strbuild_printf(cx->out, "  %%t%u = xor i64 %%v%u.1, %lld\n  %%o%u = or i64 %%v%u, %%t%u\n  %%v%u = icmp ne i64 %%o%u, 0\n",
-                         n, src, (long long)NONE_STRING_WORD, n, src, n, inst->res, n);
-    } else if (leaves.len == 1 && leaves.ptr[0] == MIR_LEAF_I64) {
-      ms_strbuild_printf(cx->out, "  %%v%u = icmp ne i64 %%v%u, 0\n", inst->res, src);
-    } else {
-      emit_copy_leaf(cx, inst->res, 0, src, 0);
-    }
-    return true;
-  }
-  case MOP_OptSome:
-  case MOP_OptView: {
-    MirTy inner = mir_ty_data(cx->module, emit_value_type(cx, inst->res))->elem;
-    if (mir_layouts_opt_boxed(cx->layouts, inner)) {
-      MsSpan leaves = emit_leaves(cx, inner);
-      uint32_t size = mir_mem_layout(leaves, NULL).size;
-      char base[40], bytes[24];
-      snprintf(bytes, sizeof bytes, "%u", size > 0 ? size : 1);
-      emit_alloc(cx, inst->res, bytes, base, sizeof base);
-      if (leaves.len != 0) emit_store_value(cx, inst->args[0], base);
-      return true;
-    }
-    uint32_t at = 0;
-    if (mir_opt_has_flag(cx->layouts, emit_value_type(cx, inst->res))) {
-      ms_strbuild_printf(cx->out, "  %%v%u = or i1 false, true\n", inst->res);
-      at = 1;
-    }
-    uint32_t count = (uint32_t)emit_value_leaves(cx, inst->args[0]).len;
-    if (!emit_wide_move_leaves(cx, inst->res, at, inst->args[0], 0, count)) {
-      for (uint32_t l = 0; l < count; l++) emit_copy_leaf(cx, inst->res, at + l, inst->args[0], l);
-    }
-    return true;
-  }
-  case MOP_OptGet: {
-    MirTy inner = mir_ty_data(cx->module, emit_value_type(cx, inst->args[0]))->elem;
-    if (mir_layouts_opt_boxed(cx->layouts, inner)) {
-      char base[24];
-      emit_pointer(cx, inst->args[0], base, sizeof base);
-      emit_load_value(cx, inst->res, base);
-      return true;
-    }
-    uint32_t skip = mir_opt_has_flag(cx->layouts, emit_value_type(cx, inst->args[0])) ? 1 : 0;
-    uint32_t count = (uint32_t)emit_value_leaves(cx, inst->res).len;
-    if (!emit_wide_move_leaves(cx, inst->res, 0, inst->args[0], skip, count)) {
-      for (uint32_t l = 0; l < count; l++) emit_copy_leaf(cx, inst->res, l, inst->args[0], skip + l);
-    }
-    return true;
-  }
   default:
     *handled = false;
     return true;

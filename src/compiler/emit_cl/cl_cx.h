@@ -129,7 +129,7 @@ cl_val clx_cell(ClCx *cx, MirValue value);
 void clx_copy_cell_bytes(ClCx *cx, MirValue value, cl_val base, bool load);
 void clx_copy_run(ClCx *cx, MirValue dst, uint32_t to, MirValue src, uint32_t from, uint32_t count);
 void clx_zero_run(ClCx *cx, MirValue dst, uint32_t from, uint32_t count);
-bool clx_option_op(ClCx *cx, const MirInst *inst, bool *handled);
+bool clx_alt_op(ClCx *cx, const MirInst *inst, bool *handled);
 bool clx_lower_function(ClCx *cx);
 
 /* ---- module, static data, records, lists (cl_module.c) ---- */

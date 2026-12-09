@@ -368,7 +368,7 @@ static MirBits named_values(MsArena *ma, const MirFunc *func) {
     for (size_t i = 0; i < insts->len; i++) {
       const MirInst *inst = &insts->ptr[i];
       const bool marker = inst->op == MOP_ScopeOwn || inst->op == MOP_ScopeMark || inst->op == MOP_ScopeUnpin ||
-                          inst->op == MOP_OptView || inst->op == MOP_AltPlain;
+                          inst->op == MOP_AltView || inst->op == MOP_AltPlain;
       for (uint32_t a = 0; a < inst->nargs; a++) {
         if (inst->op == MOP_ScopeDisown) here[inst->args[a]] = stamp;
         if (marker || (inst->op == MOP_Put && here[inst->args[a]] != stamp)) mir_bits_set(&named, inst->args[a]);

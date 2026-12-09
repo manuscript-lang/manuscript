@@ -536,7 +536,7 @@ bool mir_expand(MirModule *module, bool checks) {
 /* ---- ownership shorthands ---- */
 
 static bool owned_expands(MirOp op) {
-  return op == MOP_AltUnbox || op == MOP_AltRelease || op == MOP_TypeRelease || op == MOP_OptUnbox;
+  return op == MOP_AltUnbox || op == MOP_AltRelease || op == MOP_TypeRelease;
 }
 
 static void release_alt_fields(MirModule *module, MirLayouts *layouts, MirFunc *func, MirBlockData *out, MirLoc loc,
@@ -573,13 +573,7 @@ bool mir_expand_owned(MirModule *module) {
         if (!owned_expands((MirOp)inst->op)) { mir_inst_list_push(&rebuilt.insts, *inst); continue; }
         const MirLoc loc = inst->loc;
         const MirValue value = inst->args[0];
-        if (inst->op == MOP_OptUnbox) {
-          (void)mir_block_emit(module, func, &rebuilt, MOP_OptGet, &value, 1, mir_imm_none(), MIR_NONE, loc);
-          rebuilt.insts.ptr[rebuilt.insts.len - 1].res = inst->res;
-          if (mir_layouts_opt_boxed(&layouts, mir_ty_data(module, mir_value_ty(func, value))->elem)) {
-            (void)mir_block_emit(module, func, &rebuilt, MOP_Free, &value, 1, mir_imm_none(), MIR_NONE, loc);
-          }
-        } else if (inst->op == MOP_AltUnbox) {
+        if (inst->op == MOP_AltUnbox) {
           (void)mir_block_emit(module, func, &rebuilt, MOP_AltGet, &value, 1, inst->imm, MIR_NONE, loc);
           rebuilt.insts.ptr[rebuilt.insts.len - 1].res = inst->res;
           release_alt_fields(module, &layouts, func, &rebuilt, loc, value, inst->imm.a, inst->imm.b,

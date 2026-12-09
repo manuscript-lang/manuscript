@@ -162,7 +162,7 @@ bool emit_call_op(EmitCx *cx, const MirInst *inst, bool *handled);
 /* ---- records, options, alternatives, lists (emit_values.c) ---- */
 void emit_alt_payload_run(EmitCx *cx, const MirInst *inst, uint32_t *first, uint32_t *end, uint32_t *operand, uint32_t *source);
 bool emit_record_op(EmitCx *cx, const MirInst *inst, bool *handled);
-bool emit_option_op(EmitCx *cx, const MirInst *inst, bool *handled);
+bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_list_op(EmitCx *cx, const MirInst *inst, bool *handled);
 
 /* ---- held wide values, closures, interfaces, strings (emit_wide.c) ---- */
@@ -174,7 +174,6 @@ void emit_wide_start(EmitCx *cx, MirValue defining);
 void emit_wide_store(EmitCx *cx, MirValue value);
 bool emit_wide_zero(EmitCx *cx, MirValue value);
 bool emit_wide_alt_inline(EmitCx *cx, const MirInst *inst, const MirAltFields *fields);
-bool emit_wide_opt_none(EmitCx *cx, MirValue value);
 bool emit_wide_fill(EmitCx *cx, MirValue value, const char *from, const uint32_t *at);
 bool emit_wide_move_leaves(EmitCx *cx, MirValue dst, uint32_t to, MirValue src, uint32_t from, uint32_t count);
 void emit_wide_loads(EmitCx *cx);

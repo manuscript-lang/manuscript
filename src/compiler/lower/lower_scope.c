@@ -301,7 +301,7 @@ static int fresh_in(const LowerFn *fn, const MirInstList *insts, MirValue value)
     if (inst->op == MOP_ScopeDisown && inst->nargs == 1 && inst->args[0] == value) return 0;
     if (inst->op == MOP_ScopeOwn && inst->nargs == 1 && inst->args[0] == value) return 1;
     if (inst->res == value) {
-      if (inst->op == MOP_OptNone) return 1;
+      if (inst->op == MOP_AltNew && inst->nargs == 0) return 1; /* a case with no payload owns nothing */
       MirMode mode = MM_BORROW;
       return mir_result_mode(fn->cx->module, &fn->b.func, inst, &mode) && mode == MM_MOVE;
     }
@@ -315,7 +315,7 @@ bool fn_fresh_owner(LowerFn *fn, MirValue value) {
   if (found >= 0) return found != 0;
   MirBlock def_blk = MIR_NONE;
   const MirInst *def = mir_b_def_inst(&fn->b, value, &def_blk);
-  if (def != NULL && def->op == MOP_OptNone && def_blk != fn->b.cur && fn->b.func.blocks.ptr[def_blk].term.kind != MT_RET) return true;
+  if (def != NULL && def->op == MOP_AltNew && def->nargs == 0 && def_blk != fn->b.cur && fn->b.func.blocks.ptr[def_blk].term.kind != MT_RET) return true;
   const MirBlock own_blk = value < fn->b.own_block.len ? fn->b.own_block.ptr[value] : MIR_NONE;
   if (own_blk == MIR_NONE) return false;
   if (own_blk != fn->b.cur && fn->b.func.blocks.ptr[own_blk].term.kind != MT_RET) return true;
@@ -458,7 +458,7 @@ void fn_unwind_site_forgetting(LowerFn *fn, MirValue result, const LowerTaken *f
   const MirBlock made_in = fn->b.cur;
   if (made) {
     const MirOp op = (MirOp)before->ptr[made_at].op;
-    if (op == MOP_TypeNew || op == MOP_IfaceNew || op == MOP_AltNew || op == MOP_OptSome) return;
+    if (op == MOP_TypeNew || op == MOP_IfaceNew || op == MOP_AltNew) return;
   }
   MirMode mode = MM_BORROW;
   const MirInst *c = made ? &before->ptr[made_at] : NULL;

@@ -585,7 +585,7 @@ static inline MirValue fn_emit2(LowerFn *fn, MirOp op, MirValue a, MirValue b, M
 static inline MirValue fn_checked_emit2(LowerFn *fn, MirOp op, MirValue a, MirValue b, MirImm imm, MirTy ty) { return fn_checked_emit(fn, op, (const MirValue[2]){a, b}, 2, imm, ty); }
 static inline MirValue fn_clone(LowerFn *fn, MirValue v, MirTy ty) { return fn_emit1(fn, MOP_Clone, v, mir_imm_none(), ty); }
 static inline MirValue fn_move_out(LowerFn *fn, MirValue v, MirTy ty) { return fn_emit1(fn, MOP_MoveOut, v, mir_imm_none(), ty); }
-static inline MirValue fn_opt_some(LowerFn *fn, MirValue v, MirTy opt) { return fn_emit1(fn, MOP_OptSome, v, mir_imm_none(), opt); }
+static inline MirValue fn_opt_some(LowerFn *fn, MirValue v, MirTy opt) { return fn_emit1(fn, MOP_AltNew, v, mir_imm_case(mir_b_opt_alt(&fn->b, opt), MIR_OPT_SOME), opt); }
 static inline MirValue fn_take(LowerFn *fn, MirValue a, MirTy ty) { return fn_emit1(fn, MOP_Take, a, mir_imm_ty(ty), ty); }
 static inline MirValue fn_load_or_take(LowerFn *fn, MirValue a, MirTy ty, bool owns) { return fn_emit1(fn, owns ? MOP_Take : MOP_Load, a, mir_imm_ty(ty), ty); }
 static inline MsName fn_rt_name(LowerFn *fn, const char *text) { return mir_name(fn->cx->module, ms_span_of_text(text)); }

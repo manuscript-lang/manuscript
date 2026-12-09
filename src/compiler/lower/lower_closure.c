@@ -462,7 +462,7 @@ MirValue fn_call_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
       if (!moves && args[i + 1] != MIR_NONE) args[i + 1] = fn_closing_temporary(fn, expr, i, w, args[i + 1]);
       const MirTyData *p = fn_ty_data(fn, pty);
       if (args[i + 1] != MIR_NONE && p->is_opt && fn_val_ty(fn, args[i + 1]) == p->elem) {
-        args[i + 1] = fn_emit1(fn, moves ? MOP_OptSome : MOP_OptView, args[i + 1], mir_imm_none(), pty);
+        args[i + 1] = fn_emit1(fn, moves ? MOP_AltNew : MOP_AltView, args[i + 1], mir_imm_case(mir_b_opt_alt(&fn->b, pty), MIR_OPT_SOME), pty);
       }
       if (moves && args[i + 1] != MIR_NONE && step + 1 < data->nargs &&
           (w->kind == MS_E_CALL || w->kind == MS_E_LIST || (w->kind == MS_E_NAME && ms_facts_use(fn->facts, w->id) == MS_USE_MOVE))) {

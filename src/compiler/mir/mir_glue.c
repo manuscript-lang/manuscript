@@ -775,7 +775,7 @@ static void scan_inst(const MirModule *module, MirLayouts *layouts, const MirFun
                       MirBits *drops, MirBits *clones, MirIdList *keys, GlDemand *demand) {
   const MirTy first = arg_type(func, inst, 0);
   switch ((MirOp)inst->op) {
-  case MOP_Drop: case MOP_AltRelease: case MOP_AltUnbox: case MOP_AltTake: case MOP_TypeRelease: case MOP_OptUnbox:
+  case MOP_Drop: case MOP_AltRelease: case MOP_AltUnbox: case MOP_AltTake: case MOP_TypeRelease:
     want(drops, first); return;
   case MOP_DropIf: want(drops, arg_type(func, inst, 1)); return;
   case MOP_Clone: want(clones, first); return;

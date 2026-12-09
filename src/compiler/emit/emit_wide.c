@@ -160,7 +160,7 @@ bool emit_wide_alt_inline(EmitCx *cx, const MirInst *inst, const MirAltFields *f
   char cell[24];
   cell_name(cx, value, cell, sizeof cell);
   uint32_t *offsets = emit_leaf_offsets(cx, value);
-  ms_strbuild_printf(cx->out, "  store i64 %u, ptr %s\n", case_index, cell);
+  ms_strbuild_printf(cx->out, leaves.ptr[0] == MIR_LEAF_I8 ? "  store i8 %u, ptr %s\n" : "  store i64 %u, ptr %s\n", case_index, cell);
   for (uint32_t leaf = 1; leaf < leaves.len; leaf++) {
     uint32_t operand = 0, source = 0;
     if (leaf >= run_first && leaf < run_end) continue;
@@ -171,15 +171,6 @@ bool emit_wide_alt_inline(EmitCx *cx, const MirInst *inst, const MirAltFields *f
   ms_free(offsets);
   cx->wide->stored[value] = true;
   cx->wide->moved = MIR_NONE;
-  return true;
-}
-
-bool emit_wide_opt_none(EmitCx *cx, MirValue value) {
-  if (!can_write_held(cx, value) || cx->is_opt_none == NULL || !cx->is_opt_none[value]) return false;
-  char cell[24];
-  cell_name(cx, value, cell, sizeof cell);
-  ms_strbuild_printf(cx->out, "  store i8 0, ptr %s\n", cell);
-  cx->wide->stored[value] = true;
   return true;
 }
 

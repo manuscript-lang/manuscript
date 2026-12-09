@@ -210,10 +210,48 @@ static uint32_t slot_kind(MirLeaf leaf) {
   return 0;
 }
 
+/* Where the payload of a two-case alternative that is `none` or one `some` value (an optional) puts case 1 when the
+ * payload itself can say which case it is: a pointer word that is never 0, a string that is never the none word, or a
+ * block behind a pointer that is null for none. Otherwise MIR_NICHE_NONE. */
+static uint8_t alt_niche(MirLayouts *layouts, uint32_t alt, MirTy *elem) {
+  const MirAltDef *def = &layouts->module->alts.ptr[alt];
+  if (def->std != MSTD_OPTION) return MIR_NICHE_NONE;
+  *elem = def->cases[1].fields[0].ty;
+  if (mir_boxing_alt(&layouts->boxing, alt)) return MIR_NICHE_CELL;
+  if (mir_opt_is_nullable(layouts, *elem)) return MIR_NICHE_WORD;
+  return mir_ty_data(layouts->module, *elem)->kind == MK_STR ? MIR_NICHE_STR : MIR_NICHE_NONE;
+}
+
+static MirShape niche_shape(MirLayouts *layouts, uint32_t alt, uint8_t niche, MirTy elem) {
+  const MsSpan payload = mir_leaves(layouts, elem);
+  const uint32_t width = niche == MIR_NICHE_CELL ? (uint32_t)payload.len : niche == MIR_NICHE_STR ? 2u : 1u;
+  uint32_t *start = MS_ARENA_NEW_ARRAY(&layouts->arena, uint32_t, 3);
+  uint32_t *slots = MS_ARENA_NEW_ARRAY(&layouts->arena, uint32_t, (size_t)width + 1);
+  for (uint32_t i = 0; i < width; i++) slots[i] = i;
+  start[0] = start[1] = 0;
+  start[2] = width;
+  MirShape shape = {.slot_start = start, .slots = slots, .niche = niche};
+  (void)alt;
+  if (niche == MIR_NICHE_CELL) {
+    shape.alt = MIR_ALT_BOXED;
+    shape.leaves = one_word_span();
+    shape.block = payload;
+  } else {
+    static const MirLeaf words[2] = {MIR_LEAF_I64, MIR_LEAF_I64};
+    shape.alt = MIR_ALT_INLINE;
+    shape.leaves = ms_span_of(words, width);
+    shape.block = ms_span_of(one_word, 0);
+  }
+  return shape;
+}
+
 static MirShape alt_shape(MirLayouts *layouts, uint32_t alt) {
   const MirAltDef *def = &layouts->module->alts.ptr[alt];
+  MirTy niche_elem = 0;
+  const uint8_t niche = alt_niche(layouts, alt, &niche_elem);
+  if (niche != MIR_NICHE_NONE) return niche_shape(layouts, alt, niche, niche_elem);
   MsSpan *cases = MS_ARENA_NEW_ARRAY(&layouts->arena, MsSpan, (size_t)def->ncases + 1);
-  uint32_t most[MIR_LEAF_COUNT] = {0}, total = 0;
+  uint32_t most[MIR_LEAF_COUNT] = {0}, total = 0, with_payload = 0;
   for (uint32_t i = 0; i < def->ncases; i++) {
     cases[i] = record_shape(layouts, def->cases[i].fields, def->cases[i].nfields).leaves;
     uint32_t seen[MIR_LEAF_COUNT] = {0};
@@ -222,27 +260,41 @@ static MirShape alt_shape(MirLayouts *layouts, uint32_t alt) {
       if (++seen[k] > most[k]) most[k] = seen[k];
     }
     total += (uint32_t)cases[i].len;
+    with_payload += cases[i].len != 0 ? 1u : 0u;
   }
+  /* An inline two-case alternative's tag is a byte (a boxed one keeps a word); with one payload-bearing case there is nothing to share, so its leaves
+   * keep their declared order after the tag. */
   MirLeafList block = {0};
-  mir_leaf_list_push(&block, MIR_LEAF_I64);
-  uint32_t next[MIR_LEAF_COUNT] = {0};
-  for (uint32_t k = 0; k < MIR_LEAF_COUNT; k++) {
-    next[k] = (uint32_t)block.len;
-    for (uint32_t c = 0; c < most[k]; c++) mir_leaf_list_push(&block, slot_kinds[k]);
-  }
+  const bool boxed = mir_boxing_alt(&layouts->boxing, alt);
+  mir_leaf_list_push(&block, def->ncases == 2 && !boxed ? MIR_LEAF_I8 : MIR_LEAF_I64);
   uint32_t *start = MS_ARENA_NEW_ARRAY(&layouts->arena, uint32_t, (size_t)def->ncases + 1);
   uint32_t *slots = MS_ARENA_NEW_ARRAY(&layouts->arena, uint32_t, (size_t)total + 1);
   uint32_t at = 0;
-  for (uint32_t i = 0; i < def->ncases; i++) {
-    uint32_t cursor[MIR_LEAF_COUNT];
-    __builtin_memcpy(cursor, next, sizeof cursor);
-    start[i] = at;
-    for (size_t l = 0; l < cases[i].len; l++) slots[at++] = cursor[slot_kind(cases[i].ptr[l])]++;
+  if (with_payload <= 1) {
+    for (uint32_t i = 0; i < def->ncases; i++) {
+      start[i] = at;
+      for (size_t l = 0; l < cases[i].len; l++) {
+        slots[at++] = (uint32_t)block.len;
+        mir_leaf_list_push(&block, cases[i].ptr[l]);
+      }
+    }
+  } else {
+    uint32_t next[MIR_LEAF_COUNT] = {0};
+    for (uint32_t k = 0; k < MIR_LEAF_COUNT; k++) {
+      next[k] = (uint32_t)block.len;
+      for (uint32_t c = 0; c < most[k]; c++) mir_leaf_list_push(&block, slot_kinds[k]);
+    }
+    for (uint32_t i = 0; i < def->ncases; i++) {
+      uint32_t cursor[MIR_LEAF_COUNT];
+      __builtin_memcpy(cursor, next, sizeof cursor);
+      start[i] = at;
+      for (size_t l = 0; l < cases[i].len; l++) slots[at++] = cursor[slot_kind(cases[i].ptr[l])]++;
+    }
   }
   start[def->ncases] = at;
   MirShape shape = {.slot_start = start, .slots = slots, .block = layout_keep(layouts, &block)};
   mir_leaf_list_free(&block);
-  if (mir_boxing_alt(&layouts->boxing, alt)) {
+  if (boxed) {
     shape.alt = MIR_ALT_BOXED;
     shape.leaves = one_word_span();
   } else {
@@ -250,17 +302,6 @@ static MirShape alt_shape(MirLayouts *layouts, uint32_t alt) {
     shape.leaves = shape.block;
     shape.block = ms_span_of(one_word, 0);
   }
-  return shape;
-}
-
-static MirShape option_shape(MirLayouts *layouts, MirTy ty, MirTy elem, const MirLeaf *words) {
-  if (mir_opt_is_nullable(layouts, elem)) return plain_shape(one_word_span());
-  if (mir_is_str_like(layouts, ty)) return plain_shape(ms_span_of(words, 2));
-  MirLeafList list = {0};
-  mir_leaf_list_push(&list, MIR_LEAF_I8);
-  layout_append(layouts, &list, mir_leaves(layouts, elem));
-  const MirShape shape = plain_shape(layout_keep(layouts, &list));
-  mir_leaf_list_free(&list);
   return shape;
 }
 
@@ -287,9 +328,7 @@ static MirShape compute_shape(MirLayouts *layouts, MirTy ty) {
     const MirTypeDef *def = &module->type_defs.ptr[data->id];
     return def->indirect ? plain_shape(one_word_span()) : record_shape(layouts, def->fields, def->nfields);
   }
-  case MK_ALT:
-    if (layouts->module->alts.ptr[data->id].std == MSTD_OPTION) return option_shape(layouts, ty, mir_opt_elem(layouts->module, ty), words);
-    return alt_shape(layouts, data->id);
+  case MK_ALT: return alt_shape(layouts, data->id);
   }
   return empty_shape;
 }
@@ -358,10 +397,15 @@ bool mir_alt_slot_source(const MirAltFields *fields, uint32_t case_index, uint32
   return false;
 }
 
+bool mir_alt_is_zero_unit(MirLayouts *layouts, MirTy ty, uint32_t case_index) {
+  const MirTyData *data = mir_ty_data(layouts->module, ty);
+  if (data->kind != MK_ALT || case_index != 0 || layouts->module->alts.ptr[data->id].cases[0].nfields != 0) return false;
+  const MirShape *shape = mir_shape(layouts, ty);
+  return shape->alt == MIR_ALT_INLINE && shape->niche == MIR_NICHE_NONE && shape->leaves.ptr[0] == MIR_LEAF_I8;
+}
+
 bool mir_opt_has_flag(MirLayouts *layouts, MirTy opt) {
-  const MirTy inner = mir_opt_elem(layouts->module, opt);
-  return !mir_layouts_opt_boxed(layouts, inner) && !mir_opt_is_nullable(layouts, inner) &&
-         !mir_is_str_like(layouts, opt);
+  return mir_ty_is_opt(layouts->module, opt) && mir_shape(layouts, opt)->niche == MIR_NICHE_NONE;
 }
 
 bool mir_boxed_block_size(MirLayouts *layouts, MirTy ty, uint32_t *size) {

@@ -359,21 +359,6 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
   }
   case MOP_B2I:
     return sf_ci(e, inst->args[0], &p) ? sf_set_int(fold, inst, p) : true;
-  case MOP_OptIsSome: case MOP_OptGet: {
-    const SfVal *d = sf_def(e, inst->args[0]);
-    if (inst->op == MOP_OptIsSome) {
-      if (d != NULL && (d->op == MOP_OptSome || d->op == MOP_OptView)) { return sf_set_bool(fold, inst, true); }
-      return d != NULL && d->op == MOP_OptNone ? sf_set_bool(fold, inst, false) : true;
-    }
-    if (d != NULL && d->op == MOP_OptView) { return sf_alias_to(fold, inst, d->a0); }
-    if (d != NULL && d->op == MOP_OptSome) {
-      const MirTy pt = e->f->values.ptr[d->a0];
-      if (pt == MIR_INT || pt == MIR_BOOL || pt == MIR_FLOAT || pt == MIR_VOID || pt == MIR_PTR) {
-        return sf_alias_to(fold, inst, d->a0);
-      }
-    }
-    return true;
-  }
   case MOP_FAdd: case MOP_FSub: case MOP_FMul: case MOP_FDiv: case MOP_FNeg: case MOP_FSqrt:
   case MOP_FAbs: case MOP_FFloor: case MOP_FCeil: case MOP_FTrunc:
     return sf_float_rule(fold, inst);

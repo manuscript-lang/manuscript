@@ -227,7 +227,7 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
   const bool reads_local = borrow && fn_ty_data(fn, ty)->kind == MK_FN && aref != NULL && aref->kind == MS_REF_LOCAL &&
                            aref->local < fn->nvars && fn->vars[aref->local] != 0 &&
                            mir_b_use_var(&fn->b, fn->vars[aref->local] - 1) == value;
-  const bool fresh = !reads_var && !reads_local && (hands_over || fn_fresh_owner(fn, value) || (jmade != NULL && jmade->op == MOP_OptNone));
+  const bool fresh = !reads_var && !reads_local && (hands_over || fn_fresh_owner(fn, value) || (jmade != NULL && jmade->op == MOP_AltNew && jmade->nargs == 0));
   const bool in_cell = stmt->u.bind.is_mutable && fn->closing != NULL && local < fn->nvars &&
                        ((fn->shared != NULL && fn->shared[local] != 0) || fn_ty_data(fn, ty)->kind == MK_TYPE);
   if (in_cell || ((!borrow || fresh) && fn_closer_for(fn, closer, bound_ty, false) && (!fn_drops(fn, ty) || fresh))) {
