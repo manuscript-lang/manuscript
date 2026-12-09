@@ -80,7 +80,7 @@ static bool load_with(MsArena *arena, const MsStdCache *std, MsSpan filename, co
     ms_checked_input_free(&analysis->checked);
     return false;
   }
-  analysis->index = ms_occurrence_index(arena, &analysis->checked.program);
+  analysis->index = ms_occurrence_index(arena, &analysis->checked.program, NULL);
   if (inspect) {
     ms_inspect_collect(arena, &analysis->checked.program, false, &analysis->inspection);
   }
@@ -298,7 +298,7 @@ static void collect(MsArena *arena, Scan *scan, MsSpan root, Analysis *a, const 
   const MsCheckProgram *program = &a->checked.program;
   for (size_t i = 0; i < a->index.len; i++) {
     const MsOccurrence *entry = &a->index.ptr[i];
-    if (!entry->declaration || (entry->symbol == 0 && !entry->method)) {
+    if (!entry->declaration || (entry->symbol == 0 && entry->id.kind != MS_ID_METHOD && entry->id.kind != MS_ID_OPERATION)) {
       continue;
     }
     const int rank = ms_symbol_name_rank(arena, entry->name, scan->query);
@@ -372,7 +372,7 @@ static MsSpans uses_of(MsArena *arena, const Candidate *c, MsSpan cwd) {
   UseList found = {0};
   for (size_t i = 0; i < a->index.len; i++) {
     const MsOccurrence *entry = &a->index.ptr[i];
-    if (!ms_span_equal(entry->key, c->entry->key) || entry == c->entry) {
+    if (entry == c->entry || !ms_identity_equal(a->checked.program.names, &entry->id, a->checked.program.names, &c->entry->id)) {
       continue;
     }
     Use use = {.path = module_path(a, entry->module, cwd)};

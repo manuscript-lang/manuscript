@@ -170,14 +170,14 @@ static void scan(MsSpan source, SemanticList *tokens) {
 }
 
 static uint8_t kind_of(const MsCheckProgram *program, const MsOccurrence *entry) {
-  if (ms_span_starts_with_text(entry->key, "field:")) return KIND_PROPERTY;
-  if (ms_span_starts_with_text(entry->key, "parameter:")) return KIND_PARAMETER;
-  if (ms_span_starts_with_text(entry->key, "case:")) return KIND_ENUM_MEMBER;
-  /* A bare standard constructor (`null`, `ok`) is keyed as a native; only its type tells it from a native function. */
-  if (ms_span_starts_with_text(entry->key, "native:") && entry->ty != MS_TY_NONE && ms_ty_kind(&program->types, entry->ty) != MS_TY_FUNCTION) {
+  if (entry->id.kind == MS_ID_FIELD) return KIND_PROPERTY;
+  if (entry->id.kind == MS_ID_PARAMETER) return KIND_PARAMETER;
+  if (entry->id.kind == MS_ID_CASE) return KIND_ENUM_MEMBER;
+  /* A bare standard constructor (`null`, `ok`) is a native; only its type tells it from a native function. */
+  if (entry->id.kind == MS_ID_NATIVE && entry->ty != MS_TY_NONE && ms_ty_kind(&program->types, entry->ty) != MS_TY_FUNCTION) {
     return KIND_ENUM_MEMBER;
   }
-  if (ms_span_starts_with_text(entry->key, "binding:typeparam:")) return KIND_TYPE_PARAMETER;
+  if (entry->id.kind == MS_ID_TYPE_PARAMETER) return KIND_TYPE_PARAMETER;
   const MsSymbol *symbol = entry->symbol != 0 ? &program->symbols.ptr[entry->symbol] : NULL;
   if (symbol != NULL && symbol->kind == MS_SYMBOL_TYPE) return KIND_TYPE;
   const bool constant = symbol != NULL && symbol->decl != NULL && symbol->decl->kind == MS_D_CONST;

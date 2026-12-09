@@ -182,17 +182,6 @@ static MsString close_call(MsSpan source, const LspTokenList *tokens, size_t off
   return ms_strbuild_finish(&text);
 }
 
-static const MsOccurrence *callee_occurrence(const LspAnalysis *analysis, const LspDoc *doc, size_t callee_end) {
-  const size_t last = callee_end - 1;
-  for (size_t i = 0; i < analysis->index.len; i++) {
-    const MsOccurrence *entry = &analysis->index.ptr[i];
-    if (last >= entry->offset && last < entry->end && ms_span_equal(analysis->paths[entry->module], ms_string_span(&doc->path))) {
-      return entry;
-    }
-  }
-  return NULL;
-}
-
 /* The parameters (or fields of a constructed type) and result of the callee's type; false when it is not callable. */
 static bool callable(const MsCheckProgram *program, MsTy ty, const MsTyParam **params, size_t *count, MsTy *result) {
   const MsTyTable *types = &program->types;
@@ -227,24 +216,11 @@ static const MsFunc *declared_func(const MsCheckProgram *program, const MsOccurr
       return &decl->u.fn;
     }
   }
-  /* A method's key is `method:<file>:<offset of its declaration>`. */
-  if (!callee->method || !ms_span_starts_with_text(callee->key, "method:")) return NULL;
-  size_t colon = callee->key.len;
-  while (colon > 0 && callee->key.ptr[colon - 1] != ':') colon--;
-  if (colon <= 7) return NULL;
-  size_t offset = 0;
-  for (size_t i = colon; i < callee->key.len; i++) offset = offset * 10 + (size_t)(callee->key.ptr[i] - '0');
-  const MsSpan file = ms_span_of(callee->key.ptr + 7, colon - 1 - 7);
-  for (size_t i = 0; i < program->methods.len; i++) {
-    const MsMethodEntry *entry = &program->methods.ptr[i];
-    if (entry->source != NULL && entry->source->pos.offset == offset &&
-        ms_span_equal(ms_names_span(program->names, program->modules.ptr[entry->module].file), file)) {
-      *site_module = entry->module;
-      *site_offset = entry->source->pos.offset;
-      return &entry->source->func;
-    }
-  }
-  return NULL;
+  const MsMethodEntry *entry = ms_occurrence_method(program, &callee->id);
+  if (entry == NULL) return NULL;
+  *site_module = entry->module;
+  *site_offset = entry->source->pos.offset;
+  return &entry->source->func;
 }
 
 /* A generic function named with type arguments (`first[Int](...)`): its occurrence is typed with the generic signature, so the
@@ -468,7 +444,7 @@ static void signature_for(LspAnalysis *analysis, const LspDocList *docs, MsSpan 
   bool documented = false;
   for (size_t i = 0; i < analysis->index.len && !documented; i++) {
     const MsOccurrence *entry = &analysis->index.ptr[i];
-    if (!entry->declaration || !ms_span_equal(entry->key, callee->key)) continue;
+    if (!entry->declaration || !ms_identity_equal(program->names, &entry->id, program->names, &callee->id)) continue;
     const MsSpan text = program->modules.ptr[entry->module].source;
     size_t line = 1;
     for (size_t at = 0; at < entry->offset; at++) line += text.ptr[at] == '\n';
@@ -480,7 +456,7 @@ static void signature_for(LspAnalysis *analysis, const LspDocList *docs, MsSpan 
       documented = true;
     }
   }
-  if (!documented && callee->symbol != 0 && callee->key.len == 0) {
+  if (!documented && callee->symbol != 0 && callee->id.kind == MS_ID_NONE) {
     const MsSymbol *symbol = &program->symbols.ptr[callee->symbol];
     const MsSpan text = program->modules.ptr[symbol->module].source;
     size_t line = 1;
@@ -581,7 +557,7 @@ void lsp_signature_help(const LspDocList *docs, const LspDoc *doc, LspPosition p
   MsOccurrence instantiated;
   const MsOccurrence *callee = NULL;
   if (analysis.resolved && instantiated_callee(&analysis, doc, call->name_end, &instantiated)) callee = &instantiated;
-  if (callee == NULL && analysis.resolved) callee = callee_occurrence(&analysis, doc, call->name_end);
+  if (callee == NULL && analysis.resolved) callee = lsp_occurrence_at(&analysis, doc, call->name_end - 1);
   MsString repaired = {0};
   if (callee == NULL || ms_ty_is_invalid(&analysis.checked.program.types, callee->ty)) {
     lsp_analysis_release(&analysis);
@@ -590,7 +566,7 @@ void lsp_signature_help(const LspDocList *docs, const LspDoc *doc, LspPosition p
     lsp_analyze_changed(docs, doc, &changed, 1, &analysis);
     callee = NULL;
     if (analysis.resolved && instantiated_callee(&analysis, doc, call->name_end, &instantiated)) callee = &instantiated;
-    if (callee == NULL && analysis.resolved) callee = callee_occurrence(&analysis, doc, call->name_end);
+    if (callee == NULL && analysis.resolved) callee = lsp_occurrence_at(&analysis, doc, call->name_end - 1);
   }
   if (callee == NULL) {
     ms_strbuild_append_text(out, "null");
