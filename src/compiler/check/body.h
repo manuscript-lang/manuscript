@@ -71,6 +71,9 @@ const MsSymbol *body_find_symbol(const Body *body, MsName name);
 const MsDef *body_def(const Body *body, MsTy ty);
 bool body_field(Body *body, MsTy receiver, MsName name, MsTy *ty, uint32_t *index);
 const MsTyCase *body_case_of(Body *body, MsTy owner, MsName name, uint32_t *index);
+/* Reports `name` as an unknown binding at `pos` when the scope walk let it through only as a case name of some loaded
+ * enum and no case resolved here; a name error already at `pos` (deferred, or an ambiguous case) stands instead. */
+void body_report_unknown_binding(Body *body, MsPos pos, MsName name);
 bool body_find_case(Body *body, MsName name, MsTy expected, const MsPos *at, MsTy *owner, uint32_t *index);
 MsRef body_method_ref(const MsMethodMatch *match, MsTy receiver);
 MsTy body_bound_method_type(Body *body, const MsMethodMatch *match, MsTy receiver);

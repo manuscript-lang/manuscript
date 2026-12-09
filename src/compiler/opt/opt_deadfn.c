@@ -185,6 +185,8 @@ void opt_external_roots(const MirModule *m, bool *out) {
     }
     if (td->text_fn1 != 0) { out[td->text_fn1 - 1] = true; }
     if (td->json_fn1 != 0) { out[td->json_fn1 - 1] = true; }
+    if (td->drop_fn1 != 0) { out[td->drop_fn1 - 1] = true; }
+    if (td->clone_fn1 != 0) { out[td->clone_fn1 - 1] = true; }
   }
   for (uint32_t a = 0; a < m->alts.len; a++) {
     const MirAltDef *ad = &m->alts.ptr[a];
@@ -280,6 +282,8 @@ static void renumber(MirModule *m, const uint32_t *map) {
     }
     def->text_fn1 = def->text_fn1 != 0 ? map[def->text_fn1 - 1] + 1 : 0;
     def->json_fn1 = def->json_fn1 != 0 ? map[def->json_fn1 - 1] + 1 : 0;
+    def->drop_fn1 = def->drop_fn1 != 0 ? map[def->drop_fn1 - 1] + 1 : 0;
+    def->clone_fn1 = def->clone_fn1 != 0 ? map[def->clone_fn1 - 1] + 1 : 0;
   }
   for (uint32_t a = 0; a < m->alts.len; a++) {
     MirAltDef *def = &m->alts.ptr[a];

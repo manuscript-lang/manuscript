@@ -23,19 +23,39 @@
           "index": 2,
           "name": "std-list-raw.ms::pop on empty is null",
           "status": "passed"
+        },
+        {
+          "index": 3,
+          "name": "std-list-raw.ms::an appended value belongs to the list",
+          "status": "passed"
+        },
+        {
+          "index": 4,
+          "name": "std-list-raw.ms::clone copies every value and equals compares them",
+          "status": "passed"
+        },
+        {
+          "index": 5,
+          "name": "std-list-raw.ms::drops inside records, lists, options and itself",
+          "status": "passed"
+        },
+        {
+          "index": 6,
+          "name": "std-list-raw.ms::a moved or replaced list is dropped once",
+          "status": "passed"
         }
       ],
       "summary": {
-        "available": 3,
-        "selected": 3,
-        "passed": 3,
+        "available": 7,
+        "selected": 7,
+        "passed": 7,
         "failed": 0,
         "skipped": 0,
         "not_run": 0
       },
       "completed": true,
       "exit_code": 0,
-      "stdout": "3 tests, 0 failed\n",
+      "stdout": "7 tests, 0 failed\n",
       "diagnostics": []
     },
     "shape": [

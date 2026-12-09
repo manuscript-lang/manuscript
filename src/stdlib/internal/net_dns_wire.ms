@@ -1,8 +1,8 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	decode_first from "@std/data/utf8.ms",
 	DnsKind, DnsRecord from "@std/net/ip.ms",
 
+	lossy_utf8 from "@std/internal/fs_path.ms",
 	ParsedIp, ip_normalize, ip_parse, ip_text from "@std/internal/net_ip.ms",
 )
 
@@ -156,31 +156,6 @@ fn read_name(msg Bytes, start UInt) ReadNameResult? {
 	}
 
 	return name_result(out, used, end, at)
-}
-
-fn lossy_utf8(raw Bytes) String {
-	valid := raw.decode_utf8()
-	if valid != null { return valid }
-
-	var out = BytesBuilder()
-	var at UInt = 0
-	n := raw.length()
-
-	while at < n {
-		scalar := decode_first(raw, at).scalar()
-
-		if scalar != null {
-			out.append_bytes(raw.view(at, at + scalar.width))
-			at += scalar.width
-		} else {
-			out.append(239)
-			out.append(191)
-			out.append(189)
-			at += 1
-		}
-	}
-
-	return out.drain_string() or ""
 }
 
 type ReadRecordOutcome {

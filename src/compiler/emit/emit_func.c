@@ -450,8 +450,6 @@ bool emit_function(EmitCx *cx, uint32_t index) {
       body = spliced;
     }
     cx->out = module_out;
-    emit_forward_copies(&body);
-    emit_drop_dead_definitions(&body);
     write_sig(cx, index, true, subprogram);
     ms_strbuild_append(module_out, ms_strbuild_span(&body));
     ms_strbuild_append_text(module_out, "}\n\n");

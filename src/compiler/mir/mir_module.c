@@ -331,7 +331,8 @@ static bool needs_drop_in(const MirModule *module, MirTy type, DropSeen *seen) {
     if (seen->len < DROP_SEEN_INLINE) seen->inline_buf[seen->len++] = type;
     else { mir_tylist_push(&seen->spill, type); seen->len++; }
     if (data->kind == MK_TYPE) {
-      result = fields_need_drop(module, module->type_defs.ptr[data->id].fields,
+      result = module->type_defs.ptr[data->id].drop_fn1 != 0 ||
+               fields_need_drop(module, module->type_defs.ptr[data->id].fields,
                                 module->type_defs.ptr[data->id].nfields, seen);
     } else {
       const MirAltDef *alt = &module->alts.ptr[data->id];
@@ -402,7 +403,8 @@ static bool plain_in(const MirModule *module, MirTy ty, MirTyList *path, bool al
   case MK_ARRAY: return false; /* frame or heap storage the value only points to */
   case MK_LIST: case MK_OPT: return plain_all(module, ty, &data->elem, 1, path, allow_ptr);
   case MK_TYPE:
-    return plain_fields(module, ty, module->type_defs.ptr[data->id].fields,
+    return module->type_defs.ptr[data->id].drop_fn1 == 0 &&
+           plain_fields(module, ty, module->type_defs.ptr[data->id].fields,
                         module->type_defs.ptr[data->id].nfields, path, allow_ptr);
   case MK_ALT: {
     const MirAltDef *def = &module->alts.ptr[data->id];

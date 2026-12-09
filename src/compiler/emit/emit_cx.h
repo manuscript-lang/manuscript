@@ -196,8 +196,6 @@ bool emit_string_op(EmitCx *cx, const MirInst *inst, bool *handled);
 void emit_plan_narrow(EmitCx *cx, MsArena *arena);
 void emit_narrow_edges(EmitCx *cx, const MirTerm *term, uint32_t from);
 bool emit_narrow_inst(EmitCx *cx, const MirInst *inst);
-void emit_forward_copies(MsStrBuild *body);
-void emit_drop_dead_definitions(MsStrBuild *body);
 
 uint32_t emit_block_target(const EmitCx *cx, uint32_t block);
 void emit_entry_assume(EmitCx *cx, MirValue value, uint32_t slot);

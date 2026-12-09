@@ -416,6 +416,12 @@ static bool close_method(MsCheckProgram *program, MsTy ty) {
   return any;
 }
 
+bool ms_check_drops(MsCheckProgram *program, MsTy ty) {
+  const MsDef *def = ms_check_def_of(program, ty);
+  return def != NULL && def->symbol != 0 && !ms_check_is_user_module(program, program->symbols.ptr[def->symbol].module) &&
+         has_own_method(program, ty, "drop", 0, MS_BUILTIN_Void, false);
+}
+
 bool ms_check_closeable(MsCheckProgram *program, MsTy ty) {
   const MsTyKind kind = ms_ty_kind(&program->types, ty);
   if (kind == MS_TY_CONTRACT || kind == MS_TY_VARIABLE) return close_method(program, ty);
@@ -623,6 +629,7 @@ static bool clonable(MsCheckProgram *program, MsTy ty) {
   if (def != NULL && (has_marker(program, def, "clonable") || has_marker(program, def, "data"))) return true;
   if (ms_check_closeable(program, ty) || ms_check_look_record(program, ty)) return false;
   if (ms_ty_kind(types, ty) == MS_TY_NATIVE) return (ms_ty_is(types, ty, MS_BUILTIN_Decimal) || declares_clone(program, ty)) && args_have(program, ty, MS_PROPERTY_CLONABLE);
+  if (ms_check_drops(program, ty)) return declares_clone(program, ty) && args_have(program, ty, MS_PROPERTY_CLONABLE);
   return def != NULL ? parts_have(program, ty, MS_PROPERTY_CLONABLE) : true;
 }
 

@@ -174,14 +174,30 @@ static MsTy case_context(const Body *body, MsTy owner, MsTy expected) {
   return payload != MS_TY_NONE && !ms_ty_is(types, owner, MS_BUILTIN_Nullable) ? payload : expected;
 }
 
+static void report_unknown(Body *body, MsPos pos, MsName name) {
+  ms_check_reportf(body->program, body->module, pos, MS_CHECK_RESOLUTION,
+                   "unknown binding %N; declare it with '%N := ...' before use, define 'fn %N(...) T { ... }', or import it from a module",
+                   name, name, name);
+}
+
+void body_report_unknown_binding(Body *body, MsPos pos, MsName name) {
+  if (body->quiet || !ms_check_is_case_name(body->program, name)) return;
+  const MsCheckDiagList *lists[2] = {&body->program->diagnostics, &body->program->deferred};
+  for (size_t at = 0; at < 2; at++) {
+    for (size_t i = 0; i < lists[at]->len; i++) {
+      const MsCheckDiag *d = &lists[at]->ptr[i];
+      if (d->module == body->module && d->pos.offset == pos.offset && d->phase == MS_CHECK_RESOLUTION) return;
+    }
+  }
+  report_unknown(body, pos, name);
+}
+
 static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
   const MsName name = expr->u.sym;
   const MsLocal *local = body_find_any_local(body, name);
   if (local != NULL && local->rejected) {
     if (!body->quiet && !ms_check_release(body->program, body->module, expr->pos.offset, ms_span_of_text("unknown binding "))) {
-      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_RESOLUTION,
-                       "unknown binding %N; declare it with '%N := ...' before use, define 'fn %N(...) T { ... }', or import it from a module",
-                       name, name, name);
+      report_unknown(body, expr->pos, name);
     }
     return MS_TY_NONE;
   }
@@ -253,6 +269,9 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
     return owner;
   }
   if (!body->quiet) (void)ms_check_release(body->program, body->module, expr->pos.offset, ms_span_of_text("unknown binding "));
+  // The scope walk lets a case name of any loaded enum through, so the case can come from
+  // the expected type; when it does not, this is where the name is unknown.
+  body_report_unknown_binding(body, expr->pos, name);
   return MS_TY_NONE;
 }
 

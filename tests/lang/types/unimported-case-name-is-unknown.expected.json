@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS2001",
+        "phase": "resolution",
+        "message": "unknown binding Read; declare it with 'Read := ...' before use, define 'fn Read(...) T { ... }', or import it from a module",
+        "position": {
+          "file": "unimported-case-name-is-unknown.ms",
+          "line": 8,
+          "column": 13,
+          "offset": 291
+        }
+      },
+      {
+        "code": "MS2001",
+        "phase": "resolution",
+        "message": "unknown binding Write; declare it with 'Write := ...' before use, define 'fn Write(...) T { ... }', or import it from a module",
+        "position": {
+          "file": "unimported-case-name-is-unknown.ms",
+          "line": 9,
+          "column": 14,
+          "offset": 306
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/unimported-case-name-is-unknown.ms:8:13: resolution: unknown binding Read; declare it with 'Read := ...' before use, define 'fn Read(...) T { ... }', or import it from a module\n   |\n 8 |     mode := Read\n   |             ^\n<DIR>/unimported-case-name-is-unknown.ms:9:14: resolution: unknown binding Write; declare it with 'Write := ...' before use, define 'fn Write(...) T { ... }', or import it from a module\n   |\n 9 |     built := Write(value: 1)\n   |              ^\n2 errors; fix them and re-run\n"
+    }
+  }
+}
