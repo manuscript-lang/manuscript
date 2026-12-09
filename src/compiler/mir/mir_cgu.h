@@ -93,7 +93,8 @@ typedef struct MirCguPlan {
   bool multi;
 } MirCguPlan;
 
-/* Builds a CGU partition of `module` (call after `mir_name_symbols` and `mir_data_name_symbols`).
+/* Builds a CGU partition of `module`, with its `data` and whole-module `full_tables` (call after
+ * `mir_name_symbols` and `mir_data_name_symbols`).
  * When `single_unit` is true (or the module has <= 1 distinct source file), produces one single-unit CGU.
  * When `with_avail` is true and `multi` is true, populates `avail_funcs` for cross-CGU LLVM inlining. */
 void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirTableInfo *full_tables, bool single_unit,
@@ -102,6 +103,9 @@ void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirT
 /* Builds a 1-CGU plan for a single independently lowered file module (excluding 0-block ML_IMPORT stubs from funcs). */
 void mir_cgu_plan_build_file(const MirModule *module, const MirData *data, const MirTableInfo *full_tables, MsSpan tag,
                              bool defines_main, MirCguPlan *out);
+
+/* The table symbol of the CGU tagged `tag` in a program of several: `ms_tables_<16hex>`. */
+MsSpan mir_cgu_table_symbol(MsArena *arena, MsSpan tag);
 
 void mir_cgu_plan_free(MirCguPlan *plan);
 

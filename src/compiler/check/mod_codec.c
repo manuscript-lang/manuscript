@@ -55,7 +55,8 @@ static bool dec_mod(Codec *c, uint32_t sid, uint32_t *out_mod) {
   int32_t cached = c->str_mods[sid];
   if (cached == MOD_CACHE_UNSET) {
     uint32_t mod = 0;
-    cached = ms_mod_find_by_id(c->index, c->prog, c->strs[sid], &mod) ? (int32_t)mod : MOD_CACHE_MISSING;
+    const bool found = ms_check_find_module_by_id(c->prog, &c->index->mod_by_id, c->strs[sid], &mod);
+    cached = found ? (int32_t)mod : MOD_CACHE_MISSING;
     c->str_mods[sid] = cached;
   }
   if (cached < 0) { c->in.ok = false; return false; }

@@ -43,34 +43,22 @@ void ms_check_cache_finish(MsCache *store, const char *label, uint32_t hits, uin
                            MsStrBuild *keep_keys_out, bool *any_stored_out, bool stored_now) {
   const bool stored = stored_now || (any_stored_out != NULL && *any_stored_out);
   if (any_stored_out != NULL && stored_now) *any_stored_out = true;
-  if (keep_keys_out != NULL) {
-    for (uint32_t m = 0; m < nuser; m++) {
-      if (eligible[m]) ms_strbuild_append(keep_keys_out, ms_span_of(keys[m], MS_CACHE_KEY_LEN));
-    }
+  MsStrBuild own = ms_strbuild_new(), *kept = keep_keys_out != NULL ? keep_keys_out : &own;
+  for (uint32_t m = 0; m < nuser; m++) {
+    if (eligible[m]) ms_strbuild_append(kept, ms_span_of(keys[m], MS_CACHE_KEY_LEN));
   }
   if (!defer_prune && stored && store != NULL && store->writable) {
-    if (keep_keys_out != NULL) {
-      const MsSpan all = ms_strbuild_span(keep_keys_out);
-      const size_t nkeys = all.len / MS_CACHE_KEY_LEN;
-      MsSpan *keep = ms_alloc((nkeys + 1) * sizeof *keep);
-      for (size_t i = 0; i < nkeys; i++) keep[i] = ms_span_of(all.ptr + i * MS_CACHE_KEY_LEN, MS_CACHE_KEY_LEN);
-      ms_cache_prune(store, keep, nkeys);
-      ms_free(keep);
-    } else {
-      MsSpan *keep = ms_alloc(((size_t)nuser + 1) * sizeof *keep);
-      size_t nkeys = 0;
-      for (uint32_t m = 0; m < nuser; m++) if (eligible[m]) keep[nkeys++] = ms_span_of(keys[m], MS_CACHE_KEY_LEN);
-      ms_cache_prune(store, keep, nkeys);
-      ms_free(keep);
-    }
+    const MsSpan all = ms_strbuild_span(kept);
+    const size_t nkeys = all.len / MS_CACHE_KEY_LEN;
+    MsSpan *keep = ms_alloc((nkeys + 1) * sizeof *keep);
+    for (size_t i = 0; i < nkeys; i++) keep[i] = ms_span_of(all.ptr + i * MS_CACHE_KEY_LEN, MS_CACHE_KEY_LEN);
+    ms_cache_prune(store, keep, nkeys);
+    ms_free(keep);
   }
+  ms_strbuild_free(&own);
   if (ms_build_times_enabled() && (hits > 0 || misses > 0)) {
     (void)fprintf(stderr, "%s cache: %u hit, %u miss\n", label, hits, misses);
   }
-}
-
-bool ms_mod_find_by_id(const MsModIndex *index, const MsCheckProgram *program, MsSpan id_span, uint32_t *out_module) {
-  return ms_check_find_module_by_id(program, &index->mod_by_id, id_span, out_module);
 }
 
 static inline void hash_name(MsSha256 *h, const MsNames *names, MsName n) {
@@ -460,9 +448,9 @@ static void hash_module_api(TyHashMemo *memo, const MsModIndex *index, const MsC
   ms_sha256_finish_hex(&g, out_glob);
 }
 
-void ms_mod_cache_begin(MsModCache *mc, MsCheckProgram *program, MsCache *store, bool disabled) {
+void ms_mod_cache_begin(MsModCache *mc, MsCheckProgram *program, MsCache *store) {
   *mc = (MsModCache){.store = store, .user_modules = program->user_modules};
-  if (disabled || store == NULL || store->mode == MS_CACHE_OFF || program->all_std || program->user_modules == 0) return;
+  if (store == NULL || store->mode == MS_CACHE_OFF || program->all_std || program->user_modules == 0) return;
   for (uint32_t m = 0; m < program->user_modules; m++) if (program->modules.ptr[m].missing) return;
   uint8_t *color = ms_alloc_zeroed(((size_t)program->user_modules + 1) * sizeof *color);
   bool cycle = false;
@@ -580,10 +568,10 @@ void ms_mod_cache_save(MsModCache *mc, MsCheckProgram *program, uint32_t module,
   ms_strbuild_free(&encoded);
 }
 
-void ms_mod_cache_end(MsModCache *mc, bool defer_prune, MsStrBuild *keep_keys_out, bool *any_stored_out) {
+void ms_mod_cache_end(MsModCache *mc, MsStrBuild *keep_keys_out, bool *any_stored_out) {
   if (mc->active) {
     ms_check_cache_finish(mc->store, "mod", mc->hits, mc->misses, (const uint8_t (*)[32])mc->keys, mc->eligible,
-                          mc->user_modules, defer_prune, keep_keys_out, any_stored_out, mc->misses > 0);
+                          mc->user_modules, true, keep_keys_out, any_stored_out, mc->misses > 0);
     index_free(&mc->index); ms_free(mc->keys); ms_free(mc->eligible);
   }
   *mc = (MsModCache){0};

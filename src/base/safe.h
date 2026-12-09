@@ -195,6 +195,21 @@ MS_NODISCARD MS_NONNULL static inline bool ms_span_find_byte(MsSpan text, uint8_
   return true;
 }
 
+/* Reads the decimal digits at `*at` into `*out` and moves `*at` past them; false without a digit, or when the number
+ * does not fit 64 bits. */
+MS_NODISCARD MS_NONNULL static inline bool ms_span_take_u64(MsSpan text, size_t *at, uint64_t *out) {
+  const size_t start = *at;
+  uint64_t value = 0;
+  for (; *at < text.len && text.ptr[*at] >= '0' && text.ptr[*at] <= '9'; (*at)++) {
+    if (__builtin_mul_overflow(value, 10, &value) ||
+        __builtin_add_overflow(value, (uint64_t)(text.ptr[*at] - '0'), &value)) {
+      return false;
+    }
+  }
+  *out = value;
+  return *at > start;
+}
+
 /* Whether `text` holds `byte`. */
 static inline bool ms_span_has_byte(MsSpan text, uint8_t byte) {
   return text.len != 0 && __builtin_memchr(text.ptr, byte, text.len) != NULL;

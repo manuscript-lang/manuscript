@@ -11,6 +11,25 @@ MsSpan ms_path_file_name(MsSpan path);
 /* Everything before the final component, without the separator; empty when there is none. */
 MsSpan ms_path_parent(MsSpan path);
 
+/* The byte between the paths of a list such as `PATH`. */
+#if defined(_WIN32)
+enum { MS_PATH_LIST_SEPARATOR = ';' };
+#else
+enum { MS_PATH_LIST_SEPARATOR = ':' };
+#endif
+
+/* Steps through such a list: the next path that is not empty, from `*at` on. False at the end. */
+MS_NODISCARD static inline bool ms_path_list_next(MsSpan list, size_t *at, MsSpan *path) {
+  while (*at < list.len) {
+    const size_t start = *at;
+    while (*at < list.len && list.ptr[*at] != MS_PATH_LIST_SEPARATOR) (*at)++;
+    *path = ms_span_of(list.ptr + start, *at - start);
+    (*at)++;
+    if (path->len != 0) return true;
+  }
+  return false;
+}
+
 /* Rewrites a path the host returned (`uv_cwd`, `uv_fs_realpath`, `uv_os_tmpdir`) in place to this module's `/`-separated
  * form. The only place the host's separator is known. */
 void ms_path_from_os(char *text, size_t size);

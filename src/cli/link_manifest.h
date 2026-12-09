@@ -4,6 +4,7 @@
 
 #include "base/arena.h"
 #include "base/cache.h"
+#include "cli/objects.h"
 #include "compiler/project/project.h"
 
 typedef struct MsLinkKeyOptions {
@@ -26,12 +27,14 @@ typedef struct MsLinkKeyOptions {
  * tool IDs. */
 MS_NONNULL void ms_cli_link_manifest_key(const MsLinkKeyOptions *opts, uint8_t out_key[MS_CACHE_KEY_LEN]);
 
-/* Encodes an ordered list of 32-hex object keys and optional test/bench names into a `mslink-v2` payload. */
-void ms_cli_encode_link_manifest(const uint8_t (*obj_keys)[MS_CACHE_KEY_LEN], uint32_t count,
+/* Encodes the 32-hex keys of the objects `units`, in link order, and optional test/bench names into a `mslink-v2`
+ * payload. */
+void ms_cli_encode_link_manifest(const BackendUnit *units, uint32_t count,
                                  const MsSpan *test_names, size_t test_count, MsStrBuild *out);
 
 /* Decodes a `mslink-v2` payload into a newly allocated array of 32-hex object keys (caller frees with `ms_free`)
- * and optional arena-copied test/bench names (when `arena != NULL && out_tests != NULL`). */
+ * and optional arena-copied test/bench names (when `arena != NULL && out_tests != NULL`). On false `out_tests` may
+ * have grown by names to drop. */
 MS_NODISCARD bool ms_cli_decode_link_manifest(MsSpan bytes, uint8_t (**out_keys)[MS_CACHE_KEY_LEN],
                                               uint32_t *out_count, MsArena *arena, MsSpanList *out_tests);
 
@@ -49,14 +52,12 @@ typedef struct MsOutputStampInputs {
   MsSpan output;
 } MsOutputStampInputs;
 
-/* True when `inputs->output` already exists on disk and its size, mtime, and full link-input fingerprint match
- * the stored `.stamp` in `cache`. Writes the 32-hex stamp key into `out_stamp_key` if non-NULL. */
-MS_NODISCARD bool ms_cli_output_stamp_hit(const MsCache *cache, const MsOutputStampInputs *inputs,
-                                          uint8_t out_stamp_key[MS_CACHE_KEY_LEN]);
+/* True when `inputs->output` exists and its size, time and everything it was linked from match the `.stamp` stored
+ * for it in `cache`. */
+MS_NODISCARD bool ms_cli_output_stamp_hit(const MsCache *cache, const MsOutputStampInputs *inputs);
 
-/* Records an atomic `.stamp` in `cache` for a freshly linked non-temporary executable at `inputs->output`.
- * Writes the 32-hex stamp key into `out_stamp_key` if non-NULL. Returns true when stored. */
-bool ms_cli_output_stamp_save(MsCache *cache, const MsOutputStampInputs *inputs,
-                              uint8_t out_stamp_key[MS_CACHE_KEY_LEN]);
+/* Stores the `.stamp` of a freshly linked executable at `inputs->output`, under the 32-hex key it writes into
+ * `out_key`. Returns true when stored. */
+bool ms_cli_output_stamp_save(MsCache *cache, const MsOutputStampInputs *inputs, uint8_t out_key[MS_CACHE_KEY_LEN]);
 
 #endif
