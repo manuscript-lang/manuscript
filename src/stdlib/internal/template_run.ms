@@ -18,6 +18,22 @@ import (
 // Template rendering: `Run` walks parsed nodes against a stack of variable frames and
 // writes bounded output.
 
+// Whether the comparison `op` holds for the ordering of two values (2: unordered).
+fn ordered_op(op String, order Int) Bool {
+	if op == "<" { return order < 0 }
+	if op == "<=" { return order <= 0 }
+	if op == ">" { return order > 0 and order != 2 }
+
+	return order >= 0 and order != 2
+}
+
+fn compare_op(op String, left, right JsonValue) Bool {
+	if op == "==" { return equal(left, right) }
+	if op == "!=" { return not equal(left, right) }
+
+	return ordered_op(op, compare_values(left, right))
+}
+
 export type Run {
 	out String
 	written Int
@@ -70,22 +86,6 @@ fn Run.path_value(parts List[String], strict Bool) JsonValue! {
 	if strict { return error(missing_value_error(path: parts.join("."))) }
 
 	return ok(JsonValue.Null)
-}
-
-// Whether the comparison `op` holds for the ordering of two values (2: unordered).
-fn ordered_op(op String, order Int) Bool {
-	if op == "<" { return order < 0 }
-	if op == "<=" { return order <= 0 }
-	if op == ">" { return order > 0 and order != 2 }
-
-	return order >= 0 and order != 2
-}
-
-fn compare_op(op String, left, right JsonValue) Bool {
-	if op == "==" { return equal(left, right) }
-	if op == "!=" { return not equal(left, right) }
-
-	return ordered_op(op, compare_values(left, right))
 }
 
 // `and` / `or`: the right operand is evaluated only when the left does not decide.
@@ -167,6 +167,39 @@ fn var Run.branch(branches List[Branch], otherwise List[Node], depth Int) Void! 
 	return self.nodes(otherwise, depth + 1)
 }
 
+fn var Run.each(
+	names LoopNames, source Expr, body, otherwise List[Node], depth Int
+) Void! {
+	collection := self.eval(source, false)?
+	var rows = loop_rows(collection)
+	count := rows.count()
+	if count == 0 { return self.nodes(otherwise, depth + 1) }
+
+	for i in 0..count {
+		var frame = Map[String, JsonValue]()
+		rows.bind(frame, names, i)
+		frame.add("loop", loop_info(i, count))
+		self.frames.append(frame)
+
+		result := self.nodes(body, depth + 1)
+		_frame := self.frames.remove(self.frames.length() - 1)
+		if result.is_error() { return result }
+	}
+}
+
+fn var Run.include(name Expr, depth Int) Void! {
+	key := to_text(self.eval(name, true)?)
+	limit := self.max_depth
+	if limit != null and depth > limit {
+		return error(partial_depth_error(name: key, limit: limit))
+	}
+
+	partial := self.partials.get(key).clone()
+	if partial == null { return error(unknown_partial_error(name: key)) }
+
+	return self.nodes(partial, depth + 1)
+}
+
 // The names a `for` loop binds: the item, or the position or key when `second` is set.
 type LoopNames {
 	first, second String
@@ -178,6 +211,23 @@ type LoopNames {
 type LoopRows {
 	items List[JsonValue]
 	keys List[String]
+}
+
+fn LoopRows.count() Int {
+	if self.keys.is_empty() { return self.items.length() }
+	return self.keys.length()
+}
+
+// Binds the variables of iteration `i` into `frame`, moving the element out of the
+// rows.
+fn var LoopRows.bind(var frame Map[String, JsonValue], names LoopNames, i Int) Void {
+	item := self.items.pop() or JsonValue.Null
+
+	if self.keys.is_empty() {
+		bind_item(frame, names, i, item)
+	} else {
+		bind_entry(frame, names, self.keys[i], item)
+	}
 }
 
 fn loop_rows(collection JsonValue) LoopRows {
@@ -202,11 +252,6 @@ fn loop_rows(collection JsonValue) LoopRows {
 
 	values.reverse()
 	return LoopRows(items: values, keys: keys)
-}
-
-fn LoopRows.count() Int {
-	if self.keys.is_empty() { return self.items.length() }
-	return self.keys.length()
 }
 
 fn loop_info(index, length Int) JsonValue {
@@ -245,49 +290,4 @@ fn bind_entry(
 
 	frame.add(names.first.clone(), JsonValue.StringValue(key.clone()))
 	frame.add(names.second.clone(), value)
-}
-
-// Binds the variables of iteration `i` into `frame`, moving the element out of the
-// rows.
-fn var LoopRows.bind(var frame Map[String, JsonValue], names LoopNames, i Int) Void {
-	item := self.items.pop() or JsonValue.Null
-
-	if self.keys.is_empty() {
-		bind_item(frame, names, i, item)
-	} else {
-		bind_entry(frame, names, self.keys[i], item)
-	}
-}
-
-fn var Run.each(
-	names LoopNames, source Expr, body, otherwise List[Node], depth Int
-) Void! {
-	collection := self.eval(source, false)?
-	var rows = loop_rows(collection)
-	count := rows.count()
-	if count == 0 { return self.nodes(otherwise, depth + 1) }
-
-	for i in 0..count {
-		var frame = Map[String, JsonValue]()
-		rows.bind(frame, names, i)
-		frame.add("loop", loop_info(i, count))
-		self.frames.append(frame)
-
-		result := self.nodes(body, depth + 1)
-		_frame := self.frames.remove(self.frames.length() - 1)
-		if result.is_error() { return result }
-	}
-}
-
-fn var Run.include(name Expr, depth Int) Void! {
-	key := to_text(self.eval(name, true)?)
-	limit := self.max_depth
-	if limit != null and depth > limit {
-		return error(partial_depth_error(name: key, limit: limit))
-	}
-
-	partial := self.partials.get(key).clone()
-	if partial == null { return error(unknown_partial_error(name: key)) }
-
-	return self.nodes(partial, depth + 1)
 }

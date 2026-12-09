@@ -215,7 +215,7 @@ fn var Replacement.run(
 	var sc = new_scan()
 
 	while true {
-		rc := sc.next(re, data, raw)
+		rc := sc.step(re, data, raw)
 		if rc == 0 { break }
 		if rc < 0 { return engine_error(rc) }
 

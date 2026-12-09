@@ -5,6 +5,27 @@ import (
 	invalid_at, is_encoding_name, is_name_char, is_space_code, is_version, utf8_width
 ) from "@std/internal/xml_text.ms"
 
+// A name and value pair of the XML declaration.
+type Declared {
+	name, value String
+}
+
+fn public_id_char(c String) Bool {
+	code := c.scalar_at(0)
+	alphanumeric := (
+		(code >= 0x41 and code <= 0x5a) or (code >= 0x61 and code <= 0x7a)
+		or (code >= 0x30 and code <= 0x39)
+	)
+	return alphanumeric or " \r\n-'()+,./:=?;!*#@$_%".contains(c)
+}
+
+fn public_id_valid(text String) Bool {
+	for c in text.chars() {
+		if not public_id_char(c) { return false }
+	}
+	return true
+}
+
 // A byte-offset cursor over the normalized document.
 export type Reader {
 	text String
@@ -122,11 +143,6 @@ fn var Reader.instruction() Void! {
 	_data := self.take_until("?>", "processing instruction", start)?
 }
 
-// A name and value pair of the XML declaration.
-type Declared {
-	name, value String
-}
-
 // Declaration values are literals, not entity-decoded XML attribute values.
 fn var Reader.declaration_attribute() Declared! {
 	name := self.name()?
@@ -210,22 +226,6 @@ fn var Reader.declaration() Void! {
 
 		stage = self.declaration_extra(stage)?
 	}
-}
-
-fn public_id_char(c String) Bool {
-	code := c.scalar_at(0)
-	alphanumeric := (
-		(code >= 0x41 and code <= 0x5a) or (code >= 0x61 and code <= 0x7a)
-		or (code >= 0x30 and code <= 0x39)
-	)
-	return alphanumeric or " \r\n-'()+,./:=?;!*#@$_%".contains(c)
-}
-
-fn public_id_valid(text String) Bool {
-	for c in text.chars() {
-		if not public_id_char(c) { return false }
-	}
-	return true
 }
 
 // Skips a quoted literal; its contents never delimit markup.

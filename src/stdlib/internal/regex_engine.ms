@@ -159,12 +159,6 @@ export fn ms_re_has_match(re Regex, raw Bytes) CInt {
 	return run_pcre2_match(re, md, raw, 0)
 }
 
-// The iteration state of one scan over a subject: where the next search starts, where
-// the previous match ended, and the span of the match `next` last returned.
-export type Scan {
-	pos, prev_end, s, e Int
-}
-
 export fn new_scan() Scan {
 	return Scan(pos: 0, prev_end: -1, s: 0, e: 0)
 }
@@ -178,9 +172,15 @@ fn char_end(raw Bytes, pos Int) Int {
 	return pos + step
 }
 
+// The iteration state of one scan over a subject: where the next search starts, where
+// the previous match ended, and the span of the match `step` last returned.
+export type Scan {
+	pos, prev_end, s, e Int
+}
+
 // Advances to the next accepted match: 1 (span in `s`, `e`), 0 (none left), or a
 // negative engine status. An empty match directly after the previous match is skipped.
-fn var Scan.next(re Regex, data Ptr[Void], raw Bytes) CInt {
+fn var Scan.step(re Regex, data Ptr[Void], raw Bytes) CInt {
 	len := raw.length()
 
 	while self.pos <= len {

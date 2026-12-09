@@ -34,7 +34,7 @@ export fn re_find_span(re Regex, text String) List[Int]? {
 	if data == null { return null }
 
 	var sc = new_scan()
-	if sc.next(re, data, raw) == 1 { return [sc.s, sc.e] }
+	if sc.step(re, data, raw) == 1 { return [sc.s, sc.e] }
 
 	return null
 }
@@ -58,7 +58,7 @@ export fn re_find_all(re Regex, text String, max_matches Int?) List[String]! {
 	var sc = new_scan()
 
 	while true {
-		rc := sc.next(re, data, raw)
+		rc := sc.step(re, data, raw)
 		if rc == 0 { break }
 		if rc < 0 { return engine_error(rc) }
 		if out.length() == limit { return limit_exceeded() }
@@ -89,7 +89,7 @@ export fn re_find_all_spans(re Regex, text String, max_matches Int?) List[Int]! 
 	var matches = 0
 
 	while true {
-		rc := sc.next(re, data, raw)
+		rc := sc.step(re, data, raw)
 		if rc == 0 { break }
 		if rc < 0 { return engine_error(rc) }
 		if matches == limit { return limit_exceeded() }
@@ -120,7 +120,7 @@ export fn re_split(re Regex, text String, max_pieces Int?) List[String]! {
 	var piece_start = 0
 
 	while true {
-		rc := sc.next(re, data, raw)
+		rc := sc.step(re, data, raw)
 		if rc == 0 { break }
 		if rc < 0 { return engine_error(rc) }
 		if out.length() == match_limit { return limit_exceeded() }
@@ -154,7 +154,7 @@ export fn re_captures(re Regex, text String) List[String] {
 	if data == null { return [] }
 
 	var sc = new_scan()
-	if sc.next(re, data, raw) != 1 { return [] }
+	if sc.step(re, data, raw) != 1 { return [] }
 
 	pair_count := ms_re_slots(re)
 	var slots = [0].repeated(pair_count * 2)
@@ -183,7 +183,7 @@ export fn re_captures_all(re Regex, text String, max_matches Int?) List[List[Str
 	var sc = new_scan()
 
 	while true {
-		rc := sc.next(re, data, raw)
+		rc := sc.step(re, data, raw)
 		if rc == 0 { break }
 		if rc < 0 { return engine_error(rc) }
 		if out.length() == limit { return limit_exceeded() }
@@ -202,7 +202,7 @@ export fn re_named_capture_pairs(re Regex, text String) List[String] {
 	if data == null { return [] }
 
 	var sc = new_scan()
-	if sc.next(re, data, raw) != 1 { return [] }
+	if sc.step(re, data, raw) != 1 { return [] }
 
 	pair_count := ms_re_slots(re)
 	var slots = [0].repeated(pair_count * 2)
@@ -242,7 +242,7 @@ export fn re_capture_spans(re Regex, text String, max_captures Int?) List[Int]! 
 	if data == null { return limit_exceeded() }
 
 	var sc = new_scan()
-	rc := sc.next(re, data, raw)
+	rc := sc.step(re, data, raw)
 	if rc == 0 { return ok([]) }
 	if rc < 0 { return engine_error(rc) }
 
@@ -303,7 +303,7 @@ fn collect_spans(
 	var sc = new_scan()
 
 	while true {
-		rc := sc.next(re, data, raw)
+		rc := sc.step(re, data, raw)
 		if rc == 0 { break }
 		if rc < 0 { return engine_error(rc) }
 		if not budget.charge(pair_count) { return limit_exceeded() }

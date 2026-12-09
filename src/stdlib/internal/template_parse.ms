@@ -25,6 +25,14 @@ fn filter_arity(name String) Int {
 	return 0
 }
 
+fn is_comparison(t Tok) Bool {
+	if t.kind != "sym" { return false }
+	return (
+		t.text == "==" or t.text == "!=" or t.text == "<" or t.text == "<="
+		or t.text == ">" or t.text == ">="
+	)
+}
+
 type ExprParser {
 	toks List[Tok]
 	end Tok
@@ -85,14 +93,6 @@ fn var ExprParser.not_expr() Expr! {
 	}
 
 	return self.compare()
-}
-
-fn is_comparison(t Tok) Bool {
-	if t.kind != "sym" { return false }
-	return (
-		t.text == "==" or t.text == "!=" or t.text == "<" or t.text == "<="
-		or t.text == ">" or t.text == ">="
-	)
 }
 
 fn var ExprParser.compare() Expr! {
@@ -220,12 +220,6 @@ export type BlockEnd {
 	line Int
 }
 
-export type Builder {
-	tokens List[Token]
-	at Int
-	html Bool
-}
-
 // The block terminator an action word stands for: "end", "else", "else if", or "".
 fn closing_kind(word, rest String) String {
 	if word == "end" { return "end" }
@@ -233,6 +227,22 @@ fn closing_kind(word, rest String) String {
 	if first_word(rest) == "if" { return "else if" }
 
 	return "else"
+}
+
+fn valid_loop_name(name String) Bool {
+	if name.is_empty() or name.contains(".") { return false }
+	return is_word_start(name.chars()[0])
+}
+
+fn valid_loop_names(first, second String, two Bool) Bool {
+	if not valid_loop_name(first) { return false }
+	return not two or valid_loop_name(second)
+}
+
+export type Builder {
+	tokens List[Token]
+	at Int
+	html Bool
 }
 
 fn var Builder.statement(word, rest String, token Token, depth Int) Node! {
@@ -322,16 +332,6 @@ fn var Builder.conditional(cond String, line, depth Int) Node! {
 	}
 
 	return ok(Node.If(branches, otherwise))
-}
-
-fn valid_loop_name(name String) Bool {
-	if name.is_empty() or name.contains(".") { return false }
-	return is_word_start(name.chars()[0])
-}
-
-fn valid_loop_names(first, second String, two Bool) Bool {
-	if not valid_loop_name(first) { return false }
-	return not two or valid_loop_name(second)
 }
 
 fn var Builder.for_block(header String, line, depth Int) Node! {
