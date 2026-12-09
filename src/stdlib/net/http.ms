@@ -36,7 +36,7 @@ import (
 	serve_exchange_read,
 	serve_exchange_send,
 	serve_exchange_send_headers,
-	serve_exchange_write_bytes from "@std/internal/http_serve.ms",
+	serve_exchange_write_bytes from "@std/internal/http_serve_ex.ms",
 	WsExchangeRef,
 	ws_guard_close_now,
 	ws_guard_new,
