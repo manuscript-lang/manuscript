@@ -425,11 +425,11 @@ fn move RotatingTransport.close() Void {
 // `path.1`.
 fn rotate(path String, keep UInt) Void {
 	void remove(f"{path}.{keep}", recursive: false)
+
 	var index = keep
 
 	while index > 1 {
 		index -= 1
-
 		void rename(f"{path}.{index}", f"{path}.{index + 1}")
 	}
 

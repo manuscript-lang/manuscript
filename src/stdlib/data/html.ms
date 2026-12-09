@@ -238,7 +238,6 @@ fn run(var p Parser) Void {
 	while true {
 		n := oe_top(p)
 		p.allow_cdata = n != NONE and p.ns[n] != NS_HTML
-
 		void next_token(p)
 		load_token(p)
 
