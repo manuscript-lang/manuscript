@@ -32,9 +32,6 @@ import (
 	crypto_ecdsa_sign,
 	crypto_ecdsa_verify,
 	crypto_public_key_der from "@std/internal/crypto_asym.ms",
-	crypto_public_key,
-	crypto_sign,
-	crypto_verify from "@std/internal/crypto_ed25519.ms",
 	crypto_rsa_decrypt,
 	crypto_rsa_encrypt,
 	crypto_rsa_generate,
@@ -42,6 +39,7 @@ import (
 	crypto_rsa_sign_pss,
 	crypto_rsa_verify,
 	crypto_rsa_verify_pss from "@std/internal/crypto_rsa.ms",
+	crypto_public_key, crypto_sign, crypto_verify from "@std/internal/crypto_sign.ms",
 )
 
 type DigestHasher {

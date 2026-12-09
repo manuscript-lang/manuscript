@@ -7,11 +7,7 @@ import (
 
 	memory_prefix, msrt_bytes_from_ptr, scratch from "@std/internal/c_bytes.ms",
 	count_of, to_cint, to_csize from "@std/internal/c_int.ms",
-	alg_index,
-	crypto_digest,
-	curve_index,
-	md_of,
-	secret_memory from "@std/internal/crypto.ms",
+	alg_index, curve_index, md_of, secret_memory from "@std/internal/crypto.ms",
 	append_pkcs8_25519_prefix,
 	append_spki_25519_prefix from "@std/internal/crypto_asn1.ms",
 	EvpPkey,
@@ -24,6 +20,7 @@ import (
 	export_generated,
 	parse_private,
 	parse_public from "@std/internal/crypto_key.ms",
+	PAD_NONE, SignSpec, digest_sign, digest_verify from "@std/internal/crypto_sign.ms",
 	invalid_input, unsupported from "@std/internal/errors.ms",
 )
 
@@ -51,20 +48,6 @@ extern fn EVP_PKEY_keygen_init(ctx Ptr[EvpPkeyCtx]) CInt
 
 extern fn EVP_PKEY_generate(ctx Ptr[EvpPkeyCtx], ppkey Ptr[Ptr[EvpPkey]?]) CInt
 
-extern fn EVP_PKEY_sign_init(ctx Ptr[EvpPkeyCtx]) CInt
-
-extern fn EVP_PKEY_sign(
-	ctx Ptr[EvpPkeyCtx], sig Ptr[Void], siglen Ptr[CSize], tbs ConstPtr[Void],
-	tbslen CSize
-) CInt
-
-extern fn EVP_PKEY_verify_init(ctx Ptr[EvpPkeyCtx]) CInt
-
-extern fn EVP_PKEY_verify(
-	ctx Ptr[EvpPkeyCtx], sig ConstPtr[Void], siglen CSize, tbs ConstPtr[Void],
-	tbslen CSize
-) CInt
-
 extern fn EVP_PKEY_derive_init(ctx Ptr[EvpPkeyCtx]) CInt
 
 extern fn EVP_PKEY_derive_set_peer(ctx Ptr[EvpPkeyCtx], peer Ptr[EvpPkey]) CInt
@@ -80,7 +63,6 @@ NID_P256 := 415
 NID_P384 := 715
 NID_P521 := 716
 ECDH_SECRET_MAX UInt := 66
-EC_SIG_MAX UInt := 160
 
 export fn crypto_ecdsa_generate(curve Curve) Bytes! {
 	cidx := curve_index(curve)
@@ -127,7 +109,8 @@ export fn crypto_public_key_der(private_key Bytes) Bytes! {
 }
 
 export fn crypto_ecdsa_sign(private_key Bytes, alg HashAlgorithm, data Bytes) Bytes! {
-	if md_of(alg_index(alg)) == null { return error(unsupported()) }
+	md := md_of(alg_index(alg))
+	if md == null { return error(unsupported()) }
 
 	parsed := parse_private(private_key)
 	key := parsed.key
@@ -137,7 +120,7 @@ export fn crypto_ecdsa_sign(private_key Bytes, alg HashAlgorithm, data Bytes) By
 		return error(invalid_input())
 	}
 
-	out := ec_sign_digest(key, crypto_digest(alg, data))
+	out := digest_sign(key, SignSpec(md: md, pad: PAD_NONE), data)
 	EVP_PKEY_free(key)
 	return out
 }
@@ -145,7 +128,8 @@ export fn crypto_ecdsa_sign(private_key Bytes, alg HashAlgorithm, data Bytes) By
 export fn crypto_ecdsa_verify(
 	public_key Bytes, alg HashAlgorithm, data, signature Bytes
 ) Bool {
-	if md_of(alg_index(alg)) == null { return false }
+	md := md_of(alg_index(alg))
+	if md == null { return false }
 
 	parsed := parse_public(public_key)
 	key := parsed.key
@@ -155,7 +139,7 @@ export fn crypto_ecdsa_verify(
 		return false
 	}
 
-	is_ok := ec_verify_digest(key, crypto_digest(alg, data), signature)
+	is_ok := digest_verify(key, SignSpec(md: md, pad: PAD_NONE), data, signature)
 	EVP_PKEY_free(key)
 	return is_ok
 }
@@ -229,49 +213,6 @@ fn public_der_25519(key Ptr[EvpPkey], kind Int) Bytes! {
 	append_spki_25519_prefix(out, if kind == K_X25519 { 0x6e } else { 0x70 })
 	out.append_bytes(memory_prefix(buf, n))
 	return ok(out.build())
-}
-
-// The ECDSA signature of `digest` under `key`, which stays the caller's.
-fn ec_sign_digest(key Ptr[EvpPkey], digest Bytes) Bytes! {
-	ctx := EVP_PKEY_CTX_new(key, null)
-
-	if digest.is_empty() or ctx == null {
-		EVP_PKEY_CTX_free(ctx)
-		return error(invalid_input())
-	}
-
-	buf := scratch(EC_SIG_MAX)
-	var sn CSize = to_csize(EC_SIG_MAX)
-	is_ok := (
-		EVP_PKEY_sign_init(ctx) == 1
-		and EVP_PKEY_sign(
-			ctx, buf.pointer(), pointer_to(sn), bytes_ptr(digest),
-			to_csize(digest.length())
-		) == 1
-	)
-	EVP_PKEY_CTX_free(ctx)
-	if not is_ok { return error(invalid_input()) }
-
-	return ok(memory_prefix(buf, sn))
-}
-
-fn ec_verify_digest(key Ptr[EvpPkey], digest, signature Bytes) Bool {
-	ctx := EVP_PKEY_CTX_new(key, null)
-
-	if digest.is_empty() or ctx == null {
-		EVP_PKEY_CTX_free(ctx)
-		return false
-	}
-
-	is_ok := (
-		EVP_PKEY_verify_init(ctx) == 1
-		and EVP_PKEY_verify(
-			ctx, bytes_ptr(signature), to_csize(signature.length()), bytes_ptr(digest),
-			to_csize(digest.length())
-		) == 1
-	)
-	EVP_PKEY_CTX_free(ctx)
-	return is_ok
 }
 
 // The shared secret of `a` and `b`, both released here.
