@@ -20,35 +20,25 @@ static const MsDef *contract_def(const MsCheckProgram *program, MsTy ty) {
 }
 
 static bool same_head(const MsCheckProgram *program, MsTy form, MsTy ty) {
-  if (form == ty || ms_ty_kind(&program->types, form) == MS_TY_VARIABLE) {
-    return true;
-  }
-  const MsDef *form_def = ms_check_def_of(program, form);
-  const MsDef *ty_def = ms_check_def_of(program, ty);
-  if (form_def != NULL || ty_def != NULL) {
-    return form_def == ty_def;
-  }
+  if (form == ty || ms_ty_kind(&program->types, form) == MS_TY_VARIABLE) return true;
+  const MsDef *fdef = ms_check_def_of(program, form), *tdef = ms_check_def_of(program, ty);
+  if (fdef != NULL || tdef != NULL) return fdef == tdef;
   return ms_ty_kind(&program->types, form) == ms_ty_kind(&program->types, ty) &&
          ms_ty_builtin(&program->types, form) == ms_ty_builtin(&program->types, ty);
 }
 
 void ms_check_method_targets(const MsCheckProgram *program, MsTy ty, MsName name, MsTargetFn visit, void *ctx) {
-  if (ty == MS_TY_NONE || ms_ty_kind(&program->types, ty) == MS_TY_VARIABLE) {
-    return;
-  }
+  if (ty == MS_TY_NONE || ms_ty_kind(&program->types, ty) == MS_TY_VARIABLE) return;
   const MsMethodKeyList *named = &program->method_index.by_name;
   for (size_t low = ms_method_key_lower_bound(named, name); low < named->len && named->ptr[low].key == name; low++) {
     const MsMethodEntry *entry = &program->methods.ptr[named->ptr[low].entry];
-    if (entry->source != NULL && same_head(program, entry->receiver, ty)) {
-      visit(ctx, entry->module, entry->source->id);
-    }
+    if (entry->source != NULL && same_head(program, entry->receiver, ty)) visit(ctx, entry->module, entry->source->id);
   }
 }
 
-static void implementors(const MsCheckProgram *program, const MsDef *contract, MsTy concrete, MsTargetFn visit,
-                         void *ctx) {
-  for (size_t index = 0; contract != NULL && index < contract->operations.len; index++) {
-    ms_check_method_targets(program, concrete, contract->operations.ptr[index].name, visit, ctx);
+static void implementors(const MsCheckProgram *program, const MsDef *contract, MsTy concrete, MsTargetFn visit, void *ctx) {
+  for (size_t i = 0; contract != NULL && i < contract->operations.len; i++) {
+    ms_check_method_targets(program, concrete, contract->operations.ptr[i].name, visit, ctx);
   }
 }
 
@@ -57,109 +47,60 @@ void ms_check_view_targets(const MsCheckProgram *program, const MsConversion *co
 }
 
 static const MsSymbol *function_symbol(const MsCheckProgram *program, const MsRef *ref) {
-  if (ref->decl.module >= program->modules.len) {
-    return NULL;
-  }
+  if (ref->decl.module >= program->modules.len) return NULL;
   const MsModuleInfo *info = &program->modules.ptr[ref->decl.module];
   for (MsSymbolId id = info->symbols_from; id < info->symbols_to; id++) {
-    const MsSymbol *symbol = &program->symbols.ptr[id];
-    if (symbol->decl != NULL && symbol->decl->id == ref->decl.node) {
-      return symbol;
-    }
+    const MsSymbol *sym = &program->symbols.ptr[id];
+    if (sym->decl != NULL && sym->decl->id == ref->decl.node) return sym;
   }
   return NULL;
 }
 
 static void closes(const MsCheckProgram *program, MsTy ty, uint32_t depth, MsTargetFn visit, void *ctx) {
   MsName close = MS_NAME_EMPTY;
-  if (ms_names_find(program->names, ms_span_of_text("close"), &close)) {
-    ms_check_method_targets(program, ty, close, visit, ctx);
-  }
+  if (ms_names_find(program->names, ms_span_of_text("close"), &close)) ms_check_method_targets(program, ty, close, visit, ctx);
   const size_t count = ms_ty_arg_count(&program->types, ty);
-  for (size_t index = 0; depth < 4 && index < count; index++) {
-    closes(program, ms_ty_args(&program->types, ty)[index], depth + 1, visit, ctx);
-  }
+  for (size_t i = 0; depth < 4 && i < count; i++) closes(program, ms_ty_args(&program->types, ty)[i], depth + 1, visit, ctx);
 }
 
 static void visit_bound_implementors(const MsCheckProgram *program, const MsCall *call, const MsTy *vars,
                                      size_t var_count, MsTargetFn visit, void *ctx) {
-  for (uint32_t index = 0; index < call->type_arg_count && index < var_count; index++) {
-    const MsTyRow *row = ms_ty_row(&program->types, vars[index]);
-    const MsTy concrete = call->type_args[index];
-    if (row->kind != MS_TY_VARIABLE || concrete == MS_TY_NONE) {
-      continue;
-    }
+  for (uint32_t i = 0; i < call->type_arg_count && i < var_count; i++) {
+    const MsTyRow *row = ms_ty_row(&program->types, vars[i]);
+    const MsTy concrete = call->type_args[i];
+    if (row->kind != MS_TY_VARIABLE || concrete == MS_TY_NONE) continue;
     const MsTyList *bounds = &program->types.variables.ptr[row->def].bounds;
-    for (size_t bound = 0; bound < bounds->len; bound++) {
-      implementors(program, contract_def(program, bounds->ptr[bound]), concrete, visit, ctx);
-    }
+    for (size_t b = 0; b < bounds->len; b++) implementors(program, contract_def(program, bounds->ptr[b]), concrete, visit, ctx);
   }
 }
 
 void ms_check_instantiation_targets(const MsCheckProgram *program, const MsCall *call, MsTargetFn visit, void *ctx) {
-  if ((call->callee.kind != MS_REF_FUNCTION && call->callee.kind != MS_REF_METHOD) || call->type_arg_count == 0) {
-    return;
-  }
-  for (uint32_t index = 0; index < call->type_arg_count; index++) {
-    closes(program, call->type_args[index], 0, visit, ctx);
-  }
+  if ((call->callee.kind != MS_REF_FUNCTION && call->callee.kind != MS_REF_METHOD) || call->type_arg_count == 0) return;
+  for (uint32_t i = 0; i < call->type_arg_count; i++) closes(program, call->type_args[i], 0, visit, ctx);
   if (call->callee.kind == MS_REF_FUNCTION) {
-    const MsSymbol *symbol = function_symbol(program, &call->callee);
-    if (symbol != NULL) {
-      visit_bound_implementors(program, call, program->symbol_vars.ptr + symbol->var_at, symbol->var_count, visit, ctx);
-    }
+    const MsSymbol *sym = function_symbol(program, &call->callee);
+    if (sym != NULL) visit_bound_implementors(program, call, program->symbol_vars.ptr + sym->var_at, sym->var_count, visit, ctx);
     return;
   }
   const MsMethodEntry *method = ms_check_method_at(program, call->callee.decl.module, call->callee.decl.node);
-  if (method != NULL) {
-    visit_bound_implementors(program, call, method->variables.ptr, method->variables.len, visit, ctx);
-  }
+  if (method != NULL) visit_bound_implementors(program, call, method->variables.ptr, method->variables.len, visit, ctx);
 }
 
 /* ---- callable graph scan ---- */
 
-typedef struct EffectScope {
-  bool present;
-  const MsSpan *patterns;
-  uint32_t count;
-} EffectScope;
-
-typedef struct ReachEdge {
-  uint32_t callee; /* index in nodes */
-  MsPos pos;
-} ReachEdge;
-
+typedef struct EffectScope { bool present; const MsSpan *patterns; uint32_t count; } EffectScope;
+typedef struct ReachEdge { uint32_t callee; MsPos pos; } ReachEdge;
 typedef struct ReachNode {
-  MsName file;
-  MsSpan label;
-  MsPos pos;
-  uint32_t module;
-  uint32_t decl_node;
-  const MsFunc *func;
-  const MsDecl *decl;
-  bool project;
-  bool entry;
-  bool indirect_call;
-  bool shields_ffi;
+  MsName file; MsSpan label; MsPos pos;
+  uint32_t module, decl_node, declared_count, edge_count;
+  const MsFunc *func; const MsDecl *decl;
+  bool project, entry, indirect_call, shields_ffi;
   const MsSpan *declared;
-  uint32_t declared_count;
-  EffectScope allow_fn;
-  EffectScope allow_file;
-  EffectScope cap;
+  EffectScope allow_fn, allow_file, cap;
   const ReachEdge *edges;
-  uint32_t edge_count;
 } ReachNode;
-
-typedef struct ScanEdge {
-  uint32_t node;
-  uint32_t callee;
-  MsPos pos;
-} ScanEdge;
-
-typedef struct BitRows {
-  uint64_t *data;
-  uint32_t words;
-} BitRows;
+typedef struct ScanEdge { uint32_t node, callee; MsPos pos; } ScanEdge;
+typedef struct BitRows { uint64_t *data; uint32_t words; } BitRows;
 
 MS_LIST_DEFINE(NodeList, node_list, ReachNode)
 MS_LIST_DEFINE(EdgeList, edge_list, ScanEdge)
@@ -168,52 +109,28 @@ MS_MAP_DEFINE(NodeIndex, node_index, uint64_t, uint32_t, ms_hash_u64_key, ms_equ
 MS_MAP_DEFINE(DefaultMap, default_map, uint64_t, const MsExpr *, ms_hash_u64_key, ms_equal_u64_key)
 
 typedef struct Effects {
-  const MsCheckProgram *program;
-  MsArena *arena;
-  NodeList nodes;
-  NodeIndex by_decl;  /* (module, function or method node) -> node index */
-  DefaultMap defaults; /* (module, default expr id) -> MsExpr * */
-  EdgeList edges;
-  IssueList issues;
-  uint32_t module;
-  uint32_t **line_starts;
-  uint32_t *line_counts;
-  MsDirectives *headers;
-  bool *headers_loaded;
-  uint32_t holder;
-  bool use_override_pos;
-  MsPos override_pos;
-  uint32_t default_depth;
-  const MsSpan *names; /* distinct declared effect names, sorted */
-  uint32_t name_count;
-  uint32_t ffi_bit;
-  BitRows declared;
-  BitRows inner;
-  BitRows out;
+  const MsCheckProgram *program; MsArena *arena;
+  NodeList nodes; NodeIndex by_decl; DefaultMap defaults; EdgeList edges; IssueList issues;
+  uint32_t module, **line_starts, *line_counts, holder, default_depth, name_count, ffi_bit;
+  MsDirectives *headers; bool *headers_loaded, use_override_pos; MsPos override_pos;
+  const MsSpan *names;
+  BitRows declared, inner, out;
 } Effects;
 
-static uint64_t decl_key(uint32_t module, uint32_t node) {
-  return ((uint64_t)module << 32) | node;
+static uint64_t decl_key(uint32_t module, uint32_t node) { return ((uint64_t)module << 32) | node; }
+
+static EffectScope scope_of(Effects *e, const MsDirectives *d) {
+  MsSpan *copy = MS_ARENA_NEW_ARRAY(e->arena, MsSpan, d->allow.len + 1);
+  for (size_t i = 0; i < d->allow.len; i++) copy[i] = d->allow.ptr[i];
+  return (EffectScope){.present = d->has_allow, .patterns = copy, .count = (uint32_t)d->allow.len};
 }
 
-static EffectScope scope_of(Effects *e, const MsDirectives *directives) {
-  EffectScope scope = {.present = directives->has_allow, .count = (uint32_t)directives->allow.len};
-  MsSpan *copy = MS_ARENA_NEW_ARRAY(e->arena, MsSpan, directives->allow.len + 1);
-  for (size_t index = 0; index < directives->allow.len; index++) {
-    copy[index] = directives->allow.ptr[index];
-  }
-  scope.patterns = copy;
-  return scope;
-}
-
-static void record_bad_directives(Effects *e, MsName file, const MsDirectives *directives) {
-  for (size_t i = 0; i < directives->bad.len; i++) {
-    const MsDirectiveBad bad = directives->bad.ptr[i];
+static void record_bad_directives(Effects *e, MsName file, const MsDirectives *d) {
+  for (size_t i = 0; i < d->bad.len; i++) {
     const MsSpan msg = ms_message_format(e->arena,
-                                         "unknown or incomplete `// ms:` directive `%S`; use `// ms: allow_effect "
-                                         "<pattern>` or `// ms: effect <name>`",
-                                         bad.text);
-    issue_list_push(&e->issues, (MsEffectDirectiveIssue){.file = file, .pos = bad.pos, .message = msg});
+                                         "unknown or incomplete `// ms:` directive `%S`; use `// ms: allow_effect <pattern>` or `// ms: effect <name>`",
+                                         d->bad.ptr[i].text);
+    issue_list_push(&e->issues, (MsEffectDirectiveIssue){.file = file, .pos = d->bad.ptr[i].pos, .message = msg});
   }
 }
 
@@ -222,29 +139,19 @@ static const MsDirectives *module_header(Effects *e, uint32_t module) {
     const MsModuleInfo *info = &e->program->modules.ptr[module];
     e->headers[module] = ms_directives_header(info->source);
     e->headers_loaded[module] = true;
-    if (ms_check_is_user_module(e->program, module)) {
-      record_bad_directives(e, info->file, &e->headers[module]);
-    }
+    if (ms_check_is_user_module(e->program, module)) record_bad_directives(e, info->file, &e->headers[module]);
   }
   return &e->headers[module];
 }
 
-static bool allows_literal_ffi(const MsDirectives *directives) {
-  if (!directives->has_allow) {
-    return false;
-  }
-  for (size_t at = 0; at < directives->allow.len; at++) {
-    if (ms_span_is_text(directives->allow.ptr[at], "ffi")) {
-      return true;
-    }
-  }
+static bool allows_literal_ffi(const MsDirectives *d) {
+  if (!d->has_allow) return false;
+  for (size_t i = 0; i < d->allow.len; i++) if (ms_span_is_text(d->allow.ptr[i], "ffi")) return true;
   return false;
 }
 
 static bool is_runtime_intrinsic(const MsCheckProgram *program, uint32_t module, const MsDecl *decl) {
-  if (decl->kind != MS_D_FN || !decl->u.fn.external || ms_check_is_user_module(program, module)) {
-    return false;
-  }
+  if (decl->kind != MS_D_FN || !decl->u.fn.external || ms_check_is_user_module(program, module)) return false;
   const MsSpan link = ms_names_span(program->names, decl->u.fn.name);
   return ms_span_starts_with_text(link, "msrt_") || ms_span_starts_with_text(link, "msstd_");
 }
@@ -253,22 +160,17 @@ static void add_node(Effects *e, uint32_t module, const MsDecl *decl, const MsMe
   const MsModuleInfo *info = &e->program->modules.ptr[module];
   const bool user_mod = ms_check_is_user_module(e->program, module);
   const bool external_fn = method == NULL && decl->kind == MS_D_FN && decl->u.fn.external;
-  const bool callable = (decl->kind == MS_D_FN && !external_fn) || method != NULL;
-  const MsFunc *func = !callable ? NULL : method != NULL ? &method->func : &decl->u.fn;
+  const MsFunc *func = (decl->kind == MS_D_FN && !external_fn) || method != NULL ? (method != NULL ? &method->func : &decl->u.fn) : NULL;
   const MsPos at = method != NULL ? method->pos : decl->pos;
   const uint32_t node_id = method != NULL ? method->id : decl->id;
-  if (e->line_starts[module] == NULL) {
-    e->line_starts[module] = ms_line_starts(e->arena, info->source, &e->line_counts[module]);
-  }
+  if (e->line_starts[module] == NULL) e->line_starts[module] = ms_line_starts(e->arena, info->source, &e->line_counts[module]);
   MsDirectives above = ms_directives_above(info->source, e->line_starts[module], e->line_counts[module], at.line);
   const MsDirectives *header = module_header(e, module);
   if (user_mod) {
     record_bad_directives(e, info->file, &above);
     for (size_t i = 0; i < above.declared.len; i++) {
       if (ms_span_starts_with_text(above.declared.ptr[i], "std.")) {
-        const MsSpan msg = ms_message_format(e->arena,
-                                             "effect `%S` uses the reserved `std.` prefix; choose a project-specific "
-                                             "name such as `db.write`",
+        const MsSpan msg = ms_message_format(e->arena, "effect `%S` uses the reserved `std.` prefix; choose a project-specific name such as `db.write`",
                                              above.declared.ptr[i]);
         issue_list_push(&e->issues, (MsEffectDirectiveIssue){.file = info->file, .pos = at, .message = msg});
       }
@@ -277,30 +179,21 @@ static void add_node(Effects *e, uint32_t module, const MsDecl *decl, const MsMe
   uint32_t declared_count = (uint32_t)above.declared.len;
   MsSpan *declared = MS_ARENA_NEW_ARRAY(e->arena, MsSpan, above.declared.len + 1);
   bool declares_ffi = false;
-  for (size_t index = 0; index < above.declared.len; index++) {
-    declared[index] = above.declared.ptr[index];
-    declares_ffi = declares_ffi || ms_span_is_text(declared[index], "ffi");
+  for (size_t i = 0; i < above.declared.len; i++) {
+    declared[i] = above.declared.ptr[i];
+    declares_ffi = declares_ffi || ms_span_is_text(declared[i], "ffi");
   }
   if (external_fn && !is_runtime_intrinsic(e->program, module, decl) && !declares_ffi) {
     declared[declared_count++] = ms_span_of_text("ffi");
     declares_ffi = true;
   }
-  if (external_fn && declared_count == 0) {
-    ms_directives_free(&above);
-    return;
-  }
+  if (external_fn && declared_count == 0) { ms_directives_free(&above); return; }
   const MsSpan mod_id = ms_names_span(e->program->names, info->id);
-  const bool unshielded_std = ms_span_is_text(mod_id, "@std/c.ms") || ms_span_starts_with_text(mod_id, "@std/c/") ||
-                              ms_span_starts_with_text(mod_id, "@std/internal/");
-  const bool lit_ffi = (!above.has_allow || allows_literal_ffi(&above)) &&
-                       (!header->has_allow || allows_literal_ffi(header)) &&
+  const bool unshielded = ms_span_is_text(mod_id, "@std/c.ms") || ms_span_starts_with_text(mod_id, "@std/c/") || ms_span_starts_with_text(mod_id, "@std/internal/");
+  const bool lit_ffi = (!above.has_allow || allows_literal_ffi(&above)) && (!header->has_allow || allows_literal_ffi(header)) &&
                        (allows_literal_ffi(&above) || allows_literal_ffi(header));
-  const bool shields_ffi =
-      !user_mod && !external_fn && !declares_ffi && ms_span_starts_with_text(mod_id, "@std/") && !unshielded_std && lit_ffi;
-  const MsName own_name = decl->kind == MS_D_FN     ? decl->u.fn.name
-                          : decl->kind == MS_D_TYPE ? decl->u.type.name
-                          : decl->kind == MS_D_CONST ? decl->u.konst.name
-                                                    : MS_NAME_EMPTY;
+  const bool shields_ffi = !user_mod && !external_fn && !declares_ffi && ms_span_starts_with_text(mod_id, "@std/") && !unshielded && lit_ffi;
+  const MsName own_name = decl->kind == MS_D_FN ? decl->u.fn.name : decl->kind == MS_D_TYPE ? decl->u.type.name : decl->kind == MS_D_CONST ? decl->u.konst.name : MS_NAME_EMPTY;
   MsSpan label = ms_names_span(e->program->names, func != NULL ? func->name : own_name);
   if (method != NULL) {
     MsStrBuild text = ms_strbuild_new();
@@ -310,35 +203,19 @@ static void add_node(Effects *e, uint32_t module, const MsDecl *decl, const MsMe
     label = ms_arena_copy(e->arena, ms_strbuild_span(&text));
     ms_strbuild_free(&text);
   }
-  const ReachNode node = {.file = info->file,
-                          .label = label,
-                          .pos = at,
-                          .module = module,
-                          .decl_node = node_id,
-                          .func = func,
-                          .decl = decl,
-                          .project = module < e->program->user_modules,
-                          .entry = !info->from_package && method == NULL && user_mod && !external_fn &&
-                                   ms_span_is_text(label, "main"),
-                          .shields_ffi = shields_ffi,
-                          .declared = declared,
-                          .declared_count = declared_count,
-                          .allow_fn = scope_of(e, &above),
-                          .allow_file = scope_of(e, header),
-                          .cap = {.present = info->from_package,
-                                  .patterns = info->package_effects,
-                                  .count = (uint32_t)info->package_effect_count}};
   node_index_put(&e->by_decl, decl_key(module, node_id), (uint32_t)e->nodes.len);
-  node_list_push(&e->nodes, node);
+  node_list_push(&e->nodes, (ReachNode){
+      .file = info->file, .label = label, .pos = at, .module = module, .decl_node = node_id,
+      .func = func, .decl = decl, .project = module < e->program->user_modules,
+      .entry = !info->from_package && method == NULL && user_mod && !external_fn && ms_span_is_text(label, "main"),
+      .shields_ffi = shields_ffi, .declared = declared, .declared_count = declared_count,
+      .allow_fn = scope_of(e, &above), .allow_file = scope_of(e, header),
+      .cap = {.present = info->from_package, .patterns = info->package_effects, .count = (uint32_t)info->package_effect_count}});
   ms_directives_free(&above);
 }
 
 static void register_param_defaults(Effects *e, uint32_t module, MsParams params) {
-  for (uint32_t i = 0; i < params.len; i++) {
-    if (params.ptr[i]->def != NULL) {
-      default_map_put(&e->defaults, decl_key(module, params.ptr[i]->def->id), params.ptr[i]->def);
-    }
-  }
+  for (uint32_t i = 0; i < params.len; i++) if (params.ptr[i]->def != NULL) default_map_put(&e->defaults, decl_key(module, params.ptr[i]->def->id), params.ptr[i]->def);
 }
 
 static void add_nodes(Effects *e) {
@@ -348,61 +225,33 @@ static void add_nodes(Effects *e) {
   e->headers = MS_ARENA_NEW_ARRAY(e->arena, MsDirectives, nmod + 1);
   e->headers_loaded = MS_ARENA_NEW_ARRAY(e->arena, bool, nmod + 1);
   for (uint32_t pass = 0; pass < 2; pass++) {
-    for (uint32_t module = 0; module < e->program->modules.len; module++) {
-      const MsModule *tree = e->program->modules.ptr[module].tree;
-      for (uint32_t index = 0; index < tree->ndecls; index++) {
-        const MsDecl *decl = tree->decls[index];
+    for (uint32_t m = 0; m < e->program->modules.len; m++) {
+      const MsModule *tree = e->program->modules.ptr[m].tree;
+      for (uint32_t i = 0; i < tree->ndecls; i++) {
+        const MsDecl *d = tree->decls[i];
         if (pass == 0) {
-          if (decl->kind == MS_D_FN) {
-            register_param_defaults(e, module, decl->u.fn.params);
-            if (!decl->u.fn.external) {
-              add_node(e, module, decl, NULL);
-            }
-          } else if (decl->kind == MS_D_TYPE) {
-            register_param_defaults(e, module, decl->u.type.fields);
-          } else if (decl->kind == MS_D_INTERFACE) {
-            for (uint32_t at = 0; at < decl->u.iface.methods.len; at++) {
-              register_param_defaults(e, module, decl->u.iface.methods.ptr[at]->func.params);
-            }
-          }
+          if (d->kind == MS_D_FN) { register_param_defaults(e, m, d->u.fn.params); if (!d->u.fn.external) add_node(e, m, d, NULL); }
+          else if (d->kind == MS_D_TYPE) register_param_defaults(e, m, d->u.type.fields);
+          else if (d->kind == MS_D_INTERFACE) for (uint32_t at = 0; at < d->u.iface.methods.len; at++) register_param_defaults(e, m, d->u.iface.methods.ptr[at]->func.params);
           continue;
         }
-        if ((decl->kind == MS_D_FN && decl->u.fn.external) || decl->kind == MS_D_TYPE || decl->kind == MS_D_CONST) {
-          add_node(e, module, decl, NULL);
-        }
-        for (uint32_t at = 0; decl->kind == MS_D_IMPL && at < decl->u.impl.methods.len; at++) {
-          register_param_defaults(e, module, decl->u.impl.methods.ptr[at]->func.params);
-          if (!decl->u.impl.methods.ptr[at]->func.external) {
-            add_node(e, module, decl, decl->u.impl.methods.ptr[at]);
-          }
+        if ((d->kind == MS_D_FN && d->u.fn.external) || d->kind == MS_D_TYPE || d->kind == MS_D_CONST) add_node(e, m, d, NULL);
+        for (uint32_t at = 0; d->kind == MS_D_IMPL && at < d->u.impl.methods.len; at++) {
+          register_param_defaults(e, m, d->u.impl.methods.ptr[at]->func.params);
+          if (!d->u.impl.methods.ptr[at]->func.external) add_node(e, m, d, d->u.impl.methods.ptr[at]);
         }
       }
     }
   }
 }
 
-typedef struct Target {
-  Effects *e;
-  MsPos pos;
-} Target;
-
-static void note_target(void *context, uint32_t module, uint32_t node) {
-  Target *t = context;
+typedef struct Target { Effects *e; MsPos pos; } Target;
+static void note_target(void *ctx, uint32_t module, uint32_t node) {
+  Target *t = ctx;
   const uint32_t *found = node_index_get(&t->e->by_decl, decl_key(module, node));
-  if (found != NULL) {
-    edge_list_push(&t->e->edges, (ScanEdge){.node = t->e->holder,
-                                             .callee = *found,
-                                             .pos = t->e->use_override_pos ? t->e->override_pos : t->pos});
-  }
+  if (found != NULL) edge_list_push(&t->e->edges, (ScanEdge){.node = t->e->holder, .callee = *found, .pos = t->e->use_override_pos ? t->e->override_pos : t->pos});
 }
-
-static void note_target_user_only(void *context, uint32_t module, uint32_t node) {
-  Target *t = context;
-  if (ms_check_is_user_module(t->e->program, module)) {
-    note_target(context, module, node);
-  }
-}
-
+static void note_target_user_only(void *ctx, uint32_t module, uint32_t node) { if (ms_check_is_user_module(((Target *)ctx)->e->program, module)) note_target(ctx, module, node); }
 static void note_implicit_method(Effects *e, MsTy ty, const char *method_name, MsPos pos, bool user_only) {
   MsName name = MS_NAME_EMPTY;
   if (ty != MS_TY_NONE && ms_names_find(e->program->names, ms_span_of_text(method_name), &name)) {
@@ -410,85 +259,63 @@ static void note_implicit_method(Effects *e, MsTy ty, const char *method_name, M
   }
 }
 
-static void visit_expr(void *context, const MsExpr *expr);
-static void visit_stmt(void *context, const MsStmt *stmt);
+static void visit_expr(void *ctx, const MsExpr *expr);
+static void visit_stmt(void *ctx, const MsStmt *stmt);
 
 static void walk_default_arg(Effects *e, MsNodeRef def_ref, MsPos call_pos) {
-  if (e->default_depth >= 8) {
-    return;
-  }
+  if (e->default_depth >= 8) return;
   const MsExpr *const *found = default_map_get(&e->defaults, decl_key(def_ref.module, def_ref.node));
-  if (found == NULL || *found == NULL) {
-    return;
-  }
-  const uint32_t saved_module = e->module;
-  const bool saved_override = e->use_override_pos;
+  if (found == NULL || *found == NULL) return;
+  const uint32_t saved_mod = e->module;
+  const bool saved_ovr = e->use_override_pos;
   const MsPos saved_pos = e->override_pos;
   e->module = def_ref.module;
-  if (!e->use_override_pos) {
-    e->use_override_pos = true;
-    e->override_pos = call_pos;
-  }
+  if (!e->use_override_pos) { e->use_override_pos = true; e->override_pos = call_pos; }
   e->default_depth++;
   ms_walk_expr(&(MsVisitor){.ctx = e, .expr = visit_expr, .stmt = visit_stmt}, *found);
   e->default_depth--;
-  e->module = saved_module;
-  e->use_override_pos = saved_override;
+  e->module = saved_mod;
+  e->use_override_pos = saved_ovr;
   e->override_pos = saved_pos;
 }
 
-static void visit_expr(void *context, const MsExpr *expr) {
-  Effects *e = context;
+static void visit_expr(void *ctx, const MsExpr *expr) {
+  Effects *e = ctx;
   const MsFacts *facts = &e->program->modules.ptr[e->module].facts;
-  if (expr->id >= facts->node_count) {
-    return;
-  }
+  if (expr->id >= facts->node_count) return;
   if (expr->kind == MS_E_CALL) {
     const MsCall *call = ms_facts_call(facts, expr->id);
     if (call != NULL) {
       const MsRef *cr = &call->callee;
-      if (cr->kind == MS_REF_FUNCTION || cr->kind == MS_REF_METHOD || cr->kind == MS_REF_TYPE ||
-          cr->kind == MS_REF_CONSTANT || cr->kind == MS_REF_NATIVE) {
+      if (cr->kind == MS_REF_FUNCTION || cr->kind == MS_REF_METHOD || cr->kind == MS_REF_TYPE || cr->kind == MS_REF_CONSTANT || cr->kind == MS_REF_NATIVE) {
         note_target(&(Target){e, expr->pos}, cr->decl.module, cr->decl.node);
       }
       ms_check_instantiation_targets(e->program, call, note_target, &(Target){e, expr->pos});
-      if (cr->kind == MS_REF_OPERATION || cr->kind == MS_REF_LOCAL || cr->kind == MS_REF_PARAM ||
-          cr->kind == MS_REF_FIELD || cr->kind == MS_REF_NONE) {
+      if (cr->kind == MS_REF_OPERATION || cr->kind == MS_REF_LOCAL || cr->kind == MS_REF_PARAM || cr->kind == MS_REF_FIELD || cr->kind == MS_REF_NONE) {
         e->nodes.ptr[e->holder].indirect_call = true;
       }
-      for (uint32_t a = 0; a < call->arg_count; a++) {
-        if (call->args[a].source == MS_ARG_DEFAULT) {
-          walk_default_arg(e, call->args[a].node, expr->pos);
-        }
-      }
+      for (uint32_t a = 0; a < call->arg_count; a++) if (call->args[a].source == MS_ARG_DEFAULT) walk_default_arg(e, call->args[a].node, expr->pos);
     }
   } else if (expr->kind == MS_E_BINARY) {
-    if (expr->op == MS_B_EQ || expr->op == MS_B_NE) {
-      note_implicit_method(e, ms_facts_type(facts, expr->u.bin.left->id), "equals", expr->pos, false);
-    } else if (expr->op == MS_B_LT || expr->op == MS_B_LE || expr->op == MS_B_GT || expr->op == MS_B_GE) {
+    if (expr->op == MS_B_EQ || expr->op == MS_B_NE) note_implicit_method(e, ms_facts_type(facts, expr->u.bin.left->id), "equals", expr->pos, false);
+    else if (expr->op == MS_B_LT || expr->op == MS_B_LE || expr->op == MS_B_GT || expr->op == MS_B_GE) {
       note_implicit_method(e, ms_facts_type(facts, expr->u.bin.left->id), "compare", expr->pos, false);
     }
   } else if (expr->kind == MS_E_TEXT) {
     for (uint32_t i = 0; i < expr->u.text.len; i++) {
-      if (expr->u.text.ptr[i].expr != NULL) {
-        note_implicit_method(e, ms_facts_type(facts, expr->u.text.ptr[i].expr->id), "to_string",
-                             expr->u.text.ptr[i].expr->pos, false);
-      }
+      if (expr->u.text.ptr[i].expr != NULL) note_implicit_method(e, ms_facts_type(facts, expr->u.text.ptr[i].expr->id), "to_string", expr->u.text.ptr[i].expr->pos, false);
     }
   }
   const MsRef *ref = ms_facts_ref(facts, expr->id);
-  if (ref != NULL && (ref->kind == MS_REF_FUNCTION || ref->kind == MS_REF_METHOD || ref->kind == MS_REF_TYPE ||
-                      ref->kind == MS_REF_CONSTANT || ref->kind == MS_REF_NATIVE)) {
+  if (ref != NULL && (ref->kind == MS_REF_FUNCTION || ref->kind == MS_REF_METHOD || ref->kind == MS_REF_TYPE || ref->kind == MS_REF_CONSTANT || ref->kind == MS_REF_NATIVE)) {
     note_target(&(Target){e, expr->pos}, ref->decl.module, ref->decl.node);
   }
-  const MsConversion *conversion = ms_facts_conversion(facts, expr->id);
-  if (conversion != NULL && conversion->kind == MS_CONV_INTERFACE_VIEW) {
-    ms_check_view_targets(e->program, conversion, note_target, &(Target){e, expr->pos});
-  }
+  const MsConversion *conv = ms_facts_conversion(facts, expr->id);
+  if (conv != NULL && conv->kind == MS_CONV_INTERFACE_VIEW) ms_check_view_targets(e->program, conv, note_target, &(Target){e, expr->pos});
 }
 
-static void visit_stmt(void *context, const MsStmt *stmt) {
-  Effects *e = context;
+static void visit_stmt(void *ctx, const MsStmt *stmt) {
+  Effects *e = ctx;
   const MsFacts *facts = &e->program->modules.ptr[e->module].facts;
   if (stmt->kind == MS_S_FOR && stmt->u.each.iter != NULL && stmt->u.each.iter->id < facts->node_count) {
     note_implicit_method(e, ms_facts_type(facts, stmt->u.each.iter->id), "next", stmt->pos, false);
@@ -497,82 +324,29 @@ static void visit_stmt(void *context, const MsStmt *stmt) {
   }
 }
 
-static void collect_edges(Effects *e) {
-  const MsVisitor visitor = {.ctx = e, .expr = visit_expr, .stmt = visit_stmt};
-  for (uint32_t node = 0; node < e->nodes.len; node++) {
-    e->holder = node;
-    e->module = e->nodes.ptr[node].module;
-    const MsFunc *func = e->nodes.ptr[node].func;
-    if (func != NULL) {
-      ms_walk_block(&visitor, func->body);
-    } else if (e->nodes.ptr[node].decl->kind == MS_D_CONST) {
-      ms_walk_expr(&visitor, e->nodes.ptr[node].decl->u.konst.value);
-    }
-  }
-  size_t index = 0;
-  while (index < e->edges.len) {
-    const uint32_t node = e->edges.ptr[index].node;
-    size_t end = index;
-    while (end < e->edges.len && e->edges.ptr[end].node == node) {
-      end++;
-    }
-    ReachEdge *edges = MS_ARENA_NEW_ARRAY(e->arena, ReachEdge, end - index);
-    uint32_t count = 0;
-    for (size_t at = index; at < end; at++) {
-      bool seen = false;
-      for (uint32_t prior = 0; prior < count && !seen; prior++) {
-        seen = edges[prior].callee == e->edges.ptr[at].callee;
-      }
-      if (!seen) {
-        edges[count++] = (ReachEdge){.callee = e->edges.ptr[at].callee, .pos = e->edges.ptr[at].pos};
-      }
-    }
-    e->nodes.ptr[node].edges = edges;
-    e->nodes.ptr[node].edge_count = count;
-    index = end;
-  }
-}
+/* ---- propagation & violation search ---- */
 
-/* ---- effect propagation and shortest violation path search ---- */
-
-static inline bool bits_has(const BitRows *rows, uint32_t row, uint32_t bit) {
-  return (rows->data[(size_t)row * rows->words + bit / 64] >> (bit % 64)) & 1;
-}
-
-static inline void bits_set(BitRows *rows, uint32_t row, uint32_t bit) {
-  rows->data[(size_t)row * rows->words + bit / 64] |= UINT64_C(1) << (bit % 64);
-}
-
-static BitRows new_rows(MsArena *arena, size_t count, uint32_t words) {
-  return (BitRows){.data = MS_ARENA_NEW_ARRAY(arena, uint64_t, count * words + 1), .words = words};
-}
-
-static bool row_any(const BitRows *rows, uint32_t row) {
-  for (uint32_t word = 0; word < rows->words; word++) {
-    if (rows->data[(size_t)row * rows->words + word] != 0) {
-      return true;
-    }
-  }
+static inline bool bits_has(const BitRows *r, uint32_t row, uint32_t bit) { return (r->data[(size_t)row * r->words + bit / 64] >> (bit % 64)) & 1; }
+static inline void bits_set(BitRows *r, uint32_t row, uint32_t bit) { r->data[(size_t)row * r->words + bit / 64] |= UINT64_C(1) << (bit % 64); }
+static BitRows new_rows(MsArena *a, size_t n, uint32_t words) { return (BitRows){.data = MS_ARENA_NEW_ARRAY(a, uint64_t, n * words + 1), .words = words}; }
+static bool row_any(const BitRows *r, uint32_t row) {
+  for (uint32_t w = 0; w < r->words; w++) if (r->data[(size_t)row * r->words + w] != 0) return true;
   return false;
 }
 
 static int64_t compare_by_label(uint8_t *env, const uint8_t *a, const uint8_t *b) {
   const Effects *e = (const Effects *)(void *)env;
-  uint32_t left = 0, right = 0;
-  __builtin_memcpy(&left, a, sizeof left);
-  __builtin_memcpy(&right, b, sizeof right);
-  return ms_span_compare(e->nodes.ptr[left].label, e->nodes.ptr[right].label);
+  uint32_t l = 0, r = 0;
+  __builtin_memcpy(&l, a, sizeof l);
+  __builtin_memcpy(&r, b, sizeof r);
+  return ms_span_compare(e->nodes.ptr[l].label, e->nodes.ptr[r].label);
 }
 
 static uint32_t reach_path(Effects *e, uint32_t start, uint32_t bit, const uint32_t **path) {
   const uint32_t n = (uint32_t)e->nodes.len;
-  uint32_t *parent = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, n);
-  uint32_t *queue = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, n);
-  uint32_t *next = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, n);
-  for (uint32_t index = 0; index < n; index++) {
-    parent[index] = REACH_NONE;
-  }
-  uint32_t head = 0, tail = 0;
+  uint32_t *parent = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, n), *queue = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, n),
+           *next = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, n), head = 0, tail = 0;
+  for (uint32_t i = 0; i < n; i++) parent[i] = REACH_NONE;
   queue[tail++] = start;
   while (head < tail) {
     const uint32_t at = queue[head++];
@@ -580,28 +354,20 @@ static uint32_t reach_path(Effects *e, uint32_t start, uint32_t bit, const uint3
     uint32_t count = 0;
     for (uint32_t edge = 0; edge < node->edge_count; edge++) {
       const uint32_t callee = node->edges[edge].callee;
-      if (bits_has(&e->out, callee, bit) && callee != start && parent[callee] == REACH_NONE) {
-        next[count++] = callee;
-      }
+      if (bits_has(&e->out, callee, bit) && callee != start && parent[callee] == REACH_NONE) next[count++] = callee;
     }
     ms_sort((uint8_t *)next, count, sizeof(uint32_t), compare_by_label, (uint8_t *)(void *)e);
-    for (uint32_t index = 0; index < count; index++) {
-      const uint32_t callee = next[index];
-      if (parent[callee] != REACH_NONE) {
-        continue;
-      }
+    for (uint32_t i = 0; i < count; i++) {
+      const uint32_t callee = next[i];
+      if (parent[callee] != REACH_NONE) continue;
       parent[callee] = at;
       if (bits_has(&e->declared, callee, bit)) {
-        uint32_t length = 1;
-        for (uint32_t cur = callee; cur != start; cur = parent[cur]) {
-          length++;
-        }
-        uint32_t *nodes = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, length);
-        for (uint32_t pos = length, cur = callee; pos > 0; pos--, cur = parent[cur]) {
-          nodes[pos - 1] = cur;
-        }
+        uint32_t len = 1;
+        for (uint32_t cur = callee; cur != start; cur = parent[cur]) len++;
+        uint32_t *nodes = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, len);
+        for (uint32_t pos = len, cur = callee; pos > 0; pos--, cur = parent[cur]) nodes[pos - 1] = cur;
         *path = nodes;
-        return length;
+        return len;
       }
       queue[tail++] = callee;
     }
@@ -612,113 +378,26 @@ static uint32_t reach_path(Effects *e, uint32_t start, uint32_t bit, const uint3
   return 1;
 }
 
-typedef struct Callers {
-  uint32_t *start;
-  uint32_t *list;
-} Callers;
-
-static Callers build_callers(const Effects *e) {
-  const uint32_t n = (uint32_t)e->nodes.len;
-  Callers callers = {.start = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, (size_t)n + 2)};
-  size_t total = 0;
-  for (uint32_t node = 0; node < n; node++) {
-    for (uint32_t edge = 0; edge < e->nodes.ptr[node].edge_count; edge++) {
-      callers.start[e->nodes.ptr[node].edges[edge].callee + 1]++;
-      total++;
-    }
-  }
-  for (uint32_t node = 0; node < n; node++) {
-    callers.start[node + 1] += callers.start[node];
-  }
-  callers.list = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, total + 1);
-  uint32_t *fill = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, (size_t)n + 1);
-  for (uint32_t node = 0; node < n; node++) {
-    for (uint32_t edge = 0; edge < e->nodes.ptr[node].edge_count; edge++) {
-      const uint32_t callee = e->nodes.ptr[node].edges[edge].callee;
-      callers.list[callers.start[callee] + fill[callee]++] = node;
-    }
-  }
-  return callers;
-}
-
 static bool pass_up(Effects *e, uint32_t callee, uint32_t caller) {
-  const bool keeps_own = row_any(&e->declared, caller);
-  const bool shields = e->nodes.ptr[caller].shields_ffi && e->ffi_bit != REACH_NONE;
-  const uint32_t ffi_word = shields ? e->ffi_bit / 64 : 0;
+  const bool keeps_own = row_any(&e->declared, caller), shields = e->nodes.ptr[caller].shields_ffi && e->ffi_bit != REACH_NONE;
+  const uint32_t ffi_word = shields ? e->ffi_bit / 64 : 0, words = e->out.words;
   const uint64_t ffi_mask = shields ? (UINT64_C(1) << (e->ffi_bit % 64)) : 0;
-  const uint32_t words = e->out.words;
   bool grew = false;
-  for (uint32_t word = 0; word < words; word++) {
-    const uint64_t incoming = e->out.data[(size_t)callee * words + word];
-    const uint64_t fresh = incoming & ~e->inner.data[(size_t)caller * words + word];
-    if (fresh == 0) {
-      continue;
-    }
-    e->inner.data[(size_t)caller * words + word] |= fresh;
+  for (uint32_t w = 0; w < words; w++) {
+    const uint64_t fresh = e->out.data[(size_t)callee * words + w] & ~e->inner.data[(size_t)caller * words + w];
+    if (fresh == 0) continue;
+    e->inner.data[(size_t)caller * words + w] |= fresh;
     if (!keeps_own) {
-      const uint64_t shown = (shields && word == ffi_word) ? (fresh & ~ffi_mask) : fresh;
-      const uint64_t added = shown & ~e->out.data[(size_t)caller * words + word];
-      if (added != 0) {
-        e->out.data[(size_t)caller * words + word] |= added;
-        grew = true;
-      }
+      const uint64_t shown = (shields && w == ffi_word) ? (fresh & ~ffi_mask) : fresh;
+      const uint64_t added = shown & ~e->out.data[(size_t)caller * words + w];
+      if (added != 0) { e->out.data[(size_t)caller * words + w] |= added; grew = true; }
     }
   }
   return grew;
 }
 
-static void propagate(Effects *e, const Callers *callers, bool *indirect) {
-  const uint32_t n = (uint32_t)e->nodes.len;
-  uint32_t *work = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, (size_t)n + 1);
-  bool *queued = MS_ARENA_NEW_ARRAY(e->arena, bool, (size_t)n + 1);
-  uint32_t top = 0;
-  for (uint32_t node = 0; node < n; node++) {
-    if (e->nodes.ptr[node].indirect_call) {
-      indirect[node] = true;
-      work[top++] = node;
-      queued[node] = true;
-    }
-  }
-  while (top > 0) {
-    const uint32_t callee = work[--top];
-    queued[callee] = false;
-    for (uint32_t at = callers->start[callee]; at < callers->start[callee + 1]; at++) {
-      const uint32_t caller = callers->list[at];
-      if (!indirect[caller]) {
-        indirect[caller] = true;
-        if (!queued[caller]) {
-          queued[caller] = true;
-          work[top++] = caller;
-        }
-      }
-    }
-  }
-  if (e->name_count == 0) {
-    return;
-  }
-  for (uint32_t node = 0; node < n; node++) {
-    if (row_any(&e->declared, node)) {
-      work[top++] = node;
-      queued[node] = true;
-    }
-  }
-  while (top > 0) {
-    const uint32_t callee = work[--top];
-    queued[callee] = false;
-    for (uint32_t at = callers->start[callee]; at < callers->start[callee + 1]; at++) {
-      const uint32_t caller = callers->list[at];
-      if (pass_up(e, callee, caller) && !queued[caller]) {
-        queued[caller] = true;
-        work[top++] = caller;
-      }
-    }
-  }
-}
-
 static bool effect_matches(MsSpan pattern, MsSpan effect) {
-  if (ms_span_is_text(pattern, "*")) {
-    return true;
-  }
+  if (ms_span_is_text(pattern, "*")) return true;
   if (ms_span_ends_with_text(pattern, ".*")) {
     const MsSpan prefix = ms_span_of(pattern.ptr, pattern.len - 2);
     return ms_span_starts_with(effect, prefix) && effect.len > prefix.len && effect.ptr[prefix.len] == '.';
@@ -726,249 +405,195 @@ static bool effect_matches(MsSpan pattern, MsSpan effect) {
   if (ms_span_starts_with_text(pattern, "*.")) {
     const MsSpan suffix = ms_span_of(pattern.ptr + 2, pattern.len - 2);
     size_t dot = effect.len;
-    while (dot > 0 && effect.ptr[dot - 1] != '.') {
-      dot--;
-    }
+    while (dot > 0 && effect.ptr[dot - 1] != '.') dot--;
     return dot > 0 && ms_span_equal(ms_span_of(effect.ptr + dot, effect.len - dot), suffix);
   }
   return ms_span_equal(pattern, effect);
 }
 
-static bool permitted(const EffectScope *scope, MsSpan effect) {
-  if (!scope->present) {
-    return true;
-  }
-  for (uint32_t index = 0; index < scope->count; index++) {
-    if (effect_matches(scope->patterns[index], effect)) {
-      return true;
-    }
-  }
+static bool permitted(const EffectScope *s, MsSpan effect) {
+  if (!s->present) return true;
+  for (uint32_t i = 0; i < s->count; i++) if (effect_matches(s->patterns[i], effect)) return true;
   return false;
 }
 
 static bool unpermitted(const ReachNode *node, MsSpan effect, bool *by_cap) {
   *by_cap = false;
-  if (node->cap.present && !permitted(&node->cap, effect)) {
-    *by_cap = true;
-    return true;
-  }
-  if (!node->allow_fn.present && !node->allow_file.present) {
-    return true;
-  }
-  return !(permitted(&node->allow_fn, effect) && permitted(&node->allow_file, effect));
+  if (node->cap.present && !permitted(&node->cap, effect)) { *by_cap = true; return true; }
+  return (!node->allow_fn.present && !node->allow_file.present) || !(permitted(&node->allow_fn, effect) && permitted(&node->allow_file, effect));
 }
 
 static bool directly_reaches(const Effects *e, uint32_t node, uint32_t bit) {
-  const ReachNode *callable = &e->nodes.ptr[node];
-  for (uint32_t edge = 0; edge < callable->edge_count; edge++) {
-    const uint32_t target = callable->edges[edge].callee;
-    if (bits_has(&e->declared, target, bit) || (!e->nodes.ptr[target].project && bits_has(&e->out, target, bit))) {
-      return true;
-    }
+  const ReachNode *c = &e->nodes.ptr[node];
+  for (uint32_t edge = 0; edge < c->edge_count; edge++) {
+    const uint32_t t = c->edges[edge].callee;
+    if (bits_has(&e->declared, t, bit) || (!e->nodes.ptr[t].project && bits_has(&e->out, t, bit))) return true;
   }
   return false;
 }
 
 static uint32_t slot_of_name(const Effects *e, MsSpan name) {
-  uint32_t low = 0, high = e->name_count;
-  while (low < high) {
-    const uint32_t middle = low + (high - low) / 2;
-    const int64_t order = ms_span_compare(e->names[middle], name);
-    if (order == 0) {
-      return middle;
-    }
-    if (order < 0) {
-      low = middle + 1;
-    } else {
-      high = middle;
-    }
+  uint32_t lo = 0, hi = e->name_count;
+  while (lo < hi) {
+    const uint32_t mid = lo + (hi - lo) / 2;
+    const int64_t ord = ms_span_compare(e->names[mid], name);
+    if (ord == 0) return mid;
+    if (ord < 0) lo = mid + 1; else hi = mid;
   }
   return REACH_NONE;
 }
 
 static void resolve_effects(Effects *e, MsReach *reach) {
-  const uint32_t count = (uint32_t)e->nodes.len;
-  uint32_t *node_modules = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, (size_t)count + 1);
-  uint32_t *node_decls = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, (size_t)count + 1);
-  reach->node_count = count;
-  reach->node_modules = node_modules;
-  reach->node_decls = node_decls;
-  reach->declared = MS_ARENA_NEW_ARRAY(e->arena, MsEffectNames, (size_t)count + 1);
-  reach->permits = MS_ARENA_NEW_ARRAY(e->arena, MsEffectNames, (size_t)count + 1);
-  reach->purity = MS_ARENA_NEW_ARRAY(e->arena, MsPurity, (size_t)count + 1);
+  const uint32_t n = (uint32_t)e->nodes.len;
+  uint32_t *node_mods = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, (size_t)n + 1), *node_decls = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, (size_t)n + 1);
+  reach->node_count = n; reach->node_modules = node_mods; reach->node_decls = node_decls;
+  reach->declared = MS_ARENA_NEW_ARRAY(e->arena, MsEffectNames, (size_t)n + 1);
+  reach->permits = MS_ARENA_NEW_ARRAY(e->arena, MsEffectNames, (size_t)n + 1);
+  reach->purity = MS_ARENA_NEW_ARRAY(e->arena, MsPurity, (size_t)n + 1);
   size_t total = 0;
-  for (uint32_t node = 0; node < count; node++) {
+  for (uint32_t node = 0; node < n; node++) {
     const ReachNode *r = &e->nodes.ptr[node];
-    node_modules[node] = r->module;
-    node_decls[node] = r->decl_node;
-    total += r->declared_count;
-    const EffectScope *scope = r->allow_fn.present ? &r->allow_fn : r->allow_file.present ? &r->allow_file : NULL;
-    if (r->project && scope != NULL) {
-      reach->permits[node] = (MsEffectNames){.names = scope->patterns, .count = scope->count};
-    }
+    node_mods[node] = r->module; node_decls[node] = r->decl_node; total += r->declared_count;
+    const EffectScope *s = r->allow_fn.present ? &r->allow_fn : r->allow_file.present ? &r->allow_file : NULL;
+    if (r->project && s != NULL) reach->permits[node] = (MsEffectNames){.names = s->patterns, .count = s->count};
   }
   MsSpan *all = MS_ARENA_NEW_ARRAY(e->arena, MsSpan, total + 1);
-  size_t filled = 0;
-  for (uint32_t node = 0; node < count; node++) {
-    for (uint32_t at = 0; at < e->nodes.ptr[node].declared_count; at++) {
-      all[filled++] = e->nodes.ptr[node].declared[at];
-    }
-  }
+  size_t filled = 0, distinct = 0;
+  for (uint32_t node = 0; node < n; node++) for (uint32_t at = 0; at < e->nodes.ptr[node].declared_count; at++) all[filled++] = e->nodes.ptr[node].declared[at];
   ms_sort((uint8_t *)all, filled, sizeof(MsSpan), ms_sort_compare_spans, NULL);
-  size_t distinct = 0;
-  for (size_t index = 0; index < filled; index++) {
-    if (distinct == 0 || ms_span_compare(all[distinct - 1], all[index]) != 0) {
-      all[distinct++] = all[index];
-    }
-  }
-  e->names = all;
-  e->name_count = (uint32_t)distinct;
-  e->ffi_bit = REACH_NONE;
-  for (uint32_t bit = 0; bit < e->name_count; bit++) {
-    if (ms_span_is_text(e->names[bit], "ffi")) {
-      e->ffi_bit = bit;
-      break;
-    }
-  }
+  for (size_t i = 0; i < filled; i++) if (distinct == 0 || ms_span_compare(all[distinct - 1], all[i]) != 0) all[distinct++] = all[i];
+  e->names = all; e->name_count = (uint32_t)distinct; e->ffi_bit = REACH_NONE;
+  for (uint32_t bit = 0; bit < e->name_count; bit++) if (ms_span_is_text(e->names[bit], "ffi")) { e->ffi_bit = bit; break; }
   const uint32_t words = (e->name_count + 63) / 64;
-  e->declared = new_rows(e->arena, count, words);
-  e->inner = new_rows(e->arena, count, words);
-  e->out = new_rows(e->arena, count, words);
-  for (uint32_t node = 0; node < count; node++) {
+  e->declared = new_rows(e->arena, n, words); e->inner = new_rows(e->arena, n, words); e->out = new_rows(e->arena, n, words);
+  for (uint32_t node = 0; node < n; node++) {
     for (uint32_t at = 0; at < e->nodes.ptr[node].declared_count; at++) {
       const uint32_t bit = slot_of_name(e, e->nodes.ptr[node].declared[at]);
-      bits_set(&e->declared, node, bit);
-      bits_set(&e->out, node, bit);
+      bits_set(&e->declared, node, bit); bits_set(&e->out, node, bit);
     }
   }
-  const Callers callers = build_callers(e);
-  bool *indirect = MS_ARENA_NEW_ARRAY(e->arena, bool, (size_t)count + 1);
-  propagate(e, &callers, indirect);
+  uint32_t *cstart = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, (size_t)n + 2), *fill = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, (size_t)n + 1);
+  size_t etotal = 0;
+  for (uint32_t node = 0; node < n; node++) {
+    for (uint32_t edge = 0; edge < e->nodes.ptr[node].edge_count; edge++) { cstart[e->nodes.ptr[node].edges[edge].callee + 1]++; etotal++; }
+  }
+  for (uint32_t node = 0; node < n; node++) cstart[node + 1] += cstart[node];
+  uint32_t *clist = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, etotal + 1);
+  for (uint32_t node = 0; node < n; node++) {
+    for (uint32_t edge = 0; edge < e->nodes.ptr[node].edge_count; edge++) {
+      const uint32_t callee = e->nodes.ptr[node].edges[edge].callee;
+      clist[cstart[callee] + fill[callee]++] = node;
+    }
+  }
+  bool *indirect = MS_ARENA_NEW_ARRAY(e->arena, bool, (size_t)n + 1), *queued = MS_ARENA_NEW_ARRAY(e->arena, bool, (size_t)n + 1);
+  uint32_t *work = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, (size_t)n + 1), top = 0;
+  for (uint32_t node = 0; node < n; node++) if (e->nodes.ptr[node].indirect_call) { indirect[node] = true; work[top++] = node; queued[node] = true; }
+  while (top > 0) {
+    const uint32_t callee = work[--top]; queued[callee] = false;
+    for (uint32_t at = cstart[callee]; at < cstart[callee + 1]; at++) {
+      const uint32_t caller = clist[at];
+      if (!indirect[caller]) { indirect[caller] = true; if (!queued[caller]) { queued[caller] = true; work[top++] = caller; } }
+    }
+  }
   if (e->name_count > 0) {
+    for (uint32_t node = 0; node < n; node++) if (row_any(&e->declared, node)) { work[top++] = node; queued[node] = true; }
+    while (top > 0) {
+      const uint32_t callee = work[--top]; queued[callee] = false;
+      for (uint32_t at = cstart[callee]; at < cstart[callee + 1]; at++) {
+        const uint32_t caller = clist[at];
+        if (pass_up(e, callee, caller) && !queued[caller]) { queued[caller] = true; work[top++] = caller; }
+      }
+    }
     MsReachViolation *found = NULL;
     uint32_t vcount = 0, vcap = 0;
-    for (uint32_t node = 0; node < count; node++) {
-      uint32_t ntotal = 0;
-      for (uint32_t bit = 0; bit < e->name_count; bit++) {
-        ntotal += bits_has(&e->out, node, bit) ? 1u : 0u;
-      }
+    for (uint32_t node = 0; node < n; node++) {
+      uint32_t ntotal = 0, nfill = 0;
+      for (uint32_t bit = 0; bit < e->name_count; bit++) ntotal += bits_has(&e->out, node, bit) ? 1u : 0u;
       MsSpan *nnames = MS_ARENA_NEW_ARRAY(e->arena, MsSpan, (size_t)ntotal + 1);
-      uint32_t nfill = 0;
-      for (uint32_t bit = 0; bit < e->name_count; bit++) {
-        if (bits_has(&e->out, node, bit)) {
-          nnames[nfill++] = e->names[bit];
-        }
-      }
+      for (uint32_t bit = 0; bit < e->name_count; bit++) if (bits_has(&e->out, node, bit)) nnames[nfill++] = e->names[bit];
       reach->declared[node] = (MsEffectNames){.names = nnames, .count = ntotal};
-      const ReachNode *callable = &e->nodes.ptr[node];
-      if (!callable->project) {
-        continue;
-      }
+      const ReachNode *c = &e->nodes.ptr[node];
+      if (!c->project) continue;
       for (uint32_t bit = 0; bit < e->name_count; bit++) {
         bool by_cap = false;
-        if (callable->entry && (!ms_span_is_text(e->names[bit], "ffi") || !directly_reaches(e, node, bit))) {
-          continue;
-        }
-        if (!bits_has(&e->inner, node, bit) || !unpermitted(callable, e->names[bit], &by_cap)) {
-          continue;
-        }
+        if ((c->entry && (!ms_span_is_text(e->names[bit], "ffi") || !directly_reaches(e, node, bit))) ||
+            !bits_has(&e->inner, node, bit) || !unpermitted(c, e->names[bit], &by_cap)) continue;
         if (vcount == vcap) {
           const uint32_t next_cap = vcap == 0 ? 8 : vcap * 2;
           MsReachViolation *grown = MS_ARENA_NEW_ARRAY(e->arena, MsReachViolation, next_cap);
-          for (uint32_t index = 0; index < vcount; index++) {
-            grown[index] = found[index];
-          }
-          found = grown;
-          vcap = next_cap;
+          for (uint32_t i = 0; i < vcount; i++) grown[i] = found[i];
+          found = grown; vcap = next_cap;
         }
-        const uint32_t *path = NULL;
-        const uint32_t length = reach_path(e, node, bit, &path);
-        MsSpan *labels = MS_ARENA_NEW_ARRAY(e->arena, MsSpan, length);
-        for (uint32_t index = 0; index < length; index++) {
-          labels[index] = e->nodes.ptr[path[index]].label;
-        }
-        const uint32_t first = length > 1 ? path[1] : node;
-        MsPos pos = callable->pos;
-        for (uint32_t edge = 0; edge < callable->edge_count; edge++) {
-          if (callable->edges[edge].callee == first) {
-            pos = callable->edges[edge].pos;
-            break;
-          }
-        }
-        found[vcount++] = (MsReachViolation){.file = callable->file,
-                                             .pos = pos,
-                                             .decl_pos = callable->pos,
-                                             .effect = e->names[bit],
-                                             .path = labels,
-                                             .path_count = length,
-                                             .package_cap = by_cap};
+        const uint32_t *path = NULL, len = reach_path(e, node, bit, &path);
+        MsSpan *labels = MS_ARENA_NEW_ARRAY(e->arena, MsSpan, len);
+        for (uint32_t i = 0; i < len; i++) labels[i] = e->nodes.ptr[path[i]].label;
+        const uint32_t first = len > 1 ? path[1] : node;
+        MsPos pos = c->pos;
+        for (uint32_t edge = 0; edge < c->edge_count; edge++) if (c->edges[edge].callee == first) { pos = c->edges[edge].pos; break; }
+        found[vcount++] = (MsReachViolation){.file = c->file, .pos = pos, .decl_pos = c->pos, .effect = e->names[bit],
+                                             .path = labels, .path_count = len, .package_cap = by_cap};
       }
     }
-    reach->violations = found;
-    reach->violation_count = vcount;
+    reach->violations = found; reach->violation_count = vcount;
   }
-  for (uint32_t node = 0; node < count; node++) {
-    reach->purity[node] = reach->declared[node].count > 0 ? MS_PURITY_EFFECTFUL
-                          : indirect[node]                ? MS_PURITY_AMBIENT_PURE
-                                                          : MS_PURITY_PURE;
+  for (uint32_t node = 0; node < n; node++) {
+    reach->purity[node] = reach->declared[node].count > 0 ? MS_PURITY_EFFECTFUL : indirect[node] ? MS_PURITY_AMBIENT_PURE : MS_PURITY_PURE;
   }
 }
 
 MsReach ms_check_effects(const MsCheckProgram *program, MsArena *arena) {
   Effects e = {.program = program, .arena = arena};
   add_nodes(&e);
-  collect_edges(&e);
+  const MsVisitor visitor = {.ctx = &e, .expr = visit_expr, .stmt = visit_stmt};
+  for (uint32_t node = 0; node < e.nodes.len; node++) {
+    e.holder = node; e.module = e.nodes.ptr[node].module;
+    const MsFunc *func = e.nodes.ptr[node].func;
+    if (func != NULL) ms_walk_block(&visitor, func->body);
+    else if (e.nodes.ptr[node].decl->kind == MS_D_CONST) ms_walk_expr(&visitor, e.nodes.ptr[node].decl->u.konst.value);
+  }
+  for (size_t i = 0; i < e.edges.len;) {
+    const uint32_t node = e.edges.ptr[i].node;
+    size_t end = i;
+    while (end < e.edges.len && e.edges.ptr[end].node == node) end++;
+    ReachEdge *edges = MS_ARENA_NEW_ARRAY(e.arena, ReachEdge, end - i);
+    uint32_t count = 0;
+    for (size_t at = i; at < end; at++) {
+      bool seen = false;
+      for (uint32_t p = 0; p < count && !seen; p++) seen = edges[p].callee == e.edges.ptr[at].callee;
+      if (!seen) edges[count++] = (ReachEdge){.callee = e.edges.ptr[at].callee, .pos = e.edges.ptr[at].pos};
+    }
+    e.nodes.ptr[node].edges = edges; e.nodes.ptr[node].edge_count = count;
+    i = end;
+  }
   MsReach reach = {0};
   resolve_effects(&e, &reach);
   if (e.issues.len > 0) {
     MsEffectDirectiveIssue *copy = MS_ARENA_NEW_ARRAY(arena, MsEffectDirectiveIssue, e.issues.len);
-    for (size_t i = 0; i < e.issues.len; i++) {
-      copy[i] = e.issues.ptr[i];
-    }
-    reach.directive_issues = copy;
-    reach.directive_issue_count = (uint32_t)e.issues.len;
+    for (size_t i = 0; i < e.issues.len; i++) copy[i] = e.issues.ptr[i];
+    reach.directive_issues = copy; reach.directive_issue_count = (uint32_t)e.issues.len;
   }
-  for (uint32_t m = 0; m < program->modules.len; m++) {
-    if (e.headers_loaded[m]) {
-      ms_directives_free(&e.headers[m]);
-    }
-  }
-  node_list_free(&e.nodes);
-  node_index_free(&e.by_decl);
-  default_map_free(&e.defaults);
-  edge_list_free(&e.edges);
-  issue_list_free(&e.issues);
+  for (uint32_t m = 0; m < program->modules.len; m++) if (e.headers_loaded[m]) ms_directives_free(&e.headers[m]);
+  node_list_free(&e.nodes); node_index_free(&e.by_decl); default_map_free(&e.defaults);
+  edge_list_free(&e.edges); issue_list_free(&e.issues);
   return reach;
 }
 
 uint32_t ms_reach_find(const MsReach *reach, uint32_t module, uint32_t decl_node) {
-  for (uint32_t i = 0; i < reach->node_count; i++) {
-    if (reach->node_modules[i] == module && reach->node_decls[i] == decl_node) {
-      return i;
-    }
-  }
+  for (uint32_t i = 0; i < reach->node_count; i++) if (reach->node_modules[i] == module && reach->node_decls[i] == decl_node) return i;
   return REACH_NONE;
 }
 
-void ms_effect_message(MsStrBuild *out, MsSpan label, const MsReachViolation *violation) {
-  ms_strbuild_append_text(out, "`");
-  ms_strbuild_append(out, label);
-  ms_strbuild_append_text(out, "` reaches ");
-  ms_strbuild_append(out, violation->effect);
-  if (violation->path_count > 1) {
+void ms_effect_message(MsStrBuild *out, MsSpan label, const MsReachViolation *v) {
+  ms_strbuild_append_text(out, "`"); ms_strbuild_append(out, label); ms_strbuild_append_text(out, "` reaches "); ms_strbuild_append(out, v->effect);
+  if (v->path_count > 1) {
     ms_strbuild_append_text(out, ": ");
-    for (uint32_t index = 0; index < violation->path_count; index++) {
-      ms_strbuild_append_text(out, index == 0 ? "" : " -> ");
-      ms_strbuild_append(out, violation->path[index]);
-    }
+    for (uint32_t i = 0; i < v->path_count; i++) { ms_strbuild_append_text(out, i == 0 ? "" : " -> "); ms_strbuild_append(out, v->path[i]); }
   }
-  if (violation->package_cap) {
-    ms_strbuild_append_text(out, "; this package's ms.toml does not declare ");
-    ms_strbuild_append(out, violation->effect);
+  if (v->package_cap) {
+    ms_strbuild_append_text(out, "; this package's ms.toml does not declare "); ms_strbuild_append(out, v->effect);
     ms_strbuild_append_text(out, ", so add it under [effects] in the package manifest or remove the call");
     return;
   }
-  ms_strbuild_append_text(out, "; permit it with `// ms: allow_effect ");
-  ms_strbuild_append(out, violation->effect);
+  ms_strbuild_append_text(out, "; permit it with `// ms: allow_effect "); ms_strbuild_append(out, v->effect);
   ms_strbuild_append_text(out, "`, move the call to the caller, or take a capability parameter");
 }
