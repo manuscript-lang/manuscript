@@ -160,15 +160,23 @@ fn var DurationScan.component() Void! {
 
 // The nanoseconds a duration text such as `1h30m` or `-250ms` holds. Malformed text is
 // `EBADMSG`, a value outside the `Int` range `ERANGE`.
+// Where the components of duration text start, after an optional sign; text with no
+// components is invalid.
+fn digits_start(data Bytes) Int! {
+	if data.is_empty() { return error(invalid_data()) }
+
+	first := data.get(0).to_int()
+	pos := if first == 45 or first == 43 { 1 } else { 0 }
+	if pos == data.length() { return error(invalid_data()) }
+
+	return ok(pos)
+}
+
 export fn parse_duration_nanos(text String) Int! {
 	data := text.to_bytes()
 	size := data.length()
-	if size == 0 { return error(invalid_data()) }
-
-	first := data.get(0).to_int()
-	negative := first == 45
-	pos := if negative or first == 43 { 1 } else { 0 }
-	if pos == size { return error(invalid_data()) }
+	pos := digits_start(data)?
+	negative := data.get(0).to_int() == 45
 	if size - pos == 1 and data.get(pos).to_int() == 48 { return ok(0) }
 
 	limit := if negative { -9223372036854775807 - 1 } else { -9223372036854775807 }

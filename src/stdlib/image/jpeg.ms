@@ -190,25 +190,30 @@ fn var JpegDecoder.read_frame(
 
 // Segments that only record a table or a flag: DQT, DHT, DRI, Adobe APP14 and JFIF.
 fn var JpegDecoder.read_misc(data Bytes, marker, body, length Int) Void! {
-	if marker == 219 {
-		self.read_quant(data, body, body + length - 2)?
-	} else if marker == 196 {
-		self.read_huffman(data, body, body + length - 2)?
-	} else if marker == 221 {
-		if length != 4 { return error(bad("bad JPEG restart interval")) }
+	if marker == 219 { return self.read_quant(data, body, body + length - 2) }
+	if marker == 196 { return self.read_huffman(data, body, body + length - 2) }
+	if marker == 221 { return self.read_restart_interval(data, body, length) }
 
-		self.restart = be16(data, body)
-	} else if marker == 238 {
-		if (
-			length >= 14 and data.get(body).to_int() == 65
-			and data.get(body + 1).to_int() == 100
-			and data.get(body + 2).to_int() == 111
-		) {
-			self.adobe = data.get(body + 11).to_int()
-		}
-	} else if marker == 224 {
-		self.jfif = true
+	if marker == 238 { self.read_adobe(data, body, length) }
+	if marker == 224 { self.jfif = true }
+}
+
+// Reads the restart interval of a DRI segment.
+fn var JpegDecoder.read_restart_interval(data Bytes, body, length Int) Void! {
+	if length != 4 { return error(bad("bad JPEG restart interval")) }
+
+	self.restart = be16(data, body)
+}
+
+// Reads the colour transform of an Adobe APP14 segment; other APP14 segments are
+// ignored.
+fn var JpegDecoder.read_adobe(data Bytes, body, length Int) Void {
+	if length < 14 or data.get(body).to_int() != 65 { return }
+	if data.get(body + 1).to_int() != 100 or data.get(body + 2).to_int() != 111 {
+		return
 	}
+
+	self.adobe = data.get(body + 11).to_int()
 }
 
 // The index of the component with frame id `id`, or -1; the last of several wins.
@@ -304,23 +309,26 @@ fn JpegDecoder.coded_blocks(members List[Int]) Int {
 	return self.mcus_x * self.mcus_y * per_mcu
 }
 
+// Allocates the coefficients of component `c` on its first scan; a progressive image
+// has to start with a DC scan.
+fn var JpegDecoder.allocate_member(head JpegScanHeader, c Int) Void! {
+	if self.progressive and (head.scan.ss != 0 or head.scan.ah != 0) {
+		return error(bad("progressive scan precedes its DC scan"))
+	}
+	if self.quants[self.comps[c].tq].is_empty() {
+		return error(bad("JPEG uses a missing quantization table"))
+	}
+
+	self.comps[c].quant = self.quants[self.comps[c].tq].clone()
+	self.comps[c].coef = jpeg_zeros(
+		self.comps[c].blocks_wide * self.comps[c].blocks_high * 64
+	)
+}
+
 // Allocates member `m`'s coefficients on its first scan and checks the tables it needs.
 fn var JpegDecoder.ready_member(head JpegScanHeader, m Int) Void! {
 	c := head.scan.members[m]
-
-	if self.comps[c].coef.is_empty() {
-		if self.progressive and (head.scan.ss != 0 or head.scan.ah != 0) {
-			return error(bad("progressive scan precedes its DC scan"))
-		}
-		if self.quants[self.comps[c].tq].is_empty() {
-			return error(bad("JPEG uses a missing quantization table"))
-		}
-
-		self.comps[c].quant = self.quants[self.comps[c].tq].clone()
-		self.comps[c].coef = jpeg_zeros(
-			self.comps[c].blocks_wide * self.comps[c].blocks_high * 64
-		)
-	}
+	if self.comps[c].coef.is_empty() { self.allocate_member(head, c)? }
 
 	needs_dc := not self.progressive or (head.scan.ss == 0 and head.scan.ah == 0)
 	needs_ac := not self.progressive or head.scan.ss > 0
@@ -412,13 +420,13 @@ fn var JpegDecoder.read_scan(data Bytes, body, end, length Int) Int! {
 	return ok(scan_end(data, bits.pos))
 }
 
-// Handles the segment of `marker` whose length field is at `at`; returns where the next
-// marker starts.
-fn var JpegDecoder.segment(data Bytes, marker, at Int, max_pixels Int?) Int! {
-	if marker == 216 { return error(bad("nested JPEG start marker")) }
-	if marker == 1 or (marker >= 208 and marker <= 215) or marker == 0 {
-		return ok(at)
-	}
+// Whether `marker` stands alone, with no length or body: TEM, RSTn and the padding 0.
+fn is_standalone_marker(marker Int) Bool {
+	return marker == 1 or (marker >= 208 and marker <= 215) or marker == 0
+}
+
+// The length of the segment whose length field is at `at`, checked against the data.
+fn segment_length(data Bytes, at Int) Int! {
 	if at + 2 > data.length() { return error(bad("truncated JPEG segment")) }
 
 	length := be16(data, at)
@@ -426,6 +434,16 @@ fn var JpegDecoder.segment(data Bytes, marker, at Int, max_pixels Int?) Int! {
 		return error(bad("truncated JPEG segment"))
 	}
 
+	return ok(length)
+}
+
+// Handles the segment of `marker` whose length field is at `at`; returns where the next
+// marker starts.
+fn var JpegDecoder.segment(data Bytes, marker, at Int, max_pixels Int?) Int! {
+	if marker == 216 { return error(bad("nested JPEG start marker")) }
+	if is_standalone_marker(marker) { return ok(at) }
+
+	length := segment_length(data, at)?
 	body := at + 2
 	end := at + length
 	if marker == 218 { return self.read_scan(data, body, end, length) }

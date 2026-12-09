@@ -156,10 +156,25 @@ fn parse_chunked(raw Bytes, start, radix Int) BigInt {
 	return parser.divide(start, total, levels)
 }
 
-export fn msstd_bigint_parse(text String, radix Int, max_digits Int?) BigInt! {
+// The most digits to read, from the radix and the optional bound; EINVAL when either is
+// out of range.
+fn digit_limit(radix Int, max_digits Int?) Int! {
 	lim := max_digits or 9223372036854775807
 	if radix < 2 or radix > 36 or lim < 0 { return einval() }
 
+	return ok(lim)
+}
+
+// Whether every byte of `raw[start..]` is a digit of `radix`.
+fn all_digits(raw Bytes, start, radix Int) Bool {
+	for i in start..raw.length() {
+		if digit_of(raw.get(i).to_int()) >= radix { return false }
+	}
+	return true
+}
+
+export fn msstd_bigint_parse(text String, radix Int, max_digits Int?) BigInt! {
+	lim := digit_limit(radix, max_digits)?
 	raw := text.view_bytes()
 	total := raw.length()
 	first := if total > 0 { raw.get(0).to_int() } else { 0 }
@@ -167,10 +182,7 @@ export fn msstd_bigint_parse(text String, radix Int, max_digits Int?) BigInt! {
 	neg := first == 45
 	if total - start > lim { return eoverflow() }
 	if total == start { return ebadmsg() }
-
-	for i in start..total {
-		if digit_of(raw.get(i).to_int()) >= radix { return ebadmsg() }
-	}
+	if not all_digits(raw, start, radix) { return ebadmsg() }
 	if is_pow2_radix(radix) { return ok(parse_pow2(raw, start, radix, neg)) }
 
 	val := parse_chunked(raw, start, radix)

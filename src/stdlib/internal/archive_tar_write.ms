@@ -87,9 +87,10 @@ type SplitUstar {
 	prefix, suffix Bytes
 }
 
-fn split_ustar(name Bytes) SplitUstar? {
+// The index of the slash where `name` splits into a ustar prefix and name, or -1. The
+// prefix may hold 155 bytes, so the split is the last slash within the first 156.
+fn ustar_slash(name Bytes) Int {
 	var length = name.length()
-	if length <= NAME_FIELD or not is_ascii(name) { return null }
 
 	if length > 156 {
 		length = 156
@@ -98,15 +99,18 @@ fn split_ustar(name Bytes) SplitUstar? {
 	}
 
 	var i = length
-	while i > 0 and name.get(i - 1).to_int() != 47 {
-		i -= 1
-	}
-	if i == 0 { return null }
+	while i > 0 and name.get(i - 1).to_int() != 47 { i -= 1 }
+	return i - 1
+}
 
-	i -= 1
+fn split_ustar(name Bytes) SplitUstar? {
+	if name.length() <= NAME_FIELD or not is_ascii(name) { return null }
+
+	i := ustar_slash(name)
+	if i <= 0 { return null }
 
 	suffix_length := name.length() - i - 1
-	if i == 0 or suffix_length > NAME_FIELD or suffix_length == 0 or i > PREFIX_FIELD {
+	if suffix_length > NAME_FIELD or suffix_length == 0 or i > PREFIX_FIELD {
 		return null
 	}
 
@@ -142,6 +146,44 @@ fn append_pax_record(var out BytesBuilder, key, value Bytes) Void {
 	out.append_bytes(rec.build())
 }
 
+// Whether `seg` is `count` dots: `.` or `..`.
+fn is_dots(seg Bytes, count Int) Bool {
+	if seg.length() != count { return false }
+
+	for i in 0..count {
+		if seg.get(i).to_int() != 46 { return false }
+	}
+	return true
+}
+
+// Adds a path segment to `stack`: empty and `.` segments vanish, and `..` removes the
+// one before it unless that is a `..` itself.
+fn push_segment(var stack List[Bytes], seg Bytes) Void {
+	if seg.is_empty() or is_dots(seg, 1) { return }
+
+	if (
+		is_dots(seg, 2) and not stack.is_empty()
+		and not is_dots(stack[stack.length() - 1], 2)
+	) {
+		void stack.pop()
+		return
+	}
+
+	stack.append(seg.clone())
+}
+
+// Adds the segments of the slash-separated `part` to `stack`.
+fn push_segments(var stack List[Bytes], part Bytes) Void {
+	var start = 0
+
+	for i in 0..(part.length() + 1) {
+		if i < part.length() and part.get(i).to_int() != 47 { continue }
+
+		push_segment(stack, part.view(start, i).clone())
+		start = i + 1
+	}
+}
+
 fn pax_header_name(name Bytes) Bytes {
 	var slash = name.length()
 	var k = name.length()
@@ -155,52 +197,16 @@ fn pax_header_name(name Bytes) Bytes {
 		k -= 1
 	}
 
-	dir := if slash < name.length() {
-		name.view(0, slash + 1).clone()
-	} else {
-		Bytes([])
-	}
+	dir := if slash < name.length() { name.view(
+		0, slash + 1
+	).clone() } else { Bytes([]) }
 	file := if slash < name.length() {
 		name.view(slash + 1, name.length()).clone()
 	} else {
 		name.clone()
 	}
-	parts := [dir, "PaxHeaders.0".to_bytes(), file]
 	var stack List[Bytes] = []
-
-	for part in parts {
-		var start = 0
-		plen := part.length()
-
-		for i in 0..(plen + 1) {
-			if i < plen and part.get(i).to_int() != 47 { continue }
-
-			seg := part.view(start, i).clone()
-			start = i + 1
-			if seg.is_empty() or (seg.length() == 1 and seg.get(0).to_int() == 46) {
-				continue
-			}
-
-			if (
-				seg.length() == 2 and seg.get(0).to_int() == 46
-				and seg.get(1).to_int() == 46
-			) {
-				if not stack.is_empty() {
-					last := stack[stack.length() - 1]
-
-					if not (
-						last.length() == 2 and last.get(0).to_int() == 46
-						and last.get(1).to_int() == 46
-					) {
-						void stack.pop()
-						continue
-					}
-				}
-			}
-
-			stack.append(seg)
-		}
-	}
+	for part in [dir, "PaxHeaders.0".to_bytes(), file] { push_segments(stack, part) }
 
 	var out = BytesBuilder()
 
@@ -269,45 +275,51 @@ fn raw_pax(var out BytesBuilder, name, data Bytes) Void {
 	pad_block(out)
 }
 
+// Names the entry in `blk`: as ustar prefix and name when they fit, else as a name with
+// a PAX header (written to `out` first) that holds the full path.
+fn put_name(var out, blk BytesBuilder, name Bytes) Void {
+	split := split_ustar(name)
+
+	if split != null {
+		put_string(blk, 0, NAME_FIELD, split.suffix)
+		put_string(blk, 345, PREFIX_FIELD, split.prefix)
+		return
+	}
+
+	if name.length() <= NAME_FIELD and is_ascii(name) {
+		put_string(blk, 0, NAME_FIELD, name)
+		return
+	}
+
+	var record = BytesBuilder()
+	append_pax_record(record, "path".to_bytes(), name)
+	raw_pax(out, pax_member_name(name), record.build())
+	put_string(blk, 0, NAME_FIELD, append_ascii(name, name.length()))
+}
+
+// The name of the PAX header member for `name`, without trailing slashes.
+fn pax_member_name(name Bytes) Bytes {
+	var pax_name = append_ascii(pax_header_name(name), NAME_FIELD)
+	while not pax_name.is_empty() and pax_name.get(
+		pax_name.length() - 1
+	).to_int() == 47 {
+		pax_name = pax_name.view(0, pax_name.length() - 1).clone()
+	}
+	return pax_name
+}
+
 export fn tar_write_entry(var out BytesBuilder, name, data Bytes, directory Bool) Bool {
 	size := if directory { 0 } else { data.length() }
 	if size >= MAX_USTAR_SIZE { return false }
 
 	var blk = make_zero_block()
-	split := split_ustar(name)
-
-	if (name.length() <= NAME_FIELD and is_ascii(name)) or split != null {
-		if split != null {
-			put_string(blk, 0, NAME_FIELD, split.suffix)
-			put_string(blk, 345, PREFIX_FIELD, split.prefix)
-		} else {
-			put_string(blk, 0, NAME_FIELD, name)
-		}
-	} else {
-		var record = BytesBuilder()
-		append_pax_record(record, "path".to_bytes(), name)
-
-		joined := pax_header_name(name)
-		var pax_name = append_ascii(joined, NAME_FIELD)
-		while (
-			not pax_name.is_empty()
-			and pax_name.get(pax_name.length() - 1).to_int() == 47
-		) {
-			pax_name = pax_name.view(0, pax_name.length() - 1).clone()
-		}
-		raw_pax(out, pax_name, record.build())
-
-		ascii := append_ascii(name, name.length())
-		put_string(blk, 0, NAME_FIELD, ascii)
-	}
+	put_name(out, blk, name)
 
 	mode := if directory { 448 } else { 384 }
 	flag := if directory { TAR_TYPE_DIR } else { TAR_TYPE_REG }
 	common_fields(blk, mode, size, flag, true)
 	out.append_bytes(blk.build())
-	if not directory {
-		out.append_bytes(data)
-	}
+	if not directory { out.append_bytes(data) }
 	pad_block(out)
 	return true
 }
