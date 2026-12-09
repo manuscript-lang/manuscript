@@ -1,4 +1,4 @@
-// expect-debug: allocs=14 alloc_bytes=40832 list_copies=2 list_copy_bytes=16008
+// expect-debug: allocs=13 alloc_bytes=32640 list_copies=1 list_copy_bytes=8000
 // expect-release: allocs=14 alloc_bytes=40832 list_copies=2 list_copy_bytes=16008
 // Clones of dead lists and a map over a dead list; without MIR inlining,
 // intra-procedural copyelim does not see across `sorted_copy` and `rebuild`.

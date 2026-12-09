@@ -539,6 +539,7 @@ typedef struct MirModule {
   MirFuncList funcs;
   uint32_t entry; /* function id or MIR_NONE */
   bool drops_cached; /* true once type_defs and alts are populated, so mir_needs_drop may memoize declaration types */
+  bool inline_leaves; /* the back end inlines nothing (Cranelift), so the optimiser copies small leaf bodies itself */
   bool single_thread; /* true when mir_optimize runs inside an outer parallel worker (no nested thread pool) */
   /* Declaration index by name id, MIR_NONE where the name declares nothing; the first declaration wins. */
   MirIdList by_func, by_type, by_extern;

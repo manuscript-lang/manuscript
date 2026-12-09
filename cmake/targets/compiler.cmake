@@ -80,7 +80,7 @@ ms_library(ms_own compiler/own
 
 ms_library(ms_opt compiler/opt
   SOURCES
-    opt_copyelim.c opt_deadfn.c opt_fuse.c
+    opt_copyelim.c opt_deadfn.c opt_fuse.c opt_leafinline.c
     opt_lastuse.c opt_pipeline.c opt_probe.c
     opt_range.c opt_range_eval.c opt_range_prove.c opt_simplify.c
     opt_simplify_fold.c opt_sortgen.c opt_sortthunk.c opt_strfast.c opt_strfuse.c opt_unwind.c
@@ -88,6 +88,8 @@ ms_library(ms_opt compiler/opt
 
 ms_executable(opt_unit compiler/opt SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/opt_fuse_unit.c LINK ms_opt ms_mir ms_base)
 add_test(NAME opt_fuse COMMAND opt_unit)
+ms_executable(opt_leafinline_unit compiler/opt SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/opt_leafinline_unit.c LINK ms_opt ms_mir ms_base)
+add_test(NAME opt_leafinline COMMAND opt_leafinline_unit)
 
 ms_executable(mir_c_abi_unit compiler/mir SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/mir_c_abi_unit.c LINK ms_mir ms_base)
 add_test(NAME mir_c_abi COMMAND mir_c_abi_unit)
