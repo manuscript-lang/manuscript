@@ -3,12 +3,12 @@
 ## Summary
 
 - Problem: two commands of the C driver are short of the Rust ones because the C checker has no occurrence index (every resolved declaration and use, keyed by identity). `ms diagram --format html` ships an empty type-hint table, and `ms search_symbol` finds standard-library symbols only. The Rust index is `crates/ms-lsp/src/index.rs` (1.5k lines) with `nav.rs` and `query.rs`.
-- Change: `src/tooling/occurrence.c` builds the index of the user modules from the checker's facts (types per node, refs per node, call and local tables). Entries carry module, byte range, identity key, declaration and write flags, and type. `html` uses it for the hints; `search_symbol` uses it for declarations (workspace scan), hover text and references.
-- Not changed: the facts, the checker, the Rust crates, the HTML page, and the identity key spelling (`symbol:<file>:<offset>`, `field:`, `case:`, `method:`, `operation:`, `parameter:`, `binding:`), so entries sort and group as the Rust index does.
+- Change: `src/tooling/occurrence.c` builds the index of the user modules from the checker's facts (types per node, refs per node, call and local tables). Entries carry module, byte range, identity key, declaration and write flags, and type. `ms search` and `ms lsp` use it for declarations (workspace scan), hover text and references.
+- Not changed: the Rust crates, the HTML page, and the order of entries (file, offset, identity kind in the old key-prefix order), so entries sort and group as the Rust index does.
 
 ## Status
 
-Implemented in stages on this branch, 2026-11-22. Direction (coordinator, relaying Chinmay): gaps are not acceptable, every command at parity; reuse a Manuscript index if one exists, otherwise build it. No Manuscript language-server port or index exists in this checkout (`src/ms` is empty, no `.ms` file implements one), so the index is C in the tooling layer, small and data-oriented.
+Implemented 2026-11-22; name sites recorded by the front end 2026-12-09 (see Design). The HTML diagram's hint table, part of the first motivation, no longer reads this index; its unused `ms_occurrence_type_hints` is deleted. Direction (coordinator, relaying Chinmay): gaps are not acceptable, every command at parity; reuse a Manuscript index if one exists, otherwise build it. No Manuscript language-server port or index exists in this checkout (`src/ms` is empty, no `.ms` file implements one), so the index is C in the tooling layer, small and data-oriented.
 
 ## Problem
 
@@ -16,13 +16,25 @@ Implemented in stages on this branch, 2026-11-22. Direction (coordinator, relayi
 
 ## Design
 
-One pass per user module over the syntax tree with the module's facts:
+One walk per user module over the syntax tree with the module's facts:
 
-1. Declarations: each module symbol (at its header name), type fields, enum cases, interface operations, methods, imports, parameters, and every binding site (patterns, loop and arm variables, lambda parameters).
+1. Declarations: each module symbol, type fields, enum cases, interface operations, methods, imports, parameters, and every binding site (patterns, loop and arm variables, lambda parameters).
 2. Uses: names and members with a ref, constructor calls and labels, match arms, assignments.
 3. Written type references and type parameters.
 
-Entries are sorted by (file, offset, key) and de-duplicated on (file, offset, key), as the Rust index does. The hint table keeps the entries whose type resolves, and a constant shows its value type.
+Entries are sorted by (file, offset, identity) and de-duplicated, as the Rust index does. `ms_occurrence_at` finds the entry under a byte by binary search.
+
+### Recorded name sites (2026-12-09)
+
+The first version rebuilt positions and scopes the checker had thrown away: it scanned header text for declared names, re-resolved type-parameter scopes, and formatted each identity as a string (`symbol:<file>:<offset>`) that `src/lsp` parsed back. Now the front end records them once:
+
+- The parser keeps where a declared name is written: `MsDecl.name_pos`, the loop variable's `name_pos`, beside the existing `MsMethod.pos` and `MsArmBinding.pos`.
+- `MsTypeRefRecord` keeps each written type's name offset, name, and the alias it went through.
+- `ms_check_param_variable` stamps a type variable with the module and offset of the parameter that declares it, so a use finds its parameter without a scope walk.
+- An identity is an `MsIdentity` struct (kind, file, owner, name, offset), compared with `ms_identity_equal`; names compare as text so the editor's two checked programs agree.
+- Module-cache records carry no offset or name. Both index users check with `recover`, which skips the cache.
+
+Measured on 5,924 tracked `.ms` files against the previous build: the index and semantic tokens are identical on all but 6 files, each a case the text scan got wrong (arm payload names on a later line, a receiver's own type parameters, `N` in `Array[Int, N]`, methods on a rejected receiver).
 
 ## Alternatives considered
 

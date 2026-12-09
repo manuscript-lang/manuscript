@@ -529,6 +529,7 @@ MS_NODISCARD static bool for_statement(Parser *p, MsStmt *st, MsStmt **out) {
     if (!parse_need_token(p, MS_T_Name, &name_token))
       return false;
     name = parse_sym(p, name_token);
+    st->u.each.name_pos = name_token.pos;
   }
   if (parse_kind(p) == MS_T_Name && parse_text_is(p, parse_peek(p), "of"))
     return parse_fail(p, parse_peek(p), ms_span_of_text("for uses 'in', not 'of'; write 'for item in items { ... }'"));

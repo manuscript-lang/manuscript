@@ -93,11 +93,16 @@ typedef struct MsLocalRecord {
 
 MS_LIST_DEFINE(MsLocalRecordList, ms_local_record_list, MsLocalRecord)
 
-/* A written type of a user module, as the resolver read it: the node id of the reference and its checked type. */
+/* A written type of a user module, as the resolver read it: the node id of the reference and its checked type. The
+ * written name's site (`offset`, `name`, `alias`) is kept for the tools that index names; a record restored from the
+ * module cache has none, so they check without that cache. */
 typedef struct MsTypeRefRecord {
   uint32_t module;
   MsNode node;
   MsTy ty;
+  uint32_t offset;  /* where the type is written */
+  MsName name;      /* the name written there; MS_NAME_EMPTY for a function or array type */
+  MsSymbolId alias; /* the alias the name resolved through, else 0 */
 } MsTypeRefRecord;
 
 MS_LIST_DEFINE(MsTypeRefRecordList, ms_type_ref_record_list, MsTypeRefRecord)
@@ -269,6 +274,9 @@ MsTypeParams ms_check_decl_type_params(const MsDecl *decl);
 
 /* A fresh name for a symbol or variable, unique across the program (`<prefix><serial>`). */
 MsName ms_check_unique_id(MsCheckProgram *program, const char *prefix);
+
+/* A fresh type variable for `param`, a type parameter written in `module`. */
+MsTy ms_check_param_variable(MsCheckProgram *program, uint32_t module, const MsTypeParam *param);
 
 /* Gives each type-like and generic declaration of `module` its type variables, and a nominal type that
  * carries them as arguments. */
