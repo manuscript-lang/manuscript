@@ -14,7 +14,7 @@ import (
 )
 
 fn faulting(var exchange HttpExchange) Void! {
-	big := "x".repeat(1000000)
+	big := "x".repeat(40000000)
 	xs List[Int] := []
 	n := xs[big.length()]
 	if big.length() + n > 5 { return ok() }
@@ -24,7 +24,7 @@ test "a faulting handler releases the values its frames own" {
 	server := expect_ok(serve(address: "127.0.0.1:0", handler: faulting))?
 	before := (expect_ok(memory_usage())?).resident
 
-	for i in 0..100 {
+	for i in 0..20 {
 		var client = expect_ok(connect(server.address(), timeout: 2.seconds()).wait())?
 		send(client, "GET / HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n")?
 
@@ -33,11 +33,12 @@ test "a faulting handler releases the values its frames own" {
 		if not head.starts_with("HTTP/1.1 500") { return error(Error(head)) }
 	}
 
-	// Each leaked fault kept 1 MB, so 100 faults would grow the process by 100 MB; the
-	// allocator keeps some freed blocks resident (about 21 MB on Linux arm64), which is
-	// not growth.
+	// Each leaked fault kept 40 MB, so 20 faults would grow the process by 800 MB. The
+	// block is above the allocator's largest mmap threshold, so freeing it returns it
+	// at once, and the measurement is the process's resident memory, which also counts
+	// the files that run at the same time as this one (up to about 45 MB in a batch).
 	grown := (expect_ok(memory_usage())?).resident - before
-	if grown > 45000000 { return error(Error(f"resident memory grew {grown} bytes")) }
+	if grown > 400000000 { return error(Error(f"resident memory grew {grown} bytes")) }
 }
 
 fn hanging(var exchange HttpExchange) Void! {
@@ -47,9 +48,8 @@ fn hanging(var exchange HttpExchange) Void! {
 // Closing cancels the hanging handlers at once rather than waiting out their sleep.
 fn hanging_server() HttpServer! {
 	return serve(
-		address: "127.0.0.1:0",
-		handler: hanging,
-		options: HttpServerOptions(grace: 0.seconds()),
+		address: "127.0.0.1:0", handler: hanging,
+		options: HttpServerOptions(grace: 0.seconds())
 	)
 }
 
@@ -98,7 +98,6 @@ test "a fetch cancelled by its timeout frees the request state its frames own" {
 	// moves it by a few kilobytes in one round. So the check fails only when no round
 	// came back near where it started.
 	var least = 0
-	var seen = ""
 
 	for round in 0..3 {
 		before := (expect_ok(memory_usage())?).heap_used
@@ -116,9 +115,7 @@ test "a fetch cancelled by its timeout frees the request state its frames own" {
 
 		// The method, URLs, header vectors and pool key leaked about 340 bytes per
 		// cancelled fetch.
-		first := (expect_ok(memory_usage())?).heap_used - before
-		grown := settled_growth(before, 2000 * 64)?
-		seen = seen + f" {first}->{grown}"
+		grown := (expect_ok(memory_usage())?).heap_used - before
 		if round == 0 or grown < least {
 			least = grown
 		}
@@ -127,28 +124,8 @@ test "a fetch cancelled by its timeout frees the request state its frames own" {
 	if least > 2000 * 64 {
 		return error(Error(
 			f"heap grew at least {least} bytes in every round of 2000 cancelled fetches"
-				+ f" (each round, at close and after settling:{seen})"
 		))
 	}
-}
-
-// How far the heap stays above `before`. A cancelled fetch's connection and the
-// listener's unclaimed connections close on the network thread after the fetch
-// returns, so their memory comes back a little later; a leak never does. So this
-// looks again for up to a second while the heap is above `limit`, and keeps the
-// lowest figure.
-fn settled_growth(before, limit Int) Int! {
-	var least = (expect_ok(memory_usage())?).heap_used - before
-	var looks = 0
-
-	while least > limit and looks < 50 {
-		sleep(20.milliseconds()).wait()?
-		now := (expect_ok(memory_usage())?).heap_used - before
-		if now < least { least = now }
-		looks += 1
-	}
-
-	return ok(least)
 }
 
 test "a fetch cancelled while it waits for the response frees the cancellation error" {
@@ -192,203 +169,43 @@ test "a fetch cancelled while it waits for the response frees the cancellation e
 }
 // expect-exit: 0
 // expect-tests: passed=4 failed=0
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
+// expect-stderr: HTTP stream handler fault: index 40000000 out of range for length 0; use get_or(index, default) to avoid the fault
 // expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
+// expect-stderr: HTTP stream handler fault: index 40000000 out of range for length 0; use get_or(index, default) to avoid the fault
 // expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
+// expect-stderr: HTTP stream handler fault: index 40000000 out of range for length 0; use get_or(index, default) to avoid the fault
 // expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
+// expect-stderr: HTTP stream handler fault: index 40000000 out of range for length 0; use get_or(index, default) to avoid the fault
 // expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
+// expect-stderr: HTTP stream handler fault: index 40000000 out of range for length 0; use get_or(index, default) to avoid the fault
 // expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
+// expect-stderr: HTTP stream handler fault: index 40000000 out of range for length 0; use get_or(index, default) to avoid the fault
 // expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
+// expect-stderr: HTTP stream handler fault: index 40000000 out of range for length 0; use get_or(index, default) to avoid the fault
 // expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
+// expect-stderr: HTTP stream handler fault: index 40000000 out of range for length 0; use get_or(index, default) to avoid the fault
 // expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
+// expect-stderr: HTTP stream handler fault: index 40000000 out of range for length 0; use get_or(index, default) to avoid the fault
 // expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
+// expect-stderr: HTTP stream handler fault: index 40000000 out of range for length 0; use get_or(index, default) to avoid the fault
 // expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
+// expect-stderr: HTTP stream handler fault: index 40000000 out of range for length 0; use get_or(index, default) to avoid the fault
 // expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
+// expect-stderr: HTTP stream handler fault: index 40000000 out of range for length 0; use get_or(index, default) to avoid the fault
 // expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
+// expect-stderr: HTTP stream handler fault: index 40000000 out of range for length 0; use get_or(index, default) to avoid the fault
 // expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
+// expect-stderr: HTTP stream handler fault: index 40000000 out of range for length 0; use get_or(index, default) to avoid the fault
 // expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
+// expect-stderr: HTTP stream handler fault: index 40000000 out of range for length 0; use get_or(index, default) to avoid the fault
 // expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
+// expect-stderr: HTTP stream handler fault: index 40000000 out of range for length 0; use get_or(index, default) to avoid the fault
 // expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
+// expect-stderr: HTTP stream handler fault: index 40000000 out of range for length 0; use get_or(index, default) to avoid the fault
 // expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
+// expect-stderr: HTTP stream handler fault: index 40000000 out of range for length 0; use get_or(index, default) to avoid the fault
 // expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
+// expect-stderr: HTTP stream handler fault: index 40000000 out of range for length 0; use get_or(index, default) to avoid the fault
 // expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
-// expect-stderr:   at http-fault-leak.ms:19 in faulting
-// expect-stderr: HTTP stream handler fault: index 1000000 out of range for length 0; use get_or(index, default) to avoid the fault
+// expect-stderr: HTTP stream handler fault: index 40000000 out of range for length 0; use get_or(index, default) to avoid the fault
 // expect-stderr:   at http-fault-leak.ms:19 in faulting
