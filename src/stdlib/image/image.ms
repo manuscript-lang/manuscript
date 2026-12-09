@@ -9,7 +9,7 @@ import (
 	unsupported,
 	zeroed from "@std/image/codec.ms",
 	decode_jpeg from "@std/image/jpeg.ms",
-	jpeg_encode from "@std/image/jpeg_encode.ms",
+	JpegSettings, jpeg_encode from "@std/image/jpeg_encode.ms",
 	decode_png, encode_png from "@std/image/png.ms",
 	decode_ppm, encode_ppm from "@std/image/ppm.ms",
 )
@@ -386,8 +386,14 @@ fn Image.encode(format ImageFormat) Bytes! {
 // images first. A width or height above 65535 returns EOVERFLOW.
 fn Image.encode_jpeg(options JpegOptions = JpegOptions()) Bytes! {
 	return jpeg_encode(
-		self.width, self.height, self.mode.channels(), self.pixels, options.quality,
-		options.chroma == Chroma.Quarter, options.restart_interval
+		self.width,
+		self.height,
+		self.mode.channels(),
+		self.pixels,
+		JpegSettings(
+			quality: options.quality, quarter: options.chroma == Chroma.Quarter,
+			restart_interval: options.restart_interval
+		),
 	)
 }
 
