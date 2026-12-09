@@ -11,6 +11,7 @@
 #include "base/arena.h"
 #include "base/intern.h"
 #include "base/safe.h"
+#include "base/sha256.h"
 #include "compiler/project/lint_config.h"
 #include "compiler/syntax/ast.h"
 #include "compiler/syntax/parse.h"
@@ -86,12 +87,36 @@ typedef struct MsGraphDiag {
   MsDiag diag;
 } MsGraphDiag;
 
+/* One source file as read: its text, its sha256 once something asks for it, and its tree once it parsed without
+ * problems. A load makes one per module; a file from disk loaded with MsLoadOptions.sources lives in that table
+ * instead, so every later load in the process shares the one read, hash and parse. */
+typedef struct MsSourceFile {
+  MsSpan text;
+  MsArena *keep; /* the table's arena when the table holds this file, where its tree goes; else NULL */
+  MsModule tree; /* set when `parsed` */
+  bool parsed, hashed;
+  uint8_t digest[MS_SHA256_HEX_LEN]; /* set when `hashed`: ms_source_file_digest */
+} MsSourceFile;
+
+/* The sha256 of the file's text as 64 hex bytes, computed on the first call. */
+const uint8_t *ms_source_file_digest(MsSourceFile *file);
+
+/* The files of a process that loads many targets (`ms check` of a workspace), by canonical path. Their
+ * trees intern into the table's own names, layered over `base` (or NULL), so every load given the table must parse
+ * and check with `ms_sources_names`, one load at a time. A file is read once: a change on disk during the process is
+ * not seen, so a caller that must re-read (MS_CACHE=verify, an editor) loads without a table. */
+typedef struct MsSources MsSources;
+MS_NODISCARD MsSources *ms_sources_new(const MsNames *base);
+void ms_sources_free(MsSources *sources);
+MsNames *ms_sources_names(MsSources *sources);
+
 /* One parsed local module. `targets[i]` is the index in MsGraph.modules of what `syntax.imports[i]` names, or
  * MS_NO_MODULE for a standard-library import. A module's imports come before it in the graph. */
 typedef struct MsGraphModule {
   MsSpan name;   /* logical path: relative to the project root */
   MsSpan path;   /* canonical file */
-  MsSpan source; /* the text as read */
+  MsSpan source; /* the text as read: `file->text` */
+  MsSourceFile *file;
   bool missing;  /* the file an import names does not exist: an editor keeps checking with an empty stand-in */
   MsSpan std_name; /* `math/math.ms` when this file is the checkout copy of that bundled module (`src/stdlib/math/math.ms`); else empty */
   MsModule syntax;
@@ -142,6 +167,7 @@ typedef struct MsLoadOptions {
   const MsSpan *extra_files; /* more standalone files loaded with the first (`ms test a.ms b.ms`); the source root widens to
                                 hold them all */
   size_t extra_count;
+  MsSources *sources; /* files kept across the loads of this process, or NULL; `names` must be its names */
 } MsLoadOptions;
 
 /* Loads the module `filename` (a .ms file, or an ms.toml) with every local module it imports, as the Rust

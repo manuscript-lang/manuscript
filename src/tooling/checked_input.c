@@ -50,6 +50,10 @@ static void open_mod_cache(const MsGraph *graph, bool disable, MsCache *out) {
   ms_strbuild_free(&root);
 }
 
+static MsNames *input_names(MsCheckedInput *checked) {
+  return checked->sources != NULL ? ms_sources_names(checked->sources) : &checked->names;
+}
+
 static void add_finding(MsArena *arena, FindingList *findings, MsSpan file, const char *phase, MsPos pos,
                         MsSpan message) {
   finding_list_push(findings, (Finding){.file = ms_arena_copy(arena, file), .phase = phase,
@@ -152,7 +156,9 @@ bool ms_checked_input_load_graph(MsArena *arena, MsCheckedInput *checked, MsSpan
   checked->load_start_ns = ms_clock_ns();
   int64_t mark = checked->load_start_ns;
   const struct MsStdCache *cache = checked->all_std ? NULL : checked->std_cache;
-  if (cache != NULL) {
+  if (checked->sources != NULL) {
+    checked->names = (MsNames){0};
+  } else if (cache != NULL) {
     ms_names_init_over(&checked->names, ms_std_cache_names(cache));
   } else {
     ms_names_init(&checked->names);
@@ -160,7 +166,8 @@ bool ms_checked_input_load_graph(MsArena *arena, MsCheckedInput *checked, MsSpan
   MsLoadOptions load = extra != NULL ? *extra : (MsLoadOptions){0};
   load.tests = load.tests || target == MS_INPUT_TESTS;
   load.partial = ms_parse_partial;
-  ms_project_load(arena, &checked->names, filename, &load, &checked->graph);
+  load.sources = checked->sources;
+  ms_project_load(arena, input_names(checked), filename, &load, &checked->graph);
   ms_build_time_step(report, "  load", &mark);
   const MsGraph *graph = &checked->graph;
   if (target == MS_INPUT_PROGRAM && graph->project_root.len > 0 && graph->library && graph->diagnostic_count == 0) {
@@ -180,7 +187,7 @@ bool ms_checked_input_finish_check(MsArena *arena, MsCheckedInput *checked, MsIn
   int64_t total_mark = checked->load_start_ns;
   int64_t mark = ms_clock_ns();
   if (checked->graph.deferred_parse) {
-    ms_project_finish_parse(arena, &checked->names, &checked->graph);
+    ms_project_finish_parse(arena, input_names(checked), &checked->graph);
     ms_build_time_step(report, "  parse", &mark);
     finding_add_graph(&checked->graph, &checked->findings);
     if (checked->findings.len > 0) {
@@ -202,7 +209,7 @@ bool ms_checked_input_finish_check(MsArena *arena, MsCheckedInput *checked, MsIn
       .mod_keep_keys = mod_cache.mode != MS_CACHE_OFF ? &checked->mod_keep_keys : NULL,
       .mod_any_stored = &checked->mod_any_stored,
   };
-  ms_check_graph_with(&checked->program, &checked->names, graph, &check_options);
+  ms_check_graph_with(&checked->program, input_names(checked), graph, &check_options);
   ms_build_time_step(report, "  check", &mark);
   const MsOwnCacheOptions own_options = {
       .cache = mod_cache.mode != MS_CACHE_OFF ? &mod_cache : NULL,
@@ -215,7 +222,7 @@ bool ms_checked_input_finish_check(MsArena *arena, MsCheckedInput *checked, MsIn
   ms_build_time_step(report, "  own", &mark);
   ms_build_time_step(report, "frontend", &total_mark);
   checked->checked = true;
-  finding_add_check(&checked->program, &checked->names, &checked->findings);
+  finding_add_check(&checked->program, input_names(checked), &checked->findings);
   checked->entry = ms_entry_module(&checked->program, graph);
   if (checked->findings.len == 0 && target == MS_INPUT_PROGRAM) {
     ms_require_main(arena, &checked->program, checked->entry, false, &checked->findings);
