@@ -141,6 +141,9 @@ static void gl_begin(MirBuilder *b, MirModule *m, MsName name, const MirParam *p
   mir_b_params(b, out, nparams);
 }
 
+/* Returns `value` (MIR_NONE for none) and finishes the glue function. */
+static uint32_t gl_ret(MirBuilder *b, MirValue value) { return mir_b_ret(b, value), mirgl_finish(b); }
+
 static void gl_free(MirBuilder *b, MirValue v) { (void)mir_b_emit1(b, MOP_Free, v, mir_imm_none(), MIR_NONE); }
 
 static MirValue gl_alloc(MirBuilder *b, uint32_t alloc_ext, int64_t size) {
@@ -205,9 +208,15 @@ static uint32_t drop_type(const GlCx *cx) {
   MirBuilder b;
   MirValue value;
   gl_begin(&b, cx->module, cx->name, &cx->param, 1, MIR_VOID, &value);
+  const uint32_t own = cx->module->type_defs.ptr[cx->data->id].drop_fn1;
+  if (own != 0) {
+    /* The type's own `drop` changes the value in place, so it runs on a slot; the fields it leaves are released after. */
+    const MirValue slot = mir_b_slot_with(&b, cx->ty, value, true);
+    (void)mir_b_call1(&b, own - 1, slot);
+    value = mir_b_take(&b, slot, cx->ty);
+  }
   mir_b_type_release(&b, value, cx->data->id, 0);
-  mir_b_ret(&b, MIR_NONE);
-  return mirgl_finish(&b);
+  return gl_ret(&b, MIR_NONE);
 }
 
 static uint32_t drop_opt(const GlCx *cx) {
@@ -221,8 +230,7 @@ static uint32_t drop_opt(const GlCx *cx) {
   mir_b_drop(&b, boxed ? mir_b_opt_unbox(&b, value, cx->data->elem) : mir_b_opt_get(&b, value, cx->data->elem));
   mir_b_jmp(&b, done);
   mir_b_switch_to(&b, done);
-  mir_b_ret(&b, MIR_NONE);
-  return mirgl_finish(&b);
+  return gl_ret(&b, MIR_NONE);
 }
 
 /* Array glue visits each element once; the storage is the frame's or the holder's, so nothing is freed. Drop releases
@@ -248,8 +256,7 @@ static uint32_t array_glue(const GlCx *cx, bool clone) {
   const MirValue next = mir_b_binop(&b, MOP_IAdd, index, mir_b_iconst(&b, 1));
   mir_b_br(&b, head, &next, 1);
   mir_b_switch_to(&b, done);
-  mir_b_ret(&b, MIR_NONE);
-  return mirgl_finish(&b);
+  return gl_ret(&b, MIR_NONE);
 }
 
 static void drop_elements(MirBuilder *b, MirValue list, MirValue start, MirTy elem) {
@@ -286,8 +293,7 @@ static uint32_t drop_list_end(MirModule *module, MirTy ty, MsName name, bool wit
   gl_free(&b, p[0]);
   mir_b_jmp(&b, done);
   mir_b_switch_to(&b, done);
-  mir_b_ret(&b, MIR_NONE);
-  return mirgl_finish(&b);
+  return gl_ret(&b, MIR_NONE);
 }
 
 uint32_t mir_glue_list_release(MirModule *module, MirTy ty) {
@@ -308,8 +314,7 @@ static uint32_t drop_obj(const GlCx *cx) {
   (void)mir_b_call_rt2(&b, drop, mir_b_type_desc(&b, cx->ty), slot);
   mir_b_jmp(&b, done);
   mir_b_switch_to(&b, done);
-  mir_b_ret(&b, MIR_NONE);
-  return mirgl_finish(&b);
+  return gl_ret(&b, MIR_NONE);
 }
 
 static uint32_t drop_iface(const GlCx *cx) {
@@ -329,8 +334,7 @@ static uint32_t drop_iface(const GlCx *cx) {
   gl_free(&b, mir_b_emit1(&b, MOP_IfaceData, value, mir_imm_none(), MIR_PTR));
   mir_b_jmp(&b, done);
   mir_b_switch_to(&b, done);
-  mir_b_ret(&b, MIR_NONE);
-  return mirgl_finish(&b);
+  return gl_ret(&b, MIR_NONE);
 }
 
 static uint32_t drop_alt(const GlCx *cx) {
@@ -386,8 +390,7 @@ static uint32_t drop_alt(const GlCx *cx) {
     }
   }
   mir_b_switch_to(&b, done);
-  mir_b_ret(&b, MIR_NONE);
-  return mirgl_finish(&b);
+  return gl_ret(&b, MIR_NONE);
 }
 
 static uint32_t mirgl_make_drop(MirModule *module, MirLayouts *layouts, MirTy ty, bool recursive) {
@@ -415,13 +418,13 @@ static uint32_t clone_type(const GlCx *cx) {
   MirBuilder b;
   MirValue value;
   gl_begin(&b, module, cx->name, &cx->param, 1, cx->ty, &value);
+  if (def->clone_fn1 != 0) return gl_ret(&b, mir_b_call1(&b, def->clone_fn1 - 1, value));
   MirValue *fields = MS_ARENA_NEW_ARRAY(&module->arena, MirValue, def->nfields);
   for (uint32_t i = 0; i < def->nfields; i++) {
     const MirTy fty = def->fields[i].ty;
     fields[i] = mir_b_clone(&b, mir_b_type_get(&b, value, id, i, fty), fty);
   }
-  mir_b_ret(&b, mir_b_emit(&b, MOP_TypeNew, fields, def->nfields, mir_imm_type(id), cx->ty));
-  return mirgl_finish(&b);
+  return gl_ret(&b, mir_b_emit(&b, MOP_TypeNew, fields, def->nfields, mir_imm_type(id), cx->ty));
 }
 
 static uint32_t clone_opt(const GlCx *cx) {
@@ -434,8 +437,7 @@ static uint32_t clone_opt(const GlCx *cx) {
   mir_b_switch_to(&b, some);
   mir_b_ret(&b, mir_b_opt_some(&b, mir_b_clone(&b, mir_b_opt_get(&b, value, elem), elem), cx->ty));
   mir_b_switch_to(&b, none);
-  mir_b_ret(&b, mir_b_opt_none(&b, cx->ty));
-  return mirgl_finish(&b);
+  return gl_ret(&b, mir_b_opt_none(&b, cx->ty));
 }
 
 static uint32_t clone_list(const GlCx *cx) {
@@ -458,8 +460,7 @@ static uint32_t clone_list(const GlCx *cx) {
   const MirValue next_args[2] = {mir_b_binop(&b, MOP_IAdd, index, mir_b_iconst(&b, 1)), grown};
   mir_b_br(&b, head, next_args, 2);
   mir_b_switch_to(&b, exit);
-  mir_b_ret(&b, acc);
-  return mirgl_finish(&b);
+  return gl_ret(&b, acc);
 }
 
 static MirValue emit_slot_copy_call(MirBuilder *b, MirTy ty, MirValue value, uint32_t rt_fn, MirValue first_arg) {
@@ -475,8 +476,7 @@ static uint32_t clone_obj(const GlCx *cx) {
   MirBuilder b;
   MirValue value;
   gl_begin(&b, cx->module, cx->name, &cx->param, 1, cx->ty, &value);
-  mir_b_ret(&b, emit_slot_copy_call(&b, cx->ty, value, copy, mir_b_type_desc(&b, cx->ty)));
-  return mirgl_finish(&b);
+  return gl_ret(&b, emit_slot_copy_call(&b, cx->ty, value, copy, mir_b_type_desc(&b, cx->ty)));
 }
 
 static uint32_t clone_alt(const GlCx *cx) {
@@ -559,8 +559,7 @@ static uint32_t mirgl_make_slot_drop(MirModule *module, MirTy ty) {
   MirValue slot;
   gl_begin(&b, module, mirgl_name(module, module->funcs.len, "slot_drop"), &gl_ptr_param, 1, MIR_VOID, &slot);
   mir_b_drop(&b, mir_b_take(&b, slot, ty));
-  mir_b_ret(&b, MIR_NONE);
-  return mirgl_finish(&b);
+  return gl_ret(&b, MIR_NONE);
 }
 
 static uint32_t mirgl_make_slot_copy(MirModule *module, MirTy ty) {
@@ -569,8 +568,7 @@ static uint32_t mirgl_make_slot_copy(MirModule *module, MirTy ty) {
   MirValue slots[2];
   gl_begin(&b, module, mirgl_name(module, module->funcs.len, "slot_copy"), ptrs, 2, MIR_VOID, slots);
   mir_b_put(&b, slots[1], mir_b_clone(&b, mir_b_load(&b, slots[0], ty), ty));
-  mir_b_ret(&b, MIR_NONE);
-  return mirgl_finish(&b);
+  return gl_ret(&b, MIR_NONE);
 }
 
 static uint32_t mirgl_make_block_drop(MirModule *module, MirTy ty) {
@@ -580,8 +578,7 @@ static uint32_t mirgl_make_block_drop(MirModule *module, MirTy ty) {
   gl_begin(&b, module, mirgl_name(module, module->funcs.len, "block_drop"), &gl_ptr_param, 1, MIR_VOID, &block);
   if (needs) { mir_b_drop(&b, mir_b_take(&b, block, ty)); }
   gl_free(&b, block);
-  mir_b_ret(&b, MIR_NONE);
-  return mirgl_finish(&b);
+  return gl_ret(&b, MIR_NONE);
 }
 
 static uint32_t mirgl_make_block_clone(MirModule *module, MirLayouts *layouts, MirTy ty) {
@@ -594,8 +591,7 @@ static uint32_t mirgl_make_block_clone(MirModule *module, MirLayouts *layouts, M
   const MirValue copy = mir_b_clone(&b, mir_b_load(&b, block, ty), ty);
   const MirValue fresh = gl_alloc(&b, alloc, size);
   mir_b_put(&b, fresh, copy);
-  mir_b_ret(&b, fresh);
-  return mirgl_finish(&b);
+  return gl_ret(&b, fresh);
 }
 
 static uint32_t mirgl_make_block_clone_deny(MirModule *module) {
@@ -648,8 +644,7 @@ static uint32_t mirgl_wrap_deep_drop(MirModule *module, MirGlue *glue, MirLayout
   (void)mir_b_call_rt(&b, leave, NULL, 0);
   mir_b_jmp(&b, done);
   mir_b_switch_to(&b, done);
-  mir_b_ret(&b, MIR_NONE);
-  return mirgl_finish(&b);
+  return gl_ret(&b, MIR_NONE);
 }
 
 static uint32_t mirgl_wrap_deep_clone(MirModule *module, MirGlue *glue, MirTy ty, uint32_t body) {
@@ -665,8 +660,7 @@ static uint32_t mirgl_wrap_deep_clone(MirModule *module, MirGlue *glue, MirTy ty
   mir_b_switch_to(&b, grow);
   mir_b_ret(&b, emit_slot_copy_call(&b, ty, value, grown, mir_b_emit0(&b, MOP_FuncAddr, mir_imm_func(slot_copy), MIR_PTR)));
   mir_b_switch_to(&b, run);
-  mir_b_ret(&b, mir_b_emit1(&b, MOP_Call, value, mir_imm_func(body), ty));
-  return mirgl_finish(&b);
+  return gl_ret(&b, mir_b_emit1(&b, MOP_Call, value, mir_imm_func(body), ty));
 }
 
 typedef struct Capture {
@@ -719,8 +713,7 @@ static uint32_t mirgl_make_closure_drop(MirModule *module, MirLayouts *layouts, 
     if (captures[i].dropped) { mir_b_drop(&b, mir_b_take(&b, at, captures[i].ty)); }
   }
   if (!framed) { gl_free(&b, object); }
-  mir_b_ret(&b, MIR_NONE);
-  return mirgl_finish(&b);
+  return gl_ret(&b, MIR_NONE);
 }
 
 static uint32_t mirgl_make_closure_clone(MirModule *module, MirGlue *glue, MirLayouts *layouts, uint32_t closure) {
@@ -744,8 +737,7 @@ static uint32_t mirgl_make_closure_clone(MirModule *module, MirGlue *glue, MirLa
   }
   mir_b_put(&b, mirgl_ptr_at(&b, object, 8), mir_b_emit0(&b, MOP_FuncAddr, mir_imm_func(drop), MIR_PTR));
   for (uint32_t i = 0; i < count; i++) { mir_b_put(&b, mirgl_ptr_at(&b, object, captures[i].offset), copies[i]); }
-  mir_b_ret(&b, object);
-  return mirgl_finish(&b);
+  return gl_ret(&b, object);
 }
 
 /* ---- demand analysis, planning, and driver ---- */

@@ -197,7 +197,10 @@ MirValue fn_raw_function(LowerFn *fn, MsSymbolId id, const MsCall *call, const M
   const MirTy elem = fn_type(fn, call->type_args[0]);
   if (ms_span_is_text(name, "raw_take") && argc == 1) return mir_b_take(&fn->b, args[0], elem);
   if (ms_span_is_text(name, "raw_view") && argc == 1) return mir_b_load(&fn->b, args[0], elem);
-  if (ms_span_is_text(name, "raw_put") && argc == 2) return mir_b_store(&fn->b, args[0], args[1]), mir_b_unit(&fn->b);
+  if (ms_span_is_text(name, "raw_put") && argc == 2) {
+    /* The slot becomes the value's owner, as a list element's slot does. */
+    return mir_b_store_or_put(&fn->b, args[0], args[1], mir_needs_drop(fn->cx->module, elem)), mir_b_unit(&fn->b);
+  }
   MirLayouts layouts;
   mir_layouts_init(&layouts, fn->cx->module);
   const int64_t bytes = (int64_t)mir_type_mem(&layouts, elem).size;

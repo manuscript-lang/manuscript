@@ -148,6 +148,17 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
   td->c_packed = decl != NULL && decl->kind == MS_D_TYPE && decl->u.type.packed;
   td->fields = fields;
   td->nfields = (uint32_t)def->fields.len;
+  if (ms_check_drops(cx->program, ty)) {
+    /* A field that needs a release could be moved out of the record, and `drop` would then run on half a value. */
+    for (uint32_t i = 0; i < (uint32_t)def->fields.len; i++) {
+      if (mir_needs_drop(cx->module, fields[i].ty)) return (void)lower_fail(cx, "a standard type with its own `drop` holds only fields that need no release"), result;
+    }
+    const uint32_t drop = lower_named_method(cx, ty, MS_HOOK_DROP);
+    const uint32_t clone = ms_check_property(cx->program, ty, MS_PROPERTY_CLONABLE) ? lower_named_method(cx, ty, MS_HOOK_CLONE) : MIR_NONE;
+    td = &cx->module->type_defs.ptr[id];
+    td->drop_fn1 = drop != MIR_NONE ? drop + 1 : 0;
+    td->clone_fn1 = clone != MIR_NONE ? clone + 1 : 0;
+  }
   return result;
 }
 

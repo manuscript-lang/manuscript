@@ -75,20 +75,53 @@ fn var StdList[T].pop() T? {
 	return raw_take[T](raw_at[T](self.ptr, self.len))
 }
 
-// Drops every value, last first, then frees the buffer. Stands in for the drop hook the
-// proposal adds; until then a `StdList` is closed like a resource and is not
-// `Clonable`.
-fn move StdList[T].close() Void {
-	var at = self.len
+// Runs when a list's life ends: drops every value, last first, then frees the buffer.
+fn var StdList[T].drop() Void {
+	while self.len > 0 {
+		self.len -= 1
 
-	while at > 0 {
-		at -= 1
-
-		gone := raw_take[T](raw_at[T](self.ptr, at))
+		gone := raw_take[T](raw_at[T](self.ptr, self.len))
 	}
 
 	if self.cap != 0 {
 		block Ptr[UInt8]? := self.ptr
 		msrt_free(block)
 	}
+}
+
+// A list holding a clone of every value, with room for exactly that many.
+fn StdList[T Clonable].clone() StdList[T] {
+	var out = StdList[T]()
+	if self.len == 0 { return out }
+
+	fresh Ptr[T]? := msrt_realloc(null, self.len * raw_size[T]())
+	out.ptr = fresh
+	out.cap = self.len
+
+	while out.len < self.len {
+		raw_put[T](
+			raw_at[T](out.ptr, out.len),
+			raw_view[T](raw_at[T](self.ptr, out.len)).clone()
+		)
+		out.len += 1
+	}
+
+	return out
+}
+
+// Reports whether both lists hold equal values in the same order.
+fn StdList[T Equal].equals(other StdList[T]) Bool {
+	if self.len != other.len { return false }
+
+	var at UInt = 0
+
+	while at < self.len {
+		if raw_view[T](raw_at[T](self.ptr, at)) != raw_view[T](raw_at[T](other.ptr, at)) {
+			return false
+		}
+
+		at += 1
+	}
+
+	return true
 }

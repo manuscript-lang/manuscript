@@ -1,7 +1,8 @@
 /* compiler/check/hooks.h: the methods lowering calls on a value without the source naming them.
  *
- * Closing a binding, hashing a map key, showing a value in text, encoding it as JSON, iterating it, applying an
- * operator to records and running a test fixture's hooks all look a method up by name on the value's type. A
+ * Closing a binding, dropping or cloning a standard type that owns raw memory, hashing a map key, showing a value
+ * in text, encoding it as JSON, iterating it, applying an operator to records and running a test fixture's hooks
+ * all look a method up by name on the value's type. A
  * bundled standard method no checked body names but one of these reaches is still needed, so the lazy standard
  * checker (check.c) restores these methods for every type a checked body mentions, and lowering looks up
  * a method through `lower_named_method(cx, type, MsHook)`, so a lookup of a name not in this table does not compile. */
@@ -12,7 +13,7 @@
 
 /* One entry per method lowering may call on a value: the enumerator and the method's name. */
 #define MS_HOOK_METHODS(X)                                                                                         \
-  X(CLOSE, "close") X(CLONE, "clone") X(EQUALS, "equals") X(HASH, "hash") X(COMPARE, "compare")                  \
+  X(CLOSE, "close") X(DROP, "drop") X(CLONE, "clone") X(EQUALS, "equals") X(HASH, "hash") X(COMPARE, "compare") \
   X(TO_STRING, "to_string") X(TO_JSON, "to_json") X(ENTRIES, "entries") X(VALUES, "values") X(NEXT, "next")      \
   X(ADD, "add") X(SUBTRACT, "subtract") X(MULTIPLY, "multiply") X(DIVIDE, "divide") X(REMAINDER, "remainder")    \
   X(QUOTIENT, "quotient") X(MODULO, "modulo") X(EQUAL, "equal") X(NEGATE, "negate")                              \
