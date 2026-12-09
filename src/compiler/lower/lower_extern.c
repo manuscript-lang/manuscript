@@ -309,7 +309,8 @@ static bool optional_extern_call(LowerFn *fn, MsName name, uint32_t module, cons
 /* ---- runtime call entry (`extern fn`, embed/bytes decode, C errno) ---- */
 
 /* C's default argument promotions for a value passed through `...`: narrow integers become an int and a Float32 a
- * double, so neither back end sees (or has to guess) an argument narrower than C reads. */
+ * double, so neither back end sees (or has to guess) an argument narrower than C reads. MOP_Conv between these is a
+ * leaf copy: registers already hold narrow integers sign- or zero-extended and a Float32 as a rounded double. */
 static MirTy vararg_promoted(MirTy ty) {
   switch (ty) {
     case MIR_INT8: case MIR_INT16: case MIR_UINT8: case MIR_UINT16: return MIR_INT32;
