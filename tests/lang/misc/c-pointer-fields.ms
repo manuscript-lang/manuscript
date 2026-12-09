@@ -60,7 +60,7 @@ test "a binding of read() borrows the C struct, so changes reach C memory" {
 	r.inner.x = 3
 	r.flag = true
 	bump(p)
-	expect_equal(r.a, 41)?
+	expect_equal(p.read().a, 41)?
 	expect_equal(p.read().tag, 7)?
 	expect_equal(p.read().inner.y, 6)?
 	expect_equal(p.read().small[1], 1)?
@@ -68,7 +68,7 @@ test "a binding of read() borrows the C struct, so changes reach C memory" {
 	expect_equal(p.read().flag, true)?
 	expect_equal(total(p.as_const()), 56)?
 
-	copy := r.inner
+	copy := p.read().inner
 	expect_equal(copy.y, 6)?
 	free(raw)
 }

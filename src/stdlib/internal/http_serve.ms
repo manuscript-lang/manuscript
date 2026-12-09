@@ -1379,17 +1379,19 @@ fn finish_h1_request(box_ptr, fast_ptr Ptr[ServeEx], failure Int) Bool {
 			err_st = 504
 		}
 
+		keep_alive := box.keep_alive
 		drained := if force_close { false } else { drain_h1_body(box_ptr, conn, slots) }
 		var close_conn = (
 			force_close
 			or not drained
-			or box.keep_alive == 0
+			or keep_alive == 0
 			or ms_serve_rt_conn_get(conn, CONN_IS_CLOSING) != 0
 		)
+		var after = box_ptr.read()
 		wrote := try_write_h1_error(
 			conn,
 			slots,
-			box.dcache_sec,
+			after.dcache_sec,
 			err_st,
 			err_msg,
 			close_conn,
@@ -1411,6 +1413,7 @@ fn finish_h1_request(box_ptr, fast_ptr Ptr[ServeEx], failure Int) Bool {
 	}
 
 	var ok_open = true
+	keeps_alive := box.keep_alive
 
 	if box.response_started == 0 {
 		var flush_len = 0
@@ -1455,7 +1458,7 @@ fn finish_h1_request(box_ptr, fast_ptr Ptr[ServeEx], failure Int) Bool {
 	close_conn := (
 		not ok_open
 		or not drained
-		or box.keep_alive == 0
+		or keeps_alive == 0
 		or ms_serve_rt_conn_get(conn, CONN_IS_CLOSING) != 0
 	)
 
@@ -2803,13 +2806,11 @@ fn pump_h2_unread(
 				if s.task != 0 { ms_task_cancel(s.task) }
 			}
 		} else if ev_kind == H2_EV_GOAWAY {
-			c2 := cptr.read()
+			var c2 = cptr.read()
 
 			if c2.goaway_sent == 0 {
-				var cm = c2
-				cm.goaway_sent = 1
-				cptr.write(cm)
-				h2_submit_goaway(ng, cm.last_stream_id, H2_NO_ERROR)
+				c2.goaway_sent = 1
+				h2_submit_goaway(ng, c2.last_stream_id, H2_NO_ERROR)
 			}
 		} else if ev_kind == H2_EV_WINDOW {
 			wake_h2_window(cptr, ev_sid)
@@ -2894,9 +2895,8 @@ fn serve_h2_conn(rt_conn Ptr[Void]) Void {
 
 		if ms_serve_rt_conn_get(rt_conn, CONN_IS_CLOSING) != 0 {
 			if c_now.goaway_sent == 0 {
-				var cm = c_now
+				var cm = cptr.read()
 				cm.goaway_sent = 1
-				cptr.write(cm)
 				h2_submit_goaway(ng, cm.last_stream_id, H2_NO_ERROR)
 				h2_flush_writer(cptr)
 			}

@@ -258,6 +258,26 @@ static void push_pattern_borrows(Borrows *pass, const MsPattern *pattern, const 
   }
 }
 
+/* `p` when `value` is `p.read()` of a C struct through a named `Ptr` or `ConstPtr`: the binding borrows C memory. */
+static const MsExpr *c_read_pointer(const Borrows *pass, const MsExpr *value) {
+  const MsExpr *callee = value->kind == MS_E_CALL ? value->u.call.callee : NULL;
+  if (callee == NULL || callee->kind != MS_E_MEMBER || !ms_own_is_name(callee->u.member.left) ||
+      !ms_span_is_text(ms_names_span(pass->program->names, callee->u.member.name), "read") ||
+      ms_ty_kind(&pass->program->types, ms_facts_type(pass->facts, value->id)) != MS_TY_TYPE) {
+    return NULL;
+  }
+  MsTy pointer = ms_facts_type(pass->facts, callee->u.member.left->id);
+  if (ms_ty_is(&pass->program->types, pointer, MS_BUILTIN_Nullable)) pointer = ms_ty_args(&pass->program->types, pointer)[0];
+  return ms_ty_is(&pass->program->types, pointer, MS_BUILTIN_Ptr) || ms_ty_is(&pass->program->types, pointer, MS_BUILTIN_ConstPtr)
+             ? callee->u.member.left : NULL;
+}
+
+/* Handing a `Ptr` to a call, or writing through it, may change or free the memory it points at. */
+static bool changes_c_memory(const Borrows *pass, const MsExpr *call, const MsExpr *value, bool is_recv) {
+  if (!ms_own_is_name(value) || !ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, value->id), MS_BUILTIN_Ptr)) return false;
+  return !is_recv || ms_span_is_text(ms_names_span(pass->program->names, call->u.call.callee->u.member.name), "write");
+}
+
 static void note_bind(Borrows *pass, const MsStmt *stmt) {
   const MsPattern *pattern = stmt->u.bind.pattern;
   const MsExpr *value = stmt->u.bind.value;
@@ -269,6 +289,12 @@ static void note_bind(Borrows *pass, const MsStmt *stmt) {
       ms_bind_of(pass->facts, pattern->id, &binding) && origin_of_arg(pass, mv->u.member.left, &source)) {
     push_borrow(pass, (Borrow){.binding = binding, .name = pattern->u.name, .at = value->pos,
                                .method_value = true, .root = source.root, .place = source.place}, false);
+    return;
+  }
+  const MsExpr *pointer = pattern != NULL && value != NULL ? c_read_pointer(pass, value) : NULL;
+  if (pointer != NULL && ms_bind_of(pass->facts, pointer->id, &source.root)) {
+    source.place = pointer;
+    push_pattern_borrows(pass, pattern, &source, stmt->u.bind.is_mutable, false);
     return;
   }
   if (pattern == NULL || value == NULL || !origin_of_arg(pass, value, &source)) return;
@@ -631,7 +657,9 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
     const MsExpr *value = ms_own_call_arg_expr(expr, arg, &is_recv);
     if (value == NULL) continue;
     if ((arg->flags & MS_PARAM_MOVE) != 0 && !is_recv && ms_own_is_name(value)) note_change(pass, value, false, true, expr->id);
-    if ((arg->flags & MS_PARAM_VAR) != 0) note_change(pass, value, false, false, expr->id);
+    if ((arg->flags & MS_PARAM_VAR) != 0 || (fact->callee.kind != MS_REF_TYPE && changes_c_memory(pass, expr, value, is_recv))) {
+      note_change(pass, value, false, false, expr->id);
+    }
   }
 }
 

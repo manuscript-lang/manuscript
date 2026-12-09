@@ -54,15 +54,15 @@ fn CFn[F].equals(other CFn[F]) Bool { ... }
 // never becomes a function pointer.
 fn CFn[F].address() UInt64 { ... }
 
-// Reads the C value or C struct at this address (unaligned), as a copy. To read one
-// field of a C struct in place, write `p.field`. Reading through a dangling pointer is
-// undefined, as in C.
+// Reads the C value or C struct at this address (unaligned). A C struct is borrowed:
+// `r := p.read()` reads `r.f` in place and `var r = p.read()` changes it in place;
+// handing `p` to a call while the borrow is in use is an error. Reading through a
+// dangling pointer is undefined, as in C.
 // ms: effect ffi
 fn Ptr[T].read() T { ... }
 
-// Writes the C value or C struct `value` at this address (unaligned). To write one
-// field of a C struct in place, write `p.field = value`. Writing through a dangling
-// pointer is undefined, as in C.
+// Replaces the C value or C struct at this address with `value` (unaligned). Writing
+// through a dangling pointer is undefined, as in C.
 // ms: effect ffi
 fn Ptr[T].write(value T) Void { ... }
 

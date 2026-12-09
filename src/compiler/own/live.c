@@ -336,6 +336,7 @@ static MsLiveSet walk_live_stmt(MsLivePass *pass, const MsStmt *stmt, MsLiveSet 
       const MsLivePath prefix = {.names = path.names, .len = path.len - 1};
       remove_group(&live, binding, &prefix);
       live_record(pass, root->id, binding, path, &live);
+      if (pass->borrow_mode) live_insert(&live, binding, no_path, stmt->id); /* writing a field writes through a borrow */
     } else live_expr(pass, target, &live);
     live_expr(pass, stmt->u.assign.value, &live);
     return live;
