@@ -174,3 +174,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A function pointer comes from a pointer by `to_fn`](a-function-pointer-comes-from-a-pointer-by-to-fn.md): `dlsym` results become `CFn[F]` through one cast op; `CFn` calls take `.pointer()` arguments; dl tests run with ms1 in `dist-smoke`.
 - [Ownership diagnostics offer clone last](ownership-diagnostics-offer-clone-last.md)
 - [split, lines and fields return views](split-lines-and-fields-return-views-of-the-receiver.md): views are read from the declaration's `&`, not a `@borrows` mark.
+- [An owned-element array is a pointer to frame storage](an-owned-element-array-is-a-pointer-to-frame-storage.md): `MK_ARRAY` with `ArrayGet`/`ArraySet`; the checker rejects it as a result, field or type argument until holders carry it inline.

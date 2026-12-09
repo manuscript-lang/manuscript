@@ -8,7 +8,7 @@
 
 static bool result_is_borrow(const MirModule *module, const MirFunc *func, const MirInst *inst) {
   switch ((MirOp)inst->op) {
-  case MOP_TypeGet: case MOP_AltGet: case MOP_ListGet: case MOP_ListGetU:
+  case MOP_TypeGet: case MOP_AltGet: case MOP_ListGet: case MOP_ListGetU: case MOP_ArrayGet:
   case MOP_OptGet: case MOP_ClosureCap: case MOP_Load: case MOP_StrLit:
   case MOP_BytesLit: case MOP_ConstView: case MOP_OptView: case MOP_AltPlain: case MOP_OptNone:
     return true;
@@ -82,6 +82,9 @@ void mir_arg_modes(const MirModule *module, const MirFunc *func, const MirInst *
     return;
   case MOP_Put: case MOP_DropIf:
     one_moved(out, count, 1);
+    return;
+  case MOP_ArraySet:
+    one_moved(out, count, 2);
     return;
   case MOP_Call:
     if (inst->imm.tag == MI_FUNC) { param_modes(module->funcs.ptr[inst->imm.a].params, module->funcs.ptr[inst->imm.a].nparams, out, count); return; }

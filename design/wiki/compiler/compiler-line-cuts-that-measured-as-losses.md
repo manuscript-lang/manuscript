@@ -9,8 +9,10 @@ Verified (2026-12-09, `43afe568`, ms1 164k lines, `MS_CACHE=off`): these shrink 
 - Deleting `copyelim`: flat in callgrind but `count-check` allocation counts rise. `MS_CACHE` is a mode (`off`, `verify`), not a directory; with the cache on, an `MS_OPT_OFF` or emitter experiment reuses old objects.
 - One backend walker for LLVM and Cranelift: about 1.2k lines saved; LLVM-only shapes (TBAA, `llvm.assume`, parameter attributes, `!prof`, narrowing, `sret`) each need a hook. See `core-mir-ops.md`.
 - A shared dataflow solver: the seven fixpoints are different analyses; about 150 lines.
+- Replaying a recorded flat walk for the ownership passes (events with subtree ends, keyed by body): 5.54G to 5.51G (-0.5%) for about 120 lines. The hooks, not the recursive walker, carry the cost.
+- Starting incremental uses inference from the second whole-program run (`seen->runs >= 1` in `own/uses.c`): identical facts on ms1 and every fixture, but 0.2% slower; most callables are dirty after the first `taken` round.
 
-Where the time is: `own/` is 42% of `ms check` instructions, AST liveness (`own/live.c`) about 22%, `ms_own_uses_infer` 11%; twelve `own` passes each walk every callable (`own.c:18-30`).
+Where the time is (2026-12-09, after #8648, 5.54G): `own/` 42% (`ms_own_uses_infer` 11%), check bodies 16%, parse 14%, lint 11%, the format check 7% (it re-parses normalised text). Wins that held came from lookups redone per node, not from fewer walks: sorted liveness sets (#8632), one-pass import lint (#8635), a method index by (name, receiver head) and memoised record and case answers (#8644), replayed escape inputs and a per-node call index (#8648); 7.79G to 5.54G.
 
 Apply when: proposing a compiler shrink or a front-end speedup.
 Evidence: [line budgets](../../proposals/c-compiler-line-budgets.md), [core MIR ops](../../proposals/core-mir-ops.md).

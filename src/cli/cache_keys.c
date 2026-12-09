@@ -351,6 +351,10 @@ static void hash_ty_canon(CanonHash *h, MirTy ty) {
   case MK_OPT:
     hash_ty_canon(h, td->elem);
     break;
+  case MK_ARRAY:
+    hash_ty_canon(h, td->elem);
+    hash_u32(h->ctx, td->id);
+    break;
   case MK_FN:
     hash_ty_canon(h, td->elem);
     hash_u32(h->ctx, td->nargs);

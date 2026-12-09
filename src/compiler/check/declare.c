@@ -52,6 +52,7 @@ MsSymbolId ms_check_decl_symbol(MsCheckProgram *program, uint32_t module, uint32
 
 static void free_facts(MsFacts *facts) {
   ms_call_list_free(&facts->calls);
+  ms_free(facts->call_at);
   ms_conversion_list_free(&facts->conversions);
   ms_closer_list_free(&facts->closers);
 }

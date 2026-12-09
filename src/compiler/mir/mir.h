@@ -53,7 +53,8 @@ typedef enum MirTyKind {
   MK_OPT,   /* elem */
   MK_OBJ,   /* name, args: a runtime object such as Map[K, V] */
   MK_FN,    /* args are the parameters, elem the result, `owned` bit i set: parameter i moves in */
-  MK_IFACE  /* id: an interface declaration */
+  MK_IFACE, /* id: an interface declaration */
+  MK_ARRAY  /* elem, id: the length. One pointer word to inline storage the front end allocates (a frame Slot) */
 } MirTyKind;
 
 /* What a runtime object is, derived from its name when its type is made: a handle is one shared word; a
@@ -556,6 +557,7 @@ MS_NODISCARD MS_NONNULL bool mir_ty_find(const MirModule *module, const MirTyDat
 
 MirTy mir_ty_list(MirModule *module, MirTy elem);
 MirTy mir_ty_opt(MirModule *module, MirTy elem);
+MirTy mir_ty_array(MirModule *module, MirTy elem, uint32_t len);
 MirTy mir_ty_type(MirModule *module, uint32_t id);
 MirTy mir_ty_alt(MirModule *module, uint32_t id);
 MirTy mir_ty_iface(MirModule *module, uint32_t id);
