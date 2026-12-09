@@ -143,6 +143,18 @@ fn ClientResponse.metadata() HttpResponseMetadata {
 	return self.head.clone()
 }
 
+// The token of the safe and common methods, or an empty string for the rest.
+fn common_token(method HttpMethod) String {
+	match method {
+		Get => return "GET"
+		Head => return "HEAD"
+		Post => return "POST"
+		Put => return "PUT"
+		Patch => return "PATCH"
+		_ => return ""
+	}
+}
+
 // Known HTTP methods, plus extension tokens validated by outgoing operations.
 export enum HttpMethod {
 	// Requests the selected representation.
@@ -174,16 +186,12 @@ export enum HttpMethod {
 // Returns the method token; outgoing requests reject malformed Custom tokens.
 fn HttpMethod.to_string() String {
 	match self {
-		Get => return "GET"
-		Head => return "HEAD"
-		Post => return "POST"
-		Put => return "PUT"
-		Patch => return "PATCH"
 		Delete => return "DELETE"
 		Connect => return "CONNECT"
 		Options => return "OPTIONS"
 		Trace => return "TRACE"
 		Custom(value) => return value.clone()
+		_ => return common_token(self)
 	}
 }
 
