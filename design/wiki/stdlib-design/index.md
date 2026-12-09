@@ -29,3 +29,4 @@ Stdlib API shape, failure modes, naming, and ownership.
 - [`mean` and `Closeable.close` keep their current shape](mean-and-close-keep-their-current-shape.md): keep `mean` and `Closeable.close() Void!`.
 - [Sorted collection key and value lists are look records, not `List[&T]`](sorted-collection-lists-are-look-records-not-list-of-ref.md): `keys`, `values`, and `range` return `List[SortedItem[T]]`.
 - [Multipart names are read as browsers write them](multipart-names-are-read-as-browsers-write-them.md): literal backslash and `%22` quote handling.
+- [Splitting a stateful module uses free functions and driver requests](splitting-a-stateful-module-uses-free-functions-and-driver-requests.md): HTML parser split pattern and how to prove it.
