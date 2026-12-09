@@ -13,6 +13,11 @@ import (
 	c_size from "@std/c.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	to_cint, to_csize, to_cuint from "@std/internal/c_int.ms",
+	invalid_data,
+	invalid_input,
+	limit_exceeded,
+	unsupported from "@std/internal/errors.ms",
 )
 
 COMPRESS_GZIP := 0
@@ -98,22 +103,6 @@ extern fn inflateReset(strm Ptr[ZStream]) CInt
 
 extern fn inflateEnd(strm Ptr[ZStream]) CInt
 
-fn invalid_input() Error {
-	return Error("invalid input", kind: "EINVAL")
-}
-
-fn limit_exceeded() Error {
-	return Error("limit exceeded", kind: "EOVERFLOW")
-}
-
-fn invalid_data() Error {
-	return Error("invalid data", kind: "EBADMSG")
-}
-
-fn unsupported() Error {
-	return Error("operation not supported", kind: "ENOTSUP")
-}
-
 fn failed() Error {
 	return Error("failed", kind: "EIO")
 }
@@ -121,19 +110,6 @@ fn failed() Error {
 fn failure_error(kind Int) Error {
 	if kind == 3 { return limit_exceeded() }
 	return invalid_data()
-}
-
-fn to_cint(value Int) CInt {
-	return value.to_int32() or 0
-}
-
-fn to_cuint(value Int) CUInt {
-	return value.to_uint32() or 0
-}
-
-fn to_csize(value Int) CSize {
-	positive := if value > 0 { value } else { 0 }
-	return positive.to_uint64() or 0
 }
 
 fn window_bits_for(format Int) Int! {

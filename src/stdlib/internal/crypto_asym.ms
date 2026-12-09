@@ -6,14 +6,10 @@ import (
 	Curve, HashAlgorithm from "@std/crypto/crypto.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
-	EvpMd,
-	alg_index,
-	crypto_auth_failed,
-	crypto_invalid_input,
-	crypto_unsupported,
-	curve_index,
-	md_of from "@std/internal/crypto.ms",
+	to_cint, to_csize from "@std/internal/c_int.ms",
+	EvpMd, alg_index, curve_index, md_of from "@std/internal/crypto.ms",
 	crypto_d2i_pkcs8, crypto_d2i_pubkey from "@std/internal/crypto_der.ms",
+	auth_failed, invalid_input, unsupported from "@std/internal/errors.ms",
 )
 
 extern type EvpPkey
@@ -243,14 +239,6 @@ RSA_PKCS1_PADDING := 1
 RSA_PKCS1_OAEP_PADDING := 4
 RSA_PKCS1_PSS_PADDING := 6
 RSA_PSS_SALTLEN_DIGEST := -1
-
-fn to_csize(n Int) CSize {
-	return (if n > 0 { n } else { 0 }).to_uint64() or 0
-}
-
-fn to_cint(n Int) CInt {
-	return n.to_int32() or 0
-}
 
 // ---- curve25519 DER builders ----
 
@@ -736,7 +724,7 @@ fn parse_public(v Bytes) ParsedKey {
 
 fn export_pkcs8(key Ptr[EvpPkey]) Bytes! {
 	info := EVP_PKEY2PKCS8(key)
-	if info == null { return error(crypto_invalid_input()) }
+	if info == null { return error(invalid_input()) }
 
 	var der Ptr[UInt8]? = null
 	n := i2d_PKCS8_PRIV_KEY_INFO(info, pointer_to(der)).to_int()
@@ -748,7 +736,7 @@ fn export_pkcs8(key Ptr[EvpPkey]) Bytes! {
 		if der_nn != null {
 			CRYPTO_clear_free(der_nn, to_csize(if n > 0 { n } else { 0 }), null, 0)
 		}
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	out := msrt_bytes_from_ptr(der_nn.as_const(), n)
@@ -763,11 +751,11 @@ export fn crypto_ecdsa_generate(curve Curve) Bytes! {
 
 	if cidx == 3 {
 		k_raw := malloc(32)
-		if k_raw == null { return error(crypto_invalid_input()) }
+		if k_raw == null { return error(invalid_input()) }
 
 		if RAND_bytes(k_raw, 32) != 1 {
 			free(k_raw)
-			return error(crypto_invalid_input())
+			return error(invalid_input())
 		}
 
 		u8 Ptr[UInt8] := k_raw
@@ -788,10 +776,10 @@ export fn crypto_ecdsa_generate(curve Curve) Bytes! {
 		_ => NID_UNDEF
 	}
 
-	if nid == NID_UNDEF { return error(crypto_invalid_input()) }
+	if nid == NID_UNDEF { return error(invalid_input()) }
 
 	ctx := EVP_PKEY_CTX_new_from_name(null, bytes_ptr("EC\u{0000}".view_bytes()), null)
-	if ctx == null { return error(crypto_invalid_input()) }
+	if ctx == null { return error(invalid_input()) }
 
 	var key Ptr[EvpPkey]? = null
 	gen_ok := (
@@ -805,7 +793,7 @@ export fn crypto_ecdsa_generate(curve Curve) Bytes! {
 
 	if not gen_ok or k_nn == null {
 		EVP_PKEY_free(k_nn)
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	res := export_pkcs8(k_nn)
@@ -814,10 +802,10 @@ export fn crypto_ecdsa_generate(curve Curve) Bytes! {
 }
 
 export fn crypto_rsa_generate(bits Int) Bytes! {
-	if bits < 2048 or bits > 8192 { return error(crypto_invalid_input()) }
+	if bits < 2048 or bits > 8192 { return error(invalid_input()) }
 
 	ctx := EVP_PKEY_CTX_new_from_name(null, bytes_ptr("RSA\u{0000}".view_bytes()), null)
-	if ctx == null { return error(crypto_invalid_input()) }
+	if ctx == null { return error(invalid_input()) }
 
 	var key Ptr[EvpPkey]? = null
 	gen_ok := (
@@ -831,7 +819,7 @@ export fn crypto_rsa_generate(bits Int) Bytes! {
 
 	if not gen_ok or k_nn == null {
 		EVP_PKEY_free(k_nn)
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	res := export_pkcs8(k_nn)
@@ -842,14 +830,14 @@ export fn crypto_rsa_generate(bits Int) Bytes! {
 export fn crypto_public_key_der(private_key Bytes) Bytes! {
 	parsed := parse_private(private_key)
 	key := parsed.key
-	if key == null { return error(crypto_invalid_input()) }
+	if key == null { return error(invalid_input()) }
 
 	if parsed.kind == K_X25519 or parsed.kind == K_ED25519 {
 		pub_raw := malloc(32)
 
 		if pub_raw == null {
 			EVP_PKEY_free(key)
-			return error(crypto_invalid_input())
+			return error(invalid_input())
 		}
 
 		var n CSize = 32
@@ -858,7 +846,7 @@ export fn crypto_public_key_der(private_key Bytes) Bytes! {
 
 		if not is_ok {
 			free(pub_raw)
-			return error(crypto_invalid_input())
+			return error(invalid_input())
 		}
 
 		u8 Ptr[UInt8] := pub_raw
@@ -879,7 +867,7 @@ export fn crypto_public_key_der(private_key Bytes) Bytes! {
 
 	if n <= 0 or der_nn == null {
 		if der_nn != null { CRYPTO_free(der_nn, null, 0) }
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	out := msrt_bytes_from_ptr(der_nn.as_const(), n)
@@ -891,7 +879,7 @@ export fn crypto_public_key_der(private_key Bytes) Bytes! {
 
 export fn crypto_ecdsa_sign(private_key Bytes, alg HashAlgorithm, data Bytes) Bytes! {
 	md := md_of(alg_index(alg))
-	if md == null { return error(crypto_unsupported()) }
+	if md == null { return error(unsupported()) }
 
 	parsed := parse_private(private_key)
 	key := parsed.key
@@ -901,7 +889,7 @@ export fn crypto_ecdsa_sign(private_key Bytes, alg HashAlgorithm, data Bytes) By
 		or (parsed.kind != K_P256 and parsed.kind != K_P384 and parsed.kind != K_P521)
 	) {
 		EVP_PKEY_free(key)
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	digest_buf := malloc(to_csize(EVP_MAX_MD_SIZE))
@@ -913,7 +901,7 @@ export fn crypto_ecdsa_sign(private_key Bytes, alg HashAlgorithm, data Bytes) By
 		EVP_PKEY_free(key)
 		if digest_buf != null { free(digest_buf) }
 		if sig_buf != null { free(sig_buf) }
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	var dn UInt32 = 0
@@ -934,7 +922,7 @@ export fn crypto_ecdsa_sign(private_key Bytes, alg HashAlgorithm, data Bytes) By
 
 	if not is_ok {
 		free(sig_buf)
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	u8 Ptr[UInt8] := sig_buf
@@ -1000,7 +988,7 @@ export fn crypto_ecdh_shared_secret(private_key, peer_public_key Bytes) Bytes! {
 	) {
 		EVP_PKEY_free(a)
 		EVP_PKEY_free(b)
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	secret_buf := malloc(66)
@@ -1011,7 +999,7 @@ export fn crypto_ecdh_shared_secret(private_key, peer_public_key Bytes) Bytes! {
 		EVP_PKEY_free(a)
 		EVP_PKEY_free(b)
 		if secret_buf != null { free(secret_buf) }
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	var n CSize = 66
@@ -1026,7 +1014,7 @@ export fn crypto_ecdh_shared_secret(private_key, peer_public_key Bytes) Bytes! {
 	if not is_ok {
 		OPENSSL_cleanse(secret_buf, 66)
 		free(secret_buf)
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	u8 Ptr[UInt8] := secret_buf
@@ -1044,7 +1032,7 @@ export fn crypto_ecdh_shared_secret(private_key, peer_public_key Bytes) Bytes! {
 			}
 		}
 
-		if any == 0 { return error(crypto_invalid_input()) }
+		if any == 0 { return error(invalid_input()) }
 	}
 
 	return ok(out)
@@ -1086,16 +1074,16 @@ fn rsa_public(v Bytes) Ptr[EvpPkey]? {
 
 fn rsa_sign_with(private_key Bytes, alg HashAlgorithm, data Bytes, pss Bool) Bytes! {
 	md := md_of(alg_index(alg))
-	if md == null { return error(crypto_unsupported()) }
+	if md == null { return error(unsupported()) }
 
 	key := rsa_private(private_key)
-	if key == null { return error(crypto_invalid_input()) }
+	if key == null { return error(invalid_input()) }
 
 	max_sig := EVP_PKEY_get_size(key).to_int()
 
 	if max_sig <= 0 {
 		EVP_PKEY_free(key)
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	digest_buf := malloc(to_csize(EVP_MAX_MD_SIZE))
@@ -1107,7 +1095,7 @@ fn rsa_sign_with(private_key Bytes, alg HashAlgorithm, data Bytes, pss Bool) Byt
 		EVP_PKEY_free(key)
 		if digest_buf != null { free(digest_buf) }
 		if sig_buf != null { free(sig_buf) }
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	var dn UInt32 = 0
@@ -1142,7 +1130,7 @@ fn rsa_sign_with(private_key Bytes, alg HashAlgorithm, data Bytes, pss Bool) Byt
 
 	if not is_ok {
 		free(sig_buf)
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	u8 Ptr[UInt8] := sig_buf
@@ -1249,10 +1237,10 @@ export fn crypto_rsa_encrypt(
 	public_key Bytes, alg HashAlgorithm, message Bytes
 ) Bytes! {
 	md := md_of(alg_index(alg))
-	if md == null { return error(crypto_unsupported()) }
+	if md == null { return error(unsupported()) }
 
 	key := rsa_public(public_key)
-	if key == null { return error(crypto_invalid_input()) }
+	if key == null { return error(invalid_input()) }
 
 	max_out := EVP_PKEY_get_size(key).to_int()
 	ctx := oaep_ctx(key, md, true)
@@ -1262,7 +1250,7 @@ export fn crypto_rsa_encrypt(
 		EVP_PKEY_CTX_free(ctx)
 		EVP_PKEY_free(key)
 		if buf != null { free(buf) }
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	var n CSize = to_csize(max_out)
@@ -1276,7 +1264,7 @@ export fn crypto_rsa_encrypt(
 
 	if not is_ok {
 		free(buf)
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	u8 Ptr[UInt8] := buf
@@ -1289,10 +1277,10 @@ export fn crypto_rsa_decrypt(
 	private_key Bytes, alg HashAlgorithm, ciphertext Bytes
 ) Bytes! {
 	md := md_of(alg_index(alg))
-	if md == null { return error(crypto_unsupported()) }
+	if md == null { return error(unsupported()) }
 
 	key := rsa_private(private_key)
-	if key == null { return error(crypto_invalid_input()) }
+	if key == null { return error(invalid_input()) }
 
 	max_out := EVP_PKEY_get_size(key).to_int()
 	ctx := oaep_ctx(key, md, false)
@@ -1302,7 +1290,7 @@ export fn crypto_rsa_decrypt(
 		EVP_PKEY_CTX_free(ctx)
 		EVP_PKEY_free(key)
 		if buf != null { free(buf) }
-		return error(crypto_auth_failed())
+		return error(auth_failed())
 	}
 
 	var n CSize = to_csize(max_out)
@@ -1318,7 +1306,7 @@ export fn crypto_rsa_decrypt(
 	if not is_ok {
 		OPENSSL_cleanse(buf, to_csize(max_out))
 		free(buf)
-		return error(crypto_auth_failed())
+		return error(auth_failed())
 	}
 
 	n_int := n.to_int() or 0

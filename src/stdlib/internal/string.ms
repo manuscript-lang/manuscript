@@ -1,6 +1,8 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	panic from "@std/core.ms",
+
+	invalid_input, limit_exceeded from "@std/internal/errors.ms",
 )
 
 extern fn msrt_ucd_bytes() Bytes
@@ -202,7 +204,7 @@ export fn msrt_string_from_scalars(values List[Int]) String! {
 
 	for v in values {
 		if v < 0 or v > 0x10FFFF or (v >= 0xD800 and v <= 0xDFFF) {
-			return error(Error("invalid input", kind: "EINVAL"))
+			return error(invalid_input())
 		}
 
 		append_utf8(out, v)
@@ -518,7 +520,7 @@ fn flush_segment(
 // Normalizes `text` using a form code (0 NFC, 1 NFD, 2 NFKC, 3 NFKD).
 export fn msrt_string_normalize_kind(text String, kind Int, max_bytes Int?) String! {
 	if max_bytes != null and max_bytes < 0 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	tb := text.view_bytes()
@@ -528,7 +530,7 @@ export fn msrt_string_normalize_kind(text String, kind Int, max_bytes Int?) Stri
 
 	if ascii_end == n {
 		if max_bytes != null and n > max_bytes {
-			return error(Error("limit exceeded", kind: "EOVERFLOW"))
+			return error(limit_exceeded())
 		}
 		return ok(text.clone())
 	}
@@ -577,7 +579,7 @@ export fn msrt_string_normalize_kind(text String, kind Int, max_bytes Int?) Stri
 
 	if already {
 		if max_bytes != null and n > max_bytes {
-			return error(Error("limit exceeded", kind: "EOVERFLOW"))
+			return error(limit_exceeded())
 		}
 		return ok(text.clone())
 	}
@@ -603,12 +605,12 @@ export fn msrt_string_normalize_kind(text String, kind Int, max_bytes Int?) Stri
 				if not flush_segment(
 					ucd, compose_mode, limit, seg_scalars, seg_infos, out
 				) {
-					return error(Error("limit exceeded", kind: "EOVERFLOW"))
+					return error(limit_exceeded())
 				}
 
 				out.append_bytes(tb.view(at, at + direct))
 				if out.length() > limit {
-					return error(Error("limit exceeded", kind: "EOVERFLOW"))
+					return error(limit_exceeded())
 				}
 
 				at += direct
@@ -633,7 +635,7 @@ export fn msrt_string_normalize_kind(text String, kind Int, max_bytes Int?) Stri
 					if not flush_segment(
 						ucd, compose_mode, limit, seg_scalars, seg_infos, out
 					) {
-						return error(Error("limit exceeded", kind: "EOVERFLOW"))
+						return error(limit_exceeded())
 					}
 				}
 				seg_scalars.append(part)
@@ -655,7 +657,7 @@ export fn msrt_string_normalize_kind(text String, kind Int, max_bytes Int?) Stri
 				if not flush_segment(
 					ucd, compose_mode, limit, seg_scalars, seg_infos, out
 				) {
-					return error(Error("limit exceeded", kind: "EOVERFLOW"))
+					return error(limit_exceeded())
 				}
 			}
 			seg_scalars.append(scalar)
@@ -680,7 +682,7 @@ export fn msrt_string_normalize_kind(text String, kind Int, max_bytes Int?) Stri
 				if not flush_segment(
 					ucd, compose_mode, limit, seg_scalars, seg_infos, out
 				) {
-					return error(Error("limit exceeded", kind: "EOVERFLOW"))
+					return error(limit_exceeded())
 				}
 			}
 			seg_scalars.append(unit)
@@ -690,7 +692,7 @@ export fn msrt_string_normalize_kind(text String, kind Int, max_bytes Int?) Stri
 	}
 
 	if not flush_segment(ucd, compose_mode, limit, seg_scalars, seg_infos, out) {
-		return error(Error("limit exceeded", kind: "EOVERFLOW"))
+		return error(limit_exceeded())
 	}
 
 	return ok(out.build().into_string() or "")

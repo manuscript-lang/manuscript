@@ -6,6 +6,7 @@ import (
 	Decimal, RoundingMode from "@std/math/decimal.ms",
 	BigInt, big_int_of_int, infinity, parse_float from "@std/math/math.ms",
 
+	invalid_input, out_of_range from "@std/internal/errors.ms",
 	msrt_post_fault,
 	msstd_big_bn,
 	msstd_big_wrap,
@@ -409,7 +410,7 @@ export fn msstd_decimal_truncate_to_int(value Decimal) Int? {
 
 export fn msstd_decimal_round(value Decimal, places Int, mode RoundingMode?) Decimal! {
 	if places < -6144 or places > 6176 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	var exp = 0
@@ -420,7 +421,7 @@ export fn msstd_decimal_round(value Decimal, places Int, mode RoundingMode?) Dec
 	q := rounded_scaled(coeff, -(exp + places), m)
 	var out = msstd_decimal_from_int(0)
 	if msstd_decimal_from_big(q, -places, out) != 0 {
-		return error(Error("value out of range", kind: "ERANGE"))
+		return error(out_of_range())
 	}
 
 	return ok(out)
@@ -430,7 +431,7 @@ export fn msstd_decimal_to_fixed(
 	value Decimal, digits Int, mode RoundingMode?
 ) String! {
 	if digits < 0 or digits > 6176 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	var exp = 0

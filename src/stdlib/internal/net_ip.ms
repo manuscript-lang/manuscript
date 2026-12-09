@@ -5,6 +5,7 @@ import (
 	CFn, CInt, CSize, ConstPtr, Ptr, bytes_ptr, c_fn from "@std/c.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	to_csize from "@std/internal/c_int.ms",
 )
 
 extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
@@ -350,10 +351,6 @@ export fn parse_port(text String) Int? {
 export fn join_host_port(host String, port Int) String {
 	if host.view_bytes().index_of_byte(58) != null { return f"[{host}]:{port}" }
 	return f"{host}:{port}"
-}
-
-fn to_csize(v Int) CSize {
-	return (if v > 0 { v } else { 0 }).to_uint64() or 0
 }
 
 export fn ip_mask(ip ParsedIp, bits Int) ParsedIp {

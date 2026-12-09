@@ -1,4 +1,8 @@
-import Bytes, BytesBuilder from "@std/bytes.ms"
+import (
+	Bytes, BytesBuilder from "@std/bytes.ms",
+
+	invalid_data from "@std/internal/errors.ms",
+)
 
 BLOCK := 512
 NAME_FIELD := 100
@@ -41,10 +45,6 @@ export fn tar_reader_new() TarReader {
 
 type PaxRecord {
 	key, value Bytes
-}
-
-fn invalid_data() Error {
-	return Error("invalid data", kind: "EBADMSG")
 }
 
 fn u64_max() UInt64 {

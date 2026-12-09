@@ -18,6 +18,7 @@ import (
 	WebSocket from "@std/net/websocket.ms",
 	monotonic from "@std/time.ms",
 
+	invalid_input, resource_closed from "@std/internal/errors.ms",
 	msrt_pipe_close_reader,
 	msrt_pipe_close_writer,
 	msrt_pipe_new,
@@ -666,12 +667,12 @@ fn TestExchange.query() String {
 
 fn var TestExchange.read(max_bytes Int?) Bytes?! {
 	requested := max_bytes or 65536
-	if requested <= 0 { return error(Error("invalid input", kind: "EINVAL")) }
+	if requested <= 0 { return error(invalid_input()) }
 
 	max := if requested > 65536 { 65536 } else { requested }
 	var guard = hold[TestState](self.state)
 	if guard.items[0].closed {
-		return error(Error("resource is closed", kind: "EBADF"))
+		return error(resource_closed())
 	}
 
 	chunk := guard.items[0].unread.clone()
@@ -694,23 +695,23 @@ fn var TestExchange.read(max_bytes Int?) Bytes?! {
 
 fn var TestExchange.send_headers(status Int, headers HttpHeaders) Void! {
 	if status < 200 or status > 599 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 	if headers.contains("Content-Length") {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 	if headers.contains("Transfer-Encoding") {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 	if headers.contains("Connection") {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	var guard = hold[TestState](self.state)
 	if guard.items[0].closed {
-		return error(Error("resource is closed", kind: "EBADF"))
+		return error(resource_closed())
 	}
-	if guard.items[0].sent { return error(Error("invalid input", kind: "EINVAL")) }
+	if guard.items[0].sent { return error(invalid_input()) }
 
 	guard.items[0].status = status
 	guard.items[0].head = headers.clone()
@@ -740,13 +741,13 @@ fn var TestExchange.write(data String) Void! {
 fn var TestExchange.write_bytes(data Bytes) Void! {
 	var guard = hold[TestState](self.state)
 	if guard.items[0].closed {
-		return error(Error("resource is closed", kind: "EBADF"))
+		return error(resource_closed())
 	}
 	if not guard.items[0].sent or guard.items[0].complete {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 	if not has_body(guard.items[0].status) {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 	if self.request.method.to_string() == "HEAD" { return ok() }
 

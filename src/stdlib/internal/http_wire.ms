@@ -1,6 +1,8 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	is_valid from "@std/data/utf8.ms",
+
+	to_u8 from "@std/internal/c_int.ms",
 )
 
 SNIFF_LEN := 512
@@ -46,10 +48,6 @@ export type HttpTargetResult {
 
 fn u8(data Bytes, i Int) Int {
 	return data[i].to_int()
-}
-
-fn to_u8(v Int) UInt8 {
-	return v.to_uint8() or 0
 }
 
 fn eq_lit_ci(hold data Bytes, off, end Int, lit String) Bool {

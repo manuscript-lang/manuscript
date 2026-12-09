@@ -14,6 +14,7 @@ import (
 	pointer_to from "@std/c.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	to_csize, to_u8 from "@std/internal/c_int.ms",
 	ms_serve_h2_set_on_header from "@std/internal/http.ms",
 	HeaderStore, header_ascii_lower from "@std/internal/http_headers.ms",
 )
@@ -216,11 +217,6 @@ extern fn ms_serve_h2_submit_response(
 	],
 ) Int32
 
-fn csize(v Int) CSize {
-	p := if v > 0 { v } else { 0 }
-	return p.to_uint64() or 0
-}
-
 fn to_u32(v Int) UInt32 {
 	return v.to_uint32() or 0
 }
@@ -229,16 +225,12 @@ fn to_i32(v Int) Int32 {
 	return v.to_int32() or 0
 }
 
-fn to_u8(v Int) UInt8 {
-	return v.to_uint8() or 0
-}
-
 export fn h2_free_u8(ptr Ptr[UInt8]?) Void {
 	if ptr != null { free(ptr) }
 }
 
 export fn h2_chunk_wrap(data Ptr[UInt8]?, len Int) Ptr[H2ChunkNode]? {
-	raw := calloc(csize(1), csize(c_size[H2ChunkNode]()))
+	raw := calloc(to_csize(1), to_csize(c_size[H2ChunkNode]()))
 	if raw == null { return null }
 
 	np Ptr[H2ChunkNode] := raw
@@ -274,10 +266,10 @@ export fn h2_chunk_free_all(head Ptr[H2ChunkNode]?) Void {
 
 fn copy_c_bytes(src ConstPtr[UInt8], n Int) Ptr[UInt8]? {
 	alloc_sz := if n > 0 { n } else { 1 }
-	raw := malloc(csize(alloc_sz))
+	raw := malloc(to_csize(alloc_sz))
 	if raw == null { return null }
 
-	if n > 0 { void memcpy(raw, src, csize(n)) }
+	if n > 0 { void memcpy(raw, src, to_csize(n)) }
 
 	dst Ptr[UInt8] := raw
 	return dst
@@ -285,10 +277,10 @@ fn copy_c_bytes(src ConstPtr[UInt8], n Int) Ptr[UInt8]? {
 
 fn copy_bytes_slice_to_c(hold b Bytes, off, n Int) Ptr[UInt8]? {
 	alloc_sz := if n > 0 { n } else { 1 }
-	raw := malloc(csize(alloc_sz))
+	raw := malloc(to_csize(alloc_sz))
 	if raw == null { return null }
 
-	if n > 0 { void memcpy(raw, bytes_ptr(b.view(off, off + n)), csize(n)) }
+	if n > 0 { void memcpy(raw, bytes_ptr(b.view(off, off + n)), to_csize(n)) }
 
 	dst Ptr[UInt8] := raw
 	return dst
@@ -345,7 +337,7 @@ export fn h2_event_free_node(node Ptr[H2EventNode], free_payload Bool) Void {
 }
 
 fn push_event(st Ptr[NgH2State], ev H2EventNode) CInt {
-	raw := calloc(csize(1), csize(c_size[H2EventNode]()))
+	raw := calloc(to_csize(1), to_csize(c_size[H2EventNode]()))
 	if raw == null { return -1 }
 
 	node Ptr[H2EventNode] := raw
@@ -448,7 +440,7 @@ fn cb_on_header(
 		return 0
 	}
 
-	raw := calloc(csize(1), csize(c_size[H2NvNode]()))
+	raw := calloc(to_csize(1), to_csize(c_size[H2NvNode]()))
 	if raw == null {
 		return -902
 	}
@@ -666,7 +658,7 @@ fn cb_read_body(
 			take := ch.len
 			dp := ch.data
 			if take > 0 and dp != null {
-				void memcpy(buf, dp.as_const(), csize(take))
+				void memcpy(buf, dp.as_const(), to_csize(take))
 			}
 
 			next := ch.next
@@ -684,10 +676,10 @@ fn cb_read_body(
 
 		if dp != null {
 			tmp := msrt_bytes_from_ptr(dp.as_const(), ch.len)
-			if cap > 0 { void memcpy(buf, bytes_ptr(tmp.view(0, cap)), csize(cap)) }
+			if cap > 0 { void memcpy(buf, bytes_ptr(tmp.view(0, cap)), to_csize(cap)) }
 
 			rem := ch.len - cap
-			void memcpy(dp, bytes_ptr(tmp.view(cap, ch.len)), csize(rem))
+			void memcpy(dp, bytes_ptr(tmp.view(cap, ch.len)), to_csize(rem))
 			ch.len = rem
 		}
 
@@ -735,7 +727,7 @@ fn build_options() Ptr[Void]? {
 }
 
 export fn h2_session_new(max_header_bytes Int) Ptr[NgH2State]? {
-	raw := calloc(csize(1), csize(c_size[NgH2State]()))
+	raw := calloc(to_csize(1), to_csize(c_size[NgH2State]()))
 	if raw == null { return null }
 
 	st Ptr[NgH2State] := raw
@@ -786,7 +778,7 @@ export fn h2_session_new(max_header_bytes Int) Ptr[NgH2State]? {
 		var settings = settings_res.get()
 		settings.set(0, NgSettingsEntry(settings_id: 3, value: 100))
 		settings.set(1, NgSettingsEntry(settings_id: 4, value: 65535))
-		void nghttp2_submit_settings(ng_val, 0, settings.pointer(), csize(2))
+		void nghttp2_submit_settings(ng_val, 0, settings.pointer(), to_csize(2))
 	}
 
 	return st
@@ -830,7 +822,7 @@ export fn h2_recv(st Ptr[NgH2State], hold data Bytes) Int {
 	ng := st.read().ng
 	if ng == null or data.length() <= 0 { return 0 }
 
-	return nghttp2_session_mem_recv2(ng, bytes_ptr(data), csize(data.length()))
+	return nghttp2_session_mem_recv2(ng, bytes_ptr(data), to_csize(data.length()))
 }
 
 export fn h2_send_next(st Ptr[NgH2State]) H2SendChunk {
@@ -854,7 +846,7 @@ export fn h2_want_write(st Ptr[NgH2State]) Bool {
 export fn h2_consume(st Ptr[NgH2State], stream_id, n Int) Void {
 	ng := st.read().ng
 	if ng != null and n > 0 {
-		void nghttp2_session_consume(ng, to_i32(stream_id), csize(n))
+		void nghttp2_session_consume(ng, to_i32(stream_id), to_csize(n))
 	}
 }
 
@@ -968,8 +960,8 @@ export fn h2_submit_head(
 		nva.set(
 			j,
 			NgNv(
-				name: nptr, value: vptr, namelen: csize(nlen), valuelen: csize(vlen),
-				flags: 0
+				name: nptr, value: vptr, namelen: to_csize(nlen),
+				valuelen: to_csize(vlen), flags: 0
 			),
 		)
 		j += 1
@@ -978,7 +970,7 @@ export fn h2_submit_head(
 	var out_ptr Ptr[NgH2Out]? = null
 
 	if has_body {
-		raw := calloc(csize(1), csize(c_size[NgH2Out]()))
+		raw := calloc(to_csize(1), to_csize(c_size[NgH2Out]()))
 		if raw == null { return false }
 
 		np Ptr[NgH2Out] := raw
@@ -991,7 +983,7 @@ export fn h2_submit_head(
 	}
 
 	rc := ms_serve_h2_submit_response(
-		ng, to_i32(stream_id), nva.pointer().as_const(), csize(nv_count), out_ptr,
+		ng, to_i32(stream_id), nva.pointer().as_const(), to_csize(nv_count), out_ptr,
 		c_fn(cb_read_body)
 	)
 	name_keep.clear()
@@ -1071,7 +1063,7 @@ export fn h2_submit_goaway(st Ptr[NgH2State], last_stream_id, err_code Int) Void
 	ng := st.read().ng
 	if ng != null {
 		void nghttp2_submit_goaway(
-			ng, 0, to_i32(last_stream_id), to_u32(err_code), null, csize(0)
+			ng, 0, to_i32(last_stream_id), to_u32(err_code), null, to_csize(0)
 		)
 	}
 }

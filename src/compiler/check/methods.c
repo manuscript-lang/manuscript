@@ -382,11 +382,40 @@ static int64_t compare_keys(uint8_t *env, const uint8_t *left, const uint8_t *ri
   return a->key != b->key ? (a->key < b->key ? -1 : 1) : (a->entry < b->entry ? -1 : a->entry > b->entry);
 }
 
-static void extend_index(MsMethodKeyList *list, const MsMethodList *methods, size_t from, bool by_name) {
+uint32_t ms_check_method_head(const MsCheckProgram *program, MsTy ty) {
+  const MsTyRow *row = ms_ty_row(&program->types, ty);
+  if (row->kind == MS_TY_VARIABLE) return MS_METHOD_HEAD_ANY;
+  const bool nominal = row->kind == MS_TY_TYPE || row->kind == MS_TY_ALTERNATIVE || row->kind == MS_TY_NATIVE;
+  if (nominal && row->def != 0) return row->def << 1;
+  return 1u | (uint32_t)row->kind << 8 | (uint32_t)row->builtin << 16;
+}
+
+void ms_check_head_methods(const MsCheckProgram *program, MsName name, uint32_t head, bool any_head, MsMethodFn visit, void *ctx) {
+  const MsMethodKeyList *list = &program->method_index.by_head;
+  const uint64_t own = (uint64_t)name << 32 | head, any = (uint64_t)name << 32 | MS_METHOD_HEAD_ANY;
+  size_t at = head != MS_METHOD_HEAD_ANY ? ms_method_key_lower_bound(list, own) : list->len;
+  size_t open = any_head ? ms_method_key_lower_bound(list, any) : list->len;
+  for (;;) {
+    const bool take_own = at < list->len && list->ptr[at].key == own;
+    const bool take_any = open < list->len && list->ptr[open].key == any;
+    if (!take_own && !take_any) return;
+    const bool first = take_own && (!take_any || list->ptr[at].entry < list->ptr[open].entry);
+    const MsMethodEntry *entry = &program->methods.ptr[list->ptr[first ? at++ : open++].entry];
+    if (entry->source != NULL) visit(ctx, entry);
+  }
+}
+
+typedef enum IndexKey { KEY_NAME, KEY_DECL, KEY_HEAD } IndexKey;
+
+static void extend_index(MsMethodKeyList *list, const MsCheckProgram *program, size_t from, IndexKey by) {
   MsMethodKeyList added = {0}, merged = {0};
+  const MsMethodList *methods = &program->methods;
   for (size_t i = from; i < methods->len; i++) {
     const MsMethodEntry *e = &methods->ptr[i];
-    ms_method_key_list_push(&added, (MsMethodKey){.key = by_name ? e->name : (uint64_t)e->module << 32 | e->source->id, .entry = (uint32_t)i});
+    const uint64_t key = by == KEY_NAME   ? e->name
+                         : by == KEY_DECL ? (uint64_t)e->module << 32 | e->source->id
+                                          : (uint64_t)e->name << 32 | ms_check_method_head(program, e->receiver);
+    ms_method_key_list_push(&added, (MsMethodKey){.key = key, .entry = (uint32_t)i});
   }
   if (added.len > 1) ms_sort((uint8_t *)added.ptr, added.len, sizeof *added.ptr, compare_keys, NULL);
   ms_method_key_list_reserve(&merged, list->len + added.len);
@@ -419,8 +448,9 @@ void ms_check_methods(MsCheckProgram *program, uint32_t module) {
   ms_free(ctx.pending.next);
   MsMethodIndex *idx = &program->method_index;
   if (idx->indexed != program->methods.len) {
-    extend_index(&idx->by_name, &program->methods, idx->indexed, true);
-    extend_index(&idx->by_decl, &program->methods, idx->indexed, false);
+    extend_index(&idx->by_name, program, idx->indexed, KEY_NAME);
+    extend_index(&idx->by_decl, program, idx->indexed, KEY_DECL);
+    extend_index(&idx->by_head, program, idx->indexed, KEY_HEAD);
     idx->indexed = program->methods.len;
   }
 }

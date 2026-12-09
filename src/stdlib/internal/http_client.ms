@@ -13,6 +13,11 @@ import (
 	ZlibDecoder,
 	zlib_decoder_inactive,
 	zlib_decoder_new from "@std/internal/compress.ms",
+	invalid_data,
+	invalid_input,
+	limit_exceeded,
+	permission_denied,
+	timed_out from "@std/internal/errors.ms",
 	NativeCurlTransfer,
 	NativeHttpClient,
 	msstd_curl_client_decompress,
@@ -48,28 +53,8 @@ BODY_CHUNK := 65536
 
 extern fn ms_sys_monotonic_ns() Int
 
-fn invalid_input() Error {
-	return Error("invalid input", kind: "EINVAL")
-}
-
 fn closed_error() Error {
 	return Error("closed", kind: "EBADF")
-}
-
-fn denied_error() Error {
-	return Error("permission denied", kind: "EACCES")
-}
-
-fn timed_out_error() Error {
-	return Error("operation timed out", kind: "ETIMEDOUT")
-}
-
-fn overflow_error() Error {
-	return Error("limit exceeded", kind: "EOVERFLOW")
-}
-
-fn bad_data_error() Error {
-	return Error("invalid data", kind: "EBADMSG")
 }
 
 fn slice_bytes(data Bytes, start, end Int) Bytes {
@@ -334,7 +319,7 @@ fn finish_headers(fields List[RawField], strip_gzip Bool) HttpHeaders! {
 			continue
 		}
 		if not is_valid(f.name) or not is_valid(f.value) {
-			return error(bad_data_error())
+			return error(invalid_data())
 		}
 
 		canon := header_canonical_name(f.name)
@@ -365,7 +350,7 @@ fn finish_headers(fields List[RawField], strip_gzip Bool) HttpHeaders! {
 	for g in groups {
 		for v in g.values {
 			added := out.append_bytes(g.name, v.clone())
-			if added.is_error() { return error(bad_data_error()) }
+			if added.is_error() { return error(invalid_data()) }
 		}
 	}
 
@@ -520,7 +505,7 @@ fn CurlBody.read_all() Bytes! {
 		}
 
 		msstd_curl_transfer_close(self.transfer)
-		return error(bad_data_error())
+		return error(invalid_data())
 	}
 
 	var out = BytesBuilder()
@@ -532,7 +517,7 @@ fn CurlBody.read_all() Bytes! {
 
 		if max != null and chunk.length() > max - total {
 			msstd_curl_transfer_close(self.transfer)
-			return error(overflow_error())
+			return error(limit_exceeded())
 		}
 
 		total += chunk.length()
@@ -588,7 +573,7 @@ fn var CurlBodyReader.next_chunk() Bytes?! {
 	if self.pending_pos < self.pending.length() {
 		return ok(self.emit_pending_slice())
 	}
-	if self.overflow { return error(overflow_error()) }
+	if self.overflow { return error(limit_exceeded()) }
 	if self.eof { return ok(null) }
 
 	self.ensure_decoder()?
@@ -641,7 +626,7 @@ fn var CurlBodyReader.next_chunk() Bytes?! {
 			msstd_curl_transfer_close(self.body.transfer)
 			if keep > 0 { return ok(chunk.slice(0, keep)?) }
 
-			return error(overflow_error())
+			return error(limit_exceeded())
 		}
 
 		self.total += chunk.length()
@@ -738,7 +723,7 @@ export fn http_client_send(
 	first_url := parsed_first
 	first_host := http_url_host(first_url)
 	if not curl_host_allowed(client, first_host) {
-		return error(denied_error())
+		return error(permission_denied())
 	}
 
 	has_deadline := timeout != null
@@ -757,7 +742,7 @@ export fn http_client_send(
 
 	while true {
 		if has_deadline and ms_sys_monotonic_ns() >= deadline_ns {
-			return error(timed_out_error())
+			return error(timed_out())
 		}
 
 		hop_url := http_url_text(current)

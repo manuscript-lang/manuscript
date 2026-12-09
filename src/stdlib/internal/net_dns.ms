@@ -8,7 +8,13 @@ import (
 	Duration, nanoseconds from "@std/time.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	to_cint, to_csize from "@std/internal/c_int.ms",
 	dns_host_config_text from "@std/internal/dns_sys.ms",
+	invalid_input,
+	permission_denied,
+	resource_closed,
+	timed_out,
+	unsupported from "@std/internal/errors.ms",
 	NativeConnection,
 	NativeDatagramSocket,
 	NativeNetwork,
@@ -61,14 +67,6 @@ extern fn RAND_bytes(buf Ptr[Void], num CInt) CInt
 
 extern fn ms_sys_monotonic_ns() Int
 
-fn to_cint(v Int) CInt {
-	return v.to_int32() or 0
-}
-
-fn to_csize(v Int) CSize {
-	return (if v > 0 { v } else { 0 }).to_uint64() or 0
-}
-
 type DnsNetGuard {
 	net NativeNetwork
 }
@@ -91,26 +89,6 @@ type DnsTcpGuard {
 
 fn move DnsTcpGuard.close() Void! {
 	msstd_net_connection_close(self.conn)
-}
-
-fn invalid_input() Error {
-	return Error("invalid input", kind: "EINVAL")
-}
-
-fn closed_error() Error {
-	return Error("resource is closed", kind: "EBADF")
-}
-
-fn permission_denied() Error {
-	return Error("permission denied", kind: "EACCES")
-}
-
-fn unsupported_error() Error {
-	return Error("operation not supported", kind: "ENOTSUP")
-}
-
-fn timed_out_error() Error {
-	return Error("operation timed out", kind: "ETIMEDOUT")
 }
 
 fn io_error(msg String) Error {
@@ -648,7 +626,7 @@ fn read_exact(conn NativeConnection, count, deadline Int) Bytes! {
 		chunk := msstd_net_connection_read(
 			conn, need, nanoseconds(remaining_ns(deadline))
 		)?
-		if chunk == null or chunk.is_empty() { return error(closed_error()) }
+		if chunk == null or chunk.is_empty() { return error(resource_closed()) }
 
 		out.append_bytes(chunk)
 	}
@@ -731,7 +709,7 @@ fn ask_servers(
 
 	ek := last_err.kind.clone() or ""
 	if remaining_ns(deadline) == 0 and ek != "EINVAL" {
-		return error(timed_out_error())
+		return error(timed_out())
 	}
 
 	return error(last_err)
@@ -770,7 +748,7 @@ fn dns_resolve(server, name String, kind DnsKind, timeout_ns Int) List[DnsRecord
 		config = parse_resolv_conf(dns_host_config_text())
 	}
 
-	if config.servers.is_empty() { return error(unsupported_error()) }
+	if config.servers.is_empty() { return error(unsupported()) }
 
 	var names List[String] = []
 
@@ -810,7 +788,7 @@ fn dns_resolve(server, name String, kind DnsKind, timeout_ns Int) List[DnsRecord
 export fn net_resolve_dns(
 	net NativeNetwork, name String, kind DnsKind, max_records Int?, timeout Duration?
 ) List[DnsRecord]! {
-	if not msstd_net_network_is_open(net) { return error(closed_error()) }
+	if not msstd_net_network_is_open(net) { return error(resource_closed()) }
 	if (
 		name.is_empty() or name.view_bytes().index_of_byte(0) != null
 		or (max_records != null and max_records < 0)

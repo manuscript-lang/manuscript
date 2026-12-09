@@ -4,6 +4,8 @@ import (
 	Bytes, join from "@std/bytes.ms",
 	base64_decode, base64_encode, hex_decode, hex_encode from "@std/data/encoding.ms",
 	ReadStream, through from "@std/io/io.ms",
+
+	invalid_data from "@std/internal/errors.ms",
 )
 
 // Stream steps for `@std/data/encoding.ms`, in their own module because the streams
@@ -54,7 +56,7 @@ type Base64Decoding {
 
 fn var Base64Decoding.step(move value String, var out List[Bytes]) Void! {
 	if self.ended and not value.is_empty() {
-		return error(Error("invalid data", kind: "EBADMSG"))
+		return error(invalid_data())
 	}
 
 	text := self.tail.concat(value)
@@ -72,7 +74,7 @@ fn var Base64Decoding.step(move value String, var out List[Bytes]) Void! {
 
 		if not self.tail.is_empty() {
 			self.tail = ""
-			return error(Error("invalid data", kind: "EBADMSG"))
+			return error(invalid_data())
 		}
 	}
 

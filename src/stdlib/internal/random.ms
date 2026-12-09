@@ -7,6 +7,7 @@ import (
 	max_int, min_int, wrapping_add, wrapping_subtract from "@std/math/math.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	invalid_input from "@std/internal/errors.ms",
 )
 
 extern fn RAND_bytes(buf Ptr[Void], num CInt) CInt
@@ -19,10 +20,6 @@ extern fn free(ptr Ptr[Void]) Void
 // strictly greater than every earlier one. A new millisecond starts the sequence at
 // `seed` modulo 2048.
 export extern fn msstd_random_v7_next(millis, seed Int) Int
-
-export fn invalid_input() Error {
-	return Error("invalid input", kind: "EINVAL")
-}
 
 fn source_failed() Error {
 	return Error("the operating system's random source failed", kind: "EIO")

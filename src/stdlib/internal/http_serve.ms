@@ -8,6 +8,8 @@ import (
 	Duration from "@std/time.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	to_csize from "@std/internal/c_int.ms",
+	invalid_input, limit_exceeded, timed_out from "@std/internal/errors.ms",
 	NativeServing,
 	ms_sched_now,
 	ms_serve_int_to_ptr,
@@ -249,11 +251,6 @@ fn serve_token_free(token UInt64) Void {
 	if token != 0 { void ms_token_free(token) }
 }
 
-fn csize(v Int) CSize {
-	p := if v > 0 { v } else { 0 }
-	return p.to_uint64() or 0
-}
-
 fn box_from_addr(addr Int) Ptr[ServeEx] {
 	return ms_serve_int_to_ptr(addr)
 }
@@ -331,7 +328,7 @@ fn h2_date_value_str(var sec Int64, var cached String) String {
 
 fn status_to_error(st Int) Error {
 	if st == MS_STATUS_TIMED_OUT {
-		return Error("operation timed out", kind: "ETIMEDOUT")
+		return timed_out()
 	}
 	if st == MS_STATUS_CANCELLED { return Error("cancelled", kind: "ECANCELED") }
 	if st == MS_STATUS_CLOSED { return Error("closed", kind: "EBADF") }
@@ -860,7 +857,7 @@ export fn serve_exchange_hijack(addr Int, response Bytes) NativeConnection! {
 		box.is_h2 != 0 or box.upgraded != 0 or box.response_closed != 0
 		or box.headers_sent != 0 or rc == null or slots == null
 	) {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	if response.length() > 0 {
@@ -912,7 +909,7 @@ export fn serve_exchange_take_leftover(addr Int) Bytes {
 
 export fn serve_exchange_read(addr Int, max_bytes Int?) Bytes?! {
 	if max_bytes != null and max_bytes <= 0 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	box := box_from_addr(addr).read()
@@ -934,7 +931,7 @@ export fn serve_exchange_read(addr Int, max_bytes Int?) Bytes?! {
 
 export fn serve_exchange_send_headers(addr, status Int, headers HeaderStore) Void! {
 	if status < 200 or status > 599 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	box_ptr := box_from_addr(addr)
@@ -948,8 +945,8 @@ export fn serve_exchange_send_headers(addr, status Int, headers HeaderStore) Voi
 	}
 
 	chk := check_response_headers(headers, box.max_header)
-	if chk == 1 { return error(Error("invalid input", kind: "EINVAL")) }
-	if chk == 2 { return error(Error("limit exceeded", kind: "EOVERFLOW")) }
+	if chk == 1 { return error(invalid_input()) }
+	if chk == 2 { return error(limit_exceeded()) }
 
 	box.status = status
 	box.headers_sent = 1
@@ -966,7 +963,7 @@ export fn serve_exchange_write_bytes(addr Int, data Bytes) Void! {
 		return error(Error("closed", kind: "EBADF"))
 	}
 	if box.headers_sent == 0 or box.response_complete != 0 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	dlen := data.length()
@@ -980,7 +977,7 @@ export fn serve_exchange_write_bytes(addr Int, data Bytes) Void! {
 	}
 
 	if not body_allowed(box.status) {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 	if box.is_head != 0 { return ok() }
 
@@ -1020,7 +1017,7 @@ export fn serve_exchange_write_bytes(addr Int, data Bytes) Void! {
 
 export fn serve_exchange_send(addr, status Int, headers HeaderStore, body Bytes) Void! {
 	if status < 200 or status > 599 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	fast_ptr := box_from_addr(addr)
@@ -1086,8 +1083,8 @@ export fn serve_exchange_send(addr, status Int, headers HeaderStore, body Bytes)
 	box_ptr := box_from_addr(addr)
 	var box = box_ptr.read()
 	chk := check_response_headers(headers, box.max_header)
-	if chk == 1 { return error(Error("invalid input", kind: "EINVAL")) }
-	if chk == 2 { return error(Error("limit exceeded", kind: "EOVERFLOW")) }
+	if chk == 1 { return error(invalid_input()) }
+	if chk == 2 { return error(limit_exceeded()) }
 
 	if blen > 0 and box.max_response >= 0 and blen > box.max_response {
 		box.response_oversized = 1
@@ -1589,7 +1586,7 @@ fn try_h1_unread(
 }
 
 fn serve_h1_conn(rt_conn Ptr[Void]) Void {
-	raw_ex := calloc(csize(1), csize(c_size[ServeEx]()))
+	raw_ex := calloc(to_csize(1), to_csize(c_size[ServeEx]()))
 	if raw_ex == null { return }
 
 	slots_opt := ms_serve_slots_new()
@@ -1804,7 +1801,7 @@ fn read_h2_body(box_ptr Ptr[ServeEx], has_max Bool, max Int) Bytes?! {
 		if s.end_in != 0 { return ok(null) }
 
 		pr := ms_serve_rt_token_park_at(s.token, box.deadline_ns)
-		if pr == 1 { return error(Error("operation timed out", kind: "ETIMEDOUT")) }
+		if pr == 1 { return error(timed_out()) }
 		if pr == 2 { return error(Error("cancelled", kind: "ECANCELED")) }
 	}
 }
@@ -1859,7 +1856,7 @@ fn write_h2_body(
 
 			pr := ms_serve_rt_token_park_at(s.token, box.deadline_ns)
 			if pr == 1 {
-				return error(Error("operation timed out", kind: "ETIMEDOUT"))
+				return error(timed_out())
 			}
 			if pr == 2 { return error(Error("cancelled", kind: "ECANCELED")) }
 		}
@@ -2022,7 +2019,7 @@ fn h2_stream_entry(raw Ptr[Void]) Void {
 	}
 
 	c := cptr.read()
-	raw_ex := calloc(csize(1), csize(c_size[ServeEx]()))
+	raw_ex := calloc(to_csize(1), to_csize(c_size[ServeEx]()))
 
 	if raw_ex == null {
 		remove_h2_stream(cptr, sp)
@@ -2394,7 +2391,7 @@ fn spawn_h2_stream(cptr Ptr[H2Conn], ev H2EventNode) Void {
 	}
 
 	ev_sid := ev.stream_id.to_int()
-	raw := calloc(csize(1), csize(c_size[H2Stream]()))
+	raw := calloc(to_csize(1), to_csize(c_size[H2Stream]()))
 
 	if raw == null {
 		h2_free_fields_list(ev.fields)
@@ -2562,7 +2559,7 @@ fn serve_h2_conn(rt_conn Ptr[Void]) Void {
 	if ng_val == null { return }
 
 	ng Ptr[NgH2State] := ng_val
-	cptr_opt := calloc(csize(1), csize(c_size[H2Conn]()))
+	cptr_opt := calloc(to_csize(1), to_csize(c_size[H2Conn]()))
 
 	if cptr_opt == null {
 		h2_session_free(ng)
@@ -2700,16 +2697,16 @@ export fn http_serving_new(
 	move handler fn(Int) Int
 ) NativeServing! {
 	if max_requests != null and max_requests <= 0 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 	if max_body_bytes != null and max_body_bytes < 0 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 	if max_response_bytes != null and max_response_bytes < 0 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 	if max_header_bytes != null and max_header_bytes <= 0 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	var timeout_ns = -1
@@ -2717,7 +2714,7 @@ export fn http_serving_new(
 
 	if t != null {
 		ns := t.to_nanoseconds()
-		if ns <= 0 { return error(Error("invalid input", kind: "EINVAL")) }
+		if ns <= 0 { return error(invalid_input()) }
 
 		timeout_ns = ns
 	}
@@ -2727,7 +2724,7 @@ export fn http_serving_new(
 
 	if g != null {
 		ns := g.to_nanoseconds()
-		if ns < 0 { return error(Error("invalid input", kind: "EINVAL")) }
+		if ns < 0 { return error(invalid_input()) }
 
 		grace_ns = ns
 	}
@@ -2743,7 +2740,7 @@ export fn http_serving_new(
 		if opts.alpn.is_empty() { opts.alpn = ["http/1.1"] }
 
 		ctx := tls_build_ctx(true, opts)
-		if ctx == null { return error(Error("invalid input", kind: "EINVAL")) }
+		if ctx == null { return error(invalid_input()) }
 
 		tls_guard = TlsCtxGuard(ctx: ctx)
 	}

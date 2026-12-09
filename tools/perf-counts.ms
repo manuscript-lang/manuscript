@@ -1,5 +1,7 @@
 // ms: allow_effect std.console.write
+// ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
+// ms: allow_effect std.fs.write
 // ms: allow_effect std.process.run
 
 // Instruction-count gate (`make perf-counts`): builds the small suite and guard
@@ -52,6 +54,33 @@ fn say(text String) Void {
 	void stdout().write(text.clone()).get()
 }
 
+// The count callgrind printed for the process it started, or -1. Valgrind prefixes each
+// line with `==pid==`. A program that forks a child (the http-request guards) also
+// reports the child's count, and the child exits first: the count wanted is the one of
+// the process valgrind started, the first to print.
+fn collected(report String) Int {
+	lines := report.split("\n")
+	var prefix = ""
+
+	for line in lines {
+		if line.contains("Callgrind, a call-graph") {
+			prefix = line.slice(0, line.index_of("== ") or 0)
+			break
+		}
+	}
+
+	for line in lines {
+		at := line.index_of("Collected : ")
+
+		if at != null and line.starts_with(prefix) {
+			digits := line.slice(at + 12, line.length()).trim()
+			return digits.parse_int() or (-1)
+		}
+	}
+
+	return -1
+}
+
 // Instructions `program` executed under callgrind, or -1 when it did not run.
 fn count(program, out_file String, own_path Bool, shape String) Int {
 	var command = [
@@ -64,34 +93,10 @@ fn count(program, out_file String, own_path Bool, shape String) Int {
 	var options = RunOptions(timeout: seconds(600))
 	if own_path { options.env = {"MS_THREADS": "1"} }
 
-	if out := run("valgrind", command, options).wait() {
-		if out.exit_code != 0 { return -1 }
+	out := run("valgrind", command, options).wait()
+	if out.is_error() or out.get().exit_code != 0 { return -1 }
 
-		// Valgrind prefixes each line with `==pid==`. A program that forks a child (the
-		// http-request guards) also reports the child's count, and the child exits
-		// first: the count wanted is the one of the process valgrind started, the first
-		// to print.
-		lines := (out.stderr.decode_utf8() or "").split("\n")
-		var prefix = ""
-
-		for line in lines {
-			if line.contains("Callgrind, a call-graph") {
-				prefix = line.slice(0, line.index_of("== ") or 0)
-				break
-			}
-		}
-
-		for line in lines {
-			at := line.index_of("Collected : ")
-
-			if at != null and line.starts_with(prefix) {
-				digits := line.slice(at + 12, line.length()).trim()
-				return digits.parse_int() or (-1)
-			}
-		}
-	}
-
-	return -1
+	return collected(out.get().stderr.decode_utf8() or "")
 }
 
 // The committed counts: one `name instructions` pair per line.
@@ -109,94 +114,118 @@ fn committed(path String) Map[String, Int] {
 	return known
 }
 
-fn main() Int {
-	root := working_directory().get()
-	ms := tool_ms(root.clone())
-	bound := env("PERF_COUNTS_BOUND", "3").parse_int() or 3
-	update := arguments().contains("--update")
-	path := f"{root}/{COUNTS}"
-	known := committed(path.clone())
-	scratch := temporary("ms-perf-counts-").get()
-	var failures = 0
-	var report = "# Instructions executed under callgrind by `make perf-counts`; refresh with `ms run tools/perf-counts.ms -- --update`.\n"
-	var targets List[List[String]] = PROGRAMS.map(
+// Every program to count: name, source file, shape argument.
+fn targets(root String) List[List[String]] {
+	var all List[List[String]] = PROGRAMS.map(
 		name => [name.clone(), f"{root}/bench/perf/suite/{name}/main.ms", ""]
 	)
-	targets.extend(GUARDS.map(
+	all.extend(GUARDS.map(
 		name => [
 			f"guard-{name}", f"{root}/bench/perf/guards/{name}/main.ms", ""
 		]
 	))
-	targets.extend(SHAPES.map(
+	all.extend(SHAPES.map(
 		shape => [
 			f"guard-{shape[0]}", f"{root}/bench/perf/guards/{shape[1]}/main.ms",
 			shape[2].clone()
 		]
 	))
+	return all
+}
 
-	for target in targets {
-		name := target[0].clone()
-		source := target[1].clone()
-		shape := target[2].clone()
-		binary := f"{scratch.path()}/{name}"
-		built := run(
-			ms.clone(), ["build", source, "-o", binary.clone()],
-			RunOptions(timeout: seconds(600))
-		).wait()
+// What the run has found so far.
+type Gate {
+	failures Int
+	report String
+	update Bool
+	bound Int
+}
 
-		if built.is_error() or built.get().exit_code != 0 {
-			say(f"fail: {name} did not build\n")
-			failures += 1
-			continue
-		}
+// Compares `now` with the committed count of `name`, printing the verdict.
+fn compare(var gate Gate, name String, now, before Int) Void {
+	if before == 0 {
+		say(f"{name}: {now} (no committed count)\n")
+		if not gate.update { gate.failures += 1 }
+		return
+	}
 
-		now := count(
-			binary.clone(), f"{scratch.path()}/{name}.out", SELF_PATH.contains(name),
-			shape.clone()
+	limit := if TIGHT.contains(name) { 1 } else { gate.bound }
+	tenths := (now - before) * 1000 / before
+	say(f"{name}: {now} against {before} ({tenths / 10}.{tenths.abs() % 10}%)\n")
+
+	if tenths > limit * 10 {
+		gate.failures += 1
+		say(
+			f"fail: {name} executes more than {limit}% more instructions than the committed count; find the change that made it slower, or refresh {COUNTS} when the cost is deliberate\n"
 		)
+	} else if tenths < -limit * 10 {
+		say(f"note: {name} got faster; refresh {COUNTS} with --update\n")
+	}
+}
 
-		if now < 0 {
-			say(f"fail: {name} did not run under valgrind\n")
-			failures += 1
-			continue
-		}
+// Builds and counts one target, then compares it.
+fn check_target(
+	var gate Gate, ms, scratch String, target List[String], known Map[String, Int]
+) Void {
+	name := target[0].clone()
+	binary := f"{scratch}/{name}"
+	built := run(
+		ms.clone(), ["build", target[1].clone(), "-o", binary.clone()],
+		RunOptions(timeout: seconds(600))
+	).wait()
 
-		report += f"{name} {now}\n"
+	if built.is_error() or built.get().exit_code != 0 {
+		say(f"fail: {name} did not build\n")
+		gate.failures += 1
+		return
+	}
 
-		before := known.get_or(name, 0)
+	now := count(
+		binary.clone(), f"{scratch}/{name}.out", SELF_PATH.contains(name),
+		target[2].clone()
+	)
 
-		if before == 0 {
-			say(f"{name}: {now} (no committed count)\n")
-			if not update { failures += 1 }
-			continue
-		}
+	if now < 0 {
+		say(f"fail: {name} did not run under valgrind\n")
+		gate.failures += 1
+		return
+	}
 
-		limit := if TIGHT.contains(name) { 1 } else { bound }
-		tenths := (now - before) * 1000 / before
-		say(f"{name}: {now} against {before} ({tenths / 10}.{tenths.abs() % 10}%)\n")
+	gate.report += f"{name} {now}\n"
+	compare(gate, name, now, known.get_or(name, 0))
+}
 
-		if tenths > limit * 10 {
-			failures += 1
-			say(
-				f"fail: {name} executes more than {limit}% more instructions than the committed count; find the change that made it slower, or refresh {COUNTS} when the cost is deliberate\n"
-			)
-		} else if tenths < -limit * 10 {
-			say(f"note: {name} got faster; refresh {COUNTS} with --update\n")
-		}
+fn main() Int {
+	root := working_directory().get()
+	ms := tool_ms(root.clone())
+	update := arguments().contains("--update")
+	path := f"{root}/{COUNTS}"
+	known := committed(path.clone())
+	scratch := temporary("ms-perf-counts-").get()
+	var gate = Gate(
+		failures: 0,
+		report: "# Instructions executed under callgrind by `make perf-counts`; refresh with `ms run tools/perf-counts.ms -- --update`.\n",
+		update: update,
+		bound: env("PERF_COUNTS_BOUND", "3").parse_int() or 3,
+	)
+	for target in targets(root.clone()) {
+		check_target(gate, ms.clone(), scratch.path(), target, known)
 	}
 
 	// The CI nightly keeps what it measured, whether or not the gate passed, as the
 	// canonical numbers to refresh the committed file from.
 	measured := env("PERF_COUNTS_OUT", "")
-	if measured != "" { void write_file(measured, report.clone(), true).wait().get() }
+	if measured != "" {
+		void write_file(measured, gate.report.clone(), true).wait().get()
+	}
 
 	if update {
-		void write_file(path, report, true).wait().get()
+		void write_file(path, gate.report.clone(), true).wait().get()
 		say(f"wrote {COUNTS}\n")
 		return 0
 	}
 
-	if failures > 0 { return 1 }
+	if gate.failures > 0 { return 1 }
 
 	return 0
 }

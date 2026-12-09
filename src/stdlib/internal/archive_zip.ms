@@ -6,6 +6,7 @@ import (
 	decode_first from "@std/data/utf8.ms",
 
 	zlib_compress, zlib_decompress from "@std/internal/compress.ms",
+	invalid_data from "@std/internal/errors.ms",
 	msrt_bits_wrapping_add from "@std/internal/math.ms",
 )
 
@@ -43,10 +44,6 @@ DIR_OK := 0
 DIR_EOF := 1
 DIR_SHORT := 2
 DIR_FORMAT := 3
-
-fn invalid_data() Error {
-	return Error("invalid data", kind: "EBADMSG")
-}
 
 export type ZipFile {
 	name Bytes

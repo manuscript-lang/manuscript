@@ -5,6 +5,7 @@ import (
 	CInt, CSize, CUInt, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	to_cint, to_cuint from "@std/internal/c_int.ms",
 	header_ascii_lower_text from "@std/internal/http_headers.ms",
 )
 
@@ -35,14 +36,6 @@ extern fn curl_url_get(
 extern fn curl_free(ptr Ptr[UInt8]?) Void
 
 extern fn strlen(s ConstPtr[UInt8]) CSize
-
-fn to_cint(v Int) CInt {
-	return v.to_int32() or 0
-}
-
-fn to_cuint(v Int) CUInt {
-	return v.to_uint32() or 0
-}
 
 fn terminated(b Bytes) Bytes {
 	var out = BytesBuilder()
