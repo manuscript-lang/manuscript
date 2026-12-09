@@ -285,9 +285,9 @@ static bool rg_param_itv(RgFa *fa, uint32_t bi, uint32_t pi, RgItv *out, bool *c
     if (a != p) rg_note_edge(fa, &c, p, a, &env, has_itv, itv);
   }
   if (c.ok && c.ups + c.downs + c.mixed > 0 && c.has_others && has_acc) {
-    RgItv bound = {c.others.lo, INT64_MAX / 2};
+    RgItv bound = {c.others.lo, MIR_COUNTER_LIMIT};
     if (c.mixed > 0 || (c.ups > 0 && c.downs > 0)) {
-      bound = (RgItv){INT64_MIN / 2, INT64_MAX / 2};
+      bound = (RgItv){INT64_MIN / 2, MIR_COUNTER_LIMIT};
     } else if (c.ups == 0) {
       bound = (RgItv){INT64_MIN / 2, c.others.hi};
       /* An unsigned down-counter faults below zero, so it stays non-negative. */

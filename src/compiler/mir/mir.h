@@ -20,6 +20,11 @@
 
 #define MIR_NONE UINT32_MAX /* no value, no function, unknown file */
 
+/* The counter rule: no loop runs 2^62 steps (at one step a nanosecond that is over 140 years), so a counter that
+   starts at or below a small value never reaches this limit. The range pass bounds every counter by it, and range
+   lowering relies on it to clamp an unsigned bound; both read this one definition so they cannot disagree. */
+#define MIR_COUNTER_LIMIT (INT64_MAX / 2)
+
 typedef struct MsStrBuild MsStrBuild;
 
 typedef uint32_t MirTy; /* an id in the module's type table; the high bits hold an implementation scope */

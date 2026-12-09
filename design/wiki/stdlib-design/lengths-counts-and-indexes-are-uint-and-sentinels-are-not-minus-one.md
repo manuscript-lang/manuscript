@@ -14,3 +14,7 @@ Hazards when migrating a function (each broke a test during the change):
 Apply when: changing a collection, Bytes, String or stdlib signature that takes or returns a position, count or length.
 Evidence: [proposal](../../proposals/uint-lengths-and-indexes.md), `tests/lang/lists/`.
 Verify: `ms test` on `tests/lang/stdlib` with an empty list and a missing-position case.
+
+## The counter rule
+
+No loop runs 2^62 steps, so a counter never reaches `MIR_COUNTER_LIMIT` (`src/compiler/mir/mir.h`). The range pass bounds every counter by it, and range lowering clamps an unsigned bound of 2^63 or more to `INT64_MAX` when the start is below it (LLVM then sees a non-negative trip count; `lz` was 7.5% slower without it). Both read the one constant; change the rule there, not in either place.
