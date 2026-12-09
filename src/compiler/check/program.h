@@ -366,4 +366,10 @@ void ms_check_cache_finish(struct MsCache *store, const char *label, uint32_t hi
                            const uint8_t (*keys)[32], const bool *eligible, uint32_t nuser, bool defer_prune,
                            MsStrBuild *keep_keys_out, bool *any_stored_out, bool stored_now);
 
+/* How a statement leaves: control falls through to the next one, a `break` of the enclosing loop is reachable in it,
+ * or (`unsure`, with `falls`) it holds a call that did not check, so it may not return. The fallthrough check and the
+ * unreachable-statement lint both read this. */
+typedef struct MsFlow { bool falls, breaks, unsure; } MsFlow;
+MsFlow ms_check_stmt_flow(const MsCheckProgram *program, const MsFacts *facts, const MsStmt *stmt);
+
 #endif
