@@ -1,3 +1,6 @@
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
+// ms: allow_effect std.system.read
 // ms: allow_effect std.process.run
 
 // Scheduler stress run (`make stress-sched`): runs the tests of the e2e stdlib fixtures
@@ -92,19 +95,22 @@ fn changed(since String) List[String] {
 	return found
 }
 
-fn main() Int {
-	root := working_directory().get()
+// The test files to stress: the arguments, else those changed since `STRESS_CHANGED`,
+// else every e2e stdlib file.
+fn files_to_stress() List[String] {
 	var files = arguments().map(f => f.clone())
 	since := env("STRESS_CHANGED", "")
+	if not files.is_empty() { return files }
+	if since != "" { return changed(since) }
 
-	if files.is_empty() and since != "" {
-		files = changed(since)
-	} else if files.is_empty() {
-		for f in glob(fixtures, GlobOptions(patterns: ["*.ms"])).get_or([]) {
-			files.append(f"{fixtures}/{f.path}")
-		}
+	for f in glob(fixtures, GlobOptions(patterns: ["*.ms"])).get_or([]) {
+		files.append(f"{fixtures}/{f.path}")
 	}
+	return files
+}
 
+// The files among `files` that hold at least one test.
+fn with_tests(files List[String]) List[String] {
 	var tests = List[String]()
 
 	for path in files {
@@ -112,29 +118,37 @@ fn main() Int {
 		if has_tests(source) { tests.append(path.clone()) }
 	}
 
-	ms := tool_ms(root)
+	return tests
+}
+
+// How many files are stressed at once: `STRESS_JOBS`, else one per CPU.
+fn job_count() Int {
 	var jobs = system_info().cpu_count
 	n := env("STRESS_JOBS", "").parse_int()
 	if n != null { jobs = n }
 	if jobs < 1 { jobs = 1 }
+	return jobs
+}
 
-	var chunks = List[List[String]]()
+// Starts one sweep per worker, each over every `jobs`-th test.
+fn start_sweeps(ms String, tests List[String], jobs Int) List[Promise[List[String]]] {
+	var tasks = List[Promise[List[String]]]()
 
 	for worker in 0..jobs {
 		mine := (0..tests.length()).filter(
 			i => i % jobs == worker
 		).map(i => tests[i].clone())
-		chunks.append(mine)
-	}
-
-	var tasks = List[Promise[List[String]]]()
-
-	for worker in 0..jobs {
 		ms_copy := ms.clone()
-		chunk := chunks[worker].clone()
-		tasks.append(promise(() => ok(sweep(ms_copy, chunk))))
+		tasks.append(promise(() => ok(sweep(ms_copy, mine.clone()))))
 	}
 
+	return tasks
+}
+
+fn main() Int {
+	root := working_directory().get()
+	tests := with_tests(files_to_stress())
+	tasks := start_sweeps(tool_ms(root), tests, job_count())
 	var ran = 0
 	var broken = 0
 
@@ -142,10 +156,11 @@ fn main() Int {
 		for line in task.wait().get_or(List[String]()) {
 			if line == "ran" {
 				ran += 1
-			} else {
-				if line.starts_with("stress: ") { broken += 1 }
-				print(f"{line}")
+				continue
 			}
+
+			if line.starts_with("stress: ") { broken += 1 }
+			print(f"{line}")
 		}
 	}
 
