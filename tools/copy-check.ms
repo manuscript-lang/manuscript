@@ -1,3 +1,8 @@
+// ms: allow_effect std.console.write
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
+// ms: allow_effect std.process.run
+
 // Copy sweep (`make copy-check`): builds the programs and runs the test fixtures of the
 // corpus with
 // `MS_COPY_PROBE=1`, which makes the compiler print every copy of a value that owns memory
@@ -24,77 +29,99 @@ fn copies(text String) List[String] {
 	return sites
 }
 
-fn main() Int {
-	root := working_directory().get()
+// The files to sweep: the arguments, else the corpus the sweep covers.
+fn files_to_sweep() List[String] {
 	var files = arguments().map(f => f.clone())
-	if files.is_empty() {
-		for dir in ["tests/lang", "tests/checks/ownership-counts"] {
-			for f in glob(dir, GlobOptions(patterns: ["**/*.ms"])).get_or([]) {
-				files.append(f"{dir}/{f.path}")
-			}
+	if not files.is_empty() { return files }
+
+	for dir in ["tests/lang", "tests/checks/ownership-counts"] {
+		for f in glob(dir, GlobOptions(patterns: ["**/*.ms"])).get_or([]) {
+			files.append(f"{dir}/{f.path}")
 		}
 	}
+	return files
+}
 
+// The ms command that exercises `source`: a build for a program, a test run for a test
+// file, none (empty) for anything else.
+fn command_for(source, absolute, binary String) List[String] {
+	if source.contains("fn main(") {
+		return [
+			"build", absolute.clone(), "-o", binary.clone(), "--build-type", "Debug"
+		]
+	}
+	if source.contains("\ntest ") { return ["test", absolute.clone()] }
+
+	return []
+}
+
+// What the sweep counted so far.
+type Tally {
+	swept, total, failing Int
+}
+
+// Runs `command` for the file `f` with the probe on and counts what it printed.
+fn sweep(
+	var tally Tally, ms, f String, command List[String], env Map[String, String]
+) Void {
+	out := run(ms.clone(), command, RunOptions(timeout: seconds(120), env: env.clone())).wait()
+
+	if out.is_error() {
+		tally.failing += 1
+		print(f"spawn failed: {f}")
+		return
+	}
+
+	child := out.get()
+	tally.swept += 1
+
+	var build_failed = false
+
+	if child.exit_code != 0 {
+		build_failed = true
+		print(f"build failed: {f} (exit {child.exit_code})")
+	}
+
+	sites := copies(child.stderr.decode_utf8() or "")
+
+	if not sites.is_empty() {
+		tally.failing += 1
+		tally.total += sites.length()
+		for site in sites { print(f"copy: {f}\t{site}") }
+	} else if build_failed {
+		tally.failing += 1
+	}
+}
+
+fn main() Int {
+	root := working_directory().get()
 	ms := tool_ms(root.clone())
 	scratch := temporary("ms-copy-").get()
 	binary := f"{scratch.path()}/program"
 	var env = Map[String, String]()
 	env.add("MS_COPY_PROBE", "1")
 
-	var swept = 0
-	var total = 0
-	var failing = 0
+	var tally = Tally(swept: 0, total: 0, failing: 0)
 
-	for f in files {
+	for f in files_to_sweep() {
 		absolute := f"{root}/{f}"
 		source := read_file(absolute.clone()).wait().get().decode_utf8() or ""
-		var command = List[String]()
+		command := command_for(source, absolute, binary)
+		if command.is_empty() { continue }
 
-		if source.contains("fn main(") {
-			command = [
-				"build", absolute.clone(), "-o", binary.clone(), "--build-type", "Debug"
-			]
-		} else if source.contains("\ntest ") {
-			command = ["test", absolute.clone()]
-		} else {
-			continue
-		}
-
-		var build_failed = 0
-
-		if out := run(
-			ms.clone(), command, RunOptions(timeout: seconds(120), env: env.clone())
-		).wait() {
-			swept += 1
-
-			if out.exit_code != 0 {
-				build_failed = 1
-				print(f"build failed: {f} (exit {out.exit_code})")
-			}
-
-			sites := copies(out.stderr.decode_utf8() or "")
-
-			if not sites.is_empty() {
-				failing += 1
-				total += sites.length()
-				for site in sites { print(f"copy: {f}\t{site}") }
-			} else if build_failed != 0 {
-				failing += 1
-			}
-		} else {
-			failing += 1
-			print(f"spawn failed: {f}")
-		}
+		sweep(tally, ms, f, command, env)
 	}
 
-	print(f"swept {swept} programs, {total} object copies in {failing}")
+	print(
+		f"swept {tally.swept} programs, {tally.total} object copies in {tally.failing}"
+	)
 
-	if swept == 0 {
+	if tally.swept == 0 {
 		print("no program was built")
 		return 1
 	}
 
-	if total != 0 or failing != 0 { return 1 }
+	if tally.total != 0 or tally.failing != 0 { return 1 }
 
 	return 0
 }

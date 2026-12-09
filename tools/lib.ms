@@ -119,36 +119,50 @@ export fn file_sha256(path String) String {
 // rebuilt: the vendored libraries come from the ci tree. Returns a nonzero status when
 // a build fails.
 export fn use_stats_runtime() Int {
+	if build_stats() != 0 { return 1 }
+
+	root := working_directory().get()
+	stats := f"{root}/.artifacts/build/stats"
+	separator := if host() == "windows" { ";" } else { ":" }
+	archives := stats_archives(root, stats, separator)
+	void set_environment("MS_RUNTIME", archives.join(separator)).get()
+	return 0
+}
+
+// Configures and builds the counting runtime; nonzero when a step fails.
+fn build_stats() Int {
 	for step in [
 		["--preset", "stats"],
 		["--build", "--preset", "stats", "--target", "stats-runtime"]
 	] {
 		out := run("cmake", step.clone()).wait()
+		if out.is_ok() and out.get().exit_code == 0 { continue }
 
-		if out.is_error() or out.get().exit_code != 0 {
-			note("cmake " + step.join(" ") + " failed")
-			if out.is_ok() {
-				note(
-					(out.get().stderr.decode_utf8() or "") + (
-						out.get().stdout.decode_utf8() or ""
-					)
+		note("cmake " + step.join(" ") + " failed")
+		if out.is_ok() {
+			note(
+				(out.get().stderr.decode_utf8() or "") + (
+					out.get().stdout.decode_utf8() or ""
 				)
-			}
-			return 1
+			)
 		}
+		return 1
 	}
 
-	root := working_directory().get()
-	stats := f"{root}/.artifacts/build/stats"
+	return 0
+}
+
+// The runtime archives the stats build names: its own `libms_*` ones, and the ci tree's
+// copies of the vendored libraries.
+fn stats_archives(root, stats, separator String) List[String] {
 	paths := (
 		read_file(f"{stats}/generated/ms_runtime_paths.h").wait().get().decode_utf8()
 		or ""
 	)
-	separator := if host() == "windows" { ";" } else { ":" }
+	prefix := "#define MS_BUILD_RUNTIME \""
 	var archives = List[String]()
 
 	for line in paths.split("\n") {
-		prefix := "#define MS_BUILD_RUNTIME \""
 		if not line.starts_with(prefix) { continue }
 
 		// Up to the closing quote: a Windows header may end the line with CR LF.
@@ -158,17 +172,18 @@ export fn use_stats_runtime() Int {
 			name := archive.slice(
 				(archive.last_index_of("/") or -1) + 1, archive.length()
 			)
-
-			if name.starts_with("libms_") {
-				archives.append(archive.clone())
-			} else {
-				archives.append(archive.replace(stats, f"{root}/.artifacts/build/ci"))
-			}
+			ours := name.starts_with("libms_")
+			archives.append(
+				if ours {
+					archive.clone()
+				} else {
+					archive.replace(stats, f"{root}/.artifacts/build/ci")
+				}
+			)
 		}
 	}
 
-	void set_environment("MS_RUNTIME", archives.join(separator)).get()
-	return 0
+	return archives
 }
 
 // The ms that runs the programs under test: `MS` (resolved against `root` when
