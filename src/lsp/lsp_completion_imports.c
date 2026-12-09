@@ -164,9 +164,7 @@ static const ImportableList *bundled_exports(const LspDocList *docs, ImportableL
   MsStrBuild path = ms_strbuild_new();
   for (size_t i = 0; i < count; i++) {
     if (!public_module(sources[i].name)) continue;
-    ms_strbuild_clear(&path);
-    ms_strbuild_append_text(&path, "@std/");
-    ms_strbuild_append(&path, sources[i].name);
+    ms_std_path(&path, sources[i].name);
     collect_importable(sources[i].text, ms_strbuild_span(&path), true, list);
   }
   ms_strbuild_free(&path);
@@ -292,8 +290,7 @@ static bool has_public_export(MsSpan name, MsSpan text) {
   bool found = false;
   if (ms_parse(&arena, &names, text, &module, &diag)) {
     MsStrBuild file = ms_strbuild_new();
-    ms_strbuild_append_text(&file, "@std/");
-    ms_strbuild_append(&file, name);
+    ms_std_path(&file, name);
     for (uint32_t d = 0; d < module.ndecls && !found; d++) {
       MsName declared;
       const MsDecl *decl = module.decls[d];
@@ -367,9 +364,7 @@ static void path_items(Completer *c, const LspDoc *doc, MsSpan prefix) {
   MsStrBuild path = ms_strbuild_new();
   for (size_t i = 0; i < count; i++) {
     if (!public_module(sources[i].name) || !has_public_export(sources[i].name, sources[i].text)) continue;
-    ms_strbuild_clear(&path);
-    ms_strbuild_append_text(&path, "@std/");
-    ms_strbuild_append(&path, sources[i].name);
+    ms_std_path(&path, sources[i].name);
     if (ms_span_starts_with(ms_strbuild_span(&path), prefix)) add_path(c, ms_strbuild_span(&path), false);
   }
   ms_strbuild_free(&path);
@@ -522,9 +517,7 @@ bool lsp_import_items(Completer *c, const LspDoc *doc, const LspDocList *docs) {
     MsStrBuild module = ms_strbuild_new();
     for (size_t i = 0; i < count; i++) {
       if (!public_module(sources[i].name)) continue;
-      ms_strbuild_clear(&module);
-      ms_strbuild_append_text(&module, "@std/");
-      ms_strbuild_append(&module, sources[i].name);
+      ms_std_path(&module, sources[i].name);
       add_exports(c, sources[i].text, ms_strbuild_span(&module), true, &imported, false, !grouped);
     }
     ms_strbuild_free(&module);

@@ -65,6 +65,8 @@ typedef struct MsStdSource {
 const MsStdSource *ms_std_sources(size_t *count);
 /* The bundled file named `name` (without the `@std/` prefix), or false. */
 MS_NODISCARD bool ms_std_source_find(MsSpan name, MsStdSource *out);
+/* Replaces `out` with the file name of bundled file `name` as the checker knows it: `@std/` and `name`. */
+void ms_std_path(MsStrBuild *out, MsSpan name);
 
 /* Whether a listing (`ms search`, the editor's import list) shows the bundled file `name`: not an internal file, and not a
  * variant that one target loads in place of another file (`dl_impl_posix.ms`). */

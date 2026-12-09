@@ -261,8 +261,7 @@ void lsp_nav_hover(const LspDocList *docs, const LspDoc *doc, LspPosition positi
     if (ms_span_starts_with_text(ms_strbuild_span(&shown), "fn(")) {
       const MsInspection *inspection = lsp_inspection(&analysis, true);
       MsStrBuild file = ms_strbuild_new();
-      ms_strbuild_append_text(&file, "@std/");
-      ms_strbuild_append(&file, bundled.file);
+      ms_std_path(&file, bundled.file);
       write_effects(&value, inspection, ms_strbuild_span(&file), line, selected->name);
       ms_strbuild_free(&file);
     }
@@ -469,15 +468,13 @@ static void std_import_places(LspAnalysis *analysis, const MsOccurrence *selecte
   const MsStdCache *cache = analysis->checked.std_cache;
   if (cache == NULL || !std_declaration(analysis, selected, &bundled)) return;
   MsStrBuild want = ms_strbuild_new();
-  ms_strbuild_append_text(&want, "@std/");
-  ms_strbuild_append(&want, bundled.file);
+  ms_std_path(&want, bundled.file);
   size_t count = 0;
   const MsStdSource *sources = ms_std_sources(&count);
   const MsNames *names = ms_std_cache_names(cache);
   for (size_t i = 0; i < count; i++) {
     MsStrBuild path = ms_strbuild_new();
-    ms_strbuild_append_text(&path, "@std/");
-    ms_strbuild_append(&path, sources[i].name);
+    ms_std_path(&path, sources[i].name);
     MsName file;
     const bool known = ms_names_find(names, ms_strbuild_span(&path), &file);
     ms_strbuild_free(&path);

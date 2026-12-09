@@ -143,8 +143,7 @@ MsStdCache *ms_std_cache_new(void) {
   MsName *files = MS_ARENA_NEW_ARRAY(&cache->arena, MsName, count == 0 ? 1 : count);
   for (size_t i = 0; i < count; i++) {
     MsStrBuild path = ms_strbuild_new();
-    ms_strbuild_append_text(&path, "@std/");
-    ms_strbuild_append(&path, sources[i].name);
+    ms_std_path(&path, sources[i].name);
     files[i] = ms_names_intern(&cache->names, ms_strbuild_span(&path));
     ms_strbuild_free(&path);
     MsModule *tree = MS_ARENA_NEW(&cache->arena, MsModule);
@@ -492,8 +491,7 @@ void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph 
     program->modules.ptr[added].missing = m->missing;
     if (m->std_name.len != 0) {
       MsStrBuild id = ms_strbuild_new();
-      ms_strbuild_append_text(&id, "@std/");
-      ms_strbuild_append(&id, m->std_name);
+      ms_std_path(&id, m->std_name);
       program->modules.ptr[added].id = ms_names_intern(names, ms_strbuild_span(&id));
       ms_strbuild_free(&id);
     }
