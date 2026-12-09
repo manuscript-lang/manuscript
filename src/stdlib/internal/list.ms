@@ -76,7 +76,7 @@ fn var StdList[T].pop() T? {
 }
 
 // Runs when a list's life ends: drops every value, last first, then frees the buffer.
-fn var StdList[T].drop() Void {
+fn move StdList[T].drop() Void {
 	while self.len > 0 {
 		self.len -= 1
 
