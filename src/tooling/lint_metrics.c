@@ -136,7 +136,7 @@ typedef struct Scan {
 static void over(const Scan *scan, const char *code, MsPos pos, MsSpan name, const char *what, size_t value,
                  MsLintLimit limit) {
   const uint32_t bound = scan->config->limits[limit];
-  if (bound == 0 || value <= bound) {
+  if (value <= bound) {
     return;
   }
   ms_lint_add(scan->findings, code, scan->file, pos,
@@ -209,7 +209,7 @@ void ms_lint_metrics(MsArena *arena, const MsCheckProgram *program, uint32_t mod
   }
   const MsSpan file = ms_names_span(program->names, module->file);
   const size_t lines = code_lines(module->source);
-  if (config->limits[MS_LIMIT_FILE_LINES] != 0 && lines > config->limits[MS_LIMIT_FILE_LINES]) {
+  if (lines > config->limits[MS_LIMIT_FILE_LINES]) {
     ms_lint_add(findings, "MSL137", file, (MsPos){.offset = 0, .line = 1, .column = 1},
                 ms_message_format(arena, "this file has %z lines of code; the limit is %u (lint.limits.file_lines in ms.toml)",
                                   lines, config->limits[MS_LIMIT_FILE_LINES]));
@@ -241,7 +241,7 @@ void ms_lint_project_size(MsArena *arena, const MsCheckProgram *program, const M
     first = first.len == 0 || ms_span_compare(file, first) < 0 ? file : first;
   }
   const uint32_t bound = config->limits[MS_LIMIT_PROJECT_LINES];
-  if (bound != 0 && total > bound) {
+  if (total > bound) {
     ms_lint_add(findings, "MSL154", first, (MsPos){.offset = 0, .line = 1, .column = 1},
                 ms_message_format(arena, "the project has %z lines of code; the limit is %u (lint.limits.project_lines in ms.toml)",
                                   total, bound));

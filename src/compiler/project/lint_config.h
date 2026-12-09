@@ -22,7 +22,7 @@ typedef enum MsLintLimit {
 
 typedef struct MsLintLimitInfo {
   const char *name; /* the key in `[lint.limits]` */
-  uint32_t fallback; /* 0: the rule is off until `[lint.limits]` sets it */
+  uint32_t fallback; /* the limit without `[lint.limits]` */
 } MsLintLimitInfo;
 
 extern const MsLintLimitInfo MS_LINT_LIMITS[MS_LIMIT_COUNT];

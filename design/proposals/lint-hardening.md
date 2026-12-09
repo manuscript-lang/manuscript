@@ -30,7 +30,7 @@ deny_warnings = true
 MSL124 = "off"
 MSL141 = "error"
 
-[lint.limits]           # suggested values; each limit is off until set
+[lint.limits]           # defaults
 project_lines = 50000
 file_lines = 600
 function_lines = 60
@@ -110,7 +110,7 @@ Each message states the cost, for example `xs.contains is O(n) inside a loop ove
 
 ### Status of the limits
 
-The suggested values flag thousands of existing functions in `tools/`, `tools/ms1` and the stdlib (measured: `make repo-check` with the limits on). So limits are opt-in: unset means off. A tree turns them on once it is clean, stdlib first (stage 6). Nothing is frozen or skipped.
+Owner decision (2026-12-08): defaults on, and the existing hits are fixed first. The defaults flag thousands of functions in `tools/`, `tools/ms1` and the stdlib (measured: `make repo-check` with the limits on), so the config PR is held until those trees are clean. Nothing is frozen or skipped.
 
 ## Components touched
 
