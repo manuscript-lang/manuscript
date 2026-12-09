@@ -262,6 +262,19 @@ fn scan_value(text String, raw Bytes, var sc Scanner, var d JsonDoc) Int {
 	)
 }
 
+fn closer_of(opener Int) Int {
+	return if opener == 91 { 93 } else { 125 }
+}
+
+// Pops the innermost container and closes it in the document.
+fn close_top(var sc Scanner, var d JsonDoc, opener Int) Int {
+	void sc.open.pop()
+
+	cst := doc_close(d, opener == 91)
+	if cst == MS_STATUS_INVALID_DATA { sc.duplicate = true }
+	return cst
+}
+
 // Consumes `,` and `]`/`}` separators after a completed value until the next value
 // starts or the outermost container closes.
 fn scan_separators(text String, raw Bytes, var sc Scanner, var d JsonDoc) Int {
@@ -273,13 +286,8 @@ fn scan_separators(text String, raw Bytes, var sc Scanner, var d JsonDoc) Int {
 		sep := raw.get(sc.pos).to_int()
 		sc.pos += 1
 
-		closer := if opener == 91 { 93 } else { 125 }
-
-		if sep == closer {
-			void sc.open.pop()
-
-			cst := doc_close(d, opener == 91)
-			if cst == MS_STATUS_INVALID_DATA { sc.duplicate = true }
+		if sep == closer_of(opener) {
+			cst := close_top(sc, d, opener)
 			if cst != MS_STATUS_OK { return cst }
 
 			continue

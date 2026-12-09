@@ -45,9 +45,11 @@ import (
 	msstd_sh_object_text,
 	msstd_sh_read_bytes,
 	msstd_sh_read_str,
-	msstd_sh_set_str,
 	msstd_sh_text_at,
 	sh_active_case,
+	sh_cptr,
+	sh_flag,
+	sh_i64,
 	sh_map_live,
 	sh_map_view,
 	sh_member,
@@ -59,9 +61,10 @@ import (
 	sh_read_u8,
 	sh_resolve,
 	sh_root,
-	sh_set_u8,
 	sh_shape,
 	sh_some,
+	sh_store_str,
+	sh_store_u8,
 	sh_str_at from "@std/internal/json_shape.ms",
 )
 
@@ -81,12 +84,7 @@ FRAME_MEMBERS := 3
 
 extern fn msstd_json_write_ready() CInt
 
-extern fn msstd_json_write_register(cb CFn[
-	fn(
-		ConstPtr[Void], ConstPtr[Void], UInt8, Int64, UInt8, Int64, Int64, UInt8, UInt8,
-		Ptr[UInt8], Ptr[UInt8], Ptr[Void]
-	) UInt8
-]) Void
+extern fn msstd_json_write_register(cb CFn[fn(ConstPtr[Void]) UInt8]) Void
 
 extern fn msstd_sh_json_hook(
 	table ConstPtr[Void], idx Int, slot ConstPtr[Void], limit, width, base_depth Int,
@@ -635,50 +633,49 @@ fn run_frames(var e Encoder) Void {
 }
 
 // The byte limit, or -1 when the requested limit is negative.
-fn size_limit(has_max UInt8, max_bytes Int) Int {
-	if has_max == 0 or max_bytes >= STRING_MAX_LENGTH { return STRING_MAX_LENGTH }
+fn size_limit(has_max Bool, max_bytes Int) Int {
+	if not has_max or max_bytes >= STRING_MAX_LENGTH { return STRING_MAX_LENGTH }
 	if max_bytes < 0 { return -1 }
 
 	return max_bytes
 }
 
 // The indent width capped at the ceiling, or -1 when the requested indent is negative.
-fn indent_width(has_indent UInt8, indent Int) Int {
-	if has_indent == 0 { return 0 }
+fn indent_width(has_indent Bool, indent Int) Int {
+	if not has_indent { return 0 }
 	if indent < 0 { return -1 }
 
 	return if indent > JSON_INDENT_CEILING { JSON_INDENT_CEILING } else { indent }
 }
 
-fn new_writer(limit, width, base_depth Int, html_safe UInt8) JsonWriter {
+fn new_writer(limit, width, base_depth Int, html_safe Bool) JsonWriter {
 	bad := limit < 0 or width < 0
 	return JsonWriter(
 		out: BytesBuilder(), levels: [],
 		limit: if limit < 0 { STRING_MAX_LENGTH } else { limit },
 		width: if width < 0 { 0 } else { width }, base_depth: base_depth,
 		status: if bad { MS_STATUS_INVALID_INPUT } else { MS_STATUS_OK },
-		html_safe: html_safe != 0, lost: false
+		html_safe: html_safe, lost: false
 	)
 }
 
-fn result_status(w JsonWriter, written Int, strict UInt8) Int {
-	if written == NO_FORM or (strict != 0 and w.lost) { return MS_STATUS_INVALID_DATA }
+fn result_status(w JsonWriter, written Int, strict Bool) Int {
+	if written == NO_FORM or (strict and w.lost) { return MS_STATUS_INVALID_DATA }
 	if w.status != MS_STATUS_OK { return w.status }
 	if not w.levels.is_empty() { return MS_STATUS_INVALID_DATA }
 
 	return MS_STATUS_OK
 }
 
-// The C entry point: the argument list is the fixed ABI of `JsonWriteCb` in shape.c.
-fn cb_json_write(
-	table, value ConstPtr[Void], has_max UInt8, max_bytes Int64, has_indent UInt8,
-	indent, base_depth Int64, strict, html_safe UInt8, lost_out, written_out Ptr[UInt8],
-	out_str Ptr[Void]
-) UInt8 {
-	limit := size_limit(has_max, max_bytes.to_int())
-	width := indent_width(has_indent, indent.to_int())
+// The C entry point: the single argument is the `JsonWriteReq` of shape.c, whose
+// 8-byte fields sit at the offsets below.
+fn cb_json_write(req ConstPtr[Void]) UInt8 {
+	table := sh_cptr(req, 0)
+	value := sh_cptr(req, 8)
+	limit := size_limit(sh_flag(req, 16), sh_i64(req, 24))
+	width := indent_width(sh_flag(req, 32), sh_i64(req, 40))
 	var e = Encoder(
-		w: new_writer(limit, width, base_depth.to_int(), html_safe), table: table,
+		w: new_writer(limit, width, sh_i64(req, 48), sh_flag(req, 64)), table: table,
 		frames: [], sh_buf: [0, 0, 0, 0, 0, 0, 0, 0], mem_buf: [0, 0, 0, 0, 0, 0, 0, 0],
 		map_buf: [0, 0, 0, 0], cur_shape: 0, cur_depth: 0, cur_name: 0, cur_slot: value
 	)
@@ -688,12 +685,12 @@ fn cb_json_write(
 		WRITTEN
 	}
 	run_frames(e)
-	sh_set_u8(lost_out, if e.w.lost { 1 } else { 0 })
-	sh_set_u8(written_out, if written == WRITTEN { 1 } else { 0 })
+	sh_store_u8(req, 72, if e.w.lost { 1 } else { 0 })
+	sh_store_u8(req, 80, if written == WRITTEN { 1 } else { 0 })
 
-	status := result_status(e.w, written, strict)
-	msstd_sh_set_str(
-		out_str, if status == MS_STATUS_OK { e.w.out.drain_string() or "" } else { "" }
+	status := result_status(e.w, written, sh_flag(req, 56))
+	sh_store_str(
+		req, 88, if status == MS_STATUS_OK { e.w.out.drain_string() or "" } else { "" }
 	)
 	return status.to_uint8() or 0
 }

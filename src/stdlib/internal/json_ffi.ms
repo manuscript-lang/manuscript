@@ -74,18 +74,8 @@ export extern fn msstd_sh_set_bytes(dst Ptr[Void], b Bytes) Void
 export extern fn msstd_json_read_ready() CInt
 
 export extern fn msstd_json_read_register(
-	tree_cb CFn[
-		fn(
-			ConstPtr[Void], UInt8, Int64, UInt8, Int64, UInt8, Int64, ConstPtr[Void],
-			ConstPtr[Void], Ptr[Void], Ptr[Void]?
-		) UInt8
-	],
-	decode_cb CFn[
-		fn(
-			ConstPtr[Void], ConstPtr[Void], UInt8, Int64, UInt8, Int64, UInt8, Int64,
-			UInt8, Ptr[Void], Ptr[Void]?
-		) UInt8
-	],
+	tree_cb,
+	decode_cb CFn[fn(ConstPtr[Void]) UInt8],
 ) Void
 
 export extern fn msstd_sh_read_str(value ConstPtr[Void]) String
@@ -236,4 +226,25 @@ export fn jr_ptr_field(slot Ptr[Void], elem_size, index Int) Ptr[Void] {
 
 export fn jr_list_set_len(slot Ptr[Void], n Int) Void {
 	jr_write_i64(msstd_sh_add(slot.as_const(), 8), n)
+}
+
+// Fields of the C `JsonReadReq` (shape.c): every field is one 8-byte slot.
+export fn sh_i64(p ConstPtr[Void], off Int) Int {
+	q ConstPtr[Int] := msstd_sh_add(p, off).as_const()
+	return q.read()
+}
+
+export fn sh_cptr(p ConstPtr[Void], off Int) ConstPtr[Void] {
+	q ConstPtr[ConstPtr[Void]?] := msstd_sh_add(p, off).as_const()
+	return q.read() or p
+}
+
+export fn sh_ptr_field(p ConstPtr[Void], off Int) Ptr[Void] {
+	q ConstPtr[Ptr[Void]?] := msstd_sh_add(p, off).as_const()
+	return q.read() or msstd_sh_add(p, off)
+}
+
+export fn sh_opt_ptr_field(p ConstPtr[Void], off Int) Ptr[Void]? {
+	q ConstPtr[Ptr[Void]?] := msstd_sh_add(p, off).as_const()
+	return q.read()
 }

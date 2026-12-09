@@ -240,3 +240,31 @@ export fn sh_set_u8(dst Ptr[UInt8], v UInt8) Void {
 	var x = v
 	void memcpy(dst, const_pointer_to(x), 1)
 }
+
+// Fields of a C request struct (see `JsonWriteReq` in shape.c): every field is one
+// 8-byte slot, so an offset is `8 * index`.
+export fn sh_i64(p ConstPtr[Void], off Int) Int {
+	return sh_read_i64(msstd_sh_add(p, off), 8)
+}
+
+export fn sh_flag(p ConstPtr[Void], off Int) Bool {
+	return sh_i64(p, off) != 0
+}
+
+export fn sh_ptr_field(p ConstPtr[Void], off Int) Ptr[Void]? {
+	q ConstPtr[Ptr[Void]?] := msstd_sh_add(p, off)
+	return q.read()
+}
+
+export fn sh_store_u8(p ConstPtr[Void], off Int, v UInt8) Void {
+	dst := sh_ptr_field(p, off)
+	if dst == null { return }
+
+	q Ptr[UInt8] := dst
+	sh_set_u8(q, v)
+}
+
+export fn sh_store_str(p ConstPtr[Void], off Int, s String) Void {
+	dst := sh_ptr_field(p, off)
+	if dst != null { msstd_sh_set_str(dst, s) }
+}

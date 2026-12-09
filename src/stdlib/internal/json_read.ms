@@ -3,7 +3,7 @@
 // decoders.
 
 import (
-	ConstPtr, Ptr, c_fn from "@std/c.ms",
+	ConstPtr, c_fn from "@std/c.ms",
 
 	Dec, decode_with from "@std/internal/json_decode.ms",
 	empty_doc, scan_into_doc from "@std/internal/json_doc.ms",
@@ -21,6 +21,10 @@ import (
 	msstd_json_read_register,
 	msstd_sh_read_str,
 	msstd_sh_set_str,
+	sh_cptr,
+	sh_i64,
+	sh_opt_ptr_field,
+	sh_ptr_field,
 	sh_root,
 	sh_shape from "@std/internal/json_ffi.ms",
 	format_mismatch from "@std/internal/json_mismatch.ms",
@@ -65,50 +69,65 @@ fn status_byte(st Int) UInt8 {
 	return st.to_uint8() or 0
 }
 
-fn cb_parse_tree(
-	text_ptr ConstPtr[Void], has_b UInt8, max_b Int64, has_d UInt8, max_d Int64,
-	has_v UInt8, max_v Int64, desc, ctor ConstPtr[Void], out Ptr[Void], err Ptr[Void]?
-) UInt8 {
-	text := msstd_sh_read_str(text_ptr)
-	bounds := Bounds(
-		has_b: has_b != 0, has_d: has_d != 0, has_v: has_v != 0, max_b: max_b.to_int(),
-		max_d: max_d.to_int(), max_v: max_v.to_int()
+// The fields of the C `JsonReadReq` (shape.c), 8 bytes apiece: the text, the three
+// optional bounds, then the typed-decode or tree-build inputs and the outputs.
+READ_TEXT := 0
+READ_TABLE := 56
+READ_DESC := 64
+READ_CTOR := 72
+READ_IGNORE_UNKNOWN := 80
+READ_OUT := 88
+READ_ERR := 96
+
+fn read_bounds(req ConstPtr[Void]) Bounds {
+	return Bounds(
+		has_b: sh_i64(req, 8) != 0, has_d: sh_i64(req, 24) != 0,
+		has_v: sh_i64(req, 40) != 0, max_b: sh_i64(req, 16), max_d: sh_i64(req, 32),
+		max_v: sh_i64(req, 48)
 	)
-	lim := check_limits(text.length(), bounds)
+}
+
+fn cb_parse_tree(req ConstPtr[Void]) UInt8 {
+	text := msstd_sh_read_str(sh_cptr(req, READ_TEXT))
+	desc := sh_cptr(req, READ_DESC)
+	lim := check_limits(text.length(), read_bounds(req))
 	if lim.status != MS_STATUS_OK { return status_byte(lim.status) }
 	if not jr_desc_valid(desc) { return status_byte(MS_STATUS_FAILED) }
 
 	var doc = empty_doc()
-	st := scan_into_doc(text, lim.max_depth, lim.max_values, doc, err)
+	st := scan_into_doc(
+		text, lim.max_depth, lim.max_values, doc, sh_opt_ptr_field(req, READ_ERR)
+	)
 	if st != MS_STATUS_OK { return status_byte(st) }
 	if doc.nodes.is_empty() { return status_byte(MS_STATUS_FAILED) }
-	if build_tree(doc, doc.root, desc, ctor, out) { return status_byte(MS_STATUS_OK) }
+
+	out := sh_ptr_field(req, READ_OUT)
+	if build_tree(doc, doc.root, desc, sh_cptr(req, READ_CTOR), out) {
+		return status_byte(MS_STATUS_OK)
+	}
 
 	return status_byte(MS_STATUS_FAILED)
 }
 
-fn cb_decode(
-	table, text_ptr ConstPtr[Void], has_b UInt8, max_b Int64, has_d UInt8, max_d Int64,
-	has_v UInt8, max_v Int64, ignore_unknown UInt8, out Ptr[Void], err Ptr[Void]?
-) UInt8 {
-	text := msstd_sh_read_str(text_ptr)
-	bounds := Bounds(
-		has_b: has_b != 0, has_d: has_d != 0, has_v: has_v != 0, max_b: max_b.to_int(),
-		max_d: max_d.to_int(), max_v: max_v.to_int()
-	)
-	lim := check_limits(text.length(), bounds)
+fn cb_decode(req ConstPtr[Void]) UInt8 {
+	table := sh_cptr(req, READ_TABLE)
+	text := msstd_sh_read_str(sh_cptr(req, READ_TEXT))
+	lim := check_limits(text.length(), read_bounds(req))
 	if lim.status != MS_STATUS_OK { return status_byte(lim.status) }
 
+	err := sh_opt_ptr_field(req, READ_ERR)
 	var doc = empty_doc()
 	st := scan_into_doc(text, lim.max_depth, lim.max_values, doc, err)
 	if st != MS_STATUS_OK { return status_byte(st) }
 
 	var dc = Dec(
-		doc: doc, table: table, strict: ignore_unknown == 0,
+		doc: doc, table: table, strict: sh_i64(req, READ_IGNORE_UNKNOWN) == 0,
 		sh: [0, 0, 0, 0, 0, 0, 0, 0], mem: [0, 0, 0, 0, 0, 0, 0, 0]
 	)
 	root := sh_root(table)
 	sh_shape(table, root, dc.sh)
+
+	out := sh_ptr_field(req, READ_OUT)
 	jr_zero(out, dc.sh[1].to_int())
 	if decode_with(dc, root, dc.doc.root, out, 0) { return status_byte(MS_STATUS_OK) }
 
