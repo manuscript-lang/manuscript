@@ -1,3 +1,5 @@
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
 // ms: allow_effect std.process.run
 
 // Cancellation sweep (`make cancel-sweep`): cancels each test of the e2e fixtures at
@@ -126,87 +128,137 @@ fn test_names(ms, file String) List[String] {
 	return names
 }
 
-// Sweeps `files`: one line per cancelled run (`swept`), then one `leak:` report per run
-// that left live blocks.
-fn sweep(ms, root String, files List[String], most Int) List[String] {
+// The live count `reproduce` returns for a run that is not a hit.
+NORMAL := -2
+
+// What one test's cancelled runs are compared with.
+type Baseline {
+	file, label, name String
+	parks, reference Int
+	normal_live List[Int]
+}
+
+// The live-block counts the uncancelled run shows on any of five runs: normal for the
+// test.
+fn normal_counts(ms, file String, base Counted) List[Int] {
+	var normal_live = [base.live]
+	for repeat in 0..4 {
+		for r in test_run(ms.clone(), file.clone(), base.name.clone(), 0, 0) {
+			if r.name == base.name { normal_live.append(r.live) }
+		}
+	}
+	return normal_live
+}
+
+// Runs the test cancelled at park `k` again, up to twice, while its live count is a
+// hit; returns the last live count and whether it is still not normal.
+fn reproduce(ms String, base Baseline, k, first Int) Int {
+	var live = first
+	var bad_live = not base.normal_live.contains(live)
+	var tries = 0
+
+	while bad_live and tries < 2 {
+		tries += 1
+
+		again := test_run(ms.clone(), base.file.clone(), base.name.clone(), k, 0)
+		if again.is_empty() { break }
+
+		live = again[again.length() - 1].live
+		bad_live = not base.normal_live.contains(live)
+	}
+
+	return if bad_live { live } else { NORMAL }
+}
+
+// The report lines of the test cancelled at park `k`: "swept" per run, `leak:` for a
+// hit.
+fn cancelled_at(ms String, base Baseline, k Int) List[String] {
 	var lines = List[String]()
 
-	for f in files {
-		file := f"{root}/{f}"
+	for hit in test_run(ms.clone(), base.file.clone(), base.name.clone(), k, 0) {
+		lines.append("swept")
 
-		// A file's tests share one process, so each test is counted in a run of its
-		// own.
-		for name in test_names(ms.clone(), file.clone()) {
-			found := test_run(ms.clone(), file.clone(), name.clone(), 0, 0)
-			if found.is_empty() or found[0].name != name { continue }
+		where := f"{base.label} \"{hit.name}\" cancelled at park {k} of {base.parks}"
 
-			base := found[0].clone()
-			if base.parks == 0 { continue }
-
-			last := if base.parks < most { base.parks } else { most }
-			reference := base.clone()
-
-			// Live counts the uncancelled run shows on any of five runs are normal for
-			// this test.
-			var normal_live = [reference.live]
-			for repeat in 0..4 {
-				for r in test_run(ms.clone(), file.clone(), base.name.clone(), 0, 0) {
-					if r.name == base.name {
-						normal_live.append(r.live)
-					}
-				}
-			}
-
-			for k in 1..last + 1 {
-				for hit in test_run(ms.clone(), file.clone(), base.name.clone(), k, 0) {
-					lines.append("swept")
-
-					if hit.live < 0 {
-						lines.append(
-							f"leak: {f} \"{hit.name}\" cancelled at park {k} of {base.parks} crashed with a signal"
-						)
-						continue
-					}
-
-					var live = hit.live
-					var bad_live = not normal_live.contains(live)
-					var tries = 0
-
-					while bad_live and tries < 2 {
-						tries += 1
-
-						var ran = false
-
-						for r in test_run(
-							ms.clone(),
-							file.clone(),
-							base.name.clone(),
-							k,
-							0,
-						) {
-							ran = true
-
-							if not normal_live.contains(r.live) {
-								live = r.live
-							} else {
-								bad_live = false
-							}
-						}
-
-						if not ran { break }
-					}
-
-					if bad_live {
-						lines.append(
-							f"leak: {f} \"{hit.name}\" cancelled at park {k} of {base.parks} left {live} live blocks (uncancelled run: {reference.live})"
-						)
-					}
-				}
-			}
+		if hit.live < 0 {
+			lines.append(f"leak: {where} crashed with a signal")
+			continue
 		}
+
+		live := reproduce(ms, base, k, hit.live)
+		if live == NORMAL { continue }
+
+		lines.append(
+			f"leak: {where} left {live} live blocks (uncancelled run: {base.reference})"
+		)
 	}
 
 	return lines
+}
+
+// One test, cancelled at each of its first `most` parks.
+fn sweep_test(ms, root, f, name String, most Int) List[String] {
+	var lines = List[String]()
+	file := f"{root}/{f}"
+	found := test_run(ms.clone(), file.clone(), name.clone(), 0, 0)
+	if found.is_empty() or found[0].name != name { return lines }
+
+	first := found[0].clone()
+	if first.parks == 0 { return lines }
+
+	last := if first.parks < most { first.parks } else { most }
+	base := Baseline(
+		file: file.clone(),
+		label: f.clone(),
+		name: first.name.clone(),
+		parks: first.parks,
+		reference: first.live,
+		normal_live: normal_counts(ms, file.clone(), first.clone()),
+	)
+	for k in 1..last + 1 { lines.extend(cancelled_at(ms, base, k)) }
+	return lines
+}
+
+// Sweeps `files`: one line per cancelled run (`swept`), then one `leak:` report per run
+// that left live blocks. A file's tests share one process, so each test is counted in a
+// run of its own.
+fn sweep(ms, root String, files List[String], most Int) List[String] {
+	var lines = List[String]()
+	for f in files {
+		for name in test_names(ms.clone(), f"{root}/{f}") {
+			lines.extend(sweep_test(ms, root, f, name, most))
+		}
+	}
+	return lines
+}
+
+// The test files to sweep: the arguments, or every stdlib test file with tests.
+fn sweep_files() List[String] {
+	var files = arguments().map(f => f.clone())
+	if not files.is_empty() { return files }
+
+	for f in glob("tests/lang/stdlib", GlobOptions(patterns: ["*.ms"])).get_or([]) {
+		path := f"tests/lang/stdlib/{f.path}"
+		if has_tests(read_file(path.clone()).wait().get().decode_utf8() or "") {
+			files.append(path.clone())
+		}
+	}
+
+	return files
+}
+
+// The number in the environment variable `name`, or `fallback`.
+fn env_int(name String, fallback Int) Int {
+	return env(name, "").parse_int() or fallback
+}
+
+// `files` dealt to `jobs` workers round-robin.
+fn deal(files List[String], jobs Int) List[List[String]] {
+	return (0..jobs).map(
+		worker => (0..files.length()).filter(
+			i => i % jobs == worker
+		).map(i => files[i].clone())
+	)
 }
 
 fn main() Int {
@@ -214,47 +266,21 @@ fn main() Int {
 	if code != 0 { return code }
 
 	root := working_directory().get()
-	var files = arguments().map(f => f.clone())
-
-	if files.is_empty() {
-		for f in glob("tests/lang/stdlib", GlobOptions(patterns: ["*.ms"])).get_or([]) {
-			path := f"tests/lang/stdlib/{f.path}"
-			if has_tests(read_file(path.clone()).wait().get().decode_utf8() or "") {
-				files.append(path.clone())
-			}
-		}
-	}
-
+	files := sweep_files()
 	ms := tool_ms(root.clone())
 	scratch := temporary("ms-cancel-").get()
 	void change_directory(scratch.path()).get()
 
-	var jobs = system_info().cpu_count
-	n := env("LEAK_JOBS", "").parse_int()
-	if n != null { jobs = n }
-	if jobs < 1 { jobs = 1 }
-
-	var most = 64
-	n := env("SWEEP_MAX_PARKS", "").parse_int()
-	if n != null { most = n }
-
-	var chunks = List[List[String]]()
-
-	for worker in 0..jobs {
-		mine := (0..files.length()).filter(
-			i => i % jobs == worker
-		).map(i => files[i].clone())
-		chunks.append(mine)
-	}
-
+	cpus := system_info().cpu_count
+	jobs := env_int("LEAK_JOBS", if cpus < 1 { 1 } else { cpus })
+	most := env_int("SWEEP_MAX_PARKS", 64)
 	var tasks = List[Promise[List[String]]]()
 
-	for worker in 0..jobs {
+	for chunk in deal(files, if jobs < 1 { 1 } else { jobs }) {
 		ms_copy := ms.clone()
 		root_copy := root.clone()
-		chunk := chunks[worker].clone()
-		most_now := most
-		tasks.append(promise(() => ok(sweep(ms_copy, root_copy, chunk, most_now))))
+		mine := chunk.clone()
+		tasks.append(promise(() => ok(sweep(ms_copy, root_copy, mine, most))))
 	}
 
 	var swept = 0
