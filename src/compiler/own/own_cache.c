@@ -110,7 +110,7 @@ static void check_function_value(Relays *pass, const MsExpr *name, const MsExpr 
       !ms_own_is_move_ty(pass->classes, ms_ty_result(types, ty))) {
     return;
   }
-  ms_own_reportf(pass->program, pass->module, name->pos,
+  ms_own_reportf(pass->program, pass->module, name->pos, MS_CODE_TYPE,
                  "`%E` returns a borrow of its arguments, so as a function value its result would be a hidden copy; call it "
                  "directly, or use it in place in a closure that reads the result without keeping it",
                  name);
@@ -130,7 +130,7 @@ static void relay_visit_expr(void *ctx, const MsExpr *expr) {
   Relays *pass = ctx;
   if (expr->kind == MS_E_CALL) pass->callee = ms_own_unwrap_callable(expr->u.call.callee);
   if (ms_own_is_try(expr) && !pass->ref_result && relays_borrowed_error(pass, expr->u.bin.left)) {
-    ms_own_reportf(pass->program, pass->module, expr->pos,
+    ms_own_reportf(pass->program, pass->module, expr->pos, MS_CODE_TYPE,
                    expr->u.bin.left->kind == MS_E_CALL
                        ? "the result of `%E` is a borrow of its arguments, so `?` cannot move its error out; take the error from an owner you can move, or handle it in place with `match`; `%E.clone()?` relays a copy only as a last resort"
                        : "`%E` is a borrow, so `?` cannot move its error out; take the error from an owner you can move, or handle it in place with `match`; `%E.clone()?` relays a copy only as a last resort",

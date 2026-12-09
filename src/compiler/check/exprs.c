@@ -332,7 +332,7 @@ static bool type_member(Body *body, const MsExpr *expr, MsTy expected, MsTy *ty)
 static void report_ownership(Body *body, MsPos pos, const char *text) {
   if (!body->quiet) {
     ms_check_diag_list_push(&body->program->ownership,
-                            (MsCheckDiag){.module = body->module, .pos = pos, .phase = MS_CHECK_TYPE,
+                            (MsCheckDiag){.module = body->module, .pos = pos, .phase = MS_CHECK_TYPE, .code = MS_CODE_TYPE,
                                           .stage = MS_STAGE_WALK, .message = ms_string_from_span(ms_span_of_text(text))});
   }
 }

@@ -94,7 +94,7 @@ static void report_borrowed(Moves *pass, const MsExpr *expr) {
     if (!pass->found) { pass->found = true; pass->at = expr->pos; pass->who = expr->u.sym; }
     return;
   }
-  ms_own_reportf(pass->program, pass->module, expr->pos,
+  ms_own_reportf(pass->program, pass->module, expr->pos, MS_CODE_TYPE,
                  "`%N` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place; `%N.clone()` is the last resort",
                  expr->u.sym, expr->u.sym);
 }
@@ -140,7 +140,7 @@ static void check_lambda(const Moves *pass, const MsExpr *lambda) {
     const bool copy = ms_class_of(pass->classes, ty) == MS_CLASS_COPY;
     const MsName sym = scan.use->u.sym;
     if (ms_own_look_record(pass->program, ty)) {
-      ms_own_reportf(pass->program, pass->module, lambda->pos,
+      ms_own_reportf(pass->program, pass->module, lambda->pos, MS_CODE_TYPE,
                      "this closure outlives the statement but captures `%N`, which looks at a value another binding owns; keep the closure local so it borrows, or take the value by `move` into the closure; capture a `.clone()` of the part only as a last resort",
                      sym);
       continue;
@@ -148,18 +148,18 @@ static void check_lambda(const Moves *pass, const MsExpr *lambda) {
     const MsUseLive *use = ms_live_map_get(&pass->live->uses, ms_live_key(lambda->id, scan.binding));
     const bool again = use != NULL && !use->last;
     if (scan.changed) {
-      ms_own_reportf(pass->program, pass->module, lambda->pos,
+      ms_own_reportf(pass->program, pass->module, lambda->pos, MS_CODE_TYPE,
                      "this closure changes captured `%N`, so it cannot be returned, stored or passed to a moving parameter; keep the closure local, or have it return a new value instead of changing `%N`",
                      sym, sym);
     }
     if (!copy && flag_has(pass, scan.binding, BF_VARPARAM)) {
-      ms_own_reportf(pass->program, pass->module, lambda->pos,
+      ms_own_reportf(pass->program, pass->module, lambda->pos, MS_CODE_TYPE,
                      "this closure outlives the statement but captures the `var` parameter `%N`, which the caller keeps; keep the closure local so it borrows, or take the parameter by `move`; bind `own := %N.clone()` only as a last resort",
                      sym, sym);
     } else if (!copy && (ms_bind_id_list_contains(&pass->outer, scan.binding) ||
                          (flag_has(pass, scan.binding, BF_BORROWED | BF_PLAINPARAM) &&
                           ms_ty_kind(&pass->program->types, ty) != MS_TY_FUNCTION))) {
-      ms_own_reportf(pass->program, pass->module, lambda->pos,
+      ms_own_reportf(pass->program, pass->module, lambda->pos, MS_CODE_TYPE,
                      "this closure outlives the statement but captures `%N`, which is borrowed, not owned; keep the closure local so it borrows, or take the parameter by `move`; bind `own := %N.clone()` only as a last resort",
                      sym, sym);
     } else if (again && copy && flag_has(pass, scan.binding, BF_VAR)) {
@@ -389,7 +389,7 @@ static void check_move_receiver(Moves *pass, const MsExpr *call) {
     if (ms_own_is_name(root) && ms_bind_of(pass->facts, root->id, &binding) &&
         (element || flag_has(pass, binding, BF_VAR | BF_VARPARAM)) && field != MS_TY_NONE &&
         ms_check_holds_resource(pass->program, field)) {
-      ms_own_reportf(pass->program, pass->module, receiver->pos,
+      ms_own_reportf(pass->program, pass->module, receiver->pos, MS_CODE_TYPE,
                      "cannot move the resource `%E` out of `%N`: a resource cannot be cloned, and it leaves `%N` only when `%N` is a local binding or a parameter and no type on the path has a `close` of its own; use `%E` in place, move the whole `%N`, or take it with `part := %E` and refill `%E = ...` in the next statement",
                      receiver, root->u.sym, root->u.sym, root->u.sym, receiver, root->u.sym, receiver, receiver);
     }
@@ -400,13 +400,13 @@ static void check_move_receiver(Moves *pass, const MsExpr *call) {
   if (ty == MS_TY_NONE || !ms_check_holds_resource(pass->program, ty)) return;
   if (!flag_has(pass, binding, BF_PLAINPARAM)) {
     if (flag_has(pass, binding, BF_BORROWED)) {
-      ms_own_reportf(pass->program, pass->module, receiver->pos,
+      ms_own_reportf(pass->program, pass->module, receiver->pos, MS_CODE_TYPE,
                      "cannot pass `%N` as a `move` receiver: it is a view of a part of another value, which keeps owning it; end the owner itself, or take the part out of it",
                      receiver->u.sym);
     }
     return;
   }
-  ms_own_reportf(pass->program, pass->module, receiver->pos,
+  ms_own_reportf(pass->program, pass->module, receiver->pos, MS_CODE_TYPE,
                  "cannot pass `%N` as a `move` receiver: it is not declared `move`, so the caller keeps it; write `move %N <Type>` in the signature",
                  receiver->u.sym, receiver->u.sym);
 }
@@ -467,7 +467,7 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
     const MsTy held = ms_facts_type(pass->facts, expr->id);
     const bool resource = held != MS_TY_NONE && ms_check_holds_resource(pass->program, held);
     if (ms_own_is_move_ty(pass->classes, held) && ms_ty_kind(&pass->program->types, held) != MS_TY_FUNCTION) {
-      ms_own_reportf(pass->program, pass->module, expr->pos,
+      ms_own_reportf(pass->program, pass->module, expr->pos, MS_CODE_TYPE,
                      resource
                          ? "cannot move `%N` out of the function: the caller keeps ownership of a var parameter and closes it; a resource cannot be cloned, so change it in place"
                          : "cannot move `%N` out of the function: the caller keeps ownership of a var parameter; change the value in place, or return a new value built from it",
@@ -536,7 +536,7 @@ static void note_var_borrow(Moves *pass, const MsStmt *stmt) {
   }
   if (value->kind == MS_E_MEMBER && flag_has(pass, binding, BF_VAR) && ms_check_holds_resource(pass->program, ty)) {
     const MsSpan place = ms_own_place_text(pass->program->modules.ptr[pass->module].source, value);
-    ms_own_reportf(pass->program, pass->module, value->pos,
+    ms_own_reportf(pass->program, pass->module, value->pos, MS_CODE_TYPE,
                    "`var %N` cannot take the resource `%S`: it would leave `%N` with a hole; use it in place, or take it with `part := %S` and refill `%S = ...` in the next statement",
                    stmt->u.bind.pattern->u.name, place, root->u.sym, place, place);
     return;

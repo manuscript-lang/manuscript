@@ -686,15 +686,19 @@ static MsSpan line_of(MsSpan text) {
 
 static void report_unresolved(const ImportView *view, uint32_t index, MsSpan source) {
   uint32_t target = 0;
+  MsDiagCode code = MS_CODE_MODULE;
   MsString message = {0};
   MsSpan written = {0};
   const bool standard = ms_check_std_path(view->path, &written);
   if (import_target(view->program, view->module, index, false, &target)) {
     if (view->program->modules.ptr[target].missing) return;
     message = export_message(view, target);
-  } else if (standard) message = unknown_module_message(view);
-  else return;
-  ms_check_report(view->program, view->module, view->import->name_pos, MS_CODE_NAME, message);
+    code = MS_CODE_MODULE;
+  } else if (standard) {
+    message = unknown_module_message(view);
+    code = MS_CODE_UNKNOWN_STD_MODULE;
+  } else return;
+  ms_check_report(view->program, view->module, view->import->name_pos, code, message);
   ms_check_attach_end(view->program, name_end(view->import, view->name));
   MsSpan replacement = {0};
   if (renamed_module(view->path, &replacement)) {

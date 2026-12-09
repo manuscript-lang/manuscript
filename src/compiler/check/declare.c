@@ -133,9 +133,7 @@ uint32_t ms_check_add_module(MsCheckProgram *program, MsName file, const MsModul
 
 /* ---- diagnostic reporting & formatting ---- */
 
-const char *ms_site_file; int ms_site_line;
-void ms_check_report_(MsCheckProgram *program, uint32_t module, MsPos pos, MsDiagCode code, MsString message) {
-  if (getenv("MS_SITE_LOG")) fprintf(stderr, "SITE\t%s:%d\t%.*s\n", ms_site_file, ms_site_line, (int)ms_string_span(&message).len, (const char *)ms_string_span(&message).ptr);
+void ms_check_report(MsCheckProgram *program, uint32_t module, MsPos pos, MsDiagCode code, MsString message) {
   ms_check_diag_list_push(&program->diagnostics, (MsCheckDiag){.module = module, .pos = pos, .phase = ms_check_code_phase(code), .code = code, .message = message, .stage = program->stage});
 }
 
@@ -166,7 +164,7 @@ void ms_check_appendf_(const MsCheckProgram *program, MsStrBuild *out, const cha
 void ms_check_reportf_(MsCheckProgram *program, uint32_t module, MsPos pos, MsDiagCode code, const char *fmt, ...) {
   MsStrBuild text = ms_strbuild_new();
   va_list ap; va_start(ap, fmt); ms_check_appendf_va(program, &text, NULL, fmt, &ap); va_end(ap);
-  ms_check_report_(program, module, pos, code, ms_strbuild_finish(&text));
+  ms_check_report(program, module, pos, code, ms_strbuild_finish(&text));
 }
 
 void ms_check_defer(MsCheckProgram *program, size_t from) {
