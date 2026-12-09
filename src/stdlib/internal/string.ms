@@ -99,61 +99,54 @@ export fn string_replace_first_impl(hold text, old, rep String) String {
 	return out
 }
 
+// The encoded size a lead byte announces, or 0 for a byte that leads no sequence.
+fn utf8_size(b0 Int) Int {
+	if b0 >= 0xC2 and b0 <= 0xDF { return 2 }
+	if b0 >= 0xE0 and b0 <= 0xEF { return 3 }
+	if b0 >= 0xF0 and b0 <= 0xF4 { return 4 }
+
+	return 0
+}
+
+// The lowest second byte a lead byte allows; the others rule out overlong forms.
+fn second_low(b0 Int) Int {
+	if b0 == 0xE0 { return 0xA0 }
+	if b0 == 0xF0 { return 0x90 }
+
+	return 0x80
+}
+
+// The highest second byte a lead byte allows; the others rule out surrogates and values
+// past U+10FFFF.
+fn second_high(b0 Int) Int {
+	if b0 == 0xED { return 0x9F }
+	if b0 == 0xF4 { return 0x8F }
+
+	return 0xBF
+}
+
+// The scalar at `bytes[at]` and its width, or U+FFFD with width 1 for invalid UTF-8.
 fn decode_rune(bytes Bytes, at, n Int) Utf8Rune {
 	b0 := bytes[at].to_int()
 	if b0 < 0x80 { return Utf8Rune(b0, 1) }
 
-	if b0 >= 0xC2 and b0 <= 0xDF {
-		if at + 1 < n {
-			b1 := bytes[at + 1].to_int()
-			if b1 >= 0x80 and b1 <= 0xBF {
-				return Utf8Rune((b0 - 0xC0) * 64 + (b1 - 0x80), 2)
-			}
-		}
+	size := utf8_size(b0)
+	if size == 0 or at + size > n { return Utf8Rune(0xFFFD, 1) }
 
-		return Utf8Rune(0xFFFD, 1)
+	b1 := bytes[at + 1].to_int()
+	if b1 < second_low(b0) or b1 > second_high(b0) { return Utf8Rune(0xFFFD, 1) }
+
+	// The lead byte marks the size with that many high one bits: 0xC0, 0xE0 or 0xF0.
+	var rune = (b0 - (0x100 - (0x100 >> size))) * 64 + (b1 - 0x80)
+
+	for k in 2..size {
+		b := bytes[at + k].to_int()
+		if b < 0x80 or b > 0xBF { return Utf8Rune(0xFFFD, 1) }
+
+		rune = rune * 64 + (b - 0x80)
 	}
 
-	if b0 >= 0xE0 and b0 <= 0xEF {
-		lo := if b0 == 0xE0 { 0xA0 } else { 0x80 }
-		hi := if b0 == 0xED { 0x9F } else { 0xBF }
-
-		if at + 2 < n {
-			b1 := bytes[at + 1].to_int()
-			b2 := bytes[at + 2].to_int()
-			if b1 >= lo and b1 <= hi and b2 >= 0x80 and b2 <= 0xBF {
-				return Utf8Rune((b0 - 0xE0) * 4096 + (b1 - 0x80) * 64 + (b2 - 0x80), 3)
-			}
-		}
-
-		return Utf8Rune(0xFFFD, 1)
-	}
-
-	if b0 >= 0xF0 and b0 <= 0xF4 {
-		lo := if b0 == 0xF0 { 0x90 } else { 0x80 }
-		hi := if b0 == 0xF4 { 0x8F } else { 0xBF }
-
-		if at + 3 < n {
-			b1 := bytes[at + 1].to_int()
-			b2 := bytes[at + 2].to_int()
-			b3 := bytes[at + 3].to_int()
-			if (
-				b1 >= lo and b1 <= hi and b2 >= 0x80 and b2 <= 0xBF and b3 >= 0x80
-				and b3 <= 0xBF
-			) {
-				return Utf8Rune(
-					(b0 - 0xF0) * 262144 + (b1 - 0x80) * 4096 + (
-						b2 - 0x80
-					) * 64 + (b3 - 0x80),
-					4,
-				)
-			}
-		}
-
-		return Utf8Rune(0xFFFD, 1)
-	}
-
-	return Utf8Rune(0xFFFD, 1)
+	return Utf8Rune(rune, size)
 }
 
 fn decode_rune_last(bytes Bytes, begin, end Int) Utf8Rune {
@@ -234,43 +227,64 @@ fn set_has(s ScalarSet, scalar Int) Bool {
 	return s.wide.contains(scalar)
 }
 
+// The offset of the first ASCII byte of `tb` in `set`, or null; other bytes never
+// match.
+fn index_any_ascii(tb Bytes, ss ScalarSet) Int? {
+	for at in 0..tb.length() {
+		b := tb[at].to_int()
+		if b < 128 and set_has_ascii(ss, b) { return at }
+	}
+
+	return null
+}
+
 // Byte offset of the first scalar of `text` that occurs in `set`, or null.
 export fn msrt_string_index_any(text, set String) Int? {
 	if text.is_empty() or set.is_empty() { return null }
 
 	tb := text.view_bytes()
-	sb := set.view_bytes()
-	ss := build_scalar_set(sb)
+	ss := build_scalar_set(set.view_bytes())
+	if ss.wide.is_empty() { return index_any_ascii(tb, ss) }
+
 	n := tb.length()
 	var at = 0
 
-	if ss.wide.is_empty() {
-		while at < n {
-			b := tb[at].to_int()
-			if b < 128 and set_has_ascii(ss, b) { return at }
-
-			at += 1
-		}
-
-		return null
-	}
-
 	while at < n {
-		b := tb[at].to_int()
+		r := decode_rune(tb, at, n)
+		if set_has(ss, r.rune) { return at }
 
-		if b < 128 {
-			if set_has_ascii(ss, b) { return at }
-
-			at += 1
-		} else {
-			r := decode_rune(tb, at, n)
-			if ss.wide.contains(r.rune) { return at }
-
-			at += r.width
-		}
+		at += r.width
 	}
 
 	return null
+}
+
+// The offset after the leading scalars of `tb[begin..end]` that are in `ss`.
+fn trim_start_offset(tb Bytes, ss ScalarSet, begin, end Int) Int {
+	var at = begin
+
+	while at < end {
+		r := decode_rune(tb, at, end)
+		if not set_has(ss, r.rune) { break }
+
+		at += r.width
+	}
+
+	return at
+}
+
+// The offset where the trailing scalars of `tb[begin..end]` that are in `ss` begin.
+fn trim_end_offset(tb Bytes, ss ScalarSet, begin, end Int) Int {
+	var at = end
+
+	while at > begin {
+		r := decode_rune_last(tb, begin, at)
+		if not set_has(ss, r.rune) { break }
+
+		at -= r.width
+	}
+
+	return at
 }
 
 // Text without the scalars of `set` at the start and, as selected, the end.
@@ -279,39 +293,8 @@ export fn msrt_string_trim_chars(text, set String, from_start, from_end Bool) St
 
 	tb := text.view_bytes()
 	ss := build_scalar_set(set.view_bytes())
-	var begin = 0
-	var end = tb.length()
-
-	while from_start and begin < end {
-		b := tb[begin].to_int()
-
-		if b < 128 {
-			if not set_has_ascii(ss, b) { break }
-
-			begin += 1
-		} else {
-			r := decode_rune(tb, begin, end)
-			if not set_has(ss, r.rune) { break }
-
-			begin += r.width
-		}
-	}
-
-	while from_end and end > begin {
-		b := tb[end - 1].to_int()
-
-		if b < 128 {
-			if not set_has_ascii(ss, b) { break }
-
-			end -= 1
-		} else {
-			r := decode_rune_last(tb, begin, end)
-			if not set_has(ss, r.rune) { break }
-
-			end -= r.width
-		}
-	}
-
+	begin := if from_start { trim_start_offset(tb, ss, 0, tb.length()) } else { 0 }
+	end := if from_end { trim_end_offset(tb, ss, begin, tb.length()) } else { tb.length() }
 	return text.view(begin, end).clone()
 }
 
@@ -329,36 +312,37 @@ fn ucd_norm(ucd Bytes, scalar Int) NormRec {
 	)
 }
 
-fn compose_pair(ucd Bytes, first, second Int) Int {
+// The Hangul composition of `first` and `second` (0 when they do not compose), or null
+// when neither is a Hangul jamo or syllable that composes.
+fn hangul_compose(first, second Int) Int? {
 	leading := first - 0x1100
 
 	if leading >= 0 and leading < 19 {
 		vowel := second - 0x1161
-		if vowel >= 0 and vowel < 21 {
-			return 0xAC00 + (leading * 21 + vowel) * 28
-		}
+		if vowel >= 0 and vowel < 21 { return 0xAC00 + (leading * 21 + vowel) * 28 }
 
 		return 0
 	}
 
 	syllable := first - 0xAC00
+	if syllable < 0 or syllable >= 11172 or syllable % 28 != 0 { return null }
 
-	if syllable >= 0 and syllable < 11172 and syllable % 28 == 0 {
-		trailing := second - 0x11A7
-		if trailing > 0 and trailing < 28 { return first + trailing }
+	trailing := second - 0x11A7
+	if trailing > 0 and trailing < 28 { return first + trailing }
 
-		return 0
-	}
+	return 0
+}
 
+// The composition of `first` and `second` from the table, or 0.
+fn table_compose(ucd Bytes, first, second Int) Int {
 	key := (first.to_uint64() or 0) * 2097152 + (second.to_uint64() or 0)
 	var low = 0
 	var high = 961
 
 	while low < high {
 		mid := low + (high - low) / 2
-		mid_key := ucd.uint64_le(mid * 8).get_or(0)
 
-		if mid_key < key {
+		if ucd.uint64_le(mid * 8).get_or(0) < key {
 			low = mid + 1
 		} else {
 			high = mid
@@ -370,6 +354,13 @@ fn compose_pair(ucd Bytes, first, second Int) Int {
 	}
 
 	return 0
+}
+
+fn compose_pair(ucd Bytes, first, second Int) Int {
+	hangul := hangul_compose(first, second)
+	if hangul != null { return hangul }
+
+	return table_compose(ucd, first, second)
 }
 
 fn sort_marks(var scalars, infos List[Int], from, to Int) Void {
@@ -474,58 +465,133 @@ fn compose_segment(ucd Bytes, var scalars, infos List[Int]) Void {
 	infos.truncate(written)
 }
 
-fn flush_segment(
-	ucd Bytes, compose_mode Bool, limit Int, var scalars, infos List[Int],
-	var out BytesBuilder
-) Bool {
-	if scalars.length() > 1 {
-		reorder_segment(scalars, infos)
-		if compose_mode { compose_segment(ucd, scalars, infos) }
-	}
-
-	for sc in scalars {
-		append_utf8(out, sc)
-		if out.length() > limit { return false }
-	}
-
-	scalars.truncate(0)
-	infos.truncate(0)
-	return true
+// The state of one normalization: the output so far, and the scalars of the segment
+// being reordered and composed, with their `ucd_norm` info.
+type Normalizer {
+	ucd Bytes
+	compose, compat Bool
+	limit Int
+	out BytesBuilder
+	scalars, infos List[Int]
 }
 
-// Normalizes `text` using a form code (0 NFC, 1 NFD, 2 NFKC, 3 NFKD).
-export fn msrt_string_normalize_kind(text String, kind Int, max_bytes Int?) String! {
-	if max_bytes != null and max_bytes < 0 {
-		return error(invalid_input())
+// Reorders and composes the segment and appends it to the output, failing past `limit`.
+fn var Normalizer.flush() Void! {
+	if self.scalars.length() > 1 {
+		reorder_segment(self.scalars, self.infos)
+		if self.compose { compose_segment(self.ucd, self.scalars, self.infos) }
 	}
 
-	tb := text.view_bytes()
-	n := tb.length()
-	var ascii_end = 0
-	while ascii_end < n and tb[ascii_end] < 128 { ascii_end += 1 }
+	for sc in self.scalars {
+		append_utf8(self.out, sc)
+		if self.out.length() > self.limit { return error(limit_exceeded()) }
+	}
 
-	if ascii_end == n {
-		if max_bytes != null and n > max_bytes {
-			return error(limit_exceeded())
+	self.scalars.truncate(0)
+	self.infos.truncate(0)
+}
+
+// Adds a scalar to the segment, ending the segment first when it starts a new one.
+fn var Normalizer.push(scalar, info Int) Void! {
+	if info % 256 == 0 and not (self.compose and (info & 8192) != 0) { self.flush()? }
+	self.scalars.append(scalar)
+	self.infos.append(info)
+}
+
+// Adds a precomposed Hangul syllable as its jamo.
+fn var Normalizer.push_hangul(hangul Int) Void! {
+	trailing := hangul % 28
+	l := 0x1100 + hangul / 588
+	v := 0x1161 + (hangul % 588) / 28
+	parts := if trailing == 0 { [l, v] } else { [l, v, 0x11A7 + trailing] }
+	for part in parts {
+		self.push(part, ucd_norm(self.ucd, part).info)?
+	}
+}
+
+// The UTF-16 unit at `at` of the decomposition table.
+fn Normalizer.unit(at Int) Int {
+	return self.ucd.uint16_le(63558 + at * 2).get_or(0).to_int()
+}
+
+// Adds the `units` UTF-16 units of the decomposition of `scalar` that start at `off`.
+fn var Normalizer.push_decomposed(scalar Int, rec NormRec, off, units Int) Void! {
+	var ui = 0
+
+	while ui < units {
+		var unit = self.unit(off + ui)
+
+		if unit >= 0xD800 and unit < 0xDC00 {
+			ui += 1
+			unit = 0x10000 + (unit - 0xD800) * 1024 + (self.unit(off + ui) - 0xDC00)
 		}
-		return ok(text.clone())
+
+		inf := if unit == scalar { rec.info } else { ucd_norm(self.ucd, unit).info }
+		self.push(unit, inf)?
+		ui += 1
+	}
+}
+
+// Adds one scalar, decomposed as the form requires.
+fn var Normalizer.add_scalar(scalar Int) Void! {
+	hangul := scalar - 0xAC00
+	if hangul >= 0 and hangul < 11172 { return self.push_hangul(hangul) }
+
+	rec := ucd_norm(self.ucd, scalar)
+	canon_u := rec.lengths % 16
+	compat_u := rec.lengths / 16
+	use_compat := self.compat and compat_u != 0
+	off := if use_compat { rec.offset + canon_u } else { rec.offset }
+	units := if use_compat { compat_u } else { canon_u }
+	if units == 0 { return self.push(scalar, rec.info) }
+
+	return self.push_decomposed(scalar, rec, off, units)
+}
+
+// Copies an ASCII run of `tb` at `at` straight to the output, keeping the last byte of
+// a run that a later mark may follow; returns the bytes copied.
+fn var Normalizer.copy_ascii(tb Bytes, at Int) Int! {
+	n := tb.length()
+	var run_end = at + 1
+	while run_end < n and tb[run_end] < 128 { run_end += 1 }
+
+	direct := if run_end == n { run_end - at } else { run_end - at - 1 }
+	if direct <= 0 { return ok(0) }
+
+	self.flush()?
+	self.out.append_bytes(tb.view(at, at + direct))
+	if self.out.length() > self.limit { return error(limit_exceeded()) }
+
+	return ok(direct)
+}
+
+// Normalizes the scalar or ASCII run at `tb[at]`; returns the bytes consumed.
+fn var Normalizer.consume(tb Bytes, at Int) Int! {
+	if tb[at] < 128 {
+		direct := self.copy_ascii(tb, at)?
+		if direct > 0 { return ok(direct) }
 	}
 
-	ucd := msrt_ucd_bytes()
-	compat_mode := kind == 2 or kind == 3
-	compose_mode := kind == 0 or kind == 2
-	not_yes := if kind == 0 {
-		1024
-	} else if kind == 1 {
-		256
-	} else if kind == 2 {
-		2048
-	} else {
-		512
-	}
+	r := decode_rune(tb, at, tb.length())
+	self.add_scalar(r.rune)?
+	return ok(r.width)
+}
+
+// The `ucd_norm` info bits that mark a scalar as not already normalized in a form.
+fn quick_check_mask(kind Int) Int {
+	if kind == 0 { return 1024 }
+	if kind == 1 { return 256 }
+	if kind == 2 { return 2048 }
+
+	return 512
+}
+
+// True when `tb` from `start` on (after an ASCII prefix) is already in the form.
+fn is_normalized(ucd, tb Bytes, start, kind Int) Bool {
+	not_yes := quick_check_mask(kind)
+	n := tb.length()
 	var prev = 0
-	var at = ascii_end
-	var already = true
+	var at = start
 
 	while at < n {
 		if tb[at] < 128 {
@@ -535,141 +601,59 @@ export fn msrt_string_normalize_kind(text String, kind Int, max_bytes Int?) Stri
 		}
 
 		r := decode_rune(tb, at, n)
-
-		if r.rune == 0xFFFD and r.width == 1 {
-			already = false
-			break
-		}
+		if r.rune == 0xFFFD and r.width == 1 { return false }
 
 		inf := ucd_norm(ucd, r.rune).info
 		cls := inf % 256
-
-		if (inf & not_yes) != 0 or (cls != 0 and cls < prev) {
-			already = false
-			break
-		}
+		if (inf & not_yes) != 0 or (cls != 0 and cls < prev) { return false }
 
 		prev = cls
 		at += r.width
 	}
 
-	if already {
-		if max_bytes != null and n > max_bytes {
-			return error(limit_exceeded())
-		}
-		return ok(text.clone())
-	}
+	return true
+}
 
-	var limit = 1073741824
-	if max_bytes != null and max_bytes < limit {
-		limit = max_bytes
-	}
+// The length of the ASCII prefix of `tb`.
+fn ascii_prefix(tb Bytes) Int {
+	var at = 0
+	while at < tb.length() and tb[at] < 128 { at += 1 }
+	return at
+}
 
-	var out = BytesBuilder()
-	var seg_scalars = List[Int]()
-	var seg_infos = List[Int]()
-	at = 0
-
-	while at < n {
-		if tb[at] < 128 {
-			var run_end = at + 1
-			while run_end < n and tb[run_end] < 128 { run_end += 1 }
-
-			direct := if run_end == n { run_end - at } else { run_end - at - 1 }
-
-			if direct > 0 {
-				if not flush_segment(
-					ucd, compose_mode, limit, seg_scalars, seg_infos, out
-				) {
-					return error(limit_exceeded())
-				}
-
-				out.append_bytes(tb.view(at, at + direct))
-				if out.length() > limit {
-					return error(limit_exceeded())
-				}
-
-				at += direct
-				continue
-			}
-		}
-
-		r := decode_rune(tb, at, n)
-		scalar := r.rune
-		at += r.width
-
-		hangul := scalar - 0xAC00
-
-		if hangul >= 0 and hangul < 11172 {
-			trailing := hangul % 28
-			l := 0x1100 + hangul / 588
-			v := 0x1161 + (hangul % 588) / 28
-
-			for part in if trailing == 0 { [l, v] } else { [l, v, 0x11A7 + trailing] } {
-				inf := ucd_norm(ucd, part).info
-				if (inf % 256) == 0 and not (compose_mode and (inf & 8192) != 0) {
-					if not flush_segment(
-						ucd, compose_mode, limit, seg_scalars, seg_infos, out
-					) {
-						return error(limit_exceeded())
-					}
-				}
-				seg_scalars.append(part)
-				seg_infos.append(inf)
-			}
-
-			continue
-		}
-
-		rec := ucd_norm(ucd, scalar)
-		canon_u := rec.lengths % 16
-		compat_u := rec.lengths / 16
-		use_compat := compat_mode and compat_u != 0
-		off := if use_compat { rec.offset + canon_u } else { rec.offset }
-		units := if use_compat { compat_u } else { canon_u }
-
-		if units == 0 {
-			if (rec.info % 256) == 0 and not (compose_mode and (rec.info & 8192) != 0) {
-				if not flush_segment(
-					ucd, compose_mode, limit, seg_scalars, seg_infos, out
-				) {
-					return error(limit_exceeded())
-				}
-			}
-			seg_scalars.append(scalar)
-			seg_infos.append(rec.info)
-			continue
-		}
-
-		var ui = 0
-
-		while ui < units {
-			var unit = ucd.uint16_le(63558 + (off + ui) * 2).get_or(0).to_int()
-
-			if unit >= 0xD800 and unit < 0xDC00 {
-				ui += 1
-
-				low := ucd.uint16_le(63558 + (off + ui) * 2).get_or(0).to_int()
-				unit = 0x10000 + (unit - 0xD800) * 1024 + (low - 0xDC00)
-			}
-
-			inf := if unit == scalar { rec.info } else { ucd_norm(ucd, unit).info }
-			if (inf % 256) == 0 and not (compose_mode and (inf & 8192) != 0) {
-				if not flush_segment(
-					ucd, compose_mode, limit, seg_scalars, seg_infos, out
-				) {
-					return error(limit_exceeded())
-				}
-			}
-			seg_scalars.append(unit)
-			seg_infos.append(inf)
-			ui += 1
-		}
-	}
-
-	if not flush_segment(ucd, compose_mode, limit, seg_scalars, seg_infos, out) {
+// The text itself when it fits `max_bytes`, else a limit error.
+fn within_limit(text String, max_bytes Int?) String! {
+	if max_bytes != null and text.length() > max_bytes {
 		return error(limit_exceeded())
 	}
+	return ok(text.clone())
+}
 
-	return ok(out.build().into_string() or "")
+// A normalizer for the form code `kind`, whose output may not pass `max_bytes`.
+fn new_normalizer(move ucd Bytes, kind Int, max_bytes Int?) Normalizer {
+	return Normalizer(
+		ucd: ucd, compose: kind == 0 or kind == 2, compat: kind == 2 or kind == 3,
+		limit: (max_bytes or 1073741824).min(1073741824), out: BytesBuilder(),
+		scalars: [], infos: []
+	)
+}
+
+// Normalizes `text` using a form code (0 NFC, 1 NFD, 2 NFKC, 3 NFKD).
+export fn msrt_string_normalize_kind(text String, kind Int, max_bytes Int?) String! {
+	if (max_bytes or 0) < 0 { return error(invalid_input()) }
+
+	tb := text.view_bytes()
+	ascii_end := ascii_prefix(tb)
+	ucd := msrt_ucd_bytes()
+	if ascii_end == tb.length() or is_normalized(ucd, tb, ascii_end, kind) {
+		return within_limit(text, max_bytes)
+	}
+
+	var nz = new_normalizer(ucd, kind, max_bytes)
+	var at = 0
+	while at < tb.length() {
+		at += nz.consume(tb, at)?
+	}
+	nz.flush()?
+	return ok(nz.out.build().into_string() or "")
 }
