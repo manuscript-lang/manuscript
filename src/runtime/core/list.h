@@ -39,8 +39,7 @@ void msrt_list_replace_check(int64_t length, int64_t index);
 void msrt_list_insert_check(int64_t length, int64_t index);
 void msrt_list_splice_check(int64_t length, int64_t start, int64_t count);
 
-uint8_t msrt_list_slice(const MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out,
-                        MsString *err);
+uint8_t msrt_list_slice(const MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out, MsString *err);
 uint8_t msrt_list_slice_view(const MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out,
                              MsString *err);
 void msrt_list_distinct(const MsList *v, const MsTypeDesc *d, MsList *out);
@@ -48,8 +47,8 @@ uint8_t msrt_list_join_fast(const MsList *v, const MsTypeDesc *d, const MsString
 void msrt_list_sort(MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env);
 void msrt_list_sort_ints(MsList *v, int64_t desc);
 void msrt_list_sorted(const MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env, MsList *out);
-void msrt_list_sorted_by_difference(const MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env,
-                                    int64_t desc, MsList *out);
+void msrt_list_sorted_by_difference(const MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env, int64_t desc,
+                                    MsList *out);
 
 void msrt_post_destructure(int64_t names, int64_t elements);
 void msrt_post_index(int64_t index, int64_t length);

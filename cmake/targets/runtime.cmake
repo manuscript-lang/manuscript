@@ -44,7 +44,7 @@ add_custom_command(
 # Value natives of the runtime core: strings, bytes, lists, maps, numbers and text formatting.
 ms_library(ms_values runtime/core
   SOURCES
-    list.c map.c string.c ${ucd_c}
+    list.c map.c string.c string_text.c ${ucd_c}
   LINK ms_base)
 
 # The process entry: msrt_start, the arguments, the exit and stop hooks.
@@ -88,13 +88,13 @@ ms_library(ms_std_process runtime/std
 # @std/fs and raw terminal natives.
 ms_library(ms_std_fs runtime/std
   SOURCES
-    fs.c terminal.c
+    fs.c fs_stream.c fs_watch.c terminal.c
   LINK ms_base ms_sys ms_io ms_core uv ms_std_process)
 
 # @std/net: consolidated libuv/OpenSSL/curl/HTTP-server runtime bridge.
 ms_library(ms_std_net runtime/std
   SOURCES
-    net_rt.c net_conn.c http_curl.c http_serve_rt.c
+    net_rt.c net_conn.c net_listen.c http_curl.c http_serve_rt.c
   LINK ms_base ms_values ms_std_text ms_sys ms_io ms_core uv ms_std_process curl nghttp2 zlib openssl_ssl openssl_crypto)
 if(WIN32)
   target_link_libraries(ms_std_net PUBLIC iphlpapi) # GetNetworkParams: the host's DNS servers

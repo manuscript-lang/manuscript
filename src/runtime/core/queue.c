@@ -10,7 +10,7 @@
 
 typedef struct QEntry {
   _Atomic uint64_t id; /* 0 = taken or removed */
-  int64_t at;          /* first look timestamp, Q_NOT_SEEN, or Q_AGED */
+  int64_t at; /* first look timestamp, Q_NOT_SEEN, or Q_AGED */
   void *work;
 } QEntry;
 
@@ -144,8 +144,7 @@ MS_ALWAYS_INLINE bool ms_queue_remove(uint32_t isolate, uint64_t id, uint64_t se
                                                  memory_order_relaxed);
 }
 
-bool ms_queue_steal(uint32_t isolate, int64_t now_ns, int64_t beat_ns, uint64_t *id, void **work,
-                    int64_t *oldest_out) {
+bool ms_queue_steal(uint32_t isolate, int64_t now_ns, int64_t beat_ns, uint64_t *id, void **work, int64_t *oldest_out) {
   if (oldest_out != NULL) {
     *oldest_out = INT64_MAX;
   }

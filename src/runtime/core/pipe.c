@@ -12,8 +12,17 @@
 #include "runtime/core/unwind.h"
 #include "runtime/sys/spin.h"
 
-typedef struct { union { void *block; uint64_t word; } value; const MsTypeDesc *desc; } PipeItem;
-typedef struct { PipeItem *items; size_t head, len, cap; } ItemRing;
+typedef struct {
+  union {
+    void *block;
+    uint64_t word;
+  } value;
+  const MsTypeDesc *desc;
+} PipeItem;
+typedef struct {
+  PipeItem *items;
+  size_t head, len, cap;
+} ItemRing;
 
 static inline bool desc_inline(const MsTypeDesc *d) {
   return (d->kind == MS_KIND_INT || d->kind == MS_KIND_FLOAT || d->kind == MS_KIND_BOOL || d->kind == MS_KIND_POD) &&
@@ -35,7 +44,10 @@ static void *item_into_block(const PipeItem *it) {
 }
 
 static void item_free(const PipeItem *it) {
-  if (!desc_inline(it->desc)) { ms_slot_drop(it->desc, it->value.block); ms_free(it->value.block); }
+  if (!desc_inline(it->desc)) {
+    ms_slot_drop(it->desc, it->value.block);
+    ms_free(it->value.block);
+  }
 }
 
 static void ring_push(ItemRing *r, PipeItem item, bool front) {
@@ -44,10 +56,15 @@ static void ring_push(ItemRing *r, PipeItem item, bool front) {
     PipeItem *items = ms_alloc(cap * sizeof(PipeItem));
     for (size_t i = 0; i < r->len; i++) items[i] = r->items[(r->head + i) & (r->cap - 1)];
     ms_free(r->items);
-    r->items = items; r->head = 0; r->cap = cap;
+    r->items = items;
+    r->head = 0;
+    r->cap = cap;
   }
-  if (front) { r->head = (r->head - 1) & (r->cap - 1); r->items[r->head] = item; }
-  else r->items[(r->head + r->len) & (r->cap - 1)] = item;
+  if (front) {
+    r->head = (r->head - 1) & (r->cap - 1);
+    r->items[r->head] = item;
+  } else
+    r->items[(r->head + r->len) & (r->cap - 1)] = item;
   r->len++;
 }
 
@@ -59,7 +76,9 @@ static bool ring_pop_front(ItemRing *r, PipeItem *out) {
   return true;
 }
 
-static void ring_clear(ItemRing *r) { for (PipeItem it; ring_pop_front(r, &it);) item_free(&it); }
+static void ring_clear(ItemRing *r) {
+  for (PipeItem it; ring_pop_front(r, &it);) item_free(&it);
+}
 
 enum { PIPE_CHUNK = 256, PIPE_CHUNKS = 1 << 16, LINE = 128, CANCEL_POINT_MASK = 0xff };
 
@@ -83,7 +102,11 @@ typedef struct {
   alignas(LINE) ItemRing front, local;
 } PipeCell;
 
-static struct { MsSpin lock; size_t count, free_count, free_cap; uint32_t *free_list; } registry = {.lock = MS_SPIN_INIT};
+static struct {
+  MsSpin lock;
+  size_t count, free_count, free_cap;
+  uint32_t *free_list;
+} registry = {.lock = MS_SPIN_INIT};
 static _Atomic(PipeCell *) pipe_table[PIPE_CHUNKS];
 
 static PipeCell *cell_at(size_t index) {
@@ -106,7 +129,10 @@ static PipeCell *cell_lock(int64_t id) {
   PipeCell *c = cell_of(id);
   if (c == NULL) return NULL;
   ms_spin_lock(&c->lock);
-  if (!c->live || (int64_t)c->generation != id >> 32) { ms_spin_unlock(&c->lock); return NULL; }
+  if (!c->live || (int64_t)c->generation != id >> 32) {
+    ms_spin_unlock(&c->lock);
+    return NULL;
+  }
   return c;
 }
 
@@ -114,8 +140,9 @@ static inline void sync_qlen(PipeCell *c) { atomic_store_explicit(&c->queue_len,
 static inline size_t backlog(const PipeCell *c) { return atomic_load_explicit(&c->queue_len, memory_order_relaxed); }
 
 static MsPromise claim_reader(PipeCell *c) {
-  return atomic_load_explicit(&c->waiting, memory_order_acquire) == 0 ? 0
-                                                                     : atomic_exchange_explicit(&c->waiting, 0, memory_order_acq_rel);
+  return atomic_load_explicit(&c->waiting, memory_order_acquire) == 0
+             ? 0
+             : atomic_exchange_explicit(&c->waiting, 0, memory_order_acq_rel);
 }
 
 static MsPromise *detach_flushes(PipeCell *c, size_t *count) {
@@ -137,19 +164,28 @@ static size_t registry_take(void) {
     ms_spin_lock(&registry.lock);
     if (registry.free_count > 0) {
       const size_t idx = registry.free_list[--registry.free_count];
-      ms_spin_unlock(&registry.lock); ms_free(fresh); return idx;
+      ms_spin_unlock(&registry.lock);
+      ms_free(fresh);
+      return idx;
     }
-    if (registry.count / PIPE_CHUNK >= PIPE_CHUNKS) { ms_spin_unlock(&registry.lock); ms_free(fresh); return SIZE_MAX; }
+    if (registry.count / PIPE_CHUNK >= PIPE_CHUNKS) {
+      ms_spin_unlock(&registry.lock);
+      ms_free(fresh);
+      return SIZE_MAX;
+    }
     if (registry.count % PIPE_CHUNK == 0) {
       if (fresh == NULL) {
-        ms_spin_unlock(&registry.lock); fresh = ms_alloc_zeroed(PIPE_CHUNK * sizeof(PipeCell)); continue;
+        ms_spin_unlock(&registry.lock);
+        fresh = ms_alloc_zeroed(PIPE_CHUNK * sizeof(PipeCell));
+        continue;
       }
       for (size_t i = 0; i < PIPE_CHUNK; i++) fresh[i].index = registry.count + i;
       atomic_store_explicit(&pipe_table[registry.count / PIPE_CHUNK], fresh, memory_order_release);
       fresh = NULL;
     }
     const size_t idx = registry.count++;
-    ms_spin_unlock(&registry.lock); ms_free(fresh);
+    ms_spin_unlock(&registry.lock);
+    ms_free(fresh);
     return idx;
   }
 }
@@ -161,15 +197,24 @@ void ms_pipe_release_all(void) {
     if (cells == NULL) continue;
     bool live = false;
     for (size_t i = 0; i < PIPE_CHUNK; i++) live = live || cells[i].live;
-    if (live) { kept = true; continue; }
+    if (live) {
+      kept = true;
+      continue;
+    }
     for (size_t i = 0; i < PIPE_CHUNK; i++) {
-      ms_free(cells[i].queue.items); ms_free(cells[i].front.items);
-      ms_free(cells[i].local.items); ms_free(cells[i].flushes);
+      ms_free(cells[i].queue.items);
+      ms_free(cells[i].front.items);
+      ms_free(cells[i].local.items);
+      ms_free(cells[i].flushes);
     }
     atomic_store_explicit(&pipe_table[chunk], NULL, memory_order_release);
     ms_free(cells);
   }
-  if (!kept) { ms_free(registry.free_list); registry.free_list = NULL; registry.free_count = registry.free_cap = registry.count = 0; }
+  if (!kept) {
+    ms_free(registry.free_list);
+    registry.free_list = NULL;
+    registry.free_count = registry.free_cap = registry.count = 0;
+  }
 }
 
 static void retire(PipeCell *c) {
@@ -191,7 +236,8 @@ static void retire(PipeCell *c) {
 }
 
 static bool take_batch_and_flushes(PipeCell *c, PipeItem *out, MsPromise **ids_out, size_t *fcount) {
-  *ids_out = NULL; *fcount = 0;
+  *ids_out = NULL;
+  *fcount = 0;
   if (c->queue.len == 0) return false;
   const ItemRing shared = c->queue;
   c->queue = c->local;
@@ -212,9 +258,14 @@ static bool cancellation_point(void) {
 static void pipe_unread(int64_t pipe, void *block, const MsTypeDesc *desc) {
   const PipeItem it = {.value = {.block = block}, .desc = desc};
   PipeCell *c = cell_lock(pipe);
-  if (c == NULL) { item_free(&it); return; }
-  if (c->reader_open) ring_push(&c->front, it, true);
-  else item_free(&it);
+  if (c == NULL) {
+    item_free(&it);
+    return;
+  }
+  if (c->reader_open)
+    ring_push(&c->front, it, true);
+  else
+    item_free(&it);
   ms_spin_unlock(&c->lock);
 }
 
@@ -223,7 +274,10 @@ int64_t msrt_pipe_new(int64_t capacity) {
   if (!atomic_exchange(&hook_set, true)) ms_promise_set_unread(pipe_unread);
   const size_t idx = registry_take();
   PipeCell *c = idx == SIZE_MAX ? NULL : cell_at(idx);
-  if (c == NULL) { ms_fault_post_text(MS_FAULT_KIND_FAULT, "too many pipes are open at once"); return 0; }
+  if (c == NULL) {
+    ms_fault_post_text(MS_FAULT_KIND_FAULT, "too many pipes are open at once");
+    return 0;
+  }
   ms_spin_lock(&c->lock);
   c->generation++;
   c->live = true;
@@ -274,20 +328,29 @@ int64_t msrt_pipe_write(int64_t pipe, uint8_t *value, const MsTypeDesc *desc) {
 static bool reader_cancelled(MsPromise id, uintptr_t pipe, uint32_t bits) {
   (void)bits;
   PipeCell *c = cell_for((int64_t)pipe);
-  if (c != NULL) { MsPromise exp = id; (void)atomic_compare_exchange_strong(&c->waiting, &exp, 0); }
+  if (c != NULL) {
+    MsPromise exp = id;
+    (void)atomic_compare_exchange_strong(&c->waiting, &exp, 0);
+  }
   return false;
 }
 
 int64_t msrt_pipe_read(int64_t pipe) {
   const MsPromise id = ms_promise_new();
   PipeCell *c = cell_for(pipe);
-  if (c == NULL) { ms_promise_io_done(id); return id; }
+  if (c == NULL) {
+    ms_promise_io_done(id);
+    return id;
+  }
   PipeItem it;
   if (ring_pop_front(&c->front, &it) || ring_pop_front(&c->local, &it)) {
     ms_promise_io_done_block(id, item_into_block(&it), it.desc, pipe);
     return id;
   }
-  if ((c = cell_lock(pipe)) == NULL) { ms_promise_io_done(id); return id; }
+  if ((c = cell_lock(pipe)) == NULL) {
+    ms_promise_io_done(id);
+    return id;
+  }
   if (atomic_load_explicit(&c->waiting, memory_order_acquire) != 0) {
     ms_spin_unlock(&c->lock);
     ms_fault_post_text(MS_FAULT_KIND_FAULT, "a read is already waiting");
@@ -298,10 +361,15 @@ int64_t msrt_pipe_read(int64_t pipe) {
   size_t count = 0;
   if (!take_batch_and_flushes(c, &it, &released, &count)) {
     const bool ended = c->writers == 0;
-    if (!ended) { ms_promise_set_remote_wake(id); atomic_store(&c->waiting, id); }
+    if (!ended) {
+      ms_promise_set_remote_wake(id);
+      atomic_store(&c->waiting, id);
+    }
     ms_spin_unlock(&c->lock);
-    if (ended) ms_promise_io_done(id);
-    else ms_promise_on_drop(id, reader_cancelled, (uintptr_t)pipe);
+    if (ended)
+      ms_promise_io_done(id);
+    else
+      ms_promise_on_drop(id, reader_cancelled, (uintptr_t)pipe);
     return id;
   }
   ms_spin_unlock(&c->lock);
@@ -311,7 +379,10 @@ int64_t msrt_pipe_read(int64_t pipe) {
 }
 
 uint8_t msrt_pipe_try(int64_t pipe, const MsTypeDesc *desc, uint8_t *out) {
-  if (cancellation_point()) { ms_cancel_deliver(); return 0; }
+  if (cancellation_point()) {
+    ms_cancel_deliver();
+    return 0;
+  }
   PipeCell *c = cell_for(pipe);
   if (c == NULL) return 0;
   PipeItem it;
@@ -324,8 +395,12 @@ uint8_t msrt_pipe_try(int64_t pipe, const MsTypeDesc *desc, uint8_t *out) {
     if (!ok) return 0;
     complete_flushes(released, count);
   }
-  if (desc_inline(it.desc)) __builtin_memcpy(out, &it.value.word, desc->size);
-  else { __builtin_memcpy(out, it.value.block, desc->size); ms_free(it.value.block); }
+  if (desc_inline(it.desc))
+    __builtin_memcpy(out, &it.value.word, desc->size);
+  else {
+    __builtin_memcpy(out, it.value.block, desc->size);
+    ms_free(it.value.block);
+  }
   return 1;
 }
 
@@ -370,8 +445,10 @@ int64_t msrt_pipe_flush(int64_t pipe) {
     waits = true;
   }
   if (c != NULL) ms_spin_unlock(&c->lock);
-  if (waits) ms_promise_on_drop(id, flush_cancelled, (uintptr_t)pipe);
-  else ms_promise_io_done_unit(id);
+  if (waits)
+    ms_promise_on_drop(id, flush_cancelled, (uintptr_t)pipe);
+  else
+    ms_promise_io_done_unit(id);
   return id;
 }
 

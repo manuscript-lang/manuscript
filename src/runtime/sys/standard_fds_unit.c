@@ -22,11 +22,11 @@ static void fail(int line, const char *condition) {
   failures++;
 }
 
-#define CHECK(condition)                                                                                     \
-  do {                                                                                                       \
-    if (!(condition)) {                                                                                      \
-      fail(__LINE__, #condition);                                                                            \
-    }                                                                                                        \
+#define CHECK(condition)          \
+  do {                            \
+    if (!(condition)) {           \
+      fail(__LINE__, #condition); \
+    }                             \
   } while (0)
 
 static void check_null_device(int fd) {

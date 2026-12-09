@@ -62,58 +62,64 @@ uintptr_t ms_ctx_initial_sp(uint8_t *top, MsCtxEntry entry) {
  * on the old stack could touch its guard page while the TEB describes another stack. */
 #elif defined(__x86_64__) && defined(_WIN32)
 
-__asm__(".text\n"
-        ".globl ms_ctx_switch\n"
-        ".globl ms_ctx_trampoline\n"
-        ".globl ms_ctx_call_on_stack\n"
-        "ms_ctx_switch:\n"
-        "  push %rbp\n  push %rbx\n  push %rdi\n  push %rsi\n  push %r12\n  push %r13\n  push %r14\n  push %r15\n"
-        "  sub $160, %rsp\n"
-        "  movups %xmm6, 0(%rsp)\n  movups %xmm7, 16(%rsp)\n  movups %xmm8, 32(%rsp)\n"
-        "  movups %xmm9, 48(%rsp)\n  movups %xmm10, 64(%rsp)\n  movups %xmm11, 80(%rsp)\n"
-        "  movups %xmm12, 96(%rsp)\n  movups %xmm13, 112(%rsp)\n  movups %xmm14, 128(%rsp)\n"
-        "  movups %xmm15, 144(%rsp)\n"
-        "  mov %rsp, (%rcx)\n"
-        "  mov %rdx, %rsp\n"
-        "  mov (%r8), %rax\n  mov %rax, %gs:0x08\n"
-        "  mov 8(%r8), %rax\n  mov %rax, %gs:0x10\n"
-        "  mov 16(%r8), %rax\n  mov %rax, %gs:0x1478\n"
-        "  movups 0(%rsp), %xmm6\n  movups 16(%rsp), %xmm7\n  movups 32(%rsp), %xmm8\n"
-        "  movups 48(%rsp), %xmm9\n  movups 64(%rsp), %xmm10\n  movups 80(%rsp), %xmm11\n"
-        "  movups 96(%rsp), %xmm12\n  movups 112(%rsp), %xmm13\n  movups 128(%rsp), %xmm14\n"
-        "  movups 144(%rsp), %xmm15\n"
-        "  add $160, %rsp\n"
-        "  pop %r15\n  pop %r14\n  pop %r13\n  pop %r12\n  pop %rsi\n  pop %rdi\n  pop %rbx\n  pop %rbp\n"
-        "  ret\n"
-        "ms_ctx_trampoline:\n"
-        "  xor %ebp, %ebp\n"
-        "  sub $32, %rsp\n"
-        "  call *%r12\n"
-        "  ud2\n"
-        /* The fifth argument (teb) is the first stack argument: [rbp + 48] once rbp is pushed. */
-        "ms_ctx_call_on_stack:\n"
-        "  push %rbp\n"
-        "  mov %rsp, %rbp\n"
-        "  mov %rsp, (%r9)\n"
-        "  mov %rcx, %rsp\n"
-        "  mov 48(%rbp), %rax\n"
-        "  mov (%rax), %r10\n  mov %r10, %gs:0x08\n"
-        "  mov 8(%rax), %r10\n  mov %r10, %gs:0x10\n"
-        "  mov 16(%rax), %r10\n  mov %r10, %gs:0x1478\n"
-        "  sub $32, %rsp\n"
-        "  mov %r8, %rcx\n"
-        "  call *%rdx\n"
-        "  mov %rbp, %rsp\n"
-        "  mov 48(%rbp), %rax\n"
-        "  mov 24(%rax), %r10\n  mov %r10, %gs:0x08\n"
-        "  mov 32(%rax), %r10\n  mov %r10, %gs:0x10\n"
-        "  mov 40(%rax), %r10\n  mov %r10, %gs:0x1478\n"
-        "  pop %rbp\n"
-        "  ret\n");
+__asm__(
+    ".text\n"
+    ".globl ms_ctx_switch\n"
+    ".globl ms_ctx_trampoline\n"
+    ".globl ms_ctx_call_on_stack\n"
+    "ms_ctx_switch:\n"
+    "  push %rbp\n  push %rbx\n  push %rdi\n  push %rsi\n  push %r12\n  push %r13\n  push %r14\n  push %r15\n"
+    "  sub $160, %rsp\n"
+    "  movups %xmm6, 0(%rsp)\n  movups %xmm7, 16(%rsp)\n  movups %xmm8, 32(%rsp)\n"
+    "  movups %xmm9, 48(%rsp)\n  movups %xmm10, 64(%rsp)\n  movups %xmm11, 80(%rsp)\n"
+    "  movups %xmm12, 96(%rsp)\n  movups %xmm13, 112(%rsp)\n  movups %xmm14, 128(%rsp)\n"
+    "  movups %xmm15, 144(%rsp)\n"
+    "  mov %rsp, (%rcx)\n"
+    "  mov %rdx, %rsp\n"
+    "  mov (%r8), %rax\n  mov %rax, %gs:0x08\n"
+    "  mov 8(%r8), %rax\n  mov %rax, %gs:0x10\n"
+    "  mov 16(%r8), %rax\n  mov %rax, %gs:0x1478\n"
+    "  movups 0(%rsp), %xmm6\n  movups 16(%rsp), %xmm7\n  movups 32(%rsp), %xmm8\n"
+    "  movups 48(%rsp), %xmm9\n  movups 64(%rsp), %xmm10\n  movups 80(%rsp), %xmm11\n"
+    "  movups 96(%rsp), %xmm12\n  movups 112(%rsp), %xmm13\n  movups 128(%rsp), %xmm14\n"
+    "  movups 144(%rsp), %xmm15\n"
+    "  add $160, %rsp\n"
+    "  pop %r15\n  pop %r14\n  pop %r13\n  pop %r12\n  pop %rsi\n  pop %rdi\n  pop %rbx\n  pop %rbp\n"
+    "  ret\n"
+    "ms_ctx_trampoline:\n"
+    "  xor %ebp, %ebp\n"
+    "  sub $32, %rsp\n"
+    "  call *%r12\n"
+    "  ud2\n"
+    /* The fifth argument (teb) is the first stack argument: [rbp + 48] once rbp is pushed. */
+    "ms_ctx_call_on_stack:\n"
+    "  push %rbp\n"
+    "  mov %rsp, %rbp\n"
+    "  mov %rsp, (%r9)\n"
+    "  mov %rcx, %rsp\n"
+    "  mov 48(%rbp), %rax\n"
+    "  mov (%rax), %r10\n  mov %r10, %gs:0x08\n"
+    "  mov 8(%rax), %r10\n  mov %r10, %gs:0x10\n"
+    "  mov 16(%rax), %r10\n  mov %r10, %gs:0x1478\n"
+    "  sub $32, %rsp\n"
+    "  mov %r8, %rcx\n"
+    "  call *%rdx\n"
+    "  mov %rbp, %rsp\n"
+    "  mov 48(%rbp), %rax\n"
+    "  mov 24(%rax), %r10\n  mov %r10, %gs:0x08\n"
+    "  mov 32(%rax), %r10\n  mov %r10, %gs:0x10\n"
+    "  mov 40(%rax), %r10\n  mov %r10, %gs:0x1478\n"
+    "  pop %rbp\n"
+    "  ret\n");
 
 uintptr_t ms_ctx_initial_sp(uint8_t *top, MsCtxEntry entry) {
   extern void ms_ctx_trampoline(void);
-  enum { VECTOR_WORDS = 20, SAVED_WORDS = 8, R12_WORD = VECTOR_WORDS + 3, FRAME_WORDS = VECTOR_WORDS + SAVED_WORDS + 1 };
+  enum {
+    VECTOR_WORDS = 20,
+    SAVED_WORDS = 8,
+    R12_WORD = VECTOR_WORDS + 3,
+    FRAME_WORDS = VECTOR_WORDS + SAVED_WORDS + 1
+  };
   uintptr_t frame[FRAME_WORDS] = {0};
   frame[R12_WORD] = (uintptr_t)entry;
   frame[FRAME_WORDS - 1] = (uintptr_t)ms_ctx_trampoline;
@@ -127,13 +133,13 @@ uintptr_t ms_ctx_initial_sp(uint8_t *top, MsCtxEntry entry) {
 #elif defined(__aarch64__)
 
 #if defined(_WIN32)
-#define MS_A64_INSTALL_X2 \
+#define MS_A64_INSTALL_X2                                                                \
   "  ldr x3, [x2]\n  str x3, [x18, #0x08]\n  ldr x3, [x2, #8]\n  str x3, [x18, #0x10]\n" \
   "  ldr x3, [x2, #16]\n  str x3, [x18, #0x1478]\n"
-#define MS_A64_ENTER_X4 \
+#define MS_A64_ENTER_X4                                                                  \
   "  ldr x9, [x4]\n  str x9, [x18, #0x08]\n  ldr x9, [x4, #8]\n  str x9, [x18, #0x10]\n" \
   "  ldr x9, [x4, #16]\n  str x9, [x18, #0x1478]\n"
-#define MS_A64_LEAVE \
+#define MS_A64_LEAVE                                                                           \
   "  ldr x9, [sp, #16]\n  ldr x10, [x9, #24]\n  str x10, [x18, #0x08]\n  ldr x10, [x9, #32]\n" \
   "  str x10, [x18, #0x10]\n  ldr x10, [x9, #40]\n  str x10, [x18, #0x1478]\n"
 #else
@@ -142,14 +148,14 @@ uintptr_t ms_ctx_initial_sp(uint8_t *top, MsCtxEntry entry) {
 #define MS_A64_LEAVE ""
 #endif
 
-#define MS_A64_SAVE \
-  "  sub sp, sp, #160\n" \
-  "  stp x29, x30, [sp, #0]\n  stp x19, x20, [sp, #16]\n  stp x21, x22, [sp, #32]\n" \
+#define MS_A64_SAVE                                                                   \
+  "  sub sp, sp, #160\n"                                                              \
+  "  stp x29, x30, [sp, #0]\n  stp x19, x20, [sp, #16]\n  stp x21, x22, [sp, #32]\n"  \
   "  stp x23, x24, [sp, #48]\n  stp x25, x26, [sp, #64]\n  stp x27, x28, [sp, #80]\n" \
   "  stp d8, d9, [sp, #96]\n  stp d10, d11, [sp, #112]\n  stp d12, d13, [sp, #128]\n" \
   "  stp d14, d15, [sp, #144]\n"
-#define MS_A64_RESTORE \
-  "  ldp x29, x30, [sp, #0]\n  ldp x19, x20, [sp, #16]\n  ldp x21, x22, [sp, #32]\n" \
+#define MS_A64_RESTORE                                                                \
+  "  ldp x29, x30, [sp, #0]\n  ldp x19, x20, [sp, #16]\n  ldp x21, x22, [sp, #32]\n"  \
   "  ldp x23, x24, [sp, #48]\n  ldp x25, x26, [sp, #64]\n  ldp x27, x28, [sp, #80]\n" \
   "  ldp d8, d9, [sp, #96]\n  ldp d10, d11, [sp, #112]\n  ldp d12, d13, [sp, #128]\n" \
   "  ldp d14, d15, [sp, #144]\n  add sp, sp, #160\n"
@@ -357,8 +363,9 @@ typedef struct SegmentBounds {
 
 static SegmentBounds segment_bounds(const MsTask *task, uint32_t segment) {
   if (segment == 0) {
-    return (SegmentBounds){
-        .low = (uintptr_t)task->stack + MS_STACK_GUARD, .high = ms_stack_top(task->stack, task->stack_length), .chain = 0};
+    return (SegmentBounds){.low = (uintptr_t)task->stack + MS_STACK_GUARD,
+                           .high = ms_stack_top(task->stack, task->stack_length),
+                           .chain = 0};
   }
   const uintptr_t base = (uintptr_t)task->extra->segments.ptr[segment - 1];
   const uintptr_t top = base + MS_STACK_SLOT - CHAIN_CELL_BYTES;

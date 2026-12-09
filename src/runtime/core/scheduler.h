@@ -84,8 +84,7 @@ void ms_stacks_trim(MsStacks *stacks, size_t warm) MS_NONNULL;
 void ms_stacks_destroy(MsStacks *stacks) MS_NONNULL;
 uintptr_t ms_stack_top(const uint8_t *base, size_t length);
 MS_NODISCARD bool ms_stack_commit_top(uint8_t *base, size_t length) MS_NONNULL;
-MS_NODISCARD bool ms_stack_prepare(uint8_t *base, size_t length, MsCtxEntry entry,
-                                   MsStackBounds *bounds) MS_NONNULL;
+MS_NODISCARD bool ms_stack_prepare(uint8_t *base, size_t length, MsCtxEntry entry, MsStackBounds *bounds) MS_NONNULL;
 uintptr_t ms_stack_limit(uintptr_t low, uintptr_t high);
 void ms_stack_publish(uint8_t *inside, void *header, uintptr_t limit) MS_NONNULL_ARGS(1);
 
@@ -93,8 +92,7 @@ void ms_stack_publish(uint8_t *inside, void *header, uintptr_t limit) MS_NONNULL
 
 MS_NODISCARD bool ms_queue_push(uint32_t isolate, uint64_t id, void *work, bool aged, uint64_t *sequence)
     MS_NONNULL_ARGS(5);
-MS_NODISCARD bool ms_queue_push_local(uint32_t isolate, uint64_t id, void *work, uint64_t *sequence)
-    MS_NONNULL_ARGS(4);
+MS_NODISCARD bool ms_queue_push_local(uint32_t isolate, uint64_t id, void *work, uint64_t *sequence) MS_NONNULL_ARGS(4);
 MS_NODISCARD bool ms_queue_remove_local(uint32_t isolate, uint64_t id, uint64_t sequence);
 MS_NODISCARD bool ms_queue_remove(uint32_t isolate, uint64_t id, uint64_t sequence);
 bool ms_queue_due(uint32_t isolate, int64_t now_ns, int64_t beat_ns);
@@ -131,37 +129,37 @@ MS_LIST_DEFINE(MsTebList, ms_teb_list, MsTebWords)
 /* Stack segments a task grew into (ms_task_grow); allocated on the first grow. */
 typedef struct MsTaskExtra {
   MsSegmentList segments; /* slot bases in order; kept until the task ends, so a loop at a boundary allocates nothing */
-  MsTebList segment_teb;  /* the stack words of each segment below the current one */
+  MsTebList segment_teb; /* the stack words of each segment below the current one */
 } MsTaskExtra;
 
 /* The record of one task. `unwind` is first: generated code reaches its header through the region cell. */
 typedef struct MsTask {
   MsUnwind unwind;
-  uintptr_t sp;       /* saved stack pointer while switched out */
+  uintptr_t sp; /* saved stack pointer while switched out */
   MsTaskHandle handle;
   MsTaskHandle joiner; /* the task joining this one, or 0 */
   uint64_t wait_token; /* the token this task is parked on, its own wait word (ms_task_park_word), or 0 */
-  uint8_t *stack;      /* start of the slot, guard included; NULL for the thread's own flow */
+  uint8_t *stack; /* start of the slot, guard included; NULL for the thread's own flow */
   size_t stack_length;
   MsTaskEntry entry;
   void *argument;
-  int64_t deadline;   /* when the park times out, or MS_NO_DEADLINE */
+  int64_t deadline; /* when the park times out, or MS_NO_DEADLINE */
   int64_t read_limit; /* every park ends by then (ms_task_read_limit), or MS_NO_DEADLINE */
-  bool read_whole;    /* the task is reading a stream to its end (ms_task_read_whole): a regular file comes in one piece */
-  uint64_t capture;   /* the test output capture this task prints to, or 0; spawned tasks inherit it */
-  int64_t kill_at;    /* when the task is cancelled for running too long, or MS_NO_DEADLINE */
+  bool read_whole; /* the task is reading a stream to its end (ms_task_read_whole): a regular file comes in one piece */
+  uint64_t capture; /* the test output capture this task prints to, or 0; spawned tasks inherit it */
+  int64_t kill_at; /* when the task is cancelled for running too long, or MS_NO_DEADLINE */
   MsFaultText message; /* the fault message of a joinable task, until joined */
-  MsTaskExtra *extra;  /* owned, or NULL: stack segments */
+  MsTaskExtra *extra; /* owned, or NULL: stack segments */
   uint32_t wait_result;
   uint32_t wait_events;
   int32_t wait_fd;
   MsNode wait_node; /* this task's waiter node on wait_fd */
-  void *watch;            /* see ms_task_set_watch */
-  void *taken;            /* stolen promise record while this task runs it (promise.c), or NULL */
+  void *watch; /* see ms_task_set_watch */
+  void *taken; /* stolen promise record while this task runs it (promise.c), or NULL */
   void (*on_park)(void *); /* one-shot hook invoked on the next unshielded park (ms_task_on_park), or NULL */
   void *on_park_arg;
-  int64_t defer_at;       /* deadline of the deferred promise this task runs, 0 when none */
-  uint32_t started_head;  /* first promise this task started (row + 1), 0 for none */
+  int64_t defer_at; /* deadline of the deferred promise this task runs, 0 when none */
+  uint32_t started_head; /* first promise this task started (row + 1), 0 for none */
   uint32_t segment; /* the segment the task runs on: 0 is the home slot, k is segments[k - 1] */
   uint8_t state;
   uint8_t outcome;
@@ -177,7 +175,7 @@ typedef struct MsTaskSlot {
 
 /* A task parked on a descriptor. */
 typedef struct MsWaiter {
-  uint64_t owner;  /* the task's handle */
+  uint64_t owner; /* the task's handle */
   uint32_t events; /* MS_WAIT_READ, MS_WAIT_WRITE */
   int32_t fd;
   MsNode next; /* toward the newest, or the next free node */
@@ -192,7 +190,7 @@ typedef struct MsFdQueue {
 /* One-shot park slot; its id is `isolate << 52 | generation << 32 | (index + 1)`. */
 typedef struct MsToken {
   uint64_t waiter; /* handle of the task parked on it, or 0 */
-  uint64_t value;  /* a delivered post the waiter has not taken yet (valid when has_post) */
+  uint64_t value; /* a delivered post the waiter has not taken yet (valid when has_post) */
   uint32_t generation;
   bool live;
   bool remote; /* expects a post from another thread that has not arrived */
@@ -215,12 +213,12 @@ typedef struct MsSched {
   uint32_t isolate; /* registry index carried in token ids */
   _Atomic uint8_t stop_request; /* a stop aimed at this scheduler, 0 when none; set from any thread */
   _Atomic(MsTaskHdr *) published_hdr; /* the running task's header, for a stop raised from another thread */
-  bool starts_queued;           /* ms_sched_note_queued: the hooks' start_queued runs at the next switch */
-  bool draining_mail;           /* re-entrancy guard around ms_park_drain_mail */
+  bool starts_queued; /* ms_sched_note_queued: the hooks' start_queued runs at the next switch */
+  bool draining_mail; /* re-entrancy guard around ms_park_drain_mail */
 
-  MsSlotList slots;       /* the handle table */
+  MsSlotList slots; /* the handle table */
   MsIndexList free_slots; /* indices of free slots */
-  size_t live;          /* tasks that exist */
+  size_t live; /* tasks that exist */
   size_t waiting_roots; /* flows that only wait for the isolate's main task */
 
   uint64_t *ready; /* ring buffer of runnable handles */
@@ -229,7 +227,7 @@ typedef struct MsSched {
   size_t ready_cap;
 
   MsTimers timers; /* parks with a deadline */
-  MsTimers kills;  /* tasks with a time limit */
+  MsTimers kills; /* tasks with a time limit */
   MsTimers external; /* entries of other tables (promise sleeps and limits) */
   size_t external_limit;
   size_t timer_limit;
@@ -240,14 +238,15 @@ typedef struct MsSched {
   MsFdQueueList fd_queues; /* by descriptor */
   MsWaiterList waiters;
   MsNode waiter_free; /* head of the free node list */
-  size_t fd_waiting;  /* tasks parked on a descriptor */
+  size_t fd_waiting; /* tasks parked on a descriptor */
 
   MsStacks stacks;
   uint8_t *zombie_stack; /* the finished task's stack, released once its successor runs */
-  uint8_t *poll_stack;   /* a slot the I/O poll runs on, so a parked task's stack keeps only its own frames */
+  uint8_t *poll_stack; /* a slot the I/O poll runs on, so a parked task's stack keeps only its own frames */
   size_t zombie_stack_length;
-  MsTask *zombie_task;   /* the finished task's record, freed the same way */
-  MsTask *spare_tasks;   /* finished records kept for the next task, chained through `argument`; their lists keep their buffers */
+  MsTask *zombie_task; /* the finished task's record, freed the same way */
+  MsTask *
+      spare_tasks; /* finished records kept for the next task, chained through `argument`; their lists keep their buffers */
   size_t spare_count;
 
   MsTokenList tokens;

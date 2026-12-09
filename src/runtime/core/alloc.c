@@ -281,7 +281,9 @@ static void register_hook(FnRegistry *reg, MsReleaseFn fn, const char *overflow_
 }
 
 void ms_release_at_exit(MsReleaseFn release) { register_hook(&release_reg, release, "too many release functions"); }
-void ms_quiesce_at_thread_exit(MsReleaseFn quiesce) { register_hook(&quiesce_reg, quiesce, "too many quiesce functions"); }
+void ms_quiesce_at_thread_exit(MsReleaseFn quiesce) {
+  register_hook(&quiesce_reg, quiesce, "too many quiesce functions");
+}
 
 void ms_release_run(void) {
   for (;;) {
@@ -321,6 +323,7 @@ uint32_t msrt_c_last_error(void) {
 
 void msrt_c_callback_enter(void) {
   if (ms_sched_if_any() == NULL) {
-    ms_fault_fatal(MS_FAULT_KIND_FAULT, ms_span_of_text("a C callback ran on a thread the Manuscript runtime does not own"));
+    ms_fault_fatal(MS_FAULT_KIND_FAULT,
+                   ms_span_of_text("a C callback ran on a thread the Manuscript runtime does not own"));
   }
 }
