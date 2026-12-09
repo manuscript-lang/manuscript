@@ -157,7 +157,6 @@ uint8_t msrt_promise_close(int64_t id);
 void msrt_promise_fault_report(int64_t id, MsString *out);
 void msrt_promise_limit(int64_t id, int64_t timeout_ns);
 void msrt_promise_on_cancel(int64_t id, int64_t cancel);
-/* ms-sig: msrt_promise_put(id: i64, value: *mut u8, d: ValueDesc, failed: i64) @end */
 void msrt_promise_put(int64_t id, uint8_t *value, const MsTypeDesc *d, int64_t failed);
 int64_t msrt_promise_run_watched(int64_t id, int64_t group, const MsList *ids, int64_t from);
 int64_t msrt_promise_sleep(int64_t ns);

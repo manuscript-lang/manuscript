@@ -3,7 +3,6 @@
 
 #include "base/alloc.h"
 #include "compiler/check/properties.h"
-#include "compiler/natives/native_sigs.h"
 
 enum { MS_CLASS_ACTIVE = 255 };
 
@@ -262,37 +261,16 @@ bool ms_own_call_takes(const MsCheckProgram *program, const MsCall *call, uint32
                     method ? index - 1 : index);
 }
 
-static bool flat_argument(const MsCheckProgram *program, MsTy ty) {
-  const MsTyTable *types = &program->types;
-  return ty != MS_TY_NONE && (ms_ty_is(types, ty, MS_BUILTIN_String) || ms_ty_is(types, ty, MS_BUILTIN_Bytes) ||
-                              ms_ty_is(types, ty, MS_BUILTIN_Int) || ms_ty_is(types, ty, MS_BUILTIN_Bool) ||
-                              ms_ty_is(types, ty, MS_BUILTIN_Float));
-}
 
-static bool has_ref(const MsTypeRef *t);
-
-static bool external_function_is_fresh(const MsCheckProgram *program, const MsCall *call, const MsFunc *func) {
-  const MsNativeSig *sig = ms_native_sig_find(ms_names_span(program->names, func->name));
-  if (sig == NULL) return ms_own_result_borrow_mask(program, call->callee.decl.module, call->callee.decl.node) == 0;
-  const MsTyTable *types = &program->types;
-  MsTy result = ms_ty_result(types, call->callee_ty);
-  if (result != MS_TY_NONE && ms_ty_is(types, result, MS_BUILTIN_Result) && ms_ty_arg_count(types, result) == 2) {
-    result = ms_ty_args(types, result)[0];
+static bool native_result_is_fresh(const MsCheckProgram *program, const MsCall *call) {
+  const MsFunc *func = ms_own_find_func(program, &call->callee);
+  const MsMethodEntry *method = ms_check_method_at(program, call->callee.decl.module, call->callee.decl.node);
+  if (method == NULL && func != NULL && func->external) {
+    return ms_own_result_borrow_mask(program, call->callee.decl.module, call->callee.decl.node) == 0;
   }
-  const bool views = sig->borrows || has_ref(func->result); /* the declaration says `&` */
-  if (!views && result != MS_TY_NONE &&
-      (ms_ty_is(types, result, MS_BUILTIN_Void) || ms_ty_is(types, result, MS_BUILTIN_Int) ||
-       ms_ty_is(types, result, MS_BUILTIN_Bool) || ms_ty_is(types, result, MS_BUILTIN_Float))) {
-    return true;
-  }
-  for (uint32_t i = 0; i < call->arg_count; i++) {
-    const MsCallArg *arg = &call->args[i];
-    if (arg->node.node == 0 || arg->node.module >= program->modules.len ||
-        !flat_argument(program, ms_facts_type(&program->modules.ptr[arg->node.module].facts, arg->node.node))) {
-      return false;
-    }
-  }
-  return !views;
+  const bool receiver_known = method != NULL || (func != NULL && call->arg_count > 0 && call->args[0].node.node != 0 &&
+                                                 call->args[0].node.module < program->modules.len);
+  return receiver_known && !ms_ty_result_ref(&program->types, call->callee_ty) && !ms_own_result_is_view(program, call);
 }
 
 static const MsMethod *find_iface_method(const MsCheckProgram *program, const MsRef *ref) {
@@ -353,17 +331,8 @@ static bool declared_borrow(const MsCheckProgram *program, const MsCall *call, c
 bool ms_own_result_is_view(const MsCheckProgram *program, const MsCall *call) {
   const MsMethod *method = find_method(program, &call->callee);
   return method != NULL && has_ref(method->func.result);
-}
 
-static bool native_result_is_fresh(const MsCheckProgram *program, const MsCall *call) {
-  const MsFunc *func = ms_own_find_func(program, &call->callee);
-  const MsMethodEntry *method = ms_check_method_at(program, call->callee.decl.module, call->callee.decl.node);
-  if (method == NULL && func != NULL && func->external) return external_function_is_fresh(program, call, func);
-  const bool receiver_known = method != NULL || (func != NULL && call->arg_count > 0 && call->args[0].node.node != 0 &&
-                                                 call->args[0].node.module < program->modules.len);
-  return receiver_known && !ms_ty_result_ref(&program->types, call->callee_ty) && !ms_own_result_is_view(program, call);
 }
-
 bool ms_own_call_borrows(const MsCheckProgram *program, const MsCall *call, uint32_t position) {
   const MsRefKind kind = call->callee.kind;
   if (kind == MS_REF_OPERATION) {
@@ -382,8 +351,7 @@ bool ms_own_call_borrows(const MsCheckProgram *program, const MsCall *call, uint
   bool written = false;
   if (declared_borrow(program, call, declared, position, &written)) return written;
   if (declared->external) {
-    const MsNativeSig *sig = ms_native_sig_find(ms_names_span(program->names, declared->name));
-    return (sig != NULL && sig->borrows) || has_ref(declared->result);
+    return has_ref(declared->result);
   }
   if (kind == MS_REF_NATIVE || declared->bodiless) return !native_result_is_fresh(program, call);
   return position < 63 &&
@@ -528,15 +496,10 @@ bool ms_own_method_mutates(const MsCheckProgram *program, const MsFacts *facts, 
   if (ref == NULL) return false;
   if (ref->kind == MS_REF_METHOD || ref->kind == MS_REF_NATIVE) {
     const MsMethodEntry *entry = ms_check_method_at(program, ref->decl.module, ref->decl.node);
-    if (entry != NULL) return entry->source->mutating || (include_consuming && entry->source->consuming);
-    const MsTy receiver = ms_facts_type(facts, inner->u.member.left->id);
-    const char *type_name = receiver == MS_TY_NONE ? NULL : ms_builtin_name(ms_ty_builtin(&program->types, receiver));
-    const MsNativeSig *sig = type_name == NULL ? NULL
-                                               : ms_native_sig_find_method(ms_span_of_text(type_name),
-                                                                           ms_names_span(program->names, inner->u.member.name));
-    return sig != NULL &&
-           (sig->keeps || (sig->count > 0 && (sig->kinds[0] == NS_VEC_MUT || sig->kinds[0] == NS_STR_MUT ||
-                                             sig->kinds[0] == NS_MAP_MUT || sig->kinds[0] == NS_ADDR_MUT)));
+    if (entry != NULL) {
+      return entry->source->mutating || (include_consuming && entry->source->consuming);
+    }
+    return false;
   }
   if (ref->kind == MS_REF_OPERATION) {
     const MsMethod *op = find_iface_method(program, ref);

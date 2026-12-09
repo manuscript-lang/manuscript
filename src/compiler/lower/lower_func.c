@@ -355,7 +355,7 @@ static void find_shared_method(BodyScan *scan, const MsExpr *expr) {
   } else {
     const MsExpr *typed = scan->applied != NULL && scan->applied->u.apply.left == expr ? scan->applied : expr;
     const MirTyData *data = fn_ty_data(fn, fn_node_ty(fn, typed->id));
-    changes = data->kind == MK_FN && fn_native_changes_receiver(fn, fn_node_checked(fn, expr->u.member.left->id), ms_names_span(fn->cx->program->names, expr->u.member.name), data->elem);
+    changes = data->kind == MK_FN && fn_native_changes_receiver(fn, fn_node_checked(fn, expr->u.member.left->id), ms_names_span(fn->cx->program->names, expr->u.member.name));
   }
   if (!changes) return;
   if (local) fn->shared[place->local] = LOWER_SHARED;

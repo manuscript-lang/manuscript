@@ -10,7 +10,6 @@ int64_t msrt_pipe_new(int64_t capacity);
 void msrt_pipe_add_writer(int64_t pipe);
 int64_t msrt_pipe_write(int64_t pipe, uint8_t *value, const MsTypeDesc *desc);
 int64_t msrt_pipe_read(int64_t pipe);
-/* ms-sig: msrt_pipe_try(pipe: i64, d: ValueDesc, out: *mut u8) -> u8 */
 uint8_t msrt_pipe_try(int64_t pipe, const MsTypeDesc *desc, uint8_t *out);
 int64_t msrt_pipe_ended(int64_t pipe);
 int64_t msrt_pipe_brief_wait(int64_t pipe);

@@ -35,6 +35,7 @@ static const NativeName native_ops[] = {
     {"msrt_float_truncate_to_int", "ftruncate_int"},
     {"msrt_list_is_empty", "list_is_empty"},
     {"msrt_list_length", "list_len"},
+    {"msrt_string_scalar_at", "scalar_at"},
     {"msrt_string_is_empty", "str_is_empty"},
     {"msrt_string_length", "str_bytes"},
     {"msstd_math_ceil", "fceil"},
@@ -63,4 +64,14 @@ static const NativeName native_reprs[] = {
  * object). NULL for a default handle object. */
 const char *fn_native_repr(MsSpan type) {
   return find_name(native_reprs, MS_COUNT_OF(native_reprs), type);
+}
+
+/* The natives that read a value by its shape table and have no declaration: lowering builds their calls itself
+ * (`msstd_value_text`, `to_string`, `equals` and `hash`). */
+bool fn_shape_native(MsSpan name) {
+  static const char *const names[] = {"msstd_value_text", "msstd_value_to_string", "msstd_value_equals", "msstd_value_hash"};
+  for (size_t at = 0; at < MS_COUNT_OF(names); at++) {
+    if (ms_span_is_text(name, names[at])) return true;
+  }
+  return false;
 }

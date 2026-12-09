@@ -134,7 +134,7 @@ static void expand_clones_and_sets(LowerCx *cx, MirFunc *func) {
         uint32_t nargs = 1;
         if (!bytes) { args[1] = add(cx, func, &out, MOP_TypeDesc, NULL, 0, mir_imm_ty(data->elem), MIR_PTR, inst.loc); nargs = 2; }
         const MirTy params[2] = {list, MIR_PTR};
-        to_call_rt(&inst, rt_extern(cx, NULL, bytes ? "msrt_bytes_copy" : "msrt_list_copy", params, nargs, list));
+        to_call_rt(&inst, rt_extern(cx, NULL, bytes ? "msrt_bytes_copy" : "msrt_list_clone", params, nargs, list));
         inst.args = mir_args_copy(cx->module, args, nargs);
         inst.nargs = nargs;
         changed = true;

@@ -434,6 +434,11 @@ void fn_unwind_exit(LowerFn *fn) {
   const uint32_t pause = mir_extern_get(fn->cx->module, ms_span_of_text("msrt_unwinding_pause"), NULL, 0, MIR_VOID, false, MR_NONE);
   const uint32_t resume = mir_extern_get(fn->cx->module, ms_span_of_text("msrt_unwinding_resume"), NULL, 0, MIR_VOID, false, MR_NONE);
   (void)mir_b_call_rt(&fn->b, pause, NULL, 0);
+  for (uint32_t each = 0; each < fn->nheld; each++) {
+    mir_b_store(&fn->b, fn->held[each].slot, fn->held[each].value);
+    mir_b_disown(&fn->b, fn->held[each].value);
+    mir_b_forget(&fn->b, fn->held[each].value);
+  }
   fn->leaving = true;
   fn_scope_unwind(fn, 0);
   fn->leaving = false;

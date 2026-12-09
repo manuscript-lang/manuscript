@@ -4,7 +4,6 @@
 #include "compiler/mir/mir_c_abi.h"
 #include "compiler/own/own.h"
 #include "compiler/check/methods.h"
-#include "compiler/natives/native_sigs.h"
 
 static MsTy apply_subst(Lower *cx, const LowerSubst *subst, MsTy ty) {
   if (subst == NULL || subst->count == 0 || !ms_ty_has_variable(&cx->program->types, ty)) return ty;

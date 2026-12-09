@@ -15,7 +15,6 @@ typedef struct MsShapeBigIntOps {
 } MsShapeBigIntOps;
 void ms_shape_set_bigint(const MsShapeBigIntOps *ops);
 
-/* ms-sig: msstd_test_repr(shape: *const ShapeTable, value: *const u8, out: *mut StrVal) @end */
 void msstd_test_repr(const MsShapeTable *table, const void *value, MsString *out);
 void msstd_value_text(const MsShapeTable *table, const void *value, MsString *out);
 void msstd_value_to_string(const MsShapeTable *table, const void *value, MsString *out);

@@ -10,7 +10,7 @@ Apply when: changing `src/runtime/`, `src/abi/`, `src/stdlib/*.ms`, or lowering 
 
 - The runtime is C under `src/runtime/` (`core`, `entry`, `io`, `std`, `sys`) over `src/abi/`, compiled into `ms` and the runtime archive (`cmake/targets/`). Values have one owner and move; never restore shared references or refcounting.
 - Trace admission -> acquisition -> delivery -> scope exit/cancellation -> close. Keep blocked I/O interruptible across Linux, macOS, and Windows (stdio reads/writes need not cancel); anonymous Windows pipes use `PeekNamedPipe` / `MS_IO_WATCH_ALWAYS` polling rather than blocking the scheduler thread.
-- Keep `src/stdlib/*.ms` extern signatures and C ABI types/layouts in step (`src/abi/README.md`). Remember compiler ABI traps: a native parameter named `d` injects a type descriptor (`native_sigs.h`); leaf layout aligns each field independently (`u8` presence + `i64` for `OptInt`); string buffers have no trailing NUL (never read offset `end`).
+- Keep `src/stdlib/*.ms` extern signatures and C ABI types/layouts in step (`src/abi/README.md`). Remember compiler ABI traps: a generic extern gets its type descriptor after the operand holding `T` (a shape table first for `msstd_` natives); leaf layout aligns each field independently (`u8` presence + `i64` for `OptInt`); string buffers have no trailing NUL (never read offset `end`).
 - Natives that post failures use `; err: ErrOut` (`ms_fault_built` frees builders on noreturn faults); `Signal` maps portable enum ordinals to host signals.
 - Tests must announce readiness instead of sleeping to order events (except where elapsed time is the behavior under test).
 

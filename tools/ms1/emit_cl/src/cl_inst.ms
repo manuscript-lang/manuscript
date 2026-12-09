@@ -1702,7 +1702,7 @@ fn emit_list_op(
 	if op == MOP_LIST_CLONE {
 		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
 		ed := ms_cl_data_addr(b, type_desc_data_id(dt, elem_ty))
-		fn_id := rt_declare(rt, "msrt_list_copy", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
+		fn_id := rt_declare(rt, "msrt_list_clone", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
 		out := alloc_slot_addr(b, module, ty)
 		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], ed, out], 0)
 		cx.vals[i] = out

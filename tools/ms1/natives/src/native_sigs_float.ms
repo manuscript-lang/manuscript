@@ -512,7 +512,7 @@ export fn native_sigs_float() List[NativeSig] {
 			"",
 		),
 		NativeSig(
-			"msrt_list_copy",
+			"msrt_list_clone",
 			[NS_VEC_IN, NS_ELEM_DESC, NS_VEC_MUT],
 			false,
 			"",
