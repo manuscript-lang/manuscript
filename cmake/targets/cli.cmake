@@ -64,7 +64,7 @@ set(MS_LEAK_FIXTURES lang/records/bind-collection-resource-read-in-place lang/in
   lang/stdlib/http-close-drains lang/stdlib/http-fault-handler-frees-exchange-view lang/stdlib/promise-closes-captured-pipe
   lang/stdlib/cancelled-file-read-frees-buffer lang/stdlib/cancelled-dns-query-frees-state
   lang/stdlib/cancelled-serve-start-frees-handler lang/stdlib/cancelled-tls-handshake-frees-state
-  lang/stdlib/dying-receiver-takes.test)
+  lang/stdlib/dying-receiver-takes.test lang/misc/owned-array.test)
 add_test(NAME leak_check COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DFIXTURES=${CMAKE_SOURCE_DIR}/tests
   "-DNAMES=${MS_LEAK_FIXTURES}" -DWORK=${CMAKE_BINARY_DIR}/src/cli/leak -P ${CMAKE_SOURCE_DIR}/cmake/LeakCheck.cmake)
 

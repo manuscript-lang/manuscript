@@ -394,8 +394,9 @@ static MsTy resolver_array(Resolver *resolver, const MsTypeRef *type) {
   }
   const MsTy elem = resolver_type(resolver, type->result);
   if (elem == MS_TY_NONE || ms_ty_is_invalid(&program->types, elem)) return MS_TY_NONE;
-  if (!resolver->allow_c_array && !plain_element(program, elem) && ms_ty_kind(&program->types, elem) != MS_TY_VARIABLE) {
-    if (resolver->report) ms_check_reportf(program, resolver->module, type->pos, MS_CHECK_TYPE, "Array[T, N] holds numbers, Bool or other arrays outside extern type fields; use List[T] for %T", elem);
+  MsTy inner = MS_TY_NONE;
+  if (!resolver->allow_c_array && ms_ty_array(&program->types, elem, NULL, &inner) && !plain_element(program, inner)) {
+    if (resolver->report) ms_check_reportf(program, resolver->module, type->pos, MS_CHECK_TYPE, "an array of arrays holds numbers or Bool only; put the inner %T in a record", inner);
     return MS_TY_NONE;
   }
   MsTy size = type->args.len != 0 ? resolver_type(resolver, type->args.ptr[0]) : MS_TY_NONE;

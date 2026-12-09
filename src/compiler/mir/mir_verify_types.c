@@ -77,7 +77,7 @@ typedef enum MvtTy {
   MT_ANY = 0, MT_NO_RES, MT_VOID, MT_BOOL, MT_INT, MT_UINT64, MT_PTR,
   MT_STR, MT_ANY_INT, MT_ANY_FLT, MT_INT_OR_BOOL, MT_DROP,
   MT_LIST, MT_SEQ, MT_OPT, MT_ALT, MT_IFACE,
-  MT_SAME0, MT_ELEM, MT_OPT_ARG0, MT_OPT_INT, MT_OPT_ANY_INT, MT_IMM_TY
+  MT_ARRAY, MT_SAME0, MT_ELEM, MT_OPT_ARG0, MT_OPT_INT, MT_OPT_ANY_INT, MT_IMM_TY
 } MvtTy;
 typedef struct MvtRule { uint8_t mode, arity, imm, a[3], res; } MvtRule;
 
@@ -131,6 +131,7 @@ static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_DropIf] = R2(0, MT_BOOL, MT_DROP, MT_NO_RES), [MOP_MoveOut] = R1(0, MT_DROP, MT_SAME0),
   [MOP_Forget] = R1(0, MT_ANY, MT_NO_RES), [MOP_Slot] = R_C, [MOP_Load] = R1(MI_TY, MT_PTR, MT_IMM_TY),
   [MOP_Take] = R1(MI_TY, MT_PTR, MT_IMM_TY), [MOP_Store] = R2(0, MT_PTR, MT_ANY, MT_NO_RES), [MOP_Put] = R2(0, MT_PTR, MT_ANY, MT_NO_RES),
+  [MOP_ArrayGet] = R2(0, MT_ARRAY, MT_INT, MT_ELEM), [MOP_ArraySet] = R3(0, MT_ARRAY, MT_INT, MT_ELEM, MT_NO_RES),
   [MOP_ListAddr] = R2(0, MT_SEQ, MT_INT, MT_PTR), [MOP_ListAddrU] = R2(0, MT_SEQ, MT_INT, MT_PTR),
   [MOP_PtrField] = R1(MI_FIELD, MT_PTR, MT_PTR),
   [MOP_PtrAdd] = R2(0, MT_PTR, MT_INT, MT_PTR), [MOP_PtrLoadU] = R_C, [MOP_PtrStoreU] = R_C,
@@ -146,13 +147,14 @@ static bool mvt_check_ty(const MvtCx *c, uint8_t spec, MirTy t, MirTy *elem) {
   case MT_ANY: return true;                   case MT_NO_RES: return false;
   case MT_VOID: return t == MIR_VOID;         case MT_BOOL: return t == MIR_BOOL;
   case MT_INT: return t == MIR_INT;           case MT_UINT64: return t == MIR_UINT64;
-  case MT_STR: return t == MIR_STR;           case MT_PTR: return t == MIR_PTR;
+  case MT_STR: return t == MIR_STR;           case MT_PTR: return t == MIR_PTR || mvt_kind(c, t) == MK_ARRAY; /* an array is the address of its storage */
   case MT_DROP: return mvt_drop(c, t);
   case MT_ANY_INT: return mvt_is_int(c, t);   case MT_ANY_FLT: return mvt_is_float(c, t);
   case MT_INT_OR_BOOL: return mvt_is_int(c, t) || t == MIR_BOOL;
   case MT_LIST: return mvt_elem_of(c, t, MK_LIST, elem);
   case MT_SEQ: if (mvt_kind(c, t) == MK_BYTES) { *elem = MIR_UINT8; return true; } return mvt_elem_of(c, t, MK_LIST, elem);
   case MT_OPT: return mvt_elem_of(c, t, MK_OPT, elem);
+  case MT_ARRAY: return mvt_elem_of(c, t, MK_ARRAY, elem);
   case MT_ALT: return mvt_kind(c, t) == MK_ALT; case MT_IFACE: return mvt_kind(c, t) == MK_IFACE;
   case MT_SAME0: return t == mvt_t(c, 0);     case MT_ELEM: return t == *elem;
   case MT_OPT_ARG0: return mvt_elem_of(c, t, MK_OPT, &inner) && inner == mvt_t(c, 0);
@@ -291,7 +293,7 @@ static const char *mvt_custom(const MvtCx *c) {
     return mvt_want(ok, "conv takes matching int/float kinds or ptr/opt conversions");
   }
   case MOP_Slot: MVT_TRY(mvt_arity(c, 0));
-    return mvt_want(mvt_res_is(c, MIR_PTR) && ((im->tag == MI_TY && im->a < c->m->types.kinds.len) || (im->tag == MI_INT && im->i > 0)),
+    return mvt_want((mvt_res_is(c, MIR_PTR) || (c->has_res && mvt_kind(c, c->res) == MK_ARRAY)) && ((im->tag == MI_TY && im->a < c->m->types.kinds.len) || (im->tag == MI_INT && im->i > 0)),
                     "bad slot");
   case MOP_ICmp: { MVT_TRY(mvt_arity(c, 2));
     if (im->tag != MI_CC || im->a > MCC_UGE) { return "missing condition"; }

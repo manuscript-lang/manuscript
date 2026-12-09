@@ -200,7 +200,10 @@ MirValue fn_index(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
   uint32_t c_len = 0;
   MsTy c_elem = MS_TY_NONE;
-  if (fn_c_array_info(fn, ms_facts_type(fn->facts, left->id), &c_len, &c_elem)) return fn_c_array_get(fn, list, at, container, c_len, fn_type(fn, c_elem));
+  if (fn_c_array_info(fn, ms_facts_type(fn->facts, left->id), &c_len, &c_elem)) {
+    const MirValue item = fn_c_array_get(fn, list, at, container, c_len, fn_type(fn, c_elem));
+    return (want == LW_MOVE && item != MIR_NONE && fn_val_drops(fn, item)) ? fn_implicit_clone(fn, item, true) : item;
+  }
   if (fn_is_c_memory(fn, ms_facts_type(fn->facts, left->id))) return fn_c_memory_get(fn, list, at, fn_type(fn, ms_ty_args(&fn->cx->program->types, ms_facts_type(fn->facts, left->id))[0]));
   if (data->kind == MK_BYTES) return fn_checked_emit2(fn, MOP_ListGet, list, at, mir_imm_none(), MIR_UINT8);
   if (data->kind != MK_LIST) return fn_fail_val(fn, "only a list or bytes can be indexed for now");

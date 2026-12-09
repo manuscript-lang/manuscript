@@ -50,6 +50,11 @@ static void print_unscoped(const MirModule *module, MirTy type, MsStrBuild *out)
     put(out, data->ret_borrowed ? ") -> &" : ") -> ");
     mir_print_ty(module, data->elem, out);
     break;
+  case MK_ARRAY:
+    put(out, "array<");
+    mir_print_ty(module, data->elem, out);
+    ms_strbuild_printf(out, ", %u>", data->id);
+    break;
   default: put(out, "dyn "); put_name(module, out, module->ifaces.ptr[data->id].name); break;
   }
 }
