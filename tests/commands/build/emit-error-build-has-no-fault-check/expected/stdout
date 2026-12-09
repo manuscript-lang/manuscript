@@ -1,0 +1,102 @@
+module "main"
+file 0 "src/main.ms"
+file 1 "@std/core.ms"
+type Error { message: str, kind: opt<str>, details: Map<str, str> }
+alt Result[Int] { ok(value: int), error(cause: Error) } result
+extern @msrt_unwinding() -> bool leaf unwinding
+extern @msrt_unwinding_pause() -> void
+extern @msrt_unwinding_resume() -> void
+extern @msrt_map_new() -> Map<str, str> pure fresh leaf
+extern @msstd_value_to_string(ptr, ptr) -> str fresh
+extern @msrt_io_write_stdout_end(str, str) -> void
+entry @main.entry
+
+fn @main() -> void inline(never) !0:0:0 {
+b0:
+  %0: int = iconst 7 !0:9:5
+  %1: Result[Int] = call @check (%0) !0:9:11
+  %2: int = iconst 0 !0:9:11
+  %3: int = call @get_or[Int] (%1, %2) !0:9:20
+  %4: str = str "\n" !0:9:20:1
+  %5: str = clone %4 !0:9:20:1
+  %6: void = call @print[Int] (%3, %5) !0:9:5
+  drop %5 !0:9:5
+  %7: bool = call.rt @msrt_unwinding () !0:9:5
+  br_if %7, b1(), b2() !0:9:5
+b1():
+  ret !0:9:5
+b2():
+  ret !0:9:5
+  scope "print" 1 0 9
+}
+
+fn @default.1(%0: ptr, %1: ptr) -> void !1:0:0 {
+b0:
+  %2: opt<str> = opt.none !1:40:20
+  put %0, %2 !1:40:20
+  ret !1:40:20
+}
+
+fn @default.2(%0: ptr, %1: ptr) -> void !1:0:0 {
+b0:
+  %2: Map<str, str> = call.rt @msrt_map_new () !1:42:35
+  put %0, %2 !1:42:35
+  ret !1:42:35
+}
+
+fn @check(%0: int) -> Result[Int] !0:0:0 {
+b0:
+  %1: Result[Int] = alt.new Result[Int].ok %0 !0:5:12
+  ret %1 !0:5:12
+  scope "Error" 1 0 4
+  scope "Error" 1 0 4
+  name %0 "i" param 0
+}
+
+fn @get_or[Int](%0: move Result[Int], %1: move int) -> int ret_view !1:0:0 {
+b0:
+  %2: int = alt.tag %0 !1:316:5
+  %3: int = iconst 0 !1:316:5
+  %4: bool = icmp.eq %2, %3 !1:316:5
+  br_if %4, b1(), b2() !1:316:5
+b1():
+  %5: int = alt.take Result[Int].ok.value %0 !1:316:5
+  alt.release Result[Int].ok.value %0 !1:316:5
+  ret %5 !1:316:24
+b2():
+  drop %0 !1:316:5
+  ret %1 !1:317:5
+  name %0 "self" param 0
+  name %1 "default" param 0
+}
+
+fn @print[Int](%0: int, %1: str) -> void !1:0:0 {
+b0:
+  %2: ptr = shape int !1:209:36
+  %3: ptr = slot int !1:209:36
+  store %3, %0 !1:209:36
+  %4: str = call.rt @msstd_value_to_string (%2, %3) !1:209:36
+  %5: bool = call.rt @msrt_unwinding () !1:209:36
+  br_if %5, b1(), b2() !1:209:36
+b1():
+  forget %4 !1:209:36
+  ret !1:209:36
+b2():
+  %6: void = call.rt @msrt_io_write_stdout_end (%4, %1) !1:209:5
+  drop %4 !1:209:5
+  %7: bool = call.rt @msrt_unwinding () !1:209:5
+  br_if %7, b3(), b4() !1:209:5
+b3():
+  ret !1:209:5
+b4():
+  ret !1:209:5
+  name %0 "value" param 0
+  name %1 "end" param 0
+}
+
+fn @main.entry() -> int export {
+b0:
+  %0: void = call @main ()
+  %1: int = iconst 0
+  ret %1
+}

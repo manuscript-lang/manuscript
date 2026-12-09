@@ -272,7 +272,7 @@ static uint32_t runtime_extern(LowerFn *fn, MsName name, const MirValue *args, u
   const MsSpan text = ms_names_span(&fn->cx->module->names, name);
   const bool views = fn->native_view_of != 0 && name == fn->native_view_of;
   const MirExtern def = {.name = name, .params = params, .nparams = nargs, .ret = ret, .fresh = !views && fn_drops(fn, ret),
-                         .pure = pure, .views = views,
+                         .pure = pure, .leaf = pure /* no side effect: it neither parks nor posts a fault */, .views = views,
                          .role = (uint8_t)(views ? MR_VIEW_RESULT
                                            : native_takes_dying(fn, name) ? MR_TAKES_DYING
                                            : fn_native_role(fn->cx->module, text, nargs > 0 ? params[0].ty : MIR_VOID))};
