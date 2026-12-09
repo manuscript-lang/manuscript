@@ -57,9 +57,7 @@ fn archive_format_code(format ArchiveFormat) Int {
 // Encodes `entries` as `format`. When `max_bytes` is supplied, it bounds the encoded
 // output.
 export fn pack(
-	entries List[ArchiveEntry],
-	format ArchiveFormat,
-	max_bytes Int? = null,
+	entries List[ArchiveEntry], format ArchiveFormat, max_bytes Int? = null
 ) Bytes! {
 	return archive_pack(entries, archive_format_code(format), max_bytes)
 }
@@ -67,16 +65,11 @@ export fn pack(
 // Decodes archive `data` in `format`, applying the entry and size limits in
 // `options`.
 export fn unpack(
-	data Bytes,
-	format ArchiveFormat,
-	options ArchiveOptions = ArchiveOptions(),
+	data Bytes, format ArchiveFormat, options ArchiveOptions = ArchiveOptions()
 ) List[ArchiveEntry]! {
 	return archive_unpack(
-		data,
-		archive_format_code(format),
-		options.max_entries,
-		options.max_entry_bytes,
-		options.max_bytes,
+		data, archive_format_code(format), options.max_entries, options.max_entry_bytes,
+		options.max_bytes
 	)
 }
 
@@ -108,24 +101,17 @@ export type CompressOptions {
 // Compresses `data` as `format`. When `options.max_bytes` is supplied, it bounds the
 // encoded output.
 export fn compress(
-	data Bytes,
-	format CompressionFormat,
-	options CompressOptions = CompressOptions(),
+	data Bytes, format CompressionFormat, options CompressOptions = CompressOptions()
 ) Bytes! {
 	return zlib_compress(
-		data,
-		compression_format_code(format),
-		options.level,
-		options.max_bytes,
+		data, compression_format_code(format), options.level, options.max_bytes
 	)
 }
 
 // Decompresses `data` from `format`. Output beyond `max_bytes` stops with
 // `EOVERFLOW`.
 export fn decompress(
-	data Bytes,
-	format CompressionFormat,
-	max_bytes Int? = null,
+	data Bytes, format CompressionFormat, max_bytes Int? = null
 ) Bytes! {
 	return zlib_decompress(data, compression_format_code(format), max_bytes)
 }
@@ -173,31 +159,19 @@ fn move CompressingSource.close() Void! {
 // window in memory. `level` defaults to 6 and must be 0 to 9; otherwise reads fail
 // with `EINVAL`. Closing the result closes `input`.
 export fn compressed(
-	move input ReadStream[Bytes],
-	format CompressionFormat,
-	level Int = 6,
+	move input ReadStream[Bytes], format CompressionFormat, level Int = 6
 ) ReadStream[Bytes] {
 	made := zlib_encoder_new(compression_format_code(format), level)
 	var cause Error? = if made.is_error() { made.err().clone() } else { null }
 	if encoder := made {
-		return ReadStream[Bytes](
-			CompressingSource(
-				input: input,
-				encoder: encoder,
-				finished: false,
-				failure: null,
-			)
-		)
+		return ReadStream[Bytes](CompressingSource(
+			input: input, encoder: encoder, finished: false, failure: null
+		))
 	}
 
-	return ReadStream[Bytes](
-		CompressingSource(
-			input: input,
-			encoder: zlib_encoder_inactive(),
-			finished: false,
-			failure: cause,
-		)
-	)
+	return ReadStream[Bytes](CompressingSource(
+		input: input, encoder: zlib_encoder_inactive(), finished: false, failure: cause
+	))
 }
 
 type DecompressingSource {
@@ -264,31 +238,19 @@ fn move DecompressingSource.close() Void! {
 // the total output, and exceeding it fails with `EOVERFLOW`. Closing the result closes
 // `input`.
 export fn decompressed(
-	move input ReadStream[Bytes],
-	format CompressionFormat,
-	max_bytes Int? = null,
+	move input ReadStream[Bytes], format CompressionFormat, max_bytes Int? = null
 ) ReadStream[Bytes] {
 	made := zlib_decoder_new(compression_format_code(format), max_bytes)
 	var cause Error? = if made.is_error() { made.err().clone() } else { null }
 	if decoder := made {
-		return ReadStream[Bytes](
-			DecompressingSource(
-				input: input,
-				decoder: decoder,
-				finished: false,
-				failure: null,
-			)
-		)
+		return ReadStream[Bytes](DecompressingSource(
+			input: input, decoder: decoder, finished: false, failure: null
+		))
 	}
 
-	return ReadStream[Bytes](
-		DecompressingSource(
-			input: input,
-			decoder: zlib_decoder_inactive(),
-			finished: false,
-			failure: cause,
-		)
-	)
+	return ReadStream[Bytes](DecompressingSource(
+		input: input, decoder: zlib_decoder_inactive(), finished: false, failure: cause
+	))
 }
 
 // Internal: reads the octal (or base-256) size field of a tar header block; -1 when
@@ -438,13 +400,8 @@ fn TarEntries.member_length(ended Bool) Int! {
 		}
 		at += 512
 		if (
-			flag == 53
-			or flag == 49
-			or flag == 50
-			or flag == 51
-			or flag == 52
-			or flag == 54
-			or flag == 55
+			flag == 53 or flag == 49 or flag == 50 or flag == 51 or flag == 52
+			or flag == 54 or flag == 55
 		) {
 			padded = 0
 		}
@@ -474,12 +431,8 @@ fn TarEntries.member_length(ended Bool) Int! {
 // path, no file that is also a directory, and no entry below a file.
 fn var TarEntries.admit(path String, directory Bool) Void! {
 	invalid Void! := error(Error("invalid archive", kind: "EBADMSG"))
-	if self.names.contains(
-		path.clone()
-	) { return invalid }
-	if not directory and self.parents.contains(
-		path.clone()
-	) { return invalid }
+	if self.names.contains(path.clone()) { return invalid }
+	if not directory and self.parents.contains(path.clone()) { return invalid }
 
 	var dir = path.clone()
 
@@ -571,8 +524,7 @@ fn var TarEntries.finish(var out List[ArchiveEntry]) Void! {
 // is complete but whose padding is short. Unlike a compression stream, a tar has no
 // trailer to check. Closing the result closes `input`.
 export fn tar_entries(
-	move input ReadStream[Bytes],
-	options ArchiveOptions = ArchiveOptions(),
+	move input ReadStream[Bytes], options ArchiveOptions = ArchiveOptions()
 ) ReadStream[ArchiveEntry] {
 	var zeros = BytesBuilder()
 	for index in 0..1024 {
@@ -581,15 +533,9 @@ export fn tar_entries(
 	return through[Bytes, ArchiveEntry](
 		input,
 		TarEntries(
-			options: options.clone(),
-			buffer: join([]),
-			count: 0,
-			total: 0,
-			done: false,
-			end: zeros.build(),
-			names: Set[String](),
-			files: Set[String](),
-			parents: Set[String](),
+			options: options.clone(), buffer: join([]), count: 0, total: 0, done: false,
+			end: zeros.build(), names: Set[String](), files: Set[String](),
+			parents: Set[String]()
 		),
 	)
 }

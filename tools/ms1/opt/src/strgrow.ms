@@ -31,18 +31,10 @@ import (
 // Whether `op` names a local in `a`.
 fn names_local(op UInt8) Bool {
 	return (
-		op == MOP_LOCAL_LOAD
-		or op == MOP_LOCAL_STORE
-		or op == MOP_LOCAL_ADDR
-		or op == MOP_DROP
-		or op == MOP_FIELD_SET
-		or op == MOP_LIST_APPEND
-		or op == MOP_LIST_SET
-		or op == MOP_LIST_CLEAR
-		or op == MOP_LIST_POP
-		or op == MOP_LIST_EXTEND
-		or op == MOP_MAP_SET
-		or op == MOP_MAP_CLEAR
+		op == MOP_LOCAL_LOAD or op == MOP_LOCAL_STORE or op == MOP_LOCAL_ADDR
+		or op == MOP_DROP or op == MOP_FIELD_SET or op == MOP_LIST_APPEND
+		or op == MOP_LIST_SET or op == MOP_LIST_CLEAR or op == MOP_LIST_POP
+		or op == MOP_LIST_EXTEND or op == MOP_MAP_SET or op == MOP_MAP_CLEAR
 	)
 }
 
@@ -175,7 +167,9 @@ export fn grow_strings(var f MirFunc) Bool {
 
 			v := first_part(f, id)
 			if v == MIR_NONE or f.ops[v.to_int()] != MOP_LOCAL_LOAD { continue }
-			if uses[v.to_int()] != 1 or f.tys[v.to_int()] != MIR_TY_STRING { continue }
+			if uses[v.to_int()] != 1 or f.tys[v.to_int()] != MIR_TY_STRING {
+				continue
+			}
 
 			l := f.a[v.to_int()].to_int()
 
@@ -183,8 +177,7 @@ export fn grow_strings(var f MirFunc) Bool {
 			// `var` parameter, and no one else can reach it during the call; any other
 			// pointer-backed local may name part of a larger value.
 			if (
-				l >= f.param_count.to_int()
-				and l < f.local_is_ptr.length()
+				l >= f.param_count.to_int() and l < f.local_is_ptr.length()
 				and f.local_is_ptr[l]
 			) {
 				continue
@@ -195,15 +188,10 @@ export fn grow_strings(var f MirFunc) Bool {
 			d := drop_after(f, insts, p, l)
 			if d < 0 { continue }
 			if not untouched_between(
-				f,
-				fwd,
-				back,
-				block_of[v.to_int()],
-				pos_of[v.to_int()],
-				b,
-				p,
-				l,
-			) { continue }
+				f, fwd, back, block_of[v.to_int()], pos_of[v.to_int()], b, p, l
+			) {
+				continue
+			}
 
 			f.ops[i] = (
 				if f.ops[
@@ -215,9 +203,9 @@ export fn grow_strings(var f MirFunc) Bool {
 		}
 
 		if not gone.is_empty() {
-			kept := (0..insts.length()).filter(
-				k => not gone.contains(k)
-			).map(k => insts[k])
+			kept := (0..insts.length()).filter(k => not gone.contains(k)).map(
+				k => insts[k]
+			)
 			f.blocks[b].insts = kept
 		}
 	}

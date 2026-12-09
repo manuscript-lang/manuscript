@@ -41,10 +41,7 @@ export opaque type Screen {
 // `rows`; a negative value means the first row) and `cursor_column` (0 is the left
 // edge).
 fn var Screen.draw(
-	terminal RawTerminal,
-	rows List[String],
-	cursor_row,
-	cursor_column Int,
+	terminal RawTerminal, rows List[String], cursor_row, cursor_column Int
 ) Void! {
 	return terminal.write(self.render(rows, cursor_row, cursor_column))
 }
@@ -55,8 +52,7 @@ fn var Screen.render(rows List[String], cursor_row, cursor_column Int) String {
 	var diff = first_difference(self.previous, rows)
 	last := self.previous.length() - 1
 	unreachable := (
-		not self.previous.is_empty()
-		and diff < self.previous.length() - self.height
+		not self.previous.is_empty() and diff < self.previous.length() - self.height
 	)
 	var out = f"{esc}[?2026h"
 	var at = self.cursor_row

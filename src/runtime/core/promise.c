@@ -295,7 +295,7 @@ void ms_promise_set_remote_wake(MsPromise id) {
     Hot *const hot = &promise_table.hot.ptr[row];
     const bool grouped_now = (hot->flags & (FLAG_GROUPED | FLAG_REMOTE_WAKE)) == FLAG_GROUPED;
     hot->flags |= FLAG_REMOTE_WAKE;
-    if (grouped_now && hot->state == STATE_PENDING) {
+    if (grouped_now) {
       ms_group_member_remote(id);
     }
   }
@@ -721,7 +721,7 @@ bool promise_run_own(MsPromise id) {
   return cold->task != 0;
 }
 
-static void prm_mail(MsMail *mail) {
+void promise_mail(MsMail *mail) {
   const uint64_t op = mail->a & 0xffu;
   const MsPromise id = (MsPromise)mail->b;
   if (op == MS_MAIL_ASK) {
@@ -796,7 +796,7 @@ static void prm_mail(MsMail *mail) {
   ms_free(mail);
 }
 
-static void prm_discard_mail(MsMail *mail) {
+void promise_discard_mail(MsMail *mail) {
   if (mail->kind != MS_MAIL_PROMISE) {
     return;
   }
@@ -810,18 +810,4 @@ static void prm_discard_mail(MsMail *mail) {
   } else if (op == MS_MAIL_START && mail->p != NULL) {
     msrt_obj_drop((MsObj *)__builtin_assume_aligned(mail->p, _Alignof(MsObj)));
   }
-}
-
-void ms_promise_hooks(MsSchedHooks *hooks) {
-  hooks->end_started = promise_end_started;
-  hooks->timer_live = promise_timer_live;
-  hooks->timer_fire = promise_timer_fire;
-  hooks->mail = prm_mail;
-  hooks->idle = promise_idle_work;
-  hooks->idle_over = promise_idle_over;
-  hooks->start_queued = promise_start_queued;
-  hooks->pending = promise_work_pending;
-  ms_group_hooks(hooks);
-  hooks->teardown = ms_promises_teardown;
-  hooks->discard_mail = prm_discard_mail;
 }

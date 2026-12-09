@@ -83,9 +83,7 @@ export fn ast_mod_cache_key(compiler_id, source String) String {
 }
 
 fn existing_canon(path String) String? {
-	if not exists(path).get_or(
-		false
-	) { return null }
+	if not exists(path).get_or(false) { return null }
 	return canonicalize(path).get_or(normalize(path))
 }
 
@@ -100,18 +98,11 @@ fn not_utf8_file(id UInt32, move path String, data Bytes, bad Int) ParsedFile {
 	at := bad.to_uint32() or 0
 	ast.diags.append(
 		Diagnostic(
-			"parse",
-			Span(id, at, at),
-			INVALID_UTF8.clone(),
-			code: "MS1000",
+			"parse", Span(id, at, at), INVALID_UTF8.clone(), code: "MS1000"
 		)
 	)
 	return ParsedFile(
-		id: id,
-		path: path,
-		source: lossy_utf8(data),
-		ast: ast,
-		read_error: "",
+		id: id, path: path, source: lossy_utf8(data), ast: ast, read_error: ""
 	)
 }
 
@@ -162,30 +153,19 @@ fn load_cached_std_file(path String, id UInt32, std_cache StdParseCache) ParsedF
 	hit := std_cache.entries.get(path)
 	if hit == null {
 		return ParsedFile(
-			id: id,
-			path: path.clone(),
-			source: "",
-			ast: parse(id, ""),
-			read_error: "",
+			id: id, path: path.clone(), source: "", ast: parse(id, ""), read_error: ""
 		)
 	}
 
 	var ast = hit.ast.clone()
 	retag_ast_file(ast, id)
 	return ParsedFile(
-		id: id,
-		path: path.clone(),
-		source: hit.source.clone(),
-		ast: ast,
-		read_error: "",
+		id: id, path: path.clone(), source: hit.source.clone(), ast: ast, read_error: ""
 	)
 }
 
 fn finish_parsed_module(
-	move pf ParsedFile,
-	is_std,
-	effective_defer Bool,
-	var mod_log ModCacheLog,
+	move pf ParsedFile, is_std, effective_defer Bool, var mod_log ModCacheLog
 ) Module {
 	m_id := pf.id
 	m_path := pf.path.clone()
@@ -197,13 +177,8 @@ fn finish_parsed_module(
 		mod_log.deferred_headers.append(hdr_copy)
 		mod_log.deferred_raw.append(pf.raw_msmod)
 		return Module(
-			id: m_id,
-			path: m_path,
-			source: m_src,
-			ast: ast_new(),
-			deps: List[UInt32](),
-			spec_to_dep: Map[String, UInt32](),
-			is_stdlib: is_std,
+			id: m_id, path: m_path, source: m_src, ast: ast_new(), deps: List[UInt32](),
+			spec_to_dep: Map[String, UInt32](), is_stdlib: is_std
 		)
 	}
 
@@ -213,13 +188,8 @@ fn finish_parsed_module(
 	}
 
 	return Module(
-		id: m_id,
-		path: m_path,
-		source: m_src,
-		ast: pf.ast,
-		deps: List[UInt32](),
-		spec_to_dep: Map[String, UInt32](),
-		is_stdlib: is_std,
+		id: m_id, path: m_path, source: m_src, ast: pf.ast, deps: List[UInt32](),
+		spec_to_dep: Map[String, UInt32](), is_stdlib: is_std
 	)
 }
 
@@ -258,24 +228,14 @@ fn try_read_cached_msmod(mod_dir, key String) Bytes? {
 }
 
 fn parse_file_worker(
-	id UInt32,
-	move path String,
-	open_text String?,
-	mod_dir,
-	compiler_id String,
-	read_enabled,
-	defer_ast Bool,
+	id UInt32, move path String, open_text String?, mod_dir, compiler_id String,
+	read_enabled, defer_ast Bool
 ) ParsedFile! {
 	if open_text != null {
-		return ok(
-			ParsedFile(
-				id: id,
-				path: path,
-				source: open_text.clone(),
-				ast: parse(id, open_text),
-				read_error: "",
-			)
-		)
+		return ok(ParsedFile(
+			id: id, path: path, source: open_text.clone(), ast: parse(id, open_text),
+			read_error: ""
+		))
 	}
 
 	raw_res := read_file(path).wait()
@@ -306,54 +266,30 @@ fn parse_file_worker(
 
 			if header != null {
 				if defer_ast and not header.has_diags {
-					return ok(
-						ParsedFile(
-							id: id,
-							path: path,
-							source: text,
-							ast: ast_new(),
-							read_error: "",
-							cache_key: key,
-							from_cache: true,
-							has_header: true,
-							header: header,
-							raw_msmod: raw_bytes,
-						)
-					)
+					return ok(ParsedFile(
+						id: id, path: path, source: text, ast: ast_new(),
+						read_error: "", cache_key: key, from_cache: true,
+						has_header: true, header: header, raw_msmod: raw_bytes
+					))
 				}
 
 				decoded := decode_ast_verified(raw_bytes, id, header)
 				if decoded != null {
-					return ok(
-						ParsedFile(
-							id: id,
-							path: path,
-							source: text,
-							ast: decoded,
-							read_error: "",
-							cache_key: key,
-							from_cache: true,
-							has_header: true,
-							header: header,
-						)
-					)
+					return ok(ParsedFile(
+						id: id, path: path, source: text, ast: decoded, read_error: "",
+						cache_key: key, from_cache: true, has_header: true,
+						header: header
+					))
 				}
 			}
 		}
 	}
 
 	ast := parse(id, text)
-	return ok(
-		ParsedFile(
-			id: id,
-			path: path,
-			source: text,
-			ast: ast,
-			read_error: "",
-			cache_key: key,
-			from_cache: false,
-		)
-	)
+	return ok(ParsedFile(
+		id: id, path: path, source: text, ast: ast, read_error: "", cache_key: key,
+		from_cache: false
+	))
 }
 
 fn collect_ms_files(dir_path String, include_tests Bool, var out List[String]) Void! {
@@ -372,8 +308,7 @@ fn collect_ms_files(dir_path String, include_tests Bool, var out List[String]) V
 		if is_dir.get(name) or false {
 			collect_ms_files(full, include_tests, out)?
 		} else if (
-			name.ends_with(".ms")
-			and (include_tests or not name.ends_with("_test.ms"))
+			name.ends_with(".ms") and (include_tests or not name.ends_with("_test.ms"))
 		) {
 			out.append(canonicalize(full).get_or(normalize(full)))
 		}
@@ -420,13 +355,11 @@ fn manifest_problem(file String, why Error) ManifestProblem {
 	entry_suffix := " or fix entry in [project]"
 
 	if (
-		reason.starts_with(entry_prefix)
-		and reason.ends_with(entry_suffix)
+		reason.starts_with(entry_prefix) and reason.ends_with(entry_suffix)
 		and reason.length() > entry_prefix.length() + entry_suffix.length()
 	) {
 		entry_path := reason.slice(
-			entry_prefix.length(),
-			reason.length() - entry_suffix.length(),
+			entry_prefix.length(), reason.length() - entry_suffix.length()
 		)
 
 		if not exists(entry_path).get_or(false) {
@@ -505,10 +438,7 @@ fn manifest_for_file(file_path String, var state LoadState) Manifest? {
 }
 
 fn resolve_import_spec(
-	from_path,
-	spec,
-	stdlib_root String,
-	var state LoadState,
+	from_path, spec, stdlib_root String, var state LoadState
 ) String? {
 	if spec.starts_with("@std/") {
 		if stdlib_root.is_empty() { return null }
@@ -536,13 +466,9 @@ fn resolve_import_spec(
 				gen := generate_embed_module(spec, embed_dir)
 
 				if gen.is_error() {
-					state.errors.append(
-						ManifestProblem(
-							m.manifest_path.clone(),
-							gen.err().message.clone(),
-							0,
-						)
-					)
+					state.errors.append(ManifestProblem(
+						m.manifest_path.clone(), gen.err().message.clone(), 0
+					))
 					state.embed_sources.add(vpath.clone(), "")
 				} else {
 					state.embed_sources.add(vpath.clone(), gen.get())
@@ -578,9 +504,7 @@ fn dep_source_dir(dm Manifest?) String {
 }
 
 fn collect_manifest_seeds(
-	manifest Manifest,
-	include_tests Bool,
-	var seeds List[String],
+	manifest Manifest, include_tests Bool, var seeds List[String]
 ) Void! {
 	if manifest.is_workspace {
 		for mpath in manifest.workspace_members {
@@ -596,8 +520,7 @@ fn collect_manifest_seeds(
 			normalize(
 				join(
 					[
-						manifest.root_dir.clone(),
-						manifest.entry.clone(),
+						manifest.root_dir.clone(), manifest.entry.clone()
 					]
 				)
 			)
@@ -625,10 +548,7 @@ fn collect_manifest_seeds(
 }
 
 fn topo_visit(
-	u Int,
-	modules List[Module],
-	var seen List[Bool],
-	var order List[UInt32],
+	u Int, modules List[Module], var seen List[Bool], var order List[UInt32]
 ) Void {
 	seen[u] = true
 
@@ -666,34 +586,21 @@ export fn load_project(target_path String) ProjectGraph! {
 	var unused = StdParseCache()
 	var unused_log = ModCacheLog()
 	return load_project_opts(
-		target_path,
-		false,
-		Map[String, String](),
-		unused,
-		false,
-		ModCacheConfig(),
-		unused_log,
-		List[String](),
+		target_path, false, Map[String, String](), unused, false, ModCacheConfig(),
+		unused_log, List[String]()
 	)
 }
 
 // Loads `target_path` with its tests, and the files in `more_roots` as further roots of
 // the same program (`ms test a_test.ms b_test.ms`).
 export fn load_project_files_with_tests(
-	target_path String,
-	more_roots List[String],
+	target_path String, more_roots List[String]
 ) ProjectGraph! {
 	var unused = StdParseCache()
 	var unused_log = ModCacheLog()
 	return load_project_opts(
-		target_path,
-		true,
-		Map[String, String](),
-		unused,
-		false,
-		ModCacheConfig(),
-		unused_log,
-		more_roots,
+		target_path, true, Map[String, String](), unused, false, ModCacheConfig(),
+		unused_log, more_roots
 	)
 }
 
@@ -701,35 +608,21 @@ export fn load_project_with_tests(target_path String) ProjectGraph! {
 	var unused = StdParseCache()
 	var unused_log = ModCacheLog()
 	return load_project_opts(
-		target_path,
-		true,
-		Map[String, String](),
-		unused,
-		false,
-		ModCacheConfig(),
-		unused_log,
-		List[String](),
+		target_path, true, Map[String, String](), unused, false, ModCacheConfig(),
+		unused_log, List[String]()
 	)
 }
 
 // Loads a project reusing decoded `.msmod` ASTs from `mod_cfg.mod_dir` when available
 // and recording hits/misses in `mod_log` for the caller to verify, store, and prune.
 export fn load_project_cached(
-	target_path String,
-	include_tests Bool,
-	mod_cfg ModCacheConfig,
-	var mod_log ModCacheLog,
+	target_path String, include_tests Bool, mod_cfg ModCacheConfig,
+	var mod_log ModCacheLog
 ) ProjectGraph! {
 	var unused = StdParseCache()
 	return load_project_opts(
-		target_path,
-		include_tests,
-		Map[String, String](),
-		unused,
-		false,
-		mod_cfg,
-		mod_log,
-		List[String](),
+		target_path, include_tests, Map[String, String](), unused, false, mod_cfg,
+		mod_log, List[String]()
 	)
 }
 
@@ -737,20 +630,13 @@ export fn load_project_cached(
 // path) takes its text from there instead of the disk: the unsaved documents of an
 // editor.
 export fn load_project_overlay(
-	target_path String,
-	overlay Map[String, String],
+	target_path String, overlay Map[String, String]
 ) ProjectGraph! {
 	var unused = StdParseCache()
 	var unused_log = ModCacheLog()
 	return load_project_opts(
-		target_path,
-		false,
-		overlay,
-		unused,
-		false,
-		ModCacheConfig(),
-		unused_log,
-		List[String](),
+		target_path, false, overlay, unused, false, ModCacheConfig(), unused_log,
+		List[String]()
 	)
 }
 
@@ -758,27 +644,17 @@ export fn load_project_overlay(
 // `@std/*` modules so repeated LSP analyses do not re-read or re-parse the standard
 // library.
 export fn load_project_overlay_cached(
-	target_path String,
-	overlay Map[String, String],
-	var std_cache StdParseCache,
+	target_path String, overlay Map[String, String], var std_cache StdParseCache
 ) ProjectGraph! {
 	var unused_log = ModCacheLog()
 	return load_project_opts(
-		target_path,
-		false,
-		overlay,
-		std_cache,
-		true,
-		ModCacheConfig(),
-		unused_log,
-		List[String](),
+		target_path, false, overlay, std_cache, true, ModCacheConfig(), unused_log,
+		List[String]()
 	)
 }
 
 fn is_under_stdlib(path, stdlib_root String) Bool {
-	if stdlib_root.is_empty() or not path.starts_with(
-		stdlib_root
-	) { return false }
+	if stdlib_root.is_empty() or not path.starts_with(stdlib_root) { return false }
 	if path.length() == stdlib_root.length() { return true }
 
 	sep := path.view_bytes().get(stdlib_root.length()).to_int()
@@ -786,14 +662,9 @@ fn is_under_stdlib(path, stdlib_root String) Bool {
 }
 
 fn load_project_opts(
-	target_path String,
-	include_tests Bool,
-	overlay Map[String, String],
-	var std_cache StdParseCache,
-	use_std_cache Bool,
-	mod_cfg ModCacheConfig,
-	var mod_log ModCacheLog,
-	more_roots List[String],
+	target_path String, include_tests Bool, overlay Map[String, String],
+	var std_cache StdParseCache, use_std_cache Bool, mod_cfg ModCacheConfig,
+	var mod_log ModCacheLog, more_roots List[String]
 ) ProjectGraph! {
 	canon := canonicalize(target_path).get_or(normalize(target_path))
 	var seeds = List[String]()
@@ -802,9 +673,7 @@ fn load_project_opts(
 		collect_manifest_seeds(load_manifest(canon)?, include_tests, seeds)?
 	} else if exists(join([canon.clone(), "ms.toml"])).get_or(false) {
 		collect_manifest_seeds(
-			load_manifest(join([canon.clone(), "ms.toml"]))?,
-			include_tests,
-			seeds,
+			load_manifest(join([canon.clone(), "ms.toml"]))?, include_tests, seeds
 		)?
 	} else {
 		seeds.append(canon.clone())
@@ -877,9 +746,7 @@ fn load_project_opts(
 				null
 			}
 			cacheable := (
-				use_std_cache
-				and open_text == null
-				and is_under_stdlib(p, stdlib_root)
+				use_std_cache and open_text == null and is_under_stdlib(p, stdlib_root)
 			)
 
 			if cacheable and std_cache.entries.get(p) != null {
@@ -893,19 +760,13 @@ fn load_project_opts(
 			mc_read := mod_cfg.read_enabled
 			mc_defer := effective_defer and not cacheable
 			slot_task.append(tasks.length())
-			tasks.append(
-				promise(
-					() => parse_file_worker(
-						id,
-						p_copy.clone(),
-						if open_text != null { open_text.clone() } else { null },
-						mc_dir.clone(),
-						mc_cid.clone(),
-						mc_read,
-						mc_defer,
-					)
+			tasks.append(promise(
+				() => parse_file_worker(
+					id, p_copy.clone(),
+					if open_text != null { open_text.clone() } else { null },
+					mc_dir.clone(), mc_cid.clone(), mc_read, mc_defer
 				)
-			)
+			))
 			task_cacheable.append(cacheable)
 		}
 
@@ -919,17 +780,12 @@ fn load_project_opts(
 				load_cached_std_file(wave[wi], path_to_id.get(wave[wi]) or 0, std_cache)
 			}
 			if (
-				ti >= 0
-				and task_cacheable[ti]
-				and pf.read_error.is_empty()
+				ti >= 0 and task_cacheable[ti] and pf.read_error.is_empty()
 				and pf.raw_msmod.is_empty()
 			) {
 				std_cache.entries.add(
 					pf.path.clone(),
-					ParsedStd(
-						source: pf.source.clone(),
-						ast: pf.ast.clone(),
-					),
+					ParsedStd(source: pf.source.clone(), ast: pf.ast.clone())
 				)
 			}
 			if not pf.read_error.is_empty() {
@@ -972,8 +828,7 @@ fn load_project_opts(
 
 						if path_to_id.get(target) == null {
 							path_to_id.add(
-								target.clone(),
-								path_to_id.length().to_uint32() or 0,
+								target.clone(), path_to_id.length().to_uint32() or 0
 							)
 							next_wave.append(target)
 						}
@@ -983,13 +838,11 @@ fn load_project_opts(
 
 			is_std := not stdlib_root.is_empty() and pf.path.starts_with(stdlib_root)
 			is_cache_miss := (
-				not pf.cache_key.is_empty()
-				and pf.read_error.is_empty()
+				not pf.cache_key.is_empty() and pf.read_error.is_empty()
 				and not pf.from_cache
 			)
 			need_intrinsics := (
-				(not is_std and not stdlib_root.is_empty())
-				or is_cache_miss
+				(not is_std and not stdlib_root.is_empty()) or is_cache_miss
 			)
 			mod_intrinsics := if not need_intrinsics {
 				List[String]()
@@ -1007,8 +860,7 @@ fn load_project_opts(
 
 					if target != null and path_to_id.get(target) == null {
 						path_to_id.add(
-							target.clone(),
-							path_to_id.length().to_uint32() or 0,
+							target.clone(), path_to_id.length().to_uint32() or 0
 						)
 						next_wave.append(target)
 					}
@@ -1064,15 +916,12 @@ fn load_project_opts(
 			if not modules[mi].deps.contains(target) { continue }
 
 			if (
-				effective_defer
-				and mi < mod_log.deferred_raw.length()
+				effective_defer and mi < mod_log.deferred_raw.length()
 				and not mod_log.deferred_raw[mi].is_empty()
 			) {
 				raw_b := mod_log.deferred_raw.replace(mi, Bytes())
 				dec := decode_ast_verified(
-					raw_b,
-					modules[mi].id,
-					mod_log.deferred_headers[mi],
+					raw_b, modules[mi].id, mod_log.deferred_headers[mi]
 				)
 				modules[mi].ast = dec or parse(modules[mi].id, modules[mi].source)
 			}
@@ -1080,9 +929,7 @@ fn load_project_opts(
 			offset := find_import_span_for_dep(modules[mi], target).to_int()
 			state.errors.append(
 				ManifestProblem(
-					modules[mi].path.clone(),
-					bad.value.clone(),
-					offset,
+					modules[mi].path.clone(), bad.value.clone(), offset
 				)
 			)
 		}
@@ -1110,18 +957,11 @@ fn load_project_opts(
 		}
 	}
 
-	return ok(
-		ProjectGraph(
-			modules: modules,
-			topo_order: topo_order,
-			path_to_id: path_to_id,
-			diags: diags,
-			stdlib_root: stdlib_root,
-			source_root: source_root_of(canon, more_roots),
-			problems: state.errors.clone(),
-			stdlib_sources: stdlib_sources,
-		)
-	)
+	return ok(ProjectGraph(
+		modules: modules, topo_order: topo_order, path_to_id: path_to_id, diags: diags,
+		stdlib_root: stdlib_root, source_root: source_root_of(canon, more_roots),
+		problems: state.errors.clone(), stdlib_sources: stdlib_sources
+	))
 }
 
 // The directory a program's file names are relative to: the project directory of a
@@ -1161,9 +1001,7 @@ fn spec_basename(spec String) String {
 	bytes := spec.view_bytes()
 	var last_slash = -1
 	for i in 0..bytes.length() {
-		if bytes.get(
-			i
-		) == 47 { last_slash = i }
+		if bytes.get(i) == 47 { last_slash = i }
 	}
 	if last_slash >= 0 and last_slash + 1 < bytes.length() {
 		return spec.view(last_slash + 1, bytes.length()).clone()
@@ -1177,9 +1015,7 @@ fn spec_basename(spec String) String {
 // otherwise absolute.
 fn looked_for(importer, spec String) String {
 	full := normalize(join([dirname(importer), spec.clone()]))
-	var reached = if full.starts_with(
-		"/"
-	) { "/" } else { "" }
+	var reached = if full.starts_with("/") { "/" } else { "" }
 	var missing = full.clone()
 
 	for part in full.split("/") {
@@ -1221,9 +1057,7 @@ fn unresolved_import_message(importer, spec String) String {
 
 fn find_import_span_for_dep(mod Module, dep_id UInt32) UInt32 {
 	for decl in mod.ast.decls {
-		if mod.ast.tag(
-			decl
-		) != NK_IMPORT_DECL { continue }
+		if mod.ast.tag(decl) != NK_IMPORT_DECL { continue }
 
 		ex := mod.ast.lhs(decl).to_int()
 		if ex >= mod.ast.extra.length() { continue }
@@ -1251,11 +1085,7 @@ fn find_import_span_for_dep(mod Module, dep_id UInt32) UInt32 {
 }
 
 fn dfs_cycles(
-	u Int,
-	graph ProjectGraph,
-	var state,
-	stack List[Int],
-	var out List[Diagnostic],
+	u Int, graph ProjectGraph, var state, stack List[Int], var out List[Diagnostic]
 ) Bool {
 	state[u] = 1
 	stack.append(u)
@@ -1280,14 +1110,12 @@ fn dfs_cycles(
 			chain = f"{chain}{vname}"
 
 			off := find_import_span_for_dep(graph.modules[u], dep_u)
-			out.append(
-				Diagnostic(
-					"resolution",
-					Span(graph.modules[u].id, off, off),
-					f"cyclic module dependency {chain}; modules cannot import each other in a loop, so move the shared declarations into a third module that both import",
-					code: "MS2002",
-				)
-			)
+			out.append(Diagnostic(
+				"resolution",
+				Span(graph.modules[u].id, off, off),
+				f"cyclic module dependency {chain}; modules cannot import each other in a loop, so move the shared declarations into a third module that both import",
+				code: "MS2002",
+			))
 			void stack.pop()
 			state[u] = 2
 			return true
@@ -1318,18 +1146,15 @@ export fn collect_graph_diags(graph ProjectGraph) List[Diagnostic] {
 		for m in graph.modules {
 			if m.path != problem.file { continue }
 
-			out.append(
-				Diagnostic(
-					"resolution",
-					Span(
-						m.id,
-						problem.offset.to_uint32() or 0,
-						problem.offset.to_uint32() or 0,
-					),
-					problem.message.clone(),
-					code: "MS2002",
-				)
-			)
+			out.append(Diagnostic(
+				"resolution",
+				Span(
+					m.id, problem.offset.to_uint32() or 0,
+					problem.offset.to_uint32() or 0
+				),
+				problem.message.clone(),
+				code: "MS2002",
+			))
 		}
 	}
 
@@ -1338,14 +1163,9 @@ export fn collect_graph_diags(graph ProjectGraph) List[Diagnostic] {
 			read_msg := f"cannot read {m.path}"
 			for raw in graph.diags {
 				if raw == read_msg {
-					out.append(
-						Diagnostic(
-							"resolution",
-							Span(m.id, 0, 0),
-							raw.clone(),
-							code: "MS2002",
-						)
-					)
+					out.append(Diagnostic(
+						"resolution", Span(m.id, 0, 0), raw.clone(), code: "MS2002"
+					))
 				}
 			}
 		}
@@ -1358,9 +1178,7 @@ export fn collect_graph_diags(graph ProjectGraph) List[Diagnostic] {
 		var reported_specs = Map[String, Bool]()
 
 		for decl in m.ast.decls {
-			if m.ast.tag(
-				decl
-			) != NK_IMPORT_DECL { continue }
+			if m.ast.tag(decl) != NK_IMPORT_DECL { continue }
 
 			ex := m.ast.lhs(decl).to_int()
 			if ex >= m.ast.extra.length() { continue }
@@ -1377,28 +1195,18 @@ export fn collect_graph_diags(graph ProjectGraph) List[Diagnostic] {
 				if path_id == 0 { continue }
 
 				spec := m.ast.strings.get(path_id).clone()
-				if spec.starts_with(
-					"@std/"
-				) { continue }
-				if m.spec_to_dep.get(
-					spec
-				) != null { continue }
-				if unresolved or reported_specs.contains(
-					spec
-				) { continue }
+				if spec.starts_with("@std/") { continue }
+				if m.spec_to_dep.get(spec) != null { continue }
+				if unresolved or reported_specs.contains(spec) { continue }
 
 				reported_specs[spec.clone()] = true
 				unresolved = true
 
 				sp := m.ast.span(decl)
-				out.append(
-					Diagnostic(
-						"resolution",
-						Span(m.id, sp.start, sp.start),
-						unresolved_import_message(m.path, spec),
-						code: "MS2002",
-					)
-				)
+				out.append(Diagnostic(
+					"resolution", Span(m.id, sp.start, sp.start),
+					unresolved_import_message(m.path, spec), code: "MS2002"
+				))
 			}
 		}
 	}
@@ -1485,8 +1293,7 @@ fn apply_hydrated_batch(var graph ProjectGraph, var batch HydrateBatchOut) Void 
 			graph.modules[mi].ast = batch.asts.replace(k, ast_new())
 		} else {
 			graph.modules[mi].ast = parse(
-				graph.modules[mi].id,
-				graph.modules[mi].source,
+				graph.modules[mi].id, graph.modules[mi].source
 			)
 		}
 	}
@@ -1496,10 +1303,8 @@ fn apply_hydrated_batch(var graph ProjectGraph, var batch HydrateBatchOut) Void 
 // in parallel without re-hashing SHA-256, clearing `deferred_raw` as it consumes it.
 // Returns `true` if any deferred module was hydrated.
 export fn hydrate_deferred_asts(
-	var graph ProjectGraph,
-	var deferred_raw List[Bytes],
-	deferred_headers List[AstHeader],
-	max_workers Int = 8,
+	var graph ProjectGraph, var deferred_raw List[Bytes],
+	deferred_headers List[AstHeader], max_workers Int = 8
 ) Bool {
 	var pending = List[Int]()
 	limit := if deferred_raw.length() < graph.modules.length() {
@@ -1535,8 +1340,7 @@ export fn hydrate_deferred_asts(
 			}
 			dec := decode_ast_verified(raw_b, graph.modules[mi].id, hdr)
 			graph.modules[mi].ast = (
-				dec
-				or parse(graph.modules[mi].id, graph.modules[mi].source)
+				dec or parse(graph.modules[mi].id, graph.modules[mi].source)
 			)
 		}
 
@@ -1560,14 +1364,9 @@ export fn hydrate_deferred_asts(
 			} else {
 				AstHeader()
 			}
-			batch_items.append(
-				HydrateItem(
-					mod_idx: mi,
-					file_id: graph.modules[mi].id,
-					raw: raw_b,
-					header: hdr,
-				)
-			)
+			batch_items.append(HydrateItem(
+				mod_idx: mi, file_id: graph.modules[mi].id, raw: raw_b, header: hdr
+			))
 			w_indices.append(mi)
 			k += workers
 		}
@@ -1590,8 +1389,7 @@ export fn hydrate_deferred_asts(
 		}
 		dec := decode_ast_verified(raw_b, graph.modules[mi].id, hdr)
 		graph.modules[mi].ast = (
-			dec
-			or parse(graph.modules[mi].id, graph.modules[mi].source)
+			dec or parse(graph.modules[mi].id, graph.modules[mi].source)
 		)
 		local_k += workers
 	}
@@ -1605,8 +1403,7 @@ export fn hydrate_deferred_asts(
 		} else {
 			for mi in task_indices[wi] {
 				graph.modules[mi].ast = parse(
-					graph.modules[mi].id,
-					graph.modules[mi].source,
+					graph.modules[mi].id, graph.modules[mi].source
 				)
 			}
 		}

@@ -36,23 +36,10 @@ fn build_filter_hir(elem_ty UInt32, move structs List[HirStruct]) HirModule {
 	ret := hir.add_node(HK_RETURN, TY_VOID, flt, 0, span_none())
 	bex := hir.push_extra(ret)
 	body := hir.add_node(HK_BLOCK, TY_VOID, bex, 1, span_none())
-	hir.funcs.append(
-		HirFunc(
-			0,
-			"keep",
-			false,
-			false,
-			PURITY_TOTAL,
-			["xs"],
-			[list_ty],
-			list_ty,
-			["xs", "item"],
-			[list_ty, elem_ty],
-			[false, false],
-			body,
-			span_none(),
-		)
-	)
+	hir.funcs.append(HirFunc(
+		0, "keep", false, false, PURITY_TOTAL, ["xs"], [list_ty], list_ty,
+		["xs", "item"], [list_ty, elem_ty], [false, false], body, span_none()
+	))
 	return hir
 }
 

@@ -80,7 +80,9 @@ export fn which(name String) String? {
 
 		for extension in extensions {
 			if extension == "" { continue }
-			if runnable(f"{candidate}{extension}", windows) { return f"{candidate}{extension}" }
+			if runnable(f"{candidate}{extension}", windows) {
+				return f"{candidate}{extension}"
+			}
 		}
 	}
 
@@ -123,7 +125,9 @@ export fn set_environment(name String, value String?) Void! {
 export fn load_environment(path String, max_bytes Int? = null) Void! {
 	data := msstd_fs_read_file(path, max_bytes)?
 	text := data.decode_utf8()
-	if text == null { return error(Error("environment: invalid data", kind: "EBADMSG")) }
+	if text == null {
+		return error(Error("environment: invalid data", kind: "EBADMSG"))
+	}
 
 	entries := parse_dotenv(text)?
 

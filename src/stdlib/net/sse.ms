@@ -195,8 +195,7 @@ dispatched. A malformed line or an exceeded limit fails the read, and the failur
 must be positive, otherwise the first read fails with `EINVAL`. Closing the result closes `input`.
 */
 export fn sse_events(
-	move input ReadStream[Bytes],
-	limits SseLimits = SseLimits(),
+	move input ReadStream[Bytes], limits SseLimits = SseLimits()
 ) ReadStream[SseEvent] {
 	var failure Error? = null
 	if not positive(limits.max_line_bytes) or not positive(limits.max_event_bytes) {
@@ -205,19 +204,10 @@ export fn sse_events(
 	return through[Bytes, SseEvent](
 		input,
 		Decoder(
-			limits: limits.clone(),
-			retry_ms: null,
-			last_id: null,
-			line: BytesBuilder(),
-			line_bytes: 0,
-			event_bytes: 0,
-			carriage: false,
-			started: false,
-			open_block: false,
-			event_type: "",
-			data: List[String](),
-			failure: failure,
-			closed: false,
+			limits: limits.clone(), retry_ms: null, last_id: null, line: BytesBuilder(),
+			line_bytes: 0, event_bytes: 0, carriage: false, started: false,
+			open_block: false, event_type: "", data: List[String](), failure: failure,
+			closed: false
 		),
 	)
 }
@@ -239,11 +229,7 @@ fn exceeds(value Int, limit Int?) Bool {
 // Finishes the line `chunk[start, end)` that ends at a terminator, joining it with any
 // bytes held from earlier chunks.
 fn complete(
-	var decoder Decoder,
-	chunk Bytes,
-	start,
-	end Int,
-	var events List[SseEvent],
+	var decoder Decoder, chunk Bytes, start, end Int, var events List[SseEvent]
 ) Void! {
 	if decoder.line_bytes == 0 {
 		if exceeds(end - start, decoder.limits.max_line_bytes) {
@@ -260,19 +246,15 @@ fn complete(
 }
 
 fn end_line(
-	var decoder Decoder,
-	bytes Bytes,
-	start,
-	end Int,
-	var events List[SseEvent],
+	var decoder Decoder, bytes Bytes, start, end Int, var events List[SseEvent]
 ) Void! {
 	var from = start
 
 	if not decoder.started {
 		decoder.started = true
-		if bytes.slice(start, end).get().starts_with(
-			"\u{feff}".to_bytes()
-		) { from += 3 }
+		if bytes.slice(start, end).get().starts_with("\u{feff}".to_bytes()) {
+			from += 3
+		}
 	}
 
 	if from == end {
@@ -282,7 +264,7 @@ fn end_line(
 
 	line := ok_or(
 		bytes.decode_utf8_range(from, end),
-		Error("SSE line is not valid UTF-8", kind: "EBADMSG"),
+		Error("SSE line is not valid UTF-8", kind: "EBADMSG")
 	)?
 	if line.starts_with(":") { return ok() }
 
@@ -305,14 +287,9 @@ fn dispatch(var decoder Decoder, var events List[SseEvent]) Void {
 	if not decoder.data.is_empty() {
 		var name = decoder.event_type.clone()
 		if name == "" { name = "message" }
-		events.append(
-			SseEvent(
-				name,
-				decoder.data.join("\n"),
-				decoder.last_id.clone(),
-				decoder.retry_ms,
-			)
-		)
+		events.append(SseEvent(
+			name, decoder.data.join("\n"), decoder.last_id.clone(), decoder.retry_ms
+		))
 	}
 
 	decoder.event_type = ""

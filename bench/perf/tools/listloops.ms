@@ -18,9 +18,8 @@ import (
 
 fn run(work String, n Int) Result[String, Error] {
 	copy(
-		"bench/perf/listloops/ms",
-		f"{work}/ms",
-		CopyOptions(recursive: true, replace: true),
+		"bench/perf/listloops/ms", f"{work}/ms",
+		CopyOptions(recursive: true, replace: true)
 	)?
 	build_ms(f"{work}/ms", f"{work}/ms/bench")?
 
@@ -29,23 +28,13 @@ fn run(work String, n Int) Result[String, Error] {
 	_sse2 := must(
 		"cc",
 		capture(
-			cc,
-			[
-				"-O3",
-				"-ffp-contract=off",
-				source.clone(),
-				"-o",
-				f"{work}/c-sse2",
-			],
+			cc, ["-O3", "-ffp-contract=off", source.clone(), "-o", f"{work}/c-sse2"]
 		),
 	)?
 	_avx2 := must(
 		"cc",
 		capture(
-			cc,
-			[
-				"-O3", "-mavx2", "-ffp-contract=off", source, "-o", f"{work}/c-avx2"
-			],
+			cc, ["-O3", "-mavx2", "-ffp-contract=off", source, "-o", f"{work}/c-avx2"]
 		),
 	)?
 	var best = Map[String, Float]()

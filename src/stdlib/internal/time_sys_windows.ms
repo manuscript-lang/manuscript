@@ -14,9 +14,7 @@ extern fn free(ptr Ptr[Void]) Void
 extern fn SetLastError(err_code UInt32) Void
 
 extern fn GetEnvironmentVariableW(
-	name ConstPtr[UInt16],
-	buf Ptr[UInt16],
-	size UInt32,
+	name ConstPtr[UInt16], buf Ptr[UInt16], size UInt32
 ) CLastError[UInt32]
 
 extern fn GetDynamicTimeZoneInformation(out Ptr[Void]) UInt32

@@ -36,9 +36,8 @@ fn copies(ir String) Int {
 // when it is over budget or does not build.
 fn over_budget(ms, root, program String, allowed Int) Bool {
 	out := run(
-		ms.clone(),
-		["build", "--emit", "ir", f"{root}/{program}", "--opt"],
-		RunOptions(timeout: seconds(120)),
+		ms.clone(), ["build", "--emit", "ir", f"{root}/{program}", "--opt"],
+		RunOptions(timeout: seconds(120))
 	).wait().get()
 
 	if out.exit_code != 0 {
@@ -64,20 +63,19 @@ fn main() Int {
 	root := working_directory().get()
 	ms := tool_ms(root.clone())
 	budget := (
-		read_file(f"{root}/tools/memcpy-budget.txt").wait().get().decode_utf8()
-		or ""
+		read_file(f"{root}/tools/memcpy-budget.txt").wait().get().decode_utf8() or ""
 	)
 	var failing = 0
 	var checked = 0
 
 	for line in budget.split("\n") {
-		if line.is_empty() or line.starts_with(
-			"#"
-		) { continue }
+		if line.is_empty() or line.starts_with("#") { continue }
 
 		columns := line.split("\t")
 		checked += 1
-		if over_budget(ms, root, columns[1], columns[0].parse_int() or 0) { failing += 1 }
+		if over_budget(ms, root, columns[1], columns[0].parse_int() or 0) {
+			failing += 1
+		}
 	}
 
 	if checked == 0 {

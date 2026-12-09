@@ -16,15 +16,15 @@ fn solve(s String) String {
 	for r in 0..rows.length() {
 		cells := rows[r].chars()
 		for c in 0..cells.length() {
-			if not "#.SE".contains(
-				cells[c]
-			) { return f"error: bad character at {r + 1},{c + 1}\n" }
+			if not "#.SE".contains(cells[c]) {
+				return f"error: bad character at {r + 1},{c + 1}\n"
+			}
 		}
 	}
 
-	if rows.map(
-		r => r.length()
-	).distinct().length() > 1 { return "error: ragged grid\n" }
+	if rows.map(r => r.length()).distinct().length() > 1 {
+		return "error: ragged grid\n"
+	}
 
 	flat := rows.join("")
 	if count(flat, "S") == 0 { return "error: no start\n" }
@@ -61,11 +61,7 @@ fn solve(s String) String {
 			nc := c + step[1]
 
 			if (
-				nr >= 0
-				and nr < h
-				and nc >= 0
-				and nc < w
-				and cells[nr][nc] != "#"
+				nr >= 0 and nr < h and nc >= 0 and nc < w and cells[nr][nc] != "#"
 				and not dist.contains(nr * w + nc)
 			) {
 				dist[nr * w + nc] = dist.get_or(at, 0) + 1
@@ -96,9 +92,7 @@ fn maze(var rnd Random, h, w Int, p Float) String {
 
 		t := g.map(r => r.join("")).join("\n") + "\n"
 		verdict := solve(t)
-		if "0123456789".contains(
-			verdict.view(0, verdict.length().min(1))
-		) { return t }
+		if "0123456789".contains(verdict.view(0, verdict.length().min(1))) { return t }
 	}
 }
 
@@ -107,29 +101,21 @@ export fn gen_c16() Void {
 	open_big := maze(rnd, 60, 60, 0.3)
 	examples := [
 		mk("basic", "S.#.....\n.##.###.\n....#...\n.####.#.\n......#E\n"),
-		mk("no-path", "S#E\n.#.\n.#.\n"),
+		mk("no-path", "S#E\n.#.\n.#.\n")
 	]
 	dense := maze(rnd, 50, 50, 0.38)
 	hidden := examples.concat(
 		[
 			mk("adjacent", "SE\n"),
-			mk(
-				"detour",
-				"S.....\n#####.\n......\n.#####\n......\n#####E\n",
-			),
+			mk("detour", "S.....\n#####.\n......\n.#####\n......\n#####E\n"),
 			mk("e-before-s", "E..\n.#.\n..S\n"),
 			mk("bad-char-reading-order", "S.?\n.x.\n..E\n"),
-			mk("ragged", "S..\n..\n..E\n"),
-			mk("bad-char-beats-ragged", "S..\n.\n.@\n"),
-			mk("no-start", "...\n..E\n"),
-			mk("multiple-starts", "S.S\n..E\n"),
-			mk("no-end", "S..\n...\n"),
-			mk("empty-input", ""),
+			mk("ragged", "S..\n..\n..E\n"), mk("bad-char-beats-ragged", "S..\n.\n.@\n"),
+			mk("no-start", "...\n..E\n"), mk("multiple-starts", "S.S\n..E\n"),
+			mk("no-end", "S..\n...\n"), mk("empty-input", ""),
 			mk("trailing-blank-lines", "S.E\n\n\n"),
-			mk("interior-blank-line", "S.E\n\n..\n"),
-			mk("random-60x60", open_big),
-			mk("random-dense-walls", dense),
-			mk("no-trailing-newline", "S.E"),
+			mk("interior-blank-line", "S.E\n\n..\n"), mk("random-60x60", open_big),
+			mk("random-dense-walls", dense), mk("no-trailing-newline", "S.E")
 		]
 	)
 	write_cases("c16-maze-bfs", examples, hidden)

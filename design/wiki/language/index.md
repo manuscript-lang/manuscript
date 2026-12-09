@@ -33,7 +33,7 @@ Syntax, types, imports, removals, and language decisions.
 - [Method values borrow their receiver](method-values-borrow-their-receiver.md): method values borrow locally and move if escaping.
 - [Methods before free functions](methods-before-free-functions.md): put operations on the `type` they act on.
 - [Types stay next to their methods](types-stay-next-to-their-impls.md): receiver methods directly follow the `type` declaration.
-- [Module-level constants are use-site evaluations, not stored values](module-level-constants-are-use-site-evaluations-not-stored-v.md): top-level `NAME := expr` evaluates per use.
+- [Module-level constants have no init order; collections are static data](module-level-constants-are-use-site-evaluations-not-stored-v.md): list and map constants are read-only data, owners clone.
 - [Mutable data uses explicit copying](mutable-data-uses-explicit-copying.md): ordinary `type` fields and collections are mutable; `.clone()` duplicates explicitly.
 - [Ownership vocabulary is own, borrow, move, clone, capture](ownership-vocabulary-is-own-borrow-move-clone-capture.md): five canonical terms for code, diagnostics, and docs.
 - [No special `get` accessor declarations](no-special-get-accessor-declarations.md): observational reads are ordinary methods (`items.length()`).

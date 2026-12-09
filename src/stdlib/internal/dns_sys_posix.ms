@@ -49,7 +49,7 @@ export fn dns_host_config_text() Bytes {
 	guard := CFileGuard(
 		file: fopen(
 			bytes_ptr("/etc/resolv.conf\u{0000}".view_bytes()),
-			bytes_ptr("rb\u{0000}".view_bytes()),
+			bytes_ptr("rb\u{0000}".view_bytes())
 		)
 	)
 	stream := guard.file

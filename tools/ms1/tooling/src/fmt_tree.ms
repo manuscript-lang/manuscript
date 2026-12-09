@@ -99,11 +99,8 @@ export fn lay_layout_tokens(lines List[String], tokens List[FmtTok]) List[FmtTok
 }
 
 export fn lay_sequence_tree(
-	var l Layout,
-	tokens List[FmtTok],
-	var at List[Int],
-	var code List[FmtTok],
-	close_kind UInt8?,
+	var l Layout, tokens List[FmtTok], var at List[Int], var code List[FmtTok],
+	close_kind UInt8?
 ) List[LayNode] {
 	var nodes = List[LayNode]()
 	ntok := tokens.length()
@@ -177,18 +174,9 @@ export fn lay_sequence_tree(
 				fi += 1
 			}
 
-			l.groups.append(
-				LayGroup(
-					tok.clone(),
-					close_tok,
-					children,
-					force,
-					false,
-					items,
-					items,
-					false,
-				)
-			)
+			l.groups.append(LayGroup(
+				tok.clone(), close_tok, children, force, false, items, items, false
+			))
 			grp = gid
 		}
 
@@ -206,14 +194,8 @@ fn mark_param_group(var l Layout, open_offset Int) Void {
 
 	g := l.groups[gid]
 	l.groups[gid] = LayGroup(
-		g.open.clone(),
-		g.close.clone(),
-		g.nodes.clone(),
-		g.force,
-		true,
-		true,
-		g.callee,
-		g.is_list,
+		g.open.clone(), g.close.clone(), g.nodes.clone(), g.force, true, true, g.callee,
+		g.is_list
 	)
 }
 
@@ -241,10 +223,7 @@ export fn mark_layout_flags(var l Layout, ast Ast, tokens List[FmtTok]) Void {
 					mark_param_group(l, tokens[j].lo.to_int())
 					break
 				} else if (
-					depth == 0
-					and jk != TK_IDENT
-					and jk != TK_DOT
-					and jk != TK_VAR
+					depth == 0 and jk != TK_IDENT and jk != TK_DOT and jk != TK_VAR
 				) {
 					break
 				}
@@ -255,8 +234,7 @@ export fn mark_layout_flags(var l Layout, ast Ast, tokens List[FmtTok]) Void {
 			// Scan enum body for CaseName(...)
 			var j = ti + 1
 			while (
-				j < ntok
-				and tokens[j].kind != FTK_BLOCK_OPEN
+				j < ntok and tokens[j].kind != FTK_BLOCK_OPEN
 				and tokens[j].kind != TK_NEWLINE
 			) {
 				j += 1
@@ -274,9 +252,7 @@ export fn mark_layout_flags(var l Layout, ast Ast, tokens List[FmtTok]) Void {
 					} else if jk == FTK_BLOCK_CLOSE {
 						bdepth -= 1
 					} else if (
-						bdepth == 1
-						and jk == TK_LPAREN
-						and j > 0
+						bdepth == 1 and jk == TK_LPAREN and j > 0
 						and tokens[j - 1].kind == TK_IDENT
 						and tokens[j].lo == tokens[j - 1].hi
 					) {
@@ -325,14 +301,8 @@ export fn mark_layout_flags(var l Layout, ast Ast, tokens List[FmtTok]) Void {
 
 					g := l.groups[gid]
 					l.groups[gid] = LayGroup(
-						g.open.clone(),
-						g.close.clone(),
-						g.nodes.clone(),
-						force,
-						g.parameters,
-						true,
-						g.callee,
-						g.is_list,
+						g.open.clone(), g.close.clone(), g.nodes.clone(), force,
+						g.parameters, true, g.callee, g.is_list
 					)
 				}
 			}
@@ -342,14 +312,8 @@ export fn mark_layout_flags(var l Layout, ast Ast, tokens List[FmtTok]) Void {
 			if gid != null {
 				g := l.groups[gid]
 				l.groups[gid] = LayGroup(
-					g.open.clone(),
-					g.close.clone(),
-					g.nodes.clone(),
-					g.force,
-					g.parameters,
-					g.items,
-					g.callee,
-					true,
+					g.open.clone(), g.close.clone(), g.nodes.clone(), g.force,
+					g.parameters, g.items, g.callee, true
 				)
 			}
 		} else if tag == NK_LAMBDA {
@@ -361,14 +325,8 @@ export fn mark_layout_flags(var l Layout, ast Ast, tokens List[FmtTok]) Void {
 			if gid != null {
 				g := l.groups[gid]
 				l.groups[gid] = LayGroup(
-					g.open.clone(),
-					g.close.clone(),
-					g.nodes.clone(),
-					g.force,
-					true,
-					true,
-					g.callee,
-					g.is_list,
+					g.open.clone(), g.close.clone(), g.nodes.clone(), g.force, true,
+					true, g.callee, g.is_list
 				)
 			}
 		}

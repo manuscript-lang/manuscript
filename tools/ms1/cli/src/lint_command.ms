@@ -68,9 +68,7 @@ fn fix_less(a, b SourceFix) Int {
 // What diagnostics call a file of a fetched package: `@<id>/<path below the package>`.
 fn package_display(packages List[Package], path String) String? {
 	for package in packages {
-		if package.member or not path.starts_with(
-			f"{package.root}/"
-		) { continue }
+		if package.member or not path.starts_with(f"{package.root}/") { continue }
 
 		relative := path.slice(package.root.length() + 1, path.length())
 		return f"@{package.id}/{relative}"
@@ -90,15 +88,9 @@ fn package_display(packages List[Package], path String) String? {
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
 export fn lint_run(
-	targets List[String],
-	json,
-	deny_warnings Bool,
-	relative Bool = false,
+	targets List[String], json, deny_warnings Bool, relative Bool = false
 ) LintRun => lint_checked(
-	targets.map(target => check_input(target, false)),
-	json,
-	deny_warnings,
-	relative,
+	targets.map(target => check_input(target, false)), json, deny_warnings, relative
 )
 
 // As `lint_run`, over inputs already checked, which `ms check` shares with its types
@@ -106,10 +98,7 @@ export fn lint_run(
 // With `relative`, the text names files relative to the working directory, as a
 // collection of inputs does.
 export fn lint_checked(
-	inputs List[CheckedInput],
-	json,
-	deny_warnings Bool,
-	relative Bool = false,
+	inputs List[CheckedInput], json, deny_warnings Bool, relative Bool = false
 ) LintRun {
 	cwd := working_directory().get_or("")
 	var diags = List[PrintableDiag]()
@@ -148,14 +137,10 @@ export fn lint_checked(
 				printable.semantic = not PLAIN_RULES.contains(finding.code)
 				diags.append(printable)
 				if finding.has_fix {
-					fixes.append(
-						SourceFix(
-							module.path.clone(),
-							finding.fix_start.to_int(),
-							finding.fix_end.to_int(),
-							finding.replacement.clone(),
-						)
-					)
+					fixes.append(SourceFix(
+						module.path.clone(), finding.fix_start.to_int(),
+						finding.fix_end.to_int(), finding.replacement.clone()
+					))
 				}
 			}
 		}
@@ -176,10 +161,7 @@ export fn lint_checked(
 	return LintRun(
 		code,
 		render_findings_terminal(
-			if relative { "" } else { cwd },
-			diags,
-			sources,
-			deny_warnings,
+			if relative { "" } else { cwd }, diags, sources, deny_warnings
 		),
 		json_text,
 		lines,
@@ -246,9 +228,7 @@ fn position_text(source String, d PrintableDiag) String {
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 export fn apply_fixes(
-	all List[SourceFix],
-	var run FixRun,
-	var history Map[String, List[String]],
+	all List[SourceFix], var run FixRun, var history Map[String, List[String]]
 ) Int {
 	var applied = 0
 	paths := all.map(fix => fix.path.clone()).sorted((a, b) => a.compare(b))
@@ -268,10 +248,8 @@ export fn apply_fixes(
 }
 
 fn fix_file(
-	path String,
-	fixes List[SourceFix],
-	var run FixRun,
-	var history Map[String, List[String]],
+	path String, fixes List[SourceFix], var run FixRun,
+	var history Map[String, List[String]]
 ) Int {
 	raw := read_file(path.clone()).wait()
 

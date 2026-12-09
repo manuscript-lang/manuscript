@@ -105,9 +105,7 @@ test "sort with a comparator" {
 // expect-formatted: \t\t\tm.fold(
 // expect-formatted: \t\t\t\tinitial: 0,
 // expect-formatted: \t\t\t\tstep: fn(
-// expect-formatted: \t\t\t\t\taccumulator Int,
-// expect-formatted: \t\t\t\t\tkey String,
-// expect-formatted: \t\t\t\t\tvalue Int,
+// expect-formatted: \t\t\t\t\taccumulator Int, key String, value Int
 // expect-formatted: \t\t\t\t) Int => (accumulator + value)
 // expect-formatted: \t\t\t) == 6
 // expect-formatted: \t\t)
@@ -117,9 +115,7 @@ test "sort with a comparator" {
 // expect-formatted: \t\t\tm.fold_right(
 // expect-formatted: \t\t\t\tinitial: 0,
 // expect-formatted: \t\t\t\tstep: fn(
-// expect-formatted: \t\t\t\t\taccumulator Int,
-// expect-formatted: \t\t\t\t\tkey String,
-// expect-formatted: \t\t\t\t\tvalue Int,
+// expect-formatted: \t\t\t\t\taccumulator Int, key String, value Int
 // expect-formatted: \t\t\t\t) Int => (accumulator * 10 + value)
 // expect-formatted: \t\t\t) == 321
 // expect-formatted: \t\t)
@@ -138,8 +134,7 @@ test "sort with a comparator" {
 // expect-formatted: \t\t\ts.fold(
 // expect-formatted: \t\t\t\tinitial: 0,
 // expect-formatted: \t\t\t\tstep: fn(accumulator, value Int) Int => (
-// expect-formatted: \t\t\t\t\taccumulator
-// expect-formatted: \t\t\t\t\t+ value
+// expect-formatted: \t\t\t\t\taccumulator + value
 // expect-formatted: \t\t\t\t)
 // expect-formatted: \t\t\t) == 6
 // expect-formatted: \t\t)
@@ -149,8 +144,7 @@ test "sort with a comparator" {
 // expect-formatted: \t\t\ts.fold_right(
 // expect-formatted: \t\t\t\tinitial: 0,
 // expect-formatted: \t\t\t\tstep: fn(accumulator, value Int) Int => (
-// expect-formatted: \t\t\t\t\taccumulator * 10
-// expect-formatted: \t\t\t\t\t+ value
+// expect-formatted: \t\t\t\t\taccumulator * 10 + value
 // expect-formatted: \t\t\t\t)
 // expect-formatted: \t\t\t) == 321
 // expect-formatted: \t\t)

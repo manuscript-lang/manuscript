@@ -447,7 +447,7 @@ static void checked_items(Completer *c, const LspDocList *docs, const LspDoc *do
   if (c->module != UINT32_MAX) {
     Walk walk = {c, ms_names_intern(c->program->names, ms_span_of_text(MARKER))};
     const MsScopeVisitor visitor = {.context = &walk, .name = walk_name, .expr = walk_expr};
-    ms_scope_walk_module(c->program->modules.ptr[c->module].tree, &visitor, c->program->names);
+    ms_scope_walk_module(c->program, c->module, &visitor);
   }
   if (analysis->resolved) {
     if (c->member) {

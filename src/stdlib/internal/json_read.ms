@@ -87,32 +87,14 @@ extern fn msstd_json_read_ready() CInt
 extern fn msstd_json_read_register(
 	tree_cb CFn[
 		fn(
-			ConstPtr[Void],
-			UInt8,
-			Int64,
-			UInt8,
-			Int64,
-			UInt8,
-			Int64,
-			ConstPtr[Void],
-			ConstPtr[Void],
-			Ptr[Void],
-			Ptr[Void]?,
+			ConstPtr[Void], UInt8, Int64, UInt8, Int64, UInt8, Int64, ConstPtr[Void],
+			ConstPtr[Void], Ptr[Void], Ptr[Void]?
 		) UInt8
 	],
 	decode_cb CFn[
 		fn(
-			ConstPtr[Void],
-			ConstPtr[Void],
-			UInt8,
-			Int64,
-			UInt8,
-			Int64,
-			UInt8,
-			Int64,
-			UInt8,
-			Ptr[Void],
-			Ptr[Void]?,
+			ConstPtr[Void], ConstPtr[Void], UInt8, Int64, UInt8, Int64, UInt8, Int64,
+			UInt8, Ptr[Void], Ptr[Void]?
 		) UInt8
 	],
 ) Void
@@ -120,66 +102,36 @@ extern fn msstd_json_read_register(
 extern fn msstd_sh_read_str(value ConstPtr[Void]) String
 
 extern fn msstd_jr_parse_object(
-	table ConstPtr[Void],
-	idx Int,
-	is_str CInt,
-	s String,
-	slot Ptr[Void],
+	table ConstPtr[Void], idx Int, is_str CInt, s String, slot Ptr[Void]
 ) CInt
 
 extern fn msstd_jr_run_default(
-	table ConstPtr[Void],
-	mem_idx Int,
-	slot Ptr[Void],
-	base ConstPtr[Void],
+	table ConstPtr[Void], mem_idx Int, slot Ptr[Void], base ConstPtr[Void]
 ) CInt
 
 extern fn msstd_jr_drop_slot(table ConstPtr[Void], idx Int, slot Ptr[Void]) Void
 
 extern fn msstd_jr_list_op(
-	op CInt,
-	slot Ptr[Void],
-	table ConstPtr[Void],
-	elem_idx,
-	count Int,
-	elem_size_out Ptr[Int],
+	op CInt, slot Ptr[Void], table ConstPtr[Void], elem_idx, count Int,
+	elem_size_out Ptr[Int]
 ) Void
 
 extern fn msstd_jr_map_op(
-	op CInt,
-	slot Ptr[Void],
-	table ConstPtr[Void],
-	k_idx,
-	v_idx,
-	count Int,
-	a,
-	b Ptr[Void]?,
+	op CInt, slot Ptr[Void], table ConstPtr[Void], k_idx, v_idx, count Int, a,
+	b Ptr[Void]?
 ) CInt
 
 extern fn msstd_jr_ctor_prim(
-	ctor ConstPtr[Void],
-	kind Int,
-	b UInt8,
-	s String,
-	out Ptr[Void],
+	ctor ConstPtr[Void], kind Int, b UInt8, s String, out Ptr[Void]
 ) Void
 
 extern fn msstd_jr_tree_arr_op(
-	op CInt,
-	list_slot Ptr[Void]?,
-	arg ConstPtr[Void]?,
-	a,
-	b Int,
-	out Ptr[Void]?,
+	op CInt, list_slot Ptr[Void]?, arg ConstPtr[Void]?, a, b Int, out Ptr[Void]?
 ) Ptr[Void]?
 
 extern fn msstd_jr_tree_map_op(
-	op CInt,
-	map_slot Ptr[Void]?,
-	desc ConstPtr[Void],
-	key String,
-	count Int,
-	arg Ptr[Void]?,
+	op CInt, map_slot Ptr[Void]?, desc ConstPtr[Void], key String, count Int,
+	arg Ptr[Void]?
 ) Ptr[Void]?
 
 fn sh_u32(p ConstPtr[Void], off Int) Int {
@@ -364,29 +316,20 @@ type DfsFrame {
 }
 
 fn check_limits(
-	len Int,
-	has_b UInt8,
-	max_b Int64,
-	has_d UInt8,
-	max_d Int64,
-	has_v UInt8,
-	max_v Int64,
+	len Int, has_b UInt8, max_b Int64, has_d UInt8, max_d Int64, has_v UInt8,
+	max_v Int64
 ) LimitsResult {
 	mb := max_b.to_int()
 	md := max_d.to_int()
 	mv := max_v.to_int()
 	if ((has_b != 0 and mb < 0) or (has_d != 0 and md < 0) or (has_v != 0 and mv < 0)) {
 		return LimitsResult(
-			status: MS_STATUS_INVALID_INPUT,
-			max_depth: 0,
-			max_values: 0,
+			status: MS_STATUS_INVALID_INPUT, max_depth: 0, max_values: 0
 		)
 	}
 	if len > STRING_MAX_LENGTH or (has_b != 0 and len > mb) {
 		return LimitsResult(
-			status: MS_STATUS_LIMIT_EXCEEDED,
-			max_depth: 0,
-			max_values: 0,
+			status: MS_STATUS_LIMIT_EXCEEDED, max_depth: 0, max_values: 0
 		)
 	}
 
@@ -435,10 +378,11 @@ fn decode_u_pair(raw Bytes, n, u_pos Int, var out_cp List[Int]) Int {
 
 	if u >= 0xD800 and u <= 0xDBFF {
 		if (
-			pos + 2 >= n
-			or raw.get(pos + 1).to_int() != 92
+			pos + 2 >= n or raw.get(pos + 1).to_int() != 92
 			or raw.get(pos + 2).to_int() != 117
-		) { return -1 }
+		) {
+			return -1
+		}
 
 		lo := parse_hex4(raw, n, pos + 3)
 		if lo < 0xDC00 or lo > 0xDFFF { return -1 }
@@ -633,17 +577,13 @@ fn scan_number(raw Bytes, var sc Scanner) Bool {
 
 	if (
 		pos_io[0] < sc.n
-		and (
-			raw.get(pos_io[0]).to_int() == 101
-			or raw.get(pos_io[0]).to_int() == 69
-		)
+		and (raw.get(pos_io[0]).to_int() == 101 or raw.get(pos_io[0]).to_int() == 69)
 	) {
 		pos_io[0] += 1
 		if (
 			pos_io[0] < sc.n
 			and (
-				raw.get(pos_io[0]).to_int() == 43
-				or raw.get(pos_io[0]).to_int() == 45
+				raw.get(pos_io[0]).to_int() == 43 or raw.get(pos_io[0]).to_int() == 45
 			)
 		) {
 			pos_io[0] += 1
@@ -835,22 +775,14 @@ fn scan_doc(text String, raw Bytes, var sc Scanner, var d JsonDoc) Int {
 
 				if c == 110 {
 					st = doc_add(
-						d,
-						JsonNode(
-							kind: KIND_NULL,
-							first: 0,
-							count: 0,
-							text: "",
-						),
+						d, JsonNode(kind: KIND_NULL, first: 0, count: 0, text: "")
 					)
 				} else {
 					st = doc_add(
 						d,
 						JsonNode(
-							kind: KIND_BOOL,
-							first: if c == 116 { 1 } else { 0 },
-							count: 0,
-							text: "",
+							kind: KIND_BOOL, first: if c == 116 { 1 } else { 0 },
+							count: 0, text: ""
 						),
 					)
 				}
@@ -859,13 +791,7 @@ fn scan_doc(text String, raw Bytes, var sc Scanner, var d JsonDoc) Int {
 			rs := read_string(text, raw, sc)
 			if rs.ok {
 				st = doc_add(
-					d,
-					JsonNode(
-						kind: KIND_STRING,
-						first: 0,
-						count: 0,
-						text: rs.value,
-					),
+					d, JsonNode(kind: KIND_STRING, first: 0, count: 0, text: rs.value)
 				)
 			}
 		} else if c == 45 or (c >= 48 and c <= 57) {
@@ -874,10 +800,8 @@ fn scan_doc(text String, raw Bytes, var sc Scanner, var d JsonDoc) Int {
 				st = doc_add(
 					d,
 					JsonNode(
-						kind: KIND_NUMBER,
-						first: 0,
-						count: 0,
-						text: text.slice(s, sc.pos),
+						kind: KIND_NUMBER, first: 0, count: 0,
+						text: text.slice(s, sc.pos)
 					),
 				)
 			}
@@ -924,7 +848,9 @@ fn scan_doc(text String, raw Bytes, var sc Scanner, var d JsonDoc) Int {
 					and raw.get(sc.pos - 1).to_int() != 58
 				)
 			)
-		) { return MS_STATUS_OK }
+		) {
+			return MS_STATUS_OK
+		}
 	}
 }
 
@@ -994,22 +920,12 @@ fn json_explain(text String, raw Bytes, stop_at Int, duplicate Bool) String {
 }
 
 fn scan_into_doc(
-	text String,
-	max_depth,
-	max_values Int,
-	var d JsonDoc,
-	err Ptr[Void]?,
+	text String, max_depth, max_values Int, var d JsonDoc, err Ptr[Void]?
 ) Int {
 	raw := text.view_bytes()
 	var sc = Scanner(
-		n: raw.length(),
-		pos: 0,
-		count: 0,
-		max_depth: max_depth,
-		max_values: max_values,
-		limit_hit: false,
-		duplicate: false,
-		open: [],
+		n: raw.length(), pos: 0, count: 0, max_depth: max_depth, max_values: max_values,
+		limit_hit: false, duplicate: false, open: []
 	)
 	var st = scan_doc(text, raw, sc, d)
 
@@ -1021,9 +937,12 @@ fn scan_into_doc(
 	if st == MS_STATUS_OK { return MS_STATUS_OK }
 
 	out_st := if (sc.limit_hit or st == MS_STATUS_LIMIT_EXCEEDED) and unicode_valid(
-		raw,
-		sc.n,
-	) { MS_STATUS_LIMIT_EXCEEDED } else { MS_STATUS_INVALID_DATA }
+		raw, sc.n
+	) {
+		MS_STATUS_LIMIT_EXCEEDED
+	} else {
+		MS_STATUS_INVALID_DATA
+	}
 	if out_st == MS_STATUS_INVALID_DATA and err != null {
 		msstd_sh_set_str(err, json_explain(text, raw, sc.pos, sc.duplicate))
 	}
@@ -1060,11 +979,7 @@ fn abort_tree(var frames List[TreeFrame], desc ConstPtr[Void]) Void {
 }
 
 fn open_tree_frame(
-	d JsonDoc,
-	node_id,
-	elem_size Int,
-	desc ConstPtr[Void],
-	target Ptr[Void],
+	d JsonDoc, node_id, elem_size Int, desc ConstPtr[Void], target Ptr[Void]
 ) TreeFrame {
 	nd := d.nodes[node_id]
 	if nd.kind == KIND_ARRAY {
@@ -1072,12 +987,7 @@ fn open_tree_frame(
 			node_id: node_id,
 			is_arr: true,
 			container: msstd_jr_tree_arr_op(
-				0,
-				null,
-				null,
-				elem_size,
-				nd.count,
-				null,
+				0, null, null, elem_size, nd.count, null
 			) or target,
 			count: nd.count,
 			idx: 0,
@@ -1087,20 +997,9 @@ fn open_tree_frame(
 	}
 
 	return TreeFrame(
-		node_id: node_id,
-		is_arr: false,
-		container: msstd_jr_tree_map_op(
-			0,
-			null,
-			desc,
-			"",
-			nd.count,
-			null,
-		) or target,
-		count: nd.count,
-		idx: 0,
-		target: target,
-		item_slot: jr_alloc(elem_size),
+		node_id: node_id, is_arr: false,
+		container: msstd_jr_tree_map_op(0, null, desc, "", nd.count, null) or target,
+		count: nd.count, idx: 0, target: target, item_slot: jr_alloc(elem_size)
 	)
 }
 
@@ -1110,11 +1009,8 @@ fn build_tree(d JsonDoc, root_id Int, desc, ctor ConstPtr[Void], out Ptr[Void]) 
 
 	if root_nd.kind <= KIND_STRING {
 		msstd_jr_ctor_prim(
-			ctor,
-			root_nd.kind,
-			if root_nd.first != 0 { 1 } else { 0 },
-			root_nd.text,
-			out,
+			ctor, root_nd.kind, if root_nd.first != 0 { 1 } else { 0 }, root_nd.text,
+			out
 		)
 		return true
 	}
@@ -1137,11 +1033,7 @@ fn build_tree(d JsonDoc, root_id Int, desc, ctor ConstPtr[Void], out Ptr[Void]) 
 
 			if cnd.kind <= KIND_STRING {
 				msstd_jr_ctor_prim(
-					ctor,
-					cnd.kind,
-					if cnd.first != 0 { 1 } else { 0 },
-					cnd.text,
-					dst,
+					ctor, cnd.kind, if cnd.first != 0 { 1 } else { 0 }, cnd.text, dst
 				)
 
 				if not fr.is_arr {
@@ -1154,13 +1046,9 @@ fn build_tree(d JsonDoc, root_id Int, desc, ctor ConstPtr[Void], out Ptr[Void]) 
 				}
 
 				frames[top_idx] = TreeFrame(
-					node_id: fr.node_id,
-					is_arr: fr.is_arr,
-					container: fr.container,
-					count: fr.count,
-					idx: fr.idx + 1,
-					target: fr.target,
-					item_slot: fr.item_slot,
+					node_id: fr.node_id, is_arr: fr.is_arr, container: fr.container,
+					count: fr.count, idx: fr.idx + 1, target: fr.target,
+					item_slot: fr.item_slot
 				)
 			} else {
 				frames.append(open_tree_frame(d, cid, elem_size, desc, dst))
@@ -1174,12 +1062,7 @@ fn build_tree(d JsonDoc, root_id Int, desc, ctor ConstPtr[Void], out Ptr[Void]) 
 		if done != null {
 			if done.is_arr {
 				void msstd_jr_tree_arr_op(
-					1,
-					done.container,
-					ctor,
-					done.count,
-					0,
-					done.target,
+					1, done.container, ctor, done.count, 0, done.target
 				)
 			} else {
 				void msstd_jr_tree_map_op(2, done.container, ctor, "", 0, done.target)
@@ -1205,13 +1088,8 @@ fn build_tree(d JsonDoc, root_id Int, desc, ctor ConstPtr[Void], out Ptr[Void]) 
 		}
 
 		frames[p_idx] = TreeFrame(
-			node_id: p.node_id,
-			is_arr: p.is_arr,
-			container: p.container,
-			count: p.count,
-			idx: p.idx + 1,
-			target: p.target,
-			item_slot: p.item_slot,
+			node_id: p.node_id, is_arr: p.is_arr, container: p.container,
+			count: p.count, idx: p.idx + 1, target: p.target, item_slot: p.item_slot
 		)
 	}
 
@@ -1430,11 +1308,7 @@ fn valid_float_text(s String) Bool {
 }
 
 fn find_member(
-	table ConstPtr[Void],
-	first,
-	cnt Int,
-	name String,
-	var mem_buf List[UInt32],
+	table ConstPtr[Void], first, cnt Int, name String, var mem_buf List[UInt32]
 ) Int {
 	var i = 0
 
@@ -1449,16 +1323,8 @@ fn find_member(
 }
 
 fn decode_fields(
-	var d JsonDoc,
-	table ConstPtr[Void],
-	strict Bool,
-	first,
-	cnt,
-	id Int,
-	base Ptr[Void],
-	depth Int,
-	var sh_buf,
-	mem_buf List[UInt32],
+	var d JsonDoc, table ConstPtr[Void], strict Bool, first, cnt, id Int,
+	base Ptr[Void], depth Int, var sh_buf, mem_buf List[UInt32]
 ) Bool {
 	nd := d.nodes[id]
 	obj_cnt := nd.count
@@ -1492,24 +1358,12 @@ fn decode_fields(
 
 		if found >= 0 {
 			built = decode_with(
-				d,
-				table,
-				f_shape,
-				doc_child(d, id, found),
-				slot,
-				depth + 1,
-				sh_buf,
-				mem_buf,
-				strict,
+				d, table, f_shape, doc_child(d, id, found), slot, depth + 1, sh_buf,
+				mem_buf, strict
 			)
 		} else if (
 			(f_flags & SH_MEMBER_DEFAULT) != 0
-			and msstd_jr_run_default(
-				table,
-				first + i,
-				slot,
-				base.as_const(),
-			) != 0
+			and msstd_jr_run_default(table, first + i, slot, base.as_const()) != 0
 		) {
 			built = true
 		} else if fs_kind != SH_OPTIONAL and fs_kind != SH_VOID {
@@ -1538,12 +1392,7 @@ fn decode_fields(
 }
 
 fn check_unknown_fields(
-	var d JsonDoc,
-	table ConstPtr[Void],
-	first,
-	cnt,
-	id Int,
-	var mem_buf List[UInt32],
+	var d JsonDoc, table ConstPtr[Void], first, cnt, id Int, var mem_buf List[UInt32]
 ) Bool {
 	obj_cnt := d.nodes[id].count
 	var i = 0
@@ -1560,16 +1409,8 @@ fn check_unknown_fields(
 }
 
 fn decode_fields_checked(
-	var d JsonDoc,
-	table ConstPtr[Void],
-	strict Bool,
-	first,
-	cnt,
-	id Int,
-	base Ptr[Void],
-	depth Int,
-	var sh_buf,
-	mem_buf List[UInt32],
+	var d JsonDoc, table ConstPtr[Void], strict Bool, first, cnt, id Int,
+	base Ptr[Void], depth Int, var sh_buf, mem_buf List[UInt32]
 ) Bool {
 	if strict and not check_unknown_fields(d, table, first, cnt, id, mem_buf) {
 		return false
@@ -1578,18 +1419,8 @@ fn decode_fields_checked(
 }
 
 fn decode_map(
-	var d JsonDoc,
-	table ConstPtr[Void],
-	shape_idx,
-	s_name,
-	k_idx,
-	v_idx,
-	id Int,
-	slot Ptr[Void],
-	depth Int,
-	var sh_buf,
-	mem_buf List[UInt32],
-	strict Bool,
+	var d JsonDoc, table ConstPtr[Void], shape_idx, s_name, k_idx, v_idx, id Int,
+	slot Ptr[Void], depth Int, var sh_buf, mem_buf List[UInt32], strict Bool
 ) Bool {
 	if not expect_kind(d, id, KIND_OBJECT) { return false }
 
@@ -1655,15 +1486,7 @@ fn decode_map(
 		cid := doc_child(d, id, i)
 
 		if not decode_with(
-			d,
-			table,
-			v_idx,
-			cid,
-			v_sl,
-			depth + 1,
-			sh_buf,
-			mem_buf,
-			strict,
+			d, table, v_idx, cid, v_sl, depth + 1, sh_buf, mem_buf, strict
 		) {
 			msstd_jr_drop_slot(table, k_idx, k_sl)
 			ok = false
@@ -1686,15 +1509,8 @@ fn decode_map(
 }
 
 fn decode_with(
-	var d JsonDoc,
-	table ConstPtr[Void],
-	shape_idx,
-	id Int,
-	slot Ptr[Void],
-	depth Int,
-	var sh_buf,
-	mem_buf List[UInt32],
-	strict Bool,
+	var d JsonDoc, table ConstPtr[Void], shape_idx, id Int, slot Ptr[Void], depth Int,
+	var sh_buf, mem_buf List[UInt32], strict Bool
 ) Bool {
 	sh_shape(table, shape_idx, sh_buf)
 
@@ -1852,15 +1668,8 @@ fn decode_with(
 			jr_zero(item, el_sz)
 
 			if not decode_with(
-				d,
-				table,
-				s_elem,
-				doc_child(d, id, i),
-				item,
-				depth + 1,
-				sh_buf,
-				mem_buf,
-				strict,
+				d, table, s_elem, doc_child(d, id, i), item, depth + 1, sh_buf, mem_buf,
+				strict
 			) {
 				msstd_jr_list_op(1, slot, table, s_elem, 0, pointer_to(el_sz))
 				return false
@@ -1889,15 +1698,8 @@ fn decode_with(
 			jr_zero(item, k_sz)
 
 			if not decode_with(
-				d,
-				table,
-				s_elem,
-				doc_child(d, id, i),
-				item,
-				depth + 1,
-				sh_buf,
-				mem_buf,
-				strict,
+				d, table, s_elem, doc_child(d, id, i), item, depth + 1, sh_buf, mem_buf,
+				strict
 			) {
 				void msstd_jr_map_op(2, slot, table, s_elem, -1, 0, null, null)
 				ms_free(item)
@@ -1914,18 +1716,8 @@ fn decode_with(
 
 	if s_kind == SH_MAP {
 		return decode_map(
-			d,
-			table,
-			shape_idx,
-			s_name,
-			s_elem,
-			s_value,
-			id,
-			slot,
-			depth,
-			sh_buf,
-			mem_buf,
-			strict,
+			d, table, shape_idx, s_name, s_elem, s_value, id, slot, depth, sh_buf,
+			mem_buf, strict
 		)
 	}
 
@@ -1940,15 +1732,7 @@ fn decode_with(
 			blk := jr_alloc(sh_buf[1].to_int())
 
 			if not decode_with(
-				d,
-				table,
-				s_elem,
-				id,
-				blk,
-				depth + 1,
-				sh_buf,
-				mem_buf,
-				strict,
+				d, table, s_elem, id, blk, depth + 1, sh_buf, mem_buf, strict
 			) {
 				ms_free(blk)
 				return false
@@ -1961,16 +1745,10 @@ fn decode_with(
 		off := if nullable { 0 } else { member_offset(s_extra) }
 		target := if off == 0 { slot } else { msstd_sh_add(slot.as_const(), off) }
 		if not decode_with(
-			d,
-			table,
-			s_elem,
-			id,
-			target,
-			depth + 1,
-			sh_buf,
-			mem_buf,
-			strict,
-		) { return false }
+			d, table, s_elem, id, target, depth + 1, sh_buf, mem_buf, strict
+		) {
+			return false
+		}
 
 		if not nullable { jr_write_u8(slot, 1) }
 		return true
@@ -1984,16 +1762,7 @@ fn decode_with(
 		if s_kind == SH_RECORD {
 			if expect_kind(d, id, KIND_OBJECT) {
 				ok = decode_fields_checked(
-					d,
-					table,
-					strict,
-					s_first,
-					s_count,
-					id,
-					base,
-					depth,
-					sh_buf,
-					mem_buf,
+					d, table, strict, s_first, s_count, id, base, depth, sh_buf, mem_buf
 				)
 			}
 		} else {
@@ -2026,16 +1795,8 @@ fn decode_with(
 				} else if (
 					expect_kind(d, pay, KIND_OBJECT)
 					and decode_fields_checked(
-						d,
-						table,
-						strict,
-						wh_first,
-						wh_count,
-						pay,
-						base,
-						depth,
-						sh_buf,
-						mem_buf,
+						d, table, strict, wh_first, wh_count, pay, base, depth, sh_buf,
+						mem_buf
 					)
 				) {
 					jr_write_alt_tag(base, s_flags, s_extra.to_int(), wh_tag)
@@ -2081,11 +1842,8 @@ fn decode_with(
 
 	if s_kind == SH_OBJECT {
 		res := msstd_jr_parse_object(
-			table,
-			shape_idx,
-			if n_kind == KIND_STRING { 1 } else { 0 },
-			d.nodes[id].text,
-			slot,
+			table, shape_idx, if n_kind == KIND_STRING { 1 } else { 0 },
+			d.nodes[id].text, slot
 		)
 		if res == 1 { return true }
 		if res == -2 { return expect_kind(d, id, KIND_STRING) }
@@ -2098,32 +1856,14 @@ fn decode_with(
 
 fn empty_doc() JsonDoc {
 	return JsonDoc(
-		nodes: [],
-		items: [],
-		members: [],
-		pending: [],
-		open_m: [],
-		frames: [],
-		root: 0,
-		has_err: false,
-		err_node: 0,
-		err_code: 0,
-		err_text: "",
+		nodes: [], items: [], members: [], pending: [], open_m: [], frames: [], root: 0,
+		has_err: false, err_node: 0, err_code: 0, err_text: ""
 	)
 }
 
 fn cb_parse_tree(
-	text_ptr ConstPtr[Void],
-	has_b UInt8,
-	max_b Int64,
-	has_d UInt8,
-	max_d Int64,
-	has_v UInt8,
-	max_v Int64,
-	desc,
-	ctor ConstPtr[Void],
-	out Ptr[Void],
-	err Ptr[Void]?,
+	text_ptr ConstPtr[Void], has_b UInt8, max_b Int64, has_d UInt8, max_d Int64,
+	has_v UInt8, max_v Int64, desc, ctor ConstPtr[Void], out Ptr[Void], err Ptr[Void]?
 ) UInt8 {
 	text := msstd_sh_read_str(text_ptr)
 	lim := check_limits(text.length(), has_b, max_b, has_d, max_d, has_v, max_v)
@@ -2142,17 +1882,8 @@ fn cb_parse_tree(
 }
 
 fn cb_decode(
-	table,
-	text_ptr ConstPtr[Void],
-	has_b UInt8,
-	max_b Int64,
-	has_d UInt8,
-	max_d Int64,
-	has_v UInt8,
-	max_v Int64,
-	ignore_unknown UInt8,
-	out Ptr[Void],
-	err Ptr[Void]?,
+	table, text_ptr ConstPtr[Void], has_b UInt8, max_b Int64, has_d UInt8, max_d Int64,
+	has_v UInt8, max_v Int64, ignore_unknown UInt8, out Ptr[Void], err Ptr[Void]?
 ) UInt8 {
 	text := msstd_sh_read_str(text_ptr)
 	lim := check_limits(text.length(), has_b, max_b, has_d, max_d, has_v, max_v)

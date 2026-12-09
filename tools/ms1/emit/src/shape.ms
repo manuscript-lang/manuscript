@@ -72,20 +72,13 @@ export type EmitCtx {
 export fn emit_ctx_single() EmitCtx => EmitCtx(multi: false, plan: empty_cgu_plan())
 
 export fn emit_ctx_single_indexed(
-	move fn_name_to_idx Map[String, Int],
-	move boxed_ifaces Set[Int],
+	move fn_name_to_idx Map[String, Int], move boxed_ifaces Set[Int]
 ) EmitCtx => EmitCtx(
 	multi: false,
 	plan: MirCguPlan(
-		multi: false,
-		cgus: [],
-		fn_symbols: [],
-		fn_name_to_idx: fn_name_to_idx,
-		struct_keys: [],
-		enum_keys: [],
-		struct_ir_names: [],
-		enum_ir_names: [],
-		main_idx: -1,
+		multi: false, cgus: [], fn_symbols: [], fn_name_to_idx: fn_name_to_idx,
+		struct_keys: [], enum_keys: [], struct_ir_names: [], enum_ir_names: [],
+		main_idx: -1
 	),
 	has_boxed_index: true,
 	boxed_ifaces: boxed_ifaces,
@@ -95,34 +88,25 @@ export fn emit_ctx_single_indexed(
 export fn emit_ctx_multi(plan MirCguPlan) EmitCtx => EmitCtx(
 	multi: true,
 	plan: MirCguPlan(
-		multi: plan.multi,
-		cgus: [],
-		fn_symbols: plan.fn_symbols.clone(),
+		multi: plan.multi, cgus: [], fn_symbols: plan.fn_symbols.clone(),
 		fn_name_to_idx: plan.fn_name_to_idx.clone(),
-		struct_keys: plan.struct_keys.clone(),
-		enum_keys: plan.enum_keys.clone(),
+		struct_keys: plan.struct_keys.clone(), enum_keys: plan.enum_keys.clone(),
 		struct_ir_names: plan.struct_ir_names.clone(),
-		enum_ir_names: plan.enum_ir_names.clone(),
-		main_idx: plan.main_idx,
+		enum_ir_names: plan.enum_ir_names.clone(), main_idx: plan.main_idx
 	),
 	has_fn_index: true,
 )
 
 export fn emit_ctx_multi_indexed(
-	plan MirCguPlan,
-	move boxed_ifaces Set[Int],
+	plan MirCguPlan, move boxed_ifaces Set[Int]
 ) EmitCtx => EmitCtx(
 	multi: true,
 	plan: MirCguPlan(
-		multi: plan.multi,
-		cgus: [],
-		fn_symbols: plan.fn_symbols.clone(),
+		multi: plan.multi, cgus: [], fn_symbols: plan.fn_symbols.clone(),
 		fn_name_to_idx: plan.fn_name_to_idx.clone(),
-		struct_keys: plan.struct_keys.clone(),
-		enum_keys: plan.enum_keys.clone(),
+		struct_keys: plan.struct_keys.clone(), enum_keys: plan.enum_keys.clone(),
 		struct_ir_names: plan.struct_ir_names.clone(),
-		enum_ir_names: plan.enum_ir_names.clone(),
-		main_idx: plan.main_idx,
+		enum_ir_names: plan.enum_ir_names.clone(), main_idx: plan.main_idx
 	),
 	has_boxed_index: true,
 	boxed_ifaces: boxed_ifaces,
@@ -258,10 +242,7 @@ export fn ctx_tree_ctor_sym(ctx EmitCtx, module MirModule, ty UInt32) String {
 // `@.json_tree_ctor.N` (or canonical `@ms_jtc_<hash>` in multi-CGU): moves the payload
 // the runtime parsed into the case `kind` of the value at `out`.
 export fn tree_ctor_ir(
-	module MirModule,
-	ty UInt32,
-	ctx EmitCtx,
-	var lines List[String],
+	module MirModule, ty UInt32, ctx EmitCtx, var lines List[String]
 ) Void {
 	ei := (ty - MIR_TY_ENUM_BASE).to_int()
 	en := module.enums[ei]
@@ -373,9 +354,7 @@ export fn llvm_ty_ctx(ctx EmitCtx, module MirModule, ty UInt32) String {
 }
 
 export fn llvm_ty(module MirModule, ty UInt32) String => llvm_ty_ctx(
-	emit_ctx_single(),
-	module,
-	ty,
+	emit_ctx_single(), module, ty
 )
 
 fn bytes_literal(bytes List[Int]) String {
@@ -390,13 +369,8 @@ fn bytes_literal(bytes List[Int]) String {
 // the table. In multi-CGU mode, emits with external linkage under `ctx_shape_sym` and
 // uses canonical `ctx_type_desc_sym` for all descriptors.
 export fn shape_table_ir_ctx(
-	ctx EmitCtx,
-	module MirModule,
-	ty UInt32,
-	var opts Map[UInt32, Layout],
-	var ctors Map[UInt32, Bool],
-	var wrappers Set[String],
-	var lines List[String],
+	ctx EmitCtx, module MirModule, ty UInt32, var opts Map[UInt32, Layout],
+	var ctors Map[UInt32, Bool], var wrappers Set[String], var lines List[String]
 ) Void {
 	var b = ShapeBuild()
 	root := shape_of(module, b, ty)
@@ -427,10 +401,8 @@ export fn shape_table_ir_ctx(
 					f"@.desc_opt.{t}"
 				}
 			} else if (
-				b.shapes[at].kind == SK_LIST
-				or b.shapes[at].kind == SK_MAP
-				or b.shapes[at].kind == SK_SET
-				or b.shapes[at].kind == SK_RECORD
+				b.shapes[at].kind == SK_LIST or b.shapes[at].kind == SK_MAP
+				or b.shapes[at].kind == SK_SET or b.shapes[at].kind == SK_RECORD
 				or b.shapes[at].kind == SK_ALTERNATIVE
 			) {
 				sym = ctx_type_desc_sym(ctx, module, t)
@@ -514,11 +486,8 @@ export fn shape_table_ir_ctx(
 }
 
 export fn shape_table_ir(
-	module MirModule,
-	ty UInt32,
-	var opts Map[UInt32, Layout],
-	var ctors Map[UInt32, Bool],
-	var lines List[String],
+	module MirModule, ty UInt32, var opts Map[UInt32, Layout],
+	var ctors Map[UInt32, Bool], var lines List[String]
 ) Void {
 	var wrappers = Set[String]()
 	shape_table_ir_ctx(emit_ctx_single(), module, ty, opts, ctors, wrappers, lines)

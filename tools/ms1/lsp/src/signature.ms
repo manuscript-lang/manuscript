@@ -105,10 +105,8 @@ fn callee_of(tokens TokenList, at Int) Call? {
 	}
 
 	return Call(
-		start: tokens.starts[first].to_int(),
-		name_end: tokens.ends[name].to_int(),
-		end: tokens.ends[at - 1].to_int(),
-		open: at,
+		start: tokens.starts[first].to_int(), name_end: tokens.ends[name].to_int(),
+		end: tokens.ends[at - 1].to_int(), open: at
 	)
 }
 
@@ -139,11 +137,7 @@ fn open_call(tokens TokenList, offset Int) Call? {
 // The argument the cursor is in: the position among the commas of the call, or the
 // parameter a `name:` label names.
 fn active_parameter(
-	tokens TokenList,
-	source String,
-	call Call,
-	offset Int,
-	names List[String],
+	tokens TokenList, source String, call Call, offset Int, names List[String]
 ) Int {
 	var depth = 0
 	var index = 0
@@ -164,13 +158,11 @@ fn active_parameter(
 	}
 
 	if (
-		segment + 1 < tokens.kinds.length()
-		and tokens.kinds[segment] == TK_IDENT
+		segment + 1 < tokens.kinds.length() and tokens.kinds[segment] == TK_IDENT
 		and tokens.kinds[segment + 1] == TK_COLON
 	) {
 		label = source.slice(
-			tokens.starts[segment].to_int(),
-			tokens.ends[segment].to_int(),
+			tokens.starts[segment].to_int(), tokens.ends[segment].to_int()
 		).clone()
 	}
 	for i in 0..names.length() {
@@ -223,9 +215,7 @@ fn parameter_labels(list String, count Int) List[String] {
 
 // What follows the type parameters at the start of `detail`.
 fn parameter_list(detail String) String {
-	if not detail.starts_with(
-		"["
-	) { return detail.clone() }
+	if not detail.starts_with("[") { return detail.clone() }
 
 	close := detail.index_of("]") or 0
 	return detail.slice(close + 1, detail.length()).clone()
@@ -237,28 +227,21 @@ fn documentation_of(docs String) JsonValue => raw(
 )
 
 fn result_json(label String, labels List[String], docs String, active Int) String {
-	return encode(
-		SignatureHelp(
-			[
-				SignatureInformation(
-					label.clone(),
-					labels.map(l => ParameterInformation(l.clone())),
-					documentation_of(docs),
-				)
-			],
-			0,
-			active,
-		)
-	)
+	return encode(SignatureHelp(
+		[SignatureInformation(
+			label.clone(), labels.map(l => ParameterInformation(l.clone())),
+			documentation_of(docs)
+		)],
+		0,
+		active,
+	))
 }
 
 // The declaration `name` names in `ast`: a function, or a record type (constructed with
 // its fields).
 fn declared(ast Ast, name String) UInt32 {
 	for decl in ast.decls {
-		if ast.lhs(decl) == 0 or ast.strings.get(
-			ast.lhs(decl)
-		) != name { continue }
+		if ast.lhs(decl) == 0 or ast.strings.get(ast.lhs(decl)) != name { continue }
 
 		tag := ast.tag(decl)
 		if tag == NK_FN_DECL or tag == NK_TYPE_DECL { return decl }
@@ -269,10 +252,7 @@ fn declared(ast Ast, name String) UInt32 {
 
 // The `textDocument/signatureHelp` result.
 export fn signature_help(
-	path,
-	source String,
-	overlay Map[String, String],
-	position Position,
+	path, source String, overlay Map[String, String], position Position
 ) String {
 	offset := offset_at(source, position, false)
 	if offset == null { return "null" }
@@ -318,10 +298,7 @@ export fn signature_help(
 	var names = List[String]()
 	var label = ""
 	var start = target_ast.span(decl).start.to_int()
-	if start >= 7 and target_source.slice(
-		start - 7,
-		start,
-	) == "export " { start -= 7 }
+	if start >= 7 and target_source.slice(start - 7, start) == "export " { start -= 7 }
 
 	ex := target_ast.rhs(decl).to_int()
 
@@ -337,12 +314,7 @@ export fn signature_help(
 
 		detail := function_detail(
 			target_source,
-			find_name(
-				target_source,
-				target_ast.span(decl).start.to_int(),
-				base,
-			),
-			base,
+			find_name(target_source, target_ast.span(decl).start.to_int(), base), base
 		)
 		list := parameter_list(detail)
 		labels = parameter_labels(list, count)

@@ -46,10 +46,7 @@ fn add_input(path, cwd String, var selection CheckSelection) Void {
 // The manifests a directory or manifest target stands for: a workspace root names its
 // members.
 fn add_manifests(
-	target String,
-	directory Bool,
-	cwd String,
-	var selection CheckSelection,
+	target String, directory Bool, cwd String, var selection CheckSelection
 ) Void {
 	found := manifests_of(target, directory)
 

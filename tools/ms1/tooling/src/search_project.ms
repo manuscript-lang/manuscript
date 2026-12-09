@@ -79,12 +79,8 @@ fn declared_in(graph ProjectGraph, m Int) List[Declared] {
 	for decl in ast.decls {
 		tag := ast.tag(decl)
 		is_type := (
-			tag == NK_TYPE_DECL
-			or tag == NK_TYPE_ALIAS
-			or tag == NK_ENUM_DECL
-			or tag == NK_INTERFACE_DECL
-			or tag == NK_CONST_DECL
-			or tag == NK_FN_DECL
+			tag == NK_TYPE_DECL or tag == NK_TYPE_ALIAS or tag == NK_ENUM_DECL
+			or tag == NK_INTERFACE_DECL or tag == NK_CONST_DECL or tag == NK_FN_DECL
 		)
 		if not is_type { continue }
 
@@ -122,12 +118,7 @@ fn declared_in(graph ProjectGraph, m Int) List[Declared] {
 			if op_at >= 0 {
 				found.append(
 					Declared(
-						m,
-						op_name,
-						"fn",
-						12,
-						ast.span(op).start.to_int(),
-						op_at,
+						m, op_name, "fn", 12, ast.span(op).start.to_int(), op_at
 					)
 				)
 			}
@@ -161,10 +152,7 @@ fn header_end(source String, from Int) Int {
 		} else if depth == 0 and (c == 123 or c == 10) {
 			return i
 		} else if (
-			depth == 0
-			and c == 46
-			and i + 2 < bytes.length()
-			and bytes.get(i + 1) == 46
+			depth == 0 and c == 46 and i + 2 < bytes.length() and bytes.get(i + 1) == 46
 			and bytes.get(i + 2) == 46
 		) {
 			return i
@@ -263,8 +251,7 @@ fn uses_of(uses Uses, d Declared) List[String] {
 		if hit.def_start == d.at and hit.start != d.at {
 			places.append(
 				shown_place(
-					uses.shown[d.module],
-					place_of(own.source, hit.start),
+					uses.shown[d.module], place_of(own.source, hit.start)
 				)
 			)
 		}
@@ -277,23 +264,20 @@ fn uses_of(uses Uses, d Declared) List[String] {
 
 		for name in import_names(other.ast, other.source) {
 			target := other.spec_to_dep.get(name.spec)
-			if target == null or target.to_int() != d.module or name.orig != d.name { continue }
+			if target == null or target.to_int() != d.module or name.orig != d.name {
+				continue
+			}
 
 			places.append(
 				shown_place(
-					uses.shown[m],
-					place_of(other.source, name.orig_start),
+					uses.shown[m], place_of(other.source, name.orig_start)
 				)
 			)
 			for hit in uses.found[m] {
 				if hit.def_start == name.local_start and hit.start != name.local_start {
 					places.append(
 						shown_place(
-							uses.shown[m],
-							place_of(
-								other.source,
-								hit.start,
-							),
+							uses.shown[m], place_of(other.source, hit.start)
 						)
 					)
 				}
@@ -308,7 +292,9 @@ fn uses_of(uses Uses, d Declared) List[String] {
 		if (
 			callee.span.file.to_int() != d.module
 			or callee.span.start.to_int() != d.start
-		) { continue }
+		) {
+			continue
+		}
 
 		site := uses.hir.spans[n]
 		file := site.file.to_int()
@@ -344,11 +330,7 @@ fn compare_place(a, b String) Int {
 // The project symbols of the checked program whose names fit `query`, with `root` the
 // directory their paths are shown relative to.
 export fn project_matches(
-	graph ProjectGraph,
-	hir HirModule,
-	model MapModel,
-	root,
-	query String,
+	graph ProjectGraph, hir HirModule, model MapModel, root, query String
 ) List[ProjectMatch] {
 	var shown = List[String]()
 	var found = List[List[Occurrence]]()
@@ -383,38 +365,30 @@ export fn project_matches(
 			}
 			effects := if d.kind == "fn" {
 				effects_text(
-					model,
-					shown[m],
-					source,
-					d.start,
-					place_of(source, d.start).line,
+					model, shown[m], source, d.start, place_of(source, d.start).line
 				)
 			} else {
 				""
 			}
-			matches.append(
-				ProjectMatch(
-					d.name.clone(),
-					d.kind.clone(),
-					shown[m].clone(),
-					at.line,
-					at.column,
-					d.kind_number,
-					rank,
-					header,
-					one_spaced(
-						first_sentence(
-							declaration_comment_in(
-								lines,
-								d.at,
-								at.line,
-							)
+			matches.append(ProjectMatch(
+				d.name.clone(),
+				d.kind.clone(),
+				shown[m].clone(),
+				at.line,
+				at.column,
+				d.kind_number,
+				rank,
+				header,
+				one_spaced(
+					first_sentence(
+						declaration_comment_in(
+							lines, d.at, at.line
 						)
-					),
-					effects,
-					uses_of(uses, d),
-				)
-			)
+					)
+				),
+				effects,
+				uses_of(uses, d),
+			))
 		}
 	}
 

@@ -94,10 +94,7 @@ fn exit_status(kind Int) Int {
 // The fault the record `bytes` holds, or null for anything that is not a version 2
 // record or is cut short.
 export fn read_fault_record(bytes Bytes) FaultRecord? {
-	if bytes.length() < 5 or bytes.decode_utf8_range(
-		0,
-		4,
-	) != "MSFR" { return null }
+	if bytes.length() < 5 or bytes.decode_utf8_range(0, 4) != "MSFR" { return null }
 
 	var reader = Reader(bytes.clone())
 	reader.at = 4
@@ -141,14 +138,9 @@ export fn read_fault_record(bytes Bytes) FaultRecord? {
 		position = FaultPosition(trace[0].file.clone(), trace[0].line)
 	}
 	return FaultRecord(
-		kind_name(kind),
-		message.clone(),
-		trace.clone(),
-		flags % 2 == 1,
-		kind != MS_FAULT_KIND_INCOMPLETE_CLEANUP,
-		notes.clone(),
-		exit_status(kind),
-		position,
+		kind_name(kind), message.clone(), trace.clone(), flags % 2 == 1,
+		kind != MS_FAULT_KIND_INCOMPLETE_CLEANUP, notes.clone(), exit_status(kind),
+		position
 	)
 }
 

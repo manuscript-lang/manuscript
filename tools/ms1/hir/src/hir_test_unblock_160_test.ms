@@ -16,17 +16,10 @@ import (
 
 fn check_src(src String) HirModule {
 	graph := ProjectGraph(
-		modules: [
-			Module(
-				id: 0,
-				path: "main.ms",
-				source: src.clone(),
-				ast: parse(0, src),
-				deps: [],
-				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: false,
-			)
-		],
+		modules: [Module(
+			id: 0, path: "main.ms", source: src.clone(), ast: parse(0, src), deps: [],
+			spec_to_dep: Map[String, UInt32](), is_stdlib: false
+		)],
 		topo_order: [0],
 		path_to_id: Map[String, UInt32](),
 		diags: [],
@@ -73,17 +66,15 @@ test "UInt64 arithmetic and literals use the literal span and accept 92233720368
 	bad := check_src(
 		"fn bad_u64() Void {\n\ttoo_big UInt64 := 18446744073709551616\n\tneg UInt64 := -1\n}\n"
 	)
-	expect_true(
-		bad.diags.any(
-			d => (
-				d
-				.message
-				.contains(
-					"literal 18446744073709551616 is out of range for UInt64"
-				)
+	expect_true(bad.diags.any(
+		d => (
+			d
+			.message
+			.contains(
+				"literal 18446744073709551616 is out of range for UInt64"
 			)
 		)
-	)?
+	))?
 	expect_true(
 		bad.diags.any(
 			d => d.message.contains("literal -1 is out of range for UInt64")

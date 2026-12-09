@@ -23,6 +23,7 @@
 #include "compiler/check/types.h"
 #include "compiler/project/project.h"
 #include "compiler/syntax/ast.h"
+#include "compiler/syntax/lex.h"
 
 typedef uint32_t MsSymbolId; /* 0 is "no symbol" */
 
@@ -158,6 +159,11 @@ typedef struct MsDeferredBody {
 
 MS_LIST_DEFINE(MsDeferredBodyList, ms_deferred_body_list, MsDeferredBody)
 
+/* Per name: the position + 1 of its innermost binding in a scope stack, 0 for none. A stack popped empty leaves every
+ * entry 0 again, so the program keeps one such table for the next walk instead of clearing one the size of all names
+ * per walk. */
+typedef struct MsNameIndex { uint32_t *at; size_t len; } MsNameIndex;
+
 typedef struct MsCheckProgram {
   MsArena arena;
   MsNames *names; /* borrowed */
@@ -190,7 +196,15 @@ typedef struct MsCheckProgram {
   size_t decl_symbols_len, decl_modules_len; /* the symbol and module counts the table was built at */
   MsScope prelude_types;  /* owned: prelude type name -> symbol id */
   MsScope prelude_values; /* owned: prelude value/operator name (`print`, `ok_or`, `..`) -> symbol id */
+  MsNameIndex spare_names; /* owned: an all-zero name index for the next scope stack (ms_name_index_take) */
 } MsCheckProgram;
+
+/* The program's spare all-zero index, or an empty one while it is in use (nested walks). */
+MsNameIndex ms_name_index_take(MsCheckProgram *program);
+/* Gives an index back once every name it holds is popped (all entries 0); frees it when the program holds one. */
+void ms_name_index_give(MsCheckProgram *program, MsNameIndex *index);
+/* The entry of `name`, growing the index with zeros to reach it. */
+uint32_t *ms_name_index_slot(MsNameIndex *index, MsName name);
 
 /* Whether `module` is the program's own source, held to the rules for user code. A bundled module, and the checkout
  * copy of one an editor opens, follow the standard library's rules instead. */
@@ -274,13 +288,20 @@ void ms_check_load_std(MsCheckProgram *program);
 /* Whether `path` names a bundled module (`@std/<name>`); *name is what follows the prefix. */
 bool ms_check_std_path(MsSpan path, MsSpan *name);
 
-/* Explains the imports of `module` that name nothing usable, and the redundant prelude imports. */
 /* Rejects declarations whose recursive generic applications change their type arguments. */
 void ms_check_finite_types(MsCheckProgram *program);
 /* The same for generic functions and types followed through the calls in their bodies; runs after the bodies. */
 void ms_check_finite_functions(MsCheckProgram *program);
 
+/* Explains the imports of `module` that name nothing usable, and the redundant prelude imports. */
 void ms_check_report_imports(MsCheckProgram *program, uint32_t module, MsSpan source);
+
+/* The edit that deletes import `index` of `tree`: replace [pos, end) with `text` (comments the edit keeps; the caller
+ * releases it). `removed`, when not NULL, marks the other imports the same fix deletes, so a clause or statement left
+ * with no import is deleted whole. `tokens` are the lexed `source`. */
+typedef struct MsImportFix { MsPos pos, end; MsString text; } MsImportFix;
+bool ms_check_import_fix(const MsModule *tree, uint32_t index, MsSpan source, const MsToken *tokens, size_t count,
+                         const bool *removed, MsImportFix *fix);
 
 /* Binds each import of `module` to the exported symbol it names (declare must have run on every module). */
 /* Whether `name` declared in the bundled module `file` (`@std/core.ms`) is a prelude name. */

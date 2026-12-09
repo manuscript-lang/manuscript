@@ -61,8 +61,7 @@ export fn read_trials(
 		}
 
 		if (
-			parts.length() != 4
-			or not required(version).contains(name)
+			parts.length() != 4 or not required(version).contains(name)
 			or pending.contains(name)
 		) {
 			return invalid(f"invalid case: {line.trim()}")

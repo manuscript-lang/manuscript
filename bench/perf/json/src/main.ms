@@ -42,15 +42,10 @@ type Row {
 fn row_list() List[Row] {
 	var rows List[Row] = []
 	for i in 0..10000 {
-		rows.append(
-			Row(
-				id: i,
-				name: f"user{i}",
-				tags: ["a", "b"],
-				score: i.to_float() + 0.5,
-				ok: i % 2 == 0,
-			)
-		)
+		rows.append(Row(
+			id: i, name: f"user{i}", tags: ["a", "b"], score: i.to_float() + 0.5,
+			ok: i % 2 == 0
+		))
 	}
 	return rows
 }

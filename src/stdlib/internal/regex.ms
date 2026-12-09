@@ -53,12 +53,8 @@ extern fn pcre2_compile_context_free_8(cc Ptr[Void]) Void
 extern fn pcre2_set_newline_8(cc Ptr[Void], value UInt32) CInt
 
 extern fn pcre2_compile_8(
-	pat ConstPtr[UInt8],
-	len CSize,
-	opts UInt32,
-	err Ptr[CInt],
-	off Ptr[CSize],
-	cc Ptr[Void],
+	pat ConstPtr[UInt8], len CSize, opts UInt32, err Ptr[CInt], off Ptr[CSize],
+	cc Ptr[Void]
 ) Ptr[Void]?
 
 extern fn pcre2_code_free_8(code Ptr[Void]) Void
@@ -80,13 +76,8 @@ extern fn pcre2_match_data_create_8(ovec UInt32, g Ptr[Void]) Ptr[Void]?
 extern fn pcre2_match_data_free_8(md Ptr[Void]) Void
 
 extern fn pcre2_match_8(
-	code ConstPtr[Void],
-	subj ConstPtr[UInt8],
-	len,
-	start CSize,
-	opts UInt32,
-	md,
-	mc Ptr[Void],
+	code ConstPtr[Void], subj ConstPtr[UInt8], len, start CSize, opts UInt32, md,
+	mc Ptr[Void]
 ) CInt
 
 extern fn pcre2_get_ovector_pointer_8(md Ptr[Void]) ConstPtr[Void]
@@ -180,13 +171,8 @@ fn run_pcre2_match(re Regex, md Ptr[Void], raw Bytes, start Int) CInt {
 	if code == null or ctx == null { return -2 }
 
 	rc := pcre2_match_8(
-		code.as_const(),
-		bytes_ptr(raw),
-		c_size_of(raw.length()),
-		c_size_of(start),
-		c_u32(PCRE2_NO_UTF_CHECK),
-		md,
-		ctx,
+		code.as_const(), bytes_ptr(raw), c_size_of(raw.length()), c_size_of(start),
+		c_u32(PCRE2_NO_UTF_CHECK), md, ctx
 	)
 	if rc >= 0 { return 1 }
 	if rc == -1 { return 0 }
@@ -204,13 +190,7 @@ fn ms_re_has_match(re Regex, raw Bytes) CInt {
 }
 
 fn ms_re_step(
-	re Regex,
-	data Ptr[Void],
-	raw Bytes,
-	var pos,
-	prev_end,
-	s_out,
-	e_out Int,
+	re Regex, data Ptr[Void], raw Bytes, var pos, prev_end, s_out, e_out Int
 ) CInt {
 	len := raw.length()
 
@@ -336,9 +316,7 @@ type ScreenRes {
 fn screen_class(pat Bytes, start Int) ScreenRes {
 	n := pat.length()
 	var j = start + 1
-	if j < n and pat.get(
-		j
-	) == 94 { j += 1 }
+	if j < n and pat.get(j) == 94 { j += 1 }
 	if j < n and pat.get(j) == 93 { j += 1 }
 
 	while j < n and pat.get(j) != 93 {
@@ -370,9 +348,7 @@ fn refused_group(e, f Int) String {
 	if e == 61 or e == 33 { return "lookahead is not supported" }
 	if e == 60 and (f == 61 or f == 33) { return "lookbehind is not supported" }
 	if (
-		e == 82
-		or e == 38
-		or (e >= 48 and e <= 57)
+		e == 82 or e == 38 or (e >= 48 and e <= 57)
 		or ((e == 43 or e == 45) and f >= 48 and f <= 57)
 	) {
 		return "recursion and subroutine calls are not supported"
@@ -388,13 +364,7 @@ fn refused_group(e, f Int) String {
 
 fn is_flag_byte(c Int) Bool {
 	return (
-		c == 105
-		or c == 109
-		or c == 115
-		or c == 120
-		or c == 85
-		or c == 117
-		or c == 82
+		c == 105 or c == 109 or c == 115 or c == 120 or c == 85 or c == 117 or c == 82
 	)
 }
 
@@ -482,11 +452,7 @@ fn screen_pattern(pat Bytes) ScreenRes {
 				i += 2
 				while (
 					i < n
-					and not (
-						pat.get(i) == 92
-						and i + 1 < n
-						and pat.get(i + 1) == 69
-					)
+					and not (pat.get(i) == 92 and i + 1 < n and pat.get(i + 1) == 69)
 				) {
 					i += 1
 				}
@@ -497,8 +463,7 @@ fn screen_pattern(pat Bytes) ScreenRes {
 			if d == 103 or d == 107 {
 				return ScreenRes(
 					why: "back-references and subroutine calls are not supported",
-					at: i,
-					next: i,
+					at: i, next: i
 				)
 			}
 			if d == 120 and not hex_escape_ok(pat, i) {
@@ -540,9 +505,7 @@ fn unclosed_group(pat Bytes) Int {
 			in_class = b != 93
 		} else if b == 91 {
 			in_class = true
-			if at + 1 < n and pat.get(
-				at + 1
-			) == 94 { at += 1 }
+			if at + 1 < n and pat.get(at + 1) == 94 { at += 1 }
 			if at + 1 < n and pat.get(at + 1) == 93 { at += 1 }
 		} else if b == 40 {
 			stack.append(at)
@@ -574,9 +537,7 @@ fn unclosed_class(pat Bytes) Int {
 			in_class = true
 			open = at
 		} else if (
-			in_class
-			and b == 93
-			and at > open + 1
+			in_class and b == 93 and at > open + 1
 			and not (at == open + 2 and pat.get(open + 1) == 94)
 		) {
 			in_class = false
@@ -602,18 +563,13 @@ fn duplicate_name(pat Bytes) Int {
 		var name = 0
 
 		if (
-			pat.get(at) == 40
-			and pat.get(at + 1) == 63
-			and pat.get(at + 2) == 80
+			pat.get(at) == 40 and pat.get(at + 1) == 63 and pat.get(at + 2) == 80
 			and pat.get(at + 3) == 60
 		) {
 			name = at + 4
 		} else if (
-			pat.get(at) == 40
-			and pat.get(at + 1) == 63
-			and pat.get(at + 2) == 60
-			and pat.get(at + 3) != 61
-			and pat.get(at + 3) != 33
+			pat.get(at) == 40 and pat.get(at + 1) == 63 and pat.get(at + 2) == 60
+			and pat.get(at + 3) != 61 and pat.get(at + 3) != 33
 		) {
 			name = at + 3
 		}
@@ -655,12 +611,8 @@ fn compile_pcre2(pat Bytes) Regex! {
 	var ce CInt = 0
 	var off CSize = 0
 	code := pcre2_compile_8(
-		bytes_ptr(pat),
-		c_size_of(pat.length()),
-		c_u32(PCRE2_COMPILE_OPTS),
-		pointer_to(ce),
-		pointer_to(off),
-		opt,
+		bytes_ptr(pat), c_size_of(pat.length()), c_u32(PCRE2_COMPILE_OPTS),
+		pointer_to(ce), pointer_to(off), opt
 	)
 	pcre2_compile_context_free_8(opt)
 
@@ -673,30 +625,25 @@ fn compile_pcre2(pat Bytes) Regex! {
 			col := column_of(pat, unclosed_group(pat))
 			return error(
 				Error(
-					f"invalid data: unclosed group at column {col}",
-					kind: "EBADMSG",
+					f"invalid data: unclosed group at column {col}", kind: "EBADMSG"
 				)
 			)
 		}
 
 		if code_i == 143 {
 			col := column_of(pat, duplicate_name(pat))
-			return error(
-				Error(
-					f"invalid data: duplicate capture group name at column {col}",
-					kind: "EBADMSG",
-				)
-			)
+			return error(Error(
+				f"invalid data: duplicate capture group name at column {col}",
+				kind: "EBADMSG"
+			))
 		}
 
 		if code_i == 106 {
 			col := column_of(pat, unclosed_class(pat))
-			return error(
-				Error(
-					f"invalid data: unclosed character class at column {col}",
-					kind: "EBADMSG",
-				)
-			)
+			return error(Error(
+				f"invalid data: unclosed character class at column {col}",
+				kind: "EBADMSG"
+			))
 		}
 
 		b0 UInt8 := 0
@@ -719,14 +666,10 @@ fn compile_pcre2(pat Bytes) Regex! {
 	var backref UInt32 = 0
 	var captures UInt32 = 0
 	void pcre2_pattern_info_8(
-		code.as_const(),
-		c_u32(PCRE2_INFO_BACKREFMAX),
-		pointer_to(backref),
+		code.as_const(), c_u32(PCRE2_INFO_BACKREFMAX), pointer_to(backref)
 	)
 	void pcre2_pattern_info_8(
-		code.as_const(),
-		c_u32(PCRE2_INFO_CAPTURECOUNT),
-		pointer_to(captures),
+		code.as_const(), c_u32(PCRE2_INFO_CAPTURECOUNT), pointer_to(captures)
 	)
 
 	ctx := if backref.to_int() == 0 { pcre2_match_context_create_8(gen) } else { null }
@@ -735,12 +678,10 @@ fn compile_pcre2(pat Bytes) Regex! {
 		pcre2_code_free_8(code)
 		pcre2_general_context_free_8(gen)
 		if backref.to_int() != 0 {
-			return error(
-				Error(
-					"invalid data: back-references and subroutine calls are not supported at column 1",
-					kind: "EBADMSG",
-				)
-			)
+			return error(Error(
+				"invalid data: back-references and subroutine calls are not supported at column 1",
+				kind: "EBADMSG",
+			))
 		}
 
 		return error(Error("invalid data: out of memory at column 1", kind: "EBADMSG"))
@@ -757,8 +698,7 @@ export fn re_compile(pattern String) Regex! {
 	if pat.length() > RE_PATTERN_MAX {
 		return error(
 			Error(
-				"invalid data: pattern is too long at column 1",
-				kind: "EBADMSG",
+				"invalid data: pattern is too long at column 1", kind: "EBADMSG"
 			)
 		)
 	}
@@ -769,8 +709,7 @@ export fn re_compile(pattern String) Regex! {
 		col := column_of(pat, screen.at)
 		return error(
 			Error(
-				f"invalid data: {screen.why} at column {col}",
-				kind: "EBADMSG",
+				f"invalid data: {screen.why} at column {col}", kind: "EBADMSG"
 			)
 		)
 	}
@@ -1049,10 +988,7 @@ export fn re_capture_spans(re Regex, text String, max_captures Int?) List[Int]! 
 }
 
 export fn re_capture_all_spans(
-	re Regex,
-	text String,
-	max_matches,
-	max_captures Int?,
+	re Regex, text String, max_matches, max_captures Int?
 ) List[Int]! {
 	if is_negative(max_matches) or is_negative(max_captures) { return invalid_input() }
 
@@ -1084,7 +1020,9 @@ export fn re_capture_all_spans(
 		rc := ms_re_step(re, data, raw, pos, prev_end, s, e)
 		if rc == 0 { break }
 		if rc < 0 { return engine_error(rc) }
-		if matches == m_limit or pair_count > c_limit - used { return limit_exceeded() }
+		if matches == m_limit or pair_count > c_limit - used {
+			return limit_exceeded()
+		}
 
 		ms_re_copy_slots(re, data, slots)
 		if out.is_empty() {
@@ -1117,17 +1055,13 @@ fn append_dollar(var out BytesBuilder, limit Int) Bool {
 
 fn is_name_byte(b Int) Bool {
 	return (
-		(b >= 48 and b <= 57)
-		or (b >= 97 and b <= 122)
-		or (b >= 65 and b <= 90)
+		(b >= 48 and b <= 57) or (b >= 97 and b <= 122) or (b >= 65 and b <= 90)
 		or b == 95
 	)
 }
 
 fn parse_group_number(name Bytes) Int? {
-	var at = if not name.is_empty() and name.get(
-		0
-	) == 43 { 1 } else { 0 }
+	var at = if not name.is_empty() and name.get(0) == 43 { 1 } else { 0 }
 	if at == name.length() { return null }
 
 	var v = 0
@@ -1158,13 +1092,8 @@ fn find_group_index(names List[String], group_count Int, key Bytes) Int {
 }
 
 fn expand_template(
-	var out BytesBuilder,
-	limit Int,
-	raw,
-	tmpl Bytes,
-	slots List[Int],
-	group_count Int,
-	names List[String],
+	var out BytesBuilder, limit Int, raw, tmpl Bytes, slots List[Int], group_count Int,
+	names List[String]
 ) Bool {
 	tlen := tmpl.length()
 	var at = 0
@@ -1173,12 +1102,16 @@ fn expand_template(
 		dollar_at := tmpl.view(at, tlen).index_of_byte(36)
 
 		if dollar_at == null {
-			if tlen > at and not append_bounded(out, tmpl.view(at, tlen), limit) { return false }
+			if tlen > at and not append_bounded(out, tmpl.view(at, tlen), limit) {
+				return false
+			}
 			return true
 		}
 
 		stop := at + dollar_at
-		if stop > at and not append_bounded(out, tmpl.view(at, stop), limit) { return false }
+		if stop > at and not append_bounded(out, tmpl.view(at, stop), limit) {
+			return false
+		}
 
 		at = stop + 1
 
@@ -1227,7 +1160,9 @@ fn expand_template(
 		if idx >= 0 {
 			gs := slots[idx * 2]
 			ge := slots[idx * 2 + 1]
-			if gs >= 0 and not append_bounded(out, raw.view(gs, ge), limit) { return false }
+			if gs >= 0 and not append_bounded(out, raw.view(gs, ge), limit) {
+				return false
+			}
 		}
 
 		at = next_at

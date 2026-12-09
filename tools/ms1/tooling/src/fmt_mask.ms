@@ -280,10 +280,7 @@ export fn fmt_collect_lit_spans(src String, lexed FmtLexed) List[LitSpan] {
 			j > 0
 			and (
 				spans[j - 1].lo > cur.lo
-				or (
-					spans[j - 1].lo == cur.lo
-					and spans[j - 1].hi > cur.hi
-				)
+				or (spans[j - 1].lo == cur.lo and spans[j - 1].hi > cur.hi)
 			)
 		) {
 			spans[j] = LitSpan(spans[j - 1].lo, spans[j - 1].hi, spans[j - 1].kind)

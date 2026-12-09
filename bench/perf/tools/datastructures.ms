@@ -21,9 +21,8 @@ fn run(work String, n Int) Result[String, Error] {
 	here := "bench/perf/datastructures"
 	for dir in ["go", "ms"] {
 		copy(
-			f"{here}/{dir}",
-			f"{work}/{dir}",
-			CopyOptions(recursive: true, replace: true),
+			f"{here}/{dir}", f"{work}/{dir}",
+			CopyOptions(recursive: true, replace: true)
 		)?
 	}
 	build_ms(f"{work}/ms", f"{work}/ms/bench")?
@@ -32,9 +31,7 @@ fn run(work String, n Int) Result[String, Error] {
 
 	versions := ["ms", "go", "rs"]
 	raw := run_trials(
-		versions,
-		v => if v == "rs" { f"{work}/rs" } else { f"{work}/{v}/bench" },
-		n,
+		versions, v => if v == "rs" { f"{work}/rs" } else { f"{work}/{v}/bench" }, n
 	)?
 	return summarize(raw, n)
 }

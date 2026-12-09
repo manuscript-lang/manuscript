@@ -105,13 +105,10 @@ fn rgb_to_indexed(red, green, blue Int) Int {
 	gray := clamp((average - 8 + 5) / 10, 0, 23)
 	gray_level := 8 + 10 * gray
 	cube_error := (
-		(levels[r] - red).abs()
-		+ (levels[g] - green).abs()
-		+ (levels[b] - blue).abs()
+		(levels[r] - red).abs() + (levels[g] - green).abs() + (levels[b] - blue).abs()
 	)
 	gray_error := (
-		(gray_level - red).abs()
-		+ (gray_level - green).abs()
+		(gray_level - red).abs() + (gray_level - green).abs()
 		+ (gray_level - blue).abs()
 	)
 	if gray_error < cube_error { return 232 + gray }
@@ -304,7 +301,9 @@ fn escape_end(cs List[String], at Int) Int {
 
 	if "0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ\\^_`abcdefghijklmnopqrstuvwxyz{|}~".contains(
 		kind
-	) { return (at + 2) }
+	) {
+		return (at + 2)
+	}
 
 	return at
 }
@@ -342,8 +341,7 @@ export fn wrap_text(text String, width Int) List[String] {
 					if sequence == f"{esc}[0m" or sequence == f"{esc}[m" {
 						active = ""
 					} else if (
-						sequence.starts_with(f"{esc}[")
-						and sequence.ends_with("m")
+						sequence.starts_with(f"{esc}[") and sequence.ends_with("m")
 					) {
 						active += sequence
 					}

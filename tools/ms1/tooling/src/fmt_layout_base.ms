@@ -23,21 +23,14 @@ export fn is_layout_token(k UInt8) Bool {
 
 export fn is_arith(k UInt8) Bool {
 	return (
-		k == TK_PLUS
-		or k == TK_MINUS
-		or k == TK_STAR
-		or k == TK_SLASH
+		k == TK_PLUS or k == TK_MINUS or k == TK_STAR or k == TK_SLASH
 		or k == TK_PERCENT
 	)
 }
 
 export fn is_comparison(k UInt8) Bool {
 	return (
-		k == TK_EQ_EQ
-		or k == TK_BANG_EQ
-		or k == TK_LT
-		or k == TK_GT
-		or k == TK_LT_EQ
+		k == TK_EQ_EQ or k == TK_BANG_EQ or k == TK_LT or k == TK_GT or k == TK_LT_EQ
 		or k == TK_GT_EQ
 	)
 }

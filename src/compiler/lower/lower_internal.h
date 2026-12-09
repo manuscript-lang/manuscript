@@ -444,7 +444,8 @@ bool fn_lambda_name(LowerFn *fn, const MsExpr *expr, const MsRef *ref, MirValue 
 bool lower_lambda_bodies(Lower *cx, bool *progressed);
 MirValue fn_index(LowerFn *fn, const MsExpr *expr, LowerWant want);
 MirValue fn_list(LowerFn *fn, const MsExpr *expr);
-MirValue fn_constant_list_view(LowerFn *fn, const MsExpr *expr);
+/* A module constant collection read as static data (lower_const.c), or MIR_NONE when it is not a constant list or map of literals. */
+MirValue fn_constant_view(LowerFn *fn, const MsExpr *expr);
 MirValue fn_iflet_test(LowerFn *fn, MirValue value);
 MirValue fn_take_payload(LowerFn *fn, MirValue value, MirTy *ty);
 MirValue fn_take_from_temporary(LowerFn *fn, const MsExpr *call, MirValue value);

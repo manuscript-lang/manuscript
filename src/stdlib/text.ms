@@ -63,12 +63,8 @@ fn quote_with(text String, ascii_only Bool) String {
 			out += "\\t"
 			run_start = i + width
 		} else if (
-			c < 32
-			or (c >= 127 and c <= 159)
-			or c == 8232
-			or c == 8233
-			or (c >= 8234 and c <= 8238)
-			or (c >= 8294 and c <= 8297)
+			c < 32 or (c >= 127 and c <= 159) or c == 8232 or c == 8233
+			or (c >= 8234 and c <= 8238) or (c >= 8294 and c <= 8297)
 			or (ascii_only and c > 127)
 		) {
 			if i > run_start { out += text.view(run_start, i) }
@@ -136,10 +132,7 @@ export fn unquote(text String) String! {
 						or not (
 							(digit >= 48 and digit <= 57)
 							or (digit >= 65 and digit <= 70)
-							or (
-								digit >= 97
-								and digit <= 102
-							)
+							or (digit >= 97 and digit <= 102)
 						)
 					) {
 						return error(Error("invalid input", kind: "EINVAL"))

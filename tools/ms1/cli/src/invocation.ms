@@ -11,9 +11,7 @@ import (
 
 // The manifest of directory `path`, written as it was named.
 fn manifest_of(path String) String {
-	return if path.ends_with(
-		"/"
-	) { f"{path}ms.toml" } else { f"{path}/ms.toml" }
+	return if path.ends_with("/") { f"{path}ms.toml" } else { f"{path}/ms.toml" }
 }
 
 fn needs_default(args List[String]) Bool {
@@ -84,21 +82,17 @@ fn resolve_check_target(command Command, all List[String]) List[String]! {
 fn resolve_check_target_at(all List[String], at Int) List[String]! {
 	target := all[at]
 	if target.is_empty() {
-		return error(
-			Error(
-				"ms check: the target is empty; pass a .ms file, directory, or ms.toml"
-			)
-		)
+		return error(Error(
+			"ms check: the target is empty; pass a .ms file, directory, or ms.toml"
+		))
 	}
 	if not is_directory(target) or all.contains("--only") { return ok(all.clone()) }
 
 	manifest := manifest_of(target)
 	if not exists(manifest).get_or(false) {
-		return error(
-			Error(
-				f"ms check: {target} is a directory without an ms.toml; pass a .ms file or a project ms.toml, e.g. ms check ms.toml"
-			)
-		)
+		return error(Error(
+			f"ms check: {target} is a directory without an ms.toml; pass a .ms file or a project ms.toml, e.g. ms check ms.toml"
+		))
 	}
 
 	var out = all.clone()
@@ -127,27 +121,21 @@ export fn resolve_invocation(root Command, all List[String]) List[String]! {
 
 	if resolved.is_empty() {
 		page := help_page_text(command)
-		return error(
-			Error(
-				f"ms {command}: missing the file argument; pass a .ms file or a project ms.toml, e.g. ms {command} ms.toml\n\n{page}"
-			)
-		)
+		return error(Error(
+			f"ms {command}: missing the file argument; pass a .ms file or a project ms.toml, e.g. ms {command} ms.toml\n\n{page}"
+		))
 	}
 
 	file := resolved[0]
 	if file.is_empty() {
-		return error(
-			Error(
-				f"ms {command}: the file argument is empty; pass a .ms file, directory, or ms.toml"
-			)
-		)
+		return error(Error(
+			f"ms {command}: the file argument is empty; pass a .ms file, directory, or ms.toml"
+		))
 	}
 	if file.starts_with("-") and file != "--" {
-		return error(
-			Error(
-				f"unknown option {file} for ms {command}; run 'ms help {command}' for its options (put the file first, then options; with no file, ms uses ./ms.toml, which does not exist here, so pass a .ms file or a project ms.toml)"
-			)
-		)
+		return error(Error(
+			f"unknown option {file} for ms {command}; run 'ms help {command}' for its options (put the file first, then options; with no file, ms uses ./ms.toml, which does not exist here, so pass a .ms file or a project ms.toml)"
+		))
 	}
 
 	if not is_directory(file) {
@@ -158,11 +146,9 @@ export fn resolve_invocation(root Command, all List[String]) List[String]! {
 
 	manifest := manifest_of(file)
 	if not exists(manifest).get_or(false) {
-		return error(
-			Error(
-				f"ms {command}: {file} is a directory without an ms.toml; pass a .ms file or a project ms.toml, e.g. ms {command} ms.toml"
-			)
-		)
+		return error(Error(
+			f"ms {command}: {file} is a directory without an ms.toml; pass a .ms file or a project ms.toml, e.g. ms {command} ms.toml"
+		))
 	}
 
 	var out = [command]

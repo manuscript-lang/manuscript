@@ -1,13 +1,7 @@
 import (
-	unicode_in_category,
-	unicode_is_alphabetic,
-	unicode_is_alphanumeric,
-	unicode_is_ascii,
-	unicode_is_control,
-	unicode_is_lowercase,
-	unicode_is_numeric,
-	unicode_is_uppercase,
-	unicode_is_whitespace
+	unicode_in_category, unicode_is_alphabetic, unicode_is_alphanumeric,
+	unicode_is_ascii, unicode_is_control, unicode_is_lowercase, unicode_is_numeric,
+	unicode_is_uppercase, unicode_is_whitespace
 ) from "@std/internal/unicode.ms"
 
 /*

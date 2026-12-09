@@ -116,9 +116,7 @@ fn prune_old_generations(root, keep_id String) Void {
 		full := join([root.clone(), e.name.clone()])
 		gens.append(
 			GenEntry(
-				name: e.name.clone(),
-				path: full.clone(),
-				mtime: mtime_of(full),
+				name: e.name.clone(), path: full.clone(), mtime: mtime_of(full)
 			)
 		)
 	}
@@ -140,14 +138,9 @@ fn prune_old_generations(root, keep_id String) Void {
 export fn open_cache(root, compiler_id String, mode CacheMode, max_bytes Int) Cache {
 	if mode == CacheMode.Off or root.is_empty() or compiler_id.is_empty() {
 		return Cache(
-			root: root.clone(),
-			compiler_id: compiler_id.clone(),
-			gen_dir: "",
-			obj_dir: "",
-			mod_dir: "",
-			mode: CacheMode.Off,
-			max_bytes: max_bytes,
-			writable: false,
+			root: root.clone(), compiler_id: compiler_id.clone(), gen_dir: "",
+			obj_dir: "", mod_dir: "", mode: CacheMode.Off, max_bytes: max_bytes,
+			writable: false
 		)
 	}
 
@@ -171,17 +164,9 @@ export fn open_cache(root, compiler_id String, mode CacheMode, max_bytes Int) Ca
 	pinfo := process_info()
 	pid := if pinfo.is_ok() { pinfo.get().pid } else { 0 }
 	return Cache(
-		root: root.clone(),
-		compiler_id: compiler_id.clone(),
-		gen_dir: gen_dir,
-		obj_dir: obj_dir,
-		mod_dir: mod_dir,
-		mode: mode,
-		max_bytes: max_bytes,
-		writable: writable,
-		pid: pid,
-		seq: 0,
-		link_dir: link_dir,
+		root: root.clone(), compiler_id: compiler_id.clone(), gen_dir: gen_dir,
+		obj_dir: obj_dir, mod_dir: mod_dir, mode: mode, max_bytes: max_bytes,
+		writable: writable, pid: pid, seq: 0, link_dir: link_dir
 	)
 }
 
@@ -194,23 +179,17 @@ fn bucket_path(dir, key, ext String) String {
 
 // Computes `<obj_dir>/<key[0..2]>/<key>.o` for a 32-hex key.
 export fn cache_object_path(cache Cache, key String) String => bucket_path(
-	cache.obj_dir,
-	key,
-	".o",
+	cache.obj_dir, key, ".o"
 )
 
 // Computes `<mod_dir>/<key[0..2]>/<key>.msmod` for a 32-hex key.
 export fn cache_mod_path(cache Cache, key String) String => bucket_path(
-	cache.mod_dir,
-	key,
-	".msmod",
+	cache.mod_dir, key, ".msmod"
 )
 
 // Computes `<link_dir>/<key[0..2]>/<key>.mslink` for a 32-hex key.
 export fn cache_link_path(cache Cache, key String) String => bucket_path(
-	cache.link_dir,
-	key,
-	".mslink",
+	cache.link_dir, key, ".mslink"
 )
 
 // Looks up a cached `.o` by 32-hex key; refreshes its mtime on hit and returns its
@@ -260,27 +239,20 @@ fn bucket_read_lookup(cache Cache, dir, key, ext String) Bytes? {
 // Looks up a cached `.msmod` by 32-hex key; refreshes its mtime on hit and returns
 // its bytes. Empty (0-byte) files and symlinks are treated as misses.
 export fn cache_mod_lookup(cache Cache, key String) Bytes? => bucket_read_lookup(
-	cache,
-	cache.mod_dir,
-	key,
-	".msmod",
+	cache, cache.mod_dir, key, ".msmod"
 )
 
 // Looks up a cached `.mslink` manifest by 32-hex key (only in `CacheMode.On`);
 // refreshes its mtime on hit and returns its bytes.
 export fn cache_link_lookup(cache Cache, key String) Bytes? => bucket_read_lookup(
-	cache,
-	cache.link_dir,
-	key,
-	".mslink",
+	cache, cache.link_dir, key, ".mslink"
 )
 
 // Refreshes the mtime of an existing `.msmod` entry after a cache hit so combined LRU
 // pruning preserves frequently-hit modules alongside `.o` objects.
 export fn cache_mod_touch(cache Cache, key String) Void {
 	if (
-		cache.mode != CacheMode.On
-		or not cache.writable
+		cache.mode != CacheMode.On or not cache.writable
 		or not is_hex_name(key, CACHE_KEY_LEN)
 	) {
 		return
@@ -298,11 +270,8 @@ export fn cache_mod_touch(cache Cache, key String) Void {
 
 fn bucket_store(var cache Cache, dir, key, ext String, data Bytes) String? {
 	if (
-		cache.mode == CacheMode.Off
-		or not cache.writable
-		or data.is_empty()
-		or dir.is_empty()
-		or not is_hex_name(key, CACHE_KEY_LEN)
+		cache.mode == CacheMode.Off or not cache.writable or data.is_empty()
+		or dir.is_empty() or not is_hex_name(key, CACHE_KEY_LEN)
 	) {
 		return null
 	}
@@ -321,10 +290,8 @@ fn bucket_store(var cache Cache, dir, key, ext String, data Bytes) String? {
 	bucket_info := stat(bucket_dir, follow_links: false)
 
 	if (
-		dir_info.is_error()
-		or not dir_info.get().is_directory()
-		or bucket_info.is_error()
-		or not bucket_info.get().is_directory()
+		dir_info.is_error() or not dir_info.get().is_directory()
+		or bucket_info.is_error() or not bucket_info.get().is_directory()
 	) {
 		cache.writable = false
 		return null
@@ -347,8 +314,7 @@ fn bucket_store(var cache Cache, dir, key, ext String, data Bytes) String? {
 		// entry first.
 		existing := stat(path, follow_links: false)
 		if (
-			existing.is_ok()
-			and existing.get().is_file()
+			existing.is_ok() and existing.get().is_file()
 			and existing.get().size == data.length()
 		) {
 			return path
@@ -363,11 +329,7 @@ fn bucket_store(var cache Cache, dir, key, ext String, data Bytes) String? {
 // Atomically stores non-empty object bytes under `key` via a sibling temp file and
 // `rename` (no per-object fsync, never follows destination symlinks).
 export fn cache_store(var cache Cache, key String, data Bytes) String? => bucket_store(
-	cache,
-	cache.obj_dir.clone(),
-	key,
-	".o",
-	data,
+	cache, cache.obj_dir.clone(), key, ".o", data
 )
 
 // Atomically stores non-empty `.msmod` bytes under `key`.
@@ -382,8 +344,7 @@ export fn cache_link_store(var cache Cache, key String, data Bytes) Bool => (
 
 fn bucket_verify_bytes(cache Cache, dir, key, ext, label String, fresh Bytes) Void! {
 	if (
-		cache.mode != CacheMode.Verify
-		or dir.is_empty()
+		cache.mode != CacheMode.Verify or dir.is_empty()
 		or not is_hex_name(key, CACHE_KEY_LEN)
 	) {
 		return ok(void)
@@ -404,42 +365,29 @@ fn bucket_verify_bytes(cache Cache, dir, key, ext, label String, fresh Bytes) Vo
 
 	cached := cached_res.get()
 	if cached != fresh {
-		return error(
-			Error(
-				f"MS_CACHE=verify: cached {label} mismatch for key {key} ({path}: cached {cached.length()} bytes, fresh {fresh.length()} bytes)"
-			)
-		)
+		return error(Error(
+			f"MS_CACHE=verify: cached {label} mismatch for key {key} ({path}: cached {cached.length()} bytes, fresh {fresh.length()} bytes)"
+		))
 	}
 }
 
 // In `MS_CACHE=verify` mode, compares freshly compiled bytes against any cached `.o`.
 export fn cache_verify_bytes(
-	cache Cache,
-	key String,
-	fresh Bytes,
+	cache Cache, key String, fresh Bytes
 ) Void! => bucket_verify_bytes(cache, cache.obj_dir, key, ".o", "object", fresh)
 
 // In `MS_CACHE=verify` mode, compares freshly encoded bytes against any cached
 // `.msmod`.
 export fn cache_mod_verify_bytes(
-	cache Cache,
-	key String,
-	fresh Bytes,
+	cache Cache, key String, fresh Bytes
 ) Void! => bucket_verify_bytes(cache, cache.mod_dir, key, ".msmod", "module", fresh)
 
 // In `MS_CACHE=verify` mode, compares freshly encoded bytes against any cached
 // `.mslink` manifest.
 export fn cache_link_verify_bytes(
-	cache Cache,
-	key String,
-	fresh Bytes,
+	cache Cache, key String, fresh Bytes
 ) Void! => bucket_verify_bytes(
-	cache,
-	cache.link_dir,
-	key,
-	".mslink",
-	"link manifest",
-	fresh,
+	cache, cache.link_dir, key, ".mslink", "link manifest", fresh
 )
 
 type PruneEntry {
@@ -449,11 +397,8 @@ type PruneEntry {
 }
 
 fn collect_bucket_entries(
-	dir,
-	ext String,
-	pinned Map[String, Bool],
-	var total Int,
-	var evictable List[PruneEntry],
+	dir, ext String, pinned Map[String, Bool], var total Int,
+	var evictable List[PruneEntry]
 ) Void {
 	if dir.is_empty() { return }
 
@@ -471,11 +416,8 @@ fn collect_bucket_entries(
 
 		for f in files_res.get() {
 			if (
-				f.symlink
-				or f.directory
-				or f.name.starts_with(".")
-				or not f.name.ends_with(ext)
-				or f.name.length() <= ext_len
+				f.symlink or f.directory or f.name.starts_with(".")
+				or not f.name.ends_with(ext) or f.name.length() <= ext_len
 			) {
 				continue
 			}
@@ -488,18 +430,11 @@ fn collect_bucket_entries(
 			if sz > 0 { total += sz }
 
 			key := f.name.view(0, f.name.length() - ext_len).clone()
-			if pinned.get(
-				key
-			) == true { continue }
+			if pinned.get(key) == true { continue }
 
-			evictable.append(
-				PruneEntry(
-					key: key,
-					path: fpath,
-					size: sz,
-					mtime: info.get().modified.clone(),
-				)
-			)
+			evictable.append(PruneEntry(
+				key: key, path: fpath, size: sz, mtime: info.get().modified.clone()
+			))
 		}
 	}
 }
@@ -508,9 +443,7 @@ fn collect_bucket_entries(
 // and `.mslink` entries down to 80% of `cache.max_bytes`.
 export fn cache_prune(cache Cache, keep_keys List[String]) Void {
 	if (
-		cache.mode == CacheMode.Off
-		or not cache.writable
-		or cache.max_bytes <= 0
+		cache.mode == CacheMode.Off or not cache.writable or cache.max_bytes <= 0
 		or cache.gen_dir.is_empty()
 	) {
 		return

@@ -1,6 +1,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Error from "@std/core.ms",
+	is_valid from "@std/data/utf8.ms",
 )
 
 // ms: clonable
@@ -91,10 +92,6 @@ export fn header_valid_value_range(hold b Bytes, off, len Int) Bool {
 	return true
 }
 
-export fn header_valid_value(hold b Bytes) Bool {
-	return header_valid_value_range(b, 0, b.length())
-}
-
 export fn header_eq_ci_range(hold a Bytes, aoff, alen Int, hold b Bytes) Bool {
 	blen := b.length()
 	if alen < 0 or alen != blen or aoff < 0 or aoff + alen > a.length() { return false }
@@ -115,11 +112,38 @@ export fn header_eq_ci_range(hold a Bytes, aoff, alen Int, hold b Bytes) Bool {
 	return true
 }
 
+export fn header_eq_ci(hold a Bytes, b String) Bool {
+	return header_eq_ci_range(a, 0, a.length(), b.view_bytes())
+}
+
+// Header values must be free of control bytes and valid UTF-8.
+export fn header_valid_text(hold value Bytes) Bool {
+	return header_valid_value_range(value, 0, value.length()) and is_valid(value)
+}
+
+// Title-cases a token name (`content-type` -> `Content-Type`); other names pass
+// through.
+export fn header_canonical_name(name Bytes) String {
+	if not header_valid_name(name) { return name.decode_utf8() or "" }
+
+	var out = BytesBuilder()
+	out.reserve(name.length())
+	header_store_append_canonical(out, name, 0, name.length())
+	return out.build().decode_utf8() or ""
+}
+
+export fn header_ascii_lower_text(text String) String {
+	raw := text.view_bytes()
+	var out = BytesBuilder()
+	out.reserve(raw.length())
+	for i in 0..raw.length() {
+		out.append(to_u8(header_ascii_lower(raw[i].to_int())))
+	}
+	return out.build().decode_utf8() or ""
+}
+
 export fn header_store_append_canonical(
-	var out BytesBuilder,
-	hold src Bytes,
-	off,
-	len Int,
+	var out BytesBuilder, hold src Bytes, off, len Int
 ) Void {
 	if len <= 0 or off < 0 or off + len > src.length() { return }
 
@@ -134,15 +158,13 @@ export fn header_store_append_canonical(
 		if mapped != 0 {
 			out.append(mapped)
 		} else {
-			out.append(
-				to_u8(
-					if upper {
-						header_ascii_upper(bi)
-					} else {
-						header_ascii_lower(bi)
-					}
-				)
-			)
+			out.append(to_u8(
+				if upper {
+					header_ascii_upper(bi)
+				} else {
+					header_ascii_lower(bi)
+				}
+			))
 		}
 
 		upper = bi == 45
@@ -192,9 +214,7 @@ export fn header_store_clone(hold store HeaderStore) HeaderStore {
 	}
 
 	return HeaderStore(
-		blob: blob,
-		groups: store.groups.clone(),
-		vals: store.vals.clone(),
+		blob: blob, groups: store.groups.clone(), vals: store.vals.clone()
 	)
 }
 
@@ -454,10 +474,7 @@ export fn header_store_names(hold store HeaderStore) List[String] {
 }
 
 export fn header_store_from_spans(
-	hold raw Bytes,
-	spans List[Int],
-	count Int,
-	var store HeaderStore,
+	hold raw Bytes, spans List[Int], count Int, var store HeaderStore
 ) Void {
 	header_store_reset(store)
 	if count <= 0 { return }
@@ -627,8 +644,4 @@ export fn header_store_is_text(hold store HeaderStore) Bool {
 	}
 
 	return true
-}
-
-export fn header_store_group_count(hold store HeaderStore) Int {
-	return store.groups.length() / 4
 }

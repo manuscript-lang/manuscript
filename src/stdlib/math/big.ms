@@ -236,7 +236,9 @@ fn parse_digits(text String) BigInt! {
 // and an exponent beyond 100000 in magnitude EOVERFLOW.
 export fn parse_rat(text String) BigRat! {
 	slash := text.split("/")
-	if slash.length() > 2 { return error(Error("bigrat: invalid data", kind: "EBADMSG")) }
+	if slash.length() > 2 {
+		return error(Error("bigrat: invalid data", kind: "EBADMSG"))
+	}
 
 	if slash.length() == 2 {
 		top := parse_digits(slash[0])?
@@ -260,7 +262,9 @@ export fn parse_rat(text String) BigRat! {
 	}
 
 	point := exponent_parts[0].split(".")
-	if point.length() > 2 { return error(Error("bigrat: invalid data", kind: "EBADMSG")) }
+	if point.length() > 2 {
+		return error(Error("bigrat: invalid data", kind: "EBADMSG"))
+	}
 
 	var fraction_digits = 0
 	var joined = point[0].clone()
@@ -378,8 +382,7 @@ fn BigFloat.subtract(other BigFloat) BigFloat {
 fn BigFloat.multiply(other BigFloat) BigFloat {
 	bits := larger(self.prec, other.prec)
 	return make(
-		round_to(self.mant * other.mant, self.exp + other.exp, false, bits),
-		bits,
+		round_to(self.mant * other.mant, self.exp + other.exp, false, bits), bits
 	)
 }
 
@@ -397,15 +400,10 @@ fn BigFloat.divide(other BigFloat) BigFloat! {
 	}
 
 	quotient := div_round(top, other.mant.abs(), bits)
-	return ok(
-		make(
-			Binary(
-				mant: quotient.mant.clone(),
-				exp: quotient.exp + self.exp - other.exp,
-			),
-			bits,
-		)
-	)
+	return ok(make(
+		Binary(mant: quotient.mant.clone(), exp: quotient.exp + self.exp - other.exp),
+		bits
+	))
 }
 
 // Returns the square root rounded once; a negative operand returns EINVAL.
@@ -429,8 +427,7 @@ fn BigFloat.sqrt() BigFloat! {
 	sticky := (root * root).compare(scaled) != 0
 	return ok(
 		make(
-			round_to(root, (self.exp - padding) / 2, sticky, self.prec),
-			self.prec,
+			round_to(root, (self.exp - padding) / 2, sticky, self.prec), self.prec
 		)
 	)
 }
@@ -491,9 +488,7 @@ fn BigFloat.to_float() Float? {
 // Formats in plain decimal notation with exactly `digits` fractional digits, rounding
 // ties to even. A negative digit count returns EINVAL.
 fn BigFloat.to_fixed(digits Int) String! {
-	if text := self.to_rat().to_fixed(
-		digits
-	) { return ok(text) }
+	if text := self.to_rat().to_fixed(digits) { return ok(text) }
 	return error(Error("bigfloat: invalid input", kind: "EINVAL"))
 }
 
@@ -603,25 +598,19 @@ fn parse_big(text String) BigInt? {
 }
 
 fn shl(value BigInt, count Int) BigInt {
-	if result := value.shift_left(
-		count
-	) { return result }
+	if result := value.shift_left(count) { return result }
 
 	panic("bigrat: shift count out of range")
 }
 
 fn shr(value BigInt, count Int) BigInt {
-	if result := value.shift_right(
-		count
-	) { return result }
+	if result := value.shift_right(count) { return result }
 
 	panic("bigrat: shift count out of range")
 }
 
 fn pow10(count Int) BigInt {
-	if result := big_int_of_int(10).pow(
-		count
-	) { return result }
+	if result := big_int_of_int(10).pow(count) { return result }
 
 	panic("pow10: negative or oversized exponent")
 }

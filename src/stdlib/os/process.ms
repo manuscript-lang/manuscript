@@ -102,9 +102,7 @@ export interface Commands {
     `options.cwd` is the child's working directory (null inherits the caller's); `options.env` adds or replaces variables on top of the inherited environment, and a name that is empty or holds `=`, or a NUL byte anywhere, returns EINVAL. A `cwd` that does not exist returns ENOENT. Neither touches the caller's own directory or environment, so concurrent tasks can run children in different directories.
     */
 	fn run(
-		program String,
-		arguments List[String],
-		options RunOptions = RunOptions(),
+		program String, arguments List[String], options RunOptions = RunOptions()
 	) CommandOutput!
 	// Starts `program` directly, without a shell, searching the PATH, and returns a
 	// live Subprocess that its scope closes. `arguments` follow the program name;
@@ -115,9 +113,7 @@ export interface Commands {
 	// kills the child's process group.
 	// `options.cwd` and `options.env` behave as in `run`.
 	fn spawn(
-		program String,
-		arguments List[String],
-		options SpawnOptions = SpawnOptions(),
+		program String, arguments List[String], options SpawnOptions = SpawnOptions()
 	) Subprocess!
 }
 
@@ -315,19 +311,11 @@ fn environment_values(environment Map[String, String]) List[String] {
 
 // The work of `run`.
 fn run_command(
-	program String,
-	arguments List[String],
-	options RunOptions,
+	program String, arguments List[String], options RunOptions
 ) CommandOutput! {
 	return msstd_process_command_run(
-		program,
-		arguments,
-		options.input,
-		options.max_output_bytes,
-		options.timeout,
-		options.cwd,
-		environment_names(options.env),
-		environment_values(options.env),
+		program, arguments, options.input, options.max_output_bytes, options.timeout,
+		options.cwd, environment_names(options.env), environment_values(options.env)
 	)
 }
 
@@ -338,16 +326,14 @@ Output beyond `options.max_output_bytes` in total across both streams returns EO
 */
 // ms: effect std.process.run
 export fn run(
-	program String,
-	arguments List[String] = [],
-	options RunOptions = RunOptions(),
+	program String, arguments List[String] = [], options RunOptions = RunOptions()
 ) Promise[CommandOutput] {
 	owned_program := program.clone()
 	owned_arguments := arguments.clone()
 	owned_options := options.clone()
 	return promise(
 		() => run_command(owned_program, owned_arguments, owned_options),
-		options: PromiseOptions(placement: Placement.Here),
+		options: PromiseOptions(placement: Placement.Here)
 	)
 }
 
@@ -361,19 +347,11 @@ export fn run(
 // `options.cwd` and `options.env` behave as in `run`.
 // ms: effect std.process.run
 export fn spawn(
-	program String,
-	arguments List[String] = [],
-	options SpawnOptions = SpawnOptions(),
+	program String, arguments List[String] = [], options SpawnOptions = SpawnOptions()
 ) Subprocess! {
 	return msstd_process_command_spawn(
-		program,
-		arguments,
-		options.stdin,
-		options.stdout,
-		options.stderr,
-		options.cwd,
-		environment_names(options.env),
-		environment_values(options.env),
+		program, arguments, options.stdin, options.stdout, options.stderr, options.cwd,
+		environment_names(options.env), environment_values(options.env)
 	)
 }
 
@@ -423,9 +401,7 @@ export fn initialize_groups(username String, gid Int) Void! {
 // Windows.
 // ms: effect std.process.run
 export fn replace(
-	program String,
-	arguments List[String],
-	environment Map[String, String],
+	program String, arguments List[String], environment Map[String, String]
 ) Void! {
 	var names List[String] = []
 	var values List[String] = []

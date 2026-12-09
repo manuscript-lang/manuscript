@@ -21,7 +21,7 @@ test "an optional that contains itself is boxed" {
 	module.structs = [
 		record("Node", [MIR_TY_INT, MIR_TY_NULLABLE_BASE + node]),
 		record("Holder", [MIR_TY_NULLABLE_BASE + node]),
-		record("Plain", [MIR_TY_INT, MIR_TY_NULLABLE_BASE + MIR_TY_INT]),
+		record("Plain", [MIR_TY_INT, MIR_TY_NULLABLE_BASE + MIR_TY_INT])
 	]
 	expect_equal(boxed_opts(module), [node])?
 }
@@ -33,16 +33,14 @@ test "a cycle through two records boxes one optional" {
 	b := MIR_TY_STRUCT_BASE + 1
 	var module = MirModule(funcs: [])
 	module.structs = [
-		record("A", [MIR_TY_NULLABLE_BASE + b]),
-		record("B", [MIR_TY_NULLABLE_BASE + a]),
+		record("A", [MIR_TY_NULLABLE_BASE + b]), record("B", [MIR_TY_NULLABLE_BASE + a])
 	]
 	expect_equal(boxed_opts(module), [a])?
 
 	// Reversed declaration order still boxes "A" (now at index 1).
 	var rev = MirModule(funcs: [])
 	rev.structs = [
-		record("B", [MIR_TY_NULLABLE_BASE + b]),
-		record("A", [MIR_TY_NULLABLE_BASE + a]),
+		record("B", [MIR_TY_NULLABLE_BASE + b]), record("A", [MIR_TY_NULLABLE_BASE + a])
 	]
 	expect_equal(boxed_opts(rev), [b])?
 }

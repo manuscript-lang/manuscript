@@ -14,9 +14,7 @@ fn describes(name, receiver String) Bool {
 	}
 	if name == "SignedIntegerOperations" {
 		return (
-			receiver == "Int"
-			or receiver == "Int8"
-			or receiver == "Int16"
+			receiver == "Int" or receiver == "Int8" or receiver == "Int16"
 			or receiver == "Int32"
 		)
 	}
@@ -43,18 +41,15 @@ fn bundled_source(stdlib_sources Map[String, String], rel String) String {
 // integers, the floats and String.
 fn is_ordered(receiver String) Bool {
 	return (
-		receiver.starts_with("Int")
-		or receiver.starts_with("UInt")
-		or receiver.starts_with("Float")
-		or receiver == "String"
+		receiver.starts_with("Int") or receiver.starts_with("UInt")
+		or receiver.starts_with("Float") or receiver == "String"
 	)
 }
 
 // The names of the functions the prelude's core module declares on the generic type
 // `head` (`Result`, `nullable`): `fn Result[T, E].get_or`.
 export fn declared_methods(
-	stdlib_sources Map[String, String],
-	head String,
+	stdlib_sources Map[String, String], head String
 ) List[String] {
 	var names = List[String]()
 	text := bundled_source(stdlib_sources, "core/core.ms")
@@ -81,8 +76,7 @@ export fn declared_methods(
 // functions `collections/ordering.ms` writes once for every ordered type. Empty when
 // the standard library sources are not supplied.
 export fn intrinsic_members(
-	stdlib_sources Map[String, String],
-	receiver String,
+	stdlib_sources Map[String, String], receiver String
 ) List[String] {
 	var names = List[String]()
 	text := bundled_source(stdlib_sources, "core/intrinsics.ms")
@@ -204,8 +198,7 @@ export fn receiver_first_params(
 // The types a type set declared in `collections/collections.ms` admits (`Numeric`), in
 // order.
 export fn type_set_members(
-	stdlib_sources Map[String, String],
-	name String,
+	stdlib_sources Map[String, String], name String
 ) List[String] {
 	var members = List[String]()
 

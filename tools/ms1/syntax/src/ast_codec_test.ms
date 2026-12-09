@@ -62,23 +62,12 @@ test "ast_codec preserves INT64_MIN, inverted spans, and full Diagnostic metadat
 	ast.a.append(0)
 	ast.b.append(0)
 	ast.spans.append(Span(2, 20, 10))
-	ast.diags.append(
-		Diagnostic(
-			phase: "parse",
-			span: Span(2, 5, 12),
-			message: "bad token",
-			code: "MS1001",
-			notes: [DiagNote(Span(2, 1, 3), "opened here")],
-			has_end: true,
-			has_fix: false,
-			fix_span: Span(2, 5, 8),
-			fix_replacement: "foo()",
-			fix_kind: FIX_CALL,
-			fix_literal: true,
-			fix_atomic: true,
-			late: true,
-		)
-	)
+	ast.diags.append(Diagnostic(
+		phase: "parse", span: Span(2, 5, 12), message: "bad token", code: "MS1001",
+		notes: [DiagNote(Span(2, 1, 3), "opened here")], has_end: true, has_fix: false,
+		fix_span: Span(2, 5, 8), fix_replacement: "foo()", fix_kind: FIX_CALL,
+		fix_literal: true, fix_atomic: true, late: true
+	))
 
 	encoded := encode_ast(ast)
 	decoded := decode_ast(encoded, 9)
@@ -129,8 +118,7 @@ test "ast_codec rejects corrupt, bit-flipped, truncated, and oversized payloads 
 	// Single-byte payload bit-flip is caught by the SHA-256 trailer.
 	mid := good.length() / 2
 	flipped := good.with_value(
-		mid,
-		((good.get(mid).to_int() + 1) % 256).to_uint8() or 0,
+		mid, ((good.get(mid).to_int() + 1) % 256).to_uint8() or 0
 	)
 	expect_true(decode_ast(flipped, 1) == null)?
 

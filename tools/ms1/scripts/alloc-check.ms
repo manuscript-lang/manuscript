@@ -31,9 +31,7 @@ reports := ["double free", "free(): ", "corrupted", "invalid pointer", "malloc()
 
 // Whether `source` is a fixture that records a plain passing `test` run.
 fn plain_test(source String) Bool {
-	if not source.contains(
-		"conform: phase=test"
-	) { return false }
+	if not source.contains("conform: phase=test") { return false }
 	if not source.contains("expect-exit: 0") { return false }
 
 	for module in solitary {
@@ -68,16 +66,13 @@ fn sweep(ms1 String, files List[String]) List[String] {
 	args.extend(files)
 
 	if out := run(
-		ms1.clone(),
-		args,
-		RunOptions(timeout: seconds(900), env: {"MS_ALLOC_LIBC": "1"}),
+		ms1.clone(), args,
+		RunOptions(timeout: seconds(900), env: {"MS_ALLOC_LIBC": "1"})
 	).wait() {
 		text := (out.stderr.decode_utf8() or "") + (out.stdout.decode_utf8() or "")
 		for line in text.split("\n") {
 			for report in reports {
-				if line.contains(
-					report
-				) { found.append(f"{names}: {line}") }
+				if line.contains(report) { found.append(f"{names}: {line}") }
 			}
 		}
 	} else {

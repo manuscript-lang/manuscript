@@ -113,7 +113,7 @@ static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_AltNew] = R_C, [MOP_AltView] = R_C, [MOP_AltPlain] = R_C, [MOP_AltBorrow] = R_C,
   [MOP_AltTag] = R1(0, MT_ALT, MT_INT), [MOP_AltGet] = R_C, [MOP_AltUnbox] = R_C, [MOP_AltTake] = R_C,
   [MOP_AltRelease] = R_C, [MOP_Free] = R1(0, MT_ANY, MT_NO_RES), [MOP_ListNew] = R1(0, MT_INT, MT_LIST),
-  [MOP_ListLit] = R_C, [MOP_ListConstView] = R_C, [MOP_ListLen] = R1(0, MT_SEQ, MT_INT),
+  [MOP_ListLit] = R_C, [MOP_ConstView] = R_C, [MOP_ListLen] = R1(0, MT_SEQ, MT_INT),
   [MOP_ListGet] = R2(0, MT_SEQ, MT_INT, MT_ELEM),
   [MOP_ListGetU] = R2(0, MT_SEQ, MT_INT, MT_ELEM), [MOP_ListTake] = R2(0, MT_SEQ, MT_INT, MT_ELEM),
   [MOP_ListSetU] = R3(0, MT_LIST, MT_INT, MT_ELEM, MT_SAME0), [MOP_ListPush] = R2(0, MT_LIST, MT_ELEM, MT_SAME0),
@@ -348,10 +348,9 @@ static const char *mvt_custom(const MvtCx *c) {
     if (!c->has_res || !mvt_elem_of(c, c->res, MK_LIST, &elem)) { return "list.lit yields a list"; }
     for (uint32_t i = 0; i < c->n; i++) { if (mvt_t(c, i) != elem) { return mvt_mismatch(c, "element", mvt_t(c, i), elem); } }
     return NULL;
-  case MOP_ListConstView: MVT_TRY(mvt_arity(c, 0));
-    if (!c->has_res || !mvt_elem_of(c, c->res, MK_LIST, &elem)) { return "list.const.view yields a list"; }
-    return mvt_want(im->tag == MI_INT && (uint64_t)im->i < c->m->list_consts.len &&
-                    (elem == MIR_BOOL || mvt_is_float(c, elem) || mvt_is_int(c, elem)), "bad list.const.view");
+  case MOP_ConstView: MVT_TRY(mvt_arity(c, 0));
+    if (!c->has_res || !(mvt_elem_of(c, c->res, MK_LIST, &elem) || mir_ty_is_map_or_set(c->m, c->res))) { return "const.view yields a list or a map"; }
+    return mvt_want(im->tag == MI_INT && (uint64_t)im->i < c->m->list_consts.len, "bad const.view");
   case MOP_OptView: MVT_TRY(mvt_arity(c, 1));
     return mvt_want(c->has_res && mvt_elem_of(c, c->res, MK_OPT, &elem) && elem == mvt_t(c, 0) &&
                     !mir_layouts_opt_boxed(c->v->layouts, mvt_t(c, 0)), "bad opt.view");

@@ -27,9 +27,7 @@ fn source_files(dir String, var out List[String]) Void {
 	if listed.is_error() { return }
 
 	for entry in listed.get().sorted((a, b) => a.name.compare(b.name)) {
-		if entry.name.starts_with(
-			"."
-		) { continue }
+		if entry.name.starts_with(".") { continue }
 
 		path := join([dir.clone(), entry.name.clone()])
 
@@ -54,14 +52,8 @@ fn search_input(file, cwd, query String, tests Bool) Found {
 	project := loaded.get()
 	model := map_project(project.graph.clone(), project.hir.clone(), cwd)
 	return Found(
-		project_matches(
-			project.graph.clone(),
-			project.hir.clone(),
-			model,
-			cwd,
-			query,
-		),
-		project.graph.modules.map(m => m.path.clone()),
+		project_matches(project.graph.clone(), project.hir.clone(), model, cwd, query),
+		project.graph.modules.map(m => m.path.clone())
 	)
 }
 
@@ -81,9 +73,7 @@ fn compare_match(a, b ProjectMatch) Int {
 
 fn same_place(a, b ProjectMatch) Bool {
 	return (
-		a.path == b.path
-		and a.line == b.line
-		and a.column == b.column
+		a.path == b.path and a.line == b.line and a.column == b.column
 		and a.name == b.name
 	)
 }

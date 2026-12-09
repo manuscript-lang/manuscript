@@ -110,12 +110,10 @@ export fn decode_ppm(data Bytes, max_pixels Int?) Raster! {
 // `channels`) return EINVAL.
 export fn encode_ppm(width, height, channels Int, pixels List[UInt8]) Bytes! {
 	if channels % 2 == 0 {
-		return error(
-			Error(
-				"image: PNM cannot store alpha; convert to Rgb or Gray first",
-				kind: "EINVAL",
-			)
-		)
+		return error(Error(
+			"image: PNM cannot store alpha; convert to Rgb or Gray first",
+			kind: "EINVAL"
+		))
 	}
 
 	var out = BytesBuilder()

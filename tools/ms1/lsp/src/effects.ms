@@ -29,9 +29,7 @@ fn permitted(source String) List[String] {
 }
 
 fn relative(root, path String) String {
-	prefix := if root.ends_with(
-		"/"
-	) { root.clone() } else { root + "/" }
+	prefix := if root.ends_with("/") { root.clone() } else { root + "/" }
 	if path.starts_with(prefix) {
 		return path.slice(prefix.length(), path.length()).clone()
 	}
@@ -42,9 +40,7 @@ fn relative(root, path String) String {
 fn is_extern_function(ast Ast, at Int) Bool {
 	for decl in ast.decls {
 		span := ast.span(decl)
-		if ast.tag(
-			decl
-		) != NK_FN_DECL or at < span.start.to_int() { continue }
+		if ast.tag(decl) != NK_FN_DECL or at < span.start.to_int() { continue }
 		if at >= span.end.to_int() { continue }
 
 		ex := ast.rhs(decl).to_int()
@@ -59,9 +55,7 @@ fn is_extern_function(ast Ast, at Int) Bool {
 fn function_start(ast Ast, at Int) Int {
 	for decl in ast.decls {
 		span := ast.span(decl)
-		if ast.tag(
-			decl
-		) != NK_FN_DECL { continue }
+		if ast.tag(decl) != NK_FN_DECL { continue }
 		if at >= span.start.to_int() and at < span.end.to_int() {
 			return span.start.to_int()
 		}
@@ -73,13 +67,7 @@ fn function_start(ast Ast, at Int) Int {
 // The effects of the function declared at `at` of the module `path`: the lines the
 // hover shows below its signature, or empty for a declaration that is not a function.
 export fn effects_block(
-	graph ProjectGraph,
-	hir HirModule,
-	root,
-	path,
-	source String,
-	ast Ast,
-	at Int,
+	graph ProjectGraph, hir HirModule, root, path, source String, ast Ast, at Int
 ) String {
 	start := function_start(ast, at)
 	if start < 0 { return "" }
@@ -100,9 +88,7 @@ export fn effects_block(
 		for fact in model.facts {
 			is_callable := fact.kind == "fn" or fact.kind == "method"
 			if (
-				fact.file == file
-				and is_callable
-				and fact.from <= start
+				fact.file == file and is_callable and fact.from <= start
 				and start < fact.to
 			) {
 				names = fact.effects.clone()

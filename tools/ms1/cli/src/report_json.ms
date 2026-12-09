@@ -203,8 +203,7 @@ export fn render_compact[T Data](value T) String {
 }
 
 export fn diagnostics_document(
-	diagnostics List[JsonDiag],
-	text JsonText? = null,
+	diagnostics List[JsonDiag], text JsonText? = null
 ) DiagnosticsDocument {
 	return DiagnosticsDocument(1, diagnostics.clone(), text.clone())
 }

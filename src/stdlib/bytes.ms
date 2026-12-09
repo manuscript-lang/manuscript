@@ -161,9 +161,7 @@ fn Bytes.ends_with(suffix Bytes) Bool {
 	return (
 		n <= self.length()
 		and memcmp(
-			self.view(self.length() - n, self.length()).data(),
-			suffix.data(),
-			n,
+			self.view(self.length() - n, self.length()).data(), suffix.data(), n
 		) == 0
 	)
 }
@@ -638,8 +636,7 @@ extern fn msrt_bytesbuilder_append(var builder BytesBuilder, value UInt8) Void
 
 // Appends the bytes of `values` to `builder`.
 extern fn msrt_bytesbuilder_append_bytes(
-	var builder BytesBuilder,
-	hold values Bytes,
+	var builder BytesBuilder, hold values Bytes
 ) Void
 
 // The appended bytes of `builder`, which is left empty.

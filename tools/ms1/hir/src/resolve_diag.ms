@@ -51,8 +51,7 @@ fn lookup_binding_habit(name String) BindingHabit? {
 	}
 	if name == "Ok" {
 		return BindingHabit(
-			"write the lowercase ok(value) for a successful Result",
-			"ok",
+			"write the lowercase ok(value) for a successful Result", "ok"
 		)
 	}
 	if name == "Err" or name == "err" or name == "Error" {
@@ -75,15 +74,11 @@ fn lookup_binding_habit(name String) BindingHabit? {
 	}
 	if name == "str" or name == "toString" or name == "repr" or name == "sprintf" {
 		return BindingHabit(
-			"to make text, interpolate: f\"{value}\", or call value.to_string()",
-			null,
+			"to make text, interpolate: f\"{value}\", or call value.to_string()", null
 		)
 	}
 	if (
-		name == "int"
-		or name == "parseInt"
-		or name == "atoi"
-		or name == "Number"
+		name == "int" or name == "parseInt" or name == "atoi" or name == "Number"
 		or name == "parse_int"
 	) {
 		return BindingHabit(
@@ -110,14 +105,8 @@ fn lookup_binding_habit(name String) BindingHabit? {
 		)
 	}
 	if (
-		name == "console"
-		or name == "System"
-		or name == "fmt"
-		or name == "os"
-		or name == "println"
-		or name == "printf"
-		or name == "puts"
-		or name == "echo"
+		name == "console" or name == "System" or name == "fmt" or name == "os"
+		or name == "println" or name == "printf" or name == "puts" or name == "echo"
 	) {
 		return BindingHabit(
 			f"there is no {name}: use print(value), which writes any value and a newline; for write errors or bytes import stdout from \"@std/io/io.ms\" and call stdout().write(\"text\\n\")",
@@ -125,13 +114,8 @@ fn lookup_binding_habit(name String) BindingHabit? {
 		)
 	}
 	if (
-		name == "spawn"
-		or name == "Promise"
-		or name == "Future"
-		or name == "Thread"
-		or name == "thread"
-		or name == "setTimeout"
-		or name == "setInterval"
+		name == "spawn" or name == "Promise" or name == "Future" or name == "Thread"
+		or name == "thread" or name == "setTimeout" or name == "setInterval"
 	) {
 		return BindingHabit(
 			f"there is no free {name}: start concurrent work with promise(() => ...) from \"@std/concurrency/promise.ms\" and call wait() on the returned Promise",
@@ -139,15 +123,9 @@ fn lookup_binding_habit(name String) BindingHabit? {
 		)
 	}
 	if (
-		name == "filesystem"
-		or name == "network"
-		or name == "commands"
-		or name == "control"
-		or name == "system"
-		or name == "clock"
-		or name == "wall_clock"
-		or name == "entropy"
-		or name == "terminal"
+		name == "filesystem" or name == "network" or name == "commands"
+		or name == "control" or name == "system" or name == "clock"
+		or name == "wall_clock" or name == "entropy" or name == "terminal"
 		or name == "files"
 	) {
 		return BindingHabit(
@@ -161,13 +139,8 @@ fn lookup_binding_habit(name String) BindingHabit? {
 
 fn lookup_type_habit(name String) String? {
 	if (
-		name == "Integer"
-		or name == "long"
-		or name == "Long"
-		or name == "i64"
-		or name == "int64"
-		or name == "number"
-		or name == "Number"
+		name == "Integer" or name == "long" or name == "Long" or name == "i64"
+		or name == "int64" or name == "number" or name == "Number"
 	) {
 		return "Int"
 	}
@@ -175,31 +148,21 @@ fn lookup_type_habit(name String) String? {
 		return "Float"
 	}
 	if (
-		name == "str"
-		or name == "Str"
-		or name == "string"
-		or name == "char"
-		or name == "Char"
-		or name == "Text"
+		name == "str" or name == "Str" or name == "string" or name == "char"
+		or name == "Char" or name == "Text"
 	) {
 		return "String"
 	}
 	if name == "boolean" or name == "Boolean" or name == "bool" { return "Bool" }
 	if name == "void" or name == "None" or name == "NoneType" { return "Void" }
 	if (
-		name == "Vec"
-		or name == "Vector"
-		or name == "Array"
-		or name == "ArrayList"
+		name == "Vec" or name == "Vector" or name == "Array" or name == "ArrayList"
 		or name == "array"
 	) {
 		return "List"
 	}
 	if (
-		name == "Dict"
-		or name == "Dictionary"
-		or name == "HashMap"
-		or name == "dict"
+		name == "Dict" or name == "Dictionary" or name == "HashMap" or name == "dict"
 		or name == "TreeMap"
 	) {
 		return "Map"
@@ -210,27 +173,14 @@ fn lookup_type_habit(name String) String? {
 }
 
 export fn emit_point_resolution(
-	var cx Checker,
-	file,
-	off UInt32,
-	code,
-	message String,
-	has_fix Bool,
-	fix_span Span,
-	fix_rep String,
+	var cx Checker, file, off UInt32, code, message String, has_fix Bool, fix_span Span,
+	fix_rep String
 ) Void {
-	cx.hir.diags.append(
-		Diagnostic(
-			"resolution",
-			Span(file, off, off),
-			message.clone(),
-			code: code.clone(),
-			has_end: false,
-			has_fix: has_fix,
-			fix_span: fix_span.clone(),
-			fix_replacement: fix_rep.clone(),
-		)
-	)
+	cx.hir.diags.append(Diagnostic(
+		"resolution", Span(file, off, off), message.clone(), code: code.clone(),
+		has_end: false, has_fix: has_fix, fix_span: fix_span.clone(),
+		fix_replacement: fix_rep.clone()
+	))
 }
 
 export fn report_ambiguous_case(var cx Checker, move span Span, name String) Void {
@@ -321,25 +271,13 @@ export fn report_unknown_binding(var cx Checker, move span Span, name String) Vo
 
 		if ed != null {
 			emit_point_resolution(
-				cx,
-				file,
-				off,
-				"MS2001",
-				f"unknown binding {name}; {habit.text}",
-				true,
-				name_sp,
-				ed.clone(),
+				cx, file, off, "MS2001", f"unknown binding {name}; {habit.text}", true,
+				name_sp, ed.clone()
 			)
 		} else {
 			emit_point_resolution(
-				cx,
-				file,
-				off,
-				"MS2001",
-				f"unknown binding {name}; {habit.text}",
-				false,
-				Span(0, 0, 0),
-				"",
+				cx, file, off, "MS2001", f"unknown binding {name}; {habit.text}", false,
+				Span(0, 0, 0), ""
 			)
 		}
 
@@ -370,14 +308,9 @@ export fn report_unknown_binding(var cx Checker, move span Span, name String) Vo
 
 	if std_mod != null {
 		emit_point_resolution(
-			cx,
-			file,
-			off,
-			"MS2001",
-			f"unknown binding {name}; add: import {name} from \"{std_mod}\"",
-			true,
-			Span(file, 0, 0),
-			f"import {name} from \"{std_mod}\"\n",
+			cx, file, off, "MS2001",
+			f"unknown binding {name}; add: import {name} from \"{std_mod}\"", true,
+			Span(file, 0, 0), f"import {name} from \"{std_mod}\"\n"
 		)
 		return
 	}
@@ -392,14 +325,8 @@ export fn report_unknown_binding(var cx Checker, move span Span, name String) Vo
 
 	if near != null {
 		emit_point_resolution(
-			cx,
-			file,
-			off,
-			"MS2001",
-			f"unknown binding {name}; did you mean '{near}'?",
-			false,
-			Span(0, 0, 0),
-			"",
+			cx, file, off, "MS2001", f"unknown binding {name}; did you mean '{near}'?",
+			false, Span(0, 0, 0), ""
 		)
 		return
 	}
@@ -431,14 +358,9 @@ export fn report_unknown_type(var cx Checker, move span Span, name String) Void 
 		}
 		at_import := import_point(source).to_uint32() or 0
 		emit_point_resolution(
-			cx,
-			file,
-			off,
-			"MS2001",
-			f"unknown type {name}; add: import {name} from \"{std_mod}\"",
-			true,
-			Span(file, at_import, at_import),
-			f"import {name} from \"{std_mod}\"\n",
+			cx, file, off, "MS2001",
+			f"unknown type {name}; add: import {name} from \"{std_mod}\"", true,
+			Span(file, at_import, at_import), f"import {name} from \"{std_mod}\"\n"
 		)
 		return
 	}
@@ -475,14 +397,8 @@ export fn report_unknown_type(var cx Checker, move span Span, name String) Void 
 
 	if thabit != null {
 		emit_point_resolution(
-			cx,
-			file,
-			off,
-			"MS2001",
-			f"unknown type {name}; did you mean '{thabit}'?",
-			false,
-			Span(0, 0, 0),
-			"",
+			cx, file, off, "MS2001", f"unknown type {name}; did you mean '{thabit}'?",
+			false, Span(0, 0, 0), ""
 		)
 		return
 	}
@@ -502,14 +418,8 @@ export fn report_unknown_type(var cx Checker, move span Span, name String) Void 
 
 	if near != null {
 		emit_point_resolution(
-			cx,
-			file,
-			off,
-			"MS2001",
-			f"unknown type {name}; did you mean '{near}'?",
-			false,
-			Span(0, 0, 0),
-			"",
+			cx, file, off, "MS2001", f"unknown type {name}; did you mean '{near}'?",
+			false, Span(0, 0, 0), ""
 		)
 		return
 	}
@@ -528,39 +438,18 @@ export fn report_unknown_type(var cx Checker, move span Span, name String) Void 
 
 fn is_known_type_name(cx Checker, name String) Bool {
 	if (
-		name == "Int"
-		or name == "Int8"
-		or name == "Int16"
-		or name == "Int32"
-		or name == "Int64"
-		or name == "UInt8"
-		or name == "UInt16"
-		or name == "UInt32"
-		or name == "UInt64"
-		or name == "Float"
-		or name == "Float32"
-		or name == "Float64"
-		or name == "Bool"
-		or name == "String"
-		or name == "Void"
-		or name == "Never"
-		or name == "Promise"
-		or name == "Range"
-		or name == "?"
-		or name == "!"
+		name == "Int" or name == "Int8" or name == "Int16" or name == "Int32"
+		or name == "Int64" or name == "UInt8" or name == "UInt16" or name == "UInt32"
+		or name == "UInt64" or name == "Float" or name == "Float32" or name == "Float64"
+		or name == "Bool" or name == "String" or name == "Void" or name == "Never"
+		or name == "Promise" or name == "Range" or name == "?" or name == "!"
 		or is_prelude_type_name(name)
 	) {
 		return true
 	}
-	if cx.type_subst.contains(
-		name
-	) { return true }
-	if cx.struct_id(
-		name
-	) != null { return true }
-	if cx.enum_id(
-		name
-	) != null { return true }
+	if cx.type_subst.contains(name) { return true }
+	if cx.struct_id(name) != null { return true }
+	if cx.enum_id(name) != null { return true }
 	if cx.alias_id(name) != null { return true }
 
 	return false
@@ -668,11 +557,7 @@ export fn type_param_span_at(source String, after_end, file UInt32, idx Int) Spa
 
 // Reports any non-defaulted type parameter that follows a defaulted one.
 export fn check_default_type_param_order(
-	var cx Checker,
-	source String,
-	ast Ast,
-	decl UInt32,
-	skip Int,
+	var cx Checker, source String, ast Ast, decl UInt32, skip Int
 ) Void {
 	infos := ast.type_param_info_after(decl, skip)
 	if infos.is_empty() { return }
@@ -778,8 +663,7 @@ fn find_word_in_range(source String, start, end Int, word String) Int {
 		if source.view(i, i + wlen) == word {
 			before_ok := i == 0 or not is_word_ch(bytes.get(i - 1))
 			after_ok := (
-				i + wlen >= bytes.length()
-				or not is_word_ch(bytes.get(i + wlen))
+				i + wlen >= bytes.length() or not is_word_ch(bytes.get(i + wlen))
 			)
 			if before_ok and after_ok { return i }
 		}
@@ -792,9 +676,7 @@ fn find_word_in_range(source String, start, end Int, word String) Int {
 
 fn is_word_ch(b UInt8) Bool {
 	return (
-		(b >= 65 and b <= 90)
-		or (b >= 97 and b <= 122)
-		or (b >= 48 and b <= 57)
+		(b >= 65 and b <= 90) or (b >= 97 and b <= 122) or (b >= 48 and b <= 57)
 		or b == 95
 	)
 }
@@ -853,9 +735,7 @@ fn collect_module_private_decls(ast Ast) Map[String, Bool] {
 				out[ast.strings.get(ast.lhs(decl)).clone()] = true
 			}
 		} else if (
-			tag == NK_CONST_DECL
-			or tag == NK_TYPE_DECL
-			or tag == NK_ENUM_DECL
+			tag == NK_CONST_DECL or tag == NK_TYPE_DECL or tag == NK_ENUM_DECL
 			or tag == NK_INTERFACE_DECL
 		) {
 			ex := ast.rhs(decl).to_int()
@@ -929,10 +809,7 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 
 				if alias != orig {
 					alias_at := find_word_in_range(
-						mod.source,
-						search_from,
-						decl_e,
-						alias,
+						mod.source, search_from, decl_e, alias
 					)
 
 					if alias_at >= 0 {
@@ -942,9 +819,8 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 				}
 
 				name_sp := Span(
-					mod.id,
-					name_off.to_uint32() or 0,
-					(name_off + orig.length()).to_uint32() or 0,
+					mod.id, name_off.to_uint32() or 0,
+					(name_off + orig.length()).to_uint32() or 0
 				)
 
 				// MS2002/MS2001: second import binding the same local name in this
@@ -952,29 +828,23 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 				if seen_imports.contains(alias) {
 					earlier_non_prelude := seen_imports.get(alias) or false
 					local_sp := Span(
-						mod.id,
-						local_off.to_uint32() or 0,
-						local_off.to_uint32() or 0,
+						mod.id, local_off.to_uint32() or 0, local_off.to_uint32() or 0
 					)
 
 					if earlier_non_prelude {
-						cx.hir.diags.append(
-							Diagnostic(
-								"resolution",
-								local_sp,
-								f"import {alias} collides with another {alias} in this module; rename one with 'import {orig} as other_name from ...'",
-								code: "MS2002",
-							)
-						)
+						cx.hir.diags.append(Diagnostic(
+							"resolution",
+							local_sp,
+							f"import {alias} collides with another {alias} in this module; rename one with 'import {orig} as other_name from ...'",
+							code: "MS2002",
+						))
 					} else {
-						cx.hir.diags.append(
-							Diagnostic(
-								"resolution",
-								local_sp,
-								f"duplicate or intrinsic name {alias}; this name is already declared, imported, or built in, so rename one of them",
-								code: "MS2001",
-							)
-						)
+						cx.hir.diags.append(Diagnostic(
+							"resolution",
+							local_sp,
+							f"duplicate or intrinsic name {alias}; this name is already declared, imported, or built in, so rename one of them",
+							code: "MS2001",
+						))
 					}
 				}
 
@@ -1004,26 +874,18 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 					if exported_here {
 						fix := import_fix(
 							mod.source,
-							ImportItem(
-								mod.id,
-								clause_off,
-								name_off,
-								alias != orig,
-								nc,
-							),
+							ImportItem(mod.id, clause_off, name_off, alias != orig, nc)
 						)
-						cx.hir.diags.append(
-							Diagnostic(
-								"resolution",
-								name_sp,
-								f"redundant prelude import {orig}; remove {orig} from this import and use its prelude declaration directly",
-								code: "MS2003",
-								has_end: true,
-								has_fix: fix.found,
-								fix_span: fix.span.clone(),
-								fix_replacement: fix.text.clone(),
-							)
-						)
+						cx.hir.diags.append(Diagnostic(
+							"resolution",
+							name_sp,
+							f"redundant prelude import {orig}; remove {orig} from this import and use its prelude declaration directly",
+							code: "MS2003",
+							has_end: true,
+							has_fix: fix.found,
+							fix_span: fix.span.clone(),
+							fix_replacement: fix.text.clone(),
+						))
 						seen_imports[alias.clone()] = false
 						continue
 					}
@@ -1043,31 +905,21 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 						if q_at != null {
 							has_qfix = true
 							qfix_sp = Span(
-								mod.id,
-								(
-									decl_s
-									+ q_at
-								).to_uint32() or 0,
-								(
-									decl_s
-									+ q_at
-									+ old_q.length()
-								).to_uint32() or 0,
+								mod.id, (decl_s + q_at).to_uint32() or 0,
+								(decl_s + q_at + old_q.length()).to_uint32() or 0
 							)
 						}
 
-						cx.hir.diags.append(
-							Diagnostic(
-								"resolution",
-								name_sp,
-								f"unknown standard module {spec}; it was renamed: import '{new_spec}'",
-								code: "MS2002",
-								has_end: true,
-								has_fix: has_qfix,
-								fix_span: qfix_sp,
-								fix_replacement: f"\"{new_spec}\"",
-							)
-						)
+						cx.hir.diags.append(Diagnostic(
+							"resolution",
+							name_sp,
+							f"unknown standard module {spec}; it was renamed: import '{new_spec}'",
+							code: "MS2002",
+							has_end: true,
+							has_fix: has_qfix,
+							fix_span: qfix_sp,
+							fix_replacement: f"\"{new_spec}\"",
+						))
 						seen_imports[alias.clone()] = false
 						continue
 					}
@@ -1092,15 +944,9 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 						msg = f"{msg}{unknown_module_hint(cx, spec, orig)}"
 					}
 
-					cx.hir.diags.append(
-						Diagnostic(
-							"resolution",
-							name_sp,
-							msg,
-							code: "MS2002",
-							has_end: true,
-						)
-					)
+					cx.hir.diags.append(Diagnostic(
+						"resolution", name_sp, msg, code: "MS2002", has_end: true
+					))
 					seen_imports[alias.clone()] = false
 					continue
 				}
@@ -1159,15 +1005,9 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 						}
 					}
 
-					cx.hir.diags.append(
-						Diagnostic(
-							"resolution",
-							name_sp,
-							msg,
-							code: "MS2002",
-							has_end: true,
-						)
-					)
+					cx.hir.diags.append(Diagnostic(
+						"resolution", name_sp, msg, code: "MS2002", has_end: true
+					))
 				}
 
 				seen_imports[alias.clone()] = false
@@ -1179,29 +1019,21 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 }
 
 fn check_private_type_name(
-	var cx Checker,
-	ast Ast,
-	name String,
-	decl_pos Span,
-	private_types Set[String],
-	private_aliases Map[String, UInt32],
-	tparams Set[String],
-	var reported,
-	visited_aliases Set[String],
+	var cx Checker, ast Ast, name String, decl_pos Span, private_types Set[String],
+	private_aliases Map[String, UInt32], tparams Set[String], var reported,
+	visited_aliases Set[String]
 ) Void {
 	if tparams.contains(name) { return }
 
 	if private_types.contains(name) {
 		if not reported.contains(name) {
 			reported.add(name.clone())
-			cx.hir.diags.append(
-				Diagnostic(
-					"type",
-					decl_pos.clone(),
-					f"public signature exposes private type {name}; add 'export' to its declaration or keep the function private",
-					code: "MS3000",
-				)
-			)
+			cx.hir.diags.append(Diagnostic(
+				"type",
+				decl_pos.clone(),
+				f"public signature exposes private type {name}; add 'export' to its declaration or keep the function private",
+				code: "MS3000",
+			))
 		}
 
 		return
@@ -1212,29 +1044,16 @@ fn check_private_type_name(
 	if alias_rhs != null and not visited_aliases.contains(name) {
 		visited_aliases.add(name.clone())
 		walk_public_type(
-			cx,
-			ast,
-			alias_rhs,
-			decl_pos,
-			private_types,
-			private_aliases,
-			Set[String](),
-			reported,
-			visited_aliases,
+			cx, ast, alias_rhs, decl_pos, private_types, private_aliases, Set[String](),
+			reported, visited_aliases
 		)
 	}
 }
 
 fn walk_public_type(
-	var cx Checker,
-	ast Ast,
-	ty_node UInt32,
-	decl_pos Span,
-	private_types Set[String],
-	private_aliases Map[String, UInt32],
-	tparams Set[String],
-	var reported,
-	visited_aliases Set[String],
+	var cx Checker, ast Ast, ty_node UInt32, decl_pos Span, private_types Set[String],
+	private_aliases Map[String, UInt32], tparams Set[String], var reported,
+	visited_aliases Set[String]
 ) Void {
 	if ty_node == AST_NONE { return }
 
@@ -1245,27 +1064,13 @@ fn walk_public_type(
 		cnt := ast.extra[ex].to_int()
 		for i in 0..cnt {
 			walk_public_type(
-				cx,
-				ast,
-				ast.extra[ex + 1 + i],
-				decl_pos,
-				private_types,
-				private_aliases,
-				tparams,
-				reported,
-				visited_aliases,
+				cx, ast, ast.extra[ex + 1 + i], decl_pos, private_types,
+				private_aliases, tparams, reported, visited_aliases
 			)
 		}
 		walk_public_type(
-			cx,
-			ast,
-			ast.rhs(ty_node),
-			decl_pos,
-			private_types,
-			private_aliases,
-			tparams,
-			reported,
-			visited_aliases,
+			cx, ast, ast.rhs(ty_node), decl_pos, private_types, private_aliases,
+			tparams, reported, visited_aliases
 		)
 		return
 	}
@@ -1278,27 +1083,13 @@ fn walk_public_type(
 	if name_id == 0 {
 		if ex + 1 < ast.extra.length() and (ast.extra[ex] == 2 or ast.extra[ex] == 3) {
 			walk_public_type(
-				cx,
-				ast,
-				ast.extra[ex + 1],
-				decl_pos,
-				private_types,
-				private_aliases,
-				tparams,
-				reported,
-				visited_aliases,
+				cx, ast, ast.extra[ex + 1], decl_pos, private_types, private_aliases,
+				tparams, reported, visited_aliases
 			)
 			if ast.extra[ex] == 3 and ex + 2 < ast.extra.length() {
 				walk_public_type(
-					cx,
-					ast,
-					ast.extra[ex + 2],
-					decl_pos,
-					private_types,
-					private_aliases,
-					tparams,
-					reported,
-					visited_aliases,
+					cx, ast, ast.extra[ex + 2], decl_pos, private_types,
+					private_aliases, tparams, reported, visited_aliases
 				)
 			}
 			return
@@ -1306,26 +1097,12 @@ fn walk_public_type(
 
 		if ast.is_union_type(ty_node) and ex + 1 < ast.extra.length() {
 			walk_public_type(
-				cx,
-				ast,
-				ast.extra[ex],
-				decl_pos,
-				private_types,
-				private_aliases,
-				tparams,
-				reported,
-				visited_aliases,
+				cx, ast, ast.extra[ex], decl_pos, private_types, private_aliases,
+				tparams, reported, visited_aliases
 			)
 			walk_public_type(
-				cx,
-				ast,
-				ast.extra[ex + 1],
-				decl_pos,
-				private_types,
-				private_aliases,
-				tparams,
-				reported,
-				visited_aliases,
+				cx, ast, ast.extra[ex + 1], decl_pos, private_types, private_aliases,
+				tparams, reported, visited_aliases
 			)
 		}
 
@@ -1334,43 +1111,24 @@ fn walk_public_type(
 
 	name := ast.strings.get(name_id).clone()
 	check_private_type_name(
-		cx,
-		ast,
-		name,
-		decl_pos,
-		private_types,
-		private_aliases,
-		tparams,
-		reported,
-		visited_aliases,
+		cx, ast, name, decl_pos, private_types, private_aliases, tparams, reported,
+		visited_aliases
 	)
 
 	if ex + 1 < ast.extra.length() {
 		argc := ast.extra[ex + 1].to_int()
 		for i in 0..argc {
 			walk_public_type(
-				cx,
-				ast,
-				ast.extra[ex + 2 + i],
-				decl_pos,
-				private_types,
-				private_aliases,
-				tparams,
-				reported,
-				visited_aliases,
+				cx, ast, ast.extra[ex + 2 + i], decl_pos, private_types,
+				private_aliases, tparams, reported, visited_aliases
 			)
 		}
 	}
 }
 
 fn check_public_fn_sig(
-	var cx Checker,
-	ast Ast,
-	fn_decl UInt32,
-	decl_pos Span,
-	private_types Set[String],
-	private_aliases Map[String, UInt32],
-	parent_tparams Set[String],
+	var cx Checker, ast Ast, fn_decl UInt32, decl_pos Span, private_types Set[String],
+	private_aliases Map[String, UInt32], parent_tparams Set[String]
 ) Void {
 	ex := ast.rhs(fn_decl).to_int()
 	pcount := ast.extra[ex + 2].to_int()
@@ -1388,69 +1146,36 @@ fn check_public_fn_sig(
 	if recv_idx < ast.extra.length() and ast.extra[recv_idx] != 0 {
 		recv_name := ast.strings.get(ast.extra[recv_idx]).clone()
 		check_private_type_name(
-			cx,
-			ast,
-			recv_name,
-			decl_pos,
-			private_types,
-			private_aliases,
-			tparams,
-			reported,
-			visited_aliases,
+			cx, ast, recv_name, decl_pos, private_types, private_aliases, tparams,
+			reported, visited_aliases
 		)
 	}
 
 	for i in 0..pcount {
 		if ptype_base + i < ast.extra.length() {
 			walk_public_type(
-				cx,
-				ast,
-				ast.extra[ptype_base + i],
-				decl_pos,
-				private_types,
-				private_aliases,
-				tparams,
-				reported,
-				visited_aliases,
+				cx, ast, ast.extra[ptype_base + i], decl_pos, private_types,
+				private_aliases, tparams, reported, visited_aliases
 			)
 		}
 	}
 	if ret_node_idx < ast.extra.length() {
 		walk_public_type(
-			cx,
-			ast,
-			ast.extra[ret_node_idx],
-			decl_pos,
-			private_types,
-			private_aliases,
-			tparams,
-			reported,
-			visited_aliases,
+			cx, ast, ast.extra[ret_node_idx], decl_pos, private_types, private_aliases,
+			tparams, reported, visited_aliases
 		)
 	}
 }
 
 fn check_public_site(
-	var cx Checker,
-	ast Ast,
-	ty_node UInt32,
-	decl_pos Span,
-	private_types Set[String],
-	private_aliases Map[String, UInt32],
-	tparams Set[String],
+	var cx Checker, ast Ast, ty_node UInt32, decl_pos Span, private_types Set[String],
+	private_aliases Map[String, UInt32], tparams Set[String]
 ) Void {
 	var reported = Set[String]()
 	var visited_aliases = Set[String]()
 	walk_public_type(
-		cx,
-		ast,
-		ty_node,
-		decl_pos,
-		private_types,
-		private_aliases,
-		tparams,
-		reported,
-		visited_aliases,
+		cx, ast, ty_node, decl_pos, private_types, private_aliases, tparams, reported,
+		visited_aliases
 	)
 }
 
@@ -1498,38 +1223,23 @@ fn check_module_public_exports(var cx Checker, mod Module) Void {
 			ex := ast.rhs(decl).to_int()
 			if (ast.extra[ex + 1] % 2) == 1 {
 				check_public_fn_sig(
-					cx,
-					ast,
-					decl,
-					decl_pos,
-					private_types,
-					private_aliases,
-					Set[String](),
+					cx, ast, decl, decl_pos, private_types, private_aliases,
+					Set[String]()
 				)
 			}
 		} else if tag == NK_TYPE_ALIAS {
 			if exported_aliases.contains(decl) {
 				check_public_site(
-					cx,
-					ast,
-					ast.rhs(decl),
-					decl_pos,
-					private_types,
-					private_aliases,
-					tparams,
+					cx, ast, ast.rhs(decl), decl_pos, private_types, private_aliases,
+					tparams
 				)
 			}
 		} else if tag == NK_CONST_DECL {
 			ex := ast.rhs(decl).to_int()
 			if (ast.extra[ex] % 2) == 1 and ex + 1 < ast.extra.length() {
 				check_public_site(
-					cx,
-					ast,
-					ast.extra[ex + 1],
-					decl_pos,
-					private_types,
-					private_aliases,
-					tparams,
+					cx, ast, ast.extra[ex + 1], decl_pos, private_types,
+					private_aliases, tparams
 				)
 			}
 		} else if tag == NK_TYPE_DECL {
@@ -1542,13 +1252,8 @@ fn check_module_public_exports(var cx Checker, mod Module) Void {
 					ft_idx := ex + 2 + i * 3 + 1
 					if ft_idx < ast.extra.length() {
 						check_public_site(
-							cx,
-							ast,
-							ast.extra[ft_idx],
-							decl_pos,
-							private_types,
-							private_aliases,
-							tparams,
+							cx, ast, ast.extra[ft_idx], decl_pos, private_types,
+							private_aliases, tparams
 						)
 					}
 				}
@@ -1570,13 +1275,8 @@ fn check_module_public_exports(var cx Checker, mod Module) Void {
 						if cursor + 1 >= ast.extra.length() { break }
 
 						check_public_site(
-							cx,
-							ast,
-							ast.extra[cursor + 1],
-							decl_pos,
-							private_types,
-							private_aliases,
-							tparams,
+							cx, ast, ast.extra[cursor + 1], decl_pos, private_types,
+							private_aliases, tparams
 						)
 						cursor += 2
 					}
@@ -1590,13 +1290,8 @@ fn check_module_public_exports(var cx Checker, mod Module) Void {
 				for i in 0..mcount {
 					if ex + 2 + i < ast.extra.length() {
 						check_public_fn_sig(
-							cx,
-							ast,
-							ast.extra[ex + 2 + i],
-							decl_pos,
-							private_types,
-							private_aliases,
-							tparams,
+							cx, ast, ast.extra[ex + 2 + i], decl_pos, private_types,
+							private_aliases, tparams
 						)
 					}
 				}

@@ -45,13 +45,9 @@ fn quantifiers(raw String, start UInt32, var findings List[LintFinding]) Void {
 
 		if j > i + 1 and j < bytes.length() and bytes[j] == 125 {
 			digits := bytes.view(i + 1, j).decode_utf8() or ""
-			findings.append(
-				lint_finding(
-					"MSL117",
-					start + ((i + 1).to_uint32() or 0),
-					message(digits),
-				)
-			)
+			findings.append(lint_finding(
+				"MSL117", start + ((i + 1).to_uint32() or 0), message(digits)
+			))
 		}
 
 		i = j

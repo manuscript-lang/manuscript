@@ -95,17 +95,11 @@ fn utf8_decode(bs Bytes, at Int) Utf8Rune {
 		b3 := bs[at + 3].to_int()
 
 		if (
-			b1 >= 0x80
-			and b1 <= 0xBF
-			and b2 >= 0x80
-			and b2 <= 0xBF
-			and b3 >= 0x80
+			b1 >= 0x80 and b1 <= 0xBF and b2 >= 0x80 and b2 <= 0xBF and b3 >= 0x80
 			and b3 <= 0xBF
 		) {
 			cp := (
-				(b0 - 0xF0) * 262144
-				+ (b1 - 0x80) * 4096
-				+ (b2 - 0x80) * 64
+				(b0 - 0xF0) * 262144 + (b1 - 0x80) * 4096 + (b2 - 0x80) * 64
 				+ (b3 - 0x80)
 			)
 			if cp >= 0x10000 and cp <= 0x10FFFF {
@@ -237,24 +231,18 @@ fn cell_width(c UInt32) Int {
 		return TAB_WIDTH
 	}
 	if (
-		(c >= 0x200B and c <= 0x200F)
-		or (c >= 0x0300 and c <= 0x036F)
+		(c >= 0x200B and c <= 0x200F) or (c >= 0x0300 and c <= 0x036F)
 		or (c >= 0xFE00 and c <= 0xFE0F)
 	) {
 		return 0
 	}
 
 	wide := (
-		(c >= 0x1100 and c <= 0x115F)
-		or (c >= 0x2E80 and c <= 0xA4CF)
-		or (c >= 0xAC00 and c <= 0xD7A3)
-		or (c >= 0xF900 and c <= 0xFAFF)
-		or (c >= 0xFE30 and c <= 0xFE6F)
-		or (c >= 0xFF00 and c <= 0xFF60)
-		or (c >= 0xFFE0 and c <= 0xFFE6)
-		or (c >= 0x1F300 and c <= 0x1F64F)
-		or (c >= 0x1F900 and c <= 0x1F9FF)
-		or (c >= 0x20000 and c <= 0x3FFFD)
+		(c >= 0x1100 and c <= 0x115F) or (c >= 0x2E80 and c <= 0xA4CF)
+		or (c >= 0xAC00 and c <= 0xD7A3) or (c >= 0xF900 and c <= 0xFAFF)
+		or (c >= 0xFE30 and c <= 0xFE6F) or (c >= 0xFF00 and c <= 0xFF60)
+		or (c >= 0xFFE0 and c <= 0xFFE6) or (c >= 0x1F300 and c <= 0x1F64F)
+		or (c >= 0x1F900 and c <= 0x1F9FF) or (c >= 0x20000 and c <= 0x3FFFD)
 	)
 	if wide {
 		return 2
@@ -361,10 +349,7 @@ fn line_bytes_of(src Bytes, line_num UInt32) Bytes? {
 }
 
 export fn render_snippet(
-	src String,
-	pos SourcePos,
-	has_end Bool,
-	end_pos SourcePos,
+	src String, pos SourcePos, has_end Bool, end_pos SourcePos
 ) String {
 	line := line_bytes_of(src.to_bytes(), pos.line)
 	if line == null {
@@ -430,10 +415,7 @@ export fn render_snippet(
 }
 
 export fn render_diag_with_notes(
-	d Diagnostic,
-	notes List[DiagNote],
-	src,
-	path String,
+	d Diagnostic, notes List[DiagNote], src, path String
 ) String {
 	pos := offset_to_pos(src, d.span.start)
 	has_end := d.span.end > d.span.start
@@ -495,10 +477,8 @@ fn format_display_path(root, file String) String {
 }
 
 export fn render_findings_terminal(
-	root String,
-	diags List[PrintableDiag],
-	sources Map[String, String],
-	deny_warnings Bool,
+	root String, diags List[PrintableDiag], sources Map[String, String],
+	deny_warnings Bool
 ) String {
 	var out = List[String]()
 	var errors = 0
@@ -571,10 +551,7 @@ export fn render_findings_terminal(
 
 fn json_position(file String, pos SourcePos) JsonPos {
 	return JsonPos(
-		file.clone(),
-		pos.line.to_int(),
-		pos.column.to_int(),
-		pos.offset.to_int(),
+		file.clone(), pos.line.to_int(), pos.column.to_int(), pos.offset.to_int()
 	)
 }
 
@@ -582,22 +559,14 @@ fn json_fix(file String, fix TextFix, src String, plain Bool) JsonFix {
 	start := if plain { plain_pos(src, fix.start) } else { offset_to_pos(src, fix.start) }
 	end := if plain { plain_pos(src, fix.end) } else { offset_to_pos(src, fix.end) }
 	return JsonFix(
-		json_position(file, start),
-		json_position(file, end),
-		fix.replacement.clone(),
+		json_position(file, start), json_position(file, end), fix.replacement.clone()
 	)
 }
 
 // A diagnostic of a phase, its code and subcode classified from the message.
 export fn phase_entry(
-	file,
-	phase,
-	message String,
-	pos SourcePos,
-	has_end Bool,
-	end_pos SourcePos,
-	fix TextFix?,
-	src String,
+	file, phase, message String, pos SourcePos, has_end Bool, end_pos SourcePos,
+	fix TextFix?, src String
 ) JsonEntry {
 	family := classify_diag(phase, message)
 	var entry = JsonEntry(family.clone(), message.clone(), json_position(file, pos))
@@ -626,14 +595,7 @@ export fn finding_entry(d PrintableDiag, src String) JsonEntry {
 	}
 	if not d.phase.is_empty() and d.code.is_empty() {
 		return phase_entry(
-			d.file,
-			d.phase,
-			d.message,
-			pos,
-			has_end,
-			end_pos,
-			d.fix,
-			src,
+			d.file, d.phase, d.message, pos, has_end, end_pos, d.fix, src
 		)
 	}
 
@@ -655,23 +617,15 @@ export fn finding_entry(d PrintableDiag, src String) JsonEntry {
 export fn diags_document(diags List[Diagnostic]) FindingsDocument {
 	entries := diags.map(
 		d => phase_entry(
-			"",
-			d.phase,
-			d.message,
-			SourcePos(1, 1, d.span.start),
-			d.span.end > d.span.start,
-			SourcePos(1, 1, d.span.end),
-			null,
-			"",
+			"", d.phase, d.message, SourcePos(1, 1, d.span.start),
+			d.span.end > d.span.start, SourcePos(1, 1, d.span.end), null, ""
 		)
 	)
 	return FindingsDocument(1, entries)
 }
 
 export fn findings_document(
-	diags List[PrintableDiag],
-	sources Map[String, String],
-	text JsonText? = null,
+	diags List[PrintableDiag], sources Map[String, String], text JsonText? = null
 ) FindingsDocument {
 	entries := diags.map(d => finding_entry(d, sources.get(d.file) or ""))
 	return FindingsDocument(1, entries, text.clone())

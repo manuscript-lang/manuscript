@@ -22,15 +22,13 @@ test "typed math" {
 	expect_true((viaValue(f: sqrt, x: 16.0) == 4.0))?
 	expect_true(
 		(
-			max(left: 0 - 2, right: 3) == 3
-			and min(left: 0 - 2, right: 3) == 0 - 2
+			max(left: 0 - 2, right: 3) == 3 and min(left: 0 - 2, right: 3) == 0 - 2
 		)
 	)?
 	expect_true(((0.0 - 2.5).abs() == 2.5 and (0 - 7).abs() == 7))?
 	expect_true(
 		(
-			floor(value: 2.7) == 2.0
-			and ceil(value: 2.1) == 3.0
+			floor(value: 2.7) == 2.0 and ceil(value: 2.1) == 3.0
 			and truncate(value: (0.0 - 2.7)) == 0.0 - 2.0
 		)
 	)?
@@ -38,8 +36,7 @@ test "typed math" {
 	expect_true((pow(base: 2.0, exponent: 10.0) == 1024.0))?
 	expect_true(
 		(
-			min(left: 1.0, right: 2.0) == 1.0
-			and max(left: 1.0, right: 2.0) == 2.0
+			min(left: 1.0, right: 2.0) == 1.0 and max(left: 1.0, right: 2.0) == 2.0
 		)
 	)?
 	expect_true((remainder(left: 7.0, right: 4.0) == 3.0))?

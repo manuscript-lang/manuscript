@@ -114,7 +114,7 @@ export fn web_socket_from(move native NativeWebSocket) WebSocket {
 	return WebSocket(
 		input: ReadStream[WebSocketMessage](WebSocketSource(native, decoder)),
 		output: WriteStream[WebSocketMessage](WebSocketSink(other)),
-		subprotocol: subprotocol,
+		subprotocol: subprotocol
 	)
 }
 

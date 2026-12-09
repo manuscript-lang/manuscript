@@ -39,14 +39,12 @@ export fn gen_c65() Void {
 	}
 
 	add(
-		cs,
-		"chain-each-branch",
-		CHAIN + "dry MODE=debug\ndry MODE=release\ndry FAST=1\ndry Y=1\ndry\n",
+		cs, "chain-each-branch",
+		CHAIN + "dry MODE=debug\ndry MODE=release\ndry FAST=1\ndry Y=1\ndry\n"
 	)
 	add(
-		cs,
-		"chain-first-wins",
-		CHAIN + "dry MODE=debug FAST=1 Y=1\ndry MODE=release FAST=1\n",
+		cs, "chain-first-wins",
+		CHAIN + "dry MODE=debug FAST=1 Y=1\ndry MODE=release FAST=1\n"
 	)
 	add(
 		cs,
@@ -104,9 +102,8 @@ export fn gen_c65() Void {
 		"ifeq (a,b)\nX=1\nelse ifeq (a,c)\nX=2\nelse\nX=3\nelse\nX=4\nendif\nall:\n\t@echo $(X)\n====\n====\ndry\n",
 	)
 	add(
-		cs,
-		"chain-without-open-block",
-		"else ifdef A\nX=1\nendif\nall:\n\t@echo hi\n====\n====\ndry\n",
+		cs, "chain-without-open-block",
+		"else ifdef A\nX=1\nendif\nall:\n\t@echo hi\n====\n====\ndry\n"
 	)
 	add(
 		cs,

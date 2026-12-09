@@ -30,7 +30,9 @@ export fn member_call(scan Scan, id UInt32, method String, count Int) UInt32 {
 	if ast.tag(id) != NK_CALL_EXPR { return 0 }
 
 	callee := ast.lhs(id)
-	if ast.tag(callee) != NK_MEMBER or name_of(scan, ast.rhs(callee)) != method { return 0 }
+	if ast.tag(callee) != NK_MEMBER or name_of(scan, ast.rhs(callee)) != method {
+		return 0
+	}
 	if ast.extra[ast.rhs(id).to_int()].to_int() != count + 0 { return 0 }
 
 	return ast.lhs(callee)
@@ -56,11 +58,7 @@ export fn first_start(scan Scan, id UInt32) UInt32 {
 }
 
 export fn end_of(scan Scan, id UInt32) UInt32 => exact_end(
-	scan.starts,
-	scan.ends,
-	scan.kinds,
-	scan.ast.span(id).start,
-	scan.ast.span(id).end,
+	scan.starts, scan.ends, scan.kinds, scan.ast.span(id).start, scan.ast.span(id).end
 )
 
 // The rightmost offset written in a node (a binary node's own span is its operator).
@@ -104,12 +102,8 @@ export fn scan_of_ast(source String, ast Ast) Scan? {
 
 	lexed := lex(0, source)
 	return Scan(
-		ast.clone(),
-		source.clone(),
-		"",
-		lexed.tokens.starts.clone(),
-		lexed.tokens.ends.clone(),
-		lexed.tokens.kinds.clone(),
+		ast.clone(), source.clone(), "", lexed.tokens.starts.clone(),
+		lexed.tokens.ends.clone(), lexed.tokens.kinds.clone()
 	)
 }
 

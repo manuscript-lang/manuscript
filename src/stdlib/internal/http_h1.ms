@@ -6,7 +6,6 @@ import (
 	HeaderStore,
 	header_eq_ci_range,
 	header_store_append_canonical,
-	header_store_from_spans,
 	header_store_is_text,
 	header_token_byte from "@std/internal/http_headers.ms",
 	http_content_type_str from "@std/internal/http_wire.ms",
@@ -28,11 +27,6 @@ H1_DEC_TRAILER := 3
 export H1_DEC_DONE := 4
 MAX_CHUNK_LINE := 4096
 MAX_TRAILER_BYTES := 8192
-
-export type H1ParseResult {
-	state, used, minor, method_code, method_len, target_off, target_len, bad_status Int
-	bad_reason String
-}
 
 export type H1RawHdrs {
 	blob BytesBuilder
@@ -120,263 +114,37 @@ fn fast_method_code(hold raw Bytes, n Int) Int {
 	}
 	if n == 3 and b0 == 80 and raw[1] == 85 and raw[2] == 84 { return 4 }
 	if (
-		n == 5
-		and b0 == 80
-		and raw[1] == 65
-		and raw[2] == 84
-		and raw[3] == 67
+		n == 5 and b0 == 80 and raw[1] == 65 and raw[2] == 84 and raw[3] == 67
 		and raw[4] == 72
 	) {
 		return 5
 	}
 	if (
-		n == 6
-		and b0 == 68
-		and raw[1] == 69
-		and raw[2] == 76
-		and raw[3] == 69
-		and raw[4] == 84
-		and raw[5] == 69
+		n == 6 and b0 == 68 and raw[1] == 69 and raw[2] == 76 and raw[3] == 69
+		and raw[4] == 84 and raw[5] == 69
 	) {
 		return 6
 	}
 	if (
-		n == 7
-		and b0 == 79
-		and raw[1] == 80
-		and raw[2] == 84
-		and raw[3] == 73
-		and raw[4] == 79
-		and raw[5] == 78
-		and raw[6] == 83
+		n == 7 and b0 == 79 and raw[1] == 80 and raw[2] == 84 and raw[3] == 73
+		and raw[4] == 79 and raw[5] == 78 and raw[6] == 83
 	) {
 		return 7
 	}
 	if (
-		n == 5
-		and b0 == 84
-		and raw[1] == 82
-		and raw[2] == 65
-		and raw[3] == 67
+		n == 5 and b0 == 84 and raw[1] == 82 and raw[2] == 65 and raw[3] == 67
 		and raw[4] == 69
 	) {
 		return 8
 	}
 	if (
-		n == 7
-		and b0 == 67
-		and raw[1] == 79
-		and raw[2] == 78
-		and raw[3] == 78
-		and raw[4] == 69
-		and raw[5] == 67
-		and raw[6] == 84
+		n == 7 and b0 == 67 and raw[1] == 79 and raw[2] == 78 and raw[3] == 78
+		and raw[4] == 69 and raw[5] == 67 and raw[6] == 84
 	) {
 		return 9
 	}
 
 	return 0
-}
-
-fn partial_result() H1ParseResult {
-	return H1ParseResult(
-		state: H1_PARSE_PARTIAL,
-		used: 0,
-		minor: 1,
-		method_code: 0,
-		method_len: 0,
-		target_off: 0,
-		target_len: 0,
-		bad_status: 0,
-		bad_reason: "",
-	)
-}
-
-fn bad_result(status Int, move reason String) H1ParseResult {
-	return H1ParseResult(
-		state: H1_PARSE_BAD,
-		used: 0,
-		minor: 1,
-		method_code: 0,
-		method_len: 0,
-		target_off: 0,
-		target_len: 0,
-		bad_status: status,
-		bad_reason: reason,
-	)
-}
-
-export fn h1_parse_request(
-	hold raw Bytes,
-	max_header Int,
-	var spans List[Int],
-	var hdrs HeaderStore,
-) H1ParseResult {
-	len := raw.length()
-	if len == 0 { return partial_result() }
-
-	limit := if max_header > 0 { max_header } else { I64_MAX }
-	nl0 := raw.index_of_byte(10, 0)
-
-	if nl0 == null {
-		if len >= limit { return bad_result(431, "request header fields too large") }
-		return partial_result()
-	}
-
-	nl := nl0
-	if nl >= limit { return bad_result(431, "request header fields too large") }
-
-	line_end := if nl > 0 and u8(raw, nl - 1) == 13 { nl - 1 } else { nl }
-	var i = 0
-
-	while i < line_end {
-		b := u8(raw, i)
-		if b == 32 { break }
-		if not header_token_byte(b) { return bad_result(400, "malformed HTTP request") }
-
-		i += 1
-	}
-
-	if i == 0 or i >= line_end {
-		return bad_result(400, "malformed HTTP request")
-	}
-
-	method_len := i
-	method_code := fast_method_code(raw, method_len)
-	i += 1
-
-	target_off := i
-
-	while i < line_end {
-		b := u8(raw, i)
-		if b == 32 { break }
-		if b < 32 or b == 127 { return bad_result(400, "malformed HTTP request") }
-
-		i += 1
-	}
-
-	target_len := i - target_off
-	if target_len == 0 or i >= line_end {
-		return bad_result(400, "malformed HTTP request")
-	}
-
-	i += 1
-
-	ver_len := line_end - i
-	if (
-		ver_len != 8
-		or u8(raw, i) != 72
-		or u8(raw, i + 1) != 84
-		or u8(raw, i + 2) != 84
-		or u8(raw, i + 3) != 80
-		or u8(raw, i + 4) != 47
-		or u8(raw, i + 6) != 46
-	) {
-		return bad_result(400, "malformed HTTP request")
-	}
-
-	maj_ch := u8(raw, i + 5)
-	min_ch := u8(raw, i + 7)
-	if maj_ch < 48 or maj_ch > 57 or min_ch < 48 or min_ch > 57 {
-		return bad_result(400, "malformed HTTP request")
-	}
-
-	major := maj_ch - 48
-	minor := min_ch - 48
-	if major == 0 { return bad_result(400, "unsupported HTTP version") }
-	if major != 1 or minor > 1 {
-		return bad_result(505, "HTTP version not supported")
-	}
-
-	var pos = nl + 1
-	var count = 0
-	spans.clear()
-
-	while true {
-		next_nl := raw.index_of_byte(10, pos)
-
-		if next_nl == null {
-			if len >= limit {
-				return bad_result(431, "request header fields too large")
-			}
-			return partial_result()
-		}
-
-		lnl := next_nl
-		if lnl >= limit {
-			return bad_result(431, "request header fields too large")
-		}
-
-		lend := if lnl > pos and u8(raw, lnl - 1) == 13 { lnl - 1 } else { lnl }
-
-		if lend == pos {
-			header_store_from_spans(raw, spans, count, hdrs)
-			return H1ParseResult(
-				state: H1_PARSE_COMPLETE,
-				used: lnl + 1,
-				minor: minor,
-				method_code: method_code,
-				method_len: method_len,
-				target_off: target_off,
-				target_len: target_len,
-				bad_status: 0,
-				bad_reason: "",
-			)
-		}
-
-		first := u8(raw, pos)
-		if first == 32 or first == 9 {
-			return bad_result(400, "malformed HTTP request")
-		}
-
-		var k = pos
-		var colon = -1
-
-		while k < lend {
-			b := u8(raw, k)
-
-			if b == 58 {
-				colon = k
-				break
-			}
-
-			if not header_token_byte(b) {
-				return bad_result(400, "malformed HTTP request")
-			}
-
-			k += 1
-		}
-
-		if colon <= pos { return bad_result(400, "malformed HTTP request") }
-
-		var voff = colon + 1
-		while voff < lend and (u8(raw, voff) == 32 or u8(raw, voff) == 9) {
-			voff += 1
-		}
-
-		var vend = lend
-		while vend > voff and (u8(raw, vend - 1) == 32 or u8(raw, vend - 1) == 9) {
-			vend -= 1
-		}
-
-		var vk = voff
-
-		while vk < vend {
-			vb := u8(raw, vk)
-			if (vb < 32 and vb != 9) or vb == 127 {
-				return bad_result(400, "malformed HTTP request")
-			}
-
-			vk += 1
-		}
-
-		spans.append(pos)
-		spans.append(colon - pos)
-		spans.append(voff)
-		spans.append(vend - voff)
-		count += 1
-		pos = lnl + 1
-	}
 }
 
 fn has_token_ci(hold bv Bytes, off, len Int, target String) Bool {
@@ -471,197 +239,16 @@ export fn h1_scan(hdrs HeaderStore) H1Scan {
 	}
 
 	return H1Scan(
-		hosts: hosts,
-		host_off: host_off,
-		host_len: host_len,
-		has_close: has_close,
-		has_keep_alive: has_keep_alive,
-		expect_continue: expect_continue,
-		has_upgrade: has_upgrade,
-		text: header_store_is_text(hdrs),
+		hosts: hosts, host_off: host_off, host_len: host_len, has_close: has_close,
+		has_keep_alive: has_keep_alive, expect_continue: expect_continue,
+		has_upgrade: has_upgrade, text: header_store_is_text(hdrs)
 	)
-}
-
-export fn h1_scan_keep_alive(scan H1Scan, minor Int) Bool {
-	if scan.has_close { return false }
-	if minor == 0 { return scan.has_keep_alive }
-
-	return true
 }
 
 fn bad_framing(has_te Bool, status Int, move reason String) H1Framing {
 	return H1Framing(
-		ok: false,
-		has_te: has_te,
-		kind: H1_BODY_NONE,
-		length: 0,
-		bad_status: status,
-		bad_reason: reason,
-	)
-}
-
-export fn h1_request_framing(minor Int, hdrs HeaderStore) H1Framing {
-	var has_te = false
-	var te_first = 0
-	var te_count = 0
-	var has_cl = false
-	var cl_first = 0
-	var cl_count = 0
-	gc := hdrs.groups.length() / 4
-	bv := hdrs.blob.view(0, hdrs.blob.length())
-	te_n := "Transfer-Encoding".view_bytes()
-	cl_n := "Content-Length".view_bytes()
-	var g = 0
-
-	while g < gc {
-		base := g * 4
-		nlen := hdrs.groups[base + 1]
-
-		if nlen == 17 and header_eq_ci_range(bv, hdrs.groups[base], 17, te_n) {
-			has_te = true
-			te_first = hdrs.groups[base + 2]
-			te_count = hdrs.groups[base + 3]
-		} else if nlen == 14 and header_eq_ci_range(bv, hdrs.groups[base], 14, cl_n) {
-			has_cl = true
-			cl_first = hdrs.groups[base + 2]
-			cl_count = hdrs.groups[base + 3]
-		}
-
-		g += 1
-	}
-
-	if has_te and has_cl {
-		return bad_framing(
-			true,
-			400,
-			"conflicting Content-Length and Transfer-Encoding",
-		)
-	}
-
-	if has_te {
-		if minor == 0 {
-			return bad_framing(true, 400, "HTTP/1.0 does not support Transfer-Encoding")
-		}
-
-		chunked_s := "chunked".view_bytes()
-		var chunked_count = 0
-		var token_count = 0
-		var v = 0
-
-		while v < te_count {
-			vi := (te_first + v) * 2
-			vo := hdrs.vals[vi]
-			vl := hdrs.vals[vi + 1]
-			var i = 0
-
-			while i < vl {
-				while i < vl and (u8(bv, vo + i) == 32 or u8(bv, vo + i) == 9) {
-					i += 1
-				}
-
-				start := i
-				while i < vl and u8(bv, vo + i) != 44 {
-					i += 1
-				}
-
-				var end = i
-				while (
-					end > start
-					and (
-						u8(bv, vo + end - 1) == 32
-						or u8(bv, vo + end - 1) == 9
-					)
-				) {
-					end -= 1
-				}
-
-				tlen := end - start
-				if tlen <= 0 {
-					return bad_framing(true, 400, "invalid Transfer-Encoding")
-				}
-
-				token_count += 1
-
-				if header_eq_ci_range(bv, vo + start, tlen, chunked_s) {
-					chunked_count += 1
-				} else {
-					return bad_framing(true, 501, "unsupported transfer-encoding")
-				}
-
-				if i < vl and u8(bv, vo + i) == 44 { i += 1 }
-			}
-
-			v += 1
-		}
-
-		if token_count == 0 or chunked_count != 1 or token_count > 1 {
-			return bad_framing(true, 400, "invalid Transfer-Encoding")
-		}
-
-		return H1Framing(
-			ok: true,
-			has_te: true,
-			kind: H1_BODY_CHUNKED,
-			length: 0,
-			bad_status: 0,
-			bad_reason: "",
-		)
-	}
-
-	if has_cl {
-		var parsed = -1
-		var v = 0
-
-		while v < cl_count {
-			vi := (cl_first + v) * 2
-			vo := hdrs.vals[vi]
-			vl := hdrs.vals[vi + 1]
-			if vl <= 0 { return bad_framing(false, 400, "invalid Content-Length") }
-
-			var val = 0
-			var k = 0
-
-			while k < vl {
-				d := u8(bv, vo + k)
-				if d < 48 or d > 57 {
-					return bad_framing(false, 400, "invalid Content-Length")
-				}
-
-				digit := d - 48
-				if val > (I64_MAX - digit) / 10 {
-					return bad_framing(false, 400, "invalid Content-Length")
-				}
-
-				val = (val * 10) + digit
-				k += 1
-			}
-
-			if parsed < 0 {
-				parsed = val
-			} else if parsed != val {
-				return bad_framing(false, 400, "conflicting Content-Length")
-			}
-
-			v += 1
-		}
-
-		return H1Framing(
-			ok: true,
-			has_te: false,
-			kind: H1_BODY_LENGTH,
-			length: parsed,
-			bad_status: 0,
-			bad_reason: "",
-		)
-	}
-
-	return H1Framing(
-		ok: true,
-		has_te: false,
-		kind: H1_BODY_NONE,
-		length: 0,
-		bad_status: 0,
-		bad_reason: "",
+		ok: false, has_te: has_te, kind: H1_BODY_NONE, length: 0, bad_status: status,
+		bad_reason: reason
 	)
 }
 
@@ -669,20 +256,8 @@ export fn h1_body_new(mode, remaining Int) H1BodyDecoder {
 	return H1BodyDecoder(
 		mode: mode,
 		state: if mode == H1_BODY_CHUNKED { H1_DEC_SIZE } else { H1_DEC_DONE },
-		remaining: remaining,
-		size_len: 0,
-		trailer_len: 0,
-		line: BytesBuilder(),
+		remaining: remaining, size_len: 0, trailer_len: 0, line: BytesBuilder()
 	)
-}
-
-export fn h1_body_reset(var dec H1BodyDecoder, mode, remaining Int) Void {
-	dec.mode = mode
-	dec.state = if mode == H1_BODY_CHUNKED { H1_DEC_SIZE } else { H1_DEC_DONE }
-	dec.remaining = remaining
-	dec.size_len = 0
-	dec.trailer_len = 0
-	dec.line.clear()
 }
 
 export fn h1_body_is_done(hold dec H1BodyDecoder) Bool {
@@ -691,14 +266,6 @@ export fn h1_body_is_done(hold dec H1BodyDecoder) Bool {
 	if dec.mode == H1_BODY_CHUNKED { return dec.state == H1_DEC_DONE }
 
 	return false
-}
-
-export fn h1_body_finish_on_eof(var dec H1BodyDecoder) Bool {
-	if dec.mode == H1_BODY_NONE { return true }
-	if dec.mode == H1_BODY_LENGTH { return dec.remaining == 0 }
-	if dec.mode == H1_BODY_CHUNKED { return dec.state == H1_DEC_DONE }
-
-	return true
 }
 
 fn hex_digit(b Int) Int {
@@ -789,9 +356,7 @@ fn valid_trailer_slice(hold bv Bytes) Bool {
 }
 
 export fn h1_body_feed(
-	var dec H1BodyDecoder,
-	hold raw Bytes,
-	var out BytesBuilder,
+	var dec H1BodyDecoder, hold raw Bytes, var out BytesBuilder
 ) H1BodyFeedResult {
 	in_len := raw.length()
 	if dec.mode == H1_BODY_NONE {
@@ -807,20 +372,14 @@ export fn h1_body_feed(
 		}
 
 		return H1BodyFeedResult(
-			ok: true,
-			progress: take > 0,
-			used: take,
-			error_text: "",
+			ok: true, progress: take > 0, used: take, error_text: ""
 		)
 	}
 
 	if dec.mode == H1_BODY_UNTIL_CLOSE {
 		if in_len > 0 { out.append_bytes(raw) }
 		return H1BodyFeedResult(
-			ok: true,
-			progress: in_len > 0,
-			used: in_len,
-			error_text: "",
+			ok: true, progress: in_len > 0, used: in_len, error_text: ""
 		)
 	}
 
@@ -846,10 +405,7 @@ export fn h1_body_feed(
 						"trailer line must end with CRLF"
 					}
 					return H1BodyFeedResult(
-						ok: false,
-						progress: true,
-						used: used,
-						error_text: msg.clone(),
+						ok: false, progress: true, used: used, error_text: msg.clone()
 					)
 				}
 
@@ -865,10 +421,7 @@ export fn h1_body_feed(
 						"bare CR in trailer"
 					}
 					return H1BodyFeedResult(
-						ok: false,
-						progress: true,
-						used: used,
-						error_text: msg.clone(),
+						ok: false, progress: true, used: used, error_text: msg.clone()
 					)
 				}
 
@@ -878,10 +431,8 @@ export fn h1_body_feed(
 					dec.size_len = 0
 					if sz < 0 {
 						return H1BodyFeedResult(
-							ok: false,
-							progress: true,
-							used: used,
-							error_text: "invalid chunk size",
+							ok: false, progress: true, used: used,
+							error_text: "invalid chunk size"
 						)
 					}
 
@@ -900,10 +451,8 @@ export fn h1_body_feed(
 						dec.line.clear()
 						if not ok_tr {
 							return H1BodyFeedResult(
-								ok: false,
-								progress: true,
-								used: used,
-								error_text: "invalid chunk trailer",
+								ok: false, progress: true, used: used,
+								error_text: "invalid chunk trailer"
 							)
 						}
 					}
@@ -913,20 +462,16 @@ export fn h1_body_feed(
 					dec.size_len += 1
 					if dec.size_len > MAX_CHUNK_LINE {
 						return H1BodyFeedResult(
-							ok: false,
-							progress: true,
-							used: used,
-							error_text: "chunk header too large",
+							ok: false, progress: true, used: used,
+							error_text: "chunk header too large"
 						)
 					}
 				} else {
 					dec.trailer_len += 1
 					if dec.trailer_len > MAX_TRAILER_BYTES {
 						return H1BodyFeedResult(
-							ok: false,
-							progress: true,
-							used: used,
-							error_text: "chunk trailers too large",
+							ok: false, progress: true, used: used,
+							error_text: "chunk trailers too large"
 						)
 					}
 				}
@@ -958,19 +503,15 @@ export fn h1_body_feed(
 					dec.size_len = 1
 				} else {
 					return H1BodyFeedResult(
-						ok: false,
-						progress: true,
-						used: used,
-						error_text: "invalid chunk ending",
+						ok: false, progress: true, used: used,
+						error_text: "invalid chunk ending"
 					)
 				}
 			} else {
 				if b != 10 {
 					return H1BodyFeedResult(
-						ok: false,
-						progress: true,
-						used: used,
-						error_text: "invalid chunk ending",
+						ok: false, progress: true, used: used,
+						error_text: "invalid chunk ending"
 					)
 				}
 
@@ -1238,12 +779,7 @@ export fn h1_write_header_str(var out BytesBuilder, name, val String) Void {
 }
 
 export fn h1_write_header_line(
-	var out BytesBuilder,
-	hold bv Bytes,
-	noff,
-	nlen,
-	voff,
-	vlen Int,
+	var out BytesBuilder, hold bv Bytes, noff, nlen, voff, vlen Int
 ) Void {
 	if nlen > 0 { header_store_append_canonical(out, bv, noff, nlen) }
 	out.append_bytes(": ".view_bytes())
@@ -1284,49 +820,19 @@ DIGITS List[UInt8] := [48, 49, 50, 51, 52, 53, 54, 55, 56, 57]
 
 fn partial_raw() H1ParseRawResult {
 	return H1ParseRawResult(
-		state: H1_PARSE_PARTIAL,
-		used: 0,
-		minor: 1,
-		method_code: 0,
-		method_len: 0,
-		target_off: 0,
-		target_len: 0,
-		bad_status: 0,
-		hosts: 0,
-		host_off: 0,
-		host_len: 0,
-		has_close: false,
-		has_keep_alive: false,
-		expect_continue: false,
-		has_upgrade: false,
-		has_cl: false,
-		has_te: false,
-		text: true,
-		bad_reason: "",
+		state: H1_PARSE_PARTIAL, used: 0, minor: 1, method_code: 0, method_len: 0,
+		target_off: 0, target_len: 0, bad_status: 0, hosts: 0, host_off: 0, host_len: 0,
+		has_close: false, has_keep_alive: false, expect_continue: false,
+		has_upgrade: false, has_cl: false, has_te: false, text: true, bad_reason: ""
 	)
 }
 
 fn bad_raw(status Int, move reason String) H1ParseRawResult {
 	return H1ParseRawResult(
-		state: H1_PARSE_BAD,
-		used: 0,
-		minor: 1,
-		method_code: 0,
-		method_len: 0,
-		target_off: 0,
-		target_len: 0,
-		bad_status: status,
-		hosts: 0,
-		host_off: 0,
-		host_len: 0,
-		has_close: false,
-		has_keep_alive: false,
-		expect_continue: false,
-		has_upgrade: false,
-		has_cl: false,
-		has_te: false,
-		text: true,
-		bad_reason: reason,
+		state: H1_PARSE_BAD, used: 0, minor: 1, method_code: 0, method_len: 0,
+		target_off: 0, target_len: 0, bad_status: status, hosts: 0, host_off: 0,
+		host_len: 0, has_close: false, has_keep_alive: false, expect_continue: false,
+		has_upgrade: false, has_cl: false, has_te: false, text: true, bad_reason: reason
 	)
 }
 
@@ -1453,11 +959,7 @@ fn h1_parse_request_core(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1Par
 		return bad_raw(431, "request header fields too large")
 	}
 	if (
-		len <= 0
-		or len > MAX_H1_BUF
-		or gcap < 4
-		or gcap > MAX_H1_BUF
-		or vcap < 2
+		len <= 0 or len > MAX_H1_BUF or gcap < 4 or gcap > MAX_H1_BUF or vcap < 2
 		or vcap > MAX_H1_BUF
 	) {
 		return bad_raw(500, "internal error")
@@ -1510,15 +1012,8 @@ fn h1_parse_request_core(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1Par
 
 	ver_len := line_end - i
 	if (
-		ver_len != 8
-		or i < 0
-		or i + 7 >= len
-		or raw[i] != 72
-		or raw[i + 1] != 84
-		or raw[i + 2] != 84
-		or raw[i + 3] != 80
-		or raw[i + 4] != 47
-		or raw[i + 6] != 46
+		ver_len != 8 or i < 0 or i + 7 >= len or raw[i] != 72 or raw[i + 1] != 84
+		or raw[i + 2] != 84 or raw[i + 3] != 80 or raw[i + 4] != 47 or raw[i + 6] != 46
 	) {
 		return bad_raw(400, "malformed HTTP request")
 	}
@@ -1571,25 +1066,13 @@ fn h1_parse_request_core(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1Par
 			rh.gc = gc
 			rh.vc = vc
 			return H1ParseRawResult(
-				state: H1_PARSE_COMPLETE,
-				used: used,
-				minor: minor,
-				method_code: method_code,
-				method_len: method_len,
-				target_off: target_off,
-				target_len: target_len,
-				bad_status: 0,
-				hosts: hosts,
-				host_off: host_off,
-				host_len: host_len,
-				has_close: has_close,
-				has_keep_alive: has_keep_alive,
-				expect_continue: expect_continue,
-				has_upgrade: has_upgrade,
-				has_cl: has_cl,
-				has_te: has_te,
-				text: all_ascii,
-				bad_reason: "",
+				state: H1_PARSE_COMPLETE, used: used, minor: minor,
+				method_code: method_code, method_len: method_len,
+				target_off: target_off, target_len: target_len, bad_status: 0,
+				hosts: hosts, host_off: host_off, host_len: host_len,
+				has_close: has_close, has_keep_alive: has_keep_alive,
+				expect_continue: expect_continue, has_upgrade: has_upgrade,
+				has_cl: has_cl, has_te: has_te, text: all_ascii, bad_reason: ""
 			)
 		}
 
@@ -1615,25 +1098,13 @@ fn h1_parse_request_core(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1Par
 				rh.gc = gc
 				rh.vc = vc
 				return H1ParseRawResult(
-					state: H1_PARSE_COMPLETE,
-					used: used,
-					minor: minor,
-					method_code: method_code,
-					method_len: method_len,
-					target_off: target_off,
-					target_len: target_len,
-					bad_status: 0,
-					hosts: hosts,
-					host_off: host_off,
-					host_len: host_len,
-					has_close: has_close,
-					has_keep_alive: has_keep_alive,
-					expect_continue: expect_continue,
-					has_upgrade: has_upgrade,
-					has_cl: has_cl,
-					has_te: has_te,
-					text: all_ascii,
-					bad_reason: "",
+					state: H1_PARSE_COMPLETE, used: used, minor: minor,
+					method_code: method_code, method_len: method_len,
+					target_off: target_off, target_len: target_len, bad_status: 0,
+					hosts: hosts, host_off: host_off, host_len: host_len,
+					has_close: has_close, has_keep_alive: has_keep_alive,
+					expect_continue: expect_continue, has_upgrade: has_upgrade,
+					has_cl: has_cl, has_te: has_te, text: all_ascii, bad_reason: ""
 				)
 			}
 		}
@@ -1704,14 +1175,8 @@ fn h1_parse_request_core(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1Par
 			c3 := raw[vk + 3]
 
 			if (
-				c0 >= 32
-				and c0 < 127
-				and c1 >= 32
-				and c1 < 127
-				and c2 >= 32
-				and c2 < 127
-				and c3 >= 32
-				and c3 < 127
+				c0 >= 32 and c0 < 127 and c1 >= 32 and c1 < 127 and c2 >= 32
+				and c2 < 127 and c3 >= 32 and c3 < 127
 			) {
 				vk += 4
 				continue
@@ -1812,17 +1277,9 @@ fn h1_parse_request_core(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1Par
 		}
 
 		if (
-			gc < 0
-			or vc < 0
-			or gc > MAX_H1_BUF
-			or vc > MAX_H1_BUF
-			or (gc + 1) * 4 > gcap
-			or (vc + 1) * 2 > vcap
-			or noff < 0
-			or voff < 0
-			or vlen < 0
-			or pos + nlen > len
-			or vpos + vlen > len
+			gc < 0 or vc < 0 or gc > MAX_H1_BUF or vc > MAX_H1_BUF
+			or (gc + 1) * 4 > gcap or (vc + 1) * 2 > vcap or noff < 0 or voff < 0
+			or vlen < 0 or pos + nlen > len or vpos + vlen > len
 		) {
 			return bad_raw(500, "internal error")
 		}
@@ -1953,9 +1410,7 @@ fn h1_parse_request_core(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1Par
 		}
 
 		if (
-			nlen == 4
-			and n0 == 72
-			and pos + 4 <= len
+			nlen == 4 and n0 == 72 and pos + 4 <= len
 			and (raw[pos + 1] == 111 or raw[pos + 1] == 79)
 			and (raw[pos + 2] == 115 or raw[pos + 2] == 83)
 			and (raw[pos + 3] == 116 or raw[pos + 3] == 84)
@@ -1967,9 +1422,7 @@ fn h1_parse_request_core(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1Par
 				host_len = vlen
 			}
 		} else if (
-			nlen == 10
-			and n0 == 67
-			and bytes_eq_ci_const(raw, pos, 10, B_CONN_LC)
+			nlen == 10 and n0 == 67 and bytes_eq_ci_const(raw, pos, 10, B_CONN_LC)
 		) {
 			var ti = 0
 
@@ -1996,22 +1449,11 @@ fn h1_parse_request_core(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1Par
 					has_close = true
 				} else if (
 					tlen == 10
-					and bytes_eq_ci_const(
-						raw,
-						vpos + ts,
-						10,
-						B_KEEP_ALIVE_LC,
-					)
+					and bytes_eq_ci_const(raw, vpos + ts, 10, B_KEEP_ALIVE_LC)
 				) {
 					has_keep_alive = true
 				} else if (
-					tlen == 7
-					and bytes_eq_ci_const(
-						raw,
-						vpos + ts,
-						7,
-						B_UPGRADE_LC,
-					)
+					tlen == 7 and bytes_eq_ci_const(raw, vpos + ts, 7, B_UPGRADE_LC)
 				) {
 					has_upgrade = true
 				}
@@ -2021,9 +1463,7 @@ fn h1_parse_request_core(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1Par
 				expect_continue = true
 			}
 		} else if (
-			nlen == 7
-			and n0 == 85
-			and bytes_eq_ci_const(raw, pos, 7, B_UPGRADE_LC)
+			nlen == 7 and n0 == 85 and bytes_eq_ci_const(raw, pos, 7, B_UPGRADE_LC)
 		) {
 			has_upgrade = true
 		} else if (nlen == 14 and n0 == 67 and bytes_eq_ci_const(raw, pos, 14, B_CL_LC)) {
@@ -2047,9 +1487,7 @@ export fn h1_parse_request_raw(hold raw Bytes, max_header Int, var rh H1RawHdrs)
 	var res = h1_parse_request_core(raw, max_header, rh)
 	if res.state == H1_PARSE_COMPLETE and not res.text {
 		res.text = raw_vals_valid_utf8(
-			rh.blob.view(0, rh.blob.length()),
-			rh.vals,
-			rh.vc,
+			rh.blob.view(0, rh.blob.length()), rh.vals, rh.vc
 		)
 	}
 	return res
@@ -2111,9 +1549,7 @@ export fn h1_request_framing_raw(minor Int, hold rh H1RawHdrs) H1Framing {
 	has_cl := g_cl >= 0
 	if has_te and has_cl {
 		return bad_framing(
-			true,
-			400,
-			"conflicting Content-Length and Transfer-Encoding",
+			true, 400, "conflicting Content-Length and Transfer-Encoding"
 		)
 	}
 
@@ -2162,11 +1598,7 @@ export fn h1_request_framing_raw(minor Int, hold rh H1RawHdrs) H1Framing {
 
 				var end = i
 				while (
-					end > start
-					and (
-						bv[vo + end - 1] == 32
-						or bv[vo + end - 1] == 9
-					)
+					end > start and (bv[vo + end - 1] == 32 or bv[vo + end - 1] == 9)
 				) {
 					end -= 1
 				}
@@ -2195,12 +1627,8 @@ export fn h1_request_framing_raw(minor Int, hold rh H1RawHdrs) H1Framing {
 		}
 
 		return H1Framing(
-			ok: true,
-			has_te: true,
-			kind: H1_BODY_CHUNKED,
-			length: 0,
-			bad_status: 0,
-			bad_reason: "",
+			ok: true, has_te: true, kind: H1_BODY_CHUNKED, length: 0, bad_status: 0,
+			bad_reason: ""
 		)
 	}
 
@@ -2254,22 +1682,14 @@ export fn h1_request_framing_raw(minor Int, hold rh H1RawHdrs) H1Framing {
 		}
 
 		return H1Framing(
-			ok: true,
-			has_te: false,
-			kind: H1_BODY_LENGTH,
-			length: parsed,
-			bad_status: 0,
-			bad_reason: "",
+			ok: true, has_te: false, kind: H1_BODY_LENGTH, length: parsed,
+			bad_status: 0, bad_reason: ""
 		)
 	}
 
 	return H1Framing(
-		ok: true,
-		has_te: false,
-		kind: H1_BODY_NONE,
-		length: 0,
-		bad_status: 0,
-		bad_reason: "",
+		ok: true, has_te: false, kind: H1_BODY_NONE, length: 0, bad_status: 0,
+		bad_reason: ""
 	)
 }
 
@@ -2325,9 +1745,7 @@ export fn h1_raw_hdrs_remove(var rh H1RawHdrs, hold canon_name List[UInt8]) Void
 }
 
 export fn h1_raw_hdrs_set(
-	var rh H1RawHdrs,
-	hold canon_name List[UInt8],
-	hold val Bytes,
+	var rh H1RawHdrs, hold canon_name List[UInt8], hold val Bytes
 ) Void {
 	nlen := canon_name.length()
 	vlen := val.length()
@@ -2465,14 +1883,8 @@ export fn h1_raw_hdrs_set(
 }
 
 export fn h1_format_fast_response(
-	var out BytesBuilder,
-	status Int,
-	allowed,
-	is_head,
-	keep_alive Bool,
-	hold dcache,
-	body Bytes,
-	ct_code Int,
+	var out BytesBuilder, status Int, allowed, is_head, keep_alive Bool, hold dcache,
+	body Bytes, ct_code Int
 ) Void {
 	out.clear()
 

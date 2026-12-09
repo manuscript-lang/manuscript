@@ -73,55 +73,27 @@ import (
 )
 
 export fn is_pure_op(op UInt8) Bool {
-	if is_scalar_binop(op) or is_scalar_unop(op) or op == MOP_LIST_CONST_VIEW { return true }
+	if is_scalar_binop(op) or is_scalar_unop(op) or op == MOP_LIST_CONST_VIEW {
+		return true
+	}
 	if (
-		op == MOP_ICONST
-		or op == MOP_ADD
-		or op == MOP_SUB
-		or op == MOP_MUL
-		or op == MOP_BCONST
-		or op == MOP_SCONST
-		or op == MOP_LOCAL_LOAD
-		or op == MOP_LOCAL_ADDR
-		or op == MOP_FIELD_ADDR
-		or op == MOP_STRUCT_INIT
-		or op == MOP_STR_JOIN
-		or op == MOP_FIELD_GET
-		or op == MOP_CAST
+		op == MOP_ICONST or op == MOP_ADD or op == MOP_SUB or op == MOP_MUL
+		or op == MOP_BCONST or op == MOP_SCONST or op == MOP_LOCAL_LOAD
+		or op == MOP_LOCAL_ADDR or op == MOP_FIELD_ADDR or op == MOP_STRUCT_INIT
+		or op == MOP_STR_JOIN or op == MOP_FIELD_GET or op == MOP_CAST
 		or (op >= MOP_NULL and op <= MOP_RES_UNWRAP_OK)
-		or (op >= MOP_RES_UNWRAP_ERR and op <= MOP_LIST_NEW)
-		or op == MOP_LIST_LEN
-		or op == MOP_LIST_NEW_CAP
-		or op == MOP_STR_VIEW_BYTES
-		or op == MOP_LIST_JOIN
-		or op == MOP_LIST_CLONE
-		or op == MOP_VALUE_COPY
-		or op == MOP_MAP_NEW
-		or op == MOP_MAP_GET
-		or op == MOP_MAP_CONTAINS
-		or op == MOP_MAP_LEN
-		or op == MOP_MAP_CLONE
-		or op == MOP_MAP_KEYS
-		or op == MOP_MAP_VALUES
-		or op == MOP_STR_SPLIT
-		or op == MOP_STR_SPLIT_AT
-		or op == MOP_STR_SPLIT_FRAME
-		or op == MOP_STR_REPLACE
-		or op == MOP_STR_TRIM
-		or op == MOP_INT_TO_U32
-		or op == MOP_BYTES_DECODE_UTF8
-		or op == MOP_BYTES_INDEX_OF_BYTE
-		or op == MOP_STR_PARSE_INT
-		or op == MOP_STR_SCALAR_TEXT
-		or op == MOP_STR_LINES
-		or op == MOP_STR_LAST_INDEX_OF
-		or op == MOP_STR_SCALAR_LEN
-		or op == MOP_STR_INDEX_OF
-		or op == MOP_STR_LOWER
-		or op == MOP_IFACE_BOX
-		or op == MOP_FCONST
-		or op == MOP_FLOAT_TO_STR
-		or op == MOP_CLOSURE
+		or (op >= MOP_RES_UNWRAP_ERR and op <= MOP_LIST_NEW) or op == MOP_LIST_LEN
+		or op == MOP_LIST_NEW_CAP or op == MOP_STR_VIEW_BYTES or op == MOP_LIST_JOIN
+		or op == MOP_LIST_CLONE or op == MOP_VALUE_COPY or op == MOP_MAP_NEW
+		or op == MOP_MAP_GET or op == MOP_MAP_CONTAINS or op == MOP_MAP_LEN
+		or op == MOP_MAP_CLONE or op == MOP_MAP_KEYS or op == MOP_MAP_VALUES
+		or op == MOP_STR_SPLIT or op == MOP_STR_SPLIT_AT or op == MOP_STR_SPLIT_FRAME
+		or op == MOP_STR_REPLACE or op == MOP_STR_TRIM or op == MOP_INT_TO_U32
+		or op == MOP_BYTES_DECODE_UTF8 or op == MOP_BYTES_INDEX_OF_BYTE
+		or op == MOP_STR_PARSE_INT or op == MOP_STR_SCALAR_TEXT or op == MOP_STR_LINES
+		or op == MOP_STR_LAST_INDEX_OF or op == MOP_STR_SCALAR_LEN
+		or op == MOP_STR_INDEX_OF or op == MOP_STR_LOWER or op == MOP_IFACE_BOX
+		or op == MOP_FCONST or op == MOP_FLOAT_TO_STR or op == MOP_CLOSURE
 	) {
 		return true
 	}
@@ -316,11 +288,7 @@ fn merge_single_pred_blocks(var f MirFunc) Bool {
 			f.blocks[b].insts = List[UInt32]()
 			f.blocks[b].term = MIR_NONE
 			f.terminate(
-				b.to_uint32() or 0,
-				MOP_RET,
-				MIR_NONE,
-				MIR_NONE,
-				f.spans[ti].clone(),
+				b.to_uint32() or 0, MOP_RET, MIR_NONE, MIR_NONE, f.spans[ti].clone()
 			)
 			reach[b] = false
 			pred_count[b] = 0

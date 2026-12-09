@@ -58,9 +58,7 @@ export fn compute_line_starts(src String) List[UInt32] {
 // The name a test's file goes by: its path under the program's source root, else under
 // the nearest `src/`, else the file name.
 fn test_file_label(path, root String) String {
-	prefix := if root.ends_with(
-		"/"
-	) { root.clone() } else { f"{root}/" }
+	prefix := if root.ends_with("/") { root.clone() } else { f"{root}/" }
 	if not root.is_empty() and path.starts_with(prefix) {
 		return path.slice(prefix.length(), path.length())
 	}
@@ -87,19 +85,12 @@ fn test_file_label(path, root String) String {
 
 fn is_concrete_fixture_type(cx Checker, ty UInt32) Bool {
 	if (
-		ty == TY_ERROR
-		or ty == TY_VOID
-		or ty == TY_NULL
-		or ty == TY_ANY
+		ty == TY_ERROR or ty == TY_VOID or ty == TY_NULL or ty == TY_ANY
 		or ty == TY_NEVER
 	) {
 		return false
 	}
-	if cx.iface_types.contains(
-		ty
-	) or cx.is_free_type_variable(
-		ty
-	) { return false }
+	if cx.iface_types.contains(ty) or cx.is_free_type_variable(ty) { return false }
 	if is_fn_ty(ty) or is_nullable_ty(ty) or is_result_ty(ty) or is_promise_ty(ty) {
 		return false
 	}
@@ -114,9 +105,7 @@ fn valid_hook_method(cx Checker, mfid, res_void UInt32) Bool {
 
 	if mdecl != AST_NONE {
 		mmod := cx.body_mod_ids[fi]
-		if not cx.mod_asts[mmod].type_params(
-			mdecl
-		).is_empty() { return false }
+		if not cx.mod_asts[mmod].type_params(mdecl).is_empty() { return false }
 	}
 
 	if mf.param_types.length() != 1 { return false }
@@ -127,11 +116,8 @@ fn valid_hook_method(cx Checker, mfid, res_void UInt32) Bool {
 }
 
 fn resolve_module_fixture(
-	var cx Checker,
-	mod Module,
-	mi Int,
-	mod_fns List[Map[String, UInt32]],
-	res_void UInt32,
+	var cx Checker, mod Module, mi Int, mod_fns List[Map[String, UInt32]],
+	res_void UInt32
 ) ModuleFixture? {
 	factory := mod_fns[mi].get("make_fixture")
 	if factory == null { return null }
@@ -163,10 +149,7 @@ fn resolve_module_fixture(
 	hooks_ok := (
 		is_concrete_fixture_type(cx, ret)
 		and (before_all == null or valid_hook_method(cx, before_all, res_void))
-		and (
-			before_each == null
-			or valid_hook_method(cx, before_each, res_void)
-		)
+		and (before_each == null or valid_hook_method(cx, before_each, res_void))
 		and (after_each == null or valid_hook_method(cx, after_each, res_void))
 		and (after_all == null or valid_hook_method(cx, after_all, res_void))
 	)
@@ -181,24 +164,14 @@ fn resolve_module_fixture(
 	}
 
 	return ModuleFixture(
-		factory_fid: factory,
-		fixture_ty: ret,
-		before_all: before_all,
-		before_each: before_each,
-		after_each: after_each,
-		after_all: after_all,
-		runner_fid: null,
-		bench_fid: null,
+		factory_fid: factory, fixture_ty: ret, before_all: before_all,
+		before_each: before_each, after_each: after_each, after_all: after_all,
+		runner_fid: null, bench_fid: null
 	)
 }
 
 fn wrap_file_runner(
-	var cx Checker,
-	file Int,
-	call,
-	int_list,
-	runner_ty UInt32,
-	move sp Span,
+	var cx Checker, file Int, call, int_list, runner_ty UInt32, move sp Span
 ) UInt32 {
 	stmt := cx.hir.add_node(HK_EXPR_STMT, TY_VOID, call, 0, sp.clone())
 	body_ex := cx.hir.push_extra(stmt)
@@ -208,36 +181,22 @@ fn wrap_file_runner(
 	cx.body_mod_ids.append(0)
 	cx.fn_decl_nodes.append(AST_NONE)
 	cx.fn_substs.append(Map[String, UInt32]())
-	cx.hir.funcs.append(
-		HirFunc(
-			id: rid,
-			name: f"__ms_runner_{file}",
-			exported: false,
-			is_extern: false,
-			purity: PURITY_EFFECTFUL,
-			param_names: ["__env", "selected", "results"],
-			param_types: [TY_INT, int_list, TY_STRING],
-			ret_type: TY_VOID,
-			local_names: ["__env", "selected", "results"],
-			local_types: [TY_INT, int_list, TY_STRING],
-			local_mut: [true, false, false],
-			body: body,
-			span: sp.clone(),
-			param_is_var: [true, false, false],
-			param_defaults: [HIR_NONE, HIR_NONE, HIR_NONE],
-		)
-	)
+	cx.hir.funcs.append(HirFunc(
+		id: rid, name: f"__ms_runner_{file}", exported: false, is_extern: false,
+		purity: PURITY_EFFECTFUL, param_names: ["__env", "selected", "results"],
+		param_types: [TY_INT, int_list, TY_STRING], ret_type: TY_VOID,
+		local_names: ["__env", "selected", "results"],
+		local_types: [TY_INT, int_list, TY_STRING], local_mut: [true, false, false],
+		body: body, span: sp.clone(), param_is_var: [true, false, false],
+		param_defaults: [HIR_NONE, HIR_NONE, HIR_NONE]
+	))
 	return cx.hir.add_node(HK_CLOSURE, runner_ty, rid, HIR_NONE, sp)
 }
 
 // Synthesizes a no-op hook closure `(var fixture F) Void! => ok()` for an omitted
 // `TestHooks` lifecycle method.
 fn synthesize_noop_hook(
-	var cx Checker,
-	file Int,
-	hook_name String,
-	fixture_ty,
-	res_void UInt32,
+	var cx Checker, file Int, hook_name String, fixture_ty, res_void UInt32
 ) UInt32 {
 	sp := span_none()
 	hook_ty := cx.intern_fn_ty_vars([fixture_ty], [true], res_void)
@@ -250,35 +209,20 @@ fn synthesize_noop_hook(
 	cx.body_mod_ids.append(0)
 	cx.fn_decl_nodes.append(AST_NONE)
 	cx.fn_substs.append(Map[String, UInt32]())
-	cx.hir.funcs.append(
-		HirFunc(
-			id: hid,
-			name: f"__ms_noop_{hook_name}_{file}",
-			exported: false,
-			is_extern: false,
-			purity: PURITY_TOTAL,
-			param_names: ["__env", "fixture"],
-			param_types: [TY_INT, fixture_ty],
-			ret_type: res_void,
-			local_names: ["__env", "fixture"],
-			local_types: [TY_INT, fixture_ty],
-			local_mut: [true, true],
-			body: body,
-			span: sp.clone(),
-			param_is_var: [true, true],
-			param_defaults: [HIR_NONE, HIR_NONE],
-		)
-	)
+	cx.hir.funcs.append(HirFunc(
+		id: hid, name: f"__ms_noop_{hook_name}_{file}", exported: false,
+		is_extern: false, purity: PURITY_TOTAL, param_names: ["__env", "fixture"],
+		param_types: [TY_INT, fixture_ty], ret_type: res_void,
+		local_names: ["__env", "fixture"], local_types: [TY_INT, fixture_ty],
+		local_mut: [true, true], body: body, span: sp.clone(),
+		param_is_var: [true, true], param_defaults: [HIR_NONE, HIR_NONE]
+	))
 	return cx.hir.add_node(HK_CLOSURE, hook_ty, hid, HIR_NONE, sp)
 }
 
 fn hook_closure(
-	var cx Checker,
-	file Int,
-	hook_name String,
-	hook_fid UInt32?,
-	fixture_ty,
-	res_void UInt32,
+	var cx Checker, file Int, hook_name String, hook_fid UInt32?, fixture_ty,
+	res_void UInt32
 ) UInt32 {
 	if hook_fid != null {
 		return fn_value(cx, hook_fid, span_none())
@@ -289,11 +233,7 @@ fn hook_closure(
 // The closure of one `bench` block of a file without a fixture, of the type of a test:
 // `run_bench_block(body, operations)`, the driver that repeats and times the body.
 fn synthesize_bench_closure(
-	var cx Checker,
-	index Int,
-	body UInt32,
-	per Int,
-	run_bench UInt32,
+	var cx Checker, index Int, body UInt32, per Int, run_bench UInt32
 ) UInt32 {
 	sp := span_none()
 	res_void := cx.make_result_ty(TY_VOID)
@@ -313,25 +253,13 @@ fn synthesize_bench_closure(
 	cx.body_mod_ids.append(0)
 	cx.fn_decl_nodes.append(AST_NONE)
 	cx.fn_substs.append(Map[String, UInt32]())
-	cx.hir.funcs.append(
-		HirFunc(
-			id: wid,
-			name: f"__ms_bench_{index}",
-			exported: false,
-			is_extern: false,
-			purity: PURITY_EFFECTFUL,
-			param_names: ["__env"],
-			param_types: [TY_INT],
-			ret_type: res_void,
-			local_names: ["__env"],
-			local_types: [TY_INT],
-			local_mut: [true],
-			body: block,
-			span: sp.clone(),
-			param_is_var: [true],
-			param_defaults: [HIR_NONE],
-		)
-	)
+	cx.hir.funcs.append(HirFunc(
+		id: wid, name: f"__ms_bench_{index}", exported: false, is_extern: false,
+		purity: PURITY_EFFECTFUL, param_names: ["__env"], param_types: [TY_INT],
+		ret_type: res_void, local_names: ["__env"], local_types: [TY_INT],
+		local_mut: [true], body: block, span: sp.clone(), param_is_var: [true],
+		param_defaults: [HIR_NONE]
+	))
 	return cx.hir.add_node(HK_CLOSURE, closure_ty, wid, HIR_NONE, sp)
 }
 
@@ -340,12 +268,8 @@ fn synthesize_bench_closure(
 // The fixture was made, and `before_all` and `before_each` ran, before it is called, so
 // the setup is outside the timing.
 fn synthesize_bench_fixture_closure(
-	var cx Checker,
-	index Int,
-	body UInt32,
-	per Int,
-	mod_fx ModuleFixture,
-	run_bench UInt32,
+	var cx Checker, index Int, body UInt32, per Int, mod_fx ModuleFixture,
+	run_bench UInt32
 ) UInt32 {
 	sp := span_none()
 	res_void := cx.make_result_ty(TY_VOID)
@@ -369,25 +293,14 @@ fn synthesize_bench_fixture_closure(
 	cx.body_mod_ids.append(0)
 	cx.fn_decl_nodes.append(AST_NONE)
 	cx.fn_substs.append(Map[String, UInt32]())
-	cx.hir.funcs.append(
-		HirFunc(
-			id: wid,
-			name: f"__ms_bench_{index}",
-			exported: false,
-			is_extern: false,
-			purity: PURITY_EFFECTFUL,
-			param_names: ["__env", "fixture"],
-			param_types: [TY_INT, mod_fx.fixture_ty],
-			ret_type: res_void,
-			local_names: ["__env", "fixture"],
-			local_types: [TY_INT, mod_fx.fixture_ty],
-			local_mut: [true, true],
-			body: block,
-			span: sp.clone(),
-			param_is_var: [true, true],
-			param_defaults: [HIR_NONE, HIR_NONE],
-		)
-	)
+	cx.hir.funcs.append(HirFunc(
+		id: wid, name: f"__ms_bench_{index}", exported: false, is_extern: false,
+		purity: PURITY_EFFECTFUL, param_names: ["__env", "fixture"],
+		param_types: [TY_INT, mod_fx.fixture_ty], ret_type: res_void,
+		local_names: ["__env", "fixture"], local_types: [TY_INT, mod_fx.fixture_ty],
+		local_mut: [true, true], body: block, span: sp.clone(),
+		param_is_var: [true, true], param_defaults: [HIR_NONE, HIR_NONE]
+	))
 	return cx.hir.add_node(HK_CLOSURE, closure_ty, wid, HIR_NONE, sp)
 }
 
@@ -395,11 +308,7 @@ fn synthesize_bench_fixture_closure(
 // file's tests, as closures, and their indices; the entry hands one such closure per
 // file to `run_test_files`.
 fn synthesize_file_runner(
-	var cx Checker,
-	file Int,
-	closures,
-	indices List[UInt32],
-	run_plain UInt32,
+	var cx Checker, file Int, closures, indices List[UInt32], run_plain UInt32
 ) UInt32 {
 	sp := span_none()
 	int_list := cx.intern_list_ty(TY_INT)
@@ -422,11 +331,8 @@ fn synthesize_file_runner(
 	for a in args { _p := cx.hir.push_extra(a) }
 
 	call := cx.hir.add_node(
-		HK_CALL,
-		cx.hir.funcs[run_plain.to_int()].ret_type,
-		run_plain,
-		call_ex,
-		sp.clone(),
+		HK_CALL, cx.hir.funcs[run_plain.to_int()].ret_type, run_plain, call_ex,
+		sp.clone()
 	)
 	return wrap_file_runner(cx, file, call, int_list, runner_ty, sp)
 }
@@ -435,12 +341,8 @@ fn synthesize_file_runner(
 // `make_fixture`, the four lifecycle hooks (no-op closures where omitted), the file's
 // tests (each taking `var fixture F`), and their global indices.
 fn synthesize_fixture_file_runner(
-	var cx Checker,
-	file Int,
-	closures,
-	indices List[UInt32],
-	mod_fx ModuleFixture,
-	run_fixture_inst UInt32,
+	var cx Checker, file Int, closures, indices List[UInt32], mod_fx ModuleFixture,
+	run_fixture_inst UInt32
 ) UInt32 {
 	sp := span_none()
 	int_list := cx.intern_list_ty(TY_INT)
@@ -450,36 +352,16 @@ fn synthesize_fixture_file_runner(
 	runner_ty := cx.intern_fn_ty([int_list, TY_STRING], TY_VOID)
 	make_val := fn_value(cx, mod_fx.factory_fid, sp.clone())
 	before_all := hook_closure(
-		cx,
-		file,
-		"before_all",
-		mod_fx.before_all,
-		mod_fx.fixture_ty,
-		res_void,
+		cx, file, "before_all", mod_fx.before_all, mod_fx.fixture_ty, res_void
 	)
 	before_each := hook_closure(
-		cx,
-		file,
-		"before_each",
-		mod_fx.before_each,
-		mod_fx.fixture_ty,
-		res_void,
+		cx, file, "before_each", mod_fx.before_each, mod_fx.fixture_ty, res_void
 	)
 	after_each := hook_closure(
-		cx,
-		file,
-		"after_each",
-		mod_fx.after_each,
-		mod_fx.fixture_ty,
-		res_void,
+		cx, file, "after_each", mod_fx.after_each, mod_fx.fixture_ty, res_void
 	)
 	after_all := hook_closure(
-		cx,
-		file,
-		"after_all",
-		mod_fx.after_all,
-		mod_fx.fixture_ty,
-		res_void,
+		cx, file, "after_all", mod_fx.after_all, mod_fx.fixture_ty, res_void
 	)
 	tests_ex := cx.hir.push_extra(closures.length().to_uint32() or 0)
 	for c in closures { _p := cx.hir.push_extra(c) }
@@ -501,11 +383,8 @@ fn synthesize_fixture_file_runner(
 	for a in args { _p := cx.hir.push_extra(a) }
 
 	call := cx.hir.add_node(
-		HK_CALL,
-		cx.hir.funcs[run_fixture_inst.to_int()].ret_type,
-		run_fixture_inst,
-		call_ex,
-		sp.clone(),
+		HK_CALL, cx.hir.funcs[run_fixture_inst.to_int()].ret_type, run_fixture_inst,
+		call_ex, sp.clone()
 	)
 	return wrap_file_runner(cx, file, call, int_list, runner_ty, sp)
 }
@@ -513,12 +392,7 @@ fn synthesize_fixture_file_runner(
 // The closure the file runner calls for test `k`: the test itself, or for a bench block
 // (`per` > 0) the driver that times it.
 fn test_closure(
-	var cx Checker,
-	k Int,
-	fid UInt32,
-	per Int,
-	fx ModuleFixture?,
-	run_bench UInt32,
+	var cx Checker, k Int, fid UInt32, per Int, fx ModuleFixture?, run_bench UInt32
 ) UInt32 {
 	if per == 0 { return fn_value(cx, fid, span_none()) }
 	if fx == null { return synthesize_bench_closure(cx, k, fid, per, run_bench) }
@@ -533,14 +407,8 @@ fn test_closure(
 // with tests, in module order.
 // `test_mods[k]` is the module of test `k`; the tests of a module are consecutive.
 export fn synthesize_test_main(
-	var cx Checker,
-	test_fids List[UInt32],
-	test_mods,
-	test_per List[Int],
-	run_files,
-	run_plain,
-	run_bench UInt32,
-	mod_fixtures Map[Int, ModuleFixture],
+	var cx Checker, test_fids List[UInt32], test_mods, test_per List[Int], run_files,
+	run_plain, run_bench UInt32, mod_fixtures Map[Int, ModuleFixture]
 ) Void {
 	sp := span_none()
 	var runners = List[UInt32]()
@@ -567,22 +435,13 @@ export fn synthesize_test_main(
 			if rfid != null {
 				runners.append(
 					synthesize_fixture_file_runner(
-						cx,
-						file,
-						tests,
-						indices,
-						fx,
-						rfid,
+						cx, file, tests, indices, fx, rfid
 					)
 				)
 			} else {
 				runners.append(
 					synthesize_file_runner(
-						cx,
-						file,
-						tests,
-						indices,
-						run_plain,
+						cx, file, tests, indices, run_plain
 					)
 				)
 			}
@@ -603,11 +462,8 @@ export fn synthesize_test_main(
 	call_ex := cx.hir.push_extra(1)
 	_arg := cx.hir.push_extra(runners_lit)
 	call := cx.hir.add_node(
-		HK_CALL,
-		cx.hir.funcs[run_files.to_int()].ret_type,
-		run_files,
-		call_ex,
-		sp.clone(),
+		HK_CALL, cx.hir.funcs[run_files.to_int()].ret_type, run_files, call_ex,
+		sp.clone()
 	)
 	ret := cx.hir.add_node(HK_RETURN, TY_VOID, call, 0, sp.clone())
 	body_ex := cx.hir.push_extra(ret)
@@ -617,23 +473,11 @@ export fn synthesize_test_main(
 	cx.body_mod_ids.append(0)
 	cx.fn_decl_nodes.append(AST_NONE)
 	cx.fn_substs.append(Map[String, UInt32]())
-	cx.hir.funcs.append(
-		HirFunc(
-			id: mfid,
-			name: "main",
-			exported: true,
-			is_extern: false,
-			purity: PURITY_EFFECTFUL,
-			param_names: [],
-			param_types: [],
-			ret_type: TY_INT,
-			local_names: [],
-			local_types: [],
-			local_mut: [],
-			body: body,
-			span: sp,
-		)
-	)
+	cx.hir.funcs.append(HirFunc(
+		id: mfid, name: "main", exported: true, is_extern: false,
+		purity: PURITY_EFFECTFUL, param_names: [], param_types: [], ret_type: TY_INT,
+		local_names: [], local_types: [], local_mut: [], body: body, span: sp
+	))
 }
 
 // The `// ms: words NUMBER TEXT` lines at the top of a file, one `NUMBER TEXT` per
@@ -656,15 +500,9 @@ export fn header_status_words(source String) String {
 // Registers each test block of the program's own modules as a function, so its body is
 // checked with the rest of the program, as C does; a test build also runs them.
 export fn register_tests(
-	var cx Checker,
-	graph ProjectGraph,
-	mod_fns List[Map[String, UInt32]],
-	var test_fids List[UInt32],
-	var test_names List[String],
-	var test_mods,
-	test_per List[Int],
-	var mod_fixtures Map[Int, ModuleFixture],
-	bench Bool,
+	var cx Checker, graph ProjectGraph, mod_fns List[Map[String, UInt32]],
+	var test_fids List[UInt32], var test_names List[String], var test_mods,
+	test_per List[Int], var mod_fixtures Map[Int, ModuleFixture], bench Bool
 ) Void {
 	var res_void = TY_ERROR
 
@@ -688,9 +526,7 @@ export fn register_tests(
 		flabel := test_file_label(mod.path, graph.source_root)
 
 		for decl in mod.ast.decls {
-			if mod.ast.tag(
-				decl
-			) != NK_TEST_DECL { continue }
+			if mod.ast.tag(decl) != NK_TEST_DECL { continue }
 
 			bench_at := mod.ast.bench_decls.find_index(d => d == decl)
 			is_bench := bench_at != null
@@ -719,26 +555,14 @@ export fn register_tests(
 				pdefs.append(HIR_NONE)
 			}
 
-			cx.hir.funcs.append(
-				HirFunc(
-					id: tid,
-					name: t_sym,
-					exported: false,
-					is_extern: false,
-					purity: PURITY_EFFECTFUL,
-					param_names: pnames,
-					param_types: ptypes,
-					ret_type: res_void,
-					local_names: [],
-					local_types: [],
-					local_mut: [],
-					body: HIR_NONE,
-					span: mod.ast.span(decl).clone(),
-					param_is_var: pvars,
-					param_defaults: pdefs,
-					display: if is_bench { f"bench {tname}" } else { f"test {tname}" },
-				)
-			)
+			cx.hir.funcs.append(HirFunc(
+				id: tid, name: t_sym, exported: false, is_extern: false,
+				purity: PURITY_EFFECTFUL, param_names: pnames, param_types: ptypes,
+				ret_type: res_void, local_names: [], local_types: [], local_mut: [],
+				body: HIR_NONE, span: mod.ast.span(decl).clone(), param_is_var: pvars,
+				param_defaults: pdefs,
+				display: if is_bench { f"bench {tname}" } else { f"test {tname}" }
+			))
 
 			if is_bench {
 				stmts := mod.ast.rhs(mod.ast.rhs(decl))

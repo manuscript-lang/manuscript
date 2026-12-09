@@ -111,7 +111,11 @@ fn solve(s String) String {
 
 	for g in groups {
 		lo := if g[0] - c > 0 { g[0] - c } else { 0 }
-		hi := if g[g.length() - 1] + 1 + c < ops.length() { g[g.length() - 1] + 1 + c } else { ops.length() }
+		hi := if g[g.length() - 1] + 1 + c < ops.length() {
+			g[g.length() - 1] + 1 + c
+		} else {
+			ops.length()
+		}
 		before := ops.slice(0, lo).clone().get_or([])
 		sa := before.count(o => o.mark != "+")
 		sb := before.count(o => o.mark != "-")
@@ -186,13 +190,10 @@ export fn gen_c44() Void {
 	base20 := (1..21).map(i => f"l{i}")
 	ex_a := ["one", "two", "three", "four", "five", "six"]
 	ex_b := ["one", "two", "3", "four", "five", "seven"]
-	examples := [
-		make_case(
-			"basic",
-			mk(ex_a, ex_b, 1, "old.txt", "new.txt"),
-			solve(mk(ex_a, ex_b, 1, "old.txt", "new.txt")),
-		)
-	]
+	examples := [make_case(
+		"basic", mk(ex_a, ex_b, 1, "old.txt", "new.txt"),
+		solve(mk(ex_a, ex_b, 1, "old.txt", "new.txt"))
+	)]
 	big_a := doc(rnd, 280)
 	big_b := edit(rnd, big_a, 45)
 	small_a := doc(rnd, 25)
@@ -222,40 +223,23 @@ export fn gen_c44() Void {
 				3,
 			),
 			case3(
-				"gap-exactly-2c",
-				base20,
-				at(base20, [4, 11], ["X", "Y"]),
-				3,
+				"gap-exactly-2c", base20, at(base20, [4, 11], ["X", "Y"]), 3
 			),
 			case3(
-				"gap-2c-plus-1",
-				base20,
-				at(base20, [4, 12], ["X", "Y"]),
-				3,
+				"gap-2c-plus-1", base20, at(base20, [4, 12], ["X", "Y"]), 3
 			),
 			case3(
-				"context-0",
-				base20,
-				at(base20, [2, 3, 9, 15], ["A", "B", "C", "D"]),
-				0,
+				"context-0", base20, at(base20, [2, 3, 9, 15], ["A", "B", "C", "D"]), 0
 			),
 			case3(
-				"context-0-ins-del",
-				["a", "b", "c", "d"],
-				["a", "x", "y", "c", "d", "e"],
-				0,
+				"context-0-ins-del", ["a", "b", "c", "d"],
+				["a", "x", "y", "c", "d", "e"], 0
 			),
 			case3(
-				"context-1",
-				base20,
-				at(base20, [0, 2, 5, 19], ["S", "T", "U", "V"]),
-				1,
+				"context-1", base20, at(base20, [0, 2, 5, 19], ["S", "T", "U", "V"]), 1
 			),
 			case3(
-				"context-huge",
-				base20,
-				at(base20, [2, 17], ["A", "B"]),
-				100,
+				"context-huge", base20, at(base20, [2, 17], ["A", "B"]), 100
 			),
 			case3(
 				"pure-insert-delete",
@@ -268,22 +252,15 @@ export fn gen_c44() Void {
 				2,
 			),
 			case3(
-				"repeated-tiebreak",
-				["a", "a", "b", "a", "a"],
-				["a", "b", "a"],
-				1,
+				"repeated-tiebreak", ["a", "a", "b", "a", "a"], ["a", "b", "a"], 1
 			),
 			case3(
-				"repeated-tiebreak-2",
-				["x", "y", "x", "y", "x"],
-				["y", "x", "y", "x", "y"],
-				0,
+				"repeated-tiebreak-2", ["x", "y", "x", "y", "x"],
+				["y", "x", "y", "x", "y"], 0
 			),
 			case3(
-				"swap-blocks",
-				["p", "q", "r", "s", "t", "u"],
-				["t", "u", "r", "s", "p", "q"],
-				1,
+				"swap-blocks", ["p", "q", "r", "s", "t", "u"],
+				["t", "u", "r", "s", "p", "q"], 1
 			),
 			make_case("odd-lines", odd, solve(odd)),
 			case3("single-line-files", ["only"], ["other"], 3),

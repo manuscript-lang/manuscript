@@ -40,11 +40,7 @@ type Statement {
 
 fn word(bs Bytes, tokens TokenList, i Int) String {
 	return (
-		bs.view(
-			tokens.starts[i].to_int(),
-			tokens.ends[i].to_int(),
-		).decode_utf8()
-		or ""
+		bs.view(tokens.starts[i].to_int(), tokens.ends[i].to_int()).decode_utf8() or ""
 	)
 }
 
@@ -57,30 +53,22 @@ fn parse_clause(bs Bytes, tokens TokenList, at Int, var clauses List[Clause]) In
 	start := tokens.starts[i]
 
 	while (
-		i < n
-		and tokens.kinds[i] != TK_EOF
-		and tokens.kinds[i] != TK_RPAREN
+		i < n and tokens.kinds[i] != TK_EOF and tokens.kinds[i] != TK_RPAREN
 		and word(bs, tokens, i) != "from"
 	) {
 		if is_contextual_name(tokens.kinds[i]) {
 			first := i
 			var local = i
 			if (
-				i + 2 < n
-				and word(bs, tokens, i + 1) == "as"
+				i + 2 < n and word(bs, tokens, i + 1) == "as"
 				and is_contextual_name(tokens.kinds[i + 2])
 			) {
 				local = i + 2
 			}
-			bindings.append(
-				Binding(
-					word(bs, tokens, local),
-					tokens.starts[first],
-					tokens.ends[first],
-					tokens.starts[local],
-					tokens.ends[local],
-				)
-			)
+			bindings.append(Binding(
+				word(bs, tokens, local), tokens.starts[first], tokens.ends[first],
+				tokens.starts[local], tokens.ends[local]
+			))
 			i = local + 1
 		} else {
 			i += 1
@@ -162,27 +150,24 @@ fn statements(bs Bytes, tokens TokenList) List[Statement] {
 
 			// `import (a, b) from "path"`: the trailing path belongs to every clause.
 			if (
-				close + 2 < n
-				and word(bs, tokens, close + 1) == "from"
+				close + 2 < n and word(bs, tokens, close + 1) == "from"
 				and tokens.kinds[close + 2] == TK_STRING
 			) {
 				end = tokens.ends[close + 2]
 				i = close + 2
 			}
 
-			out.append(
-				Statement(
-					clauses,
-					start,
-					end,
-					if close < n {
-						tokens.ends[close]
-					} else {
-						end
-					},
-					grouped,
-				)
-			)
+			out.append(Statement(
+				clauses,
+				start,
+				end,
+				if close < n {
+					tokens.ends[close]
+				} else {
+					end
+				},
+				grouped,
+			))
 			i += 1
 		} else {
 			i = parse_clause(bs, tokens, i, clauses)
@@ -197,10 +182,7 @@ fn statements(bs Bytes, tokens TokenList) List[Statement] {
 
 // The words written outside import statements.
 fn used_words(
-	source String,
-	bs Bytes,
-	tokens TokenList,
-	imports List[Statement],
+	source String, bs Bytes, tokens TokenList, imports List[Statement]
 ) Set[String] {
 	var used = Set[String]()
 	var inside = Set[UInt32]()
@@ -277,8 +259,7 @@ fn line_removal(bs Bytes, start, end Int) Removal {
 	line_end := line_end_of(bs, end)
 	if all_space(bs, line_start, start) and all_space(bs, end, line_end) {
 		return Removal(
-			line_start,
-			line_end + if line_end < bs.length() { 1 } else { 0 },
+			line_start, line_end + if line_end < bs.length() { 1 } else { 0 }
 		)
 	}
 
@@ -287,10 +268,7 @@ fn line_removal(bs Bytes, start, end Int) Removal {
 
 // Deletes one clause, or the whole parenthesized statement, of a grouped import.
 fn group_removal(
-	bs Bytes,
-	statement Statement,
-	clause Clause,
-	whole_statement Bool,
+	bs Bytes, statement Statement, clause Clause, whole_statement Bool
 ) Removal {
 	if whole_statement {
 		return line_removal(bs, statement.start.to_int(), statement.close.to_int())
@@ -306,10 +284,7 @@ fn statement_removal(bs Bytes, tokens TokenList, statement Statement) Removal? {
 	var path = 0
 	while (
 		path < tokens.kinds.length()
-		and (
-			tokens.starts[path] < statement.start
-			or tokens.kinds[path] != TK_STRING
-		)
+		and (tokens.starts[path] < statement.start or tokens.kinds[path] != TK_STRING)
 	) {
 		path += 1
 	}
@@ -320,8 +295,7 @@ fn statement_removal(bs Bytes, tokens TokenList, statement Statement) Removal? {
 	to := line_end + if line_end < bs.length() { 1 } else { 0 }
 	line_start := line_start_of(bs, start)
 	return Removal(
-		if all_space(bs, line_start, start) { line_start } else { start },
-		to,
+		if all_space(bs, line_start, start) { line_start } else { start }, to
 	)
 }
 
@@ -361,13 +335,9 @@ fn name_removal(bs Bytes, binding Binding) Removal? {
 fn with_fix(finding LintFinding, removal Removal?) LintFinding {
 	if removal == null { return finding.clone() }
 	return LintFinding(
-		code: finding.code.clone(),
-		message: finding.message.clone(),
-		start: finding.start,
-		end: finding.end,
-		has_fix: true,
-		fix_start: removal.from.to_uint32() or 0,
-		fix_end: removal.to.to_uint32() or 0,
+		code: finding.code.clone(), message: finding.message.clone(),
+		start: finding.start, end: finding.end, has_fix: true,
+		fix_start: removal.from.to_uint32() or 0, fix_end: removal.to.to_uint32() or 0
 	)
 }
 
@@ -392,8 +362,7 @@ export fn lint_imports(source String) List[LintFinding] {
 				statement_unused = (
 					statement_unused
 					and not (
-						used.contains(binding.local)
-						or is_literal_import(binding.local)
+						used.contains(binding.local) or is_literal_import(binding.local)
 					)
 				)
 			}
@@ -402,40 +371,25 @@ export fn lint_imports(source String) List[LintFinding] {
 		for clause in statement.clauses {
 			unused := clause.bindings.filter(
 				b => not (
-					used.contains(b.local)
-					or is_literal_import(b.local)
+					used.contains(b.local) or is_literal_import(b.local)
 				)
 			)
 			whole := unused.length() == clause.bindings.length()
 
 			for binding in unused {
 				finding := lint_finding(
-					"MSL102",
-					binding.local_start,
-					f"Import {binding.local} is never used",
+					"MSL102", binding.local_start,
+					f"Import {binding.local} is never used"
 				)
 
 				if whole and statement.grouped {
-					findings.append(
-						with_fix(
-							finding,
-							group_removal(
-								bs,
-								statement,
-								clause,
-								statement_unused,
-							),
-						)
-					)
+					findings.append(with_fix(
+						finding, group_removal(bs, statement, clause, statement_unused)
+					))
 				} else if whole {
 					findings.append(
 						with_fix(
-							finding,
-							statement_removal(
-								bs,
-								tokens,
-								statement,
-							),
+							finding, statement_removal(bs, tokens, statement)
 						)
 					)
 				} else {

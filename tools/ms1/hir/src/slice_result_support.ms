@@ -1,17 +1,7 @@
 // Shape checks for the block `emit_slice_result` builds, shared by the slice tests.
 import (
-	HIR_NONE,
-	HK_ADD_CHECKED,
-	HK_BLOCK,
-	HK_CMP_LT,
-	HK_IF,
-	HK_INT_LIT,
-	HK_LOCAL_DEF,
-	HK_LOCAL_GET,
-	HK_LOCAL_SET,
-	HK_RES_ERR,
-	HK_RES_OK,
-	HirModule
+	HIR_NONE, HK_ADD_CHECKED, HK_BLOCK, HK_CMP_LT, HK_IF, HK_INT_LIT, HK_LOCAL_DEF,
+	HK_LOCAL_GET, HK_LOCAL_SET, HK_RES_ERR, HK_RES_OK, HirModule
 ) from "./hir.ms"
 
 fn is_neg_norm_if(hir HirModule, node, idx_local, len_local UInt32) Bool {
@@ -37,8 +27,7 @@ fn is_neg_norm_if(hir HirModule, node, idx_local, len_local UInt32) Bool {
 	then_n := hir.extra[ex].to_int()
 	else_n := hir.extra[ex + 1]
 	if (
-		else_n != HIR_NONE
-		or hir.tags[then_n] != HK_LOCAL_SET
+		else_n != HIR_NONE or hir.tags[then_n] != HK_LOCAL_SET
 		or hir.a[then_n] != idx_local
 	) {
 		return false
@@ -52,10 +41,8 @@ fn is_neg_norm_if(hir HirModule, node, idx_local, len_local UInt32) Bool {
 	add_l := hir.a[sum].to_int()
 	add_r := hir.b[sum].to_int()
 	return (
-		hir.tags[add_l] == HK_LOCAL_GET
-		and hir.a[add_l] == len_local
-		and hir.tags[add_r] == HK_LOCAL_GET
-		and hir.a[add_r] == idx_local
+		hir.tags[add_l] == HK_LOCAL_GET and hir.a[add_l] == len_local
+		and hir.tags[add_r] == HK_LOCAL_GET and hir.a[add_r] == idx_local
 	)
 }
 
@@ -78,8 +65,7 @@ export fn has_normalized_slice_block(hir HirModule) Bool {
 		norm_en := hir.extra[ex + 7]
 		res_if := hir.extra[ex + 8].to_int()
 		if (
-			hir.tags[d_st] != HK_LOCAL_DEF
-			or hir.tags[d_en] != HK_LOCAL_DEF
+			hir.tags[d_st] != HK_LOCAL_DEF or hir.tags[d_en] != HK_LOCAL_DEF
 			or hir.tags[d_len] != HK_LOCAL_DEF
 		) {
 			continue

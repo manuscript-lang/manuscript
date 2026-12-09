@@ -44,10 +44,8 @@ import (
 fn is_rejected_const_decl(cx Checker, span Span) Bool {
 	for d in cx.hir.diags {
 		if (
-			d.code == "MS3070"
-			and d.span.file == span.file
-			and d.span.start >= span.start
-			and d.span.start < span.end
+			d.code == "MS3070" and d.span.file == span.file
+			and d.span.start >= span.start and d.span.start < span.end
 		) {
 			return true
 		}
@@ -71,8 +69,7 @@ export fn check_decimal_imports(var cx Checker, graph ProjectGraph) Void {
 
 		sid := cx.scopes[mi].structs.get("Decimal")
 		has_canonical := (
-			sid != null
-			and sid.to_int() < cx.struct_mod_ids.length()
+			sid != null and sid.to_int() < cx.struct_mod_ids.length()
 			and graph.modules[cx.struct_mod_ids[sid.to_int()]].is_stdlib
 		)
 		if has_canonical { continue }
@@ -103,9 +100,7 @@ export fn check_decimal_imports(var cx Checker, graph ProjectGraph) Void {
 		var rejected_consts = List[Span]()
 
 		for decl in ast.decls {
-			if ast.tag(
-				decl
-			) != NK_CONST_DECL or ast.lhs(decl) == 0 { continue }
+			if ast.tag(decl) != NK_CONST_DECL or ast.lhs(decl) == 0 { continue }
 
 			dsp := ast.span(decl)
 			if is_rejected_const_decl(cx, dsp.clone()) {
@@ -118,9 +113,7 @@ export fn check_decimal_imports(var cx Checker, graph ProjectGraph) Void {
 			if ast.tag(node) != NK_FLOAT_LIT { continue }
 
 			ftxt := ast.strings.get(ast.lhs(node))
-			if not ftxt.ends_with(
-				"d"
-			) and not ftxt.ends_with("D") { continue }
+			if not ftxt.ends_with("d") and not ftxt.ends_with("D") { continue }
 
 			sp := ast.span(node)
 			if in_any_span(sp.start, rejected_consts) { continue }
@@ -133,43 +126,32 @@ export fn check_decimal_imports(var cx Checker, graph ProjectGraph) Void {
 
 		if not found { continue }
 
-		cx.hir.diags.append(
-			Diagnostic(
-				"resolution",
-				best,
-				"Decimal literal requires the canonical Decimal import; add: import Decimal from \"@std/math/decimal.ms\"",
-				code: "MS2002",
-				has_fix: true,
-				fix_span: Span(mod.id, 0, 0),
-				fix_replacement: "import Decimal from \"@std/math/decimal.ms\"\n",
-			)
-		)
+		cx.hir.diags.append(Diagnostic(
+			"resolution",
+			best,
+			"Decimal literal requires the canonical Decimal import; add: import Decimal from \"@std/math/decimal.ms\"",
+			code: "MS2002",
+			has_fix: true,
+			fix_span: Span(mod.id, 0, 0),
+			fix_replacement: "import Decimal from \"@std/math/decimal.ms\"\n",
+		))
 	}
 }
 
 fn is_known_const_binding(cx Checker, name String) Bool {
 	if (
-		is_prelude_type_name(name)
-		or is_intrinsic_name(name)
-		or is_prelude_constructor_name(name)
-		or name == "print"
-		or name == "eprint"
-		or name == "panic"
-		or name == "assert"
-		or name == "format"
+		is_prelude_type_name(name) or is_intrinsic_name(name)
+		or is_prelude_constructor_name(name) or name == "print" or name == "eprint"
+		or name == "panic" or name == "assert" or name == "format"
 	) {
 		return true
 	}
 
 	sc := cx.scopes[cx.scope_mod]
 	if (
-		sc.fns.contains(name)
-		or sc.structs.contains(name)
-		or sc.enums.contains(name)
-		or sc.consts.contains(name)
-		or sc.const_types.contains(name)
-		or sc.const_exprs.contains(name)
-		or sc.aliases.contains(name)
+		sc.fns.contains(name) or sc.structs.contains(name) or sc.enums.contains(name)
+		or sc.consts.contains(name) or sc.const_types.contains(name)
+		or sc.const_exprs.contains(name) or sc.aliases.contains(name)
 	) {
 		return true
 	}
@@ -312,10 +294,7 @@ fn walk_const_type_unknowns(var cx Checker, ast Ast, node UInt32, in_call Bool) 
 	}
 
 	if (
-		tag == NK_UNARY
-		or tag == NK_LET
-		or tag == NK_VAR
-		or tag == NK_ASSIGN
+		tag == NK_UNARY or tag == NK_LET or tag == NK_VAR or tag == NK_ASSIGN
 		or tag == NK_NAMED_ARG
 	) {
 		walk_const_type_unknowns(cx, ast, ast.rhs(node), in_call)
@@ -323,21 +302,15 @@ fn walk_const_type_unknowns(var cx Checker, ast Ast, node UInt32, in_call Bool) 
 	}
 
 	if (
-		tag == NK_MEMBER
-		or tag == NK_RETURN
-		or tag == NK_EXPR_STMT
-		or tag == NK_VOID_STMT
-		or tag == NK_TRY
+		tag == NK_MEMBER or tag == NK_RETURN or tag == NK_EXPR_STMT
+		or tag == NK_VOID_STMT or tag == NK_TRY
 	) {
 		walk_const_type_unknowns(cx, ast, ast.lhs(node), in_call)
 		return
 	}
 
 	if (
-		tag == NK_WHILE
-		or tag == NK_ASSIGN_TARGET
-		or tag == NK_INDEX
-		or tag == NK_RANGE
+		tag == NK_WHILE or tag == NK_ASSIGN_TARGET or tag == NK_INDEX or tag == NK_RANGE
 	) {
 		walk_const_type_unknowns(cx, ast, ast.lhs(node), in_call)
 		walk_const_type_unknowns(cx, ast, ast.rhs(node), in_call)

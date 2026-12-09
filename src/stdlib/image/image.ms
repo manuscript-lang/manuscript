@@ -99,17 +99,11 @@ fn Image.pixel(x, y Int) Rgba? {
 	match self.mode {
 		Gray => return Rgba(p[at].to_int(), p[at].to_int(), p[at].to_int(), 255)
 		GrayAlpha => return Rgba(
-			p[at].to_int(),
-			p[at].to_int(),
-			p[at].to_int(),
-			p[at + 1].to_int(),
+			p[at].to_int(), p[at].to_int(), p[at].to_int(), p[at + 1].to_int()
 		)
 		Rgb => return Rgba(p[at].to_int(), p[at + 1].to_int(), p[at + 2].to_int(), 255)
 		Rgba => return Rgba(
-			p[at].to_int(),
-			p[at + 1].to_int(),
-			p[at + 2].to_int(),
-			p[at + 3].to_int(),
+			p[at].to_int(), p[at + 1].to_int(), p[at + 2].to_int(), p[at + 3].to_int()
 		)
 	}
 }
@@ -307,10 +301,7 @@ fn Image.convert(target ColorMode) Image {
 // size returns EINVAL, as `new_image` does, and a pixel count past `max_pixels` or the
 // 2^30 hard ceiling returns EOVERFLOW.
 fn Image.resize(
-	width,
-	height Int,
-	method Resampling = Resampling.Bilinear,
-	max_pixels Int? = null,
+	width, height Int, method Resampling = Resampling.Bilinear, max_pixels Int? = null
 ) Image! {
 	if width < 1 or height < 1 {
 		return error(Error("image: dimensions must be positive", kind: "EINVAL"))
@@ -352,9 +343,7 @@ fn Image.resize(
 						out.append(
 							byte(
 								(
-									top * (256 - wy)
-									+ bottom * wy
-									+ 32768
+									top * (256 - wy) + bottom * wy + 32768
 								) / 65536
 							)
 						)
@@ -374,22 +363,13 @@ fn Image.encode(format ImageFormat) Bytes! {
 	match format {
 		Jpeg => return self.encode_jpeg(JpegOptions())
 		Png => return encode_png(
-			self.width,
-			self.height,
-			self.mode.channels(),
-			self.pixels,
+			self.width, self.height, self.mode.channels(), self.pixels
 		)
 		Ppm => return encode_ppm(
-			self.width,
-			self.height,
-			self.mode.channels(),
-			self.pixels,
+			self.width, self.height, self.mode.channels(), self.pixels
 		)
 		Bmp => return encode_bmp(
-			self.width,
-			self.height,
-			self.mode.channels(),
-			self.pixels,
+			self.width, self.height, self.mode.channels(), self.pixels
 		)
 	}
 }
@@ -400,13 +380,8 @@ fn Image.encode(format ImageFormat) Bytes! {
 // images first. A width or height above 65535 returns EOVERFLOW.
 fn Image.encode_jpeg(options JpegOptions = JpegOptions()) Bytes! {
 	return jpeg_encode(
-		self.width,
-		self.height,
-		self.mode.channels(),
-		self.pixels,
-		options.quality,
-		options.chroma == Chroma.Quarter,
-		options.restart_interval,
+		self.width, self.height, self.mode.channels(), self.pixels, options.quality,
+		options.chroma == Chroma.Quarter, options.restart_interval
 	)
 }
 
@@ -515,10 +490,7 @@ fn color_mode(channels Int) ColorMode {
 
 fn image_of(move raster Raster) Image {
 	return Image(
-		raster.width,
-		raster.height,
-		color_mode(raster.channels),
-		raster.pixels,
+		raster.width, raster.height, color_mode(raster.channels), raster.pixels
 	)
 }
 

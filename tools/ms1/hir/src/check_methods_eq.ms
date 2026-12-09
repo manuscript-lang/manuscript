@@ -216,9 +216,7 @@ export fn emit_equal(var cx Checker, lhs, rhs, ty UInt32, move span Span) UInt32
 		wloop := cx.hir.add_node(HK_WHILE, TY_VOID, wcond, wb, span.clone())
 		res_g := cx.hir.add_node(HK_LOCAL_GET, TY_BOOL, ok_id, 0, span.clone())
 		return cx.emit_block_expr(
-			TY_BOOL,
-			[d_a, d_b, d_len, d_ok, d_i, wloop, res_g],
-			span,
+			TY_BOOL, [d_a, d_b, d_len, d_ok, d_i, wloop, res_g], span
 		)
 	}
 
@@ -257,14 +255,7 @@ export fn emit_equal(var cx Checker, lhs, rhs, ty UInt32, move span Span) UInt32
 			return cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 1, 0, span)
 		}
 		return derived_call(
-			cx,
-			"eq",
-			ty,
-			TY_BOOL,
-			["__a", "__b"],
-			equal_fields,
-			[lhs, rhs],
-			span,
+			cx, "eq", ty, TY_BOOL, ["__a", "__b"], equal_fields, [lhs, rhs], span
 		)
 	}
 
@@ -278,14 +269,7 @@ export fn emit_equal(var cx Checker, lhs, rhs, ty UInt32, move span Span) UInt32
 		}
 
 		return derived_call(
-			cx,
-			"eq",
-			ty,
-			TY_BOOL,
-			["__a", "__b"],
-			equal_enum_cases,
-			[lhs, rhs],
-			span,
+			cx, "eq", ty, TY_BOOL, ["__a", "__b"], equal_enum_cases, [lhs, rhs], span
 		)
 	}
 
@@ -383,20 +367,12 @@ export fn emit_equal(var cx Checker, lhs, rhs, ty UInt32, move span Span) UInt32
 			ga2 := cx.hir.add_node(HK_LOCAL_GET, ty, a_id, 0, span.clone())
 			gkv1 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
 			got_a := cx.hir.add_node(
-				HK_MAP_GET,
-				make_nullable_ty(vt),
-				ga2,
-				gkv1,
-				span.clone(),
+				HK_MAP_GET, make_nullable_ty(vt), ga2, gkv1, span.clone()
 			)
 			gb3 := cx.hir.add_node(HK_LOCAL_GET, ty, b_id, 0, span.clone())
 			gkv2 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
 			got_b := cx.hir.add_node(
-				HK_MAP_GET,
-				make_nullable_ty(vt),
-				gb3,
-				gkv2,
-				span.clone(),
+				HK_MAP_GET, make_nullable_ty(vt), gb3, gkv2, span.clone()
 			)
 			va := if is_nullable_ty(vt) {
 				got_a
@@ -424,9 +400,7 @@ export fn emit_equal(var cx Checker, lhs, rhs, ty UInt32, move span Span) UInt32
 		wloop := cx.hir.add_node(HK_WHILE, TY_VOID, wcond, wb, span.clone())
 		res_g := cx.hir.add_node(HK_LOCAL_GET, TY_BOOL, ok_id, 0, span.clone())
 		return cx.emit_block_expr(
-			TY_BOOL,
-			[d_a, d_b, d_ks, d_len, d_ok, d_i, wloop, res_g],
-			span,
+			TY_BOOL, [d_a, d_b, d_ks, d_len, d_ok, d_i, wloop, res_g], span
 		)
 	}
 
@@ -476,33 +450,19 @@ fn enum_text(var cx Checker, ety UInt32, p List[UInt32], span Span) UInt32 {
 				if fi > 0 {
 					p_lit := cx.emit_str_lit(", ", span.clone())
 					cs = cx.hir.add_node(
-						HK_STR_CONCAT,
-						TY_STRING,
-						cs,
-						p_lit,
-						span.clone(),
+						HK_STR_CONCAT, TY_STRING, cs, p_lit, span.clone()
 					)
 				}
 
 				g_e := cx.hir.add_node(HK_LOCAL_GET, ety, p[0], 0, span.clone())
 				ef := cx.hir.add_node(
-					HK_ENUM_FIELD,
-					cfts[fi],
-					g_e,
-					en.case_flat_offsets[cidx] + (
-						fi.to_uint32()
-						or 0
-					),
-					span.clone(),
+					HK_ENUM_FIELD, cfts[fi], g_e,
+					en.case_flat_offsets[cidx] + (fi.to_uint32() or 0), span.clone()
 				)
 				fstr := emit_nested_to_string(cx, ef, cfts[fi], span.clone())
 				if fstr != HIR_NONE {
 					cs = cx.hir.add_node(
-						HK_STR_CONCAT,
-						TY_STRING,
-						cs,
-						fstr,
-						span.clone(),
+						HK_STR_CONCAT, TY_STRING, cs, fstr, span.clone()
 					)
 				}
 			}
@@ -575,11 +535,7 @@ fn record_text(var cx Checker, ety UInt32, p List[UInt32], span Span) UInt32 {
 
 		g_r := cx.hir.add_node(HK_LOCAL_GET, ety, p[0], 0, span.clone())
 		fval := cx.hir.add_node(
-			HK_FIELD_GET,
-			st.field_types[fi],
-			g_r,
-			fi.to_uint32() or 0,
-			span.clone(),
+			HK_FIELD_GET, st.field_types[fi], g_r, fi.to_uint32() or 0, span.clone()
 		)
 		fstr := emit_nested_to_string(cx, fval, st.field_types[fi], span.clone())
 		if fstr != HIR_NONE {
@@ -610,8 +566,7 @@ export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 
 		own := cx.lookup_method_fn(ety, "to_string")
 
 		if (
-			own != null
-			and cx.hir.funcs[own.to_int()].param_types.length() == 1
+			own != null and cx.hir.funcs[own.to_int()].param_types.length() == 1
 			and cx.hir.funcs[own.to_int()].ret_type == TY_STRING
 		) {
 			cx.pending_funcs.append(own)
@@ -624,20 +579,12 @@ export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 
 		sname := cx.hir.structs[struct_idx(ety)].name.clone()
 		if sname == "Decimal" or sname.ends_with("__Decimal") {
 			return cx.extern_runtime_call(
-				"msstd_decimal_to_string",
-				[ety],
-				TY_STRING,
-				[eh],
-				span,
+				"msstd_decimal_to_string", [ety], TY_STRING, [eh], span
 			)
 		}
 		if sname == "BigInt" or sname.ends_with("__BigInt") {
 			return cx.extern_runtime_call(
-				"msrt_bigint_to_string",
-				[ety],
-				TY_STRING,
-				[eh],
-				span,
+				"msrt_bigint_to_string", [ety], TY_STRING, [eh], span
 			)
 		}
 
@@ -773,9 +720,7 @@ export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 
 		fin := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, g_acc2, close_b, span.clone())
 		fin_st := cx.hir.add_node(HK_EXPR_STMT, TY_STRING, fin, 0, span.clone())
 		return cx.emit_block_expr(
-			TY_STRING,
-			[d_lst, d_acc, d_idx, d_len, wloop, fin_st],
-			span,
+			TY_STRING, [d_lst, d_acc, d_idx, d_len, wloop, fin_st], span
 		)
 	}
 
@@ -847,11 +792,7 @@ export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 
 		g_m1 := cx.hir.add_node(HK_LOCAL_GET, ety, mp_id, 0, span.clone())
 		g_kv1 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
 		got_v := cx.hir.add_node(
-			HK_MAP_GET,
-			make_nullable_ty(vt),
-			g_m1,
-			g_kv1,
-			span.clone(),
+			HK_MAP_GET, make_nullable_ty(vt), g_m1, g_kv1, span.clone()
 		)
 		val_v := if is_nullable_ty(vt) {
 			got_v
@@ -876,9 +817,7 @@ export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 
 		fin_s := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, g_af, cl_s, span.clone())
 		fin := cx.hir.add_node(HK_EXPR_STMT, TY_STRING, fin_s, 0, span.clone())
 		return cx.emit_block_expr(
-			TY_STRING,
-			[d_mp, d_ks, d_acc, d_idx, d_len, wloop, fin],
-			span,
+			TY_STRING, [d_mp, d_ks, d_acc, d_idx, d_len, wloop, fin], span
 		)
 	}
 
@@ -937,9 +876,7 @@ export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 
 		fin_s := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, g_af, cl_s, span.clone())
 		fin := cx.hir.add_node(HK_EXPR_STMT, TY_STRING, fin_s, 0, span.clone())
 		return cx.emit_block_expr(
-			TY_STRING,
-			[d_mp, d_ks, d_acc, d_idx, d_len, wloop, fin],
-			span,
+			TY_STRING, [d_mp, d_ks, d_acc, d_idx, d_len, wloop, fin], span
 		)
 	}
 
@@ -947,11 +884,8 @@ export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 
 		st := cx.hir.structs[struct_idx(ety).to_int()].clone()
 		if st.is_iface {
 			return cx.hir.add_node(
-				HK_IFACE_TO_STRING,
-				TY_STRING,
-				eh,
-				struct_idx(ety).to_uint32() or 0,
-				span,
+				HK_IFACE_TO_STRING, TY_STRING, eh, struct_idx(ety).to_uint32() or 0,
+				span
 			)
 		}
 
@@ -960,8 +894,7 @@ export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 
 
 		// Only a 0-arg `to_string()` that answers a String is the text form.
 		if (
-			mfid != null
-			and cx.hir.funcs[mfid.to_int()].param_types.length() == 1
+			mfid != null and cx.hir.funcs[mfid.to_int()].param_types.length() == 1
 			and cx.hir.funcs[mfid.to_int()].ret_type == TY_STRING
 		) {
 			cx.pending_funcs.append(mfid)
@@ -980,8 +913,7 @@ export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 
 		mfid := cx.fn_id(mkey)
 
 		if (
-			mfid != null
-			and cx.hir.funcs[mfid.to_int()].param_types.length() == 1
+			mfid != null and cx.hir.funcs[mfid.to_int()].param_types.length() == 1
 			and cx.hir.funcs[mfid.to_int()].ret_type == TY_STRING
 		) {
 			cx.pending_funcs.append(mfid)
@@ -1017,22 +949,14 @@ export fn is_word_ty(cx Checker, ty UInt32) Bool {
 
 fn hash_combine(var cx Checker, seed, next UInt32, move span Span) UInt32 {
 	return cx.extern_runtime_call(
-		"msrt_hash_combine",
-		[TY_INT, TY_INT],
-		TY_INT,
-		[seed, next],
-		span,
+		"msrt_hash_combine", [TY_INT, TY_INT], TY_INT, [seed, next], span
 	)
 }
 
 export fn emit_hash(var cx Checker, eh, ety UInt32, move span Span) UInt32 {
 	if ety == TY_STRING {
 		return cx.extern_runtime_call(
-			"msrt_string_hash",
-			[TY_STRING],
-			TY_INT,
-			[eh],
-			span,
+			"msrt_string_hash", [TY_STRING], TY_INT, [eh], span
 		)
 	}
 
@@ -1067,11 +991,7 @@ export fn emit_hash(var cx Checker, eh, ety UInt32, move span Span) UInt32 {
 
 		s_val := emit_to_string(cx, eh, ety, span.clone())
 		return cx.extern_runtime_call(
-			"msrt_string_hash",
-			[TY_STRING],
-			TY_INT,
-			[s_val],
-			span,
+			"msrt_string_hash", [TY_STRING], TY_INT, [s_val], span
 		)
 	}
 
@@ -1086,10 +1006,7 @@ export fn emit_hash(var cx Checker, eh, ety UInt32, move span Span) UInt32 {
 		unw := cx.hir.add_node(HK_NULLABLE_UNWRAP, inner, g_o1, 0, span.clone())
 		ih := emit_hash(cx, unw, inner, span.clone())
 		some_h := hash_combine(
-			cx,
-			cx.emit_int_lit(TY_INT, 1, span.clone()),
-			ih,
-			span.clone(),
+			cx, cx.emit_int_lit(TY_INT, 1, span.clone()), ih, span.clone()
 		)
 		none_h := cx.emit_int_lit(TY_INT, 0, span.clone())
 		iex := cx.hir.push_extra(some_h)
@@ -1118,11 +1035,7 @@ export fn emit_hash(var cx Checker, eh, ety UInt32, move span Span) UInt32 {
 		for fi in 0..st.field_types.length() {
 			g_r := cx.hir.add_node(HK_LOCAL_GET, ety, rec_id, 0, span.clone())
 			fval := cx.hir.add_node(
-				HK_FIELD_GET,
-				st.field_types[fi],
-				g_r,
-				fi.to_uint32() or 0,
-				span.clone(),
+				HK_FIELD_GET, st.field_types[fi], g_r, fi.to_uint32() or 0, span.clone()
 			)
 			fh := emit_hash(cx, fval, st.field_types[fi], span.clone())
 			acc = hash_combine(cx, acc, fh, span.clone())
@@ -1146,14 +1059,8 @@ export fn emit_hash(var cx Checker, eh, ety UInt32, move span Span) UInt32 {
 			for fi in 0..cfts.length() {
 				g_e := cx.hir.add_node(HK_LOCAL_GET, ety, ev_id, 0, span.clone())
 				ef := cx.hir.add_node(
-					HK_ENUM_FIELD,
-					cfts[fi],
-					g_e,
-					en.case_flat_offsets[cidx] + (
-						fi.to_uint32()
-						or 0
-					),
-					span.clone(),
+					HK_ENUM_FIELD, cfts[fi], g_e,
+					en.case_flat_offsets[cidx] + (fi.to_uint32() or 0), span.clone()
 				)
 				fh := emit_hash(cx, ef, cfts[fi], span.clone())
 				ch = hash_combine(cx, ch, fh, span.clone())
@@ -1188,20 +1095,16 @@ export fn emit_hash(var cx Checker, eh, ety UInt32, move span Span) UInt32 {
 			g_r1 := cx.hir.add_node(HK_LOCAL_GET, ety, res_id, 0, span.clone())
 			uok := cx.hir.add_node(HK_RES_UNWRAP_OK, ok_ty, g_r1, 0, span.clone())
 			ok_h = hash_combine(
-				cx,
-				cx.emit_int_lit(TY_INT, 1, span.clone()),
-				emit_hash(cx, uok, ok_ty, span.clone()),
-				span.clone(),
+				cx, cx.emit_int_lit(TY_INT, 1, span.clone()),
+				emit_hash(cx, uok, ok_ty, span.clone()), span.clone()
 			)
 		}
 
 		g_r2 := cx.hir.add_node(HK_LOCAL_GET, ety, res_id, 0, span.clone())
 		uerr := cx.hir.add_node(HK_RES_UNWRAP_ERR, err_ty, g_r2, 0, span.clone())
 		err_h := hash_combine(
-			cx,
-			cx.emit_int_lit(TY_INT, 2, span.clone()),
-			emit_hash(cx, uerr, err_ty, span.clone()),
-			span.clone(),
+			cx, cx.emit_int_lit(TY_INT, 2, span.clone()),
+			emit_hash(cx, uerr, err_ty, span.clone()), span.clone()
 		)
 		iex := cx.hir.push_extra(ok_h)
 		_e := cx.hir.push_extra(err_h)
@@ -1219,11 +1122,7 @@ fn hash_struct_fields(var cx Checker, ety UInt32, p List[UInt32], span Span) UIn
 	for fi in 0..st.field_types.length() {
 		g_r := cx.hir.add_node(HK_LOCAL_GET, ety, p[0], 0, span.clone())
 		fval := cx.hir.add_node(
-			HK_FIELD_GET,
-			st.field_types[fi],
-			g_r,
-			fi.to_uint32() or 0,
-			span.clone(),
+			HK_FIELD_GET, st.field_types[fi], g_r, fi.to_uint32() or 0, span.clone()
 		)
 		fh := emit_hash(cx, fval, st.field_types[fi], span.clone())
 		acc = hash_combine(cx, acc, fh, span.clone())
@@ -1244,11 +1143,8 @@ fn hash_enum_cases(var cx Checker, ety UInt32, p List[UInt32], span Span) UInt32
 		for fi in 0..cfts.length() {
 			g_e := cx.hir.add_node(HK_LOCAL_GET, ety, p[0], 0, span.clone())
 			ef := cx.hir.add_node(
-				HK_ENUM_FIELD,
-				cfts[fi],
-				g_e,
-				en.case_flat_offsets[cidx] + (fi.to_uint32() or 0),
-				span.clone(),
+				HK_ENUM_FIELD, cfts[fi], g_e,
+				en.case_flat_offsets[cidx] + (fi.to_uint32() or 0), span.clone()
 			)
 			fh := emit_hash(cx, ef, cfts[fi], span.clone())
 			ch = hash_combine(cx, ch, fh, span.clone())
@@ -1300,13 +1196,7 @@ fn ensure_key_type_hooks(var cx Checker, ty UInt32, var seen Set[UInt32]) Void {
 		hname := f"{st.name}__hash"
 		if cx.fn_id(hname) == null and not cx.method_fns.contains(hname) {
 			_hf := derive_fn(
-				cx,
-				hname,
-				ty,
-				TY_INT,
-				["__k"],
-				hash_struct_fields,
-				sp.clone(),
+				cx, hname, ty, TY_INT, ["__k"], hash_struct_fields, sp.clone()
 			)
 		}
 
@@ -1331,13 +1221,7 @@ fn ensure_key_type_hooks(var cx Checker, ty UInt32, var seen Set[UInt32]) Void {
 		hname := f"{en.name}__hash"
 		if cx.fn_id(hname) == null and not cx.method_fns.contains(hname) {
 			_hf := derive_fn(
-				cx,
-				hname,
-				ty,
-				TY_INT,
-				["__k"],
-				hash_enum_cases,
-				sp.clone(),
+				cx, hname, ty, TY_INT, ["__k"], hash_enum_cases, sp.clone()
 			)
 		}
 
@@ -1345,13 +1229,7 @@ fn ensure_key_type_hooks(var cx Checker, ty UInt32, var seen Set[UInt32]) Void {
 			ename := f"{en.name}__equals"
 			if cx.fn_id(ename) == null and not cx.method_fns.contains(ename) {
 				_ef := derive_fn(
-					cx,
-					ename,
-					ty,
-					TY_BOOL,
-					["__a", "__b"],
-					equal_enum_cases,
-					sp,
+					cx, ename, ty, TY_BOOL, ["__a", "__b"], equal_enum_cases, sp
 				)
 			}
 		}

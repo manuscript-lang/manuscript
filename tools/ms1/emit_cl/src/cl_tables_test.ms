@@ -44,17 +44,15 @@ test "cl_tables emits line 0 for synthetic ranges and exact lines for known span
 
 	_b1 := user.new_block()
 	mod := MirModule(
-		funcs: [shim, user],
-		source_files: ["test.ms"],
-		source_line_starts: [[0, 10, 20, 30, 40, 50, 60]],
+		funcs: [shim, user], source_files: ["test.ms"],
+		source_line_starts: [[0, 10, 20, 30, 40, 50, 60]]
 	)
 
 	// Ranges:
 	// - `forever.grow`: single synthetic range with `file == NO_FILE_U32` (`known == false`).
 	// - `forever`: first range synthetic (`known == false`), second range at file 0, line 6.
 	ranges List[List[UInt32]] := [
-		[0, 32, NO_FILE_U32, 0, 0],
-		[0, 16, NO_FILE_U32, 0, 0, 16, 48, 0, 6, 1],
+		[0, 32, NO_FILE_U32, 0, 0], [0, 16, NO_FILE_U32, 0, 0, 16, 48, 0, 6, 1]
 	]
 	built := build_tables_blob(mod, [0, 1], [10, 11], 99, [32, 48], ranges)
 	funcs_at := TABLE_HEADER
@@ -93,9 +91,8 @@ test "cl_tables emits ABI 3 MsScopeEntry and line_scopes for nested inlined scop
 
 	_b0 := caller.new_block()
 	mod := MirModule(
-		funcs: [caller],
-		source_files: ["demo.ms"],
-		source_line_starts: [[0, 10, 20, 30, 40, 50, 60]],
+		funcs: [caller], source_files: ["demo.ms"],
+		source_line_starts: [[0, 10, 20, 30, 40, 50, 60]]
 	)
 
 	// Three ranges in `main`: body (scope 0), `mid` (scope 1), and nested `add` (scope

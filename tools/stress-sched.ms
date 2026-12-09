@@ -43,9 +43,7 @@ fn test_run(ms, file String, stress Bool) Int {
 	if stress { settings["MS_SCHED_STRESS"] = "1" }
 
 	out := run(
-		ms,
-		["test", file.clone()],
-		RunOptions(timeout: seconds(300), env: settings),
+		ms, ["test", file.clone()], RunOptions(timeout: seconds(300), env: settings)
 	).wait()
 	if done := out { return done.exit_code }
 
@@ -78,12 +76,8 @@ fn changed(since String) List[String] {
 	text := capture(
 		"git",
 		[
-			"diff",
-			"--name-only",
-			"--diff-filter=AM",
-			since.clone(),
-			"--",
-			fixtures.clone(),
+			"diff", "--name-only", "--diff-filter=AM", since.clone(), "--",
+			fixtures.clone()
 		],
 	)
 
@@ -135,9 +129,9 @@ fn start_sweeps(ms String, tests List[String], jobs Int) List[Promise[List[Strin
 	var tasks = List[Promise[List[String]]]()
 
 	for worker in 0..jobs {
-		mine := (0..tests.length()).filter(
-			i => i % jobs == worker
-		).map(i => tests[i].clone())
+		mine := (0..tests.length()).filter(i => i % jobs == worker).map(
+			i => tests[i].clone()
+		)
 		ms_copy := ms.clone()
 		tasks.append(promise(() => ok(sweep(ms_copy, mine.clone()))))
 	}

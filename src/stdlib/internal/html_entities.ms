@@ -2891,9 +2891,11 @@ fn compare_tail(table Bytes, row Int, data Bytes, at, size Int) Int {
 		if left != right { return if left < right { -1 } else { 1 } }
 	}
 
-	return if size < ENTITY_NAME_WIDTH and table.get(
-		base + size
-	).to_int() != 46 { -1 } else { 0 }
+	return if size < ENTITY_NAME_WIDTH and table.get(base + size).to_int() != 46 {
+		-1
+	} else {
+		0
+	}
 }
 
 // The table row of the entity called `data[at..stop]`, or -1.
@@ -3046,10 +3048,7 @@ fn reference(table, data Bytes, at Int, var out BytesBuilder, attribute Bool) In
 	if (
 		length > 0
 		and not (
-			attribute
-			and not semicolon
-			and i < size
-			and data.get(i).to_int() == 61
+			attribute and not semicolon and i < size and data.get(i).to_int() == 61
 		)
 	) {
 		row := find_entity(table, data, at + 1, i)
@@ -3085,13 +3084,8 @@ export fn decode_references(text String, attribute, literal_empty_hex Bool) Stri
 		if i == size { break }
 
 		empty_hex := (
-			literal_empty_hex
-			and size - i >= 4
-			and data.get(i + 1).to_int() == 35
-			and (
-				data.get(i + 2).to_int() == 120
-				or data.get(i + 2).to_int() == 88
-			)
+			literal_empty_hex and size - i >= 4 and data.get(i + 1).to_int() == 35
+			and (data.get(i + 2).to_int() == 120 or data.get(i + 2).to_int() == 88)
 			and data.get(i + 3).to_int() == 59
 		)
 

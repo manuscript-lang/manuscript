@@ -77,21 +77,17 @@ fn categorize(step JsonValue) String {
 	calls := (step.get("tool_calls") or JsonValue.Null).as_list() or []
 	text := calls.map(
 		c => dumps(
-			c.get("arguments") or JsonValue.ObjectValue(
-				Map[String, JsonValue]()
-			),
-			0,
+			c.get("arguments") or JsonValue.ObjectValue(Map[String, JsonValue]()), 0
 		)
 	).join(" ")
 	names := calls.map(c => text_at(c, "function_name"))
 	if names.any(
 		n => (
-			n == "Write"
-			or n == "Edit"
-			or n == "MultiEdit"
-			or n == "NotebookEdit"
+			n == "Write" or n == "Edit" or n == "MultiEdit" or n == "NotebookEdit"
 		)
-	) { return "writes" }
+	) {
+		return "writes"
+	}
 	if text.contains("docs") { return "docs" }
 
 	build_marks := [
@@ -104,10 +100,7 @@ fn categorize(step JsonValue) String {
 
 fn metric(step JsonValue, key String) Float {
 	return (
-		(
-			(step.get("metrics") or JsonValue.Null).get(key)
-			or JsonValue.Null
-		).as_float()
+		((step.get("metrics") or JsonValue.Null).get(key) or JsonValue.Null).as_float()
 		or 0.0
 	)
 }
@@ -169,8 +162,7 @@ fn read_trial(dir String) Trial? {
 	meta := parse(must_read(meta_file)).get_or(JsonValue.Null)
 	ar := r.get("agent_result") or JsonValue.Null
 	reward := (
-		(r.get("verifier_result") or JsonValue.Null).get("rewards")
-		or JsonValue.Null
+		(r.get("verifier_result") or JsonValue.Null).get("rewards") or JsonValue.Null
 	).get("reward")
 	var detail = JsonValue.Null
 	if access(f"{dir}/verifier/detail.json", 0).is_ok() {
@@ -197,9 +189,7 @@ fn read_trial(dir String) Trial? {
 		for n in 0..cats.length() {
 			sources.add(
 				cats[n].clone(),
-				JsonValue.NumberValue(
-					f"{(round(split[n]).truncate_to_int() or 0)}"
-				),
+				JsonValue.NumberValue(f"{(round(split[n]).truncate_to_int() or 0)}")
 			)
 		}
 	}
@@ -217,34 +207,25 @@ fn read_trial(dir String) Trial? {
 	score := (reward or JsonValue.Null).as_float()
 	passed := (score or 0.0) == 1.0
 	return Trial(
-		trial: text_at(r, "trial_name"),
-		challenge: cid.clone(),
+		trial: text_at(r, "trial_name"), challenge: cid.clone(),
 		category: text_at(meta, "category"),
 		tier: (meta.get("tier") or JsonValue.Null).as_int() or 0,
 		language: lang.clone(),
 		agent: (agent_cfg.get("name") or JsonValue.Null).as_string(),
 		model: (agent_cfg.get("model_name") or JsonValue.Null).as_string(),
-		pass: passed,
-		errored: score == null,
+		pass: passed, errored: score == null,
 		cases_passed: (detail.get("passed") or JsonValue.Null).as_int(),
 		cases_total: (detail.get("total") or JsonValue.Null).as_int(),
-		first_build_ok: (
-			detail.get("first_build_ok")
-			or JsonValue.Null
-		).as_bool(),
+		first_build_ok: (detail.get("first_build_ok") or JsonValue.Null).as_bool(),
 		code_tokens: (detail.get("code_tokens") or JsonValue.Null).as_int(),
 		builds: (detail.get("builds") or JsonValue.Null).as_int(),
 		tokens_in: (ar.get("n_input_tokens") or JsonValue.Null).as_int() or 0,
-		tokens_cached: (
-			ar.get("n_cache_tokens")
-			or JsonValue.Null
-		).as_int() or 0,
+		tokens_cached: (ar.get("n_cache_tokens") or JsonValue.Null).as_int() or 0,
 		tokens_out: (ar.get("n_output_tokens") or JsonValue.Null).as_int() or 0,
 		cost_usd: (ar.get("cost_usd") or JsonValue.Null).as_float() or 0.0,
-		turns: turns,
-		wall_s: round(wall * 10.0) / 10.0,
+		turns: turns, wall_s: round(wall * 10.0) / 10.0,
 		input_by_source: JsonValue.ObjectValue(sources),
-		started: (r.get("started_at") or JsonValue.Null).as_string() or "",
+		started: (r.get("started_at") or JsonValue.Null).as_string() or ""
 	)
 }
 
@@ -285,10 +266,8 @@ fn collect(dirs List[String]) Int {
 	for t in rows.sorted((a, b) => a.started.compare(b.started)) {
 		latest = latest.filter(
 			o => not (
-				o.challenge == t.challenge
-				and o.language == t.language
-				and o.agent == t.agent
-				and o.model == t.model
+				o.challenge == t.challenge and o.language == t.language
+				and o.agent == t.agent and o.model == t.model
 			)
 		)
 		latest.append(t.clone())
@@ -321,16 +300,12 @@ fn agg(rs List[Trial]) Agg {
 	ok := rs.filter(r => r.pass)
 	coded := ok.filter(r => r.code_tokens != null)
 	return Agg(
-		rs.length(),
-		ok.length().to_float() / rs.length().to_float(),
-		rs.count(
-			r => r.first_build_ok or (false)
-		).to_float() / rs.length().to_float(),
+		rs.length(), ok.length().to_float() / rs.length().to_float(),
+		rs.count(r => r.first_build_ok or (false)).to_float() / rs.length().to_float(),
 		mean_of(ok.map(r => (r.tokens_in + r.tokens_out).to_float())),
 		mean_of(ok.map(r => (r.turns.to_float()))),
-		mean_scaled_opt(ok.map(r => r.wall_s), 10.0),
-		mean_of(ok.map(r => r.cost_usd)),
-		mean_of(coded.map(r => ((r.code_tokens or 0).to_float()))),
+		mean_scaled_opt(ok.map(r => r.wall_s), 10.0), mean_of(ok.map(r => r.cost_usd)),
+		mean_of(coded.map(r => ((r.code_tokens or 0).to_float())))
 	)
 }
 
@@ -378,7 +353,9 @@ fn table(title String, rs List[Trial], key fn(Trial) String, label String) Strin
 // Higher pass rate first, then lower cost; trials without a passing run sort last, then
 // input order.
 fn order(a, b Row, ai, bi Int) Int {
-	if a.stats.pass != b.stats.pass { return if a.stats.pass > b.stats.pass { -1 } else { 1 } }
+	if a.stats.pass != b.stats.pass {
+		return if a.stats.pass > b.stats.pass { -1 } else { 1 }
+	}
 
 	ac := a.stats.cost or 1000000000.0
 	bc := b.stats.cost or 1000000000.0
@@ -458,48 +435,29 @@ fn render(src_arg String?) Int {
 	out.append("")
 	out.append(
 		table(
-			"Languages (all models)",
-			clean,
-			t => lang_name(t.language),
-			"language",
+			"Languages (all models)", clean, t => lang_name(t.language), "language"
 		)
 	)
-	out.append(
-		table(
-			"Models (all languages)",
-			clean,
-			t => f"{(t.agent or "None")} / {(t.model or "None")}",
-			"agent / model",
-		)
-	)
-	out.append(
-		table(
-			"Model x language",
-			clean,
-			t => f"{(t.model or "None")} / {lang_name(t.language)}",
-			"model / language",
-		)
-	)
+	out.append(table(
+		"Models (all languages)", clean,
+		t => f"{(t.agent or "None")} / {(t.model or "None")}", "agent / model"
+	))
+	out.append(table(
+		"Model x language", clean,
+		t => f"{(t.model or "None")} / {lang_name(t.language)}", "model / language"
+	))
 	out.append(source_table(clean))
 	for cat in clean.map(t => t.category.clone()).distinct().sorted() {
-		out.append(
-			table(
-				f"Category: {cat}",
-				clean.filter(t => t.category == cat),
-				t => lang_name(t.language),
-				"language",
-			)
-		)
+		out.append(table(
+			f"Category: {cat}", clean.filter(t => t.category == cat),
+			t => lang_name(t.language), "language"
+		))
 	}
 	for tier in clean.map(t => t.tier).distinct().sorted() {
-		out.append(
-			table(
-				f"Tier {tier}",
-				clean.filter(t => t.tier == tier),
-				t => lang_name(t.language),
-				"language",
-			)
-		)
+		out.append(table(
+			f"Tier {tier}", clean.filter(t => t.tier == tier),
+			t => lang_name(t.language), "language"
+		))
 	}
 	write_text(board, out.join("\n"))
 	print(f"wrote {board}")

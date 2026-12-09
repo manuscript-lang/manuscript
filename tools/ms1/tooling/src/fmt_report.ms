@@ -14,11 +14,7 @@ export type FmtFileOutcome {
 }
 
 export fn format_file_outcome(
-	display,
-	src String,
-	check Bool,
-	dropped_src,
-	drop_err String?,
+	display, src String, check Bool, dropped_src, drop_err String?
 ) FmtFileOutcome {
 	if drop_err != null {
 		entry := plain_entry("MSF002", "format", drop_err, display)
@@ -41,22 +37,13 @@ export fn format_file_outcome(
 			end_pos := if has_end { offset_to_pos(input, diag.span.end) } else { pos.clone() }
 			fix TextFix? := if diag.has_fix {
 				TextFix(
-					diag.fix_span.start,
-					diag.fix_span.end,
-					diag.fix_replacement.clone(),
+					diag.fix_span.start, diag.fix_span.end, diag.fix_replacement.clone()
 				)
 			} else {
 				null
 			}
 			entry := phase_entry(
-				display,
-				"parse",
-				diag.message,
-				pos,
-				has_end,
-				end_pos,
-				fix,
-				input,
+				display, "parse", diag.message, pos, has_end, end_pos, fix, input
 			)
 			msg := f"{display}:{pos.line}:{pos.column}: parse: {diag.message}\nfmt only formats source that parses; fix the syntax error above, then re-run ms fmt {display}"
 			return FmtFileOutcome(display.clone(), "error", true, msg, entry)
@@ -94,9 +81,9 @@ export type FmtDocument {
 
 export fn fmt_document(outcomes List[FmtFileOutcome]) FmtDocument {
 	sorted := outcomes.sorted((a, b) => a.display.compare(b.display))
-	files := sorted.filter(
-		o => o.listed
-	).map(o => FmtFile(o.display.clone(), o.status.clone()))
+	files := sorted.filter(o => o.listed).map(
+		o => FmtFile(o.display.clone(), o.status.clone())
+	)
 	var entries = List[JsonEntry]()
 
 	for outcome in sorted {

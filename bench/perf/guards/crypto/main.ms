@@ -1,16 +1,8 @@
 // Guard: Ed25519 and P-256 sign, verify and key agreement keep their precomputed tables
 // (#4178).
 import (
-	Curve,
-	HashAlgorithm,
-	ec_generate,
-	ecdh_shared_secret,
-	ecdsa_sign,
-	ecdsa_verify,
-	public_key,
-	public_key_der,
-	sign,
-	verify
+	Curve, HashAlgorithm, ec_generate, ecdh_shared_secret, ecdsa_sign, ecdsa_verify,
+	public_key, public_key_der, sign, verify
 ) from "@std/crypto/crypto.ms"
 
 fn main() Void! {

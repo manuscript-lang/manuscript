@@ -424,13 +424,9 @@ MsTaskStatus ms_task_grow(void (*shim)(void *), void *block) {
   teb[1] = top - MS_STACK_INITIAL_COMMIT;
   teb[2] = (uintptr_t)base;
   ms_ctx_teb_stack(&teb[MS_CTX_TEB_WORDS]);
-  MsTebWords words;
-  __builtin_memcpy(words.words, &teb[MS_CTX_TEB_WORDS], sizeof words.words);
-  ms_teb_list_push(&task->extra->segment_teb, words);
   uintptr_t left_at = 0;
   ms_ctx_call_on_stack(bounds.high, shim, block, &left_at, teb);
   task->segment = k - 1;
-  task->extra->segment_teb.len = k - 1;
   unwind->hdr.limit = outer_limit;
   ms_task_publish_limit();
   set_segment_state(unwind, previous);

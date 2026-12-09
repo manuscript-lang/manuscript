@@ -23,8 +23,7 @@ export fn fixed(x Float, places Int) String {
 	cut := at + 1 + places
 	tail := wide.slice(cut, wide.length())
 	tie := (
-		tail.starts_with("5")
-		and tail.slice(1, tail.length()).replace("0", "") == ""
+		tail.starts_with("5") and tail.slice(1, tail.length()).replace("0", "") == ""
 	)
 	if not tie { return x.to_fixed(places) }
 

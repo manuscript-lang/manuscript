@@ -24,10 +24,7 @@ export OWN_MAYBE_MOVED UInt8 := 3
 // Copyable scalar types never transfer ownership or require runtime drops.
 export fn is_copy_type(ty UInt32) Bool {
 	if (
-		ty == TY_ERROR
-		or ty == TY_NEVER
-		or ty == TY_VOID
-		or ty == TY_BOOL
+		ty == TY_ERROR or ty == TY_NEVER or ty == TY_VOID or ty == TY_BOOL
 		or ty == TY_NULL
 	) {
 		return true
@@ -98,10 +95,7 @@ export type OwnResult {
 }
 
 fn is_ident_byte(b UInt8) Bool => (
-	(b >= 97 and b <= 122)
-	or (b >= 65 and b <= 90)
-	or (b >= 48 and b <= 57)
-	or b == 95
+	(b >= 97 and b <= 122) or (b >= 65 and b <= 90) or (b >= 48 and b <= 57) or b == 95
 )
 
 // Finds the span of parameter `pname` inside `fn_span`'s parameter list, falling
@@ -157,12 +151,8 @@ export fn param_span(sources List[String], fn_span Span, pname String) Span {
 
 				if matched {
 					return Span(
-						file: fn_span.file,
-						start: i.to_uint32() or fn_span.start,
-						end: (
-							i
-							+ plen
-						).to_uint32() or fn_span.end,
+						file: fn_span.file, start: i.to_uint32() or fn_span.start,
+						end: (i + plen).to_uint32() or fn_span.end
 					)
 				}
 			}

@@ -9,16 +9,8 @@ import (
 )
 
 fn library_index(name String) Int {
-	if name.starts_with(
-		"_Sec"
-	) or name.starts_with(
-		"_kSec"
-	) { return 1 }
-	if name.starts_with(
-		"_CF"
-	) or name.starts_with(
-		"_kCF"
-	) { return 2 }
+	if name.starts_with("_Sec") or name.starts_with("_kSec") { return 1 }
+	if name.starts_with("_CF") or name.starts_with("_kCF") { return 2 }
 	if name.starts_with("_SC") or name.starts_with("_kSC") { return 3 }
 
 	return 0
@@ -55,11 +47,7 @@ export fn format_tbd_stub(arch, install_name String, symbols List[String]) Strin
 }
 
 fn write_one_stub(
-	sdk_dir,
-	rel_file,
-	arch,
-	install_name String,
-	symbols List[String],
+	sdk_dir, rel_file, arch, install_name String, symbols List[String]
 ) Void! {
 	path := join([sdk_dir.clone(), rel_file.clone()])
 	text := format_tbd_stub(arch, install_name, symbols)
@@ -107,18 +95,11 @@ export fn write_sdk_stubs(sdk_dir, arch String, symbols MachoSymbols) Void! {
 		create_directory(join([sdk_dir.clone(), rel.clone()]), recursive: true)?
 	}
 	write_one_stub(
-		sdk_dir,
-		"usr/lib/libSystem.tbd",
-		arch,
-		"/usr/lib/libSystem.B.dylib",
-		sys_syms,
+		sdk_dir, "usr/lib/libSystem.tbd", arch, "/usr/lib/libSystem.B.dylib", sys_syms
 	)?
 	write_one_stub(
-		sdk_dir,
-		"System/Library/Frameworks/Security.framework/Security.tbd",
-		arch,
-		"/System/Library/Frameworks/Security.framework/Versions/A/Security",
-		sec_syms,
+		sdk_dir, "System/Library/Frameworks/Security.framework/Security.tbd", arch,
+		"/System/Library/Frameworks/Security.framework/Versions/A/Security", sec_syms
 	)?
 	write_one_stub(
 		sdk_dir,

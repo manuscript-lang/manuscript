@@ -12,6 +12,7 @@ import (
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 	zlib_ws_deflate, zlib_ws_inflate from "@std/internal/compress.ms",
 	ms_serve_int_to_ptr from "@std/internal/http.ms",
+	header_valid_name from "@std/internal/http_headers.ms",
 	serve_addr_to_int,
 	serve_exchange_hijack,
 	serve_exchange_hijacked,
@@ -38,8 +39,7 @@ import (
 	ws_handshake_headers_valid,
 	ws_parse_response_head,
 	ws_parse_url,
-	ws_rejected_response,
-	ws_valid_token from "@std/internal/ws_handshake.ms",
+	ws_rejected_response from "@std/internal/ws_handshake.ms",
 )
 
 WS_OP_CONT := 0
@@ -311,10 +311,8 @@ fn WsDecoder.fail_text(text String) WsPollResult {
 		status: POLL_ERROR,
 		event: null,
 		err: WsDecError(
-			kind: DEC_ERR_PROTOCOL,
-			text: text.clone(),
-			body: self.message_phase != PHASE_NONE,
-			reply_close: false,
+			kind: DEC_ERR_PROTOCOL, text: text.clone(),
+			body: self.message_phase != PHASE_NONE, reply_close: false
 		),
 	)
 }
@@ -324,10 +322,8 @@ fn WsDecoder.fail_limit() WsPollResult {
 		status: POLL_ERROR,
 		event: null,
 		err: WsDecError(
-			kind: DEC_ERR_LIMIT,
-			text: "",
-			body: self.message_phase != PHASE_NONE,
-			reply_close: true,
+			kind: DEC_ERR_LIMIT, text: "", body: self.message_phase != PHASE_NONE,
+			reply_close: true
 		),
 	)
 }
@@ -508,10 +504,8 @@ fn var WsDecoder.control_event() WsPollResult {
 			return WsPollResult(
 				status: POLL_EVENT,
 				event: WsEvent(
-					kind: EV_CLOSE,
-					text: false,
-					code: WS_CLOSE_NO_STATUS,
-					data: Bytes([]),
+					kind: EV_CLOSE, text: false, code: WS_CLOSE_NO_STATUS,
+					data: Bytes([])
 				),
 				err: null,
 			)
@@ -531,23 +525,16 @@ fn var WsDecoder.control_event() WsPollResult {
 				status: POLL_ERROR,
 				event: null,
 				err: WsDecError(
-					kind: DEC_ERR_INVALID_PAYLOAD,
-					text: "",
-					body: self.message_phase != PHASE_NONE,
-					reply_close: false,
+					kind: DEC_ERR_INVALID_PAYLOAD, text: "",
+					body: self.message_phase != PHASE_NONE, reply_close: false
 				),
 			)
 		}
 
 		return WsPollResult(
 			status: POLL_EVENT,
-			event: WsEvent(
-				kind: EV_CLOSE,
-				text: false,
-				code: code,
-				data: reason,
-			),
-			err: null,
+			event: WsEvent(kind: EV_CLOSE, text: false, code: code, data: reason),
+			err: null
 		)
 	}
 
@@ -555,9 +542,7 @@ fn var WsDecoder.control_event() WsPollResult {
 		status: POLL_EVENT,
 		event: WsEvent(
 			kind: if self.opcode == WS_OP_PING { EV_PING } else { EV_PONG },
-			text: false,
-			code: 0,
-			data: payload,
+			text: false, code: 0, data: payload
 		),
 		err: null,
 	)
@@ -592,10 +577,7 @@ fn var WsDecoder.finish_message() WsPollResult {
 	return WsPollResult(
 		status: POLL_EVENT,
 		event: WsEvent(
-			kind: EV_MESSAGE,
-			text: self.msg_kind == WS_OP_TEXT,
-			code: 0,
-			data: data,
+			kind: EV_MESSAGE, text: self.msg_kind == WS_OP_TEXT, code: 0, data: data
 		),
 		err: null,
 	)
@@ -710,7 +692,9 @@ fn error_from_kind(kind Int, msg String) Error {
 	if kind == STATUS_EINVAL { return Error("invalid input", kind: "EINVAL") }
 	if kind == STATUS_EOVERFLOW { return Error("limit exceeded", kind: "EOVERFLOW") }
 	if kind == STATUS_EBADMSG { return Error("invalid data", kind: "EBADMSG") }
-	if kind == STATUS_ETIMEDOUT { return Error("operation timed out", kind: "ETIMEDOUT") }
+	if kind == STATUS_ETIMEDOUT {
+		return Error("operation timed out", kind: "ETIMEDOUT")
+	}
 
 	return Error(if msg.is_empty() { "failed" } else { msg.clone() }, kind: "EIO")
 }
@@ -727,23 +711,11 @@ fn ws_shared_new(client Bool) Ptr[WsShared]? {
 	}
 
 	sh Ptr[WsShared] := raw
-	sh.write(
-		WsShared(
-			lock: lock,
-			refs: 1,
-			handles: 1,
-			client: client,
-			closed: 0,
-			failed: 0,
-			reading: 0,
-			flushing: 0,
-			write_kind: STATUS_OK,
-			write_err_ptr: null,
-			write_err_len: 0,
-			head: null,
-			tail: null,
-		)
-	)
+	sh.write(WsShared(
+		lock: lock, refs: 1, handles: 1, client: client, closed: 0, failed: 0,
+		reading: 0, flushing: 0, write_kind: STATUS_OK, write_err_ptr: null,
+		write_err_len: 0, head: null, tail: null
+	))
 	return sh
 }
 
@@ -839,16 +811,11 @@ fn append_reason(existing, addition String) String {
 fn valid_received_close_code(code Int) Bool {
 	if code >= 3000 and code <= 4999 { return true }
 	return (
-		code == WS_CLOSE_NORMAL
-		or code == WS_CLOSE_GOING_AWAY
-		or code == WS_CLOSE_PROTOCOL_ERROR
-		or code == WS_CLOSE_UNSUPPORTED
-		or code == WS_CLOSE_INVALID_PAYLOAD
-		or code == WS_CLOSE_POLICY
-		or code == WS_CLOSE_MESSAGE_TOO_BIG
-		or code == WS_CLOSE_MANDATORY_EXT
-		or code == WS_CLOSE_INTERNAL
-		or code == WS_CLOSE_SERVICE_RESTART
+		code == WS_CLOSE_NORMAL or code == WS_CLOSE_GOING_AWAY
+		or code == WS_CLOSE_PROTOCOL_ERROR or code == WS_CLOSE_UNSUPPORTED
+		or code == WS_CLOSE_INVALID_PAYLOAD or code == WS_CLOSE_POLICY
+		or code == WS_CLOSE_MESSAGE_TOO_BIG or code == WS_CLOSE_MANDATORY_EXT
+		or code == WS_CLOSE_INTERNAL or code == WS_CLOSE_SERVICE_RESTART
 		or code == WS_CLOSE_TRY_AGAIN
 	)
 }
@@ -898,16 +865,8 @@ fn ws_protocol_error_payload(message String) Bytes {
 }
 
 fn append_frame(
-	var out BytesBuilder,
-	opcode Int,
-	fin,
-	rsv1 Bool,
-	payload Bytes,
-	masked Bool,
-	k0,
-	k1,
-	k2,
-	k3 Int,
+	var out BytesBuilder, opcode Int, fin, rsv1 Bool, payload Bytes, masked Bool, k0,
+	k1, k2, k3 Int
 ) Void {
 	b0 := opcode % 16 + (if fin { 128 } else { 0 }) + (if rsv1 { 64 } else { 0 })
 	mask_bit := if masked { 128 } else { 0 }
@@ -969,10 +928,8 @@ fn new_mask_key() MaskKey? {
 	raw := msrt_bytes_from_ptr(u8.as_const(), 4)
 	free(buf)
 	return MaskKey(
-		k0: raw.get(0).to_int(),
-		k1: raw.get(1).to_int(),
-		k2: raw.get(2).to_int(),
-		k3: raw.get(3).to_int(),
+		k0: raw.get(0).to_int(), k1: raw.get(1).to_int(), k2: raw.get(2).to_int(),
+		k3: raw.get(3).to_int()
 	)
 }
 
@@ -1116,11 +1073,8 @@ fn next_queued_chunk(sh Ptr[WsShared]) Bytes? {
 }
 
 fn ws_session_write(
-	sh Ptr[WsShared],
-	conn NativeConnection,
-	wire Bytes,
-	timeout_ns Int,
-	on_timeout String,
+	sh Ptr[WsShared], conn NativeConnection, wire Bytes, timeout_ns Int,
+	on_timeout String
 ) Void! {
 	node := alloc_queue_node(wire)
 	if node == null { return error(Error("out of memory", kind: "EIO")) }
@@ -1138,8 +1092,7 @@ fn ws_session_write(
 
 	if s.write_kind != STATUS_OK {
 		sticky := error_from_kind(
-			s.write_kind,
-			err_str_from_c(s.write_err_ptr, s.write_err_len),
+			s.write_kind, err_str_from_c(s.write_err_ptr, s.write_err_len)
 		)
 		ms_http_mutex_unlock(lock)
 		free_node(node)
@@ -1237,13 +1190,8 @@ fn ws_close_session(sh Ptr[WsShared], conn NativeConnection) Void {
 }
 
 fn ws_session_control(
-	sh Ptr[WsShared],
-	conn NativeConnection,
-	client Bool,
-	opcode Int,
-	payload Bytes,
-	timeout_ns Int,
-	on_timeout String,
+	sh Ptr[WsShared], conn NativeConnection, client Bool, opcode Int, payload Bytes,
+	timeout_ns Int, on_timeout String
 ) Void! {
 	frame := ws_encode_control(opcode, payload, client)
 	if frame == null { return error(Error("invalid input", kind: "EINVAL")) }
@@ -1253,12 +1201,8 @@ fn ws_session_control(
 }
 
 fn ws_send_close(
-	sh Ptr[WsShared],
-	conn NativeConnection,
-	client Bool,
-	code Int,
-	reason Bytes,
-	timeout_ns Int,
+	sh Ptr[WsShared], conn NativeConnection, client Bool, code Int, reason Bytes,
+	timeout_ns Int
 ) Void {
 	payload := ws_format_close(code, reason)
 	void ws_session_control(sh, conn, client, WS_OP_CLOSE, payload, timeout_ns, "")
@@ -1266,28 +1210,13 @@ fn ws_send_close(
 
 export fn ws_decoder_new(native NativeWebSocket) WsDecoder {
 	var dec = WsDecoder(
-		server: not native.client,
-		deflate: native.compress,
+		server: not native.client, deflate: native.compress,
 		has_limit: native.has_limit,
 		limit: if native.has_limit { native.max_message_bytes } else { I64_MAX },
-		input: BytesBuilder(),
-		start: 0,
-		stage: STAGE_HEADER,
-		opcode: 0,
-		fin: false,
-		masked: false,
-		key0: 0,
-		key1: 0,
-		key2: 0,
-		key3: 0,
-		remaining: 0,
-		mask_pos: 0,
-		control: BytesBuilder(),
-		message_phase: PHASE_NONE,
-		msg_kind: WS_OP_BINARY,
-		compressed: false,
-		wire_len: 0,
-		message: BytesBuilder(),
+		input: BytesBuilder(), start: 0, stage: STAGE_HEADER, opcode: 0, fin: false,
+		masked: false, key0: 0, key1: 0, key2: 0, key3: 0, remaining: 0, mask_pos: 0,
+		control: BytesBuilder(), message_phase: PHASE_NONE, msg_kind: WS_OP_BINARY,
+		compressed: false, wire_len: 0, message: BytesBuilder()
 	)
 	if not native.leftover.is_empty() { dec.push(native.leftover) }
 	return dec
@@ -1314,14 +1243,10 @@ export fn ws_session_share(native NativeWebSocket) NativeWebSocket {
 	}
 
 	return NativeWebSocket(
-		shared: sh,
-		conn: msstd_net_connection_alias(native.conn),
-		client: native.client,
-		compress: native.compress,
-		has_limit: native.has_limit,
+		shared: sh, conn: msstd_net_connection_alias(native.conn),
+		client: native.client, compress: native.compress, has_limit: native.has_limit,
 		max_message_bytes: native.max_message_bytes,
-		subprotocol: native.subprotocol.clone(),
-		leftover: Bytes([]),
+		subprotocol: native.subprotocol.clone(), leftover: Bytes([])
 	)
 }
 
@@ -1338,10 +1263,8 @@ export fn ws_session_send(native NativeWebSocket, data Bytes, text Bool) Void! {
 	}
 
 	wire := ws_encode_message(
-		if text { WS_OP_TEXT } else { WS_OP_BINARY },
-		data,
-		native.client,
-		native.compress,
+		if text { WS_OP_TEXT } else { WS_OP_BINARY }, data, native.client,
+		native.compress
 	)
 	if wire == null {
 		return error(Error("no random bytes for the masking key", kind: "EIO"))
@@ -1357,13 +1280,8 @@ export fn ws_session_ping(native NativeWebSocket, data Bytes) Void! {
 	}
 
 	return ws_session_control(
-		sh,
-		native.conn,
-		native.client,
-		WS_OP_PING,
-		data,
-		WS_CONTROL_WRITE_NS,
-		"i/o timeout",
+		sh, native.conn, native.client, WS_OP_PING, data, WS_CONTROL_WRITE_NS,
+		"i/o timeout"
 	)
 }
 
@@ -1376,20 +1294,10 @@ fn finish_receive(sh Ptr[WsShared], conn NativeConnection, move cause Error) Err
 }
 
 fn answer_ping(
-	sh Ptr[WsShared],
-	conn NativeConnection,
-	client,
-	body Bool,
-	payload Bytes,
+	sh Ptr[WsShared], conn NativeConnection, client, body Bool, payload Bytes
 ) Void! {
 	res := ws_session_control(
-		sh,
-		conn,
-		client,
-		WS_OP_PONG,
-		payload,
-		WS_CONTROL_WRITE_NS,
-		"",
+		sh, conn, client, WS_OP_PONG, payload, WS_CONTROL_WRITE_NS, ""
 	)
 	if res.is_ok() { return ok() }
 
@@ -1408,45 +1316,27 @@ fn answer_ping(
 }
 
 fn handle_decode_error(
-	sh Ptr[WsShared],
-	conn NativeConnection,
-	client Bool,
-	derr WsDecError,
+	sh Ptr[WsShared], conn NativeConnection, client Bool, derr WsDecError
 ) Error {
 	var cause = Error(ws_truncated_text(), kind: "EIO")
 
 	if derr.kind == DEC_ERR_PROTOCOL {
 		payload := ws_protocol_error_payload(derr.text)
 		void ws_session_control(
-			sh,
-			conn,
-			client,
-			WS_OP_CLOSE,
-			payload,
-			WS_CONTROL_WRITE_NS,
-			"",
+			sh, conn, client, WS_OP_CLOSE, payload, WS_CONTROL_WRITE_NS, ""
 		)
 		if not derr.body { cause = Error(f"websocket: {derr.text}", kind: "EIO") }
 	} else if derr.kind == DEC_ERR_LIMIT {
 		if derr.reply_close {
 			ws_send_close(
-				sh,
-				conn,
-				client,
-				WS_CLOSE_MESSAGE_TOO_BIG,
-				Bytes([]),
-				WS_CONTROL_WRITE_NS,
+				sh, conn, client, WS_CLOSE_MESSAGE_TOO_BIG, Bytes([]),
+				WS_CONTROL_WRITE_NS
 			)
 		}
 		if not derr.body { cause = Error("limit exceeded", kind: "EOVERFLOW") }
 	} else if derr.kind == DEC_ERR_INVALID_PAYLOAD {
 		ws_send_close(
-			sh,
-			conn,
-			client,
-			WS_CLOSE_INVALID_PAYLOAD,
-			Bytes([]),
-			WS_CONTROL_WRITE_NS,
+			sh, conn, client, WS_CLOSE_INVALID_PAYLOAD, Bytes([]), WS_CONTROL_WRITE_NS
 		)
 		cause = Error("invalid data", kind: "EBADMSG")
 	} else if derr.kind == DEC_ERR_OVERFLOW {
@@ -1457,8 +1347,7 @@ fn handle_decode_error(
 }
 
 export fn ws_session_receive(
-	native NativeWebSocket,
-	var decoder WsDecoder,
+	native NativeWebSocket, var decoder WsDecoder
 ) RawWebSocketMessage?! {
 	sh := native.shared
 	if sh == null or ws_session_ended(sh, native.conn) {
@@ -1493,36 +1382,23 @@ export fn ws_session_receive(
 				cause := got.err()
 				ek := cause.kind.clone() or ""
 				if ek == "EBADF" {
-					return error(
-						finish_receive(
-							sh,
-							native.conn,
-							Error(
-								"resource is closed",
-								kind: "EBADF",
-							),
-						)
-					)
+					return error(finish_receive(
+						sh, native.conn, Error("resource is closed", kind: "EBADF")
+					))
 				}
 
 				if ek == "EIO" {
 					msg := if body { ws_truncated_text() } else { cause.message.clone() }
 					return error(
 						finish_receive(
-							sh,
-							native.conn,
-							Error(msg, kind: "EIO"),
+							sh, native.conn, Error(msg, kind: "EIO")
 						)
 					)
 				}
 
-				return error(
-					finish_receive(
-						sh,
-						native.conn,
-						Error(ws_truncated_text(), kind: "EIO"),
-					)
-				)
+				return error(finish_receive(
+					sh, native.conn, Error(ws_truncated_text(), kind: "EIO")
+				))
 			}
 
 			chunk := got.get()
@@ -1548,9 +1424,7 @@ export fn ws_session_receive(
 
 			return error(
 				finish_receive(
-					sh,
-					native.conn,
-					Error(ws_truncated_text(), kind: "EIO"),
+					sh, native.conn, Error(ws_truncated_text(), kind: "EIO")
 				)
 			)
 		}
@@ -1571,12 +1445,8 @@ export fn ws_session_receive(
 				}
 
 				ws_send_close(
-					sh,
-					native.conn,
-					native.client,
-					WS_CLOSE_INVALID_PAYLOAD,
-					Bytes([]),
-					WS_CLOSE_WRITE_NS,
+					sh, native.conn, native.client, WS_CLOSE_INVALID_PAYLOAD, Bytes([]),
+					WS_CLOSE_WRITE_NS
 				)
 				msstd_net_connection_close(native.conn)
 				return error(Error("invalid data", kind: "EBADMSG"))
@@ -1593,22 +1463,14 @@ export fn ws_session_receive(
 		if ev.kind == EV_PONG { continue }
 
 		ws_send_close(
-			sh,
-			native.conn,
-			native.client,
-			ev.code,
-			Bytes([]),
-			WS_CONTROL_WRITE_NS,
+			sh, native.conn, native.client, ev.code, Bytes([]), WS_CONTROL_WRITE_NS
 		)
 
 		in_body := decoder.in_message()
 
 		if (
 			not in_body
-			and (
-				ev.code == WS_CLOSE_NORMAL
-				or ev.code == WS_CLOSE_GOING_AWAY
-			)
+			and (ev.code == WS_CLOSE_NORMAL or ev.code == WS_CLOSE_GOING_AWAY)
 		) {
 			ws_session_fail(sh, native.conn)
 			return ok(null)
@@ -1631,41 +1493,25 @@ fn time_left(start, timeout_ns Int) Duration? {
 }
 
 fn open_session(
-	sh Ptr[WsShared],
-	move conn NativeConnection,
-	client,
-	compress,
-	has_limit Bool,
-	max_bytes Int,
-	subprotocol String,
-	move leftover Bytes,
+	sh Ptr[WsShared], move conn NativeConnection, client, compress, has_limit Bool,
+	max_bytes Int, subprotocol String, move leftover Bytes
 ) NativeWebSocket {
 	return NativeWebSocket(
-		shared: sh,
-		conn: conn,
-		client: client,
-		compress: compress,
-		has_limit: has_limit,
-		max_message_bytes: max_bytes,
-		subprotocol: subprotocol.clone(),
-		leftover: leftover,
+		shared: sh, conn: conn, client: client, compress: compress,
+		has_limit: has_limit, max_message_bytes: max_bytes,
+		subprotocol: subprotocol.clone(), leftover: leftover
 	)
 }
 
 fn ws_dial_connect(
-	net NativeNetwork,
-	parsed ParsedWsUrl,
-	tls TlsOptions,
-	wait Duration?,
+	net NativeNetwork, parsed ParsedWsUrl, tls TlsOptions, wait Duration?
 ) NativeConnection! {
 	if parsed.secure {
 		tls_cfg := TlsOptions(
-			server_name: parsed.tls_host.clone(),
-			roots_pem: tls.roots_pem.clone(),
+			server_name: parsed.tls_host.clone(), roots_pem: tls.roots_pem.clone(),
 			certificate_pem: tls.certificate_pem.clone(),
-			private_key_pem: tls.private_key_pem.clone(),
-			alpn: ["http/1.1"],
-			require_client_certificate: tls.require_client_certificate,
+			private_key_pem: tls.private_key_pem.clone(), alpn: ["http/1.1"],
+			require_client_certificate: tls.require_client_certificate
 		)
 		return tls_connect(net, parsed.dial_address, tls_cfg, wait)
 	}
@@ -1674,14 +1520,8 @@ fn ws_dial_connect(
 }
 
 export fn ws_dial(
-	net NativeNetwork,
-	url String,
-	headers HttpHeaders,
-	subprotocols List[String],
-	tls TlsOptions,
-	compression Bool,
-	max_message_bytes,
-	timeout_ns Int?,
+	net NativeNetwork, url String, headers HttpHeaders, subprotocols List[String],
+	tls TlsOptions, compression Bool, max_message_bytes, timeout_ns Int?
 ) NativeWebSocket! {
 	if max_message_bytes != null and max_message_bytes <= 0 {
 		return error(Error("invalid input", kind: "EINVAL"))
@@ -1694,7 +1534,7 @@ export fn ws_dial(
 	if parsed == null { return error(Error("invalid input", kind: "EINVAL")) }
 
 	for proto in subprotocols {
-		if not ws_valid_token(proto.view_bytes()) {
+		if not header_valid_name(proto.view_bytes()) {
 			return error(Error("invalid input", kind: "EINVAL"))
 		}
 	}
@@ -1716,17 +1556,10 @@ export fn ws_dial(
 
 	key := key_res.get()
 	req := ws_build_client_request(
-		parsed.target,
-		parsed.authority,
-		key,
-		subprotocols,
-		headers,
-		compression,
+		parsed.target, parsed.authority, key, subprotocols, headers, compression
 	)
 	wres := msstd_net_connection_write_bytes(
-		conn,
-		req,
-		time_left(start, if has_timeout { budget } else { -1 }),
+		conn, req, time_left(start, if has_timeout { budget } else { -1 })
 	)
 
 	if wres.is_error() {
@@ -1741,8 +1574,7 @@ export fn ws_dial(
 
 	while true {
 		parsed_head := ws_parse_response_head(
-			buf.view(0, buf.length()).clone(),
-			WS_HEAD_LIMIT,
+			buf.view(0, buf.length()).clone(), WS_HEAD_LIMIT
 		)
 
 		if parsed_head.kind == 1 {
@@ -1759,9 +1591,7 @@ export fn ws_dial(
 		}
 
 		read_res := msstd_net_connection_read(
-			conn,
-			8192,
-			time_left(start, if has_timeout { budget } else { -1 }),
+			conn, 8192, time_left(start, if has_timeout { budget } else { -1 })
 		)
 
 		if read_res.is_error() {
@@ -1797,27 +1627,15 @@ export fn ws_dial(
 		return error(Error("out of memory", kind: "EIO"))
 	}
 
-	return ok(
-		open_session(
-			sh,
-			conn,
-			true,
-			checked.compress,
-			max_message_bytes != null,
-			max_message_bytes or 0,
-			checked.subprotocol,
-			leftover,
-		)
-	)
+	return ok(open_session(
+		sh, conn, true, checked.compress, max_message_bytes != null,
+		max_message_bytes or 0, checked.subprotocol, leftover
+	))
 }
 
 export fn ws_server_upgrade(
-	exchange_addr Int,
-	hdrs HttpHeaders,
-	allowed_origins,
-	subprotocols List[String],
-	max_message_bytes Int?,
-	ws_ref WsExchangeRef,
+	exchange_addr Int, hdrs HttpHeaders, allowed_origins, subprotocols List[String],
+	max_message_bytes Int?, ws_ref WsExchangeRef
 ) NativeWebSocket! {
 	if max_message_bytes != null and max_message_bytes <= 0 {
 		return error(Error("invalid input", kind: "EINVAL"))
@@ -1827,7 +1645,7 @@ export fn ws_server_upgrade(
 	if flags % 2 == 0 { return error(Error("invalid input", kind: "EINVAL")) }
 
 	for proto in subprotocols {
-		if not ws_valid_token(proto.view_bytes()) {
+		if not header_valid_name(proto.view_bytes()) {
 			return error(Error("invalid input", kind: "EINVAL"))
 		}
 	}
@@ -1838,19 +1656,12 @@ export fn ws_server_upgrade(
 	hosts := hdrs.get_all("Host")
 	host := if hosts.is_empty() { "" } else { hosts[0].clone() }
 	outcome := ws_accept_request(
-		method,
-		host,
-		tls,
-		http11,
-		hdrs,
-		allowed_origins,
-		subprotocols,
+		method, host, tls, http11, hdrs, allowed_origins, subprotocols
 	)
 
 	if not outcome.ok {
 		serve_exchange_reject_upgrade(
-			exchange_addr,
-			ws_rejected_response(outcome.status),
+			exchange_addr, ws_rejected_response(outcome.status)
 		)
 		return error(Error(outcome.message.clone(), kind: "EIO"))
 	}
@@ -1865,16 +1676,8 @@ export fn ws_server_upgrade(
 	}
 
 	ws_guard_attach(ws_ref, sh)
-	return ok(
-		open_session(
-			sh,
-			conn,
-			false,
-			outcome.compress,
-			max_message_bytes != null,
-			max_message_bytes or 0,
-			outcome.subprotocol,
-			leftover,
-		)
-	)
+	return ok(open_session(
+		sh, conn, false, outcome.compress, max_message_bytes != null,
+		max_message_bytes or 0, outcome.subprotocol, leftover
+	))
 }

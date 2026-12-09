@@ -30,30 +30,22 @@ size_t body_scope_mark(const Body *body) { return body->locals.len; }
 void body_scope_reset(Body *body, size_t mark) {
   while (body->locals.len > mark) {
     const MsLocal *top = &body->locals.ptr[--body->locals.len];
-    body->local_latest[top->name] = top->shadowed;
+    body->local_latest.at[top->name] = top->shadowed;
   }
 }
 
 void body_push_local(Body *body, MsLocal local) {
-  if (local.name >= body->nlocal_latest) {
-    size_t grown = body->nlocal_latest == 0 ? 64 : body->nlocal_latest;
-    while (grown <= local.name) grown *= 2;
-    body->local_latest = ms_realloc(body->local_latest, grown * sizeof *body->local_latest);
-    __builtin_memset(body->local_latest + body->nlocal_latest, 0,
-                     (grown - body->nlocal_latest) * sizeof *body->local_latest);
-    body->nlocal_latest = grown;
-  }
-  local.shadowed = body->local_latest[local.name];
+  uint32_t *latest = ms_name_index_slot(&body->local_latest, local.name);
+  local.shadowed = *latest;
   ms_local_list_push(&body->locals, local);
-  body->local_latest[local.name] = (uint32_t)body->locals.len;
+  *latest = (uint32_t)body->locals.len;
 }
 
 static void body_free(Body *body) {
   resolver_free(&body->resolver);
+  body_scope_reset(body, 0);
+  ms_name_index_give(body->program, &body->local_latest);
   ms_local_list_free(&body->locals);
-  ms_free(body->local_latest);
-  body->local_latest = NULL;
-  body->nlocal_latest = 0;
   body_narrow_list_free(&body->narrowed);
   ms_node_journal_free(&body->typed);
   ms_pending_try_list_free(&body->pending_tries);
@@ -73,9 +65,9 @@ MsLocal *body_declare(Body *body, MsName name, MsTy ty, MsRefKind kind, bool is_
 }
 
 const MsLocal *body_find_any_local(const Body *body, MsName name) {
-  return (name >= body->nlocal_latest || body->local_latest[name] == 0)
+  return (name >= body->local_latest.len || body->local_latest.at[name] == 0)
              ? NULL
-             : &body->locals.ptr[body->local_latest[name] - 1];
+             : &body->locals.ptr[body->local_latest.at[name] - 1];
 }
 
 const MsLocal *body_find_local(const Body *body, MsName name) {
@@ -609,7 +601,7 @@ MsTy body_constant_type(const Body *body, const MsSymbol *symbol) {
     ms_facts_init(&info->constant_scratch, &program->arena, symbol->module, info->tree->node_count);
   }
   Body inner = {.program = program, .module = symbol->module, .facts = &info->constant_scratch,
-                .quiet = true, .const_depth = (uint8_t)(body->const_depth + 1)};
+                .quiet = true, .const_depth = (uint8_t)(body->const_depth + 1), .local_latest = ms_name_index_take(program)};
   resolver_init(&inner.resolver, program, symbol->module);
   inner.resolver.report = false;
   const MsDecl *decl = symbol->decl;
@@ -649,7 +641,8 @@ static void check_test_fixture(Body *body) {
 void ms_check_bodies(MsCheckProgram *program, uint32_t module, MsSpan source) {
   MsModuleInfo *info = &program->modules.ptr[module];
   ms_facts_init(&info->facts, &program->arena, module, info->tree->node_count);
-  Body body = {.program = program, .module = module, .facts = &info->facts, .source = source};
+  Body body = {.program = program, .module = module, .facts = &info->facts, .source = source,
+               .local_latest = ms_name_index_take(program)};
   resolver_init(&body.resolver, program, module);
   for (uint32_t i = 0; i < info->tree->ndecls; i++) {
     if (info->tree->decls[i]->kind == MS_D_TEST) { check_test_fixture(&body); break; }
@@ -665,7 +658,8 @@ void ms_check_bodies(MsCheckProgram *program, uint32_t module, MsSpan source) {
 
 void ms_check_deferred_body(MsCheckProgram *program, uint32_t module, const MsDecl *decl, const MsMethod *method) {
   MsModuleInfo *info = &program->modules.ptr[module];
-  Body body = {.program = program, .module = module, .facts = &info->facts, .source = (MsSpan){0}};
+  Body body = {.program = program, .module = module, .facts = &info->facts, .source = (MsSpan){0},
+               .local_latest = ms_name_index_take(program)};
   resolver_init(&body.resolver, program, module);
   body.typed.len = 0;
   body.next_local = 0;

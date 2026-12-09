@@ -74,7 +74,9 @@ fn exits(walk Walk, hir HirModule, id UInt32) Bool {
 		if (
 			(tag == NK_CALL or tag == NK_CALL_EXPR)
 			and type_of_node(hir, walk.file, node) == "Never"
-		) { return true }
+		) {
+			return true
+		}
 	}
 
 	return false
@@ -162,7 +164,9 @@ fn stmt(walk Walk, hir HirModule, id UInt32) Outcome {
 			value(walk, hir, ast.lhs(id), true)
 		}
 	}
-	if tag == NK_BREAK or tag == NK_CONTINUE or tag == NK_VOID_STMT { return Outcome.Continues }
+	if tag == NK_BREAK or tag == NK_CONTINUE or tag == NK_VOID_STMT {
+		return Outcome.Continues
+	}
 	if tag == NK_FN_DECL { return Outcome.Continues }
 
 	if tag == NK_BLOCK {
@@ -219,13 +223,11 @@ export fn lint_recursion(scan Scan, hir HirModule, file UInt32) List[LintFinding
 		}
 		if outcome != Outcome.Recursed { continue }
 
-		findings.append(
-			lint_finding(
-				"MSL112",
-				start_of(scan, decl),
-				f"{name_of(scan, ast.lhs(decl))} calls itself on every path, so it never returns; add a base case that returns before the recursive call",
-			)
-		)
+		findings.append(lint_finding(
+			"MSL112",
+			start_of(scan, decl),
+			f"{name_of(scan, ast.lhs(decl))} calls itself on every path, so it never returns; add a base case that returns before the recursive call",
+		))
 	}
 
 	return findings

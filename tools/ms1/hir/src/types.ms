@@ -175,11 +175,7 @@ export fn type_pool_new() TypePool {
 }
 
 fn var TypePool.intern_compound(
-	kind UInt8,
-	a,
-	b UInt32,
-	move key,
-	label String,
+	kind UInt8, a, b UInt32, move key, label String
 ) UInt32 {
 	existing := self.intern.get(key)
 	if existing != null { return existing }
@@ -194,67 +190,36 @@ fn var TypePool.intern_compound(
 }
 
 fn var TypePool.opt(inner UInt32) UInt32 => self.intern_compound(
-	TYK_OPT,
-	inner,
-	0,
-	f"?{inner}",
-	f"{self.display(inner)}?",
+	TYK_OPT, inner, 0, f"?{inner}", f"{self.display(inner)}?"
 )
 
 fn var TypePool.result(ok_ty, err_ty UInt32) UInt32 => self.intern_compound(
-	TYK_RESULT,
-	ok_ty,
-	err_ty,
-	f"!{ok_ty}:{err_ty}",
-	f"{self.display(ok_ty)}!{self.display(err_ty)}",
+	TYK_RESULT, ok_ty, err_ty, f"!{ok_ty}:{err_ty}",
+	f"{self.display(ok_ty)}!{self.display(err_ty)}"
 )
 
 fn var TypePool.list(elem UInt32) UInt32 => self.intern_compound(
-	TYK_LIST,
-	elem,
-	0,
-	f"L{elem}",
-	f"List[{self.display(elem)}]",
+	TYK_LIST, elem, 0, f"L{elem}", f"List[{self.display(elem)}]"
 )
 
 fn var TypePool.map(k, v UInt32) UInt32 => self.intern_compound(
-	TYK_MAP,
-	k,
-	v,
-	f"M{k}:{v}",
-	f"Map[{self.display(k)}, {self.display(v)}]",
+	TYK_MAP, k, v, f"M{k}:{v}", f"Map[{self.display(k)}, {self.display(v)}]"
 )
 
 fn var TypePool.set(elem UInt32) UInt32 => self.intern_compound(
-	TYK_SET,
-	elem,
-	0,
-	f"S{elem}",
-	f"Set[{self.display(elem)}]",
+	TYK_SET, elem, 0, f"S{elem}", f"Set[{self.display(elem)}]"
 )
 
 fn var TypePool.promise(inner UInt32) UInt32 => self.intern_compound(
-	TYK_PROMISE,
-	inner,
-	0,
-	f"P{inner}",
-	f"Promise[{self.display(inner)}]",
+	TYK_PROMISE, inner, 0, f"P{inner}", f"Promise[{self.display(inner)}]"
 )
 
 fn var TypePool.borrow(inner UInt32) UInt32 => self.intern_compound(
-	TYK_BORROW,
-	inner,
-	0,
-	f"&{inner}",
-	f"&{self.display(inner)}",
+	TYK_BORROW, inner, 0, f"&{inner}", f"&{self.display(inner)}"
 )
 
 fn var TypePool.nominal(mod_id UInt32, name String) UInt32 => self.intern_compound(
-	TYK_NOMINAL,
-	mod_id,
-	0,
-	f"N{mod_id}:{name}",
-	name.clone(),
+	TYK_NOMINAL, mod_id, 0, f"N{mod_id}:{name}", name.clone()
 )
 
 fn TypePool.kind(id UInt32) UInt8 {

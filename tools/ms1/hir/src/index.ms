@@ -76,11 +76,8 @@ fn collect_module_symbols(mod Module, var pool TypePool) ModuleSymbols {
 				decls.add(
 					name,
 					SymbolEntry(
-						kind: SYM_FN,
-						exported: (flags % 2) == 1,
-						mod_id: mod.id,
-						decl_node: d,
-						type_id: 0,
+						kind: SYM_FN, exported: (flags % 2) == 1, mod_id: mod.id,
+						decl_node: d, type_id: 0
 					),
 				)
 			}
@@ -103,11 +100,8 @@ fn collect_module_symbols(mod Module, var pool TypePool) ModuleSymbols {
 			decls.add(
 				name,
 				SymbolEntry(
-					kind: SYM_TYPE,
-					exported: (flags % 2) == 1,
-					mod_id: mod.id,
-					decl_node: d,
-					type_id: tid,
+					kind: SYM_TYPE, exported: (flags % 2) == 1, mod_id: mod.id,
+					decl_node: d, type_id: tid
 				),
 			)
 		} else if tag == NK_ENUM_DECL {
@@ -133,11 +127,8 @@ fn collect_module_symbols(mod Module, var pool TypePool) ModuleSymbols {
 			decls.add(
 				name,
 				SymbolEntry(
-					kind: SYM_ENUM,
-					exported: (flags % 2) == 1,
-					mod_id: mod.id,
-					decl_node: d,
-					type_id: tid,
+					kind: SYM_ENUM, exported: (flags % 2) == 1, mod_id: mod.id,
+					decl_node: d, type_id: tid
 				),
 			)
 		} else if tag == NK_INTERFACE_DECL {
@@ -148,11 +139,8 @@ fn collect_module_symbols(mod Module, var pool TypePool) ModuleSymbols {
 			decls.add(
 				name,
 				SymbolEntry(
-					kind: SYM_INTERFACE,
-					exported: (flags % 2) == 1,
-					mod_id: mod.id,
-					decl_node: d,
-					type_id: tid,
+					kind: SYM_INTERFACE, exported: (flags % 2) == 1, mod_id: mod.id,
+					decl_node: d, type_id: tid
 				),
 			)
 		} else if tag == NK_EXTERN_TYPE {
@@ -161,11 +149,8 @@ fn collect_module_symbols(mod Module, var pool TypePool) ModuleSymbols {
 			decls.add(
 				name,
 				SymbolEntry(
-					kind: SYM_EXTERN_TYPE,
-					exported: (ast.rhs(d) % 2) == 1,
-					mod_id: mod.id,
-					decl_node: d,
-					type_id: tid,
+					kind: SYM_EXTERN_TYPE, exported: (ast.rhs(d) % 2) == 1,
+					mod_id: mod.id, decl_node: d, type_id: tid
 				),
 			)
 		} else if tag == NK_TYPE_ALIAS {
@@ -174,11 +159,8 @@ fn collect_module_symbols(mod Module, var pool TypePool) ModuleSymbols {
 			decls.add(
 				name,
 				SymbolEntry(
-					kind: SYM_ALIAS,
-					exported: true,
-					mod_id: mod.id,
-					decl_node: d,
-					type_id: tid,
+					kind: SYM_ALIAS, exported: true, mod_id: mod.id, decl_node: d,
+					type_id: tid
 				),
 			)
 		} else if tag == NK_CONST_DECL {
@@ -188,24 +170,16 @@ fn collect_module_symbols(mod Module, var pool TypePool) ModuleSymbols {
 			decls.add(
 				name,
 				SymbolEntry(
-					kind: SYM_CONST,
-					exported: (flags % 2) == 1,
-					mod_id: mod.id,
-					decl_node: d,
-					type_id: 0,
+					kind: SYM_CONST, exported: (flags % 2) == 1, mod_id: mod.id,
+					decl_node: d, type_id: 0
 				),
 			)
 		}
 	}
 
 	return ModuleSymbols(
-		mod_id: mod.id,
-		path: mod.path.clone(),
-		decls: decls,
-		methods: methods,
-		fields: fields,
-		enum_cases: enum_cases,
-		imports: Map[String, ImportedRef](),
+		mod_id: mod.id, path: mod.path.clone(), decls: decls, methods: methods,
+		fields: fields, enum_cases: enum_cases, imports: Map[String, ImportedRef]()
 	)
 }
 
@@ -257,8 +231,7 @@ export fn build_workspace_index(graph ProjectGraph) WorkspaceIndex {
 			}
 
 			imps.add(
-				imp.alias.clone(),
-				ImportedRef(mod_id: dep_id, orig: imp.orig.clone()),
+				imp.alias.clone(), ImportedRef(mod_id: dep_id, orig: imp.orig.clone())
 			)
 		}
 

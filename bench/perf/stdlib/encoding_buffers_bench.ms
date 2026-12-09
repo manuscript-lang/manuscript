@@ -33,15 +33,8 @@ type Case {
 
 fn plain(data Bytes) Case {
 	return Case(
-		data: data.clone(),
-		text: "",
-		expected_text: "",
-		expected: ok(Bytes([])),
-		limit: null,
-		hex: false,
-		padded: false,
-		url: false,
-		weight: 0,
+		data: data.clone(), text: "", expected_text: "", expected: ok(Bytes([])),
+		limit: null, hex: false, padded: false, url: false, weight: 0
 	)
 }
 
@@ -86,7 +79,9 @@ fn prep_decode32(length Int, hex, padded Bool, mode Int) Case {
 	if mode == 3 {
 		expected = error(Error("encoding: limit exceeded", kind: "EOVERFLOW"))
 	}
-	if mode == 4 { expected = error(Error("encoding: invalid input", kind: "EINVAL")) }
+	if mode == 4 {
+		expected = error(Error("encoding: invalid input", kind: "EINVAL"))
+	}
 
 	var c = plain(data)
 	c.hex = hex
@@ -154,8 +149,7 @@ fn run_unpadded(c Case) Int! {
 
 fn run_base32(c Case) Int! {
 	actual := base32_encode(
-		c.data,
-		Base32Options(hex_alphabet: c.hex, padded: c.padded),
+		c.data, Base32Options(hex_alphabet: c.hex, padded: c.padded)
 	)
 	expect_equal(actual, c.expected_text)?
 	return ok(actual.length())
@@ -163,9 +157,7 @@ fn run_base32(c Case) Int! {
 
 fn run_decode32(c Case) Int! {
 	actual := base32_decode(
-		c.text,
-		Base32Options(hex_alphabet: c.hex, padded: c.padded),
-		c.limit,
+		c.text, Base32Options(hex_alphabet: c.hex, padded: c.padded), c.limit
 	)
 	expect_equal(actual, c.expected)?
 	return ok(c.weight)

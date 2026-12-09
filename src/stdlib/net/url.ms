@@ -75,7 +75,9 @@ fn Url.resolve(reference String) Url! {
 	if go_url(self, built) == null { return invalid_input() }
 
 	var parsed = new_parts()
-	if not parse_parts(reference.view_bytes(), parsed) or parsed.has_user { return invalid_data() }
+	if not parse_parts(reference.view_bytes(), parsed) or parsed.has_user {
+		return invalid_data()
+	}
 
 	return components(resolve_reference(built, parsed))
 }
@@ -126,31 +128,14 @@ fn should_escape(c, mode Int) Bool {
 	if mode == 5 { return true }
 	if mode == 2 or mode == 3 {
 		return not (
-			c == 33
-			or c == 34
-			or c == 36
-			or (c >= 38 and c <= 44)
-			or c == 58
-			or c == 59
-			or c == 60
-			or c == 61
-			or c == 62
-			or c == 91
-			or c == 93
+			c == 33 or c == 34 or c == 36 or (c >= 38 and c <= 44) or c == 58 or c == 59
+			or c == 60 or c == 61 or c == 62 or c == 91 or c == 93
 		)
 	}
 	if mode == 6 {
 		return not (
-			c == 33
-			or c == 36
-			or c == 38
-			or (c >= 40 and c <= 44)
-			or c == 47
-			or c == 58
-			or c == 59
-			or c == 61
-			or c == 63
-			or c == 64
+			c == 33 or c == 36 or c == 38 or (c >= 40 and c <= 44) or c == 47 or c == 58
+			or c == 59 or c == 61 or c == 63 or c == 64
 		)
 	}
 	if c == 36 or c == 38 or c == 43 or c == 61 { return false }
@@ -215,9 +200,7 @@ fn unescape(text Bytes, mode Int) Bytes? {
 
 	// Nothing to validate or rewrite without `%`, a query `+` or a host byte to check.
 	if (
-		mode != 2
-		and mode != 3
-		and text.index_of_byte(37, 0) == null
+		mode != 2 and mode != 3 and text.index_of_byte(37, 0) == null
 		and (mode != 5 or text.index_of_byte(43, 0) == null)
 	) {
 		return text.clone()
@@ -235,7 +218,9 @@ fn unescape(text Bytes, mode Int) Bytes? {
 			if (
 				hex_value(text.get(i + 1).to_int()) < 0
 				or hex_value(text.get(i + 2).to_int()) < 0
-			) { return null }
+			) {
+				return null
+			}
 			if not escape_allowed(text, i, mode) { return null }
 
 			i += 3
@@ -317,20 +302,8 @@ fn empty() Bytes {
 
 fn new_parts() Parts {
 	return Parts(
-		empty(),
-		empty(),
-		empty(),
-		empty(),
-		empty(),
-		empty(),
-		empty(),
-		empty(),
-		empty(),
-		empty(),
-		false,
-		false,
-		false,
-		false,
+		empty(), empty(), empty(), empty(), empty(), empty(), empty(), empty(), empty(),
+		empty(), false, false, false, false
 	)
 }
 
@@ -387,15 +360,8 @@ fn has_control(data Bytes) Bool {
 
 fn userinfo_byte(c Int) Bool {
 	return (
-		is_alnum(c)
-		or (c >= 36 and c <= 46 and c != 34)
-		or c == 33
-		or c == 58
-		or c == 59
-		or c == 61
-		or c == 64
-		or c == 95
-		or c == 126
+		is_alnum(c) or (c >= 36 and c <= 46 and c != 34) or c == 33 or c == 58
+		or c == 59 or c == 61 or c == 64 or c == 95 or c == 126
 	)
 }
 
@@ -432,16 +398,13 @@ fn is_canonical(text Bytes, mode Int) Bool {
 fn valid_encoded(text Bytes, mode Int) Bool {
 	for i in 0..text.length() {
 		c := text.get(i).to_int()
-		if (c >= 97 and c <= 122) or (c >= 65 and c <= 90) or (c >= 48 and c <= 57) { continue }
+		if (c >= 97 and c <= 122) or (c >= 65 and c <= 90) or (c >= 48 and c <= 57) {
+			continue
+		}
 		if c == 45 or c == 46 or c == 95 or c == 126 { continue }
 
 		allowed := (
-			c == 33
-			or c == 37
-			or c == 58
-			or c == 64
-			or c == 91
-			or c == 93
+			c == 33 or c == 37 or c == 58 or c == 64 or c == 91 or c == 93
 			or (c >= 36 and c <= 44 and c != 34 and c != 35)
 		)
 		if not allowed and should_escape(c, mode) { return false }
@@ -457,8 +420,7 @@ fn parse_bracketed_host(host Bytes, close Int) Bytes? {
 
 	while i + 3 <= close {
 		if (
-			host.get(i).to_int() == 37
-			and host.get(i + 1).to_int() == 50
+			host.get(i).to_int() == 37 and host.get(i + 1).to_int() == 50
 			and host.get(i + 2).to_int() == 53
 		) {
 			before := unescape(host.view(0, i), 2)
@@ -478,13 +440,17 @@ fn parse_bracketed_host(host Bytes, close Int) Bytes? {
 fn parse_host(host Bytes) Bytes? {
 	if starts_with(host, "[") {
 		at := last_index(host, 93)
-		if at < 0 or not valid_optional_port(host.view(at + 1, host.length())) { return null }
+		if at < 0 or not valid_optional_port(host.view(at + 1, host.length())) {
+			return null
+		}
 
 		return parse_bracketed_host(host, at)
 	}
 
 	colon := last_index(host, 58)
-	if colon >= 0 and not valid_optional_port(host.view(colon, host.length())) { return null }
+	if colon >= 0 and not valid_optional_port(host.view(colon, host.length())) {
+		return null
+	}
 
 	return unescape(host, 2)
 }
@@ -616,8 +582,7 @@ fn parse_inner(raw Bytes, var url Parts) Bool {
 	url.scheme = lower_ascii(raw.view(0, size))
 
 	if (
-		stop > start
-		and raw.get(stop - 1).to_int() == 63
+		stop > start and raw.get(stop - 1).to_int() == 63
 		and count_byte(raw.view(start, stop), 63) == 1
 	) {
 		url.force_query = true
@@ -641,10 +606,7 @@ fn parse_inner(raw Bytes, var url Parts) Bool {
 		}
 
 		slash := rest.index_of_byte(47, 0) or rest.length()
-		if rest.view(0, slash).index_of_byte(
-			58,
-			0,
-		) != null { return false }
+		if rest.view(0, slash).index_of_byte(58, 0) != null { return false }
 	}
 
 	return parse_hierarchy(rest, url)
@@ -656,8 +618,7 @@ fn parse_parts(raw Bytes, var url Parts) Bool {
 	if not parse_inner(raw.view(0, hash), url) { return false }
 
 	return (
-		hash + 1 >= raw.length()
-		or set_fragment(url, raw.view(hash + 1, raw.length()))
+		hash + 1 >= raw.length() or set_fragment(url, raw.view(hash + 1, raw.length()))
 	)
 }
 
@@ -691,7 +652,9 @@ fn escaped_path(url Parts) Bytes {
 }
 
 fn escaped_fragment(url Parts) Bytes {
-	if raw_matches(url.raw_fragment, url.fragment, 6) { return url.raw_fragment.clone() }
+	if raw_matches(url.raw_fragment, url.fragment, 6) {
+		return url.raw_fragment.clone()
+	}
 	return escape(url.fragment, 6)
 }
 
@@ -729,8 +692,7 @@ fn render_hierarchy(url Parts, var out BytesBuilder) Void {
 	has_authority := not host_empty or not url.path.is_empty() or url.has_user
 	has_head := (
 		(not url.scheme.is_empty() or not host_empty or url.has_user)
-		and not (url.omit_host and host_empty and not url.has_user)
-		and has_authority
+		and not (url.omit_host and host_empty and not url.has_user) and has_authority
 	)
 
 	if has_head {
@@ -746,9 +708,9 @@ fn render_hierarchy(url Parts, var out BytesBuilder) Void {
 	}
 
 	path := escaped_path(url)
-	if not path.is_empty() and path.get(
-		0
-	).to_int() != 47 and not host_empty { out.append(47) }
+	if not path.is_empty() and path.get(0).to_int() != 47 and not host_empty {
+		out.append(47)
+	}
 
 	segment := path.view(0, path.index_of_byte(47, 0) or path.length())
 
@@ -831,20 +793,10 @@ fn clear_authority(var url Parts) Void {
 
 fn copy_parts(p Parts) Parts {
 	return Parts(
-		p.scheme.clone(),
-		p.opaque.clone(),
-		p.host.clone(),
-		p.path.clone(),
-		p.raw_path.clone(),
-		p.raw_query.clone(),
-		p.fragment.clone(),
-		p.raw_fragment.clone(),
-		p.username.clone(),
-		p.password.clone(),
-		p.has_user,
-		p.password_set,
-		p.omit_host,
-		p.force_query,
+		p.scheme.clone(), p.opaque.clone(), p.host.clone(), p.path.clone(),
+		p.raw_path.clone(), p.raw_query.clone(), p.fragment.clone(),
+		p.raw_fragment.clone(), p.username.clone(), p.password.clone(), p.has_user,
+		p.password_set, p.omit_host, p.force_query
 	)
 }
 
@@ -902,8 +854,7 @@ fn split_host_port(host_port Bytes) HostPort {
 	var at = 0
 
 	if (
-		stop >= 2
-		and host_port.get(0).to_int() == 91
+		stop >= 2 and host_port.get(0).to_int() == 91
 		and host_port.get(stop - 1).to_int() == 93
 	) {
 		at = 1
@@ -920,11 +871,12 @@ fn valid_query(query Bytes) Bool {
 		if (
 			c == 37
 			and (
-				i + 2 >= query.length()
-				or hex_value(query.get(i + 1).to_int()) < 0
+				i + 2 >= query.length() or hex_value(query.get(i + 1).to_int()) < 0
 				or hex_value(query.get(i + 2).to_int()) < 0
 			)
-		) { return false }
+		) {
+			return false
+		}
 	}
 
 	return true
@@ -979,7 +931,9 @@ fn go_lower_host(host Bytes) Bytes {
 // The record for `parts`, or EBADMSG for user information, an opaque URL, no scheme, a
 // bad port or bad text.
 fn components(parts Parts) Url! {
-	if parts.has_user or not parts.opaque.is_empty() or parts.scheme.is_empty() { return invalid_data() }
+	if parts.has_user or not parts.opaque.is_empty() or parts.scheme.is_empty() {
+		return invalid_data()
+	}
 
 	split := split_host_port(parts.host)
 	size := parts.host.length()
@@ -991,13 +945,12 @@ fn components(parts Parts) Url! {
 	}
 
 	bracketed := starts_with(parts.host, "[")
-	if parts.path.decode_utf8() == null or not valid_query(parts.raw_query) { return invalid_data() }
+	if parts.path.decode_utf8() == null or not valid_query(parts.raw_query) {
+		return invalid_data()
+	}
 
 	name := parts.host.view(split.name_at, split.name_stop)
-	if name.index_of_byte(
-		58,
-		0,
-	) != null and not bracketed { return invalid_data() }
+	if name.index_of_byte(58, 0) != null and not bracketed { return invalid_data() }
 
 	path := text_of(escaped_path(parts))?
 	fragment := text_of(parts.fragment)?
@@ -1031,9 +984,9 @@ fn build_parts(v Url, var url Parts) Bool {
 	}
 
 	raw := v.path.to_bytes()
-	if joined.is_empty() and not raw.is_empty() and raw.get(
-		0
-	).to_int() != 47 { return false }
+	if joined.is_empty() and not raw.is_empty() and raw.get(0).to_int() != 47 {
+		return false
+	}
 
 	path := unescape(raw, 1)
 	if path == null or path.decode_utf8() == null { return false }
@@ -1042,11 +995,11 @@ fn build_parts(v Url, var url Parts) Bool {
 	query := (v.query or "").to_bytes()
 	if not valid_query(query) { return false }
 	if (
-		address.index_of_byte(32, 0) != null
-		or address.index_of_byte(60, 0) != null
-		or address.index_of_byte(62, 0) != null
-		or address.index_of_byte(34, 0) != null
-	) { return false }
+		address.index_of_byte(32, 0) != null or address.index_of_byte(60, 0) != null
+		or address.index_of_byte(62, 0) != null or address.index_of_byte(34, 0) != null
+	) {
+		return false
+	}
 
 	url.scheme = v.scheme.to_bytes()
 	url.host = joined
@@ -1083,8 +1036,7 @@ fn all_bytes(data Bytes, name Bool) Bool {
 // cannot be re-read as an authority.
 fn reads_back_plain(u Parts) Bool {
 	scheme_ok := (
-		not u.scheme.is_empty()
-		and is_alpha(u.scheme.get(0).to_int())
+		not u.scheme.is_empty() and is_alpha(u.scheme.get(0).to_int())
 		and all_bytes(u.scheme, false)
 	)
 	split := split_host_port(u.host)
@@ -1106,7 +1058,9 @@ fn reads_back_plain(u Parts) Bool {
 fn reparses(u Parts, rendered Bytes) Bool {
 	var parsed = new_parts()
 	if not parse_parts(rendered, parsed) { return false }
-	if parsed.scheme.is_empty() or lower_ascii(parsed.scheme) != lower_ascii(u.scheme) { return false }
+	if parsed.scheme.is_empty() or lower_ascii(parsed.scheme) != lower_ascii(u.scheme) {
+		return false
+	}
 	if not parsed.opaque.is_empty() or parsed.has_user { return false }
 
 	for i in 0..u.host.length() {
@@ -1214,10 +1168,11 @@ export fn format_query(entries List[QueryEntry]) String {
 export fn parse(text String) Url! {
 	var parts = new_parts()
 	if (
-		not parse_parts(text.view_bytes(), parts)
-		or parts.scheme.is_empty()
+		not parse_parts(text.view_bytes(), parts) or parts.scheme.is_empty()
 		or parts.has_user
-	) { return invalid_data() }
+	) {
+		return invalid_data()
+	}
 
 	return components(parts)
 }

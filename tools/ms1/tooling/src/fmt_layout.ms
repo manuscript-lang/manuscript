@@ -153,11 +153,8 @@ fn group_flat_text(src String, tokens List[FmtTok], from, to Int) String {
 }
 
 fn group_unwrap_chain(
-	src String,
-	tokens List[FmtTok],
-	pairs List[Int?],
-	start Int,
-	var remove List[FmtEdit],
+	src String, tokens List[FmtTok], pairs List[Int?], start Int,
+	var remove List[FmtEdit]
 ) Void {
 	close := pairs[start]
 	if close == null or tokens[start].kind != TK_LPAREN {
@@ -167,12 +164,8 @@ fn group_unwrap_chain(
 	if start > 0 {
 		pk := tokens[start - 1].kind
 		ok_prev := (
-			pk == TK_EQ
-			or pk == TK_COLON_EQ
-			or pk == TK_RETURN
-			or pk == TK_NEWLINE
-			or pk == FTK_BLOCK_OPEN
-			or pk == FTK_BLOCK_CLOSE
+			pk == TK_EQ or pk == TK_COLON_EQ or pk == TK_RETURN or pk == TK_NEWLINE
+			or pk == FTK_BLOCK_OPEN or pk == FTK_BLOCK_CLOSE
 		)
 		if not ok_prev {
 			return
@@ -182,10 +175,7 @@ fn group_unwrap_chain(
 	if close + 1 < tokens.length() {
 		nk := tokens[close + 1].kind
 		ok_next := (
-			nk == TK_NEWLINE
-			or nk == FTK_BLOCK_CLOSE
-			or nk == TK_COLON
-			or nk == TK_EOF
+			nk == TK_NEWLINE or nk == FTK_BLOCK_CLOSE or nk == TK_COLON or nk == TK_EOF
 		)
 		if not ok_next {
 			return
@@ -206,22 +196,13 @@ fn group_unwrap_chain(
 		} else if k == TK_DOT and depth == 0 {
 			dots += 1
 		} else if (
-			k == TK_NEWLINE
-			or k == FTK_BLOCK_OPEN
-			or k == FTK_BLOCK_CLOSE
-			or k == TK_FN
-			or k == TK_IF
-			or k == TK_ELSE
+			k == TK_NEWLINE or k == FTK_BLOCK_OPEN or k == FTK_BLOCK_CLOSE or k == TK_FN
+			or k == TK_IF or k == TK_ELSE
 		) {
 			return
 		} else if (
 			depth == 0
-			and (
-				k == TK_AND
-				or k == TK_OR
-				or is_comparison(k)
-				or is_arith(k)
-			)
+			and (k == TK_AND or k == TK_OR or is_comparison(k) or is_arith(k))
 		) {
 			return
 		}
@@ -231,18 +212,13 @@ fn group_unwrap_chain(
 
 	inner := fmt_slice(src, tokens[start].hi.to_int(), tokens[close].lo.to_int())
 	if (
-		dots >= 1
-		and not inner.contains("//")
-		and not inner.contains("/*")
+		dots >= 1 and not inner.contains("//") and not inner.contains("/*")
 		and tokens[start + 1].kind != TK_DOT
 	) {
-		remove.append(
-			FmtEdit(
-				tokens[start].lo.to_int(),
-				tokens[close].hi.to_int(),
-				group_flat_text(src, tokens, start + 1, close),
-			)
-		)
+		remove.append(FmtEdit(
+			tokens[start].lo.to_int(), tokens[close].hi.to_int(),
+			group_flat_text(src, tokens, start + 1, close)
+		))
 	}
 }
 
@@ -320,12 +296,8 @@ fn group_hugs(tokens List[FmtTok], start, column Int, calls List[CallSpan]) Bool
 }
 
 fn group_wrap(
-	src String,
-	tokens List[FmtTok],
-	pairs List[Int?],
-	start,
-	limit Int,
-	var inserts List[InsertOp],
+	src String, tokens List[FmtTok], pairs List[Int?], start, limit Int,
+	var inserts List[InsertOp]
 ) Void {
 	if start < 0 or start >= tokens.length() {
 		return
@@ -351,29 +323,19 @@ fn group_wrap(
 	if should_wrap {
 		inserts.append(
 			InsertOp(
-				tokens[start].lo.to_int(),
-				inserts.length(),
-				false,
-				"(",
+				tokens[start].lo.to_int(), inserts.length(), false, "("
 			)
 		)
 		inserts.append(
 			InsertOp(
-				tokens[end - 1].hi.to_int(),
-				inserts.length(),
-				true,
-				")",
+				tokens[end - 1].hi.to_int(), inserts.length(), true, ")"
 			)
 		)
 	}
 }
 
 fn group_value_start(
-	tokens List[FmtTok],
-	pairs List[Int?],
-	tag UInt8,
-	start,
-	end_offset Int,
+	tokens List[FmtTok], pairs List[Int?], tag UInt8, start, end_offset Int
 ) Int {
 	var at = start
 	ntok := tokens.length()
@@ -402,17 +364,12 @@ fn group_value_start(
 	}
 
 	if (
-		tag == NK_LET
-		or tag == NK_VAR
-		or tag == NK_TYPED_BIND
-		or tag == NK_ASSIGN
+		tag == NK_LET or tag == NK_VAR or tag == NK_TYPED_BIND or tag == NK_ASSIGN
 		or tag == NK_ASSIGN_TARGET
 	) {
 		while (
-			at < ntok
-			and tokens[at].lo.to_int() < end_offset
-			and tokens[at].kind != TK_EQ
-			and tokens[at].kind != TK_COLON_EQ
+			at < ntok and tokens[at].lo.to_int() < end_offset
+			and tokens[at].kind != TK_EQ and tokens[at].kind != TK_COLON_EQ
 		) {
 			p := pairs[at]
 			if p != null {
@@ -430,8 +387,7 @@ fn group_value_start(
 
 	if tag == NK_FOR {
 		while (
-			at < ntok
-			and tokens[at].lo.to_int() < end_offset
+			at < ntok and tokens[at].lo.to_int() < end_offset
 			and tokens[at].kind != TK_IN
 		) {
 			p := pairs[at]
@@ -460,10 +416,7 @@ fn stmt_value_node(ast Ast, id UInt32) UInt32 {
 		return ast.extra[ast.rhs(id).to_int() + 2]
 	}
 	if (
-		tag == NK_RETURN
-		or tag == NK_EXPR_STMT
-		or tag == NK_VOID_STMT
-		or tag == NK_IF
+		tag == NK_RETURN or tag == NK_EXPR_STMT or tag == NK_VOID_STMT or tag == NK_IF
 		or tag == NK_WHILE
 	) {
 		return ast.lhs(id)
@@ -493,10 +446,7 @@ fn apply_group_inserts(src String, inserts List[InsertOp]) String {
 
 	while k < ops.length() {
 		cur := InsertOp(
-			ops[k].offset,
-			ops[k].order,
-			ops[k].is_close,
-			ops[k].text.clone(),
+			ops[k].offset, ops[k].order, ops[k].is_close, ops[k].text.clone()
 		)
 		var j = k
 
@@ -504,17 +454,12 @@ fn apply_group_inserts(src String, inserts List[InsertOp]) String {
 			j > 0
 			and (
 				ops[j - 1].offset > cur.offset
-				or (
-					ops[j - 1].offset == cur.offset
-					and ops[j - 1].order > cur.order
-				)
+				or (ops[j - 1].offset == cur.offset and ops[j - 1].order > cur.order)
 			)
 		) {
 			ops[j] = InsertOp(
-				ops[j - 1].offset,
-				ops[j - 1].order,
-				ops[j - 1].is_close,
-				ops[j - 1].text.clone(),
+				ops[j - 1].offset, ops[j - 1].order, ops[j - 1].is_close,
+				ops[j - 1].text.clone()
 			)
 			j -= 1
 		}
@@ -596,12 +541,7 @@ export fn fmt_group_statement_expressions(src String, strip Bool) String? {
 				start := group_start_of(tokens, ast.span(init).start.to_int())
 				if start != null {
 					group_wrap(
-						src,
-						tokens,
-						pairs,
-						start,
-						ast.span(init).end.to_int(),
-						inserts,
+						src, tokens, pairs, start, ast.span(init).end.to_int(), inserts
 					)
 				}
 			}
@@ -617,32 +557,21 @@ export fn fmt_group_statement_expressions(src String, strip Bool) String? {
 			inline_in_block := (
 				start != null
 				and (
-					start > 0
-					and tokens[start - 1].kind == FTK_BLOCK_OPEN
+					start > 0 and tokens[start - 1].kind == FTK_BLOCK_OPEN
 					and tokens[start - 1].line == tokens[start].line
 				)
 			)
 
 			if (
-				start != null
-				and not inline_in_block
+				start != null and not inline_in_block
 				and not fmt_is_string_kind(tokens[start].kind)
 				and tokens[start].kind != TK_FN
 			) {
 				val_start := group_value_start(
-					tokens,
-					pairs,
-					tag,
-					start,
-					ast.span(val).end.to_int(),
+					tokens, pairs, tag, start, ast.span(val).end.to_int()
 				)
 				group_wrap(
-					src,
-					tokens,
-					pairs,
-					val_start,
-					ast.span(val).end.to_int(),
-					inserts,
+					src, tokens, pairs, val_start, ast.span(val).end.to_int(), inserts
 				)
 			}
 		}
@@ -676,11 +605,7 @@ export fn fmt_expression_layout(source String) String? {
 
 	lines := fmt_split_lines(grouped)
 	var l = Layout(
-		grouped.clone(),
-		lines,
-		List[LayGroup](),
-		Map[Int, Int](),
-		Map[Int, Int](),
+		grouped.clone(), lines, List[LayGroup](), Map[Int, Int](), Map[Int, Int]()
 	)
 	with_comments := lay_layout_tokens(l.lines, lexed.tokens)
 	var at = [0]
@@ -705,9 +630,7 @@ export fn fmt_expression_layout(source String) String? {
 		if (
 			lay_is_import_clauses(l, nodes, idx, g)
 			or fmt_slice(
-				grouped,
-				g.open.lo.to_int(),
-				g.close.hi.to_int(),
+				grouped, g.open.lo.to_int(), g.close.hi.to_int()
 			).contains("/*")
 		) {
 			idx += 1

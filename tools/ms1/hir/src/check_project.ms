@@ -197,11 +197,8 @@ fn check_bounds(var cx Checker, mod Module) Void {
 			check_empty_interface(cx, mod.ast, decl)
 		}
 		if (
-			tag != NK_FN_DECL
-			and tag != NK_TYPE_DECL
-			and tag != NK_ENUM_DECL
-			and tag != NK_INTERFACE_DECL
-			and tag != NK_TYPE_ALIAS
+			tag != NK_FN_DECL and tag != NK_TYPE_DECL and tag != NK_ENUM_DECL
+			and tag != NK_INTERFACE_DECL and tag != NK_TYPE_ALIAS
 		) {
 			continue
 		}
@@ -241,11 +238,8 @@ fn check_bounds(var cx Checker, mod Module) Void {
 						}
 						cx.report(
 							type_param_span(
-								mod.source,
-								after,
-								mod.ast.span(decl).file,
-								idx,
-								info.name,
+								mod.source, after, mod.ast.span(decl).file, idx,
+								info.name
 							),
 							"MS2001",
 							f"duplicate or intrinsic type parameter {info.name}; choose a different type parameter name",
@@ -256,9 +250,7 @@ fn check_bounds(var cx Checker, mod Module) Void {
 				}
 
 				for bound in info.bounds {
-					if mod.ast.tag(
-						bound
-					) != NK_TYPE_REF { continue }
+					if mod.ast.tag(bound) != NK_TYPE_REF { continue }
 
 					name := mod.ast.strings.get(mod.ast.lhs(bound)).clone()
 					at := mod.ast.span(bound).clone()
@@ -275,9 +267,7 @@ fn check_bounds(var cx Checker, mod Module) Void {
 					check_type_node_unknowns(cx, mod.ast, bound)
 
 					found := resolve_type_node(cx, mod.ast, bound)
-					if found == TY_ERROR or cx.iface_types.contains(
-						found
-					) { continue }
+					if found == TY_ERROR or cx.iface_types.contains(found) { continue }
 
 					cx.report(
 						at,
@@ -318,24 +308,18 @@ fn check_bounds(var cx Checker, mod Module) Void {
 			pcount := mod.ast.extra[ex + 2].to_int()
 			for p in 0..pcount {
 				check_type_ref_arg_bounds(
-					cx,
-					mod.ast,
-					read_fn_param_type_node(mod.ast, ex, pcount, p),
+					cx, mod.ast, read_fn_param_type_node(mod.ast, ex, pcount, p)
 				)
 			}
 			check_type_ref_arg_bounds(
-				cx,
-				mod.ast,
-				read_fn_ret_node(mod.ast, ex, pcount),
+				cx, mod.ast, read_fn_ret_node(mod.ast, ex, pcount)
 			)
 		} else if tag == NK_TYPE_DECL {
 			ex := mod.ast.rhs(decl).to_int()
 			fc := mod.ast.extra[ex + 1].to_int()
 			for fi in 0..fc {
 				check_type_ref_arg_bounds(
-					cx,
-					mod.ast,
-					mod.ast.extra[ex + 2 + fi * 3 + 1],
+					cx, mod.ast, mod.ast.extra[ex + 2 + fi * 3 + 1]
 				)
 			}
 		}
@@ -349,10 +333,8 @@ fn check_bounds(var cx Checker, mod Module) Void {
 fn rejected_as_constant(cx Checker, span Span) Bool {
 	for d in cx.hir.diags {
 		if (
-			d.code == "MS3070"
-			and d.span.file == span.file
-			and d.span.start >= span.start
-			and d.span.start < span.end
+			d.code == "MS3070" and d.span.file == span.file
+			and d.span.start >= span.start and d.span.start < span.end
 		) {
 			return true
 		}
@@ -363,11 +345,7 @@ fn rejected_as_constant(cx Checker, span Span) Bool {
 // A constant's value has the type written for it (`A Int := "x"` is a mismatch).
 fn check_const_values(var cx Checker, mod Module) Void {
 	for decl in mod.ast.decls {
-		if mod.ast.tag(
-			decl
-		) != NK_CONST_DECL or mod.ast.lhs(
-			decl
-		) == 0 { continue }
+		if mod.ast.tag(decl) != NK_CONST_DECL or mod.ast.lhs(decl) == 0 { continue }
 
 		ex := mod.ast.rhs(decl).to_int()
 		type_node := mod.ast.extra[ex + 1]
@@ -419,21 +397,14 @@ fn check_const_values(var cx Checker, mod Module) Void {
 		}
 
 		void check_default_val(
-			cx,
-			false,
-			mod.ast,
-			value,
-			ty,
-			mod.ast.span(decl).clone(),
+			cx, false, mod.ast, value, ty, mod.ast.span(decl).clone()
 		)
 	}
 }
 
 fn check_all_defaults(
-	var cx Checker,
-	graph ProjectGraph,
-	mod_structs,
-	mod_const_types List[Map[String, UInt32]],
+	var cx Checker, graph ProjectGraph, mod_structs,
+	mod_const_types List[Map[String, UInt32]]
 ) Void {
 	for mid_u in graph.topo_order {
 		mi := mid_u.to_int()
@@ -449,9 +420,7 @@ fn check_all_defaults(
 		}
 
 		for decl in mod.ast.decls {
-			if mod.ast.tag(
-				decl
-			) != NK_TYPE_DECL { continue }
+			if mod.ast.tag(decl) != NK_TYPE_DECL { continue }
 
 			tparams := mod.ast.type_params(decl)
 			is_gen := not tparams.is_empty()
@@ -513,21 +482,15 @@ fn check_all_defaults(
 				if fd_node != AST_NONE {
 					start_n := cx.hir.tags.length()
 					val := check_default_val(
-						cx,
-						mod.is_stdlib,
-						mod.ast,
-						fd_node,
-						ft,
-						mod.ast.span(decl).clone(),
+						cx, mod.is_stdlib, mod.ast, fd_node, ft,
+						mod.ast.span(decl).clone()
 					)
 					var uses_local = false
 
 					for ni in start_n..cx.hir.tags.length() {
 						if (
 							cx.hir.tags[ni] == HK_LOCAL_GET
-							or cx.hir.tags[
-								ni
-							] == HK_LOCAL_ADDR
+							or cx.hir.tags[ni] == HK_LOCAL_ADDR
 						) {
 							uses_local = true
 							break
@@ -572,9 +535,7 @@ fn check_all_defaults(
 
 		mi := cx.body_mod_ids[fid]
 		mod := graph.modules[mi]
-		if mod.ast.tag(
-			decl
-		) != NK_FN_DECL { continue }
+		if mod.ast.tag(decl) != NK_FN_DECL { continue }
 
 		tparams := mod.ast.type_params(decl)
 		is_gen := not tparams.is_empty()
@@ -586,10 +547,7 @@ fn check_all_defaults(
 		if is_gen {
 			has_any_default := (0..pcount).any(
 				k => read_fn_param_default(
-					mod.ast,
-					ex,
-					pcount,
-					k,
+					mod.ast, ex, pcount, k
 				) != AST_NONE
 			)
 			if not has_any_default { continue }
@@ -657,11 +615,7 @@ fn check_all_defaults(
 			if (
 				raw_pd != AST_NONE
 				and caller_default_text(
-					cx,
-					mod.ast,
-					raw_pd,
-					mi,
-					mod.ast.span(decl).clone(),
+					cx, mod.ast, raw_pd, mi, mod.ast.span(decl).clone()
 				) == null
 			) {
 				saved_ret := cx.current_ret
@@ -671,12 +625,7 @@ fn check_all_defaults(
 
 				start_n := cx.hir.tags.length()
 				val := check_default_val(
-					cx,
-					mod.is_stdlib,
-					mod.ast,
-					raw_pd,
-					pt,
-					mod.ast.span(decl).clone(),
+					cx, mod.is_stdlib, mod.ast, raw_pd, pt, mod.ast.span(decl).clone()
 				)
 				cx.current_ret = saved_ret
 				cx.active_fn = saved_fn
@@ -710,30 +659,20 @@ fn check_all_defaults(
 }
 
 export fn check_project_hir(graph ProjectGraph) HirModule => check_project_hir_opts(
-	graph,
-	false,
-	false,
-	-1,
-	false,
+	graph, false, false, -1, false
 )
 
 // As `check_project_hir`, but checks every bundled standard-library body, not only
 // those the program reaches.
 export fn check_project_hir_std(graph ProjectGraph) HirModule => check_project_hir_opts(
-	graph,
-	false,
-	true,
-	-1,
-	false,
+	graph, false, true, -1, false
 )
 
 // As the two above (`all_std` for the standard library), and the generics of module
 // `focus` that nothing instantiates are checked too, for tooling that reads types in
 // them. Diagnostics from those bodies are dropped.
 export fn check_project_hir_focus(
-	graph ProjectGraph,
-	all_std Bool,
-	focus Int,
+	graph ProjectGraph, all_std Bool, focus Int
 ) HirModule => check_project_hir_opts(graph, false, all_std, focus, false)
 
 export fn check_project_hir_tests(
@@ -747,10 +686,7 @@ export fn check_project_hir_bench(
 ) HirModule => check_project_hir_opts(graph, true, false, -1, true)
 
 fn report_declared_name(
-	var cx Checker,
-	move span Span,
-	name String,
-	var declared Map[String, Bool],
+	var cx Checker, move span Span, name String, var declared Map[String, Bool]
 ) Void {
 	if is_prelude_constructor_name(name) {
 		report_constructor_reuse(cx, span.clone(), name)
@@ -768,11 +704,7 @@ fn report_declared_name(
 }
 
 fn check_project_hir_opts(
-	graph ProjectGraph,
-	include_tests,
-	all_std Bool,
-	focus Int,
-	bench Bool,
+	graph ProjectGraph, include_tests, all_std Bool, focus Int, bench Bool
 ) HirModule {
 	var cx = checker_new()
 	cx.source_root = graph.source_root.clone()
@@ -820,9 +752,7 @@ fn check_project_hir_opts(
 			tag := mod.ast.tag(decl)
 
 			if (
-				tag == NK_TYPE_DECL
-				or tag == NK_ENUM_DECL
-				or tag == NK_INTERFACE_DECL
+				tag == NK_TYPE_DECL or tag == NK_ENUM_DECL or tag == NK_INTERFACE_DECL
 				or tag == NK_CONST_DECL
 			) {
 				dname := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
@@ -832,17 +762,13 @@ fn check_project_hir_opts(
 				pcount := mod.ast.extra[ex + 2].to_int()
 				recv_idx := ex + 3 + pcount * 2 + 1
 				has_recv := (
-					recv_idx < mod.ast.extra.length()
-					and mod.ast.extra[recv_idx] != 0
+					recv_idx < mod.ast.extra.length() and mod.ast.extra[recv_idx] != 0
 				)
 
 				if not has_recv {
 					dname := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
 					report_declared_name(
-						cx,
-						mod.ast.span(decl).clone(),
-						dname,
-						declared,
+						cx, mod.ast.span(decl).clone(), dname, declared
 					)
 				}
 			}
@@ -856,13 +782,7 @@ fn check_project_hir_opts(
 	var mod_const_types = graph.modules.map(m => Map[String, UInt32]())
 	var mod_const_exprs = graph.modules.map(m => Map[String, ConstDeclRef]())
 	register_project_structs(
-		cx,
-		graph,
-		mod_structs,
-		mod_enums,
-		mod_consts,
-		mod_const_types,
-		mod_const_exprs,
+		cx, graph, mod_structs, mod_enums, mod_consts, mod_const_types, mod_const_exprs
 	)
 	register_project_funcs(cx, graph, mod_structs, mod_enums, mod_fns)
 	for mi in 0..graph.modules.length() {
@@ -882,9 +802,9 @@ fn check_project_hir_opts(
 
 	if include_tests {
 		for mi in 0..graph.modules.length() {
-			if not graph.modules[mi].path.ends_with(
-				"/internal/test_runner.ms"
-			) { continue }
+			if not graph.modules[mi].path.ends_with("/internal/test_runner.ms") {
+				continue
+			}
 
 			run_files = mod_fns[mi].get("run_test_files") or HIR_NONE
 			run_plain = mod_fns[mi].get("run_plain_file") or HIR_NONE
@@ -911,15 +831,8 @@ fn check_project_hir_opts(
 	}
 
 	register_tests(
-		cx,
-		graph,
-		mod_fns,
-		test_fids,
-		test_names,
-		test_mods,
-		test_per,
-		mod_fixtures,
-		bench,
+		cx, graph, mod_fns, test_fids, test_names, test_mods, test_per, mod_fixtures,
+		bench
 	)
 	check_all_defaults(cx, graph, mod_structs, mod_const_types)
 
@@ -977,13 +890,11 @@ fn check_project_hir_opts(
 				fn_i.param_types.length() == 1
 				and (
 					fn_i.name.ends_with("__to_string")
-					or fn_i.name.ends_with("__to_json")
-					or fn_i.name.ends_with("__hash")
+					or fn_i.name.ends_with("__to_json") or fn_i.name.ends_with("__hash")
 				)
 			)
 			or (
-				fn_i.param_types.length() == 2
-				and fn_i.name.ends_with("__equals")
+				fn_i.param_types.length() == 2 and fn_i.name.ends_with("__equals")
 			)
 		)
 		if all_std or not graph.modules[cx.body_mod_ids[i]].is_stdlib or is_shape_hook {
@@ -1009,7 +920,9 @@ fn check_project_hir_opts(
 			checked[i] = true
 
 			// A lambda's body was checked where it is written.
-			if cx.body_nodes[i] == AST_NONE and not cx.hir.funcs[i].is_extern { continue }
+			if cx.body_nodes[i] == AST_NONE and not cx.hir.funcs[i].is_extern {
+				continue
+			}
 
 			mi := cx.body_mod_ids[i]
 			mod := graph.modules[mi]
@@ -1075,16 +988,13 @@ fn check_project_hir_opts(
 				pmut := (
 					p_move
 					or (
-						p < cx.hir.funcs[
-							i
-						].param_is_var.length()
+						p < cx.hir.funcs[i].param_is_var.length()
 						and cx.hir.funcs[i].param_is_var[p]
 					)
 				)
 				pid := cx.declare_local(
 					cx.hir.funcs[i].param_names[p].clone(),
-					cx.hir.funcs[i].param_types[p],
-					pmut,
+					cx.hir.funcs[i].param_types[p], pmut
 				)
 				if p_move and not (p == 0 and is_close_fn) {
 					cx.move_params.append(pid)
@@ -1107,8 +1017,7 @@ fn check_project_hir_opts(
 			cx.type_subst = Map[String, UInt32]()
 			if not cx.hir.funcs[i].is_extern {
 				cx.record_unwind_closes(
-					i.to_uint32() or 0,
-					cx.hir.funcs[i].span.clone(),
+					i.to_uint32() or 0, cx.hir.funcs[i].span.clone()
 				)
 			}
 			cx.hir.funcs[i].nodes_to = cx.hir.tags.length().to_uint32() or 0
@@ -1179,14 +1088,8 @@ fn check_project_hir_opts(
 	if include_tests {
 		cx.hir.test_names = test_names
 		synthesize_test_main(
-			cx,
-			test_fids,
-			test_mods,
-			test_per,
-			run_files,
-			run_plain,
-			run_bench,
-			mod_fixtures,
+			cx, test_fids, test_mods, test_per, run_files, run_plain, run_bench,
+			mod_fixtures
 		)
 	}
 
@@ -1236,9 +1139,7 @@ fn check_project_hir_opts(
 		}
 
 		for decl in mod.ast.decls {
-			if mod.ast.tag(
-				decl
-			) != NK_CONST_DECL { continue }
+			if mod.ast.tag(decl) != NK_CONST_DECL { continue }
 
 			ex := mod.ast.rhs(decl).to_int()
 			if mod.ast.extra[ex + 1] == AST_NONE { continue }
@@ -1259,9 +1160,9 @@ fn check_project_hir_opts(
 	cx.report_unread_bindings(is_std)
 
 	// The ownership pass runs only on a program that has no other error.
-	if cx.hir.diags.any(
-		d => not d.late
-	) { cx.hir.diags = cx.hir.diags.filter(d => not d.late) }
+	if cx.hir.diags.any(d => not d.late) {
+		cx.hir.diags = cx.hir.diags.filter(d => not d.late)
+	}
 	order_diagnostics(cx.hir.diags, bodies)
 	attach_message_fixes(cx.hir.diags, graph)
 	return cx.hir

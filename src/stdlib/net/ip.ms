@@ -123,11 +123,9 @@ export fn parse_cidr(text String) Cidr! {
 	parsed := cidr_parse(text.view_bytes())
 	if parsed == null { return error(Error("invalid data", kind: "EBADMSG")) }
 
-	return ok(
-		msstd_net_cidr_new(
-			pack_addr_bytes(parsed.addr.v6, parsed.bits, parsed.addr.bytes)
-		)
-	)
+	return ok(msstd_net_cidr_new(
+		pack_addr_bytes(parsed.addr.v6, parsed.bits, parsed.addr.bytes)
+	))
 }
 
 // Validates and canonicalizes an IPv4 or IPv6 address.

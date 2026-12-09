@@ -17,8 +17,7 @@ test "direct append preserves checked argument conversions" {
 	values.append(null)
 	expect_false(
 		(values[0] or panic("called get() on null")) != 7 or (
-			values[1]
-			or panic("called get() on null")
+			values[1] or panic("called get() on null")
 		) != 8
 	)?
 	expect_false(not (values[2] == null))?
@@ -67,8 +66,7 @@ test "direct keyed calls preserve optional keys and values" {
 	entries.add(7, 9)
 	expect_false(
 		not entries.contains(7) or (
-			entries.get(7)
-			or panic("called get() on null")
+			entries.get(7) or panic("called get() on null")
 		).get() != 9
 	)?
 	entries.add(value: 10, key: 8)
@@ -114,8 +112,7 @@ test "direct calls capture receiver and arguments in written order" {
 	expect_false(
 		(
 			(entries.get(1) or panic("called get() on null")).get() != 7
-			or entries.contains(2)
-			or key != 2
+			or entries.contains(2) or key != 2
 		)
 	)?
 }

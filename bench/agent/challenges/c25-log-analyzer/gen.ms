@@ -11,8 +11,7 @@ LEVELS := ["DEBUG", "INFO", "WARN", "ERROR"]
 METHODS := ["DELETE", "GET", "POST", "PUT"]
 
 fn digits(s String) Bool => (
-	not s.is_empty()
-	and s.chars().all(c => "0123456789".contains(c))
+	not s.is_empty() and s.chars().all(c => "0123456789".contains(c))
 )
 
 type Entry {
@@ -24,21 +23,17 @@ type Entry {
 fn parse(line String) Entry? {
 	f := line.split(" ")
 	if f.length() != 6 { return null }
-	if f[0].is_empty() or not LEVELS.contains(
-		f[1]
-	) or not METHODS.contains(
-		f[2]
-	) { return null }
-	if not f[3].starts_with("/") or not (f[4].length() == 3 and digits(f[4])) { return null }
+	if f[0].is_empty() or not LEVELS.contains(f[1]) or not METHODS.contains(f[2]) {
+		return null
+	}
+	if not f[3].starts_with("/") or not (f[4].length() == 3 and digits(f[4])) {
+		return null
+	}
 	if not digits(f[5]) or f[5].length() > 9 { return null }
 
 	return Entry(
-		f[1].clone(),
-		f[3].clone(),
-		f[4].parse_int() or 0,
-		f[5].parse_int() or 0,
-		f[2].clone(),
-		f[0].clone(),
+		f[1].clone(), f[3].clone(), f[4].parse_int() or 0, f[5].parse_int() or 0,
+		f[2].clone(), f[0].clone()
 	)
 }
 
@@ -67,10 +62,16 @@ fn solve(s String) String {
 		levels[e.level.clone()] = levels.get_or(e.level, 0) + 1
 
 		first := f"{e.status}".view(0, 1)
-		class := if first == "2" { 0 } else { if first == "3" { 1 } else { if first == "4" { 2 } else { if first == "5" { 3 } else { 4 } } } }
+		class := if first == "2" {
+			0
+		} else {
+			if first == "3" { 1 } else { if first == "4" { 2 } else { if first == "5" { 3 } else { 4 } } }
+		}
 		classes[class] += 1
 		lats.append(e.latency)
-		if (slow == null) or e.latency > (slow.clone() or e.clone()).latency { slow = e.clone() }
+		if (slow == null) or e.latency > (slow.clone() or e.clone()).latency {
+			slow = e.clone()
+		}
 		counts[e.path.clone()] = counts.get_or(e.path, 0) + 1
 		totals[e.path.clone()] = totals.get_or(e.path, 0) + e.latency
 	}
@@ -194,7 +195,7 @@ export fn gen_c25() Void {
 			),
 			mk(
 				"floor-avg",
-				"t INFO GET /p 200 1\nt INFO GET /p 200 2\nt INFO GET /p 200 2\n",
+				"t INFO GET /p 200 1\nt INFO GET /p 200 2\nt INFO GET /p 200 2\n"
 			),
 			mk(
 				"status-classes",

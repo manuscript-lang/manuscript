@@ -45,9 +45,7 @@ export fn unwind_facts(module MirModule) Unwind {
 		for blk in f.blocks {
 			for id in blk.insts {
 				i := id.to_int()
-				if f.ops[i] != MOP_DROP or seen.contains(
-					f.tys[i]
-				) { continue }
+				if f.ops[i] != MOP_DROP or seen.contains(f.tys[i]) { continue }
 
 				seen.add(f.tys[i])
 				if not drop_runs_user_code(module, f.tys[i]) {
@@ -76,10 +74,10 @@ fn may_set_unwinding(f MirFunc, id Int, uw Unwind, safe List[Bool], tested Bool)
 	// A read the range analysis proved in range posts no fault. One with no test right
 	// after it is emitted to leave the function at once, so it never leaves the byte
 	// set.
-	if op == MOP_LIST_GET and (not tested or (id < safe.length() and safe[id])) { return false }
-	if op == MOP_DROP and uw.quiet.contains(
-		f.tys[id]
-	) { return false }
+	if op == MOP_LIST_GET and (not tested or (id < safe.length() and safe[id])) {
+		return false
+	}
+	if op == MOP_DROP and uw.quiet.contains(f.tys[id]) { return false }
 
 	if op == MOP_CALL {
 		callee := f.a[id].to_int()
@@ -87,18 +85,10 @@ fn may_set_unwinding(f MirFunc, id Int, uw Unwind, safe List[Bool], tested Bool)
 	}
 
 	return (
-		op == MOP_INDIRECT_CALL
-		or op == MOP_IFACE_CALL
-		or op == MOP_PROMISE_WAIT
-		or op == MOP_LIST_GET
-		or op == MOP_LIST_SET
-		or op == MOP_LIST_INSERT
-		or op == MOP_LIST_REMOVE
-		or op == MOP_LIST_SORT
-		or op == MOP_LIST_SORT_CMP
-		or op == MOP_LIST_SPLICE
-		or op == MOP_MAP_UPDATE
-		or op == MOP_DROP
+		op == MOP_INDIRECT_CALL or op == MOP_IFACE_CALL or op == MOP_PROMISE_WAIT
+		or op == MOP_LIST_GET or op == MOP_LIST_SET or op == MOP_LIST_INSERT
+		or op == MOP_LIST_REMOVE or op == MOP_LIST_SORT or op == MOP_LIST_SORT_CMP
+		or op == MOP_LIST_SPLICE or op == MOP_MAP_UPDATE or op == MOP_DROP
 		or op == MOP_TASK_GROW
 	)
 }

@@ -118,9 +118,8 @@ Returns up to `options.limit` candidates whose `similarity_ratio` with `word` is
 Example: `close_matches("appel", ["ape", "apple", "peach"], CloseMatchesOptions(limit: 2))` is `["apple", "ape"]`.
 */
 export fn close_matches(
-	word String,
-	candidates List[String],
-	options CloseMatchesOptions = CloseMatchesOptions(),
+	word String, candidates List[String],
+	options CloseMatchesOptions = CloseMatchesOptions()
 ) List[String] {
 	limit := options.limit
 	cutoff := options.cutoff
@@ -183,38 +182,23 @@ fn middle_steps(old, new List[String], shift Int) List[Step] {
 
 	while a < old.length() or b < new.length() {
 		if a < old.length() and b < new.length() and old[a] == new[b] {
-			steps.append(
-				Step(
-					kind: 0,
-					text: old[a].clone(),
-					old_at: a + shift,
-					new_at: b + shift,
-				)
-			)
+			steps.append(Step(
+				kind: 0, text: old[a].clone(), old_at: a + shift, new_at: b + shift
+			))
 			a += 1
 			b += 1
 		} else if (
 			a < old.length()
 			and (b == new.length() or table[a + 1][b] >= table[a][b + 1])
 		) {
-			steps.append(
-				Step(
-					kind: 1,
-					text: old[a].clone(),
-					old_at: a + shift,
-					new_at: b + shift,
-				)
-			)
+			steps.append(Step(
+				kind: 1, text: old[a].clone(), old_at: a + shift, new_at: b + shift
+			))
 			a += 1
 		} else {
-			steps.append(
-				Step(
-					kind: 2,
-					text: new[b].clone(),
-					old_at: a + shift,
-					new_at: b + shift,
-				)
-			)
+			steps.append(Step(
+				kind: 2, text: new[b].clone(), old_at: a + shift, new_at: b + shift
+			))
 			b += 1
 		}
 	}
@@ -232,8 +216,7 @@ fn line_steps(old, new List[String]) List[Step] {
 
 	var tail = 0
 	while (
-		tail < old.length() - head
-		and tail < new.length() - head
+		tail < old.length() - head and tail < new.length() - head
 		and old[old.length() - 1 - tail] == new[new.length() - 1 - tail]
 	) {
 		tail += 1
@@ -286,9 +269,7 @@ Input lines carry no trailing newline. Each output line, including the last, end
 Example: `unified_diff(["a", "b"], ["a", "c"], UnifiedDiffOptions(context: 1))` is `"--- a\n+++ b\n@@ -1,2 +1,2 @@\n a\n-b\n+c\n"`.
 */
 export fn unified_diff(
-	old,
-	new List[String],
-	options UnifiedDiffOptions = UnifiedDiffOptions(),
+	old, new List[String], options UnifiedDiffOptions = UnifiedDiffOptions()
 ) String {
 	context := options.context.max(0)
 	old_name := options.old_name

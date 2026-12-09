@@ -37,9 +37,7 @@ export interface FileTree {
 // Normalizes `path` to a clean path under the root: its parts joined by `/`, with the
 // root as the empty string. A NUL byte or a `..` that would leave the root is `EINVAL`.
 fn clean(path String) String! {
-	if path.contains(
-		"\u{0}"
-	) { return error(fs_invalid_input()) }
+	if path.contains("\u{0}") { return error(fs_invalid_input()) }
 
 	var parts = List[String]()
 
@@ -94,9 +92,7 @@ fn below(root, target String) Bool {
 
 	rest := target.view(root.length(), target.length())
 	return (
-		root.ends_with("/")
-		or root.ends_with("\\")
-		or rest.starts_with("/")
+		root.ends_with("/") or root.ends_with("\\") or rest.starts_with("/")
 		or rest.starts_with("\\")
 	)
 }
@@ -188,16 +184,14 @@ fn MemoryTree.exists(path String) Bool {
 // existing file is `EEXIST`, and a file where a parent directory should be is `EINVAL`.
 fn var MemoryTree.create_directory(path String) Void! {
 	inside := clean(path)?
-	if self.files.contains(
-		inside
-	) { return error(Error("already exists", kind: "EEXIST")) }
+	if self.files.contains(inside) {
+		return error(Error("already exists", kind: "EEXIST"))
+	}
 
 	var at = parent_of(inside)
 
 	while not self.directories.contains(at) {
-		if self.files.contains(
-			at
-		) { return error(fs_invalid_input()) }
+		if self.files.contains(at) { return error(fs_invalid_input()) }
 
 		at = parent_of(at)
 	}
@@ -216,14 +210,12 @@ fn var MemoryTree.create_directory(path String) Void! {
 // cannot be written.
 fn var MemoryTree.write_file(path String, data Bytes) Void! {
 	inside := clean(path)?
-	if inside == "" or self.directories.contains(
-		inside
-	) { return error(fs_invalid_input()) }
+	if inside == "" or self.directories.contains(inside) {
+		return error(fs_invalid_input())
+	}
 
 	parent := parent_of(inside)
-	if self.files.contains(
-		parent
-	) { return error(fs_invalid_input()) }
+	if self.files.contains(parent) { return error(fs_invalid_input()) }
 
 	self.create_directory(parent)?
 	self.files.add(inside.clone(), data.clone())
@@ -243,9 +235,9 @@ fn var MemoryTree.remove(path String, recursive Bool = false) Void! {
 		return ok()
 	}
 
-	if not self.directories.contains(
-		inside
-	) { return error(Error("file or directory not found", kind: "ENOENT")) }
+	if not self.directories.contains(inside) {
+		return error(Error("file or directory not found", kind: "ENOENT"))
+	}
 
 	prefix := f"{inside}/"
 	below_files := self.files.keys().filter(k => k.starts_with(prefix)).clone()
@@ -271,9 +263,7 @@ fn var MemoryTree.remove(path String, recursive Bool = false) Void! {
 // Reads a file held in this tree.
 fn MemoryTree.read(path String, max_bytes Int?) Bytes! {
 	inside := clean(path)?
-	if self.directories.contains(
-		inside
-	) { return error(fs_invalid_input()) }
+	if self.directories.contains(inside) { return error(fs_invalid_input()) }
 
 	found := self.files.get(inside)
 	if found == null {
@@ -289,12 +279,10 @@ fn MemoryTree.read(path String, max_bytes Int?) Bytes! {
 // Lists the files and directories directly under `path`, sorted by name.
 fn MemoryTree.children(path String, max_entries Int?) List[DirectoryEntry]! {
 	inside := clean(path)?
-	if self.files.contains(
-		inside
-	) { return error(fs_invalid_input()) }
-	if not self.directories.contains(
-		inside
-	) { return error(Error("file or directory not found", kind: "ENOENT")) }
+	if self.files.contains(inside) { return error(fs_invalid_input()) }
+	if not self.directories.contains(inside) {
+		return error(Error("file or directory not found", kind: "ENOENT"))
+	}
 
 	var entries = List[DirectoryEntry]()
 	names := self.kids.get(inside)
@@ -302,9 +290,7 @@ fn MemoryTree.children(path String, max_entries Int?) List[DirectoryEntry]! {
 		for key in names.values() {
 			entries.append(
 				DirectoryEntry(
-					name_of(key),
-					self.directories.contains(key),
-					false,
+					name_of(key), self.directories.contains(key), false
 				)
 			)
 		}
@@ -346,9 +332,7 @@ export type EmbeddedTree {
 // Returns a copy of one file; the other files are not touched.
 fn EmbeddedTree.read(path String, max_bytes Int?) Bytes! {
 	inside := clean(path)?
-	if self.directories.contains(
-		inside
-	) { return error(fs_invalid_input()) }
+	if self.directories.contains(inside) { return error(fs_invalid_input()) }
 
 	found := self.indexes.get(inside)
 	if found == null {
@@ -367,12 +351,10 @@ fn EmbeddedTree.read(path String, max_bytes Int?) Bytes! {
 // Lists the files and directories directly under `path`, sorted by name.
 fn EmbeddedTree.children(path String, max_entries Int?) List[DirectoryEntry]! {
 	inside := clean(path)?
-	if self.indexes.contains(
-		inside
-	) { return error(fs_invalid_input()) }
-	if not self.directories.contains(
-		inside
-	) { return error(Error("file or directory not found", kind: "ENOENT")) }
+	if self.indexes.contains(inside) { return error(fs_invalid_input()) }
+	if not self.directories.contains(inside) {
+		return error(Error("file or directory not found", kind: "ENOENT"))
+	}
 
 	var entries = List[DirectoryEntry]()
 	names := self.kids.get(inside)
@@ -380,9 +362,7 @@ fn EmbeddedTree.children(path String, max_entries Int?) List[DirectoryEntry]! {
 		for key in names {
 			entries.append(
 				DirectoryEntry(
-					name_of(key),
-					self.directories.contains(key),
-					false,
+					name_of(key), self.directories.contains(key), false
 				)
 			)
 		}
@@ -433,9 +413,7 @@ Symbolic links on a host tree appear as non-directory entries and are not follow
 number of entries found, returning `EOVERFLOW` rather than a partial list.
 */
 export fn walk(
-	tree FileTree,
-	root String = "",
-	max_entries Int? = null,
+	tree FileTree, root String = "", max_entries Int? = null
 ) List[WalkEntry]! {
 	start := clean(root)?
 	var found = List[WalkEntry]()
@@ -467,12 +445,9 @@ fn push_children(tree FileTree, directory String, var pending List[WalkEntry]) V
 		i -= 1
 
 		child := children[i]
-		pending.append(
-			WalkEntry(
-				child_path(directory, child.name),
-				child.directory and not child.symlink,
-			)
-		)
+		pending.append(WalkEntry(
+			child_path(directory, child.name), child.directory and not child.symlink
+		))
 	}
 }
 

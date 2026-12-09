@@ -132,15 +132,9 @@ export fn sort_thunk(var rt ClRt, ty UInt32, sym_override String = "") UInt32 {
 
 export fn cl_rt_new(c UInt64, uses_runtime Bool, declare_helpers Bool = true) ClRt {
 	var rt = ClRt(
-		c: c,
-		funcs: Map[String, UInt32](),
-		exit_id: 0,
-		cmp_str_id: 0,
-		closure_drop_id: 0,
-		closure_run_id: 0,
-		closure_run_word_id: 0,
-		has_cmp_str: false,
-		runtime: uses_runtime,
+		c: c, funcs: Map[String, UInt32](), exit_id: 0, cmp_str_id: 0,
+		closure_drop_id: 0, closure_run_id: 0, closure_run_word_id: 0,
+		has_cmp_str: false, runtime: uses_runtime
 	)
 	rt.exit_id = rt_declare(rt, "exit", [CL_I32], CL_NO_RET)
 
@@ -154,52 +148,28 @@ export fn cl_rt_new(c UInt64, uses_runtime Bool, declare_helpers Bool = true) Cl
 		rt.has_cmp_str = true
 		rt.scalar_cmps[MIR_TY_INT8] = ms_cl_declare_func(c, ".ms_cmp_i8", sig, CL_LOCAL)
 		rt.scalar_cmps[MIR_TY_INT16] = ms_cl_declare_func(
-			c,
-			".ms_cmp_i16",
-			sig,
-			CL_LOCAL,
+			c, ".ms_cmp_i16", sig, CL_LOCAL
 		)
 		rt.scalar_cmps[MIR_TY_INT32] = ms_cl_declare_func(
-			c,
-			".ms_cmp_i32",
-			sig,
-			CL_LOCAL,
+			c, ".ms_cmp_i32", sig, CL_LOCAL
 		)
 		rt.scalar_cmps[MIR_TY_UINT8] = ms_cl_declare_func(
-			c,
-			".ms_cmp_u8",
-			sig,
-			CL_LOCAL,
+			c, ".ms_cmp_u8", sig, CL_LOCAL
 		)
 		rt.scalar_cmps[MIR_TY_UINT16] = ms_cl_declare_func(
-			c,
-			".ms_cmp_u16",
-			sig,
-			CL_LOCAL,
+			c, ".ms_cmp_u16", sig, CL_LOCAL
 		)
 		rt.scalar_cmps[MIR_TY_UINT32] = ms_cl_declare_func(
-			c,
-			".ms_cmp_u32",
-			sig,
-			CL_LOCAL,
+			c, ".ms_cmp_u32", sig, CL_LOCAL
 		)
 		rt.scalar_cmps[MIR_TY_UINT64] = ms_cl_declare_func(
-			c,
-			".ms_cmp_u64",
-			sig,
-			CL_LOCAL,
+			c, ".ms_cmp_u64", sig, CL_LOCAL
 		)
 		rt.scalar_cmps[MIR_TY_FLOAT32] = ms_cl_declare_func(
-			c,
-			".ms_cmp_f32",
-			sig,
-			CL_LOCAL,
+			c, ".ms_cmp_f32", sig, CL_LOCAL
 		)
 		rt.scalar_cmps[MIR_TY_FLOAT64] = ms_cl_declare_func(
-			c,
-			".ms_cmp_f64",
-			sig,
-			CL_LOCAL,
+			c, ".ms_cmp_f64", sig, CL_LOCAL
 		)
 
 		// A closure the runtime runs (a promise's work): the code it frees the object
@@ -207,10 +177,7 @@ export fn cl_rt_new(c UInt64, uses_runtime Bool, declare_helpers Bool = true) Cl
 		drop_sig := ms_cl_sig_new(c)
 		ms_cl_sig_param(c, drop_sig, CL_I64, CL_EXT_NONE)
 		rt.closure_drop_id = ms_cl_declare_func(
-			c,
-			".ms_native_closure_drop",
-			drop_sig,
-			CL_LOCAL,
+			c, ".ms_native_closure_drop", drop_sig, CL_LOCAL
 		)
 
 		run_sig := ms_cl_sig_new(c)
@@ -218,10 +185,7 @@ export fn cl_rt_new(c UInt64, uses_runtime Bool, declare_helpers Bool = true) Cl
 		ms_cl_sig_param(c, run_sig, CL_I64, CL_EXT_NONE)
 		ms_cl_sig_ret(c, run_sig, CL_I64, CL_EXT_NONE)
 		rt.closure_run_id = ms_cl_declare_func(
-			c,
-			".ms_native_closure_run",
-			run_sig,
-			CL_LOCAL,
+			c, ".ms_native_closure_run", run_sig, CL_LOCAL
 		)
 
 		run_word_sig := ms_cl_sig_new(c)
@@ -229,10 +193,7 @@ export fn cl_rt_new(c UInt64, uses_runtime Bool, declare_helpers Bool = true) Cl
 		ms_cl_sig_param(c, run_word_sig, CL_I64, CL_EXT_NONE)
 		ms_cl_sig_ret(c, run_word_sig, CL_I64, CL_EXT_NONE)
 		rt.closure_run_word_id = ms_cl_declare_func(
-			c,
-			".ms_native_closure_run_word",
-			run_word_sig,
-			CL_LOCAL,
+			c, ".ms_native_closure_run_word", run_word_sig, CL_LOCAL
 		)
 
 		run_pair_sig := ms_cl_sig_new(c)
@@ -243,10 +204,7 @@ export fn cl_rt_new(c UInt64, uses_runtime Bool, declare_helpers Bool = true) Cl
 		ms_cl_sig_param(c, run_pair_sig, CL_I64, CL_EXT_NONE)
 		ms_cl_sig_ret(c, run_pair_sig, CL_I8, CL_EXT_NONE)
 		rt.closure_run_pair_id = ms_cl_declare_func(
-			c,
-			".ms_native_closure_run_pair",
-			run_pair_sig,
-			CL_LOCAL,
+			c, ".ms_native_closure_run_pair", run_pair_sig, CL_LOCAL
 		)
 
 		run_entry_sig := ms_cl_sig_new(c)
@@ -259,10 +217,7 @@ export fn cl_rt_new(c UInt64, uses_runtime Bool, declare_helpers Bool = true) Cl
 		ms_cl_sig_param(c, run_entry_sig, CL_I8, CL_EXT_NONE)
 		ms_cl_sig_ret(c, run_entry_sig, CL_I8, CL_EXT_NONE)
 		rt.closure_run_entry_id = ms_cl_declare_func(
-			c,
-			".ms_native_closure_run_entry",
-			run_entry_sig,
-			CL_LOCAL,
+			c, ".ms_native_closure_run_entry", run_entry_sig, CL_LOCAL
 		)
 	}
 
@@ -272,19 +227,13 @@ export fn cl_rt_new(c UInt64, uses_runtime Bool, declare_helpers Bool = true) Cl
 // Boxed values come from the runtime's allocator (mimalloc) when one is linked.
 export fn rt_malloc(var rt ClRt) UInt32 {
 	return rt_declare(
-		rt,
-		if rt.runtime { "msrt_alloc" } else { "malloc" },
-		[CL_I64],
-		CL_I64,
+		rt, if rt.runtime { "msrt_alloc" } else { "malloc" }, [CL_I64], CL_I64
 	)
 }
 
 export fn rt_free(var rt ClRt) UInt32 {
 	return rt_declare(
-		rt,
-		if rt.runtime { "msrt_free" } else { "free" },
-		[CL_I64],
-		CL_NO_RET,
+		rt, if rt.runtime { "msrt_free" } else { "free" }, [CL_I64], CL_NO_RET
 	)
 }
 
@@ -329,22 +278,12 @@ export fn emit_fault_here(b UInt64, var rt ClRt, kind Int, x, y UInt32) Void {
 
 	if kind == FAULT_DIV_OVERFLOW {
 		_r := ms_cl_call(
-			b,
-			rt_declare(
-				rt,
-				"msrt_post_div_overflow",
-				[CL_I64, CL_I64],
-				CL_NO_RET,
-			),
-			[x, y],
-			0,
+			b, rt_declare(rt, "msrt_post_div_overflow", [CL_I64, CL_I64], CL_NO_RET),
+			[x, y], 0
 		)
 	} else if kind == FAULT_INDEX {
 		_r := ms_cl_call(
-			b,
-			rt_declare(rt, "msrt_post_index", [CL_I64, CL_I64], CL_NO_RET),
-			[x, y],
-			0,
+			b, rt_declare(rt, "msrt_post_index", [CL_I64, CL_I64], CL_NO_RET), [x, y], 0
 		)
 	} else {
 		name := if kind == FAULT_DIV_ZERO { "msrt_post_div_zero" } else { "msrt_post_rem_zero" }
@@ -380,14 +319,8 @@ export fn build_line_table(src String) LineTable {
 }
 
 export fn emit_srcloc_span(
-	b UInt64,
-	tables List[LineTable],
-	file,
-	start,
-	end UInt32,
-	scope UInt32 = 0,
-	use_file_map Bool = false,
-	file_map Map[Int, Int] = Map[Int, Int](),
+	b UInt64, tables List[LineTable], file, start, end UInt32, scope UInt32 = 0,
+	use_file_map Bool = false, file_map Map[Int, Int] = Map[Int, Int]()
 ) Void {
 	if file == 0 and start == 0 and end == 0 {
 		ms_cl_srcloc(b, 4294967295, 0, 0)
@@ -691,14 +624,8 @@ fn rt_ptr_add(b UInt64, ptr, off UInt32) UInt32 {
 }
 
 export fn emit_entry_wrapper(
-	c,
-	b UInt64,
-	module MirModule,
-	dt ClDataTable,
-	var rt ClRt,
-	main_id,
-	main_ret,
-	tables UInt32,
+	c, b UInt64, module MirModule, dt ClDataTable, var rt ClRt, main_id, main_ret,
+	tables UInt32
 ) String? {
 	empty List[UInt32] := []
 
@@ -721,11 +648,7 @@ export fn emit_entry_wrapper(
 			_r := ms_cl_call(b, main_id, [sret], 0)
 			has := ms_cl_load_mem(b, CL_I8, CL_NOTRAP_ALIGNED, sret, 0)
 			val := ms_cl_load_mem(
-				b,
-				CL_I64,
-				CL_NOTRAP_ALIGNED,
-				rt_ptr_add(b, sret, lay.offsets[1]),
-				0,
+				b, CL_I64, CL_NOTRAP_ALIGNED, rt_ptr_add(b, sret, lay.offsets[1]), 0
 			)
 			sel := ms_cl_select(b, has, val, ms_cl_iconst(b, CL_I64, 0))
 			ms_cl_ret(b, [sel])
@@ -750,21 +673,14 @@ export fn emit_entry_wrapper(
 				nv_ptr := rt_ptr_add(b, sret, lay.offsets[1])
 				has := ms_cl_load_mem(b, CL_I8, CL_NOTRAP_ALIGNED, nv_ptr, 0)
 				val := ms_cl_load_mem(
-					b,
-					CL_I64,
-					CL_NOTRAP_ALIGNED,
-					rt_ptr_add(b, nv_ptr, nl.offsets[1]),
-					0,
+					b, CL_I64, CL_NOTRAP_ALIGNED, rt_ptr_add(b, nv_ptr, nl.offsets[1]),
+					0
 				)
 				sel := ms_cl_select(b, has, val, ms_cl_iconst(b, CL_I64, 0))
 				ms_cl_ret(b, [sel])
 			} else {
 				val := ms_cl_load_mem(
-					b,
-					CL_I64,
-					CL_NOTRAP_ALIGNED,
-					rt_ptr_add(b, sret, lay.offsets[1]),
-					0,
+					b, CL_I64, CL_NOTRAP_ALIGNED, rt_ptr_add(b, sret, lay.offsets[1]), 0
 				)
 				ms_cl_ret(b, [val])
 			}
@@ -789,10 +705,7 @@ export fn emit_entry_wrapper(
 		}
 
 		start_fn := rt_declare(
-			rt,
-			"msrt_start",
-			[CL_I64, CL_I64, CL_I32, CL_I64],
-			CL_I32,
+			rt, "msrt_start", [CL_I64, CL_I64, CL_I32, CL_I64], CL_I32
 		)
 		msig := ms_cl_sig_new(c)
 		ms_cl_sig_param(c, msig, CL_I32, CL_EXT_NONE)
@@ -838,11 +751,7 @@ export fn emit_entry_wrapper(
 		_r := ms_cl_call(b, main_id, [sret], 0)
 		has := ms_cl_load_mem(b, CL_I8, CL_NOTRAP_ALIGNED, sret, 0)
 		val := ms_cl_load_mem(
-			b,
-			CL_I64,
-			CL_NOTRAP_ALIGNED,
-			rt_ptr_add(b, sret, lay.offsets[1]),
-			0,
+			b, CL_I64, CL_NOTRAP_ALIGNED, rt_ptr_add(b, sret, lay.offsets[1]), 0
 		)
 		sel := ms_cl_select(b, has, val, ms_cl_iconst(b, CL_I64, 0))
 		ms_cl_ret(b, [ms_cl_cast(b, CL_IREDUCE, CL_I32, sel)])

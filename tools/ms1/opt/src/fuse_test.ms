@@ -30,11 +30,7 @@ import (
 // sum.
 fn build_then_sum(read_twice, reuse_step Bool) MirFunc {
 	var f = mir_func_new(
-		"fill_then_sum",
-		true,
-		0,
-		[MIR_TY_LIST_BASE, MIR_TY_LIST_BASE],
-		MIR_TY_INT,
+		"fill_then_sum", true, 0, [MIR_TY_LIST_BASE, MIR_TY_LIST_BASE], MIR_TY_INT
 	)
 	sp := f.spans[0].clone()
 	entry := f.new_block()
@@ -119,17 +115,11 @@ fn count_ops(f MirFunc, op UInt8) Int {
 test "a list built by one loop and summed by the next becomes one loop" {
 	var f = build_then_sum(false, false)
 	expect_equal(
-		verify_mir(
-			MirModule(funcs: [f.clone()], list_elems: [MIR_TY_INT])
-		).length(),
-		0,
+		verify_mir(MirModule(funcs: [f.clone()], list_elems: [MIR_TY_INT])).length(), 0
 	)?
 	expect_true(fuse_lists(f, []))?
 	expect_equal(
-		verify_mir(
-			MirModule(funcs: [f.clone()], list_elems: [MIR_TY_INT])
-		).length(),
-		0,
+		verify_mir(MirModule(funcs: [f.clone()], list_elems: [MIR_TY_INT])).length(), 0
 	)?
 	expect_equal(count_ops(f, MOP_LIST_APPEND), 0)?
 	expect_equal(count_ops(f, MOP_LIST_GET), 0)?
