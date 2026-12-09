@@ -47,14 +47,6 @@ const char *ms_symbol_description(uint32_t module, const MsSymbol *symbol);
 /* ---- effects.c ---- */
 typedef void (*MsTargetFn)(void *ctx, uint32_t module, uint32_t node);
 void ms_check_method_targets(const MsCheckProgram *program, MsTy ty, MsName name, MsTargetFn visit, void *ctx);
-/* ---- methods.c: the method index by name and receiver head ---- */
-/* A receiver's head for method dispatch: its declaration for a nominal type, else its kind and builtin; a type
- * variable is MS_METHOD_HEAD_ANY, the head of a method any receiver reaches. */
-enum { MS_METHOD_HEAD_ANY = 0 };
-uint32_t ms_check_method_head(const MsCheckProgram *program, MsTy ty);
-/* Visits the declared methods named `name` whose receiver has `head`, and with `any_head` those on any receiver,
- * in declaration order. */
-void ms_check_head_methods(const MsCheckProgram *program, MsName name, uint32_t head, bool any_head, MsTargetFn visit, void *ctx);
 void ms_check_view_targets(const MsCheckProgram *program, const MsConversion *conversion, MsTargetFn visit, void *ctx);
 void ms_check_instantiation_targets(const MsCheckProgram *program, const MsCall *call, MsTargetFn visit, void *ctx);
 
@@ -86,6 +78,8 @@ void ms_facts_init(MsFacts *facts, MsArena *arena, uint32_t module, uint32_t nod
 void ms_facts_add_call(MsFacts *facts, const MsCall *call);
 void ms_facts_add_conversion(MsFacts *facts, const MsConversion *conversion);
 void ms_facts_finish(MsFacts *facts);
+/* Rebuilds `call_at` for the calls as they stand (sorted, one per node). */
+void ms_facts_index_calls(MsFacts *facts);
 const MsModule *ms_check_clone_for_deferral(MsCheckProgram *program, const MsModule *tree);
 void ms_check_lazy_std_free(MsCheckProgram *program);
 
