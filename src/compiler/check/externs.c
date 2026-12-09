@@ -1,4 +1,5 @@
 /* compiler/check/externs.c: checking user `extern fn`s, C structs/unions/arrays, pointers, and `@std/c.ms` calls. */
+#include "abi/c_layout.h"
 #include "compiler/check/body.h"
 #include "compiler/syntax/parse.h"
 
@@ -145,17 +146,15 @@ static uint32_t c_size(const Body *body, MsTy ty, uint32_t *align, const Within 
   const MsDecl *decl = def->symbol != 0 ? body->program->symbols.ptr[def->symbol].decl : NULL;
   const bool is_union = decl != NULL && decl->kind == MS_D_TYPE && decl->u.type.is_union;
   const bool is_packed = decl != NULL && decl->kind == MS_D_TYPE && decl->u.type.packed;
-  uint32_t size = 0;
-  *align = 1;
+  AbiCAgg agg = abi_c_agg(is_union ? ABI_C_UNION : is_packed ? ABI_C_PACKED : ABI_C_STRUCT);
   for (size_t i = 0; i < def->fields.len; i++) {
     uint32_t fa = 1;
     const uint32_t bytes = c_size(body, def->fields.ptr[i].ty, &fa, &here);
     if (bytes == 0) return 0;
-    if (is_union) { size = bytes > size ? bytes : size; *align = fa > *align ? fa : *align; }
-    else if (is_packed) size += bytes;
-    else { size = (size + fa - 1) / fa * fa + bytes; *align = fa > *align ? fa : *align; }
+    (void)abi_c_field(&agg, bytes, fa);
   }
-  return is_packed ? size : (size + *align - 1) / *align * *align;
+  *align = agg.align;
+  return abi_c_size(&agg);
 }
 
 static bool c_struct_holds(const Body *body, MsTy ty, const MsDef *target, const Within *up) {

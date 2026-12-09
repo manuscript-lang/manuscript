@@ -203,7 +203,7 @@ bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
     else emit_register_name(base, sizeof base, "s", inst->res);
     if (inst->imm.tag != MI_INT) {
       ms_strbuild_printf(cx->out, "  call void @llvm.memset.p0.i64(ptr %s, i8 0, i64 %u, i1 false)\n", base,
-                         emit_slot_bytes(cx, inst->imm.a));
+                         mir_slot_bytes(cx->layouts, inst->imm.a));
     }
     emit_define_leaf(cx, inst->res, 0, MIR_LEAF_PTR, ms_span_of_text(base));
     return true;

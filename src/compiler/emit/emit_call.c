@@ -356,7 +356,7 @@ const uint32_t *emit_slot_pool(MsArena *arena, EmitCx *cx, const bool *held) {
     for (uint32_t v = 0; v < func->values.len; v++) {
       if (held[v]) {
         pool[v] = ncells;
-        sizes[ncells++] = emit_slot_bytes(cx, func->values.ptr[v]);
+        sizes[ncells++] = mir_slot_bytes(cx->layouts, func->values.ptr[v]);
       }
     }
     cx->cell_bytes = sizes;
@@ -366,14 +366,14 @@ const uint32_t *emit_slot_pool(MsArena *arena, EmitCx *cx, const bool *held) {
   uint32_t *bytes = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)map.nobjects + 1);
   bool *view = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)map.nobjects + 1);
   for (uint32_t obj = 0; obj < map.nobjects; obj++) {
-    if (held != NULL && held[map.value[obj]]) bytes[obj] = emit_slot_bytes(cx, func->values.ptr[map.value[obj]]);
+    if (held != NULL && held[map.value[obj]]) bytes[obj] = mir_slot_bytes(cx->layouts, func->values.ptr[map.value[obj]]);
   }
   for (uint32_t b = 0; b < func->blocks.len; b++) {
     const MirInstList *insts = &func->blocks.ptr[b].insts;
     for (uint32_t i = 0; i < insts->len; i++) {
       const MirInst *inst = &insts->ptr[i];
       if (inst->op == MOP_Slot && inst->imm.tag == MI_TY && map.ordinal[inst->res] != MIR_NONE) {
-        bytes[map.ordinal[inst->res]] = emit_slot_bytes(cx, inst->imm.a);
+        bytes[map.ordinal[inst->res]] = mir_slot_bytes(cx->layouts, inst->imm.a);
       } else if (inst->op == MOP_StrData && map.ordinal[inst->res] != MIR_NONE) {
         bytes[map.ordinal[inst->res]] = STR_DATA_BYTES;
         view[map.ordinal[inst->res]] = true;
@@ -462,7 +462,7 @@ void emit_frame_slots(EmitCx *cx) {
       case MOP_Slot:
         if (inst->imm.tag != MI_INT && cx->pool != NULL && cx->pool[inst->res] != UINT32_MAX) break;
         ms_strbuild_printf(cx->out, "  %%s%u = alloca [%u x i8], align %u\n", inst->res,
-                           inst->imm.tag == MI_INT ? (uint32_t)inst->imm.i : emit_slot_bytes(cx, inst->imm.a),
+                           inst->imm.tag == MI_INT ? (uint32_t)inst->imm.i : mir_slot_bytes(cx->layouts, inst->imm.a),
                            inst->imm.tag == MI_INT ? 16u : 8u);
         break;
       case MOP_Call:
@@ -470,13 +470,13 @@ void emit_frame_slots(EmitCx *cx) {
       case MOP_CallMethod: {
         const bool share = mir_call_temps_shared(cx->module, func, inst);
         if (inst->res != MIR_NONE && emit_value_leaves(cx, inst->res).len > 1 && !emit_wide_held(cx, inst->res)) {
-          const uint32_t b = emit_slot_bytes(cx, emit_value_type(cx, inst->res));
+          const uint32_t b = mir_slot_bytes(cx->layouts, emit_value_type(cx, inst->res));
           if (b > result_area) result_area = b;
         }
         for (uint32_t arg = 0; arg < inst->nargs; arg++) {
           MirTy type = emit_value_type(cx, inst->args[arg]);
           if (!emit_is_indirect(cx, type) || emit_wide_held(cx, inst->args[arg])) continue;
-          const uint32_t b = emit_slot_bytes(cx, type);
+          const uint32_t b = mir_slot_bytes(cx->layouts, type);
           if (share && arg < SHARED_ARGS) {
             if (b > shared_x[arg]) shared_x[arg] = b;
           } else {
@@ -488,7 +488,7 @@ void emit_frame_slots(EmitCx *cx) {
       case MOP_IfaceBorrow:
         if (cx->borrowed != NULL && cx->borrowed[inst->res]) {
           ms_strbuild_printf(cx->out, "  %%i%u_%u = alloca [%u x i8], align 8\n", block, index,
-                             emit_slot_bytes(cx, emit_value_type(cx, inst->args[0])));
+                             mir_slot_bytes(cx->layouts, emit_value_type(cx, inst->args[0])));
         }
         break;
       case MOP_StrData:
@@ -502,7 +502,7 @@ void emit_frame_slots(EmitCx *cx) {
         for (uint32_t arg = 0; arg < inst->nargs; arg++) {
           const uint32_t c_bytes = mir_c_slot_bytes(cx->layouts, def, arg);
           if (c_bytes == 0 && (emit_rt_direct(cx, def->params[arg].ty) || emit_wide_held(cx, inst->args[arg]))) continue;
-          const uint32_t slot = emit_slot_bytes(cx, def->params[arg].ty), b = c_bytes > slot ? c_bytes : slot;
+          const uint32_t slot = mir_slot_bytes(cx->layouts, def->params[arg].ty), b = c_bytes > slot ? c_bytes : slot;
           if (share && arg < SHARED_ARGS) {
             if (b > shared_p[arg]) shared_p[arg] = b;
           } else {
@@ -513,7 +513,7 @@ void emit_frame_slots(EmitCx *cx) {
         uint32_t res_b = 0;
         if (c_res != 0) res_b = c_res;
         else if (!emit_rt_direct(cx, def->ret)) {
-          if (inst->res == MIR_NONE || !emit_wide_held(cx, inst->res)) res_b = emit_slot_bytes(cx, def->ret);
+          if (inst->res == MIR_NONE || !emit_wide_held(cx, inst->res)) res_b = mir_slot_bytes(cx->layouts, def->ret);
         } else if (emit_rt_scalar_option(cx, def->ret)) {
           res_b = 8;
         }

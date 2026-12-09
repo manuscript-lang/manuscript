@@ -83,7 +83,6 @@ static inline MsSpan clx_leaves(ClCx *cx, MirTy type) { return mir_leaves(cx->la
 static inline MirTy clx_value_type(const ClCx *cx, MirValue value) { return mir_value_ty(cx->func, value); }
 static inline MsSpan clx_value_leaves(ClCx *cx, MirValue value) { return clx_leaves(cx, clx_value_type(cx, value)); }
 static inline bool clx_is_indirect(ClCx *cx, MirTy type) { return mir_type_mem(cx->layouts, type).size > CLX_DIRECT_BYTES; }
-static inline uint32_t clx_slot_bytes(ClCx *cx, MirTy type) { return mir_slot_bytes(cx->layouts, type); }
 static inline cl_val clx_const(ClCx *cx, int64_t k) { return cl_i64const(cx->fb, k); }
 static inline bool clx_is_wide(const ClCx *cx, MirValue value) { return cx->cells != NULL && cx->cells[value].wide; }
 
