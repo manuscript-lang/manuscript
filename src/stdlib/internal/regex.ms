@@ -12,7 +12,7 @@ RE_PATTERN_MAX := 1048576
 I64_MAX := 9223372036854775807
 STRING_MAX_LENGTH := 2147483647
 PCRE2_NEWLINE_LF := 2
-PCRE2_COMPILE_OPTS := 0x001A0010 // PCRE2_UTF | PCRE2_UCP | PCRE2_DOLLAR_ENDONLY | PCRE2_NEVER_BACKSLASH_C
+PCRE2_COMPILE_OPTS := 0x001A0010  // PCRE2_UTF | PCRE2_UCP | PCRE2_DOLLAR_ENDONLY | PCRE2_NEVER_BACKSLASH_C
 PCRE2_NO_UTF_CHECK := 0x40000000
 PCRE2_INFO_BACKREFMAX := 2
 PCRE2_INFO_CAPTURECOUNT := 4
@@ -67,8 +67,6 @@ extern fn pcre2_pattern_info_8(code ConstPtr[Void], what UInt32, where Ptr[Void]
 
 extern fn pcre2_match_context_create_8(g Ptr[Void]) Ptr[Void]?
 
-extern fn pcre2_match_context_free_8(mc Ptr[Void]) Void
-
 extern fn pcre2_set_match_limit_8(mc Ptr[Void], limit UInt32) CInt
 
 extern fn pcre2_set_depth_limit_8(mc Ptr[Void], limit UInt32) CInt
@@ -120,6 +118,7 @@ fn msstd_re_group_name(re Regex, group Int) String {
 	void pcre2_pattern_info_8(cptr, c_u32(PCRE2_INFO_NAMECOUNT), pointer_to(count))
 	void pcre2_pattern_info_8(cptr, c_u32(PCRE2_INFO_NAMEENTRYSIZE), pointer_to(size))
 	void pcre2_pattern_info_8(cptr, c_u32(PCRE2_INFO_NAMETABLE), pointer_to(tbl_raw))
+
 	n := count.to_int()
 	stride := size.to_int()
 	tbl_nn := tbl_raw
@@ -127,6 +126,7 @@ fn msstd_re_group_name(re Regex, group Int) String {
 
 	tbl ConstPtr[UInt8] := tbl_nn.as_const()
 	bytes := tbl.copy(n * stride)
+
 	for k in 0..n {
 		at := k * stride
 		id := (bytes[at].to_int() << 8) | bytes[at + 1].to_int()
@@ -134,12 +134,15 @@ fn msstd_re_group_name(re Regex, group Int) String {
 
 		var out = BytesBuilder()
 		var p = at + 2
+
 		while p < at + stride and bytes[p] != 0 {
 			out.append(bytes[p])
 			p += 1
 		}
+
 		return out.drain_string() or ""
 	}
+
 	return ""
 }
 
@@ -204,9 +207,13 @@ fn ms_re_step(
 	re Regex,
 	data Ptr[Void],
 	raw Bytes,
-	var pos, prev_end, s_out, e_out Int,
+	var pos,
+	prev_end,
+	s_out,
+	e_out Int,
 ) CInt {
 	len := raw.length()
+
 	while pos <= len {
 		rc := run_pcre2_match(re, data, raw, pos)
 		if rc != 1 { return rc }
@@ -228,12 +235,14 @@ fn ms_re_step(
 		}
 
 		prev_end = e
+
 		if accept {
 			s_out = s
 			e_out = e
 			return 1
 		}
 	}
+
 	return 0
 }
 
@@ -241,6 +250,7 @@ fn ms_re_copy_slots(re Regex, data Ptr[Void], var slots List[Int]) Void {
 	pair_count := ms_re_slots(re)
 	p ConstPtr[Int64] := pcre2_get_ovector_pointer_8(data)
 	ov := p.copy(pair_count * 2)
+
 	for i in 0..pair_count {
 		k := i * 2
 		s := ov[k].to_int()
@@ -634,12 +644,14 @@ fn compile_pcre2(pat Bytes) Regex! {
 	}
 
 	opt := pcre2_compile_context_create_8(gen)
+
 	if opt == null {
 		pcre2_general_context_free_8(gen)
 		return error(Error("invalid data: out of memory at column 1", kind: "EBADMSG"))
 	}
 
 	void pcre2_set_newline_8(opt, c_u32(PCRE2_NEWLINE_LF))
+
 	var ce CInt = 0
 	var off CSize = 0
 	code := pcre2_compile_8(
@@ -654,7 +666,9 @@ fn compile_pcre2(pat Bytes) Regex! {
 
 	if code == null {
 		pcre2_general_context_free_8(gen)
+
 		code_i := ce.to_int()
+
 		if code_i == 114 {
 			col := column_of(pat, unclosed_group(pat))
 			return error(
@@ -664,6 +678,7 @@ fn compile_pcre2(pat Bytes) Regex! {
 				)
 			)
 		}
+
 		if code_i == 143 {
 			col := column_of(pat, duplicate_name(pat))
 			return error(
@@ -673,6 +688,7 @@ fn compile_pcre2(pat Bytes) Regex! {
 				)
 			)
 		}
+
 		if code_i == 106 {
 			col := column_of(pat, unclosed_class(pat))
 			return error(
@@ -690,7 +706,9 @@ fn compile_pcre2(pat Bytes) Regex! {
 
 		if mlen >= 0 {
 			var bb = BytesBuilder()
-			for k in 0..mlen { bb.append(mbuf[k]) }
+			for k in 0..mlen {
+				bb.append(mbuf[k])
+			}
 			msg = bb.drain_string() or "invalid pattern"
 		}
 
@@ -710,6 +728,7 @@ fn compile_pcre2(pat Bytes) Regex! {
 		c_u32(PCRE2_INFO_CAPTURECOUNT),
 		pointer_to(captures),
 	)
+
 	ctx := if backref.to_int() == 0 { pcre2_match_context_create_8(gen) } else { null }
 
 	if ctx == null {
@@ -723,6 +742,7 @@ fn compile_pcre2(pat Bytes) Regex! {
 				)
 			)
 		}
+
 		return error(Error("invalid data: out of memory at column 1", kind: "EBADMSG"))
 	}
 

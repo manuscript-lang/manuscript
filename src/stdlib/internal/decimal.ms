@@ -43,6 +43,7 @@ export fn msstd_decimal_negate(value Decimal) Decimal {
 	var exp = 0
 	msstd_decimal_parts(value, lo, hi, exp)
 	if lo == 0 and hi == 0 { return msstd_decimal_make(0, 0, 0) }
+
 	n128 := neg128(lo, hi)
 	return msstd_decimal_make(n128.lo, n128.hi, exp)
 }
@@ -54,11 +55,13 @@ fn msstd_decimal_split(value Decimal, var exp Int) BigInt {
 	msstd_decimal_parts(value, lo, hi, e)
 	exp = e
 	if lo == 0 and hi == 0 { return big_int_of_int(0) }
+
 	neg := hi < 0
 	mag := if neg { neg128(lo, hi) } else { Pair128(lo, hi) }
 	var le = BytesBuilder()
 	le.append_uint64_le(mag.lo)
 	le.append_int64_le(mag.hi)
+
 	raw := le.build()
 	bn := BN_lebin2bn(bytes_ptr(raw), 16, null)
 	msstd_bn_must(if bn != null { 1 } else { 0 })
@@ -68,44 +71,54 @@ fn msstd_decimal_split(value Decimal, var exp Int) BigInt {
 
 fn msstd_decimal_from_big(hold coeff BigInt, exp Int, var out Decimal) UInt8 {
 	s := coeff.sign()
+
 	if s == 0 {
 		out = msstd_decimal_make(0, 0, 0)
 		return 0
 	}
+
 	neg := s < 0
 	raw := coeff.abs().to_string()
 	rb := raw.view_bytes()
 	var n = rb.length()
 	var tz = 0
+
 	while n > 1 and rb[n - 1] == 48 {
 		n -= 1
 		tz += 1
 	}
+
 	cur_exp := exp + tz
 	if n > DEC_DIGITS or cur_exp < DEC_MIN_Q or cur_exp + n - 1 > 6144 { return 2 }
+
 	trimmed := if tz > 0 { coeff.abs() / pow10(tz) } else { coeff.abs() }
 	p := msstd_big_bn(trimmed)
 	buf := c_memory[UInt8](16)
+
 	if buf.is_error() {
 		msstd_bn_must(0)
 		return 2
 	}
+
 	mem := buf.get()
 	var ok_n CInt = 0
 	if p != null {
 		ok_n = BN_bn2lebinpad(p, mem.pointer(), 16)
 	}
 	msstd_bn_must(if ok_n >= 0 { 1 } else { 0 })
+
 	b := mem.to_bytes()
 	z64 UInt64 := 0
 	mlo := b.uint64_le(0).get_or(z64)
 	mhi := b.int64_le(8).get_or(0)
+
 	if neg {
 		n128 := neg128(mlo, mhi)
 		out = msstd_decimal_make(n128.lo, n128.hi, cur_exp)
 	} else {
 		out = msstd_decimal_make(mlo, mhi, cur_exp)
 	}
+
 	return 0
 }
 

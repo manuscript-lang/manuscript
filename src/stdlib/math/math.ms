@@ -532,15 +532,18 @@ fn ascii_digit_value(b Int) Int {
 	if b >= 48 and b <= 57 { return b - 48 }
 	if b >= 65 and b <= 90 { return b - 55 }
 	if b >= 97 and b <= 122 { return b - 87 }
+
 	return 36
 }
 
 fn radix_prefix(raw Bytes, at, n Int) Int {
 	if at + 1 >= n or raw[at].to_int() != 48 { return 0 }
+
 	p := raw[at + 1].to_int()
 	if p == 120 or p == 88 { return 16 }
 	if p == 111 or p == 79 { return 8 }
 	if p == 98 or p == 66 { return 2 }
+
 	return 0
 }
 
@@ -557,8 +560,10 @@ export fn parse_int(text String, radix Int = 10) Int! {
 	n := raw.length()
 	var i = 0
 	var neg = false
+
 	if i < n {
 		c0 := raw[i].to_int()
+
 		if c0 == 45 or c0 == 43 {
 			neg = c0 == 45
 			i += 1
@@ -566,8 +571,10 @@ export fn parse_int(text String, radix Int = 10) Int! {
 	}
 
 	var base = radix
+
 	if radix == 0 {
 		prefixed := radix_prefix(raw, i, n)
+
 		if prefixed != 0 {
 			base = prefixed
 			i += 2
@@ -579,10 +586,12 @@ export fn parse_int(text String, radix Int = 10) Int! {
 	if i >= n { return error(Error("invalid data", kind: "EBADMSG")) }
 
 	var check = i
+
 	while check < n {
 		if ascii_digit_value(raw[check].to_int()) >= base {
 			return error(Error("invalid data", kind: "EBADMSG"))
 		}
+
 		check += 1
 	}
 
@@ -590,16 +599,19 @@ export fn parse_int(text String, radix Int = 10) Int! {
 	cutoff := limit / base
 	cutlim := -(limit % base)
 	var acc = 0
+
 	while i < n {
 		d := ascii_digit_value(raw[i].to_int())
 		if acc < cutoff or (acc == cutoff and d > cutlim) {
 			return error(Error("value out of range", kind: "ERANGE"))
 		}
+
 		acc = acc * base - d
 		i += 1
 	}
 
 	if neg { return ok(acc) }
+
 	return ok(-acc)
 }
 

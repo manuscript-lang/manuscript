@@ -185,6 +185,19 @@ fn move ClosedSink[T].close() Void! {
 
 // ---- Descriptors and standard input --------------------------------------------------------------------------------
 
+fn prepare_source(var s DescriptorSource) Void {
+	if s.prepared or s.id < 0 { return }
+
+	s.prepared = true
+
+	var left = 0
+	flags := 1 | (if s.nonblock { 8 } else { 0 })
+	mask := msrt_fd_prep(s.id, flags, left)
+	s.nonblock = (mask & 1) != 0
+	s.regular = (mask & 2) != 0
+	s.file_left = left
+}
+
 // Reads chunks from the runtime descriptor `id` (a pipe, socket or file)
 // until the end; a negative id is already at its end. Wrap it as
 // `ReadStream(DescriptorSource(id))` to get a stream.
@@ -205,22 +218,12 @@ export type DescriptorSource {
 	file_left Int = 0
 }
 
-fn prepare_source(var s DescriptorSource) Void {
-	if s.prepared or s.id < 0 { return }
-	s.prepared = true
-	var left = 0
-	flags := 1 | (if s.nonblock { 8 } else { 0 })
-	mask := msrt_fd_prep(s.id, flags, left)
-	s.nonblock = (mask & 1) != 0
-	s.regular = (mask & 2) != 0
-	s.file_left = left
-}
-
 // Waits for the next chunk of the descriptor. Returns `null` at its end and `EIO`
 // when the descriptor failed. A wait that ends early, such as at the `timeout` of
 // `ReadStream.next`, returns `ETIMEDOUT`.
 fn var DescriptorSource.next() Bytes?! {
 	if self.closed or self.id < 0 { return ok(null) }
+
 	prepare_source(self)
 
 	while true {
@@ -242,6 +245,7 @@ fn var DescriptorSource.next() Bytes?! {
 			self.file_left = if got < self.file_left { self.file_left - got } else { 0 }
 			return ok(chunk)
 		}
+
 		if kind == 1 { return ok(null) }
 		if kind == 3 { return error(Error(err, kind: "EIO")) }
 
@@ -250,8 +254,6 @@ fn var DescriptorSource.next() Bytes?! {
 		msrt_promise_drop(p)
 		if code != 0 { return error(Error("stream: read timed out", kind: "ETIMEDOUT")) }
 	}
-
-	return ok(null)
 }
 
 // Releases the descriptor without waiting.
@@ -260,11 +262,60 @@ fn move DescriptorSource.close() Void! {
 
 	self.closed = true
 	if self.owns and self.id >= 0 { msrt_fd_close(self.id) }
-	return ok()
 }
 
 // Bytes a descriptor may hold queued before `write` waits for it to drain.
 HIGH_WATER := 1048576
+
+fn prepare_sink(var s DescriptorSink) Void {
+	if s.prepared or s.id < 0 { return }
+
+	s.prepared = true
+
+	var left = 0
+	flags := 2 | (if s.nonblock { 8 } else { 0 })
+	mask := msrt_fd_prep(s.id, flags, left)
+	s.nonblock = (mask & 1) != 0
+}
+
+fn drain_sink_now(var s DescriptorSink) Bool {
+	while s.out_start < s.out.length() {
+		var step_err = ""
+		w := msrt_fd_write_step(
+			s.id,
+			s.out.view(0, s.out.length()),
+			s.out_start,
+			step_err,
+		)
+		if w == 0 { return false }
+
+		if w < 0 {
+			s.err = step_err
+			s.out.clear()
+			s.out_start = 0
+			return true
+		}
+
+		s.out_start += w
+	}
+
+	s.out.clear()
+	s.out_start = 0
+	return true
+}
+
+fn flush_sink_pending(var s DescriptorSink) Void! {
+	if s.id < 0 { return ok() }
+	if not s.err.is_empty() { return error(Error(s.err.clone(), kind: "EIO")) }
+
+	while s.out_start < s.out.length() {
+		if drain_sink_now(s) { break }
+
+		void adopt[Int](msrt_fd_wait(s.id, 2)).wait()?
+	}
+
+	if not s.err.is_empty() { return error(Error(s.err.clone(), kind: "EIO")) }
+}
 
 // Writes to the runtime descriptor `id`; a negative id fails every write
 // with `EBADF`. Wrap it as `WriteStream(DescriptorSink(id))` to get a stream.
@@ -287,46 +338,6 @@ export type DescriptorSink {
 	err String = ""
 }
 
-fn prepare_sink(var s DescriptorSink) Void {
-	if s.prepared or s.id < 0 { return }
-	s.prepared = true
-	var left = 0
-	flags := 2 | (if s.nonblock { 8 } else { 0 })
-	mask := msrt_fd_prep(s.id, flags, left)
-	s.nonblock = (mask & 1) != 0
-}
-
-fn drain_sink_now(var s DescriptorSink) Bool {
-	while s.out_start < s.out.length() {
-		var step_err = ""
-		w := msrt_fd_write_step(s.id, s.out.view(0, s.out.length()), s.out_start, step_err)
-		if w == 0 { return false }
-		if w < 0 {
-			s.err = step_err
-			s.out.clear()
-			s.out_start = 0
-			return true
-		}
-		s.out_start += w
-	}
-	s.out.clear()
-	s.out_start = 0
-	return true
-}
-
-fn flush_sink_pending(var s DescriptorSink) Void! {
-	if s.id < 0 { return ok() }
-	if not s.err.is_empty() { return error(Error(s.err.clone(), kind: "EIO")) }
-
-	while s.out_start < s.out.length() {
-		if drain_sink_now(s) { break }
-		void adopt[Int](msrt_fd_wait(s.id, 2)).wait()?
-	}
-
-	if not s.err.is_empty() { return error(Error(s.err.clone(), kind: "EIO")) }
-	return ok()
-}
-
 // Queues the bytes for the descriptor; returns `EBADF` once it is closed. A write
 // that leaves more than `HIGH_WATER` bytes queued waits until the descriptor has taken
 // them, so a slow reader slows the writer. An OS write failure returns `EIO`, and
@@ -338,6 +349,7 @@ fn var DescriptorSink.write(move value Bytes) Void! {
 	if not self.err.is_empty() { return error(Error(self.err.clone(), kind: "EIO")) }
 
 	prepare_sink(self)
+
 	if self.out_start >= 65536 {
 		rem := self.out.view(self.out_start, self.out.length()).clone()
 		self.out.clear()
@@ -349,7 +361,6 @@ fn var DescriptorSink.write(move value Bytes) Void! {
 	if self.out.length() - self.out_start >= 65536 { void drain_sink_now(self) }
 	if not self.err.is_empty() { return error(Error(self.err.clone(), kind: "EIO")) }
 	if self.out.length() - self.out_start > HIGH_WATER { return flush_sink_pending(self) }
-	return ok()
 }
 
 // Waits until the queued bytes have been handed to the descriptor; an OS write
@@ -366,6 +377,7 @@ fn move DescriptorSink.close() Void! {
 	if self.closed { return ok() }
 
 	self.closed = true
+
 	drained := flush_sink_pending(self)
 	if self.owns and self.id >= 0 { msrt_fd_close(self.id) }
 	self.out.clear()
