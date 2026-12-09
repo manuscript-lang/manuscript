@@ -69,17 +69,7 @@ static void print_summary(MsArena *arena, const Totals *t, bool filtered) {
                       ".ms file\n",
                (MsSpan){0}, (MsSpan){0});
   }
-  MsStrBuild summary = ms_strbuild_new();
-  ms_strbuild_printf(&summary, "%zu tests, %zu failed", t->planned - t->not_run, t->failed);
-  if (t->skipped > 0) {
-    ms_strbuild_printf(&summary, ", %zu skipped", t->skipped);
-  }
-  if (t->not_run > 0) {
-    ms_strbuild_printf(&summary, ", %zu not run", t->not_run);
-  }
-  ms_strbuild_append_byte(&summary, '\n');
-  test_print(stdout, ms_strbuild_span(&summary));
-  ms_strbuild_free(&summary);
+  test_print_summary("tests", t->planned - t->not_run, t->failed, t->skipped, t->not_run);
 }
 
 /* Prints each planned test in order with its outcome; `--fail-fast` stops at the first failure. */
@@ -167,125 +157,139 @@ static int run_plan(MsArena *arena, const TestJob *job, Plan *plan) {
   return status;
 }
 
-/* Builds the test executable into `path`, using `.mslink` when `cache_hit` is true. */
-static bool build_tests(MsCheckedInput *checked, const MsInvocation *invocation, const MsSpanList *names,
-                        bool cache_hit, MsSpan path, MsSpan *error) {
-  if (cache_hit) {
-    const MsLinkCacheRequest cache_req = {
-        .graph = &checked->graph,
-        .source_path = ms_pipeline_source_path(&checked->graph, ms_pipeline_graph_entry_index(&checked->graph)),
-        .build_type = invocation->build_type, .output = path,
-        .link = invocation->link.ptr, .link_count = invocation->link.len,
-        .static_libc = invocation->static_libc, .tests = true, .temporary = true};
-    return ms_pipeline_try_link_cached(&cache_req, error);
-  }
-  const MsLinkRequest request = {.program = &checked->program, .entry = checked->entry,
-                                 .source_path = ms_pipeline_source_path(&checked->graph, checked->entry), .graph = &checked->graph,
-                                 .build_type = invocation->build_type, .output = path,
-                                 .link = invocation->link.ptr, .link_count = invocation->link.len,
-                                 .static_libc = invocation->static_libc, .temporary = true, .tests = true,
-                                 .test_names = names->ptr, .test_name_count = names->len,
-                                 .mod_keep_keys = ms_strbuild_span(&checked->mod_keep_keys),
-                                 .mod_any_stored = checked->mod_any_stored};
-  return ms_pipeline_link(&request, error);
-}
-
-static int fail_test_compile(MsArena *arena, const MsCheckedInput *checked, MsSpan input) {
+static int fail_compile(const TestInput *in) {
   if (!test_capturing()) {
-    return ms_checked_input_report(checked);
+    return ms_checked_input_report(&in->checked);
   }
-  TestDocument document = {.source_root = ms_checked_input_source_root(arena, checked, input), .exit_code = STATUS_FAILED,
-                           .reason = ms_span_of_text("compile_error"),
-                           .diagnostics = ms_checked_input_diagnostics_json(arena, checked)};
+  TestDocument document = {.bench = in->bench, .source_root = ms_checked_input_source_root(in->arena, &in->checked, in->input),
+                           .exit_code = STATUS_FAILED, .reason = ms_span_of_text("compile_error"),
+                           .diagnostics = ms_checked_input_diagnostics_json(in->arena, &in->checked)};
   test_document_finish(&document);
   return STATUS_FAILED;
 }
 
+/* The link-cache request of the input's executable; `output` is empty to only probe. */
+static MsLinkCacheRequest cache_request(const TestInput *in, MsSpan output) {
+  const MsInvocation *invocation = in->invocation;
+  return (MsLinkCacheRequest){
+      .graph = &in->checked.graph,
+      .source_path = ms_pipeline_source_path(&in->checked.graph, ms_pipeline_graph_entry_index(&in->checked.graph)),
+      .build_type = invocation->build_type, .output = output,
+      .link = invocation->link.ptr, .link_count = invocation->link.len,
+      .static_libc = invocation->static_libc, .tests = true, .temporary = true, .bench = in->bench,
+      .count_ops = in->bench && in->options->ops};
+}
+
+bool test_input_open(TestInput *in, int *status) {
+  MsArena *arena = in->arena;
+  in->checked = (MsCheckedInput){.defer_cache_prune = true};
+  in->load.imports_only = ms_cache_mode_from_env() == MS_CACHE_ON;
+  if (!ms_checked_input_load_graph(arena, &in->checked, in->input, MS_INPUT_TESTS, &in->load)) {
+    *status = fail_compile(in);
+    return false;
+  }
+  const MsLinkCacheRequest probe = cache_request(in, (MsSpan){0});
+  in->cache_hit = ms_pipeline_probe_test_names(&probe, arena, &in->names);
+  if (!in->cache_hit) {
+    if (!ms_checked_input_finish_check(arena, &in->checked, MS_INPUT_TESTS, &in->load)) {
+      *status = fail_compile(in);
+      return false;
+    }
+    ms_checked_input_test_names(arena, &in->checked, in->bench, &in->names);
+  }
+  in->source_root = ms_checked_input_source_root(arena, &in->checked, in->input);
+  MsSpan error = {0};
+  if (test_plan_select(arena, &in->names, in->options, in->bench ? "bench" : "test", &in->plan, &error)) {
+    return true;
+  }
+  test_print(stderr, ms_message_format(arena, "%S\n", error));
+  if (test_capturing()) {
+    MsStrBuild entry = ms_strbuild_new();
+    test_document_diagnostic(&entry, "execution", error, ms_span_of_text(""), 0);
+    TestDocument document = {.bench = in->bench, .source_root = in->source_root, .exit_code = STATUS_FAILED,
+                             .reason = ms_span_of_text("no_match"),
+                             .diagnostics = ms_arena_copy(arena, ms_strbuild_span(&entry))};
+    ms_strbuild_free(&entry);
+    test_document_finish(&document);
+  }
+  *status = STATUS_FAILED;
+  return false;
+}
+
+bool test_input_build(TestInput *in, int *status) {
+  MsArena *arena = in->arena;
+  const MsInvocation *invocation = in->invocation;
+  MsString temp = ms_temp_dir();
+  MsString directory = ms_string_empty();
+  const bool made = ms_dir_make_temp(ms_string_span(&temp), ms_span_of_text(in->bench ? "manuscript-bench-" : "manuscript-test-"),
+                                     &directory);
+  in->folder = made ? ms_arena_copy(arena, ms_string_span(&directory)) : (MsSpan){0};
+  ms_string_release(&directory);
+  ms_string_release(&temp);
+  if (!made) {
+    *status = test_fail_early(arena, in->source_root, in->input, in->bench, "execution",
+                              ms_span_of_text("cannot create a temporary directory"));
+    return false;
+  }
+  in->executable = ms_message_format(arena, MS_TEMP_PROGRAM, in->folder, (MsSpan){0});
+  MsSpan error = {0};
+  bool built = false;
+  if (in->cache_hit) {
+    const MsLinkCacheRequest cached = cache_request(in, in->executable);
+    built = ms_pipeline_try_link_cached(&cached, &error);
+    if (!built && error.len == 0) {
+      /* The cached objects are gone: check the bodies and build in full. */
+      if (!ms_checked_input_finish_check(arena, &in->checked, MS_INPUT_TESTS, &in->load)) {
+        *status = fail_compile(in);
+        return false;
+      }
+      in->cache_hit = false;
+    }
+  }
+  if (!built && error.len == 0) {
+    const MsLinkRequest request = {.program = &in->checked.program, .entry = in->checked.entry,
+                                   .source_path = ms_pipeline_source_path(&in->checked.graph, in->checked.entry),
+                                   .graph = &in->checked.graph,
+                                   .build_type = invocation->build_type, .output = in->executable,
+                                   .link = invocation->link.ptr, .link_count = invocation->link.len,
+                                   .static_libc = invocation->static_libc, .temporary = true, .tests = true,
+                                   .bench = in->bench, .count_ops = in->bench && in->options->ops,
+                                   .test_names = in->names.ptr, .test_name_count = in->names.len,
+                                   .mod_keep_keys = ms_strbuild_span(&in->checked.mod_keep_keys),
+                                   .mod_any_stored = in->checked.mod_any_stored};
+    built = ms_pipeline_link(&request, &error);
+  }
+  if (!built) {
+    *status = test_fail_early(arena, in->source_root, in->input, in->bench, "build", error);
+  }
+  return built;
+}
+
+void test_input_close(TestInput *in) {
+  if (in->folder.len > 0) {
+    ms_path_remove_tree(in->folder);
+  }
+  ms_span_list_free(&in->names);
+  ms_checked_input_free(&in->checked);
+}
+
 /* Checks `input`, builds its tests and runs the plan. */
 static int test_input(MsArena *arena, const MsInvocation *invocation, MsSpan input, const MsSpanList *extras) {
-  MsCheckedInput checked = {.defer_cache_prune = true};
-  int status = 0;
-  const MsLoadOptions load = {.extra_files = extras == NULL ? NULL : extras->ptr,
-                              .extra_count = extras == NULL ? 0 : extras->len,
-                              .imports_only = ms_cache_mode_from_env() == MS_CACHE_ON};
-  if (!ms_checked_input_load_graph(arena, &checked, input, MS_INPUT_TESTS, &load)) {
-    status = fail_test_compile(arena, &checked, input);
-    ms_checked_input_free(&checked);
-    return status;
-  }
   const MsTestOptions options = invocation->test;
-  MsSpanList names = {0};
-  const MsLinkCacheRequest probe_req = {
-      .graph = &checked.graph,
-      .source_path = ms_pipeline_source_path(&checked.graph, ms_pipeline_graph_entry_index(&checked.graph)),
-      .build_type = invocation->build_type,
-      .link = invocation->link.ptr, .link_count = invocation->link.len,
-      .static_libc = invocation->static_libc, .tests = true, .temporary = true};
-  bool cache_hit = ms_pipeline_probe_test_names(&probe_req, arena, &names);
-  if (!cache_hit) {
-    if (!ms_checked_input_finish_check(arena, &checked, MS_INPUT_TESTS, &load)) {
-      status = fail_test_compile(arena, &checked, input);
-      ms_span_list_free(&names);
-      ms_checked_input_free(&checked);
-      return status;
+  TestInput in = {.arena = arena, .invocation = invocation, .options = &options, .input = input,
+                  .load = {.extra_files = extras == NULL ? NULL : extras->ptr, .extra_count = extras == NULL ? 0 : extras->len}};
+  int status = 0;
+  if (test_input_open(&in, &status)) {
+    TestJob job = {.arena = arena, .names = &in.names, .options = &options, .source_root = in.source_root};
+    if (options.list || in.plan.count == 0) {
+      status = run_plan(arena, &job, &in.plan);
+    } else if (test_input_build(&in, &status)) {
+      job.executable = in.executable;
+      job.working = ms_checked_input_working_directory(arena, &in.checked, input);
+      status = run_plan(arena, &job, &in.plan);
     }
-    ms_checked_input_test_names(arena, &checked, false, &names);
   }
-  Plan plan = {0};
-  MsSpan selection_error = {0};
-  if (!test_plan_select(arena, &names, &options, "test", &plan, &selection_error)) {
-    test_print(stderr, ms_message_format(arena, "%S\n", selection_error));
-    status = STATUS_FAILED;
-    if (test_capturing()) {
-      MsStrBuild entry = ms_strbuild_new();
-      test_document_diagnostic(&entry, "execution", selection_error, ms_span_of_text(""), 0);
-      TestDocument document = {.source_root = ms_checked_input_source_root(arena, &checked, input),
-                               .exit_code = STATUS_FAILED, .reason = ms_span_of_text("no_match"),
-                               .diagnostics = ms_arena_copy(arena, ms_strbuild_span(&entry))};
-      ms_strbuild_free(&entry);
-      test_document_finish(&document);
-    }
-  } else if (options.list || plan.count == 0) {
-    TestJob job = {.arena = arena, .names = &names, .options = &options, .source_root = ms_checked_input_source_root(arena, &checked, input)};
-    status = run_plan(arena, &job, &plan);
-  } else {
-    MsString temp = ms_temp_dir();
-    MsString directory = ms_string_empty();
-    MsSpan error = {0};
-    if (!ms_dir_make_temp(ms_string_span(&temp), ms_span_of_text("manuscript-test-"), &directory)) {
-      status = test_fail_early(arena, ms_checked_input_source_root(arena, &checked, input), input, false, "execution",
-                               ms_span_of_text("cannot create a temporary directory"));
-    } else {
-      const MsSpan folder = ms_arena_copy(arena, ms_string_span(&directory));
-      const MsSpan executable = ms_message_format(arena, MS_TEMP_PROGRAM, folder, (MsSpan){0});
-      bool built = build_tests(&checked, invocation, &names, cache_hit, executable, &error);
-      if (!built && cache_hit && error.len == 0) {
-        cache_hit = false;
-        if (!ms_checked_input_finish_check(arena, &checked, MS_INPUT_TESTS, &load)) {
-          status = fail_test_compile(arena, &checked, input);
-          ms_path_remove_tree(folder);
-          ms_string_release(&directory);
-          ms_string_release(&temp);
-          ms_span_list_free(&names);
-          ms_checked_input_free(&checked);
-          return status;
-        }
-        built = build_tests(&checked, invocation, &names, false, executable, &error);
-      }
-      if (!built) {
-        status = test_fail_early(arena, ms_checked_input_source_root(arena, &checked, input), input, false, "build", error);
-      } else {
-        TestJob job = {.arena = arena, .executable = executable, .working = ms_checked_input_working_directory(arena, &checked, input),
-                       .names = &names, .options = &options, .source_root = ms_checked_input_source_root(arena, &checked, input)};
-        status = run_plan(arena, &job, &plan);
-      }
-      ms_path_remove_tree(folder);
-      ms_string_release(&directory);
-    }
-    ms_string_release(&temp);
-  }
-  ms_span_list_free(&names);
-  ms_checked_input_free(&checked);
+  test_input_close(&in);
   return status;
 }
 

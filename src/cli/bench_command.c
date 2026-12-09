@@ -5,8 +5,6 @@
 
 #include <stdio.h>
 
-#include "base/cache.h"
-#include "base/dir.h"
 #include "base/file.h"
 #include "base/float_parse.h"
 #include "base/message.h"
@@ -17,6 +15,7 @@
 #include "cli/invocation.h"
 #include "tooling/json_value.h"
 #include "cli/pipeline.h"
+#include "cli/test_command.h"
 #include "cli/test_document.h"
 #include "cli/invocation.h"
 #include "cli/test_records.h"
@@ -335,28 +334,22 @@ static bool check_baseline(MsArena *arena, const MsTestOptions *options, const D
 }
 
 typedef struct Run {
-  MsArena *arena;
-  MsCheckedInput *checked;
-  const MsInvocation *invocation;
-  const MsSpanList *names;
-  const TestPlan *plan;
+  const TestInput *in;
   TestDocument *document;
-  const MsLoadOptions *load;
-  bool cache_hit;
-  MsSpan working, executable, folder;
+  MsSpan working;
 } Run;
 
 /* Runs each planned bench in turn and prints its result; returns how many failed. */
 static size_t run_plan(const Run *run, const MsTestOptions *options, size_t repeat, const char **reason) {
   size_t failed = 0;
-  MsArena *arena = run->arena;
-  for (size_t p = 0; p < run->plan->count * repeat; p++) {
-    const size_t index = run->plan->selected[p % run->plan->count];
-    const MsSpan name = run->names->ptr[index];
+  MsArena *arena = run->in->arena;
+  for (size_t p = 0; p < run->in->plan.count * repeat; p++) {
+    const size_t index = run->in->plan.selected[p % run->in->plan.count];
+    const MsSpan name = run->in->names.ptr[index];
     DocumentCase *row = &run->document->cases[p];
     print_line(arena, "RUN %S\n", name, (MsSpan){0});
     const uint64_t began = clock_now_ms();
-    const Outcome outcome = run_one(arena, run->executable, run->working, options, index, run->names->len, run->folder, p);
+    const Outcome outcome = run_one(arena, run->in->executable, run->working, options, index, run->in->names.len, run->in->folder, p);
     row->nanos = (int64_t)(clock_now_ms() - began) * NANOS_PER_MS;
     if (outcome.measured) {
       print_line(arena, "BENCH %S: ", name, (MsSpan){0});
@@ -379,87 +372,8 @@ static size_t run_plan(const Run *run, const MsTestOptions *options, size_t repe
   return failed;
 }
 
-static int fail_bench_compile(MsArena *arena, const MsCheckedInput *checked, MsSpan input) {
-  if (!test_capturing()) {
-    return ms_checked_input_report(checked);
-  }
-  TestDocument document = {.bench = true, .source_root = ms_checked_input_source_root(arena, checked, input),
-                           .exit_code = STATUS_FAILED, .reason = ms_span_of_text("compile_error"),
-                           .diagnostics = ms_checked_input_diagnostics_json(arena, checked)};
-  test_document_finish(&document);
-  return STATUS_FAILED;
-}
-
-/* Builds the bench executable and runs the plan. */
-static int build_and_run(Run *run, const MsTestOptions *options, MsSpan input, int *status) {
-  MsArena *arena = run->arena;
-  MsString temp = ms_temp_dir();
-  MsString directory = ms_string_empty();
-  const MsSpan root = run->document->source_root;
-  if (!ms_dir_make_temp(ms_string_span(&temp), ms_span_of_text("manuscript-bench-"), &directory)) {
-    ms_string_release(&temp);
-    *status = test_fail_early(arena, root, input, true, "execution", ms_span_of_text("cannot create a temporary directory"));
-    return 0;
-  }
-  run->folder = ms_arena_copy(arena, ms_string_span(&directory));
-  run->executable = ms_message_format(arena, MS_TEMP_PROGRAM, run->folder, (MsSpan){0});
-  const MsInvocation *invocation = run->invocation;
-  MsSpan error = {0};
-  bool built = false;
-  if (run->cache_hit) {
-    const MsLinkCacheRequest cache_req = {
-        .graph = &run->checked->graph,
-        .source_path = ms_pipeline_source_path(&run->checked->graph, ms_pipeline_graph_entry_index(&run->checked->graph)),
-        .build_type = invocation->build_type, .output = run->executable,
-        .link = invocation->link.ptr, .link_count = invocation->link.len,
-        .static_libc = invocation->static_libc, .temporary = true, .tests = true, .bench = true,
-        .count_ops = options->ops};
-    built = ms_pipeline_try_link_cached(&cache_req, &error);
-    if (!built && error.len == 0) {
-      if (!ms_checked_input_finish_check(arena, run->checked, MS_INPUT_TESTS, run->load)) {
-        *status = fail_bench_compile(arena, run->checked, input);
-        ms_path_remove_tree(run->folder);
-        ms_string_release(&directory);
-        ms_string_release(&temp);
-        return 0;
-      }
-      run->cache_hit = false;
-    }
-  }
-  if (!built && error.len == 0) {
-    const MsLinkRequest request = {.program = &run->checked->program, .entry = run->checked->entry,
-                                   .source_path = ms_pipeline_source_path(&run->checked->graph, run->checked->entry),
-                                   .graph = &run->checked->graph,
-                                   .build_type = invocation->build_type, .output = run->executable,
-                                   .link = invocation->link.ptr, .link_count = invocation->link.len,
-                                   .static_libc = invocation->static_libc, .temporary = true, .tests = true, .bench = true,
-                                   .count_ops = options->ops,
-                                   .test_names = run->names->ptr, .test_name_count = run->names->len,
-                                   .mod_keep_keys = ms_strbuild_span(&run->checked->mod_keep_keys),
-                                   .mod_any_stored = run->checked->mod_any_stored};
-    built = ms_pipeline_link(&request, &error);
-  }
-  if (!built) {
-    *status = test_fail_early(arena, root, input, true, "build", error);
-    ms_path_remove_tree(run->folder);
-    ms_string_release(&directory);
-    ms_string_release(&temp);
-    return 0;
-  }
-  const char *reason = "";
-  const uint64_t began = clock_now_ms();
-  const size_t failed = run_plan(run, options, options->repeat, &reason);
-  run->document->nanos = (int64_t)(clock_now_ms() - began) * NANOS_PER_MS;
-  run->document->reason = ms_span_of_text(reason);
-  ms_path_remove_tree(run->folder);
-  ms_string_release(&directory);
-  ms_string_release(&temp);
-  *status = failed > 0 ? STATUS_FAILED : 0;
-  return 1;
-}
-
 /* The summary line: how many benches ran, failed and did not run. */
-static void print_summary(MsArena *arena, const TestDocument *document) {
+static void print_summary(const TestDocument *document) {
   size_t failed = 0;
   size_t not_run = 0;
   size_t skipped = 0;
@@ -469,18 +383,7 @@ static void print_summary(MsArena *arena, const TestDocument *document) {
     skipped += ms_span_is_text(ms_span_of_text(status), "skipped");
     not_run += ms_span_is_text(ms_span_of_text(status), "not_run");
   }
-  MsStrBuild line = ms_strbuild_new();
-  ms_strbuild_printf(&line, "%zu benches, %zu failed", document->count - not_run, failed);
-  if (skipped > 0) {
-    ms_strbuild_printf(&line, ", %zu skipped", skipped);
-  }
-  if (not_run > 0) {
-    ms_strbuild_printf(&line, ", %zu not run", not_run);
-  }
-  ms_strbuild_append_byte(&line, '\n');
-  test_print(stdout, ms_strbuild_span(&line));
-  ms_strbuild_free(&line);
-  (void)arena;
+  test_print_summary("benches", document->count - not_run, failed, skipped, not_run);
 }
 
 static int bench_input(MsArena *arena, const MsInvocation *invocation) {
@@ -494,49 +397,14 @@ static int bench_input(MsArena *arena, const MsInvocation *invocation) {
   if (!options.timeout_set) {
     options.timeout_ms = DEFAULT_BENCH_TIMEOUT_MS;
   }
-  MsCheckedInput checked = {.defer_cache_prune = true};
-  const MsLoadOptions load = {.imports_only = ms_cache_mode_from_env() == MS_CACHE_ON};
-  if (!ms_checked_input_load_graph(arena, &checked, input, MS_INPUT_TESTS, &load)) {
-    const int status = fail_bench_compile(arena, &checked, input);
-    ms_checked_input_free(&checked);
-    return status;
-  }
-  MsSpanList names = {0};
-  const MsLinkCacheRequest probe_req = {
-      .graph = &checked.graph,
-      .source_path = ms_pipeline_source_path(&checked.graph, ms_pipeline_graph_entry_index(&checked.graph)),
-      .build_type = invocation->build_type,
-      .link = invocation->link.ptr, .link_count = invocation->link.len,
-      .static_libc = invocation->static_libc, .temporary = true, .tests = true, .bench = true,
-      .count_ops = options.ops};
-  const bool cache_hit = ms_pipeline_probe_test_names(&probe_req, arena, &names);
-  if (!cache_hit) {
-    if (!ms_checked_input_finish_check(arena, &checked, MS_INPUT_TESTS, &load)) {
-      const int status = fail_bench_compile(arena, &checked, input);
-      ms_span_list_free(&names);
-      ms_checked_input_free(&checked);
-      return status;
-    }
-    ms_checked_input_test_names(arena, &checked, true, &names);
-  }
-  const MsSpan root = ms_checked_input_source_root(arena, &checked, input);
-  TestPlan plan = {0};
-  MsSpan selection_error = {0};
+  TestInput in = {.arena = arena, .invocation = invocation, .options = &options, .input = input, .bench = true};
   int status = STATUS_FAILED;
-  if (!test_plan_select(arena, &names, &options, "bench", &plan, &selection_error)) {
-    test_print(stderr, ms_message_format(arena, "%S\n", selection_error));
-    if (test_capturing()) {
-      MsStrBuild entry = ms_strbuild_new();
-      test_document_diagnostic(&entry, "execution", selection_error, ms_span_of_text(""), 0);
-      TestDocument document = {.bench = true, .source_root = root, .exit_code = STATUS_FAILED,
-                               .reason = ms_span_of_text("no_match"),
-                               .diagnostics = ms_arena_copy(arena, ms_strbuild_span(&entry))};
-      ms_strbuild_free(&entry);
-      test_document_finish(&document);
-    }
-  } else {
+  if (test_input_open(&in, &status)) {
+    const MsSpan root = in.source_root;
+    const MsSpanList names = in.names;
+    const TestPlan plan = in.plan;
     if (options.shuffled) {
-      test_plan_shuffle(&plan, options.shuffle_seed);
+      test_plan_shuffle(&in.plan, options.shuffle_seed);
       test_print(stdout, ms_message_format(arena, "shuffle seed: %z\n", (size_t)options.shuffle_seed));
     }
     const size_t repeat = options.list ? 1 : options.repeat;
@@ -564,17 +432,23 @@ static int bench_input(MsArena *arena, const MsInvocation *invocation) {
       test_document_finish(&document);
       status = 0;
     } else {
-      Run run = {.arena = arena, .checked = &checked, .invocation = invocation, .names = &names, .plan = &plan,
-                 .document = &document, .load = &load, .cache_hit = cache_hit,
-                 .working = ms_checked_input_working_directory(arena, &checked, input)};
-      if (plan.count == 0 || build_and_run(&run, &options, input, &status)) {
+      const Run run = {.in = &in, .document = &document, .working = ms_checked_input_working_directory(arena, &in.checked, input)};
+      const bool built = plan.count > 0 && test_input_build(&in, &status);
+      if (built) {
+        const char *reason = "";
+        const uint64_t began = clock_now_ms();
+        status = run_plan(&run, &options, options.repeat, &reason) > 0 ? STATUS_FAILED : 0;
+        document.nanos = (int64_t)(clock_now_ms() - began) * NANOS_PER_MS;
+        document.reason = ms_span_of_text(reason);
+      }
+      if (plan.count == 0 || built) {
         if (plan.count == 0) {
           test_print(stdout, ms_span_of_text("no bench blocks found: add bench blocks to bench.ms or *_bench.ms files in "
                                              "the project, or pass a .ms file\n"));
           document.reason = ms_span_of_text("no_benches");
           status = 0;
         }
-        print_summary(arena, &document);
+        print_summary(&document);
         bool regressed = false;
         if (status == 0 && options.baseline.len > 0 && !check_baseline(arena, &options, document.cases, document.count, &regressed)) {
           status = 2;
@@ -587,8 +461,7 @@ static int bench_input(MsArena *arena, const MsInvocation *invocation) {
       }
     }
   }
-  ms_span_list_free(&names);
-  ms_checked_input_free(&checked);
+  test_input_close(&in);
   return status;
 }
 
