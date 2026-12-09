@@ -6,8 +6,14 @@ import (
 	DnsKind, DnsRecord from "@std/net/ip.ms",
 	Duration, nanoseconds from "@std/time.ms",
 
-	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	scratch from "@std/internal/c_bytes.ms",
+	to_cint from "@std/internal/c_int.ms",
 	dns_host_config_text from "@std/internal/dns_sys.ms",
+	invalid_input,
+	permission_denied,
+	resource_closed,
+	timed_out,
+	unsupported from "@std/internal/errors.ms",
 	NativeConnection,
 	NativeDatagramSocket,
 	NativeNetwork,
@@ -42,17 +48,9 @@ import (
 DNS_ATTEMPT_NS := 2000000000
 DNS_DEFAULT_TIMEOUT_NS := 5000000000
 
-extern fn malloc(size CSize) Ptr[Void]?
-
-extern fn free(ptr Ptr[Void]?) Void
-
 extern fn RAND_bytes(buf Ptr[Void], num CInt) CInt
 
 extern fn ms_sys_monotonic_ns() Int
-
-fn to_cint(v Int) CInt {
-	return v.to_int32() or 0
-}
 
 fn to_csize(v Int) CSize {
 	return (if v > 0 { v } else { 0 }).to_uint64() or 0
@@ -82,26 +80,6 @@ fn move DnsTcpGuard.close() Void! {
 	msstd_net_connection_close(self.conn)
 }
 
-fn invalid_input() Error {
-	return Error("invalid input", kind: "EINVAL")
-}
-
-fn closed_error() Error {
-	return Error("resource is closed", kind: "EBADF")
-}
-
-fn permission_denied() Error {
-	return Error("permission denied", kind: "EACCES")
-}
-
-fn unsupported_error() Error {
-	return Error("operation not supported", kind: "ENOTSUP")
-}
-
-fn timed_out_error() Error {
-	return Error("operation timed out", kind: "ETIMEDOUT")
-}
-
 fn io_error(msg String) Error {
 	return Error(msg.clone(), kind: "EIO")
 }
@@ -121,18 +99,10 @@ fn turn_ns(deadline Int) Int {
 }
 
 fn random_u16() UInt {
-	raw := malloc(to_csize(2))
-	if raw == null { return 0 }
+	buf := scratch(2)
+	if RAND_bytes(buf.pointer(), to_cint(2)) != to_cint(1) { return 0 }
 
-	if RAND_bytes(raw, to_cint(2)) != to_cint(1) {
-		free(raw)
-		return 0
-	}
-
-	u8 Ptr[UInt8] := raw
-	b := msrt_bytes_from_ptr(u8.as_const(), 2)
-	free(raw)
-	return get_u16(b, 0)
+	return get_u16(buf.to_bytes(), 0)
 }
 
 fn same_peer(sender, server String) Bool {
@@ -184,7 +154,7 @@ fn read_exact(conn NativeConnection, count UInt, deadline Int) Bytes! {
 		chunk := msstd_net_connection_read(
 			conn, need, nanoseconds(remaining_ns(deadline))
 		)?
-		if chunk == null or chunk.is_empty() { return error(closed_error()) }
+		if chunk == null or chunk.is_empty() { return error(resource_closed()) }
 
 		out.append_bytes(chunk)
 	}
@@ -258,7 +228,7 @@ fn stops_asking(err Error) Bool {
 
 fn ask_failure(move last_err Error, deadline Int) Error {
 	if remaining_ns(deadline) == 0 and error_kind(last_err) != "EINVAL" {
-		return timed_out_error()
+		return timed_out()
 	}
 	return last_err
 }
@@ -358,7 +328,7 @@ fn dns_resolve(server, name String, kind DnsKind, timeout_ns Int) List[DnsRecord
 	budget := if timeout_ns < 0 { DNS_DEFAULT_TIMEOUT_NS } else { timeout_ns }
 	deadline := ms_sys_monotonic_ns() + budget
 	config := load_config(server)
-	if config.servers.is_empty() { return error(unsupported_error()) }
+	if config.servers.is_empty() { return error(unsupported()) }
 
 	names := query_names(name, kind, config)
 	question := DnsQuestion(qtype: dns_type_of_kind(kind), kind: kind)
@@ -371,7 +341,7 @@ fn invalid_request(name String) Bool {
 }
 
 fn request_error(net NativeNetwork, name String, kind DnsKind) Error? {
-	if not msstd_net_network_is_open(net) { return closed_error() }
+	if not msstd_net_network_is_open(net) { return resource_closed() }
 	if invalid_request(name) { return invalid_input() }
 	if kind != DnsKind.PTR and not net_allows_host(net, name) {
 		return permission_denied()

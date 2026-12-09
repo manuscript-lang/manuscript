@@ -8,6 +8,7 @@ import (
 	Timestamp from "@std/time.ms",
 
 	msstd_process_working_directory from "@std/internal/env.ms",
+	invalid_input, limit_exceeded from "@std/internal/errors.ms",
 	NativeDirEntry,
 	NativeFile,
 	NativeStat,
@@ -27,9 +28,7 @@ import (
 	bytes_dirname,
 	bytes_is_absolute,
 	bytes_join,
-	invalid_fs,
 	lossy_utf8,
-	overflow_fs,
 	valid_fs_bytes,
 	wrap_fs_error from "@std/internal/fs_path.ms",
 	path_host_windows from "@std/internal/path_host.ms",
@@ -175,19 +174,19 @@ fn scan_directory_entries(
 	path String, max_entries UInt?, sorted Bool
 ) List[DirectoryEntry]! {
 	raw_path := path.view_bytes()
-	if not valid_fs_bytes(raw_path) { return error(invalid_fs()) }
+	if not valid_fs_bytes(raw_path) { return error(invalid_input()) }
 
 	st := msstd_fs_stat_raw(raw_path, true)
 	if st.is_error() {
 		return error(wrap_fs_error(st.err(), path))
 	}
 	if st.get().mode / 4096 != 4 {
-		return error(wrap_fs_error(invalid_fs(), path))
+		return error(wrap_fs_error(invalid_input(), path))
 	}
 
 	raw_entries := msstd_fs_scandir_typed(raw_path)?
 	if max_entries != null and raw_entries.length() > max_entries {
-		return error(wrap_fs_error(overflow_fs(), path))
+		return error(wrap_fs_error(limit_exceeded(), path))
 	}
 
 	var out = raw_entries.map(item => resolve_entry(raw_path, item))
@@ -252,7 +251,7 @@ fn mkdir_recursive(path Bytes, depth UInt) Void! {
 }
 
 export fn fs_create_directory(path Bytes, recursive Bool) Void! {
-	if not valid_fs_bytes(path) { return error(invalid_fs()) }
+	if not valid_fs_bytes(path) { return error(invalid_input()) }
 
 	res := if recursive {
 		mkdir_recursive(path, 0)
@@ -284,7 +283,7 @@ fn refuse_ancestors(target NativeStat, start Bytes) Void! {
 	while true {
 		up_raw := msstd_fs_stat_raw(ancestor, true)?
 		if target.device == up_raw.device and target.inode == up_raw.inode {
-			return error(invalid_fs())
+			return error(invalid_input())
 		}
 
 		next := bytes_dirname(ancestor)
@@ -315,10 +314,10 @@ fn check_removal_target(joined, canon_cwd Bytes) Void! {
 }
 
 fn removal_target(given Bytes) Bytes! {
-	if invalid_removal_name(given) { return error(invalid_fs()) }
+	if invalid_removal_name(given) { return error(invalid_input()) }
 
 	cwd_res := msstd_process_working_directory()
-	if cwd_res.is_error() { return error(invalid_fs()) }
+	if cwd_res.is_error() { return error(invalid_input()) }
 
 	cwd := cwd_res.get().view_bytes()
 	joined := trim_trailing_seps(
@@ -329,7 +328,7 @@ fn removal_target(given Bytes) Bytes! {
 		}
 	)
 	cleaned := bytes_clean(joined)
-	if bytes_dirname(cleaned) == cleaned { return error(invalid_fs()) }
+	if bytes_dirname(cleaned) == cleaned { return error(invalid_input()) }
 
 	canon_cwd := msstd_fs_canonicalize(cwd)?
 	check_removal_target(joined, canon_cwd)?
@@ -517,7 +516,7 @@ fn valid_temp_prefix(prefix String) Bool {
 }
 
 export fn fs_temporary_directory(pattern String) String! {
-	if not valid_temp_prefix(pattern) { return error(invalid_fs()) }
+	if not valid_temp_prefix(pattern) { return error(invalid_input()) }
 
 	root := fs_temporary_root()
 	if root.is_empty() { return error(Error("service unavailable", kind: "EAGAIN")) }
@@ -584,7 +583,7 @@ export fn fs_file_read_at(file NativeFile, offset UInt, max_bytes UInt?) Bytes! 
 	limit := max_bytes
 
 	if limit != null {
-		if limit == 0 { return error(invalid_fs()) }
+		if limit == 0 { return error(invalid_input()) }
 
 		if limit < want { want = limit }
 	}
@@ -631,7 +630,7 @@ export fn fs_file_read_vectors(
 
 	if bad or sizes.is_empty() {
 		void msstd_fs_file_pread(file, 0, 0, false)?
-		if bad { return error(invalid_fs()) }
+		if bad { return error(invalid_input()) }
 
 		return ok([])
 	}

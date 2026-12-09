@@ -4,6 +4,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 
+	count_of from "@std/internal/c_int.ms",
 	Context,
 	StructureScan,
 	StructureState,
@@ -11,7 +12,6 @@ import (
 	blank_trim_start,
 	col_of,
 	invalid,
-	pos_of,
 	separates_colon from "@std/internal/yaml_base.ms",
 	byte_at_scalar from "@std/internal/yaml_scalar.ms",
 )
@@ -372,7 +372,7 @@ export fn uncomment(text String) String {
 
 export fn indent(text String) Int {
 	var result = 0
-	while text.scalar_at(pos_of(result), default: 0) == 32 { result += 1 }
+	while text.scalar_at(count_of(result), default: 0) == 32 { result += 1 }
 	return result
 }
 
@@ -417,7 +417,7 @@ export fn indicator(text String, code Int) Bool {
 export fn indentation(context Context, text String) Int! {
 	spaces := indent(text)
 
-	if text.scalar_at(pos_of(spaces), -1) == 9 {
+	if text.scalar_at(count_of(spaces), -1) == 9 {
 		rest := blank_trim_start(text)
 		if (
 			rest != ""

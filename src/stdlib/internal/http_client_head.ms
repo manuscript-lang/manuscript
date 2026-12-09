@@ -6,10 +6,8 @@ import (
 	is_valid from "@std/data/utf8.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
-	ascii_eq_fold_str,
-	bad_data_error,
-	is_token_byte,
-	trim_ows from "@std/internal/http_client_util.ms",
+	invalid_data from "@std/internal/errors.ms",
+	ascii_eq_fold_str, is_token_byte, trim_ows from "@std/internal/http_client_util.ms",
 )
 
 I64_MAX := 9223372036854775807
@@ -96,7 +94,7 @@ export fn finish_headers(fields List[RawField], strip_gzip Bool) HttpHeaders! {
 	for f in fields {
 		if strip_gzip and is_gzip_framing(f.name) { continue }
 		if not is_valid(f.name) or not is_valid(f.value) {
-			return error(bad_data_error())
+			return error(invalid_data())
 		}
 
 		add_to_group(groups, canonical_header_name(f.name), f.value)
@@ -275,7 +273,7 @@ fn grouped_headers(groups List[HeaderGroup]) HttpHeaders! {
 	for g in groups {
 		for v in g.values {
 			added := out.append_bytes(g.name, v.clone())
-			if added.is_error() { return error(bad_data_error()) }
+			if added.is_error() { return error(invalid_data()) }
 		}
 	}
 

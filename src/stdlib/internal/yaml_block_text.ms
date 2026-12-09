@@ -3,6 +3,7 @@
 // on lines and returns text, so the value-building parser stays small.
 
 import (
+	count_of from "@std/internal/c_int.ms",
 	Context,
 	Flow,
 	StructureState,
@@ -14,7 +15,6 @@ import (
 	blank_trim_view,
 	col_of,
 	invalid,
-	pos_of,
 	source_column,
 	source_line,
 	yaml_invalid from "@std/internal/yaml_base.ms",
@@ -84,7 +84,7 @@ fn block_header(header String, line UInt, column Int) BlockHeader! {
 
 // Whether a line holds nothing after its leading spaces.
 fn only_spaces(line String) Bool {
-	return line.slice(pos_of(indent(line)), line.length()) == ""
+	return line.slice(count_of(indent(line)), line.length()) == ""
 }
 
 // The content indentation of a block scalar with no indentation indicator: that of its
@@ -131,7 +131,9 @@ fn block_lines(var context Context, content_indent Int) List[String]! {
 		line := context.lines[context.index]
 		spaces := indent(line)
 
-		if line.slice(pos_of(spaces), line.length()) != "" and spaces < content_indent {
+		if line.slice(
+			count_of(spaces), line.length()
+		) != "" and spaces < content_indent {
 			// A tab where the scalar's first line must be indented is no indentation.
 			if parts.is_empty() and blank_trim(line) == "" {
 				return error(invalid(context, "tabs cannot indent YAML"))
@@ -142,7 +144,7 @@ fn block_lines(var context Context, content_indent Int) List[String]! {
 
 		if spaces == 0 and document_marker(line) { break }
 
-		parts.append(line.slice(pos_of(content_indent), line.length()).clone())
+		parts.append(line.slice(count_of(content_indent), line.length()).clone())
 		context.index += 1
 	}
 

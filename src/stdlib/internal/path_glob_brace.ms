@@ -1,4 +1,8 @@
-import Bytes, BytesBuilder from "@std/bytes.ms"
+import (
+	Bytes, BytesBuilder from "@std/bytes.ms",
+
+	invalid_input from "@std/internal/errors.ms",
+)
 
 MAX_BRACE_RESULTS UInt := 1025
 MAX_BRACE_RANGE := 1024
@@ -6,10 +10,6 @@ export MAX_NESTING := 64
 RANGE_LIMIT := 100000
 // A position that is absent.
 NO_POS UInt := 18446744073709551615
-
-export fn invalid_glob() Error {
-	return Error("invalid input", kind: "EINVAL")
-}
 
 export fn slice_bytes(data Bytes, start, end UInt) Bytes {
 	clamped := if end < data.length() { end } else { data.length() }
@@ -343,7 +343,7 @@ fn expand_alternative(
 	whole := concat3(prefix, middle, suffix)
 	expanded := expand_braces(whole, depth + 1)?
 	if out.length() + expanded.length() > MAX_BRACE_RESULTS {
-		return error(invalid_glob())
+		return error(invalid_input())
 	}
 
 	out.extend(expanded)
@@ -362,10 +362,10 @@ fn next_range_value(spec RangeSpec, n Int) Int? {
 fn expand_range(pattern Bytes, open, close UInt, depth Int) List[Bytes]! {
 	inside := slice_bytes(pattern, open + 1, close)
 	fields := split_dots(inside)
-	if fields.length() < 2 or fields.length() > 3 { return error(invalid_glob()) }
+	if fields.length() < 2 or fields.length() > 3 { return error(invalid_input()) }
 
 	spec := parse_range(fields)
-	if spec == null { return error(invalid_glob()) }
+	if spec == null { return error(invalid_input()) }
 
 	prefix := slice_bytes(pattern, 0, open)
 	suffix := slice_bytes(pattern, close + 1, pattern.length())
@@ -396,7 +396,7 @@ fn expand_parts(
 }
 
 export fn expand_braces(pattern Bytes, depth Int) List[Bytes]! {
-	if depth > MAX_NESTING { return error(invalid_glob()) }
+	if depth > MAX_NESTING { return error(invalid_input()) }
 
 	var from UInt = 0
 
@@ -405,7 +405,7 @@ export fn expand_braces(pattern Bytes, depth Int) List[Bytes]! {
 		if open == NO_POS { return ok([pattern.clone()]) }
 
 		close := find_close_brace(pattern, open)
-		if close == null { return error(invalid_glob()) }
+		if close == null { return error(invalid_input()) }
 
 		inside := slice_bytes(pattern, open + 1, close)
 		parts := split_brace_parts(inside)

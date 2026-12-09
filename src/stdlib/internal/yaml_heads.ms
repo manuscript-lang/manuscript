@@ -3,6 +3,7 @@
 // stream and its documents open and close. Nothing here builds values.
 
 import (
+	count_of from "@std/internal/c_int.ms",
 	Context,
 	Flow,
 	NO_ROW,
@@ -14,7 +15,6 @@ import (
 	count,
 	cursor_position,
 	invalid,
-	pos_of,
 	source_column,
 	source_line,
 	utf8_width,
@@ -36,7 +36,7 @@ import (
 )
 
 export fn pad(width Int) String {
-	return "".pad_start(pos_of(width), " ")
+	return "".pad_start(count_of(width), " ")
 }
 
 // The facts about one `- ` entry of a block sequence line.
@@ -53,7 +53,7 @@ export type SeqHead {
 fn nested_columns(line String, base Int) List[UInt] {
 	chars := line.split("")
 	var columns List[UInt] = []
-	var marker UInt = pos_of(base)
+	var marker UInt = count_of(base)
 
 	while chars.get_or(marker, "") == "-" {
 		var next UInt = marker + 1
@@ -88,7 +88,7 @@ fn fast_seq_head(context Context, base Int) SeqHead {
 	if line_indent != base or not context.dash[context.index] { return SeqHead() }
 
 	line := context.lines[context.index]
-	item := blank_trim_start_view(line.view(pos_of(line_indent + 1), line.length())).clone()
+	item := blank_trim_start_view(line.view(count_of(line_indent + 1), line.length())).clone()
 	compact := (context.col[context.index] >= 0 or sequence(item) or explicit_key(item))
 	return seq_head(line, item, true, compact, base)
 }
@@ -239,13 +239,13 @@ fn fast_mapping_head(context Context, base Int) MappingHead {
 		return MappingHead()
 	}
 
-	colon := pos_of(colon_col)
+	colon := count_of(colon_col)
 	raw := context.lines[context.index]
 	text := blank_trim_start_view(raw.view(colon + 1, raw.length())).clone()
 	column := col_of(raw.length() - text.length()) + 1
 	return MappingHead(
 		found: true, indent: line_indent, text: text, column: column,
-		name: blank_trim_view(raw.view(pos_of(line_indent), colon)).clone()
+		name: blank_trim_view(raw.view(count_of(line_indent), colon)).clone()
 	)
 }
 

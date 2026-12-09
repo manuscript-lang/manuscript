@@ -17,7 +17,7 @@ type Door {
 	id Int
 }
 
-fn move Door.close() Void {
+fn move Door.close() Void! {
 	void append_file("door.txt", "closed")
 }
 

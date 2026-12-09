@@ -4,6 +4,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	CloneMode, CopyOptions, FileInfo from "@std/os/fs.ms",
 
+	already_exists, invalid_input, limit_exceeded from "@std/internal/errors.ms",
 	NativeFile,
 	msstd_fs_canonicalize,
 	msstd_fs_file_clone_into,
@@ -28,11 +29,8 @@ import (
 	bytes_is_absolute,
 	bytes_join,
 	bytes_within_path,
-	exists_fs,
 	fs_absolute_bytes,
-	invalid_fs,
 	lossy_utf8,
-	overflow_fs,
 	same_file,
 	valid_fs_bytes,
 	wrap_fs_error from "@std/internal/fs_path.ms",
@@ -41,7 +39,7 @@ import (
 COPY_CHUNK_BYTES UInt := 65536
 
 fn remove_ignoring_missing(path Bytes) Void! {
-	if not valid_fs_bytes(path) { return error(invalid_fs()) }
+	if not valid_fs_bytes(path) { return error(invalid_input()) }
 
 	res := fs_remove(path, false)
 
@@ -52,17 +50,17 @@ fn remove_ignoring_missing(path Bytes) Void! {
 }
 
 fn canonical_by_parent(path Bytes) Bytes! {
-	if not valid_fs_bytes(path) { return error(invalid_fs()) }
+	if not valid_fs_bytes(path) { return error(invalid_input()) }
 
 	parent := bytes_dirname(path)
-	if not valid_fs_bytes(parent) { return error(invalid_fs()) }
+	if not valid_fs_bytes(parent) { return error(invalid_input()) }
 
 	real_parent := msstd_fs_canonicalize(parent)?
 	return ok(bytes_join(real_parent, bytes_basename(path)))
 }
 
 fn source_canonical(source Bytes, dereference Bool) Bytes! {
-	if not valid_fs_bytes(source) { return error(invalid_fs()) }
+	if not valid_fs_bytes(source) { return error(invalid_input()) }
 
 	if not dereference {
 		st := fs_stat(source, false)
@@ -88,13 +86,13 @@ fn resolve_ancestor(ancestor Bytes) Bytes! {
 }
 
 fn resolve_destination(destination Bytes) Bytes! {
-	if not valid_fs_bytes(destination) { return error(invalid_fs()) }
+	if not valid_fs_bytes(destination) { return error(invalid_input()) }
 
 	var ancestor = destination.clone()
 	var suffix = Bytes([])
 
 	while true {
-		if not valid_fs_bytes(ancestor) { return error(invalid_fs()) }
+		if not valid_fs_bytes(ancestor) { return error(invalid_input()) }
 
 		st := fs_stat(ancestor, false)
 		if st.is_ok() { break }
@@ -103,7 +101,7 @@ fn resolve_destination(destination Bytes) Bytes! {
 		if cause.kind != "ENOENT" { return error(cause.clone()) }
 
 		parent := bytes_dirname(ancestor)
-		if parent == ancestor { return error(invalid_fs()) }
+		if parent == ancestor { return error(invalid_input()) }
 
 		base := bytes_basename(ancestor)
 		suffix = if suffix.is_empty() { base } else { bytes_join(base, suffix) }
@@ -117,7 +115,7 @@ fn resolve_destination(destination Bytes) Bytes! {
 }
 
 fn destination_state(destination Bytes) FileInfo?! {
-	if not valid_fs_bytes(destination) { return error(invalid_fs()) }
+	if not valid_fs_bytes(destination) { return error(invalid_input()) }
 
 	st := fs_stat(destination, false)
 	if info := st { return ok(info.clone()) }
@@ -152,7 +150,7 @@ fn open_source(source Bytes, info FileInfo) NativeFile! {
 
 	if not same_file(info, acquired) {
 		void msstd_io_close(input)
-		return error(invalid_fs())
+		return error(invalid_input())
 	}
 
 	return ok(input)
@@ -195,7 +193,7 @@ fn var Copier.try_clone(
 		if made.size > self.bytes {
 			void msstd_io_close(output)
 			void msstd_io_close(input)
-			return error(overflow_fs())
+			return error(limit_exceeded())
 		}
 
 		self.bytes -= made.size
@@ -223,7 +221,7 @@ fn var Copier.copy_stream(output, input NativeFile) Void! {
 		if chunk.length() > room {
 			void msstd_io_close(output)
 			void msstd_io_close(input)
-			return error(overflow_fs())
+			return error(limit_exceeded())
 		}
 
 		msstd_io_write_bytes(output, chunk)?
@@ -270,12 +268,12 @@ fn var Copier.copy_file_bytes(
 fn var Copier.copy_leaf(
 	source, destination Bytes, info FileInfo, exists Bool, options CopyOptions
 ) Void! {
-	if exists and not options.replace { return error(exists_fs()) }
+	if exists and not options.replace { return error(already_exists()) }
 	if info.is_symlink() {
 		return copy_link(source, destination, exists, options.verbatim_symlinks)
 	}
-	if not info.is_file() { return error(invalid_fs()) }
-	if info.size > self.bytes { return error(overflow_fs()) }
+	if not info.is_file() { return error(invalid_input()) }
+	if info.size > self.bytes { return error(limit_exceeded()) }
 
 	return self.copy_file_bytes(source, destination, info, exists, options)
 }
@@ -283,14 +281,16 @@ fn var Copier.copy_leaf(
 fn var Copier.check_directory(
 	source Bytes, previous FileInfo?, options CopyOptions
 ) Bytes! {
-	if not options.recursive { return error(invalid_fs()) }
-	if previous != null and not previous.is_directory() { return error(invalid_fs()) }
-	if previous != null and not options.replace { return error(exists_fs()) }
-	if not valid_fs_bytes(source) { return error(invalid_fs()) }
+	if not options.recursive { return error(invalid_input()) }
+	if previous != null and not previous.is_directory() {
+		return error(invalid_input())
+	}
+	if previous != null and not options.replace { return error(already_exists()) }
+	if not valid_fs_bytes(source) { return error(invalid_input()) }
 
 	canon := msstd_fs_canonicalize(source)?
 	if bytes_within_path(canon, self.destination) or self.ancestors.contains(canon) {
-		return error(invalid_fs())
+		return error(invalid_input())
 	}
 
 	return ok(canon)
@@ -312,7 +312,7 @@ fn var Copier.copy_directory(
 	exists := stat.previous != null
 
 	if not exists {
-		if not valid_fs_bytes(destination) { return error(invalid_fs()) }
+		if not valid_fs_bytes(destination) { return error(invalid_input()) }
 
 		fs_create_directory(destination, false)?
 	}
@@ -343,15 +343,15 @@ fn var Copier.copy_children(
 fn var Copier.copy_entry(
 	source, destination Bytes, depth UInt, options CopyOptions
 ) Void! {
-	if depth > FS_MAX_DEPTH or self.entries == 0 { return error(overflow_fs()) }
+	if depth > FS_MAX_DEPTH or self.entries == 0 { return error(limit_exceeded()) }
 
 	self.entries -= 1
 	if is_filtered_out(source, destination, options) { return ok() }
-	if not valid_fs_bytes(source) { return error(invalid_fs()) }
+	if not valid_fs_bytes(source) { return error(invalid_input()) }
 
 	info := source_info(source, options.dereference)?
 	previous := destination_state(destination)?
-	if is_same_entry(info, previous) { return error(invalid_fs()) }
+	if is_same_entry(info, previous) { return error(invalid_input()) }
 
 	if info.is_directory() {
 		stat := CopyStat(info: info, previous: previous)
@@ -366,7 +366,7 @@ fn run_copy(source, destination String, options CopyOptions) Void! {
 	dst_bytes := destination.view_bytes().clone()
 	canon_src := source_canonical(src_bytes, options.dereference)?
 	resolved_dst := resolve_destination(dst_bytes)?
-	if bytes_within_path(canon_src, resolved_dst) { return error(invalid_fs()) }
+	if bytes_within_path(canon_src, resolved_dst) { return error(invalid_input()) }
 
 	max_entries := options.max_entries or LIMIT_UNBOUNDED
 	max_bytes := options.max_bytes or LIMIT_UNBOUNDED

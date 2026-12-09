@@ -5,6 +5,7 @@
 import (
 	ConstPtr, c_fn from "@std/c.ms",
 
+	to_u8 from "@std/internal/c_int.ms",
 	Dec, decode_with from "@std/internal/json_decode.ms",
 	empty_doc, scan_into_doc from "@std/internal/json_doc.ms",
 	I64_MAX,
@@ -74,10 +75,6 @@ fn check_limits(len UInt, b Bounds) LimitsResult {
 	return LimitsResult(status: MS_STATUS_OK, max_depth: lim_d, max_values: lim_v)
 }
 
-fn status_byte(st Int) UInt8 {
-	return st.to_uint8() or 0
-}
-
 // The fields of the C `JsonReadReq` (shape.c), 8 bytes apiece: the text, the three
 // optional bounds, then the typed-decode or tree-build inputs and the outputs.
 READ_TEXT := 0
@@ -100,34 +97,34 @@ fn cb_parse_tree(req ConstPtr[Void]) UInt8 {
 	text := msstd_sh_read_str(sh_cptr(req, READ_TEXT))
 	desc := sh_cptr(req, READ_DESC)
 	lim := check_limits(text.length(), read_bounds(req))
-	if lim.status != MS_STATUS_OK { return status_byte(lim.status) }
-	if not jr_desc_valid(desc) { return status_byte(MS_STATUS_FAILED) }
+	if lim.status != MS_STATUS_OK { return to_u8(lim.status) }
+	if not jr_desc_valid(desc) { return to_u8(MS_STATUS_FAILED) }
 
 	var doc = empty_doc()
 	st := scan_into_doc(
 		text, lim.max_depth, lim.max_values, doc, sh_opt_ptr_field(req, READ_ERR)
 	)
-	if st != MS_STATUS_OK { return status_byte(st) }
-	if doc.nodes.is_empty() { return status_byte(MS_STATUS_FAILED) }
+	if st != MS_STATUS_OK { return to_u8(st) }
+	if doc.nodes.is_empty() { return to_u8(MS_STATUS_FAILED) }
 
 	out := sh_ptr_field(req, READ_OUT)
 	if build_tree(doc, doc.root, desc, sh_cptr(req, READ_CTOR), out) {
-		return status_byte(MS_STATUS_OK)
+		return to_u8(MS_STATUS_OK)
 	}
 
-	return status_byte(MS_STATUS_FAILED)
+	return to_u8(MS_STATUS_FAILED)
 }
 
 fn cb_decode(req ConstPtr[Void]) UInt8 {
 	table := sh_cptr(req, READ_TABLE)
 	text := msstd_sh_read_str(sh_cptr(req, READ_TEXT))
 	lim := check_limits(text.length(), read_bounds(req))
-	if lim.status != MS_STATUS_OK { return status_byte(lim.status) }
+	if lim.status != MS_STATUS_OK { return to_u8(lim.status) }
 
 	err := sh_opt_ptr_field(req, READ_ERR)
 	var doc = empty_doc()
 	st := scan_into_doc(text, lim.max_depth, lim.max_values, doc, err)
-	if st != MS_STATUS_OK { return status_byte(st) }
+	if st != MS_STATUS_OK { return to_u8(st) }
 
 	var dc = Dec(
 		doc: doc, table: table, strict: sh_i64(req, READ_IGNORE_UNKNOWN) == 0,
@@ -138,10 +135,10 @@ fn cb_decode(req ConstPtr[Void]) UInt8 {
 
 	out := sh_ptr_field(req, READ_OUT)
 	jr_zero(out, dc.sh[1].to_uint64())
-	if decode_with(dc, root, dc.doc.root, out, 0) { return status_byte(MS_STATUS_OK) }
+	if decode_with(dc, root, dc.doc.root, out, 0) { return to_u8(MS_STATUS_OK) }
 
 	if err != null { msstd_sh_set_str(err, format_mismatch(dc.doc)) }
-	return status_byte(MS_STATUS_INVALID_DATA)
+	return to_u8(MS_STATUS_INVALID_DATA)
 }
 
 export fn json_read_register() Void {

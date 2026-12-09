@@ -4,6 +4,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	DirectoryEntry, FileInfo, GlobOptions, PathEntry from "@std/os/fs.ms",
 
+	invalid_input, limit_exceeded from "@std/internal/errors.ms",
 	msstd_fs_canonicalize from "@std/internal/fs.ms",
 	fs_scandir_names, fs_stat from "@std/internal/fs_ops.ms",
 	FS_MAX_DEPTH,
@@ -20,9 +21,7 @@ import (
 	fs_absolute_bytes,
 	fs_relative_bytes,
 	has_nul_text,
-	invalid_fs,
 	lossy_utf8,
-	overflow_fs,
 	parse_prefix,
 	wrap_fs_error from "@std/internal/fs_path.ms",
 	CompiledGlob, compile_glob_raw, match_glob_raw from "@std/internal/path_glob.ms",
@@ -52,7 +51,7 @@ fn without_dot_segments(pattern String) String {
 
 fn compile_pattern_one(pattern String) GlobPatternSpec! {
 	if has_nul_text(pattern) or pattern.view_bytes().decode_utf8() == null {
-		return error(invalid_fs())
+		return error(invalid_input())
 	}
 
 	cleaned := without_dot_segments(pattern)
@@ -284,7 +283,7 @@ fn var GlobWalk.enter_directory(
 }
 
 fn var GlobWalk.add_found(move entry PathEntry) Void! {
-	if self.found.length() >= self.max_results { return error(overflow_fs()) }
+	if self.found.length() >= self.max_results { return error(limit_exceeded()) }
 
 	order := self.found.length()
 	self.found.append(GlobFound(entry: entry, order: order))
@@ -316,7 +315,7 @@ fn var GlobWalk.visit_path(
 	exclude (fn(PathEntry) Bool)?,
 ) Void! {
 	if self.remaining == 0 or depth > FS_MAX_DEPTH {
-		return error(overflow_fs())
+		return error(limit_exceeded())
 	}
 
 	self.remaining -= 1
@@ -371,7 +370,7 @@ fn run_glob_walk(
 	max_results := options.max_results or LIMIT_UNBOUNDED
 	patterns := compile_pattern_list(options.patterns)?
 	excluded := compile_pattern_list(options.exclude)?
-	if path.is_empty() { return error(invalid_fs()) }
+	if path.is_empty() { return error(invalid_input()) }
 
 	root := fs_absolute_bytes(path.view_bytes().clone())
 	var walk = GlobWalk(

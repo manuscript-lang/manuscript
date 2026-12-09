@@ -7,32 +7,30 @@ import (
 )
 
 interface Src {
-	var fn read(max Int) Int?!Error
-	move fn close() Void
+	var fn read(max Int) Int?!
+	move fn close() Void!
 }
 
 type Probe {
 	action Int
 }
 
-fn var Probe.read(max Int) Int?!Error {
+fn var Probe.read(max Int) Int?! {
 	if self.action == 2 { panic("source read failed") }
 	return ok(null)
 }
 
-fn move Probe.close() Void {
-	return
-}
+fn move Probe.close() Void! { return ok() }
 
 type Wrapper {
 	input Src
 }
 
 fn move Wrapper.close() Void! {
-	self.input.close()
+	return self.input.close()
 }
 
-fn var Wrapper.read() Int?!Error {
+fn var Wrapper.read() Int?! {
 	return self.input.read(0)
 }
 

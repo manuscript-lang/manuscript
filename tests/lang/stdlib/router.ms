@@ -482,9 +482,7 @@ fn Sink.duplicate() Transport! {
 	return ok(Sink(self.path.clone()))
 }
 
-fn move Sink.close() Void {
-	return
-}
+fn move Sink.close() Void! { return ok() }
 
 fn logged(path String) String {
 	read := read_file(path).wait()

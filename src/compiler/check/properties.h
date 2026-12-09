@@ -57,6 +57,8 @@ void ms_property_memo_free(MsPropertyMemo *memo);
 /* Whether `ty` has `property`. */
 MS_NODISCARD bool ms_check_property(MsCheckProgram *program, MsTy ty, MsProperty property);
 
+/* Whether a `close` signature `sig` is the one scope exit runs: `() Void!`. */
+MS_NODISCARD bool ms_check_close_shape(const MsCheckProgram *program, MsTy sig);
 /* Whether `ty` is, or holds, a value that must be closed once. */
 MS_NODISCARD bool ms_check_closeable(MsCheckProgram *program, MsTy ty);
 /* Whether `ty` declares its own `equals(other: Self) Bool` (MS_PROPERTY_EQUAL) or `hash() Int` (MS_PROPERTY_HASHABLE). */
