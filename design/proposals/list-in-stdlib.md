@@ -60,7 +60,7 @@ Rules the spike does not yet follow: a value with `cap` 0 and `len` above 0 is a
 | `raw_at[T](p Ptr[T]?, index UInt) Ptr[T]` | `imul`, `ptr.add` |
 | `raw_view[T](hold p Ptr[T]) &T` | `load` (borrowed) |
 | `raw_take[T](p Ptr[T]) T` | `take` (moves out) |
-| `raw_put[T](p Ptr[T], move value T) Void` | `store` (no drop of the old value) |
+| `raw_put[T](p Ptr[T], move value T) Void` | `put`: the slot owns the value (no drop of the old value) |
 | `raw_index(index, length UInt) UInt` | `bounds.chk` |
 | unchecked add | `msrt_bits_wrapping_add` exists for `Int` only; a `UInt` form is a stage 2 item |
 | `msrt_alloc`, `msrt_realloc`, `msrt_free` | `extern fn` (exist in the runtime) |
@@ -87,10 +87,11 @@ fn hold StdList[T].at(index UInt) &T {
    Constant literals stay static data (`ptr` at read-only data, `cap` 0).
 3. `for x in xs`: the existing `Iterator` expansion (`while true` over `next()`), no second protocol. `xs.iterate()`
    is a `hold` method returning a look type whose `var fn next() &T?` borrows each element; no allocation.
-4. `Drop`: `interface Drop { var fn drop() Void }`, std-internal (not exported), separate from `Closeable`
-   (memory, cannot fail, says nothing about cloning). A user type loses nothing: only a type that owns raw `Ptr`
-   memory needs it, and that needs the `ffi` effect. `clone` and `equals` are bounded method blocks, as `fn Nullable[T Clonable].clone()` is today.
-   A `Ptr[T]` field counts as holding `T` for `Data` and resource rules, so `List[File]` stays a resource.
+4. `drop` (implemented): a standard-library record's own `fn var drop() Void` runs when a value's life ends, before
+   its fields are released (`MirTypeDef.drop_fn1`, `ms_check_drops`). It is found by method shape and only in bundled
+   modules, so no interface is exported; it is separate from `Closeable` (memory, cannot fail). Such a type is
+   `Clonable` only through its own `clone()`, and its fields must need no release, so no field can be moved out
+   from under `drop`. `clone` and `equals` are bounded method blocks, as `fn Nullable[T Clonable].clone()` is today.
 5. Changing a slot in place: `x[k].f = v`, `var e = x[k]` and `x[k] = v` find a slot operation by method shape on
    the receiver's type, `var fn slot(key K) Ptr[V]`, where lowering emits `list.addr` today. It returns a raw
    pointer, so in practice only stdlib types declare it (the `ffi` effect); a user type that wants index places

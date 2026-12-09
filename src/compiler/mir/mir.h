@@ -400,6 +400,8 @@ typedef struct MirTypeDef {
   bool c_union;  /* `extern union`: backed by word-aligned storage; all C fields sit at offset 0 */
   uint32_t text_fn1; /* 1 + the function `fn(slot, out)` that writes the type's own `to_string` text, for its shape; 0 for none */
   uint32_t json_fn1; /* 1 + the function `fn(slot, writer) -> u8` that writes its own `to_json` document; 0 for none */
+  uint32_t drop_fn1; /* 1 + the type's own `fn var drop()`, run on a value before its fields are released; 0 for none */
+  uint32_t clone_fn1; /* 1 + the type's own `clone()`, which replaces the field-by-field clone; 0 for none */
 } MirTypeDef;
 
 MS_LIST_DEFINE(MirTypeDefList, mir_type_def_list, MirTypeDef)
