@@ -365,7 +365,7 @@ static void curl_op_start(MsNetOp *op) {
   ms_net_op_done(op, 0);
 }
 static void submit(CmdKind kind, MsCurlTransfer *t, MsCurlClient *client, bool sync) {
-  CurlOp *c = ms_net_op_new(sizeof *c, curl_op_start, NULL, NULL);
+  CurlOp *c = ms_net_op_new(sizeof *c, curl_op_start);
   c->kind = kind;
   c->transfer = t;
   c->client = client;

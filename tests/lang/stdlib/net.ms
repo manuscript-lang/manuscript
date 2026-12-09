@@ -19,6 +19,7 @@ import (
 	restrict,
 	with_resolver from "@std/net/net.ms",
 	expect_equal, expect_error, expect_false, expect_true from "@std/test/test.ms",
+	temporary from "@std/os/fs.ms",
 
 	within from "./support/conn.ms",
 )
@@ -44,6 +45,29 @@ test "TCP loopback writes reads half close and EOF" {
 	expect_equal(server.info.peer_address, client.info.local_address)?
 	client.output.end()?
 	expect_true((within(server.input, 2.seconds())?) == null)?
+}
+
+test "Unix sockets carry bytes both ways and name only the listener" {
+	directory := temporary("ms-net-unix-")?
+	path := f"{directory.path()}/s"
+	listener := listen_unix(path.clone())?
+	var client = connect_unix(path.clone(), timeout: 2.seconds()).wait()?
+	var server = listener.accept(2.seconds()).wait()?
+	client.output.write("ping".to_bytes())?
+	client.output.flush()?
+	expect_equal(
+		(within(server.input, 2.seconds())?) or panic("called get() on null"),
+		"ping".to_bytes(),
+	)?
+	server.output.write("pong".to_bytes())?
+	server.output.flush()?
+	expect_equal(
+		(within(client.input, 2.seconds())?) or panic("called get() on null"),
+		"pong".to_bytes(),
+	)?
+	expect_equal(client.info.peer_address, path)?
+	expect_equal(client.info.local_address, "")?
+	expect_equal(server.info.peer_address, "")?
 }
 
 test "a read cancelled by its timeout leaves the stream closable" {
@@ -275,4 +299,4 @@ test "an empty host listens on every interface, with or without IPv6" {
 	expect_false(socket.address.is_empty())?
 }
 // expect-exit: 0
-// expect-tests: passed=14 failed=0
+// expect-tests: passed=15 failed=0
