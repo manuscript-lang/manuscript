@@ -45,3 +45,11 @@ Decision (Chinmay, 2026-11-14): `ms test` compiles one binary and runs every tes
 Apply when: changing `ms test`, the harness, fixtures, timeouts or output capture.
 Evidence: [proposal](../../proposals/promise-test-runner.md), [harness](../../../src/stdlib/internal/test_runner.ms), host.
 Verify: the conformance test phase passes; `ms test` on a spinning test names it as timed out and finishes the other files.
+
+## The runner is compiled with every test build, so it stays small
+
+Verified (2026-12-09): moving `ms test` supervision (selection, timeouts, rerun, reports) from `src/cli` into the stdlib runner was measured and rejected. Check, own, lower and opt run over everything reachable from the test entry on every build, even when every stdlib object is a cache hit, so each module the runner imports is paid for on each edit-and-rerun: importing process, fs, regex, quote and base64 took a one-test file from 126 to 183 ms in Debug and 273 to 481 ms in Release. A supervisor must also outlive a test that kills or hangs its process, so it is a second process (about 2 ms a run), and `--list`, a selection that matches nothing and the compile-error document need no executable today.
+
+Apply when: adding imports or logic to `internal/test_runner.ms` or `test/test.ms`, or moving `ms test`/`ms bench` host work into Manuscript.
+Evidence: [runner](../../../src/stdlib/internal/test_runner.ms), [host](../../../src/cli/test_run.c); `MS_BUILD_TIMES=1 ms test <file>` prints the phases.
+Verify: time `ms test` on a one-test file after an edit, before and after the change; the front-end and lower/opt phases must not grow.

@@ -38,8 +38,6 @@ bool ms_own_look_carrier(const MsCheckProgram *program, const MsCall *call, uint
 bool ms_own_look_member(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *member);
 bool ms_own_look_record(const MsCheckProgram *program, MsTy ty);
 
-uint64_t ms_own_held_params(const MsCheckProgram *program, uint32_t module, MsNode node, bool method);
-bool ms_own_call_takes(const MsCheckProgram *program, const MsCall *call, uint32_t index);
 
 /* ---- result borrows & callee lookup ---- */
 

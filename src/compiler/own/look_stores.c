@@ -814,11 +814,10 @@ static void cl_on_callable(void *ctx, const MsOwnCallable *c) {
       add_closer(pass, c->method->id, MS_REF_PARAM, 0, e->receiver);
     }
   }
-  const uint64_t taken = ms_own_held_params(pass->program, pass->module, c->node, c->method != NULL);
   for (uint32_t i = 0; i < c->params.len; i++) {
     const MsNode node = c->params.ptr[i]->id;
     uint32_t local = 0;
-    if ((c->params.ptr[i]->moving || ms_own_bit(taken, i)) && ms_own_is_param(pass->facts, node, &local)) {
+    if (c->params.ptr[i]->moving && ms_own_is_param(pass->facts, node, &local)) {
       add_closer(pass, node, MS_REF_PARAM, local, ms_facts_type(pass->facts, node));
     }
   }
