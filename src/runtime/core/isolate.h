@@ -77,7 +77,6 @@ typedef struct MsSchedHooks {
   void (*task_fault)(const MsFaultText *message);
   bool (*timer_live)(uint64_t id, int64_t deadline);
   void (*timer_fire)(uint64_t id, int64_t deadline);
-  bool (*fd_ready)(uint64_t id, uint32_t bits);
   bool (*park_begin)(uint64_t token);
   bool (*park_end)(void);
   void (*mail)(MsMail *mail);

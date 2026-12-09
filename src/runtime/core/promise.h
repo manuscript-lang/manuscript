@@ -77,7 +77,6 @@ void ms_promise_io_done_unit(MsPromise id);
 void ms_promise_io_done(MsPromise id);
 void ms_promise_io_done_int(MsPromise id, int64_t value);
 void ms_promise_io_done_block(MsPromise id, void *block, const MsTypeDesc *desc, int64_t pipe) MS_NONNULL_ARGS(2, 3);
-MS_NODISCARD int64_t msrt_fd_wait(int64_t fd, int64_t events);
 void ms_promise_on_drop(MsPromise id, MsPromiseRetry cancel, uintptr_t state) MS_NONNULL_ARGS(2);
 void ms_promise_set_remote_wake(MsPromise id);
 void ms_promise_watch(MsPromise id, uint64_t token);

@@ -67,14 +67,6 @@ void promise_request_cancel(MsPromise id) {
   }
 }
 
-void promise_leave_fd(MsPromise id, size_t row) {
-  Cold *const cold = &promise_table.cold.ptr[row];
-  if (cold->fd >= 0) {
-    ms_sched_fd_wait_end((uint64_t)id, cold->fd);
-    cold->fd = -1;
-  }
-}
-
 void promise_stop(MsPromise id) {
   const ptrdiff_t found = promise_row_of(id);
   if (found < 0 || promise_table.hot.ptr[found].state != STATE_PENDING) {
@@ -97,7 +89,6 @@ void promise_stop(MsPromise id) {
     cold->closure = NULL;
     msrt_obj_drop(closure);
   }
-  promise_leave_fd(id, row);
   MsPromiseRetry retry = cold->retry;
   cold->retry = NULL;
   if (retry != NULL) {
@@ -205,9 +196,6 @@ bool ms_promise_end(MsPromise id) {
     MsObj *const closure = cold->closure;
     cold->closure = NULL;
     msrt_obj_drop(closure);
-  }
-  if (hot->state == STATE_PENDING) {
-    promise_leave_fd(id, (size_t)found);
   }
   if (hot->state == STATE_PENDING && cold->retry != NULL) {
     MsPromiseRetry retry = cold->retry;

@@ -20,7 +20,7 @@ typedef void (*MsTaskEntry)(void *);
 #define MS_WAIT_TIMEOUT 8u
 #define MS_WAIT_CANCELLED 16u
 #define MS_WAIT_FAILED 64u
-#define MS_WAIT_PROMISE 128u /* internal: descriptor waiter is a promise */
+#define MS_WAIT_UNPOLLED 128u /* with the asked bits: the poller cannot watch the descriptor, so it reads as ready */
 #define MS_WAIT_EDGE 256u /* wait for poller's next edge */
 
 #define MS_SPAWN_DETACHED 1u
@@ -67,9 +67,6 @@ static inline int64_t ms_sched_deadline_after(int64_t timeout_ns) {
   return now > INT64_MAX - timeout_ns ? INT64_MAX : now + timeout_ns;
 }
 
-int ms_sched_fd_wait_begin(uint64_t id, int fd, uint32_t events);
-void ms_sched_fd_wait_end(uint64_t id, int fd);
-typedef bool (*MsFdNotify)(uint64_t id, uint32_t bits);
 void ms_sched_arm(uint64_t id, int64_t at_ns);
 void ms_sched_note_queued(void);
 void ms_sched_drain_mail(void);
@@ -84,6 +81,7 @@ size_t ms_task_count(void);
 void ms_task_yield(void);
 
 uint32_t ms_task_wait_fd(int fd, uint32_t events, int64_t timeout_ns);
+MS_NODISCARD int64_t msrt_fd_wait(int64_t fd, int64_t events);
 uint32_t ms_task_wait_fd_at(int fd, uint32_t events, int64_t at_ns);
 uint32_t ms_task_sleep(int64_t ns);
 void ms_task_wake_fd(MsTaskHandle handle, int fd);

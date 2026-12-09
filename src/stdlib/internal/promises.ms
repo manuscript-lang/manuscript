@@ -138,7 +138,9 @@ export extern fn msrt_pipe_close_writer(pipe Int) Void
 export extern fn msrt_pipe_close_reader(pipe Int) Void
 
 // Raw descriptor wait + step primitives backing DescriptorSource and DescriptorSink in
-// @std/io/io.ms.
+// @std/io/io.ms. `msrt_fd_wait` parks the task until `fd` is ready for `events` (1 read,
+// 2 write) and returns the ready bits; 0 when the descriptor cannot be watched, -1 when a
+// read limit or deadline passed, -2 when the task was cancelled.
 export extern fn msrt_fd_wait(fd, events Int) Int
 
 export extern fn msrt_fd_prep(fd, flags Int, var file_left Int) Int

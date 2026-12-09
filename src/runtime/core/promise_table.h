@@ -67,8 +67,6 @@ typedef struct Cold {
   MsPromiseRetry retry;
   uintptr_t retry_state;
   int64_t pipe;
-  int32_t fd;
-  uint32_t events;
   MsFaultText report;
   int64_t cancel;
   uint64_t queue_sequence;
@@ -137,7 +135,6 @@ uint32_t promise_park_on(MsPromise id, int64_t at_ns);
 void promise_end_started(uint64_t base);
 bool promise_timer_live(uint64_t id, int64_t deadline);
 void promise_timer_fire(uint64_t id, int64_t deadline);
-bool promise_fd_ready(uint64_t id, uint32_t bits);
 
 static inline void promise_release_started(Cold *cold) {
   if ((cold->started.tagged >> MS_STRING_TAG_SHIFT) == MS_STRING_TAG_OWNED) {
@@ -156,7 +153,6 @@ static inline uint8_t *promise_result_bytes(Cold *cold) {
 
 bool promise_ended_without_value(uint8_t state);
 void promise_post_watches(size_t row);
-void promise_leave_fd(MsPromise id, size_t row);
 void promise_stop(MsPromise id);
 bool promise_run_own(MsPromise id);
 bool promise_run_taken(MsPromise id, MsObj *closure);
