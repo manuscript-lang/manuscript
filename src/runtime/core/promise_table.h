@@ -31,6 +31,7 @@ enum {
   FLAG_WANT_CANCEL = 512,
   FLAG_WATCHED = 1024,
   FLAG_SPREAD = 2048,
+  FLAG_LISTENING = 4096,
 };
 
 enum PromiseMail {
@@ -56,7 +57,6 @@ enum { PROMISE_SMALL_WORDS = 3 };
 typedef struct Cold {
   uint8_t *result;
   uint64_t small[PROMISE_SMALL_WORDS];
-  bool small_result;
   const MsTypeDesc *desc;
   MsObj *closure;
   MsTaskHandle task;
@@ -73,6 +73,11 @@ typedef struct Cold {
   uint32_t next_started;
   uint32_t prev_started;
   uint32_t runner;
+  uint32_t group; /* wait group id while FLAG_GROUPED */
+  uint32_t group_tag;
+  uint32_t cancel_next; /* cancel-switch listener links while FLAG_LISTENING, 1-based rows */
+  uint32_t cancel_prev;
+  bool small_result;
   MsTaskHandle runner_task;
   MsString started;
 } Cold;
@@ -132,9 +137,6 @@ ptrdiff_t promise_run_row(MsPromise id, size_t row, int64_t deadline);
 bool promise_take_row(size_t row, const MsTypeDesc *desc, uint8_t *out);
 void promise_request_cancel(MsPromise id);
 uint32_t promise_park_on(MsPromise id, int64_t at_ns);
-void promise_end_started(uint64_t base);
-bool promise_timer_live(uint64_t id, int64_t deadline);
-void promise_timer_fire(uint64_t id, int64_t deadline);
 
 static inline void promise_release_started(Cold *cold) {
   if ((cold->started.tagged >> MS_STRING_TAG_SHIFT) == MS_STRING_TAG_OWNED) {
@@ -156,9 +158,5 @@ void promise_post_watches(size_t row);
 void promise_stop(MsPromise id);
 bool promise_run_own(MsPromise id);
 bool promise_run_taken(MsPromise id, MsObj *closure);
-bool promise_idle_work(int64_t *wait_ns);
-void promise_idle_over(void);
-void promise_start_queued(void);
-bool promise_work_pending(void);
 
 #endif

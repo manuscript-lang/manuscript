@@ -23,9 +23,14 @@
 
 /* ---- timers (park.c) ---- */
 
+/* What a timer does when it fires: wake a parked task, cancel a task whose time limit passed, or end a promise's
+ * sleep or limit (promise_timer_fire). */
+typedef enum MsTimerKind { MS_TIMER_WAKE = 0, MS_TIMER_KILL = 1, MS_TIMER_PROMISE = 2 } MsTimerKind;
+
 typedef struct MsTimer {
   int64_t deadline;
   uint64_t handle;
+  MsTimerKind kind;
 } MsTimer;
 
 MS_LIST_DEFINE(MsTimerList, ms_timer_list, MsTimer)
@@ -120,16 +125,9 @@ typedef uint32_t MsNode;
 
 MS_LIST_DEFINE(MsSegmentList, ms_segment_list, uint8_t *)
 
-/* The TEB stack words of one segment (Windows reads them back; elsewhere they are zeros). */
-typedef struct MsTebWords {
-  uintptr_t words[MS_CTX_TEB_WORDS];
-} MsTebWords;
-MS_LIST_DEFINE(MsTebList, ms_teb_list, MsTebWords)
-
 /* Stack segments a task grew into (ms_task_grow); allocated on the first grow. */
 typedef struct MsTaskExtra {
   MsSegmentList segments; /* slot bases in order; kept until the task ends, so a loop at a boundary allocates nothing */
-  MsTebList segment_teb; /* the stack words of each segment below the current one */
 } MsTaskExtra;
 
 /* The record of one task. `unwind` is first: generated code reaches its header through the region cell. */
@@ -226,12 +224,8 @@ typedef struct MsSched {
   size_t ready_len;
   size_t ready_cap;
 
-  MsTimers timers; /* parks with a deadline */
-  MsTimers kills; /* tasks with a time limit */
-  MsTimers external; /* entries of other tables (promise sleeps and limits) */
-  size_t external_limit;
+  MsTimers timers; /* park deadlines, task time limits, promise sleeps and limits */
   size_t timer_limit;
-  size_t kill_limit;
   size_t timer_round; /* switches left in the round that began at the last timer check */
   uint32_t switches_since_poll;
 
@@ -318,5 +312,20 @@ bool ms_token_is_remote(const MsSched *sched, uint64_t id);
 
 void ms_task_switch_away(MsSched *sched);
 void ms_task_enqueue(MsSched *sched, MsTask *task);
+
+/* ---- the promise layer the scheduler calls (promise*.c, group.c) ---- */
+
+void promise_end_started(uint64_t base);
+bool promise_timer_live(uint64_t id, int64_t deadline);
+void promise_timer_fire(uint64_t id, int64_t deadline);
+void promise_mail(MsMail *mail);
+void promise_discard_mail(MsMail *mail);
+bool promise_idle_work(int64_t *wait_ns);
+void promise_idle_over(void);
+void promise_start_queued(void);
+bool promise_work_pending(void);
+bool ms_group_park_begin(uint64_t token);
+bool ms_group_park_end(void);
+void ms_promises_teardown(void);
 
 #endif
