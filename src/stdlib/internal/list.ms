@@ -78,7 +78,7 @@ fn var StdList[T].pop() T? {
 // Drops every value, last first, then frees the buffer. Stands in for the drop hook the
 // proposal adds; until then a `StdList` is closed like a resource and is not
 // `Clonable`.
-fn move StdList[T].close() Void {
+fn move StdList[T].close() Void! {
 	var at = self.len
 
 	while at > 0 {

@@ -19,6 +19,8 @@ For a type that satisfies `Closeable`, cleanup calls its declared operation:
 - A concrete value whose type has an own `fn move close() Void!` ([shape](../types/contracts.md#satisfying-an-interface)); the compiler registers that `close` when the binding is created.
 - A generic parameter bounded by `Closeable`; `close` dispatches directly.
 
+A `fn move T.close()` with any other signature, such as `close() Void`, is a compile error: it would never run at scope end. Return `ok()` when release cannot fail.
+
 A value typed as the standard `Closeable` interface owns its concrete value and closes it automatically. An unrelated interface merely declaring `move fn close() Void!` does not opt into cleanup; retain a concrete owner or call its `close()` explicitly.
 
 The standard handles a caller owns are nominal types with that method, such as `FileHandle`, so a binding of one is checked and closed like your own. `ReadStream[T]` and `WriteStream[T]` are types with that `close`, so a binding of one closes at scope end. Closing a built-in descriptor write stream waits until its queued bytes are handed to the descriptor, then releases it, even if the wait fails; the failure is returned. A custom stream calls its source or sink's `close`, which may wait. Call [`flush()`](scopes.md#close-a-resource-explicitly) before closing to handle a drain failure or observe the destination's backpressure.

@@ -5,6 +5,7 @@ import (
 	normalize from "@std/os/path.ms",
 	Duration from "@std/time.ms",
 
+	invalid_input, limit_exceeded from "@std/internal/errors.ms",
 	NativeStat,
 	msstd_fs_scandir_typed,
 	msstd_fs_stat_raw,
@@ -14,9 +15,7 @@ import (
 	LIMIT_UNBOUNDED,
 	bytes_join,
 	compare_bytes,
-	invalid_fs,
 	lossy_utf8,
-	overflow_fs,
 	wrap_fs_error from "@std/internal/fs_path.ms",
 )
 
@@ -59,7 +58,7 @@ fn snapshot_visit(
 	path Bytes, depth UInt, recursive Bool, max UInt, var snap List[SnapEntry]
 ) Void! {
 	if snap.length() >= max or depth > FS_OPS_MAX_DEPTH {
-		return error(overflow_fs())
+		return error(limit_exceeded())
 	}
 	if path.decode_utf8() == null {
 		return error(Error("operation not supported", kind: "ENOTSUP"))
@@ -192,7 +191,7 @@ export fn fs_watch_poll(
 ) ReadStream[FileEvent]! {
 	ns := interval.to_nanoseconds()
 	if ns <= 0 or path.is_empty() or path.view_bytes().index_of_byte(0) != null {
-		return error(invalid_fs())
+		return error(invalid_input())
 	}
 
 	limit := max_entries or LIMIT_UNBOUNDED
@@ -225,8 +224,8 @@ fn watch_target_valid(path, overflow String) Bool {
 export fn fs_watch_native_checked(
 	path String, recursive Bool, max_entries, max_events UInt?, overflow String
 ) RawWatcher! {
-	if not watch_limits_valid(max_entries, max_events) { return error(invalid_fs()) }
-	if not watch_target_valid(path, overflow) { return error(invalid_fs()) }
+	if not watch_limits_valid(max_entries, max_events) { return error(invalid_input()) }
+	if not watch_target_valid(path, overflow) { return error(invalid_input()) }
 
 	limit := max_entries or LIMIT_UNBOUNDED
 	snap_res := snapshot_take(path, recursive, limit)

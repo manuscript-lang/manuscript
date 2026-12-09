@@ -1,9 +1,9 @@
 import (
 	Bytes from "@std/bytes.ms",
 
+	invalid_input from "@std/internal/errors.ms",
 	expand_braces,
 	has_nul_byte,
-	invalid_glob,
 	slash_bytes,
 	slice_bytes from "@std/internal/path_glob_brace.ms",
 	Frame,
@@ -68,7 +68,7 @@ export fn compile_glob_raw(windows Bool, pattern String) CompiledGlob! {
 		pattern.view_bytes().length() > MAX_PATTERN_BYTES
 		or has_nul_byte(pattern.view_bytes())
 	) {
-		return error(invalid_glob())
+		return error(invalid_input())
 	}
 
 	slashed := slash_bytes(pattern, windows)
@@ -173,7 +173,7 @@ fn match_alternative(parts PathParts, alternative GlobAlternative) Bool {
 
 // Tests one lexical path against a compiled glob pattern.
 export fn match_glob_raw(compiled CompiledGlob, path String) Bool! {
-	if has_nul_byte(path.view_bytes()) { return error(invalid_glob()) }
+	if has_nul_byte(path.view_bytes()) { return error(invalid_input()) }
 
 	normalized := slash_bytes(path, compiled.windows)
 	parts := split_parts(normalized)

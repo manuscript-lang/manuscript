@@ -645,7 +645,7 @@ static void check_callable(void *ctx, const MsOwnCallable *c) {
     flag_set(pass, c->params.ptr[i]->id,
              c->params.ptr[i]->moving ? BF_MOVING : (c->params.ptr[i]->is_mutable ? BF_VARPARAM : BF_PLAINPARAM));
   }
-  MsLiveness live = ms_live_compute(pass->facts, pass->program->names, pass->arena, c->body);
+  MsLiveness live = ms_live_compute(pass->facts, pass->program->names, c->body);
   pass->live = &live;
   ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = note_var, .expr = note_expr, .leave_expr = leave_expr}, c->params, c->body);
   ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = visit_expr, .stmt = visit_stmt, .leave_expr = leave_expr}, c->params, c->body);

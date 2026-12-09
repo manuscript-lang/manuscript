@@ -4,10 +4,9 @@ import (
 	Bytes from "@std/bytes.ms",
 	CInt, CSize, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
 
-	crypto_bytes_from,
-	crypto_invalid_input,
-	to_cint,
-	to_csize from "@std/internal/crypto.ms",
+	memory_prefix, scratch from "@std/internal/c_bytes.ms",
+	to_cint, to_csize from "@std/internal/c_int.ms",
+	invalid_input from "@std/internal/errors.ms",
 )
 
 extern type EvpPkey
@@ -15,10 +14,6 @@ extern type EvpPkey
 extern type EvpMd
 
 extern type EvpMdCtx
-
-extern fn malloc(size CSize) Ptr[Void]?
-
-extern fn free(ptr Ptr[Void]) Void
 
 extern fn EVP_MD_CTX_new() Ptr[EvpMdCtx]?
 
@@ -61,67 +56,49 @@ extern fn EVP_DigestVerify(
 EVP_PKEY_ED25519 := 1087
 
 export fn crypto_sign(seed, data Bytes) Bytes! {
-	if seed.length() != 32 { return error(crypto_invalid_input()) }
+	if seed.length() != 32 { return error(invalid_input()) }
 
 	key := EVP_PKEY_new_raw_private_key(
 		to_cint(EVP_PKEY_ED25519), null, bytes_ptr(seed), 32
 	)
 	ctx := if key != null { EVP_MD_CTX_new() } else { null }
-	sig_buf := malloc(64)
 
-	if key == null or ctx == null or sig_buf == null {
+	if key == null or ctx == null {
 		EVP_MD_CTX_free(ctx)
 		EVP_PKEY_free(key)
-		if sig_buf != null { free(sig_buf) }
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
+	sig := scratch(64)
 	var n CSize = 64
 	is_ok := (
 		EVP_DigestSignInit(ctx, null, null, null, key) != 0
 		and EVP_DigestSign(
-			ctx, sig_buf, pointer_to(n), bytes_ptr(data), to_csize(data.length())
+			ctx, sig.pointer(), pointer_to(n), bytes_ptr(data), to_csize(data.length())
 		) != 0
 	)
 	EVP_MD_CTX_free(ctx)
 	EVP_PKEY_free(key)
+	if not is_ok { return error(invalid_input()) }
 
-	if not is_ok {
-		free(sig_buf)
-		return error(crypto_invalid_input())
-	}
-
-	out := crypto_bytes_from(sig_buf, n)
-	free(sig_buf)
-	return ok(out)
+	return ok(memory_prefix(sig, n))
 }
 
 export fn crypto_public_key(seed Bytes) Bytes! {
-	if seed.length() != 32 { return error(crypto_invalid_input()) }
+	if seed.length() != 32 { return error(invalid_input()) }
 
 	key := EVP_PKEY_new_raw_private_key(
 		to_cint(EVP_PKEY_ED25519), null, bytes_ptr(seed), 32
 	)
-	pub_buf := malloc(32)
+	if key == null { return error(invalid_input()) }
 
-	if key == null or pub_buf == null {
-		EVP_PKEY_free(key)
-		if pub_buf != null { free(pub_buf) }
-		return error(crypto_invalid_input())
-	}
-
+	public := scratch(32)
 	var n CSize = 32
-	is_ok := EVP_PKEY_get_raw_public_key(key, pub_buf, pointer_to(n)) != 0
+	is_ok := EVP_PKEY_get_raw_public_key(key, public.pointer(), pointer_to(n)) != 0
 	EVP_PKEY_free(key)
+	if not is_ok { return error(invalid_input()) }
 
-	if not is_ok {
-		free(pub_buf)
-		return error(crypto_invalid_input())
-	}
-
-	out := crypto_bytes_from(pub_buf, n)
-	free(pub_buf)
-	return ok(out)
+	return ok(memory_prefix(public, n))
 }
 
 export fn crypto_verify(key, data, signature Bytes) Bool {

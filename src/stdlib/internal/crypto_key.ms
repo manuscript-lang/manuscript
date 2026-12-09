@@ -4,13 +4,14 @@ import (
 	Bytes from "@std/bytes.ms",
 	CInt, CSize, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
 
-	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
-	crypto_invalid_input, to_cint, to_csize from "@std/internal/crypto.ms",
+	msrt_bytes_from_ptr, scratch from "@std/internal/c_bytes.ms",
+	count_of, to_cint, to_csize from "@std/internal/c_int.ms",
 	bytes_match_25519_pkcs8,
 	bytes_match_25519_spki,
 	ec_scalar_tlv,
 	first_element from "@std/internal/crypto_asn1.ms",
 	crypto_d2i_pkcs8, crypto_d2i_pubkey from "@std/internal/crypto_der.ms",
+	invalid_input from "@std/internal/errors.ms",
 )
 
 export extern type EvpPkey
@@ -169,12 +170,6 @@ POINT_CONVERSION_UNCOMPRESSED := 4
 V_ASN1_OBJECT := 6
 EC_POINT_MAX UInt := 133
 
-// A count OpenSSL returned as a signed int: a negative value means failure and reads as
-// 0.
-fn count_of(n Int) UInt {
-	return n.to_uint64() or 0
-}
-
 // A parsed key and its kind (one of the K_ constants); the key is null when `kind` is
 // K_NONE.
 export type ParsedKey {
@@ -214,7 +209,7 @@ export fn parse_public(v Bytes) ParsedKey {
 // The PKCS#8 DER of `key`.
 export fn export_pkcs8(key Ptr[EvpPkey]) Bytes! {
 	info := EVP_PKEY2PKCS8(key)
-	if info == null { return error(crypto_invalid_input()) }
+	if info == null { return error(invalid_input()) }
 
 	var der Ptr[UInt8]? = null
 	n := count_of(i2d_PKCS8_PRIV_KEY_INFO(info, pointer_to(der)).to_int())
@@ -224,7 +219,7 @@ export fn export_pkcs8(key Ptr[EvpPkey]) Bytes! {
 
 	if n == 0 or der_nn == null {
 		if der_nn != null { CRYPTO_clear_free(der_nn, to_csize(n), null, 0) }
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	out := msrt_bytes_from_ptr(der_nn.as_const(), n)
@@ -237,7 +232,7 @@ export fn export_pkcs8(key Ptr[EvpPkey]) Bytes! {
 export fn export_generated(key Ptr[EvpPkey]?, gen_ok Bool) Bytes! {
 	if not gen_ok or key == null {
 		EVP_PKEY_free(key)
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	res := export_pkcs8(key)
@@ -259,34 +254,19 @@ fn no_key() ParsedKey {
 }
 
 fn ec_kind(key Ptr[EvpPkey]) Int {
-	buf := malloc(32)
-	if buf == null { return K_NONE }
-
-	if EVP_PKEY_get_group_name(key, buf, 32, null) != 1 {
-		free(buf)
-		return K_NONE
+	name := scratch(32)
+	if EVP_PKEY_get_group_name(key, name.pointer(), 32, null) != 1 { return K_NONE }
+	if memcmp(name.pointer(), bytes_ptr("prime256v1\u{0000}".view_bytes()), 11) == 0 {
+		return K_P256
+	}
+	if memcmp(name.pointer(), bytes_ptr("secp384r1\u{0000}".view_bytes()), 10) == 0 {
+		return K_P384
+	}
+	if memcmp(name.pointer(), bytes_ptr("secp521r1\u{0000}".view_bytes()), 10) == 0 {
+		return K_P521
 	}
 
-	var kind = K_NONE
-
-	if memcmp(buf.as_const(), bytes_ptr("prime256v1\u{0000}".view_bytes()), 11) == 0 {
-		kind = K_P256
-	} else if (
-		memcmp(
-			buf.as_const(), bytes_ptr("secp384r1\u{0000}".view_bytes()), 10
-		) == 0
-	) {
-		kind = K_P384
-	} else if (
-		memcmp(
-			buf.as_const(), bytes_ptr("secp521r1\u{0000}".view_bytes()), 10
-		) == 0
-	) {
-		kind = K_P521
-	}
-
-	free(buf)
-	return kind
+	return K_NONE
 }
 
 fn der_equal(enc Ptr[UInt8]?, enc_len UInt, der Bytes, len UInt, clear Bool) Bool {

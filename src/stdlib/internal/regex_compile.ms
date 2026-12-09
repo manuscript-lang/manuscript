@@ -5,7 +5,8 @@ import (
 	CInt, CSize, ConstPtr, Ptr, bytes_ptr, list_ptr, pointer_to from "@std/c.ms",
 	Regex from "@std/regex.ms",
 
-	c_size_of, c_u32 from "@std/internal/regex_engine.ms",
+	to_csize from "@std/internal/c_int.ms",
+	c_u32 from "@std/internal/regex_engine.ms",
 	column_of,
 	duplicate_name,
 	screen_pattern,
@@ -64,7 +65,7 @@ fn oom_error() Error {
 fn engine_message(ce CInt) String {
 	b0 UInt8 := 0
 	var mbuf = [b0].repeated(160)
-	mlen := pcre2_get_error_message_8(ce, list_ptr(mbuf), c_size_of(160)).to_int()
+	mlen := pcre2_get_error_message_8(ce, list_ptr(mbuf), to_csize(160)).to_int()
 	if mlen < 0 { return "invalid pattern" }
 
 	var bb = BytesBuilder()
@@ -142,7 +143,7 @@ fn compile_pcre2(pat Bytes) Regex! {
 	var ce CInt = 0
 	var off CSize = 0
 	code := pcre2_compile_8(
-		bytes_ptr(pat), c_size_of(pat.length()), c_u32(PCRE2_COMPILE_OPTS),
+		bytes_ptr(pat), to_csize(pat.length()), c_u32(PCRE2_COMPILE_OPTS),
 		pointer_to(ce), pointer_to(off), opt
 	)
 	pcre2_compile_context_free_8(opt)

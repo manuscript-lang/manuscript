@@ -6,6 +6,7 @@ import (
 	Error from "@std/core.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	count_of from "@std/internal/c_int.ms",
 	timed_out from "@std/internal/errors.ms",
 	ms_serve_rt_conn_close,
 	ms_serve_rt_conn_get,
@@ -309,11 +310,6 @@ export fn flush_h2_first(
 	box.response_started = 1
 	h2_flush_writer(out.cptr)
 	if not head_only { write_h2_body(box_ptr, first, end_now)? }
-}
-
-// A length returned by a C library as a signed int: negative values read as 0.
-fn count_of(v Int) UInt {
-	return v.to_uint64() or 0
 }
 
 export fn send_h2_error(

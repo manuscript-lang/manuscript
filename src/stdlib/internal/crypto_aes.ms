@@ -4,13 +4,12 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	CInt, CSize, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
 
-	crypto_auth_failed,
+	to_csize from "@std/internal/c_int.ms",
 	crypto_bytes_from,
 	crypto_failed,
-	crypto_invalid_input,
 	free_opt,
-	to_cint_count,
-	to_csize from "@std/internal/crypto.ms",
+	to_cint_count from "@std/internal/crypto.ms",
+	auth_failed, invalid_input from "@std/internal/errors.ms",
 )
 
 extern type EvpCipher
@@ -89,7 +88,7 @@ GCM_TAG UInt := 16
 export fn crypto_seal(key, nonce, data, aad Bytes) Bytes! {
 	data_len := data.length()
 	if (not aes_key_ok(key) or nonce.length() != 12 or data_len > 68719476704) {
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	run := aes_run_new(
@@ -100,7 +99,7 @@ export fn crypto_seal(key, nonce, data, aad Bytes) Bytes! {
 	if run == null or tail == null {
 		aes_run_discard(run)
 		free_opt(tail)
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	is_ok := gcm_seal(run, key, nonce, aad, data) and gcm_seal_tag(run, tail)
@@ -109,7 +108,7 @@ export fn crypto_seal(key, nonce, data, aad Bytes) Bytes! {
 	if not is_ok {
 		free(run.buf)
 		free(tail)
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	var out = BytesBuilder()
@@ -124,9 +123,9 @@ export fn crypto_seal(key, nonce, data, aad Bytes) Bytes! {
 
 export fn crypto_open(key, nonce, data, aad Bytes) Bytes! {
 	if not aes_key_ok(key) or nonce.length() != 12 {
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
-	if data.length() < GCM_TAG { return error(crypto_auth_failed()) }
+	if data.length() < GCM_TAG { return error(auth_failed()) }
 
 	len := data.length() - GCM_TAG
 	run := aes_run_new(aes_gcm_cipher(key.length()), if len > 0 { len } else { 1 })
@@ -135,7 +134,7 @@ export fn crypto_open(key, nonce, data, aad Bytes) Bytes! {
 	if run == null or tag == null {
 		aes_run_discard(run)
 		free_opt(tag)
-		return error(crypto_auth_failed())
+		return error(auth_failed())
 	}
 
 	void memcpy(tag, bytes_ptr(data.view(len, len + GCM_TAG)), to_csize(GCM_TAG))
@@ -147,7 +146,7 @@ export fn crypto_open(key, nonce, data, aad Bytes) Bytes! {
 
 	if not is_ok {
 		aes_run_free(run, true)
-		return error(crypto_auth_failed())
+		return error(auth_failed())
 	}
 
 	out := if len > 0 { crypto_bytes_from(run.buf, len) } else { Bytes([]) }
@@ -156,7 +155,7 @@ export fn crypto_open(key, nonce, data, aad Bytes) Bytes! {
 }
 
 export fn crypto_aes_ctr(key, iv, data Bytes) Bytes! {
-	if not aes_key_ok(key) or iv.length() != 16 { return error(crypto_invalid_input()) }
+	if not aes_key_ok(key) or iv.length() != 16 { return error(invalid_input()) }
 	if data.is_empty() { return ok(Bytes([])) }
 
 	chunk_cap := if data.length() > AES_CHUNK_MAX { AES_CHUNK_MAX } else { data.length() }
@@ -171,7 +170,7 @@ export fn crypto_aes_ctr(key, iv, data Bytes) Bytes! {
 }
 
 export fn crypto_aes_cbc_encrypt(key, iv, data Bytes) Bytes! {
-	if not aes_key_ok(key) or iv.length() != 16 { return error(crypto_invalid_input()) }
+	if not aes_key_ok(key) or iv.length() != 16 { return error(invalid_input()) }
 
 	chunk_cap := if data.length() > AES_CHUNK_MAX { AES_CHUNK_MAX } else { if data.length() > 0 { data.length() } else { 16 } }
 	run := aes_run_new(aes_cbc_cipher(key.length()), chunk_cap + 16)
@@ -187,7 +186,7 @@ export fn crypto_aes_cbc_encrypt(key, iv, data Bytes) Bytes! {
 export fn crypto_aes_cbc_decrypt(key, iv, data Bytes) Bytes! {
 	data_len := data.length()
 	if (not aes_key_ok(key) or iv.length() != 16 or data_len == 0 or data_len % 16 != 0) {
-		return error(crypto_invalid_input())
+		return error(invalid_input())
 	}
 
 	chunk_cap := if data_len > AES_CHUNK_MAX { AES_CHUNK_MAX } else { data_len }
@@ -407,16 +406,16 @@ fn gcm_open_tag(run AesRun, tag Ptr[Void]) Bool {
 // The plaintext of a CBC decryption without its PKCS#7 padding, or an error when the
 // padding is not valid
 fn pkcs7_unpad(plain Bytes, data_len UInt) Bytes! {
-	if plain.length() != data_len { return error(crypto_auth_failed()) }
+	if plain.length() != data_len { return error(auth_failed()) }
 
 	pad := plain.get(data_len - 1).to_uint64()
-	if pad == 0 or pad > 16 or pad > data_len { return error(crypto_auth_failed()) }
+	if pad == 0 or pad > 16 or pad > data_len { return error(auth_failed()) }
 
 	var i UInt = 0
 
 	while i < pad {
 		if plain.get(data_len - 1 - i).to_uint64() != pad {
-			return error(crypto_auth_failed())
+			return error(auth_failed())
 		}
 
 		i += 1

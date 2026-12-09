@@ -2,6 +2,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
 	msrt_bytes_read_word from "@std/internal/bytes.ms",
+	to_u8 from "@std/internal/c_int.ms",
 	signed from "@std/internal/count.ms",
 	msrt_bytes_builder_with_capacity from "@std/internal/encoding.ms",
 	ASCII85_VALUES,
@@ -587,11 +588,11 @@ export fn utf16_encode(text String, little_endian Bool = true) Bytes {
 
 fn append_unit(var out BytesBuilder, code Int, little_endian Bool) Void {
 	if little_endian {
-		out.append(byte_of(code % 256))
-		out.append(byte_of(code / 256))
+		out.append(to_u8(code % 256))
+		out.append(to_u8(code / 256))
 	} else {
-		out.append(byte_of(code / 256))
-		out.append(byte_of(code % 256))
+		out.append(to_u8(code / 256))
+		out.append(to_u8(code % 256))
 	}
 }
 
@@ -602,11 +603,6 @@ fn utf8_length(scalar Int) UInt {
 	if scalar < 65536 { return 3 }
 
 	return 4
-}
-
-// A byte from a count already known to be 0 through 255.
-fn byte_of(n Int) UInt8 {
-	return n.to_uint8() or 0
 }
 
 // Decodes UTF-16 bytes, little-endian unless `little_endian` is false. An odd length or
@@ -696,7 +692,7 @@ fn narrow(text String, maximum Int) Bytes! {
 	for scalar in text.scalar_values() {
 		if scalar > maximum { return error(encoding_invalid_data()) }
 
-		out.append(byte_of(scalar))
+		out.append(to_u8(scalar))
 	}
 
 	return ok(out.build())
@@ -712,10 +708,10 @@ export fn latin1_decode(data Bytes) String {
 		b := data.get(i).to_int()
 
 		if b < 128 {
-			out.append(byte_of(b))
+			out.append(to_u8(b))
 		} else {
-			out.append(byte_of(192 + b / 64))
-			out.append(byte_of(128 + b % 64))
+			out.append(to_u8(192 + b / 64))
+			out.append(to_u8(128 + b % 64))
 		}
 	}
 

@@ -23,6 +23,5 @@ export fn describe() String! {
 
 	bytes := memory.to_bytes()
 	line := f"FileTime size={c_size[FileTime]()} align={c_align[FileTime]()} low={offset_of(bytes, 11)} high={offset_of(bytes, 22)}"
-	memory.close()
 	return ok(line)
 }

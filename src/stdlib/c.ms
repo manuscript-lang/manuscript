@@ -368,12 +368,10 @@ fn CMemory[T].to_bytes() Bytes {
 // ms: effect ffi
 fn CMemory[T].pointer() Ptr[T] { ... }
 
-// Frees the underlying C allocation.
-fn move CMemory[T].close() Void {
+// Frees the underlying C allocation. A binding closes it at scope end.
+fn move CMemory[T].close() Void! {
 	p := self.raw
-	if p != null {
-		free(p)
-	}
+	if p != null { free(p) }
 }
 
 // Allocates a zero-initialized C buffer of `count` elements of C value or C struct `T`.

@@ -226,7 +226,7 @@ fn CaptureTransport.duplicate() Transport! {
 	return ok(CaptureTransport(self.path.clone(), f"{self.suffix}.child"))
 }
 
-fn move CaptureTransport.close() Void {
+fn move CaptureTransport.close() Void! {
 	void write_file(f"{self.path}{self.suffix}", "closed", true).wait()
 }
 
@@ -334,9 +334,7 @@ fn Memory.duplicate() Transport! {
 	return ok(Memory(self.path.clone()))
 }
 
-fn move Memory.close() Void {
-	return
-}
+fn move Memory.close() Void! { return ok() }
 
 fn recorded(path String) String {
 	return written(path).get_or(null) or ""

@@ -34,5 +34,4 @@ test "msrt_bytes_from_ptr copies zero, small, and multi-KB buffers independently
 	small := msrt_bytes_from_ptr(mem.pointer().as_const(), 1)
 	expect_equal(small.length(), 1)?
 	expect_equal(small.get(0).to_int(), 255)?
-	mem.close()
 }

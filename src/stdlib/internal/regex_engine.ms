@@ -4,6 +4,8 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	CInt, CSize, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
 	Regex from "@std/regex.ms",
+
+	to_csize from "@std/internal/c_int.ms",
 )
 
 // The matching half of the PCRE2 binding: the shared state behind a compiled `Regex`,
@@ -50,10 +52,6 @@ extern fn pcre2_get_ovector_pointer_8(md Ptr[Void]) ConstPtr[Void]
 
 export fn c_u32(v Int) UInt32 {
 	return v.to_uint32() or 0
-}
-
-export fn c_size_of(v UInt) CSize {
-	return v
 }
 
 fn re_state(re Regex) ReState {
@@ -143,7 +141,7 @@ fn run_pcre2_match(re Regex, md Ptr[Void], raw Bytes, start UInt) CInt {
 	if code == null or ctx == null { return -2 }
 
 	rc := pcre2_match_8(
-		code.as_const(), bytes_ptr(raw), c_size_of(raw.length()), c_size_of(start),
+		code.as_const(), bytes_ptr(raw), to_csize(raw.length()), to_csize(start),
 		c_u32(PCRE2_NO_UTF_CHECK), md, ctx
 	)
 	if rc >= 0 { return 1 }

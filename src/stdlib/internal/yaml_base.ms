@@ -180,11 +180,6 @@ export fn invalid(context Context, reason String) Error {
 	)
 }
 
-// A column or indentation, which can sit left of every column (-1), as a byte position.
-export fn pos_of(column Int) UInt {
-	return column.to_uint64() or 0
-}
-
 // A byte position as a column or indentation.
 export fn col_of(position UInt) Int {
 	return position.to_int() or 0

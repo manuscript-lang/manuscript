@@ -8,7 +8,7 @@ import (
 
 interface Src {
 	var fn read(max Int) Int?!
-	move fn close() Void
+	move fn close() Void!
 }
 
 type Probe {
@@ -20,16 +20,14 @@ fn var Probe.read(max Int) Int?! {
 	return ok(null)
 }
 
-fn move Probe.close() Void {
-	return
-}
+fn move Probe.close() Void! { return ok() }
 
 type Wrapper {
 	input Src
 }
 
 fn move Wrapper.close() Void! {
-	self.input.close()
+	return self.input.close()
 }
 
 fn var Wrapper.read() Int?! {

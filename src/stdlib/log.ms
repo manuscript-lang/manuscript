@@ -48,7 +48,7 @@ export interface Transport {
 	// child logger writes through one.
 	fn duplicate() Transport!
 	// Releases owned resources. Later writes return `EBADF`.
-	move fn close() Void
+	move fn close() Void!
 }
 
 // The number a level writes into the record's `level` field. Silent is a threshold that
@@ -151,8 +151,8 @@ fn FileTransport.duplicate() Transport! {
 	return ok(FileTransport(file: self.file.duplicate()?, closed: false))
 }
 
-fn move FileTransport.close() Void {
-	if self.closed { return }
+fn move FileTransport.close() Void! {
+	if self.closed { return ok() }
 
 	self.closed = true
 	void self.file.close()
@@ -186,7 +186,7 @@ fn StdoutTransport.duplicate() Transport! {
 	return ok(StdoutTransport(closed: false))
 }
 
-fn move StdoutTransport.close() Void {
+fn move StdoutTransport.close() Void! {
 	self.closed = true
 }
 
@@ -309,7 +309,7 @@ fn Logger.flush() Void! {
 // Closes this logger's transport and consumes the logger. A scope that owns a
 // logger should close it on every exit. Children and the parent are not affected.
 fn move Logger.close() Void! {
-	self.transport.close()
+	return self.transport.close()
 }
 
 // Writes one record at a level number. `data` is JSON text attached as is.
@@ -417,7 +417,7 @@ fn RotatingTransport.duplicate() Transport! {
 	))
 }
 
-fn move RotatingTransport.close() Void {
+fn move RotatingTransport.close() Void! {
 	self.closed = true
 }
 

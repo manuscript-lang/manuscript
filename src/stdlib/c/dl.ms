@@ -24,7 +24,7 @@ fn Library.symbol[F Callable](name String) CFn[F]! {
 }
 
 // Unloads this library once every reference to it is gone.
-fn move Library.close() Void {
+fn move Library.close() Void! {
 	sys_close(self.handle)
 }
 

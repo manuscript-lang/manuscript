@@ -5,11 +5,11 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CInt, CSize, Ptr from "@std/c.ms",
+	CInt, Ptr from "@std/c.ms",
 	base64_encode from "@std/data/encoding.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
-	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	scratch from "@std/internal/c_bytes.ms",
 	to_cint from "@std/internal/c_int.ms",
 	sha1_digest from "@std/internal/crypto.ms",
 	h1_format_date, h1_status_text from "@std/internal/http_h1_resp.ms",
@@ -41,10 +41,6 @@ WS_DEFLATE_RESPONSE := "permessage-deflate; server_no_context_takeover; client_n
 
 extern fn RAND_bytes(buf Ptr[Void], num CInt) CInt
 
-extern fn malloc(size CSize) Ptr[Void]?
-
-extern fn free(ptr Ptr[Void]) Void
-
 extern fn ms_serve_realtime_seconds() Int
 
 fn ws_accept_key(challenge Bytes) String {
@@ -61,18 +57,12 @@ fn key_error() Error {
 }
 
 export fn ws_generate_key() String! {
-	buf := malloc(16)
-	if buf == null { return error(key_error()) }
-
-	if RAND_bytes(buf, to_cint(16)) != to_cint(1) {
-		free(buf)
+	buf := scratch(16)
+	if RAND_bytes(buf.pointer(), to_cint(16)) != to_cint(1) {
 		return error(key_error())
 	}
 
-	u8 Ptr[UInt8] := buf
-	raw := msrt_bytes_from_ptr(u8.as_const(), 16)
-	free(buf)
-	return ok(base64_encode(raw, url_safe: false, padded: true))
+	return ok(base64_encode(buf.to_bytes(), url_safe: false, padded: true))
 }
 
 export type WsAcceptOutcome {
