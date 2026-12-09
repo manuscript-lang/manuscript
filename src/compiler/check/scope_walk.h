@@ -34,8 +34,7 @@ typedef struct MsBinding {
 typedef struct MsBindingList {
   MsBinding *ptr;
   size_t len, cap;
-  uint32_t *latest; /* per name: the position + 1 of its innermost binding, 0 for none */
-  size_t nlatest;
+  MsNameIndex latest;
 } MsBindingList;
 
 void ms_binding_list_push(MsBindingList *list, MsBinding binding);
@@ -78,7 +77,7 @@ typedef struct MsScopeVisitor {
 /* The binding of `name` in `scope`, or NULL. */
 const MsBinding *ms_scope_lookup(const MsBindingList *scope, MsName name);
 
-void ms_scope_walk_module(const MsModule *tree, const MsScopeVisitor *visitor, MsNames *names);
+void ms_scope_walk_module(MsCheckProgram *program, uint32_t module, const MsScopeVisitor *visitor);
 
 void ms_check_names(MsCheckProgram *program, uint32_t module);
 
