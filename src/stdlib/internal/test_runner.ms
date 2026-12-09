@@ -162,24 +162,28 @@ fn move FixtureScope[F].close() Void! {
 	return self.after_all(self.state)
 }
 
+// The hooks and tests of one file that shares a fixture; lowering builds it from the
+// file's `make_fixture` and its `before_all`, `before_each`, `after_each` and
+// `after_all` methods, in this field order.
+type Fixture[F] {
+	make fn() F
+	before_all, before_each, after_each, after_all fn(var F) Void!
+	tests List[fn(var F) Void!]
+}
+
 // Runs a file's tests on one fixture: `make` and `before_all` once, `before_each` and
 // `after_each` around each test, then `after_all`. A hook's error fails (or, kind ESKIP,
 // skips) the tests it guards.
 export fn run_fixture_file[F](
-	file Int,
-	make fn() F,
-	before_all,
-	before_each fn(var F) Void!,
-	move after_each,
-	after_all fn(var F) Void!,
-	tests List[fn(var F) Void!],
-	indices,
-	selected List[Int],
-	results String
+	move suite Fixture[F], file Int, indices, selected List[Int], results String
 ) Void {
 	var scope = FixtureScope[F](
-		state: make(), after_each: after_each, after_all: after_all, in_test: false
+		state: suite.make(), after_each: suite.after_each, after_all: suite.after_all,
+		in_test: false
 	)
+	tests := suite.tests
+	before_all := suite.before_all
+	before_each := suite.before_each
 	started := monotonic()
 	msrt_test_deadline(true)
 
