@@ -200,8 +200,8 @@ static void type_args(Body *body, const Target *target, const MsExpr *call, cons
                       MsTy *bound, const MsTy *hint) {
   const MsTyTable *types = &body->program->types;
   const size_t nargs = call->u.call.args.len;
-  bool *const typed = MS_ARENA_NEW_ARRAY(&body->program->arena, bool, nargs + 1);
-  bool *const waited = MS_ARENA_NEW_ARRAY(&body->program->arena, bool, matched->count + 1);
+  bool *const typed = MS_ARENA_NEW_ARRAY(&body->program->arena, bool, nargs + 1 + matched->count + 1);
+  bool *const waited = typed + nargs + 1;
   bool has_lambda = false;
   for (size_t at = 0; at < nargs; at++) {
     has_lambda = has_lambda || call->u.call.args.ptr[at].value->kind == MS_E_LAMBDA;
@@ -473,10 +473,15 @@ MsTy body_call(Body *body, const MsExpr *expr, MsTy expected) {
     body_deny_opaque_build(body, expr, &target);
     body_reject_nullable_method(body, expr, &target);
     const size_t count = ms_ty_param_count(&body->program->types, target.sig);
-    Matched matched = {.slot = MS_ARENA_NEW_ARRAY(&body->program->arena, int32_t, count + 1),
-                       .state = MS_ARENA_NEW_ARRAY(&body->program->arena, uint8_t, expr->u.call.args.len + 1), .count = count};
-    MsTy *arg_tys = MS_ARENA_NEW_ARRAY(&body->program->arena, MsTy, count + 1);
-    MsTy *bound = MS_ARENA_NEW_ARRAY(&body->program->arena, MsTy, target.vars.len + 1);
+    /* One zeroed block holds the call's five working arrays: per parameter the argument slot and type, per type
+     * variable the bound and shown type, and per written argument its state. */
+    _Static_assert(sizeof(MsTy) == sizeof(int32_t) && _Alignof(MsTy) == _Alignof(int32_t), "one block of 32-bit cells");
+    const size_t per_param = count + 1, per_var = target.vars.len + 1;
+    int32_t *cells = MS_ARENA_NEW_ARRAY(&body->program->arena, int32_t,
+                                        2 * per_param + 2 * per_var + (expr->u.call.args.len + 1 + 3) / 4);
+    Matched matched = {.slot = cells, .state = (uint8_t *)(cells + 2 * per_param + 2 * per_var), .count = count};
+    MsTy *arg_tys = (MsTy *)(cells + per_param);
+    MsTy *bound = (MsTy *)(cells + 2 * per_param);
     for (size_t i = 0; i < target.vars.len; i++) bound[i] = i < target.explicit_args.len ? target.explicit_args.ptr[i] : MS_TY_NONE;
     for (size_t i = 0; i < count; i++) matched.slot[i] = -1;
     match_args(body, &target, expr, &matched);
@@ -485,7 +490,7 @@ MsTy body_call(Body *body, const MsExpr *expr, MsTy expected) {
     target.journal = body->typed.len;
     target.calls_mark = body->facts->calls.len;
     type_args(body, &target, expr, &matched, arg_tys, bound, hint);
-    MsTy *shown = MS_ARENA_NEW_ARRAY(&body->program->arena, MsTy, target.vars.len + 1);
+    MsTy *shown = bound + per_var;
     for (size_t i = 0; i < target.vars.len; i++) shown[i] = bound[i] != MS_TY_NONE || i >= 16 ? bound[i] : hint[i];
     matched.bound = shown;
     body_report_arguments(body, &target, expr, &matched);
