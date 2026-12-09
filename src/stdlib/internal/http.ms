@@ -110,7 +110,7 @@ export extern fn msstd_serve_rt_conn_take_hijacked(conn Int) NativeConnection?!
 
 export extern fn ms_serve_realtime_seconds() Int
 
-export extern fn ms_serve_deadline_after(timeout_ns Int) Int
+export extern fn ms_sched_now() Int
 
 export extern fn ms_serve_ptr_to_int(p ConstPtr[Void]) Int
 
@@ -144,8 +144,6 @@ export extern fn ms_serve_rt_conn_write_ptr(
 ) UInt8
 
 export extern fn ms_serve_rt_conn_shutdown_write(conn Ptr[Void]) Void
-
-export extern fn ms_serve_rt_conn_drain_peer(conn Ptr[Void]) Void
 
 export extern fn ms_serve_rt_conn_close(conn Ptr[Void]) Void
 
@@ -205,21 +203,21 @@ export extern fn ms_serve_rt_spawn(
 	detached UInt8,
 ) UInt64
 
-export extern fn ms_serve_rt_task_cancel(handle UInt64) Void
+export extern fn ms_task_cancel(handle UInt64) Void
 
 export extern fn ms_serve_rt_task_join(handle UInt64) Void
 
-export extern fn ms_serve_rt_token_new() UInt64
+export extern fn ms_token_new(flags UInt32) UInt64
 
 export extern fn ms_serve_rt_token_park_at(token UInt64, deadline_ns Int) Int32
 
-export extern fn ms_serve_rt_token_post(token UInt64) Void
+export extern fn ms_token_post(id, value UInt64) Void
 
-export extern fn ms_serve_rt_token_free(token UInt64) Void
+export extern fn ms_token_free(id UInt64) CInt
 
-export extern fn ms_serve_rt_shield_enter() Void
+export extern fn msrt_shield_enter() Void
 
-export extern fn ms_serve_rt_shield_exit() Void
+export extern fn msrt_shield_exit() Void
 
 export extern fn ms_serve_h2_set_on_header(
 	callbacks Ptr[Void],

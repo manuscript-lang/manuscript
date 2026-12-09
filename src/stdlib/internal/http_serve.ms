@@ -16,7 +16,7 @@ import (
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 	NativeServing,
-	ms_serve_deadline_after,
+	ms_sched_now,
 	ms_serve_int_to_ptr,
 	ms_serve_ptr_to_int,
 	ms_serve_realtime_seconds,
@@ -24,7 +24,6 @@ import (
 	ms_serve_rt_conn_admit,
 	ms_serve_rt_conn_close,
 	ms_serve_rt_conn_consume,
-	ms_serve_rt_conn_drain_peer,
 	ms_serve_rt_conn_fill,
 	ms_serve_rt_conn_get,
 	ms_serve_rt_conn_handshake,
@@ -36,17 +35,17 @@ import (
 	ms_serve_rt_conn_take_h2,
 	ms_serve_rt_conn_unadmit,
 	ms_serve_rt_conn_write_ptr,
-	ms_serve_rt_shield_enter,
-	ms_serve_rt_shield_exit,
 	ms_serve_rt_spawn,
-	ms_serve_rt_task_cancel,
 	ms_serve_rt_task_join,
-	ms_serve_rt_token_free,
-	ms_serve_rt_token_new,
 	ms_serve_rt_token_park_at,
-	ms_serve_rt_token_post,
 	ms_serve_slots_free,
 	ms_serve_slots_new,
+	ms_task_cancel,
+	ms_token_free,
+	ms_token_new,
+	ms_token_post,
+	msrt_shield_enter,
+	msrt_shield_exit,
 	msstd_serve_copy_bb,
 	msstd_serve_copy_ints,
 	msstd_serve_copy_str,
@@ -154,6 +153,8 @@ CONN_HAS_TLS := 6
 CONN_IS_H2 := 7
 CONN_IS_RESUMED := 8
 CONN_IS_CLOSING := 9
+CONN_EOF := 10
+CONN_CANCELLED := 11
 CONN_H2_HANDED := 13
 CONN_UNREAD_LEN := 14
 CONN_SET_IDLE := 0
@@ -241,6 +242,50 @@ extern type ServeEx {
 	req_blob_len, req_groups_addr, req_groups_len, req_vals_addr, req_vals_len Int64
 	h2_stream Ptr[H2Stream]?
 	ws_shared, dec_state, dec_remaining, dec_size_len, dec_trailer_len, has_tls, continue_sent, max_body, max_header, body_read Int64
+}
+
+export fn serve_addr_to_int(a UInt64) Int {
+	if a >= 9223372036854775808 {
+		return ((a - 9223372036854775808).to_int() or 0) + (-9223372036854775807 - 1)
+	}
+	return a.to_int() or 0
+}
+
+fn serve_deadline_after(t Int) Int {
+	if t < 0 { return -1 }
+
+	now := ms_sched_now()
+	if t >= 9223372036854775807 - now { return 9223372036854775807 }
+
+	return now + t
+}
+
+fn serve_drain_peer(c Ptr[Void]) Void {
+	if ms_serve_rt_conn_get(c, CONN_CANCELLED) != 0 { return }
+
+	ms_serve_rt_conn_shutdown_write(c)
+
+	pre := ms_serve_rt_conn_get(c, CONN_UNREAD_LEN)
+	if pre > 0 { ms_serve_rt_conn_consume(c, pre) }
+
+	dl := serve_deadline_after(50000000)
+	var d = 0
+
+	while d < 4096 and ms_serve_rt_conn_get(c, CONN_EOF) == 0 {
+		if ms_serve_rt_conn_fill(c, dl).to_int() != 0 { break }
+
+		n := ms_serve_rt_conn_get(c, CONN_UNREAD_LEN)
+		d += n
+		if n > 0 { ms_serve_rt_conn_consume(c, n) }
+	}
+}
+
+fn serve_token_post(token UInt64) Void {
+	if token != 0 { ms_token_post(token, 0) }
+}
+
+fn serve_token_free(token UInt64) Void {
+	if token != 0 { void ms_token_free(token) }
 }
 
 fn csize(v Int) CSize {
@@ -848,7 +893,7 @@ export fn serve_exchange_close(addr Int) Void {
 	rc := box.rt_conn
 
 	if rc != null {
-		hij := msstd_serve_rt_conn_take_hijacked(ms_serve_ptr_to_int(rc))
+		hij := msstd_serve_rt_conn_take_hijacked(serve_addr_to_int(rc.address()))
 
 		if hij.is_ok() {
 			hc := hij.get()
@@ -953,7 +998,7 @@ export fn serve_exchange_hijack(addr Int, response Bytes) NativeConnection! {
 	box.response_complete = 1
 	box.deadline_ns = -1
 	store_ex(p, box)
-	return ok(msstd_serve_rt_conn_hijack(ms_serve_ptr_to_int(rc)))
+	return ok(msstd_serve_rt_conn_hijack(serve_addr_to_int(rc.address())))
 }
 
 export fn serve_exchange_hijacked(addr Int) NativeConnection?! {
@@ -961,7 +1006,7 @@ export fn serve_exchange_hijacked(addr Int) NativeConnection?! {
 	rc := box.rt_conn
 	if rc == null { return ok(null) }
 
-	return msstd_serve_rt_conn_take_hijacked(ms_serve_ptr_to_int(rc))
+	return msstd_serve_rt_conn_take_hijacked(serve_addr_to_int(rc.address()))
 }
 
 export fn serve_exchange_take_leftover(addr Int) Bytes {
@@ -1359,7 +1404,7 @@ fn finish_h1_request(
 	if conn == null or slots == null { return false }
 
 	if fast.upgraded != 0 {
-		hij := msstd_serve_rt_conn_take_hijacked(ms_serve_ptr_to_int(conn))
+		hij := msstd_serve_rt_conn_take_hijacked(serve_addr_to_int(conn.address()))
 
 		if hij.is_ok() {
 			hc := hij.get()
@@ -1374,7 +1419,7 @@ fn finish_h1_request(
 		return false
 	}
 
-	late := fast.deadline_ns >= 0 and ms_serve_deadline_after(0) > fast.deadline_ns
+	late := fast.deadline_ns >= 0 and serve_deadline_after(0) > fast.deadline_ns
 
 	if (
 		failure == 0
@@ -1391,7 +1436,7 @@ fn finish_h1_request(
 		}
 
 		if not drained {
-			ms_serve_rt_conn_drain_peer(conn)
+			serve_drain_peer(conn)
 			return false
 		}
 
@@ -1451,7 +1496,7 @@ fn finish_h1_request(
 
 		if close_conn {
 			if not drained {
-				ms_serve_rt_conn_drain_peer(conn)
+				serve_drain_peer(conn)
 			} else {
 				ms_serve_rt_conn_shutdown_write(conn)
 			}
@@ -1516,7 +1561,7 @@ fn finish_h1_request(
 
 	if close_conn {
 		if ok_open and not drained {
-			ms_serve_rt_conn_drain_peer(conn)
+			serve_drain_peer(conn)
 		} else if ok_open {
 			ms_serve_rt_conn_shutdown_write(conn)
 		}
@@ -1574,7 +1619,7 @@ fn try_h1_unread(
 		)
 	}
 
-	req_deadline := ms_serve_deadline_after(timeout_ns)
+	req_deadline := serve_deadline_after(timeout_ns)
 
 	if pres.minor == 1 and pres.hosts == 0 {
 		return reject_h1_unread(
@@ -1766,7 +1811,7 @@ fn try_h1_unread(
 	watch_flag UInt8 := if dec_done and not pres.has_upgrade { 1 } else { 0 }
 	failure := ms_serve_rt_call_handler(
 		rt_conn,
-		ms_serve_ptr_to_int(ex_ptr),
+		serve_addr_to_int(ex_ptr.address()),
 		req_deadline,
 		watch_flag,
 	).to_int()
@@ -1892,7 +1937,7 @@ fn serve_h1_conn(rt_conn Ptr[Void]) Void {
 			}
 
 			if req_deadline < 0 or ulen == 0 {
-				req_deadline = ms_serve_deadline_after(timeout_ns)
+				req_deadline = serve_deadline_after(timeout_ns)
 			}
 
 			waiting := ulen == 0
@@ -1939,7 +1984,7 @@ fn serve_h1_conn(rt_conn Ptr[Void]) Void {
 fn h2_flush_writer(cptr Ptr[H2Conn]) Void {
 	c := cptr.read()
 	ng := c.ng
-	if ng != null and h2_want_write(ng) { ms_serve_rt_token_post(c.out_token) }
+	if ng != null and h2_want_write(ng) { serve_token_post(c.out_token) }
 }
 
 fn h2_writer_loop(raw Ptr[Void]) Void {
@@ -1962,7 +2007,7 @@ fn h2_writer_loop(raw Ptr[Void]) Void {
 		}
 
 		if chunk.len > 0 {
-			dl := ms_serve_deadline_after(c.write_timeout_ns)
+			dl := serve_deadline_after(c.write_timeout_ns)
 			wst := ms_serve_rt_conn_write_ptr(rc, chunk.ptr, chunk.len, dl).to_int()
 
 			if wst != MS_STATUS_OK {
@@ -2250,7 +2295,6 @@ fn find_h2_stream(cptr Ptr[H2Conn], stream_id Int) Ptr[H2Stream]? {
 
 fn remove_h2_stream(cptr Ptr[H2Conn], sp Ptr[H2Stream]) Void {
 	var c = cptr.read()
-	target := ms_serve_ptr_to_int(sp)
 	var prev Ptr[H2Stream]? = null
 	var cur = c.streams
 
@@ -2260,7 +2304,7 @@ fn remove_h2_stream(cptr Ptr[H2Conn], sp Ptr[H2Stream]) Void {
 
 		s := node.read()
 
-		if ms_serve_ptr_to_int(node) == target {
+		if node.equals(sp) {
 			p := prev
 
 			if p != null {
@@ -2284,7 +2328,7 @@ fn remove_h2_stream(cptr Ptr[H2Conn], sp Ptr[H2Stream]) Void {
 	rc := c.rt_conn
 	if rc != null { ms_serve_rt_conn_set(rc, CONN_SET_H2_ACTIVE_STREAMS, c.stream_count) }
 	if c.stream_count == 0 and c.settle_token != 0 {
-		ms_serve_rt_token_post(c.settle_token)
+		serve_token_post(c.settle_token)
 	}
 }
 
@@ -2292,7 +2336,7 @@ fn free_h2_stream(sp Ptr[H2Stream]) Void {
 	s := sp.read()
 	h2_chunk_free_all(s.inbox_head)
 	h2_free_fields_list(s.fields)
-	ms_serve_rt_token_free(s.token)
+	serve_token_free(s.token)
 	free(sp)
 }
 
@@ -2656,7 +2700,7 @@ fn h2_stream_entry(raw Ptr[Void]) Void {
 		swap_hdrs(slots, SLOT_REQ_BLOB, SLOT_REQ_GROUPS, SLOT_REQ_VALS, req_hdrs)
 		failure = ms_serve_rt_call_handler(
 			rt_conn,
-			ms_serve_ptr_to_int(ex_ptr),
+			serve_addr_to_int(ex_ptr.address()),
 			s.deadline_ns,
 			0,
 		).to_int()
@@ -2740,7 +2784,7 @@ fn spawn_h2_stream(cptr Ptr[H2Conn], ev H2EventNode) Void {
 			conn: cptr,
 			rt_conn: rc,
 			stream_id: ev_sid,
-			token: ms_serve_rt_token_new(),
+			token: ms_token_new(0),
 			task: 0,
 			inbox_head: null,
 			inbox_tail: null,
@@ -2748,7 +2792,7 @@ fn spawn_h2_stream(cptr Ptr[H2Conn], ev H2EventNode) Void {
 			end_in: if ev.end_stream != 0 { 1 } else { 0 },
 			reset: 0,
 			end_stream_init: if ev.end_stream != 0 { 1 } else { 0 },
-			deadline_ns: ms_serve_deadline_after(c.handler_timeout_ns),
+			deadline_ns: serve_deadline_after(c.handler_timeout_ns),
 			fields: ev.fields,
 			next: c.streams,
 		),
@@ -2793,7 +2837,7 @@ fn deliver_h2_data(cptr Ptr[H2Conn], stream_id Int, data Ptr[UInt8]?, len Int) B
 
 			s.inbox_tail = ch
 			store_h2_stream(found, s)
-			ms_serve_rt_token_post(s.token)
+			serve_token_post(s.token)
 			return false
 		}
 	}
@@ -2810,7 +2854,7 @@ fn wake_h2_window(cptr Ptr[H2Conn], stream_id Int) Void {
 			if c == null { break }
 
 			s := c.read()
-			ms_serve_rt_token_post(s.token)
+			serve_token_post(s.token)
 			cur = s.next
 		}
 
@@ -2818,7 +2862,7 @@ fn wake_h2_window(cptr Ptr[H2Conn], stream_id Int) Void {
 	}
 
 	found := find_h2_stream(cptr, stream_id)
-	if found != null { ms_serve_rt_token_post(found.read().token) }
+	if found != null { serve_token_post(found.read().token) }
 }
 
 fn pump_h2_unread(
@@ -2869,7 +2913,7 @@ fn pump_h2_unread(
 				var s = found.read()
 				s.end_in = 1
 				store_h2_stream(found, s)
-				ms_serve_rt_token_post(s.token)
+				serve_token_post(s.token)
 			}
 		} else if ev_kind == H2_EV_RST_STREAM {
 			found := find_h2_stream(cptr, ev_sid)
@@ -2878,8 +2922,8 @@ fn pump_h2_unread(
 				var s = found.read()
 				s.reset = 1
 				store_h2_stream(found, s)
-				ms_serve_rt_token_post(s.token)
-				if s.task != 0 { ms_serve_rt_task_cancel(s.task) }
+				serve_token_post(s.token)
+				if s.task != 0 { ms_task_cancel(s.task) }
 			}
 		} else if ev_kind == H2_EV_GOAWAY {
 			c2 := cptr.read()
@@ -2927,8 +2971,8 @@ fn serve_h2_conn(rt_conn Ptr[Void]) Void {
 	}
 
 	cptr Ptr[H2Conn] := cptr_opt
-	out_tok := ms_serve_rt_token_new()
-	settle_tok := ms_serve_rt_token_new()
+	out_tok := ms_token_new(0)
+	settle_tok := ms_token_new(0)
 	store_h2_conn(
 		cptr,
 		H2Conn(
@@ -2992,7 +3036,7 @@ fn serve_h2_conn(rt_conn Ptr[Void]) Void {
 			ms_serve_rt_conn_idle_list(rt_conn)
 		}
 
-		idle_dl := if idle_now { ms_serve_deadline_after(timeout_ns) } else { -1 }
+		idle_dl := if idle_now { serve_deadline_after(timeout_ns) } else { -1 }
 		fst := ms_serve_rt_conn_fill(rt_conn, idle_dl).to_int()
 
 		if idle_now and ms_serve_rt_conn_idle_unlist(rt_conn) != 0 {
@@ -3019,18 +3063,18 @@ fn serve_h2_conn(rt_conn Ptr[Void]) Void {
 			cur = sr.next
 			sr.reset = 1
 			store_h2_stream(sp, sr)
-			ms_serve_rt_token_post(sr.token)
-			if sr.task != 0 { ms_serve_rt_task_cancel(sr.task) }
+			serve_token_post(sr.token)
+			if sr.task != 0 { ms_task_cancel(sr.task) }
 		}
 
-		ms_serve_rt_shield_enter()
+		msrt_shield_enter()
 		while cptr.read().stream_count > 0 {
 			void ms_serve_rt_token_park_at(ce.settle_token, -1)
 		}
-		ms_serve_rt_shield_exit()
+		msrt_shield_exit()
 	}
 
-	ms_serve_rt_token_post(ce.out_token)
+	serve_token_post(ce.out_token)
 	ms_serve_rt_task_join(ce.writer_task)
 
 	if not taken {
@@ -3038,8 +3082,8 @@ fn serve_h2_conn(rt_conn Ptr[Void]) Void {
 		h2_session_free(ng)
 	}
 
-	ms_serve_rt_token_free(ce.out_token)
-	ms_serve_rt_token_free(ce.settle_token)
+	serve_token_free(ce.out_token)
+	serve_token_free(ce.settle_token)
 	free(cptr)
 }
 
