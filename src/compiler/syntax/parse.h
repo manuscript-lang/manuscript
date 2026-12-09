@@ -1,4 +1,4 @@
-/* syntax/parse.h: the strict and partial parsers. */
+/* syntax/parse.h: the parser. */
 #ifndef MS_SYNTAX_PARSE_H
 #define MS_SYNTAX_PARSE_H
 
@@ -16,7 +16,9 @@ bool ms_parse_imports_only(MsArena *arena, MsNames *names, MsSpan source, MsModu
 bool ms_parse_bodies(MsArena *arena, MsNames *names, MsSpan source, const MsBodyRange *lazy, size_t nlazy,
                      MsBodyRange **log, size_t *nlog, MsModule *module, MsDiag *diag);
 bool ms_parse_body(MsArena *arena, MsNames *names, MsSpan source, MsBodyRange range, MsStmts *out, MsDiag *diag);
-bool ms_parse_partial(MsArena *arena, MsNames *names, MsSpan source, MsModule *module, MsDiag **diags,
-                      size_t *ndiags);
+/* A parser for a source `ms_parse` rejects: fills `module` with the declarations that do parse and lists every problem
+ * in `*diags`. The tools pass `ms_parse_partial` (tooling/partial.h) to the project loader. */
+typedef bool (*MsParsePartialFn)(MsArena *arena, MsNames *names, MsSpan source, MsModule *module, MsDiag **diags,
+                                 size_t *ndiags);
 
 #endif

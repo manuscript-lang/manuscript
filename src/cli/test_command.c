@@ -11,7 +11,7 @@
 #include "base/path.h"
 #include "tooling/checked_input.h"
 #include "compiler/project/project.h"
-#include "compiler/syntax/diag_json.h"
+#include "tooling/diag_json.h"
 #include "cli/invocation.h"
 #include "cli/pipeline.h"
 #include "cli/test_document.h"

@@ -9,7 +9,7 @@
 #include "base/message.h"
 #include "base/strbuild.h"
 #include "cli/invocation_rules.h"
-#include "compiler/syntax/diag_json.h"
+#include "tooling/diag_json.h"
 #include "tooling/guide.h"
 
 enum { DOC_FORMAT = 2 };

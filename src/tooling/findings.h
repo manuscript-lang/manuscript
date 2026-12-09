@@ -6,7 +6,7 @@
 #include "base/strbuild.h"
 #include "compiler/check/program.h"
 #include "compiler/project/project.h"
-#include "compiler/syntax/diag.h"
+#include "tooling/diag_json.h"
 #include "tooling/lint.h"
 
 /* One diagnostic ready to print: the file it is in, its phase and its text. A lint finding has no phase; it carries

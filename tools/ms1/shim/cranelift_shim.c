@@ -1,5 +1,5 @@
 /* Owns the Manuscript `extern fn` C ABI bridge over `cranelift_inproc.c` and `cranelift.h` (see cranelift_shim.h). */
-#include "compiler/emit_cl/cranelift_shim.h"
+#include "cranelift_shim.h"
 
 #include <string.h>
 

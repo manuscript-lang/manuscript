@@ -7,23 +7,6 @@
 
 /* ---- TOML subset parser ---- */
 
-typedef struct TomlTable { MsSpan name; MsPos at; } TomlTable;
-typedef enum TomlKind { TOML_OTHER, TOML_STRING, TOML_ARRAY, TOML_TABLE } TomlKind;
-typedef struct TomlValue { MsSpan key, text; bool is_string; MsPos at; } TomlValue;
-typedef struct TomlEntry {
-  int32_t table;
-  MsSpan key, text;
-  TomlKind kind;
-  size_t first, count;
-  MsPos key_at, value_at;
-} TomlEntry;
-
-MS_LIST_DEFINE(TomlTableList, toml_table_list, TomlTable)
-MS_LIST_DEFINE(TomlEntryList, toml_entry_list, TomlEntry)
-MS_LIST_DEFINE(TomlValueList, toml_value_list, TomlValue)
-
-typedef struct TomlDocument { TomlTableList tables; TomlEntryList entries; TomlValueList values; } TomlDocument;
-
 typedef struct Scanner {
   MsArena *arena;
   MsSpan text;
@@ -187,7 +170,7 @@ static int64_t find_doc_entry(const TomlDocument *doc, int32_t table, MsSpan key
   return -1;
 }
 
-static int32_t find_table_name(const TomlDocument *doc, MsSpan name) {
+int32_t ms_toml_find_table(const TomlDocument *doc, MsSpan name) {
   const TomlTable *hit = ms_project_find_key(doc->tables.ptr, doc->tables.len, sizeof(TomlTable), name);
   return hit != NULL ? (int32_t)(hit - doc->tables.ptr) : -1;
 }
@@ -235,7 +218,7 @@ static bool read_header(Scanner *s, size_t at, size_t end) {
     MsSpan key = {0};
     if (!read_key(s, &i, close, &key)) return false;
     if (i != close) return fail_toml(s, at, "unsupported table header");
-    int32_t table = find_table_name(s->document, ms_span_of_text("dependencies"));
+    int32_t table = ms_toml_find_table(s->document, ms_span_of_text("dependencies"));
     if (table < 0) {
       toml_table_list_push(&s->document->tables, (TomlTable){.name = ms_span_of_text("dependencies"), .at = position_at(s, at)});
       table = (int32_t)s->document->tables.len - 1;
@@ -244,7 +227,7 @@ static bool read_header(Scanner *s, size_t at, size_t end) {
     s->open = table_entry(s, table, key, position_at(s, at));
     return true;
   }
-  if (find_table_name(s->document, name) >= 0) return fail_toml(s, at, "duplicate key");
+  if (ms_toml_find_table(s->document, name) >= 0) return fail_toml(s, at, "duplicate key");
   toml_table_list_push(&s->document->tables, (TomlTable){.name = ms_arena_copy(s->arena, name), .at = position_at(s, at)});
   return true;
 }
@@ -296,7 +279,7 @@ static bool read_assignment(Scanner *s, size_t at, size_t end) {
   return true;
 }
 
-static bool toml_parse(MsArena *arena, MsSpan text, size_t bom, TomlDocument *out, MsPos *error_at, MsSpan *error_text) {
+bool ms_toml_parse(MsArena *arena, MsSpan text, size_t bom, TomlDocument *out, MsPos *error_at, MsSpan *error_text) {
   _Static_assert(offsetof(TomlTable, name) == 0 && offsetof(TomlValue, key) == 0, "key must be at offset 0");
   Scanner s = {.arena = arena, .text = text, .bom = bom, .document = out, .open = -1};
   while (s.at <= text.len) {
@@ -312,7 +295,7 @@ static bool toml_parse(MsArena *arena, MsSpan text, size_t bom, TomlDocument *ou
   return true;
 }
 
-static void toml_free(TomlDocument *document) {
+void ms_toml_free(TomlDocument *document) {
   toml_table_list_free(&document->tables);
   toml_entry_list_free(&document->entries);
   toml_value_list_free(&document->values);
@@ -339,7 +322,7 @@ static bool fail_prefixed(Reader *r, MsPos at, MsSpan prefix, MsSpan why) {
 }
 
 static const TomlEntry *find_entry(const Reader *r, const char *table, MsSpan key) {
-  const int32_t t = find_table_name(r->document, ms_span_of_text(table));
+  const int32_t t = ms_toml_find_table(r->document, ms_span_of_text(table));
   const int64_t hit = t < 0 ? -1 : find_doc_entry(r->document, t, key);
   return hit < 0 ? NULL : &r->document->entries.ptr[hit];
 }
@@ -746,176 +729,13 @@ bool ms_manifest_read(MsArena *arena, MsSpan filename, MsManifest *out, MsProjec
   Reader reader = {.arena = arena, .out = out, .document = &doc, .error = error};
   MsPos at = {0};
   MsSpan msg = {0};
-  bool ok = (toml_parse(arena, stripped, bom, &doc, &at, &msg) || fail_at(&reader, at, msg)) && read_tables(&reader);
+  bool ok = (ms_toml_parse(arena, stripped, bom, &doc, &at, &msg) || fail_at(&reader, at, msg)) && read_tables(&reader);
   ms_project_sort_spans(out->dependencies.ptr, out->dependencies.len, sizeof(MsDependency));
   ms_project_sort_spans(out->path_dependencies.ptr, out->path_dependencies.len, sizeof(MsManifestName));
   ms_project_sort_spans(out->allowed_effects.ptr, out->allowed_effects.len, sizeof(MsAllowedEffects));
   out->lint.rules = out->lint_settings.ptr;
   out->lint.rule_count = out->lint_settings.len;
   ok = ok && check_project(&reader);
-  toml_free(&doc);
+  ms_toml_free(&doc);
   return ok;
-}
-
-/* ---- surgical manifest edits (`ms add` and `ms remove`) ---- */
-
-typedef struct Lines { MsSpan text; size_t *starts; size_t count; bool crlf; } Lines;
-typedef struct Items { size_t header, keys, *bound, *entry; } Items;
-
-static size_t line_off(const Lines *lines, size_t line) { return line < lines->count ? lines->starts[line] : lines->text.len; }
-
-static bool blank_or_comment(const Lines *lines, size_t line) {
-  size_t at = lines->starts[line], end = line_off(lines, line + 1);
-  while (at < end && (lines->text.ptr[at] == ' ' || lines->text.ptr[at] == '\t' || lines->text.ptr[at] == '\n')) at++;
-  return at == end || lines->text.ptr[at] == '#';
-}
-
-static size_t prefix_start(const Lines *lines, size_t line, size_t floor) {
-  while (line > floor && blank_or_comment(lines, line - 1)) line--;
-  return line;
-}
-
-static bool edit_begin(MsArena *arena, MsSpan text, Lines *lines, TomlDocument *doc, MsSpan *error) {
-  const MsSpan clean = ms_project_strip_bom(text, NULL);
-  MsStrBuild out = ms_strbuild_new();
-  for (size_t i = 0; i < clean.len; i++) {
-    if (clean.ptr[i] == '\r' && i + 1 < clean.len && clean.ptr[i + 1] == '\n') lines->crlf = true;
-    else ms_strbuild_append_byte(&out, clean.ptr[i]);
-  }
-  lines->text = ms_message_take_builder(arena, &out);
-  size_t count = 1;
-  for (size_t i = 0; i + 1 < lines->text.len; i++) count += lines->text.ptr[i] == '\n';
-  lines->starts = MS_ARENA_NEW_ARRAY(arena, size_t, count);
-  lines->count = lines->text.len == 0 ? 0 : count;
-  for (size_t i = 0, line = 0; i < lines->text.len; i++) if (i == 0 || lines->text.ptr[i - 1] == '\n') lines->starts[line++] = i;
-  MsPos at = {0};
-  MsSpan message = {0};
-  if (!toml_parse(arena, lines->text, 0, doc, &at, &message)) {
-    toml_free(doc);
-    return ms_project_fail_spanf(arena, error, "ms.toml is not valid TOML: %S", message);
-  }
-  return true;
-}
-
-static MsSpan edit_finish(MsArena *arena, const Lines *lines, TomlDocument *doc, MsStrBuild *edited) {
-  MsSpan result = ms_strbuild_span(edited);
-  if (lines->crlf) {
-    MsStrBuild out = ms_strbuild_new();
-    for (size_t i = 0; i < result.len; i++) {
-      if (result.ptr[i] == '\n') ms_strbuild_append_byte(&out, '\r');
-      ms_strbuild_append_byte(&out, result.ptr[i]);
-    }
-    result = ms_message_take_builder(arena, &out);
-  } else {
-    result = ms_arena_copy(arena, result);
-  }
-  ms_strbuild_free(edited);
-  toml_free(doc);
-  return result;
-}
-
-static bool table_items(MsArena *arena, const Lines *lines, const TomlDocument *doc, const char *name, MsSpan find,
-                        Items *items, size_t *found_out) {
-  if (found_out != NULL) *found_out = 0;
-  const int32_t index = find_table_name(doc, ms_span_of_text(name));
-  if (index < 0) return false;
-  *items = (Items){.header = doc->tables.ptr[index].at.line - 1,
-                   .entry = MS_ARENA_NEW_ARRAY(arena, size_t, doc->entries.len + 1),
-                   .bound = MS_ARENA_NEW_ARRAY(arena, size_t, doc->entries.len + 2)};
-  for (size_t i = 0; i < doc->entries.len; i++) {
-    if (doc->entries.ptr[i].table != index) continue;
-    items->entry[items->keys++] = i;
-    if (found_out != NULL && ms_span_equal(doc->entries.ptr[i].key, find)) *found_out = items->keys;
-  }
-  size_t end = lines->count;
-  if ((size_t)index + 1 < doc->tables.len) end = prefix_start(lines, doc->tables.ptr[index + 1].at.line - 1, items->header + 1);
-  else while (end > items->header + 1 && blank_or_comment(lines, end - 1)) end--;
-  items->bound[0] = prefix_start(lines, items->header, 0);
-  for (size_t k = 0; k < items->keys; k++) {
-    items->bound[k + 1] = prefix_start(lines, doc->entries.ptr[items->entry[k]].key_at.line - 1, items->bound[k] + 1);
-  }
-  items->bound[items->keys + 1] = end;
-  return true;
-}
-
-static void append_lines(const Lines *lines, MsStrBuild *out, size_t from, size_t to) {
-  ms_strbuild_append(out, ms_span_of(lines->text.ptr + line_off(lines, from), line_off(lines, to) - line_off(lines, from)));
-}
-
-static void add_entry(MsArena *arena, const Lines *lines, const TomlDocument *doc, const char *name, MsSpan entry, MsStrBuild *out) {
-  Items items;
-  const bool exists = table_items(arena, lines, doc, name, (MsSpan){0}, &items, NULL);
-  const size_t at = exists ? items.bound[items.keys + 1] : lines->count;
-  append_lines(lines, out, 0, at);
-  const MsSpan before = ms_strbuild_span(out);
-  if (before.len > 0 && before.ptr[before.len - 1] != '\n') ms_strbuild_append_byte(out, '\n');
-  if (!exists) { if (before.len > 0) ms_strbuild_append_byte(out, '\n'); ms_strbuild_printf(out, "[%s]\n", name); }
-  ms_strbuild_append(out, entry);
-  if (exists) append_lines(lines, out, at, lines->count);
-}
-
-bool ms_edit_add_dependency(MsArena *arena, MsSpan text, const MsDependencyEdit *dependency, MsSpan *out, MsSpan *error) {
-  Lines lines = {0};
-  TomlDocument doc = {0};
-  if (!edit_begin(arena, text, &lines, &doc, error)) return false;
-  Items items;
-  size_t found = 0;
-  if (table_items(arena, &lines, &doc, "dependencies", dependency->name, &items, &found) && found != 0) {
-    toml_free(&doc);
-    return ms_project_fail_spanf(arena, error, "%S is already in [dependencies]; run `ms remove %S` first, or edit its entry",
-                                 dependency->name, dependency->name);
-  }
-  const char *kk = dependency->kind == MS_SOURCE_TAG ? "tag" : dependency->kind == MS_SOURCE_SHA ? "sha" : "version";
-  const MsSpan entry = ms_message_format(arena, "%S = { url = %S, %s = %S }\n", ms_project_quote(arena, dependency->name),
-                                         ms_project_quote(arena, dependency->url), kk, ms_project_quote(arena, dependency->pin));
-  MsStrBuild edited = ms_strbuild_new();
-  add_entry(arena, &lines, &doc, "dependencies", entry, &edited);
-  *out = edit_finish(arena, &lines, &doc, &edited);
-  return true;
-}
-
-bool ms_edit_allow_effects(MsArena *arena, MsSpan text, MsSpan name, const MsSpan *effects, size_t count, MsSpan *out, MsSpan *error) {
-  Lines lines = {0};
-  TomlDocument doc = {0};
-  if (!edit_begin(arena, text, &lines, &doc, error)) return false;
-  const MsSpan entry = ms_message_format(arena, "%S = [%S]\n", ms_project_quote(arena, name),
-                                         ms_project_join_spans(arena, effects, count, ", ", true));
-  MsStrBuild edited = ms_strbuild_new();
-  Items items;
-  size_t existing = 0;
-  (void)table_items(arena, &lines, &doc, "effects", name, &items, &existing);
-  if (existing != 0) {
-    append_lines(&lines, &edited, 0, doc.entries.ptr[items.entry[existing - 1]].key_at.line - 1);
-    ms_strbuild_append(&edited, entry);
-    append_lines(&lines, &edited, items.bound[existing + 1], lines.count);
-  } else {
-    add_entry(arena, &lines, &doc, "effects", entry, &edited);
-  }
-  *out = edit_finish(arena, &lines, &doc, &edited);
-  return true;
-}
-
-static bool mark_removal(MsArena *arena, const Lines *lines, const TomlDocument *doc, const char *table_name, MsSpan name, bool *drop) {
-  Items items;
-  size_t key = 0;
-  if (!table_items(arena, lines, doc, table_name, name, &items, &key) || key == 0) return false;
-  const size_t from = items.keys == 1 ? items.bound[0] : items.bound[key], to = items.keys == 1 ? items.bound[2] : items.bound[key + 1];
-  for (size_t line = from; line < to; line++) drop[line] = true;
-  return true;
-}
-
-bool ms_edit_remove_dependency(MsArena *arena, MsSpan text, MsSpan name, MsSpan *out, MsSpan *error) {
-  Lines lines = {0};
-  TomlDocument doc = {0};
-  if (!edit_begin(arena, text, &lines, &doc, error)) return false;
-  bool *drop = MS_ARENA_NEW_ARRAY(arena, bool, lines.count + 1);
-  if (!mark_removal(arena, &lines, &doc, "dependencies", name, drop)) {
-    toml_free(&doc);
-    return ms_project_fail_spanf(arena, error, "%S is not in [dependencies]", name);
-  }
-  (void)mark_removal(arena, &lines, &doc, "effects", name, drop);
-  MsStrBuild edited = ms_strbuild_new();
-  for (size_t line = 0; line < lines.count; line++) if (!drop[line]) append_lines(&lines, &edited, line, line + 1);
-  *out = edit_finish(arena, &lines, &doc, &edited);
-  return true;
 }

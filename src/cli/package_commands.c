@@ -11,7 +11,8 @@
 #include "base/file.h"
 #include "base/message.h"
 #include "base/path.h"
-#include "compiler/project/manifest.h"
+#include "cli/manifest_edit.h"
+#include "cli/package_solve.h"
 #include "compiler/project/project.h"
 #include "cli/package_fetch.h"
 

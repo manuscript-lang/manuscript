@@ -9,8 +9,7 @@ ms_library(ms_mir compiler/mir
 
 ms_library(ms_syntax compiler/syntax
   SOURCES
-    format.c format_layout.c format_passes.c lex.c lex_scan.c parse.c parse_decl.c parse_expr.c parse_stmt.c
-    parse_type.c partial.c syntax.c
+    lex.c lex_scan.c parse.c parse_decl.c parse_expr.c parse_stmt.c parse_type.c syntax.c
   LINK ms_base)
 
 # The bundled standard library is generated from src/stdlib/ at build time.
@@ -32,7 +31,7 @@ add_custom_command(
   COMMENT "Indexing bundled function bodies")
 ms_library(ms_project compiler/project
   SOURCES
-    lint_config.c load.c manifest.c project.c solve.c ${std_embedded} ${std_bodies}
+    lint_config.c load.c lock.c manifest.c project.c ${std_embedded} ${std_bodies}
   LINK ms_syntax ms_base)
 
 ms_library(ms_llvm compiler/llvm
@@ -40,9 +39,10 @@ ms_library(ms_llvm compiler/llvm
     llvm_inproc.c
   LINK ms_base)
 
+# The two shims ms1 (tools/ms1) links: their archives stay where its scripts look for them.
 ms_library(ms_llvm_shim compiler/llvm
   SOURCES
-    llvm_inproc.c llvm_shim.c
+    llvm_inproc.c ${CMAKE_SOURCE_DIR}/tools/ms1/shim/llvm_shim.c
   LINK ms_base)
 
 ms_library(ms_emit compiler/emit
@@ -57,7 +57,7 @@ ms_library(ms_emit_cl compiler/emit_cl
 
 ms_library(ms_cranelift_shim compiler/emit_cl
   SOURCES
-    cranelift_inproc.c cranelift_shim.c
+    cranelift_inproc.c ${CMAKE_SOURCE_DIR}/tools/ms1/shim/cranelift_shim.c
   LINK ms_base)
 
 ms_library(ms_link compiler/link
@@ -67,7 +67,7 @@ ms_library(ms_link compiler/link
 
 ms_library(ms_check compiler/check
   SOURCES
-    scope_walk.c effects.c check.c declare.c
+    scope_walk.c targets.c check.c declare.c
     imports.c resolve.c methods.c implements.c types.c
     bodies.c exprs.c exprs_ops.c calls.c call_target.c call_report.c match.c
     diagnose.c externs.c mod_cache.c mod_codec.c
@@ -86,10 +86,10 @@ ms_library(ms_opt compiler/opt
     opt_simplify_fold.c opt_sortgen.c opt_sortthunk.c opt_strfast.c opt_strfuse.c opt_unwind.c
   LINK ms_mir ms_base m)
 
-ms_executable(opt_unit compiler/opt SOURCES opt_fuse_unit.c LINK ms_opt ms_mir ms_base)
+ms_executable(opt_unit compiler/opt SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/opt_fuse_unit.c LINK ms_opt ms_mir ms_base)
 add_test(NAME opt_fuse COMMAND opt_unit)
 
-ms_executable(mir_c_abi_unit compiler/mir SOURCES mir_c_abi_unit.c LINK ms_mir ms_base)
+ms_executable(mir_c_abi_unit compiler/mir SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/mir_c_abi_unit.c LINK ms_mir ms_base)
 add_test(NAME mir_c_abi COMMAND mir_c_abi_unit)
 
 ms_library(ms_lower compiler/lower

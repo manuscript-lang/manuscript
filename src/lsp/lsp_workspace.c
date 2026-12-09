@@ -7,7 +7,7 @@
 #include "base/file.h"
 #include "base/message.h"
 #include "base/path.h"
-#include "compiler/syntax/parse.h"
+#include "tooling/partial.h"
 #include "lsp/lsp_analysis.h"
 #include "tooling/inspect.h"
 

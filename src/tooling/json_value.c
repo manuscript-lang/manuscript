@@ -1,7 +1,7 @@
 /* Owns json_value.h. */
 #include "tooling/json_value.h"
 
-#include "compiler/syntax/diag_json.h"
+#include "tooling/diag_json.h"
 
 enum { JSON_MAX_DEPTH = 1024 };
 

@@ -13,6 +13,7 @@
 #include "base/safe.h"
 #include "compiler/project/lint_config.h"
 #include "compiler/syntax/ast.h"
+#include "compiler/syntax/parse.h"
 #include "compiler/syntax/pos.h"
 
 /* ---- errors ---- */
@@ -125,6 +126,7 @@ typedef struct MsGraph {
   MsLintConfig lint;   /* the manifest's [lint] tables, or the defaults */
   bool library;        /* a manifest without an entry */
   bool deferred_parse; /* at least one module in `modules` was loaded with `imports_only` */
+  MsParsePartialFn partial; /* the load's `partial`, kept for `ms_project_finish_parse` */
 } MsGraph;
 
 typedef struct MsLoadOptions {
@@ -132,8 +134,9 @@ typedef struct MsLoadOptions {
   bool project_sources;     /* add every source file of a manifest's project too (`ms check`) */
   const MsOverlay *overlay; /* unsaved contents in place of disk, or NULL */
   MsSpan entry_std_name;    /* `math/math.ms` when the entry file stands for that bundled module (an editor's virtual copy); else empty */
-  bool recover;             /* a module that does not parse keeps the declarations that do, its problems left in
-                               the graph's diagnostics: editor use */
+  MsParsePartialFn partial; /* reports every problem of a module that does not parse; NULL reports the first only */
+  bool recover;             /* with `partial`: a module that does not parse keeps the declarations that do, its
+                               problems left in the graph's diagnostics: editor use */
   bool imports_only;        /* parse only leading `import` headers (for `.mslink` probes); call
                                `ms_project_finish_parse` before checking */
   const MsSpan *extra_files; /* more standalone files loaded with the first (`ms test a.ms b.ms`); the source root widens to
