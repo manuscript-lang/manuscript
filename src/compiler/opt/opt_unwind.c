@@ -23,73 +23,23 @@ static bool find_pause_resume(const MirModule *m, MsName *pause, MsName *resume)
 
 /* ---- opt_unwind_sites ---- */
 
-typedef struct SiteState {
-  bool normal, fault;
-} SiteState;
-
-static SiteState walk_block(const MirModule *m, const bool *parks, MirFunc *f, size_t bi, bool entry, bool rewrite,
-                            bool *changed) {
-  MirInstList *insts = &f->blocks.ptr[bi].insts;
-  bool pending = entry;
-  bool faulted = false;
-  MirValue site = MIR_NONE;
-  for (size_t k = 0; k < insts->len; k++) {
-    MirInst *inst = &insts->ptr[k];
-    if (is_unwinding_call(m, inst)) {
-      if (rewrite && !pending && !faulted) {
-        inst->op = MOP_BConst;
-        inst->imm = (MirImm){.tag = MI_BOOL, .a = 0};
-        *changed = true;
-      }
-      pending = false;
-      faulted = false;
-      site = MIR_NONE;
-    } else if (inst->op == MOP_FaultSite) {
-      faulted = true;
-      site = inst->res;
-    } else if (mir_inst_parks(m, parks, inst)) {
-      pending = true;
-    }
-  }
-  const MirTerm *term = &f->blocks.ptr[bi].term;
-  const bool on_fault_site = term->kind == MT_CONDBR && site != MIR_NONE && term->value == site;
-  return (SiteState){.normal = pending || (faulted && !on_fault_site), .fault = pending || faulted};
-}
-
 bool opt_unwind_sites(MirModule *m) {
   MsArena arena = ms_arena_new();
   const bool *parks = mir_parking_funcs(&arena, m);
   bool changed = false;
   for (size_t fi = 0; fi < m->funcs.len; fi++) {
     MirFunc *f = &m->funcs.ptr[fi];
-    const size_t n = f->blocks.len;
-    bool *entry = MS_ARENA_NEW_ARRAY(&arena, bool, n + 1);
-    bool *queued = MS_ARENA_NEW_ARRAY(&arena, bool, n + 1);
-    uint32_t *work = MS_ARENA_NEW_ARRAY(&arena, uint32_t, 2 * n + 1);
-    size_t head = 0, tail = 0;
-    for (size_t at = 0; at < n; at++) {
-      queued[at] = true;
-      work[tail++] = (uint32_t)at;
-    }
-    while (head < tail) {
-      const size_t bi = work[head++];
-      queued[bi] = false;
-      const SiteState out = walk_block(m, parks, f, bi, entry[bi], false, &changed);
-      const MirTerm *term = &f->blocks.ptr[bi].term;
-      for (uint32_t k = 0; k < mir_term_ntargets(term); k++) {
-        const MirBlock to = mir_term_target_const(term, k)->block;
-        const bool pending = term->kind == MT_CONDBR && k == 1 ? out.normal : out.fault;
-        if (pending && !entry[to]) {
-          entry[to] = true;
-          if (!queued[to]) {
-            queued[to] = true;
-            work[tail++] = to;
-          }
-        }
+    const bool *entry = mir_unwind_entries(&arena, m, parks, f);
+    for (size_t bi = 0; bi < f->blocks.len; bi++) {
+      MirInstList *insts = &f->blocks.ptr[bi].insts;
+      MirUnwindState state = {.pending = entry[bi], .site = MIR_NONE};
+      for (size_t k = 0; k < insts->len; k++) {
+        const MirUnwindState before = state;
+        if (!mir_unwind_step(m, parks, &insts->ptr[k], &state) || before.pending || before.faulted) continue;
+        insts->ptr[k].op = MOP_BConst;
+        insts->ptr[k].imm = (MirImm){.tag = MI_BOOL, .a = 0};
+        changed = true;
       }
-    }
-    for (size_t bi = 0; bi < n; bi++) {
-      (void)walk_block(m, parks, f, bi, entry[bi], true, &changed);
     }
   }
   ms_arena_free(&arena);

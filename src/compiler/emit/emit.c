@@ -18,6 +18,7 @@ static const EmitLeafKind LEAF_KINDS[MIR_LEAF_COUNT] = {
     [MIR_LEAF_N16] = {"i64", "i16", EMIT_SEXT},     [MIR_LEAF_N32] = {"i64", "i32", EMIT_SEXT},
     [MIR_LEAF_U8] = {"i64", "i8", EMIT_ZEXT},       [MIR_LEAF_U16] = {"i64", "i16", EMIT_ZEXT},
     [MIR_LEAF_U32] = {"i64", "i32", EMIT_ZEXT},     [MIR_LEAF_F32] = {"double", "float", EMIT_FPEXT},
+    [MIR_LEAF_PTR] = {"ptr", "ptr", EMIT_SAME},
 };
 
 const EmitLeafKind *emit_leaf_kind(MirLeaf leaf) { return &LEAF_KINDS[leaf < MIR_LEAF_COUNT ? leaf : MIR_LEAF_I64]; }
@@ -87,9 +88,12 @@ static bool write_ptr_word(EmitCx *cx, MirValue res, MirRef ref, const char *err
     cx->why = err;
     return false;
   }
-  ms_strbuild_printf(cx->out, "  %%v%u = ptrtoint ptr ", res);
+  MsStrBuild *out = cx->out, symbol = ms_strbuild_new();
+  cx->out = &symbol;
   write_ref(cx, ref);
-  ms_strbuild_append_text(cx->out, " to i64\n");
+  cx->out = out;
+  emit_define_leaf(cx, res, 0, MIR_LEAF_PTR, ms_strbuild_span(&symbol));
+  ms_strbuild_free(&symbol);
   return true;
 }
 
@@ -370,7 +374,7 @@ static void emit_declarations(EmitCx *cx) {
     if (!listed) declare_extern(cx, def);
   }
   static const struct { const char *name, *decl; } BUILTINS[] = {
-      {"msrt_alloc", "declare i64 @msrt_alloc(i64)\n"},
+      {"msrt_alloc", "declare ptr @msrt_alloc(i64)\n"},
       {"msrt_realloc", "declare i64 @msrt_realloc(i64, i64)\n"},
       {"msrt_free", "declare void @msrt_free(ptr)\n"},
       {"msrt_string_free", "declare void @msrt_string_free(ptr)\n"},
@@ -497,15 +501,21 @@ bool link_emit_tables_set(MsSpan llvm, const MsSpan *table_symbols, uint32_t cou
 #define EMIT_TBAA_SCALAR_TAG 900002
 #define EMIT_TBAA_HEADER 900003
 #define EMIT_TBAA_HEADER_TAG 900004
+#define EMIT_TBAA_MEMORY 900008
+#define EMIT_TBAA_FLAG 900010
 
 static void write_tbaa(MsStrBuild *out) {
   ms_strbuild_printf(out,
                      "!%d = !{!\"ms.tbaa\"}\n!%d = !{!\"ms.scalar-elem\", !%d, i64 0}\n!%d = !{!%d, !%d, i64 0}\n"
                      "!%d = !{!\"ms.list-header\", !%d, i64 0}\n!%d = !{!%d, !%d, i64 0}\n!%d = !{}\n"
-                     "!%d = !{!\"branch_weights\", i32 1, i32 64}\n!%d = !{!\"branch_weights\", i32 64, i32 1}\n",
-                     EMIT_TBAA_ROOT, EMIT_TBAA_SCALAR, EMIT_TBAA_ROOT, EMIT_TBAA_SCALAR_TAG, EMIT_TBAA_SCALAR,
-                     EMIT_TBAA_SCALAR, EMIT_TBAA_HEADER, EMIT_TBAA_ROOT, EMIT_TBAA_HEADER_TAG, EMIT_TBAA_HEADER,
-                     EMIT_TBAA_HEADER, EMIT_METADATA_EMPTY, EMIT_PROF_FIRST_COLD, EMIT_PROF_SECOND_COLD);
+                     "!%d = !{!\"branch_weights\", i32 1, i32 64}\n!%d = !{!\"branch_weights\", i32 64, i32 1}\n"
+                     "!%d = !{!\"ms.memory\", !%d, i64 0}\n!%d = !{!%d, !%d, i64 0}\n"
+                     "!%d = !{!\"ms.unwinding\", !%d, i64 0}\n!%d = !{!%d, !%d, i64 0}\n",
+                     EMIT_TBAA_ROOT, EMIT_TBAA_SCALAR, EMIT_TBAA_MEMORY, EMIT_TBAA_SCALAR_TAG, EMIT_TBAA_SCALAR,
+                     EMIT_TBAA_SCALAR, EMIT_TBAA_HEADER, EMIT_TBAA_MEMORY, EMIT_TBAA_HEADER_TAG, EMIT_TBAA_HEADER,
+                     EMIT_TBAA_HEADER, EMIT_METADATA_EMPTY, EMIT_PROF_FIRST_COLD, EMIT_PROF_SECOND_COLD,
+                     EMIT_TBAA_MEMORY, EMIT_TBAA_ROOT, EMIT_TBAA_MEMORY_TAG, EMIT_TBAA_MEMORY, EMIT_TBAA_MEMORY,
+                     EMIT_TBAA_FLAG, EMIT_TBAA_ROOT, EMIT_TBAA_FLAG_TAG, EMIT_TBAA_FLAG, EMIT_TBAA_FLAG);
 }
 
 static MsSpan file_basename(MsSpan name) {
@@ -562,6 +572,7 @@ static bool emit_unit(const MirModule *module, const MirData *data, const MirCgu
   }
   EmitHints hints = {.arena = ms_arena_new()};
   hints.purity = MS_ARENA_NEW_ARRAY(&hints.arena, uint8_t, module->funcs.len);
+  cx.parks = mir_parking_funcs(&hints.arena, module);
   bool ok = true;
   for (uint32_t i = 0; i < count; i++) {
     const uint32_t gfi = cgu != NULL ? cgu->funcs[i] : i;
