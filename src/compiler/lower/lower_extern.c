@@ -321,7 +321,7 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
   MirValue wanted[NS_MAX_PARAMS];
   uint32_t count = 0, source = 0, shape_at = NS_MAX_PARAMS;
   MirTy shape_ty = payload_ty;
-  bool shape_from_operand = false;
+  bool shape_from_operand = false, described = generic == NULL || !generic->lists;
   fn->native_moves = 0;
   if (shaped) { shape_ty = generic->type_arg; shape_at = count++; }
   for (uint32_t at = 0; at < operands; at++) {
@@ -344,6 +344,10 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
     else {
       if (source < 32 && (fn->native_arg_moves >> source & 1u) != 0 && count < 32 && fn_val_drops(fn, args[source])) fn->native_moves |= 1u << count;
       wanted[count++] = kind == NS_VALUE ? native_scalar(fn, args[source]) : args[source];
+      if (!described && fn_ty_data(fn, fn_val_ty(fn, args[source]))->kind == MK_LIST) {
+        wanted[count++] = mir_b_type_desc(&fn->b, fn_ty_data(fn, fn_val_ty(fn, args[source]))->elem);
+        described = true;
+      }
       source++;
     }
   }
@@ -610,21 +614,4 @@ MirRole fn_native_role(const MirModule *module, MsSpan name, MirTy first) {
     return MR_NONE;
   }
   return string_role(name);
-}
-
-bool fn_native_takes_dying(const struct MsNativeSig *sig) {
-  if (sig == NULL || sig->count == 0 || (sig->kinds[0] != NS_VEC_IN && sig->kinds[0] != NS_STR_IN)) return false;
-  char stack[128];
-  const size_t length = __builtin_strlen(sig->name);
-  const MsNativeSig *taker = NULL;
-  if (length + 6 <= sizeof stack) {
-    (void)snprintf(stack, sizeof stack, "%s_take", sig->name);
-    taker = ms_native_sig_find(ms_span_of((const uint8_t *)stack, length + 5));
-  } else {
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_printf(&text, "%s_take", sig->name);
-    taker = ms_native_sig_find(ms_strbuild_span(&text));
-    ms_strbuild_free(&text);
-  }
-  return taker != NULL && taker->count > 0 && taker->kinds[0] == (sig->kinds[0] == NS_VEC_IN ? NS_VEC_MUT : NS_STR_MUT);
 }

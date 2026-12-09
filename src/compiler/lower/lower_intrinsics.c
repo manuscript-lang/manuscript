@@ -35,6 +35,7 @@ static const NativeName native_ops[] = {
     {"msrt_float_truncate_to_int", "ftruncate_int"},
     {"msrt_list_is_empty", "list_is_empty"},
     {"msrt_list_length", "list_len"},
+    {"msrt_string_scalar_at", "scalar_at"},
     {"msrt_string_is_empty", "str_is_empty"},
     {"msrt_string_length", "str_bytes"},
     {"msstd_math_ceil", "fceil"},

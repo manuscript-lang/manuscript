@@ -630,15 +630,7 @@ bool ms_own_method_mutates(const MsCheckProgram *program, const MsFacts *facts, 
     if (entry != NULL) {
       return entry->source->mutating || (include_consuming && entry->source->consuming);
     }
-    const MsTy receiver = ms_facts_type(facts, inner->u.member.left->id);
-    const char *type_name = receiver == MS_TY_NONE ? NULL : ms_builtin_name(ms_ty_builtin(&program->types, receiver));
-    const MsNativeSig *sig =
-        type_name == NULL ? NULL
-                          : ms_native_sig_find_method(ms_span_of_text(type_name),
-                                                      ms_names_span(program->names, inner->u.member.name));
-    return sig != NULL &&
-           (sig->keeps || (sig->count > 0 && (sig->kinds[0] == NS_VEC_MUT || sig->kinds[0] == NS_STR_MUT ||
-                                             sig->kinds[0] == NS_MAP_MUT || sig->kinds[0] == NS_ADDR_MUT)));
+    return false;
   }
   if (ref->kind == MS_REF_OPERATION) {
     const MsMethod *op = find_iface_method(program, ref);

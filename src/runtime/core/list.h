@@ -11,8 +11,7 @@
  * so it can fault or park; the sorts below are not leaf functions. */
 typedef int64_t (*MsCompareFn)(uint8_t *env, const uint8_t *a, const uint8_t *b);
 
-/* ms-sig: msrt_list_copy(v: *const VecVal, d: ElemDesc, out: *mut VecVal) @method=List.clone */
-void msrt_list_copy(const MsList *v, const MsTypeDesc *d, MsList *out);
+void msrt_list_clone(const MsList *v, const MsTypeDesc *d, MsList *out);
 void msrt_list_shadow(const MsList *v, const MsTypeDesc *d, MsList *out);
 void msrt_list_free_raw(MsList *v);
 void msrt_list_sort_commit(MsList *v, MsList *items, const MsTypeDesc *d);
@@ -28,8 +27,6 @@ void msrt_list_remove_take(MsList *v, const MsTypeDesc *d, int64_t index, MsList
 void msrt_list_swap(MsList *v, const MsTypeDesc *d, int64_t i, int64_t j);
 void msrt_list_remove(MsList *v, const MsTypeDesc *d, int64_t index);
 void msrt_list_splice(MsList *v, const MsTypeDesc *d, int64_t start, int64_t count, MsList *replacement);
-/* ms-sig: msrt_list_splice_take(v: *mut VecVal, d: ElemDesc, start: i64, count: i64, replacement: *mut VecVal,
- * out: *mut VecVal) @keeps @checks=msrt_list_splice_check */
 void msrt_list_splice_take(MsList *v, const MsTypeDesc *d, int64_t start, int64_t count, MsList *replacement,
                            MsList *taken);
 void msrt_list_drain(MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out);
@@ -42,8 +39,6 @@ void msrt_list_splice_check(int64_t length, int64_t start, int64_t count);
 
 uint8_t msrt_list_slice(const MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out,
                         MsString *err);
-/* ms-sig: msrt_list_slice_view(v: *const VecVal, d: ElemDesc, start: i64, end: i64, out: *mut VecVal, err:
- * ErrSlot) -> u8 @borrows @end */
 uint8_t msrt_list_slice_view(const MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out,
                              MsString *err);
 void msrt_list_distinct(const MsList *v, const MsTypeDesc *d, MsList *out);

@@ -189,6 +189,8 @@ typedef struct LowerFn {
   uint32_t native_moves, update_thunk, bind_scope, nloops, loops_cap, nc_writebacks;
   bool keeps_scoped, default_has_self, has_last_receiver, read_moves, failed, returns_view, returns_borrow;
   bool decl_void, terminated, leaving, temps, temps_keep;
+  LowerTaken held[4]; /* operands of a native call taken out of their slots while its receiver is read: every exit gives them back */
+  uint32_t nheld;
 } LowerFn;
 
 #define lower_fail(cx, ...) (ms_strbuild_append_text((cx)->error, "internal compiler error: "), lower_user_fail(cx, __VA_ARGS__))
@@ -327,7 +329,6 @@ MirValue fn_runtime_call(LowerFn *fn, MsName name, const MirValue *args, uint32_
 MirValue fn_empty_map(LowerFn *fn, MirTy ty);
 MirRole fn_native_role(const MirModule *module, MsSpan name, MirTy first);
 struct MsNativeSig;
-bool fn_native_takes_dying(const struct MsNativeSig *sig);
 uint32_t fn_runtime_extern(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret);
 bool fn_native_on(LowerFn *fn, const MsExpr *place, MsTy owner, MsSpan operation, uint32_t argc, const MirValue *args, MirTy ret, MirValue *out);
 bool fn_native_through(LowerFn *fn, MirValue slot, MsTy owner, MsSpan operation, uint32_t argc, const MirValue *args, MirTy ret, MirValue *out);
@@ -363,6 +364,7 @@ MirValue fn_optional_from_status(LowerFn *fn, MsName name, MirValue *wanted, uin
 typedef struct StatusGeneric {
   MirTy type_arg;
   uint32_t by_address;
+  bool lists; /* the extern is generic over a list's element: the first list operand is followed by its element descriptor */
 } StatusGeneric;
 bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *args, uint32_t nargs, MirTy ret,
                     const StatusGeneric *generic, MirValue *out);

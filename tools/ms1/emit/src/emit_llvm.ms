@@ -1488,7 +1488,9 @@ fn emit_list_op(
 		lines.append(f"  %la{id} = alloca %MsList")
 		lines.append(f"  store %MsList %v{a}, ptr %la{id}")
 		lines.append(f"  %lo{id} = alloca %MsList")
-		lines.append(f"  call void @msrt_list_copy(ptr %la{id}, ptr {ed}, ptr %lo{id})")
+		lines.append(
+			f"  call void @msrt_list_clone(ptr %la{id}, ptr {ed}, ptr %lo{id})"
+		)
 		lines.append(f"  %v{id} = load %MsList, ptr %lo{id}")
 		return true
 	}
@@ -5188,7 +5190,7 @@ fn emit_llvm_prelude_decls(uses_runtime Bool, var lines List[String]) Void {
 	lines.append("declare ptr @ms_list_extend_grow(ptr, i64, i64)")
 	lines.append("declare void @ms_list_reserve(ptr, i64, i64)")
 	lines.append("declare i8 @msrt_list_join_fast(ptr, ptr, ptr, ptr)")
-	lines.append("declare void @msrt_list_copy(ptr, ptr, ptr)")
+	lines.append("declare void @msrt_list_clone(ptr, ptr, ptr)")
 	lines.append("declare void @msrt_list_extend(ptr, ptr, ptr)")
 	lines.append("declare void @msrt_list_remove(ptr, ptr, i64)")
 	lines.append("declare void @msrt_list_remove_take(ptr, ptr, i64, ptr)")
@@ -5401,7 +5403,7 @@ fn runtime_declared_set() Map[String, Bool] {
 		"msrt_string_compare", "msrt_string_scalar_length", "msrt_string_index_of",
 		"msrt_string_lower", "msrt_bytes_copy", "msrt_bytes_decode_utf8",
 		"msrt_bytes_index_of_byte", "msrt_bytes_view", "ms_list_extend_grow",
-		"ms_list_reserve", "msrt_list_join_fast", "msrt_list_copy", "msrt_list_extend",
+		"ms_list_reserve", "msrt_list_join_fast", "msrt_list_clone", "msrt_list_extend",
 		"msrt_list_remove", "msrt_list_remove_take", "msrt_list_splice",
 		"msrt_list_splice_take", "msrt_list_insert", "msrt_list_repeat",
 		"msrt_list_sort_ints", "msrt_list_sort_in_place", "msrt_map_add",

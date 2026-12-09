@@ -38,7 +38,6 @@ typedef struct MsNativeSig {
   const char *name;
   uint8_t count;
   uint8_t kinds[NS_MAX_PARAMS];
-  const char *method; /* `Type.operation` when the runtime name differs from `msrt_<type>_<operation>`, else NULL */
   bool status;        /* returns a u8 */
   const char *inline_op; /* `@inline=` the list or string operation lowering writes out in its own code instead of calling the native, else NULL */
   bool borrows;          /* `@borrows`: the result is a view into an argument, not a fresh owner */
@@ -49,18 +48,7 @@ typedef struct MsNativeSig {
 extern const MsNativeSig ms_native_sigs[];
 extern const unsigned ms_native_sig_count;
 
-typedef struct MsNativeMethod {
-  const char *method;
-  unsigned index;
-} MsNativeMethod;
-
-extern const MsNativeMethod ms_native_methods[];
-extern const unsigned ms_native_method_count;
-
 /* The signature of the native called `name`, or NULL. */
 const MsNativeSig *ms_native_sig_find(MsSpan name);
-
-/* The native an operation of a type is declared `@method=` for (`List`, `drop`), or NULL. */
-const MsNativeSig *ms_native_sig_find_method(MsSpan type, MsSpan operation);
 
 #endif

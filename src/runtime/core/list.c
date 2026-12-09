@@ -144,7 +144,7 @@ void msrt_post_destructure(int64_t names, int64_t elements) {
 
 /* ---- basics, sort shadow & element mutators ---- */
 
-void msrt_list_copy(const MsList *v, const MsTypeDesc *d, MsList *out) {
+void msrt_list_clone(const MsList *v, const MsTypeDesc *d, MsList *out) {
   if (v->len != 0) ms_stats_copy(0, v->len * d->size);
   ms_list_clone_desc(v, d, out);
 }
