@@ -3,7 +3,7 @@
 
 #include "abi/fault.h"
 #include "base/strbuild.h"
-#include "compiler/syntax/diag_json.h"
+#include "tooling/diag_json.h"
 
 enum { RECORD_VERSION = 2, FLAG_TRUNCATED = 1, FLAG_HAS_SITE = 2 };
 

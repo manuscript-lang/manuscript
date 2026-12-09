@@ -7,5 +7,5 @@ Verified: tools must inspect AST/checker facts (`opener_line` on syntax diagnost
 Build settings follow the same rule: `src/cli` parses `MS_*` options once into `BuildOptions`, lower layers read fields, and the cache key hashes the struct so no knob can drift from the cache key.
 
 Apply when: a tool recognizes a diagnostic, call, import, or build option.
-Evidence: `src/compiler/syntax/diag.h`, `src/cli/backend.c`.
+Evidence: `src/tooling/diag_json.h`, `src/cli/backend.c`.
 Verify: `ctest --preset ci` and `make conform`.

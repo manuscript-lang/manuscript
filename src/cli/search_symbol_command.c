@@ -12,7 +12,7 @@
 #include "cli/search_project.h"
 #include "tooling/guide.h"
 #include "tooling/search_text.h"
-#include "compiler/syntax/diag_json.h"
+#include "tooling/diag_json.h"
 
 enum { DEFAULT_LIMIT = 5, MAX_LIMIT = 10, OUTPUT_BUDGET = 3500, USES_SHOWN = 5 };
 

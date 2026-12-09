@@ -11,7 +11,7 @@
 #include "lsp/lsp_workspace.h"
 #include "compiler/syntax/parse.h"
 #include "tooling/inspect.h"
-#include "compiler/syntax/format.h"
+#include "tooling/format.h"
 #include "tooling/lint.h"
 
 typedef struct Actions {

@@ -1,5 +1,5 @@
-/* syntax/format_layout.c: statement grouping, expression group tree, wrapping, and rendering. */
-#include "compiler/syntax/format_internal.h"
+/* tooling/format_layout.c: statement grouping, expression group tree, wrapping, and rendering. */
+#include "tooling/format_internal.h"
 #include "compiler/syntax/walk.h"
 
 /* ---- statement expression grouping ---- */

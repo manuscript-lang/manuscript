@@ -1,6 +1,6 @@
-/* syntax/format_internal.h: shared formatter state, span/token helpers, edit splicer, and pass entry points. */
-#ifndef MS_SYNTAX_FORMAT_INTERNAL_H
-#define MS_SYNTAX_FORMAT_INTERNAL_H
+/* tooling/format_internal.h: shared formatter state, span/token helpers, edit splicer, and pass entry points. */
+#ifndef MS_TOOLING_FORMAT_INTERNAL_H
+#define MS_TOOLING_FORMAT_INTERNAL_H
 
 #include "base/chars.h"
 #include "base/list.h"

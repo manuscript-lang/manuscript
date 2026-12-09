@@ -1,7 +1,7 @@
 /* Owns the Manuscript `extern fn` C ABI bridge over `llvm_inproc.c` (see llvm_shim.h). */
 #define _POSIX_C_SOURCE 200809L
 
-#include "compiler/llvm/llvm_shim.h"
+#include "llvm_shim.h"
 
 #include <stdatomic.h>
 

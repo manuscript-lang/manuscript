@@ -9,7 +9,7 @@
 #include "base/alloc.h"
 #include "base/message.h"
 #include "base/utf8.h"
-#include "compiler/syntax/diag_json.h"
+#include "tooling/diag_json.h"
 
 struct TestRegex {
   pcre2_code *code;

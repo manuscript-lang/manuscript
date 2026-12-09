@@ -8,7 +8,7 @@
 #include "base/intern.h"
 #include "base/message.h"
 #include "base/list.h"
-#include "compiler/check/effects_reach.h"
+#include "tooling/effects_reach.h"
 #include "compiler/check/program.h"
 
 /* A declaration or method. `id` is `file#kind#name`; a method's is `file#method#offset`. */

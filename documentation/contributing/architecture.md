@@ -10,7 +10,7 @@ weight = 1
 ## Follow one compilation
 
 ```text
-.ms -> compiler/syntax   (lex, parse, syntax tree, format)
+.ms -> compiler/syntax   (lex, parse, syntax tree)
     -> compiler/project  (ms.toml, aliases, import resolution, module graph)
     -> compiler/check    (resolve, types, generics, contracts, effects, cleanup; typed HIR; diagnostics)
     -> compiler/own      (moves, borrows, mutation and drop facts)
@@ -38,7 +38,7 @@ An include crosses layers only downward (`src/layers.txt`, enforced by `ms_lint`
 | `src/base`, `src/abi` | Safe wrappers, arena, strings, files, JSON; layouts, symbol names and fault kinds the compiler and runtime share |
 | `src/runtime` | The runtime: `core` (allocation, lists, maps, strings, faults, cancellation), `io`, `sys`, `std` (one file group per native standard module), `entry` |
 | `src/compiler` | `syntax`, `project`, `natives`, `check`, `own`, `lower`, `mir`, `opt`, `llvm`, `emit`, `emit_cl`, `link` |
-| `src/tooling` | Lint, inspect, review, diagram, `ms search`, docgen input, guide pages |
+| `src/tooling` | Formatter, recovering parser, diagnostic JSON, effects scan, lint, inspect, review, diagram, `ms search`, docgen input, guide pages |
 | `src/lsp`, `src/cli` | The language server behind `ms lsp`; the `ms` binary and its commands |
 | `src/lint` | `ms_lint`: banned calls and layering |
 | `src/third_party` | Vendored libraries pinned by `c-libs.lock` |

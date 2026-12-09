@@ -2,7 +2,7 @@
 #include "tooling/doc_comment.h"
 
 #include "base/message.h"
-#include "compiler/syntax/format.h"
+#include "tooling/format.h"
 #include "base/strbuild.h"
 
 static bool is_blank_byte(uint8_t c) {

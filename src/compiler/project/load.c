@@ -482,6 +482,7 @@ typedef struct Loader {
   ResolveCache resolve_cache;
   GraphDiagList diagnostics;
   bool recover, imports_only;
+  MsParsePartialFn partial;
 } Loader;
 
 static MsPos start_pos(void) { return (MsPos){.offset = 0, .line = 1, .column = 1}; }
@@ -546,7 +547,8 @@ static bool parse_source(Loader *loader, MsSpan file, MsSpan text, MsModule *mod
   MsModule kept;
   MsDiag *issues = NULL;
   size_t count = 0;
-  (void)ms_parse_partial(loader->arena, loader->names, text, loader->recover ? module : &kept, &issues, &count);
+  if (loader->partial == NULL) return fail_diag(out_diag, is_diag, file, &diag);
+  (void)loader->partial(loader->arena, loader->names, text, loader->recover ? module : &kept, &issues, &count);
   bool covered = false;
   for (size_t i = 0; i < count; i++) {
     const MsDiag *issue = &issues[i];
@@ -763,7 +765,7 @@ static void load_graph(Loader *loader, MsSpan filename, MsSpan target, bool is_m
 }
 
 void ms_project_load(MsArena *arena, MsNames *names, MsSpan filename, const MsLoadOptions *options, MsGraph *out) {
-  *out = (MsGraph){.lint = ms_lint_config_default()};
+  *out = (MsGraph){.lint = ms_lint_config_default(), .partial = options == NULL ? NULL : options->partial};
   MsProjectError error = {0};
   MsSpan absolute = {0}, root = {0}, man_path = {0};
   MsManifest manifest = {0};
@@ -783,7 +785,8 @@ void ms_project_load(MsArena *arena, MsNames *names, MsSpan filename, const MsLo
   }
   Loader loader = {.arena = arena, .names = names, .overlay = options == NULL ? NULL : options->overlay,
                    .manifest = governed ? &manifest : NULL, .root = governed ? manifest.root : root,
-                   .recover = options != NULL && options->recover,
+                   .partial = options == NULL ? NULL : options->partial,
+                   .recover = options != NULL && options->recover && options->partial != NULL,
                    .imports_only = options != NULL && options->imports_only,
                    .entry_std_name = options == NULL ? (MsSpan){0} : options->entry_std_name};
   out->source_root = loader.root;
@@ -827,7 +830,7 @@ void ms_project_load(MsArena *arena, MsNames *names, MsSpan filename, const MsLo
 
 void ms_project_finish_parse(MsArena *arena, MsNames *names, MsGraph *graph) {
   if (!graph->deferred_parse) return;
-  Loader loader = {.arena = arena, .names = names};
+  Loader loader = {.arena = arena, .names = names, .partial = graph->partial};
   for (size_t i = 0; i < graph->count; i++) {
     MsGraphModule *m = &graph->modules[i];
     if (!m->deferred_parse) continue;

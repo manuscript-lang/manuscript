@@ -8,5 +8,5 @@ Verified (2026-12-06): one classifier decides every struct crossing, `mir_c_clas
 
 Apply when: changing extern lowering, C layout, or a back end's call path.
 Stage 2 rules (2026-12-06): `Ptr[T]`/`ConstPtr[T]` are non-null (nullable `Ptr[T]?`/`ConstPtr[T]?` enforced on extern returns, C struct fields, and nested pointers; `0` = null); `Ptr` uses `read`/`write` rather than `get`/`set` because `Optional.get()` intercepts `.get()` on narrowed `Ptr[T]?`; C structs are exempt from `report_optionals_last` because field order is memory layout; `list_ptr`/`bytes_ptr` must lower directly through `MOP_ListAddrU` (not a `VarSlot` `put`/`take`) so `opt_lastuse` keeps the backing buffer alive in the pointer's family across the `extern fn` call.
-Evidence: `tests/checks/c-abi` (`c_abi_run`, built with the toolchain's clang), `src/compiler/mir/mir_c_abi_unit.c` (`mir_c_abi`), `tools/ms1/mir/src/c_call_test.ms`, `tests/lang/misc/c-pointer.ms`.
+Evidence: `tests/checks/c-abi` (`c_abi_run`, built with the toolchain's clang), `tests/unit/mir_c_abi_unit.c` (`mir_c_abi`), `tools/ms1/mir/src/c_call_test.ms`, `tests/lang/misc/c-pointer.ms`.
 Verify: `ctest --preset ci -R "mir_c_abi|c_abi_run"`; `selfhost-check` runs the same program with ms1.
