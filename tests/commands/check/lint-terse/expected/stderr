@@ -22,7 +22,7 @@
     |
  33 |     r := n + 1
     |     ^
-<DIR>/main.ms:46:5: warning MSL123: Loop over the list directly: `for item in xs:` instead of indexing xs[j]
+<DIR>/main.ms:46:5: warning MSL123: Loop over the list directly: `for item in xs { ... }` instead of indexing xs[j]
     |
  46 |     for j in 0..xs.length() {
     |     ^
@@ -58,24 +58,24 @@
     |
  69 |     return b.to_string()
     |              ^
-<DIR>/main.ms:81:35: warning MSL132: `slice(..).get_or(..)` returns the fallback for any bad range, including an end past the length; use `?` to report it, or clamp the end with `min(end, xs.length())` first
+<DIR>/main.ms:90:35: warning MSL132: `slice(..).get_or(..)` returns the fallback for any bad range, including an end past the length; use `?` to report it, or clamp the end with `min(end, xs.length())` first
     |
- 81 |     return xs.clone().slice(1, 3).get_or([])
+ 90 |     return xs.clone().slice(1, 3).get_or([])
     |                                   ^
-<DIR>/main.ms:86:7: warning MSL130: A statement `result.get()` faults when the call fails; write `call()?` in a function that returns a Result (`main` can return `Void!`), or `void call()` to ignore the outcome
+<DIR>/main.ms:95:7: warning MSL130: A statement `result.get()` faults when the call fails; write `call()?` in a function that returns a Result (`main` can return `Void!`), or `void call()` to ignore the outcome
     |
- 86 |     r.get()
+ 95 |     r.get()
     |       ^
-<DIR>/main.ms:87:5: warning MSL116: `run` reaches std.console.write: run -> print; permit it with `// ms: allow_effect std.console.write`, move the call to the caller, or take a capability parameter
+<DIR>/main.ms:96:5: warning MSL116: `run` reaches std.console.write: run -> print; permit it with `// ms: allow_effect std.console.write`, move the call to the caller, or take a capability parameter
     |
- 87 |     print(parse("2"))
+ 96 |     print(parse("2"))
     |     ^
-<DIR>/main.ms:87:5: warning MSL131: `print` of a Result shows the `ok(...)` wrapper; write `call()?` in a function that returns a Result, or `if value := call() { ... }` to read the success
+<DIR>/main.ms:96:5: warning MSL131: `print` of a Result shows the `ok(...)` wrapper; write `call()?` in a function that returns a Result, or `if value := call() { ... }` to read the success
     |
- 87 |     print(parse("2"))
+ 96 |     print(parse("2"))
     |     ^
-<DIR>/main.ms:89:5: MSL128: Drop the final return: the end of the function already returns it
+<DIR>/main.ms:98:5: MSL128: Drop the final return: the end of the function already returns it
     |
- 89 |     return ok()
+ 98 |     return ok()
     |     ^
 13 warnings; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them

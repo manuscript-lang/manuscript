@@ -12,6 +12,7 @@ import (
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 	zlib_ws_deflate, zlib_ws_inflate from "@std/internal/compress.ms",
 	ms_serve_int_to_ptr from "@std/internal/http.ms",
+	header_valid_name from "@std/internal/http_headers.ms",
 	serve_addr_to_int,
 	serve_exchange_hijack,
 	serve_exchange_hijacked,
@@ -38,8 +39,7 @@ import (
 	ws_handshake_headers_valid,
 	ws_parse_response_head,
 	ws_parse_url,
-	ws_rejected_response,
-	ws_valid_token from "@std/internal/ws_handshake.ms",
+	ws_rejected_response from "@std/internal/ws_handshake.ms",
 )
 
 WS_OP_CONT := 0
@@ -1534,7 +1534,7 @@ export fn ws_dial(
 	if parsed == null { return error(Error("invalid input", kind: "EINVAL")) }
 
 	for proto in subprotocols {
-		if not ws_valid_token(proto.view_bytes()) {
+		if not header_valid_name(proto.view_bytes()) {
 			return error(Error("invalid input", kind: "EINVAL"))
 		}
 	}
@@ -1645,7 +1645,7 @@ export fn ws_server_upgrade(
 	if flags % 2 == 0 { return error(Error("invalid input", kind: "EINVAL")) }
 
 	for proto in subprotocols {
-		if not ws_valid_token(proto.view_bytes()) {
+		if not header_valid_name(proto.view_bytes()) {
 			return error(Error("invalid input", kind: "EINVAL"))
 		}
 	}
