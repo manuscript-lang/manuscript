@@ -1,3 +1,7 @@
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
+// ms: allow_effect std.process.run
+// ms: allow_effect std.system.read
 // ms: allow_effect std.console.write
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
@@ -14,8 +18,10 @@ import (
 	GlobOptions, glob, write_file from "@std/os/fs.ms",
 
 	Args, has, one, parse_args from "./conform/args.ms",
+	Fixture,
 	candidate_ids,
 	parse_meta,
+	project_roots,
 	read_text,
 	render_meta,
 	within from "./conform/corpus.ms",
@@ -114,89 +120,95 @@ fn stats_command(corpus String, filter Filter) Int {
 	return 0
 }
 
-// Problems with fixture metadata and expectation files, one per line.
-fn lint_command(corpus String) Int {
+// The problems of one fixture's tags and its recorded expectation.
+fn fixture_problems(fx Fixture) List[String] {
 	var problems = List[String]()
-	var known_ids = List[String]()
-	var sidecars = List[String]()
-	var seen = Map[String, Bool]()
-	everything := select(corpus, filter_of(parse_args([])))
+	if fx.tags.is_empty() {
+		problems.append(f"{fx.id}: no tags")
+	}
+	for tag in fx.tags.filter(tag => not tag_allowed(tag)) {
+		problems.append(f"{fx.id}: unknown tag {tag}")
+	}
+	if fx.phase == "parse" and fx.is_dir {
+		problems.append(f"{fx.id}: parse fixtures must be single files")
+	}
+	if fx.secondary or not fx.inline.is_empty() { return problems }
 
-	for fx in everything {
-		known_ids.append(fx.id.clone())
-		if seen.get(
-			f"{fx.id}|{fx.phase}"
-		) != null { problems.append(f"{fx.id}: duplicate id") }
-		seen.add(f"{fx.id}|{fx.phase}", true)
-		if fx.tags.is_empty() {
-			problems.append(f"{fx.id}: no tags")
-		}
-		for tag in fx.tags {
-			if not tag_allowed(tag) {
-				problems.append(f"{fx.id}: unknown tag {tag}")
-			}
-		}
-		if fx.phase == "parse" and fx.is_dir {
-			problems.append(f"{fx.id}: parse fixtures must be single files")
-		}
-		if fx.secondary or not fx.inline.is_empty() { continue }
+	problems.extend(expectation_problems(fx))
+	return problems
+}
 
-		if not fx.is_dir { sidecars.append(fx.sidecar.clone()) }
+// The problems of the sidecar a fixture records its expectation in.
+fn expectation_problems(fx Fixture) List[String] {
+	text := read_text(fx.sidecar)
+	if text == "" { return [f"{fx.id}: no recorded expectation at {fx.sidecar}"] }
 
-		text := read_text(fx.sidecar)
+	document := parse(text).get_or(JsonValue.Null)
+	if document == JsonValue.Null { return [f"{fx.id}: expectation is not JSON"] }
 
-		if text == "" {
-			problems.append(f"{fx.id}: no recorded expectation at {fx.sidecar}")
-			continue
-		}
+	var problems = List[String]()
+	recorded := document.get("phase")
+	if recorded == null or (recorded.as_string() or "") != fx.phase {
+		problems.append(f"{fx.id}: expectation phase differs from fixture")
+	}
+	if document.get("expected") == null {
+		problems.append(f"{fx.id}: expectation has no `expected` value")
+	}
+	return problems
+}
 
-		document := parse(text).get_or(JsonValue.Null)
+// The `duplicate id` problems: two fixtures with the same id and phase.
+fn duplicate_problems(fixtures List[Fixture]) List[String] {
+	var seen = Set[String]()
+	var problems = List[String]()
 
-		if document == JsonValue.Null {
-			problems.append(f"{fx.id}: expectation is not JSON")
-			continue
-		}
-
-		recorded := document.get("phase")
-		if recorded == null or (recorded.as_string() or "") != fx.phase {
-			problems.append(f"{fx.id}: expectation phase differs from fixture")
-		}
-		if document.get("expected") == null {
-			problems.append(f"{fx.id}: expectation has no `expected` value")
-		}
+	for fx in fixtures {
+		key := f"{fx.id}|{fx.phase}"
+		if seen.contains(
+			key
+		) { problems.append(f"{fx.id}: duplicate id") }
+		seen.add(key)
 	}
 
-	for id in candidate_ids(corpus) {
-		if not known_ids.contains(id) {
-			problems.append(f"{id}: no usable `// conform: phase=` header")
-		}
-	}
+	return problems
+}
 
-	project_dirs := glob(corpus, GlobOptions(patterns: within("conform.meta"))).get_or(
-		[]
-	).map(
-		entry => entry.path.slice(
-			0,
-			entry.path.length() - "conform.meta".length(),
-		).clone()
-	)
+// Expectation files that no fixture owns (outside project directories).
+fn orphan_problems(corpus String, sidecars List[String]) List[String] {
+	roots := project_roots(corpus)
+	var problems = List[String]()
 
 	for entry in glob(corpus, GlobOptions(patterns: within("*.expected.json"))).get_or(
 		[]
 	) {
-		var inside = false
-		for dir in project_dirs {
-			if entry.path.starts_with(
-				dir
-			) { inside = true }
-		}
-		if inside { continue }
+		if roots.any(dir => entry.path.starts_with(dir)) { continue }
+		if sidecars.contains(
+			f"{corpus}/{entry.path}"
+		) { continue }
 
-		if not sidecars.contains(f"{corpus}/{entry.path}") {
-			problems.append(f"{entry.path}: expectation without a fixture")
-		}
+		problems.append(f"{entry.path}: expectation without a fixture")
 	}
 
+	return problems
+}
+
+// Problems with fixture metadata and expectation files, one per line.
+fn lint_command(corpus String) Int {
+	everything := select(corpus, filter_of(parse_args([])))
+	var problems = duplicate_problems(everything.clone())
+	for fx in everything {
+		problems.extend(fixture_problems(fx.clone()))
+	}
+
+	known_ids := everything.map(fx => fx.id.clone())
+	for id in candidate_ids(corpus.clone()).filter(id => not known_ids.contains(id)) {
+		problems.append(f"{id}: no usable `// conform: phase=` header")
+	}
+
+	sidecars := everything.filter(
+		fx => (not fx.secondary and fx.inline.is_empty() and not fx.is_dir)
+	).map(fx => fx.sidecar.clone())
+	problems.extend(orphan_problems(corpus, sidecars))
 	for problem in problems { print(problem) }
 	print(f"{everything.length()} fixtures, {problems.length()} problems")
 	if problems.is_empty() { return 0 }
@@ -213,58 +225,83 @@ fn project_text(dir String) String {
 	return text
 }
 
-fn retag_command(corpus String) Int {
-	var changed = 0
+// Rewrites the tier tag of one fixture from its imports; false when it already has it.
+fn retag_one(fx Fixture) Bool {
+	meta_path := if fx.is_dir { f"{fx.path}/conform.meta" } else { fx.path.clone() }
+	source := read_text(meta_path)
+	if source == "" { return false }
 
-	for fx in select(corpus, filter_of(parse_args([]))) {
-		meta_path := if fx.is_dir { f"{fx.path}/conform.meta" } else { fx.path.clone() }
-		source := read_text(meta_path)
-		if source == "" { continue }
+	text := if fx.is_dir { project_text(fx.path) } else { source.clone() }
+	var meta = parse_meta(source)
+	var tags = meta.tags.filter(
+		tag => not tag.starts_with("tier-")
+	).map(tag => tag.clone())
+	tags.append(tier_of(imports_of(text)))
+	tags.sort()
 
-		text := if fx.is_dir { project_text(fx.path) } else { source.clone() }
-		var meta = parse_meta(source)
-		var tags = meta.tags.filter(
-			tag => not tag.starts_with("tier-")
-		).map(tag => tag.clone())
-		tags.append(tier_of(imports_of(text)))
-		tags.sort()
+	unique := (0..tags.length()).filter(
+		i => i == 0 or tags[i - 1] != tags[i]
+	).map(i => tags[i].clone())
+	if unique == meta.tags { return false }
 
-		unique := (0..tags.length()).filter(
-			i => i == 0 or tags[i - 1] != tags[i]
-		).map(i => tags[i].clone())
-		if unique == meta.tags { continue }
+	meta.tags = unique
 
-		meta.tags = unique
+	var out = render_meta(meta)
 
-		var out = render_meta(meta)
-
-		if not fx.is_dir {
-			var lines = source.split("\n")
-			var skipped = 0
-			while (
-				skipped < lines.length()
-				and lines[skipped].starts_with("// conform:")
-			) { skipped += 1 }
-			out += lines.drop(skipped).join("\n")
-		}
-
-		void write_file(meta_path, out, replace: true).wait().get()
-		changed += 1
+	if not fx.is_dir {
+		lines := source.split("\n")
+		skipped := lines.take_while(line => line.starts_with("// conform:")).length()
+		out += lines.drop(skipped).join("\n")
 	}
 
+	void write_file(meta_path, out, replace: true).wait().get()
+	return true
+}
+
+fn retag_command(corpus String) Int {
+	changed := select(corpus, filter_of(parse_args([]))).filter(
+		fx => retag_one(fx.clone())
+	).length()
 	print(f"{changed} fixtures retagged")
 	return 0
 }
 
-fn main() Int {
-	words := arguments()
-
-	if words.is_empty() or words[0] == "--help" or words[0] == "help" {
+// What the command line asked for, or why it cannot be run: the exit status to stop
+// with.
+fn parse_command(words List[String]) Int? {
+	if words.is_empty() {
 		print(USAGE)
-		return if words.is_empty() { 64 } else { 0 }
+		return 64
 	}
 
-	command := words[0].clone()
+	if words[0] == "--help" or words[0] == "help" {
+		print(USAGE)
+		return 0
+	}
+
+	return null
+}
+
+// Runs the corpus command `command`.
+fn run_command(command, root, corpus String, filter Filter, args Args) Int {
+	if command == "list" { return list_command(corpus, filter) }
+	if command == "stats" { return stats_command(corpus, filter) }
+	if command == "lint" { return lint_command(corpus) }
+	if command == "retag" { return retag_command(corpus) }
+	if command == "diff" { return run_diff(root, corpus, filter, args) }
+	if command == "fuzz-gen" { return fuzz_gen(root, corpus, args) }
+	if command == "fuzz" { return fuzz(root, args) }
+	if command == "harvest" { return harvest(root, corpus, args) }
+
+	print(f"conform: unknown command {command}; try --help")
+	return 64
+}
+
+fn main() Int {
+	words := arguments().map(word => word.clone())
+	stop := parse_command(words.clone())
+	if stop != null { return stop }
+
 	args := parse_args(words.drop(1))
 
 	if args.problem != "" {
@@ -278,7 +315,6 @@ fn main() Int {
 	}
 
 	root := working_directory().get()
-	corpus := corpus_of(root, args)
 	filter := filter_of(args)
 
 	if filter.problem != "" {
@@ -286,15 +322,5 @@ fn main() Int {
 		return 64
 	}
 
-	if command == "list" { return list_command(corpus, filter) }
-	if command == "stats" { return stats_command(corpus, filter) }
-	if command == "lint" { return lint_command(corpus) }
-	if command == "retag" { return retag_command(corpus) }
-	if command == "diff" { return run_diff(root, corpus, filter, args) }
-	if command == "fuzz-gen" { return fuzz_gen(root, corpus, args) }
-	if command == "fuzz" { return fuzz(root, args) }
-	if command == "harvest" { return harvest(root, corpus, args) }
-
-	print(f"conform: unknown command {command}; try --help")
-	return 64
+	return run_command(words[0], root, corpus_of(root, args), filter, args)
 }

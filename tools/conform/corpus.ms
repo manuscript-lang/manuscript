@@ -187,7 +187,7 @@ export fn read_text(path String) String {
 }
 
 // The directories below `root` that hold a `conform.meta`, each ending in `/`.
-fn project_roots(root String) List[String] {
+export fn project_roots(root String) List[String] {
 	return glob(root, GlobOptions(patterns: within("conform.meta"))).get_or([]).map(
 		entry => entry.path.slice(
 			0,
