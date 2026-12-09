@@ -5,6 +5,7 @@
 #include "base/alloc.h"
 #include "base/fatal.h"
 #include "compiler/mir/mir_analysis.h"
+#include <stdio.h>
 
 /* ---- leaf memory helpers ---- */
 
@@ -102,16 +103,62 @@ void emit_load_value(EmitCx *cx, MirValue value, const char *base) {
   if (!emit_wide_fill(cx, value, base, NULL)) emit_leaves_at(cx, value, base, true);
 }
 
-void emit_pointer(EmitCx *cx, MirValue value, char *name, size_t capacity) {
-  uint32_t n = cx->next++;
-  ms_strbuild_printf(cx->out, "  %%p%u = inttoptr i64 %%v%u to ptr\n", n, value);
+void emit_leaf_as(EmitCx *cx, MirLeaf want, MirValue value, uint32_t leaf, char *name, size_t capacity) {
+  const bool address = emit_value_leaves(cx, value).ptr[leaf] == MIR_LEAF_PTR;
+  MsStrBuild text = ms_strbuild_new();
+  emit_name(cx, &text, value, leaf);
+  const MsSpan span = ms_strbuild_span(&text);
+  if (span.len >= capacity) ms_fatal(MS_FATAL_OVERFLOW, "register name");
+  __builtin_memcpy(name, span.ptr, span.len);
+  name[span.len] = '\0';
+  ms_strbuild_free(&text);
+  if (address == (want == MIR_LEAF_PTR)) return;
+  const uint32_t n = cx->next++;
+  ms_strbuild_printf(cx->out, address ? "  %%p%u = ptrtoint ptr %s to i64\n" : "  %%p%u = inttoptr i64 %s to ptr\n", n, name);
   emit_register_name(name, capacity, "p", n);
+}
+
+void emit_pointer(EmitCx *cx, MirValue value, char *name, size_t capacity) {
+  emit_leaf_as(cx, MIR_LEAF_PTR, value, 0, name, capacity);
+}
+
+void emit_define_leaf(EmitCx *cx, MirValue res, uint32_t leaf, MirLeaf have, MsSpan source) {
+  const bool address = emit_value_leaves(cx, res).ptr[leaf] == MIR_LEAF_PTR, from = have == MIR_LEAF_PTR;
+  ms_strbuild_append_text(cx->out, "  ");
+  emit_name(cx, cx->out, res, leaf);
+  ms_strbuild_printf(cx->out, address ? (from ? " = getelementptr i8, ptr %.*s, i64 0\n" : " = inttoptr i64 %.*s to ptr\n")
+                                      : (from ? " = ptrtoint ptr %.*s to i64\n" : " = or i64 %.*s, 0\n"),
+                     (int)source.len, (const char *)source.ptr);
+}
+
+void emit_define_offset(EmitCx *cx, MirValue res, MirValue base, const char *offset) {
+  char from[40];
+  if (emit_value_leaves(cx, res).ptr[0] == MIR_LEAF_PTR) {
+    emit_pointer(cx, base, from, sizeof from);
+    ms_strbuild_printf(cx->out, "  %%v%u = getelementptr i8, ptr %s, i64 %s\n", res, from, offset);
+  } else {
+    emit_leaf_as(cx, MIR_LEAF_I64, base, 0, from, sizeof from);
+    ms_strbuild_printf(cx->out, "  %%v%u = add i64 %s, %s\n", res, from, offset);
+  }
+}
+
+void emit_alloc(EmitCx *cx, MirValue res, const char *bytes, char *name, size_t capacity) {
+  const uint32_t n = cx->next++;
+  ms_strbuild_printf(cx->out, "  %%q%u = call ptr @msrt_alloc(i64 %s)\n", n, bytes);
+  emit_register_name(name, capacity, "q", n);
+  if (res != MIR_NONE) emit_define_leaf(cx, res, 0, MIR_LEAF_PTR, ms_span_of_text(name));
 }
 
 void emit_copy_leaf(EmitCx *cx, MirValue dst, uint32_t out_index, MirValue src, uint32_t src_index) {
   MsStrBuild *out = cx->out;
-  const char *type = emit_leaf_type(emit_value_leaves(cx, dst).ptr[out_index]);
-  const char *from = emit_leaf_type(emit_value_leaves(cx, src).ptr[src_index]);
+  const MirLeaf have = emit_value_leaves(cx, src).ptr[src_index];
+  const char *type = emit_leaf_type(emit_value_leaves(cx, dst).ptr[out_index]), *from = emit_leaf_type(have);
+  if (type[0] == 'p' || from[0] == 'p') {
+    char name[40];
+    emit_leaf_as(cx, have, src, src_index, name, sizeof name);
+    emit_define_leaf(cx, dst, out_index, have, ms_span_of_text(name));
+    return;
+  }
   ms_strbuild_append_text(out, "  ");
   emit_name(cx, out, dst, out_index);
   if (type[0] != from[0] || type[1] != from[1]) {
@@ -132,32 +179,33 @@ void emit_zero_leaf(EmitCx *cx, MirValue dst, uint32_t index, MirLeaf leaf) {
   const char *type = emit_leaf_type(leaf);
   ms_strbuild_append_text(cx->out, "  ");
   emit_name(cx, cx->out, dst, index);
-  ms_strbuild_append_text(cx->out, type[0] == 'd' ? " = fadd double 0.0, 0.0\n"
-                                                 : (type[1] == '1' ? " = or i1 false, false\n" : " = add i64 0, 0\n"));
+  ms_strbuild_append_text(cx->out, type[0] == 'd'   ? " = fadd double 0.0, 0.0\n"
+                                   : type[0] == 'p' ? " = getelementptr i8, ptr null, i64 0\n"
+                                   : type[1] == '1' ? " = or i1 false, false\n"
+                                                    : " = add i64 0, 0\n");
 }
+
+/* A load or store through an address reaches memory the program can name, never the unwinding flag. */
+#define MEMORY_TBAA ", !tbaa !900009"
 
 static const char *header_tbaa(const EmitCx *cx, const MirInst *inst, MirValue value) {
   if (inst->imm.b == 2) return ", !tbaa !900004";
   const MirTyKind kind = (MirTyKind)mir_ty_data(cx->module, emit_value_type(cx, value))->kind;
-  return kind == MK_LIST || kind == MK_BYTES ? ", !tbaa !900004" : NULL;
+  return kind == MK_LIST || kind == MK_BYTES ? ", !tbaa !900004" : MEMORY_TBAA;
 }
 
 bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  char base[24], cell[24];
+  char base[40], cell[24];
   switch ((MirOp)inst->op) {
   case MOP_Slot:
-    if (inst->imm.tag == MI_INT) {
-      ms_strbuild_printf(cx->out, "  %%v%u = ptrtoint ptr %%s%u to i64\n", inst->res, inst->res);
-    } else if (cx->pool != NULL && cx->pool[inst->res] != UINT32_MAX) {
-      ms_strbuild_printf(cx->out, "  call void @llvm.memset.p0.i64(ptr %%cell%u, i8 0, i64 %u, i1 false)\n"
-                                  "  %%v%u = ptrtoint ptr %%cell%u to i64\n",
-                         cx->pool[inst->res], emit_slot_bytes(cx, inst->imm.a), inst->res, cx->pool[inst->res]);
-    } else {
-      ms_strbuild_printf(cx->out, "  call void @llvm.memset.p0.i64(ptr %%s%u, i8 0, i64 %u, i1 false)\n"
-                                  "  %%v%u = ptrtoint ptr %%s%u to i64\n",
-                         inst->res, emit_slot_bytes(cx, inst->imm.a), inst->res, inst->res);
+    if (cx->pool != NULL && inst->imm.tag != MI_INT && cx->pool[inst->res] != UINT32_MAX) emit_register_name(base, sizeof base, "cell", cx->pool[inst->res]);
+    else emit_register_name(base, sizeof base, "s", inst->res);
+    if (inst->imm.tag != MI_INT) {
+      ms_strbuild_printf(cx->out, "  call void @llvm.memset.p0.i64(ptr %s, i8 0, i64 %u, i1 false)\n", base,
+                         emit_slot_bytes(cx, inst->imm.a));
     }
+    emit_define_leaf(cx, inst->res, 0, MIR_LEAF_PTR, ms_span_of_text(base));
     return true;
   case MOP_Load:
   case MOP_Take:
@@ -200,9 +248,9 @@ bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
       cx->why = "record behind a pointer";
       return false;
     }
-    ms_strbuild_printf(cx->out, "  %%v%u = add i64 %%v%u, %u\n", inst->res, inst->args[0],
-                       inst->imm.c == 0 ? mir_field_offset(cx->layouts, inst->imm.a, inst->imm.b)
-                                        : mir_nested_field_offset(cx->layouts, inst->imm.a, inst->imm.b, inst->imm.c - 1));
+    snprintf(base, sizeof base, "%u", inst->imm.c == 0 ? mir_field_offset(cx->layouts, inst->imm.a, inst->imm.b)
+                                                       : mir_nested_field_offset(cx->layouts, inst->imm.a, inst->imm.b, inst->imm.c - 1));
+    emit_define_offset(cx, inst->res, inst->args[0], base);
     return true;
   default:
     *handled = false;
@@ -293,7 +341,7 @@ bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     uint32_t n = cx->next++;
     ms_strbuild_printf(cx->out,
                        "  %%f%u = call ptr @llvm.frameaddress.p0(i32 0)\n  %%sp%u = ptrtoint ptr %%f%u to i64\n"
-                       "  %%so%u = call i64 asm \"\", \"=r,0\"(i64 %%sp%u)\n  %%sm%u = and i64 %%so%u, %lld\n"
+                       "  %%so%u = call i64 asm \"\", \"=r,0\"(i64 %%sp%u) nounwind memory(none)\n  %%sm%u = and i64 %%so%u, %lld\n"
                        "  %%c%u = add i64 %%sm%u, %lld\n  %%l%up = inttoptr i64 %%c%u to ptr\n  %%l%u = load i64, ptr %%l%up\n"
                        "  %%lm%u = add i64 %%l%u, %lld\n  %%v%u = icmp ult i64 %%sp%u, %%lm%u\n",
                        n, n, n, n, n, n, n, -(long long)MS_STACK_REGION, n, n, (long long)(MS_STACK_REGION - MS_STACK_CELL_LIMIT),
@@ -302,27 +350,29 @@ bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   }
   case MOP_Free:
     if (inst->imm.tag != MI_NONE) { *handled = false; return true; }
-    { char block[32]; emit_pointer(cx, inst->args[0], block, sizeof block); ms_strbuild_printf(cx->out, "  call void @msrt_free(ptr %s)\n", block); }
+    { char block[40]; emit_pointer(cx, inst->args[0], block, sizeof block); ms_strbuild_printf(cx->out, "  call void @msrt_free(ptr %s)\n", block); }
     return true;
-  case MOP_PtrAdd:
-    ms_strbuild_printf(cx->out, "  %%v%u = add i64 %%v%u, %%v%u\n", inst->res, inst->args[0], inst->args[1]);
+  case MOP_PtrAdd: {
+    char by[40];
+    emit_leaf_as(cx, MIR_LEAF_I64, inst->args[1], 0, by, sizeof by);
+    emit_define_offset(cx, inst->res, inst->args[0], by);
     return true;
+  }
   case MOP_PtrLoadU:
   case MOP_PtrStoreU: {
     const char *type = word_type(inst->imm.tag == MI_INT ? inst->imm.i : 8);
     bool word = type[1] == '6';
-    char base[24];
+    char base[40];
     emit_pointer(cx, inst->args[0], base, sizeof base);
     uint32_t n = cx->next++;
     if (inst->op == MOP_PtrLoadU) {
-      ms_strbuild_printf(cx->out, "  %%l%u = load %s, ptr %s\n", n, type, base);
-      if (word) ms_strbuild_printf(cx->out, "  %%v%u = or i64 %%l%u, 0\n", inst->res, n);
-      else ms_strbuild_printf(cx->out, "  %%v%u = zext %s %%l%u to i64\n", inst->res, type, n);
+      if (word) ms_strbuild_printf(cx->out, "  %%v%u = load %s, ptr %s" MEMORY_TBAA "\n", inst->res, emit_value_register_type(cx, inst->res), base);
+      else ms_strbuild_printf(cx->out, "  %%l%u = load %s, ptr %s" MEMORY_TBAA "\n  %%v%u = zext %s %%l%u to i64\n", n, type, base, inst->res, type, n);
     } else if (word) {
-      ms_strbuild_printf(cx->out, "  store i64 %%v%u, ptr %s\n", inst->args[1], base);
+      ms_strbuild_printf(cx->out, "  store %s %%v%u, ptr %s" MEMORY_TBAA "\n", emit_value_register_type(cx, inst->args[1]), inst->args[1], base);
     } else {
       ms_strbuild_printf(cx->out, "  %%t%u = trunc i64 %%v%u to %s\n  store %s %%t%u, ptr %s%s\n",
-                         n, inst->args[1], type, type, n, base, type[1] == '8' && type[2] == 0 ? ", !tbaa !900002" : "");
+                         n, inst->args[1], type, type, n, base, type[1] == '8' && type[2] == 0 ? ", !tbaa !900002" : MEMORY_TBAA);
     }
     return true;
   }
@@ -450,6 +500,10 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     return true;
   }
   case MOP_IConst:
+    if (emit_value_leaves(cx, inst->res).ptr[0] == MIR_LEAF_PTR) { /* the verifier allows only null */
+      emit_zero_leaf(cx, inst->res, 0, MIR_LEAF_PTR);
+      return true;
+    }
     ms_strbuild_printf(cx->out, "  %%v%u = add %s 0, %lld\n", inst->res, emit_value_register_type(cx, inst->res), (long long)inst->imm.i);
     return true;
   case MOP_BConst:

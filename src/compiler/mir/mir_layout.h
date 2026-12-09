@@ -37,7 +37,7 @@ bool mir_ty_opt_boxed(const MirModule *module, MirTy inner);
 typedef uint8_t MirLeaf;
 
 enum {
-  MIR_LEAF_I64, /* 64-bit integer or pointer */
+  MIR_LEAF_I64, /* 64-bit integer, or a handle the runtime owns */
   MIR_LEAF_F64,
   MIR_LEAF_I8,  /* booleans, presence flags */
   MIR_LEAF_N8,  /* Int8: an i64 register, one byte in memory */
@@ -47,6 +47,7 @@ enum {
   MIR_LEAF_U16,
   MIR_LEAF_U32,
   MIR_LEAF_F32, /* Float32: an f64 register, four bytes in memory */
+  MIR_LEAF_PTR, /* MIR `ptr`: an address, one word in memory */
   MIR_LEAF_COUNT
 };
 

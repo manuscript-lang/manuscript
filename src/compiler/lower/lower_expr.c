@@ -247,16 +247,23 @@ static MirValue equal_values(LowerFn *fn, MirValue left, MirValue right, MirTy o
   return structural_equality(fn, left, right, op_ty);
 }
 
+/* Compares two strings in the runtime. The call is a leaf: it cannot fault or park, so no unwinding check follows it. */
+static MirValue string_order(LowerFn *fn, const char *name, MirValue left, MirValue right, MirTy ret, MirRole role) {
+  MirParam params[2] = {{MIR_STR, MM_BORROW}, {MIR_STR, MM_BORROW}};
+  const uint32_t callee = mir_extern_intern(fn->cx->module, &(const MirExtern){.name = fn_rt_name(fn, name), .params = params, .nparams = 2, .ret = ret, .leaf = true, .role = (uint8_t)role});
+  return mir_b_call_rt(&fn->b, callee, (const MirValue[2]){left, right}, 2);
+}
+
 MirValue fn_compare_values(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right) {
   const BinOpInfo *info = find_bin_op(op);
   if (info == NULL) return fn_fail_val(fn, "this binary operator is not lowered yet");
   const MirTy operand = fn_val_ty(fn, left);
   if (info->compare && operand == MIR_STR) {
     if (info->cc == MCC_EQ || info->cc == MCC_NE) {
-      const MirValue same = fn_rt_cstr2(fn, "msrt_string_eq", left, right, MIR_BOOL);
-      return info->cc == MCC_EQ || same == MIR_NONE ? same : mir_b_not(&fn->b, same);
+      const MirValue same = string_order(fn, "msrt_string_eq", left, right, MIR_BOOL, MR_STRING_EQ);
+      return info->cc == MCC_EQ ? same : mir_b_not(&fn->b, same);
     }
-    const MirValue ord = fn_rt_cstr2(fn, "msrt_string_compare", left, right, MIR_INT);
+    const MirValue ord = string_order(fn, "msrt_string_compare", left, right, MIR_INT, MR_STRING_COMPARE);
     return ord == MIR_NONE ? ord : mir_b_icmp(&fn->b, info->cc, ord, mir_b_iconst(&fn->b, 0));
   }
   MirValue obj;
